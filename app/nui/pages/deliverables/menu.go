@@ -153,11 +153,8 @@ func menu(c *ui.Context, p *nui.Page, w *client.Workspace, d client.Deliverable)
 				p.Go("/session/" + d.SessionID)
 			}
 		}
-		if saver, ok := p.App.Backend().(nui.FileSaver); ok && !here && !isURL(d) {
-			if item("download", "download", nui.T("Download"), "").Chosen() {
-				download(p, saver, d)
-			}
-		}
+		m.Separator()
+		shareItems(c, p, w, d, m)
 		if _, ok := p.App.Backend().Source().(client.DeliverableEditor); ok {
 			m.Separator()
 			if item("rename", "rename", nui.T("Rename…"), "").Chosen() {

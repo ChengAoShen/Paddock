@@ -66,6 +66,9 @@ func view1(c *ui.Context, p *nui.Page, d client.Deliverable, onClose, more func(
 		if more != nil {
 			more()
 		}
+		if p.Workspace() != nil {
+			moreButton(c, p, d)
+		}
 		if saver, ok := p.App.Backend().(nui.FileSaver); ok {
 			f := file(p, d)
 			ready := f.Ready && f.Err == nil

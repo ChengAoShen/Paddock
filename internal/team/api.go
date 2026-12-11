@@ -338,7 +338,7 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/deliverables/{id}", func(w http.ResponseWriter, r *http.Request) {
 		v, err := h.db.Deliverable(r.PathValue("id"))
 		if err == nil {
-			h.markMissing(&v)
+			h.dlv.markMissing(&v)
 		}
 		reply(w, v, notFound(err))
 	})
@@ -349,7 +349,8 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 		}
 		v, err := h.db.EditDeliverable(r.PathValue("id"), e)
 		if err == nil {
-			h.markMissing(&v)
+			h.dlv.invalidateMissing(v.Path)
+			h.dlv.markMissing(&v)
 		}
 		reply(w, v, notFound(err))
 	})

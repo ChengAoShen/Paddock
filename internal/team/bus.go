@@ -687,7 +687,7 @@ func (h *Hub) present(me store.Session, path, url, title, source string) (mcpbus
 		} else if full, err = acp.Confine(me.Dir, path); err != nil {
 			return mcpbus.Errorf("%s: %v", path, err), nil
 		}
-		d, err = h.deliverFile(me, full, title, source)
+		d, err = h.dlv.deliverFile(me, full, title, source)
 		if err != nil {
 			return mcpbus.Errorf("%v", err), nil
 		}
@@ -695,12 +695,12 @@ func (h *Hub) present(me store.Session, path, url, title, source string) (mcpbus
 		if title == "" {
 			title = url
 		}
-		d = h.deliver(store.Deliverable{Team: me.Team, Session: me.ID, URL: url, Title: title, Kind: "url"}, store.Version{Source: source, PresentedBy: me.ID})
+		d = h.dlv.deliver(store.Deliverable{Team: me.Team, Session: me.ID, URL: url, Title: title, Kind: "url"}, store.Version{Source: source, PresentedBy: me.ID})
 	default:
 		return mcpbus.Errorf("give a path or a url"), nil
 	}
 	return jsonResult(map[string]any{"deliverable": d.ID, "version": d.Latest, "title": d.Title, "kind": d.Kind,
-		"view": h.deliverableURL(d.ID)}), nil
+		"view": h.dlv.url(d.ID)}), nil
 }
 
 // imageArg loads an image given as a path in the session's directory, an

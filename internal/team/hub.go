@@ -125,7 +125,9 @@ type Hub struct {
 	sec *secretary
 	// adv serializes the consultations of each team's advisor (team id →
 	// *sync.Mutex) and advRec its records (advisor.go).
-	adv    sync.Map
+	adv sync.Map
+	// dlv records, lists and serves deliverables (deliverables_svc.go).
+	dlv    *deliverablesSvc
 	advRec sync.Mutex
 }
 
@@ -171,6 +173,7 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 		state: map[string]*ingestState{}, prefix: map[string][]string{}, waiters: map[string][]chan struct{}{},
 		teamSubs: map[string]map[chan store.TeamEvent]struct{}{}, caps: map[string]bool{}, url: opts.URL, sec: newSecretary()}
 	h.qcond = sync.NewCond(&h.qmu)
+	h.dlv = newDeliverablesSvc(h)
 	h.ctx, h.cancel = context.WithCancel(context.Background())
 	m.Extend(h)
 	m.SetPromptHook(h.withSecretaryNote)

@@ -191,13 +191,17 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		// A file the session made or a message named: it follows what came
 		// before it. Announced twice in a row (new, then named), once shown.
 		var d struct {
-			ID    string `json:"id"`
-			Title string `json:"title"`
-			Kind  string `json:"kind"`
-			URL   string `json:"url"`
+			ID        string `json:"id"`
+			Title     string `json:"title"`
+			Kind      string `json:"kind"`
+			URL       string `json:"url"`
+			Presented *bool  `json:"presented"`
+			Versions  []struct {
+				Source string `json:"source"`
+			} `json:"versions"`
 		}
 		_ = json.Unmarshal(e.Data, &d)
-		if d.ID == "" || d.Kind == "diff" && strings.HasPrefix(d.URL, "diff://") {
+		if d.ID == "" || d.Kind == "diff" && strings.HasPrefix(d.URL, "diff://") || !foldPresented(d.Presented, d.Versions) {
 			break
 		}
 		if n := len(c.items); n > 0 && c.items[n-1].Kind == "deliverable" && c.items[n-1].Deliverable == d.ID {
@@ -790,4 +794,22 @@ func capRunes(s string, n int) string {
 		return s
 	}
 	return string(r[:n]) + "…"
+}
+
+// foldPresented reports whether a deliverable announced in a session's
+// log is one an agent presented: files a tool wrote stay on the
+// Deliverables page (older Hubs announced them too, and older events
+// carry no presented flag, only their versions' sources).
+func foldPresented(presented *bool, versions []struct {
+	Source string `json:"source"`
+}) bool {
+	if presented != nil {
+		return *presented
+	}
+	for _, v := range versions {
+		if v.Source != "" && v.Source != "auto" {
+			return true
+		}
+	}
+	return false
 }

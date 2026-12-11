@@ -77,7 +77,7 @@ func TestMessageImagesDeliver(t *testing.T) {
 	e.put(t, store.Session{ID: "s1", Dir: dir})
 	row := e.row(t, "s1")
 	// A tool call made a.png first.
-	if _, err := e.h.deliverFile(row, filepath.Join(dir, "a.png"), "", "auto"); err != nil {
+	if _, err := e.h.dlv.deliverFile(row, filepath.Join(dir, "a.png"), "", "auto"); err != nil {
 		t.Fatal(err)
 	}
 	msg := store.Message{Content: []store.Block{{Type: "text", Text: "Done: ![a](a.png) and `b.png`, but not http://x.io/c.png or ../nope.png"}}}

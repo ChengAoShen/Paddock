@@ -1,11 +1,16 @@
 package team
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"paddock/internal/agentd"
 	"paddock/internal/store"
 )
 
@@ -18,7 +23,7 @@ func TestPresentAfterWrite(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "report.png"), []byte("png"), 0o644)
 	e.put(t, store.Session{ID: "s1", Dir: dir})
 	row := e.row(t, "s1")
-	e.h.detectDeliverables(row, store.Block{Paths: []string{"report.png"}}, nil)
+	e.h.dlv.detect(row, store.Block{Kind: "edit", Paths: []string{"report.png"}}, nil)
 	ds, _ := e.h.db.Deliverables("", "s1")
 	if len(ds) != 1 || ds[0].Versions[0].Source != "auto" || ds[0].Versions[0].PresentedBy != "" {
 		t.Fatalf("after write %+v", ds)
@@ -32,7 +37,7 @@ func TestPresentAfterWrite(t *testing.T) {
 		t.Fatalf("after present %+v", ds)
 	}
 	// Writing it again unchanged does not turn it back into "auto".
-	e.h.detectDeliverables(row, store.Block{Paths: []string{"report.png"}}, nil)
+	e.h.dlv.detect(row, store.Block{Kind: "edit", Paths: []string{"report.png"}}, nil)
 	ds, _ = e.h.db.Deliverables("", "s1")
 	if ds[0].Versions[0].Source != "present" || ds[0].Latest != 1 {
 		t.Errorf("after rewrite %+v", ds[0].Versions)
@@ -53,7 +58,7 @@ func TestDetectSkipsNoise(t *testing.T) {
 	}
 	e.put(t, store.Session{ID: "s1", Dir: dir})
 	row := e.row(t, "s1")
-	e.h.detectDeliverables(row, store.Block{Paths: paths}, nil)
+	e.h.dlv.detect(row, store.Block{Kind: "edit", Paths: paths}, nil)
 	ds, _ := e.h.db.Deliverables("", "s1")
 	got := map[string]bool{}
 	real, _ := filepath.EvalSymlinks(dir)
@@ -92,7 +97,7 @@ func TestDeliverablesAPI(t *testing.T) {
 		}
 	}
 	// A file a tool wrote (outside temporary folders, where t.TempDir is).
-	e.h.deliver(store.Deliverable{Session: "s1", Path: "/u/proj/notes.png", Kind: "image"}, store.Version{Hash: "h", Source: "auto"})
+	e.h.dlv.deliver(store.Deliverable{Session: "s1", Path: "/u/proj/notes.png", Kind: "image"}, store.Version{Hash: "h", Source: "auto"})
 	os.Remove(filepath.Join(dir, "gone.md"))
 
 	var list []store.Deliverable
@@ -155,7 +160,7 @@ func TestDetectOnlyFinishedFiles(t *testing.T) {
 	os.WriteFile(filepath.Join(other, "elsewhere.png"), []byte("x"), 0o644)
 	e.put(t, store.Session{ID: "s1", Dir: dir})
 	row := e.row(t, "s1")
-	e.h.detectDeliverables(row, store.Block{Paths: []string{"plan.md", "shot.png", filepath.Join(other, "elsewhere.png")}}, nil)
+	e.h.dlv.detect(row, store.Block{Kind: "edit", Paths: []string{"plan.md", "shot.png", filepath.Join(other, "elsewhere.png")}}, nil)
 	ds, _ := e.h.db.Deliverables("", "s1")
 	if len(ds) != 1 || filepath.Base(ds[0].Path) != "shot.png" {
 		t.Fatalf("auto %+v", ds)
@@ -186,7 +191,7 @@ func TestDetectOnlyFinishedFiles(t *testing.T) {
 		}
 	}
 	e.put(t, store.Session{ID: "s2"})
-	e.h.detectDeliverables(e.row(t, "s2"), store.Block{Paths: []string{filepath.Join(dir, "shot.png")}}, nil)
+	e.h.dlv.detect(e.row(t, "s2"), store.Block{Kind: "edit", Paths: []string{filepath.Join(dir, "shot.png")}}, nil)
 	if ds, _ = e.h.db.Deliverables("", "s2"); len(ds) != 0 {
 		t.Errorf("no folder %+v", ds)
 	}
@@ -203,9 +208,9 @@ func TestListHidesOldWorkingFiles(t *testing.T) {
 		{Session: "s1", Path: "/tmp/shot.png", Kind: "image"},
 		{Session: "s1", Path: "/u/proj/shot.png", Kind: "image"},
 	} {
-		e.h.deliver(d, auto)
+		e.h.dlv.deliver(d, auto)
 	}
-	e.h.deliver(store.Deliverable{Session: "s1", Path: "/u/proj/report.md", Kind: "markdown"}, store.Version{Hash: "h2", Source: "present", PresentedBy: "s1"})
+	e.h.dlv.deliver(store.Deliverable{Session: "s1", Path: "/u/proj/report.md", Kind: "markdown"}, store.Version{Hash: "h2", Source: "present", PresentedBy: "s1"})
 	list, err := e.h.ListDeliverables(store.DeliverableFilter{Session: "s1"})
 	if err != nil {
 		t.Fatal(err)
@@ -219,5 +224,105 @@ func TestListHidesOldWorkingFiles(t *testing.T) {
 	}
 	if all, _ := e.h.db.Deliverables("", "s1"); len(all) != 4 {
 		t.Errorf("stored %d", len(all))
+	}
+}
+
+// Only tools that write files record them: a read, search or fetch
+// names files it never made (nor is an image a read returned recorded).
+func TestDetectOnlyWrites(t *testing.T) {
+	e := newEnv(t)
+	dir := t.TempDir()
+	for _, f := range []string{"read.png", "searched.png", "made.png", "unknown.png"} {
+		os.WriteFile(filepath.Join(dir, f), []byte(f), 0o644)
+	}
+	e.put(t, store.Session{ID: "s1", Dir: dir})
+	row := e.row(t, "s1")
+	e.h.dlv.detect(row, store.Block{Kind: "read", Paths: []string{"read.png"}}, nil)
+	e.h.dlv.detect(row, store.Block{Kind: "search", Paths: []string{"searched.png"}}, nil)
+	e.h.dlv.detect(row, store.Block{Kind: "", Paths: []string{"unknown.png"}}, nil)
+	e.h.dlv.detect(row, store.Block{Kind: "edit", Paths: []string{"made.png"}}, nil)
+	ds, _ := e.h.db.Deliverables("", "s1")
+	if len(ds) != 1 || filepath.Base(ds[0].Path) != "made.png" {
+		t.Fatalf("recorded %+v", ds)
+	}
+}
+
+// Files a tool wrote stay on the Deliverables page: only presented ones
+// are announced in the conversation.
+func TestAutoNotInConversation(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	meta, err := e.m.Create(ctx, agentd.CreateRequest{Agent: "fake", Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "auto.png"), []byte("a"), 0o644)
+	os.WriteFile(filepath.Join(dir, "final.png"), []byte("f"), 0o644)
+	e.h.Flush()
+	row := e.row(t, meta.ID)
+	e.h.dlv.detect(row, store.Block{Kind: "edit", Paths: []string{"auto.png"}}, nil)
+	if _, err := e.h.present(row, "final.png", "", "Final", "present"); err != nil {
+		t.Fatal(err)
+	}
+	cctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	ch, err := e.m.Events(cctx, meta.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var titles []string
+	for ev := range ch {
+		if ev.Kind == "deliverable" {
+			var d store.Deliverable
+			_ = json.Unmarshal(ev.Data, &d)
+			titles = append(titles, d.Title+"/"+filepath.Base(d.Path))
+		}
+	}
+	if len(titles) != 1 || titles[0] != "Final/final.png" {
+		t.Errorf("conversation's deliverables %v", titles)
+	}
+}
+
+// Whether a file is gone is remembered for a while, and forgotten when
+// it is delivered again.
+func TestMissingCache(t *testing.T) {
+	e := newEnv(t)
+	s := e.h.dlv
+	now := time.Now()
+	calls := 0
+	gone := true
+	s.now = func() time.Time { return now }
+	s.stat = func(string) (os.FileInfo, error) {
+		calls++
+		if gone {
+			return nil, os.ErrNotExist
+		}
+		return nil, errors.New("not looked at")
+	}
+	d := store.Deliverable{Path: "/u/proj/a.png"}
+	for range 3 {
+		x := d
+		s.markMissing(&x)
+		if !x.Missing {
+			t.Fatal("not missing")
+		}
+	}
+	if calls != 1 {
+		t.Errorf("stat %d times within the TTL", calls)
+	}
+	gone = false
+	now = now.Add(missingTTL)
+	x := d
+	if s.markMissing(&x); x.Missing || calls != 2 {
+		t.Errorf("after the TTL: missing %v, %d stats", x.Missing, calls)
+	}
+	s.invalidateMissing(d.Path)
+	if s.markMissing(&x); calls != 3 {
+		t.Errorf("after invalidating: %d stats", calls)
+	}
+	remote := store.Deliverable{Path: "/elsewhere/a.png", Device: "studio"}
+	if s.markMissing(&remote); calls != 3 || remote.Missing {
+		t.Errorf("a file on another machine was looked at")
 	}
 }

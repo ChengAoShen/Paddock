@@ -245,7 +245,7 @@ func (h *Hub) generateImage(ctx context.Context, me store.Session, prompt, size,
 			return mcpbus.Result{}, err
 		}
 	}
-	d, err := h.deliverFile(me, full, firstLine(prompt, 60), "image")
+	d, err := h.dlv.deliverFile(me, full, firstLine(prompt, 60), "image")
 	if err != nil {
 		return mcpbus.Errorf("%v", err), nil
 	}

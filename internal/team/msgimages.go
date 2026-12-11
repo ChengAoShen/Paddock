@@ -101,7 +101,7 @@ func (h *Hub) deliverMessageImages(row store.Session, m store.Message) {
 		} else if p = workspaceImage(row, p); p == "" {
 			continue
 		}
-		d, err := h.deliverFile(row, p, "", "message")
+		d, err := h.dlv.deliverFile(row, p, "", "message")
 		if err != nil {
 			h.log.Debug("message image", "path", p, "err", err)
 			continue

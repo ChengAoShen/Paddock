@@ -303,7 +303,7 @@ func (h *Hub) ingestUpdate(e agentd.Event, row store.Session, st *ingestState, u
 			appendChunk(h.cur(e, row, st), "text", u.Content.Text)
 		} else if u.Content != nil && u.Content.Type == acp.BlockImage {
 			m := h.cur(e, row, st)
-			if a, err := h.saveB64(u.Content.Data, u.Content.MimeType); err == nil {
+			if a, err := h.dlv.saveB64(u.Content.Data, u.Content.MimeType); err == nil {
 				m.Content = append(m.Content, store.Block{Type: "image", Source: &store.Source{Type: "attachment", Hash: a.Hash, MediaType: a.Mime}})
 				m.Attachments = append(m.Attachments, a.Hash)
 			}
@@ -344,13 +344,16 @@ func (h *Hub) ingestUpdate(e agentd.Event, row store.Session, st *ingestState, u
 		for _, c := range tc.Content {
 			if c.Type == "diff" && c.Path != "" {
 				b.Paths = addUnique(b.Paths, c.Path)
+				if b.Kind == "" {
+					b.Kind = "edit" // a diff is a file written, whatever the agent called it
+				}
 			}
 		}
 		var images []acp.ContentBlock
 		if text, imgs := toolText(tc.Content, tc.RawOutput); text != "" || len(imgs) > 0 {
 			images = imgs
 			for _, img := range imgs {
-				_, _ = h.saveB64(img.Data, img.MimeType) // shown in the conversation whatever the call's end
+				_, _ = h.dlv.saveB64(img.Data, img.MimeType) // shown in the conversation whatever the call's end
 			}
 			j, ok := st.results[tc.ToolCallID]
 			if !ok {
@@ -375,7 +378,7 @@ func (h *Hub) ingestUpdate(e agentd.Event, row store.Session, st *ingestState, u
 			h.subagentNode(row, blk, sub, m)
 		}
 		if blk.Status == acp.ToolCompleted {
-			h.detectDeliverables(row, blk, images)
+			h.dlv.detect(row, blk, images)
 		}
 	case acp.UpdateSubagent:
 		if u.SessionID != "" {

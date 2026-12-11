@@ -152,8 +152,8 @@ func TestFoldAutoCompact(t *testing.T) {
 
 func TestFoldDeliverablesSkipsLegacyTurnDiff(t *testing.T) {
 	f := newFolder()
-	f.event("deliverable", map[string]string{"id": "legacy", "kind": "diff", "url": "diff://s1"})
-	f.event("deliverable", map[string]string{"id": "patch", "kind": "diff", "path": "/w/fix.patch"})
+	f.event("deliverable", map[string]any{"id": "legacy", "kind": "diff", "url": "diff://s1", "presented": true})
+	f.event("deliverable", map[string]any{"id": "patch", "kind": "diff", "path": "/w/fix.patch", "presented": true})
 	if items := f.c.items; len(items) != 1 || items[0].Deliverable != "patch" {
 		t.Fatalf("items %+v", items)
 	}
