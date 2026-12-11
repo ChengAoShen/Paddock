@@ -357,6 +357,17 @@ func (a *App) markStale(match func(string) bool) {
 //		p.App.Do(func(ctx context.Context, s client.Source) error { return s.Control(ctx, id, "stop") }, nil)
 //	})
 func (a *App) Do(fn func(ctx context.Context, s client.Source) error, then func()) {
+	a.DoErr(fn, func(err error) {
+		if err == nil && then != nil {
+			then()
+		}
+	})
+}
+
+// DoErr is Do for an action whose caller must hear of a failure too (a
+// form's save, FormSync): done runs on the main thread either way, after
+// the toast of an error or the workspace's read.
+func (a *App) DoErr(fn func(ctx context.Context, s client.Source) error, done func(error)) {
 	src := a.b.Source()
 	run := func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -365,11 +376,11 @@ func (a *App) Do(fn func(ctx context.Context, s client.Source) error, then func(
 		a.Update(func() {
 			if err != nil {
 				a.Toast(ErrText(err))
-				return
+			} else {
+				a.reloadWorkspace()
 			}
-			a.reloadWorkspace()
-			if then != nil {
-				then()
+			if done != nil {
+				done(err)
 			}
 		})
 	}

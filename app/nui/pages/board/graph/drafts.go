@@ -15,7 +15,6 @@ package graph
 import (
 	"context"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -25,15 +24,22 @@ import (
 )
 
 // draftSave is how long an edit rests before it is saved.
-const draftSave = 700 * time.Millisecond
+const draftSave = nui.FormSyncDelay
 
 // draftEd is the draft being edited: its fields as the person has them
-// (d), as last saved (base), and the start page's member row (m).
+// (Local) and as the Hub last confirmed them (Base), kept by the form
+// rule every saving form goes by (nui.FormSync), and the start page's
+// member row (m).
 type draftEd struct {
-	id      string
-	d, base client.Draft
-	m       client.Member
-	changed time.Time
+	nui.FormSync[client.Draft]
+	m client.Member
+}
+
+// id is the draft being edited ("" when none is).
+func (e *draftEd) id() string { return e.Key() }
+
+func draftMember(d client.Draft) client.Member {
+	return client.Member{Program: d.Program, Model: d.Model, Mode: d.Mode, Effort: d.Effort, Device: d.Device}
 }
 
 // placeT is where a new draft goes, in world units, once it is laid out.
@@ -136,13 +142,33 @@ func (g *gview) placeNew() {
 }
 
 // editing is the editor's state for draft d: a new one for another draft;
-// the Hub's when it changed there and nothing waits to be saved here.
+// the Hub's when it changed there, nothing waits to be saved here, no
+// save runs and no field has the keyboard (nui.FormSync).
 func (g *gview) editing(d client.Draft) *draftEd {
 	e := &g.s.ed
-	if e.id != d.ID || e.d == e.base && !sameDraft(d, e.base) {
-		*e = draftEd{id: d.ID, d: d, base: d, m: client.Member{Program: d.Program, Model: d.Model, Mode: d.Mode, Effort: d.Effort, Device: d.Device}}
+	e.Same = sameDraft
+	e.Begin(d.ID, d, g.now)
+	if m := draftMember(e.Local); m != draftMember(memberDraft(e.m)) {
+		e.m = m // the Hub's value came in
 	}
 	return e
+}
+
+func memberDraft(m client.Member) client.Draft {
+	return client.Draft{Program: m.Program, Model: m.Model, Mode: m.Mode, Effort: m.Effort, Device: m.Device}
+}
+
+// putEdit is the editor's save: the draft goes to the Hub, and the form
+// hears how it went once the workspace was read again.
+func (g *gview) putEdit() func(d client.Draft, done func(error)) {
+	return nui.SaveForm(g.p.App, func(ctx context.Context, src client.Source, d client.Draft) error {
+		ops, ok := src.(client.DraftOps)
+		if !ok {
+			return errUnsupported
+		}
+		_, err := ops.PutDraft(ctx, d)
+		return err
+	})
 }
 
 // sameDraft compares what the person sets of two drafts.
@@ -153,16 +179,7 @@ func sameDraft(a, b client.Draft) bool {
 
 // saveDraft saves the edit now, when it changed.
 func (g *gview) saveDraft() {
-	e := &g.s.ed
-	if e.id == "" || sameDraft(e.d, e.base) {
-		return
-	}
-	d := e.d
-	e.base, e.changed = d, time.Time{}
-	g.draftDo(func(ctx context.Context, ops client.DraftOps) error {
-		_, err := ops.PutDraft(ctx, d)
-		return err
-	}, nil)
+	g.s.ed.Flush(g.putEdit())
 }
 
 // launchDrafts starts drafts (and those they are under), the edit saved
@@ -170,9 +187,9 @@ func (g *gview) saveDraft() {
 func (g *gview) launchDrafts(ids []string) {
 	s := g.s
 	var pending *client.Draft
-	if e := &s.ed; e.id != "" && !sameDraft(e.d, e.base) {
-		cp := e.d
-		pending, e.base = &cp, cp
+	if e := &s.ed; e.Dirty() {
+		cp := e.Local
+		pending = &cp
 	}
 	g.draftDo(func(ctx context.Context, ops client.DraftOps) error {
 		if pending != nil {
@@ -198,7 +215,7 @@ func (g *gview) deleteDraft(id string) {
 		if s.selected == id {
 			s.selected = ""
 		}
-		if s.ed.id == id {
+		if s.ed.id() == id {
 			s.ed = draftEd{}
 		}
 	})
@@ -214,8 +231,8 @@ func (g *gview) setDraftRole(id, role string) {
 	}
 	g.undoDraftChange(nui.T("Role"), id)
 	n := *d
-	if g.s.ed.id == id {
-		n = g.s.ed.d
+	if g.s.ed.id() == id {
+		n = g.s.ed.Local
 	}
 	switch role {
 	case client.DraftLead:
@@ -233,9 +250,10 @@ func (g *gview) setDraftRole(id, role string) {
 	default:
 		n.Role = role
 	}
-	if g.s.ed.id == id {
-		g.s.ed.d, g.s.ed.base = n, n
-		g.s.ed.m = client.Member{Program: n.Program, Model: n.Model, Mode: n.Mode, Effort: n.Effort, Device: n.Device}
+	if g.s.ed.id() == id {
+		g.s.ed.Local = n
+		g.saveDraft()
+		return
 	}
 	g.draftDo(func(ctx context.Context, ops client.DraftOps) error {
 		_, err := ops.PutDraft(ctx, n)
@@ -491,14 +509,14 @@ func (g *gview) draftBody(a *client.Agent) {
 		return
 	}
 	field(nui.T("Name"), func() {
-		in := nui.TextBox(c.Key("dn"), &e.d.Name, a.ProgramName)
-		if in.Changed() && len([]rune(e.d.Name)) > 32 {
-			e.d.Name = string([]rune(e.d.Name)[:32])
+		in := e.Watch(nui.TextBox(c.Key("dn"), &e.Local.Name, a.ProgramName))
+		if in.Changed() && len([]rune(e.Local.Name)) > 32 {
+			e.Local.Name = string([]rune(e.Local.Name)[:32])
 		}
 	})
 	field(nui.T("Agent program"), func() {
 		newtask.MemberRow(c, p, w, &e.m)
-		e.d.Program, e.d.Model, e.d.Mode, e.d.Effort, e.d.Device = e.m.Program, e.m.Model, e.m.Mode, e.m.Effort, e.m.Device
+		e.Local.Program, e.Local.Model, e.Local.Mode, e.Local.Effort, e.Local.Device = e.m.Program, e.m.Model, e.m.Mode, e.m.Effort, e.m.Device
 	})
 	if parent := g.findAgent(d.Parent); parent != nil {
 		field(nui.T("Works under"), func() {
@@ -517,13 +535,13 @@ func (g *gview) draftBody(a *client.Agent) {
 				}
 			}
 			if len(opts) > 0 {
-				nui.Dropdown(c.Key("dproj"), &e.d.Dir, opts, nui.DropdownOpts{Field: true, Placeholder: nui.T("Choose a project")})
+				nui.Dropdown(c.Key("dproj"), &e.Local.Dir, opts, nui.DropdownOpts{Field: true, Placeholder: nui.T("Choose a project")})
 			}
-			nui.TextBox(c.Key("ddir"), &e.d.Dir, nui.T("Folder path"))
+			e.Watch(nui.TextBox(c.Key("ddir"), &e.Local.Dir, nui.T("Folder path")))
 		})
 	}
 	field(nui.T("Duty"), func() {
-		nui.TextAreaBox(c.Key("dduty"), &e.d.Duty, nui.T("What it is there for, in a sentence or two")).Lines(2, 5).FontSize(nui.FSSm)
+		e.Watch(nui.TextAreaBox(c.Key("dduty"), &e.Local.Duty, nui.T("What it is there for, in a sentence or two")).Lines(2, 5).FontSize(nui.FSSm))
 	})
 	if d.Role != client.DraftAdvisor {
 		field(nui.T("What it may do"), func() {
@@ -533,35 +551,35 @@ func (g *gview) draftBody(a *client.Agent) {
 					nui.Toggle(c, on).Label(label)
 				})
 			}
-			sw(nui.T("May start teammates"), &e.d.MayDelegate)
-			sw(nui.T("May merge branches"), &e.d.MayMerge)
-			sw(nui.T("Read only"), &e.d.ReadOnly)
+			sw(nui.T("May start teammates"), &e.Local.MayDelegate)
+			sw(nui.T("May merge branches"), &e.Local.MayMerge)
+			sw(nui.T("Read only"), &e.Local.ReadOnly)
 		})
 	}
 	field(nui.T("First task (optional)"), func() {
-		nui.TextAreaBox(c.Key("dtask"), &e.d.Task, nui.T("Empty: it waits for your first message")).Lines(2, 8).FontSize(nui.FSSm)
+		e.Watch(nui.TextAreaBox(c.Key("dtask"), &e.Local.Task, nui.T("Empty: it waits for your first message")).Lines(2, 8).FontSize(nui.FSSm))
 	})
 	if d.Parent != "" {
 		field(nui.T("Role"), func() {
-			role := draftRoleOf(&e.d)
+			role := draftRoleOf(&e.Local)
 			opts := []nui.Option{{Value: client.DraftWorker, Label: nui.T("Member")}, {Value: client.DraftReviewer, Label: nui.T("Reviewer")},
 				{Value: client.DraftAdvisor, Label: nui.T("Advisor")}}
 			if nui.Dropdown(c.Key("drole"), &role, opts, nui.DropdownOpts{Field: true}).Changed() {
 				if role == client.DraftWorker {
 					role = ""
 				}
-				e.d.Role = role
+				e.Local.Role = role
 			}
 		})
 	}
 	field(nui.T("When it is done"), func() {
-		rc := nonEmptyStr(e.d.Reclaim, client.ReclaimIdle)
+		rc := nonEmptyStr(e.Local.Reclaim, client.ReclaimIdle)
 		opts := []nui.Option{{Value: client.ReclaimIdle, Label: nui.T("Sleep when idle")}, {Value: client.ReclaimDone, Label: nui.T("Sleep when done")},
 			{Value: client.ReclaimKeep, Label: nui.T("Keep running")}}
 		if nui.Dropdown(c.Key("drec"), &rc, opts, nui.DropdownOpts{Field: true}).Changed() {
-			e.d.Reclaim = rc
+			e.Local.Reclaim = rc
 			if rc == client.ReclaimIdle {
-				e.d.Reclaim = ""
+				e.Local.Reclaim = ""
 			}
 		}
 	})
@@ -577,19 +595,9 @@ func (g *gview) draftBody(a *client.Agent) {
 			more.PopoverMenuButton(func(m *ui.Menu) { g.draftMenu(m, a) }, nui.MenuLook(c, ui.PopoverMenuButtonOptions{}))
 		}
 	})
-	// Saved once the edit rests.
-	if !sameDraft(e.d, e.base) {
-		if e.changed.IsZero() {
-			e.changed = g.now
-		}
-		if left := draftSave - g.now.Sub(e.changed); left > 0 {
-			c.After(left)
-		} else {
-			g.saveDraft()
-		}
-	} else {
-		e.changed = time.Time{}
-	}
+	// Saved once the edit rests: each change starts the wait again, and
+	// it does not run down while an input method composes.
+	e.End(c, g.now, g.putEdit())
 }
 
 // editingDraft says whether a draft's editor is open.
@@ -600,7 +608,7 @@ func (g *gview) editingDraft() bool {
 
 // leaveDraft saves the edit of a draft no longer selected.
 func (g *gview) leaveDraft() {
-	if e := &g.s.ed; e.id != "" && e.id != g.s.selected {
+	if e := &g.s.ed; e.id() != "" && e.id() != g.s.selected {
 		g.saveDraft()
 		*e = draftEd{}
 	}
@@ -633,12 +641,14 @@ func (g *gview) draftUnder(id, parent string) {
 		return
 	}
 	n := *d
-	if g.s.ed.id == id {
-		n = g.s.ed.d
+	if g.s.ed.id() == id {
+		n = g.s.ed.Local
 	}
 	n.Parent, n.Team = parent, ""
-	if g.s.ed.id == id {
-		g.s.ed.d, g.s.ed.base = n, n
+	if g.s.ed.id() == id {
+		g.s.ed.Local = n
+		g.saveDraft()
+		return
 	}
 	g.draftDo(func(ctx context.Context, ops client.DraftOps) error {
 		_, err := ops.PutDraft(ctx, n)

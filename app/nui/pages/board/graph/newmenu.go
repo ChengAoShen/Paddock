@@ -707,7 +707,7 @@ func (g *gview) deleteDrafts(ids []string) {
 			if s.selected == id {
 				s.selected = ""
 			}
-			if s.ed.id == id {
+			if s.ed.id() == id {
 				s.ed = draftEd{}
 			}
 		}

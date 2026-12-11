@@ -87,7 +87,7 @@ func TestGraphAddDraftAndLaunch(t *testing.T) {
 		t.Fatal("the graph reordered under the draft's editor")
 	}
 	// An edit is saved once it rests.
-	s0.ed.d.Name, s0.ed.d.Duty = "Docs", "Keeps the README true"
+	s0.ed.Local.Name, s0.ed.Local.Duty = "Docs", "Keeps the README true"
 	frames(tt, 3, 16*time.Millisecond)
 	tt.Advance(draftSave + 50*time.Millisecond)
 	frames(tt, 3, 16*time.Millisecond)

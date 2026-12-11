@@ -51,7 +51,7 @@ func (g *gview) undoLast() {
 
 // putDraftAs saves a draft as it was (Undo of a change to it).
 func (g *gview) putDraftAs(d client.Draft) {
-	if g.s.ed.id == d.ID {
+	if g.s.ed.id() == d.ID {
 		g.s.ed = draftEd{}
 	}
 	g.draftDo(func(ctx context.Context, ops client.DraftOps) error {
@@ -67,8 +67,8 @@ func (g *gview) undoDraftChange(label, id string) {
 		return
 	}
 	was := *d
-	if g.s.ed.id == id {
-		was = g.s.ed.d
+	if g.s.ed.id() == id {
+		was = g.s.ed.Local
 	}
 	g.pushUndo(label, func(g *gview) { g.putDraftAs(was) })
 }
@@ -81,8 +81,8 @@ func (g *gview) undoDelete(id string) {
 		return
 	}
 	was := *d
-	if g.s.ed.id == id {
-		was = g.s.ed.d
+	if g.s.ed.id() == id {
+		was = g.s.ed.Local
 	}
 	var kids []client.Draft
 	for _, x := range g.w.Drafts {
