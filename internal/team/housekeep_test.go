@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"paddock/internal/agentd"
+	"paddock/internal/store"
 	"paddock/internal/worktree"
 )
 
@@ -17,8 +19,8 @@ import (
 //   - with a conflict nothing moves and the files are named;
 //   - with the team's auto-merge off nothing happens;
 //   - a clean branch with commits is merged into the lead's (never main);
-//   - its worktree goes on the sweep only once its session has slept a
-//     week, its branch stays; the lead's worktree stays;
+//   - once merged and its agent process gone, its worktree and its branch
+//     go on the next convergence; the lead's worktree stays;
 //   - purging the worker forgets the Hub's memory of it.
 func TestAutoMergeAndSweep(t *testing.T) {
 	repo := gitRepo(t)
@@ -95,20 +97,17 @@ func TestAutoMergeAndSweep(t *testing.T) {
 		t.Error("main moved")
 	}
 
-	// The sweep: not before a week asleep; then the worktree goes, its
-	// branch and the lead's worktree stay.
-	if r := e.h.Housekeep(ctx, time.Now()); len(r.Worktrees) != 0 {
-		t.Fatalf("removed a worktree asleep for minutes: %+v", r)
-	}
-	r := e.h.Housekeep(ctx, later)
+	// Merged and asleep: the worktree and its branch go at once; the
+	// lead's (idle) stays.
+	r := e.h.Housekeep(ctx, time.Now())
 	if len(r.Worktrees) != 1 || r.Worktrees[0].Session != w.ID || !r.Worktrees[0].Removed {
 		t.Fatalf("sweep %+v", r)
 	}
 	if _, err := os.Stat(w.Worktree); !os.IsNotExist(err) {
 		t.Error("the worktree is still there")
 	}
-	if b := gitIn(t, repo, "branch", "--list", w.Branch); b == "" {
-		t.Error("the branch was deleted")
+	if b := gitIn(t, repo, "branch", "--list", w.Branch); b != "" {
+		t.Errorf("the merged branch was kept: %q", b)
 	}
 	if _, err := os.Stat(lead.Worktree); err != nil {
 		t.Error("the lead's worktree was removed")
@@ -137,5 +136,142 @@ func TestAutoMergeAndSweep(t *testing.T) {
 	_, sb := soloBus.Load(busKey{e.h, w.ID})
 	if c || s || sg || sb || e.h.mergeRecord(w.ID) != nil {
 		t.Errorf("kept after purge: caps %v state %v suggest %v solo %v merge %v", c, s, sg, sb, e.h.mergeRecord(w.ID) != nil)
+	}
+}
+
+// The convergence's timers on a real repository: a worker that never
+// committed goes an hour after it fell asleep (its branch too); a lead
+// with a dirty worktree never goes but shows over the cap; once its work
+// is on main it goes after CleanAfter asleep; an orphan folder goes once
+// old, a young one stays.
+func TestConvergeTimers(t *testing.T) {
+	repo := gitRepo(t)
+	e := newEnv(t)
+	ctx := context.Background()
+	ts, w := delegatedTeam(t, e, repo, false)
+	lead, _ := e.m.Session(ts.Lead)
+	wm, _ := e.m.Session(w.ID)
+	now := time.Now()
+
+	// The worker wrote w.txt and never committed: dirty, kept.
+	if r := e.h.Housekeep(ctx, now.Add(CleanAfter+time.Hour)); len(r.Worktrees) != 0 {
+		t.Fatalf("removed a dirty worktree: %+v", r)
+	}
+	// Without it the branch is empty: an hour asleep and it goes.
+	if err := os.Remove(filepath.Join(wm.Worktree, "w.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.h.converge(ctx, now); len(got) != 0 {
+		t.Fatalf("removed an empty branch asleep for seconds: %+v", got)
+	}
+	got := e.h.converge(ctx, now.Add(EmptyAfter+time.Minute))
+	if len(got) != 1 || got[0].Session != w.ID {
+		t.Fatalf("empty branch: %+v", got)
+	}
+	if b := gitIn(t, repo, "branch", "--list", wm.Branch); b != "" {
+		t.Errorf("the empty branch was kept: %q", b)
+	}
+
+	// The lead, asleep with uncommitted work: kept, and over a cap of 0.
+	if err := e.m.Stop(ctx, ts.Lead); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the lead stopped", 10*time.Second, func() bool {
+		m, _ := e.m.Session(ts.Lead)
+		return exited(m)
+	})
+	if err := os.WriteFile(filepath.Join(lead.Worktree, "l.txt"), []byte("lead\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inactiveCap = 0
+	defer func() { inactiveCap = InactiveCap }()
+	r := e.h.Housekeep(ctx, now.Add(CleanAfter+time.Hour))
+	if len(r.Worktrees) != 0 || len(r.OverCap) != 1 {
+		t.Fatalf("a dirty lead: %+v", r)
+	}
+	inactiveCap = InactiveCap
+
+	// Committed and on main: kept for CleanAfter, then it goes.
+	gitIn(t, lead.Worktree, "add", "l.txt")
+	gitIn(t, lead.Worktree, "commit", "-q", "-m", "lead's work")
+	gitIn(t, repo, "merge", "-q", "--ff-only", lead.Branch)
+	if got := e.h.converge(ctx, now.Add(EmptyAfter+time.Minute)); len(got) != 0 {
+		t.Fatalf("removed a lead asleep for an hour: %+v", got)
+	}
+	// An orphan folder: an old one goes, a young one stays.
+	dir := filepath.Dir(lead.Worktree)
+	old, young := filepath.Join(dir, "old-orphan"), filepath.Join(dir, "young-orphan")
+	for _, d := range []string{old, young} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := time.Now().Add(CleanAfter + time.Hour)
+	past, recent := at.Add(-OrphanAfter-time.Hour), at.Add(-time.Minute)
+	if err := os.Chtimes(old, past, past); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(young, recent, recent); err != nil {
+		t.Fatal(err)
+	}
+	r = e.h.Housekeep(ctx, at)
+	if len(r.Worktrees) != 1 || r.Worktrees[0].Session != ts.Lead {
+		t.Fatalf("lead on main: %+v", r)
+	}
+	if b := gitIn(t, repo, "branch", "--list", lead.Branch); b != "" {
+		t.Errorf("the lead's branch was kept: %q", b)
+	}
+	if len(r.Orphans) != 1 || filepath.Base(r.Orphans[0]) != "old-orphan" {
+		t.Errorf("orphans %+v", r.Orphans)
+	}
+	if _, err := os.Stat(young); err != nil {
+		t.Error("the young orphan went")
+	}
+}
+
+// A deliverable changed in a worktree after Paddock saved it keeps the
+// worktree.
+func TestUnsavedDeliverableKeepsWorktree(t *testing.T) {
+	e := newEnv(t)
+	dir := t.TempDir()
+	f := filepath.Join(dir, "out.md")
+	if err := os.WriteFile(f, []byte("v1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	row := store.Session{ID: "s1", Team: "t1"}
+	if _, err := e.h.deliverFile(row, f, "out", "present"); err != nil {
+		t.Fatal(err)
+	}
+	if e.h.unsavedDeliverables("s1", dir) {
+		t.Fatal("a saved deliverable counted as unsaved")
+	}
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(f, later, later); err != nil {
+		t.Fatal(err)
+	}
+	if !e.h.unsavedDeliverables("s1", dir) {
+		t.Error("a changed deliverable counted as saved")
+	}
+	if e.h.unsavedDeliverables("s1", t.TempDir()) {
+		t.Error("a deliverable elsewhere counted")
+	}
+}
+
+// Read-only roles get plan mode and no worktree.
+func TestReadOnlyRole(t *testing.T) {
+	for _, c := range []struct {
+		role, mode, want string
+		ro               bool
+	}{
+		{"advisor", "", agentd.ModePlan, true},
+		{"调研", agentd.ModeBypass, agentd.ModePlan, true},
+		{"Research", "", agentd.ModePlan, true},
+		{"worker", agentd.ModePlan, agentd.ModePlan, true},
+		{"worker", agentd.ModeBypass, agentd.ModeBypass, false},
+		{"backend", "", "", false},
+	} {
+		if mode, ro := readOnlyMode(c.role, c.mode); mode != c.want || ro != c.ro {
+			t.Errorf("%q %q: %q %v", c.role, c.mode, mode, ro)
+		}
 	}
 }
