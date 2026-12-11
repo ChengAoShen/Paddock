@@ -49,6 +49,15 @@ func (nuiBackend) SaveFile(name string, data []byte) (string, error) {
 	return mygo.Dialog.SaveCopy(tmp, name)
 }
 
+// SaveFileCopy saves a copy of a file already on this device where the
+// person chooses; "" when canceled.
+func (nuiBackend) SaveFileCopy(path, name string) (string, error) {
+	return mygo.Dialog.SaveCopy(path, name)
+}
+
+// OpenPath opens a file on this device with the system's app for it.
+func (nuiBackend) OpenPath(path string) error { return mygo.Shell.OpenPath(path) }
+
 // Reveal shows path selected in Finder, Explorer or the desktop's file
 // manager (one that cannot select it opens its folder).
 func (nuiBackend) Reveal(path string) { mygo.Shell.ShowItemInFolder(path) }

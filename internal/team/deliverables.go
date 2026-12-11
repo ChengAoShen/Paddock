@@ -16,6 +16,24 @@ import (
 var deliverableKinds = map[string]string{
 	".png": "image", ".jpg": "image", ".jpeg": "image", ".gif": "image", ".webp": "image", ".svg": "image",
 	".pdf": "pdf", ".html": "html", ".htm": "html", ".md": "markdown",
+	".mp4": "video", ".mov": "video", ".m4v": "video", ".webm": "video",
+	".mp3": "audio", ".m4a": "audio", ".wav": "audio",
+}
+
+// mediaMimes are the types of audio and video files, which the system's
+// table may not know.
+var mediaMimes = map[string]string{
+	".mp4": "video/mp4", ".mov": "video/quicktime", ".m4v": "video/x-m4v", ".webm": "video/webm",
+	".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav",
+}
+
+// reclassify gives a deliverable recorded as a plain "file" (before its
+// extension had a kind) the kind of its extension, as it is read: no
+// rows are rewritten.
+func reclassify(d *store.Deliverable) {
+	if d.Kind == "file" && d.Path != "" {
+		d.Kind = kindOf(d.Path)
+	}
 }
 
 func kindOf(path string) string {
@@ -26,6 +44,9 @@ func kindOf(path string) string {
 }
 
 func mimeOf(path string, data []byte) string {
+	if t := mediaMimes[strings.ToLower(filepath.Ext(path))]; t != "" {
+		return t
+	}
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".md", ".markdown":
 		return "text/markdown"

@@ -338,7 +338,7 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/deliverables/{id}", func(w http.ResponseWriter, r *http.Request) {
 		v, err := h.db.Deliverable(r.PathValue("id"))
 		if err == nil {
-			h.dlv.markMissing(&v)
+			h.dlv.decorate(&v)
 		}
 		reply(w, v, notFound(err))
 	})
@@ -350,25 +350,30 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 		v, err := h.db.EditDeliverable(r.PathValue("id"), e)
 		if err == nil {
 			h.dlv.invalidateMissing(v.Path)
-			h.dlv.markMissing(&v)
+			h.dlv.decorate(&v)
 		}
 		reply(w, v, notFound(err))
 	})
 	mux.HandleFunc("GET /v1/deliverables/{id}/content", func(w http.ResponseWriter, r *http.Request) {
 		n, _ := strconv.Atoi(r.URL.Query().Get("version"))
-		v, data, err := h.DeliverableContent(r.PathValue("id"), n)
+		// Streamed from its file, in ranges when asked (a video player
+		// seeking), never read whole.
+		v, f, mod, err := h.dlv.open(r.PathValue("id"), n)
 		if err != nil {
 			reply(w, nil, notFound(err))
 			return
 		}
+		defer f.Close()
 		if v.Mime != "" {
 			w.Header().Set("Content-Type", v.Mime)
+		} else {
+			w.Header().Set("Content-Type", "application/octet-stream")
 		}
 		// HTML deliverables are agent-made pages: keep them from running
 		// with this origin's rights if opened directly.
 		w.Header().Set("Content-Security-Policy", "sandbox")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		_, _ = w.Write(data)
+		http.ServeContent(w, r, "", mod, f)
 	})
 	mux.HandleFunc("POST /v1/bus/call", func(w http.ResponseWriter, r *http.Request) {
 		session := r.Header.Get("X-Paddock-Session")

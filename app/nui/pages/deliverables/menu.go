@@ -189,6 +189,29 @@ func expandHome(p string) string {
 // chooses.
 func download(p *nui.Page, saver nui.FileSaver, d client.Deliverable) {
 	id, name := d.ID, saveName(d)
+	if lf, ok := p.App.Backend().(nui.LocalFiles); ok {
+		// streamed to a temporary file, then copied where the person
+		// chooses: a large video is never read whole into memory
+		key, src := d.ID+"-v"+itoa(d.Version), p.App.Backend().Source()
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), streamTimeout)
+			path, err := client.FetchToTemp(ctx, src, "dlv:"+id, key, name)
+			cancel()
+			to := ""
+			if err == nil {
+				to, err = lf.SaveFileCopy(path, name)
+			}
+			p.App.Update(func() {
+				switch {
+				case err != nil:
+					p.App.Toast(nui.ErrText(err))
+				case to != "":
+					p.App.Toast(nui.T("Saved to {0}", to))
+				}
+			})
+		}()
+		return
+	}
 	p.App.Do(func(ctx context.Context, s client.Source) error {
 		_, b, err := s.File(ctx, "dlv:"+id)
 		if err != nil {

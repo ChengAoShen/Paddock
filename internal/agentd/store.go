@@ -554,6 +554,28 @@ func (a *Attachments) Save(data []byte, mimeType string) (Attachment, error) {
 	return Attachment{Hash: hash, Mime: mimeType, Size: int64(len(data)), Path: path}, nil
 }
 
+// Open finds a stored attachment by hash and opens its file, for serving
+// it without reading it whole.
+func (a *Attachments) Open(hash string) (Attachment, *os.File, error) {
+	if len(hash) != 64 || strings.Trim(hash, "0123456789abcdef") != "" {
+		return Attachment{}, nil, fmt.Errorf("bad attachment hash %q", hash)
+	}
+	matches, _ := filepath.Glob(filepath.Join(a.dir, hash+".*"))
+	if len(matches) == 0 {
+		return Attachment{}, nil, fmt.Errorf("no attachment %s", hash)
+	}
+	f, err := os.Open(matches[0])
+	if err != nil {
+		return Attachment{}, nil, err
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return Attachment{}, nil, err
+	}
+	return Attachment{Hash: hash, Mime: mime.TypeByExtension(filepath.Ext(matches[0])), Size: fi.Size(), Path: matches[0]}, f, nil
+}
+
 // Get finds a stored attachment by hash.
 func (a *Attachments) Get(hash string) (Attachment, []byte, error) {
 	if len(hash) != 64 || strings.Trim(hash, "0123456789abcdef") != "" {

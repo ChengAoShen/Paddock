@@ -20,7 +20,6 @@ var (
 	mdOpts markdown.Options
 	codes  = map[string]*editor.State{}       // by deliverable id and version
 	diffs  = map[string][]*editor.DiffState{} // by deliverable id and version
-	saving = map[string]string{}              // a save's message, by deliverable
 )
 
 func init() { nui.SidewaysCode(&mdOpts) }
@@ -60,31 +59,15 @@ func view1(c *ui.Context, p *nui.Page, d client.Deliverable, onClose, more func(
 			}
 			nui.Faint(c, line).Font(nui.Mono).SingleLine().Tooltip(d.Path)
 		})
-		if msg := saving[d.ID]; msg != "" {
-			nui.Faint(c, msg).SingleLine().MaxWidth(220)
-		}
 		if more != nil {
 			more()
 		}
 		if p.Workspace() != nil {
 			moreButton(c, p, d)
 		}
-		if saver, ok := p.App.Backend().(nui.FileSaver); ok {
-			f := file(p, d)
-			ready := f.Ready && f.Err == nil
-			if nui.Btn(c, nui.T("Save"), "", nui.BtnDefault, nui.BtnSm).Disabled(!ready).Clicked() && ready {
-				data, name, id := f.Value.data, saveName(d), d.ID
-				go func() {
-					to, err := saver.SaveFile(name, data)
-					p.App.Update(func() {
-						switch {
-						case err != nil:
-							p.App.Toast(nui.ErrText(err))
-						case to != "":
-							saving[id] = nui.T("Saved to {0}", to)
-						}
-					})
-				}()
+		if saver, ok := p.App.Backend().(nui.FileSaver); ok && d.Kind != "url" {
+			if nui.Btn(c, nui.T("Save"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+				download(p, saver, d)
 			}
 		}
 		if onClose != nil {
@@ -106,6 +89,10 @@ func view1(c *ui.Context, p *nui.Page, d client.Deliverable, onClose, more func(
 		body.Radius(nui.RTile).Clip()
 	}
 	body.Children(func() {
+		if isMedia(d) {
+			mediaBody(c, p, d)
+			return
+		}
 		switch d.Kind {
 		case "url":
 			linkBody(c, d)
@@ -178,6 +165,10 @@ func imageBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
 
 func textBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
 	k := nui.Tok(c)
+	if d.Size > previewMax {
+		binaryBody(c, p, d)
+		return
+	}
 	f := file(p, d)
 	if !f.Ready {
 		nui.Loading(c)
@@ -185,6 +176,11 @@ func textBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
 	}
 	if f.Err != nil {
 		nui.Empty(c, nui.T("Could not load: {0}", nui.ErrText(f.Err)), nil)
+		return
+	}
+	if !isText(f.Value.data) {
+		// a video, an archive, a database: never drawn as text
+		binaryBody(c, p, d)
 		return
 	}
 	text := string(f.Value.data)

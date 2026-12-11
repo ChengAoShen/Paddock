@@ -4,8 +4,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -101,7 +103,13 @@ func (s *deliverablesSvc) deliverFile(row store.Session, path, title, source str
 		return store.Deliverable{}, fmt.Errorf("%s is a directory", path)
 	}
 	if fi.Size() > agentd.MaxAttachment {
-		return store.Deliverable{}, fmt.Errorf("%s is too large (%d bytes)", path, fi.Size())
+		// Too big to keep a copy of (a video): recorded by its size and
+		// time, and served from the file itself while it is there.
+		v := store.Version{Hash: diskHash(fi), Mime: mimeOf(path, nil), Size: fi.Size(), Source: source}
+		if source != "auto" {
+			v.PresentedBy = row.ID
+		}
+		return s.deliver(store.Deliverable{Team: row.Team, Session: row.ID, Path: path, Title: title, Kind: kindOf(path)}, v), nil
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -157,26 +165,70 @@ func (s *deliverablesSvc) saveB64(data, mimeType string) (agentd.Attachment, err
 	return a, err
 }
 
-// content returns a deliverable version's bytes (version 0 means the
-// latest).
-func (s *deliverablesSvc) content(id string, version int) (store.Version, []byte, error) {
+// diskPrefix marks a version kept only as its file on disk (too big for
+// a copy): "disk:<size>-<modification time>", so the same file written
+// again unchanged is the same version.
+const diskPrefix = "disk:"
+
+func diskHash(fi os.FileInfo) string {
+	return fmt.Sprintf("%s%d-%d", diskPrefix, fi.Size(), fi.ModTime().UnixNano())
+}
+
+// open opens a deliverable version's content for reading in place
+// (version 0 means the latest): the Hub's copy, or for a file too big to
+// copy, the file itself while it is unchanged. The caller closes it.
+func (s *deliverablesSvc) open(id string, version int) (store.Version, *os.File, time.Time, error) {
 	d, err := s.h.db.Deliverable(id)
 	if err != nil {
-		return store.Version{}, nil, err
+		return store.Version{}, nil, time.Time{}, err
 	}
 	for _, v := range d.Versions {
-		if (version == 0 || v.N == version) && v.Hash != "" {
-			a, data, err := s.h.m.Attachment(v.Hash)
+		if (version != 0 && v.N != version) || v.Hash == "" {
+			continue
+		}
+		if strings.HasPrefix(v.Hash, diskPrefix) {
+			if d.Path == "" || remote(store.Session{Device: d.Device}) {
+				return v, nil, time.Time{}, fmt.Errorf("deliverable %s: its file is on another machine", id)
+			}
+			f, err := os.Open(d.Path)
 			if err != nil {
-				return v, nil, err
+				return v, nil, time.Time{}, err
+			}
+			fi, err := f.Stat()
+			if err == nil && diskHash(fi) != v.Hash {
+				err = fmt.Errorf("%s has changed since version %d", d.Path, v.N)
+			}
+			if err != nil {
+				f.Close()
+				return v, nil, time.Time{}, err
 			}
 			if v.Mime == "" {
-				v.Mime = a.Mime
+				v.Mime = mimeOf(d.Path, nil)
 			}
-			return v, data, nil
+			return v, f, fi.ModTime(), nil
 		}
+		a, f, err := s.h.m.OpenAttachment(v.Hash)
+		if err != nil {
+			return v, nil, time.Time{}, err
+		}
+		if v.Mime == "" {
+			v.Mime = a.Mime
+		}
+		return v, f, v.Created, nil
 	}
-	return store.Version{}, nil, fmt.Errorf("deliverable %s has no stored content for version %d", id, version)
+	return store.Version{}, nil, time.Time{}, fmt.Errorf("deliverable %s has no stored content for version %d", id, version)
+}
+
+// content returns a deliverable version's bytes (version 0 means the
+// latest), up to MaxAttachment of them.
+func (s *deliverablesSvc) content(id string, version int) (store.Version, []byte, error) {
+	v, f, _, err := s.open(id, version)
+	if err != nil {
+		return v, nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, agentd.MaxAttachment))
+	return v, data, err
 }
 
 func (s *deliverablesSvc) url(id string) string {
@@ -194,9 +246,17 @@ func (s *deliverablesSvc) list(f store.DeliverableFilter) ([]store.Deliverable, 
 	list, err := s.h.db.ListDeliverables(f)
 	list = withoutWorkingFiles(list)
 	for i := range list {
-		s.markMissing(&list[i])
+		s.decorate(&list[i])
 	}
 	return list, err
+}
+
+// decorate is what a deliverable read from the store gets before it is
+// returned: its kind from its extension for old plain files, and whether
+// its file is gone.
+func (s *deliverablesSvc) decorate(d *store.Deliverable) {
+	reclassify(d)
+	s.markMissing(d)
 }
 
 // markMissing marks a deliverable whose file, on the Hub's machine, is

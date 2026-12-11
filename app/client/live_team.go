@@ -274,7 +274,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 		who := roleWord(nonEmpty(names[d.Session], a.Name, "Agent"))
 		agentTitle := nonEmpty(d.Title, filepath.Base(d.Path), d.URL)
 		dl := Deliverable{ID: d.ID, TaskID: nonEmpty(d.Team, a.TaskID), SessionID: d.Session, Agent: who,
-			Icon: a.Icon, Title: nonEmpty(d.Label, agentTitle), Kind: deliverableKind(d.Kind), Path: nonEmpty(d.Path, d.URL),
+			Icon: a.Icon, Title: nonEmpty(d.Label, agentTitle), Kind: deliverableKind(d.Kind, d.Path), Path: nonEmpty(d.Path, d.URL),
 			Version: d.Latest, Created: d.Updated, Presented: d.Presented, Type: d.Type, Missing: d.Missing, Hidden: d.Hidden}
 		if d.Label != "" {
 			dl.AgentTitle = agentTitle
@@ -306,10 +306,13 @@ func mapSubStatus(s string) Status {
 	return mapStatus(s)
 }
 
-func deliverableKind(k string) string {
+func deliverableKind(k, path string) string {
 	switch k {
-	case "image", "pdf", "html", "markdown", "diff", "url":
+	case "image", "pdf", "html", "markdown", "diff", "url", "video", "audio":
 		return k
+	}
+	if m := mediaExt[strings.ToLower(filepath.Ext(path))]; m != "" {
+		return m
 	}
 	return "code"
 }

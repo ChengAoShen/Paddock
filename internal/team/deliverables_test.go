@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -324,5 +325,89 @@ func TestMissingCache(t *testing.T) {
 	remote := store.Deliverable{Path: "/elsewhere/a.png", Device: "studio"}
 	if s.markMissing(&remote); calls != 3 || remote.Missing {
 		t.Errorf("a file on another machine was looked at")
+	}
+}
+
+// get fetches a deliverable's content with a Range header.
+func getRange(t *testing.T, e *env, id, rng string) (int, string, []byte) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodGet, e.api.URL+"/v1/deliverables/"+id+"/content", nil)
+	if rng != "" {
+		req.Header.Set("Range", rng)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return res.StatusCode, res.Header.Get("Content-Type"), b
+}
+
+// A video is a "video" deliverable, served in ranges (a player seeking);
+// one too big for a copy is served from its file while it is unchanged.
+func TestDeliverableVideoRange(t *testing.T) {
+	e := newEnv(t)
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "clip.mp4"), []byte("0123456789abcdef"), 0o644)
+	e.put(t, store.Session{ID: "s1", Dir: dir})
+	row := e.row(t, "s1")
+	if _, err := e.h.present(row, "clip.mp4", "", "", "present"); err != nil {
+		t.Fatal(err)
+	}
+	ds, _ := e.h.db.Deliverables("", "s1")
+	if len(ds) != 1 || ds[0].Kind != "video" {
+		t.Fatalf("recorded %+v", ds)
+	}
+	code, typ, b := getRange(t, e, ds[0].ID, "bytes=2-5")
+	if code != http.StatusPartialContent || string(b) != "2345" || typ != "video/mp4" {
+		t.Errorf("range: %d %q %q", code, typ, b)
+	}
+	if code, _, b := getRange(t, e, ds[0].ID, ""); code != 200 || len(b) != 16 {
+		t.Errorf("whole: %d %q", code, b)
+	}
+
+	big := filepath.Join(dir, "long.mov")
+	f, _ := os.Create(big)
+	f.WriteString("head")
+	f.Truncate(agentd.MaxAttachment + 10)
+	f.Close()
+	d, err := e.h.dlv.deliverFile(row, big, "", "present")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Kind != "video" || d.Versions[0].Size != agentd.MaxAttachment+10 {
+		t.Fatalf("big %+v", d)
+	}
+	if code, _, b := getRange(t, e, d.ID, "bytes=0-3"); code != http.StatusPartialContent || string(b) != "head" {
+		t.Errorf("big range: %d %q", code, b)
+	}
+	// Recorded again unchanged: the same version.
+	if d2, _ := e.h.dlv.deliverFile(row, big, "", "present"); d2.Latest != d.Latest {
+		t.Errorf("rewritten unchanged: v%d → v%d", d.Latest, d2.Latest)
+	}
+	os.WriteFile(big, []byte("changed"), 0o644)
+	if code, _, _ := getRange(t, e, d.ID, "bytes=0-3"); code != http.StatusNotFound {
+		t.Errorf("changed file served as the old version: %d", code)
+	}
+}
+
+// Plain files recorded before their extension had a kind get it as they
+// are read.
+func TestDeliverableReclassified(t *testing.T) {
+	e := newEnv(t)
+	old, _, err := e.h.db.AddDeliverable(store.Deliverable{Session: "s1", Path: "/u/proj/song.m4a", Kind: "file"}, store.Version{Hash: "h", Source: "present", PresentedBy: "s1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got store.Deliverable
+	e.get(t, "/v1/deliverables/"+old.ID, &got)
+	if got.Kind != "audio" {
+		t.Errorf("kind %q", got.Kind)
+	}
+	var list []store.Deliverable
+	e.get(t, "/v1/deliverables?session=s1", &list)
+	if len(list) != 1 || list[0].Kind != "audio" {
+		t.Errorf("list %+v", list)
 	}
 }

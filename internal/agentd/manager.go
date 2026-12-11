@@ -923,6 +923,11 @@ func (m *Manager) Attachment(hash string) (Attachment, []byte, error) {
 	return m.att.Get(hash)
 }
 
+// OpenAttachment opens a stored attachment's file (the caller closes it).
+func (m *Manager) OpenAttachment(hash string) (Attachment, *os.File, error) {
+	return m.att.Open(hash)
+}
+
 // mcpServers are the MCP servers given to a session: the extension's
 // (the team bus, the `paddock` MCP server).
 func (m *Manager) mcpServers(meta Meta) []acp.McpServer {

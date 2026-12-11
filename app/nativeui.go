@@ -110,12 +110,15 @@ func (nuiBackend) ShowAppMenu(x, y int) { shell.ShowAppMenu(x, y) }
 
 func (nuiBackend) FileURL(ref string) string { return fileURL(ref) }
 
+func (nuiBackend) MediaURL(ref, kind string) string { return mediaURL(ref, kind) }
+
 var (
 	_ nui.Terminals     = nuiBackend{}
 	_ nui.SessionShells = nuiBackend{}
 	_ nui.ShellUpdates  = nuiBackend{}
 	_ nui.AppMenu       = nuiBackend{}
 	_ nui.FileURLs      = nuiBackend{}
+	_ nui.MediaURLs     = nuiBackend{}
 )
 
 func toNui(s Settings) nui.Settings {

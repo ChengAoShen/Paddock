@@ -10,8 +10,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
-
+	"html"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -22,6 +24,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"paddock/app/client"
 	"paddock/internal/browser"
 	"paddock/internal/config"
 	"paddock/internal/mcpbus"
@@ -49,12 +52,58 @@ func fileURL(ref string) string {
 	return "/_files/" + url.PathEscape(ref)
 }
 
+// mediaURL is the URL of the page that plays a deliverable (kind "video"
+// or "audio") on the app's origin.
+func mediaURL(ref, kind string) string {
+	return "/_play/" + url.PathEscape(ref) + "?kind=" + url.QueryEscape(kind)
+}
+
+// playerPage is a page with the web engine's player for src.
+func playerPage(src, kind string) string {
+	tag := `<video controls playsinline preload="metadata" src="` + html.EscapeString(src) + `"></video>`
+	if kind == "audio" {
+		tag = `<audio controls preload="metadata" src="` + html.EscapeString(src) + `"></audio>`
+	}
+	return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>html,body{margin:0;height:100%;background:light-dark(#f4f4f5,#18181b);color-scheme:light dark}
+body{display:flex;align-items:center;justify-content:center}video{max-width:100%;max-height:100%}audio{width:min(560px,90%)}</style>
+</head><body>` + tag + `</body></html>`
+}
+
 // filesHandler serves the app's origin: the data source's files under
 // /_files/, nothing else.
 func filesHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ref, ok := strings.CutPrefix(r.URL.Path, "/_play/"); ok {
+			ref, _ = url.PathUnescape(ref)
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-cache")
+			_, _ = io.WriteString(w, playerPage(fileURL(ref), r.URL.Query().Get("kind")))
+			return
+		}
 		if ref, ok := strings.CutPrefix(r.URL.Path, "/_files/"); ok {
 			ref, _ = url.PathUnescape(ref)
+			// A deliverable streams from the Hub, in the ranges a player
+			// asks for, never read whole.
+			if fs, ok := data.source().(client.FileStreamer); ok && strings.HasPrefix(ref, "dlv:") {
+				res, err := fs.StreamFile(r.Context(), ref, r.Header.Get("Range"))
+				if err == nil {
+					defer res.Body.Close()
+					for _, h := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified"} {
+						if v := res.Header.Get(h); v != "" {
+							w.Header().Set(h, v)
+						}
+					}
+					w.Header().Set("Cache-Control", "no-cache")
+					w.WriteHeader(res.StatusCode)
+					_, _ = io.Copy(w, res.Body)
+					return
+				}
+				if !errors.Is(err, client.ErrUnsupported) {
+					http.Error(w, err.Error(), http.StatusNotFound)
+					return
+				}
+			}
 			mime, b, err := data.source().File(r.Context(), ref)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusNotFound)

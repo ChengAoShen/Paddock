@@ -13,7 +13,7 @@ type Deliverable struct {
 	Agent     string    `json:"agent"`
 	Icon      string    `json:"icon"`
 	Title     string    `json:"title"`
-	Kind      string    `json:"kind"` // image | pdf | markdown | code | diff | html
+	Kind      string    `json:"kind"` // image | pdf | markdown | code | diff | html | url | video | audio
 	Path      string    `json:"path"`
 	Mime      string    `json:"mime"`
 	Version   int       `json:"version"` // its latest version's number: how many it has
