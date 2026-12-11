@@ -33,6 +33,7 @@ type phoneShell struct {
 	mu      sync.Mutex
 	token   string
 	cam     *camera.Camera
+	scanWin *mygo.Window
 	scanned string
 	scanErr string
 	scanFix bool // the camera is turned off: Settings can turn it on
@@ -48,12 +49,12 @@ var phone *phoneShell
 var phoneTabs = []struct{ title, symbol, route string }{
 	{"Board", "square.grid.2x2", "/board"},
 	{"Conversations", "bubble.left.and.bubble.right", "/sessions"},
-	{"Subscriptions", "gauge.with.dots.needle.50percent", "/quotas"},
+	{"Quotas & Routing", "gauge.with.dots.needle.50percent", "/routing"},
 	{"Me", "person.crop.circle", "/me"},
 }
 
 // tabTitles are the tabs' names in Chinese.
-var tabTitles = map[string]string{"Board": "看板", "Conversations": "对话", "Subscriptions": "订阅", "Me": "我的"}
+var tabTitles = map[string]string{"Board": "看板", "Conversations": "对话", "Quotas & Routing": "额度", "Me": "我的"}
 
 func startPhone() {
 	p := &phoneShell{}
@@ -61,7 +62,10 @@ func startPhone() {
 	// In the background the Hub is read much less often (pushes tell of
 	// approvals); back in front it is read at once.
 	mygo.App.OnDidResignActive(func() { client.SetForeground(false) })
-	mygo.App.OnDidBecomeActive(func() { client.SetForeground(true) })
+	mygo.App.OnDidBecomeActive(func() {
+		client.SetForeground(true)
+		p.refreshScannerPermission()
+	})
 	first := "/board"
 	if !settings.get().Onboarded {
 		first = "/onboarding"
@@ -151,15 +155,56 @@ func phonePick(images bool) ([]string, error) {
 	return mygo.Dialog.Open(mygo.OpenDialogOptions{Multiple: true})
 }
 
-// updateBadge shows the number of approvals (and questions) on the Board
-// tab, where they are answered.
+// activeWindow returns the currently selected phone tab window.
+func (p *phoneShell) activeWindow() *mygo.Window {
+	if p == nil || len(p.wins) == 0 {
+		return nil
+	}
+	if p.tabs != nil {
+		if i := p.tabs.Selected(); i >= 0 && i < len(p.wins) {
+			return p.wins[i]
+		}
+	}
+	return p.wins[0]
+}
+
+// refreshScannerPermission re-checks camera permission when returning from
+// system Settings so the open QR scanner starts immediately without reopening.
+func (p *phoneShell) refreshScannerPermission() {
+	if p == nil || p.scanWin == nil || p.cam != nil {
+		return
+	}
+	win := p.scanWin
+	go func() {
+		st, err := permissionflow.Check(permissionflow.Camera)
+		if err != nil || st != permissionflow.Granted {
+			return
+		}
+		win.Update(func() {
+			if p.scanWin != win || p.cam != nil {
+				return
+			}
+			p.scanErr = ""
+			p.scanFix = false
+			p.scanAsking = false
+			win.Invalidate()
+		})
+	}()
+}
+
+// updateBadge shows the number of unified Attention items on the Board
+// tab, where they are triaged.
 func (p *phoneShell) updateBadge() {
 	if p.tabs == nil {
 		return
 	}
 	n := 0
 	if w := data.cached(); w != nil {
-		n = len(w.Approvals)
+		if len(w.Attention) > 0 {
+			n, _, _, _, _ = client.AttentionCounts(w.Attention)
+		} else {
+			n = len(w.Approvals)
+		}
 	}
 	label := ""
 	if n > 0 {
@@ -421,7 +466,11 @@ func (p *phoneShell) openScanner() {
 		})
 	}
 	win = mygo.NewWindow(mygo.WindowOptions{Title: tr("Pair with a Hub", "与 Hub 配对"), Hidden: true, HideTabsWhenPushed: true, Content: ui.View(view)})
+	p.scanWin = win
 	win.OnClosed(func() {
+		if p.scanWin == win {
+			p.scanWin = nil
+		}
 		if p.cam != nil {
 			p.cam.Destroy()
 			p.cam = nil

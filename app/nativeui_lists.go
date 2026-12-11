@@ -19,14 +19,21 @@ import (
 // in the window (HTML and PDF deliverables), saving files, the frame's
 // memory between launches, pairing, and the app's own update.
 
-// NewWebView makes a web view of the desktop window for a file of the
-// app's origin (/_files/…): untrusted for an agent's HTML, which then
-// calls nothing of the app.
+// NewWebView makes a web view on the desktop window or active phone window for
+// a file of the app's origin (/_files/…): untrusted for an agent's HTML, which
+// then calls nothing of the app.
 func (nuiBackend) NewWebView(url string, untrusted bool) (nui.WebPane, error) {
-	if desktop == nil || desktop.win == nil {
-		return nil, errors.New("web views need the desktop window")
+	var win *mygo.Window
+	switch {
+	case desktop != nil && desktop.win != nil:
+		win = desktop.win
+	case phone != nil:
+		win = phone.activeWindow()
 	}
-	return desktop.win.NewWebView(mygo.WebViewOptions{URL: url, Page: mygo.PageOptions{Untrusted: untrusted},
+	if win == nil {
+		return nil, errors.New("web views need an active app window")
+	}
+	return win.NewWebView(mygo.WebViewOptions{URL: url, Page: mygo.PageOptions{Untrusted: untrusted},
 		BackgroundColor: "light-dark(#ffffff, #1e1e21)"})
 }
 

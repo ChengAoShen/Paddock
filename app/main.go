@@ -45,17 +45,26 @@ var phoneOS = runtime.GOOS == "ios" || runtime.GOOS == "android"
 
 // fileURL is the URL of a deliverable ("dlv:<id>") or an attachment
 // ("att:<hash>") on the app's origin, for the web views that show them.
+// On phones, files go through the per-launch loopback decrypting proxy.
 func fileURL(ref string) string {
 	if strings.HasPrefix(ref, "data:") || strings.HasPrefix(ref, "/") {
 		return ref
 	}
-	return "/_files/" + url.PathEscape(ref)
+	rel := "/_files/" + url.PathEscape(ref)
+	if isPhone() {
+		return phoneFiles.URL(rel)
+	}
+	return rel
 }
 
 // mediaURL is the URL of the page that plays a deliverable (kind "video"
 // or "audio") on the app's origin.
 func mediaURL(ref, kind string) string {
-	return "/_play/" + url.PathEscape(ref) + "?kind=" + url.QueryEscape(kind)
+	rel := "/_play/" + url.PathEscape(ref) + "?kind=" + url.QueryEscape(kind)
+	if isPhone() {
+		return phoneFiles.URL(rel)
+	}
+	return rel
 }
 
 // playerPage is a page with the web engine's player for src.
