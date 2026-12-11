@@ -12,7 +12,7 @@ func TestOpenCloseMainPages(t *testing.T) {
 	a, _ := newApp(t, "/settings")
 	tt := ui.NewTester(a.View, 780, 852)
 	settle(tt)
-	for _, path := range []string{"/board", "/sessions", "/session/a-backend", "/agents", "/library", "/browser", "/devices", "/rules", "/routing", "/quotas", "/deliverables", "/new", "/me", "/onboarding"} {
+	for _, path := range []string{"/home", "/schedule", "/board", "/sessions", "/session/a-backend", "/agents", "/library", "/browser", "/devices", "/rules", "/routing", "/quotas", "/deliverables", "/new", "/me", "/onboarding"} {
 		t.Run(path, func(t *testing.T) {
 			a.Router.Push(path)
 			settle(tt)

@@ -67,13 +67,15 @@ const (
 // Settings mirror the app's settings.json (package main's Settings), with
 // the same JSON names.
 type Settings struct {
-	Source    string         `json:"source"` // mock | live | hub
-	Hub       string         `json:"hub,omitempty"`
-	Theme     string         `json:"theme"` // system | light | dark
-	Onboarded bool           `json:"onboarded"`
-	Notify    NotifySettings `json:"notify"`
-	Accent    string         `json:"accent,omitempty"`   // #rrggbb
-	Language  string         `json:"language,omitempty"` // zh | en | "" (the system's)
+	HomeAsStart bool           `json:"home_as_start,omitempty"`
+	HomeWidgets string         `json:"home_widgets,omitempty"`
+	Source      string         `json:"source"` // mock | live | hub
+	Hub         string         `json:"hub,omitempty"`
+	Theme       string         `json:"theme"` // system | light | dark
+	Onboarded   bool           `json:"onboarded"`
+	Notify      NotifySettings `json:"notify"`
+	Accent      string         `json:"accent,omitempty"`   // #rrggbb
+	Language    string         `json:"language,omitempty"` // zh | en | "" (the system's)
 	// WorkingEnter is what Enter does with a message while the agent
 	// works: "steer" (into the running turn, for agents that take it) or
 	// "" (queue it, which every agent can).

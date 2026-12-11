@@ -1,0 +1,194 @@
+package nui_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+type domainFiveSource struct {
+	*client.Mock
+	deadline time.Time
+}
+
+func (s domainFiveSource) Workspace(ctx context.Context) (*client.Workspace, error) {
+	w, err := s.Mock.Workspace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	w.Projects = []client.Project{{ID: "test-project", Name: "Domain Five project"}}
+	w.Tasks = []client.Task{{ID: "test-task", ProjectID: "test-project"}}
+	w.Agents = []client.Agent{{ID: "test-agent", TaskID: "test-task", Name: "Running helper", Status: client.StatusRunning}}
+	w.Attention = []client.AttentionItem{{ID: "test-attention", Title: "Review this request", Kind: client.AttentionApproval, TaskID: "test-task"}}
+	w.Deliverables = []client.Deliverable{{ID: "test-file", Title: "Presented report", Presented: true, TaskID: "test-task", EventID: "test-event"}}
+	w.Workflows = []client.WorkflowInfo{{ID: "test-workflow", Title: "Weekly briefing", NextRun: s.deadline}}
+	w.Accounts = []client.Account{{Windows: []client.QuotaWindow{{Kind: "5h", UsedPercent: 20}, {Kind: "week", UsedPercent: 40}}}}
+	w.Devices = []client.Device{{ID: "test-device", Online: true}}
+	return w, nil
+}
+
+func domainFive(t *testing.T, route string, phone bool) (*nui.App, *nui.SourceBackend, *ui.Tester, domainFiveSource) {
+	t.Helper()
+	now := time.Now()
+	src := domainFiveSource{client.NewMock(false), time.Date(now.Year(), now.Month(), now.Day(), 14, 0, 0, 0, now.Location())}
+	ctx := context.Background()
+	fixtures, err := src.Events(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fixture := range fixtures {
+		if err := src.DeleteEvent(ctx, fixture.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, SystemLanguage: "en"})
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: route, Sync: true})
+	t.Cleanup(a.Close)
+	view, width, height := a.View, 1440, 900
+	if phone {
+		view, width, height = a.PhoneView(route), 393, 852
+	}
+	return a, b, ui.NewTester(view, width, height), src
+}
+
+func domainClick(t *testing.T, tt *ui.Tester, labels ...string) {
+	t.Helper()
+	for _, label := range labels {
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("click %q: %v", label, err)
+		}
+		settle(tt)
+	}
+}
+
+func domainTexts(t *testing.T, tt *ui.Tester, labels ...string) {
+	t.Helper()
+	for _, label := range labels {
+		if !tt.HasText(label) {
+			t.Errorf("missing %q in %q", label, tt.Texts())
+		}
+	}
+}
+
+func TestDomainFiveOverview(t *testing.T) {
+	for _, phone := range []bool{false, true} {
+		name := "desktop"
+		if phone {
+			name = "phone"
+		}
+		t.Run(name, func(t *testing.T) {
+			_, _, tt, src := domainFive(t, "/home", phone)
+			ctx := context.Background()
+			if _, err := src.CreateEvent(ctx, client.Event{ID: "test-event", ProjectID: "test-project", Title: "Due today", DeadlineAt: src.deadline}); err != nil {
+				t.Fatal(err)
+			}
+			settle(tt)
+			domainTexts(t, tt, "General Bot", "Needs you", "Review this request", "Today", "Due today · 14:00", "Running", "Running helper", "New deliverables", "Presented report", "Projects", "Domain Five project", "Quota · 5h 80% · Week 60%", "Bots online · 1", "Machines · 1 online · 0 offline")
+		})
+	}
+}
+
+func TestDomainFiveCustomizeAndMemory(t *testing.T) {
+	_, b, tt, src := domainFive(t, "/home", false)
+	ctx := context.Background()
+	if _, err := src.SaveProjectMemory(ctx, "test-project", "# Existing"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	domainClick(t, tt, "Customize", "Remove", "Add Running")
+	if got := b.Settings().HomeWidgets; got != "deliverables:medium,projects:medium,running:medium" {
+		t.Fatalf("removed and restored order = %v", got)
+	}
+	domainClick(t, tt, "Reset to defaults")
+	if b.Settings().HomeWidgets != "" {
+		t.Fatal("reset did not restore defaults")
+	}
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	domainClick(t, tt, "Memory", ".paddock/MEMORY.md")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("# Updated")
+	domainClick(t, tt, "Save")
+	memory, err := src.ProjectMemory(ctx, "test-project")
+	if err != nil || memory.Content != "# Updated" {
+		t.Fatalf("memory after save = %+v, %v", memory, err)
+	}
+	domainClick(t, tt, "Memory")
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	if tt.HasText("Project memory") {
+		t.Fatal("Escape left project memory open")
+	}
+}
+
+func TestDomainFiveSchedule(t *testing.T) {
+	a, _, tt, src := domainFive(t, "/schedule?new=1", false)
+	settle(tt)
+	domainTexts(t, tt, "Schedule", "Weekly briefing", "Mon "+src.deadline.AddDate(0, 0, -((int(src.deadline.Weekday())+6)%7)).Format("02"))
+	domainClick(t, tt, "Save")
+	domainTexts(t, tt, "Enter an event title.")
+	domainClick(t, tt, "Title")
+	tt.Type("Example deadline")
+	domainClick(t, tt, "YYYY-MM-DD HH:MM")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type(src.deadline.Format("2006-01-02 15:04"))
+	domainClick(t, tt, "Save")
+	ctx := context.Background()
+	events, err := src.Events(ctx, "")
+	if err != nil || len(events) != 1 || events[0].AutoApprove || !events[0].DeadlineAt.Equal(src.deadline) {
+		t.Fatalf("events after create = %+v, %v", events, err)
+	}
+	domainClick(t, tt, "14:00 Example deadline")
+	domainTexts(t, tt, "Example deadline", "Deadline", "Pending", "Edit", "Delete")
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	if a.Router.Path() != "/schedule" || tt.HasText("Edit") {
+		t.Fatalf("Escape left event open at %s", a.Router.Path())
+	}
+	domainClick(t, tt, "14:00 Example deadline", "Edit", "Title")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("Revised deadline")
+	domainClick(t, tt, "Save", "14:00 Revised deadline", "Mark done")
+	events, err = src.Events(ctx, "")
+	if err != nil || len(events) != 1 || events[0].Title != "Revised deadline" || events[0].Status != "done" {
+		t.Fatalf("events after edit and completion = %+v, %v", events, err)
+	}
+	domainClick(t, tt, "Delete", "Delete event")
+	events, err = src.Events(ctx, "")
+	if err != nil || len(events) != 0 || a.Router.Path() != "/schedule" {
+		t.Fatalf("events after delete = %+v, %v, path %s", events, err, a.Router.Path())
+	}
+}
+
+func TestDomainFiveStartAndSidebar(t *testing.T) {
+	_, b, tt, _ := domainFive(t, "/settings", false)
+	settle(tt)
+	if b.Settings().HomeAsStart {
+		t.Fatal("Overview opt-in defaults on")
+	}
+	for _, label := range []string{"Overview", "Schedule", "Conversations", "Team board", "Deliverables", "Quotas & Routing", "Extensions", "Machines", "Projects", "Agent programs", "Browser"} {
+		domainTexts(t, tt, label)
+	}
+	switchNode, ok := tt.AccessByRole(ui.RoleSwitch, "Use Overview as home page")
+	if !ok {
+		t.Fatal("missing Overview opt-in")
+	}
+	tt.ClickAt(switchNode.Bounds.X+switchNode.Bounds.W/2, switchNode.Bounds.Y+switchNode.Bounds.H/2)
+	settle(tt)
+	if !b.Settings().HomeAsStart {
+		t.Fatal("Overview opt-in did not save")
+	}
+	for _, pair := range [][2]string{{"", "/home"}, {"/board", "/board"}} {
+		a := nui.New(b, nui.Options{Start: pair[0], Sync: true})
+		if got := a.Router.Path(); got != pair[1] {
+			t.Errorf("start %q opened %q, want %q", pair[0], got, pair[1])
+		}
+		a.Close()
+	}
+}

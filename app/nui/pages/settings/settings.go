@@ -58,6 +58,12 @@ func view(c *ui.Context, p *nui.Page) {
 			if nui.Btn(c, nui.T("Devices"), "device", nui.BtnDefault, nui.BtnMd).Clicked() {
 				p.Go("/devices")
 			}
+			if nui.Btn(c, nui.T("Agent programs"), "cpu", nui.BtnDefault, nui.BtnMd).Clicked() {
+				p.Go("/agents")
+			}
+			if nui.Btn(c, nui.T("Browser"), "globe", nui.BtnDefault, nui.BtnMd).Clicked() {
+				p.Go("/browser")
+			}
 		})
 		appearance(c, p)
 		messages(c, p)
@@ -111,6 +117,12 @@ func appearance(c *ui.Context, p *nui.Page) {
 		h.PaddingTop(0) // the page head's gap is the room above the first group
 	}
 	nui.CardList(c, func() {
+		nui.SettingRow(c, nui.T("Use Overview as home page"), "", func() {
+			on := s.HomeAsStart
+			if nui.Toggle(c, &on).Label(nui.T("Use Overview as home page")).Changed() {
+				p.App.SaveSettings(func(s *nui.Settings) { s.HomeAsStart = on })
+			}
+		})
 		nui.SettingRow(c, nui.T("Theme"), "", func() {
 			theme := s.Theme
 			if nui.Seg(c, &theme, nui.Opts("system", nui.T("System"), "light", nui.T("Light"), "dark", nui.T("Dark"))).Changed() {

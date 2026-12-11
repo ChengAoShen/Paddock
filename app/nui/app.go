@@ -84,13 +84,17 @@ type Options struct {
 // New makes the App over a backend. Nothing loads until Attach (or the
 // first frame, with Options.Sync).
 func New(b Backend, o Options) *App {
+	settings := b.Settings()
 	if o.Start == "" {
 		o.Start = "/board"
+		if settings.HomeAsStart {
+			o.Start = "/home"
+		}
 	}
 	a := &App{b: b, opts: o, cache: map[string]*entry{}, pageStates: map[string]any{}}
 	a.Router = ui.NewRouter(o.Start)
 	a.Router.Transition = ui.TransitionNone
-	a.settings = b.Settings()
+	a.settings = settings
 	a.platform = b.Platform()
 	a.applyLang()
 	a.nav.init()

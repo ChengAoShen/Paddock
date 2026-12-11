@@ -35,6 +35,16 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 						}
 					}
 				}
+				a.navItem(c, k, rail, head, "/home", "grid_view", T("Overview"), nil, 0)
+				a.navItem(c, k, rail, head, "/schedule", "schedule", T("Schedule"), nil, 0)
+				inbox := a.InboxCount()
+				a.navItem(c, k, rail, head, "/sessions", "bubble", T("Conversations"), func() {
+					if inbox > 0 {
+						Badge(c, inbox, 18).Tooltip(T("Needs your attention · {0}", inbox))
+						return
+					}
+					Count(c, sessions)
+				}, inbox)
 				a.navItem(c, k, rail, head, "/board", "board", T("Team board"), func() {
 					if attention > 0 {
 						badge := ui.ButtonBase(c.Key("board-attention")).Label(T("Needs your attention · {0}", attention))
@@ -44,19 +54,9 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 						}
 					}
 				}, attention)
-				inbox := a.InboxCount()
-				a.navItem(c, k, rail, head, "/sessions", "bubble", T("Conversations"), func() {
-					if inbox > 0 {
-						Badge(c, inbox, 18).Tooltip(T("Needs your attention · {0}", inbox))
-						return
-					}
-					Count(c, sessions)
-				}, inbox)
-				a.navItem(c, k, rail, head, "/routing", "routes", T("Quotas & Routing"), nil, 0)
 				a.navItem(c, k, rail, head, "/deliverables", "photo.on.rectangle", T("Deliverables"), nil, 0)
-				a.navItem(c, k, rail, head, "/agents", "cpu", T("Agent programs"), nil, 0)
+				a.navItem(c, k, rail, head, "/routing", "routes", T("Quotas & Routing"), nil, 0)
 				a.navItem(c, k, rail, head, "/library", "books.vertical", T("Extensions"), nil, 0)
-				a.navItem(c, k, rail, head, "/browser", "globe", T("Browser"), nil, 0)
 			}
 		})
 		if w != nil {
@@ -281,4 +281,9 @@ func (a *App) railFlyout(c *ui.Context, k *Tokens, id, icon, label string, badge
 	if !shown && open {
 		a.nav.flyout = ""
 	}
+}
+
+// Keep shortcuts available in the command palette alongside the sidebar destinations.
+func init() {
+	palettePages = append(palettePages, struct{ head, icon string }{"home", "grid_view"}, struct{ head, icon string }{"schedule", "schedule"}, struct{ head, icon string }{"browser", "globe"})
 }
