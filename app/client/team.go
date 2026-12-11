@@ -201,6 +201,7 @@ type TeamDeliverable struct {
 	Presented bool   `json:"presented,omitempty"`
 	Device    string `json:"device,omitempty"`
 	Missing   bool   `json:"missing,omitempty"`
+	EventID   string `json:"event_id,omitempty"`
 	Latest    int    `json:"latest"`
 	Versions  []struct {
 		N      int    `json:"n"`

@@ -84,6 +84,8 @@ type Workspace struct {
 	Models []ModelInfo `json:"models"`
 	// Workflows are the schedules, triggers, watches and loops (workflows.go).
 	Workflows []WorkflowInfo `json:"workflows,omitempty"`
+	// Events are the deadline-backed scheduled events (domain45.go).
+	Events []Event `json:"events,omitempty"`
 	// Secretary is the Hub's secretary (secretary.go); nil when the Hub
 	// has none to offer.
 	Secretary *Secretary `json:"secretary,omitempty"`

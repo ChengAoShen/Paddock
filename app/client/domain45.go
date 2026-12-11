@@ -320,8 +320,34 @@ func (m *Mock) UpdateEvent(ctx context.Context, id string, patch map[string]any)
 		if v, ok := patch["title"].(string); ok {
 			m.events[i].Title = v
 		}
+		if v, ok := patch["description"].(string); ok {
+			m.events[i].Description = v
+		}
+		if v, ok := patch["deliverable_spec"].(string); ok {
+			m.events[i].DeliverableSpec = v
+		}
+		if v, ok := patch["project_id"].(string); ok {
+			m.events[i].ProjectID = v
+		}
+		if v, ok := patch["start_policy"].(string); ok {
+			m.events[i].StartPolicy = v
+		}
 		if v, ok := patch["status"].(string); ok {
 			m.events[i].Status = v
+		}
+		if v, ok := patch["auto_approve"].(bool); ok {
+			m.events[i].AutoApprove = v
+		}
+		switch v := patch["deadline_at"].(type) {
+		case time.Time:
+			m.events[i].DeadlineAt = v
+		case string:
+			if t, err := time.Parse(time.RFC3339, v); err == nil {
+				m.events[i].DeadlineAt = t
+			}
+		}
+		if v, ok := patch["buffer_minutes"].(int); ok {
+			m.events[i].BufferMinutes = v
 		}
 		m.events[i].Updated = time.Now().UTC()
 		out := m.events[i]

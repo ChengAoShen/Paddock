@@ -279,7 +279,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 		agentTitle := nonEmpty(d.Title, filepath.Base(d.Path), d.URL)
 		dl := Deliverable{ID: d.ID, TaskID: nonEmpty(d.Team, a.TaskID), SessionID: d.Session, Agent: who,
 			Icon: a.Icon, Title: nonEmpty(d.Label, agentTitle), Kind: deliverableKind(d.Kind, d.Path), Path: nonEmpty(d.Path, d.URL),
-			Version: d.Latest, Created: d.Updated, Presented: d.Presented, Type: d.Type, Missing: d.Missing, Hidden: d.Hidden}
+			Version: d.Latest, Created: d.Updated, Presented: d.Presented, Type: d.Type, Missing: d.Missing, Hidden: d.Hidden, EventID: d.EventID}
 		if d.Label != "" {
 			dl.AgentTitle = agentTitle
 		}

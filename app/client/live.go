@@ -432,6 +432,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		drafts   []Draft
 		attn     []AttentionItem
 		attnErr  error
+		events   []Event
 	)
 	wg.Add(4)
 	go func() { defer wg.Done(); gs, gerr = l.gateway.Status(ctx) }()
@@ -475,6 +476,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 			drafts = l.agentd.drafts(ctx)    // drafts.go: none from a Hub without them
 			lib = l.agentd.Library(ctx)
 			attn, attnErr = l.agentd.Attention(ctx)
+			events, _ = l.Events(ctx, "")
 		}
 	}()
 	wg.Wait()
@@ -511,6 +513,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	}
 
 	w.Workflows = wfs
+	w.Events = events
 	if lib != nil {
 		w.Library = lib
 	}

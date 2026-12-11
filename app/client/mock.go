@@ -70,6 +70,34 @@ func NewMock(animate bool) *Mock {
 	mockMany(m.st, time.Now())        // PADDOCK_MOCK_AGENTS=N: a crowd, for the board
 	mockMachines(m.st, time.Now())    // PADDOCK_MOCK_MACHINES=1: a team across three machines, for the board
 	m.seedSecretaryLocked(time.Now()) // PADDOCK_MOCK_SECRETARY=1: the secretary on, with its exchange (secretary.go)
+	now := time.Now().UTC().Truncate(time.Minute)
+	m.events = []Event{
+		{
+			ID: "ev-passkey", ProjectID: "web", Title: "Passkey sign-in release",
+			Description: "Ship WebAuthn handlers and sign-in form.", DeliverableSpec: "Tested PR + login screenshot",
+			StartPolicy: "now", DeadlineAt: now.Add(4 * time.Hour), PlannedStart: now.Add(-1 * time.Hour),
+			BufferMinutes: 60, Status: "running", TeamID: "t-passkey", TaskID: "t-passkey",
+			EstimatedMinutes: 120, Created: now.Add(-2 * time.Hour), Updated: now,
+		},
+		{
+			ID: "ev-pricing", ProjectID: "web", Title: "Pricing variants review",
+			Description: "Compare three pricing layouts and pick one.", DeliverableSpec: "Comparison deck",
+			StartPolicy: "when_quota", DeadlineAt: now.Add(28 * time.Hour), PlannedStart: now.Add(2 * time.Hour),
+			BufferMinutes: 60, Status: "pending", TeamID: "t-pricing", TaskID: "t-pricing",
+			EstimatedMinutes: 90, Created: now.Add(-3 * time.Hour), Updated: now,
+		},
+		{
+			ID: "ev-quota-doc", ProjectID: "paddock", Title: "Quota window write-up",
+			Description: "Document 5h and weekly pool window rules.", DeliverableSpec: "docs/QUOTAS.md update",
+			StartPolicy: "before_deadline", DeadlineAt: now.Add(52 * time.Hour), PlannedStart: now.Add(6 * time.Hour),
+			BufferMinutes: 90, Status: "at_risk", RiskReason: "insufficient_quota: weekly window low",
+			EstimatedMinutes: 60, Created: now.Add(-4 * time.Hour), Updated: now,
+		},
+	}
+	m.memories = map[string]string{
+		"web":     "# Paddock\n- Keep single source of truth across desktop and phone.\n- Run go vet and go test -short before handing off.\n",
+		"paddock": "# Research\n- Track quota reset timestamps in UTC.\n",
+	}
 	zhAll(&m.st.ws)
 	zhAll(&m.st.sessions)
 	zhAll(&m.st.rules)
@@ -144,6 +172,16 @@ func (m *Mock) Workspace(ctx context.Context) (*Workspace, error) {
 	}
 	w.Projects = listedProjects(w)     // projects.go: as the Hub's
 	w.Attention = DeriveAttention(w)   // attention.go: unified four-class queue
+	if len(m.events) > 0 {
+		w.Events = slices.Clone(m.events)
+	}
+	if len(m.dlvEvents) > 0 {
+		for i := range w.Deliverables {
+			if eid, ok := m.dlvEvents[w.Deliverables[i].ID]; ok {
+				w.Deliverables[i].EventID = eid
+			}
+		}
+	}
 	for id, d := range m.st.sessions { // the Graph's background tasks (graphkids.go)
 		if len(d.Tasks) > 0 {
 			if w.BgTasks == nil {

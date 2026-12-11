@@ -34,6 +34,8 @@ type Deliverable struct {
 	Missing bool   `json:"missing,omitempty"`
 	// Hidden: removed from the list (the file stays).
 	Hidden bool `json:"hidden,omitempty"`
+	// EventID links this deliverable to a scheduled Event when assigned.
+	EventID string `json:"event_id,omitempty"`
 }
 
 // ChangedFile is a file an agent changed.
