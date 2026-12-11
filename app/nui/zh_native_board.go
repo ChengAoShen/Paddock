@@ -305,6 +305,10 @@ func init() {
 		"Disk not connected":                                                           "磁盘未连接",
 		// reclaim
 		"Close all idle":                     "关闭所有空闲",
+		"No idle members to close":           "没有可关闭的空闲成员",
+		"Closed 1 idle member":               "已关闭 1 个空闲成员",
+		"Closed {0} idle members":            "已关闭 {0} 个空闲成员",
+		"Closed the idle members":            "已关闭空闲成员",
 		"Dismiss member":                     "收回",
 		"Done · asleep":                      "已完成 · 已休眠",
 		"Asleep":                             "休眠中",

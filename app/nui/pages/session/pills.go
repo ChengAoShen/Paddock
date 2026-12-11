@@ -50,6 +50,78 @@ var (
 	pillNarrow bool
 )
 
+// pillFold is how many of a phone's pills are in the "…" menu instead of
+// the row, from the right: the effort's, then the mode's. A phone's pills
+// keep their own width (they are a finger's target each), so a row too
+// short for them all, as beside Queue and its chevron while the agent
+// works, has fewer rather than pills over each other.
+var pillFold int
+
+// pillWide is each pill's own width as last laid out, by agent and pill
+// ("mode", "effort"): what phoneFold counts with.
+var pillWide = map[string]float32{}
+
+// modelLeast is the least of the model's name a phone's row shows before
+// a pill folds for it: about five letters.
+const modelLeast = 36
+
+// modelRoom is the least width of a phone's program and model pills: the
+// logo's pill (47), 6, and the model's (33 around its name; 46 by its
+// icon alone, level 4).
+func modelRoom(c *ui.Context, p *nui.Page, d *client.SessionDetail, level int) float32 {
+	if level >= 4 {
+		return 47 + 6 + 46
+	}
+	_, model := nui.SeatNames(p.App.Workspace(), nui.Seat{Agent: d.Agent, Own: d.Models})
+	tw, _ := c.MeasureText(0, ui.Span{Text: model, Size: nui.FSSm})
+	return 47 + 6 + 33 + min(tw, modelLeast)
+}
+
+// phoneFold is how many pills fold into "…" and the model pill's level
+// in a phone's row with room for the pills (0 or less: not laid out yet,
+// nothing folds). The model's name shortens first (to modelLeast), then
+// the effort folds, then the name goes (the mode is worth more in the row
+// than a few letters of it), then the mode folds.
+func phoneFold(c *ui.Context, p *nui.Page, d *client.SessionDetail, room float32) (fold, level int) {
+	if room <= 0 {
+		return 0, 3
+	}
+	id := d.Agent.ID
+	wide := func(name string, guess float32) float32 {
+		if w := pillWide[id+"/"+name]; w > 0 {
+			return w
+		}
+		return guess
+	}
+	_, hasEffort := effortText(p, d)
+	others := len(client.OtherOptions(d.Options)) > 0
+	for _, try := range [][2]int{{0, 3}, {1, 3}, {1, 4}, {2, 4}} {
+		fold, level = try[0], try[1]
+		need := modelRoom(c, p, d, level)
+		if fold < 2 {
+			need += 4 + wide("mode", 45)
+		}
+		if hasEffort && fold < 1 {
+			need += 4 + wide("effort", 45)
+		}
+		if others || fold >= 2 || fold >= 1 && hasEffort {
+			need += 4 + 36 // 44 to touch, 4 of it over the gap either side
+		}
+		if need <= room {
+			break
+		}
+	}
+	return fold, level
+}
+
+// pillAt keeps a phone pill at its own width and notes it (pillWide).
+func pillAt(b ui.Element, id, name string) {
+	b.Shrink(0)
+	if w := b.LayoutBounds().W; w > 0 {
+		pillWide[id+"/"+name] = w
+	}
+}
+
 // pillsCut is whether a composer's row of pills had text cut last frame,
 // by agent (for tests: pillsFor leaves none).
 var pillsCut = map[string]bool{}
@@ -196,9 +268,12 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 	if iconOnly && cur != "bypass" {
 		tip += " · " + label
 	}
+	if p.Phone && pillFold >= 2 {
+		return // in the "…" menu (optionsPill)
+	}
 	b := pill(c, label, cur == "bypass").Disabled(!may).Tooltip(tip)
 	if p.Phone {
-		b.Shrink(0)
+		pillAt(b, a.ID, "mode")
 	}
 	b.Children(func() {
 		nui.Icon(c, icon, 13)
@@ -210,6 +285,18 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 	if !may {
 		return
 	}
+	b.PopoverMenuButton(modeMenu(p, a), nui.MenuLook(c))
+}
+
+// modeMenu is the permission modes' menu: the mode pill's, and a phone's
+// "…" menu's when the pill is folded into it. a is the agent with its
+// pending mode (withPending, once a frame: a second pass would take the
+// pending mode for the Hub's and forget it).
+func modeMenu(p *nui.Page, a client.Agent) func(m *ui.Menu) {
+	cur := a.Mode
+	if cur == "" {
+		cur = "ask"
+	}
 	noAsk := false
 	if w := p.Workspace(); w != nil {
 		for _, pr := range w.Programs {
@@ -218,7 +305,7 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 			}
 		}
 	}
-	b.PopoverMenuButton(func(m *ui.Menu) {
+	return func(m *ui.Menu) {
 		// A program with no ask-first mode says so here: the mode would
 		// otherwise read as a safeguard it is not.
 		if noAsk {
@@ -258,7 +345,7 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 				revokeMode(p, a.ID)
 			}
 		}
-	}, nui.MenuLook(c))
+	}
 }
 
 // modeLook is the mode pill's icon, label and tooltip.
@@ -368,6 +455,16 @@ func setMode(p *nui.Page, id, mode string, minutes int) {
 func modelPill(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	// The place's program and model, the control the Graph's panel and a
 	// workflow step share (nui.SeatPicker).
+	if p.Phone {
+		// The name shortens to its least and no further (phoneFold
+		// makes that room).
+		ui.Row(c).MinWidth(modelRoom(c, p, d, pillLevel)).Shrink(1).Children(func() { modelSeat(c, p, st, d, w) })
+		return
+	}
+	modelSeat(c, p, st, d, w)
+}
+
+func modelSeat(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	ch := nui.SeatPicker(c, p, nui.Seat{Agent: d.Agent, Own: d.Models, Busy: d.Busy}, nui.SeatOpts{Pill: true, Compact: pillLevel >= 1, Bare: pillLevel >= 4,
 		Disabled: !nui.Can(w, "full") || handedOff(d), ModelOpen: &st.comp.modelOpen})
 	nui.ApplySeat(p.App, d.Agent.ID, ch)

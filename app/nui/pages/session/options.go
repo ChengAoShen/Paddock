@@ -21,6 +21,9 @@ func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	if !ok || len(levels) == 0 {
 		return
 	}
+	if p.Phone && pillFold >= 1 {
+		return // in the "…" menu (optionsPill)
+	}
 	// The level in force: what the agent reports, else what the session
 	// started with, else Paddock's default for the agent. Never "default".
 	def := ""
@@ -45,7 +48,7 @@ func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	}
 	b := pill(c, nui.T("Effort: {0}", label), false).Disabled(!may).Tooltip(tip)
 	if p.Phone {
-		b.Shrink(0)
+		pillAt(b, d.Agent.ID, "effort")
 	}
 	b.Children(func() {
 		nui.Icon(c, "psychology", 13)
@@ -57,8 +60,28 @@ func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	if !may {
 		return
 	}
+	menu, _, _ := effortMenu(p, d)
+	b.PopoverMenuButton(menu, nui.MenuLook(c))
+}
+
+// effortMenu is the effort levels' menu and the level in force as the
+// pill says it; false for an agent that reports none. The effort pill's,
+// and a phone's "…" menu's when the pill is folded into it.
+func effortMenu(p *nui.Page, d *client.SessionDetail) (func(m *ui.Menu), string, bool) {
+	o, ok := client.EffortOption(d.Options)
+	levels := client.EffortLevels(o)
+	label, shows := effortText(p, d)
+	if !ok || !shows {
+		return nil, "", false
+	}
+	def := ""
+	if w := p.App.Workspace(); w != nil {
+		def = w.Defaults[d.Agent.Program].Effort
+	}
+	cur, known := client.EffortInForce(o, d.Agent.Effort, def)
+	note := nui.T(o.Description)
 	id := d.Agent.ID
-	b.PopoverMenuButton(func(m *ui.Menu) {
+	return func(m *ui.Menu) {
 		for _, ch := range levels {
 			if m.Item(nui.AgentChoice(ch.Value, ch.Name)).Radio(known && ch.Value == cur.Value).Chosen() {
 				setConfig(p, id, o.ID, ch.Value)
@@ -68,15 +91,33 @@ func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 			m.Separator()
 			m.Item(note).Disabled(true)
 		}
-	}, nui.MenuLook(c))
+	}, label, true
 }
 
 // optionsPill is the "⋯" of the agent's remaining settings, listed as the
 // agent reports them: a select opens its choices, a boolean toggles (fast
-// mode, Codex's collaboration mode…). Nothing when there are none.
+// mode, Codex's collaboration mode…). Nothing when there are none. On a
+// phone it has first the pills its row had no room for (pillFold): the
+// permission mode and the effort, each opening its own menu.
 func optionsPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	opts := client.OtherOptions(d.Options)
-	if len(opts) == 0 {
+	var folded []func(m *ui.Menu)
+	if p.Phone && pillFold >= 2 {
+		a := withPending(d.Agent)
+		_, label, _ := modeLook(a)
+		build := modeMenu(p, a)
+		folded = append(folded, func(m *ui.Menu) {
+			m.Submenu(nui.T("Permission mode"), build).Trailing(label)
+		})
+	}
+	if p.Phone && pillFold >= 1 {
+		if build, label, ok := effortMenu(p, d); ok {
+			folded = append(folded, func(m *ui.Menu) {
+				m.Submenu(nui.T("Reasoning effort"), build).Trailing(label)
+			})
+		}
+	}
+	if len(opts) == 0 && len(folded) == 0 {
 		return
 	}
 	k := nui.Tok(c)
@@ -87,6 +128,12 @@ func optionsPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) 
 	}
 	id := d.Agent.ID
 	menu := func(m *ui.Menu) {
+		for _, f := range folded {
+			f(m)
+		}
+		if len(folded) > 0 && len(opts) > 0 {
+			m.Separator()
+		}
 		for _, o := range opts {
 			o := o
 			if o.Type == "boolean" {
@@ -106,7 +153,7 @@ func optionsPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) 
 	}
 	if pillPhone {
 		// 44 square to touch, the 28 circle to see.
-		b.Size(44, 44).Border(0, k.Hairline).Margin(-8, -8).Draw(func(p *ui.Painter, r ui.Rect) {
+		b.Size(44, 44).Border(0, k.Hairline).Margin(-8, -4).Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Stroke(ui.Rect{X: r.X + (r.W-28)/2 + .5, Y: r.Y + (r.H-28)/2 + .5, W: 27, H: 27}, k.Hairline, 14, 1)
 		})
 	}

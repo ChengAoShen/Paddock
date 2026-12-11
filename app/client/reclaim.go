@@ -165,8 +165,24 @@ type MemberReclaimer interface {
 	DismissMember(ctx context.Context, team, session string) error
 }
 
+// IdleCloser is a MemberReclaimer that says how many members it closed,
+// for the answer the person gets ("Closed 2 idle members", or that there
+// were none: a button that says nothing looks broken).
+type IdleCloser interface {
+	CloseIdle(ctx context.Context, team string) (int, error)
+}
+
 func (a *Agentd) CloseIdleMembers(ctx context.Context, team string) error {
-	return a.do(ctx, http.MethodPost, "/v1/teams/"+url.PathEscape(team)+"/sleep-idle", struct{}{}, nil)
+	_, err := a.CloseIdle(ctx, team)
+	return err
+}
+
+func (a *Agentd) CloseIdle(ctx context.Context, team string) (int, error) {
+	var out struct {
+		Sessions []string `json:"sessions"`
+	}
+	err := a.do(ctx, http.MethodPost, "/v1/teams/"+url.PathEscape(team)+"/sleep-idle", struct{}{}, &out)
+	return len(out.Sessions), err
 }
 
 func (a *Agentd) DismissMember(ctx context.Context, team, session string) error {
@@ -174,11 +190,16 @@ func (a *Agentd) DismissMember(ctx context.Context, team, session string) error 
 }
 
 func (l *Live) CloseIdleMembers(ctx context.Context, team string) error {
-	err := oldHub(l.agentd.CloseIdleMembers(ctx, team))
-	if err == nil {
+	_, err := l.CloseIdle(ctx, team)
+	return err
+}
+
+func (l *Live) CloseIdle(ctx context.Context, team string) (int, error) {
+	n, err := l.agentd.CloseIdle(ctx, team)
+	if err = oldHub(err); err == nil {
 		l.notify(Change{Kind: "workspace"})
 	}
-	return err
+	return n, err
 }
 
 func (l *Live) DismissMember(ctx context.Context, team, session string) error {
@@ -192,14 +213,20 @@ func (l *Live) DismissMember(ctx context.Context, team, session string) error {
 // The sample's: idle members are put to sleep (stopped, asleep), their
 // conversations kept, as the Hub's dismiss does.
 func (m *Mock) CloseIdleMembers(ctx context.Context, team string) error {
+	_, err := m.sleepMembers(team, "")
+	return err
+}
+
+func (m *Mock) CloseIdle(ctx context.Context, team string) (int, error) {
 	return m.sleepMembers(team, "")
 }
 
 func (m *Mock) DismissMember(ctx context.Context, team, session string) error {
-	return m.sleepMembers(team, session)
+	_, err := m.sleepMembers(team, session)
+	return err
 }
 
-func (m *Mock) sleepMembers(team, session string) error {
+func (m *Mock) sleepMembers(team, session string) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	n := 0
@@ -218,9 +245,9 @@ func (m *Mock) sleepMembers(team, session string) error {
 		n++
 	}
 	if session != "" && n == 0 {
-		return fmt.Errorf("no member %s in this team", session)
+		return 0, fmt.Errorf("no member %s in this team", session)
 	}
 	m.recomputeTasksLocked()
 	m.notify(Change{Kind: "workspace"})
-	return nil
+	return n, nil
 }

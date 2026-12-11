@@ -784,8 +784,12 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 					if !open {
 						return
 					}
+					// A row of its own, a finger high: as a small button under
+					// the head it was easy to miss, and its tap opened or
+					// closed the card.
 					if t.Lead != "" && nui.Can(w, "full") && p.App.CanReclaimMembers() &&
-						nui.Btn(c, nui.T("Close all idle"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+						nui.Btn(c.Key("close-idle"), nui.T("Close all idle"), "", nui.BtnDefault, nui.BtnMd).
+							Height(44).FillWidth().Clicked() {
 						p.App.ReclaimMembers(t.ID, "")
 					}
 					for _, a := range team {

@@ -207,7 +207,17 @@ func TestGraphFolderChoiceHoldsSelectedCard(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		frames(tt, 6, 16*time.Millisecond)
+		// The card arrives with the workspace's next push.
+		for range 50 {
+			frames(tt, 6, 16*time.Millisecond)
+			if s0.L != nil && s0.L.ByID[d.ID] != nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if s0.L == nil || s0.L.ByID[d.ID] == nil {
+			t.Fatal("no draft card")
+		}
 		if !own {
 			n := s0.L.ByID[d.ID]
 			s0.v = viewT{k: 0.9, tx: s0.W/3 - n.X*0.9, ty: s0.H/2 - n.Y*0.9}
@@ -222,7 +232,15 @@ func TestGraphFolderChoiceHoldsSelectedCard(t *testing.T) {
 		wx, wy, k := n.X, n.Y, s0.v.k
 		sx, sy := screen(s0, n.X, n.Y)
 		s0.ed.Local.Dir = path // the editor's folder choice, saved by its form
-		frames(tt, 120, 16*time.Millisecond)
+		// The save is another goroutine's: as many frames as it takes.
+		for range 50 {
+			frames(tt, 20, 16*time.Millisecond)
+			if n = s0.L.ByID[d.ID]; n != nil && (n.X != wx || n.Y != wy) {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		frames(tt, 60, 16*time.Millisecond) // and the view settles
 		n = s0.L.ByID[d.ID]
 		if n == nil || n.X == wx && n.Y == wy {
 			t.Fatalf("own view %v: the folder moved the card nowhere (%+v): the test tests nothing", own, n)

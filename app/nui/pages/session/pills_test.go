@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -145,5 +147,92 @@ func TestComposerPillShots(t *testing.T) {
 			frames(tt, 6)
 			nuitest.SavePNG(t, filepath.Join(dir, s.name+".png"), tt.Image())
 		})
+	}
+}
+
+// A phone's composer row never has two controls over each other, least of
+// all while the agent works and a draft waits (Stop, Queue and its chevron
+// beside the pills): the pills keep their width, and those the row has no
+// room for are in the "…" menu, where they still work.
+func TestPhonePillsApart(t *testing.T) {
+	for _, lang := range []string{"en", "zh"} {
+		for _, wide := range []int{375, 402, 440} {
+			t.Run(fmt.Sprintf("%s-%d", lang, wide), func(t *testing.T) {
+				pillLang(t, lang)
+				a, m := newApp(t, "/session/a-backend", true)
+				m.SetTurnTime(time.Minute)
+				tt := ui.NewTester(a.PhoneView("/session/a-backend"), wide, 812)
+				frames(tt, 3)
+				row := func(when string) []ui.AccessInfo {
+					t.Helper()
+					at, ok := tt.Find(nui.T("Program"))
+					if !ok {
+						t.Fatalf("%s: no composer row in %q", when, tt.Texts())
+					}
+					mid := at.Y + at.H/2
+					var in []ui.AccessInfo
+					for _, e := range tt.AccessAll() {
+						if e.Role != ui.RoleButton && e.Role != ui.RoleMenuButton || e.Bounds.W <= 0 {
+							continue
+						}
+						if e.Bounds.Y < mid && mid < e.Bounds.Y+e.Bounds.H {
+							in = append(in, e)
+						}
+					}
+					for i, x := range in {
+						if x.Bounds.X < 0 || x.Bounds.X+x.Bounds.W > float32(wide) {
+							t.Errorf("%s: %q at %v is off a screen %d wide", when, x.Name, x.Bounds, wide)
+						}
+						for _, y := range in[i+1:] {
+							if x.Bounds.X < y.Bounds.X+y.Bounds.W && y.Bounds.X < x.Bounds.X+x.Bounds.W {
+								t.Errorf("%s: %q at %v is over %q at %v", when, x.Name, x.Bounds, y.Name, y.Bounds)
+							}
+						}
+					}
+					return in
+				}
+				has := func(in []ui.AccessInfo, name string) bool {
+					for _, e := range in {
+						if e.Name == name {
+							return true
+						}
+					}
+					return false
+				}
+				idleRow := row("idle")
+				if wide >= 375 && !has(idleRow, nui.T("Ask before changes")) {
+					t.Errorf("an idle row %d wide lost its mode pill: %v", wide, idleRow)
+				}
+				if err := m.Prompt(t.Context(), "a-backend", client.PromptInput{Text: "first thing"}); err != nil {
+					t.Fatal(err)
+				}
+				a.Reload("session:a-backend")
+				frames(tt, 3)
+				row("working")
+				if err := tt.Click(nui.T("Send a message")); err != nil {
+					t.Fatal(err)
+				}
+				tt.Type("and the docs")
+				frames(tt, 4)
+				in := row("working with a draft")
+				for _, s := range []string{"Stop", "Queue", "More ways to send"} {
+					if !has(in, nui.T(s)) {
+						t.Errorf("no %q in the row: %v", s, in)
+					}
+				}
+				// What left the row is in the "…" menu.
+				if has(in, nui.T("Ask before changes")) {
+					return
+				}
+				if err := tt.Click(nui.T("Agent options")); err != nil {
+					t.Fatalf("the mode pill went and there is no … menu: %v", in)
+				}
+				frames(tt, 2)
+				menu := strings.Join(tt.Menu(), "|")
+				if !strings.Contains(menu, nui.T("Permission mode")) {
+					t.Errorf("the … menu has no permission mode: %q", menu)
+				}
+			})
+		}
 	}
 }

@@ -739,7 +739,9 @@ func (a *App) overlays(c *ui.Context, top bool) {
 		if top {
 			row.Top(BarH + InsetPx + 8)
 		} else {
-			row.Bottom(24)
+			// Over the phone's tab bar, not under it.
+			_, _, sb, _ := c.SafeArea()
+			row.Bottom(24 + sb)
 		}
 		row.Children(func() {
 			Glass(c, ui.Row(c).MaxWidth(520).Padding(10, 16).Gap(12).Radius(RTile).AlignItems(ui.Center)).

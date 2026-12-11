@@ -261,7 +261,20 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				row.Gap(4) // two attach buttons and three pills in a phone's width
 			}
 			row.Children(func() {
-				if p.Phone {
+				// A phone's row with Stop, Queue and its chevron in it (the
+				// agent works and a draft waits) has room for one attach
+				// button: the two are its menu.
+				one := p.Phone && working && !cp.empty()
+				if one {
+					nui.IconBtn(c, "plus", nui.T("Attach"), 16).PopoverMenuButton(func(m *ui.Menu) {
+						if m.Item(nui.T("Add photos")).Chosen() {
+							cp.ats.Pick(p.App, true)
+						}
+						if m.Item(nui.T("Attach files")).Chosen() {
+							cp.ats.Pick(p.App, false)
+						}
+					}, nui.MenuLook(c))
+				} else if p.Phone {
 					if nui.IconBtn(c, "picture", nui.T("Add photos"), 16).Clicked() {
 						cp.ats.Pick(p.App, true)
 					}
@@ -270,16 +283,18 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				if p.Phone {
 					attachLabel = nui.T("Attach files")
 				}
-				// On a phone the two buttons' 44 pt touch areas must not overlap
-				// (a finger on the picture attached files): 44 pt between centres.
-				clip := nui.IconBtn(c, "paperclip", attachLabel, 16)
-				if p.Phone {
-					clip.MarginLeft(10)
-				} else {
-					clip.MarginLeft(-6)
-				}
-				if clip.Clicked() {
-					cp.ats.Pick(p.App, false)
+				if !one {
+					// On a phone the two buttons' 44 pt touch areas must not overlap
+					// (a finger on the picture attached files): 44 pt between centres.
+					clip := nui.IconBtn(c, "paperclip", attachLabel, 16)
+					if p.Phone {
+						clip.MarginLeft(10)
+					} else {
+						clip.MarginLeft(-6)
+					}
+					if clip.Clicked() {
+						cp.ats.Pick(p.App, false)
+					}
 				}
 				pills := func() {
 					modelPill(c, p, st, d, w)
@@ -294,7 +309,12 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 					// pills give way under them rather than over each other.
 					// The row clips, so it reaches 8 above and below the
 					// pills, as their 44 high touch areas do (touchPill).
-					ui.Row(c).Gap(4).MinWidth(0).Shrink(1).Clip().Padding(8, 0).Margin(-8, 0).Children(pills)
+					// It takes the row's spare room (it is the row's spacer),
+					// and the pills that room cannot hold at their own width
+					// go into the "…" menu, from the right (phoneFold).
+					pr := ui.Row(c).Gap(4).MinWidth(0).Basis(0).Grow(1).Shrink(1).Clip().Padding(8, 0).Margin(-8, 0)
+					pillFold, pillLevel = phoneFold(c, p, d, pr.LayoutBounds().W)
+					pr.Children(pills)
 				} else {
 					// The pills in a row of their own: whether their text is
 					// cut is theirs, not the working line's beside them (which
@@ -305,7 +325,7 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				}
 				if working || bgRuns(d) {
 					composerWork(c, p, st, d) // worknow.go
-				} else {
+				} else if !p.Phone {
 					ui.Spacer(c)
 				}
 				if stopped && a.HandedTo != "" {

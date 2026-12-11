@@ -81,7 +81,9 @@ func composerWork(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		if !p.Phone {
 			line.MinWidth(0).Shrink(1)
 		}
-		line.Children(func() {
+		// A phone's row with a draft has Stop here and no room to spare:
+		// Stop says the agent works.
+		line.Hidden(p.Phone && !st.comp.empty()).Children(func() {
 			dot := k.Accent
 			if col == k.OrangeFG {
 				dot = k.Orange

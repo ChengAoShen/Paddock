@@ -268,15 +268,45 @@ func (a *App) CanReclaimMembers() bool {
 	return ok
 }
 
+// ReclaimMembers closes a team's idle members (session ""), or one of
+// them. Closing the idle ones always answers: how many it closed, that
+// there were none to close, or why it failed (DoErr's toast) — a button
+// that did its work in silence looked dead, most of all with no idle
+// member to close.
 func (a *App) ReclaimMembers(team, session string) {
-	a.Do(func(ctx context.Context, s client.Source) error {
+	closed := -1 // unknown: a Hub that does not say
+	a.DoErr(func(ctx context.Context, s client.Source) error {
 		reclaimer, ok := s.(client.MemberReclaimer)
 		if !ok {
 			return client.ErrUnsupported
 		}
-		if session == "" {
-			return reclaimer.CloseIdleMembers(ctx, team)
+		if session != "" {
+			return reclaimer.DismissMember(ctx, team, session)
 		}
-		return reclaimer.DismissMember(ctx, team, session)
-	}, nil)
+		if counter, ok := s.(client.IdleCloser); ok {
+			n, err := counter.CloseIdle(ctx, team)
+			closed = n
+			return err
+		}
+		return reclaimer.CloseIdleMembers(ctx, team)
+	}, func(err error) {
+		if err != nil || session != "" {
+			return
+		}
+		a.Toast(ClosedIdleText(closed))
+	})
+}
+
+// ClosedIdleText is the answer to "Close all idle": n members closed (0:
+// none to close; under 0: the Hub did not say how many).
+func ClosedIdleText(n int) string {
+	switch {
+	case n == 0:
+		return T("No idle members to close")
+	case n == 1:
+		return T("Closed 1 idle member")
+	case n > 1:
+		return T("Closed {0} idle members", n)
+	}
+	return T("Closed the idle members")
 }

@@ -59,6 +59,16 @@ func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Con
 				// Under the floating tab bar the page fades into the
 				// background, as the system's scroll edge does, rather than
 				// showing rows cut off through the glass.
+				// And under the bar above (the status bar, the system's
+				// title) nothing of the page shows: rows scrolled up went
+				// through the board's large title. Below it they fade.
+				if top, _, _, _ := c.SafeArea(); top > 0 {
+					defer func() {
+						ui.Box(c).Absolute().Left(0).Right(0).Top(-top).Height(top).PassThrough().Background(k.SheetBG)
+						ui.Box(c).Absolute().Left(0).Right(0).Top(0).Height(18).PassThrough().
+							Material(glass.ScrollEdge{Background: k.SheetBG})
+					}()
+				}
 				if _, _, sb, _ := c.SafeArea(); sb > 0 {
 					defer func() {
 						ui.Box(c).Absolute().Left(0).Right(0).Bottom(-sb).Height(sb + 18).PassThrough().
