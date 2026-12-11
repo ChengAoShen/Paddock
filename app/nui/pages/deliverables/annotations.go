@@ -117,6 +117,9 @@ func annotationLines(patch, fallback string) []annotationLine {
 		for _, hunk := range file.Hunks {
 			oldLine, newLine := hunk.OldStart, hunk.NewStart
 			for _, text := range hunk.Lines {
+				if len(text) == 0 {
+					continue
+				}
 				side := text[0]
 				if side == '\\' {
 					continue

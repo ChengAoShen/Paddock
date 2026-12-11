@@ -23,6 +23,9 @@ type rewindState struct {
 func openRewind(p *nui.Page, d *client.SessionDetail, n int) {
 	id := d.Agent.ID
 	states := pageStateOf(p.App).rewinds
+	if prev := states[id]; prev != nil && prev.cancel != nil {
+		prev.cancel()
+	}
 	dialog := &rewindState{open: true, loading: true, checkpoint: n}
 	states[id] = dialog
 	api, ok := p.App.Backend().Source().(client.SessionAPI)

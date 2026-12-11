@@ -251,7 +251,7 @@ func webBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
 	k := nui.Tok(c)
 	wv, ok := p.App.Backend().(nui.WebViews)
 	urls, ok2 := p.App.Backend().(nui.FileURLs)
-	if !ok || !ok2 || p.Phone {
+	if !ok || !ok2 {
 		title, line := nui.T("Open in the app"), nui.T("Open prototypes and PDFs in the desktop app")
 		if p.Phone {
 			title = nui.T("Not shown on the phone")
