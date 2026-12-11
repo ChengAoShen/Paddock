@@ -77,6 +77,8 @@ func (ts *triggerSet) restart(r Rule) {
 		run = ts.watchDone
 	case WhenIdleQuota:
 		run = ts.pollIdleQuota
+	case WhenDeadline:
+		run = ts.watchDeadline
 	default:
 		return
 	}
@@ -699,6 +701,68 @@ func (ts *triggerSet) pollIdleQuota(ctx context.Context, r Rule) error {
 			return err
 		}
 		check()
+	}
+}
+
+// ---- deadline: deliver before a deadline ----
+
+type deadlineState struct {
+	Fired bool `json:"fired,omitempty"`
+}
+
+func (ts *triggerSet) watchDeadline(ctx context.Context, r Rule) error {
+	var st deadlineState
+	_ = json.Unmarshal(r.State, &st)
+	if st.Fired {
+		return nil
+	}
+	buf := time.Duration(r.When.BufferMinutes) * time.Minute
+	if buf <= 0 {
+		buf = time.Hour
+	}
+	planned := r.When.Deadline.Add(-buf)
+	interval := r.When.Interval.D()
+	if interval <= 0 {
+		interval = time.Minute
+	}
+	shouldStart := func(now time.Time) (bool, string) {
+		if r.When.StartPolicy == "now" {
+			return true, "start_policy=now"
+		}
+		if !now.Before(planned) {
+			return true, "buffer window reached"
+		}
+		if (r.When.StartPolicy == "when_quota" || r.When.StartPolicy == "before_deadline") && ts.e.opts.IdleQuotas != nil {
+			if qs := ts.e.opts.IdleQuotas(ctx); len(qs) > 0 {
+				return true, fmt.Sprintf("early start on expiring quota (%s)", qs[0].Provider)
+			}
+		}
+		return false, ""
+	}
+	for {
+		now := ts.e.clock.Now()
+		if ok, why := shouldStart(now); ok {
+			st.Fired = true
+			if b, err := json.Marshal(st); err == nil {
+				ts.setState(r.ID, b)
+			}
+			ev := map[string]any{
+				"kind":        WhenDeadline,
+				"event_id":    r.When.EventID,
+				"deadline_at": r.When.Deadline.Format(time.RFC3339),
+				"reason":      why,
+				"summary":     fmt.Sprintf("deadline %s (%s)", r.When.Deadline.Format("2006-01-02 15:04"), why),
+			}
+			_ = ts.fire(r, ev)
+			return nil
+		}
+		wait := interval
+		if until := planned.Sub(now); until > 0 && until < wait {
+			wait = until
+		}
+		if err := sleep(ctx, ts.e.clock, wait); err != nil {
+			return err
+		}
 	}
 }
 

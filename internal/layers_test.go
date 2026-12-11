@@ -20,7 +20,7 @@ func TestInternalLayers(t *testing.T) {
 	layerOf := map[string]int{
 		"modelinfo": 1, "providers": 1, "pool": 1, "gateway": 1, "claudebridge": 1, "codexcat": 1, "netproxy": 1,
 		"agentcfg": 2, "acp": 2, "native": 2, "agentd": 2, "mcpbus": 2, "library": 2, "browser": 2,
-		"team": 3, "workflow": 3, "store": 3,
+		"team": 3, "workflow": 3, "store": 3, "planner": 3,
 	}
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {

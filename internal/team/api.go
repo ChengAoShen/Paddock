@@ -59,6 +59,8 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 	h.draftRoutes(mux)     // drafts.go: agents set up on the Graph, not started
 	h.acceptRoutes(mux)    // accept.go: the person accepts a finished task
 	h.attentionRoutes(mux) // attention.go: unified "Needs You" triage queue
+	h.memoryRoutes(mux)    // memory.go: project .paddock/MEMORY.md
+	h.eventRoutes(mux)     // memory.go: scheduled /v1/events CRUD
 	mux.HandleFunc("GET /v1/teams", func(w http.ResponseWriter, r *http.Request) {
 		teams, err := h.db.Teams()
 		out := []TeamStatus{}

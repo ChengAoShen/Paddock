@@ -30,10 +30,11 @@ const (
 	WhenWatch     = "watch"               // a watched PR / CI / deploy changed (Source), until it ends
 	WhenDone      = "done"                // a place finished its work
 	WhenIdleQuota = "idle_expiring_quota" // a periodic subscription has expiring unused quota
+	WhenDeadline  = "deadline"            // deliver before a deadline (scheduled event)
 )
 
 // WhenKinds lists the WHEN kinds.
-var WhenKinds = []string{WhenSchedule, WhenGit, WhenGitHub, WhenFiles, WhenWebhook, WhenWatch, WhenDone, WhenIdleQuota}
+var WhenKinds = []string{WhenSchedule, WhenGit, WhenGitHub, WhenFiles, WhenWebhook, WhenWatch, WhenDone, WhenIdleQuota, WhenDeadline}
 
 // GitHub events of a github rule.
 const (
@@ -112,6 +113,12 @@ type When struct {
 	Provider     string  `json:"provider,omitempty"`
 	MinRemaining float64 `json:"min_remaining,omitempty"` // default 35 (%)
 	MaxHours     float64 `json:"max_hours,omitempty"`     // default 4 (hours)
+
+	// deadline: deliver-by-deadline commitment (docs/PLAN-总览与日程.md §6).
+	Deadline      time.Time `json:"deadline_at,omitzero"`
+	BufferMinutes int       `json:"buffer_minutes,omitempty"` // default 60
+	EventID       string    `json:"event_id,omitempty"`
+	StartPolicy   string    `json:"start_policy,omitempty"` // now | when_quota | before_deadline
 
 	// Overlap: "skip" (default) starts no run while the rule's last run
 	// is still going (a watch tries the event again on its next check);
@@ -269,6 +276,25 @@ func (r *Rule) validate() error {
 			w.Interval = Duration(5 * time.Minute)
 		}
 		w.Interval = Duration(max(w.Interval.D(), 30*time.Second))
+	case WhenDeadline:
+		if w.Deadline.IsZero() {
+			return errors.New("deadline: give deadline_at")
+		}
+		if w.BufferMinutes <= 0 {
+			w.BufferMinutes = 60
+		}
+		if w.StartPolicy == "" {
+			w.StartPolicy = "before_deadline"
+		}
+		switch w.StartPolicy {
+		case "now", "when_quota", "before_deadline":
+		default:
+			return fmt.Errorf("deadline: unknown start_policy %q (now, when_quota, before_deadline)", w.StartPolicy)
+		}
+		if w.Interval.D() == 0 {
+			w.Interval = Duration(time.Minute)
+		}
+		w.Interval = Duration(max(w.Interval.D(), 15*time.Second))
 	case "":
 		return fmt.Errorf("say when the rule starts (%s)", strings.Join(WhenKinds, ", "))
 	default:
@@ -339,6 +365,8 @@ func (w When) describe() string {
 			return "expiring quota (" + w.Provider + ")"
 		}
 		return "expiring quota"
+	case WhenDeadline:
+		return "before " + w.Deadline.Format("2006-01-02 15:04")
 	}
 	return w.Kind
 }

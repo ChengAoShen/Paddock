@@ -203,6 +203,40 @@ ALTER TABLE deliverable_versions ADD COLUMN presented TEXT NOT NULL DEFAULT '';
 ALTER TABLE deliverables ADD COLUMN label TEXT NOT NULL DEFAULT '';
 ALTER TABLE deliverables ADD COLUMN hidden TEXT NOT NULL DEFAULT '';
 `,
+	// 9: scheduled events (deliver-by-deadline) and event_id propagation onto
+	// tasks, teams and deliverables.
+	`
+CREATE TABLE events (
+	id TEXT PRIMARY KEY,
+	project_id TEXT NOT NULL DEFAULT '',
+	title TEXT NOT NULL,
+	description TEXT NOT NULL DEFAULT '',
+	deliverable_spec TEXT NOT NULL DEFAULT '',
+	materials TEXT NOT NULL DEFAULT '[]',
+	start_policy TEXT NOT NULL DEFAULT 'before_deadline',
+	deadline_at TEXT NOT NULL DEFAULT '',
+	planned_start TEXT NOT NULL DEFAULT '',
+	buffer_minutes INTEGER NOT NULL DEFAULT 60,
+	status TEXT NOT NULL DEFAULT 'pending',
+	risk_reason TEXT NOT NULL DEFAULT '',
+	team_id TEXT NOT NULL DEFAULT '',
+	task_id TEXT NOT NULL DEFAULT '',
+	rule_id TEXT NOT NULL DEFAULT '',
+	auto_approve INTEGER NOT NULL DEFAULT 0,
+	estimated_minutes INTEGER NOT NULL DEFAULT 60,
+	estimated_quota_pct REAL NOT NULL DEFAULT 0,
+	failures INTEGER NOT NULL DEFAULT 0,
+	target_device TEXT NOT NULL DEFAULT '',
+	created TEXT NOT NULL,
+	updated TEXT NOT NULL
+);
+CREATE INDEX events_deadline ON events(deadline_at);
+CREATE INDEX events_project ON events(project_id);
+ALTER TABLE tasks ADD COLUMN event_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE teams ADD COLUMN event_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE deliverables ADD COLUMN event_id TEXT NOT NULL DEFAULT '';
+CREATE INDEX deliverables_event ON deliverables(event_id);
+`,
 }
 
 // afterMigration runs Go code in the transaction of a migration (by its
