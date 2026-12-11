@@ -15,13 +15,6 @@ import (
 // Deliverables too big to read whole (a video) are streamed: a player
 // asks for ranges of one, a save copies it to a file as it arrives.
 
-// FileStreamer is a Source that streams a deliverable's content ("dlv:<id>")
-// instead of reading it whole: rng is a Range header ("" for all of it).
-// The caller closes the response's body.
-type FileStreamer interface {
-	StreamFile(ctx context.Context, ref, rng string) (*http.Response, error)
-}
-
 // DeliverableStream asks the Hub for a deliverable's latest (version 0) or
 // given version's content, a range of it when rng is a Range header. The
 // response is 200 or 206; the caller closes its body.
@@ -72,7 +65,7 @@ func FetchToTemp(ctx context.Context, s Source, ref, key, name string) (string, 
 		return "", err
 	}
 	defer os.Remove(tmp.Name())
-	if fs, ok := s.(FileStreamer); ok {
+	if fs, ok := s.(HubLink); ok {
 		res, err := fs.StreamFile(ctx, ref, "")
 		if err == nil {
 			_, err = io.Copy(tmp, res.Body)

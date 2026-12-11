@@ -69,24 +69,10 @@ func (g *Gateway) Flow(ctx context.Context) *Flow {
 	return &f
 }
 
-// GroupEditor makes, changes and removes the gateway's groups.
-type GroupEditor interface {
-	// PutGroup saves group g whole; create refuses a name in use.
-	PutGroup(ctx context.Context, g Group, create bool) error
-	// DeleteGroup removes a custom group, or resets an automatic one.
-	// A group other groups name is kept unless force: InUse says where.
-	DeleteGroup(ctx context.Context, id string, force bool) error
-}
-
 // InUse is a group delete refused: the group is named by UsedBy.
 type InUse struct{ UsedBy []string }
 
 func (e *InUse) Error() string { return "in use by " + strings.Join(e.UsedBy, ", ") }
-
-// RouteTrier shows where a request would go, routing nothing.
-type RouteTrier interface {
-	TryRoute(ctx context.Context, model, shape string) (*TryResult, error)
-}
 
 // TryShapes are the dry run's sample requests: short question, long
 // prompt with high effort, a tool-heavy turn.
@@ -115,15 +101,6 @@ type TrySeat struct {
 	Fallback  bool    `json:"fallback,omitempty"`
 }
 
-// RoutingPorter exports and imports the routing setup.
-type RoutingPorter interface {
-	ExportRouting(ctx context.Context) ([]byte, error)
-	// ImportRouting previews file (apply false) or applies it; mapping
-	// maps refs the pool lacks to ones it has ("" skips).
-	ImportRouting(ctx context.Context, file []byte, mapping map[string]string, apply bool) (*ImportPreview, error)
-	UndoImport(ctx context.Context) error
-}
-
 // ImportPreview is gateway.ImportPreview.
 type ImportPreview struct {
 	Added      []string          `json:"added"`
@@ -147,12 +124,6 @@ type MissingRef struct {
 type gwError struct{ s string }
 
 func (e *gwError) Error() string { return e.s }
-
-var (
-	_ GroupEditor   = (*Live)(nil)
-	_ RouteTrier    = (*Live)(nil)
-	_ RoutingPorter = (*Live)(nil)
-)
 
 // call sends one request to the gateway and decodes a JSON answer into
 // out (nil: none).
@@ -292,13 +263,6 @@ func (l *Live) UndoImport(ctx context.Context) error {
 }
 
 // ---- the sample workspace ----
-
-var (
-	_ GroupEditor   = (*Mock)(nil)
-	_ RouteTrier    = (*Mock)(nil)
-	_ RoutingPorter = (*Mock)(nil)
-	_ TiersSetter   = (*Mock)(nil)
-)
 
 // groupUsers is where a group is named among groups.
 func groupUsers(gs []Group, id string) []string {

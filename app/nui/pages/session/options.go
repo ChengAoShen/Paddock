@@ -168,7 +168,7 @@ func optionsPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) 
 // setConfig sets one of the agent's config options on the session.
 func setConfig(p *nui.Page, id, option string, value any) {
 	p.App.Do(func(ctx context.Context, s client.Source) error {
-		co, ok := s.(client.ConfigOps)
+		co, ok := s.(client.SessionAPI)
 		if !ok {
 			return client.ErrUnsupported
 		}

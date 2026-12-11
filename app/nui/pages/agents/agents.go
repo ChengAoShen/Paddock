@@ -360,10 +360,10 @@ func installButton(c *ui.Context, p *nui.Page, st *state, pr client.Program, dev
 			// The Hub's own install is the one every Hub has; a node's
 			// goes through the Hub to that machine.
 			install, status := func() (*client.AgentInstall, error) { return nil, client.ErrUnsupported }, func() (*client.AgentInstall, error) { return nil, client.ErrUnsupported }
-			if in, ok := src.(client.Installer); ok && dev == "" {
+			if in, ok := src.(client.LocalAgents); ok && dev == "" {
 				install = func() (*client.AgentInstall, error) { return in.InstallAgent(context.Background(), id) }
 				status = func() (*client.AgentInstall, error) { return in.AgentInstallStatus(context.Background(), id) }
-			} else if in, ok := src.(client.MachineInstaller); ok {
+			} else if in, ok := src.(client.NodeAPI); ok {
 				install = func() (*client.AgentInstall, error) { return in.InstallAgentOn(context.Background(), dev, id) }
 				status = func() (*client.AgentInstall, error) { return in.AgentInstallStatusOn(context.Background(), dev, id) }
 			}
@@ -430,7 +430,7 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 		change(&d)
 		delete(st.errs, id)
 		p.App.Do(func(ctx context.Context, s client.Source) error {
-			ops, ok := s.(client.DefaultsOps)
+			ops, ok := s.(client.SettingsAPI)
 			if !ok {
 				return client.ErrUnsupported
 			}
@@ -567,7 +567,7 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 		load := func() {
 			var v *client.AgentSetup
 			var err error
-			if ops, ok := src.(client.SetupOps); ok {
+			if ops, ok := src.(client.LocalAgents); ok {
 				v, err = ops.AgentSetup(context.Background(), id)
 			} else {
 				err = client.ErrUnsupported
@@ -617,9 +617,8 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 		go func() {
 			var v *client.AgentSetup
 			var err error
-			swo, hasSwitch := src.(client.SwitchOps)
-			if ops, ok := src.(client.SetupOps); ok && mode == "direct" && switchable && hasSwitch {
-				v, err = swo.SetUpDirect(context.Background(), id, sw)
+			if ops, ok := src.(client.LocalAgents); ok && mode == "direct" && switchable {
+				v, err = ops.SetUpDirect(context.Background(), id, sw)
 			} else if ok {
 				v, err = ops.SetUpAgent(context.Background(), id, mode, model)
 			} else {

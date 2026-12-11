@@ -34,7 +34,7 @@ func (g *gview) act(what, id string) {
 	case "fork":
 		var nid string
 		p.App.Do(func(ctx context.Context, src client.Source) error {
-			ops, ok := src.(client.TeamOps)
+			ops, ok := src.(client.TeamAPI)
 			if !ok {
 				return errUnsupported
 			}
@@ -96,7 +96,7 @@ func (g *gview) act(what, id string) {
 		s.orderVer++
 	case "revoke":
 		p.App.Do(func(ctx context.Context, src client.Source) error {
-			ap, ok := src.(client.Approver)
+			ap, ok := src.(client.SessionAPI)
 			if !ok {
 				return errUnsupported
 			}
@@ -119,7 +119,7 @@ func (g *gview) rename(id, name string) {
 		return
 	}
 	g.p.App.Do(func(ctx context.Context, src client.Source) error {
-		r, ok := src.(client.Renamer)
+		r, ok := src.(client.SessionAPI)
 		if !ok {
 			return errUnsupported
 		}

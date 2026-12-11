@@ -13,12 +13,6 @@ const (
 	BrowserOn    = "on"
 )
 
-// BrowserAttacher is a source that can add the browser's tools to a
-// conversation by hand.
-type BrowserAttacher interface {
-	AttachBrowser(ctx context.Context, sessionID string) error
-}
-
 // AttachBrowser is POST /v1/sessions/{id}/browser.
 func (a *Agentd) AttachBrowser(ctx context.Context, id string) error {
 	return a.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/browser", struct{}{}, nil)

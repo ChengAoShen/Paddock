@@ -71,8 +71,8 @@ var pending *client.AutoRule
 // time the Rules page shows.
 func Edit(r client.AutoRule) { pending = &r }
 
-func source(s client.Source) (client.AutoRules, error) {
-	r, ok := s.(client.AutoRules)
+func source(s client.Source) (client.WorkspaceAPI, error) {
+	r, ok := s.(client.WorkspaceAPI)
 	if !ok {
 		return nil, client.ErrUnsupported
 	}
@@ -96,7 +96,7 @@ func loadRuns(ctx context.Context, s client.Source) ([]client.AutoRuleRun, error
 }
 
 // do runs an action on the rules, then reads them again.
-func do(p *nui.Page, st *state, act func(ctx context.Context, r client.AutoRules) error, after func()) {
+func do(p *nui.Page, st *state, act func(ctx context.Context, r client.WorkspaceAPI) error, after func()) {
 	doErr(p, st, act, func(err error) {
 		if err == nil && after != nil {
 			after()
@@ -105,7 +105,7 @@ func do(p *nui.Page, st *state, act func(ctx context.Context, r client.AutoRules
 }
 
 // doErr is do for an action whose caller hears of a failure too.
-func doErr(p *nui.Page, st *state, act func(ctx context.Context, r client.AutoRules) error, done func(error)) {
+func doErr(p *nui.Page, st *state, act func(ctx context.Context, r client.WorkspaceAPI) error, done func(error)) {
 	p.App.DoErr(func(ctx context.Context, s client.Source) error {
 		r, err := source(s)
 		if err != nil {
@@ -220,13 +220,13 @@ func row(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r client.Au
 		}
 		if nui.Btn(c, nui.T("Delete"), "", nui.BtnDefault, nui.BtnXs).Label(nui.T("Delete") + ": " + r.Name).Clicked() {
 			id := r.ID
-			do(p, st, func(ctx context.Context, x client.AutoRules) error { return x.DeleteAutoRule(ctx, id) }, nil)
+			do(p, st, func(ctx context.Context, x client.WorkspaceAPI) error { return x.DeleteAutoRule(ctx, id) }, nil)
 		}
 	}
 	ui.Row(c.Key(r.ID)).Gap(12).Padding(10, 0).AlignItems(ui.Start).Children(func() {
 		if nui.Toggle(c, &on).Tooltip(nui.T("On")).Label(nui.T("On") + ": " + r.Name).Changed() {
 			id, now := r.ID, on
-			doErr(p, st, func(ctx context.Context, x client.AutoRules) error { return x.EnableAutoRule(ctx, id, now) },
+			doErr(p, st, func(ctx context.Context, x client.WorkspaceAPI) error { return x.EnableAutoRule(ctx, id, now) },
 				nui.Choose(p.App, "rule-on:"+id, !now, now))
 		}
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {

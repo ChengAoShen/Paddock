@@ -6,19 +6,6 @@ import (
 	"fmt"
 )
 
-// Attacher moves agents that already run in the team hierarchy (the
-// board's graph: a line dragged from one agent to another, or "Move
-// under…"). The rules are agentd's (internal/team/attach.go): the parent
-// may not be the agent itself or below it; a solo parent leads a new
-// team; what is below the agent moves with it, and a lead's whole team
-// with the lead.
-type Attacher interface {
-	// AttachAgent makes session work under parent.
-	AttachAgent(ctx context.Context, session, parent string) error
-	// DetachAgent takes session out of its team: under no one again.
-	DetachAgent(ctx context.Context, session string) error
-}
-
 // CanAttach says whether agent id may be put under parent in w, and if not
 // why: the pages dim the agents it may not go under.
 func CanAttach(w *Workspace, id, parent string) error {

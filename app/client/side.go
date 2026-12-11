@@ -29,22 +29,6 @@ type SideThread struct {
 	Updated   time.Time `json:"updated"`
 }
 
-// SideOps are the side questions of sources that have them.
-type SideOps interface {
-	// AskSide asks the session's side thread (starting it when there is
-	// none) and returns the side thread's session id. The session's own
-	// conversation is not touched.
-	AskSide(ctx context.Context, sessionID string, in PromptInput) (string, error)
-	// Side is the session's side thread; nil when it has none.
-	Side(ctx context.Context, sessionID string) (*SideThread, error)
-	// EndSide ends the side thread (Clear).
-	EndSide(ctx context.Context, sessionID string) error
-	// ContinueSide makes the side thread a conversation of its own: a fork
-	// of the session with the side conversation too. It returns the new
-	// session's id; the side thread ends.
-	ContinueSide(ctx context.Context, sessionID string) (string, error)
-}
-
 // agentdSide is GET /v1/sessions/{id}/side.
 type agentdSide struct {
 	Session   string    `json:"session"`
@@ -122,5 +106,3 @@ func (l *Live) ContinueSide(ctx context.Context, id string) (string, error) {
 	l.wake()
 	return r.Session, err
 }
-
-var _ SideOps = (*Live)(nil)

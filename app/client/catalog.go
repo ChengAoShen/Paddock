@@ -1,7 +1,6 @@
 package client
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -15,30 +14,6 @@ import (
 // by site/tools/catalog); the Hub fetches and caches it and installs from
 // it (internal/library, catalog*.go). Live asks the Hub (live_catalog.go);
 // the sample serves the same file (sample_catalog.json, mock_catalog.go).
-
-// CatalogSource is a source that serves the catalog.
-type CatalogSource interface {
-	// Catalog is the catalog as the Hub has it, with what is installed
-	// from it here (CatalogItem.Installed). ErrHubTooOld: the Hub has no
-	// catalog to serve.
-	Catalog(ctx context.Context) (*Catalog, error)
-}
-
-// CatalogInstaller installs from the catalog: an item at its pinned
-// commit, with the values it asks for (by name) and, of a collection, the
-// skills picked, into the library, from which the Hub gives it to every
-// program that takes it.
-type CatalogInstaller interface {
-	// PlanCatalog says what installing id (of a collection, skills; all
-	// when none) does here, writing nothing; for an installed item at an
-	// older commit, what the update changes.
-	PlanCatalog(ctx context.Context, id string, skills []string) (*CatalogPlan, error)
-	InstallCatalog(ctx context.Context, id string, o CatalogInstallOptions) error
-	RemoveCatalog(ctx context.Context, id string) error
-	// SkillMD is a skill's SKILL.md at the pinned commit (skill names one
-	// of a collection), plain text.
-	SkillMD(ctx context.Context, id, skill string) (string, error)
-}
 
 // CatalogInstallOptions are an install's values: a server's secrets and
 // parameters by name, of a collection the skills to install (all when

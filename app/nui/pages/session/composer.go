@@ -175,7 +175,7 @@ func mentionedPaths(text string, picked []string) []string {
 func findFiles(p *nui.Page, cp *composer, id, q string) {
 	cp.fileQ, cp.fileHits, cp.fileAsked = q, nil, true
 	get := func() []string {
-		ff, ok := p.App.Backend().Source().(client.FileFinder)
+		ff, ok := p.App.Backend().Source().(client.SessionAPI)
 		if !ok {
 			return nil
 		}

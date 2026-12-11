@@ -43,21 +43,6 @@ func (d *DirList) UpPath() string {
 	return d.Path + "/.."
 }
 
-// FolderLister are sources that list the folders of a machine that runs
-// agents: its home, mounted disks and recent projects. device is a
-// Device.Name (a member's Device; "" or the Hub's own name is the Hub),
-// path is absolute or relative to home ("" for home). Files are never
-// listed. A Hub older than the route says ErrOldHub; devices need full
-// permission.
-type FolderLister interface {
-	ListDirs(ctx context.Context, device, path string) (*DirList, error)
-}
-
-var (
-	_ FolderLister = (*Live)(nil)
-	_ FolderLister = (*Mock)(nil)
-)
-
 func (l *Live) ListDirs(ctx context.Context, device, dir string) (*DirList, error) {
 	p := "/v1/dirs"
 	if n := l.nodeName(device); n != "" && n != "local" {

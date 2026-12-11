@@ -120,7 +120,7 @@ func TestAutomaticRuleCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt, 3)
-	list, _ := src.(client.AutoRules).AutoRules(context.Background())
+	list, _ := src.(client.WorkspaceAPI).AutoRules(context.Background())
 	var got *client.AutoRule
 	for i := range list {
 		if list[i].What.Text == "Update the dependencies" {

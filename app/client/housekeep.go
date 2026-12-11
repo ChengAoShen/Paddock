@@ -41,12 +41,6 @@ type CleanupResult struct {
 	TempBytes int64            `json:"temp_bytes"`
 }
 
-// Housekeeper is a source whose Hub tidies its disk.
-type Housekeeper interface {
-	Storage(ctx context.Context) (Storage, error)
-	CleanUp(ctx context.Context) (CleanupResult, error)
-}
-
 func (a *Agentd) Storage(ctx context.Context) (Storage, error) {
 	var s Storage
 	err := a.do(ctx, http.MethodGet, "/v1/housekeeping/storage", nil, &s)

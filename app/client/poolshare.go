@@ -70,11 +70,6 @@ type PoolImport struct {
 	Restart bool `json:"restart"`
 }
 
-// PoolImporter adds a sign-in of another machine to the Hub's pool.
-type PoolImporter interface {
-	ImportSignIn(ctx context.Context, s MachineSignIn) (*PoolImport, error)
-}
-
 // LocalSignIns is this computer's sign-ins, for a desktop joined to a Hub
 // (the app sets it; poolshare.Recent and poolshare.Export).
 type LocalSignIns struct {
@@ -82,8 +77,6 @@ type LocalSignIns struct {
 	Find   func() []poolshare.Found
 	Export func(kind, key string) (*poolshare.Bundle, error)
 }
-
-var _ PoolImporter = (*Live)(nil)
 
 // machineSignIns are the sign-ins of the Hub's other machines, and this
 // computer's when it is joined to a Hub.

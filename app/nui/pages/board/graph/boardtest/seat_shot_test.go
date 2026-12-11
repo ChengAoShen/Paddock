@@ -42,7 +42,7 @@ func TestGraphSelectedShots(t *testing.T) {
 			var nid string
 			a.Do(func(ctx context.Context, s client.Source) error {
 				var err error
-				nid, err = s.(client.TeamOps).Handoff(ctx, "a-lead", client.HandoffInput{Agent: "codex", How: "history"})
+				nid, err = s.(client.TeamAPI).Handoff(ctx, "a-lead", client.HandoffInput{Agent: "codex", How: "history"})
 				return err
 			}, nil)
 			step(20)

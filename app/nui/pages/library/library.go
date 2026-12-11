@@ -66,7 +66,7 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 	}
 	w := p.Workspace()
-	_, hasCatalog := p.App.Backend().Source().(client.CatalogSource)
+	_, hasCatalog := p.App.Backend().Source().(client.LibraryAPI)
 	root.Children(func() {
 		if p.Phone {
 			nui.PhoneTitle(c, p, nui.T("Extensions"))

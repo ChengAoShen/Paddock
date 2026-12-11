@@ -1,6 +1,6 @@
 package graph
 
-// Putting an agent under another (client.Attacher): a line dragged from a
+// Putting an agent under another (client.TeamAPI): a line dragged from a
 // card's handle to another card, or "Move under…" in its menu (a picker,
 // for phones, where drags are hard). The agents it may not go under (itself,
 // what works under it, the lead it has) dim while the line is drawn; the
@@ -44,7 +44,7 @@ func (g *gview) canLink(n *Node, a *client.Agent) bool {
 	if a.Draft {
 		return g.canDraft() // a draft goes under an agent or a draft (drafts.go)
 	}
-	_, ok := g.p.App.Backend().Source().(client.Attacher)
+	_, ok := g.p.App.Backend().Source().(client.TeamAPI)
 	return ok
 }
 
@@ -185,7 +185,7 @@ func (g *gview) attach(id, parent string) {
 // attachNow puts a running agent under parent.
 func (g *gview) attachNow(id, parent string) {
 	g.p.App.Do(func(ctx context.Context, src client.Source) error {
-		at, ok := src.(client.Attacher)
+		at, ok := src.(client.TeamAPI)
 		if !ok {
 			return errUnsupported
 		}
@@ -201,7 +201,7 @@ func (g *gview) detach(id string) {
 
 func (g *gview) detachNow(id string) {
 	g.p.App.Do(func(ctx context.Context, src client.Source) error {
-		at, ok := src.(client.Attacher)
+		at, ok := src.(client.TeamAPI)
 		if !ok {
 			return errUnsupported
 		}

@@ -22,7 +22,7 @@ const rowLen = 10
 
 func loadCatalog(p *nui.Page) nui.Data[*client.Catalog] {
 	return nui.Load(p.App, "catalog", func(ctx context.Context, s client.Source) (*client.Catalog, error) {
-		cs, ok := s.(client.CatalogSource)
+		cs, ok := s.(client.LibraryAPI)
 		if !ok {
 			return nil, nil
 		}
@@ -417,7 +417,7 @@ func searchView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, cat 
 // show it busy meanwhile. undo offers, once it is in, a toast to take it
 // out again (the one-click install from a card).
 func install(p *nui.Page, st *state, it client.CatalogItem, undo bool) {
-	ci, ok := p.App.Backend().Source().(client.CatalogInstaller)
+	ci, ok := p.App.Backend().Source().(client.LibraryAPI)
 	if !ok || st.busy[it.ID] {
 		return
 	}
@@ -470,7 +470,7 @@ func oneClick(it client.CatalogItem) bool {
 
 // remove takes an installed item out of the library and the programs.
 func remove(p *nui.Page, st *state, it client.CatalogItem) {
-	ci, ok := p.App.Backend().Source().(client.CatalogInstaller)
+	ci, ok := p.App.Backend().Source().(client.LibraryAPI)
 	if !ok || st.busy[it.ID] {
 		return
 	}

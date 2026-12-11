@@ -49,18 +49,9 @@ func (s *GatewayStatus) ownLogins() []OwnLogin {
 	return out
 }
 
-// OwnLoginSetter puts a program's own sign-in in the pool or keeps it out.
-type OwnLoginSetter interface {
-	SetOwnLoginPooled(ctx context.Context, kind string, pooled bool) error
-}
-
-var _ OwnLoginSetter = (*Live)(nil)
-
 func (l *Live) SetOwnLoginPooled(ctx context.Context, kind string, pooled bool) error {
 	return l.gw(ctx, http.MethodPut, "/paddock/accounts/own", map[string]any{"kind": kind, "pooled": pooled})
 }
-
-var _ OwnLoginSetter = (*Mock)(nil)
 
 // SetOwnLoginPooled puts the own login in or out as the Hub does: in, its
 // account is in the pool (an empty one the first time); out, it is not.

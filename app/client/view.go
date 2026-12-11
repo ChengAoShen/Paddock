@@ -17,11 +17,6 @@ const (
 	ViewTerminal     = "terminal"
 )
 
-// ViewOps switch a session between conversation and terminal mode.
-type ViewOps interface {
-	SetView(ctx context.Context, sessionID, view string) error
-}
-
 func checkView(view string) error {
 	if view != ViewConversation && view != ViewTerminal {
 		return fmt.Errorf("unknown view %q (want conversation or terminal)", view)

@@ -15,7 +15,7 @@ import (
 // picker the new-task page and the Graph's "＋ New" menu and drafts share.
 // That machine is the Hub's or a node's, which this computer's file dialog
 // cannot show: Browse… lists its folders, by name, through the source
-// (client.FolderLister): its home, mounted disks and recent projects (the
+// (client.WorkspaceAPI): its home, mounted disks and recent projects (the
 // machine decides; its keys and sign-ins are never listed). Devices need
 // full permission there. When the machine is this computer, Choose… also
 // opens the system's own folder dialog (desktop). A typed path is always
@@ -44,11 +44,11 @@ const pickWait = 12 * time.Second
 
 // FolderLister is the source's folder listing when this device may use
 // it.
-func FolderLister(p *Page, w *client.Workspace) (client.FolderLister, bool) {
+func FolderLister(p *Page, w *client.Workspace) (client.WorkspaceAPI, bool) {
 	if p == nil || !Can(w, "full") {
 		return nil, false
 	}
-	fl, ok := p.App.Backend().Source().(client.FolderLister)
+	fl, ok := p.App.Backend().Source().(client.WorkspaceAPI)
 	return fl, ok
 }
 

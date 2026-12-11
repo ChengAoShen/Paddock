@@ -505,7 +505,7 @@ func ApplySeat(a *App, id string, ch SeatChange) {
 	switch ch.Action {
 	case SeatSet:
 		a.Do(func(ctx context.Context, s client.Source) error {
-			co, ok := s.(client.ConfigOps)
+			co, ok := s.(client.SessionAPI)
 			if !ok {
 				return client.ErrUnsupported
 			}
@@ -514,7 +514,7 @@ func ApplySeat(a *App, id string, ch SeatChange) {
 	case SeatHandoff:
 		var nid string
 		a.Do(func(ctx context.Context, s client.Source) error {
-			t, ok := s.(client.TeamOps)
+			t, ok := s.(client.TeamAPI)
 			if !ok {
 				return client.ErrUnsupported
 			}

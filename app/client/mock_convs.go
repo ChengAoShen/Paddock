@@ -11,12 +11,10 @@ import (
 	"time"
 )
 
-// The mock's conversation records (client.Conversations, docs/archive/CONCEPTS-愿景-2026-11.md
+// The mock's conversation records (client.SessionAPI, docs/archive/CONCEPTS-愿景-2026-11.md
 // §5.4). An archived conversation is one whose session is kept but whose
 // agent is off the workspace (so off the board and the sidebar); the
 // session's copies of its agent and task bring it back.
-
-var _ Conversations = (*Mock)(nil)
 
 // archivedLocked lists the archived agents, from their sessions.
 func (m *Mock) archivedLocked() []Agent {

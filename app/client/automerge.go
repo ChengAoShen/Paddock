@@ -17,16 +17,6 @@ type HubSwitches struct {
 	AutoClean bool `json:"auto_clean"`
 }
 
-// AutoMerger is a source whose Hub merges and cleans on its own.
-type AutoMerger interface {
-	HubSwitches(ctx context.Context) (HubSwitches, error)
-	// SetHubSwitches changes the ones given (nil: unchanged).
-	SetHubSwitches(ctx context.Context, merge, clean *bool) error
-	// SetTeamAutoMerge is a team's own auto-merge: true, false, or nil to
-	// follow the Hub's.
-	SetTeamAutoMerge(ctx context.Context, team string, on *bool) error
-}
-
 func (a *Agentd) HubSwitches(ctx context.Context) (HubSwitches, error) {
 	var out struct {
 		AutoMerge *bool `json:"auto_merge"`

@@ -168,5 +168,3 @@ func (m *Mock) mockCommandLocked(id string, d *SessionDetail, text string) bool 
 	}
 	return false
 }
-
-var _ BackgroundOps = (*Mock)(nil)

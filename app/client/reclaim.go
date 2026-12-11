@@ -29,13 +29,6 @@ type MemberWorktree struct {
 	Removed bool   `json:"removed,omitempty"`
 }
 
-// WorktreeCleaner is a source that can clean a team's member worktrees.
-type WorktreeCleaner interface {
-	// CleanWorktrees lists the task's member worktrees (dryRun) or removes
-	// those of the sessions in remove.
-	CleanWorktrees(ctx context.Context, taskID string, dryRun bool, remove []string) ([]MemberWorktree, error)
-}
-
 // CleanWorktrees is POST /v1/teams/{id}/worktrees/clean.
 func (a *Agentd) CleanWorktrees(ctx context.Context, team string, dryRun bool, remove []string) ([]MemberWorktree, error) {
 	var out struct {
@@ -76,12 +69,6 @@ func (a *Agentd) IdleMinutes(ctx context.Context) (int, error) {
 // SetIdleMinutes sets the Hub's idle stop.
 func (a *Agentd) SetIdleMinutes(ctx context.Context, n int) error {
 	return a.do(ctx, http.MethodPut, "/v1/reclaim", map[string]int{"idle_minutes": n}, nil)
-}
-
-// IdleStopper is a source whose Hub stops idle team members.
-type IdleStopper interface {
-	IdleMinutes(ctx context.Context) (int, error)
-	SetIdleMinutes(ctx context.Context, n int) error
 }
 
 // A Hub from before these routes (0.0.6) says ErrOldHub, not
@@ -147,29 +134,12 @@ func (m *Mock) CleanWorktrees(ctx context.Context, taskID string, dryRun bool, r
 	return out, nil
 }
 
-// TaskAccepter marks a finished task accepted (验收), or takes it back.
-type TaskAccepter interface {
-	AcceptTask(ctx context.Context, taskID string, on bool) error
-}
-
 func (l *Live) AcceptTask(ctx context.Context, taskID string, on bool) error {
 	err := oldHub(l.agentd.AcceptTask(ctx, taskID, on))
 	if err == nil {
 		l.notify(Change{Kind: "workspace"})
 	}
 	return err
-}
-
-type MemberReclaimer interface {
-	CloseIdleMembers(ctx context.Context, team string) error
-	DismissMember(ctx context.Context, team, session string) error
-}
-
-// IdleCloser is a MemberReclaimer that says how many members it closed,
-// for the answer the person gets ("Closed 2 idle members", or that there
-// were none: a button that says nothing looks broken).
-type IdleCloser interface {
-	CloseIdle(ctx context.Context, team string) (int, error)
 }
 
 func (a *Agentd) CloseIdleMembers(ctx context.Context, team string) error {

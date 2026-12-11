@@ -1,37 +1,8 @@
 package client
 
 import (
-	"context"
 	"time"
 )
-
-// Split (docs/archive/CONCEPTS-愿景-2026-11.md §5.1): a conversation becomes several lines, each
-// with only the context it needs (a context pack), each handed to the
-// agent that suits it; finished lines report back as result cards, and
-// lines can be joined back. agentd's endpoints (split/suggest,
-// split/preview, split, split_out records, rejoin) are documented in
-// docs/archive/PLAN-旧版.md as they land; a source may implement Splitter, and the
-// service says ErrUnsupported otherwise.
-type Splitter interface {
-	// SuggestSplit reads the conversation (or the selection) with a cheap
-	// model and proposes lines, each with a goal, its messages and files
-	// and a recommended agent, model and device.
-	SuggestSplit(ctx context.Context, sessionID string, sel SplitSelection) ([]SplitLine, error)
-	// PreviewSplit fills each line's context pack for review.
-	PreviewSplit(ctx context.Context, sessionID string, lines []SplitLine) ([]SplitLine, error)
-	// SplitLines starts the lines (with their edited packs); it returns the new
-	// sessions, in the lines' order.
-	SplitLines(ctx context.Context, sessionID string, req SplitRequest) ([]string, error)
-	// SplitState is what the conversation shows about its splits: the
-	// lines split out of it, and an agent's suggestion to split, if any.
-	SplitState(ctx context.Context, sessionID string) (*SplitState, error)
-	// DismissSplitHint hides the suggestion card.
-	DismissSplitHint(ctx context.Context, sessionID string) error
-	// Rejoin joins lines back: their code merged (by the lead or a merge
-	// agent) and/or a digest of their conversations added to this one. It
-	// returns the session doing the merge, if any.
-	Rejoin(ctx context.Context, sessionID string, in RejoinInput) (string, error)
-}
 
 // SplitSelection is what to split: messages, a passage of text, or a point
 // in history (From: the code starts from that item's checkpoint). Empty:

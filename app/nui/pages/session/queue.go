@@ -29,9 +29,9 @@ func queueRows(d *client.SessionDetail) []row {
 }
 
 // queueDo does something to the queue of session id and shows the result.
-func queueDo(p *nui.Page, id string, fn func(ctx context.Context, q client.QueueOps) error, then func()) {
+func queueDo(p *nui.Page, id string, fn func(ctx context.Context, q client.SessionAPI) error, then func()) {
 	p.App.Do(func(ctx context.Context, s client.Source) error {
-		q, ok := s.(client.QueueOps)
+		q, ok := s.(client.SessionAPI)
 		if !ok {
 			return client.ErrUnsupported
 		}
@@ -93,7 +93,7 @@ func queuedLine(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, 
 			return
 		}
 		if btn(nui.T("Send now")).Clicked() {
-			queueDo(p, id, func(ctx context.Context, qo client.QueueOps) error { return qo.SendQueued(ctx, id, qid, "") },
+			queueDo(p, id, func(ctx context.Context, qo client.SessionAPI) error { return qo.SendQueued(ctx, id, qid, "") },
 				func() { st.list.ScrollToEnd() })
 		}
 		if text != "" && !fromPaddock && q.Images == 0 && q.Files == 0 && cp.empty() {
@@ -106,10 +106,10 @@ func queuedLine(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, 
 			}
 		}
 		if i > 0 && icon("chevron.up", nui.T("Move up")).Clicked() {
-			queueDo(p, id, func(ctx context.Context, qo client.QueueOps) error { return qo.MoveQueued(ctx, id, qid, i-1) }, nil)
+			queueDo(p, id, func(ctx context.Context, qo client.SessionAPI) error { return qo.MoveQueued(ctx, id, qid, i-1) }, nil)
 		}
 		if i < n-1 && icon("chevron.down", nui.T("Move down")).Clicked() {
-			queueDo(p, id, func(ctx context.Context, qo client.QueueOps) error { return qo.MoveQueued(ctx, id, qid, i+1) }, nil)
+			queueDo(p, id, func(ctx context.Context, qo client.SessionAPI) error { return qo.MoveQueued(ctx, id, qid, i+1) }, nil)
 		}
 		if icon("xmark", nui.T("Remove")).Clicked() {
 			unqueue(nil)

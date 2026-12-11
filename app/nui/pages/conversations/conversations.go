@@ -90,7 +90,7 @@ func view(c *ui.Context, p *nui.Page) {
 	cf := f.convFilter()
 	key := fmt.Sprintf("convs:%+v:%s", cf, q)
 	d := nui.Load(p.App, key, func(ctx context.Context, s client.Source) (rowsResult, error) {
-		if cv, ok := s.(client.Conversations); ok {
+		if cv, ok := s.(client.WorkspaceAPI); ok {
 			rows, err := cv.List(ctx, cf, q)
 			return rowsResult{rows: rows, fullText: true}, err
 		}

@@ -41,7 +41,7 @@ func moreMenu(c *ui.Context, p *nui.Page, w *client.Workspace, im *importState) 
 // portMenu fills that menu (nil when the source cannot export): the ⋯'s
 // and the page head's right-click.
 func portMenu(c *ui.Context, p *nui.Page, im *importState) func(m *ui.Menu) {
-	if _, ok := p.App.Backend().Source().(client.RoutingPorter); !ok {
+	if _, ok := p.App.Backend().Source().(client.QuotaRoutingAPI); !ok {
 		return nil
 	}
 	svc := c.Services()
@@ -83,7 +83,7 @@ func exportRouting(p *nui.Page, svc ui.Services) {
 	}
 	p.App.Do(func(ctx context.Context, s client.Source) error {
 		var err error
-		if data, err = s.(client.RoutingPorter).ExportRouting(ctx); err != nil {
+		if data, err = s.(client.QuotaRoutingAPI).ExportRouting(ctx); err != nil {
 			return err
 		}
 		if fs != nil {
@@ -107,7 +107,7 @@ func previewImport(p *nui.Page, im *importState) {
 	var pv *client.ImportPreview
 	var err error
 	run := func(ctx context.Context, s client.Source) error {
-		pv, err = s.(client.RoutingPorter).ImportRouting(ctx, []byte(text), mapping, false)
+		pv, err = s.(client.QuotaRoutingAPI).ImportRouting(ctx, []byte(text), mapping, false)
 		return nil
 	}
 	p.App.Do(run, func() {
@@ -186,13 +186,13 @@ func importDialog(c *ui.Context, p *nui.Page, w *client.Workspace, im *importSta
 		if nui.Btn(c, nui.T("Import"), "", nui.BtnPrimary, nui.BtnMd).Disabled(!ok).Clicked() && ok {
 			text, mapping := im.text, im.mapping
 			p.App.Do(func(ctx context.Context, s client.Source) error {
-				_, err := s.(client.RoutingPorter).ImportRouting(ctx, []byte(text), mapping, true)
+				_, err := s.(client.QuotaRoutingAPI).ImportRouting(ctx, []byte(text), mapping, true)
 				return err
 			}, func() {
 				*im = importState{}
 				p.App.ToastAction(nui.T("Routing imported"), nui.T("Undo import"), func() {
 					p.App.Do(func(ctx context.Context, s client.Source) error {
-						return s.(client.RoutingPorter).UndoImport(ctx)
+						return s.(client.QuotaRoutingAPI).UndoImport(ctx)
 					}, func() { p.App.Toast(nui.T("Routing is back as it was")) })
 				})
 			})

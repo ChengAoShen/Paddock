@@ -37,14 +37,6 @@ type ModeOption struct {
 	Description string `json:"description,omitempty"`
 }
 
-// ConfigOps are sources that can set a session's config options.
-type ConfigOps interface {
-	// SetConfig sets option id of a running session: value is a select
-	// option's value id (a string) or a boolean option's bool. "model"
-	// also reaches an agent with only the older model selector.
-	SetConfig(ctx context.Context, sessionID, id string, value any) error
-}
-
 // IsEffort reports whether o is the agent's reasoning-effort option.
 func (o ConfigOption) IsEffort() bool {
 	if o.Category == "thought_level" {
@@ -227,11 +219,6 @@ func (m *Mock) SetConfig(ctx context.Context, sessionID, id string, value any) e
 	}
 	return fmt.Errorf("the agent has no setting %q", id)
 }
-
-var (
-	_ ConfigOps = (*Live)(nil)
-	_ ConfigOps = (*Mock)(nil)
-)
 
 // mockCaps mirrors agentcfg.Supports for the sample programs.
 func mockCaps(program, driver string) AgentCaps {

@@ -388,7 +388,7 @@ func modeLook(a client.Agent) (icon, label, tip string) {
 // bypass until revoked (back to ask).
 func revokeMode(p *nui.Page, id string) {
 	p.App.Do(func(ctx context.Context, s client.Source) error {
-		ap, ok := s.(client.Approver)
+		ap, ok := s.(client.SessionAPI)
 		if !ok {
 			return client.ErrUnsupported
 		}
@@ -433,7 +433,7 @@ func setMode(p *nui.Page, id, mode string, minutes int) {
 	}
 	pendingModes[id] = pm
 	p.App.Do(func(ctx context.Context, s client.Source) error {
-		ap, ok := s.(client.Approver)
+		ap, ok := s.(client.SessionAPI)
 		if !ok {
 			return client.ErrUnsupported
 		}

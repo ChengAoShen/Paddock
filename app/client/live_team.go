@@ -367,7 +367,7 @@ func (l *Live) createTeam(ctx context.Context, t NewTask) (*Task, error) {
 	return &Task{ID: ts.ID, Title: req.Title, Status: StatusStarting, Template: t.Template, Lead: ts.Lead, Created: ts.Created, Updated: ts.Updated}, nil
 }
 
-// ── Conversation operations (TeamOps) ──────────────────────
+// ── Conversation operations (TeamAPI) ──────────────────────
 
 func (l *Live) Fork(ctx context.Context, id string, in ForkInput) (string, error) {
 	body := map[string]any{"agent": in.Agent, "model": in.Model, "prompt": in.Prompt, "name": in.Name}

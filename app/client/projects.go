@@ -88,7 +88,7 @@ func ProjectConversations(w *Workspace, projectID string) (ids []string, working
 // archived (restorable from Conversations). Nothing on the disk is
 // touched.
 func RemoveProject(ctx context.Context, s Source, projectID string) error {
-	cv, ok := s.(Conversations)
+	cv, ok := s.(WorkspaceAPI)
 	if !ok {
 		return ErrUnsupported
 	}

@@ -17,15 +17,6 @@ import (
 // role + number. Names are unique within a tree ("·2" on a collision) and
 // stable once set; only the user renames.
 
-// Renamer is a source that lets the user rename an agent. agentd's PATCH
-// on the agent ({name}) and its event come with the backend (docs/archive/PLAN-旧版.md);
-// until then the live source has no Renamer.
-type Renamer interface {
-	Rename(ctx context.Context, id, name string) error
-}
-
-var _ Renamer = (*Mock)(nil)
-
 // mockNames are the sample's role names: name, source, task description.
 var mockNames = map[string][3]string{
 	"a-lead":      {"主控", "fallback", "Add passkey sign-in next to the password form. Keep the password path working."},

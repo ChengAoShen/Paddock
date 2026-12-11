@@ -4,7 +4,7 @@
 // and workers, versions, a loop, a review loop, a pipeline, a schedule,
 // a trigger, a watch), its rules, its agents and the prompt, and starts
 // it. A team starts as a task (Source.CreateTask); the other workflows
-// through client.Workflows.StartWorkflow.
+// through client.WorkspaceAPI.StartWorkflow.
 package newtask
 
 import (
@@ -724,14 +724,14 @@ func start(p *nui.Page, w *client.Workspace, f *form) {
 				lead = t.Lead
 			}
 			if err == nil && goal != "" {
-				b, ok := s.(client.BackgroundOps)
+				b, ok := s.(client.SessionAPI)
 				switch {
 				case !ok:
 					err = client.ErrUnsupported
 				case lead == "":
 					err = errors.New(nui.T("The agent did not start."))
 				case len(goalImages) > 0:
-					if gi, ok := s.(client.GoalImages); ok {
+					if gi, ok := s.(client.SessionAPI); ok {
 						err = gi.SetGoalWithImages(ctx, lead, goal, trim(f.check), goalImages)
 					} else {
 						err = b.ControlGoal(ctx, lead, client.GoalSet, goal, trim(f.check))
@@ -740,7 +740,7 @@ func start(p *nui.Page, w *client.Workspace, f *form) {
 					err = b.ControlGoal(ctx, lead, client.GoalSet, goal, trim(f.check))
 				}
 			}
-		} else if wf, ok := s.(client.Workflows); !ok {
+		} else if wf, ok := s.(client.WorkspaceAPI); !ok {
 			err = client.ErrUnsupported
 		} else if info, err = wf.StartWorkflow(ctx, spec); err == nil && info != nil && info.TaskID != "" {
 			if ws, err2 := s.Workspace(ctx); err2 == nil {

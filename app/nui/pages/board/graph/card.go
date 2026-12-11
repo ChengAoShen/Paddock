@@ -349,7 +349,7 @@ func (g *gview) approvalRow(ap client.Approval) {
 func (g *gview) answer(id, decision string) {
 	g.s.cardAt = ""
 	g.p.App.Do(func(ctx context.Context, src client.Source) error {
-		if ap, ok := src.(client.Approver); ok {
+		if ap, ok := src.(client.SessionAPI); ok {
 			return ap.AnswerWith(ctx, client.AnswerInput{ID: id, Decision: decision})
 		}
 		return src.Answer(ctx, id, decision)

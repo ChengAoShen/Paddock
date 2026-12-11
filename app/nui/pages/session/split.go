@@ -24,7 +24,7 @@ import (
 // nil when the source can't split).
 func splitState(p *nui.Page, id string) *client.SplitState {
 	d := nui.Load(p.App, "split:"+id, func(ctx context.Context, s client.Source) (*client.SplitState, error) {
-		sp, ok := s.(client.Splitter)
+		sp, ok := s.(client.SessionAPI)
 		if !ok {
 			return nil, nil
 		}
@@ -33,8 +33,8 @@ func splitState(p *nui.Page, id string) *client.SplitState {
 	return d.Value
 }
 
-func splitter(s client.Source) (client.Splitter, error) {
-	if sp, ok := s.(client.Splitter); ok {
+func splitter(s client.Source) (client.SessionAPI, error) {
+	if sp, ok := s.(client.SessionAPI); ok {
 		return sp, nil
 	}
 	return nil, client.ErrUnsupported

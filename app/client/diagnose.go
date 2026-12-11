@@ -46,12 +46,6 @@ func LogSize() string {
 	return applog.HumanSize(n)
 }
 
-// Diagnoser is a source whose agentd gives its machine's diagnostics:
-// this machine's for "live", the Hub's for "hub" (full permission).
-type Diagnoser interface {
-	Diagnose(ctx context.Context, session string) (string, error)
-}
-
 // Diagnose is GET /v1/diagnose: the machine's diagnostics as text.
 func (a *Agentd) Diagnose(ctx context.Context, session string) (string, error) {
 	p := "/v1/diagnose"
@@ -78,8 +72,10 @@ func Diagnostics(ctx context.Context, src Source, version, session string) strin
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	role := "this machine is the Hub"
-	var mine Diagnoser
-	switch d, ok := src.(Diagnoser); {
+	var mine interface {
+		Diagnose(ctx context.Context, session string) (string, error)
+	}
+	switch d, ok := src.(HubLink); {
 	case src.Kind() == "mock":
 		role = "the sample (nothing runs)"
 	case src.Kind() == "live" && ok:
@@ -109,7 +105,7 @@ func Diagnostics(ctx context.Context, src Source, version, session string) strin
 
 // HubDiagnostics are the Hub's own, asked over the link (full permission).
 func HubDiagnostics(ctx context.Context, src Source, session string) (string, error) {
-	d, ok := src.(Diagnoser)
+	d, ok := src.(HubLink)
 	if !ok || src.Kind() != "hub" {
 		return "", ErrUnsupported
 	}

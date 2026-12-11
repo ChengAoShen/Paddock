@@ -260,7 +260,7 @@ type Agent struct {
 	Asleep bool `json:"asleep,omitempty"`
 	// Browser is the agents' browser for the conversation: "" none,
 	// BrowserReady (its tools are added when its agent first uses it, or
-	// by hand: BrowserAttacher), BrowserOn (they are added).
+	// by hand: TeamAPI.AttachBrowser), BrowserOn (they are added).
 	Browser string `json:"browser,omitempty"`
 	// ReportStatus is a team member's last report: done, failed, blocked
 	// or working ("" before its first).
@@ -421,30 +421,6 @@ type Rule struct {
 	Approval string    `json:"approval,omitempty"`
 	LastUsed time.Time `json:"last_used,omitzero"`
 	Updated  time.Time `json:"updated,omitzero"`
-}
-
-// FileFinder is what a source does to complete an "@file" in a message: it
-// lists the files of a session's worktree (git's ignored ones left out)
-// that match q, best first. A source without it offers no files.
-type FileFinder interface {
-	SessionFiles(ctx context.Context, sessionID, q string) ([]string, error)
-}
-
-// Approver is what a source does beyond Source.Answer: scoped and batch
-// answers, standing rules and permission modes. A source without it gets
-// fallbacks (one answer at a time; rules and modes unsupported).
-type Approver interface {
-	AnswerWith(ctx context.Context, in AnswerInput) error
-	AnswerBatch(ctx context.Context, ids []string, decision string) error
-	Rules(ctx context.Context) ([]Rule, error)
-	SaveRule(ctx context.Context, r Rule) (*Rule, error)
-	DeleteRule(ctx context.Context, id string) error
-	// SetMode switches a session's permission mode live; minutes > 0
-	// time-boxes it (bypass), after which it returns to the agent's default.
-	SetMode(ctx context.Context, sessionID, mode string, minutes int) error
-	// RevokeMode ends a time-boxed mode now (back to the mode before it),
-	// or, when the mode is not time-boxed, returns the session to ask.
-	RevokeMode(ctx context.Context, sessionID string) error
 }
 
 // ApprovalOption is one answer to an approval.
@@ -610,19 +586,6 @@ const (
 	DeliverInterrupt = "interrupt" // the turn stops and the message runs next; the queue stays
 )
 
-// QueueOps is what a source does with the messages waiting for their turn
-// beyond Source.Unqueue.
-type QueueOps interface {
-	// SendQueued sends a waiting message now: delivery is DeliverSteer or
-	// DeliverInterrupt; empty steers when the agent can and interrupts
-	// otherwise.
-	SendQueued(ctx context.Context, sessionID, queueID, delivery string) error
-	// MoveQueued moves a waiting message to position to (0 goes next).
-	MoveQueued(ctx context.Context, sessionID, queueID string, to int) error
-	// ResumeQueue lets a paused queue go on.
-	ResumeQueue(ctx context.Context, sessionID string) error
-}
-
 // FileInput is a file sent with a message: its name and base64 data.
 type FileInput struct {
 	Name string `json:"name"`
@@ -716,29 +679,6 @@ type HandoffInput struct {
 	Model string `json:"model,omitempty"`
 	How   string `json:"how,omitempty"` // full | summary | history (a copy, seeded with the transcript)
 	Note  string `json:"note,omitempty"`
-}
-
-// TeamOps are the conversation and team operations of sources with a
-// team layer.
-type TeamOps interface {
-	// Fork returns the new session's id.
-	Fork(ctx context.Context, sessionID string, in ForkInput) (string, error)
-	// Handoff returns the new session's id; the old one stops.
-	Handoff(ctx context.Context, sessionID string, in HandoffInput) (string, error)
-	// Rewind undoes the session's last turn: files and conversation.
-	Rewind(ctx context.Context, sessionID string) error
-	// RewindTo undoes the conversation back to before one user message,
-	// given as the page's item (its id; its time for the stored message).
-	RewindTo(ctx context.Context, sessionID, itemID string, at time.Time) error
-	// Merge asks the task's lead to merge sessions' branches.
-	Merge(ctx context.Context, taskID string, sessions []string) (string, error)
-	// SendTeam posts the human's message on a task's bus ("" is the lead),
-	// with files attached (images or any file, 32 MB each at most): agentd
-	// stores them as attachments and copies them into each recipient's
-	// directory.
-	SendTeam(ctx context.Context, taskID, to, text string, files ...FileInput) error
-	// StopTask stops every member of a task.
-	StopTask(ctx context.Context, taskID string) error
 }
 
 // fileMime is a file's type by its name, else by its bytes.

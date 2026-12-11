@@ -46,7 +46,7 @@ type ruleForm struct {
 const rulesKey = "approval-rules"
 
 func loadRules(ctx context.Context, s client.Source) ([]client.Rule, error) {
-	ap, ok := s.(client.Approver)
+	ap, ok := s.(client.SessionAPI)
 	if !ok {
 		return nil, client.ErrUnsupported
 	}
@@ -151,7 +151,7 @@ func ruleRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r clien
 			if nui.Btn(c, nui.T("Delete"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
 				id := r.ID
 				p.App.Do(func(ctx context.Context, s client.Source) error {
-					ap, ok := s.(client.Approver)
+					ap, ok := s.(client.SessionAPI)
 					if !ok {
 						return client.ErrUnsupported
 					}
@@ -253,7 +253,7 @@ func ruleEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 			if nui.Btn(c, nui.T("Save"), "", nui.BtnPrimary, nui.BtnSm).Clicked() {
 				r := f.r
 				p.App.Do(func(ctx context.Context, s client.Source) error {
-					ap, ok := s.(client.Approver)
+					ap, ok := s.(client.SessionAPI)
 					if !ok {
 						return client.ErrUnsupported
 					}

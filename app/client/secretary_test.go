@@ -83,7 +83,7 @@ func TestLiveSecretary(t *testing.T) {
 		t.Fatalf("its conversation: %+v", d.Agent)
 	}
 
-	var ops SecretaryOps = l
+	var ops WorkspaceAPI = l
 	if _, err := ops.SaveSecretary(ctx, SecretarySettings{Enabled: true, Agent: "codex", Act: SecretaryAnswer, Brief: true, HourlyCap: 5, Lang: "zh"}); err != nil {
 		t.Fatal(err)
 	}

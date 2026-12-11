@@ -45,7 +45,7 @@ func TestIdleRow(t *testing.T) {
 	if !tt.HasText("Sleep a member after it is idle for") || !tt.HasText("30 min") {
 		t.Fatalf("no idle row: %q", tt.Texts())
 	}
-	is := a.Backend().Source().(client.IdleStopper)
+	is := a.Backend().Source().(client.SettingsAPI)
 	if err := is.SetIdleMinutes(context.Background(), 0); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestAutoSwitches(t *testing.T) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
 	}
-	am := a.Backend().Source().(client.AutoMerger)
+	am := a.Backend().Source().(client.SettingsAPI)
 	ctx := context.Background()
 	if s, _ := am.HubSwitches(ctx); !s.AutoMerge || !s.AutoClean {
 		t.Fatalf("not on by default: %+v", s)

@@ -322,8 +322,8 @@ func reviewBy(d *client.SessionDetail, w *client.Workspace, rs reviewSheet) clie
 	return client.ReviewBy{Session: rs.who}
 }
 
-func reviewOps(s client.Source) (client.ReviewOps, error) {
-	if r, ok := s.(client.ReviewOps); ok {
+func reviewOps(s client.Source) (client.TeamAPI, error) {
+	if r, ok := s.(client.TeamAPI); ok {
 		return r, nil
 	}
 	return nil, client.ErrUnsupported

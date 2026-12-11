@@ -25,8 +25,8 @@ const lanKey = "settings:lanshare"
 
 // lanDo runs one sharing action off the main thread, then reads the
 // sharing state again.
-func lanDo(p *nui.Page, f *lanForm, what string, fn func(ctx context.Context, ls client.LANSharer) error, done ...func(error)) {
-	ls, ok := p.App.Backend().Source().(client.LANSharer)
+func lanDo(p *nui.Page, f *lanForm, what string, fn func(ctx context.Context, ls client.QuotaRoutingAPI) error, done ...func(error)) {
+	ls, ok := p.App.Backend().Source().(client.QuotaRoutingAPI)
 	if !ok {
 		return
 	}
@@ -54,11 +54,11 @@ func lanDo(p *nui.Page, f *lanForm, what string, fn func(ctx context.Context, ls
 // daily limits and Remove; then the pools of other machines this one
 // uses, and a code to join one.
 func shareRows(c *ui.Context, p *nui.Page, st *state) {
-	if _, ok := p.App.Backend().Source().(client.LANSharer); !ok {
+	if _, ok := p.App.Backend().Source().(client.QuotaRoutingAPI); !ok {
 		return
 	}
 	d := nui.Load(p.App, lanKey, func(ctx context.Context, s client.Source) (*client.LANShare, error) {
-		ls, ok := s.(client.LANSharer)
+		ls, ok := s.(client.QuotaRoutingAPI)
 		if !ok {
 			return nil, client.ErrUnsupported
 		}
@@ -73,7 +73,7 @@ func shareRows(c *ui.Context, p *nui.Page, st *state) {
 		nui.T("Paddock on machines you add here uses this pool through this machine; the keys never leave it."), func() {
 			on := nui.Chosen(p.App, "lan:on", sh.On)
 			if nui.Toggle(c, &on).Label(nui.T("Share subscriptions on the local network")).Disabled(f.busy != "").Changed() {
-				lanDo(p, f, "switch", func(ctx context.Context, ls client.LANSharer) error {
+				lanDo(p, f, "switch", func(ctx context.Context, ls client.QuotaRoutingAPI) error {
 					if !on {
 						f.offer = nil
 					}
@@ -114,7 +114,7 @@ func sharing(c *ui.Context, p *nui.Page, f *lanForm, sh *client.LANShare) {
 	})
 	nui.SettingRow(c, nui.T("Add a machine"), nui.T("On the other machine, paste the code in Settings › Privacy."), func() {
 		if nui.Btn(c, nui.T("Show a code"), "", nui.BtnDefault, nui.BtnSm).Disabled(f.busy != "" || !sh.Listening).Clicked() {
-			lanDo(p, f, "offer", func(ctx context.Context, ls client.LANSharer) error {
+			lanDo(p, f, "offer", func(ctx context.Context, ls client.QuotaRoutingAPI) error {
 				o, err := ls.LANOffer(ctx)
 				if err == nil {
 					p.App.Update(func() { f.offer = o })
@@ -156,7 +156,7 @@ func peerRows(c *ui.Context, p *nui.Page, f *lanForm, peer client.LANPeer) {
 		nui.TokensText(peer.Today.TokensIn+peer.Today.TokensOut), peer.Total.Requests)
 	nui.SettingRow(c, peer.Name, used, func() {
 		if nui.Btn(c, nui.T("Remove"), "", nui.BtnDefault, nui.BtnSm).Disabled(f.busy != "").Clicked() {
-			lanDo(p, f, "remove", func(ctx context.Context, ls client.LANSharer) error { return ls.RemovePeer(ctx, peer.ID) })
+			lanDo(p, f, "remove", func(ctx context.Context, ls client.QuotaRoutingAPI) error { return ls.RemovePeer(ctx, peer.ID) })
 		}
 	})
 	ui.Row(c).Padding(0, 14, 10, 14).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -183,7 +183,7 @@ func peerRows(c *ui.Context, p *nui.Page, f *lanForm, peer client.LANPeer) {
 			l := lim
 			l.RequestsDay = n
 			lim = l
-			lanDo(p, f, "limits", func(ctx context.Context, ls client.LANSharer) error { return ls.SetPeerLimits(ctx, peer.ID, l) },
+			lanDo(p, f, "limits", func(ctx context.Context, ls client.QuotaRoutingAPI) error { return ls.SetPeerLimits(ctx, peer.ID, l) },
 				nui.Choose(p.App, limKey, peer.Limits, l))
 		}
 		tok := strconv.FormatInt(lim.TokensDay, 10)
@@ -203,7 +203,7 @@ func peerRows(c *ui.Context, p *nui.Page, f *lanForm, peer client.LANPeer) {
 			n, _ := strconv.ParseInt(tok, 10, 64)
 			l := lim
 			l.TokensDay = n
-			lanDo(p, f, "limits", func(ctx context.Context, ls client.LANSharer) error { return ls.SetPeerLimits(ctx, peer.ID, l) },
+			lanDo(p, f, "limits", func(ctx context.Context, ls client.QuotaRoutingAPI) error { return ls.SetPeerLimits(ctx, peer.ID, l) },
 				nui.Choose(p.App, limKey, peer.Limits, l))
 		}
 	})
@@ -229,7 +229,7 @@ func borrowing(c *ui.Context, p *nui.Page, f *lanForm, sh *client.LANShare) {
 		})
 		code := strings.TrimSpace(f.code)
 		if nui.Btn(c, nui.T("Join"), "", nui.BtnDefault, nui.BtnSm).Disabled(code == "" || f.busy != "").Clicked() {
-			lanDo(p, f, "join", func(ctx context.Context, ls client.LANSharer) error {
+			lanDo(p, f, "join", func(ctx context.Context, ls client.QuotaRoutingAPI) error {
 				err := ls.JoinPool(ctx, code)
 				if err == nil {
 					p.App.Update(func() { f.code = "" })
@@ -245,11 +245,11 @@ func borrowing(c *ui.Context, p *nui.Page, f *lanForm, sh *client.LANShare) {
 				first := nui.Chosen(p.App, "lan:first:"+s.ID, s.First)
 				nui.Faint(c, nui.T("Before this machine's own"))
 				if nui.Toggle(c, &first).Label(nui.T("Before this machine's own")).Disabled(f.busy != "").Changed() {
-					lanDo(p, f, "order", func(ctx context.Context, ls client.LANSharer) error { return ls.SetSourceFirst(ctx, s.ID, first) },
+					lanDo(p, f, "order", func(ctx context.Context, ls client.QuotaRoutingAPI) error { return ls.SetSourceFirst(ctx, s.ID, first) },
 						nui.Choose(p.App, "lan:first:"+s.ID, !first, first))
 				}
 				if nui.Btn(c, nui.T("Remove"), "", nui.BtnDefault, nui.BtnSm).Disabled(f.busy != "").Clicked() {
-					lanDo(p, f, "leave", func(ctx context.Context, ls client.LANSharer) error { return ls.LeavePool(ctx, s.ID) })
+					lanDo(p, f, "leave", func(ctx context.Context, ls client.QuotaRoutingAPI) error { return ls.LeavePool(ctx, s.ID) })
 				}
 			})
 		})

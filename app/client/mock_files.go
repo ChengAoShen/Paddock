@@ -323,9 +323,6 @@ document.getElementById('pk').onclick=function(){var m=document.getElementById('
 </script></body></html>
 `
 
-var _ FileFinder = (*Mock)(nil)
-var _ FileFinder = (*Live)(nil)
-
 // mockWorktree are the files of every sample session's worktree.
 var mockWorktree = []string{
 	"README.md",

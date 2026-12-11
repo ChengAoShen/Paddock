@@ -325,9 +325,9 @@ func (a *App) nodeDialogView(c *ui.Context, d *nodeDialog) {
 	if below > 0 {
 		what = T("“{0}” and the {1} conversations under it", name, below)
 	}
-	run := func(fn func(ctx context.Context, cv client.Conversations) error, after func()) {
+	run := func(fn func(ctx context.Context, cv client.WorkspaceAPI) error, after func()) {
 		a.dlgRun(d, func(ctx context.Context, s client.Source) error {
-			cv, ok := s.(client.Conversations)
+			cv, ok := s.(client.WorkspaceAPI)
 			if !ok {
 				return client.ErrUnsupported
 			}
@@ -389,7 +389,7 @@ func (a *App) nodeDialogView(c *ui.Context, d *nodeDialog) {
 				if p == n.Project {
 					p = ""
 				}
-				run(func(ctx context.Context, cv client.Conversations) error { return cv.Split(ctx, id, p) }, nil)
+				run(func(ctx context.Context, cv client.WorkspaceAPI) error { return cv.Split(ctx, id, p) }, nil)
 			}
 		})
 	case "move":
@@ -405,7 +405,7 @@ func (a *App) nodeDialogView(c *ui.Context, d *nodeDialog) {
 			ui.Spacer(c)
 			if Btn(c, T("Move"), "", BtnPrimary, BtnMd).Disabled(d.busy || d.value == "" || d.value == n.Project).Clicked() {
 				p, id := d.value, n.ID
-				run(func(ctx context.Context, cv client.Conversations) error { return cv.Move(ctx, id, p) }, nil)
+				run(func(ctx context.Context, cv client.WorkspaceAPI) error { return cv.Move(ctx, id, p) }, nil)
 			}
 		})
 	case "attach":
@@ -418,7 +418,7 @@ func (a *App) nodeDialogView(c *ui.Context, d *nodeDialog) {
 			ui.Spacer(c)
 			if Btn(c, T("Attach here"), "", BtnPrimary, BtnMd).Disabled(d.busy || d.value == "" || d.value == n.up()).Clicked() {
 				p, id := d.value, n.ID
-				run(func(ctx context.Context, cv client.Conversations) error { return cv.Attach(ctx, id, p) }, nil)
+				run(func(ctx context.Context, cv client.WorkspaceAPI) error { return cv.Attach(ctx, id, p) }, nil)
 			}
 		})
 	case "export":
@@ -433,7 +433,7 @@ func (a *App) nodeDialogView(c *ui.Context, d *nodeDialog) {
 			ui.Spacer(c)
 			if Btn(c, T("Archive"), "", BtnPrimary, BtnMd).Disabled(d.busy).Clicked() {
 				id := n.ID
-				run(func(ctx context.Context, cv client.Conversations) error { return cv.Archive(ctx, id, true) }, nil)
+				run(func(ctx context.Context, cv client.WorkspaceAPI) error { return cv.Archive(ctx, id, true) }, nil)
 			}
 		})
 	case "delete":
@@ -460,7 +460,7 @@ func (a *App) nodeDialogView(c *ui.Context, d *nodeDialog) {
 						open = true
 					}
 				}
-				run(func(ctx context.Context, cv client.Conversations) error { return cv.Delete(ctx, id) }, func() {
+				run(func(ctx context.Context, cv client.WorkspaceAPI) error { return cv.Delete(ctx, id) }, func() {
 					if open {
 						a.Router.Replace("/sessions")
 					}
@@ -478,7 +478,7 @@ func (a *App) renameNode(d *nodeDialog) {
 	}
 	id := d.node.ID
 	a.dlgRun(d, func(ctx context.Context, s client.Source) error {
-		r, ok := s.(client.Renamer)
+		r, ok := s.(client.SessionAPI)
 		if !ok {
 			return client.ErrUnsupported
 		}
@@ -564,7 +564,7 @@ func (a *App) exportDialog(c *ui.Context, d *nodeDialog, below int) {
 	if d.format != "link" {
 		id, format, tree := n.ID, d.format, d.tree
 		preview = Load(a, fmt.Sprintf("export:%s:%s:%v", id, format, tree), func(ctx context.Context, s client.Source) (*client.ExportResult, error) {
-			cv, ok := s.(client.Conversations)
+			cv, ok := s.(client.WorkspaceAPI)
 			if !ok {
 				return nil, client.ErrUnsupported
 			}
@@ -676,7 +676,7 @@ func (a *App) exportDialog(c *ui.Context, d *nodeDialog, below int) {
 			go func() {
 				var r *client.ExportResult
 				err := client.ErrUnsupported
-				if cv, ok := src.(client.Conversations); ok {
+				if cv, ok := src.(client.WorkspaceAPI); ok {
 					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 					r, err = cv.Export(ctx, id, "link", tree)
 					cancel()
@@ -932,9 +932,9 @@ func (a *App) TreeBadges(c *ui.Context, w *client.Workspace, task client.Task) {
 	}
 	id, paused, disabled := f.ID, f.Paused, f.Disabled
 	keepsGoing := f.Kind != "single" && f.Kind != "lead_workers" && f.Kind != "versions"
-	do := func(fn func(ctx context.Context, wf client.Workflows) error) {
+	do := func(fn func(ctx context.Context, wf client.WorkspaceAPI) error) {
 		a.Do(func(ctx context.Context, s client.Source) error {
-			wf, ok := s.(client.Workflows)
+			wf, ok := s.(client.WorkspaceAPI)
 			if !ok {
 				return client.ErrUnsupported
 			}
@@ -951,10 +951,10 @@ func (a *App) TreeBadges(c *ui.Context, w *client.Workspace, task client.Task) {
 			pl = T("Resume")
 		}
 		if m.Item(pl).ID("pause").Disabled(disabled).Chosen() {
-			do(func(ctx context.Context, wf client.Workflows) error { return wf.Pause(ctx, id, !paused) })
+			do(func(ctx context.Context, wf client.WorkspaceAPI) error { return wf.Pause(ctx, id, !paused) })
 		}
 		if m.Item(T("Run now")).ID("run").Disabled(disabled).Chosen() {
-			do(func(ctx context.Context, wf client.Workflows) error { return wf.RunNow(ctx, id) })
+			do(func(ctx context.Context, wf client.WorkspaceAPI) error { return wf.RunNow(ctx, id) })
 		}
 		m.Separator()
 		ol := T("Turn off")
@@ -966,7 +966,7 @@ func (a *App) TreeBadges(c *ui.Context, w *client.Workspace, task client.Task) {
 			it.Danger()
 		}
 		if it.Chosen() {
-			do(func(ctx context.Context, wf client.Workflows) error { return wf.Disable(ctx, id, !disabled) })
+			do(func(ctx context.Context, wf client.WorkspaceAPI) error { return wf.Disable(ctx, id, !disabled) })
 		}
 	}, MenuLook(c))
 }

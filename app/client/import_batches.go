@@ -17,15 +17,6 @@ const ImportBatchSize = 10
 // conversations have been dealt with.
 type ImportProgress func(done, total int)
 
-// BatchImporter is a source that imports in batches and tells its
-// progress; the import dialog uses it where there is one, else Import.
-type BatchImporter interface {
-	// ImportBatched imports ids a batch at a time. On a failure it returns
-	// the sessions made so far with the error (an *ImportStopped), never
-	// dropping them.
-	ImportBatched(ctx context.Context, ids []string, progress ImportProgress) ([]string, error)
-}
-
 // ImportStopped is an import that ended before all were done: Done of
 // Total were dealt with (Imported made new conversations), then Err.
 type ImportStopped struct {

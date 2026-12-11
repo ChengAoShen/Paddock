@@ -133,7 +133,7 @@ func (a *App) CloseItems(m *ui.Menu, n TreeNode, icons bool) {
 		if item("unarchive", "unarchive", T("Restore from archive"), "", false).Chosen() {
 			id := n.ID
 			a.Do(func(ctx context.Context, s client.Source) error {
-				cv, ok := s.(client.Conversations)
+				cv, ok := s.(client.WorkspaceAPI)
 				if !ok {
 					return client.ErrUnsupported
 				}

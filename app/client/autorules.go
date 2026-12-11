@@ -1,7 +1,6 @@
 package client
 
 import (
-	"context"
 	"encoding/json"
 	"time"
 )
@@ -11,20 +10,6 @@ import (
 // folder) → WHAT (a task, a goal, a hand-off of the result). The Hub runs
 // them (internal/workflow rule.go, /v1/workflows/rules); they are called
 // AutoRule here because Rule is an approval rule.
-
-// AutoRules is a source's rules.
-type AutoRules interface {
-	AutoRules(ctx context.Context) ([]AutoRule, error)
-	// SaveAutoRule creates (no ID) or replaces a rule.
-	SaveAutoRule(ctx context.Context, r AutoRule) (*AutoRule, error)
-	DeleteAutoRule(ctx context.Context, id string) error
-	// RunAutoRule runs a rule now, as if its time or event had come.
-	RunAutoRule(ctx context.Context, id string) error
-	EnableAutoRule(ctx context.Context, id string, on bool) error
-	// AutoRuleRuns are a rule's runs, newest first; for "" the recent runs
-	// of every rule (and of pipelines, which hand over by themselves).
-	AutoRuleRuns(ctx context.Context, id string) ([]AutoRuleRun, error)
-}
 
 // WHEN kinds.
 const (

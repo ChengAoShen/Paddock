@@ -586,7 +586,7 @@ func renameDialog(c *ui.Context, p *nui.Page, st *state) {
 		name, label := st.rename, strings.TrimSpace(st.renameTo)
 		st.rename = ""
 		p.App.Do(func(ctx context.Context, s client.Source) error {
-			ops, ok := s.(client.NodeOps)
+			ops, ok := s.(client.NodeAPI)
 			if !ok {
 				return client.ErrUnsupported
 			}

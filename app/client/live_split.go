@@ -16,7 +16,6 @@ import (
 //	POST /v1/sessions/{id}/split           start the lines
 //	GET  /v1/sessions/{id}/splits          the lines split out of a conversation
 //	POST /v1/sessions/{id}/rejoin          merge code and/or a digest back
-var _ Splitter = (*Live)(nil)
 
 // The wire shapes, as agentd has them.
 type adProposal struct {

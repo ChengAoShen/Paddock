@@ -1,51 +1,10 @@
 package client
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"time"
 )
-
-// Conversations are independent records (docs/archive/CONCEPTS-愿景-2026-11.md §5.4): every session
-// is a record of its own — its message tree, agent, model, device, usage,
-// attachments and deliverables — and the board's trees are only the
-// parent/child links between them. Changing the links (split, move,
-// attach) never changes a conversation.
-//
-// A source may implement Conversations; the service falls back to rows
-// built from the workspace (no full-text search, no archived records) and
-// ErrUnsupported for the operations. agentd's endpoints are documented in
-// docs/archive/PLAN-旧版.md when they land.
-type Conversations interface {
-	// List returns the conversations matching f whose text (titles,
-	// messages, tool calls) contains query, newest first.
-	List(ctx context.Context, f ConvFilter, query string) ([]ConversationRow, error)
-	// Split cuts the node id and everything under it out of its tree into
-	// an independent tree, in projectID ("" keeps its project). The old
-	// parent keeps a link to it (Agent.SplitFrom).
-	Split(ctx context.Context, id, projectID string) error
-	// Move moves a tree to another project; a node that is not a tree's
-	// root is split out into it first.
-	Move(ctx context.Context, id, projectID string) error
-	// Attach hangs the node id (and its subtree) under parentID.
-	Attach(ctx context.Context, id, parentID string) error
-	// Export renders a conversation, or its whole tree, as format
-	// (markdown | json | link).
-	Export(ctx context.Context, id, format string, tree bool) (*ExportResult, error)
-	// Importable lists the agents' own local histories that can be
-	// imported (~/.claude/projects/*/*.jsonl, ~/.codex/sessions…).
-	Importable(ctx context.Context) ([]ImportCandidate, error)
-	// Import makes independent conversations of candidates; it returns
-	// their session ids.
-	Import(ctx context.Context, ids []string) ([]string, error)
-	// Archive takes a conversation and its subtree off the board (they
-	// stay searchable); archived false brings them back.
-	Archive(ctx context.Context, id string, archived bool) error
-	// Delete removes a conversation and its subtree with their
-	// attachments, deliverables and checkpoint references.
-	Delete(ctx context.Context, id string) error
-}
 
 // ConvFilter narrows the conversation list. Empty fields match anything;
 // Project, Program and Device may list several values, comma-separated.
@@ -130,7 +89,7 @@ type ImportCandidate struct {
 
 // RowsFromWorkspace lists a workspace's conversations as rows, matching
 // f and query against what the workspace holds (names, titles, activity):
-// the service's fallback for sources without Conversations.
+// the service's fallback for sources that do not keep them.
 func RowsFromWorkspace(w *Workspace, f ConvFilter, query string) []ConversationRow {
 	if f.Archived == "only" {
 		return []ConversationRow{}

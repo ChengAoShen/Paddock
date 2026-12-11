@@ -228,7 +228,7 @@ func queueLines(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, 
 					b.MinHeight(44)
 				}
 				if b.Clicked() {
-					queueDo(p, id, func(ctx context.Context, qo client.QueueOps) error { return qo.ResumeQueue(ctx, id) }, nil)
+					queueDo(p, id, func(ctx context.Context, qo client.SessionAPI) error { return qo.ResumeQueue(ctx, id) }, nil)
 				}
 			}
 		})

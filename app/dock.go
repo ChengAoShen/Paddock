@@ -309,7 +309,7 @@ func (d *desktopShell) backToConversation(key string) {
 		if a.ID != id || a.View != client.ViewTerminal {
 			continue
 		}
-		v, ok := data.source().(client.ViewOps)
+		v, ok := data.source().(client.SessionAPI)
 		if !ok {
 			return
 		}

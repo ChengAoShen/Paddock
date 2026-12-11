@@ -184,7 +184,7 @@ func (g *gview) nmRows() []nmRow {
 	if at.kind != "node" {
 		base = append(base, nmRow{key: "folder", icon: "folder", label: nui.T("Open a folder…"), hint: nui.T("A folder on the Hub's machine"),
 			group: nui.T("New project"), words: "project folder open 项目 文件夹", run: func() { g.nmPane("folder") }})
-		if _, ok := g.p.App.Backend().Source().(client.ProjectFolders); ok {
+		if _, ok := g.p.App.Backend().Source().(client.WorkspaceAPI); ok {
 			base = append(base, nmRow{key: "empty", icon: "plus", label: nui.T("New empty folder…"), hint: nui.T("Optionally a git repository"),
 				group: nui.T("New project"), words: "project folder new empty git init 项目 新建", run: func() { g.nmPane("empty") }})
 			base = append(base, nmRow{key: "clone", icon: "arrow.down.circle", label: nui.T("Clone a git URL…"), hint: nui.T("A copy of a repository"),
@@ -537,7 +537,7 @@ func (g *gview) makeProject() {
 		var err error
 		switch pane {
 		case "empty", "clone":
-			pf, ok := src.(client.ProjectFolders)
+			pf, ok := src.(client.WorkspaceAPI)
 			if !ok {
 				err = errUnsupported
 			} else if pane == "empty" {
@@ -679,7 +679,7 @@ func (g *gview) putDrafts(at newWhere, ds []client.Draft, program string, own bo
 		}
 	}
 	var made []client.Draft
-	g.draftDo(func(ctx context.Context, ops client.DraftOps) error {
+	g.draftDo(func(ctx context.Context, ops client.TeamAPI) error {
 		for i, d := range ds {
 			if i > 0 {
 				d.Parent = made[0].ID
@@ -713,7 +713,7 @@ func (g *gview) putDrafts(at newWhere, ds []client.Draft, program string, own bo
 // putDrafts).
 func (g *gview) deleteDrafts(ids []string) {
 	s := g.s
-	g.draftDo(func(ctx context.Context, ops client.DraftOps) error {
+	g.draftDo(func(ctx context.Context, ops client.TeamAPI) error {
 		for i := len(ids) - 1; i >= 0; i-- {
 			if err := ops.DeleteDraft(ctx, ids[i]); err != nil {
 				return err

@@ -111,5 +111,3 @@ func (m *Mock) ContinueSide(ctx context.Context, id string) (string, error) {
 	m.notify(Change{Kind: "session", SessionID: st.SessionID})
 	return nid, nil
 }
-
-var _ SideOps = (*Mock)(nil)

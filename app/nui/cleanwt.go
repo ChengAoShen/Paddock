@@ -81,7 +81,7 @@ type cleanState struct {
 
 // CanCleanWorktrees: the source can clean a team's member worktrees.
 func (a *App) CanCleanWorktrees() bool {
-	_, ok := a.b.Source().(client.WorktreeCleaner)
+	_, ok := a.b.Source().(client.TeamAPI)
 	return ok
 }
 
@@ -102,7 +102,7 @@ func (a *App) cleanRun(dry bool, remove []string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		var items []client.MemberWorktree
 		err := client.ErrUnsupported
-		if cl, ok := src.(client.WorktreeCleaner); ok {
+		if cl, ok := src.(client.TeamAPI); ok {
 			items, err = cl.CleanWorktrees(ctx, task, dry, remove)
 		}
 		cancel()
@@ -264,7 +264,7 @@ func (a *App) cleanRow(c *ui.Context, k *Tokens, d *cleanState, i int) {
 }
 
 func (a *App) CanReclaimMembers() bool {
-	_, ok := a.Backend().Source().(client.MemberReclaimer)
+	_, ok := a.Backend().Source().(client.TeamAPI)
 	return ok
 }
 
@@ -276,14 +276,14 @@ func (a *App) CanReclaimMembers() bool {
 func (a *App) ReclaimMembers(team, session string) {
 	closed := -1 // unknown: a Hub that does not say
 	a.DoErr(func(ctx context.Context, s client.Source) error {
-		reclaimer, ok := s.(client.MemberReclaimer)
+		reclaimer, ok := s.(client.TeamAPI)
 		if !ok {
 			return client.ErrUnsupported
 		}
 		if session != "" {
 			return reclaimer.DismissMember(ctx, team, session)
 		}
-		if counter, ok := s.(client.IdleCloser); ok {
+		if counter, ok := s.(client.TeamAPI); ok {
 			n, err := counter.CloseIdle(ctx, team)
 			closed = n
 			return err

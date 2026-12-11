@@ -23,7 +23,7 @@ func installedButtons(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 	if !can(w, "full") {
 		return
 	}
-	li, ok := p.App.Backend().Source().(client.LibraryImporter)
+	li, ok := p.App.Backend().Source().(client.LibraryAPI)
 	if !ok {
 		return
 	}
@@ -45,7 +45,7 @@ func installedView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 	k := nui.Tok(c)
 	// the catalog's entries, for where each came from and its updates
 	entries := map[string]client.CatalogItem{}
-	if _, ok := p.App.Backend().Source().(client.CatalogSource); ok {
+	if _, ok := p.App.Backend().Source().(client.LibraryAPI); ok {
 		if d := loadCatalog(p); d.Ready && d.Value != nil {
 			for _, it := range d.Value.Items {
 				entries[it.ID] = it

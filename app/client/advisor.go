@@ -50,19 +50,6 @@ type AdvisorSpec struct {
 // review off, the done review on.
 func DefaultAdvisorSpec() AdvisorSpec { return AdvisorSpec{ReviewDone: true, Cap: 5, Rounds: 2} }
 
-// AdvisorOps is a source whose teams can have an advisor.
-type AdvisorOps interface {
-	// AddAdvisor gives a running team an advisor.
-	AddAdvisor(ctx context.Context, taskID string, spec AdvisorSpec) error
-	// SetAdvisor changes its switches, caps or model.
-	SetAdvisor(ctx context.Context, taskID string, spec AdvisorSpec) error
-	// RemoveAdvisor ends it.
-	RemoveAdvisor(ctx context.Context, taskID string) error
-	// AskAdvisor asks it about the work of a session of the team; the
-	// answer shows in that conversation when it comes.
-	AskAdvisor(ctx context.Context, taskID, sessionID, question string) error
-}
-
 // TemplateAdvised is the template of a fast executor with an advisor.
 const TemplateAdvised = "executor-advisor"
 
@@ -118,8 +105,6 @@ func ConsultAnswer(output string) (model, answer string) {
 
 // ── Live ────────────────────────────────────────────────────
 
-var _ AdvisorOps = (*Live)(nil)
-
 func (l *Live) advisorPath(taskID string) string {
 	return "/v1/teams/" + url.PathEscape(taskID) + "/advisor"
 }
@@ -150,8 +135,6 @@ func (l *Live) AskAdvisor(ctx context.Context, taskID, sessionID, question strin
 }
 
 // ── Mock ────────────────────────────────────────────────────
-
-var _ AdvisorOps = (*Mock)(nil)
 
 // addAdvisorLocked puts an advisor beside the task's lead.
 func (m *Mock) addAdvisorLocked(t *Task, spec AdvisorSpec, now time.Time) *Agent {

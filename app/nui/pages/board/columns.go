@@ -339,7 +339,7 @@ func acceptBody(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSu
 		}
 		if text := strings.TrimSpace(st.cols.backText); send && text != "" {
 			p.App.Do(func(ctx context.Context, src client.Source) error {
-				ops, ok := src.(client.TeamOps)
+				ops, ok := src.(client.TeamAPI)
 				if !ok {
 					return client.ErrUnsupported
 				}
@@ -352,7 +352,7 @@ func acceptBody(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSu
 // acceptTask marks a task accepted (验收) on the Hub, or takes it back.
 func acceptTask(p *nui.Page, id string, on bool) {
 	p.App.Do(func(ctx context.Context, s client.Source) error {
-		a, ok := s.(client.TaskAccepter)
+		a, ok := s.(client.TeamAPI)
 		if !ok {
 			return client.ErrUnsupported
 		}

@@ -15,7 +15,7 @@ import (
 
 // hubState is the sheet that makes a computer reached over SSH the Hub
 // (desktop): this Hub puts Paddock there, starts the Hub's services and
-// gets a pairing link from it (client.HubMaker), this computer pairs with
+// gets a pairing link from it (client.NodeAPI), this computer pairs with
 // it (nui.HubJoiner), and Switch to it now changes the source, this
 // computer then running agents for it. Nothing is switched before the
 // pairing succeeded, and nothing moves.
@@ -48,7 +48,7 @@ func canMakeHub(p *nui.Page) bool {
 		return false
 	}
 	_, joins := p.App.Backend().(nui.HubJoiner)
-	_, makes := p.App.Backend().Source().(client.HubMaker)
+	_, makes := p.App.Backend().Source().(client.NodeAPI)
 	return joins && makes
 }
 
@@ -92,7 +92,7 @@ func startMakeHub(p *nui.Page, st *state, fp string) {
 		})
 	}
 	work := func() {
-		maker, ok := src.(client.HubMaker)
+		maker, ok := src.(client.NodeAPI)
 		if !ok || joiner == nil {
 			update(func() { h.busy, h.err = false, nui.ErrText(client.ErrUnsupported) })
 			return

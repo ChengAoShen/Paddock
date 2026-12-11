@@ -23,14 +23,6 @@ type AgentInstall struct {
 	Started time.Time `json:"started"`
 }
 
-// Installer installs agent programs on the Hub.
-type Installer interface {
-	InstallAgent(ctx context.Context, agent string) (*AgentInstall, error)
-	AgentInstallStatus(ctx context.Context, agent string) (*AgentInstall, error)
-}
-
-var _ Installer = (*Live)(nil)
-
 func (l *Live) InstallAgent(ctx context.Context, agent string) (*AgentInstall, error) {
 	var j AgentInstall
 	err := l.agentd.do(ctx, http.MethodPost, "/v1/agents/"+url.PathEscape(agent)+"/install", map[string]any{}, &j)
@@ -45,20 +37,6 @@ func (l *Live) AgentInstallStatus(ctx context.Context, agent string) (*AgentInst
 	}
 	return &j, err
 }
-
-// MachineInstaller installs agent programs on a chosen machine of the
-// workspace: device is a Device.ID (the Hub's own, or "", is Installer's
-// install; a node's goes through the Hub to that node's agentd). A Hub
-// older than the route says ErrOldHub.
-type MachineInstaller interface {
-	InstallAgentOn(ctx context.Context, device, agent string) (*AgentInstall, error)
-	AgentInstallStatusOn(ctx context.Context, device, agent string) (*AgentInstall, error)
-}
-
-var (
-	_ MachineInstaller = (*Live)(nil)
-	_ MachineInstaller = (*Mock)(nil)
-)
 
 // deviceNode is the Hub's name of the node behind a Device.ID: empty for
 // the Hub itself.
@@ -178,28 +156,12 @@ type AgentSetup struct {
 	Switchable bool `json:"switchable,omitempty"`
 }
 
-// SwitchOps sets an agent direct to its own subscription, switching
-// between its signed-in accounts (on) or not.
-type SwitchOps interface {
-	SetUpDirect(ctx context.Context, agent string, switchAccounts bool) (*AgentSetup, error)
-}
-
-var _ SwitchOps = (*Live)(nil)
-
 func (l *Live) SetUpDirect(ctx context.Context, agent string, switchAccounts bool) (*AgentSetup, error) {
 	var s AgentSetup
 	err := l.agentd.do(ctx, http.MethodPost, "/v1/agents/"+url.PathEscape(agent)+"/setup", map[string]any{"mode": "direct", "switch": switchAccounts}, &s)
 	l.notify(Change{Kind: "workspace"})
 	return &s, err
 }
-
-// SetupOps reads and changes how agent programs are set up.
-type SetupOps interface {
-	AgentSetup(ctx context.Context, agent string) (*AgentSetup, error)
-	SetUpAgent(ctx context.Context, agent, mode, model string) (*AgentSetup, error)
-}
-
-var _ SetupOps = (*Live)(nil)
 
 func (l *Live) AgentSetup(ctx context.Context, agent string) (*AgentSetup, error) {
 	var s AgentSetup

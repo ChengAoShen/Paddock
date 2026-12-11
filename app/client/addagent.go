@@ -10,17 +10,6 @@ import (
 	"time"
 )
 
-// AgentAdder is a source that adds an agent to a conversation that runs:
-// the person delegating, as the lead of a team could (internal/team's
-// POST /v1/sessions/{id}/delegate). A conversation in no team becomes the
-// lead of a team of its own with it, so the page reads as a team after.
-type AgentAdder interface {
-	// AddAgent starts a teammate under in.Parent (an agent of the
-	// session's team; the lead when empty), with the task told to it, and
-	// returns its session.
-	AddAgent(ctx context.Context, sessionID string, in AddAgentInput) (string, error)
-}
-
 // AddAgentInput is the new teammate: its program, model, mode, effort and
 // machine, an optional name (generated from the task when empty) and what
 // it should do (required).
@@ -35,8 +24,6 @@ type AddAgentInput struct {
 	// Parent is the agent it works under and reports to (default the lead).
 	Parent string `json:"parent,omitempty"`
 }
-
-var _ AgentAdder = (*Live)(nil)
 
 func (l *Live) AddAgent(ctx context.Context, id string, in AddAgentInput) (string, error) {
 	in.Task, in.Name = strings.TrimSpace(in.Task), strings.TrimSpace(in.Name)
@@ -54,8 +41,6 @@ func (l *Live) AddAgent(ctx context.Context, id string, in AddAgentInput) (strin
 	l.wake()
 	return out.Session, nil
 }
-
-var _ AgentAdder = (*Mock)(nil)
 
 // AddAgent on the mock puts a teammate into the session's task, under its
 // lead (the first agent of a task with none); it answers after the usual

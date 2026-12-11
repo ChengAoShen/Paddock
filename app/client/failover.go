@@ -10,20 +10,6 @@ import (
 	"strings"
 )
 
-// FailoverSetter changes when the gateway switches accounts.
-type FailoverSetter interface {
-	SetFailover(ctx context.Context, mode string) error
-}
-
-var _ FailoverSetter = (*Live)(nil)
-
-// TiersSetter makes a gateway group route by difficulty.
-type TiersSetter interface {
-	SetTiers(ctx context.Context, group string, tiers *Tiers) error
-}
-
-var _ TiersSetter = (*Live)(nil)
-
 // SetTiers sets a group's difficulty tiers (made when missing); nil or
 // empty tiers turn difficulty routing off for it.
 func (l *Live) SetTiers(ctx context.Context, group string, tiers *Tiers) error {
@@ -39,23 +25,6 @@ func (l *Live) SetFailover(ctx context.Context, mode string) error {
 	b, _ := json.Marshal(map[string]string{"failover": mode})
 	return l.putSettings(ctx, string(b))
 }
-
-// AccountsRescanner has the gateway pick up accounts signed in to the
-// homes Paddock manages; restart: a subscription new to the gateway
-// needs Paddock restarted.
-type AccountsRescanner interface {
-	RescanAccounts(ctx context.Context) (added int, restart bool, err error)
-}
-
-// StrategySetter sets how a provider's accounts take turns.
-type StrategySetter interface {
-	SetStrategy(ctx context.Context, provider, strategy string) error
-}
-
-var (
-	_ AccountsRescanner = (*Live)(nil)
-	_ StrategySetter    = (*Live)(nil)
-)
 
 func (l *Live) RescanAccounts(ctx context.Context) (int, bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(l.gateway.Base, "/")+"/paddock/accounts/rescan", nil)
@@ -129,14 +98,6 @@ type PresetPlan struct {
 	Kind string `json:"kind"` // plan | payg | free | local
 }
 
-// ProviderAdder adds a coding plan or an API key to the gateway.
-type ProviderAdder interface {
-	Presets(ctx context.Context) ([]Preset, error)
-	AddProvider(ctx context.Context, preset, plan, key string) (string, error)
-}
-
-var _ ProviderAdder = (*Live)(nil)
-
 func (l *Live) Presets(ctx context.Context) ([]Preset, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(l.gateway.Base, "/")+"/paddock/presets", nil)
 	if err != nil {
@@ -178,8 +139,6 @@ func (l *Live) AddProvider(ctx context.Context, preset, plan, key string) (strin
 	return out.ID, nil
 }
 
-var _ ProviderAdder = (*Mock)(nil)
-
 // Presets in the sample workspace: a few, as the gateway lists them.
 func (m *Mock) Presets(ctx context.Context) ([]Preset, error) {
 	return []Preset{
@@ -197,16 +156,6 @@ func (m *Mock) Presets(ctx context.Context) ([]Preset, error) {
 func (m *Mock) AddProvider(ctx context.Context, preset, plan, key string) (string, error) {
 	return preset, nil
 }
-
-// AccountEditor changes the pool's accounts: an API key's key, removing
-// one Paddock added, signing out of one Paddock signed in to.
-type AccountEditor interface {
-	SetProviderKey(ctx context.Context, provider, key string) error
-	RemoveProvider(ctx context.Context, provider string) error
-	RemoveAccount(ctx context.Context, provider, account string) error
-}
-
-var _ AccountEditor = (*Live)(nil)
 
 func (l *Live) gw(ctx context.Context, method, path string, body any) error {
 	var rd io.Reader
@@ -243,8 +192,6 @@ func (l *Live) RemoveProvider(ctx context.Context, provider string) error {
 func (l *Live) RemoveAccount(ctx context.Context, provider, account string) error {
 	return l.gw(ctx, http.MethodDelete, "/paddock/accounts/"+url.PathEscape(provider)+"/"+url.PathEscape(account), nil)
 }
-
-var _ AccountEditor = (*Mock)(nil)
 
 func (m *Mock) SetProviderKey(ctx context.Context, provider, key string) error { return nil }
 func (m *Mock) RemoveProvider(ctx context.Context, provider string) error {

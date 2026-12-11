@@ -374,7 +374,7 @@ func stat(c *ui.Context, v, label string, color ui.Color) {
 // own login it is signed in at, which adds its switch.
 func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLogin, full, mark, scroll bool) {
 	k := nui.Tok(c)
-	ed, canEdit := p.App.Backend().Source().(client.AccountEditor)
+	ed, canEdit := p.App.Backend().Source().(client.QuotaRoutingAPI)
 	canEdit = canEdit && full && (a.Editable || a.Removable)
 	rest := resting(a)
 	color := vendorColor(a.Icon, k.Accent)
@@ -828,7 +828,7 @@ func keyEditDialog(c *ui.Context, p *nui.Page) {
 	if !keyEdit.open {
 		return
 	}
-	ed, ok := p.App.Backend().Source().(client.AccountEditor)
+	ed, ok := p.App.Backend().Source().(client.QuotaRoutingAPI)
 	if !ok {
 		keyEdit.open = false
 		return

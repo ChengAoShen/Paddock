@@ -24,22 +24,6 @@ import (
 // full config; the pages get it without values: environment and header
 // names only, credential-like arguments and URL parts masked.
 
-// LibraryImporter is what a source does to import into the library. A
-// source without it cannot import.
-type LibraryImporter interface {
-	// ImportSources lists where servers and skills can be imported from
-	// on the Hub; project adds that project's MCP locations.
-	ImportSources(ctx context.Context, project string) (*ImportLocations, error)
-	// PreviewImport plans an import of src (Kind says MCP or skills) and
-	// writes nothing.
-	PreviewImport(ctx context.Context, src ImportSource, o ImportOptions) (*ImportPlan, error)
-	// ImportLibrary imports src; o.Only takes just the names picked.
-	ImportLibrary(ctx context.Context, src ImportSource, o ImportOptions) (*ImportPlan, error)
-	// SyncLibrary gives the library to the agents (all present when agents
-	// is empty).
-	SyncLibrary(ctx context.Context, dryRun bool, agents []string) (*SyncReport, error)
-}
-
 // ImportSource is where an import reads from.
 type ImportSource struct {
 	// Kind: text | file | url | agents (MCP); folder | zip | git | agents
@@ -516,8 +500,6 @@ func uniq(a []string) []string {
 }
 
 // ---- Live: agentd's Library API ----
-
-var _ LibraryImporter = (*Live)(nil)
 
 func (l *Live) ImportSources(ctx context.Context, project string) (*ImportLocations, error) {
 	var out ImportLocations

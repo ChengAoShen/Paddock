@@ -182,7 +182,7 @@ func groupCard(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, g cli
 				if g.Customised && nui.Btn(c, nui.T("Reset to automatic"), "restore", nui.BtnGhost, nui.BtnSm).Clicked() {
 					id := g.ID
 					p.App.Do(func(ctx context.Context, s client.Source) error {
-						ge, ok := s.(client.GroupEditor)
+						ge, ok := s.(client.QuotaRoutingAPI)
 						if !ok {
 							return client.ErrUnsupported
 						}
@@ -318,7 +318,7 @@ func deleteConfirm(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, g
 				id := g.ID
 				var err error
 				p.App.Do(func(ctx context.Context, s client.Source) error {
-					ge, ok := s.(client.GroupEditor)
+					ge, ok := s.(client.QuotaRoutingAPI)
 					if !ok {
 						return client.ErrUnsupported
 					}
@@ -549,7 +549,7 @@ func groupEditor(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 					reset = true
 				}
 				p.App.Do(func(ctx context.Context, s client.Source) error {
-					ge, ok := s.(client.GroupEditor)
+					ge, ok := s.(client.QuotaRoutingAPI)
 					if !ok {
 						return client.ErrUnsupported
 					}

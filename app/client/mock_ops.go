@@ -184,11 +184,6 @@ func (m *Mock) StopTask(ctx context.Context, taskID string) error {
 	return nil
 }
 
-var (
-	_ TeamOps = (*Mock)(nil)
-	_ TeamOps = (*Live)(nil)
-)
-
 // AgentSays adds a team message from agent from to the person, as the
 // Hub's bus would bring it (tests and pictures of the inbox).
 func (m *Mock) AgentSays(taskID, from, text string) {

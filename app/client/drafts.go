@@ -16,7 +16,7 @@ import (
 // board's Graph and has not launched. The Hub keeps them, so every device
 // shows them; they have no process and spend no quota. On the Graph each
 // is a dashed card (DraftAgents), as a planned teammate is; Launch starts
-// them (DraftOps).
+// them (SessionAPI).
 
 // Draft roles and reclaim policies (internal/team's).
 const (
@@ -62,17 +62,6 @@ type Draft struct {
 	Reclaim string    `json:"reclaim,omitempty"`
 	Created time.Time `json:"created,omitzero"`
 	Updated time.Time `json:"updated,omitzero"`
-}
-
-// DraftOps are a source's draft agents.
-type DraftOps interface {
-	// PutDraft makes a draft (no ID) or changes one; it returns it as
-	// the Hub keeps it.
-	PutDraft(ctx context.Context, d Draft) (Draft, error)
-	// DeleteDraft removes one; the drafts under it move under its parent.
-	DeleteDraft(ctx context.Context, id string) error
-	// LaunchDrafts starts drafts, and the drafts they are under first.
-	LaunchDrafts(ctx context.Context, ids []string) error
 }
 
 // DraftTask is the id of the tree a draft under no running agent starts:
@@ -267,8 +256,6 @@ func DraftProjects(w *Workspace) []Project {
 
 // ── Live ────────────────────────────────────────────────────
 
-var _ DraftOps = (*Live)(nil)
-
 // drafts reads the Hub's drafts (none from a Hub without them).
 func (a *Agentd) drafts(ctx context.Context) []Draft {
 	var out []Draft
@@ -311,8 +298,6 @@ func (l *Live) LaunchDrafts(ctx context.Context, ids []string) error {
 }
 
 // ── Mock ────────────────────────────────────────────────────
-
-var _ DraftOps = (*Mock)(nil)
 
 func (m *Mock) PutDraft(ctx context.Context, d Draft) (Draft, error) {
 	m.mu.Lock()

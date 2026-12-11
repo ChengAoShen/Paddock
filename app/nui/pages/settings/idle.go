@@ -43,11 +43,11 @@ func idleLabel(n int) string {
 // stays idle before it sleeps (GET/PUT /v1/reclaim). Only on a source
 // whose Hub does it, and once it has answered.
 func teams(c *ui.Context, p *nui.Page) {
-	if _, ok := p.App.Backend().Source().(client.IdleStopper); !ok {
+	if _, ok := p.App.Backend().Source().(client.SettingsAPI); !ok {
 		return
 	}
 	d := nui.Load(p.App, idleKey, func(ctx context.Context, s client.Source) (int, error) {
-		is, ok := s.(client.IdleStopper)
+		is, ok := s.(client.SettingsAPI)
 		if !ok {
 			return 0, client.ErrUnsupported
 		}
@@ -78,7 +78,7 @@ func teams(c *ui.Context, p *nui.Page) {
 				n, _ := strconv.Atoi(cur)
 				done := nui.Choose(p.App, idleKey, was, cur)
 				p.App.DoErr(func(ctx context.Context, s client.Source) error {
-					is, ok := s.(client.IdleStopper)
+					is, ok := s.(client.SettingsAPI)
 					if !ok {
 						return client.ErrUnsupported
 					}

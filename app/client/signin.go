@@ -27,19 +27,6 @@ type SignIn struct {
 	Again   bool   `json:"again,omitempty"`   // the account was in the pool already
 }
 
-// SignIns signs in to one more subscription account from the app.
-type SignIns interface {
-	StartSignIn(ctx context.Context, kind string) (*SignIn, error)
-	SignInStatus(ctx context.Context, id string) (*SignIn, error)
-	PasteSignIn(ctx context.Context, id, text string) (*SignIn, error)
-	CancelSignIn(ctx context.Context, id string) error
-}
-
-var (
-	_ SignIns = (*Live)(nil)
-	_ SignIns = (*Mock)(nil)
-)
-
 type gatewayError struct{ s string }
 
 func (e *gatewayError) Error() string { return e.s }

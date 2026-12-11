@@ -112,7 +112,7 @@ func forgetLeft(w *client.Workspace) {
 // AnswerWith answers one approval (a scope, a reason, a question's answers).
 func AnswerWith(p *nui.Page, in client.AnswerInput) {
 	run(p, []string{in.ID}, func(ctx context.Context, s client.Source) error {
-		if ap, ok := s.(client.Approver); ok {
+		if ap, ok := s.(client.SessionAPI); ok {
 			return ap.AnswerWith(ctx, in)
 		}
 		return s.Answer(ctx, in.ID, in.Decision)
@@ -122,7 +122,7 @@ func AnswerWith(p *nui.Page, in client.AnswerInput) {
 // AnswerBatch answers several approvals the same way.
 func AnswerBatch(p *nui.Page, ids []string, decision string) {
 	run(p, ids, func(ctx context.Context, s client.Source) error {
-		if ap, ok := s.(client.Approver); ok {
+		if ap, ok := s.(client.SessionAPI); ok {
 			return ap.AnswerBatch(ctx, ids, decision)
 		}
 		for _, id := range ids {

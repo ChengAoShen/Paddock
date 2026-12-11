@@ -99,7 +99,7 @@ func ownAccount(list []client.Account, o client.OwnLogin) *client.Account {
 // change of person under it.
 func ownSwitch(c *ui.Context, p *nui.Page, w *client.Workspace, o client.OwnLogin, full bool) {
 	k := nui.Tok(c)
-	set, ok := p.App.Backend().Source().(client.OwnLoginSetter)
+	set, ok := p.App.Backend().Source().(client.QuotaRoutingAPI)
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, nui.T("In the pool")).FontSize(nui.FSSm).TextColor(k.Text).Grow(1).MinWidth(0)
 		on := o.Pooled

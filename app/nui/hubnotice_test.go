@@ -2,6 +2,8 @@ package nui_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -49,6 +51,12 @@ func (h *awayHub) Workspace(ctx context.Context) (*client.Workspace, error) {
 }
 
 func (h *awayHub) Retry() { h.retried.Add(1) }
+
+func (h *awayHub) StreamFile(context.Context, string, string) (*http.Response, error) {
+	return nil, errors.New("away")
+}
+
+func (h *awayHub) Diagnose(context.Context, string) (string, error) { return "", nil }
 
 func frames(tt *ui.Tester, n int) {
 	for range n {

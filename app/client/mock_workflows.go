@@ -9,12 +9,10 @@ import (
 	"time"
 )
 
-// The mock's workflows (client.Workflows): a nightly schedule, a CI-failed
+// The mock's workflows (client.TeamAPI): a nightly schedule, a CI-failed
 // trigger, a PR watch and a loop that runs round after round, asking to go
 // on when it reaches a limit (an approval of Kind "workflow_limit", as
 // agentd queues them).
-
-var _ Workflows = (*Mock)(nil)
 
 // seedWorkflows adds the sample workflows, and the loop's and the watch's
 // trees, to a seeded state.

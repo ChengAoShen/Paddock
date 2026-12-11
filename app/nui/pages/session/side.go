@@ -48,8 +48,8 @@ type btwState struct {
 }
 
 // sideOps is the source's side questions.
-func sideOps(s client.Source) (client.SideOps, error) {
-	if so, ok := s.(client.SideOps); ok {
+func sideOps(s client.Source) (client.SessionAPI, error) {
+	if so, ok := s.(client.SessionAPI); ok {
 		return so, nil
 	}
 	return nil, client.ErrUnsupported

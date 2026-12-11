@@ -24,7 +24,7 @@ func privacy(c *ui.Context, p *nui.Page, st *state) {
 
 func maskRow(c *ui.Context, p *nui.Page, st *state) {
 	w := p.Workspace()
-	ms, can := p.App.Backend().Source().(client.MaskSetter)
+	ms, can := p.App.Backend().Source().(client.SettingsAPI)
 	known := w != nil && w.Mask != nil
 	nui.SettingRow(c, nui.T("Mask secrets"),
 		nui.T("Keys and tokens go to vendors as placeholders and come back before a tool runs; logs and exports are always masked."), func() {

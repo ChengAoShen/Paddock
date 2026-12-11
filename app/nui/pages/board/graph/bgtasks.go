@@ -55,7 +55,7 @@ func (g *gview) bgTaskMenu(m *ui.Menu, a *client.Agent) {
 	if a.BgCanStop && g.canFull && m.Item(nui.T("Stop")).Chosen() {
 		sid, tid := client.BgTaskOf(a.ID)
 		g.p.App.Do(func(ctx context.Context, src client.Source) error {
-			ops, ok := src.(client.BackgroundOps)
+			ops, ok := src.(client.SessionAPI)
 			if !ok {
 				return errUnsupported
 			}

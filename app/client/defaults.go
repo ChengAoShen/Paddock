@@ -143,11 +143,6 @@ var AutomaticHints = map[string]string{
 // IsAutomaticGroup says whether ref is one of the automatic groups.
 func IsAutomaticGroup(ref string) bool { _, ok := AutomaticHints[ref]; return ok }
 
-// DefaultsOps are sources that can change agents' defaults.
-type DefaultsOps interface {
-	SetDefault(ctx context.Context, agent string, d AgentDefault) error
-}
-
 func (a *Agentd) Defaults(ctx context.Context) (map[string]AgentDefault, error) {
 	out := map[string]AgentDefault{}
 	return out, a.do(ctx, http.MethodGet, "/v1/defaults", nil, &out)
@@ -383,11 +378,6 @@ func (m *Mock) SetDefault(ctx context.Context, agent string, d AgentDefault) err
 	m.notify(Change{Kind: "workspace"})
 	return nil
 }
-
-var (
-	_ DefaultsOps = (*Live)(nil)
-	_ DefaultsOps = (*Mock)(nil)
-)
 
 func getJSON(ctx context.Context, c *http.Client, u string, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)

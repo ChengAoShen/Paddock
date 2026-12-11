@@ -182,8 +182,8 @@ func taskAdvisor(d *client.SessionDetail, w *client.Workspace) *client.TaskAdvis
 }
 
 // advisorOps is the source's, when it has advisors.
-func advisorOps(p *nui.Page) (client.AdvisorOps, bool) {
-	ops, ok := p.App.Backend().Source().(client.AdvisorOps)
+func advisorOps(p *nui.Page) (client.TeamAPI, bool) {
+	ops, ok := p.App.Backend().Source().(client.TeamAPI)
 	return ops, ok
 }
 
@@ -230,7 +230,7 @@ func askAdvisorDialog(c *ui.Context, p *nui.Page, st *state, d *client.SessionDe
 			task = d.Agent.TaskID
 		}
 		p.App.Do(func(ctx context.Context, s client.Source) error {
-			ops, ok := s.(client.AdvisorOps)
+			ops, ok := s.(client.TeamAPI)
 			if !ok {
 				return client.ErrUnsupported
 			}
@@ -282,7 +282,7 @@ func addAdvisor(p *nui.Page, d *client.SessionDetail, w *client.Workspace) {
 	spec.Program = prog
 	task := d.Task.ID
 	p.App.Do(func(ctx context.Context, s client.Source) error {
-		ops, ok := s.(client.AdvisorOps)
+		ops, ok := s.(client.TeamAPI)
 		if !ok {
 			return client.ErrUnsupported
 		}

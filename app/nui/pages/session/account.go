@@ -108,7 +108,7 @@ func signInPanel(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.
 			}
 			if nui.Btn(c, nui.T("Retry"), "restore", nui.BtnGhost, nui.BtnSm).Tooltip(nui.T("Send the kept message again")).Clicked() {
 				id := a.ID
-				queueDo(p, id, func(ctx context.Context, qo client.QueueOps) error { return qo.ResumeQueue(ctx, id) }, nil)
+				queueDo(p, id, func(ctx context.Context, qo client.SessionAPI) error { return qo.ResumeQueue(ctx, id) }, nil)
 			}
 		})
 		nui.Faint(c, nui.T("Or sign in to {0} again with claude /login, then press Retry.", began))

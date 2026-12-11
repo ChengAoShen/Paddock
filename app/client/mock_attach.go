@@ -6,7 +6,7 @@ import (
 	"slices"
 )
 
-// The sample's Attacher: the agents move between the sample's tasks as
+// The sample's attaching (TeamAPI): the agents move between the sample's tasks as
 // agentd moves them between teams (internal/team/attach.go).
 
 func (m *Mock) AttachAgent(ctx context.Context, id, parent string) error {

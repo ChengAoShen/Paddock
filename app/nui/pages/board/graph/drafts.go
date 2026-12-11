@@ -1,6 +1,6 @@
 package graph
 
-// Draft agents on the Graph (client.DraftOps; the owner's sketch in
+// Draft agents on the Graph (client.TeamAPI; the owner's sketch in
 // release/research/GRAPH-ORCHESTRATION-SKETCH.md): a right click on the
 // background adds one where it was clicked ("Add Agent here": under the
 // lead of the tree there, else a new tree in the project there); a draft
@@ -60,13 +60,13 @@ func (g *gview) canDraft() bool {
 	if !g.canFull || g.p.Phone {
 		return false
 	}
-	_, ok := g.p.App.Backend().Source().(client.DraftOps)
+	_, ok := g.p.App.Backend().Source().(client.TeamAPI)
 	return ok
 }
 
-func (g *gview) draftDo(fn func(ctx context.Context, ops client.DraftOps) error, then func()) {
+func (g *gview) draftDo(fn func(ctx context.Context, ops client.TeamAPI) error, then func()) {
 	g.p.App.Do(func(ctx context.Context, src client.Source) error {
-		ops, ok := src.(client.DraftOps)
+		ops, ok := src.(client.TeamAPI)
 		if !ok {
 			return errUnsupported
 		}
@@ -162,7 +162,7 @@ func memberDraft(m client.Member) client.Draft {
 // hears how it went once the workspace was read again.
 func (g *gview) putEdit() func(d client.Draft, done func(error)) {
 	return nui.SaveForm(g.p.App, func(ctx context.Context, src client.Source, d client.Draft) error {
-		ops, ok := src.(client.DraftOps)
+		ops, ok := src.(client.TeamAPI)
 		if !ok {
 			return errUnsupported
 		}
@@ -191,7 +191,7 @@ func (g *gview) launchDrafts(ids []string) {
 		cp := e.Local
 		pending = &cp
 	}
-	g.draftDo(func(ctx context.Context, ops client.DraftOps) error {
+	g.draftDo(func(ctx context.Context, ops client.TeamAPI) error {
 		if pending != nil {
 			if _, err := ops.PutDraft(ctx, *pending); err != nil {
 				return err
@@ -211,7 +211,7 @@ func (g *gview) launchDrafts(ids []string) {
 func (g *gview) deleteDraft(id string) {
 	s := g.s
 	g.undoDelete(id) // ⌘Z makes it again (undo.go)
-	g.draftDo(func(ctx context.Context, ops client.DraftOps) error { return ops.DeleteDraft(ctx, id) }, func() {
+	g.draftDo(func(ctx context.Context, ops client.TeamAPI) error { return ops.DeleteDraft(ctx, id) }, func() {
 		if s.selected == id {
 			s.selected = ""
 		}
@@ -255,7 +255,7 @@ func (g *gview) setDraftRole(id, role string) {
 		g.saveDraft()
 		return
 	}
-	g.draftDo(func(ctx context.Context, ops client.DraftOps) error {
+	g.draftDo(func(ctx context.Context, ops client.TeamAPI) error {
 		_, err := ops.PutDraft(ctx, n)
 		return err
 	}, nil)
@@ -282,7 +282,7 @@ func (g *gview) addAdvisorDraft(a *client.Agent) {
 		}
 	}
 	var made client.Draft
-	g.draftDo(func(ctx context.Context, ops client.DraftOps) error {
+	g.draftDo(func(ctx context.Context, ops client.TeamAPI) error {
 		var err error
 		made, err = ops.PutDraft(ctx, d)
 		return err
@@ -354,8 +354,8 @@ func (g *gview) roleItems(m *ui.Menu, a *client.Agent) {
 	case a.ParentID == "" || a.Role == client.RoleLead:
 		cur = client.DraftLead
 	}
-	_, attach := g.p.App.Backend().Source().(client.Attacher)
-	_, review := g.p.App.Backend().Source().(client.ReviewOps)
+	_, attach := g.p.App.Backend().Source().(client.TeamAPI)
+	_, review := g.p.App.Backend().Source().(client.TeamAPI)
 	m.Separator()
 	for _, r := range []struct {
 		role, label string
@@ -439,7 +439,7 @@ func (g *gview) applyRole(a client.Agent, role string) {
 		parent, by := a.ParentID, a.ID
 		g.pushUndo(nui.T("Role"), func(g *gview) {
 			g.p.App.Do(func(ctx context.Context, src client.Source) error {
-				ops, ok := src.(client.ReviewOps)
+				ops, ok := src.(client.TeamAPI)
 				if !ok {
 					return errUnsupported
 				}
@@ -447,7 +447,7 @@ func (g *gview) applyRole(a client.Agent, role string) {
 			}, nil)
 		})
 		g.p.App.Do(func(ctx context.Context, src client.Source) error {
-			ops, ok := src.(client.ReviewOps)
+			ops, ok := src.(client.TeamAPI)
 			if !ok {
 				return errUnsupported
 			}
@@ -457,7 +457,7 @@ func (g *gview) applyRole(a client.Agent, role string) {
 		of, by := g.reviews(a.ID), a.ID
 		g.pushUndo(nui.T("Role"), func(g *gview) {
 			g.p.App.Do(func(ctx context.Context, src client.Source) error {
-				ops, ok := src.(client.ReviewOps)
+				ops, ok := src.(client.TeamAPI)
 				if !ok {
 					return errUnsupported
 				}
@@ -465,7 +465,7 @@ func (g *gview) applyRole(a client.Agent, role string) {
 			}, nil)
 		})
 		g.p.App.Do(func(ctx context.Context, src client.Source) error {
-			ops, ok := src.(client.ReviewOps)
+			ops, ok := src.(client.TeamAPI)
 			if !ok {
 				return errUnsupported
 			}
@@ -661,7 +661,7 @@ func (g *gview) draftUnder(id, parent string) {
 		g.saveDraft()
 		return
 	}
-	g.draftDo(func(ctx context.Context, ops client.DraftOps) error {
+	g.draftDo(func(ctx context.Context, ops client.TeamAPI) error {
 		_, err := ops.PutDraft(ctx, n)
 		return err
 	}, nil)

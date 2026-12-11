@@ -1,7 +1,6 @@
 package client
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -25,14 +24,6 @@ const (
 	// window dropped; its text says how many there are.
 	OlderItemID = "older"
 )
-
-// HistoryOps read a session's items that fell out of the in-memory window
-// from the Hub.
-type HistoryOps interface {
-	// Older returns up to limit items that come before the item before
-	// (an item id), oldest first.
-	Older(ctx context.Context, sessionID, before string, limit int) ([]Item, error)
-}
 
 // capHead keeps the first MaxItemText bytes of s, on a rune boundary: for
 // what is read from its start (a call's input, JSON).

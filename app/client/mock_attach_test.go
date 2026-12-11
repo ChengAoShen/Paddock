@@ -9,8 +9,8 @@ import (
 func TestMockAttach(t *testing.T) {
 	ctx := context.Background()
 	m := NewMock(false)
-	var _ Attacher = m
-	var _ Attacher = (*Live)(nil)
+	var _ TeamAPI = m
+	var _ TeamAPI = (*Live)(nil)
 	w, _ := m.Workspace(ctx)
 	for _, c := range []struct{ id, parent, want string }{
 		{"a-lead", "a-lead", "itself"},

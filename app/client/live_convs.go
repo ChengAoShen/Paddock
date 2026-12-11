@@ -13,7 +13,6 @@ import (
 // Conversation records on agentd (internal/team/records.go, docs/archive/CONCEPTS-愿景-2026-11.md
 // §5.4): the list with full-text search, detach/move/attach, archive,
 // delete, export and import of the agents' own histories.
-var _ Conversations = (*Live)(nil)
 
 // adConvRow is agentd's row (internal/store ConvRow).
 type adConvRow struct {
@@ -207,7 +206,7 @@ func (l *Live) Import(ctx context.Context, ids []string) ([]string, error) {
 	return l.ImportBatched(ctx, ids, nil)
 }
 
-// ImportBatched imports ids ImportBatchSize at a time (see BatchImporter).
+// ImportBatched imports ids ImportBatchSize at a time (see HistoryOps).
 func (l *Live) ImportBatched(ctx context.Context, ids []string, progress ImportProgress) ([]string, error) {
 	defer l.notify(Change{Kind: "workspace"})
 	return importInBatches(ctx, ids, ImportBatchSize, progress, func(ctx context.Context, batch []string) ([]string, []string, error) {

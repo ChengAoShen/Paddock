@@ -378,7 +378,7 @@ func planKey(st *state, it client.CatalogItem) string {
 func loadPlan(p *nui.Page, st *state, it client.CatalogItem) nui.Data[*client.CatalogPlan] {
 	skills := pickedSkills(st, it)
 	return nui.Load(p.App, planKey(st, it), func(ctx context.Context, s client.Source) (*client.CatalogPlan, error) {
-		ci, ok := s.(client.CatalogInstaller)
+		ci, ok := s.(client.LibraryAPI)
 		if !ok {
 			return nil, nil
 		}
@@ -391,7 +391,7 @@ func loadPlan(p *nui.Page, st *state, it client.CatalogItem) nui.Data[*client.Ca
 func skillMDBox(c *ui.Context, p *nui.Page, it client.CatalogItem, skill string) {
 	k := nui.Tok(c)
 	d := nui.Load(p.App, "skillmd:"+it.ID+"|"+skill, func(ctx context.Context, s client.Source) (string, error) {
-		ci, ok := s.(client.CatalogInstaller)
+		ci, ok := s.(client.LibraryAPI)
 		if !ok {
 			return "", nil
 		}

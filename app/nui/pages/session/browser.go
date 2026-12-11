@@ -27,7 +27,7 @@ func browserItem(m *ui.Menu, p *nui.Page, a client.Agent) {
 	}
 	id := a.ID
 	p.App.Do(func(ctx context.Context, s client.Source) error {
-		b, ok := s.(client.BrowserAttacher)
+		b, ok := s.(client.SessionAPI)
 		if !ok {
 			return errors.New(nui.T("This Hub cannot add the browser to a conversation"))
 		}

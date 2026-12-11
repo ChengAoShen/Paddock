@@ -7,12 +7,10 @@ import (
 	"time"
 )
 
-// The mock's rules (client.AutoRules): a nightly schedule, a CI-failed
+// The mock's rules (client.TeamAPI): a nightly schedule, a CI-failed
 // rule, a PR watch, a hand-off from one place to another and a goal on
 // weekday mornings that is off; with runs that open the mock's
 // conversations.
-
-var _ AutoRules = (*Mock)(nil)
 
 func seedAutoRules(s *mockState, now time.Time) {
 	ago := func(d time.Duration) time.Time { return now.Add(-d).UTC().Truncate(time.Second) }

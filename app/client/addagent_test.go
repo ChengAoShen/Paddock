@@ -18,7 +18,7 @@ func TestMockAddAgent(t *testing.T) {
 	m.SetTurnTime(20 * time.Millisecond)
 	defer m.Close()
 	ctx := context.Background()
-	var ad AgentAdder = m
+	var ad TeamAPI = m
 	if _, err := ad.AddAgent(ctx, "a-flaky", AddAgentInput{Program: "codex", Task: "  "}); err == nil {
 		t.Fatal("an empty task was accepted")
 	}
@@ -130,7 +130,7 @@ func TestLiveAddAgent(t *testing.T) {
 	l := NewLive(LiveOptions{Gateway: srv.URL, Agentd: srv.URL})
 	defer l.Close()
 	ctx := context.Background()
-	var ad AgentAdder = l
+	var ad TeamAPI = l
 	ch := l.Changes(ctx)
 	id, err := ad.AddAgent(ctx, "s 1", AddAgentInput{Program: "codex", Model: "gpt-5", Mode: "plan", Effort: "high", Name: " Reviewer ", Task: " Review it\n"})
 	if err != nil || id != "s9" {

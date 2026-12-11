@@ -11,8 +11,6 @@ import (
 
 // Rules on agentd's workflow engine: /v1/workflows/rules.
 
-var _ AutoRules = (*Live)(nil)
-
 type (
 	// wfWhere is a rule's WHERE as the engine has it.
 	wfWhere struct {

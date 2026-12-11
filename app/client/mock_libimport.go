@@ -21,13 +21,11 @@ import (
 	"paddock/internal/agentcfg/edit"
 )
 
-// The mock's library import (client.LibraryImporter), in agentd's shapes
+// The mock's library import (client.LibraryAPI), in agentd's shapes
 // (internal/library): pasted configs, URLs and uploaded zips are read for
 // real (nothing leaves the process, URLs are not contacted); files,
 // folders, git repositories and the agents give sample finds. Plans go
 // through the same cleaning as Live's, so the pages never see values.
-
-var _ LibraryImporter = (*Mock)(nil)
 
 // mockAgents are the sample Hub's agents and their MCP configs, read by
 // the real parser.

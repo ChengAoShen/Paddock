@@ -57,6 +57,8 @@ func (h *poolSample) ImportSignIn(ctx context.Context, s client.MachineSignIn) (
 	return &client.PoolImport{Account: s.Account, Added: true}, nil
 }
 
+func (h *poolSample) RescanAccounts(context.Context) (int, bool, error) { return 0, false, nil }
+
 func (h *poolSample) importedNow() []client.MachineSignIn {
 	h.mu.Lock()
 	defer h.mu.Unlock()

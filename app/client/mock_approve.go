@@ -9,9 +9,7 @@ import (
 	"time"
 )
 
-// The mock's approval rules and permission modes (client.Approver).
-
-var _ Approver = (*Mock)(nil)
+// The mock's approval rules and permission modes (client.SessionAPI).
 
 func (m *Mock) AnswerWith(ctx context.Context, in AnswerInput) error {
 	m.mu.Lock()

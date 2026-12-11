@@ -13,7 +13,7 @@ import (
 //
 // Data and actions go through Source(): the workspace, a session, Prompt,
 // Answer, Control, and the optional interfaces of package client by type
-// assertion (client.Approver, client.TeamOps, client.Conversations, …).
+// assertion (client.SessionAPI, client.TeamAPI, client.WorkspaceAPI, …).
 // Read through App.Load and act through App.Do, which keep both off the
 // main thread.
 //

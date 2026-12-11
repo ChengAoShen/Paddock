@@ -93,13 +93,13 @@ func (s *importSheet) items(p *client.ImportPlan) []item {
 }
 
 // run does an import step off the main thread.
-func (s *importSheet) run(p *nui.Page, fn func(ctx context.Context, li client.LibraryImporter) error) {
+func (s *importSheet) run(p *nui.Page, fn func(ctx context.Context, li client.LibraryAPI) error) {
 	s.busy, s.err = true, ""
 	gen := s.gen
 	src := p.App.Backend().Source()
 	go func() {
 		err := client.ErrUnsupported
-		if li, ok := src.(client.LibraryImporter); ok {
+		if li, ok := src.(client.LibraryAPI); ok {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			err = fn(ctx, li)
 			cancel()
@@ -118,7 +118,7 @@ func (s *importSheet) run(p *nui.Page, fn func(ctx context.Context, li client.Li
 
 func (s *importSheet) preview(p *nui.Page, src client.ImportSource, refs bool) {
 	src.Skills = s.kind == "skill"
-	s.run(p, func(ctx context.Context, li client.LibraryImporter) error {
+	s.run(p, func(ctx context.Context, li client.LibraryAPI) error {
 		plan, err := li.PreviewImport(ctx, src, client.ImportOptions{EnvRefs: refs})
 		if err != nil || plan == nil {
 			return err
@@ -151,7 +151,7 @@ func (s *importSheet) doImport(p *nui.Page) {
 		}
 	}
 	src, refs := *s.src, s.envRefs
-	s.run(p, func(ctx context.Context, li client.LibraryImporter) error {
+	s.run(p, func(ctx context.Context, li client.LibraryAPI) error {
 		plan, err := li.ImportLibrary(ctx, src, client.ImportOptions{Only: only, Replace: replace, EnvRefs: refs})
 		if err != nil {
 			return err
@@ -165,7 +165,7 @@ func (s *importSheet) doImport(p *nui.Page) {
 }
 
 func (s *importSheet) sync(p *nui.Page) {
-	s.run(p, func(ctx context.Context, li client.LibraryImporter) error {
+	s.run(p, func(ctx context.Context, li client.LibraryAPI) error {
 		r, err := li.SyncLibrary(ctx, false, nil)
 		if err != nil {
 			return err
@@ -532,7 +532,7 @@ func fromAgents(c *ui.Context, p *nui.Page, s *importSheet) {
 		go func() {
 			var l *client.ImportLocations
 			err := client.ErrUnsupported
-			if li, ok := src.(client.LibraryImporter); ok {
+			if li, ok := src.(client.LibraryAPI); ok {
 				l, err = li.ImportSources(context.Background(), "")
 			}
 			p.App.Update(func() {

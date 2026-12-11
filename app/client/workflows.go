@@ -1,7 +1,6 @@
 package client
 
 import (
-	"context"
 	"time"
 )
 
@@ -22,20 +21,6 @@ const (
 	WorkflowTrigger     = "trigger"  // starts a workflow on an event
 	WorkflowWatch       = "watch"    // a long-lived node watching a PR, CI run or deploy
 )
-
-// Workflows is what a source does beyond CreateTask: start any workflow,
-// list the ones that keep going, pause, run now, disable.
-type Workflows interface {
-	StartWorkflow(ctx context.Context, spec WorkflowSpec) (*WorkflowInfo, error)
-	Workflows(ctx context.Context) ([]WorkflowInfo, error)
-	// Pause stops a schedule, trigger, watch or loop from starting new runs
-	// (paused true) or lets it go on.
-	Pause(ctx context.Context, id string, paused bool) error
-	// RunNow starts a run at once, as if its time or event had come.
-	RunNow(ctx context.Context, id string) error
-	// Disable turns a workflow off for good (disabled true) or back on.
-	Disable(ctx context.Context, id string, disabled bool) error
-}
 
 // WorkflowSpec is what the start page submits.
 type WorkflowSpec struct {

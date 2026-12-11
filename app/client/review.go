@@ -95,22 +95,6 @@ type ReviewRuleInput struct {
 // DefaultReviewRounds is a rule's rounds when none are given.
 const DefaultReviewRounds = 2
 
-// ReviewOps are the reviews of sources that have them.
-type ReviewOps interface {
-	// Review starts a review of the session's changes.
-	Review(ctx context.Context, sessionID string, in ReviewInput) error
-	// SendBackReview gives a review's findings to the session (its author)
-	// as its next message.
-	SendBackReview(ctx context.Context, sessionID, reviewID string) error
-	// RetryReview asks a review that did not finish again, of the same
-	// reviewer, on the same card.
-	RetryReview(ctx context.Context, sessionID, reviewID string) error
-	// SetReviewRule puts the rule on a team's agent; DropReviewRule takes
-	// it off.
-	SetReviewRule(ctx context.Context, sessionID string, in ReviewRuleInput) error
-	DropReviewRule(ctx context.Context, sessionID string) error
-}
-
 // RuleOf is the rule on agent a of task t: its own, else the team's (not
 // on its reviewer).
 func RuleOf(t *Task, a Agent) (ReviewRule, bool) {

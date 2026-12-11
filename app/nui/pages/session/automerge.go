@@ -13,7 +13,7 @@ import (
 // Hub's setting, on, or off for this team (PUT /v1/teams/{id}/auto-merge).
 // The Hub's own setting is Settings › Teams.
 func autoMergeItem(m *ui.Menu, p *nui.Page, d *client.SessionDetail) {
-	if _, ok := p.App.Backend().Source().(client.AutoMerger); !ok {
+	if _, ok := p.App.Backend().Source().(client.TeamAPI); !ok {
 		return
 	}
 	cur := d.Task.AutoMerge
@@ -30,7 +30,7 @@ func autoMergeItem(m *ui.Menu, p *nui.Page, d *client.SessionDetail) {
 			checked := (cur == nil) == (want == nil) && (cur == nil || *cur == *want)
 			if nui.MenuLine(m.Item(name).Checked(checked), "", name, "").Chosen() && !checked {
 				p.App.Do(func(ctx context.Context, s client.Source) error {
-					am, ok := s.(client.AutoMerger)
+					am, ok := s.(client.TeamAPI)
 					if !ok {
 						return client.ErrUnsupported
 					}

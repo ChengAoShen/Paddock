@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// The sample's catalog (CatalogSource, CatalogInstaller): the published
+// The sample's catalog (LibraryAPI): the published
 // catalog itself (sample_catalog.json, written by site/tools/catalog with
 // site/catalog/v1.json). Installing puts the item in the sample's library
 // after a short wait; nothing is fetched, and the SKILL.md shown is put
@@ -20,11 +20,6 @@ import (
 
 //go:embed sample_catalog.json
 var sampleCatalogJSON []byte
-
-var (
-	_ CatalogSource    = (*Mock)(nil)
-	_ CatalogInstaller = (*Mock)(nil)
-)
 
 // mockCatalog is the sample catalog's state, per Mock.
 type mockCatalog struct {

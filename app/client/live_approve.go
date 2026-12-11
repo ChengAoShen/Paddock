@@ -12,12 +12,10 @@ import (
 )
 
 // Live's scoped and batch answers, approval rules and permission modes
-// (client.Approver), on agentd's approvals API (internal/agentd/
+// (client.SessionAPI), on agentd's approvals API (internal/agentd/
 // approvalsapi.go). A Hub reached from another device is a Live too: its
 // relay lets an "approve" device answer (POST /v1/approvals/…) and keeps
 // rules and modes to "full" devices.
-
-var _ Approver = (*Live)(nil)
 
 // clientMode is agentd's permission mode as the pages name it.
 func clientMode(pm string) string {

@@ -85,7 +85,7 @@ func filesHandler() http.Handler {
 			ref, _ = url.PathUnescape(ref)
 			// A deliverable streams from the Hub, in the ranges a player
 			// asks for, never read whole.
-			if fs, ok := data.source().(client.FileStreamer); ok && strings.HasPrefix(ref, "dlv:") {
+			if fs, ok := data.source().(client.HubLink); ok && strings.HasPrefix(ref, "dlv:") {
 				res, err := fs.StreamFile(r.Context(), ref, r.Header.Get("Range"))
 				if err == nil {
 					defer res.Body.Close()

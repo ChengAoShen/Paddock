@@ -65,26 +65,6 @@ type BrowserInput struct {
 	Meta   bool    `json:"meta,omitempty"`
 }
 
-// HubBrowser are sources that reach the agents' browser of the Hub's
-// machine. A Hub older than these routes says ErrOldHub. Reading needs
-// view permission there; everything else, the viewer's pictures
-// included, full.
-type HubBrowser interface {
-	BrowserStatus(ctx context.Context) (*BrowserStatus, error)
-	// OpenBrowser starts the browser on the Hub's machine (and brings it
-	// to the front where that machine has a screen).
-	OpenBrowser(ctx context.Context) error
-	SetBrowserAgents(ctx context.Context, on bool) error
-	// BrowserShot is a small JPEG of a tab.
-	BrowserShot(ctx context.Context, tab string) ([]byte, error)
-	// BrowserFrame is the viewer's picture of a tab; ask a few times a
-	// second while the viewer shows, with the last picture's tag.
-	BrowserFrame(ctx context.Context, tab, have string) (*BrowserFrame, error)
-	BrowserInput(ctx context.Context, tab string, events []BrowserInput) error
-}
-
-var _ HubBrowser = (*Live)(nil)
-
 func (l *Live) BrowserStatus(ctx context.Context) (*BrowserStatus, error) {
 	var st BrowserStatus
 	return &st, l.agentd.doNew(ctx, http.MethodGet, "/v1/browser", nil, &st)

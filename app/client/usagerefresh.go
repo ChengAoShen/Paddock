@@ -7,18 +7,6 @@ import (
 	"strings"
 )
 
-// UsageRefresher asks the Hub to read every account's usage now, when
-// what it has is old (POST /paddock/usage/refresh); reading says whether
-// a read began. The Subscriptions page asks when it opens.
-type UsageRefresher interface {
-	RefreshUsage(ctx context.Context) (reading bool, err error)
-	// RefreshUsageNow is the Refresh button: a read even when nothing is
-	// old (an account that could not be read is tried again).
-	RefreshUsageNow(ctx context.Context) (reading bool, err error)
-}
-
-var _ UsageRefresher = (*Live)(nil)
-
 func (l *Live) RefreshUsage(ctx context.Context) (bool, error) { return l.refreshUsage(ctx, "") }
 
 func (l *Live) RefreshUsageNow(ctx context.Context) (bool, error) {

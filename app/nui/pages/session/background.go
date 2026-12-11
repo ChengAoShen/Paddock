@@ -29,7 +29,7 @@ import (
 // own commands (/review, /review-branch, /review-commit, /goal), sent as
 // messages to Paddock's Codex driver and the Codex ACP adapter alike; only
 // pausing and clearing a goal go at once, where the source can
-// (BackgroundOps.ControlGoal: Paddock's driver), since a message would
+// (SessionAPI.ControlGoal: Paddock's driver), since a message would
 // wait for the turn the goal runs.
 
 // bgState is the background panel's and the review and goal dialogs'.
@@ -50,8 +50,8 @@ type goalAsk struct {
 	open  bool
 }
 
-func bgOps(s client.Source) (client.BackgroundOps, error) {
-	if b, ok := s.(client.BackgroundOps); ok {
+func bgOps(s client.Source) (client.SessionAPI, error) {
+	if b, ok := s.(client.SessionAPI); ok {
 		return b, nil
 	}
 	return nil, client.ErrUnsupported

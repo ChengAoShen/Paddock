@@ -16,12 +16,6 @@ type DeliverableEdit struct {
 	Hidden *bool
 }
 
-// DeliverableEditor renames deliverables in Paddock's record and removes
-// them from the list.
-type DeliverableEditor interface {
-	EditDeliverable(ctx context.Context, id string, e DeliverableEdit) error
-}
-
 // typeExt groups file extensions as the Hub does (store.TypeOf), for
 // deliverables that come without a type (the sample).
 var typeExt = map[string]string{}

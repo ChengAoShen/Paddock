@@ -94,22 +94,6 @@ type NodeInvite struct {
 	Port int `json:"port,omitempty"`
 }
 
-// NodeOps are sources that manage the Hub's nodes.
-type NodeOps interface {
-	// AddNode adds an SSH host; an unknown host key returns
-	// *UnknownHostError, to be confirmed with trust set to its fingerprint;
-	// a host that refuses every key returns *PasswordError, to be added
-	// again with its password (used once to install the Hub's key).
-	AddNode(ctx context.Context, host, name, trust, password string) error
-	InviteNode(ctx context.Context, name string) (*NodeInvite, error)
-	RemoveNode(ctx context.Context, name string) error
-	// RenameNode sets the name a machine is shown by ("local": the Hub);
-	// empty goes back to the default.
-	RenameNode(ctx context.Context, name, label string) error
-	ReconnectNode(ctx context.Context, name string) error
-	NodeLogs(ctx context.Context, name string) (string, error)
-}
-
 func (a *Agentd) Nodes(ctx context.Context) ([]NodeStatus, error) {
 	var out []NodeStatus
 	return out, a.do(ctx, http.MethodGet, "/v1/nodes", nil, &out)
@@ -217,17 +201,6 @@ type SSHHost struct {
 	HostName string `json:"host_name,omitempty"`
 	User     string `json:"user,omitempty"`
 }
-
-// SSHHostLister lists the hosts in the Hub's ssh config, to pick one to
-// add.
-type SSHHostLister interface {
-	SSHHosts(ctx context.Context) ([]SSHHost, error)
-}
-
-var (
-	_ SSHHostLister = (*Live)(nil)
-	_ SSHHostLister = (*Mock)(nil)
-)
 
 func (l *Live) SSHHosts(ctx context.Context) ([]SSHHost, error) {
 	var out []SSHHost
@@ -345,11 +318,6 @@ func (m *Mock) ReconnectNode(ctx context.Context, name string) error { return ni
 func (m *Mock) NodeLogs(ctx context.Context, name string) (string, error) {
 	return "12:01:04 agentd: node mode, hub uplink 127.0.0.1:41873\n12:01:05 agentd: 3 agents installed (claude, codex, opencode)\n", nil
 }
-
-var (
-	_ NodeOps = (*Live)(nil)
-	_ NodeOps = (*Mock)(nil)
-)
 
 // nodeName is the node a member runs on: empty for the Hub itself.
 func (l *Live) nodeName(device string) string {

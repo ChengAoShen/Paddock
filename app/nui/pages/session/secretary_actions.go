@@ -147,7 +147,7 @@ func secretaryApprovalCard(c *ui.Context, p *nui.Page, st *state, w *client.Work
 				if len(ids) == 1 {
 					return s.Answer(ctx, ids[0], decision)
 				}
-				if ap, ok := s.(client.Approver); ok {
+				if ap, ok := s.(client.SessionAPI); ok {
 					return ap.AnswerBatch(ctx, ids, decision)
 				}
 				for _, id := range ids {
@@ -188,7 +188,7 @@ func runSecretaryAction(p *nui.Page, st *state, card client.SecretaryAction, out
 			p.App.Update(func() { delete(st.secretaryOutcomes, card.ID) })
 			return err
 		}
-		if recorder, ok := s.(client.SecretaryActionRecorder); ok {
+		if recorder, ok := s.(client.WorkspaceAPI); ok {
 			if err := recorder.CompleteSecretaryAction(ctx, card.ID, outcome); err != nil {
 				p.App.Update(func() { setSecretaryOutcome(st, card.ID, secretaryOutcomeLabels[outcome]) })
 				return err

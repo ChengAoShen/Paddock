@@ -14,11 +14,6 @@ import (
 // The catalog on a real Hub: agentd's /v1/catalog (internal/library,
 // catalogapi.go). The phone asks its Hub the same way.
 
-var (
-	_ CatalogSource    = (*Live)(nil)
-	_ CatalogInstaller = (*Live)(nil)
-)
-
 // wireServed is GET /v1/catalog.
 type wireServed struct {
 	Catalog   *Catalog            `json:"catalog"`

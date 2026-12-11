@@ -50,7 +50,7 @@ func importDialog(c *ui.Context, p *nui.Page) {
 	k := nui.Tok(c)
 	w := p.Workspace()
 	d := nui.Load(p.App, "convs:importable", func(ctx context.Context, s client.Source) ([]client.ImportCandidate, error) {
-		cv, ok := s.(client.Conversations)
+		cv, ok := s.(client.WorkspaceAPI)
 		if !ok {
 			return nil, client.ErrUnsupported
 		}
@@ -224,10 +224,10 @@ func importDialog(c *ui.Context, p *nui.Page) {
 // it is, else in one go. What was imported before a failure is returned with
 // it.
 func runImport(ctx context.Context, s client.Source, ids []string, progress client.ImportProgress) ([]string, error) {
-	if b, ok := s.(client.BatchImporter); ok {
+	if b, ok := s.(client.WorkspaceAPI); ok {
 		return b.ImportBatched(ctx, ids, progress)
 	}
-	cv, ok := s.(client.Conversations)
+	cv, ok := s.(client.WorkspaceAPI)
 	if !ok {
 		return nil, client.ErrUnsupported
 	}

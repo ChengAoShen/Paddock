@@ -56,7 +56,7 @@ func findTask(w *client.Workspace, id string) *client.Task {
 
 // advisorOps is the source's, when its teams can have an advisor.
 func (g *gview) advisorOps() bool {
-	_, ok := g.p.App.Backend().Source().(client.AdvisorOps)
+	_, ok := g.p.App.Backend().Source().(client.TeamAPI)
 	return ok && g.canFull
 }
 
@@ -84,7 +84,7 @@ func (g *gview) advisorMenu(m *ui.Menu, a *client.Agent) {
 	if m.Item(nui.T("Remove the advisor")).Danger().Chosen() {
 		id := t.ID
 		g.p.App.Do(func(ctx context.Context, src client.Source) error {
-			ops, ok := src.(client.AdvisorOps)
+			ops, ok := src.(client.TeamAPI)
 			if !ok {
 				return errUnsupported
 			}
@@ -97,7 +97,7 @@ func (g *gview) advisorMenu(m *ui.Menu, a *client.Agent) {
 func (g *gview) setAdvisor(taskID string, cur client.TaskAdvisor, plan, done bool) {
 	spec := client.AdvisorSpec{ReviewPlan: plan, ReviewDone: done, Cap: cur.Cap, Rounds: cur.Rounds}
 	g.p.App.Do(func(ctx context.Context, src client.Source) error {
-		ops, ok := src.(client.AdvisorOps)
+		ops, ok := src.(client.TeamAPI)
 		if !ok {
 			return errUnsupported
 		}
@@ -128,7 +128,7 @@ func (g *gview) addAdvisor(a *client.Agent) {
 	spec.Program = prog
 	task := a.TaskID
 	g.p.App.Do(func(ctx context.Context, src client.Source) error {
-		ops, ok := src.(client.AdvisorOps)
+		ops, ok := src.(client.TeamAPI)
 		if !ok {
 			return errUnsupported
 		}
@@ -152,7 +152,7 @@ func (g *gview) askDialog() {
 		task, lead := d.task, d.lead
 		*d = askDlg{}
 		g.p.App.Do(func(ctx context.Context, src client.Source) error {
-			ops, ok := src.(client.AdvisorOps)
+			ops, ok := src.(client.TeamAPI)
 			if !ok {
 				return errUnsupported
 			}

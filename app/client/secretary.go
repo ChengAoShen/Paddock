@@ -104,22 +104,6 @@ func (s *Secretary) Running() bool {
 	return true
 }
 
-// SecretaryOps are what a source with a secretary does.
-type SecretaryOps interface {
-	// OpenSecretary makes sure its conversation runs (created the first
-	// time, resumed when stopped); it fails while the secretary is off.
-	OpenSecretary(ctx context.Context) (*Secretary, error)
-	// ResetSecretary starts a fresh conversation; its notes stay.
-	ResetSecretary(ctx context.Context) (*Secretary, error)
-	// SaveSecretary saves the settings: on starts it, off stops it.
-	SaveSecretary(ctx context.Context, s SecretarySettings) (*Secretary, error)
-	// SecretarySeen marks what it said as read.
-	SecretarySeen(ctx context.Context) error
-	// DecideProposal confirms a proposed rule (it becomes a rule) or
-	// dismisses it.
-	DecideProposal(ctx context.Context, id string, accept bool) error
-}
-
 // ---- Live ----
 
 // secretaryWire is GET /v1/secretary.
@@ -219,11 +203,6 @@ func (l *Live) secretaryAgent(ctx context.Context, w *Workspace, id string) (Age
 		ProgramName: nonEmpty(name, s.Agent), Icon: icon, Model: s.Model, ModelIcon: IconFor(s.Model), Device: l.machine(),
 		Effort: s.Effort, Driver: s.Driver, Direct: !s.Gateway, Only: s.Only, Mode: s.PermissionMode, Status: st, Dir: s.Dir,
 		Turns: s.Turns, Started: s.Created, Updated: s.Updated, AutoCompact: s.AutoCompact}, true
-}
-
-// SecretaryActionRecorder saves a completed suggestion for all of the person's devices.
-type SecretaryActionRecorder interface {
-	CompleteSecretaryAction(ctx context.Context, id, outcome string) error
 }
 
 func (l *Live) CompleteSecretaryAction(ctx context.Context, id, outcome string) error {

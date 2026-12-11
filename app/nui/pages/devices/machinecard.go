@@ -101,11 +101,11 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 	if d.Kind == "hub" {
 		release = nui.HubRelease(w)
 	}
-	act := func(fn func(ctx context.Context, ops client.NodeOps) error) {
+	act := func(fn func(ctx context.Context, ops client.NodeAPI) error) {
 		st.busy[d.ID] = true
 		p.App.Do(func(ctx context.Context, s client.Source) error {
 			defer p.App.Update(func() { delete(st.busy, d.ID) })
-			ops, ok := s.(client.NodeOps)
+			ops, ok := s.(client.NodeAPI)
 			if !ok {
 				return client.ErrUnsupported
 			}
@@ -114,7 +114,7 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 	}
 	reconnect := func() {
 		if !busy {
-			act(func(ctx context.Context, ops client.NodeOps) error { return ops.ReconnectNode(ctx, name) })
+			act(func(ctx context.Context, ops client.NodeAPI) error { return ops.ReconnectNode(ctx, name) })
 		}
 	}
 	menu, hasMenu := machineMenu(p, st, w, d, name, manage, isNode, busy, act, reconnect)
@@ -326,7 +326,7 @@ func cardDetails(c *ui.Context, d client.Device, release string, progs []cardPro
 // machineMenu is a machine's menu, the "⋯" and a right click alike; ok
 // is false when it would have no item.
 func machineMenu(p *nui.Page, st *state, w *client.Workspace, d client.Device, name string, manage, isNode, busy bool,
-	act func(func(context.Context, client.NodeOps) error), reconnect func()) (func(m *ui.Menu), bool) {
+	act func(func(context.Context, client.NodeAPI) error), reconnect func()) (func(m *ui.Menu), bool) {
 	// Machines (not paired phones or computers) rename; the Hub itself is
 	// "local".
 	rename := manage && d.Kind != "phone" && d.Kind != "desktop"
@@ -375,7 +375,7 @@ func machineMenu(p *nui.Page, st *state, w *client.Workspace, d client.Device, n
 		m.Separator()
 		if m.Item(nui.T("Remove…")).Disabled(busy).Chosen() {
 			st.confirm(nui.T("Remove"), nui.T("Remove {0}? Conversations running on it end.", d.Name), nui.T("Remove"), func() {
-				act(func(ctx context.Context, ops client.NodeOps) error { return ops.RemoveNode(ctx, name) })
+				act(func(ctx context.Context, ops client.NodeAPI) error { return ops.RemoveNode(ctx, name) })
 			})
 		}
 	}, true
@@ -391,7 +391,7 @@ func toggleLogs(p *nui.Page, st *state, id, name string) {
 	go func() {
 		var s string
 		err := client.ErrUnsupported
-		if ops, ok := src.(client.NodeOps); ok {
+		if ops, ok := src.(client.NodeAPI); ok {
 			s, err = ops.NodeLogs(context.Background(), name)
 		}
 		p.App.Update(func() {

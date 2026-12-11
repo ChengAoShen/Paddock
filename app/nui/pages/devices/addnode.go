@@ -50,7 +50,7 @@ func makeInvite(p *nui.Page, st *state) {
 	go func() {
 		var inv *client.NodeInvite
 		err := client.ErrUnsupported
-		if ops, ok := src.(client.NodeOps); ok {
+		if ops, ok := src.(client.NodeAPI); ok {
 			inv, err = ops.InviteNode(context.Background(), name)
 		}
 		p.App.Update(func() {
@@ -115,7 +115,7 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 			host = a.picked.Alias // connects through its config entry: keys, port, jumps
 		}
 		p.App.Do(func(ctx context.Context, s client.Source) error {
-			ops, ok := s.(client.NodeOps)
+			ops, ok := s.(client.NodeAPI)
 			if !ok {
 				p.App.Update(func() { a.busy = false })
 				return client.ErrUnsupported
@@ -184,7 +184,7 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 						src := p.App.Backend().Source()
 						go func() {
 							var hs []client.SSHHost
-							if l, ok := src.(client.SSHHostLister); ok {
+							if l, ok := src.(client.NodeAPI); ok {
 								hs, _ = l.SSHHosts(context.Background())
 							}
 							p.App.Update(func() { a.hosts = hs })

@@ -609,7 +609,7 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task
 		}
 		id := task.ID
 		p.App.Do(func(ctx context.Context, s client.Source) error {
-			ops, ok := s.(client.TeamOps)
+			ops, ok := s.(client.TeamAPI)
 			if !ok {
 				return client.ErrUnsupported
 			}

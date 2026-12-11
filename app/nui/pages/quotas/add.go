@@ -67,7 +67,7 @@ func joined(p *nui.Page) bool {
 // startRelay listens on this machine for the browser coming back from
 // sign-in s, which the Hub runs, and hands the address it brings to the
 // Hub, as the paste box does.
-func startRelay(p *nui.Page, si client.SignIns, s *client.SignIn) {
+func startRelay(p *nui.Page, si client.QuotaRoutingAPI, s *client.SignIn) {
 	closeRelay()
 	if !joined(p) || !s.Paste {
 		return
@@ -150,8 +150,8 @@ func addDialog(c *ui.Context, p *nui.Page, live bool) {
 		addForm.router = p.Router
 	}
 	src := p.App.Backend().Source()
-	si, _ := src.(client.SignIns)
-	pa, _ := src.(client.ProviderAdder)
+	si, _ := src.(client.QuotaRoutingAPI)
+	pa, _ := src.(client.QuotaRoutingAPI)
 	var main primary
 	cancel := func() {
 		if signWaiting() {
@@ -223,14 +223,14 @@ func primaryBtn(c *ui.Context, m primary) {
 
 // stopSignIn is Cancel while a sign-in waits: it stops, and the sheet is
 // back where it was before Sign in.
-func stopSignIn(si client.SignIns) {
+func stopSignIn(si client.QuotaRoutingAPI) {
 	cancelSignIn(si)
 	addForm.err, addForm.asking = "", false
 }
 
 // cancelSignIn stops the sign-in running, if any, and lets go of one
 // being started.
-func cancelSignIn(si client.SignIns) {
+func cancelSignIn(si client.QuotaRoutingAPI) {
 	f := &addForm
 	if s := f.sign; s != nil && s.State == "waiting" {
 		cancelOnHub(si, s.ID)
@@ -241,7 +241,7 @@ func cancelSignIn(si client.SignIns) {
 }
 
 // cancelOnHub tells the gateway to stop sign-in id.
-func cancelOnHub(si client.SignIns, id string) {
+func cancelOnHub(si client.QuotaRoutingAPI, id string) {
 	if si == nil {
 		return
 	}
@@ -252,7 +252,7 @@ func cancelOnHub(si client.SignIns, id string) {
 	}()
 }
 
-func addBody(c *ui.Context, p *nui.Page, si client.SignIns, pa client.ProviderAdder, live bool, cancel func()) primary {
+func addBody(c *ui.Context, p *nui.Page, si client.QuotaRoutingAPI, pa client.QuotaRoutingAPI, live bool, cancel func()) primary {
 	f := &addForm
 	if f.app != p.App {
 		resetAdd()
@@ -354,7 +354,7 @@ func addBody(c *ui.Context, p *nui.Page, si client.SignIns, pa client.ProviderAd
 // signInPanel starts a sign-in to kind and follows it: the page to open,
 // Copilot's code, the paste box. Its primary is Sign in, or the sign-in
 // waiting.
-func signInPanel(c *ui.Context, p *nui.Page, si client.SignIns, kind string, live bool, cancel func()) primary {
+func signInPanel(c *ui.Context, p *nui.Page, si client.QuotaRoutingAPI, kind string, live bool, cancel func()) primary {
 	k := nui.Tok(c)
 	f := &addForm
 	s := f.sign
@@ -449,7 +449,7 @@ func signInPanel(c *ui.Context, p *nui.Page, si client.SignIns, kind string, liv
 	return primary{label: nui.T("Waiting for the sign-in…"), spin: true}
 }
 
-func startSignIn(p *nui.Page, si client.SignIns, kind string, live bool) {
+func startSignIn(p *nui.Page, si client.QuotaRoutingAPI, kind string, live bool) {
 	f := &addForm
 	f.try++
 	try := f.try
@@ -488,7 +488,7 @@ func startSignIn(p *nui.Page, si client.SignIns, kind string, live bool) {
 
 // followSignIn polls sign-in id until it is over, or the form let it go.
 // One whose sheet no longer shows (the page was left) is canceled.
-func followSignIn(p *nui.Page, si client.SignIns, id string) {
+func followSignIn(p *nui.Page, si client.QuotaRoutingAPI, id string) {
 	for {
 		time.Sleep(signInPoll)
 		cur := make(chan bool, 1)
@@ -563,7 +563,7 @@ func closeAdd() {
 	}
 }
 
-func pasteSignIn(p *nui.Page, si client.SignIns, id, text string) {
+func pasteSignIn(p *nui.Page, si client.QuotaRoutingAPI, id, text string) {
 	f := &addForm
 	f.busy, f.err = true, ""
 	go func() {
@@ -589,7 +589,7 @@ func pasteSignIn(p *nui.Page, si client.SignIns, id, text string) {
 
 // keyPanel adds a coding plan or an API key: the preset's plan or region,
 // and the key. Its primary is Add, once there is a key.
-func keyPanel(c *ui.Context, p *nui.Page, pa client.ProviderAdder, cur *client.Preset) primary {
+func keyPanel(c *ui.Context, p *nui.Page, pa client.QuotaRoutingAPI, cur *client.Preset) primary {
 	f := &addForm
 	ok := cur.NoKey || strings.TrimSpace(f.key) != ""
 	add := func() {

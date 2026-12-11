@@ -110,7 +110,7 @@ func init() { nui.SidewaysCode(&secState.md) }
 
 // secretarySession resumes the secretary's conversation if needed.
 func secretarySession(ctx context.Context, src client.Source) (string, error) {
-	ops, ok := src.(client.SecretaryOps)
+	ops, ok := src.(client.WorkspaceAPI)
 	if !ok {
 		return "", client.ErrUnsupported
 	}
@@ -148,7 +148,7 @@ func secretaryPanel(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	if s.Unread > 0 && s.LastTime.String() != secState.seen {
 		secState.seen = s.LastTime.String()
 		p.App.Do(func(ctx context.Context, src client.Source) error {
-			if ops, ok := src.(client.SecretaryOps); ok {
+			if ops, ok := src.(client.WorkspaceAPI); ok {
 				return ops.SecretarySeen(ctx)
 			}
 			return nil
@@ -240,7 +240,7 @@ func proposalCard(c *ui.Context, p *nui.Page, pr client.RuleProposal, full bool)
 	decide := func(accept bool) {
 		id := pr.ID
 		p.App.Do(func(ctx context.Context, s client.Source) error {
-			ops, ok := s.(client.SecretaryOps)
+			ops, ok := s.(client.WorkspaceAPI)
 			if !ok {
 				return client.ErrUnsupported
 			}

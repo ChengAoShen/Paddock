@@ -16,11 +16,11 @@ const storageKey = "housekeeping-storage"
 // and old temporary copies go at once, as the daily sweep does. Only on a
 // source whose Hub does it, once it has answered.
 func storage(c *ui.Context, p *nui.Page) {
-	if _, ok := p.App.Backend().Source().(client.Housekeeper); !ok {
+	if _, ok := p.App.Backend().Source().(client.SettingsAPI); !ok {
 		return
 	}
 	d := nui.Load(p.App, storageKey, func(ctx context.Context, s client.Source) (client.Storage, error) {
-		hk, ok := s.(client.Housekeeper)
+		hk, ok := s.(client.SettingsAPI)
 		if !ok {
 			return client.Storage{}, client.ErrUnsupported
 		}
@@ -41,7 +41,7 @@ func storage(c *ui.Context, p *nui.Page) {
 			func() {
 				if nui.Btn(c, nui.T("Clean up now"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
 					p.App.Do(func(ctx context.Context, s client.Source) error {
-						hk, ok := s.(client.Housekeeper)
+						hk, ok := s.(client.SettingsAPI)
 						if !ok {
 							return client.ErrUnsupported
 						}

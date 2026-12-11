@@ -8,21 +8,6 @@ import (
 	"strings"
 )
 
-// ProjectFolders are sources that make a new project's folder on the
-// Hub's machine (the Graph's "＋ New › New project"): an empty folder,
-// git initialized when asked, or a clone of a repository. Only under home
-// or a mounted disk, where nothing is yet (agentd mkdir.go). device ""
-// is the Hub. Each returns the folder's absolute path.
-type ProjectFolders interface {
-	MakeFolder(ctx context.Context, device, path string, git bool) (string, error)
-	CloneRepo(ctx context.Context, device, url, path string) (string, error)
-}
-
-var (
-	_ ProjectFolders = (*Live)(nil)
-	_ ProjectFolders = (*Mock)(nil)
-)
-
 func (l *Live) MakeFolder(ctx context.Context, device, path string, git bool) (string, error) {
 	return l.makeFolder(ctx, device, map[string]any{"path": path, "git": git})
 }

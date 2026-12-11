@@ -54,7 +54,7 @@ func (g *gview) putDraftAs(d client.Draft) {
 	if g.s.ed.id() == d.ID {
 		g.s.ed = draftEd{}
 	}
-	g.draftDo(func(ctx context.Context, ops client.DraftOps) error {
+	g.draftDo(func(ctx context.Context, ops client.TeamAPI) error {
 		_, err := ops.PutDraft(ctx, d)
 		return err
 	}, nil)
@@ -95,7 +95,7 @@ func (g *gview) undoDelete(id string) {
 		re := was
 		re.ID, re.Team, re.Repo = "", "", ""
 		var made client.Draft
-		g.draftDo(func(ctx context.Context, ops client.DraftOps) error {
+		g.draftDo(func(ctx context.Context, ops client.TeamAPI) error {
 			var err error
 			if made, err = ops.PutDraft(ctx, re); err != nil {
 				return err

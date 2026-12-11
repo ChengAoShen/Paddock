@@ -158,6 +158,10 @@ func (s *resSource) SetUpAgent(ctx context.Context, agent, mode, model string) (
 	return &v, nil
 }
 
+func (s *resSource) SetUpDirect(ctx context.Context, agent string, switchAccounts bool) (*client.AgentSetup, error) {
+	return s.SetUpAgent(ctx, agent, "direct", "")
+}
+
 func (s *resSource) InstallAgent(ctx context.Context, agent string) (*client.AgentInstall, error) {
 	return &client.AgentInstall{Agent: agent, OK: true, Log: "installed"}, nil
 }

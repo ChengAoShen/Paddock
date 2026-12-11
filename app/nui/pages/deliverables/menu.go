@@ -155,7 +155,7 @@ func menu(c *ui.Context, p *nui.Page, w *client.Workspace, d client.Deliverable)
 		}
 		m.Separator()
 		shareItems(c, p, w, d, m)
-		if _, ok := p.App.Backend().Source().(client.DeliverableEditor); ok {
+		if _, ok := p.App.Backend().Source().(client.SessionAPI); ok {
 			m.Separator()
 			if item("rename", "rename", nui.T("Rename…"), "").Chosen() {
 				renaming = renameState{open: true, id: d.ID, value: title(d), agent: d.AgentTitle}
@@ -228,7 +228,7 @@ func download(p *nui.Page, saver nui.FileSaver, d client.Deliverable) {
 // edit changes what Paddock shows of a deliverable.
 func edit(p *nui.Page, id string, e client.DeliverableEdit, then func()) {
 	p.App.Do(func(ctx context.Context, s client.Source) error {
-		ed, ok := s.(client.DeliverableEditor)
+		ed, ok := s.(client.SessionAPI)
 		if !ok {
 			return client.ErrUnsupported
 		}

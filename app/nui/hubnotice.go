@@ -63,7 +63,7 @@ func (a *App) hubNotice(c *ui.Context) {
 		if a.fetching {
 			b.Disabled(true)
 		} else if b.Clicked() {
-			if r, ok := a.b.Source().(client.Retrier); ok {
+			if r, ok := a.b.Source().(client.HubLink); ok {
 				r.Retry()
 			}
 			a.reloadWorkspace()

@@ -240,7 +240,7 @@ func begin(p *nui.Page, w *client.Workspace, s *sheet) {
 	var id string
 	var fail error
 	p.App.Do(func(ctx context.Context, src client.Source) error {
-		ad, ok := src.(client.AgentAdder)
+		ad, ok := src.(client.TeamAPI)
 		if !ok {
 			fail = client.ErrUnsupported
 			return nil

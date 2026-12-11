@@ -54,8 +54,8 @@ func goTo(p *nui.Page, fn func(ctx context.Context, s client.Source) (string, er
 	})
 }
 
-func teamOps(s client.Source) (client.TeamOps, error) {
-	if t, ok := s.(client.TeamOps); ok {
+func teamOps(s client.Source) (client.TeamAPI, error) {
+	if t, ok := s.(client.TeamAPI); ok {
 		return t, nil
 	}
 	return nil, client.ErrUnsupported
@@ -456,7 +456,7 @@ func nameView(c *ui.Context, p *nui.Page, st *state, a client.Agent, full bool) 
 			}
 			id := a.ID
 			p.App.Do(func(ctx context.Context, s client.Source) error {
-				r, ok := s.(client.Renamer)
+				r, ok := s.(client.SessionAPI)
 				if !ok {
 					return client.ErrUnsupported
 				}
@@ -533,7 +533,7 @@ func headBranches(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client
 
 func setView(p *nui.Page, id, view, was string, term nui.Terminals) {
 	p.App.Do(func(ctx context.Context, s client.Source) error {
-		if v, ok := s.(client.ViewOps); ok && view != was {
+		if v, ok := s.(client.SessionAPI); ok && view != was {
 			if err := v.SetView(ctx, id, view); err != nil {
 				return err
 			}
@@ -755,7 +755,7 @@ func closeColumnItem(m *ui.Menu, p *nui.Page, st *state) {
 func exportMarkdown(p *nui.Page, id, name string, svc ui.Services, fs nui.FileSaver) {
 	var text, saved string
 	p.App.Do(func(ctx context.Context, s client.Source) error {
-		cv, ok := s.(client.Conversations)
+		cv, ok := s.(client.WorkspaceAPI)
 		if !ok {
 			return client.ErrUnsupported
 		}

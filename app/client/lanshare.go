@@ -78,23 +78,6 @@ type LANOffer struct {
 	Expires time.Time `json:"expires"`
 }
 
-// LANSharer shares the pool on the local network, and borrows others'.
-type LANSharer interface {
-	LANShare(ctx context.Context) (*LANShare, error)
-	SetLANShare(ctx context.Context, on bool) error
-	LANOffer(ctx context.Context) (*LANOffer, error)
-	SetPeerLimits(ctx context.Context, id string, l LANLimits) error
-	RemovePeer(ctx context.Context, id string) error
-	JoinPool(ctx context.Context, code string) error
-	SetSourceFirst(ctx context.Context, id string, first bool) error
-	LeavePool(ctx context.Context, id string) error
-}
-
-var (
-	_ LANSharer = (*Live)(nil)
-	_ LANSharer = (*Mock)(nil)
-)
-
 // share sends one request to the gateway's /paddock/share routes.
 func (l *Live) share(ctx context.Context, method, path string, body, out any) error {
 	var rd io.Reader

@@ -43,7 +43,7 @@ type BackgroundTask struct {
 	// ToolCall is the tool call that started it: a background sub-agent's
 	// card (taskSub).
 	ToolCall string `json:"tool_call,omitempty"`
-	// CanStop: the agent stops it when asked (BackgroundOps).
+	// CanStop: the agent stops it when asked (SessionAPI).
 	CanStop bool `json:"can_stop,omitempty"`
 }
 
@@ -54,7 +54,7 @@ func (t BackgroundTask) Running() bool { return t.Status == TaskRunning || t.Sta
 // sentence the agent works on until it is met. Every session can have
 // one; By says who runs it: the program's own goal (Claude Code's and
 // Codex's /goal) or Paddock's rounds (any other program). It is set,
-// paused, resumed and stopped through BackgroundOps.ControlGoal (or "/goal …"
+// paused, resumed and stopped through SessionAPI.ControlGoal (or "/goal …"
 // sent as a message, which agentd takes as the same request).
 type Goal struct {
 	Objective string `json:"objective"`
@@ -112,7 +112,7 @@ const (
 	GoalReasonCheck = "check"
 )
 
-// Goal actions (BackgroundOps.ControlGoal).
+// Goal actions (SessionAPI.ControlGoal).
 const (
 	GoalSet    = "set"
 	GoalPause  = "pause"
@@ -161,25 +161,6 @@ type ReviewFinding struct {
 	Start    int    `json:"start,omitempty"`
 	End      int    `json:"end,omitempty"`
 	Priority string `json:"priority,omitempty"` // P0…P3
-}
-
-// BackgroundOps are the background tasks and goals of sources that have
-// them.
-type BackgroundOps interface {
-	// StopBackground asks the agent to stop one of the session's
-	// background tasks.
-	StopBackground(ctx context.Context, sessionID, taskID string) error
-	// ControlGoal sets, pauses, resumes or stops the session's goal (a
-	// Goal* action) at once, whatever the agent is doing, for any program:
-	// agentd runs it as the program's own goal or as Paddock's rounds.
-	// With GoalSet, check (at most one) is the goal's Check.
-	ControlGoal(ctx context.Context, sessionID, action, objective string, check ...string) error
-}
-
-// GoalImages is a source that sets a goal with pictures, which go with the
-// prompt that starts it.
-type GoalImages interface {
-	SetGoalWithImages(ctx context.Context, sessionID, objective, check string, images []ImageInput) error
 }
 
 // Commands of Codex's that Paddock's menus send as messages, to Paddock's
@@ -239,8 +220,6 @@ func oldHub(err error) error {
 	}
 	return err
 }
-
-var _ BackgroundOps = (*Live)(nil)
 
 // ── folding ─────────────────────────────────────────────────
 

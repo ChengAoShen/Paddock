@@ -30,20 +30,6 @@ type HubMade struct {
 	Persistent bool   `json:"persistent"`
 }
 
-// HubMaker sets a machine reached over SSH up as a Hub: this Hub puts
-// Paddock there, starts the Hub's services there and asks it for a
-// pairing link (POST /v1/nodes/make-hub). Pairing with it, and switching
-// to it, are the device's own. An unknown host key returns
-// *UnknownHostError and a refused login *PasswordError, as AddNode.
-type HubMaker interface {
-	MakeHub(ctx context.Context, host, trust, password, name string, step func(HubStep)) (*HubMade, error)
-}
-
-var (
-	_ HubMaker = (*Live)(nil)
-	_ HubMaker = (*Mock)(nil)
-)
-
 func (l *Live) MakeHub(ctx context.Context, host, trust, password, name string, step func(HubStep)) (*HubMade, error) {
 	if step == nil {
 		step = func(HubStep) {}

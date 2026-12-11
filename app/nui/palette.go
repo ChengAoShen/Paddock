@@ -117,7 +117,7 @@ func (a *App) paletteItems() []paletteItem {
 	if len([]rune(q)) >= 2 {
 		query := strings.TrimSpace(a.palette.query)
 		d := Load(a, "palette:msgs:"+query, func(ctx context.Context, s client.Source) ([]client.ConversationRow, error) {
-			cv, ok := s.(client.Conversations)
+			cv, ok := s.(client.WorkspaceAPI)
 			if !ok {
 				return nil, nil
 			}

@@ -28,7 +28,7 @@ func secretary(c *ui.Context, p *nui.Page, scroll bool) {
 		change(&next)
 		next.Lang = nui.Lang() // it answers in the app's language
 		p.App.DoErr(func(ctx context.Context, src client.Source) error {
-			ops, ok := src.(client.SecretaryOps)
+			ops, ok := src.(client.WorkspaceAPI)
 			if !ok {
 				return client.ErrUnsupported
 			}
@@ -114,7 +114,7 @@ func secretary(c *ui.Context, p *nui.Page, scroll bool) {
 				if s.Session != "" {
 					if nui.Btn(c, nui.T("Reset conversation"), "", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("A fresh conversation, notes kept")).Clicked() {
 						p.App.Do(func(ctx context.Context, src client.Source) error {
-							ops, ok := src.(client.SecretaryOps)
+							ops, ok := src.(client.WorkspaceAPI)
 							if !ok {
 								return client.ErrUnsupported
 							}

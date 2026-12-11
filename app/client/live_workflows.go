@@ -15,8 +15,6 @@ import (
 // through /v1/workflows/rules (live_autorules.go). WorkflowInfo ids carry
 // what they are: "r:" a run, "u:" a rule.
 
-var _ Workflows = (*Live)(nil)
-
 // The engine's JSON, as far as the client reads it (the client does not
 // link internal/workflow).
 type (

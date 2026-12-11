@@ -148,7 +148,7 @@ func TestReviewCard(t *testing.T) {
 
 // "Set a goal…" asks for the objective and sets it; the goal's line of
 // the work strip over the composer shows it with its state and who runs
-// it, and Resume, Pause and Stop go at once (BackgroundOps.ControlGoal).
+// it, and Resume, Pause and Stop go at once (SessionAPI.ControlGoal).
 func TestGoalBar(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
 	tt := ui.NewTester(a.View, 1440, 900)

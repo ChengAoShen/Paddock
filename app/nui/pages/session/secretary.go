@@ -29,7 +29,7 @@ func secretarySeen(p *nui.Page, w *client.Workspace, d *client.SessionDetail) {
 	}
 	secretarySeenAt[d.Agent.ID] = n
 	p.App.Do(func(ctx context.Context, s client.Source) error {
-		if ops, ok := s.(client.SecretaryOps); ok {
+		if ops, ok := s.(client.WorkspaceAPI); ok {
 			return ops.SecretarySeen(ctx)
 		}
 		return nil
@@ -65,7 +65,7 @@ func secretaryMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetai
 func ResetSecretary(p *nui.Page) {
 	var id string
 	p.App.Do(func(ctx context.Context, s client.Source) error {
-		ops, ok := s.(client.SecretaryOps)
+		ops, ok := s.(client.WorkspaceAPI)
 		if !ok {
 			return client.ErrUnsupported
 		}
