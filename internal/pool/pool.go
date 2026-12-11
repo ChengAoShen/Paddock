@@ -641,16 +641,16 @@ func OrderWithOptions[T Candidate](strategy string, cands []T, now time.Time, tu
 	strategy = NormalizeStrategy(strategy)
 	model := opts.Model
 	type ranked struct {
-		c        T
-		tier     int
-		cost     AccountCost
-		used     float64
-		known    bool // a window tells its use
-		reset    time.Time
-		score    float64
-		lateTok  float64
-		lateReq  float64
-		i        int
+		c       T
+		tier    int
+		cost    AccountCost
+		used    float64
+		known   bool // a window tells its use
+		reset   time.Time
+		score   float64
+		lateTok float64
+		lateReq float64
+		i       int
 	}
 	var rs []ranked
 	for i, c := range cands {

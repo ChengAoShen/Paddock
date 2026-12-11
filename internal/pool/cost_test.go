@@ -13,10 +13,10 @@ type costAcct struct {
 	grp  int
 }
 
-func (a *costAcct) PoolState() *State  { return &a.st }
+func (a *costAcct) PoolState() *State    { return &a.st }
 func (a *costAcct) Billing() BillingInfo { return a.bill }
-func (a *costAcct) Load() int          { return a.load }
-func (a *costAcct) Group() int         { return a.grp }
+func (a *costAcct) Load() int            { return a.load }
+func (a *costAcct) Group() int           { return a.grp }
 
 func costNames(as []*costAcct) string {
 	s := ""

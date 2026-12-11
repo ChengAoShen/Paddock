@@ -294,9 +294,10 @@ func ClassifyAccount(s *State, info BillingInfo, model string, now time.Time) Ac
 		res.LongWindowProtected = true
 	}
 
-	// Infer BillingKind when caller did not provide Costed metadata.
+	// Infer BillingKind when caller did not provide Costed metadata, or when
+	// a custom key provider reports real periodic time windows (5h/week/month).
 	kind := info.Kind
-	if kind == "" {
+	if kind == "" || (kind == BillingPayg && hasPlanWindow) {
 		if hasPlanWindow {
 			kind = BillingPlan
 		} else {
