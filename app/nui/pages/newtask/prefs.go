@@ -1,18 +1,197 @@
 package newtask
 
-import "paddock/app/nui"
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"strconv"
+	"strings"
+	"time"
 
-// presetsOf is the App whose saved templates presets holds: they are
-// kept between launches through its SavePref.
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// The saved templates, one store for the start page and the Graph (its
+// "＋ New" makes their drafts, "Save as template" adds one): kept between
+// launches through the App's SavePref.
+
+const templatesPref = "newtask.templates"
+
+// presetsOf is the App whose saved templates presets holds.
 var presetsOf *nui.App
 
+// loadPresets reads the templates saved for a, once per App.
+func loadPresets(a *nui.App) {
+	if presetsOf == a {
+		return
+	}
+	presetsOf = a
+	var saved []preset
+	if a.LoadPref(templatesPref, &saved) {
+		presets = saved
+	}
+}
+
 func persistPresets(a *nui.App) {
-	if presetsOf != a {
-		presetsOf = a
-		var saved []preset
-		if a.LoadPref("newtask.templates", &saved) {
-			presets = saved
+	loadPresets(a)
+	a.SavePref(templatesPref, presets)
+}
+
+// newPresetID is a template's id: unique across launches (a counter
+// started again each launch would give a saved one's id to the next).
+func newPresetID() string {
+	var b [6]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return strconv.FormatInt(time.Now().UnixNano(), 36)
+	}
+	return hex.EncodeToString(b[:])
+}
+
+func findPreset(id string) *preset {
+	for i := range presets {
+		if presets[i].ID == id {
+			return &presets[i]
 		}
 	}
-	a.SavePref("newtask.templates", presets)
+	return nil
+}
+
+// TemplateAgent is one agent of a template: how it runs, and its name and
+// duty (the Graph's drafts have them; the start page's members do not).
+type TemplateAgent struct {
+	client.Member
+	Name, Duty string
+}
+
+// Template is a saved template as other pages see it.
+type Template struct {
+	ID, Name string
+	// Team: a team of agents, the first the lead of the rest (not a
+	// pipeline of stages): the Graph can make its drafts.
+	Team    bool
+	Agents  []TemplateAgent
+	Advisor *client.AdvisorSpec
+}
+
+func (p *preset) template() Template {
+	t := Template{ID: p.ID, Name: p.Name, Team: isTeam(p.Shape), Advisor: p.Advisor}
+	for i, m := range p.Members {
+		ta := TemplateAgent{Member: m}
+		if i < len(p.Names) {
+			ta.Name = p.Names[i]
+		}
+		if i < len(p.Duties) {
+			ta.Duty = p.Duties[i]
+		}
+		t.Agents = append(t.Agents, ta)
+	}
+	return t
+}
+
+// Templates are the templates saved, in their order.
+func Templates(a *nui.App) []Template {
+	loadPresets(a)
+	var out []Template
+	for i := range presets {
+		p := &presets[i]
+		if isTeam(p.Shape) || p.Shape == kPipeline {
+			out = append(out, p.template())
+		}
+	}
+	return out
+}
+
+// SaveTemplate saves a team as a new template; its id.
+func SaveTemplate(a *nui.App, name string, agents []TemplateAgent, advisor *client.AdvisorSpec) string {
+	loadPresets(a)
+	pr := preset{ID: newPresetID(), Name: strings.TrimSpace(name), Shape: kSolo, Advisor: advisor}
+	named := false
+	for i, ag := range agents {
+		m := ag.Member
+		switch {
+		case i == 0:
+			m.Role = client.RoleLead
+		case m.Role != client.RoleReviewer:
+			m.Role = client.RoleWorker
+		}
+		pr.Members = append(pr.Members, m)
+		pr.Names = append(pr.Names, ag.Name)
+		pr.Duties = append(pr.Duties, ag.Duty)
+		named = named || ag.Name != "" || ag.Duty != ""
+	}
+	if !named {
+		pr.Names, pr.Duties = nil, nil
+	}
+	switch {
+	case len(pr.Members) > 1:
+		pr.Shape = kLeadWorkers
+	case advisor != nil:
+		pr.Shape = kAdvised
+	}
+	presets = append(presets, pr)
+	a.SavePref(templatesPref, presets)
+	return pr.ID
+}
+
+// RenameTemplate renames a saved template.
+func RenameTemplate(a *nui.App, id, name string) bool {
+	loadPresets(a)
+	name = strings.TrimSpace(name)
+	p := findPreset(id)
+	if p == nil || name == "" {
+		return false
+	}
+	p.Name = name
+	a.SavePref(templatesPref, presets)
+	return true
+}
+
+// DeleteTemplate removes a saved template.
+func DeleteTemplate(a *nui.App, id string) {
+	loadPresets(a)
+	removePreset(id)
+	a.SavePref(templatesPref, presets)
+}
+
+func removePreset(id string) {
+	out := presets[:0:0]
+	for _, p := range presets {
+		if p.ID != id {
+			out = append(out, p)
+		}
+	}
+	presets = out
+}
+
+// TemplateDrafts are the drafts a team template makes, for the Graph: the
+// first the lead of the rest, its advisor last. A program not installed
+// is left empty (the Graph gives those its default).
+func TemplateDrafts(w *client.Workspace, t Template) []client.Draft {
+	if !t.Team {
+		return nil
+	}
+	var ds []client.Draft
+	for i, ag := range t.Agents {
+		m := ag.Member
+		d := client.Draft{Name: ag.Name, Duty: ag.Duty, Program: m.Program, Model: m.Model, Effort: m.Effort, Device: m.Device, Mode: m.Mode}
+		if programOf(w, m.Program) == nil {
+			d.Program, d.Model, d.Effort, d.Device = "", "", "", ""
+		}
+		switch {
+		case i == 0 && len(t.Agents) > 1:
+			d.MayDelegate, d.MayMerge = true, true
+		case m.Role == client.RoleReviewer:
+			d.Role, d.ReadOnly = client.DraftReviewer, true
+		}
+		ds = append(ds, d)
+	}
+	if a := t.Advisor; a != nil && len(ds) > 0 {
+		d := client.Draft{Name: nui.T("Advisor"), Role: client.DraftAdvisor, Mode: "plan", ReadOnly: true,
+			Duty: nui.T("Reads its work and advises; changes nothing."), Program: a.Program, Model: a.Model}
+		if programOf(w, a.Program) == nil {
+			d.Program, d.Model = "", ""
+		}
+		ds = append(ds, d)
+	}
+	return ds
 }

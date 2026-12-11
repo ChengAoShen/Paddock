@@ -345,7 +345,10 @@ func cardGroup(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, group s
 				ui.Row(c).Gap(4).Children(func() {
 					ui.Text(c, name).FontSize(nui.FSSm).Bold().TextColor(k.Text).SingleLine().Grow(1).MinWidth(0)
 					if xx.Preset != nil {
-						if nui.IconBtn(c, "xmark", nui.T("Delete template"), 10).Size(18, 18).Clicked() {
+						if nui.IconBtn(c.Key("tpl-rename:"+xx.Preset.ID), "edit", nui.T("Rename template"), 10).Size(18, 18).Clicked() {
+							f.renaming = &rename{id: xx.Preset.ID, name: xx.Preset.Name}
+						}
+						if nui.IconBtn(c.Key("tpl-drop:"+xx.Preset.ID), "xmark", nui.T("Delete template"), 10).Size(18, 18).Clicked() {
 							dropPreset(f, xx.Preset.ID)
 						}
 					}
@@ -358,6 +361,45 @@ func cardGroup(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, group s
 				}
 				choose(w, f, xx)
 			}
+		}
+	})
+	if group == gShape {
+		renameRow(c, f)
+	}
+}
+
+// rename is a template being renamed.
+type rename struct{ id, name string }
+
+// renameRow is the field that renames a template (its card's pencil).
+func renameRow(c *ui.Context, f *form) {
+	r := f.renaming
+	if r == nil {
+		return
+	}
+	if findPreset(r.id) == nil {
+		f.renaming = nil
+		return
+	}
+	done := func() {
+		if p := findPreset(r.id); p != nil && trim(r.name) != "" {
+			p.Name = trim(r.name)
+		}
+		f.renaming = nil
+	}
+	ui.Row(c.Key("tpl-renaming")).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, nui.T("Rename template")).FontSize(nui.FSSm).TextColor(nui.Tok(c).Text2).Shrink(0)
+		in := nui.TextBox(c, &r.name, nui.T("Template name")).AutoFocus().Width(220).MinHeight(28).Height(28)
+		if in.Submitted() {
+			done()
+			return
+		}
+		if nui.Btn(c, nui.T("Save"), "", nui.BtnPrimary, nui.BtnSm).Disabled(trim(r.name) == "").Clicked() {
+			done()
+			return
+		}
+		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnGhost, nui.BtnSm).Clicked() {
+			f.renaming = nil
 		}
 	})
 }
@@ -384,19 +426,14 @@ func choose(w *client.Workspace, f *form, x workflow) {
 
 func dropPreset(f *form, id string) {
 	kind := f.kind()
-	out := presets[:0:0]
-	for _, p := range presets {
-		if p.ID != id {
-			out = append(out, p)
-		}
-	}
-	presets = out
+	removePreset(id)
 	if f.wfID == "preset:"+id {
 		f.wfID = kind
 	}
+	if f.renaming != nil && f.renaming.id == id {
+		f.renaming = nil
+	}
 }
-
-var presetSeq int
 
 func savePreset(f *form) {
 	if f.saving == nil {
@@ -406,12 +443,11 @@ func savePreset(f *form) {
 	if name == "" {
 		return
 	}
-	presetSeq++
 	shape := f.team()
 	if shape == "" {
 		shape = f.kind()
 	}
-	pr := preset{ID: fmt.Sprint(presetSeq), Name: name, Shape: shape, Members: append([]client.Member{}, f.members...)}
+	pr := preset{ID: newPresetID(), Name: name, Shape: shape, Members: append([]client.Member{}, f.members...)}
 	if f.kind() == kPipeline {
 		pr.Stages = copyStages(f.stages)
 	}
@@ -420,13 +456,43 @@ func savePreset(f *form) {
 	f.wfID, f.saving = "preset:"+pr.ID, nil
 }
 
-// saveAs is the Save as template button, then its name field.
+// updatePreset writes the form's agents (or stages) and advisor over the
+// template chosen; the names and duties stay while the agents are as many.
+func updatePreset(f *form) {
+	p := findPreset(strings.TrimPrefix(f.wfID, "preset:"))
+	if p == nil {
+		return
+	}
+	shape := f.team()
+	if shape == "" {
+		shape = f.kind()
+	}
+	if len(f.members) != len(p.Members) {
+		p.Names, p.Duties = nil, nil
+	}
+	p.Shape, p.Members, p.Stages = shape, append([]client.Member{}, f.members...), nil
+	if f.kind() == kPipeline {
+		p.Stages = copyStages(f.stages)
+	}
+	p.Advisor = f.advisorSpec()
+	f.note = nui.T("Template updated")
+}
+
+// saveAs is the Save as template button, then its name field; with a
+// template chosen, Update template beside it.
 func saveAs(c *ui.Context, f *form, disabled bool) {
 	if f.saving == nil {
-		if nui.Btn(c, nui.T("Save as template"), "plus", nui.BtnGhost, nui.BtnSm).Disabled(disabled).Clicked() {
-			s := ""
-			f.saving = &s
-		}
+		ui.Row(c).Gap(4).Children(func() {
+			if strings.HasPrefix(f.wfID, "preset:") && findPreset(strings.TrimPrefix(f.wfID, "preset:")) != nil &&
+				nui.Btn(c, nui.T("Update template"), "sync", nui.BtnGhost, nui.BtnSm).Disabled(disabled).
+					Tooltip(nui.T("Save these agents over the template chosen")).Clicked() {
+				updatePreset(f)
+			}
+			if nui.Btn(c, nui.T("Save as template"), "plus", nui.BtnGhost, nui.BtnSm).Disabled(disabled).Clicked() {
+				s := ""
+				f.saving = &s
+			}
+		})
 		return
 	}
 	ui.Row(c).Gap(4).Children(func() {

@@ -191,23 +191,25 @@ type state struct {
 	openAt           time.Time
 	searchVer        int
 	menuOpen         string
-	link             linkState // a line drawn from a card's handle (link.go)
-	dlg              attachDlg // "Put X under Y?" or the "Move under…" picker
-	ask              askDlg    // "Ask the advisor…" (advisor.go)
-	role             roleAsk   // "Make X a lead?" before a running agent's role changes (drafts.go)
-	ed               draftEd   // the draft being edited (drafts.go)
-	placeAt          *placeT   // where a new draft goes once laid out
-	menuLive         bool      // a card's menu or the "＋ New" menu was built in the last frame
-	menuSeen         bool      // ... in the frame before (the reorder waits: timers)
-	nm               newMenu   // the "＋ New" menu (newmenu.go)
-	undo             []undoOp  // the structure's changes' inverses, for ⌘Z (undo.go)
-	editAt           time.Time // the last change of the structure: nothing reorders for editHold after it
-	cardAt           string    // the side card's item asked for by a card's bubble: "approve", "blocked", "conflict" (card.go)
-	lastSel          string    // the card selected last (Space shows its side card again)
-	line             string    // the side card's "Send it a line"
-	legend           bool      // the legend's popover is open (legend.go)
-	sleep            sleepAsk  // "Put X to sleep?" before Delete puts an agent to sleep (card.go)
-	newDraft         string    // a draft just made and selected, until the workspace has it
+	link             linkState        // a line drawn from a card's handle (link.go)
+	dlg              attachDlg        // "Put X under Y?" or the "Move under…" picker
+	ask              askDlg           // "Ask the advisor…" (advisor.go)
+	role             roleAsk          // "Make X a lead?" before a running agent's role changes (drafts.go)
+	ed               draftEd          // the draft being edited (drafts.go)
+	placeAt          *placeT          // where a new draft goes once laid out
+	menuLive         bool             // a card's menu or the "＋ New" menu was built in the last frame
+	menuSeen         bool             // ... in the frame before (the reorder waits: timers)
+	nm               newMenu          // the "＋ New" menu (newmenu.go)
+	ts               tplSave          // the "Save as template" dialog (templates.go)
+	fp               nui.FolderPicker // the folder picker the menu and the drafts share
+	undo             []undoOp         // the structure's changes' inverses, for ⌘Z (undo.go)
+	editAt           time.Time        // the last change of the structure: nothing reorders for editHold after it
+	cardAt           string           // the side card's item asked for by a card's bubble: "approve", "blocked", "conflict" (card.go)
+	lastSel          string           // the card selected last (Space shows its side card again)
+	line             string           // the side card's "Send it a line"
+	legend           bool             // the legend's popover is open (legend.go)
+	sleep            sleepAsk         // "Put X to sleep?" before Delete puts an agent to sleep (card.go)
+	newDraft         string           // a draft just made and selected, until the workspace has it
 	headW            map[string]float32
 	built            map[string]bool    // the cards built in the last frame (tests)
 	heads            map[string]ui.Rect // the region heads' window rects, last frame (tests)
@@ -924,6 +926,7 @@ func (g *gview) build() {
 		}
 		g.corner()
 		g.newMenuView()
+		s.fp.Dialog(c, g.p, g.w)
 		g.hoverCard()
 		switch {
 		case g.p.Phone:
@@ -935,6 +938,7 @@ func (g *gview) build() {
 		g.askDialog()
 		g.roleDialog()
 		g.sleepDialog()
+		g.saveTemplateView()
 	})
 }
 

@@ -331,6 +331,9 @@ func (g *gview) draftMenu(m *ui.Menu, a *client.Agent) {
 	if m.Item(nui.T("Add an advisor for it…")).Disabled(role == client.DraftAdvisor).Chosen() {
 		g.addAdvisorDraft(a)
 	}
+	if g.canSaveTemplate(a) && m.Item(nui.T("Save as template…")).Chosen() {
+		g.askSaveTemplate(a)
+	}
 	m.Separator()
 	if m.Item(nui.T("Delete draft")).Danger().Chosen() {
 		g.deleteDraft(id)
@@ -537,7 +540,15 @@ func (g *gview) draftBody(a *client.Agent) {
 			if len(opts) > 0 {
 				nui.Dropdown(c.Key("dproj"), &e.Local.Dir, opts, nui.DropdownOpts{Field: true, Placeholder: nui.T("Choose a project")})
 			}
-			e.Watch(nui.TextBox(c.Key("ddir"), &e.Local.Dir, nui.T("Folder path")))
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				e.Watch(nui.TextBox(c.Key("ddir"), &e.Local.Dir, nui.T("Folder path"))).Grow(1).MinWidth(0)
+				id, st := d.ID, g.s
+				st.fp.Buttons(c, p, w, e.Local.Device, e.Local.Dir, func(dir string) {
+					if st.ed.id() == id {
+						st.ed.Local.Dir = dir
+					}
+				})
+			})
 		})
 	}
 	field(nui.T("Duty"), func() {

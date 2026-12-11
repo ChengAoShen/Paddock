@@ -125,7 +125,10 @@ func toolbar(c *ui.Context, p *nui.Page, w *client.Workspace, f nui.BoardFilters
 			layoutMenu(c)
 		}
 		ui.Spacer(c).MinWidth(0)
-		newTeam(c, p, f, lv >= foldIcons)
+		if !newHere(w, viewName) {
+			// the Graph's "＋ New" at the left is the bar's one New button
+			newTeam(c, p, f, lv >= foldIcons)
+		}
 		if drawerBtn {
 			n := len(w.Approvals)
 			b := nui.IconBtn(c, "sidebar.right", nui.T("Approvals and team messages"), 16)
@@ -203,9 +206,11 @@ func chooseFold(c *ui.Context, defs []filterDef, f nui.BoardFilters, viewName st
 		if viewName == "graph" {
 			item(32)
 		}
-		if lv >= foldIcons {
+		switch {
+		case newBtn:
+		case lv >= foldIcons:
 			item(32)
-		} else {
+		default:
 			item(14 + 14 + 6 + tw(nui.T("New team"), nui.FSSm, 600) + 14)
 		}
 		if drawerBtn {

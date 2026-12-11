@@ -49,6 +49,10 @@ type preset struct {
 	// Advisor is the team's advisor (nil: none, as in the templates saved
 	// before there were advisors).
 	Advisor *client.AdvisorSpec `json:",omitempty"`
+	// Names and Duties are its agents' (one each of Members), saved from
+	// the Graph's drafts; nil when saved from this page.
+	Names  []string `json:",omitempty"`
+	Duties []string `json:",omitempty"`
 }
 
 // presets are the templates saved.
@@ -116,9 +120,8 @@ type form struct {
 	images        []image
 	project       string // a project id, or "new"
 	newPath       string
-	projQ         string        // the project list's search
-	pick          *folderPicker // the folder picker, while open (folders.go)
-	noPicker      bool          // the Hub cannot list folders: the path is typed
+	projQ         string           // the project list's search
+	pick          nui.FolderPicker // the new project's folder (folders.go)
 	branch        string
 	wfID          string
 	members       []client.Member
@@ -127,6 +130,7 @@ type form struct {
 	rev           reviewWhen // "Add a review" (review.go)
 
 	saving    *string // the template's name while saving one
+	renaming  *rename // a template's new name, while renaming it
 	busy      bool
 	err, note string
 	created   *client.WorkflowInfo

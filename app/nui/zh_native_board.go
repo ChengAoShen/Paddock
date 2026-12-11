@@ -555,7 +555,18 @@ func init() {
 		"Beside it":                            "同级",
 		"Under it":                             "下级",
 		"No other agents in this team":         "这个团队里没有别的 Agent",
-		"Search · @ Agent · # Project · > Action": "搜索 · @ Agent · # 项目 · > 操作",
+		"Search · @ Agent · # Project · > Action":                        "搜索 · @ Agent · # 项目 · > 操作",
+		"Choose a folder with this computer's dialog":                    "用本机的对话框选择文件夹",
+		"Choose a project folder":                                        "选择项目文件夹",
+		"It shows under “From template” in ＋ New and on the start page.": "它会出现在「＋ 新建」和新建页的“从模板”里。",
+		"Rename template":                            "重命名模板",
+		"Save as template…":                          "保存为模板…",
+		"Save these agents over the template chosen": "用这些 Agent 覆盖所选模板",
+		"Saved as template “{0}”":                    "已保存为模板“{0}”",
+		"Template name":                              "模板名称",
+		"Template updated":                           "模板已更新",
+		"Update template":                            "更新模板",
+		"an advisor":                                 "一个顾问",
 	} {
 		zhNative[en] = zh
 	}

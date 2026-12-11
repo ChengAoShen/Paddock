@@ -542,6 +542,9 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 			g.act("detach", id)
 		}
 	}
+	if !sub && g.canSaveTemplate(a) && m.Item(nui.T("Save as template…")).Chosen() {
+		g.askSaveTemplate(a)
+	}
 	if !sub {
 		g.roleItems(m, a) // drafts.go: set as lead / member / reviewer, an advisor for it
 	}

@@ -61,15 +61,16 @@ var newAsk struct {
 	r  ui.Rect
 }
 
-// NewButton is the Graph toolbar's "＋ New", at its left; iconOnly where
-// the toolbar is narrow. A second click closes the menu.
+// NewButton is the Graph toolbar's "＋ New", at its left, in the accent
+// colour: the bar's one New button. iconOnly where the toolbar is narrow. A
+// second click closes the menu.
 func NewButton(c *ui.Context, p *nui.Page, iconOnly bool) ui.Element {
 	label := nui.T("New")
 	var b ui.Element
 	if iconOnly {
-		b = nui.Btn(c, "", "plus", nui.BtnDefault, nui.BtnMd).Width(32).Padding(0).Justify(ui.Center)
+		b = nui.Btn(c, "", "plus", nui.BtnPrimary, nui.BtnMd).Width(32).Padding(0).Justify(ui.Center)
 	} else {
-		b = nui.Btn(c, label, "plus", nui.BtnDefault, nui.BtnMd).Padding(0, 12)
+		b = nui.Btn(c, label, "plus", nui.BtnPrimary, nui.BtnMd).Padding(0, 14)
 	}
 	b.Label(label).Tooltip(label + " (N)").Shrink(0)
 	if b.Clicked() {
@@ -89,7 +90,7 @@ func NewButtonWidth(c *ui.Context, iconOnly bool) float32 {
 		return 32
 	}
 	w, _ := c.MeasureText(0, ui.Span{Text: nui.T("New"), Size: nui.FSSm, Weight: 600})
-	return 12 + 14 + 6 + w + 12
+	return 14 + 14 + 6 + w + 14
 }
 
 // canNew says whether the menu has anything to offer here.
@@ -178,6 +179,7 @@ func (g *gview) nmRows() []nmRow {
 			base = append(base, nmRow{key: "tpl:" + key, icon: t.icon, label: nui.T(t.label), hint: nui.T(t.hint), group: nui.T("From template"),
 				words: "template team 模板 团队", run: func() { g.addTemplate(at, key) }})
 		}
+		base = append(base, g.customTemplateRows(at)...)
 	}
 	if at.kind != "node" {
 		base = append(base, nmRow{key: "folder", icon: "folder", label: nui.T("Open a folder…"), hint: nui.T("A folder on the Hub's machine"),
@@ -281,8 +283,8 @@ func (g *gview) newMenuView() {
 		g.openNewFromToolbar(newAsk.r)
 	}
 	nm := &s.nm
-	if !nm.open {
-		return
+	if !nm.open || s.fp.IsOpen() {
+		return // while the folder picker is over it, the menu waits
 	}
 	s.menuLive = true
 	anchor := ui.Box(c.Key("nm-at")).Absolute().Left(nm.x).Top(nm.y).Size(1, 1).IgnoreInput(true)
@@ -468,10 +470,12 @@ func (g *gview) projectPane() {
 			nui.SectLabel(c, nui.T("Repository URL"))
 			nui.TextBox(c.Key("nm-url"), &nm.url, "https://github.com/owner/repo.git").Font(nui.Mono).AutoFocus()
 			nui.SectLabel(c, nui.T("Into the folder"))
-			nui.TextBox(c.Key("nm-path"), &nm.path, cloneDest(nm.url)).Font(nui.Mono)
+			g.pathRow(func() { nui.TextBox(c.Key("nm-path"), &nm.path, cloneDest(nm.url)).Font(nui.Mono).Grow(1).MinWidth(0) })
 		} else {
 			nui.SectLabel(c, nui.T("Folder"))
-			nui.TextBox(c.Key("nm-path"), &nm.path, "~/Projects/my-app").Font(nui.Mono).AutoFocus().Tooltip(nui.T("A folder on the Hub's machine"))
+			g.pathRow(func() {
+				nui.TextBox(c.Key("nm-path"), &nm.path, "~/Projects/my-app").Font(nui.Mono).AutoFocus().Tooltip(nui.T("A folder on the Hub's machine")).Grow(1).MinWidth(0)
+			})
 		}
 		if nm.pane == "empty" {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -488,6 +492,20 @@ func (g *gview) projectPane() {
 			if nui.Btn(c, verb, "", nui.BtnPrimary, nui.BtnMd).Disabled(nm.busy || !ok).Clicked() {
 				g.makeProject()
 			}
+		})
+	})
+}
+
+// pathRow is the project form's folder field with the folder picker
+// beside it (the Hub's machine: the project is made there). A folder
+// chosen comes back to the menu, which waited under the picker.
+func (g *gview) pathRow(field func()) {
+	c, s := g.c, g.s
+	nm := &s.nm
+	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+		field()
+		s.fp.Buttons(c, g.p, g.w, "", nm.path, func(dir string) {
+			nm.path, nm.open = dir, true
 		})
 	})
 }
