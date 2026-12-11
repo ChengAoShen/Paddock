@@ -122,6 +122,15 @@ type WorkspaceAPI interface {
 	// CompleteSecretaryAction records what became of an action the
 	// secretary asked the app to take.
 	CompleteSecretaryAction(ctx context.Context, id, outcome string) error
+
+	// Scheduled deliver-by-deadline events and project .paddock/MEMORY.md (Domain 5).
+	Events(ctx context.Context, projectID string) ([]Event, error)
+	CreateEvent(ctx context.Context, ev Event) (*Event, error)
+	UpdateEvent(ctx context.Context, id string, patch map[string]any) (*Event, error)
+	DeleteEvent(ctx context.Context, id string) error
+	SetDeliverableEvent(ctx context.Context, deliverableID, eventID string) error
+	ProjectMemory(ctx context.Context, projectID string) (*ProjectMemory, error)
+	SaveProjectMemory(ctx context.Context, projectID, content string) (*ProjectMemory, error)
 }
 
 // SessionAPI is one conversation beyond Source's Prompt, Answer and
@@ -137,6 +146,14 @@ type SessionAPI interface {
 	// for "@" in the composer.
 	SessionFiles(ctx context.Context, sessionID, q string) ([]string, error)
 	EditDeliverable(ctx context.Context, id string, e DeliverableEdit) error
+	// PreviewRestore returns the read-only file/diff preview before rewinding
+	// a session to checkpoint (Domain 4).
+	PreviewRestore(ctx context.Context, sessionID string, checkpoint int) (*RewindPreview, error)
+	// CreateShare / Shares / RevokeShare manage revocable external deliverable
+	// share links via the relay (Domain 4).
+	CreateShare(ctx context.Context, deliverableID string, opts ShareOptions) (*ShareLink, error)
+	Shares(ctx context.Context) ([]ShareLink, error)
+	RevokeShare(ctx context.Context, shareID string) error
 	// AttachBrowser gives the session the Hub's browser.
 	AttachBrowser(ctx context.Context, sessionID string) error
 
