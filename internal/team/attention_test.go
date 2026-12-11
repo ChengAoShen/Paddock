@@ -1,0 +1,165 @@
+package team
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"testing"
+	"time"
+
+	"paddock/internal/acp"
+	"paddock/internal/agentd"
+	"paddock/internal/store"
+)
+
+func TestHubAttentionFourClassesAndRedLines(t *testing.T) {
+	e := newEnv(t)
+	now := time.Now().UTC()
+
+	proj, err := e.h.db.ProjectFor(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	task1, err := e.h.db.CreateTask(store.Task{ID: "task1", Project: proj.ID, Title: "Fix auth"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.h.db.CreateTeam(store.Team{ID: "team1", Task: task1.ID, Name: "Fix auth", Lead: "s_lead", Status: "active"}); err != nil {
+		t.Fatal(err)
+	}
+	// Blocked agent
+	if err := e.h.db.PutSession(store.Session{
+		ID: "s_blocked", Team: "team1", Kind: store.KindAgent, Name: "Backend",
+		Status: "idle", ReportStatus: "blocked", ReportSummary: "Need production API key",
+		Updated: now.Add(-10 * time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Archived/hidden blocked agent MUST NEVER appear in Attention!
+	if err := e.h.db.PutSession(store.Session{
+		ID: "s_hidden", Team: "team1", Kind: store.KindAgent, Name: "Old",
+		Status: "idle", ReportStatus: "blocked", ReportSummary: "Should stay hidden",
+		Updated: now.Add(-20 * time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.h.db.SetArchived([]string{"s_hidden"}, true); err != nil {
+		t.Fatal(err)
+	}
+	// Ended subagent MUST NEVER appear in Attention!
+	if err := e.h.db.PutSession(store.Session{
+		ID: "s_sub", Team: "team1", Parent: "s_blocked", Kind: store.KindSubagent, Name: "Sub",
+		Status: "error", ReportStatus: "failed", ReportSummary: "sub failed",
+		Updated: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Internal agent-to-agent message MUST NEVER appear in Attention!
+	if _, err := e.h.db.Send(store.BusMessage{
+		Team: "team1", From: "s_blocked", To: "s_lead", Text: "internal chatter", Created: now,
+	}, []string{"s_lead"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Second team: finished & unaccepted -> Review!
+	task2, err := e.h.db.CreateTask(store.Task{ID: "task2", Project: proj.ID, Title: "Build report"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.h.db.CreateTeam(store.Team{ID: "team2", Task: task2.ID, Name: "Build report", Lead: "s_done", Status: "active"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.h.db.PutSession(store.Session{
+		ID: "s_done", Team: "team2", Kind: store.KindAgent, Name: "Writer",
+		Status: "idle", ReportStatus: "done", ReportSummary: "Report ready",
+		Updated: now.Add(-5 * time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Third team: finished & ALREADY ACCEPTED -> MUST NOT appear in Attention!
+	task3, err := e.h.db.CreateTask(store.Task{ID: "task3", Project: proj.ID, Title: "Accepted work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.h.db.CreateTeam(store.Team{ID: "team3", Task: task3.ID, Name: "Accepted work", Lead: "s_acc", Status: "active"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.h.db.PutSession(store.Session{
+		ID: "s_acc", Team: "team3", Kind: store.KindAgent, Name: "Done",
+		Status: "idle", ReportStatus: "done", Updated: now.Add(-2 * time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.h.Accept("team3", true); err != nil {
+		t.Fatal(err)
+	}
+
+	// Pending external approval (high risk via workflow_limit) + routine approval.
+	noopAnswer := func(context.Context, agentd.Approval, agentd.AnswerRequest) (agentd.Resolution, error) {
+		return agentd.Resolution{Outcome: "selected"}, nil
+	}
+	if err := e.m.AddExternal(agentd.Approval{
+		ID:      "ap_routine",
+		Type:    "custom_review",
+		Session: "s_lead",
+		Facts:   agentd.Facts{Title: "Routine check"},
+		Options: []acp.PermissionOption{{OptionID: "allow", Kind: acp.AllowOnce, Name: "Allow"}},
+		Created: now.Add(-30 * time.Minute),
+	}, noopAnswer); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.m.AddExternal(agentd.Approval{
+		ID:      "ap_high",
+		Type:    agentd.ApprovalWorkflowLimit,
+		Session: "s_lead",
+		Facts:   agentd.Facts{Title: "Workflow budget limit hit"},
+		Options: []acp.PermissionOption{{OptionID: "allow", Kind: acp.AllowOnce, Name: "Continue"}},
+		Created: now.Add(-1 * time.Minute),
+	}, noopAnswer); err != nil {
+		t.Fatal(err)
+	}
+
+	// Plug in a deadline risk via SetDeadlineRisks.
+	e.h.SetDeadlineRisks(func() []AttentionItem {
+		return []AttentionItem{{
+			ID:      "deadline:ev1",
+			Title:   "Weekly release deadline at risk",
+			Detail:  "Due in 2h, estimated 4h remaining",
+			Created: now.Add(-3 * time.Minute),
+		}}
+	})
+
+	// Query via HTTP GET /v1/attention.
+	resp, err := http.Get(e.api.URL + "/v1/attention")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /v1/attention status = %d", resp.StatusCode)
+	}
+	var got []AttentionItem
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+
+	wantIDs := []string{
+		"approval:ap_high",
+		"approval:ap_routine",
+		"blocked:s_blocked",
+		"deadline:ev1",
+		"review:team:team2",
+	}
+	if len(got) != len(wantIDs) {
+		t.Fatalf("got %d attention items (%+v), want %d (%v)", len(got), got, len(wantIDs), wantIDs)
+	}
+	for i, w := range wantIDs {
+		if got[i].ID != w {
+			t.Errorf("item[%d].ID = %q (kind=%s), want %q", i, got[i].ID, got[i].Kind, w)
+		}
+	}
+	if !got[0].HighRisk || got[1].HighRisk {
+		t.Errorf("high risk ordering wrong: [0]=%v [1]=%v", got[0].HighRisk, got[1].HighRisk)
+	}
+}

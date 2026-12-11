@@ -57,6 +57,7 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 	h.housekeepRoutes(mux) // housekeep.go: storage overview, clean up now
 	h.draftRoutes(mux)     // drafts.go: agents set up on the Graph, not started
 	h.acceptRoutes(mux)    // accept.go: the person accepts a finished task
+	h.attentionRoutes(mux) // attention.go: unified "Needs You" triage queue
 	mux.HandleFunc("GET /v1/teams", func(w http.ResponseWriter, r *http.Request) {
 		teams, err := h.db.Teams()
 		out := []TeamStatus{}

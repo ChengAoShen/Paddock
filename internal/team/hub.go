@@ -31,6 +31,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"paddock/internal/acp"
@@ -128,8 +129,9 @@ type Hub struct {
 	// *sync.Mutex) and advRec its records (advisor.go).
 	adv sync.Map
 	// dlv records, lists and serves deliverables (deliverables_svc.go).
-	dlv    *deliverablesSvc
-	advRec sync.Mutex
+	dlv           *deliverablesSvc
+	advRec        sync.Mutex
+	deadlineRisks atomic.Pointer[func() []AttentionItem]
 }
 
 // Attach opens the store, installs the Hub on m and imports any agentd

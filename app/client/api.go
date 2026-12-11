@@ -301,6 +301,8 @@ type QuotaRoutingAPI interface {
 	DeleteGroup(ctx context.Context, id string, force bool) error
 	SetTiers(ctx context.Context, group string, tiers *Tiers) error
 	TryRoute(ctx context.Context, model, shape string) (*TryResult, error)
+	TryRouteForHarness(ctx context.Context, model, harness, shape string) (*TryResult, error)
+	PoolSummary(ctx context.Context) (*PoolSummary, error)
 	ExportRouting(ctx context.Context) ([]byte, error)
 	// ImportRouting previews file (apply false) or applies it; mapping
 	// maps refs the pool lacks to ones it has ("" skips).

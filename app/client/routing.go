@@ -93,12 +93,16 @@ type TryResult struct {
 
 // TrySeat is one account the dry run would try.
 type TrySeat struct {
-	Provider  string  `json:"provider"`
-	Model     string  `json:"model"`
-	AccountID string  `json:"account_id"`
-	Account   string  `json:"account"`
-	Used      float64 `json:"used_percent"`
-	Fallback  bool    `json:"fallback,omitempty"`
+	Provider            string  `json:"provider"`
+	Model               string  `json:"model"`
+	AccountID           string  `json:"account_id"`
+	Account             string  `json:"account"`
+	Used                float64 `json:"used_percent"`
+	Fallback            bool    `json:"fallback,omitempty"`
+	CostTier            string  `json:"cost_tier,omitempty"`
+	TierReason          string  `json:"tier_reason,omitempty"`
+	LongWindowProtected bool    `json:"long_window_protected,omitempty"`
+	NativeHarness       bool    `json:"native_harness,omitempty"`
 }
 
 // ImportPreview is gateway.ImportPreview.
@@ -171,6 +175,12 @@ func groupBody(g Group) map[string]any {
 	if g.Auto {
 		m["auto"] = true
 	}
+	if g.AllowScarce {
+		m["allow_scarce"] = true
+	}
+	if g.CrossVendor {
+		m["cross_vendor"] = true
+	}
 	return m
 }
 
@@ -209,9 +219,26 @@ func (l *Live) DeleteGroup(ctx context.Context, id string, force bool) error {
 }
 
 func (l *Live) TryRoute(ctx context.Context, model, shape string) (*TryResult, error) {
+	return l.TryRouteForHarness(ctx, model, "", shape)
+}
+
+func (l *Live) TryRouteForHarness(ctx context.Context, model, harness, shape string) (*TryResult, error) {
 	var out TryResult
-	_, err := l.call(ctx, http.MethodPost, "/paddock/route/try", map[string]string{"model": model, "shape": shape}, &out)
+	req := map[string]string{"model": model, "shape": shape}
+	if harness != "" {
+		req["harness"] = harness
+	}
+	_, err := l.call(ctx, http.MethodPost, "/paddock/route/try", req, &out)
 	return &out, err
+}
+
+func (l *Live) PoolSummary(ctx context.Context) (*PoolSummary, error) {
+	var out PoolSummary
+	_, err := l.call(ctx, http.MethodGet, "/paddock/pool/summary", nil, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 func (l *Live) ExportRouting(ctx context.Context) ([]byte, error) {
@@ -369,6 +396,10 @@ func (m *Mock) SetTiers(ctx context.Context, group string, tiers *Tiers) error {
 
 // TryRoute in the sample: the tier a shape scores, and the group's first models.
 func (m *Mock) TryRoute(ctx context.Context, model, shape string) (*TryResult, error) {
+	return m.TryRouteForHarness(ctx, model, "", shape)
+}
+
+func (m *Mock) TryRouteForHarness(ctx context.Context, model, harness, shape string) (*TryResult, error) {
 	m.mu.Lock()
 	gs := slices.Clone(m.st.ws.Groups)
 	accts := slices.Clone(m.st.ws.Accounts)
@@ -409,7 +440,17 @@ func (m *Mock) TryRoute(ctx context.Context, model, shape string) (*TryResult, e
 			for _, w := range a.Windows {
 				used = max(used, w.UsedPercent)
 			}
-			s := TrySeat{Provider: pid, Model: model, AccountID: strings.TrimPrefix(a.ID, pid+"/"), Account: a.Label, Used: used}
+			s := TrySeat{
+				Provider:            pid,
+				Model:               model,
+				AccountID:           strings.TrimPrefix(a.ID, pid+"/"),
+				Account:             a.Label,
+				Used:                used,
+				CostTier:            a.CostTier,
+				TierReason:          a.TierReason,
+				LongWindowProtected: a.LongWindowProtected,
+				NativeHarness:       harness != "" && strings.EqualFold(pid, harness),
+			}
 			if a.RestUntil.After(time.Now()) {
 				res.Skipped = append(res.Skipped, s)
 			} else {
@@ -555,6 +596,47 @@ func (m *Mock) UndoImport(ctx context.Context) error {
 	m.undo = nil
 	go m.notify(Change{Kind: "workspace"})
 	return nil
+}
+
+func (m *Mock) PoolSummary(ctx context.Context) (*PoolSummary, error) {
+	m.mu.Lock()
+	accts := slices.Clone(m.st.ws.Accounts)
+	m.mu.Unlock()
+	now := time.Now().UTC()
+	out := &PoolSummary{At: now, Harnesses: map[string]HarnessRecommendation{}}
+	byProv := map[string]*ProviderSummary{}
+	for _, a := range accts {
+		ps := byProv[a.Provider]
+		if ps == nil {
+			ps = &ProviderSummary{ID: a.Provider, Kind: a.Kind, BillingKind: a.Category, BestRemainingPct: -1, CostTier: a.CostTier}
+			byProv[a.Provider] = ps
+		}
+		if a.RestUntil.After(now) {
+			ps.RestingAccounts++
+			continue
+		}
+		ps.HealthyAccounts++
+		if a.LongWindowProtected {
+			ps.ProtectedAccounts++
+		}
+		if a.OffPeak {
+			ps.OffPeak = true
+		}
+		for _, w := range a.Windows {
+			rem := max(100-w.UsedPercent, 0)
+			if ps.BestRemainingPct < 0 || rem > ps.BestRemainingPct {
+				ps.BestRemainingPct = rem
+			}
+			if !w.ResetAt.IsZero() && (ps.SoonestResetAt.IsZero() || w.ResetAt.Before(ps.SoonestResetAt)) {
+				ps.SoonestResetAt = w.ResetAt
+			}
+		}
+	}
+	for _, ps := range byProv {
+		out.Providers = append(out.Providers, *ps)
+	}
+	slices.SortFunc(out.Providers, func(a, b ProviderSummary) int { return strings.Compare(a.ID, b.ID) })
+	return out, nil
 }
 
 // Ref is the ref for tier "light", "standard" or "heavy".

@@ -138,6 +138,7 @@ func (m *Mock) Workspace(ctx context.Context) (*Workspace, error) {
 		w.Mask = &on
 	}
 	w.Projects = listedProjects(w)     // projects.go: as the Hub's
+	w.Attention = DeriveAttention(w)   // attention.go: unified four-class queue
 	for id, d := range m.st.sessions { // the Graph's background tasks (graphkids.go)
 		if len(d.Tasks) > 0 {
 			if w.BgTasks == nil {

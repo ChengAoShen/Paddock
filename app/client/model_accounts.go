@@ -61,6 +61,65 @@ type Account struct {
 	// Credits is what the account holds besides its windows (a ChatGPT
 	// account's credits), nil when its vendor tells none.
 	Credits *Credits `json:"credits,omitempty"`
+	// Cost tier and protection metadata computed by the gateway's quota brain.
+	CostTier            string `json:"cost_tier,omitempty"`
+	TierLabel           string `json:"tier_label,omitempty"`
+	TierReason          string `json:"tier_reason,omitempty"`
+	LongWindowProtected bool   `json:"long_window_protected,omitempty"`
+	OffPeak             bool   `json:"off_peak,omitempty"`
+	IdleExpiring        bool   `json:"idle_expiring,omitempty"`
+}
+
+// PoolSummary mirrors GET /paddock/pool/summary: real-time pool headroom,
+// per-harness native recommendations, and idle expiring quota signals.
+type PoolSummary struct {
+	At           time.Time                        `json:"at"`
+	Providers    []ProviderSummary                `json:"providers"`
+	Harnesses    map[string]HarnessRecommendation `json:"harnesses,omitempty"`
+	IdleExpiring []ExpiringQuota                  `json:"idle_expiring,omitempty"`
+}
+
+// ProviderSummary is one provider's live headroom in PoolSummary.
+type ProviderSummary struct {
+	ID                string    `json:"id"`
+	Kind              string    `json:"kind"`
+	BillingKind       string    `json:"billing_kind"`
+	HealthyAccounts   int       `json:"healthy_accounts"`
+	ProtectedAccounts int       `json:"protected_accounts,omitempty"`
+	RestingAccounts   int       `json:"resting_accounts,omitempty"`
+	BestRemainingPct  float64   `json:"best_remaining_percent"`
+	SoonestResetAt    time.Time `json:"soonest_reset_at,omitzero"`
+	CostTier          string    `json:"cost_tier,omitempty"`
+	OffPeak           bool      `json:"off_peak,omitempty"`
+	RecommendedModel  string    `json:"recommended_model,omitempty"`
+	Models            []string  `json:"models,omitempty"`
+}
+
+// HarnessRecommendation names the best healthy native (provider, model,
+// account) for one agent harness right now.
+type HarnessRecommendation struct {
+	Harness      string    `json:"harness"`
+	Provider     string    `json:"provider"`
+	Model        string    `json:"model"`
+	AccountID    string    `json:"account_id"`
+	Account      string    `json:"account"`
+	RemainingPct float64   `json:"remaining_percent"`
+	CostTier     string    `json:"cost_tier"`
+	Reason       string    `json:"reason,omitempty"`
+	ResetAt      time.Time `json:"reset_at,omitzero"`
+}
+
+// ExpiringQuota is a periodic subscription account with verified expiring
+// quota suitable for opportunistic work.
+type ExpiringQuota struct {
+	Provider     string    `json:"provider"`
+	AccountID    string    `json:"account_id"`
+	Account      string    `json:"account"`
+	RemainingPct float64   `json:"remaining_percent"`
+	ResetAt      time.Time `json:"reset_at"`
+	HoursLeft    float64   `json:"hours_left"`
+	UrgencyScore float64   `json:"urgency_score"`
+	OffPeak      bool      `json:"off_peak,omitempty"`
 }
 
 // Credits is pool.Credits: with On, the account goes on past a used-up
@@ -120,6 +179,10 @@ type Group struct {
 	Fallback string `json:"fallback,omitempty"`
 	// Auto: an automatic group's pin, kept in front of its ranking.
 	Auto bool `json:"auto,omitempty"`
+	// AllowScarce opts an automatic group into ultra-scarce top-tier models.
+	AllowScarce bool `json:"allow_scarce,omitempty"`
+	// CrossVendor disables Harness Affinity for this group.
+	CrossVendor bool `json:"cross_vendor,omitempty"`
 	// Automatic: one of the gateway's automatic groups (auto, best,
 	// balanced, fast), computed from the pool; Customised: the person
 	// pinned a model or tier of it, which reset undoes.

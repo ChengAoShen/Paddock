@@ -45,28 +45,34 @@ type GatewayProvider struct {
 
 // GatewayAccount is one account's state (pool.Snapshot inlined).
 type GatewayAccount struct {
-	Removable  bool                     `json:"removable,omitempty"`
-	Own        bool                     `json:"own,omitempty"`
-	Key        string                   `json:"key,omitempty"`
-	Machine    string                   `json:"machine,omitempty"`
-	ID         string                   `json:"id"`
-	Label      string                   `json:"label"`
-	Plan       string                   `json:"plan,omitempty"`
-	RestUntil  time.Time                `json:"rest_until,omitzero"`
-	RestWhy    string                   `json:"rest_why,omitempty"`
-	Windows    map[string]GatewayWindow `json:"windows,omitempty"`
-	Updated    time.Time                `json:"updated,omitzero"`
-	Requests   int64                    `json:"requests"`
-	TokensIn   int64                    `json:"tokens_in"`
-	TokensOut  int64                    `json:"tokens_out"`
-	CostUSD    float64                  `json:"cost_usd,omitempty"`
-	CostCNY    float64                  `json:"cost_cny,omitempty"`
-	QuotaError string                   `json:"quota_error,omitempty"`
-	Caps       *GatewayCaps             `json:"caps,omitempty"`
-	Run        *GatewayRun              `json:"run,omitempty"`
-	Sessions   []string                 `json:"sessions,omitempty"`
-	Stale      bool                     `json:"stale,omitempty"`
-	Credits    *Credits                 `json:"credits,omitempty"`
+	Removable           bool                     `json:"removable,omitempty"`
+	Own                 bool                     `json:"own,omitempty"`
+	Key                 string                   `json:"key,omitempty"`
+	Machine             string                   `json:"machine,omitempty"`
+	ID                  string                   `json:"id"`
+	Label               string                   `json:"label"`
+	Plan                string                   `json:"plan,omitempty"`
+	RestUntil           time.Time                `json:"rest_until,omitzero"`
+	RestWhy             string                   `json:"rest_why,omitempty"`
+	Windows             map[string]GatewayWindow `json:"windows,omitempty"`
+	Updated             time.Time                `json:"updated,omitzero"`
+	Requests            int64                    `json:"requests"`
+	TokensIn            int64                    `json:"tokens_in"`
+	TokensOut           int64                    `json:"tokens_out"`
+	CostUSD             float64                  `json:"cost_usd,omitempty"`
+	CostCNY             float64                  `json:"cost_cny,omitempty"`
+	QuotaError          string                   `json:"quota_error,omitempty"`
+	Caps                *GatewayCaps             `json:"caps,omitempty"`
+	Run                 *GatewayRun              `json:"run,omitempty"`
+	Sessions            []string                 `json:"sessions,omitempty"`
+	Stale               bool                     `json:"stale,omitempty"`
+	Credits             *Credits                 `json:"credits,omitempty"`
+	CostTier            string                   `json:"cost_tier,omitempty"`
+	TierLabel           string                   `json:"tier_label,omitempty"`
+	TierReason          string                   `json:"tier_reason,omitempty"`
+	LongWindowProtected bool                     `json:"long_window_protected,omitempty"`
+	OffPeak             bool                     `json:"off_peak,omitempty"`
+	IdleExpiring        bool                     `json:"idle_expiring,omitempty"`
 }
 
 // GatewayRun is gateway.RunStatus: how a Claude account's latest run
@@ -403,6 +409,8 @@ func (s *GatewayStatus) Accounts() []Account {
 				RestUntil: a.RestUntil, RestWhy: a.RestWhy, Requests: a.Requests,
 				TokensIn: a.TokensIn, TokensOut: a.TokensOut, CostUSD: a.CostUSD, CostCNY: a.CostCNY,
 				Error: a.QuotaError, Sessions: a.Sessions, Read: a.Updated, Stale: a.Stale, Credits: a.Credits,
+				CostTier: a.CostTier, TierLabel: a.TierLabel, TierReason: a.TierReason,
+				LongWindowProtected: a.LongWindowProtected, OffPeak: a.OffPeak, IdleExpiring: a.IdleExpiring,
 			}
 			if c := a.Caps; c != nil {
 				acc.Long, acc.LongCredits, acc.Fast, acc.FastNote = c.Long, c.LongCredits, c.Fast, c.FastNote

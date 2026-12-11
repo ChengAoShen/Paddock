@@ -430,6 +430,8 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		sec      *secretaryWire
 		lib      []LibraryItem
 		drafts   []Draft
+		attn     []AttentionItem
+		attnErr  error
 	)
 	wg.Add(4)
 	go func() { defer wg.Done(); gs, gerr = l.gateway.Status(ctx) }()
@@ -472,6 +474,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 			sec, _ = l.agentd.secretary(ctx) // nil when this agentd has no secretary (secretary.go)
 			drafts = l.agentd.drafts(ctx)    // drafts.go: none from a Hub without them
 			lib = l.agentd.Library(ctx)
+			attn, attnErr = l.agentd.Attention(ctx)
 		}
 	}()
 	wg.Wait()
@@ -641,6 +644,11 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	}
 	applySecretary(w, sec)
 	w.Drafts = drafts
+	if aerr == nil && attnErr == nil {
+		w.Attention = attn
+	} else {
+		w.Attention = DeriveAttention(w)
+	}
 	if aerr == nil {
 		w.BgTasks = l.backgroundTasks(ctx, sessions) // graphkids.go
 	}

@@ -43,13 +43,16 @@ type Workspace struct {
 	// Here is the name of the machine the app runs on, without ".local":
 	// the Hub's own with this machine as the source, another one's when
 	// this machine joined another machine's Hub.
-	Here      string        `json:"here,omitempty"`
-	Projects  []Project     `json:"projects"`
-	Tasks     []Task        `json:"tasks"`
-	Agents    []Agent       `json:"agents"`
-	Approvals []Approval    `json:"approvals"`
-	Messages  []TeamMessage `json:"messages"`
-	Accounts  []Account     `json:"accounts"`
+	Here      string     `json:"here,omitempty"`
+	Projects  []Project  `json:"projects"`
+	Tasks     []Task     `json:"tasks"`
+	Agents    []Agent    `json:"agents"`
+	Approvals []Approval `json:"approvals"`
+	// Attention is the Hub's unified "Needs You" triage queue (ONLY the four
+	// boss-decision classes: approval, blocked, deadline_risk, review).
+	Attention []AttentionItem `json:"attention,omitempty"`
+	Messages  []TeamMessage   `json:"messages"`
+	Accounts  []Account       `json:"accounts"`
 	// OwnLogins are the agents' own default sign-ins the pool reads (the
 	// user's own Claude Code and Codex logins): who each is, whether it
 	// is in the pool, a change of person there lately.
