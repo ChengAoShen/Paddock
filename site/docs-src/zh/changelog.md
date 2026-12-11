@@ -2,6 +2,34 @@
 
 Paddock 每个版本的变化，最新的在前。更新说明只有英文。下载见 [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases)。
 
+## 0.0.15 {#v0-0-15}
+
+*2026-12-11*
+
+0.0.15 focuses on rock-solid controls, cleaner deliverables and media playback, self-cleaning worktrees, unified agent routing, and recovery when an agent disconnects or hits its limit.
+
+### Controls, Graph, and mobile {#v0-0-15-controls-and-mobile}
+
+- **Stable typing and switches.** A unified form sync primitive (`FormSync`) resets debounce on the last keystroke, pauses during IME composition, and never overwrites local edits with stale snapshots while saving. Graph draft editing, settings, and rules no longer bounce switches or scramble Chinese input.
+- **Graph layout, one ＋ New button, folder picker, and custom templates.** Re-layout anchors the selected card instead of jumping away, and tree headings clear moved cards. The toolbar keeps one blue ＋ New button, a shared native/remote folder picker replaces manual path typing, and teams or drafts can be saved, edited, and reused as custom templates.
+- **Clearer quota reset times.** Reset times format by local calendar day across the app: today shows the time, overnight and within 7 days include the weekday (e.g. “Sat 03:00”), and tooltips show the full date and time.
+- **iPhone fixes.** “Close all idle” uses a full finger-high row and always reports how many closed, none available, or why it failed (with the toast above the tab bar). Board content no longer scrolls through the title. Composer pills no longer overlap when Queue appears—overflowing pills fold into the `…` menu.
+- **Other UI fixes.** Right-panel tabs keep their labels, queued messages no longer show “Sending…” at the same time, and optional free-text answers on question cards can be submitted empty.
+
+### Sub-agents, routing, and recovery {#v0-0-15-agents-and-routing}
+
+- **Sub-agent rules in one place.** Paddock recognizes Antigravity’s `invoke_subagent` and `swarm` additions as well as asynchronous launches. Replaying a parent conversation never resurrects finished sub-agents as running, and all ended sub-agents (including errored ones) fold cleanly into “+N finished” on the Graph.
+- **Unified agent capability table and Antigravity gateway.** Program capabilities, session-scoped launch isolation (`SessionLaunch`), and `agy`/`antigravity` IDs are unified in one table. Antigravity routes through the gateway’s Gemini endpoint, Claude Code / Codex / Antigravity pass the approval matrix, and untested programs are labeled Experimental.
+- **Disconnected and rate-limited sessions stay recoverable.** Crashed processes and stream-level 429 quota limits stay in place with their reason, persisted resume handles, and clear resume or handoff actions.
+- **Program fixes.** Sending a message no longer pauses an active Goal; Factory Droid sign-in prompts finish cleanly instead of hanging; config-wired and roster delegations record the actual model run; Qwen disables unused background memory/suggestion calls; Copilot no longer records cumulative usage on cancelled turns.
+
+### Deliverables, worktrees, and relay {#v0-0-15-deliverables-and-hub}
+
+- **Deliverables noise reduction and media playback.** Only write/edit/generate tools auto-record files (read tools never trigger deliverables), auto-detected files stay out of conversation chat and Graph cards, and workspace polling caches missing-file checks. Video and audio deliverables stream with HTTP Range support (WebView player on desktop, stream-to-temp system open on mobile), and non-UTF-8 binaries never render as garbled text.
+- **File-path links open files, never a dead page.** Clicking absolute paths or `file://` links opens matching deliverables or reveals/copies the file instead of landing on a placeholder page. Unknown routes now show “No such page” with a back button.
+- **Self-cleaning worktrees, Claude resume, and live relay updates.** Read-only roles skip worktrees; cleanly merged member worktrees and branches are deleted once exited; empty branches expire after 1h and merged leads after 24h, with daily orphan sweeps. Claude bridge suspends idle runs and resumes with `--resume`. Devices follow Hub relay changes automatically, with a 14-day old-relay redirect and LAN fallback for offline phones.
+- **Mobile encrypted notifications and client API cleanup.** Mobile push notifications decrypt event details with localized fallback on iOS extension timeout. The client layer consolidates 65 small interfaces into 7 domain APIs and removes 6 unused legacy HTTP routes.
+
 ## 0.0.14 {#v0-0-14}
 
 0.0.14 adds more ways to set up and manage agents on the Graph, follow work on the Board, and keep the Hub tidy.
