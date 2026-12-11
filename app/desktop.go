@@ -50,8 +50,12 @@ var quitAsked atomic.Bool
 func startDesktop() {
 	d := &desktopShell{terms: map[string]*termWindow{}}
 	desktop = d
+	st := settings.get()
 	path := "/board"
-	if !settings.get().Onboarded {
+	if st.HomeAsStart {
+		path = "/home"
+	}
+	if !st.Onboarded {
 		path = "/onboarding"
 	}
 	a := newNativeApp(path)

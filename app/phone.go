@@ -66,8 +66,12 @@ func startPhone() {
 		client.SetForeground(true)
 		p.refreshScannerPermission()
 	})
+	st := settings.get()
 	first := "/board"
-	if !settings.get().Onboarded {
+	if st.HomeAsStart {
+		first = "/home"
+	}
+	if !st.Onboarded {
 		first = "/onboarding"
 	}
 	var items []mygo.TabItem

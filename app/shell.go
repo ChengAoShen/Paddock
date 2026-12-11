@@ -34,8 +34,12 @@ func (s *Shell) OpenTerminal(sessionID string) error {
 // SaveSettings stores the settings and applies what changed.
 func (s *Shell) SaveSettings(n Settings) Settings {
 	old := settings.get()
-	// The data source changes through SetSource and pairing only.
+	// The data source and node binding change through SetSource, pairing, and
+	// this-node controls only.
 	n.Source, n.Hub = old.Source, old.Hub
+	if n.NodeOf == "" {
+		n.NodeOf = old.NodeOf
+	}
 	saved := settings.update(func(st *Settings) { *st = n })
 	if old.Theme != n.Theme {
 		applyTheme(n.Theme)

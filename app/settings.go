@@ -33,6 +33,14 @@ type Settings struct {
 	// WorkingEnter is what Enter does with a message while the agent
 	// works: "steer", or empty to queue it.
 	WorkingEnter string `json:"working_enter,omitempty"`
+	// HomeAsStart opens /home (Overview) as the start page instead of /board.
+	HomeAsStart bool `json:"home_as_start,omitempty"`
+	// HomeWidgets stores the customized Overview widget list ("running:medium,...").
+	HomeWidgets string `json:"home_widgets,omitempty"`
+	// PairButtonOff hides the top bar's Pair your phone button once paired.
+	PairButtonOff bool `json:"pair_button_off,omitempty"`
+	// TurnsOpen shows all work in finished turns instead of folding them.
+	TurnsOpen bool `json:"turns_open,omitempty"`
 	// NodeOf is the paired Hub (its id) this computer also runs agents
 	// for, as one of its nodes (thisnode.go): the node starts at launch
 	// while the source is that Hub.
@@ -131,6 +139,11 @@ func applyTheme(theme string) {
 		mygo.Theme.SetSource(mygo.ThemeDark)
 	default:
 		mygo.Theme.SetSource(mygo.ThemeSystem)
+	}
+	if phone != nil {
+		for _, w := range phone.wins {
+			w.Invalidate()
+		}
 	}
 }
 
