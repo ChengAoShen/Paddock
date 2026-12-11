@@ -73,14 +73,14 @@ func (s *Server) Announce() {
 	s.mu.Lock()
 	var to []*liveSession
 	for ls := range s.sessions {
+		if ls.dev.Perm == pairing.PermPool {
+			continue // a pool machine keeps the sharing listener's address
+		}
 		to = append(to, ls)
 	}
 	s.mu.Unlock()
 	msg := s.addrsMessage()
 	for _, ls := range to {
-		if ls.dev.Perm == pairing.PermPool {
-			continue // a pool machine keeps the sharing listener's address
-		}
 		_ = ls.session.SendMessage(msg)
 	}
 }
