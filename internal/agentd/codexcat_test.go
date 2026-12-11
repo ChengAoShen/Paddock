@@ -17,6 +17,7 @@ import (
 func TestCodexPoolCatalog(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("CODEX_HOME", home) // Codex's own list: one model
+	t.Setenv("CODEX_CONFIG", "")
 	cache := `{"models":[{"slug":"gpt-6-luna","display_name":"GPT-6-Luna","context_window":272000,"base_instructions":"own"}]}`
 	if err := os.WriteFile(filepath.Join(home, "models_cache.json"), []byte(cache), 0o600); err != nil {
 		t.Fatal(err)

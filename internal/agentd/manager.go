@@ -301,6 +301,9 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	if err := m.unwired(a, !req.Direct && req.Only == ""); err != nil {
 		return Meta{}, err
 	}
+	if wired := m.wiredPoolModel(a, !req.Direct && req.Only == ""); wired != "" {
+		req.Model = wired
+	}
 	dir, err := acp.AbsDir(req.Dir)
 	if err != nil {
 		return Meta{}, err

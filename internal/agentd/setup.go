@@ -106,6 +106,31 @@ func (m *Manager) unwired(a Agent, pool bool) error {
 	return badRequest(fmt.Errorf("%s is not wired to the quota pool yet: wire it on the Agent programs page, or choose its own sign-in", a.Name))
 }
 
+// wiredPoolModel returns the model a config-wired program actually runs
+// through the gateway, when it cannot take an arbitrary per-session pool
+// model. That way a session or delegation records the model that really
+// runs instead of a mismatched model asked for in the request.
+func (m *Manager) wiredPoolModel(a Agent, pool bool) string {
+	if !pool || agentcfg.LaunchWired(a.ID) || len(a.GatewayEnv) > 0 || agentcfg.TakesPoolModels(a.ID) {
+		return ""
+	}
+	c := agentcfg.Find(a.ID)
+	if c == nil || agentcfg.LaunchWired(c.ID) || !c.Wireable() {
+		return ""
+	}
+	st := agentcfg.StatusOf(m.defaultsEnv(), c, m.opts.Gateway)
+	if !st.State.Gateway {
+		return ""
+	}
+	if st.State.Model != "" {
+		return st.State.Model
+	}
+	if st.Wired != nil && st.Wired.Gateway {
+		return st.Wired.Model
+	}
+	return ""
+}
+
 // Setup reports how agent id is set up.
 func (m *Manager) Setup(id string) (AgentSetup, error) {
 	d, err := m.Defaults()
