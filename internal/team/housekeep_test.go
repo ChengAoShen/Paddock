@@ -239,7 +239,7 @@ func TestUnsavedDeliverableKeepsWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 	row := store.Session{ID: "s1", Team: "t1"}
-	if _, err := e.h.deliverFile(row, f, "out", "present"); err != nil {
+	if _, err := e.h.dlv.deliverFile(row, f, "out", "present"); err != nil {
 		t.Fatal(err)
 	}
 	if e.h.unsavedDeliverables("s1", dir) {
