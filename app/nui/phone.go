@@ -12,8 +12,13 @@ import (
 
 // phoneRoots are the pages a tab opens on, or reaches without a back bar
 // (main.tsx phoneRoots).
-var phoneRoots = map[string]bool{"board": true, "sessions": true, "quotas": true, "routing": true, "me": true, "session": true,
+var phoneRoots = map[string]bool{"board": true, "home": true, "schedule": true, "sessions": true, "quotas": true, "routing": true, "me": true, "session": true,
 	"onboarding": true, "new": true, "deliverables": true}
+
+type phoneScrollState struct {
+	scroll ui.ScrollState
+	title  string
+}
 
 // PhoneMaxWidth is the widest a phone page's column grows: on an iPad's
 // screen the page stays a readable column in the middle; on a phone
@@ -75,7 +80,10 @@ func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Con
 							Material(glass.ScrollEdge{Bottom: true, Background: k.SheetBG})
 					}()
 				}
-				Scroll(c).Grow(1).Children(func() {
+				sc := Scroll(c).Grow(1)
+				ps := ui.Local(sc, "phone-scroll:"+r.Path(), func() phoneScrollState { return phoneScrollState{} })
+				sc.TrackScroll(&ps.scroll)
+				sc.Children(func() {
 					ui.Column(c).Padding(8, 16-ScrollGutter, 24, 16).Gap(8).FillWidth().MaxWidth(PhoneMaxWidth).AlignSelf(ui.Center).Children(func() {
 						if !sys && (head != root && !phoneRoots[head] || router.CanGoBack()) {
 							b := ui.ButtonBase(c).Height(36).Gap(2).Justify(ui.Start).TextColor(k.AccentInk).Label(T("Back"))
@@ -111,9 +119,29 @@ func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Con
 								ui.Row(c).Padding(4, 0, 0, 0).Children(func() { chip(c) })
 							}
 						}
-						a.buildPageBar(c, r, router, true, bar)
+						a.buildPageBarTitle(c, r, router, true, bar, &ps.title)
 					})
 				})
+				// Collapsible large title: once the user scrolls past the inline
+				// large title (Y > 44) without a native system bar, show a compact
+				// sticky header bar with the collapsed title.
+				if !sys && ps.scroll.Y > 44 && ps.title != "" {
+					ui.Row(c.Key("collapsed-title")).Absolute().Top(0).Left(0).Right(0).Height(40).
+						Padding(0, 16).Gap(8).AlignItems(ui.Center).Background(k.FrostBG).
+						BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Children(func() {
+						if head != root && !phoneRoots[head] || router.CanGoBack() {
+							b := ui.ButtonBase(c).Height(32).Gap(2).TextColor(k.AccentInk).Label(T("Back"))
+							b.Children(func() {
+								Icon(c, "chevron.left", 16)
+								ui.Text(c, T("Back")).FontSize(14)
+							})
+							if b.Clicked() {
+								router.Back()
+							}
+						}
+						ui.Text(c, ps.title).FontSize(16).FontWeight(600).TextColor(k.Text).SingleLine().Grow(1).TextAlign(ui.Center)
+					})
+				}
 			})
 		})
 		if sys && setBar != nil {

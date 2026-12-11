@@ -727,7 +727,18 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		}
 		if len(tasks) == 0 {
 			if w.Hub.Online || w.Source == "mock" { // an unreachable Hub's tasks are unknown, not none
-				nui.Empty(c, nui.T("No tasks yet"), nil)
+				nui.Empty(c, nui.T("No tasks yet"), func() {
+					ui.Text(c, nui.T("Start a team here, or open a conversation on your Hub.")).
+						FontSize(nui.FSSm).TextColor(nui.Tok(c).Text2).TextAlign(ui.Center).Wrap().MaxWidth(320)
+					ui.Row(c).Gap(8).MarginTop(6).Children(func() {
+						if can && nui.Btn(c, nui.T("New team"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
+							start()
+						}
+						if nui.Btn(c, nui.T("Conversations"), "bubble", nui.BtnDefault, nui.BtnSm).Clicked() {
+							p.Go("/sessions")
+						}
+					})
+				})
 			}
 			return
 		}

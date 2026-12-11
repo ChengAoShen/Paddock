@@ -92,8 +92,9 @@ type Page struct {
 	// SystemBar is true where the system's navigation bar shows the page's
 	// title and the back button over the page (a phone's tab): the page
 	// then shows neither itself.
-	SystemBar bool
-	bar       *[]BarAction
+	SystemBar  bool
+	bar        *[]BarAction
+	phoneTitle *string
 }
 
 // BarAction is a button of a phone's navigation bar, at its end.
@@ -134,6 +135,9 @@ func LeadChip(c *ui.Context, p *Page) bool {
 func HasLeadChip(p *Page) bool { return p.App.leadChip != nil }
 
 func PhoneTitle(c *ui.Context, p *Page, title string) {
+	if p.phoneTitle != nil {
+		*p.phoneTitle = title
+	}
 	if p.SystemBar {
 		return
 	}
@@ -208,8 +212,12 @@ var phoneTitles = map[string]string{"board": "Board", "quotas": "Quotas & Routin
 // buildPageBar is buildPage that collects the page's buttons for the
 // system's navigation bar in bar, where the bar shows (bar is not nil).
 func (a *App) buildPageBar(c *ui.Context, r *ui.Route, router *ui.Router, phone bool, bar *[]BarAction) {
+	a.buildPageBarTitle(c, r, router, phone, bar, nil)
+}
+
+func (a *App) buildPageBarTitle(c *ui.Context, r *ui.Route, router *ui.Router, phone bool, bar *[]BarAction, titleOut *string) {
 	head, rest := splitPath(r.Path())
-	p := &Page{App: a, Route: r, Router: router, Head: head, Rest: rest, Phone: phone, SystemBar: bar != nil, bar: bar}
+	p := &Page{App: a, Route: r, Router: router, Head: head, Rest: rest, Phone: phone, SystemBar: bar != nil, bar: bar, phoneTitle: titleOut}
 	if phone {
 		// A phone's tab is built without the desktop frame: its own room
 		// (Room), not the last desktop page's.

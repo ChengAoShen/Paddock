@@ -24,7 +24,8 @@ type state struct {
 	err      string
 	busy     bool
 	scanning bool   // waiting for a pairing that switches the source to a Hub
-	code     string // the pairing link pasted to join a network (desktop)
+	code     string // the pairing link pasted to join a network (desktop or phone)
+	paste    bool   // phone: show paste pairing link field instead of scanning
 }
 
 var vendors = []string{"claudecode", "codex", "antigravity", "opencode", "kimi", "qwen", "githubcopilot"}
@@ -184,6 +185,23 @@ func choose(c *ui.Context, p *nui.Page, st *state, finish func()) {
 			}
 		} else if !pf.Browser {
 			choice(c, st, "hub", "qrcode", nui.T("Pair with a Hub"), nui.T("On the Hub's machine open Devices › Phones"))
+			if st.choice == "hub" {
+				toggleLabel := nui.T("Or paste a pairing link")
+				if st.paste {
+					toggleLabel = nui.T("Use camera instead")
+				}
+				b := ui.ButtonBase(c.Key("toggle-paste")).Padding(4, 0).Justify(ui.Start).Label(toggleLabel)
+				b.Children(func() {
+					ui.Text(c, toggleLabel).FontSize(nui.FSSm).TextColor(k.AccentInk)
+				})
+				if b.Clicked() {
+					st.paste = !st.paste
+					st.err = ""
+				}
+				if st.paste {
+					nui.TextBox(c, &st.code, nui.T("paddock://pair?o=…")).Font(nui.Mono).AutoFocus()
+				}
+			}
 		}
 		if pf.Sample && desktop {
 			// quiet: a link under the two ways to start
@@ -214,7 +232,11 @@ func choose(c *ui.Context, p *nui.Page, st *state, finish func()) {
 		ui.Spacer(c)
 		label := nui.T("Start")
 		if st.choice == "hub" && pf.Phone {
-			label = nui.T("Scan code")
+			if st.paste {
+				label = nui.T("Pair")
+			} else {
+				label = nui.T("Scan code")
+			}
 		}
 		b := nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnMd).Height(38).Padding(0, 20).Disabled(st.busy)
 		if !b.Clicked() {
@@ -222,7 +244,7 @@ func choose(c *ui.Context, p *nui.Page, st *state, finish func()) {
 		}
 		st.err = ""
 		switch {
-		case st.choice == "hub" && pf.Phone:
+		case st.choice == "hub" && pf.Phone && !st.paste:
 			pr, ok := p.App.Backend().(nui.Pairing)
 			if !ok {
 				st.err = nui.T("Not supported by this data source")

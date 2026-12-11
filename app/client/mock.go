@@ -170,8 +170,8 @@ func (m *Mock) Workspace(ctx context.Context) (*Workspace, error) {
 		on := true // the sample shows it on (a Hub's is off by default)
 		w.Mask = &on
 	}
-	w.Projects = listedProjects(w)     // projects.go: as the Hub's
-	w.Attention = DeriveAttention(w)   // attention.go: unified four-class queue
+	w.Projects = listedProjects(w)   // projects.go: as the Hub's
+	w.Attention = DeriveAttention(w) // attention.go: unified four-class queue
 	if len(m.events) > 0 {
 		w.Events = slices.Clone(m.events)
 	}

@@ -554,6 +554,10 @@ func init() {
 		"Highlights agent-controlled tabs with a border, Stop button, and click ripples.": "在 Agent 操作的标签页上显示边框、停止按钮与点击波纹效果。",
 		"Natural pacing between actions":                                              "操作间自然节奏",
 		"Adds a brief pause before clicks and typing so actions stay easy to follow.": "在点击和输入前加入轻微停顿，方便观察每一步操作。",
+		// mobile onboarding & empty board
+		"Or paste a pairing link":                                "或者粘贴配对链接",
+		"Use camera instead":                                     "改用相机扫码",
+		"Start a team here, or open a conversation on your Hub.": "在这里发起新团队，或在 Hub 上打开对话。",
 	} {
 		zhNative[en] = zh
 	}
