@@ -1,6 +1,6 @@
 # v0.0.15 执行计划（当前最主要的事）
 
-> 状态：**执行中**，分支 `release/0.0.15`（`v0.0.14` + Wave 0 的 6 个提交，HEAD `dffe12a7`）。
+> 状态：**代码已完成、全量回归通过，待真机验收后发版**，分支 `release/0.0.15`。
 > 本页是 0.0.15 唯一的执行清单；换 Agent、换对话都从这里接着做。路线总图见 [PLAN.md](PLAN.md)，总览与日程的设计见 [PLAN-总览与日程.md](PLAN-总览与日程.md)。
 > 来源：2026-12-10/11 的 Antigravity 规划对话（会话 `a74d958b-091c-4602-88b1-8ecdbe222e7f`），加上使用中新报的问题。
 
@@ -16,11 +16,16 @@
 
 | 项 | 状态 |
 |---|---|
-| Wave 0：收口 6 个历史分支、落盘计划、合并 `zh_native`、5 层架构测试 | 已提交 |
-| Wave 0 遗留：52 个旧 `app/nui/zh_native_*.go` 的删除没进合并提交 | **待提交**（工作区里是未提交的删除；顺手清理 3 个空 `subagent-*` worktree） |
-| Wave 1-B 交付物与 Worktree | 有一份未审阅的改动（8 个文件，+198/−68），在 Antigravity 的子 Agent worktree `subagent-Deliverables---Worktree-Engineer-self-bd87b2ec` 里；只做了交付物的一部分，Worktree 收敛没动 |
-| Wave 1-A 控件止抖、1-C CLI 与路由、1-D Claude 桥与中继 | **没有产出**（额度用完时中断，三个 worktree 都是空的） |
-| Wave 2、Wave 3 | 未开始 |
+| Wave 0：收口历史分支、落盘计划、合并 `zh_native` 并删旧文件、5 层架构测试 | 已完成 |
+| P0-1：表单同步原语（含 IME）、控件分层、桌面布局/跨夜重置时间、iOS 双修 | 已完成 |
+| P0-2：识别 Antigravity `invoke_subagent`/`swarm`、子 Agent 显示规则统一与重放/折叠修复 | 已完成 |
+| P0-3：程序能力表统一、`SessionLaunch`、Antigravity 网关实测、主力审批矩阵 | 已完成 |
+| P0-4 & P0-5：掉线与 429 耗尽恢复、Goal/Droid/派活模型/Qwen/Copilot 小 Bug | 已完成 |
+| 交付物、流式/Range 音视频、二进制防乱码、文件路径链接不跳兜底页 | 已完成 |
+| Worktree 全自动收敛、Claude 桥 `--resume` 省额度、中继地址动态下发与离线兜底 | 已完成 |
+| Graph 唯一蓝色「＋ 新建」、公共 `FolderPicker`、自定义/保存模板 | 已完成 |
+| `app/client` 65 个小接口收拢为 7 个领域接口 + 清理 6 条废弃 HTTP 路由 | 已完成 |
+| 全量回归（`go vet`、`go test -race`、`app/` 测试、WASM 构建、`relay` 28 测试） | 全绿通过，待真机验收后切回 `main` 打 `v0.0.15` |
 
 ## 2. P0：先做这五件（按顺序）
 
