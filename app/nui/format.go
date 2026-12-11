@@ -91,24 +91,88 @@ func Clock(t time.Time) string {
 	return t.Local().Format("03:04 PM")
 }
 
-// ResetText says when a quota window resets (lib.ts resetText): the time
-// of day within a day, else the date.
-func ResetText(at time.Time) string {
+// ResetText says when a quota window resets, by the local day it falls
+// on: "resets 15:50" today, "resets Sat 03:00" on a later day within a
+// week (a reset past midnight is not today's), "resets Dec 20" after
+// that; "15:50 重置", "周六 03:00 重置", "12 月 20 日重置" in Chinese.
+func ResetText(at time.Time) string { return ResetWhen(at, time.Now(), false) }
+
+// RecoverText is ResetText for an account that rests until at: "back
+// Sat 03:00", "周六 03:00 恢复".
+func RecoverText(at time.Time) string { return ResetWhen(at, time.Now(), true) }
+
+// ResetWhen is ResetText (RecoverText with recover) as read at now, in
+// now's time zone.
+func ResetWhen(at, now time.Time, recover bool) string {
 	if at.IsZero() {
 		return ""
 	}
-	l := at.Local()
-	soon := time.Until(at) < 24*time.Hour
-	if Lang() == "zh" {
-		if soon {
-			return l.Format("15:04") + " 重置"
+	l := at.In(now.Location())
+	days := localDays(now, l)
+	clock := l.Format("15:04")
+	zh := Lang() == "zh"
+	var when string
+	switch {
+	case days == 0:
+		when = clock
+	case days > 0 && days < 7:
+		if zh {
+			when = weekdaysZh[l.Weekday()] + " " + clock
+		} else {
+			when = l.Format("Mon") + " " + clock
 		}
-		return fmt.Sprintf("%d 月 %d 日重置", int(l.Month()), l.Day())
+	case zh:
+		when = fmt.Sprintf("%d 月 %d 日", int(l.Month()), l.Day())
+	default:
+		when = l.Format("Jan 2")
 	}
-	if soon {
-		return "resets " + l.Format("15:04")
+	return resetPhrase(when, days == 0 || days > 0 && days < 7, recover)
+}
+
+// ResetTip is the whole of a reset time, for a tooltip: "resets Sat,
+// Dec 12, 2026 03:00", "2026 年 12 月 12 日 周六 03:00 重置".
+func ResetTip(at time.Time) string { return ResetTipWhen(at, time.Now(), false) }
+
+// RecoverTip is ResetTip for an account that rests until at.
+func RecoverTip(at time.Time) string { return ResetTipWhen(at, time.Now(), true) }
+
+// ResetTipWhen is ResetTip (RecoverTip with recover) in now's time zone.
+func ResetTipWhen(at, now time.Time, recover bool) string {
+	if at.IsZero() {
+		return ""
 	}
-	return "resets " + l.Format("Jan 2")
+	l := at.In(now.Location())
+	if Lang() == "zh" {
+		return resetPhrase(fmt.Sprintf("%d 年 %d 月 %d 日 %s %s", l.Year(), int(l.Month()), l.Day(), weekdaysZh[l.Weekday()], l.Format("15:04")), true, recover)
+	}
+	return resetPhrase(l.Format("Mon, Jan 2, 2006 15:04"), true, recover)
+}
+
+// resetPhrase puts the verb to a time: after a clock time with a space
+// in Chinese, straight after a date ("12 月 20 日重置").
+func resetPhrase(when string, clock, recover bool) string {
+	if Lang() == "zh" {
+		verb := "重置"
+		if recover {
+			verb = "恢复"
+		}
+		if clock {
+			return when + " " + verb
+		}
+		return when + verb
+	}
+	if recover {
+		return "back " + when
+	}
+	return "resets " + when
+}
+
+// localDays is how many calendar days b's date is after a's, both read
+// in their own zone's calendar (a day with a clock change is one day).
+func localDays(a, b time.Time) int {
+	ay, am, ad := a.Date()
+	by, bm, bd := b.Date()
+	return int(time.Date(by, bm, bd, 0, 0, 0, 0, time.UTC).Sub(time.Date(ay, am, ad, 0, 0, 0, 0, time.UTC)).Hours() / 24)
 }
 
 // CreditsText is what an account holds besides its windows (a ChatGPT

@@ -475,11 +475,34 @@ func (g *gview) layout(agents []client.Agent) {
 	inp := InputFrom(w, pr, keep, s.order, offsets, sig.vw, sig.vh)
 	L := Compute(inp, prev)
 	animate := !g.fresh && g.motion && !(s.drag.moved && !s.drag.panning) && s.L != nil && s.placed
+	g.holdSelected(L)
 	g.retarget(L, animate)
 	s.L = L
 	s.cullOK = false
 	g.afterLayout()
 	g.placeNew()
+}
+
+// holdSelected keeps the selected card where it is on screen when the
+// layout L moves it (its draft got a folder and went to that project's
+// region; a teammate joined above it): the view goes with the card, at
+// its zoom. The page's own fit would show the whole board again and
+// throw the card the person is editing somewhere else.
+func (g *gview) holdSelected(L *Layout) {
+	s := g.s
+	if s.selected == "" || s.L == nil || !s.placed || s.anchor != nil || s.pendingFocus != "" || s.drag.id != "" {
+		return
+	}
+	was, now := s.L.ByID[s.selected], L.ByID[s.selected]
+	if was == nil || now == nil || was.X == now.X && was.Y == now.Y {
+		return
+	}
+	v := s.v
+	if s.anim != nil {
+		v = s.anim.to // a second layout while the view glides after the first: where it is going
+	}
+	s.anchor = &anchorT{id: s.selected, sx: v.tx + was.X*v.k, sy: v.ty + was.Y*v.k}
+	s.markUser("holdSelected")
 }
 
 // retarget points the cards', edges' and regions' glides at the new
@@ -551,14 +574,19 @@ func (g *gview) afterLayout() {
 		s.placed = true
 		s.v = g.autoFit()
 		s.hasSeen = false
-	} else if s.placed && !s.userView && s.anim == nil {
+	} else if s.placed && !s.userView && s.anim == nil && L.ByID[s.selected] == nil {
+		// not under a selected card: the person is reading or editing it,
+		// and a fit would change the zoom under them (holdSelected)
 		s.v = g.autoFit()
 	}
 	if a := s.anchor; a != nil {
 		s.anchor = nil
 		if n := L.ByID[a.id]; n != nil {
-			v := s.v
-			g.animateTo(viewT{k: v.k, tx: v.tx + (a.sx - (v.tx + n.X*v.k)), ty: v.ty + (a.sy - (v.ty + n.Y*v.k))}, glide)
+			k := s.v.k
+			if s.anim != nil {
+				k = s.anim.to.k
+			}
+			g.animateTo(viewT{k: k, tx: a.sx - n.X*k, ty: a.sy - n.Y*k}, glide)
 		}
 	}
 	if pf := s.pendingFocus; pf != "" && s.placed {

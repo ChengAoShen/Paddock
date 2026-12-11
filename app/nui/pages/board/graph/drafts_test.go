@@ -185,3 +185,53 @@ func TestGraphDraftTreeHead(t *testing.T) {
 	}
 	tt.CloseMenu()
 }
+
+// Choosing a folder for the selected draft moves its card to that
+// project's region: the card stays where it is on screen and the zoom
+// stays, in the page's own view and in the person's.
+func TestGraphFolderChoiceHoldsSelectedCard(t *testing.T) {
+	for _, own := range []bool{true, false} {
+		_, m, tt, s0 := newAdvisorApp(t)
+		w := mustWS(t, m)
+		path := ""
+		for _, p := range w.Projects {
+			if p.Path != "" {
+				path = p.Path
+				break
+			}
+		}
+		if path == "" {
+			t.Fatal("the sample has no project with a folder")
+		}
+		d, err := m.PutDraft(t.Context(), client.Draft{Name: "Folder to choose", Program: "claude"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		frames(tt, 6, 16*time.Millisecond)
+		if !own {
+			n := s0.L.ByID[d.ID]
+			s0.v = viewT{k: 0.9, tx: s0.W/3 - n.X*0.9, ty: s0.H/2 - n.Y*0.9}
+			s0.userView = true
+		}
+		s0.selected = d.ID
+		frames(tt, 40, 16*time.Millisecond)
+		n := s0.L.ByID[d.ID]
+		if n == nil {
+			t.Fatal("no draft card")
+		}
+		wx, wy, k := n.X, n.Y, s0.v.k
+		sx, sy := screen(s0, n.X, n.Y)
+		s0.ed.Local.Dir = path // the editor's folder choice, saved by its form
+		frames(tt, 120, 16*time.Millisecond)
+		n = s0.L.ByID[d.ID]
+		if n == nil || n.X == wx && n.Y == wy {
+			t.Fatalf("own view %v: the folder moved the card nowhere (%+v): the test tests nothing", own, n)
+		}
+		if s0.v.k != k {
+			t.Errorf("own view %v: the zoom went from %v to %v", own, k, s0.v.k)
+		}
+		if x, y := screen(s0, n.X, n.Y); abs32(x-sx) > 1 || abs32(y-sy) > 1 {
+			t.Errorf("own view %v: the selected card went from %v,%v to %v,%v on screen", own, sx, sy, x, y)
+		}
+	}
+}

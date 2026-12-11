@@ -30,7 +30,7 @@ func secretaryOn(w *client.Workspace) bool {
 }
 
 // secretaryTab is the tab, at the start of the tab row.
-func secretaryTab(c *ui.Context, p *nui.Page, w *client.Workspace, cur string) {
+func secretaryTab(c *ui.Context, p *nui.Page, w *client.Workspace, cur string, waiting int) {
 	k := nui.Tok(c)
 	if w == nil || w.Secretary == nil {
 		return
@@ -40,6 +40,17 @@ func secretaryTab(c *ui.Context, p *nui.Page, w *client.Workspace, cur string) {
 	// Leave room for both neighboring tabs, including the approvals badge.
 	winW, _ := c.Size()
 	word := nui.BPOf(winW) == nui.BPW && (st.asideW >= 340 || st.asideW >= 330 && nui.Lang() == "zh")
+	if word {
+		// only where the two tabs beside keep their words whole: the row
+		// is the panel's width less its padding and the fold button (66),
+		// the tabs' gaps, and this tab's own mark, word and count
+		ww, _ := c.MeasureText(0, ui.Span{Text: nui.T("Secretary"), Size: nui.FSSm, Weight: 600})
+		own := 10 + 18 + 4 + ww
+		if s.Enabled && s.Unread > 0 {
+			own += 4 + countW(s.Unread, 16)
+		}
+		word = st.asideW-66-2*2-own >= tabsNeed(c, waiting)
+	}
 	b := ui.ButtonBase(c.Key("secretary")).Shrink(0).Height(26).Padding(0, 5).Gap(4).Radius(nui.RTab).Label(nui.T("Secretary Bot"))
 	if !word {
 		b.Padding(0, 7).Tooltip(nui.T("Secretary Bot"))

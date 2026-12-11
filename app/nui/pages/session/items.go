@@ -228,8 +228,8 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	if ss != nil && len(items) > 0 && hasRest(ss, ids) {
 		rows = append(rows, row{kind: rowRest, key: "\x00rest"})
 	}
-	if m := st.comp.sent; m != nil && sentArrived(d.Items, m) {
-		st.comp.sent = nil // its place taken by the Hub's copy
+	if m := st.comp.sent; m != nil && (sentArrived(d.Items, m) || sentQueued(d.Queue, m)) {
+		st.comp.sent = nil // its place taken by the Hub's copy, or by its line in the queue
 	}
 	if st.comp.sent != nil {
 		rows = append(rows, row{kind: rowSent, key: "\x00sent"})

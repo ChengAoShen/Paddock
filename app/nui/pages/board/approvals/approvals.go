@@ -847,16 +847,27 @@ func denyBox(c *ui.Context, p *nui.Page, ap client.Approval, st *cardState) {
 	})
 }
 
+// questionsReady: the answers can go. A question with choices needs one
+// (or the person's own words); one that only asks for words may stay
+// empty, as long as something is answered: "anything to add?" after a
+// choice is not a reason to hold the choice back.
+func questionsReady(qs []client.Question, ans map[string][]string, text map[string]string) bool {
+	any := false
+	for _, q := range qs {
+		if len(ans[q.ID]) > 0 || strings.TrimSpace(text[q.ID]) != "" {
+			any = true
+		} else if len(q.Options) > 0 {
+			return false
+		}
+	}
+	return any
+}
+
 // questionCard: the agent asks; choose, or write, and send.
 func questionCard(c *ui.Context, p *nui.Page, ap client.Approval, st *cardState, may, sel, phone bool) {
 	k := nui.Tok(c)
 	qs := ap.Questions
-	ready := true
-	for _, q := range qs {
-		if len(st.ans[q.ID]) == 0 && strings.TrimSpace(st.text[q.ID]) == "" {
-			ready = false
-		}
-	}
+	ready := questionsReady(qs, st.ans, st.text)
 	shell(c, ap, sel, phone).Children(func() {
 		ui.Row(c).Gap(6).Children(func() {
 			nui.Pill(c, nui.T("Question"), nui.ToneAccent)

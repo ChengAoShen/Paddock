@@ -41,3 +41,23 @@ func TestSentStaysAndThinking(t *testing.T) {
 		t.Error("thinking line while idle")
 	}
 }
+
+// A message the Hub queued shows in the queue only: not as "Sending…"
+// under the conversation too.
+func TestSentGoesWhenQueued(t *testing.T) {
+	m := &sentMsg{text: "then this"}
+	q := []client.QueuedPrompt{{ID: "q1", Text: "then this", Time: time.Now()}}
+	if sentQueued(q, m) {
+		t.Fatal("queued before the Hub took it")
+	}
+	m.delivered, m.at = true, time.Now()
+	if !sentQueued(q, m) {
+		t.Fatal("still sending with its line in the queue")
+	}
+	if sentQueued([]client.QueuedPrompt{{ID: "q0", Text: "another", Time: time.Now()}}, m) {
+		t.Fatal("another queued message took it for its own")
+	}
+	if sentQueued([]client.QueuedPrompt{{ID: "q0", Text: "then this", Time: time.Now().Add(-time.Hour)}}, m) {
+		t.Fatal("an old queued message of the same words took it for its own")
+	}
+}

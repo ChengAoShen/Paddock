@@ -278,7 +278,10 @@ func quotaStrip(c *ui.Context, p *nui.Page, w *client.Workspace) {
 				if r := nui.ResetText(q.ResetAt); r != "" {
 					foot += " · " + r
 				}
-				ui.Text(c, foot).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine()
+				ft := ui.Text(c, foot).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine()
+				if tip := nui.ResetTip(q.ResetAt); tip != "" {
+					ft.Tooltip(a.Label + " · " + tip)
+				}
 			})
 		}
 	})
@@ -399,11 +402,40 @@ func asideBody(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Tas
 	asideTab(c, p, w, task, panel, cur)
 }
 
+// tabPad is the least room beside a tab's word (a tab grows into more).
+const tabPad = 2
+
+// tabsNeed is the width the approvals' and the team messages' tabs take
+// with their words whole (the approvals' with its count of n).
+func tabsNeed(c *ui.Context, n int) float32 {
+	// one of them at most is the open one, in bold: the wider case of
+	// the two, so the room does not change with the tab that is open
+	var need, bold float32
+	for _, s := range []string{nui.T("Approvals"), nui.T("Team messages")} {
+		w, _ := c.MeasureText(0, ui.Span{Text: s, Size: nui.FSSm})
+		wb, _ := c.MeasureText(0, ui.Span{Text: s, Size: nui.FSSm, Weight: 600})
+		need += w + 2*tabPad
+		bold = max(bold, wb-w)
+	}
+	need += bold
+	if n > 0 {
+		need += 4 + countW(n, 17)
+	}
+	return need
+}
+
+// countW is the width of nui.Badge(n) of a size.
+func countW(n int, size float32) float32 {
+	return size + 7*float32(len(fmt.Sprint(n))-1)
+}
+
 func tabsRow(c *ui.Context, p *nui.Page, w *client.Workspace, cur string, n int) {
 	k := nui.Tok(c)
 	nui.Frost(c, ui.Row(c).Padding(3).Gap(2).Radius(10).Grow(1).MinWidth(0)).Children(func() {
 		tab := func(id, label string, badge int, tip string) {
-			b := ui.ButtonBase(c.Key(id)).Grow(1).MinWidth(0).Height(26).Gap(4).Radius(nui.RTab).Label(label)
+			// as wide as its word at least: a tab cut to "Team" (团队) names
+			// nothing; the secretary's word gives way first (secretaryTab)
+			b := ui.ButtonBase(c.Key(id)).Grow(1).Shrink(0).Height(26).Padding(0, tabPad).Gap(4).Radius(nui.RTab).Label(label)
 			if tip != "" {
 				b.Tooltip(tip)
 			}
@@ -428,7 +460,7 @@ func tabsRow(c *ui.Context, p *nui.Page, w *client.Workspace, cur string, n int)
 				st.tab = id
 			}
 		}
-		secretaryTab(c, p, w, cur) // first, never the default (secretary.go)
+		secretaryTab(c, p, w, cur, n) // first, never the default (secretary.go)
 		tab("approvals", nui.T("Approvals"), n, nui.T("↑↓ select · ⏎ allow · ⌘⏎ always allow · ⌫ deny"))
 		tab("messages", nui.T("Team messages"), 0, "")
 	})

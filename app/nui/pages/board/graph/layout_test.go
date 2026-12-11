@@ -84,6 +84,41 @@ func TestLayoutNoOverlaps(t *testing.T) {
 
 // The "+N sub-agents" chip hangs under its parent's last child, clear of
 // the card above it.
+// A tree's head has its room over the tree's topmost card, also when a
+// card was put above its own place (a new draft goes where the person
+// clicked, a card where it was dragged).
+func TestTreeHeadClearOfMovedCards(t *testing.T) {
+	w := mockWorkspace(t, "")
+	for _, dir := range []Dir{"lr", "tb"} {
+		for _, dy := range []float32{-30, -90, -400} {
+			pr := defaultPrefs()
+			pr.Dir, pr.Base = dir, "open"
+			offsets := map[string]Offset{}
+			for i := range w.Agents {
+				if i%2 == 0 {
+					offsets[w.Agents[i].ID] = Offset{X: 20, Y: dy}
+				}
+			}
+			L := Compute(InputFrom(w, pr, nil, nil, offsets, 1200, 800), nil)
+			trees := 0
+			for _, gr := range L.Groups {
+				if gr.Level != "tree" || gr.Collapsed {
+					continue
+				}
+				trees++
+				for _, a := range gr.Agents {
+					if n := L.ByID[a.ID]; n != nil && n.Y < gr.Y+treeHead {
+						t.Errorf("%s, moved by %v: the head of %q (top %v) is on the card %s (top %v)", dir, dy, gr.Title, gr.Y, n.ID, n.Y)
+					}
+				}
+			}
+			if trees == 0 {
+				t.Fatal("no open tree")
+			}
+		}
+	}
+}
+
 func TestChipClearOfCardAbove(t *testing.T) {
 	w := mockWorkspace(t, "")
 	L := Compute(InputFrom(w, defaultPrefs(), nil, nil, nil, 1200, 800), nil)

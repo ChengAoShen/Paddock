@@ -718,6 +718,25 @@ func sentArrived(items []client.Item, m *sentMsg) bool {
 	return false
 }
 
+// sentQueued: the Hub took m and put it in the queue (the agent is in a
+// turn): the queue's line shows it, and "Sending…" under the conversation
+// as well would show the one message twice.
+func sentQueued(queue []client.QueuedPrompt, m *sentMsg) bool {
+	if !m.delivered {
+		return false
+	}
+	for i := range queue {
+		q := &queue[i]
+		if q.Time.Before(m.at.Add(-time.Minute)) {
+			continue
+		}
+		if strings.TrimSpace(q.Text) == strings.TrimSpace(m.text) && (m.text != "" || q.Images+q.Files > 0) {
+			return true
+		}
+	}
+	return false
+}
+
 // deliver sends m to the session and keeps it shown until it is in.
 func deliver(p *nui.Page, st *state, id string, m *sentMsg) {
 	cp := &st.comp

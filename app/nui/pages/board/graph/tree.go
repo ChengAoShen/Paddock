@@ -30,9 +30,10 @@ func treeBlock(inp *Input, tid string, list []*client.Agent, rk string, show map
 		return inp.Hub
 	}
 	B := &block{}
-	anyLively := false
+	anyLively, drafting := false, false
 	for _, a := range list {
-		anyLively = anyLively || Lively(a, approvals) || a.Draft // a tree being set up stays open (drafts.go)
+		drafting = drafting || a.Draft // a tree being set up stays open (drafts.go)
+		anyLively = anyLively || Lively(a, approvals) || a.Draft
 	}
 	var dflt bool
 	switch {
@@ -41,7 +42,9 @@ func treeBlock(inp *Input, tid string, list []*client.Agent, rk string, show map
 	case inp.Base == "closed":
 		dflt = false
 	case closeAll:
-		dflt = false
+		// a big project shows summaries, but not of the draft the person
+		// sets up: its card would go from under them when it got a folder
+		dflt = drafting
 	default:
 		dflt = anyLively
 	}
@@ -531,7 +534,10 @@ func treeBlock(inp *Input, tid string, list []*client.Agent, rk string, show map
 		}
 	}
 	bbox(B)
-	B.minY = min(B.minY, 0)
+	// The head's room is over the topmost card wherever it is: a card
+	// put above its own place (a new draft, where the person clicked; a
+	// drag) took the tree's top with it, and the head sat on the card.
+	B.minY = min(B.minY-treeHead, 0)
 	if lr {
 		B.maxX += 64 // room for the message arcs on the right
 	}

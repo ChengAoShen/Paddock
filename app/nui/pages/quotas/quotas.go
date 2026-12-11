@@ -566,27 +566,29 @@ func windowLine(c *ui.Context, q client.QuotaWindow, a client.Account, color ui.
 		if pct >= 100 {
 			bar = k.Orange
 		}
-		reset := resetText(q.ResetAt, false)
-		tip := reset
+		reset, tip := nui.ResetText(q.ResetAt), nui.ResetTip(q.ResetAt)
+		barTip := reset
 		if pct >= 100 && rest {
-			reset = resetText(a.RestUntil, true)
-			tip = reset + nui.T(", switched to the next")
+			reset, tip = nui.RecoverText(a.RestUntil), nui.RecoverTip(a.RestUntil)
+			barTip = reset + nui.T(", switched to the next")
 		}
 		ui.Text(c, name).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Width(60).Shrink(0)
-		nui.FillBar(c, float32(left)/100, bar, 6).Grow(1).MinWidth(24).Tooltip(tip)
+		nui.FillBar(c, float32(left)/100, bar, 6).Grow(1).MinWidth(24).Tooltip(barTip)
 		ui.Text(c, nui.T("{0}% left", left)).FontSize(nui.FSSm).Bold().TextColor(k.Text).SingleLine().Width(72).TextAlign(ui.End)
 		if !narrow {
-			ui.Text(c, reset).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Width(86).Shrink(0)
+			// As wide as its words ("resets Sat 03:00"), never cut.
+			ui.Text(c, reset).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().MinWidth(108).Shrink(0).Tooltip(tip)
 		}
 	})
 	// A narrow card says when it resets on a line of its own, under the
 	// bar (it was only in the bar's tooltip, which nobody found).
 	if narrow && q.Kind != "balance" {
-		if reset := resetText(q.ResetAt, false); reset != "" {
+		if reset := nui.ResetText(q.ResetAt); reset != "" {
+			tip := nui.ResetTip(q.ResetAt)
 			if int(q.UsedPercent+0.5) >= 100 && rest {
-				reset = resetText(a.RestUntil, true)
+				reset, tip = nui.RecoverText(a.RestUntil), nui.RecoverTip(a.RestUntil)
 			}
-			ui.Text(c, reset).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().MarginLeft(68).MarginTop(-4)
+			ui.Text(c, reset).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().MarginLeft(68).MarginTop(-4).Tooltip(tip)
 		}
 	}
 }
@@ -658,34 +660,6 @@ func chip(c *ui.Context, s string) ui.Element {
 }
 
 // ── Formatting (lib.ts) ─────────────────────────────────────
-
-// resetText says when a window resets, or the account is back (recover):
-// the time of day within a day, else the date.
-func resetText(at time.Time, recover bool) string {
-	if at.IsZero() {
-		return ""
-	}
-	l := at.Local()
-	soon := time.Until(at) < 24*time.Hour
-	if nui.Lang() == "zh" {
-		verb := "重置"
-		if recover {
-			verb = "恢复"
-		}
-		if soon {
-			return l.Format("15:04") + " " + verb
-		}
-		return fmt.Sprintf("%d 月 %d 日%s", int(l.Month()), l.Day(), verb)
-	}
-	verb := "resets"
-	if recover {
-		verb = "back"
-	}
-	if soon {
-		return verb + " " + l.Format("15:04")
-	}
-	return verb + " " + l.Format("Jan 2")
-}
 
 func tokens(n int64) string {
 	f := float64(n)

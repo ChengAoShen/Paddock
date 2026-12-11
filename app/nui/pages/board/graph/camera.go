@@ -81,18 +81,12 @@ func (s *state) applyGate(phone bool) {
 		return
 	}
 	v := s.v
-	t0, m := s.top(phone), float32(24)
-	seen := false
-	for _, n := range L.Nodes {
-		cx, cy := v.tx+(n.X+n.W/2)*v.k, v.ty+(n.Y+n.H/2)*v.k
-		if cx > m && cx < s.W-m && cy > t0+m && cy < s.H-m {
-			seen = true
-			break
-		}
-	}
-	if seen {
+	if s.sees(v, phone) {
 		s.lastSeen, s.hasSeen = v, true
 		return
+	}
+	if s.anim != nil && s.sees(s.anim.to, phone) {
+		return // on its way to a card (the selected one a re-layout moved): not lost
 	}
 	if s.hasSeen {
 		s.v = s.lastSeen
@@ -100,6 +94,18 @@ func (s *state) applyGate(phone bool) {
 			s.anim = nil
 		}
 	}
+}
+
+// sees reports whether view v shows a card's centre below the toolbar.
+func (s *state) sees(v viewT, phone bool) bool {
+	t0, m := s.top(phone), float32(24)
+	for _, n := range s.L.Nodes {
+		cx, cy := v.tx+(n.X+n.W/2)*v.k, v.ty+(n.Y+n.H/2)*v.k
+		if cx > m && cx < s.W-m && cy > t0+m && cy < s.H-m {
+			return true
+		}
+	}
+	return false
 }
 
 // zoomAt zooms to k keeping the point px, py (in the viewport) still.

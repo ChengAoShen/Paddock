@@ -500,12 +500,15 @@ func quotaLine(c *ui.Context, a *client.Account, kind string, compact bool) {
 }
 
 func quotaText(c *ui.Context, summary string, reset time.Time, compact bool, color ui.Color) {
-	full := summary
+	summary0, full := summary, summary
 	if text := nui.ResetText(reset); text != "" {
 		full += " · " + text
 	}
 	if !compact {
 		summary = full
+	}
+	if tip := nui.ResetTip(reset); tip != "" {
+		full = summary0 + " · " + tip
 	}
 	ui.Text(c, summary).FontSize(nui.FS2xs).TextColor(color).SingleLine().MinWidth(0).Tooltip(full)
 }
