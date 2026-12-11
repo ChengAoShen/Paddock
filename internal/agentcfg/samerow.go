@@ -19,12 +19,12 @@ func SameModelRow(rows []Row, ref string) (string, bool) {
 	// Claude Code's own name for the pool's model (OwnModel); then its row
 	// by that id, or an alias row whose name says it.
 	id := strings.ToLower(OwnModel("claude", ref))
-	if id == "" || id == ref || !strings.Contains(ref, "/") {
+	if id == "" || id == ref || !isRef(ref) {
 		return "", false
 	}
 	byName := ""
 	for _, r := range rows {
-		if r.Value == "" || r.Value == "default" || strings.Contains(r.Value, "/") {
+		if r.Value == "" || r.Value == "default" || isRef(r.Value) {
 			continue
 		}
 		if strings.ToLower(r.Value) == id {

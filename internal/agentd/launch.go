@@ -11,17 +11,6 @@ import (
 	"paddock/internal/agentcfg"
 )
 
-// launch is what the session's working settings come to for its agent:
-// more environment and arguments, more of session/new, and the options to
-// set once the session is open (agentcfg.Apply).
-func (s *Session) launch(meta Meta) agentcfg.Launch {
-	var st agentcfg.Settings
-	if meta.Settings != nil {
-		st = *meta.Settings
-	}
-	return agentcfg.Apply(meta.Agent, meta.Driver, meta.Model, meta.Mode, meta.Effort, st)
-}
-
 // setEnv sets a variable of the agent's environment. A JSON object given
 // for a variable that already holds one is merged into it (CODEX_CONFIG
 // carries the gateway's address besides what the user adds).
@@ -221,16 +210,16 @@ func (s *Session) modelRow(c *acp.Client, sid, model string) (string, error) {
 	if v, ok := c.ModelRowFor(sid, model); ok {
 		return v, nil
 	}
-	if !strings.Contains(model, "/") {
+	if !agentcfg.PoolModel(model) {
 		return model, nil
 	}
 	meta := s.Meta()
-	if !meta.Gateway && poolRef(meta.Agent, model) {
+	if !meta.Gateway && agentcfg.PoolRef(meta.Agent, model) {
 		// A built-in driver would take it, and the program's own sign-in
 		// would then be asked for a model it does not have.
 		return "", errDirectPool(s.agent.Name, model)
 	}
-	if claudeCode(s.agent) && meta.Gateway && meta.Only == "" {
+	if meta.Gateway && meta.Only == "" && agentcfg.SwitchInPlaceBy(meta.Agent, meta.Driver) {
 		// Claude Code switches itself (its /model) to its own row of the
 		// same model (claude/claude-opus-5-5 is its opus row, "Opus 5.5"),
 		// and to any other of the pool's by its name, which the gateway

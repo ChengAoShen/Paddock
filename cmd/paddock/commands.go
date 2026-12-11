@@ -52,7 +52,7 @@ var builtinUsage = map[string]string{
 	"serve":    "paddock serve: serve the model gateway (alias of gateway)",
 	"models":   "paddock models: list the models every provider serves",
 	"accounts": "paddock accounts: list the accounts found and their state",
-	"env":      "paddock env claude [MODEL] | codex: print the env or config that points the agent at the gateway",
+	"env":      "paddock env AGENT [MODEL]: print the env or config that points the agent at the gateway",
 	"presets":  "paddock presets: list the built-in vendors and their plans",
 	"version":  "paddock version: print Paddock's version",
 }

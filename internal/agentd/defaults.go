@@ -65,7 +65,7 @@ func (m *Manager) fillDefaults(req CreateRequest) CreateRequest {
 	asked := req.Model
 	req.Model, req.Mode, req.Effort = d.Fill(req.Agent, req.Model, req.Mode, req.Effort)
 	v := d[req.Agent]
-	if asked == "" && poolRef(req.Agent, req.Model) && (req.Direct || req.Only != "" || (!req.Pool && v.Direct)) {
+	if asked == "" && agentcfg.PoolRef(req.Agent, req.Model) && (req.Direct || req.Only != "" || (!req.Pool && v.Direct)) {
 		// The default's model is the pool's, but the session does not go
 		// through the pool (a default left from before it was set direct):
 		// its own sign-in runs it as its own model, or its own default,
@@ -74,10 +74,10 @@ func (m *Manager) fillDefaults(req CreateRequest) CreateRequest {
 	}
 	if !req.Pool && !req.Direct && req.Only == "" {
 		switch {
-		case !v.Direct || poolRef(req.Agent, req.Model):
+		case !v.Direct || agentcfg.PoolRef(req.Agent, req.Model):
 			req.Pool = true
-		case v.Switch && switchKinds[req.Agent] != "":
-			req.Only = switchKinds[req.Agent]
+		case v.Switch && agentcfg.SwitchKind(req.Agent) != "":
+			req.Only = agentcfg.SwitchKind(req.Agent)
 		default:
 			req.Direct = true
 		}

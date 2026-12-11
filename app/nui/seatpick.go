@@ -114,7 +114,7 @@ func SeatInPlace(a client.Agent, own []client.ModelOption, model string) bool {
 	if _, ok := client.SameModelRow(own, model); ok && client.PoolModelInPlace(a) {
 		return true
 	}
-	return strings.Contains(model, "/") && client.PoolModelInPlace(a)
+	return client.PoolRef(a.Program, model) && client.PoolModelInPlace(a)
 }
 
 // SeatIsCurrent reports whether model is the seat's: its model, or its own
@@ -377,7 +377,7 @@ func SeatPickProgram(w *client.Workspace, s Seat, prog string) SeatChange {
 	keep := ""
 	if SeatRuns(w, s, prog, a.Model) {
 		keep = a.Model
-	} else if ref := seatPoolRef(w, s.Own, a.Model); ref != "" && SeatRuns(w, s, prog, ref) {
+	} else if ref := seatPoolRef(w, a.Program, s.Own, a.Model); ref != "" && SeatRuns(w, s, prog, ref) {
 		keep = ref
 	}
 	if keep != "" || a.Model == "" {
@@ -397,8 +397,8 @@ func SeatPickProgram(w *client.Workspace, s Seat, prog string) SeatChange {
 
 // seatPoolRef is the pool's name of an own row ("claude/claude-opus-5-5"
 // for Claude Code's opus row), which other programs may run.
-func seatPoolRef(w *client.Workspace, own []client.ModelOption, model string) string {
-	if w == nil || model == "" || strings.Contains(model, "/") {
+func seatPoolRef(w *client.Workspace, program string, own []client.ModelOption, model string) string {
+	if w == nil || model == "" || client.PoolRef(program, model) {
 		return ""
 	}
 	for _, m := range w.Models {
@@ -470,6 +470,14 @@ func ApplySeat(a *App, id string, ch SeatChange) {
 	if ch.Note != "" {
 		a.Toast(ch.Note)
 	}
+	var from client.Agent
+	if w := a.Workspace(); w != nil {
+		for _, ag := range w.Agents {
+			if ag.ID == id {
+				from = ag
+			}
+		}
+	}
 	if !ch.Now {
 		working := false
 		if w := a.Workspace(); w != nil {
@@ -509,8 +517,36 @@ func ApplySeat(a *App, id string, ch SeatChange) {
 			if nid != "" && a.Router.Path() == "/session/"+id {
 				a.Router.Replace("/session/" + nid)
 			}
+			if nid != "" {
+				a.Toast(SeatHandoffSaid(a.Workspace(), from, ch))
+			}
 		})
 	}
+}
+
+// SeatHandoffSaid is what a person is told once a hand-off of session
+// from is made, three things in one line: who has the conversation now
+// (the program, and its model when one was chosen), how much of it went
+// along (the whole of it, or its transcript as context), and where the
+// session they were in went (stopped, kept under the new one to read).
+func SeatHandoffSaid(w *client.Workspace, from client.Agent, ch SeatChange) string {
+	prog := ch.Program
+	if prog == "" {
+		prog = from.Program
+	}
+	to := SeatProgramName(w, prog)
+	if ch.Model != "" {
+		to = T("{0}, model {1}", to, client.ModelLabel(nil, ch.Model))
+	}
+	carried := T("the whole conversation went along")
+	if ch.How == "history" || prog != from.Program {
+		// Another program cannot load this one's conversation: it gets
+		// the transcript as context with the next message.
+		carried = T("the transcript went along as context, without a summary")
+	} else if ch.How == "summary" {
+		carried = T("a summary of the conversation went along")
+	}
+	return T("Handed to {0}: {1}. The earlier session is stopped and kept under the new one as history.", to, carried)
 }
 
 // ── The control ─────────────────────────────────────────────
@@ -807,7 +843,7 @@ func SeatMenu(c *ui.Context, w *client.Workspace, s Seat, query *string) (SeatMo
 				t.FontWeight(600)
 			}
 			src, fg, bg := T("Subscription"), k.Text3, k.Well
-			if m.Pool || strings.Contains(m.ID, "/") {
+			if m.Pool || client.PoolRef(m.Program, m.ID) {
 				src, fg, bg = T("Pool"), k.AccentInk, k.AccentSoft
 			}
 			ui.Text(c, src).FontSize(FS2xs).TextColor(fg).Padding(1, 6).Radius(6).Background(bg).Shrink(0)

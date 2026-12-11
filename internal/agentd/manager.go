@@ -265,7 +265,7 @@ type CreateRequest struct {
 // agent starts in the background (watch the events for "ready").
 func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	req = m.fillDefaults(req)
-	if req.Direct && poolRef(req.Agent, req.Model) {
+	if req.Direct && agentcfg.PoolRef(req.Agent, req.Model) {
 		return Meta{}, errDirectPool(req.Agent, req.Model)
 	}
 	if !IsLocalNode(req.Node) {

@@ -21,22 +21,22 @@ func init() {
 		wire  func(*Wiring) error
 		state func(Env, string) State
 	}{
-		"claude":    {wireClaude, stateClaude},
-		"codex":     {wireCodex, stateCodex},
-		"gemini":    {wireGemini, stateGemini},
-		"opencode":  {wireOpenCode, stateOpenCode},
-		"qwen":      {wireQwen, stateQwen},
-		"kimi":      {wireKimi, stateKimi},
-		"copilot":   {wireCopilot, stateCopilot},
-		"crush":     {wireCrush, stateCrush},
-		"droid":     {wireDroid, stateDroid},
-		"goose":     {wireGoose, stateGoose},
-		"agy":       {wireAgy, stateAgy},
-		"codewhale": {wireCodewhale, stateCodewhale},
-		"pi":        {wirePi, statePi},
-		"hermes":    {wireHermes, stateHermes},
-		"openclaw":  {wireOpenClaw, stateOpenClaw},
-		"qoder":     {wireQoder, stateQoder},
+		"claude":      {wireClaude, stateClaude},
+		"codex":       {wireCodex, stateCodex},
+		"gemini":      {wireGemini, stateGemini},
+		"opencode":    {wireOpenCode, stateOpenCode},
+		"qwen":        {wireQwen, stateQwen},
+		"kimi":        {wireKimi, stateKimi},
+		"copilot":     {wireCopilot, stateCopilot},
+		"crush":       {wireCrush, stateCrush},
+		"droid":       {wireDroid, stateDroid},
+		"goose":       {wireGoose, stateGoose},
+		"antigravity": {wireAgy, stateAgy},
+		"codewhale":   {wireCodewhale, stateCodewhale},
+		"pi":          {wirePi, statePi},
+		"hermes":      {wireHermes, stateHermes},
+		"openclaw":    {wireOpenClaw, stateOpenClaw},
+		"qoder":       {wireQoder, stateQoder},
 	} {
 		a := Find(id)
 		a.wire, a.state = f.wire, f.state

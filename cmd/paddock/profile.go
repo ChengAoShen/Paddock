@@ -55,7 +55,7 @@ func runProfile(cfg *config.Config, _ *slog.Logger, args []string) {
 					fatal("expected AGENT=MODEL, got %q", kv)
 				}
 				a := agentArg(id)
-				p.Agents[a.ID] = profile.Wiring{Model: model, Gateway: a.ID != "claude" || has(flags, "gateway")}
+				p.Agents[a.ID] = profile.Wiring{Model: model, Gateway: !agentcfg.Cap(a.ID).WireDirect || has(flags, "gateway")}
 			}
 		} else if p, err = profile.Snapshot(e); err != nil {
 			fatal("%v", err)
@@ -101,7 +101,7 @@ func runProfile(cfg *config.Config, _ *slog.Logger, args []string) {
 		for _, id := range sortedIDs(p) {
 			w := p.Agents[id]
 			via := ""
-			if id == "claude" && !w.Gateway {
+			if agentcfg.Cap(id).WireDirect && !w.Gateway {
 				via = " (own subscription)"
 			}
 			fmt.Printf("%-10s %s%s\n", id, w.Model, via)

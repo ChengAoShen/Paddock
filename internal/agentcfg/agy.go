@@ -6,7 +6,7 @@ import (
 )
 
 var agyAgent = &Agent{
-	ID: "agy", Name: "Antigravity CLI", Icon: "antigravity", Bin: "agy",
+	ID: "antigravity", Name: "Antigravity CLI", Icon: "antigravity", Bin: "agy",
 	Docs: "https://antigravity.google/docs/cli/", ACP: []string{"agy", "acp"}, ACPNative: true, // agy 1.5.0+; sign in once with `agy`
 	Install: []Installer{
 		{Via: "script", OS: unix, Cmd: "curl -fsSL https://antigravity.google/cli/install.sh | bash"},
@@ -14,7 +14,7 @@ var agyAgent = &Agent{
 		{Via: "brew", OS: unix, Cmd: "brew install --cask antigravity-cli"},
 		{Via: "winget", OS: []string{"windows"}, Cmd: "winget install Google.AntigravityCLI"},
 	},
-	Note: "agy takes the endpoint and key only from its environment: start it with the env `paddock use` prints (agentd sets it); wired, it no longer uses the Google sign-in, so its remote control needs `paddock restore agy`; the gateway has no Gemini-format entry yet",
+	Note: "agy takes the endpoint and key only from its environment: start it with the env `paddock use` prints (Paddock's own sessions are given it at launch); it then asks the gateway's Gemini entry (/v1beta/models/...) and no longer uses the Google sign-in, so its remote control needs `paddock restore antigravity`",
 	LaunchEnv: func(t Target) []string {
 		return []string{"GOOGLE_GEMINI_BASE_URL=" + t.Base, "GEMINI_API_KEY=" + t.Key}
 	},
@@ -49,7 +49,7 @@ func wireAgy(w *Wiring) error {
 }
 
 func stateAgy(e Env, base string) State {
-	d := read(Find("agy").Files(e).Config)
+	d := read(Find("antigravity").Files(e).Config)
 	m := str(d, "model")
 	rest, ok := strings.CutPrefix(m, ours+"/")
 	if ok {

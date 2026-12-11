@@ -62,18 +62,10 @@ func (l jobLog) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// catalogID is the agent's id in agentcfg's catalog.
-func catalogID(id string) string {
-	if id == "antigravity" {
-		return "agy"
-	}
-	return id
-}
-
 // Install starts installing agent id; via picks the installer ("" = the
 // best usable one).
 func (m *Manager) Install(id, via string) (InstallJob, error) {
-	a := agentcfg.Find(catalogID(id))
+	a := agentcfg.Find(id)
 	if a == nil {
 		return InstallJob{}, &httpError{code: http.StatusNotFound, err: errors.New("no installer known for " + id)}
 	}

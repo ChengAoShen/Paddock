@@ -14,7 +14,7 @@ Paddock 驱动的是别家的编程 Agent。本页写：哪个程序在 Paddock 
 | Claude Code (`claude`) | 2.1.340 | 能 | 能 | 能 | 能 | 能 | 能 | 能 | 能 |  |
 | Codex CLI (`codex`) | 0.172.0 | 能 | 能 | 能 | 能 | 能 | 能 | 能 | 能 |  |
 | Gemini CLI (legacy) (`gemini`) | 无记录 |  |  |  |  |  |  |  | 能 |  |
-| Antigravity CLI (`agy`) | 无记录 |  |  |  |  |  |  |  | 能 |  |
+| Antigravity CLI (`antigravity`) | 无记录 |  |  |  |  |  |  |  | 能 |  |
 | OpenCode (`opencode`) | 2.4.6 | 能 | 能 | 能 | 能 | 能 | 能 | 能 | 能 |  |
 | Qwen Code (`qwen`) | 0.29.7 | 能 | 能 | 能 | 能 | 能 | 能 | 能 | 能 |  |
 | Kimi Code (`kimi`) | 2.9.1 | 能 | 能 | 能 | 能 | 能 | 能 | 能 | 能 |  |

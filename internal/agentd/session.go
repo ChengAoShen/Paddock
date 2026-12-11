@@ -17,7 +17,6 @@ import (
 
 	"paddock/internal/acp"
 	"paddock/internal/agentcfg"
-	"paddock/internal/shellenv"
 )
 
 // ImageInput is an image sent with a prompt: base64 Data with its MimeType
@@ -375,42 +374,13 @@ func (s *Session) start(resume bool) {
 		s.fail(err)
 		return
 	}
-	gateway := gatewayFor(s.m.opts.Gateway, meta)
-	ag := s.agent
-	if meta.Driver == "native" {
-		ag = NativeAgent(ag, s.m.self())
-	}
-	launch := s.launch(meta)
-	env := ag.envMap(meta.ID, gateway, nil)
-	s.m.holdRoute(&launch, meta.Agent, meta.Driver, gateway, env)
-	poolList := s.m.poolFacts(&launch, meta, gateway, env)
-	for k, obj := range launch.JSONEnv {
-		if v, err := agentcfg.MergeJSON(env[k], obj); err == nil {
-			env[k] = v
-		}
-	}
-	for _, extra := range []map[string]string{launch.Env, s.envExtra} {
-		for k, v := range extra {
-			setEnv(env, k, v)
-		}
-	}
-	codexUnsigned(meta, gateway, env)
-	s.m.claudeUnsigned(ag, gateway, env)
-	env["PADDOCK_SESSION"] = meta.ID
-	// A Claude Code adapter refuses to start inside another Claude Code
-	// session, and a Claude Code that sees a session's marks runs as its
-	// child, on its model: agentd sessions are top-level. A session that
-	// names its model runs that one, not the environment's.
-	unset := shellenv.ParentSessionNames(os.Environ())
-	if meta.Model != "" {
-		unset = append(unset, "ANTHROPIC_MODEL")
-	}
-	unset = append(unset, inheritedUnset(s.m.opts.Gateway, gateway, meta.Agent, env)...)
-	unset = append(unset, proxyEnv(env, gateway)...)
+	sl := s.m.SessionLaunch(s.agent, meta, s.envExtra)
+	launch := sl.Launch
+	poolList := sl.PoolList
 	client, err := acp.Start(acp.Options{
-		Command: ag.Command, Args: append(append([]string(nil), ag.Args...), launch.Args...),
-		Env:      envList(env),
-		Unset:    unset,
+		Command: sl.Command, Args: sl.Args,
+		Env:      envList(sl.Env),
+		Unset:    sl.Unset,
 		Dir:      meta.Dir,
 		Handler:  s,
 		Stderr:   logf,

@@ -109,12 +109,9 @@ func Builtins() []Agent {
 	claude := Agent{
 		ID: "claude", Name: "Claude Code", Icon: "claudecode", Native: "claude",
 		Command: "npx", Args: []string{"-y", "@agentclientprotocol/claude-agent-acp"},
-		GatewayEnv: map[string]string{
-			"ANTHROPIC_BASE_URL":       "{gateway}",
-			"ANTHROPIC_CUSTOM_HEADERS": "x-paddock-session: {session}",
-		},
-		Install: "npm i -g @agentclientprotocol/claude-agent-acp (needs Claude Code signed in)",
-		Needs:   "claude",
+		GatewayEnv: agentcfg.Cap("claude").GatewayEnv,
+		Install:    "npm i -g @agentclientprotocol/claude-agent-acp (needs Claude Code signed in)",
+		Needs:      "claude",
 		// claude --resume <id> continues the same session id (unless
 		// --fork-session); --session-id starts one with an id we pick.
 		TUI: &TUI{Command: "claude", Resume: []string{"--resume", "{session}"}, New: []string{"--session-id", "{session}"},
@@ -132,8 +129,7 @@ func Builtins() []Agent {
 		{
 			ID: "codex", Name: "Codex", Icon: "codex", Native: "codex",
 			Command: "npx", Args: []string{"-y", "@agentclientprotocol/codex-acp"},
-			// Codex takes no extra header: the base URL carries the session.
-			GatewayEnv: map[string]string{"CODEX_CONFIG": `{"openai_base_url":"{gateway}/s/{session}/v1"}`},
+			GatewayEnv: agentcfg.Cap("codex").GatewayEnv,
 			Install:    "npm i -g @agentclientprotocol/codex-acp (needs Codex signed in)",
 			Needs:      "codex",
 			// The adapter's session id is the Codex thread id: codex resume <id>.
@@ -190,22 +186,14 @@ func withCan(list []Agent) []Agent {
 	return list
 }
 
-// RegistryID is the id this registry gives a program that agentcfg's
-// catalog knows under another one: Antigravity CLI is "agy" there and
-// "antigravity" here. Everything that lines the two up (detection, the
-// machines' lists) goes through it, so a program is never listed twice.
-func RegistryID(cfgID string) string {
-	switch cfgID {
-	case "agy", "antigravity-cli":
-		return "antigravity"
-	}
-	return cfgID
-}
+// RegistryID is the one id a program goes by (agentcfg.CanonicalID): an
+// older name of it ("agy" for Antigravity CLI) becomes that id, so a
+// program is never listed twice.
+func RegistryID(id string) string { return agentcfg.CanonicalID(id) }
 
-// CanonicalID is the one id an agent goes by wherever it is listed or
-// stored ("antigravity", not agentcfg's "agy"); every place that takes an
-// agent id accepts either name and goes through it.
-func CanonicalID(id string) string { return RegistryID(id) }
+// CanonicalID is RegistryID: every place that takes an agent id accepts
+// any name of the program and goes through it.
+func CanonicalID(id string) string { return agentcfg.CanonicalID(id) }
 
 // catalogModes are the modes of catalog agents whose names the guess gets
 // wrong: Goose's are auto (runs everything), approve and smart_approve, so
@@ -364,7 +352,7 @@ func (a Agent) envMap(session, gateway string, extra map[string]string) map[stri
 	}
 	if gateway != "" {
 		for k, v := range a.GatewayEnv {
-			m[k] = strings.NewReplacer("{gateway}", gateway, "{session}", session).Replace(v)
+			m[k] = strings.NewReplacer("{gateway}", gateway, "{session}", session, "{key}", gatewayKey).Replace(v)
 		}
 	}
 	for k, v := range extra {

@@ -22,13 +22,6 @@ import (
 // found so with Claude Code 2.1.318), and a -c over config.toml, so the
 // overrides below go there.
 
-// ClaudeCloudSwitches send Claude Code's requests to a cloud's endpoint in
-// place of ANTHROPIC_BASE_URL (the list Magpie keeps, agentenv).
-var ClaudeCloudSwitches = []string{
-	"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
-	"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_MANTLE",
-}
-
 // AnthropicBase is Claude Code's own endpoint, what a direct session is
 // put back on when its settings point at Paddock's gateway.
 const AnthropicBase = "https://api.anthropic.com"
@@ -107,7 +100,7 @@ func DirectOverrides(e Env, program, base string) Overrides {
 			o["ANTHROPIC_AUTH_TOKEN"] = ""
 		}
 		for _, k := range claudeModelEnv {
-			if strings.Contains(str(d, "env", k), "/") {
+			if isRef(str(d, "env", k)) {
 				o[k] = ""
 			}
 		}
@@ -223,9 +216,10 @@ func WithSettings(args []string, settings map[string]any) []string {
 // cannot serve. Programs other than Claude Code and Codex name their own
 // models with a slash: theirs stay as they are.
 func OwnModel(program, model string) string {
-	if !TakesPoolModels(program) || !strings.Contains(model, "/") {
+	if !PoolRef(program, model) {
 		return model
 	}
+	program = CanonicalID(program)
 	if id, ok := strings.CutPrefix(model, program+"/"); ok && id != "" && !strings.Contains(id, "/") {
 		return id
 	}

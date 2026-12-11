@@ -168,8 +168,8 @@ type Caps struct {
 // itself and runs the agent's compact command between turns (agentd's
 // autoCompact), so that a native one is never doubled.
 func NativeCompact(program string) bool {
-	switch program {
-	case "claude", "codex", "goose", "antigravity", "agy":
+	switch CanonicalID(program) {
+	case "claude", "codex", "goose", "antigravity":
 		return true
 	}
 	return false
@@ -198,7 +198,7 @@ func CompactCommand(names []string) string {
 // ways. Goose, Antigravity and Copilot are mapped from their documentation
 // only (Unverified): the editor offers their settings with that said.
 func Supports(program, driver string) Caps {
-	switch program {
+	switch CanonicalID(program) {
 	case "claude":
 		// Env vars, the autoCompactEnabled, outputStyle and
 		// disableAllHooks settings, --max-turns, --max-budget-usd,
@@ -215,7 +215,7 @@ func Supports(program, driver string) Caps {
 		return Caps{Compact: "tokens", Dirs: true, Instructions: true, WebSearch: true, NetworkAccess: true, ApprovalsReviewer: true}
 	case "goose":
 		return Caps{Compact: "fraction", CompactToggle: true, MaxTurns: true, Unverified: true}
-	case "antigravity", "agy":
+	case "antigravity":
 		return Caps{Compact: "tokens_or_percent", Unverified: true}
 	case "copilot":
 		return Caps{Efforts: []string{"low", "medium", "high", "xhigh", "max"}, Tools: true, Sandbox: true, MaxAICredits: true, Unverified: true}
@@ -230,6 +230,7 @@ func Supports(program, driver string) Caps {
 // program's own id, which the session keeps only when it is no
 // permission mode of Paddock's).
 func Apply(program, driver, model, mode, effort string, s Settings) Launch {
+	program = CanonicalID(program)
 	l := Launch{Env: map[string]string{}, Options: map[string]any{}}
 	for k, v := range s.Options {
 		l.Options[k] = v
@@ -435,7 +436,7 @@ func Apply(program, driver, model, mode, effort string, s Settings) Launch {
 		}
 		l.Dirs, l.Prompt = dirs, s.Instructions
 		l.Args = append(l.Args, s.Args...)
-	case "antigravity", "agy":
+	case "antigravity":
 		// AGY_CLI_AUTO_COMPACT_OVERRIDE: a token count (700000, 800K,
 		// 0.5M) or a percentage of the window (80%); --mode (accept-edits,
 		// auto, plan) and --effort for the session.
@@ -468,7 +469,7 @@ func Apply(program, driver, model, mode, effort string, s Settings) Launch {
 		// A pool model (provider/model) is Copilot's BYOK model
 		// paddock/provider/model (wireCopilot): by the pool's name alone
 		// it is "not available" (verified with Copilot CLI 1.0.123).
-		if strings.Contains(model, "/") {
+		if isRef(model) {
 			l.Env["COPILOT_MODEL"] = ours + "/" + model
 		} else if own(model) {
 			l.Env["COPILOT_MODEL"] = model
@@ -595,7 +596,7 @@ func cleanList(list []string) []string {
 // PoolModel reports whether model is one of the quota pool's
 // (provider/model, group/NAME) for Claude Code or Codex, whose own models
 // have no slash in their names.
-func PoolModel(model string) bool { return strings.Contains(model, "/") }
+func PoolModel(model string) bool { return isRef(model) }
 
 // ModelRowFor is the agent's own model row, among values, that runs ref,
 // one of Paddock's pool models (provider/model): the row whose value is
@@ -623,13 +624,6 @@ func ModelRowFor(values []string, ref string) (string, bool) {
 	}
 	return found, found != ""
 }
-
-// TakesPoolModels reports whether program can be started on any of the
-// quota pool's models, through either driver: Claude Code and Codex take
-// one at launch (the built-in drivers with session/new, the adapters as
-// above). Any other agent reaches the pool through its own config, wired
-// to one model of it (Use), and names its models itself.
-func TakesPoolModels(program string) bool { return program == "claude" || program == "codex" }
 
 // own reports whether model is one the program can be asked for by name
 // (not one of Paddock's model groups).

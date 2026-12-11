@@ -233,11 +233,17 @@ func PoolModelsFor(w *Workspace, program string, pooled bool) []ModelInfo {
 // modelRow). Codex's adapter runs only its own rows, so there a pool model
 // no row runs hands the conversation to a new session started on it.
 func PoolModelInPlace(a Agent) bool {
-	if a.Direct || a.Only != "" || !agentcfg.TakesPoolModels(a.Program) {
+	if a.Direct || a.Only != "" {
 		return false
 	}
-	return a.Driver == "native" || a.Program == "claude"
+	return agentcfg.SwitchInPlaceBy(a.Program, a.Driver)
 }
+
+// PoolRef reports whether model, asked of program, is one only the quota
+// pool serves (agentcfg.PoolRef: a provider/model or group/NAME asked of
+// a program whose own sign-in knows bare model ids). The pickers and
+// labels ask this, never the look of the model's name.
+func PoolRef(program, model string) bool { return agentcfg.PoolRef(program, model) }
 
 // SameModelRow is the session's own row that is the very model ref, one
 // of the pool's Claude models, names (Claude Code's opus row, "Opus 5.5",

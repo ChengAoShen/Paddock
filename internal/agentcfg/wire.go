@@ -57,7 +57,7 @@ func (w *Wiring) others() []*Wiring {
 	var out []*Wiring
 	seen := map[string]bool{w.Model: true}
 	for _, l := range w.Pool {
-		if l.ID == "" || seen[l.ID] || !strings.Contains(l.ID, "/") {
+		if l.ID == "" || seen[l.ID] || !isRef(l.ID) {
 			continue
 		}
 		seen[l.ID] = true
@@ -198,7 +198,23 @@ func hasPrefix(p, prefix []string) bool {
 }
 
 // dir is the agent's folder under Paddock's config.
-func (e Env) dir(id string) string { return filepath.Join(e.Paddock, "agents", id) }
+// A folder made under an older name of the program ("agy" for
+// Antigravity CLI) is still its folder: the wiring record and backups in
+// it are found, and put back from, where they were written.
+func (e Env) dir(id string) string {
+	d := filepath.Join(e.Paddock, "agents", id)
+	if _, err := os.Stat(d); err == nil {
+		return d
+	}
+	for _, alias := range Cap(id).Aliases {
+		if old := filepath.Join(e.Paddock, "agents", alias); old != d {
+			if _, err := os.Stat(old); err == nil {
+				return old
+			}
+		}
+	}
+	return d
+}
 
 // LoadManifest returns the agent's wiring record, nil when not wired.
 func LoadManifest(e Env, id string) (*Manifest, error) {

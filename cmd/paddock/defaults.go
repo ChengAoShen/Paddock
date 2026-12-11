@@ -61,7 +61,7 @@ func runDefault(cfg *config.Config, _ *slog.Logger, args []string) {
 		}
 	}
 	if has(flags, "direct") {
-		if a.ID != "claude" {
+		if !agentcfg.Cap(a.ID).WireDirect {
 			fatal("--direct is only for Claude Code; every other agent goes through the gateway")
 		}
 		v.Direct, changed = true, true

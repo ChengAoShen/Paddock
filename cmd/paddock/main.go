@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"paddock/internal/agentcfg"
 	"paddock/internal/applog"
 	"paddock/internal/config"
 	"paddock/internal/gateway"
@@ -157,33 +158,20 @@ func serve(cfg *config.Config, log *slog.Logger) {
 }
 
 func env(cfg *config.Config, args []string) {
-	base := "http://" + cfg.Listen
 	if len(args) == 0 {
-		fatal("usage: paddock env claude [MODEL] | codex")
+		fatal("usage: paddock env AGENT [MODEL]")
 	}
-	switch args[0] {
-	case "claude":
-		fmt.Printf("export ANTHROPIC_BASE_URL=%s\n", base)
-		fmt.Println("export ANTHROPIC_AUTH_TOKEN=paddock")
-		if len(args) > 1 {
-			m := args[1]
-			for _, k := range []string{"ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
-				"ANTHROPIC_DEFAULT_HAIKU_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"} {
-				fmt.Printf("export %s=%s\n", k, m)
-			}
-		} else {
-			fmt.Println("# With no model, Claude Code keeps its own sign-in; the gateway passes it through.")
-			fmt.Println("unset ANTHROPIC_AUTH_TOKEN")
-		}
-	case "codex":
-		fmt.Printf(`# Signed in to ChatGPT: keep the sign-in, route through the gateway
-#   codex -c openai_base_url=%[1]s/v1
-# Any other model (e.g. copilot/claude-sonnet-5.5, group/coding):
-#   codex -c model_provider=paddock -c model='"group/coding"' \
-#     -c 'model_providers.paddock={name="paddock",base_url="%[1]s/v1",wire_api="responses",experimental_bearer_token="paddock"}'
-`, base)
-	default:
-		fatal("unknown agent %q", args[0])
+	a := agentArg(args[0])
+	model := ""
+	if len(args) > 1 {
+		model = args[1]
+	}
+	lines, ok := agentcfg.ShellLines(a.ID, gatewayBase(cfg), model)
+	if !ok {
+		fatal("%s reads the gateway from its own config: paddock use %s MODEL", a.Name, a.ID)
+	}
+	for _, l := range lines {
+		fmt.Println(l)
 	}
 }
 

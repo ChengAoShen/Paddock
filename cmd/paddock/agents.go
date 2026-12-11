@@ -17,7 +17,6 @@ import (
 	"text/tabwriter"
 
 	"paddock/internal/agentcfg"
-	"paddock/internal/agentd"
 	"paddock/internal/config"
 )
 
@@ -28,7 +27,7 @@ func init() {
 }
 
 // gatewayKey is the token agents send the gateway (it takes any).
-const gatewayKey = "paddock"
+const gatewayKey = agentcfg.GatewayKey
 
 func gatewayBase(cfg *config.Config) string { return "http://" + cfg.Listen }
 
@@ -64,7 +63,7 @@ func agentArg(name string) *agentcfg.Agent {
 	if a == nil {
 		var ids []string
 		for _, x := range agentcfg.Agents {
-			ids = append(ids, agentd.CanonicalID(x.ID))
+			ids = append(ids, x.ID)
 		}
 		fatal("unknown agent %q (%s)", name, strings.Join(ids, " | "))
 	}
@@ -94,18 +93,21 @@ func runAgents(cfg *config.Config, _ *slog.Logger, args []string) {
 			ACP            []string `json:"acp"`
 			ACPNative      bool     `json:"acp_native"`
 			Files          agentcfg.Files
+			// Capability is the program's row of the one table every
+			// command and the app read (agentcfg.Capabilities).
+			Capability agentcfg.Capability `json:"capability"`
 		}
 		var out []row
 		for _, s := range all {
 			a := s.Agent
-			out = append(out, row{agentd.CanonicalID(a.ID), a.Name, a.Icon, s.Detected, s.State, s.Wired != nil, a.ACP, a.ACPNative, a.Files(e)})
+			out = append(out, row{a.ID, a.Name, a.Icon, s.Detected, s.State, s.Wired != nil, a.ACP, a.ACPNative, a.Files(e), agentcfg.Cap(a.ID)})
 		}
 		b, _ := json.MarshalIndent(out, "", "  ")
 		fmt.Println(string(b))
 		return
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "AGENT\tNAME\tVERSION\tROUTE\tMODEL\tACP")
+	fmt.Fprintln(tw, "AGENT\tNAME\tVERSION\tROUTE\tMODEL\tACP\tGATEWAY\tPOOL MODELS")
 	for _, s := range all {
 		ver := "-"
 		if s.Detected.Installed {
@@ -131,7 +133,15 @@ func runAgents(cfg *config.Config, _ *slog.Logger, args []string) {
 		if model == "" {
 			model = "-"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", agentd.CanonicalID(s.Agent.ID), s.Agent.Name, ver, route, model, acp)
+		c := agentcfg.Cap(s.Agent.ID)
+		via, pool := c.Via, "own, one wired"
+		if via == "" {
+			via, pool = "-", "own"
+		}
+		if c.PoolModels {
+			pool = "any"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.Agent.ID, s.Agent.Name, ver, route, model, acp, via, pool)
 	}
 	tw.Flush()
 }
@@ -201,7 +211,7 @@ func runUse(cfg *config.Config, _ *slog.Logger, args []string) {
 	a := agentArg(pos[0])
 	dry := has(flags, "dry-run")
 	t := agentcfg.Target{Model: pos[1], Gateway: !has(flags, "direct"), Base: gatewayBase(cfg), Key: gatewayKey}
-	if a.ID != "claude" {
+	if !agentcfg.Cap(a.ID).WireDirect {
 		t.Gateway = true
 	}
 	if t.Gateway {

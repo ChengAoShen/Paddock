@@ -17,11 +17,6 @@ import (
 // `paddock env` carries the gateway's variables) and the program's own
 // config (agentcfg.DirectOverrides, PoolOverrides).
 
-// gatewayVars are the inherited variables that can point a program at
-// Paddock's gateway.
-var gatewayVars = []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_CUSTOM_HEADERS",
-	"OPENAI_BASE_URL", "CODEX_CONFIG", "PADDOCK_CODEX_BASE_URL"}
-
 // routeUnset names the inherited variables (environ, KEY=value) a session
 // must not see: for a direct one (gateway "") those pointing at the
 // gateway at base; for a pool one of Claude Code the switches that send
@@ -53,7 +48,7 @@ func routeUnset(environ []string, base, gateway, agent string, set map[string]st
 					add(k)
 				}
 			default:
-				for _, g := range gatewayVars {
+				for _, g := range agentcfg.GatewayVars() {
 					if k == g && ours(v) {
 						add(k)
 					}
@@ -61,11 +56,9 @@ func routeUnset(environ []string, base, gateway, agent string, set map[string]st
 			}
 			continue
 		}
-		if agent == "claude" {
-			for _, c := range agentcfg.ClaudeCloudSwitches {
-				if k == c {
-					add(k)
-				}
+		for _, c := range agentcfg.Cap(agent).PoolStrip {
+			if k == c {
+				add(k)
 			}
 		}
 	}

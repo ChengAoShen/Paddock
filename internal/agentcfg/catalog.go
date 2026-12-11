@@ -252,26 +252,7 @@ var Agents = []*Agent{
 
 // Find returns the agent with that id (or a common alias).
 func Find(id string) *Agent {
-	switch id {
-	case "claude-code", "cc":
-		id = "claude"
-	case "gemini-cli":
-		id = "gemini"
-	case "qwen-code":
-		id = "qwen"
-	case "kimi-code", "kimi-cli":
-		id = "kimi"
-	case "copilot-cli", "gh-copilot":
-		id = "copilot"
-	case "factory", "factory-droid":
-		id = "droid"
-	case "antigravity", "antigravity-cli":
-		id = "agy"
-	case "deepseek", "deepseek-harness":
-		id = "dsh"
-	case "minimax", "minimax-code":
-		id = "mcode"
-	}
+	id = namedID(id)
 	for _, a := range Agents {
 		if a.ID == id {
 			return a

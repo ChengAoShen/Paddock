@@ -21,17 +21,6 @@ import (
 //	GET  /v1/agents/{id}/setup               -> AgentSetup
 //	POST /v1/agents/{id}/setup {"mode": "pool"|"direct", "model": "group/coding"} -> AgentSetup
 
-// switchKinds are the agents whose own subscriptions the gateway can
-// switch between (agentcfg.Default.Switch), by the kind of its provider.
-var switchKinds = map[string]string{"claude": "claude", "codex": "codex"}
-
-// poolRef: model is one only the quota pool serves (provider/model,
-// group/NAME) for agent id, one whose own sign-in knows bare model ids
-// (Claude Code, Codex; other agents name their own models with a slash).
-func poolRef(id, model string) bool {
-	return switchKinds[id] != "" && strings.Contains(model, "/")
-}
-
 // Follow makes req, a session made from another one (a fork, handoff,
 // split, continue, a team's worker), reach its models the way that one
 // does: through the pool (gateway without only), on its own vendor's
@@ -45,10 +34,10 @@ func (req *CreateRequest) Follow(gateway bool, only string) {
 		return
 	}
 	switch {
-	case gateway && only == "", poolRef(req.Agent, req.Model):
+	case gateway && only == "", agentcfg.PoolRef(req.Agent, req.Model):
 		req.Pool = true
-	case only != "" && switchKinds[req.Agent] != "":
-		req.Only = switchKinds[req.Agent]
+	case only != "" && agentcfg.SwitchKind(req.Agent) != "":
+		req.Only = agentcfg.SwitchKind(req.Agent)
 	default:
 		req.Direct = true
 	}
@@ -75,7 +64,7 @@ func gatewayFor(base string, meta Meta) string {
 }
 
 // gatewayKey is the token agents send the gateway.
-const gatewayKey = "paddock"
+const gatewayKey = agentcfg.GatewayKey
 
 // AgentSetup is how an agent is set up.
 type AgentSetup struct {
@@ -99,10 +88,6 @@ type AgentSetup struct {
 	Changes []string `json:"changes,omitempty"` // what the last setup changed
 }
 
-// launchWired agents get the gateway from Paddock when it starts them:
-// their config files need no change.
-var launchWired = map[string]bool{"claude": true, "codex": true}
-
 // unwired refuses a session of agent a through the pool (pool) when a
 // reaches its models only through its own config and that config is not
 // wired to the gateway: the program would run on the provider its config
@@ -111,11 +96,11 @@ var launchWired = map[string]bool{"claude": true, "codex": true}
 // purpose, an agent the launch wires (Claude Code, Codex, an agent with
 // GatewayEnv) and one Paddock knows no wiring for go on.
 func (m *Manager) unwired(a Agent, pool bool) error {
-	if !pool || launchWired[a.ID] || len(a.GatewayEnv) > 0 {
+	if !pool || agentcfg.LaunchWired(a.ID) || len(a.GatewayEnv) > 0 {
 		return nil
 	}
-	c := agentcfg.Find(catalogID(a.ID))
-	if c == nil || launchWired[RegistryID(c.ID)] || !c.Wireable() || agentcfg.StatusOf(m.defaultsEnv(), c, m.opts.Gateway).State.Gateway {
+	c := agentcfg.Find(a.ID)
+	if c == nil || agentcfg.LaunchWired(c.ID) || !c.Wireable() || agentcfg.StatusOf(m.defaultsEnv(), c, m.opts.Gateway).State.Gateway {
 		return nil
 	}
 	return badRequest(fmt.Errorf("%s is not wired to the quota pool yet: wire it on the Agent programs page, or choose its own sign-in", a.Name))
@@ -128,12 +113,12 @@ func (m *Manager) Setup(id string) (AgentSetup, error) {
 		return AgentSetup{}, err
 	}
 	v := d[id]
-	s := AgentSetup{Agent: id, Mode: "pool", Model: v.Model, Switchable: switchKinds[id] != ""}
+	s := AgentSetup{Agent: id, Mode: "pool", Model: v.Model, Switchable: agentcfg.SwitchKind(id) != ""}
 	if v.Direct {
 		s.Mode = "direct"
 		s.Switch = v.Switch
 	}
-	if a := agentcfg.Find(catalogID(id)); a != nil && !launchWired[id] {
+	if a := agentcfg.Find(id); a != nil && !agentcfg.LaunchWired(id) {
 		st := agentcfg.StatusOf(m.defaultsEnv(), a, m.opts.Gateway)
 		s.Wireable = a.Wireable()
 		s.Wired = st.Wired != nil
@@ -165,11 +150,11 @@ func (m *Manager) SetUpSwitch(id, mode, model string, sw *bool) (AgentSetup, err
 	}
 	v.Direct = mode == "direct"
 	if sw != nil {
-		v.Switch = *sw && switchKinds[id] != ""
+		v.Switch = *sw && agentcfg.SwitchKind(id) != ""
 	}
 	if !v.Direct {
 		v.Switch = false
-	} else if poolRef(id, v.Model) {
+	} else if agentcfg.PoolRef(id, v.Model) {
 		// Left from the pool: the agent's own sign-in cannot run it.
 		v.Model = agentcfg.OwnModel(id, v.Model)
 	}
@@ -177,7 +162,7 @@ func (m *Manager) SetUpSwitch(id, mode, model string, sw *bool) (AgentSetup, err
 		return AgentSetup{}, err
 	}
 	var changes []agentcfg.Change
-	if a := agentcfg.Find(catalogID(id)); a != nil && !launchWired[id] && a.Wireable() {
+	if a := agentcfg.Find(id); a != nil && !agentcfg.LaunchWired(id) && a.Wireable() {
 		e := m.defaultsEnv()
 		if mode == "pool" {
 			if v.Model == "" {

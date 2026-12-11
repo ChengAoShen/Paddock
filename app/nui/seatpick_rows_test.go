@@ -1,6 +1,7 @@
 package nui
 
 import (
+	"strings"
 	"testing"
 
 	"paddock/app/client"
@@ -61,5 +62,23 @@ func TestSeatMenuOneRowPerModel(t *testing.T) {
 	w := &client.Workspace{Programs: []client.Program{{ID: "codex", Name: "Codex"}}}
 	if got := seatFreshHint(w, "codex", "claude"); got != "New Codex conversation takes over" {
 		t.Errorf("hint %q", got)
+	}
+}
+
+// A hand-off says three things: who has the conversation, how much of it
+// went along, and where the earlier session went.
+func TestSeatHandoffSaid(t *testing.T) {
+	from := client.Agent{ID: "s1", Program: "claude", Model: "opus"}
+	same := SeatHandoffSaid(nil, from, SeatChange{Action: SeatHandoff, Program: "claude", Model: "codex/gpt-6-luna", How: "full"})
+	for _, want := range []string{"claude, model gpt-6-luna", "the whole conversation went along", "earlier session is stopped and kept under the new one"} {
+		if !strings.Contains(same, want) {
+			t.Errorf("same program: no %q in %q", want, same)
+		}
+	}
+	other := SeatHandoffSaid(nil, from, SeatChange{Action: SeatHandoff, Program: "codex", How: "history"})
+	for _, want := range []string{"Handed to codex:", "transcript went along as context", "earlier session is stopped"} {
+		if !strings.Contains(other, want) {
+			t.Errorf("another program: no %q in %q", want, other)
+		}
 	}
 }

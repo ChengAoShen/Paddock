@@ -49,7 +49,7 @@ func wireClaude(w *Wiring) error {
 	if err != nil {
 		return err
 	}
-	ref := strings.Contains(w.Model, "/")
+	ref := isRef(w.Model)
 	dropModels := func() error {
 		for _, k := range claudeModelEnv {
 			if err := d.Delete("env", k); err != nil {
