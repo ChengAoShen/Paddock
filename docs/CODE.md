@@ -32,8 +32,8 @@
 - **网关里针对某个程序的代码**（`internal/gateway`）：Claude 登录的直通（`passthrough.go`）和运行模式状态（`claude_mode.go`）；Codex 的网页搜索路由（`search.go`）和它"额度用完"的报错写法（`allowance.go`：`usage_limit_reached`、`x-codex-promo-message`）；Gemini CLI 的接口（`gemini.go`）；各 Agent 自己的会话请求头（`request.go`），以及难度打分要跳过的杂务提示和附加内容（`difficulty.go`）。
 - **agentcfg 里点名程序的共用表**：`settings.go`（`TakesPoolModels` 和各程序的设置）、`route.go`（Claude Code 或 Codex 的对话怎么固定走额度池或走它自己的登录）、`wirings.go`。
 - **界面里按程序分的表**：`app/nui/pages/newtask/members.go`（各程序的模式和推理强度）；`mcpbus.OwnWeb`（哪些程序自己搜网页）。
-- **页面级的全局变量**，跨帧保存状态，而不是放在页面或 App 上：`pages/board/timeline.go`（`tlFold`）、`board/secretary.go`（`secState`）、`board/toolbar.go`（`layoutOpen`）、`board/prefs.go`（`prefsOf`）、`board/approvals/approvals.go`（`leaving`、`cards`、`queueSel`、`phoneAll`）、`board/graph`（`last`、`widths`）、`newtask/newtask.go`（`presetSeq`）。
-- **界面直接引用的几个服务包**：`app/nui/versions.go`（`relver`）、`pages/settings/network.go`（`netproxy`）、`pages/newtask/advisor.go`（`agentcfg`）、`pages/browser/browser.go`（`browser`、`config`）。`app/*.go` 负责在本机托管 Hub，引用服务包是有意的。
+- **页面级的全局变量**，跨帧保存状态，而不是放在页面或 App 上：随 0.0.15–0.0.17 界面整理逐步收进页面 `State` 结构体。
+- **`internal/` 与 `app/nui` 分层守卫**：`app/nui/layers_test.go` 锁死界面层不直接引用 `paddock/internal/*`；`internal/layers_test.go` 锁死五层架构中下层不逆向引用上层。`app/*.go` 负责在本机托管 Hub，引用服务包是有意的。
 
 ## 测试
 
