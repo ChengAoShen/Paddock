@@ -11,6 +11,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/pages/quotas"
 )
 
 // The flow: who asks → what they asked for → the model that answered →
@@ -177,6 +178,9 @@ func flowView(c *ui.Context, p *nui.Page, w *client.Workspace, fs *flowState) {
 				ui.Text(c, nui.T("Where requests go")).FontWeight(600).TextColor(k.Text)
 				ui.Text(c, flowSummary(&g)).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine()
 			})
+			if p.Phone {
+				return
+			}
 			// which quota the accounts show: the 5-hour window is the one
 			// that runs out first most days, the week the one that lasts
 			if fs.quota == "" {
@@ -201,10 +205,23 @@ func flowView(c *ui.Context, p *nui.Page, w *client.Workspace, fs *flowState) {
 			}
 		})
 		if p.Phone {
-			phoneFlow(c, p, w, &g, fs)
 			return
 		}
 		desktopFlow(c, p, w, &g, fs)
+		for _, account := range w.Accounts {
+			if account.ID != fs.tapped || fs.tapped == "" {
+				continue
+			}
+			nui.Card(c).MinWidth(0).Width(320).MaxWidth(320).AlignSelf(ui.End).MarginTop(12).Padding(8).Gap(6).Children(func() {
+				ui.Row(c).Justify(ui.End).Children(func() {
+					if nui.IconBtn(c, "xmark", nui.T("Close"), 14).Clicked() || c.Shortcut(0, ui.KeyEscape) {
+						fs.tapped = ""
+					}
+				})
+				quotas.AccountCard(c, p, w, account)
+			})
+			break
+		}
 	})
 }
 
@@ -333,7 +350,7 @@ func flowStage(c *ui.Context, p *nui.Page, w *client.Workspace, g *client.FlowGr
 		for _, col := range g.Cols {
 			for _, n := range col {
 				pl := at[n.ID]
-				e := flowNode(c.Key(fmt.Sprint("n", n.ID)), p, pl, fs.quota, hovered(n.ID) || litNode == "" && litLink < 0 || near[n.ID])
+				e := flowNode(c.Key(fmt.Sprint("n", n.ID)), p, pl, fs, hovered(n.ID) || litNode == "" && litLink < 0 || near[n.ID])
 				if e.Hovered() {
 					fs.hover = "n:" + n.ID
 				} else if fs.hover == "n:"+n.ID {
@@ -379,7 +396,7 @@ func nodeLabel(n client.FlowNode) string {
 	return label
 }
 
-func flowNode(c *ui.Context, p *nui.Page, pl *placed, quota string, lit bool) ui.Element {
+func flowNode(c *ui.Context, p *nui.Page, pl *placed, fs *flowState, lit bool) ui.Element {
 	k := nui.Tok(c)
 	n := pl.n
 	b := ui.ButtonBase(c).Absolute().Left(pl.x).Top(pl.y).Size(pl.w, pl.h).Padding(10, 10, 6, 10).Radius(10).
@@ -389,13 +406,13 @@ func flowNode(c *ui.Context, p *nui.Page, pl *placed, quota string, lit bool) ui
 		b.BorderColor(k.AccentLine)
 	}
 	resting := n.Account != nil && client.Resting(n.Account, time.Now())
-	if n.Faint && !resting {
+	if n.Faint && n.Account == nil && !resting {
 		b.BorderStyle(ui.BorderDashed).BorderColor(k.Dash).Background(k.SheetBG.Alpha(.6))
 	}
 	if resting {
-		b.BorderStyle(ui.BorderDashed).Opacity(.6)
+		b.BorderStyle(ui.BorderDashed)
 	}
-	if !lit {
+	if !lit && n.Account == nil {
 		b.Opacity(.45)
 	}
 	if b.Clicked() {
@@ -403,7 +420,11 @@ func flowNode(c *ui.Context, p *nui.Page, pl *placed, quota string, lit bool) ui
 		case n.Session != "":
 			p.Go("/session/" + n.Session)
 		case n.Account != nil:
-			p.Go("/quotas?account=" + n.Account.ID)
+			if fs.tapped == n.Account.ID {
+				fs.tapped = ""
+			} else {
+				fs.tapped = n.Account.ID
+			}
 		}
 	}
 	b.Children(func() {
@@ -427,7 +448,7 @@ func flowNode(c *ui.Context, p *nui.Page, pl *placed, quota string, lit bool) ui
 			})
 			switch {
 			case n.Account != nil:
-				quotaLine(c, n.Account, quota, pl.w < 185)
+				quotaLine(c, n.Account, fs.quota, pl.w < 185)
 			case n.Automatic:
 				ui.Text(c, nui.T("Automatic")).FontSize(nui.FS2xs).FontWeight(600).TextColor(k.AccentInk).SingleLine()
 			case n.Sub != "" && n.Col == client.ColAsk:
@@ -635,83 +656,6 @@ func translateReasons(rs []string) string {
 
 // phoneFlow is the flow as stacked sections with bars: who asks, what
 // they asked for, the accounts. Tap a row for its numbers.
-func phoneFlow(c *ui.Context, p *nui.Page, w *client.Workspace, g *client.FlowGraph, fs *flowState) {
-	k := nui.Tok(c)
-	total := max(g.Requests, 1)
-	ui.Column(c).Gap(14).Margin(12, 0, 0, 0).Children(func() {
-		for _, col := range []int{client.ColAsk, client.ColRoute, client.ColAccount} {
-			nodes := g.Cols[col]
-			if len(nodes) == 0 {
-				continue
-			}
-			ui.Column(c.Key(fmt.Sprint("sec", col))).Gap(6).Children(func() {
-				ui.Text(c, nui.T(colNames[col])).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text3)
-				for _, n := range nodes {
-					open := fs.tapped == n.ID
-					row := ui.ButtonBase(c.Key(fmt.Sprint("p", n.ID))).Padding(6, 0).Gap(4).Justify(ui.Start).AlignItems(ui.Stretch).Label(n.Label)
-					if row.Clicked() {
-						if open {
-							fs.tapped = ""
-						} else {
-							fs.tapped = n.ID
-						}
-					}
-					if n.Account != nil && client.Resting(n.Account, time.Now()) {
-						row.Opacity(.6)
-					}
-					row.Children(func() {
-						ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-							ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-								switch {
-								case n.Group != "":
-									nui.Icon(c, "arrow.triangle.branch", 14).TextColor(k.Text2)
-								case n.Icon != "":
-									nui.Logo(c, n.Icon, "", 14)
-								}
-								label := nodeLabel(n)
-								ui.Text(c, label).FontSize(nui.FSSm).FontWeight(550).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
-								if n.Automatic {
-									ui.Text(c, nui.T("Automatic")).FontSize(nui.FS2xs).FontWeight(600).TextColor(k.AccentInk)
-								} else if n.Col == client.ColAsk && n.Sub != "" {
-									ui.Text(c, n.Sub).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine().Shrink(2).MinWidth(0)
-								}
-								ui.Box(c).Grow(1)
-								if n.Requests > 0 {
-									ui.Text(c, fmt.Sprint(n.Requests)).FontSize(nui.FSXs).TextColor(k.Text3)
-								}
-							})
-							if n.Account != nil {
-								quotaLine(c, n.Account, fs.quota, false)
-							} else if !g.Configured {
-								nui.FillBar(c, float32(n.Requests)/float32(total), vendorCol(k, flowIcon(g, n)), 4)
-							}
-						})
-					})
-					if open {
-						ui.Column(c.Key(fmt.Sprint("o", n.ID))).Padding(4, 0, 8, 20).Gap(4).Children(func() {
-							if !g.Configured {
-								numbers(c, n.Requests, n.Tokens, n.CostUSD)
-							}
-							if n.Refused > 0 {
-								ui.Text(c, nui.T("Passed {0} on to another account", n.Refused)).FontSize(nui.FSSm).TextColor(k.RedFG)
-							}
-							lastDecisions(c, client.Decisions(w, n.ID, 3))
-							ui.Row(c).Gap(8).Children(func() {
-								if n.Session != "" && nui.Btn(c, nui.T("Open"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-									p.Go("/session/" + n.Session)
-								}
-								if n.Account != nil && nui.Btn(c, nui.T("Subscriptions"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-									p.Go("/quotas?account=" + n.Account.ID)
-								}
-							})
-						})
-					}
-				}
-			})
-		}
-	})
-}
-
 // flowIcon is the vendor most of a node's requests went to.
 func flowIcon(g *client.FlowGraph, n client.FlowNode) string {
 	best, icon := 0, n.Icon

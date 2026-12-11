@@ -97,7 +97,7 @@ func addBusy(a *nui.App) bool {
 // sheetShown: router shows the add sheet. A sign-in waits only while it
 // does: left by other navigation (⌘K, the sidebar, Back), it is canceled.
 func sheetShown(r *ui.Router) bool {
-	return r != nil && r.Path() == "/quotas" && r.Query("add") != ""
+	return r != nil && (r.Path() == "/quotas" || r.Path() == "/routing") && r.Query("add") != ""
 }
 
 func resetAdd(a *nui.App) {
@@ -174,7 +174,7 @@ func addDialog(c *ui.Context, p *nui.Page, live bool) {
 	if was && !open {
 		cancelSignIn(p.App, si) // one being started is let go when it answers
 		resetAdd(p.App)
-		p.Replace("/quotas")
+		p.Replace(p.Route.Path())
 	}
 }
 
@@ -539,7 +539,7 @@ func closeAdd(a *nui.App) {
 	r := pageStateOf(a).addForm.router
 	resetAdd(a)
 	if sheetShown(r) {
-		r.Replace("/quotas")
+		r.Replace(r.Path())
 	}
 }
 
@@ -647,7 +647,7 @@ func showAdded(p *nui.Page, w *client.Workspace) {
 		mine := pageStateOf(p.App).added.provider != "" && a.Provider == pageStateOf(p.App).added.provider || pageStateOf(p.App).added.kind != "" && a.Kind == pageStateOf(p.App).added.kind
 		if mine && (!pageStateOf(p.App).added.before[a.ID] || pageStateOf(p.App).added.user != "" && a.Label == pageStateOf(p.App).added.user) {
 			pageStateOf(p.App).added.until = time.Time{}
-			p.Replace("/quotas?account=" + a.ID)
+			p.Replace(p.Route.Path() + "?account=" + a.ID)
 			return
 		}
 	}

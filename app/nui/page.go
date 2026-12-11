@@ -176,7 +176,7 @@ func splitPath(path string) (head, rest string) {
 // pageTitles are the top bar's names of the pages (frame.tsx pageTitles),
 // for heads with no page registered yet too.
 var pageTitles = map[string]string{
-	"board": "Team board", "sessions": "Conversations", "quotas": "Subscriptions", "routing": "Routing & groups",
+	"board": "Team board", "sessions": "Conversations", "quotas": "Quotas & Routing", "routing": "Quotas & Routing",
 	"deliverables": "Deliverables", "agents": "Agent programs", "library": "Extensions", "devices": "Devices", "settings": "Settings",
 	"new": "Start agents in a project", "terminal": "Terminal", "onboarding": "Welcome", "session": "Conversation", "me": "Me",
 }
@@ -203,7 +203,7 @@ func (a *App) buildPage(c *ui.Context, r *ui.Route, router *ui.Router, phone boo
 
 // phoneTitles are the names a phone's bar gives the pages its tabs open
 // on, the tabs' own.
-var phoneTitles = map[string]string{"board": "Board", "quotas": "Subscriptions", "new": "New team"}
+var phoneTitles = map[string]string{"board": "Board", "quotas": "Quotas & Routing", "new": "New team"}
 
 // buildPageBar is buildPage that collects the page's buttons for the
 // system's navigation bar in bar, where the bar shows (bar is not nil).

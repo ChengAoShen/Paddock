@@ -22,11 +22,11 @@ import (
 // strategies are the strategies in order, with what each really does
 // (pool.OrderFor), English.
 var strategies = [][3]string{
-	{"smart", "Smart", "Uses the quota that renews soonest first, so none expires unused"},
-	{"order", "In order", "The first that works, in your order"},
+	{"smart", "Smart quota savings", "Uses the quota that renews soonest first, so none expires unused"},
+	{"order", "Strict order", "The first that works, in your order"},
 	{"rotate", "Round robin", "Takes turns, one request each"},
-	{"usage", "Least used first", "The least used account goes first"},
-	{"pace", "Pace quotas", "Spreads use so no quota runs out before it renews"},
+
+	{"pace", "Steady quota usage", "Spreads use so no quota runs out before it renews"},
 }
 
 var nameRule = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
@@ -39,15 +39,17 @@ var automaticTiers = client.Tiers{Light: "group/fast", Standard: "group/balanced
 // editor is the group editor's state: a new group, an edit, or an
 // automatic group's pins.
 type editor struct {
-	mode     string // "new", "edit", "pin"
-	id       string
-	name     string
-	kind     string // "members" or "tiers"
-	members  []string
-	strategy string
-	fallback string
-	tiers    client.Tiers
-	pin      string
+	mode                     string // "new", "edit", "pin"
+	id                       string
+	name                     string
+	kind                     string // "members" or "tiers"
+	members                  []string
+	strategy                 string
+	allowScarce, crossVendor bool
+	harness                  string
+	fallback                 string
+	tiers                    client.Tiers
+	pin                      string
 }
 
 func newEditor() *editor {
@@ -55,7 +57,7 @@ func newEditor() *editor {
 }
 
 func editorFor(g client.Group, mode string) *editor {
-	e := &editor{mode: mode, id: g.ID, name: g.ID, kind: "members", members: slices.Clone(g.Models), strategy: g.Strategy, fallback: g.Fallback}
+	e := &editor{mode: mode, id: g.ID, name: g.ID, kind: "members", members: slices.Clone(g.Models), strategy: g.Strategy, fallback: g.Fallback, allowScarce: g.AllowScarce, crossVendor: g.CrossVendor}
 	if e.strategy == "" {
 		e.strategy = "smart"
 	}
@@ -151,7 +153,7 @@ func groupCard(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, g cli
 				if g.Tiers == nil {
 					s := strategyName[g.Strategy]
 					if s == "" {
-						s = "Smart"
+						s = "Smart quota savings"
 					}
 					name = nui.T(s)
 				}
@@ -419,7 +421,7 @@ func (e *editor) check(w *client.Workspace) string {
 
 // group is the group the editor makes.
 func (e *editor) group(g0 *client.Group) client.Group {
-	g := client.Group{ID: strings.TrimSpace(e.name)}
+	g := client.Group{ID: strings.TrimSpace(e.name), AllowScarce: e.allowScarce, CrossVendor: e.crossVendor}
 	if e.mode != "new" {
 		g.ID = e.id
 	}
@@ -509,6 +511,9 @@ func groupEditor(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 				membersEditor(c, e, opts)
 				ui.Column(c).Gap(4).Children(func() {
 					ui.Text(c, nui.T("Which account goes first")).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
+					if e.strategy == "usage" {
+						nui.Faint(c, nui.T("Least used first"))
+					}
 					for _, s := range strategies {
 						on := e.strategy == s[0]
 						r := ui.ButtonBase(c.Key(fmt.Sprint("s", s[0]))).Padding(5, 8).Gap(8).Radius(8).Justify(ui.Start).AlignItems(ui.Center).Label(nui.T(s[1]))
@@ -532,6 +537,11 @@ func groupEditor(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 				})
 			}
 		}
+		nui.CheckBox(c, &e.allowScarce, nui.T("Allow scarce top-tier models"))
+		nui.CheckBox(c, &e.crossVendor, nui.T("Disable harness affinity"))
+		if e.id != "" {
+			groupPreview(c, p, e)
+		}
 		msg := ""
 		if e.mode != "new" || e.name != "" {
 			msg = e.check(w)
@@ -545,7 +555,11 @@ func groupEditor(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 				g := e.group(&g0)
 				create := e.mode == "new"
 				reset := e.mode == "pin" && g.Tiers == nil && g.Models[0] == ""
-				if e.mode == "pin" && g.Tiers != nil && *g.Tiers == automaticTiers {
+				if reset && (g.AllowScarce || g.CrossVendor) {
+					g.Models = nil
+					reset = false
+				}
+				if e.mode == "pin" && g.Tiers != nil && *g.Tiers == automaticTiers && !g.AllowScarce && !g.CrossVendor {
 					reset = true
 				}
 				p.App.Do(func(ctx context.Context, s client.Source) error {
@@ -603,4 +617,31 @@ func membersEditor(c *ui.Context, e *editor, opts []client.ModelInfo) {
 			e.members = append(e.members, "")
 		}
 	})
+}
+
+func groupPreview(c *ui.Context, p *nui.Page, e *editor) {
+	if e.harness == "" {
+		e.harness = "codex"
+	}
+	nui.SectLabel(c, nui.T("Current first-hop preview"))
+	nui.Seg(c, &e.harness, nui.Opts("codex", "Codex", "claude", "Claude", "antigravity", "Antigravity"))
+	ref, harness := "group/"+e.id, e.harness
+	preview := nui.Load(p.App, "routing-preview:"+ref+":"+harness, func(ctx context.Context, s client.Source) (*client.TryResult, error) {
+		api, ok := s.(client.QuotaRoutingAPI)
+		if !ok {
+			return nil, client.ErrUnsupported
+		}
+		return api.TryRouteForHarness(ctx, ref, harness, "tools")
+	})
+	switch {
+	case !preview.Ready:
+		nui.Loading(c)
+	case preview.Err != nil:
+		nui.Faint(c, nui.ErrText(preview.Err))
+	case preview.Value != nil && len(preview.Value.Seats) > 0:
+		seat := preview.Value.Seats[0]
+		nui.Faint(c, seat.Model+" · "+seat.Account)
+	default:
+		nui.Faint(c, nui.T("No eligible routing account"))
+	}
 }

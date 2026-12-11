@@ -76,9 +76,11 @@ func TestRoutingFlowDesktop(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if got := a.Router.Path() + "?" + a.Router.Query("account"); !strings.HasPrefix(got, "/quotas?kimi/code") {
+	if got := a.Router.Path(); got != "/routing" {
 		t.Errorf("clicked an account: %s", got)
 	}
+	routingHas(t, tt, "Close")
+
 }
 
 func TestRoutingFlowWindowsAndEmpty(t *testing.T) {
@@ -96,12 +98,10 @@ func TestRoutingFlowWindowsAndEmpty(t *testing.T) {
 
 func TestRoutingFlowPhone(t *testing.T) {
 	_, _, tt := routingApp(t, true)
-	routingHas(t, tt, "Where requests go", "Who asks", "Asked for", "Account", "Backend")
-	if err := tt.Click("Backend"); err != nil {
-		t.Fatal(err)
+	routingHas(t, tt, "Quotas & Routing", "ChatGPT Pro", "Add subscription", "Where requests go")
+	if tt.HasText("Who asks") {
+		t.Error("phone flow should be a summary")
 	}
-	settle(tt)
-	routingHas(t, tt, "Last decisions", "Open")
 }
 
 func TestRoutingAutomaticGroupsCustomiseReset(t *testing.T) {
@@ -264,7 +264,7 @@ func TestRoutingNoAccounts(t *testing.T) {
 		src.Mock.RemoveProvider(context.Background(), a)
 	}
 	settle(tt)
-	routingHas(t, tt, "Add a subscription and requests are routed to it automatically.", "Subscriptions")
+	routingHas(t, tt, "Add a subscription and requests are routed to it automatically.", "Add subscription")
 	if tt.HasText("Where requests go") {
 		t.Error("a flow with no accounts")
 	}

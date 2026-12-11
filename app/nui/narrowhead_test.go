@@ -29,7 +29,7 @@ func TestNarrowHeadTitleOneLine(t *testing.T) {
 		}
 		var title ui.Rect
 		for _, e := range tt.AccessAll() {
-			if e.Name == "订阅" && e.Role == ui.RoleText && e.Bounds.Y > nui.BarH && (title.H == 0 || e.Bounds.H > title.H) {
+			if e.Name == "额度与路由" && e.Role == ui.RoleText && e.Bounds.Y > nui.BarH && (title.H == 0 || e.Bounds.H > title.H) {
 				title = e.Bounds
 			}
 		}

@@ -30,7 +30,7 @@ func TestQuotasPage(t *testing.T) {
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	tt.Frame()
-	for _, s := range []string{"Subscriptions", "Accounts", "Available", "Tokens today", "ChatGPT Pro", "Claude Max", "Type"} {
+	for _, s := range []string{"Quotas & Routing", "Accounts", "Available", "Tokens today", "ChatGPT Pro", "Claude Max", "Type"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}

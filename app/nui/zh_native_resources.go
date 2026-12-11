@@ -5,6 +5,17 @@ import "regexp"
 // Chinese translations: Agent programs, subscriptions, pool, routing, extensions, browser and privacy.
 func init() {
 	for en, zh := range map[string]string{
+		"Quotas & Routing":             "额度与路由",
+		"Cost tier · {0}":              "成本层级 · {0}",
+		"Weekly quota protected":       "周额度保护已启用",
+		"Off-peak discount":            "闲时折扣",
+		"Allow scarce top-tier models": "允许稀缺顶级模型",
+		"Disable harness affinity":     "关闭程序亲和",
+		"Current first-hop preview":    "当前首跳落点预览",
+		"No eligible routing account":  "没有可用的路由账户",
+		"Smart quota savings":          "智能省额度",
+		"Steady quota usage":           "均匀续航",
+		"Strict order":                 "严格顺序",
 		// agentlimits
 		"Wired to the pool; use it from its own app, not as a session here": "已接入额度池；请在它自己的应用里用，这里不能开对话",
 		"Needs {0}":                             "需要 {0}",

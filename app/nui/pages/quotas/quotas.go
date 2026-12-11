@@ -115,13 +115,29 @@ const highlightFor = 1800 * time.Millisecond
 
 func resting(a client.Account) bool { return !a.RestUntil.IsZero() && a.RestUntil.After(time.Now()) }
 
-func view(c *ui.Context, p *nui.Page) {
+func view(c *ui.Context, p *nui.Page) { accounts(c, p, false) }
+
+// Accounts renders the subscription controls and cards on the routing page.
+func Accounts(c *ui.Context, p *nui.Page) { accounts(c, p, true) }
+
+// AccountCard renders an account with its existing management actions.
+func AccountCard(c *ui.Context, p *nui.Page, w *client.Workspace, a client.Account) {
+	for _, login := range ownShown(w) {
+		if ownAccount([]client.Account{a}, login) != nil {
+			accountCard(c, p, a, &login, canManage(w), false, false)
+			return
+		}
+	}
+	accountCard(c, p, a, nil, canManage(w), false, false)
+}
+
+func accounts(c *ui.Context, p *nui.Page, embedded bool) {
 	k := nui.Tok(c)
 	root := ui.Column(c).Gap(16)
 	if p.Phone {
 		root.Gap(12)
 	}
-	st := ui.Local(root, "quotas", func() state { return state{filter: "all"} })
+	st := nui.StateOf(p.App, "pages.quotas.accounts", func() *state { return &state{filter: "all"} })
 	w := p.Workspace()
 	root.Children(func() {
 		if w == nil {
@@ -147,7 +163,7 @@ func view(c *ui.Context, p *nui.Page) {
 			toks += a.TokensIn + a.TokensOut
 		}
 		stats := func(pay bool) {
-			nui.Glass(c, ui.Row(c).Radius(nui.RCard).Padding(10, 16).Gap(24).Shrink(0)).Children(func() {
+			nui.Glass(c, ui.Row(c).Radius(nui.RCard).Padding(10, 16).Gap(12).Wrap().Shrink(0)).Children(func() {
 				stat(c, fmt.Sprint(len(w.Accounts)), nui.T("Accounts"), ui.Color{})
 				stat(c, fmt.Sprint(len(w.Accounts)-rest), nui.T("Available"), ui.Color{})
 				var col ui.Color
@@ -245,11 +261,15 @@ func view(c *ui.Context, p *nui.Page) {
 			// where it shows one (not of the system's bar: see the Board).
 			// The sheet shows over the page: it is no page of the stack to go
 			// back from.
-			add := func() { p.Replace("/quotas?add=1") }
+			add := func() { p.Replace(p.Route.Path() + "?add=1") }
 			{
 				ui.Row(c).Gap(8).Children(func() {
 					nui.LeadChip(c, p)
-					nui.PhoneTitle(c, p, nui.T("Subscriptions"))
+					title := "Subscriptions"
+					if embedded {
+						title = "Quotas & Routing"
+					}
+					nui.PhoneTitle(c, p, nui.T(title))
 					ui.Spacer(c)
 					if nui.IconBtn(c, "sync", nui.T("Refresh"), 16).Size(30, 30).Disabled(st.reading).Clicked() && !st.reading {
 						refreshNow(p, st)
@@ -275,8 +295,15 @@ func view(c *ui.Context, p *nui.Page) {
 		// The page's head, as every page's, with the figures at its end
 		// (taller than the title and its line: the page's gap is room
 		// enough under them).
-		nui.PageHeadBy(c, nui.T("Subscriptions"), func() { ui.Column(c).Children(whose) }, func() { stats(true) }).
-			Shrink(0).MarginBottom(0).Tooltip(nui.T("All your subscriptions and keys in one pool. When one runs out, the next takes over."))
+		if embedded {
+			ui.Row(c).Wrap().Gap(8).Children(func() {
+				ui.Column(c).Grow(1).Children(whose)
+				stats(true)
+			})
+		} else {
+			nui.PageHeadBy(c, nui.T("Subscriptions"), func() { ui.Column(c).Children(whose) }, func() { stats(true) }).
+				Shrink(0).MarginBottom(0).Tooltip(nui.T("All your subscriptions and keys in one pool. When one runs out, the next takes over."))
+		}
 		if full {
 			showAdded(p, w)
 		}
@@ -292,7 +319,7 @@ func view(c *ui.Context, p *nui.Page) {
 			ui.Spacer(c)
 			refreshBtn(c, p, st)
 			if full && nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnMd).Shrink(0).Clicked() {
-				p.Go("/quotas?add=1")
+				p.Go(p.Route.Path() + "?add=1")
 			}
 		})
 		var notes []string
@@ -457,6 +484,7 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 			ui.Text(c, on).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().
 				Tooltip(sessionsTip(p.Workspace(), a.Sessions))
 		}
+		accountTier(c, a)
 		ui.Column(c).Gap(6).Children(func() {
 			for i, q := range a.Windows {
 				windowLine(c.Key(i), q, a, color, rest)
@@ -528,6 +556,25 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 
 // shape orders the cards: two windows or more, one window, a balance or
 // none, then the local ones. A resting account keeps its place.
+func accountTier(c *ui.Context, a client.Account) {
+	if a.CostTier != "" {
+		label := a.TierLabel
+		if label == "" {
+			label = a.CostTier
+		}
+		nui.Faint(c, nui.T("Cost tier · {0}", label)).Tooltip(a.TierReason)
+	}
+	if a.TierReason != "" {
+		nui.Faint(c, a.TierReason)
+	}
+	if a.LongWindowProtected {
+		nui.Pill(c, nui.T("Weekly quota protected"), nui.ToneWarn)
+	}
+	if a.OffPeak {
+		nui.Pill(c, nui.T("Off-peak discount"), nui.ToneOK)
+	}
+}
+
 func shape(a client.Account) int {
 	switch {
 	case a.Category == "local":
@@ -706,7 +753,6 @@ var strategies = [][2]string{
 	{"", "Smart: the one that resets soonest first"},
 	{"order", "In order: the next only when one runs out"},
 	{"rotate", "Take turns"},
-	{"usage", "Least used first"},
 	{"pace", "Even pace: each lasts until it renews"},
 }
 
@@ -764,7 +810,7 @@ func orderRow(c *ui.Context, p *nui.Page, w *client.Workspace) {
 				if v == "smart" {
 					v = ""
 				}
-				dd := nui.Dropdown(c.Key("order:"+pr.id), &v, opts, nui.DropdownOpts{Label: pr.label, Small: true, Width: orderW})
+				dd := nui.Dropdown(c.Key("order:"+pr.id), &v, opts, nui.DropdownOpts{Label: pr.label, Placeholder: nui.T("Least used first"), Small: true, Width: orderW})
 				dd.MaxWidth(orderW).Justify(ui.Start).Tooltip(nui.T("{0}: {1} accounts take turns", pr.label, pr.n))
 				if dd.Changed() {
 					id := pr.id
@@ -854,7 +900,7 @@ func signInAgain(p *nui.Page) {
 	f := &pageStateOf(p.App).addForm
 	resetAdd(p.App)
 	f.app, f.vendor, f.way = p.App, "claude", "signin"
-	p.Go("/quotas?add=1")
+	p.Go(p.Route.Path() + "?add=1")
 }
 
 // usageNote is a card's line on its usage when the windows alone do not

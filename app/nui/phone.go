@@ -12,7 +12,7 @@ import (
 
 // phoneRoots are the pages a tab opens on, or reaches without a back bar
 // (main.tsx phoneRoots).
-var phoneRoots = map[string]bool{"board": true, "sessions": true, "quotas": true, "me": true, "session": true,
+var phoneRoots = map[string]bool{"board": true, "sessions": true, "quotas": true, "routing": true, "me": true, "session": true,
 	"onboarding": true, "new": true, "deliverables": true}
 
 // PhoneMaxWidth is the widest a phone page's column grows: on an iPad's

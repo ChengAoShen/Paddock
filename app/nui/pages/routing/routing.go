@@ -12,14 +12,17 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/pages/quotas"
 )
 
 func init() {
-	nui.Register(nui.PageDef{Head: "routing", Title: "Routing & groups", MaxWidth: 100000, View: view})
+	for _, head := range []string{"routing", "quotas"} {
+		nui.Register(nui.PageDef{Head: head, Title: "Quotas & Routing", MaxWidth: 100000, PhoneLeadRow: true, View: view})
+	}
 }
 
 // strategyName are the strategies' names, English.
-var strategyName = map[string]string{"": "Smart", "smart": "Smart", "order": "In order", "rotate": "Round robin", "usage": "Least used first", "pace": "Pace quotas"}
+var strategyName = map[string]string{"": "Smart quota savings", "smart": "Smart quota savings", "order": "Strict order", "rotate": "Round robin", "usage": "Least used first", "pace": "Steady quota usage"}
 
 // tiers are the difficulty tiers, in order, with their names.
 var tiers = [][2]string{{"light", "Light tier"}, {"standard", "Standard tier"}, {"heavy", "Heavy tier"}}
@@ -50,7 +53,7 @@ func tierRef(t *client.Tiers, k string) *string {
 func view(c *ui.Context, p *nui.Page) {
 	k := nui.Tok(c)
 	root := ui.Column(c)
-	st := ui.Local(root, "routing", func() state { return state{} })
+	st := nui.StateOf(p.App, "pages.routing", func() *state { return &state{} })
 	w := p.Workspace()
 	root.Children(func() {
 		more := func() {
@@ -58,13 +61,8 @@ func view(c *ui.Context, p *nui.Page) {
 				moreMenu(c, p, w, &st.im)
 			}
 		}
-		if p.Phone {
-			ui.Row(c).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Grow(1).Children(func() { nui.PhoneTitle(c, p, nui.T("Routing & groups")) })
-				more()
-			})
-		} else {
-			head := nui.PageHead(c, nui.T("Routing & groups"), nui.T("One name for several models; the right one is picked for you"), more)
+		if !p.Phone {
+			head := nui.PageHead(c, nui.T("Quotas & Routing"), nui.T("One name for several models; the right one is picked for you"), more)
 			if w != nil && canEdit(w) {
 				if fill := portMenu(c, p, &st.im); fill != nil {
 					head.PopoverMenu(fill, nui.ContextLook(c)) // right-click: the ⋯ menu
@@ -74,6 +72,12 @@ func view(c *ui.Context, p *nui.Page) {
 		if w == nil {
 			nui.Loading(c)
 			return
+		}
+		if p.Phone || p.Query("account") != "" || p.Head == "quotas" {
+			quotas.Accounts(c, p)
+			if p.Phone {
+				more()
+			}
 		}
 		edit := canEdit(w)
 		switch {
@@ -89,8 +93,8 @@ func view(c *ui.Context, p *nui.Page) {
 			nui.Card(c).Padding(14, 16).Margin(0, 0, 22, 0).Children(func() {
 				ui.Row(c).Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, nui.T("Add a subscription and requests are routed to it automatically.")).TextColor(k.Text).Grow(1).Basis(240)
-					if nui.Btn(c, nui.T("Subscriptions"), "", nui.BtnPrimary, nui.BtnSm).Clicked() {
-						p.Go("/quotas")
+					if edit && nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
+						p.Go(p.Route.Path() + "?add=1")
 					}
 				})
 			})
@@ -98,6 +102,9 @@ func view(c *ui.Context, p *nui.Page) {
 			flowView(c, p, w, &st.flow)
 		}
 		groupsSection(c, p, w, st, edit)
+		if !p.Phone && p.Query("account") == "" && p.Head != "quotas" {
+			quotas.Accounts(c, p)
+		}
 		// The log.
 		nui.SectLabel(c, nui.T("Recent requests")).Margin(4, 0, 8, 0)
 		if len(w.RouteLog) == 0 {

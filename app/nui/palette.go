@@ -38,8 +38,8 @@ type paletteItem struct {
 
 // palettePages are the pages the palette goes to, with their icons.
 var palettePages = []struct{ head, icon string }{
-	{"board", "board"}, {"sessions", "bubble"}, {"deliverables", "photo.on.rectangle"}, {"quotas", "chart"},
-	{"routing", "routes"}, {"agents", "cpu"}, {"devices", "device"}, {"library", "books.vertical"}, {"settings", "gearshape"},
+	{"board", "board"}, {"sessions", "bubble"}, {"deliverables", "photo.on.rectangle"}, {"routing", "chart"},
+	{"agents", "cpu"}, {"devices", "device"}, {"library", "books.vertical"}, {"settings", "gearshape"},
 }
 
 // paletteScope reads a scope typed before the query: '@' the agents, '#'

@@ -53,8 +53,7 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 					Count(c, sessions)
 				}, inbox)
 				a.navItem(c, k, rail, head, "/rules", "bolt", T("Rules"), nil, 0)
-				a.navItem(c, k, rail, head, "/quotas", "chart", T("Subscriptions"), nil, 0)
-				a.navItem(c, k, rail, head, "/routing", "routes", T("Routing & groups"), nil, 0)
+				a.navItem(c, k, rail, head, "/routing", "routes", T("Quotas & Routing"), nil, 0)
 				a.navItem(c, k, rail, head, "/deliverables", "photo.on.rectangle", T("Deliverables"), nil, 0)
 				a.navItem(c, k, rail, head, "/agents", "cpu", T("Agent programs"), nil, 0)
 				a.navItem(c, k, rail, head, "/library", "books.vertical", T("Extensions"), nil, 0)
@@ -144,7 +143,7 @@ func navSectionScroll(c *ui.Context) ui.Element {
 // label, and what follows (a badge, a count). On the rail only the icon
 // shows, with the badge over its corner.
 func (a *App) navItem(c *ui.Context, k *Tokens, rail bool, head, path, icon, label string, trail func(), railBadge int) ui.Element {
-	on := head == strings.TrimPrefix(path, "/")
+	on := head == strings.TrimPrefix(path, "/") || head == "quotas" && path == "/routing"
 	b := ui.ButtonBase(c).Height(34).Padding(0, 10).Gap(10).Radius(RItem).Justify(ui.Start).Label(label)
 	if rail {
 		b.Padding(0).Justify(ui.Center).Tooltip(label)
