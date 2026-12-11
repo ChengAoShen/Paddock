@@ -47,6 +47,7 @@ import (
 //	POST /v1/tasks/{id}/accept · /accept/undo   the person accepts a finished task (accept.go)
 //	POST /v1/bus/call                      the `paddock` MCP server's tool calls (session token)
 func (h *Hub) Routes(mux *http.ServeMux) {
+	h.shareRoutes(mux)
 	h.checkoutRoutes(mux)
 	h.recordRoutes(mux) // records.go: /v1/conversations
 	h.sec.routes(mux)

@@ -2,6 +2,9 @@ import type { Env } from "./env";
 import { OFFER_ID, PIN } from "./rendezvous";
 import { TokenError, isHubId, verifyToken, type Role } from "./token";
 
+import { shareRoute } from "./share";
+
+export { Share } from "./share";
 export { Room } from "./room";
 export { Rendezvous } from "./rendezvous";
 
@@ -37,6 +40,8 @@ export default {
     if (url.pathname === "/" || url.pathname === "/healthz") {
       return new Response("paddock relay\n", { headers: { "content-type": "text/plain" } });
     }
+    const share = await shareRoute(req, env, url);
+    if (share) return share;
     const admin = ADMIN.exec(url.pathname);
     if (admin) {
       const want = env.ADMIN_TOKEN ?? "";

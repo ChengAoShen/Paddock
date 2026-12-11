@@ -1,7 +1,10 @@
 import type { Room } from "./room";
 import type { Rendezvous } from "./rendezvous";
 
+import type { Share } from "./share";
+
 export interface Env {
+  SHARES?: DurableObjectNamespace<Share>;
   ROOMS: DurableObjectNamespace<Room>;
   RENDEZVOUS: DurableObjectNamespace<Rendezvous>;
   CONNECT_LIMITER?: { limit(o: { key: string }): Promise<{ success: boolean }> };

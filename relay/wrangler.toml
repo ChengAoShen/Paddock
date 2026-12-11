@@ -25,6 +25,10 @@ class_name = "Room"
 name = "RENDEZVOUS"
 class_name = "Rendezvous"
 
+[[durable_objects.bindings]]
+name = "SHARES"
+class_name = "Share"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
@@ -32,6 +36,10 @@ new_sqlite_classes = ["Room"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["Rendezvous"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Share"]
 
 # Limits connection attempts per client IP before any Durable Object is
 # touched. Pick any integer namespace_id unique within your account.
