@@ -2,6 +2,10 @@
 
 只写还没做的。Paddock 是什么、怎么工作，见 [CONCEPTS.md](CONCEPTS.md) 和它链接的各页。旧版的总体规划留在 [archive/PLAN-旧版.md](archive/PLAN-旧版.md)。先后顺序由 owner 定。
 
+## 总览、日程与按时交付（草案，未批准）
+
+见 [PLAN-总览与日程.md](PLAN-总览与日程.md)：总览首页、日程事件与排期器、额度与路由合并、规则入口、代码拆分和版本节奏。
+
 ## 发版
 
 - **v0.1.0** 是宣传用的版本，需要 iOS App 已在 App Store 上架。
