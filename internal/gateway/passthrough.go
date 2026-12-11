@@ -39,7 +39,7 @@ func (g *Gateway) passthrough(w http.ResponseWriter, r *http.Request, raw []byte
 	}
 	for k, vs := range r.Header {
 		switch strings.ToLower(k) {
-		case "host", "content-length", "accept-encoding", "connection", "x-paddock-session":
+		case "host", "content-length", "accept-encoding", "connection", "x-paddock-session", "x-paddock-agent":
 			continue
 		}
 		req.Header[k] = vs

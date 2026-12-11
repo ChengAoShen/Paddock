@@ -28,13 +28,15 @@ type attemptErr struct {
 
 // seat is one account of one target: the unit routing orders.
 type seat struct {
-	t    Target
-	a    *providers.Account
-	ti   int // index of t among the targets
-	load int // the other conversations on the account now (plan)
+	t       Target
+	a       *providers.Account
+	ti      int              // index of t among the targets
+	load    int              // the other conversations on the account now (plan)
+	billing pool.BillingInfo // provider billing metadata for cost-tier ordering
 }
 
-func (s seat) PoolState() *pool.State { return &s.a.State }
+func (s seat) PoolState() *pool.State    { return &s.a.State }
+func (s seat) Billing() pool.BillingInfo { return s.billing }
 
 // at names seat s as where the entry's request went.
 func (e *RouteEntry) at(s seat) {
@@ -64,6 +66,18 @@ type routePlan struct {
 	soonest time.Time
 }
 
+// isRoutine reports whether a request is light or routine work that should
+// route around long-window-protected accounts (>= 85% weekly used).
+func (g *Gateway) isRoutine(in *inbound) bool {
+	if in.background || in.tier == TierLight || in.tier == TierStandard {
+		return true
+	}
+	if id, ok := strings.CutPrefix(g.unalias(in.routeAs()), "group/"); ok && (id == FastGroup || id == BalancedGroup) {
+		return true
+	}
+	return false
+}
+
 // plan orders targets' seats for in (routing.go's steps 1–4); turn is
 // rotate's.
 func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
@@ -76,6 +90,7 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 	}
 	on := g.load.active(pool.Now().Add(-activeFor))
 	for i, t := range targets {
+		bill := g.billingOf(t.Provider)
 		for _, a := range t.Provider.Accounts() {
 			later(a.State.RestUntil())
 			if spent, until := a.State.Spent(t.Model); spent {
@@ -87,24 +102,35 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 			if slices.Contains(ss, in.logSession()) {
 				n--
 			}
-			seats = append(seats, seat{t: t, a: a, ti: i, load: n})
+			seats = append(seats, seat{t: t, a: a, ti: i, load: n, billing: bill})
 		}
 	}
-	p.ordered = pool.OrderFor(g.orderFor(in.routeAs(), targets), seats, pool.Now(), turn, targets[0].Model)
+	p.ordered = pool.OrderWithOptions(g.orderFor(in.routeAs(), targets), seats, pool.Now(), turn, pool.OrderOptions{
+		Model:          targets[0].Model,
+		LightOrRoutine: g.isRoutine(in),
+	})
 	p.ranked = g.ranked(in.routeAs())
-	p.rank = rankOf(targets)
+	if id, ok := strings.CutPrefix(g.unalias(in.routeAs()), "group/"); ok && id == BalancedGroup && p.ranked {
+		pinned := 0
+		if gr, ok := g.configured(BalancedGroup); ok && gr.Auto {
+			pinned = len(gr.Models)
+		}
+		p.rank = bandRankOf(targets, pinned)
+	} else {
+		p.rank = rankOf(targets)
+	}
 	if p.ranked {
 		p.ordered = rankSeats(p.ordered, p.rank)
 	}
 	p.ordered = fallbackLast(p.ordered, targets)
-	if in.stick != "" {
-		was := p.ordered
+	if g.shouldApplyAffinity(in) {
+		p.ordered = prioritizeHarness(p.ordered, in.harness)
+	}
+	// Prompt Cache Invariant: once a conversation lands on (provider, model,
+	// account), stickiness ALWAYS beats ranking and strategy ordering, yielding
+	// only to resting, spent, or >= 98% exhaustion.
+	if in.stick != "" && !in.background {
 		p.ordered, p.stuck = g.sticky.first(in.stick, p.ordered)
-		// An automatic group's ranking wins over stickiness: a session
-		// is not kept on a weaker model than the strongest available.
-		if p.stuck && p.ranked && len(was) > 0 && p.rank[p.ordered[0].ti] != p.rank[was[0].ti] {
-			p.ordered, p.stuck = was, false
-		}
 	}
 	return p
 }

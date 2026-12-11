@@ -22,17 +22,18 @@ import (
 
 // WHEN kinds.
 const (
-	WhenSchedule = "schedule" // a cron expression in a time zone
-	WhenGit      = "git"      // new commits on a branch (a commit here, a push received, a fetch)
-	WhenGitHub   = "github"   // a pull request opened / CI failed on GitHub (Events)
-	WhenFiles    = "files"    // files changed
-	WhenWebhook  = "webhook"  // POST /v1/hooks/{id} with the rule's token
-	WhenWatch    = "watch"    // a watched PR / CI / deploy changed (Source), until it ends
-	WhenDone     = "done"     // a place finished its work
+	WhenSchedule  = "schedule"            // a cron expression in a time zone
+	WhenGit       = "git"                 // new commits on a branch (a commit here, a push received, a fetch)
+	WhenGitHub    = "github"              // a pull request opened / CI failed on GitHub (Events)
+	WhenFiles     = "files"               // files changed
+	WhenWebhook   = "webhook"             // POST /v1/hooks/{id} with the rule's token
+	WhenWatch     = "watch"               // a watched PR / CI / deploy changed (Source), until it ends
+	WhenDone      = "done"                // a place finished its work
+	WhenIdleQuota = "idle_expiring_quota" // a periodic subscription has expiring unused quota
 )
 
 // WhenKinds lists the WHEN kinds.
-var WhenKinds = []string{WhenSchedule, WhenGit, WhenGitHub, WhenFiles, WhenWebhook, WhenWatch, WhenDone}
+var WhenKinds = []string{WhenSchedule, WhenGit, WhenGitHub, WhenFiles, WhenWebhook, WhenWatch, WhenDone, WhenIdleQuota}
 
 // GitHub events of a github rule.
 const (
@@ -104,6 +105,13 @@ type When struct {
 
 	// done: the place (a session) whose finished work fires the rule.
 	Place string `json:"place,omitempty"`
+
+	// idle_expiring_quota: optional provider filter and thresholds for
+	// opportunistic work when a periodic subscription nears reset with
+	// substantial quota remaining.
+	Provider     string  `json:"provider,omitempty"`
+	MinRemaining float64 `json:"min_remaining,omitempty"` // default 35 (%)
+	MaxHours     float64 `json:"max_hours,omitempty"`     // default 4 (hours)
 
 	// Overlap: "skip" (default) starts no run while the rule's last run
 	// is still going (a watch tries the event again on its next check);
@@ -247,6 +255,20 @@ func (r *Rule) validate() error {
 		if w.Place == r.Where.Place && !(r.What.Do == DoReview && !r.reviewBy().Self) {
 			return errors.New("a place's finished work cannot go back to the same place")
 		}
+	case WhenIdleQuota:
+		if w.MinRemaining <= 0 {
+			w.MinRemaining = 35
+		}
+		if w.MinRemaining > 100 {
+			return errors.New("idle_expiring_quota: min_remaining must be <= 100")
+		}
+		if w.MaxHours <= 0 {
+			w.MaxHours = 4
+		}
+		if w.Interval.D() == 0 {
+			w.Interval = Duration(5 * time.Minute)
+		}
+		w.Interval = Duration(max(w.Interval.D(), 30*time.Second))
 	case "":
 		return fmt.Errorf("say when the rule starts (%s)", strings.Join(WhenKinds, ", "))
 	default:
@@ -312,6 +334,11 @@ func (w When) describe() string {
 		return "deploy"
 	case WhenDone:
 		return "place done"
+	case WhenIdleQuota:
+		if w.Provider != "" {
+			return "expiring quota (" + w.Provider + ")"
+		}
+		return "expiring quota"
 	}
 	return w.Kind
 }

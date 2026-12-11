@@ -56,7 +56,9 @@ import (
 
 // ---- strategies ----
 
-func validStrategy(s string) bool { return s == "" || slices.Contains(pool.Strategies, s) }
+func validStrategy(s string) bool {
+	return s == "" || s == "auto" || slices.Contains(pool.Strategies, s)
+}
 
 // strategyFor is how the accounts for a model are ordered: the group's
 // strategy for a group (through aliases), the provider's for one of its
@@ -65,13 +67,13 @@ func (g *Gateway) strategyFor(model string) string {
 	model = g.unalias(model)
 	if id, ok := strings.CutPrefix(model, "group/"); ok {
 		if gr, _ := g.group(id); gr.Strategy != "" {
-			return gr.Strategy
+			return pool.NormalizeStrategy(gr.Strategy)
 		}
 		return pool.Smart
 	}
 	if pid, _, ok := strings.Cut(model, "/"); ok {
 		if s := g.providerStrategy(pid); s != "" {
-			return s
+			return pool.NormalizeStrategy(s)
 		}
 	}
 	return pool.Smart
@@ -95,7 +97,7 @@ func (g *Gateway) orderFor(model string, targets []Target) string {
 		}
 	}
 	if ps := g.providerStrategy(pid); ps != "" {
-		return ps
+		return pool.NormalizeStrategy(ps)
 	}
 	return s
 }
@@ -127,6 +129,7 @@ const stickTTL = time.Hour
 
 type stick struct {
 	provider, model, account string
+	tier, via                string
 	at                       time.Time
 }
 
@@ -169,16 +172,17 @@ func (in *inbound) agentSession() string {
 	return ""
 }
 
-// stickKey names the conversation: the model asked for and the agent's
-// session id, else a hash of how the conversation began (system prompt
-// and first message), which every later turn repeats.
+// stickKey names the conversation: the model asked for and the session id
+// (Paddock's or the agent's), else a hash of how the conversation began
+// (system prompt and first message), which every later turn repeats.
 func (g *Gateway) stickKey(in *inbound) string {
 	if !g.cfg.StickyOn() {
 		return ""
 	}
-	if in.session != "" {
-		// Paddock's session too: two conversations that loaded one agent
-		// session (a handoff) are each their own.
+	if in.session != "" || in.paddock != "" {
+		// Include both Paddock's session id and the agent's own id so two
+		// conversations that loaded one agent session (a handoff) stay apart,
+		// and a Paddock session keeps its sticky key even across compaction.
 		return in.model + "|" + in.paddock + "|" + in.session
 	}
 	if len(in.hub.Messages) == 0 {
@@ -189,9 +193,11 @@ func (g *Gateway) stickKey(in *inbound) string {
 	h.Write([]byte{0})
 	first, _ := json.Marshal(stripCache(in.hub.Messages[0]))
 	h.Write(first)
-	// Paddock's session here too: two sessions that began alike (one
-	// prompt given to several) are not one conversation.
-	return in.model + "|" + in.paddock + "|h:" + hex.EncodeToString(h.Sum(nil)[:12])
+	scope := in.paddock
+	if scope == "" && strings.HasPrefix(in.model, "group/") {
+		scope = in.harness
+	}
+	return in.model + "|" + scope + "|h:" + hex.EncodeToString(h.Sum(nil)[:12])
 }
 
 // stripCache drops cache marks, which agents move from turn to turn.
@@ -234,12 +240,27 @@ func (s *stickies) first(key string, seats []seat) ([]seat, bool) {
 	return seats, false
 }
 
-// set remembers who answered key.
-func (s *stickies) set(key string, t Target, a *providers.Account) {
+// get returns the live sticky entry for key if it has not expired.
+func (s *stickies) get(key string) (stick, bool) {
+	if key == "" {
+		return stick{}, false
+	}
+	s.mu.Lock()
+	st, ok := s.m[key]
+	s.mu.Unlock()
+	if !ok || pool.Now().Sub(st.at) > stickTTL {
+		return stick{}, false
+	}
+	return st, true
+}
+
+// set remembers who answered key (and for tiered groups, which tier/via it
+// landed on so subsequent turns stay pinned for prompt cache preservation).
+func (s *stickies) set(key string, t Target, a *providers.Account, tier, via string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := pool.Now()
-	s.m[key] = stick{t.Provider.ID(), t.Model, a.ID, now}
+	s.m[key] = stick{provider: t.Provider.ID(), model: t.Model, account: a.ID, tier: tier, via: via, at: now}
 	if len(s.m) > 4096 {
 		for k, v := range s.m {
 			if now.Sub(v.at) > stickTTL {

@@ -65,10 +65,13 @@ func TestConcurrentConversationsSpread(t *testing.T) {
 			if len(convAcct) != 20 || len(onAcct) != 3 {
 				t.Fatalf("%d conversations on %d accounts: %v", len(convAcct), len(onAcct), onAcct)
 			}
-			for a, cs := range onAcct {
-				if len(cs) > 2*pool.LoadStep {
-					t.Errorf("%s holds %d of 20 conversations", a, len(cs))
-				}
+			minN, maxN := 20, 0
+			for _, cs := range onAcct {
+				minN = min(minN, len(cs))
+				maxN = max(maxN, len(cs))
+			}
+			if maxN-minN > pool.LoadStep {
+				t.Errorf("uneven spread across accounts (min=%d max=%d, LoadStep=%d): %v", minN, maxN, pool.LoadStep, onAcct)
 			}
 		})
 	}

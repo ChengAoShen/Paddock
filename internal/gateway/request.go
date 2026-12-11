@@ -29,8 +29,14 @@ type inbound struct {
 	// /s/<id>/ path prefix for agents that send no header), what the
 	// app knows a session by; session is the agent's own conversation id.
 	paddock string
-	stick   string          // session stickiness key, "" when off
-	used    translate.Usage // what the answer used, once served
+	// harness is the calling agent's native family (claude, codex, gemini,
+	// grok, or "") used by Harness Affinity.
+	harness string
+	// background marks stateless housekeeping requests (titles, summaries,
+	// compaction, background models) that split off without touching stickiness.
+	background bool
+	stick      string          // session stickiness key, "" when off
+	used       translate.Usage // what the answer used, once served
 	// via is what the request is routed as when it differs from model: a
 	// difficulty-routed group's chosen tier ref.
 	via                      string
@@ -123,6 +129,7 @@ func (g *Gateway) parse(f providers.Format, r *http.Request, raw []byte) (*inbou
 		return nil, err
 	}
 	in.model, in.stream = in.hub.Model, in.hub.Stream
+	in.harness = detectHarness(r, f)
 	sessionFrom(r, in)
 	intentFrom(r, in)
 	return in, nil
@@ -147,8 +154,15 @@ func (g *Gateway) serve(f providers.Format) http.HandlerFunc {
 // dispatch routes a parsed request, passing Claude sign-ins through when
 // no provider serves the model.
 func (g *Gateway) dispatch(w http.ResponseWriter, r *http.Request, in *inbound) {
+	in.background = isBackgroundRequest(in.hub, in.model, in.compact)
+	if !in.background {
+		in.stick = g.stickKey(in)
+	}
 	g.pickTier(r.Context(), in)
 	targets := g.Resolve(r.Context(), in.routeAs())
+	if g.shouldFilterScarce(in) {
+		targets = filterScarceTargets(targets)
+	}
 	if len(targets) == 0 {
 		if in.format == providers.Anthropic && hasAnthropicCredential(r) {
 			start := time.Now()
@@ -174,7 +188,6 @@ func (g *Gateway) dispatch(w http.ResponseWriter, r *http.Request, in *inbound) 
 		writeError(w, in.format, http.StatusNotFound, "not_found_error", g.unservedText(r.Context(), in.routeAs()))
 		return
 	}
-	in.stick = g.stickKey(in)
 	g.route(w, r, in, targets)
 }
 

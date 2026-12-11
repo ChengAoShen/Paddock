@@ -47,7 +47,11 @@ func startWorkflows(cfg *config.Config, log *slog.Logger, m *agentd.Manager, h *
 	if h == nil {
 		return func() {}
 	}
-	e, err := workflow.Install(m, h, workflow.Options{Home: config.Home(), Log: log})
+	e, err := workflow.Install(m, h, workflow.Options{
+		Home:       config.Home(),
+		Log:        log,
+		IdleQuotas: workflow.GatewayIdleQuotas("http://" + cfg.Listen),
+	})
 	if err != nil {
 		log.Warn("workflow engine unavailable", "err", err)
 		return func() {}

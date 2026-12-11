@@ -57,7 +57,7 @@ func (g *Gateway) gemini(w http.ResponseWriter, r *http.Request) {
 		writeError(w, providers.Gemini, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
 	}
-	in := &inbound{format: providers.Gemini, raw: raw, hub: hub, model: model, stream: stream}
+	in := &inbound{format: providers.Gemini, raw: raw, hub: hub, model: model, stream: stream, harness: detectHarness(r, providers.Gemini)}
 	if stream && r.URL.Query().Get("alt") != "sse" {
 		in.stream, in.geminiArray = false, true
 	}

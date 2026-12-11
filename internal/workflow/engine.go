@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"paddock/internal/netproxy"
+	"paddock/internal/pool"
 	"paddock/internal/store"
 )
 
@@ -152,6 +153,9 @@ type Options struct {
 	GitHub   GitHub
 	Projects ProjectResolver
 	Sink     ApprovalSink
+	// IdleQuotas supplies live expiring periodic subscription quotas from the
+	// gateway for idle_expiring_quota rules and future planners.
+	IdleQuotas func(context.Context) []pool.ExpiringQuota
 	// MaxTimer caps the scheduler's timer, so a wall-clock jump (the
 	// machine slept: monotonic timers stop with it) is noticed within it.
 	// Default 15m.

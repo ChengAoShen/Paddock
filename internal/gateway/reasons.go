@@ -38,9 +38,10 @@ const (
 	SigLongCode        = "long_code"
 	SigImages          = "images"
 	SigNoTools         = "no_tools"
-	SigTurns           = "turns"       // messages
-	SigHeavyWords      = "heavy_words" // the words
-	SigLightWord       = "light_word"  // the word
+	SigTurns           = "turns"          // messages
+	SigHeavyWords      = "heavy_words"    // the words
+	SigLightWord       = "light_word"     // the word
+	SigStickySession   = "sticky_session" // locked to turn-1 model for prompt cache
 	SigNone            = "no_signal"
 )
 
@@ -77,6 +78,8 @@ func signalText(c Code) string {
 		return `"` + strings.Join(c.Args, `", "`) + `"`
 	case SigLightWord:
 		return `"` + a + `"`
+	case SigStickySession:
+		return "session sticky (prompt cache)"
 	case SigNone:
 		return "no strong signal"
 	}

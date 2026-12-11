@@ -271,19 +271,87 @@ func (g *Gateway) tieredGroup(model string) (config.Group, bool) {
 	return gr, ok && gr.Tiers != nil
 }
 
+// isBackgroundRequest reports whether the request is an agent's stateless
+// housekeeping task (title, topic check, summary, compaction, or explicit
+// background model). Such requests route to the light tier without reading
+// or overwriting the main conversation's sticky prompt-cache seat.
+func isBackgroundRequest(m translate.MsgRequest, model string, compact bool) bool {
+	if compact {
+		return true
+	}
+	lowModel := strings.ToLower(model)
+	if strings.Contains(lowModel, "haiku") || strings.Contains(lowModel, "-nano") || strings.Contains(lowModel, "flash-lite") {
+		return true
+	}
+	turn := latestUserText(m)
+	sys := strings.ToLower(m.System.Text())
+	lowTurn := strings.ToLower(turn)
+	for _, mark := range backgroundMarks {
+		if strings.Contains(sys, mark) || strings.Contains(lowTurn, mark) {
+			return true
+		}
+	}
+	return false
+}
+
+// stickySeatAvailable checks whether st's (provider, model, account) is
+// still present in targets and healthy (not resting, not spent, < 98% used).
+func (g *Gateway) stickySeatAvailable(targets []Target, st stick) bool {
+	now := pool.Now()
+	for _, t := range targets {
+		if t.Provider.ID() != st.provider || t.Model != st.model {
+			continue
+		}
+		for _, a := range t.Provider.Accounts() {
+			if a.ID != st.account {
+				continue
+			}
+			if a.State.Resting(now) {
+				return false
+			}
+			if spent, _ := a.State.Spent(t.Model); spent {
+				return false
+			}
+			if used, _ := a.State.UsedFor(t.Model); used >= 98 && !a.State.OnOverflowCredits(t.Model, now) {
+				return false
+			}
+			return true
+		}
+	}
+	return false
+}
+
 // pickTier scores a request for a difficulty-routed group and points it
-// at the tier's ref; other requests are left alone. A tier that serves
-// nothing now (a customised tier naming a group that has become empty),
-// or whose every account is resting or used up, gives way to the first
-// of tierChoices that has room, and the request's route row says so
-// (tierFallback); when none does, the request goes on as the tier's own
-// ref and fails or waits there, with that said too.
+// at the tier's ref; other requests are left alone.
+//
+// Prompt Cache Invariant:
+//   - Stateless background/housekeeping requests route to TierLight without
+//     touching the session's sticky seat.
+//   - Normal conversation turns with an active, healthy sticky seat keep
+//     that turn-1 tier/model/account locked instead of re-classifying and
+//     flipping models mid-session.
 func (g *Gateway) pickTier(ctx context.Context, in *inbound) {
 	gr, ok := g.tieredGroup(in.model)
 	if !ok {
 		return
 	}
+	if !in.background && in.stick != "" {
+		if st, ok := g.sticky.get(in.stick); ok && st.via != "" {
+			prevTargets := g.Resolve(ctx, st.via)
+			if g.stickySeatAvailable(prevTargets, st) {
+				in.via = st.via
+				in.tier = st.tier
+				in.tierGroup = gr.ID
+				in.tierCodes = []Code{code(SigStickySession)}
+				in.tierWhy = signalsText(in.tierCodes)
+				return
+			}
+		}
+	}
 	d := classify(in.hub, in.raw, in.model, gr.Tiers.HeavyTokens)
+	if in.compact && d.Tier != TierLight {
+		d = tierOf(TierLight, 0, []Code{code(SigBackground, "compaction")})
+	}
 	in.tier, in.tierWhy, in.tierCodes, in.tierGroup = d.Tier, d.Reason, d.Codes, gr.ID
 	var fb *Code
 	in.via, _, fb = g.tierRoute(ctx, gr, d.Tier)

@@ -141,6 +141,11 @@ func automatic(refs []string) map[string]config.Group {
 		}
 	}
 	balanced := append(append(slices.Clone(mid), high...), light...)
+	// Isolate ultra-scarce models (fable, mythos, astra) out of group/balanced
+	// by default unless the pool literally has only scarce models.
+	if nonScarce := slices.DeleteFunc(slices.Clone(balanced), modelinfo.IsScarce); len(nonScarce) > 0 {
+		balanced = nonScarce
+	}
 	list := func(ms []string) []string {
 		var out []string
 		for _, m := range ms[:min(len(ms), autoMax)] {
@@ -218,6 +223,34 @@ func rankOf(targets []Target) []int {
 				out[i] = out[j]
 				break
 			}
+		}
+	}
+	return out
+}
+
+// bandRankOf groups targets of group/balanced into coarse strength bands
+// (so equal-band main coding models like sol, neon, sonnet share one rank
+// and compete by cost tier and harness affinity), while keeping any pinned
+// prefix strictly ahead at rank 0.
+func bandRankOf(targets []Target, pinnedCount int) []int {
+	out := make([]int, len(targets))
+	for i, t := range targets {
+		if i < pinnedCount {
+			out[i] = i
+			continue
+		}
+		// Map strength band to rank order for balanced:
+		// main coding (band 2) -> 1000, flagship (band 3) -> 2000,
+		// general (band 1) -> 3000, light (band 0) -> 4000.
+		switch modelinfo.Band(t.Model) {
+		case 2:
+			out[i] = 1000
+		case 3:
+			out[i] = 2000
+		case 1:
+			out[i] = 3000
+		default:
+			out[i] = 4000
 		}
 	}
 	return out
@@ -316,6 +349,7 @@ var groupWhat = map[string]string{BestGroup: "strongest available", FastGroup: "
 // strategyWhy is why the first account by a strategy was chosen.
 var strategyWhy = map[string]string{
 	"smart":  "its quota renews soonest",
+	"auto":   "its quota renews soonest",
 	"order":  "first in your order",
 	"rotate": "its turn",
 	"usage":  "least used",

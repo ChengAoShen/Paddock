@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"paddock/internal/config"
+	"paddock/internal/pool"
 )
 
 var groupID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
@@ -262,12 +263,16 @@ var Shapes = map[string]string{
 
 // TrySeat is one account the dry run would try, in order.
 type TrySeat struct {
-	Provider  string  `json:"provider"`
-	Model     string  `json:"model"`
-	AccountID string  `json:"account_id"`
-	Account   string  `json:"account"`
-	Used      float64 `json:"used_percent"` // of the fullest window that limits the model; -1 unknown
-	Fallback  bool    `json:"fallback,omitempty"`
+	Provider            string  `json:"provider"`
+	Model               string  `json:"model"`
+	AccountID           string  `json:"account_id"`
+	Account             string  `json:"account"`
+	Used                float64 `json:"used_percent"` // of the fullest window that limits the model; -1 unknown
+	Fallback            bool    `json:"fallback,omitempty"`
+	CostTier            string  `json:"cost_tier,omitempty"`
+	TierReason          string  `json:"tier_reason,omitempty"`
+	LongWindowProtected bool    `json:"long_window_protected,omitempty"`
+	NativeHarness       bool    `json:"native_harness,omitempty"`
 }
 
 // TryResult is where a request would go now, and why.
@@ -291,6 +296,12 @@ type TryResult struct {
 // body; the model in it is replaced), would go now: the routing's own
 // code, with nothing sent, counted or remembered.
 func (g *Gateway) Try(ctx context.Context, model string, raw []byte) (TryResult, error) {
+	return g.TryForHarness(ctx, model, "", raw)
+}
+
+// TryForHarness is Try evaluated for a specific agent harness (codex, claude,
+// gemini, or "" for neutral), powering the Routing UI's live landing preview.
+func (g *Gateway) TryForHarness(ctx context.Context, model, harness string, raw []byte) (TryResult, error) {
 	var m map[string]any
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return TryResult{}, bad("the sample is not a request: %v", err)
@@ -300,13 +311,17 @@ func (g *Gateway) Try(ctx context.Context, model string, raw []byte) (TryResult,
 		m["max_tokens"] = 1024
 	}
 	raw, _ = json.Marshal(m)
-	in := &inbound{raw: raw, model: model}
+	in := &inbound{raw: raw, model: model, harness: normalizeHarness(harness)}
 	if err := json.Unmarshal(raw, &in.hub); err != nil {
 		return TryResult{}, bad("the sample is not a request: %v", err)
 	}
+	in.background = isBackgroundRequest(in.hub, in.model, in.compact)
 	g.pickTier(ctx, in)
 	res := TryResult{Model: model, Tier: in.tier, TierReason: in.tierWhy, TierFallback: in.tierFallback, RoutedAs: in.routeAs()}
 	targets := g.Resolve(ctx, in.routeAs())
+	if g.shouldFilterScarce(in) {
+		targets = filterScarceTargets(targets)
+	}
 	if len(targets) == 0 {
 		res.Nothing = "nothing in the pool serves " + model
 		return res, nil
@@ -318,9 +333,26 @@ func (g *Gateway) Try(ctx context.Context, model string, raw []byte) (TryResult,
 		turn = c.Load()
 	}
 	p := g.plan(in, targets, turn)
+	now := pool.Now()
 	ts := func(s seat) TrySeat {
 		used, _ := s.a.State.UsedFor(s.t.Model)
-		return TrySeat{Provider: s.t.Provider.ID(), Model: s.t.Model, AccountID: s.a.ID, Account: s.a.Label, Used: used, Fallback: s.t.fallback}
+		bill := s.billing
+		if bill.Kind == "" {
+			bill = g.billingOf(s.t.Provider)
+		}
+		cost := pool.ClassifyAccount(&s.a.State, bill, s.t.Model, now)
+		return TrySeat{
+			Provider:            s.t.Provider.ID(),
+			Model:               s.t.Model,
+			AccountID:           s.a.ID,
+			Account:             s.a.Label,
+			Used:                used,
+			Fallback:            s.t.fallback,
+			CostTier:            string(cost.Tier),
+			TierReason:          cost.Reason,
+			LongWindowProtected: cost.LongWindowProtected,
+			NativeHarness:       in.harness != "" && matchesHarness(in.harness, s.t),
+		}
 	}
 	kept := map[string]bool{}
 	for _, s := range p.ordered {
@@ -350,6 +382,7 @@ func (g *Gateway) Try(ctx context.Context, model string, raw []byte) (TryResult,
 func (g *Gateway) tryRoute(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Model   string          `json:"model"`
+		Harness string          `json:"harness"`
 		Shape   string          `json:"shape"`
 		Request json.RawMessage `json:"request"`
 	}
@@ -366,7 +399,7 @@ func (g *Gateway) tryRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		raw = []byte(s)
 	}
-	res, err := g.Try(r.Context(), req.Model, raw)
+	res, err := g.TryForHarness(r.Context(), req.Model, req.Harness, raw)
 	if err != nil {
 		writeErr(w, err)
 		return

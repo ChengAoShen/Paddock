@@ -228,8 +228,8 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 	in.cost = g.charge(t, a, usage)
 	g.ledger.add(ledgerRow{at: pool.Now(), session: in.logSession(), provider: t.Provider.ID(), account: a.ID, label: a.Label,
 		tokensIn: int64(usage.InputTokens + usage.CacheReadInputTokens + usage.CacheCreationInputTokens), tokensOut: int64(usage.OutputTokens), cost: in.cost})
-	if in.stick != "" && err == nil {
-		g.sticky.set(in.stick, t, a)
+	if in.stick != "" && !in.background && err == nil {
+		g.sticky.set(in.stick, t, a, in.tier, in.via)
 	}
 	if peer := peerOf(r.Context()); peer != "" {
 		g.shareStore().Used(peer, int64(usage.InputTokens+usage.CacheReadInputTokens+usage.CacheCreationInputTokens), int64(usage.OutputTokens))

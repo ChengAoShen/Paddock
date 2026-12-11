@@ -207,6 +207,13 @@ type Group struct {
 	// balanced): Models are pinned in front of the automatic ranking,
 	// which stays behind them, instead of replacing it.
 	Auto bool `json:"auto,omitempty"`
+	// AllowScarce opts an automatic group (group/auto, group/balanced) into
+	// considering ultra-scarce top-tier models (fable, mythos, astra). Off by
+	// default so automatic routing never silently burns tight weekly caps.
+	AllowScarce bool `json:"allow_scarce,omitempty"`
+	// CrossVendor turns off Harness Affinity for this group, letting
+	// cross-vendor models rank equally with the calling agent's native family.
+	CrossVendor bool `json:"cross_vendor,omitempty"`
 }
 
 // Tiers are a difficulty-routed group's destinations, each a ref

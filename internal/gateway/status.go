@@ -160,6 +160,13 @@ type AccountStatus struct {
 	// not read since this one started, or read longer ago than two reads'
 	// time. The page marks them with their age (Updated).
 	Stale bool `json:"stale,omitempty"`
+	// Cost tier and protection metadata computed by pool.ClassifyAccount.
+	CostTier            string `json:"cost_tier,omitempty"`
+	TierLabel           string `json:"tier_label,omitempty"`
+	TierReason          string `json:"tier_reason,omitempty"`
+	LongWindowProtected bool   `json:"long_window_protected,omitempty"`
+	OffPeak             bool   `json:"off_peak,omitempty"`
+	IdleExpiring        bool   `json:"idle_expiring,omitempty"`
 }
 
 // stale is AccountStatus.Stale for an account of provider p.
@@ -177,8 +184,10 @@ const activeFor = 30 * time.Minute
 // Snapshot returns the gateway's state.
 func (g *Gateway) Snapshot() Status {
 	s := Status{Models: map[string]ModelStatus{}, CNYPerUSD: g.prices.Rate(), Failover: g.globalFailover()}
-	on := g.last.active(pool.Now().Add(-activeFor))
+	now := pool.Now()
+	on := g.last.active(now.Add(-activeFor))
 	for _, p := range g.provs() {
+		bill := g.billingOf(p)
 		ps := ProviderStatus{ID: p.ID(), Kind: p.Kind(), Strategy: g.providerStrategy(p.ID()), Editable: g.isKeyed(p.ID())}
 		ar, _ := p.(providers.AccountRemover)
 		cp, _ := p.(providers.Capable)
@@ -188,12 +197,15 @@ func (g *Gateway) Snapshot() Status {
 				// A plan window used up (the week at 100 %) keeps the
 				// account off every model until it renews: it rests, as
 				// far as anyone looking can tell.
-				if spent, until := a.State.Spent(""); spent && until.After(pool.Now()) {
+				if spent, until := a.State.Spent(""); spent && until.After(now) {
 					snap.RestUntil, snap.RestWhy = until, pool.FailQuota.String()
 				}
 			}
+			cost := pool.ClassifyAccount(&a.State, bill, "", now)
 			as := AccountStatus{ID: a.ID, Label: a.Label, Plan: a.Plan(), Snapshot: snap, CostCNY: g.prices.CNY(snap.CostUSD),
-				Sessions: on[sessionAcct{Provider: p.ID(), Account: a.ID}.key()], Run: runStatus(p, a), Stale: g.stale(p, snap, pool.Now())}
+				Sessions: on[sessionAcct{Provider: p.ID(), Account: a.ID}.key()], Run: runStatus(p, a), Stale: g.stale(p, snap, now),
+				CostTier: string(cost.Tier), TierLabel: cost.Label, TierReason: cost.Reason,
+				LongWindowProtected: cost.LongWindowProtected, OffPeak: cost.OffPeak, IdleExpiring: cost.IdleExpiring}
 			if cp != nil {
 				if c := cp.Caps(a); len(c.Long)+len(c.LongCredits)+len(c.Fast) > 0 {
 					as.Caps = &c

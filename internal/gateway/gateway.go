@@ -255,6 +255,7 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/models", g.listModels)
 	mux.HandleFunc("GET /models", g.listModels)
 	mux.HandleFunc("GET /paddock/status", g.status)
+	mux.HandleFunc("GET /paddock/pool/summary", g.poolSummaryHandler)
 	mux.HandleFunc("GET /paddock/routes", g.routesHandler)
 	mux.HandleFunc("GET /paddock/flow", g.flowHandler)
 	mux.HandleFunc("GET /paddock/holds", g.holdsHandler)

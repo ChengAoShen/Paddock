@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"path"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"paddock/internal/pool"
 	"paddock/internal/proc"
 )
 
@@ -73,6 +75,8 @@ func (ts *triggerSet) restart(r Rule) {
 		run = ts.pollWatch
 	case WhenDone:
 		run = ts.watchDone
+	case WhenIdleQuota:
+		run = ts.pollIdleQuota
 	default:
 		return
 	}
@@ -602,6 +606,100 @@ func (ts *triggerSet) ghCheck(ctx context.Context, r Rule, repo, ev string, st *
 		st.Seen[ev] = append([]int64(nil), s[len(s)-200:]...)
 	}
 	return res.PollInterval, nil
+}
+
+// ---- idle_expiring_quota: opportunistic work before periodic quota resets ----
+
+// GatewayIdleQuotas fetches live idle expiring quotas from a Paddock
+// gateway's GET /paddock/pool/summary endpoint.
+func GatewayIdleQuotas(baseURL string) func(context.Context) []pool.ExpiringQuota {
+	base := strings.TrimRight(baseURL, "/")
+	client := &http.Client{Timeout: 5 * time.Second}
+	return func(ctx context.Context) []pool.ExpiringQuota {
+		if base == "" {
+			return nil
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/paddock/pool/summary", nil)
+		if err != nil {
+			return nil
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil
+		}
+		var body struct {
+			IdleExpiring []pool.ExpiringQuota `json:"idle_expiring"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+			return nil
+		}
+		return body.IdleExpiring
+	}
+}
+
+type idleQuotaState struct {
+	Fired map[string]int64 `json:"fired,omitempty"` // provider/account -> reset unix sec already fired
+}
+
+func (ts *triggerSet) pollIdleQuota(ctx context.Context, r Rule) error {
+	if ts.e.opts.IdleQuotas == nil {
+		return nil
+	}
+	var st idleQuotaState
+	_ = json.Unmarshal(r.State, &st)
+	if st.Fired == nil {
+		st.Fired = map[string]int64{}
+	}
+	interval := r.When.Interval.D()
+	if interval <= 0 {
+		interval = 5 * time.Minute
+	}
+	check := func() {
+		quotas := ts.e.opts.IdleQuotas(ctx)
+		changed := false
+		for _, q := range quotas {
+			if r.When.Provider != "" && !strings.EqualFold(q.Provider, r.When.Provider) {
+				continue
+			}
+			if q.RemainingPct < r.When.MinRemaining || q.HoursLeft > r.When.MaxHours || q.ResetAt.IsZero() {
+				continue
+			}
+			key := q.Provider + "/" + q.AccountID
+			resetUnix := q.ResetAt.Unix()
+			if st.Fired[key] == resetUnix {
+				continue
+			}
+			st.Fired[key] = resetUnix
+			changed = true
+			ev := map[string]any{
+				"kind":              WhenIdleQuota,
+				"provider":          q.Provider,
+				"account_id":        q.AccountID,
+				"account":           q.Account,
+				"remaining_percent": q.RemainingPct,
+				"hours_left":        q.HoursLeft,
+				"reset_at":          q.ResetAt.Format(time.RFC3339),
+				"summary":           fmt.Sprintf("%s (%s) has %.0f%% quota expiring in %.1fh", q.Provider, q.Account, q.RemainingPct, q.HoursLeft),
+			}
+			_ = ts.fire(r, ev)
+		}
+		if changed {
+			if b, err := json.Marshal(st); err == nil {
+				ts.setState(r.ID, b)
+			}
+		}
+	}
+	check()
+	for {
+		if err := sleep(ctx, ts.e.clock, interval); err != nil {
+			return err
+		}
+		check()
+	}
 }
 
 // ---- webhooks ----
