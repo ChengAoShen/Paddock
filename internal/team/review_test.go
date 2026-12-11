@@ -134,7 +134,7 @@ func TestReviewTurnFailedIsNoFindings(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(lead.Dir, "add.go"), []byte("package add\n"), 0o644)
 	rec := reviewRecord{ID: "rv-failed", Author: ts.Lead, Reviewer: ts.Lead, Name: "Lead", Target: "the uncommitted changes", Status: "failed",
 		Error: "upstream 529 overloaded", Time: time.Now().UTC(), Req: &ReviewRequest{What: ReviewUncommitted}}
-	e.h.putReview(rec)
+	e.h.reviews.putReview(rec)
 	if code, _ := e.postStatus(t, "/v1/sessions/"+ts.Lead+"/review/rv-failed/retry", nil); code != http.StatusOK {
 		t.Fatalf("retry: %d", code)
 	}
@@ -270,10 +270,10 @@ func TestReviewRuleStopsAtN(t *testing.T) {
 	if res := e.call(t, me.ID, "report", map[string]string{"status": "done", "summary": "fine"}); !strings.Contains(res.Joined(), "approve") {
 		t.Fatalf("approve: %s", res.Joined())
 	}
-	if err := e.h.dropRule(ts.ID, ""); err != nil {
+	if err := e.h.reviews.dropRule(ts.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := e.h.ruleFor(me); ok {
+	if _, ok := e.h.reviews.ruleFor(me); ok {
 		t.Fatal("rule still on")
 	}
 }
@@ -303,7 +303,7 @@ func TestReviewRuleOnAnAgent(t *testing.T) {
 	}
 	res.Body.Close()
 	me := e.lead(t, ts)
-	if r, ok := e.h.ruleFor(me); !ok || r.Of != me.ID || r.Rounds != 3 {
+	if r, ok := e.h.reviews.ruleFor(me); !ok || r.Of != me.ID || r.Rounds != 3 {
 		t.Fatalf("rule %+v %v", r, ok)
 	}
 	var rules []ReviewRule
@@ -315,7 +315,7 @@ func TestReviewRuleOnAnAgent(t *testing.T) {
 	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != 200 {
 		t.Fatalf("delete: %v %v", res, err)
 	}
-	if _, ok := e.h.ruleFor(me); ok {
+	if _, ok := e.h.reviews.ruleFor(me); ok {
 		t.Fatal("rule still on")
 	}
 }
@@ -336,7 +336,7 @@ func TestAdvisorReviewMigration(t *testing.T) {
 		delete(m, "reviews")
 	})
 	for range 3 {
-		e.h.migrateReviews(ts.ID)
+		e.h.reviews.migrateReviews(ts.ID)
 	}
 	set := e.h.settings(ts.ID)
 	if len(set.Reviews) != 1 || set.Reviews[0].By != ByAdvisor || set.Reviews[0].Of != "" || set.Reviews[0].Rounds != 3 {
@@ -354,7 +354,7 @@ func TestAdvisorReviewMigration(t *testing.T) {
 	}
 	// The advisor does not review its own reports.
 	adv, _ := e.h.db.Session(ts.Advisor.Session)
-	if _, ok := e.h.ruleFor(adv); ok {
+	if _, ok := e.h.reviews.ruleFor(adv); ok {
 		t.Fatal("a rule on the advisor itself")
 	}
 	off := false

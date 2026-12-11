@@ -18,7 +18,7 @@ import (
 
 // ---- the tools ----
 
-func (h *Hub) secretaryCall(ctx context.Context, me store.Session, tool string, args json.RawMessage) (mcpbus.Result, error) {
+func (svc *secretarySvc) secretaryCall(ctx context.Context, me store.Session, tool string, args json.RawMessage) (mcpbus.Result, error) {
 	var a struct {
 		Action      string          `json:"action"`
 		ApprovalIDs []string        `json:"approval_ids"`
@@ -39,39 +39,39 @@ func (h *Hub) secretaryCall(ctx context.Context, me store.Session, tool string, 
 	if err := json.Unmarshal(args, &a); err != nil {
 		return mcpbus.Errorf("bad arguments: %v", err), nil
 	}
-	cfg := h.secRecord()
+	cfg := svc.secRecord()
 	switch tool {
 	case "overview":
-		return jsonResult(h.overview(me.ID)), nil
+		return jsonResult(svc.overview(me.ID)), nil
 	case "list_approvals":
-		return jsonResult(h.secApprovals(me.ID)), nil
+		return jsonResult(svc.secApprovals(me.ID)), nil
 	case "read_messages":
-		return h.secMessages(a.Limit)
+		return svc.secMessages(a.Limit)
 	case "session_summary":
-		return h.secSummary(me.ID, a.Session, a.Limit)
+		return svc.secSummary(me.ID, a.Session, a.Limit)
 	case "send_message":
-		return h.secSend(me, a.To, a.Text)
+		return svc.secSend(me, a.To, a.Text)
 	case "suggest":
-		return h.secSuggest(me.ID, a.Approval, a.Decision, a.Reason)
+		return svc.secSuggest(me.ID, a.Approval, a.Decision, a.Reason)
 	case "suggest_action":
-		return h.secSuggestAction(me.ID, a.Action, a.ApprovalIDs, a.Decision, a.Session, a.Text, a.Reason)
+		return svc.secSuggestAction(me.ID, a.Action, a.ApprovalIDs, a.Decision, a.Session, a.Text, a.Reason)
 	case "answer_approval":
 		if cfg.Act != SecretaryAnswer {
 			return mcpbus.Errorf("refused: the person lets you advise only (Settings › Secretary); use suggest"), nil
 		}
-		return h.secAnswer(ctx, me.ID, a.Approval, a.Decision, a.Reason, a.Text, a.Answers)
+		return svc.secAnswer(ctx, me.ID, a.Approval, a.Decision, a.Reason, a.Text, a.Answers)
 	case "stop_session", "resume_session":
 		if !cfg.Control {
 			return mcpbus.Errorf("refused: the person has not let you stop or resume agents (Settings › Secretary); tell them instead"), nil
 		}
-		x, err := h.secTarget(me.ID, a.Session)
+		x, err := svc.secTarget(me.ID, a.Session)
 		if err != nil {
 			return mcpbus.Errorf("%v", err), nil
 		}
 		if tool == "stop_session" {
-			err = h.m.Stop(ctx, x.ID)
+			err = svc.h.m.Stop(ctx, x.ID)
 		} else {
-			_, err = h.m.Resume(ctx, x.ID)
+			_, err = svc.h.m.Resume(ctx, x.ID)
 		}
 		if err != nil {
 			return mcpbus.Errorf("%v", err), nil
@@ -82,7 +82,7 @@ func (h *Hub) secretaryCall(ctx context.Context, me store.Session, tool string, 
 		}
 		return mcpbus.Text(fmt.Sprintf("%s %s", verb, nameOr(x))), nil
 	case "propose_rule":
-		return h.secPropose(a.Decision, a.Tool, a.Pattern, a.Project, a.Agent, a.Reason)
+		return svc.secPropose(a.Decision, a.Tool, a.Pattern, a.Project, a.Agent, a.Reason)
 	}
 	return mcpbus.Errorf("unknown tool %q", tool), nil
 }
@@ -130,8 +130,8 @@ type Overview struct {
 
 // secAgents are the sessions the secretary oversees: not itself, not side
 // threads.
-func (h *Hub) secAgents(self string) []agentd.Meta {
-	all, _ := h.m.Sessions()
+func (svc *secretarySvc) secAgents(self string) []agentd.Meta {
+	all, _ := svc.h.m.Sessions()
 	var out []agentd.Meta
 	for _, m := range all {
 		if m.ID == self || m.Role == agentd.RoleSecretary || m.Role == agentd.RoleAdvisor || m.SideOf != "" {
@@ -142,10 +142,10 @@ func (h *Hub) secAgents(self string) []agentd.Meta {
 	return out
 }
 
-func (h *Hub) overview(self string) Overview {
+func (svc *secretarySvc) overview(self string) Overview {
 	ov := Overview{Now: time.Now().Format(time.RFC3339), Projects: []string{}, Agents: []OverviewAgent{}}
 	waiting := map[string]int{}
-	for _, a := range h.m.Approvals() {
+	for _, a := range svc.h.m.Approvals() {
 		if a.Session == self {
 			continue
 		}
@@ -155,14 +155,14 @@ func (h *Hub) overview(self string) Overview {
 			ov.Dangerous++
 		}
 	}
-	if msgs, err := h.db.Inbox(store.ToHuman, true); err == nil {
+	if msgs, err := svc.h.db.Inbox(store.ToHuman, true); err == nil {
 		for _, m := range msgs {
 			if forPerson(m) {
 				ov.Unread++
 			}
 		}
 	}
-	metas := h.secAgents(self)
+	metas := svc.secAgents(self)
 	sort.Slice(metas, func(i, j int) bool { return metas[i].Updated.After(metas[j].Updated) })
 	projects := map[string]bool{}
 	teams := map[string]string{}
@@ -185,14 +185,14 @@ func (h *Hub) overview(self string) Overview {
 		x := OverviewAgent{Session: m.ID, Title: m.Title, Agent: m.Agent, Model: m.Model, Status: m.Status, Project: filepath.Base(repo),
 			Device: m.Node, Error: m.Error, Waiting: waiting[m.ID], Turns: m.Turns, Updated: m.Updated.Format(time.RFC3339),
 			Mode: m.PermissionMode, Worktree: m.Worktree != ""}
-		if row, err := h.db.Session(m.ID); err == nil {
+		if row, err := svc.h.db.Session(m.ID); err == nil {
 			x.Name = row.Name
 			if row.ReportStatus != "" {
 				x.Report = row.ReportStatus + ": " + secClip(row.ReportSummary, 300)
 			}
 			if row.Team != "" {
 				if _, ok := teams[row.Team]; !ok {
-					t, _ := h.db.Team(row.Team)
+					t, _ := svc.h.db.Team(row.Team)
 					teams[row.Team] = firstNonEmpty(t.Name, row.Team)
 				}
 				x.Team = teams[row.Team]
@@ -233,15 +233,15 @@ type SecApproval struct {
 	SecretarySuggestion *SecretarySuggestion `json:"your_suggestion,omitempty"`
 }
 
-func (h *Hub) secApprovals(self string) []SecApproval {
+func (svc *secretarySvc) secApprovals(self string) []SecApproval {
 	out := []SecApproval{}
-	h.sec.mu.Lock()
+	svc.mu.Lock()
 	sugg := map[string]SecretarySuggestion{}
-	for k, v := range h.sec.sugg {
+	for k, v := range svc.sugg {
 		sugg[k] = v
 	}
-	h.sec.mu.Unlock()
-	for _, a := range h.m.Approvals() {
+	svc.mu.Unlock()
+	for _, a := range svc.h.m.Approvals() {
 		if a.Session == self {
 			continue
 		}
@@ -265,12 +265,12 @@ func (h *Hub) secApprovals(self string) []SecApproval {
 	return out
 }
 
-func (h *Hub) secMessages(limit int) (mcpbus.Result, error) {
+func (svc *secretarySvc) secMessages(limit int) (mcpbus.Result, error) {
 	if limit <= 0 {
 		limit = 20
 	}
 	limit = min(limit, 100)
-	msgs, err := h.db.Inbox(store.ToHuman, false)
+	msgs, err := svc.h.db.Inbox(store.ToHuman, false)
 	if err != nil {
 		return mcpbus.Result{}, err
 	}
@@ -296,7 +296,7 @@ func (h *Hub) secMessages(limit int) (mcpbus.Result, error) {
 		if !forPerson(m) {
 			continue // a member's report to its lead: the lead answers for it
 		}
-		out = append(out, view{ID: m.ID, From: m.From, Name: firstNonEmpty(m.FromName, h.nameOf(m.From)), Text: secClip(m.Text, 2000),
+		out = append(out, view{ID: m.ID, From: m.From, Name: firstNonEmpty(m.FromName, svc.h.nameOf(m.From)), Text: secClip(m.Text, 2000),
 			Unread: !m.Read, Time: m.Created.Format(time.RFC3339)})
 	}
 	return jsonResult(out), nil
@@ -304,20 +304,20 @@ func (h *Hub) secMessages(limit int) (mcpbus.Result, error) {
 
 // secTarget finds an agent the secretary names: a session id, a name or a
 // title (never itself).
-func (h *Hub) secTarget(self, who string) (store.Session, error) {
+func (svc *secretarySvc) secTarget(self, who string) (store.Session, error) {
 	t := strings.TrimSpace(strings.TrimPrefix(who, "@"))
 	if t == "" {
 		return store.Session{}, errors.New("say which agent (a session id or a name from overview)")
 	}
-	metas := h.secAgents(self)
+	metas := svc.secAgents(self)
 	for _, m := range metas {
 		if m.ID == t {
-			return h.ensureRow(m.ID), nil
+			return svc.h.ensureRow(m.ID), nil
 		}
 	}
 	var hits []store.Session
 	for _, m := range metas {
-		row := h.ensureRow(m.ID)
+		row := svc.h.ensureRow(m.ID)
 		if strings.EqualFold(row.Name, t) || strings.EqualFold(m.Title, t) {
 			hits = append(hits, row)
 		}
@@ -331,8 +331,8 @@ func (h *Hub) secTarget(self, who string) (store.Session, error) {
 	return store.Session{}, fmt.Errorf("%q matches several agents; use a session id from overview", t)
 }
 
-func (h *Hub) secSummary(self, who string, limit int) (mcpbus.Result, error) {
-	x, err := h.secTarget(self, who)
+func (svc *secretarySvc) secSummary(self, who string, limit int) (mcpbus.Result, error) {
+	x, err := svc.secTarget(self, who)
 	if err != nil {
 		return mcpbus.Errorf("%v", err), nil
 	}
@@ -340,7 +340,7 @@ func (h *Hub) secSummary(self, who string, limit int) (mcpbus.Result, error) {
 		limit = 12
 	}
 	limit = min(limit, 40)
-	msgs, err := h.db.History(x.ID)
+	msgs, err := svc.h.db.History(x.ID)
 	if err != nil {
 		return mcpbus.Result{}, err
 	}
@@ -348,7 +348,7 @@ func (h *Hub) secSummary(self, who string, limit int) (mcpbus.Result, error) {
 		msgs = msgs[len(msgs)-limit:]
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Conversation %s, agent %s, status %s.\n", nameOr(x), x.Agent, h.liveStatus(x))
+	fmt.Fprintf(&b, "Conversation %s, agent %s, status %s.\n", nameOr(x), x.Agent, svc.h.liveStatus(x))
 	if x.ReportStatus != "" {
 		fmt.Fprintf(&b, "Last report: %s: %s\n", x.ReportStatus, secClip(x.ReportSummary, 400))
 	}
@@ -379,26 +379,26 @@ func (h *Hub) secSummary(self, who string, limit int) (mcpbus.Result, error) {
 	return mcpbus.Text(b.String()), nil
 }
 
-func (h *Hub) secSend(me store.Session, to, text string) (mcpbus.Result, error) {
+func (svc *secretarySvc) secSend(me store.Session, to, text string) (mcpbus.Result, error) {
 	if strings.TrimSpace(text) == "" {
 		return mcpbus.Errorf("empty message"), nil
 	}
 	if isHuman(to) {
 		return mcpbus.Errorf("you talk to the person in your own replies, not with send_message"), nil
 	}
-	x, err := h.secTarget(me.ID, to)
+	x, err := svc.secTarget(me.ID, to)
 	if err != nil {
 		return mcpbus.Errorf("%v", err), nil
 	}
-	msg, err := h.Send(store.BusMessage{Team: x.Team, From: me.ID, FromName: SecretaryName, To: x.ID, Kind: "message", Text: text}, []string{x.ID})
+	msg, err := svc.h.Send(store.BusMessage{Team: x.Team, From: me.ID, FromName: SecretaryName, To: x.ID, Kind: "message", Text: text}, []string{x.ID})
 	if err != nil {
 		return mcpbus.Result{}, err
 	}
 	return mcpbus.Text(fmt.Sprintf("sent (message %d) to %s", msg.ID, nameOr(x))), nil
 }
 
-func (h *Hub) secFind(self, id string) (agentd.Approval, error) {
-	for _, a := range h.m.Approvals() {
+func (svc *secretarySvc) secFind(self, id string) (agentd.Approval, error) {
+	for _, a := range svc.h.m.Approvals() {
 		if a.ID == id {
 			if a.Session == self {
 				return a, errors.New("that request is your own")
@@ -419,8 +419,8 @@ func normAllow(d string) (string, bool) {
 	return "", false
 }
 
-func (h *Hub) secSuggest(self, id, decision, reason string) (mcpbus.Result, error) {
-	a, err := h.secFind(self, id)
+func (svc *secretarySvc) secSuggest(self, id, decision, reason string) (mcpbus.Result, error) {
+	a, err := svc.secFind(self, id)
 	if err != nil {
 		return mcpbus.Errorf("%v", err), nil
 	}
@@ -428,9 +428,9 @@ func (h *Hub) secSuggest(self, id, decision, reason string) (mcpbus.Result, erro
 	if !ok {
 		return mcpbus.Errorf("decision is allow or reject"), nil
 	}
-	h.sec.mu.Lock()
-	h.sec.sugg[a.ID] = SecretarySuggestion{Approval: a.ID, Decision: d, Reason: secClip(reason, 300), Created: time.Now().UTC()}
-	h.sec.mu.Unlock()
+	svc.mu.Lock()
+	svc.sugg[a.ID] = SecretarySuggestion{Approval: a.ID, Decision: d, Reason: secClip(reason, 300), Created: time.Now().UTC()}
+	svc.mu.Unlock()
 	return mcpbus.Text("noted: the person sees your suggestion beside the approval"), nil
 }
 
@@ -449,8 +449,8 @@ func secretaryMayAnswer(a agentd.Approval) error {
 	return nil
 }
 
-func (h *Hub) secAnswer(ctx context.Context, self, id, decision, reason, text string, answers map[string]any) (mcpbus.Result, error) {
-	a, err := h.secFind(self, id)
+func (svc *secretarySvc) secAnswer(ctx context.Context, self, id, decision, reason, text string, answers map[string]any) (mcpbus.Result, error) {
+	a, err := svc.secFind(self, id)
 	if err != nil {
 		return mcpbus.Errorf("%v", err), nil
 	}
@@ -475,16 +475,16 @@ func (h *Hub) secAnswer(ctx context.Context, self, id, decision, reason, text st
 	default:
 		req.Decision = acp.RejectOnce
 	}
-	if err := h.m.AnswerWith(ctx, a.ID, req); err != nil {
+	if err := svc.h.m.AnswerWith(ctx, a.ID, req); err != nil {
 		return mcpbus.Errorf("%v", err), nil
 	}
-	h.sec.mu.Lock()
-	delete(h.sec.sugg, a.ID)
-	h.sec.mu.Unlock()
+	svc.mu.Lock()
+	delete(svc.sugg, a.ID)
+	svc.mu.Unlock()
 	return mcpbus.Text(fmt.Sprintf("answered %s (%s) for the person; it shows as the secretary's answer", a.ID, d)), nil
 }
 
-func (h *Hub) secPropose(decision, tool, pattern, project, agent, reason string) (mcpbus.Result, error) {
+func (svc *secretarySvc) secPropose(decision, tool, pattern, project, agent, reason string) (mcpbus.Result, error) {
 	d, ok := normAllow(decision)
 	if !ok {
 		return mcpbus.Errorf("decision is allow or reject"), nil
@@ -492,15 +492,15 @@ func (h *Hub) secPropose(decision, tool, pattern, project, agent, reason string)
 	if strings.TrimSpace(tool+pattern+project+agent) == "" {
 		return mcpbus.Errorf("a rule needs at least a tool, a pattern, a project or an agent"), nil
 	}
-	h.sec.open.Lock()
-	defer h.sec.open.Unlock()
-	list := h.proposals()
+	svc.open.Lock()
+	defer svc.open.Unlock()
+	list := svc.proposals()
 	if len(list) >= 20 {
 		return mcpbus.Errorf("20 proposals already wait for the person"), nil
 	}
 	p := RuleProposal{ID: store.NewID("rp_"), Decision: d, Tool: strings.TrimSpace(tool), Pattern: strings.TrimSpace(pattern),
 		Project: strings.TrimSpace(project), Agent: strings.TrimSpace(agent), Reason: secClip(reason, 300), Created: time.Now().UTC()}
-	if err := h.putProposals(append(list, p)); err != nil {
+	if err := svc.putProposals(append(list, p)); err != nil {
 		return mcpbus.Result{}, err
 	}
 	return mcpbus.Text("proposed (" + p.ID + "): the person sees it and confirms or dismisses it"), nil

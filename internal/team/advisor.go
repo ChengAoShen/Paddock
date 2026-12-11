@@ -321,7 +321,7 @@ func executorPrompt(me store.Session, c AdvisorConfig) string {
 // withAdvisorNote adds the advisor note to a team brief (before its task)
 // when the team has an advisor.
 func (h *Hub) withAdvisorNote(team, prompt string) string {
-	note := h.teamRuleNote(team) // review.go: a rule by an agent
+	note := h.reviews.teamRuleNote(team) // review.go: a rule by an agent
 	if c, ok := h.advisorOf(team); ok {
 		note = strings.TrimSpace(advisorNote(c) + " " + note)
 	}
@@ -416,7 +416,7 @@ func (h *Hub) advNotice(id, kind, message string, a consultAnswer, question stri
 // the report goes on, with mark (over the advisor's objection) when the
 // reviews ran out.
 func (h *Hub) reviewGate(me store.Session, summary string) (res mcpbus.Result, handled bool, mark string) {
-	rule, ok := h.ruleFor(me) // review.go
+	rule, ok := h.reviews.ruleFor(me) // review.go
 	if !ok {
 		return res, false, ""
 	}
@@ -437,7 +437,7 @@ func (h *Hub) reviewGate(me store.Session, summary string) (res mcpbus.Result, h
 		h.bg.Add(1)
 		go func() {
 			defer h.bg.Done()
-			out <- h.ruleReview(h.ctx, me, rule, summary)
+			out <- h.reviews.ruleReview(h.ctx, me, rule, summary)
 		}()
 		ch = out
 	}
@@ -488,7 +488,7 @@ func (h *Hub) reviewed(me store.Session, summary string, g gate, a consultAnswer
 	}
 	held := h.advRecord(me.Team).Rounds[me.ID] + 1
 	if g.rule.By != ByAdvisor {
-		h.ruleCard(me, g.rule, a, held, rounds) // review.go: the card in its conversation
+		h.reviews.ruleCard(me, g.rule, a, held, rounds) // review.go: the card in its conversation
 	}
 	if a.Verdict != "revise" {
 		return through("", g.Who()+" reviewed it: approve.")

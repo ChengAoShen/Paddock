@@ -26,15 +26,15 @@ type SecretaryAction struct {
 	Outcome     string    `json:"outcome,omitempty"`
 }
 
-func (h *Hub) secActions(session string) []SecretaryAction {
+func (svc *secretarySvc) secActions(session string) []SecretaryAction {
 	var list []SecretaryAction
-	if data, err := h.db.GetKV("secretary/actions/" + session); err == nil {
+	if data, err := svc.h.db.GetKV("secretary/actions/" + session); err == nil {
 		_ = json.Unmarshal([]byte(data), &list)
 	}
 	return list
 }
 
-func (h *Hub) secSuggestAction(self, action string, ids []string, decision, session, message, reason string) (mcpbus.Result, error) {
+func (svc *secretarySvc) secSuggestAction(self, action string, ids []string, decision, session, message, reason string) (mcpbus.Result, error) {
 	card := SecretaryAction{ID: store.NewID("sa_"), Action: action, Reason: secClip(reason, 300)}
 	if card.Reason == "" {
 		return mcpbus.Errorf("give a short reason"), nil
@@ -47,7 +47,7 @@ func (h *Hub) secSuggestAction(self, action string, ids []string, decision, sess
 		}
 		card.Decision = d
 		for _, id := range ids {
-			a, err := h.secFind(self, id)
+			a, err := svc.secFind(self, id)
 			if err != nil {
 				return mcpbus.Errorf("%v", err), nil
 			}
@@ -59,7 +59,7 @@ func (h *Hub) secSuggestAction(self, action string, ids []string, decision, sess
 			}
 		}
 	case "message", "stop", "resume", "open":
-		target, err := h.secTarget(self, session)
+		target, err := svc.secTarget(self, session)
 		if err != nil {
 			return mcpbus.Errorf("%v", err), nil
 		}
@@ -73,10 +73,10 @@ func (h *Hub) secSuggestAction(self, action string, ids []string, decision, sess
 	default:
 		return mcpbus.Errorf("unknown action %q", action), nil
 	}
-	h.sec.mu.Lock()
-	defer h.sec.mu.Unlock()
+	svc.mu.Lock()
+	defer svc.mu.Unlock()
 	card.Created = time.Now().UTC()
-	list := append(h.secActions(self), card)
+	list := append(svc.secActions(self), card)
 	if len(list) > 100 {
 		list = list[len(list)-100:]
 	}
@@ -84,18 +84,18 @@ func (h *Hub) secSuggestAction(self, action string, ids []string, decision, sess
 	if err != nil {
 		return mcpbus.Result{}, err
 	}
-	if err := h.db.PutKV("secretary/actions/"+self, string(data)); err != nil {
+	if err := svc.h.db.PutKV("secretary/actions/"+self, string(data)); err != nil {
 		return mcpbus.Result{}, err
 	}
 	return mcpbus.Text("suggestion recorded for the person's next reply card: " + card.ID), nil
 }
 
 // completeSecretaryAction records a successful click after the client action.
-func (h *Hub) completeSecretaryAction(id, outcome string) error {
-	h.sec.mu.Lock()
-	defer h.sec.mu.Unlock()
-	session := h.SecretaryID()
-	list := h.secActions(session)
+func (svc *secretarySvc) completeSecretaryAction(id, outcome string) error {
+	svc.mu.Lock()
+	defer svc.mu.Unlock()
+	session := svc.SecretaryID()
+	list := svc.secActions(session)
 	for i := range list {
 		card := &list[i]
 		if card.ID != id {
@@ -116,7 +116,7 @@ func (h *Hub) completeSecretaryAction(id, outcome string) error {
 		if err != nil {
 			return err
 		}
-		return h.db.PutKV("secretary/actions/"+session, string(data))
+		return svc.h.db.PutKV("secretary/actions/"+session, string(data))
 	}
 	return notFound(fmt.Errorf("no suggestion %s", id))
 }

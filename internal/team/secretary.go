@@ -131,8 +131,10 @@ type SecretaryState struct {
 	Proposals   []RuleProposal        `json:"proposals"`
 }
 
-// secretary is the Hub's live state of it.
-type secretary struct {
+// secretarySvc manages the secretary session, settings and briefings.
+type secretarySvc struct {
+	h *Hub
+
 	mu     sync.Mutex
 	sugg   map[string]SecretarySuggestion
 	known  map[string]bool // what needs the person, as last seen
@@ -156,15 +158,15 @@ type briefItem struct{ key, line string }
 // secretary on (tests make it long and look themselves).
 var secretaryTick = 10 * time.Second
 
-func newSecretary() *secretary {
-	return &secretary{sugg: map[string]SecretarySuggestion{}, tick: secretaryTick, debounce: 60 * time.Second, stopped: make(chan struct{})}
+func newSecretarySvc(h *Hub) *secretarySvc {
+	return &secretarySvc{h: h, sugg: map[string]SecretarySuggestion{}, tick: secretaryTick, debounce: 60 * time.Second, stopped: make(chan struct{})}
 }
 
 // ---- settings and state ----
 
-func (h *Hub) secRecord() secretaryRecord {
+func (svc *secretarySvc) secRecord() secretaryRecord {
 	r := secretaryRecord{SecretarySettings: SecretarySettings{Act: SecretaryAdvise, Brief: true, HourlyCap: defaultHourly}}
-	if v, err := h.db.GetKV(secretaryKey); err == nil {
+	if v, err := svc.h.db.GetKV(secretaryKey); err == nil {
 		_ = json.Unmarshal([]byte(v), &r)
 	}
 	if r.Act != SecretaryAnswer {
@@ -176,65 +178,65 @@ func (h *Hub) secRecord() secretaryRecord {
 	return r
 }
 
-func (h *Hub) putSecRecord(r secretaryRecord) error {
+func (svc *secretarySvc) putSecRecord(r secretaryRecord) error {
 	b, _ := json.Marshal(r)
-	return h.db.PutKV(secretaryKey, string(b))
+	return svc.h.db.PutKV(secretaryKey, string(b))
 }
 
 // SecretaryDir is the secretary's folder.
-func (h *Hub) SecretaryDir() string { return filepath.Join(h.opts.Home, "secretary") }
+func (svc *secretarySvc) SecretaryDir() string { return filepath.Join(svc.h.opts.Home, "secretary") }
 
 // SecretaryID is the secretary's session ("" when it has none).
-func (h *Hub) SecretaryID() string { return h.secRecord().Session }
+func (svc *secretarySvc) SecretaryID() string { return svc.secRecord().Session }
 
 // Secretary describes it.
-func (h *Hub) Secretary() SecretaryState {
-	r := h.secRecord()
-	st := SecretaryState{SecretarySettings: r.SecretarySettings, Session: r.Session, Dir: h.SecretaryDir(),
-		Notes: filepath.Join(h.SecretaryDir(), "NOTES.md"), Suggestions: []SecretarySuggestion{}, Proposals: h.proposals()}
+func (svc *secretarySvc) Secretary() SecretaryState {
+	r := svc.secRecord()
+	st := SecretaryState{SecretarySettings: r.SecretarySettings, Session: r.Session, Dir: svc.SecretaryDir(),
+		Notes: filepath.Join(svc.SecretaryDir(), "NOTES.md"), Suggestions: []SecretarySuggestion{}, Proposals: svc.proposals()}
 	if st.Agent == "" {
-		st.Agent = h.secretaryAgent()
+		st.Agent = svc.secretaryAgent()
 	}
 	if b, err := os.ReadFile(st.Notes); err == nil {
 		st.NotesPreview = secClip(string(b), 800)
 	}
-	for _, a := range h.m.Agents() {
+	for _, a := range svc.h.m.Agents() {
 		if a.ID == st.Agent {
 			st.AgentName = a.Name
 		}
 	}
 	if r.Session != "" {
-		if meta, err := h.m.Session(r.Session); err == nil {
+		if meta, err := svc.h.m.Session(r.Session); err == nil {
 			st.Status = meta.Status
 			if meta.Model != "" && st.Model == "" {
 				st.Model = meta.Model
 			}
 		}
-		st.Actions = h.secActions(r.Session)
-		st.Last, st.LastTime, st.Unread = h.secLast(r.Session, r.Seen)
+		st.Actions = svc.secActions(r.Session)
+		st.Last, st.LastTime, st.Unread = svc.secLast(r.Session, r.Seen)
 	}
 	pending := map[string]bool{}
-	for _, a := range h.m.Approvals() {
+	for _, a := range svc.h.m.Approvals() {
 		pending[a.ID] = true
 	}
-	h.sec.mu.Lock()
-	for id, s := range h.sec.sugg {
+	svc.mu.Lock()
+	for id, s := range svc.sugg {
 		if pending[id] {
 			st.Suggestions = append(st.Suggestions, s)
 		} else {
-			delete(h.sec.sugg, id)
+			delete(svc.sugg, id)
 		}
 	}
-	st.Briefs = h.sec.briefsWithin(time.Now(), time.Hour)
-	h.sec.mu.Unlock()
+	st.Briefs = svc.briefsWithin(time.Now(), time.Hour)
+	svc.mu.Unlock()
 	sort.Slice(st.Suggestions, func(i, j int) bool { return st.Suggestions[i].Created.Before(st.Suggestions[j].Created) })
 	return st
 }
 
 // secLast is the last text the secretary said and how many of its
 // replies came after seen.
-func (h *Hub) secLast(id string, seen time.Time) (string, time.Time, int) {
-	msgs, err := h.db.History(id)
+func (svc *secretarySvc) secLast(id string, seen time.Time) (string, time.Time, int) {
+	msgs, err := svc.h.db.History(id)
 	if err != nil {
 		return "", time.Time{}, 0
 	}
@@ -259,8 +261,8 @@ func (h *Hub) secLast(id string, seen time.Time) (string, time.Time, int) {
 
 // secretaryAgent is the program it runs by default: the first installed
 // of Claude Code and Codex.
-func (h *Hub) secretaryAgent() string {
-	agents := h.m.Agents()
+func (svc *secretarySvc) secretaryAgent() string {
+	agents := svc.h.m.Agents()
 	for _, want := range []string{"claude", "codex"} {
 		for _, a := range agents {
 			if a.ID == want && a.Installed {
@@ -280,9 +282,9 @@ func (h *Hub) secretaryAgent() string {
 // turning it off stops it (kept, for when it is turned on again); another
 // agent program starts a new conversation (its notes stay), another model
 // switches the one it has.
-func (h *Hub) SetSecretary(ctx context.Context, s SecretarySettings) (SecretaryState, error) {
-	h.sec.open.Lock()
-	r := h.secRecord()
+func (svc *secretarySvc) SetSecretary(ctx context.Context, s SecretarySettings) (SecretaryState, error) {
+	svc.open.Lock()
+	r := svc.secRecord()
 	prev := r.SecretarySettings
 	if s.Act != SecretaryAnswer {
 		s.Act = SecretaryAdvise
@@ -291,40 +293,40 @@ func (h *Hub) SetSecretary(ctx context.Context, s SecretarySettings) (SecretaryS
 		s.HourlyCap = defaultHourly
 	}
 	r.SecretarySettings = s
-	if err := h.putSecRecord(r); err != nil {
-		h.sec.open.Unlock()
+	if err := svc.putSecRecord(r); err != nil {
+		svc.open.Unlock()
 		return SecretaryState{}, err
 	}
-	h.sec.open.Unlock()
+	svc.open.Unlock()
 	switch {
 	case !s.Enabled && r.Session != "":
-		if meta, err := h.m.Session(r.Session); err == nil && live(meta.Status) {
-			_ = h.m.Stop(ctx, r.Session)
+		if meta, err := svc.h.m.Session(r.Session); err == nil && live(meta.Status) {
+			_ = svc.h.m.Stop(ctx, r.Session)
 		}
 	case s.Enabled && r.Session != "" && s.Agent != "" && prev.Agent != "" && s.Agent != prev.Agent:
-		if _, err := h.ResetSecretary(ctx); err != nil {
-			return h.Secretary(), err
+		if _, err := svc.ResetSecretary(ctx); err != nil {
+			return svc.Secretary(), err
 		}
 	case s.Enabled:
-		if _, err := h.OpenSecretary(ctx); err != nil {
-			return h.Secretary(), err
+		if _, err := svc.OpenSecretary(ctx); err != nil {
+			return svc.Secretary(), err
 		}
 		if r.Session != "" && (s.Act != prev.Act || s.Control != prev.Control || s.Brief != prev.Brief || s.HourlyCap != prev.HourlyCap) {
 			// The conversation runs on: tell it with its next message
 			// (not a turn of its own, which would spend quota).
-			h.sec.noteMu.Lock()
-			h.sec.note = secretarySettingsNote(s)
-			h.sec.noteMu.Unlock()
+			svc.noteMu.Lock()
+			svc.note = secretarySettingsNote(s)
+			svc.noteMu.Unlock()
 		}
 		if s.Model != "" && s.Model != prev.Model && r.Session != "" {
-			if meta, err := h.m.Session(r.Session); err == nil && meta.Model != s.Model {
-				if _, err := h.m.SetConfig(ctx, r.Session, agentd.ConfigSetRequest{ID: "model", Value: s.Model}); err != nil {
-					h.log.Warn("secretary model", "err", err)
+			if meta, err := svc.h.m.Session(r.Session); err == nil && meta.Model != s.Model {
+				if _, err := svc.h.m.SetConfig(ctx, r.Session, agentd.ConfigSetRequest{ID: "model", Value: s.Model}); err != nil {
+					svc.h.log.Warn("secretary model", "err", err)
 				}
 			}
 		}
 	}
-	return h.Secretary(), nil
+	return svc.Secretary(), nil
 }
 
 // settingsHead begins the settings note: a brief (it was "[Paddock
@@ -362,14 +364,14 @@ func secretarySettingsLines(s SecretarySettings) string {
 // withSecretaryNote adds the pending settings note to a message for the
 // secretary: before a Paddock message (it folds with it), after the
 // person's own words.
-func (h *Hub) withSecretaryNote(id, text string) string {
-	if id == "" || id != h.secRecord().Session || strings.HasPrefix(text, settingsHead) {
+func (svc *secretarySvc) withSecretaryNote(id, text string) string {
+	if id == "" || id != svc.secRecord().Session || strings.HasPrefix(text, settingsHead) {
 		return text
 	}
-	h.sec.noteMu.Lock()
-	note := h.sec.note
-	h.sec.note = ""
-	h.sec.noteMu.Unlock()
+	svc.noteMu.Lock()
+	note := svc.note
+	svc.note = ""
+	svc.noteMu.Unlock()
 	if note == "" {
 		return text
 	}
@@ -391,74 +393,74 @@ var errSecretaryOff = errors.New("the secretary is off: turn it on in Settings �
 
 // OpenSecretary makes sure its conversation runs: created the first time,
 // resumed when it was stopped.
-func (h *Hub) OpenSecretary(ctx context.Context) (SecretaryState, error) {
-	h.sec.open.Lock()
-	defer h.sec.open.Unlock()
-	r := h.secRecord()
+func (svc *secretarySvc) OpenSecretary(ctx context.Context) (SecretaryState, error) {
+	svc.open.Lock()
+	defer svc.open.Unlock()
+	r := svc.secRecord()
 	if !r.Enabled {
-		return h.Secretary(), errSecretaryOff
+		return svc.Secretary(), errSecretaryOff
 	}
 	if r.Session != "" {
-		meta, err := h.m.Session(r.Session)
+		meta, err := svc.h.m.Session(r.Session)
 		if err == nil {
 			if !live(meta.Status) {
-				if _, err := h.m.Resume(ctx, r.Session); err != nil {
-					return h.Secretary(), err
+				if _, err := svc.h.m.Resume(ctx, r.Session); err != nil {
+					return svc.Secretary(), err
 				}
 			}
-			return h.Secretary(), nil
+			return svc.Secretary(), nil
 		}
 	}
-	id, err := h.startSecretary(ctx, r)
+	id, err := svc.startSecretary(ctx, r)
 	if err != nil {
-		return h.Secretary(), err
+		return svc.Secretary(), err
 	}
 	r.Session = id
-	if err := h.putSecRecord(r); err != nil {
-		return h.Secretary(), err
+	if err := svc.putSecRecord(r); err != nil {
+		return svc.Secretary(), err
 	}
-	return h.Secretary(), nil
+	return svc.Secretary(), nil
 }
 
 // ResetSecretary starts a fresh conversation; NOTES.md stays.
-func (h *Hub) ResetSecretary(ctx context.Context) (SecretaryState, error) {
-	h.sec.open.Lock()
-	defer h.sec.open.Unlock()
-	r := h.secRecord()
+func (svc *secretarySvc) ResetSecretary(ctx context.Context) (SecretaryState, error) {
+	svc.open.Lock()
+	defer svc.open.Unlock()
+	r := svc.secRecord()
 	if !r.Enabled {
-		return h.Secretary(), errSecretaryOff
+		return svc.Secretary(), errSecretaryOff
 	}
 	if r.Session != "" {
-		if meta, err := h.m.Session(r.Session); err == nil && live(meta.Status) {
-			_ = h.m.Stop(ctx, r.Session)
+		if meta, err := svc.h.m.Session(r.Session); err == nil && live(meta.Status) {
+			_ = svc.h.m.Stop(ctx, r.Session)
 		}
 		r.Earlier = append(r.Earlier, r.Session)
 	}
-	id, err := h.startSecretary(ctx, r)
+	id, err := svc.startSecretary(ctx, r)
 	if err != nil {
-		return h.Secretary(), err
+		return svc.Secretary(), err
 	}
 	r.Session, r.Seen = id, time.Now().UTC()
-	if err := h.putSecRecord(r); err != nil {
-		return h.Secretary(), err
+	if err := svc.putSecRecord(r); err != nil {
+		return svc.Secretary(), err
 	}
-	return h.Secretary(), nil
+	return svc.Secretary(), nil
 }
 
 // SecretarySeen marks what it said as read.
-func (h *Hub) SecretarySeen() (SecretaryState, error) {
-	h.sec.open.Lock()
-	r := h.secRecord()
+func (svc *secretarySvc) SecretarySeen() (SecretaryState, error) {
+	svc.open.Lock()
+	r := svc.secRecord()
 	r.Seen = time.Now().UTC()
-	err := h.putSecRecord(r)
-	h.sec.open.Unlock()
-	return h.Secretary(), err
+	err := svc.putSecRecord(r)
+	svc.open.Unlock()
+	return svc.Secretary(), err
 }
 
 const notesHead = "# Notes\n\nThe secretary's memory: what the person prefers and the standing decisions they made.\n"
 
-func (h *Hub) startSecretary(ctx context.Context, r secretaryRecord) (string, error) {
-	dir := h.SecretaryDir()
+func (svc *secretarySvc) startSecretary(ctx context.Context, r secretaryRecord) (string, error) {
+	dir := svc.SecretaryDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
@@ -470,14 +472,14 @@ func (h *Hub) startSecretary(ctx context.Context, r secretaryRecord) (string, er
 	}
 	agent := r.Agent
 	if agent == "" {
-		agent = h.secretaryAgent()
+		agent = svc.secretaryAgent()
 	}
-	meta, err := h.m.Create(ctx, agentd.CreateRequest{Agent: agent, Model: r.Model, Dir: dir, Role: agentd.RoleSecretary,
+	meta, err := svc.h.m.Create(ctx, agentd.CreateRequest{Agent: agent, Model: r.Model, Dir: dir, Role: agentd.RoleSecretary,
 		Title: SecretaryName, Mode: agentd.ModeAsk, Settings: &agentcfg.Settings{Instructions: secretaryBrief(r.SecretarySettings)}})
 	if err != nil {
 		return "", err
 	}
-	h.ensureRow(meta.ID)
+	svc.h.ensureRow(meta.ID)
 	return meta.ID, nil
 }
 
@@ -509,25 +511,25 @@ Messages starting with "[Paddock brief]" are Paddock telling you what newly need
 
 // ---- proposals ----
 
-func (h *Hub) proposals() []RuleProposal {
+func (svc *secretarySvc) proposals() []RuleProposal {
 	out := []RuleProposal{}
-	if v, err := h.db.GetKV(proposalsKey); err == nil {
+	if v, err := svc.h.db.GetKV(proposalsKey); err == nil {
 		_ = json.Unmarshal([]byte(v), &out)
 	}
 	return out
 }
 
-func (h *Hub) putProposals(list []RuleProposal) error {
+func (svc *secretarySvc) putProposals(list []RuleProposal) error {
 	b, _ := json.Marshal(list)
-	return h.db.PutKV(proposalsKey, string(b))
+	return svc.h.db.PutKV(proposalsKey, string(b))
 }
 
 // DecideProposal confirms a proposed rule (it becomes a rule) or dismisses
 // it.
-func (h *Hub) DecideProposal(id string, accept bool) (SecretaryState, error) {
-	h.sec.open.Lock()
-	defer h.sec.open.Unlock()
-	list := h.proposals()
+func (svc *secretarySvc) DecideProposal(id string, accept bool) (SecretaryState, error) {
+	svc.open.Lock()
+	defer svc.open.Unlock()
+	list := svc.proposals()
 	i := -1
 	for j, p := range list {
 		if p.ID == id {
@@ -535,7 +537,7 @@ func (h *Hub) DecideProposal(id string, accept bool) (SecretaryState, error) {
 		}
 	}
 	if i < 0 {
-		return h.Secretary(), notFound(fmt.Errorf("no proposal %s", id))
+		return svc.Secretary(), notFound(fmt.Errorf("no proposal %s", id))
 	}
 	p := list[i]
 	if accept {
@@ -543,14 +545,14 @@ func (h *Hub) DecideProposal(id string, accept bool) (SecretaryState, error) {
 		if p.Reason != "" {
 			note += ": " + p.Reason
 		}
-		if _, err := h.m.PutRule(store.Rule{Decision: p.Decision, Tool: p.Tool, Command: p.Pattern, Project: p.Project, Agent: p.Agent,
+		if _, err := svc.h.m.PutRule(store.Rule{Decision: p.Decision, Tool: p.Tool, Command: p.Pattern, Project: p.Project, Agent: p.Agent,
 			Note: note, Source: "secretary"}); err != nil {
-			return h.Secretary(), err
+			return svc.Secretary(), err
 		}
 	}
 	list = append(list[:i], list[i+1:]...)
-	err := h.putProposals(list)
-	return h.Secretary(), err
+	err := svc.putProposals(list)
+	return svc.Secretary(), err
 }
 
 // ---- API ----
@@ -561,28 +563,28 @@ func (h *Hub) DecideProposal(id string, accept bool) (SecretaryState, error) {
 //	PUT  /v1/secretary/settings             SecretarySettings → SecretaryState
 //	POST /v1/secretary/open · /reset · /seen
 //	POST /v1/secretary/proposals/{id}       {accept}: confirm or dismiss a proposed rule
-func (h *Hub) secretaryRoutes(mux *http.ServeMux) {
+func (svc *secretarySvc) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/secretary", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, h.Secretary(), nil)
+		reply(w, svc.Secretary(), nil)
 	})
 	mux.HandleFunc("PUT /v1/secretary/settings", func(w http.ResponseWriter, r *http.Request) {
 		var s SecretarySettings
 		if !decode(w, r, &s) {
 			return
 		}
-		st, err := h.SetSecretary(context.WithoutCancel(r.Context()), s)
+		st, err := svc.SetSecretary(context.WithoutCancel(r.Context()), s)
 		reply(w, st, err)
 	})
 	mux.HandleFunc("POST /v1/secretary/open", func(w http.ResponseWriter, r *http.Request) {
-		st, err := h.OpenSecretary(context.WithoutCancel(r.Context()))
+		st, err := svc.OpenSecretary(context.WithoutCancel(r.Context()))
 		reply(w, st, err)
 	})
 	mux.HandleFunc("POST /v1/secretary/reset", func(w http.ResponseWriter, r *http.Request) {
-		st, err := h.ResetSecretary(context.WithoutCancel(r.Context()))
+		st, err := svc.ResetSecretary(context.WithoutCancel(r.Context()))
 		reply(w, st, err)
 	})
 	mux.HandleFunc("POST /v1/secretary/seen", func(w http.ResponseWriter, r *http.Request) {
-		st, err := h.SecretarySeen()
+		st, err := svc.SecretarySeen()
 		reply(w, st, err)
 	})
 	mux.HandleFunc("POST /v1/secretary/actions/{id}/complete", func(w http.ResponseWriter, r *http.Request) {
@@ -590,7 +592,7 @@ func (h *Hub) secretaryRoutes(mux *http.ServeMux) {
 			Outcome string `json:"outcome"`
 		}
 		if decode(w, r, &req) {
-			reply(w, struct{}{}, h.completeSecretaryAction(r.PathValue("id"), req.Outcome))
+			reply(w, struct{}{}, svc.completeSecretaryAction(r.PathValue("id"), req.Outcome))
 		}
 	})
 	mux.HandleFunc("POST /v1/secretary/proposals/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -600,7 +602,52 @@ func (h *Hub) secretaryRoutes(mux *http.ServeMux) {
 		if !decode(w, r, &req) {
 			return
 		}
-		st, err := h.DecideProposal(r.PathValue("id"), req.Accept)
+		st, err := svc.DecideProposal(r.PathValue("id"), req.Accept)
 		reply(w, st, err)
 	})
+}
+
+// SecretaryDir is the secretary's folder.
+func (h *Hub) SecretaryDir() string {
+	return h.sec.SecretaryDir()
+}
+
+// SecretaryID is the secretary's session ("" when it has none).
+func (h *Hub) SecretaryID() string {
+	return h.sec.SecretaryID()
+}
+
+// Secretary describes it.
+func (h *Hub) Secretary() SecretaryState {
+	return h.sec.Secretary()
+}
+
+// SetSecretary saves the settings. Turning it on starts its conversation;
+// turning it off stops it (kept, for when it is turned on again); another
+// agent program starts a new conversation (its notes stay), another model
+// switches the one it has.
+func (h *Hub) SetSecretary(ctx context.Context, s SecretarySettings) (SecretaryState, error) {
+	return h.sec.SetSecretary(ctx, s)
+}
+
+// OpenSecretary makes sure its conversation runs: created the first time,
+// resumed when it was stopped.
+func (h *Hub) OpenSecretary(ctx context.Context) (SecretaryState, error) {
+	return h.sec.OpenSecretary(ctx)
+}
+
+// ResetSecretary starts a fresh conversation; NOTES.md stays.
+func (h *Hub) ResetSecretary(ctx context.Context) (SecretaryState, error) {
+	return h.sec.ResetSecretary(ctx)
+}
+
+// SecretarySeen marks what it said as read.
+func (h *Hub) SecretarySeen() (SecretaryState, error) {
+	return h.sec.SecretarySeen()
+}
+
+// DecideProposal confirms a proposed rule (it becomes a rule) or dismisses
+// it.
+func (h *Hub) DecideProposal(id string, accept bool) (SecretaryState, error) {
+	return h.sec.DecideProposal(id, accept)
 }

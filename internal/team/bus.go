@@ -21,7 +21,7 @@ import (
 func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessage) (mcpbus.Result, error) {
 	me := h.ensureRow(session)
 	if me.Kind == store.KindSecretary {
-		return h.secretaryCall(ctx, me, tool, args)
+		return h.sec.secretaryCall(ctx, me, tool, args)
 	}
 	if me.Kind != store.KindAgent {
 		return mcpbus.Result{}, fmt.Errorf("no agent session %s", session)
@@ -581,7 +581,7 @@ func (h *Hub) doReport(me store.Session, status, summary, mark string) (mcpbus.R
 		ev["advisor"] = mark
 	}
 	h.teamEvent(me.Team, "report", ev)
-	h.lineReported(me, status, summary) // a split line: card status, result back in the original conversation
+	h.splits.lineReported(me, status, summary) // a split line: card status, result back in the original conversation
 	// Tell whoever gave the task: the delegating session, else the lead,
 	// else the human.
 	to := store.ToHuman

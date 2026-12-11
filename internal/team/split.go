@@ -165,8 +165,8 @@ const (
 // splitMu serializes read-modify-write of line records.
 var splitMu sync.Mutex
 
-func (h *Hub) line(id string) (SplitLine, bool) {
-	v, err := h.db.GetKV(kvLine + id)
+func (svc *splitSvc) line(id string) (SplitLine, bool) {
+	v, err := svc.h.db.GetKV(kvLine + id)
 	if err != nil {
 		return SplitLine{}, false
 	}
@@ -174,45 +174,45 @@ func (h *Hub) line(id string) (SplitLine, bool) {
 	return l, json.Unmarshal([]byte(v), &l) == nil
 }
 
-func (h *Hub) putLine(l SplitLine) {
+func (svc *splitSvc) putLine(l SplitLine) {
 	l.Live, l.Turns, l.Edge = "", 0, ""
 	b, _ := json.Marshal(l)
-	if err := h.db.PutKV(kvLine+l.Session, string(b)); err != nil {
-		h.log.Warn("split line", "err", err)
+	if err := svc.h.db.PutKV(kvLine+l.Session, string(b)); err != nil {
+		svc.h.log.Warn("split line", "err", err)
 	}
-	_ = h.db.PutKV(kvLineOf+l.Parent+"/"+l.Session, "")
+	_ = svc.h.db.PutKV(kvLineOf+l.Parent+"/"+l.Session, "")
 }
 
 // updateLine changes a line's record; false when it is not a line or fn
 // reports no change (nothing is written then).
-func (h *Hub) updateLine(id string, fn func(*SplitLine) bool) (SplitLine, bool) {
+func (svc *splitSvc) updateLine(id string, fn func(*SplitLine) bool) (SplitLine, bool) {
 	splitMu.Lock()
 	defer splitMu.Unlock()
-	l, ok := h.line(id)
+	l, ok := svc.line(id)
 	if !ok || !fn(&l) {
 		return l, false
 	}
-	h.putLine(l)
+	svc.putLine(l)
 	return l, true
 }
 
 // Lines lists the lines split off a session, oldest first, with their
 // live status.
-func (h *Hub) Lines(parent string) ([]SplitLine, error) {
-	kvs, err := h.db.KVPrefix(kvLineOf + parent + "/")
+func (svc *splitSvc) Lines(parent string) ([]SplitLine, error) {
+	kvs, err := svc.h.db.KVPrefix(kvLineOf + parent + "/")
 	if err != nil {
 		return nil, err
 	}
 	out := []SplitLine{}
 	for _, kv := range kvs {
-		l, ok := h.line(strings.TrimPrefix(kv[0], kvLineOf+parent+"/"))
+		l, ok := svc.line(strings.TrimPrefix(kv[0], kvLineOf+parent+"/"))
 		if !ok {
 			continue
 		}
-		if x, err := h.db.Session(l.Session); err == nil {
-			l.Live = h.liveStatus(x)
+		if x, err := svc.h.db.Session(l.Session); err == nil {
+			l.Live = svc.h.liveStatus(x)
 		}
-		if meta, err := h.m.Session(l.Session); err == nil {
+		if meta, err := svc.h.m.Session(l.Session); err == nil {
 			l.Turns = meta.Turns
 		}
 		l.Edge = "split"
@@ -223,9 +223,9 @@ func (h *Hub) Lines(parent string) ([]SplitLine, error) {
 }
 
 // splitEvent goes to the session's team stream and its own event stream.
-func (h *Hub) splitEvent(x store.Session, kind string, data any) {
-	h.teamEvent(x.Team, kind, data)
-	h.m.Publish(x.ID, kind, data)
+func (svc *splitSvc) splitEvent(x store.Session, kind string, data any) {
+	svc.h.teamEvent(x.Team, kind, data)
+	svc.h.m.Publish(x.ID, kind, data)
 }
 
 // ---- split ----
@@ -234,8 +234,8 @@ func (h *Hub) splitEvent(x store.Session, kind string, data any) {
 // whose files start from the session's current files or the checkpoint
 // at From, given its context pack. The original conversation gets a
 // split_out card and, in lead mode, leads a team of the lines.
-func (h *Hub) Split(ctx context.Context, id string, r SplitRequest) (SplitResult, error) {
-	pv, err := h.Preview(ctx, id, r)
+func (svc *splitSvc) Split(ctx context.Context, id string, r SplitRequest) (SplitResult, error) {
+	pv, err := svc.Preview(ctx, id, r)
 	if err != nil {
 		return SplitResult{}, err
 	}
@@ -243,40 +243,40 @@ func (h *Hub) Split(ctx context.Context, id string, r SplitRequest) (SplitResult
 	if mode != "lead" && mode != "plain" {
 		return SplitResult{}, badRequest(errors.New("parent_mode must be lead or plain"))
 	}
-	src, meta, err := h.source(id)
+	src, meta, err := svc.h.source(id)
 	if err != nil {
 		return SplitResult{}, err
 	}
 	if mode == "lead" {
-		src = h.ensureTeam(src)
+		src = svc.h.ensureTeam(src)
 	}
-	inRepo := h.inRepo(id, meta)
+	inRepo := svc.h.inRepo(id, meta)
 	// Where the lines' files start, once for all of them.
 	from, base := r.From, ""
 	if inRepo {
 		cpN := 0
 		if from != "" {
-			msg, _ := h.msgIn(id, from)
+			msg, _ := svc.msgIn(id, from)
 			if msg.Role == "user" {
 				cpN = msg.Checkpoint
-			} else if next, ok := h.nextUser(id, msg); ok {
+			} else if next, ok := svc.h.nextUser(id, msg); ok {
 				cpN = next.Checkpoint
 			}
 		}
 		if cpN > 0 {
-			cp, err := h.checkpoint(id, cpN)
+			cp, err := svc.h.checkpoint(id, cpN)
 			if err != nil {
 				return SplitResult{}, err
 			}
 			base = cp.Commit
-		} else if cp, err := h.snapshot(src, "split"); err == nil {
+		} else if cp, err := svc.h.snapshot(src, "split"); err == nil {
 			base = cp.Commit
 		}
 	}
 	at := firstNonEmpty(from, src.Head)
 	out := SplitResult{Split: store.NewID("split")}
 	for _, p := range pv.Packs {
-		l, err := h.startLine(ctx, src, meta, p, mode, at, base, inRepo, r)
+		l, err := svc.startLine(ctx, src, meta, p, mode, at, base, inRepo, r)
 		if err != nil {
 			return out, err
 		}
@@ -293,33 +293,33 @@ func (h *Hub) Split(ctx context.Context, id string, r SplitRequest) (SplitResult
 		card.Content = append(card.Content, store.Block{Type: "split_out", ID: l.Session, Name: l.Name, Text: l.Goal, Status: "working", Input: in})
 		names = append(names, fmt.Sprintf("%s (%s): %s", l.Name, firstNonEmpty(l.Agent, "agent"), firstLine(l.Goal, 160)))
 	}
-	if m, err := h.db.Append(card); err == nil {
+	if m, err := svc.h.db.Append(card); err == nil {
 		out.Card = m.ID
 		for i := range out.Lines {
 			out.Lines[i].Card = m.ID
 		}
 	} else {
-		h.log.Warn("split card", "err", err)
+		svc.h.log.Warn("split card", "err", err)
 	}
 	for _, l := range out.Lines {
-		h.putLine(l)
+		svc.putLine(l)
 	}
 	if mode == "lead" {
-		h.addPrefix(id, "[Paddock team] Parts of this work were split off to teammates who report back to you:\n- "+strings.Join(names, "\n- "))
+		svc.h.addPrefix(id, "[Paddock team] Parts of this work were split off to teammates who report back to you:\n- "+strings.Join(names, "\n- "))
 	} else {
-		h.addPrefix(id, "[Paddock team] Parts of this conversation were split off into separate lines that run on their own (their results will be posted here):\n- "+strings.Join(names, "\n- "))
+		svc.h.addPrefix(id, "[Paddock team] Parts of this conversation were split off into separate lines that run on their own (their results will be posted here):\n- "+strings.Join(names, "\n- "))
 	}
 	edges := make([]map[string]string, 0, len(out.Lines))
 	for _, l := range out.Lines {
 		edges = append(edges, map[string]string{"from": id, "to": l.Session, "kind": "split"})
 	}
-	h.splitEvent(src, "split", map[string]any{"session": id, "split": out.Split, "sessions": out.Sessions, "lines": out.Lines,
+	svc.splitEvent(src, "split", map[string]any{"session": id, "split": out.Split, "sessions": out.Sessions, "lines": out.Lines,
 		"parent_mode": mode, "from": from, "card": out.Card, "items": r.Items, "edges": edges})
 	return out, nil
 }
 
 // startLine starts one line from its pack.
-func (h *Hub) startLine(ctx context.Context, src store.Session, meta agentd.Meta, p ContextPack, mode, at, base string, inRepo bool, r SplitRequest) (SplitLine, error) {
+func (svc *splitSvc) startLine(ctx context.Context, src store.Session, meta agentd.Meta, p ContextPack, mode, at, base string, inRepo bool, r SplitRequest) (SplitLine, error) {
 	agent := firstNonEmpty(p.Agent, r.Agent, meta.Agent)
 	model := p.Model
 	if model == "" && agent == meta.Agent {
@@ -328,7 +328,7 @@ func (h *Hub) startLine(ctx context.Context, src store.Session, meta agentd.Meta
 	here := device(src)
 	dev := normDevice(firstNonEmpty(p.Device, here))
 	if dev == "auto" {
-		picked, err := h.m.PickNode("auto", agent)
+		picked, err := svc.h.m.PickNode("auto", agent)
 		if err != nil {
 			return SplitLine{}, err
 		}
@@ -338,7 +338,7 @@ func (h *Hub) startLine(ctx context.Context, src store.Session, meta agentd.Meta
 	name := p.Name
 	nameSource := store.NameUser
 	if team != "" {
-		name = h.uniqueName(team, name)
+		name = svc.h.uniqueName(team, name)
 	}
 	role := "worker"
 	if mode == "plain" {
@@ -354,11 +354,11 @@ func (h *Hub) startLine(ctx context.Context, src store.Session, meta agentd.Meta
 	} else {
 		// Another machine: the project's checkout there (cloned if it has
 		// none); files do not cross machines, so it starts from HEAD.
-		path, remoteURL, err := h.repoOf(ctx, src.ID)
+		path, remoteURL, err := svc.h.repoOf(ctx, src.ID)
 		if err != nil {
 			return SplitLine{}, err
 		}
-		dir, err := h.checkoutOn(ctx, here, path, remoteURL, dev)
+		dir, err := svc.h.checkoutOn(ctx, here, path, remoteURL, dev)
 		if err != nil {
 			return SplitLine{}, err
 		}
@@ -380,10 +380,10 @@ func (h *Hub) startLine(ctx context.Context, src store.Session, meta agentd.Meta
 		prefix: p.render(src, cross),
 		prompt: prompt,
 	}
-	row, nm, err := h.spawn(ctx, req)
+	row, nm, err := svc.h.spawn(ctx, req)
 	if err != nil && cross && strings.Contains(err.Error(), "not in a git repository") {
 		req.create.Worktree = false
-		row, nm, err = h.spawn(ctx, req)
+		row, nm, err = svc.h.spawn(ctx, req)
 	}
 	if err != nil {
 		return SplitLine{}, err
@@ -400,21 +400,21 @@ func (h *Hub) startLine(ctx context.Context, src store.Session, meta agentd.Meta
 
 // lineLive tells the original conversation a line's session changed
 // status (nothing is stored: the live status is the session's).
-func (h *Hub) lineLive(id, status string) {
-	l, ok := h.line(id)
+func (svc *splitSvc) lineLive(id, status string) {
+	l, ok := svc.line(id)
 	if !ok {
 		return
 	}
-	h.lineEvent(l, status)
+	svc.lineEvent(l, status)
 }
 
-func (h *Hub) lineEvent(l SplitLine, live string) {
-	parent, err := h.db.Session(l.Parent)
+func (svc *splitSvc) lineEvent(l SplitLine, live string) {
+	parent, err := svc.h.db.Session(l.Parent)
 	if err != nil {
 		return
 	}
 	turns := 0
-	if meta, err := h.m.Session(l.Session); err == nil {
+	if meta, err := svc.h.m.Session(l.Session); err == nil {
 		turns = meta.Turns
 		if live == "" {
 			live = meta.Status
@@ -422,16 +422,16 @@ func (h *Hub) lineEvent(l SplitLine, live string) {
 	}
 	data := map[string]any{"session": l.Session, "parent": l.Parent, "split": l.Split, "name": l.Name, "agent": l.Agent,
 		"live": live, "status": l.Status, "summary": l.Summary, "turns": turns, "card": l.Card}
-	h.splitEvent(parent, "split_line_status", data)
-	if x, err := h.db.Session(l.Session); err == nil && x.Team != "" && x.Team != parent.Team {
-		h.teamEvent(x.Team, "split_line_status", data)
+	svc.splitEvent(parent, "split_line_status", data)
+	if x, err := svc.h.db.Session(l.Session); err == nil && x.Team != "" && x.Team != parent.Team {
+		svc.h.teamEvent(x.Team, "split_line_status", data)
 	}
 }
 
 // lineReported records a line's report; a finished line posts its result
 // back into the original conversation (once).
-func (h *Hub) lineReported(me store.Session, status, summary string) {
-	l, changed := h.updateLine(me.ID, func(l *SplitLine) bool {
+func (svc *splitSvc) lineReported(me store.Session, status, summary string) {
+	l, changed := svc.updateLine(me.ID, func(l *SplitLine) bool {
 		if l.Status == status && l.Summary == summary {
 			return false
 		}
@@ -441,12 +441,12 @@ func (h *Hub) lineReported(me store.Session, status, summary string) {
 	if !changed {
 		return
 	}
-	h.lineEvent(l, "")
+	svc.lineEvent(l, "")
 	if (status == "done" || status == "failed") && l.Result == "" {
-		h.bg.Add(1)
+		svc.h.bg.Add(1)
 		go func() {
-			defer h.bg.Done()
-			h.postResult(me.ID)
+			defer svc.h.bg.Done()
+			svc.postResult(me.ID)
 		}()
 	}
 }
@@ -479,12 +479,12 @@ func diffStat(d string) []FileChange {
 }
 
 // lineChanges is what a line changed since it started.
-func (h *Hub) lineChanges(id string) []FileChange {
-	cps, err := h.m.Checkpoints(id)
+func (svc *splitSvc) lineChanges(id string) []FileChange {
+	cps, err := svc.h.m.Checkpoints(id)
 	if err != nil || len(cps) == 0 {
 		return nil
 	}
-	d, err := h.m.Diff(id, cps[0].N)
+	d, err := svc.h.m.Diff(id, cps[0].N)
 	if err != nil {
 		return nil
 	}
@@ -493,19 +493,19 @@ func (h *Hub) lineChanges(id string) []FileChange {
 
 // postResult posts a finished line's result card (summary, changes,
 // deliverables) into the original conversation.
-func (h *Hub) postResult(id string) {
+func (svc *splitSvc) postResult(id string) {
 	splitMu.Lock()
-	l, ok := h.line(id)
+	l, ok := svc.line(id)
 	if !ok || l.Result != "" {
 		splitMu.Unlock()
 		return
 	}
 	l.Result = "pending"
-	h.putLine(l)
+	svc.putLine(l)
 	splitMu.Unlock()
-	h.Flush()
-	x, _ := h.db.Session(id)
-	changes := h.lineChanges(id)
+	svc.h.Flush()
+	x, _ := svc.h.db.Session(id)
+	changes := svc.lineChanges(id)
 	var paths []string
 	for _, c := range changes {
 		paths = append(paths, c.Path)
@@ -518,7 +518,7 @@ func (h *Hub) postResult(id string) {
 		URL   string `json:"url,omitempty"`
 	}
 	var ds []deliv
-	if list, err := h.db.Deliverables("", id); err == nil {
+	if list, err := svc.h.db.Deliverables("", id); err == nil {
 		for _, d := range withoutWorkingFiles(list) {
 			ds = append(ds, deliv{ID: d.ID, Title: d.Title, Kind: d.Kind, Path: d.Path, URL: d.URL})
 		}
@@ -526,15 +526,15 @@ func (h *Hub) postResult(id string) {
 	in, _ := json.Marshal(map[string]any{"split": l.Split, "session": id, "name": l.Name, "agent": l.Agent, "model": firstNonEmpty(x.Model, l.Model),
 		"status": l.Status, "summary": l.Summary, "branch": firstNonEmpty(x.Branch, l.Branch), "worktree": firstNonEmpty(x.Worktree, l.Worktree),
 		"changes": changes, "deliverables": ds})
-	msg, err := h.db.Append(store.Message{Session: l.Parent, Role: "system", Created: time.Now().UTC(),
+	msg, err := svc.h.db.Append(store.Message{Session: l.Parent, Role: "system", Created: time.Now().UTC(),
 		Content: []store.Block{{Type: "split_result", ID: id, Name: l.Name, Text: l.Summary, Status: l.Status, Paths: paths, Input: in}}})
 	if err != nil {
-		h.log.Warn("split result", "err", err)
-		h.updateLine(id, func(l *SplitLine) bool { l.Result = ""; return true })
+		svc.h.log.Warn("split result", "err", err)
+		svc.updateLine(id, func(l *SplitLine) bool { l.Result = ""; return true })
 		return
 	}
-	l, _ = h.updateLine(id, func(l *SplitLine) bool { l.Result = msg.ID; return true })
-	parent, err := h.db.Session(l.Parent)
+	l, _ = svc.updateLine(id, func(l *SplitLine) bool { l.Result = msg.ID; return true })
+	parent, err := svc.h.db.Session(l.Parent)
 	if err != nil {
 		return
 	}
@@ -547,9 +547,9 @@ func (h *Hub) postResult(id string) {
 		if l.Branch != "" {
 			note += "\n(branch " + l.Branch + ")"
 		}
-		h.addPrefix(l.Parent, note)
+		svc.h.addPrefix(l.Parent, note)
 	}
-	h.splitEvent(parent, "split_result", map[string]any{"session": id, "parent": l.Parent, "split": l.Split, "name": l.Name, "agent": l.Agent,
+	svc.splitEvent(parent, "split_result", map[string]any{"session": id, "parent": l.Parent, "split": l.Split, "name": l.Name, "agent": l.Agent,
 		"status": l.Status, "summary": l.Summary, "changes": changes, "deliverables": ds, "message": msg.ID, "card": l.Card})
 }
 
@@ -583,12 +583,12 @@ type RejoinResult struct {
 // Rejoin merges lines' code (Merge) and conversation (a digest a cheap
 // model writes) back into the original conversation; any subset of the
 // lines can be rejoined.
-func (h *Hub) Rejoin(ctx context.Context, id string, r RejoinRequest) (RejoinResult, error) {
-	src, meta, err := h.source(id)
+func (svc *splitSvc) Rejoin(ctx context.Context, id string, r RejoinRequest) (RejoinResult, error) {
+	src, meta, err := svc.h.source(id)
 	if err != nil {
 		return RejoinResult{}, err
 	}
-	all, err := h.Lines(id)
+	all, err := svc.Lines(id)
 	if err != nil {
 		return RejoinResult{}, err
 	}
@@ -626,7 +626,7 @@ func (h *Hub) Rejoin(ctx context.Context, id string, r RejoinRequest) (RejoinRes
 	code := r.Code
 	if code == "" {
 		code = "none"
-		if lm, err := h.m.Session(ids[0]); err == nil && h.inRepo(ids[0], lm) {
+		if lm, err := svc.h.m.Session(ids[0]); err == nil && svc.h.inRepo(ids[0], lm) {
 			code = "merge"
 		}
 	}
@@ -638,43 +638,43 @@ func (h *Hub) Rejoin(ctx context.Context, id string, r RejoinRequest) (RejoinRes
 		into := ""
 		// The original conversation merges when it can: in a repository,
 		// on the lines' machine, and not busy.
-		if lm, err := h.m.Session(ids[0]); err == nil && lm.Node == meta.Node && meta.Status == agentd.StatusIdle && h.inRepo(id, meta) {
+		if lm, err := svc.h.m.Session(ids[0]); err == nil && lm.Node == meta.Node && meta.Status == agentd.StatusIdle && svc.h.inRepo(id, meta) {
 			into = id
 		}
-		res, err := h.Merge(ctx, MergeRequest{Sessions: ids, Into: into, Agent: r.Agent, Model: r.Model, Note: r.Note})
+		res, err := svc.h.Merge(ctx, MergeRequest{Sessions: ids, Into: into, Agent: r.Agent, Model: r.Model, Note: r.Note})
 		if err != nil {
 			return out, err
 		}
 		out.Merge = &res
 	}
 	if conv == "summary" {
-		out.Digest, out.Source = h.digest(ctx, src, lines)
+		out.Digest, out.Source = svc.digest(ctx, src, lines)
 		in, _ := json.Marshal(map[string]any{"lines": ids, "code": code, "merge": out.Merge, "source": out.Source})
-		msg, err := h.db.Append(store.Message{Session: id, Role: "system", Created: time.Now().UTC(),
+		msg, err := svc.h.db.Append(store.Message{Session: id, Role: "system", Created: time.Now().UTC(),
 			Content: []store.Block{{Type: "rejoin", Text: out.Digest, Input: in}}})
 		if err != nil {
 			return out, err
 		}
 		out.Message = msg.ID
-		h.addPrefix(id, "[Paddock handoff] These lines were brought back into this conversation. Merged digest:\n\n"+out.Digest)
+		svc.h.addPrefix(id, "[Paddock handoff] These lines were brought back into this conversation. Merged digest:\n\n"+out.Digest)
 	}
 	for _, s := range ids {
-		h.updateLine(s, func(l *SplitLine) bool { l.Rejoined = true; return true })
+		svc.updateLine(s, func(l *SplitLine) bool { l.Rejoined = true; return true })
 	}
-	h.splitEvent(src, "rejoin", map[string]any{"session": id, "lines": ids, "code": code, "conversation": conv, "merge": out.Merge,
+	svc.splitEvent(src, "rejoin", map[string]any{"session": id, "lines": ids, "code": code, "conversation": conv, "merge": out.Merge,
 		"message": out.Message, "source": out.Source})
 	return out, nil
 }
 
 // digest is a merged account of the lines: a cheap model's, else their
 // reports one after another.
-func (h *Hub) digest(ctx context.Context, src store.Session, lines []SplitLine) (string, string) {
+func (svc *splitSvc) digest(ctx context.Context, src store.Session, lines []SplitLine) (string, string) {
 	var in strings.Builder
 	var plain strings.Builder
 	for _, l := range lines {
-		x, _ := h.db.Session(l.Session)
+		x, _ := svc.h.db.Session(l.Session)
 		summary := firstNonEmpty(l.Summary, x.ReportSummary)
-		changes := h.lineChanges(l.Session)
+		changes := svc.lineChanges(l.Session)
 		fmt.Fprintf(&in, "## Line %q (%s)\nGoal: %s\nStatus: %s\nReport: %s\n", l.Name, describe(x), l.Goal, firstNonEmpty(l.Status, x.ReportStatus), summary)
 		fmt.Fprintf(&plain, "- **%s** (%s, %s): %s", l.Name, firstNonEmpty(l.Agent, x.Agent), firstNonEmpty(l.Status, "working"), firstNonEmpty(summary, l.Goal))
 		if len(changes) > 0 {
@@ -686,7 +686,7 @@ func (h *Hub) digest(ctx context.Context, src store.Session, lines []SplitLine) 
 			fmt.Fprintf(&plain, " — changed %s", strings.Join(ps, ", "))
 		}
 		plain.WriteString("\n")
-		if hist, err := h.db.History(l.Session); err == nil && len(hist) > 0 {
+		if hist, err := svc.h.db.History(l.Session); err == nil && len(hist) > 0 {
 			in.WriteString("Conversation (latest turns):\n" + Transcript(hist, 12000) + "\n")
 		}
 		in.WriteString("\n")
@@ -699,10 +699,10 @@ func (h *Hub) digest(ctx context.Context, src store.Session, lines []SplitLine) 
 	sys := "You merge the results of several parallel lines of work (split off one conversation with AI coding agents) back into that conversation. " +
 		"Write a concise merged digest: what each line achieved, the combined state of the work, conflicts or overlaps between lines, decisions made, and what is left. " +
 		"Use short headed sections and bullets. Do not invent anything that is not in the input. Write in the language the lines' goals are written in."
-	if d, err := h.complete(cctx, h.model("cheap"), sys, text, nil); err == nil && strings.TrimSpace(d) != "" {
+	if d, err := svc.h.complete(cctx, svc.h.model("cheap"), sys, text, nil); err == nil && strings.TrimSpace(d) != "" {
 		return strings.TrimSpace(d), "model"
 	} else if err != nil {
-		h.log.Info("rejoin digest: falling back", "err", err)
+		svc.h.log.Info("rejoin digest: falling back", "err", err)
 	}
 	return "Rejoined lines:\n" + strings.TrimRight(plain.String(), "\n"), "heuristic"
 }
@@ -713,13 +713,13 @@ func mustJSON(v any) []byte {
 }
 
 // splitRoutes adds the split endpoints (see the top of this file).
-func (h *Hub) splitRoutes(mux *http.ServeMux) {
+func (svc *splitSvc) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/sessions/{id}/split/suggest", func(w http.ResponseWriter, r *http.Request) {
 		var req SuggestRequest
 		if !decode(w, r, &req) {
 			return
 		}
-		v, err := h.SuggestSplit(context.WithoutCancel(r.Context()), r.PathValue("id"), req)
+		v, err := svc.SuggestSplit(context.WithoutCancel(r.Context()), r.PathValue("id"), req)
 		reply(w, v, err)
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/split/preview", func(w http.ResponseWriter, r *http.Request) {
@@ -727,7 +727,7 @@ func (h *Hub) splitRoutes(mux *http.ServeMux) {
 		if !decode(w, r, &req) {
 			return
 		}
-		v, err := h.Preview(context.WithoutCancel(r.Context()), r.PathValue("id"), req)
+		v, err := svc.Preview(context.WithoutCancel(r.Context()), r.PathValue("id"), req)
 		reply(w, v, err)
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/split", func(w http.ResponseWriter, r *http.Request) {
@@ -735,11 +735,11 @@ func (h *Hub) splitRoutes(mux *http.ServeMux) {
 		if !decode(w, r, &req) {
 			return
 		}
-		v, err := h.Split(context.WithoutCancel(r.Context()), r.PathValue("id"), req)
+		v, err := svc.Split(context.WithoutCancel(r.Context()), r.PathValue("id"), req)
 		reply(w, v, err)
 	})
 	mux.HandleFunc("GET /v1/sessions/{id}/splits", func(w http.ResponseWriter, r *http.Request) {
-		v, err := h.Lines(r.PathValue("id"))
+		v, err := svc.Lines(r.PathValue("id"))
 		reply(w, v, err)
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/rejoin", func(w http.ResponseWriter, r *http.Request) {
@@ -747,7 +747,47 @@ func (h *Hub) splitRoutes(mux *http.ServeMux) {
 		if !decode(w, r, &req) {
 			return
 		}
-		v, err := h.Rejoin(context.WithoutCancel(r.Context()), r.PathValue("id"), req)
+		v, err := svc.Rejoin(context.WithoutCancel(r.Context()), r.PathValue("id"), req)
 		reply(w, v, err)
 	})
+}
+
+// splitSvc manages workstreams split from a conversation.
+type splitSvc struct {
+	h *Hub
+}
+
+func newSplitSvc(h *Hub) *splitSvc {
+	return &splitSvc{h: h}
+}
+
+// SuggestSplit proposes how to split a conversation.
+func (h *Hub) SuggestSplit(ctx context.Context, id string, r SuggestRequest) (Suggestion, error) {
+	return h.splits.SuggestSplit(ctx, id, r)
+}
+
+// Preview builds the context packs a split would start.
+func (h *Hub) Preview(ctx context.Context, id string, r SplitRequest) (Preview, error) {
+	return h.splits.Preview(ctx, id, r)
+}
+
+// Lines lists the lines split off a session, oldest first, with their
+// live status.
+func (h *Hub) Lines(parent string) ([]SplitLine, error) {
+	return h.splits.Lines(parent)
+}
+
+// Split starts one line per pack: a new session (any agent, any machine)
+// whose files start from the session's current files or the checkpoint
+// at From, given its context pack. The original conversation gets a
+// split_out card and, in lead mode, leads a team of the lines.
+func (h *Hub) Split(ctx context.Context, id string, r SplitRequest) (SplitResult, error) {
+	return h.splits.Split(ctx, id, r)
+}
+
+// Rejoin merges lines' code (Merge) and conversation (a digest a cheap
+// model writes) back into the original conversation; any subset of the
+// lines can be rejoined.
+func (h *Hub) Rejoin(ctx context.Context, id string, r RejoinRequest) (RejoinResult, error) {
+	return h.splits.Rejoin(ctx, id, r)
 }

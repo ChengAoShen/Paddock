@@ -82,12 +82,12 @@ type cachedSuggestion struct {
 }
 
 // SuggestSplit proposes how to split a conversation.
-func (h *Hub) SuggestSplit(ctx context.Context, id string, r SuggestRequest) (Suggestion, error) {
-	src, meta, err := h.source(id)
+func (svc *splitSvc) SuggestSplit(ctx context.Context, id string, r SuggestRequest) (Suggestion, error) {
+	src, meta, err := svc.h.source(id)
 	if err != nil {
 		return Suggestion{}, err
 	}
-	hist, err := h.db.History(id)
+	hist, err := svc.h.db.History(id)
 	if err != nil {
 		return Suggestion{}, err
 	}
@@ -116,21 +116,21 @@ func (h *Hub) SuggestSplit(ctx context.Context, id string, r SuggestRequest) (Su
 	lang := firstNonEmpty(r.Lang, langOf(hist))
 	key := suggestKey(src.Head, lang, r)
 	if !r.Refresh {
-		if c, ok := h.cachedSuggestion(id); ok && c.Key == key {
+		if c, ok := svc.cachedSuggestion(id); ok && c.Key == key {
 			s := c.Suggestion
 			s.Cached = true
 			return s, nil
 		}
 	}
-	env := h.splitEnv(ctx, meta)
+	env := svc.splitEnv(ctx, meta)
 	out := Suggestion{Session: id, Head: src.Head, Lang: lang}
-	model := h.model("cheap")
-	props, attempts, err := h.askSplit(ctx, model, hist, lang, r.Max, env)
+	model := svc.h.model("cheap")
+	props, attempts, err := svc.askSplit(ctx, model, hist, lang, r.Max, env)
 	out.Attempts = attempts
 	if err == nil {
 		out.Source, out.Model, out.Proposals = "model", model, props
 	} else {
-		h.log.Info("split suggest: heuristics", "session", id, "err", err)
+		svc.h.log.Info("split suggest: heuristics", "session", id, "err", err)
 		out.Source, out.Error, out.Proposals = "heuristic", err.Error(), heuristicSplit(hist, lang, r.Max)
 	}
 	for i := range out.Proposals {
@@ -145,10 +145,10 @@ func (h *Hub) SuggestSplit(ctx context.Context, id string, r SuggestRequest) (Su
 		c := cachedSuggestion{Key: key, Suggestion: out}
 		suggestCache.Store(id, c)
 		if b, err := json.Marshal(c); err == nil {
-			_ = h.db.PutKV(kvSuggest+id, string(b))
+			_ = svc.h.db.PutKV(kvSuggest+id, string(b))
 		}
 	}
-	h.splitEvent(src, "split_suggested", map[string]any{"session": id, "head": out.Head, "source": out.Source, "proposals": out.Proposals})
+	svc.splitEvent(src, "split_suggested", map[string]any{"session": id, "head": out.Head, "source": out.Source, "proposals": out.Proposals})
 	return out, nil
 }
 
@@ -157,11 +157,11 @@ func suggestKey(head, lang string, r SuggestRequest) string {
 	return hex.EncodeToString(sum[:12])
 }
 
-func (h *Hub) cachedSuggestion(id string) (cachedSuggestion, bool) {
+func (svc *splitSvc) cachedSuggestion(id string) (cachedSuggestion, bool) {
 	if v, ok := suggestCache.Load(id); ok {
 		return v.(cachedSuggestion), true
 	}
-	v, err := h.db.GetKV(kvSuggest + id)
+	v, err := svc.h.db.GetKV(kvSuggest + id)
 	if err != nil {
 		return cachedSuggestion{}, false
 	}
@@ -194,8 +194,8 @@ Rules:
 
 // askSplit asks the model, validating its answer and retrying with the
 // error, up to three attempts.
-func (h *Hub) askSplit(ctx context.Context, model string, hist []store.Message, lang string, maxN int, env splitEnv) ([]Proposal, int, error) {
-	if h.opts.Gateway == "" || model == "" {
+func (svc *splitSvc) askSplit(ctx context.Context, model string, hist []store.Message, lang string, maxN int, env splitEnv) ([]Proposal, int, error) {
+	if svc.h.opts.Gateway == "" || model == "" {
 		return nil, 0, errors.New("no cheap model through the gateway")
 	}
 	ids := map[string]bool{}
@@ -212,7 +212,7 @@ func (h *Hub) askSplit(ctx context.Context, model string, hist []store.Message, 
 			prompt += fmt.Sprintf("\n\nYour previous answer was rejected: %v\nPrevious answer:\n%s\n\nAnswer again with valid JSON that follows every rule.", lastErr, truncate(prev, 4000))
 		}
 		cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		text, err := h.complete(cctx, model, sys, prompt, nil)
+		text, err := svc.h.complete(cctx, model, sys, prompt, nil)
 		cancel()
 		if err != nil {
 			if ctx.Err() != nil {
@@ -655,9 +655,9 @@ type envMachine struct {
 // splitEnv collects the installed agents, the machines (the nodes API,
 // when the nodes layer is installed) and the quotas (the gateway's
 // status).
-func (h *Hub) splitEnv(ctx context.Context, meta agentd.Meta) splitEnv {
+func (svc *splitSvc) splitEnv(ctx context.Context, meta agentd.Meta) splitEnv {
 	env := splitEnv{tight: map[string]bool{}}
-	for _, a := range h.m.Agents() {
+	for _, a := range svc.h.m.Agents() {
 		if a.Installed {
 			env.agents = append(env.agents, a)
 		}
@@ -666,7 +666,7 @@ func (h *Hub) splitEnv(ctx context.Context, meta agentd.Meta) splitEnv {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(ctx, "GET", "http://127.0.0.1/v1/nodes", nil)
 	req.RemoteAddr = "127.0.0.1:1"
-	h.m.Handler().ServeHTTP(rec, req)
+	svc.h.m.Handler().ServeHTTP(rec, req)
 	if rec.Code == http.StatusOK {
 		var nodes []struct {
 			Name   string `json:"name"`
@@ -705,11 +705,11 @@ func (h *Hub) splitEnv(ctx context.Context, meta agentd.Meta) splitEnv {
 			}
 		}
 	}
-	if h.opts.Gateway != "" {
+	if svc.h.opts.Gateway != "" {
 		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		greq, _ := http.NewRequestWithContext(cctx, "GET", strings.TrimRight(h.opts.Gateway, "/")+"/paddock/status", nil)
-		if res, err := h.opts.HTTP.Do(greq); err == nil {
+		greq, _ := http.NewRequestWithContext(cctx, "GET", strings.TrimRight(svc.h.opts.Gateway, "/")+"/paddock/status", nil)
+		if res, err := svc.h.opts.HTTP.Do(greq); err == nil {
 			var st struct {
 				Providers []struct {
 					Kind     string `json:"kind"`

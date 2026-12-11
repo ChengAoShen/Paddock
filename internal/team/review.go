@@ -182,19 +182,6 @@ func reviewID() string {
 
 // ---- the rule ----
 
-// updateSettings changes one key of a team's settings, keeping the others.
-func (h *Hub) updateSettings(team string, fn func(m map[string]json.RawMessage)) error {
-	_, err := h.db.UpdateTeam(team, func(t *store.Team) {
-		var m map[string]json.RawMessage
-		if json.Unmarshal(t.Settings, &m) != nil || m == nil {
-			m = map[string]json.RawMessage{}
-		}
-		fn(m)
-		t.Settings, _ = json.Marshal(m)
-	})
-	return err
-}
-
 func readRules(m map[string]json.RawMessage) []ReviewRule {
 	var rs []ReviewRule
 	_ = json.Unmarshal(m["reviews"], &rs)
@@ -210,16 +197,16 @@ func writeRules(m map[string]json.RawMessage, rs []ReviewRule) {
 }
 
 // putRule sets the rule on of ("" the whole team), replacing its own.
-func (h *Hub) putRule(team string, r ReviewRule) error {
-	return h.updateSettings(team, func(m map[string]json.RawMessage) {
+func (svc *reviewSvc) putRule(team string, r ReviewRule) error {
+	return svc.h.updateSettings(team, func(m map[string]json.RawMessage) {
 		rs := slices.DeleteFunc(readRules(m), func(x ReviewRule) bool { return x.Of == r.Of })
 		writeRules(m, append(rs, r))
 	})
 }
 
 // dropRule takes the rule on of away.
-func (h *Hub) dropRule(team, of string) error {
-	return h.updateSettings(team, func(m map[string]json.RawMessage) {
+func (svc *reviewSvc) dropRule(team, of string) error {
+	return svc.h.updateSettings(team, func(m map[string]json.RawMessage) {
 		writeRules(m, slices.DeleteFunc(readRules(m), func(x ReviewRule) bool { return x.Of == of }))
 	})
 }
@@ -252,31 +239,31 @@ func syncAdvisorRule(m map[string]json.RawMessage, c *AdvisorConfig) {
 
 // migrateReviews moves a team's advisor switch "Review the work before it
 // is reported done", as older Hubs kept it, onto the rule. Idempotent.
-func (h *Hub) migrateReviews(team string) {
-	a := h.settings(team).Advisor
+func (svc *reviewSvc) migrateReviews(team string) {
+	a := svc.h.settings(team).Advisor
 	if a == nil || !a.ReviewDone {
 		return
 	}
 	c := *a
-	if err := h.putAdvisor(team, &c); err != nil {
-		h.log.Warn("review rule migration", "team", team, "err", err)
+	if err := svc.h.putAdvisor(team, &c); err != nil {
+		svc.h.log.Warn("review rule migration", "team", team, "err", err)
 	}
 }
 
 // ReviewRules are a team's rules.
-func (h *Hub) ReviewRules(team string) []ReviewRule {
-	h.migrateReviews(team)
-	return h.settings(team).Reviews
+func (svc *reviewSvc) ReviewRules(team string) []ReviewRule {
+	svc.migrateReviews(team)
+	return svc.h.settings(team).Reviews
 }
 
 // ruleFor is the rule that reviews me's done reports: its own, else the
 // team's.
-func (h *Hub) ruleFor(me store.Session) (ReviewRule, bool) {
+func (svc *reviewSvc) ruleFor(me store.Session) (ReviewRule, bool) {
 	if me.Team == "" {
 		return ReviewRule{}, false
 	}
 	var team *ReviewRule
-	for _, r := range h.ReviewRules(me.Team) {
+	for _, r := range svc.ReviewRules(me.Team) {
 		switch r.Of {
 		case me.ID:
 			return r, true
@@ -296,44 +283,44 @@ func (h *Hub) ruleFor(me store.Session) (ReviewRule, bool) {
 
 // SetReviewRule puts the rule on a team's agent (session) or, with of "",
 // on all its working agents.
-func (h *Hub) SetReviewRule(ctx context.Context, session string, spec ReviewRuleSpec) (ReviewRule, error) {
-	me, err := h.db.Session(session)
+func (svc *reviewSvc) SetReviewRule(ctx context.Context, session string, spec ReviewRuleSpec) (ReviewRule, error) {
+	me, err := svc.h.db.Session(session)
 	if err != nil {
 		return ReviewRule{}, notFound(fmt.Errorf("no session %s", session))
 	}
 	if spec.By.Self {
 		return ReviewRule{}, badRequest(errors.New("an agent does not review its own done report: choose another"))
 	}
-	me = h.ensureTeam(me)
+	me = svc.h.ensureTeam(me)
 	r := spec.rule(me.ID)
 	switch {
 	case r.By == ByAdvisor:
-		if _, ok := h.advisorOf(me.Team); !ok {
+		if _, ok := svc.h.advisorOf(me.Team); !ok {
 			return r, badRequest(errors.New("the team has no advisor"))
 		}
 	case r.By != "":
-		x, err := h.db.Session(r.By)
+		x, err := svc.h.db.Session(r.By)
 		if err != nil || x.ID == me.ID {
 			return r, badRequest(fmt.Errorf("no reviewer %s", r.By))
 		}
 	case r.Agent == "":
 		return r, badRequest(errors.New("by whom?"))
 	}
-	if err := h.putRule(me.Team, r); err != nil {
+	if err := svc.putRule(me.Team, r); err != nil {
 		return r, err
 	}
-	h.addPrefix(me.ID, "[Paddock team] "+reviewNote(h.reviewerName(me.Team, r), r.Rounds))
-	h.teamEvent(me.Team, "review", map[string]string{"kind": "rule", "session": me.ID})
+	svc.h.addPrefix(me.ID, "[Paddock team] "+reviewNote(svc.reviewerName(me.Team, r), r.Rounds))
+	svc.h.teamEvent(me.Team, "review", map[string]string{"kind": "rule", "session": me.ID})
 	return r, nil
 }
 
 // DropReviewRule takes the rule off a team's agent.
-func (h *Hub) DropReviewRule(session string) error {
-	me, err := h.db.Session(session)
+func (svc *reviewSvc) DropReviewRule(session string) error {
+	me, err := svc.h.db.Session(session)
 	if err != nil || me.Team == "" {
 		return notFound(fmt.Errorf("no rule on %s", session))
 	}
-	return h.dropRule(me.Team, me.ID)
+	return svc.dropRule(me.Team, me.ID)
 }
 
 // reviewNote is what an agent with a rule is told.
@@ -341,12 +328,12 @@ func reviewNote(by string, rounds int) string {
 	return fmt.Sprintf("When you report done, %s reviews your changes first: if it asks for changes, the report is held and its findings come to you as a %s message; revise, then report done again (at most %d reviews).", by, ReviewMarker, rounds)
 }
 
-func (h *Hub) reviewerName(team string, r ReviewRule) string {
+func (svc *reviewSvc) reviewerName(team string, r ReviewRule) string {
 	switch {
 	case r.By == ByAdvisor:
 		return "the team's advisor"
 	case r.By != "":
-		if x, err := h.db.Session(r.By); err == nil {
+		if x, err := svc.h.db.Session(r.By); err == nil {
 			return fmt.Sprintf("%q (%s)", label(x), x.Agent)
 		}
 	}
@@ -355,17 +342,17 @@ func (h *Hub) reviewerName(team string, r ReviewRule) string {
 
 // ruleReview runs a rule's review of me's done report by an agent (not the
 // advisor: consultNow does that one) and returns its answer.
-func (h *Hub) ruleReview(ctx context.Context, me store.Session, r ReviewRule, summary string) consultAnswer {
-	reviewer, err := h.ruleReviewer(ctx, me, r)
+func (svc *reviewSvc) ruleReview(ctx context.Context, me store.Session, r ReviewRule, summary string) consultAnswer {
+	reviewer, err := svc.ruleReviewer(ctx, me, r)
 	if err != nil {
 		return consultAnswer{Err: err}
 	}
 	target, diff := "its changes", ""
-	if stat, d := h.workDiff(me.ID); stat != "" {
+	if stat, d := svc.h.workDiff(me.ID); stat != "" {
 		diff = stat + "\n\n```diff\n" + d + "\n```"
 	}
 	extra := "It reports its task done with this summary:\n\n" + capText(strings.TrimSpace(summary), consultExtraMax)
-	text, model, err := h.askReviewer(ctx, me, reviewer, target, diff, extra)
+	text, model, err := svc.askReviewer(ctx, me, reviewer, target, diff, extra)
 	a := consultAnswer{Model: model, Err: err}
 	a.Text, a.Verdict = splitVerdict(text)
 	return a
@@ -373,16 +360,16 @@ func (h *Hub) ruleReview(ctx context.Context, me store.Session, r ReviewRule, su
 
 // ruleReviewer is the rule's reviewer session, started now when the rule
 // names a program.
-func (h *Hub) ruleReviewer(ctx context.Context, me store.Session, r ReviewRule) (store.Session, error) {
+func (svc *reviewSvc) ruleReviewer(ctx context.Context, me store.Session, r ReviewRule) (store.Session, error) {
 	if r.By != "" {
-		return h.db.Session(r.By)
+		return svc.h.db.Session(r.By)
 	}
-	x, err := h.newReviewer(ctx, me, r.Agent, r.Model)
+	x, err := svc.newReviewer(ctx, me, r.Agent, r.Model)
 	if err != nil {
 		return x, err
 	}
 	r.By = x.ID
-	_ = h.putRule(me.Team, r)
+	_ = svc.putRule(me.Team, r)
 	return x, nil
 }
 
@@ -391,26 +378,26 @@ const overruledReviewMark = "reported over the reviewer's objection"
 
 // ruleCard shows a rule's review in the author's conversation: its
 // findings went back by themselves (when it asked for changes).
-func (h *Hub) ruleCard(me store.Session, r ReviewRule, a consultAnswer, round, rounds int) {
+func (svc *reviewSvc) ruleCard(me store.Session, r ReviewRule, a consultAnswer, round, rounds int) {
 	if r.By == "" { // started for this review: the rule has it now
-		if now, ok := h.ruleFor(me); ok {
+		if now, ok := svc.ruleFor(me); ok {
 			r = now
 		}
 	}
-	rec := reviewRecord{ID: reviewID(), Author: me.ID, Reviewer: r.By, Name: h.reviewerLabel(r), Model: a.Model, Target: "its done report",
+	rec := reviewRecord{ID: reviewID(), Author: me.ID, Reviewer: r.By, Name: svc.reviewerLabel(r), Model: a.Model, Target: "its done report",
 		Status: "done", Text: a.Text, Verdict: a.Verdict, Auto: true, Sent: a.Verdict == "revise", Round: round, Rounds: rounds, Time: time.Now().UTC()}
-	if x, err := h.db.Session(r.By); err == nil {
+	if x, err := svc.h.db.Session(r.By); err == nil {
 		rec.Agent = x.Agent
 	}
 	if a.Err != nil {
 		rec.Status, rec.Error = "failed", a.Err.Error()
 	}
-	h.putReview(rec)
-	h.reviewCard(rec)
+	svc.putReview(rec)
+	svc.reviewCard(rec)
 }
 
-func (h *Hub) reviewerLabel(r ReviewRule) string {
-	if x, err := h.db.Session(r.By); err == nil {
+func (svc *reviewSvc) reviewerLabel(r ReviewRule) string {
+	if x, err := svc.h.db.Session(r.By); err == nil {
 		return label(x)
 	}
 	return firstNonEmpty(r.Agent, "Reviewer")
@@ -418,10 +405,10 @@ func (h *Hub) reviewerLabel(r ReviewRule) string {
 
 // teamRuleNote is the note of the team's rule for a brief, when the rule
 // is by an agent (advisorNote says the advisor's).
-func (h *Hub) teamRuleNote(team string) string {
-	for _, r := range h.ReviewRules(team) {
+func (svc *reviewSvc) teamRuleNote(team string) string {
+	for _, r := range svc.ReviewRules(team) {
 		if r.Of == "" && r.By != ByAdvisor {
-			return reviewNote(h.reviewerName(team, r), r.Rounds)
+			return reviewNote(svc.reviewerName(team, r), r.Rounds)
 		}
 	}
 	return ""
@@ -431,12 +418,12 @@ func (h *Hub) teamRuleNote(team string) string {
 
 // Review asks for one review of session's changes (the action; the rules
 // "review" kind calls it too).
-func (h *Hub) Review(ctx context.Context, session string, req ReviewRequest) (ReviewStarted, error) {
-	me, err := h.db.Session(session)
+func (svc *reviewSvc) Review(ctx context.Context, session string, req ReviewRequest) (ReviewStarted, error) {
+	me, err := svc.h.db.Session(session)
 	if err != nil {
 		return ReviewStarted{}, notFound(fmt.Errorf("no session %s", session))
 	}
-	meta, err := h.m.Session(session)
+	meta, err := svc.h.m.Session(session)
 	if err != nil {
 		return ReviewStarted{}, notFound(err)
 	}
@@ -456,27 +443,27 @@ func (h *Hub) Review(ctx context.Context, session string, req ReviewRequest) (Re
 		req.By = ReviewBy{Self: true}
 	}
 	if req.By.Self {
-		return h.selfReview(ctx, me, meta, req)
+		return svc.selfReview(ctx, me, meta, req)
 	}
-	target, diff, err := h.reviewDiff(ctx, me, meta, req)
+	target, diff, err := svc.reviewDiff(ctx, me, meta, req)
 	if err != nil {
 		return ReviewStarted{}, err
 	}
 	var reviewer store.Session
 	switch {
 	case req.By.Session == ByAdvisor:
-		c, ok := h.advisorOf(me.Team)
+		c, ok := svc.h.advisorOf(me.Team)
 		if !ok {
 			return ReviewStarted{}, badRequest(errors.New("the team has no advisor"))
 		}
-		reviewer, err = h.db.Session(c.Session)
+		reviewer, err = svc.h.db.Session(c.Session)
 	case req.By.Session != "":
-		reviewer, err = h.db.Session(req.By.Session)
+		reviewer, err = svc.h.db.Session(req.By.Session)
 		if err != nil {
 			err = badRequest(fmt.Errorf("no reviewer %s", req.By.Session))
 		}
 	case req.By.Agent != "":
-		reviewer, err = h.newReviewer(ctx, me, req.By.Agent, req.By.Model)
+		reviewer, err = svc.newReviewer(ctx, me, req.By.Agent, req.By.Model)
 	default:
 		err = badRequest(errors.New("by whom?"))
 	}
@@ -486,7 +473,7 @@ func (h *Hub) Review(ctx context.Context, session string, req ReviewRequest) (Re
 	rq := req
 	rec := reviewRecord{ID: reviewID(), Author: me.ID, Reviewer: reviewer.ID, Name: label(reviewer), Agent: reviewer.Agent,
 		Model: reviewer.Model, Target: target, Time: time.Now().UTC(), Req: &rq}
-	h.startReview(me, reviewer, rec, diff, req.Note)
+	svc.startReview(me, reviewer, rec, diff, req.Note)
 	return ReviewStarted{ID: rec.ID, Reviewer: reviewer.ID}, nil
 }
 
@@ -494,14 +481,14 @@ func (h *Hub) Review(ctx context.Context, session string, req ReviewRequest) (Re
 // the card then shows its findings, or that the review did not finish
 // (the reviewer's turn failed: an upstream error, out of allowance), with
 // Retry, never such a turn's text as findings.
-func (h *Hub) startReview(me, reviewer store.Session, rec reviewRecord, diff, note string) {
+func (svc *reviewSvc) startReview(me, reviewer store.Session, rec reviewRecord, diff, note string) {
 	rec.Status, rec.Text, rec.Verdict, rec.Error, rec.Sent = "running", "", "", "", false
-	h.putReview(rec)
-	h.reviewCard(rec)
-	h.bg.Add(1)
+	svc.putReview(rec)
+	svc.reviewCard(rec)
+	svc.h.bg.Add(1)
 	go func() {
-		defer h.bg.Done()
-		text, model, err := h.askReviewer(h.ctx, me, reviewer, rec.Target, diff, note)
+		defer svc.h.bg.Done()
+		text, model, err := svc.askReviewer(svc.h.ctx, me, reviewer, rec.Target, diff, note)
 		rec.Model = firstNonEmpty(model, rec.Model)
 		if err != nil {
 			rec.Status, rec.Error = "failed", err.Error()
@@ -509,30 +496,30 @@ func (h *Hub) startReview(me, reviewer store.Session, rec reviewRecord, diff, no
 			rec.Status = "done"
 			rec.Text, rec.Verdict = splitVerdict(text)
 		}
-		h.putReview(rec)
-		h.reviewCard(rec)
+		svc.putReview(rec)
+		svc.reviewCard(rec)
 	}()
 }
 
 // RetryReview asks a review that did not finish again, of the same
 // reviewer, on the same card.
-func (h *Hub) RetryReview(ctx context.Context, session, id string) error {
-	rec, ok := h.review(id)
+func (svc *reviewSvc) RetryReview(ctx context.Context, session, id string) error {
+	rec, ok := svc.review(id)
 	if !ok || rec.Author != session {
 		return notFound(fmt.Errorf("no review %s", id))
 	}
 	if rec.Status != "failed" {
 		return conflict(errors.New("only a review that did not finish can be tried again"))
 	}
-	me, err := h.db.Session(session)
+	me, err := svc.h.db.Session(session)
 	if err != nil {
 		return notFound(err)
 	}
-	meta, err := h.m.Session(session)
+	meta, err := svc.h.m.Session(session)
 	if err != nil {
 		return notFound(err)
 	}
-	reviewer, err := h.db.Session(rec.Reviewer)
+	reviewer, err := svc.h.db.Session(rec.Reviewer)
 	if err != nil {
 		return conflict(fmt.Errorf("the reviewer %s is gone", rec.Name))
 	}
@@ -540,55 +527,55 @@ func (h *Hub) RetryReview(ctx context.Context, session, id string) error {
 	if rec.Req != nil {
 		req = *rec.Req
 	}
-	target, diff, err := h.reviewDiff(ctx, me, meta, req)
+	target, diff, err := svc.reviewDiff(ctx, me, meta, req)
 	if err != nil {
 		return err
 	}
 	rec.Target, rec.Auto, rec.Round, rec.Rounds = target, false, 0, 0
-	h.startReview(me, reviewer, rec, diff, req.Note)
+	svc.startReview(me, reviewer, rec, diff, req.Note)
 	return nil
 }
 
 // SendBack gives a review's findings to its author as its next message
 // (queued behind a turn running).
-func (h *Hub) SendBack(ctx context.Context, session, id string) error {
-	rec, ok := h.review(id)
+func (svc *reviewSvc) SendBack(ctx context.Context, session, id string) error {
+	rec, ok := svc.review(id)
 	if !ok || rec.Author != session {
 		return notFound(fmt.Errorf("no review %s", id))
 	}
 	if rec.Status != "done" {
 		return conflict(errors.New("the review has not finished"))
 	}
-	if err := h.wakeUp(ctx, session); err != nil {
+	if err := svc.wakeUp(ctx, session); err != nil {
 		return err
 	}
 	text := fmt.Sprintf("%s Findings of %s's review of %s:\n\n%s\n\nAddress what needs changing; say briefly what you changed and what you leave, and why.",
 		ReviewMarker, rec.Name, rec.Target, firstNonEmpty(rec.Text, "(no findings)"))
-	if err := h.m.Prompt(ctx, session, agentd.PromptRequest{Text: text}); err != nil {
+	if err := svc.h.m.Prompt(ctx, session, agentd.PromptRequest{Text: text}); err != nil {
 		return err
 	}
 	rec.Sent = true
-	h.putReview(rec)
-	h.reviewCard(rec)
+	svc.putReview(rec)
+	svc.reviewCard(rec)
 	return nil
 }
 
 // selfReview: the agent reviews its own changes, with its program's own
 // command where it has one, else with Paddock's brief.
-func (h *Hub) selfReview(ctx context.Context, me store.Session, meta agentd.Meta, req ReviewRequest) (ReviewStarted, error) {
-	if err := h.wakeUp(ctx, me.ID); err != nil {
+func (svc *reviewSvc) selfReview(ctx context.Context, me store.Session, meta agentd.Meta, req ReviewRequest) (ReviewStarted, error) {
+	if err := svc.wakeUp(ctx, me.ID); err != nil {
 		return ReviewStarted{}, err
 	}
-	if cmd := ownReviewCommand(meta, h.commandsOf(me.ID), req); cmd != "" {
-		return ReviewStarted{Reviewer: me.ID, Command: cmd}, h.m.Prompt(ctx, me.ID, agentd.PromptRequest{Text: cmd})
+	if cmd := ownReviewCommand(meta, svc.commandsOf(me.ID), req); cmd != "" {
+		return ReviewStarted{Reviewer: me.ID, Command: cmd}, svc.h.m.Prompt(ctx, me.ID, agentd.PromptRequest{Text: cmd})
 	}
-	target, diff, err := h.reviewDiff(ctx, me, meta, req)
+	target, diff, err := svc.reviewDiff(ctx, me, meta, req)
 	if err != nil {
 		return ReviewStarted{}, err
 	}
 	text := reviewBrief("", "you", target, diff, "", req.Note) +
 		"\n\nThese are your own changes: review them as a stranger would, and fix nothing yet."
-	return ReviewStarted{Reviewer: me.ID}, h.m.Prompt(ctx, me.ID, agentd.PromptRequest{Text: text})
+	return ReviewStarted{Reviewer: me.ID}, svc.h.m.Prompt(ctx, me.ID, agentd.PromptRequest{Text: text})
 }
 
 // ownReviewCommand is the program's own review command for req, when it
@@ -624,8 +611,8 @@ func ownReviewCommand(meta agentd.Meta, cmds []string, req ReviewRequest) string
 }
 
 // commandsOf are the commands the session's program last listed.
-func (h *Hub) commandsOf(id string) []string {
-	evs := h.readLog(id)
+func (svc *reviewSvc) commandsOf(id string) []string {
+	evs := svc.h.readLog(id)
 	for i := len(evs) - 1; i >= 0; i-- {
 		if evs[i].Kind != agentd.EventUpdate {
 			continue
@@ -652,19 +639,19 @@ func (h *Hub) commandsOf(id string) []string {
 
 // newReviewer starts a reviewer agent beside me: of its team (made when me
 // has none), in me's folder, read-only (plan mode).
-func (h *Hub) newReviewer(ctx context.Context, me store.Session, agent, model string) (store.Session, error) {
-	meta, err := h.m.Session(me.ID)
+func (svc *reviewSvc) newReviewer(ctx context.Context, me store.Session, agent, model string) (store.Session, error) {
+	meta, err := svc.h.m.Session(me.ID)
 	if err != nil {
 		return store.Session{}, err
 	}
-	if _, ok := findAgent(h.m.Agents(), agent); !ok && agentd.IsLocalNode(meta.Node) {
-		return store.Session{}, badRequest(fmt.Errorf("unknown agent %q (available: %s)", agent, h.agentList()))
+	if _, ok := findAgent(svc.h.m.Agents(), agent); !ok && agentd.IsLocalNode(meta.Node) {
+		return store.Session{}, badRequest(fmt.Errorf("unknown agent %q (available: %s)", agent, svc.h.agentList()))
 	}
-	me = h.ensureTeam(me)
+	me = svc.h.ensureTeam(me)
 	create := agentd.CreateRequest{Agent: agent, Model: model, Dir: meta.Dir, Node: firstNonEmpty(meta.Node, "local"),
 		Mode: agentd.ModePlan, Title: "Reviewer", Settings: &agentcfg.Settings{Instructions: reviewerBrief()}}
 	create.FollowMeta(meta) // its models the way the author reaches its own
-	row, _, err := h.spawn(ctx, spawnReq{create: create,
+	row, _, err := svc.h.spawn(ctx, spawnReq{create: create,
 		row: store.Session{Team: me.Team, Parent: me.ID, Role: "reviewer", Name: "Reviewer", Origin: "review", NameSource: store.NameSystem,
 			DelegatedBy: store.ToHuman}})
 	return row, err
@@ -701,36 +688,36 @@ func reviewBrief(token, author, target, diff, task, extra string) string {
 
 // askReviewer gives reviewer the brief for me's changes and waits for its
 // answer; it returns the answer and the reviewer's model.
-func (h *Hub) askReviewer(ctx context.Context, me, reviewer store.Session, target, diff, extra string) (string, string, error) {
-	if c, ok := h.advisorOf(me.Team); ok && c.Session == reviewer.ID {
-		mu := h.advLock(me.Team) // the advisor answers one at a time
+func (svc *reviewSvc) askReviewer(ctx context.Context, me, reviewer store.Session, target, diff, extra string) (string, string, error) {
+	if c, ok := svc.h.advisorOf(me.Team); ok && c.Session == reviewer.ID {
+		mu := svc.h.advLock(me.Team) // the advisor answers one at a time
 		mu.Lock()
 		defer mu.Unlock()
 	}
-	if err := h.wakeUp(ctx, reviewer.ID); err != nil {
+	if err := svc.wakeUp(ctx, reviewer.ID); err != nil {
 		return "", reviewer.Model, err
 	}
 	token := reviewID()
 	who := fmt.Sprintf("the changes of %q (%s)", label(me), describe(me))
-	if err := h.m.Prompt(ctx, reviewer.ID, agentd.PromptRequest{Text: reviewBrief(token, who, target, diff, h.taskOf(me), extra)}); err != nil {
+	if err := svc.h.m.Prompt(ctx, reviewer.ID, agentd.PromptRequest{Text: reviewBrief(token, who, target, diff, svc.taskOf(me), extra)}); err != nil {
 		return "", reviewer.Model, err
 	}
-	text, err := h.awaitAnswer(ctx, reviewer.ID, token)
+	text, err := svc.h.awaitAnswer(ctx, reviewer.ID, token)
 	model := reviewer.Model
-	if m, e := h.m.Session(reviewer.ID); e == nil && m.Model != "" {
+	if m, e := svc.h.m.Session(reviewer.ID); e == nil && m.Model != "" {
 		model = m.Model
 	}
 	return text, model, err
 }
 
 // wakeUp resumes a conversation that is not running.
-func (h *Hub) wakeUp(ctx context.Context, id string) error {
-	meta, err := h.m.Session(id)
+func (svc *reviewSvc) wakeUp(ctx context.Context, id string) error {
+	meta, err := svc.h.m.Session(id)
 	if err != nil {
 		return notFound(err)
 	}
 	if !live(meta.Status) {
-		if _, err := h.m.Resume(ctx, id); err != nil {
+		if _, err := svc.h.m.Resume(ctx, id); err != nil {
 			return fmt.Errorf("could not start %s: %w", id, err)
 		}
 	}
@@ -738,12 +725,12 @@ func (h *Hub) wakeUp(ctx context.Context, id string) error {
 }
 
 // taskOf is the task me works on.
-func (h *Hub) taskOf(me store.Session) string {
+func (svc *reviewSvc) taskOf(me store.Session) string {
 	if me.TaskText != "" || me.Team == "" {
 		return me.TaskText
 	}
-	if t, err := h.db.Team(me.Team); err == nil {
-		if tk, err := h.db.Task(t.Task); err == nil {
+	if t, err := svc.h.db.Team(me.Team); err == nil {
+		if tk, err := svc.h.db.Task(t.Task); err == nil {
 			return firstNonEmpty(tk.Description, tk.Title)
 		}
 	}
@@ -753,7 +740,7 @@ func (h *Hub) taskOf(me store.Session) string {
 // reviewDiff is what req looks at, in words and as a diff with its stat.
 // On the Hub's machine git gives it; elsewhere only the conversation's own
 // changes (since its first checkpoint) can be had.
-func (h *Hub) reviewDiff(ctx context.Context, me store.Session, meta agentd.Meta, req ReviewRequest) (target, diff string, err error) {
+func (svc *reviewSvc) reviewDiff(ctx context.Context, me store.Session, meta agentd.Meta, req ReviewRequest) (target, diff string, err error) {
 	switch req.What {
 	case ReviewBranch:
 		target = "the changes against " + req.Base
@@ -766,7 +753,7 @@ func (h *Hub) reviewDiff(ctx context.Context, me store.Session, meta agentd.Meta
 		if req.What != ReviewUncommitted {
 			return target, "", badRequest(errors.New("on another machine only the conversation's own changes can be sent to another agent"))
 		}
-		stat, d := h.workDiff(me.ID)
+		stat, d := svc.h.workDiff(me.ID)
 		if stat == "" {
 			return target, "", badRequest(errors.New("no changes to review"))
 		}
@@ -825,14 +812,14 @@ func gitDiff(ctx context.Context, dir string, req ReviewRequest) (string, error)
 
 // ---- records and the card ----
 
-func (h *Hub) putReview(r reviewRecord) {
+func (svc *reviewSvc) putReview(r reviewRecord) {
 	b, _ := json.Marshal(r)
-	_ = h.db.PutKV(reviewKey+r.ID, string(b))
+	_ = svc.h.db.PutKV(reviewKey+r.ID, string(b))
 }
 
-func (h *Hub) review(id string) (reviewRecord, bool) {
+func (svc *reviewSvc) review(id string) (reviewRecord, bool) {
 	var r reviewRecord
-	v, err := h.db.GetKV(reviewKey + id)
+	v, err := svc.h.db.GetKV(reviewKey + id)
 	if err != nil || json.Unmarshal([]byte(v), &r) != nil {
 		return r, false
 	}
@@ -841,9 +828,9 @@ func (h *Hub) review(id string) (reviewRecord, bool) {
 
 // reviewCard puts (or updates, by its id) the review card in the author's
 // conversation: a notice carrying "review".
-func (h *Hub) reviewCard(r reviewRecord) {
+func (svc *reviewSvc) reviewCard(r reviewRecord) {
 	msg := "Review by " + r.Name
-	h.m.Publish(r.Author, agentd.EventNotice, map[string]any{"message": msg, "review": map[string]any{
+	svc.h.m.Publish(r.Author, agentd.EventNotice, map[string]any{"message": msg, "review": map[string]any{
 		"id": r.ID, "by": r.Name, "session": r.Reviewer, "agent": r.Agent, "model": r.Model, "target": r.Target,
 		"status": r.Status, "text": r.Text, "verdict": r.Verdict, "error": r.Error, "sent": r.Sent, "auto": r.Auto,
 		"round": r.Round, "rounds": r.Rounds}})
@@ -859,37 +846,80 @@ func (h *Hub) reviewCard(r reviewRecord) {
 //	PUT    /v1/sessions/{id}/review-rule        ReviewRuleSpec: the rule on this agent
 //	DELETE /v1/sessions/{id}/review-rule        take it off
 //	GET    /v1/teams/{id}/reviews               the team's rules
-func (h *Hub) reviewRoutes(mux *http.ServeMux) {
+func (svc *reviewSvc) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/sessions/{id}/review", func(w http.ResponseWriter, r *http.Request) {
 		var req ReviewRequest
 		if !decode(w, r, &req) {
 			return
 		}
-		v, err := h.Review(context.WithoutCancel(r.Context()), r.PathValue("id"), req)
+		v, err := svc.Review(context.WithoutCancel(r.Context()), r.PathValue("id"), req)
 		reply(w, v, err)
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/review/{rid}/send", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, map[string]bool{"ok": true}, h.SendBack(context.WithoutCancel(r.Context()), r.PathValue("id"), r.PathValue("rid")))
+		reply(w, map[string]bool{"ok": true}, svc.SendBack(context.WithoutCancel(r.Context()), r.PathValue("id"), r.PathValue("rid")))
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/review/{rid}/retry", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, map[string]bool{"ok": true}, h.RetryReview(context.WithoutCancel(r.Context()), r.PathValue("id"), r.PathValue("rid")))
+		reply(w, map[string]bool{"ok": true}, svc.RetryReview(context.WithoutCancel(r.Context()), r.PathValue("id"), r.PathValue("rid")))
 	})
 	mux.HandleFunc("PUT /v1/sessions/{id}/review-rule", func(w http.ResponseWriter, r *http.Request) {
 		var spec ReviewRuleSpec
 		if !decode(w, r, &spec) {
 			return
 		}
-		v, err := h.SetReviewRule(context.WithoutCancel(r.Context()), r.PathValue("id"), spec)
+		v, err := svc.SetReviewRule(context.WithoutCancel(r.Context()), r.PathValue("id"), spec)
 		reply(w, v, err)
 	})
 	mux.HandleFunc("DELETE /v1/sessions/{id}/review-rule", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, map[string]bool{"ok": true}, h.DropReviewRule(r.PathValue("id")))
+		reply(w, map[string]bool{"ok": true}, svc.DropReviewRule(r.PathValue("id")))
 	})
 	mux.HandleFunc("GET /v1/teams/{id}/reviews", func(w http.ResponseWriter, r *http.Request) {
-		rs := h.ReviewRules(r.PathValue("id"))
+		rs := svc.ReviewRules(r.PathValue("id"))
 		if rs == nil {
 			rs = []ReviewRule{}
 		}
 		reply(w, rs, nil)
 	})
+}
+
+// reviewSvc manages review rules and review runs.
+type reviewSvc struct {
+	h *Hub
+}
+
+func newReviewSvc(h *Hub) *reviewSvc {
+	return &reviewSvc{h: h}
+}
+
+// ReviewRules are a team's rules.
+func (h *Hub) ReviewRules(team string) []ReviewRule {
+	return h.reviews.ReviewRules(team)
+}
+
+// SetReviewRule puts the rule on a team's agent (session) or, with of "",
+// on all its working agents.
+func (h *Hub) SetReviewRule(ctx context.Context, session string, spec ReviewRuleSpec) (ReviewRule, error) {
+	return h.reviews.SetReviewRule(ctx, session, spec)
+}
+
+// DropReviewRule takes the rule off a team's agent.
+func (h *Hub) DropReviewRule(session string) error {
+	return h.reviews.DropReviewRule(session)
+}
+
+// Review asks for one review of session's changes (the action; the rules
+// "review" kind calls it too).
+func (h *Hub) Review(ctx context.Context, session string, req ReviewRequest) (ReviewStarted, error) {
+	return h.reviews.Review(ctx, session, req)
+}
+
+// RetryReview asks a review that did not finish again, of the same
+// reviewer, on the same card.
+func (h *Hub) RetryReview(ctx context.Context, session, id string) error {
+	return h.reviews.RetryReview(ctx, session, id)
+}
+
+// SendBack gives a review's findings to its author as its next message
+// (queued behind a turn running).
+func (h *Hub) SendBack(ctx context.Context, session, id string) error {
+	return h.reviews.SendBack(ctx, session, id)
 }

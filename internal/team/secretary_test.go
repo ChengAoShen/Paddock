@@ -159,7 +159,7 @@ func TestSecretaryLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.idle(t, id, 1)
-	last, _, unread := e.h.secLast(id, time.Time{})
+	last, _, unread := e.h.sec.secLast(id, time.Time{})
 	if !strings.Contains(last, "overview:") || !strings.Contains(last, w.ID) || unread == 0 {
 		t.Fatalf("overview through the bus: %q (unread %d)", last, unread)
 	}
@@ -188,7 +188,7 @@ func TestSecretaryLifecycle(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(e.h.SecretaryDir(), "NOTES.md")); !strings.Contains(string(b), "short answers") {
 		t.Fatal("notes lost on reset")
 	}
-	if rec := e.h.secRecord(); len(rec.Earlier) != 1 || rec.Earlier[0] != id {
+	if rec := e.h.sec.secRecord(); len(rec.Earlier) != 1 || rec.Earlier[0] != id {
 		t.Fatalf("earlier: %+v", rec.Earlier)
 	}
 	// Off again: it stops, and stays.
@@ -354,21 +354,21 @@ func TestSecretaryBrief(t *testing.T) {
 		return n
 	}
 	now := time.Now()
-	if e.h.briefOnce(now) { // the first look only learns what is there
+	if e.h.sec.briefOnce(now) { // the first look only learns what is there
 		t.Fatal("briefed on the first look")
 	}
-	if e.h.briefOnce(now) {
+	if e.h.sec.briefOnce(now) {
 		t.Fatal("briefed with nothing new")
 	}
 	// Its own message to the person is no news to it.
 	e.h.Send(store.BusMessage{From: sec, FromName: SecretaryName, To: store.ToHuman, Kind: "message", Text: "mine"}, []string{store.ToHuman})
-	if e.h.briefOnce(now.Add(time.Minute)) {
+	if e.h.sec.briefOnce(now.Add(time.Minute)) {
 		t.Fatal("briefed on its own message")
 	}
 	// A new message to the person: one brief.
 	row := e.h.ensureRow(w.ID)
 	e.h.sendFromAgent(row, "you", "need a decision on the API", nil, "message")
-	if !e.h.briefOnce(now.Add(2 * time.Minute)) {
+	if !e.h.sec.briefOnce(now.Add(2 * time.Minute)) {
 		t.Fatal("no brief")
 	}
 	e.idle(t, sec, 1)
@@ -377,27 +377,27 @@ func TestSecretaryBrief(t *testing.T) {
 	}
 	// Debounced: within a minute of the last, it waits.
 	e.h.sendFromAgent(row, "you", "second", nil, "message")
-	if e.h.briefOnce(now.Add(2*time.Minute + 10*time.Second)) {
+	if e.h.sec.briefOnce(now.Add(2*time.Minute + 10*time.Second)) {
 		t.Fatal("not debounced")
 	}
-	if !e.h.briefOnce(now.Add(3*time.Minute + 10*time.Second)) {
+	if !e.h.sec.briefOnce(now.Add(3*time.Minute + 10*time.Second)) {
 		t.Fatal("the waiting news was not briefed")
 	}
 	e.idle(t, sec, 2)
 	// The hourly cap (2) holds.
 	e.h.sendFromAgent(row, "you", "third", nil, "message")
-	if e.h.briefOnce(now.Add(10 * time.Minute)) {
+	if e.h.sec.briefOnce(now.Add(10 * time.Minute)) {
 		t.Fatal("over the hourly cap")
 	}
 	if st := e.h.Secretary(); st.Briefs != 2 {
 		t.Fatalf("briefs this hour %d", st.Briefs)
 	}
 	// "Brief me" off: nothing.
-	rec := e.h.secRecord()
+	rec := e.h.sec.secRecord()
 	rec.Brief, rec.HourlyCap = false, 20
-	e.h.putSecRecord(rec)
+	e.h.sec.putSecRecord(rec)
 	e.h.sendFromAgent(row, "you", "fourth", nil, "message")
-	if e.h.briefOnce(now.Add(2 * time.Hour)) {
+	if e.h.sec.briefOnce(now.Add(2 * time.Hour)) {
 		t.Fatal("briefed with Brief me off")
 	}
 	if briefs() != 2 {
@@ -422,11 +422,11 @@ func TestSecretarySettingsChangeReachesConversation(t *testing.T) {
 	if after.Status != agentd.StatusIdle || after.Updated != before.Updated {
 		t.Fatalf("the change started a turn: %+v", after)
 	}
-	got := e.h.withSecretaryNote(st.Session, "[Paddock brief] New:\n- x")
+	got := e.h.sec.withSecretaryNote(st.Session, "[Paddock brief] New:\n- x")
 	if !strings.HasPrefix(got, "[Paddock brief] The person changed your settings.") || !strings.Contains(got, "Act: answer") || !strings.HasSuffix(got, "- x") {
 		t.Fatalf("brief: %q", got)
 	}
-	if again := e.h.withSecretaryNote(st.Session, "hello"); again != "hello" {
+	if again := e.h.sec.withSecretaryNote(st.Session, "hello"); again != "hello" {
 		t.Fatalf("the note was sent twice: %q", again)
 	}
 }
@@ -470,7 +470,7 @@ func TestReportCopyNotForPerson(t *testing.T) {
 	w := e.worker(t)
 	sec := e.enableSecretary(t, SecretarySettings{HourlyCap: 5, Brief: true}).Session
 	has := func(text string) bool {
-		for _, it := range e.h.attention(sec) {
+		for _, it := range e.h.sec.attention(sec) {
 			if strings.Contains(it.line, text) {
 				return true
 			}
@@ -490,7 +490,7 @@ func TestReportCopyNotForPerson(t *testing.T) {
 	if !has("need a token") || !has("the whole task") {
 		t.Fatal("a blocked report or a report to the person is missing from the brief")
 	}
-	if ov := e.h.overview(sec); ov.Unread != 2 {
+	if ov := e.h.sec.overview(sec); ov.Unread != 2 {
 		t.Fatalf("unread for the person: %d, want 2", ov.Unread)
 	}
 	rm := e.call(t, sec, "read_messages", nil).Content[0].Text

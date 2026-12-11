@@ -41,13 +41,13 @@ func (r SplitRequest) specs() []LineSpec {
 }
 
 // Preview builds the context packs a split would start.
-func (h *Hub) Preview(ctx context.Context, id string, r SplitRequest) (Preview, error) {
-	src, meta, err := h.source(id)
+func (svc *splitSvc) Preview(ctx context.Context, id string, r SplitRequest) (Preview, error) {
+	src, meta, err := svc.h.source(id)
 	if err != nil {
 		return Preview{}, err
 	}
 	if r.From != "" {
-		if _, err := h.msgIn(id, r.From); err != nil {
+		if _, err := svc.msgIn(id, r.From); err != nil {
 			return Preview{}, badRequest(err)
 		}
 	}
@@ -57,7 +57,7 @@ func (h *Hub) Preview(ctx context.Context, id string, r SplitRequest) (Preview, 
 		if len(specs) == 0 {
 			return Preview{}, badRequest(errors.New("select what to split off: lines, packs, messages, ranges, items or files"))
 		}
-		if packs, err = h.buildPacks(ctx, src, meta, specs, r.From); err != nil {
+		if packs, err = svc.buildPacks(ctx, src, meta, specs, r.From); err != nil {
 			return Preview{}, err
 		}
 	}
@@ -67,8 +67,8 @@ func (h *Hub) Preview(ctx context.Context, id string, r SplitRequest) (Preview, 
 	return Preview{Session: id, From: r.From, Packs: packs}, nil
 }
 
-func (h *Hub) msgIn(session, id string) (store.Message, error) {
-	m, err := h.db.Message(id)
+func (svc *splitSvc) msgIn(session, id string) (store.Message, error) {
+	m, err := svc.h.db.Message(id)
 	if err != nil {
 		return m, fmt.Errorf("no message %s", id)
 	}
@@ -84,8 +84,8 @@ const (
 	diffMax    = 20000 // bytes of diff per pack
 )
 
-func (h *Hub) buildPacks(ctx context.Context, src store.Session, meta agentd.Meta, specs []LineSpec, from string) ([]ContextPack, error) {
-	hist, _ := h.db.History(src.ID)
+func (svc *splitSvc) buildPacks(ctx context.Context, src store.Session, meta agentd.Meta, specs []LineSpec, from string) ([]ContextPack, error) {
+	hist, _ := svc.h.db.History(src.ID)
 	lang := langOf(hist)
 	// The session's changes, once for every pack (files from the current
 	// state only: a split from history starts from that checkpoint).
@@ -93,9 +93,9 @@ func (h *Hub) buildPacks(ctx context.Context, src store.Session, meta agentd.Met
 	diffFor := func() map[string]string {
 		if diff == nil {
 			diff = map[string]string{}
-			if from == "" && h.inRepo(src.ID, meta) {
-				if cps, err := h.m.Checkpoints(src.ID); err == nil && len(cps) > 0 {
-					if d, err := h.m.Diff(src.ID, cps[0].N); err == nil {
+			if from == "" && svc.h.inRepo(src.ID, meta) {
+				if cps, err := svc.h.m.Checkpoints(src.ID); err == nil && len(cps) > 0 {
+					if d, err := svc.h.m.Diff(src.ID, cps[0].N); err == nil {
 						diff = splitDiff(d)
 					}
 				}
@@ -118,7 +118,7 @@ func (h *Hub) buildPacks(ctx context.Context, src store.Session, meta agentd.Met
 			}
 		}
 		for _, mid := range s.Messages {
-			m, err := h.msgIn(src.ID, mid)
+			m, err := svc.msgIn(src.ID, mid)
 			if err != nil {
 				return nil, badRequest(err)
 			}
@@ -131,7 +131,7 @@ func (h *Hub) buildPacks(ctx context.Context, src store.Session, meta agentd.Met
 			}
 		}
 		for _, rg := range s.Ranges {
-			m, err := h.msgIn(src.ID, rg.Message)
+			m, err := svc.msgIn(src.ID, rg.Message)
 			if err != nil {
 				return nil, badRequest(err)
 			}

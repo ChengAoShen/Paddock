@@ -259,7 +259,7 @@ func (h *Hub) ingest(e agentd.Event) {
 				}
 			})
 			h.teamEvent(row.Team, "status", map[string]string{"session": e.Session, "name": row.Name, "status": s.Status})
-			h.lineLive(e.Session, s.Status)
+			h.splits.lineLive(e.Session, s.Status)
 			switch s.Status {
 			case agentd.StatusStopped, agentd.StatusExited, agentd.StatusError:
 				h.backgroundGone(row)

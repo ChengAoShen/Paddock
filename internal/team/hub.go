@@ -121,8 +121,9 @@ type Hub struct {
 	reclaimed chan struct{}
 	// housekept closes when the housekeeping loop has stopped (housekeep.go).
 	housekept chan struct{}
-	// sec is the secretary's live state (secretary.go).
-	sec *secretary
+	sec       *secretarySvc
+	reviews   *reviewSvc
+	splits    *splitSvc
 	// adv serializes the consultations of each team's advisor (team id →
 	// *sync.Mutex) and advRec its records (advisor.go).
 	adv sync.Map
@@ -171,12 +172,15 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 	}
 	h := &Hub{m: m, db: db, opts: opts, log: opts.Log, secret: secret, done: make(chan struct{}),
 		state: map[string]*ingestState{}, prefix: map[string][]string{}, waiters: map[string][]chan struct{}{},
-		teamSubs: map[string]map[chan store.TeamEvent]struct{}{}, caps: map[string]bool{}, url: opts.URL, sec: newSecretary()}
+		teamSubs: map[string]map[chan store.TeamEvent]struct{}{}, caps: map[string]bool{}, url: opts.URL}
 	h.qcond = sync.NewCond(&h.qmu)
 	h.dlv = newDeliverablesSvc(h)
+	h.sec = newSecretarySvc(h)
+	h.reviews = newReviewSvc(h)
+	h.splits = newSplitSvc(h)
 	h.ctx, h.cancel = context.WithCancel(context.Background())
 	m.Extend(h)
-	m.SetPromptHook(h.withSecretaryNote)
+	m.SetPromptHook(h.sec.withSecretaryNote)
 	m.SetRules(db) // approval rules live in the Hub's store
 	m.SetHidden(func() map[string]bool {
 		ids, _ := db.Hidden()
@@ -197,7 +201,7 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 	go h.reclaimLoop() // reclaim.go: idle members stop
 	h.housekept = make(chan struct{})
 	go h.housekeepLoop() // housekeep.go: old worktrees, temporary files
-	go h.briefLoop()     // secretary.go; Close waits for it (sec.stopped)
+	go h.sec.briefLoop() // secretary.go; Close waits for it (sec.stopped)
 	return h, nil
 }
 

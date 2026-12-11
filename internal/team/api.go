@@ -49,9 +49,9 @@ import (
 func (h *Hub) Routes(mux *http.ServeMux) {
 	h.checkoutRoutes(mux)
 	h.recordRoutes(mux) // records.go: /v1/conversations
-	h.secretaryRoutes(mux)
+	h.sec.routes(mux)
 	h.advisorRoutes(mux)
-	h.reviewRoutes(mux)    // review.go
+	h.reviews.routes(mux)  // review.go
 	h.reclaimRoutes(mux)   // reclaim.go: idle stop setting, cleaning worktrees
 	h.autoMergeRoutes(mux) // automerge.go: a team's auto-merge setting
 	h.housekeepRoutes(mux) // housekeep.go: storage overview, clean up now
@@ -273,8 +273,8 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 		}
 		return h.Fork(ctx, id, req)
 	})
-	h.splitRoutes(mux) // split, split/suggest, split/preview, splits, rejoin (split.go)
-	h.sideRoutes(mux)  // side questions (side.go)
+	h.splits.routes(mux) // split, split/suggest, split/preview, splits, rejoin (split.go)
+	h.sideRoutes(mux)    // side questions (side.go)
 	op("handoff", func(ctx context.Context, id string, b []byte) (OpResult, error) {
 		var req HandoffRequest
 		if err := json.Unmarshal(b, &req); err != nil {
