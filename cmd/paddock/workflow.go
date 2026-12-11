@@ -25,6 +25,7 @@ import (
 
 	"paddock/internal/agentd"
 	"paddock/internal/config"
+	"paddock/internal/planner"
 	"paddock/internal/team"
 	"paddock/internal/workflow"
 )
@@ -47,6 +48,7 @@ func startWorkflows(cfg *config.Config, log *slog.Logger, m *agentd.Manager, h *
 	if h == nil {
 		return func() {}
 	}
+	planner.Install(m, h, "http://"+cfg.Listen, nil)
 	e, err := workflow.Install(m, h, workflow.Options{
 		Home:       config.Home(),
 		Log:        log,

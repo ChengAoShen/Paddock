@@ -24,6 +24,7 @@ import (
 	"paddock/internal/lanshare/link"
 	"paddock/internal/library"
 	"paddock/internal/nodes"
+	"paddock/internal/planner"
 	"paddock/internal/team"
 	"paddock/internal/workflow"
 )
@@ -175,12 +176,20 @@ func (s *Services) agentd(cfg *config.Config, log *slog.Logger, o Options) error
 	} else {
 		closeAll = append(closeAll, func() { _ = h.Close() })
 	}
+	var devOnline func() map[string]bool
 	if nh, err := nodes.NewHub(m, nodes.HubOptions{Home: config.Home(), Gateway: gw, Log: log.With("svc", "nodes"),
 		Version: o.Version, BundledCLI: o.BundledCLI}); err != nil {
 		log.Warn("nodes unavailable", "err", err)
 	} else {
 		if h != nil {
 			h.SetMachines(nh.Machines)
+		}
+		devOnline = func() map[string]bool {
+			out := map[string]bool{}
+			for _, mc := range nh.Machines() {
+				out[mc.Name] = mc.Online
+			}
+			return out
 		}
 		// Machines that dial in with an invite code (behind NAT) connect
 		// here (:3537 is the phones' Hub, hubserve); best effort, another
@@ -191,6 +200,7 @@ func (s *Services) agentd(cfg *config.Config, log *slog.Logger, o Options) error
 		closeAll = append(closeAll, nh.Close)
 	}
 	if h != nil {
+		planner.Install(m, h, gw, devOnline)
 		wopts := workflow.Options{
 			Home:       config.Home(),
 			Log:        log.With("svc", "rules"),
