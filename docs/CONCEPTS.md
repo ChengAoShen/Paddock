@@ -15,6 +15,17 @@ Paddock 在你的机器上把编程 Agent（Claude Code、Codex、Kimi Code、Op
 
 一个团队只有一个主控。可以在团队里任何一个 Agent 下面添加 Agent（侧栏那一行的"＋"、它的菜单、顶栏路径的列表、关系图）。代码：`internal/team/teams.go`。
 
+## 子 Agent
+
+子 Agent 是某个程序自己开的（Claude Code 的 `Task`/`Agent`、Codex 的 `spawn_agent`、Antigravity 的 `invoke_subagent`、`swarm` 的 `add` 等），Paddock 只认出来并显示。认的规则只有一处：`internal/subagent`（守护进程和界面共用同一份用例 `testdata/calls.json`）。显示的规矩也只有一套：
+
+- **运行中**：侧栏在父 Agent 下面占一行，关系图上是一个节点。
+- **结束了**（完成、出错、被停止都一样）：侧栏不留行，结果在父 Agent 对话里它那张卡片上；关系图上变淡，折叠进父节点的"N 个已结束"。后台任务结束后还会多显示片刻。
+- **折叠状态只由人改**：点开或收起之后，刷新、重连、换数据源都不动它。
+- **结束了就是结束了**：父对话重放（重连、恢复、重读历史）时同一个调用再出现，不会把已结束的子 Agent 改回运行中；只有它自己真的再开始才算。
+
+代码：`internal/team/ingest.go`（`settledStatus`）、`app/client/live_team.go`、`app/nui/pages/board/graph/tree.go`（`subShown`）。
+
 ## 位置
 
 位置是团队里的一个座位：它的名字、角色、上级、下级、队列、目标和文件夹。程序和模型是这个位置的两个选择，用同一个控件选（`app/nui/seatpick.go`），出现在对话里、关系图的面板上和新任务里。

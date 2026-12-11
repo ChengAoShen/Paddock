@@ -220,8 +220,7 @@ func treeBlock(inp *Input, tid string, list []*client.Agent, rk string, show map
 		}
 		shownSubs := map[string]bool{}
 		for _, s := range subs {
-			// a background task shows while it runs and the moment after
-			if (hasOv && ov) || (!hasOv && (!finished(s.Status) || Lively(s, approvals) || s.BgTask != "")) {
+			if (hasOv && ov) || (!hasOv && subShown(s, approvals)) {
 				shownSubs[s.ID] = true
 			}
 		}
@@ -538,4 +537,18 @@ func treeBlock(inp *Input, tid string, list []*client.Agent, rk string, show map
 	}
 	tree.X, tree.Y, tree.W, tree.H = B.minX, B.minY, B.maxX-B.minX, B.maxY-B.minY
 	return B
+}
+
+// subShown is the default for a sub-agent nobody folded or opened by
+// hand: one that still works shows, one that is over folds into its
+// parent's chip, however it ended (done, stopped or failed). A background
+// task shows while it runs and the moment after.
+func subShown(s *client.Agent, approvals map[string]int) bool {
+	if s.BgTask != "" {
+		return true
+	}
+	if s.Ended || s.Status == client.StatusError {
+		return false
+	}
+	return !finished(s.Status) || Lively(s, approvals)
 }

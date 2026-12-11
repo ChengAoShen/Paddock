@@ -543,6 +543,7 @@ func (h *Hub) subagentNode(row store.Session, b store.Block, info subagentInfo, 
 			status = firstNonEmpty(prev.Status, "running")
 		}
 	}
+	status = settledStatus(prev.Status, status)
 	name, source := h.subagentNaming(row, id, prev, subagentName(info))
 	x, _ := h.db.UpdateSession(id, func(x *store.Session) {
 		x.Kind, x.Parent, x.Team, x.Role, x.Agent, x.Model, x.Dir = store.KindSubagent, row.ID, row.Team, "subagent", row.Agent, row.Model, row.Dir
@@ -569,6 +570,20 @@ func (h *Hub) subagentNode(row store.Session, b store.Block, info subagentInfo, 
 	}
 }
 
+// settledStatus is the status a sub-agent takes: one that has ended
+// (done, error, stopped) is never running again, so its parent's
+// conversation played once more (a resume, a reconnect) leaves it ended.
+func settledStatus(prev, next string) string {
+	if next == "running" && subagentEnded(prev) {
+		return prev
+	}
+	return next
+}
+
+func subagentEnded(status string) bool {
+	return status == "done" || status == "error" || status == "stopped"
+}
+
 // backgroundSubagent follows a sub-agent sent to the background (Claude
 // Code's Agent tool with run_in_background) by the async task its call
 // started: running until the task ends, then done or failed with the
@@ -591,6 +606,7 @@ func (h *Hub) backgroundSubagent(row store.Session, t *acp.AsyncTask) {
 	case acp.TaskStopped:
 		status = "stopped"
 	}
+	status = settledStatus(prev.Status, status)
 	x, _ := h.db.UpdateSession(id, func(x *store.Session) {
 		x.Origin, x.Status = "background", status
 		if t.Summary != "" {
