@@ -31,27 +31,24 @@ type graphPrefs struct {
 	PinTop  []string                                  `json:"pin_top,omitempty"`
 }
 
-// prefsOf is the App whose preferences the board's state holds.
-var prefsOf *nui.App
-
 // persist loads the preferences once per App, then saves them when they
 // changed (called every frame the board builds).
 func persist(a *nui.App) {
-	if prefsOf != a {
-		prefsOf = a
+	if !pageStateOf(a).prefsLoaded {
+		pageStateOf(a).prefsLoaded = true
 		var b boardPrefs
 		if a.LoadPref("board", &b) {
 			if b.AsideW >= 300 && b.AsideW <= 380 {
-				st.asideW = b.AsideW
+				pageStateOf(a).st.asideW = b.AsideW
 			}
-			st.folded = b.Folded
+			pageStateOf(a).st.folded = b.Folded
 			if b.TLFold != nil {
-				tlFold = b.TLFold
+				pageStateOf(a).tlFold = b.TLFold
 			}
 		}
 		var g graphPrefs
 		if a.LoadPref("graph", &g) {
-			graph.SetPrefs(func(p *graph.Prefs) {
+			graph.SetPrefs(a, func(p *graph.Prefs) {
 				if g.GroupBy != "" {
 					p.GroupBy = g.GroupBy
 				}
@@ -75,8 +72,8 @@ func persist(a *nui.App) {
 			})
 		}
 	}
-	a.SavePref("board", boardPrefs{AsideW: st.asideW, Folded: st.folded, TLFold: tlFold})
-	g := graph.CurrentPrefs()
+	a.SavePref("board", boardPrefs{AsideW: pageStateOf(a).st.asideW, Folded: pageStateOf(a).st.folded, TLFold: pageStateOf(a).tlFold})
+	g := graph.CurrentPrefs(a)
 	a.SavePref("graph", graphPrefs{GroupBy: g.GroupBy, Sort: g.Sort, Dir: g.Dir, Spacing: g.Spacing, Base: g.Base,
 		Fold: g.Fold, Pos: g.Pos, PinTop: g.PinTop})
 }

@@ -17,8 +17,6 @@ import (
 // inboxShown is how many rows show before "Show all".
 const inboxShown = 5
 
-var inboxAll bool
-
 // reasonText says why a session is in the inbox.
 func reasonText(i client.InboxItem) string {
 	switch i.Reason {
@@ -61,7 +59,7 @@ func inbox(c *ui.Context, p *nui.Page) {
 	if p.Phone {
 		most = 3
 	}
-	if !inboxAll && len(shown) > most {
+	if !pageStateOf(p.App).inboxAll && len(shown) > most {
 		shown = shown[:most]
 	}
 	ui.Column(c).Gap(6).Children(func() {
@@ -71,11 +69,11 @@ func inbox(c *ui.Context, p *nui.Page) {
 			ui.Spacer(c)
 			if len(items) > most {
 				label := nui.T("Show all")
-				if inboxAll {
+				if pageStateOf(p.App).inboxAll {
 					label = nui.T("Show fewer")
 				}
 				if nui.Btn(c, label, "", nui.BtnGhost, nui.BtnXs).Clicked() {
-					inboxAll = !inboxAll
+					pageStateOf(p.App).inboxAll = !pageStateOf(p.App).inboxAll
 				}
 			}
 		})

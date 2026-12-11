@@ -19,9 +19,7 @@ func templatesApp(t *testing.T) (*nui.App, *client.Workspace) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved, of := presets, presetsOf
-	t.Cleanup(func() { presets, presetsOf = saved, of })
-	presets = nil
+
 	return a, w
 }
 

@@ -39,7 +39,7 @@ func secretaryTab(c *ui.Context, p *nui.Page, w *client.Workspace, cur string, w
 	on := s.Enabled && cur == "secretary"
 	// Leave room for both neighboring tabs, including the approvals badge.
 	winW, _ := c.Size()
-	word := nui.BPOf(winW) == nui.BPW && (st.asideW >= 340 || st.asideW >= 330 && nui.Lang() == "zh")
+	word := nui.BPOf(winW) == nui.BPW && (pageStateOf(p.App).st.asideW >= 340 || pageStateOf(p.App).st.asideW >= 330 && nui.Lang() == "zh")
 	if word {
 		// only where the two tabs beside keep their words whole: the row
 		// is the panel's width less its padding and the fold button (66),
@@ -49,7 +49,7 @@ func secretaryTab(c *ui.Context, p *nui.Page, w *client.Workspace, cur string, w
 		if s.Enabled && s.Unread > 0 {
 			own += 4 + countW(s.Unread, 16)
 		}
-		word = st.asideW-66-2*2-own >= tabsNeed(c, waiting)
+		word = pageStateOf(p.App).st.asideW-66-2*2-own >= tabsNeed(c, waiting)
 	}
 	b := ui.ButtonBase(c.Key("secretary")).Shrink(0).Height(26).Padding(0, 5).Gap(4).Radius(nui.RTab).Label(nui.T("Secretary Bot"))
 	if !word {
@@ -85,10 +85,10 @@ func secretaryTab(c *ui.Context, p *nui.Page, w *client.Workspace, cur string, w
 	})
 	if b.Clicked() {
 		if !s.Enabled {
-			st.drawer = false
+			pageStateOf(p.App).st.drawer = false
 			p.Go("/settings?section=secretary")
 		} else {
-			st.tab = "secretary"
+			pageStateOf(p.App).st.tab = "secretary"
 		}
 	}
 }
@@ -97,16 +97,6 @@ func unreadDot(c *ui.Context) {
 	k := nui.Tok(c)
 	ui.Box(c).Size(7, 7).Radius(4).Background(k.Accent).Shrink(0).Label(nui.T("Unread"))
 }
-
-// secState is the panel's own.
-var secState struct {
-	msg     string
-	sending bool
-	md      markdown.Options
-	seen    string // the last reply marked read
-}
-
-func init() { nui.SidewaysCode(&secState.md) }
 
 // secretarySession resumes the secretary's conversation if needed.
 func secretarySession(ctx context.Context, src client.Source) (string, error) {
@@ -141,12 +131,12 @@ func secretaryPanel(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	s := w.Secretary
 	full := nui.Can(w, "full")
 	open := func() {
-		st.drawer = false
+		pageStateOf(p.App).st.drawer = false
 		openSecretary(p)
 	}
 	// Seen: the person has the tab open on its last reply.
-	if s.Unread > 0 && s.LastTime.String() != secState.seen {
-		secState.seen = s.LastTime.String()
+	if s.Unread > 0 && s.LastTime.String() != pageStateOf(p.App).secState.seen {
+		pageStateOf(p.App).secState.seen = s.LastTime.String()
 		p.App.Do(func(ctx context.Context, src client.Source) error {
 			if ops, ok := src.(client.WorkspaceAPI); ok {
 				return ops.SecretarySeen(ctx)
@@ -174,7 +164,7 @@ func secretaryPanel(c *ui.Context, p *nui.Page, w *client.Workspace) {
 				FontSize(nui.FSSm).TextColor(k.Text3)
 		} else {
 			nui.Frost(c, ui.Column(c).Padding(9, 12).Radius(4, 12, 12, 12).Gap(4)).Children(func() {
-				markdown.View(c, s.Last, &secState.md)
+				markdown.View(c, s.Last, &pageStateOf(p.App).secState.md)
 				nui.Faint(c, nui.Ago(s.LastTime))
 			})
 		}
@@ -186,36 +176,36 @@ func secretaryPanel(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		return
 	}
 	send := func() {
-		draft := secState.msg
+		draft := pageStateOf(p.App).secState.msg
 		text := strings.TrimSpace(draft)
-		if text == "" || secState.sending {
+		if text == "" || pageStateOf(p.App).secState.sending {
 			return
 		}
-		secState.msg, secState.sending = "", true
+		pageStateOf(p.App).secState.msg, pageStateOf(p.App).secState.sending = "", true
 		p.App.Do(func(ctx context.Context, src client.Source) error {
 			id, err := secretarySession(ctx, src)
 			if err == nil {
 				err = src.Prompt(ctx, id, client.PromptInput{Text: text})
 			}
 			p.App.Update(func() {
-				secState.sending = false
-				if err != nil && secState.msg == "" {
-					secState.msg = draft
+				pageStateOf(p.App).secState.sending = false
+				if err != nil && pageStateOf(p.App).secState.msg == "" {
+					pageStateOf(p.App).secState.msg = draft
 				}
 			})
 			return err
 		}, nil)
 	}
-	if secState.sending {
+	if pageStateOf(p.App).secState.sending {
 		nui.Faint(c, nui.T("Sending…"))
 	}
 	ui.Row(c).Height(36).Gap(4).Padding(0, 6, 0, 12).Radius(nui.RTile).Background(k.FieldBG).Border(1, k.FieldBorder).Shrink(0).Children(func() {
-		in := ui.TextInput(c, &secState.msg).Placeholder(nui.T("Message Secretary Bot")).Label(nui.T("Message Secretary Bot")).
+		in := ui.TextInput(c, &pageStateOf(p.App).secState.msg).Placeholder(nui.T("Message Secretary Bot")).Label(nui.T("Message Secretary Bot")).
 			FontSize(nui.FSSm).Grow(1).MinWidth(0).Background(ui.Transparent).Border(0, ui.Transparent)
 		if in.Submitted() {
 			send()
 		}
-		if nui.IconBtn(c, "arrow.up", nui.T("Send"), 15).Disabled(secState.sending).Clicked() {
+		if nui.IconBtn(c, "arrow.up", nui.T("Send"), 15).Disabled(pageStateOf(p.App).secState.sending).Clicked() {
 			send()
 		}
 	})

@@ -61,8 +61,6 @@ type state struct {
 	cols   columnsState
 }
 
-var st = &state{asideW: nui.AsideW, open: map[string]bool{}}
-
 const contentMin = 480
 
 func view(c *ui.Context, p *nui.Page) {
@@ -84,13 +82,13 @@ func view(c *ui.Context, p *nui.Page) {
 	if space <= 0 {
 		space = winW - nui.NavW - 3*nui.InsetPx
 	}
-	aw := st.asideW
+	aw := pageStateOf(p.App).st.asideW
 	if bp != nui.BPW {
 		aw = min(aw, 300)
 	}
 	docked := bp >= nui.BPS && space-aw-nui.InsetPx >= contentMin
 	if docked {
-		st.drawer = false
+		pageStateOf(p.App).st.drawer = false
 	}
 	f := nui.BoardFiltersOf(p)
 	viewName := p.Query("view")
@@ -110,7 +108,7 @@ func view(c *ui.Context, p *nui.Page) {
 	// Hand-off history is no agent of its own: the columns and the
 	// timeline leave it out (the graph folds it into its successor).
 	current, _ := graph.Folded(all)
-	agents := graph.SortAgents(current, graph.CurrentPrefs().Sort, nui.ApprovalsOf(w))
+	agents := graph.SortAgents(current, graph.CurrentPrefs(p.App).Sort, nui.ApprovalsOf(w))
 	tasks := nui.SortTasks(w)
 	if len(f.Project) > 0 {
 		var in []client.Task
@@ -177,13 +175,13 @@ func view(c *ui.Context, p *nui.Page) {
 			})
 			quotaStrip(c, p, w)
 		})
-		if docked && st.folded {
-			foldedAside(c, w)
+		if docked && pageStateOf(p.App).st.folded {
+			foldedAside(p.App, c, w)
 		} else if docked {
 			aside(c, p, w, cur, aw, bp == nui.BPW)
 		}
 	})
-	if !docked && st.drawer {
+	if !docked && pageStateOf(p.App).st.drawer {
 		drawer(c, p, w, cur)
 	}
 }
@@ -307,7 +305,7 @@ func aside(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task, w
 		if grip {
 			g := ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(6).Cursor(ui.CursorResizeEW).Label(nui.T("Resize"))
 			if dx, _, held := g.Dragged(); held {
-				st.asideW = max(300, min(380, st.asideW-dx))
+				pageStateOf(p.App).st.asideW = max(300, min(380, pageStateOf(p.App).st.asideW-dx))
 			}
 			if g.Hovered() {
 				g.Background(k.AccentLine)
@@ -322,9 +320,9 @@ const foldedW = 48
 // foldedAside is the right panel folded (the person's choice, kept; it
 // never folds by itself): a narrow edge with the count of approvals
 // waiting and the secretary's unread mark, which opens it on a click.
-func foldedAside(c *ui.Context, w *client.Workspace) {
+func foldedAside(a *nui.App, c *ui.Context, w *client.Workspace) {
 	k := nui.Tok(c)
-	n := len(approvals.Waiting(w, nil))
+	n := len(approvals.Waiting(a, w, nil))
 	label := nui.T("Show approvals and team messages")
 	b := nui.Glass(c, ui.ButtonBase(c).Width(foldedW).Shrink(0).Radius(nui.RPanel).Padding(16, 0).Gap(12).
 		Column().AlignItems(ui.Center).Justify(ui.Start)).Label(label).Tooltip(label)
@@ -344,7 +342,7 @@ func foldedAside(c *ui.Context, w *client.Workspace) {
 		}
 	})
 	if b.Clicked() {
-		st.folded = false
+		pageStateOf(a).st.folded = false
 	}
 }
 
@@ -354,21 +352,21 @@ func drawer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task) 
 		winW, _ := c.Size()
 		scrim := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(k.ScrimSoft)
 		if scrim.Clicked() {
-			st.drawer = false
+			pageStateOf(p.App).st.drawer = false
 		}
 		d := nui.Glass(c, ui.Column(c).Absolute().Top(nui.InsetPx).Right(nui.InsetPx).Bottom(nui.InsetPx).
 			Width(min(360, winW-48)).Radius(nui.RPanel).Padding(16).Gap(12).Clip()).Background(k.SheetBG).
 			Label(nui.T("Approvals and team messages"))
 		d.Children(func() { asideBody(c, p, w, task, d, false) })
 		if c.Shortcut(0, ui.KeyEscape) {
-			st.drawer = false
+			pageStateOf(p.App).st.drawer = false
 		}
 	})
 }
 
 func asideBody(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task, panel ui.Element, foldable bool) {
-	n := len(approvals.Waiting(w, nil))
-	cur := st.tab
+	n := len(approvals.Waiting(p.App, w, nil))
+	cur := pageStateOf(p.App).st.tab
 	if cur == "secretary" && !secretaryOn(w) {
 		cur = "" // turned off meanwhile (secretary.go)
 	}
@@ -386,7 +384,7 @@ func asideBody(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Tas
 		if foldable {
 			label := nui.T("Fold approvals and team messages")
 			if nui.IconBtn(c, "sidebar.right", label, 16).Shrink(0).Clicked() {
-				st.folded = true
+				pageStateOf(p.App).st.folded = true
 			}
 		}
 	})
@@ -457,7 +455,7 @@ func tabsRow(c *ui.Context, p *nui.Page, w *client.Workspace, cur string, n int)
 				}
 			})
 			if b.Clicked() {
-				st.tab = id
+				pageStateOf(p.App).st.tab = id
 			}
 		}
 		secretaryTab(c, p, w, cur, n) // first, never the default (secretary.go)
@@ -481,7 +479,7 @@ func asideTab(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task
 			}
 		})
 		if l.Clicked() {
-			st.drawer = false
+			pageStateOf(p.App).st.drawer = false
 			p.Go("/settings?section=rules")
 		}
 		return
@@ -591,7 +589,7 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task
 		return
 	}
 	send := func() {
-		text := strings.TrimSpace(st.msg)
+		text := strings.TrimSpace(pageStateOf(p.App).st.msg)
 		to, body := "", text
 		if strings.HasPrefix(text, "@") {
 			name, rest, ok := strings.Cut(text[1:], " ")
@@ -603,7 +601,7 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task
 				}
 			}
 		}
-		files := st.msgAts.Files()
+		files := pageStateOf(p.App).st.msgAts.Files()
 		if body == "" && len(files) == 0 {
 			return
 		}
@@ -614,23 +612,23 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task
 				return client.ErrUnsupported
 			}
 			return ops.SendTeam(ctx, id, to, body, files...)
-		}, func() { st.msg, st.msgAts = "", nui.Attachments{} })
+		}, func() { pageStateOf(p.App).st.msg, pageStateOf(p.App).st.msgAts = "", nui.Attachments{} })
 	}
 	box := ui.Column(c).Padding(0, 6, 0, 12).Radius(nui.RTile).Background(k.FieldBG).Border(1, k.FieldBorder).Shrink(0)
-	st.msgAts.Drop(c, p.App, panel)
+	pageStateOf(p.App).st.msgAts.Drop(c, p.App, panel)
 	box.Children(func() {
-		if len(st.msgAts.List) > 0 {
-			ui.Column(c).Gap(6).Padding(6, 0, 2, 0).Children(func() { nui.AttachmentsView(c, &st.msgAts) })
+		if len(pageStateOf(p.App).st.msgAts.List) > 0 {
+			ui.Column(c).Gap(6).Padding(6, 0, 2, 0).Children(func() { nui.AttachmentsView(c, &pageStateOf(p.App).st.msgAts) })
 		}
 		ui.Row(c).Height(36).Gap(4).Children(func() {
-			in := ui.TextInput(c, &st.msg).Placeholder(nui.T("Message the team, @ to mention an agent")).Label(nui.T("Message the team")).
+			in := ui.TextInput(c, &pageStateOf(p.App).st.msg).Placeholder(nui.T("Message the team, @ to mention an agent")).Label(nui.T("Message the team")).
 				FontSize(nui.FSSm).Grow(1).MinWidth(0).Background(ui.Transparent).Border(0, ui.Transparent)
-			in.OnPaste(st.msgAts.Paste(c, p.App))
+			in.OnPaste(pageStateOf(p.App).st.msgAts.Paste(c, p.App))
 			if in.Submitted() {
 				send()
 			}
 			if nui.IconBtn(c, "paperclip", nui.T("Attach images or files"), 16).Clicked() {
-				st.msgAts.Pick(p.App, false)
+				pageStateOf(p.App).st.msgAts.Pick(p.App, false)
 			}
 		})
 	})
@@ -760,7 +758,7 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 						cost += a.CostUSD
 					}
 				}
-				open := st.open[t.ID]
+				open := pageStateOf(p.App).st.open[t.ID]
 				nui.Glass(c, ui.Column(c.Key(t.ID)).Radius(nui.RStrip).Padding(12).Gap(6)).Children(func() {
 					head := ui.ButtonBase(c).Gap(8).MinHeight(44).Justify(ui.Start).Label(t.Title)
 					head.Children(func() {
@@ -779,7 +777,7 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 						nui.Icon(c, icon, 12).TextColor(k.Text2)
 					})
 					if head.Clicked() {
-						st.open[t.ID] = !open
+						pageStateOf(p.App).st.open[t.ID] = !open
 					}
 					if !open {
 						return

@@ -27,41 +27,41 @@ func openInChanges(p *nui.Page, st *state, path string) {
 	if p.Phone {
 		st.phoneTab = "changes"
 	} else {
-		side, sideFile = true, ""
+		pageStateOf(p.App).side, pageStateOf(p.App).sideFile = true, ""
 	}
 }
 
 // toggleChanges is the header's Changes button: it opens the panel, shuts
 // it, or (a deliverable in it) shows the changes in its place.
-func toggleChanges() {
-	if side && sideFile != "" {
-		sideFile = ""
+func toggleChanges(a *nui.App) {
+	if pageStateOf(a).side && pageStateOf(a).sideFile != "" {
+		pageStateOf(a).sideFile = ""
 		return
 	}
-	side = !side
+	pageStateOf(a).side = !pageStateOf(a).side
 }
 
 // openDeliverableBeside shows a deliverable of the conversation in the side
 // panel, in the deliverables viewer.
 func openDeliverableBeside(p *nui.Page, id string) {
-	side, sideFile = true, id
+	pageStateOf(p.App).side, pageStateOf(p.App).sideFile = true, id
 }
 
 // sideBody is the side panel's body: the deliverable opened from the
 // conversation, else the changes.
 func sideBody(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
-	if sideFile != "" && w != nil {
+	if pageStateOf(p.App).sideFile != "" && w != nil {
 		for _, dl := range w.Deliverables {
-			if dl.ID != sideFile {
+			if dl.ID != pageStateOf(p.App).sideFile {
 				continue
 			}
 			ui.Column(c.Key("dlv:" + dl.ID)).Grow(1).MinHeight(0).Children(func() {
-				deliverables.Panel(c, p, dl, closeSide, func() {
+				deliverables.Panel(c, p, dl, func() { closeSide(p.App) }, func() {
 					if deliverables.InBrowserKind(dl) && nui.IconBtn(c, "globe", nui.T("Open in browser"), 12).Clicked() {
 						deliverables.OpenInBrowser(c, p, w, dl)
 					}
 					if nui.IconBtn(c, "photo.on.rectangle", nui.T("Open in Deliverables"), 12).Clicked() {
-						closeSide()
+						closeSide(p.App)
 						p.Go("/deliverables/" + dl.ID)
 					}
 				})
@@ -92,7 +92,7 @@ func changes(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 			reviewButton(c, p, st, d, p.Workspace()) // review.go
 			if !p.Phone {
 				if nui.IconBtn(c.Key("close-side"), "xmark", nui.T("Close"), 12).Clicked() {
-					closeSide()
+					closeSide(p.App)
 				}
 			}
 		})

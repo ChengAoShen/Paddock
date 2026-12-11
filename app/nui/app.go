@@ -246,7 +246,7 @@ func (a *App) onEvent(e Event) {
 	case EventSource:
 		a.srcGen++
 		a.cache = map[string]*entry{}
-		a.pageStates = map[string]any{}
+		a.ResetPageStates()
 		a.ws, a.wsErr = nil, nil
 		a.settings = a.b.Settings()
 		a.platform = a.b.Platform()

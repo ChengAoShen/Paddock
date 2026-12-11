@@ -158,7 +158,7 @@ func menu(c *ui.Context, p *nui.Page, w *client.Workspace, d client.Deliverable)
 		if _, ok := p.App.Backend().Source().(client.SessionAPI); ok {
 			m.Separator()
 			if item("rename", "rename", nui.T("Rename…"), "").Chosen() {
-				renaming = renameState{open: true, id: d.ID, value: title(d), agent: d.AgentTitle}
+				pageStateOf(p.App).renaming = renameState{open: true, id: d.ID, value: title(d), agent: d.AgentTitle}
 			}
 			if item("remove", "xmark", nui.T("Remove from list"), nui.T("The file is not deleted")).Chosen() {
 				remove(p, d)
@@ -257,38 +257,36 @@ type renameState struct {
 	id, value, agent string
 }
 
-var renaming renameState
-
 // renameDialog gives a deliverable a name in Paddock; the file keeps its.
 func renameDialog(c *ui.Context, p *nui.Page) {
-	if !renaming.open {
+	if !pageStateOf(p.App).renaming.open {
 		return
 	}
 	k := nui.Tok(c)
 	save := func() {
-		v := strings.TrimSpace(renaming.value)
+		v := strings.TrimSpace(pageStateOf(p.App).renaming.value)
 		if v == "" {
 			return
 		}
-		if v == renaming.agent {
+		if v == pageStateOf(p.App).renaming.agent {
 			v = "" // the agent's own name again
 		}
-		id := renaming.id
-		renaming.open = false
+		id := pageStateOf(p.App).renaming.id
+		pageStateOf(p.App).renaming.open = false
 		edit(p, id, client.DeliverableEdit{Title: &v}, nil)
 	}
-	nui.Modal(c, &renaming.open, nui.T("Rename"), 400, func() {
-		in := ui.TextInput(c, &renaming.value).AutoFocus().Label(nui.T("Name"))
+	nui.Modal(c, &pageStateOf(p.App).renaming.open, nui.T("Rename"), 400, func() {
+		in := ui.TextInput(c, &pageStateOf(p.App).renaming.value).AutoFocus().Label(nui.T("Name"))
 		if in.Submitted() {
 			save()
 		}
 		ui.Text(c, nui.T("Only changes the name shown here, not the file.")).FontSize(nui.FSSm).TextColor(k.Text2).Wrap()
 	}, func() {
 		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-			renaming.open = false
+			pageStateOf(p.App).renaming.open = false
 		}
 		ui.Spacer(c)
-		if nui.Btn(c, nui.T("Rename"), "", nui.BtnPrimary, nui.BtnMd).Disabled(strings.TrimSpace(renaming.value) == "").Clicked() {
+		if nui.Btn(c, nui.T("Rename"), "", nui.BtnPrimary, nui.BtnMd).Disabled(strings.TrimSpace(pageStateOf(p.App).renaming.value) == "").Clicked() {
 			save()
 		}
 	})

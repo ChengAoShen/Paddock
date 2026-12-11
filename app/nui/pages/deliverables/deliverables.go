@@ -28,17 +28,6 @@ func init() {
 }
 
 // The control row's choices, kept while the app runs.
-var (
-	typeF    = "all"
-	projectF = "all"
-	convF    = "all"
-	query    string
-	sortBy   = "time"
-	others   bool
-	// fromConv is the ?session= last applied: opened from a conversation's
-	// menu the page is filtered to it once; a choice of the person's wins.
-	fromConv string
-)
 
 // types are the type filter's groups (client.DeliverableType), in the
 // order the type sort uses.
@@ -106,8 +95,8 @@ func view(c *ui.Context, p *nui.Page) {
 		nui.Panel(c).Grow(1).Children(func() { nui.Loading(c) })
 		return
 	}
-	if s := p.Query("session"); s != "" && s != fromConv {
-		convF, fromConv = s, s
+	if s := p.Query("session"); s != "" && s != pageStateOf(p.App).fromConv {
+		pageStateOf(p.App).convF, pageStateOf(p.App).fromConv = s, s
 	}
 	var sel *client.Deliverable
 	for i := range w.Deliverables {
@@ -160,15 +149,15 @@ func projectOf(w *client.Workspace, d client.Deliverable) string {
 
 // shown is what the page lists: not removed, presented unless other
 // files are on, matching the row's filters, sorted.
-func shown(w *client.Workspace) []client.Deliverable {
-	q := strings.ToLower(strings.TrimSpace(query))
+func shown(app *nui.App, w *client.Workspace) []client.Deliverable {
+	q := strings.ToLower(strings.TrimSpace(pageStateOf(app).query))
 	var items []client.Deliverable
 	for _, d := range w.Deliverables {
 		switch {
-		case d.Hidden, !others && !d.Presented,
-			typeF != "all" && client.DeliverableType(d) != typeF,
-			projectF != "all" && projectOf(w, d) != projectF,
-			convF != "all" && d.SessionID != convF,
+		case d.Hidden, !pageStateOf(app).others && !d.Presented,
+			pageStateOf(app).typeF != "all" && client.DeliverableType(d) != pageStateOf(app).typeF,
+			pageStateOf(app).projectF != "all" && projectOf(w, d) != pageStateOf(app).projectF,
+			pageStateOf(app).convF != "all" && d.SessionID != pageStateOf(app).convF,
 			q != "" && !strings.Contains(strings.ToLower(title(d)+"\n"+d.AgentTitle+"\n"+path.Base(d.Path)), q):
 			continue
 		}
@@ -176,7 +165,7 @@ func shown(w *client.Workspace) []client.Deliverable {
 	}
 	sort.SliceStable(items, func(i, j int) bool {
 		a, b := items[i], items[j]
-		switch sortBy {
+		switch pageStateOf(app).sortBy {
 		case "type":
 			if ra, rb := typeRank(client.DeliverableType(a)), typeRank(client.DeliverableType(b)); ra != rb {
 				return ra < rb
@@ -199,7 +188,7 @@ func controls(c *ui.Context, p *nui.Page, w *client.Workspace, n int) {
 		for _, t := range types {
 			opts = append(opts, nui.Option{Value: t.id, Label: nui.T(t.label)})
 		}
-		nui.Dropdown(c.Key("type"), &typeF, opts, nui.DropdownOpts{Label: nui.T("Type")})
+		nui.Dropdown(c.Key("type"), &pageStateOf(p.App).typeF, opts, nui.DropdownOpts{Label: nui.T("Type")})
 		if !p.Phone {
 			projects := []nui.Option{{Value: "all", Label: nui.T("All projects")}}
 			has := map[string]bool{}
@@ -212,19 +201,19 @@ func controls(c *ui.Context, p *nui.Page, w *client.Workspace, n int) {
 				}
 			}
 			if len(projects) > 1 {
-				nui.Dropdown(c.Key("project"), &projectF, projects, nui.DropdownOpts{Label: nui.T("Project")})
+				nui.Dropdown(c.Key("project"), &pageStateOf(p.App).projectF, projects, nui.DropdownOpts{Label: nui.T("Project")})
 			}
-			if nui.Dropdown(c.Key("conv"), &convF, convOptions(w), nui.DropdownOpts{Label: nui.T("Conversation"), Width: 0}).Changed() {
-				fromConv = ""
+			if nui.Dropdown(c.Key("conv"), &pageStateOf(p.App).convF, convOptions(p.App, w), nui.DropdownOpts{Label: nui.T("Conversation"), Width: 0}).Changed() {
+				pageStateOf(p.App).fromConv = ""
 				if p.Query("session") != "" {
 					p.Replace("/deliverables")
 				}
 			}
-			nui.SearchField(c, &query, nui.T("Search by name")).Width(190)
+			nui.SearchField(c, &pageStateOf(p.App).query, nui.T("Search by name")).Width(190)
 		}
-		othersToggle(c)
+		othersToggle(p.App, c)
 		if !p.Phone {
-			nui.Dropdown(c.Key("sort"), &sortBy, []nui.Option{
+			nui.Dropdown(c.Key("sort"), &pageStateOf(p.App).sortBy, []nui.Option{
 				{Value: "time", Label: nui.T("Time")}, {Value: "type", Label: nui.T("Type")}, {Value: "name", Label: nui.T("Name")},
 			}, nui.DropdownOpts{Label: nui.T("Sort"), Icon: "unfold_more"})
 		}
@@ -238,7 +227,7 @@ func controls(c *ui.Context, p *nui.Page, w *client.Workspace, n int) {
 
 // convOptions are the conversations that made deliverables: the agent's
 // name and its task.
-func convOptions(w *client.Workspace) []nui.Option {
+func convOptions(a *nui.App, w *client.Workspace) []nui.Option {
 	opts := []nui.Option{{Value: "all", Label: nui.T("All conversations")}}
 	tasks := map[string]string{}
 	for _, t := range w.Tasks {
@@ -252,16 +241,16 @@ func convOptions(w *client.Workspace) []nui.Option {
 		seen[d.SessionID] = true
 		opts = append(opts, nui.Option{Value: d.SessionID, Label: d.Agent, Logo: d.Icon, Hint: tasks[d.TaskID]})
 	}
-	if convF != "all" && !seen[convF] {
+	if pageStateOf(a).convF != "all" && !seen[pageStateOf(a).convF] {
 		// Opened from a conversation that has none yet.
-		opts = append(opts, nui.Option{Value: convF, Label: nui.T("This conversation")})
+		opts = append(opts, nui.Option{Value: pageStateOf(a).convF, Label: nui.T("This conversation")})
 	}
 	return opts
 }
 
 // othersToggle is the quiet switch that adds what tools wrote by
 // themselves: a box and a word.
-func othersToggle(c *ui.Context) {
+func othersToggle(a *nui.App, c *ui.Context) {
 	k := nui.Tok(c)
 	b := ui.ButtonBase(c).Height(32).Padding(0, 10, 0, 8).Gap(6).Radius(nui.RBtn).Shrink(0).
 		Label(nui.T("Other files")).Tooltip(nui.T("Files tools wrote, images from tools"))
@@ -270,7 +259,7 @@ func othersToggle(c *ui.Context) {
 	}
 	b.Children(func() {
 		box := ui.Box(c).Size(14, 14).Radius(4).Center()
-		if others {
+		if pageStateOf(a).others {
 			box.Background(k.Accent).Children(func() { nui.Icon(c, "check", 11).TextColor(k.AccentFG) })
 		} else {
 			box.Border(1, k.BtnBorder).Background(k.FieldBG)
@@ -278,13 +267,13 @@ func othersToggle(c *ui.Context) {
 		ui.Text(c, nui.T("Other files")).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
 	})
 	if b.Clicked() {
-		others = !others
+		pageStateOf(a).others = !pageStateOf(a).others
 	}
 }
 
 func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverable) {
 	k := nui.Tok(c)
-	items := shown(w)
+	items := shown(p.App, w)
 	if p.Phone {
 		nui.PhoneTitle(c, p, nui.T("Deliverables"))
 		nui.Muted(c, nui.T("Screenshots, documents and pages the agents shared")).Wrap()
@@ -293,11 +282,11 @@ func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverab
 	}
 	controls(c, p, w, len(items))
 	if len(items) == 0 {
-		filtered := typeF != "all" || projectF != "all" || convF != "all" || strings.TrimSpace(query) != ""
+		filtered := pageStateOf(p.App).typeF != "all" || pageStateOf(p.App).projectF != "all" || pageStateOf(p.App).convF != "all" || strings.TrimSpace(pageStateOf(p.App).query) != ""
 		switch {
 		case filtered:
 			nui.Empty(c, nui.T("Nothing matches these filters"), nil)
-		case !others && len(w.Deliverables) > 0:
+		case !pageStateOf(p.App).others && len(w.Deliverables) > 0:
 			nui.Empty(c, nui.T("No agent has presented a file yet"), func() {
 				ui.Text(c, nui.T("Files tools wrote are under Other files")).
 					TextColor(k.Text2).TextAlign(ui.Center).Wrap().MaxWidth(420)

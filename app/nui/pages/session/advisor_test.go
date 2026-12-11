@@ -113,7 +113,7 @@ func TestAskTheAdvisor(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	stateOf("a-retry").list.ScrollToEnd()
+	stateOf(a, "a-retry").list.ScrollToEnd()
 	for range 5 {
 		tt.Frame()
 	}

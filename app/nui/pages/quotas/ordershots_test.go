@@ -80,7 +80,7 @@ func TestOrderShots(t *testing.T) {
 				client.SetLanguage("zh", false)
 				nui.SyncReads = true
 				t.Cleanup(func() { nui.SyncReads = false })
-				resetAdd()
+
 				src := &orderSample{Mock: client.NewMock(false), provs: s.provs, usage: s.usage, failed: s.failed}
 				b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 				t.Cleanup(func() { b.Close() })

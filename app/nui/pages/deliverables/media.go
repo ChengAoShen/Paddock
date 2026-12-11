@@ -87,12 +87,12 @@ func fileCard(c *ui.Context, p *nui.Page, d client.Deliverable, title string) {
 			line += " · " + nui.Bytes(d.Size)
 		}
 		ui.Text(c, line).TextColor(k.Text2).TextAlign(ui.Center).Wrap().MaxWidth(360)
-		if msg := opening[d.ID]; msg != "" {
+		if msg := pageStateOf(p.App).opening[d.ID]; msg != "" {
 			nui.Faint(c, msg).TextAlign(ui.Center).Wrap().MaxWidth(360)
 		}
 		ui.Row(c).Gap(8).Children(func() {
 			if _, ok := p.App.Backend().(nui.LocalFiles); ok {
-				if nui.Btn(c, nui.T("Open"), "", nui.BtnPrimary, nui.BtnSm).Disabled(opening[d.ID] != "").Clicked() {
+				if nui.Btn(c, nui.T("Open"), "", nui.BtnPrimary, nui.BtnSm).Disabled(pageStateOf(p.App).opening[d.ID] != "").Clicked() {
 					openLocal(p, d)
 				}
 			}
@@ -106,7 +106,6 @@ func fileCard(c *ui.Context, p *nui.Page, d client.Deliverable, title string) {
 }
 
 // opening is an open's progress, by deliverable.
-var opening = map[string]string{}
 
 // openLocal streams d to a temporary file and opens it with the system's
 // app for it.
@@ -116,7 +115,8 @@ func openLocal(p *nui.Page, d client.Deliverable) {
 		return
 	}
 	id, key, name := d.ID, d.ID+"-v"+itoa(d.Version), saveName(d)
-	opening[id] = nui.T("Downloading…")
+	st := pageStateOf(p.App)
+	st.opening[id] = nui.T("Downloading…")
 	src := p.App.Backend().Source()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), streamTimeout)
@@ -126,7 +126,10 @@ func openLocal(p *nui.Page, d client.Deliverable) {
 			err = lf.OpenPath(path)
 		}
 		p.App.Update(func() {
-			delete(opening, id)
+			if pageStateOf(p.App) != st {
+				return
+			}
+			delete(st.opening, id)
 			if err != nil {
 				p.App.Toast(nui.ErrText(err))
 			}

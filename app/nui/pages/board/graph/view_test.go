@@ -57,11 +57,11 @@ func newApp(t *testing.T, agents string) *nui.App {
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 	t.Cleanup(a.Close)
-	prefsMu.Lock()
-	prefsNow = defaultPrefs()
-	prefsVer++
-	prefsMu.Unlock()
-	SetSearch("", 0)
+
+	pageStateOf(a).prefsNow = defaultPrefs()
+	pageStateOf(a).prefsVer++
+
+	SetSearch(a, "", 0)
 	return a
 }
 
@@ -97,8 +97,8 @@ func TestGraphOpensStill(t *testing.T) {
 	a := newApp(t, "")
 	tt := ui.NewTester(a.View, 1440, 900)
 	var s0 *state
-	grab = func(s *state) { s0 = s }
-	defer func() { grab = nil }()
+	pageStateOf(a).grab = func(s *state) { s0 = s }
+	defer func() { pageStateOf(a).grab = nil }()
 	for i := 0; i < 6; i++ {
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
@@ -124,8 +124,8 @@ func TestGraphPanKeepsWorkInView(t *testing.T) {
 	a := newApp(t, "")
 	tt := ui.NewTester(a.View, 1440, 900)
 	var s0 *state
-	grab = func(s *state) { s0 = s }
-	defer func() { grab = nil }()
+	pageStateOf(a).grab = func(s *state) { s0 = s }
+	defer func() { pageStateOf(a).grab = nil }()
 	frames(tt, 3, 16*time.Millisecond)
 	for i := 0; i < 40; i++ {
 		tt.Scroll(800, 500, 0, 400) // the touchpad: content goes up
@@ -192,12 +192,12 @@ func TestGraphChangesGlide(t *testing.T) {
 	a := newApp(t, "")
 	tt := ui.NewTester(a.View, 1440, 900)
 	var s0 *state
-	grab = func(s *state) { s0 = s }
-	defer func() { grab = nil }()
+	pageStateOf(a).grab = func(s *state) { s0 = s }
+	defer func() { pageStateOf(a).grab = nil }()
 	frames(tt, 3, 16*time.Millisecond)
 	tt.Advance(2 * time.Second)
 	tt.Frame()
-	SetPrefs(func(p *Prefs) { p.Spacing = "spacious" })
+	SetPrefs(a, func(p *Prefs) { p.Spacing = "spacious" })
 	tt.Frame()
 	gliding := 0
 	for _, tw := range s0.tw {
@@ -222,7 +222,7 @@ func TestShots(t *testing.T) {
 		dark         bool
 		zoom         float32 // pinch steps of ×1.25 (<0 out)
 		w, h         int
-		setup        func()
+		setup        func(*nui.App)
 		focus        float32 // centre the lead at this zoom
 	}{
 		{name: "fit-light"},
@@ -234,18 +234,18 @@ func TestShots(t *testing.T) {
 		{name: "far-light", zoom: -4},
 		{name: "many-fit", agents: "150"},
 		{name: "many-mid", agents: "150", zoom: 3},
-		{name: "open-all", setup: func() { QuickFold("open") }},
-		{name: "by-computer", setup: func() { SetPrefs(func(p *Prefs) { p.GroupBy = ByDevice }) }},
-		{name: "top-down", setup: func() { SetPrefs(func(p *Prefs) { p.Dir = "tb" }) }},
-		{name: "search", setup: func() { SetSearch("Backend", 0) }},
+		{name: "open-all", setup: func(a *nui.App) { QuickFold(a, "open") }},
+		{name: "by-computer", setup: func(a *nui.App) { SetPrefs(a, func(p *Prefs) { p.GroupBy = ByDevice }) }},
+		{name: "top-down", setup: func(a *nui.App) { SetPrefs(a, func(p *Prefs) { p.Dir = "tb" }) }},
+		{name: "search", setup: func(a *nui.App) { SetSearch(a, "Backend", 0) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := newApp(t, tc.agents)
 			var s0 *state
-			grab = func(s *state) { s0 = s }
-			defer func() { grab = nil }()
+			pageStateOf(a).grab = func(s *state) { s0 = s }
+			defer func() { pageStateOf(a).grab = nil }()
 			if tc.setup != nil {
-				tc.setup()
+				tc.setup(a)
 			}
 			w, h := tc.w, tc.h
 			if w == 0 {
@@ -290,8 +290,8 @@ func TestGraphPanCost150(t *testing.T) {
 	a := newApp(t, "150")
 	tt := ui.NewTester(a.View, 1440, 900)
 	var s0 *state
-	grab = func(s *state) { s0 = s }
-	defer func() { grab = nil }()
+	pageStateOf(a).grab = func(s *state) { s0 = s }
+	defer func() { pageStateOf(a).grab = nil }()
 	frames(tt, 4, 16*time.Millisecond)
 	for _, k := range []float32{0.28, 0.6, 1} {
 		s0.v.k = k
@@ -320,8 +320,8 @@ func TestGraphCardInput(t *testing.T) {
 	a := newApp(t, "")
 	tt := ui.NewTester(a.View, 1440, 900)
 	var s0 *state
-	grab = func(s *state) { s0 = s }
-	defer func() { grab = nil }()
+	pageStateOf(a).grab = func(s *state) { s0 = s }
+	defer func() { pageStateOf(a).grab = nil }()
 	frames(tt, 3, 16*time.Millisecond)
 	s0.v = viewT{k: 1}
 	var lead *Node
@@ -409,8 +409,8 @@ func TestGraphDragCard(t *testing.T) {
 	a := newApp(t, "")
 	tt := ui.NewTester(a.View, 1440, 900)
 	var s0 *state
-	grab = func(s *state) { s0 = s }
-	defer func() { grab = nil }()
+	pageStateOf(a).grab = func(s *state) { s0 = s }
+	defer func() { pageStateOf(a).grab = nil }()
 	frames(tt, 3, 16*time.Millisecond)
 	r, ok := tt.Find("Coordinator")
 	if !ok {
@@ -426,7 +426,7 @@ func TestGraphDragCard(t *testing.T) {
 	}
 	tt.Release(x+60, y+30)
 	frames(tt, 30, 20*time.Millisecond)
-	pos := CurrentPrefs().Pos[ByProject]
+	pos := CurrentPrefs(a).Pos[ByProject]
 	var lead string
 	for _, n := range s0.L.Nodes {
 		if n.Kind == KindLead {
@@ -455,13 +455,13 @@ func TestGraphFitBuildsEverything(t *testing.T) {
 			defer b.Close()
 			a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 			defer a.Close()
-			prefsMu.Lock()
-			prefsNow = defaultPrefs()
-			prefsVer++
-			prefsMu.Unlock()
+
+			pageStateOf(a).prefsNow = defaultPrefs()
+			pageStateOf(a).prefsVer++
+
 			var s0 *state
-			grab = func(s *state) { s0 = s }
-			defer func() { grab = nil }()
+			pageStateOf(a).grab = func(s *state) { s0 = s }
+			defer func() { pageStateOf(a).grab = nil }()
 			tt := ui.NewTester(a.View, 930, 780)
 			for i := 0; i < 60; i++ {
 				if animate {
@@ -521,8 +521,8 @@ func TestGraphFitBuildsEverything(t *testing.T) {
 func TestGraphFollowsSize(t *testing.T) {
 	a := newApp(t, "")
 	var s0 *state
-	grab = func(s *state) { s0 = s }
-	defer func() { grab = nil }()
+	pageStateOf(a).grab = func(s *state) { s0 = s }
+	defer func() { pageStateOf(a).grab = nil }()
 	tt := ui.NewTester(a.View, 1440, 900)
 	frames(tt, 4, 16*time.Millisecond)
 	tt.Advance(2 * time.Second)
@@ -551,8 +551,8 @@ func TestGraphFollowsSize(t *testing.T) {
 func TestGraphSelectKeepsZoom(t *testing.T) {
 	a := newApp(t, "")
 	var s0 *state
-	grab = func(s *state) { s0 = s }
-	defer func() { grab = nil }()
+	pageStateOf(a).grab = func(s *state) { s0 = s }
+	defer func() { pageStateOf(a).grab = nil }()
 	tt := ui.NewTester(a.View, 1440, 900)
 	frames(tt, 30, 50*time.Millisecond)
 	k0, w0 := s0.v.k, s0.W
@@ -645,8 +645,8 @@ func TestAutoFitFloor(t *testing.T) {
 func TestGraphRestoredStateStartsAfresh(t *testing.T) {
 	a := newApp(t, "")
 	var s0 *state
-	grab = func(s *state) { s0 = s }
-	defer func() { grab = nil }()
+	pageStateOf(a).grab = func(s *state) { s0 = s }
+	defer func() { pageStateOf(a).grab = nil }()
 	tt := ui.NewTester(a.View, 1440, 900)
 	frames(tt, 4, 16*time.Millisecond)
 	fit := s0.v

@@ -23,7 +23,7 @@ func TestAsideFold(t *testing.T) {
 	if tt.HasText(show) {
 		t.Fatal("folded by itself")
 	}
-	w0 := graph.Debug().Root.W
+	w0 := graph.Debug(a).Root.W
 	if err := tt.Click(fold); err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestAsideFold(t *testing.T) {
 	if !tt.HasText("8") {
 		t.Errorf("the edge shows no count of approvals: %q", tt.Texts())
 	}
-	if w := graph.Debug().Root.W; w < w0+open.W-edge.W-2 {
+	if w := graph.Debug(a).Root.W; w < w0+open.W-edge.W-2 {
 		t.Errorf("the canvas %v wide folded, %v open: it did not take the room", w, w0)
 	}
 	var kept struct {

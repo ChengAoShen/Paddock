@@ -14,9 +14,9 @@ import (
 )
 
 // cardAt is the middle of the agent card named name, in the window.
-func cardAt(t *testing.T, name string) (x, y float32) {
+func cardAt(a *nui.App, t *testing.T, name string) (x, y float32) {
 	t.Helper()
-	d := graph.Debug()
+	d := graph.Debug(a)
 	for _, n := range d.Nodes {
 		if n.Agent != nil && graph.CardName(*n.Agent) == name && d.Built[n.ID] {
 			return d.Root.X + d.TX + (n.X+n.W/2)*d.K, d.Root.Y + d.TY + (n.Y+n.H/2)*d.K
@@ -51,27 +51,27 @@ func TestGraphNarrowShots(t *testing.T) {
 			a.SaveSettings(func(s *nui.Settings) { s.Language = "zh" })
 			tt := ui.NewTesterWith(a.View, 1280, 800, ui.TesterOptions{Dark: dark})
 			steps(tt, 40)
-			if d := graph.Debug(); d.Root.W >= 780 {
+			if d := graph.Debug(a); d.Root.W >= 780 {
 				t.Fatalf("graph area %v wide: not narrow", d.Root.W)
 			}
 			name := func(s string) string { return fmt.Sprintf("narrow-%s-%s", look, s) }
 			shot(t, tt, name("1-first"))
-			tt.ClickAt(cardAt(t, "登录页"))
+			tt.ClickAt(cardAt(a, t, "登录页"))
 			steps(tt, 6)
-			if graph.Debug().Pop.W == 0 {
+			if graph.Debug(a).Pop.W == 0 {
 				t.Error("no floating card after a click")
 			}
 			shot(t, tt, name("2-click-login"))
-			tt.ClickAt(cardAt(t, "安全审查"))
+			tt.ClickAt(cardAt(a, t, "安全审查"))
 			steps(tt, 6)
 			shot(t, tt, name("3-click-another"))
 			tt.Key(0, ui.KeyEscape)
 			steps(tt, 4)
-			if graph.Debug().Pop.W != 0 {
+			if graph.Debug(a).Pop.W != 0 {
 				t.Error("floating card still there after Escape")
 			}
 			shot(t, tt, name("4-escape"))
-			tt.Move(cardAt(t, "安全审查"))
+			tt.Move(cardAt(a, t, "安全审查"))
 			tt.Advance(700 * time.Millisecond)
 			steps(tt, 4)
 			shot(t, tt, name("5-hover"))

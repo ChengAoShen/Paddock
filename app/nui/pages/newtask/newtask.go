@@ -34,6 +34,7 @@ func view(c *ui.Context, p *nui.Page) {
 	persistPresets(p.App)
 	root := ui.Column(c)
 	f := ui.Local(root, "newtask", newForm)
+	f.app = p.App
 	w := p.Workspace()
 	root.Children(func() {
 		if w == nil {
@@ -311,7 +312,7 @@ func cardGroup(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, group s
 		inset += nui.AsideW + 20
 	}
 	nui.CardGridIn(c.Key("cards:"+group), minW, 0, 10, inset).Children(func() {
-		for _, x := range allWorkflows() {
+		for _, x := range allWorkflows(p.App) {
 			if x.Group != group {
 				continue
 			}
@@ -349,7 +350,7 @@ func cardGroup(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, group s
 							f.renaming = &rename{id: xx.Preset.ID, name: xx.Preset.Name}
 						}
 						if nui.IconBtn(c.Key("tpl-drop:"+xx.Preset.ID), "xmark", nui.T("Delete template"), 10).Size(18, 18).Clicked() {
-							dropPreset(f, xx.Preset.ID)
+							dropPreset(p.App, f, xx.Preset.ID)
 						}
 					}
 				})
@@ -364,7 +365,7 @@ func cardGroup(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, group s
 		}
 	})
 	if group == gShape {
-		renameRow(c, f)
+		renameRow(p.App, c, f)
 	}
 }
 
@@ -372,17 +373,17 @@ func cardGroup(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, group s
 type rename struct{ id, name string }
 
 // renameRow is the field that renames a template (its card's pencil).
-func renameRow(c *ui.Context, f *form) {
+func renameRow(a *nui.App, c *ui.Context, f *form) {
 	r := f.renaming
 	if r == nil {
 		return
 	}
-	if findPreset(r.id) == nil {
+	if findPreset(a, r.id) == nil {
 		f.renaming = nil
 		return
 	}
 	done := func() {
-		if p := findPreset(r.id); p != nil && trim(r.name) != "" {
+		if p := findPreset(a, r.id); p != nil && trim(r.name) != "" {
 			p.Name = trim(r.name)
 		}
 		f.renaming = nil
@@ -424,9 +425,9 @@ func choose(w *client.Workspace, f *form, x workflow) {
 	}
 }
 
-func dropPreset(f *form, id string) {
+func dropPreset(a *nui.App, f *form, id string) {
 	kind := f.kind()
-	removePreset(id)
+	removePreset(a, id)
 	if f.wfID == "preset:"+id {
 		f.wfID = kind
 	}
@@ -435,7 +436,7 @@ func dropPreset(f *form, id string) {
 	}
 }
 
-func savePreset(f *form) {
+func savePreset(a *nui.App, f *form) {
 	if f.saving == nil {
 		return
 	}
@@ -452,14 +453,14 @@ func savePreset(f *form) {
 		pr.Stages = copyStages(f.stages)
 	}
 	pr.Advisor = f.advisorSpec()
-	presets = append(presets, pr)
+	pageStateOf(a).presets = append(pageStateOf(a).presets, pr)
 	f.wfID, f.saving = "preset:"+pr.ID, nil
 }
 
 // updatePreset writes the form's agents (or stages) and advisor over the
 // template chosen; the names and duties stay while the agents are as many.
-func updatePreset(f *form) {
-	p := findPreset(strings.TrimPrefix(f.wfID, "preset:"))
+func updatePreset(a *nui.App, f *form) {
+	p := findPreset(a, strings.TrimPrefix(f.wfID, "preset:"))
 	if p == nil {
 		return
 	}
@@ -480,13 +481,13 @@ func updatePreset(f *form) {
 
 // saveAs is the Save as template button, then its name field; with a
 // template chosen, Update template beside it.
-func saveAs(c *ui.Context, f *form, disabled bool) {
+func saveAs(a *nui.App, c *ui.Context, f *form, disabled bool) {
 	if f.saving == nil {
 		ui.Row(c).Gap(4).Children(func() {
-			if strings.HasPrefix(f.wfID, "preset:") && findPreset(strings.TrimPrefix(f.wfID, "preset:")) != nil &&
+			if strings.HasPrefix(f.wfID, "preset:") && findPreset(a, strings.TrimPrefix(f.wfID, "preset:")) != nil &&
 				nui.Btn(c, nui.T("Update template"), "sync", nui.BtnGhost, nui.BtnSm).Disabled(disabled).
 					Tooltip(nui.T("Save these agents over the template chosen")).Clicked() {
-				updatePreset(f)
+				updatePreset(a, f)
 			}
 			if nui.Btn(c, nui.T("Save as template"), "plus", nui.BtnGhost, nui.BtnSm).Disabled(disabled).Clicked() {
 				s := ""
@@ -498,11 +499,11 @@ func saveAs(c *ui.Context, f *form, disabled bool) {
 	ui.Row(c).Gap(4).Children(func() {
 		in := nui.TextBox(c, f.saving, nui.T("e.g. Frontend + backend + tests")).AutoFocus().Width(200).MinHeight(28).Height(28)
 		if in.Submitted() {
-			savePreset(f)
+			savePreset(a, f)
 			return
 		}
 		if nui.Btn(c, nui.T("Save"), "", nui.BtnPrimary, nui.BtnSm).Disabled(trim(*f.saving) == "").Clicked() {
-			savePreset(f)
+			savePreset(a, f)
 			return
 		}
 		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnGhost, nui.BtnSm).Clicked() {

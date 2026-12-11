@@ -34,5 +34,10 @@ func (a *App) ResetPageStates() {
 	if a == nil {
 		return
 	}
-	a.pageStates = map[string]any{}
+	for _, state := range a.pageStates {
+		if resetter, ok := state.(interface{ ResetPageState() }); ok {
+			resetter.ResetPageState()
+		}
+	}
+	clear(a.pageStates)
 }

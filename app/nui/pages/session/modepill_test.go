@@ -73,7 +73,7 @@ func TestModePillShowsChoiceAtOnce(t *testing.T) {
 		if err := m.SetMode(t.Context(), "a-lead", "bypass", 0); err != nil {
 			t.Fatal(err)
 		}
-		pendingModes = map[string]pendingMode{}
+		pageStateOf(a).pendingModes = map[string]pendingMode{}
 		tt := ui.NewTester(a.View, 1440, 900)
 		tt.Frame()
 		if err := tt.Click("Bypass"); err != nil {

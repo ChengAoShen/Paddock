@@ -9,7 +9,7 @@ import (
 // id ("zhipu-coding · …"); the header's money is what the requests come
 // to at API prices (it said "Pay-as-you-go" of subscriptions too).
 func TestCardWords(t *testing.T) {
-	tt := accountApp(t, "/quotas")
+	_, tt := accountApp(t, "/quotas")
 	for _, s := range tt.Texts() {
 		if strings.HasPrefix(s, "zhipu-coding ·") || strings.HasPrefix(s, "minimax ·") || strings.HasPrefix(s, "codex ·") {
 			t.Errorf("a provider's id on a card: %q", s)

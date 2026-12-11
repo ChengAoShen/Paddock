@@ -121,8 +121,7 @@ func convApp(t *testing.T, src client.Source, lang string) *nui.App {
 	client.SetLanguage(lang, lang == "en")
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false; nui.SetLang("en") })
-	states = map[string]*state{}
-	side = false
+
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/session/a-backend", Sync: true})
@@ -143,24 +142,24 @@ func TestConvShots(t *testing.T) {
 		name  string
 		retry bool
 		w, h  int
-		do    func(tt *ui.Tester)
+		do    func(a *nui.App, tt *ui.Tester)
 	}{
 		{"wide", false, 1440, 1000, notSent},
 		{"narrow", false, 540, 1000, notSent},
 		{"wide-retry", true, 1440, 1000, nil},
-		{"wide-top", false, 1440, 1000, func(tt *ui.Tester) { scrollUp(tt, 1100) }},
-		{"wide-hover", false, 1440, 1000, func(tt *ui.Tester) { scrollUp(tt, 1100); hoverText(tt, "按钮应该在文字上方") }},
-		{"narrow-hover", false, 540, 1000, func(tt *ui.Tester) { scrollUp(tt, 270); hoverText(tt, "按钮应该在文字上方") }},
+		{"wide-top", false, 1440, 1000, func(a *nui.App, tt *ui.Tester) { scrollUp(a, tt, 1100) }},
+		{"wide-hover", false, 1440, 1000, func(a *nui.App, tt *ui.Tester) { scrollUp(a, tt, 1100); hoverText(tt, "按钮应该在文字上方") }},
+		{"narrow-hover", false, 540, 1000, func(a *nui.App, tt *ui.Tester) { scrollUp(a, tt, 270); hoverText(tt, "按钮应该在文字上方") }},
 		// The owner's case: a one-word message right over a long reply.
-		{"wide-hover-short", false, 1440, 1000, func(tt *ui.Tester) { scrollUp(tt, 1100); hoverText(tt, "你好") }},
-		{"narrow-hover-short", false, 540, 1000, func(tt *ui.Tester) { scrollUp(tt, 270); hoverText(tt, "你好") }},
+		{"wide-hover-short", false, 1440, 1000, func(a *nui.App, tt *ui.Tester) { scrollUp(a, tt, 1100); hoverText(tt, "你好") }},
+		{"narrow-hover-short", false, 540, 1000, func(a *nui.App, tt *ui.Tester) { scrollUp(a, tt, 270); hoverText(tt, "你好") }},
 		// The latest finished reply shows its row; an earlier one on hover.
 		// A narrow column's header: the name, its state and one ⋯ with the rest.
-		{"narrow-menu", false, 540, 1000, headMenu},
+		{"narrow-menu", false, 540, 1000, func(_ *nui.App, tt *ui.Tester) { headMenu(tt) }},
 		{"wide-idle", false, 1440, 1000, toEnd},
 		{"narrow-idle", false, 540, 1000, toEnd},
-		{"wide-hover-reply", false, 1440, 1000, func(tt *ui.Tester) { scrollUp(tt, 1100); hoverText(tt, "需要的话可以") }},
-		{"narrow-hover-reply", false, 540, 1000, func(tt *ui.Tester) { scrollUp(tt, 270); hoverText(tt, "需要的话可以") }},
+		{"wide-hover-reply", false, 1440, 1000, func(a *nui.App, tt *ui.Tester) { scrollUp(a, tt, 1100); hoverText(tt, "需要的话可以") }},
+		{"narrow-hover-reply", false, 540, 1000, func(a *nui.App, tt *ui.Tester) { scrollUp(a, tt, 270); hoverText(tt, "需要的话可以") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client.SetLanguage("zh", false) // the sample's own words in Chinese too
@@ -170,7 +169,7 @@ func TestConvShots(t *testing.T) {
 			tt.Frame()
 			tt.Frame()
 			if tc.do != nil {
-				tc.do(tt)
+				tc.do(a, tt)
 			}
 			tt.Frame()
 			tt.Frame()
@@ -180,8 +179,8 @@ func TestConvShots(t *testing.T) {
 }
 
 // notSent puts a message that did not go at the end.
-func notSent(tt *ui.Tester) {
-	st := states["a-backend"]
+func notSent(a *nui.App, tt *ui.Tester) {
+	st := pageStateOf(a).states["a-backend"]
 	st.comp.sent = &sentMsg{text: "顺便看看 store 包。", err: "无法连接 Hub"}
 	for i := 0; i < 3; i++ {
 		tt.Frame()
@@ -206,18 +205,18 @@ func headMenu(tt *ui.Tester) {
 }
 
 // toEnd goes to the end, the pointer off the conversation.
-func toEnd(tt *ui.Tester) {
+func toEnd(a *nui.App, tt *ui.Tester) {
 	for i := 0; i < 3; i++ {
-		states["a-backend"].list.ScrollToEnd()
+		pageStateOf(a).states["a-backend"].list.ScrollToEnd()
 		tt.Advance(time.Second)
 		tt.Frame()
 	}
 }
 
 // scrollUp scrolls the conversation (at x) to its start.
-func scrollUp(tt *ui.Tester, x float32) {
+func scrollUp(a *nui.App, tt *ui.Tester, x float32) {
 	for i := 0; i < 4; i++ {
-		states["a-backend"].list.ScrollTo(0, ui.Start)
+		pageStateOf(a).states["a-backend"].list.ScrollTo(0, ui.Start)
 		tt.Advance(time.Second)
 		tt.Frame()
 	}

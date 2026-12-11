@@ -88,7 +88,7 @@ func TestBtwPanel(t *testing.T) {
 	typeDraft(t, tt, "/btw how far along is it?")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	st := states["a-lead"]
+	st := pageStateOf(a).states["a-lead"]
 	if !st.btw.open || st.btwFly || st.comp.text != "" {
 		t.Fatalf("the panel: open=%v over=%v, draft %q", st.btw.open, st.btwFly, st.comp.text)
 	}
@@ -216,10 +216,10 @@ func TestBtwNarrow(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
 	tt := ui.NewTester(a.View, 900, 800)
 	tt.Frame()
-	states["a-lead"].btw.open = true
+	pageStateOf(a).states["a-lead"].btw.open = true
 	tt.Frame()
 	tt.Frame()
-	if st := states["a-lead"]; !st.btwFly || !tt.HasText("Ask a side question") {
+	if st := pageStateOf(a).states["a-lead"]; !st.btwFly || !tt.HasText("Ask a side question") {
 		t.Errorf("narrow: over=%v %q", st.btwFly, tt.Texts())
 	}
 }
@@ -233,7 +233,7 @@ func TestBtwPhoneSheet(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !states["a-lead"].btw.open || !tt.HasText("Kept out of the conversation") {
+	if !pageStateOf(a).states["a-lead"].btw.open || !tt.HasText("Kept out of the conversation") {
 		t.Fatalf("no sheet: %q", tt.Texts())
 	}
 	if err := tt.Click("Ask a side question"); err != nil {
@@ -292,7 +292,7 @@ func TestBtwShowsTheQuestionAtOnce(t *testing.T) {
 	if !tt.HasText("what is it doing?") || !tt.HasText("Answering…") {
 		t.Fatalf("the question went before the thread had it: %q", tt.Texts())
 	}
-	st := states["a-lead"]
+	st := pageStateOf(a).states["a-lead"]
 	if st.btw.pending == "" || st.btw.pendingAt != 0 {
 		t.Fatalf("pending %q at %d", st.btw.pending, st.btw.pendingAt)
 	}
@@ -309,7 +309,7 @@ func TestBtwSameQuestionTwice(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	sideAnswered(t, m, tt, "a-lead", 1)
-	st := states["a-lead"]
+	st := pageStateOf(a).states["a-lead"]
 	if st.btw.pending != "" {
 		t.Fatalf("still pending after the thread had it: %q", st.btw.pending)
 	}
@@ -348,7 +348,7 @@ func TestBtwRefusedQuestion(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	tt.Frame()
-	st := states["a-lead"]
+	st := pageStateOf(a).states["a-lead"]
 	if st.btw.pending != "" || st.btw.draft != "why?" || st.btw.err == "" || tt.HasText("Answering…") {
 		t.Fatalf("pending %q draft %q err %q: %q", st.btw.pending, st.btw.draft, st.btw.err, tt.Texts())
 	}

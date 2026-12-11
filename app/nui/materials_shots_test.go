@@ -91,7 +91,7 @@ func TestMaterialShots(t *testing.T) {
 				view = a.PhoneView(s.path)
 			}
 			if strings.Contains(s.path, "secretary") {
-				session.TopAlign = true // the brief from its start
+				session.SetTopAlign(a, true) // the brief from its start
 			}
 			tt := ui.NewTesterWith(view, s.w, s.h, ui.TesterOptions{Dark: s.theme == "dark"})
 			tt.SetScale(s.scale)
@@ -112,7 +112,7 @@ func TestMaterialShots(t *testing.T) {
 				tt.Frame()
 			}
 			shot(t, tt, filepath.Join(dir, s.name+"-"+lang+".png"))
-			session.TopAlign = false
+			session.SetTopAlign(a, false)
 			a.Close()
 			b.Close()
 			nui.SyncReads = false

@@ -65,7 +65,7 @@ func (g *gview) act(what, id string) {
 			s.renaming, s.renameText = id, a.Name
 		}
 	case "addagent":
-		addagent.Open(w, id)
+		addagent.Open(g.p.App, w, id)
 	case "addadvisor":
 		if a != nil {
 			g.addAdvisor(a)
@@ -79,7 +79,7 @@ func (g *gview) act(what, id string) {
 			}
 		}
 	case "pin":
-		SetPrefs(func(pr *Prefs) {
+		SetPrefs(g.p.App, func(pr *Prefs) {
 			if slices.Contains(pr.PinTop, id) {
 				var out []string
 				for _, x := range pr.PinTop {

@@ -57,7 +57,7 @@ func TestSubsShots(t *testing.T) {
 			client.SetLanguage("zh", false)
 			nui.SyncReads = true
 			t.Cleanup(func() { nui.SyncReads = false })
-			resetAdd()
+
 			b := nui.NewSourceBackend(printSample{client.NewMock(false)}, nui.Platform{Sample: true, Phone: s.phone, ShellVersion: "test"})
 			t.Cleanup(func() { b.Close() })
 			a := nui.New(b, nui.Options{Start: s.path, Sync: true})
@@ -95,28 +95,32 @@ func TestAddShots(t *testing.T) {
 		"codex":   "https://auth.openai.com/oauth/authorize?client_id=app_EMoamEEZ73f0CkXaXp7hrann&response_type=code",
 		"copilot": "https://github.com/login/device",
 	}
-	sign := func(kind, code string, paste bool) func() {
-		return func() {
-			addForm.vendor, addForm.way = kind, "signin"
-			addForm.sign = &client.SignIn{ID: "s1", Kind: kind, State: "waiting", Code: code, Paste: paste, URL: urls[kind]}
+	sign := func(kind, code string, paste bool) func(*nui.App) {
+		return func(a *nui.App) {
+			pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.way = kind, "signin"
+			pageStateOf(a).addForm.sign = &client.SignIn{ID: "s1", Kind: kind, State: "waiting", Code: code, Paste: paste, URL: urls[kind]}
 		}
 	}
 	steps := []struct {
 		name string
-		set  func()
+		set  func(*nui.App)
 	}{
-		{"picker", func() {}},
-		{"signin", func() { addForm.vendor, addForm.way = "claude", "signin" }},
+		{"picker", func(*nui.App) {}},
+		{"signin", func(a *nui.App) { pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.way = "claude", "signin" }},
 		{"waiting", sign("codex", "", false)},
 		{"waiting-code", sign("copilot", "WDJB-MJHT", false)},
 		{"waiting-paste", sign("claude", "", true)},
-		{"failed", func() {
-			addForm.vendor, addForm.way = "claude", "signin"
-			addForm.sign = &client.SignIn{ID: "s1", Kind: "claude", State: "failed", Message: "The sign-in took too long. Start again."}
+		{"failed", func(a *nui.App) {
+			pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.way = "claude", "signin"
+			pageStateOf(a).addForm.sign = &client.SignIn{ID: "s1", Kind: "claude", State: "failed", Message: "The sign-in took too long. Start again."}
 		}},
-		{"key-empty", func() { addForm.vendor = "deepseek" }},
-		{"key-valid", func() { addForm.vendor, addForm.key = "deepseek", "sk-test-123" }},
-		{"key-checking", func() { addForm.vendor, addForm.key, addForm.busy = "deepseek", "sk-test-123", true }},
+		{"key-empty", func(a *nui.App) { pageStateOf(a).addForm.vendor = "deepseek" }},
+		{"key-valid", func(a *nui.App) {
+			pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.key = "deepseek", "sk-test-123"
+		}},
+		{"key-checking", func(a *nui.App) {
+			pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.key, pageStateOf(a).addForm.busy = "deepseek", "sk-test-123", true
+		}},
 	}
 	for _, phone := range []bool{false, true} {
 		for _, st := range steps {
@@ -128,7 +132,7 @@ func TestAddShots(t *testing.T) {
 				client.SetLanguage("zh", false)
 				nui.SyncReads = true
 				t.Cleanup(func() { nui.SyncReads = false })
-				resetAdd()
+
 				b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, Phone: phone, ShellVersion: "test"})
 				t.Cleanup(func() { b.Close() })
 				a := nui.New(b, nui.Options{Start: "/quotas?add=1", Sync: true})
@@ -143,11 +147,11 @@ func TestAddShots(t *testing.T) {
 				for range 4 {
 					tt.Frame()
 				}
-				for i := 0; i < 200 && len(addForm.presets) == 0; i++ {
+				for i := 0; i < 200 && len(pageStateOf(a).addForm.presets) == 0; i++ {
 					tt.Frame()
 					time.Sleep(5 * time.Millisecond)
 				}
-				st.set()
+				st.set(a)
 				for range 4 {
 					tt.Frame()
 				}

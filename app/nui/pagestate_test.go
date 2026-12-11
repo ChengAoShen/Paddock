@@ -1,11 +1,17 @@
 package nui
 
-import "testing"
+import (
+	"paddock/app/client"
+	"testing"
+)
 
 func TestStateOfIsolationAndSourceReset(t *testing.T) {
 	type counter struct{ n int }
 
-	a1 := &App{}
+	backend := NewSourceBackend(client.NewMock(false), Platform{Sample: true})
+	t.Cleanup(func() { backend.Close() })
+	a1 := New(backend, Options{Sync: true})
+	t.Cleanup(a1.Close)
 	a2 := &App{}
 
 	s1 := StateOf(a1, "test.counter", func() *counter { return &counter{n: 1} })
@@ -17,8 +23,11 @@ func TestStateOfIsolationAndSourceReset(t *testing.T) {
 		t.Fatalf("second App leaked state from first: got=%+v", got)
 	}
 
-	a1.ResetPageStates()
+	a1.onEvent(Event{Kind: EventSource})
 	if got := StateOf(a1, "test.counter", func() *counter { return &counter{n: 5} }); got.n != 5 {
-		t.Fatalf("ResetPageStates did not clear state: got=%+v", got)
+		t.Fatalf("EventSource did not clear state: got=%+v", got)
+	}
+	if got := StateOf[counter](a2, "test.counter", nil); got.n != 7 {
+		t.Fatalf("EventSource reset another App: %+v", got)
 	}
 }

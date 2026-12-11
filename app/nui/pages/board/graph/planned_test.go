@@ -21,12 +21,12 @@ func TestGraphShowsPlannedTeammates(t *testing.T) {
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 	t.Cleanup(a.Close)
-	prefsMu.Lock()
-	prefsNow = defaultPrefs()
-	prefsVer++
-	prefsMu.Unlock()
-	SetSearch("", 0)
-	SetPrefs(func(p *Prefs) { p.Base = "open" }) // every tree opened, as the person may have it
+
+	pageStateOf(a).prefsNow = defaultPrefs()
+	pageStateOf(a).prefsVer++
+
+	SetSearch(a, "", 0)
+	SetPrefs(a, func(p *Prefs) { p.Base = "open" }) // every tree opened, as the person may have it
 
 	task, err := m.CreateTask(t.Context(), client.NewTask{Title: "Planned team", Prompt: "Do it", Template: "lead-workers", ProjectPath: "web",
 		Members: []client.Member{{Program: "claude"}, {Program: "codex"}, {Program: "kimi"}}})

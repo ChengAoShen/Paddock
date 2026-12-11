@@ -17,24 +17,21 @@ import (
 
 const templatesPref = "newtask.templates"
 
-// presetsOf is the App whose saved templates presets holds.
-var presetsOf *nui.App
-
 // loadPresets reads the templates saved for a, once per App.
 func loadPresets(a *nui.App) {
-	if presetsOf == a {
+	if pageStateOf(a).loaded {
 		return
 	}
-	presetsOf = a
+	pageStateOf(a).loaded = true
 	var saved []preset
 	if a.LoadPref(templatesPref, &saved) {
-		presets = saved
+		pageStateOf(a).presets = saved
 	}
 }
 
 func persistPresets(a *nui.App) {
 	loadPresets(a)
-	a.SavePref(templatesPref, presets)
+	a.SavePref(templatesPref, pageStateOf(a).presets)
 }
 
 // newPresetID is a template's id: unique across launches (a counter
@@ -47,10 +44,10 @@ func newPresetID() string {
 	return hex.EncodeToString(b[:])
 }
 
-func findPreset(id string) *preset {
-	for i := range presets {
-		if presets[i].ID == id {
-			return &presets[i]
+func findPreset(a *nui.App, id string) *preset {
+	for i := range pageStateOf(a).presets {
+		if pageStateOf(a).presets[i].ID == id {
+			return &pageStateOf(a).presets[i]
 		}
 	}
 	return nil
@@ -92,8 +89,8 @@ func (p *preset) template() Template {
 func Templates(a *nui.App) []Template {
 	loadPresets(a)
 	var out []Template
-	for i := range presets {
-		p := &presets[i]
+	for i := range pageStateOf(a).presets {
+		p := &pageStateOf(a).presets[i]
 		if isTeam(p.Shape) || p.Shape == kPipeline {
 			out = append(out, p.template())
 		}
@@ -128,8 +125,8 @@ func SaveTemplate(a *nui.App, name string, agents []TemplateAgent, advisor *clie
 	case advisor != nil:
 		pr.Shape = kAdvised
 	}
-	presets = append(presets, pr)
-	a.SavePref(templatesPref, presets)
+	pageStateOf(a).presets = append(pageStateOf(a).presets, pr)
+	a.SavePref(templatesPref, pageStateOf(a).presets)
 	return pr.ID
 }
 
@@ -137,30 +134,30 @@ func SaveTemplate(a *nui.App, name string, agents []TemplateAgent, advisor *clie
 func RenameTemplate(a *nui.App, id, name string) bool {
 	loadPresets(a)
 	name = strings.TrimSpace(name)
-	p := findPreset(id)
+	p := findPreset(a, id)
 	if p == nil || name == "" {
 		return false
 	}
 	p.Name = name
-	a.SavePref(templatesPref, presets)
+	a.SavePref(templatesPref, pageStateOf(a).presets)
 	return true
 }
 
 // DeleteTemplate removes a saved template.
 func DeleteTemplate(a *nui.App, id string) {
 	loadPresets(a)
-	removePreset(id)
-	a.SavePref(templatesPref, presets)
+	removePreset(a, id)
+	a.SavePref(templatesPref, pageStateOf(a).presets)
 }
 
-func removePreset(id string) {
-	out := presets[:0:0]
-	for _, p := range presets {
+func removePreset(a *nui.App, id string) {
+	out := pageStateOf(a).presets[:0:0]
+	for _, p := range pageStateOf(a).presets {
 		if p.ID != id {
 			out = append(out, p)
 		}
 	}
-	presets = out
+	pageStateOf(a).presets = out
 }
 
 // TemplateDrafts are the drafts a team template makes, for the Graph: the

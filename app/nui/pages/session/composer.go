@@ -212,7 +212,7 @@ func findFiles(p *nui.Page, cp *composer, id, q string) {
 // draft is empty; with a draft, Send then says how it will go (Queue or
 // Steer) and has the other ways in a menu.
 func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
-	pillPhone = p.Phone
+	pageStateOf(p.App).pillPhone = p.Phone
 	cp := &st.comp
 	a := d.Agent
 	outer := ui.Column(c).Shrink(0).Padding(8, 24, 20, 24).AlignItems(ui.Center)
@@ -248,16 +248,16 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		if queued {
 			box.Radius(0, 0, 22, 22)
 		}
-		composerTop = box.Bounds().Y // last frame's: the pills' menus open above it
+		pageStateOf(p.App).composerTop = box.Bounds().Y // last frame's: the pills' menus open above it
 		// A narrow composer's pills are their icons (last frame's width).
-		pillLevel = pillsFor(c, p, d, box.LayoutBounds().W-30, stopped) // in its padding and rim
-		pillNarrow = pillLevel >= 3
+		pageStateOf(p.App).pillLevel = pillsFor(c, p, d, box.LayoutBounds().W-30, stopped) // in its padding and rim
+		pageStateOf(p.App).pillNarrow = pageStateOf(p.App).pillLevel >= 3
 		box.Children(func() {
 			nui.AttachmentsView(c, &cp.ats)
 			input(c, p, st, d, stopped, working)
 			row := ui.Row(c).Gap(8).MinWidth(0)
 			if p.Phone {
-				pillsCut[a.ID] = row.Truncated()
+				pageStateOf(p.App).pillsCut[a.ID] = row.Truncated()
 				row.Gap(4) // two attach buttons and three pills in a phone's width
 			}
 			row.Children(func() {
@@ -313,14 +313,14 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 					// and the pills that room cannot hold at their own width
 					// go into the "…" menu, from the right (phoneFold).
 					pr := ui.Row(c).Gap(4).MinWidth(0).Basis(0).Grow(1).Shrink(1).Clip().Padding(8, 0).Margin(-8, 0)
-					pillFold, pillLevel = phoneFold(c, p, d, pr.LayoutBounds().W)
+					pageStateOf(p.App).pillFold, pageStateOf(p.App).pillLevel = phoneFold(c, p, d, pr.LayoutBounds().W)
 					pr.Children(pills)
 				} else {
 					// The pills in a row of their own: whether their text is
 					// cut is theirs, not the working line's beside them (which
 					// is cut to the room left, worknow.go).
 					pr := ui.Row(c).Gap(8).MinWidth(0).Shrink(1)
-					pillsCut[a.ID] = pr.Truncated()
+					pageStateOf(p.App).pillsCut[a.ID] = pr.Truncated()
 					pr.Children(pills)
 				}
 				if working || bgRuns(d) {

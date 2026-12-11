@@ -21,12 +21,12 @@ func TestShownMachine(t *testing.T) {
 	if d, _ := shownMachine(app, []client.Device{build, remote}); d.ID != "far" {
 		t.Errorf("default = %s, want the Hub", d.ID)
 	}
-	chosenMachine[app] = "build"
+	machineChoiceOf(app).id = "build"
 	if d, _ := shownMachine(app, ms); d.ID != "build" {
 		t.Errorf("chosen = %s", d.ID)
 	}
 	// An offline machine cannot stay chosen.
-	chosenMachine[app] = "gpu"
+	machineChoiceOf(app).id = "gpu"
 	if d, _ := shownMachine(app, ms); d.ID != "hub" {
 		t.Errorf("offline chosen = %s", d.ID)
 	}

@@ -76,16 +76,16 @@ func newAdvisorApp(t *testing.T) (*nui.App, *client.Mock, *ui.Tester, *state) {
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 	t.Cleanup(a.Close)
-	prefsMu.Lock()
-	prefsNow = defaultPrefs()
-	prefsVer++
-	prefsMu.Unlock()
-	SetSearch("", 0)
-	SetPrefs(func(p *Prefs) { p.Fold["g:t:t-retry"] = true })
+
+	pageStateOf(a).prefsNow = defaultPrefs()
+	pageStateOf(a).prefsVer++
+
+	SetSearch(a, "", 0)
+	SetPrefs(a, func(p *Prefs) { p.Fold["g:t:t-retry"] = true })
 	tt := ui.NewTester(a.View, 1440, 900)
 	var s0 *state
-	grab = func(s *state) { s0 = s }
-	t.Cleanup(func() { grab = nil })
+	pageStateOf(a).grab = func(s *state) { s0 = s }
+	t.Cleanup(func() { pageStateOf(a).grab = nil })
 	frames(tt, 4, 16*time.Millisecond)
 	return a, m, tt, s0
 }

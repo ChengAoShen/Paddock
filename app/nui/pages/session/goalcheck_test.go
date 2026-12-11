@@ -29,7 +29,7 @@ func TestGoalCheck(t *testing.T) {
 	if !tt.HasText("Run in this folder; the goal is met only when it exits 0.") {
 		t.Fatalf("no check field's small print in %q", tt.Texts())
 	}
-	stateOf("a-backend").bg.goal.check = "go test ./..."
+	stateOf(a, "a-backend").bg.goal.check = "go test ./..."
 	tt.Frame()
 	if err := tt.Click("Set goal"); err != nil {
 		t.Fatalf("%v in %q", err, tt.Texts())
@@ -42,7 +42,7 @@ func TestGoalCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if ga := stateOf("a-backend").bg.goal; ga == nil || ga.check != "go test ./..." {
+	if ga := stateOf(a, "a-backend").bg.goal; ga == nil || ga.check != "go test ./..." {
 		t.Fatalf("editing lost the check: %+v", ga)
 	}
 
@@ -108,7 +108,7 @@ func TestGoalCheckShots(t *testing.T) {
 			tt.SetScale(2)
 			frames(tt, 3)
 			if g == nil {
-				stateOf("a-backend").bg.goal = &goalAsk{open: true, text: "登录页支持通行密钥，测试全部通过", check: "go test ./..."}
+				stateOf(a, "a-backend").bg.goal = &goalAsk{open: true, text: "登录页支持通行密钥，测试全部通过", check: "go test ./..."}
 			}
 			frames(tt, 6)
 			nuitest.SavePNG(t, filepath.Join(dir, s.name+".png"), tt.Image())

@@ -10,13 +10,13 @@ import (
 	"paddock/app/nui"
 )
 
-func accountApp(t *testing.T, start string) *ui.Tester {
+func accountApp(t *testing.T, start string) (*nui.App, *ui.Tester) {
 	t.Helper()
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
-	resetAdd()
+
 	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
@@ -25,7 +25,7 @@ func accountApp(t *testing.T, start string) *ui.Tester {
 	for i := 0; i < 6; i++ {
 		tt.Frame()
 	}
-	return tt
+	return a, tt
 }
 
 // cardLooks is the pixels of the rectangle r, summed per channel.
@@ -42,7 +42,7 @@ func cardLooks(tt *ui.Tester, r ui.Rect) (sum [3]uint64) {
 
 // The card is outlined for a moment, then it looks as the others do.
 func TestQuotasAccountHighlight(t *testing.T) {
-	marked := accountApp(t, "/quotas?account=ollama/local")
+	_, marked := accountApp(t, "/quotas?account=ollama/local")
 	r, ok := marked.Find("Ollama")
 	if !ok {
 		t.Fatal("no card")
@@ -62,12 +62,12 @@ func TestQuotasAccountHighlight(t *testing.T) {
 // The flow links to /quotas?account=<id>: the page scrolls to that
 // account's card (below the fold otherwise).
 func TestQuotasAccountFocus(t *testing.T) {
-	plain := accountApp(t, "/quotas")
+	_, plain := accountApp(t, "/quotas")
 	r0, ok := plain.Find("Ollama")
 	if ok && r0.Y+r0.H <= 520 {
 		t.Fatalf("the card is in view without the link (%v): the test shows nothing", r0)
 	}
-	tt := accountApp(t, "/quotas?account=ollama/local")
+	_, tt := accountApp(t, "/quotas?account=ollama/local")
 	r, ok := tt.Find("Ollama")
 	if !ok || r.Y < 0 || r.Y+r.H > 520 {
 		t.Fatalf("the card is not scrolled into view: %v %v", r, ok)

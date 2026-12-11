@@ -45,17 +45,19 @@ func local(t *testing.T, find func() (browser.Install, error), args ...string) *
 	b := browser.New(home)
 	b.Settings.Port = freePort(t)
 	b.Find, b.Args = find, args
-	old := page.Local
-	page.Local = func() *browser.Browser {
-		c := browser.New(b.Home)
-		c.Settings.Port, c.Find, c.Args = b.Settings.Port, b.Find, b.Args
-		return c
-	}
-	t.Cleanup(func() { page.Local = old })
+
 	return b
 }
 
-func newTester(t *testing.T, lang string, dark bool) (*nui.App, *ui.Tester) {
+func useLocalBrowser(a *nui.App, b *browser.Browser) {
+	page.SetLocalBrowser(a, func() *browser.Browser {
+		c := browser.New(b.Home)
+		c.Settings.Port, c.Find, c.Args = b.Settings.Port, b.Find, b.Args
+		return c
+	})
+}
+
+func newTester(t *testing.T, b *browser.Browser, lang string, dark bool) (*nui.App, *ui.Tester) {
 	client.SetLanguage("en", true)
 	nui.SetLang(lang)
 	t.Cleanup(func() { nui.SetLang("en") })
@@ -63,6 +65,7 @@ func newTester(t *testing.T, lang string, dark bool) (*nui.App, *ui.Tester) {
 	t.Cleanup(func() { sb.Close() })
 	a := nui.New(sb, nui.Options{Start: "/browser", Sync: true})
 	t.Cleanup(a.Close)
+	useLocalBrowser(a, b)
 	a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
 	tt := ui.NewTesterWith(a.View, 1440, 900, ui.TesterOptions{Dark: dark})
 	tt.SetScale(2)
@@ -78,8 +81,8 @@ func shot(t *testing.T, tt *ui.Tester, name string) {
 }
 
 func TestNoBrowserInstalled(t *testing.T) {
-	local(t, func() (browser.Install, error) { return browser.Install{}, browser.ErrNotInstalled })
-	_, tt := newTester(t, "en", false)
+	b := local(t, func() (browser.Install, error) { return browser.Install{}, browser.ErrNotInstalled })
+	_, tt := newTester(t, b, "en", false)
 	for range 3 {
 		tt.Frame()
 	}
@@ -126,7 +129,7 @@ func TestTabs(t *testing.T) {
 		lang string
 		dark bool
 	}{{"en", false}, {"zh", true}} {
-		_, tt := newTester(t, v.lang, v.dark)
+		_, tt := newTester(t, b, v.lang, v.dark)
 		// The page polls the browser's tabs: wait for the test page's
 		// (slow CI machines take a few seconds to load it).
 		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {

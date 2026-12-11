@@ -24,14 +24,14 @@ func TestPhoneAddAgentSheetKeepsTypedText(t *testing.T) {
 		}
 		tt.Frame()
 		tt.Frame()
-		if !addagent.Shown() {
+		if !addagent.Shown(a) {
 			t.Fatalf("no sheet: %q", tt.Texts())
 		}
 	}
 	open()
 	tt.ClickAt(200, 20) // the scrim above the sheet
 	tt.Frame()
-	if addagent.Shown() {
+	if addagent.Shown(a) {
 		t.Fatal("a tap on the scrim did not close an empty sheet")
 	}
 	open()
@@ -42,14 +42,14 @@ func TestPhoneAddAgentSheetKeepsTypedText(t *testing.T) {
 	tt.Frame()
 	tt.ClickAt(200, 20)
 	tt.Frame()
-	if !addagent.Shown() {
+	if !addagent.Shown(a) {
 		t.Fatal("a tap on the scrim closed a sheet with typed text")
 	}
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if addagent.Shown() {
+	if addagent.Shown(a) {
 		t.Fatal("Cancel did not close it")
 	}
 }

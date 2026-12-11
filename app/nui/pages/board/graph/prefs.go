@@ -3,7 +3,7 @@ package graph
 import (
 	"slices"
 	"strings"
-	"sync"
+
 	"time"
 
 	"paddock/app/client"
@@ -28,26 +28,17 @@ type Prefs struct {
 	TidyAt int64
 }
 
-var (
-	prefsMu  sync.Mutex
-	prefsNow = Prefs{GroupBy: ByProject, Sort: SortAttention, Dir: "lr", Spacing: "compact", Base: "auto",
-		Fold: map[string]bool{}, Pos: map[GroupBy]map[string]Offset{}}
-	prefsVer int
-)
-
 // CurrentPrefs returns the preferences now (a copy whose maps must not be
 // changed: change them through SetPrefs).
-func CurrentPrefs() Prefs {
-	prefsMu.Lock()
-	defer prefsMu.Unlock()
-	return prefsNow
+func CurrentPrefs(a *nui.App) Prefs {
+
+	return pageStateOf(a).prefsNow
 }
 
 // SetPrefs changes the preferences: fn gets copies of the maps to change.
-func SetPrefs(fn func(p *Prefs)) {
-	prefsMu.Lock()
-	defer prefsMu.Unlock()
-	p := prefsNow
+func SetPrefs(a *nui.App, fn func(p *Prefs)) {
+
+	p := pageStateOf(a).prefsNow
 	p.Fold = cloneMap(p.Fold)
 	pos := make(map[GroupBy]map[string]Offset, len(p.Pos))
 	for k, v := range p.Pos {
@@ -56,14 +47,13 @@ func SetPrefs(fn func(p *Prefs)) {
 	p.Pos = pos
 	p.PinTop = append([]string(nil), p.PinTop...)
 	fn(&p)
-	prefsNow = p
-	prefsVer++
+	pageStateOf(a).prefsNow = p
+	pageStateOf(a).prefsVer++
 }
 
-func prefsVersion() int {
-	prefsMu.Lock()
-	defer prefsMu.Unlock()
-	return prefsVer
+func prefsVersion(a *nui.App) int {
+
+	return pageStateOf(a).prefsVer
 }
 
 func cloneMap[K comparable, V any](m map[K]V) map[K]V {
@@ -76,8 +66,8 @@ func cloneMap[K comparable, V any](m map[K]V) map[K]V {
 
 // Tidy lays the graph out again: forgets dragged positions (of the
 // grouping shown) and the order snapshot.
-func Tidy() {
-	SetPrefs(func(p *Prefs) {
+func Tidy(a *nui.App) {
+	SetPrefs(a, func(p *Prefs) {
 		p.Pos[p.GroupBy] = map[string]Offset{}
 		p.TidyAt = time.Now().UnixNano()
 	})
@@ -85,8 +75,8 @@ func Tidy() {
 
 // QuickFold sets the folding default and forgets the folds of trees and
 // sub-agents (regions keep theirs), as the Layout menu's Folding does.
-func QuickFold(base FoldBase) {
-	SetPrefs(func(p *Prefs) {
+func QuickFold(a *nui.App, base FoldBase) {
+	SetPrefs(a, func(p *Prefs) {
 		p.Base = base
 		for k := range p.Fold {
 			if !strings.HasPrefix(k, "g:p:") && !strings.HasPrefix(k, "g:d:") {
@@ -96,7 +86,7 @@ func QuickFold(base FoldBase) {
 	})
 }
 
-func setFold(key string, open bool) { SetPrefs(func(p *Prefs) { p.Fold[key] = open }) }
+func setFold(a *nui.App, key string, open bool) { SetPrefs(a, func(p *Prefs) { p.Fold[key] = open }) }
 
 // The English words of the choices (canvas.tsx), for menus: translate
 // them with nui.T.
@@ -110,29 +100,20 @@ var (
 
 // ── Search, shared by the board's search field and the graph ──
 
-var (
-	searchMu  sync.Mutex
-	searchQ   string
-	searchI   int
-	searchVer int
-)
-
 // SetSearch shows the i-th match of q on the graph (opening its region,
 // tree and sub-agents, and moving there); the other cards dim. "" ends it.
-func SetSearch(q string, i int) {
-	searchMu.Lock()
-	defer searchMu.Unlock()
-	if q == searchQ && i == searchI {
+func SetSearch(a *nui.App, q string, i int) {
+
+	if q == pageStateOf(a).searchQ && i == pageStateOf(a).searchI {
 		return
 	}
-	searchQ, searchI = q, i
-	searchVer++
+	pageStateOf(a).searchQ, pageStateOf(a).searchI = q, i
+	pageStateOf(a).searchVer++
 }
 
-func searchNow() (string, int, int) {
-	searchMu.Lock()
-	defer searchMu.Unlock()
-	return searchQ, searchI, searchVer
+func searchNow(a *nui.App) (string, int, int) {
+
+	return pageStateOf(a).searchQ, pageStateOf(a).searchI, pageStateOf(a).searchVer
 }
 
 type hitRef struct{ id, group string }

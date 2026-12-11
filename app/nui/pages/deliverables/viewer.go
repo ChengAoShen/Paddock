@@ -18,8 +18,8 @@ import (
 
 var (
 	mdOpts markdown.Options
-	codes  = map[string]*editor.State{}       // by deliverable id and version
-	diffs  = map[string][]*editor.DiffState{} // by deliverable id and version
+	// by deliverable id and version
+	// by deliverable id and version
 )
 
 func init() { nui.SidewaysCode(&mdOpts) }
@@ -195,7 +195,7 @@ func textBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
 			})
 		})
 	case "diff":
-		ds := diffs[key]
+		ds := pageStateOf(p.App).diffs[key]
 		if ds == nil {
 			ps, err := editor.ParsePatch(text)
 			if err != nil || len(ps) == 0 {
@@ -207,7 +207,7 @@ func textBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
 				st.SetPatch(fp)
 				ds = append(ds, st)
 			}
-			diffs[key] = ds
+			pageStateOf(p.App).diffs[key] = ds
 		}
 		nui.Scroll(c).Grow(1).Children(func() {
 			ui.Column(c).Padding(14, 14-nui.ScrollGutter, 14, 14).Gap(14).Children(func() {
@@ -224,12 +224,12 @@ func textBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
 }
 
 func codeView(c *ui.Context, p *nui.Page, key, text, name string, phoneH float32) {
-	st := codes[key]
+	st := pageStateOf(p.App).codes[key]
 	if st == nil {
 		buf := editor.NewBuffer(strings.TrimSuffix(text, "\n"))
 		buf.SetLanguage(editor.LanguageForText(name, text))
 		st = &editor.State{Buffer: buf, ReadOnly: true}
-		codes[key] = st
+		pageStateOf(p.App).codes[key] = st
 	}
 	e := editor.View(c, st).FillWidth()
 	if p.Phone {

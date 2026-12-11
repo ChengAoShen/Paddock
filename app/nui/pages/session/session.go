@@ -116,18 +116,16 @@ type state struct {
 	latest string
 }
 
-var states = map[string]*state{}
-
 // stateOf is a session's page state.
-func stateOf(id string) *state {
+func stateOf(a *nui.App, id string) *state {
 	now := time.Now()
-	trimStates(now)
-	st := states[id]
+	trimStates(a, now)
+	st := pageStateOf(a).states[id]
 	if st == nil {
 		st = &state{id: id, open: map[string]bool{}, phoneTab: "chat"}
 		st.md.ShareSelection = true
 		st.mdSoft.ShareSelection = true
-		states[id] = st
+		pageStateOf(a).states[id] = st
 	}
 	st.usedAt = now
 	return st
@@ -140,14 +138,12 @@ func stateOf(id string) *state {
 // lets that go; it is made again when the conversation shows.
 const stateIdle = 10 * time.Minute
 
-var statesTrimmed time.Time
-
-func trimStates(now time.Time) {
-	if now.Sub(statesTrimmed) < time.Minute {
+func trimStates(a *nui.App, now time.Time) {
+	if now.Sub(pageStateOf(a).statesTrimmed) < time.Minute {
 		return
 	}
-	statesTrimmed = now
-	for _, st := range states {
+	pageStateOf(a).statesTrimmed = now
+	for _, st := range pageStateOf(a).states {
 		if now.Sub(st.usedAt) >= stateIdle {
 			st.trim()
 		}
@@ -168,14 +164,12 @@ func (st *state) trim() {
 
 // side: the changes panel docked beside the conversation (the web keeps it
 // in localStorage: one choice for every session).
-var side bool
 
 // sideFile is the deliverable the side panel shows in place of the changes
 // ("" for the changes): a deliverable card of the conversation opened it.
-var sideFile string
 
 // closeSide closes the side panel (the changes or a deliverable).
-func closeSide() { side, sideFile = false, "" }
+func closeSide(a *nui.App) { pageStateOf(a).side, pageStateOf(a).sideFile = false, "" }
 
 // Panel widths (layout.tsx usePanelWidth's defaults).
 const (
@@ -239,7 +233,7 @@ func view(c *ui.Context, p *nui.Page) {
 		return
 	}
 	det := d.Value
-	st := stateOf(id)
+	st := stateOf(p.App, id)
 	shown(c, p, st, det, w, true)
 	if p.Phone {
 		phone(c, p, st, det, w)
@@ -287,8 +281,8 @@ func shown(c *ui.Context, p *nui.Page, st *state, det *client.SessionDetail, w *
 	if c.Shortcut(ui.Cmd, ui.KeyF) {
 		openFind(st)
 	}
-	if side && !bare(det.Agent) && !p.Phone && c.Shortcut(ui.Cmd, ui.KeyW) { // the menu's ⌘W, where the menu bar does not take it
-		closeSide()
+	if pageStateOf(p.App).side && !bare(det.Agent) && !p.Phone && c.Shortcut(ui.Cmd, ui.KeyW) { // the menu's ⌘W, where the menu bar does not take it
+		closeSide(p.App)
 	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyB) {
 		st.btw.open = !st.btw.open
@@ -314,8 +308,8 @@ func escapeFree(p *nui.Page, st *state, d *client.SessionDetail) bool {
 // closeSideOnEscape: Escape closes the side panel, ahead of stopping the
 // turn (it is the one thing in view that Escape is for).
 func closeSideOnEscape(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
-	if side && !bare(d.Agent) && escapeFree(p, st, d) && c.Shortcut(0, ui.KeyEscape) {
-		closeSide()
+	if pageStateOf(p.App).side && !bare(d.Agent) && escapeFree(p, st, d) && c.Shortcut(0, ui.KeyEscape) {
+		closeSide(p.App)
 	}
 }
 
@@ -361,8 +355,8 @@ func desktop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 	if btwDocked {
 		more = append(more, sw)
 	}
-	sideDocked := side && fits(more...) && !bare(d.Agent) // the secretary and the advisor have no changes
-	st.sideFly = side && !sideDocked && !bare(d.Agent)
+	sideDocked := pageStateOf(p.App).side && fits(more...) && !bare(d.Agent) // the secretary and the advisor have no changes
+	st.sideFly = pageStateOf(p.App).side && !sideDocked && !bare(d.Agent)
 	st.head.col = ""
 	row.Children(func() {
 		panel := nui.Panel(c).Grow(1).MinWidth(0)
@@ -431,7 +425,7 @@ func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 		open := true
 		drawer(c, &open, 360, nui.T("Changes"), func() { sideBody(c, p, st, d, w) })
 		if !open {
-			closeSide()
+			closeSide(p.App)
 		}
 	}
 	if st.btw.open && (p.Phone || st.btwFly) {

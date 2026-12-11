@@ -12,9 +12,7 @@ import (
 // to "Team"), at the panel's narrowest too and with the secretary's tab
 // beside them; they stay left of the fold button.
 func TestAsideTabsKeepTheirWords(t *testing.T) {
-	was := st.asideW
 	t.Cleanup(func() {
-		st.asideW = was
 		client.SetLanguage("en", true)
 		nui.SetLang("en")
 	})
@@ -27,7 +25,7 @@ func TestAsideTabsKeepTheirWords(t *testing.T) {
 			backend := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
 			app := nui.New(backend, nui.Options{Start: "/board", Sync: true})
 			app.SaveSettings(func(s *nui.Settings) { s.Language = lang })
-			st.asideW = aw
+			pageStateOf(app).st.asideW = aw
 			tt := ui.NewTester(app.View, 1440, 900)
 			for range 6 {
 				tt.Frame()

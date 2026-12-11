@@ -74,7 +74,7 @@ func TestFinishedTurnsFold(t *testing.T) {
 		t.Error("the turn did not open")
 	}
 	a.SaveSettings(func(s *nui.Settings) { s.TurnsOpen = true })
-	states["a-backend"].open = map[string]bool{}
+	pageStateOf(a).states["a-backend"].open = map[string]bool{}
 	tt.Frame()
 	if !tt.HasText("Read early.go") || tt.HasText("Worked for") {
 		t.Errorf("the setting off still folds: %q", tt.Texts())

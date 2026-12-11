@@ -117,7 +117,7 @@ func TestSidebarSubAgentOpensParentAtCard(t *testing.T) {
 	if c.Y < 0 || c.Y > 900 {
 		t.Errorf("the card is out of view at y=%v", c.Y)
 	}
-	stateOf("a-lead").open = map[string]bool{}
+	stateOf(a, "a-lead").open = map[string]bool{}
 
 	a, tt = colApp(t, "/session/a-backend")
 	r = navRowAt(t, tt, "Explore")
@@ -127,7 +127,7 @@ func TestSidebarSubAgentOpensParentAtCard(t *testing.T) {
 	if _, ok := tt.Find("Read internal/auth/handlers.go"); !ok {
 		t.Errorf("the card did not open beside: %q", tt.Texts())
 	}
-	stateOf("a-lead").open = map[string]bool{}
+	stateOf(a, "a-lead").open = map[string]bool{}
 }
 
 // On a phone a card's rows are a finger tall.

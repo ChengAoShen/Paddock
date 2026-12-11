@@ -33,8 +33,7 @@ func newAppOn(t *testing.T, mk func(*client.Mock) client.Source, start string, p
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
-	states = map[string]*state{}
-	side = false
+
 	m := client.NewMock(false)
 	b := nui.NewSourceBackend(mk(m), nui.Platform{Sample: true, ShellVersion: "test", Phone: phone})
 	t.Cleanup(func() { b.Close() })
@@ -103,7 +102,7 @@ func TestMessageActionsOnHover(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if got := states["a-backend"].comp.text; got != user.Text {
+	if got := pageStateOf(a).states["a-backend"].comp.text; got != user.Text {
 		t.Errorf("draft %q, want %q", got, user.Text)
 	}
 	if after := detail(t, m, "a-backend").Items; len(after) >= n || after[0].Kind == "user" {
@@ -194,7 +193,7 @@ func TestRewindToHere(t *testing.T) {
 	if items := detail(t, m, "a-backend").Items; len(items) != 1 || items[0].Kind != "checkpoint" {
 		t.Errorf("after the rewind: %+v", items)
 	}
-	if got := states["a-backend"].comp.text; got != "" {
+	if got := pageStateOf(a).states["a-backend"].comp.text; got != "" {
 		t.Errorf("a plain rewind filled the draft: %q", got)
 	}
 }
@@ -276,13 +275,13 @@ func TestShowAllDiffLines(t *testing.T) {
 	if got := tt.Clipboard(); got != tc.Diff {
 		t.Errorf("copied %d bytes, the diff is %d", len(got), len(tc.Diff))
 	}
-	states["a-backend"].list.ScrollToEnd()
+	pageStateOf(a).states["a-backend"].list.ScrollToEnd()
 	tt.Frame()
 	if err := tt.Click("Show all 123 lines"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	states["a-backend"].list.ScrollToEnd()
+	pageStateOf(a).states["a-backend"].list.ScrollToEnd()
 	for i := 0; i < 5; i++ {
 		tt.Frame()
 	}
@@ -300,12 +299,12 @@ func TestHugeDiffOpensInChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	states["a-backend"].list.ScrollToEnd()
+	pageStateOf(a).states["a-backend"].list.ScrollToEnd()
 	tt.Frame()
 	if err := tt.Click(fmt.Sprintf("Show all %d lines", diffCap+503)); err != nil {
 		t.Fatal(err)
 	}
-	states["a-backend"].list.ScrollToEnd()
+	pageStateOf(a).states["a-backend"].list.ScrollToEnd()
 	for i := 0; i < 8; i++ {
 		tt.Frame()
 	}
@@ -317,8 +316,8 @@ func TestHugeDiffOpensInChanges(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if !side || states["a-backend"].chg.file != "big.txt" {
-		t.Errorf("Changes not opened: side %v, file %q", side, states["a-backend"].chg.file)
+	if !pageStateOf(a).side || pageStateOf(a).states["a-backend"].chg.file != "big.txt" {
+		t.Errorf("Changes not opened: side %v, file %q", pageStateOf(a).side, pageStateOf(a).states["a-backend"].chg.file)
 	}
 }
 
@@ -355,7 +354,7 @@ func TestToolPathOpensItsDiffInChanges(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if !side {
+	if !pageStateOf(a).side {
 		t.Fatal("the Changes panel did not open")
 	}
 	if !tt.HasText("Changed files") || !tt.HasText("@@ -84,6 +84,10 @@") {
@@ -560,7 +559,7 @@ func TestFindInConversation(t *testing.T) {
 	// Escape closes it.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if states["a-lead"].find.open || tt.HasText("No matches") {
+	if pageStateOf(a).states["a-lead"].find.open || tt.HasText("No matches") {
 		t.Error("Escape did not close the find bar")
 	}
 }
@@ -583,7 +582,7 @@ func TestFindReadsOlderItems(t *testing.T) {
 	if !tt.HasText("Earlier reply about zebra crossings") {
 		t.Errorf("the match is not shown: %q", tt.Texts())
 	}
-	if n := len(states["a-backend"].earlier); n < 100 {
+	if n := len(pageStateOf(a).states["a-backend"].earlier); n < 100 {
 		t.Errorf("read only %d older items", n)
 	}
 }
@@ -604,8 +603,8 @@ func TestEscapeStopsTheTurn(t *testing.T) {
 	openFindBar(t, tt)
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if status() != running || states["a-backend"].find.open {
-		t.Fatalf("Escape in the find bar: %s, open %v", status(), states["a-backend"].find.open)
+	if status() != running || pageStateOf(a).states["a-backend"].find.open {
+		t.Fatalf("Escape in the find bar: %s, open %v", status(), pageStateOf(a).states["a-backend"].find.open)
 	}
 	// A slash menu has it too.
 	if err := tt.Click("Send a message"); err != nil {
@@ -618,7 +617,7 @@ func TestEscapeStopsTheTurn(t *testing.T) {
 	if status() != running {
 		t.Fatal("Escape in the slash menu stopped the turn")
 	}
-	st := states["a-backend"]
+	st := pageStateOf(a).states["a-backend"]
 	st.zoom = "data:image/png;base64,"
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
@@ -671,7 +670,7 @@ func TestStopBesideSendWhileTyping(t *testing.T) {
 	if d := detail(t, m, "a-backend"); d.Agent.Status != client.StatusIdle {
 		t.Errorf("Stop did not stop: %s", d.Agent.Status)
 	}
-	if got := states["a-backend"].comp.text; got != "one more thing" {
+	if got := pageStateOf(a).states["a-backend"].comp.text; got != "one more thing" {
 		t.Errorf("the draft was lost: %q", got)
 	}
 }

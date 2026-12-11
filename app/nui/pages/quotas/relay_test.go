@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"paddock/app/nui"
 	"strings"
 	"sync"
 	"testing"
@@ -51,10 +52,10 @@ func loopbackPort(t *testing.T) string {
 }
 
 // startCodex opens Add, picks ChatGPT and signs in, until it waits.
-func startCodex(t *testing.T, h *relayHub) *ui.Tester {
+func startCodex(t *testing.T, h *relayHub) (*nui.App, *ui.Tester) {
 	t.Helper()
-	_, tt := joinedApp(t, h, "/quotas?add=1")
-	addForm.vendor, addForm.way = "codex", "signin"
+	a, tt := joinedApp(t, h, "/quotas?add=1")
+	pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.way = "codex", "signin"
 	tt.Frame()
 	if err := tt.Click("Sign in"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
@@ -66,7 +67,7 @@ func startCodex(t *testing.T, h *relayHub) *ui.Tester {
 	if !tt.HasText("Waiting for the sign-in…") {
 		t.Fatalf("not waiting: %q", tt.Texts())
 	}
-	return tt
+	return a, tt
 }
 
 func portFree(port string) bool {
@@ -83,8 +84,8 @@ func portFree(port string) bool {
 // hand, and the port is let go.
 func TestJoinedSignInRelays(t *testing.T) {
 	h := &relayHub{joinedSample: joinedSample{Mock: client.NewMock(false), perm: "full"}, port: loopbackPort(t)}
-	tt := startCodex(t, h)
-	if addForm.relay == nil || tt.HasText("The last page will not load: copy its address here") {
+	a, tt := startCodex(t, h)
+	if pageStateOf(a).addForm.relay == nil || tt.HasText("The last page will not load: copy its address here") {
 		t.Fatalf("no relay: %q", tt.Texts())
 	}
 	c := http.Client{Timeout: 10 * time.Second}
@@ -103,12 +104,12 @@ func TestJoinedSignInRelays(t *testing.T) {
 	if len(pasted) != 1 || pasted[0] != "http://localhost:"+h.port+"/auth/callback?code=c0de&state=st" {
 		t.Fatalf("pasted %q", pasted)
 	}
-	for i := 0; i < 50 && addForm.sign != nil; i++ {
+	for i := 0; i < 50 && pageStateOf(a).addForm.sign != nil; i++ {
 		tt.Frame()
 		time.Sleep(10 * time.Millisecond)
 	}
-	if addForm.sign != nil || addForm.relay != nil {
-		t.Fatalf("the sign-in did not finish: %+v", addForm.sign)
+	if pageStateOf(a).addForm.sign != nil || pageStateOf(a).addForm.relay != nil {
+		t.Fatalf("the sign-in did not finish: %+v", pageStateOf(a).addForm.sign)
 	}
 	for i := 0; i < 100 && !portFree(h.port); i++ {
 		time.Sleep(20 * time.Millisecond)
@@ -127,8 +128,8 @@ func TestJoinedSignInPortTaken(t *testing.T) {
 	defer ln.Close()
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	h := &relayHub{joinedSample: joinedSample{Mock: client.NewMock(false), perm: "full"}, port: port}
-	tt := startCodex(t, h)
-	if addForm.relay != nil || !tt.HasText("The last page will not load: copy its address here") {
+	a, tt := startCodex(t, h)
+	if pageStateOf(a).addForm.relay != nil || !tt.HasText("The last page will not load: copy its address here") {
 		t.Fatalf("%q", tt.Texts())
 	}
 }
@@ -136,15 +137,15 @@ func TestJoinedSignInPortTaken(t *testing.T) {
 // Canceling the sign-in lets the port go.
 func TestJoinedSignInCancel(t *testing.T) {
 	h := &relayHub{joinedSample: joinedSample{Mock: client.NewMock(false), perm: "full"}, port: loopbackPort(t)}
-	tt := startCodex(t, h)
-	if addForm.relay == nil {
+	a, tt := startCodex(t, h)
+	if pageStateOf(a).addForm.relay == nil {
 		t.Fatal("no relay")
 	}
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}
 	tt.Frame()
-	if addForm.relay != nil || !portFree(h.port) {
+	if pageStateOf(a).addForm.relay != nil || !portFree(h.port) {
 		t.Fatal("the relay outlived the sign-in")
 	}
 }
@@ -153,14 +154,12 @@ func TestJoinedSignInCancel(t *testing.T) {
 // does not listen.
 func TestHubSignInNoRelay(t *testing.T) {
 	called := false
-	old := relayCallback
-	relayCallback = func(*client.SignIn, func(context.Context, string) (*client.SignIn, error), func(*client.SignIn, error), client.RelayPages) (*client.CallbackRelay, error) {
+	a, tt := accountApp(t, "/quotas?add=1")
+	pageStateOf(a).relayCallback = func(*client.SignIn, func(context.Context, string) (*client.SignIn, error), func(*client.SignIn, error), client.RelayPages) (*client.CallbackRelay, error) {
 		called = true
 		return nil, client.ErrNoCallback
 	}
-	defer func() { relayCallback = old }()
-	tt := accountApp(t, "/quotas?add=1")
-	addForm.vendor, addForm.way = "codex", "signin"
+	pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.way = "codex", "signin"
 	tt.Frame()
 	if err := tt.Click("Sign in"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
@@ -169,7 +168,7 @@ func TestHubSignInNoRelay(t *testing.T) {
 		tt.Frame()
 		time.Sleep(10 * time.Millisecond)
 	}
-	if called || addForm.relay != nil {
+	if called || pageStateOf(a).addForm.relay != nil {
 		t.Fatal("the app listened on the Hub")
 	}
 }
@@ -177,7 +176,7 @@ func TestHubSignInNoRelay(t *testing.T) {
 // A device with only view permission is told it may not sign in.
 func TestViewDeviceMayNotSignIn(t *testing.T) {
 	src := &joinedSample{Mock: client.NewMock(false), perm: "view"}
-	_, tt := joinedApp(t, src, "/quotas")
+	a, tt := joinedApp(t, src, "/quotas")
 	if !tt.HasText("Managing subscriptions needs full permission on Mini") || tt.HasText("Add subscription") {
 		t.Fatalf("%q", tt.Texts())
 	}
@@ -186,9 +185,9 @@ func TestViewDeviceMayNotSignIn(t *testing.T) {
 	}
 	// nor by the dialog's own address
 	_, tt = joinedApp(t, src, "/quotas?add=1")
-	addForm.vendor, addForm.way = "codex", "signin"
+	pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.way = "codex", "signin"
 	tt.Frame()
-	if tt.HasText("Add a subscription or API key") || tt.Click("Sign in") == nil || addForm.relay != nil {
+	if tt.HasText("Add a subscription or API key") || tt.Click("Sign in") == nil || pageStateOf(a).addForm.relay != nil {
 		t.Fatalf("a view device was offered a sign-in: %q", tt.Texts())
 	}
 }

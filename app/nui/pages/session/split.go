@@ -281,8 +281,6 @@ type lineCard struct {
 // dragLine is a line's card dragged to reorder.
 type dragLine int
 
-var cardSeq int
-
 // openSplit opens the split panel for a selection (messages, text, or a
 // point in history: from), or for the whole conversation; it reads the
 // conversation for lines and fills their context packs.
@@ -321,8 +319,8 @@ func startSuggest(p *nui.Page, st *state) {
 				return
 			}
 			for i, l := range lines {
-				cardSeq++
-				sp.cards = append(sp.cards, &lineCard{SplitLine: l, key: cardSeq, open: i == 0 && len(lines) == 1})
+				pageStateOf(p.App).cardSeq++
+				sp.cards = append(sp.cards, &lineCard{SplitLine: l, key: pageStateOf(p.App).cardSeq, open: i == 0 && len(lines) == 1})
 			}
 		})
 	}
@@ -450,9 +448,9 @@ func splitPanelView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDeta
 						ui.Text(c, nui.T("Add a line")).FontSize(nui.FSSm)
 					})
 					if add.Clicked() {
-						cardSeq++
+						pageStateOf(p.App).cardSeq++
 						sp.cards = append(sp.cards, &lineCard{SplitLine: client.SplitLine{ID: fmt.Sprintf("n%d", time.Now().UnixNano()), Agent: "codex",
-							Pack: &client.ContextPack{Tokens: 120}}, key: cardSeq, open: true})
+							Pack: &client.ContextPack{Tokens: 120}}, key: pageStateOf(p.App).cardSeq, open: true})
 					}
 					if sp.err != "" {
 						nui.ErrorText(c, sp.err)

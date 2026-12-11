@@ -60,7 +60,7 @@ func queued(d *client.SessionDetail) string {
 // While the agent works the send button says what Enter does, and its
 // menu has the other ways: Steer now only for an agent that takes it.
 func TestWorkingSendMenu(t *testing.T) {
-	_, m, tt := working(t, "a-backend", false) // Codex: steers
+	a, m, tt := working(t, "a-backend", false) // Codex: steers
 	typeDraft(t, tt, "look at the tests too")
 	if _, ok := tt.Find("Queue"); !ok {
 		t.Fatalf("the send button does not say Queue: %q", tt.Texts())
@@ -87,7 +87,7 @@ func TestWorkingSendMenu(t *testing.T) {
 	if !tt.HasText("Sent while working") {
 		t.Errorf("the steered message is not marked: %q", tt.Texts())
 	}
-	if st := states["a-backend"]; st.comp.text != "" {
+	if st := pageStateOf(a).states["a-backend"]; st.comp.text != "" {
 		t.Errorf("draft kept: %q", st.comp.text)
 	}
 	// Stop and send: the turn ends and the message runs; what waits stays.

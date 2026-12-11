@@ -33,18 +33,17 @@ type importState struct {
 	quiet bool
 }
 
-var imp importState
-
 func openImport(p *nui.Page, quiet bool) {
-	if imp.cancel != nil {
-		imp.cancel() // an import left running by a closed dialog
+	if pageStateOf(p.App).imp.cancel != nil {
+		pageStateOf(p.App).imp.cancel() // an import left running by a closed dialog
 	}
-	imp = importState{open: true, pick: map[string]bool{}, gen: imp.gen + 1, quiet: quiet}
+	pageStateOf(p.App).imp = importState{open: true, pick: map[string]bool{}, gen: pageStateOf(p.App).imp.gen + 1, quiet: quiet}
 	p.App.Reload("convs:importable")
 }
 
 func importDialog(c *ui.Context, p *nui.Page) {
-	if !imp.open {
+	state := pageStateOf(p.App)
+	if !state.imp.open {
 		return
 	}
 	k := nui.Tok(c)
@@ -57,20 +56,20 @@ func importDialog(c *ui.Context, p *nui.Page) {
 		return cv.Importable(ctx)
 	})
 	list := d.Value
-	errText := imp.err
+	errText := state.imp.err
 	if d.Ready && d.Err != nil && errText == "" {
 		errText = nui.ErrText(d.Err)
 		if strings.Contains(strings.ToLower(d.Err.Error()), "not supported") {
 			errText = nui.T("This Hub cannot import conversations yet.")
 		}
 	}
-	if imp.quiet && d.Ready && len(list) == 0 && errText == "" {
-		imp.open = false
+	if state.imp.quiet && d.Ready && len(list) == 0 && errText == "" {
+		state.imp.open = false
 		return
 	}
 	n := 0
 	for _, cand := range list {
-		if imp.pick[cand.ID] {
+		if state.imp.pick[cand.ID] {
 			n++ // what an earlier batch imported is gone from the list
 		}
 	}
@@ -86,9 +85,9 @@ func importDialog(c *ui.Context, p *nui.Page) {
 		}
 		where = nui.T("Conversations found on {0}", name)
 	}
-	nui.Modal(c, &imp.open, nui.T("Import external conversations"), 640, func() {
+	nui.Modal(c, &state.imp.open, nui.T("Import external conversations"), 640, func() {
 		// What the person must see comes first: the list below may be long.
-		importStatus(c, k, errText)
+		importStatus(p.App, c, k, errText)
 		if where != "" {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				nui.Icon(c, "circle.hexagongrid", 13).TextColor(k.Text3)
@@ -104,7 +103,7 @@ func importDialog(c *ui.Context, p *nui.Page) {
 			ui.Column(c).Gap(4).Children(func() {
 				for _, cand := range list {
 					cand := cand
-					on := imp.pick[cand.ID]
+					on := state.imp.pick[cand.ID]
 					row := ui.ButtonBase(c.Key(cand.ID)).Padding(8, 10).Gap(10).Radius(nui.RTile).Justify(ui.Start).Border(1, k.Hairline)
 					if on {
 						row.Background(k.AccentSoft).BorderColor(k.AccentLine)
@@ -146,16 +145,16 @@ func importDialog(c *ui.Context, p *nui.Page) {
 					if row.Clicked() {
 						on = !on
 					}
-					imp.pick[cand.ID] = on
+					state.imp.pick[cand.ID] = on
 				}
 			})
 		}
 	}, func() {
 		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-			if imp.cancel != nil {
-				imp.cancel() // what is imported stays; the rest is not tried
+			if state.imp.cancel != nil {
+				state.imp.cancel() // what is imported stays; the rest is not tried
 			}
-			imp.open = false
+			state.imp.open = false
 		}
 		if len(list) > 1 {
 			label := nui.T("Select all")
@@ -165,7 +164,7 @@ func importDialog(c *ui.Context, p *nui.Page) {
 			if nui.Btn(c, label, "", nui.BtnGhost, nui.BtnMd).Clicked() {
 				all := n != len(list)
 				for _, cand := range list {
-					imp.pick[cand.ID] = all
+					state.imp.pick[cand.ID] = all
 				}
 			}
 		}
@@ -174,49 +173,52 @@ func importDialog(c *ui.Context, p *nui.Page) {
 		if n > 0 {
 			label = nui.T("Import {0}", n)
 		}
-		if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnMd).Disabled(imp.busy || n == 0).Clicked() && n > 0 {
+		if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnMd).Disabled(state.imp.busy || n == 0).Clicked() && n > 0 {
 			var ids []string
 			for _, cand := range list {
-				if imp.pick[cand.ID] {
+				if state.imp.pick[cand.ID] {
 					ids = append(ids, cand.ID)
 				}
 			}
-			imp.busy, imp.err, imp.stopped = true, "", ""
-			imp.done, imp.total = 0, len(ids)
-			gen := imp.gen
+			state.imp.busy, state.imp.err, state.imp.stopped = true, "", ""
+			state.imp.done, state.imp.total = 0, len(ids)
+			gen := state.imp.gen
 			ictx, cancel := context.WithCancel(context.Background())
-			imp.cancel = cancel
+			state.imp.cancel = cancel
 			var got []string
 			var failed error
 			p.App.Do(func(_ context.Context, s client.Source) error {
 				// The error shows in the dialog, not as a toast.
 				got, failed = runImport(ictx, s, ids, func(done, total int) {
 					p.App.Update(func() {
-						if imp.gen == gen {
-							imp.done, imp.total = done, total
+						if state.imp.gen == gen {
+							state.imp.done, state.imp.total = done, total
 						}
 					})
 				})
 				return nil
 			}, func() {
 				cancel()
-				imported = append(imported, got...) // kept even when a later batch failed
-				if imp.gen != gen {
+				if pageStateOf(p.App) != state {
 					return
 				}
-				imp.cancel = nil
+				state.imported = append(state.imported, got...) // kept even when a later batch failed
+				if state.imp.gen != gen {
+					return
+				}
+				state.imp.cancel = nil
 				if failed != nil {
-					imp.busy = false
-					imp.err, imp.stopped = importFailure(failed, len(got), len(ids))
+					state.imp.busy = false
+					state.imp.err, state.imp.stopped = importFailure(failed, len(got), len(ids))
 					p.App.Reload("convs:importable") // what was imported leaves the list
 					return
 				}
-				imp.open, imp.busy = false, false
+				state.imp.open, state.imp.busy = false, false
 			})
 		}
-	}, nui.Busy(len(imp.pick) > 0))
-	if !imp.open {
-		imp.busy = false
+	}, nui.Busy(len(state.imp.pick) > 0))
+	if !state.imp.open {
+		state.imp.busy = false
 	}
 }
 
@@ -251,14 +253,14 @@ func importFailure(err error, got, total int) (cause, stopped string) {
 
 // importStatus is the line at the top of the dialog: how far a running
 // import is, or what stopped it.
-func importStatus(c *ui.Context, k *nui.Tokens, errText string) {
+func importStatus(a *nui.App, c *ui.Context, k *nui.Tokens, errText string) {
 	switch {
-	case imp.busy && imp.total > 0:
-		nui.Faint(c, nui.T("Imported {0} of {1}", imp.done, imp.total))
-	case errText != "" || imp.stopped != "":
+	case pageStateOf(a).imp.busy && pageStateOf(a).imp.total > 0:
+		nui.Faint(c, nui.T("Imported {0} of {1}", pageStateOf(a).imp.done, pageStateOf(a).imp.total))
+	case errText != "" || pageStateOf(a).imp.stopped != "":
 		ui.Column(c).Gap(2).Children(func() {
-			if imp.stopped != "" {
-				ui.Text(c, imp.stopped).TextColor(k.Text)
+			if pageStateOf(a).imp.stopped != "" {
+				ui.Text(c, pageStateOf(a).imp.stopped).TextColor(k.Text)
 			}
 			if errText != "" {
 				nui.ErrorText(c, errText)

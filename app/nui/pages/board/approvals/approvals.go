@@ -31,11 +31,9 @@ import (
 // ── Answers ─────────────────────────────────────────────────
 
 // leaving are the approvals being answered, so their cards leave at once.
-var leaving = map[string]time.Time{}
 
 // cards keep each card's own state (its menu, the scope chosen, a reason
 // being written, a question's answers) by approval id.
-var cards = map[string]*cardState{}
 
 type cardState struct {
 	open    bool   // the whole command or diff shows
@@ -47,14 +45,14 @@ type cardState struct {
 	text    map[string]string
 }
 
-func stateOf(p client.Approval) *cardState {
-	s := cards[p.ID]
+func stateOf(a *nui.App, p client.Approval) *cardState {
+	s := pageStateOf(a).cards[p.ID]
 	if s == nil {
 		s = &cardState{scope: defaultScope(p), ans: map[string][]string{}, text: map[string]string{}}
 		if p.Command != "" {
 			s.pattern = CommandPattern(p.Command)
 		}
-		cards[p.ID] = s
+		pageStateOf(a).cards[p.ID] = s
 	}
 	return s
 }
@@ -65,6 +63,7 @@ func stateOf(p client.Approval) *cardState {
 // the Hub had answered, showed the card again as if the press were lost.
 func run(p *nui.Page, ids []string, fn func(ctx context.Context, s client.Source) error) {
 	now := time.Now()
+	leaving := pageStateOf(p.App).leaving
 	for _, id := range ids {
 		leaving[id] = now
 	}
@@ -73,7 +72,9 @@ func run(p *nui.Page, ids []string, fn func(ctx context.Context, s client.Source
 		if err != nil {
 			p.App.Update(func() {
 				for _, id := range ids {
-					delete(leaving, id)
+					if leaving[id] == now {
+						delete(leaving, id)
+					}
 				}
 			})
 		}
@@ -87,24 +88,24 @@ const leaveFor = 30 * time.Second
 
 // Leaving reports whether approval id is being answered: its card is not
 // drawn.
-func Leaving(id string) bool {
-	t, ok := leaving[id]
+func Leaving(a *nui.App, id string) bool {
+	t, ok := pageStateOf(a).leaving[id]
 	return ok && time.Since(t) < leaveFor
 }
 
 // forgetLeft drops the answers the workspace no longer lists, or that
 // waited too long.
-func forgetLeft(w *client.Workspace) {
-	if len(leaving) == 0 {
+func forgetLeft(a *nui.App, w *client.Workspace) {
+	if len(pageStateOf(a).leaving) == 0 {
 		return
 	}
 	live := map[string]bool{}
 	for _, ap := range w.Approvals {
 		live[ap.ID] = true
 	}
-	for id, t := range leaving {
+	for id, t := range pageStateOf(a).leaving {
 		if !live[id] || time.Since(t) >= leaveFor {
-			delete(leaving, id)
+			delete(pageStateOf(a).leaving, id)
 		}
 	}
 }
@@ -237,14 +238,13 @@ type Opts struct {
 }
 
 // queueSel is the card the keys act on, kept while the app runs.
-var queueSel string
 
 // Waiting are the approvals still to answer, without those being answered.
-func Waiting(w *client.Workspace, filter func(client.Approval) bool) []client.Approval {
-	forgetLeft(w)
+func Waiting(a *nui.App, w *client.Workspace, filter func(client.Approval) bool) []client.Approval {
+	forgetLeft(a, w)
 	var list []client.Approval
 	for _, p := range w.Approvals {
-		if !Leaving(p.ID) && (filter == nil || filter(p)) {
+		if !Leaving(a, p.ID) && (filter == nil || filter(p)) {
 			list = append(list, p)
 		}
 	}
@@ -255,7 +255,7 @@ func Waiting(w *client.Workspace, filter func(client.Approval) bool) []client.Ap
 // that nothing waits.
 func Queue(c *ui.Context, p *nui.Page, w *client.Workspace, o Opts) {
 	k := nui.Tok(c)
-	list := Waiting(w, o.Filter)
+	list := Waiting(p.App, w, o.Filter)
 	if len(list) == 0 {
 		nui.Empty(c, nui.T("Nothing to approve"), func() {
 			ui.Text(c, nui.T("Agents ask here before risky steps")).
@@ -264,14 +264,14 @@ func Queue(c *ui.Context, p *nui.Page, w *client.Workspace, o Opts) {
 		return
 	}
 	// Forget the state of cards answered.
-	if len(cards) > 64 {
+	if len(pageStateOf(p.App).cards) > 64 {
 		live := map[string]bool{}
 		for _, ap := range w.Approvals {
 			live[ap.ID] = true
 		}
-		for id := range cards {
+		for id := range pageStateOf(p.App).cards {
 			if !live[id] {
-				delete(cards, id)
+				delete(pageStateOf(p.App).cards, id)
 			}
 		}
 	}
@@ -283,7 +283,7 @@ func Queue(c *ui.Context, p *nui.Page, w *client.Workspace, o Opts) {
 	may := nui.Can(w, "approve")
 	cur := -1
 	for i, ap := range flat {
-		if ap.ID == queueSel {
+		if ap.ID == pageStateOf(p.App).queueSel {
 			cur = i
 		}
 	}
@@ -334,19 +334,19 @@ func keys(c *ui.Context, p *nui.Page, flat []client.Approval, i int) {
 	next := func() {
 		switch {
 		case i+1 < len(flat):
-			queueSel = flat[i+1].ID
+			pageStateOf(p.App).queueSel = flat[i+1].ID
 		case i > 0:
-			queueSel = flat[i-1].ID
+			pageStateOf(p.App).queueSel = flat[i-1].ID
 		default:
-			queueSel = ""
+			pageStateOf(p.App).queueSel = ""
 		}
 	}
 	plain := cur.Kind != "question" && cur.Kind != "workflow_limit" && cur.Kind != "continue"
 	switch {
 	case c.Shortcut(0, ui.KeyDown):
-		queueSel = flat[min(len(flat)-1, i+1)].ID
+		pageStateOf(p.App).queueSel = flat[min(len(flat)-1, i+1)].ID
 	case c.Shortcut(0, ui.KeyUp):
-		queueSel = flat[max(0, i-1)].ID
+		pageStateOf(p.App).queueSel = flat[max(0, i-1)].ID
 	case c.Shortcut(ui.Cmd, ui.KeyEnter):
 		if !cur.Danger && cur.Kind != "mode" && plain {
 			next()
@@ -453,7 +453,7 @@ func Item(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval) {
 			a = &w.Agents[i]
 		}
 	}
-	if forgetLeft(w); Leaving(ap.ID) {
+	if forgetLeft(p.App, w); Leaving(p.App, ap.ID) {
 		// Answered here: it says so until the Hub has it, rather than a
 		// card that seems to ignore the press.
 		nui.Faint(c.Key(ap.ID), nui.T("Answering…"))
@@ -463,7 +463,7 @@ func Item(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval) {
 }
 
 // shell is a card's material (.apcard.frost and its kinds).
-func shell(c *ui.Context, ap client.Approval, sel, phone bool) ui.Element {
+func shell(a *nui.App, c *ui.Context, ap client.Approval, sel, phone bool) ui.Element {
 	k := nui.Tok(c)
 	pad := float32(12)
 	if phone {
@@ -482,14 +482,14 @@ func shell(c *ui.Context, ap client.Approval, sel, phone bool) ui.Element {
 		e.Shadow(0, 0, 0, 2, k.Accent)
 	}
 	if e.Clicked() {
-		queueSel = ap.ID
+		pageStateOf(a).queueSel = ap.ID
 	}
 	return e
 }
 
 func card(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, a *client.Agent, may, sel, phone bool) {
 	k := nui.Tok(c)
-	st := stateOf(ap)
+	st := stateOf(p.App, ap)
 	switch ap.Kind {
 	case "question":
 		questionCard(c, p, ap, st, may, sel, phone)
@@ -498,7 +498,7 @@ func card(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, a
 		limitCard(c, p, ap, sel, phone)
 		return
 	case "continue":
-		shell(c, ap, sel, phone).Children(func() {
+		shell(p.App, c, ap, sel, phone).Children(func() {
 			ui.Row(c).Gap(6).Children(func() {
 				nui.Pill(c, nui.T("Paused"), nui.ToneWarn)
 				title := ap.Title
@@ -541,7 +541,7 @@ func card(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, a
 		})
 		return
 	case "mode":
-		shell(c, ap, sel, phone).Children(func() {
+		shell(p.App, c, ap, sel, phone).Children(func() {
 			ui.Row(c).Gap(6).Children(func() {
 				nui.Pill(c, modeLabel(ap.Mode), nui.ToneGold).Tooltip(nui.T("Dangerous operations still ask. Ends when time is up or you revoke it."))
 				ui.Text(c, nui.T("Asks for {0} for {1} min", modeLabel(ap.Mode), ap.Minutes)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
@@ -596,7 +596,7 @@ func card(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, a
 		verb = nui.T("wants to edit")
 	}
 	long := len(ap.Command) > 90 || strings.Contains(ap.Command, "\n")
-	shell(c, ap, sel, phone).Children(func() {
+	shell(p.App, c, ap, sel, phone).Children(func() {
 		ui.Row(c).Gap(6).MinWidth(0).Children(func() {
 			ui.Row(c).Gap(0).Grow(1).MinWidth(0).Children(func() {
 				ui.Text(c, verb).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Shrink(0)
@@ -868,7 +868,7 @@ func questionCard(c *ui.Context, p *nui.Page, ap client.Approval, st *cardState,
 	k := nui.Tok(c)
 	qs := ap.Questions
 	ready := questionsReady(qs, st.ans, st.text)
-	shell(c, ap, sel, phone).Children(func() {
+	shell(p.App, c, ap, sel, phone).Children(func() {
 		ui.Row(c).Gap(6).Children(func() {
 			nui.Pill(c, nui.T("Question"), nui.ToneAccent)
 			ui.Text(c, ap.Title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0)
@@ -1077,7 +1077,6 @@ func Diff(c *ui.Context, text string, max int) ui.Element {
 // ── Phone ───────────────────────────────────────────────────
 
 // phoneAll: the phone shows every approval, not the first few.
-var phoneAll bool
 
 // phoneFolded is how many approvals the phone shows until "Show all".
 const phoneFolded = 3
@@ -1086,7 +1085,7 @@ const phoneFolded = 3
 // the first few until "Show all".
 func Phone(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	k := nui.Tok(c)
-	n := len(Waiting(w, nil))
+	n := len(Waiting(p.App, w, nil))
 	if n == 0 {
 		return
 	}
@@ -1100,17 +1099,17 @@ func Phone(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		// Folded, the first few cards, whole: a cut and faded one read as
 		// a card half there.
 		most := phoneFolded
-		if phoneAll {
+		if pageStateOf(p.App).phoneAll {
 			most = 0
 		}
 		Queue(c, p, w, Opts{Phone: true, Most: most})
 		if n > phoneFolded {
 			label := nui.T("Show all {0}", n)
-			if phoneAll {
+			if pageStateOf(p.App).phoneAll {
 				label = nui.T("Show less")
 			}
 			if nui.Btn(c, label, "", nui.BtnDefault, nui.BtnMd).Height(44).Clicked() {
-				phoneAll = !phoneAll
+				pageStateOf(p.App).phoneAll = !pageStateOf(p.App).phoneAll
 			}
 		}
 	})

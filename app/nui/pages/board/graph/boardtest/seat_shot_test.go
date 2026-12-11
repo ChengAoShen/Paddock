@@ -46,7 +46,7 @@ func TestGraphSelectedShots(t *testing.T) {
 				return err
 			}, nil)
 			step(20)
-			d := graph.Debug()
+			d := graph.Debug(a)
 			clicked := false
 			for _, n := range d.Nodes {
 				if n.Agent == nil || n.Agent.ID != nid {

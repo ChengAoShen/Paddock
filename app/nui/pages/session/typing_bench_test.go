@@ -66,8 +66,7 @@ func longConvAppCounting(tb testing.TB, turns int) (*nui.App, *client.Mock, *ui.
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
-	states = map[string]*state{}
-	side = false
+
 	m := client.NewMock(false)
 	m.SetTurnTime(time.Hour)
 	b := nui.NewSourceBackend(longConv{Mock: m, history: longHistory(turns)}, nui.Platform{Sample: true, ShellVersion: "test"})
@@ -80,7 +79,7 @@ func longConvAppCounting(tb testing.TB, turns int) (*nui.App, *client.Mock, *ui.
 		tt.Advance(30 * time.Millisecond)
 		tt.Frame()
 	}
-	toEnd(tt)
+	toEnd(a, tt)
 	if err := tt.Click("Send a message"); err != nil {
 		tb.Fatal(err)
 	}
@@ -133,10 +132,10 @@ func BenchmarkComposerSend(b *testing.B) {
 
 // The benchmark's conversation shows, and a key types into its composer.
 func TestLongConvTypes(t *testing.T) {
-	_, _, tt := longConvApp(t, 50)
+	a, _, tt := longConvApp(t, 50)
 	tt.Type("hello")
 	tt.Frame()
-	if st := states["a-backend"]; st == nil || st.comp.text != "hello" {
+	if st := pageStateOf(a).states["a-backend"]; st == nil || st.comp.text != "hello" {
 		t.Fatalf("the draft is not typed: %+v", st)
 	}
 	tt.Key(0, ui.KeyEnter)

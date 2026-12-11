@@ -343,7 +343,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			case rowThinking:
 				column(c, func() { thinkingRow(c, st, d) })
 			}
-		}).Fill().Padding(pad, right, 8, pad).Gap(16).Justify(listJustify(p.Phone)).Selectable().Label(nui.T("Conversation"))
+		}).Fill().Padding(pad, right, 8, pad).Gap(16).Justify(listJustify(p.App, p.Phone)).Selectable().Label(nui.T("Conversation"))
 		nui.Vertical(list, nil) // a gesture down over a wide table or code moves it
 		list.Children(func() {
 			if len(rows) == 0 {
@@ -1034,13 +1034,14 @@ func relPath(dir string, locs []string) string {
 
 // TopAlign sets a short conversation at the top of the page instead of its
 // bottom on a desktop too: for the store screenshots only.
-var TopAlign bool
 
 // listJustify is where a conversation shorter than its page sits: at its
 // bottom, by the composer, on a desktop; at its top on a phone, where its
 // first line came under a screenful of nothing (the Secretary's brief).
-func listJustify(phone bool) ui.Align {
-	if TopAlign || phone {
+func SetTopAlign(a *nui.App, top bool) { pageStateOf(a).topAlign = top }
+
+func listJustify(a *nui.App, phone bool) ui.Align {
+	if pageStateOf(a).topAlign || phone {
 		return ui.Start
 	}
 	return ui.End

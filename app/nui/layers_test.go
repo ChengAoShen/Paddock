@@ -81,7 +81,7 @@ func TestPagesUseUnifiedPictureDecoder(t *testing.T) {
 
 // maxPageVarSpecs ratchets down as page-level globals are moved onto
 // nui.StateOf[T]. New code under app/nui/pages/ must not raise this cap.
-const maxPageVarSpecs = 180
+const maxPageVarSpecs = 108
 
 // TestPagesPackageVarCap guards against adding new package-level globals
 // under app/nui/pages/.

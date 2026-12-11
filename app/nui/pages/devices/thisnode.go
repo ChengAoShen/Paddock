@@ -20,8 +20,6 @@ type nodeSwitch struct {
 	err  string
 }
 
-var thisSwitch nodeSwitch
-
 // liveHere counts the conversations running on the computer the Hub
 // calls name.
 func liveHere(w *client.Workspace, name string) int {
@@ -93,13 +91,13 @@ func joinedStatus(w *client.Workspace, ns nui.NodeState) (client.Status, string)
 func thisComputerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, tn nui.ThisNode, ns nui.NodeState) {
 	k := nui.Tok(c)
 	set := func(on bool) {
-		thisSwitch = nodeSwitch{busy: true}
+		pageStateOf(p.App).thisSwitch = nodeSwitch{busy: true}
 		run := func() {
 			err := tn.SetThisNode(on)
 			p.App.Update(func() {
-				thisSwitch.busy = false
+				pageStateOf(p.App).thisSwitch.busy = false
 				if err != nil {
-					thisSwitch.err = nui.ErrText(err)
+					pageStateOf(p.App).thisSwitch.err = nui.ErrText(err)
 				}
 				p.App.Refresh()
 			})
@@ -152,7 +150,7 @@ func thisComputerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 					ui.Text(c, nui.T("Also run agents on this machine")).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
 					var line string
 					switch {
-					case thisSwitch.busy && !ns.On:
+					case pageStateOf(p.App).thisSwitch.busy && !ns.On:
 						line = nui.T("Stopping…")
 					case !ns.On:
 						line = nui.T("{0} can start agents here too", w.Hub.Name)
@@ -167,16 +165,16 @@ func thisComputerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 					if ns.Status == "error" && ns.On {
 						t.TextColor(k.Red)
 					}
-					if thisSwitch.err != "" {
-						nui.ErrorText(c, thisSwitch.err)
+					if pageStateOf(p.App).thisSwitch.err != "" {
+						nui.ErrorText(c, pageStateOf(p.App).thisSwitch.err)
 					}
 				})
-				if thisSwitch.busy {
+				if pageStateOf(p.App).thisSwitch.busy {
 					ui.Spinner(c).Size(14, 14)
 				}
 				on := ns.On
 				tg := nui.Toggle(c, &on).Label(nui.T("Run agents here"))
-				if thisSwitch.busy || !ns.On && p.App.HubUnreachable() {
+				if pageStateOf(p.App).thisSwitch.busy || !ns.On && p.App.HubUnreachable() {
 					tg.Disabled(true) // turning it on needs the Hub; off is here
 				} else if tg.Changed() {
 					if on {

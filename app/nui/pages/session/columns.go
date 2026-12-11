@@ -49,16 +49,9 @@ type colPref struct {
 
 const colKey = "session.columns"
 
-var colsByApp = map[*nui.App]*colState{}
-
 // columnsOf is an App's columns.
 func columnsOf(a *nui.App) *colState {
-	cs := colsByApp[a]
-	if cs == nil {
-		cs = &colState{}
-		colsByApp[a] = cs
-	}
-	return cs
+	return nui.StateOf[colState](a, "session.columns", nil)
 }
 
 func init() {
@@ -138,8 +131,8 @@ func openBeside(a *nui.App, id string) {
 // closeSideOrColumn is ⌘W: the open side panel closes first, then the
 // focused column.
 func closeSideOrColumn(a *nui.App) bool {
-	if side && strings.HasPrefix(a.Router.Path(), "/session/") {
-		closeSide()
+	if pageStateOf(a).side && strings.HasPrefix(a.Router.Path(), "/session/") {
+		closeSide(a)
 		return true
 	}
 	return closeColumn(a)
@@ -298,11 +291,11 @@ func convColumn(c *ui.Context, p *nui.Page, cs *colState, i int, id string, cw f
 			nui.Empty(c, nui.T("Conversation not found"), nil)
 			return
 		}
-		st = stateOf(id)
+		st = stateOf(p.App, id)
 		shown(c, &q, st, d.Value, w, focused)
 		// The changes and the side question go over the conversation: a
 		// column has no room beside it. The focused column's show.
-		st.sideFly = side && focused && !bare(d.Value.Agent)
+		st.sideFly = pageStateOf(p.App).side && focused && !bare(d.Value.Agent)
 		st.btwFly = st.btw.open
 		st.head.col = "other"
 		if focused {

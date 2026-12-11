@@ -65,11 +65,10 @@ func example(i int) client.AutoRule {
 }
 
 // pending is a rule another page asked to edit (Edit).
-var pending *client.AutoRule
 
 // Edit opens the editor on r (a new rule when r.ID is empty) the next
 // time the Rules page shows.
-func Edit(r client.AutoRule) { pending = &r }
+func Edit(a *nui.App, r client.AutoRule) { pageStateOf(a).pending = &r }
 
 func source(s client.Source) (client.WorkspaceAPI, error) {
 	r, ok := s.(client.WorkspaceAPI)
@@ -131,9 +130,9 @@ func view(c *ui.Context, p *nui.Page) {
 			nui.Loading(c)
 			return
 		}
-		if pending != nil && !p.Phone {
-			st.edit = newEditor(w, *pending)
-			pending = nil
+		if pageStateOf(p.App).pending != nil && !p.Phone {
+			st.edit = newEditor(w, *pageStateOf(p.App).pending)
+			pageStateOf(p.App).pending = nil
 		}
 		if p.Phone {
 			if !p.SystemBar {

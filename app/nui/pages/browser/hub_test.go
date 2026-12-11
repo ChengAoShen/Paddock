@@ -120,7 +120,7 @@ func (s *hubSource) asked() int {
 	return s.frames
 }
 
-func hubTester(t *testing.T, src client.Source, phone bool) (*nui.App, *ui.Tester) {
+func hubTester(t *testing.T, src client.Source, phone bool, localBrowser ...*browser.Browser) (*nui.App, *ui.Tester) {
 	t.Helper()
 	client.SetLanguage("en", true)
 	nui.SetLang("en")
@@ -128,6 +128,9 @@ func hubTester(t *testing.T, src client.Source, phone bool) (*nui.App, *ui.Teste
 	t.Cleanup(func() { sb.Close() })
 	a := nui.New(sb, nui.Options{Start: "/browser", Sync: true})
 	t.Cleanup(a.Close)
+	if len(localBrowser) != 0 {
+		useLocalBrowser(a, localBrowser[0])
+	}
 	if phone {
 		return a, ui.NewTester(a.PhoneView("/browser"), 402, 874)
 	}
@@ -222,10 +225,10 @@ func TestHubBrowserNoDisplayOrNoBrowser(t *testing.T) {
 // A Hub from before it shared its browser: the page is today's, about
 // this computer's browser, and says why.
 func TestHubBrowserOlderHub(t *testing.T) {
-	local(t, func() (browser.Install, error) { return browser.Install{}, browser.ErrNotInstalled })
+	b := local(t, func() (browser.Install, error) { return browser.Install{}, browser.ErrNotInstalled })
 	src := newHubSource("full")
 	src.err = client.ErrOldHub
-	_, tt := hubTester(t, src, false)
+	_, tt := hubTester(t, src, false, b)
 	waitText(t, tt, "Studio Mac runs an older Paddock. Below is this machine's browser, which the Hub's agents don't use.")
 	if !tt.HasText("No browser found") || !tt.HasText("New conversations on this machine get browser tools. Needs Node.js.") {
 		t.Errorf("not this computer's browser: %q", tt.Texts())

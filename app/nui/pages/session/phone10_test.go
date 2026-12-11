@@ -11,7 +11,6 @@ import (
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
-	"paddock/app/nui/pages/addagent"
 )
 
 // Pictures of the phone's conversation in Chinese (PHONE_SHOTS=dir), at
@@ -32,9 +31,6 @@ func TestPhoneShots(t *testing.T) {
 	}
 	menu := func(item string) step {
 		return func(t *testing.T, tt *ui.Tester) {
-			if addagent.Shown() { // still open from the last size
-				return
-			}
 			if err := tt.Click("更多"); err != nil {
 				t.Fatal(err)
 			}
@@ -75,7 +71,7 @@ func TestPhoneShots(t *testing.T) {
 		{"review", "/session/a-lead", false, []step{menu("审查…")}},
 		{"fork", "/session/a-lead", false, []step{menu("分叉…")}},
 		{"goal", "/session/a-backend", false, []step{menu("设定目标…")}},
-		{"addagent", "/session/a-lead", false, []step{menu("添加 Agent…")}}, // last: its sheet is the package's
+		{"addagent", "/session/a-lead", false, []step{menu("添加 Agent…")}},
 	}
 	for _, tc := range cases {
 		for _, sz := range [][2]int{{390, 844}, {320, 568}} {

@@ -22,7 +22,7 @@ func newApp(t *testing.T, start string, phone bool) (*nui.App, *client.Mock) {
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
-	pending = nil
+
 	src := client.NewMock(false)
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, Phone: phone, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
@@ -165,7 +165,7 @@ func TestRulesEditor(t *testing.T) {
 	}
 	// Fill it in through the editor's state: a hand-off from Backend to
 	// the security review when Backend finishes.
-	e := editing(t)
+	e := editing(a, t)
 	e.event, e.where = "done", "place"
 	e.r.When.Place, e.r.Where.Place = "a-backend", "a-backend"
 	e.r.What.Do = client.DoHandoff
@@ -193,7 +193,7 @@ func TestRulesEditor(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
-	if e := editing(t); e.mode != "daily" || e.at.Hour() != 3 || e.cron() != "0 3 * * *" {
+	if e := editing(a, t); e.mode != "daily" || e.at.Hour() != 3 || e.cron() != "0 3 * * *" {
 		t.Fatalf("schedule read as %s %v → %s", e.mode, e.at, e.cron())
 	}
 }
@@ -209,7 +209,7 @@ func TestRulesEditorReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
-	e := editing(t)
+	e := editing(a, t)
 	e.event, e.where = "pr_opened", "place"
 	e.r.Where.Place, e.r.What.Do = "a-backend", client.DoReview
 	frames(tt, 2)
@@ -245,7 +245,7 @@ func TestRulesEditorReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
-	if e := editing(t); e.rvWhat != client.ReviewBranch || e.rvWho != "a-review" {
+	if e := editing(a, t); e.rvWhat != client.ReviewBranch || e.rvWho != "a-review" {
 		t.Fatalf("read back %q %q", e.rvWhat, e.rvWho)
 	}
 }
@@ -260,12 +260,12 @@ func sessionItems(t *testing.T, m *client.Mock, id string) []client.Item {
 }
 
 // editing is the editor the page has open.
-func editing(t *testing.T) *editor {
+func editing(a *nui.App, t *testing.T) *editor {
 	t.Helper()
-	if lastEditor == nil {
+	if pageStateOf(a).lastEditor == nil {
 		t.Fatal("no editor open")
 	}
-	return lastEditor
+	return pageStateOf(a).lastEditor
 }
 
 // clear deletes the mock's rules: a first-time page.
@@ -305,7 +305,7 @@ func TestRulesExamples(t *testing.T) {
 			t.Fatal(err)
 		}
 		frames(tt, 2)
-		if e := editing(t); !x.check(e) {
+		if e := editing(a, t); !x.check(e) {
 			t.Errorf("%s: editor %+v", x.label, e)
 		}
 		if !tt.HasText(x.sentence) {
@@ -321,7 +321,7 @@ func TestRulesExamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
-	e := editing(t)
+	e := editing(a, t)
 	e.r.When.Place, e.r.Where.Place = "a-backend", "a-review"
 	frames(tt, 2)
 	if !tt.HasText("Backend finishes its work  →  Security review  →  Hand over the result") {
@@ -346,7 +346,7 @@ func TestRulesEditorFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
-	e := editing(t)
+	e := editing(a, t)
 	whens := map[string][]string{
 		"schedule":     {"Repeat", "Advanced"},
 		"git":          {"Branch"},
@@ -433,7 +433,7 @@ func TestRulesValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
-	e := editing(t)
+	e := editing(a, t)
 	e.event = "watch_pr"
 	frames(tt, 2)
 	if tt.HasText("Give the pull request") {
@@ -576,18 +576,18 @@ func TestShots(t *testing.T) {
 			}
 			b := nui.NewSourceBackend(m, nui.Platform{Sample: true, Phone: s.phone, ShellVersion: "test"})
 			t.Cleanup(func() { b.Close() })
-			pending = nil
+
 			a := nui.New(b, nui.Options{Start: "/rules", Sync: true})
 			t.Cleanup(a.Close)
 			a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
 			switch s.edit {
 			case "":
 			case "new":
-				Edit(client.AutoRule{})
+				Edit(a, client.AutoRule{})
 			case "example":
-				Edit(example(0))
+				Edit(a, example(0))
 			default:
-				Edit(shotRules()[s.edit])
+				Edit(a, shotRules()[s.edit])
 			}
 			view := a.View
 			if s.phone {
@@ -597,7 +597,7 @@ func TestShots(t *testing.T) {
 			tt.SetScale(2)
 			frames(tt, 4)
 			if s.after != nil {
-				s.after(editing(t))
+				s.after(editing(a, t))
 				frames(tt, 2)
 			}
 			nuitest.SavePNG(t, filepath.Join(dir, "rules-"+s.name+".png"), tt.Image())

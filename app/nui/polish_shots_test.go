@@ -98,5 +98,5 @@ func TestPolishShots(t *testing.T) {
 		a.Close()
 		b.Close()
 	}
-	_ = session.TopAlign
+	_ = session.SetTopAlign
 }

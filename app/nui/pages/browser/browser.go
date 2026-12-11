@@ -34,9 +34,18 @@ func init() {
 	nui.Register(nui.PageDef{Head: "browser", Title: "Browser", View: view})
 }
 
-// Local is this computer's browser, under Paddock's home: the one the
-// page shows unless the source is a remote Hub. Tests replace it.
-var Local = client.NewLocalBrowser
+type localBrowserFactory struct{ newBrowser func() *client.LocalBrowser }
+
+// SetLocalBrowser configures the local browser factory for this App.
+func SetLocalBrowser(a *nui.App, newBrowser func() *client.LocalBrowser) {
+	browserFactory(a).newBrowser = newBrowser
+}
+
+func browserFactory(a *nui.App) *localBrowserFactory {
+	return nui.StateOf(a, "browser.factory", func() *localBrowserFactory {
+		return &localBrowserFactory{newBrowser: client.NewLocalBrowser}
+	})
+}
 
 // refresh is how often the status, the tabs and their pictures are read
 // again while the page shows.
@@ -71,6 +80,12 @@ type state struct {
 
 // hubBrowser is the source's browser when the source is a remote Hub:
 // that machine's, where the agents run.
+func (s *state) ResetPageState() {
+	if s.view != nil {
+		s.view.close()
+	}
+}
+
 func hubBrowser(s client.Source) (client.HubBrowser, bool) {
 	if s == nil || s.Kind() != "hub" {
 		return nil, false
@@ -79,13 +94,13 @@ func hubBrowser(s client.Source) (client.HubBrowser, bool) {
 	return hb, ok
 }
 
-func readStatus(ctx context.Context, src client.Source) (status, error) {
+func readStatus(ctx context.Context, src client.Source, local func() *client.LocalBrowser) (status, error) {
 	if hb, ok := hubBrowser(src); ok {
 		bs, err := hb.BrowserStatus(ctx)
 		switch {
 		case errors.Is(err, client.ErrOldHub):
 			// A Hub from before it shared its browser: today's page.
-			st := localStatus(ctx)
+			st := localStatus(ctx, local)
 			st.old = true
 			return st, nil
 		case err != nil:
@@ -98,11 +113,11 @@ func readStatus(ctx context.Context, src client.Source) (status, error) {
 		}
 		return st, nil
 	}
-	return localStatus(ctx), nil
+	return localStatus(ctx, local), nil
 }
 
-func localStatus(ctx context.Context) status {
-	b := Local()
+func localStatus(ctx context.Context, local func() *client.LocalBrowser) status {
+	b := local()
 	st := status{agents: b.Settings.AgentsOn(), profile: b.Profile()}
 	inst, err := b.Installed()
 	st.name, st.missing = inst.Name, err != nil
@@ -128,7 +143,8 @@ func can(w *client.Workspace, need string) bool {
 
 func view(c *ui.Context, p *nui.Page) {
 	root := ui.Column(c)
-	ps := ui.Local(root, "browser", func() state { return state{shots: map[string]struct{}{}} })
+	ps := nui.StateOf(p.App, "browser.view", func() *state { return &state{shots: map[string]struct{}{}} })
+	local := browserFactory(p.App).newBrowser
 	hb, remote := hubBrowser(p.App.Backend().Source())
 	w := p.Workspace()
 	// The Hub machine's name, as the rest of the app calls it.
@@ -158,7 +174,7 @@ func view(c *ui.Context, p *nui.Page) {
 			})
 			return
 		}
-		d := nui.Load(p.App, statusKey, readStatus)
+		d := nui.Load(p.App, statusKey, func(ctx context.Context, src client.Source) (status, error) { return readStatus(ctx, src, local) })
 		schedule(p, ps)
 		if !d.Ready {
 			nui.Loading(c)
@@ -236,6 +252,7 @@ func schedule(p *nui.Page, ps *state) {
 }
 
 func statusCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, full bool) {
+	local := browserFactory(p.App).newBrowser
 	k := nui.Tok(c)
 	nui.Card(c).Padding(14, 16).Children(func() {
 		ui.Row(c).Wrap().Gap(16).Children(func() {
@@ -302,7 +319,7 @@ func statusCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 				ui.Row(c).AlignSelf(ui.Center).Children(func() {
 					if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnMd).Clicked() {
 						p.App.Do(func(ctx context.Context, _ client.Source) error {
-							return Local().Open(ctx)
+							return local().Open(ctx)
 						}, func() { p.App.Reload(statusKey) })
 					}
 				})
@@ -312,6 +329,7 @@ func statusCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 }
 
 func agentsCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, full bool) {
+	local := browserFactory(p.App).newBrowser
 	sub := nui.T("New conversations on this machine get browser tools. Needs Node.js.")
 	if st.hub {
 		sub = nui.T("New conversations on {0} get browser tools. Needs Node.js there.", st.machine)
@@ -330,7 +348,7 @@ func agentsCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 				if st.hub {
 					return hb.SetBrowserAgents(ctx, on)
 				}
-				b := Local()
+				b := local()
 				s := b.Settings
 				s.Agents = &on
 				return b.SaveSettings(s)
@@ -342,6 +360,7 @@ func agentsCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 func shotKey(id string) string { return "browser:shot:" + id }
 
 func tabCard(c *ui.Context, p *nui.Page, ps *state, st status, t tab, hb client.HubBrowser, viewable bool) {
+	local := browserFactory(p.App).newBrowser
 	k := nui.Tok(c)
 	title := t.title
 	if title == "" {
@@ -361,7 +380,7 @@ func tabCard(c *ui.Context, p *nui.Page, ps *state, st status, t tab, hb client.
 				if st.hub {
 					data, err = hb.BrowserShot(ctx, t.id)
 				} else {
-					data, err = Local().Thumbnail(ctx, t.local, 480)
+					data, err = local().Thumbnail(ctx, t.local, 480)
 				}
 				if err != nil {
 					return nil, err
@@ -389,7 +408,7 @@ func tabCard(c *ui.Context, p *nui.Page, ps *state, st status, t tab, hb client.
 	case !st.hub:
 		id := t.id
 		p.App.Do(func(ctx context.Context, _ client.Source) error {
-			return Local().Activate(ctx, id)
+			return local().Activate(ctx, id)
 		}, nil)
 	}
 }

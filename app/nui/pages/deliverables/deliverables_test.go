@@ -34,19 +34,15 @@ func (s linkSample) Workspace(ctx context.Context) (*client.Workspace, error) {
 }
 
 // reset puts the control row back as the app starts.
-func reset() {
-	typeF, projectF, convF, query, sortBy, others, fromConv = "all", "all", "all", "", "time", false, ""
-	renaming = renameState{}
-}
 
 func zhApp(t *testing.T, start string, w int) (*nui.App, *ui.Tester) {
 	t.Helper()
-	reset()
+
 	client.SetLanguage("zh", false)
 	nui.SetLang("zh")
 	nui.SyncReads = true
 	t.Cleanup(func() {
-		reset()
+
 		nui.SyncReads = false
 		nui.SetLang("en")
 		client.SetLanguage("en", true)
@@ -72,8 +68,8 @@ func frames(tt *ui.Tester) {
 // In Chinese the cards' kinds, the Hub's own titles and the ages are
 // Chinese; a presented link opens a plain line, not the Hub's 404.
 func TestDeliverablesChinese(t *testing.T) {
-	_, tt := zhApp(t, "/deliverables", 1440)
-	others = true
+	a, tt := zhApp(t, "/deliverables", 1440)
+	pageStateOf(a).others = true
 	frames(tt)
 	for _, s := range []string{"图片", "文档", "Agent 分享的截图、文档和页面", "网址", "截图", "3 分钟前", "3 个版本"} {
 		if !tt.HasText(s) {
@@ -123,7 +119,7 @@ func TestDeliverablesDefault(t *testing.T) {
 
 // The row's filters: type, project, conversation, name; sort by name.
 func TestDeliverablesFilters(t *testing.T) {
-	_, tt := zhApp(t, "/deliverables", 1440)
+	a, tt := zhApp(t, "/deliverables", 1440)
 	cards := func() []string {
 		var out []string
 		for _, s := range []string{"登录耗时", "设计笔记", "上线检查单", "通行密钥威胁模型", "定价方案 B", "登录原型", "poll.go（已修复）", "Staging site", "通行密钥登录（截图）"} {
@@ -143,27 +139,27 @@ func TestDeliverablesFilters(t *testing.T) {
 			t.Errorf("%s: %q, want %q", what, got, want)
 		}
 	}
-	typeF = "data"
+	pageStateOf(a).typeF = "data"
 	check("data", "登录耗时")
-	typeF = "doc"
+	pageStateOf(a).typeF = "doc"
 	check("doc", "设计笔记", "上线检查单", "通行密钥威胁模型")
-	typeF = "web"
+	pageStateOf(a).typeF = "web"
 	check("web", "登录原型", "Staging site")
-	typeF, convF = "all", "a-lead"
+	pageStateOf(a).typeF, pageStateOf(a).convF = "all", "a-lead"
 	check("lead", "设计笔记", "上线检查单", "Staging site")
-	convF, query = "all", "上线"
+	pageStateOf(a).convF, pageStateOf(a).query = "all", "上线"
 	check("search", "上线检查单")
-	query = ""
-	typeF = "code"
+	pageStateOf(a).query = ""
+	pageStateOf(a).typeF = "code"
 	check("code", "poll.go（已修复）")
-	typeF, sortBy = "all", "name"
+	pageStateOf(a).typeF, pageStateOf(a).sortBy = "all", "name"
 	frames(tt)
-	a, _ := tt.Find("poll.go（已修复）")
+	poll, _ := tt.Find("poll.go（已修复）")
 	b, _ := tt.Find("登录耗时")
-	if a.Y > b.Y || (a.Y == b.Y && a.X > b.X) {
-		t.Errorf("by name: poll.go at %v after 登录耗时 at %v", a, b)
+	if poll.Y > b.Y || (poll.Y == b.Y && poll.X > b.X) {
+		t.Errorf("by name: poll.go at %v after 登录耗时 at %v", poll, b)
 	}
-	sortBy, projectF = "time", "infra"
+	pageStateOf(a).sortBy, pageStateOf(a).projectF = "time", "infra"
 	check("project without deliverables")
 }
 
@@ -225,7 +221,7 @@ func TestDeliverablesRenameRemove(t *testing.T) {
 	if !tt.HasText("只改这里显示的名字，不改文件。") {
 		t.Fatalf("rename dialog: %q", tt.Texts())
 	}
-	renaming.value = "认证方案"
+	pageStateOf(a).renaming.value = "认证方案"
 	frames(tt)
 	tt.Key(0, ui.KeyEnter) // the field is focused
 	frames(tt)
@@ -271,32 +267,32 @@ func TestDeliverablesShots(t *testing.T) {
 			tt.SetScale(1)
 			tt.Frame()
 		}
-		_, tt := zhApp(t, "/deliverables", width)
+		a, tt := zhApp(t, "/deliverables", width)
 		shot(tt, "default")
-		others = true
+		pageStateOf(a).others = true
 		frames(tt)
 		shot(tt, "others")
-		others = false
+		pageStateOf(a).others = false
 		for _, f := range []string{"doc", "code", "image", "data", "web"} {
-			typeF = f
+			pageStateOf(a).typeF = f
 			frames(tt)
 			shot(tt, "type-"+f)
 		}
-		typeF = "all"
-		projectF = "paddock"
+		pageStateOf(a).typeF = "all"
+		pageStateOf(a).projectF = "paddock"
 		frames(tt)
 		shot(tt, "project")
-		projectF = "all"
-		convF = "a-lead"
+		pageStateOf(a).projectF = "all"
+		pageStateOf(a).convF = "a-lead"
 		frames(tt)
 		shot(tt, "conversation")
-		convF, query = "all", "登录"
+		pageStateOf(a).convF, pageStateOf(a).query = "all", "登录"
 		frames(tt)
 		shot(tt, "search")
-		query, sortBy = "", "name"
+		pageStateOf(a).query, pageStateOf(a).sortBy = "", "name"
 		frames(tt)
 		shot(tt, "sort-name")
-		sortBy = "time"
+		pageStateOf(a).sortBy = "time"
 		frames(tt)
 		if err := tt.RightClick("设计笔记"); err == nil {
 			tt.Frame()
@@ -316,10 +312,10 @@ func TestDeliverablesShots(t *testing.T) {
 			tt.CloseMenu()
 			tt.Frame()
 		}
-		renaming = renameState{open: true, id: "d-notes", value: "设计笔记"}
+		pageStateOf(a).renaming = renameState{open: true, id: "d-notes", value: "设计笔记"}
 		frames(tt)
 		shot(tt, "rename")
-		renaming.open = false
+		pageStateOf(a).renaming.open = false
 		frames(tt)
 		_, tt = zhApp(t, "/deliverables/d-rollout", width)
 		shot(tt, "missing")

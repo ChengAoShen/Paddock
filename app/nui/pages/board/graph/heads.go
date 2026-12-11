@@ -53,7 +53,7 @@ func (g *gview) regionHead(gr *Group) {
 	dy := max(0, min(top-natural, r[3]-48/v.k))
 	dx := max(0, min(left-r[0], r[2]-hw-32))
 	stuck := dy > .5 || dx > .5
-	pinned := slices.Contains(CurrentPrefs().PinTop, baseKey(gr.Key))
+	pinned := slices.Contains(CurrentPrefs(g.p.App).PinTop, baseKey(gr.Key))
 	// Never under the toolbar: a head whose region scrolled away goes
 	// with it.
 	if v.ty+(r[1]+40-h+dy)*v.k < stickTop-0.5 {
@@ -77,9 +77,9 @@ func (g *gview) regionHead(gr *Group) {
 		}
 		inner.Children(func() {
 			if g.headButton("chevron.down", nui.T("Collapse the region"), fs*.8, false).Clicked() {
-				setFold("g:"+gr.Key, false)
+				setFold(g.p.App, "g:"+gr.Key, false)
 			}
-			nui.Icon(c, regionIcon(), fs*.95).TextColor(k.Text3)
+			nui.Icon(c, regionIcon(g.p.App), fs*.95).TextColor(k.Text3)
 			ui.Text(c, gr.Title).FontSize(fs).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1)
 			if pid := strings.TrimPrefix(baseKey(gr.Key), "p:"); strings.HasPrefix(gr.Key, "p:") && g.canNew() && g.lod != LodFar {
 				// the "＋ New" menu, making things in this project (newmenu.go)
@@ -89,7 +89,7 @@ func (g *gview) regionHead(gr *Group) {
 					g.openNew(newWhere{kind: "region", project: pid}, hb.X-s.rootB.X, hb.Y+hb.H+4-s.rootB.Y)
 				}
 			}
-			if CurrentPrefs().GroupBy == ByDevice && len(gr.Agents) > 0 {
+			if CurrentPrefs(g.p.App).GroupBy == ByDevice && len(gr.Agents) > 0 {
 				g.machineInfo(g.machines.of(gr.Agents[0]), fs*.85)
 			}
 			if g.lod != LodFar {
@@ -163,7 +163,7 @@ func (g *gview) treeHead(gr *Group) {
 	r := g.pos("G"+gr.Key, [4]float32{gr.X, gr.Y, gr.W, gr.H})
 	fs := g.fz(12, 13, 18)
 	h := fs * 2.15
-	pinned := slices.Contains(CurrentPrefs().PinTop, baseKey(gr.Key))
+	pinned := slices.Contains(CurrentPrefs(g.p.App).PinTop, baseKey(gr.Key))
 	head := g.place(ui.Row(c.Key("th:"+gr.Key)), r[0]-4, r[1]+34-4-h, r[2]+8, h)
 	head.Children(func() {
 		inner := ui.Row(c).Height(h).Padding(0, fs*.2, 0, fs*.45).Gap(fs * .55).Radius(nui.RBtn).AlignItems(ui.Center).MaxWidth(r[2] + 8).Shrink(1).MinWidth(0).Clip()
@@ -202,7 +202,7 @@ func (g *gview) treeHead(gr *Group) {
 				}
 			}
 			if hovered && g.headButton("minus", nui.T("Collapse the tree"), fs*.9, false).Clicked() {
-				setFold("g:"+baseKey(gr.Key), false)
+				setFold(g.p.App, "g:"+baseKey(gr.Key), false)
 			}
 		})
 	})

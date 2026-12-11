@@ -16,7 +16,7 @@ import (
 
 // pill is the composer's pill button (.pillpick): 28 high, round, a
 // hairline rim.
-func pill(c *ui.Context, label string, gold bool) ui.Element {
+func pill(a *nui.App, c *ui.Context, label string, gold bool) ui.Element {
 	k := nui.Tok(c)
 	b := ui.ButtonBase(c).Height(28).Padding(0, 10).Gap(6).Radius(14).Border(1, k.Hairline).TextColor(k.Text2).
 		MinWidth(0).MaxWidth(280).Shrink(1).Label(label)
@@ -28,7 +28,7 @@ func pill(c *ui.Context, label string, gold bool) ui.Element {
 	if b.Hovered() {
 		b.Background(k.Hover).TextColor(k.Text)
 	}
-	if pillPhone {
+	if pageStateOf(a).pillPhone {
 		// Tighter inside, so that the model's short name fits beside
 		// the mode and effort pills in a phone's width.
 		b.Padding(0, 8).Gap(4)
@@ -39,27 +39,20 @@ func pill(c *ui.Context, label string, gold bool) ui.Element {
 
 // pillPhone is whether the composer is a phone's: its pills take a finger's
 // height.
-var pillPhone bool
 
 // pillLevel is how many of the composer's pills show their icon alone, by
 // the composer's width, in the order their text goes: the program's, the
 // mode's, the effort's, then the model's. pillNarrow is level 3 and up
 // (the effort's icon alone; options.go).
-var (
-	pillLevel  int
-	pillNarrow bool
-)
 
 // pillFold is how many of a phone's pills are in the "…" menu instead of
 // the row, from the right: the effort's, then the mode's. A phone's pills
 // keep their own width (they are a finger's target each), so a row too
 // short for them all, as beside Queue and its chevron while the agent
 // works, has fewer rather than pills over each other.
-var pillFold int
 
 // pillWide is each pill's own width as last laid out, by agent and pill
 // ("mode", "effort"): what phoneFold counts with.
-var pillWide = map[string]float32{}
 
 // modelLeast is the least of the model's name a phone's row shows before
 // a pill folds for it: about five letters.
@@ -88,7 +81,7 @@ func phoneFold(c *ui.Context, p *nui.Page, d *client.SessionDetail, room float32
 	}
 	id := d.Agent.ID
 	wide := func(name string, guess float32) float32 {
-		if w := pillWide[id+"/"+name]; w > 0 {
+		if w := pageStateOf(p.App).pillWide[id+"/"+name]; w > 0 {
 			return w
 		}
 		return guess
@@ -115,16 +108,15 @@ func phoneFold(c *ui.Context, p *nui.Page, d *client.SessionDetail, room float32
 }
 
 // pillAt keeps a phone pill at its own width and notes it (pillWide).
-func pillAt(b ui.Element, id, name string) {
+func pillAt(a *nui.App, b ui.Element, id, name string) {
 	b.Shrink(0)
 	if w := b.LayoutBounds().W; w > 0 {
-		pillWide[id+"/"+name] = w
+		pageStateOf(a).pillWide[id+"/"+name] = w
 	}
 }
 
 // pillsCut is whether a composer's row of pills had text cut last frame,
 // by agent (for tests: pillsFor leaves none).
-var pillsCut = map[string]bool{}
 
 // pillsFor is the pill level that fits the composer's row in width (its
 // inside; 0 or less is not laid out yet): the least whose texts all show.
@@ -214,27 +206,25 @@ func touchPill(b ui.Element, outline ui.Color, h float32) {
 }
 
 // composerTop is where the composer's card starts, in the window.
-var composerTop float32
 
 // pillOpen is whether a pill's menu shows, by the pill's name; one shows at
 // a time.
-var pillOpen = map[string]*bool{}
 
 // pillMenu gives the pill b (inside its Children) a menu that opens above
 // the whole composer rather than over its input: the menu hangs from a
 // point at the card's top edge, over the pill, and the pill's click opens
 // it.
-func pillMenu(c *ui.Context, b ui.Element, name string, build func(m *ui.Menu)) {
-	open := pillOpen[name]
+func pillMenu(a *nui.App, c *ui.Context, b ui.Element, name string, build func(m *ui.Menu)) {
+	open := pageStateOf(a).pillOpen[name]
 	if open == nil {
 		open = new(bool)
-		pillOpen[name] = open
+		pageStateOf(a).pillOpen[name] = open
 	}
 	if b.Clicked() {
 		*open = !*open
 	}
 	y := float32(0)
-	if h := b.Bounds().Y - composerTop; composerTop > 0 && h > 0 && h < 400 {
+	if h := b.Bounds().Y - pageStateOf(a).composerTop; pageStateOf(a).composerTop > 0 && h > 0 && h < 400 {
 		y = -h
 	}
 	look := nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorTopStart, Self: ui.AnchorBottomStart, Open: open})
@@ -258,22 +248,22 @@ func autoLine(program string) string {
 
 // modePill is the permission mode; bypass asks for how long.
 func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
-	a = withPending(a)
+	a = withPending(p.App, a)
 	cur := a.Mode
 	if cur == "" {
 		cur = "ask"
 	}
 	icon, label, tip := modeLook(a)
-	iconOnly := pillLevel >= 2 // the row has the model to fit
+	iconOnly := pageStateOf(p.App).pillLevel >= 2 // the row has the model to fit
 	if iconOnly && cur != "bypass" {
 		tip += " · " + label
 	}
-	if p.Phone && pillFold >= 2 {
+	if p.Phone && pageStateOf(p.App).pillFold >= 2 {
 		return // in the "…" menu (optionsPill)
 	}
-	b := pill(c, label, cur == "bypass").Disabled(!may).Tooltip(tip)
+	b := pill(p.App, c, label, cur == "bypass").Disabled(!may).Tooltip(tip)
 	if p.Phone {
-		pillAt(b, a.ID, "mode")
+		pillAt(p.App, b, a.ID, "mode")
 	}
 	b.Children(func() {
 		nui.Icon(c, icon, 13)
@@ -406,12 +396,11 @@ type pendingMode struct {
 }
 
 // pendingModes are the modes chosen, by session (main thread only).
-var pendingModes = map[string]pendingMode{}
 
 // withPending is a with the mode chosen for it while the Hub has not
 // shown it yet; once it does, or after a while, a is as it was read.
-func withPending(a client.Agent) client.Agent {
-	pm, ok := pendingModes[a.ID]
+func withPending(app *nui.App, a client.Agent) client.Agent {
+	pm, ok := pageStateOf(app).pendingModes[a.ID]
 	if !ok {
 		return a
 	}
@@ -419,7 +408,7 @@ func withPending(a client.Agent) client.Agent {
 	same := cur == pm.mode && a.ModeUntil.IsZero() == pm.until.IsZero() &&
 		(pm.until.IsZero() || a.ModeUntil.Sub(pm.until).Abs() < time.Minute)
 	if same || time.Since(pm.at) > 20*time.Second {
-		delete(pendingModes, a.ID)
+		delete(pageStateOf(app).pendingModes, a.ID)
 		return a
 	}
 	a.Mode, a.ModeUntil = pm.mode, pm.until
@@ -431,7 +420,7 @@ func setMode(p *nui.Page, id, mode string, minutes int) {
 	if minutes > 0 {
 		pm.until = pm.at.Add(time.Duration(minutes) * time.Minute)
 	}
-	pendingModes[id] = pm
+	pageStateOf(p.App).pendingModes[id] = pm
 	p.App.Do(func(ctx context.Context, s client.Source) error {
 		ap, ok := s.(client.SessionAPI)
 		if !ok {
@@ -439,7 +428,7 @@ func setMode(p *nui.Page, id, mode string, minutes int) {
 		}
 		err := ap.SetMode(ctx, id, mode, minutes)
 		if err != nil {
-			p.App.Update(func() { delete(pendingModes, id) }) // the pill goes back
+			p.App.Update(func() { delete(pageStateOf(p.App).pendingModes, id) }) // the pill goes back
 		}
 		return err
 	}, func() { p.App.Reload("session:" + id) })
@@ -458,14 +447,14 @@ func modelPill(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 	if p.Phone {
 		// The name shortens to its least and no further (phoneFold
 		// makes that room).
-		ui.Row(c).MinWidth(modelRoom(c, p, d, pillLevel)).Shrink(1).Children(func() { modelSeat(c, p, st, d, w) })
+		ui.Row(c).MinWidth(modelRoom(c, p, d, pageStateOf(p.App).pillLevel)).Shrink(1).Children(func() { modelSeat(c, p, st, d, w) })
 		return
 	}
 	modelSeat(c, p, st, d, w)
 }
 
 func modelSeat(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
-	ch := nui.SeatPicker(c, p, nui.Seat{Agent: d.Agent, Own: d.Models, Busy: d.Busy}, nui.SeatOpts{Pill: true, Compact: pillLevel >= 1, Bare: pillLevel >= 4,
+	ch := nui.SeatPicker(c, p, nui.Seat{Agent: d.Agent, Own: d.Models, Busy: d.Busy}, nui.SeatOpts{Pill: true, Compact: pageStateOf(p.App).pillLevel >= 1, Bare: pageStateOf(p.App).pillLevel >= 4,
 		Disabled: !nui.Can(w, "full") || handedOff(d), ModelOpen: &st.comp.modelOpen})
 	nui.ApplySeat(p.App, d.Agent.ID, ch)
 }

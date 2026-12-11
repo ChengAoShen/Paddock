@@ -130,7 +130,7 @@ func (g *gview) placeNew() {
 	if dx*dx+dy*dy < 24*24 {
 		return
 	}
-	SetPrefs(func(p *Prefs) {
+	SetPrefs(g.p.App, func(p *Prefs) {
 		pos := p.Pos[p.GroupBy]
 		if pos == nil {
 			pos = map[string]Offset{}

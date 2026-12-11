@@ -50,7 +50,7 @@ func TestAbsolutePathNeverNoSuchPage(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	st := states["a-lead"]
+	st := pageStateOf(a).states["a-lead"]
 	for _, link := range []string{"/Users/me/project/notes.txt", "file:///tmp/paddock-none.bin", "/var/log/x.log"} {
 		st.md.OnLink(link)
 		tt.Frame()
@@ -85,7 +85,7 @@ func TestMP4PathOpensVideoViewer(t *testing.T) {
 	w := a.Workspace()
 	w.Deliverables = append(slices.Clone(w.Deliverables), client.Deliverable{ID: "d-demo", TaskID: "t-passkey", SessionID: "a-frontend",
 		Agent: "Frontend", Title: "demo.mp4", Kind: "video", Path: "out/demo.mp4", Mime: "video/mp4", Version: 1, Size: 50 << 20, Presented: true})
-	st := states["a-frontend"]
+	st := pageStateOf(a).states["a-frontend"]
 	st.md.OnLink("/Users/me/passkey/out/demo.mp4")
 	tt.Frame()
 	if got := a.Router.Path(); got != "/deliverables/d-demo" {

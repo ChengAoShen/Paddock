@@ -45,7 +45,7 @@ func netApp(t *testing.T, src client.Source, offered bool) (*nui.App, *netBacken
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
-	thisSwitch = nodeSwitch{}
+
 	b := &netBackend{nodeBackend: nodeBackend{SourceBackend: nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"}), offered: offered}}
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/devices", Sync: true})

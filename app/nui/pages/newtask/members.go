@@ -207,7 +207,7 @@ func agents(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind strin
 			}
 		}
 		ui.Spacer(c)
-		saveAs(c, f, len(f.members) == 0)
+		saveAs(p.App, c, f, len(f.members) == 0)
 	})
 	if isTeam(kind) && kind != kAdvised {
 		addAdvisor(c, p, w, f)
@@ -271,7 +271,7 @@ func stagesView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 				Members: []client.Member{fromDefaults(w, "worker", nth(w, 0))}})
 		}
 		ui.Spacer(c)
-		saveAs(c, f, len(f.stages) == 0)
+		saveAs(p.App, c, f, len(f.stages) == 0)
 	})
 }
 

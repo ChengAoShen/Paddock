@@ -16,7 +16,11 @@ import (
 // built from what it reports, so Install and Update act on it.
 
 // chosenMachine is the machine picked in each app, kept for its run.
-var chosenMachine = map[*nui.App]string{}
+type machineChoice struct{ id string }
+
+func machineChoiceOf(a *nui.App) *machineChoice {
+	return nui.StateOf[machineChoice](a, "agents.machine", nil)
+}
 
 // machines are the workspace's machines that run agents: the Hub and its
 // nodes, not the phones and computers paired to look at them.
@@ -33,7 +37,7 @@ func machines(w *client.Workspace) []client.Device {
 // shownMachine is the machine whose programs show: the one picked while it
 // is online, else this machine when it runs agents, else the Hub.
 func shownMachine(app *nui.App, ms []client.Device) (client.Device, bool) {
-	if i := slices.IndexFunc(ms, func(d client.Device) bool { return d.ID == chosenMachine[app] && d.Online }); i >= 0 {
+	if i := slices.IndexFunc(ms, func(d client.Device) bool { return d.ID == machineChoiceOf(app).id && d.Online }); i >= 0 {
 		return ms[i], true
 	}
 	for _, ok := range []func(client.Device) bool{
@@ -183,7 +187,7 @@ func machinePicker(c *ui.Context, app *nui.App, ms []client.Device, cur client.D
 		})
 	})
 	if chosen != cur.ID {
-		chosenMachine[app] = chosen
+		machineChoiceOf(app).id = chosen
 		sel.Trigger.SetChanged()
 	}
 }

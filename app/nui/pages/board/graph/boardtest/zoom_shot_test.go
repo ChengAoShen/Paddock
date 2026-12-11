@@ -42,8 +42,8 @@ func steps(tt *ui.Tester, n int) {
 }
 
 // zoomTo pinches the graph, at its middle, to the zoom k.
-func zoomTo(tt *ui.Tester, k float32) {
-	d := graph.Debug()
+func zoomTo(a *nui.App, tt *ui.Tester, k float32) {
+	d := graph.Debug(a)
 	tt.Pinch(d.Root.X+d.Root.W/2, d.Root.Y+d.Root.H/2, k/d.K)
 	steps(tt, 4)
 }
@@ -69,10 +69,10 @@ func TestGraphZoomShots(t *testing.T) {
 		t.Skip("NUI_SHOTS not set")
 	}
 	for _, sz := range [][2]int{{1440, 900}, {1000, 760}} {
-		tt, _ := board(t, sz[0], sz[1], "zh", "/board")
-		shot(t, tt, fmt.Sprintf("zoom-%d-fit-%.0f", sz[0], graph.Debug().K*100))
+		tt, a := board(t, sz[0], sz[1], "zh", "/board")
+		shot(t, tt, fmt.Sprintf("zoom-%d-fit-%.0f", sz[0], graph.Debug(a).K*100))
 		for _, k := range []float32{0.4, 0.5, 0.55, 0.6, 0.7, 1} {
-			zoomTo(tt, k)
+			zoomTo(a, tt, k)
 			shot(t, tt, fmt.Sprintf("zoom-%d-%03.0f", sz[0], k*100))
 		}
 	}

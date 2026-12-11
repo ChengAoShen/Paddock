@@ -56,7 +56,6 @@ type preset struct {
 }
 
 // presets are the templates saved.
-var presets []preset
 
 type workflow struct {
 	ID, Kind, Name, Desc string // Name and Desc in English
@@ -84,10 +83,10 @@ var builtins = []workflow{
 	{ID: kAuto, Kind: kAuto, Group: gAuto, Name: "Automatic rule", Desc: "Starts work by itself: at a time, on an event, or when an agent finishes"},
 }
 
-func allWorkflows() []workflow {
+func allWorkflows(a *nui.App) []workflow {
 	out := append([]workflow{}, builtins...)
-	for i := range presets {
-		p := &presets[i]
+	for i := range pageStateOf(a).presets {
+		p := &pageStateOf(a).presets[i]
 		if !isTeam(p.Shape) && p.Shape != kPipeline {
 			continue // a review loop, schedule… saved before they went
 		}
@@ -113,6 +112,7 @@ type image struct {
 
 // form is the page's state (newtask.tsx's useStates).
 type form struct {
+	app    *nui.App
 	inited bool
 
 	title, prompt string
@@ -143,7 +143,7 @@ func newForm() form {
 func trim(s string) string { return strings.TrimSpace(s) }
 
 func (f *form) workflow() workflow {
-	for _, x := range allWorkflows() {
+	for _, x := range allWorkflows(f.app) {
 		if x.ID == f.wfID {
 			return x
 		}

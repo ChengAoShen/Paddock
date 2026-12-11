@@ -97,7 +97,7 @@ func toolbar(c *ui.Context, p *nui.Page, w *client.Workspace, f nui.BoardFilters
 		avail = winW - nui.NavW - nui.AsideW - 70
 	}
 	defs := filterDefs(w)
-	lv := chooseFold(c, defs, f, viewName, drawerBtn, newHere(w, viewName), avail)
+	lv := chooseFold(p.App, c, defs, f, viewName, drawerBtn, newHere(w, viewName), avail)
 	bar.Children(func() {
 		if newHere(w, viewName) {
 			// the Graph's "＋ New" menu (graph/newmenu.go), at the bar's left
@@ -116,13 +116,13 @@ func toolbar(c *ui.Context, p *nui.Page, w *client.Workspace, f nui.BoardFilters
 			sep(c)
 		}
 		if lv < foldSort {
-			sortDropdown(c, lv)
+			sortDropdown(p.App, c, lv)
 		}
 		if lv >= foldFilters {
 			moreMenu(c, p, f, defs, lv >= foldSort)
 		}
 		if viewName == "graph" {
-			layoutMenu(c)
+			layoutMenu(p.App, c)
 		}
 		ui.Spacer(c).MinWidth(0)
 		if !newHere(w, viewName) {
@@ -138,20 +138,20 @@ func toolbar(c *ui.Context, p *nui.Page, w *client.Workspace, f nui.BoardFilters
 				}
 			})
 			if b.Clicked() {
-				st.drawer = true
+				pageStateOf(p.App).st.drawer = true
 			}
 		}
 	})
 }
 
 // chooseFold measures the bar at each fold and takes the first that fits.
-func chooseFold(c *ui.Context, defs []filterDef, f nui.BoardFilters, viewName string, drawerBtn, newBtn bool, avail float32) fold {
+func chooseFold(a *nui.App, c *ui.Context, defs []filterDef, f nui.BoardFilters, viewName string, drawerBtn, newBtn bool, avail float32) fold {
 	tw := func(s string, size float32, weight int) float32 {
 		x, _ := c.MeasureText(0, ui.Span{Text: s, Size: size, Weight: weight})
 		return x
 	}
 	dd := func(s string) float32 { return tw(s, nui.FS, 400) + 12 + 6 + 12 + 8 + 2 }
-	sortLabel := graph.SortWords[curSort()]
+	sortLabel := graph.SortWords[curSort(a)]
 	width := func(lv fold) float32 {
 		var n int
 		var sum float32
@@ -196,7 +196,7 @@ func chooseFold(c *ui.Context, defs []filterDef, f nui.BoardFilters, viewName st
 		case lv >= foldSortIcon:
 			item(12 + 13 + 6 + 12 + 10 + 2)
 		case lv >= foldSortShort:
-			item(13 + 6 + dd(nui.T(sortShort[curSort()])))
+			item(13 + 6 + dd(nui.T(sortShort[curSort(a)])))
 		default:
 			item(min(240, 13+6+dd(nui.T(sortLabel))))
 		}
@@ -311,7 +311,7 @@ func clearBtn(c *ui.Context, p *nui.Page) {
 var sortShort = map[graph.SortMode]string{graph.SortAttention: "Attention", graph.SortRecent: "Recent", graph.SortName: "Name",
 	graph.SortCost: "Cost", graph.SortCreated: "Created"}
 
-func curSort() graph.SortMode { return graph.CurrentPrefs().Sort }
+func curSort(a *nui.App) graph.SortMode { return graph.CurrentPrefs(a).Sort }
 
 func sortOptions() []nui.Option {
 	var opts []nui.Option
@@ -323,29 +323,29 @@ func sortOptions() []nui.Option {
 
 // sortChoice is the sort's dropdown, choosing the graph's (and so the
 // board's) sort.
-func sortChoice(c *ui.Context, o nui.DropdownOpts) ui.Element {
-	v := string(curSort())
+func sortChoice(a *nui.App, c *ui.Context, o nui.DropdownOpts) ui.Element {
+	v := string(curSort(a))
 	d := nui.Dropdown(c.Key("sort"), &v, sortOptions(), o)
 	if d.Changed() {
-		graph.SetPrefs(func(p *graph.Prefs) { p.Sort = graph.SortMode(v) })
+		graph.SetPrefs(a, func(p *graph.Prefs) { p.Sort = graph.SortMode(v) })
 	}
 	return d
 }
 
-func sortDropdown(c *ui.Context, lv fold) {
+func sortDropdown(a *nui.App, c *ui.Context, lv fold) {
 	// Past the short word the sort keeps it, and truncates where the bar
 	// is short of room (the bar's measure runs wide: an icon alone was
 	// chosen with room to spare); its whole name is its tooltip.
 	o := nui.DropdownOpts{Icon: "unfold_more", Label: ""}
 	if lv >= foldSortShort {
-		o.Text = nui.T(sortShort[curSort()])
+		o.Text = nui.T(sortShort[curSort(a)])
 	}
 	// Counted at its icon, it shows its icon: the short word cut to
 	// "Attent…" read as a fault (English, 1440 wide).
 	if lv >= foldSortIcon {
 		o.IconOnly = true
 	}
-	sortChoice(c, o).Tooltip(nui.T("Sort") + " · " + nui.T(graph.SortWords[curSort()])).Label(nui.T("Sort")).MinWidth(0).Shrink(1)
+	sortChoice(a, c, o).Tooltip(nui.T("Sort") + " · " + nui.T(graph.SortWords[curSort(a)])).Label(nui.T("Sort")).MinWidth(0).Shrink(1)
 }
 
 // moreMenu is the ⋯ of a narrow bar: the filters, and the sort when that
@@ -372,9 +372,9 @@ func moreMenu(c *ui.Context, p *nui.Page, f nui.BoardFilters, defs []filterDef, 
 		}
 	})
 	if b.Clicked() {
-		st.more = !st.more
+		pageStateOf(p.App).st.more = !pageStateOf(p.App).st.more
 	}
-	ui.PopoverBase(c, b, &st.more, func(panel ui.Element) {
+	ui.PopoverBase(c, b, &pageStateOf(p.App).st.more, func(panel ui.Element) {
 		nui.Glass(c, panel.Margin(8, 0, 0, 0).Padding(16).Gap(8).Radius(nui.RTile)).Background(k.SheetBG.Alpha(.97))
 		grid := func(label string, ctl func()) {
 			ui.Row(c.Key(label)).Gap(16).Children(func() {
@@ -396,7 +396,7 @@ func moreMenu(c *ui.Context, p *nui.Page, f nui.BoardFilters, defs []filterDef, 
 		}
 		if withSort {
 			grid(nui.T("Sort"), func() {
-				sortChoice(c, nui.DropdownOpts{Icon: "unfold_more"})
+				sortChoice(p.App, c, nui.DropdownOpts{Icon: "unfold_more"})
 			})
 		}
 	})
@@ -421,8 +421,6 @@ func newTeam(c *ui.Context, p *nui.Page, f nui.BoardFilters, iconOnly bool) {
 
 // ── The graph's layout menu ─────────────────────────────────
 
-var layoutOpen bool
-
 func opts[T ~string](list []T, words map[T]string) []nui.Option {
 	var o []nui.Option
 	for _, v := range list {
@@ -433,21 +431,21 @@ func opts[T ~string](list []T, words map[T]string) []nui.Option {
 
 // layoutMenu is the graph's layout, in a glass popover: grouping,
 // folding, spacing, direction, and lay out again (canvas.tsx LayoutMenu).
-func layoutMenu(c *ui.Context) {
+func layoutMenu(a *nui.App, c *ui.Context) {
 	k := nui.Tok(c)
 	b := nui.Frost(c, ui.ButtonBase(c).Size(32, 32).Radius(nui.RBtn).Center().Shrink(0)).Label(nui.T("Layout")).Tooltip(nui.T("Layout"))
 	b.TextColor(k.Text)
-	if layoutOpen {
+	if pageStateOf(a).layoutOpen {
 		b.BorderColor(k.AccentLine)
 	} else if b.Hovered() {
 		b.Shadow(0, 0, 0, 3, k.AccentGlow)
 	}
 	b.Children(func() { nui.Icon(c, "square.grid.2x2", 15) })
 	if b.Clicked() {
-		layoutOpen = !layoutOpen
+		pageStateOf(a).layoutOpen = !pageStateOf(a).layoutOpen
 	}
-	pr := graph.CurrentPrefs()
-	ui.PopoverBase(c, b, &layoutOpen, func(panel ui.Element) {
+	pr := graph.CurrentPrefs(a)
+	ui.PopoverBase(c, b, &pageStateOf(a).layoutOpen, func(panel ui.Element) {
 		panel.AttachTo(b, ui.AnchorBottomRight, ui.AnchorTopRight)
 		nui.Glass(c, panel.Margin(8, 0, 0, 0).Padding(16).Radius(nui.RTile)).Background(k.SheetBG.Alpha(.97))
 		ui.Grid(c).Columns(2).GapX(16).GapY(8).AlignItems(ui.Center).Children(func() {
@@ -455,28 +453,28 @@ func layoutMenu(c *ui.Context) {
 			label(nui.T("Group"))
 			group := string(pr.GroupBy)
 			if nui.Dropdown(c.Key("group"), &group, opts(graph.GroupBys, graph.GroupWords), nui.DropdownOpts{}).Changed() {
-				graph.SetPrefs(func(p *graph.Prefs) { p.GroupBy = graph.GroupBy(group) })
+				graph.SetPrefs(a, func(p *graph.Prefs) { p.GroupBy = graph.GroupBy(group) })
 			}
 			label(nui.T("Folding"))
 			base := string(pr.Base)
 			if nui.Dropdown(c.Key("fold"), &base, opts([]graph.FoldBase{"open", "closed", "auto"}, graph.FoldWords), nui.DropdownOpts{}).Changed() {
-				graph.QuickFold(graph.FoldBase(base))
+				graph.QuickFold(a, graph.FoldBase(base))
 			}
 			label(nui.T("Spacing"))
 			spacing := string(pr.Spacing)
 			if nui.Seg(c.Key("spacing"), &spacing, nui.Opts("compact", nui.T("Compact"), "spacious", nui.T("Spacious"))).Changed() {
-				graph.SetPrefs(func(p *graph.Prefs) { p.Spacing = graph.Spacing(spacing) })
+				graph.SetPrefs(a, func(p *graph.Prefs) { p.Spacing = graph.Spacing(spacing) })
 			}
 			label(nui.T("Direction"))
 			dir := string(pr.Dir)
 			if nui.Seg(c.Key("dir"), &dir, nui.Opts("lr", nui.T("Left to right"), "tb", nui.T("Top down"))).Changed() {
-				graph.SetPrefs(func(p *graph.Prefs) { p.Dir = graph.Dir(dir) })
+				graph.SetPrefs(a, func(p *graph.Prefs) { p.Dir = graph.Dir(dir) })
 			}
 			ui.Box(c)
 			if nui.Btn(c, nui.T("Tidy up"), "", nui.BtnDefault, nui.BtnMd).Tooltip(nui.T("Lay out again, forgetting dragged positions")).
 				AlignSelf(ui.Start).Clicked() {
-				graph.Tidy()
-				layoutOpen = false
+				graph.Tidy(a)
+				pageStateOf(a).layoutOpen = false
 			}
 		})
 	})

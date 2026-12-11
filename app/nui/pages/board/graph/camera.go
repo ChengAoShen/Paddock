@@ -208,7 +208,7 @@ func (g *gview) input() {
 		// the window's: a click on a card leaves the focus nowhere
 		c.OnWindowShortcut(0, ui.KeyEscape, func() {
 			s.selected, s.sheet, s.cardAt = "", "", ""
-			SetSearch("", 0)
+			SetSearch(g.p.App, "", 0)
 		})
 	}
 	if s.selected != "" && s.renaming == "" && !c.FocusTakesText() {

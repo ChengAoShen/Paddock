@@ -45,7 +45,7 @@ func joinedApp(t *testing.T, src client.Source, start string) (*nui.App, *ui.Tes
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
-	resetAdd()
+
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
@@ -60,7 +60,7 @@ func joinedApp(t *testing.T, src client.Source, start string) (*nui.App, *ui.Tes
 // subscriptions as the Hub's and adds a key to them.
 func TestJoinedFull(t *testing.T) {
 	src := &joinedSample{Mock: client.NewMock(false), perm: "full"}
-	_, tt := joinedApp(t, src, "/quotas")
+	a, tt := joinedApp(t, src, "/quotas")
 	if !tt.HasText("Mini's pool, shared by every machine") || !tt.HasText("Add subscription") {
 		t.Fatalf("%q", tt.Texts())
 	}
@@ -75,19 +75,19 @@ func TestJoinedFull(t *testing.T) {
 	if !tt.HasText("Add a subscription or API key") {
 		t.Fatalf("no sheet: %q", tt.Texts())
 	}
-	addForm.vendor = "deepseek"
-	addForm.key = "sk-test-123"
-	presetsLoaded(t, tt)
+	pageStateOf(a).addForm.vendor = "deepseek"
+	pageStateOf(a).addForm.key = "sk-test-123"
+	presetsLoaded(a, t, tt)
 	if err := tt.Click("Add"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}
 	// The key is sent on a goroutine; the form is cleared in the frame
 	// that applies its answer.
-	frameUntil(t, tt, func() bool { return addForm.key == "" })
+	frameUntil(t, tt, func() bool { return pageStateOf(a).addForm.key == "" })
 	if len(src.added) != 1 || src.added[0] != "deepseek" {
 		t.Fatalf("added %v", src.added)
 	}
-	if addForm.key != "" {
+	if pageStateOf(a).addForm.key != "" {
 		t.Fatal("the key stays in the app once sent")
 	}
 }
@@ -95,10 +95,10 @@ func TestJoinedFull(t *testing.T) {
 // An older Hub refuses: the sheet says to update it, not the Hub's words.
 func TestJoinedOldHub(t *testing.T) {
 	src := &joinedSample{Mock: client.NewMock(false), perm: "full", old: true}
-	_, tt := joinedApp(t, src, "/quotas?add=1")
-	addForm.vendor = "deepseek"
-	addForm.key = "sk-test-123"
-	presetsLoaded(t, tt)
+	a, tt := joinedApp(t, src, "/quotas?add=1")
+	pageStateOf(a).addForm.vendor = "deepseek"
+	pageStateOf(a).addForm.key = "sk-test-123"
+	presetsLoaded(a, t, tt)
 	if err := tt.Click("Add"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}

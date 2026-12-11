@@ -88,15 +88,15 @@ func TestSVGDecodedInlineAndThumb(t *testing.T) {
 // A conversation's state not shown for a while lets go of what it caches
 // for drawing (Markdown views, older messages) and keeps the draft.
 func TestIdleStateTrimmed(t *testing.T) {
-	states = map[string]*state{}
-	t.Cleanup(func() { states = map[string]*state{} })
-	st := stateOf("a")
+
+	a := &nui.App{}
+	st := stateOf(a, "a")
 	st.comp.text = "draft"
 	st.earlier = make([]client.Item, 100)
 	st.mdTok = &nui.Tokens{}
 	st.usedAt = time.Now().Add(-stateIdle - time.Minute)
-	statesTrimmed = time.Time{}
-	stateOf("b")
+	pageStateOf(a).statesTrimmed = time.Time{}
+	stateOf(a, "b")
 	if st.earlier != nil || st.mdTok != nil {
 		t.Error("an idle state kept its drawing caches")
 	}

@@ -144,6 +144,7 @@ type dragState struct {
 }
 
 type state struct {
+	owner            *graphState
 	epoch            int64
 	v                viewT
 	W, H             float32
@@ -235,9 +236,8 @@ func newState() state {
 }
 
 // grab hands tests the graph's state.
-var grab func(*state)
 
-var last *state // the graph shown last (Debug)
+// the graph shown last (Debug)
 
 // DebugInfo is what the graph showed in its last frame, for tests of the
 // pages around it.
@@ -254,12 +254,12 @@ type DebugInfo struct {
 }
 
 // Debug reports what the graph showed in its last frame (main thread).
-func Debug() DebugInfo {
-	if last == nil || last.L == nil {
+func Debug(a *nui.App) DebugInfo {
+	if pageStateOf(a).last == nil || pageStateOf(a).last.L == nil {
 		return DebugInfo{}
 	}
-	return DebugInfo{Nodes: last.L.Nodes, Built: last.built, Heads: last.heads, Root: last.rootB, K: last.v.k, Home: last.L.Home,
-		TX: last.v.tx, TY: last.v.ty, Pop: last.popB}
+	return DebugInfo{Nodes: pageStateOf(a).last.L.Nodes, Built: pageStateOf(a).last.built, Heads: pageStateOf(a).last.heads, Root: pageStateOf(a).last.rootB, K: pageStateOf(a).last.v.k, Home: pageStateOf(a).last.L.Home,
+		TX: pageStateOf(a).last.v.tx, TY: pageStateOf(a).last.v.ty, Pop: pageStateOf(a).last.popB}
 }
 
 func (s *state) markUser(string) { s.userView = true }
@@ -287,19 +287,21 @@ func canvas(c *ui.Context, p *nui.Page, agents []client.Agent, outerW float32) {
 	w := p.Workspace()
 	root := ui.Box(c).Grow(1).MinHeight(0).MinWidth(0).Clip().Label(nui.T("Agent graph"))
 	s := ui.Local(root, "graph", newState)
-	if s.epoch != epoch {
+	page := pageStateOf(p.App)
+	if s.epoch != epoch || (s.owner != nil && s.owner != page) {
 		// A state this process didn't make (mygo dev brings a view's state
 		// back across restarts): start afresh, as on opening.
 		*s = newState()
 	}
+	s.owner = page
 	if w == nil {
 		root.Children(func() { nui.Loading(c) })
 		return
 	}
-	if grab != nil {
-		grab(s)
+	if pageStateOf(p.App).grab != nil {
+		pageStateOf(p.App).grab(s)
 	}
-	last = s
+	pageStateOf(p.App).last = s
 	now := c.Now()
 	// Opening counts from the first frame the person can see with the
 	// graph in place (a window opened in the background shows later):
@@ -411,7 +413,7 @@ func q100(v float32) float32 { return float32(math.Round(float64(v)/100) * 100) 
 // layout lays the graph out again when what it shows changed.
 func (g *gview) layout(agents []client.Agent) {
 	s, w := g.s, g.w
-	pr := CurrentPrefs()
+	pr := CurrentPrefs(g.p.App)
 	keep, keepSig := hashIDs(w, agents)
 	for _, pa := range client.PlannedAgents(w) {
 		if keep[pa.ParentID] { // a team the filters keep has its planned teammates
@@ -463,7 +465,7 @@ func (g *gview) layout(agents []client.Agent) {
 	if s.peek != "" && s.peek != s.selected {
 		s.peek = ""
 	}
-	sig := layoutSig{w: w, prefs: prefsVersion(), order: s.orderVer, vw: q100(lw), vh: q100(s.H), keep: keepSig, lang: nui.Lang(), peek: s.peek}
+	sig := layoutSig{w: w, prefs: prefsVersion(g.p.App), order: s.orderVer, vw: q100(lw), vh: q100(s.H), keep: keepSig, lang: nui.Lang(), peek: s.peek}
 	if s.drag.moved && !s.drag.panning {
 		sig.dragID, sig.dragX, sig.dragY = s.drag.id, s.drag.dx, s.drag.dy
 	}
@@ -714,7 +716,7 @@ func (g *gview) timers() {
 		g.apply()
 	}
 	// Search: reveal the asked-for match.
-	if q, i, ver := searchNow(); ver != s.searchVer && s.placed && s.L != nil {
+	if q, i, ver := searchNow(g.p.App); ver != s.searchVer && s.placed && s.L != nil {
 		s.searchVer = ver
 		g.hits = hits(g.w, q)
 		if len(g.hits) > 0 {
@@ -747,7 +749,7 @@ func (g *gview) nearestCenter() string {
 }
 
 func (g *gview) regionKey(a *client.Agent) string {
-	switch CurrentPrefs().GroupBy {
+	switch CurrentPrefs(g.p.App).GroupBy {
 	case ByDevice:
 		if a.Device != "" {
 			return "d:" + a.Device
@@ -772,7 +774,7 @@ func (g *gview) reveal(h hitRef) {
 	s := g.s
 	if h.group != "" {
 		gk := h.group
-		if gk[:2] == "p:" && CurrentPrefs().GroupBy != ByProject {
+		if gk[:2] == "p:" && CurrentPrefs(g.p.App).GroupBy != ByProject {
 			return
 		}
 		fold := map[string]bool{"g:" + gk: true}
@@ -784,7 +786,7 @@ func (g *gview) reveal(h hitRef) {
 				}
 			}
 		}
-		SetPrefs(func(p *Prefs) {
+		SetPrefs(g.p.App, func(p *Prefs) {
 			for k, v := range fold {
 				p.Fold[k] = v
 			}
@@ -814,7 +816,7 @@ func (g *gview) reveal(h hitRef) {
 	}
 	// the region key reads the prefs: worked out before SetPrefs holds them
 	rk := g.regionKey(a)
-	SetPrefs(func(p *Prefs) {
+	SetPrefs(g.p.App, func(p *Prefs) {
 		p.Fold["g:"+rk] = true
 		p.Fold["g:t:"+a.TaskID] = true
 	})

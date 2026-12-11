@@ -56,10 +56,6 @@ type newMenu struct {
 
 // newAsk is the toolbar's "＋ New" asking the Graph to open the menu
 // under it (the toolbar is the board's: board/toolbar.go).
-var newAsk struct {
-	on bool
-	r  ui.Rect
-}
 
 // NewButton is the Graph toolbar's "＋ New", at its left, in the accent
 // colour: the bar's one New button. iconOnly where the toolbar is narrow. A
@@ -74,10 +70,10 @@ func NewButton(c *ui.Context, p *nui.Page, iconOnly bool) ui.Element {
 	}
 	b.Label(label).Tooltip(label + " (N)").Shrink(0)
 	if b.Clicked() {
-		if s := last; s != nil && (s.nm.open || c.Now().Sub(s.nm.closed) < 400*time.Millisecond) {
+		if s := pageStateOf(p.App).last; s != nil && (s.nm.open || c.Now().Sub(s.nm.closed) < 400*time.Millisecond) {
 			s.nm.open = false
 		} else {
-			newAsk.on, newAsk.r = true, b.Bounds()
+			pageStateOf(p.App).newAsk.on, pageStateOf(p.App).newAsk.r = true, b.Bounds()
 			c.Invalidate()
 		}
 	}
@@ -263,7 +259,7 @@ func (g *gview) projectAt(at newWhere) string {
 		}
 	}
 	s := g.s
-	if s.L == nil || CurrentPrefs().GroupBy != ByProject {
+	if s.L == nil || CurrentPrefs(g.p.App).GroupBy != ByProject {
 		return ""
 	}
 	wx, wy := (at.sx-s.v.tx)/s.v.k, (at.sy-s.v.ty)/s.v.k
@@ -278,9 +274,9 @@ func (g *gview) projectAt(at newWhere) string {
 // newMenuView draws the menu while it is open.
 func (g *gview) newMenuView() {
 	c, s := g.c, g.s
-	if newAsk.on {
-		newAsk.on = false
-		g.openNewFromToolbar(newAsk.r)
+	if pageStateOf(g.p.App).newAsk.on {
+		pageStateOf(g.p.App).newAsk.on = false
+		g.openNewFromToolbar(pageStateOf(g.p.App).newAsk.r)
 	}
 	nm := &s.nm
 	if !nm.open || s.fp.IsOpen() {
@@ -586,7 +582,7 @@ func (g *gview) spot(at newWhere) (d client.Draft, prog string, wx, wy float32, 
 			}
 		}
 	}
-	if d.Parent == "" && CurrentPrefs().GroupBy == ByProject {
+	if d.Parent == "" && CurrentPrefs(g.p.App).GroupBy == ByProject {
 		for _, gr := range s.L.Groups {
 			if gr.Level == "region" && inside(gr) && strings.HasPrefix(gr.Key, "p:") {
 				d.Dir = g.projectPath(strings.TrimPrefix(baseKey(gr.Key), "p:"))

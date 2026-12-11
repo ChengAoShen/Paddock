@@ -18,6 +18,6 @@ func autoRule(p *nui.Page, w *client.Workspace, f *form) {
 	if t := f.team(); isTeam(t) && t != kAdvised && len(f.members) > 0 {
 		r.Where.Shape, r.Where.Members = backendKind[t], append([]client.Member(nil), f.members...)
 	}
-	rules.Edit(r)
+	rules.Edit(p.App, r)
 	p.App.Go("/rules")
 }

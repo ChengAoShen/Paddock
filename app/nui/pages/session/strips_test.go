@@ -50,7 +50,7 @@ func TestNotSentRetry(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if tries != 2 || tt.HasText("Not sent") || states["a-backend"].comp.sent != nil {
+	if tries != 2 || tt.HasText("Not sent") || pageStateOf(a).states["a-backend"].comp.sent != nil {
 		t.Fatalf("after Retry: %d tries, %q", tries, tt.Texts())
 	}
 }

@@ -21,7 +21,7 @@ func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	if !ok || len(levels) == 0 {
 		return
 	}
-	if p.Phone && pillFold >= 1 {
+	if p.Phone && pageStateOf(p.App).pillFold >= 1 {
 		return // in the "…" menu (optionsPill)
 	}
 	// The level in force: what the agent reports, else what the session
@@ -36,7 +36,7 @@ func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 		label = nui.T("Auto") // none chosen and the agent does not tell its own: short, the tooltip says more
 	}
 	tip := nui.T("Reasoning effort")
-	if pillNarrow {
+	if pageStateOf(p.App).pillNarrow {
 		tip = nui.T("Effort: {0}", label) // only the icon shows: the tooltip names the level
 	}
 	if !known {
@@ -46,13 +46,13 @@ func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	if note != "" {
 		tip += " · " + note
 	}
-	b := pill(c, nui.T("Effort: {0}", label), false).Disabled(!may).Tooltip(tip)
+	b := pill(p.App, c, nui.T("Effort: {0}", label), false).Disabled(!may).Tooltip(tip)
 	if p.Phone {
-		pillAt(b, d.Agent.ID, "effort")
+		pillAt(p.App, b, d.Agent.ID, "effort")
 	}
 	b.Children(func() {
 		nui.Icon(c, "psychology", 13)
-		if !pillNarrow { // narrow, the icon: the row has the model to fit
+		if !pageStateOf(p.App).pillNarrow { // narrow, the icon: the row has the model to fit
 			ui.Text(c, label).FontSize(nui.FSSm).SingleLine().Shrink(1)
 		}
 		nui.Icon(c, "chevron.down", 12)
@@ -102,15 +102,15 @@ func effortMenu(p *nui.Page, d *client.SessionDetail) (func(m *ui.Menu), string,
 func optionsPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	opts := client.OtherOptions(d.Options)
 	var folded []func(m *ui.Menu)
-	if p.Phone && pillFold >= 2 {
-		a := withPending(d.Agent)
+	if p.Phone && pageStateOf(p.App).pillFold >= 2 {
+		a := withPending(p.App, d.Agent)
 		_, label, _ := modeLook(a)
 		build := modeMenu(p, a)
 		folded = append(folded, func(m *ui.Menu) {
 			m.Submenu(nui.T("Permission mode"), build).Trailing(label)
 		})
 	}
-	if p.Phone && pillFold >= 1 {
+	if p.Phone && pageStateOf(p.App).pillFold >= 1 {
 		if build, label, ok := effortMenu(p, d); ok {
 			folded = append(folded, func(m *ui.Menu) {
 				m.Submenu(nui.T("Reasoning effort"), build).Trailing(label)
@@ -151,7 +151,7 @@ func optionsPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) 
 			}).Trailing(nui.AgentChoice(o.Value, o.Label()))
 		}
 	}
-	if pillPhone {
+	if pageStateOf(p.App).pillPhone {
 		// 44 square to touch, the 28 circle to see.
 		b.Size(44, 44).Border(0, k.Hairline).Margin(-8, -4).Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Stroke(ui.Rect{X: r.X + (r.W-28)/2 + .5, Y: r.Y + (r.H-28)/2 + .5, W: 27, H: 27}, k.Hairline, 14, 1)
@@ -160,7 +160,7 @@ func optionsPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) 
 	b.Children(func() {
 		nui.Icon(c, "more", 14)
 		if may {
-			pillMenu(c, b, "options:"+d.Agent.ID, menu) // one menu a column
+			pillMenu(p.App, c, b, "options:"+d.Agent.ID, menu) // one menu a column
 		}
 	})
 }

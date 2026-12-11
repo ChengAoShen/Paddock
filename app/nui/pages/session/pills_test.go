@@ -64,7 +64,7 @@ func TestComposerPillsWhole(t *testing.T) {
 				frames(tt, 3)
 				ids := append([]string{"a-lead"}, s.open...)
 				for _, id := range ids {
-					if pillsCut[id] {
+					if pageStateOf(a).pillsCut[id] {
 						t.Errorf("%s's pills cut, composer fields %v", id, composerWidth(t, tt, nui.T("Send a message")))
 					}
 				}
@@ -95,7 +95,7 @@ func TestComposerPillsSweep(t *testing.T) {
 			check := func(ids ...string) {
 				t.Helper()
 				for _, id := range ids {
-					if pillsCut[id] {
+					if pageStateOf(a).pillsCut[id] {
 						t.Errorf("%s's pills cut, composer fields %v", id, composerWidth(t, tt, nui.T("Send a message")))
 					}
 				}

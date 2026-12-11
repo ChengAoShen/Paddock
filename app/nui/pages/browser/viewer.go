@@ -22,7 +22,7 @@ import (
 // permission.
 
 // framePause is the wait between two pictures: three a second.
-var framePause = 320 * time.Millisecond
+const framePause = 320 * time.Millisecond
 
 // viewer is a tab open in the viewer.
 type viewer struct {

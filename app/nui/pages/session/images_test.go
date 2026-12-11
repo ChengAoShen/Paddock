@@ -97,7 +97,7 @@ func TestImageGallery(t *testing.T) {
 		t.Fatal("individual calls visible in the folded group")
 	}
 	click("Image")
-	st := states["a-frontend"]
+	st := pageStateOf(a).states["a-frontend"]
 	if len(st.zoomRefs) != 7 {
 		t.Fatalf("dialog includes %d images, want 7", len(st.zoomRefs))
 	}
@@ -173,11 +173,11 @@ func TestImageConversationShots(t *testing.T) {
 				tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, -250)
 			}
 			frames(tt, 2)
-			if states["a-frontend"].imageView.scale == 0 {
+			if pageStateOf(a).states["a-frontend"].imageView.scale == 0 {
 				t.Fatal("zoom gesture did not reach the viewer")
 			}
 			nuitest.SavePNG(t, filepath.Join(dir, "image-viewer-zoomed-"+v.name+".png"), tt.Image())
-			st := states["a-frontend"]
+			st := pageStateOf(a).states["a-frontend"]
 			x, y := r.X+r.W/2, r.Y+r.H/2
 			before := st.imageView.x
 			tt.Press(x, y)

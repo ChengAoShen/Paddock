@@ -92,10 +92,10 @@ func phoneBoardTester(t *testing.T, source client.Source, team client.Task) *ui.
 	for range 6 {
 		tt.Frame()
 	}
-	if !st.open[team.ID] { // the cards' state outlives a test
+	if !pageStateOf(app).st.open[team.ID] {
 		tap(t, tt, team.Title)
 	}
-	t.Cleanup(func() { delete(st.open, team.ID) })
+	t.Cleanup(func() { delete(pageStateOf(app).st.open, team.ID) })
 	return tt
 }
 

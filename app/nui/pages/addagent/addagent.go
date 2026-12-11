@@ -29,29 +29,27 @@ type sheet struct {
 	err   string
 }
 
-var cur sheet
-
 // Open opens the sheet for the conversation session, with the agent
 // program of that conversation (or the first installed one) chosen.
-func Open(w *client.Workspace, session string) {
+func Open(app *nui.App, w *client.Workspace, session string) {
 	prog := ""
 	if a, ok := agentOf(w, session); ok {
 		prog = a.Program
 	}
-	cur = sheet{open: true, from: session, m: newtask.DefaultMember(w, prog)}
+	pageStateOf(app).cur = sheet{open: true, from: session, m: newtask.DefaultMember(w, prog)}
 	// Under the agent it was opened on, where one can be (else the lead).
 	lead, _ := leadOf(w, session)
-	cur.under = lead.ID
+	pageStateOf(app).cur.under = lead.ID
 	for _, a := range parents(w, session) {
 		if a.ID == session {
-			cur.under = session
+			pageStateOf(app).cur.under = session
 		}
 	}
 }
 
 func init() {
 	nui.AddAgentUnder = func(a *nui.App, id string) {
-		Open(a.Workspace(), id)
+		Open(a, a.Workspace(), id)
 		// The session page and the board draw the sheet.
 		if path := a.Router.Path(); !strings.HasPrefix(path, "/session/") && !strings.HasPrefix(path, "/board") {
 			a.Go("/session/" + id)
@@ -76,7 +74,7 @@ func parents(w *client.Workspace, session string) []client.Agent {
 }
 
 // Shown tells whether the sheet is open.
-func Shown() bool { return cur.open }
+func Shown(a *nui.App) bool { return pageStateOf(a).cur.open }
 
 func agentOf(w *client.Workspace, id string) (client.Agent, bool) {
 	if w != nil {
@@ -111,10 +109,10 @@ func leadOf(w *client.Workspace, id string) (lead client.Agent, self bool) {
 // View draws the sheet while it is open: a sheet over the window, and on a
 // phone one the width of the screen from the bottom, its rows 44 high.
 func View(c *ui.Context, p *nui.Page, w *client.Workspace) {
-	if !cur.open {
+	if !pageStateOf(p.App).cur.open {
 		return
 	}
-	s := &cur
+	s := &pageStateOf(p.App).cur
 	title := nui.T("Add an agent")
 	// typed text, or a start under way, is not lost to a stray click
 	busy := nui.Busy(s.busy || strings.TrimSpace(s.name) != "" || strings.TrimSpace(s.task) != "")

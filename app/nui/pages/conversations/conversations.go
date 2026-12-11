@@ -29,18 +29,6 @@ type filters struct {
 	q, project, program, device, status, since, arch string
 }
 
-var (
-	// phoneFilters is whether a phone shows the dropdowns, which are
-	// folded behind the Filters button there.
-	phoneFilters bool
-	saved        filters
-	imported     []string
-	list         ui.ListState
-	// listW is the desktop list's width at its last frame (0 before
-	// one): its rows give up their side columns by it.
-	listW float32
-)
-
 var statuses = []client.Status{client.StatusRunning, client.StatusWaiting, client.StatusError, client.StatusIdle,
 	client.StatusDone, client.StatusStopped, client.StatusQueued}
 
@@ -85,7 +73,7 @@ func view(c *ui.Context, p *nui.Page) {
 		p.Replace("/sessions")
 		openImport(p, q == "first")
 	}
-	f := &saved
+	f := &pageStateOf(p.App).saved
 	q := strings.TrimSpace(f.q)
 	cf := f.convFilter()
 	key := fmt.Sprintf("convs:%+v:%s", cf, q)
@@ -143,14 +131,14 @@ func view(c *ui.Context, p *nui.Page) {
 				label += fmt.Sprintf(" · %d", n)
 			}
 			b := nui.Btn(c, label, "filter", nui.BtnDefault, nui.BtnSm)
-			if phoneFilters || f.count() > 0 {
+			if pageStateOf(p.App).phoneFilters || f.count() > 0 {
 				b.Background(k.AccentSoft)
 			}
 			if b.Clicked() {
-				phoneFilters = !phoneFilters
+				pageStateOf(p.App).phoneFilters = !pageStateOf(p.App).phoneFilters
 			}
 		})
-		if phoneFilters && w != nil {
+		if pageStateOf(p.App).phoneFilters && w != nil {
 			nui.Card(c).Padding(12).Gap(8).Children(func() {
 				filterBar(c, w, f, d.Value.rows, true)
 				if f.count() > 0 {
@@ -308,22 +296,22 @@ func filterBar(c *ui.Context, w *client.Workspace, f *filters, rows []client.Con
 
 // notice says what the last import brought in.
 func notice(c *ui.Context, p *nui.Page) {
-	if len(imported) == 0 {
+	if len(pageStateOf(p.App).imported) == 0 {
 		return
 	}
 	k := nui.Tok(c)
 	ui.Row(c).Padding(8, 12).Gap(8).Radius(nui.RTile).Background(k.GreenBG).Children(func() {
 		nui.Icon(c, "check", 13).TextColor(k.GreenFG)
-		s := nui.T("Imported {0} conversations.", len(imported))
-		if len(imported) == 1 {
-			s = nui.T("Imported {0} conversation.", len(imported))
+		s := nui.T("Imported {0} conversations.", len(pageStateOf(p.App).imported))
+		if len(pageStateOf(p.App).imported) == 1 {
+			s = nui.T("Imported {0} conversation.", len(pageStateOf(p.App).imported))
 		}
 		ui.Text(c, s).TextColor(k.Text).Grow(1)
 		if nui.Btn(c, nui.T("Open"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-			p.Go("/session/" + imported[0])
+			p.Go("/session/" + pageStateOf(p.App).imported[0])
 		}
 		if nui.IconBtn(c, "xmark", nui.T("Close"), 11).Clicked() {
-			imported = nil
+			pageStateOf(p.App).imported = nil
 		}
 	})
 }
@@ -371,7 +359,7 @@ func flat(rows []client.ConversationRow) []entry {
 func rows(c *ui.Context, p *nui.Page, w *client.Workspace, rows []client.ConversationRow, q string) {
 	k := nui.Tok(c)
 	items := flat(rows)
-	list.Key = func(i int) any {
+	pageStateOf(p.App).list.Key = func(i int) any {
 		if i >= len(items) {
 			return i
 		}
@@ -386,10 +374,10 @@ func rows(c *ui.Context, p *nui.Page, w *client.Workspace, rows []client.Convers
 	// was drawn: after the window or the sidebar changed, the page opened
 	// on the old layout and jumped.)
 	if w := nui.PageRoom(); w > 0 && !p.Phone {
-		listW = w
+		pageStateOf(p.App).listW = w
 	}
 	build := func() ui.Element {
-		return ui.List(c, &list, len(items), func(i int) {
+		return ui.List(c, &pageStateOf(p.App).list, len(items), func(i int) {
 			e := items[i]
 			if e.row == nil {
 				nui.SectLabel(c, nui.T(e.head)).Padding(12, 14, 4, 14)
@@ -538,7 +526,7 @@ func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conver
 	row.PopoverMenu(p.App.NodeMenu(node), nui.ContextLook(c))
 	// In a narrow window the project chip goes in the title's line: a
 	// column of its own left the texts too little room.
-	lw := listW
+	lw := pageStateOf(p.App).listW
 	if lw <= 0 { // before the list's first frame: by the window
 		ww, _ := c.Size()
 		lw = ww - 120

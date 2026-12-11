@@ -28,8 +28,7 @@ func newApp(t *testing.T, start string, phone bool) (*nui.App, *client.Mock) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
-	states = map[string]*state{}
-	side = false
+
 	m := client.NewMock(false)
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test", Phone: phone})
 	t.Cleanup(func() { b.Close() })
@@ -155,7 +154,7 @@ func TestSendWithEnter(t *testing.T) {
 	if len(d.Items) != n+1 || d.Items[n].Text != "Use a 5 minute window\nplease" {
 		t.Fatalf("not sent: %d items, last %+v", len(d.Items), d.Items[len(d.Items)-1])
 	}
-	if st := states["a-backend"]; st.comp.text != "" {
+	if st := pageStateOf(a).states["a-backend"]; st.comp.text != "" {
 		t.Errorf("draft kept after sending: %q", st.comp.text)
 	}
 	tt.Frame()
@@ -178,7 +177,7 @@ func TestSlashMenu(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyTab)
 	tt.Frame()
-	if got := states["a-backend"].comp.text; got != "/review " {
+	if got := pageStateOf(a).states["a-backend"].comp.text; got != "/review " {
 		t.Errorf("Tab chose %q", got)
 	}
 }
@@ -209,7 +208,7 @@ func TestDropFilesOverMessages(t *testing.T) {
 	if !tt.DropFiles(message.X+message.W/2, message.Y+message.H/2, path) {
 		t.Fatal("the conversation took no files")
 	}
-	if got := states["a-backend"].comp.ats.List; len(got) != 1 || got[0].Name != "from-finder.txt" {
+	if got := pageStateOf(a).states["a-backend"].comp.ats.List; len(got) != 1 || got[0].Name != "from-finder.txt" {
 		t.Fatalf("composer attachments: %+v", got)
 	}
 }
@@ -241,7 +240,7 @@ func TestPasteAndDropFiles(t *testing.T) {
 	tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, pngBytes()))))
 	tt.Key(ui.Cmd, ui.KeyV)
 	tt.Frame()
-	st := states["a-backend"]
+	st := pageStateOf(a).states["a-backend"]
 	if len(st.comp.ats.List) != 2 || !st.comp.ats.List[1].Image() || st.comp.ats.List[1].Bmp == nil {
 		t.Fatalf("image not attached: %+v", st.comp.ats.List)
 	}
@@ -441,12 +440,12 @@ func TestAgentImages(t *testing.T) {
 		t.Fatalf("no image under the tool card: %v", err)
 	}
 	tt.Frame()
-	if st := states["a-frontend"]; st.zoom != "att:mock-design" {
+	if st := pageStateOf(a).states["a-frontend"]; st.zoom != "att:mock-design" {
 		t.Fatalf("the image did not open: %q", st.zoom)
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if st := states["a-frontend"]; st.zoom != "" {
+	if st := pageStateOf(a).states["a-frontend"]; st.zoom != "" {
 		t.Errorf("the image did not close: %q", st.zoom)
 	}
 }
@@ -470,7 +469,7 @@ func TestPhoneLayout(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	tt.Type("two")
 	tt.Frame()
-	if got := states["a-backend"].comp.text; got != "one\ntwo" {
+	if got := pageStateOf(a).states["a-backend"].comp.text; got != "one\ntwo" {
 		t.Errorf("phone draft %q", got)
 	}
 	if err := tt.Click("Changes"); err != nil {
@@ -494,7 +493,7 @@ func TestSplitPanel(t *testing.T) {
 	if !tt.HasText("This conversation becomes") || !tt.HasText("Their lead") {
 		t.Fatalf("no split panel: %q", tt.Texts())
 	}
-	sp := states["a-lead"].split
+	sp := pageStateOf(a).states["a-lead"].split
 	if sp == nil || len(sp.cards) == 0 {
 		t.Fatalf("no lines suggested: %+v", sp)
 	}
@@ -510,7 +509,7 @@ func TestSplitPanel(t *testing.T) {
 	// Escape closes it.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if states["a-lead"].split != nil {
+	if pageStateOf(a).states["a-lead"].split != nil {
 		t.Error("Escape left the split panel open")
 	}
 }
@@ -527,22 +526,22 @@ func TestShots(t *testing.T) {
 		dark       bool
 		phone      bool
 		w, h       int
-		do         func(tt *ui.Tester)
+		do         func(a *nui.App, tt *ui.Tester)
 	}{
 		{"session-lead-light", "/session/a-lead", false, false, 1440, 900, nil},
 		{"session-lead-dark", "/session/a-lead", true, false, 1440, 900, nil},
 		{"session-backend-light", "/session/a-backend", false, false, 1440, 900, nil},
-		{"session-backend-open-light", "/session/a-backend", false, false, 1440, 900, func(tt *ui.Tester) {
+		{"session-backend-open-light", "/session/a-backend", false, false, 1440, 900, func(a *nui.App, tt *ui.Tester) {
 			_ = tt.Click("Thinking · 9s")
 			_ = tt.Click("Edit internal/auth/handlers.go")
 		}},
-		{"session-changes-light", "/session/a-lead", false, false, 1440, 900, func(tt *ui.Tester) { _ = tt.Click("Changes · 5") }},
+		{"session-changes-light", "/session/a-lead", false, false, 1440, 900, func(a *nui.App, tt *ui.Tester) { _ = tt.Click("Changes · 5") }},
 		{"session-narrow-light", "/session/a-lead", false, false, 1100, 800, nil},
-		{"session-split-light", "/session/a-lead", false, false, 1440, 900, func(tt *ui.Tester) { _ = tt.Click("Split"); tt.Frame() }},
-		{"session-composer-light", "/session/a-backend", false, false, 1440, 900, func(tt *ui.Tester) {
+		{"session-split-light", "/session/a-lead", false, false, 1440, 900, func(a *nui.App, tt *ui.Tester) { _ = tt.Click("Split"); tt.Frame() }},
+		{"session-composer-light", "/session/a-backend", false, false, 1440, 900, func(a *nui.App, tt *ui.Tester) {
 			_ = tt.Click("Send a message")
 			tt.Type("/")
-			st := states["a-backend"]
+			st := pageStateOf(a).states["a-backend"]
 			st.comp.ats.Add(nui.NewAttachment("shot.png", pngBytes()))
 			st.comp.ats.Add(nui.NewAttachment("requirements.pdf", bytes.Repeat([]byte("x"), 300000)))
 		}},
@@ -558,7 +557,7 @@ func TestShots(t *testing.T) {
 			tt.SetScale(2)
 			tt.Frame()
 			if tc.do != nil {
-				tc.do(tt)
+				tc.do(a, tt)
 			}
 			tt.Frame()
 			tt.Frame()
@@ -597,7 +596,7 @@ func TestLongConversation(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
-	states = map[string]*state{}
+
 	b := nui.NewSourceBackend(long{client.NewMock(false), 3000}, nui.Platform{Sample: true})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/session/a-backend", Sync: true})
@@ -715,7 +714,7 @@ func TestMentionAFile(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyTab)
 	tt.Frame()
-	if got := states["a-backend"].comp.text; got != "look at @internal/auth/login.go " {
+	if got := pageStateOf(a).states["a-backend"].comp.text; got != "look at @internal/auth/login.go " {
 		t.Fatalf("Tab chose %q", got)
 	}
 	tt.Type("and @README")
@@ -724,10 +723,10 @@ func TestMentionAFile(t *testing.T) {
 	tt.Key(0, ui.KeyTab)
 	tt.Frame()
 	// Dropping the first mention from the text drops its path.
-	cp := &states["a-backend"].comp
+	cp := &pageStateOf(a).states["a-backend"].comp
 	cp.text = strings.Replace(cp.text, "@internal/auth/login.go", "login.go", 1)
 	n := len(detail(t, m, "a-backend").Items)
-	send(&nui.Page{App: a}, states["a-backend"], detail(t, m, "a-backend"))
+	send(&nui.Page{App: a}, pageStateOf(a).states["a-backend"], detail(t, m, "a-backend"))
 	d := detail(t, m, "a-backend")
 	if len(d.Items) != n+1 {
 		t.Fatalf("not sent: %d items", len(d.Items))
@@ -753,7 +752,7 @@ func TestMentionATeammateSends(t *testing.T) {
 	tt.Frame()
 	ws, _ = m.Workspace(t.Context())
 	if len(ws.Messages) != before+1 {
-		t.Fatalf("no team message: %d (before %d) text %q items %d", len(ws.Messages), before, states["a-backend"].comp.text, len(detail(t, m, "a-backend").Items)-n)
+		t.Fatalf("no team message: %d (before %d) text %q items %d", len(ws.Messages), before, pageStateOf(a).states["a-backend"].comp.text, len(detail(t, m, "a-backend").Items)-n)
 	}
 	if got := ws.Messages[before]; got.To != "a-frontend" || got.Text != "use the new token" {
 		t.Errorf("sent %+v", got)

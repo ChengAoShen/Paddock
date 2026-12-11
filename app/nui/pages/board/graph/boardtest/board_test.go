@@ -18,7 +18,7 @@ import (
 	"paddock/app/nui/pages/board/graph"
 )
 
-func run(t *testing.T, w, h int, lang string, dark, animate bool, more func(tt *ui.Tester)) (*ui.Tester, graph.DebugInfo) {
+func run(t *testing.T, w, h int, lang string, dark, animate bool, more func(tt *ui.Tester), fold ...graph.FoldBase) (*ui.Tester, graph.DebugInfo) {
 	t.Helper()
 	client.SetLanguage(lang, lang == "en")
 	nui.SetLang(lang)
@@ -26,6 +26,9 @@ func run(t *testing.T, w, h int, lang string, dark, animate bool, more func(tt *
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 	t.Cleanup(a.Close)
+	if len(fold) > 0 {
+		graph.QuickFold(a, fold[0])
+	}
 	a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
 	tt := ui.NewTesterWith(a.View, w, h, ui.TesterOptions{Dark: dark})
 	for i := 0; i < 40; i++ {
@@ -43,7 +46,7 @@ func run(t *testing.T, w, h int, lang string, dark, animate bool, more func(tt *
 		tt.Frame()
 		nuitest.SavePNG(t, filepath.Join(dir, fmt.Sprintf("board-graph-%dx%d-%s-%v-%s.png", w, h, lang, dark, t.Name()[len("TestGraphInBoard/"):])), tt.Image())
 	}
-	return tt, graph.Debug()
+	return tt, graph.Debug(a)
 }
 
 func TestGraphInBoard(t *testing.T) {

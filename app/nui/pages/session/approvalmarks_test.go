@@ -180,12 +180,12 @@ func TestApprovalShots(t *testing.T) {
 			tt.SetScale(2)
 			frames(tt, 3)
 			if tc.open {
-				st := states["a-backend"]
+				st := pageStateOf(a).states["a-backend"]
 				st.open["t-cb\x00steps"] = true
 				st.open["t-cg"] = true
 				frames(tt, 2)
 			}
-			toEnd(tt)
+			toEnd(a, tt)
 			nuitest.SavePNG(t, filepath.Join(dir, "approvals-"+tc.name+".png"), tt.Image())
 		})
 	}
@@ -218,7 +218,7 @@ func TestQueueOnComposerAndPhoneStop(t *testing.T) {
 	if !tt.HasText("Queued") {
 		t.Fatalf("no queue: %q", tt.Texts())
 	}
-	states["a-backend"].comp.text = "one more"
+	pageStateOf(a).states["a-backend"].comp.text = "one more"
 	frames(tt, 2)
 	if err := tt.Click("Stop"); err != nil {
 		t.Fatalf("no Stop with a draft on a phone: %v", err)

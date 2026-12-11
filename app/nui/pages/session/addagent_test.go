@@ -56,7 +56,7 @@ func TestAddAgentEntryPoints(t *testing.T) {
 
 	b := nui.NewSourceBackend(viewHub{client.NewMock(false)}, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
-	states = map[string]*state{}
+
 	v := nui.New(b, nui.Options{Start: "/session/a-lead", Sync: true})
 	t.Cleanup(v.Close)
 	vt := ui.NewTester(v.View, 1440, 900)
@@ -127,7 +127,7 @@ func TestAddAgentSheet(t *testing.T) {
 	if len(got) != before+1 {
 		t.Fatalf("%d agents after Start, want %d", len(got), before+1)
 	}
-	if addagent.Shown() {
+	if addagent.Shown(a) {
 		t.Error("the sheet stays open")
 	}
 	var added client.Agent
@@ -230,7 +230,7 @@ func TestAddAgentFromSidebar(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if !addagent.Shown() || !tt.HasText("It works on its own and reports to Sign-in page when done.") {
+	if !addagent.Shown(a) || !tt.HasText("It works on its own and reports to Sign-in page when done.") {
 		t.Fatalf("the sheet is not under the row's agent: %q", tt.Texts())
 	}
 	if err := tt.Click("Cancel"); err != nil {
@@ -238,7 +238,7 @@ func TestAddAgentFromSidebar(t *testing.T) {
 	}
 	tt.Frame()
 
-	if addagent.Shown() {
+	if addagent.Shown(a) {
 		t.Fatal("Cancel left the sheet open")
 	}
 	r = navRowAt(t, tt, "Security review")
@@ -250,7 +250,7 @@ func TestAddAgentFromSidebar(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if !addagent.Shown() || !tt.HasText("It works on its own and reports to Security review when done.") {
+	if !addagent.Shown(a) || !tt.HasText("It works on its own and reports to Security review when done.") {
 		t.Fatalf("the ＋ did not open the sheet under it: %q", tt.Texts())
 	}
 	if p := a.Router.Path(); p != "/session/a-lead" {
@@ -283,7 +283,7 @@ func TestAddAgentPhoneSheet(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if !addagent.Shown() || !tt.HasText("What should it do?") {
+	if !addagent.Shown(a) || !tt.HasText("What should it do?") {
 		t.Fatalf("no sheet: %q", tt.Texts())
 	}
 	for _, s := range []string{"Start", "Cancel"} {
@@ -299,7 +299,7 @@ func TestAddAgentPhoneSheet(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if addagent.Shown() {
+	if addagent.Shown(a) {
 		t.Error("Cancel leaves it open")
 	}
 }

@@ -17,17 +17,16 @@ func isSecretary(a client.Agent) bool { return a.Role == client.RoleSecretary }
 
 // secretarySeen tells the Hub the person saw what the secretary said,
 // once per reply shown.
-var secretarySeenAt = map[string]int{}
 
 func secretarySeen(p *nui.Page, w *client.Workspace, d *client.SessionDetail) {
 	if w == nil || w.Secretary == nil || w.Secretary.Unread == 0 || w.Secretary.Session != d.Agent.ID {
 		return
 	}
 	n := len(d.Items)
-	if secretarySeenAt[d.Agent.ID] == n {
+	if pageStateOf(p.App).secretarySeenAt[d.Agent.ID] == n {
 		return
 	}
-	secretarySeenAt[d.Agent.ID] = n
+	pageStateOf(p.App).secretarySeenAt[d.Agent.ID] = n
 	p.App.Do(func(ctx context.Context, s client.Source) error {
 		if ops, ok := s.(client.WorkspaceAPI); ok {
 			return ops.SecretarySeen(ctx)

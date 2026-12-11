@@ -20,12 +20,12 @@ func newLinkApp(t *testing.T) (*nui.App, *client.Mock) {
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 	t.Cleanup(a.Close)
-	prefsMu.Lock()
-	prefsNow = defaultPrefs()
-	prefsVer++
-	prefsMu.Unlock()
-	SetSearch("", 0)
-	SetPrefs(func(p *Prefs) { p.Fold["g:t:t-ci"] = true }) // the solo task's card, not its summary
+
+	pageStateOf(a).prefsNow = defaultPrefs()
+	pageStateOf(a).prefsVer++
+
+	SetSearch(a, "", 0)
+	SetPrefs(a, func(p *Prefs) { p.Fold["g:t:t-ci"] = true }) // the solo task's card, not its summary
 	return a, m
 }
 
@@ -53,8 +53,8 @@ func TestGraphLinkDrag(t *testing.T) {
 	a, m := newLinkApp(t)
 	tt := ui.NewTester(a.View, 1440, 900)
 	var s0 *state
-	grab = func(s *state) { s0 = s }
-	defer func() { grab = nil }()
+	pageStateOf(a).grab = func(s *state) { s0 = s }
+	defer func() { pageStateOf(a).grab = nil }()
 	frames(tt, 4, 16*time.Millisecond)
 	from, to := s0.L.ByID["a-ci"], s0.L.ByID["a-backend"]
 	if from == nil || to == nil {
@@ -111,7 +111,7 @@ func TestGraphLinkDrag(t *testing.T) {
 	if s0.link.from != "" || !s0.dlg.open || s0.dlg.parent != "a-backend" {
 		t.Fatalf("after the drop: link %+v dlg %+v", s0.link, s0.dlg)
 	}
-	if p := CurrentPrefs().Pos[ByProject]; len(p) > 0 {
+	if p := CurrentPrefs(a).Pos[ByProject]; len(p) > 0 {
 		t.Errorf("the line moved cards: %v", p)
 	}
 	if err := tt.Click("Move"); err != nil {
@@ -138,7 +138,7 @@ func TestGraphLinkDrag(t *testing.T) {
 	}
 	tt.Release(x+60, y+30)
 	frames(tt, 3, 16*time.Millisecond)
-	if off := CurrentPrefs().Pos[ByProject]["a-frontend"]; off.X <= 0 || off.Y <= 0 {
+	if off := CurrentPrefs(a).Pos[ByProject]["a-frontend"]; off.X <= 0 || off.Y <= 0 {
 		t.Errorf("card drag after a link: offset %+v", off)
 	}
 	if s0.dlg.open {
@@ -152,8 +152,8 @@ func TestGraphLinkMenu(t *testing.T) {
 	a, m := newLinkApp(t)
 	tt := ui.NewTester(a.View, 1440, 900)
 	var s0 *state
-	grab = func(s *state) { s0 = s }
-	defer func() { grab = nil }()
+	pageStateOf(a).grab = func(s *state) { s0 = s }
+	defer func() { pageStateOf(a).grab = nil }()
 	frames(tt, 4, 16*time.Millisecond)
 	n := s0.L.ByID["a-ci"]
 	s0.v = viewT{k: 1, tx: s0.W/2 - (n.X + n.W/2), ty: s0.H/2 - (n.Y + n.H/2)}

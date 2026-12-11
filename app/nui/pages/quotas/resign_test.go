@@ -29,7 +29,7 @@ func (s expiredClaude) Workspace(ctx context.Context) (*client.Workspace, error)
 // A Claude card whose sign-in cannot be renewed has Sign in again, which
 // opens the Subscriptions sign-in for Claude; the other cards have none.
 func TestSignInAgain(t *testing.T) {
-	_, tt := joinedApp(t, expiredClaude{client.NewMock(false)}, "/quotas")
+	a, tt := joinedApp(t, expiredClaude{client.NewMock(false)}, "/quotas")
 	if !tt.HasText("Sign in again") {
 		t.Fatalf("no button: %q", tt.Texts())
 	}
@@ -44,8 +44,8 @@ func TestSignInAgain(t *testing.T) {
 	if !tt.HasText("Add a subscription or API key") {
 		t.Fatalf("no sign-in sheet: %q", tt.Texts())
 	}
-	if addForm.vendor != "claude" || addForm.way != "signin" {
-		t.Fatalf("sheet at %q/%q", addForm.vendor, addForm.way)
+	if pageStateOf(a).addForm.vendor != "claude" || pageStateOf(a).addForm.way != "signin" {
+		t.Fatalf("sheet at %q/%q", pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.way)
 	}
 }
 

@@ -812,15 +812,8 @@ type keyEdit struct {
 	provider, label, key string
 }
 
-var keyEdits = map[*nui.App]*keyEdit{}
-
 func keyEditOf(a *nui.App) *keyEdit {
-	ke := keyEdits[a]
-	if ke == nil {
-		ke = &keyEdit{}
-		keyEdits[a] = ke
-	}
-	return ke
+	return nui.StateOf[keyEdit](a, "quotas.keyEdit", nil)
 }
 
 func keyEditDialog(c *ui.Context, p *nui.Page) {
@@ -858,8 +851,8 @@ func signInExpired(a client.Account) bool {
 // signInAgain opens the Subscriptions sign-in for Claude (the add
 // sheet, at Sign in with an account), as "Sign in on {Hub}" does.
 func signInAgain(p *nui.Page) {
-	f := &addForm
-	resetAdd()
+	f := &pageStateOf(p.App).addForm
+	resetAdd(p.App)
 	f.app, f.vendor, f.way = p.App, "claude", "signin"
 	p.Go("/quotas?add=1")
 }

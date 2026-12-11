@@ -22,7 +22,7 @@ import (
 
 // dock is the strips.
 func dock(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
-	aps := waitingHere(d, w)
+	aps := waitingHere(p.App, d, w)
 	// The queue and the working line are the composer's, when it shows.
 	own := !composerShown(d, w)
 	queue := own && len(d.Queue) > 0
@@ -59,7 +59,7 @@ func dock(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 
 // waitingHere are the approvals still to answer of this session, then,
 // on a lead's, of the other agents of its team.
-func waitingHere(d *client.SessionDetail, w *client.Workspace) []client.Approval {
+func waitingHere(a *nui.App, d *client.SessionDetail, w *client.Workspace) []client.Approval {
 	if w == nil {
 		return nil
 	}
@@ -72,7 +72,7 @@ func waitingHere(d *client.SessionDetail, w *client.Workspace) []client.Approval
 			team[a.ID] = true
 		}
 	}
-	aps := approvals.Waiting(w, func(ap client.Approval) bool { return team[ap.SessionID] })
+	aps := approvals.Waiting(a, w, func(ap client.Approval) bool { return team[ap.SessionID] })
 	slices.SortStableFunc(aps, func(a, b client.Approval) int {
 		return cmp.Compare(boolInt(a.SessionID != id), boolInt(b.SessionID != id))
 	})
@@ -126,7 +126,7 @@ func approvalStrip(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetai
 					st.apGo = ap.ID
 					return
 				}
-				stateOf(ap.SessionID).apGo = ap.ID
+				stateOf(p.App, ap.SessionID).apGo = ap.ID
 				if p.Phone {
 					p.App.Go("/session/" + ap.SessionID)
 				} else {

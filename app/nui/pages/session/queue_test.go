@@ -51,7 +51,7 @@ func TestQueuedMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if st := states["a-backend"]; st.comp.text != "third thing" {
+	if st := pageStateOf(a).states["a-backend"]; st.comp.text != "third thing" {
 		t.Errorf("draft %q", st.comp.text)
 	}
 	if d = detail(t, m, "a-backend"); len(d.Queue) != 0 {

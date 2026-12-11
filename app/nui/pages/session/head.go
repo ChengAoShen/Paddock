@@ -150,11 +150,11 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 			}
 			kind := nui.BtnDefault
 			b := nui.Btn(c, labelIf(width >= 760, label), "sidebar.right", kind, nui.BtnSm).Tooltip(nui.T("Changes and checkpoints"))
-			if side {
+			if pageStateOf(p.App).side {
 				b.Background(k.AccentSoft)
 			}
 			if b.Clicked() {
-				toggleChanges()
+				toggleChanges(p.App)
 			}
 		}
 		if p.Phone && !sec {
@@ -569,8 +569,8 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			if n := len(d.Files); n > 0 {
 				changes += fmt.Sprintf(" · %d", n)
 			}
-			if !p.Phone && nui.MenuLine(m.Item(changes).Checked(side), "sidebar.right", changes, "").Chosen() {
-				toggleChanges()
+			if !p.Phone && nui.MenuLine(m.Item(changes).Checked(pageStateOf(p.App).side), "sidebar.right", changes, "").Chosen() {
+				toggleChanges(p.App)
 			}
 			if nui.MenuLine(m.Item(nui.T("Side question")).Checked(st.btw.open), "bubble", nui.T("Side question"), "").Chosen() {
 				if st.btw.open {
@@ -649,7 +649,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			}
 		}
 		if item(nui.T("Add an agent…"), "new", nui.T("It works alongside, then reports back")).Chosen() {
-			addagent.Open(w, a.ID)
+			addagent.Open(p.App, w, a.ID)
 		}
 		if canAddAdvisor(p, d, w) {
 			if item(nui.T("Add an advisor…"), "plus", nui.T("A strong model the team's agents can consult")).Chosen() {
@@ -687,7 +687,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			codexMenu(m, p, st, d, w) // background.go: review (review.go), goal
 		}
 		if !p.Phone && a.Role != client.RoleSubagent && item(nui.T("New rule for when it finishes…"), "bolt", nui.T("Hand its work on, or start other work")).Chosen() {
-			rules.Edit(client.AutoRule{When: client.AutoWhen{Kind: client.WhenDone, Place: a.ID}, What: client.AutoWhat{Do: client.DoHandoff}})
+			rules.Edit(p.App, client.AutoRule{When: client.AutoWhen{Kind: client.WhenDone, Place: a.ID}, What: client.AutoWhat{Do: client.DoHandoff}})
 			p.App.Go("/rules")
 		}
 

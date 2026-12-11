@@ -440,9 +440,9 @@ func (g *gview) cardInput(card ui.Element, n *Node) {
 				s.suppressClick = true
 				if !s.drag.panning && !card.PressCanceled() {
 					id, dx, dy := s.drag.id, s.drag.dx, s.drag.dy
-					was, had := CurrentPrefs().Pos[CurrentPrefs().GroupBy][id]
+					was, had := CurrentPrefs(g.p.App).Pos[CurrentPrefs(g.p.App).GroupBy][id]
 					g.undoOffset(id, was, had) // ⌘Z puts it back (undo.go)
-					SetPrefs(func(p *Prefs) {
+					SetPrefs(g.p.App, func(p *Prefs) {
 						pos := p.Pos[p.GroupBy]
 						if pos == nil {
 							pos = map[string]Offset{}
@@ -515,7 +515,7 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 		g.act("terminal", id)
 	}
 	if g.subCount[id] > 0 && m.Item(nui.T("Show sub-agents")).Chosen() {
-		setFold("a:"+id, true)
+		setFold(g.p.App, "a:"+id, true)
 	}
 	if a.HandedTo != "" && m.Item(nui.HandedOffText(a.HandedToName)).Chosen() {
 		g.p.Go("/session/" + a.HandedTo)
@@ -850,7 +850,7 @@ func (g *gview) chip(n *Node) {
 	cw := n.W
 	short := fs*g.s.v.k < 7
 	if !short {
-		need := fs + fs*.3 + textWidth(label, fs, 600) + 2*fs
+		need := fs + fs*.3 + textWidth(g.p.App, label, fs, 600) + 2*fs
 		if need > n.W+56 {
 			short = true
 		} else {
@@ -879,31 +879,29 @@ func (g *gview) chip(n *Node) {
 	})
 	if b.Clicked() {
 		if n.Rounds != "" {
-			setFold("l:"+n.Rounds, true)
+			setFold(g.p.App, "l:"+n.Rounds, true)
 		} else {
-			setFold("a:"+n.Parent, true)
+			setFold(g.p.App, "a:"+n.Parent, true)
 		}
 	}
 }
-
-var widths = map[string]float32{}
 
 // textWidth measures a line of text at a size and weight, shaped by the
 // system's text engine at that size (the cards lay their text out in
 // world units, and the system font tracks small sizes wider); kept for
 // the next frames.
-func textWidth(s string, fs float32, weight int) float32 {
+func textWidth(a *nui.App, s string, fs float32, weight int) float32 {
 	key := fmt.Sprintf("%s|%.2f|%d", s, fs, weight)
-	w, ok := widths[key]
+	w, ok := pageStateOf(a).widths[key]
 	if !ok {
-		if len(widths) > 4096 {
-			widths = map[string]float32{}
+		if len(pageStateOf(a).widths) > 4096 {
+			pageStateOf(a).widths = map[string]float32{}
 		}
 		for _, gl := range ui.Shape(s, ui.Font{Size: fs, Weight: weight}) {
 			w = max(w, gl.X+gl.Advance)
 		}
 		w = w*1.02 + 1
-		widths[key] = w
+		pageStateOf(a).widths[key] = w
 	}
 	return w
 }
@@ -989,7 +987,7 @@ func (g *gview) summary(n *Node, isHit bool) {
 		})
 	})
 	if b.Clicked() {
-		setFold("g:"+baseKey(gr.Key), true)
+		setFold(g.p.App, "g:"+baseKey(gr.Key), true)
 	}
 }
 
@@ -1025,8 +1023,8 @@ func badgeIcon(b string) string {
 
 var regionIcons = map[GroupBy]string{ByProject: "folder", ByDevice: "cpu", ByVendor: "sparkle", ByStatus: "list.bullet"}
 
-func regionIcon() string {
-	if i, ok := regionIcons[CurrentPrefs().GroupBy]; ok {
+func regionIcon(a *nui.App) string {
+	if i, ok := regionIcons[CurrentPrefs(a).GroupBy]; ok {
 		return i
 	}
 	return "folder"
@@ -1047,7 +1045,7 @@ func (g *gview) strip(n *Node) {
 	}
 	b.Children(func() {
 		nui.Icon(c, "chevron.right", fs*.9).TextColor(k.Text3)
-		nui.Icon(c, regionIcon(), fs*1.05).TextColor(k.Text3)
+		nui.Icon(c, regionIcon(g.p.App), fs*1.05).TextColor(k.Text3)
 		ui.Text(c, gr.Title).FontSize(fs).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1)
 		ui.Text(c, nui.AgentsText(started(gr.Agents))).FontSize(fs).TextColor(k.Text3).SingleLine().Shrink(0)
 		g.counts(gr, fs*.92)
@@ -1057,7 +1055,7 @@ func (g *gview) strip(n *Node) {
 		}
 	})
 	if b.Clicked() {
-		setFold("g:"+gr.Key, true)
+		setFold(g.p.App, "g:"+gr.Key, true)
 	}
 }
 

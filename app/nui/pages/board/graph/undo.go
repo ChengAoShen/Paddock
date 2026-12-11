@@ -130,9 +130,9 @@ func (g *gview) undoAttach(id string) {
 
 // undoOffset records a card's dragged offset before a drag.
 func (g *gview) undoOffset(id string, was Offset, had bool) {
-	by := CurrentPrefs().GroupBy
+	by := CurrentPrefs(g.p.App).GroupBy
 	g.pushUndo(nui.T("Move"), func(g *gview) {
-		SetPrefs(func(p *Prefs) {
+		SetPrefs(g.p.App, func(p *Prefs) {
 			pos := p.Pos[by]
 			if pos == nil {
 				return

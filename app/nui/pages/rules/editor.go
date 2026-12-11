@@ -404,12 +404,11 @@ func readPR(s string) (repo string, n int) {
 // ── The form ────────────────────────────────────────────────
 
 // lastEditor is the editor last drawn (for the tests).
-var lastEditor *editor
 
 func editorView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 	k := nui.Tok(c)
 	e := st.edit
-	lastEditor = e
+	pageStateOf(p.App).lastEditor = e
 	// A step: its number and name, and one line saying what it means.
 	part := func(n, label, hint string) {
 		ui.Column(c).Gap(2).PaddingTop(10).Children(func() {

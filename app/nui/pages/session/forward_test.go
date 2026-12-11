@@ -47,8 +47,7 @@ func newForwardApp(t *testing.T, start string, remote, phone bool) (*nui.App, *f
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
-	states = map[string]*state{}
-	side = false
+
 	m := client.NewMock(false)
 	var src client.Source = m
 	if remote {
@@ -96,7 +95,7 @@ func TestLocalhostLinkOnAnotherMachine(t *testing.T) {
 	a, b := newForwardApp(t, "/session/a-review", false, false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	st := states["a-review"]
+	st := pageStateOf(a).states["a-review"]
 	if st == nil || !st.runs.ok || st.runs.node != "build-server" || st.runs.machine != "build-server" {
 		t.Fatalf("where the conversation runs: %+v", st)
 	}
@@ -156,7 +155,7 @@ func TestLocalhostLinkOnThisMachine(t *testing.T) {
 	a, b := newForwardApp(t, "/session/a-lead", false, false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	st := states["a-lead"]
+	st := pageStateOf(a).states["a-lead"]
 	if st == nil || st.runs.ok {
 		t.Fatalf("a local conversation runs elsewhere: %+v", st)
 	}
@@ -172,7 +171,7 @@ func TestLocalhostLinkOnARemoteHub(t *testing.T) {
 	a, b := newForwardApp(t, "/session/a-lead", true, false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	st := states["a-lead"]
+	st := pageStateOf(a).states["a-lead"]
 	if st == nil || !st.runs.ok || st.runs.node != "" || st.runs.machine != "Studio Mac" {
 		t.Fatalf("where the conversation runs: %+v", st)
 	}
@@ -198,7 +197,7 @@ func TestLocalhostLinkOnAPhone(t *testing.T) {
 	a, b := newForwardApp(t, "/session/a-review", true, true)
 	tt := ui.NewTester(a.PhoneView("/session/a-review"), 402, 874)
 	tt.Frame()
-	st := states["a-review"]
+	st := pageStateOf(a).states["a-review"]
 	if st == nil || st.runs.ok {
 		t.Fatalf("a phone is offered a forward: %+v", st)
 	}
@@ -228,15 +227,14 @@ func TestLocalhostLinkWithoutFullPermission(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
-	states = map[string]*state{}
-	side = false
+
 	b := &fwdBackend{SourceBackend: nui.NewSourceBackend(viewHub{client.NewMock(false)}, nui.Platform{Sample: true, ShellVersion: "test"})}
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/session/a-lead", Sync: true})
 	t.Cleanup(a.Close)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	st := states["a-lead"]
+	st := pageStateOf(a).states["a-lead"]
 	if st == nil || st.runs.ok {
 		t.Fatalf("a view-only device is offered a forward: %+v", st)
 	}

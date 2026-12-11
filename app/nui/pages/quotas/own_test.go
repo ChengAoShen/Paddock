@@ -146,7 +146,7 @@ func TestOwnLoginsOnPhone(t *testing.T) {
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
-	resetAdd()
+
 	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, Phone: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/quotas", Sync: true})
@@ -180,7 +180,7 @@ func TestOwnOutNotCounted(t *testing.T) {
 func TestRefreshOnPhoneIsSmall(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
-	resetAdd()
+
 	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, Phone: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/quotas", Sync: true})

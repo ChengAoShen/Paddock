@@ -73,8 +73,7 @@ func poolApp(t *testing.T, src client.Source, start string, quiet bool) (*nui.Ap
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
-	resetAdd()
-	poolAsk.open, poolAsk.err, poolAsk.busy = false, "", false
+
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
@@ -175,7 +174,7 @@ func TestPoolSignInOnHub(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("Add a subscription or API key") ||
-		tt.HasText("You sign in here and the account is kept on Mini") || tt.HasText("Sign in opens the sign-in page in your browser") || addForm.vendor != "claude" {
+		tt.HasText("You sign in here and the account is kept on Mini") || tt.HasText("Sign in opens the sign-in page in your browser") || pageStateOf(a).addForm.vendor != "claude" {
 		t.Fatalf("%q", tt.Texts())
 	}
 	buttons := []string{}

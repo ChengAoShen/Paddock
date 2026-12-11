@@ -137,9 +137,9 @@ func TestReviewCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	st := stateOf("a-flaky")
-	if st.chg.file != "internal/pool/poll.go" || !side {
-		t.Errorf("the finding did not open its diff: file %q, panel %v", st.chg.file, side)
+	st := stateOf(a, "a-flaky")
+	if st.chg.file != "internal/pool/poll.go" || !pageStateOf(a).side {
+		t.Errorf("the finding did not open its diff: file %q, panel %v", st.chg.file, pageStateOf(a).side)
 	}
 	if !tt.HasText("Changed files") {
 		t.Errorf("the Changes panel is not open: %q", tt.Texts())

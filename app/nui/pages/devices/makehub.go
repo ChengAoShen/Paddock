@@ -39,8 +39,6 @@ type hubState struct {
 // hubSteps are the sheet's steps, in order.
 var hubSteps = []string{"upload", "start", "pair", "join"}
 
-var hubRuns int
-
 // canMakeHub: the data source sets computers up as Hubs and this computer
 // pairs with one without switching (the desktop app).
 func canMakeHub(p *nui.Page) bool {
@@ -72,8 +70,8 @@ func hubStepLabel(step, host string) string {
 // startMakeHub runs the steps; fp is the host key the user trusted.
 func startMakeHub(p *nui.Page, st *state, fp string) {
 	h := &st.hub
-	hubRuns++
-	run := hubRuns
+	pageStateOf(p.App).hubRuns++
+	run := pageStateOf(p.App).hubRuns
 	h.started, h.busy, h.err, h.run = true, true, "", run
 	h.steps = map[string]client.HubStep{}
 	host, password := h.host, h.password

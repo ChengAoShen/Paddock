@@ -27,34 +27,12 @@ var signVendors = []signVendor{
 }
 
 // addForm is the add dialog's state, the app's it was made in.
-var addForm struct {
-	app          *nui.App
-	presets      []client.Preset
-	loaded, busy bool
-	vendor, way  string // way: "signin" or "key"
-	plan, key    string
-	err          string
-	sign         *client.SignIn // the sign-in running, or the one that failed
-	paste        string
-	openPage     bool       // open sign.URL in the next frame
-	asking       bool       // Escape asked whether to stop the waiting sign-in
-	router       *ui.Router // the window the sheet shows in
-	try          int        // counts sign-ins started: an answer to an older one is let go
-	// relay listens, on a joined machine, where the sign-in's page sends
-	// the browser back, and hands that to the Hub; noRelay: it could not
-	// (the port is taken here), so the paste box is the way.
-	relay   *client.CallbackRelay
-	noRelay bool
-}
-
-// relayCallback is client.RelayCallback; a var for tests.
-var relayCallback = client.RelayCallback
 
 // closeRelay stops listening for the browser: the sign-in ended, was
 // canceled or let go.
-func closeRelay() {
-	addForm.relay.Close()
-	addForm.relay, addForm.noRelay = nil, false
+func closeRelay(a *nui.App) {
+	pageStateOf(a).addForm.relay.Close()
+	pageStateOf(a).addForm.relay, pageStateOf(a).addForm.noRelay = nil, false
 }
 
 // joined: this app works against another machine's Hub, whose sign-in
@@ -68,18 +46,18 @@ func joined(p *nui.Page) bool {
 // sign-in s, which the Hub runs, and hands the address it brings to the
 // Hub, as the paste box does.
 func startRelay(p *nui.Page, si client.QuotaRoutingAPI, s *client.SignIn) {
-	closeRelay()
+	closeRelay(p.App)
 	if !joined(p) || !s.Paste {
 		return
 	}
 	id := s.ID
+	f := &pageStateOf(p.App).addForm
 	paste := func(ctx context.Context, text string) (*client.SignIn, error) {
 		return si.PasteSignIn(ctx, id, text)
 	}
 	result := func(s *client.SignIn, err error) {
 		p.App.Update(func() {
-			f := &addForm
-			if f.sign == nil || f.sign.ID != id {
+			if f != &pageStateOf(p.App).addForm || f.sign == nil || f.sign.ID != id {
 				return
 			}
 			if err != nil {
@@ -91,27 +69,29 @@ func startRelay(p *nui.Page, si client.QuotaRoutingAPI, s *client.SignIn) {
 			}
 		})
 	}
-	r, err := relayCallback(s, paste, result, client.RelayPages{
+	r, err := pageStateOf(p.App).relayCallback(s, paste, result, client.RelayPages{
 		Done:   nui.T("Signed in. Go back to Paddock."),
 		Failed: nui.T("The sign-in did not finish. Go back to Paddock."),
 	})
 	switch {
 	case err == nil:
-		addForm.relay = r
+		pageStateOf(p.App).addForm.relay = r
 	case !errors.Is(err, client.ErrNoCallback):
-		addForm.noRelay = true // the port is taken here
+		pageStateOf(p.App).addForm.noRelay = true // the port is taken here
 	}
 }
 
 // signWaiting: a sign-in was started and is waited for.
-func signWaiting() bool { return addForm.sign != nil && addForm.sign.State == "waiting" }
+func signWaiting(a *nui.App) bool {
+	return pageStateOf(a).addForm.sign != nil && pageStateOf(a).addForm.sign.State == "waiting"
+}
 
 // addBusy: the sheet has work in it a stray click must not lose: a
 // request running, a key or a pasted code typed. A sign-in waiting locks
 // it (addDialog).
-func addBusy() bool {
-	f := &addForm
-	return signWaiting() || f.busy || strings.TrimSpace(f.key) != "" || strings.TrimSpace(f.paste) != ""
+func addBusy(a *nui.App) bool {
+	f := &pageStateOf(a).addForm
+	return signWaiting(a) || f.busy || strings.TrimSpace(f.key) != "" || strings.TrimSpace(f.paste) != ""
 }
 
 // sheetShown: router shows the add sheet. A sign-in waits only while it
@@ -120,9 +100,9 @@ func sheetShown(r *ui.Router) bool {
 	return r != nil && r.Path() == "/quotas" && r.Query("add") != ""
 }
 
-func resetAdd() {
-	f := &addForm
-	closeRelay()
+func resetAdd(a *nui.App) {
+	f := &pageStateOf(a).addForm
+	closeRelay(a)
 	f.vendor, f.way, f.plan, f.key, f.err, f.sign, f.paste, f.busy, f.openPage, f.asking = "", "", "", "", "", nil, "", false, false, false
 }
 
@@ -147,15 +127,15 @@ func addDialog(c *ui.Context, p *nui.Page, live bool) {
 	open := p.Query("add") != ""
 	was := open
 	if open {
-		addForm.router = p.Router
+		pageStateOf(p.App).addForm.router = p.Router
 	}
 	src := p.App.Backend().Source()
 	si, _ := src.(client.QuotaRoutingAPI)
 	pa, _ := src.(client.QuotaRoutingAPI)
 	var main primary
 	cancel := func() {
-		if signWaiting() {
-			stopSignIn(si)
+		if signWaiting(p.App) {
+			stopSignIn(p.App, si)
 		} else {
 			open = false
 		}
@@ -178,22 +158,22 @@ func addDialog(c *ui.Context, p *nui.Page, live bool) {
 		if main.label != "" {
 			primaryBtn(c, main)
 		}
-	}, nui.Busy(addBusy()), nui.Locked(signWaiting()), nui.EscapeAsks(func() {
-		if signWaiting() {
-			addForm.asking = true // Escape asks before it drops a sign-in
+	}, nui.Busy(addBusy(p.App)), nui.Locked(signWaiting(p.App)), nui.EscapeAsks(func() {
+		if signWaiting(p.App) {
+			pageStateOf(p.App).addForm.asking = true // Escape asks before it drops a sign-in
 		} else {
 			open = false
 		}
 	}))
-	if open && addForm.asking {
-		if ui.AlertDialog(c, &addForm.asking, nui.T("Stop the sign-in?"),
+	if open && pageStateOf(p.App).addForm.asking {
+		if ui.AlertDialog(c, &pageStateOf(p.App).addForm.asking, nui.T("Stop the sign-in?"),
 			nui.T("The account is not added until it is done."), nui.T("Keep waiting"), nui.T("Stop the sign-in")) == 1 {
-			stopSignIn(si)
+			stopSignIn(p.App, si)
 		}
 	}
 	if was && !open {
-		cancelSignIn(si) // one being started is let go when it answers
-		resetAdd()
+		cancelSignIn(p.App, si) // one being started is let go when it answers
+		resetAdd(p.App)
 		p.Replace("/quotas")
 	}
 }
@@ -223,19 +203,19 @@ func primaryBtn(c *ui.Context, m primary) {
 
 // stopSignIn is Cancel while a sign-in waits: it stops, and the sheet is
 // back where it was before Sign in.
-func stopSignIn(si client.QuotaRoutingAPI) {
-	cancelSignIn(si)
-	addForm.err, addForm.asking = "", false
+func stopSignIn(a *nui.App, si client.QuotaRoutingAPI) {
+	cancelSignIn(a, si)
+	pageStateOf(a).addForm.err, pageStateOf(a).addForm.asking = "", false
 }
 
 // cancelSignIn stops the sign-in running, if any, and lets go of one
 // being started.
-func cancelSignIn(si client.QuotaRoutingAPI) {
-	f := &addForm
+func cancelSignIn(a *nui.App, si client.QuotaRoutingAPI) {
+	f := &pageStateOf(a).addForm
 	if s := f.sign; s != nil && s.State == "waiting" {
 		cancelOnHub(si, s.ID)
 	}
-	closeRelay()
+	closeRelay(a)
 	f.try++
 	f.sign, f.paste, f.busy = nil, "", false
 }
@@ -253,9 +233,9 @@ func cancelOnHub(si client.QuotaRoutingAPI, id string) {
 }
 
 func addBody(c *ui.Context, p *nui.Page, si client.QuotaRoutingAPI, pa client.QuotaRoutingAPI, live bool, cancel func()) primary {
-	f := &addForm
+	f := &pageStateOf(p.App).addForm
 	if f.app != p.App {
-		resetAdd()
+		resetAdd(p.App)
 		f.app, f.loaded, f.presets = p.App, false, nil
 	}
 	if !f.loaded && pa != nil {
@@ -295,12 +275,12 @@ func addBody(c *ui.Context, p *nui.Page, si client.QuotaRoutingAPI, pa client.Qu
 		}
 		opts = append(opts, nui.Option{Value: pr.ID, Label: name, Logo: pr.Icon})
 	}
-	waiting, was := signWaiting(), f.vendor
+	waiting, was := signWaiting(p.App), f.vendor
 	if nui.Dropdown(c, &f.vendor, opts, nui.DropdownOpts{Placeholder: nui.T("Choose a vendor"), Field: true}).Disabled(waiting).Changed() {
 		if waiting {
 			f.vendor = was // Cancel first
 		} else {
-			cancelSignIn(si)
+			cancelSignIn(p.App, si)
 			f.way, f.plan, f.key, f.err = "", "", "", ""
 		}
 	}
@@ -356,10 +336,10 @@ func addBody(c *ui.Context, p *nui.Page, si client.QuotaRoutingAPI, pa client.Qu
 // waiting.
 func signInPanel(c *ui.Context, p *nui.Page, si client.QuotaRoutingAPI, kind string, live bool, cancel func()) primary {
 	k := nui.Tok(c)
-	f := &addForm
+	f := &pageStateOf(p.App).addForm
 	s := f.sign
 	if s != nil && s.Kind != kind {
-		cancelSignIn(si)
+		cancelSignIn(p.App, si)
 		s = nil
 	}
 	if w := p.Workspace(); !nui.Can(w, "full") {
@@ -450,7 +430,8 @@ func signInPanel(c *ui.Context, p *nui.Page, si client.QuotaRoutingAPI, kind str
 }
 
 func startSignIn(p *nui.Page, si client.QuotaRoutingAPI, kind string, live bool) {
-	f := &addForm
+	f := &pageStateOf(p.App).addForm
+	pollInterval := pageStateOf(p.App).signInPoll
 	f.try++
 	try := f.try
 	f.busy, f.err, f.sign = true, "", nil
@@ -459,7 +440,7 @@ func startSignIn(p *nui.Page, si client.QuotaRoutingAPI, kind string, live bool)
 		defer cancel()
 		s, err := si.StartSignIn(ctx, kind)
 		p.App.Update(func() {
-			if f.try != try {
+			if f != &pageStateOf(p.App).addForm || f.try != try {
 				// canceled, or the sheet closed, while it started
 				if err == nil {
 					cancelOnHub(si, s.ID)
@@ -473,7 +454,7 @@ func startSignIn(p *nui.Page, si client.QuotaRoutingAPI, kind string, live bool)
 			}
 			if !sheetShown(f.router) {
 				cancelOnHub(si, s.ID)
-				resetAdd()
+				resetAdd(p.App)
 				p.App.Toast(nui.T("Sign-in canceled"))
 				return
 			}
@@ -481,23 +462,22 @@ func startSignIn(p *nui.Page, si client.QuotaRoutingAPI, kind string, live bool)
 			// the sample's pages go nowhere: open only the gateway's
 			f.openPage = live
 			startRelay(p, si, s)
-			go followSignIn(p, si, s.ID)
+			go followSignIn(p, f, si, s.ID, pollInterval)
 		})
 	}()
 }
 
 // followSignIn polls sign-in id until it is over, or the form let it go.
 // One whose sheet no longer shows (the page was left) is canceled.
-func followSignIn(p *nui.Page, si client.QuotaRoutingAPI, id string) {
+func followSignIn(p *nui.Page, f *addState, si client.QuotaRoutingAPI, id string, pollInterval time.Duration) {
 	for {
-		time.Sleep(signInPoll)
+		time.Sleep(pollInterval)
 		cur := make(chan bool, 1)
 		p.App.Update(func() {
-			f := &addForm
-			ok := f.sign != nil && f.sign.ID == id && f.sign.State == "waiting"
+			ok := f == &pageStateOf(p.App).addForm && f.sign != nil && f.sign.ID == id && f.sign.State == "waiting"
 			if ok && !sheetShown(f.router) {
-				cancelSignIn(si)
-				resetAdd()
+				cancelSignIn(p.App, si)
+				resetAdd(p.App)
 				p.App.Toast(nui.T("Sign-in canceled"))
 				ok = false
 			}
@@ -517,23 +497,23 @@ func followSignIn(p *nui.Page, si client.QuotaRoutingAPI, id string) {
 		if err != nil || s.State == "waiting" {
 			continue
 		}
-		p.App.Update(func() { signInOver(p, s) })
+		p.App.Update(func() {
+			if f == &pageStateOf(p.App).addForm {
+				signInOver(p, s)
+			}
+		})
 		return
 	}
 }
 
-// signInPoll is how often a waiting sign-in is asked after; a var for
-// tests.
-var signInPoll = time.Second
-
 // signInOver shows how a sign-in ended: done closes the sheet and marks
 // the account's card; failed stays, to try again.
 func signInOver(p *nui.Page, s *client.SignIn) {
-	f := &addForm
+	f := &pageStateOf(p.App).addForm
 	if f.sign == nil || f.sign.ID != s.ID {
 		return
 	}
-	closeRelay()
+	closeRelay(p.App)
 	switch s.State {
 	case "done":
 		switch {
@@ -545,7 +525,7 @@ func signInOver(p *nui.Page, s *client.SignIn) {
 			p.App.Toast(nui.T("Signed in: {0}", s.User))
 		}
 		noteAdded(p, s.Kind, "", s.User)
-		closeAdd()
+		closeAdd(p.App)
 		p.App.Refresh()
 	case "failed":
 		f.sign = s
@@ -555,23 +535,23 @@ func signInOver(p *nui.Page, s *client.SignIn) {
 }
 
 // closeAdd clears the form and closes its sheet, when it shows.
-func closeAdd() {
-	r := addForm.router
-	resetAdd()
+func closeAdd(a *nui.App) {
+	r := pageStateOf(a).addForm.router
+	resetAdd(a)
 	if sheetShown(r) {
 		r.Replace("/quotas")
 	}
 }
 
 func pasteSignIn(p *nui.Page, si client.QuotaRoutingAPI, id, text string) {
-	f := &addForm
+	f := &pageStateOf(p.App).addForm
 	f.busy, f.err = true, ""
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		s, err := si.PasteSignIn(ctx, id, text)
 		p.App.Update(func() {
-			if f.sign == nil || f.sign.ID != id {
+			if f != &pageStateOf(p.App).addForm || f.sign == nil || f.sign.ID != id {
 				return // canceled meanwhile
 			}
 			f.busy = false
@@ -590,7 +570,7 @@ func pasteSignIn(p *nui.Page, si client.QuotaRoutingAPI, id, text string) {
 // keyPanel adds a coding plan or an API key: the preset's plan or region,
 // and the key. Its primary is Add, once there is a key.
 func keyPanel(c *ui.Context, p *nui.Page, pa client.QuotaRoutingAPI, cur *client.Preset) primary {
-	f := &addForm
+	f := &pageStateOf(p.App).addForm
 	ok := cur.NoKey || strings.TrimSpace(f.key) != ""
 	add := func() {
 		f.busy, f.err = true, ""
@@ -598,13 +578,16 @@ func keyPanel(c *ui.Context, p *nui.Page, pa client.QuotaRoutingAPI, cur *client
 		go func() {
 			id, err := pa.AddProvider(context.Background(), preset, plan, key)
 			p.App.Update(func() {
+				if f != &pageStateOf(p.App).addForm {
+					return
+				}
 				f.busy = false
 				if err != nil {
 					f.err = nui.ErrText(err)
 					return
 				}
 				noteAdded(p, "", id, "")
-				closeAdd()
+				closeAdd(p.App)
 				p.App.Toast(nui.T("Added to the pool"))
 				p.App.Refresh()
 			})
@@ -638,20 +621,14 @@ func keyPanel(c *ui.Context, p *nui.Page, pa client.QuotaRoutingAPI, cur *client
 
 // added is the account a sign-in or a key just added: the page marks its
 // card (?account=) once the workspace lists it, for a while.
-var added struct {
-	app                  *nui.App
-	kind, provider, user string
-	before               map[string]bool // the accounts there before
-	until                time.Time
-}
 
 func noteAdded(p *nui.Page, kind, provider, user string) {
-	added.app, added.kind, added.provider, added.user = p.App, kind, provider, user
-	added.until = time.Now().Add(20 * time.Second)
-	added.before = map[string]bool{}
+	pageStateOf(p.App).added.app, pageStateOf(p.App).added.kind, pageStateOf(p.App).added.provider, pageStateOf(p.App).added.user = p.App, kind, provider, user
+	pageStateOf(p.App).added.until = time.Now().Add(20 * time.Second)
+	pageStateOf(p.App).added.before = map[string]bool{}
 	if w := p.Workspace(); w != nil {
 		for _, a := range w.Accounts {
-			added.before[a.ID] = true
+			pageStateOf(p.App).added.before[a.ID] = true
 		}
 	}
 }
@@ -659,17 +636,17 @@ func noteAdded(p *nui.Page, kind, provider, user string) {
 // showAdded marks the card of the account just added, once w lists it:
 // a new account of its kind or provider, or the one it signed in as.
 func showAdded(p *nui.Page, w *client.Workspace) {
-	if added.until.IsZero() || added.app != p.App || p.Query("add") != "" {
+	if pageStateOf(p.App).added.until.IsZero() || pageStateOf(p.App).added.app != p.App || p.Query("add") != "" {
 		return
 	}
-	if time.Now().After(added.until) {
-		added.until = time.Time{}
+	if time.Now().After(pageStateOf(p.App).added.until) {
+		pageStateOf(p.App).added.until = time.Time{}
 		return
 	}
 	for _, a := range w.Accounts {
-		mine := added.provider != "" && a.Provider == added.provider || added.kind != "" && a.Kind == added.kind
-		if mine && (!added.before[a.ID] || added.user != "" && a.Label == added.user) {
-			added.until = time.Time{}
+		mine := pageStateOf(p.App).added.provider != "" && a.Provider == pageStateOf(p.App).added.provider || pageStateOf(p.App).added.kind != "" && a.Kind == pageStateOf(p.App).added.kind
+		if mine && (!pageStateOf(p.App).added.before[a.ID] || pageStateOf(p.App).added.user != "" && a.Label == pageStateOf(p.App).added.user) {
+			pageStateOf(p.App).added.until = time.Time{}
 			p.Replace("/quotas?account=" + a.ID)
 			return
 		}

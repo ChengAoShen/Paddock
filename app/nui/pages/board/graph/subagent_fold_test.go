@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"paddock/app/nui"
 	"slices"
 	"testing"
 
@@ -97,12 +98,13 @@ func TestSubagentFoldSurvivesRefresh(t *testing.T) {
 func TestRevealSubagentKeepsFold(t *testing.T) {
 	w := subFoldWorkspace()
 	w.Agents[1].Status = client.StatusDone // folded into the chip by default
-	SetPrefs(func(p *Prefs) { delete(p.Fold, "a:lead") })
+	a := &nui.App{}
+	SetPrefs(a, func(p *Prefs) { delete(p.Fold, "a:lead") })
 	s := &state{L: &Layout{ByID: map[string]*Node{}}}
-	g := &gview{w: w, s: s}
+	g := &gview{w: w, s: s, p: &nui.Page{App: a}}
 	g.reveal(hitRef{id: "run"})
-	if _, ok := CurrentPrefs().Fold["a:lead"]; ok {
-		t.Fatalf("revealing a sub-agent saved its parent's fold: %v", CurrentPrefs().Fold)
+	if _, ok := CurrentPrefs(a).Fold["a:lead"]; ok {
+		t.Fatalf("revealing a sub-agent saved its parent's fold: %v", CurrentPrefs(a).Fold)
 	}
 	if s.peek != "run" || s.selected != "run" {
 		t.Fatalf("peek = %q, selected = %q", s.peek, s.selected)

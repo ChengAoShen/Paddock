@@ -47,8 +47,7 @@ func TestHeapPerConversation(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
-	states = map[string]*state{}
-	side = false
+
 	m := client.NewMock(false)
 	src := longAll{Mock: m, history: longHistory(25)} // ~300 items, as the Hub's window
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
@@ -69,12 +68,12 @@ func TestHeapPerConversation(t *testing.T) {
 			tt.Advance(100 * time.Millisecond)
 			tt.Frame()
 		}
-		states[ag.ID].list.ScrollTo(0, ui.Start) // read it all, top to bottom
+		pageStateOf(a).states[ag.ID].list.ScrollTo(0, ui.Start) // read it all, top to bottom
 		for range 8 {
 			tt.Advance(200 * time.Millisecond)
 			tt.Frame()
 		}
-		states[ag.ID].list.ScrollToEnd()
+		pageStateOf(a).states[ag.ID].list.ScrollToEnd()
 		tt.Advance(time.Second)
 		tt.Frame()
 		n++

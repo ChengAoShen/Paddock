@@ -54,8 +54,8 @@ func TestFolded(t *testing.T) {
 func TestGraphFoldsHandoff(t *testing.T) {
 	a := newApp(t, "")
 	var s0 *state
-	grab = func(s *state) { s0 = s }
-	defer func() { grab = nil }()
+	pageStateOf(a).grab = func(s *state) { s0 = s }
+	defer func() { pageStateOf(a).grab = nil }()
 	tt := ui.NewTester(a.View, 1440, 900)
 	frames(tt, 3, 16*time.Millisecond)
 	var nid string
@@ -91,8 +91,8 @@ func TestGraphFoldsHandoff(t *testing.T) {
 func TestGraphNarrowPopCard(t *testing.T) {
 	a := newApp(t, "")
 	var s0 *state
-	grab = func(s *state) { s0 = s }
-	defer func() { grab = nil }()
+	pageStateOf(a).grab = func(s *state) { s0 = s }
+	defer func() { pageStateOf(a).grab = nil }()
 	tt := ui.NewTester(a.View, 1440, 900)
 	frames(tt, 5, 16*time.Millisecond)
 	r, ok := tt.Find("Coordinator")

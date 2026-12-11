@@ -32,7 +32,7 @@ func TestApprovalStripGoesToTheCard(t *testing.T) {
 	if !tt.HasText(line) {
 		t.Fatalf("no %q in %q", line, tt.Texts())
 	}
-	scrollUp(tt, 0)
+	scrollUp(a, tt, 0)
 	if cardShown(tt, 900) {
 		t.Fatal("the card is in sight at the conversation's start: nothing to test")
 	}

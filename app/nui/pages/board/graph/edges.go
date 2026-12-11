@@ -254,7 +254,7 @@ func (g *gview) lineWords(cu Culled) {
 	}
 	msg := func(key string, e edgeGeo, from, to, text string) {
 		head := clipName(nameOf(g.w, from)) + " → " + clipName(nameOf(g.w, to))
-		w := min(fs*22, textWidth(head, fs, 600)+textWidth("："+text, fs, 400)+fs*1.8+2)
+		w := min(fs*22, textWidth(g.p.App, head, fs, 600)+textWidth(g.p.App, "："+text, fs, 400)+fs*1.8+2)
 		x, y, ok := spot(w, along(e, middleOut))
 		if !ok {
 			return
@@ -282,7 +282,7 @@ func (g *gview) lineWords(cu Culled) {
 	}
 	for _, l := range cu.Labels {
 		text := nui.T("Dispatched {0} subtasks", l.N)
-		w := textWidth(text, fs, 400) + fs*1.8 + 2
+		w := textWidth(g.p.App, text, fs, 400) + fs*1.8 + 2
 		lead := l.ID[2:]
 		// Along the lead's dispatch edges, from the lead; then above it.
 		var pts [][2]float32

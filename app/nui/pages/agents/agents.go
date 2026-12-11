@@ -42,7 +42,7 @@ type state struct {
 }
 
 // installPoll is how often a running install is asked how it goes.
-var installPoll = 1500 * time.Millisecond
+const installPoll = 1500 * time.Millisecond
 
 // job is an install followed until it ends (InstallButton).
 type job struct {
@@ -171,7 +171,7 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 					nui.Faint(c, nui.T("Also on:")).SingleLine().Shrink(0)
 					for _, o := range others {
 						if nui.Btn(c.Key(o.ID), o.Name, "", nui.BtnGhost, nui.BtnXs).Clicked() {
-							chosenMachine[p.App] = o.ID
+							machineChoiceOf(p.App).id = o.ID
 						}
 					}
 				})

@@ -37,7 +37,7 @@ func TestReviewByAnotherAgent(t *testing.T) {
 			t.Errorf("no %q in the sheet: %q", s, tt.Texts())
 		}
 	}
-	st := stateOf("a-lead")
+	st := stateOf(a, "a-lead")
 	if st.bg.review == nil {
 		t.Fatal("no sheet")
 	}
@@ -93,7 +93,7 @@ func TestReviewItself(t *testing.T) {
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	d := detail(t, m, "a-backend")
-	st := stateOf("a-backend")
+	st := stateOf(a, "a-backend")
 	openReview(st, d, a.Workspace(), false)
 	st.bg.review.who, st.bg.review.what, st.bg.review.base = whoSelf, client.ReviewBranch, "dev"
 	tt.Frame()
@@ -135,10 +135,10 @@ func TestReviewButtonsAndRule(t *testing.T) {
 	if !tt.HasText("Review the changes") {
 		t.Fatalf("the button opens no sheet: %q", tt.Texts())
 	}
-	stateOf("a-backend").bg.review = nil
+	stateOf(a, "a-backend").bg.review = nil
 	tt.Frame()
 	d := detail(t, m, "a-backend")
-	st := stateOf("a-backend")
+	st := stateOf(a, "a-backend")
 	openReview(st, d, a.Workspace(), true)
 	tt.Frame()
 	if !tt.HasText("Add a review") || tt.HasText("Itself") || !tt.HasText("rounds, then it stops and says so") {
@@ -197,7 +197,7 @@ func TestForkDialog(t *testing.T) {
 		t.Fatalf("no seat picker: %q", tt.Texts())
 	}
 	d := detail(t, m, "a-backend")
-	if in := forkInput(d, stateOf("a-backend").bg.fork.seat); in.Agent != "" || in.Model != "" {
+	if in := forkInput(d, stateOf(a, "a-backend").bg.fork.seat); in.Agent != "" || in.Model != "" {
 		t.Fatalf("an unchanged fork asks %+v", in)
 	}
 	if in := forkInput(d, client.Agent{Program: "claude", Model: "claude-opus-5-5"}); in.Agent != "claude" || in.Model != "claude-opus-5-5" {
@@ -304,25 +304,25 @@ func TestReviewShots(t *testing.T) {
 		do    func(t *testing.T, a *nui.App, m *client.Mock, tt *ui.Tester)
 	}{
 		{"review-sheet", "a-lead", nil, func(t *testing.T, a *nui.App, m *client.Mock, tt *ui.Tester) {
-			openReview(stateOf("a-lead"), detail(t, m, "a-lead"), a.Workspace(), false)
+			openReview(stateOf(a, "a-lead"), detail(t, m, "a-lead"), a.Workspace(), false)
 		}},
 		{"review-sheet-new", "a-lead", nil, func(t *testing.T, a *nui.App, m *client.Mock, tt *ui.Tester) {
-			openReview(stateOf("a-lead"), detail(t, m, "a-lead"), a.Workspace(), false)
-			stateOf("a-lead").bg.review.who = whoNew
-			stateOf("a-lead").bg.review.what = client.ReviewBranch
+			openReview(stateOf(a, "a-lead"), detail(t, m, "a-lead"), a.Workspace(), false)
+			stateOf(a, "a-lead").bg.review.who = whoNew
+			stateOf(a, "a-lead").bg.review.what = client.ReviewBranch
 		}},
 		{"review-rule", "a-lead", nil, func(t *testing.T, a *nui.App, m *client.Mock, tt *ui.Tester) {
-			openReview(stateOf("a-lead"), detail(t, m, "a-lead"), a.Workspace(), true)
+			openReview(stateOf(a, "a-lead"), detail(t, m, "a-lead"), a.Workspace(), true)
 		}},
 		{"review-card", "a-lead", nil, func(t *testing.T, a *nui.App, m *client.Mock, tt *ui.Tester) { review(t, a, m, "a-lead") }},
 		{"review-card-2col", "a-backend", []string{"a-lead"}, func(t *testing.T, a *nui.App, m *client.Mock, tt *ui.Tester) {
 			review(t, a, m, "a-lead")
 		}},
 		{"review-sheet-2col", "a-backend", []string{"a-lead"}, func(t *testing.T, a *nui.App, m *client.Mock, tt *ui.Tester) {
-			openReview(stateOf("a-lead"), detail(t, m, "a-lead"), a.Workspace(), false)
+			openReview(stateOf(a, "a-lead"), detail(t, m, "a-lead"), a.Workspace(), false)
 		}},
 		{"fork", "a-lead", nil, func(t *testing.T, a *nui.App, m *client.Mock, tt *ui.Tester) {
-			openFork(stateOf("a-lead"), detail(t, m, "a-lead"))
+			openFork(stateOf(a, "a-lead"), detail(t, m, "a-lead"))
 		}},
 	} {
 		t.Run(s.name, func(t *testing.T) {

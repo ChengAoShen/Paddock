@@ -77,4 +77,4 @@ func machineColor(k *nui.Tokens, slot int) ui.Color {
 	return k.Accent
 }
 
-func (g *gview) multi() bool { return g.machines.multi && CurrentPrefs().GroupBy != ByDevice }
+func (g *gview) multi() bool { return g.machines.multi && CurrentPrefs(g.p.App).GroupBy != ByDevice }

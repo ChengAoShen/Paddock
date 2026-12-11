@@ -88,7 +88,7 @@ func TestLongTurnOneScreen(t *testing.T) {
 			a.SaveSettings(func(s *nui.Settings) { s.TurnsOpen = false }) // as by default
 			tt := ui.NewTester(a.View, 1440, 900)
 			frames(tt, 3)
-			toEnd(tt)
+			toEnd(a, tt)
 			if !tt.HasText("把登录模块整理一遍，跑完所有测试。") {
 				t.Errorf("the message is off the screen: %q", tt.Texts())
 			}
@@ -153,7 +153,7 @@ func TestLongTurnShots(t *testing.T) {
 			}
 			tt.SetScale(2)
 			frames(tt, 3)
-			toEnd(tt)
+			toEnd(a, tt)
 			nuitest.SavePNG(t, filepath.Join(dir, "longturn-"+tc.name+".png"), tt.Image())
 		})
 	}

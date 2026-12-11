@@ -116,16 +116,16 @@ func finishedColumn(c *ui.Context, p *nui.Page, w *client.Workspace, list []clie
 	}
 	b.Children(func() {
 		icon := "chevron.right"
-		if st.cols.finOpen {
+		if pageStateOf(p.App).st.cols.finOpen {
 			icon = "chevron.down"
 		}
 		nui.Icon(c, icon, 11).TextColor(k.Text3)
 		ui.Text(c, line).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine()
 	})
 	if b.Clicked() {
-		st.cols.finOpen = !st.cols.finOpen
+		pageStateOf(p.App).st.cols.finOpen = !pageStateOf(p.App).st.cols.finOpen
 	}
-	if st.cols.finOpen {
+	if pageStateOf(p.App).st.cols.finOpen {
 		for _, s := range list {
 			taskCard(c.Key(s.Task.ID), p, w, s, now)
 		}
@@ -319,32 +319,32 @@ func acceptBody(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSu
 			acceptTask(p, id, true)
 		}
 		if nui.Can(w, "full") && nui.Btn(c.Key("back"+id), nui.T("Send back to its lead"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
-			if st.cols.backFor == id {
-				st.cols.backFor = ""
+			if pageStateOf(p.App).st.cols.backFor == id {
+				pageStateOf(p.App).st.cols.backFor = ""
 			} else {
-				st.cols.backFor, st.cols.backText = id, ""
+				pageStateOf(p.App).st.cols.backFor, pageStateOf(p.App).st.cols.backText = id, ""
 			}
 		}
 	})
-	if st.cols.backFor != id {
+	if pageStateOf(p.App).st.cols.backFor != id {
 		return
 	}
 	// Send back: one line to the lead, which takes the task up again.
 	ui.Row(c).Height(30).Gap(4).Padding(0, 4, 0, 10).Radius(nui.RTile).Background(k.FieldBG).Border(1, k.FieldBorder).Children(func() {
-		in := ui.TextInput(c, &st.cols.backText).Placeholder(nui.T("What should the lead change?")).Label(nui.T("Send back to the lead")).
+		in := ui.TextInput(c, &pageStateOf(p.App).st.cols.backText).Placeholder(nui.T("What should the lead change?")).Label(nui.T("Send back to the lead")).
 			FontSize(nui.FSXs).Grow(1).MinWidth(0).Background(ui.Transparent).Border(0, ui.Transparent)
 		send := in.Submitted()
 		if nui.IconBtn(c, "arrow.up", nui.T("Send back to the lead"), 12).Clicked() {
 			send = true
 		}
-		if text := strings.TrimSpace(st.cols.backText); send && text != "" {
+		if text := strings.TrimSpace(pageStateOf(p.App).st.cols.backText); send && text != "" {
 			p.App.Do(func(ctx context.Context, src client.Source) error {
 				ops, ok := src.(client.TeamAPI)
 				if !ok {
 					return client.ErrUnsupported
 				}
 				return ops.SendTeam(ctx, id, "", text)
-			}, func() { st.cols.backFor, st.cols.backText = "", "" })
+			}, func() { pageStateOf(p.App).st.cols.backFor, pageStateOf(p.App).st.cols.backText = "", "" })
 		}
 	})
 }

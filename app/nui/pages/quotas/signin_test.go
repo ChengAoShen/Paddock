@@ -87,10 +87,13 @@ func (s *signSample) canceledIDs() []string {
 
 // startClaude opens Add on src, picks Claude and signs in, until it
 // waits.
-func startClaude(t *testing.T, src *signSample) (*nui.App, *ui.Tester) {
+func startClaude(t *testing.T, src *signSample, poll ...time.Duration) (*nui.App, *ui.Tester) {
 	t.Helper()
 	a, tt := joinedApp(t, src, "/quotas?add=1")
-	addForm.vendor, addForm.way = "claude", "signin"
+	if len(poll) != 0 {
+		pageStateOf(a).signInPoll = poll[0]
+	}
+	pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.way = "claude", "signin"
 	tt.Frame()
 	if !shows(tt, "Sign in") || !shows(tt, "Cancel") || shows(tt, "Done") {
 		t.Fatalf("before the sign-in the foot is Sign in and Cancel: %q", tt.Texts())
@@ -98,9 +101,9 @@ func startClaude(t *testing.T, src *signSample) (*nui.App, *ui.Tester) {
 	if err := tt.Click("Sign in"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}
-	frameUntil(t, tt, signWaiting)
+	frameUntil(t, tt, func() bool { return signWaiting(a) })
 	tt.Frame()
-	if !signWaiting() || !tt.HasText("Waiting for the sign-in…") {
+	if !signWaiting(a) || !tt.HasText("Waiting for the sign-in…") {
 		t.Fatalf("not waiting: %q", tt.Texts())
 	}
 	return a, tt
@@ -117,9 +120,9 @@ func shows(tt *ui.Tester, s string) bool {
 }
 
 // presetsLoaded waits for the key presets, read in the background.
-func presetsLoaded(t *testing.T, tt *ui.Tester) {
+func presetsLoaded(a *nui.App, t *testing.T, tt *ui.Tester) {
 	t.Helper()
-	frameUntil(t, tt, func() bool { return len(addForm.presets) > 0 })
+	frameUntil(t, tt, func() bool { return len(pageStateOf(a).addForm.presets) > 0 })
 	frames(tt, 2)
 }
 
@@ -160,14 +163,14 @@ func TestAddWaitingCannotBeDismissed(t *testing.T) {
 	}
 	tt.ClickAt(5, 300)
 	frames(tt, 2)
-	if !signWaiting() || a.Router.Location() != "/quotas?add=1" {
+	if !signWaiting(a) || a.Router.Location() != "/quotas?add=1" {
 		t.Fatalf("a click outside closed it: %q", tt.Texts())
 	}
 	// the waiting button is no button
 	if err := tt.Click("Waiting for the sign-in…"); err == nil {
 		frames(tt, 2)
 	}
-	if !signWaiting() {
+	if !signWaiting(a) {
 		t.Fatal("the waiting button did something")
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -179,7 +182,7 @@ func TestAddWaitingCannotBeDismissed(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
-	if !signWaiting() || a.Router.Location() != "/quotas?add=1" {
+	if !signWaiting(a) || a.Router.Location() != "/quotas?add=1" {
 		t.Fatalf("Keep waiting dropped it: %q", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -188,7 +191,7 @@ func TestAddWaitingCannotBeDismissed(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
-	if signWaiting() || !shows(tt, "Sign in") || a.Router.Location() != "/quotas?add=1" {
+	if signWaiting(a) || !shows(tt, "Sign in") || a.Router.Location() != "/quotas?add=1" {
 		t.Fatalf("Stop did not go back to before the sign-in: %q", tt.Texts())
 	}
 	frameUntil(t, tt, func() bool { return len(src.canceledIDs()) == 1 })
@@ -206,7 +209,7 @@ func TestAddCancelStopsSignIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
-	if signWaiting() || !shows(tt, "Sign in") || !tt.HasText("Add a subscription or API key") {
+	if signWaiting(a) || !shows(tt, "Sign in") || !tt.HasText("Add a subscription or API key") {
 		t.Fatalf("%q", tt.Texts())
 	}
 	frameUntil(t, tt, func() bool { return len(src.canceledIDs()) == 1 })
@@ -273,16 +276,13 @@ func TestAddSignInFailedRetry(t *testing.T) {
 // Leaving the sheet by other navigation cancels the sign-in, with one
 // toast.
 func TestAddLeftCancelsSignIn(t *testing.T) {
-	old := signInPoll
-	signInPoll = 20 * time.Millisecond
-	defer func() { signInPoll = old }()
 	src := &signSample{Mock: client.NewMock(false)}
-	a, tt := startClaude(t, src)
+	a, tt := startClaude(t, src, 20*time.Millisecond)
 	a.Router.Push("/board")
-	frameUntil(t, tt, func() bool { return len(src.canceledIDs()) == 1 && !signWaiting() })
+	frameUntil(t, tt, func() bool { return len(src.canceledIDs()) == 1 && !signWaiting(a) })
 	tt.Frame()
-	if got := src.canceledIDs(); len(got) != 1 || signWaiting() || !tt.HasText("Sign-in canceled") {
-		t.Fatalf("canceled %q waiting %v: %q", got, signWaiting(), tt.Texts())
+	if got := src.canceledIDs(); len(got) != 1 || signWaiting(a) || !tt.HasText("Sign-in canceled") {
+		t.Fatalf("canceled %q waiting %v: %q", got, signWaiting(a), tt.Texts())
 	}
 }
 
@@ -291,24 +291,24 @@ func TestAddLeftCancelsSignIn(t *testing.T) {
 func TestAddKeyFlow(t *testing.T) {
 	src := &signSample{Mock: client.NewMock(false)}
 	a, tt := joinedApp(t, src, "/quotas?add=1")
-	addForm.vendor = "deepseek"
-	presetsLoaded(t, tt)
+	pageStateOf(a).addForm.vendor = "deepseek"
+	presetsLoaded(a, t, tt)
 	if !shows(tt, "Add") || !shows(tt, "Cancel") || shows(tt, "Add to the pool") || shows(tt, "Done") {
 		t.Fatalf("the key's foot: %q", tt.Texts())
 	}
 	_ = tt.Click("Add")
 	frames(tt, 3)
-	if len(src.added) != 0 || addForm.busy {
+	if len(src.added) != 0 || pageStateOf(a).addForm.busy {
 		t.Fatal("Add worked with no key")
 	}
-	addForm.key = "sk-test-123"
+	pageStateOf(a).addForm.key = "sk-test-123"
 	tt.Frame()
 	hold := make(chan struct{})
 	src.hold = hold
 	if err := tt.Click("Add"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}
-	if !addForm.busy {
+	if !pageStateOf(a).addForm.busy {
 		t.Fatal("not checking")
 	}
 	close(hold)
@@ -317,14 +317,14 @@ func TestAddKeyFlow(t *testing.T) {
 	src.mu.Lock()
 	got := append([]string(nil), src.added...)
 	src.mu.Unlock()
-	if len(got) != 1 || got[0] != "deepseek" || addForm.key != "" || tt.HasText("Add a subscription or API key") {
+	if len(got) != 1 || got[0] != "deepseek" || pageStateOf(a).addForm.key != "" || tt.HasText("Add a subscription or API key") {
 		t.Fatalf("added %v: %q", got, tt.Texts())
 	}
 	// and Cancel closes a key form
 	a.Router.Push("/quotas?add=1")
 	tt.Frame()
-	addForm.vendor = "deepseek"
-	presetsLoaded(t, tt)
+	pageStateOf(a).addForm.vendor = "deepseek"
+	presetsLoaded(a, t, tt)
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatal(err)
 	}

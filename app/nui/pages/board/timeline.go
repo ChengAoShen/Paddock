@@ -47,7 +47,6 @@ var tlSteps = func() []time.Duration {
 // timelineState is the timeline's zoom and scroll, kept while the app runs.
 // tlFold are the project segments folded ("tl:<project>"), kept between
 // launches (prefs.go).
-var tlFold = map[string]bool{}
 
 type timelineState struct {
 	ppm    float64 // pixels per millisecond; 0 until fitted
@@ -119,9 +118,9 @@ func depth(a client.Agent) int {
 
 func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.Agent) {
 	k := nui.Tok(c)
-	ts := &st.tl
+	ts := &pageStateOf(p.App).st.tl
 	now := time.Now()
-	fold := tlFold
+	fold := pageStateOf(p.App).tlFold
 
 	// Lanes: agents come sorted; a project and a tree take the place of
 	// their first agent.
@@ -204,7 +203,7 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 				rows = append(rows, tlRowT{kind: rowLane, a: a, ended: ended[a.ID]})
 			}
 			if len(quiet) > 0 {
-				if tlFold["quiet:"+task] {
+				if pageStateOf(p.App).tlFold["quiet:"+task] {
 					for _, a := range quiet {
 						rows = append(rows, tlRowT{kind: rowLane, a: a, ended: ended[a.ID]})
 					}
@@ -378,11 +377,11 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 					for _, r := range rows {
 						switch r.kind {
 						case rowSeg:
-							segRow(c, r, total, headBG)
+							segRow(p.App, c, r, total, headBG)
 						case rowTeam:
 							teamRow(c, p, r, total, headBG, from, now)
 						case rowQuiet:
-							quietRow(c, r, total, headBG)
+							quietRow(p.App, c, r, total, headBG)
 						default:
 							lane(c, p, r, events[r.a.ID], total, x, from, now, headBG)
 						}
@@ -440,10 +439,10 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 	}
 }
 
-func segRow(c *ui.Context, r tlRowT, total float32, headBG ui.Color) {
+func segRow(a *nui.App, c *ui.Context, r tlRowT, total float32, headBG ui.Color) {
 	k := nui.Tok(c)
 	key := "tl:" + r.key
-	folded := tlFold[key]
+	folded := pageStateOf(a).tlFold[key]
 	// Reversed: the track is built first, so that the head paints over it.
 	segBG := k.Hover.Alpha(float32(k.Hover.A) / 255 * .7)
 	ui.Row(c.Key("s" + r.key)).Reverse().Height(tlRow).Background(segBG).Children(func() {
@@ -464,7 +463,7 @@ func segRow(c *ui.Context, r tlRowT, total float32, headBG ui.Color) {
 			ui.Text(c, fmt.Sprint(r.n)).FontSize(nui.FSSm).TextColor(k.Text3)
 		})
 		if h.Clicked() {
-			tlFold[key] = !folded
+			pageStateOf(a).tlFold[key] = !folded
 		}
 	})
 }
@@ -525,9 +524,9 @@ func teamRow(c *ui.Context, p *nui.Page, r tlRowT, total float32, headBG ui.Colo
 }
 
 // quietRow folds a team's agents with nothing in the range.
-func quietRow(c *ui.Context, r tlRowT, total float32, headBG ui.Color) {
+func quietRow(a *nui.App, c *ui.Context, r tlRowT, total float32, headBG ui.Color) {
 	k := nui.Tok(c)
-	open := tlFold["quiet:"+r.key]
+	open := pageStateOf(a).tlFold["quiet:"+r.key]
 	label := nui.T("{0} with no activity in this range", nui.AgentsText(r.n))
 	if open {
 		label = nui.T("Fold the agents with no activity")
@@ -548,7 +547,7 @@ func quietRow(c *ui.Context, r tlRowT, total float32, headBG ui.Color) {
 			ui.Text(c, label).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine().Shrink(1)
 		})
 		if h.Clicked() {
-			tlFold["quiet:"+r.key] = !open
+			pageStateOf(a).tlFold["quiet:"+r.key] = !open
 		}
 	})
 }
