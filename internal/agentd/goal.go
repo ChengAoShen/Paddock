@@ -475,9 +475,21 @@ func (s *Session) dropGoalPromptsLocked() bool {
 // its reply is all the agent says from here while the goal runs).
 func (s *Session) goalTurnStarted(p PromptRecord) {
 	s.mu.Lock()
-	s.turnOrigin = p.Origin
+	s.turnOrigin, s.goalYield = p.Origin, false
 	if p.Origin == OriginGoal {
 		s.turnText.Reset()
+	}
+	s.mu.Unlock()
+}
+
+// goalYields notes that the running turn, if it is the goal's, is being
+// stopped for a message sent now (an interrupt): the person wrote to the
+// agent, they did not stop the goal, so it is not paused and goes on
+// after the message.
+func (s *Session) goalYields() {
+	s.mu.Lock()
+	if s.running && s.turnOrigin == OriginGoal {
+		s.goalYield = true
 	}
 	s.mu.Unlock()
 }
@@ -493,6 +505,8 @@ func (s *Session) goalTurnEnded(p PromptRecord, stopReason, errText string) {
 	text := s.turnText.String()
 	var next *SessionGoal
 	check := false
+	yield := s.goalYield
+	s.goalYield = false
 	g, changed := s.changeGoalLocked(func(g *SessionGoal) bool {
 		if g.State != GoalRunning || g.By == "" {
 			return false
@@ -500,6 +514,18 @@ func (s *Session) goalTurnEnded(p PromptRecord, stopReason, errText string) {
 		switch {
 		case errText != "":
 			g.State, g.Reason, g.Note = GoalFailed, GoalReasonError, errText
+		case stopReason == acp.StopCancelled && yield:
+			// Stopped for the person's message: the round is sent again
+			// after it; the program's own goal is the program's to carry on.
+			if g.By == GoalByProgram {
+				if !s.goalReports {
+					s.armGoalTimerLocked(g.Started)
+				}
+				return false
+			}
+			n := *g
+			next = &n
+			return false
 		case stopReason == acp.StopCancelled:
 			g.State, g.Reason = GoalPaused, GoalReasonCancelled
 		case g.By == GoalByProgram:
@@ -523,6 +549,9 @@ func (s *Session) goalTurnEnded(p PromptRecord, stopReason, errText string) {
 	})
 	s.mu.Unlock()
 	if !changed {
+		if next != nil {
+			_ = s.enqueue(PromptRecord{Text: s.goalPrompt(*next, ""), Origin: OriginGoal}, false)
+		}
 		return
 	}
 	s.goalChanged()

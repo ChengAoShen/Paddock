@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"paddock/internal/acp"
+	"paddock/internal/agentcfg"
 	"paddock/internal/worktree"
 )
 
@@ -125,7 +126,10 @@ func (s *Session) turn(p PromptRecord) {
 		}
 		s.mu.Unlock()
 		end["stop_reason"] = res.StopReason
-		if res.Usage != nil {
+		// Copilot CLI ends a cancelled turn with the whole conversation's
+		// tokens: not the turn's, so not counted as its.
+		total := res.StopReason == acp.StopCancelled && agentcfg.Cap(s.agent.ID).CancelUsageTotal
+		if res.Usage != nil && !total {
 			end["usage"] = res.Usage // the turn's tokens, from agents that tell them
 		}
 	}

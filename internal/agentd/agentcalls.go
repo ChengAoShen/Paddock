@@ -3,6 +3,7 @@ package agentd
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"strings"
 	"time"
 
@@ -160,6 +161,10 @@ func (s *Session) RequestPermission(ctx context.Context, req acp.RequestPermissi
 func (s *Session) requestPermission(ctx context.Context, req acp.RequestPermissionRequest) (acp.PermissionOutcome, error) {
 	meta := s.Meta()
 	tc := s.knownCall(req.ToolCall)
+	if len(req.Options) == 0 && asksSignIn(tc.Title) {
+		s.signInAsked(tc.Title)
+		return acp.Cancelled(), nil
+	}
 	a := s.newApproval(meta, ApprovalPermission, tc, req.Options)
 	if q := choicesQuestion(a.Facts, tc, req.Options); q != nil {
 		a.Type, a.Question = ApprovalQuestion, q
@@ -198,6 +203,34 @@ func (s *Session) requestPermission(ctx context.Context, req acp.RequestPermissi
 		s.addNote(denyNote(a, v.res.Reason))
 	}
 	return v.outcome, nil
+}
+
+// asksSignIn reports whether a question with nothing to pick asks the
+// person to sign in to the program (Droid: "Sign in to Factory").
+func asksSignIn(text string) bool {
+	t := strings.ToLower(text)
+	for _, w := range []string{"sign in", "sign-in", "signin", "log in", "login", "authenticate"} {
+		if strings.Contains(t, w) {
+			return true
+		}
+	}
+	return false
+}
+
+// signInAsked ends the session on the program's question to sign in:
+// nobody can answer it from here, so it would wait for ever. The error
+// says what the program needs.
+func (s *Session) signInAsked(asked string) {
+	need := "its own account: sign in to it in a terminal first"
+	if s.agent.SignIn != "" {
+		need = s.agent.SignIn + ", even when wired to the pool"
+	}
+	err := fmt.Errorf("%s asked to sign in (%q): it needs %s", s.agent.Name, strings.TrimSpace(asked), need)
+	go func() {
+		s.publish(EventError, map[string]string{"message": err.Error()})
+		s.setStatus(StatusError, err.Error())
+		s.shutdown()
+	}()
 }
 
 // agentGrant applies an approved request of the agent's own (e.g.
@@ -275,6 +308,10 @@ func (s *Session) Elicit(ctx context.Context, req acp.ElicitationRequest) (acp.E
 	tc := s.knownCall(acp.ToolCall{ToolCallID: req.ToolCallID})
 	if tc.Title == "" {
 		tc.Title = req.Message
+	}
+	if req.URL == "" && (req.RequestedSchema == nil || len(req.RequestedSchema.Properties) == 0) && asksSignIn(req.Message) {
+		s.signInAsked(req.Message)
+		return acp.ElicitationResponse{Action: "cancel"}, nil
 	}
 	a := s.newApproval(meta, ApprovalQuestion, tc, nil)
 	a.Question = questionFromElicitation(req)

@@ -590,12 +590,7 @@ func (h *Hub) delegate(ctx context.Context, me store.Session, r DelegateRequest)
 	spec := MemberSpec{Agent: r.Agent, Model: r.Model, Mode: r.Mode, Effort: r.Effort, Name: r.Name, Role: r.Role, Device: r.Device, Dir: r.Dir}
 	if spec.Agent == "" {
 		// The team's roster suggests one; else the same program as me.
-		for _, w := range h.settings(me.Team).Roster {
-			if r.Role != "" && strings.EqualFold(w.Role, r.Role) || r.Name != "" && strings.EqualFold(w.Name, r.Name) {
-				spec.Agent, spec.Model = w.Agent, firstNonEmpty(spec.Model, w.Model)
-				spec.Device, spec.Dir = firstNonEmpty(spec.Device, w.Device), firstNonEmpty(spec.Dir, w.Dir)
-			}
-		}
+		spec = fromRoster(h.settings(me.Team).Roster, spec, r.Role, r.Name)
 		if spec.Agent == "" {
 			spec.Agent = me.Agent
 		}
@@ -628,6 +623,24 @@ func (h *Hub) delegate(ctx context.Context, me store.Session, r DelegateRequest)
 	return jsonResult(map[string]any{"started": x.Name, "session": x.ID, "agent": x.Agent, "model": x.Model,
 		"branch": meta.Branch, "worktree": meta.Worktree, "device": x.Device,
 		"note": "It works on its own and reports back to you (you will be prompted, or use wait_for_message)."}), nil
+}
+
+// fromRoster fills a delegation that names no program from the roster's
+// row for that role or name: the first that matches, its program and its
+// model together. (Going on through the rows left one row's model on a
+// later row's program.) A model the delegator named was named without a
+// program, so it is for its own: it stays only when the row's program is
+// that one or the row has none.
+func fromRoster(roster []MemberSpec, spec MemberSpec, role, name string) MemberSpec {
+	for _, w := range roster {
+		if w.Agent == "" || !(role != "" && strings.EqualFold(w.Role, role) || name != "" && strings.EqualFold(w.Name, name)) {
+			continue
+		}
+		spec.Agent, spec.Model = w.Agent, firstNonEmpty(w.Model, spec.Model)
+		spec.Device, spec.Dir = firstNonEmpty(spec.Device, w.Device), firstNonEmpty(spec.Dir, w.Dir)
+		break
+	}
+	return spec
 }
 
 // prepareDelegation starts a stopped member and waits for its adapter so

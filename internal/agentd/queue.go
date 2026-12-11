@@ -116,6 +116,7 @@ func (s *Session) deliver(p PromptRecord, how string) error {
 			return err
 		}
 		if running {
+			s.goalYields()
 			return s.cancel(cancelKeep)
 		}
 		return nil
@@ -185,6 +186,7 @@ func (s *Session) sendQueued(qid, how string) error {
 		s.mu.Unlock()
 		s.poke()
 		if running {
+			s.goalYields()
 			return s.cancel(cancelKeep)
 		}
 		return nil

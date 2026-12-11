@@ -3,6 +3,8 @@ package agentcfg
 import (
 	"path/filepath"
 	"strings"
+
+	"paddock/internal/agentcfg/edit"
 )
 
 var qwenAgent = &Agent{
@@ -58,7 +60,32 @@ func wireQwen(w *Wiring) error {
 	if err := d.Set(w.Key, "env", qwenKeyEnv); err != nil {
 		return err
 	}
+	if err := quietQwen(d); err != nil {
+		return err
+	}
 	return d.Set(w.Model, "model", "name")
+}
+
+// qwenQuiet are the settings behind Qwen Code 0.x's own requests to the
+// model after a turn (read in 0.29.7's bundle, all on unless false):
+// memories extracted from the conversation, their consolidation, and a
+// suggested next prompt. A session Paddock drives uses none of them and
+// each is spent from the pool.
+var qwenQuiet = [][]string{
+	{"memory", "enableManagedAutoMemory"},
+	{"memory", "enableManagedAutoDream"},
+	{"ui", "enableFollowupSuggestions"},
+}
+
+// quietQwen turns those off, also where the file had one on: it is the
+// file of a session through the pool, and restore puts the file back.
+func quietQwen(d edit.Doc) error {
+	for _, path := range qwenQuiet {
+		if err := d.Set(false, path...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // qwen1Model is one model of Qwen Code 1.x's paddock provider (verified

@@ -180,9 +180,12 @@ type Session struct {
 	goalCmd, cmdsSeen, goalReports bool
 	goalTimer                      *time.Timer
 	turnOrigin                     string
-	turnText                       strings.Builder
-	turnMsg                        string
-	turnBreak                      bool
+	// goalYield: the goal's running turn was stopped for a message sent
+	// now, not by Stop: the goal goes on after it.
+	goalYield bool
+	turnText  strings.Builder
+	turnMsg   string
+	turnBreak bool
 	// goalImages go with the prompt that starts the goal set last.
 	goalImages []Attachment
 

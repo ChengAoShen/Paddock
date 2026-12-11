@@ -77,6 +77,11 @@ type Capability struct {
 	// Claude Code, Codex and Antigravity CLI); the lists say so.
 	Experimental bool
 
+	// CancelUsageTotal: the usage the program ends a cancelled turn with
+	// is the whole conversation's so far, not the turn's, and is not
+	// recorded as the turn's (Copilot CLI).
+	CancelUsageTotal bool
+
 	// SwitchNative and SwitchAdapter say how a pool session is put on
 	// another pool model, through the built-in driver and through the
 	// program's ACP adapter (or its own ACP server).
@@ -160,7 +165,7 @@ var Capabilities = []Capability{
 		DirectStrip: []string{"GOOGLE_GEMINI_BASE_URL", "GEMINI_API_KEY"}},
 	{ID: "qwen", Names: []string{"qwen-code"}, Via: ViaConfig, Experimental: true},
 	{ID: "kimi", Names: []string{"kimi-code", "kimi-cli"}, Via: ViaConfig, Experimental: true},
-	{ID: "copilot", Names: []string{"copilot-cli", "gh-copilot"}, Via: ViaConfig, Experimental: true},
+	{ID: "copilot", Names: []string{"copilot-cli", "gh-copilot"}, Via: ViaConfig, Experimental: true, CancelUsageTotal: true},
 	{ID: "droid", Names: []string{"factory", "factory-droid"}, Via: ViaConfig, Experimental: true},
 	{ID: "dsh", Names: []string{"deepseek", "deepseek-harness"}, Experimental: true},
 	{ID: "mcode", Names: []string{"minimax", "minimax-code"}, Experimental: true},

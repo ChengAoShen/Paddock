@@ -711,6 +711,24 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 			"content": []any{map[string]any{"type": "content", "content": acp.TextBlock("API Error: 429 Too Many Requests: quota exceeded, retry after 90 seconds")}}})
 		a.say(sid, "the subagent could not run")
 		return done()
+	case "signin":
+		// The program's own sign-in asked as a question with nothing to
+		// pick (Droid without a Factory account).
+		var perm acp.RequestPermissionResponse
+		err := a.conn.Call(context.Background(), "session/request_permission", map[string]any{
+			"sessionId": sid, "toolCall": map[string]any{"toolCallId": "s1", "title": "Sign in to Factory"},
+			"options": []any{},
+		}, &perm)
+		if err == nil {
+			a.say(sid, "signin: "+perm.Outcome.Outcome)
+		}
+		<-ctx.Done()
+		return acp.PromptResponse{StopReason: acp.StopCancelled}, nil
+	case "cancelusage":
+		// A cancelled turn that reports the whole conversation's usage as
+		// its own (Copilot CLI).
+		<-ctx.Done()
+		return acp.PromptResponse{StopReason: acp.StopCancelled, Usage: &acp.PromptUsage{InputTokens: 900000, OutputTokens: 50000, TotalTokens: 950000}}, nil
 	case "outside":
 		err := a.conn.Call(ctx, "fs/write_text_file", acp.WriteTextFileRequest{SessionID: sid, Path: filepath.Join(filepath.Dir(cwd), "escape.txt"), Content: "x"}, nil)
 		a.say(sid, fmt.Sprintf("outside: %v", err))
