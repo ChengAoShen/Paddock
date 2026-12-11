@@ -78,13 +78,13 @@ func header(c *ui.Context, p *nui.Page, st *state) {
 		nui.PageHead(c, nui.T("Schedule"), "", nil)
 	}
 	ui.Row(c).Wrap().Gap(6).Children(func() {
-		if button(c, nui.T("Prev")).Clicked() {
+		if button(c, nui.T("Prev week")).Clicked() {
 			st.week = st.week.AddDate(0, 0, -7)
 		}
 		if button(c, nui.T("Today")).Clicked() {
 			st.week = monday(time.Now())
 		}
-		if button(c, nui.T("Next")).Clicked() {
+		if button(c, nui.T("Next week")).Clicked() {
 			st.week = st.week.AddDate(0, 0, 7)
 		}
 		ui.Text(c, st.week.Format("Jan 02")+" – "+st.week.AddDate(0, 0, 6).Format("Jan 02, 2006")).

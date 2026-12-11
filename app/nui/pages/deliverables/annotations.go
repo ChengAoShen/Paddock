@@ -168,11 +168,11 @@ func annotationPanelBody(c *ui.Context, p *nui.Page, key, patch, fallback string
 	panel.page = min(panel.page, pages-1)
 	if pages > 1 {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			if nui.Btn(c, nui.T("Previous"), "", nui.BtnDefault, nui.BtnSm).Disabled(panel.page == 0).Clicked() {
+			if nui.Btn(c, nui.T("Previous page"), "", nui.BtnDefault, nui.BtnSm).Disabled(panel.page == 0).Clicked() {
 				panel.page--
 			}
 			nui.Faint(c, fmt.Sprintf("%d / %d", panel.page+1, pages))
-			if nui.Btn(c, nui.T("Next"), "", nui.BtnDefault, nui.BtnSm).Disabled(panel.page+1 == pages).Clicked() {
+			if nui.Btn(c, nui.T("Next page"), "", nui.BtnDefault, nui.BtnSm).Disabled(panel.page+1 == pages).Clicked() {
 				panel.page++
 			}
 		})
