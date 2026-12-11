@@ -245,6 +245,11 @@ func PoolModelInPlace(a Agent) bool {
 // labels ask this, never the look of the model's name.
 func PoolRef(program, model string) bool { return agentcfg.PoolRef(program, model) }
 
+// Experimental reports whether program's approvals are yet to be run end
+// to end through the gateway (agentcfg.Experimental): every program but
+// Claude Code, Codex and Antigravity CLI. The program lists say so.
+func Experimental(program string) bool { return agentcfg.Experimental(program) }
+
 // SameModelRow is the session's own row that is the very model ref, one
 // of the pool's Claude models, names (Claude Code's opus row, "Opus 5.5",
 // for claude/claude-opus-5-5): one choice in the model menu, not two

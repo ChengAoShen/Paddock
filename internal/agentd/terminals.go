@@ -410,7 +410,7 @@ func (m *Manager) enterTerminal(ctx context.Context, id string, cols, rows int) 
 	gateway := gatewayFor(m.opts.Gateway, meta)
 	info := TermInfo{Session: id, Name: TermAgent, Kind: TermAgent, Command: a.TUI.Command, Args: tuiArgs(a.TUI, meta, conv, resume, gateway),
 		Dir: meta.Dir, Cols: cols, Rows: rows}
-	info.Args = m.termFacts(info.Args, meta, gateway, a.envMap(id, gateway, a.TUI.Env))
+	info.Args = m.termFacts(info.Args, meta, gateway, a.routed(meta.Model).envMap(id, gateway, a.TUI.Env))
 	if resume {
 		info.Resumed = conv
 	}

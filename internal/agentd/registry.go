@@ -149,8 +149,12 @@ func Builtins() []Agent {
 			// sign-in from `agy` (or `agy acp --login`).
 			ID: "antigravity", Name: "Antigravity CLI", Icon: "antigravity",
 			Command: "agy", Args: []string{"acp"},
-			Install: "install Antigravity CLI, then sign in with `agy` (see antigravity.google/docs/cli/acp.md)",
-			TUI:     &TUI{Command: "agy", Resume: []string{"--conversation", "{session}"}, Model: []string{"--model", "{model}"}},
+			// Through the pool it is given the gateway's Gemini entry and
+			// its key (agentcfg's table), and needs no Google sign-in.
+			GatewayEnv: agentcfg.Cap("antigravity").GatewayEnv,
+			Install:    "install Antigravity CLI, then sign in with `agy` (see antigravity.google/docs/cli/acp.md)",
+			TUI: &TUI{Command: "agy", Resume: []string{"--conversation", "{session}"}, Model: []string{"--model", "{model}"},
+				Gateway: agentcfg.Cap("antigravity").GatewayArgs},
 		},
 		{
 			// Legacy: superseded by Antigravity CLI.
@@ -344,6 +348,21 @@ func envList(m map[string]string) []string {
 	return out
 }
 
+// routed is a for a session on model: "{as}" of its GatewayEnv filled in
+// with the path that names the model to the gateway (agentcfg.RoutePath).
+func (a Agent) routed(model string) Agent {
+	if len(a.GatewayEnv) == 0 {
+		return a
+	}
+	as := agentcfg.RoutePath(a.ID, model)
+	env := make(map[string]string, len(a.GatewayEnv))
+	for k, v := range a.GatewayEnv {
+		env[k] = strings.ReplaceAll(v, "{as}", as)
+	}
+	a.GatewayEnv = env
+	return a
+}
+
 // envMap is env by name.
 func (a Agent) envMap(session, gateway string, extra map[string]string) map[string]string {
 	m := map[string]string{}
@@ -352,7 +371,7 @@ func (a Agent) envMap(session, gateway string, extra map[string]string) map[stri
 	}
 	if gateway != "" {
 		for k, v := range a.GatewayEnv {
-			m[k] = strings.NewReplacer("{gateway}", gateway, "{session}", session, "{key}", gatewayKey).Replace(v)
+			m[k] = strings.NewReplacer("{gateway}", gateway, "{session}", session, "{key}", gatewayKey, "{as}", "").Replace(v)
 		}
 	}
 	for k, v := range extra {

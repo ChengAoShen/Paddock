@@ -508,6 +508,16 @@ func (s *Session) newACPSession(ctx context.Context, c *acp.Client, info *acp.In
 		return res, err
 	}
 	method := s.agent.AuthMethod
+	// Through the pool the program signs in with the gateway's key it
+	// was started with, not with the account its first method would ask
+	// the user for.
+	if auth := agentcfg.Cap(s.agent.ID).GatewayAuth; auth != "" && s.Meta().Gateway {
+		for _, m := range info.AuthMethods {
+			if m.ID == auth {
+				method = auth
+			}
+		}
+	}
 	var terminal []string
 	for _, m := range info.AuthMethods {
 		if method == "" && (m.Type == "" || m.Type == "agent") {

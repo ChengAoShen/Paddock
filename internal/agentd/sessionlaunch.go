@@ -40,7 +40,7 @@ func (m *Manager) SessionLaunch(agent Agent, meta Meta, extra map[string]string)
 		st = *meta.Settings
 	}
 	sl.Launch = agentcfg.Apply(meta.Agent, meta.Driver, meta.Model, meta.Mode, meta.Effort, st)
-	env := agent.envMap(meta.ID, sl.Gateway, nil)
+	env := agent.routed(meta.Model).envMap(meta.ID, sl.Gateway, nil)
 	// The per-session overrides that hold the route against the program's
 	// own config (a --settings object, -c keys): never a write to it.
 	m.holdRoute(&sl.Launch, meta.Agent, meta.Driver, sl.Gateway, env)
@@ -71,8 +71,10 @@ func (m *Manager) SessionLaunch(agent Agent, meta Meta, extra map[string]string)
 	sl.Unset = append(sl.Unset, inheritedUnset(m.opts.Gateway, sl.Gateway, meta.Agent, env)...)
 	sl.Unset = append(sl.Unset, proxyEnv(env, sl.Gateway)...)
 	sl.Command = agent.Command
-	sl.Args = append(append(append([]string(nil), agent.Args...),
-		agentcfg.GatewayArgsIf(meta.Agent, sl.Gateway, meta.ID, meta.Model)...), sl.Launch.Args...)
+	// The gateway's arguments are the program's global ones: before its
+	// own, which may begin with a subcommand (agy --settings … acp).
+	sl.Args = append(append(agentcfg.GatewayArgsIf(meta.Agent, sl.Gateway, meta.ID, meta.Model),
+		agent.Args...), sl.Launch.Args...)
 	sl.Env = env
 	return sl
 }

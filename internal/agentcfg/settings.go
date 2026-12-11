@@ -114,6 +114,10 @@ type Launch struct {
 	// agent's own model rows do not list. It is not chosen again among
 	// them once the session is open.
 	LaunchModel bool
+	// RouteModel: the model is in the gateway URL the program was
+	// started with (RoutePath): the program goes on naming a model of its
+	// own, and none of its rows is chosen for it.
+	RouteModel bool
 	// Skipped names the settings this program has no way to take.
 	Skipped []string
 }
@@ -437,6 +441,7 @@ func Apply(program, driver, model, mode, effort string, s Settings) Launch {
 		l.Dirs, l.Prompt = dirs, s.Instructions
 		l.Args = append(l.Args, s.Args...)
 	case "antigravity":
+		l.RouteModel = RoutePath(program, model) != ""
 		// AGY_CLI_AUTO_COMPACT_OVERRIDE: a token count (700000, 800K,
 		// 0.5M) or a percentage of the window (80%); --mode (accept-edits,
 		// auto, plan) and --effort for the session.

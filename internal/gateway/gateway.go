@@ -283,7 +283,7 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/alpha/search", g.alphaSearch)
 	mux.HandleFunc("POST /alpha/search", g.alphaSearch)
 	g.shareRoutes(mux)
-	return g.withPeers(withOnly(withSession(mux)))
+	return g.withPeers(withOnly(withSession(withAs(mux))))
 }
 
 // Target is one provider and model to try.
@@ -356,6 +356,34 @@ func withSession(next http.Handler) http.Handler {
 			if id != "" {
 				r2 := r.Clone(context.WithValue(r.Context(), sessionKey{}, id))
 				r2.URL.Path = "/" + path
+				r2.URL.RawPath = ""
+				next.ServeHTTP(w, r2)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type asKey struct{}
+
+// asModel is the model a request's path said to run it on ("" for none).
+func asModel(ctx context.Context) string {
+	m, _ := ctx.Value(asKey{}).(string)
+	return m
+}
+
+// withAs serves /as/<model>/v1beta/<path> as /v1beta/<path>, to be run on
+// <model> (any the gateway resolves: group/coding, glm/glm-5) whatever
+// model the request names: how a program that only names its own models
+// and takes just a base URL (Antigravity CLI) is put on one of the pool's.
+// The model may hold slashes; it ends at the API's version.
+func withAs(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rest, ok := strings.CutPrefix(r.URL.Path, "/as/"); ok {
+			if i := strings.Index(rest, "/v1beta/"); i > 0 {
+				r2 := r.Clone(context.WithValue(r.Context(), asKey{}, rest[:i]))
+				r2.URL.Path = rest[i:]
 				r2.URL.RawPath = ""
 				next.ServeHTTP(w, r2)
 				return

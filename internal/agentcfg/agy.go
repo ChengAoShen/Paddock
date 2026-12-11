@@ -14,7 +14,7 @@ var agyAgent = &Agent{
 		{Via: "brew", OS: unix, Cmd: "brew install --cask antigravity-cli"},
 		{Via: "winget", OS: []string{"windows"}, Cmd: "winget install Google.AntigravityCLI"},
 	},
-	Note: "agy takes the endpoint and key only from its environment: start it with the env `paddock use` prints (Paddock's own sessions are given it at launch); it then asks the gateway's Gemini entry (/v1beta/models/...) and no longer uses the Google sign-in, so its remote control needs `paddock restore antigravity`",
+	Note: "Paddock's own sessions are given the gateway when they start (GOOGLE_GEMINI_BASE_URL, GEMINI_API_KEY and --settings modelProvider=gemini), with no change to agy's files; for agy in a shell, start it with the env `paddock use` prints: it then asks the gateway's Gemini entry (/v1beta/models/...) and no longer uses the Google sign-in, so its remote control needs `paddock restore antigravity`",
 	LaunchEnv: func(t Target) []string {
 		return []string{"GOOGLE_GEMINI_BASE_URL=" + t.Base, "GEMINI_API_KEY=" + t.Key}
 	},

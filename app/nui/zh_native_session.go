@@ -367,6 +367,7 @@ func init() {
 		"Set a goal…":                                         "设定目标…",
 		"Set goal":                                            "设定目标",
 		"Objective":                                           "目标",
+		"Experimental":                                        "实验性",
 		// tools
 		"Team tools connected":                               "已为它接上团队工具",
 		"Browser tools added":                                "已接上浏览器工具",

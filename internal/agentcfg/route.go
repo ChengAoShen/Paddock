@@ -213,8 +213,8 @@ func WithSettings(args []string, settings map[string]any) []string {
 // program's own vendor (claude/claude-opus-5-5 for Claude Code,
 // codex/gpt-6-luna for Codex) without its provider, and "" (the program's
 // own default) for any other pool model or group, which its sign-in
-// cannot serve. Programs other than Claude Code and Codex name their own
-// models with a slash: theirs stay as they are.
+// cannot serve. A program without pool models in the capability table
+// names its own models, with a slash or without: theirs stay as they are.
 func OwnModel(program, model string) string {
 	if !PoolRef(program, model) {
 		return model

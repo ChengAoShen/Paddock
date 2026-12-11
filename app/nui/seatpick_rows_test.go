@@ -82,3 +82,14 @@ func TestSeatHandoffSaid(t *testing.T) {
 		}
 	}
 }
+
+// The program menu marks the programs whose approvals nobody has run end
+// to end through the pool.
+func TestSeatProgramLabel(t *testing.T) {
+	for id, want := range map[string]bool{"claude": false, "codex": false, "antigravity": false, "kimi": true, "opencode": true} {
+		got := SeatProgramLabel(client.Program{ID: id, Name: "X"})
+		if strings.Contains(got, T("Experimental")) != want || !strings.HasPrefix(got, "X") {
+			t.Errorf("%s: %q", id, got)
+		}
+	}
+}

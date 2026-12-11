@@ -39,7 +39,7 @@ func routeUnset(environ []string, base, gateway, agent string, set map[string]st
 			switch k {
 			case "PADDOCK_CODEX_BASE_URL":
 				add(k) // Paddock's own: only a pool session is given it
-			case "ANTHROPIC_AUTH_TOKEN":
+			case "ANTHROPIC_AUTH_TOKEN", "GEMINI_API_KEY":
 				if v == gatewayKey {
 					add(k)
 				}

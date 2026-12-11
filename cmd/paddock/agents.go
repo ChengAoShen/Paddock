@@ -107,7 +107,7 @@ func runAgents(cfg *config.Config, _ *slog.Logger, args []string) {
 		return
 	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "AGENT\tNAME\tVERSION\tROUTE\tMODEL\tACP\tGATEWAY\tPOOL MODELS")
+	fmt.Fprintln(tw, "AGENT\tNAME\tVERSION\tROUTE\tMODEL\tACP\tGATEWAY\tPOOL MODELS\tTESTED")
 	for _, s := range all {
 		ver := "-"
 		if s.Detected.Installed {
@@ -141,7 +141,11 @@ func runAgents(cfg *config.Config, _ *slog.Logger, args []string) {
 		if c.PoolModels {
 			pool = "any"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.Agent.ID, s.Agent.Name, ver, route, model, acp, via, pool)
+		tested := "approvals"
+		if c.Experimental {
+			tested = "experimental"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.Agent.ID, s.Agent.Name, ver, route, model, acp, via, pool, tested)
 	}
 	tw.Flush()
 }

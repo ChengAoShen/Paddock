@@ -9,7 +9,7 @@ var geminiAgent = &Agent{
 		{Via: "npm", Cmd: "npm install -g @google/gemini-cli"},
 		{Via: "brew", OS: unix, Cmd: "brew install gemini-cli"},
 	},
-	Note: "legacy: Google moved Gemini CLI users to Antigravity CLI (agy) on 2026-06-18; the gateway has no Gemini-format entry yet",
+	Note: "legacy: Google moved Gemini CLI users to Antigravity CLI (agy) on 2026-06-18; experimental: its approvals are not run end to end through the gateway",
 	Files: func(e Env) Files {
 		d := e.home(".gemini")
 		cfg := filepath.Join(d, "settings.json")

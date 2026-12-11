@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -47,7 +48,7 @@ func TestCapabilityAnswers(t *testing.T) {
 		{"claude", "codex/gpt-6-luna", true}, {"claude", "group/auto", true}, {"claude", "opus", false},
 		{"codex", "claude/claude-opus-5-5", true}, {"codex", "gpt-6-luna", false},
 		// Programs that name their own models keep theirs, slash or not.
-		{"opencode", "anthropic/claude-opus-5-5", false}, {"agy", "paddock/group/auto", false}, {"mine", "a/b", false},
+		{"opencode", "anthropic/claude-opus-5-5", false}, {"mine", "a/b", false},
 	} {
 		if got := PoolRef(c.program, c.model); got != c.ref {
 			t.Errorf("PoolRef(%q, %q) = %v", c.program, c.model, got)
@@ -70,12 +71,44 @@ func TestCapabilityAnswers(t *testing.T) {
 	if SwitchKind("claude") != "claude" || SwitchKind("codex") != "codex" || SwitchKind("qwen") != "" {
 		t.Error("SwitchKind")
 	}
-	env := GatewayEnvFor("claude", "http://gw", "s1")
+	env := GatewayEnvFor("claude", "http://gw", "s1", "")
 	if env["ANTHROPIC_BASE_URL"] != "http://gw" || env["ANTHROPIC_CUSTOM_HEADERS"] != "x-paddock-session: s1" {
 		t.Errorf("claude gateway env: %v", env)
 	}
-	if env := GatewayEnvFor("codex", "http://gw", "s1"); env["CODEX_CONFIG"] != `{"openai_base_url":"http://gw/s/s1/v1"}` {
+	if env := GatewayEnvFor("codex", "http://gw", "s1", ""); env["CODEX_CONFIG"] != `{"openai_base_url":"http://gw/s/s1/v1"}` {
 		t.Errorf("codex gateway env: %v", env)
+	}
+	// Antigravity CLI names only its own models, so a pool session's
+	// model rides in the base URL it is started with.
+	if !PoolRef("agy", "claude/claude-opus-5-5") || PoolRef("antigravity", "gemini-3-pro") || !LaunchWired("agy") {
+		t.Error("antigravity: pool refs run through the gateway it is given at launch")
+	}
+	if got := RoutePath("agy", "paddock/group/auto"); got != "/as/group/auto" {
+		t.Errorf("RoutePath = %q", got)
+	}
+	if RoutePath("antigravity", "gemini-3-pro") != "" || RoutePath("claude", "codex/gpt-6-luna") != "" {
+		t.Error("RoutePath: only a pool model of a program that cannot be told it")
+	}
+	agy := GatewayEnvFor("agy", "http://gw", "s1", "codex/gpt-6-luna")
+	if agy["GOOGLE_GEMINI_BASE_URL"] != "http://gw/s/s1/as/codex/gpt-6-luna" || agy["GEMINI_API_KEY"] == "" || strings.Contains(agy["GEMINI_API_KEY"], "{") {
+		t.Errorf("antigravity gateway env: %v", agy)
+	}
+	if own := GatewayEnvFor("agy", "http://gw", "s1", ""); own["GOOGLE_GEMINI_BASE_URL"] != "http://gw/s/s1" {
+		t.Errorf("antigravity gateway env, its own model: %v", own)
+	}
+	if c := Cap("agy"); c.GatewayAuth != "gemini-api-key" || !slices.Contains(c.GatewayArgs, "--settings") {
+		t.Errorf("antigravity: %+v", c)
+	}
+	// The approvals matrix covers three programs; the rest say so.
+	for _, id := range []string{"claude", "codex", "antigravity", "agy"} {
+		if Experimental(id) {
+			t.Errorf("%s is covered by the approvals matrix", id)
+		}
+	}
+	for _, id := range []string{"gemini", "qwen", "kimi", "copilot", "droid", "opencode", "cursor", "mine"} {
+		if !Experimental(id) {
+			t.Errorf("%s is experimental", id)
+		}
 	}
 	vars := GatewayVars()
 	for _, v := range []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "OPENAI_BASE_URL", "CODEX_CONFIG", "PADDOCK_CODEX_BASE_URL",

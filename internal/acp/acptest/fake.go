@@ -87,6 +87,7 @@ type agent struct {
 	clients map[string]*mcpClient
 	mode    map[string]string
 	modeLog []string
+	auth    string          // the sign-in method it was authenticated with
 	running map[string]bool // sessions with a prompt running
 	n       int
 	config  map[string]map[string]any // session -> option id -> value
@@ -179,6 +180,12 @@ const NoGoalEnv = "PADDOCK_FAKE_ACP_NO_GOAL"
 // AuthHangEnv, when "1", makes the fake agent ask for a sign-in at
 // session/new and never answer authenticate.
 const AuthHangEnv = "PADDOCK_FAKE_ACP_AUTH_HANG"
+
+// AuthEnv lists the sign-in methods the fake agent offers (comma-separated
+// ids) and makes it ask for one of them before session/new, as a program
+// with no sign-in of its own does; the "launch" step says which one it
+// was signed in with.
+const AuthEnv = "PADDOCK_FAKE_ACP_AUTH"
 
 // options are the session's config options as they now are.
 func (a *agent) options(sid string) []any {
@@ -279,6 +286,13 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 			"authMethods": []any{map[string]any{"id": "fake", "name": "Fake login"}},
 			"agentInfo":   map[string]any{"name": "fake-agent", "version": "0.0.1"},
 		}
+		if v := os.Getenv(AuthEnv); v != "" {
+			var methods []any
+			for _, id := range strings.Split(v, ",") {
+				methods = append(methods, map[string]any{"id": id, "name": id})
+			}
+			res["authMethods"] = methods
+		}
 		if os.Getenv(SteerEnv) == "1" {
 			res["_meta"] = map[string]any{"steering": map[string]any{"supported": true}, "other": 1}
 		}
@@ -333,9 +347,22 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 			<-ctx.Done() // as a signed-out Qoder CLI: never answers
 			return nil, ctx.Err()
 		}
+		var req struct {
+			MethodID string `json:"methodId"`
+		}
+		_ = json.Unmarshal(params, &req)
+		a.mu.Lock()
+		a.auth = req.MethodID
+		a.mu.Unlock()
 		return map[string]any{}, nil
 	case "session/new", "session/load":
 		if os.Getenv(AuthHangEnv) == "1" {
+			return nil, &acp.RPCError{Code: acp.CodeAuthRequired, Message: "Authentication required"}
+		}
+		a.mu.Lock()
+		signedIn := a.auth != ""
+		a.mu.Unlock()
+		if os.Getenv(AuthEnv) != "" && !signedIn {
 			return nil, &acp.RPCError{Code: acp.CodeAuthRequired, Message: "Authentication required"}
 		}
 		var req acp.LoadSessionRequest
@@ -648,6 +675,9 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 		// variables named after the word.
 		a.mu.Lock()
 		msg := "new: " + a.newReq[sid] + "\nset: " + strings.Join(a.setLog, ",") + "\nargs: " + strings.Join(os.Args[1:], " ")
+		if a.auth != "" {
+			msg += "\nauth: " + a.auth
+		}
 		a.mu.Unlock()
 		for _, k := range strings.Fields(text)[1:] {
 			msg += "\nenv " + k + "=" + os.Getenv(k)

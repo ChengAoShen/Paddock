@@ -178,7 +178,7 @@ func TestPermissionProgramThatCannotAsk(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
-	if err := tt.ChooseMenuItem("Kimi CLI"); err != nil {
+	if err := tt.ChooseMenuItem("Kimi CLI · Experimental"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Menu())
 	}
 	frames(tt, 3)
@@ -288,7 +288,7 @@ func TestPermShots(t *testing.T) {
 			t.Fatal(err)
 		}
 		frames(tt2, 2)
-		if err := tt2.ChooseMenuItem("Kimi CLI"); err != nil {
+		if err := tt2.ChooseMenuItem("Kimi CLI · 实验性"); err != nil {
 			t.Fatalf("%v: %q", err, tt2.Menu())
 		}
 		frames(tt2, 3)

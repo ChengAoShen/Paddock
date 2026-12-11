@@ -56,7 +56,9 @@ type Capability struct {
 	Via string
 	// GatewayEnv are the variables a pool session is started with. In the
 	// values "{gateway}" is the gateway's URL, "{session}" the Paddock
-	// session id and "{key}" the gateway's token.
+	// session id, "{key}" the gateway's token and "{as}" the path that
+	// names the session's pool model to the gateway (RoutePath), for a
+	// program that cannot be told a model that is not its own.
 	GatewayEnv map[string]string
 	// GatewayArgs are added to the program's arguments for a pool session
 	// (the same placeholders, and "{model}"), before its own.
@@ -66,6 +68,14 @@ type Capability struct {
 	// launch), "config-keys" (-c key=value / CODEX_CONFIG), "env" (the
 	// environment alone), "" (none: the program's config decides).
 	Isolation string
+	// GatewayAuth is the ACP sign-in method a pool session answers the
+	// program's "authentication required" with (the key of GatewayEnv,
+	// not the user's own sign-in); "" when the program asks for none.
+	GatewayAuth string
+	// Experimental: nobody has run the program's approvals end to end
+	// through the gateway yet (the matrix of internal/agentd covers
+	// Claude Code, Codex and Antigravity CLI); the lists say so.
+	Experimental bool
 
 	// SwitchNative and SwitchAdapter say how a pool session is put on
 	// another pool model, through the built-in driver and through the
@@ -129,18 +139,59 @@ var Capabilities = []Capability{
 	},
 	{
 		ID: "antigravity", Aliases: []string{"agy", "antigravity-cli"},
-		Via: ViaConfig, Isolation: "env",
+		// agy (1.5.25, 1.5.29) asks <base>/v1beta/models/<its own model>
+		// with the key of its environment once --settings names the
+		// provider "gemini" and ACP signs in with "gemini-api-key". It
+		// keeps naming its own models (a side request on its small one
+		// too), so the pool model goes in the base's path ({as}) and the
+		// gateway runs every request of the session on it.
+		PoolModels: true, Via: ViaLaunch,
+		GatewayEnv: map[string]string{
+			"GOOGLE_GEMINI_BASE_URL": "{gateway}/s/{session}{as}",
+			"GEMINI_API_KEY":         "{key}",
+		},
+		GatewayArgs: []string{"--settings", `{"modelProvider":"gemini"}`},
+		GatewayAuth: "gemini-api-key", Isolation: "settings",
+		// The model is in the base URL the process was started with.
 		SwitchNative: SwitchHandoff, SwitchAdapter: SwitchHandoff,
 		DirectStrip: []string{"GOOGLE_GEMINI_BASE_URL", "GEMINI_API_KEY"},
 	},
-	{ID: "gemini", Names: []string{"gemini-cli"}, Via: ViaConfig,
+	{ID: "gemini", Names: []string{"gemini-cli"}, Via: ViaConfig, Experimental: true,
 		DirectStrip: []string{"GOOGLE_GEMINI_BASE_URL", "GEMINI_API_KEY"}},
-	{ID: "qwen", Names: []string{"qwen-code"}, Via: ViaConfig},
-	{ID: "kimi", Names: []string{"kimi-code", "kimi-cli"}, Via: ViaConfig},
-	{ID: "copilot", Names: []string{"copilot-cli", "gh-copilot"}, Via: ViaConfig},
-	{ID: "droid", Names: []string{"factory", "factory-droid"}, Via: ViaConfig},
-	{ID: "dsh", Names: []string{"deepseek", "deepseek-harness"}},
-	{ID: "mcode", Names: []string{"minimax", "minimax-code"}},
+	{ID: "qwen", Names: []string{"qwen-code"}, Via: ViaConfig, Experimental: true},
+	{ID: "kimi", Names: []string{"kimi-code", "kimi-cli"}, Via: ViaConfig, Experimental: true},
+	{ID: "copilot", Names: []string{"copilot-cli", "gh-copilot"}, Via: ViaConfig, Experimental: true},
+	{ID: "droid", Names: []string{"factory", "factory-droid"}, Via: ViaConfig, Experimental: true},
+	{ID: "dsh", Names: []string{"deepseek", "deepseek-harness"}, Experimental: true},
+	{ID: "mcode", Names: []string{"minimax", "minimax-code"}, Experimental: true},
+}
+
+// Experimental reports whether program's approvals are yet to be run end
+// to end through the gateway: every program but the three the matrix
+// covers, with a row here or without.
+func Experimental(program string) bool { return Cap(program).Experimental }
+
+// RoutePath is "{as}" for a session of program on model: "/as/<model>"
+// when the gateway is to run the session's requests on that pool model
+// whatever model the program names, "" otherwise.
+func RoutePath(program, model string) string {
+	if !RouteCarriesModel(program) || !PoolRef(program, model) {
+		return ""
+	}
+	// What `paddock use` wrote to agy's own config names the pool's
+	// models under "paddock/".
+	return "/as/" + strings.TrimPrefix(model, ours+"/")
+}
+
+// RouteCarriesModel reports whether program's pool model goes in the
+// gateway URL it is started with, not in a model setting of its own.
+func RouteCarriesModel(program string) bool {
+	for _, v := range Cap(program).GatewayEnv {
+		if strings.Contains(v, "{as}") {
+			return true
+		}
+	}
+	return false
 }
 
 // CanonicalID is the one id a program goes by: an alias ("agy",
@@ -182,7 +233,7 @@ func Cap(program string) Capability {
 			return c.filled()
 		}
 	}
-	c := Capability{ID: id}
+	c := Capability{ID: id, Experimental: true}
 	if a := Find(id); a != nil && a.Wireable() {
 		c.Via = ViaConfig
 	}
@@ -239,16 +290,16 @@ func SwitchInPlaceBy(program, driver string) bool {
 }
 
 // GatewayEnvFor is the environment a pool session of program is started
-// with: the row's GatewayEnv with gateway and session filled in. nil for
-// a program not given the gateway at launch.
-func GatewayEnvFor(program, gateway, session string) map[string]string {
+// with: the row's GatewayEnv with gateway, session and the model's route
+// filled in. nil for a program not given the gateway at launch.
+func GatewayEnvFor(program, gateway, session, model string) map[string]string {
 	c := Cap(program)
 	if len(c.GatewayEnv) == 0 {
 		return nil
 	}
 	out := make(map[string]string, len(c.GatewayEnv))
 	for k, v := range c.GatewayEnv {
-		out[k] = fillGateway(v, gateway, session)
+		out[k] = strings.ReplaceAll(fillGateway(v, gateway, session), "{as}", RoutePath(program, model))
 	}
 	return out
 }

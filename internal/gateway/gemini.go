@@ -16,8 +16,10 @@ import (
 //	POST /v1beta/models/{model}:streamGenerateContent?alt=sse
 //	POST /v1beta/models/{model}:countTokens
 //
-// The model may be any the gateway resolves (group/coding, glm/glm-5…);
-// the API key Gemini CLI sends is ignored, as every agent's is.
+// The model may be any the gateway resolves (group/coding, glm/glm-5…),
+// and a request under /as/<model>/ runs on that one whatever it names
+// (withAs: Antigravity CLI, which names only its own); the API key the
+// program sends is ignored, as every agent's is.
 func (g *Gateway) gemini(w http.ResponseWriter, r *http.Request) {
 	rest := r.PathValue("rest")
 	i := strings.LastIndex(rest, ":")
@@ -26,6 +28,9 @@ func (g *Gateway) gemini(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	model, method := strings.TrimPrefix(rest[:i], "models/"), rest[i+1:]
+	if as := asModel(r.Context()); as != "" {
+		model = as
+	}
 	raw, err := readBody(r)
 	if err != nil {
 		writeError(w, providers.Gemini, http.StatusBadRequest, "invalid_request_error", err.Error())

@@ -164,6 +164,15 @@ func SeatPrograms(w *client.Workspace, s Seat) []client.Program {
 	return out
 }
 
+// SeatProgramLabel is a program's row in the seat's program menu: its
+// name, marked when its approvals are not yet tested through the pool.
+func SeatProgramLabel(p client.Program) string {
+	if client.Experimental(p.ID) {
+		return p.Name + " · " + T("Experimental")
+	}
+	return p.Name
+}
+
 // SeatProgramName is a program's name ("Codex" for codex).
 func SeatProgramName(w *client.Workspace, id string) string {
 	if w != nil {
@@ -638,7 +647,7 @@ func SeatPicker(c *ui.Context, p *Page, s Seat, o SeatOpts) SeatChange {
 		}
 		pb.PopoverMenuButton(func(m *ui.Menu) {
 			for _, pr := range SeatPrograms(w, s) {
-				it := m.Item(pr.Name).Checked(pr.ID == a.Program)
+				it := m.Item(SeatProgramLabel(pr)).Checked(pr.ID == a.Program)
 				if it.Chosen() {
 					ch = SeatPickProgram(w, s, pr.ID)
 				}

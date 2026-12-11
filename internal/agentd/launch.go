@@ -129,7 +129,7 @@ type ModelRefusal struct {
 // it runs instead, and the session shows that model, not the one asked
 // for.
 func (s *Session) startModel(ctx context.Context, c *acp.Client, sid, model string, l agentcfg.Launch) {
-	if model == "" || l.OwnModel {
+	if model == "" || l.OwnModel || l.RouteModel {
 		return
 	}
 	_, cur := c.Models(sid)

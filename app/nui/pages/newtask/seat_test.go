@@ -26,7 +26,7 @@ func TestStepSeatPicker(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
-	if err := tt.ChooseMenuItem("Kimi CLI"); err != nil {
+	if err := tt.ChooseMenuItem("Kimi CLI · Experimental"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Menu())
 	}
 	frames(tt, 3)
