@@ -48,6 +48,15 @@ func recipients(w *client.Workspace, d client.Deliverable) []client.Agent {
 // shareItems adds send, export and copy to a deliverable's menu.
 func shareItems(c *ui.Context, p *nui.Page, w *client.Workspace, d client.Deliverable, m *ui.Menu) {
 	svc := c.Services()
+	if w != nil && nui.Can(w, "full") {
+		if _, ok := p.App.Backend().Source().(client.SessionAPI); ok && !isURL(d) {
+			label := nui.T("Share link…")
+			if nui.MenuLine(m.Item(label).ID("external-share"), "link", label, "").Chosen() {
+				openShares(p, d.ID)
+			}
+		}
+		eventMenu(p, w, d, m)
+	}
 	if _, ok := p.App.Backend().Source().(client.TeamAPI); ok {
 		if as := recipients(w, d); len(as) > 0 {
 			label := nui.T("Send to an agent")

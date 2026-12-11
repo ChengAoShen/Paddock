@@ -105,6 +105,7 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 	}
 	renameDialog(c, p)
+	shareDialog(c, p, "")
 	if p.Phone {
 		if sel != nil {
 			viewer(c, p, *sel, false)
@@ -332,6 +333,7 @@ func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverab
 				ui.Row(c).Gap(6).PaddingRight(5).Children(func() {
 					nui.Logo(c, d.Icon, d.Agent, 12)
 					nui.Faint(c, d.Agent+" · "+titles[d.TaskID]).SingleLine().Shrink(1)
+					eventTag(c, w, d)
 				})
 				ui.Row(c).Gap(6).PaddingRight(5).Children(func() {
 					if d.Missing {

@@ -6,6 +6,7 @@ import (
 )
 
 type sessionState struct {
+	rewinds         map[string]*rewindState
 	topAlign        bool
 	pillPhone       bool
 	pillLevel       int
@@ -27,6 +28,7 @@ type sessionState struct {
 func pageStateOf(a *nui.App) *sessionState {
 	return nui.StateOf[sessionState](a, "pages.session", func() *sessionState {
 		return &sessionState{
+			rewinds:         map[string]*rewindState{},
 			pillWide:        map[string]float32{},
 			pillsCut:        map[string]bool{},
 			pillOpen:        map[string]*bool{},

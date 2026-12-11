@@ -76,6 +76,7 @@ func sideBody(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 // Changes): a checkpoint shows its diff to now (Paddock.Diff) and can be
 // restored.
 func changes(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
+	rewindDialog(c, p, d)
 	k := nui.Tok(c)
 	added, removed := 0, 0
 	for _, f := range d.Files {
@@ -96,6 +97,7 @@ func changes(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 				}
 			}
 		})
+		deliverables.AnnotationBar(c, p, "session:"+d.Agent.ID, d.Agent.ID, false)
 		if len(d.Files) == 0 {
 			ui.Text(c, nui.T("No changes yet.")).FontSize(nui.FSSm).TextColor(k.Text3)
 		} else {
@@ -180,10 +182,7 @@ func checkpoint(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, 
 				}
 			}
 			if nui.Btn(c, nui.T("Restore"), "restore", nui.BtnDefault, nui.BtnSm).Clicked() {
-				ask(st, nui.T("Put {0}'s files back to checkpoint {1}? Later changes stay in the history.", nui.RoleName(d.Agent), n), nui.T("Restore"), func() {
-					p.App.Do(func(ctx context.Context, s client.Source) error { return s.Restore(ctx, id, n) },
-						func() { p.App.Reload("session:" + id) })
-				})
+				openRewind(p, d, n)
 			}
 		})
 	})
@@ -200,6 +199,7 @@ func checkpoint(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, 
 			case diff.Value == "":
 				nui.Faint(c, nui.T("No changes yet."))
 			default:
+				deliverables.AnnotationPanel(c.Key("checkpoint-annotations"), p, "session:"+id, diff.Value, "")
 				approvals.Diff(c, diff.Value, 200)
 			}
 		})
@@ -236,6 +236,7 @@ func fileDiff(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, pa
 		nui.Faint(c, nui.T("No diff for this file."))
 		return
 	}
+	deliverables.AnnotationPanel(c.Key("file-annotations:"+path), p, "session:"+id, text, path)
 	diffBlock(c, p, st, "file\x00"+path, text, path)
 }
 

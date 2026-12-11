@@ -36,6 +36,7 @@ func viewer(c *ui.Context, p *nui.Page, d client.Deliverable, inset bool) {
 // conversation's side panel): the same head and body, with more's buttons
 // before Save and onClose's ✕ at the end.
 func Panel(c *ui.Context, p *nui.Page, d client.Deliverable, onClose, more func()) {
+	shareDialog(c, p, d.ID)
 	view1(c, p, d, onClose, more)
 }
 
@@ -58,6 +59,7 @@ func view1(c *ui.Context, p *nui.Page, d client.Deliverable, onClose, more func(
 				line = d.Path + " · " + line
 			}
 			nui.Faint(c, line).Font(nui.Mono).SingleLine().Tooltip(d.Path)
+			ui.Row(c).Children(func() { eventTag(c, p.Workspace(), d) })
 		})
 		if more != nil {
 			more()
@@ -195,6 +197,8 @@ func textBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
 			})
 		})
 	case "diff":
+		reviewKey := "deliverable:" + d.ID
+		ui.Column(c).Padding(6, 14).Children(func() { AnnotationBar(c, p, reviewKey, d.SessionID, true) })
 		ds := pageStateOf(p.App).diffs[key]
 		if ds == nil {
 			ps, err := editor.ParsePatch(text)
@@ -211,6 +215,7 @@ func textBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
 		}
 		nui.Scroll(c).Grow(1).Children(func() {
 			ui.Column(c).Padding(14, 14-nui.ScrollGutter, 14, 14).Gap(14).Children(func() {
+				AnnotationPanel(c.Key("annotation-lines"), p, reviewKey, text, d.Path)
 				for i, st := range ds {
 					ui.Column(c.Key(i)).Radius(nui.RTile).Clip().Border(1, k.Hairline).Children(func() {
 						editor.DiffView(c, st).FillWidth()
