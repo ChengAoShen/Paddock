@@ -96,7 +96,7 @@ func (g *Gateway) checkGroup(gr *config.Group, extra map[string]bool) error {
 	if gr.Fallback = strings.TrimSpace(gr.Fallback); gr.Fallback != "" {
 		refs = append(refs, gr.Fallback)
 	}
-	if len(gr.Models) == 0 && gr.Tiers == nil {
+	if len(gr.Models) == 0 && gr.Tiers == nil && !(gr.Auto && IsAutomatic(gr.ID) && (gr.AllowScarce || gr.CrossVendor)) {
 		return bad("a group needs at least one model")
 	}
 	for _, r := range refs {

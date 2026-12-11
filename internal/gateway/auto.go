@@ -184,6 +184,7 @@ func (g *Gateway) automaticGroup(id string) (config.Group, bool) {
 	if gr, ok := g.configured(id); ok {
 		auto.Models = dedupe(append(slices.Clone(gr.Models), auto.Models...))
 		auto.Strategy, auto.Fallback, auto.Auto = gr.Strategy, gr.Fallback, true
+		auto.AllowScarce, auto.CrossVendor = gr.AllowScarce, gr.CrossVendor
 	}
 	return auto, true
 }
