@@ -905,7 +905,7 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 		}
 	}
 	if ds, err := h.db.Deliverables(id, ""); err == nil {
-		ts.Deliverables = len(ds)
+		ts.Deliverables = len(withoutWorkingFiles(ds))
 	}
 	ts.Machines = h.machines(ts.Members)
 	if at := h.acceptedAt(id); !at.IsZero() {

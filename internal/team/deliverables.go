@@ -69,17 +69,100 @@ func noise(dir, p string) bool {
 	return false
 }
 
+// inside reports whether p is dir or a path under it (links resolved on
+// either side when they can be).
+func inside(dir, p string) bool {
+	if dir == "" {
+		return false
+	}
+	under := func(d, q string) bool {
+		r, err := filepath.Rel(d, q)
+		return err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) && !filepath.IsAbs(r)
+	}
+	if under(filepath.Clean(dir), filepath.Clean(p)) {
+		return true
+	}
+	rd, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		rd = dir
+	}
+	rp, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		rp = p
+	}
+	return under(rd, rp)
+}
+
+// tempDirs are folders for temporary files: what lies there is never a
+// deliverable by itself.
+func tempDirs() []string {
+	return []string{os.TempDir(), "/tmp", "/private/tmp", "/var/folders", "/private/var/folders"}
+}
+
+// inTemp reports whether p is in a temporary folder.
+func inTemp(p string) bool {
+	if p == "" || !filepath.IsAbs(p) {
+		return false
+	}
+	for _, d := range tempDirs() {
+		if d != "" && inside(d, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// autoPick reports whether a file a tool wrote is picked up by itself:
+// images, PDFs and pages in the session's folder, outside its dependency,
+// build and hidden folders (and outside temporary folders, unless the
+// session's folder is one). Markdown, and anything elsewhere, becomes a
+// deliverable only when presented.
+func autoPick(dir, p string) bool {
+	k, ok := deliverableKinds[strings.ToLower(filepath.Ext(p))]
+	if !ok || k == "markdown" {
+		return false
+	}
+	return inside(dir, p) && !noise(dir, p) && (inTemp(dir) || !inTemp(p))
+}
+
+// workingFile reports whether a deliverable is a working file a tool
+// wrote and no one presented: Markdown, or a file in a temporary folder.
+// Old rows of these are left out of lists and counts (not deleted).
+func workingFile(d store.Deliverable) bool {
+	if d.Path == "" || len(d.Versions) == 0 {
+		return false
+	}
+	for _, v := range d.Versions {
+		if v.Source != "auto" {
+			return false
+		}
+	}
+	return d.Kind == "markdown" || inTemp(d.Path)
+}
+
+// withoutWorkingFiles drops workingFile ones from a list.
+func withoutWorkingFiles(list []store.Deliverable) []store.Deliverable {
+	out := list[:0]
+	for _, d := range list {
+		if !workingFile(d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // detectDeliverables registers files a completed tool call produced
-// (screenshots, pages, PDFs, reports, images) and images in its output.
+// (screenshots, pages, PDFs, images in the session's folder; see
+// autoPick) and images in its output.
 func (h *Hub) detectDeliverables(row store.Session, b store.Block, images []acp.ContentBlock) {
 	for _, p := range b.Paths {
-		if _, ok := deliverableKinds[strings.ToLower(filepath.Ext(p))]; !ok {
-			continue
+		if row.Dir == "" {
+			break
 		}
-		if !filepath.IsAbs(p) && row.Dir != "" {
+		if !filepath.IsAbs(p) {
 			p = filepath.Join(row.Dir, p)
 		}
-		if noise(row.Dir, p) {
+		if !autoPick(row.Dir, p) {
 			continue
 		}
 		if _, err := h.deliverFile(row, p, "", "auto"); err != nil {
@@ -231,6 +314,7 @@ func (h *Hub) deliverableURL(id string) string {
 // are still kept and shown).
 func (h *Hub) ListDeliverables(f store.DeliverableFilter) ([]store.Deliverable, error) {
 	list, err := h.db.ListDeliverables(f)
+	list = withoutWorkingFiles(list)
 	for i := range list {
 		h.markMissing(&list[i])
 	}

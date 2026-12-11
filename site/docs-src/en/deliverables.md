@@ -5,7 +5,8 @@
 ## What shows {#what}
 
 - By default, only what Agents delivered.
-- **Other files** adds files and images from tools.
+- **Other files** adds images, PDFs and web pages a tool wrote in the conversation's working folder, and images from tools.
+- Markdown, and files outside the working folder (temporary folders, scratch notes), show only when an Agent presents them. Plans, briefs and notes are not deliverables.
 - Files in dependency, build and hidden folders are never recorded.
 
 One row of controls filters by type, project and conversation, searches by name, and sorts by time, type or name.

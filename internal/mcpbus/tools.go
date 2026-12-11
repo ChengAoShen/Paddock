@@ -11,7 +11,7 @@ type Tool struct {
 }
 
 // Instructions is what the server tells the agent about itself.
-const Instructions = `This is Paddock's team bus. You may be one of several AI coding agents (possibly from different vendors) working on the same task, each in its own git worktree. Use list_teammates to see the team, send_message / read_inbox / wait_for_message to talk (the person supervising is "you"), delegate to hand a sub-task to a teammate or a new agent, report to update your status on the board (always report "done" with a summary when you finish a task you were given), present to show finished files (screenshots, pages, reports) to the person, request_mode to ask for a different permission mode (e.g. bypass for a while).`
+const Instructions = `This is Paddock's team bus. You may be one of several AI coding agents (possibly from different vendors) working on the same task, each in its own git worktree. Use list_teammates to see the team, send_message / read_inbox / wait_for_message to talk (the person supervising is "you"), delegate to hand a sub-task to a teammate or a new agent, report to update your status on the board (always report "done" with a summary when you finish a task you were given), present to show finished results meant for the person (reports, pages, screenshots, documents; never plans, briefs, notes, memory or scratch files), request_mode to ask for a different permission mode (e.g. bypass for a while).`
 
 // SecretaryInstructions is what the server tells the Hub's secretary.
 const SecretaryInstructions = `This is Paddock's secretary bus: you oversee every team and agent on this Hub for the person. overview shows what is going on; list_approvals what waits for the person; read_messages what agents wrote to them; session_summary one conversation's recent turns. send_message writes to an agent (it sees the message as from the secretary). suggest records your advice on an approval, shown to the person beside it. answer_approval, stop_session and resume_session work only when the person allowed them in Settings; propose_rule shows a standing rule for the person to confirm.`
@@ -69,7 +69,7 @@ func schema(props string, required ...string) json.RawMessage {
 }
 
 // SoloInstructions is what the server tells an agent working on its own.
-const SoloInstructions = `This is Paddock's bus. present shows finished files (screenshots, pages, reports) to the person; request_mode asks for a different permission mode (e.g. bypass for a while).`
+const SoloInstructions = `This is Paddock's bus. present shows finished results meant for the person (reports, pages, screenshots, documents; never plans, briefs, notes, memory or scratch files); request_mode asks for a different permission mode (e.g. bypass for a while).`
 
 // The tool sets (ToolsetCall's answer): an agent on its own gets the
 // tools that need no teammate; a member of a team, or of one with an
@@ -125,7 +125,7 @@ func allTools() []Tool {
 			InputSchema: schema(`"status":{"type":"string","enum":["working","blocked","done","failed"]},"summary":{"type":"string"}`, "status", "summary")},
 		{Name: "share", Description: "Share a file (path in your working directory) or a snippet of text with a teammate (or \"*\" / \"you\").",
 			InputSchema: schema(`"path":{"type":"string"},"snippet":{"type":"string"},"to":{"type":"string"},"note":{"type":"string"}`, "to")},
-		{Name: "present", Description: "Present a finished deliverable to the human: a file (screenshot, page, PDF, report, image) or a URL. It appears on the Deliverables page; presenting the same path again adds a version.",
+		{Name: "present", Description: "Present a finished result meant for the human: a file (report, page, screenshot, PDF, document, image) or a URL. Never plans, briefs, notes, memory or scratch files. Markdown is shown only when presented. It appears on the Deliverables page; presenting the same path again adds a version.",
 			InputSchema: schema(`"path":{"type":"string"},"url":{"type":"string"},"title":{"type":"string"}`)},
 		{Name: "web_search", Description: "Search the web; returns titles, URLs and snippets.",
 			InputSchema: schema(`"query":{"type":"string"},"count":{"type":"integer","description":"results, default 8"}`, "query")},

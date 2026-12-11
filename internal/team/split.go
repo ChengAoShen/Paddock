@@ -519,7 +519,7 @@ func (h *Hub) postResult(id string) {
 	}
 	var ds []deliv
 	if list, err := h.db.Deliverables("", id); err == nil {
-		for _, d := range list {
+		for _, d := range withoutWorkingFiles(list) {
 			ds = append(ds, deliv{ID: d.ID, Title: d.Title, Kind: d.Kind, Path: d.Path, URL: d.URL})
 		}
 	}
