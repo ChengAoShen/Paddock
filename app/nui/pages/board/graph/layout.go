@@ -217,6 +217,7 @@ type Input struct {
 	ViewH     float32
 	Names     map[string]string // group-key titles (vendors, statuses), from the caller
 	Workflows []WorkflowRef
+	Peek      map[string]bool // sub-agents shown whatever their parent's fold (not saved)
 }
 
 // Size of each kind of card.

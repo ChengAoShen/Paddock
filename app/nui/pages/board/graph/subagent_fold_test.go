@@ -91,3 +91,44 @@ func TestSubagentFoldSurvivesRefresh(t *testing.T) {
 		}
 	}
 }
+
+// Finding a folded sub-agent (search, focus) shows it for now: its
+// parent's fold stays the person's, nothing is saved.
+func TestRevealSubagentKeepsFold(t *testing.T) {
+	w := subFoldWorkspace()
+	w.Agents[1].Status = client.StatusDone // folded into the chip by default
+	SetPrefs(func(p *Prefs) { delete(p.Fold, "a:lead") })
+	s := &state{L: &Layout{ByID: map[string]*Node{}}}
+	g := &gview{w: w, s: s}
+	g.reveal(hitRef{id: "run"})
+	if _, ok := CurrentPrefs().Fold["a:lead"]; ok {
+		t.Fatalf("revealing a sub-agent saved its parent's fold: %v", CurrentPrefs().Fold)
+	}
+	if s.peek != "run" || s.selected != "run" {
+		t.Fatalf("peek = %q, selected = %q", s.peek, s.selected)
+	}
+	pr := defaultPrefs()
+	inp := InputFrom(w, pr, nil, nil, nil, 1200, 800)
+	if L := Compute(inp, nil); L.ByID["run"] != nil {
+		t.Fatalf("folded sub-agent shown without a peek")
+	}
+	inp.Peek = map[string]bool{"run": true}
+	if L := Compute(inp, nil); L.ByID["run"] == nil {
+		t.Fatalf("the peeked sub-agent is not shown: %v", subFoldIDs(L))
+	}
+	if len(pr.Fold) != 0 {
+		t.Fatalf("prefs changed: %v", pr.Fold)
+	}
+}
+
+// The graph's cards list what an agent presented, not every file recorded.
+func TestDeliverablesOfPresentedOnly(t *testing.T) {
+	g := &gview{w: &client.Workspace{Deliverables: []client.Deliverable{
+		{ID: "a", SessionID: "x", Presented: true},
+		{ID: "b", SessionID: "x"},
+		{ID: "c", SessionID: "x", Presented: true, Hidden: true},
+	}}}
+	if ds := g.deliverablesOf("x"); len(ds) != 1 || ds[0].ID != "a" {
+		t.Fatalf("deliverablesOf = %+v", ds)
+	}
+}

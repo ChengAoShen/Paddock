@@ -91,11 +91,11 @@ func (g *gview) lastReport(a *client.Agent) (client.TeamMessage, bool) {
 	return best, ok
 }
 
-// deliverablesOf are what an agent presented.
+// deliverablesOf are what an agent presented (present), not the files recorded on their own.
 func (g *gview) deliverablesOf(id string) []client.Deliverable {
 	var out []client.Deliverable
 	for _, d := range g.w.Deliverables {
-		if d.SessionID == id && !d.Hidden {
+		if d.SessionID == id && !d.Hidden && d.Presented {
 			out = append(out, d)
 		}
 	}

@@ -133,6 +133,7 @@ type layoutSig struct {
 	dragY    float32
 	lang     string
 	selected string
+	peek     string
 }
 
 type dragState struct {
@@ -156,6 +157,7 @@ type state struct {
 	keepSig          uint64
 	refitSig         string
 	pendingFocus     string // "", "*", "g:<key>" or an agent id
+	peek             string // a sub-agent shown for a search hit or focus, its fold untouched
 	focusZoom        float32
 	order            map[string]int
 	orderVer         int
@@ -456,7 +458,10 @@ func (g *gview) layout(agents []client.Agent) {
 	if s.outerW > lw {
 		lw = s.outerW
 	}
-	sig := layoutSig{w: w, prefs: prefsVersion(), order: s.orderVer, vw: q100(lw), vh: q100(s.H), keep: keepSig, lang: nui.Lang()}
+	if s.peek != "" && s.peek != s.selected {
+		s.peek = ""
+	}
+	sig := layoutSig{w: w, prefs: prefsVersion(), order: s.orderVer, vw: q100(lw), vh: q100(s.H), keep: keepSig, lang: nui.Lang(), peek: s.peek}
 	if s.drag.moved && !s.drag.panning {
 		sig.dragID, sig.dragX, sig.dragY = s.drag.id, s.drag.dx, s.drag.dy
 	}
@@ -473,6 +478,9 @@ func (g *gview) layout(agents []client.Agent) {
 		}
 	}
 	inp := InputFrom(w, pr, keep, s.order, offsets, sig.vw, sig.vh)
+	if s.peek != "" {
+		inp.Peek = map[string]bool{s.peek: true}
+	}
 	L := Compute(inp, prev)
 	animate := !g.fresh && g.motion && !(s.drag.moved && !s.drag.panning) && s.L != nil && s.placed
 	g.holdSelected(L)
@@ -797,12 +805,16 @@ func (g *gview) reveal(h hitRef) {
 		return
 	}
 	s.pendingFocus = a.ID
+	// A sub-agent folded into its parent's chip is shown for now; the
+	// parent's fold is the person's and stays as it is.
+	if a.Role == client.RoleSubagent && a.ParentID != "" {
+		s.peek = a.ID
+	}
+	// the region key reads the prefs: worked out before SetPrefs holds them
+	rk := g.regionKey(a)
 	SetPrefs(func(p *Prefs) {
-		p.Fold["g:"+g.regionKey(a)] = true
+		p.Fold["g:"+rk] = true
 		p.Fold["g:t:"+a.TaskID] = true
-		if a.Role == client.RoleSubagent && a.ParentID != "" {
-			p.Fold["a:"+a.ParentID] = true
-		}
 	})
 }
 

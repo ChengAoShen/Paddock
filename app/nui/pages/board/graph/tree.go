@@ -223,7 +223,7 @@ func treeBlock(inp *Input, tid string, list []*client.Agent, rk string, show map
 		}
 		shownSubs := map[string]bool{}
 		for _, s := range subs {
-			if (hasOv && ov) || (!hasOv && subShown(s, approvals)) {
+			if (hasOv && ov) || (!hasOv && subShown(s, approvals)) || inp.Peek[s.ID] {
 				shownSubs[s.ID] = true
 			}
 		}
