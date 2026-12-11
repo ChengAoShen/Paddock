@@ -26,9 +26,9 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 		// line scroll (the whole column scrolled, the places with it).
 		ui.Column(c).Gap(2).Shrink(0).Children(func() {
 			{
-				approvals, sessions := 0, 0
+				attention, sessions := 0, 0
 				if w != nil {
-					approvals = len(w.Approvals)
+					attention, _, _, _, _ = client.AttentionCounts(w.Attention)
 					for _, ag := range w.Agents {
 						if ag.Role != client.RoleSubagent && !IsHistory(ag) {
 							sessions++
@@ -36,10 +36,14 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 					}
 				}
 				a.navItem(c, k, rail, head, "/board", "board", T("Team board"), func() {
-					if approvals > 0 {
-						Badge(c, approvals, 18).Tooltip(T("Awaiting approval · {0}", approvals))
+					if attention > 0 {
+						badge := ui.ButtonBase(c.Key("board-attention")).Label(T("Needs your attention · {0}", attention))
+						badge.Children(func() { Badge(c, attention, 18) })
+						if badge.Clicked() {
+							a.Go("/board?attention=1")
+						}
 					}
-				}, approvals)
+				}, attention)
 				inbox := a.InboxCount()
 				a.navItem(c, k, rail, head, "/sessions", "bubble", T("Conversations"), func() {
 					if inbox > 0 {
@@ -162,7 +166,15 @@ func (a *App) navItem(c *ui.Context, k *Tokens, rail bool, head, path, icon, lab
 		}
 		if rail {
 			if railBadge > 0 {
-				Badge(c, railBadge, 15).Absolute().Top(1).Right(2)
+				if path == "/board" {
+					badge := ui.ButtonBase(c.Key("rail-attention")).Absolute().Top(1).Right(2).Label(T("Needs your attention · {0}", railBadge))
+					badge.Children(func() { Badge(c, railBadge, 15) })
+					if badge.Clicked() {
+						a.Go("/board?attention=1")
+					}
+				} else {
+					Badge(c, railBadge, 15).Absolute().Top(1).Right(2)
+				}
 			}
 		} else {
 			text = ui.Text(c, label).SingleLine().Grow(1)

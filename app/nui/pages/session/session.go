@@ -111,7 +111,8 @@ type state struct {
 
 	// apGo is the approval whose card the list goes to in the next frame
 	// (the approval strip's Show, dock.go), by its id.
-	apGo string
+	apGo         string
+	approvalLink string
 	// latest is the latest finished reply, whose actions always show.
 	latest string
 }
@@ -254,6 +255,11 @@ func view(c *ui.Context, p *nui.Page) {
 // the focused one (the only one, but in columns) names the window and
 // takes the page's keys.
 func shown(c *ui.Context, p *nui.Page, st *state, det *client.SessionDetail, w *client.Workspace, focused bool) {
+	if focused {
+		if link := p.Query("approval"); link != st.approvalLink {
+			st.approvalLink, st.apGo = link, link
+		}
+	}
 	st.dir = det.Agent.Dir
 	p.App.SessionShown(det.Agent.ID)
 	if sub := p.App.TakeSubSeek(det.Agent.ID); sub != "" {

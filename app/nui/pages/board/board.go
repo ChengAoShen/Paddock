@@ -66,6 +66,21 @@ const contentMin = 480
 func view(c *ui.Context, p *nui.Page) {
 	persist(p.App)
 	w := p.Workspace()
+	if w != nil && p.Query("attention") == "1" {
+		nui.Panel(c).Grow(1).MinHeight(0).Padding(12).Gap(8).Children(func() {
+			if nui.Btn(c, nui.T("Back"), "chevron.left", nui.BtnDefault, nui.BtnSm).Clicked() || c.Shortcut(0, ui.KeyEscape) {
+				p.Go("/board")
+			}
+			nui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
+				ui.Column(c).Gap(6).Children(func() {
+					for _, item := range w.Attention {
+						nui.AttentionRow(c, p, item)
+					}
+				})
+			})
+		})
+		return
+	}
 	if p.Phone {
 		phoneBoard(c, p, w)
 		return
@@ -709,7 +724,6 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 
 func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.Task) {
 	k := nui.Tok(c)
-	pending := nui.ApprovalsOf(w)
 	if nui.Btn(c, nui.T("Show the graph"), "board", nui.BtnDefault, nui.BtnMd).Height(44).Clicked() {
 		p.Go("/board?view=graph")
 	}
@@ -747,14 +761,14 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 				}
 				t := t
 				var team []client.Agent
-				pend, cost, workers := 0, 0.0, 0
+				items := client.AttentionForTask(w, t.ID)
+				cost, workers := 0.0, 0
 				for _, a := range w.Agents {
 					if a.TaskID == t.ID && !nui.IsHistory(a) {
 						team = append(team, a)
 						if a.Role != client.RoleAdvisor {
 							workers++
 						}
-						pend += pending[a.ID]
 						cost += a.CostUSD
 					}
 				}
@@ -767,8 +781,8 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 							ui.Text(c, t.Title).FontSize(16).FontWeight(600).TextColor(k.Text).SingleLine()
 							ui.Text(c, agentsText(workers)+" · "+nui.Money(cost)+" · "+nui.Ago(t.Updated)).FontSize(13).TextColor(k.Text3).SingleLine()
 						})
-						if pend > 0 {
-							nui.Pill(c, nui.T("Awaiting approval · {0}", pend), nui.ToneWarn)
+						if len(items) > 0 {
+							nui.Badge(c, len(items), 20).Tooltip(nui.T("Needs your attention · {0}", len(items)))
 						}
 						icon := "chevron.right"
 						if open {
@@ -790,6 +804,9 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 							Height(44).FillWidth().Clicked() {
 						p.App.ReclaimMembers(t.ID, "")
 					}
+					for _, item := range items {
+						nui.AttentionRow(c, p, item)
+					}
 					for _, a := range team {
 						if a.Role == client.RoleSubagent {
 							continue
@@ -802,8 +819,8 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 								ui.Text(c, graph.CardName(a)+" · "+a.ProgramName).FontWeight(600).TextColor(k.Text).SingleLine()
 								nui.Faint(c, nui.ShortPaths(a.Activity)).SingleLine()
 							})
-							if n := pending[a.ID]; n > 0 {
-								nui.Pill(c, nui.T("Awaiting approval · {0}", n), nui.ToneWarn)
+							if n := len(client.AttentionForSession(w, a.ID)); n > 0 {
+								nui.Badge(c, n, 20).Tooltip(nui.T("Needs your attention · {0}", n))
 							} else {
 								nui.StatePill(c, a, w)
 							}

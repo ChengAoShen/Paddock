@@ -27,37 +27,31 @@ import (
 	"paddock/app/nui"
 )
 
-// needKind is what an agent needs of the person, for its bubble: an
-// approval (or a question), a block it reported, a merge conflict.
-func (g *gview) needKind(a *client.Agent) (kind, label string) {
-	switch {
-	case a.Draft || a.Planned || a.BgTask != "":
-		return "", ""
-	case g.approvals[a.ID] > 0:
-		return "approve", nui.T("Approve?")
-	case a.Merge != nil && len(a.Merge.Conflicts) > 0:
-		return "conflict", nui.T("Conflict")
-	case a.ReportStatus == "blocked":
-		return "blocked", nui.T("Blocked")
-	}
-	return "", ""
-}
-
-// bubble is the card's orange "needs you" bubble over its top left edge.
+// bubble opens a triage item or the side card when several items wait.
 func (g *gview) bubble(a *client.Agent) {
 	c, k, s := g.c, g.k, g.s
-	kind, label := g.needKind(a)
-	if kind == "" || g.lod == LodFar {
+	items := client.AttentionForSession(g.w, a.ID)
+	if len(items) == 0 || g.lod == LodFar {
 		return
+	}
+	label := nui.AttentionLabel(items[0])
+	if len(items) > 1 {
+		label = nui.T("Needs your attention · {0}", len(items))
 	}
 	fs := g.fz(11, 12, 14)
 	b := ui.ButtonBase(c.Key("need:"+a.ID)).Absolute().Left(12).Top(-fs*.9).Height(fs*1.8).Padding(0, fs*.7).Gap(fs*.3).Radius(999).
-		Background(k.Orange).TextColor(ui.RGB(255, 255, 255)).Shadow(0, 2, 8, 0, k.GlassShadow).ZIndex(4).Label(label).Tooltip(nui.T("Open its side card"))
+		Background(k.Orange).TextColor(ui.RGB(255, 255, 255)).Shadow(0, 2, 8, 0, k.GlassShadow).ZIndex(4).Label(label)
 	b.Children(func() {
 		ui.Text(c, label).FontSize(fs).FontWeight(700).SingleLine()
 	})
 	if b.Clicked() {
-		s.selected, s.cardAt, s.lastInput = a.ID, kind, g.now
+		if len(items) == 1 {
+			if path := nui.AttentionPath(items[0]); path != "" {
+				g.p.Go(path)
+				return
+			}
+		}
+		s.selected, s.cardAt, s.lastInput = a.ID, "", g.now
 		if g.p.Phone {
 			s.sheet = a.ID
 		}
@@ -148,6 +142,13 @@ func (g *gview) cardBody(a *client.Agent, compact bool) {
 		}
 	})
 	// What waits for the person, first.
+	if items := client.AttentionForSession(g.w, a.ID); len(items) > 1 {
+		for _, item := range items {
+			if item.Kind != client.AttentionApproval {
+				nui.AttentionRow(c, g.p, item)
+			}
+		}
+	}
 	if aps := g.approvalsOf(a.ID); len(aps) > 0 {
 		section("approve", nui.T("Needs you"), s.cardAt == "approve" || s.cardAt == "", func() {
 			for _, ap := range aps {
@@ -265,6 +266,13 @@ func (g *gview) compactBody(a *client.Agent) {
 			g.bypass(a, nui.FSXs)
 		}
 	})
+	if items := client.AttentionForSession(g.w, a.ID); len(items) > 1 {
+		for _, item := range items {
+			if item.Kind != client.AttentionApproval {
+				nui.AttentionRow(c, g.p, item)
+			}
+		}
+	}
 	if aps := g.approvalsOf(a.ID); len(aps) > 0 {
 		nui.Scroll(c.Key("pop-aps")).MaxHeight(120).Children(func() {
 			ui.Column(c).Gap(8).Padding(8, 10).Radius(nui.RTile).Background(k.OrangeBG).Children(func() {

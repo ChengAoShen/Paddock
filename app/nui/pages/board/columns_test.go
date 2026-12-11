@@ -28,7 +28,7 @@ func boardApp(t *testing.T, lang, view string, w int) (*client.Mock, *ui.Tester)
 	if lang != "en" {
 		a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
 	}
-	tt := ui.NewTester(a.View, w, 900)
+	tt := ui.NewTester(a.View, w, 1600)
 	for range 5 {
 		tt.Frame()
 	}
@@ -57,13 +57,11 @@ func shot(t *testing.T, tt *ui.Tester, name string) {
 	tt.Frame()
 }
 
-// The columns are tasks, not agents: what waits for you says what to do,
-// with Approve inline; a done task waits to be accepted, and Accept moves
-// it to Finished, folded to one line.
+// Each task with a triage item appears in Needs you and can still be accepted.
 func TestColumnsByTask(t *testing.T) {
 	m, tt := boardApp(t, "en", "columns", 1440)
 	for _, want := range []string{"Needs you", "In progress", "To accept", "Finished",
-		"Approve `rm -rf internal/auth/testdata/legacy`", "is out of quota", "Reported done",
+		"Approval · Remove the old login fixtures", "Blocked · Pricing page: three variants, pick the best", "Review requested · Fix the flaky quota polling test", "Reported done",
 		"Passkey sign-in for the web app", "Fix the flaky quota polling test", "finished today"} {
 		if !hasText(tt, want) {
 			t.Fatalf("no %q in %q", want, tt.Texts())
@@ -78,7 +76,7 @@ func TestColumnsByTask(t *testing.T) {
 	for range 3 {
 		tt.Frame()
 	}
-	// The first card of To accept is accepted, and moves to Finished.
+	// Accepting a completed task moves it to Finished.
 	w, _ := m.Workspace(context.Background())
 	accepted := ""
 	for _, task := range w.Tasks {
@@ -148,5 +146,25 @@ func TestBoardShotsZh(t *testing.T) {
 			tt.Frame()
 		}
 		shot(t, tt, "board-"+v+"-zh-1440.png")
+	}
+}
+
+func TestSidebarOpensAttentionQueue(t *testing.T) {
+	m, tt := boardApp(t, "en", "columns", 1440)
+	w, err := m.Workspace(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	count, _, _, _, _ := client.AttentionCounts(w.Attention)
+	if err := tt.Click(nui.T("Needs your attention · {0}", count)); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		tt.Frame()
+	}
+	for _, item := range w.Attention {
+		if want := nui.AttentionLabel(item) + " · " + item.Title; !hasText(tt, want) {
+			t.Errorf("attention queue is missing %q", want)
+		}
 	}
 }

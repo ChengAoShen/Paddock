@@ -268,6 +268,9 @@ func init() {
 		"Removes finished members' worktrees that are clean, merged and asleep for a week (their branches stay), and temporary files older than a week. Paddock also does this daily.": "删除已完成成员的工作树（没有改动、已合并、休眠满一周；分支保留），以及一周前的临时文件。Paddock 每天也会自动清理。",
 		// inbox
 		"Inbox":                               "收件箱",
+		"Approval":                            "审批",
+		"Deadline risk":                       "截止日期风险",
+		"Review requested":                    "待验收",
 		"Needs your attention · {0}":          "需要你处理 · {0}",
 		"Nothing needs your attention":        "没有需要你处理的对话",
 		"Next conversation needing attention": "下一个需要处理的对话",

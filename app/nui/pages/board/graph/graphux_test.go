@@ -379,29 +379,22 @@ func TestGraphSideCard(t *testing.T) {
 	}
 }
 
-// 4. What needs the person shows on its card: "Approve?", "Blocked",
-// "Conflict"; the bubble opens the side card at it.
+// The graph opens a conversation directly from a blocked session's bubble.
 func TestGraphNeedsBubble(t *testing.T) {
-	_, m, tt, s0 := newAdvisorApp(t)
-	m.SetReport("a-pv-kimi", "blocked", "The pricing API key is missing", nil)
-	m.SetReport("a-lead-solo", "done", "", &client.MemberMerge{State: client.MergeWaiting, Branch: "paddock/solo", IntoBranch: "paddock/passkey", Conflicts: []string{"web/login.tsx"}})
-	settle(tt, func() bool { return reported(s0, "a-pv-kimi") && reported(s0, "a-lead-solo") })
-	for _, id := range []string{"a-pv-kimi", "a-lead-solo", "a-frontend"} {
-		n := s0.L.ByID[id]
-		s0.v = viewT{k: 1, tx: s0.W/2 - (n.X + n.W/2), ty: s0.H/2 - (n.Y + n.H/2)}
-		s0.userView = true
-		frames(tt, 3, 16*time.Millisecond)
-		want := map[string]string{"a-pv-kimi": "Blocked", "a-lead-solo": "Conflict", "a-frontend": "Approve?"}[id]
-		if !tt.HasText(want) {
-			t.Fatalf("no %q bubble on %s: %q", want, id, tt.Texts())
-		}
-	}
-	shot(t, tt, "graph-needs-bubble.png")
-	r, _ := tt.Find("Approve?")
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	app, m, tt, st := newAdvisorApp(t)
+	id := "a-pv-kimi"
+	m.SetReport(id, "blocked", "The pricing API key is missing", nil)
+	settle(tt, func() bool { return len(client.AttentionForSession(app.Workspace(), id)) > 0 })
+	n := st.L.ByID[id]
+	st.v = viewT{k: 1, tx: st.W/2 - (n.X + n.W/2), ty: st.H/2 - (n.Y + n.H/2)}
+	st.userView = true
 	frames(tt, 3, 16*time.Millisecond)
-	if s0.selected == "" || s0.cardAt != "approve" || !tt.HasText("Needs you") {
-		t.Fatalf("the bubble opened %q at %q", s0.selected, s0.cardAt)
+	if err := tt.Click("Blocked"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 3, 16*time.Millisecond)
+	if path := app.Router.Path(); path != "/session/"+id {
+		t.Fatalf("blocked bubble opened %q", path)
 	}
 }
 

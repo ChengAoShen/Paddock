@@ -10,7 +10,6 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/pages/board/approvals"
 )
 
 // ── Columns ────────────────────────────────────────────────
@@ -40,7 +39,20 @@ func boardTasks(w *client.Workspace, inView []client.Agent, now time.Time) []cli
 	var out []client.TaskSummary
 	for _, t := range nui.SortTasks(w) {
 		if has[t.ID] {
-			out = append(out, client.Summarize(w, t, now))
+			summary := client.Summarize(w, t, now)
+			if len(client.AttentionForTask(w, t.ID)) > 0 {
+				summary.Phase = client.PhaseNeeds
+			} else if summary.Phase == client.PhaseNeeds {
+				switch {
+				case summary.Working > 0:
+					summary.Phase = client.PhaseWorking
+				case summary.Accepted:
+					summary.Phase = client.PhaseFinished
+				default:
+					summary.Phase = client.PhaseAccept
+				}
+			}
+			out = append(out, summary)
 		}
 	}
 	return out
@@ -229,39 +241,13 @@ func NeedText(n client.NeedItem) string {
 }
 
 func needsBody(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSummary) {
-	k := nui.Tok(c)
-	canApprove := nui.Can(w, "approve")
-	show := s.Needs
-	if len(show) > 3 {
-		show = show[:3]
+	items := client.AttentionForTask(w, s.Task.ID)
+	_, _, _, _, reviews := client.AttentionCounts(items)
+	for _, item := range items {
+		nui.AttentionRow(c, p, item)
 	}
-	for i, n := range show {
-		n := n
-		ui.Column(c.Key(i)).Gap(5).Padding(7, 8).Radius(nui.RTile).Background(k.OrangeBG).Children(func() {
-			line := ui.ButtonBase(c).Justify(ui.Start).Label(NeedText(n)).Tooltip(n.Agent + " · " + n.Text)
-			line.Children(func() {
-				ui.Text(c, NeedText(n)).FontSize(nui.FSXs).FontWeight(600).LineHeight(1.35).TextColor(k.OrangeFG).MaxLines(2)
-			})
-			if line.Clicked() {
-				p.Go("/session/" + n.AgentID)
-			}
-			if n.Kind == client.NeedApproval && n.Approval != nil && canApprove {
-				id := n.Approval.ID
-				ui.Row(c).Gap(6).Children(func() {
-					if nui.Btn(c.Key("ok"+id), nui.T("Approve"), "", nui.BtnPrimary, nui.BtnXs).Clicked() {
-						approvals.AnswerWith(p, client.AnswerInput{ID: id, Decision: "allow_once"})
-					}
-					if nui.Btn(c.Key("no"+id), nui.T("Reject"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
-						approvals.AnswerWith(p, client.AnswerInput{ID: id, Decision: "reject_once"})
-					}
-					ui.Spacer(c)
-					nui.Faint(c, n.Agent).SingleLine().Shrink(1).MinWidth(0)
-				})
-			}
-		})
-	}
-	if more := len(s.Needs) - len(show); more > 0 {
-		nui.Faint(c, nui.T("{0} more", more))
+	if reviews > 0 && s.ReportStatus == "done" {
+		acceptBody(c, p, w, s)
 	}
 }
 
@@ -401,7 +387,6 @@ func finishedWord(w *client.Workspace, s client.TaskSummary) string {
 // a click opens that member's conversation. Accepted tasks get an Undo.
 func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSummary) {
 	k := nui.Tok(c)
-	pending := nui.ApprovalsOf(w)
 	ui.Row(c).Gap(4).MarginTop(2).Children(func() {
 		n := 0
 		for _, a := range client.TeamOf(w, s.Task.ID) {
@@ -424,7 +409,7 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSum
 					m.Opacity(.55)
 				}
 				col := nui.StatusColor(c, a.Status)
-				if pending[a.ID] > 0 {
+				if len(client.AttentionForSession(w, a.ID)) > 0 {
 					col = k.Orange
 				}
 				ui.Box(c).Absolute().Right(-2).Bottom(-2).Size(9, 9).Radius(4.5).Background(over(k.FrostBG, k.WindowTint.Alpha(1))).Center().

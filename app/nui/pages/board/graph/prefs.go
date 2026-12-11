@@ -170,8 +170,10 @@ func hits(w *client.Workspace, q string) []hitRef {
 // ApprovalsOf counts the pending approvals of each session.
 func ApprovalsOf(w *client.Workspace) map[string]int {
 	m := map[string]int{}
-	for _, p := range w.Approvals {
-		m[p.SessionID]++
+	for _, item := range w.Attention {
+		if item.Kind == client.AttentionApproval {
+			m[item.SessionID]++
+		}
 	}
 	return m
 }
