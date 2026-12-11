@@ -37,8 +37,7 @@ import (
 //	POST   /v1/conversations/{id}/restore       undo a soft delete
 //	GET    /v1/conversations/{id}/export        ?format=markdown|json|html&tree=1&envelope=1
 //	GET    /v1/conversations/importable         ?source=claude,codex&limit=
-//	POST   /v1/conversations/import/preview     ImportRequest → ImportPlan (nothing written)
-//	POST   /v1/conversations/import             ImportRequest → ImportPlan
+//	POST   /v1/conversations/import             ImportRequest → ImportPlan (dry_run previews without writing)
 
 // records is the conversation records' state of a Hub.
 type records struct {
@@ -566,19 +565,14 @@ func (h *Hub) recordRoutes(mux *http.ServeMux) {
 		list, err := h.Importable(splitList(r.URL.Query().Get("source")), boolParam(r.URL.Query().Get("refresh"), false), limit)
 		reply(w, list, err)
 	})
-	imp := func(dry bool) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			var req ImportRequest
-			if !decode(w, r, &req) {
-				return
-			}
-			req.DryRun = req.DryRun || dry
-			p, err := h.Import(r.Context(), req)
-			reply(w, p, err)
+	mux.HandleFunc("POST /v1/conversations/import", func(w http.ResponseWriter, r *http.Request) {
+		var req ImportRequest
+		if !decode(w, r, &req) {
+			return
 		}
-	}
-	mux.HandleFunc("POST /v1/conversations/import/preview", imp(true))
-	mux.HandleFunc("POST /v1/conversations/import", imp(false))
+		p, err := h.Import(r.Context(), req)
+		reply(w, p, err)
+	})
 }
 
 // jsonBody is v as indented JSON (exports).

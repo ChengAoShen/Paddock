@@ -7,8 +7,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-
-	"paddock/internal/acp"
 )
 
 // approvalRoutes serves the queue, rules, guard and modes:
@@ -16,13 +14,11 @@ import (
 //	GET    /v1/approvals                     pending items (permission, mode, question, workflow_limit) with grouping fields
 //	POST   /v1/approvals/{id}                answer one: AnswerRequest
 //	POST   /v1/approvals/answer              answer many: BatchRequest -> BatchResult
-//	GET    /v1/approvals/events              SSE feed: snapshot, approval, resolved, mode, rule, rule_deleted
 //	GET    /v1/rules                         approval rules
 //	POST   /v1/rules                         add a rule (Rule)
 //	GET    /v1/rules/{id} · PUT · DELETE     one rule
 //	GET    /v1/guard                         {config, checks}
 //	PUT    /v1/guard                         replace the guard's configuration
-//	POST   /v1/guard/check                   {tool_call, session?, dir?} -> {facts, danger}
 //	POST   /v1/sessions/{id}/mode            switch the permission mode: ModeSetRequest -> Meta
 //	POST   /v1/sessions/{id}/mode/request    ask the person for a mode (as request_mode does) -> ModeResult
 //	POST   /v1/sessions/{id}/mode/revoke     end a temporary mode now -> Meta
@@ -42,24 +38,6 @@ func (m *Manager) approvalRoutes(mux *http.ServeMux) {
 		}
 		res, err := m.AnswerBatch(r.Context(), req)
 		reply(w, res, err)
-	})
-	mux.HandleFunc("GET /v1/approvals/events", func(w http.ResponseWriter, r *http.Request) {
-		fl, _ := w.(http.Flusher)
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Cache-Control", "no-cache")
-		w.WriteHeader(http.StatusOK)
-		if fl != nil {
-			fl.Flush()
-		}
-		for e := range m.ApprovalFeed(r.Context()) {
-			b, _ := json.Marshal(e)
-			if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e.Kind, b); err != nil {
-				return
-			}
-			if fl != nil {
-				fl.Flush()
-			}
-		}
 	})
 	mux.HandleFunc("GET /v1/rules", func(w http.ResponseWriter, r *http.Request) {
 		rs, err := m.needRules()
@@ -124,30 +102,6 @@ func (m *Manager) approvalRoutes(mux *http.ServeMux) {
 			return
 		}
 		reply(w, map[string]any{"config": c, "checks": GuardChecks}, m.guard.SetConfig(c))
-	})
-	mux.HandleFunc("POST /v1/guard/check", func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			ToolCall acp.ToolCall `json:"tool_call"`
-			Session  string       `json:"session,omitempty"`
-			Dir      string       `json:"dir,omitempty"`
-		}
-		if !decode(w, r, &req) {
-			return
-		}
-		meta := Meta{Dir: req.Dir}
-		if req.Session != "" {
-			var err error
-			if meta, err = m.Session(req.Session); err != nil {
-				reply(w, nil, err)
-				return
-			}
-		}
-		f := ExtractFacts(req.ToolCall, meta.Dir)
-		hits := m.guard.Check(f, guardScope(meta))
-		if hits == nil {
-			hits = []GuardHit{}
-		}
-		reply(w, map[string]any{"facts": f, "danger": hits}, nil)
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/mode", func(w http.ResponseWriter, r *http.Request) {
 		var req ModeSetRequest

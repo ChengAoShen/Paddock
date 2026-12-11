@@ -17,7 +17,6 @@ import (
 // Routes adds the team endpoints to agentd's API (documented in
 // docs/archive/PLAN-旧版.md "agentd API"):
 //
-//	GET  /v1/projects · /v1/tasks?project=
 //	GET  /v1/teams · POST /v1/teams (CreateTeamRequest)
 //	GET  /v1/teams/{id}                    TeamStatus (board)
 //	GET  /v1/teams/{id}/tree               lead → workers → sub-agents
@@ -28,7 +27,7 @@ import (
 //	POST /v1/sessions/{id}/delegate        DelegateRequest, under the lead of the session's team
 //	POST /v1/teams/{id}/merge              MergeRequest
 //	POST /v1/teams/{id}/stop               stop every member
-//	GET  /v1/inbox?unread=1 · POST /v1/inbox/read {ids}   the human's inbox
+//	GET  /v1/inbox?unread=1                     the human's inbox
 //	GET  /v1/checkouts?project= · GET /v1/projects/{id}/checkouts   where projects are checked out, per device
 //	PUT|DELETE /v1/projects/{id}/checkouts/{device}  CheckoutRequest: record, or clone there
 //	GET  /v1/sessions/{id}/messages?all=1  conversation (current branch, or the whole tree)
@@ -58,14 +57,6 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 	h.housekeepRoutes(mux) // housekeep.go: storage overview, clean up now
 	h.draftRoutes(mux)     // drafts.go: agents set up on the Graph, not started
 	h.acceptRoutes(mux)    // accept.go: the person accepts a finished task
-	mux.HandleFunc("GET /v1/projects", func(w http.ResponseWriter, r *http.Request) {
-		v, err := h.db.Projects()
-		reply(w, v, err)
-	})
-	mux.HandleFunc("GET /v1/tasks", func(w http.ResponseWriter, r *http.Request) {
-		v, err := h.db.Tasks(r.URL.Query().Get("project"))
-		reply(w, v, err)
-	})
 	mux.HandleFunc("GET /v1/teams", func(w http.ResponseWriter, r *http.Request) {
 		teams, err := h.db.Teams()
 		out := []TeamStatus{}
@@ -216,15 +207,6 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 			v = keep
 		}
 		reply(w, v, err)
-	})
-	mux.HandleFunc("POST /v1/inbox/read", func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			IDs []int64 `json:"ids"`
-		}
-		if !decode(w, r, &req) {
-			return
-		}
-		reply(w, map[string]bool{"ok": true}, h.db.MarkRead(store.ToHuman, req.IDs))
 	})
 	mux.HandleFunc("GET /v1/sessions/{id}/messages", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
