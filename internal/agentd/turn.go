@@ -104,8 +104,20 @@ func (s *Session) turn(p PromptRecord) {
 		if refusal(err) {
 			end["error_kind"] = acp.ErrorKindAccount
 			s.refused(p, err)
+		} else if wait == nil && quotaError(err.Error()) {
+			// Refused for want of allowance, and nothing holds the session
+			// until it is back (a direct session, or the vendor's own
+			// limit): it says so and waits for the person.
+			o := s.exhausted(err.Error(), "turn")
+			o.Running = true
+			end["error_kind"] = ErrorKindQuota
+			end["outage"] = o
+			s.setOutage(o)
 		}
 	} else {
+		if wait == nil && res.StopReason != acp.StopCancelled {
+			s.clearOutage(started)
+		}
 		s.mu.Lock()
 		if s.adopt { // the user let it go on, and it did: on the sign-in it has now
 			s.adopt = false

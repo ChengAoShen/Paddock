@@ -187,6 +187,11 @@ type Meta struct {
 	// Goal is the session's goal (goal.go): at most one, run by the
 	// program's own goal where it has one, else by Paddock's rounds.
 	Goal *SessionGoal `json:"goal,omitempty"`
+	// Outage is set while the session cannot go on by itself: its program
+	// ended on its own, or its model ran out of allowance (outage.go). It
+	// is kept with the session, and cleared when it is resumed or a turn
+	// of it ends well.
+	Outage *Outage `json:"outage,omitempty"`
 	// History is the session's status changes, oldest first, bounded
 	// (history.go): the board's timeline of what it did when.
 	History []StatusMark `json:"history,omitempty"`

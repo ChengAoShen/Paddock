@@ -562,6 +562,12 @@ func (s *Session) watch(c *acp.Client) {
 	if !ready {
 		msg = s.exitedAtStart(c).Error()
 	}
+	// It stays where it is, saying why, to be resumed or handed on: a
+	// program that never started is a failed start, unless what it
+	// lacked was allowance.
+	if ready || quotaError(msg) {
+		s.setOutage(s.exitOutage(msg))
+	}
 	s.publish(EventError, map[string]string{"message": msg})
 	s.setStatus(StatusExited, msg)
 	s.shutdown()

@@ -93,6 +93,8 @@ type AgentdMeta struct {
 	ACPSession string `json:"acp_session,omitempty"`
 	Title      string `json:"title,omitempty"`
 	Status     string `json:"status"`
+	// Outage is set while it cannot go on by itself (outage.go).
+	Outage *Outage `json:"outage,omitempty"`
 	// StopReason is "idle" when the Hub stopped it after it was idle a
 	// while (a finished team member): asleep, not broken.
 	StopReason string `json:"stop_reason,omitempty"`

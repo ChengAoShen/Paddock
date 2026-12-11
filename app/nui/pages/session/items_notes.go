@@ -11,7 +11,7 @@ import (
 )
 
 var noteIcon = map[string]string{"compaction": "collapse", "notice": "bell", "mode": "checkmark.shield", "model": "cpu", "model_refused": "cpu", "title": "rename",
-	"account": "person.crop.circle", "task": "terminal", "stopped": "stop", "team_tools": "link", "browser": "globe"}
+	"account": "person.crop.circle", "outage": "bolt", "task": "terminal", "stopped": "stop", "team_tools": "link", "browser": "globe"}
 
 // noteText words a note (client.Note): what happened around the
 // conversation, in the page's language. A notice is in the agent's words.
@@ -54,6 +54,8 @@ func noteText(n *client.Note) string {
 		return accountNote(n)
 	case "allowance":
 		return allowanceNote(n)
+	case "outage":
+		return outageNote(n)
 	case "task": // a background task ended (Detail its status)
 		switch n.Detail {
 		case client.TaskFailed:

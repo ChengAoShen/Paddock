@@ -163,6 +163,10 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 			case StatusError:
 				activity = nonEmpty(sm.Error, activity)
 			}
+			if sm.Outage != nil {
+				st = outageStatus(st, sm.Outage)
+				activity = sm.Outage.Text()
+			}
 			if sm.Offline {
 				activity = "Node " + sm.Node + " is offline"
 			}
@@ -180,7 +184,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 				TokensIn: m.Usage.InputTokens, TokensOut: m.Usage.OutputTokens, TokensCached: m.Usage.CachedTokens, CostUSD: m.Usage.USD(),
 				ContextUsed: m.Usage.Used, ContextSize: m.Usage.Size, AutoCompact: sm.AutoCompact, View: viewOf(sm.View), Started: m.Created, Updated: m.Updated,
 				HandedTo: to.ID, HandedToName: progName(to.Agent),
-				Asleep: st == StatusStopped && nonEmpty(m.StopReason, sm.StopReason) == "idle", ReportStatus: m.ReportStatus, Merge: m.Merge, Browser: sm.Browser, DelegatedBy: m.DelegatedBy,
+				Asleep: st == StatusStopped && nonEmpty(m.StopReason, sm.StopReason) == "idle", ReportStatus: m.ReportStatus, Merge: m.Merge, Outage: sm.Outage, Browser: sm.Browser, DelegatedBy: m.DelegatedBy,
 				History: historyOf(sm.History), ReportSummary: m.ReportSummary, Step: m.Step})
 		}
 		// Sub-agents come from the tree.

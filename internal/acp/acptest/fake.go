@@ -691,6 +691,26 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 		a.mu.Unlock()
 		a.say(sid, "modes: "+log+" current="+cur)
 		return done()
+	case "pid":
+		a.say(sid, fmt.Sprintf("pid: %d", os.Getpid()))
+		return done()
+	case "die":
+		// The program ends by itself mid-turn, saying the rest of the
+		// prompt as it goes (a crash; with "429 …" a vendor's refusal).
+		fmt.Fprintln(os.Stderr, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(text), "die")))
+		os.Exit(1)
+	case "quota":
+		// The turn fails as a vendor out of allowance fails it.
+		return nil, &acp.RPCError{Code: acp.CodeInternal, Message: "API Error: 429 rate_limit_error: usage limit reached, try again in 2h 30m"}
+	case "subquota":
+		// A subagent's call refused for want of allowance: the turn itself
+		// goes on and ends well.
+		a.update(sid, map[string]any{"sessionUpdate": acp.UpdateToolCall, "toolCallId": "sub1", "title": "Task: look around", "kind": "think", "status": "in_progress",
+			"_meta": map[string]any{"claudeCode": map[string]any{"toolName": "Task"}}})
+		a.update(sid, map[string]any{"sessionUpdate": acp.UpdateToolCallUpdate, "toolCallId": "sub1", "status": "failed",
+			"content": []any{map[string]any{"type": "content", "content": acp.TextBlock("API Error: 429 Too Many Requests: quota exceeded, retry after 90 seconds")}}})
+		a.say(sid, "the subagent could not run")
+		return done()
 	case "outside":
 		err := a.conn.Call(ctx, "fs/write_text_file", acp.WriteTextFileRequest{SessionID: sid, Path: filepath.Join(filepath.Dir(cwd), "escape.txt"), Content: "x"}, nil)
 		a.say(sid, fmt.Sprintf("outside: %v", err))

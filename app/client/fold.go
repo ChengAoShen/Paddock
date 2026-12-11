@@ -302,6 +302,8 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		}
 	case "allowance":
 		c.allowance(e.Time, e.Data)
+	case "outage":
+		c.outage(e.Time, e.Data)
 	case "goal":
 		c.goalEvent(e.Data)
 	case "account":

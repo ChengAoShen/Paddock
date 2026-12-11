@@ -274,6 +274,10 @@ type Agent struct {
 	// into its lead's, or waiting to be merged by hand (housekeep.go).
 	Merge    *MemberMerge `json:"merge,omitempty"`
 	Activity string       `json:"activity,omitempty"` // what it is doing now
+	// Outage is set while the agent cannot go on by itself: its program
+	// ended on its own (disconnected) or its model ran out of allowance
+	// (exhausted). It stays in its place, to resume or hand off.
+	Outage *Outage `json:"outage,omitempty"`
 	// Error is why the agent failed to start or ended by itself (its
 	// session's error, the program's own words), "" otherwise: shown in
 	// a conversation that has nothing else to show.

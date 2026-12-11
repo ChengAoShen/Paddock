@@ -210,7 +210,7 @@ func FoldHistory(rows []ConversationRow) []ConversationRow {
 func rowOf(w *Workspace, a Agent) ConversationRow {
 	r := ConversationRow{ID: a.ID, Name: a.Name, TaskID: a.TaskID, Role: a.Role, Program: a.Program, ProgramName: a.ProgramName, Icon: a.Icon,
 		Model: a.Model, ModelIcon: a.ModelIcon, Device: a.Device, Status: a.Status, Activity: a.Activity, Started: a.Started, Updated: a.Updated,
-		Messages: a.Turns, CostUSD: a.CostUSD, Resumable: a.Status == StatusStopped && a.HandedTo == "", ParentID: a.ParentID, Origin: a.Origin, SplitFrom: a.SplitFrom,
+		Messages: a.Turns, CostUSD: a.CostUSD, Resumable: (a.Status == StatusStopped || a.Outage != nil && !a.Outage.Running) && a.HandedTo == "", ParentID: a.ParentID, Origin: a.Origin, SplitFrom: a.SplitFrom,
 		HandedTo: a.HandedTo, HandedToName: a.HandedToName}
 	for _, t := range w.Tasks {
 		if t.ID == a.TaskID {

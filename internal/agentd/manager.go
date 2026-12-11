@@ -420,6 +420,7 @@ func (m *Manager) Resume(ctx context.Context, id string) (Meta, error) {
 		return Meta{}, err // unwired since it started
 	}
 	meta.Status, meta.Error, meta.Updated, meta.View, meta.StopReason = StatusStarting, "", time.Now().UTC(), "", ""
+	meta.Outage = nil // resumed: it goes on
 	s, err := newSession(m, a, meta)
 	if err != nil {
 		return Meta{}, err
@@ -487,6 +488,9 @@ func (m *Manager) Sessions() ([]Meta, error) {
 			meta = s.Meta()
 		} else if isLive(meta.Status) {
 			meta.Status = StatusExited
+			if meta.Outage == nil || meta.Outage.Running {
+				meta.Outage = lostOutage(meta)
+			}
 		}
 		list = append(list, m.withSignInNow(m.termStatus(meta)))
 	}
@@ -519,6 +523,9 @@ func (m *Manager) Session(id string) (Meta, error) {
 	}
 	if isLive(meta.Status) {
 		meta.Status = StatusExited
+		if meta.Outage == nil || meta.Outage.Running {
+			meta.Outage = lostOutage(meta)
+		}
 	}
 	return m.withSignInNow(m.termStatus(meta)), nil
 }

@@ -28,6 +28,7 @@ func (s *Session) SessionUpdate(n acp.SessionNotification) {
 	case acp.UpdateToolCall, acp.UpdateToolCallUpdate:
 		if tc := n.Update.ToolCall; tc != nil && tc.ToolCallID != "" {
 			s.rememberCall(*tc)
+			s.subagentRefused(*tc)
 			for _, c := range tc.Content {
 				s.keepImage(c.Content)
 			}
