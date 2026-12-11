@@ -546,6 +546,14 @@ func init() {
 		"Last read {0}":                             "上次读取：{0}",
 		"Read every account's usage again now":      "现在重新读取每个账号的用量",
 		"Reading usage…":                            "正在读取用量…",
+		// browser control
+		"Agent control stopped":               "已停止 Agent 控制",
+		"Stop agent control":                  "停止 Agent 控制",
+		"Resume agent control":                "恢复 Agent 控制",
+		"Show control border and Stop button": "显示受控边框与停止按钮",
+		"Highlights agent-controlled tabs with a border, Stop button, and click ripples.": "在 Agent 操作的标签页上显示边框、停止按钮与点击波纹效果。",
+		"Natural pacing between actions":                                              "操作间自然节奏",
+		"Adds a brief pause before clicks and typing so actions stay easy to follow.": "在点击和输入前加入轻微停顿，方便观察每一步操作。",
 	} {
 		zhNative[en] = zh
 	}

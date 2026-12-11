@@ -49,10 +49,23 @@ type Settings struct {
 	Agents *bool `json:"agents,omitempty"`
 	// Port is the DevTools port; 0 is DefaultPort.
 	Port int `json:"port,omitempty"`
+	// ControlOverlay draws the controlled-page border, Stop button, and click
+	// ripple while an agent drives a tab; nil is on.
+	ControlOverlay *bool `json:"control_overlay,omitempty"`
+	// HumanLike adds gentle natural pacing between interactive agent actions
+	// so page transitions stay readable; nil is off.
+	HumanLike *bool `json:"human_like,omitempty"`
 }
 
 // AgentsOn reports whether agents get the browser.
 func (s Settings) AgentsOn() bool { return s.Agents == nil || *s.Agents }
+
+// OverlayOn reports whether controlled tabs display the border, Stop button,
+// and click ripple.
+func (s Settings) OverlayOn() bool { return s.ControlOverlay == nil || *s.ControlOverlay }
+
+// HumanLikeOn reports whether gentle human-like pacing is enabled.
+func (s Settings) HumanLikeOn() bool { return s.HumanLike != nil && *s.HumanLike }
 
 // Browser is the browser of one Paddock home.
 type Browser struct {
@@ -62,6 +75,8 @@ type Browser struct {
 	Args []string
 	// Find locates the browser; nil is Find.
 	Find func() (Install, error)
+	// paceSleep overrides sleep duration in tests; nil uses a context-aware timer.
+	paceSleep func(context.Context, time.Duration) error
 
 	mu sync.Mutex // one launch at a time
 }
@@ -82,6 +97,19 @@ func (b *Browser) Dir() string { return filepath.Join(b.Home, "browser") }
 func (b *Browser) Profile() string { return filepath.Join(b.Dir(), "profile") }
 
 func (b *Browser) settingsPath() string { return filepath.Join(b.Dir(), "settings.json") }
+
+func (b *Browser) stopPath() string { return filepath.Join(b.Dir(), "stopped") }
+
+// reloadSettings refreshes Settings from disk when present so long-running
+// mcp-browser processes pick up live toggles from the app.
+func (b *Browser) reloadSettings() {
+	if data, err := os.ReadFile(b.settingsPath()); err == nil {
+		var s Settings
+		if json.Unmarshal(data, &s) == nil {
+			b.Settings = s
+		}
+	}
+}
 
 // SaveSettings writes the settings.
 func (b *Browser) SaveSettings(s Settings) error {

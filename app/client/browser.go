@@ -23,12 +23,23 @@ type BrowserStatus struct {
 	Missing bool   `json:"missing,omitempty"`
 	// NoDisplay: the Hub's machine has no screen; the browser runs
 	// without a window and is used through the viewer.
-	NoDisplay bool         `json:"no_display,omitempty"`
-	Running   bool         `json:"running"`
-	Version   string       `json:"version,omitempty"`
-	Agents    bool         `json:"agents"`
-	Profile   string       `json:"profile"`
-	Tabs      []BrowserTab `json:"tabs"`
+	NoDisplay      bool         `json:"no_display,omitempty"`
+	Running        bool         `json:"running"`
+	Version        string       `json:"version,omitempty"`
+	Agents         bool         `json:"agents"`
+	ControlOverlay bool         `json:"control_overlay"`
+	HumanLike      bool         `json:"human_like"`
+	Stopped        bool         `json:"stopped"`
+	Profile        string       `json:"profile"`
+	Tabs           []BrowserTab `json:"tabs"`
+}
+
+// BrowserControl is optional extra control over a Hub's browser (overlay,
+// human-like pacing, and emergency stop/resume).
+type BrowserControl interface {
+	SetBrowserSettings(ctx context.Context, patch map[string]bool) error
+	StopBrowser(ctx context.Context) error
+	ResumeBrowser(ctx context.Context) error
 }
 
 // BrowserTab is an open page of the Hub's browser.
@@ -76,6 +87,18 @@ func (l *Live) OpenBrowser(ctx context.Context) error {
 
 func (l *Live) SetBrowserAgents(ctx context.Context, on bool) error {
 	return l.agentd.doNew(ctx, http.MethodPut, "/v1/browser/settings", map[string]bool{"agents": on}, nil)
+}
+
+func (l *Live) SetBrowserSettings(ctx context.Context, patch map[string]bool) error {
+	return l.agentd.doNew(ctx, http.MethodPut, "/v1/browser/settings", patch, nil)
+}
+
+func (l *Live) StopBrowser(ctx context.Context) error {
+	return l.agentd.doNew(ctx, http.MethodPost, "/v1/browser/stop", struct{}{}, nil)
+}
+
+func (l *Live) ResumeBrowser(ctx context.Context) error {
+	return l.agentd.doNew(ctx, http.MethodPost, "/v1/browser/resume", struct{}{}, nil)
 }
 
 func (l *Live) BrowserShot(ctx context.Context, tab string) ([]byte, error) {

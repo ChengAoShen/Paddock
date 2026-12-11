@@ -60,16 +60,19 @@ type tab struct {
 }
 
 type status struct {
-	hub       bool   // the browser of a remote Hub's machine
-	old       bool   // the remote Hub is older than this: this computer's browser shows instead
-	machine   string // the Hub machine's name
-	name      string // "Google Chrome"
-	missing   bool   // no browser installed
-	noDisplay bool   // the Hub's machine has no screen: the browser has no window
-	running   bool
-	tabs      []tab
-	agents    bool
-	profile   string
+	hub            bool   // the browser of a remote Hub's machine
+	old            bool   // the remote Hub is older than this: this computer's browser shows instead
+	machine        string // the Hub machine's name
+	name           string // "Google Chrome"
+	missing        bool   // no browser installed
+	noDisplay      bool   // the Hub's machine has no screen: the browser has no window
+	running        bool
+	tabs           []tab
+	agents         bool
+	controlOverlay bool
+	humanLike      bool
+	stopped        bool
+	profile        string
 }
 
 type state struct {
@@ -107,7 +110,7 @@ func readStatus(ctx context.Context, src client.Source, local func() *client.Loc
 			return status{}, err
 		}
 		st := status{hub: true, machine: bs.Machine, name: bs.Browser, missing: bs.Missing, noDisplay: bs.NoDisplay,
-			running: bs.Running, agents: bs.Agents, profile: bs.Profile}
+			running: bs.Running, agents: bs.Agents, controlOverlay: bs.ControlOverlay, humanLike: bs.HumanLike, stopped: bs.Stopped, profile: bs.Profile}
 		for _, t := range bs.Tabs {
 			st.tabs = append(st.tabs, tab{id: t.ID, title: t.Title, url: t.URL})
 		}
@@ -118,7 +121,13 @@ func readStatus(ctx context.Context, src client.Source, local func() *client.Loc
 
 func localStatus(ctx context.Context, local func() *client.LocalBrowser) status {
 	b := local()
-	st := status{agents: b.Settings.AgentsOn(), profile: b.Profile()}
+	st := status{
+		agents:         b.Settings.AgentsOn(),
+		controlOverlay: b.Settings.OverlayOn(),
+		humanLike:      b.Settings.HumanLikeOn(),
+		stopped:        b.Stopped(),
+		profile:        b.Profile(),
+	}
 	inst, err := b.Installed()
 	st.name, st.missing = inst.Name, err != nil
 	if v := b.Running(ctx); v != nil {
@@ -266,10 +275,14 @@ func statusCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 					ui.Text(c, name).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0)
 					if !st.missing {
 						ui.Row(c).Gap(5).Shrink(0).Children(func() {
-							if st.running {
+							switch {
+							case st.stopped:
+								nui.Dot(c, k.Orange, 7)
+								nui.Faint(c, nui.T("Agent control stopped"))
+							case st.running:
 								nui.Dot(c, k.Green, 7)
 								nui.Faint(c, nui.T("Running"))
-							} else {
+							default:
 								nui.Dot(c, k.Gray, 7)
 								nui.Faint(c, nui.T("Not running"))
 							}
@@ -301,13 +314,30 @@ func statusCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 			case st.missing:
 			case st.hub:
 				// Bringing a window to the front of another machine's
-				// screen helps nobody here: only starting it is offered.
-				if !st.running {
-					ui.Row(c).AlignSelf(ui.Center).Children(func() {
-						if nui.Btn(c, nui.T("Open browser"), "", nui.BtnPrimary, nui.BtnMd).Disabled(!full).Clicked() && full {
-							p.App.Do(func(ctx context.Context, _ client.Source) error {
-								return hb.OpenBrowser(ctx)
-							}, func() { p.App.Reload(statusKey) })
+				// screen helps nobody here: only starting it and emergency
+				// stop/resume are offered.
+				bc, hasCtrl := hb.(client.BrowserControl)
+				if !st.running || (hasCtrl && (st.running || st.stopped)) {
+					ui.Row(c).AlignSelf(ui.Center).Gap(8).Children(func() {
+						if hasCtrl && st.stopped {
+							if nui.Btn(c, nui.T("Resume agent control"), "", nui.BtnDefault, nui.BtnMd).Disabled(!full).Clicked() && full {
+								p.App.Do(func(ctx context.Context, _ client.Source) error {
+									return bc.ResumeBrowser(ctx)
+								}, func() { p.App.Reload(statusKey) })
+							}
+						} else if hasCtrl && st.running {
+							if nui.Btn(c, nui.T("Stop agent control"), "", nui.BtnDanger, nui.BtnMd).Disabled(!full).Clicked() && full {
+								p.App.Do(func(ctx context.Context, _ client.Source) error {
+									return bc.StopBrowser(ctx)
+								}, func() { p.App.Reload(statusKey) })
+							}
+						}
+						if !st.running {
+							if nui.Btn(c, nui.T("Open browser"), "", nui.BtnPrimary, nui.BtnMd).Disabled(!full).Clicked() && full {
+								p.App.Do(func(ctx context.Context, _ client.Source) error {
+									return hb.OpenBrowser(ctx)
+								}, func() { p.App.Reload(statusKey) })
+							}
 						}
 					})
 				}
@@ -316,7 +346,20 @@ func statusCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 				if st.running {
 					label = nui.T("Bring to front")
 				}
-				ui.Row(c).AlignSelf(ui.Center).Children(func() {
+				ui.Row(c).AlignSelf(ui.Center).Gap(8).Children(func() {
+					if st.stopped {
+						if nui.Btn(c, nui.T("Resume agent control"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
+							p.App.Do(func(ctx context.Context, _ client.Source) error {
+								return local().Resume(ctx)
+							}, func() { p.App.Reload(statusKey) })
+						}
+					} else if st.running {
+						if nui.Btn(c, nui.T("Stop agent control"), "", nui.BtnDanger, nui.BtnMd).Clicked() {
+							p.App.Do(func(ctx context.Context, _ client.Source) error {
+								return local().Stop(ctx)
+							}, func() { p.App.Reload(statusKey) })
+						}
+					}
 					if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnMd).Clicked() {
 						p.App.Do(func(ctx context.Context, _ client.Source) error {
 							return local().Open(ctx)
@@ -354,6 +397,47 @@ func agentsCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 				return b.SaveSettings(s)
 			}, func() { p.App.Reload(statusKey) })
 		})
+		bc, hasCtrl := hb.(client.BrowserControl)
+		if !st.hub || hasCtrl {
+			nui.SettingRow(c, nui.T("Show control border and Stop button"), nui.T("Highlights agent-controlled tabs with a border, Stop button, and click ripples."), func() {
+				on := st.controlOverlay
+				tg := nui.Toggle(c, &on)
+				if st.hub {
+					tg.Disabled(!full)
+				}
+				if !tg.Changed() || (st.hub && !full) {
+					return
+				}
+				p.App.Do(func(ctx context.Context, _ client.Source) error {
+					if st.hub {
+						return bc.SetBrowserSettings(ctx, map[string]bool{"control_overlay": on})
+					}
+					b := local()
+					s := b.Settings
+					s.ControlOverlay = &on
+					return b.SaveSettings(s)
+				}, func() { p.App.Reload(statusKey) })
+			})
+			nui.SettingRow(c, nui.T("Natural pacing between actions"), nui.T("Adds a brief pause before clicks and typing so actions stay easy to follow."), func() {
+				on := st.humanLike
+				tg := nui.Toggle(c, &on)
+				if st.hub {
+					tg.Disabled(!full)
+				}
+				if !tg.Changed() || (st.hub && !full) {
+					return
+				}
+				p.App.Do(func(ctx context.Context, _ client.Source) error {
+					if st.hub {
+						return bc.SetBrowserSettings(ctx, map[string]bool{"human_like": on})
+					}
+					b := local()
+					s := b.Settings
+					s.HumanLike = &on
+					return b.SaveSettings(s)
+				}, func() { p.App.Reload(statusKey) })
+			})
+		}
 	}).Margin(12, 0, 0, 0)
 }
 

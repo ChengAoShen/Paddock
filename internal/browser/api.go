@@ -41,12 +41,15 @@ type Status struct {
 	Missing bool   `json:"missing,omitempty"` // no browser installed
 	// NoDisplay: the machine has no screen, so the browser runs without a
 	// window and is used through the viewer.
-	NoDisplay bool      `json:"no_display,omitempty"`
-	Running   bool      `json:"running"`
-	Version   string    `json:"version,omitempty"`
-	Agents    bool      `json:"agents"` // agents get the browser tools
-	Profile   string    `json:"profile"`
-	Tabs      []TabInfo `json:"tabs"`
+	NoDisplay      bool      `json:"no_display,omitempty"`
+	Running        bool      `json:"running"`
+	Version        string    `json:"version,omitempty"`
+	Agents         bool      `json:"agents"` // agents get the browser tools
+	ControlOverlay bool      `json:"control_overlay"`
+	HumanLike      bool      `json:"human_like"`
+	Stopped        bool      `json:"stopped"`
+	Profile        string    `json:"profile"`
+	Tabs           []TabInfo `json:"tabs"`
 }
 
 // TabInfo is an open page of the browser.
@@ -106,7 +109,15 @@ func (a *API) every() time.Duration {
 // Status reads the browser's state.
 func (a *API) Status(ctx context.Context) Status {
 	b := a.Browser()
-	st := Status{Agents: b.Settings.AgentsOn(), Profile: b.Profile(), NoDisplay: NoDisplay(), Tabs: []TabInfo{}}
+	st := Status{
+		Agents:         b.Settings.AgentsOn(),
+		ControlOverlay: b.Settings.OverlayOn(),
+		HumanLike:      b.Settings.HumanLikeOn(),
+		Stopped:        b.Stopped(),
+		Profile:        b.Profile(),
+		NoDisplay:      NoDisplay(),
+		Tabs:           []TabInfo{},
+	}
 	if a.Machine != nil {
 		st.Machine = a.Machine()
 	} else {
@@ -238,7 +249,9 @@ func (a *API) Routes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("PUT /v1/browser/settings", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Agents *bool `json:"agents"`
+			Agents         *bool `json:"agents"`
+			ControlOverlay *bool `json:"control_overlay"`
+			HumanLike      *bool `json:"human_like"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil {
 			reply(w, nil, err)
@@ -249,7 +262,27 @@ func (a *API) Routes(mux *http.ServeMux) {
 		if req.Agents != nil {
 			s.Agents = req.Agents
 		}
+		if req.ControlOverlay != nil {
+			s.ControlOverlay = req.ControlOverlay
+		}
+		if req.HumanLike != nil {
+			s.HumanLike = req.HumanLike
+		}
 		if err := b.SaveSettings(s); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		reply(w, a.Status(r.Context()), nil)
+	})
+	mux.HandleFunc("POST /v1/browser/stop", func(w http.ResponseWriter, r *http.Request) {
+		if err := a.Browser().Stop(r.Context()); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		reply(w, a.Status(r.Context()), nil)
+	})
+	mux.HandleFunc("POST /v1/browser/resume", func(w http.ResponseWriter, r *http.Request) {
+		if err := a.Browser().Resume(r.Context()); err != nil {
 			reply(w, nil, err)
 			return
 		}

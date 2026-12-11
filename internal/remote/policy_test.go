@@ -48,6 +48,8 @@ func TestAgentdPolicy(t *testing.T) {
 		{"GET", "/v1/browser/tabs/T1/shot", pairing.PermView},
 		{"POST", "/v1/browser/open", pairing.PermFull},
 		{"PUT", "/v1/browser/settings", pairing.PermFull},
+		{"POST", "/v1/browser/stop", pairing.PermFull},
+		{"POST", "/v1/browser/resume", pairing.PermFull},
 		{"POST", "/v1/browser/tabs/T1/activate", pairing.PermFull},
 		{"GET", "/v1/browser/tabs/T1/frame", pairing.PermFull},
 		{"GET", "/v1/browser/tabs/T1/frame/", pairing.PermFull},

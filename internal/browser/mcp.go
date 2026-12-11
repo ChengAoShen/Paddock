@@ -127,23 +127,49 @@ func (b *Browser) ServeMCP(ctx context.Context, in io.Reader, out io.Writer, com
 	return cmd.Wait()
 }
 
-// intercept starts the browser before a tool call; it returns the reply
-// to send instead of passing the call on, or nil.
+// intercept starts the browser before a tool call, enforces user Stop state,
+// injects the optional controlled-page overlay/ripple, and applies optional
+// human-like pacing; it returns the reply to send instead of passing the call
+// on, or nil.
 func (b *Browser) intercept(ctx context.Context, line []byte) []byte {
 	var msg struct {
 		ID     json.RawMessage `json:"id"`
 		Method string          `json:"method"`
+		Params struct {
+			Name      string         `json:"name"`
+			Arguments map[string]any `json:"arguments"`
+		} `json:"params"`
 	}
 	if json.Unmarshal(line, &msg) != nil || msg.Method != "tools/call" || len(msg.ID) == 0 {
 		return nil
 	}
-	err := b.Ensure(ctx)
-	if err == nil {
-		return nil
+	b.reloadSettings()
+	if b.Stopped() || b.CheckPageStopped(ctx) {
+		return mcpToolError(msg.ID, "Browser control was stopped by the user. Wait for the user to resume before using browser tools.")
 	}
-	text := fmt.Sprintf("Paddock's browser is not available: %v", err)
+	if err := b.Ensure(ctx); err != nil {
+		return mcpToolError(msg.ID, fmt.Sprintf("Paddock's browser is not available: %v", err))
+	}
+	if b.CheckPageStopped(ctx) {
+		return mcpToolError(msg.ID, "Browser control was stopped by the user. Wait for the user to resume before using browser tools.")
+	}
+	if b.Settings.OverlayOn() {
+		b.ApplyControlOverlay(ctx)
+	}
+	if err := b.humanPace(ctx, msg.Params.Name); err != nil {
+		return mcpToolError(msg.ID, fmt.Sprintf("Browser action cancelled: %v", err))
+	}
+	if b.Settings.OverlayOn() && isRippleTool(msg.Params.Name) {
+		x, _ := msg.Params.Arguments["x"].(float64)
+		y, _ := msg.Params.Arguments["y"].(float64)
+		b.ShowClickRipple(ctx, x, y)
+	}
+	return nil
+}
+
+func mcpToolError(id json.RawMessage, text string) []byte {
 	reply, _ := json.Marshal(map[string]any{
-		"jsonrpc": "2.0", "id": msg.ID,
+		"jsonrpc": "2.0", "id": id,
 		"result": map[string]any{"content": []map[string]any{{"type": "text", "text": text}}, "isError": true},
 	})
 	return append(reply, '\n')
