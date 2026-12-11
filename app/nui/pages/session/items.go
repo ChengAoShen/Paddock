@@ -933,8 +933,8 @@ func inlineImage(c *ui.Context, p *nui.Page, st *state, dl *client.Deliverable) 
 	}
 	b.Children(func() {
 		w, h := float32(0), float32(0)
-		if pic.bmp != nil {
-			w, h = ui.ImageSize(pic.bmp)
+		if pic.img != nil {
+			w, h = ui.ImageSize(pic.img)
 		}
 		if w <= 0 || h <= 0 {
 			picView(c, p, ref, 240, 150)
@@ -946,7 +946,7 @@ func inlineImage(c *ui.Context, p *nui.Page, st *state, dl *client.Deliverable) 
 		if w > 560 {
 			w, h = 560, h*560/w
 		}
-		ui.Image(c, pic.bmp).Fit(ui.Contain).Width(w).Height(h).MaxWidthPercent(100)
+		ui.Image(c, pic.img).Fit(ui.Contain).Width(w).Height(h).MaxWidthPercent(100)
 	})
 }
 

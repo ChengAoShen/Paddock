@@ -108,7 +108,7 @@ func builtinName(kind string) string {
 // image is a picture going with the prompt.
 type image struct {
 	data, mime string // base64
-	bmp        *ui.Bitmap
+	img        ui.ImageSource
 }
 
 // form is the page's state (newtask.tsx's useStates).

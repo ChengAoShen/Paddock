@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"paddock/app/client"
 	"paddock/app/nui"
 )
@@ -53,19 +55,33 @@ func TestThumbnailDecodedSmall(t *testing.T) {
 	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 3000, 2000))); err != nil {
 		t.Fatal(err)
 	}
-	bmp, size, err := decodePicture(b.Bytes(), thumbSide)
+	img, size, err := decodePicture(b.Bytes(), thumbSide)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w, h := bmp.Size(); w > thumbSide || h > thumbSide {
-		t.Errorf("thumbnail %dx%d, over %d", w, h, thumbSide)
+	if w, h := ui.ImageSize(img); w > thumbSide || h > thumbSide {
+		t.Errorf("thumbnail %.0fx%.0f, over %d", w, h, thumbSide)
 	}
 	if size > thumbSide*thumbSide*4 {
 		t.Errorf("thumbnail holds %d bytes", size)
 	}
 	full, fsize, _ := decodePicture(b.Bytes(), 0)
-	if w, _ := full.Size(); w != 3000 || fsize < 3000*2000*4 {
-		t.Errorf("whole picture %d wide, %d bytes", w, fsize)
+	if w, _ := ui.ImageSize(full); w != 3000 || fsize < 3000*2000*4 {
+		t.Errorf("whole picture %.0f wide, %d bytes", w, fsize)
+	}
+}
+
+// Inline SVG deliverables decode in the conversation just as in Deliverables.
+func TestSVGDecodedInlineAndThumb(t *testing.T) {
+	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400"><rect width="800" height="400" fill="#fff"/></svg>`)
+	for _, side := range []int{0, thumbSide, inlineSide} {
+		img, _, err := decodePicture(svg, side)
+		if err != nil || img == nil {
+			t.Fatalf("side=%d: err=%v img=%v", side, err, img)
+		}
+		if w, h := ui.ImageSize(img); w != 800 || h != 400 {
+			t.Errorf("side=%d: size = %.0fx%.0f, want 800x400", side, w, h)
+		}
 	}
 }
 

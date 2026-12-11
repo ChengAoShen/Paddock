@@ -94,11 +94,11 @@ func imageViewport(c *ui.Context, p *nui.Page, st *state, closed *bool) {
 	k := nui.Tok(c)
 	view := ui.Box(c).Grow(1).MinHeight(0).Clip().Center().Background(k.Well).Label(nui.T("Image preview"))
 	pic := pictureOf(p, st.zoom)
-	if pic.bmp == nil {
+	if pic.img == nil {
 		view.Children(func() { picView(c, p, st.zoom, 0, 240) })
 		return
 	}
-	w, h := ui.ImageSize(pic.bmp)
+	w, h := ui.ImageSize(pic.img)
 	r := view.LayoutBounds()
 	if w <= 0 || h <= 0 || r.W <= 0 || r.H <= 0 {
 		return
@@ -149,6 +149,6 @@ func imageViewport(c *ui.Context, p *nui.Page, st *state, closed *bool) {
 		}
 	}
 	view.Children(func() {
-		ui.Image(c, pic.bmp).Absolute().Left((r.W-sw)/2).Top((r.H-sh)/2).Size(sw, sh).Fit(ui.Contain).Translate(v.x, v.y)
+		ui.Image(c, pic.img).Absolute().Left((r.W-sw)/2).Top((r.H-sh)/2).Size(sw, sh).Fit(ui.Contain).Translate(v.x, v.y)
 	})
 }

@@ -568,15 +568,18 @@ func promptView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind s
 	if len(f.images) > 0 {
 		ui.Row(c).Wrap().Gap(8).Children(func() {
 			for i, im := range f.images {
-				if im.bmp == nil {
+				if im.img == nil {
 					continue
 				}
 				h := float32(52)
-				bw, bh := im.bmp.Size()
-				wdt := h * float32(bw) / float32(max(1, bh))
+				bw, bh := ui.ImageSize(im.img)
+				if bh <= 0 {
+					bh = 1
+				}
+				wdt := h * bw / bh
 				b := ui.ButtonBase(c.Key(fmt.Sprint("img", i))).Size(wdt, h).Radius(6).Clip().Border(1, k.BtnBorder).
 					Tooltip(nui.T("Remove")).Label(nui.T("Remove"))
-				b.Children(func() { ui.Image(c, im.bmp).Size(wdt, h) })
+				b.Children(func() { ui.Image(c, im.img).Size(wdt, h) })
 				if b.Clicked() {
 					f.images = append(f.images[:i:i], f.images[i+1:]...)
 				}
@@ -586,11 +589,11 @@ func promptView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind s
 }
 
 func addImage(f *form, data []byte, mt string) {
-	bmp, err := ui.DecodeBitmapScaled(data, 400)
-	if err != nil {
+	img, _, err := nui.DecodePicture(data, 400)
+	if err != nil || img == nil {
 		return
 	}
-	f.images = append(f.images, image{data: base64.StdEncoding.EncodeToString(data), mime: mt, bmp: bmp})
+	f.images = append(f.images, image{data: base64.StdEncoding.EncodeToString(data), mime: mt, img: img})
 }
 
 // addFiles takes the pictures of files dropped or pasted; a new task

@@ -432,7 +432,8 @@ func image(p *nui.Page, d client.Deliverable) nui.Data[ui.ImageSource] {
 		if err != nil {
 			return nil, err
 		}
-		return ui.DecodeImage(b)
+		img, _, err := nui.DecodePicture(b, 0)
+		return img, err
 	})
 }
 

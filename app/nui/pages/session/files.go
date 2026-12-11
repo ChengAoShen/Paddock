@@ -14,9 +14,9 @@ import (
 
 // ── Images of the conversation ──────────────────────────────
 
-// picture is an image read from the source, decoded once.
+// picture is an image read from the source, decoded once (bitmap or SVG).
 type picture struct {
-	bmp     *ui.Bitmap
+	img     ui.ImageSource
 	err     bool
 	loading bool
 	size    int64     // bytes it holds once read (pixels, and data kept)
@@ -44,9 +44,13 @@ const (
 	inlineSide = 1120
 )
 
-// pictures are the images shown, by ref ("att:<hash>", "dlv:<id>", or a
-// data: URL), and thumbRef of a ref for its thumbnail.
-var pictures = &picCache{m: map[string]*picture{}, max: picMax}
+// picturesOf returns the per-App decoded picture cache so switching Hubs
+// drops stale images cleanly.
+func picturesOf(a *nui.App) *picCache {
+	return nui.StateOf(a, "session.pictures", func() *picCache {
+		return &picCache{m: map[string]*picture{}, max: picMax}
+	})
+}
 
 func (pc *picCache) get(key string, now time.Time) *picture {
 	pic := pc.m[key]
@@ -81,16 +85,6 @@ func (pc *picCache) done(pic *picture, now time.Time) {
 	}
 }
 
-// bitmapBytes is what a bitmap holds: its pixels, and the data it was
-// decoded from when it keeps it (kept).
-func bitmapBytes(bmp *ui.Bitmap, kept int) int64 {
-	if bmp == nil {
-		return int64(kept)
-	}
-	w, h := bmp.Size()
-	return int64(w)*int64(h)*4 + int64(kept)
-}
-
 // imageRef is where an attachment's bytes come from: a data: URL holds
 // them; "att:…" and "dlv:…" are read from the source.
 func imageRef(a client.Attachment) string {
@@ -121,31 +115,27 @@ func inlineOf(p *nui.Page, ref string) *picture {
 	return readPicture(p, ref+"#inline", ref, inlineSide)
 }
 
-func decodePicture(b []byte, side int) (*ui.Bitmap, int64, error) {
-	if side > 0 {
-		bmp, err := ui.DecodeBitmapScaled(b, side)
-		return bmp, bitmapBytes(bmp, 0), err
-	}
-	bmp, err := ui.DecodeBitmap(b) // keeps b to decode again
-	return bmp, bitmapBytes(bmp, len(b)), err
+func decodePicture(b []byte, side int) (ui.ImageSource, int64, error) {
+	return nui.DecodePicture(b, side)
 }
 
 func readPicture(p *nui.Page, key, ref string, side int) *picture {
+	pc := picturesOf(p.App)
 	now := time.Now()
-	if pic := pictures.get(key, now); pic != nil {
+	if pic := pc.get(key, now); pic != nil {
 		return pic
 	}
 	pic := &picture{loading: true, used: now}
-	pictures.add(key, pic)
+	pc.add(key, pic)
 	if strings.HasPrefix(ref, "data:") {
 		if _, data, ok := strings.Cut(ref, ","); ok {
 			if b, err := base64.StdEncoding.DecodeString(data); err == nil {
-				pic.bmp, pic.size, _ = decodePicture(b, side)
+				pic.img, pic.size, _ = decodePicture(b, side)
 			}
 		}
 		pic.size += int64(len(key)) // the key holds the data URL
-		pic.loading, pic.err = false, pic.bmp == nil
-		pictures.done(pic, now)
+		pic.loading, pic.err = false, pic.img == nil
+		pc.done(pic, now)
 		return pic
 	}
 	src := p.App.Backend().Source()
@@ -153,15 +143,15 @@ func readPicture(p *nui.Page, key, ref string, side int) *picture {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		_, b, err := src.File(ctx, ref)
 		cancel()
-		var bmp *ui.Bitmap
+		var img ui.ImageSource
 		var size int64
 		if err == nil {
-			bmp, size, err = decodePicture(b, side)
+			img, size, err = decodePicture(b, side)
 		}
 		p.App.Update(func() {
 			pic.loading = false
-			pic.bmp, pic.err, pic.size = bmp, err != nil || bmp == nil, size
-			pictures.done(pic, time.Now())
+			pic.img, pic.err, pic.size = img, err != nil || img == nil, size
+			pc.done(pic, time.Now())
 		})
 	}()
 	return pic
@@ -172,8 +162,8 @@ func readPicture(p *nui.Page, key, ref string, side int) *picture {
 func picView(c *ui.Context, p *nui.Page, ref string, w, h float32) ui.Element {
 	k := nui.Tok(c)
 	pic := thumbOf(p, ref)
-	if pic.bmp != nil {
-		e := ui.Image(c, pic.bmp).Fit(ui.Cover)
+	if pic.img != nil {
+		e := ui.Image(c, pic.img).Fit(ui.Cover)
 		if w > 0 {
 			e.Width(w)
 		}

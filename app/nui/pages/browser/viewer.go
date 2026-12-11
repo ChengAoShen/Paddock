@@ -67,7 +67,7 @@ func (v *viewer) watch(a *nui.App) {
 		cancel()
 		var img ui.ImageSource
 		if err == nil && f.JPEG != nil {
-			img, err = ui.DecodeImage(f.JPEG)
+			img, _, err = nui.DecodePicture(f.JPEG, 0)
 		}
 		// A frame is built for every answer, the unchanged ones too: that
 		// is what tells a viewer still shown from one left behind.

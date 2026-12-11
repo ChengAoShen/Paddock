@@ -366,7 +366,8 @@ func tabCard(c *ui.Context, p *nui.Page, ps *state, st status, t tab, hb client.
 				if err != nil {
 					return nil, err
 				}
-				return ui.DecodeImage(data)
+				img, _, err := nui.DecodePicture(data, 0)
+				return img, err
 			})
 			if img.Ready && img.Value != nil {
 				ui.Image(c, img.Value).Fit(ui.Cover).Grow(1).AlignSelf(ui.Stretch)

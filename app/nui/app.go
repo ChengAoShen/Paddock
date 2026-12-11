@@ -52,7 +52,8 @@ type App struct {
 	fetching, refetch bool
 	srcGen            int // bumps when the source switches: older results are dropped
 
-	cache map[string]*entry
+	cache      map[string]*entry
+	pageStates map[string]any // pagestate.go: StateOf[T]
 
 	nav     navState
 	palette paletteState
@@ -86,7 +87,7 @@ func New(b Backend, o Options) *App {
 	if o.Start == "" {
 		o.Start = "/board"
 	}
-	a := &App{b: b, opts: o, cache: map[string]*entry{}}
+	a := &App{b: b, opts: o, cache: map[string]*entry{}, pageStates: map[string]any{}}
 	a.Router = ui.NewRouter(o.Start)
 	a.Router.Transition = ui.TransitionNone
 	a.settings = b.Settings()
@@ -245,6 +246,7 @@ func (a *App) onEvent(e Event) {
 	case EventSource:
 		a.srcGen++
 		a.cache = map[string]*entry{}
+		a.pageStates = map[string]any{}
 		a.ws, a.wsErr = nil, nil
 		a.settings = a.b.Settings()
 		a.platform = a.b.Platform()
