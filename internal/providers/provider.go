@@ -193,6 +193,13 @@ type Rechecker interface {
 	Gone(model string) bool
 }
 
+// Biller reports how a provider's accounts are billed (periodic plan,
+// free quota, pay-as-you-go API, or local server) and which preset/plan
+// discount schedule applies.
+type Biller interface {
+	Billing() pool.BillingInfo
+}
+
 // Provider is a source of models.
 type Provider interface {
 	ID() string

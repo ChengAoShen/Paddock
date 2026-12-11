@@ -444,6 +444,9 @@ func (a *googleAuth) Refresh(ctx context.Context) error {
 
 func (p *GoogleProvider) ID() string   { return p.id }
 func (p *GoogleProvider) Kind() string { return p.app.kind }
+func (p *GoogleProvider) Billing() pool.BillingInfo {
+	return pool.BillingInfo{Kind: pool.BillingPlan, Preset: p.app.kind}
+}
 func (p *GoogleProvider) Accounts() []*Account {
 	p.rmu.RLock()
 	defer p.rmu.RUnlock()

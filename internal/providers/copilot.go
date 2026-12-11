@@ -14,6 +14,7 @@ import (
 
 	"paddock/internal/config"
 	"paddock/internal/modelinfo"
+	"paddock/internal/pool"
 )
 
 // GitHub Copilot, reached the way the VS Code extension reaches it.
@@ -242,6 +243,9 @@ func CopilotTokens(dir string) map[string]string {
 
 func (p *CopilotProvider) ID() string   { return p.id }
 func (p *CopilotProvider) Kind() string { return "copilot" }
+func (p *CopilotProvider) Billing() pool.BillingInfo {
+	return pool.BillingInfo{Kind: pool.BillingPlan, Preset: "copilot"}
+}
 func (p *CopilotProvider) Accounts() []*Account {
 	p.amu.RLock()
 	defer p.amu.RUnlock()

@@ -199,6 +199,9 @@ func shortHash(s string) string {
 
 func (p *CodexProvider) ID() string   { return p.id }
 func (p *CodexProvider) Kind() string { return "codex" }
+func (p *CodexProvider) Billing() pool.BillingInfo {
+	return pool.BillingInfo{Kind: pool.BillingPlan, Preset: "codex"}
+}
 func (p *CodexProvider) Accounts() []*Account {
 	p.mu.RLock()
 	defer p.mu.RUnlock()

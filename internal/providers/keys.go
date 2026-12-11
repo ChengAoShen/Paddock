@@ -14,6 +14,7 @@ import (
 
 	"paddock/internal/config"
 	"paddock/internal/modelinfo"
+	"paddock/internal/pool"
 )
 
 func bytesReader(b []byte) io.Reader { return bytes.NewReader(b) }
@@ -35,6 +36,8 @@ type KeyProvider struct {
 	id        string
 	kind      string
 	preset    string
+	planID    string
+	billKind  pool.BillingKind
 	endpoints map[Format]string // base URL per format
 	order     []Format
 	headers   map[string]string
@@ -103,7 +106,7 @@ func (p *KeyProvider) ModelInfo(model string) (modelinfo.Info, bool) {
 // NewKeyProvider builds a provider from config: from a preset (and plan), or
 // from a kind and base URL.
 func NewKeyProvider(c config.Provider) (*KeyProvider, error) {
-	p := &KeyProvider{id: c.ID, kind: c.Kind, preset: c.Preset, endpoints: map[Format]string{}, headers: c.Headers}
+	p := &KeyProvider{id: c.ID, kind: c.Kind, preset: c.Preset, planID: c.Plan, billKind: pool.BillingPayg, endpoints: map[Format]string{}, headers: c.Headers}
 	client, err := ClientFor(c.Proxy)
 	if err != nil {
 		return nil, fmt.Errorf("provider %s: %w", c.ID, err)
@@ -119,6 +122,10 @@ func NewKeyProvider(c config.Provider) (*KeyProvider, error) {
 		pl, ok := pr.PlanByID(c.Plan)
 		if !ok {
 			return nil, fmt.Errorf("provider %s: preset %s has no plan %q", c.ID, c.Preset, c.Plan)
+		}
+		p.planID = pl.ID
+		if pl.Kind != "" {
+			p.billKind = pool.BillingKind(pl.Kind)
 		}
 		set := func(f Format, u string) {
 			if u != "" {
@@ -201,6 +208,9 @@ func (p *KeyProvider) Kind() string            { return p.kind }
 func (p *KeyProvider) Accounts() []*Account    { return p.accts }
 func (p *KeyProvider) Formats(string) []Format { return p.order }
 func (p *KeyProvider) Client() *http.Client    { return p.client }
+func (p *KeyProvider) Billing() pool.BillingInfo {
+	return pool.BillingInfo{Kind: p.billKind, Preset: p.preset, Plan: p.planID}
+}
 
 func (p *KeyProvider) url(f Format) string {
 	base := p.endpoints[f]

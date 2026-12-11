@@ -589,8 +589,20 @@ const (
 	Pace      = "pace"
 )
 
-// Strategies lists the valid strategy names.
+// Strategies lists every accepted strategy name (including legacy "usage").
 var Strategies = []string{Smart, Ordered, Rotate, LeastUsed, Pace}
+
+// PrimaryStrategies lists the four strategies shown in the Routing UI.
+var PrimaryStrategies = []string{Smart, Pace, Ordered, Rotate}
+
+// NormalizeStrategy maps accepted aliases ("auto" -> "smart") to their
+// canonical strategy name.
+func NormalizeStrategy(s string) string {
+	if s == "auto" {
+		return Smart
+	}
+	return s
+}
 
 // OrderBy is OrderFor a request whose model no window of a model family
 // limits.
@@ -599,14 +611,22 @@ func OrderBy[T Candidate](strategy string, cands []T, now time.Time, turn uint64
 }
 
 // OrderFor sorts candidates for the next request, for model, by strategy,
-// keeping config order among equals. Under every strategy resting accounts
-// are dropped, and so are those a window that limits model has used up
-// (the plan's, or model's family's: an account whose "Week · Opus" is
-// spent still serves Sonnet); nearly spent ones (≥98 %) go last. Use is
-// read from the windows that limit model. Among the rest:
+// keeping config order among equals.
+func OrderFor[T Candidate](strategy string, cands []T, now time.Time, turn uint64, model string) []T {
+	return OrderWithOptions(strategy, cands, now, turn, OrderOptions{Model: model})
+}
+
+// OrderWithOptions sorts candidates for the next request by strategy and
+// opts, keeping config order among equals. Under every strategy resting
+// accounts are dropped, and so are those a window that limits opts.Model has
+// used up (the plan's, or model's family's: an account whose "Week · Opus" is
+// spent still serves Sonnet); nearly spent ones (≥98 %) go last. Among the
+// rest:
 //
-//   - smart: the one whose fullest window resets soonest first (90 %+ after
-//     the others), so quota that would expire unused is spent first;
+//   - smart: four-tier cost ladder (expiring_sub → regular_sub → payg_credits
+//     → local), scoring verified expiring subscriptions by
+//     (remaining% / hoursToReset) / offPeakMultiplier, with long-window ≥85%
+//     protection for light/routine traffic;
 //   - order: config order;
 //   - rotate: config order turned by turn, so each call starts one later;
 //   - usage: the least used first, those whose use no window tells after
@@ -617,17 +637,20 @@ func OrderBy[T Candidate](strategy string, cands []T, now time.Time, turn uint64
 // Under smart, usage and pace, accounts whose use no window tells (API
 // keys) go among themselves by what was sent to them lately (State.Lately),
 // the least first, rather than always the first listed.
-func OrderFor[T Candidate](strategy string, cands []T, now time.Time, turn uint64, model string) []T {
+func OrderWithOptions[T Candidate](strategy string, cands []T, now time.Time, turn uint64, opts OrderOptions) []T {
+	strategy = NormalizeStrategy(strategy)
+	model := opts.Model
 	type ranked struct {
-		c     T
-		tier  int
-		used  float64
-		known bool // a window tells its use
-		reset time.Time
-		score float64
-		// lateTok, lateReq: what was sent to it lately (State.Lately)
-		lateTok, lateReq float64
-		i                int
+		c        T
+		tier     int
+		cost     AccountCost
+		used     float64
+		known    bool // a window tells its use
+		reset    time.Time
+		score    float64
+		lateTok  float64
+		lateReq  float64
+		i        int
 	}
 	var rs []ranked
 	for i, c := range cands {
@@ -638,25 +661,34 @@ func OrderFor[T Candidate](strategy string, cands []T, now time.Time, turn uint6
 		if spent, _ := st.Spent(model); spent {
 			continue
 		}
+		var binfo BillingInfo
+		if cs, ok := any(c).(Costed); ok {
+			binfo = cs.Billing()
+		}
+		cost := ClassifyAccount(st, binfo, model, now)
 		used, reset := st.UsedFor(model)
-		r := ranked{c: c, tier: 1, used: used, known: used >= 0, reset: reset, i: i}
+		r := ranked{c: c, tier: 1, cost: cost, used: used, known: used >= 0, reset: reset, i: i}
 		r.lateTok, r.lateReq = st.Lately(now)
 		switch {
-		case used >= 98:
+		case used >= 98 && !st.OnOverflowCredits(model, now):
 			r.tier = 3
-		case used >= 90 && strategy != Ordered && strategy != Rotate:
+		case strategy != Ordered && strategy != Rotate && ((used >= 90 && !st.OnOverflowCredits(model, now)) || (opts.LightOrRoutine && cost.LongWindowProtected)):
 			r.tier = 2
 		case used < 0:
 			r.reset, r.used = time.Time{}, 0
 		}
 		if strategy == Pace {
 			r.score = -1 // unknown: after every known one
-			if used >= 0 {
+			if used >= 0 && !st.OnOverflowCredits(model, now) {
 				hours := 7 * 24.0
 				if !reset.IsZero() {
 					hours = max(reset.Sub(now).Hours(), 0.1)
 				}
-				r.score = (100 - used) / hours
+				mult := cost.Discount
+				if mult <= 0 {
+					mult = 1.0
+				}
+				r.score = ((100 - used) / hours) / mult
 			}
 		}
 		rs = append(rs, r)
@@ -697,7 +729,13 @@ func OrderFor[T Candidate](strategy string, cands []T, now time.Time, turn uint6
 			}
 		case Ordered, Rotate:
 			return x.i < y.i
-		default: // smart
+		default: // smart: 4-tier cost ladder + expiry urgency + off-peak
+			if x.cost.Rank != y.cost.Rank {
+				return x.cost.Rank < y.cost.Rank
+			}
+			if x.cost.Score != y.cost.Score {
+				return x.cost.Score > y.cost.Score
+			}
 			if !x.reset.IsZero() && !y.reset.IsZero() && !x.reset.Equal(y.reset) {
 				return x.reset.Before(y.reset)
 			}
@@ -715,7 +753,7 @@ func OrderFor[T Candidate](strategy string, cands []T, now time.Time, turn uint6
 		return x.i < y.i
 	})
 	if strategy != Ordered && strategy != Rotate {
-		spread(rs, func(r ranked) (T, int) { return r.c, r.tier })
+		spread(rs, func(r ranked) (T, int, int) { return r.c, r.tier, r.cost.Rank })
 	}
 	out := make([]T, len(rs))
 	for i, r := range rs {
@@ -733,32 +771,36 @@ type Loaded interface {
 }
 
 // LoadStep is how many conversations an account takes before one with
-// fewer goes ahead of it.
-const LoadStep = 4
+// fewer goes ahead of it. Kept low (2) so concurrent sub-agents spread
+// across healthy accounts immediately rather than piling onto one.
+const LoadStep = 2
 
-// spread puts, among the candidates of each Group with room (tier 1),
-// those with fewer conversations on them (in steps of LoadStep) first,
-// keeping the strategy's order otherwise and each group's places in the
-// list. Windows are read only every few minutes: without it, every new
-// conversation between two reads went to the same account.
-func spread[R any, T Candidate](rs []R, of func(R) (T, int)) {
+// spread puts, among the candidates of each (Group, costRank) with room
+// (tier 1), those with fewer conversations on them (in steps of LoadStep)
+// first, keeping the strategy's order otherwise and each group's places in
+// the list. Grouping by costRank ensures spreading never pulls a PAYG or
+// overflow-credits account ahead of a healthy periodic subscription.
+func spread[R any, T Candidate](rs []R, of func(R) (T, int, int)) {
+	type bucket struct{ group, rank int }
 	type pos struct {
-		at, group, step int
+		at   int
+		b    bucket
+		step int
 	}
 	var ps []pos
 	for i, r := range rs {
-		c, tier := of(r)
+		c, tier, rank := of(r)
 		l, ok := any(c).(Loaded)
 		if !ok {
 			return
 		}
 		if tier == 1 {
-			ps = append(ps, pos{i, l.Group(), l.Load() / LoadStep})
+			ps = append(ps, pos{i, bucket{l.Group(), rank}, l.Load() / LoadStep})
 		}
 	}
-	groups := map[int][]pos{}
+	groups := map[bucket][]pos{}
 	for _, p := range ps {
-		groups[p.group] = append(groups[p.group], p)
+		groups[p.b] = append(groups[p.b], p)
 	}
 	for _, g := range groups {
 		if len(g) < 2 {

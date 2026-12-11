@@ -17,6 +17,7 @@ import (
 
 	"paddock/internal/config"
 	"paddock/internal/netproxy"
+	"paddock/internal/pool"
 	"paddock/internal/proc"
 )
 
@@ -173,6 +174,9 @@ func (p *GrokProvider) RestoreOwn(saved OwnHome) {
 
 func (p *GrokProvider) ID() string   { return p.id }
 func (p *GrokProvider) Kind() string { return "grok" }
+func (p *GrokProvider) Billing() pool.BillingInfo {
+	return pool.BillingInfo{Kind: pool.BillingPlan, Preset: "grok"}
+}
 func (p *GrokProvider) Accounts() []*Account {
 	p.rmu.RLock()
 	defer p.rmu.RUnlock()

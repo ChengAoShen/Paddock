@@ -197,6 +197,9 @@ func (p *ClaudeProvider) SetLog(l *slog.Logger) { p.bridge.SetLog(l) }
 
 func (p *ClaudeProvider) ID() string   { return p.id }
 func (p *ClaudeProvider) Kind() string { return "claude" }
+func (p *ClaudeProvider) Billing() pool.BillingInfo {
+	return pool.BillingInfo{Kind: pool.BillingPlan, Preset: "claude"}
+}
 func (p *ClaudeProvider) Accounts() []*Account {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
