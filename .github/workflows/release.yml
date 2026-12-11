@@ -52,6 +52,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           state=missing
+          missing_tries=0
           for _ in $(seq 60); do
             run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&per_page=1" \
               --jq '.workflow_runs[0] // empty | if .status == "completed" then .conclusion else .status end')
@@ -59,6 +60,15 @@ jobs:
             case "$state" in
               success) echo "CI for $GITHUB_SHA passed"; exit 0 ;;
               queued | in_progress | waiting | pending | requested) echo "CI for $GITHUB_SHA is $state: waiting"; sleep 30 ;;
+              missing)
+                missing_tries=$((missing_tries + 1))
+                if [ "$missing_tries" -le 6 ]; then
+                  echo "CI for $GITHUB_SHA not registered yet ($missing_tries/6): waiting"
+                  sleep 10
+                else
+                  break
+                fi
+                ;;
               *) break ;;
             esac
           done
