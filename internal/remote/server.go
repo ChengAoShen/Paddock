@@ -26,7 +26,8 @@ type ServerOptions struct {
 	Hub      *pairing.Hub
 	Registry *pairing.Registry
 	Log      *slog.Logger
-	// Addrs and Relay are told to devices so they can find the Hub later.
+	// Addrs and Relay are told to devices so they can find the Hub later;
+	// SetRelay changes the relay and tells the connected devices at once.
 	Addrs func() []string
 	Relay string
 	// HandshakeTimeout bounds each handshake; default 15s.
@@ -54,6 +55,9 @@ type Server struct {
 	streams  map[string]streamService
 	sessions map[*liveSession]struct{}
 	link     *relay.HubLink
+
+	relayMu sync.Mutex
+	relay   string // the relay devices are told (SetRelay)
 
 	conns   chan net.Conn
 	kick    chan struct{} // Refresh: re-read the registry now
@@ -96,7 +100,7 @@ func NewServer(o ServerOptions) *Server {
 	if o.WatchEvery <= 0 {
 		o.WatchEvery = 2 * time.Second
 	}
-	s := &Server{opts: o, log: o.Log, http: map[string]httpService{}, streams: map[string]streamService{},
+	s := &Server{opts: o, log: o.Log, relay: o.Relay, http: map[string]httpService{}, streams: map[string]streamService{},
 		sessions: map[*liveSession]struct{}{}, conns: make(chan net.Conn, 16), kick: make(chan struct{}, 1), done: make(chan struct{})}
 	s.httpSrv = &http.Server{
 		Handler:           http.HandlerFunc(s.serveHTTP),
@@ -382,11 +386,11 @@ func (s *Server) completePairing(ctx context.Context, sess *secure.Session, offe
 		return
 	}
 	s.log.Info("device paired", "id", d.ID, "name", d.Name, "perm", d.Perm, "route", route)
-	out := pairResult{T: "paired", Device: d.ID, Perm: d.Perm, HubName: s.opts.Hub.Name, Addrs: s.addrs(), Relay: s.opts.Relay}
+	out := pairResult{T: "paired", Device: d.ID, Perm: d.Perm, HubName: s.opts.Hub.Name, Addrs: s.addrs(), Relay: s.relayURL()}
 	if pool {
 		out.Addrs, out.Relay = nil, ""
 	}
-	if s.opts.Relay != "" && !pool {
+	if s.relayURL() != "" && !pool {
 		out.RelayToken = s.opts.Hub.IssueToken(pairing.DeviceSubject(d.ID), pairing.DeviceTokenTTL)
 	}
 	_ = sess.Send(mustJSON(out))
@@ -416,10 +420,10 @@ func (s *Server) serveSession(ctx context.Context, sess *secure.Session, dev *pa
 	_ = s.opts.Registry.Touch(dev.ID, string(route))
 	s.log.Info("device connected", "id", dev.ID, "name", dev.Name, "route", route)
 	if dev.Perm != pairing.PermPool { // a pool machine keeps the sharing listener's address
-		if s.opts.Relay != "" {
+		if s.relayURL() != "" {
 			_ = ms.SendMessage(mustJSON(Message{T: "token", Token: s.opts.Hub.IssueToken(pairing.DeviceSubject(dev.ID), pairing.DeviceTokenTTL)}))
 		}
-		_ = ms.SendMessage(mustJSON(Message{T: "addrs", Addrs: s.addrs(), Relay: s.opts.Relay}))
+		_ = ms.SendMessage(s.addrsMessage())
 	}
 	s.touches.Add(1)
 	go func() {
@@ -674,7 +678,7 @@ func (s *Server) hubAPI() http.Handler {
 		// The routes are this Hub's own, as `paddock pair` and the Hub's
 		// desktop put in theirs; so is the TTL.
 		off, err := s.opts.Registry.CreateOffer(s.opts.Hub, pairing.OfferOptions{TTL: OfferTTL, Perm: p,
-			Name: trimName(req.Name, 64), Addrs: s.addrs(), Relay: s.opts.Relay, By: d.ID})
+			Name: trimName(req.Name, 64), Addrs: s.addrs(), Relay: s.relayURL(), By: d.ID})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

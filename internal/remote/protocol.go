@@ -56,6 +56,7 @@ type pairResult struct {
 //	{"t":"token","token":"…"}                    fresh relay token for this device
 //	{"t":"notify","title":"…","body":"…"}        in-app notification
 //	{"t":"addrs","addrs":["…"],"relay":"…"}      the Hub's current addresses
+//	                                             and relay ("off": none)
 type Message struct {
 	T     string   `json:"t"`
 	Token string   `json:"token,omitempty"`

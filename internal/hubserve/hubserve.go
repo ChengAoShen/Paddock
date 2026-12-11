@@ -329,6 +329,23 @@ func Start(ctx context.Context, o Options) (*Hub, error) {
 		goWG(func() { _ = link.Run(ctx) })
 		goWG(func() { _ = srv.ServeRelay(ctx, link) })
 	}
+	// A relay the Hub left is served a while longer: a device away while
+	// it moved reaches it there and is told the new one.
+	olds, err := remote.OldRelays(o.Home, o.Relay, time.Now())
+	if err != nil {
+		log.Warn("hub: the relays it left could not be read", "err", err)
+	}
+	for _, old := range olds {
+		ol, err := relay.NewHubLink(relay.HubOptions{Relay: old.URL, HubID: hub.ID(), Log: log,
+			Token: func() string { return hub.IssueToken("hub", pairing.HubTokenTTL) }})
+		if err != nil {
+			continue
+		}
+		octx, ocancel := context.WithDeadline(ctx, old.Until)
+		goWG(func() { defer ocancel(); _ = ol.Run(octx) })
+		goWG(func() { _ = srv.ServeOldRelay(octx, ol) })
+		log.Info("hub: still serving the relay it left", "relay", old.URL, "until", old.Until)
+	}
 	goWG(func() { watchApprovals(ctx, srv, o, log) })
 	goWG(func() { sharePool(ctx, srv, o, log) })
 	log.Info("hub serving", "id", hub.ID(), "name", hub.Name, "listen", ln.Addr().String(), "relay", o.Relay, "addrs", h.Addrs())

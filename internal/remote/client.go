@@ -39,6 +39,7 @@ type Client struct {
 	mu     sync.Mutex
 	sess   *mux.Session
 	route  relay.Route
+	via    string // the relay the session goes through, on the relay
 	perm   pairing.Perm
 	closed bool
 	// dialing lets one (re)connection try at a time; failed is when the
@@ -134,6 +135,12 @@ func (h hostRewriter) RoundTrip(r *http.Request) (*http.Response, error) {
 	return h.next.RoundTrip(r)
 }
 
+func (h hostRewriter) CloseIdleConnections() {
+	if ci, ok := h.next.(interface{ CloseIdleConnections() }); ok {
+		ci.CloseIdleConnections()
+	}
+}
+
 func newHTTPClient(dial func(ctx context.Context, svc string) (net.Conn, error)) *http.Client {
 	return &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
@@ -176,16 +183,7 @@ func (c *Client) session(ctx context.Context) (*mux.Session, error) {
 	if c.failedAt.After(asked) {
 		return nil, c.failErr // another call tried while this one waited
 	}
-	c.mu.Lock()
-	closed := c.closed
-	hub := c.opts.Hub
-	if c.opts.Store != nil {
-		if h, err := c.opts.Store.Get(hub.ID); err == nil {
-			hub = *h
-			c.opts.Hub = hub
-		}
-	}
-	c.mu.Unlock()
+	hub, closed := c.hubNow()
 	if closed {
 		return nil, errClosed
 	}
@@ -193,6 +191,7 @@ func (c *Client) session(ctx context.Context) (*mux.Session, error) {
 	defer cancel()
 	ms, route, perm, err := c.handshake(ctx, hub, c.opts.Only)
 	if err != nil {
+		err = unreachable(hub.Name, hub.Relay, err)
 		c.failedAt, c.failErr = time.Now(), err
 		return nil, err
 	}
@@ -202,7 +201,7 @@ func (c *Client) session(ctx context.Context) (*mux.Session, error) {
 		ms.Close()
 		return nil, errClosed
 	}
-	c.sess, c.route, c.perm = ms, route, perm
+	c.sess, c.route, c.perm, c.via = ms, route, perm, viaOf(route, hub)
 	c.mu.Unlock()
 	if route == relay.RouteRelay {
 		c.startProbe()
@@ -321,24 +320,46 @@ func (c *Client) Reprobe() {
 	}
 }
 
+// hubNow is the Hub as last told (the store's record, once what the Hub
+// sent is saved), and whether the client is closed.
+func (c *Client) hubNow() (pairing.HubRecord, bool) {
+	c.saves.Wait()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.opts.Store != nil {
+		if h, err := c.opts.Store.Get(c.opts.Hub.ID); err == nil {
+			c.opts.Hub = *h
+		}
+	}
+	return c.opts.Hub, c.closed
+}
+
+// viaOf is the relay a session by route goes through.
+func viaOf(route relay.Route, hub pairing.HubRecord) string {
+	if route == relay.RouteRelay {
+		return hub.Relay
+	}
+	return ""
+}
+
 // tryDirect connects by a direct route and, if it can, makes that the
 // session; the relay session ends once what is under way on it is done.
-func (c *Client) tryDirect() bool {
+func (c *Client) tryDirect() bool { return c.switchTo(c.directRoutes()) }
+
+// switchTo connects by the routes given and, if it can, makes that the
+// session; the one before ends once what is under way on it is done.
+func (c *Client) switchTo(routes []relay.Route) bool {
 	if !c.dialing.TryLock() {
 		return false // a reconnection is under way
 	}
 	defer c.dialing.Unlock()
-	c.mu.Lock()
-	hub := c.opts.Hub
-	if c.opts.Store != nil {
-		if h, err := c.opts.Store.Get(hub.ID); err == nil {
-			hub = *h
-		}
+	hub, closed := c.hubNow()
+	if closed {
+		return true
 	}
-	c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	ms, route, perm, err := c.handshake(ctx, hub, c.directRoutes())
+	ms, route, perm, err := c.handshake(ctx, hub, routes)
 	if err != nil {
 		return false
 	}
@@ -349,12 +370,48 @@ func (c *Client) tryDirect() bool {
 		return true
 	}
 	old := c.sess
-	c.sess, c.route, c.perm = ms, route, perm
+	c.sess, c.route, c.perm, c.via = ms, route, perm, viaOf(route, hub)
 	c.mu.Unlock()
 	if old != nil {
+		// kept-alive requests are streams on the old session: let them go,
+		// so new requests take the new one and the old one can drain
+		c.http.CloseIdleConnections()
 		go drain(old, probeDrain)
 	}
 	return true
+}
+
+// moveRelay moves a session on a relay the Hub left: to a direct route,
+// or the Hub's relay now. Should that fail, the session goes on where it
+// is while it lasts, and reconnecting dials the new relay.
+func (c *Client) moveRelay() {
+	for i := 0; i < 3; i++ {
+		if c.switchTo(c.opts.Only) {
+			return
+		}
+		select {
+		case <-time.After(time.Duration(i+1) * time.Second):
+		case <-c.closedCh():
+			return
+		}
+	}
+}
+
+// closedCh is closed once the session is gone; nil when there is none.
+func (c *Client) closedCh() <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.sess == nil {
+		return nil
+	}
+	return c.sess.Done()
+}
+
+// Via is the relay the session goes through ("" when not on the relay).
+func (c *Client) Via() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.via
 }
 
 // drain closes a session once it has no streams, or after d.
@@ -382,15 +439,30 @@ func (c *Client) onMessage(p []byte) {
 		c.saves.Add(1)
 		go c.saveHub(func(h *pairing.HubRecord) { h.RelayToken = m.Token })
 	case "addrs":
+		to := m.Relay
+		if to == RelayOff {
+			to = ""
+		}
 		c.saves.Add(1)
 		go c.saveHub(func(h *pairing.HubRecord) {
 			if len(m.Addrs) > 0 {
 				h.Addrs = m.Addrs
 			}
 			if m.Relay != "" {
-				h.Relay = m.Relay
+				h.Relay = to
 			}
 		})
+		c.mu.Lock()
+		onRelay, via := c.route == relay.RouteRelay && c.sess != nil, c.via
+		c.mu.Unlock()
+		switch {
+		case onRelay && m.Relay != "" && to != via:
+			// the Hub moved to another relay (or left it): this session
+			// moves too, before the old relay is let go
+			go c.moveRelay()
+		case onRelay && len(m.Addrs) > 0:
+			c.Reprobe()
+		}
 	}
 	if c.opts.OnMessage != nil {
 		c.opts.OnMessage(m)

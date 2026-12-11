@@ -504,7 +504,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		// Another machine's Hub (a phone's, a joined machine's): one line
 		// that names it, not the services' addresses and commands to run
 		// them here.
-		w.Notices = []string{unreachableHub(w.Hub.Name)}
+		w.Notices = []string{unreachableNotice(w.Hub.Name, aerr)}
 	}
 
 	w.Workflows = wfs

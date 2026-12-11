@@ -194,6 +194,7 @@ remote.Pair(ctx, remote.PairOptions{Device: dev, Offer: scannedURL, Name: "iPhon
 - 对方离线时帧存在 DO 存储里（默认 120 秒、最多 512 帧 / 1 MiB，丢最旧），重连时按序补发；alarm 清理过期。
 - 限制：每连接帧率 / 字节率令牌桶（超限关闭 4029），每房间最多 32 台设备，单帧 70 KiB，令牌过期关闭 4001，同一 peer 新连接顶掉旧连接（4000）。Hub 可发 `{"t":"revoke","peer":"dev:…","until":…}`，房间立即断开该设备（4003）并拒绝到期为止。
 - **channel 帧**（Go 端，`internal/relay/channel.go`）：`session id(8) | kind(1) | seq(8) | body`，kind 1 DATA / 2 ACK / 3 CLOSE。WebSocket 断线重连后重发未确认的帧、按 seq 去重，重复 ACK 触发快速重传，所以 Noise 会话（和上面的终端流）能跨网络切换存活。
+- **换中继**：Hub 在每次连接时下发 `{"t":"addrs","relay":…}`（没有中继时为 `"off"`），设备存下后续都按新地址连；正走中继的会话发现中继变了，立即切到直连或新中继（旧会话做完手头的请求再关）。Hub 离开的中继记在 `relay-moves.json`，此后 14 天仍挂在旧中继上，只为把离线期间没收到消息的设备引到新中继。超过宽限期：设备回到 Hub 所在网络时由局域网直连学到新中继；否则连接错误带上提示（`remote.UnreachableError.Hint`：`offline` 本机离线、`hub-away` 中继在但 Hub 不在、`repair` 需要重新配对），界面据此引导。`Server.SetRelay` 可不重启地换中继并通知已连接设备。
 
 ### 10.7 推送
 
