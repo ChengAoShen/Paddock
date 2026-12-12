@@ -114,12 +114,24 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 				}
 			}
 			if session == "" {
-				p.Go(route)
+				// No Bot to take it: the new task starts with it as its
+				// prompt, not an empty box.
+				st.message = ""
+				p.Go(newTaskRoute(route, message))
 				return
 			}
 			sendToBot(p, st, session, route, message)
 		})
 	})
+}
+
+// newTaskRoute carries message to the new-task page as its prompt; other
+// routes (the Bot's conversation, waiting to start) take it as they are.
+func newTaskRoute(route, message string) string {
+	if route != "/new" || message == "" {
+		return route
+	}
+	return "/new?prompt=" + url.QueryEscape(message)
 }
 
 func sendToBot(p *nui.Page, st *state, session, route, message string) {

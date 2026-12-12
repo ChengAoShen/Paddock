@@ -139,8 +139,12 @@ func (a *App) navPlaces(c *ui.Context, k *Tokens, rail bool, head string, w *cli
 	}
 	more := Shown(set.More)
 	if !rail && dragging {
-		// After the last pinned entry.
-		z := ui.Box(c.Key("nav:end")).Height(8).Radius(2)
+		// After the last pinned entry. It takes no room (its height and the
+		// column's gap of 2 are given back above it, over the last pinned
+		// row's foot): showing it mid-drag must not push More and its rows
+		// down, or the row under the pointer changes and a drop meant for
+		// More's first row lands on More itself (appended at the end).
+		z := ui.Box(c.Key("nav:end")).Height(8).MarginTop(-10).Radius(2)
 		if _, over := ui.DragOver[navDrag](z); over {
 			z.Background(k.Accent)
 		}

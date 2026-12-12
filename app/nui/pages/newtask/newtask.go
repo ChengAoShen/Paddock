@@ -55,6 +55,11 @@ func view(c *ui.Context, p *nui.Page) {
 				f.parent, want = par.ID, nui.ProjectOf(w, par)
 				f.members = []client.Member{DefaultMember(w, par.Program)}
 			}
+			// What was typed where the task was asked for (the Overview's
+			// line to a Secretary Bot that is off) is the prompt.
+			if q := p.Query("prompt"); q != "" && f.prompt == "" {
+				f.prompt = q
+			}
 			f.project = "new"
 			for _, pr := range w.Projects {
 				if pr.NoNewWork() && pr.ID != want {
