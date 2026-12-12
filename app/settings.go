@@ -39,6 +39,8 @@ type Settings struct {
 	HomeWidgets string `json:"home_widgets,omitempty"`
 	// HomeGrid is the Overview's arranged grid (nui.GridLayout as JSON).
 	HomeGrid string `json:"home_grid,omitempty"`
+	// NavLayout is the sidebar's arrangement (nui.NavLayout as JSON).
+	NavLayout string `json:"nav_layout,omitempty"`
 	// PairButtonOff hides the top bar's Pair your phone button once paired.
 	PairButtonOff bool `json:"pair_button_off,omitempty"`
 	// TurnsOpen shows all work in finished turns instead of folding them.
