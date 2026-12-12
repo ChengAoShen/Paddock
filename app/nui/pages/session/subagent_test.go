@@ -9,10 +9,8 @@ import (
 // A sub-agent card is closed at first, with the latest thing its agent did
 // or said as one line; it opens to its steps and its final message.
 func TestSubAgentCardCollapsedAndOpen(t *testing.T) {
-	// The phone opens the card in place; the desktop opens its record
-	// beside (TestSubAgentRecordBeside).
-	a, _ := newApp(t, "/session/a-lead", true)
-	tt := ui.NewTester(a.PhoneView("/session/a-lead"), 600, 6000)
+	a, _ := newApp(t, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 5000)
 	tt.Frame()
 	for _, s := range []string{"Sub-agent · gpt-6.2-sol", "3 tool calls", "The challenge is stored without an expiry; FinishLogin never checks one."} {
 		if !tt.HasText(s) {
@@ -153,8 +151,15 @@ func TestSubAgentRecordBeside(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
 	tt := ui.NewTester(a.View, 1440, 5000)
 	frames(tt, 2)
-	if err := tt.Click("Sub-agent · gpt-6.2-sol"); err != nil {
+	if err := tt.Click("Sub-agent · gpt-6.2-sol"); err != nil { // opens in place
 		t.Fatal(err)
+	}
+	frames(tt, 2)
+	if len(columnsOf(a).ids) != 1 {
+		t.Fatalf("a plain click opened a column: %v", columnsOf(a).ids)
+	}
+	if err := tt.Click("Open its record beside"); err != nil {
+		t.Fatalf("%v in %q", err, tt.Texts())
 	}
 	frames(tt, 4)
 	cs := columnsOf(a)

@@ -77,12 +77,12 @@ func subAgent(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 	open := st.open[it.ID]
 	card(c).Children(func() {
 		h := ui.ButtonBase(c).Height(rowHeight(p, 36)).Padding(0, 12).Gap(8).Justify(ui.Start).MinWidth(0).Expanded(open).Label(title)
+		beside := !p.Phone && !strings.HasPrefix(st.id, "side:") && !strings.HasPrefix(st.id, subColPrefix)
 		if h.Clicked() {
-			if !p.Phone && !strings.HasPrefix(st.id, "side:") && !strings.HasPrefix(st.id, subColPrefix) {
-				// Its record, read-only, in a column beside (subview.go).
-				openBeside(p.App, subColumnID(st.id, it.ID))
+			if beside && h.ClickModifiers()&ui.Cmd != 0 {
+				openBeside(p.App, subColumnID(st.id, it.ID)) // its record, read-only (subview.go)
 			} else {
-				toggle(st, it.ID)
+				toggle(st, it.ID) // a quick look, in place
 			}
 		}
 		h.Children(func() {
@@ -105,6 +105,13 @@ func subAgent(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 			return
 		}
 		ui.Column(c).Padding(0, 0, 8, 0).Gap(2).Children(func() {
+			if beside {
+				ui.Row(c).Padding(0, 12, 4, 12).Children(func() {
+					if nui.Btn(c, nui.T("Open its record beside"), "sidebar.right", nui.BtnDefault, nui.BtnXs).Tooltip(nui.T("In a column of its own · ⌘-click")).Clicked() {
+						openBeside(p.App, subColumnID(st.id, it.ID))
+					}
+				})
+			}
 			for i, s := range sub.Steps {
 				if s != nil {
 					toolRow(c.Key(i), p, st, it.ID+"\x00"+s.ID, s, 0, rowHeight(p, 32), false)

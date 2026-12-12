@@ -89,7 +89,14 @@ func TestAskTheAdvisor(t *testing.T) {
 	m.SetTurnTime(5 * time.Millisecond)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	openAskAdvisor(stateOf(a, "a-retry")) // the ⋯ no longer has it (docs/PLAN-整修.md 3.1)
+	// Asked from the advisor's card, not the ⋯ (docs/PLAN-整修.md 3.1).
+	if err := tt.Click("The advisor asked for changes"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Ask the advisor…"); err != nil {
+		t.Fatalf("no ask on the advisor's card: %v in %q", err, tt.Texts())
+	}
 	tt.Frame()
 	tt.Type("Is the mutex needed?")
 	tt.Frame()
@@ -98,6 +105,7 @@ func TestAskTheAdvisor(t *testing.T) {
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
+		stateOf(a, "a-retry").list.ScrollToEnd() // the open card pushed the end out of view
 		tt.Frame()
 		if tt.HasText("The advisor answered") {
 			break

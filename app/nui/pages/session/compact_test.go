@@ -118,3 +118,29 @@ func TestCompactNowOnlyFrom80(t *testing.T) {
 		}
 	}
 }
+
+// An agent's compact command is found by one rule for "Compact now" and
+// Paddock's own auto-compaction: compact, else compress, else summarize.
+func TestCompactCommandNames(t *testing.T) {
+	for _, tc := range []struct {
+		names []string
+		want  string
+	}{
+		{[]string{"review", "/compact"}, "compact"},
+		{[]string{"summarize", "compress"}, "compress"},
+		{[]string{"summarize"}, "summarize"},
+		{[]string{"review"}, ""},
+	} {
+		var cmds []client.Command
+		for _, n := range tc.names {
+			cmds = append(cmds, client.Command{Name: n})
+		}
+		if got := client.CompactCommand(cmds); got != tc.want {
+			t.Errorf("CompactCommand(%v) = %q, want %q", tc.names, got, tc.want)
+		}
+		d := &client.SessionDetail{Agent: client.Agent{Status: client.StatusIdle}, Commands: cmds}
+		if ok, _ := canCompact(d); ok != (tc.want != "") {
+			t.Errorf("canCompact(%v) = %v", tc.names, ok)
+		}
+	}
+}

@@ -98,3 +98,22 @@ func hasHan(s string) bool {
 	}
 	return false
 }
+
+// While the agent's own interface has it, the header has the way back
+// (the switch it replaced); otherwise not.
+func TestBackToConversation(t *testing.T) {
+	a, _ := newApp(t, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	if tt.HasText("Back to the conversation view") {
+		t.Error("a way back while in the conversation view")
+	}
+	a, _ = newAppOn(t, func(m *client.Mock) client.Source {
+		return with{m, func(d *client.SessionDetail) { d.Agent.View = client.ViewTerminal }}
+	}, "/session/a-lead", false)
+	tt = ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	if !tt.HasText("Back to the conversation view") {
+		t.Errorf("no way back from the terminal: %q", tt.Texts())
+	}
+}

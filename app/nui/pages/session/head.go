@@ -132,6 +132,9 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 		if full && st.selShown {
 			splitChip(c, st, d)
 		}
+		if full && !sec {
+			backToConversation(c, p, a)
+		}
 		if !narrow {
 			bgChip(c, p, st, d, width) // background.go
 		}
@@ -758,7 +761,7 @@ func moreMenu(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 			})
 		}
 	} else if full && a.Role == client.RoleLead && len(d.Team) > 1 {
-		autoMergeItem(m, p, d) // automerge.go: the lead merges its members' work
+		autoMergeItems(m, p, d) // automerge.go: the lead merges its members' work
 	}
 	if !p.Phone {
 		terminalItem(m, p, a)
@@ -769,47 +772,47 @@ func moreMenu(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 }
 
 // terminalItem is "Open terminal": the agent's own interface in a
-// terminal, and a shell in its folder; a submenu when both can open.
+// terminal; where it has none, a shell in its folder. A shell beside the
+// agent's interface is a line of its own (one level: no submenu in More).
 func terminalItem(m *ui.Menu, p *nui.Page, a client.Agent) {
 	term, hasTerm := p.App.Backend().(nui.Terminals)
 	sh, hasShell := p.App.Backend().(nui.SessionShells)
 	label := nui.T("Open terminal")
-	agentTerm := func() {
-		was := "conversation"
-		if a.View == client.ViewTerminal {
-			was = "terminal"
-		}
-		setView(p, a.ID, "terminal", was, term)
-	}
 	shell := func() {
 		if err := sh.OpenShell(a.ID); err != nil {
 			p.App.Toast(nui.ErrText(err))
 		}
 	}
-	switch {
-	case hasTerm && hasShell && !bare(a):
-		nui.MenuLine(m.Submenu(label, func(m *ui.Menu) {
-			if m.Item(nui.T("The agent's own interface")).Chosen() {
-				agentTerm()
+	if hasTerm && !bare(a) {
+		if nui.MenuLine(m.Item(label), "terminal", label, nui.T("The agent's own interface")).Chosen() {
+			was := "conversation"
+			if a.View == client.ViewTerminal {
+				was = "terminal"
 			}
-			if m.Item(nui.T("A shell in its folder")).Chosen() {
+			setView(p, a.ID, "terminal", was, term)
+		}
+		if hasShell {
+			sl := nui.T("Open a shell in its folder")
+			if nui.MenuLine(m.Item(sl), "terminal", sl, "").Chosen() {
 				shell()
 			}
-		}), "terminal", label, "")
-	case hasTerm && !bare(a):
-		if nui.MenuLine(m.Item(label), "terminal", label, nui.T("The agent's own interface")).Chosen() {
-			agentTerm()
 		}
-	case hasShell:
+	} else if hasShell {
 		if nui.MenuLine(m.Item(label), "terminal", label, nui.T("A shell in its folder")).Chosen() {
 			shell()
 		}
 	}
-	if hasTerm && a.View == client.ViewTerminal {
-		back := nui.T("Back to the conversation view")
-		if nui.MenuLine(m.Item(back), "bubble", back, "").Chosen() {
-			setView(p, a.ID, "conversation", "terminal", term)
-		}
+}
+
+// backToConversation is the header's way back while the agent's own
+// interface has it (the ⋯'s Open terminal): the switch that was there.
+func backToConversation(c *ui.Context, p *nui.Page, a client.Agent) {
+	if p.Phone || a.View != client.ViewTerminal {
+		return
+	}
+	if nui.Btn(c, nui.T("Back to the conversation view"), "bubble", nui.BtnDefault, nui.BtnSm).
+		Tooltip(nui.T("It is in its terminal now")).Clicked() {
+		setView(p, a.ID, "conversation", "terminal", nil) // the terminal is not needed to leave it
 	}
 }
 
