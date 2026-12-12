@@ -25,11 +25,7 @@ func (g *gview) act(what, id string) {
 	switch what {
 	case "open":
 		if a != nil {
-			to := a.ID
-			if a.Role == client.RoleSubagent && a.ParentID != "" {
-				to = a.ParentID
-			}
-			p.Go("/session/" + to)
+			nui.OpenAgent(p.App, *a, false)
 		}
 	case "fork":
 		var nid string

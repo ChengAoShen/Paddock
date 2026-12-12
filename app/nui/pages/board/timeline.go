@@ -519,7 +519,7 @@ func teamRow(c *ui.Context, p *nui.Page, r tlRowT, total float32, headBG ui.Colo
 			})
 		})
 		if h.Clicked() && r.sum.Lead != "" {
-			p.Go("/session/" + r.sum.Lead)
+			nui.OpenAgentID(p.App, r.sum.Lead, nui.CmdClick(h))
 		}
 	})
 }
@@ -620,7 +620,7 @@ func lane(c *ui.Context, p *nui.Page, r tlRowT, evs []client.TimelineEvent, tota
 				m := ui.ButtonBase(c.Key("e"+fmt.Sprint(i))).Absolute().Left(x(ms(e.T))-5).Top(2).Size(10, 10).Radius(5).
 					Background(col).Border(1.5, headBG).ZIndex(2).Label(nui.T(word)).Tooltip(tip)
 				if m.Clicked() {
-					p.Go("/session/" + e.AgentID)
+					nui.OpenAgentID(p.App, e.AgentID, nui.CmdClick(m))
 				}
 			}
 		})
@@ -662,11 +662,7 @@ func lane(c *ui.Context, p *nui.Page, r tlRowT, evs []client.TimelineEvent, tota
 			nui.Dot(c, col, 7)
 		})
 		if h.Clicked() {
-			id := a.ID
-			if a.Role == client.RoleSubagent && a.ParentID != "" {
-				id = a.ParentID
-			}
-			p.Go("/session/" + id)
+			nui.OpenAgent(p.App, a, nui.CmdClick(h))
 		}
 	})
 }

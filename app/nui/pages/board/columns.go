@@ -179,8 +179,8 @@ func taskCard(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSumm
 		}
 		memberRow(c, p, w, s)
 	})
-	if card.Clicked() && s.Lead != "" && !nui.Beside(p.App, card, s.Lead) {
-		p.Go("/session/" + s.Lead)
+	if card.Clicked() && s.Lead != "" {
+		nui.OpenAgentID(p.App, s.Lead, nui.CmdClick(card))
 	}
 }
 
@@ -415,7 +415,7 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSum
 					Children(func() { nui.Dot(c, col, 6) })
 			})
 			if b.Clicked() {
-				p.Go("/session/" + a.ID)
+				nui.OpenAgent(p.App, a, nui.CmdClick(b))
 			}
 		}
 		if n > 8 {
