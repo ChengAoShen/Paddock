@@ -41,15 +41,19 @@ type Status struct {
 	Missing bool   `json:"missing,omitempty"` // no browser installed
 	// NoDisplay: the machine has no screen, so the browser runs without a
 	// window and is used through the viewer.
-	NoDisplay      bool      `json:"no_display,omitempty"`
-	Running        bool      `json:"running"`
-	Version        string    `json:"version,omitempty"`
-	Agents         bool      `json:"agents"` // agents get the browser tools
-	ControlOverlay bool      `json:"control_overlay"`
-	HumanLike      bool      `json:"human_like"`
-	Stopped        bool      `json:"stopped"`
-	Profile        string    `json:"profile"`
-	Tabs           []TabInfo `json:"tabs"`
+	NoDisplay          bool      `json:"no_display,omitempty"`
+	Running            bool      `json:"running"`
+	Version            string    `json:"version,omitempty"`
+	Agents             bool      `json:"agents"` // agents get the browser tools
+	ControlOverlay     bool      `json:"control_overlay"`
+	HumanLike          bool      `json:"human_like"`
+	Stopped            bool      `json:"stopped"`
+	Mode               string    `json:"mode"`
+	ExtensionConnected bool      `json:"extension_connected,omitempty"`
+	ExtensionDir       string    `json:"extension_dir,omitempty"`
+	ExtensionTabs      int       `json:"extension_tabs,omitempty"`
+	Profile            string    `json:"profile"`
+	Tabs               []TabInfo `json:"tabs"`
 }
 
 // TabInfo is an open page of the browser.
@@ -75,6 +79,21 @@ type API struct {
 
 	mu      sync.Mutex
 	viewers map[string]*viewing
+	ext     *ExtBridge
+}
+
+func (a *API) ensureExtBridge(b *Browser) *ExtBridge {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.ext != nil {
+		return a.ext
+	}
+	eb, err := StartExtBridge(b, b.ExtPort())
+	if err != nil {
+		return nil
+	}
+	a.ext = eb
+	return eb
 }
 
 // NewAPI is the API of the browser under home.
@@ -114,9 +133,24 @@ func (a *API) Status(ctx context.Context) Status {
 		ControlOverlay: b.Settings.OverlayOn(),
 		HumanLike:      b.Settings.HumanLikeOn(),
 		Stopped:        b.Stopped(),
+		Mode:           b.Settings.EffectiveMode(),
+		ExtensionDir:   b.ExtensionDir(),
 		Profile:        b.Profile(),
 		NoDisplay:      NoDisplay(),
 		Tabs:           []TabInfo{},
+	}
+	if st.Mode == ModeExtension {
+		if eb := a.ensureExtBridge(b); eb != nil {
+			st.ExtensionConnected = eb.Connected()
+			st.ExtensionTabs = eb.TabCount()
+		}
+	} else {
+		a.mu.Lock()
+		if a.ext != nil {
+			st.ExtensionConnected = a.ext.Connected()
+			st.ExtensionTabs = a.ext.TabCount()
+		}
+		a.mu.Unlock()
 	}
 	if a.Machine != nil {
 		st.Machine = a.Machine()
@@ -181,10 +215,15 @@ func (a *API) Close() {
 	a.mu.Lock()
 	vs := a.viewers
 	a.viewers = nil
+	ext := a.ext
+	a.ext = nil
 	a.mu.Unlock()
 	for _, vw := range vs {
 		vw.timer.Stop()
 		vw.v.Close()
+	}
+	if ext != nil {
+		ext.Close()
 	}
 }
 
@@ -249,9 +288,10 @@ func (a *API) Routes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("PUT /v1/browser/settings", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Agents         *bool `json:"agents"`
-			ControlOverlay *bool `json:"control_overlay"`
-			HumanLike      *bool `json:"human_like"`
+			Agents         *bool   `json:"agents"`
+			ControlOverlay *bool   `json:"control_overlay"`
+			HumanLike      *bool   `json:"human_like"`
+			Mode           *string `json:"mode"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil {
 			reply(w, nil, err)
@@ -268,7 +308,27 @@ func (a *API) Routes(mux *http.ServeMux) {
 		if req.HumanLike != nil {
 			s.HumanLike = req.HumanLike
 		}
+		if req.Mode != nil {
+			if *req.Mode == ModeExtension {
+				s.Mode = ModeExtension
+			} else {
+				s.Mode = ModeDedicated
+			}
+		}
 		if err := b.SaveSettings(s); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		if s.EffectiveMode() == ModeExtension {
+			_, _ = b.EnsureExtension()
+			a.ensureExtBridge(b)
+		}
+		reply(w, a.Status(r.Context()), nil)
+	})
+	mux.HandleFunc("POST /v1/browser/extension/install", func(w http.ResponseWriter, r *http.Request) {
+		b := a.Browser()
+		a.ensureExtBridge(b)
+		if _, err := b.LaunchForExtensionInstall(r.Context()); err != nil && !errors.Is(err, ErrNotInstalled) {
 			reply(w, nil, err)
 			return
 		}
@@ -279,12 +339,24 @@ func (a *API) Routes(mux *http.ServeMux) {
 			reply(w, nil, err)
 			return
 		}
+		a.mu.Lock()
+		ext := a.ext
+		a.mu.Unlock()
+		if ext != nil {
+			ext.NotifyStop()
+		}
 		reply(w, a.Status(r.Context()), nil)
 	})
 	mux.HandleFunc("POST /v1/browser/resume", func(w http.ResponseWriter, r *http.Request) {
 		if err := a.Browser().Resume(r.Context()); err != nil {
 			reply(w, nil, err)
 			return
+		}
+		a.mu.Lock()
+		ext := a.ext
+		a.mu.Unlock()
+		if ext != nil {
+			ext.NotifyResume()
 		}
 		reply(w, a.Status(r.Context()), nil)
 	})

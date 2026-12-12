@@ -1,0 +1,630 @@
+package browser
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// ExtBridge is a loopback-only HTTP + WebSocket bridge that turns the Chrome
+// MV3 Paddock extension's chrome.debugger channel into a standard CDP endpoint
+// (/json/version, /json/list, /json/new, /devtools/page/{id}, /devtools/browser/ext).
+//
+// Invariants:
+//   - Listens strictly on 127.0.0.1.
+//   - /ext/ws requires a constant-time match on the per-home pairing token AND
+//     rejects any non-extension browser Origin (blocks CSWSH from web pages).
+//   - Only tabs inside the extension's "Paddock" tab group are exposed.
+type ExtBridge struct {
+	b    *Browser
+	ln   net.Listener
+	srv  *http.Server
+	addr string
+	tok  string
+
+	mu      sync.Mutex
+	extConn *websocket.Conn
+	tabs    []TabInfo
+	stopped bool
+	pending map[string]chan extMsg
+	subs    map[string]map[chan extMsg]struct{} // tabID (or "*" for browser) -> subscribers
+	reqSeq  atomic.Int64
+	closed  bool
+}
+
+type extMsg struct {
+	Type    string          `json:"type"`
+	ReqID   string          `json:"reqId,omitempty"`
+	TabID   string          `json:"tabId,omitempty"`
+	Method  string          `json:"method,omitempty"`
+	Params  json.RawMessage `json:"params,omitempty"`
+	URL     string          `json:"url,omitempty"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   string          `json:"error,omitempty"`
+	Tabs    []TabInfo       `json:"tabs,omitempty"`
+	Tab     *TabInfo        `json:"tab,omitempty"`
+	Stopped bool            `json:"stopped,omitempty"`
+	OK      bool            `json:"ok,omitempty"`
+	X       float64         `json:"x,omitempty"`
+	Y       float64         `json:"y,omitempty"`
+}
+
+// StartExtBridge listens on 127.0.0.1:<port> (port 0 chooses an ephemeral port).
+func StartExtBridge(b *Browser, port int) (*ExtBridge, error) {
+	tok, err := b.ExtToken()
+	if err != nil {
+		return nil, err
+	}
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return nil, err
+	}
+	eb := &ExtBridge{
+		b:       b,
+		ln:      ln,
+		addr:    ln.Addr().String(),
+		tok:     tok,
+		pending: map[string]chan extMsg{},
+		subs:    map[string]map[chan extMsg]struct{}{},
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /ext/ws", eb.handleExtWS)
+	mux.HandleFunc("GET /json/version", eb.handleVersion)
+	mux.HandleFunc("GET /json/list", eb.handleList)
+	mux.HandleFunc("PUT /json/new", eb.handleNewTab)
+	mux.HandleFunc("GET /json/new", eb.handleNewTab)
+	mux.HandleFunc("GET /json/activate/{id}", eb.handleActivate)
+	mux.HandleFunc("GET /devtools/page/{id}", eb.handlePageWS)
+	mux.HandleFunc("GET /devtools/browser/ext", eb.handleBrowserWS)
+	eb.srv = &http.Server{Handler: mux}
+	go func() { _ = eb.srv.Serve(ln) }()
+	return eb, nil
+}
+
+// Addr returns the listening host:port ("127.0.0.1:<port>").
+func (eb *ExtBridge) Addr() string { return eb.addr }
+
+// Endpoint returns the HTTP CDP base URL ("http://127.0.0.1:<port>").
+func (eb *ExtBridge) Endpoint() string { return "http://" + eb.addr }
+
+// ExtWSURL returns the WebSocket URL for the Chrome extension.
+func (eb *ExtBridge) ExtWSURL() string { return "ws://" + eb.addr + "/ext/ws" }
+
+// Connected reports whether the Chrome extension is currently connected.
+func (eb *ExtBridge) Connected() bool {
+	eb.mu.Lock()
+	defer eb.mu.Unlock()
+	return eb.extConn != nil
+}
+
+// TabCount reports how many tabs are currently in the extension's Paddock group.
+func (eb *ExtBridge) TabCount() int {
+	eb.mu.Lock()
+	defer eb.mu.Unlock()
+	return len(eb.tabs)
+}
+
+// Close shuts down the bridge and drops all active connections.
+func (eb *ExtBridge) Close() {
+	eb.mu.Lock()
+	if eb.closed {
+		eb.mu.Unlock()
+		return
+	}
+	eb.closed = true
+	conn := eb.extConn
+	eb.extConn = nil
+	eb.mu.Unlock()
+	if conn != nil {
+		_ = conn.CloseNow()
+	}
+	_ = eb.srv.Close()
+	_ = eb.ln.Close()
+}
+
+// NotifyStop informs the connected extension to detach debuggers and turn the
+// Paddock tab group grey.
+func (eb *ExtBridge) NotifyStop() {
+	_ = eb.sendExt(context.Background(), extMsg{Type: "stop"})
+}
+
+// NotifyResume informs the connected extension that control has resumed.
+func (eb *ExtBridge) NotifyResume() {
+	_ = eb.sendExt(context.Background(), extMsg{Type: "resume"})
+}
+
+// NotifyRipple asks the extension to render a click ripple on tabID.
+func (eb *ExtBridge) NotifyRipple(tabID string, x, y float64) {
+	_ = eb.sendExt(context.Background(), extMsg{Type: "ripple", TabID: tabID, X: x, Y: y})
+}
+
+func validExtOrigin(origin string) bool {
+	if origin == "" {
+		return true
+	}
+	return strings.HasPrefix(origin, "chrome-extension://")
+}
+
+func (eb *ExtBridge) handleExtWS(w http.ResponseWriter, r *http.Request) {
+	if !validExtOrigin(r.Header.Get("Origin")) {
+		http.Error(w, "forbidden origin", http.StatusForbidden)
+		return
+	}
+	gotTok := r.URL.Query().Get("token")
+	if subtle.ConstantTimeCompare([]byte(gotTok), []byte(eb.tok)) != 1 {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		return
+	}
+	conn.SetReadLimit(32 << 20)
+
+	eb.mu.Lock()
+	prev := eb.extConn
+	eb.extConn = conn
+	eb.mu.Unlock()
+	if prev != nil {
+		_ = prev.CloseNow()
+	}
+	if eb.b.Stopped() {
+		eb.NotifyStop()
+	}
+
+	defer func() {
+		eb.mu.Lock()
+		if eb.extConn == conn {
+			eb.extConn = nil
+			eb.tabs = nil
+			for id, ch := range eb.pending {
+				close(ch)
+				delete(eb.pending, id)
+			}
+		}
+		eb.mu.Unlock()
+		_ = conn.CloseNow()
+	}()
+
+	for {
+		_, data, err := conn.Read(r.Context())
+		if err != nil {
+			return
+		}
+		var msg extMsg
+		if json.Unmarshal(data, &msg) != nil {
+			continue
+		}
+		eb.onExtMsg(r.Context(), msg)
+	}
+}
+
+func (eb *ExtBridge) onExtMsg(ctx context.Context, msg extMsg) {
+	switch msg.Type {
+	case "ping":
+		_ = eb.sendExt(ctx, extMsg{Type: "pong"})
+	case "tabs":
+		eb.mu.Lock()
+		eb.tabs = append([]TabInfo(nil), msg.Tabs...)
+		eb.stopped = msg.Stopped
+		eb.mu.Unlock()
+	case "user_stopped":
+		eb.mu.Lock()
+		eb.stopped = true
+		eb.mu.Unlock()
+		_ = eb.b.Stop(ctx)
+	case "user_resumed":
+		eb.mu.Lock()
+		eb.stopped = false
+		eb.mu.Unlock()
+		_ = eb.b.Resume(ctx)
+	case "cdp_event":
+		eb.broadcastEvent(msg)
+	default:
+		if msg.ReqID != "" {
+			eb.mu.Lock()
+			ch := eb.pending[msg.ReqID]
+			delete(eb.pending, msg.ReqID)
+			eb.mu.Unlock()
+			if ch != nil {
+				ch <- msg
+			}
+		}
+	}
+}
+
+func (eb *ExtBridge) sendExt(ctx context.Context, msg extMsg) error {
+	eb.mu.Lock()
+	conn := eb.extConn
+	eb.mu.Unlock()
+	if conn == nil {
+		return errors.New("chrome extension is not connected")
+	}
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return conn.Write(wctx, websocket.MessageText, data)
+}
+
+func (eb *ExtBridge) callExt(ctx context.Context, msg extMsg) (extMsg, error) {
+	id := strconv.FormatInt(eb.reqSeq.Add(1), 10)
+	msg.ReqID = id
+	ch := make(chan extMsg, 1)
+	eb.mu.Lock()
+	if eb.extConn == nil {
+		eb.mu.Unlock()
+		return extMsg{}, errors.New("chrome extension is not connected")
+	}
+	eb.pending[id] = ch
+	eb.mu.Unlock()
+
+	if err := eb.sendExt(ctx, msg); err != nil {
+		eb.mu.Lock()
+		delete(eb.pending, id)
+		eb.mu.Unlock()
+		return extMsg{}, err
+	}
+	select {
+	case <-ctx.Done():
+		eb.mu.Lock()
+		delete(eb.pending, id)
+		eb.mu.Unlock()
+		return extMsg{}, ctx.Err()
+	case res, ok := <-ch:
+		if !ok {
+			return extMsg{}, errors.New("chrome extension disconnected")
+		}
+		return res, nil
+	}
+}
+
+func (eb *ExtBridge) subscribe(tabID string) (chan extMsg, func()) {
+	ch := make(chan extMsg, 64)
+	eb.mu.Lock()
+	if eb.subs[tabID] == nil {
+		eb.subs[tabID] = map[chan extMsg]struct{}{}
+	}
+	eb.subs[tabID][ch] = struct{}{}
+	eb.mu.Unlock()
+	return ch, func() {
+		eb.mu.Lock()
+		delete(eb.subs[tabID], ch)
+		eb.mu.Unlock()
+	}
+}
+
+func (eb *ExtBridge) broadcastEvent(msg extMsg) {
+	eb.mu.Lock()
+	targets := make([]chan extMsg, 0, len(eb.subs[msg.TabID])+len(eb.subs["*"]))
+	for ch := range eb.subs[msg.TabID] {
+		targets = append(targets, ch)
+	}
+	for ch := range eb.subs["*"] {
+		targets = append(targets, ch)
+	}
+	eb.mu.Unlock()
+	for _, ch := range targets {
+		select {
+		case ch <- msg:
+		default:
+		}
+	}
+}
+
+func (eb *ExtBridge) handleVersion(w http.ResponseWriter, r *http.Request) {
+	if !eb.Connected() {
+		http.Error(w, "chrome extension not connected", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(Version{
+		Browser:   "Chrome (Paddock Extension)",
+		UserAgent: "PaddockExtensionBridge/1.0",
+		WebSocket: "ws://" + r.Host + "/devtools/browser/ext",
+	})
+}
+
+func (eb *ExtBridge) listTabs(ctx context.Context) ([]TabInfo, error) {
+	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	res, err := eb.callExt(cctx, extMsg{Type: "list_tabs"})
+	if err != nil {
+		return nil, err
+	}
+	eb.mu.Lock()
+	eb.tabs = append([]TabInfo(nil), res.Tabs...)
+	eb.mu.Unlock()
+	return res.Tabs, nil
+}
+
+func (eb *ExtBridge) handleList(w http.ResponseWriter, r *http.Request) {
+	tabs, err := eb.listTabs(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	out := make([]Tab, 0, len(tabs))
+	for _, t := range tabs {
+		out = append(out, Tab{
+			ID:        t.ID,
+			Type:      "page",
+			Title:     t.Title,
+			URL:       t.URL,
+			WebSocket: "ws://" + r.Host + "/devtools/page/" + url.PathEscape(t.ID),
+		})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+func (eb *ExtBridge) handleNewTab(w http.ResponseWriter, r *http.Request) {
+	targetURL := strings.TrimSpace(r.URL.RawQuery)
+	if targetURL == "" {
+		targetURL = "about:blank"
+	} else if u, err := url.QueryUnescape(targetURL); err == nil {
+		targetURL = u
+	}
+	cctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	res, err := eb.callExt(cctx, extMsg{Type: "new_tab", URL: targetURL})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	if res.Error != "" || res.Tab == nil {
+		http.Error(w, res.Error, http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(Tab{
+		ID:        res.Tab.ID,
+		Type:      "page",
+		Title:     res.Tab.Title,
+		URL:       res.Tab.URL,
+		WebSocket: "ws://" + r.Host + "/devtools/page/" + url.PathEscape(res.Tab.ID),
+	})
+}
+
+func (eb *ExtBridge) handleActivate(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	cctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	res, err := eb.callExt(cctx, extMsg{Type: "activate_tab", TabID: id})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	if res.Error != "" {
+		http.Error(w, res.Error, http.StatusNotFound)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte("Target activated"))
+}
+
+func (eb *ExtBridge) handlePageWS(w http.ResponseWriter, r *http.Request) {
+	tabID := r.PathValue("id")
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		return
+	}
+	defer conn.Close(websocket.StatusNormalClosure, "")
+	conn.SetReadLimit(32 << 20)
+
+	var writeMu sync.Mutex
+	writeJSON := func(v any) error {
+		b, _ := json.Marshal(v)
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		return conn.Write(r.Context(), websocket.MessageText, b)
+	}
+
+	evCh, unsub := eb.subscribe(tabID)
+	defer unsub()
+	go func() {
+		for ev := range evCh {
+			_ = writeJSON(map[string]any{"method": ev.Method, "params": ev.Params})
+		}
+	}()
+
+	for {
+		_, data, err := conn.Read(r.Context())
+		if err != nil {
+			return
+		}
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Params json.RawMessage `json:"params"`
+		}
+		if json.Unmarshal(data, &req) != nil || req.Method == "" {
+			continue
+		}
+		if eb.b.Stopped() {
+			_ = writeJSON(map[string]any{
+				"id":    req.ID,
+				"error": map[string]any{"code": -32000, "message": "Browser control was stopped by the user"},
+			})
+			continue
+		}
+		cctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		res, err := eb.callExt(cctx, extMsg{Type: "cdp", TabID: tabID, Method: req.Method, Params: req.Params})
+		cancel()
+		if err != nil {
+			_ = writeJSON(map[string]any{"id": req.ID, "error": map[string]any{"code": -32000, "message": err.Error()}})
+			continue
+		}
+		if res.Error != "" {
+			_ = writeJSON(map[string]any{"id": req.ID, "error": map[string]any{"code": -32000, "message": res.Error}})
+			continue
+		}
+		result := res.Result
+		if len(result) == 0 {
+			result = json.RawMessage(`{}`)
+		}
+		_ = writeJSON(map[string]any{"id": req.ID, "result": result})
+	}
+}
+
+func (eb *ExtBridge) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		return
+	}
+	defer conn.Close(websocket.StatusNormalClosure, "")
+	conn.SetReadLimit(32 << 20)
+
+	var writeMu sync.Mutex
+	writeJSON := func(v any) error {
+		b, _ := json.Marshal(v)
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		return conn.Write(r.Context(), websocket.MessageText, b)
+	}
+
+	sessions := map[string]string{} // sessionId -> tabID
+	var sessMu sync.Mutex
+	var sessSeq atomic.Int64
+
+	evCh, unsub := eb.subscribe("*")
+	defer unsub()
+	go func() {
+		for ev := range evCh {
+			sessMu.Lock()
+			var matched []string
+			for sid, tid := range sessions {
+				if tid == ev.TabID {
+					matched = append(matched, sid)
+				}
+			}
+			sessMu.Unlock()
+			for _, sid := range matched {
+				_ = writeJSON(map[string]any{"sessionId": sid, "method": ev.Method, "params": ev.Params})
+			}
+		}
+	}()
+
+	for {
+		_, data, err := conn.Read(r.Context())
+		if err != nil {
+			return
+		}
+		var req struct {
+			ID        json.RawMessage `json:"id"`
+			SessionID string          `json:"sessionId"`
+			Method    string          `json:"method"`
+			Params    json.RawMessage `json:"params"`
+		}
+		if json.Unmarshal(data, &req) != nil || req.Method == "" {
+			continue
+		}
+
+		// Session-scoped command -> forward to that tab in the Paddock group.
+		if req.SessionID != "" {
+			sessMu.Lock()
+			tabID := sessions[req.SessionID]
+			sessMu.Unlock()
+			if tabID == "" {
+				_ = writeJSON(map[string]any{"id": req.ID, "sessionId": req.SessionID, "error": map[string]any{"code": -32000, "message": "unknown sessionId"}})
+				continue
+			}
+			if eb.b.Stopped() {
+				_ = writeJSON(map[string]any{"id": req.ID, "sessionId": req.SessionID, "error": map[string]any{"code": -32000, "message": "Browser control was stopped by the user"}})
+				continue
+			}
+			cctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+			res, err := eb.callExt(cctx, extMsg{Type: "cdp", TabID: tabID, Method: req.Method, Params: req.Params})
+			cancel()
+			if err != nil || res.Error != "" {
+				msg := res.Error
+				if err != nil {
+					msg = err.Error()
+				}
+				_ = writeJSON(map[string]any{"id": req.ID, "sessionId": req.SessionID, "error": map[string]any{"code": -32000, "message": msg}})
+				continue
+			}
+			result := res.Result
+			if len(result) == 0 {
+				result = json.RawMessage(`{}`)
+			}
+			_ = writeJSON(map[string]any{"id": req.ID, "sessionId": req.SessionID, "result": result})
+			continue
+		}
+
+		// Browser-level Target/Browser commands for Playwright MCP discovery.
+		switch req.Method {
+		case "Browser.getVersion":
+			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{
+				"protocolVersion": "1.3",
+				"product":         "Chrome (Paddock Extension)",
+				"userAgent":       "PaddockExtensionBridge/1.0",
+			}})
+		case "Target.getTargets":
+			tabs, err := eb.listTabs(r.Context())
+			if err != nil {
+				_ = writeJSON(map[string]any{"id": req.ID, "error": map[string]any{"code": -32000, "message": err.Error()}})
+				continue
+			}
+			infos := make([]map[string]any, 0, len(tabs))
+			for _, t := range tabs {
+				infos = append(infos, map[string]any{
+					"targetId": t.ID, "type": "page", "title": t.Title, "url": t.URL, "attached": false,
+				})
+			}
+			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{"targetInfos": infos}})
+		case "Target.createTarget":
+			var p struct {
+				URL string `json:"url"`
+			}
+			_ = json.Unmarshal(req.Params, &p)
+			cctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			res, err := eb.callExt(cctx, extMsg{Type: "new_tab", URL: p.URL})
+			cancel()
+			if err != nil || res.Error != "" || res.Tab == nil {
+				msg := res.Error
+				if err != nil {
+					msg = err.Error()
+				}
+				_ = writeJSON(map[string]any{"id": req.ID, "error": map[string]any{"code": -32000, "message": msg}})
+				continue
+			}
+			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{"targetId": res.Tab.ID}})
+		case "Target.attachToTarget":
+			var p struct {
+				TargetID string `json:"targetId"`
+			}
+			_ = json.Unmarshal(req.Params, &p)
+			sid := fmt.Sprintf("paddock-sess-%d", sessSeq.Add(1))
+			sessMu.Lock()
+			sessions[sid] = p.TargetID
+			sessMu.Unlock()
+			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{"sessionId": sid}})
+		case "Target.detachFromTarget":
+			var p struct {
+				SessionID string `json:"sessionId"`
+			}
+			_ = json.Unmarshal(req.Params, &p)
+			sessMu.Lock()
+			delete(sessions, p.SessionID)
+			sessMu.Unlock()
+			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{}})
+		default:
+			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{}})
+		}
+	}
+}

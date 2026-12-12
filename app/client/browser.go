@@ -23,15 +23,26 @@ type BrowserStatus struct {
 	Missing bool   `json:"missing,omitempty"`
 	// NoDisplay: the Hub's machine has no screen; the browser runs
 	// without a window and is used through the viewer.
-	NoDisplay      bool         `json:"no_display,omitempty"`
-	Running        bool         `json:"running"`
-	Version        string       `json:"version,omitempty"`
-	Agents         bool         `json:"agents"`
-	ControlOverlay bool         `json:"control_overlay"`
-	HumanLike      bool         `json:"human_like"`
-	Stopped        bool         `json:"stopped"`
-	Profile        string       `json:"profile"`
-	Tabs           []BrowserTab `json:"tabs"`
+	NoDisplay          bool         `json:"no_display,omitempty"`
+	Running            bool         `json:"running"`
+	Version            string       `json:"version,omitempty"`
+	Agents             bool         `json:"agents"`
+	ControlOverlay     bool         `json:"control_overlay"`
+	HumanLike          bool         `json:"human_like"`
+	Stopped            bool         `json:"stopped"`
+	Mode               string       `json:"mode,omitempty"`
+	ExtensionConnected bool         `json:"extension_connected,omitempty"`
+	ExtensionDir       string       `json:"extension_dir,omitempty"`
+	ExtensionTabs      int          `json:"extension_tabs,omitempty"`
+	Profile            string       `json:"profile"`
+	Tabs               []BrowserTab `json:"tabs"`
+}
+
+// BrowserExtensionAPI controls switching between dedicated Chrome and the
+// everyday Chrome MV3 tab-group extension and materializing/installing it.
+type BrowserExtensionAPI interface {
+	SetBrowserMode(ctx context.Context, mode string) error
+	InstallBrowserExtension(ctx context.Context) (*BrowserStatus, error)
 }
 
 // BrowserControl is optional extra control over a Hub's browser (overlay,
@@ -99,6 +110,15 @@ func (l *Live) StopBrowser(ctx context.Context) error {
 
 func (l *Live) ResumeBrowser(ctx context.Context) error {
 	return l.agentd.doNew(ctx, http.MethodPost, "/v1/browser/resume", struct{}{}, nil)
+}
+
+func (l *Live) SetBrowserMode(ctx context.Context, mode string) error {
+	return l.agentd.doNew(ctx, http.MethodPut, "/v1/browser/settings", map[string]string{"mode": mode}, nil)
+}
+
+func (l *Live) InstallBrowserExtension(ctx context.Context) (*BrowserStatus, error) {
+	var st BrowserStatus
+	return &st, l.agentd.doNew(ctx, http.MethodPost, "/v1/browser/extension/install", struct{}{}, &st)
 }
 
 func (l *Live) BrowserShot(ctx context.Context, tab string) ([]byte, error) {

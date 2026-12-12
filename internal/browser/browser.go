@@ -55,6 +55,17 @@ type Settings struct {
 	// HumanLike adds gentle natural pacing between interactive agent actions
 	// so page transitions stay readable; nil is off.
 	HumanLike *bool `json:"human_like,omitempty"`
+	// Mode selects "dedicated" (Paddock's isolated Chrome profile, default)
+	// or "extension" (user's everyday Chrome via Paddock tab-group extension).
+	Mode string `json:"mode,omitempty"`
+}
+
+// EffectiveMode returns ModeExtension when configured, else ModeDedicated.
+func (s Settings) EffectiveMode() string {
+	if s.Mode == ModeExtension {
+		return ModeExtension
+	}
+	return ModeDedicated
 }
 
 // AgentsOn reports whether agents get the browser.
@@ -146,8 +157,14 @@ func HomePort(home string) int {
 	return DefaultPort + 1 + int(h.Sum32()%500)
 }
 
-// Endpoint is the DevTools HTTP endpoint, http://127.0.0.1:<port>.
-func (b *Browser) Endpoint() string { return fmt.Sprintf("http://127.0.0.1:%d", b.Port()) }
+// Endpoint is the DevTools HTTP endpoint: the extension bridge when in
+// extension mode, else the dedicated Chrome DevTools port on 127.0.0.1.
+func (b *Browser) Endpoint() string {
+	if b.Settings.EffectiveMode() == ModeExtension {
+		return b.ExtEndpoint()
+	}
+	return fmt.Sprintf("http://127.0.0.1:%d", b.Port())
+}
 
 // Install is an installed browser.
 type Install struct {
@@ -281,10 +298,14 @@ func (b *Browser) Running(ctx context.Context) *Version {
 }
 
 // Ensure starts the browser unless it is running, and waits until it
-// answers.
+// answers. In extension mode it checks the connected Chrome extension instead
+// of launching a separate Chrome profile.
 func (b *Browser) Ensure(ctx context.Context) error {
 	if b.Running(ctx) != nil {
 		return nil
+	}
+	if b.Settings.EffectiveMode() == ModeExtension {
+		return errors.New("Paddock Chrome extension is not connected: open Paddock › Browser to install and connect the extension")
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()

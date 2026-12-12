@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Paddock Browser Bridge</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="card">
+    <div class="head">
+      <span class="dot" id="dot"></span>
+      <span class="title">Paddock</span>
+      <span class="status" id="status">Connecting…</span>
+    </div>
+    <p class="desc" id="desc">Agents can only access tabs inside the blue <strong>Paddock</strong> tab group.</p>
+    <div class="meta" id="meta">0 tabs in Paddock group</div>
+    <div class="actions">
+      <button id="toggleTab" class="btn primary">Add this tab to Paddock group</button>
+      <button id="toggleStop" class="btn danger">Stop agent control</button>
+    </div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

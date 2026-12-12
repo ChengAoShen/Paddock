@@ -558,6 +558,19 @@ func init() {
 		"Or paste a pairing link":                                "或者粘贴配对链接",
 		"Use camera instead":                                     "改用相机扫码",
 		"Start a team here, or open a conversation on your Hub.": "在这里发起新团队，或在 Hub 上打开对话。",
+		// chrome extension & tab group mode
+		"Browser mode": "浏览器模式",
+		"Use Paddock's isolated Chrome or your everyday Chrome via the Paddock tab-group extension.": "选择使用 Paddock 专用独立 Chrome，或通过标签组扩展接管你日常 Chrome 的标签页。",
+		"Dedicated Chrome":                     "专用 Chrome",
+		"Everyday Chrome":                      "日常 Chrome（扩展）",
+		"Chrome extension (Paddock tab group)": "Chrome 扩展（Paddock 标签组）",
+		"Connected · {0} tabs in group":        "已连接 · 标签组内 {0} 个标签页",
+		"Waiting for extension":                "等待连接扩展",
+		"Reuses your everyday Chrome logins. Agents can only see and control tabs inside the blue Paddock tab group.": "直接复用日常 Chrome 的登录态。Agent 只能查看和操作蓝色 Paddock 标签组内的标签页。",
+		"1. Turn on Developer mode in chrome://extensions  2. Click Load unpacked and pick the opened folder.":        "1. 在 chrome://extensions 打开开发者模式  2. 点「加载已解压的扩展程序」并选择打开的文件夹。",
+		"Copy extension folder": "复制扩展路径",
+		"Install in Chrome":     "在 Chrome 中安装",
+		"Opened chrome://extensions and copied extension folder": "已打开 chrome://extensions 并复制扩展目录路径",
 	} {
 		zhNative[en] = zh
 	}

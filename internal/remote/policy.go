@@ -107,6 +107,7 @@ var gatewayRoutes = []struct {
 	{http.MethodGet, "/paddock/usage/sessions", pairing.PermView},
 	{http.MethodGet, "/paddock/presets", pairing.PermView},
 	{http.MethodGet, "/paddock/flow", pairing.PermView},
+	{http.MethodGet, "/paddock/pool/summary", pairing.PermView},
 	// A dry run: nothing is sent upstream, counted or remembered, and the
 	// answer names accounts by label (a key's last 4 at most).
 	{http.MethodPost, "/paddock/route/try", pairing.PermView},
@@ -123,6 +124,8 @@ var gatewayRoutes = []struct {
 	{http.MethodGet, "/paddock/routing/export", pairing.PermFull},
 	{http.MethodPost, "/paddock/routing/import", pairing.PermFull},
 	{http.MethodPost, "/paddock/routing/undo", pairing.PermFull},
+	{http.MethodGet, "/paddock/import/external/scan", pairing.PermFull},
+	{http.MethodPost, "/paddock/import/external/apply", pairing.PermFull},
 	{http.MethodPost, "/paddock/providers", pairing.PermFull},
 	{http.MethodPut, "/paddock/providers/{}", pairing.PermFull},
 	{http.MethodDelete, "/paddock/providers/{}", pairing.PermFull},

@@ -72,6 +72,10 @@ type status struct {
 	controlOverlay bool
 	humanLike      bool
 	stopped        bool
+	mode           string
+	extConnected   bool
+	extDir         string
+	extTabs        int
 	profile        string
 }
 
@@ -109,8 +113,13 @@ func readStatus(ctx context.Context, src client.Source, local func() *client.Loc
 		case err != nil:
 			return status{}, err
 		}
+		mode := bs.Mode
+		if mode == "" {
+			mode = "dedicated"
+		}
 		st := status{hub: true, machine: bs.Machine, name: bs.Browser, missing: bs.Missing, noDisplay: bs.NoDisplay,
-			running: bs.Running, agents: bs.Agents, controlOverlay: bs.ControlOverlay, humanLike: bs.HumanLike, stopped: bs.Stopped, profile: bs.Profile}
+			running: bs.Running, agents: bs.Agents, controlOverlay: bs.ControlOverlay, humanLike: bs.HumanLike, stopped: bs.Stopped,
+			mode: mode, extConnected: bs.ExtensionConnected, extDir: bs.ExtensionDir, extTabs: bs.ExtensionTabs, profile: bs.Profile}
 		for _, t := range bs.Tabs {
 			st.tabs = append(st.tabs, tab{id: t.ID, title: t.Title, url: t.URL})
 		}
@@ -126,6 +135,8 @@ func localStatus(ctx context.Context, local func() *client.LocalBrowser) status 
 		controlOverlay: b.Settings.OverlayOn(),
 		humanLike:      b.Settings.HumanLikeOn(),
 		stopped:        b.Stopped(),
+		mode:           b.Settings.EffectiveMode(),
+		extDir:         b.ExtensionDir(),
 		profile:        b.Profile(),
 	}
 	inst, err := b.Installed()
@@ -135,6 +146,10 @@ func localStatus(ctx context.Context, local func() *client.LocalBrowser) status 
 		tabs, _ := b.Tabs(ctx)
 		for _, t := range tabs {
 			st.tabs = append(st.tabs, tab{id: t.ID, title: t.Title, url: t.URL, local: t})
+		}
+		if st.mode == "extension" {
+			st.extConnected = true
+			st.extTabs = len(st.tabs)
 		}
 	}
 	return st
@@ -207,6 +222,7 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		statusCard(c, p, st, hb, full)
 		agentsCard(c, p, st, hb, full)
+		extensionCard(c, p, st, hb, full)
 		if st.missing {
 			return
 		}
@@ -378,6 +394,34 @@ func agentsCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 		sub = nui.T("New conversations on {0} get browser tools. Needs Node.js there.", st.machine)
 	}
 	nui.CardList(c, func() {
+		extAPI, hasExt := hb.(client.BrowserExtensionAPI)
+		if !st.hub || hasExt {
+			nui.SettingRow(c, nui.T("Browser mode"), nui.T("Use Paddock's isolated Chrome or your everyday Chrome via the Paddock tab-group extension."), func() {
+				mode := st.mode
+				if mode == "" {
+					mode = "dedicated"
+				}
+				seg := nui.Seg(c, &mode, nui.Opts("dedicated", nui.T("Dedicated Chrome"), "extension", nui.T("Everyday Chrome")))
+				if st.hub {
+					seg.Disabled(!full)
+				}
+				if !seg.Changed() || (st.hub && !full) {
+					return
+				}
+				p.App.Do(func(ctx context.Context, _ client.Source) error {
+					if st.hub {
+						return extAPI.SetBrowserMode(ctx, mode)
+					}
+					b := local()
+					s := b.Settings
+					s.Mode = mode
+					if mode == "extension" {
+						_, _ = b.EnsureExtension()
+					}
+					return b.SaveSettings(s)
+				}, func() { p.App.Reload(statusKey) })
+			})
+		}
 		nui.SettingRow(c, nui.T("Let agents use this browser"), sub, func() {
 			on := st.agents
 			tg := nui.Toggle(c, &on)
@@ -439,6 +483,67 @@ func agentsCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 			})
 		}
 	}).Margin(12, 0, 0, 0)
+}
+
+func extensionCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, full bool) {
+	extAPI, hasExt := hb.(client.BrowserExtensionAPI)
+	if st.hub && !hasExt {
+		return
+	}
+	local := browserFactory(p.App).newBrowser
+	k := nui.Tok(c)
+	nui.Card(c).Padding(14, 16).Margin(12, 0, 0, 0).Gap(8).Children(func() {
+		ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					nui.Icon(c, "globe", 16).TextColor(k.Text2)
+					ui.Text(c, nui.T("Chrome extension (Paddock tab group)")).FontWeight(600).TextColor(k.Text)
+					ui.Row(c).Gap(5).Shrink(0).Children(func() {
+						if st.extConnected {
+							nui.Dot(c, k.Green, 7)
+							nui.Faint(c, nui.T("Connected · {0} tabs in group", st.extTabs))
+						} else {
+							nui.Dot(c, k.Gray, 7)
+							nui.Faint(c, nui.T("Waiting for extension"))
+						}
+					})
+				})
+				ui.Text(c, nui.T("Reuses your everyday Chrome logins. Agents can only see and control tabs inside the blue Paddock tab group.")).
+					FontSize(nui.FSSm).TextColor(k.Text2).Wrap()
+				ui.Text(c, nui.T("1. Turn on Developer mode in chrome://extensions  2. Click Load unpacked and pick the opened folder.")).
+					FontSize(nui.FSXs).TextColor(k.Text3).Wrap()
+			})
+			ui.Row(c).Gap(8).AlignSelf(ui.Center).Children(func() {
+				if st.extDir != "" {
+					if nui.Btn(c, nui.T("Copy extension folder"), "content_copy", nui.BtnDefault, nui.BtnSm).Clicked() {
+						c.Services().WriteClipboard(st.extDir)
+						p.App.Toast(nui.T("Copied"))
+					}
+				}
+				if nui.Btn(c, nui.T("Install in Chrome"), "open", nui.BtnPrimary, nui.BtnSm).Disabled(st.hub && !full).Clicked() && (!st.hub || full) {
+					p.App.Do(func(ctx context.Context, _ client.Source) error {
+						if st.hub {
+							_, err := extAPI.InstallBrowserExtension(ctx)
+							return err
+						}
+						dir, err := local().LaunchForExtensionInstall(ctx)
+						if dir != "" {
+							p.App.Update(func() {
+								c.Services().WriteClipboard(dir)
+								if r, ok := p.App.Backend().(nui.Revealer); ok {
+									r.Reveal(dir)
+								}
+							})
+						}
+						return err
+					}, func() {
+						p.App.Toast(nui.T("Opened chrome://extensions and copied extension folder"))
+						p.App.Reload(statusKey)
+					})
+				}
+			})
+		})
+	})
 }
 
 func shotKey(id string) string { return "browser:shot:" + id }
