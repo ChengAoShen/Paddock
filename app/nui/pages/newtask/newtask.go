@@ -51,7 +51,7 @@ func view(c *ui.Context, p *nui.Page) {
 			f.asked = p.Query("parent")
 			f.members = membersFor(w, f.workflow())
 			want := p.Query("project")
-			if par, ok := parentOf(w, f.asked); ok {
+			if par, ok := parentOf(w, f.asked); ok && nui.Can(w, "full") { // a device that may not add agents gets the plain page
 				f.parent, want = par.ID, nui.ProjectOf(w, par)
 				f.members = []client.Member{DefaultMember(w, par.Program)}
 			}
