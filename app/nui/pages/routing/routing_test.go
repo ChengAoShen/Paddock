@@ -2,6 +2,7 @@ package routing
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -124,39 +125,44 @@ func TestJoinedOldRouting(t *testing.T) {
 	absent(t, tt, hidden...)
 }
 
-func TestQuotaLineTightestWindow(t *testing.T) {
+// An account's box shows its 5-hour and weekly windows together, one
+// thin bar each, the 5-hour first; a used-up one says when it is back.
+func TestAccountQuotaBoth(t *testing.T) {
 	now := time.Now()
-	reset := now.Add(time.Hour)
 	t.Cleanup(func() { nui.SetLang("en") })
 	for _, tc := range []struct {
-		name, lang    string
-		fiveHourReset time.Time
-		weekUsed      float64
-		weekScope     string
-		compact       bool
-		want          string
+		name, lang string
+		fiveUsed   float64
+		want       []string
 	}{
-		{"five-hour", "en", reset, 69, "", false, "5h · 8% left · "},
-		{"localized", "zh", reset, 69, "", false, "5 小时 · 剩余 8% · "},
-		{"scoped week", "en", reset, 95, "Opus", false, "Week · Opus · 5% left"},
-		{"compact", "en", reset, 69, "", true, "5h · 8% left"},
-		{"renewed five-hour", "en", now.Add(-time.Minute), 69, "", false, "Week · 31% left"},
+		{"both", "en", 92, []string{"5h", "8%", "Week", "31%"}},
+		{"localized", "zh", 92, []string{"5 小时", "8%", "周", "31%"}},
+		{"used up", "en", 100, []string{"5h · Used up"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			nui.SetLang(tc.lang)
-			want := tc.want
-			if tc.name == "five-hour" || tc.name == "localized" {
-				want += nui.ResetText(tc.fiveHourReset)
-			}
 			a := client.Account{Windows: []client.QuotaWindow{
-				{Kind: "week", UsedPercent: tc.weekUsed, Scope: tc.weekScope},
-				{Kind: "5h", UsedPercent: 92, ResetAt: tc.fiveHourReset},
+				{Kind: "week", UsedPercent: 69, ResetAt: now.Add(50 * time.Hour)},
+				{Kind: "5h", UsedPercent: tc.fiveUsed, ResetAt: now.Add(time.Hour)},
+				{Kind: "week", Scope: "Opus", UsedPercent: 10},
 			}}
-			tt := ui.NewTester(func(c *ui.Context) { quotaLine(c, &a, "", tc.compact) }, 440, 120)
+			tt := ui.NewTester(func(c *ui.Context) { accountQuota(c, &a, false) }, 220, 120)
 			tt.Frame()
-			if !tt.HasText(want) {
-				t.Fatalf("want %q, got %q", want, tt.Texts())
+			for _, s := range tc.want {
+				found := false
+				for _, got := range tt.Texts() {
+					if got == s || strings.HasPrefix(got, s) {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatalf("want %q in %q", s, tt.Texts())
+				}
 			}
 		})
+	}
+	w := boxWindows(&client.Account{Windows: []client.QuotaWindow{{Kind: "week"}, {Kind: "balance"}, {Kind: "5h"}, {Kind: "month"}}}, now)
+	if len(w) != 2 || w[0].Kind != "5h" || w[1].Kind != "week" {
+		t.Fatalf("box windows %v", w)
 	}
 }
