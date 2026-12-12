@@ -189,7 +189,7 @@ func TestForkDialog(t *testing.T) {
 			t.Errorf("the ⋯ still has %q", s)
 		}
 	}
-	if err := tt.ChooseMenuItem("Fork…"); err != nil {
+	if err := tt.ChooseMenuItem("More", "Fork…"); err != nil {
 		t.Fatalf("%v; menu %q", err, tt.Menu())
 	}
 	tt.Frame()

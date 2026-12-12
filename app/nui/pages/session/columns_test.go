@@ -98,9 +98,9 @@ func navRowAt(t *testing.T, tt *ui.Tester, name string) ui.Rect {
 func TestOneColumnFillsTheArea(t *testing.T) {
 	a, tt := colApp(t, "/session/a-lead")
 	wantCols(t, a, "a-lead", "a-lead")
-	r, ok := tt.Find("Split")
+	r, ok := tt.Find("Side question")
 	if !ok || r.X < 900 {
-		t.Fatalf("the header's Split is not at the right of a wide column: %v %v", r, ok)
+		t.Fatalf("the header's Side question is not at the right of a wide column: %v %v", r, ok)
 	}
 	// No agent tree column between the sidebar and the conversation.
 	if n, ok := tt.Find("Coordinator"); !ok || n.X > nui.NavW+3*nui.InsetPx+80 {

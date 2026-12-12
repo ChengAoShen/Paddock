@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"testing"
 
@@ -32,10 +31,12 @@ func leadAndWorker(t *testing.T, m *client.Mock) (lead, worker client.Agent) {
 	return
 }
 
-func autoMergeLine(menu []string) string {
-	for _, s := range menu {
-		if strings.HasPrefix(s, "Auto-merge") {
-			return s
+// autoMergeLine is the ⋯'s auto-merge line, in its More submenu: the one
+// of the labels that opens a submenu there; "" for none.
+func autoMergeLine(tt *ui.Tester) string {
+	for _, l := range []string{"Auto-merge: follow the Hub", "Auto-merge: on for this team", "Auto-merge: off for this team"} {
+		if err := tt.ChooseMenuItem("More", l); err != nil && strings.Contains(err.Error(), "opens a submenu") {
+			return l
 		}
 	}
 	return ""
@@ -54,7 +55,7 @@ func TestAutoMergeInLeadMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if l := autoMergeLine(tt.Menu()); l != "" {
+	if l := autoMergeLine(tt); l != "" {
 		t.Errorf("%q in a member's menu", l)
 	}
 
@@ -65,7 +66,7 @@ func TestAutoMergeInLeadMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if l := autoMergeLine(tt.Menu()); l != "Auto-merge: follow the Hub" {
+	if l := autoMergeLine(tt); l != "Auto-merge: follow the Hub" {
 		t.Fatalf("lead's menu: %q", tt.Menu())
 	}
 
@@ -81,10 +82,7 @@ func TestAutoMergeInLeadMenu(t *testing.T) {
 		}
 		tt.Frame()
 	}
-	if l := autoMergeLine(tt.Menu()); l != "Auto-merge: on for this team" {
+	if l := autoMergeLine(tt); l != "Auto-merge: on for this team" {
 		t.Errorf("after On: %q", tt.Menu())
-	}
-	if slices.Contains(tt.Menu(), "Auto-merge: follow the Hub") {
-		t.Error("still following the Hub")
 	}
 }

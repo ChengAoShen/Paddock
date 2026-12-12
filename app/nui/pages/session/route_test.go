@@ -2,6 +2,7 @@ package session
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -10,11 +11,11 @@ import (
 // The header says how a session reaches its models; a direct session's
 // model menu offers the agent's own models, not the pool's.
 func TestHeaderRouteAndDirectModels(t *testing.T) {
-	a, _ := newApp(t, "/session/a-lead", false)
+	a, m := newApp(t, "/session/a-lead", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	if !tt.HasText("Quota pool") {
-		t.Errorf("pooled session: no route in %q", tt.Texts())
+	if tip := metaTip(detail(t, m, "a-lead"), "Studio Mac", true, true); !strings.Contains(tip, "Quota pool") {
+		t.Errorf("pooled session: no route in the meta line's tooltip %q", tip)
 	}
 	if err := clickButton(tt, "Claude Code · Claude Opus 5.5"); err != nil { // the model by its button's name
 		t.Fatal(err)
@@ -24,11 +25,11 @@ func TestHeaderRouteAndDirectModels(t *testing.T) {
 		t.Errorf("pooled session's model menu has no pools: %q", tt.Texts())
 	}
 
-	a, _ = newApp(t, "/session/a-review", false)
+	a, m = newApp(t, "/session/a-review", false)
 	tt = ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	if !tt.HasText("Direct (OpenCode sign-in)") {
-		t.Errorf("direct session: no route in %q", tt.Texts())
+	if tip := metaTip(detail(t, m, "a-review"), "build-server", false, true); !strings.Contains(tip, "Direct (OpenCode sign-in)") {
+		t.Errorf("direct session: no route in the meta line's tooltip %q", tip)
 	}
 	if err := clickButton(tt, "OpenCode · glm-5.3"); err != nil {
 		t.Fatal(err)

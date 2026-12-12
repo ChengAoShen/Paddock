@@ -44,11 +44,11 @@ func compactNow(p *nui.Page, d *client.SessionDetail) {
 }
 
 // compactButton is "Compact now" beside the context meter: shown where
-// the meter is once half the window is used (before that it is a line of
-// the header's menu, not a button taking the header's room), disabled
-// with the reason when the agent cannot.
+// the meter is once 80% of the window is used (before that it does not
+// take the header's room; /compact does it any time), disabled with the
+// reason when the agent cannot.
 func compactButton(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspace) {
-	if d.Agent.ContextSize <= 0 || p.Phone || !nui.Can(w, "full") || d.Agent.ContextUsed*2 < d.Agent.ContextSize {
+	if d.Agent.ContextSize <= 0 || p.Phone || !nui.Can(w, "full") || d.Agent.ContextUsed*10 < d.Agent.ContextSize*8 {
 		return
 	}
 	k := nui.Tok(c)

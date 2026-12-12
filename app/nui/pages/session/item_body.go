@@ -34,7 +34,7 @@ func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 					if msg {
 						m.Separator()
 					}
-					if m.Item(nui.T("Split out")).Chosen() {
+					if m.Item(nui.T("Split into lines")).Chosen() {
 						openSplit(st, client.SplitSelection{Items: []string{cur.ID}}, "")
 					}
 					if m.Item(nui.T("Split from here…")).Chosen() {

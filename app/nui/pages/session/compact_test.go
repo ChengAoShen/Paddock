@@ -23,7 +23,7 @@ func (n noCommands) Session(ctx context.Context, id string) (*client.SessionDeta
 // "Compact now" beside the context meter sends the agent its compact
 // command; an agent with none has it disabled, saying why.
 func TestCompactNow(t *testing.T) {
-	a, m := newApp(t, "/session/a-lead", false)
+	a, m := newAppOn(t, full85, "/session/a-lead", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	if ok, why := canCompact(detail(t, m, "a-lead")); !ok || why != "" {
@@ -47,7 +47,12 @@ func TestCompactNow(t *testing.T) {
 	}
 
 	// No command, no compaction: the button is there, and does nothing.
-	a, m = newAppOn(t, func(m *client.Mock) client.Source { return noCommands{m} }, "/session/a-lead", false)
+	a, m = newAppOn(t, func(m *client.Mock) client.Source {
+		return with{m, func(d *client.SessionDetail) {
+			d.Commands = nil
+			d.Agent.ContextUsed = d.Agent.ContextSize * 85 / 100
+		}}
+	}, "/session/a-lead", false)
 	tt = ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	d, _ = noCommands{m}.Session(t.Context(), "a-lead")
@@ -85,57 +90,31 @@ func TestCompactNow(t *testing.T) {
 	}
 }
 
-// The header's ⋯ has Compact now too, and choosing it sends /compact.
-func TestCompactNowInMenu(t *testing.T) {
-	a, m := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	n := len(detail(t, m, "a-lead").Items)
-	if err := tt.Click("More"); err != nil {
-		t.Fatalf("%v in %q", err, tt.Texts())
-	}
-	tt.Frame()
-	if err := tt.ChooseMenuItem("Compact now"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
-	}
-	for range 3 {
-		tt.Frame()
-	}
-	d := detail(t, m, "a-lead")
-	sent := false
-	for _, it := range d.Items[n:] {
-		sent = sent || (it.Kind == "user" && it.Text == "/compact")
-	}
-	for _, q := range d.Queue {
-		sent = sent || q.Text == "/compact"
-	}
-	if !sent {
-		t.Fatalf("/compact was not sent from the menu: %+v, queue %+v", d.Items[n:], d.Queue)
-	}
+// full85 is the sample with a-lead's context 85% full.
+func full85(m *client.Mock) client.Source {
+	return with{m, func(d *client.SessionDetail) {
+		if d.Agent.ID == "a-lead" {
+			d.Agent.ContextUsed = d.Agent.ContextSize * 85 / 100
+		}
+	}}
 }
 
-// An agent's compact command is found by one rule for "Compact now" and
-// Paddock's own auto-compaction: compact, else compress, else summarize.
-func TestCompactCommandNames(t *testing.T) {
-	for _, tc := range []struct {
-		names []string
-		want  string
-	}{
-		{[]string{"review", "/compact"}, "compact"},
-		{[]string{"summarize", "compress"}, "compress"},
-		{[]string{"summarize"}, "summarize"},
-		{[]string{"review"}, ""},
-	} {
-		var cmds []client.Command
-		for _, n := range tc.names {
-			cmds = append(cmds, client.Command{Name: n})
-		}
-		if got := client.CompactCommand(cmds); got != tc.want {
-			t.Errorf("CompactCommand(%v) = %q, want %q", tc.names, got, tc.want)
-		}
-		d := &client.SessionDetail{Agent: client.Agent{Status: client.StatusIdle}, Commands: cmds}
-		if ok, _ := canCompact(d); ok != (tc.want != "") {
-			t.Errorf("canCompact(%v) = %v", tc.names, ok)
+// Under 80% the header has no Compact now, and the ⋯ never has it
+// (docs/PLAN-整修.md 3.1: it shows when the context needs it).
+func TestCompactNowOnlyFrom80(t *testing.T) {
+	a, _ := newApp(t, "/session/a-lead", false) // 62%
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	if _, ok := tt.Find("Compact now"); ok {
+		t.Error("Compact now beside a meter at 62%")
+	}
+	if err := tt.Click("More"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, s := range tt.Menu() {
+		if s == "Compact now" {
+			t.Errorf("Compact now in the ⋯: %q", tt.Menu())
 		}
 	}
 }

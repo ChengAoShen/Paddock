@@ -13,13 +13,13 @@ import (
 // keyboard), as the conversation's composer does; a dialog in the middle
 // stays inside the window's width and above the keyboard.
 func TestPhoneInputsAboveBottomInset(t *testing.T) {
-	more := func(item string) func(*testing.T, *ui.Tester) {
+	more := func(item ...string) func(*testing.T, *ui.Tester) {
 		return func(t *testing.T, tt *ui.Tester) {
 			if err := tt.Click("More"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if err := tt.ChooseMenuItem(item); err != nil {
+			if err := tt.ChooseMenuItem(item...); err != nil {
 				t.Fatalf("%v; menu %q", err, tt.Menu())
 			}
 		}
@@ -45,7 +45,7 @@ func TestPhoneInputsAboveBottomInset(t *testing.T) {
 		{"side question's Ask", "/session/a-lead", side, ui.RoleButton, "Ask"}, // the box's foot
 		{"add an agent", "/session/a-lead", more("Add an agent…"), ui.RoleButton, "Start"},
 		{"review", "/session/a-lead", more("Review…"), ui.RoleDialog, "Review the changes"},
-		{"fork", "/session/a-lead", more("Fork…"), ui.RoleDialog, "Fork the conversation"},
+		{"fork", "/session/a-lead", more("More", "Fork…"), ui.RoleDialog, "Fork the conversation"},
 		{"goal", "/session/a-lead", more("Set a goal…"), ui.RoleDialog, "Set a goal"},
 	}
 	// An iPhone 15's and an iPhone SE's: the top inset, the home indicator,

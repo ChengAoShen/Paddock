@@ -177,6 +177,13 @@ func messages(c *ui.Context, p *nui.Page) {
 				p.App.SaveSettings(func(s *nui.Settings) { s.WorkingEnter = how })
 			}
 		})
+		// Was the conversation ⋯'s "Fold finished turns".
+		nui.SettingRow(c, nui.T("Fold finished turns"), nui.T("A finished turn shows its answer; its work opens with a click"), func() {
+			fold := !s.TurnsOpen
+			if nui.Toggle(c, &fold).Label(nui.T("Fold finished turns")).Changed() {
+				p.App.SaveSettings(func(s *nui.Settings) { s.TurnsOpen = !fold })
+			}
+		})
 	})
 }
 

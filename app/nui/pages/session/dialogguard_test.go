@@ -60,13 +60,7 @@ func TestAdvisorQuestionKeepsTypedText(t *testing.T) {
 	a, _ := newApp(t, "/session/a-retry", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	if err := tt.Click("More"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.ChooseMenuItem("Ask the advisor…"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
-	}
+	openAskAdvisor(stateOf(a, "a-retry"))
 	tt.Frame()
 	tt.Type("Is the mutex needed?")
 	tt.Frame()

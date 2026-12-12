@@ -53,8 +53,8 @@ func TestMetaLineShows(t *testing.T) {
 		if size == 2400 && !shown {
 			t.Errorf("%d: no meta line where there is the room: %q", size, tt.Texts())
 		}
-		if !tt.HasText("Quota pool") {
-			t.Errorf("%d: no route", size)
+		if tt.HasText("Quota pool") {
+			t.Errorf("%d: the route is on the line, not in its tooltip", size)
 		}
 	}
 }
