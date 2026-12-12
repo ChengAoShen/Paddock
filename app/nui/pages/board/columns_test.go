@@ -81,7 +81,7 @@ func TestColumnsByTask(t *testing.T) {
 	accepted := ""
 	for _, task := range w.Tasks {
 		if !task.Accepted.IsZero() {
-			accepted = task.ID
+			accepted = task.Title
 			if s := client.Summarize(w, task, time.Now()); s.Phase != client.PhaseFinished {
 				t.Fatalf("accepted task in %q", s.Phase)
 			}
@@ -90,9 +90,22 @@ func TestColumnsByTask(t *testing.T) {
 	if accepted == "" {
 		t.Fatal("Accept did not accept a task")
 	}
-	if !hasText(tt, "2 finished today") {
-		t.Fatalf("Finished did not count it: %q", tt.Texts())
+	for _, label := range tt.Texts() {
+		if strings.Contains(label, "finished today") {
+			if label != "2 finished today" && !strings.HasSuffix(label, "2 in all") {
+				t.Fatalf("Finished did not count the two teams: %q", label)
+			}
+			if err := tt.Click(label); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if !hasText(tt, accepted) {
+				t.Fatalf("Finished does not show %q", accepted)
+			}
+			return
+		}
 	}
+	t.Fatal("missing Finished summary")
 }
 
 // Send back opens one line to the lead; what is sent goes on the bus.
