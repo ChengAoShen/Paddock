@@ -17,10 +17,11 @@ func MemberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member
 }
 
 // DefaultMember is a worker of program as its defaults have it; with none
-// installed (or none given) the first installed program.
+// installed (or none given) the program the start page would pick first
+// (the preferred one installed), not the first in the Hub's list order.
 func DefaultMember(w *client.Workspace, program string) client.Member {
 	if programOf(w, program) == nil {
-		program = nth(w, 0)
+		program = picker(w)(0)
 	}
 	return fromDefaults(w, "worker", program)
 }
