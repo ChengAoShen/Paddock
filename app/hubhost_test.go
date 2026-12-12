@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"paddock/internal/hubserve"
@@ -229,4 +230,38 @@ func TestAppHubRealRelay(t *testing.T) {
 	if cur, _, _ := hubHosting.running(); o2.Relay != "" || cur == nil || cur.Relay != "" || cur.RelayOnline() {
 		t.Fatalf("relay turned off: offer %q, hub %+v", o2.Relay, cur)
 	}
+}
+
+func TestDisabledHubHostWaitsForKick(t *testing.T) {
+	appTestHome(t)
+	attempted := make(chan struct{}, 1)
+	oldStart := hubStart
+	hubStart = func(context.Context, hubserve.Options) (*hubserve.Hub, error) {
+		attempted <- struct{}{}
+		return nil, nil
+	}
+	defer func() { hubStart = oldStart }()
+	synctest.Test(t, func(t *testing.T) {
+		h := &hubHost{kick: make(chan struct{}, 1), changed: make(chan struct{})}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go h.run(ctx)
+		synctest.Wait()
+		passes := h.done
+		time.Sleep(2 * hubHostEvery)
+		synctest.Wait()
+		if h.done != passes {
+			t.Fatalf("disabled supervisor ran %d additional passes", h.done-passes)
+		}
+		h.mu.Lock()
+		h.want = true
+		h.mu.Unlock()
+		h.poke()
+		synctest.Wait()
+		select {
+		case <-attempted:
+		default:
+			t.Fatal("kick did not immediately attempt to start hosting")
+		}
+	})
 }

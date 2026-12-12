@@ -2,11 +2,14 @@ package session
 
 import (
 	"context"
-	"github.com/egoist/mygo/ui"
-	"paddock/app/client"
-	"paddock/app/nui"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
 )
 
 type rewindSample struct {
@@ -89,5 +92,60 @@ func TestCheckpointRewindPreview(t *testing.T) {
 		}
 	default:
 		t.Fatal("Restore was not called")
+	}
+}
+
+func TestFreshRewindCompletionKeepsCurrentPage(t *testing.T) {
+	for _, action := range []string{"dismiss", "navigate", "follow"} {
+		t.Run(action, func(t *testing.T) {
+			a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+				return rewindSample{Mock: m, restores: make(chan int, 1)}
+			}, "/session/a-backend", false)
+			updates := make(chan func(), 256)
+			a.Attach(func(f func()) { updates <- f })
+			d := &client.SessionDetail{Agent: client.Agent{ID: "a-backend", Program: "codex"}}
+			p := &nui.Page{App: a, Router: a.Router}
+			dialog := &rewindState{open: true, freshSession: true, checkpoint: 2}
+			pageStateOf(a).rewinds[d.Agent.ID] = dialog
+			tt := ui.NewTester(func(c *ui.Context) { rewindDialog(c, p, d) }, 1000, 800)
+			tt.Frame()
+			if err := tt.Click("Restore"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if !dialog.restoring {
+				t.Fatal("restore callback was not queued")
+			}
+			want := a.Router.Path()
+			switch action {
+			case "dismiss":
+				if err := tt.Click("Cancel"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				if dialog.open {
+					t.Fatal("Cancel left dialog open")
+				}
+			case "navigate":
+				want = "/board"
+				a.Router.Push(want)
+			}
+			timeout := time.After(3 * time.Second)
+			for dialog.restoring {
+				select {
+				case f := <-updates:
+					f()
+				case <-timeout:
+					t.Fatal("restore did not complete")
+				}
+			}
+			if action == "follow" {
+				if got := a.Router.Path(); got == want || !strings.HasPrefix(got, "/session/") {
+					t.Fatalf("fresh session was not opened: %s", got)
+				}
+			} else if got := a.Router.Path(); got != want {
+				t.Fatalf("completed restore navigated to %s, want %s", got, want)
+			}
+		})
 	}
 }

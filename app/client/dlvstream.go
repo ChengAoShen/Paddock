@@ -30,7 +30,9 @@ func (a *Agentd) DeliverableStream(ctx context.Context, id string, version int, 
 	if rng != "" {
 		req.Header.Set("Range", rng)
 	}
-	res, err := httpClient(a.HTTP).Do(req)
+	rpc := httpClient(a.HTTP)
+	stream := &http.Client{Transport: rpc.Transport, CheckRedirect: rpc.CheckRedirect, Jar: rpc.Jar}
+	res, err := stream.Do(req)
 	if err != nil {
 		return nil, err
 	}

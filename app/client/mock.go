@@ -27,8 +27,9 @@ type mockState struct {
 type Mock struct {
 	mu     sync.Mutex
 	st     *mockState
-	undo   *mockUndo // the routing setup before the last import (mock_routing.go)
-	lan    *LANShare // the sample's pool shared on the local network (mock_lanshare.go)
+	undo   *mockUndo  // the routing setup before the last import (mock_routing.go)
+	lan    *LANShare  // the sample's pool shared on the local network (mock_lanshare.go)
+	subsMu sync.Mutex // independent of workspace mutations that notify subscribers
 	subs   map[chan Change]struct{}
 	closed chan struct{}
 	once   sync.Once
@@ -127,6 +128,8 @@ func (m *Mock) Close() error {
 }
 
 func (m *Mock) notify(c Change) {
+	m.subsMu.Lock()
+	defer m.subsMu.Unlock()
 	for s := range m.subs {
 		select {
 		case s <- c:
@@ -137,17 +140,18 @@ func (m *Mock) notify(c Change) {
 
 func (m *Mock) Changes(ctx context.Context) <-chan Change {
 	ch := make(chan Change, 32)
-	m.mu.Lock()
+	m.subsMu.Lock()
 	m.subs[ch] = struct{}{}
-	m.mu.Unlock()
+	m.subsMu.Unlock()
 	go func() {
 		select {
 		case <-ctx.Done():
 		case <-m.closed:
 		}
-		m.mu.Lock()
+		m.subsMu.Lock()
 		delete(m.subs, ch)
-		m.mu.Unlock()
+		close(ch)
+		m.subsMu.Unlock()
 	}()
 	return ch
 }

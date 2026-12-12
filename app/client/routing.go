@@ -322,8 +322,8 @@ func mockAutomatic(id string) (Group, bool) {
 
 func (m *Mock) PutGroup(ctx context.Context, g Group, create bool) error {
 	m.mu.Lock()
-	defer m.notify(Change{Kind: "workspace"})
 	defer m.mu.Unlock()
+	defer m.notify(Change{Kind: "workspace"})
 	gs := m.st.ws.Groups
 	i := slices.IndexFunc(gs, func(x Group) bool { return x.ID == g.ID })
 	if create && (i >= 0 || IsAutomaticGroup("group/"+g.ID)) {
@@ -379,7 +379,7 @@ func (m *Mock) DeleteGroup(ctx context.Context, id string, force bool) error {
 		m.st.ws.Groups = slices.Delete(gs, i, i+1)
 		m.st.ws.Models = modelList(mockModelIDs, m.st.ws.Groups)
 	}
-	go m.notify(Change{Kind: "workspace"})
+	m.notify(Change{Kind: "workspace"})
 	return nil
 }
 
@@ -575,7 +575,7 @@ func (m *Mock) ImportRouting(ctx context.Context, file []byte, mapping map[strin
 	}
 	m.st.ws.Models = modelList(mockModelIDs, m.st.ws.Groups)
 	pv.Applied = true
-	go m.notify(Change{Kind: "workspace"})
+	m.notify(Change{Kind: "workspace"})
 	return pv, nil
 }
 
@@ -594,7 +594,7 @@ func (m *Mock) UndoImport(ctx context.Context) error {
 	m.st.ws.Groups, m.st.ws.Failover = m.undo.groups, m.undo.failover
 	m.st.ws.Models = modelList(mockModelIDs, m.st.ws.Groups)
 	m.undo = nil
-	go m.notify(Change{Kind: "workspace"})
+	m.notify(Change{Kind: "workspace"})
 	return nil
 }
 

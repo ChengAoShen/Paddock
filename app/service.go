@@ -24,6 +24,7 @@ type Paddock struct {
 	mu     sync.Mutex
 	src    client.Source
 	cancel context.CancelFunc
+	gen    uint64
 	// onChange is called (off the main thread) after every change, for
 	// the native shell to redraw its sidebar and badges.
 	onChange func()
@@ -94,44 +95,67 @@ func (p *Paddock) use(kind string) {
 		setHubHosting(kind == "live")
 		forwardsFollowSource(kind)
 	}
+	ctx, gen := p.switchSource(src)
+	go p.watchSource(ctx, src, gen)
+	p.refresh(ctx, src, gen)
+	thisNodeFollowSource(kind)
+}
+
+func (p *Paddock) switchSource(src client.Source) (context.Context, uint64) {
 	ctx, cancel := context.WithCancel(context.Background())
 	p.mu.Lock()
 	old, oldCancel := p.src, p.cancel
+	p.gen++
+	gen := p.gen
 	p.src, p.cancel, p.cache = src, cancel, nil
-	p.mu.Unlock()
 	if oldCancel != nil {
 		oldCancel()
 	}
+	p.mu.Unlock()
 	if old != nil {
 		_ = old.Close()
 		nativeNotify(nui.Event{Kind: nui.EventSource})
 	}
-	go func() {
-		for ch := range src.Changes(ctx) {
+	return ctx, gen
+}
+
+func (p *Paddock) watchSource(ctx context.Context, src client.Source, gen uint64) {
+	changes := src.Changes(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ch, ok := <-changes:
+			if !ok || ctx.Err() != nil {
+				return
+			}
 			switch ch.Kind {
 			case "session":
 				nativeNotify(nui.Event{Kind: nui.EventSession, SessionID: ch.SessionID})
 			default:
-				p.refresh(ctx)
+				p.refresh(ctx, src, gen)
 			}
 		}
-	}()
-	p.refresh(ctx)
-	thisNodeFollowSource(kind)
+	}
 }
 
 // refresh reloads the workspace for the shell and tells the native UI.
-func (p *Paddock) refresh(ctx context.Context) {
-	src := p.source()
-	if src == nil { // no source chosen yet (tests)
+func (p *Paddock) refresh(ctx context.Context, src client.Source, gen uint64) {
+	if src == nil || ctx.Err() != nil {
 		return
 	}
 	w, err := src.Workspace(ctx)
-	if err == nil {
-		p.mu.Lock()
-		prev := p.cache
-		p.cache = w
+	p.mu.Lock()
+	if p.gen != gen {
 		p.mu.Unlock()
+		return
+	}
+	prev := p.cache
+	if err == nil {
+		p.cache = w
+	}
+	p.mu.Unlock()
+	if err == nil {
 		notifyWorkspace(prev, w)
 		nativeNotify(nui.Event{Kind: nui.EventWorkspace})
 	}
@@ -143,10 +167,13 @@ func (p *Paddock) refresh(ctx context.Context) {
 // refreshSoon re-reads the workspace off the caller's goroutine (after a
 // Hub notification, a device change).
 func (p *Paddock) refreshSoon() {
+	p.mu.Lock()
+	src, gen := p.src, p.gen
+	p.mu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		p.refresh(ctx)
+		p.refresh(ctx, src, gen)
 	}()
 }
 

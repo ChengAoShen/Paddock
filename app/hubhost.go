@@ -34,7 +34,7 @@ type hubHost struct {
 	applied hubserve.Settings // what cur runs with
 	busy    *hubserve.BusyError
 	lastErr error
-	loop    bool
+	cancel  context.CancelFunc
 	kick    chan struct{}
 	changed chan struct{} // closed and replaced after each pass
 	started int           // passes started
@@ -55,9 +55,10 @@ func setHubHosting(on bool) {
 	h := hubHosting
 	h.mu.Lock()
 	h.want = on
-	if on && !h.loop {
-		h.loop = true
-		go h.run()
+	if on && h.cancel == nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		h.cancel = cancel
+		go h.run(ctx)
 	}
 	h.mu.Unlock()
 	h.poke()
@@ -85,6 +86,10 @@ func stopHubHosting() {
 	h := hubHosting
 	h.mu.Lock()
 	h.want = false
+	if h.cancel != nil {
+		h.cancel()
+		h.cancel = nil
+	}
 	h.mu.Unlock()
 	h.passMu.Lock() // a pass under way finishes first
 	defer h.passMu.Unlock()
@@ -102,22 +107,32 @@ func stopHubHosting() {
 	}
 }
 
-func (h *hubHost) run() {
-	t := time.NewTicker(hubHostEvery)
-	defer t.Stop()
-	for {
-		h.pass()
+func (h *hubHost) run(ctx context.Context) {
+	for ctx.Err() == nil {
+		h.pass(ctx)
+		h.mu.Lock()
+		active := h.want || h.cur != nil
+		h.mu.Unlock()
+		var tick <-chan time.Time
+		if active {
+			tick = time.After(hubHostEvery)
+		}
 		select {
+		case <-ctx.Done():
+			return
 		case <-h.kick:
-		case <-t.C:
+		case <-tick:
 		}
 	}
 }
 
 // pass brings the Hub in line with what is wanted and configured.
-func (h *hubHost) pass() {
+func (h *hubHost) pass(ctx context.Context) {
 	h.passMu.Lock()
 	defer h.passMu.Unlock()
+	if ctx.Err() != nil {
+		return
+	}
 	h.mu.Lock()
 	h.started++
 	gen := h.started
@@ -130,6 +145,12 @@ func (h *hubHost) pass() {
 		h.changed = make(chan struct{})
 		h.mu.Unlock()
 	}()
+	if !want && cur == nil {
+		h.mu.Lock()
+		h.busy, h.lastErr = nil, nil
+		h.mu.Unlock()
+		return
+	}
 	home := config.Home()
 	if cur != nil {
 		select {
@@ -206,7 +227,7 @@ func (h *hubHost) running() (*hubserve.Hub, *hubserve.BusyError, error) {
 // setting changed, finds the Hub as configured.
 func (h *hubHost) ready(d time.Duration) (*hubserve.Hub, *hubserve.BusyError, error) {
 	h.mu.Lock()
-	target, loop := h.started+1, h.loop
+	target, loop := h.started+1, h.cancel != nil
 	h.mu.Unlock()
 	if loop {
 		h.poke()

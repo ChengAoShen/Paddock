@@ -126,10 +126,13 @@ func rewindDialog(c *ui.Context, p *nui.Page, d *client.SessionDetail) {
 			}, func(err error) {
 				dialog.restoring = false
 				if err == nil {
+					follow := dialog.open && pageStateOf(p.App).rewinds[id] == dialog && p.App.Router.Path() == "/session/"+id
 					dialog.open = false
 					if nextID != "" {
 						p.App.Toast(nui.T("Restored and started a fresh session"))
-						p.Go("/session/" + nextID)
+						if follow {
+							p.Go("/session/" + nextID)
+						}
 						return
 					}
 					p.App.Reload("session:" + id)

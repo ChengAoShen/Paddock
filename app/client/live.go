@@ -297,11 +297,7 @@ func (l *Live) poll() {
 			t.Reset(wait)
 			continue
 		}
-		up := w.Updated
-		w.Updated = time.Time{}
-		b, _ := json.Marshal(w)
-		w.Updated = up // w is kept for the session pages (recentWorkspace)
-		h := sha256.Sum256(b)
+		h := workspaceWatchHash(w)
 		l.mu.Lock()
 		changed := h != l.lastHash
 		l.lastHash = h
@@ -324,6 +320,13 @@ func (l *Live) poll() {
 		}
 		t.Reset(wait)
 	}
+}
+
+func workspaceWatchHash(w *Workspace) [sha256.Size]byte {
+	snapshot := *w
+	snapshot.Updated = time.Time{}
+	b, _ := json.Marshal(&snapshot)
+	return sha256.Sum256(b)
 }
 
 // recentWorkspace is the last workspace read, if it is younger than
@@ -667,7 +670,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		}
 	} else {
 		w.Devices = []Device{{ID: "this", Name: l.machine(), Kind: "hub", OS: runtime.GOOS, Online: w.Hub.Agentd,
-			Agentd: ifThen(w.Hub.Agentd, "running", ""), Agents: running, Address: "127.0.0.1", This: l.kind != "hub", LastSeen: time.Now().UTC()}}
+			Agentd: ifThen(w.Hub.Agentd, "running", ""), Agents: running, Address: "127.0.0.1", This: l.kind != "hub"}}
 	}
 	w.SignIns = l.machineSignIns(nodes)
 	if l.paired != nil {

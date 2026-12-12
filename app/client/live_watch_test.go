@@ -1,6 +1,8 @@
 package client
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 )
@@ -33,5 +35,26 @@ func TestWatchLimitsFollowRouteAndForeground(t *testing.T) {
 	case <-wake:
 	case <-time.After(time.Second):
 		t.Fatal("coming back did not wake the watchers")
+	}
+}
+
+func TestWatchHashStableForSingleNodeFallback(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	l := NewLive(LiveOptions{Agentd: server.URL, Gateway: server.URL, HTTP: server.Client(), Kind: "hub"})
+	defer l.Close()
+	first, err := l.Workspace(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := l.Workspace(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Devices) != 1 || first.Devices[0].ID != "this" {
+		t.Fatalf("expected one fallback device, got %+v", first.Devices)
+	}
+	if workspaceWatchHash(first) != workspaceWatchHash(second) {
+		t.Fatal("unchanged single-node workspace changed the watch hash")
 	}
 }

@@ -306,7 +306,7 @@ func (m *Mock) CreateEvent(ctx context.Context, ev Event) (*Event, error) {
 	ev.Created = time.Now().UTC()
 	ev.Updated = ev.Created
 	m.events = append(m.events, ev)
-	go m.notify(Change{Kind: "workspace"})
+	m.notify(Change{Kind: "workspace"})
 	return &ev, nil
 }
 
@@ -351,7 +351,7 @@ func (m *Mock) UpdateEvent(ctx context.Context, id string, patch map[string]any)
 		}
 		m.events[i].Updated = time.Now().UTC()
 		out := m.events[i]
-		go m.notify(Change{Kind: "workspace"})
+		m.notify(Change{Kind: "workspace"})
 		return &out, nil
 	}
 	return nil, fmt.Errorf("event %s not found", id)
@@ -363,7 +363,7 @@ func (m *Mock) DeleteEvent(ctx context.Context, id string) error {
 	for i := range m.events {
 		if m.events[i].ID == id {
 			m.events = append(m.events[:i], m.events[i+1:]...)
-			go m.notify(Change{Kind: "workspace"})
+			m.notify(Change{Kind: "workspace"})
 			return nil
 		}
 	}
@@ -377,7 +377,7 @@ func (m *Mock) SetDeliverableEvent(ctx context.Context, deliverableID, eventID s
 		m.dlvEvents = map[string]string{}
 	}
 	m.dlvEvents[deliverableID] = eventID
-	go m.notify(Change{Kind: "workspace"})
+	m.notify(Change{Kind: "workspace"})
 	return nil
 }
 

@@ -26,8 +26,10 @@ const framePause = 320 * time.Millisecond
 
 // viewer is a tab open in the viewer.
 type viewer struct {
-	tab tab
-	hb  client.HubBrowser
+	tab    tab
+	hb     client.HubBrowser
+	ctx    context.Context
+	cancel context.CancelFunc
 
 	// Of the UI thread.
 	img    ui.ImageSource
@@ -36,8 +38,7 @@ type viewer struct {
 	err    string
 	frames int // pictures shown so far
 
-	seen   atomic.Int64 // when the viewer was last built (UnixNano): it stops asking once it is not
-	closed atomic.Bool
+	seen atomic.Int64 // when the viewer was last built (UnixNano): it stops asking once it is not
 
 	mu      sync.Mutex
 	pending []client.BrowserInput
@@ -45,26 +46,35 @@ type viewer struct {
 }
 
 func openViewer(p *nui.Page, ps *state, hb client.HubBrowser, t tab) {
-	v := &viewer{tab: t, hb: hb}
+	ctx, cancel := context.WithCancel(context.Background())
+	v := &viewer{tab: t, hb: hb, ctx: ctx, cancel: cancel}
 	v.seen.Store(time.Now().UnixNano())
 	ps.view = v
 	go v.watch(p.App)
 }
 
-func (v *viewer) close() { v.closed.Store(true) }
+func (v *viewer) close() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.cancel()
+	v.pending = nil
+}
 
 // watch asks for the tab's picture until the viewer closes or stops
 // being shown (the person went to another page).
 func (v *viewer) watch(a *nui.App) {
 	tag := ""
-	for !v.closed.Load() {
+	for v.ctx.Err() == nil {
 		if time.Since(time.Unix(0, v.seen.Load())) > 3*time.Second {
 			v.close()
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(v.ctx, 15*time.Second)
 		f, err := v.hb.BrowserFrame(ctx, v.tab.id, tag)
 		cancel()
+		if v.ctx.Err() != nil {
+			return
+		}
 		var img ui.ImageSource
 		if err == nil && f.JPEG != nil {
 			img, _, err = nui.DecodePicture(f.JPEG, 0)
@@ -72,6 +82,9 @@ func (v *viewer) watch(a *nui.App) {
 		// A frame is built for every answer, the unchanged ones too: that
 		// is what tells a viewer still shown from one left behind.
 		a.Update(func() {
+			if v.ctx.Err() != nil {
+				return
+			}
 			if err != nil {
 				v.err = nui.ErrText(err)
 				return
@@ -88,7 +101,11 @@ func (v *viewer) watch(a *nui.App) {
 		if err == nil {
 			tag = f.Tag
 		}
-		time.Sleep(framePause)
+		select {
+		case <-v.ctx.Done():
+			return
+		case <-time.After(framePause):
+		}
 	}
 }
 
@@ -96,6 +113,10 @@ func (v *viewer) watch(a *nui.App) {
 // a time; the wheel's steps waiting to go are sent as one.
 func (v *viewer) send(e client.BrowserInput) {
 	v.mu.Lock()
+	if v.ctx.Err() != nil {
+		v.mu.Unlock()
+		return
+	}
 	if n := len(v.pending); e.Type == "wheel" && n > 0 && v.pending[n-1].Type == "wheel" {
 		v.pending[n-1].DX += e.DX
 		v.pending[n-1].DY += e.DY
@@ -120,7 +141,7 @@ func (v *viewer) send(e client.BrowserInput) {
 				return
 			}
 			v.mu.Unlock()
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			ctx, cancel := context.WithTimeout(v.ctx, 20*time.Second)
 			_ = v.hb.BrowserInput(ctx, v.tab.id, batch) // a tab that is gone shows in the next picture's error
 			cancel()
 		}
@@ -215,11 +236,10 @@ func viewerView(c *ui.Context, p *nui.Page, ps *state, hb client.HubBrowser, wid
 	k := nui.Tok(c)
 	v := ps.view
 	v.seen.Store(time.Now().UnixNano())
-	if v.closed.Load() {
-		// Shown again after a while away (another page, a hidden window):
-		// its watcher stopped by itself and starts again.
-		v.closed.Store(false)
-		go v.watch(p.App)
+	if v.ctx.Err() != nil {
+		// Give the resumed viewer its own request context and input queue.
+		openViewer(p, ps, hb, v.tab)
+		v = ps.view
 	}
 	hub := ""
 	if w := p.Workspace(); w != nil {
