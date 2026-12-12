@@ -93,19 +93,32 @@ func composerWork(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				ui.Text(c, text).FontSize(nui.FSXs).TextColor(col).SingleLine().Shrink(1).MinWidth(0)
 			}
 		})
-		// With a draft the round button is Send: Stop is a small one here.
-		if !st.comp.empty() {
-			b := nui.IconBtn(c, "stop", nui.T("Stop"), 13).Shrink(0)
-			if p.Phone {
-				b.MarginRight(4)
-			} else {
-				b.Tooltip(nui.T("Stop") + " (Esc)")
-			}
-			if b.Clicked() {
-				control(p, d.Agent.ID, "cancel")
-			}
+		if p.Phone {
+			smallStop(c, p, st, d)
 		}
 	})
+	if !p.Phone {
+		// Beside the line, not in it: the line shrinks to nothing, Stop
+		// keeps its width (in the line it lay over Queue).
+		smallStop(c, p, st, d)
+	}
+}
+
+// smallStop is Stop while a draft waits: the round button is Send (Queue)
+// then, and Stop a small one before it.
+func smallStop(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
+	if st.comp.empty() {
+		return
+	}
+	b := nui.IconBtn(c, "stop", nui.T("Stop"), 13).Shrink(0)
+	if p.Phone {
+		b.MarginRight(4)
+	} else {
+		b.Tooltip(nui.T("Stop") + " (Esc)")
+	}
+	if b.Clicked() {
+		control(p, d.Agent.ID, "cancel")
+	}
 }
 
 // stopBtn is the composer's round Stop while the agent works and nothing

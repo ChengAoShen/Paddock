@@ -21,7 +21,7 @@ func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	if !ok || len(levels) == 0 {
 		return
 	}
-	if p.Phone && pageStateOf(p.App).pillFold >= 1 {
+	if pageStateOf(p.App).pillFold >= 1 {
 		return // in the "…" menu (optionsPill)
 	}
 	// The level in force: what the agent reports, else what the session
@@ -102,7 +102,7 @@ func effortMenu(p *nui.Page, d *client.SessionDetail) (func(m *ui.Menu), string,
 func optionsPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	opts := client.OtherOptions(d.Options)
 	var folded []func(m *ui.Menu)
-	if p.Phone && pageStateOf(p.App).pillFold >= 2 {
+	if pageStateOf(p.App).pillFold >= 2 {
 		a := withPending(p.App, d.Agent)
 		_, label, _ := modeLook(a)
 		build := modeMenu(p, a)
@@ -110,7 +110,7 @@ func optionsPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) 
 			m.Submenu(nui.T("Permission mode"), build).Trailing(label)
 		})
 	}
-	if p.Phone && pageStateOf(p.App).pillFold >= 1 {
+	if pageStateOf(p.App).pillFold >= 1 {
 		if build, label, ok := effortMenu(p, d); ok {
 			folded = append(folded, func(m *ui.Menu) {
 				m.Submenu(nui.T("Reasoning effort"), build).Trailing(label)
