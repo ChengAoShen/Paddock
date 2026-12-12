@@ -121,12 +121,12 @@ func pillAt(a *nui.App, b ui.Element, id, name string) {
 // pillsFor is the pill level that fits the composer's row in width (its
 // inside; 0 or less is not laid out yet): the least whose texts all show.
 // A phone's is 3: the program's logo, the mode's and effort's icons.
-func pillsFor(c *ui.Context, p *nui.Page, d *client.SessionDetail, width float32, stopped bool) int {
+func pillsFor(c *ui.Context, p *nui.Page, d *client.SessionDetail, width float32, stopped, working, draft bool) (level, fold int) {
 	if p.Phone {
-		return 3
+		return 3, 0
 	}
 	if width <= 0 {
-		return 0
+		return 0, 0
 	}
 	tw := func(s string) float32 {
 		x, _ := c.MeasureText(0, ui.Span{Text: s, Size: nui.FSSm})
@@ -141,8 +141,21 @@ func pillsFor(c *ui.Context, p *nui.Page, d *client.SessionDetail, width float32
 	// clip (30, 6 under), Send (32), the spacer, the gaps between (8); the
 	// options (28), Resume.
 	rest := float32(24 + 32 + 8*4)
-	if len(client.OtherOptions(d.Options)) > 0 {
+	others := len(client.OtherOptions(d.Options)) > 0
+	if others {
 		rest += 28 + 8
+	}
+	if working || bgRuns(d) {
+		rest += 6 + 8 // the working line's pulsing dot (its words give way)
+	}
+	if working && draft {
+		// Stop (27, 6 before it) beside the dot, and Queue or Steer with
+		// its chevron (26, a hairline) instead of the round Send.
+		label := nui.T("Queue")
+		if workingDelivery(p, d, false) == client.DeliverSteer {
+			label = nui.T("Steer")
+		}
+		rest += 6 + 27 + tw(label) + 22 + 1 + 26 - 32
 	}
 	if stopped && a.HandedTo != "" {
 		rest += tw(nui.HandedOffText(a.HandedToName)) + 24 + 8
@@ -170,10 +183,27 @@ func pillsFor(c *ui.Context, p *nui.Page, d *client.SessionDetail, width float32
 			}
 		}
 		if need+2 <= width { // and a little to spare
-			return level
+			return level, 0
 		}
 	}
-	return 4
+	// The icons alone do not fit either: the effort, then the mode, go
+	// into the "…" menu (optionsPill), as on a phone (phoneFold).
+	for fold = 0; fold < 2; fold++ {
+		need := rest + 6 + 47 + 46 // the program's logo and the model's, bare
+		if fold < 2 {
+			need += 8 + 53
+		}
+		if hasEffort && fold < 1 {
+			need += 8 + 53
+		}
+		if !others && (fold >= 2 || fold >= 1 && hasEffort) {
+			need += 28 + 8
+		}
+		if need+2 <= width {
+			return 4, fold
+		}
+	}
+	return 4, 2
 }
 
 // effortText is the effort pill's label (effortPill), and whether it
@@ -258,7 +288,7 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 	if iconOnly && cur != "bypass" {
 		tip += " · " + label
 	}
-	if p.Phone && pageStateOf(p.App).pillFold >= 2 {
+	if pageStateOf(p.App).pillFold >= 2 {
 		return // in the "…" menu (optionsPill)
 	}
 	b := pill(p.App, c, label, cur == "bypass").Disabled(!may).Tooltip(tip)

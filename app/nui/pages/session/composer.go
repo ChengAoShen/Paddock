@@ -250,7 +250,7 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		}
 		pageStateOf(p.App).composerTop = box.Bounds().Y // last frame's: the pills' menus open above it
 		// A narrow composer's pills are their icons (last frame's width).
-		pageStateOf(p.App).pillLevel = pillsFor(c, p, d, box.LayoutBounds().W-30, stopped) // in its padding and rim
+		pageStateOf(p.App).pillLevel, pageStateOf(p.App).pillFold = pillsFor(c, p, d, box.LayoutBounds().W-30, stopped, working, !cp.empty()) // in its padding and rim
 		pageStateOf(p.App).pillNarrow = pageStateOf(p.App).pillLevel >= 3
 		box.Children(func() {
 			nui.AttachmentsView(c, &cp.ats)

@@ -10,7 +10,7 @@ import (
 // When the effort pill shows only its icon, its tooltip names the level.
 func TestEffortTipNamesLevel(t *testing.T) {
 	narrowSeen := false
-	for _, w := range []int{1440, 770, 660, 590, 440} {
+	for _, w := range []int{1440, 770, 660, 590, 540, 500, 440} {
 		a, _ := newAppOn(t, idle, "/session/a-lead", false)
 		tt := ui.NewTester(a.View, w, 900)
 		frames(tt, 3)
