@@ -50,6 +50,9 @@ const (
 	// compactFloor is the smallest zoom the overview's compact graph
 	// fits at (midBelow: the cards keep their names and state).
 	compactFloor = midBelow
+	// compactHeadRoom is the band over a region kept for its head (heads.go
+	// places it at the region's top + 40), which the compact copy skips.
+	compactHeadRoom = 32
 	// lodFade is how long a card's content takes to show at a new level.
 	lodFade = 160 * time.Millisecond
 )

@@ -247,8 +247,10 @@ func (g *gview) build() {
 				g.treeHead(gr)
 			}
 		}
+		// The compact copy shows no region heads: the widget around it
+		// names the project above it, not over its cards.
 		for _, gr := range cu.Groups {
-			if gr.Level == "region" {
+			if gr.Level == "region" && !s.compact {
 				g.regionHead(gr)
 			}
 		}

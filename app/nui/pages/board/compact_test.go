@@ -44,8 +44,10 @@ func TestCompactModesStandAlone(t *testing.T) {
 					t.Errorf("compact columns carry actions: %q", tt.Texts())
 				}
 			case "graph":
-				if !hasText(tt, "Coordinator") || !hasText(tt, "Paddock") {
-					t.Errorf("compact graph shows no team: %q", tt.Texts())
+				// The cards, and no project head over them (the widget
+				// names the project above the graph).
+				if !hasText(tt, "Coordinator") || hasText(tt, "Paddock") {
+					t.Errorf("compact graph: no team, or a project head over it: %q", tt.Texts())
 				}
 			case "timeline":
 				if !hasText(tt, nui.T("Last {0} hours", 3)) || hasText(tt, "Fit") {
@@ -75,5 +77,37 @@ func TestCompactGraphReadable(t *testing.T) {
 	r, ok := tt.Find("Coordinator")
 	if !ok || r.H < 40 { // 23 high when the whole workspace was squeezed in
 		t.Fatalf("the cards are unreadable: %v %q", r, tt.Texts())
+	}
+}
+
+// One project's graph in a widget as wide as a third of 1440 fits its
+// width: no card runs past the box's right edge, and the graph uses the
+// width (fitted to the height it left a band empty on the right).
+func TestCompactGraphFitsWidth(t *testing.T) {
+	a, _, _ := boardAppAt(t, "en", "/settings", 1440)
+	w := a.Workspace()
+	p := &nui.Page{App: a, Router: a.Router}
+	project := ""
+	for _, pr := range w.Projects {
+		if pr.Name == "Paddock" {
+			project = pr.ID
+		}
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Size(440, 420).Children(func() { CompactGraph(c, p, w, project) })
+	}, 440, 420)
+	for range 6 {
+		tt.Frame()
+	}
+	right := float32(0)
+	for _, name := range []string{"Coordinator", "Sign-in page", "Backend"} {
+		r, ok := tt.Find(name)
+		if !ok || r.H < 40 || r.X+r.W > 440 {
+			t.Errorf("%s at %v: cut off by the right edge or unreadable", name, r)
+		}
+		right = max(right, r.X+r.W)
+	}
+	if right < 440*.84 { // 365 when fitted to the height
+		t.Errorf("the graph ends at %.0f of 440: not fitted to the width", right)
 	}
 }
