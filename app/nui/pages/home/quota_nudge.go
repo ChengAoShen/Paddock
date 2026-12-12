@@ -46,7 +46,7 @@ func quotaNudge(c *ui.Context, p *nui.Page, accounts []client.Account) {
 				*dismissed = true
 			}
 		})
-		ui.Row(c).Gap(6).Children(func() {
+		ui.Row(c).Wrap().Gap(6).Children(func() {
 			link(c, nui.T("Open schedule"), "/schedule", p)
 			link(c, nui.T("New task"), "/new", p)
 		})

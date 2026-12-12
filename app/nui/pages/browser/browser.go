@@ -495,7 +495,7 @@ func extensionCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, 
 	nui.Card(c).Padding(14, 16).Margin(12, 0, 0, 0).Gap(8).Children(func() {
 		ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
 					nui.Icon(c, "globe", 16).TextColor(k.Text2)
 					ui.Text(c, nui.T("Chrome extension (Paddock tab group)")).FontWeight(600).TextColor(k.Text)
 					ui.Row(c).Gap(5).Shrink(0).Children(func() {
@@ -513,7 +513,7 @@ func extensionCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, 
 				ui.Text(c, nui.T("1. Turn on Developer mode in chrome://extensions  2. Click Load unpacked and pick the opened folder.")).
 					FontSize(nui.FSXs).TextColor(k.Text3).Wrap()
 			})
-			ui.Row(c).Gap(8).AlignSelf(ui.Center).Children(func() {
+			ui.Row(c).Wrap().Gap(8).AlignSelf(ui.Center).Children(func() {
 				if st.extDir != "" {
 					if nui.Btn(c, nui.T("Copy extension folder"), "content_copy", nui.BtnDefault, nui.BtnSm).Clicked() {
 						c.Services().WriteClipboard(st.extDir)
