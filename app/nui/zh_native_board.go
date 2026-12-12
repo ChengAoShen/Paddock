@@ -666,6 +666,16 @@ func init() {
 		"No such page":                 "没有这个页面",
 		"{0} is not on this device":    "{0} 不在这台设备上",
 		"No such file: {0}":            "没有这个文件：{0}",
+		// General Bot confirmation card
+		"Scheduled event":         "日程事件",
+		"Confirm before creating": "创建前请确认",
+		"Confirm & create":        "确认创建",
+		"Send to Bot instead":     "改为发给总管 Bot",
+		"Event created":           "日程事件已创建",
+		"Automatic rule created":  "自动规则已创建",
+		"Every day":               "每天",
+		"Weekdays":                "工作日",
+		"When":                    "时间",
 	} {
 		zhNative[en] = zh
 	}

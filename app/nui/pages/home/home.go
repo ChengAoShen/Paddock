@@ -24,6 +24,7 @@ type state struct {
 	sending   bool
 	customize bool
 	memory    *memoryEditor
+	proposal  *botProposal
 }
 
 func view(c *ui.Context, p *nui.Page) {
@@ -95,27 +96,42 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 			if st.sending || (!input.Submitted() && !button.Clicked()) {
 				return
 			}
+			message := strings.TrimSpace(st.message)
+			if message == "" {
+				if session == "" {
+					p.Go(route)
+				}
+				return
+			}
+			if _, hasWS := p.App.Backend().Source().(client.WorkspaceAPI); hasWS && nui.Can(w, "full") {
+				if prop := parseBotProposal(message, time.Now()); prop != nil {
+					prop.projectID = defaultProposalProject(w, message, prop.kind == proposalRule)
+					st.proposal = prop
+					return
+				}
+			}
 			if session == "" {
 				p.Go(route)
 				return
 			}
-			message := strings.TrimSpace(st.message)
-			if message == "" {
-				return
-			}
-			st.sending = true
-			p.App.DoErr(func(ctx context.Context, src client.Source) error {
-				return src.Prompt(ctx, session, client.PromptInput{Text: message})
-			}, func(err error) {
-				st.sending = false
-				if err == nil {
-					if strings.TrimSpace(st.message) == message {
-						st.message = ""
-					}
-					p.Go(route)
-				}
-			})
+			sendToBot(p, st, session, route, message)
 		})
+		proposalCard(c, p, w, st, session, route)
+	})
+}
+
+func sendToBot(p *nui.Page, st *state, session, route, message string) {
+	st.sending = true
+	p.App.DoErr(func(ctx context.Context, src client.Source) error {
+		return src.Prompt(ctx, session, client.PromptInput{Text: message})
+	}, func(err error) {
+		st.sending = false
+		if err == nil {
+			if strings.TrimSpace(st.message) == message {
+				st.message = ""
+			}
+			p.Go(route)
+		}
 	})
 }
 

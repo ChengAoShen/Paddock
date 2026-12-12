@@ -11,9 +11,9 @@
 
 ---
 
-## 当前周期：5 大模块（面向 `v0.0.17`）
+## 当前周期：5 大模块（面向 `v0.0.17` — 已全部实现并验证，待发版确认）
 
-### 模块 1：Chrome 日常浏览器 MV3 扩展 + `Paddock` 标签组 + CDP 透明桥接（优先）
+### 模块 1：Chrome 日常浏览器 MV3 扩展 + `Paddock` 标签组 + CDP 透明桥接（已完成）
 - **目标**：免重新登录、复用日常 Chrome 的 Cookies 与登录态，同时把 AI 控制的标签页严格隔离在专属彩色 Tab Group 里。
 - **硬红线与不变量**：
   - **严格标签组隔离**：扩展使用 `tabGroups` API 创建并维护蓝色 `Paddock` 标签组；Agent **只能列举、查看和操作 `Paddock` 标签组内的标签页**，组外用户隐私标签页对 Agent 完全不可见、不可操作。
@@ -22,24 +22,24 @@
   - **急停与可视化**：受控页注入 Shadow DOM 蓝色边框 + 点击波纹 + 页内「停止」按钮；点击页内 / 扩展弹窗 / Paddock App 任一「停止」，立刻 `chrome.debugger.detach` 组内所有标签页并将标签组切为灰色 `Paddock (Stopped)`，后续 MCP 工具调用全部被拦截直到恢复。
   - **全 Agent 零改动兼容**：`internal/browser/extbridge.go` 将扩展的 `chrome.debugger` 通道透明封装为标准回环 CDP 端点（`/json/version`、`/json/list`、`/devtools/page/<tabId>`），Claude Code / Codex / Antigravity / OpenCode 通过既有 Playwright MCP 直接驱动；浏览器页支持在「日常 Chrome（扩展接管）」与「专用独立 Chrome」之间一键切换，并提供一键释放扩展目录 + 拉起 Chrome 安装引导。
 
-### 模块 2：上下文占用与 Prompt Cache 命中分析
+### 模块 2：上下文占用与 Prompt Cache 命中分析（已完成）
 - **目标**：与 `v0.0.16` 的强粘性护缓存形成可观测闭环，一眼看出缓存命中率、省了多少 Token，以及上下文里到底是什么（对话正文 / 工具调用与输出 / 思考与附件）撑满了窗口。
-- **落点**：`internal/agentd` + `app/client` + `app/nui/pages/session/`（会话侧栏紧凑分析卡片，零额外网络轮询，随会话详情与网关用量实时聚合）。
+- **落点**：`app/client/context_stats.go` + `app/nui/pages/session/context_card.go`（会话 Changes 侧栏可折叠分析卡片，零额外网络轮询，展开时按需计算，工具占比超过 50% 时温和提示可压缩上下文）。
 
-### 模块 3：快过期闲置额度主动提醒（前端闭环）
-- **目标**：把 `v0.0.16` 后端已有的 `PoolSummary` / `IdleExpiring` 信号接到前端，避免订阅额度悄悄清零浪费。
-- **落点**：`app/client`（`Workspace.IdleExpiring` 或 `PoolSummary` 聚合）+ `app/nui/pages/home/`（总览温和提示条）+ `app/nui/pages/routing/`（额度页顶部提示），提供一键跳 `/schedule` 提前开工或 `/new` 建任务，可单次忽略、不弹窗轰炸。
+### 模块 3：快过期闲置额度主动提醒（已完成）
+- **目标**：把 `v0.0.16` 后端已有的 `IdleExpiring` 信号接到前端，避免订阅额度悄悄清零浪费。
+- **落点**：`app/nui/pages/home/quota_nudge.go`（严格以网关 `IdleExpiring` 为单一真相源，在 `/home` 顶部展示温和提示条，提供一键跳 `/schedule` 或 `/new`，支持本次会话关闭不轰炸）。
 
-### 模块 4：配置一键导入（CC Switch / Claude Code / Codex）
+### 模块 4：配置一键导入（CC Switch / Claude Code / Codex）（已完成）
 - **目标**：降低新用户与老用户的配置迁移成本。
-- **硬红线**：严格只读扫描本机已有配置（CC Switch、`~/.claude/settings.json`、`~/.codex/config.toml` 等），**绝不修改或删除原工具文件**；先生成差异预览（新增 / 已有跳过 / 冲突提示），用户勾选确认后才写入 Paddock 网关配置。
-- **落点**：`internal/gateway/import_external.go` + `app/client` + `app/nui/pages/routing/`（「从其他工具导入」弹窗）。
+- **硬红线**：严格只读扫描本机已有配置（CC Switch、`~/.claude/settings.json`、`~/.codex/config.toml` 与 `auth.json`），**绝不修改或删除原工具文件**；预览接口绝不返回明文 Key 且过滤本机回环地址；用户勾选确认后原子写入 Paddock 网关配置。
+- **落点**：`internal/gateway/import_external.go` + `app/client/import_external.go` + `app/nui/pages/routing/import_external.go`（「从其他工具导入…」弹窗）。
 
-### 模块 5：高频工作流闭环收口
-1. **综合 Bot 结构化确认卡片**：在总览与综合 Bot 对话里识别结构化日程/规则提案，弹出确认卡片（标题、时间、项目、动作一目了然），点「确认」才调用 `CreateEvent` / `CreateWorkflow` 落库。
-2. **Graph / 对话右键「之后自动…」快捷建规则**：预填当前 Agent / 团队，直接跳转到规则编辑器或弹窗只选「何时」，零重复填写。
-3. **检查点回退可选「同时开启新会话清空上下文」**：在 `rewind.go` 预览弹窗底部增加勾选框（默认关）；勾选后文件回退并自动发起新会话/交接，防止 Agent 上下文还记着已撤销代码。
-4. **跨机器成员分支自动推送合并**：`internal/team` 在合并来自远程节点的成员分支前，若本地仓库缺少该提交，自动经节点推送/拉取到可合并引用后再执行合并，减少手工 push。
+### 模块 5：高频工作流闭环收口（已完成）
+1. **综合 Bot 结构化确认卡片**：`app/nui/pages/home/confirm.go` 在 `/home` 综合 Bot 输入栏识别中英文结构化日程与周期规则请求，弹出内联确认卡片（标题、时间/Cron、项目一目了然，支持 Escape 取消或改为直接发给 Bot），点「确认创建」才调用 `CreateEvent` / `SaveAutoRule` 落库。
+2. **Graph 右键「完成后自动执行…」快捷建规则**：`app/nui/pages/board/graph/node_actions.go` 预填当前 Agent 作为 `WhenDone` 触发源，一键跳到 `/rules` 编辑器。
+3. **检查点回退可选「同时开启新会话（清空 Agent 上下文）」**：`app/nui/pages/session/rewind.go` + `internal/team/ops.go`（新增 `how="fresh"` 零历史交接），默认不勾选；勾选后先恢复文件，再在原工作树开启全新会话并清空旧上下文。
+4. **跨机器成员分支自动推送与拉取合并**：`internal/worktree/merge.go` 新增带护栏的 `PushBranch`/`FetchBranch`（只允许 `paddock/*` 且绝不触碰受保护/默认分支），`internal/team/automerge.go` 在合并远程节点 `paddock/*` 分支前自动拉取再执行合并。
 
 ---
 
