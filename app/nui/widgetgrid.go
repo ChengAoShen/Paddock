@@ -201,6 +201,8 @@ type gridState struct {
 	// preset is the preset waiting for its confirmation (-1: none).
 	preset  int
 	confirm bool
+	// shown is how many columns the window shows (GridColumns).
+	shown int
 }
 
 // WidgetGrid is the Overview's grid. def is the layout before the person
@@ -228,6 +230,7 @@ func WidgetGrid(c *ui.Context, p *Page, w *client.Workspace, def GridLayout, pre
 		window = PageRoom() + 300
 	}
 	n := GridColumns(window, p.Phone)
+	st.shown = n
 	// Which stored columns each shown column holds.
 	groups := [][]int{{0}, {1}, {2}}
 	switch {
@@ -421,7 +424,7 @@ func widgetCard(c *ui.Context, p *Page, w *client.Workspace, st *gridState, d Wi
 			}
 			ui.Spacer(c)
 			if st.editing {
-				widgetEditControls(c, p, it, pos, cols, save)
+				widgetEditControls(c, p, st, it, pos, cols, save)
 			}
 		})
 		body := ui.Column(c).Gap(6).Grow(1).MinWidth(0)
@@ -448,7 +451,7 @@ func widgetCard(c *ui.Context, p *Page, w *client.Workspace, st *gridState, d Wi
 
 // widgetEditControls are a widget's size and its menu in edit mode: the
 // menu moves it without dragging (up, down, to a column) and removes it.
-func widgetEditControls(c *ui.Context, p *Page, it GridItem, pos gridPos, cols [][]GridItem, save func([][]GridItem)) {
+func widgetEditControls(c *ui.Context, p *Page, st *gridState, it GridItem, pos gridPos, cols [][]GridItem, save func([][]GridItem)) {
 	size := string(it.Size)
 	if size == "" {
 		size = string(WidgetMedium)
@@ -467,6 +470,11 @@ func widgetEditControls(c *ui.Context, p *Page, it GridItem, pos gridPos, cols [
 		}
 		if !p.Phone {
 			for ci := range cols {
+				// Only the columns the window shows (at two, the third is
+				// stacked under the second: no column of its own).
+				if ci >= max(st.shown, 1) {
+					break
+				}
 				if ci != pos.col && m.Item(T("Move to column {0}", ci+1)).Chosen() {
 					save(moveWidget(cols, pos, gridPos{ci, len(cols[ci])}))
 				}
