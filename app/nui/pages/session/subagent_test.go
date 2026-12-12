@@ -9,8 +9,10 @@ import (
 // A sub-agent card is closed at first, with the latest thing its agent did
 // or said as one line; it opens to its steps and its final message.
 func TestSubAgentCardCollapsedAndOpen(t *testing.T) {
-	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 5000)
+	// The phone opens the card in place; the desktop opens its record
+	// beside (TestSubAgentRecordBeside).
+	a, _ := newApp(t, "/session/a-lead", true)
+	tt := ui.NewTester(a.PhoneView("/session/a-lead"), 600, 6000)
 	tt.Frame()
 	for _, s := range []string{"Sub-agent · gpt-6.2-sol", "3 tool calls", "The challenge is stored without an expiry; FinishLogin never checks one."} {
 		if !tt.HasText(s) {
@@ -141,5 +143,46 @@ func TestSubAgentCardPhoneRows(t *testing.T) {
 	}
 	if r.H < 44 {
 		t.Errorf("header %v high, want 44", r.H)
+	}
+}
+
+// On the desktop a click on an in-program sub-agent's card opens its
+// record in a column beside the parent: "Opened by … · read-only", its
+// steps and message, no composer.
+func TestSubAgentRecordBeside(t *testing.T) {
+	a, _ := newApp(t, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 5000)
+	frames(tt, 2)
+	if err := tt.Click("Sub-agent · gpt-6.2-sol"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 4)
+	cs := columnsOf(a)
+	if len(cs.ids) != 2 || cs.ids[0] != "a-lead" {
+		t.Fatalf("columns %v", cs.ids)
+	}
+	if parent, _, ok := parseSubColumn(cs.ids[1]); !ok || parent != "a-lead" {
+		t.Fatalf("the second column is not the sub-agent's record: %v", cs.ids)
+	}
+	for _, s := range []string{"Opened by Coordinator · read-only", "Run git diff main -- internal/auth", "Latest message"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in the record: %q", s, tt.Texts())
+		}
+	}
+	n := 0
+	for _, x := range tt.AccessAll() {
+		if x.Name == "Send a message" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d composers, want the parent's alone", n)
+	}
+	// Ids round-trip, odd characters and all.
+	if p, it, ok := parseSubColumn(subColumnID("a~b/c", "x y")); !ok || p != "a~b/c" || it != "x y" {
+		t.Errorf("round trip: %q %q %v", p, it, ok)
+	}
+	if _, _, ok := parseSubColumn("a-lead"); ok {
+		t.Error("a conversation's id read as a sub-agent's")
 	}
 }

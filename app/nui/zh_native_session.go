@@ -8,7 +8,10 @@ func init() {
 		"Background task": "后台任务",
 		"Paddock":         "Paddock",
 		// The conversation's header and ⋯ (docs/PLAN-整修.md 3.1, 3.2, 3.3).
-		"Its task":                      "它的任务",
+		"Its task":                  "它的任务",
+		"Opened by {0} · read-only": "由 {0} 开的 · 只读",
+		"Open {0}":                  "打开 {0}",
+		"This sub-agent's record is no longer in its parent's conversation": "父对话里已经没有这个子 Agent 的记录",
 		"Reviewer":                      "审查人",
 		"End":                           "结束",
 		"Review and goal":               "审查与目标",

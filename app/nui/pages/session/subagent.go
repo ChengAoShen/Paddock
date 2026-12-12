@@ -78,7 +78,12 @@ func subAgent(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 	card(c).Children(func() {
 		h := ui.ButtonBase(c).Height(rowHeight(p, 36)).Padding(0, 12).Gap(8).Justify(ui.Start).MinWidth(0).Expanded(open).Label(title)
 		if h.Clicked() {
-			toggle(st, it.ID)
+			if !p.Phone && !strings.HasPrefix(st.id, "side:") && !strings.HasPrefix(st.id, subColPrefix) {
+				// Its record, read-only, in a column beside (subview.go).
+				openBeside(p.App, subColumnID(st.id, it.ID))
+			} else {
+				toggle(st, it.ID)
+			}
 		}
 		h.Children(func() {
 			nui.Icon(c, "people", 15).TextColor(k.Text3)
