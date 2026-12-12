@@ -58,7 +58,14 @@ func (s *Session) idleLocked() bool {
 // Paddock's mark and no Origin says the person's action set it off, as
 // the goal's rounds are).
 func paddockNote(p PromptRecord) bool {
-	return p.Origin == "" && strings.HasPrefix(p.Text, "[Paddock ")
+	switch p.Origin {
+	case OriginAdvisor, OriginReview, OriginTeam, OriginSecretary, OriginTask:
+		return true
+	case "":
+		return strings.HasPrefix(p.Text, "[Paddock ")
+	default:
+		return false
+	}
 }
 
 // ErrNotIdle refuses a PromptRequest.IfIdle note: the agent has a turn,
@@ -67,7 +74,13 @@ var ErrNotIdle = errors.New("the agent is not idle; the note waits for its next 
 
 // OriginTeam marks a note of Paddock's sent to an idle agent
 // (PromptRequest.IfIdle): the team's messages.
-const OriginTeam = "team"
+const (
+	OriginTeam      = "team"
+	OriginAdvisor   = "advisor"
+	OriginReview    = "review"
+	OriginSecretary = "secretary"
+	OriginTask      = "task"
+)
 
 // enqueueIfIdle takes a note of Paddock's only when the agent has nothing
 // to do: no turn, nothing waiting (the person's messages above all), no
@@ -226,11 +239,11 @@ func (s *Session) moveQueued(qid string, to int) error {
 		return fmt.Errorf("no queued prompt %s", qid)
 	}
 	// The tray gives positions among the person's prompts.
-	if s.queue[i].Origin == "" {
+	if s.queue[i].Origin == "" && !strings.HasPrefix(s.queue[i].Text, "[Paddock review]") {
 		person := 0
 		last := i
 		for j, p := range s.queue {
-			if p.Origin != "" {
+			if p.Origin != "" || strings.HasPrefix(p.Text, "[Paddock review]") {
 				continue
 			}
 			last = j

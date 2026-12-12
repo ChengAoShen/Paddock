@@ -560,7 +560,7 @@ func (h *Hub) Merge(ctx context.Context, r MergeRequest) (OpResult, error) {
 		}
 	}
 	if into != "" {
-		if err := h.m.Prompt(ctx, into, agentd.PromptRequest{Origin: "team", Text: b.String()}); err != nil {
+		if err := h.m.Prompt(ctx, into, agentd.PromptRequest{Origin: agentd.OriginTeam, Text: b.String()}); err != nil {
 			return OpResult{}, err
 		}
 		h.teamEvent(team, "merge", map[string]any{"into": into, "sessions": r.Sessions})

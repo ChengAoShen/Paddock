@@ -551,7 +551,7 @@ func (svc *reviewSvc) SendBack(ctx context.Context, session, id string) error {
 	}
 	text := fmt.Sprintf("%s Findings of %s's review of %s:\n\n%s\n\nAddress what needs changing; say briefly what you changed and what you leave, and why.",
 		ReviewMarker, rec.Name, rec.Target, firstNonEmpty(rec.Text, "(no findings)"))
-	if err := svc.h.m.Prompt(ctx, session, agentd.PromptRequest{Origin: "review", Text: text}); err != nil {
+	if err := svc.h.m.Prompt(ctx, session, agentd.PromptRequest{Origin: agentd.OriginReview, Text: text}); err != nil {
 		return err
 	}
 	rec.Sent = true
@@ -567,7 +567,7 @@ func (svc *reviewSvc) selfReview(ctx context.Context, me store.Session, meta age
 		return ReviewStarted{}, err
 	}
 	if cmd := ownReviewCommand(meta, svc.commandsOf(me.ID), req); cmd != "" {
-		return ReviewStarted{Reviewer: me.ID, Command: cmd}, svc.h.m.Prompt(ctx, me.ID, agentd.PromptRequest{Origin: "review", Text: cmd})
+		return ReviewStarted{Reviewer: me.ID, Command: cmd}, svc.h.m.Prompt(ctx, me.ID, agentd.PromptRequest{Text: cmd})
 	}
 	target, diff, err := svc.reviewDiff(ctx, me, meta, req)
 	if err != nil {
@@ -575,7 +575,7 @@ func (svc *reviewSvc) selfReview(ctx context.Context, me store.Session, meta age
 	}
 	text := reviewBrief("", "you", target, diff, "", req.Note) +
 		"\n\nThese are your own changes: review them as a stranger would, and fix nothing yet."
-	return ReviewStarted{Reviewer: me.ID}, svc.h.m.Prompt(ctx, me.ID, agentd.PromptRequest{Origin: "review", Text: text})
+	return ReviewStarted{Reviewer: me.ID}, svc.h.m.Prompt(ctx, me.ID, agentd.PromptRequest{Text: text})
 }
 
 // ownReviewCommand is the program's own review command for req, when it
@@ -699,7 +699,7 @@ func (svc *reviewSvc) askReviewer(ctx context.Context, me, reviewer store.Sessio
 	}
 	token := reviewID()
 	who := fmt.Sprintf("the changes of %q (%s)", label(me), describe(me))
-	if err := svc.h.m.Prompt(ctx, reviewer.ID, agentd.PromptRequest{Origin: "review", Text: reviewBrief(token, who, target, diff, svc.taskOf(me), extra)}); err != nil {
+	if err := svc.h.m.Prompt(ctx, reviewer.ID, agentd.PromptRequest{Origin: agentd.OriginReview, Text: reviewBrief(token, who, target, diff, svc.taskOf(me), extra)}); err != nil {
 		return "", reviewer.Model, err
 	}
 	text, err := svc.h.awaitAnswer(ctx, reviewer.ID, token)

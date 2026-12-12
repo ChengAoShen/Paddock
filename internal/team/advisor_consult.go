@@ -89,7 +89,7 @@ func (h *Hub) consultNow(ctx context.Context, job consultJob) consultAnswer {
 	}
 	model := firstNonEmpty(meta.Model, c.Model, meta.Agent)
 	token := consultToken()
-	if err := h.m.Prompt(ctx, c.Session, agentd.PromptRequest{Origin: "advisor", Text: h.consultMessage(job, token)}); err != nil {
+	if err := h.m.Prompt(ctx, c.Session, agentd.PromptRequest{Origin: agentd.OriginAdvisor, Text: h.consultMessage(job, token)}); err != nil {
 		return consultAnswer{Model: model, Err: err}
 	}
 	text, err := h.awaitAnswer(ctx, c.Session, token)

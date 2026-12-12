@@ -140,3 +140,13 @@ func TestIdleSendIsNotQueued(t *testing.T) {
 		}
 	}
 }
+
+func TestAdvisorPromptKeepsQueuePaused(t *testing.T) {
+	s := &Session{m: newManager(t), paused: true, queue: []PromptRecord{{ID: "person", Text: "my prompt"}}}
+	if err := s.enqueue(PromptRecord{ID: "advisor", Text: "[Paddock review] Please revise", Origin: "advisor"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if !s.paused || s.queue[0].ID != "person" {
+		t.Fatalf("advisor prompt changed the paused queue: paused=%v, queue=%+v", s.paused, s.queue)
+	}
+}

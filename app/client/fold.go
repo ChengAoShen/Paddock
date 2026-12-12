@@ -182,7 +182,7 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		}
 		if p.Origin != "" && !it.Goal && !it.Resumed {
 			it.Kind = "notice"
-			it.Note = &Note{Kind: "prompt_" + p.Origin, Title: p.Origin, Detail: p.Text}
+			it.Note = &Note{Kind: "prompt_" + p.Origin, Title: promptSource(p.Origin), Detail: p.Text}
 		}
 		c.add(it)
 		c.busy = true
@@ -304,7 +304,9 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 			Paused bool           `json:"paused"`
 		}
 		_ = json.Unmarshal(e.Data, &q)
-		c.queue = slices.DeleteFunc(q.Queue, func(p QueuedPrompt) bool { return p.Origin != "" })
+		c.queue = slices.DeleteFunc(q.Queue, func(p QueuedPrompt) bool {
+			return p.Origin != "" || strings.HasPrefix(p.Text, "[Paddock review]")
+		})
 		c.paused = q.Paused && len(c.queue) > 0
 		if !q.Paused && c.signIn != nil {
 			c.signIn = nil // let go on (Retry)
@@ -823,4 +825,21 @@ func foldPresented(presented *bool, versions []struct {
 		}
 	}
 	return false
+}
+
+func promptSource(origin string) string {
+	switch origin {
+	case "advisor":
+		return "Advisor"
+	case "review":
+		return "Review"
+	case "secretary":
+		return "Secretary Bot"
+	case "task":
+		return "Background tasks"
+	case "approval":
+		return "Approval"
+	default:
+		return "Paddock: team messages"
+	}
 }
