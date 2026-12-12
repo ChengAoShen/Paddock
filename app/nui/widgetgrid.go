@@ -63,6 +63,10 @@ type WidgetDef struct {
 	// rows. In edit mode such a body is a placeholder of that height, so
 	// the card under the pointer takes a dragged widget.
 	Height func(size WidgetSize) float32
+	// Idle, when set and true, makes a full-column widget as tall as what
+	// it shows instead (the General Bot while it is off or has said
+	// nothing): the column under it holds the widgets after it.
+	Idle func(p *Page, w *client.Workspace) bool
 }
 
 // GridPreset is a layout offered in edit mode, applied in one click
@@ -398,7 +402,7 @@ func widgetCard(c *ui.Context, p *Page, w *client.Workspace, st *gridState, d Wi
 		size = WidgetMedium
 	}
 	card := Card(c).Padding(12).Gap(8).MinWidth(0)
-	if size == WidgetFull {
+	if size == WidgetFull && (d.Idle == nil || !d.Idle(p, w)) {
 		card.Grow(1).MinHeight(360)
 	}
 	if st.editing {

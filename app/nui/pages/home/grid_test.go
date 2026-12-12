@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"paddock/app/client"
 	"paddock/app/nui"
 	// The Routing widget ("routing") registers there.
 	_ "paddock/app/nui/pages/routing"
@@ -30,7 +31,7 @@ func kindsOf(items []nui.GridItem) []string {
 // Running; "none" keeps none.
 func TestDefaultGrid(t *testing.T) {
 	g := defaultGrid(nui.Settings{})
-	want := [][]string{{"bot:full"}, {"attention:medium", "running:medium", "orgchart:large"}, {"quota:medium", "routing:medium", "planned:medium"}}
+	want := [][]string{{"bot:full", "projects:medium"}, {"attention:medium", "running:medium", "orgchart:large"}, {"quota:medium", "routing:medium", "planned:medium"}}
 	for i, col := range g.Desktop {
 		if !reflect.DeepEqual(kindsOf(col), want[i]) {
 			t.Errorf("desktop column %d = %v, want %v", i, kindsOf(col), want[i])
@@ -127,5 +128,30 @@ func TestPresets(t *testing.T) {
 	again := nui.ParseGrid(nui.ApplyPreset(stored, ps[1].Layout, true), defaultGrid(nui.Settings{}))
 	if again.Desktop[0][0].Kind != "quota" || again.Phone[1].Kind != "orgchart" {
 		t.Fatalf("applied on the phone = %+v", again)
+	}
+}
+
+// The organization widget shows the project with the most needing the
+// person, then the most agents at work; the others with agents count
+// in "+N projects"; projects with no agents count for nothing.
+func TestBusiestProject(t *testing.T) {
+	w := &client.Workspace{
+		Projects: []client.Project{{ID: "empty"}, {ID: "calm"}, {ID: "busy"}, {ID: "hot"}},
+		Tasks:    []client.Task{{ID: "t1", ProjectID: "calm"}, {ID: "t2", ProjectID: "busy"}, {ID: "t3", ProjectID: "hot"}},
+		Agents: []client.Agent{
+			{ID: "a", TaskID: "t1", Status: client.StatusIdle},
+			{ID: "b", TaskID: "t2", Status: client.StatusRunning}, {ID: "c", TaskID: "t2", Status: client.StatusRunning},
+			{ID: "d", TaskID: "t3", Status: client.StatusIdle},
+		},
+	}
+	if p, n := busiestProject(w); p.ID != "busy" || n != 2 {
+		t.Fatalf("busiest = %q +%d, want busy +2", p.ID, n)
+	}
+	w.Attention = []client.AttentionItem{{ID: "x", TaskID: "t3"}}
+	if p, _ := busiestProject(w); p.ID != "hot" {
+		t.Fatalf("with attention: %q, want hot", p.ID)
+	}
+	if p, n := busiestProject(&client.Workspace{Projects: []client.Project{{ID: "empty"}}}); p.ID != "" || n != 0 {
+		t.Fatalf("no agents: %q +%d", p.ID, n)
 	}
 }

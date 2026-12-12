@@ -3,6 +3,8 @@ package nui
 // The Overview's widget grid (widgetgrid.go, pages/home).
 func init() {
 	for en, zh := range map[string]string{
+		"+1 project":              "+1 个项目",
+		"+{0} projects":           "+{0} 个项目",
 		"Presets":                 "预设",
 		"Use the layout \"{0}\"?": "套用“{0}”布局？",
 		"It replaces the widgets arranged here. The other device keeps its own.": "会替换这里已经排好的组件。另一种设备的布局不变。",

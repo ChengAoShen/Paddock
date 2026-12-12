@@ -16,6 +16,7 @@ import (
 func init() {
 	nui.RegisterWidget(nui.WidgetDef{Kind: "bot", Title: func() string { return nui.T("General Bot") },
 		Route: func(w *client.Workspace) string { _, r := botRoute(w); return r },
+		Idle:  botIdle,
 		Body: func(c *ui.Context, p *nui.Page, w *client.Workspace, _ nui.WidgetSize) {
 			composer(c, p, w, homeState(p.App))
 		}})
@@ -48,6 +49,13 @@ func init() {
 		Body:  devices})
 }
 
+// botIdle: the General Bot is off, or has said nothing and proposes
+// nothing; its card is then as tall as its line and its input.
+func botIdle(p *nui.Page, w *client.Workspace) bool {
+	sec := w.Secretary
+	return (sec == nil || !sec.Enabled || sec.Last == "") && homeState(p.App).proposal == nil
+}
+
 // oldWidgets reads the list the Overview kept before the grid
 // (Settings.HomeWidgets: "running:medium,projects:small"; "none" for none).
 func oldWidgets(v string) []nui.GridItem {
@@ -68,7 +76,8 @@ func oldWidgets(v string) []nui.GridItem {
 }
 
 // defaultGrid is the layout before the person arranged one (PLAN-整修
-// 2.3): the General Bot taking the left column; what needs them, what
+// 2.3): the General Bot taking the left column, the projects under it;
+// what needs them, what
 // runs and the agents' organization in the middle; quota and what is
 // planned on the right, where requests go between them. On a phone
 // one list. Whoever arranged the old Overview keeps their widgets in
@@ -80,9 +89,15 @@ func defaultGrid(s nui.Settings) nui.GridLayout {
 		middle = oldWidgets(s.HomeWidgets)
 	}
 	phone := append([]nui.GridItem{md("attention"), md("bot")}, middle...)
+	// Under the Bot, the projects: the Bot fills the column while it
+	// talks; off, it is one line and the projects take the room.
+	left := []nui.GridItem{{Kind: "bot", Size: nui.WidgetFull}}
+	if !slices.ContainsFunc(middle, func(it nui.GridItem) bool { return it.Kind == "projects" }) {
+		left = append(left, md("projects"))
+	}
 	return nui.GridLayout{
 		Desktop: [][]nui.GridItem{
-			{{Kind: "bot", Size: nui.WidgetFull}},
+			left,
 			append(append([]nui.GridItem{md("attention")}, middle...), nui.GridItem{Kind: "orgchart", Size: nui.WidgetLarge}),
 			{md("quota"), md("routing"), md("planned")},
 		},
