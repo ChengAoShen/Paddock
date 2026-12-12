@@ -75,11 +75,15 @@ type colDef struct {
 	st           client.Status
 }
 
-var colDefs = []colDef{
-	{client.PhaseNeeds, "Needs you", client.StatusWaiting},
-	{client.PhaseWorking, "In progress", client.StatusRunning},
-	{client.PhaseAccept, "To accept", client.StatusDone},
-	{client.PhaseFinished, "Finished", client.StatusStopped},
+// colDefs are the four columns, in order (a func: the pages hold few
+// package-level vars, TestPagesPackageVarCap).
+func colDefs() []colDef {
+	return []colDef{
+		{client.PhaseNeeds, "Needs you", client.StatusWaiting},
+		{client.PhaseWorking, "In progress", client.StatusRunning},
+		{client.PhaseAccept, "To accept", client.StatusDone},
+		{client.PhaseFinished, "Finished", client.StatusStopped},
+	}
 }
 
 func columnsView(c *ui.Context, p *nui.Page, w *client.Workspace, inView []client.Agent, o colsOpts) {
@@ -95,7 +99,7 @@ func columnsView(c *ui.Context, p *nui.Page, w *client.Workspace, inView []clien
 		row.MarginTop(8)
 	}
 	row.Children(func() {
-		for _, cl := range colDefs {
+		for _, cl := range colDefs() {
 			var list []client.TaskSummary
 			for _, s := range sums {
 				if s.Phase == cl.phase {
