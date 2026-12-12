@@ -34,7 +34,7 @@
       // The WebAssembly, in parts when it is larger than a static host takes
       // in one file (Cloudflare: 25 MiB): fetched at once, compiled as they
       // stream in, in order.
-      const parts = ["paddock-web.b211e8015fe7.1.wasm", "paddock-web.b211e8015fe7.2.wasm", "paddock-web.b211e8015fe7.3.wasm", "paddock-web.b211e8015fe7.4.wasm"];
+      const parts = ["paddock-web.8ccb13288218.1.wasm", "paddock-web.8ccb13288218.2.wasm", "paddock-web.8ccb13288218.3.wasm", "paddock-web.8ccb13288218.4.wasm"];
       const wasm = () => {
         const rs = parts.map((p) => fetch(p).then((r) => { if (!r.ok) throw new Error(p + ": " + r.status); return r; }));
         let i = 0, reader = null;

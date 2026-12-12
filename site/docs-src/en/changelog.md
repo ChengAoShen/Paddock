@@ -2,6 +2,32 @@
 
 What changed in each release of Paddock, newest first. Downloads are on [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases).
 
+## 0.0.16 {#v0-0-16}
+
+*2026-12-11*
+
+0.0.16 strengthens Paddock’s foundation with a refactored UI state and Hub architecture, introduces a cache-preserving quota routing brain, unifies everything that needs your decision into one Attention queue, merges Subscriptions into Quotas & Routing, adds safe rewind previews, diff annotations, revocable external share links, triage-first Overview & weekly Schedule, browser control overlays, and mobile polish.
+
+### Routing, prompt cache, and quota brain {#v0-0-16-routing-and-quota}
+
+- **Strong prompt-cache stickiness.** Automatic groups lock a session to its turn-1 `(provider, model, account)` instead of mid-conversation ranking switches, falling over only on exhaustion or errors while splitting stateless background tasks (compaction, titles, summaries) to light models.
+- **Harness affinity and scarce-model isolation.** Codex defaults to Codex native models (`sol`), Claude Code to Claude (`sonnet`/`opus`), and Antigravity to Gemini (`neon`) with cross-vendor borrowing behind explicit fallback; scarce top-tier models (`fable`/`mythos`/`astra`) are isolated from automatic default selection unless explicitly opted in.
+- **Four-tier cost ladder and weekly protection.** Accounts are prioritized by expiring subscriptions (with strict degradation when exact reset timestamps are unavailable), off-peak discounts and regular plans, pay-as-you-go/overflow credits, and local models, with an 85% long-window guard and spread-load threshold of 2 active sessions.
+- **Subscriptions merged into Quotas & Routing.** Manage accounts directly from the right column of the Routing flow graph (with cost tier badges, un-dimmed idle accounts, and live first-hop route previews), 4 unified strategies, guardrail switches, and seamless `/quotas` compatibility.
+
+### Unified Attention, Overview, and Schedule {#v0-0-16-overview-and-schedule}
+
+- **Single “Needs you” (`Attention`) triage queue.** The Hub generates one deduplicated list of the four boss-decision classes (approvals, blocked/missing materials, deadline risks, and review/reply), shared by the sidebar badge, Board, Graph cards, Overview, and phone tab badge.
+- **Triage-first Overview (`/home`) and Weekly Schedule (`/schedule`).** Opt in via Settings › “Use Overview as home page” (default off) for a unified General Bot bar, pinned Needs you + Today column, customizable widgets (no drag-and-drop), project `.paddock/MEMORY.md` viewer/editor, and bottom quota/bots/machines status bar. Schedule displays deadline-backed Events alongside scheduled rules with full CRUD and quota-aware `internal/planner` risk alerts.
+- **Cleaner sidebar, global sleep safety valve, and Graph focus.** The sidebar consolidates to 7 destinations (Overview, Schedule, Conversations, Team board, Deliverables, Quotas & Routing, Extensions; Rules, Devices, Agent programs, and Browser in Settings). Sleeping agents hide by default on the Graph (one click in Layout › Show asleep to reveal), and a unified “Sleep all idle” safety valve is available from the Overview bar, Command Palette (`⌘K`), and Settings › Teams.
+
+### Review safety, sharing, browser control, and mobile {#v0-0-16-review-browser-mobile}
+
+- **Checkpoint rewind preview and line-by-line diff annotations.** Restoring a checkpoint previews affected files, `+added/−deleted` counts, and a read-only patch before touching files. Add, edit, and delete line-level notes on session and deliverable diffs and send them in a single message.
+- **Revocable external deliverable share links.** Share deliverables through the relay with configurable expiry, optional salted passcode, copy-link, and instant revocation, plus assign deliverables to scheduled Events.
+- **Controlled-page browser overlay and Stop button.** Agent-driven tabs display a Shadow DOM control border, click ripples, an in-page and in-app Stop/Resume switch that immediately blocks further MCP tool calls across processes, and an opt-in natural pacing toggle.
+- **Mobile polish and foundation refactoring.** Authenticated loopback decrypting proxy enables native phone PDF and media WebViews over E2EE Hubs; QR scanning auto-refreshes when returning from camera settings; phone/Android onboarding supports pasting pairing links; empty online boards show guided actions; phone titles collapse on scroll. Unified `nui.DecodePicture` fixes inline conversation SVGs, page state moves onto App-scoped containers with CI guardrails, and Hub/agentd services are cleanly modularized.
+
 ## 0.0.15 {#v0-0-15}
 
 *2026-12-11*
