@@ -71,7 +71,6 @@ func TestPhoneShots(t *testing.T) {
 		{"review", "/session/a-lead", false, []step{menu("审查…")}},
 		{"fork", "/session/a-lead", false, []step{menu("分叉…")}},
 		{"goal", "/session/a-backend", false, []step{menu("设定目标…")}},
-		{"addagent", "/session/a-lead", false, []step{menu("添加 Agent…")}},
 	}
 	for _, tc := range cases {
 		for _, sz := range [][2]int{{390, 844}, {320, 568}} {

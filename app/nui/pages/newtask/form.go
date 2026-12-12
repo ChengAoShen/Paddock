@@ -114,6 +114,11 @@ type image struct {
 type form struct {
 	app    *nui.App
 	inited bool
+	// parent is the running agent the new ones work under and report to
+	// (/new?parent=id: a tree row's "＋", "Add an agent…"); its project
+	// is theirs, and they start as its teammates (client.TeamAPI.AddAgent).
+	// asked is the query the form was set up for.
+	parent, asked string
 
 	title, prompt string
 	check         string // the goal's optional check command
@@ -409,6 +414,12 @@ func (f *form) flat() []client.Member {
 func (f *form) missing(w *client.Workspace) string {
 	k := f.kind()
 	switch {
+	case f.parent != "" && len(f.members) == 0:
+		return nui.T("Add an agent.")
+	case f.parent != "" && trim(f.prompt) == "":
+		return nui.T("Say what it should do.")
+	case f.parent != "":
+		return "" // its project is the parent's, chosen by no one here
 	case f.path(w) == "":
 		return nui.T("Choose a project first.")
 	case len(f.flat()) == 0:

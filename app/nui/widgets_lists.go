@@ -228,7 +228,7 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 // a team's agents (not a sub-agent its program runs, not archived) on a
 // device with full permission.
 func (a *App) canAddUnder(n TreeNode) bool {
-	return AddAgentUnder != nil && n.Role != client.RoleSubagent && n.Role != client.RoleHistory && n.HandedTo == "" &&
+	return n.Role != client.RoleSubagent && n.Role != client.RoleHistory && n.HandedTo == "" &&
 		!n.Archived && Can(a.Workspace(), "full")
 }
 

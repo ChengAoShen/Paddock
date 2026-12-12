@@ -27,7 +27,6 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/pages/addagent"
 )
 
 func init() {
@@ -208,11 +207,9 @@ func view(c *ui.Context, p *nui.Page) {
 		cs.sync(p.App, id)
 		if len(cs.ids) > 1 {
 			columns(c, p, cs, w)
-			addagent.View(c, p, w)
 			return
 		}
 	}
-	defer addagent.View(c, p, w)
 	if _, _, ok := parseSubColumn(id); ok {
 		// A sub-agent's record left alone when its parent's column closed.
 		nui.Panel(c).Grow(1).Children(func() { subRecord(c, p, id, w) })

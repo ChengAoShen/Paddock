@@ -21,7 +21,7 @@ func TestPageShots(t *testing.T) {
 		t.Skip("NUI_SHOTS not set")
 	}
 	only := os.Getenv("NUI_SHOTS_ONLY")
-	pages := []string{"/home", "/devices", "/devices?area=phones", "/browser", "/library", "/library?tab=official", "/library/browser", "/sessions", "/new", "/rules", "/settings", "/session/a-backend", "/session/secretary", "/quotas", "/routing"}
+	pages := []string{"/home", "/devices", "/devices?area=phones", "/browser", "/library", "/library?tab=official", "/library/browser", "/sessions", "/new", "/new?parent=a-backend", "/rules", "/settings", "/session/a-backend", "/session/secretary", "/quotas", "/routing"}
 	for _, path := range pages {
 		if only != "" && !strings.Contains(path, only) {
 			continue
@@ -42,14 +42,14 @@ func TestPageShots(t *testing.T) {
 					m.SetSecretaryActionSample()
 				}
 				view := a.View
-				if (path == "/home" || path == "/settings") && v.name == "zh-1440" {
+				if (path == "/home" || path == "/settings" || path == "/new?parent=a-backend") && v.name == "zh-1440" {
 					// The Overview's phone layout too (its own list).
 					pt := ui.NewTesterWith(a.PhoneView(path), 393, 852, ui.TesterOptions{})
 					pt.SetScale(2)
 					for range 4 {
 						pt.Frame()
 					}
-					head := strings.TrimPrefix(path, "/")
+					head := strings.NewReplacer("/", "", "?", "-", "=", "-").Replace(path)
 					shot(t, pt, filepath.Join(dir, head+"-zh-phone.png"))
 					if path == "/settings" { // the list's later categories
 						for i := 1; i <= 3; i++ {
