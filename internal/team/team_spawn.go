@@ -55,7 +55,7 @@ func (h *Hub) spawn(ctx context.Context, r spawnReq) (store.Session, agentd.Meta
 	}
 	h.teamEvent(row.Team, "member", row)
 	if r.prompt != "" {
-		if err := h.m.Prompt(ctx, meta.ID, agentd.PromptRequest{Origin: "team", Text: r.prompt}); err != nil {
+		if err := h.m.Prompt(ctx, meta.ID, agentd.PromptRequest{Text: r.prompt}); err != nil {
 			return row, meta, err
 		}
 	}

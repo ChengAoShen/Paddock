@@ -3,6 +3,10 @@ package nui
 // Chinese translations: Conversations, columns, goals, reviews, seat picker and tools.
 func init() {
 	for en, zh := range map[string]string{
+		// Where a message the person did not type came from.
+		"Teammate":        "队友",
+		"Background task": "后台任务",
+		"Paddock":         "Paddock",
 		// Context usage and the Overview quota reminder.
 		"Context & cache":             "上下文与缓存",
 		"Context {0} · Cache hit {1}": "上下文 {0} · 缓存命中 {1}",

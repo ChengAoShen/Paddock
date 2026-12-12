@@ -150,3 +150,41 @@ func notice(c *ui.Context, fg, bg ui.Color, icon, text string) ui.Element {
 		})
 	})
 }
+
+// originCard is a message the person did not type (an advisor's answer, a
+// review, a teammate's message…): its source and first line, folded; a
+// click shows all of it. It never sits in the send queue.
+func originCard(c *ui.Context, it *client.Item) {
+	k := nui.Tok(c)
+	n := it.Note
+	originNames := map[string]string{
+		"advisor": "Advisor", "review": "Review", "team": "Teammate", "task": "Background task",
+		"approval": "Approval", "allowance": "Quota", "goal": "Goal", "secretary": "General Bot",
+	}
+	src := nui.T("Paddock")
+	if name, ok := originNames[strings.TrimPrefix(n.Kind, "prompt_")]; ok {
+		src = nui.T(name)
+	}
+	first, _, more := strings.Cut(strings.TrimSpace(n.Detail), "\n")
+	box := ui.Column(c).Gap(4).Padding(6, 12).Radius(nui.RTile).Background(k.Well).FillWidth()
+	open := ui.Local(box, "open", func() bool { return false })
+	box.Children(func() {
+		head := ui.ButtonBase(c).Gap(6).Justify(ui.Start).FillWidth().Label(src)
+		head.Children(func() {
+			nui.Icon(c, "bell", 12).TextColor(k.Text3)
+			ui.Text(c, nui.T("From {0}", src)).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text2)
+			if !*open {
+				ui.Text(c, first).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(1)
+			}
+			if more || *open {
+				nui.Icon(c, map[bool]string{true: "chevron.up", false: "chevron.down"}[*open], 11).TextColor(k.Text3)
+			}
+		})
+		if head.Clicked() {
+			*open = !*open
+		}
+		if *open {
+			ui.Text(c, n.Detail).FontSize(nui.FSSm).TextColor(k.Text2).Selectable()
+		}
+	})
+}

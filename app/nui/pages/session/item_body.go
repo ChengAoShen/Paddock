@@ -308,6 +308,10 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 			advisorNote(c, st, it) // advisor.go
 			return
 		}
+		if it.Note != nil && strings.HasPrefix(it.Note.Kind, "prompt_") {
+			originCard(c, it) // items_notes.go: a message from elsewhere, folded
+			return
+		}
 		if it.Note != nil {
 			noteLine(c, it)
 			return
