@@ -235,7 +235,11 @@ func (h *Hub) shareCall(ctx context.Context, method, base, id string, body any, 
 	if h.opts.HTTP != nil {
 		client = h.opts.HTTP
 	}
-	direct := &http.Client{Transport: client.Transport, Timeout: client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error {
+	timeout := client.Timeout
+	if timeout == 0 {
+		timeout = 30 * time.Second
+	}
+	direct := &http.Client{Transport: client.Transport, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
 	res, err := direct.Do(req)

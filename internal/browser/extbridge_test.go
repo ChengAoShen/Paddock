@@ -358,4 +358,19 @@ func TestExtBridgePlaywrightHandshakeAndConcurrency(t *testing.T) {
 	if r6["error"] != nil {
 		t.Fatalf("unexpected error closing group tab: %+v", r6)
 	}
+
+	// 5. When stopped, Target.closeTarget and Target.activateTarget are blocked.
+	if err := b.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	send(map[string]any{"id": 7, "method": "Target.closeTarget", "params": map[string]any{"targetId": "77"}})
+	r7 := readUntil(func(m map[string]any) bool { return m["id"] == float64(7) })
+	if r7["error"] == nil {
+		t.Fatalf("expected stopped error on Target.closeTarget: %+v", r7)
+	}
+	send(map[string]any{"id": 8, "method": "Target.activateTarget", "params": map[string]any{"targetId": "77"}})
+	r8 := readUntil(func(m map[string]any) bool { return m["id"] == float64(8) })
+	if r8["error"] == nil {
+		t.Fatalf("expected stopped error on Target.activateTarget: %+v", r8)
+	}
 }

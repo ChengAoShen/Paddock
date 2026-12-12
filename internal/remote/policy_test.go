@@ -150,6 +150,8 @@ func TestGatewayPolicy(t *testing.T) {
 		{"PUT", "/paddock/settings", pairing.PermFull},
 		{"POST", "/paddock/accounts/rescan", pairing.PermFull},
 		{"POST", "/paddock/accounts/import", pairing.PermFull},
+		{"PUT", "/paddock/accounts/own", pairing.PermFull},
+		{"GET", "/paddock/accounts/own", never},
 		{"GET", "/paddock/accounts/import", never},
 		{"POST", "/paddock/accounts/import/x", never},
 		{"DELETE", "/paddock/accounts/claude/abc123", pairing.PermFull},

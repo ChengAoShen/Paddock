@@ -246,6 +246,10 @@ async function handleBridgeMessage(msg) {
     }
     case 'activate_tab': {
       const tabId = Number(msg.tabId);
+      if (stopped) {
+        sendBridge({ type: 'activate_result', reqId: msg.reqId, error: 'Browser control was stopped by the user' });
+        return;
+      }
       if (!(await isTabInGroup(tabId))) {
         sendBridge({ type: 'activate_result', reqId: msg.reqId, error: 'Tab is not in the Paddock tab group' });
         return;
@@ -261,6 +265,10 @@ async function handleBridgeMessage(msg) {
     }
     case 'close_tab': {
       const tabId = Number(msg.tabId);
+      if (stopped) {
+        sendBridge({ type: 'close_result', reqId: msg.reqId, error: 'Browser control was stopped by the user' });
+        return;
+      }
       if (!(await isTabInGroup(tabId))) {
         sendBridge({ type: 'close_result', reqId: msg.reqId, error: 'Tab is not in the Paddock tab group' });
         return;

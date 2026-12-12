@@ -28,11 +28,13 @@ import (
 //     rejects any non-extension browser Origin (blocks CSWSH from web pages).
 //   - Only tabs inside the extension's "Paddock" tab group are exposed.
 type ExtBridge struct {
-	b    *Browser
-	ln   net.Listener
-	srv  *http.Server
-	addr string
-	tok  string
+	b      *Browser
+	ln     net.Listener
+	srv    *http.Server
+	addr   string
+	tok    string
+	ctx    context.Context
+	cancel context.CancelFunc
 
 	mu         sync.Mutex
 	extWriteMu sync.Mutex
@@ -72,11 +74,14 @@ func StartExtBridge(b *Browser, port int) (*ExtBridge, error) {
 	if err != nil {
 		return nil, err
 	}
+	bctx, bcancel := context.WithCancel(context.Background())
 	eb := &ExtBridge{
 		b:       b,
 		ln:      ln,
 		addr:    ln.Addr().String(),
 		tok:     tok,
+		ctx:     bctx,
+		cancel:  bcancel,
 		pending: map[string]chan extMsg{},
 		subs:    map[string]map[chan extMsg]struct{}{},
 	}
@@ -128,6 +133,7 @@ func (eb *ExtBridge) Close() {
 	conn := eb.extConn
 	eb.extConn = nil
 	eb.mu.Unlock()
+	eb.cancel()
 	if conn != nil {
 		_ = conn.CloseNow()
 	}
@@ -428,13 +434,23 @@ func (eb *ExtBridge) handlePageWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close(websocket.StatusNormalClosure, "")
 	conn.SetReadLimit(32 << 20)
+	wsCtx, wsCancel := context.WithCancel(r.Context())
+	defer wsCancel()
+	go func() {
+		select {
+		case <-eb.ctx.Done():
+			wsCancel()
+			_ = conn.CloseNow()
+		case <-wsCtx.Done():
+		}
+	}()
 
 	var writeMu sync.Mutex
 	writeJSON := func(v any) error {
 		b, _ := json.Marshal(v)
 		writeMu.Lock()
 		defer writeMu.Unlock()
-		return conn.Write(r.Context(), websocket.MessageText, b)
+		return conn.Write(wsCtx, websocket.MessageText, b)
 	}
 
 	evCh, unsub := eb.subscribe(tabID)
@@ -501,13 +517,23 @@ func (eb *ExtBridge) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close(websocket.StatusNormalClosure, "")
 	conn.SetReadLimit(32 << 20)
+	wsCtx, wsCancel := context.WithCancel(r.Context())
+	defer wsCancel()
+	go func() {
+		select {
+		case <-eb.ctx.Done():
+			wsCancel()
+			_ = conn.CloseNow()
+		case <-wsCtx.Done():
+		}
+	}()
 
 	var writeMu sync.Mutex
 	writeJSON := func(v any) error {
 		b, _ := json.Marshal(v)
 		writeMu.Lock()
 		defer writeMu.Unlock()
-		return conn.Write(r.Context(), websocket.MessageText, b)
+		return conn.Write(wsCtx, websocket.MessageText, b)
 	}
 
 	sessions := map[string]string{}    // sessionId -> tabID
@@ -739,6 +765,10 @@ func (eb *ExtBridge) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{"targetInfos": infos}})
 		case "Target.createTarget":
+			if eb.b.Stopped() {
+				_ = writeJSON(map[string]any{"id": req.ID, "error": map[string]any{"code": -32000, "message": "Browser control was stopped by the user"}})
+				continue
+			}
 			var p struct {
 				URL string `json:"url"`
 			}
@@ -794,6 +824,10 @@ func (eb *ExtBridge) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{}})
 		case "Target.closeTarget":
+			if eb.b.Stopped() {
+				_ = writeJSON(map[string]any{"id": req.ID, "error": map[string]any{"code": -32000, "message": "Browser control was stopped by the user"}})
+				continue
+			}
 			var p struct {
 				TargetID string `json:"targetId"`
 			}
@@ -811,6 +845,10 @@ func (eb *ExtBridge) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{"success": true}})
 		case "Target.activateTarget":
+			if eb.b.Stopped() {
+				_ = writeJSON(map[string]any{"id": req.ID, "error": map[string]any{"code": -32000, "message": "Browser control was stopped by the user"}})
+				continue
+			}
 			var p struct {
 				TargetID string `json:"targetId"`
 			}

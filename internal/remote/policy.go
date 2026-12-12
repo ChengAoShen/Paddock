@@ -118,6 +118,7 @@ var gatewayRoutes = []struct {
 	{http.MethodPut, "/paddock/settings", pairing.PermFull},
 	{http.MethodPost, "/paddock/accounts/rescan", pairing.PermFull},
 	{http.MethodPost, "/paddock/accounts/import", pairing.PermFull},
+	{http.MethodPut, "/paddock/accounts/own", pairing.PermFull},
 	{http.MethodDelete, "/paddock/accounts/{}/{}", pairing.PermFull},
 	{http.MethodPut, "/paddock/groups/{}", pairing.PermFull},
 	{http.MethodDelete, "/paddock/groups/{}", pairing.PermFull},
