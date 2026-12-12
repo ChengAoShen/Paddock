@@ -256,8 +256,8 @@ func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResul
 	defer handingOff.Delete(id)
 	agent := firstNonEmpty(r.Agent, meta.Agent)
 	how := firstNonEmpty(r.How, "full")
-	if how != "full" && how != "summary" && how != "history" {
-		return OpResult{}, fmt.Errorf("how must be full, summary or history")
+	if how != "full" && how != "summary" && how != "history" && how != "fresh" {
+		return OpResult{}, fmt.Errorf("how must be full, summary, history or fresh")
 	}
 	h.mu.Lock()
 	canLoad := h.caps[id]
@@ -270,12 +270,16 @@ func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResul
 	var prefix string
 	prompt := r.Note
 	mode := how
-	hist, _ := h.db.History(id)
-	if how == "full" && agent == meta.Agent && canLoad && meta.ACPSession != "" {
-		create.LoadSession = meta.ACPSession
-		mode = "load"
-	} else if prefix, mode, err = h.handoffContext(ctx, src, hist, how); err != nil {
-		return OpResult{}, err
+	if how == "fresh" {
+		mode = "fresh"
+	} else {
+		hist, _ := h.db.History(id)
+		if how == "full" && agent == meta.Agent && canLoad && meta.ACPSession != "" {
+			create.LoadSession = meta.ACPSession
+			mode = "load"
+		} else if prefix, mode, err = h.handoffContext(ctx, src, hist, how); err != nil {
+			return OpResult{}, err
+		}
 	}
 	// No turn of its own: the handed-over context goes with the person's
 	// next message (or the note), so a hand-off spends no request (F6).

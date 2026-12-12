@@ -109,34 +109,53 @@ func (h *Hub) autoMerge(me store.Session) (*MergeRecord, string) {
 		return nil, ""
 	}
 	meta, err := h.m.Session(me.ID)
-	if err != nil || meta.Node != "" || meta.Worktree == "" || meta.Branch == "" || meta.Repo == "" {
-		return nil, "" // no branch of its own here (another machine's: merged there)
+	if err != nil || meta.Branch == "" {
+		return nil, ""
+	}
+	crossNode := meta.Node != ""
+	if !crossNode && (meta.Worktree == "" || meta.Repo == "") {
+		return nil, ""
 	}
 	into, im, ok := h.mergeTarget(me)
-	if !ok || im.Node != "" {
+	if !ok || im.Node != "" || im.Repo == "" {
 		return nil, ""
 	}
 	mergeMu.Lock()
 	defer mergeMu.Unlock()
 	rec := &MergeRecord{State: MergeWaiting, Branch: meta.Branch, Into: into.ID, IntoBranch: im.Branch, Time: time.Now().UTC()}
-	if _, err := worktree.Owned(meta.Repo, meta.Worktree, h.m.WorktreeDir()); err != nil {
+	if !crossNode {
+		if _, err := worktree.Owned(meta.Repo, meta.Worktree, h.m.WorktreeDir()); err != nil {
+			return nil, ""
+		}
+		if _, err := worktree.Owned(meta.Repo, im.Worktree, h.m.WorktreeDir()); err != nil || im.Repo != meta.Repo {
+			return nil, "" // the target works in the person's checkout or another repository: never touched
+		}
+	} else {
+		if _, err := worktree.Owned(im.Repo, im.Worktree, h.m.WorktreeDir()); err != nil {
+			return nil, ""
+		}
+	}
+	if worktree.Protected(im.Repo, im.Branch) {
 		return nil, ""
 	}
-	if _, err := worktree.Owned(meta.Repo, im.Worktree, h.m.WorktreeDir()); err != nil || im.Repo != meta.Repo {
-		return nil, "" // the target works in the person's checkout or another repository: never touched
-	}
-	if worktree.Protected(meta.Repo, im.Branch) {
-		return nil, ""
-	}
-	switch n, err := worktree.Changes(meta.Worktree); {
-	case err != nil:
-		rec.Reason = err.Error()
-	case n > 0:
-		// never committed for it: the target is told what is left
-		rec.Reason = fmt.Sprintf("its worktree has %d uncommitted files", n)
+	if crossNode {
+		if !strings.HasPrefix(meta.Branch, "paddock/") {
+			return nil, ""
+		}
+		if err := worktree.FetchBranch(im.Repo, "origin", meta.Branch); err != nil {
+			rec.Reason = fmt.Sprintf("remote branch on %s could not be fetched: %v", meta.Node, err)
+		}
+	} else {
+		switch n, err := worktree.Changes(meta.Worktree); {
+		case err != nil:
+			rec.Reason = err.Error()
+		case n > 0:
+			// never committed for it: the target is told what is left
+			rec.Reason = fmt.Sprintf("its worktree has %d uncommitted files", n)
+		}
 	}
 	if rec.Reason == "" {
-		if n, err := worktree.Ahead(meta.Repo, im.Branch, meta.Branch); err != nil || n == 0 {
+		if n, err := worktree.Ahead(im.Repo, im.Branch, meta.Branch); err != nil || n == 0 {
 			if err == nil {
 				_ = h.db.DeleteKV(mergeKey + me.ID)
 			}

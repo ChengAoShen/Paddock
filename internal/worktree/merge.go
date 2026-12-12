@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"errors"
+	"fmt"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -138,4 +139,30 @@ func MergeInto(into, want, branch, msg string) (conflicts []string, err error) {
 		return nil, merr
 	}
 	return nil, nil
+}
+
+// PushBranch pushes a Paddock feature branch to remote (never force-pushes
+// and never pushes default/main/master branches).
+func PushBranch(dir, remote, branch string) error {
+	if !strings.HasPrefix(branch, "paddock/") || branch == "main" || branch == "master" || branch == DefaultBranch(dir) || strings.ContainsAny(branch, " \t\n:") {
+		return fmt.Errorf("refusing to auto-push non-paddock or protected branch %q", branch)
+	}
+	if remote == "" {
+		remote = "origin"
+	}
+	_, err := git(dir, nil, "push", remote, "refs/heads/"+branch+":refs/heads/"+branch)
+	return err
+}
+
+// FetchBranch fetches a Paddock feature branch from remote into the local
+// refs/heads/<branch> (fast-forward only, never touching protected branches).
+func FetchBranch(dir, remote, branch string) error {
+	if !strings.HasPrefix(branch, "paddock/") || Protected(dir, branch) || strings.ContainsAny(branch, " \t\n:") {
+		return fmt.Errorf("refusing to auto-fetch non-paddock or protected branch %q", branch)
+	}
+	if remote == "" {
+		remote = "origin"
+	}
+	_, err := git(dir, nil, "fetch", remote, "refs/heads/"+branch+":refs/heads/"+branch)
+	return err
 }

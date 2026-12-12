@@ -83,6 +83,11 @@ func init() {
 		"Show asleep":           "显示休眠中",
 		"Show {0} asleep":       "显示 {0} 个休眠中",
 		"All agents are asleep": "所有 Agent 均在休眠中",
+		// Workflow shortcuts & rewind fresh session
+		"Automate after…":    "之后自动…",
+		"After {0} finishes": "在 {0} 完成后",
+		"Also start a fresh session (clear agent context)": "同时开启新会话（清空 Agent 上下文）",
+		"Restored and started a fresh session":             "已回退并开启全新会话",
 		// advisor_board
 		"Advisor":                                      "顾问",
 		"Ask the advisor":                              "问问顾问",

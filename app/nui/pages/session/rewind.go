@@ -14,6 +14,7 @@ import (
 
 type rewindState struct {
 	open, loading, restoring bool
+	freshSession             bool
 	preview                  *client.RewindPreview
 	err                      error
 	cancel                   context.CancelFunc
@@ -92,6 +93,9 @@ func rewindDialog(c *ui.Context, p *nui.Page, d *client.SessionDetail) {
 				nui.Faint(c, nui.T("Diff preview is truncated."))
 			}
 		}
+		if _, hasTeam := p.App.Backend().Source().(client.TeamAPI); hasTeam && !dialog.loading && dialog.err == nil {
+			nui.CheckBox(c.Key("fresh-session"), &dialog.freshSession, nui.T("Also start a fresh session (clear agent context)")).Disabled(dialog.restoring)
+		}
 	}, func() {
 		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
 			dialog.open = false
@@ -99,12 +103,35 @@ func rewindDialog(c *ui.Context, p *nui.Page, d *client.SessionDetail) {
 		ui.Spacer(c)
 		if nui.Btn(c, nui.T("Restore"), "restore", nui.BtnPrimary, nui.BtnMd).Disabled(dialog.loading || dialog.err != nil || dialog.restoring).Clicked() {
 			dialog.restoring = true
+			fresh := dialog.freshSession
+			var nextID string
 			p.App.DoErr(func(ctx context.Context, s client.Source) error {
-				return s.Restore(ctx, id, dialog.checkpoint)
+				if err := s.Restore(ctx, id, dialog.checkpoint); err != nil {
+					return err
+				}
+				if fresh {
+					if team, ok := s.(client.TeamAPI); ok {
+						nid, err := team.Handoff(ctx, id, client.HandoffInput{
+							Agent: d.Agent.Program,
+							Model: d.Agent.Model,
+							How:   "fresh",
+						})
+						if err != nil {
+							return err
+						}
+						nextID = nid
+					}
+				}
+				return nil
 			}, func(err error) {
 				dialog.restoring = false
 				if err == nil {
 					dialog.open = false
+					if nextID != "" {
+						p.App.Toast(nui.T("Restored and started a fresh session"))
+						p.Go("/session/" + nextID)
+						return
+					}
 					p.App.Reload("session:" + id)
 				}
 			})
