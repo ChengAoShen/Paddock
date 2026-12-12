@@ -70,7 +70,7 @@ func oldWidgets(v string) []nui.GridItem {
 // defaultGrid is the layout before the person arranged one (PLAN-整修
 // 2.3): the General Bot taking the left column; what needs them, what
 // runs and the agents' organization in the middle; quota and what is
-// planned on the right (where requests go joins after quota). On a phone
+// planned on the right, where requests go between them. On a phone
 // one list. Whoever arranged the old Overview keeps their widgets in
 // place of Running.
 func defaultGrid(s nui.Settings) nui.GridLayout {
@@ -84,7 +84,7 @@ func defaultGrid(s nui.Settings) nui.GridLayout {
 		Desktop: [][]nui.GridItem{
 			{{Kind: "bot", Size: nui.WidgetFull}},
 			append(append([]nui.GridItem{md("attention")}, middle...), nui.GridItem{Kind: "orgchart", Size: nui.WidgetLarge}),
-			{md("quota"), md("planned")},
+			{md("quota"), md("routing"), md("planned")},
 		},
 		Phone: append(phone, md("quota")),
 	}
@@ -108,7 +108,7 @@ func presets() []nui.GridPreset {
 		}},
 		{Title: func() string { return nui.T("Quota first") }, Layout: nui.GridLayout{
 			Desktop: [][]nui.GridItem{
-				{it("quota", nui.WidgetLarge)},
+				{it("quota", nui.WidgetLarge), it("routing", md)},
 				{it("planned", nui.WidgetLarge)},
 				{it("attention", md), it("running", md)},
 			},
