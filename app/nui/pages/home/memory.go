@@ -41,7 +41,7 @@ func openMemory(p *nui.Page, st *state, project client.Project) {
 func memory(c *ui.Context, p *nui.Page, st *state) {
 	edit, open := st.memory, true
 	nui.Modal(c, &open, nui.T("Project memory"), 650, func() {
-		muted(c, edit.project.Name+" · .paddock/MEMORY.md")
+		nui.Note(c, edit.project.Name+" · .paddock/MEMORY.md")
 		if edit.loading {
 			nui.Loading(c)
 		}

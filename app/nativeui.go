@@ -123,7 +123,7 @@ var (
 
 func toNui(s Settings) nui.Settings {
 	return nui.Settings{
-		HomeAsStart: s.HomeAsStart, HomeWidgets: s.HomeWidgets,
+		HomeAsStart: s.HomeAsStart, HomeWidgets: s.HomeWidgets, HomeGrid: s.HomeGrid,
 		Source: s.Source, Hub: s.Hub, Theme: s.Theme, Onboarded: s.Onboarded,
 		Notify: nui.NotifySettings(s.Notify),
 		Accent: s.Accent, Language: s.Language, WorkingEnter: s.WorkingEnter,
@@ -133,7 +133,7 @@ func toNui(s Settings) nui.Settings {
 
 func fromNui(s nui.Settings) Settings {
 	return Settings{
-		HomeAsStart: s.HomeAsStart, HomeWidgets: s.HomeWidgets,
+		HomeAsStart: s.HomeAsStart, HomeWidgets: s.HomeWidgets, HomeGrid: s.HomeGrid,
 		Source: s.Source, Hub: s.Hub, Theme: s.Theme, Onboarded: s.Onboarded,
 		Notify: NotifySettings(s.Notify),
 		Accent: s.Accent, Language: s.Language, WorkingEnter: s.WorkingEnter,

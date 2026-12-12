@@ -485,11 +485,7 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 				Tooltip(sessionsTip(p.Workspace(), a.Sessions))
 		}
 		accountTier(c, a)
-		ui.Column(c).Gap(6).Children(func() {
-			for i, q := range a.Windows {
-				windowLine(c.Key(i), q, a, color, rest)
-			}
-		})
+		nui.QuotaBarsWith(c, a, nui.QuotaBarsOpts{Color: color, Rest: rest})
 		if s := nui.CreditsText(a.Credits); s != "" {
 			tip := nui.T("With no credits left, a used-up window rests the account until it renews.")
 			col := k.Text3
@@ -585,59 +581,6 @@ func shape(a client.Account) int {
 		return 1
 	}
 	return 2
-}
-
-// windowLine is one usage window on one line: its name, the bar, the
-// percent, and when it resets. A card too narrow for the time keeps it in
-// the bar's tooltip. A balance is its name and the amount.
-func windowLine(c *ui.Context, q client.QuotaWindow, a client.Account, color ui.Color, rest bool) {
-	k := nui.Tok(c)
-	q = q.Current(time.Now())
-	row := ui.Row(c).Gap(8).AlignItems(ui.Center)
-	narrow := row.LayoutBounds().W > 0 && row.LayoutBounds().W < 240
-	row.Children(func() {
-		name := nui.QuotaWindowName(q)
-		if q.Kind == "balance" {
-			cur := "$"
-			if q.Currency == "CNY" {
-				cur = "¥"
-			}
-			ui.Text(c, name).FontSize(nui.FSSm).TextColor(k.Text).Grow(1)
-			ui.Text(c, fmt.Sprintf("%s%.2f", cur, q.Balance)).FontSize(nui.FSSm).Bold().TextColor(k.Text)
-			return
-		}
-		// What is left, as Routing says it (the bar empties as it is used).
-		pct := int(q.UsedPercent + 0.5)
-		left := max(0, 100-pct)
-		bar := color.Mix(k.Text, .28)
-		if pct >= 100 {
-			bar = k.Orange
-		}
-		reset, tip := nui.ResetText(q.ResetAt), nui.ResetTip(q.ResetAt)
-		barTip := reset
-		if pct >= 100 && rest {
-			reset, tip = nui.RecoverText(a.RestUntil), nui.RecoverTip(a.RestUntil)
-			barTip = reset + nui.T(", switched to the next")
-		}
-		ui.Text(c, name).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Width(60).Shrink(0)
-		nui.FillBar(c, float32(left)/100, bar, 6).Grow(1).MinWidth(24).Tooltip(barTip)
-		ui.Text(c, nui.T("{0}% left", left)).FontSize(nui.FSSm).Bold().TextColor(k.Text).SingleLine().Width(72).TextAlign(ui.End)
-		if !narrow {
-			// As wide as its words ("resets Sat 03:00"), never cut.
-			ui.Text(c, reset).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().MinWidth(108).Shrink(0).Tooltip(tip)
-		}
-	})
-	// A narrow card says when it resets on a line of its own, under the
-	// bar (it was only in the bar's tooltip, which nobody found).
-	if narrow && q.Kind != "balance" {
-		if reset := nui.ResetText(q.ResetAt); reset != "" {
-			tip := nui.ResetTip(q.ResetAt)
-			if int(q.UsedPercent+0.5) >= 100 && rest {
-				reset, tip = nui.RecoverText(a.RestUntil), nui.RecoverTip(a.RestUntil)
-			}
-			ui.Text(c, reset).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().MarginLeft(68).MarginTop(-4).Tooltip(tip)
-		}
-	}
 }
 
 // cardMenuLook is the card's "⋯" menu: the app's menu glass, lined up

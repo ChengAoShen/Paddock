@@ -5,8 +5,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-
-	"paddock/app/client"
 )
 
 // The shared pieces of the pages, the native counterparts of ui.tsx,
@@ -79,15 +77,16 @@ func PageColumn(c *ui.Context, bottom float32) ui.Element {
 // sidebar width; else the page's own content width, less inset (how much
 // narrower than the page's content the element is: a card's padding).
 var room struct {
-	page  float32 // the content width of the page being built
-	state string  // the page, the window's width and the sidebar's
-	seen  map[string]float32
+	page   float32 // the content width of the page being built
+	window float32 // the window's width
+	state  string  // the page, the window's width and the sidebar's
+	seen   map[string]float32
 }
 
 // setRoom is the frame's: the page about to be built, and its content
 // width.
 func setRoom(head string, window, content float32) {
-	room.page = content
+	room.page, room.window = content, window
 	room.state = fmt.Sprintf("%s|%.0f|%.0f", head, window, content)
 	if room.seen == nil {
 		room.seen = map[string]float32{}
@@ -110,6 +109,10 @@ func Room(e ui.Element, key string, inset float32) float32 {
 	}
 	return max(0, room.page-inset)
 }
+
+// WindowRoom is the width of the window the page is built in (0 for a
+// page built without the frame).
+func WindowRoom() float32 { return room.window }
 
 // PageRoom is the content width of the page being built.
 func PageRoom() float32 { return room.page }
@@ -506,109 +509,6 @@ func b2f(b bool) float32 {
 		return 1
 	}
 	return 0
-}
-
-// ── Status ──────────────────────────────────────────────────
-
-// StatusColor is a status's dot color (theme.css's status colors).
-func StatusColor(c *ui.Context, s client.Status) ui.Color {
-	k := Tok(c)
-	switch s {
-	case client.StatusRunning, client.StatusStarting:
-		return k.Green
-	case client.StatusWaiting:
-		return k.Orange
-	case client.StatusError:
-		return k.Red
-	}
-	return k.Gray
-}
-
-// StatusLabels are the statuses' words in English (lib.ts statusLabel).
-var StatusLabels = map[client.Status]string{
-	client.StatusRunning: "Running", client.StatusStarting: "Starting", client.StatusWaiting: "Waiting",
-	client.StatusError: "Error", client.StatusDone: "Done", client.StatusIdle: "Idle",
-	client.StatusQueued: "Queued", client.StatusStopped: "Stopped",
-}
-
-// StatusText is a status's word in the views' language.
-func StatusText(s client.Status) string {
-	if l, ok := StatusLabels[s]; ok {
-		return T(l)
-	}
-	return string(s)
-}
-
-// Dot is a status dot of a size (.dot: 7 by default).
-func Dot(c *ui.Context, color ui.Color, size float32) ui.Element {
-	return ui.Box(c).Size(size, size).Radius(size / 2).Background(color).Shrink(0)
-}
-
-// StatusDot is a status's dot.
-func StatusDot(c *ui.Context, s client.Status, size float32) ui.Element {
-	if s == client.StatusStopped {
-		// A ring, not a filled dot: it is not finished work (Done and Idle
-		// are filled gray), it is waiting to be resumed.
-		k := Tok(c)
-		return ui.Box(c).Size(size, size).Radius(size/2).Border(1.5, k.Text3).Shrink(0).Tooltip(T("Stopped. Resume or send a message to go on."))
-	}
-	return Dot(c, StatusColor(c, s), size)
-}
-
-// Status is a dot and its word, never color alone (ui.tsx's Status).
-// label "" says the status's own word.
-func Status(c *ui.Context, s client.Status, label string) ui.Element {
-	k := Tok(c)
-	if label == "" {
-		label = StatusText(s)
-	}
-	fg := k.Text
-	switch s {
-	case client.StatusWaiting:
-		fg = k.OrangeFG
-	case client.StatusError:
-		fg = k.RedFG
-	}
-	return ui.Row(c).Gap(5).Shrink(0).Children(func() {
-		d := StatusDot(c, s, 7)
-		if s == client.StatusRunning || s == client.StatusStarting {
-			d.Shadow(0, 0, 0, 3, k.Green.Alpha(.18))
-		}
-		ui.Text(c, label).FontSize(11.5).FontWeight(550).TextColor(fg).SingleLine()
-	})
-}
-
-// Tone is a pill's color (.pill.ok/.warn/.error/.accent, gray otherwise).
-type Tone int
-
-const (
-	ToneGray Tone = iota
-	ToneOK
-	ToneWarn
-	ToneError
-	ToneAccent
-	ToneGold
-)
-
-// Pill says a state in its color and words (.pill).
-func Pill(c *ui.Context, text string, tone Tone) ui.Element {
-	k := Tok(c)
-	fg, bg := k.GrayFG, k.GrayBG
-	switch tone {
-	case ToneOK:
-		fg, bg = k.GreenFG, k.GreenBG
-	case ToneWarn:
-		fg, bg = k.OrangeFG, k.OrangeBG
-	case ToneError:
-		fg, bg = k.RedFG, k.RedBG
-	case ToneAccent:
-		fg, bg = k.BlueFG, k.BlueBG
-	case ToneGold:
-		fg, bg = k.GoldFG, k.Gold.Alpha(.09)
-	}
-	return ui.Row(c).Gap(5).Padding(2, 8).Radius(999).Background(bg).Shrink(0).Children(func() {
-		ui.Text(c, text).FontSize(FSXs).FontWeight(600).TextColor(fg).SingleLine()
-	})
 }
 
 // Badge is a count that needs a look: approvals waiting (.badge), white

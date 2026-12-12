@@ -89,28 +89,36 @@ func TestDomainFiveOverview(t *testing.T) {
 				t.Fatal(err)
 			}
 			settle(tt)
-			domainTexts(t, tt, "General Bot", "Needs you", "Review this request", "Today", "Due today · 14:00", "Running", "Running helper", "New deliverables", "Presented report", "Projects", "Domain Five project", "Quota · 5h 80% · Week 60%", "Bots online · 1", "Machines · 1 online · 0 offline")
+			// The default grid: the General Bot, what needs you, what runs,
+			// quota; on a computer also what is planned.
+			domainTexts(t, tt, "General Bot", "Needs you", "Review this request", "Running", "Running helper", "Quota", "80% left", "60% left", "Open full page", "Edit overview", "Quota · 5h 80% · Week 60%", "Bots online · 1", "Machines · 1 online · 0 offline")
+			if !phone {
+				domainTexts(t, tt, "Planned tasks", "Due today · "+nui.RunTime(src.deadline, true), "Weekly briefing · "+nui.RunTime(src.deadline, true))
+			}
 		})
 	}
 }
 
 func TestDomainFiveCustomizeAndMemory(t *testing.T) {
-	_, b, tt, src := domainFive(t, "/home", false)
+	a, b, tt, src := domainFive(t, "/home", false)
 	ctx := context.Background()
 	if _, err := src.SaveProjectMemory(ctx, "test-project", "# Existing"); err != nil {
 		t.Fatal(err)
 	}
+	// An Overview arranged before the grid keeps its widgets.
+	a.SaveSettings(func(s *nui.Settings) { s.HomeWidgets = "projects:medium,deliverables:small" })
 	settle(tt)
-	domainClick(t, tt, "Customize", "Remove", "Add Running")
-	if got := b.Settings().HomeWidgets; got != "deliverables:medium,projects:medium,running:medium" {
-		t.Fatalf("removed and restored order = %v", got)
+	domainTexts(t, tt, "Projects", "Domain Five project", "New deliverables", "Presented report")
+	// Edit mode: its bar; Done leaves it; nothing was stored yet.
+	domainClick(t, tt, "Edit overview")
+	domainTexts(t, tt, "Add widget", "Reset to default", "Done", "Drop here")
+	if tt.HasText("Open full page") {
+		t.Error("edit mode shows the cards' page links")
 	}
-	domainClick(t, tt, "Reset to defaults")
-	if b.Settings().HomeWidgets != "" {
-		t.Fatal("reset did not restore defaults")
+	domainClick(t, tt, "Done")
+	if tt.HasText("Add widget") || b.Settings().HomeGrid != "" {
+		t.Fatalf("after Done: edit bar shown %v, grid %q", tt.HasText("Add widget"), b.Settings().HomeGrid)
 	}
-	tt.Key(0, ui.KeyEscape)
-	settle(tt)
 	domainClick(t, tt, "Memory", ".paddock/MEMORY.md")
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("# Updated")
