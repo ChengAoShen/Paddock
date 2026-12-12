@@ -86,7 +86,14 @@ func TestNoBrowserInstalled(t *testing.T) {
 	for range 3 {
 		tt.Frame()
 	}
-	for _, s := range []string{"Browser", "No browser found", "Let agents use this browser", "Profile"} {
+	if tt.HasText("Profile") {
+		t.Error("the profile shows before Details is opened")
+	}
+	if err := tt.Click("Details"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, s := range []string{"Browser", "No browser found", "Let agents use this browser", "Profile", "Install", "1. Turn on Developer mode"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
