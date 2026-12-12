@@ -7,6 +7,8 @@ import (
 	"time"
 
 	gopty "github.com/aymanbagabas/go-pty"
+
+	"paddock/internal/proc"
 )
 
 // startTerm runs path in a pseudo console (ConPTY, through
@@ -31,6 +33,7 @@ func startTerm(path string, args, env []string, dir string) (*term, error) {
 		p.Close()
 		return nil, err
 	}
+	job := proc.TrackProcess(cmd.Process.Pid)
 	t := newTerm()
 	t.pty = p
 	t.stop = func() {
@@ -44,12 +47,13 @@ func startTerm(path string, args, env []string, dir string) (*term, error) {
 		case <-t.exited:
 		case <-time.After(3 * time.Second):
 			if cmd.Process != nil {
-				_ = cmd.Process.Kill()
+				job.KillProcess(cmd.Process)
 			}
 		}
 	}
 	go func() {
 		err := cmd.Wait()
+		_ = job.Close()
 		t.ended(err, true)
 		_ = p.Close()
 	}()

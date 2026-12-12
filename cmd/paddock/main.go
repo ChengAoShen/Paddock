@@ -54,6 +54,7 @@ func main() {
 	if len(os.Args) > 1 {
 		cmd = os.Args[1]
 	}
+	applyDaemonMemoryDefaults(cmd)
 	log := cliLog(cmd) // stderr, and the log on disk (logs.go)
 	defer applog.Flush()
 	cfg, err := config.Load(config.Path())

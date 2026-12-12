@@ -448,6 +448,7 @@ func hasImage(blocks []map[string]any) bool {
 
 // printProc is a claude -p process.
 type printProc struct {
+	job    *proc.Job
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
 	stdout io.Reader
@@ -467,14 +468,17 @@ func startPrint(bin string, args, env []string, dir string, stderr io.Writer) (*
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start claude: %w", err)
 	}
-	return &printProc{cmd: cmd, stdin: stdin, stdout: stdout}, nil
+	return &printProc{cmd: cmd, job: proc.TrackProcess(cmd.Process.Pid), stdin: stdin, stdout: stdout}, nil
 }
 
 func (p *printProc) Write(b []byte) (int, error) { return p.stdin.Write(b) }
 func (p *printProc) Close() error                { return p.stdin.Close() }
 func (p *printProc) Stdout() io.Reader           { return p.stdout }
-func (p *printProc) Wait() error                 { return p.cmd.Wait() }
-func (p *printProc) Kill()                       { _ = p.cmd.Process.Kill() }
+func (p *printProc) Wait() error {
+	defer p.job.Close()
+	return p.cmd.Wait()
+}
+func (p *printProc) Kill() { p.job.KillProcess(p.cmd.Process) }
 
 func accountName(dir string) string {
 	if dir == "" {

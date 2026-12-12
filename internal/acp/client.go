@@ -104,6 +104,7 @@ type sessionState struct {
 type Client struct {
 	opts Options
 	cmd  *exec.Cmd
+	job  *proc.Job
 	conn *Conn
 	log  *slog.Logger
 	term terminals
@@ -140,7 +141,7 @@ func Start(opts Options) (*Client, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start %s: %w", opts.Command, err)
 	}
-	c := &Client{opts: opts, cmd: cmd, log: opts.Log, sessions: map[string]*sessionState{}, exit: make(chan struct{})}
+	c := &Client{opts: opts, cmd: cmd, job: proc.TrackProcess(cmd.Process.Pid), log: opts.Log, sessions: map[string]*sessionState{}, exit: make(chan struct{})}
 	if w, ok := opts.Handler.(TerminalWatcher); ok {
 		c.term.watch = w.TerminalOutput
 	}
@@ -151,11 +152,22 @@ func Start(opts Options) (*Client, error) {
 		<-c.conn.Done()
 		_ = stdin.Close()
 		_ = cmd.Wait()
+		_ = c.job.Close()
 		c.log.Debug("agent process ended", "pid", cmd.Process.Pid, "state", cmd.ProcessState.String(), "ran", time.Since(started).Round(time.Millisecond))
 		c.term.closeAll()
 		close(c.exit)
 	}()
 	return c, nil
+}
+
+// stopGroup uses the tracked Windows job when available, or the system's
+// process group signal or tree fallback.
+func stopGroup(cmd *exec.Cmd, job *proc.Job, stop func(*exec.Cmd)) {
+	if job != nil {
+		job.KillProcess(cmd.Process)
+		return
+	}
+	stop(cmd)
 }
 
 // Done is closed when the agent process has exited.
@@ -206,11 +218,16 @@ func (c *Client) Close() error {
 		}
 	}
 	c.mu.Unlock()
-	termGroup(c.cmd)
+	select {
+	case <-c.exit:
+		return nil
+	default:
+	}
+	stopGroup(c.cmd, c.job, termGroup)
 	select {
 	case <-c.exit:
 	case <-time.After(3 * time.Second):
-		killGroup(c.cmd)
+		stopGroup(c.cmd, c.job, killGroup)
 		<-c.exit
 	}
 	return nil

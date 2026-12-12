@@ -8,6 +8,8 @@ import (
 	"time"
 
 	gopty "github.com/aymanbagabas/go-pty"
+
+	"paddock/internal/proc"
 )
 
 // winPTY is a program in a Windows pseudo console (ConPTY, through
@@ -15,6 +17,7 @@ import (
 type winPTY struct {
 	p    gopty.Pty
 	cmd  *gopty.Cmd
+	job  *proc.Job
 	done chan struct{}
 	code int
 }
@@ -38,9 +41,10 @@ func startPTY(spec ptySpec) (ptyProc, error) {
 		p.Close()
 		return nil, err
 	}
-	w := &winPTY{p: p, cmd: cmd, done: make(chan struct{})}
+	w := &winPTY{p: p, cmd: cmd, job: proc.TrackProcess(cmd.Process.Pid), done: make(chan struct{})}
 	go func() {
 		err := cmd.Wait()
+		_ = w.job.Close()
 		w.code = 0
 		if cmd.ProcessState != nil {
 			w.code = cmd.ProcessState.ExitCode()
@@ -59,7 +63,7 @@ func (w *winPTY) Redraw()                     {} // ConPTY repaints on resize on
 func (w *winPTY) Pid() int                    { return w.cmd.Process.Pid }
 
 func (w *winPTY) Kill(grace time.Duration) {
-	_ = w.cmd.Process.Kill()
+	w.job.KillProcess(w.cmd.Process)
 	select {
 	case <-w.done:
 	case <-time.After(grace):

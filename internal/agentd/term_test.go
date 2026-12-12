@@ -88,28 +88,6 @@ func (r *reader) wait(t *testing.T, want string) {
 	t.Fatalf("no %q in output:\n%s", want, r.String())
 }
 
-func waitEvent(t *testing.T, m *Manager, id string, since int64, kind string) Event {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	for {
-		ch, err := m.Events(ctx, id, since)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for e := range ch {
-			since = e.Seq
-			if e.Kind == kind {
-				return e
-			}
-		}
-		if ctx.Err() != nil {
-			t.Fatalf("no %s event in session %s", kind, id)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
-
 // TestTerminalShell: a shell terminal in the session's directory with
 // several viewers: the size a viewer brings reaches the program (which
 // sees SIGWINCH), input from one is seen by all, a read-only viewer can

@@ -23,6 +23,7 @@ const DefaultOutputLimit = 1 << 20
 type terminal struct {
 	session string
 	cmd     *exec.Cmd
+	job     *proc.Job
 	limit   int
 
 	mu        sync.Mutex
@@ -136,8 +137,10 @@ func (ts *terminals) create(root string, req CreateTerminalRequest) (string, err
 	if err := cmd.Start(); err != nil {
 		return "", &RPCError{Code: CodeInternal, Message: fmt.Sprintf("start %s: %v", req.Command, err)}
 	}
+	t.job = proc.TrackProcess(cmd.Process.Pid)
 	go func() {
 		err := cmd.Wait()
+		_ = t.job.Close()
 		st := &ExitStatus{}
 		var ee *exec.ExitError
 		switch {
@@ -201,7 +204,7 @@ func (ts *terminals) kill(session, id string) error {
 	select {
 	case <-t.done:
 	default:
-		killGroup(t.cmd)
+		stopGroup(t.cmd, t.job, killGroup)
 	}
 	return nil
 }
@@ -226,7 +229,7 @@ func (ts *terminals) closeAll() {
 		select {
 		case <-t.done:
 		default:
-			killGroup(t.cmd)
+			stopGroup(t.cmd, t.job, killGroup)
 		}
 	}
 }

@@ -189,6 +189,9 @@ func TestIdleStopExceptions(t *testing.T) {
 		m := base
 		m.Status = st
 		keep(st, m, later)
+		if why := e.h.keepAwake(ctx, w, m, later, 0); why == "" {
+			t.Errorf("%s: would sleep under the idle cap", st)
+		}
 	}
 	m := base
 	m.Goal = &agentd.SessionGoal{Objective: "x", State: agentd.GoalRunning}
@@ -577,5 +580,58 @@ func TestDismissScopeAndForce(t *testing.T) {
 	}
 	if m, _ := e.m.Session(running); m.Status != agentd.StatusStopped || m.StopReason != agentd.StopIdle {
 		t.Fatalf("forced dismissal status: %s (%s)", m.Status, m.StopReason)
+	}
+}
+
+func TestReclaimIdleCap(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	ts1, oldest := delegatedTeam(t, e, gitRepo(t), true)
+	_, newer := delegatedTeam(t, e, gitRepo(t), true)
+	_, kept := delegatedTeam(t, e, gitRepo(t), true)
+	_, unread := delegatedTeam(t, e, gitRepo(t), true)
+
+	if err := e.h.db.PutKV(nodeRulesPrefix+kept.ID, `{"reclaim":"keep"}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.h.db.Send(store.BusMessage{Team: unread.Team, From: store.ToHuman,
+		To: unread.ID, Kind: "message", Text: "hold on"}, []string{unread.ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	var defaults ReclaimSettings
+	e.get(t, "/v1/reclaim", &defaults)
+	if defaults.MaxIdleAlive == nil || *defaults.MaxIdleAlive != 4 {
+		t.Fatalf("expected max_idle_alive default of 4, got %+v", defaults)
+	}
+	for _, value := range []int{-1, 101} {
+		if _, err := e.h.SetReclaimSettings(ReclaimSettings{MaxIdleAlive: &value}); err == nil {
+			t.Fatalf("accepted invalid cap %d", value)
+		}
+	}
+	setCap := func(n int) {
+		t.Helper()
+		if _, err := e.h.SetReclaimSettings(ReclaimSettings{MaxIdleAlive: &n}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	now := time.Now()
+	setCap(0)
+	if got := e.h.ReclaimIdle(ctx, now); len(got) != 0 {
+		t.Fatalf("disabled cap stopped %v", got)
+	}
+
+	setCap(1)
+	if got := e.h.ReclaimIdle(ctx, now); !slices.Equal(got, []string{oldest.ID}) {
+		t.Fatalf("cap stopped %v, want only the oldest worker %s", got, oldest.ID)
+	}
+	if meta, _ := e.m.Session(oldest.ID); meta.Status != agentd.StatusStopped || meta.StopReason != agentd.StopIdle {
+		t.Fatalf("oldest worker status=%s reason=%q", meta.Status, meta.StopReason)
+	}
+	for _, id := range []string{newer.ID, kept.ID, unread.ID, ts1.Lead} {
+		if meta, _ := e.m.Session(id); meta.Status != agentd.StatusIdle {
+			t.Errorf("session %s should still be idle, got %s", id, meta.Status)
+		}
 	}
 }

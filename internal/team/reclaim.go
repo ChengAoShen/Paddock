@@ -41,12 +41,17 @@ const reclaimKey = "reclaim/settings"
 // DefaultIdleStop is how long a finished member stays up idle.
 const DefaultIdleStop = 30 * time.Minute
 
+const defaultMaxIdleAlive = 4
+
 // ReclaimSettings are the Hub's settings for idle members
 // (GET/PUT /v1/reclaim).
 type ReclaimSettings struct {
 	// IdleMinutes: a member idle this long is stopped; 0 never. Nil (not
 	// set) is the default, 30.
 	IdleMinutes *int `json:"idle_minutes,omitempty"`
+	// MaxIdleAlive caps idle reclaimable agents across the Hub. Nil is 4.
+	// Zero disables the cap.
+	MaxIdleAlive *int `json:"max_idle_alive,omitempty"`
 	// AutoMerge: a delegated member's branch is merged into its lead's
 	// when it reports done (automerge.go); nil (not set) is on. A team's
 	// own setting wins.
@@ -68,6 +73,13 @@ func (s ReclaimSettings) idle() time.Duration {
 	return time.Duration(max(*s.IdleMinutes, 0)) * time.Minute
 }
 
+func (s ReclaimSettings) maxIdleAlive() int {
+	if s.MaxIdleAlive == nil {
+		return defaultMaxIdleAlive
+	}
+	return *s.MaxIdleAlive
+}
+
 func (h *Hub) reclaimSettings() ReclaimSettings {
 	var s ReclaimSettings
 	if v, err := h.db.GetKV(reclaimKey); err == nil {
@@ -82,6 +94,9 @@ func (h *Hub) SetReclaimSettings(s ReclaimSettings) (ReclaimSettings, error) {
 	if s.IdleMinutes == nil {
 		s.IdleMinutes = old.IdleMinutes
 	}
+	if s.MaxIdleAlive == nil {
+		s.MaxIdleAlive = old.MaxIdleAlive
+	}
 	if s.AutoMerge == nil {
 		s.AutoMerge = old.AutoMerge
 	}
@@ -90,6 +105,9 @@ func (h *Hub) SetReclaimSettings(s ReclaimSettings) (ReclaimSettings, error) {
 	}
 	if s.IdleMinutes != nil && (*s.IdleMinutes < 0 || *s.IdleMinutes > 7*24*60) {
 		return s, badRequest(errors.New("idle_minutes: 0 (never) to 10080 (a week)"))
+	}
+	if s.MaxIdleAlive != nil && (*s.MaxIdleAlive < 0 || *s.MaxIdleAlive > 100) {
+		return s, badRequest(errors.New("max_idle_alive must be between 0 and 100"))
 	}
 	b, _ := json.Marshal(s)
 	return s, h.db.PutKV(reclaimKey, string(b))
@@ -117,7 +135,7 @@ func (h *Hub) reclaimable(x store.Session, meta agentd.Meta) bool {
 func (h *Hub) keepAwake(ctx context.Context, x store.Session, meta agentd.Meta, now time.Time, idle time.Duration) string {
 	switch {
 	case idle > 0 && h.rulesOf(x.ID).Reclaim == ReclaimKeep:
-		return "kept running" // the person's policy for it (drafts.go): only the idle stop is off
+		return "kept running"
 	case meta.Status != agentd.StatusIdle:
 		return "status " + meta.Status // running, waiting for an approval or an answer, starting, stopped
 	case meta.Offline:
@@ -275,15 +293,21 @@ func (h *Hub) dismiss(ctx context.Context, me store.Session, to string, force bo
 	return jsonResult(out), nil
 }
 
-// ReclaimIdle stops the members that have been idle long enough at now
-// with nothing pending; it returns their ids.
+// ReclaimIdle sleeps completed one-shot members, long-idle members and
+// the oldest members over the Hub-wide idle cap. It returns their IDs.
 func (h *Hub) ReclaimIdle(ctx context.Context, now time.Time) []string {
-	idle := h.reclaimSettings().idle()
+	settings := h.reclaimSettings()
+	idle, idleCap := settings.idle(), settings.maxIdleAlive()
 	teams, err := h.db.Teams()
 	if err != nil {
 		return nil
 	}
+	type candidate struct {
+		id      string
+		updated time.Time
+	}
 	var stopped []string
+	var candidates []candidate
 	for _, t := range teams {
 		members, _ := h.db.TeamSessions(t.ID)
 		for _, x := range members {
@@ -291,11 +315,39 @@ func (h *Hub) ReclaimIdle(ctx context.Context, now time.Time) []string {
 				stopped = append(stopped, x.ID)
 			}
 		}
-		if idle > 0 {
-			stopped = append(stopped, h.sleepIdle(ctx, t.ID, now, idle, false)...)
+		for _, x := range members {
+			meta, err := h.m.Session(x.ID)
+			if err != nil || !h.reclaimable(x, meta) {
+				continue
+			}
+			if idle > 0 && h.keepAwake(ctx, x, meta, now, idle) == "" && h.stopIdleMember(ctx, x, idle) {
+				stopped = append(stopped, x.ID)
+				continue
+			}
+			if idleCap > 0 && h.canSleepUnderIdleCap(ctx, x, meta, now) {
+				candidates = append(candidates, candidate{x.ID, meta.Updated})
+			}
+		}
+	}
+	if excess := len(candidates) - idleCap; idleCap > 0 && excess > 0 {
+		slices.SortStableFunc(candidates, func(a, b candidate) int { return a.updated.Compare(b.updated) })
+		for _, c := range candidates[:excess] {
+			x, err := h.db.Session(c.id)
+			if err != nil {
+				continue
+			}
+			meta, err := h.m.Session(x.ID)
+			if err == nil && meta.Updated.Equal(c.updated) && h.reclaimable(x, meta) &&
+				h.canSleepUnderIdleCap(ctx, x, meta, now) && h.stopIdleMember(ctx, x, 0) {
+				stopped = append(stopped, x.ID)
+			}
 		}
 	}
 	return stopped
+}
+
+func (h *Hub) canSleepUnderIdleCap(ctx context.Context, x store.Session, meta agentd.Meta, now time.Time) bool {
+	return h.rulesOf(x.ID).Reclaim != ReclaimKeep && h.keepAwake(ctx, x, meta, now, 0) == ""
 }
 
 // sleepIdle stops a team's members that may sleep at now, idle being how
@@ -311,19 +363,21 @@ func (h *Hub) sleepIdle(ctx context.Context, team string, now time.Time, idle ti
 		if why := h.keepAwake(ctx, x, meta, now, idle); why != "" {
 			continue
 		}
-		if dryRun {
+		if dryRun || h.stopIdleMember(ctx, x, idle) {
 			out = append(out, x.ID)
-			continue
 		}
-		if err := h.m.StopIdleSession(ctx, x.ID); err != nil {
-			h.log.Info("idle stop", "session", x.ID, "err", err)
-			continue
-		}
-		h.log.Info("stopped an idle team member", "session", x.ID, "name", x.Name, "idle", idle)
-		h.teamEvent(x.Team, "member_idle", map[string]string{"session": x.ID, "name": x.Name})
-		out = append(out, x.ID)
 	}
 	return out
+}
+
+func (h *Hub) stopIdleMember(ctx context.Context, x store.Session, idle time.Duration) bool {
+	if err := h.m.StopIdleSession(ctx, x.ID); err != nil {
+		h.log.Info("idle stop", "session", x.ID, "err", err)
+		return false
+	}
+	h.log.Info("stopped an idle team member", "session", x.ID, "name", x.Name, "idle", idle)
+	h.teamEvent(x.Team, "member_idle", map[string]string{"session": x.ID, "name": x.Name})
+	return true
 }
 
 // SleepIdleNow puts every member of a team that is idle with nothing
@@ -626,6 +680,8 @@ func (h *Hub) reclaimRoutes(mux *http.ServeMux) {
 			n := int(DefaultIdleStop / time.Minute)
 			s.IdleMinutes = &n
 		}
+		cap := s.maxIdleAlive()
+		s.MaxIdleAlive = &cap
 		am, ac := s.autoMerge(), s.autoClean()
 		s.AutoMerge, s.AutoClean = &am, &ac
 		reply(w, s, nil)
