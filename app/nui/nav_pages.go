@@ -155,7 +155,7 @@ func (a *App) navPlaces(c *ui.Context, k *Tokens, rail bool, head string, w *cli
 	folded, inside := 0, false
 	for _, id := range more {
 		folded += n.badge(id)
-		inside = inside || head == navPageOf(id).path[1:] || head == "quotas" && id == "routing"
+		inside = inside || head == navPageOf(id).path[1:] || head == "quotas" && id == "routing" || head == "browser" && id == "library"
 	}
 	if rail {
 		a.navMoreRail(c, k, set, more, folded, inside)

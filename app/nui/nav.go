@@ -90,7 +90,7 @@ func navSectionScroll(c *ui.Context) ui.Element {
 // prep, when given, sets the button up before its click is read (the
 // sidebar's entries drag so).
 func (a *App) navItem(c *ui.Context, k *Tokens, rail bool, head, path, icon, label string, trail func(), railBadge int, prep ...func(ui.Element)) ui.Element {
-	on := head == strings.TrimPrefix(path, "/") || head == "quotas" && path == "/routing"
+	on := head == strings.TrimPrefix(path, "/") || head == "quotas" && path == "/routing" || head == "browser" && path == "/library"
 	b := ui.ButtonBase(c).Height(34).Padding(0, 10).Gap(10).Radius(RItem).Justify(ui.Start).Label(label)
 	for _, f := range prep {
 		f(b)
