@@ -185,7 +185,8 @@ func TestTimelineRangeLabelsAgree(t *testing.T) {
 	for _, lang := range []string{"en", "zh"} {
 		t.Run(lang, func(t *testing.T) {
 			_, tt := boardApp(t, lang, "timeline", 1000)
-			label, oldLabel := nui.T("Last 2 hours"), nui.T("2 hours")
+			// 自动 by default: the toolbar's choice and the ruler's corner agree.
+			label, oldLabel := nui.T("Auto"), nui.T("2 hours")
 			count := 0
 			for _, word := range tt.Texts() {
 				if word == oldLabel {

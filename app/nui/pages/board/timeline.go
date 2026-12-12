@@ -23,7 +23,10 @@ import (
 // history): working a solid bar labelled with its step, waiting for you
 // orange, idle a thin line, asleep nothing; marks on it for delegations,
 // reports, merges and errors (a click opens the conversation). The range
-// is the last 2 hours by default, Today or This week; agents with nothing
+// is 自动 by default, from the earliest activity in view to now fitted to
+// the width with now at the right edge, stretches with no work compressed
+// to breaks (tlaxis.go); the toolbar jumps to 2 hours, Today or This
+// week. Agents with nothing
 // in the range fold into one line per team, and sub-agents whose work is
 // over into their parent's row. Team messages are thin vertical lines
 // between lanes. Every row is the same height.
@@ -33,7 +36,7 @@ const (
 	tlHead  = 216
 	tlRuler = 32
 	tlMinPx = 72
-	tlPadR  = 64 // room after "now"
+	tlPadR  = 36 // room after "now", for its label
 )
 
 var tlSteps = func() []time.Duration {
@@ -52,7 +55,7 @@ type timelineState struct {
 	ppm    float64 // pixels per millisecond; 0 until fitted
 	scroll ui.ScrollState
 	width  float32
-	rng    string // "" (the last 2 hours) | "today" | "week"
+	rng    string // "" 自动 (the earliest activity to now) | "2h" | "today" | "week"
 }
 
 // Timeline row kinds.
@@ -73,16 +76,53 @@ type tlRowT struct {
 	ended int // its program's sub-agents that are over, folded into it
 }
 
-// tlFrom is where the range starts.
-func tlFrom(rng string, now time.Time) time.Time {
+// tlRange is where the range starts: the choice's, or for 自动 ("") the
+// earliest work or wait of the agents in view, at most a week back and at
+// least a quarter of an hour, in whole minutes.
+func tlRange(rng string, agents []client.Agent, now time.Time) time.Time {
 	switch rng {
+	case "2h":
+		return now.Add(-2 * time.Hour)
 	case "today":
 		y, m, d := now.Date()
 		return time.Date(y, m, d, 0, 0, 0, 0, now.Location())
 	case "week":
 		return now.Add(-7 * 24 * time.Hour)
 	}
-	return now.Add(-2 * time.Hour)
+	week := now.Add(-7 * 24 * time.Hour)
+	from := now
+	for _, a := range agents {
+		for _, sp := range client.StateSpans(a, week, now) {
+			if (sp.State == client.StateWorking || sp.State == client.StateWaiting) && sp.Start.Before(from) {
+				from = sp.Start
+			}
+		}
+	}
+	if from.Before(week) {
+		from = week
+	}
+	if now.Sub(from) < 15*time.Minute {
+		from = now.Add(-15 * time.Minute)
+	}
+	return from.Truncate(time.Minute)
+}
+
+// tlActs are the times with work in them, the stretches the axis keeps at
+// scale: working spans and the marks (a wait of days is no work).
+func tlActs(agents []client.Agent, evs []client.TimelineEvent, from, now time.Time) [][2]float64 {
+	var out [][2]float64
+	for _, a := range agents {
+		for _, sp := range client.StateSpans(a, from, now) {
+			if sp.State == client.StateWorking {
+				out = append(out, [2]float64{float64(sp.Start.UnixMilli()), float64(sp.End.UnixMilli())})
+			}
+		}
+	}
+	for _, e := range evs {
+		t := float64(e.T.UnixMilli())
+		out = append(out, [2]float64{t, t})
+	}
+	return out
 }
 
 // subOver: a sub-agent its program ran whose work is over.
@@ -116,11 +156,24 @@ func depth(a client.Agent) int {
 	return 1
 }
 
+// tlOpts shape the timeline: the board's page, or the overview's compact
+// widget (the last hours, no controls, no wheel or keys of its own).
+type tlOpts struct {
+	compact bool
+	hours   int
+}
+
 func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.Agent) {
+	timelineView(c, p, w, agents, &pageStateOf(p.App).st.tl, tlOpts{})
+}
+
+func timelineView(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.Agent, ts *timelineState, o tlOpts) {
 	k := nui.Tok(c)
-	ts := &pageStateOf(p.App).st.tl
 	now := time.Now()
 	fold := pageStateOf(p.App).tlFold
+	if o.compact {
+		fold = nil // the widget shows the teams at work, unfolded, and folds nothing of the board's
+	}
 
 	// Lanes: agents come sorted; a project and a tree take the place of
 	// their first agent.
@@ -142,7 +195,10 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 			projects = append(projects, pid)
 		}
 	}
-	from := tlFrom(ts.rng, now)
+	from := tlRange(ts.rng, agents, now)
+	if o.compact {
+		from = now.Add(-time.Duration(max(1, o.hours)) * time.Hour)
+	}
 	sums := map[string]client.TaskSummary{}
 	for _, t := range w.Tasks {
 		sums[t.ID] = client.Summarize(w, t, now)
@@ -203,7 +259,7 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 				rows = append(rows, tlRowT{kind: rowLane, a: a, ended: ended[a.ID]})
 			}
 			if len(quiet) > 0 {
-				if pageStateOf(p.App).tlFold["quiet:"+task] {
+				if fold["quiet:"+task] {
 					for _, a := range quiet {
 						rows = append(rows, tlRowT{kind: rowLane, a: a, ended: ended[a.ID]})
 					}
@@ -212,28 +268,45 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 			}
 		}
 	}
+	if o.compact {
+		// The teams with work in the range and their agents at work.
+		var kept []tlRowT
+		for i, r := range rows {
+			switch {
+			case r.kind == rowLane:
+				kept = append(kept, r)
+			case r.kind == rowTeam && i+1 < len(rows) && rows[i+1].kind == rowLane:
+				kept = append(kept, r)
+			}
+		}
+		rows = kept
+	}
 
-	// The time range: the earliest start in view (at most a week back) to now.
+	// The axis: the range's start to now, the stretches with no work in
+	// them compressed to breaks (tlaxis.go); fitted, now is at the right edge.
 	nowMs := float64(now.UnixMilli())
 	t0 := float64(from.UnixMilli())
-	t1 := nowMs
+	evList := client.TimelineEvents(w, from)
+	events := map[string][]client.TimelineEvent{}
+	for _, e := range evList {
+		events[e.AgentID] = append(events[e.AgentID], e)
+	}
+	segs := tlSegments(tlActs(agents, evList, from, now), t0, nowMs)
 
 	width := ts.width
 	if width <= tlHead {
 		winW, _ := c.Size()
 		width = winW - nui.NavW - nui.AsideW - 60
 	}
-	fitK := float64(width-tlHead-tlPadR) / (t1 - t0)
-	// First view: the whole range fits.
-	if ts.ppm == 0 && ts.width > tlHead {
-		ts.ppm, ts.scroll.X = fitK, 0
-	}
+	fk := fitK(segs, width-tlHead-tlPadR)
+	// ts.ppm 0 is fitted: the whole range in view at any width, as now moves.
 	kk := ts.ppm
-	if kk == 0 {
-		kk = fitK
+	if kk < fk {
+		kk = fk
 	}
-	total := float32(math.Max(float64(width-tlHead), (t1-t0)*kk+tlPadR))
-	x := func(ms float64) float32 { return float32((ms - t0) * kk) }
+	ax := newAxis(segs, kk)
+	total := float32(math.Max(float64(width-tlHead), float64(ax.width()+tlPadR)))
+	x := ax.x
 
 	zoomAt := func(f float64, px float32) {
 		if px < 0 {
@@ -241,23 +314,25 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 		}
 		// From the zoom as it is now, not as this frame began: a pinch
 		// sends several small steps a frame, and each builds on the last.
-		cur := ts.ppm
-		if cur == 0 {
-			cur = kk
-		}
-		ms := t0 + float64(ts.scroll.X+px)/cur
-		nk := math.Min(math.Max(cur*f, fitK), 2.0/1000)
+		cur := math.Max(ts.ppm, fk)
+		ms := newAxis(segs, cur).time(ts.scroll.X + px)
+		nk := math.Min(math.Max(cur*f, fk), 2.0/1000)
 		ts.ppm = nk
-		ts.scroll.X = float32((ms-t0)*nk) - px
+		if nk <= fk {
+			ts.ppm = 0
+		}
+		ts.scroll.X = max(0, newAxis(segs, nk).x(ms)-px)
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyMinus) {
-		zoomAt(0.8, -1)
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyEqual) {
-		zoomAt(1.25, -1)
-	}
-	if c.Shortcut(ui.Cmd, ui.Key0) {
-		ts.ppm, ts.scroll.X = fitK, 0
+	if !o.compact {
+		if c.Shortcut(ui.Cmd, ui.KeyMinus) {
+			zoomAt(0.8, -1)
+		}
+		if c.Shortcut(ui.Cmd, ui.KeyEqual) {
+			zoomAt(1.25, -1)
+		}
+		if c.Shortcut(ui.Cmd, ui.Key0) {
+			ts.ppm, ts.scroll.X = 0, 0
+		}
 	}
 
 	// Ruler: the smallest step whose labels are at least tlMinPx apart.
@@ -269,19 +344,24 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 		}
 	}
 	_, off := now.Zone()
-	offMs := float64(off) * 1000
-	stepMs := float64(step.Milliseconds())
-	var ticks []float64
-	for tk := math.Ceil((t0+offMs)/stepMs)*stepMs - offMs; tk <= t1+tlPadR/kk; tk += stepMs {
-		ticks = append(ticks, tk)
+	sameDay := func(a, b float64) bool {
+		ya, ma, da := time.UnixMilli(int64(a)).Local().Date()
+		yb, mb, db := time.UnixMilli(int64(b)).Local().Date()
+		return ya == yb && ma == mb && da == db
 	}
-	label := func(ms float64) string {
-		d := time.UnixMilli(int64(ms)).Local()
+	ticks := ax.ticks(float64(step.Milliseconds()), float64(off)*1000, float64(tlPadR)/kk, tlMinPx, sameDay)
+	label := func(tk tlTick) string {
+		d := time.UnixMilli(int64(tk.ms)).Local()
+		date := nui.T("{0}/{1}", int(d.Month()), d.Day())
 		if step >= 24*time.Hour || (d.Hour() == 0 && d.Minute() == 0) {
-			return nui.T("{0}/{1}", int(d.Month()), d.Day())
+			return date
+		}
+		if tk.dated {
+			return date + " " + nui.Clock(d)
 		}
 		return nui.Clock(d)
 	}
+	breaks := ax.breaks()
 
 	// Messages between two lanes on screen: a thin vertical line at their time.
 	laneY := map[string]float32{}
@@ -289,10 +369,6 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 		if r.kind == rowLane {
 			laneY[r.a.ID] = float32(i)*tlRow + tlRow/2
 		}
-	}
-	events := map[string][]client.TimelineEvent{}
-	for _, e := range client.TimelineEvents(w, from) {
-		events[e.AgentID] = append(events[e.AgentID], e)
 	}
 	nowX := x(nowMs)
 	height := float32(len(rows)) * tlRow
@@ -302,8 +378,99 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 	// over it, as the panels' glass (not a flat grey).
 	panelBG := over(k.GlassBG, k.WindowTint.Alpha(1))
 	headBG := over(k.FrostBG, panelBG)
+	corner := rangeWord(ts.rng)
+	if o.compact {
+		corner = nui.T("Last {0} hours", max(1, o.hours))
+	}
+
+	content := func() {
+		ui.Column(c).Width(tlHead + total).Height(tlRuler + height).Children(func() {
+			// The ruler, stuck to the top; its corner stuck to the left too.
+			ui.Row(c).Height(tlRuler).Sticky().Top(0).ZIndex(4).Background(panelBG).
+				BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Children(func() {
+				ui.Row(c).Width(tlHead).Height(tlRuler).Shrink(0).Padding(0, 16).Sticky().Left(0).ZIndex(5).Background(headBG).
+					BorderWidth(0, 1, 0, 0).BorderColor(k.Hairline).Children(func() {
+					ui.Text(c, corner).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+				})
+				ui.Box(c).Width(total).Height(tlRuler).Shrink(0).Children(func() {
+					for _, tk := range ticks {
+						tx := tk.x
+						// Not under "N agents" either: the ruler's corner is
+						// glass, and a label scrolled under it showed through.
+						if math.Abs(float64(tx-nowX)) <= 44 || tx < ts.scroll.X {
+							continue
+						}
+						ui.Row(c.Key(int64(tk.ms))).Absolute().Left(tx).Top(0).Bottom(0).PaddingLeft(6).Children(func() {
+							ui.Box(c).Absolute().Left(0).Bottom(0).Size(1, 8).Background(k.Hairline)
+							ui.Text(c, label(tk)).FontSize(nui.FSXs).TextColor(k.Text3).NoWrap()
+						})
+					}
+					// The breaks: a mark where idle time was left out, its length in the tooltip.
+					for i, bx := range breaks {
+						gap := time.Duration(ax.segs[i+1].t0-ax.segs[i].t1) * time.Millisecond
+						ui.Box(c.Key(fmt.Sprint("brk", i))).Absolute().Left(bx).Top(0).Size(tlBreakW, tlRuler).ZIndex(1).Background(panelBG).
+							Tooltip(nui.T("{0} with no work, compressed", longElapsed(gap))).
+							Draw(func(pt *ui.Painter, rc ui.Rect) { breakMark(pt, rc, k.Text3) })
+					}
+					ui.Row(c).Attach(ui.AnchorTopLeft, ui.AnchorTop).Left(nowX).Top(6).Height(20).Padding(0, 8).Radius(999).Background(k.Accent).
+						ZIndex(2).Children(func() {
+						ui.Text(c, nui.T("now")).FontSize(nui.FSXs).FontWeight(600).TextColor(k.AccentFG).NoWrap()
+					})
+				})
+			})
+			ui.Box(c).Height(height).Children(func() {
+				// Grid lines, breaks, now, and messages, under the lanes' heads.
+				ui.Box(c).Absolute().Top(0).Left(tlHead).Size(total, height).PassThrough().ZIndex(-1).Draw(func(pt *ui.Painter, rc ui.Rect) {
+					for _, tk := range ticks {
+						tx := rc.X + tk.x
+						pt.Line(tx, rc.Y, tx, rc.Y+rc.H, 1, k.Hairline.Alpha(float32(k.Hairline.A)/255*.6))
+					}
+					for _, bx := range breaks {
+						l := rc.X + bx
+						band := (&ui.Path{}).MoveTo(l, rc.Y).LineTo(l+tlBreakW, rc.Y).LineTo(l+tlBreakW, rc.Y+rc.H).LineTo(l, rc.Y+rc.H).Close()
+						pt.FillPath(band, k.Hover.Alpha(float32(k.Hover.A)/255*.8))
+						pt.StrokePath((&ui.Path{}).MoveTo(l+tlBreakW/2-3, rc.Y).LineTo(l+tlBreakW/2-3, rc.Y+rc.H).Dash(0, 3, 3), 1, k.Hairline)
+						pt.StrokePath((&ui.Path{}).MoveTo(l+tlBreakW/2+3, rc.Y).LineTo(l+tlBreakW/2+3, rc.Y+rc.H).Dash(0, 3, 3), 1, k.Hairline)
+					}
+					for _, m := range w.Messages {
+						y1, ok1 := laneY[m.From]
+						y2, ok2 := laneY[m.To]
+						if !ok1 || !ok2 || m.From == m.To {
+							continue
+						}
+						mx := rc.X + x(float64(m.Time.UnixMilli()))
+						pt.Line(mx, rc.Y+y1, mx, rc.Y+y2, 1, k.Text3)
+						pt.FillPath((&ui.Path{}).Circle(mx, rc.Y+y1, 2.5), k.Text3)
+						to := (&ui.Path{}).Circle(mx, rc.Y+y2, 3.5)
+						pt.FillPath(to, over(k.SegOn, k.WindowTint))
+						pt.StrokePath(to, 1.5, k.Text2)
+					}
+					pt.Line(rc.X+nowX, rc.Y, rc.X+nowX, rc.Y+rc.H, 1.5, k.Accent)
+				})
+				for _, r := range rows {
+					switch r.kind {
+					case rowSeg:
+						segRow(p.App, c, r, total, headBG)
+					case rowTeam:
+						teamRow(c, p, r, total, headBG, from, now)
+					case rowQuiet:
+						quietRow(p.App, c, r, total, headBG)
+					default:
+						lane(c, p, r, events[r.a.ID], total, x, from, now, headBG)
+					}
+				}
+			})
+		})
+	}
 
 	ui.Box(c).Grow(1).MinHeight(0).Children(func() {
+		if o.compact {
+			// No scrolling of its own: the overview scrolls the page.
+			box := ui.Box(c).Grow(1).MinHeight(0).Clip()
+			ts.width = box.Bounds().W
+			box.Children(content)
+			return
+		}
 		sc := ui.ScrollBoth(c).Grow(1).TrackScroll(&ts.scroll).PaddingRight(nui.ScrollGutter).PaddingBottom(nui.ScrollGutter)
 		sc.HandleInput(func(ev ui.InputEvent) bool {
 			switch {
@@ -324,72 +491,8 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 			return nui.ScrollSideways(&ts.scroll, ev)
 		})
 		ts.width = sc.Bounds().W - nui.ScrollGutter
-		sc.Children(func() {
-			ui.Column(c).Width(tlHead + total).Height(tlRuler + height).Children(func() {
-				// The ruler, stuck to the top; its corner stuck to the left too.
-				ui.Row(c).Height(tlRuler).Sticky().Top(0).ZIndex(4).Background(panelBG).
-					BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Children(func() {
-					ui.Row(c).Width(tlHead).Height(tlRuler).Shrink(0).Padding(0, 16).Sticky().Left(0).ZIndex(5).Background(headBG).
-						BorderWidth(0, 1, 0, 0).BorderColor(k.Hairline).Children(func() {
-						ui.Text(c, rangeWord(ts.rng)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
-					})
-					ui.Box(c).Width(total).Height(tlRuler).Shrink(0).Children(func() {
-						for _, tk := range ticks {
-							tx := x(tk)
-							// Not under "N agents" either: the ruler's corner is
-							// glass, and a label scrolled under it showed through.
-							if math.Abs(float64(tx-nowX)) <= 56 || tx < ts.scroll.X {
-								continue
-							}
-							ui.Row(c.Key(int64(tk))).Absolute().Left(tx).Top(0).Bottom(0).PaddingLeft(6).Children(func() {
-								ui.Box(c).Absolute().Left(0).Bottom(0).Size(1, 8).Background(k.Hairline)
-								ui.Text(c, label(tk)).FontSize(nui.FSXs).TextColor(k.Text3).NoWrap()
-							})
-						}
-						ui.Row(c).Attach(ui.AnchorTopLeft, ui.AnchorTop).Left(nowX).Top(6).Height(20).Padding(0, 8).Radius(999).Background(k.Accent).
-							Children(func() {
-								ui.Text(c, nui.T("now")).FontSize(nui.FSXs).FontWeight(600).TextColor(k.AccentFG).NoWrap()
-							})
-					})
-				})
-				ui.Box(c).Height(height).Children(func() {
-					// Grid lines, now, and messages, under the lanes' heads.
-					ui.Box(c).Absolute().Top(0).Left(tlHead).Size(total, height).PassThrough().ZIndex(-1).Draw(func(pt *ui.Painter, rc ui.Rect) {
-						for _, tk := range ticks {
-							tx := rc.X + x(tk)
-							pt.Line(tx, rc.Y, tx, rc.Y+rc.H, 1, k.Hairline.Alpha(float32(k.Hairline.A)/255*.6))
-						}
-						for _, m := range w.Messages {
-							y1, ok1 := laneY[m.From]
-							y2, ok2 := laneY[m.To]
-							if !ok1 || !ok2 || m.From == m.To {
-								continue
-							}
-							mx := rc.X + x(float64(m.Time.UnixMilli()))
-							pt.Line(mx, rc.Y+y1, mx, rc.Y+y2, 1, k.Text3)
-							pt.FillPath((&ui.Path{}).Circle(mx, rc.Y+y1, 2.5), k.Text3)
-							to := (&ui.Path{}).Circle(mx, rc.Y+y2, 3.5)
-							pt.FillPath(to, over(k.SegOn, k.WindowTint))
-							pt.StrokePath(to, 1.5, k.Text2)
-						}
-						pt.Line(rc.X+nowX, rc.Y, rc.X+nowX, rc.Y+rc.H, 1.5, k.Accent)
-					})
-					for _, r := range rows {
-						switch r.kind {
-						case rowSeg:
-							segRow(p.App, c, r, total, headBG)
-						case rowTeam:
-							teamRow(c, p, r, total, headBG, from, now)
-						case rowQuiet:
-							quietRow(p.App, c, r, total, headBG)
-						default:
-							lane(c, p, r, events[r.a.ID], total, x, from, now, headBG)
-						}
-					}
-				})
-			})
-		})
-		// The zoom, at the bottom right.
+		sc.Children(content)
+		// The zoom, at the bottom right (the range is in the board's toolbar).
 		nui.Glass(c, ui.Row(c).Absolute().Right(16).Bottom(16).Height(32).Padding(0, 2).Radius(nui.RBtn)).
 			Background(over(k.GlassBG, k.WindowTint)).ZIndex(6).Children(func() {
 			icon := func(name, tip string, fn func()) {
@@ -402,26 +505,6 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 					fn()
 				}
 			}
-			for _, rng := range []string{"", "today", "week"} {
-				label := rangeWord(rng)
-				on := ts.rng == rng
-				b := ui.ButtonBase(c.Key("rng"+rng)).Height(28).Radius(6).Padding(0, 8).TextColor(k.Text2).Label(label)
-				if on {
-					b.Background(k.SegOn).TextColor(k.Text)
-				} else if b.Hovered() {
-					b.Background(k.Hover).TextColor(k.Text)
-				}
-				b.Children(func() {
-					t := ui.Text(c, label).FontSize(nui.FSSm)
-					if on {
-						t.FontWeight(600)
-					}
-				})
-				if b.Clicked() && !on {
-					ts.rng, ts.ppm, ts.scroll.X = rng, 0, 0
-				}
-			}
-			ui.Box(c).Size(1, 16).Margin(0, 2).Background(k.Hairline)
 			icon("minus", nui.T("Zoom out (⌘−)"), func() { zoomAt(0.8, -1) })
 			icon("plus", nui.T("Zoom in (⌘+)"), func() { zoomAt(1.25, -1) })
 			ui.Box(c).Size(1, 16).Margin(0, 2).Background(k.Hairline)
@@ -431,13 +514,29 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 			}
 			fit.Children(func() { ui.Text(c, nui.T("Fit")).FontSize(nui.FSSm) })
 			if fit.Clicked() {
-				ts.ppm, ts.scroll.X = fitK, 0
+				ts.ppm, ts.scroll.X = 0, 0
 			}
 		})
 	})
-	if ts.ppm == 0 && ts.width > tlHead {
+	if ts.width <= tlHead {
 		c.AnimationFrame() // fit once the width is known
 	}
+}
+
+// breakMark is the ruler's mark of a break: two slanted strokes.
+func breakMark(pt *ui.Painter, rc ui.Rect, col ui.Color) {
+	cx, y0, y1 := rc.X+rc.W/2, rc.Y+rc.H/2-6, rc.Y+rc.H/2+6
+	pt.Line(cx-5, y1, cx-1, y0, 1.5, col)
+	pt.Line(cx+1, y1, cx+5, y0, 1.5, col)
+}
+
+// longElapsed is elapsed, with days for a long stretch: "3d 4h".
+func longElapsed(d time.Duration) string {
+	if d >= 24*time.Hour {
+		h := int(d.Hours())
+		return nui.T("{0}d {1}h", h/24, h%24)
+	}
+	return elapsed(d)
 }
 
 func segRow(a *nui.App, c *ui.Context, r tlRowT, total float32, headBG ui.Color) {
@@ -469,15 +568,20 @@ func segRow(a *nui.App, c *ui.Context, r tlRowT, total float32, headBG ui.Color)
 	})
 }
 
-// rangeWord names the range on the controls and in the ruler's corner.
+// tlRanges are the range choices in the toolbar: 自动, then the jumps.
+func tlRanges() []string { return []string{"", "2h", "today", "week"} }
+
+// rangeWord names the range on the toolbar and in the ruler's corner.
 func rangeWord(rng string) string {
 	switch rng {
+	case "2h":
+		return nui.T("Last 2 hours")
 	case "today":
 		return nui.T("Today")
 	case "week":
 		return nui.T("This week")
 	}
-	return nui.T("Last 2 hours")
+	return nui.T("Auto")
 }
 
 // teamRow is a team's summary: its title, its time working and waiting
@@ -583,7 +687,7 @@ func lane(c *ui.Context, p *nui.Page, r tlRowT, evs []client.TimelineEvent, tota
 		ui.Box(c).Width(total).Height(tlRow).Shrink(0).ZIndex(-1).BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline.Alpha(float32(k.Hairline.A) / 255 * .6)).Children(func() {
 			for i, s := range client.StateSpans(a, from, now) {
 				l, rr := x(ms(s.Start)), x(ms(s.End))
-				wpx := max(3, rr-l)
+				wpx := max(tlMinBar, rr-l)
 				tip := s.Label
 				if tip != "" {
 					tip += "\n"

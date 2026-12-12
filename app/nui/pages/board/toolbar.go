@@ -15,8 +15,9 @@ import (
 //
 // Nothing in it may overlap at any width: as the bar narrows, the views
 // lose their words, the sort its long name, then the sort and New team
-// show their icons alone one after the other, then the filters fold into a ⋯ menu, then the
-// sort too.
+// show their icons alone one after the other, then the filters fold into
+// a ⋯ menu (on the timeline before its range buttons), then the range
+// becomes a dropdown, then the sort folds too.
 
 var views = []struct{ id, label, icon string }{
 	{"graph", "Graph", "board"}, {"timeline", "Timeline", "chart.bar.xaxis"}, {"columns", "Columns", "rectangle.split.3x1"},
@@ -74,7 +75,7 @@ func filterDefs(w *client.Workspace) []filterDef {
 // foldSlack is the room kept in hand when a fold is chosen.
 const foldSlack = 24
 
-// fold is how far the bar folds, 0 (none of it) to 6.
+// fold is how far the bar folds, 0 (none of it) to 7.
 type fold int
 
 const (
@@ -84,6 +85,7 @@ const (
 	foldSortIcon       // the sort shows its icon alone (its name in the tooltip)
 	foldIcons          // New team shows its icon alone too
 	foldFilters        // the filters go into the ⋯ menu
+	foldRangeMenu      // the timeline's range buttons become one dropdown
 	foldSort           // the sort too
 )
 
@@ -105,6 +107,9 @@ func toolbar(c *ui.Context, p *nui.Page, w *client.Workspace, f nui.BoardFilters
 			sep(c)
 		}
 		viewSwitch(c, p, viewName, lv >= foldViewWords)
+		if viewName == "timeline" {
+			rangeSwitch(c, p, lv >= foldRangeMenu)
+		}
 		sep(c)
 		if lv < foldFilters {
 			for _, d := range defs {
@@ -170,6 +175,17 @@ func chooseFold(a *nui.App, c *ui.Context, defs []filterDef, f nui.BoardFilters,
 			item(1)
 		}
 		item(vw)
+		if viewName == "timeline" {
+			if lv >= foldRangeMenu {
+				item(dd(rangeWord(pageStateOf(a).st.tl.rng)))
+			} else {
+				rw := float32(4 + 2*3)
+				for _, r := range tlRanges() {
+					rw += 10 + tw(rangeWord(r), nui.FSSm, 600) + 10
+				}
+				item(rw)
+			}
+		}
 		item(1)
 		if lv < foldFilters {
 			for _, d := range defs {
@@ -271,6 +287,56 @@ func viewSwitch(c *ui.Context, p *nui.Page, cur string, iconsOnly bool) {
 					id = ""
 				}
 				p.Go(nui.BoardQuery(p, map[string]string{"view": id}))
+			}
+		}
+	})
+}
+
+// rangeSwitch is the timeline's range, beside the view switch: 自动 (the
+// earliest activity to now) and the jumps, 2 hours, today, this week; a
+// dropdown when the bar is short of room. Choosing one fits it again.
+func rangeSwitch(c *ui.Context, p *nui.Page, menu bool) {
+	k := nui.Tok(c)
+	ts := &pageStateOf(p.App).st.tl
+	choose := func(r string) { ts.rng, ts.ppm, ts.scroll.X = r, 0, 0 }
+	tip := func(r string) string {
+		if r == "" {
+			return nui.T("From the earliest activity to now")
+		}
+		return rangeWord(r)
+	}
+	if menu {
+		var opts []nui.Option
+		for _, r := range tlRanges() {
+			opts = append(opts, nui.Option{Value: r, Label: rangeWord(r)})
+		}
+		v := ts.rng
+		if nui.Dropdown(c.Key("rng"), &v, opts, nui.DropdownOpts{}).Label(nui.T("Time range")).Tooltip(nui.T("Time range")).Changed() {
+			choose(v)
+		}
+		return
+	}
+	nui.Frost(c, ui.Row(c).Height(32).Padding(2).Gap(2).Radius(10).Shrink(0)).Label(nui.T("Time range")).Children(func() {
+		for _, r := range tlRanges() {
+			r := r
+			on := ts.rng == r
+			b := ui.ButtonBase(c.Key("rng"+r)).Height(26).Padding(0, 10).Radius(nui.RTab).Label(rangeWord(r)).Tooltip(tip(r))
+			if on {
+				b.Background(k.SegOn).Shadow(0, 1, 3, 0, k.SegOnShadow).TextColor(k.Text)
+			} else {
+				b.TextColor(k.Text2)
+				if b.Hovered() {
+					b.Background(k.Hover)
+				}
+			}
+			b.Children(func() {
+				t := ui.Text(c, rangeWord(r)).FontSize(nui.FSSm).SingleLine()
+				if on {
+					t.FontWeight(600)
+				}
+			})
+			if b.Clicked() && !on {
+				choose(r)
 			}
 		}
 	})

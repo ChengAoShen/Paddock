@@ -668,14 +668,19 @@ func init() {
 // Chinese translations: the team board's 整修 (phase 4).
 func init() {
 	for en, zh := range map[string]string{
-		"This task":             "这个任务",
-		"Show all tasks":        "显示所有任务",
-		"Today {0}":             "今天 {0}",
-		"Show {0} finished":     "展开 {0} 个已完成",
-		"Fold the finished":     "收起已完成",
-		"{0} more tasks":        "还有 {0} 个任务",
-		"Its task":              "它的任务",
-		"Open its deliverables": "打开它的交付物",
+		"This task":                         "这个任务",
+		"Show all tasks":                    "显示所有任务",
+		"Today {0}":                         "今天 {0}",
+		"Show {0} finished":                 "展开 {0} 个已完成",
+		"Fold the finished":                 "收起已完成",
+		"{0} more tasks":                    "还有 {0} 个任务",
+		"Its task":                          "它的任务",
+		"Open its deliverables":             "打开它的交付物",
+		"{0}d {1}h":                         "{0} 天 {1} 小时",
+		"{0} with no work, compressed":      "{0} 没有工作，已压缩",
+		"Last {0} hours":                    "最近 {0} 小时",
+		"From the earliest activity to now": "从最早的活动到现在",
+		"Time range":                        "时间范围",
 	} {
 		zhNative[en] = zh
 	}
