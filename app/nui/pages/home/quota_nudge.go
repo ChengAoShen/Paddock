@@ -37,9 +37,9 @@ func quotaNudge(c *ui.Context, p *nui.Page, accounts []client.Account) {
 	nui.Card(c).Padding(10, 12).Gap(6).Children(func() {
 		ui.Row(c).AlignItems(ui.Start).Gap(8).Children(func() {
 			ui.Column(c).Gap(4).Grow(1).Shrink(1).Children(func() {
-				heading(c, nui.T("Quota resetting soon"))
+				nui.CardTitle(c, nui.T("Quota resetting soon"))
 				for _, line := range lines {
-					muted(c, line)
+					nui.Note(c, line)
 				}
 			})
 			if nui.IconBtn(c, "xmark", nui.T("Dismiss quota reminder"), 12).Clicked() {

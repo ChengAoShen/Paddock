@@ -20,18 +20,16 @@ func init() {
 }
 
 type state struct {
-	message   string
-	sending   bool
-	customize bool
-	memory    *memoryEditor
-	proposal  *botProposal
+	message  string
+	sending  bool
+	memory   *memoryEditor
+	proposal *botProposal
 }
 
 func view(c *ui.Context, p *nui.Page) {
-	root := ui.Column(c).Gap(14)
-	st := ui.Local(root, "overview", func() state { return state{} })
+	st := homeState(p.App)
 	w := p.Workspace()
-	root.Children(func() {
+	ui.Column(c).Gap(14).Children(func() {
 		if w == nil {
 			nui.Loading(c)
 			return
@@ -40,84 +38,67 @@ func view(c *ui.Context, p *nui.Page) {
 			quotaButton(c, p, w)
 		}
 		quotaNudge(c.Key("quota-nudge"), p, w.Accounts)
-		composer(c, p, w, st)
-		body := ui.Row(c).Gap(14)
-		if p.Phone {
-			body = ui.Column(c).Gap(14)
-		}
-		body.Children(func() {
-			triage := ui.Column(c).Gap(12)
-			if !p.Phone {
-				width := float32(280)
-				if len(w.Attention) == 0 {
-					width = 220
-				}
-				triage.Width(width).MinWidth(150)
-			}
-			triage.Children(func() {
-				attention(c, p, w)
-				today(c, p, w)
-			})
-			widgets(c, p, w, st)
-		})
+		nui.WidgetGrid(c.Key("grid"), p, w, defaultGrid(p.App.Settings()))
 		statusBar(c, p, w)
-		if st.customize {
-			customize(c.Key("customize"), p, &st.customize)
-		}
 		if st.memory != nil {
 			memory(c.Key("memory"), p, st)
 		}
 	})
 }
 
-func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
-	session, route := "", "/new"
-	if w.Secretary != nil && w.Secretary.Enabled {
+// homeState is the Overview's state, which its widgets share.
+func homeState(a *nui.App) *state {
+	return nui.StateOf(a, "home", func() *state { return &state{} })
+}
+
+// botRoute is the General Bot's conversation, or a new task without one.
+func botRoute(w *client.Workspace) (session, route string) {
+	session, route = "", "/new"
+	if w != nil && w.Secretary != nil && w.Secretary.Enabled {
 		session = w.Secretary.Session
 		route = "/session/" + cmp.Or(session, "secretary")
 	}
-	nui.Card(c).Padding(12).Gap(8).Children(func() {
-		ui.Row(c).Gap(8).Children(func() {
-			heading(c, nui.T("General Bot"))
-			ui.Spacer(c)
-			link(c, nui.T("Open conversation"), route, p)
-			nui.IconBtn(c, "plus", nui.T("Create"), 16).PopoverMenuButton(func(m *ui.Menu) {
-				if m.Item(nui.T("New task")).Chosen() {
-					p.Go("/new")
-				}
-				if m.Item(nui.T("New event")).Chosen() {
-					p.Go("/schedule?new=1")
-				}
-			}, nui.MenuLook(c))
-		})
-		ui.Row(c).Gap(8).Children(func() {
-			input := nui.TextBox(c, &st.message, nui.T("Say something, or assign a task…")).Grow(1).MinWidth(0)
-			button := nui.Btn(c, nui.T("Send"), "", nui.BtnPrimary, nui.BtnMd).Disabled(st.sending)
-			if st.sending || (!input.Submitted() && !button.Clicked()) {
-				return
+	return session, route
+}
+
+// composer is the General Bot widget: a line to it, and what it proposes.
+func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
+	session, route := botRoute(w)
+	ui.Row(c).Gap(8).Children(func() {
+		input := nui.TextBox(c, &st.message, nui.T("Say something, or assign a task…")).Grow(1).MinWidth(0)
+		button := nui.Btn(c, nui.T("Send"), "", nui.BtnPrimary, nui.BtnMd).Disabled(st.sending)
+		nui.IconBtn(c, "plus", nui.T("Create"), 16).PopoverMenuButton(func(m *ui.Menu) {
+			if m.Item(nui.T("New task")).Chosen() {
+				p.Go("/new")
 			}
-			message := strings.TrimSpace(st.message)
-			if message == "" {
-				if session == "" {
-					p.Go(route)
-				}
-				return
+			if m.Item(nui.T("New event")).Chosen() {
+				p.Go("/schedule?new=1")
 			}
-			if _, hasWS := p.App.Backend().Source().(client.WorkspaceAPI); hasWS && nui.Can(w, "full") {
-				if prop := parseBotProposal(message, time.Now()); prop != nil {
-					prop.projectID = defaultProposalProject(w, message, prop.kind == proposalRule)
-					st.proposal = prop
-					return
-				}
-			}
+		}, nui.MenuLook(c))
+		if st.sending || (!input.Submitted() && !button.Clicked()) {
+			return
+		}
+		message := strings.TrimSpace(st.message)
+		if message == "" {
 			if session == "" {
 				p.Go(route)
+			}
+			return
+		}
+		if _, hasWS := p.App.Backend().Source().(client.WorkspaceAPI); hasWS && nui.Can(w, "full") {
+			if prop := parseBotProposal(message, time.Now()); prop != nil {
+				prop.projectID = defaultProposalProject(w, message, prop.kind == proposalRule)
+				st.proposal = prop
 				return
 			}
-			sendToBot(p, st, session, route, message)
-		})
-		proposalCard(c, p, w, st, session, route)
+		}
+		if session == "" {
+			p.Go(route)
+			return
+		}
+		sendToBot(p, st, session, route, message)
 	})
+	proposalCard(c, p, w, st, session, route)
 }
 
 func sendToBot(p *nui.Page, st *state, session, route, message string) {
@@ -135,68 +116,73 @@ func sendToBot(p *nui.Page, st *state, session, route, message string) {
 	})
 }
 
-func attention(c *ui.Context, p *nui.Page, w *client.Workspace) {
-	nui.Card(c).Padding(12).Gap(6).Children(func() {
-		ui.Row(c).Gap(7).Children(func() {
-			heading(c, nui.T("Needs you"))
-			nui.Count(c, len(w.Attention))
-		})
-		if len(w.Attention) == 0 {
-			muted(c, nui.T("All clear"))
-			return
+func attention(c *ui.Context, p *nui.Page, w *client.Workspace, size nui.WidgetSize) {
+	if len(w.Attention) == 0 {
+		nui.WidgetEmpty(c, nui.T("All clear"))
+		return
+	}
+	for _, item := range w.Attention[:min(size.Rows(), len(w.Attention))] {
+		route := "/board?attention=1"
+		if item.Kind != client.AttentionApproval && item.SessionID != "" {
+			route = "/session/" + url.PathEscape(item.SessionID)
 		}
-		for _, item := range w.Attention {
-			route := "/board?attention=1"
-			if item.Kind != client.AttentionApproval && item.SessionID != "" {
-				route = "/session/" + url.PathEscape(item.SessionID)
-			}
-			link(c.Key(item.ID), cmp.Or(item.Title, item.Detail, nui.T("Needs you")), route, p)
-		}
-		link(c, nui.T("Open attention"), "/board?attention=1", p)
-	})
+		link(c.Key(item.ID), cmp.Or(item.Title, item.Detail, nui.T("Needs you")), route, p)
+	}
 }
 
-func today(c *ui.Context, p *nui.Page, w *client.Workspace) {
-	now := time.Now()
-	day := now.Format(time.DateOnly)
-	events := slices.Clone(w.Events)
-	slices.SortStableFunc(events, func(a, b client.Event) int { return a.DeadlineAt.Compare(b.DeadlineAt) })
-	nui.Card(c).Padding(12).Gap(6).Children(func() {
-		heading(c, nui.T("Today"))
-		shown := 0
-		for _, event := range events {
-			deadline := event.DeadlineAt.Local()
-			start := event.PlannedStart.Local()
-			urgent := event.Status == "at_risk" && deadline.Before(now.Add(24*time.Hour))
-			if !urgent && deadline.Format(time.DateOnly) != day && start.Format(time.DateOnly) != day {
-				continue
-			}
-			shown++
-			label := event.Title
-			if !deadline.IsZero() {
-				label += " · " + deadline.Format("15:04")
-			}
-			link(c.Key(event.ID), label, eventRoute(event.ID), p)
+// plan is a planned task: an event to do, or a rule's next run.
+type plan struct {
+	id, title, route, status string
+	at                       time.Time
+	rule                     bool
+}
+
+// plans are the events still to do (from today on) and the rules' next
+// runs, soonest first.
+func plans(w *client.Workspace, now time.Time) []plan {
+	y, m, d := now.Date()
+	today := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
+	var out []plan
+	for _, e := range w.Events {
+		at := cmp.Or(e.DeadlineAt, e.PlannedStart)
+		if e.Status == "done" || e.Status == "completed" || at.IsZero() || at.Before(today) {
+			continue
 		}
-		if shown == 0 {
-			muted(c, nui.T("No events today"))
+		out = append(out, plan{id: e.ID, title: e.Title, route: eventRoute(e.ID), status: e.Status, at: at})
+	}
+	for _, r := range w.Workflows {
+		if r.Disabled || r.Paused || r.NextRun.IsZero() {
+			continue
 		}
-		link(c, nui.T("Open schedule"), "/schedule", p)
-	})
+		out = append(out, plan{id: r.ID, title: r.Title, route: "/rules", at: r.NextRun, rule: true})
+	}
+	slices.SortStableFunc(out, func(a, b plan) int { return a.at.Compare(b.at) })
+	return out
+}
+
+func planned(c *ui.Context, p *nui.Page, w *client.Workspace, size nui.WidgetSize) {
+	items := plans(w, time.Now())
+	if len(items) == 0 {
+		nui.WidgetEmpty(c, nui.T("Nothing planned yet."))
+		return
+	}
+	k := nui.Tok(c)
+	for _, it := range items[:min(size.Rows(), len(items))] {
+		ui.Row(c.Key(it.id)).Gap(6).MinWidth(0).Children(func() {
+			if it.rule {
+				nui.Icon(c, "schedule", 12).TextColor(k.Text2)
+			} else {
+				nui.Dot(c, k.Text3, 7)
+			}
+			link(c, it.title+" · "+nui.RunTime(it.at, true), it.route, p)
+		})
+	}
 }
 
 func eventRoute(id string) string { return "/schedule?event=" + url.QueryEscape(id) }
 
-func heading(c *ui.Context, title string) {
-	ui.Text(c, title).FontSize(nui.FSH2).Bold().TextColor(nui.Tok(c).Text)
-}
-
-func muted(c *ui.Context, label string) {
-	ui.Text(c, label).FontSize(nui.FSSm).TextColor(nui.Tok(c).Text2)
-}
-
 func link(c *ui.Context, label, route string, p *nui.Page) {
-	if nui.Btn(c, label, "", nui.BtnGhost, nui.BtnSm).MinWidth(0).Tooltip(label).Clicked() {
+	if nui.Btn(c, label, "", nui.BtnGhost, nui.BtnSm).MinWidth(0).AlignSelf(ui.Start).Tooltip(label).Clicked() {
 		p.Go(route)
 	}
 }
