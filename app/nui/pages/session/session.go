@@ -288,7 +288,7 @@ func shown(c *ui.Context, p *nui.Page, st *state, det *client.SessionDetail, w *
 	}
 	p.SetTitle(nui.RoleName(det.Agent))
 	if isSecretary(det.Agent) {
-		p.SetTitle(nui.T("Secretary Bot"))
+		p.SetTitle(nui.T("General Bot"))
 	}
 	if p.SystemBar {
 		// The page's header names the agent, under the system's bar.

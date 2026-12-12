@@ -17,7 +17,7 @@ func TestBoardViews(t *testing.T) {
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	tt.Frame()
-	for _, s := range []string{"Needs you", "In progress", "To accept", "Finished", "New team", "Approvals", "Quota", "Approval rules ›"} {
+	for _, s := range []string{"Needs you", "In progress", "To accept", "Finished", "New team", "Approvals", "Quota", "Remembered approvals ›"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}

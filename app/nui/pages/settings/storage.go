@@ -30,13 +30,12 @@ func storage(c *ui.Context, p *nui.Page) {
 		return
 	}
 	u := d.Value
-	nui.GroupHead(c, nui.T("Storage"))
-	nui.CardList(c, func() {
+	group(c, "", func() {
 		nui.SettingRow(c, nui.T("Worktrees"), nui.T("{0} on this machine", u.WorktreeCount), func() { nui.Faint(c, nui.Bytes(u.Worktrees)) })
 		nui.SettingRow(c, nui.T("Conversation logs"), "", func() { nui.Faint(c, nui.Bytes(u.Sessions)) })
 		nui.SettingRow(c, nui.T("Deliverables and attachments"), "", func() { nui.Faint(c, nui.Bytes(u.Deliverables)) })
 		nui.SettingRow(c, nui.T("Temporary files"), "", func() { nui.Faint(c, nui.Bytes(u.Temp)) })
-		nui.SettingRow(c, nui.T("Clean up now"),
+		tipRow(c, nui.T("Clean up now"),
 			nui.T("Removes finished members' worktrees that are clean, merged and asleep for a week (their branches stay), and temporary files older than a week. Paddock also does this daily."),
 			func() {
 				if nui.Btn(c, nui.T("Clean up now"), "", nui.BtnDefault, nui.BtnSm).Clicked() {

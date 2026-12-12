@@ -15,7 +15,7 @@ const SecretaryIcon = "paddock"
 // The agent program it runs on is never its avatar.
 func SecretaryAvatar(c *ui.Context, size float32) ui.Element {
 	k := Tok(c)
-	return ui.Box(c).Size(size, size).Shrink(0).Radius(size / 2).Background(k.AccentSoft).Center().Label(T("Secretary Bot")).Children(func() {
+	return ui.Box(c).Size(size, size).Shrink(0).Radius(size / 2).Background(k.AccentSoft).Center().Label(T("General Bot")).Children(func() {
 		if s := shellicons.Logo(SecretaryIcon); s != nil {
 			in := size * 0.7
 			ui.Icon(c, s).Size(in, in).TextColor(k.AccentInk)

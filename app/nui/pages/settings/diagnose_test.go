@@ -33,7 +33,7 @@ func diagHome(t *testing.T) string {
 func TestDiagnosticsSection(t *testing.T) {
 	home := diagHome(t)
 	for _, w := range []int{1440, 1000} {
-		_, tt := settingsApp(t, "zh", w, 2600)
+		_, tt := settingsAt(t, "/settings?section=storage", "zh", w, 2600)
 		for _, s := range []string{"诊断", "记录日志", "日志只记操作和错误，不含对话内容、文件内容和密钥。", "级别", "普通", "详细", "占用", "复制诊断信息…"} {
 			if !tt.HasText(s) {
 				t.Fatalf("%d: no %q: %q", w, s, tt.Texts())
@@ -41,7 +41,7 @@ func TestDiagnosticsSection(t *testing.T) {
 		}
 		diagShot(t, tt, w, "diag-section-zh-"+strconv.Itoa(w), "诊断")
 	}
-	_, tt := settingsApp(t, "zh", 1440, 2600)
+	_, tt := settingsAt(t, "/settings?section=storage", "zh", 1440, 2600)
 	if err := tt.Click("详细"); err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestDiagnosticsSection(t *testing.T) {
 // device of another machine's Hub with the line saying so.
 func TestDiagnosticsOfAConversation(t *testing.T) {
 	diagHome(t)
-	a, tt := settingsApp(t, "zh", 1440, 1400)
+	a, tt := settingsAt(t, "/settings?section=storage", "zh", 1440, 1400)
 	a.Go("/settings?diagnose=4f2a9c1b7d3e")
 	for i := 0; i < 50 && !tt.HasText("这段对话的诊断信息"); i++ {
 		tt.Frame()

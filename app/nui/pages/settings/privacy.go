@@ -10,23 +10,18 @@ import (
 	"paddock/app/nui"
 )
 
-// privacy is Settings › Privacy: masking secrets before they reach a
-// vendor (the Hub's gateway does it; off by default; logs, diagnostics and
-// exports are masked whatever the switch says), and sharing the pool on
-// the local network (off by default).
+// privacy is Network & privacy's Privacy card: masking secrets before
+// they reach a vendor (the Hub's gateway does it; off by default; logs,
+// diagnostics and exports are masked whatever the switch says).
 func privacy(c *ui.Context, p *nui.Page, st *state) {
-	nui.GroupHead(c, nui.T("Privacy"))
-	nui.CardList(c, func() {
-		maskRow(c, p, st)
-		shareRows(c, p, st) // lanshare.go
-	})
+	group(c, nui.T("Privacy"), func() { maskRow(c, p, st) })
 }
 
 func maskRow(c *ui.Context, p *nui.Page, st *state) {
 	w := p.Workspace()
 	ms, can := p.App.Backend().Source().(client.SettingsAPI)
 	known := w != nil && w.Mask != nil
-	nui.SettingRow(c, nui.T("Mask secrets"),
+	tipRow(c, nui.T("Mask secrets"),
 		nui.T("Keys and tokens go to vendors as placeholders and come back before a tool runs; logs and exports are always masked."), func() {
 			on := nui.Chosen(p.App, "settings:mask", known && *w.Mask)
 			if nui.Toggle(c, &on).Label(nui.T("Mask secrets")).Disabled(!can || !known || st.busy == "mask").Changed() {

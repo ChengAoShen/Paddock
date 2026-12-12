@@ -30,7 +30,7 @@ func failingApp(t *testing.T, err error) *ui.Tester {
 	t.Cleanup(func() { nui.SyncReads = false })
 	b := nui.NewSourceBackend(failing{client.NewMock(false), err}, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
-	a := nui.New(keepSource{b}, nui.Options{Start: "/settings", Sync: true})
+	a := nui.New(keepSource{b}, nui.Options{Start: "/settings?section=agents", Sync: true})
 	t.Cleanup(a.Close)
 	tt := ui.NewTester(a.View, 1440, 3000)
 	tt.Frame()
@@ -41,7 +41,7 @@ func failingApp(t *testing.T, err error) *ui.Tester {
 // Settings has the Hub's idle stop, as the Hub has it (30 minutes by
 // default), and changing it reaches the Hub.
 func TestIdleRow(t *testing.T) {
-	a, tt := settingsApp(t, "en", 1440, 3000)
+	a, tt := settingsAt(t, "/settings?section=agents", "en", 1440, 3000)
 	if !tt.HasText("Sleep a member after it is idle for") || !tt.HasText("30 min") {
 		t.Fatalf("no idle row: %q", tt.Texts())
 	}
@@ -78,7 +78,7 @@ func TestSettingsHubErrorsPlain(t *testing.T) {
 // Settings has the Hub's two switches (both on until changed) with their
 // explanations; changing one reaches the Hub and leaves the other alone.
 func TestAutoSwitches(t *testing.T) {
-	a, tt := settingsApp(t, "en", 1440, 3000)
+	a, tt := settingsAt(t, "/settings?section=agents", "en", 1440, 3000)
 	for _, s := range []string{"Merge members' branches into their lead's when done", "Remove merged worktrees after 7 days asleep"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
@@ -100,8 +100,8 @@ func TestAutoSwitches(t *testing.T) {
 
 // The switches show in Chinese.
 func TestAutoSwitchesZh(t *testing.T) {
-	_, tt := settingsApp(t, "zh", 1440, 3000)
-	if !tt.HasText("自动合并成员的分支") || !tt.HasText("自动清理已合并的工作树") {
+	_, tt := settingsAt(t, "/settings?section=agents", "zh", 1440, 3000)
+	if !tt.HasText("成员完成后合并到主控的分支") || !tt.HasText("休眠满 7 天后删除已合并的工作树") {
 		t.Errorf("no zh switches: %q", tt.Texts())
 	}
 }

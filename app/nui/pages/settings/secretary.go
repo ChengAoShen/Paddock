@@ -10,12 +10,12 @@ import (
 	"paddock/app/nui"
 )
 
-// secretary is Settings › Secretary: on or off (off by default: nothing
+// secretary is Settings › General Bot: on or off (off by default: nothing
 // runs and no quota is used until it is on), its agent program and model,
 // what it may do, the briefings, a fresh conversation and its notes.
 //
-// scroll brings it into view (opened as Settings › Secretary Bot).
-func secretary(c *ui.Context, p *nui.Page, scroll bool) {
+// It is the category General Bot (sections.go).
+func secretary(c *ui.Context, p *nui.Page) {
 	w := p.Workspace()
 	if w == nil || w.Secretary == nil || !nui.Can(w, "full") {
 		return
@@ -36,21 +36,17 @@ func secretary(c *ui.Context, p *nui.Page, scroll bool) {
 			return err
 		}, nui.Choose(p.App, "settings:secretary", s.SecretarySettings, next))
 	}
-	head := nui.GroupHead(c, nui.T("Secretary Bot"))
-	if scroll {
-		head.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
-	}
-	nui.CardList(c, func() {
-		nui.SettingRow(c, nui.T("Secretary Bot"), nui.T("Watches every team and tells you what needs you. Off, it uses no quota."), func() {
+	group(c, "", func() {
+		nui.SettingRow(c, nui.T("General Bot"), nui.T("Watches every team and tells you what needs you. Off, it uses no quota."), func() {
 			on := cur.Enabled
-			if nui.Toggle(c, &on).Label(nui.T("Turn Secretary Bot on")).Changed() {
+			if nui.Toggle(c, &on).Label(nui.T("Turn General Bot on")).Changed() {
 				save(func(x *client.SecretarySettings) { x.Enabled = on })
 			}
 		})
 		if !cur.Enabled {
 			return
 		}
-		nui.SettingRow(c, nui.T("Agent program"), nui.T("Changing it starts a new conversation. Notes stay."), func() {
+		tipRow(c, nui.T("Agent program"), nui.T("Changing it starts a new conversation. Notes stay."), func() {
 			agent := cur.Agent
 			var opts []nui.Option
 			for _, pr := range w.Programs {
@@ -62,7 +58,7 @@ func secretary(c *ui.Context, p *nui.Page, scroll bool) {
 				save(func(x *client.SecretarySettings) { x.Agent, x.Model = agent, "" })
 			}
 		})
-		nui.SettingRow(c, nui.T("Model"), nui.T("A mid-tier model is plenty"), func() {
+		tipRow(c, nui.T("Model"), nui.T("A mid-tier model is plenty"), func() {
 			model := cur.Model
 			if nui.ModelPicker(c, &model, w.Models, "", 220).Changed() {
 				save(func(x *client.SecretarySettings) { x.Model = model })
@@ -85,7 +81,7 @@ func secretary(c *ui.Context, p *nui.Page, scroll bool) {
 				save(func(x *client.SecretarySettings) { x.Control = on })
 			}
 		})
-		nui.SettingRow(c, nui.T("Brief me"), nui.T("Approvals, messages and failures reach it, and it tells you what matters"), func() {
+		tipRow(c, nui.T("Brief me"), nui.T("Approvals, messages and failures reach it, and it tells you what matters"), func() {
 			on := cur.Brief
 			if nui.Toggle(c, &on).Label(nui.T("Turn briefings on")).Changed() {
 				save(func(x *client.SecretarySettings) { x.Brief = on })
@@ -104,7 +100,7 @@ func secretary(c *ui.Context, p *nui.Page, scroll bool) {
 				}
 			})
 		}
-		nui.SettingRow(c, nui.T("Its conversation"), nui.T("It answers in the app's language and remembers your preferences"), func() {
+		tipRow(c, nui.T("Its conversation"), nui.T("It answers in the app's language and remembers your preferences"), func() {
 			ui.Row(c).Gap(8).Children(func() {
 				if s.Notes != "" && !p.App.Platform().Phone && w.Hub.Link == "local" {
 					if nui.Btn(c, nui.T("Open notes"), "", nui.BtnDefault, nui.BtnSm).Tooltip(s.Notes).Clicked() {

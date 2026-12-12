@@ -40,8 +40,11 @@ func diagnostics(c *ui.Context, p *nui.Page) {
 	}
 	box.Children(func() {
 		s := client.LoadLogSetting()
-		nui.GroupHead(c, nui.T("Diagnostics"))
-		nui.CardList(c, func() {
+		head := nui.T("Diagnostics")
+		if !hasSource(p) {
+			head = "" // no Storage card above it
+		}
+		group(c, head, func() {
 			nui.SettingRow(c, nui.T("Keep a log"), nui.T("The log records operations and errors only: no conversations, file contents or keys."), func() {
 				on := !s.Off
 				if nui.Toggle(c, &on).Label(nui.T("Keep a log")).Changed() {
@@ -50,7 +53,7 @@ func diagnostics(c *ui.Context, p *nui.Page) {
 				}
 			})
 			if !s.Off && !pf.Phone {
-				nui.SettingRow(c, nui.T("Level"), nui.T("Detailed also records each request's route and each agent's start and stop, and returns to Normal after 24 hours."), func() {
+				tipRow(c, nui.T("Level"), nui.T("Detailed also records each request's route and each agent's start and stop, and returns to Normal after 24 hours."), func() {
 					lv := s.Level
 					if nui.Seg(c, &lv, nui.Opts(client.LogNormal, nui.T("Normal"), client.LogVerbose, nui.T("Detailed"))).Changed() {
 						s.Level = lv
@@ -67,7 +70,7 @@ func diagnostics(c *ui.Context, p *nui.Page) {
 					}
 				})
 			}
-			nui.SettingRow(c, nui.T("Diagnostic information"), nui.T("Paste it into a problem report. You see all of it before it is copied."), func() {
+			tipRow(c, nui.T("Diagnostic information"), nui.T("Paste it into a problem report. You see all of it before it is copied."), func() {
 				if nui.Btn(c, nui.T("Copy diagnostics…"), "", nui.BtnDefault, nui.BtnSm).Disabled(st.loading).Clicked() {
 					openDiag(p, st, "")
 				}

@@ -35,7 +35,7 @@ func TestAsideFold(t *testing.T) {
 	if edge.W > 60 || edge.W >= open.W {
 		t.Errorf("folded edge %v wide (the column was %v)", edge.W, open.W)
 	}
-	if tt.HasText("Approval rules") {
+	if tt.HasText("Remembered approvals") {
 		t.Error("the column's content still shows folded")
 	}
 	if !tt.HasText("8") {
@@ -58,7 +58,7 @@ func TestAsideFold(t *testing.T) {
 		t.Fatal(err)
 	}
 	steps(tt, 10)
-	if !tt.HasText("Approval rules") || tt.HasText(show) {
+	if !tt.HasText("Remembered approvals") || tt.HasText(show) {
 		t.Errorf("a click on the edge did not open the column: %q", tt.Texts())
 	}
 	kept.Folded = false

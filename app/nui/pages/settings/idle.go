@@ -56,9 +56,8 @@ func teams(c *ui.Context, p *nui.Page) {
 	if !d.Ready || (d.Err != nil && oldHubErr(d.Err)) {
 		return
 	}
-	nui.GroupHead(c, nui.T("Teams"))
-	nui.CardList(c, func() {
-		nui.SettingRow(c, nui.T("Sleep a member after it is idle for"), nui.T("A finished member sleeps and wakes when it gets a message."), func() {
+	group(c, "", func() {
+		tipRow(c, nui.T("Sleep a member after it is idle for"), nui.T("A finished member sleeps and wakes when it gets a message."), func() {
 			if d.Err != nil {
 				nui.Faint(c, nui.T("Shown once the Hub answers."))
 				return
@@ -95,7 +94,7 @@ func teams(c *ui.Context, p *nui.Page) {
 			if idleN > 0 {
 				label = nui.T("Sleep {0} idle", idleN)
 			}
-			nui.SettingRow(c, nui.T("Sleep idle members now"), nui.T("Stops idle background team processes across all projects while keeping conversations and branches."), func() {
+			tipRow(c, nui.T("Sleep idle members now"), nui.T("Stops idle background team processes across all projects while keeping conversations and branches."), func() {
 				if nui.Btn(c, label, "moon", nui.BtnDefault, nui.BtnSm).Clicked() {
 					p.App.SleepAllIdle()
 				}

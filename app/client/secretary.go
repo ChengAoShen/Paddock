@@ -199,7 +199,7 @@ func (l *Live) secretaryAgent(ctx context.Context, w *Workspace, id string) (Age
 		}
 	}
 	st := mapStatus(s.Status)
-	return Agent{ID: s.ID, TaskID: s.ID, Name: zh("Secretary Bot"), NameSource: "system", Role: RoleSecretary, Program: s.Agent,
+	return Agent{ID: s.ID, TaskID: s.ID, Name: zh("General Bot"), NameSource: "system", Role: RoleSecretary, Program: s.Agent,
 		ProgramName: nonEmpty(name, s.Agent), Icon: icon, Model: s.Model, ModelIcon: IconFor(s.Model), Device: l.machine(),
 		Effort: s.Effort, Driver: s.Driver, Direct: !s.Gateway, Only: s.Only, Mode: s.PermissionMode, Status: st, Dir: s.Dir,
 		Turns: s.Turns, Started: s.Created, Updated: s.Updated, AutoCompact: s.AutoCompact}, true

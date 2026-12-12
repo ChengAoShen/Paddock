@@ -168,7 +168,7 @@ func FoldFlow(w *Workspace, window string) FlowGraph {
 	// requests read "Another conversation".
 	if sec := w.Secretary; sec != nil && sec.Session != "" && agents[sec.Session] == nil {
 		prog := sec.Agent
-		a := &Agent{ID: sec.Session, Name: zh("Secretary Bot"), Role: RoleSecretary, Program: prog, ProgramName: prog, Icon: IconFor(prog)}
+		a := &Agent{ID: sec.Session, Name: zh("General Bot"), Role: RoleSecretary, Program: prog, ProgramName: prog, Icon: IconFor(prog)}
 		for _, pr := range w.Programs {
 			if pr.ID == prog {
 				a.ProgramName, a.Icon = nonEmpty(pr.Name, prog), nonEmpty(pr.Icon, a.Icon)

@@ -43,8 +43,7 @@ func network(c *ui.Context, p *nui.Page, st *state) {
 		}
 	}
 	d := nui.Load(p.App, proxyKey, func(context.Context, client.Source) (client.ProxyStatus, error) { return client.ProxyNow(), nil })
-	nui.GroupHead(c, nui.T("Network"))
-	nui.CardList(c, func() {
+	group(c, "", func() {
 		control := func() {
 			mode := f.mode
 			if nui.Seg(c, &mode, nui.Opts(client.ProxySystem, nui.T("Follow the system"), client.ProxyOff, nui.T("None"),
@@ -56,7 +55,7 @@ func network(c *ui.Context, p *nui.Page, st *state) {
 			}
 		}
 		sub := proxyStatus(d)
-		if width, _ := c.Size(); width < 640 {
+		if narrow(p) {
 			// The words over the choice, as Data's Source does in a narrow window.
 			ui.Column(c).Children(func() {
 				nui.SettingRow(c, nui.T("Network proxy"), sub, nil)

@@ -35,7 +35,7 @@ func scrollTo(t *testing.T, tt *ui.Tester, s string, w, top float32) {
 // and the pools this machine borrows; nothing on it does nothing.
 func TestPrivacySection(t *testing.T) {
 	nui.SetLang("en")
-	a, b := newApp(t, "/settings")
+	a, b := newApp(t, "/settings?section=network")
 	tt := ui.NewTester(a.View, 1440, 2600)
 	for range 3 {
 		tt.Frame()
@@ -75,7 +75,7 @@ func TestPrivacySection(t *testing.T) {
 // listens.
 func TestPrivacySharePortTaken(t *testing.T) {
 	nui.SetLang("en")
-	a, b := newApp(t, "/settings")
+	a, b := newApp(t, "/settings?section=network")
 	b.Source().(*client.Mock).LANCannotListen(&client.LANProblem{Port: 3539, InUse: true, Error: "listen tcp :3539: bind: address already in use"})
 	tt := ui.NewTester(a.View, 1440, 2600)
 	for range 3 {
@@ -118,10 +118,10 @@ func TestPrivacyShots(t *testing.T) {
 			if v.phone {
 				b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{OS: "ios", Phone: true, Sample: true, ShellVersion: "test"})
 				t.Cleanup(func() { b.Close() })
-				a = nui.New(b, nui.Options{Start: "/settings", Sync: true})
+				a = nui.New(b, nui.Options{Start: "/settings?section=network", Sync: true})
 				t.Cleanup(a.Close)
 			} else {
-				a, _ = newApp(t, "/settings")
+				a, _ = newApp(t, "/settings?section=network")
 			}
 			a.SaveSettings(func(s *nui.Settings) { s.Language = "zh" })
 			tt := ui.NewTesterWith(a.View, v.w, v.h, ui.TesterOptions{})
@@ -129,7 +129,7 @@ func TestPrivacyShots(t *testing.T) {
 			for range 4 {
 				tt.Frame()
 			}
-			scrollTo(t, tt, "隐私", float32(v.w), 60)
+			scrollTo(t, tt, "局域网", float32(v.w), 60)
 			shot(t, tt, filepath.Join(dir, v.name+".png"))
 			if err := tt.Click("显示代码"); err != nil {
 				t.Fatal(err)

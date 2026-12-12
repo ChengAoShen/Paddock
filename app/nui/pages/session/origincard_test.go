@@ -27,7 +27,7 @@ func TestOriginCardsNameTheirSource(t *testing.T) {
 	}, "/session/a-docs", false)
 	want := map[string][]string{
 		"en": {"From Advisor", "From Review", "From Teammate", "From Background task", "From Approval", "From Quota", "From Goal", "From General Bot", "From Paddock"},
-		"zh": {"来自 顾问", "来自 审查", "来自 队友", "来自 后台任务", "来自 审批", "来自 额度", "来自 目标", "来自 综合Bot", "来自 Paddock"},
+		"zh": {"来自 顾问", "来自 审查", "来自 队友", "来自 后台任务", "来自 审批", "来自 额度", "来自 目标", "来自 综合 Bot", "来自 Paddock"},
 	}
 	for _, lang := range []string{"en", "zh"} {
 		nui.SetLang(lang)

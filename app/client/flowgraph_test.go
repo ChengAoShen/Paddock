@@ -180,7 +180,7 @@ func TestFlowNamesTheSecretary(t *testing.T) {
 	if len(g.Cols[ColAsk]) == 1 {
 		asker = &g.Cols[ColAsk][0]
 	}
-	if asker == nil || asker.Label != "Secretary Bot" || asker.Sub != "Claude Code" || asker.Session != "sec-1" {
+	if asker == nil || asker.Label != "General Bot" || asker.Sub != "Claude Code" || asker.Session != "sec-1" {
 		t.Fatalf("the asker is %+v", asker)
 	}
 }
