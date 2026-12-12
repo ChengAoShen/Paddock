@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -148,16 +149,15 @@ func TestTimelineStates(t *testing.T) {
 }
 
 func TestBoardShotsZh(t *testing.T) {
-	if os.Getenv("BOARD_SHOTS") == "" {
-		t.Skip("BOARD_SHOTS not set")
-	}
-	for _, v := range []string{"columns", "timeline"} {
-		_, tt := boardApp(t, "zh", v, 1440)
-		if v == "columns" {
-			_ = tt.Click(nui.T("Show {0} finished", 1))
-			tt.Frame()
+	for _, width := range []int{1440, 1000} {
+		for _, v := range []string{"graph", "columns", "timeline"} {
+			_, tt := boardApp(t, "zh", v, width)
+			if v == "columns" {
+				_ = tt.Click(nui.T("Show {0} finished", 1))
+				tt.Frame()
+			}
+			shot(t, tt, fmt.Sprintf("board-%s-zh-%d.png", v, width))
 		}
-		shot(t, tt, "board-"+v+"-zh-1440.png")
 	}
 }
 

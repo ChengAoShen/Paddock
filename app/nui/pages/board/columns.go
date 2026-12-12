@@ -457,7 +457,7 @@ func finishedWord(w *client.Workspace, s client.TaskSummary) string {
 // a click opens that member's conversation. Accepted tasks get an Undo.
 func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSummary) {
 	k := nui.Tok(c)
-	ui.Row(c).Gap(4).MarginTop(2).Children(func() {
+	ui.Row(c).Gap(4).Wrap().MarginTop(2).Children(func() {
 		n := 0
 		for _, a := range client.TeamOf(w, s.Task.ID) {
 			if a.Role == client.RoleSubagent {
