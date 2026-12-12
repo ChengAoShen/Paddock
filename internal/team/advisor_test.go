@@ -303,8 +303,7 @@ func TestConsultLate(t *testing.T) {
 	e := newEnv(t)
 	ts := e.advisedTeam(t, AdvisorSpec{})
 	me := e.lead(t, ts)
-	consultSync = 0
-	t.Cleanup(func() { consultSync = 45 * time.Second })
+	e.h.consultSync = 0
 	res := e.call(t, me.ID, "consult", map[string]string{"question": acptest.Script(acptest.Step{Say: "Fine."})})
 	if !strings.Contains(res.Joined(), "still thinking") {
 		t.Fatalf("not late: %s", res.Joined())
@@ -334,7 +333,12 @@ func TestLateApprovedReviewDoesNotWakeAgent(t *testing.T) {
 	ts := e.advisedTeam(t, AdvisorSpec{})
 	me := e.lead(t, ts)
 	before := len(e.h.readLog(me.ID))
-	e.h.reviewed(me, "finished", gate{rule: ReviewRule{By: ByAdvisor}, marker: "[Paddock review]", who: "the advisor"}, consultAnswer{Verdict: "approve"}, true)
+	e.h.consultSync = 0
+	res := e.call(t, me.ID, "report", map[string]string{"status": "done", "summary": "finished"})
+	if !strings.HasPrefix(res.Joined(), "Held while the advisor reviews") {
+		t.Fatalf("not held: %s", res.Joined())
+	}
+	waitFor(t, "late approval notice", 30*time.Second, func() bool { return hasNotice(e, me.ID, "approved") })
 	events := e.h.readLog(me.ID)
 	for _, evt := range events[before:] {
 		if evt.Kind == agentd.EventPrompt {
@@ -347,10 +351,6 @@ func TestLateApprovedReviewDoesNotWakeAgent(t *testing.T) {
 	meta, err := e.m.Session(me.ID)
 	if err != nil || len(meta.Queue) != 0 || meta.Status != agentd.StatusIdle {
 		t.Fatalf("late approval left pending work: %+v, %v", meta, err)
-	}
-	res := e.call(t, me.ID, "report", map[string]string{"status": "done", "summary": "finished"})
-	if res.IsError || res.Joined() != "Reported done." {
-		t.Fatalf("repeated report went through another review: %s", res.Joined())
 	}
 }
 

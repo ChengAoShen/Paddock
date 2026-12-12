@@ -77,11 +77,12 @@ type Options struct {
 
 // Hub is the team layer of one agentd.
 type Hub struct {
-	m      *agentd.Manager
-	db     *store.Store
-	opts   Options
-	log    *slog.Logger
-	secret []byte
+	m           *agentd.Manager
+	db          *store.Store
+	opts        Options
+	log         *slog.Logger
+	secret      []byte
+	consultSync time.Duration
 
 	// hold keeps the importer from processing events while a session is
 	// being created and linked (so its first events see its team row).
@@ -175,7 +176,7 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 		db.Close()
 		return nil, err
 	}
-	h := &Hub{m: m, db: db, opts: opts, log: opts.Log, secret: secret, done: make(chan struct{}),
+	h := &Hub{m: m, db: db, opts: opts, log: opts.Log, secret: secret, consultSync: defaultConsultSync, done: make(chan struct{}),
 		state: map[string]*ingestState{}, prefix: map[string][]string{}, waiters: map[string][]chan struct{}{},
 		teamSubs: map[string]map[chan store.TeamEvent]struct{}{}, caps: map[string]bool{}, url: opts.URL}
 	h.qcond = sync.NewCond(&h.qmu)

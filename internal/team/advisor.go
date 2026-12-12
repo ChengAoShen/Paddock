@@ -66,7 +66,7 @@ const (
 var (
 	// consultSync is how long an agent's consult or done report waits for
 	// the advisor before it goes on without (the answer comes later).
-	consultSync = 45 * time.Second
+	defaultConsultSync = 45 * time.Second
 	// consultTimeout is how long Paddock waits for an answer at all.
 	consultTimeout = 15 * time.Minute
 )
@@ -367,7 +367,7 @@ func (h *Hub) consult(me store.Session, question, extra string) (mcpbus.Result, 
 	select {
 	case a := <-ch:
 		return h.consulted(me, job, a, false), nil
-	case <-time.After(consultSync):
+	case <-time.After(h.consultSync):
 	}
 	h.bg.Add(1)
 	go func() {
@@ -399,10 +399,12 @@ func (h *Hub) consulted(me store.Session, job consultJob, a consultAnswer, late 
 
 // promptLate gives a session a message from Paddock (queued behind its
 // turn).
-func (h *Hub) promptLate(id, text string) {
-	if err := h.m.Prompt(context.Background(), id, agentd.PromptRequest{Text: text, Origin: "advisor"}); err != nil {
+func (h *Hub) promptLate(id, text string) error {
+	err := h.m.Prompt(context.Background(), id, agentd.PromptRequest{Text: text, Origin: agentd.OriginAdvisor})
+	if err != nil {
 		h.log.Warn("advisor message", "session", id, "err", err)
 	}
+	return err
 }
 
 // advNotice puts a notice line about the advisor in a conversation.
@@ -444,7 +446,7 @@ func (h *Hub) reviewGate(me store.Session, summary string) (res mcpbus.Result, h
 	select {
 	case a := <-ch:
 		return h.reviewed(me, summary, g, a, false)
-	case <-time.After(consultSync):
+	case <-time.After(h.consultSync):
 	}
 	h.bg.Add(1)
 	go func() {
@@ -487,7 +489,11 @@ func (h *Hub) reviewed(me store.Session, summary string, g gate, a consultAnswer
 		case mark != "":
 			kind = "overruled"
 		}
-		h.advNotice(me.ID, kind, note, a, "")
+		if g.rule.By == ByAdvisor {
+			h.advNotice(me.ID, kind, note, a, "")
+		} else {
+			h.m.Publish(me.ID, agentd.EventNotice, map[string]string{"message": note})
+		}
 		return mcpbus.Result{}, true, mark
 	}
 	if a.Err != nil {
@@ -507,7 +513,9 @@ func (h *Hub) reviewed(me store.Session, summary string, g gate, a consultAnswer
 			}
 			return through(overruledMark, fmt.Sprintf("The advisor still asks for changes after %d reviews; the report goes through marked as reported over its objection. Its last review:\n\n%s", held, consultFormat(a)))
 		}
-		h.m.Publish(me.ID, agentd.EventNotice, map[string]string{"message": fmt.Sprintf("The reviews stopped after %d rounds; the report went through over the reviewer's objection.", held)})
+		if !late {
+			h.m.Publish(me.ID, agentd.EventNotice, map[string]string{"message": fmt.Sprintf("The reviews stopped after %d rounds; the report went through over the reviewer's objection.", held)})
+		}
 		return through(overruledReviewMark, fmt.Sprintf("The reviewer still asks for changes after %d reviews, the most the rule allows; the report goes through marked as reported over its objection. Its last review:\n\n%s", held, firstNonEmpty(a.Text, "(no findings)")))
 	}
 	h.advUpdate(me.Team, func(r *advisorRecord) { r.Rounds[me.ID] = held })
@@ -519,7 +527,13 @@ func (h *Hub) reviewed(me store.Session, summary string, g gate, a consultAnswer
 	}
 	text := fmt.Sprintf("%s Held: %s asked for changes before this is reported done (review %d of %d).\n\n%s\n\nRevise, then call report(status=\"done\") again.", g.marker, g.who, held, rounds, findings)
 	if late {
-		h.promptLate(me.ID, text)
+		if err := h.promptLate(me.ID, text); err != nil {
+			mark := overruledReviewMark
+			if g.rule.By == ByAdvisor {
+				mark = overruledMark
+			}
+			return through(mark, "The requested changes could not be sent to the agent. The done report went through over the objection.")
+		}
 		return mcpbus.Result{}, true, ""
 	}
 	return mcpbus.Text(text), true, ""

@@ -558,10 +558,6 @@ func (h *Hub) report(me store.Session, status, summary string) (mcpbus.Result, e
 		return mcpbus.Errorf("status must be working, blocked, done or failed"), nil
 	}
 	if status == "done" {
-		// Repeating a filed report must not restart its review.
-		if current, err := h.db.Session(me.ID); err == nil && current.ReportStatus == "done" && current.ReportSummary == summary {
-			return mcpbus.Text("Reported done."), nil
-		}
 		// A team with an advisor may review a done report first (advisor.go).
 		note, held, mark := h.reviewGate(me, summary)
 		if held {
