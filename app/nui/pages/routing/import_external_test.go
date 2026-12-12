@@ -1,0 +1,70 @@
+package routing
+
+import (
+	"context"
+	"slices"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"paddock/app/client"
+)
+
+type recordingExternalImporter struct {
+	*client.Mock
+	scanCount int
+	applied   []string
+}
+
+func (r *recordingExternalImporter) ScanExternalConfigs(ctx context.Context) (*client.ExternalScanResult, error) {
+	r.scanCount++
+	return r.Mock.ScanExternalConfigs(ctx)
+}
+
+func (r *recordingExternalImporter) ApplyExternalConfigs(ctx context.Context, ids []string) (*client.ExternalApplyResult, error) {
+	r.applied = slices.Clone(ids)
+	return r.Mock.ApplyExternalConfigs(ctx, ids)
+}
+
+func TestExternalImportDialog(t *testing.T) {
+	src := &recordingExternalImporter{Mock: client.NewMock(false)}
+	tt := routingApp(t, src)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Frame()
+	}
+	click("Import from tools…")
+	for _, label := range []string{"Read-only scan: original tool files are never modified.", "OpenRouter", "https://openrouter.ai/api/v1", "CC Switch · …4821", "Claude Code · …1973", "Already in Paddock", "Import selected"} {
+		if !tt.HasText(label) {
+			t.Errorf("dialog missing %q", label)
+		}
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if tt.HasText("Import selected") || src.scanCount != 1 || len(src.applied) != 0 {
+		t.Fatal("Escape did not dismiss scan preview")
+	}
+	click("Import from tools…")
+	click("Select OpenRouter")
+	click("Select Anthropic")
+	click("Import selected")
+	if !slices.Equal(src.applied, []string{"external-anthropic"}) || !tt.HasText("Imported 0 providers") {
+		t.Fatalf("checkbox selection was not honored: %v", src.applied)
+	}
+	click("Import from tools…")
+	click("Import selected")
+	if src.scanCount != 3 || !slices.Equal(src.applied, []string{"external-openrouter"}) || tt.HasText("Import selected") {
+		t.Fatalf("did not apply only the new provider: scans=%d, applied=%v", src.scanCount, src.applied)
+	}
+	if !tt.HasText("Imported 1 providers") {
+		t.Fatal("import toast missing")
+	}
+}
+
+func TestExternalImportRequiresFullPermission(t *testing.T) {
+	tt := routingApp(t, &joined{Mock: client.NewMock(false), perm: "approve"})
+	absent(t, tt, "Import from tools…")
+}

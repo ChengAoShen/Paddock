@@ -3,6 +3,14 @@ package nui
 // Chinese translations: Devices, pairing, relay, network, diagnostics, updates, errors and shared UI lists.
 func init() {
 	for en, zh := range map[string]string{
+		"Import from tools…": "从其他工具导入…",
+		"Read-only scan: original tool files are never modified.": "只读扫描，不会修改原工具的文件。",
+		"No external providers found":                             "未找到可导入的服务商",
+		"Import selected":                                         "导入已选项",
+		"New":                                                     "新增",
+		"Already in Paddock":                                      "已在 Paddock 中",
+		"Imported {0} providers":                                  "已导入 {0} 个服务商",
+		"Select {0}":                                              "选择 {0}",
 		// diagnose
 		"Diagnostics": "诊断",
 		"Keep a log":  "记录日志",

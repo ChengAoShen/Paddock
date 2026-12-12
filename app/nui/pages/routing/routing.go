@@ -33,11 +33,12 @@ var tierName = map[string]string{"light": "Light tier", "standard": "Standard ti
 const logRows = 200
 
 type state struct {
-	flow   flowState
-	ed     *editor // the group being made, edited or pinned
-	del    string  // the group whose delete is being confirmed
-	delErr error
-	im     importState
+	flow     flowState
+	ed       *editor // the group being made, edited or pinned
+	del      string  // the group whose delete is being confirmed
+	delErr   error
+	im       importState
+	external externalImportState
 }
 
 func tierRef(t *client.Tiers, k string) *string {
@@ -57,6 +58,9 @@ func view(c *ui.Context, p *nui.Page) {
 	w := p.Workspace()
 	root.Children(func() {
 		more := func() {
+			if w != nil {
+				st.external.button(c, p, w)
+			}
 			if w != nil && canEdit(w) {
 				moreMenu(c, p, w, &st.im)
 			}
@@ -78,6 +82,9 @@ func view(c *ui.Context, p *nui.Page) {
 			if p.Phone {
 				more()
 			}
+		}
+		if nui.Can(w, "full") {
+			st.external.view(c, p)
 		}
 		edit := canEdit(w)
 		switch {

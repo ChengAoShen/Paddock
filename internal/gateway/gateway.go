@@ -266,6 +266,8 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("DELETE /paddock/groups/{id}", g.deleteGroup)
 	mux.HandleFunc("GET /paddock/routing/export", g.exportRouting)
 	mux.HandleFunc("POST /paddock/routing/import", g.importRouting)
+	mux.HandleFunc("GET /paddock/import/external/scan", g.scanExternalConfigs)
+	mux.HandleFunc("POST /paddock/import/external/apply", g.applyExternalConfigs)
 	mux.HandleFunc("POST /paddock/routing/undo", g.undoImport)
 	mux.HandleFunc("GET /paddock/usage/sessions", g.usageHandler)
 	mux.HandleFunc("POST /paddock/usage/refresh", g.refreshUsage)
