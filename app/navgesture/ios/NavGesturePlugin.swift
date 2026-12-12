@@ -1,0 +1,58 @@
+import ObjectiveC
+import UIKit
+
+/// iOS 26 gives every navigation stack a back gesture that starts anywhere on
+/// the page (interactiveContentPopGestureRecognizer). In Paddock it took
+/// selecting text or a sideways scroll for going back. This leaves only the
+/// swipe from the left edge, as before iOS 26.
+final class NavGesturePlugin: MyGoPlugin {
+    private static var swapped = false
+
+    init() {
+        NavGesturePlugin.swap()
+    }
+
+    private static func swap() {
+        guard !swapped else { return }
+        swapped = true
+        let cls: AnyClass = UINavigationController.self
+        guard let original = class_getInstanceMethod(cls, #selector(UIViewController.viewDidLoad)),
+              let replaced = class_getInstanceMethod(cls, #selector(UINavigationController.paddock_viewDidLoad))
+        else { return }
+        method_exchangeImplementations(original, replaced)
+    }
+
+    func call(_ method: String, _ args: [String: Any], _ reply: @escaping PluginReply) {
+        switch method {
+        case "apply":
+            // Stacks made before this plugin swapped viewDidLoad.
+            for scene in UIApplication.shared.connectedScenes {
+                guard let ws = scene as? UIWindowScene else { continue }
+                for w in ws.windows { NavGesturePlugin.walk(w.rootViewController) }
+            }
+            reply(.success(nil))
+        default:
+            reply(.failure(PluginFailure("NoMethod", method)))
+        }
+    }
+
+    static func walk(_ vc: UIViewController?) {
+        guard let vc else { return }
+        if let nav = vc as? UINavigationController { nav.paddock_edgeOnly() }
+        for c in vc.children { walk(c) }
+        walk(vc.presentedViewController)
+    }
+}
+
+extension UINavigationController {
+    @objc func paddock_viewDidLoad() {
+        paddock_viewDidLoad() // the original, swapped
+        paddock_edgeOnly()
+    }
+
+    func paddock_edgeOnly() {
+        if #available(iOS 26.0, *) {
+            interactiveContentPopGestureRecognizer?.isEnabled = false
+        }
+    }
+}

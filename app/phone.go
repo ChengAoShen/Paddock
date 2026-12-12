@@ -20,6 +20,7 @@ import (
 
 	"paddock/app/client"
 	push "paddock/app/mobilepush"
+	"paddock/app/navgesture"
 	"paddock/app/nui"
 	"paddock/app/shellicons"
 	"paddock/internal/pairing"
@@ -138,6 +139,8 @@ func startPhone() {
 	data.onChange = func() { p.updateBadge() }
 	shell.onTerminal = nil
 	nui.PickFiles = phonePick
+	// iOS 26: only the left edge goes back, not a swipe anywhere.
+	navgesture.Apply()
 	// Notifications are asked for once there is a Hub to notify about,
 	// not on first launch (pair asks right after pairing).
 	if hs, err := link.hubs().List(); err == nil && len(hs) > 0 {

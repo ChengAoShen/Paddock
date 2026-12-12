@@ -1,0 +1,9 @@
+{
+  "mobile": {
+    "id": "navgesture",
+    "ios": {
+      "sources": ["ios/*.swift"],
+      "class": "NavGesturePlugin"
+    }
+  }
+}
