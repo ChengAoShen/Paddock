@@ -92,6 +92,9 @@ func messageItems(m *ui.Menu, c *ui.Context, p *nui.Page, st *state, d *client.S
 	if m.Item(nui.T("Copy")).Chosen() {
 		copyText(c, p, it.Text)
 	}
+	if it.Kind == "agent" && m.Item(nui.T("Select text")).Tooltip(nui.T("Open the reply to select part of it")).Chosen() {
+		openSelect(st, it.Text)
+	}
 	if !full {
 		return
 	}

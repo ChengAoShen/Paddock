@@ -313,6 +313,10 @@ func answerActions(c *ui.Context, p *nui.Page, st *state, it *client.Item, full,
 		if nui.Btn(c, nui.T("Copy"), "copy", nui.BtnGhost, nui.BtnSm).Clicked() {
 			copyText(c, p, text)
 		}
+		if nui.Btn(c, nui.T("Select text"), "doc", nui.BtnGhost, nui.BtnSm).
+			Tooltip(nui.T("Open the reply to select part of it")).Clicked() {
+			openSelect(st, text)
+		}
 		if !full {
 			return
 		}
