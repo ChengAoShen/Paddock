@@ -38,8 +38,10 @@ func view(c *ui.Context, p *nui.Page) {
 			quotaButton(c, p, w)
 		}
 		quotaNudge(c.Key("quota-nudge"), p, w.Accounts)
-		nui.WidgetGrid(c.Key("grid"), p, w, defaultGrid(p.App.Settings()))
-		statusBar(c, p, w)
+		// The line under the grid is gone: its quota is the Quota widget,
+		// sleeping idle members is in Running, signing in again in Quota,
+		// and a machine down shows on the sidebar's Devices.
+		nui.WidgetGrid(c.Key("grid"), p, w, defaultGrid(p.App.Settings()), presets()...)
 		if st.memory != nil {
 			memory(c.Key("memory"), p, st)
 		}

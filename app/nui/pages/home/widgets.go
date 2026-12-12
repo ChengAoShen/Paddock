@@ -37,9 +37,9 @@ func init() {
 	nui.RegisterWidget(nui.WidgetDef{Kind: "deliverables", Title: func() string { return nui.T("New deliverables") },
 		Route: func(*client.Workspace) string { return "/deliverables" },
 		Body:  deliverables})
-	nui.RegisterWidget(nui.WidgetDef{Kind: "projects", Title: func() string { return nui.T("Projects") },
+	nui.RegisterWidget(nui.WidgetDef{Kind: "projects", Title: func() string { return nui.T("Project overview") },
 		Route: func(*client.Workspace) string { return "/board" },
-		Count: func(w *client.Workspace) int { return len(w.Projects) },
+		Count: runningProjects,
 		Body: func(c *ui.Context, p *nui.Page, w *client.Workspace, size nui.WidgetSize) {
 			projects(c, p, w, homeState(p.App), size.Rows())
 		}})
@@ -67,10 +67,12 @@ func oldWidgets(v string) []nui.GridItem {
 	return out
 }
 
-// defaultGrid is the layout before the person arranged one: the General
-// Bot taking the left column, what needs them and what runs in the
-// middle, quota and what is planned on the right; on a phone one list.
-// Whoever arranged the old Overview keeps their widgets, under Needs you.
+// defaultGrid is the layout before the person arranged one (PLAN-整修
+// 2.3): the General Bot taking the left column; what needs them, what
+// runs and the agents' organization in the middle; quota and what is
+// planned on the right (where requests go joins after quota). On a phone
+// one list. Whoever arranged the old Overview keeps their widgets in
+// place of Running.
 func defaultGrid(s nui.Settings) nui.GridLayout {
 	md := func(kind string) nui.GridItem { return nui.GridItem{Kind: kind, Size: nui.WidgetMedium} }
 	middle := []nui.GridItem{md("running")}
@@ -81,10 +83,37 @@ func defaultGrid(s nui.Settings) nui.GridLayout {
 	return nui.GridLayout{
 		Desktop: [][]nui.GridItem{
 			{{Kind: "bot", Size: nui.WidgetFull}},
-			append([]nui.GridItem{md("attention")}, middle...),
+			append(append([]nui.GridItem{md("attention")}, middle...), md("orgchart")),
 			{md("quota"), md("planned")},
 		},
 		Phone: append(phone, md("quota")),
+	}
+}
+
+// presets are the layouts edit mode offers: the General Bot first (the
+// default as it is before anything was arranged), the team first, quota
+// first.
+func presets() []nui.GridPreset {
+	it := func(kind string, size nui.WidgetSize) nui.GridItem { return nui.GridItem{Kind: kind, Size: size} }
+	md := nui.WidgetMedium
+	return []nui.GridPreset{
+		{Title: func() string { return nui.T("Bot first") }, Layout: defaultGrid(nui.Settings{})},
+		{Title: func() string { return nui.T("Team first") }, Layout: nui.GridLayout{
+			Desktop: [][]nui.GridItem{
+				{it("orgchart", nui.WidgetFull)},
+				{it("timeline", nui.WidgetLarge), it("running", md)},
+				{it("attention", md), it("projects", md)},
+			},
+			Phone: []nui.GridItem{it("attention", md), it("orgchart", md), it("timeline", md), it("running", md)},
+		}},
+		{Title: func() string { return nui.T("Quota first") }, Layout: nui.GridLayout{
+			Desktop: [][]nui.GridItem{
+				{it("quota", nui.WidgetLarge)},
+				{it("planned", nui.WidgetLarge)},
+				{it("attention", md), it("running", md)},
+			},
+			Phone: []nui.GridItem{it("attention", md), it("quota", nui.WidgetLarge), it("planned", md)},
+		}},
 	}
 }
 
@@ -125,6 +154,14 @@ func running(c *ui.Context, p *nui.Page, w *client.Workspace, size nui.WidgetSiz
 	if shown == 0 {
 		nui.WidgetEmpty(c, nui.T("No agents running"))
 	}
+	// What the Overview's status line offered: idle members put to sleep.
+	if idleN := nui.IdleSleepableCount(w); idleN > 0 && p.App.CanReclaimMembers() && nui.Can(w, "full") {
+		ui.Row(c).Children(func() {
+			if nui.Btn(c, nui.T("Sleep {0} idle", idleN), "moon", nui.BtnGhost, nui.BtnSm).MarginLeft(-10).Clicked() {
+				p.App.SleepAllIdle()
+			}
+		})
+	}
 }
 
 func latest(w *client.Workspace) []client.Deliverable {
@@ -154,17 +191,46 @@ func deliverables(c *ui.Context, p *nui.Page, w *client.Workspace, size nui.Widg
 	}
 }
 
-func projects(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, limit int) {
-	taskProjects := make(map[string]string, len(w.Tasks))
-	for _, task := range w.Tasks {
-		taskProjects[task.ID] = task.ProjectID
+// runningProjects is how many projects have an agent at work.
+func runningProjects(w *client.Workspace) int {
+	taskProjects := tasksByProject(w)
+	n := 0
+	for _, project := range w.Projects {
+		if _, _, running := projectState(w, project.ID, taskProjects); running {
+			n++
+		}
 	}
+	return n
+}
+
+func tasksByProject(w *client.Workspace) map[string]string {
+	out := make(map[string]string, len(w.Tasks))
+	for _, task := range w.Tasks {
+		out[task.ID] = task.ProjectID
+	}
+	return out
+}
+
+// projects is the Project overview: how many run, then a line per
+// project: its state, its nearest deadline, its latest deliverable.
+func projects(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, limit int) {
+	if len(w.Projects) == 0 {
+		nui.WidgetEmpty(c, nui.T("No projects yet"))
+		return
+	}
+	taskProjects := tasksByProject(w)
+	nui.Note(c, nui.T("{0} of {1} projects running", runningProjects(w), len(w.Projects)))
 	items := latest(w)
+	k := nui.Tok(c)
 	for _, project := range w.Projects[:min(limit, len(w.Projects))] {
-		ui.Column(c.Key(project.ID)).Gap(3).Padding(6, 0).Children(func() {
-			ui.Row(c).Wrap().Gap(4).Children(func() {
+		ui.Box(c.Key("rule:" + project.ID)).Height(1).Background(k.Hairline).Shrink(0)
+		ui.Column(c.Key(project.ID)).Gap(2).PaddingTop(4).MinWidth(0).Children(func() {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
+				label, tone, _ := projectState(w, project.ID, taskProjects)
 				link(c, cmp.Or(project.Name, project.ID), "/board?project="+project.ID, p)
-				if nui.Btn(c, nui.T("Memory"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+				ui.Spacer(c)
+				nui.Pill(c, label, tone).Shrink(0)
+				if nui.Btn(c, nui.T("Memory"), "", nui.BtnGhost, nui.BtnSm).Shrink(0).Clicked() {
 					openMemory(p, st, project)
 				}
 			})
@@ -176,30 +242,15 @@ func projects(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, limit 
 				}
 			}
 			if nearest.ID != "" {
-				link(c, nearest.Title+" · "+nui.RunTime(nearest.DeadlineAt, true), eventRoute(nearest.ID), p)
+				link(c, nui.T("Due {0}", nui.RunTime(nearest.DeadlineAt, true))+" · "+nearest.Title, eventRoute(nearest.ID), p)
 			}
-			agents, attention := 0, 0
-			for _, agent := range w.Agents {
-				if taskProjects[agent.TaskID] == project.ID && active(agent) {
-					agents++
-				}
-			}
-			for _, item := range w.Attention {
-				if cmp.Or(item.ProjectID, taskProjects[item.TaskID]) == project.ID {
-					attention++
-				}
-			}
-			nui.Note(c, nui.T("{0} active · {1} need attention", agents, attention))
 			for _, item := range items {
 				if taskProjects[item.TaskID] == project.ID {
-					link(c, item.Title, "/deliverables/"+item.ID, p)
+					link(c, nui.T("Delivered: {0}", item.Title), "/deliverables/"+item.ID, p)
 					break
 				}
 			}
 		})
-	}
-	if len(w.Projects) == 0 {
-		nui.WidgetEmpty(c, nui.T("No projects yet"))
 	}
 }
 
@@ -227,6 +278,21 @@ func quotas(c *ui.Context, p *nui.Page, w *client.Workspace, size nui.WidgetSize
 	if shown == 0 {
 		nui.WidgetEmpty(c, nui.T("No accounts with a quota yet."))
 	}
+	if login := needSignIn(w); login > 0 {
+		link(c, nui.T("{0} need sign-in", login), "/routing", p)
+	}
+}
+
+// needSignIn is how many accounts must be signed in to again.
+func needSignIn(w *client.Workspace) int {
+	n := 0
+	for _, a := range w.Accounts {
+		err := strings.ToLower(a.Error)
+		if strings.Contains(err, "sign-in") || strings.Contains(err, "login") || strings.Contains(err, "unauthorized") {
+			n++
+		}
+	}
+	return n
 }
 
 // devices says how many machines are online, and names the offline ones.
@@ -281,41 +347,4 @@ func quotaButton(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		return fmt.Sprintf("%.0f%%", remaining/float64(count))
 	}
 	link(c, nui.T("Quota · 5h {0} · Week {1}", window("5h"), window("week")), "/routing", p)
-}
-
-func statusBar(c *ui.Context, p *nui.Page, w *client.Workspace) {
-	bots, online, login := 0, 0, 0
-	for _, a := range w.Agents {
-		if !a.Offline && (a.Status == client.StatusRunning || a.Status == client.StatusIdle) {
-			bots++
-		}
-	}
-	for _, d := range w.Devices {
-		if d.Online {
-			online++
-		}
-	}
-	for _, a := range w.Accounts {
-		err := strings.ToLower(a.Error)
-		if strings.Contains(err, "sign-in") || strings.Contains(err, "login") || strings.Contains(err, "unauthorized") {
-			login++
-		}
-	}
-	nui.Card(c).Padding(4, 8).Children(func() {
-		ui.Row(c).Wrap().Gap(4).Children(func() {
-			if !p.Phone {
-				quotaButton(c, p, w)
-			}
-			link(c, nui.T("Bots online · {0}", bots), "/board", p)
-			if idleN := nui.IdleSleepableCount(w); idleN > 0 && p.App.CanReclaimMembers() && nui.Can(w, "full") {
-				if nui.Btn(c, nui.T("Sleep {0} idle", idleN), "moon", nui.BtnGhost, nui.BtnSm).Clicked() {
-					p.App.SleepAllIdle()
-				}
-			}
-			link(c, nui.T("Machines · {0} online · {1} offline", online, len(w.Devices)-online), "/devices", p)
-			if login > 0 {
-				link(c, nui.T("{0} need sign-in", login), "/routing", p)
-			}
-		})
-	})
 }

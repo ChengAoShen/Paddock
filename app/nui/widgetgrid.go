@@ -58,6 +58,33 @@ type WidgetDef struct {
 	// Body builds what it shows. A body with nothing to show says so in
 	// one sentence (WidgetEmpty), never an empty box.
 	Body func(c *ui.Context, p *Page, w *client.Workspace, size WidgetSize)
+	// Height, when set, is the body's height at a size: for bodies that
+	// fill their box (the board's graph and timeline) rather than list
+	// rows. In edit mode such a body is a placeholder of that height, so
+	// the card under the pointer takes a dragged widget.
+	Height func(size WidgetSize) float32
+}
+
+// GridPreset is a layout offered in edit mode, applied in one click
+// (after a confirmation: it replaces the side being arranged).
+type GridPreset struct {
+	Title  func() string
+	Layout GridLayout
+}
+
+// ApplyPreset is stored with the side being arranged (the phone's or the
+// computer's) replaced by the preset's; the other side is left as stored.
+func ApplyPreset(stored string, pre GridLayout, phone bool) string {
+	var g GridLayout
+	if stored != "" {
+		_ = json.Unmarshal([]byte(stored), &g)
+	}
+	if phone {
+		g.Phone = slices.Clone(pre.Phone)
+	} else {
+		g.Desktop = cloneCols(pre.Desktop)
+	}
+	return g.String()
 }
 
 var widgetDefs []WidgetDef
@@ -169,12 +196,19 @@ type gridPos struct{ col, i int }
 // gridDrag is the value a widget drags in edit mode.
 type gridDrag gridPos
 
-type gridState struct{ editing bool }
+type gridState struct {
+	editing bool
+	// preset is the preset waiting for its confirmation (-1: none).
+	preset  int
+	confirm bool
+}
 
 // WidgetGrid is the Overview's grid. def is the layout before the person
 // arranged one (derived from older settings by the caller).
-func WidgetGrid(c *ui.Context, p *Page, w *client.Workspace, def GridLayout) ui.Element {
-	st := StateOf(p.App, "widgetgrid", func() *gridState { return &gridState{} })
+//
+// presets are offered in edit mode.
+func WidgetGrid(c *ui.Context, p *Page, w *client.Workspace, def GridLayout, presets ...GridPreset) ui.Element {
+	st := StateOf(p.App, "widgetgrid", func() *gridState { return &gridState{preset: -1} })
 	g := ParseGrid(p.App.Settings().HomeGrid, def)
 	cols := g.Desktop
 	if p.Phone {
@@ -205,7 +239,8 @@ func WidgetGrid(c *ui.Context, p *Page, w *client.Workspace, def GridLayout) ui.
 		groups = [][]int{{0, 1, 2}}
 	}
 	return ui.Column(c).Gap(12).Children(func() {
-		gridBar(c, p, st, cols, save)
+		gridBar(c, p, st, cols, save, presets)
+		presetConfirm(c, p, st, presets)
 		ui.Row(c).Gap(14).AlignItems(ui.Stretch).Children(func() {
 			for gi, group := range groups {
 				col := ui.Column(c.Key(fmt.Sprint("col", gi))).Gap(12).Grow(1).Width(0).MinWidth(0)
@@ -231,7 +266,7 @@ func WidgetGrid(c *ui.Context, p *Page, w *client.Workspace, def GridLayout) ui.
 
 // gridBar is the line over the grid: edit, and in edit mode add a
 // widget, reset, done.
-func gridBar(c *ui.Context, p *Page, st *gridState, cols [][]GridItem, save func([][]GridItem)) {
+func gridBar(c *ui.Context, p *Page, st *gridState, cols [][]GridItem, save func([][]GridItem), presets []GridPreset) {
 	ui.Row(c).Gap(6).Children(func() {
 		ui.Spacer(c)
 		if !st.editing {
@@ -268,6 +303,15 @@ func gridBar(c *ui.Context, p *Page, st *gridState, cols [][]GridItem, save func
 				}
 			}, MenuLook(c))
 		}
+		if len(presets) > 0 {
+			Btn(c, T("Presets"), "", BtnDefault, BtnSm).PopoverMenuButton(func(m *ui.Menu) {
+				for i, pre := range presets {
+					if m.Item(pre.Title()).Chosen() {
+						st.preset, st.confirm = i, true
+					}
+				}
+			}, MenuLook(c))
+		}
 		if Btn(c, T("Reset to default"), "", BtnDefault, BtnSm).Clicked() {
 			p.App.SaveSettings(func(set *Settings) {
 				g := ParseGrid(set.HomeGrid, GridLayout{})
@@ -286,6 +330,30 @@ func gridBar(c *ui.Context, p *Page, st *gridState, cols [][]GridItem, save func
 			st.editing = false
 		}
 	})
+}
+
+// presetConfirm asks before a preset replaces the arranged grid.
+func presetConfirm(c *ui.Context, p *Page, st *gridState, presets []GridPreset) {
+	if st.preset < 0 || st.preset >= len(presets) {
+		st.confirm = false
+		return
+	}
+	pre := presets[st.preset]
+	SheetDialog(c.Key("preset-confirm"), &st.confirm, T("Use the layout \"{0}\"?", pre.Title()), 420, func() {
+		Note(c, T("It replaces the widgets arranged here. The other device keeps its own."))
+	}, func() {
+		if Btn(c, T("Cancel"), "", BtnDefault, BtnMd).Clicked() {
+			st.confirm = false
+		}
+		if Btn(c, T("Use this layout"), "", BtnPrimary, BtnMd).Clicked() {
+			phone := p.Phone
+			p.App.SaveSettings(func(set *Settings) { set.HomeGrid = ApplyPreset(set.HomeGrid, pre.Layout, phone) })
+			st.confirm = false
+		}
+	})
+	if !st.confirm {
+		st.preset = -1
+	}
 }
 
 // moveWidget moves the widget at from to before to (to.i may be the
@@ -356,7 +424,16 @@ func widgetCard(c *ui.Context, p *Page, w *client.Workspace, st *gridState, d Wi
 				widgetEditControls(c, p, it, pos, cols, save)
 			}
 		})
-		ui.Column(c).Gap(6).Grow(1).MinWidth(0).Children(func() { d.Body(c, p, w, size) })
+		body := ui.Column(c).Gap(6).Grow(1).MinWidth(0)
+		if d.Height != nil {
+			body.Height(d.Height(size)).Shrink(0).Clip()
+			if st.editing {
+				body.Radius(RTile).Background(k.Well).Justify(ui.Center).AlignItems(ui.Center).
+					Children(func() { Faint(c, d.Title()) })
+				return
+			}
+		}
+		body.Children(func() { d.Body(c, p, w, size) })
 		if d.Route != nil && !st.editing {
 			if route := d.Route(w); route != "" {
 				ui.Row(c).Children(func() {
