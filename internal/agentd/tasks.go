@@ -164,7 +164,7 @@ func (s *Session) wakeAfterTaskLocked(t BackgroundTask) {
 		if busy {
 			return // others still run: the last one's end tells it
 		}
-		_ = s.enqueueIfIdle(PromptRecord{Text: text})
+		_ = s.enqueueIfIdle(PromptRecord{Text: text, Origin: "task"})
 	})
 }
 

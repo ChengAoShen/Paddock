@@ -60,7 +60,7 @@ func (m *Manager) prompt(ctx context.Context, s *Session, req PromptRequest) err
 	if hp := m.promptHook.Load(); hp != nil {
 		req.Text = (*hp)(id, req.Text)
 	}
-	rec := PromptRecord{Text: req.Text, Files: req.Files}
+	rec := PromptRecord{Text: req.Text, Files: req.Files, Origin: req.Origin}
 	if req.ID != "" {
 		rec.ID, rec.Queued = req.ID, time.Now().UTC() // the client's: its event and queue entry carry it
 	}

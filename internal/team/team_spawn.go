@@ -55,7 +55,7 @@ func (h *Hub) spawn(ctx context.Context, r spawnReq) (store.Session, agentd.Meta
 	}
 	h.teamEvent(row.Team, "member", row)
 	if r.prompt != "" {
-		if err := h.m.Prompt(ctx, meta.ID, agentd.PromptRequest{Text: r.prompt}); err != nil {
+		if err := h.m.Prompt(ctx, meta.ID, agentd.PromptRequest{Origin: "team", Text: r.prompt}); err != nil {
 			return row, meta, err
 		}
 	}
@@ -119,7 +119,7 @@ func (h *Hub) firstPrompt(ctx context.Context, x, parent store.Session, team, ta
 		h.addPrefix(x.ID, "[Paddock team] "+h.withAdvisorNote(team, idleWorkerNote(x, parent)))
 		return nil
 	}
-	return h.m.Prompt(ctx, x.ID, agentd.PromptRequest{Text: h.withAdvisorNote(team, workerPrompt(x, parent, task))})
+	return h.m.Prompt(ctx, x.ID, agentd.PromptRequest{Origin: "team", Text: h.withAdvisorNote(team, workerPrompt(x, parent, task))})
 }
 
 // spawnElsewhere starts a teammate when it or its parent runs on another

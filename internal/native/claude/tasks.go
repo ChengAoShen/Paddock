@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"paddock/internal/acp"
+	"paddock/internal/subagent"
 )
 
 // Background tasks: a command Claude Code runs in the background (Bash
@@ -119,7 +120,14 @@ func (s *session) taskEvent(subtype string, raw []byte) {
 	case "task_notification":
 		s.mu.Lock()
 		t := s.tasks[l.TaskID]
+		late := t != nil && t.announced && t.toolUse == "" && l.ToolUseID != ""
+		if t != nil {
+			t.toolUse = firstOf(l.ToolUseID, t.toolUse)
+		}
 		s.mu.Unlock()
+		if late {
+			s.taskProgress(t, map[string]any{"toolCallId": l.ToolUseID})
+		}
 		if t != nil {
 			s.endTask(t, taskState(l.Status), l.Summary)
 		}
@@ -147,6 +155,36 @@ func (s *session) taskEvent(subtype string, raw []byte) {
 		for _, t := range gone {
 			time.AfterFunc(time.Second, func() { s.endTask(t, acp.TaskStopped, "") })
 		}
+	}
+}
+
+// backgroundAgentResult associates the launch with its task even when
+// Claude omits task_started or sends it without a tool_use_id.
+func (s *session) backgroundAgentResult(toolUse string, content []acp.ToolCallContent) {
+	for _, block := range content {
+		if block.Content == nil || !subagent.Launched(block.Content.Text) {
+			continue
+		}
+		_, tail, ok := strings.Cut(block.Content.Text, "agentId:")
+		fields := strings.Fields(tail)
+		if !ok || len(fields) == 0 {
+			continue
+		}
+		id := strings.Trim(fields[0], "`.,")
+		if id == "" {
+			continue
+		}
+		s.mu.Lock()
+		t := s.taskLocked(id)
+		late := t.announced && t.toolUse == ""
+		t.toolUse = firstOf(t.toolUse, toolUse)
+		t.kind, t.background = "local_agent", true
+		s.mu.Unlock()
+		if late {
+			s.taskProgress(t, map[string]any{"toolCallId": toolUse, "taskType": "agent"})
+		}
+		s.announce(t)
+		return
 	}
 }
 
@@ -268,12 +306,16 @@ func (s *session) endTask(t *bgTask, state, summary string) {
 	}
 	t.state = state
 	announced, shell, p := t.announced, t.kind == "local_bash", s.p
+	toolUse, agent := t.toolUse, t.kind == "local_agent"
 	s.mu.Unlock()
 	if !announced {
 		return
 	}
 	send := func(output string) {
 		u := map[string]any{"sessionUpdate": acp.UpdateAsyncTaskState, "asyncTaskId": t.id, "state": state}
+		if agent && toolUse != "" {
+			u["toolCallId"] = toolUse
+		}
 		if summary != "" {
 			u["summary"] = summary
 		}

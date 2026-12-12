@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"paddock/internal/acp"
+	"paddock/internal/agentd"
 	"paddock/internal/store"
 )
 
@@ -95,5 +96,16 @@ func TestSubagentReplayKeepsEnded(t *testing.T) {
 	e.h.backgroundSubagent(row, &acp.AsyncTask{ToolCallID: "tc4", State: acp.TaskCompleted, Summary: "all good"})
 	if s, _ := e.h.db.Session(bg); s.Status != "done" || s.ReportSummary != "all good" {
 		t.Errorf("task's end lost: %q %q", s.Status, s.ReportSummary)
+	}
+}
+
+func TestIdleParentSettlesUntrackedSubagent(t *testing.T) {
+	e := newEnv(t)
+	row := store.Session{ID: "parent000001", Agent: "fake", Status: "running"}
+	e.h.db.PutSession(row)
+	e.h.db.PutSession(store.Session{ID: row.ID + ":tc1", Parent: row.ID, Kind: store.KindSubagent, Origin: "subagent", ToolCall: "tc1", Status: "running"})
+	e.h.ingest(agentd.Event{Session: row.ID, Kind: agentd.EventStatus, Data: json.RawMessage(`{"status":"idle"}`)})
+	if child, _ := e.h.db.Session(row.ID + ":tc1"); child.Status != "stopped" {
+		t.Fatalf("untracked child of idle parent: %q", child.Status)
 	}
 }

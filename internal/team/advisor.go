@@ -384,7 +384,7 @@ func (h *Hub) consulted(me store.Session, job consultJob, a consultAnswer, late 
 	if a.Err != nil {
 		text := "The advisor could not answer (" + a.Err.Error() + "): carry on with your own judgment."
 		if late {
-			h.promptLate(me.ID, "[Paddock review] "+text)
+			h.advNotice(me.ID, "error", text, a, job.question)
 		}
 		return mcpbus.Text(text)
 	}
@@ -400,7 +400,7 @@ func (h *Hub) consulted(me store.Session, job consultJob, a consultAnswer, late 
 // promptLate gives a session a message from Paddock (queued behind its
 // turn).
 func (h *Hub) promptLate(id, text string) {
-	if err := h.m.Prompt(context.Background(), id, agentd.PromptRequest{Text: text}); err != nil {
+	if err := h.m.Prompt(context.Background(), id, agentd.PromptRequest{Text: text, Origin: "advisor"}); err != nil {
 		h.log.Warn("advisor message", "session", id, "err", err)
 	}
 }
@@ -480,7 +480,14 @@ func (h *Hub) reviewed(me store.Session, summary string, g gate, a consultAnswer
 		if _, err := h.doReport(me, "done", summary, mark); err != nil {
 			h.log.Warn("report after review", "session", me.ID, "err", err)
 		}
-		h.promptLate(me.ID, g.marker+" "+note+" Your done report went through.")
+		kind := "approved"
+		switch {
+		case a.Err != nil:
+			kind = "error"
+		case mark != "":
+			kind = "overruled"
+		}
+		h.advNotice(me.ID, kind, note, a, "")
 		return mcpbus.Result{}, true, mark
 	}
 	if a.Err != nil {
@@ -495,7 +502,9 @@ func (h *Hub) reviewed(me store.Session, summary string, g gate, a consultAnswer
 	}
 	if held >= rounds {
 		if g.rule.By == ByAdvisor {
-			h.advNotice(me.ID, "overruled", "Reported over the advisor's objection", a, "")
+			if !late {
+				h.advNotice(me.ID, "overruled", "Reported over the advisor's objection", a, "")
+			}
 			return through(overruledMark, fmt.Sprintf("The advisor still asks for changes after %d reviews; the report goes through marked as reported over its objection. Its last review:\n\n%s", held, consultFormat(a)))
 		}
 		h.m.Publish(me.ID, agentd.EventNotice, map[string]string{"message": fmt.Sprintf("The reviews stopped after %d rounds; the report went through over the reviewer's objection.", held)})

@@ -329,6 +329,51 @@ func TestConsultLate(t *testing.T) {
 	})
 }
 
+func TestLateApprovedReviewDoesNotWakeAgent(t *testing.T) {
+	e := newEnv(t)
+	ts := e.advisedTeam(t, AdvisorSpec{})
+	me := e.lead(t, ts)
+	before := len(e.h.readLog(me.ID))
+	e.h.reviewed(me, "finished", gate{rule: ReviewRule{By: ByAdvisor}, marker: "[Paddock review]", who: "the advisor"}, consultAnswer{Verdict: "approve"}, true)
+	events := e.h.readLog(me.ID)
+	for _, evt := range events[before:] {
+		if evt.Kind == agentd.EventPrompt {
+			t.Fatal("late approval woke the agent")
+		}
+	}
+	if !hasNotice(e, me.ID, "approved") {
+		t.Fatal("late approval must publish a notice")
+	}
+	meta, err := e.m.Session(me.ID)
+	if err != nil || len(meta.Queue) != 0 || meta.Status != agentd.StatusIdle {
+		t.Fatalf("late approval left pending work: %+v, %v", meta, err)
+	}
+	res := e.call(t, me.ID, "report", map[string]string{"status": "done", "summary": "finished"})
+	if res.IsError || res.Joined() != "Reported done." {
+		t.Fatalf("repeated report went through another review: %s", res.Joined())
+	}
+}
+
+func TestAddingAdvisorDoesNotPromptMembers(t *testing.T) {
+	e := newEnv(t)
+	var ts TeamStatus
+	e.post(t, "/v1/teams", CreateTeamRequest{Title: "Add", Dir: gitRepo(t), Lead: MemberSpec{Agent: "fake"}}, &ts)
+	ts, err := e.h.AddAdvisor(context.Background(), ts.ID, AdvisorSpec{Agent: "fake2"})
+	if err != nil || ts.Advisor == nil {
+		t.Fatalf("add advisor: %v", err)
+	}
+	for _, member := range ts.Members {
+		for _, evt := range e.h.readLog(member.ID) {
+			if evt.Kind == agentd.EventPrompt {
+				t.Fatalf("adding an advisor prompted %s", member.ID)
+			}
+		}
+		if m, err := e.m.Session(member.ID); err != nil || len(m.Queue) != 0 {
+			t.Fatalf("adding an advisor queued work for %s: %+v, %v", member.ID, m.Queue, err)
+		}
+	}
+}
+
 // Caps: an agent's consultations for a task are capped; reaching the cap
 // refuses politely; a done report starts the count again.
 func TestConsultCap(t *testing.T) {

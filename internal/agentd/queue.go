@@ -90,7 +90,9 @@ func (s *Session) enqueueIfIdle(p PromptRecord) error {
 	if p.ID == "" {
 		p.ID, p.Queued = newID(), time.Now().UTC()
 	}
-	p.Origin = OriginTeam
+	if p.Origin == "" {
+		p.Origin = OriginTeam
+	}
 	s.queue = append(s.queue, p)
 	s.publishQueueLocked()
 	s.mu.Unlock()
@@ -223,7 +225,24 @@ func (s *Session) moveQueued(qid string, to int) error {
 	if i < 0 {
 		return fmt.Errorf("no queued prompt %s", qid)
 	}
-	to = max(0, min(to, len(s.queue)-1))
+	// The tray gives positions among the person's prompts.
+	if s.queue[i].Origin == "" {
+		person := 0
+		last := i
+		for j, p := range s.queue {
+			if p.Origin != "" {
+				continue
+			}
+			last = j
+			if person >= to {
+				break
+			}
+			person++
+		}
+		to = last
+	} else {
+		to = max(0, min(to, len(s.queue)-1))
+	}
 	if to == i {
 		return nil
 	}

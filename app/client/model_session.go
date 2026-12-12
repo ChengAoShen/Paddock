@@ -110,6 +110,7 @@ type SignInHold struct {
 
 // QueuedPrompt is a message waiting for the running turn to end.
 type QueuedPrompt struct {
+	Origin string    `json:"origin,omitempty"`
 	ID     string    `json:"id"`
 	Text   string    `json:"text,omitempty"`
 	Images int       `json:"images,omitempty"`

@@ -266,7 +266,7 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 	if req.Template == TemplateLead || req.Template == TemplateVersions {
 		prompt = h.withAdvisorNote(t.ID, prompt)
 	}
-	if err := h.m.Prompt(ctx, lead.ID, agentd.PromptRequest{Text: prompt}); err != nil {
+	if err := h.m.Prompt(ctx, lead.ID, agentd.PromptRequest{Origin: "team", Text: prompt}); err != nil {
 		return TeamStatus{}, err
 	}
 	return h.TeamStatus(t.ID)

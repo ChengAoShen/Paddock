@@ -104,3 +104,15 @@ func TestBackgroundTask(t *testing.T) {
 		t.Error("an ended task was stopped again")
 	}
 }
+
+func TestBackgroundAgentCompletionMatchesTool(t *testing.T) {
+	c := newClient(t)
+	s := c.newSession(t.TempDir())
+	if _, err := c.prompt(s.SessionID, acp.TextBlock("bgagent")); err != nil {
+		t.Fatal(err)
+	}
+	got := c.taskUpdates()
+	if len(got) != 2 || !strings.Contains(got[0], "|agent|agent-tool|") || !strings.Contains(got[1], "|completed|Explored|") {
+		t.Fatalf("background agent updates: %q", got)
+	}
+}

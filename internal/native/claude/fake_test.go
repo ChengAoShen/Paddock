@@ -412,6 +412,11 @@ func (f *fake) turn(u map[string]any) {
 		f.mu.Unlock()
 		f.say("m2", fmt.Sprintf("started stop=%v", stop))
 		f.result("success", "end_turn")
+	case "bgagent":
+		f.assistant("m1", map[string]any{"type": "tool_use", "id": "agent-tool", "name": "Agent", "input": map[string]any{"run_in_background": true, "description": "Explore"}})
+		f.toolResult("agent-tool", "Async agent launched successfully. agentId: agent-task", false)
+		f.out(map[string]any{"type": "system", "subtype": "task_notification", "session_id": f.sid, "task_id": "agent-task", "status": "completed", "summary": "Explored"})
+		f.result("success", "end_turn")
 	case "limit", "limit2", "auth":
 		// The sign-in's own allowance used up (rate_limit), or the sign-in
 		// gone (authentication_failed), as Claude Code 2.1 tells it: its

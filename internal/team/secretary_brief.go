@@ -132,7 +132,7 @@ func (svc *secretarySvc) briefOnce(now time.Time) bool {
 		b.WriteString("- " + it.line + "\n")
 	}
 	b.WriteString("Leave the person a short note on what matters (and suggestions on approvals where you have a view).")
-	if err := svc.h.m.Prompt(context.Background(), r.Session, agentd.PromptRequest{Text: b.String()}); err != nil {
+	if err := svc.h.m.Prompt(context.Background(), r.Session, agentd.PromptRequest{Origin: "secretary", Text: b.String()}); err != nil {
 		svc.h.log.Warn("secretary brief", "err", err)
 		return false
 	}

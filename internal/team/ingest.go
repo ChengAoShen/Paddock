@@ -3,6 +3,7 @@ package team
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -261,8 +262,15 @@ func (h *Hub) ingest(e agentd.Event) {
 			h.teamEvent(row.Team, "status", map[string]string{"session": e.Session, "name": row.Name, "status": s.Status})
 			h.splits.lineLive(e.Session, s.Status)
 			switch s.Status {
+			case agentd.StatusIdle:
+				tasks, err := h.m.Tasks(context.Background(), row.ID)
+				if err == nil {
+					h.backgroundGone(row, tasks)
+				} else if _, err := h.m.Session(row.ID); err != nil {
+					h.backgroundGone(row, nil)
+				}
 			case agentd.StatusStopped, agentd.StatusExited, agentd.StatusError:
-				h.backgroundGone(row)
+				h.backgroundGone(row, nil)
 			}
 		}
 	}
@@ -400,7 +408,7 @@ func (h *Hub) ingestUpdate(e agentd.Event, row store.Session, st *ingestState, u
 			})
 			h.teamEvent(row.Team, "subagent", map[string]string{"session": id, "parent": row.ID, "title": u.Title})
 		}
-	case acp.UpdateAsyncTaskSpawned, acp.UpdateAsyncTaskState:
+	case acp.UpdateAsyncTaskSpawned, acp.UpdateAsyncTaskProgress, acp.UpdateAsyncTaskState:
 		h.backgroundSubagent(row, u.Task)
 	case acp.UpdateUsage:
 		if u.Usage != nil {
@@ -621,13 +629,17 @@ func (h *Hub) backgroundSubagent(row store.Session, t *acp.AsyncTask) {
 	}
 }
 
-// backgroundGone stops the background sub-agents of row still running:
-// they ran in its agent's process, which has ended (its task's own end
-// may not have come before it).
-func (h *Hub) backgroundGone(row store.Session) {
+// backgroundGone stops unfinished children without a live background task.
+func (h *Hub) backgroundGone(row store.Session, tasks []agentd.BackgroundTask) {
+	live := make(map[string]bool)
+	for _, task := range tasks {
+		if task.ToolCall != "" && (task.Status == agentd.TaskRunning || task.Status == agentd.TaskPaused) {
+			live[task.ToolCall] = true
+		}
+	}
 	kids, _ := h.db.Children(row.ID)
 	for _, k := range kids {
-		if k.Kind != store.KindSubagent || k.Origin != "background" || k.Status != "running" {
+		if k.Kind != store.KindSubagent || k.Status != "running" || live[k.ToolCall] {
 			continue
 		}
 		_, _ = h.db.UpdateSession(k.ID, func(x *store.Session) { x.Status = "stopped" })

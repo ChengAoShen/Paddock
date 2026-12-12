@@ -242,6 +242,9 @@ func (s *session) toolResult(b block) {
 		tc.Content = resultContent(b.Content)
 	}
 	s.toolUpdate(acp.UpdateToolCallUpdate, tc)
+	if !b.IsError && t != nil && (t.name == "Agent" || t.name == "Task") {
+		s.backgroundAgentResult(b.ToolUseID, tc.Content)
+	}
 }
 
 func (s *session) toolUpdate(kind string, tc acp.ToolCall) {

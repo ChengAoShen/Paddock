@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -179,6 +180,10 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		for _, im := range p.Images {
 			it.Images = append(it.Images, Attachment{Hash: im.Hash, Mime: im.Mime, URL: attachmentURL(im.Hash)})
 		}
+		if p.Origin != "" && !it.Goal && !it.Resumed {
+			it.Kind = "notice"
+			it.Note = &Note{Kind: "prompt_" + p.Origin, Title: p.Origin, Detail: p.Text}
+		}
 		c.add(it)
 		c.busy = true
 	case "update":
@@ -290,13 +295,17 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 			c.signIn, c.allow = nil, nil
 			c.tasksGone(e.Time)
 		}
+		if s.Status == "idle" || s.Status == "stopped" || s.Status == "exited" || s.Status == "error" {
+			c.settleSubagents(e.Time)
+		}
 	case "queue":
 		var q struct {
 			Queue  []QueuedPrompt `json:"queue"`
 			Paused bool           `json:"paused"`
 		}
 		_ = json.Unmarshal(e.Data, &q)
-		c.queue, c.paused = q.Queue, q.Paused && len(q.Queue) > 0
+		c.queue = slices.DeleteFunc(q.Queue, func(p QueuedPrompt) bool { return p.Origin != "" })
+		c.paused = q.Paused && len(c.queue) > 0
 		if !q.Paused && c.signIn != nil {
 			c.signIn = nil // let go on (Retry)
 		}

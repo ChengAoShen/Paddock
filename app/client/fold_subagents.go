@@ -237,3 +237,24 @@ func (c *conversation) taskSub(t time.Time, toolCall, state, summary string) boo
 	}
 	return true
 }
+
+// settleSubagents stops unfinished sub-agent cards when the parent turn
+// ends, except for tool calls with an active background task.
+func (c *conversation) settleSubagents(t time.Time) {
+	live := make(map[string]bool)
+	for _, task := range c.tasks {
+		if task.ToolCall != "" && task.Running() {
+			live[task.ToolCall] = true
+		}
+	}
+	for id, start := range c.subs {
+		i, ok := c.tools[id]
+		if !ok || live[id] {
+			continue
+		}
+		if sub := c.items[i].Sub; sub != nil && sub.Status == StatusRunning {
+			sub.Status = StatusStopped
+			sub.Duration = t.Sub(start).Seconds()
+		}
+	}
+}
