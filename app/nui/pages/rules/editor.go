@@ -16,26 +16,79 @@ import (
 	"paddock/app/nui"
 )
 
-// The editor: one plain form in three numbered steps, each with a line
-// saying what it means. WHEN is one choice of event (a flat list of what
-// the Hub can wait for) with its few fields; WHERE a new team (its shape,
-// folder, agent) or an agent that is there; WHAT a task, a goal, a
-// hand-off or a review, and its text. Only the chosen kind's fields
-// show; what is missing is said under its step, and the rule in one
-// sentence (the list's words) is at the foot.
+// The editor: the rule as one sentence, "当 [触发] 时，让 [谁] [做什么]".
+// The trigger is two pickers, its kind (time, code, an agent, outside)
+// and the trigger of that kind; who is an agent that is there or a new
+// team each time; what is a task, a goal, a hand-off or a review. Under
+// the sentence are the few fields the chosen ones need, then the task in
+// a large box. What is missing is said beside Save.
 
-// events are WHEN's choices: each a rule's When kind with its settings.
-var events = []nui.Option{
-	{Value: "schedule", Label: "On a schedule"},
-	{Value: "done", Label: "When an agent finishes its work"},
-	{Value: "git", Label: "New commits on a branch"},
-	{Value: "pr_opened", Label: "A pull request is opened"},
-	{Value: "ci_failed", Label: "CI fails"},
-	{Value: "files", Label: "Files change"},
-	{Value: "webhook", Label: "A webhook is called"},
-	{Value: "watch_pr", Label: "Follow a pull request until it is merged"},
-	{Value: "watch_ci", Label: "Follow a branch's CI until it passes"},
-	{Value: "watch_deploy", Label: "Follow a deploy until its check passes"},
+// The trigger kinds.
+const (
+	kindTime     = "time"
+	kindCode     = "code"
+	kindAgent    = "agent"
+	kindExternal = "external"
+)
+
+// triggerGroup is a kind of trigger and its triggers (the editor's
+// trigger values: a schedule's mode, or an event).
+type triggerGroup struct {
+	kind, label string
+	triggers    []nui.Option
+}
+
+// triggerGroups are the triggers by kind, in English.
+func triggerGroups() []triggerGroup {
+	return []triggerGroup{
+		{kindTime, "At a time", nui.Opts("daily", "Every day", "weekdays", "Weekdays", "weekly", "Weekly", "hours", "Every N hours",
+			"raw", "Custom (cron)", "deadline", "Before a deadline")},
+		{kindCode, "In the code", nui.Opts("git", "New commits", "pr_opened", "A pull request is opened", "ci_failed", "CI fails",
+			"files", "Files change", "watch_deploy", "A deploy check fails")},
+		{kindAgent, "From an agent", nui.Opts("done", "An agent finishes", "idle_quota", "Quota is about to expire")},
+		{kindExternal, "From outside", nui.Opts("webhook", "A webhook is called")},
+	}
+}
+
+// kindOf is a trigger's kind ("" for one the editor does not know).
+func kindOf(trig string) string {
+	for _, g := range triggerGroups() {
+		for _, o := range g.triggers {
+			if o.Value == trig {
+				return g.kind
+			}
+		}
+	}
+	return ""
+}
+
+// scheduleModes are the triggers that are a schedule's builder modes.
+func scheduleMode(trig string) bool {
+	switch trig {
+	case "daily", "weekdays", "weekly", "hours", "raw":
+		return true
+	}
+	return false
+}
+
+// trigger is the trigger chosen: a schedule's mode, else the event.
+func (e *editor) trigger() string {
+	if e.event == "schedule" {
+		return e.mode
+	}
+	return e.event
+}
+
+// setTrigger chooses a trigger.
+func (e *editor) setTrigger(t string) {
+	if !scheduleMode(t) {
+		e.event = t
+		return
+	}
+	if t == "raw" && !(e.event == "schedule" && e.mode == "raw") {
+		e.raw = e.cron() // the expression of what was chosen, to edit
+	}
+	e.event, e.mode = "schedule", t
 }
 
 type editor struct {
@@ -47,10 +100,17 @@ type editor struct {
 	at              time.Time
 	hours, raw, day string
 	// The event's fields, as typed.
-	branch, patterns, pr, ref, command string
-	where                              string // new | place
-	lead                               string // the new team's agent program
-	perm                               string // its permission mode (client.Modes)
+	branch, patterns, pr, command string
+	// follow: a PR or CI is followed until it is merged or passes (a
+	// watch rule).
+	follow bool
+	// A deadline's: the schedule event it belongs to, the time typed
+	// (dateTime) and the minutes before it to start; a quota rule's
+	// provider ("" any).
+	eventID, deadline, buffer, provider string
+	where                               string // new | place
+	lead                                string // the new team's agent program
+	perm                                string // its permission mode (client.Modes)
 	// A review's WHAT (uncommitted, branch, commit) and WHO (self, new or
 	// an agent's id), as in the review sheet.
 	rvWhat, rvBase, rvCommit, rvWho string
@@ -68,7 +128,9 @@ type problem struct{ at, msg string }
 
 func newEditor(w *client.Workspace, r client.AutoRule) *editor {
 	now := time.Now()
-	e := &editor{r: r, mode: "daily", at: time.Date(now.Year(), now.Month(), now.Day(), 9, 0, 0, 0, time.Local), hours: "6", raw: "0 9 * * *", day: "1", where: "new"}
+	tomorrow := now.AddDate(0, 0, 1)
+	e := &editor{r: r, mode: "daily", at: time.Date(now.Year(), now.Month(), now.Day(), 9, 0, 0, 0, time.Local), hours: "6", raw: "0 9 * * *", day: "1", where: "new",
+		deadline: time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(), 18, 0, 0, 0, time.Local).Format(dateTime), buffer: "60"}
 	x := r.When
 	switch x.Kind {
 	case "", client.WhenSchedule:
@@ -80,10 +142,32 @@ func newEditor(w *client.Workspace, r client.AutoRule) *editor {
 			e.event = "pr_opened"
 		}
 	case client.WhenWatch:
-		e.event = "watch_" + x.Source
-		e.pr, e.ref, e.command = prRef(x), x.Ref, x.Command
-	default:
+		// A watch is its code trigger followed to the end; a deploy's
+		// check is a trigger of its own.
+		switch x.Source {
+		case "pr":
+			e.event, e.follow, e.pr = "pr_opened", true, prRef(x)
+		case "ci":
+			e.event, e.follow, e.branch = "ci_failed", true, x.Ref
+		case "deploy":
+			e.event, e.command = "watch_deploy", x.Command
+		default:
+			e.event = "other"
+		}
+	case client.WhenDeadline:
+		e.event, e.eventID = "deadline", x.EventID
+		if !x.Deadline.IsZero() {
+			e.deadline = x.Deadline.Local().Format(dateTime)
+		}
+		if x.BufferMinutes > 0 {
+			e.buffer = strconv.Itoa(x.BufferMinutes)
+		}
+	case client.WhenIdleQuota:
+		e.event, e.provider = "idle_quota", x.Provider
+	case client.WhenGit, client.WhenFiles, client.WhenWebhook, client.WhenDone:
 		e.event, e.branch, e.patterns = x.Kind, x.Branch, strings.Join(x.Patterns, " ")
+	default:
+		e.event = "other" // a newer Hub's: kept as it is
 	}
 	if e.r.What.Do == "" {
 		e.r.What.Do = client.DoTask
@@ -276,12 +360,17 @@ func cronText(expr string) string {
 	return nui.T("On the schedule {0}", expr)
 }
 
+// dateTime is how a deadline is typed.
+const dateTime = "2006-01-02 15:04"
+
 // days are the week's days as cron counts them, Monday first.
-var days = []nui.Option{{Value: "1", Label: "Monday"}, {Value: "2", Label: "Tuesday"}, {Value: "3", Label: "Wednesday"},
-	{Value: "4", Label: "Thursday"}, {Value: "5", Label: "Friday"}, {Value: "6", Label: "Saturday"}, {Value: "0", Label: "Sunday"}}
+func days() []nui.Option {
+	return []nui.Option{{Value: "1", Label: "Monday"}, {Value: "2", Label: "Tuesday"}, {Value: "3", Label: "Wednesday"},
+		{Value: "4", Label: "Thursday"}, {Value: "5", Label: "Friday"}, {Value: "6", Label: "Saturday"}, {Value: "0", Label: "Sunday"}}
+}
 
 func dayName(d string) string {
-	for _, o := range days {
+	for _, o := range days() {
 		if o.Value == d {
 			return nui.T(o.Label)
 		}
@@ -314,44 +403,89 @@ func (e *editor) rule() (client.AutoRule, problem) {
 			p = problem{at, msg}
 		}
 	}
-	w := client.AutoWhen{}
+	// The rule's WHEN as read, kept whole while its kind stays (what the
+	// editor does not show: a time zone, intervals, overlap…).
+	orig := e.r.When
+	base := func(kind string) client.AutoWhen {
+		if orig.Kind == kind {
+			return orig
+		}
+		return client.AutoWhen{Kind: kind, Overlap: orig.Overlap, Cooldown: orig.Cooldown}
+	}
+	watch := func(source string) client.AutoWhen {
+		w := base(client.WhenWatch)
+		if w.Source != source {
+			w = client.AutoWhen{Kind: client.WhenWatch, Overlap: orig.Overlap, Cooldown: orig.Cooldown}
+		}
+		w.Source = source
+		return w
+	}
+	var w client.AutoWhen
 	switch e.event {
 	case "schedule":
-		w = client.AutoWhen{Kind: client.WhenSchedule, Cron: e.cron(), TZ: cmp.Or(r.When.TZ, localZone()), Missed: r.When.Missed}
+		w = base(client.WhenSchedule)
+		w.Cron, w.TZ = e.cron(), cmp.Or(w.TZ, localZone())
 		if msg := cronErr(w.Cron); msg != "" {
 			fail("when", msg)
 		}
+	case "deadline":
+		w = base(client.WhenDeadline)
+		w.EventID = e.eventID
+		t, err := time.ParseInLocation(dateTime, strings.TrimSpace(e.deadline), time.Local)
+		if err != nil {
+			fail("when", nui.T("Give the deadline as a date and time: {0}.", "2026-12-20 18:00"))
+		}
+		w.Deadline = t
+		if n, err := strconv.Atoi(strings.TrimSpace(e.buffer)); err == nil && n > 0 {
+			w.BufferMinutes = n
+		}
 	case "git":
-		w = client.AutoWhen{Kind: client.WhenGit, Branch: strings.TrimSpace(e.branch)}
+		w = base(client.WhenGit)
+		w.Branch = strings.TrimSpace(e.branch)
 	case "pr_opened":
-		w = client.AutoWhen{Kind: client.WhenGitHub, Events: []string{"pr_opened"}}
+		if e.follow {
+			w = watch("pr")
+			w.Repo, w.PR = readPR(e.pr)
+			if w.PR == 0 {
+				fail("when", nui.T("Give the pull request: its URL or number."))
+			}
+		} else {
+			w = base(client.WhenGitHub)
+			w.Events = []string{"pr_opened"}
+		}
 	case "ci_failed":
-		w = client.AutoWhen{Kind: client.WhenGitHub, Events: []string{"ci_failed"}, Branch: strings.TrimSpace(e.branch)}
+		if e.follow {
+			w = watch("ci")
+			w.Ref = strings.TrimSpace(e.branch)
+			if w.Ref == "" {
+				fail("when", nui.T("Give the branch whose CI to follow."))
+			}
+		} else {
+			w = base(client.WhenGitHub)
+			w.Events, w.Branch = []string{"ci_failed"}, strings.TrimSpace(e.branch)
+		}
 	case "files":
-		w = client.AutoWhen{Kind: client.WhenFiles, Patterns: strings.Fields(e.patterns)}
+		w = base(client.WhenFiles)
+		w.Patterns = strings.Fields(e.patterns)
 	case "webhook":
-		w = client.AutoWhen{Kind: client.WhenWebhook, Token: r.When.Token}
-	case "watch_pr":
-		w = client.AutoWhen{Kind: client.WhenWatch, Source: "pr"}
-		w.Repo, w.PR = readPR(e.pr)
-		if w.PR == 0 {
-			fail("when", nui.T("Give the pull request: its URL or number."))
-		}
-	case "watch_ci":
-		w = client.AutoWhen{Kind: client.WhenWatch, Source: "ci", Ref: strings.TrimSpace(e.ref)}
-		if w.Ref == "" {
-			fail("when", nui.T("Give the branch whose CI to follow."))
-		}
+		w = base(client.WhenWebhook)
 	case "watch_deploy":
-		w = client.AutoWhen{Kind: client.WhenWatch, Source: "deploy", Command: strings.TrimSpace(e.command)}
+		w = watch("deploy")
+		w.Command = strings.TrimSpace(e.command)
 		if w.Command == "" {
 			fail("when", nui.T("Give the command that checks the deploy."))
 		}
 	case "done":
-		w = client.AutoWhen{Kind: client.WhenDone, Place: r.When.Place}
+		w = base(client.WhenDone)
+		w.Place = orig.Place
 		if w.Place == "" {
 			fail("when", nui.T("Choose the agent whose finished work starts the rule."))
 		}
+	case "idle_quota":
+		w = base(client.WhenIdleQuota)
+		w.Provider = strings.TrimSpace(e.provider)
+	default:
+		w = orig // a kind the editor does not know: as it was
 	}
 	r.When = w
 	if e.where == "place" {
@@ -403,104 +537,28 @@ func readPR(s string) (repo string, n int) {
 
 // ── The form ────────────────────────────────────────────────
 
-// lastEditor is the editor last drawn (for the tests).
-
 func editorView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 	k := nui.Tok(c)
 	e := st.edit
 	pageStateOf(p.App).lastEditor = e
-	// A step: its number and name, and one line saying what it means.
-	part := func(n, label, hint string) {
-		ui.Column(c).Gap(2).PaddingTop(10).Children(func() {
-			ui.Text(c, n+"  "+label).FontSize(nui.FSSm).Bold().TextColor(k.Text)
-			nui.Faint(c, hint)
-		})
-	}
 	if e.where == "new" && (e.r.What.Do == client.DoHandoff || e.r.What.Do == client.DoReview) {
 		e.r.What.Do = client.DoTask // only an agent that is there can be handed or reviewed
 	}
-	r, missing := e.rule()
-	// missingAt says what the step is missing, under its fields, once
-	// Save was pressed.
-	missingAt := func(at string) {
-		// (A schedule's bad expression is said beside it already.)
-		if e.tried && missing.at == at && !(at == "when" && e.event == "schedule") {
-			// Under the fields, on their left edge (a field row's label is 88 wide, its gap 10).
-			ui.Text(c, missing.msg).FontSize(nui.FSXs).TextColor(k.RedFG).Padding(0, 0, 0, 98)
-		}
-	}
-	nui.Card(c.Key("editor")).Padding(14, 16).Gap(8).Children(func() {
+	_, missing := e.rule()
+	nui.Card(c.Key("editor")).Padding(14, 16).Gap(10).Children(func() {
 		title := nui.T("New rule")
 		if e.r.ID != "" {
 			title = nui.T("Edit rule")
 		}
 		ui.Text(c, title).FontSize(nui.FS).Bold().TextColor(k.Text)
-		nui.FieldRow(c, nui.T("Name"), func() {
-			nui.TextBox(c, &e.r.Name, nui.T("Optional")).Grow(1).MinWidth(0)
-		})
-
-		part("1", nui.T("When it starts"), nui.T("What starts the rule: a time, an event, or an agent finishing."))
-		nui.FieldRow(c, nui.T("Event"), func() {
-			nui.Dropdown(c, &e.event, translated(events), nui.DropdownOpts{})
-		})
+		sentenceRow(c, w, e)
 		whenFields(c, w, e)
-		missingAt("when")
-
-		part("2", nui.T("Where it works"), nui.T("Who does the work: an agent that is there, or a new one in a folder each time."))
-		nui.FieldRow(c, nui.T("Work in"), func() {
-			nui.Seg(c, &e.where, nui.Opts("new", nui.T("A new team each time"), "place", nui.T("An agent that is there")))
-		})
-		if e.where == "place" {
-			nui.FieldRow(c, nui.T("Agent"), func() { agentPicker(c, w, &e.r.Where.Place) })
-		} else {
-			nui.FieldRow(c, nui.T("Shape"), func() {
-				opts := nui.Opts(client.WorkflowSingle, nui.T("Single agent"), client.WorkflowLeadWorkers, nui.T("Lead + workers"), client.WorkflowVersions, nui.T("Best of versions"))
-				switch e.r.Where.Shape {
-				case client.WorkflowSingle, client.WorkflowLeadWorkers, client.WorkflowVersions:
-				default:
-					opts = append(opts, nui.Option{Value: e.r.Where.Shape, Label: shapeName(e.r.Where.Shape)})
-				}
-				nui.Dropdown(c, &e.r.Where.Shape, opts, nui.DropdownOpts{})
-			})
-			nui.FieldRow(c, nui.T("Folder"), func() {
-				var opts []nui.Option
-				known := false
-				for _, pr := range w.Projects {
-					opts = append(opts, nui.Option{Value: pr.Path, Label: pr.Name, Hint: pr.Path})
-					known = known || pr.Path == e.r.Where.Dir
-				}
-				if !known && e.r.Where.Dir != "" {
-					opts = append(opts, nui.Option{Value: e.r.Where.Dir, Label: e.r.Where.Dir})
-				}
-				nui.Dropdown(c, &e.r.Where.Dir, opts, nui.DropdownOpts{Placeholder: nui.T("Choose a folder")})
-			})
-			nui.FieldRow(c, nui.T("Agent"), func() {
-				var opts []nui.Option
-				for _, pr := range installed(w) {
-					opts = append(opts, nui.Option{Value: pr.ID, Label: pr.Name, Logo: pr.Icon})
-				}
-				nui.Dropdown(c, &e.lead, opts, nui.DropdownOpts{})
-				if n := len(e.r.Where.Members); n > 1 && e.r.Where.Members[0].Program == e.lead {
-					nui.Faint(c, nui.T("and {0} more", n-1))
-				}
-			})
-			// The agent's permission: the picker every new agent has.
-			nui.FieldRow(c, nui.T("Permissions"), func() {
-				ui.Row(c).Width(220).Children(func() {
-					nui.ModePicker(c.Key("rule-mode"), w, e.lead, &e.perm, nui.ModePickOpts{})
-				})
-			})
+		if e.where == "new" {
+			newTeamFields(c, w, e)
 		}
-		missingAt("where")
-
-		part("3", nui.T("What it does"), nui.T("What that agent is asked to do each time."))
-		nui.FieldRow(c, nui.T("Do"), func() {
-			opts := nui.Opts(client.DoTask, nui.T("Start a task"), client.DoGoal, nui.T("Set the goal"))
-			if e.where == "place" {
-				opts = append(opts, nui.Opts(client.DoHandoff, nui.T("Hand over the result"), client.DoReview, nui.T("Review"))...)
-			}
-			nui.Seg(c, &e.r.What.Do, opts)
-		})
+		if e.r.What.Do == client.DoReview {
+			reviewFields(c, p, w, e)
+		}
 		ph := nui.T("What should the agent do each time?")
 		switch e.r.What.Do {
 		case client.DoGoal:
@@ -510,22 +568,17 @@ func editorView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 		case client.DoReview:
 			ph = nui.T("What the reviewer should look at (optional)")
 		}
-		if e.r.What.Do == client.DoReview {
-			reviewFields(c, p, w, e)
-		}
-		nui.TextAreaBox(c, &e.r.What.Text, ph).Lines(3, 10).FontSize(nui.FSSm)
-		missingAt("what")
-
-		// The rule in one sentence, in the list's words.
-		ui.Row(c).Gap(10).Padding(10, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(k.Hairline).AlignItems(ui.Start).Children(func() {
-			nui.SectLabel(c, nui.T("This rule")).Width(88).Shrink(0)
-			ui.Text(c, Sentence(w, r)+detail(r.What)).FontSize(nui.FSSm).TextColor(k.Text).Grow(1).MinWidth(0)
+		nui.TextAreaBox(c, &e.r.What.Text, ph).Lines(5, 14).FontSize(nui.FS)
+		nui.FieldRow(c, nui.T("Name"), func() {
+			nui.TextBox(c, &e.r.Name, nui.T("Optional")).Grow(1).MinWidth(0).MaxWidth(420)
 		})
-
 		ui.Row(c).Gap(6).PaddingTop(4).Children(func() {
-			if e.err != "" {
+			switch {
+			case e.err != "":
 				ui.Text(c, e.err).FontSize(nui.FSSm).TextColor(k.RedFG).Grow(1).MinWidth(0)
-			} else {
+			case e.tried && missing.msg != "":
+				ui.Text(c, missing.msg).FontSize(nui.FSSm).TextColor(k.RedFG).Grow(1).MinWidth(0)
+			default:
 				ui.Spacer(c)
 			}
 			if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
@@ -534,6 +587,106 @@ func editorView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 			if nui.Btn(c, nui.T("Save"), "", nui.BtnPrimary, nui.BtnSm).Clicked() && !e.busy {
 				save(p, st, e)
 			}
+		})
+	})
+}
+
+// sentenceRow is "当 [kind][trigger] 时，让 [who] [what]": the pickers
+// read as one sentence, wrapping where the card is narrow.
+func sentenceRow(c *ui.Context, w *client.Workspace, e *editor) {
+	k := nui.Tok(c)
+	word := func(s string) {
+		ui.Text(c, s).FontSize(nui.FS).FontWeight(600).TextColor(k.Text).Shrink(0)
+	}
+	ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+		word(nui.T("Whenever"))
+		// the kind, then the trigger of that kind
+		groups := triggerGroups()
+		kind := kindOf(e.trigger())
+		var kinds []nui.Option
+		for _, g := range groups {
+			kinds = append(kinds, nui.Option{Value: g.kind, Label: nui.T(g.label)})
+		}
+		if kind == "" {
+			// a kind of WHEN this editor does not know: shown, kept
+			nui.Dropdown(c.Key("trigger"), new(string), []nui.Option{{Value: "other", Label: WhenText(w, e.r.When)}}, nui.DropdownOpts{Placeholder: WhenText(w, e.r.When)}).Label(nui.T("Trigger"))
+		} else {
+			chosen := kind
+			nui.Dropdown(c.Key("kind"), &chosen, kinds, nui.DropdownOpts{}).Label(nui.T("Kind of trigger"))
+			if chosen != kind {
+				for _, g := range groups {
+					if g.kind == chosen {
+						e.setTrigger(g.triggers[0].Value)
+						e.follow = false
+					}
+				}
+				kind = chosen
+			}
+			trig := e.trigger()
+			for _, g := range groups {
+				if g.kind == kind {
+					nui.Dropdown(c.Key("trigger"), &trig, translated(g.triggers), nui.DropdownOpts{}).Label(nui.T("Trigger"))
+				}
+			}
+			if trig != e.trigger() {
+				e.setTrigger(trig)
+				e.follow = false
+			}
+		}
+		word(nui.T(", have"))
+		who := e.r.Where.Place
+		if e.where == "new" {
+			who = "new"
+		}
+		opts := agentOptions(w, "")
+		opts = append(opts, nui.Option{Value: "new", Label: nui.T("A new team each time"), Icon: "plus"})
+		nui.Dropdown(c.Key("who"), &who, opts, nui.DropdownOpts{Placeholder: nui.T("Choose an agent")}).Label(nui.T("Who"))
+		if who == "new" {
+			e.where = "new"
+		} else if who != "" {
+			e.where, e.r.Where.Place = "place", who
+		}
+		dos := nui.Opts(client.DoTask, nui.T("Start a task"), client.DoGoal, nui.T("Set the goal"))
+		if e.where == "place" {
+			dos = append(dos, nui.Opts(client.DoHandoff, nui.T("Hand over the result"), client.DoReview, nui.T("Review"))...)
+		}
+		nui.Dropdown(c.Key("do"), &e.r.What.Do, dos, nui.DropdownOpts{}).Label(nui.T("What it does"))
+	})
+}
+
+// newTeamFields are a new team's: its folder, shape, agent and
+// permissions, in one row where they fit.
+func newTeamFields(c *ui.Context, w *client.Workspace, e *editor) {
+	nui.FieldRow(c, nui.T("Folder"), func() {
+		var opts []nui.Option
+		known := false
+		for _, pr := range w.Projects {
+			opts = append(opts, nui.Option{Value: pr.Path, Label: pr.Name, Hint: pr.Path})
+			known = known || pr.Path == e.r.Where.Dir
+		}
+		if !known && e.r.Where.Dir != "" {
+			opts = append(opts, nui.Option{Value: e.r.Where.Dir, Label: e.r.Where.Dir})
+		}
+		nui.Dropdown(c, &e.r.Where.Dir, opts, nui.DropdownOpts{Placeholder: nui.T("Choose a folder")})
+		opts = nui.Opts(client.WorkflowSingle, nui.T("Single agent"), client.WorkflowLeadWorkers, nui.T("Lead + workers"), client.WorkflowVersions, nui.T("Best of versions"))
+		switch e.r.Where.Shape {
+		case client.WorkflowSingle, client.WorkflowLeadWorkers, client.WorkflowVersions:
+		default:
+			opts = append(opts, nui.Option{Value: e.r.Where.Shape, Label: shapeName(e.r.Where.Shape)})
+		}
+		nui.Dropdown(c, &e.r.Where.Shape, opts, nui.DropdownOpts{}).Label(nui.T("Shape"))
+	})
+	nui.FieldRow(c, nui.T("Agent"), func() {
+		var opts []nui.Option
+		for _, pr := range installed(w) {
+			opts = append(opts, nui.Option{Value: pr.ID, Label: pr.Name, Logo: pr.Icon})
+		}
+		nui.Dropdown(c, &e.lead, opts, nui.DropdownOpts{})
+		if n := len(e.r.Where.Members); n > 1 && e.r.Where.Members[0].Program == e.lead {
+			nui.Faint(c, nui.T("and {0} more", n-1))
+		}
+		ui.Row(c).Width(220).Children(func() {
+			nui.ModePicker(c.Key("rule-mode"), w, e.lead, &e.perm, nui.ModePickOpts{})
 		})
 	})
 }
@@ -574,30 +727,23 @@ func translated(opts []nui.Option) []nui.Option {
 	return out
 }
 
-// whenFields are the chosen event's fields.
+// check is a checkbox with its words beside it, both flipping it.
+func check(c *ui.Context, on *bool, label string) {
+	k := nui.Tok(c)
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		nui.CheckBox(c, on, label)
+		t := ui.Text(c, label).FontSize(nui.FSSm).TextColor(k.Text).Cursor(ui.CursorPointer)
+		if t.Clicked() {
+			*on = !*on
+		}
+	})
+}
+
+// whenFields are the chosen trigger's fields.
 func whenFields(c *ui.Context, w *client.Workspace, e *editor) {
 	k := nui.Tok(c)
 	switch e.event {
 	case "schedule":
-		// Plain choices; the cron expression is behind Advanced (and
-		// back: to the plain choice it reads as, if any).
-		nui.FieldRow(c, nui.T("Repeat"), func() {
-			if e.mode == "raw" {
-				if nui.Btn(c, nui.T("Simple"), "", nui.BtnGhost, nui.BtnXs).Tooltip(nui.T("Back to every day, weekdays or weekly")).Clicked() {
-					raw := e.raw
-					e.readCron(raw)
-					if e.mode == "raw" {
-						e.mode = "daily"
-					}
-					e.raw = raw
-				}
-				return
-			}
-			nui.Seg(c, &e.mode, nui.Opts("daily", nui.T("Every day"), "weekdays", nui.T("Weekdays"), "weekly", nui.T("Weekly"), "hours", nui.T("Every N hours")))
-			if nui.Btn(c, nui.T("Advanced"), "", nui.BtnGhost, nui.BtnXs).Tooltip(nui.T("Write a cron expression")).Clicked() {
-				e.raw, e.mode = e.cron(), "raw"
-			}
-		})
 		at := nui.T("At")
 		if e.mode == "raw" {
 			at = nui.T("Cron expression")
@@ -605,7 +751,7 @@ func whenFields(c *ui.Context, w *client.Workspace, e *editor) {
 		nui.FieldRow(c, at, func() {
 			switch e.mode {
 			case "weekly":
-				nui.Dropdown(c, &e.day, translated(days), nui.DropdownOpts{})
+				nui.Dropdown(c, &e.day, translated(days()), nui.DropdownOpts{})
 				nui.TimeBox(c, &e.at, nui.T("At"))
 			case "daily", "weekdays":
 				nui.TimeBox(c, &e.at, nui.T("At"))
@@ -613,7 +759,7 @@ func whenFields(c *ui.Context, w *client.Workspace, e *editor) {
 				nui.TextBox(c, &e.hours, "6").Width(64)
 				ui.Text(c, nui.T("hours")).FontSize(nui.FSSm).TextColor(k.Text)
 			case "raw":
-				nui.TextBox(c, &e.raw, "0 9 * * 1-5").Font(nui.Mono).Width(200)
+				nui.TextBox(c, &e.raw, "0 9 * * 1-5").Font(nui.Mono).Width(200).Tooltip(nui.T("minute hour day month weekday"))
 			}
 			if msg := cronErr(e.cron()); msg != "" {
 				ui.Text(c, msg).FontSize(nui.FSXs).TextColor(k.RedFG)
@@ -623,42 +769,82 @@ func whenFields(c *ui.Context, w *client.Workspace, e *editor) {
 				}
 			}
 		})
+	case "deadline":
+		nui.FieldRow(c, nui.T("Schedule event"), func() {
+			opts := []nui.Option{{Value: "", Label: nui.T("None")}}
+			found := e.eventID == ""
+			for _, ev := range w.Events {
+				if ev.DeadlineAt.IsZero() {
+					continue
+				}
+				opts = append(opts, nui.Option{Value: ev.ID, Label: ev.Title, Hint: nui.FullTime(ev.DeadlineAt)})
+				found = found || ev.ID == e.eventID
+			}
+			id := e.eventID
+			nui.Dropdown(c, &id, opts, nui.DropdownOpts{Placeholder: nui.T("A deleted event")})
+			if id != e.eventID {
+				e.eventID = id
+				for _, ev := range w.Events {
+					if ev.ID == id {
+						e.deadline = ev.DeadlineAt.Local().Format(dateTime)
+						if ev.BufferMinutes > 0 {
+							e.buffer = strconv.Itoa(ev.BufferMinutes)
+						}
+					}
+				}
+			}
+			if !found {
+				ui.Text(c, nui.T("Its schedule event was deleted")).FontSize(nui.FSXs).TextColor(k.RedFG)
+			}
+		})
+		nui.FieldRow(c, nui.T("Deadline"), func() {
+			nui.TextBox(c, &e.deadline, "2026-12-20 18:00").Font(nui.Mono).Width(160)
+			nui.TextBox(c, &e.buffer, "60").Width(56)
+			ui.Text(c, nui.T("minutes before, start")).FontSize(nui.FSSm).TextColor(k.Text)
+		})
 	case "git":
 		nui.FieldRow(c, nui.T("Branch"), func() {
 			nui.TextBox(c, &e.branch, nui.T("The current branch")).Font(nui.Mono).Width(240)
 		})
+	case "pr_opened":
+		nui.FieldRow(c, "", func() { check(c, &e.follow, nui.T("Keep at it until it is merged")) })
+		if e.follow {
+			nui.FieldRow(c, nui.T("Pull request"), func() {
+				nui.TextBox(c, &e.pr, "https://github.com/org/repo/pull/123").Font(nui.Mono).Grow(1).MinWidth(0)
+			})
+		}
 	case "ci_failed":
 		nui.FieldRow(c, nui.T("Branch"), func() {
-			nui.TextBox(c, &e.branch, nui.T("Any branch")).Font(nui.Mono).Width(240)
+			ph := nui.T("Any branch")
+			if e.follow {
+				ph = "main"
+			}
+			nui.TextBox(c, &e.branch, ph).Font(nui.Mono).Width(240)
+			check(c, &e.follow, nui.T("Keep at it until it passes"))
 		})
 	case "files":
 		nui.FieldRow(c, nui.T("Paths"), func() {
 			nui.TextBox(c, &e.patterns, "src/**/*.go docs/*.md").Font(nui.Mono).Grow(1).MinWidth(0).Tooltip(nui.T("Globs, separated by spaces; ** spans folders. Empty: any file."))
-		})
-	case "webhook":
-		nui.FieldRow(c, "", func() {
-			if e.r.ID != "" && e.r.When.Token != "" {
-				ui.Text(c, "POST /v1/hooks/"+e.r.ID+"?token="+e.r.When.Token).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2)
-			} else {
-				nui.Faint(c, nui.T("Its address and token show here once it is saved."))
-			}
-		})
-	case "watch_pr":
-		nui.FieldRow(c, nui.T("Pull request"), func() {
-			nui.TextBox(c, &e.pr, "https://github.com/org/repo/pull/123").Font(nui.Mono).Grow(1).MinWidth(0)
-		})
-	case "watch_ci":
-		nui.FieldRow(c, nui.T("Branch"), func() {
-			nui.TextBox(c, &e.ref, "main").Font(nui.Mono).Width(240)
 		})
 	case "watch_deploy":
 		nui.FieldRow(c, nui.T("Check"), func() {
 			nui.TextBox(c, &e.command, "curl -fsS https://example.com/health").Font(nui.Mono).Grow(1).MinWidth(0).
 				Tooltip(nui.T("A command run in the folder; the deploy is done when it exits 0."))
 		})
+	case "webhook":
+		if e.r.ID != "" && e.r.When.Token != "" {
+			nui.FieldRow(c, nui.T("Address"), func() {
+				ui.Text(c, "POST /v1/hooks/"+e.r.ID+"?token="+e.r.When.Token).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2)
+			})
+		}
 	case "done":
-		nui.FieldRow(c, nui.T("Agent"), func() { agentPicker(c, w, &e.r.When.Place) })
-		nui.Faint(c, nui.T("Counts when a turn a person or a rule started ends, or the agent reports; work that goes round the same rules 3 times stops."))
+		nui.FieldRow(c, nui.T("Agent"), func() {
+			agentPicker(c, w, &e.r.When.Place).Tooltip(nui.T("Counts when a turn a person or a rule started ends, or the agent reports; work that goes round the same rules 3 times stops."))
+		})
+	case "idle_quota":
+		nui.FieldRow(c, nui.T("Subscription"), func() {
+			nui.TextBox(c, &e.provider, nui.T("Any")).Width(200).Tooltip(nui.T("When a subscription resets within a few hours with much of its quota unused"))
+		})
 	}
 }
 
@@ -684,7 +870,7 @@ func reviewFields(c *ui.Context, p *nui.Page, w *client.Workspace, e *editor) {
 			opts = append(opts, nui.Option{Value: a.ID, Label: agentLabel(w, a), Logo: a.Icon, Hint: a.ProgramName})
 		}
 		opts = append(opts, nui.Option{Value: whoNew, Label: nui.T("A new reviewer agent…"), Icon: "plus"})
-		nui.Dropdown(c, &e.rvWho, opts, nui.DropdownOpts{})
+		nui.Dropdown(c, &e.rvWho, opts, nui.DropdownOpts{}).Tooltip(nui.T("Another agent's findings come back as a review card in the conversation, with Send back."))
 	})
 	if e.rvWho == whoNew {
 		nui.FieldRow(c, "", func() {
@@ -693,17 +879,21 @@ func reviewFields(c *ui.Context, p *nui.Page, w *client.Workspace, e *editor) {
 			}
 		})
 	}
-	nui.Faint(c, nui.T("Another agent's findings come back as a review card in the conversation, with Send back."))
+}
+
+// agentOptions are the agents that are there (not sub-agents), but skip.
+func agentOptions(w *client.Workspace, skip string) []nui.Option {
+	var opts []nui.Option
+	for _, a := range w.Agents {
+		if a.Role == client.RoleSubagent || a.ID == skip {
+			continue
+		}
+		opts = append(opts, nui.Option{Value: a.ID, Label: agentLabel(w, a), Logo: a.Icon, Hint: a.ProgramName})
+	}
+	return opts
 }
 
 // agentPicker chooses an agent that is there (not a sub-agent).
-func agentPicker(c *ui.Context, w *client.Workspace, v *string) {
-	var opts []nui.Option
-	for _, a := range w.Agents {
-		if a.Role == client.RoleSubagent {
-			continue
-		}
-		opts = append(opts, nui.Option{Value: a.ID, Label: agentLabel(w, a), Hint: a.ProgramName})
-	}
-	nui.Dropdown(c, v, opts, nui.DropdownOpts{Placeholder: nui.T("Choose an agent")})
+func agentPicker(c *ui.Context, w *client.Workspace, v *string) ui.Element {
+	return nui.Dropdown(c, v, agentOptions(w, ""), nui.DropdownOpts{Placeholder: nui.T("Choose an agent")})
 }

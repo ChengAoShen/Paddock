@@ -20,6 +20,7 @@ func init() {
 const (
 	tabSkills    = "skill"
 	tabMCP       = "mcp"
+	tabOfficial  = "official"
 	tabInstalled = "installed"
 )
 
@@ -55,6 +56,10 @@ type state struct {
 }
 
 func view(c *ui.Context, p *nui.Page) {
+	if p.Rest == "browser" {
+		browserPage(c, p)
+		return
+	}
 	root := ui.Column(c)
 	st := ui.Local(root, "library", func() state {
 		return state{tab: tabSkills, secrets: map[string]map[string]string{}, params: map[string]map[string]string{}, peek: map[string]string{}, unpicked: map[string]map[string]bool{}, busy: map[string]bool{}, errs: map[string]string{}}
@@ -71,7 +76,7 @@ func view(c *ui.Context, p *nui.Page) {
 		if p.Phone {
 			nui.PhoneTitle(c, p, nui.T("Extensions"))
 		} else {
-			nui.PageHead(c, nui.T("Extensions"), nui.T("Skills and MCP servers for every agent program"), nil)
+			nui.PageHead(c, nui.T("Extensions"), "", nil)
 		}
 		if w == nil {
 			nui.Loading(c)
@@ -79,6 +84,8 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		toolbar(c, p, st, w, hasCatalog)
 		switch {
+		case st.tab == tabOfficial:
+			officialView(c, p)
 		case st.tab == tabInstalled:
 			installedView(c, p, st, w)
 		case !hasCatalog:
@@ -100,7 +107,7 @@ func view(c *ui.Context, p *nui.Page) {
 // toolbar is the page's one row of controls: the tabs, the search over
 // the catalog, and on Installed its sync and import buttons.
 func toolbar(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, hasCatalog bool) {
-	tabs := []nui.Option{{Value: tabSkills, Label: nui.T("Skills")}, {Value: tabMCP, Label: "MCP"}, {Value: tabInstalled, Label: nui.T("Installed")}}
+	tabs := []nui.Option{{Value: tabSkills, Label: nui.T("Skills")}, {Value: tabMCP, Label: "MCP"}, {Value: tabOfficial, Label: nui.T("Official extensions")}, {Value: tabInstalled, Label: nui.T("Installed")}}
 	row := ui.Row(c).Gap(10).Margin(0, 0, 14, 0)
 	if p.Phone {
 		row.Wrap()
@@ -108,6 +115,9 @@ func toolbar(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, hasCata
 	row.Children(func() {
 		if nui.Seg(c, &st.tab, tabs).Changed() {
 			st.cat, st.open = "", ""
+		}
+		if st.tab == tabOfficial {
+			return
 		}
 		if st.tab != tabInstalled && hasCatalog {
 			q := st.q

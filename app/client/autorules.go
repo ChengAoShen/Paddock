@@ -20,6 +20,12 @@ const (
 	WhenWebhook  = "webhook" // a call to the rule's URL
 	WhenWatch    = "watch"   // a PR / CI / deploy changed (Source), until it ends
 	WhenDone     = "done"    // a place finished its work
+	// WhenIdleQuota fires when a periodic subscription nears its reset
+	// with much of its quota unused (Provider, MinRemaining, MaxHours).
+	WhenIdleQuota = "idle_expiring_quota"
+	// WhenDeadline starts the work in time for a deadline (Deadline,
+	// BufferMinutes, StartPolicy; EventID links a schedule event).
+	WhenDeadline = "deadline"
 )
 
 // WHAT kinds.
@@ -50,6 +56,22 @@ type AutoWhen struct {
 	Command  string   `json:"command,omitempty"`
 	Until    string   `json:"until,omitempty"`
 	Place    string   `json:"place,omitempty"` // done: the place's agent id
+	// idle_expiring_quota: which provider (any when ""), the least share
+	// left (%) and the most hours to its reset (the Hub's defaults when 0).
+	Provider     string  `json:"provider,omitempty"`
+	MinRemaining float64 `json:"min_remaining,omitempty"`
+	MaxHours     float64 `json:"max_hours,omitempty"`
+	// deadline: when the work is due, how long before it to start, the
+	// schedule event it belongs to, and when to start (now | when_quota |
+	// before_deadline).
+	Deadline      time.Time `json:"deadline_at,omitzero"`
+	BufferMinutes int       `json:"buffer_minutes,omitempty"`
+	EventID       string    `json:"event_id,omitempty"`
+	StartPolicy   string    `json:"start_policy,omitempty"`
+	// Overlap (skip | allow) and Cooldown, as the Hub has them: kept so
+	// a rule saved here loses neither.
+	Overlap  string `json:"overlap,omitempty"`
+	Cooldown string `json:"cooldown,omitempty"`
 }
 
 // AutoWhere is where a rule's work happens: Place (an agent: whoever has
@@ -75,6 +97,9 @@ type AutoWhat struct {
 	// Review is what a review looks at and who reviews (the review
 	// sheet's choices; nil: the uncommitted changes, by the agent itself).
 	Review *ReviewInput `json:"review,omitempty"`
+	// Vars and Limits are the Hub's, sent back as read.
+	Vars   map[string]string `json:"vars,omitempty"`
+	Limits json.RawMessage   `json:"limits,omitempty"`
 }
 
 // AutoRule is one rule and what it has done.

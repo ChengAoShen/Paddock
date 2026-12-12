@@ -170,6 +170,10 @@ func TestHubBrowserPage(t *testing.T) {
 	src := newHubSource("full")
 	_, tt := hubTester(t, src, false)
 	waitText(t, tt, "Sign in to Example")
+	if err := tt.Click("Details"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	for _, s := range []string{"The agents' browser on Studio Mac. Sign in once and they reuse it.", "Google Chrome", "Running",
 		"~/.paddock/browser/profile", "Its own profile on Studio Mac. Logins stay there.",
 		"New conversations on Studio Mac get browser tools. Needs Node.js there.", "Click a tab to see and use it from here", "https://example.com/login"} {

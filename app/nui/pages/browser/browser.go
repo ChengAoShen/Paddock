@@ -83,6 +83,7 @@ type state struct {
 	ticking bool                // a refresh is scheduled
 	shots   map[string]struct{} // tabs whose picture is loaded
 	view    *viewer             // a tab of the Hub's browser open in the viewer
+	details bool                // the profile, the extension's folder and its manual steps unfolded
 }
 
 // hubBrowser is the source's browser when the source is a remote Hub:
@@ -165,7 +166,11 @@ func can(w *client.Workspace, need string) bool {
 	return rank[p] >= rank[need]
 }
 
-func view(c *ui.Context, p *nui.Page) {
+func view(c *ui.Context, p *nui.Page) { Content(c, p) }
+
+// Content is the Browser page: at /browser, and inside Extensions at
+// /library/browser (the official extension's page).
+func Content(c *ui.Context, p *nui.Page) {
 	root := ui.Column(c)
 	ps := nui.StateOf(p.App, "browser.view", func() *state { return &state{shots: map[string]struct{}{}} })
 	local := browserFactory(p.App).newBrowser
@@ -290,19 +295,8 @@ func statusCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 					}
 					ui.Text(c, name).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0)
 					if !st.missing {
-						ui.Row(c).Gap(5).Shrink(0).Children(func() {
-							switch {
-							case st.stopped:
-								nui.Dot(c, k.Orange, 7)
-								nui.Faint(c, nui.T("Agent control stopped"))
-							case st.running:
-								nui.Dot(c, k.Green, 7)
-								nui.Faint(c, nui.T("Running"))
-							default:
-								nui.Dot(c, k.Gray, 7)
-								nui.Faint(c, nui.T("Not running"))
-							}
-						})
+						text, tone := stateOf(st)
+						nui.Pill(c, text, tone).Shrink(0)
 					}
 				})
 				switch {
@@ -316,14 +310,8 @@ func statusCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 					ui.Text(c, nui.T("{0} has no screen. Open a tab below to see it here.", st.machine)).
 						FontSize(nui.FSSm).TextColor(k.Text2)
 				}
-				ui.Row(c).Gap(6).Children(func() {
-					nui.Faint(c, nui.T("Profile")).Shrink(0)
-					ui.Text(c, homeRel.ReplaceAllString(st.profile, "~")).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().MinWidth(0).Tooltip(st.profile)
-				})
-				if st.hub {
-					nui.Faint(c, nui.T("Its own profile on {0}. Logins stay there.", st.machine))
-				} else {
-					nui.Faint(c, nui.T("Its own profile, apart from your everyday browser"))
+				if !hasExtCard(st, hb) {
+					details(c, p, st)
 				}
 			})
 			switch {
@@ -396,7 +384,7 @@ func agentsCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 	nui.CardList(c, func() {
 		extAPI, hasExt := hb.(client.BrowserExtensionAPI)
 		if !st.hub || hasExt {
-			nui.SettingRow(c, nui.T("Browser mode"), nui.T("Use Paddock's isolated Chrome or your everyday Chrome via the Paddock tab-group extension."), func() {
+			nui.SettingRow(c, nui.T("Browser mode"), "", func() {
 				mode := st.mode
 				if mode == "" {
 					mode = "dedicated"
@@ -443,7 +431,7 @@ func agentsCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 		})
 		bc, hasCtrl := hb.(client.BrowserControl)
 		if !st.hub || hasCtrl {
-			nui.SettingRow(c, nui.T("Show control border and Stop button"), nui.T("Highlights agent-controlled tabs with a border, Stop button, and click ripples."), func() {
+			nui.SettingRow(c, nui.T("Show control border and Stop button"), "", func() {
 				on := st.controlOverlay
 				tg := nui.Toggle(c, &on)
 				if st.hub {
@@ -462,7 +450,7 @@ func agentsCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 					return b.SaveSettings(s)
 				}, func() { p.App.Reload(statusKey) })
 			})
-			nui.SettingRow(c, nui.T("Natural pacing between actions"), nui.T("Adds a brief pause before clicks and typing so actions stay easy to follow."), func() {
+			nui.SettingRow(c, nui.T("Natural pacing between actions"), "", func() {
 				on := st.humanLike
 				tg := nui.Toggle(c, &on)
 				if st.hub {
@@ -485,65 +473,160 @@ func agentsCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 	}).Margin(12, 0, 0, 0)
 }
 
+// hasExtCard: the Chrome extension's card shows (a remote Hub from before
+// the extension has none).
+func hasExtCard(st status, hb client.HubBrowser) bool {
+	_, ok := hb.(client.BrowserExtensionAPI)
+	return !st.hub || ok
+}
+
+// extensionCard is the Chrome extension: what it does, one Install
+// button that is "Connected" once it is, and its manual steps folded
+// under Details.
 func extensionCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, full bool) {
-	extAPI, hasExt := hb.(client.BrowserExtensionAPI)
-	if st.hub && !hasExt {
+	if !hasExtCard(st, hb) {
 		return
 	}
-	local := browserFactory(p.App).newBrowser
 	k := nui.Tok(c)
 	nui.Card(c).Padding(14, 16).Margin(12, 0, 0, 0).Gap(8).Children(func() {
 		ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-				ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).Basis(260).MinWidth(0).Gap(4).Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 					nui.Icon(c, "globe", 16).TextColor(k.Text2)
-					ui.Text(c, nui.T("Chrome extension (Paddock tab group)")).FontWeight(600).TextColor(k.Text)
-					ui.Row(c).Gap(5).Shrink(0).Children(func() {
-						if st.extConnected {
-							nui.Dot(c, k.Green, 7)
-							nui.Faint(c, nui.T("Connected · {0} tabs in group", st.extTabs))
-						} else {
-							nui.Dot(c, k.Gray, 7)
-							nui.Faint(c, nui.T("Waiting for extension"))
-						}
-					})
+					ui.Text(c, nui.T("Chrome extension (Paddock tab group)")).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0)
 				})
 				ui.Text(c, nui.T("Reuses your everyday Chrome logins. Agents can only see and control tabs inside the blue Paddock tab group.")).
 					FontSize(nui.FSSm).TextColor(k.Text2).Wrap()
-				ui.Text(c, nui.T("1. Turn on Developer mode in chrome://extensions  2. Click Load unpacked and pick the opened folder.")).
-					FontSize(nui.FSXs).TextColor(k.Text3).Wrap()
 			})
-			ui.Row(c).Wrap().Gap(8).AlignSelf(ui.Center).Children(func() {
-				if st.extDir != "" {
-					if nui.Btn(c, nui.T("Copy extension folder"), "content_copy", nui.BtnDefault, nui.BtnSm).Clicked() {
-						c.Services().WriteClipboard(st.extDir)
-						p.App.Toast(nui.T("Copied"))
-					}
+			ui.Row(c).Gap(8).AlignSelf(ui.Center).Children(func() {
+				if st.extConnected {
+					nui.Pill(c, nui.T("Connected · {0} tabs in group", st.extTabs), nui.ToneOK).Shrink(0)
+					return
 				}
-				if nui.Btn(c, nui.T("Install in Chrome"), "open", nui.BtnPrimary, nui.BtnSm).Disabled(st.hub && !full).Clicked() && (!st.hub || full) {
-					p.App.Do(func(ctx context.Context, _ client.Source) error {
-						if st.hub {
-							_, err := extAPI.InstallBrowserExtension(ctx)
-							return err
-						}
-						dir, err := local().LaunchForExtensionInstall(ctx)
-						if dir != "" {
-							p.App.Update(func() {
-								c.Services().WriteClipboard(dir)
-								if r, ok := p.App.Backend().(nui.Revealer); ok {
-									r.Reveal(dir)
-								}
-							})
-						}
-						return err
-					}, func() {
-						p.App.Toast(nui.T("Opened chrome://extensions and copied extension folder"))
-						p.App.Reload(statusKey)
-					})
+				if nui.Btn(c, nui.T("Install"), "", nui.BtnPrimary, nui.BtnSm).Label(nui.T("Install the Chrome extension")).Disabled(st.hub && !full).Clicked() && (!st.hub || full) {
+					installExtension(c, p, st.hub, hb)
 				}
 			})
 		})
+		details(c, p, st)
 	})
+}
+
+// installExtension opens chrome://extensions with the extension's folder
+// copied (and shown, on this computer), or asks the Hub to.
+func installExtension(c *ui.Context, p *nui.Page, hub bool, hb client.HubBrowser) {
+	local := browserFactory(p.App).newBrowser
+	extAPI, _ := hb.(client.BrowserExtensionAPI)
+	p.App.Do(func(ctx context.Context, _ client.Source) error {
+		if hub {
+			if extAPI == nil {
+				return client.ErrUnsupported
+			}
+			_, err := extAPI.InstallBrowserExtension(ctx)
+			return err
+		}
+		dir, err := local().LaunchForExtensionInstall(ctx)
+		if dir != "" {
+			p.App.Update(func() {
+				c.Services().WriteClipboard(dir)
+				if r, ok := p.App.Backend().(nui.Revealer); ok {
+					r.Reveal(dir)
+				}
+			})
+		}
+		return err
+	}, func() {
+		p.App.Toast(nui.T("Opened chrome://extensions and copied extension folder"))
+		p.App.Reload(statusKey)
+	})
+}
+
+// details is what few need, folded: the browser's profile, and the
+// extension's folder and manual steps.
+func details(c *ui.Context, p *nui.Page, st status) {
+	k := nui.Tok(c)
+	ps := nui.StateOf(p.App, "browser.view", func() *state { return &state{shots: map[string]struct{}{}} })
+	icon := "chevron.down"
+	if ps.details {
+		icon = "chevron.up"
+	}
+	if nui.Btn(c, nui.T("Details"), icon, nui.BtnGhost, nui.BtnXs).AlignSelf(ui.Start).Clicked() {
+		ps.details = !ps.details
+	}
+	if !ps.details {
+		return
+	}
+	ui.Column(c).Gap(6).Children(func() {
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			nui.Faint(c, nui.T("Profile")).Shrink(0)
+			ui.Text(c, homeRel.ReplaceAllString(st.profile, "~")).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().MinWidth(0).Tooltip(st.profile)
+		})
+		if st.hub {
+			nui.Faint(c, nui.T("Its own profile on {0}. Logins stay there.", st.machine))
+		} else {
+			nui.Faint(c, nui.T("Its own profile, apart from your everyday browser"))
+		}
+		if st.extDir == "" && st.hub {
+			return
+		}
+		if st.extDir != "" {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				nui.Faint(c, nui.T("Extension folder")).Shrink(0)
+				ui.Text(c, homeRel.ReplaceAllString(st.extDir, "~")).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().MinWidth(0).Tooltip(st.extDir)
+				if nui.Btn(c, nui.T("Copy extension folder"), "content_copy", nui.BtnGhost, nui.BtnXs).Clicked() {
+					c.Services().WriteClipboard(st.extDir)
+					p.App.Toast(nui.T("Copied"))
+				}
+			})
+		}
+		ui.Text(c, nui.T("1. Turn on Developer mode in chrome://extensions  2. Click Load unpacked and pick the opened folder.")).
+			FontSize(nui.FSXs).TextColor(k.Text3).Wrap()
+	})
+}
+
+// stateOf is the browser's state in words and its tone (the one status
+// colour table): not installed, connected to Chrome, running, stopped.
+func stateOf(st status) (string, nui.Tone) {
+	switch {
+	case st.missing:
+		return nui.T("Not installed"), nui.ToneGray
+	case st.stopped:
+		return nui.T("Agent control stopped"), nui.ToneWarn
+	case st.mode == "extension" && st.extConnected:
+		return nui.T("Connected to Chrome"), nui.ToneOK
+	case st.running:
+		return nui.T("Running"), nui.ToneOK
+	}
+	return nui.T("Not running"), nui.ToneGray
+}
+
+// Summary is the browser as the Extensions page's card says it: its
+// state in words and tone, and whether there is something to install
+// (Chrome's extension, in everyday-Chrome mode). It reads the page's own
+// status, which starts nothing; ready is false while that loads.
+func Summary(p *nui.Page) (text string, tone nui.Tone, install, ready bool) {
+	if (runtime.GOOS == "ios" || runtime.GOOS == "android") && !isRemote(p) {
+		return nui.T("Only on a desktop"), nui.ToneGray, false, true
+	}
+	local := browserFactory(p.App).newBrowser
+	d := nui.Load(p.App, statusKey, func(ctx context.Context, src client.Source) (status, error) { return readStatus(ctx, src, local) })
+	if !d.Ready || d.Err != nil {
+		return "", nui.ToneGray, false, d.Ready
+	}
+	text, tone = stateOf(d.Value)
+	return text, tone, d.Value.mode == "extension" && !d.Value.extConnected && !d.Value.missing, true
+}
+
+// Install installs the Chrome extension from elsewhere (the Extensions
+// page's card).
+func Install(c *ui.Context, p *nui.Page) {
+	hb, remote := hubBrowser(p.App.Backend().Source())
+	installExtension(c, p, remote, hb)
+}
+
+func isRemote(p *nui.Page) bool {
+	_, ok := hubBrowser(p.App.Backend().Source())
+	return ok
 }
 
 func shotKey(id string) string { return "browser:shot:" + id }
