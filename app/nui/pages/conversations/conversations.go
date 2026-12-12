@@ -513,6 +513,20 @@ func tags(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conversation
 	}
 }
 
+// projectTag is the project a row names beside its title, "" when the
+// title is it: a team started without a title is called after its
+// project, and its rows read "Frontend · Paddock" with "Paddock" again
+// after the status.
+func projectTag(r client.ConversationRow) string {
+	if r.ProjectName == "" {
+		return nui.T("Other")
+	}
+	if strings.TrimSpace(r.Title) == r.ProjectName {
+		return ""
+	}
+	return r.ProjectName
+}
+
 func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.ConversationRow, q string) {
 	k := nui.Tok(c)
 	node := nui.NodeOfRow(r)
@@ -532,12 +546,9 @@ func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conver
 		lw = ww - 120
 	}
 	narrow, tight := lw < rowNarrow, lw < rowTight
-	projectName := r.ProjectName
-	if projectName == "" {
-		projectName = nui.T("Other")
-	}
+	projectName := projectTag(r)
 	project := func() {
-		if !tight {
+		if !tight && projectName != "" {
 			chip(c, "folder", projectName).MaxWidth(140).Shrink(0)
 		}
 	}
@@ -568,7 +579,10 @@ func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conver
 				if tight {
 					// Too narrow for more than a few words: the project,
 					// the program and model (a search's match after them).
-					ui.Text(c, projectName+" · "+who).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1).MinWidth(0)
+					if projectName != "" {
+						who = projectName + " · " + who
+					}
+					ui.Text(c, who).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1).MinWidth(0)
 					if r.Snippet != "" {
 						nui.Highlight(c, "· "+r.Snippet, q, ui.Span{Size: nui.FSSm, Color: k.Text2}).SingleLine().Shrink(4).MinWidth(0)
 					}
@@ -661,11 +675,9 @@ func phoneRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conversa
 						p.Go("/session/" + r.HandedTo)
 					}
 				}
-				name := r.ProjectName
-				if name == "" {
-					name = nui.T("Other")
+				if name := projectTag(r); name != "" {
+					nui.Faint(c, name).SingleLine().Shrink(1)
 				}
-				nui.Faint(c, name).SingleLine().Shrink(1)
 				if r.Archived {
 					chip(c, "", nui.T("Archived"))
 				}
