@@ -2,6 +2,31 @@
 
 What changed in each release of Paddock, newest first. Downloads are on [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases).
 
+## 0.0.17 {#v0-0-17}
+
+*2026-12-11*
+
+0.0.17 adds an everyday Chrome MV3 tab-group extension with transparent CDP bridging, session context and prompt-cache analytics, gentle expiring-quota reminders, read-only external provider config import, General Bot confirmation cards, workflow shortcuts, Windows Job Object process-tree cleanup, and Hub-wide idle agent memory caps.
+
+### Everyday Chrome extension and Playwright CDP bridge {#v0-0-17-browser-extension}
+
+- **Chrome MV3 extension with blue `Paddock` tab-group isolation.** Reuse your everyday Chrome logins while strictly isolating agent visibility and `chrome.debugger` access to tabs inside the dedicated blue `Paddock` tab group—tabs outside the group remain invisible and untouchable.
+- **On-demand overlay, instant Stop, and keepalive.** The Shadow DOM control border, click ripples, and in-page Stop button inject on-demand only into grouped tabs (never touching other sites); clicking Stop detaches all debuggers and turns the group grey (`Paddock (Stopped)`), while `chrome.alarms` keeps the service worker reconnecting across Hub restarts.
+- **Loopback transparent CDP bridge and one-click install.** A loopback-only bridge (`127.0.0.1`, constant-time 32-byte pairing token + `chrome-extension://` Origin validation) speaks full Playwright `connectOverCDP` target auto-attach (`Target.setAutoAttach`, `setDiscoverTargets`, `getBrowserContexts`, `createTarget`, `closeTarget`). Switch between Dedicated Chrome and Everyday Chrome in Browser settings and launch `chrome://extensions` with the unpacked folder revealed and copied.
+
+### Cache observability, expiring quota nudges, and config import {#v0-0-17-quota-cache-import}
+
+- **Session context & Prompt Cache breakdown.** Expand the collapsible “Context & cache” card in the session Changes sidebar to inspect context window fill, cache hit rate, cached vs. fresh input tokens, output tokens, and estimated share across tools, replies, prompts, thinking, and attachments—with a gentle compaction hint when tool output exceeds 50%.
+- **Idle expiring quota reminder on Overview.** When the gateway flags an account with expiring unused quota (`IdleExpiring`), Overview displays a dismissible banner with remaining percentage, calendar-aware reset time, and one-click jumps to Schedule or New task.
+- **Read-only external provider config import.** Scan CC Switch, `~/.claude/settings.json`, and `~/.codex/{config.toml,auth.json}` without ever modifying source files (symlink-safe write guard, masked key hints, automatic localhost/loopback filtering) and atomically merge only selected providers from Quotas & Routing › “Import from tools…”.
+
+### Workflow closures, process/memory governance, and polish {#v0-0-17-workflows-and-governance}
+
+- **General Bot structured confirmation cards.** Natural-language schedule and recurring-rule prompts in Overview’s General Bot bar pop an inline confirmation card (editable title, parsed deadline or cron, project selector, Escape to cancel, or “Send to Bot instead”) before creating Events or Automatic rules.
+- **Automate-after, fresh-session rewind, and cross-node auto-merge.** Graph card menus add “Automate after…” pre-filling `WhenDone` in Rules; checkpoint restore preview adds an optional “Also start a fresh session (clear agent context)” checkbox (`how="fresh"` zero-history handoff); cross-node `autoMerge` fetches remote `paddock/*` branches safely before merging.
+- **Windows process-tree cleanup and Hub memory governance.** Windows Job Objects (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, with hidden `taskkill /T /F` fallback) prevent orphaned grandchild processes across ACP, ConPTY, and Claude CLI; headless Hub daemons default to `GOGC=50` + `1 GiB` soft `GOMEMLIMIT`; Hub-wide `max_idle_alive` (default 4) LRU-sleeps excess idle workers automatically.
+- **Desktop & mobile polish.** Synced the desktop View menu (adding Overview and Schedule, removing the merged Subscriptions entry), wrapped narrow-screen browser/nudge rows cleanly for iOS and Android, and pruned verified dead helpers and shadowed translation entries.
+
 ## 0.0.16 {#v0-0-16}
 
 *2026-12-11*
