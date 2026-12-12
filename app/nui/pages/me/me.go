@@ -102,6 +102,9 @@ func view(c *ui.Context, p *nui.Page) {
 		row("laptopcomputer.and.iphone", nui.T("Devices"), nil, "/devices")
 		row("photo.on.rectangle", nui.T("Deliverables"), func() { nui.Faint(c, itoa(len(w.Deliverables))) }, "/deliverables")
 		row("bolt", nui.T("Rules"), nil, "/rules")
+		// The computer's sidebar keeps it in More; Settings no longer
+		// links it, so the phone reaches it here.
+		row("cpu", nui.T("Agent programs"), nil, "/agents")
 	}).MarginTop(8)
 	sample(c, p, w.Source)
 	// One row: its own name is its head (a "Settings" head over a

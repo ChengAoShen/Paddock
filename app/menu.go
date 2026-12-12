@@ -64,16 +64,18 @@ func setAppMenu(d *desktopShell) {
 	report := &mygo.MenuItem{Label: tr("Report a Problem…", "报告问题…"), Click: func(*mygo.MenuItem, *mygo.Window) { d.go_("/settings?report=1") }}
 	settingsItem := item(tr("Settings…", "设置…"), "CmdOrCtrl+,", ui.Cmd, ui.KeyComma, func() { d.go_("/settings") })
 	view := &mygo.MenuItem{Label: tr("View", "显示"), Submenu: []*mygo.MenuItem{
+		// The sidebar's default order (nui.DefaultNav): its pinned pages,
+		// then those in More.
 		nav(tr("Overview", "总览"), 1, ui.Key1, "/home"),
 		nav(tr("Team Board", "团队看板"), 2, ui.Key2, "/board"),
 		nav(tr("Conversations", "对话"), 3, ui.Key3, "/sessions"),
 		nav(tr("Schedule", "日程"), 4, ui.Key4, "/schedule"),
 		nav(tr("Deliverables", "交付物"), 5, ui.Key5, "/deliverables"),
-		nav(tr("Routing & Quotas", "路由与额度"), 6, ui.Key6, "/routing"),
-		nav(tr("Agent Programs", "Agent 程序"), 7, ui.Key7, "/agents"),
-		nav(tr("Devices", "设备"), 8, ui.Key8, "/devices"),
-		nav(tr("Extensions", "扩展"), 9, ui.Key9, "/library"),
-		nav(tr("Rules", "规则"), 0, ui.Key0, "/rules"),
+		nav(tr("Quotas & Routing", "额度与路由"), 6, ui.Key6, "/routing"),
+		nav(tr("Extensions", "扩展"), 7, ui.Key7, "/library"),
+		nav(tr("Rules", "规则"), 8, ui.Key8, "/rules"),
+		nav(tr("Devices", "设备"), 9, ui.Key9, "/devices"),
+		nav(tr("Agent Programs", "Agent 程序"), 0, ui.Key0, "/agents"),
 		mygo.Separator(),
 		{Label: "Save Window Image", Hidden: os.Getenv("PADDOCK_SHOT") == "", Click: func(*mygo.MenuItem, *mygo.Window) { d.saveShot(os.Getenv("PADDOCK_SHOT")) }},
 		{Label: "Run Debug Script", Hidden: os.Getenv("PADDOCK_SHOT") == "", Click: func(*mygo.MenuItem, *mygo.Window) { d.runDebugScript(os.Getenv("PADDOCK_SHOT")) }},

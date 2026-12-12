@@ -30,20 +30,30 @@ func TestOpenCloseMainPages(t *testing.T) {
 	}
 }
 
+// The pages Settings used to link: on a computer from the sidebar's More
+// (open), on a phone from the Me tab; Back returns to where they were
+// opened.
 func TestOpenCloseSettingsLinks(t *testing.T) {
 	for _, screen := range []struct {
 		name  string
 		width int
 		phone bool
-	}{{"desktop", 780, false}, {"phone", 393, true}} {
+	}{{"desktop", 1440, false}, {"phone", 393, true}} {
 		t.Run(screen.name, func(t *testing.T) {
 			a, _ := newApp(t, "/settings")
 			view := a.View
+			home := nui.T("Appearance")
 			if screen.phone {
-				view = a.PhoneView("/settings")
+				view, home = a.PhoneView("/me"), nui.T("Settings")
 			}
 			tt := ui.NewTester(view, screen.width, 852)
-			for _, link := range []string{"Rules", "Devices"} {
+			if !screen.phone {
+				settle(tt)
+				if err := tt.Click(nui.T("More")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, link := range []string{"Rules", "Devices", "Agent programs"} {
 				settle(tt)
 				if err := tt.Click(nui.T(link)); err != nil {
 					t.Fatal(err)
@@ -57,8 +67,8 @@ func TestOpenCloseSettingsLinks(t *testing.T) {
 					t.Fatal(err)
 				}
 				settle(tt)
-				if !tt.HasText(nui.T("Appearance")) {
-					t.Fatal("settings did not reopen")
+				if !tt.HasText(home) {
+					t.Fatalf("%s: did not return", link)
 				}
 			}
 		})

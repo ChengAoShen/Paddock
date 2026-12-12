@@ -72,7 +72,11 @@ type Settings struct {
 	// HomeGrid is the Overview's arranged grid (GridLayout, JSON): a
 	// computer's columns and a phone's list. "" until arranged; the grid
 	// then starts from HomeWidgets.
-	HomeGrid  string         `json:"home_grid,omitempty"`
+	HomeGrid string `json:"home_grid,omitempty"`
+	// NavLayout is the sidebar's arrangement (NavLayout, JSON): the
+	// pinned pages, those in "More", More open or not; a computer's and a
+	// phone's apart. "" until arranged.
+	NavLayout string         `json:"nav_layout,omitempty"`
 	Source    string         `json:"source"` // mock | live | hub
 	Hub       string         `json:"hub,omitempty"`
 	Theme     string         `json:"theme"` // system | light | dark

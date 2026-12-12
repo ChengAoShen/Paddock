@@ -38,8 +38,10 @@ func view(c *ui.Context, p *nui.Page) {
 			quotaButton(c, p, w)
 		}
 		quotaNudge(c.Key("quota-nudge"), p, w.Accounts)
-		nui.WidgetGrid(c.Key("grid"), p, w, defaultGrid(p.App.Settings()))
-		statusBar(c, p, w)
+		// The line under the grid is gone: its quota is the Quota widget,
+		// sleeping idle members is in Running, signing in again in Quota,
+		// and a machine down shows on the sidebar's Devices.
+		nui.WidgetGrid(c.Key("grid"), p, w, defaultGrid(p.App.Settings()), presets()...)
 		if st.memory != nil {
 			memory(c.Key("memory"), p, st)
 		}
@@ -81,7 +83,8 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 			nui.WidgetEmpty(c, nui.T("Tell it what you want done, such as \"finish the login page by Friday\"."))
 		}
 		proposalCard(c, p, w, st, session, route)
-		ui.Spacer(c)
+		// The line to it follows what it said, not the column's foot: a
+		// full-column Bot is taller than the window.
 		ui.Row(c).Gap(8).Children(func() {
 			input := nui.TextBox(c, &st.message, nui.T("Say something, or assign a task…")).Grow(1).MinWidth(0)
 			button := nui.Btn(c, nui.T("Send"), "", nui.BtnPrimary, nui.BtnMd).Disabled(st.sending)
