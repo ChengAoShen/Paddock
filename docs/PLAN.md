@@ -51,4 +51,3 @@
 
 ## 明确不做
 - 在对话里内联预览 HTML（owner 决定不做）。
-- 界面内使用拖拽排序（遵守 [INTERFACE.md](INTERFACE.md)）。
