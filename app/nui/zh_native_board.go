@@ -74,6 +74,15 @@ func init() {
 		"Fri": "周五",
 		"Sat": "周六",
 		"Sun": "周日",
+		// Global sleep safety valve & Graph asleep visibility
+		"Sleep all idle agents":  "休眠全部待命 Agent",
+		"Sleep all idle":         "休眠全部待命",
+		"Sleep {0} idle":         "休眠 {0} 个待命",
+		"Sleep idle members now": "立即休眠待命成员",
+		"Stops idle background team processes across all projects while keeping conversations and branches.": "一键停止所有项目中空闲待命的后台成员进程，保留对话记录与分支。",
+		"Show asleep":           "显示休眠中",
+		"Show {0} asleep":       "显示 {0} 个休眠中",
+		"All agents are asleep": "所有 Agent 均在休眠中",
 		// advisor_board
 		"Advisor":                                      "顾问",
 		"Ask the advisor":                              "问问顾问",

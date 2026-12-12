@@ -89,6 +89,18 @@ func teams(c *ui.Context, p *nui.Page) {
 				})
 			}
 		})
+		if p.App.CanReclaimMembers() && nui.Can(p.Workspace(), "full") {
+			idleN := nui.IdleSleepableCount(p.Workspace())
+			label := nui.T("Sleep all idle")
+			if idleN > 0 {
+				label = nui.T("Sleep {0} idle", idleN)
+			}
+			nui.SettingRow(c, nui.T("Sleep idle members now"), nui.T("Stops idle background team processes across all projects while keeping conversations and branches."), func() {
+				if nui.Btn(c, label, "moon", nui.BtnDefault, nui.BtnSm).Clicked() {
+					p.App.SleepAllIdle()
+				}
+			})
+		}
 		autoRows(c, p) // automerge.go
 	})
 }

@@ -147,6 +147,19 @@ func (a *Agentd) CloseIdleMembers(ctx context.Context, team string) error {
 	return err
 }
 
+// AllIdleCloser puts idle reclaimable members across all teams to sleep at once.
+type AllIdleCloser interface {
+	CloseAllIdle(ctx context.Context) (int, error)
+}
+
+func (a *Agentd) CloseAllIdle(ctx context.Context) (int, error) {
+	var out struct {
+		Sessions []string `json:"sessions"`
+	}
+	err := a.do(ctx, http.MethodPost, "/v1/reclaim/sleep-all", struct{}{}, &out)
+	return len(out.Sessions), err
+}
+
 func (a *Agentd) CloseIdle(ctx context.Context, team string) (int, error) {
 	var out struct {
 		Sessions []string `json:"sessions"`
@@ -162,6 +175,14 @@ func (a *Agentd) DismissMember(ctx context.Context, team, session string) error 
 func (l *Live) CloseIdleMembers(ctx context.Context, team string) error {
 	_, err := l.CloseIdle(ctx, team)
 	return err
+}
+
+func (l *Live) CloseAllIdle(ctx context.Context) (int, error) {
+	n, err := l.agentd.CloseAllIdle(ctx)
+	if err = oldHub(err); err == nil {
+		l.notify(Change{Kind: "workspace"})
+	}
+	return n, err
 }
 
 func (l *Live) CloseIdle(ctx context.Context, team string) (int, error) {
@@ -187,6 +208,10 @@ func (m *Mock) CloseIdleMembers(ctx context.Context, team string) error {
 	return err
 }
 
+func (m *Mock) CloseAllIdle(ctx context.Context) (int, error) {
+	return m.sleepMembers("", "")
+}
+
 func (m *Mock) CloseIdle(ctx context.Context, team string) (int, error) {
 	return m.sleepMembers(team, "")
 }
@@ -202,7 +227,7 @@ func (m *Mock) sleepMembers(team, session string) (int, error) {
 	n := 0
 	for i := range m.st.ws.Agents {
 		a := &m.st.ws.Agents[i]
-		if a.TaskID != team || a.Role == RoleLead || a.Role == RoleSubagent || a.Role == RoleAdvisor || a.ParentID == "" {
+		if (team != "" && a.TaskID != team) || a.Role == RoleLead || a.Role == RoleSubagent || a.Role == RoleAdvisor || a.ParentID == "" {
 			continue
 		}
 		if session != "" && a.ID != session || session == "" && a.Status != StatusIdle {

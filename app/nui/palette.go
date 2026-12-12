@@ -167,6 +167,9 @@ func (a *App) paletteActions(match func(...string) bool) []paletteItem {
 	acts := T("Actions")
 	add(paletteItem{group: acts, icon: "plus", label: T("New task"), hint: "⌘N", to: "/new"})
 	add(paletteItem{group: acts, icon: "bell", label: T("Next conversation needing attention"), hint: "⌘J", run: a.NextAttention})
+	if a.CanReclaimMembers() && Can(a.Workspace(), "full") {
+		add(paletteItem{group: acts, icon: "moon", label: T("Sleep all idle agents"), run: a.SleepAllIdle})
+	}
 	add(paletteItem{group: acts, icon: "import", label: T("Import conversations from other agents"), to: "/sessions?import=1"})
 	if ok, _ := a.CanPairPhone(); ok {
 		add(paletteItem{group: acts, icon: "qrcode", label: T("Pair your phone"), run: a.OpenPairPhone})

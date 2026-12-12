@@ -300,6 +300,11 @@ func statusBar(c *ui.Context, p *nui.Page, w *client.Workspace) {
 				quotaButton(c, p, w)
 			}
 			link(c, nui.T("Bots online · {0}", bots), "/board", p)
+			if idleN := nui.IdleSleepableCount(w); idleN > 0 && p.App.CanReclaimMembers() && nui.Can(w, "full") {
+				if nui.Btn(c, nui.T("Sleep {0} idle", idleN), "moon", nui.BtnGhost, nui.BtnSm).Clicked() {
+					p.App.SleepAllIdle()
+				}
+			}
 			link(c, nui.T("Machines · {0} online · {1} offline", online, len(w.Devices)-online), "/devices", p)
 			if login > 0 {
 				link(c, nui.T("{0} need sign-in", login), "/routing", p)

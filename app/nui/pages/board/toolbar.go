@@ -87,7 +87,7 @@ const (
 	foldSort           // the sort too
 )
 
-func toolbar(c *ui.Context, p *nui.Page, w *client.Workspace, f nui.BoardFilters, viewName string, drawerBtn bool) {
+func toolbar(c *ui.Context, p *nui.Page, w *client.Workspace, f nui.BoardFilters, viewName string, drawerBtn bool, hiddenAsleep int) {
 	k := nui.Tok(c)
 	bar := nui.Glass(c, ui.Row(c).Absolute().Left(12).Right(12).Top(12).Height(48).Padding(0, 8).Gap(8).Radius(nui.RBtn+8)).
 		Background(over(k.GlassBG, k.WindowTint)).Label(nui.T("Board")).ZIndex(12)
@@ -122,7 +122,7 @@ func toolbar(c *ui.Context, p *nui.Page, w *client.Workspace, f nui.BoardFilters
 			moreMenu(c, p, f, defs, lv >= foldSort)
 		}
 		if viewName == "graph" {
-			layoutMenu(p.App, c)
+			layoutMenu(p.App, c, hiddenAsleep)
 		}
 		ui.Spacer(c).MinWidth(0)
 		if !newHere(w, viewName) {
@@ -431,7 +431,7 @@ func opts[T ~string](list []T, words map[T]string) []nui.Option {
 
 // layoutMenu is the graph's layout, in a glass popover: grouping,
 // folding, spacing, direction, and lay out again (canvas.tsx LayoutMenu).
-func layoutMenu(a *nui.App, c *ui.Context) {
+func layoutMenu(a *nui.App, c *ui.Context, hiddenAsleep int) {
 	k := nui.Tok(c)
 	b := nui.Frost(c, ui.ButtonBase(c).Size(32, 32).Radius(nui.RBtn).Center().Shrink(0)).Label(nui.T("Layout")).Tooltip(nui.T("Layout"))
 	b.TextColor(k.Text)
@@ -469,6 +469,15 @@ func layoutMenu(a *nui.App, c *ui.Context) {
 			dir := string(pr.Dir)
 			if nui.Seg(c.Key("dir"), &dir, nui.Opts("lr", nui.T("Left to right"), "tb", nui.T("Top down"))).Changed() {
 				graph.SetPrefs(a, func(p *graph.Prefs) { p.Dir = graph.Dir(dir) })
+			}
+			label(nui.T("Asleep"))
+			showAsleep := pr.ShowAsleep
+			asleepLabel := nui.T("Show asleep")
+			if !showAsleep && hiddenAsleep > 0 {
+				asleepLabel = nui.T("Show {0} asleep", hiddenAsleep)
+			}
+			if nui.CheckBox(c.Key("show-asleep"), &showAsleep, asleepLabel).Changed() {
+				graph.SetPrefs(a, func(p *graph.Prefs) { p.ShowAsleep = showAsleep })
 			}
 			ui.Box(c)
 			if nui.Btn(c, nui.T("Tidy up"), "", nui.BtnDefault, nui.BtnMd).Tooltip(nui.T("Lay out again, forgetting dragged positions")).

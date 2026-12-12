@@ -2,6 +2,7 @@ package nui
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -295,6 +296,69 @@ func (a *App) ReclaimMembers(team, session string) {
 		}
 		a.Toast(ClosedIdleText(closed))
 	})
+}
+
+// SleepAllIdle puts all idle reclaimable team members across every project to
+// sleep at once, falling back to per-team CloseIdle on older Hubs.
+func (a *App) SleepAllIdle() {
+	closed := -1
+	var teamIDs []string
+	if w := a.Workspace(); w != nil {
+		for _, t := range w.Tasks {
+			if t.Lead != "" && !slices.Contains(teamIDs, t.ID) {
+				teamIDs = append(teamIDs, t.ID)
+			}
+		}
+	}
+	a.DoErr(func(ctx context.Context, s client.Source) error {
+		if all, ok := s.(client.AllIdleCloser); ok {
+			n, err := all.CloseAllIdle(ctx)
+			if !errors.Is(err, client.ErrOldHub) && !errors.Is(err, client.ErrUnsupported) {
+				closed = n
+				return err
+			}
+		}
+		reclaimer, ok := s.(client.TeamAPI)
+		if !ok {
+			return client.ErrUnsupported
+		}
+		total := 0
+		for _, tid := range teamIDs {
+			n, err := reclaimer.CloseIdle(ctx, tid)
+			if err != nil {
+				return err
+			}
+			total += n
+		}
+		closed = total
+		return nil
+	}, func(err error) {
+		if err != nil {
+			return
+		}
+		a.Toast(ClosedIdleText(closed))
+	})
+}
+
+// IdleSleepableCount counts idle team members that SleepAllIdle can put to
+// sleep right now (non-lead, non-subagent, non-advisor, idle, online).
+func IdleSleepableCount(w *client.Workspace) int {
+	if w == nil {
+		return 0
+	}
+	n := 0
+	for _, ag := range w.Agents {
+		if ag.TaskID == "" || ag.ParentID == "" || ag.Offline || ag.Background {
+			continue
+		}
+		if ag.Role == client.RoleLead || ag.Role == client.RoleSubagent || ag.Role == client.RoleAdvisor || ag.Role == client.RoleSecretary || ag.Role == client.RoleHistory {
+			continue
+		}
+		if ag.Status == client.StatusIdle {
+			n++
+		}
+	}
+	return n
 }
 
 // ClosedIdleText is the answer to "Close all idle": n members closed (0:

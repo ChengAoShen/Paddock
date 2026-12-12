@@ -337,6 +337,23 @@ func (h *Hub) SleepIdleNow(ctx context.Context, team string, dryRun bool) ([]str
 	return h.sleepIdle(ctx, team, time.Now(), 0, dryRun), nil
 }
 
+// SleepAllIdleNow puts every idle reclaimable team member across all teams to
+// sleep immediately, preserving conversations, branches, and worktrees while
+// honoring every keepAwake guardrail (active work, approvals, background tasks,
+// open terminals, unread inbox, etc.).
+func (h *Hub) SleepAllIdleNow(ctx context.Context, dryRun bool) ([]string, error) {
+	teams, err := h.db.Teams()
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	var out []string
+	for _, t := range teams {
+		out = append(out, h.sleepIdle(ctx, t.ID, now, 0, dryRun)...)
+	}
+	return out, nil
+}
+
 // reclaimLoop runs ReclaimIdle every minute until the Hub closes.
 func (h *Hub) reclaimLoop() {
 	defer close(h.reclaimed)
@@ -655,6 +672,18 @@ func (h *Hub) reclaimRoutes(mux *http.ServeMux) {
 			return
 		}
 		ids, err := h.SleepIdleNow(context.WithoutCancel(r.Context()), r.PathValue("id"), req.DryRun)
+		reply(w, map[string][]string{"sessions": append([]string{}, ids...)}, err)
+	})
+	mux.HandleFunc("POST /v1/reclaim/sleep-all", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			DryRun bool `json:"dry_run"`
+		}
+		if r.Body != nil && r.ContentLength != 0 {
+			if !decode(w, r, &req) {
+				return
+			}
+		}
+		ids, err := h.SleepAllIdleNow(context.WithoutCancel(r.Context()), req.DryRun)
 		reply(w, map[string][]string{"sessions": append([]string{}, ids...)}, err)
 	})
 }

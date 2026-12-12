@@ -42,3 +42,36 @@ func TestAsleepWord(t *testing.T) {
 		t.Fatalf("zh %q", w)
 	}
 }
+
+func TestFilterAsleepHidesSleepingAndKeepsActiveAncestors(t *testing.T) {
+	agents := []client.Agent{
+		{ID: "lead-sleeping-with-kid", Status: client.StatusStopped, Asleep: true},
+		{ID: "active-kid", ParentID: "lead-sleeping-with-kid", Status: client.StatusRunning},
+		{ID: "solo-asleep", Status: client.StatusStopped, Asleep: true},
+		{ID: "solo-stopped", Status: client.StatusStopped},
+		{ID: "asleep-with-attention", Status: client.StatusStopped, Asleep: true},
+	}
+	attn := []client.AttentionItem{{ID: "att1", SessionID: "asleep-with-attention", Kind: client.AttentionReview}}
+
+	kept, hidden := FilterAsleep(agents, attn, false)
+	if hidden != 2 {
+		t.Fatalf("expected 2 hidden sleeping agents, got %d (kept=%+v)", hidden, kept)
+	}
+	gotIDs := map[string]bool{}
+	for _, a := range kept {
+		gotIDs[a.ID] = true
+	}
+	for _, want := range []string{"lead-sleeping-with-kid", "active-kid", "asleep-with-attention"} {
+		if !gotIDs[want] {
+			t.Fatalf("expected %q to remain visible, kept=%v", want, gotIDs)
+		}
+	}
+	if gotIDs["solo-asleep"] || gotIDs["solo-stopped"] {
+		t.Fatalf("sleeping agents without active kids/attention should be hidden, kept=%v", gotIDs)
+	}
+
+	all, hiddenAll := FilterAsleep(agents, attn, true)
+	if hiddenAll != 0 || len(all) != len(agents) {
+		t.Fatalf("ShowAsleep=true should keep all agents: len=%d hidden=%d", len(all), hiddenAll)
+	}
+}

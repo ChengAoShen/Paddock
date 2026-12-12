@@ -129,10 +129,6 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 	if g.canFull && a.Status == client.StatusError && !nui.Sleeping(*a) && m.Item(nui.T("Resume")).Chosen() {
 		g.act("resume", id) // one that failed: Resume (Wake is for one asleep)
 	}
-	if g.canFull && a.TaskID != "" && g.p.App.CanReclaimMembers() && a.Role == client.RoleLead && g.hasKids(id) &&
-		m.Item(nui.T("Put all idle to sleep")).Chosen() {
-		g.p.App.ReclaimMembers(a.TaskID, "")
-	}
 	if g.canFull && !sub && m.Item(nui.T("Add an agent…")).Chosen() {
 		g.act("addagent", id)
 	}

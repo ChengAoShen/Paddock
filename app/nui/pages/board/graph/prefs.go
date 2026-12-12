@@ -24,6 +24,9 @@ type Prefs struct {
 	// Pos are the dragged offsets, by grouping, then agent id.
 	Pos    map[GroupBy]map[string]Offset
 	PinTop []string
+	// ShowAsleep controls whether sleeping/stopped agents appear on the Graph
+	// (default false: hidden unless explicitly toggled on or searched).
+	ShowAsleep bool
 	// TidyAt is bumped by Tidy: the graph drops its order snapshot.
 	TidyAt int64
 }
@@ -114,6 +117,55 @@ func SetSearch(a *nui.App, q string, i int) {
 func searchNow(a *nui.App) (string, int, int) {
 
 	return pageStateOf(a).searchQ, pageStateOf(a).searchI, pageStateOf(a).searchVer
+}
+
+// SearchQuery reports the active Graph search string ("" when none).
+func SearchQuery(a *nui.App) string { return pageStateOf(a).searchQ }
+
+// FilterAsleep hides sleeping agents on the Graph when showAsleep is false,
+// while preserving any sleeping agent that has pending Attention or an active
+// (non-sleeping) descendant so no live child is ever orphaned.
+func FilterAsleep(all []client.Agent, attn []client.AttentionItem, showAsleep bool) ([]client.Agent, int) {
+	if showAsleep || len(all) == 0 {
+		return all, 0
+	}
+	byID := make(map[string]client.Agent, len(all))
+	for _, a := range all {
+		byID[a.ID] = a
+	}
+	attnIDs := make(map[string]bool, len(attn))
+	for _, it := range attn {
+		if it.SessionID != "" {
+			attnIDs[it.SessionID] = true
+		}
+	}
+	keep := make(map[string]bool, len(all))
+	for _, a := range all {
+		if !nui.Sleeping(a) || attnIDs[a.ID] {
+			keep[a.ID] = true
+			for pid, guard := a.ParentID, len(all); pid != "" && guard > 0; guard-- {
+				if keep[pid] {
+					break
+				}
+				keep[pid] = true
+				parent, ok := byID[pid]
+				if !ok {
+					break
+				}
+				pid = parent.ParentID
+			}
+		}
+	}
+	kept := make([]client.Agent, 0, len(keep))
+	hidden := 0
+	for _, a := range all {
+		if keep[a.ID] {
+			kept = append(kept, a)
+		} else {
+			hidden++
+		}
+	}
+	return kept, hidden
 }
 
 type hitRef struct{ id, group string }

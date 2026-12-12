@@ -447,6 +447,39 @@ func TestSleepIdleNow(t *testing.T) {
 	}
 }
 
+func TestSleepAllIdleNowAcrossTeams(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	ts1, w1 := delegatedTeam(t, e, gitRepo(t), true)
+	ts2, w2 := delegatedTeam(t, e, gitRepo(t), true)
+
+	// Dry run sees both idle workers across both teams without stopping them.
+	dry, err := e.h.SleepAllIdleNow(ctx, true)
+	if err != nil || len(dry) != 2 {
+		t.Fatalf("dry run %v %v, want 2 workers", dry, err)
+	}
+	if m1, _ := e.m.Session(w1.ID); m1.Status != agentd.StatusIdle {
+		t.Fatalf("dry run stopped w1: %s", m1.Status)
+	}
+
+	// Live run puts both idle workers to sleep and leaves both leads awake.
+	got, err := e.h.SleepAllIdleNow(ctx, false)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("sleep-all %v %v, want 2 workers", got, err)
+	}
+	for _, wid := range []string{w1.ID, w2.ID} {
+		m, _ := e.m.Session(wid)
+		if m.Status != agentd.StatusStopped || m.StopReason != agentd.StopIdle {
+			t.Fatalf("worker %s: status=%s reason=%q", wid, m.Status, m.StopReason)
+		}
+	}
+	for _, lid := range []string{ts1.Lead, ts2.Lead} {
+		if lm, _ := e.m.Session(lid); lm.Status != agentd.StatusIdle {
+			t.Fatalf("lead %s should stay awake, got %s", lid, lm.Status)
+		}
+	}
+}
+
 func TestOneShotMemberClosesAndAcceptsAnotherTask(t *testing.T) {
 	e := newEnv(t)
 	ts, w := delegatedTeam(t, e, gitRepo(t), false)
