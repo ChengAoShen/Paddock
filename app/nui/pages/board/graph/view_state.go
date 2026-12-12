@@ -157,6 +157,7 @@ type state struct {
 	renaming         string
 	renameText       string
 	pendingOpen      string
+	compact          bool // the overview's read-only copy (Compact)
 	openAt           time.Time
 	searchVer        int
 	menuOpen         string
@@ -233,6 +234,9 @@ func Debug(a *nui.App) DebugInfo {
 func (s *state) markUser(string) { s.userView = true }
 
 func (s *state) top(phone bool) float32 {
+	if s.compact {
+		return 8 // no toolbar over it
+	}
 	if phone {
 		return 64
 	}

@@ -100,7 +100,7 @@ func TestStoppedConversationInSidebarAndBoard(t *testing.T) {
 	// Stopped tasks are in Finished, folded to one line: unfold it.
 	fin := ""
 	for _, s := range bt.Texts() {
-		if strings.Contains(s, "finished today") {
+		if strings.HasPrefix(s, "Show ") && strings.HasSuffix(s, " finished") {
 			fin = s
 		}
 	}

@@ -23,7 +23,10 @@ func (g *gview) fitView(r Rect, maxZ, minZ float32) viewT {
 func (g *gview) fitIn(r Rect, maxZ, minZ, W float32) viewT {
 	s := g.s
 	H, m, bottom, top := s.H, float32(40), float32(64), s.top(g.p.Phone)
-	if g.p.Phone {
+	if s.compact {
+		m, bottom = 8, 8
+	}
+	if g.p.Phone && !s.compact {
 		// A phone fits the width, at a size that reads, from the top: the
 		// rest is a swipe down away, as in a list.
 		k := min(maxZ, max(phoneMinFit, (W-2*12)/max(r.W, 1)))
@@ -47,7 +50,7 @@ func (g *gview) fitIn(r Rect, maxZ, minZ, W float32) viewT {
 func (g *gview) autoFit() viewT {
 	s := g.s
 	W := max(s.W, s.outerW)
-	if all := g.fitIn(s.L.Bounds, 1, minK, W); all.k >= fitFloor {
+	if all := g.fitIn(s.L.Bounds, 1, minK, W); all.k >= fitFloor || s.compact {
 		return all
 	}
 	if s.L.Kept != "" && !g.p.Phone {

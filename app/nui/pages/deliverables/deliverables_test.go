@@ -348,3 +348,38 @@ func TestDeliverableCountMatchesDefaultPage(t *testing.T) {
 		t.Errorf("summary counts %d deliverables, page shows %d", got, len(ids))
 	}
 }
+
+// Opened from a board card's count (?task=) the page lists that task's
+// deliverables, as many as the card counts, whatever filter was left set.
+func TestDeliverablesFromBoardTask(t *testing.T) {
+	a, tt := zhApp(t, "/deliverables", 1440)
+	pageStateOf(a).typeF = "image" // left over from an earlier visit
+	a.Go("/deliverables?task=t-passkey")
+	frames(tt)
+	w := a.Workspace()
+	var task client.Task
+	for _, x := range w.Tasks {
+		if x.ID == "t-passkey" {
+			task = x
+		}
+	}
+	got := shown(a, w)
+	for _, d := range got {
+		if d.TaskID != "t-passkey" {
+			t.Errorf("%s of task %s shown", d.ID, d.TaskID)
+		}
+	}
+	if want := client.Summarize(w, task, time.Now()).Deliverables; len(got) != want || want == 0 {
+		t.Errorf("page shows %d, the board card counts %d", len(got), want)
+	}
+	if !tt.HasText(task.Title) {
+		t.Errorf("no task chip %q: %q", task.Title, tt.Texts())
+	}
+	if err := tt.Click("显示所有任务"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt)
+	if pageStateOf(a).taskF != "" || a.Router.Query("task") != "" {
+		t.Errorf("the chip's × did not clear the task filter")
+	}
+}

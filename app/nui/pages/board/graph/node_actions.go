@@ -111,7 +111,7 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 	if m.Item(nui.T("Open conversation")).Chosen() {
 		g.act("open", id)
 	}
-	if !sub && m.Item(nui.T("Fork")).Chosen() {
+	if !sub && m.Item(nui.T("Fork…")).Chosen() {
 		g.act("fork", id)
 	}
 	m.Separator()
@@ -211,7 +211,7 @@ func (g *gview) actions(n *Node, a *client.Agent, menu func(*ui.Menu)) {
 		if a.Draft && g.canDraft() && btn("play", nui.T("Launch")).Clicked() {
 			g.launchDrafts([]string{a.ID})
 		}
-		if !a.Draft && n.Kind != KindSub && n.Kind != KindAdvisor && btn("fork", nui.T("Fork")).Clicked() {
+		if !a.Draft && n.Kind != KindSub && n.Kind != KindAdvisor && btn("fork", nui.T("Fork…")).Clicked() {
 			g.act("fork", a.ID)
 		}
 		open := s.menuOpen == a.ID

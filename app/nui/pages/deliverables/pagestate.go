@@ -15,6 +15,7 @@ type pageState struct {
 	sortBy      string
 	others      bool
 	fromConv    string
+	taskF       string // ?task=: one task's deliverables (the board's count); "" all
 	opening     map[string]string
 	renaming    renameState
 	codes       map[string]*editor.State

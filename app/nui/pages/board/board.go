@@ -854,8 +854,8 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 								nui.Pill(c, nui.Bypass(), nui.ToneGold)
 							}
 						})
-						if row.Clicked() && !nui.Beside(p.App, row, a.ID) {
-							p.Go("/session/" + a.ID)
+						if row.Clicked() {
+							nui.OpenAgent(p.App, a, nui.CmdClick(row))
 						}
 					}
 				})

@@ -73,13 +73,13 @@ func init() {
 		"Sleep all idle agents":  "休眠全部待命 Agent",
 		"Sleep all idle":         "休眠全部待命",
 		"Sleep {0} idle":         "休眠 {0} 个待命",
-		"Sleep idle members now": "立即休眠待命成员",
+		"Sleep idle members now": "休眠所有空闲",
 		"Stops idle background team processes across all projects while keeping conversations and branches.": "一键停止所有项目中空闲待命的后台成员进程，保留对话记录与分支。",
 		"Show asleep":           "显示休眠中",
 		"Show {0} asleep":       "显示 {0} 个休眠中",
 		"All agents are asleep": "所有 Agent 均在休眠中",
 		// Workflow shortcuts & rewind fresh session
-		"Automate after…":    "之后自动…",
+		"Automate after…":    "做完后自动…",
 		"After {0} finishes": "在 {0} 完成后",
 		"Also start a fresh session (clear agent context)": "同时开启新会话（清空 Agent 上下文）",
 		"Restored and started a fresh session":             "已回退并开启全新会话",
@@ -100,17 +100,17 @@ func init() {
 		"Executor":       "执行者",
 		"Add an advisor": "添加顾问",
 		// attach
-		"Put under another agent":                               "挂到另一个 Agent 下面",
-		"Drag onto another agent to put it under that one":      "拖到另一个 Agent 上，挂到它下面",
+		"Put under another agent":                               "移到另一个 Agent 下面",
+		"Drag onto another agent to put it under that one":      "拖到另一个 Agent 上，移到它下面",
 		"Move under…":                                           "移到…下面",
-		"Put {0} under {1}?":                                    "把 {0} 挂到 {1} 下面？",
+		"Put {0} under {1}?":                                    "把 {0} 移到 {1} 下面？",
 		"Choose the agent {0} works under from now on.":         "选择 {0} 今后在哪个 Agent 之下工作。",
 		"Choose an agent":                                       "选择 Agent",
 		"Move here":                                             "移到这里",
 		"Its whole team moves with it. Both agents are told.":   "整个团队一起移动，两个 Agent 都会收到通知。",
 		"{0} becomes the lead of a team. Both agents are told.": "{0} 将成为团队主控，两个 Agent 都会收到通知。",
 		"Its agents move with it. Both agents are told.":        "它下面的 Agent 一起移动，两个 Agent 都会收到通知。",
-		"Detach from team":                                      "移出团队",
+		"Detach from team":                                      "移出为新任务",
 		// automerge
 		"Merge members' branches into their lead's when done":                                               "自动合并成员的分支",
 		"A member's finished work joins its lead's branch by itself; on a conflict the lead is told.":       "成员完成后，它的分支会自动并入主控的分支；有冲突时会通知主控。",
@@ -251,7 +251,7 @@ func init() {
 		"Its program stops; the conversation and branch stay. A message wakes it.": "程序停下，对话和分支都留着。发条消息就会唤醒它。",
 		"Wake": "唤醒",
 		"Start its program again where it left off":       "从停下的地方重新启动它的程序",
-		"Put all idle to sleep":                           "让所有空闲的休眠",
+		"Put all idle to sleep":                           "休眠所有空闲",
 		"Put {0} to sleep?":                               "让 {0} 休眠？",
 		"Add a {0} agent":                                 "添加一个 {0} Agent",
 		"A draft of it, its editor open":                  "先做成待启动的 Agent，打开编辑",
@@ -379,7 +379,7 @@ func init() {
 		"Folder no longer exists":                                                      "文件夹不存在",
 		"Disk not connected":                                                           "磁盘未连接",
 		// reclaim
-		"Close all idle":                     "关闭所有空闲",
+		"Close all idle":                     "休眠所有空闲",
 		"No idle members to close":           "没有可关闭的空闲成员",
 		"Closed 1 idle member":               "已关闭 1 个空闲成员",
 		"Closed {0} idle members":            "已关闭 {0} 个空闲成员",
@@ -456,7 +456,7 @@ func init() {
 		"Back to every day, weekdays or weekly": "回到每天、工作日或每周",
 		"Write a cron expression":               "手写 cron 表达式",
 		"Cron expression":                       "Cron 表达式",
-		"New rule for when it finishes…":        "它做完后的规则…",
+		"New rule for when it finishes…":        "做完后自动…",
 		"Hand its work on, or start other work": "把结果交出去，或开始别的工作",
 		"New rule":                              "新规则",
 		"Edit rule":                             "编辑规则",
@@ -618,7 +618,7 @@ func init() {
 		"Always deny {0} in this repo?":  "在这个仓库里始终拒绝 {0}？",
 		// tree
 		"Member":                               "成员",
-		"Add an agent under it…":               "在它下面添加 Agent…",
+		"Add an agent under it…":               "添加 Agent…",
 		"It works under {0} and reports to it": "它在 {0} 下面工作，并向它汇报",
 		"{0} under it":                         "下面有 {0} 个",
 		"Filter the projects":                  "筛选项目",
@@ -660,6 +660,27 @@ func init() {
 		"Event created":           "日程事件已创建",
 		"Automatic rule created":  "自动规则已创建",
 		"When":                    "时间",
+	} {
+		zhNative[en] = zh
+	}
+}
+
+// Chinese translations: the team board's 整修 (phase 4).
+func init() {
+	for en, zh := range map[string]string{
+		"This task":                         "这个任务",
+		"Show all tasks":                    "显示所有任务",
+		"Today {0}":                         "今天 {0}",
+		"Show {0} finished":                 "展开 {0} 个已完成",
+		"Fold the finished":                 "收起已完成",
+		"{0} more tasks":                    "还有 {0} 个任务",
+		"Its task":                          "它的任务",
+		"Open its deliverables":             "打开它的交付物",
+		"{0}d {1}h":                         "{0} 天 {1} 小时",
+		"{0} with no work, compressed":      "{0} 没有工作，已压缩",
+		"Last {0} hours":                    "最近 {0} 小时",
+		"From the earliest activity to now": "从最早的活动到现在",
+		"Time range":                        "时间范围",
 	} {
 		zhNative[en] = zh
 	}
