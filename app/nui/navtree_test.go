@@ -118,16 +118,6 @@ func checkSidebarTree(t *testing.T, dir string, check bool) {
 					if !headerOK || !folderOK || folder.Y < project.Y || folder.Y >= project.Y+project.H || math.Abs(float64(heading.H-folder.H)) > .1 {
 						t.Errorf("folder label %v and Projects heading %v should use the same font size", folder, heading)
 					}
-					var machine ui.Rect
-					for _, e := range tt.AccessAll() {
-						if e.Role == ui.RoleButton && e.Bounds.H == 32 && strings.Contains(e.Name, "build-server") && e.Bounds.X < nui.NavW {
-							machine = e.Bounds
-							break
-						}
-					}
-					if machine.X != project.X || machine.W != project.W {
-						t.Errorf("project %v and machine %v have different widths or insets", project, machine)
-					}
 					for _, r := range []ui.Rect{parent, selected, other} {
 						if r.X != project.X || r.W != project.W {
 							t.Errorf("row %v has a different hit area from project %v", r, project)
@@ -248,53 +238,32 @@ func checkSidebarSectionScroll(t *testing.T, dir string, width, height int) {
 		a.ToggleNav()
 		tt.Frame()
 	}
-	projectHead, machineHead := find(nui.T("Projects")), find(nui.T("Machines"))
-	project, machine := find("Paddock"), find("build-server")
+	// The sidebar lists no machines any more (Devices has its own entry).
+	if tt.HasText("Machine extra-00") || tt.HasText("build-server") {
+		t.Error("the sidebar still lists machines")
+	}
+	projectHead, overview := find(nui.T("Projects")), find(nui.T("Overview"))
+	project := find("Paddock")
 	tt.Scroll(projectHead.X+30, projectHead.Y+30, 0, 210)
 	tt.Frame()
 	if dir == "" {
-		if find("Paddock").Y >= project.Y || find("build-server").Y != machine.Y {
-			t.Error("scrolling projects must move only the project list")
+		if find("Paddock").Y >= project.Y {
+			t.Error("scrolling projects did not move the project list")
+		}
+		if find(nui.T("Projects")) != projectHead || find(nui.T("Overview")) != overview {
+			t.Error("the page entries or the Projects header moved while scrolling")
 		}
 	}
 	if dir != "" {
 		nuitest.SavePNG(t, filepath.Join(dir, "zh-light-projects-scrolled.png"), tt.Image())
 	}
-	if machineHead.Y+38 < float32(height)-45 {
-		tt.Scroll(machineHead.X+30, machineHead.Y+38, 0, 200)
+	if dir == "" {
+		if err := tt.Click(nui.T("Projects")); err != nil {
+			t.Fatal(err)
+		}
 		tt.Frame()
-	}
-	if dir == "" {
-		if find("build-server").Y >= machine.Y {
-			t.Error("scrolling machines must move its list")
-		}
-		if find(nui.T("Projects")) != projectHead || find(nui.T("Machines")) != machineHead {
-			t.Error("the Projects and Machines headers moved while scrolling")
-		}
-	}
-	if dir == "" {
-		click := func(name string) {
-			t.Helper()
-			if err := tt.Click(name); err != nil {
-				t.Fatal(err)
-			}
-			tt.Frame()
-		}
-		click(nui.T("Projects"))
 		if tt.HasText("Workspace extra-00") {
 			t.Error("Projects collapse left project rows")
 		}
-		click(nui.T("Machines"))
-		if tt.HasText("Machine extra-00") {
-			t.Error("Machines collapse left machine rows")
-		}
-		click(nui.T("Projects"))
-		if !tt.HasText("Workspace extra-00") || tt.HasText("Machine extra-00") {
-			t.Error("reopening Projects changed the collapsed Machines section")
-		}
-	}
-
-	if dir != "" {
-		nuitest.SavePNG(t, filepath.Join(dir, "zh-light-machines-scrolled.png"), tt.Image())
 	}
 }

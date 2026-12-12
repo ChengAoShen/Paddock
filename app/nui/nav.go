@@ -1,15 +1,15 @@
 package nui
 
 import (
-	"github.com/egoist/mygo/ui"
-	"paddock/app/client"
 	"strings"
+
+	"github.com/egoist/mygo/ui"
 )
 
-// The navigation panel of frame.tsx: the places, the project tree (each
-// project's agent forest), the machines, and Settings at the bottom with
-// the gateway's dot. On the icon rail the tree and the machines are an
-// icon each that opens them beside it.
+// The navigation panel of frame.tsx: the page entries (nav_pages.go), the
+// project tree (each project's agent forest), and Settings at the bottom
+// with the gateway's dot. On the icon rail the tree is an icon that opens
+// it beside it, More an icon that opens a menu.
 
 func (a *App) navPanel(c *ui.Context, rail bool) {
 	k := Tok(c)
@@ -22,42 +22,9 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 	p := Glass(c, ui.Column(c).Absolute().Left(InsetPx).Top(BarH+InsetPx).Bottom(InsetPx).Width(width).
 		Radius(RPanel).Padding(14, pad).Gap(2).ZIndex(1)).Label(T("Main navigation"))
 	p.Children(func() {
-		// The places stay put; only the projects and machines under the
-		// line scroll (the whole column scrolled, the places with it).
+		// The places stay put; only the projects under the line scroll.
 		ui.Column(c).Gap(2).Shrink(0).Children(func() {
-			{
-				attention, sessions := 0, 0
-				if w != nil {
-					attention, _, _, _, _ = client.AttentionCounts(w.Attention)
-					for _, ag := range w.Agents {
-						if ag.Role != client.RoleSubagent && !IsHistory(ag) {
-							sessions++
-						}
-					}
-				}
-				a.navItem(c, k, rail, head, "/home", "grid_view", T("Overview"), nil, 0)
-				a.navItem(c, k, rail, head, "/schedule", "schedule", T("Schedule"), nil, 0)
-				inbox := a.InboxCount()
-				a.navItem(c, k, rail, head, "/sessions", "bubble", T("Conversations"), func() {
-					if inbox > 0 {
-						Badge(c, inbox, 18).Tooltip(T("Needs your attention · {0}", inbox))
-						return
-					}
-					Count(c, sessions)
-				}, inbox)
-				a.navItem(c, k, rail, head, "/board", "board", T("Team board"), func() {
-					if attention > 0 {
-						badge := ui.ButtonBase(c.Key("board-attention")).Label(T("Needs your attention · {0}", attention))
-						badge.Children(func() { Badge(c, attention, 18) })
-						if badge.Clicked() {
-							a.Go("/board?attention=1")
-						}
-					}
-				}, attention)
-				a.navItem(c, k, rail, head, "/deliverables", "photo.on.rectangle", T("Deliverables"), nil, 0)
-				a.navItem(c, k, rail, head, "/routing", "routes", T("Quotas & Routing"), nil, 0)
-				a.navItem(c, k, rail, head, "/library", "books.vertical", T("Extensions"), nil, 0)
-			}
+			a.navPlaces(c, k, rail, head, w) // nav_pages.go
 		})
 		if w != nil {
 			ui.Box(c).Height(1).Shrink(0).Background(k.Hairline).Margin(8, 6, 4, 6)
@@ -69,26 +36,12 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 			if rail {
 				hot := len(a.needsYou())
 				a.railFlyout(c, k, "projects", "folder", T("Projects"), hot, func() { a.projectTree(c, k, w, head) })
-				a.railFlyout(c, k, "machines", "device", T("Machines"), machineWarnings(w), func() { a.machineRows(c, k, w, false) })
 				return
 			}
 			a.projectHead(c, k)
-			projectsOpen := !a.nav.closed["s:projects"]
-			if projectsOpen {
+			if !a.nav.closed["s:projects"] {
 				navSectionScroll(c.Key("project-scroll")).Children(func() {
 					a.projectTree(c, k, w, head)
-				})
-			}
-			a.sectionHead(c, k, "s:machines", T("Machines"), machineWarnings(w), nil)
-			if !a.nav.closed["s:machines"] {
-				list := navSectionScroll(c.Key("machine-scroll"))
-				if projectsOpen {
-					list.MaxHeight(142)
-				}
-				list.Children(func() {
-					ui.Column(c).Gap(2).Children(func() {
-						a.machineRows(c, k, w, false)
-					})
 				})
 			}
 		})
@@ -133,9 +86,15 @@ func navSectionScroll(c *ui.Context) ui.Element {
 // navItem is a place in the sidebar (.nav): its icon, filled when on, its
 // label, and what follows (a badge, a count). On the rail only the icon
 // shows, with the badge over its corner.
-func (a *App) navItem(c *ui.Context, k *Tokens, rail bool, head, path, icon, label string, trail func(), railBadge int) ui.Element {
+//
+// prep, when given, sets the button up before its click is read (the
+// sidebar's entries drag so).
+func (a *App) navItem(c *ui.Context, k *Tokens, rail bool, head, path, icon, label string, trail func(), railBadge int, prep ...func(ui.Element)) ui.Element {
 	on := head == strings.TrimPrefix(path, "/") || head == "quotas" && path == "/routing"
 	b := ui.ButtonBase(c).Height(34).Padding(0, 10).Gap(10).Radius(RItem).Justify(ui.Start).Label(label)
+	for _, f := range prep {
+		f(b)
+	}
 	if rail {
 		b.Padding(0).Justify(ui.Center).Tooltip(label)
 	}
@@ -188,8 +147,7 @@ func (a *App) navItem(c *ui.Context, k *Tokens, rail bool, head, path, icon, lab
 	return b
 }
 
-// sectionHead is a collapsible section of the sidebar (projects,
-// machines); collapsed, it shows how many need a look.
+// sectionHead is a collapsible section of the sidebar (projects); collapsed, it shows how many need a look.
 func (a *App) sectionHead(c *ui.Context, k *Tokens, key, label string, badge int, extra func()) {
 	open := !a.nav.closed[key]
 	ui.Row(c).Gap(4).Margin(18, 10, 6, 10).AlignItems(ui.Center).Shrink(0).Children(func() {

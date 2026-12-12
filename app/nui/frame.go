@@ -59,8 +59,10 @@ type navState struct {
 	// ("a:<id>") the person closed; opened: agents they opened (agents
 	// are closed unless busy).
 	closed, opened map[string]bool
-	flyout         string // the rail's open flyout: "projects" | "machines"
-	revealed       string // the route whose row the tree last scrolled to
+	flyout         string // the rail's open flyout: "projects"
+	// pageDrag: a page entry was being dragged in the last frame.
+	pageDrag bool
+	revealed string // the route whose row the tree last scrolled to
 	// filter is the tree's filter box (⌘⇧F focuses it); focus asks the
 	// box for the focus in its next frame.
 	filter string

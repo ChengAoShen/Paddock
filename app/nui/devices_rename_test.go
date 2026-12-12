@@ -67,26 +67,6 @@ func TestSidebarMachineRename(t *testing.T) {
 	t.Fatalf("not renamed: %q", tt.Texts())
 }
 
-func TestSidebarMachineMenu(t *testing.T) {
-	nui.SetLang("en")
-	a, _ := newApp(t, "/settings")
-	tt := ui.NewTester(a.View, 1440, 1600)
-	tt.Frame()
-	if err := tt.RightClick("gpu-workstation"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.ChooseMenuItem("Rename…"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
-	}
-	for range 3 {
-		tt.Frame()
-	}
-	if !tt.HasText("Rename machine") {
-		t.Fatalf("no rename sheet: %q", tt.Texts())
-	}
-}
-
 func TestPickSSHConfigHost(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/devices?add=ssh")
