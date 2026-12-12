@@ -32,14 +32,8 @@ func machineWarnings(w *client.Workspace) int {
 
 func (a *App) machineRows(c *ui.Context, k *Tokens, w *client.Workspace, _ bool) {
 	for _, d := range machines(w) {
-		dot := k.Orange
-		switch {
-		case d.Status == "connecting":
-		case d.Online:
-			dot = k.Green
-		case d.Error != "":
-			dot = k.Red
-		}
+		// The device card's colours: plain offline is grey, not orange.
+		dot := ToneDot(c, DeviceTone(d))
 		name := MachineName(d.Name)
 		sub := []string{}
 		if d.Kind == "hub" {

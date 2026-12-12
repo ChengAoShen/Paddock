@@ -21,7 +21,7 @@ func TestPageShots(t *testing.T) {
 		t.Skip("NUI_SHOTS not set")
 	}
 	only := os.Getenv("NUI_SHOTS_ONLY")
-	pages := []string{"/devices", "/devices?area=phones", "/browser", "/sessions", "/new", "/rules", "/settings", "/session/a-backend", "/session/secretary", "/quotas", "/routing"}
+	pages := []string{"/home", "/devices", "/devices?area=phones", "/browser", "/sessions", "/new", "/rules", "/settings", "/session/a-backend", "/session/secretary", "/quotas", "/routing"}
 	for _, path := range pages {
 		if only != "" && !strings.Contains(path, only) {
 			continue
