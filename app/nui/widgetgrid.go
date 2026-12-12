@@ -360,7 +360,7 @@ func widgetCard(c *ui.Context, p *Page, w *client.Workspace, st *gridState, d Wi
 		if d.Route != nil && !st.editing {
 			if route := d.Route(w); route != "" {
 				ui.Row(c).Children(func() {
-					if Btn(c, T("Open full page"), "", BtnGhost, BtnSm).Clicked() {
+					if Btn(c, T("Open full page"), "", BtnGhost, BtnSm).MarginLeft(-10).TextColor(Tok(c).Accent).Clicked() {
 						p.Go(route)
 					}
 				})

@@ -61,44 +61,62 @@ func botRoute(w *client.Workspace) (session, route string) {
 	return session, route
 }
 
-// composer is the General Bot widget: a line to it, and what it proposes.
+// composer is the General Bot widget: what it said last (or what to ask
+// it), what it proposes, and a line to it at the bottom.
 func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 	session, route := botRoute(w)
-	ui.Row(c).Gap(8).Children(func() {
-		input := nui.TextBox(c, &st.message, nui.T("Say something, or assign a task…")).Grow(1).MinWidth(0)
-		button := nui.Btn(c, nui.T("Send"), "", nui.BtnPrimary, nui.BtnMd).Disabled(st.sending)
-		nui.IconBtn(c, "plus", nui.T("Create"), 16).PopoverMenuButton(func(m *ui.Menu) {
-			if m.Item(nui.T("New task")).Chosen() {
-				p.Go("/new")
-			}
-			if m.Item(nui.T("New event")).Chosen() {
-				p.Go("/schedule?new=1")
-			}
-		}, nui.MenuLook(c))
-		if st.sending || (!input.Submitted() && !button.Clicked()) {
-			return
+	k := nui.Tok(c)
+	ui.Column(c).Gap(8).Grow(1).MinWidth(0).Children(func() {
+		switch sec := w.Secretary; {
+		case sec == nil || !sec.Enabled:
+			nui.WidgetEmpty(c, nui.T("The General Bot is off. Turn it on in Settings to have it watch every team."))
+		case sec.Last != "":
+			ui.Column(c).Gap(4).Padding(10, 12).Radius(nui.RTile).Background(k.Well).MinWidth(0).Children(func() {
+				if !sec.LastTime.IsZero() {
+					nui.Faint(c, nui.RunTime(sec.LastTime, true))
+				}
+				ui.Text(c, sec.Last).FontSize(nui.FSSm).TextColor(k.Text).MaxLines(8)
+			})
+		default:
+			nui.WidgetEmpty(c, nui.T("Tell it what you want done, such as \"finish the login page by Friday\"."))
 		}
-		message := strings.TrimSpace(st.message)
-		if message == "" {
-			if session == "" {
-				p.Go(route)
-			}
-			return
-		}
-		if _, hasWS := p.App.Backend().Source().(client.WorkspaceAPI); hasWS && nui.Can(w, "full") {
-			if prop := parseBotProposal(message, time.Now()); prop != nil {
-				prop.projectID = defaultProposalProject(w, message, prop.kind == proposalRule)
-				st.proposal = prop
+		proposalCard(c, p, w, st, session, route)
+		ui.Spacer(c)
+		ui.Row(c).Gap(8).Children(func() {
+			input := nui.TextBox(c, &st.message, nui.T("Say something, or assign a task…")).Grow(1).MinWidth(0)
+			button := nui.Btn(c, nui.T("Send"), "", nui.BtnPrimary, nui.BtnMd).Disabled(st.sending)
+			nui.IconBtn(c, "plus", nui.T("Create"), 16).PopoverMenuButton(func(m *ui.Menu) {
+				if m.Item(nui.T("New task")).Chosen() {
+					p.Go("/new")
+				}
+				if m.Item(nui.T("New event")).Chosen() {
+					p.Go("/schedule?new=1")
+				}
+			}, nui.MenuLook(c))
+			if st.sending || (!input.Submitted() && !button.Clicked()) {
 				return
 			}
-		}
-		if session == "" {
-			p.Go(route)
-			return
-		}
-		sendToBot(p, st, session, route, message)
+			message := strings.TrimSpace(st.message)
+			if message == "" {
+				if session == "" {
+					p.Go(route)
+				}
+				return
+			}
+			if _, hasWS := p.App.Backend().Source().(client.WorkspaceAPI); hasWS && nui.Can(w, "full") {
+				if prop := parseBotProposal(message, time.Now()); prop != nil {
+					prop.projectID = defaultProposalProject(w, message, prop.kind == proposalRule)
+					st.proposal = prop
+					return
+				}
+			}
+			if session == "" {
+				p.Go(route)
+				return
+			}
+			sendToBot(p, st, session, route, message)
+		})
 	})
-	proposalCard(c, p, w, st, session, route)
 }
 
 func sendToBot(p *nui.Page, st *state, session, route, message string) {
@@ -182,7 +200,7 @@ func planned(c *ui.Context, p *nui.Page, w *client.Workspace, size nui.WidgetSiz
 func eventRoute(id string) string { return "/schedule?event=" + url.QueryEscape(id) }
 
 func link(c *ui.Context, label, route string, p *nui.Page) {
-	if nui.Btn(c, label, "", nui.BtnGhost, nui.BtnSm).MinWidth(0).AlignSelf(ui.Start).Tooltip(label).Clicked() {
+	if nui.Btn(c, label, "", nui.BtnGhost, nui.BtnSm).MinWidth(0).AlignSelf(ui.Start).MarginLeft(-10).Tooltip(label).Clicked() {
 		p.Go(route)
 	}
 }
