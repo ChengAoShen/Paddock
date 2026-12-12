@@ -1,69 +1,54 @@
 # 计划
 
-只写还没做的与当前已定路线。Paddock 是什么、怎么工作，见 [CONCEPTS.md](CONCEPTS.md) 和它链接的各页。旧版规划归档在 [archive/](archive/)，已完成并发布的 `v0.0.15` 执行记录见 [PLAN-0.0.15.md](PLAN-0.0.15.md)。
+只写还没做的与当前已定路线。Paddock 是什么、怎么工作，见 [CONCEPTS.md](CONCEPTS.md) 和它链接的各页。
 
-总原则：**Be the boss, not the supervisor（不需要人工管琐事也很好用）**。**代码按整骨与功能域稳步推进，与版本号解耦**——何时发版由稳定节点决定，不再为了赶版本号往脆弱骨架上硬塞新功能。
+已完成并发布的阶段文档已归档至 [archive/](archive/)：
+- `v0.0.15` 执行记录：[archive/PLAN-0.0.15.md](archive/PLAN-0.0.15.md)
+- `v0.0.16` 整骨与 6 大功能域（路由与护缓存、统一 `Attention`、订阅并入额度与路由、审查预览/批注/外链分享、`/home` 总览与 `/schedule` 日程排期、专用 Chrome 受控层与移动端收尾、全局一键休眠与 Graph 默认隐藏休眠节点）：[archive/PLAN-总览与日程-2026-12.md](archive/PLAN-总览与日程-2026-12.md)
+- 早期历史规划：[archive/PLAN-旧版.md](archive/PLAN-旧版.md)
 
-## 做事的红线
-
-- **先写设计、不变量与反例红线，再写第一行代码**：每块改动前先明确「全链路经过哪几处」与「绝对不能发生的事」，避免局部单测通过但真实场景炸锅。
-- **单一真相源**：同类能力（媒体/SVG 解码、表单同步、链接路由、额度格式化、程序能力表、「需要我」队列）全仓只保留一份实现，禁止页面包自己另写第二套。
-- **严格审查**：派队友协助时显式指定模型（绝不留空掉进黑箱自动路由），合入前逐文件审阅 diff + 核查全链路同类入口 + 跑通 `go vet` / `go test -race` / `app` 测试。
-
----
-
-## 第一阶段：整骨与护栏（先换掉最易生 Bug 的底座，再加新功能）
-
-### 整骨 A：UI 状态层与公共渲染层重建（Layer 5 `app/nui`）
-- **消灭页面包级全局变量**：将 `app/nui/pages/` 下散落的 161 个包级 `var` 收进挂在 `App` / `Page` 生命周期上的显式状态容器（切 Hub、重连、切设备一键清干净）。
-- **公共原语唯一化**：
-  - 统一图片/SVG/媒体解码入口（把 `app/nui/pages/session/files.go` 的 `DecodeBitmap` 迁到公共 `nui` 解码层，与 `deliverables` 共用 `ui.DecodeImage`，根治对话内联 SVG 变灰框）；
-  - 统一表单同步（`FormSync`）、链接路由、弹窗/抽屉开关闭环组件。
-- **拆分千行巨型 UI 文件**：将 `approvals.go`、`nodes.go`、`items.go`、`nav.go`、`view.go`、`seatpick.go` 按「状态 / 布局 / 绘制」拆清。
-- **CI 护栏**：在 `app/nui/layers_test.go` 守卫禁止 `app/nui/pages/` 新增包级可变全局变量，并追踪大文件上限。
-
-### 整骨 B：拆解上帝对象与修发布竞态（Layer 2–3 `internal/team`, `internal/agentd`, `.github/workflows`）
-- **拆 `internal/team.Hub`**：参照 `deliverablesSvc` 拆出独立子服务 `secretarySvc`、`reviewSvc`、`splitSvc`，`api.go` 按域拆清。
-- **拆 `internal/agentd.Manager`**：将审批队列/规则、会话生命周期与掉线恢复、节点转发拆成独立子模块。
-- **修 `release.yml` 1 秒竞态**：查 `CI` 状态为 `missing` 时等待重试 60 秒再失败，防止同时推 `main` 和 tag 时误报。
+总原则：**Be the boss, not the supervisor（平时不用管琐事，想管时一手掌控）**。代码推进与发版解耦，先写不变量与红线，再写第一行代码；单一真相源；合入前逐行审 diff 并全量验证。
 
 ---
 
-## 第二阶段：6 大功能域分类落位（每域独立边界，随时可切稳定节点发版）
+## 当前周期：5 大模块（面向 `v0.0.17`）
 
-### 域 1：路由、Prompt Cache 与异构额度大脑（Layer 1 `internal/gateway`, `internal/pool` + Layer 3 规划视图）
-- **核心红线**：开工前选定、开工后死守 Prompt Cache、同程序原生亲和优先、绝不静默打爆紧上限模型。
-- **强粘性护缓存**：删掉 `route.go` 中「强弱排名覆盖粘性」的逻辑；会话第 1 轮落地 `(模型, 账号)` 后全程锁定，仅报错/耗尽（≥98%）时切换；只有独立无状态杂务（起标题/压缩/摘要）分流去轻模型。
-- **同程序亲和（Harness Affinity）**：Codex 默认走 Codex 原生主力（`sol` 等），Claude Code 走 Claude 主力（`sonnet`/`opus`），Antigravity 走 Gemini 主力（`neon`/`pro`）；跨厂商借额度仅作为显式选择或 Fallback。
-- **四层成本阶梯 + 硬保护阀**：快过期周期订阅（按「剩余额度 ÷ 距重置小时数」打分；**拿不到精确重置时间的账户降级不参与快过期加权**）→ 闲时折扣（[QUOTAS.md](QUOTAS.md) 时段系数）/常规周期订阅 → 按量 API / 超额 Credits → 本地模型；周窗 ≥85% 自动保护阀；顶级稀缺模型（`fable`/`mythos` 等）默认隔离出自动首选；低阈值并发错峰（活跃会话差 ≥2 即分散）。
-- **策略与 Group 重排**：订阅页/路由页两套策略合并为路由页唯一 4 选 1（智能省额度 / 均匀续航 / 严格顺序 / 轮询）；内置组与自定义 Group 改为「主力候选 + 备用 Fallback + 护栏开关 + 当前落点实时预览」。
-- **Bot 实时余量视图 + 捡漏信号**：给主控 / 综合 Bot / `delegate` 暴露池子实时余量摘要（开工前选型），并向 `internal/workflow` 和排期器发出「闲置快过期额度」信号。
+### 模块 1：Chrome 日常浏览器 MV3 扩展 + `Paddock` 标签组 + CDP 透明桥接（优先）
+- **目标**：免重新登录、复用日常 Chrome 的 Cookies 与登录态，同时把 AI 控制的标签页严格隔离在专属彩色 Tab Group 里。
+- **硬红线与不变量**：
+  - **严格标签组隔离**：扩展使用 `tabGroups` API 创建并维护蓝色 `Paddock` 标签组；Agent **只能列举、查看和操作 `Paddock` 标签组内的标签页**，组外用户隐私标签页对 Agent 完全不可见、不可操作。
+  - **显式授权入组**：Agent 新开的标签页自动进入 `Paddock` 组；用户日常已登录的页面只有在扩展弹窗中主动点「加入 Paddock 组」后才移入该组接受控制。
+  - **强认证回环桥接**：本地 WebSocket 桥接仅监听 `127.0.0.1`，强制校验每安装随机 32 字节配对 Token + `chrome-extension://` Origin，拒绝任何普通网页跨站连接。
+  - **急停与可视化**：受控页注入 Shadow DOM 蓝色边框 + 点击波纹 + 页内「停止」按钮；点击页内 / 扩展弹窗 / Paddock App 任一「停止」，立刻 `chrome.debugger.detach` 组内所有标签页并将标签组切为灰色 `Paddock (Stopped)`，后续 MCP 工具调用全部被拦截直到恢复。
+  - **全 Agent 零改动兼容**：`internal/browser/extbridge.go` 将扩展的 `chrome.debugger` 通道透明封装为标准回环 CDP 端点（`/json/version`、`/json/list`、`/devtools/page/<tabId>`），Claude Code / Codex / Antigravity / OpenCode 通过既有 Playwright MCP 直接驱动；浏览器页支持在「日常 Chrome（扩展接管）」与「专用独立 Chrome」之间一键切换，并提供一键释放扩展目录 + 拉起 Chrome 安装引导。
 
-### 域 2：统一「需要我（`Attention`）」分诊中枢（Layer 3 `internal/team` + Layer 4 `app/client` + Layer 5）
-- Hub 统一生成单一 `Attention` 队列，只放 4 类真正要老板拍板的事：高危审批、解不了的冲突/缺材料/阻塞、赶不上截止预警、成品验收/待回复。
-- 看板右栏、Graph 气泡、侧栏红点、手机与通知全部切换消费这一份。
+### 模块 2：上下文占用与 Prompt Cache 命中分析
+- **目标**：与 `v0.0.16` 的强粘性护缓存形成可观测闭环，一眼看出缓存命中率、省了多少 Token，以及上下文里到底是什么（对话正文 / 工具调用与输出 / 思考与附件）撑满了窗口。
+- **落点**：`internal/agentd` + `app/client` + `app/nui/pages/session/`（会话侧栏紧凑分析卡片，零额外网络轮询，随会话详情与网关用量实时聚合）。
 
-### 域 3：界面收口与交互整理（Layer 5 `app/nui`）
-- **订阅并入「额度与路由」页**：流向图最右列账户原地展开管理（显示当前成本层级与重置时间），无流量账户不变淡，底部放「＋ 添加订阅」；手机版流向图收成摘要、账户置顶；`/quotas` 重定向到 `/routing`。
-- **全界面开关闭环与入口大整理（桌面 + 手机）**：逐页、逐面板、逐弹窗/抽屉排查——每个功能能否顺手打开且有明确关闭/返回方式、去掉多头重复入口和过深嵌套，产出核查清单并补交互回归测试。
-- **侧栏精简为 7 项**：总览、日程、对话、Graph、交付物、额度与路由、资料库（规则和机器收进设置）。
+### 模块 3：快过期闲置额度主动提醒（前端闭环）
+- **目标**：把 `v0.0.16` 后端已有的 `PoolSummary` / `IdleExpiring` 信号接到前端，避免订阅额度悄悄清零浪费。
+- **落点**：`app/client`（`Workspace.IdleExpiring` 或 `PoolSummary` 聚合）+ `app/nui/pages/home/`（总览温和提示条）+ `app/nui/pages/routing/`（额度页顶部提示），提供一键跳 `/schedule` 提前开工或 `/new` 建任务，可单次忽略、不弹窗轰炸。
 
-### 域 4：审查、回退安全与对外分享（Layer 3 `internal/team`, `internal/worktree` + `relay/` + Layer 5）
-- **Diff 逐行批注**：行内增删改批注，一次汇总发给对应 Agent。
-- **检查点回退前内容预览**：回退前展示将被撤销的文件清单、增删行数与 diff 预览，确认后再回退。
-- **交付物安全对外分享链接**：经中继生成带过期时间、可选访问码、可撤销的对外分享链接。
+### 模块 4：配置一键导入（CC Switch / Claude Code / Codex）
+- **目标**：降低新用户与老用户的配置迁移成本。
+- **硬红线**：严格只读扫描本机已有配置（CC Switch、`~/.claude/settings.json`、`~/.codex/config.toml` 等），**绝不修改或删除原工具文件**；先生成差异预览（新增 / 已有跳过 / 冲突提示），用户勾选确认后才写入 Paddock 网关配置。
+- **落点**：`internal/gateway/import_external.go` + `app/client` + `app/nui/pages/routing/`（「从其他工具导入」弹窗）。
 
-### 域 5：总览工作台、日程与按时交付（详见 [PLAN-总览与日程.md](PLAN-总览与日程.md)）
-- **守住本体**：日程是规则引擎的一种「何时」（`deadline`），排期器是订阅池扩展，总览是 Workspace 的一层分诊显示，绝不另建脱离团队和 Graph 的任务系统。
-- `internal/store` 新增 `Event` 表并透传 `event_id`；`internal/workflow` 新增 `deadline` 触发；项目主页落 `.paddock/MEMORY.md`。
-- 新增 `internal/planner` 排期器：结合域 1 额度大脑在空闲/快过期窗口提前开工、留验收缓冲，赶不上截止提前进域 2 `Attention` 预警。
-- 新增 `/home` 分诊优先总览（综合 Bot、固定「需要我 + 今天」、正在跑、新交付物、项目卡片、底部状态栏；先放开关后试用）与 `/schedule` 日程周历页。
+### 模块 5：高频工作流闭环收口
+1. **综合 Bot 结构化确认卡片**：在总览与综合 Bot 对话里识别结构化日程/规则提案，弹出确认卡片（标题、时间、项目、动作一目了然），点「确认」才调用 `CreateEvent` / `CreateWorkflow` 落库。
+2. **Graph / 对话右键「之后自动…」快捷建规则**：预填当前 Agent / 团队，直接跳转到规则编辑器或弹窗只选「何时」，零重复填写。
+3. **检查点回退可选「同时开启新会话清空上下文」**：在 `rewind.go` 预览弹窗底部增加勾选框（默认关）；勾选后文件回退并自动发起新会话/交接，防止 Agent 上下文还记着已撤销代码。
+4. **跨机器成员分支自动推送合并**：`internal/team` 在合并来自远程节点的成员分支前，若本地仓库缺少该提交，自动经节点推送/拉取到可合并引用后再执行合并，减少手工 push。
 
-### 域 6：移动端补齐、浏览器扩展与储备项
-- **手机端收尾**：手机端总览单列 + 遗留 6 项（大标题收起、Android 跟随系统字号与主题标签栏颜色、相机权限赋予后扫码页刷新、真实空看板引导与 Android 配对引导、iPad 布局、手机看 PDF/本地 loopback 解密代理）。
-- **浏览器扩展升级**（`internal/browser`）：受控页边框、「停止」按钮、点击效果、可选模拟真人操作。
-- **全平台压测与文档演示同步**。
-- **远期储备**：备用 Hub 自动接替、Claude Code 自带顾问与 Paddock 顾问并存评估、Hermes Agent MCP、Codex ACP 适配器上游修复跟踪。
+---
 
-## 不做
+## 远期储备（按需排期，本周期不做）
+
+- **上游 `mygo` 协同项**：Android 跟随系统字号缩放、Android 原生 Material 底部栏深浅色主题换色。
+- **分布式与企业增强**：备用 Hub 自动接替、节点连入走 WebSocket 穿透纯 HTTP 代理、SSH 反向隧道复用网关、局域网共享按客户端独立 Key 与限额。
+- **低频扩展项**：嵌套分组与小模型意图路由、网关 JS 中间件、OTLP 导出、WebDAV/S3 同步、Docker 镜像、WSL 内 Agent、Claude Code 自带顾问评估、Hermes Agent MCP、Codex ACP 上游修复跟踪。
+
+## 明确不做
 - 在对话里内联预览 HTML（owner 决定不做）。
+- 界面内使用拖拽排序（遵守 [INTERFACE.md](INTERFACE.md)）。
