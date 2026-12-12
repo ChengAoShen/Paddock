@@ -2,6 +2,35 @@
 
 What changed in each release of Paddock, newest first. Downloads are on [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases).
 
+## 0.0.18 {#v0-0-18}
+
+*2026-12-12*
+
+0.0.18 is a clean-up release: a clearer sidebar and a composable Overview, a tidier conversation page, the old start-agent sheet retired, and fixes for the advisor, the message queue, goals, sub-agents and the phone.
+
+### Sidebar, Overview and pages {#v0-0-18-pages}
+
+- **Sidebar in a fixed order you can change.** Overview, Team board, Conversations, Schedule, Deliverables, Quotas & Routing, Extensions; Rules, Devices and Agent programs sit in a collapsible "⋯ More". Drag any entry in or out of More.
+- **Overview made of widgets.** Pick and arrange quota, running and planned tasks, the agents' organisation, projects, timeline, board and a small routing tree; three presets; the Secretary Bot can take a whole column. The phone uses the same layout.
+- **Quota shows the 5-hour and weekly windows together**, with one set of status colours everywhere.
+- **Settings is a directory of categories** instead of buttons along the top. The Browser is an official extension under Extensions. Rules are edited as one sentence; old rules still load.
+- **Team board:** adding works with no projects, the timeline fits its range by itself, each card says its task, and an agent opens the same way from anywhere.
+
+### Conversations {#v0-0-18-conversations}
+
+- **One start page.** Every "＋" and "Add an agent…" opens New task under that agent; the old start-agent sheet is gone.
+- **The queue holds only what you typed.** The advisor's answers, teammates' messages, a goal's rounds and its "/goal clear" go to the agent in order and show as a folded card naming their source.
+- **Sub-agents open from the board, the conversation and ⌘K**, ended ones included, and no longer stay "running" after they finish.
+- **Goals no longer stay "running" for ever** when a background task never reports its end; "Review and goal" shows for every program.
+- **Select text** on any reply (and in a side question) opens it where a finger can select any part.
+- The composer row never overlaps on narrow widths: lower-priority pickers fold into ⋯, Stop and Send/Queue always stay.
+- A conversation list row names its project once.
+
+### Phone {#v0-0-18-phone}
+
+- On iPhone a swipe back only works from the left edge, so selecting text no longer leaves the page.
+- A stale "Board" large title is no longer drawn over a conversation after switching back and forth.
+
 ## 0.0.17 {#v0-0-17}
 
 *2026-12-11*
