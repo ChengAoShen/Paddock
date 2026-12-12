@@ -1,0 +1,92 @@
+mygo: hold setStack's setViewControllers while a push or pop animates
+
+Against github.com/egoist/mygo v0.11.2-0.20261204000232-e577a4d76f94.
+Opening a page and going back (or tapping again, or switching tabs)
+within a transition: UIKit dropped the change, Go kept it as sent, and
+the screens and the router disagreed until restart (Paddock saw the
+Board's large title over a conversation, or an empty screen over the
+Board). Paddock works around it in app/navgesture/ios/StackGuard.swift
+until this lands.
+
+--- a/internal/mobile/ios/Sources/MyGoHost/Navigation.swift	2026-12-12 02:24:26
++++ b/internal/mobile/ios/Sources/MyGoHost/Navigation.swift	2026-12-12 02:24:26
+@@ -134,6 +134,10 @@
+     /// moves counts each window's moves from screen to screen, which a
+     /// reveal that comes late must not follow.
+     private var moves: [Int: Int] = [:]
++    /// pending holds, per stack, the last change of its screens asked for
++    /// while a push or a pop still animated: UIKit drops or garbles
++    /// setViewControllers then, and Go, which sent it, never sends it again.
++    private var pending: [ObjectIdentifier: ([UIViewController], Bool)] = [:]
+     private var root: RootViewController { Host.shared.root }
+ 
+     func controller(_ w: HostWindow) -> WindowController {
+@@ -236,7 +240,50 @@
+         nav.popToViewController(nav.viewControllers[i - 1], animated: animated)
+     }
+ 
++    /// setScreens is setViewControllers, held until a transition running ends.
++    private func setScreens(_ nav: UINavigationController, _ vcs: [UIViewController], animated: Bool) {
++        let key = ObjectIdentifier(nav)
++        if let tc = nav.transitionCoordinator {
++            pending[key] = (vcs, animated)
++            // Also where an interactive pop is cancelled, which has no didShow.
++            let queued = tc.animate(alongsideTransition: nil) { [weak self, weak nav] _ in
++                DispatchQueue.main.async { if let nav { self?.flush(nav) } }
++            }
++            if !queued {
++                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak nav] in
++                    if let nav { self?.flush(nav) }
++                }
++            }
++            return
++        }
++        pending[key] = nil
++        nav.setViewControllers(vcs, animated: animated)
++    }
++
++    /// flush applies the change held for nav, then reads the stack as didShow.
++    private func flush(_ nav: UINavigationController) {
++        guard let (vcs, animated) = pending[ObjectIdentifier(nav)] else { return }
++        if nav.transitionCoordinator != nil {
++            setScreens(nav, vcs, animated: animated)
++            return
++        }
++        pending[ObjectIdentifier(nav)] = nil
++        if vcs == nav.viewControllers { return }
++        let anim = animated && nav.view.window != nil && abs(vcs.count - nav.viewControllers.count) <= 1
++        nav.setViewControllers(vcs, animated: anim)
++        if nav.transitionCoordinator == nil, let top = nav.topViewController {
++            navigationController(nav, didShow: top, animated: false)
++        }
++    }
++
+     func navigationController(_ nav: UINavigationController, didShow vc: UIViewController, animated: Bool) {
++        // A change of the screens waits: the stack is read once it is applied,
++        // not now, which would take the screens not yet pushed for ones the
++        // user popped.
++        if pending[ObjectIdentifier(nav)] != nil {
++            DispatchQueue.main.async { [weak self] in self?.flush(nav) }
++            return
++        }
+         // Screens of routers the user took off, with the back button or a
+         // swipe: the window goes into the screen shown, and its router back.
+         for (id, rs) in routes {
+@@ -277,7 +324,7 @@
+             uncover(wc)
+             move(w, into: wc)
+             w.isHidden = false
+-            if !old.isEmpty { nav.setViewControllers(base, animated: false) }
++            if !old.isEmpty { setScreens(nav, base, animated: false) }
+             if nav.topViewController === wc {
+                 nav.setNavigationBarHidden(at == 0 && !wc.barAtRoot, animated: false)
+             }
+@@ -321,7 +368,7 @@
+         }
+         if !fresh.isEmpty { uncover(target) }
+         move(w, into: target, back: fresh.isEmpty)
+-        nav.setViewControllers(base + now, animated: animated)
++        setScreens(nav, base + now, animated: animated)
+         // On screen before Go presents the page coming: Metal's frames show
+         // as they come, not with UIKit's next commit.
+         CATransaction.flush()
