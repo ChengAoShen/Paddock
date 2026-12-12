@@ -279,6 +279,17 @@ func convColumn(c *ui.Context, p *nui.Page, cs *colState, i int, id string, cw f
 	focused := i == cs.focus
 	q := *p // the column's own page: its conversation
 	q.Rest = id
+	if _, _, ok := parseSubColumn(id); ok {
+		// A sub-agent's read-only record (subview.go): no composer.
+		panel := nui.Panel(c).Width(cw).Shrink(0)
+		panel.Children(func() { subRecord(c, &q, id, w) })
+		if j := slices.Index(cs.ids, id); !focused && j >= 0 && panel.PressedInside() {
+			cs.focus, cs.reveal = j, true
+			cs.save(p.App)
+			cs.show(p.App)
+		}
+		return
+	}
 	d := loadDetail(&q, id)
 	panel := nui.Panel(c).Width(cw).Shrink(0)
 	var st *state

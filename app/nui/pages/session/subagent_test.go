@@ -143,3 +143,51 @@ func TestSubAgentCardPhoneRows(t *testing.T) {
 		t.Errorf("header %v high, want 44", r.H)
 	}
 }
+
+// On the desktop a click on an in-program sub-agent's card opens its
+// record in a column beside the parent: "Opened by … · read-only", its
+// steps and message, no composer.
+func TestSubAgentRecordBeside(t *testing.T) {
+	a, _ := newApp(t, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 5000)
+	frames(tt, 2)
+	if err := tt.Click("Sub-agent · gpt-6.2-sol"); err != nil { // opens in place
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	if len(columnsOf(a).ids) != 1 {
+		t.Fatalf("a plain click opened a column: %v", columnsOf(a).ids)
+	}
+	if err := tt.Click("Open its record beside"); err != nil {
+		t.Fatalf("%v in %q", err, tt.Texts())
+	}
+	frames(tt, 4)
+	cs := columnsOf(a)
+	if len(cs.ids) != 2 || cs.ids[0] != "a-lead" {
+		t.Fatalf("columns %v", cs.ids)
+	}
+	if parent, _, ok := parseSubColumn(cs.ids[1]); !ok || parent != "a-lead" {
+		t.Fatalf("the second column is not the sub-agent's record: %v", cs.ids)
+	}
+	for _, s := range []string{"Opened by Coordinator · read-only", "Run git diff main -- internal/auth", "Latest message"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in the record: %q", s, tt.Texts())
+		}
+	}
+	n := 0
+	for _, x := range tt.AccessAll() {
+		if x.Name == "Send a message" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d composers, want the parent's alone", n)
+	}
+	// Ids round-trip, odd characters and all.
+	if p, it, ok := parseSubColumn(subColumnID("a~b/c", "x y")); !ok || p != "a~b/c" || it != "x y" {
+		t.Errorf("round trip: %q %q %v", p, it, ok)
+	}
+	if _, _, ok := parseSubColumn("a-lead"); ok {
+		t.Error("a conversation's id read as a sub-agent's")
+	}
+}

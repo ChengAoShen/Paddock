@@ -133,8 +133,9 @@ func advisorNoteText(n *client.Note) string {
 
 // advisorNote is an advisor's note: a line (in the warning's color when it
 // held or objected) that opens to its review, or to the question and its
-// answer.
-func advisorNote(c *ui.Context, st *state, it *client.Item) {
+// answer; the card asks it again (the ⋯ has no "Ask the advisor…":
+// docs/PLAN-整修.md 3.1).
+func advisorNote(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *client.Item) {
 	k := nui.Tok(c)
 	n := it.Note
 	col := k.OrangeFG
@@ -159,6 +160,13 @@ func advisorNote(c *ui.Context, st *state, it *client.Item) {
 			}
 			if d := strings.TrimSpace(n.Detail); d != "" {
 				markdown.View(c, d, &st.md)
+			}
+			if det := loadDetail(p, st.id).Value; det != nil && canAskAdvisor(p, det, w) {
+				ui.Row(c).Children(func() {
+					if nui.Btn(c, nui.T("Ask the advisor…"), "bubble", nui.BtnDefault, nui.BtnXs).Clicked() {
+						openAskAdvisor(st)
+					}
+				})
 			}
 		})
 	})

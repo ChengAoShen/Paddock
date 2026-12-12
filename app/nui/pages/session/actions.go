@@ -151,7 +151,7 @@ func msgBar(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, it *
 				if btn("undo", nui.T("Rewind to here"), !idle).Clicked() && idle {
 					rewindTo(p, st, d, it, false)
 				}
-			} else if splittable(it) && btn("arrow_split", nui.T("Split out"), false).Clicked() {
+			} else if splittable(it) && btn("arrow_split", nui.T("Split into lines"), false).Clicked() {
 				openSplit(st, client.SplitSelection{Items: []string{it.ID}}, "")
 			}
 			if btn("fork", nui.T("Fork from here"), it.Time.IsZero()).Clicked() && !it.Time.IsZero() {

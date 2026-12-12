@@ -157,14 +157,7 @@ func notice(c *ui.Context, fg, bg ui.Color, icon, text string) ui.Element {
 func originCard(c *ui.Context, it *client.Item) {
 	k := nui.Tok(c)
 	n := it.Note
-	originNames := map[string]string{
-		"advisor": "Advisor", "review": "Review", "team": "Teammate", "task": "Background task",
-		"approval": "Approval", "allowance": "Quota", "goal": "Goal", "secretary": "General Bot",
-	}
-	src := nui.T("Paddock")
-	if name, ok := originNames[strings.TrimPrefix(n.Kind, "prompt_")]; ok {
-		src = nui.T(name)
-	}
+	src := nui.T(client.PromptSource(strings.TrimPrefix(n.Kind, "prompt_")))
 	first, _, more := strings.Cut(strings.TrimSpace(n.Detail), "\n")
 	box := ui.Column(c).Gap(4).Padding(6, 12).Radius(nui.RTile).Background(k.Well).FillWidth()
 	open := ui.Local(box, "open", func() bool { return false })

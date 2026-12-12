@@ -213,6 +213,11 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 	}
 	defer addagent.View(c, p, w)
+	if _, _, ok := parseSubColumn(id); ok {
+		// A sub-agent's record left alone when its parent's column closed.
+		nui.Panel(c).Grow(1).Children(func() { subRecord(c, p, id, w) })
+		return
+	}
 	d := loadDetail(p, id)
 	if !d.Ready {
 		frame(c, p, func() { nui.Loading(c) })

@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"testing"
 
@@ -32,17 +31,8 @@ func leadAndWorker(t *testing.T, m *client.Mock) (lead, worker client.Agent) {
 	return
 }
 
-func autoMergeLine(menu []string) string {
-	for _, s := range menu {
-		if strings.HasPrefix(s, "Auto-merge") {
-			return s
-		}
-	}
-	return ""
-}
-
-// A team lead's ⋯ has the team's auto-merge, following the Hub until set;
-// a member's has none; choosing On reaches the Hub and shows in the line.
+// A team lead's ⋯ › More has the team's auto-merge (follow the Hub, on,
+// off); a member's has none; choosing On reaches the Hub.
 func TestAutoMergeInLeadMenu(t *testing.T) {
 	a, m := newApp(t, "/session/x", false)
 	lead, worker := leadAndWorker(t, m)
@@ -54,37 +44,27 @@ func TestAutoMergeInLeadMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if l := autoMergeLine(tt.Menu()); l != "" {
-		t.Errorf("%q in a member's menu", l)
+	if err := tt.ChooseMenuItem("More", "Follow the Hub's setting"); err == nil || !strings.Contains(err.Error(), "has no item") {
+		t.Errorf("a member's More has the team's auto-merge: %v", err)
 	}
 
 	a.Go("/session/" + lead.ID)
 	tt = ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
+	if d := detail(t, m, lead.ID); d.Task.AutoMerge != nil {
+		t.Fatalf("the sample team sets auto-merge: %v", *d.Task.AutoMerge)
+	}
 	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if l := autoMergeLine(tt.Menu()); l != "Auto-merge: follow the Hub" {
-		t.Fatalf("lead's menu: %q", tt.Menu())
-	}
-
-	on := true
-	if err := m.SetTeamAutoMerge(context.Background(), lead.TaskID, &on); err != nil {
+	if err := tt.ChooseMenuItem("More", "On"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
-	tt.Frame()
-	if len(tt.Menu()) == 0 { // the menu closed with the change: open it again
-		if err := tt.Click("More"); err != nil {
-			t.Fatal(err)
-		}
+	for range 3 {
 		tt.Frame()
 	}
-	if l := autoMergeLine(tt.Menu()); l != "Auto-merge: on for this team" {
-		t.Errorf("after On: %q", tt.Menu())
-	}
-	if slices.Contains(tt.Menu(), "Auto-merge: follow the Hub") {
-		t.Error("still following the Hub")
+	if d := detail(t, m, lead.ID); d.Task.AutoMerge == nil || !*d.Task.AutoMerge {
+		t.Errorf("On did not reach the Hub: %v", d.Task.AutoMerge)
 	}
 }

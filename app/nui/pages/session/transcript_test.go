@@ -67,7 +67,7 @@ const (
 
 func TestMessageActionsOnHover(t *testing.T) {
 	a, m := newAppOn(t, idle, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := ui.NewTester(a.View, 1440, 1000)
 	tt.Frame()
 	if tt.HasText("Edit & resend") {
 		t.Fatal("actions shown with the pointer elsewhere")
@@ -128,14 +128,14 @@ func rightClickBeside(tt *ui.Tester, text string, side float32) error {
 
 func TestMessageMenuByKind(t *testing.T) {
 	a, _ := newAppOn(t, idle, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := ui.NewTester(a.View, 1440, 1000)
 	tt.Frame()
 	if err := rightClickBeside(tt, userMsg, -1); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	menu := strings.Join(tt.Menu(), "|")
-	for _, s := range []string{"Copy", "Edit & resend", "Rewind to here", "Fork from here", "Split out"} {
+	for _, s := range []string{"Copy", "Edit & resend", "Rewind to here", "Fork from here", "Split into lines"} {
 		if !strings.Contains(menu, s) {
 			t.Errorf("user message menu has no %q: %q", s, menu)
 		}
@@ -173,7 +173,7 @@ func TestMessageMenuByKind(t *testing.T) {
 
 func TestRewindToHere(t *testing.T) {
 	a, m := newAppOn(t, idle, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := ui.NewTester(a.View, 1440, 1000)
 	tt.Frame()
 	if err := rightClickBeside(tt, userMsg, -1); err != nil {
 		t.Fatal(err)
@@ -221,7 +221,7 @@ func TestMessageMenuOnPhone(t *testing.T) {
 
 func TestMessageTimeNeedsHover(t *testing.T) {
 	a, m := newAppOn(t, idle, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := ui.NewTester(a.View, 1440, 1000)
 	tt.Frame()
 	reply := detail(t, m, "a-backend").Items[4]
 	if tt.HasText(nui.AgoText(reply.Time)) {
@@ -255,7 +255,7 @@ func withTool(tc *client.ToolCall) func(m *client.Mock) client.Source {
 func TestShowAllDiffLines(t *testing.T) {
 	tc := &client.ToolCall{ID: "big", Title: "Edit big.txt", Kind: "edit", Status: "completed", Locations: []string{"big.txt"}, Diff: longDiff(120)}
 	a, _ := newAppOn(t, withTool(tc), "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 1800) // Copy is under the diff, and the strips over the composer take room
+	tt := ui.NewTester(a.View, 1440, 2000) // Copy is under the diff, and the strips over the composer take room
 	tt.Frame()
 	// The duration of the call is on its card.
 	if !tt.HasText("5s") {
@@ -293,7 +293,7 @@ func TestShowAllDiffLines(t *testing.T) {
 func TestHugeDiffOpensInChanges(t *testing.T) {
 	tc := &client.ToolCall{ID: "big", Title: "Edit big.txt", Kind: "edit", Status: "completed", Locations: []string{"big.txt"}, Diff: longDiff(diffCap + 500)}
 	a, _ := newAppOn(t, withTool(tc), "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := ui.NewTester(a.View, 1440, 1000)
 	tt.Frame()
 	if err := tt.Click("Edit big.txt"); err != nil {
 		t.Fatal(err)
@@ -323,7 +323,7 @@ func TestHugeDiffOpensInChanges(t *testing.T) {
 
 func TestToolOutputCopy(t *testing.T) {
 	a, _ := newAppOn(t, idle, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := ui.NewTester(a.View, 1440, 1000)
 	tt.Frame()
 	if err := tt.Click("Run go test ./internal/auth/..."); err != nil {
 		t.Fatal(err)
@@ -343,7 +343,7 @@ func TestToolOutputCopy(t *testing.T) {
 
 func TestToolPathOpensItsDiffInChanges(t *testing.T) {
 	a, _ := newAppOn(t, idle, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := ui.NewTester(a.View, 1440, 1000)
 	tt.Frame()
 	if err := tt.Click("Edit internal/auth/handlers.go"); err != nil {
 		t.Fatal(err)
@@ -364,7 +364,7 @@ func TestToolPathOpensItsDiffInChanges(t *testing.T) {
 
 func TestChangedFileShowsItsDiff(t *testing.T) {
 	a, _ := newAppOn(t, idle, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := ui.NewTester(a.View, 1440, 1000)
 	tt.Frame()
 	if err := tt.Click("Changes · 3"); err != nil {
 		t.Fatal(err)
@@ -429,7 +429,7 @@ func TestPatchOf(t *testing.T) {
 func TestThoughtAndPlanAreMarkdown(t *testing.T) {
 	plan := &client.ToolCall{ID: "plan", Title: "Ready to code?", Kind: "switch_mode", Status: "completed", Output: "## The plan\n\n- first **bold** step\n- second step"}
 	a, _ := newAppOn(t, withTool(plan), "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := ui.NewTester(a.View, 1440, 1000)
 	tt.Frame()
 	if err := tt.Click("Ready to code?"); err != nil {
 		t.Fatal(err)
@@ -447,7 +447,7 @@ func TestThoughtAndPlanAreMarkdown(t *testing.T) {
 			}
 		}}
 	}, "/session/a-backend", false)
-	tt = ui.NewTester(a.View, 1440, 900)
+	tt = ui.NewTester(a.View, 1440, 1000)
 	tt.Frame()
 	if err := tt.Click("Thinking · 9s"); err != nil {
 		t.Fatal(err)
@@ -506,7 +506,7 @@ func openFindBar(t *testing.T, tt *ui.Tester) {
 
 func TestFindInConversation(t *testing.T) {
 	a, m := newAppOn(t, idle, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := ui.NewTester(a.View, 1440, 1000)
 	tt.Frame()
 	openFindBar(t, tt)
 	// What the folded tool card holds is searched too: the match counts,
@@ -566,7 +566,7 @@ func TestFindInConversation(t *testing.T) {
 
 func TestFindReadsOlderItems(t *testing.T) {
 	a, _ := newAppOn(t, func(m *client.Mock) client.Source { return &windowed{Mock: m} }, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := ui.NewTester(a.View, 1440, 1000)
 	tt.Frame()
 	if tt.HasText("zebra") {
 		t.Fatal("the old item is in the window")
@@ -589,7 +589,7 @@ func TestFindReadsOlderItems(t *testing.T) {
 
 func TestEscapeStopsTheTurn(t *testing.T) {
 	a, m := newAppOn(t, func(m *client.Mock) client.Source { return m }, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := ui.NewTester(a.View, 1440, 1000)
 	tt.Frame()
 	status := func() client.Status {
 		d := detail(t, m, "a-backend")
@@ -653,7 +653,7 @@ func d0(t *testing.T, m *client.Mock) *client.SessionDetail { return detail(t, m
 
 func TestStopBesideSendWhileTyping(t *testing.T) {
 	a, m := newAppOn(t, func(m *client.Mock) client.Source { return m }, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := ui.NewTester(a.View, 1440, 1000)
 	tt.Frame()
 	if err := tt.Click("Send a message"); err != nil {
 		t.Fatal(err)

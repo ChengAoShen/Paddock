@@ -51,7 +51,7 @@ func TestSessionShowsTheConversation(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	for _, s := range []string{"Plan 2/6 · Review WebAuthn handlers", "Split",
+	for _, s := range []string{"Plan 2/6 · Review WebAuthn handlers",
 		"Changes · 5", "Working for ", "Search \"challenge\" in internal/auth", "Sub-agent · Test runner"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
@@ -485,8 +485,12 @@ func TestSplitPanel(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	if err := tt.Click("Split"); err != nil {
+	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem("More", "Split into lines…"); err != nil {
+		t.Fatalf("%v; menu %q", err, tt.Menu())
 	}
 	tt.Frame()
 	tt.Frame()
@@ -537,7 +541,12 @@ func TestShots(t *testing.T) {
 		}},
 		{"session-changes-light", "/session/a-lead", false, false, 1440, 900, func(a *nui.App, tt *ui.Tester) { _ = tt.Click("Changes · 5") }},
 		{"session-narrow-light", "/session/a-lead", false, false, 1100, 800, nil},
-		{"session-split-light", "/session/a-lead", false, false, 1440, 900, func(a *nui.App, tt *ui.Tester) { _ = tt.Click("Split"); tt.Frame() }},
+		{"session-split-light", "/session/a-lead", false, false, 1440, 900, func(a *nui.App, tt *ui.Tester) {
+			_ = tt.Click("More")
+			tt.Frame()
+			_ = tt.ChooseMenuItem("More", "Split into lines…")
+			tt.Frame()
+		}},
 		{"session-composer-light", "/session/a-backend", false, false, 1440, 900, func(a *nui.App, tt *ui.Tester) {
 			_ = tt.Click("Send a message")
 			tt.Type("/")

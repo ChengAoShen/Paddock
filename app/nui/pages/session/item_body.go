@@ -34,7 +34,7 @@ func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 					if msg {
 						m.Separator()
 					}
-					if m.Item(nui.T("Split out")).Chosen() {
+					if m.Item(nui.T("Split into lines")).Chosen() {
 						openSplit(st, client.SplitSelection{Items: []string{cur.ID}}, "")
 					}
 					if m.Item(nui.T("Split from here…")).Chosen() {
@@ -305,7 +305,7 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 			Border(1, k.Red.Alpha(.4)).Tooltip(raw)
 	default:
 		if it.Note != nil && advisorNoteKind(it.Note) {
-			advisorNote(c, st, it) // advisor.go
+			advisorNote(c, p, st, w, it) // advisor.go
 			return
 		}
 		if it.Note != nil && strings.HasPrefix(it.Note.Kind, "prompt_") {

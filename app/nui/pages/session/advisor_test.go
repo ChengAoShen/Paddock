@@ -89,12 +89,13 @@ func TestAskTheAdvisor(t *testing.T) {
 	m.SetTurnTime(5 * time.Millisecond)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	if err := tt.Click("More"); err != nil {
+	// Asked from the advisor's card, not the ⋯ (docs/PLAN-整修.md 3.1).
+	if err := tt.Click("The advisor asked for changes"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Ask the advisor…"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
+	if err := tt.Click("Ask the advisor…"); err != nil {
+		t.Fatalf("no ask on the advisor's card: %v in %q", err, tt.Texts())
 	}
 	tt.Frame()
 	tt.Type("Is the mutex needed?")
@@ -104,6 +105,7 @@ func TestAskTheAdvisor(t *testing.T) {
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
+		stateOf(a, "a-retry").list.ScrollToEnd() // the open card pushed the end out of view
 		tt.Frame()
 		if tt.HasText("The advisor answered") {
 			break
@@ -141,13 +143,14 @@ func TestAskTheAdvisor(t *testing.T) {
 		t.Fatal(err)
 	}
 	bt.Frame()
-	// With an advisor now, the ⋯ asks it and adds no second one.
+	// With an advisor now, the ⋯ adds no second one (it is asked from its
+	// card, not the ⋯: docs/PLAN-整修.md 3.1).
 	for range 3 {
 		bt.Frame()
 	}
 	_ = bt.Click("More")
 	bt.Frame()
-	if slices.Contains(bt.Menu(), "Add an advisor…") || !slices.Contains(bt.Menu(), "Ask the advisor…") {
+	if slices.Contains(bt.Menu(), "Add an advisor…") || slices.Contains(bt.Menu(), "Ask the advisor…") {
 		t.Errorf("after adding, the menu %q", bt.Menu())
 	}
 }

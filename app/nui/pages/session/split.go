@@ -139,7 +139,7 @@ func splitFold(c *ui.Context, p *nui.Page, o client.SplitOut) {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			ui.Row(c).Gap(8).MinWidth(0).Children(func() {
 				ui.Text(c, o.Name).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(0)
-				sub := nui.T("Split out")
+				sub := nui.T("Split into lines")
 				if o.Device != "" {
 					sub += " · " + o.Device
 				}
