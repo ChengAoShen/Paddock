@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"paddock/internal/config"
 	"paddock/internal/providers"
@@ -35,6 +36,9 @@ func (g *Gateway) globalFailover() string {
 // SettingsPath is the gateway.json PUT /paddock/settings writes; empty
 // keeps changes in memory only.
 var SettingsPath = config.Path
+
+// settingsFileMu serializes gateway.json read-modify-write operations.
+var settingsFileMu sync.Mutex
 
 // putSettings changes settings at run time, written into gateway.json with
 // the rest of the file kept as is:
@@ -76,8 +80,10 @@ func (g *Gateway) putSettings(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "failover is on, quota or off", http.StatusBadRequest)
 		return
 	}
+	settingsFileMu.Lock()
+	defer settingsFileMu.Unlock()
 	if p := SettingsPath(); p != "" {
-		if err := setJSONKey(p, "failover", req.Failover); err != nil {
+		if err := setJSONKeyLocked(p, "failover", req.Failover); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -98,6 +104,8 @@ func (g *Gateway) putStrategy(w http.ResponseWriter, id, s string) {
 		http.Error(w, "no provider "+id, http.StatusNotFound)
 		return
 	}
+	settingsFileMu.Lock()
+	defer settingsFileMu.Unlock()
 	g.smu.Lock()
 	all := map[string]string{}
 	for k, v := range g.cfg.Strategies {
@@ -113,7 +121,7 @@ func (g *Gateway) putStrategy(w http.ResponseWriter, id, s string) {
 	g.cfg.Strategies = all
 	g.smu.Unlock()
 	if p := SettingsPath(); p != "" {
-		if err := setJSONKey(p, "strategies", all); err != nil {
+		if err := setJSONKeyLocked(p, "strategies", all); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -222,6 +230,10 @@ func (g *Gateway) putTiers(w http.ResponseWriter, id string, t *config.Tiers) {
 		}
 		return groups
 	}
+	g.gmu.Lock()
+	defer g.gmu.Unlock()
+	settingsFileMu.Lock()
+	defer settingsFileMu.Unlock()
 	if p := SettingsPath(); p != "" {
 		var file struct {
 			Groups []config.Group `json:"groups"`
@@ -232,12 +244,11 @@ func (g *Gateway) putTiers(w http.ResponseWriter, id string, t *config.Tiers) {
 				return
 			}
 		}
-		if err := setJSONKey(p, "groups", set(file.Groups)); err != nil {
+		if err := setJSONKeyLocked(p, "groups", set(file.Groups)); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 	}
-	g.gmu.Lock()
 	cur := make([]config.Group, 0, len(g.groups))
 	for _, gr := range g.groups {
 		cur = append(cur, gr)
@@ -246,7 +257,6 @@ func (g *Gateway) putTiers(w http.ResponseWriter, id string, t *config.Tiers) {
 	for _, gr := range set(cur) {
 		g.groups[gr.ID] = gr
 	}
-	g.gmu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"group": id, "tiers": t})
 }
@@ -254,6 +264,13 @@ func (g *Gateway) putTiers(w http.ResponseWriter, id string, t *config.Tiers) {
 // setJSONKey sets one top-level key of a JSON object file (made when
 // missing), keeping every other key.
 func setJSONKey(path, key string, v any) error {
+	settingsFileMu.Lock()
+	defer settingsFileMu.Unlock()
+	return setJSONKeyLocked(path, key, v)
+}
+
+// setJSONKeyLocked requires settingsFileMu.
+func setJSONKeyLocked(path, key string, v any) error {
 	m := map[string]json.RawMessage{}
 	if b, err := os.ReadFile(path); err == nil && len(b) > 0 {
 		if err := json.Unmarshal(b, &m); err != nil {

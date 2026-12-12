@@ -235,3 +235,44 @@ func TestHandoffMode(t *testing.T) {
 		t.Errorf("no Paddock mode: %q, want custom", got)
 	}
 }
+
+func TestConcurrentHandoffCreatesOneSuccessor(t *testing.T) {
+	e := newEnv(t)
+	var ts TeamStatus
+	e.post(t, "/v1/teams", CreateTeamRequest{Dir: t.TempDir(), Template: TemplateSingle, Lead: MemberSpec{Agent: "fake"}}, &ts)
+	e.idle(t, ts.Lead, 0)
+	start := make(chan struct{})
+	results := make(chan error, 12)
+	for range cap(results) {
+		go func() {
+			<-start
+			_, err := e.h.Handoff(context.Background(), ts.Lead, HandoffRequest{Agent: "fake2", How: "fresh"})
+			results <- err
+		}()
+	}
+	close(start)
+	var successes int
+	for range cap(results) {
+		if err := <-results; err == nil {
+			successes++
+		} else if !strings.Contains(err.Error(), "handed off") {
+			t.Errorf("unexpected handoff error: %v", err)
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("%d successful handoffs, want one", successes)
+	}
+	members, err := e.h.db.TeamSessions(ts.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var successors int
+	for _, member := range members {
+		if member.Origin == "handoff" {
+			successors++
+		}
+	}
+	if successors != 1 {
+		t.Fatalf("%d successors, want one", successors)
+	}
+}

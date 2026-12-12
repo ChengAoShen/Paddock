@@ -241,6 +241,12 @@ type HandoffRequest struct {
 // Handoff stops the session and continues its work in a new session of
 // another agent or model, in the same directory.
 func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResult, error) {
+	// One hand-off of a conversation at a time: a second one, started
+	// while the first runs, would make a second successor (F4).
+	if _, busy := handingOff.LoadOrStore(id, true); busy {
+		return OpResult{}, conflict(fmt.Errorf("%s is being handed off already", id))
+	}
+	defer handingOff.Delete(id)
 	src, meta, err := h.source(id)
 	if err != nil {
 		return OpResult{}, err
@@ -248,12 +254,6 @@ func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResul
 	if err := h.handedOff(src); err != nil {
 		return OpResult{}, err
 	}
-	// One hand-off of a conversation at a time: a second one, started
-	// while the first runs, would make a second successor (F4).
-	if _, busy := handingOff.LoadOrStore(id, true); busy {
-		return OpResult{}, conflict(fmt.Errorf("%s is being handed off already", label(src)))
-	}
-	defer handingOff.Delete(id)
 	agent := firstNonEmpty(r.Agent, meta.Agent)
 	how := firstNonEmpty(r.How, "full")
 	if how != "full" && how != "summary" && how != "history" && how != "fresh" {

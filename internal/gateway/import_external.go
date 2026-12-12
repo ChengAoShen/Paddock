@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"paddock/internal/config"
 	"paddock/internal/providers"
@@ -51,7 +50,6 @@ type externalScanner struct {
 }
 
 // Serialize external imports across the read, merge and provider publication.
-var externalImportMu sync.Mutex
 
 func scanExternal(home string, self ...string) *externalScanner {
 	s := &externalScanner{home: home, self: self, notes: []string{}, secrets: map[string]struct{}{}}
@@ -494,8 +492,8 @@ func (g *Gateway) scanExternalRequest(r *http.Request) *externalScanner {
 
 func (g *Gateway) scanExternalConfigs(w http.ResponseWriter, r *http.Request) {
 	s := g.scanExternalRequest(r)
-	externalImportMu.Lock()
-	defer externalImportMu.Unlock()
+	settingsFileMu.Lock()
+	defer settingsFileMu.Unlock()
 	_, _, existing, err := g.externalSettings(SettingsPath())
 	if err != nil {
 		http.Error(w, "Could not read gateway settings", http.StatusInternalServerError)
@@ -558,8 +556,8 @@ func (g *Gateway) applyExternalConfigs(w http.ResponseWriter, r *http.Request) {
 	for _, item := range s.items {
 		selected[item.preview.ID] = item.provider
 	}
-	externalImportMu.Lock()
-	defer externalImportMu.Unlock()
+	settingsFileMu.Lock()
+	defer settingsFileMu.Unlock()
 	path := SettingsPath()
 	doc, raw, existing, err := g.externalSettings(path)
 	if err != nil {

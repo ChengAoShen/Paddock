@@ -160,7 +160,7 @@ func (m *Manager) StartTerminal(ctx context.Context, id string, req TermRequest)
 		if err != nil {
 			return TermInfo{}, err
 		}
-		t, err := m.startTerm(TermInfo{Session: id, Name: req.Name, Kind: TermShell, Command: shell, Args: args, Dir: home, Cols: req.Cols, Rows: req.Rows}, netproxy.Apply(termEnv(nil, ""), m.opts.Gateway), nil)
+		t, _, err := m.startTerm(TermInfo{Session: id, Name: req.Name, Kind: TermShell, Command: shell, Args: args, Dir: home, Cols: req.Cols, Rows: req.Rows}, netproxy.Apply(termEnv(nil, ""), m.opts.Gateway), nil)
 		if err != nil {
 			return TermInfo{}, err
 		}
@@ -182,7 +182,7 @@ func (m *Manager) StartTerminal(ctx context.Context, id string, req TermRequest)
 		shell, args = defaultShell()
 	}
 	env := netproxy.Apply(termEnv(nil, id), m.opts.Gateway) // this machine's proxy setting
-	t, err := m.startTerm(TermInfo{Session: id, Name: req.Name, Kind: TermShell, Command: shell, Args: args, Dir: meta.Dir, Cols: req.Cols, Rows: req.Rows}, env, nil)
+	t, _, err := m.startTerm(TermInfo{Session: id, Name: req.Name, Kind: TermShell, Command: shell, Args: args, Dir: meta.Dir, Cols: req.Cols, Rows: req.Rows}, env, nil)
 	if err != nil {
 		return TermInfo{}, err
 	}
@@ -191,21 +191,28 @@ func (m *Manager) StartTerminal(ctx context.Context, id string, req TermRequest)
 
 // startTerm starts a program in a pseudo-terminal and registers it,
 // replacing a finished terminal of the same name.
-func (m *Manager) startTerm(info TermInfo, env []string, onExit func(*Term, bool)) (*Term, error) {
+func (m *Manager) startTerm(info TermInfo, env []string, onExit func(*Term, bool)) (*Term, bool, error) {
 	if fi, err := os.Stat(info.Dir); err != nil || !fi.IsDir() {
-		return nil, fmt.Errorf("%s is not a directory", info.Dir)
+		return nil, false, fmt.Errorf("%s is not a directory", info.Dir)
 	}
 	p, err := startPTY(ptySpec{Command: info.Command, Args: info.Args, Env: env, Dir: info.Dir, Cols: info.Cols, Rows: info.Rows})
 	if err != nil {
-		return nil, fmt.Errorf("start %s: %w", info.Command, err)
+		return nil, false, fmt.Errorf("start %s: %w", info.Command, err)
 	}
 	info.Started = time.Now().UTC()
-	t := newTerm(info, p, m.opts.Scrollback, onExit)
+	key := termKey(info.Session, info.Name)
 	m.mu.Lock()
-	m.terms[termKey(info.Session, info.Name)] = t
+	if existing := m.terms[key]; existing != nil && existing.Running() {
+		m.mu.Unlock()
+		// This process never owned the slot, so it has no exit callback.
+		newTerm(info, p, m.opts.Scrollback, nil).Kill()
+		return existing, false, nil
+	}
+	t := newTerm(info, p, m.opts.Scrollback, onExit)
+	m.terms[key] = t
 	m.mu.Unlock()
 	m.log.Info("terminal started", "session", info.Session, "name", info.Name, "command", info.Command, "pid", p.Pid())
-	return t, nil
+	return t, true, nil
 }
 
 // termEnv is the environment of a terminal's program: this process's,
@@ -428,7 +435,7 @@ func (m *Manager) enterTerminal(ctx context.Context, id string, cols, rows int) 
 	noProxy := proxyEnv(given, gateway)
 	extra = envList(given)
 	tenv := withoutVars(termEnv(extra, id), append(inheritedUnset(m.opts.Gateway, gateway, meta.Agent, given), noProxy...))
-	t, err := m.startTerm(info, tenv, func(t *Term, killed bool) {
+	t, started, err := m.startTerm(info, tenv, func(t *Term, killed bool) {
 		// Back where it was: an agent that was running over ACP restarts
 		// there when its interface exits on its own.
 		m.leftTerminal(id, wasLive && !killed)
@@ -438,6 +445,9 @@ func (m *Manager) enterTerminal(ctx context.Context, id string, cols, rows int) 
 			_, _ = m.Resume(context.Background(), id)
 		}
 		return nil, err
+	}
+	if !started {
+		return t, nil
 	}
 	saved, err := m.store.Load(id)
 	if err != nil {

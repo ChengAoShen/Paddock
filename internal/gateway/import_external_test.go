@@ -136,3 +136,75 @@ func TestExternalWritePathRejectsToolDirectoryAliases(t *testing.T) {
 		t.Fatal("rejected gateway settings path")
 	}
 }
+
+func TestConcurrentExternalImportProviderAndSettings(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".claude")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"env":{"ANTHROPIC_BASE_URL":"https://claude.example","ANTHROPIC_AUTH_TOKEN":"fake-import-key"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, "gateway.json")
+	oldPath := SettingsPath
+	SettingsPath = func() string { return path }
+	t.Cleanup(func() { SettingsPath = oldPath })
+	g, errs := New(&config.Config{Listen: "127.0.0.1:3535"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	handler := g.Handler()
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return rec
+	}
+	scan := request("GET", "/paddock/import/external/scan", "")
+	var candidates ExternalScanResult
+	if err := json.Unmarshal(scan.Body.Bytes(), &candidates); scan.Code != http.StatusOK || err != nil || len(candidates.Candidates) != 1 {
+		t.Fatalf("scan failed: %d %s", scan.Code, scan.Body)
+	}
+	apply, err := json.Marshal(map[string][]string{"ids": {candidates.Candidates[0].ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	results := make(chan *httptest.ResponseRecorder, 4)
+	for _, edit := range []struct{ method, path, body string }{
+		{"POST", "/paddock/import/external/apply", string(apply)},
+		{"POST", "/paddock/providers", `{"preset":"deepseek","plan":"api","key":"fake-added-key","id":"added"}`},
+		{"PUT", "/paddock/settings", `{"failover":"off"}`},
+		{"PUT", "/paddock/settings", `{"group":"auto","tiers":{"light":"added/model"}}`},
+	} {
+		go func() {
+			<-start
+			results <- request(edit.method, edit.path, edit.body)
+		}()
+	}
+	close(start)
+	for range cap(results) {
+		if rec := <-results; rec.Code != http.StatusOK {
+			t.Errorf("edit failed: %d %s", rec.Code, rec.Body)
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved config.Config
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]bool{}
+	for _, provider := range saved.Providers {
+		for _, key := range provider.Keys {
+			keys[key] = true
+		}
+	}
+	if !keys["fake-import-key"] || !keys["fake-added-key"] || saved.Failover != "off" ||
+		len(saved.Groups) != 1 || saved.Groups[0].Tiers.Ref("light") != "added/model" {
+		t.Errorf("concurrent edits lost from gateway.json: %s", data)
+	}
+}

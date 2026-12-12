@@ -379,3 +379,47 @@ func TestTermScrollbackTrim(t *testing.T) {
 		t.Fatalf("replay starts mid-line: %q", replay)
 	}
 }
+
+func TestConcurrentSameNameTerminal(t *testing.T) {
+	m, _ := termManager(t)
+	info := TermInfo{Session: MachineTerm, Name: "duplicate", Kind: TermShell,
+		Command: m.opts.Shell, Args: m.opts.ShellArgs, Dir: t.TempDir(), Cols: 80, Rows: 24}
+	type result struct {
+		term    *Term
+		started bool
+		err     error
+	}
+	start := make(chan struct{})
+	results := make(chan result, 2)
+	duplicateExited := make(chan struct{}, 2)
+	for range 2 {
+		go func() {
+			<-start
+			term, started, err := m.startTerm(info, termEnv(nil, ""), func(_ *Term, _ bool) {
+				duplicateExited <- struct{}{}
+			})
+			results <- result{term, started, err}
+		}()
+	}
+	close(start)
+	a, b := <-results, <-results
+	for _, r := range []result{a, b} {
+		if r.term != nil {
+			t.Cleanup(r.term.Kill)
+		}
+		if r.err != nil {
+			t.Error(r.err)
+		}
+	}
+	if a.err != nil || b.err != nil {
+		t.FailNow()
+	}
+	if a.term != b.term || a.started == b.started || m.term(info.Session, info.Name) != a.term || !a.term.Running() {
+		t.Fatalf("same-name starts did not share a running terminal: %+v %+v", a, b)
+	}
+	select {
+	case <-duplicateExited:
+		t.Fatal("an unregistered terminal ran its exit callback")
+	default:
+	}
+}

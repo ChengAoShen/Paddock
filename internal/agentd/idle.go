@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -96,14 +97,32 @@ func (m *Manager) stopBy(ctx context.Context, id string, req StopRequest) error 
 // stopFor claims the session under the same lock that starts turns.
 func (s *Session) stopFor(reason string, force bool) error {
 	s.mu.Lock()
-	if s.stopped || s.memberStop != nil || final(s.meta.Status) ||
-		(!force && (s.meta.Status != StatusIdle || s.running || s.compacting || len(s.queue) > 0)) {
+	termsLocked := false
+	idle := s.meta.Status == StatusIdle && !s.running && !s.compacting && len(s.queue) == 0 && !s.tasksRunningLocked()
+	if !force && idle {
+		// Hold terminal registration steady until the idle stop is claimed.
+		s.m.mu.Lock()
+		for key, term := range s.m.terms {
+			if strings.HasPrefix(key, s.meta.ID+"/") && term.Running() {
+				idle = false
+				break
+			}
+		}
+		termsLocked = true
+	}
+	if s.stopped || s.memberStop != nil || final(s.meta.Status) || (!force && !idle) {
+		if termsLocked {
+			s.m.mu.Unlock()
+		}
 		s.mu.Unlock()
 		return errors.New("the session is not idle (use force to stop a running member)")
 	}
 	s.meta.StopReason = reason
 	done := make(chan struct{})
 	s.memberStop = done
+	if termsLocked {
+		s.m.mu.Unlock()
+	}
 	s.mu.Unlock()
 	s.stop()
 	close(done)

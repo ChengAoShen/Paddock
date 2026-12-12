@@ -96,14 +96,17 @@ type Hub struct {
 	closed bool
 	done   chan struct{}
 
-	mu       sync.Mutex
-	state    map[string]*ingestState
-	prefix   map[string][]string        // session -> context for its next prompt
-	waiters  map[string][]chan struct{} // recipient -> wait_for_message calls
-	teamSubs map[string]map[chan store.TeamEvent]struct{}
-	caps     map[string]bool // session -> agent can session/load
-	url      string
-	ln       net.Listener
+	mu          sync.Mutex
+	state       map[string]*ingestState
+	prefix      map[string][]string        // session -> context for its next prompt
+	waiters     map[string][]chan struct{} // recipient -> wait_for_message calls
+	teamSubs    map[string]map[chan store.TeamEvent]struct{}
+	teamStreams sync.WaitGroup
+	closeOnce   sync.Once
+	closeErr    error
+	caps        map[string]bool // session -> agent can session/load
+	url         string
+	ln          net.Listener
 
 	// machinesFn lists the machines agents run on (SetMachines).
 	machinesFn func() []Machine
@@ -266,12 +269,28 @@ func (h *Hub) Store() *store.Store { return h.db }
 
 // Close stops the importer and closes the store. Close the Manager first.
 func (h *Hub) Close() error {
+	h.closeOnce.Do(func() {
+		h.closeErr = h.close()
+	})
+	return h.closeErr
+}
+
+func (h *Hub) close() error {
+	h.mu.Lock()
+	for _, subs := range h.teamSubs {
+		for live := range subs {
+			close(live)
+		}
+	}
+	h.teamSubs = nil
+	h.mu.Unlock()
 	h.qmu.Lock()
 	h.closed = true
 	h.qcond.Broadcast()
 	h.qmu.Unlock()
 	<-h.done
 	h.cancel()
+	h.teamStreams.Wait()
 	h.bg.Wait()
 	<-h.sec.stopped
 	<-h.reaped
@@ -471,39 +490,50 @@ func (h *Hub) teamEvent(team, kind string, data any) {
 }
 
 // TeamEvents streams a team's events after since, then live ones, until
-// ctx ends.
+// ctx ends or the Hub shuts down.
 func (h *Hub) TeamEvents(ctx context.Context, team string, since int64) (<-chan store.TeamEvent, error) {
+	h.mu.Lock()
+	if h.teamSubs == nil {
+		h.mu.Unlock()
+		return nil, fmt.Errorf("hub is closed")
+	}
 	if _, err := h.db.Team(team); err != nil {
+		h.mu.Unlock()
 		return nil, fmt.Errorf("no team %s", team)
 	}
 	live := make(chan store.TeamEvent, 512)
-	h.mu.Lock()
 	if h.teamSubs[team] == nil {
 		h.teamSubs[team] = map[chan store.TeamEvent]struct{}{}
 	}
 	h.teamSubs[team][live] = struct{}{}
+	h.teamStreams.Add(1)
 	h.mu.Unlock()
+	unsubscribe := func() {
+		h.mu.Lock()
+		if _, ok := h.teamSubs[team][live]; ok {
+			delete(h.teamSubs[team], live)
+			close(live)
+		}
+		h.mu.Unlock()
+		h.teamStreams.Done()
+	}
 	past, err := h.db.TeamEvents(team, since)
 	if err != nil {
+		unsubscribe()
 		return nil, err
 	}
 	out := make(chan store.TeamEvent)
 	go func() {
+		defer unsubscribe()
 		defer close(out)
-		defer func() {
-			h.mu.Lock()
-			if _, ok := h.teamSubs[team][live]; ok {
-				delete(h.teamSubs[team], live)
-				close(live)
-			}
-			h.mu.Unlock()
-		}()
 		last := since
 		for _, e := range past {
 			select {
 			case out <- e:
 				last = e.Seq
 			case <-ctx.Done():
+				return
+			case <-h.ctx.Done():
 				return
 			}
 		}
@@ -521,8 +551,12 @@ func (h *Hub) TeamEvents(ctx context.Context, team string, since int64) (<-chan 
 					last = e.Seq
 				case <-ctx.Done():
 					return
+				case <-h.ctx.Done():
+					return
 				}
 			case <-ctx.Done():
+				return
+			case <-h.ctx.Done():
 				return
 			}
 		}

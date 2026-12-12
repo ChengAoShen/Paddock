@@ -64,6 +64,8 @@ func (g *Gateway) addProvider(w http.ResponseWriter, r *http.Request) {
 			id += "-" + req.Plan
 		}
 	}
+	settingsFileMu.Lock()
+	defer settingsFileMu.Unlock()
 	base := id
 	for n := 2; g.provider(id) != nil; n++ {
 		id = fmt.Sprintf("%s-%d", base, n)
@@ -88,7 +90,7 @@ func (g *Gateway) addProvider(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		raw, _ := json.Marshal(pc)
-		if err := setJSONKey(path, "providers", append(file.Providers, raw)); err != nil {
+		if err := setJSONKeyLocked(path, "providers", append(file.Providers, raw)); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -110,7 +112,7 @@ func (g *Gateway) isKeyed(id string) bool {
 }
 
 // editProviders rewrites gateway.json's "providers", fn changing the one
-// with id (nil drops it); it reports whether that one was there.
+// with id; it reports whether that one was there. The caller holds settingsFileMu.
 func editProviders(id string, fn func(*config.Provider) bool) (bool, error) {
 	path := SettingsPath()
 	if path == "" {
@@ -147,7 +149,7 @@ func editProviders(id string, fn func(*config.Provider) bool) (bool, error) {
 	if out == nil {
 		out = []json.RawMessage{}
 	}
-	return true, setJSONKey(path, "providers", out)
+	return true, setJSONKeyLocked(path, "providers", out)
 }
 
 // setProviderKey replaces a keyed provider's key (PUT /paddock/providers/{id}).
@@ -160,6 +162,8 @@ func (g *Gateway) setProviderKey(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "an API key is needed", http.StatusBadRequest)
 		return
 	}
+	settingsFileMu.Lock()
+	defer settingsFileMu.Unlock()
 	if !g.isKeyed(id) {
 		http.Error(w, "no provider "+id+" Paddock can edit", http.StatusNotFound)
 		return
@@ -201,6 +205,8 @@ func (g *Gateway) setProviderKey(w http.ResponseWriter, r *http.Request) {
 // removeProvider drops a keyed provider (DELETE /paddock/providers/{id}).
 func (g *Gateway) removeProvider(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	settingsFileMu.Lock()
+	defer settingsFileMu.Unlock()
 	if !g.isKeyed(id) {
 		http.Error(w, "no provider "+id+" Paddock can remove", http.StatusNotFound)
 		return
