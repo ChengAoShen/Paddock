@@ -47,7 +47,7 @@ func (h *Hub) importAll() {
 		h.hold.Lock()
 		for _, e := range evs {
 			if e.Seq > since {
-				h.ingest(e)
+				h.ingestEvent(e, true)
 			}
 		}
 		h.flushTurn(meta.ID, "", evs[len(evs)-1].Seq)
@@ -153,6 +153,10 @@ func fromMeta(x *store.Session, meta agentd.Meta) {
 
 // ingest folds one agentd event into the store.
 func (h *Hub) ingest(e agentd.Event) {
+	h.ingestEvent(e, false)
+}
+
+func (h *Hub) ingestEvent(e agentd.Event, replay bool) {
 	row := h.ensureRow(e.Session)
 	st := h.stateOf(e.Session, row)
 	switch e.Kind {
@@ -263,6 +267,9 @@ func (h *Hub) ingest(e agentd.Event) {
 			h.splits.lineLive(e.Session, s.Status)
 			switch s.Status {
 			case agentd.StatusIdle:
+				if replay {
+					break
+				}
 				tasks, err := h.m.Tasks(context.Background(), row.ID)
 				if err == nil {
 					h.backgroundGone(row, tasks)
@@ -633,7 +640,10 @@ func (h *Hub) backgroundSubagent(row store.Session, t *acp.AsyncTask) {
 func (h *Hub) backgroundGone(row store.Session, tasks []agentd.BackgroundTask) {
 	live := make(map[string]bool)
 	for _, task := range tasks {
-		if task.ToolCall != "" && (task.Status == agentd.TaskRunning || task.Status == agentd.TaskPaused) {
+		if task.Status == agentd.TaskRunning || task.Status == agentd.TaskPaused {
+			if task.ToolCall == "" {
+				return // cannot tell which child this task belongs to
+			}
 			live[task.ToolCall] = true
 		}
 	}

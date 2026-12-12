@@ -243,7 +243,10 @@ func (c *conversation) taskSub(t time.Time, toolCall, state, summary string) boo
 func (c *conversation) settleSubagents(t time.Time) {
 	live := make(map[string]bool)
 	for _, task := range c.tasks {
-		if task.ToolCall != "" && task.Running() {
+		if task.Running() {
+			if task.ToolCall == "" {
+				return
+			}
 			live[task.ToolCall] = true
 		}
 	}
