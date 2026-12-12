@@ -82,7 +82,7 @@ func defaultGrid(s nui.Settings) nui.GridLayout {
 		Desktop: [][]nui.GridItem{
 			{{Kind: "bot", Size: nui.WidgetFull}},
 			append([]nui.GridItem{md("attention")}, middle...),
-			{md("quota"), md("routing"), md("planned")},
+			{md("quota"), md("planned")},
 		},
 		Phone: append(phone, md("quota")),
 	}
