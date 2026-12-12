@@ -58,3 +58,22 @@ func TestCompactModesStandAlone(t *testing.T) {
 		t.Errorf("compact modes changed the board's timeline state")
 	}
 }
+
+// The compact graph at an overview widget's size (a third of 1440, the
+// large height) draws its cards at a zoom that still names the agents,
+// from the top left when the whole board would not read.
+func TestCompactGraphReadable(t *testing.T) {
+	a, _, _ := boardAppAt(t, "en", "/settings", 1440)
+	w := a.Workspace()
+	p := &nui.Page{App: a, Router: a.Router}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Size(440, 420).Children(func() { CompactGraph(c, p, w, "") })
+	}, 440, 420)
+	for range 6 {
+		tt.Frame()
+	}
+	r, ok := tt.Find("Coordinator")
+	if !ok || r.H < 40 { // 23 high when the whole workspace was squeezed in
+		t.Fatalf("the cards are unreadable: %v %q", r, tt.Texts())
+	}
+}

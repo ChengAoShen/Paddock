@@ -41,7 +41,12 @@ func (g *gview) regionHead(gr *Group) {
 	h := fs * 2.15
 	v := s.v
 	stickTop := float32(72)
-	if g.p.Phone {
+	switch {
+	case s.compact:
+		// No toolbar over the compact graph: a head stuck at 72 floated
+		// over the cards.
+		stickTop = s.top(g.p.Phone)
+	case g.p.Phone:
 		stickTop = 12
 	}
 	top, left := (stickTop-v.ty)/v.k, (8-v.tx)/v.k
