@@ -111,7 +111,7 @@ func TestAutomaticRuleCard(t *testing.T) {
 	if a.Router.Path() != "/rules" {
 		t.Fatalf("at %s, not the Rules page", a.Router.Path())
 	}
-	for _, s := range []string{"New rule", "When it starts", "Where it works", "What it does", "Paddock", "Claude Code"} {
+	for _, s := range []string{"New rule", "Whenever", ", have", "What it does", "Paddock", "Claude Code"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in the editor: %q", s, tt.Texts())
 		}

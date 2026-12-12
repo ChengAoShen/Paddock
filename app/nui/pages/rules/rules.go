@@ -18,6 +18,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
 
@@ -289,7 +290,7 @@ func row(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r client.Au
 			})
 			if !small {
 				statusPill(c, r)
-				foldButton(c, st, r.ID, len(runs))
+				foldButton(c, st, r.ID, name, len(runs))
 				moreMenu(c, p, st, w, r)
 			}
 		})
@@ -297,7 +298,7 @@ func row(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r client.Au
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(0, 0, 0, 52).Children(func() {
 				statusPill(c, r)
 				ui.Spacer(c)
-				foldButton(c, st, r.ID, len(runs))
+				foldButton(c, st, r.ID, name, len(runs))
 				moreMenu(c, p, st, w, r)
 			})
 		}
@@ -335,7 +336,7 @@ func statusPill(c *ui.Context, r client.AutoRule) {
 }
 
 // foldButton unfolds a rule's recent runs (none: no button).
-func foldButton(c *ui.Context, st *state, id string, n int) {
+func foldButton(c *ui.Context, st *state, id, name string, n int) {
 	if n == 0 {
 		ui.Box(c).Width(28).Shrink(0)
 		return
@@ -344,7 +345,7 @@ func foldButton(c *ui.Context, st *state, id string, n int) {
 	if st.open[id] {
 		icon = "chevron.up"
 	}
-	if nui.IconBtn(c, icon, nui.T("Recent runs")+" ("+strconv.Itoa(n)+")", 12).Clicked() {
+	if nui.IconBtn(c, icon, nui.T("Recent runs")+" ("+strconv.Itoa(n)+")", 12).Label(nui.T("Recent runs") + ": " + name).Clicked() {
 		st.open[id] = !st.open[id]
 	}
 }
@@ -400,7 +401,7 @@ func otherRuns(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, runs 
 	ui.Column(c.Key(id)).Padding(10, 0).Gap(6).Children(func() {
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, nui.T("Other runs")).FontSize(nui.FSSm).TextColor(k.Text2).Grow(1).Tooltip(nui.T("Pipelines, and rules that were deleted"))
-			foldButton(c, st, id, len(runs))
+			foldButton(c, st, id, nui.T("Other runs"), len(runs))
 			ui.Box(c).Width(28).Shrink(0)
 		})
 		if st.open[id] {
@@ -446,7 +447,7 @@ func confirmRun(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 	k := nui.Tok(c)
 	nui.Modal(c, &open, nui.T("Run “{0}” now?", ruleLabel(r)), 460, func() {
 		ui.Text(c, nui.T("This starts the work now, as if its time or event had come:")).FontSize(nui.FSSm).TextColor(k.Text2)
-		ui.Text(c, WhereText(w, r.Where)+"  →  "+WhatText(r.What)+detail(r.What)).FontSize(nui.FSSm).TextColor(k.Text)
+		ui.Text(c, Sentence(w, r)+detail(r.What)).FontSize(nui.FSSm).TextColor(k.Text)
 	}, func() {
 		ui.Spacer(c)
 		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnSm).Clicked() || c.Shortcut(0, ui.KeyEscape) {
@@ -552,7 +553,26 @@ func taskTitle(w *client.Workspace, id string) string {
 // Sentence is a rule in one line, as the editor's pickers read: "When
 // CI fails, have a new single agent in Paddock start a task".
 func Sentence(w *client.Workspace, r client.AutoRule) string {
-	return nui.T("When {0}, have {1} {2}", WhenText(w, r.When), WhereText(w, r.Where), doText(r.What))
+	when, where := WhenText(w, r.When), WhereText(w, r.Where)
+	if r.When.Kind != client.WhenDone { // it starts with an agent's name
+		when = midSentence(when)
+	}
+	if r.Where.Place == "" && r.Where.Dir != "" {
+		where = midSentence(where)
+	}
+	return nui.T("When {0}, have {1} {2}", when, where, doText(r.What))
+}
+
+// midSentence is a phrase that starts a line, inside a sentence: in
+// English its first word lower case ("Every day" → "every day"), a word
+// in capitals ("CI", "PR") left as it is.
+func midSentence(s string) string {
+	r := []rune(s)
+	if nui.Lang() != "en" || len(r) < 2 || !unicode.IsUpper(r[0]) || unicode.IsUpper(r[1]) {
+		return s
+	}
+	r[0] = unicode.ToLower(r[0])
+	return string(r)
 }
 
 // doText is a rule's WHAT as the sentence's verb.
