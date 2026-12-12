@@ -18,9 +18,10 @@ func TestRepoSourceFalsePositives(t *testing.T) {
 		t.Skip("reads the whole repository")
 	}
 	allowed := map[string]bool{
-		"app/client/mock_catalog.json": true, // a sample URL with a password
-		"app/client/mock_libimport.go": true, // a sample's fake token
-		"internal/providers/google.go": true, // Gemini CLI's OAuth client secrets
+		"app/client/mock_catalog.json":   true, // a sample URL with a password
+		"app/client/sample_catalog.json": true, // the published catalog: sample URIs (user:password@localhost)
+		"app/client/mock_libimport.go":   true, // a sample's fake token
+		"internal/providers/google.go":   true, // Gemini CLI's OAuth client secrets
 	}
 	m := New([]byte(strings.Repeat("k", 32)), Options{})
 	files, testHits := 0, 0
