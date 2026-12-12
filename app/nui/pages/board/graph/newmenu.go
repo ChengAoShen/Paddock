@@ -694,7 +694,7 @@ func (g *gview) putDrafts(at newWhere, ds []client.Draft, program string, own bo
 		if len(made) == 0 {
 			return
 		}
-		if placed {
+		if placed && made[0].Parent == "" {
 			s.placeAt = &placeT{id: made[0].ID, x: wx, y: wy}
 		}
 		s.selected, s.ed, s.newDraft = made[0].ID, draftEd{}, made[0].ID

@@ -253,3 +253,61 @@ func TestGraphFolderChoiceHoldsSelectedCard(t *testing.T) {
 		}
 	}
 }
+
+func TestToolbarDraftUsesTreeLayout(t *testing.T) {
+	a, m, tt, s := newAdvisorApp(t)
+	lead := s.L.ByID["a-retry"]
+	if lead == nil {
+		t.Fatal("missing lead")
+	}
+	s.v = viewT{k: 1, tx: s.W/2 - lead.X - lead.W/2, ty: (s.H+s.top(false))/2 - lead.Y - lead.H/2}
+	s.userView = true
+	frames(tt, 3, 16*time.Millisecond)
+	// Send the request the toolbar posts when its New button is clicked.
+	pageStateOf(a).newAsk.on = true
+	frames(tt, 3, 16*time.Millisecond)
+	if err := tt.Click("Blank Agent"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 8, 16*time.Millisecond)
+	w := mustWS(t, m)
+	if len(w.Drafts) != 1 || w.Drafts[0].Parent != "a-retry" {
+		t.Fatalf("expected a child draft, got %+v", w.Drafts)
+	}
+	draft := s.L.ByID[w.Drafts[0].ID]
+	lead = s.L.ByID["a-retry"]
+	if draft == nil || lead == nil {
+		t.Fatal("missing draft or lead card")
+	}
+	for _, card := range []*Node{lead, s.L.ByID["a-retry-adv"]} {
+		if card == nil {
+			t.Fatal("missing advisor card")
+		}
+		if hit(Rect{card.X, card.Y, card.W, card.H}, draft.X, draft.Y, draft.W, draft.H) {
+			t.Fatalf("draft overlaps %s", card.ID)
+		}
+	}
+	prefs := CurrentPrefs(a)
+	_, hasOffset := prefs.Pos[prefs.GroupBy][draft.ID]
+	if draft.Pinned || hasOffset || draft.Parent != lead.ID {
+		t.Fatalf("expected an automatically laid out child, got %+v", draft)
+	}
+}
+
+func TestNearestDraftSpot(t *testing.T) {
+	draft := &Node{W: 20, H: 20}
+	layout := &Layout{Nodes: []*Node{
+		draft,
+		{X: 30, Y: 30, W: 30, H: 30},
+		{X: 30, Y: -40, W: 30, H: 60},
+	}}
+	for _, tc := range []struct{ x, y, wantX, wantY float32 }{
+		{40, 18, 64, 18}, // The requested point is blocked above and below.
+		{90, 18, 90, 18}, // A free request stays where it was.
+	} {
+		x, y := nearestDraftSpot(layout, draft, tc.x, tc.y)
+		if x != tc.wantX || y != tc.wantY {
+			t.Errorf("nearest free position to (%v, %v) = (%v, %v), want (%v, %v)", tc.x, tc.y, x, y, tc.wantX, tc.wantY)
+		}
+	}
+}

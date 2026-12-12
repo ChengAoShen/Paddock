@@ -14,6 +14,7 @@ package graph
 
 import (
 	"context"
+	"sort"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -126,9 +127,20 @@ func (g *gview) placeNew() {
 		return
 	}
 	s.placeAt = nil
-	dx, dy := pa.x-n.W/2-n.X, pa.y-n.H/2-n.Y
+	x, y := nearestDraftSpot(s.L, n, pa.x-n.W/2, pa.y-n.H/2)
+	dx, dy := x-n.X, y-n.Y
 	if dx*dx+dy*dy < 24*24 {
-		return
+		auto := Rect{n.X, n.Y, n.W, n.H}
+		overlap := false
+		for _, card := range s.L.Nodes {
+			if card != n && hit(auto, card.X, card.Y, card.W, card.H) {
+				overlap = true
+				break
+			}
+		}
+		if !overlap {
+			return
+		}
 	}
 	SetPrefs(g.p.App, func(p *Prefs) {
 		pos := p.Pos[p.GroupBy]
@@ -139,6 +151,74 @@ func (g *gview) placeNew() {
 		pos[pa.id] = Offset{cur.X + dx, cur.Y + dy}
 		p.Pos[p.GroupBy] = pos
 	})
+}
+
+// nearestDraftSpot finds the nearest free top-left position. Each card
+// excludes a rectangle of possible draft origins. The closest point outside
+// their union is on a projection onto an edge or at an intersection of edges.
+func nearestDraftSpot(l *Layout, draft *Node, x, y float32) (float32, float32) {
+	type obstacle struct{ left, top, right, bottom float32 }
+	const gap = 4
+	blocked := make([]obstacle, 0, len(l.Nodes))
+	onCard := false
+	for _, n := range l.Nodes {
+		if n == draft {
+			continue
+		}
+		b := obstacle{n.X - draft.W - gap, n.Y - draft.H - gap, n.X + n.W + gap, n.Y + n.H + gap}
+		blocked = append(blocked, b)
+		onCard = onCard || (x > b.left && x < b.right && y > b.top && y < b.bottom)
+	}
+	if !onCard {
+		return x, y
+	}
+
+	sort.Slice(blocked, func(i, j int) bool { return blocked[i].top < blocked[j].top })
+	// At a candidate x, merge overlapping vertical intervals to find
+	// the nearest y outside the blocked interval containing the request.
+	freeY := func(cx float32) float32 {
+		var top, bottom float32
+		haveInterval := false
+		for _, b := range blocked {
+			if b.top >= y && (!haveInterval || bottom <= y) {
+				break
+			}
+			if cx <= b.left || cx >= b.right {
+				continue
+			}
+			if haveInterval && b.top >= bottom && y < bottom {
+				break
+			}
+			if !haveInterval || b.top >= bottom {
+				top, bottom, haveInterval = b.top, b.bottom, true
+			} else {
+				bottom = max(bottom, b.bottom)
+			}
+		}
+		if haveInterval && y > top && y < bottom {
+			if y-top < bottom-y {
+				return top
+			}
+			return bottom
+		}
+		return y
+	}
+	bestX, bestY := x, freeY(x)
+	dist := (bestY - y) * (bestY - y)
+	for _, b := range blocked {
+		for _, cx := range []float32{b.left, b.right} {
+			dx := cx - x
+			if dx*dx >= dist {
+				continue
+			}
+			cy := freeY(cx)
+			dy := cy - y
+			if d := dx*dx + dy*dy; d < dist {
+				bestX, bestY, dist = cx, cy, d
+			}
+		}
+	}
+	return bestX, bestY
 }
 
 // editing is the editor's state for draft d: a new one for another draft;
