@@ -29,8 +29,8 @@ func OpenAgent(a *App, ag client.Agent, beside bool) {
 }
 
 // OpenSubAgent opens an in-program sub-agent's read-only record in a
-// column beside its parent's conversation (the session page sets it, as
-// AddAgentUnder); false when its card is not at hand, and OpenAgent opens
+// column beside its parent's conversation (the session page sets it);
+// false when its card is not at hand, and OpenAgent opens
 // the parent at the card instead.
 var OpenSubAgent func(a *App, ag client.Agent, beside bool) bool
 

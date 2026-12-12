@@ -41,13 +41,23 @@ func view(c *ui.Context, p *nui.Page) {
 			nui.Loading(c)
 			return
 		}
+		if q := p.Query("parent"); f.inited && q != f.asked {
+			// another agent's "＋" while the page shows: a form for it
+			*f = newForm()
+			f.app = p.App
+		}
 		if !f.inited {
 			f.inited = true
+			f.asked = p.Query("parent")
 			f.members = membersFor(w, f.workflow())
 			want := p.Query("project")
+			if par, ok := parentOf(w, f.asked); ok {
+				f.parent, want = par.ID, nui.ProjectOf(w, par)
+				f.members = []client.Member{DefaultMember(w, par.Program)}
+			}
 			f.project = "new"
 			for _, pr := range w.Projects {
-				if pr.NoNewWork() {
+				if pr.NoNewWork() && pr.ID != want {
 					continue // nothing new starts where its folder is gone
 				}
 				if f.project == "new" || pr.ID == want {
@@ -95,16 +105,22 @@ func steps(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 		n++
 		nui.StepLabel(c, n, label)
 	}
-	card(c, "project").Children(func() {
-		step(nui.T("Project"))
-		// No title field: few filled it in, and a task left without one is
-		// named after its prompt.
-		projects(c, p, w, f)
-	})
-	card(c, "workflow").Children(func() {
-		step(nui.T("Workflow"))
-		workflowCards(c, p, w, f)
-	})
+	if f.parent != "" {
+		// Under a running agent: its project and its team are theirs, so
+		// neither a project nor a workflow is to choose.
+		card(c, "parent").Children(func() { underView(c, p, w, f) })
+	} else {
+		card(c, "project").Children(func() {
+			step(nui.T("Project"))
+			// No title field: few filled it in, and a task left without one is
+			// named after its prompt.
+			projects(c, p, w, f)
+		})
+		card(c, "workflow").Children(func() {
+			step(nui.T("Workflow"))
+			workflowCards(c, p, w, f)
+		})
+	}
 	// The step's head; with more than one agent, "Set all ▾" gives every
 	// agent one permission.
 	head := func(label string) {
@@ -528,6 +544,9 @@ func promptView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind s
 	case kind == kGoal:
 		ph = nui.T("What should be true when it is done?")
 	}
+	if f.parent != "" {
+		ph = nui.T("What to change, where, and how to know it is done") // it starts on it
+	}
 	svc := c.Services()
 	area := nui.TextAreaBox(c, &f.prompt, ph).Lines(6, 16).FontSize(nui.FS)
 	area.OnPaste(func(string) bool {
@@ -704,6 +723,10 @@ func start(p *nui.Page, w *client.Workspace, f *form) {
 	}
 	f.busy, f.err = true, ""
 	f.fixModes(w)
+	if f.parent != "" {
+		startUnder(p, f)
+		return
+	}
 	kind := f.kind()
 	app := p.App
 	var lead string

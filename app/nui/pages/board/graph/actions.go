@@ -8,7 +8,6 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/pages/addagent"
 )
 
 // ── Actions ──
@@ -61,7 +60,7 @@ func (g *gview) act(what, id string) {
 			s.renaming, s.renameText = id, a.Name
 		}
 	case "addagent":
-		addagent.Open(g.p.App, w, id)
+		g.p.Go(nui.AddAgentPath(id)) // the start page, under it (newtask)
 	case "addadvisor":
 		if a != nil {
 			g.addAdvisor(a)

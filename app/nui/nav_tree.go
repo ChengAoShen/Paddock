@@ -1,12 +1,15 @@
 package nui
 
 import (
-	"github.com/egoist/mygo/ui"
-	"paddock/app/client"
+	"net/url"
 	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
 )
 
 // ProjectOf is the project an agent works in, through its task.
@@ -375,9 +378,14 @@ func (a *App) seekSub(parent, sub string) string {
 	return parent
 }
 
-// AddAgentUnder opens the sheet that adds an agent under agent id (the
-// addagent page sets it): the sidebar's row menu and its "＋".
-var AddAgentUnder func(a *App, id string)
+// AddAgentUnder opens the start page to start agents under agent id
+// (/new?parent=id, the newtask page): the sidebar's row menu and its "＋",
+// the crumbs, the graph's card menu, the conversation's "Add an agent…".
+func AddAgentUnder(a *App, id string) { a.Go(AddAgentPath(id)) }
+
+// AddAgentPath is the start page under agent id; a page goes there on its
+// own router (p.Go), which on a phone is not the App's.
+func AddAgentPath(id string) string { return "/new?parent=" + url.QueryEscape(id) }
 
 // TakeSubSeek is the in-program sub-agent whose card the conversation of
 // parent is to show, once: OpenAgent asked for it.

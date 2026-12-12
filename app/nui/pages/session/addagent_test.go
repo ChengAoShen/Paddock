@@ -2,14 +2,13 @@ package session
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/pages/addagent"
+	_ "paddock/app/nui/pages/newtask" // the start page "Add an agent…" opens
 )
 
 func taskAgents(t *testing.T, m *client.Mock, task string) []client.Agent {
@@ -84,145 +83,36 @@ func TestAddAgentEntryPoints(t *testing.T) {
 	}
 }
 
-// The sheet asks what the agent should do; Start adds it to the tree, the
-// page reads as a team (a solo conversation: two agents now), and a toast
-// says so with a way to open it.
-func TestAddAgentSheet(t *testing.T) {
-	a, m := newApp(t, "/session/a-flaky", false)
-	tt := ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	before := len(taskAgents(t, m, "t-flaky"))
-	if before != 1 {
-		t.Fatalf("the sample's solo task has %d agents", before)
-	}
-	addAgentFromMenu(t, tt)
-	for _, s := range []string{"Add an agent", "Agent program", "What should it do?", "Works under", "Start", "Cancel"} {
-		if !tt.HasText(s) {
-			t.Errorf("no %q in the sheet: %q", s, tt.Texts())
-		}
-	}
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "reports to") {
-		t.Errorf("the sheet does not say what happens: %q", tt.Texts())
-	}
-	// Nothing to do: it says so and adds nothing.
-	if err := tt.Click("Start"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText("Say what it should do.") || len(taskAgents(t, m, "t-flaky")) != before {
-		t.Fatalf("an empty task was accepted: %q", tt.Texts())
-	}
-	if err := tt.Click("What to change, where, and how to know it is done"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type("Review the polling change")
-	tt.Frame()
-	if err := tt.Click("Start"); err != nil {
-		t.Fatal(err)
-	}
-	for range 3 {
+// "Add an agent…" opens the start page under the conversation's agent
+// (the old sheet is gone).
+func TestAddAgentOpensStartPage(t *testing.T) {
+	for _, tc := range []struct{ from, parent string }{{"a-flaky", "a-flaky"}, {"a-backend", "a-backend"}} {
+		a, _ := newApp(t, "/session/"+tc.from, false)
+		tt := ui.NewTester(a.View, 1440, 900)
 		tt.Frame()
-	}
-	got := taskAgents(t, m, "t-flaky")
-	if len(got) != before+1 {
-		t.Fatalf("%d agents after Start, want %d", len(got), before+1)
-	}
-	if addagent.Shown(a) {
-		t.Error("the sheet stays open")
-	}
-	var added client.Agent
-	for _, g := range got {
-		if g.ID != "a-flaky" {
-			added = g
+		addAgentFromMenu(t, tt)
+		tt.Frame()
+		if p, q := a.Router.Path(), a.Router.Query("parent"); p != "/new" || q != tc.parent {
+			t.Errorf("from %s: went to %q parent %q", tc.from, p, q)
 		}
-	}
-	if added.ParentID != "a-flaky" || added.Role != client.RoleWorker {
-		t.Fatalf("added %+v", added)
-	}
-	// The sidebar's tree lists the teammate under the lead, opened.
-	tt.Frame()
-	if !tt.HasText(nui.RoleName(added)) {
-		t.Fatalf("no %q row in the sidebar: %q", nui.RoleName(added), tt.Texts())
-	}
-	if !tt.HasText("Added "+nui.RoleName(added)) || !tt.HasText("Open") {
-		t.Errorf("no toast: %q", tt.Texts())
-	}
-	if err := tt.Click("Open"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if p := a.Router.Path(); p != "/session/"+added.ID {
-		t.Errorf("Open went to %q", p)
+		if !tt.HasText("Works under") {
+			t.Errorf("from %s: the start page does not say whom it works under: %q", tc.from, tt.Texts())
+		}
 	}
 }
 
-// From a teammate the new agent works under that teammate, reporting to
-// it; the "Works under" choice can put it under the lead instead.
-func TestAddAgentFromTeammate(t *testing.T) {
-	a, m := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	addAgentFromMenu(t, tt)
-	if !tt.HasText("It works on its own and reports to Backend when done.") {
-		t.Fatalf("not under the teammate: %q", tt.Texts())
-	}
-	add := func(task string) client.Agent {
-		t.Helper()
-		if err := tt.Click("What to change, where, and how to know it is done"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Type(task)
-		tt.Frame()
-		n := len(taskAgents(t, m, "t-passkey"))
-		if err := tt.Click("Start"); err != nil {
-			t.Fatal(err)
-		}
-		for range 3 {
-			tt.Frame()
-		}
-		got := taskAgents(t, m, "t-passkey")
-		if len(got) != n+1 {
-			t.Fatalf("not added: %d agents", len(got))
-		}
-		return got[len(got)-1]
-	}
-	if x := add("Check the redirect"); x.ParentID != "a-backend" {
-		t.Fatalf("not added under the teammate: %+v", x)
-	}
-	// Again, choosing the lead.
-	addAgentFromMenu(t, tt)
-	wu, ok := tt.Find("Works under")
-	if !ok {
-		t.Fatal("no Works under")
-	}
-	tt.ClickAt(wu.X+30, wu.Y+wu.H+20) // its choice, under the label
-	tt.Frame()
-	picked := false
-	for _, x := range tt.AccessAll() { // the option, in the list under the field
-		if x.Name == "Coordinator" && x.Bounds.Y > wu.Y+wu.H+30 && x.Bounds.X > nui.NavW {
-			tt.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
-			picked = true
-			break
-		}
-	}
-	if !picked {
-		t.Fatalf("no Coordinator option: %q", tt.Texts())
-	}
-	tt.Frame()
-	if !tt.HasText("It works on its own and reports to Coordinator when done.") {
-		t.Fatalf("the choice did not take: %q", tt.Texts())
-	}
-	if x := add("Check the docs"); x.ParentID != "a-lead" {
-		t.Fatalf("not added under the lead: %+v", x)
-	}
-}
-
-// The sidebar adds an agent under a row's agent: its menu's "Add an agent
-// under it…" and the "＋" shown on hover. A sub-agent its program runs
-// offers neither.
+// The sidebar's row menu "Add an agent under it…" and the "＋" shown on
+// hover open the start page under the row's agent. A sub-agent its
+// program runs offers neither.
 func TestAddAgentFromSidebar(t *testing.T) {
 	a, tt := colApp(t, "/session/a-lead")
 	r := navRowAt(t, tt, "Sign-in page")
+	id := ""
+	for _, ag := range a.Workspace().Agents {
+		if nui.RoleName(ag) == "Sign-in page" {
+			id = ag.ID
+		}
+	}
 	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
 	tt.Frame()
 	if err := tt.ChooseMenuItem("Add an agent under it…"); err != nil {
@@ -230,17 +120,15 @@ func TestAddAgentFromSidebar(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if !addagent.Shown(a) || !tt.HasText("It works on its own and reports to Sign-in page when done.") {
-		t.Fatalf("the sheet is not under the row's agent: %q", tt.Texts())
+	if p, q := a.Router.Path(), a.Router.Query("parent"); id == "" || p != "/new" || q != id {
+		t.Fatalf("the menu went to %q under %q, want under %q", p, q, id)
 	}
-	if err := tt.Click("Cancel"); err != nil {
-		t.Fatal(err)
+	if !tt.HasText("It works under Sign-in page and reports to it") {
+		t.Errorf("not under the row's agent: %q", tt.Texts())
 	}
-	tt.Frame()
 
-	if addagent.Shown(a) {
-		t.Fatal("Cancel left the sheet open")
-	}
+	a.Go("/session/a-lead")
+	tt.Frame()
 	r = navRowAt(t, tt, "Security review")
 	tt.Move(r.X+r.W/2, r.Y+r.H/2)
 	tt.Frame()
@@ -250,56 +138,16 @@ func TestAddAgentFromSidebar(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if !addagent.Shown(a) || !tt.HasText("It works on its own and reports to Security review when done.") {
-		t.Fatalf("the ＋ did not open the sheet under it: %q", tt.Texts())
+	if p := a.Router.Path(); p != "/new" || a.Router.Query("parent") == "" || !tt.HasText("It works under Security review and reports to it") {
+		t.Fatalf("the ＋ went to %q: %q", p, tt.Texts())
 	}
-	if p := a.Router.Path(); p != "/session/a-lead" {
-		t.Errorf("the ＋ left the conversation for %q", p)
-	}
-	if err := tt.Click("Cancel"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
 
+	a.Go("/session/a-lead")
+	tt.Frame()
 	r = navRowAt(t, tt, "Explore")
 	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
 	tt.Frame()
 	if slices.Contains(tt.Menu(), "Add an agent under it…") {
 		t.Errorf("a sub-agent offers it: %q", tt.Menu())
-	}
-}
-
-// On a phone the sheet is as wide as the screen and its rows are 44 high.
-func TestAddAgentPhoneSheet(t *testing.T) {
-	a, _ := newApp(t, "/session/a-lead", true)
-	tt := ui.NewTester(a.PhoneView("/session/a-lead"), 402, 874)
-	tt.Frame()
-	if err := tt.Click("More"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.ChooseMenuItem("Add an agent…"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
-	}
-	tt.Frame()
-	tt.Frame()
-	if !addagent.Shown(a) || !tt.HasText("What should it do?") {
-		t.Fatalf("no sheet: %q", tt.Texts())
-	}
-	for _, s := range []string{"Start", "Cancel"} {
-		r, ok := tt.Find(s)
-		if !ok || r.H < 44 {
-			t.Errorf("%s: %+v %v, want 44 high", s, r, ok)
-		}
-	}
-	if r, ok := tt.Find("Add an agent"); !ok || r.W > 402 {
-		t.Errorf("title %+v", r)
-	}
-	if err := tt.Click("Cancel"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if addagent.Shown(a) {
-		t.Error("Cancel leaves it open")
 	}
 }

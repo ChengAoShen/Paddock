@@ -9,7 +9,6 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/pages/addagent"
 	"paddock/app/nui/pages/rules"
 )
 
@@ -679,7 +678,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 
 		nui.MenuGroup(m, "team", nui.T("Team"), false)
 		if item(nui.T("Add an agent…"), "new", nui.T("It works alongside, then reports back")).Chosen() {
-			addagent.Open(p.App, w, a.ID)
+			p.Go(nui.AddAgentPath(a.ID)) // the start page, under it (newtask)
 		}
 		if canAddAdvisor(p, d, w) {
 			if item(nui.T("Add an advisor…"), "plus", nui.T("A strong model the team's agents can consult")).Chosen() {

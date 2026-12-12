@@ -231,7 +231,7 @@ func (a *App) aroundList(c *ui.Context, k *Tokens, w *client.Workspace, id strin
 	if first {
 		ui.Text(c, T("No other agents in this team")).FontSize(FSSm).TextColor(k.Text3).Padding(6, 8)
 	}
-	if node := NodeOfAgent(w, ag); AddAgentUnder != nil && a.canAddUnder(node) {
+	if node := NodeOfAgent(w, ag); a.canAddUnder(node) {
 		ui.Box(c).Height(1).Background(k.Hairline).Margin(4, 6)
 		b := ui.ButtonBase(c).Height(30).Padding(0, 8).Gap(8).Radius(RBtn - 1).Justify(ui.Start).Label(T("Add an agent under it…"))
 		if b.Hovered() {
