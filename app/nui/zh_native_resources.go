@@ -396,6 +396,8 @@ func init() {
 		"Where requests go": "请求去向",
 		"Nothing routed yet. The lines show where requests would go.": "还没有请求经过。虚线是按当前设置请求会走的路线。",
 		"5 min":                            "5 分钟",
+		"No requests routed today.":        "今天还没有请求经过。",
+		"busiest {0}":                      "最多的 {0} 条",
 		"Time range":                       "时间范围",
 		"The requests counted in the flow": "流向图里统计的请求",
 		"{0} at API prices":                "按 API 价折算 {0}",
