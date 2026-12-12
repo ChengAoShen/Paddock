@@ -16,10 +16,19 @@ final class NavGesturePlugin: MyGoPlugin {
         guard !swapped else { return }
         swapped = true
         let cls: AnyClass = UINavigationController.self
-        guard let original = class_getInstanceMethod(cls, #selector(UIViewController.viewDidLoad)),
-              let replaced = class_getInstanceMethod(cls, #selector(UINavigationController.paddock_viewDidLoad))
+        let origSel = #selector(UIViewController.viewDidLoad)
+        let newSel = #selector(UINavigationController.paddock_viewDidLoad)
+        guard let original = class_getInstanceMethod(cls, origSel),
+              let replaced = class_getInstanceMethod(cls, newSel)
         else { return }
-        method_exchangeImplementations(original, replaced)
+        // UINavigationController may not override viewDidLoad: exchanging
+        // then would swap UIViewController's own, for every controller.
+        // Give the class its own viewDidLoad first.
+        if class_addMethod(cls, origSel, method_getImplementation(replaced), method_getTypeEncoding(replaced)) {
+            class_replaceMethod(cls, newSel, method_getImplementation(original), method_getTypeEncoding(original))
+        } else {
+            method_exchangeImplementations(original, replaced)
+        }
     }
 
     func call(_ method: String, _ args: [String: Any], _ reply: @escaping PluginReply) {
