@@ -68,3 +68,30 @@ func TestSettingsRenames(t *testing.T) {
 		}
 	}
 }
+
+// The board's "Remembered approvals ›" works a second time: after the
+// directory switched to another category, the same link opens Agents &
+// teams again; ?report=1 opens its sheet from another remembered category.
+func TestSettingsSameLinkTwice(t *testing.T) {
+	a, tt := settingsAt(t, "/settings?section=rules", "en", 1440, 3000)
+	if err := tt.Click("Network & privacy"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if tt.HasText("Remembered approvals") {
+		t.Fatal("the directory click did not switch")
+	}
+	a.Go("/settings?section=rules")
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("Remembered approvals") {
+		t.Fatalf("the second visit stayed: %q", tt.Texts())
+	}
+	a.Go("/settings?report=1")
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("Open on GitHub") {
+		t.Fatalf("no report sheet: %q", tt.Texts())
+	}
+}

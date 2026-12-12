@@ -131,21 +131,25 @@ func resolve(p *nui.Page, want section) section {
 	return secGeneral
 }
 
-// chosen is the category to show: the one a link asks for (once per
-// link: ?section=, or ?diagnose= and ?report=, whose sheets are in
-// Storage & diagnostics), else the one chosen last.
+// chosen is the category to show. The route says it (?section=, or
+// ?diagnose= and ?report=, whose sheets are in Storage & diagnostics: a
+// directory click replaces the route, so back and forward and a second
+// visit through the same link all work); without one, the category
+// chosen last.
 func chosen(p *nui.Page, st *state) section {
 	q := p.Query("section")
 	if p.Query("diagnose") != "" || p.Query("report") != "" {
 		q = string(secStorage)
 	}
-	link := p.Query("section") + "|" + p.Query("diagnose") + "|" + p.Query("report")
-	if link != "||" && st.asked != link {
-		st.asked = link
-		if s := sectionOf(q); s != "" {
-			st.sec, st.jump = s, true
+	if s := sectionOf(q); s != "" {
+		if link := p.Query("section") + "|" + p.Query("diagnose") + "|" + p.Query("report"); st.asked != link {
+			st.asked, st.jump = link, true // a phone's list scrolls to it
+		}
+		if st.sec != s {
+			st.sec = s
 			p.App.SavePref(sectionKey, string(s))
 		}
+		return resolve(p, s)
 	}
 	if st.sec == "" {
 		var s string
@@ -176,8 +180,9 @@ func directory(c *ui.Context, p *nui.Page, st *state, cur section) {
 				}
 			})
 			if b.Clicked() && !on {
-				st.sec = s
+				st.sec, st.asked = s, string(s)+"||"
 				p.App.SavePref(sectionKey, string(s))
+				p.Replace("/settings?section=" + string(s))
 			}
 		}
 	})
