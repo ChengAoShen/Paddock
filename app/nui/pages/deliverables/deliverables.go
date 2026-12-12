@@ -98,6 +98,15 @@ func view(c *ui.Context, p *nui.Page) {
 	if s := p.Query("session"); s != "" && s != pageStateOf(p.App).fromConv {
 		pageStateOf(p.App).convF, pageStateOf(p.App).fromConv = s, s
 	}
+	if t := p.Query("task"); t != pageStateOf(p.App).taskF {
+		// Opened from a board card's count: that task's, every other filter
+		// cleared, so the page shows as many as the card counted.
+		st := pageStateOf(p.App)
+		st.taskF = t
+		if t != "" {
+			st.typeF, st.projectF, st.convF, st.query, st.others, st.fromConv = "all", "all", "all", "", false, ""
+		}
+	}
 	var sel *client.Deliverable
 	for i := range w.Deliverables {
 		if w.Deliverables[i].ID == p.Rest && p.Rest != "" {
@@ -159,6 +168,7 @@ func shown(app *nui.App, w *client.Workspace) []client.Deliverable {
 			pageStateOf(app).typeF != "all" && client.DeliverableType(d) != pageStateOf(app).typeF,
 			pageStateOf(app).projectF != "all" && projectOf(w, d) != pageStateOf(app).projectF,
 			pageStateOf(app).convF != "all" && d.SessionID != pageStateOf(app).convF,
+			pageStateOf(app).taskF != "" && d.TaskID != pageStateOf(app).taskF,
 			q != "" && !strings.Contains(strings.ToLower(title(d)+"\n"+d.AgentTitle+"\n"+path.Base(d.Path)), q):
 			continue
 		}
@@ -188,6 +198,9 @@ func controls(c *ui.Context, p *nui.Page, w *client.Workspace, n int) {
 		opts := []nui.Option{{Value: "all", Label: nui.T("All types")}}
 		for _, t := range types {
 			opts = append(opts, nui.Option{Value: t.id, Label: nui.T(t.label)})
+		}
+		if t := pageStateOf(p.App).taskF; t != "" {
+			taskChip(c, p, w, t)
 		}
 		nui.Dropdown(c.Key("type"), &pageStateOf(p.App).typeF, opts, nui.DropdownOpts{Label: nui.T("Type")})
 		if !p.Phone {
@@ -283,7 +296,7 @@ func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverab
 	}
 	controls(c, p, w, len(items))
 	if len(items) == 0 {
-		filtered := pageStateOf(p.App).typeF != "all" || pageStateOf(p.App).projectF != "all" || pageStateOf(p.App).convF != "all" || strings.TrimSpace(pageStateOf(p.App).query) != ""
+		filtered := pageStateOf(p.App).taskF != "" || pageStateOf(p.App).typeF != "all" || pageStateOf(p.App).projectF != "all" || pageStateOf(p.App).convF != "all" || strings.TrimSpace(pageStateOf(p.App).query) != ""
 		switch {
 		case filtered:
 			nui.Empty(c, nui.T("Nothing matches these filters"), nil)
@@ -455,4 +468,22 @@ func saveName(d client.Deliverable) string {
 		return path.Base(d.Path)
 	}
 	return d.Title
+}
+
+// taskChip is the ?task= filter: the task's title and a × that clears it.
+func taskChip(c *ui.Context, p *nui.Page, w *client.Workspace, id string) {
+	k := nui.Tok(c)
+	title := nui.T("This task")
+	for _, t := range w.Tasks {
+		if t.ID == id && t.Title != "" {
+			title = t.Title
+		}
+	}
+	ui.Row(c).Height(32).Padding(0, 4, 0, 12).Gap(6).Radius(nui.RBtn).Background(k.Well).Shrink(0).MaxWidth(260).Children(func() {
+		ui.Text(c, title).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0).Tooltip(nui.T("Task") + " · " + title)
+		if nui.IconBtn(c, "xmark", nui.T("Show all tasks"), 12).Clicked() {
+			pageStateOf(p.App).taskF = ""
+			p.Replace("/deliverables")
+		}
+	})
 }

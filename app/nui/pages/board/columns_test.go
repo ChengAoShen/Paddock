@@ -17,13 +17,20 @@ import (
 
 func boardApp(t *testing.T, lang, view string, w int) (*client.Mock, *ui.Tester) {
 	t.Helper()
+	_, m, tt := boardAppAt(t, lang, "/board?view="+view, w)
+	return m, tt
+}
+
+// boardAppAt is boardApp at any route, with its App.
+func boardAppAt(t *testing.T, lang, start string, w int) (*nui.App, *client.Mock, *ui.Tester) {
+	t.Helper()
 	client.SetLanguage(lang, lang == "en")
 	nui.SetLang(lang)
 	t.Cleanup(func() { client.SetLanguage("en", true); nui.SetLang("en") })
 	m := client.NewMock(false)
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/board?view=" + view, Sync: true})
+	a := nui.New(b, nui.Options{Start: start, Sync: true})
 	t.Cleanup(a.Close)
 	if lang != "en" {
 		a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
@@ -32,7 +39,7 @@ func boardApp(t *testing.T, lang, view string, w int) (*client.Mock, *ui.Tester)
 	for range 5 {
 		tt.Frame()
 	}
-	return m, tt
+	return a, m, tt
 }
 
 func hasText(tt *ui.Tester, sub string) bool {
@@ -62,7 +69,7 @@ func TestColumnsByTask(t *testing.T) {
 	m, tt := boardApp(t, "en", "columns", 1440)
 	for _, want := range []string{"Needs you", "In progress", "To accept", "Finished",
 		"Approval · Remove the old login fixtures", "Blocked · Pricing page: three variants, pick the best", "Review requested · Fix the flaky quota polling test", "Reported done",
-		"Passkey sign-in for the web app", "Fix the flaky quota polling test", "finished today"} {
+		"Passkey sign-in for the web app", "Fix the flaky quota polling test", "Today "} {
 		if !hasText(tt, want) {
 			t.Fatalf("no %q in %q", want, tt.Texts())
 		}
@@ -90,22 +97,14 @@ func TestColumnsByTask(t *testing.T) {
 	if accepted == "" {
 		t.Fatal("Accept did not accept a task")
 	}
-	for _, label := range tt.Texts() {
-		if strings.Contains(label, "finished today") {
-			if label != "2 finished today" && !strings.HasSuffix(label, "2 in all") {
-				t.Fatalf("Finished did not count the two teams: %q", label)
-			}
-			if err := tt.Click(label); err != nil {
-				t.Fatal(err)
-			}
-			tt.Frame()
-			if !hasText(tt, accepted) {
-				t.Fatalf("Finished does not show %q", accepted)
-			}
-			return
-		}
+	// The header counts every finished task; the fold line says the same.
+	if err := tt.Click("Show 2 finished"); err != nil {
+		t.Fatalf("Finished did not count the two teams: %v %q", err, tt.Texts())
 	}
-	t.Fatal("missing Finished summary")
+	tt.Frame()
+	if !hasText(tt, accepted) {
+		t.Fatalf("Finished does not show %q", accepted)
+	}
 }
 
 // Send back opens one line to the lead; what is sent goes on the bus.
@@ -155,7 +154,7 @@ func TestBoardShotsZh(t *testing.T) {
 	for _, v := range []string{"columns", "timeline"} {
 		_, tt := boardApp(t, "zh", v, 1440)
 		if v == "columns" {
-			_ = tt.Click(nui.T("{0} finished today", 1))
+			_ = tt.Click(nui.T("Show {0} finished", 1))
 			tt.Frame()
 		}
 		shot(t, tt, "board-"+v+"-zh-1440.png")
@@ -211,5 +210,64 @@ func TestTimelineRowName(t *testing.T) {
 	}
 	if n := rowName(w, client.Agent{Name: "calc", Role: client.Role("worker"), TaskID: "t1"}); n != "calc" {
 		t.Errorf("worker: %q", n)
+	}
+}
+
+// The Finished header counts every finished task, with today's beneath,
+// whatever the clock says (a task that ended yesterday is counted, not today).
+func TestFinishedCountsAllAndToday(t *testing.T) {
+	now := time.Date(2026, 12, 12, 9, 0, 0, 0, time.Local)
+	list := []client.TaskSummary{
+		{Ended: now.Add(-time.Hour)},
+		{Ended: now.Add(-20 * time.Hour)},
+		{Ended: now.Add(-50 * time.Hour)},
+	}
+	if got := finishedToday(list, now); got != 1 {
+		t.Errorf("today: %d", got)
+	}
+}
+
+// Every card has the fixed "Its task" line, and a card's deliverables count,
+// in any column, opens the deliverables page at that task's.
+func TestColumnCardsTaskLineAndDeliverables(t *testing.T) {
+	a, m, tt := boardAppAt(t, "en", "/board?view=columns", 1440)
+	w, _ := m.Workspace(context.Background())
+	_ = tt.Click("Show 1 finished")
+	tt.Frame()
+	cards := 0
+	for _, task := range w.Tasks {
+		s := client.Summarize(w, task, time.Now())
+		if hasText(tt, task.Title) {
+			cards++
+		}
+		if s.Deliverables > 0 && !hasText(tt, nui.T("{0} deliverables", s.Deliverables)) {
+			t.Errorf("%s: no count of its %d deliverables", task.Title, s.Deliverables)
+		}
+	}
+	n := 0
+	for _, s := range tt.Texts() {
+		if strings.HasPrefix(s, "Its task") {
+			n++
+		}
+	}
+	if n == 0 || n < cards-1 {
+		t.Errorf("%d cards, %d Its task lines", cards, n)
+	}
+	var pill string
+	for _, s := range tt.Texts() {
+		if strings.HasSuffix(s, " deliverables") && s != "Open its deliverables" {
+			pill = s
+			break
+		}
+	}
+	if pill == "" {
+		t.Fatalf("no deliverables count on any card: %q", tt.Texts())
+	}
+	if err := tt.Click(pill); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := a.Router.Path() + "?task=" + a.Router.Query("task"); !strings.HasPrefix(got, "/deliverables?task=t") {
+		t.Errorf("the count opened %q", got)
 	}
 }
