@@ -30,6 +30,7 @@ package graph
 import (
 	"github.com/egoist/mygo/ui"
 	"math"
+	"net/url"
 	"paddock/app/client"
 	"paddock/app/nui"
 	"time"
@@ -264,9 +265,23 @@ func (g *gview) empty() {
 			}
 		} else {
 			ui.Text(c, nui.T("No agents yet.")).Bold().TextColor(k.Text2)
-			if nui.Btn(c, nui.T("New task"), "plus", nui.BtnDefault, nui.BtnMd).Clicked() {
-				g.p.Go("/new")
-			}
+			NewTaskButton(c, g.p)
 		}
 	})
+}
+
+// NewTaskButton opens the task form from an empty board or graph.
+func NewTaskButton(c *ui.Context, p *nui.Page) {
+	if nui.Btn(c, nui.T("New task"), "plus", nui.BtnDefault, nui.BtnMd).Clicked() {
+		goToNewTask(p)
+	}
+}
+
+// goToNewTask opens the task form with the board's project when exactly one is selected.
+func goToNewTask(p *nui.Page) {
+	to := "/new"
+	if projects := nui.BoardFiltersOf(p).Project; len(projects) == 1 {
+		to += "?project=" + url.QueryEscape(projects[0])
+	}
+	p.Go(to)
 }

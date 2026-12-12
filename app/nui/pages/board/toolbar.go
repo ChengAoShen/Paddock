@@ -87,7 +87,7 @@ const (
 	foldSort           // the sort too
 )
 
-func toolbar(c *ui.Context, p *nui.Page, w *client.Workspace, f nui.BoardFilters, viewName string, drawerBtn bool, hiddenAsleep int) {
+func toolbar(c *ui.Context, p *nui.Page, w *client.Workspace, f nui.BoardFilters, viewName string, drawerBtn bool, hiddenAsleep int, graphLive bool) {
 	k := nui.Tok(c)
 	bar := nui.Glass(c, ui.Row(c).Absolute().Left(12).Right(12).Top(12).Height(48).Padding(0, 8).Gap(8).Radius(nui.RBtn+8)).
 		Background(over(k.GlassBG, k.WindowTint)).Label(nui.T("Board")).ZIndex(12)
@@ -101,7 +101,7 @@ func toolbar(c *ui.Context, p *nui.Page, w *client.Workspace, f nui.BoardFilters
 	bar.Children(func() {
 		if newHere(w, viewName) {
 			// the Graph's "＋ New" menu (graph/newmenu.go), at the bar's left
-			graph.NewButton(c, p, lv >= foldIcons)
+			graph.NewButton(c, p, lv >= foldIcons, graphLive)
 			sep(c)
 		}
 		viewSwitch(c, p, viewName, lv >= foldViewWords)

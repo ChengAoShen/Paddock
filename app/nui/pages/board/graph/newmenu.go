@@ -59,8 +59,8 @@ type newMenu struct {
 
 // NewButton is the Graph toolbar's "＋ New", at its left, in the accent
 // colour: the bar's one New button. iconOnly where the toolbar is narrow. A
-// second click closes the menu.
-func NewButton(c *ui.Context, p *nui.Page, iconOnly bool) ui.Element {
+// second click closes the menu. Without a graph, the button opens the task form.
+func NewButton(c *ui.Context, p *nui.Page, iconOnly, graphLive bool) ui.Element {
 	label := nui.T("New")
 	var b ui.Element
 	if iconOnly {
@@ -70,7 +70,10 @@ func NewButton(c *ui.Context, p *nui.Page, iconOnly bool) ui.Element {
 	}
 	b.Label(label).Tooltip(label + " (N)").Shrink(0)
 	if b.Clicked() {
-		if s := pageStateOf(p.App).last; s != nil && (s.nm.open || c.Now().Sub(s.nm.closed) < 400*time.Millisecond) {
+		if !graphLive {
+			pageStateOf(p.App).newAsk.on = false
+			goToNewTask(p)
+		} else if s := pageStateOf(p.App).last; s != nil && (s.nm.open || c.Now().Sub(s.nm.closed) < 400*time.Millisecond) {
 			s.nm.open = false
 		} else {
 			pageStateOf(p.App).newAsk.on, pageStateOf(p.App).newAsk.r = true, b.Bounds()

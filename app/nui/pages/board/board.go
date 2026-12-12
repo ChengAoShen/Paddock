@@ -157,7 +157,7 @@ func view(c *ui.Context, p *nui.Page) {
 				case len(w.Tasks) == 0:
 					ui.Column(c).Grow(1).PaddingTop(64).Children(func() {
 						nui.Empty(c, nui.T("No tasks yet"), func() {
-							ui.Text(c, nui.T("Press ⌘N to start a team")).TextAlign(ui.Center).FontSize(nui.FSSm)
+							graph.NewTaskButton(c, p)
 							// A fresh install: the phone, to approve from anywhere.
 							if ok, _ := p.App.CanPairPhone(); ok && nui.PairedPhones(w) == 0 {
 								ui.Text(c, nui.T("Pair your phone to approve from anywhere")).TextAlign(ui.Center).FontSize(nui.FSSm).Margin(10, 0, 0, 0)
@@ -188,7 +188,8 @@ func view(c *ui.Context, p *nui.Page) {
 						containsStr(f.Status, "stopped") ||
 						graph.SearchQuery(p.App) != ""
 					graphAgents, hiddenAsleep := graph.FilterAsleep(all, w.Attention, showAsleep)
-					if len(graphAgents) == 0 && hiddenAsleep > 0 {
+					graphLive := len(graphAgents) > 0 || hiddenAsleep == 0
+					if !graphLive {
 						ui.Column(c).Grow(1).PaddingTop(64).Children(func() {
 							nui.Empty(c, nui.T("All agents are asleep"), func() {
 								if nui.Btn(c, nui.T("Show {0} asleep", hiddenAsleep), "moon", nui.BtnDefault, nui.BtnSm).Clicked() {
@@ -199,10 +200,10 @@ func view(c *ui.Context, p *nui.Page) {
 					} else {
 						graphView(c, p, graphAgents, nil)
 					}
-					toolbar(c, p, w, f, viewName, !docked, hiddenAsleep)
+					toolbar(c, p, w, f, viewName, !docked, hiddenAsleep, graphLive)
 					return
 				}
-				toolbar(c, p, w, f, viewName, !docked, 0)
+				toolbar(c, p, w, f, viewName, !docked, 0, false)
 			})
 			quotaStrip(c, p, w)
 		})

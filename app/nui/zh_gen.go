@@ -387,7 +387,7 @@ var zhStrings = map[string]string{
 	"New project":                       "新项目",
 	"New project {0}":                   "新项目 {0}",
 	"New project…":                      "新项目…",
-	"New task":                          "新任务",
+	"New task":                          "新建任务",
 	"New team":                          "新建",
 	"Next branch":                       "下一个分支",
 	"Next run: {0}":                     "下次运行：{0}",
