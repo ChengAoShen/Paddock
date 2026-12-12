@@ -62,3 +62,18 @@ func init() {
 		zhNative[en] = zh
 	}
 }
+
+// Chinese translations: Extensions' official extensions and the browser
+// inside them (整修 2.5).
+func init() {
+	for en, zh := range map[string]string{
+		"Official extensions":          "官方扩展",
+		"Connected to Chrome":          "已连接 Chrome",
+		"Install the Chrome extension": "安装 Chrome 插件",
+		"Extension folder":             "插件文件夹",
+		"Back to Extensions":           "返回扩展",
+		"A Chrome your agents use; sign in once and they reuse it": "Agent 用的 Chrome，登录一次就能一直用",
+	} {
+		zhNative[en] = zh
+	}
+}

@@ -33,7 +33,7 @@ const navLayoutVersion = 1
 func DefaultNav() NavSet {
 	return NavSet{
 		Pinned: []string{"home", "board", "sessions", "schedule", "deliverables", "routing", "library"},
-		More:   []string{"rules", "devices", "agents", "browser"},
+		More:   []string{"rules", "devices", "agents"},
 	}
 }
 
