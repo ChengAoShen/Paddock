@@ -38,6 +38,7 @@ func view(c *ui.Context, p *nui.Page) {
 		if p.Phone {
 			quotaButton(c, p, w)
 		}
+		quotaNudge(c.Key("quota-nudge"), p, w.Accounts)
 		composer(c, p, w, st)
 		body := ui.Row(c).Gap(14)
 		if p.Phone {

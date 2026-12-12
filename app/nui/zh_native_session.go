@@ -3,6 +3,22 @@ package nui
 // Chinese translations: Conversations, columns, goals, reviews, seat picker and tools.
 func init() {
 	for en, zh := range map[string]string{
+		// Context usage and the Overview quota reminder.
+		"Context & cache":             "上下文与缓存",
+		"Context {0} · Cache hit {1}": "上下文 {0} · 缓存命中 {1}",
+		"Context window":              "上下文窗口",
+		"Cache hit":                   "缓存命中率",
+		"Fresh input":                 "未缓存输入",
+		"Output":                      "输出",
+		"Tools":                       "工具",
+		"Replies":                     "回复",
+		"Prompts":                     "提示词",
+		"Thinking":                    "思考",
+		"Images / files":              "图片 / 文件",
+		"Tools take most of the context. Compacting can free room.": "工具占用了大部分上下文。压缩可以腾出空间。",
+		"Quota resetting soon":    "额度即将重置",
+		"{0} has {1}% left ({2})": "{0} 还有 {1}% 的额度（{2}）",
+		"Dismiss quota reminder":  "关闭额度提醒",
 		// Rewind, diff annotations, and deliverable actions.
 		"Restore checkpoint {0}":               "恢复检查点 {0}",
 		"Loading rewind preview…":              "正在加载恢复预览…",

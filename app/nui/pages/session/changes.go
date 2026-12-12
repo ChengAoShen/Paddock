@@ -97,6 +97,7 @@ func changes(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 				}
 			}
 		})
+		contextCard(c.Key("context-cache").Key(d.Agent.ID), d)
 		deliverables.AnnotationBar(c, p, "session:"+d.Agent.ID, d.Agent.ID, false)
 		if len(d.Files) == 0 {
 			ui.Text(c, nui.T("No changes yet.")).FontSize(nui.FSSm).TextColor(k.Text3)
