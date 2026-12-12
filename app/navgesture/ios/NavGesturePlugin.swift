@@ -10,6 +10,7 @@ final class NavGesturePlugin: MyGoPlugin {
 
     init() {
         NavGesturePlugin.swap()
+        StackGuard.install() // StackGuard.swift
     }
 
     private static func swap() {
