@@ -10,11 +10,9 @@ import (
 	_ "paddock/app/nui/pages/routing"
 )
 
-// registered says whether a kind is registered. "routing" registers in
-// pages/routing/widget.go on 额度路由's branch (paddock/5dd98a8e1120);
-// until the two merge it is allowed here. Remove it from this once merged.
+// registered says whether a kind is registered.
 func registered(kind string) bool {
-	return contains(nui.WidgetKinds(), kind) || kind == "routing"
+	return contains(nui.WidgetKinds(), kind)
 }
 
 func kindsOf(items []nui.GridItem) []string {
