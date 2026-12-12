@@ -9,6 +9,7 @@
 
 const GROUP_TITLE_ACTIVE = 'Paddock';
 const GROUP_TITLE_STOPPED = 'Paddock (Stopped)';
+const KEEPALIVE_ALARM = 'paddock-bridge-keepalive';
 
 let bridgeConfig = { bridgeUrl: 'ws://127.0.0.1:10333/ext/ws', token: '' };
 let ws = null;
@@ -99,6 +100,16 @@ async function updateGroupVisual() {
   } catch (_) {}
 }
 
+async function ensureContentInjected(tabId) {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (!tab || !tab.url || (!tab.url.startsWith('http://') && !tab.url.startsWith('https://'))) {
+      return;
+    }
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
+  } catch (_) {}
+}
+
 async function addTabToGroup(tabId) {
   let gid = await resolveGroupId();
   if (gid === chrome.tabGroups.TAB_GROUP_ID_NONE) {
@@ -108,7 +119,17 @@ async function addTabToGroup(tabId) {
     await chrome.tabs.group({ groupId: gid, tabIds: [tabId] });
   }
   await updateGroupVisual();
+  await ensureContentInjected(tabId);
   notifyContentState(tabId, true, stopped);
+  try {
+    const t = await chrome.tabs.get(tabId);
+    if (t) {
+      sendBridge({
+        type: 'tab_created',
+        tab: { id: String(t.id), title: t.title || '', url: t.url || '', active: Boolean(t.active) },
+      });
+    }
+  } catch (_) {}
   pushTabsSnapshot();
   return gid;
 }
@@ -119,6 +140,7 @@ async function removeTabFromGroup(tabId) {
     await chrome.tabs.ungroup([tabId]);
   } catch (_) {}
   notifyContentState(tabId, false, false);
+  sendBridge({ type: 'tab_removed', tabId: String(tabId) });
   pushTabsSnapshot();
 }
 
@@ -126,6 +148,7 @@ async function ensureAttached(tabId) {
   if (attachedTabs.has(tabId)) return;
   await chrome.debugger.attach({ tabId }, '1.3');
   attachedTabs.add(tabId);
+  await ensureContentInjected(tabId);
   notifyContentState(tabId, true, stopped);
 }
 
@@ -154,7 +177,9 @@ function notifyContentState(tabId, active, isStopped) {
 async function notifyAllGroupTabs() {
   const tabs = await listGroupTabs();
   for (const t of tabs) {
-    notifyContentState(Number(t.id), true, stopped);
+    const id = Number(t.id);
+    await ensureContentInjected(id);
+    notifyContentState(id, true, stopped);
   }
 }
 
@@ -234,6 +259,21 @@ async function handleBridgeMessage(msg) {
       }
       return;
     }
+    case 'close_tab': {
+      const tabId = Number(msg.tabId);
+      if (!(await isTabInGroup(tabId))) {
+        sendBridge({ type: 'close_result', reqId: msg.reqId, error: 'Tab is not in the Paddock tab group' });
+        return;
+      }
+      try {
+        await detachTab(tabId);
+        await chrome.tabs.remove(tabId);
+        sendBridge({ type: 'close_result', reqId: msg.reqId, ok: true });
+      } catch (err) {
+        sendBridge({ type: 'close_result', reqId: msg.reqId, error: String(err) });
+      }
+      return;
+    }
     case 'cdp': {
       const tabId = Number(msg.tabId);
       if (stopped) {
@@ -273,7 +313,34 @@ function scheduleReconnect() {
   if (reconnectTimer) return;
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
-    connectBridge();
+    function ensureKeepaliveAlarm() {
+  try {
+    chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 0.5 });
+  } catch (_) {}
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm && alarm.name === KEEPALIVE_ALARM) {
+    if (!connected) {
+      connectBridge();
+    } else {
+      sendBridge({ type: 'ping' });
+    }
+  }
+});
+
+chrome.runtime.onInstalled.addListener(() => {
+  ensureKeepaliveAlarm();
+  connectBridge();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  ensureKeepaliveAlarm();
+  connectBridge();
+});
+
+ensureKeepaliveAlarm();
+connectBridge();
   }, reconnectDelay);
   reconnectDelay = Math.min(reconnectDelay * 2, 10000);
 }
@@ -334,7 +401,7 @@ chrome.debugger.onDetach.addListener((source) => {
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (paddockGroupId !== chrome.tabGroups.TAB_GROUP_ID_NONE && tab.groupId === paddockGroupId) {
     if (changeInfo.status === 'complete') {
-      notifyContentState(tabId, true, stopped);
+      ensureContentInjected(tabId).then(() => notifyContentState(tabId, true, stopped));
     }
     if (changeInfo.title || changeInfo.url || changeInfo.status === 'complete') {
       pushTabsSnapshot();
@@ -343,7 +410,10 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  attachedTabs.delete(tabId);
+  const wasTracked = attachedTabs.delete(tabId);
+  if (wasTracked || paddockGroupId !== chrome.tabGroups.TAB_GROUP_ID_NONE) {
+    sendBridge({ type: 'tab_removed', tabId: String(tabId) });
+  }
   pushTabsSnapshot();
 });
 
@@ -391,4 +461,31 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true;
 });
 
+function ensureKeepaliveAlarm() {
+  try {
+    chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 0.5 });
+  } catch (_) {}
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm && alarm.name === KEEPALIVE_ALARM) {
+    if (!connected) {
+      connectBridge();
+    } else {
+      sendBridge({ type: 'ping' });
+    }
+  }
+});
+
+chrome.runtime.onInstalled.addListener(() => {
+  ensureKeepaliveAlarm();
+  connectBridge();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  ensureKeepaliveAlarm();
+  connectBridge();
+});
+
+ensureKeepaliveAlarm();
 connectBridge();

@@ -210,4 +210,152 @@ func TestAPIExtensionModeSwitch(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(st.ExtensionDir, "manifest.json")); err != nil {
 		t.Fatalf("extension not materialized on mode switch: %v", err)
 	}
+	for _, icon := range []string{"icons/icon16.png", "icons/icon48.png", "icons/icon128.png"} {
+		if _, err := os.Stat(filepath.Join(st.ExtensionDir, filepath.FromSlash(icon))); err != nil {
+			t.Fatalf("missing materialized icon %s: %v", icon, err)
+		}
+	}
+	manifestBytes, err := os.ReadFile(filepath.Join(st.ExtensionDir, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(manifestBytes), "content_scripts") {
+		t.Fatal("manifest.json must not statically inject content_scripts on all URLs")
+	}
+}
+
+func TestExtBridgePlaywrightHandshakeAndConcurrency(t *testing.T) {
+	home := t.TempDir()
+	b := New(home)
+	eb, err := StartExtBridge(b, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eb.Close()
+
+	tok, err := b.ExtToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	extConn, _, err := websocket.Dial(ctx, eb.ExtWSURL()+"?token="+tok, &websocket.DialOptions{
+		HTTPHeader: http.Header{"Origin": []string{"chrome-extension://abcdefghijklmnop"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer extConn.CloseNow()
+
+	// Simulated MV3 extension handling list_tabs, cdp, close_tab.
+	go func() {
+		for {
+			_, raw, err := extConn.Read(ctx)
+			if err != nil {
+				return
+			}
+			var msg extMsg
+			if json.Unmarshal(raw, &msg) != nil {
+				continue
+			}
+			switch msg.Type {
+			case "list_tabs":
+				reply, _ := json.Marshal(extMsg{
+					Type:  "list_tabs_result",
+					ReqID: msg.ReqID,
+					Tabs:  []TabInfo{{ID: "77", Title: "App", URL: "https://example.com"}},
+				})
+				_ = extConn.Write(ctx, websocket.MessageText, reply)
+			case "cdp":
+				reply, _ := json.Marshal(extMsg{
+					Type:   "cdp_result",
+					ReqID:  msg.ReqID,
+					Result: json.RawMessage(`{"result":{"value":"pw-ok"}}`),
+				})
+				_ = extConn.Write(ctx, websocket.MessageText, reply)
+			case "close_tab":
+				if msg.TabID != "77" {
+					reply, _ := json.Marshal(extMsg{Type: "close_result", ReqID: msg.ReqID, Error: "Tab is not in the Paddock tab group"})
+					_ = extConn.Write(ctx, websocket.MessageText, reply)
+					continue
+				}
+				reply, _ := json.Marshal(extMsg{Type: "close_result", ReqID: msg.ReqID, OK: true})
+				_ = extConn.Write(ctx, websocket.MessageText, reply)
+			}
+		}
+	}()
+
+	// Wait for connection.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && !eb.Connected() {
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	// Connect Playwright-style browser CDP client.
+	bw, _, err := websocket.Dial(ctx, "ws://"+eb.Addr()+"/devtools/browser/ext", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bw.CloseNow()
+
+	send := func(msg map[string]any) {
+		t.Helper()
+		raw, _ := json.Marshal(msg)
+		if err := bw.Write(ctx, websocket.MessageText, raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readUntil := func(match func(map[string]any) bool) map[string]any {
+		t.Helper()
+		for {
+			_, raw, err := bw.Read(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var m map[string]any
+			if json.Unmarshal(raw, &m) == nil && match(m) {
+				return m
+			}
+		}
+	}
+
+	// 1. Target.getBrowserContexts
+	send(map[string]any{"id": 1, "method": "Target.getBrowserContexts"})
+	r1 := readUntil(func(m map[string]any) bool { return m["id"] == float64(1) })
+	if _, ok := r1["result"]; !ok {
+		t.Fatalf("missing result for getBrowserContexts: %+v", r1)
+	}
+
+	// 2. Target.setAutoAttach(autoAttach: true, flatten: true) -> emits Target.attachedToTarget
+	send(map[string]any{"id": 2, "method": "Target.setAutoAttach", "params": map[string]any{"autoAttach": true, "flatten": true}})
+	ev := readUntil(func(m map[string]any) bool { return m["method"] == "Target.attachedToTarget" })
+	params, _ := ev["params"].(map[string]any)
+	sid, _ := params["sessionId"].(string)
+	if sid == "" {
+		t.Fatalf("expected sessionId in Target.attachedToTarget: %+v", ev)
+	}
+	_ = readUntil(func(m map[string]any) bool { return m["id"] == float64(2) })
+
+	// 3. Runtime.runIfWaitingForDebugger + Runtime.evaluate via flattened sessionId
+	send(map[string]any{"id": 3, "sessionId": sid, "method": "Runtime.runIfWaitingForDebugger"})
+	_ = readUntil(func(m map[string]any) bool { return m["id"] == float64(3) })
+
+	send(map[string]any{"id": 4, "sessionId": sid, "method": "Runtime.evaluate", "params": map[string]any{"expression": "1+1"}})
+	r4 := readUntil(func(m map[string]any) bool { return m["id"] == float64(4) })
+	if r4["sessionId"] != sid {
+		t.Fatalf("expected echoed sessionId %q, got %+v", sid, r4)
+	}
+
+	// 4. Target.closeTarget refuses non-group tab, accepts group tab.
+	send(map[string]any{"id": 5, "method": "Target.closeTarget", "params": map[string]any{"targetId": "999"}})
+	r5 := readUntil(func(m map[string]any) bool { return m["id"] == float64(5) })
+	if r5["error"] == nil {
+		t.Fatalf("expected error closing non-group tab: %+v", r5)
+	}
+	send(map[string]any{"id": 6, "method": "Target.closeTarget", "params": map[string]any{"targetId": "77"}})
+	r6 := readUntil(func(m map[string]any) bool { return m["id"] == float64(6) })
+	if r6["error"] != nil {
+		t.Fatalf("unexpected error closing group tab: %+v", r6)
+	}
 }

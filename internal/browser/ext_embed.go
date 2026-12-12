@@ -16,7 +16,7 @@ import (
 	"paddock/internal/proc"
 )
 
-//go:embed ext/*
+//go:embed ext
 var extFiles embed.FS
 
 // ModeDedicated drives Paddock's isolated Chrome profile; ModeExtension drives
@@ -82,21 +82,27 @@ func (b *Browser) EnsureExtensionAt(bridgeWSURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	entries, err := fs.ReadDir(extFiles, "ext")
+	err = fs.WalkDir(extFiles, "ext", func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel := strings.TrimPrefix(path, "ext")
+		rel = strings.TrimPrefix(rel, "/")
+		if rel == "" {
+			return nil
+		}
+		dst := filepath.Join(dir, filepath.FromSlash(rel))
+		if d.IsDir() {
+			return os.MkdirAll(dst, 0o700)
+		}
+		data, err := extFiles.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(dst, data, 0o600)
+	})
 	if err != nil {
 		return "", err
-	}
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		data, err := extFiles.ReadFile("ext/" + entry.Name())
-		if err != nil {
-			return "", err
-		}
-		if err := os.WriteFile(filepath.Join(dir, entry.Name()), data, 0o600); err != nil {
-			return "", err
-		}
 	}
 	cfg, _ := json.MarshalIndent(map[string]string{
 		"bridgeUrl": bridgeWSURL,

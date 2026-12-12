@@ -34,14 +34,15 @@ type ExtBridge struct {
 	addr string
 	tok  string
 
-	mu      sync.Mutex
-	extConn *websocket.Conn
-	tabs    []TabInfo
-	stopped bool
-	pending map[string]chan extMsg
-	subs    map[string]map[chan extMsg]struct{} // tabID (or "*" for browser) -> subscribers
-	reqSeq  atomic.Int64
-	closed  bool
+	mu         sync.Mutex
+	extWriteMu sync.Mutex
+	extConn    *websocket.Conn
+	tabs       []TabInfo
+	stopped    bool
+	pending    map[string]chan extMsg
+	subs       map[string]map[chan extMsg]struct{} // tabID (or "*" for browser) -> subscribers
+	reqSeq     atomic.Int64
+	closed     bool
 }
 
 type extMsg struct {
@@ -230,7 +231,7 @@ func (eb *ExtBridge) onExtMsg(ctx context.Context, msg extMsg) {
 		eb.stopped = false
 		eb.mu.Unlock()
 		_ = eb.b.Resume(ctx)
-	case "cdp_event":
+	case "cdp_event", "tab_created", "tab_removed":
 		eb.broadcastEvent(msg)
 	default:
 		if msg.ReqID != "" {
@@ -256,6 +257,8 @@ func (eb *ExtBridge) sendExt(ctx context.Context, msg extMsg) error {
 	if err != nil {
 		return err
 	}
+	eb.extWriteMu.Lock()
+	defer eb.extWriteMu.Unlock()
 	wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	return conn.Write(wctx, websocket.MessageText, data)
@@ -436,9 +439,19 @@ func (eb *ExtBridge) handlePageWS(w http.ResponseWriter, r *http.Request) {
 
 	evCh, unsub := eb.subscribe(tabID)
 	defer unsub()
+	done := make(chan struct{})
+	defer close(done)
 	go func() {
-		for ev := range evCh {
-			_ = writeJSON(map[string]any{"method": ev.Method, "params": ev.Params})
+		for {
+			select {
+			case <-done:
+				return
+			case ev := <-evCh:
+				if ev.Type != "cdp_event" {
+					continue
+				}
+				_ = writeJSON(map[string]any{"method": ev.Method, "params": ev.Params})
+			}
 		}
 	}()
 
@@ -497,24 +510,112 @@ func (eb *ExtBridge) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
 		return conn.Write(r.Context(), websocket.MessageText, b)
 	}
 
-	sessions := map[string]string{} // sessionId -> tabID
+	sessions := map[string]string{}    // sessionId -> tabID
+	tabSessions := map[string]string{} // tabID -> primary auto-attached sessionId
+	var discover, autoAttach bool
 	var sessMu sync.Mutex
 	var sessSeq atomic.Int64
 
+	targetInfo := func(t TabInfo, attached bool) map[string]any {
+		return map[string]any{
+			"targetId":        t.ID,
+			"type":            "page",
+			"title":           t.Title,
+			"url":             t.URL,
+			"attached":        attached,
+			"canAccessOpener": false,
+		}
+	}
+
+	attachTab := func(t TabInfo) string {
+		sessMu.Lock()
+		if existing := tabSessions[t.ID]; existing != "" {
+			sessMu.Unlock()
+			return existing
+		}
+		sid := fmt.Sprintf("paddock-sess-%d", sessSeq.Add(1))
+		sessions[sid] = t.ID
+		tabSessions[t.ID] = sid
+		sessMu.Unlock()
+		_ = writeJSON(map[string]any{
+			"method": "Target.attachedToTarget",
+			"params": map[string]any{
+				"sessionId":          sid,
+				"targetInfo":         targetInfo(t, true),
+				"waitingForDebugger": false,
+			},
+		})
+		return sid
+	}
+
 	evCh, unsub := eb.subscribe("*")
 	defer unsub()
+	done := make(chan struct{})
+	defer close(done)
 	go func() {
-		for ev := range evCh {
-			sessMu.Lock()
-			var matched []string
-			for sid, tid := range sessions {
-				if tid == ev.TabID {
-					matched = append(matched, sid)
+		for {
+			select {
+			case <-done:
+				return
+			case ev := <-evCh:
+				switch ev.Type {
+				case "cdp_event":
+					sessMu.Lock()
+					var matched []string
+					for sid, tid := range sessions {
+						if tid == ev.TabID {
+							matched = append(matched, sid)
+						}
+					}
+					sessMu.Unlock()
+					for _, sid := range matched {
+						_ = writeJSON(map[string]any{"sessionId": sid, "method": ev.Method, "params": ev.Params})
+					}
+				case "tab_created":
+					if ev.Tab == nil {
+						continue
+					}
+					sessMu.Lock()
+					d, aa := discover, autoAttach
+					already := tabSessions[ev.Tab.ID] != ""
+					sessMu.Unlock()
+					if d {
+						_ = writeJSON(map[string]any{
+							"method": "Target.targetCreated",
+							"params": map[string]any{"targetInfo": targetInfo(*ev.Tab, already)},
+						})
+					}
+					if aa && !already {
+						attachTab(*ev.Tab)
+					}
+				case "tab_removed":
+					if ev.TabID == "" {
+						continue
+					}
+					sessMu.Lock()
+					d := discover
+					var detached []string
+					for sid, tid := range sessions {
+						if tid == ev.TabID {
+							detached = append(detached, sid)
+							delete(sessions, sid)
+						}
+					}
+					delete(tabSessions, ev.TabID)
+					sessMu.Unlock()
+					for _, sid := range detached {
+						_ = writeJSON(map[string]any{
+							"method": "Target.detachedFromTarget",
+							"params": map[string]any{"sessionId": sid, "targetId": ev.TabID},
+						})
+					}
+					if d {
+						_ = writeJSON(map[string]any{
+							"method": "Target.targetDestroyed",
+							"params": map[string]any{"targetId": ev.TabID},
+						})
+					}
 				}
-			}
-			sessMu.Unlock()
-			for _, sid := range matched {
-				_ = writeJSON(map[string]any{"sessionId": sid, "method": ev.Method, "params": ev.Params})
 			}
 		}
 	}()
@@ -543,6 +644,10 @@ func (eb *ExtBridge) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
 				_ = writeJSON(map[string]any{"id": req.ID, "sessionId": req.SessionID, "error": map[string]any{"code": -32000, "message": "unknown sessionId"}})
 				continue
 			}
+			if req.Method == "Runtime.runIfWaitingForDebugger" {
+				_ = writeJSON(map[string]any{"id": req.ID, "sessionId": req.SessionID, "result": map[string]any{}})
+				continue
+			}
 			if eb.b.Stopped() {
 				_ = writeJSON(map[string]any{"id": req.ID, "sessionId": req.SessionID, "error": map[string]any{"code": -32000, "message": "Browser control was stopped by the user"}})
 				continue
@@ -566,14 +671,59 @@ func (eb *ExtBridge) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		// Browser-level Target/Browser commands for Playwright MCP discovery.
+		// Browser-level Target/Browser commands for Playwright connectOverCDP compatibility.
 		switch req.Method {
 		case "Browser.getVersion":
 			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{
 				"protocolVersion": "1.3",
 				"product":         "Chrome (Paddock Extension)",
+				"revision":        "paddock-ext-bridge",
 				"userAgent":       "PaddockExtensionBridge/1.0",
+				"jsVersion":       "V8",
 			}})
+		case "Target.getBrowserContexts":
+			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{
+				"browserContextIds": []string{},
+			}})
+		case "Target.setDiscoverTargets":
+			var p struct {
+				Discover bool `json:"discover"`
+			}
+			_ = json.Unmarshal(req.Params, &p)
+			sessMu.Lock()
+			discover = p.Discover
+			sessMu.Unlock()
+			if p.Discover {
+				if tabs, err := eb.listTabs(r.Context()); err == nil {
+					for _, t := range tabs {
+						sessMu.Lock()
+						att := tabSessions[t.ID] != ""
+						sessMu.Unlock()
+						_ = writeJSON(map[string]any{
+							"method": "Target.targetCreated",
+							"params": map[string]any{"targetInfo": targetInfo(t, att)},
+						})
+					}
+				}
+			}
+			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{}})
+		case "Target.setAutoAttach":
+			var p struct {
+				AutoAttach bool `json:"autoAttach"`
+				Flatten    bool `json:"flatten"`
+			}
+			_ = json.Unmarshal(req.Params, &p)
+			sessMu.Lock()
+			autoAttach = p.AutoAttach
+			sessMu.Unlock()
+			if p.AutoAttach {
+				if tabs, err := eb.listTabs(r.Context()); err == nil {
+					for _, t := range tabs {
+						attachTab(t)
+					}
+				}
+			}
+			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{}})
 		case "Target.getTargets":
 			tabs, err := eb.listTabs(r.Context())
 			if err != nil {
@@ -582,9 +732,10 @@ func (eb *ExtBridge) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
 			}
 			infos := make([]map[string]any, 0, len(tabs))
 			for _, t := range tabs {
-				infos = append(infos, map[string]any{
-					"targetId": t.ID, "type": "page", "title": t.Title, "url": t.URL, "attached": false,
-				})
+				sessMu.Lock()
+				att := tabSessions[t.ID] != ""
+				sessMu.Unlock()
+				infos = append(infos, targetInfo(t, att))
 			}
 			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{"targetInfos": infos}})
 		case "Target.createTarget":
@@ -603,16 +754,25 @@ func (eb *ExtBridge) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
 				_ = writeJSON(map[string]any{"id": req.ID, "error": map[string]any{"code": -32000, "message": msg}})
 				continue
 			}
+			sessMu.Lock()
+			d, aa := discover, autoAttach
+			sessMu.Unlock()
+			if d {
+				_ = writeJSON(map[string]any{
+					"method": "Target.targetCreated",
+					"params": map[string]any{"targetInfo": targetInfo(*res.Tab, aa)},
+				})
+			}
+			if aa {
+				attachTab(*res.Tab)
+			}
 			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{"targetId": res.Tab.ID}})
 		case "Target.attachToTarget":
 			var p struct {
 				TargetID string `json:"targetId"`
 			}
 			_ = json.Unmarshal(req.Params, &p)
-			sid := fmt.Sprintf("paddock-sess-%d", sessSeq.Add(1))
-			sessMu.Lock()
-			sessions[sid] = p.TargetID
-			sessMu.Unlock()
+			sid := attachTab(TabInfo{ID: p.TargetID})
 			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{"sessionId": sid}})
 		case "Target.detachFromTarget":
 			var p struct {
@@ -620,8 +780,52 @@ func (eb *ExtBridge) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = json.Unmarshal(req.Params, &p)
 			sessMu.Lock()
+			tid := sessions[p.SessionID]
 			delete(sessions, p.SessionID)
+			if tid != "" && tabSessions[tid] == p.SessionID {
+				delete(tabSessions, tid)
+			}
 			sessMu.Unlock()
+			if tid != "" {
+				_ = writeJSON(map[string]any{
+					"method": "Target.detachedFromTarget",
+					"params": map[string]any{"sessionId": p.SessionID, "targetId": tid},
+				})
+			}
+			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{}})
+		case "Target.closeTarget":
+			var p struct {
+				TargetID string `json:"targetId"`
+			}
+			_ = json.Unmarshal(req.Params, &p)
+			cctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			res, err := eb.callExt(cctx, extMsg{Type: "close_tab", TabID: p.TargetID})
+			cancel()
+			if err != nil || res.Error != "" {
+				msg := res.Error
+				if err != nil {
+					msg = err.Error()
+				}
+				_ = writeJSON(map[string]any{"id": req.ID, "error": map[string]any{"code": -32000, "message": msg}})
+				continue
+			}
+			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{"success": true}})
+		case "Target.activateTarget":
+			var p struct {
+				TargetID string `json:"targetId"`
+			}
+			_ = json.Unmarshal(req.Params, &p)
+			cctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			res, err := eb.callExt(cctx, extMsg{Type: "activate_tab", TabID: p.TargetID})
+			cancel()
+			if err != nil || res.Error != "" {
+				msg := res.Error
+				if err != nil {
+					msg = err.Error()
+				}
+				_ = writeJSON(map[string]any{"id": req.ID, "error": map[string]any{"code": -32000, "message": msg}})
+				continue
+			}
 			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{}})
 		default:
 			_ = writeJSON(map[string]any{"id": req.ID, "result": map[string]any{}})

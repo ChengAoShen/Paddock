@@ -3,7 +3,13 @@
   "name": "Paddock Browser Bridge",
   "version": "0.1.0",
   "description": "Lets Paddock agents work inside a dedicated Paddock tab group in your Chrome with a visual border and instant Stop button.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "permissions": [
+    "alarms",
     "debugger",
     "tabs",
     "tabGroups",
@@ -19,17 +25,11 @@
   },
   "action": {
     "default_title": "Paddock Browser Bridge",
-    "default_popup": "popup.html"
-  },
-  "content_scripts": [
-    {
-      "matches": [
-        "<all_urls>"
-      ],
-      "js": [
-        "content.js"
-      ],
-      "run_at": "document_idle"
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
     }
-  ]
+  }
 }

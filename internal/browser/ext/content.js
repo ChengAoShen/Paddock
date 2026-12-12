@@ -1,5 +1,7 @@
 // Paddock Browser Bridge — Content Script Overlay (Shadow DOM)
 (function () {
+  if (window.__paddockContentLoaded) return;
+  window.__paddockContentLoaded = true;
   const HOST_ID = '__paddock_control_host';
   let isActive = false;
   let isStopped = false;
