@@ -15,10 +15,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
-	"paddock/internal/agentcfg/edit"
 	"paddock/internal/config"
 	"paddock/internal/providers"
 )
@@ -185,9 +185,100 @@ func externalKind(value, fallback string) string {
 	}
 }
 
-// Names locate provider tables. The existing TOML parser reads their values
-// and handles quoted strings, comments and unrelated tables.
-var codexProviderTable = regexp.MustCompile(`(?m)^\s*\[\s*model_providers\s*\.\s*("[^"\n]+"|'[^'\n]+'|[\w-]+)\s*\]`)
+// codexProviderTable matches [model_providers.<id>] section headers.
+var codexProviderTable = regexp.MustCompile(`^\[\s*model_providers\s*\.\s*("[^"\n]+"|'[^'\n]+'|[\w-]+)\s*\]$`)
+
+func parseCodexTOML(data []byte) (defaultModel string, table map[string]map[string]string, order []string, err error) {
+	table = map[string]map[string]string{}
+	section := "" // "" = root, "model_providers:<id>", or "other"
+	curID := ""
+	for _, rawLine := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(stripTOMLComment(rawLine))
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "[") {
+			if !strings.HasSuffix(line, "]") {
+				return "", nil, nil, errors.New("unclosed table header")
+			}
+			if m := codexProviderTable.FindStringSubmatch(line); m != nil {
+				id := strings.Trim(m[1], "\"'")
+				section = "provider"
+				curID = id
+				if _, ok := table[id]; !ok {
+					table[id] = map[string]string{}
+					order = append(order, id)
+				}
+			} else {
+				section = "other"
+				curID = ""
+			}
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key := strings.Trim(strings.TrimSpace(k), "\"'")
+		val, ok := unquoteTOMLString(strings.TrimSpace(v))
+		if !ok {
+			continue
+		}
+		switch section {
+		case "":
+			if key == "model" {
+				defaultModel = val
+			}
+		case "provider":
+			table[curID][key] = val
+		}
+	}
+	return defaultModel, table, order, nil
+}
+
+func stripTOMLComment(line string) string {
+	var quote byte
+	escaped := false
+	for i := 0; i < len(line); i++ {
+		ch := line[i]
+		if quote != 0 {
+			if quote == '"' && escaped {
+				escaped = false
+				continue
+			}
+			if quote == '"' && ch == '\\' {
+				escaped = true
+				continue
+			}
+			if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		if ch == '"' || ch == '\'' {
+			quote = ch
+			continue
+		}
+		if ch == '#' {
+			return line[:i]
+		}
+	}
+	return line
+}
+
+func unquoteTOMLString(s string) (string, bool) {
+	if len(s) >= 2 && s[0] == '\'' && s[len(s)-1] == '\'' {
+		return s[1 : len(s)-1], true
+	}
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		u, err := strconv.Unquote(s)
+		if err != nil {
+			return "", false
+		}
+		return u, true
+	}
+	return "", false
+}
 
 func (s *externalScanner) codex() {
 	const source = "Codex"
@@ -197,23 +288,14 @@ func (s *externalScanner) codex() {
 	if data == nil {
 		return
 	}
-	doc, err := edit.Open(edit.TOML, data)
+	defaultModel, table, order, err := parseCodexTOML(data)
 	if err != nil {
 		s.notes = append(s.notes, "Codex: invalid TOML in .codex/config.toml")
 		return
 	}
-	defaultModel, _ := doc.Str("model")
-	seen := map[string]bool{}
-	for _, match := range codexProviderTable.FindAllStringSubmatch(string(data), -1) {
-		id := strings.Trim(match[1], "\"'")
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		get := func(field string) string {
-			value, _ := doc.Str("model_providers", id, field)
-			return value
-		}
+	for _, id := range order {
+		fields := table[id]
+		get := func(field string) string { return fields[field] }
 		base := get("base_url")
 		key := get("api_key")
 		if key == "" {
@@ -512,7 +594,7 @@ func (g *Gateway) applyExternalConfigs(w http.ResponseWriter, r *http.Request) {
 		}
 		doc["providers"], _ = json.Marshal(raw)
 		data, _ := json.MarshalIndent(doc, "", "  ")
-		if err := edit.WriteAtomic(path, append(data, '\n')); err != nil {
+		if err := writeExternalAtomic(path, append(data, '\n')); err != nil {
 			http.Error(w, "Could not save gateway settings", http.StatusInternalServerError)
 			return
 		}
@@ -525,4 +607,45 @@ func (g *Gateway) applyExternalConfigs(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string][]string{"added": added, "skipped": skipped})
+}
+
+func writeExternalAtomic(path string, data []byte) error {
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".paddock-import-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmp)
+		}
+	}()
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }

@@ -12,6 +12,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"paddock/internal/proc"
 )
 
 //go:embed ext/*
@@ -124,7 +126,7 @@ func (b *Browser) LaunchForExtensionInstall(_ context.Context) (string, error) {
 		args = append(args, "--load-extension="+dir)
 	}
 	args = append(args, "chrome://extensions")
-	cmd := exec.Command(inst.Path, args...)
+	cmd := proc.Hide(exec.Command(inst.Path, args...))
 	detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return dir, fmt.Errorf("open %s: %w", inst.Name, err)
