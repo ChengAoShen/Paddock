@@ -10,11 +10,11 @@ import (
 	"paddock/app/nui"
 )
 
-// secretary is Settings › General Bot: on or off (off by default: nothing
+// secretary is Settings › Secretary Bot: on or off (off by default: nothing
 // runs and no quota is used until it is on), its agent program and model,
 // what it may do, the briefings, a fresh conversation and its notes.
 //
-// It is the category General Bot (sections.go).
+// It is the category Secretary Bot (sections.go).
 func secretary(c *ui.Context, p *nui.Page) {
 	w := p.Workspace()
 	if w == nil || w.Secretary == nil || !nui.Can(w, "full") {
@@ -37,9 +37,9 @@ func secretary(c *ui.Context, p *nui.Page) {
 		}, nui.Choose(p.App, "settings:secretary", s.SecretarySettings, next))
 	}
 	group(c, "", func() {
-		nui.SettingRow(c, nui.T("General Bot"), nui.T("Watches every team and tells you what needs you. Off, it uses no quota."), func() {
+		nui.SettingRow(c, nui.T("Secretary Bot"), nui.T("Watches every team and tells you what needs you. Off, it uses no quota."), func() {
 			on := cur.Enabled
-			if nui.Toggle(c, &on).Label(nui.T("Turn General Bot on")).Changed() {
+			if nui.Toggle(c, &on).Label(nui.T("Turn Secretary Bot on")).Changed() {
 				save(func(x *client.SecretarySettings) { x.Enabled = on })
 			}
 		})

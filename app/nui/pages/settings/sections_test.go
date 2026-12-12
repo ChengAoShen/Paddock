@@ -16,9 +16,9 @@ func TestSettingsDeepLinks(t *testing.T) {
 	} {
 		a, tt := settingsAt(t, c.path, "en", 1440, 3000)
 		if c.path == "/settings?section=secretary" {
-			// The sample's General Bot is off: only its switch shows.
-			if !tt.HasText("Turn General Bot on") && !tt.HasText("Agent program") {
-				t.Errorf("%s: no General Bot: %q", c.path, tt.Texts())
+			// The sample's Secretary Bot is off: only its switch shows.
+			if !tt.HasText("Turn Secretary Bot on") && !tt.HasText("Agent program") {
+				t.Errorf("%s: no Secretary Bot: %q", c.path, tt.Texts())
 			}
 		} else if !tt.HasText(c.want) {
 			t.Errorf("%s: no %q: %q", c.path, c.want, tt.Texts())
@@ -48,23 +48,23 @@ func TestSettingsRemembersCategory(t *testing.T) {
 	}
 }
 
-// The renames: no "Approval rules" or "Secretary Bot" is shown, in either
+// The renames: no "Approval rules" (nor the short-lived "General Bot") is shown, in either
 // language.
 func TestSettingsRenames(t *testing.T) {
 	for _, path := range []string{"/settings?section=agents", "/settings?section=bot", "/settings"} {
 		_, tt := settingsAt(t, path, "en", 1440, 3000)
-		if tt.HasText("Approval rules") || tt.HasText("Secretary Bot") {
+		if tt.HasText("Approval rules") || tt.HasText("General Bot") {
 			t.Errorf("%s: an old name: %q", path, tt.Texts())
 		}
 		if !tt.HasText("Remembered approvals") && path == "/settings?section=agents" {
 			t.Errorf("%s: no Remembered approvals", path)
 		}
 		_, zt := settingsAt(t, path, "zh", 1440, 3000)
-		if zt.HasText("审批规则") || zt.HasText("秘书 Bot") {
+		if zt.HasText("审批规则") || zt.HasText("综合 Bot") {
 			t.Errorf("%s zh: an old name: %q", path, zt.Texts())
 		}
-		if !zt.HasText("综合 Bot") || (!zt.HasText("记住的审批") && path == "/settings?section=agents") {
-			t.Errorf("%s zh: no 综合 Bot or 记住的审批 in the directory: %q", path, zt.Texts())
+		if !zt.HasText("秘书 Bot") || (!zt.HasText("记住的审批") && path == "/settings?section=agents") {
+			t.Errorf("%s zh: no 秘书 Bot or 记住的审批 in the directory: %q", path, zt.Texts())
 		}
 	}
 }

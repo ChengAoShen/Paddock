@@ -51,15 +51,15 @@ func secretaryTab(c *ui.Context, p *nui.Page, w *client.Workspace, cur string, w
 		}
 		word = pageStateOf(p.App).st.asideW-66-2*2-own >= tabsNeed(c, waiting)
 	}
-	b := ui.ButtonBase(c.Key("secretary")).Shrink(0).Height(26).Padding(0, 5).Gap(4).Radius(nui.RTab).Label(nui.T("General Bot"))
+	b := ui.ButtonBase(c.Key("secretary")).Shrink(0).Height(26).Padding(0, 5).Gap(4).Radius(nui.RTab).Label(nui.T("Secretary Bot"))
 	if !word {
-		b.Padding(0, 7).Tooltip(nui.T("General Bot"))
+		b.Padding(0, 7).Tooltip(nui.T("Secretary Bot"))
 		if !s.Enabled {
 			b.Width(30)
 		}
 	}
 	if !s.Enabled {
-		b.Tooltip(nui.T("General Bot: set it up"))
+		b.Tooltip(nui.T("Secretary Bot: set it up"))
 	}
 	if on {
 		b.Background(k.SegOn).Shadow(0, 1, 3, 0, k.SegOnShadow)
@@ -147,14 +147,14 @@ func secretaryPanel(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	ui.Row(c).Gap(10).Shrink(0).Padding(2, 2, 0, 2).Children(func() {
 		nui.SecretaryAvatar(c, 28) // Paddock's mark; the program it runs on is the line under its name
 		ui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, nui.T("General Bot")).FontSize(13).FontWeight(600).TextColor(k.Text).SingleLine()
+			ui.Text(c, nui.T("Secretary Bot")).FontSize(13).FontWeight(600).TextColor(k.Text).SingleLine()
 			sub := s.AgentName
 			if s.Model != "" {
 				sub += " · " + s.Model
 			}
 			ui.Text(c, sub).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
 		})
-		if nui.Btn(c, nui.T("Open"), "", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("Open the conversation with General Bot")).Clicked() {
+		if nui.Btn(c, nui.T("Open"), "", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("Open the conversation with Secretary Bot")).Clicked() {
 			open()
 		}
 	})
@@ -200,7 +200,7 @@ func secretaryPanel(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		nui.Faint(c, nui.T("Sending…"))
 	}
 	ui.Row(c).Height(36).Gap(4).Padding(0, 6, 0, 12).Radius(nui.RTile).Background(k.FieldBG).Border(1, k.FieldBorder).Shrink(0).Children(func() {
-		in := ui.TextInput(c, &pageStateOf(p.App).secState.msg).Placeholder(nui.T("Message General Bot")).Label(nui.T("Message General Bot")).
+		in := ui.TextInput(c, &pageStateOf(p.App).secState.msg).Placeholder(nui.T("Message Secretary Bot")).Label(nui.T("Message Secretary Bot")).
 			FontSize(nui.FSSm).Grow(1).MinWidth(0).Background(ui.Transparent).Border(0, ui.Transparent)
 		if in.Submitted() {
 			send()
@@ -238,7 +238,7 @@ func proposalCard(c *ui.Context, p *nui.Page, pr client.RuleProposal, full bool)
 		}, nil)
 	}
 	nui.Frost(c, ui.Column(c.Key(pr.ID)).Padding(10, 12).Radius(nui.RCard).Gap(6).BorderColor(k.AccentLine)).Label(verb).Children(func() {
-		nui.Faint(c, nui.T("General Bot proposes a rule"))
+		nui.Faint(c, nui.T("Secretary Bot proposes a rule"))
 		ui.Text(c, verb).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
 		var where []string
 		for _, x := range []string{pr.Tool, pr.Project, pr.Agent} {
@@ -283,12 +283,12 @@ func PhoneSecretaryRow(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		}
 	}
 	b := ui.ButtonBase(c.Key("secretary-row")).MinHeight(56).Padding(8, 12).Gap(12).Radius(nui.RCard).Justify(ui.Start).
-		Background(k.FrostBG).Border(1, k.Hairline).Label(nui.T("General Bot"))
+		Background(k.FrostBG).Border(1, k.Hairline).Label(nui.T("Secretary Bot"))
 	b.Children(func() {
 		nui.SecretaryAvatar(c, 28)
 		ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
 			ui.Row(c).Gap(6).Children(func() {
-				ui.Text(c, nui.T("General Bot")).FontSize(15).FontWeight(600).TextColor(k.Text).SingleLine()
+				ui.Text(c, nui.T("Secretary Bot")).FontSize(15).FontWeight(600).TextColor(k.Text).SingleLine()
 				if s.Enabled && s.Unread > 0 {
 					unreadDot(c)
 				}

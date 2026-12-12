@@ -360,7 +360,7 @@ func roleInfo(r client.Role) (string, string) {
 	case client.RoleSubagent:
 		return nui.T("Sub-agent"), nui.T("A helper Claude Code or Codex opened itself; it hands its result back when done. You can read it.")
 	case client.RoleSecretary:
-		return nui.T("General Bot"), nui.T("Watches all teams, sorts out what matters for you, makes schedules and rules. You talk with it on the Overview.")
+		return nui.T("Secretary Bot"), nui.T("Watches all teams, sorts out what matters for you, makes schedules and rules. You talk with it on the Overview.")
 	}
 	return "", ""
 }
@@ -692,12 +692,10 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 		}
 
 		if full && (canReview(p, d) || canGoal(d)) {
-			// Review and the goal: Codex's own commands, in their own group.
-			title := nui.T("Review and goal")
-			if a.Program == "codex" {
-				title = "Codex"
-			}
-			nui.MenuGroup(m, "codex", title, false)
+			// Review and the goal, one group for every program: the
+			// program's own /review and /goal where it has them (Codex,
+			// Claude Code), Paddock's otherwise.
+			nui.MenuGroup(m, "codex", nui.T("Review and goal"), false)
 			codexMenu(m, p, st, d, w) // background.go: review (review.go), goal
 		}
 

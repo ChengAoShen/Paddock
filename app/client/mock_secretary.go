@@ -36,8 +36,8 @@ const (
 )
 
 var mockSecretaryZh = map[string]string{
-	"General Bot":       "综合 Bot",
-	" (by General Bot)": "（综合 Bot 代答）",
+	"Secretary Bot":       "秘书 Bot",
+	" (by Secretary Bot)": "（秘书 Bot 代答）",
 	mockBrief:           "[Paddock brief] 自上次简报以来新增：\n- 后端发来 5 份报告（网页版通行密钥登录）\n- 审批 ap-2，来自 后端：编辑 internal/auth/passkey.go\n- 审批 ap-6，来自 后端：rm -rf internal/auth/testdata/legacy（标为危险）\n- 审批 ap-1，来自 前端：npm install @simplewebauthn/browser@13",
 	mockSecBrief:        "**通行密钥登录项目：**后端团队发来 5 份报告，我核对了 4 份。有 1 项需要你签字：后端对 `internal/auth/passkey.go` 的修改，加上了挑战过期检查（审批在等你，附带改动）。\n\n后端还想删掉旧的登录测试数据；安全守卫标为危险，只能由你决定。",
 	mockSecAsk:          "现在有什么卡住了？",
@@ -68,7 +68,7 @@ func mockSecretary(on bool, now time.Time) (*Secretary, *SessionDetail) {
 	}
 	ago := func(d time.Duration) time.Time { return now.Add(-d).UTC().Truncate(time.Second) }
 	s.Session, s.Status = MockSecretaryID, string(StatusIdle)
-	a := Agent{ID: MockSecretaryID, TaskID: MockSecretaryID, Name: zh("General Bot"), NameSource: "system", Role: RoleSecretary, Program: "claude",
+	a := Agent{ID: MockSecretaryID, TaskID: MockSecretaryID, Name: zh("Secretary Bot"), NameSource: "system", Role: RoleSecretary, Program: "claude",
 		ProgramName: "Claude Code", Icon: "claudecode", Model: s.Model, ModelIcon: IconFor(s.Model), Device: "Studio Mac",
 		Mode: "ask", Status: StatusIdle, Dir: s.Dir, Turns: 2, Started: ago(3 * time.Hour), Updated: ago(1 * time.Minute)}
 	tool := func(id, title string, t time.Duration) Item {
@@ -88,7 +88,7 @@ func mockSecretary(on bool, now time.Time) (*Secretary, *SessionDetail) {
 		{ID: "sec-10", Kind: "agent", Time: ago(2 * time.Minute), Text: zh(mockSecBlocked) + "\n\n> " + zh(mockSecSent)},
 		tool("sec-11", "paddock · propose_rule", 1*time.Minute),
 	}
-	d := &SessionDetail{Agent: a, Task: Task{ID: MockSecretaryID, Title: zh("General Bot"), Status: StatusIdle, Created: a.Started, Updated: a.Updated},
+	d := &SessionDetail{Agent: a, Task: Task{ID: MockSecretaryID, Title: zh("Secretary Bot"), Status: StatusIdle, Created: a.Started, Updated: a.Updated},
 		Team: []Agent{a}, Items: items}
 	s.Last, s.LastTime, s.Unread = zh(mockSecBlocked), ago(2*time.Minute), 2
 	s.Briefs = 1
@@ -156,7 +156,7 @@ func (m *Mock) secretaryCopyLocked() *Secretary {
 	return &s
 }
 
-var errMockSecretaryOff = fmt.Errorf("General Bot is off: turn it on in Settings › General Bot")
+var errMockSecretaryOff = fmt.Errorf("Secretary Bot is off: turn it on in Settings › Secretary Bot")
 
 func (m *Mock) OpenSecretary(ctx context.Context) (*Secretary, error) {
 	m.mu.Lock()

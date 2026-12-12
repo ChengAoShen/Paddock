@@ -36,7 +36,7 @@
 - **落点**：`internal/gateway/import_external.go` + `app/client/import_external.go` + `app/nui/pages/routing/import_external.go`（「从其他工具导入…」弹窗）。
 
 ### 模块 5：高频工作流闭环收口（已完成）
-1. **综合 Bot 结构化确认卡片**：`app/nui/pages/home/confirm.go` 在 `/home` 综合 Bot 输入栏识别中英文结构化日程与周期规则请求，弹出内联确认卡片（标题、时间/Cron、项目一目了然，支持 Escape 取消或改为直接发给 Bot），点「确认创建」才调用 `CreateEvent` / `SaveAutoRule` 落库。
+1. **秘书 Bot 结构化确认卡片**：`app/nui/pages/home/confirm.go` 在 `/home` 秘书 Bot 输入栏识别中英文结构化日程与周期规则请求，弹出内联确认卡片（标题、时间/Cron、项目一目了然，支持 Escape 取消或改为直接发给 Bot），点「确认创建」才调用 `CreateEvent` / `SaveAutoRule` 落库。
 2. **Graph 右键「完成后自动执行…」快捷建规则**：`app/nui/pages/board/graph/node_actions.go` 预填当前 Agent 作为 `WhenDone` 触发源，一键跳到 `/rules` 编辑器。
 3. **检查点回退可选「同时开启新会话（清空 Agent 上下文）」**：`app/nui/pages/session/rewind.go` + `internal/team/ops.go`（新增 `how="fresh"` 零历史交接），默认不勾选；勾选后先恢复文件，再在原工作树开启全新会话并清空旧上下文。
 4. **跨机器成员分支自动推送与拉取合并**：`internal/worktree/merge.go` 新增带护栏的 `PushBranch`/`FetchBranch`（只允许 `paddock/*` 且绝不触碰受保护/默认分支），`internal/team/automerge.go` 在合并远程节点 `paddock/*` 分支前自动拉取再执行合并。

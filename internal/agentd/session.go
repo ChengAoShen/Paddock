@@ -182,7 +182,9 @@ type Session struct {
 	// since).
 	goalCmd, cmdsSeen, goalReports bool
 	goalTimer                      *time.Timer
-	turnOrigin                     string
+	// goalQuietFrom: when the agent last went quiet (goalTaskHold).
+	goalQuietFrom time.Time
+	turnOrigin    string
 	// goalYield: the goal's running turn was stopped for a message sent
 	// now, not by Stop: the goal goes on after it.
 	goalYield bool

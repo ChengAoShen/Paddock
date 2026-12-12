@@ -523,7 +523,7 @@ func nameOf(w *client.Workspace, id string) string {
 		return nui.T("Everyone")
 	}
 	if isSecretary(w, id) {
-		return nui.T("General Bot")
+		return nui.T("Secretary Bot")
 	}
 	for _, a := range w.Agents {
 		if a.ID == id {

@@ -106,6 +106,10 @@ var (
 	goalDecideWait = 5 * time.Second
 	// goalCheckTimeout bounds a goal's check command.
 	goalCheckTimeout = 10 * time.Minute
+	// goalTaskHold is how long a program's goal, its agent idle and quiet,
+	// waits on background tasks still listed as running before its verdict
+	// is read.
+	goalTaskHold = 30 * time.Minute
 )
 
 // goalMark begins the prompts of Paddock's rounds: a note of Paddock's
@@ -586,6 +590,13 @@ func goalVerdict(g *SessionGoal, text string) bool {
 // armGoalTimerLocked counts goalQuiet from now; each update of the agent
 // counts it again (goalActivityLocked). The caller holds s.mu.
 func (s *Session) armGoalTimerLocked(started time.Time) {
+	s.goalQuietFrom = time.Now()
+	s.rearmGoalTimerLocked(started)
+}
+
+// rearmGoalTimerLocked counts goalQuiet again without restarting the
+// quiet itself (goalQuietFrom): a wait for background work.
+func (s *Session) rearmGoalTimerLocked(started time.Time) {
 	s.stopGoalTimerLocked()
 	s.goalTimer = time.AfterFunc(goalQuiet, func() { s.goalQuietDone(started) })
 }
@@ -602,10 +613,14 @@ func (s *Session) stopGoalTimerLocked() {
 // without one the goal waits for the person (unconfirmed), never done.
 func (s *Session) goalQuietDone(started time.Time) {
 	s.mu.Lock()
-	if s.running || s.tasksRunningLocked() {
+	if s.running || (s.tasksRunningLocked() && time.Since(s.goalQuietFrom) < goalTaskHold) {
 		// a turn runs, or work the agent sent to the background (a
-		// sub-agent, a command it waits for): counted again after it
-		s.armGoalTimerLocked(started)
+		// sub-agent, a command it waits for): counted again after it. A
+		// background task that never tells its end (or an agent that
+		// waits on it silently) holds the goal at most goalTaskHold: then
+		// it waits for the person like any goal without a verdict, rather
+		// than showing as running forever while the agent sits idle.
+		s.rearmGoalTimerLocked(started)
 		s.mu.Unlock()
 		return
 	}

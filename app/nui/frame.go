@@ -389,7 +389,7 @@ func (a *App) navButtons(c *ui.Context, k *Tokens) {
 func RoleName(ag client.Agent) string {
 	if ag.Role == client.RoleSecretary && (ag.Name == "" || ag.Name == "Secretary Bot" || ag.Name == "General Bot" || ag.NameSource == "system") {
 		// the Hub names it in English: the pages say it in their language
-		return T("General Bot")
+		return T("Secretary Bot")
 	}
 	// The Hub names a lead in the app's language (主控) and the pages show
 	// it as it is; only an old team's English "lead" is still said here.

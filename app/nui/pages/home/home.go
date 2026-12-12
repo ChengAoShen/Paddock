@@ -53,7 +53,7 @@ func homeState(a *nui.App) *state {
 	return nui.StateOf(a, "home", func() *state { return &state{} })
 }
 
-// botRoute is the General Bot's conversation, or a new task without one.
+// botRoute is the Secretary Bot's conversation, or a new task without one.
 func botRoute(w *client.Workspace) (session, route string) {
 	session, route = "", "/new"
 	if w != nil && w.Secretary != nil && w.Secretary.Enabled {
@@ -63,7 +63,7 @@ func botRoute(w *client.Workspace) (session, route string) {
 	return session, route
 }
 
-// composer is the General Bot widget: what it said last (or what to ask
+// composer is the Secretary Bot widget: what it said last (or what to ask
 // it), what it proposes, and a line to it at the bottom.
 func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 	session, route := botRoute(w)
@@ -71,7 +71,7 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 	ui.Column(c).Gap(8).Grow(1).MinWidth(0).Children(func() {
 		switch sec := w.Secretary; {
 		case sec == nil || !sec.Enabled:
-			nui.WidgetEmpty(c, nui.T("The General Bot is off. Turn it on in Settings to have it watch every team."))
+			nui.WidgetEmpty(c, nui.T("The Secretary Bot is off. Turn it on in Settings to have it watch every team."))
 		case sec.Last != "":
 			ui.Column(c).Gap(4).Padding(10, 12).Radius(nui.RTile).Background(k.Well).MinWidth(0).Children(func() {
 				if !sec.LastTime.IsZero() {

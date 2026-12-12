@@ -20,7 +20,7 @@ type section string
 const (
 	secGeneral section = "general" // appearance, language, home page, messages, notifications
 	secAgents  section = "agents"  // idle sleep, auto-merge, cleanup, remembered approvals
-	secBot     section = "bot"     // the General Bot
+	secBot     section = "bot"     // the Secretary Bot
 	secNetwork section = "network" // proxy, relay, the pool on the local network, masking
 	secStorage section = "storage" // storage, cleanup, the log, diagnostics, reporting
 	secAbout   section = "about"   // the version, updates, the data source
@@ -67,7 +67,7 @@ func (s section) title() string {
 	case secAgents:
 		return nui.T("Agents & teams")
 	case secBot:
-		return nui.T("General Bot")
+		return nui.T("Secretary Bot")
 	case secNetwork:
 		return nui.T("Network & privacy")
 	case secStorage:
@@ -78,7 +78,7 @@ func (s section) title() string {
 	return nui.T("General")
 }
 
-// botShown: the General Bot's category shows (a Hub that has it, full
+// botShown: the Secretary Bot's category shows (a Hub that has it, full
 // permission).
 func botShown(p *nui.Page) bool {
 	w := p.Workspace()

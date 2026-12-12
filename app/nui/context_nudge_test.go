@@ -68,7 +68,7 @@ func TestHomeQuotaNudge(t *testing.T) {
 	tt.Frame()
 	a.Router.Push("/home")
 	tt.Frame()
-	if tt.HasText(line) || !tt.HasText("General Bot") {
+	if tt.HasText(line) || !tt.HasText("Secretary Bot") {
 		t.Fatalf("unexpected home after dismissal: %q", tt.Texts())
 	}
 	a.ResetPageStates()

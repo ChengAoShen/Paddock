@@ -8,7 +8,7 @@ import (
 	"paddock/app/nui"
 )
 
-// On the sample at 1440: the General Bot is off, so its card is as tall
+// On the sample at 1440: the Secretary Bot is off, so its card is as tall
 // as its line and input and the Project overview sits under it near the
 // top; the organization widget names its project above the graph and
 // counts the other projects.

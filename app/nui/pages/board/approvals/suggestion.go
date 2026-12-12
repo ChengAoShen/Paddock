@@ -19,7 +19,7 @@ func suggestion(c *ui.Context, p *nui.Page, ap client.Approval, may bool) {
 	if s.Decision == "reject" {
 		verdict, decision = nui.T("deny"), "reject_once"
 	}
-	text := nui.T("General Bot suggests: {0}", verdict)
+	text := nui.T("Secretary Bot suggests: {0}", verdict)
 	if s.Reason != "" {
 		text += " — " + s.Reason
 	}
@@ -27,7 +27,7 @@ func suggestion(c *ui.Context, p *nui.Page, ap client.Approval, may bool) {
 		nui.SecretaryAvatar(c, 18)
 		ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.Text).Grow(1).MinWidth(0).MaxLines(3)
 		if may {
-			if nui.Btn(c, nui.T("Take it"), "", nui.BtnDefault, nui.BtnXs).Tooltip(nui.T("Answer as General Bot suggests")).Clicked() {
+			if nui.Btn(c, nui.T("Take it"), "", nui.BtnDefault, nui.BtnXs).Tooltip(nui.T("Answer as Secretary Bot suggests")).Clicked() {
 				in := client.AnswerInput{ID: ap.ID, Decision: decision}
 				if decision == "reject_once" {
 					in.Reason = s.Reason

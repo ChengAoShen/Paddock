@@ -14,7 +14,7 @@ import (
 )
 
 func init() {
-	nui.RegisterWidget(nui.WidgetDef{Kind: "bot", Title: func() string { return nui.T("General Bot") },
+	nui.RegisterWidget(nui.WidgetDef{Kind: "bot", Title: func() string { return nui.T("Secretary Bot") },
 		Route: func(w *client.Workspace) string { _, r := botRoute(w); return r },
 		Idle:  botIdle,
 		Body: func(c *ui.Context, p *nui.Page, w *client.Workspace, _ nui.WidgetSize) {
@@ -49,7 +49,7 @@ func init() {
 		Body:  devices})
 }
 
-// botIdle: the General Bot is off, or has said nothing and proposes
+// botIdle: the Secretary Bot is off, or has said nothing and proposes
 // nothing; its card is then as tall as its line and its input.
 func botIdle(p *nui.Page, w *client.Workspace) bool {
 	sec := w.Secretary
@@ -76,7 +76,7 @@ func oldWidgets(v string) []nui.GridItem {
 }
 
 // defaultGrid is the layout before the person arranged one (PLAN-整修
-// 2.3): the General Bot taking the left column, the projects under it;
+// 2.3): the Secretary Bot taking the left column, the projects under it;
 // what needs them, what
 // runs and the agents' organization in the middle; quota and what is
 // planned on the right, where requests go between them. On a phone
@@ -105,7 +105,7 @@ func defaultGrid(s nui.Settings) nui.GridLayout {
 	}
 }
 
-// presets are the layouts edit mode offers: the General Bot first (the
+// presets are the layouts edit mode offers: the Secretary Bot first (the
 // default as it is before anything was arranged), the team first, quota
 // first.
 func presets() []nui.GridPreset {

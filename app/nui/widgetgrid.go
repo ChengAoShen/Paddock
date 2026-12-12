@@ -18,7 +18,7 @@ import (
 //
 // Sizes say how much a widget shows: small, medium and large show more
 // rows; a full-column widget also grows to the column's height (the
-// General Bot takes a whole column so). Heights are never fixed: a body
+// Secretary Bot takes a whole column so). Heights are never fixed: a body
 // shows its rows, the card is as tall as they are.
 //
 // Columns fold: at two columns the third is stacked under the second, at
@@ -64,7 +64,7 @@ type WidgetDef struct {
 	// the card under the pointer takes a dragged widget.
 	Height func(size WidgetSize) float32
 	// Idle, when set and true, makes a full-column widget as tall as what
-	// it shows instead (the General Bot while it is off or has said
+	// it shows instead (the Secretary Bot while it is off or has said
 	// nothing): the column under it holds the widgets after it.
 	Idle func(p *Page, w *client.Workspace) bool
 }

@@ -89,10 +89,10 @@ func TestDomainFiveOverview(t *testing.T) {
 				t.Fatal(err)
 			}
 			settle(tt)
-			// The default grid: the General Bot, what needs you, what runs,
+			// The default grid: the Secretary Bot, what needs you, what runs,
 			// quota; on a computer also what is planned and the agents'
 			// organization. No status line under it (it repeated Quota).
-			domainTexts(t, tt, "General Bot", "Needs you", "Review this request", "Running", "Running helper", "Quota", "80% left", "60% left", "Open full page", "Edit overview")
+			domainTexts(t, tt, "Secretary Bot", "Needs you", "Review this request", "Running", "Running helper", "Quota", "80% left", "60% left", "Open full page", "Edit overview")
 			for _, gone := range []string{"Bots online", "Machines · "} {
 				if tt.HasText(gone) {
 					t.Errorf("the status line is still there: %q", gone)
