@@ -193,16 +193,6 @@ func (g *gview) addUnderButton(n *Node, a *client.Agent) {
 	}
 }
 
-// hasKids says whether an agent has agents under it.
-func (g *gview) hasKids(id string) bool {
-	for i := range g.w.Agents {
-		if g.w.Agents[i].ParentID == id && g.w.Agents[i].Role != client.RoleSubagent {
-			return true
-		}
-	}
-	return false
-}
-
 // actions is the glass capsule of hover actions over a card's top right edge.
 func (g *gview) actions(n *Node, a *client.Agent, menu func(*ui.Menu)) {
 	c, k, s := g.c, g.k, g.s

@@ -2,7 +2,6 @@ package nui
 
 import (
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -134,11 +133,6 @@ func TeamName(w *client.Workspace, ag client.Agent) string {
 		return title
 	}
 	return name
-}
-
-func sameDay(y int, m time.Month, d int, t time.Time) bool {
-	ty, tm, td := t.Date()
-	return y == ty && m == tm && d == td
 }
 
 // projectList: the project's teams, then its board.

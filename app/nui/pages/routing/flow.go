@@ -653,16 +653,3 @@ func translateReasons(rs []string) string {
 	}
 	return strings.Join(out, ", ")
 }
-
-// phoneFlow is the flow as stacked sections with bars: who asks, what
-// they asked for, the accounts. Tap a row for its numbers.
-// flowIcon is the vendor most of a node's requests went to.
-func flowIcon(g *client.FlowGraph, n client.FlowNode) string {
-	best, icon := 0, n.Icon
-	for _, l := range g.Links {
-		if (l.From == n.ID || l.To == n.ID) && !l.Refused && l.Requests > best {
-			best, icon = l.Requests, l.Icon
-		}
-	}
-	return icon
-}

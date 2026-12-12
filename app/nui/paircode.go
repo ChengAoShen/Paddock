@@ -365,6 +365,4 @@ func roundRect(p *ui.Path, x, y, s, rd float32) {
 		LineTo(x, y+rd).CubeTo(x, y+c, x+c, y, x+rd, y).Close()
 }
 
-func clamp01(v float32) float32 { return max(0, min(1, v)) }
-
 func easeOut(t float32) float32 { return 1 - (1-t)*(1-t)*(1-t) }

@@ -22,7 +22,6 @@ var zhNative = map[string]string{
 	"Smart: the one that resets soonest first":   "智能：最先重置的优先",
 	"In order: the next only when one runs out":  "按顺序：用完一个再换下一个",
 	"Take turns":                                 "轮流使用",
-	"Least used first":                           "用得最少的优先",
 	"Even pace: each lasts until it renews":      "匀速：每个都撑到重置",
 	"{0}: {1} accounts take turns":               "{0}：{1} 个账号轮换",
 	"Account order":                              "账号顺序",
@@ -34,7 +33,6 @@ var zhNative = map[string]string{
 	// Quota windows that limit one part of a plan.
 	"Extra usage":                            "额外用量",
 	"Apps":                                   "应用",
-	"Subscriptions":                          "订阅",
 	"Add subscription":                       "添加订阅",
 	"Import conversations from other agents": "导入其他 Agent 的对话",
 	"Choose a vendor":                        "选择服务商",
@@ -57,7 +55,6 @@ var zhNative = map[string]string{
 	"Minimize":                  "最小化",
 	"Show terminals":            "显示终端",
 	// Devices › Pair a device: another computer.
-	"Copy link": "复制链接",
 	// Devices › rename a machine.
 	"Only the name shown in Paddock. Empty for the default.": "只改显示的名字，留空恢复默认",
 	// Devices › Add an SSH host / invite code.
