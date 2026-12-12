@@ -159,6 +159,5 @@ func ownChipFor(c *ui.Context, kind string) {
 
 // groupLabel is the light label over a group of the list.
 func groupLabel(c *ui.Context, s string) {
-	k := nui.Tok(c)
-	ui.Text(c, s).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text3).Shrink(0)
+	nui.SectLabel(c, s).Shrink(0)
 }
