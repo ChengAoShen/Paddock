@@ -115,6 +115,9 @@ func (j *Job) KillProcess(p *os.Process) {
 	if j != nil && j.Close() == nil {
 		return
 	}
+	if p == nil {
+		return
+	}
 	if KillTree(p.Pid) != nil {
 		_ = p.Kill()
 	}
