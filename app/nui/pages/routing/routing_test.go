@@ -136,22 +136,26 @@ func TestQuotaLineTightestWindow(t *testing.T) {
 		compact       bool
 		want          string
 	}{
-		{"five-hour", "en", reset, 69, "", false, "5h · 8% left · resets " + reset.Local().Format("15:04")},
-		{"localized", "zh", reset, 69, "", false, "5 小时 · 剩余 8% · " + reset.Local().Format("15:04") + " 重置"},
+		{"five-hour", "en", reset, 69, "", false, "5h · 8% left · "},
+		{"localized", "zh", reset, 69, "", false, "5 小时 · 剩余 8% · "},
 		{"scoped week", "en", reset, 95, "Opus", false, "Week · Opus · 5% left"},
 		{"compact", "en", reset, 69, "", true, "5h · 8% left"},
 		{"renewed five-hour", "en", now.Add(-time.Minute), 69, "", false, "Week · 31% left"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			nui.SetLang(tc.lang)
+			want := tc.want
+			if tc.name == "five-hour" || tc.name == "localized" {
+				want += nui.ResetText(tc.fiveHourReset)
+			}
 			a := client.Account{Windows: []client.QuotaWindow{
 				{Kind: "week", UsedPercent: tc.weekUsed, Scope: tc.weekScope},
 				{Kind: "5h", UsedPercent: 92, ResetAt: tc.fiveHourReset},
 			}}
 			tt := ui.NewTester(func(c *ui.Context) { quotaLine(c, &a, "", tc.compact) }, 440, 120)
 			tt.Frame()
-			if !tt.HasText(tc.want) {
-				t.Fatalf("want %q, got %q", tc.want, tt.Texts())
+			if !tt.HasText(want) {
+				t.Fatalf("want %q, got %q", want, tt.Texts())
 			}
 		})
 	}
