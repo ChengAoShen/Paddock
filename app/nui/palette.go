@@ -2,6 +2,7 @@ package nui
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
@@ -153,6 +154,29 @@ func (a *App) paletteAgents(w *client.Workspace, match func(...string) bool) []p
 			}
 		}
 	}
+	return append(items, a.paletteEnded(w, match)...)
+}
+
+// paletteEnded are the sub-agents that ended, eight of the latest: no
+// list keeps them but the Graph (client.Workspace.EndedSubs). Each opens
+// its record beside its parent, as any sub-agent does (OpenAgent).
+func (a *App) paletteEnded(w *client.Workspace, match func(...string) bool) []paletteItem {
+	ended := slices.Clone(w.EndedSubs)
+	sort.SliceStable(ended, func(i, j int) bool { return ended[i].Updated.After(ended[j].Updated) })
+	var items []paletteItem
+	for _, ag := range ended {
+		if len(items) >= 8 {
+			break
+		}
+		if !InProgram(ag) {
+			continue
+		}
+		it := a.paletteAgent(w, ag)
+		it.group, it.hint = T("Ended sub-agents"), AgoText(ag.Updated)
+		if match(it.label, it.sub, it.hint) {
+			items = append(items, it)
+		}
+	}
 	return items
 }
 
@@ -206,14 +230,15 @@ func (a *App) paletteAgent(w *client.Workspace, ag client.Agent) paletteItem {
 	}
 	it := paletteItem{group: T("Conversations"), logo: ag.Icon, name: ag.ProgramName, label: RoleName(ag), sub: sub, hint: ag.Model, to: "/session/" + ag.ID}
 	if InProgram(ag) {
-		parent, id := ag.ParentID, ag.ID
-		it.group, it.to = T("Sub-agents"), "/session/"+parent
+		// Its record beside its parent, or its parent at its card
+		// (OpenAgent: the one way to open an agent).
+		it.group, it.to = T("Sub-agents"), ""
 		for _, p := range w.Agents {
-			if p.ID == parent {
+			if p.ID == ag.ParentID {
 				it.sub = T("Sub-agent of {0}", RoleName(p))
 			}
 		}
-		it.run = func() { a.seekSub(parent, id) }
+		it.run = func() { OpenAgent(a, ag, false) }
 	}
 	return it
 }

@@ -14,6 +14,9 @@ import (
 // opens, at its card. A later phase puts a read-only view of the
 // sub-agent behind this same function.
 func OpenAgent(a *App, ag client.Agent, beside bool) {
+	if InProgram(ag) && OpenSubAgent != nil && !a.platform.Phone && OpenSubAgent(a, ag, beside) {
+		return // its read-only record beside its parent (the session page)
+	}
 	to := OpenTarget(a, ag)
 	if beside && OpenBeside != nil && !a.platform.Phone {
 		OpenBeside(a, to)
@@ -24,6 +27,12 @@ func OpenAgent(a *App, ag client.Agent, beside bool) {
 	}
 	a.Go("/session/" + to)
 }
+
+// OpenSubAgent opens an in-program sub-agent's read-only record in a
+// column beside its parent's conversation (the session page sets it, as
+// AddAgentUnder); false when its card is not at hand, and OpenAgent opens
+// the parent at the card instead.
+var OpenSubAgent func(a *App, ag client.Agent, beside bool) bool
 
 // OpenAgentID is OpenAgent for an agent known by its id (an event's, a
 // team's lead); an id the workspace does not have opens as it is.

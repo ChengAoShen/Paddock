@@ -183,11 +183,7 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 		}
 		if OpenBeside != nil && !a.platform.Phone {
 			if item("beside", "sidebar.right", T("Open beside"), false, T("In a column of its own · ⌘-click")).Chosen() {
-				to := n.ID
-				if n.Role == client.RoleSubagent && n.ParentID != "" {
-					to = a.seekSub(n.ParentID, n.ID) // its card in its parent's
-				}
-				OpenBeside(a, to)
+				OpenAgentID(a, n.ID, true) // a sub-agent: its record beside its parent (openagent.go)
 			}
 			m.Separator()
 		}

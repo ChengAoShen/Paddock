@@ -2,7 +2,9 @@ package session
 
 import (
 	"cmp"
+	"context"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -47,6 +49,51 @@ func parseSubColumn(id string) (parent, item string, ok bool) {
 		return "", "", false
 	}
 	return pa, it, true
+}
+
+// openSubAgent is nui.OpenSubAgent: the parent's conversation (focused
+// where it is open; else in place of the focused one, or beside it) and
+// the sub-agent's record in a column right of it. False when the parent's
+// conversation is not read yet or has no card of it: the caller opens the
+// parent at the card, and shown opens the record once the card is there.
+func openSubAgent(a *nui.App, ag client.Agent, beside bool) bool {
+	parent := ag.ParentID
+	d := nui.Load(a, "session:"+parent, func(ctx context.Context, s client.Source) (*client.SessionDetail, error) {
+		return s.Session(ctx, parent)
+	})
+	if d.Value == nil {
+		return false
+	}
+	item := subCardOf(d.Value, a.Workspace(), ag.ID)
+	if item == "" || !inProgramCard(d.Value, item) {
+		return false
+	}
+	cs := columnsOf(a)
+	cs.load(a)
+	switch i := slices.Index(cs.ids, parent); {
+	case i >= 0:
+		cs.focus = i
+	case len(cs.ids) == 0:
+		cs.ids, cs.focus = []string{parent}, 0
+	case beside:
+		cs.focus++
+		cs.ids = slices.Insert(cs.ids, cs.focus, parent)
+	default:
+		cs.ids[cs.focus] = parent
+	}
+	openBeside(a, subColumnID(parent, item))
+	return true
+}
+
+// inProgramCard says whether item id of det is the card of a sub-agent
+// its program ran inside it: no conversation of its own to open.
+func inProgramCard(det *client.SessionDetail, id string) bool {
+	for i := range det.Items {
+		if it := &det.Items[i]; it.ID == id {
+			return it.Sub != nil && it.Sub.SessionID == ""
+		}
+	}
+	return false
 }
 
 // subRecord is a sub-agent's read-only record, from its parent's
