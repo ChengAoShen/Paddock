@@ -402,22 +402,23 @@ func timeline(c *ui.Context, p *nui.Page, w *client.Workspace, agents []client.A
 					fn()
 				}
 			}
-			for _, r := range []struct{ id, label string }{{"", "2 hours"}, {"today", "Today"}, {"week", "This week"}} {
-				on := ts.rng == r.id
-				b := ui.ButtonBase(c.Key("rng"+r.id)).Height(28).Radius(6).Padding(0, 8).TextColor(k.Text2).Label(nui.T(r.label))
+			for _, rng := range []string{"", "today", "week"} {
+				label := rangeWord(rng)
+				on := ts.rng == rng
+				b := ui.ButtonBase(c.Key("rng"+rng)).Height(28).Radius(6).Padding(0, 8).TextColor(k.Text2).Label(label)
 				if on {
 					b.Background(k.SegOn).TextColor(k.Text)
 				} else if b.Hovered() {
 					b.Background(k.Hover).TextColor(k.Text)
 				}
 				b.Children(func() {
-					t := ui.Text(c, nui.T(r.label)).FontSize(nui.FSSm)
+					t := ui.Text(c, label).FontSize(nui.FSSm)
 					if on {
 						t.FontWeight(600)
 					}
 				})
 				if b.Clicked() && !on {
-					ts.rng, ts.ppm, ts.scroll.X = r.id, 0, 0
+					ts.rng, ts.ppm, ts.scroll.X = rng, 0, 0
 				}
 			}
 			ui.Box(c).Size(1, 16).Margin(0, 2).Background(k.Hairline)
@@ -468,7 +469,7 @@ func segRow(a *nui.App, c *ui.Context, r tlRowT, total float32, headBG ui.Color)
 	})
 }
 
-// rangeWord names the range in the ruler's corner.
+// rangeWord names the range on the controls and in the ruler's corner.
 func rangeWord(rng string) string {
 	switch rng {
 	case "today":

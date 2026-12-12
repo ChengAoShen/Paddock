@@ -168,3 +168,24 @@ func TestSidebarOpensAttentionQueue(t *testing.T) {
 		}
 	}
 }
+
+func TestTimelineRangeLabelsAgree(t *testing.T) {
+	for _, lang := range []string{"en", "zh"} {
+		t.Run(lang, func(t *testing.T) {
+			_, tt := boardApp(t, lang, "timeline", 1000)
+			label, oldLabel := nui.T("Last 2 hours"), nui.T("2 hours")
+			count := 0
+			for _, word := range tt.Texts() {
+				if word == oldLabel {
+					t.Fatalf("found the old range label %q", word)
+				}
+				if word == label {
+					count++
+				}
+			}
+			if count < 2 {
+				t.Fatalf("want %q on the button and ruler, got %d occurrences", label, count)
+			}
+		})
+	}
+}
