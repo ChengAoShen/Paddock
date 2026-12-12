@@ -101,13 +101,15 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member
 	}
 	if narrow(c, p) {
 		box.Children(func() {
-			ui.Row(c).Gap(8).Children(func() {
-				if role != nil {
-					role()
-				}
-				ui.Spacer(c)
-				removeBtn()
-			})
+			if !alone { // one agent alone has no role or remove to head it
+				ui.Row(c).Gap(8).Children(func() {
+					if role != nil {
+						role()
+					}
+					ui.Spacer(c)
+					removeBtn()
+				})
+			}
 			seat()
 			extras()
 		})

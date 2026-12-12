@@ -2,6 +2,7 @@ package newtask_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -43,6 +44,14 @@ func TestStartUnderParent(t *testing.T) {
 	if !tt.HasText("Works under") || !tt.HasText("It works under Backend and reports to it") || tt.HasText("Workflow") {
 		t.Fatalf("not a form under Backend: %q", tt.Texts())
 	}
+	for _, s := range []string{"Add worker", "Add an advisor", "Add a review", "Save as template…", "Lead + workers"} {
+		if tt.HasText(s) {
+			t.Errorf("%q shows under a parent, which starts one agent without it", s)
+		}
+	}
+	if n := strings.Count(strings.Join(tt.Texts(), "\n"), "Agent program"); n != 1 {
+		t.Errorf("%d agent program steps, want one row", n)
+	}
 	if !tt.HasText("Say what it should do.") {
 		t.Errorf("an empty task is not called missing: %q", tt.Texts())
 	}
@@ -77,4 +86,44 @@ func TestStartUnderParent(t *testing.T) {
 	if tt.HasText("Works under") {
 		t.Errorf("an unknown agent gave a parent: %q", tt.Texts())
 	}
+}
+
+// After a form under a parent, the plain start page starts a task again,
+// not a teammate.
+func TestPlainStartAfterParent(t *testing.T) {
+	nui.SetLang("en")
+	client.SetLanguage("en", true)
+	m := client.NewMock(false)
+	src := &recordBoth{recordAdds: recordAdds{Mock: m}}
+	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: "/new?parent=a-backend", Sync: true})
+	t.Cleanup(a.Close)
+	tt := ui.NewTester(a.View, 1440, 2400)
+	frames(tt, 3)
+	if !tt.HasText("Works under") {
+		t.Fatalf("not under Backend: %q", tt.Texts())
+	}
+	a.Go("/new")
+	frames(tt, 3)
+	if tt.HasText("Works under") || !tt.HasText("Workflow") {
+		t.Fatalf("the plain page keeps the parent: %q", tt.Texts())
+	}
+	if err := tt.Click("Start"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 3)
+	if len(src.added) != 0 || len(src.made) != 1 {
+		t.Fatalf("added %+v, made %+v", src.added, src.made)
+	}
+}
+
+type recordBoth struct {
+	recordAdds
+	made []client.NewTask
+}
+
+func (r *recordBoth) CreateTask(ctx context.Context, nt client.NewTask) (*client.Task, error) {
+	r.made = append(r.made, nt)
+	return r.Mock.CreateTask(ctx, nt)
 }

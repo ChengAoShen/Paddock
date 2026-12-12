@@ -414,12 +414,16 @@ func (f *form) flat() []client.Member {
 func (f *form) missing(w *client.Workspace) string {
 	k := f.kind()
 	switch {
+	case f.parent != "" && len(f.members) == 0:
+		return nui.T("Add an agent.")
+	case f.parent != "" && trim(f.prompt) == "":
+		return nui.T("Say what it should do.")
+	case f.parent != "":
+		return "" // its project is the parent's, chosen by no one here
 	case f.path(w) == "":
 		return nui.T("Choose a project first.")
 	case len(f.flat()) == 0:
 		return nui.T("Add an agent.")
-	case trim(f.prompt) == "" && f.parent != "":
-		return nui.T("Say what it should do.")
 	case trim(f.prompt) == "" && k == kGoal:
 		return nui.T("Say what should be true when it is done.")
 	case trim(f.prompt) == "" && (k == kVariants || k == kPipeline):

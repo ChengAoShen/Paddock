@@ -134,7 +134,16 @@ func steps(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 			}
 		})
 	}
-	if kind == kPipeline {
+	if f.parent != "" {
+		// One agent, its task the prompt: no team, roles, advisor or
+		// review to set (AddAgent takes none of them).
+		card(c, "agents").Children(func() {
+			step(nui.T("Agent program"))
+			if len(f.members) > 0 {
+				memberRow(c, p, w, &f.members[0], true, nil, nil, false)
+			}
+		})
+	} else if kind == kPipeline {
 		card(c, "stages").Children(func() {
 			head(nui.T("Stages"))
 			stagesView(c, p, w, f)
@@ -549,6 +558,17 @@ func promptView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind s
 	}
 	svc := c.Services()
 	area := nui.TextAreaBox(c, &f.prompt, ph).Lines(6, 16).FontSize(nui.FS)
+	area.OnTextKey(func(tk ui.TextKey) bool {
+		if tk.Key == ui.KeyEnter && (tk.Mods&(ui.Cmd|ui.Ctrl)) != 0 {
+			svc.Invalidate()
+			p.App.Update(func() { start(p, w, f) })
+			return true
+		}
+		return false
+	})
+	if f.parent != "" {
+		return // an agent added to a team takes its task as text only
+	}
 	area.OnPaste(func(string) bool {
 		d := svc.ReadClipboardData(transfer.PNG, transfer.FileList)
 		if b, err := d.Read(transfer.PNG); err == nil && len(b) > 0 {
@@ -559,14 +579,6 @@ func promptView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, kind s
 		if files, _ := d.Files(); len(files) > 0 {
 			addFiles(f, files)
 			svc.Invalidate()
-			return true
-		}
-		return false
-	})
-	area.OnTextKey(func(tk ui.TextKey) bool {
-		if tk.Key == ui.KeyEnter && (tk.Mods&(ui.Cmd|ui.Ctrl)) != 0 {
-			svc.Invalidate()
-			p.App.Update(func() { start(p, w, f) })
 			return true
 		}
 		return false
@@ -646,6 +658,18 @@ func side(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, pin bool) {
 		team = kSolo
 	}
 	wf := f.workflow()
+	if f.parent == "" { // under a parent there is no team shape to preview
+		previewCard(c, w, f, kind, team, wf)
+	}
+	startCard := card(c, "start")
+	if pin {
+		startCard.Sticky().Bottom(8).Background(k.SheetBG) // the sheet: what scrolls behind does not show through
+	}
+	startCard.Children(func() { startView(c, p, w, f) })
+}
+
+func previewCard(c *ui.Context, w *client.Workspace, f *form, kind, team string, wf workflow) {
+	k := nui.Tok(c)
 	card(c, "preview").Children(func() {
 		proj := ""
 		if f.project == "new" {
@@ -675,45 +699,43 @@ func side(c *ui.Context, p *nui.Page, w *client.Workspace, f *form, pin bool) {
 			preview(c, w, f, kind, team)
 		})
 	})
-	startCard := card(c, "start")
-	if pin {
-		startCard.Sticky().Bottom(8).Background(k.SheetBG) // the sheet: what scrolls behind does not show through
-	}
-	startCard.Children(func() {
-		// The agents' permissions, as their rows set them.
-		// One line; a narrow card breaks it between the parts only.
-		if parts := f.permParts(); len(parts) > 0 {
-			nui.SectLabel(c, nui.T("Permissions"))
-			ui.Row(c).Wrap().Gap(4).Label(strings.Join(parts, " · ")).Children(func() {
-				for i, s := range parts {
-					if i < len(parts)-1 {
-						s += " ·"
-					}
-					ui.Text(c, s).FontSize(nui.FSSm).TextColor(k.Text).SingleLine()
+}
+
+func startView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
+	k := nui.Tok(c)
+	// The agents' permissions, as their rows set them.
+	// One line; a narrow card breaks it between the parts only.
+	if parts := f.permParts(); len(parts) > 0 {
+		nui.SectLabel(c, nui.T("Permissions"))
+		ui.Row(c).Wrap().Gap(4).Label(strings.Join(parts, " · ")).Children(func() {
+			for i, s := range parts {
+				if i < len(parts)-1 {
+					s += " ·"
 				}
-			})
-		}
-		if f.err != "" {
-			nui.ErrorText(c, f.err)
-		}
-		missing := f.missing(w)
-		label, icon := nui.T("Start"), "play"
-		if f.busy {
-			icon = ""
-		}
-		tip2 := missing
-		if tip2 == "" {
-			tip2 = nui.T("⌘⏎ also starts it.")
-		}
-		b := nui.Btn(c, label, icon, nui.BtnPrimary, nui.BtnMd).Radius(nui.RBtnLg).Padding(0, 14).Justify(ui.Center).
-			Disabled(f.busy || missing != "").Tooltip(tip2)
-		if b.Clicked() {
-			start(p, w, f)
-		}
-		if missing != "" {
-			nui.Faint(c, missing)
-		}
-	})
+				ui.Text(c, s).FontSize(nui.FSSm).TextColor(k.Text).SingleLine()
+			}
+		})
+	}
+	if f.err != "" {
+		nui.ErrorText(c, f.err)
+	}
+	missing := f.missing(w)
+	label, icon := nui.T("Start"), "play"
+	if f.busy {
+		icon = ""
+	}
+	tip2 := missing
+	if tip2 == "" {
+		tip2 = nui.T("⌘⏎ also starts it.")
+	}
+	b := nui.Btn(c, label, icon, nui.BtnPrimary, nui.BtnMd).Radius(nui.RBtnLg).Padding(0, 14).Justify(ui.Center).
+		Disabled(f.busy || missing != "").Tooltip(tip2)
+	if b.Clicked() {
+		start(p, w, f)
+	}
+	if missing != "" {
+		nui.Faint(c, missing)
+	}
 }
 
 // start starts the team or the workflow, then opens its lead.

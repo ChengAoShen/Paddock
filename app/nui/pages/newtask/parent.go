@@ -61,42 +61,32 @@ func underView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 	nui.Faint(c, nui.T("It works under {0} and reports to it", name))
 }
 
-// startUnder starts each agent of the form as a teammate under f.parent,
-// with the prompt as its task, then opens the first one.
+// startUnder starts the form's agent as a teammate under f.parent, the
+// prompt its task, then shows its conversation in the page's place (Back
+// does not lead to the filled form, to start it twice).
 func startUnder(p *nui.Page, f *form) {
-	parent, task := f.parent, strings.TrimSpace(f.prompt)
-	var ins []client.AddAgentInput
-	for _, m := range f.flat() {
-		ins = append(ins, client.AddAgentInput{Program: m.Program, Model: m.Model, Mode: m.Mode, Effort: m.Effort,
-			Device: m.Device, Task: task, Parent: parent})
+	if len(f.members) == 0 {
+		f.busy = false
+		return
 	}
+	parent, m := f.parent, f.members[0]
+	in := client.AddAgentInput{Program: m.Program, Model: m.Model, Mode: m.Mode, Effort: m.Effort,
+		Device: m.Device, Task: strings.TrimSpace(f.prompt), Parent: parent}
 	app := p.App
 	app.Do(func(ctx context.Context, s client.Source) error {
-		var first string
-		var err error
-		ad, ok := s.(client.TeamAPI)
-		if !ok {
-			err = client.ErrUnsupported
-		}
-		for _, in := range ins {
-			if err != nil {
-				break
-			}
-			var id string
-			if id, err = ad.AddAgent(ctx, parent, in); first == "" {
-				first = id
-			}
+		var id string
+		err := client.ErrUnsupported
+		if ad, ok := s.(client.TeamAPI); ok {
+			id, err = ad.AddAgent(ctx, parent, in)
 		}
 		app.Update(func() {
 			f.busy = false
-			if first != "" {
-				app.Reload("session:" + parent)
-			}
 			if err != nil {
 				f.err = nui.ErrText(err)
 				return
 			}
-			p.Go("/session/" + first)
+			app.Reload("session:" + parent)
+			p.Replace("/session/" + id)
 		})
 		return nil
 	}, nil)
