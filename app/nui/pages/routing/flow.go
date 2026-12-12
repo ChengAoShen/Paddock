@@ -599,7 +599,7 @@ func nodeDetails(c *ui.Context, w *client.Workspace, g *client.FlowGraph, n clie
 		if n.Session != "" {
 			ui.Text(c, nui.T("Click to open the conversation")).FontSize(nui.FS2xs).TextColor(k.Text3)
 		} else if n.Account != nil {
-			ui.Text(c, nui.T("Click to see it in Subscriptions")).FontSize(nui.FS2xs).TextColor(k.Text3)
+			ui.Text(c, nui.T("Click to show its details")).FontSize(nui.FS2xs).TextColor(k.Text3)
 		}
 		lastDecisions(c, client.Decisions(w, n.ID, 3))
 	})

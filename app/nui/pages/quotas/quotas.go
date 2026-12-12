@@ -526,7 +526,7 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 			}
 			chip(c, nui.T(cat))
 			if t := a.TokensIn + a.TokensOut; t > 0 {
-				chip(c, tokens(t)+" tokens")
+				chip(c, nui.T("{0} tokens", tokens(t)))
 			}
 			if a.CostUSD > 0 || a.CostCNY > 0 {
 				chip(c, money(a.CostUSD, a.CostCNY))

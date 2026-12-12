@@ -323,3 +323,28 @@ func TestDeliverablesShots(t *testing.T) {
 		shot(tt, "html")
 	}
 }
+
+func TestDeliverableCountMatchesDefaultPage(t *testing.T) {
+	a, _ := zhApp(t, "/deliverables", 1440)
+	task := client.Task{ID: "task"}
+	w := &client.Workspace{Deliverables: []client.Deliverable{
+		{ID: "document", TaskID: task.ID, Kind: "markdown", Presented: true},
+		{ID: "patch", TaskID: task.ID, Kind: "diff", Presented: true},
+		{ID: "removed", TaskID: task.ID, Kind: "markdown", Presented: true, Hidden: true},
+		{ID: "tool-file", TaskID: task.ID, Kind: "image"},
+		{ID: "tool-patch", TaskID: task.ID, Kind: "diff"},
+		{ID: "unrelated", TaskID: "other", Kind: "markdown", Presented: true},
+	}}
+	var ids []string
+	for _, d := range shown(a, w) {
+		if d.TaskID == task.ID {
+			ids = append(ids, d.ID)
+		}
+	}
+	if want := []string{"document", "patch"}; !slices.Equal(ids, want) {
+		t.Fatalf("default task deliverables = %v, want %v", ids, want)
+	}
+	if got := client.Summarize(w, task, time.Now()).Deliverables; got != len(ids) {
+		t.Errorf("summary counts %d deliverables, page shows %d", got, len(ids))
+	}
+}

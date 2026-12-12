@@ -418,7 +418,7 @@ func init() {
 		"Balance {0}":                      "余额 {0}",
 		"Nothing routed here yet":          "这里还没有请求经过",
 		"Click to open the conversation":   "点击打开对话",
-		"Click to see it in Subscriptions": "点击在“订阅”中查看",
+		"Click to show its details":        "点击展开账号详情",
 		"Last decisions":                   "最近的决定",
 		"used up":                          "已用完",
 		"lacks the model":                  "没有这个模型",

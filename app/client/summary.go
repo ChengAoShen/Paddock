@@ -219,7 +219,7 @@ func Summarize(w *Workspace, t Task, now time.Time) TaskSummary {
 		}
 	}
 	for _, d := range w.Deliverables {
-		if d.TaskID == t.ID && d.Kind != "diff" {
+		if d.TaskID == t.ID && ShownDeliverable(d, false) {
 			s.Deliverables++
 		}
 	}

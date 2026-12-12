@@ -155,7 +155,7 @@ func shown(app *nui.App, w *client.Workspace) []client.Deliverable {
 	var items []client.Deliverable
 	for _, d := range w.Deliverables {
 		switch {
-		case d.Hidden, !pageStateOf(app).others && !d.Presented,
+		case !client.ShownDeliverable(d, pageStateOf(app).others),
 			pageStateOf(app).typeF != "all" && client.DeliverableType(d) != pageStateOf(app).typeF,
 			pageStateOf(app).projectF != "all" && projectOf(w, d) != pageStateOf(app).projectF,
 			pageStateOf(app).convF != "all" && d.SessionID != pageStateOf(app).convF,
