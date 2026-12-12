@@ -126,7 +126,7 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 		// The secretary's conversation is in no list (secretary.go).
 		d.Agent, found = l.secretaryAgent(ctx, w, id)
 		if found {
-			d.Task = Task{ID: id, Title: zh("Secretary Bot"), Status: d.Agent.Status, Created: d.Agent.Started, Updated: d.Agent.Updated}
+			d.Task = Task{ID: id, Title: zh("General Bot"), Status: d.Agent.Status, Created: d.Agent.Started, Updated: d.Agent.Updated}
 		}
 	}
 	if !found {

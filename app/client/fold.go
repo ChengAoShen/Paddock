@@ -241,7 +241,7 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 				it.Answer = "cancelled"
 			}
 			if r.By == "secretary" { // the secretary answered it for the person (secretary.go)
-				verdict += zh(" (by Secretary Bot)")
+				verdict += zh(" (by General Bot)")
 				it.Quiet = r.Outcome != "cancelled"
 			} else if r.Auto {
 				verdict += zh(" (auto)")

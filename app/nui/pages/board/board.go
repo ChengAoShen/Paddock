@@ -494,9 +494,9 @@ func asideTab(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task
 		nui.Scroll(c).Grow(1).MinHeight(0).Margin(0, -6).Padding(2, nui.Gutter(6), 6, 6).Children(func() {
 			approvals.Queue(c, p, w, approvals.Opts{Keys: true})
 		})
-		l := ui.ButtonBase(c).Shrink(0).Justify(ui.Start).Label(nui.T("Approval rules"))
+		l := ui.ButtonBase(c).Shrink(0).Justify(ui.Start).Label(nui.T("Remembered approvals"))
 		l.Children(func() {
-			t := ui.Text(c, nui.T("Approval rules")+" ›").FontSize(nui.FSXs).TextColor(k.AccentInk)
+			t := ui.Text(c, nui.T("Remembered approvals")+" ›").FontSize(nui.FSXs).TextColor(k.AccentInk)
 			if l.Hovered() {
 				t.Underline()
 			}
@@ -523,7 +523,7 @@ func nameOf(w *client.Workspace, id string) string {
 		return nui.T("Everyone")
 	}
 	if isSecretary(w, id) {
-		return nui.T("Secretary Bot")
+		return nui.T("General Bot")
 	}
 	for _, a := range w.Agents {
 		if a.ID == id {

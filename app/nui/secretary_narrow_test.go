@@ -25,7 +25,7 @@ func TestSecretaryTabsFitNarrow(t *testing.T) {
 				tt := ui.NewTester(a.View, width, 800)
 				tt.Frame()
 				tt.Frame()
-				sec, ok1 := tt.Find(nui.T("Secretary Bot"))
+				sec, ok1 := tt.Find(nui.T("General Bot"))
 				msgs, ok2 := tt.Find(nui.T("Team messages"))
 				if !ok1 || !ok2 || msgs.X+msgs.W > float32(width) || sec.X+sec.W > msgs.X {
 					t.Errorf("%s on=%v: tabs do not fit: %+v %+v", lang, on, sec, msgs)

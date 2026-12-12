@@ -36,18 +36,18 @@ const (
 )
 
 var mockSecretaryZh = map[string]string{
-	"Secretary Bot":       "秘书 Bot",
-	" (by Secretary Bot)": "（秘书 Bot 代答）",
-	mockBrief:             "[Paddock brief] 自上次简报以来新增：\n- 后端发来 5 份报告（网页版通行密钥登录）\n- 审批 ap-2，来自 后端：编辑 internal/auth/passkey.go\n- 审批 ap-6，来自 后端：rm -rf internal/auth/testdata/legacy（标为危险）\n- 审批 ap-1，来自 前端：npm install @simplewebauthn/browser@13",
-	mockSecBrief:          "**通行密钥登录项目：**后端团队发来 5 份报告，我核对了 4 份。有 1 项需要你签字：后端对 `internal/auth/passkey.go` 的修改，加上了挑战过期检查（审批在等你，附带改动）。\n\n后端还想删掉旧的登录测试数据；安全守卫标为危险，只能由你决定。",
-	mockSecAsk:            "现在有什么卡住了？",
-	mockSecBlocked:        "有两个 Agent 卡住了：\n\n- **前端**在等你允许 `npm install @simplewebauthn/browser@13`。计划里锁定了这个版本，我建议允许。\n- **方案 C**（定价页）停了：Kimi Code 的周额度用完，排队等额度恢复。\n\n**安全审查**只是在等后端的处理函数，现在已经合入：我已经通知它开始。",
-	mockSecSent:           "已发给安全审查：“后端的 WebAuthn 处理函数已合入 paddock/passkey-signin，可以开始审查重放保护和过期逻辑了。”",
-	mockSuggestAllow:      "计划里锁定了这个版本，只装在前端自己的工作树里。",
-	mockSuggestDeny:       "它会删掉其他测试可能还在读的测试数据。我不建议允许：请你亲自看一下。",
-	mockProposalWhy:       "后端每次改动后都跑测试，每次都问你没有意义。",
-	mockNotes:             "# 笔记\n\n- 喜欢简短的回答，最重要的放前面。\n- 通行密钥：普通用户可选，管理员必须（12 月 3 日定）。\n- testdata 下的删除一律先问。",
-	mockSecNoted:          "好的。我会盯着，有需要你的事再告诉你。",
+	"General Bot":       "综合 Bot",
+	" (by General Bot)": "（综合 Bot 代答）",
+	mockBrief:           "[Paddock brief] 自上次简报以来新增：\n- 后端发来 5 份报告（网页版通行密钥登录）\n- 审批 ap-2，来自 后端：编辑 internal/auth/passkey.go\n- 审批 ap-6，来自 后端：rm -rf internal/auth/testdata/legacy（标为危险）\n- 审批 ap-1，来自 前端：npm install @simplewebauthn/browser@13",
+	mockSecBrief:        "**通行密钥登录项目：**后端团队发来 5 份报告，我核对了 4 份。有 1 项需要你签字：后端对 `internal/auth/passkey.go` 的修改，加上了挑战过期检查（审批在等你，附带改动）。\n\n后端还想删掉旧的登录测试数据；安全守卫标为危险，只能由你决定。",
+	mockSecAsk:          "现在有什么卡住了？",
+	mockSecBlocked:      "有两个 Agent 卡住了：\n\n- **前端**在等你允许 `npm install @simplewebauthn/browser@13`。计划里锁定了这个版本，我建议允许。\n- **方案 C**（定价页）停了：Kimi Code 的周额度用完，排队等额度恢复。\n\n**安全审查**只是在等后端的处理函数，现在已经合入：我已经通知它开始。",
+	mockSecSent:         "已发给安全审查：“后端的 WebAuthn 处理函数已合入 paddock/passkey-signin，可以开始审查重放保护和过期逻辑了。”",
+	mockSuggestAllow:    "计划里锁定了这个版本，只装在前端自己的工作树里。",
+	mockSuggestDeny:     "它会删掉其他测试可能还在读的测试数据。我不建议允许：请你亲自看一下。",
+	mockProposalWhy:     "后端每次改动后都跑测试，每次都问你没有意义。",
+	mockNotes:           "# 笔记\n\n- 喜欢简短的回答，最重要的放前面。\n- 通行密钥：普通用户可选，管理员必须（12 月 3 日定）。\n- testdata 下的删除一律先问。",
+	mockSecNoted:        "好的。我会盯着，有需要你的事再告诉你。",
 	"Here is what I see: {0} agents working, {1} waiting on you, {2} approvals pending, {3} stopped with an error.":                                                         "我看到的情况：{0} 个 Agent 在工作，{1} 个在等你，{2} 项审批待处理，{3} 个因错误停止。",
 	"Approvals waiting: {0}. The routine ones carry my suggestion; take it with one click. The dangerous ones stay yours.":                                                  "待处理审批 {0} 项。例行的我都附上了建议，一键照办即可；危险的仍由你决定。",
 	"Status: the passkey team is halfway (Backend's endpoints done, Frontend wiring the button), the pricing variants are in and B is the pick, CI waits for build-server.": "进展：通行密钥团队过半（后端接口完成，前端在接按钮），定价页方案都已交付、选 B，CI 迁移在等 build-server 空出来。",
@@ -68,7 +68,7 @@ func mockSecretary(on bool, now time.Time) (*Secretary, *SessionDetail) {
 	}
 	ago := func(d time.Duration) time.Time { return now.Add(-d).UTC().Truncate(time.Second) }
 	s.Session, s.Status = MockSecretaryID, string(StatusIdle)
-	a := Agent{ID: MockSecretaryID, TaskID: MockSecretaryID, Name: zh("Secretary Bot"), NameSource: "system", Role: RoleSecretary, Program: "claude",
+	a := Agent{ID: MockSecretaryID, TaskID: MockSecretaryID, Name: zh("General Bot"), NameSource: "system", Role: RoleSecretary, Program: "claude",
 		ProgramName: "Claude Code", Icon: "claudecode", Model: s.Model, ModelIcon: IconFor(s.Model), Device: "Studio Mac",
 		Mode: "ask", Status: StatusIdle, Dir: s.Dir, Turns: 2, Started: ago(3 * time.Hour), Updated: ago(1 * time.Minute)}
 	tool := func(id, title string, t time.Duration) Item {
@@ -88,7 +88,7 @@ func mockSecretary(on bool, now time.Time) (*Secretary, *SessionDetail) {
 		{ID: "sec-10", Kind: "agent", Time: ago(2 * time.Minute), Text: zh(mockSecBlocked) + "\n\n> " + zh(mockSecSent)},
 		tool("sec-11", "paddock · propose_rule", 1*time.Minute),
 	}
-	d := &SessionDetail{Agent: a, Task: Task{ID: MockSecretaryID, Title: zh("Secretary Bot"), Status: StatusIdle, Created: a.Started, Updated: a.Updated},
+	d := &SessionDetail{Agent: a, Task: Task{ID: MockSecretaryID, Title: zh("General Bot"), Status: StatusIdle, Created: a.Started, Updated: a.Updated},
 		Team: []Agent{a}, Items: items}
 	s.Last, s.LastTime, s.Unread = zh(mockSecBlocked), ago(2*time.Minute), 2
 	s.Briefs = 1
@@ -156,7 +156,7 @@ func (m *Mock) secretaryCopyLocked() *Secretary {
 	return &s
 }
 
-var errMockSecretaryOff = fmt.Errorf("Secretary Bot is off: turn it on in Settings › Secretary Bot")
+var errMockSecretaryOff = fmt.Errorf("General Bot is off: turn it on in Settings › General Bot")
 
 func (m *Mock) OpenSecretary(ctx context.Context) (*Secretary, error) {
 	m.mu.Lock()
