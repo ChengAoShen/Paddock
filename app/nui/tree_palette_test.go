@@ -2,6 +2,7 @@ package nui_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -12,7 +13,7 @@ import (
 
 // ⌘K with nothing typed lists the conversations of late first; typed, it
 // finds projects and the sub-agents the programs run, and a sub-agent
-// opens its parent's conversation.
+// opens its record beside its parent's conversation.
 func TestPaletteRecentProjectsSubAgents(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/board")
@@ -49,7 +50,9 @@ func TestPaletteRecentProjectsSubAgents(t *testing.T) {
 	for range 4 {
 		tt.Frame()
 	}
-	if got := a.Router.Path(); got != "/session/a-lead" {
+	// Its read-only record, beside its parent (the session page's
+	// nui.OpenSubAgent), or its parent when that page is not linked in.
+	if got := a.Router.Path(); got != "/session/a-lead" && !strings.HasPrefix(got, "/session/sub~a-lead~") {
 		t.Fatalf("went to %q", got)
 	}
 }

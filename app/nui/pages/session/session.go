@@ -268,8 +268,16 @@ func shown(c *ui.Context, p *nui.Page, st *state, det *client.SessionDetail, w *
 	st.dir = det.Agent.Dir
 	p.App.SessionShown(det.Agent.ID)
 	if sub := p.App.TakeSubSeek(det.Agent.ID); sub != "" {
+		// A sub-agent opened from anywhere (the sidebar, the board, ⌘K:
+		// nui.OpenAgent asks for its card): on the desktop its record,
+		// read-only, beside this conversation (subview.go); else, or when
+		// it has a conversation of its own, its card here.
 		if id := subCardOf(det, w, sub); id != "" {
-			st.find.show = id // items.go opens it and scrolls to it
+			if !p.Phone && inProgramCard(det, id) {
+				openBeside(p.App, subColumnID(det.Agent.ID, id))
+			} else {
+				st.find.show = id // items.go opens it and scrolls to it
+			}
 		}
 	}
 	if isSecretary(det.Agent) { // secretary.go

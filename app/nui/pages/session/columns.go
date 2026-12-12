@@ -59,6 +59,7 @@ func init() {
 	nui.CloseColumn = closeSideOrColumn
 	nui.RevealColumn = func(a *nui.App) { columnsOf(a).reveal = true }
 	nui.SessionColumns = func(a *nui.App) bool { return len(columnsOf(a).ids) > 1 }
+	nui.OpenSubAgent = openSubAgent // subview.go
 }
 
 // sync makes the route's conversation the focused column's: the column
@@ -66,19 +67,7 @@ func init() {
 // The first time, it reads the columns kept, of conversations the
 // workspace still has.
 func (cs *colState) sync(a *nui.App, id string) {
-	if !cs.loaded {
-		cs.loaded = true
-		var pr colPref
-		if a.LoadPref(colKey, &pr) {
-			w := a.Workspace()
-			for _, x := range pr.IDs {
-				if w == nil || slices.ContainsFunc(w.Agents, func(ag client.Agent) bool { return ag.ID == x }) {
-					cs.ids = append(cs.ids, x)
-				}
-			}
-			cs.focus = min(max(pr.Focus, 0), max(len(cs.ids)-1, 0))
-		}
-	}
+	cs.load(a)
 	if id != cs.shown {
 		cs.shown, cs.reveal = id, true
 	}
@@ -93,6 +82,24 @@ func (cs *colState) sync(a *nui.App, id string) {
 		cs.ids[cs.focus] = id
 	}
 	cs.save(a)
+}
+
+// load reads the columns kept, once, before anything changes them (a
+// sub-agent's record may be opened from another page: openSubAgent).
+func (cs *colState) load(a *nui.App) {
+	if !cs.loaded {
+		cs.loaded = true
+		var pr colPref
+		if a.LoadPref(colKey, &pr) {
+			w := a.Workspace()
+			for _, x := range pr.IDs {
+				if w == nil || slices.ContainsFunc(w.Agents, func(ag client.Agent) bool { return ag.ID == x }) {
+					cs.ids = append(cs.ids, x)
+				}
+			}
+			cs.focus = min(max(pr.Focus, 0), max(len(cs.ids)-1, 0))
+		}
+	}
 }
 
 func (cs *colState) save(a *nui.App) {
@@ -114,6 +121,7 @@ func (cs *colState) show(a *nui.App) {
 // column that has it.
 func openBeside(a *nui.App, id string) {
 	cs := columnsOf(a)
+	cs.load(a)
 	switch i := slices.Index(cs.ids, id); {
 	case i >= 0:
 		cs.focus = i

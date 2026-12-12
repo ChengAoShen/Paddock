@@ -99,35 +99,30 @@ func TestMemberCardCmdClickOpensBeside(t *testing.T) {
 }
 
 // A sub-agent the program runs itself has no conversation of its own: its
-// row in the sidebar opens its parent's, with its card open and in view;
-// ⌘-click opens the parent's beside.
+// row in the sidebar opens its parent's (in place of the one shown) with
+// its read-only record beside; ⌘-click keeps the one shown and opens the
+// parent and the record right of it.
 func TestSidebarSubAgentOpensParentAtCard(t *testing.T) {
 	a, tt := colApp(t, "/session/a-backend")
 	r := navRowAt(t, tt, "Explore")
 	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	frames(tt, 10)
-	if got := a.Router.Path(); got != "/session/a-lead" {
-		t.Fatalf("went to %q", got)
+	cs := columnsOf(a)
+	if len(cs.ids) != 2 || cs.ids[0] != "a-lead" || subColumnOf(a) != "a-lead" || cs.focus != 1 {
+		t.Fatalf("columns %v focused %d, want a-lead and Explore's record", cs.ids, cs.focus)
 	}
-	// The card opened: its steps show, and it is in the window.
-	c, ok := tt.Find("Read internal/auth/handlers.go")
-	if !ok {
-		t.Fatalf("the card did not open: %q", tt.Texts())
+	if !tt.HasText("Read internal/auth/handlers.go") || !tt.HasText("Opened by Coordinator · read-only") {
+		t.Fatalf("the record does not show its steps: %q", tt.Texts())
 	}
-	if c.Y < 0 || c.Y > 900 {
-		t.Errorf("the card is out of view at y=%v", c.Y)
-	}
-	stateOf(a, "a-lead").open = map[string]bool{}
 
 	a, tt = colApp(t, "/session/a-backend")
 	r = navRowAt(t, tt, "Explore")
 	tt.ClickAtWith(ui.Cmd, r.X+r.W/2, r.Y+r.H/2)
 	frames(tt, 10)
-	wantCols(t, a, "a-lead", "a-backend", "a-lead")
-	if _, ok := tt.Find("Read internal/auth/handlers.go"); !ok {
-		t.Errorf("the card did not open beside: %q", tt.Texts())
+	cs = columnsOf(a)
+	if len(cs.ids) != 3 || cs.ids[0] != "a-backend" || cs.ids[1] != "a-lead" || subColumnOf(a) != "a-lead" {
+		t.Fatalf("⌘-click: columns %v", cs.ids)
 	}
-	stateOf(a, "a-lead").open = map[string]bool{}
 }
 
 // On a phone a card's rows are a finger tall.
