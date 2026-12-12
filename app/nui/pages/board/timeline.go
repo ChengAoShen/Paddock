@@ -101,6 +101,12 @@ func tlRange(rng string, agents []client.Agent, now time.Time) time.Time {
 	if from.Before(week) {
 		from = week
 	}
+	// A little room before the first bar, so that it does not start cut
+	// at the edge.
+	from = from.Add(-5 * time.Minute)
+	if from.Before(week) {
+		from = week
+	}
 	if now.Sub(from) < 15*time.Minute {
 		from = now.Add(-15 * time.Minute)
 	}

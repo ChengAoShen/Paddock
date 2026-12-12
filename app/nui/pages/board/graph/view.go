@@ -43,30 +43,47 @@ import (
 func View(c *ui.Context, p *nui.Page, agents []client.Agent) ui.Element {
 	// The canvas, and beside it the selected card's docked panel (panel.go).
 	outer := ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch)
-	outer.Children(func() { canvas(c, p, agents, outer.LayoutBounds().W) })
+	outer.Children(func() { canvas(c, p, agents, outer.LayoutBounds().W, false) })
 	return outer
 }
 
-func canvas(c *ui.Context, p *nui.Page, agents []client.Agent, outerW float32) {
+// Compact is the graph for the overview's widget: the same layout and
+// cards, fitted to the box it is given, read-only. It has a view of its
+// own (the board's zoom, selection and card positions are left as they
+// are), writes no prefs, takes no keys and no wheel (the overview
+// scrolls); a click on a card opens it (nui.OpenAgent, ⌘-click beside).
+func Compact(c *ui.Context, p *nui.Page, agents []client.Agent) ui.Element {
+	outer := ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch)
+	outer.Children(func() { canvas(c, p, agents, outer.LayoutBounds().W, true) })
+	return outer
+}
+
+func canvas(c *ui.Context, p *nui.Page, agents []client.Agent, outerW float32, compact bool) {
 	k := nui.Tok(c)
 	w := p.Workspace()
 	root := ui.Box(c).Grow(1).MinHeight(0).MinWidth(0).Clip().Label(nui.T("Agent graph"))
-	s := ui.Local(root, "graph", newState)
+	key := "graph"
+	if compact {
+		key = "graph-compact"
+	}
+	s := ui.Local(root, key, newState)
 	page := pageStateOf(p.App)
 	if s.epoch != epoch || (s.owner != nil && s.owner != page) {
 		// A state this process didn't make (mygo dev brings a view's state
 		// back across restarts): start afresh, as on opening.
 		*s = newState()
 	}
-	s.owner = page
+	s.owner, s.compact = page, compact
 	if w == nil {
 		root.Children(func() { nui.Loading(c) })
 		return
 	}
-	if pageStateOf(p.App).grab != nil {
-		pageStateOf(p.App).grab(s)
+	if !compact {
+		if pageStateOf(p.App).grab != nil {
+			pageStateOf(p.App).grab(s)
+		}
+		pageStateOf(p.App).last = s
 	}
-	pageStateOf(p.App).last = s
 	now := c.Now()
 	// Opening counts from the first frame the person can see with the
 	// graph in place (a window opened in the background shows later):
@@ -80,7 +97,7 @@ func canvas(c *ui.Context, p *nui.Page, agents []client.Agent, outerW float32) {
 		s.outerW = outerW
 	}
 	g := &gview{c: c, p: p, k: k, w: w, s: s, now: now, fresh: fresh, motion: motion, root: root,
-		docked: !p.Phone && s.outerW >= dockMin}
+		docked: !compact && !p.Phone && s.outerW >= dockMin}
 	g.canFull = w.Hub.Perm == "" || w.Hub.Perm == "full" // input's keys read it before build
 	if p.Phone && s.selected != "" && s.sheet == "" && s.panelFor != "" {
 		s.sheet = s.selected // the area narrowed under the panel: the sheet instead
@@ -116,7 +133,11 @@ func canvas(c *ui.Context, p *nui.Page, agents []client.Agent, outerW float32) {
 		}
 	})
 	g.layout(agents)
-	g.input()
+	if compact {
+		g.compactInput()
+	} else {
+		g.input()
+	}
 	g.timers()
 	g.build()
 	if s.opened.IsZero() && s.placed && !c.WindowHidden() {
@@ -233,6 +254,10 @@ func (g *gview) build() {
 		}
 		if len(L.Nodes) == 0 {
 			g.empty()
+		}
+		if s.compact {
+			g.compactCatcher()
+			return
 		}
 		g.corner()
 		g.newMenuView()
