@@ -50,7 +50,13 @@ func (g *gview) fitIn(r Rect, maxZ, minZ, W float32) viewT {
 func (g *gview) autoFit() viewT {
 	s := g.s
 	W := max(s.W, s.outerW)
-	if all := g.fitIn(s.L.Bounds, 1, minK, W); all.k >= fitFloor || s.compact {
+	if s.compact {
+		// The overview's copy: the whole board where it reads, else from
+		// its top left at a zoom where the cards still name their agents
+		// (a whole workspace squeezed into a widget is dots).
+		return g.fitIn(s.L.Bounds, 1, compactFloor, W)
+	}
+	if all := g.fitIn(s.L.Bounds, 1, minK, W); all.k >= fitFloor {
 		return all
 	}
 	if s.L.Kept != "" && !g.p.Phone {

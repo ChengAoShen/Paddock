@@ -47,6 +47,9 @@ const (
 	// "Fit" goes below it): the board opens with the cards' lines showing,
 	// and a board too large for it is panned instead.
 	fitFloor = 0.6
+	// compactFloor is the smallest zoom the overview's compact graph
+	// fits at (midBelow: the cards keep their names and state).
+	compactFloor = midBelow
 	// lodFade is how long a card's content takes to show at a new level.
 	lodFade = 160 * time.Millisecond
 )

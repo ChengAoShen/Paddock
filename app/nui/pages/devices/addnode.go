@@ -75,7 +75,7 @@ func joinCommand(inv *client.NodeInvite) string {
 func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 	k := nui.Tok(c)
 	a := &st.add
-	// /devices?rename=<id> (the sidebar's Rename…) opens the rename sheet.
+	// /devices?rename=<id> (a deep link) opens the rename sheet.
 	if q := p.Query("rename"); q != "" && q != st.renameAsked && p.App.Workspace() != nil {
 		st.renameAsked = q
 		for _, d := range p.App.Workspace().Devices {
