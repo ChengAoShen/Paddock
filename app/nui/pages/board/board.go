@@ -240,22 +240,6 @@ func Notices(c *ui.Context, list []string) {
 	})
 }
 
-// ── Columns ────────────────────────────────────────────────
-
-// cardWords are a column card's name and role in the page's words: a real
-// board showed "Lead  lead", "Rev…  reviewer". The role is left out when it
-// says what the name says.
-func cardWords(a client.Agent) (name, role string) {
-	if a.Role == client.RoleAdvisor { // it advises the team, it works on nothing
-		return graph.CardName(a), nui.T("Advisor")
-	}
-	name, role = nui.RoleName(a), nui.T(string(a.Role))
-	if strings.EqualFold(role, name) {
-		role = ""
-	}
-	return name, role
-}
-
 // ── Quota strip ────────────────────────────────────────────
 
 func quotaStrip(c *ui.Context, p *nui.Page, w *client.Workspace) {

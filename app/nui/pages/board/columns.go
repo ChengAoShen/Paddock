@@ -23,10 +23,9 @@ import (
 
 // columnsState is the columns' own, kept while the app runs.
 type columnsState struct {
-	finOpen  bool              // the Finished column unfolded
-	backFor  string            // the task whose "Send back" line is open
-	backText string            // and its text
-	accepted map[string]string // task → its title, accepted from here (for Undo)
+	finOpen  bool   // the Finished column unfolded
+	backFor  string // the task whose "Send back" line is open
+	backText string // and its text
 }
 
 // boardTasks are the tasks of the agents in view (the filters' choice),

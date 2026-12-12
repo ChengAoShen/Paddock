@@ -189,3 +189,14 @@ func TestTimelineRangeLabelsAgree(t *testing.T) {
 		})
 	}
 }
+
+// A timeline row names a team's lead after the team, and keeps a named agent's name.
+func TestTimelineRowName(t *testing.T) {
+	w := &client.Workspace{Tasks: []client.Task{{ID: "t1", Title: "conv 7"}}}
+	if n := rowName(w, client.Agent{Name: "lead", Role: client.RoleLead, TaskID: "t1"}); n != "conv 7" {
+		t.Errorf("lead: %q", n)
+	}
+	if n := rowName(w, client.Agent{Name: "calc", Role: client.Role("worker"), TaskID: "t1"}); n != "calc" {
+		t.Errorf("worker: %q", n)
+	}
+}
