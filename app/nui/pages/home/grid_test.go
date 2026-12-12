@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"paddock/app/nui"
+	_ "paddock/app/nui/pages/routing" // registers the routing widget
 )
 
 func kindsOf(items []nui.GridItem) []string {
@@ -16,13 +17,13 @@ func kindsOf(items []nui.GridItem) []string {
 }
 
 // The default grid (PLAN-整修 2.3): Bot taking the left column; Needs you
-// then Running in the middle; Quota then Planned on the right. Phone:
+// then Running in the middle; Quota, Where requests go, then Planned on the right. Phone:
 // Needs you, Bot, Running, Quota. An Overview arranged before the grid
 // (HomeWidgets) keeps its widgets, in its order and sizes, in place of
 // Running; "none" keeps none.
 func TestDefaultGrid(t *testing.T) {
 	g := defaultGrid(nui.Settings{})
-	want := [][]string{{"bot:full"}, {"attention:medium", "running:medium"}, {"quota:medium", "planned:medium"}}
+	want := [][]string{{"bot:full"}, {"attention:medium", "running:medium"}, {"quota:medium", "routing:medium", "planned:medium"}}
 	for i, col := range g.Desktop {
 		if !reflect.DeepEqual(kindsOf(col), want[i]) {
 			t.Errorf("desktop column %d = %v, want %v", i, kindsOf(col), want[i])

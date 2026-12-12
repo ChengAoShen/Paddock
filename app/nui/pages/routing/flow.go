@@ -33,10 +33,22 @@ import (
 // colNames are the columns' headings, English.
 var colNames = [4]string{"Who asks", "Asked for", "Model", "Account"}
 
-// nodeH is every node's height, in every column (one row pitch, nodeH
-// plus nodeGap), so neighbouring columns' rows line up. It holds a
-// second line: the program, "Automatic" or the quota bar.
-const nodeH = 54
+// nodeH is a node's height: its name and a second line (the program,
+// "Automatic"). An account's box is acctH tall: its name over its 5-hour
+// and weekly windows, two thin bars (PLAN-整修 3.6: both at once). Each
+// column is centred on the tallest, so the rows read across.
+const (
+	nodeH = 54
+	acctH = 76
+)
+
+// colNodeH is the height of col's boxes.
+func colNodeH(col int) float32 {
+	if col == client.ColAccount {
+		return acctH
+	}
+	return nodeH
+}
 
 const (
 	nodeGap   = 8
@@ -56,17 +68,19 @@ type placed struct {
 func flowLayout(g *client.FlowGraph, W float32) (map[string]*placed, float32, float32) {
 	nodeW := min(230, max(150, (W-3*110)/4))
 	gapX := (W - 4*nodeW) / 3
+	colH := func(c int) float32 { return float32(len(g.Cols[c])) * (colNodeH(c) + nodeGap) }
 	tall := float32(0)
 	for c := range g.Cols {
-		tall = max(tall, float32(len(g.Cols[c]))*(nodeH+nodeGap))
+		tall = max(tall, colH(c))
 	}
 	out := map[string]*placed{}
 	for c := range g.Cols {
-		y := float32(flowPadY)
+		y := float32(flowPadY) + (tall-colH(c))/2
 		x := float32(c) * (nodeW + gapX)
+		h := colNodeH(c)
 		for _, n := range g.Cols[c] {
-			out[n.ID] = &placed{n: n, x: x, y: y, w: nodeW, h: nodeH}
-			y += nodeH + nodeGap
+			out[n.ID] = &placed{n: n, x: x, y: y, w: nodeW, h: h}
+			y += h + nodeGap
 		}
 	}
 	return out, flowPadY + tall + 4, nodeW
@@ -160,7 +174,6 @@ func vendorCol(k *nui.Tokens, icon string) ui.Color {
 // flowState is the flow's state on the page.
 type flowState struct {
 	window string
-	quota  string // the accounts' quota shown: "5h" or "week"
 	hover  string // "n:<id>" or "l:<index>"
 	tapped string // the phone's opened row
 }
@@ -181,28 +194,15 @@ func flowView(c *ui.Context, p *nui.Page, w *client.Workspace, fs *flowState) {
 			if p.Phone {
 				return
 			}
-			// which quota the accounts show: the 5-hour window is the one
-			// that runs out first most days, the week the one that lasts
-			if fs.quota == "" {
-				fs.quota = "5h"
-			}
-			// one button that switches between the two, not a second row
-			// of segments beside the time range
-			label, tip := nui.T("5-hour quota"), nui.T("Showing the 5-hour quota. Click for the weekly one.")
-			if fs.quota == "week" {
-				label, tip = nui.T("Weekly quota"), nui.T("Showing the weekly quota. Click for the 5-hour one.")
-			}
-			if nui.Btn(c, label+" ⇄", "", nui.BtnGhost, nui.BtnSm).Tooltip(tip).Clicked() {
-				if fs.quota == "week" {
-					fs.quota = "5h"
-				} else {
-					fs.quota = "week"
-				}
-			}
+			// The time range counts the requests; the accounts show every
+			// quota window whatever it is.
 			win := fs.window
-			if nui.Seg(c, &win, nui.Opts("5m", nui.T("5 min"), "1h", nui.T("1 hour"), "today", nui.T("Today"))).Changed() {
-				fs.window, fs.hover, fs.tapped = win, "", ""
-			}
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
+				nui.SectLabel(c, nui.T("Time range")).Tooltip(nui.T("The requests counted in the flow"))
+				if nui.Seg(c, &win, nui.Opts("5m", nui.T("5 min"), "1h", nui.T("1 hour"), "today", nui.T("Today"))).Changed() {
+					fs.window, fs.hover, fs.tapped = win, "", ""
+				}
+			})
 		})
 		if p.Phone {
 			return
@@ -366,7 +366,7 @@ func flowStage(c *ui.Context, p *nui.Page, w *client.Workspace, g *client.FlowGr
 				if x+330 > W {
 					x = pl.x - 330
 				}
-				nodeDetails(c, w, g, pl.n, fs.quota).Absolute().Left(x).Top(min(pl.y, max(0, H-170))).ZIndex(5)
+				nodeDetails(c, w, g, pl.n).Absolute().Left(x).Top(min(pl.y, max(0, H-170))).ZIndex(5)
 			}
 		case litLink >= 0 && litLink < len(rs):
 			x := min(px+14, W-330)
@@ -448,7 +448,7 @@ func flowNode(c *ui.Context, p *nui.Page, pl *placed, fs *flowState, lit bool) u
 			})
 			switch {
 			case n.Account != nil:
-				quotaLine(c, n.Account, fs.quota, pl.w < 185)
+				accountQuota(c, n.Account, pl.w < 185)
 			case n.Automatic:
 				ui.Text(c, nui.T("Automatic")).FontSize(nui.FS2xs).FontWeight(600).TextColor(k.AccentInk).SingleLine()
 			case n.Sub != "" && n.Col == client.ColAsk:
@@ -459,43 +459,46 @@ func flowNode(c *ui.Context, p *nui.Page, pl *placed, fs *flowState, lit bool) u
 	return b
 }
 
-// quotaLine is an account's quota left as a bar and when it renews:
-// "used up · resets 14:32" when resting.
-func quotaLine(c *ui.Context, a *client.Account, kind string, compact bool) {
+// accountQuota is an account box's quota: its 5-hour and weekly windows
+// (the first two the account has), a thin bar each with its name and what
+// is left; the rest are in the box's details. Used up and resting, or
+// going on on its credits, it says so in a line; an API key says its
+// balance, or that it has no reading.
+func accountQuota(c *ui.Context, a *client.Account, compact bool) {
 	k := nui.Tok(c)
 	now := time.Now()
-	// a window used up anywhere rests the account, whichever is shown
-	if full, ok := client.TightestQuota(a, now); ok && full.UsedPercent >= 100 {
-		kind = full.Kind
+	full, ok := client.TightestQuota(a, now)
+	usedUp := ok && full.UsedPercent >= 100
+	name := func(q client.QuotaWindow) string {
+		if q.Kind == "5h" && q.Scope == "" {
+			return nui.T("{0}h", 5)
+		}
+		return nui.QuotaWindowName(q)
 	}
-	window, ok := client.TightestQuotaIn(a, now, kind)
-	reset := window.ResetAt
-	name := nui.QuotaWindowName(window)
-	if window.Kind == "5h" && window.Scope == "" {
-		name = nui.T("{0}h", 5)
-	}
-	if !a.RestUntil.After(now) && ok && window.UsedPercent >= 100 && a.OnCredits() {
-		// used up, going on on its credits: not resting
-		s := name + " · " + nui.T("On credits")
+	if !a.RestUntil.After(now) && usedUp && a.OnCredits() {
+		s := name(full) + " · " + nui.T("On credits")
 		if cs := nui.CreditsText(a.Credits); cs != "" {
 			s += " · " + cs
 		}
 		quotaText(c, s, time.Time{}, compact, k.OrangeFG)
 		return
 	}
-	if a.RestUntil.After(now) || (ok && window.UsedPercent >= 100) {
+	if a.RestUntil.After(now) || usedUp {
 		at := a.RestUntil
 		if at.IsZero() || at.Before(now) {
-			at = reset
+			at = full.ResetAt
 		}
 		s := nui.T("Used up")
-		if ok && window.UsedPercent >= 100 {
-			s = name + " · " + s
+		if usedUp {
+			s = name(full) + " · " + s
 		}
 		quotaText(c, s, at, compact, k.RedFG)
-		return
 	}
-	if !ok {
+	ws := boxWindows(a, now)
+	if len(ws) == 0 {
+		if a.RestUntil.After(now) || usedUp {
+			return
+		}
 		s := nui.T("No quota reading")
 		for _, w := range a.Windows {
 			if w.Kind == "balance" {
@@ -505,19 +508,50 @@ func quotaLine(c *ui.Context, a *client.Account, kind string, compact bool) {
 		ui.Text(c, s).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine()
 		return
 	}
-	left := max(0, 100-window.UsedPercent)
-	col := k.Green
-	switch {
-	case left < 10:
-		col = k.Red
-	case left < 30:
-		col = k.Orange
+	if a.RestUntil.After(now) || usedUp {
+		ws = ws[:1] // the line above took the second's room
 	}
-	ui.Column(c).Gap(3).Children(func() {
-		nui.FillBar(c, float32(left/100), col, 4)
-		s := nui.T("{0} · {1}% left", name, int(math.Round(left)))
-		quotaText(c, s, reset, compact, k.Text3)
+	ui.Column(c).Gap(4).MinWidth(0).Children(func() {
+		for i, q := range ws {
+			left := max(0, 100-q.UsedPercent)
+			col := k.Green
+			switch {
+			case left < 10:
+				col = k.Red
+			case left < 30:
+				col = k.Orange
+			}
+			tip := name(q) + " · " + nui.T("{0}% left", int(math.Round(left)))
+			if r := nui.ResetTip(q.ResetAt); r != "" {
+				tip += " · " + r
+			}
+			ui.Row(c.Key(i)).Gap(6).AlignItems(ui.Center).MinWidth(0).Tooltip(tip).Children(func() {
+				ui.Text(c, name(q)).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine().Width(30).Shrink(0)
+				nui.FillBar(c, float32(left/100), col, 4).Grow(1).MinWidth(16)
+				ui.Text(c, fmt.Sprintf("%d%%", int(math.Round(left)))).FontSize(nui.FS2xs).TextColor(k.Text2).SingleLine().Width(30).TextAlign(ui.End).Shrink(0)
+			})
+		}
 	})
+}
+
+// boxWindows are the windows an account's box shows: its 5-hour and
+// weekly ones first, the rest after, two at most; no balance.
+func boxWindows(a *client.Account, now time.Time) []client.QuotaWindow {
+	var out []client.QuotaWindow
+	for _, pass := range []func(client.QuotaWindow) bool{
+		func(q client.QuotaWindow) bool { return q.Kind == "5h" && q.Scope == "" },
+		func(q client.QuotaWindow) bool { return q.Kind == "week" && q.Scope == "" },
+		func(q client.QuotaWindow) bool { return true },
+	} {
+		for _, q := range a.Windows {
+			q = q.Current(now)
+			if q.Kind == "balance" || !pass(q) || slices.ContainsFunc(out, func(o client.QuotaWindow) bool { return o.Kind == q.Kind && o.Scope == q.Scope }) {
+				continue
+			}
+			out = append(out, q)
+		}
+	}
+	return out[:min(2, len(out))]
 }
 
 func quotaText(c *ui.Context, summary string, reset time.Time, compact bool, color ui.Color) {
@@ -575,7 +609,7 @@ func lastDecisions(c *ui.Context, rs []client.RouteEntry) {
 	}
 }
 
-func nodeDetails(c *ui.Context, w *client.Workspace, g *client.FlowGraph, n client.FlowNode, quota string) ui.Element {
+func nodeDetails(c *ui.Context, w *client.Workspace, g *client.FlowGraph, n client.FlowNode) ui.Element {
 	k := nui.Tok(c)
 	title := n.Label
 	if n.ID == "a:" {
@@ -594,7 +628,8 @@ func nodeDetails(c *ui.Context, w *client.Workspace, g *client.FlowGraph, n clie
 			ui.Text(c, nui.T("Passed {0} on to another account", n.Refused)).FontSize(nui.FSSm).TextColor(k.RedFG)
 		}
 		if n.Account != nil {
-			quotaLine(c, n.Account, quota, false)
+			// every window, its bars and when each resets
+			nui.QuotaBars(c, *n.Account, false)
 		}
 		if n.Session != "" {
 			ui.Text(c, nui.T("Click to open the conversation")).FontSize(nui.FS2xs).TextColor(k.Text3)

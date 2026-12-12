@@ -11,13 +11,14 @@ import (
 
 // In a narrow window with the navigation open, a page head's title stays
 // on one line: Subscriptions' figures beside it stood "订阅" up one
-// character a line at 650 wide.
+// character a line at 650 wide. (/quotas opens the same page scrolled to
+// its subscriptions, its head out of view: /routing is measured.)
 func TestNarrowHeadTitleOneLine(t *testing.T) {
 	nui.SetLang("zh")
 	client.SetLanguage("zh", true)
 	defer nui.SetLang("en")
 	for _, w := range []int{650, 800, 1100} {
-		a, _ := newApp(t, "/quotas")
+		a, _ := newApp(t, "/routing")
 		a.SaveSettings(func(s *nui.Settings) { s.Language = "zh" })
 		tt := ui.NewTester(a.View, w, 800)
 		tt.Frame()

@@ -22,7 +22,9 @@ import (
 // (nui.PageColumn, nui.PageHead). The board (its graph fills the panel,
 // no title), a conversation (its own bar) and the browser's open tab (the
 // page itself, edge to edge) lay out their own; /me is the phone's.
-var headPages = []string{"/sessions", "/rules", "/quotas", "/routing", "/deliverables", "/agents", "/library", "/browser", "/devices", "/settings", "/new"}
+// /quotas is /routing opened scrolled to its subscriptions (PLAN-整修
+// 3.6), its head out of view.
+var headPages = []string{"/sessions", "/rules", "/routing", "/deliverables", "/agents", "/library", "/browser", "/devices", "/settings", "/new"}
 
 // headBox is where a page's head and content start, in the window's DIPs.
 type headBox struct {

@@ -36,7 +36,7 @@ func TestRoutingTierPicker(t *testing.T) {
 			a := nui.New(b, nui.Options{Start: "/routing", Sync: true})
 			t.Cleanup(a.Close)
 			a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
-			tt := ui.NewTester(a.View, 1440, 1600)
+			tt := ui.NewTester(a.View, 1440, 4000) // the groups are under the subscriptions
 			tt.Frame()
 			settle(tt)
 			click := func(label string) {

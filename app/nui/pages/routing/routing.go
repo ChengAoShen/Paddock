@@ -39,6 +39,9 @@ type state struct {
 	delErr   error
 	im       importState
 	external externalImportState
+	// anchored is the opening already scrolled to the subscriptions.
+	anchored string
+	logOpen  bool
 }
 
 func tierRef(t *client.Tiers, k string) *string {
@@ -77,11 +80,12 @@ func view(c *ui.Context, p *nui.Page) {
 			nui.Loading(c)
 			return
 		}
-		if p.Phone || p.Query("account") != "" || p.Head == "quotas" {
-			quotas.Accounts(c, p)
-			if p.Phone {
-				more()
-			}
+		// The one row of filter, figures and actions (the phone's: its
+		// title, Refresh and Add).
+		if p.Phone {
+			quotas.PhoneHead(c, p)
+		} else {
+			quotas.FilterRow(c, p)
 		}
 		if nui.Can(w, "full") {
 			st.external.view(c, p)
@@ -96,6 +100,10 @@ func view(c *ui.Context, p *nui.Page) {
 		if edit {
 			importDialog(c, p, w, &st.im)
 		}
+		// The sections, in one order whichever way the page was opened
+		// (PLAN-整修 3.6): ① where requests go, ② the subscriptions,
+		// ③ the groups, ④ the recent requests, folded. /quotas scrolls to
+		// ②, ?account= to its card there.
 		if len(w.Accounts) == 0 {
 			nui.Card(c).Padding(14, 16).Margin(0, 0, 22, 0).Children(func() {
 				ui.Row(c).Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
@@ -108,25 +116,85 @@ func view(c *ui.Context, p *nui.Page) {
 		} else {
 			flowView(c, p, w, &st.flow)
 		}
+		head := sectHead(c, nui.T("Subscriptions"))
+		anchor(head, p, st)
+		ui.Column(c).Margin(0, 0, 22, 0).Children(func() { quotas.Accounts(c, p) })
+		if p.Phone {
+			more()
+		}
 		groupsSection(c, p, w, st, edit)
 		if st.ed != nil && c.Shortcut(0, ui.KeyEscape) {
 			st.ed = nil
 		} else if st.del != "" && c.Shortcut(0, ui.KeyEscape) {
 			st.del, st.delErr = "", nil
 		}
-		if !p.Phone && p.Query("account") == "" && p.Head != "quotas" {
-			quotas.Accounts(c, p)
-		}
-		// The log.
-		nui.SectLabel(c, nui.T("Recent requests")).Margin(4, 0, 8, 0)
-		if len(w.RouteLog) == 0 {
-			nui.Empty(c, nui.T("No routing log"), func() {
-				ui.Text(c, nui.T("Requests show here as agents work")).TextAlign(ui.Center)
-			})
-			return
-		}
-		routeLog(c, w.RouteLog)
+		recentRequests(c, p, w, st)
 	})
+}
+
+// sectHead is a section's heading, every section's alike.
+func sectHead(c *ui.Context, label string) ui.Element {
+	return nui.SectLabel(c, label).Margin(4, 0, 8, 0)
+}
+
+// anchorKey is the opening that scrolls to the subscriptions: /quotas on
+// a computer; "" for the rest (?account= scrolls to its card; on a phone
+// the flow is one line, the subscriptions already near the top).
+func anchorKey(p *nui.Page) string {
+	if p.Head == "quotas" && p.Query("account") == "" && !p.Phone {
+		return p.Route.Path()
+	}
+	return ""
+}
+
+// anchor scrolls the subscriptions' heading to the top once per opening
+// at /quotas, once it has its place (the flow's height is known).
+func anchor(head ui.Element, p *nui.Page, st *state) {
+	key := anchorKey(p)
+	if key == "" {
+		st.anchored = ""
+		return
+	}
+	if st.anchored == key {
+		return
+	}
+	head.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
+	if head.LayoutBounds().H > 0 {
+		st.anchored = key
+	}
+}
+
+// recentRequests is the log, folded until opened (?log=1 opens it).
+func recentRequests(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
+	k := nui.Tok(c)
+	if p.Query("log") != "" {
+		st.logOpen = true
+	}
+	b := ui.ButtonBase(c).Margin(4, 0, 8, 0).Gap(6).AlignItems(ui.Center).AlignSelf(ui.Start).Label(nui.T("Recent requests"))
+	if b.Clicked() {
+		st.logOpen = !st.logOpen
+	}
+	b.Children(func() {
+		icon := "chevron.right"
+		if st.logOpen {
+			icon = "chevron.down"
+		}
+		nui.Icon(c, icon, 10).TextColor(k.Text3)
+		nui.SectLabel(c, nui.T("Recent requests"))
+		if n := min(len(w.RouteLog), logRows); n > 0 {
+			nui.Count(c, n)
+		}
+	})
+	if !st.logOpen {
+		return
+	}
+	if len(w.RouteLog) == 0 {
+		nui.Empty(c, nui.T("No routing log"), func() {
+			ui.Text(c, nui.T("Requests show here as agents work")).TextAlign(ui.Center)
+		})
+		return
+	}
+	routeLog(c, w.RouteLog)
 }
 
 // canEdit: this machine is the Hub, or a device with full permission on
