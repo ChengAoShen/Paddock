@@ -67,8 +67,9 @@ type state struct {
 	head headState
 	chg  changesState
 	find findState
-	btw  btwState // the side question panel (side.go)
-	bg   bgState  // the background tasks, the review and goal dialogs (background.go)
+	btw  btwState    // the side question panel (side.go)
+	sel  selectState // a reply opened to select from (selecttext.go)
+	bg   bgState     // the background tasks, the review and goal dialogs (background.go)
 
 	advisor *advisorAsk // "Ask the advisor…", while open (advisor.go)
 
@@ -466,6 +467,7 @@ func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 		imageDialog(c, p, sub)
 	}
 	forwardDialog(c, p, st)
+	selectSheet(c, p, st) // over the side question's sheet
 }
 
 // findAgent is the agent of all with id.

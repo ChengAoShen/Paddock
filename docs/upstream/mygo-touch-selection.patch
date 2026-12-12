@@ -1,0 +1,618 @@
+# 1/3 a finger held on a Selectable container's text extends its selection
+diff -ruN -x *.orig mygo-orig/ui/touch.go mygo-c1/ui/touch.go
+--- a/ui/touch.go	2026-12-12 12:51:02
++++ b/ui/touch.go	2026-12-12 12:53:41
+@@ -160,6 +160,10 @@
+ 	// press gave the finger to the mouse's handling, to drag what it holds.
+ 	holds    uint64
+ 	dragging bool
++	// selecting says a long press chose a word of a Selectable container's
++	// text: the finger's moves extend that selection, as iOS's text does,
++	// rather than being swallowed.
++	selecting bool
+ 	// edge says it swipes back from the screen's edge.
+ 	edge bool
+ 	// aimX and aimY are how far from the finger what it took is (aimTouch).
+@@ -233,6 +237,16 @@
+ 			rt.dragHandle(x, y)
+ 			return true
+ 		}
++		if t.selecting {
++			// Neither a pan nor the mouse's handling: the selection follows.
++			rt.hideEditMenu()
++			rt.moveTextSelection(x, y)
++			t.lx, t.ly = x, y
++			wx, wy := rt.windowPoint(x, y)
++			rt.touchSurface(func(s platform.TouchSurface) { s.ShowMagnifier(wx, wy) })
++			rt.requestFrame()
++			return true
++		}
+ 		if t.swallow {
+ 			if !t.caught || math.Hypot(float64(x-t.x0), float64(y-t.y0)) < touchSlop {
+ 				return true
+@@ -307,6 +321,15 @@
+ 			rt.requestFrame()
+ 			return true
+ 		}
++		if was.selecting {
++			// No click: the menu comes back over what it chose.
++			rt.touchSurface(func(s platform.TouchSurface) { s.HideMagnifier() })
++			if s := rt.states[rt.touchText.id]; s != nil {
++				rt.showEditMenu(s)
++			}
++			rt.requestFrame()
++			return true
++		}
+ 		if was.swallow {
+ 			return true
+ 		}
+@@ -410,7 +433,7 @@
+ 	was := *t
+ 	*t = touchPan{}
+ 	rt.releaseCaught(&was)
+-	if rt.touchText.held != handleNone {
++	if rt.touchText.held != handleNone || was.selecting {
+ 		rt.touchText.held = handleNone
+ 		rt.touchSurface(func(s platform.TouchSurface) { s.HideMagnifier() })
+ 	}
+@@ -964,6 +987,10 @@
+ 		rt.pointerDown(x, y, 0, rt.mods, 2)
+ 		rt.pointerUp(0, 2, false)
+ 		t.swallow = true
++		// In a Selectable container the same finger goes on to extend it.
++		if sc := rt.selection.scope; sc != 0 && (sc == s.textScope || sc == s.id) {
++			t.selecting = true
++		}
+ 		rt.touchText.id = s.id
+ 		rt.showEditMenu(s)
+ 	default:
+diff -ruN -x *.orig mygo-orig/ui/touch_selection_test.go mygo-c1/ui/touch_selection_test.go
+--- a/ui/touch_selection_test.go	1969-12-31 18:00:00
++++ b/ui/touch_selection_test.go	2026-12-12 12:53:41
+@@ -0,0 +1,114 @@
++package ui
++
++import (
++	"testing"
++	"time"
++)
++
++// holdWord holds a finger on paragraph text at rune at for a long press.
++func holdWord(t *testing.T, tt *Tester, text string, at int) {
++	t.Helper()
++	x, y := selectableAt(t, tt, text, at)
++	tt.FingerDown(x, y)
++	tt.Advance(600 * time.Millisecond)
++	tt.Frame()
++}
++
++// A finger held on a Selectable container's text chooses a word; moved on,
++// still down, it extends the selection, as iOS's text does, and neither
++// scrolls what holds the text nor clicks as it lifts.
++func TestTouchHoldExtendsContainerSelection(t *testing.T) {
++	defer func(k overscroll) { overscrollKind = k }(overscrollKind)
++	overscrollKind = overscrollBounce
++	var s ScrollState
++	tt := coreNewTester(func(c *context) {
++		coreScroll(c).Fill().TrackScroll(&s).Children(func() {
++			coreColumn(c).Selectable().Padding(12).Gap(8).Children(func() {
++				coreText(c, "Alpha beta")
++				coreText(c, "Gamma delta")
++				coreBox(c).Height(600).Shrink(0)
++			})
++		})
++	}, 300, 200)
++	tt.Frame()
++	tt.Frame()
++	holdWord(t, tt, "Alpha beta", 7)
++	tt.Key(Cmd, KeyC)
++	if got := tt.Clipboard(); got != "beta" {
++		t.Fatalf("held: chose %q", got)
++	}
++	x, y := selectableAt(t, tt, "Gamma delta", 2)
++	tt.FingerMove(x, y)
++	tt.Frame()
++	tt.FingerUp(x, y)
++	tt.Frame()
++	tt.Key(Cmd, KeyC)
++	if got := tt.Clipboard(); got != "beta\nGamma" {
++		t.Errorf("held and moved: chose %q, want %q", got, "beta\nGamma")
++	}
++	if s.Y != 0 {
++		t.Errorf("the move scrolled to %v", s.Y)
++	}
++	// Moved back before where it started, the word stays chosen.
++	holdWord(t, tt, "Gamma delta", 8)
++	x, y = selectableAt(t, tt, "Alpha beta", 1)
++	tt.FingerMove(x, y)
++	tt.Frame()
++	tt.FingerUp(x, y)
++	tt.Frame()
++	tt.Key(Cmd, KeyC)
++	if got := tt.Clipboard(); got != "Alpha beta\nGamma delta" {
++		t.Errorf("moved back: chose %q", got)
++	}
++}
++
++// A finger held on what asks for its own long press (LongPressed) still
++// gives it the press: its moves do not select.
++func TestTouchHoldLongPressedDoesNotSelect(t *testing.T) {
++	var held bool
++	tt := coreNewTester(func(c *context) {
++		col := coreColumn(c).Selectable().Padding(12).Gap(8)
++		col.Children(func() {
++			b := coreBox(c).Padding(4)
++			b.Children(func() { coreText(c, "Alpha beta").Unselectable() })
++			if b.LongPressed() {
++				held = true
++			}
++			coreText(c, "Gamma delta")
++		})
++	}, 300, 150)
++	tt.Frame()
++	tt.Frame()
++	tt.FingerDown(30, 22)
++	tt.Advance(600 * time.Millisecond)
++	tt.Frame()
++	if !held {
++		t.Fatal("no long press")
++	}
++	if tt.rt.touch.selecting {
++		t.Error("a LongPressed element's press selects")
++	}
++	tt.FingerUp(30, 22)
++	tt.Frame()
++}
++
++// The system taking the finger away ends the selecting.
++func TestTouchHoldSelectingCanceled(t *testing.T) {
++	tt := coreNewTester(func(c *context) {
++		coreColumn(c).Selectable().Padding(12).Gap(8).Children(func() {
++			coreText(c, "Alpha beta")
++			coreText(c, "Gamma delta")
++		})
++	}, 300, 150)
++	tt.Frame()
++	tt.Frame()
++	holdWord(t, tt, "Alpha beta", 7)
++	if !tt.rt.touch.selecting {
++		t.Fatal("not selecting after the hold")
++	}
++	tt.FingerCancel()
++	tt.Frame()
++	if tt.rt.touch.selecting || tt.rt.selection.dragging {
++		t.Errorf("after the cancel: selecting %v dragging %v", tt.rt.touch.selecting, tt.rt.selection.dragging)
++	}
++}
+# 2/3 a read-only text input's selection has touch handles
+diff -ruN -x *.orig mygo-c1/ui/text_input_client.go mygo-c2/ui/text_input_client.go
+--- a/ui/text_input_client.go	2026-12-12 12:53:41
++++ b/ui/text_input_client.go	2026-12-12 12:54:20
+@@ -98,6 +98,61 @@
+ 	return s.textClient, s
+ }
+ 
++// handleClient is client for the touch handles: a read-only input's too,
++// whose selection a finger drags as it does an editable one's, though the
++// input methods (client) never see it.
++func (a *textInputAdapter) handleClient() (TextInputClient, *state) {
++	if a.rt.textInputClosed || a.rt.focused != a.id {
++		return nil, nil
++	}
++	s := a.rt.states[a.id]
++	if s == nil || s.textAdapter != a || s.textClient == nil || s.flags&flagDisabled != 0 {
++		return nil, nil
++	}
++	return s.textClient, s
++}
++
++// handleSelection, handleBounds, handleIndex and setHandleSelection are
++// Selection, BoundsForRange, IndexForPoint and SetTextSelection through
++// handleClient.
++func (a *textInputAdapter) handleSelection() platform.TextRange {
++	if c, _ := a.handleClient(); c != nil {
++		return platform.NormalizeTextRange(c.Selection().Range)
++	}
++	return platform.TextRange{}
++}
++
++func (a *textInputAdapter) handleBounds(r platform.TextRange) (platform.RectF, bool) {
++	c, s := a.handleClient()
++	if c == nil {
++		return platform.RectF{}, false
++	}
++	b, _, ok := c.BoundsForRange(r)
++	b = transformRect(s.world, Rect{X: s.x + b.X, Y: s.y + b.Y, W: b.W, H: b.H})
++	return a.rt.toWindow(platform.RectF{X: float64(b.X), Y: float64(b.Y), W: float64(b.W), H: float64(b.H)}), ok
++}
++
++func (a *textInputAdapter) handleIndex(x, y float64) (int, bool) {
++	c, s := a.handleClient()
++	if c == nil {
++		return 0, false
++	}
++	if _, ok := s.world.Inverse(); !ok {
++		return 0, false
++	}
++	z := a.rt.zoomFactor()
++	lx, ly := s.local(float32(x)/z, float32(y)/z)
++	return c.IndexForPoint(Point{lx, ly})
++}
++
++func (a *textInputAdapter) setHandleSelection(r platform.TextRange) {
++	c, _ := a.handleClient()
++	if set, ok := c.(TextInputSelectionSetter); ok && c != nil {
++		set.SetTextSelection(platform.NormalizeTextRange(r))
++		a.changed()
++	}
++}
++
+ func (a *textInputAdapter) release() {
+ 	if s := a.rt.states[a.id]; s != nil && s.textAdapter == a && s.textClient != nil {
+ 		if _, marked := s.textClient.MarkedRange(); marked {
+diff -ruN -x *.orig mygo-c1/ui/touch_selection_test.go mygo-c2/ui/touch_selection_test.go
+--- a/ui/touch_selection_test.go	2026-12-12 12:53:41
++++ b/ui/touch_selection_test.go	2026-12-12 12:54:20
+@@ -112,3 +112,49 @@
+ 		t.Errorf("after the cancel: selecting %v dragging %v", tt.rt.touch.selecting, tt.rt.selection.dragging)
+ 	}
+ }
++
++// A read-only text area takes a held word and its handles as an editable
++// one does: the end handle dragged extends the selection, and nothing in
++// it changes.
++func TestTouchReadOnlyAreaHandles(t *testing.T) {
++	defer func(k overscroll) { overscrollKind = k }(overscrollKind)
++	overscrollKind = overscrollBounce
++	const text = "hello big world\nsecond line here"
++	v := text
++	var in *node
++	tt := coreNewTester(func(c *context) {
++		in = coreTextArea(c, &v).ReadOnly(true).Fill()
++	}, 300, 120)
++	tt.Frame()
++	tt.Frame()
++	tt.FingerDown(20, 12)
++	tt.Advance(600 * time.Millisecond)
++	tt.FingerUp(20, 12)
++	tt.Frame()
++	if got := in.st.editor.selectedText(); got != "hello" {
++		t.Fatalf("held: chose %q", got)
++	}
++	_, _, end, sel, ok := tt.rt.handles()
++	if !ok || sel.End != 5 {
++		t.Fatalf("handles: %v %v", ok, sel)
++	}
++	x, y := float32(end.X), float32(end.Y+end.H)
++	tt.FingerDown(x, y)
++	if tt.rt.touchText.held != handleEnd {
++		t.Fatalf("near the end handle, it holds %d", tt.rt.touchText.held)
++	}
++	tt.FingerMove(x+200, y+30)
++	tt.Frame()
++	tt.FingerUp(x+200, y+30)
++	tt.Frame()
++	if got := in.st.editor.selectedText(); got != text {
++		t.Errorf("dragged to the end: chose %q", got)
++	}
++	if v != text {
++		t.Errorf("the read-only text changed: %q", v)
++	}
++	// The input methods still do not see it.
++	if c, _ := in.st.textAdapter.client(); c != nil {
++		t.Error("a read-only input is open to input methods")
++	}
++}
+diff -ruN -x *.orig mygo-c1/ui/touch_text.go mygo-c2/ui/touch_text.go
+--- a/ui/touch_text.go	2026-12-12 12:53:41
++++ b/ui/touch_text.go	2026-12-12 12:54:20
+@@ -55,12 +55,13 @@
+ 		return nil, start, end, sel, false
+ 	}
+ 	a = s.textAdapter
+-	sel = a.Selection().Range
++	// Through handleClient: a read-only input's selection has handles too.
++	sel = a.handleSelection()
+ 	var got bool
+-	if start, _, got = a.BoundsForRange(platform.TextRange{Start: sel.Start, End: sel.Start}); !got {
++	if start, got = a.handleBounds(platform.TextRange{Start: sel.Start, End: sel.Start}); !got {
+ 		return nil, start, end, sel, false
+ 	}
+-	if end, _, got = a.BoundsForRange(platform.TextRange{Start: sel.End, End: sel.End}); !got {
++	if end, got = a.handleBounds(platform.TextRange{Start: sel.End, End: sel.End}); !got {
+ 		return nil, start, end, sel, false
+ 	}
+ 	// Hidden as what holds the text scrolled it away.
+@@ -164,7 +165,7 @@
+ 	t := &rt.touchText
+ 	// The line above the finger, which hides what is under it.
+ 	wx, wy := rt.windowPoint(x, y)
+-	i, found := a.IndexForPoint(wx, wy-12)
++	i, found := a.handleIndex(wx, wy-12)
+ 	if !found {
+ 		return
+ 	}
+@@ -184,7 +185,7 @@
+ 		to.End = i
+ 	}
+ 	if to != sel {
+-		a.SetTextSelection(to)
++		a.setHandleSelection(to)
+ 		rt.haptic("selection")
+ 	}
+ 	rt.touchSurface(func(s platform.TouchSurface) { s.ShowMagnifier(wx, wy) })
+# 3/3 a Selectable container's touch selection has handles
+diff -ruN -x *.orig mygo-c2/ui/touch_selection_test.go mygo/ui/touch_selection_test.go
+--- a/ui/touch_selection_test.go	2026-12-12 12:54:20
++++ b/ui/touch_selection_test.go	2026-12-12 12:54:38
+@@ -49,7 +49,12 @@
+ 	if s.Y != 0 {
+ 		t.Errorf("the move scrolled to %v", s.Y)
+ 	}
+-	// Moved back before where it started, the word stays chosen.
++	// Moved back before where it started, the word stays chosen. (A tap
++	// first, away from the handles, which take a finger near them.)
++	x, y = selectableAt(t, tt, "Alpha beta", 0)
++	tt.FingerDown(x, y)
++	tt.FingerUp(x, y)
++	tt.Frame()
+ 	holdWord(t, tt, "Gamma delta", 8)
+ 	x, y = selectableAt(t, tt, "Alpha beta", 1)
+ 	tt.FingerMove(x, y)
+@@ -156,5 +161,90 @@
+ 	// The input methods still do not see it.
+ 	if c, _ := in.st.textAdapter.client(); c != nil {
+ 		t.Error("a read-only input is open to input methods")
++	}
++}
++
++// A container's selection that a finger made has handles at its ends,
++// which drag them across its paragraphs; a tap elsewhere takes them away.
++func TestTouchContainerHandles(t *testing.T) {
++	defer func(k overscroll) { overscrollKind = k }(overscrollKind)
++	overscrollKind = overscrollBounce
++	tt := coreNewTester(func(c *context) {
++		coreColumn(c).Selectable().Padding(12).Gap(8).Children(func() {
++			coreText(c, "Alpha beta")
++			coreText(c, "Gamma delta")
++		})
++	}, 300, 150)
++	tt.Frame()
++	tt.Frame()
++	if _, _, _, _, ok := tt.rt.containerHandles(); ok {
++		t.Fatal("handles before any selection")
++	}
++	holdWord(t, tt, "Alpha beta", 7)
++	x, y := selectableAt(t, tt, "Alpha beta", 7)
++	tt.FingerUp(x, y)
++	tt.Frame()
++	start, end, showStart, showEnd, ok := tt.rt.containerHandles()
++	if !ok || !showStart || !showEnd {
++		t.Fatalf("handles: %v %v %v", ok, showStart, showEnd)
++	}
++	// The end handle, dragged to the end of the second paragraph.
++	hx, hy := float32(end.X), float32(end.Y+end.H)
++	tt.FingerDown(hx, hy)
++	if tt.rt.touchText.held != handleEnd {
++		t.Fatalf("near the end handle, it holds %d", tt.rt.touchText.held)
++	}
++	tx, ty := selectableAt(t, tt, "Gamma delta", 11)
++	tt.FingerMove(tx+20, ty+12)
++	tt.Frame()
++	tt.FingerUp(tx+20, ty+12)
++	tt.Frame()
++	tt.Key(Cmd, KeyC)
++	if got := tt.Clipboard(); got != "beta\nGamma delta" {
++		t.Fatalf("end dragged: chose %q", got)
++	}
++	// The start handle, dragged to the start of the first.
++	start, _, _, _, _ = tt.rt.containerHandles()
++	hx, hy = float32(start.X), float32(start.Y)
++	tt.FingerDown(hx, hy)
++	if tt.rt.touchText.held != handleStart {
++		t.Fatalf("near the start handle, it holds %d", tt.rt.touchText.held)
++	}
++	tx, ty = selectableAt(t, tt, "Alpha beta", 0)
++	tt.FingerMove(tx-20, ty+12)
++	tt.Frame()
++	tt.FingerUp(tx-20, ty+12)
++	tt.Frame()
++	tt.Key(Cmd, KeyC)
++	if got := tt.Clipboard(); got != "Alpha beta\nGamma delta" {
++		t.Fatalf("start dragged: chose %q", got)
++	}
++	// A tap on the text leaves a caret: no handles.
++	tx, ty = selectableAt(t, tt, "Gamma delta", 3)
++	tt.FingerDown(tx, ty)
++	tt.FingerUp(tx, ty)
++	tt.Frame()
++	if _, _, _, _, ok := tt.rt.containerHandles(); ok {
++		t.Error("handles after a tap")
++	}
++}
++
++// A mouse's selection in a container has no handles.
++func TestMouseContainerSelectionHasNoHandles(t *testing.T) {
++	tt := coreNewTester(func(c *context) {
++		coreColumn(c).Selectable().Padding(12).Gap(8).Children(func() {
++			coreText(c, "Alpha beta")
++			coreText(c, "Gamma delta")
++		})
++	}, 300, 150)
++	tt.Frame()
++	x, y := selectableAt(t, tt, "Alpha beta", 0)
++	tt.Press(x, y)
++	x, y = selectableAt(t, tt, "Gamma delta", 5)
++	tt.Move(x, y)
++	tt.Release(x, y)
++	tt.Frame()
++	if _, _, _, _, ok := tt.rt.containerHandles(); ok {
++		t.Error("a mouse's selection has handles")
+ 	}
+ }
+diff -ruN -x *.orig mygo-c2/ui/touch_text.go mygo/ui/touch_text.go
+--- a/ui/touch_text.go	2026-12-12 12:54:20
++++ b/ui/touch_text.go	2026-12-12 12:54:21
+@@ -73,6 +73,49 @@
+ 	return a, start, end, sel, true
+ }
+ 
++// containerHandles returns the places, in the window, of the ends of a
++// Selectable container's selection that a finger made (a long press on its
++// text), while the focus is still in it: where it starts and ends, and
++// which of them show, an end scrolled out of what holds it hiding.
++func (rt *engine) containerHandles() (start, end platform.RectF, showStart, showEnd, ok bool) {
++	sel := &rt.selection
++	held := rt.states[rt.touchText.id]
++	f := rt.states[rt.focused]
++	if sel.scope == 0 || held == nil || held.textScope != sel.scope && held.id != sel.scope || f == nil || f.textScope != sel.scope {
++		return start, end, false, false, false
++	}
++	a, b, selected := rt.textSelectionBounds()
++	if !selected {
++		return start, end, false, false, false
++	}
++	place := func(p textPoint) (platform.RectF, bool) {
++		s := rt.states[p.id]
++		if s == nil || s.editor == nil || !s.editor.laidOut() {
++			return platform.RectF{}, false
++		}
++		ed := s.editor
++		x, y, h := ed.layout.Caret(min(p.at, ed.buf.n))
++		r := transformRect(s.world, Rect{s.x + ed.originX + x, s.y + ed.originY + y, 0, h})
++		mid := r.Y + r.H/2
++		shown := s.vw > 0 && s.vh > 0 && mid >= s.vy-1 && mid <= s.vy+s.vh+1
++		return rt.toWindow(platform.RectF{X: float64(r.X), Y: float64(r.Y), W: float64(r.W), H: float64(r.H)}), shown
++	}
++	start, showStart = place(a)
++	end, showEnd = place(b)
++	return start, end, showStart, showEnd, showStart || showEnd
++}
++
++// selectionHandles returns the handles that show: the focused input's, or
++// else a Selectable container's (containerHandles), whose selection is never
++// a caret alone.
++func (rt *engine) selectionHandles() (start, end platform.RectF, sel platform.TextRange, showStart, showEnd, ok bool) {
++	if _, start, end, sel, ok = rt.handles(); ok {
++		return start, end, sel, true, true, true
++	}
++	start, end, showStart, showEnd, ok = rt.containerHandles()
++	return start, end, platform.TextRange{Start: 0, End: 1}, showStart, showEnd, ok
++}
++
+ // caretHandles reports whether a caret, with nothing selected, has a handle:
+ // Android's do, for a while after it moved; iOS has none.
+ func (rt *engine) caretHandle(now time.Time) bool {
+@@ -82,7 +125,7 @@
+ 
+ // paintHandles draws the selection's handles over what the window shows.
+ func (rt *engine) paintHandles(p *Painter) {
+-	_, a, b, sel, ok := rt.handles()
++	a, b, sel, showA, showB, ok := rt.selectionHandles()
+ 	if !ok {
+ 		return
+ 	}
+@@ -106,13 +149,21 @@
+ 			}
+ 			p.Fill(Rect{x - 5, cy - 5, 10, 10}, color, 5)
+ 		}
+-		bar(a, true)
+-		bar(b, false)
++		if showA {
++			bar(a, true)
++		}
++		if showB {
++			bar(b, false)
++		}
+ 		return
+ 	}
+ 	// Android's teardrops under the line, leaning out of the selection.
+-	drawTeardrop(p, float32(a.X), float32(a.Y+a.H), color, -1)
+-	drawTeardrop(p, float32(b.X), float32(b.Y+b.H), color, 1)
++	if showA {
++		drawTeardrop(p, float32(a.X), float32(a.Y+a.H), color, -1)
++	}
++	if showB {
++		drawTeardrop(p, float32(b.X), float32(b.Y+b.H), color, 1)
++	}
+ }
+ 
+ // drawTeardrop draws Android's text handle with its point at x, y: straight
+@@ -132,7 +183,7 @@
+ 
+ // handleAt returns the handle a finger going down at x, y takes.
+ func (rt *engine) handleAt(x, y float32) int {
+-	_, a, b, sel, ok := rt.handles()
++	a, b, sel, showA, showB, ok := rt.selectionHandles()
+ 	if !ok {
+ 		return handleNone
+ 	}
+@@ -147,10 +198,10 @@
+ 		return handleNone
+ 	}
+ 	// The nearer one, as they may touch.
+-	if near(b.X, b.Y+b.H) {
++	if showB && near(b.X, b.Y+b.H) {
+ 		return handleEnd
+ 	}
+-	if near(a.X, a.Y) || near(a.X, a.Y+a.H) {
++	if showA && (near(a.X, a.Y) || near(a.X, a.Y+a.H)) {
+ 		return handleStart
+ 	}
+ 	return handleNone
+@@ -160,6 +211,7 @@
+ func (rt *engine) dragHandle(x, y float32) {
+ 	a, _, _, sel, ok := rt.handles()
+ 	if !ok {
++		rt.dragContainerHandle(x, y)
+ 		return
+ 	}
+ 	t := &rt.touchText
+@@ -193,6 +245,38 @@
+ 	rt.requestFrame()
+ }
+ 
++// dragContainerHandle moves the end of a Selectable container's selection
++// that a finger holds to under it, the other end staying.
++func (rt *engine) dragContainerHandle(x, y float32) {
++	t := &rt.touchText
++	if _, _, _, _, ok := rt.containerHandles(); !ok || t.held != handleStart && t.held != handleEnd {
++		return
++	}
++	a, b, _ := rt.textSelectionBounds()
++	// The line above the finger, which hides what is under it.
++	p := rt.textSelectionAt(rt.selection.scope, x, y-12)
++	if p.id == 0 {
++		return
++	}
++	fixed := a
++	if t.held == handleStart {
++		fixed = b
++		if rt.compareTextPoints(p, b) >= 0 {
++			return
++		}
++	} else if rt.compareTextPoints(p, a) <= 0 {
++		return
++	}
++	sel := &rt.selection
++	if sel.anchor != fixed || sel.caret != p {
++		sel.anchor, sel.caret, sel.unit, sel.hasDesired = fixed, p, 1, false
++		rt.haptic("selection")
++	}
++	wx, wy := rt.windowPoint(x, y)
++	rt.touchSurface(func(s platform.TouchSurface) { s.ShowMagnifier(wx, wy) })
++	rt.requestFrame()
++}
++
+ // windowPoint returns the content's x, y in the window.
+ func (rt *engine) windowPoint(x, y float32) (float64, float64) {
+ 	r := rt.toWindow(platform.RectF{X: float64(x), Y: float64(y)})
+@@ -229,7 +313,7 @@
+ 		return
+ 	}
+ 	var x, y float64
+-	if _, a, b, _, ok := rt.handles(); ok {
++	if a, b, _, _, _, ok := rt.selectionHandles(); ok {
+ 		x, y = (a.X+b.X)/2, a.Y
+ 	} else {
+ 		r := transformRect(s.world, Rect{s.x, s.y, s.w, s.h})
