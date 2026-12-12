@@ -42,14 +42,24 @@ func TestPageShots(t *testing.T) {
 					m.SetSecretaryActionSample()
 				}
 				view := a.View
-				if path == "/home" && v.name == "zh-1440" {
+				if (path == "/home" || path == "/settings") && v.name == "zh-1440" {
 					// The Overview's phone layout too (its own list).
 					pt := ui.NewTesterWith(a.PhoneView(path), 393, 852, ui.TesterOptions{})
 					pt.SetScale(2)
 					for range 4 {
 						pt.Frame()
 					}
-					shot(t, pt, filepath.Join(dir, "home-zh-phone.png"))
+					head := strings.TrimPrefix(path, "/")
+					shot(t, pt, filepath.Join(dir, head+"-zh-phone.png"))
+					if path == "/settings" { // the list's later categories
+						for i := 1; i <= 3; i++ {
+							pt.Scroll(196, 500, 0, 700)
+							for range 2 {
+								pt.Frame()
+							}
+							shot(t, pt, filepath.Join(dir, head+"-zh-phone-"+string(rune('0'+i))+".png"))
+						}
+					}
 				}
 				tt := ui.NewTesterWith(view, v.w, v.h, ui.TesterOptions{})
 				tt.SetScale(2)

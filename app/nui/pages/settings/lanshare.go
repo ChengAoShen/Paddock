@@ -53,23 +53,9 @@ func lanDo(p *nui.Page, f *lanForm, what string, fn func(ctx context.Context, ls
 // machine and the machines that may use the pool, each with its use, its
 // daily limits and Remove; then the pools of other machines this one
 // uses, and a code to join one.
-func shareRows(c *ui.Context, p *nui.Page, st *state) {
-	if _, ok := p.App.Backend().Source().(client.QuotaRoutingAPI); !ok {
-		return
-	}
-	d := nui.Load(p.App, lanKey, func(ctx context.Context, s client.Source) (*client.LANShare, error) {
-		ls, ok := s.(client.QuotaRoutingAPI)
-		if !ok {
-			return nil, client.ErrUnsupported
-		}
-		return ls.LANShare(ctx)
-	})
-	if !d.Ready || d.Value == nil {
-		return // a Hub from before sharing, or not answering: no rows that do nothing
-	}
+func shareRows(c *ui.Context, p *nui.Page, st *state, sh *client.LANShare) {
 	f := &st.lan
-	sh := d.Value
-	nui.SettingRow(c, nui.T("Share subscriptions on the local network"),
+	tipRow(c, nui.T("Share subscriptions on the local network"),
 		nui.T("Paddock on machines you add here uses this pool through this machine; the keys never leave it."), func() {
 			on := nui.Chosen(p.App, "lan:on", sh.On)
 			if nui.Toggle(c, &on).Label(nui.T("Share subscriptions on the local network")).Disabled(f.busy != "").Changed() {
@@ -93,6 +79,26 @@ func shareRows(c *ui.Context, p *nui.Page, st *state) {
 	}
 }
 
+// lanCard is the Local network card of Network & privacy: the pool
+// shared on it and borrowed through it. None for a Hub from before
+// sharing, or one not answering: no rows that do nothing.
+func lanCard(c *ui.Context, p *nui.Page, st *state) {
+	if _, ok := p.App.Backend().Source().(client.QuotaRoutingAPI); !ok {
+		return
+	}
+	d := nui.Load(p.App, lanKey, func(ctx context.Context, s client.Source) (*client.LANShare, error) {
+		ls, ok := s.(client.QuotaRoutingAPI)
+		if !ok {
+			return nil, client.ErrUnsupported
+		}
+		return ls.LANShare(ctx)
+	})
+	if !d.Ready || d.Value == nil {
+		return
+	}
+	group(c, nui.T("Local network"), func() { shareRows(c, p, st, d.Value) })
+}
+
 // problemText is why the Hub does not share, in a sentence.
 func problemText(pr *client.LANProblem) string {
 	if pr.InUse && pr.Port > 0 {
@@ -112,7 +118,7 @@ func sharing(c *ui.Context, p *nui.Page, f *lanForm, sh *client.LANShare) {
 		nui.Faint(c, where)
 		nui.Faint(c, nui.T("Sharing a subscription beyond its owner may be against the provider's terms."))
 	})
-	nui.SettingRow(c, nui.T("Add a machine"), nui.T("On the other machine, paste the code in Settings › Privacy."), func() {
+	nui.SettingRow(c, nui.T("Add a machine"), nui.T("On the other machine, paste the code in Settings › Network & privacy."), func() {
 		if nui.Btn(c, nui.T("Show a code"), "", nui.BtnDefault, nui.BtnSm).Disabled(f.busy != "" || !sh.Listening).Clicked() {
 			lanDo(p, f, "offer", func(ctx context.Context, ls client.QuotaRoutingAPI) error {
 				o, err := ls.LANOffer(ctx)
@@ -221,7 +227,7 @@ func hasOpt(opts []nui.Option, v string) bool {
 // borrowing is the pools of other machines this one uses, and joining one.
 func borrowing(c *ui.Context, p *nui.Page, f *lanForm, sh *client.LANShare) {
 	k := nui.Tok(c)
-	nui.SettingRow(c, nui.T("Use another machine's pool"), nui.T("Its subscriptions are used after this machine's own."), nil)
+	tipRow(c, nui.T("Use another machine's pool"), nui.T("Its subscriptions are used after this machine's own."), nil)
 	ui.Row(c).Padding(0, 14, 12, 14).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Row(c).MinHeight(32).Padding(0, 10).Grow(1).MinWidth(0).Radius(nui.RTile).Background(k.FieldBG).Border(1, k.FieldBorder).AlignItems(ui.Center).Children(func() {
 			ui.TextInput(c, &f.code).Placeholder(nui.T("Paste the code the other machine shows")).Grow(1).MinWidth(0).FontSize(nui.FSSm).

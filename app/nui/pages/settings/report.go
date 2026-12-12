@@ -54,7 +54,7 @@ func feedbackRow(c *ui.Context, p *nui.Page, st *reportState) {
 		st.asked = true
 		openReport(p, st)
 	}
-	nui.SettingRow(c, nui.T("Feedback"), nui.T("Report a problem on GitHub. You see everything in it first."), func() {
+	tipRow(c, nui.T("Feedback"), nui.T("Report a problem on GitHub. You see everything in it first."), func() {
 		if nui.Btn(c, nui.T("Report a problem…"), "", nui.BtnDefault, nui.BtnSm).Disabled(st.loading).Clicked() {
 			openReport(p, st)
 		}

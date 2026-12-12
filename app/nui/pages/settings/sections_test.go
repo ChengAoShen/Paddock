@@ -1,0 +1,70 @@
+package settings_test
+
+import (
+	"testing"
+)
+
+// Old deep links open the category that now holds what they pointed at.
+func TestSettingsDeepLinks(t *testing.T) {
+	for _, c := range []struct{ path, want, not string }{
+		{"/settings?section=secretary", "Agent program", "Network proxy"},
+		{"/settings?section=rules", "Remembered approvals", "Network proxy"},
+		{"/settings?section=privacy", "Mask secrets", "Remembered approvals"},
+		{"/settings?section=privacy", "Share subscriptions on the local network", "Theme"},
+		{"/settings?report=1", "Feedback", "Theme"},
+		{"/settings", "Theme", "Mask secrets"},
+	} {
+		a, tt := settingsAt(t, c.path, "en", 1440, 3000)
+		if c.path == "/settings?section=secretary" {
+			// The sample's General Bot is off: only its switch shows.
+			if !tt.HasText("Turn General Bot on") && !tt.HasText("Agent program") {
+				t.Errorf("%s: no General Bot: %q", c.path, tt.Texts())
+			}
+		} else if !tt.HasText(c.want) {
+			t.Errorf("%s: no %q: %q", c.path, c.want, tt.Texts())
+		}
+		if tt.HasText(c.not) {
+			t.Errorf("%s: shows %q from another category", c.path, c.not)
+		}
+		_ = a
+	}
+}
+
+// The category chosen is remembered: clicking one in the directory shows
+// it, and Settings opens there next time.
+func TestSettingsRemembersCategory(t *testing.T) {
+	a, tt := settingsAt(t, "/settings", "en", 1440, 2000)
+	if err := tt.Click("Network & privacy"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("Mask secrets") || tt.HasText("Theme") {
+		t.Fatalf("the click did not show Network & privacy: %q", tt.Texts())
+	}
+	var s string
+	if !a.LoadPref("settings:section", &s) || s != "network" {
+		t.Fatalf("not remembered: %q", s)
+	}
+}
+
+// The renames: no "Approval rules" or "Secretary Bot" is shown, in either
+// language.
+func TestSettingsRenames(t *testing.T) {
+	for _, path := range []string{"/settings?section=agents", "/settings?section=bot", "/settings"} {
+		_, tt := settingsAt(t, path, "en", 1440, 3000)
+		if tt.HasText("Approval rules") || tt.HasText("Secretary Bot") {
+			t.Errorf("%s: an old name: %q", path, tt.Texts())
+		}
+		if !tt.HasText("Remembered approvals") && path == "/settings?section=agents" {
+			t.Errorf("%s: no Remembered approvals", path)
+		}
+		_, zt := settingsAt(t, path, "zh", 1440, 3000)
+		if zt.HasText("审批规则") || zt.HasText("秘书 Bot") {
+			t.Errorf("%s zh: an old name: %q", path, zt.Texts())
+		}
+		if !zt.HasText("综合 Bot") || (!zt.HasText("记住的审批") && path == "/settings?section=agents") {
+			t.Errorf("%s zh: no 综合 Bot or 记住的审批 in the directory: %q", path, zt.Texts())
+		}
+	}
+}

@@ -120,7 +120,7 @@ func TestSettingsRelay(t *testing.T) {
 	client.SetLanguage("en", true)
 	b := &relayBackend{SourceBackend: nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"}), on: true}
 	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
+	a := nui.New(b, nui.Options{Start: "/settings?section=network", Sync: true})
 	t.Cleanup(a.Close)
 	for _, lang := range []string{"en", "zh"} {
 		a.SaveSettings(func(s *nui.Settings) { s.Language = lang })

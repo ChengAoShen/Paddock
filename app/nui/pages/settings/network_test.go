@@ -23,13 +23,19 @@ import (
 
 func settingsApp(t *testing.T, lang string, w, h int) (*nui.App, *ui.Tester) {
 	t.Helper()
+	return settingsAt(t, "/settings", lang, w, h)
+}
+
+// settingsAt is settingsApp opened at path (a category: ?section=).
+func settingsAt(t *testing.T, path, lang string, w, h int) (*nui.App, *ui.Tester) {
+	t.Helper()
 	nui.SetLang(lang)
 	client.SetLanguage(lang, lang == "en")
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false; nui.SetLang("en") })
 	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
-	a := nui.New(keepSource{b}, nui.Options{Start: "/settings", Sync: true})
+	a := nui.New(keepSource{b}, nui.Options{Start: path, Sync: true})
 	t.Cleanup(a.Close)
 	a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
 	tt := ui.NewTester(a.View, w, h)
@@ -69,7 +75,7 @@ func TestNetworkProxy(t *testing.T) {
 	// a name only the proxy answers for, and a port where nothing listens
 	netproxy.Targets = []string{"http://vendor.test/", "http://127.0.0.1:1/"}
 
-	_, tt := settingsApp(t, "en", 1100, 1800)
+	_, tt := settingsAt(t, "/settings?section=network", "en", 1100, 1800)
 	for _, s := range []string{"Network", "Network proxy", "Following the system: no proxy", "Follow the system", "None", "Custom", "Test"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
@@ -148,7 +154,7 @@ func TestNetworkProxyZh(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, w := range []int{1100, 520} {
-		a, tt := settingsApp(t, "zh", w, 2000)
+		a, tt := settingsAt(t, "/settings?section=network", "zh", w, 2000)
 		for _, s := range []string{"网络代理", "跟随系统", "不使用", "自定义", "不走代理的地址", "正在用 socks5://me:****@" + addr, "测试连接",
 			"Claude Code 不支持 SOCKS 代理：要用 Claude 请填 http:// 地址。"} {
 			if !tt.HasText(s) {
@@ -171,7 +177,7 @@ func TestNetworkProxyZh(t *testing.T) {
 	if err := netproxy.Save(home, netproxy.Setting{Mode: netproxy.ModeSystem}); err != nil {
 		t.Fatal(err)
 	}
-	_, tt := settingsApp(t, "zh", 1100, 2000)
+	_, tt := settingsAt(t, "/settings?section=network", "zh", 1100, 2000)
 	if !tt.HasText("跟随系统：没有代理") || tt.HasText("地址") {
 		t.Fatalf("system: %q", tt.Texts())
 	}

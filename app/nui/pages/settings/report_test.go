@@ -28,7 +28,7 @@ func reportPreview(tt *ui.Tester) string {
 // that; nothing is sent.
 func TestReportSheet(t *testing.T) {
 	diagHome(t)
-	a, tt := settingsApp(t, "zh", 1440, 2600)
+	a, tt := settingsAt(t, "/settings?section=storage", "zh", 1440, 2600)
 	if !tt.HasText("反馈") || !tt.HasText("报告问题…") {
 		t.Fatalf("no feedback row: %q", tt.Texts())
 	}

@@ -33,7 +33,7 @@ func autoRows(c *ui.Context, p *nui.Page) {
 		return
 	}
 	row := func(title, sub string, cur bool, set func(am client.SettingsAPI, ctx context.Context, on bool) error) {
-		nui.SettingRow(c, title, sub, func() {
+		tipRow(c, title, sub, func() {
 			on := nui.Chosen(p.App, switchesKey+":"+title, cur)
 			if nui.Toggle(c, &on).Label(title).Changed() {
 				done := nui.Choose(p.App, switchesKey+":"+title, !on, on)

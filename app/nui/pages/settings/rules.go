@@ -55,7 +55,7 @@ func loadRules(ctx context.Context, s client.Source) ([]client.Rule, error) {
 
 func rules(c *ui.Context, p *nui.Page, st *state) {
 	k := nui.Tok(c)
-	nui.GroupHead(c, nui.T("Approval rules"))
+	nui.GroupHead(c, nui.T("Remembered approvals"))
 	nui.Card(c).Padding(14).Gap(10).Children(func() {
 		w := p.Workspace()
 		if w == nil {

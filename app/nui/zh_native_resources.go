@@ -311,7 +311,7 @@ func init() {
 		"Port {0} is used by another program; sharing did not start": "端口 {0} 被别的程序占用，没有开始共享",
 		"Sharing stopped: {0}": "共享已停止：{0}",
 		"Sharing a subscription beyond its owner may be against the provider's terms.": "把订阅给本人以外的人使用，可能违反厂商的条款。",
-		"On the other machine, paste the code in Settings › Privacy.":                  "在另一台机器的 设置 › 隐私 里粘贴这个代码。",
+		"On the other machine, paste the code in Settings › Network & privacy.":        "在另一台机器的 设置 › 网络与隐私 里粘贴这个代码。",
 		"Show a code":                    "显示代码",
 		"No machine uses this pool yet.": "还没有机器使用这个额度池。",
 		"Today {0} requests, {1} tokens · {2} requests in all": "今天 {0} 次请求、{1} token · 共 {2} 次请求",
