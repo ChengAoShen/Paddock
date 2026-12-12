@@ -42,11 +42,11 @@ func canvasHeight(size nui.WidgetSize) float32 {
 	case nui.WidgetSmall:
 		return 160
 	case nui.WidgetLarge:
-		return 360
+		return 420
 	case nui.WidgetFull:
 		return 480
 	}
-	return 240
+	return 280
 }
 
 // projectState is a project's state on the Overview, as a pill's words

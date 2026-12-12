@@ -83,7 +83,8 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 			nui.WidgetEmpty(c, nui.T("Tell it what you want done, such as \"finish the login page by Friday\"."))
 		}
 		proposalCard(c, p, w, st, session, route)
-		ui.Spacer(c)
+		// The line to it follows what it said, not the column's foot: a
+		// full-column Bot is taller than the window.
 		ui.Row(c).Gap(8).Children(func() {
 			input := nui.TextBox(c, &st.message, nui.T("Say something, or assign a task…")).Grow(1).MinWidth(0)
 			button := nui.Btn(c, nui.T("Send"), "", nui.BtnPrimary, nui.BtnMd).Disabled(st.sending)

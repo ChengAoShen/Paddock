@@ -23,7 +23,7 @@ func kindsOf(items []nui.GridItem) []string {
 // Running; "none" keeps none.
 func TestDefaultGrid(t *testing.T) {
 	g := defaultGrid(nui.Settings{})
-	want := [][]string{{"bot:full"}, {"attention:medium", "running:medium", "orgchart:medium"}, {"quota:medium", "planned:medium"}}
+	want := [][]string{{"bot:full"}, {"attention:medium", "running:medium", "orgchart:large"}, {"quota:medium", "planned:medium"}}
 	for i, col := range g.Desktop {
 		if !reflect.DeepEqual(kindsOf(col), want[i]) {
 			t.Errorf("desktop column %d = %v, want %v", i, kindsOf(col), want[i])
@@ -33,10 +33,10 @@ func TestDefaultGrid(t *testing.T) {
 		t.Errorf("phone = %v, want %v", got, want)
 	}
 	old := defaultGrid(nui.Settings{HomeWidgets: "projects:large,running:small,projects:small,bogus:medium"})
-	if got, want := kindsOf(old.Desktop[1]), []string{"attention:medium", "projects:large", "running:small", "orgchart:medium"}; !reflect.DeepEqual(got, want) {
+	if got, want := kindsOf(old.Desktop[1]), []string{"attention:medium", "projects:large", "running:small", "orgchart:large"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("from HomeWidgets: middle = %v, want %v", got, want)
 	}
-	if got := kindsOf(defaultGrid(nui.Settings{HomeWidgets: "none"}).Desktop[1]); !reflect.DeepEqual(got, []string{"attention:medium", "orgchart:medium"}) {
+	if got := kindsOf(defaultGrid(nui.Settings{HomeWidgets: "none"}).Desktop[1]); !reflect.DeepEqual(got, []string{"attention:medium", "orgchart:large"}) {
 		t.Errorf("HomeWidgets none: middle = %v", got)
 	}
 	// Every kind in the defaults is registered.
