@@ -182,8 +182,40 @@ func TestMoreOptionsFolded(t *testing.T) {
 		}
 	}
 
-	DeleteTemplate(a, id)
+	// Back at the list, the template's ⋯ deletes it.
+	if err := tt.Click("Back"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("More: Trio"); err != nil {
+		t.Fatalf("%v: %q", err, tt.Texts())
+	}
+	tt.Frame()
+	if err := tt.Click("Delete template"); err != nil {
+		t.Fatalf("%v: %q", err, tt.Texts())
+	}
+	for range 2 {
+		tt.Frame()
+	}
 	if findPreset(a, id) != nil {
-		t.Fatal("not deleted")
+		t.Fatal("the ⋯'s Delete template did not delete it")
+	}
+}
+
+// A team started with files sends them to its lead in a message of the
+// app's language, not an English line in a Chinese conversation.
+func TestMoreOptionsTeamFilesZh(t *testing.T) {
+	a, _ := recApp(t)
+	nui.SetLang("zh")
+	t.Cleanup(func() { nui.SetLang("en") })
+	w := a.Workspace()
+	x := &more{shape: kLeadWorkers, workers: 1}
+	x.ats.Add(nui.NewAttachment("notes.txt", []byte("hello")))
+	l, err := plan(a, w, DefaultProject(w), DefaultMember(w, "").Program, "做吧", x)
+	if err != nil || l.first == nil || len(l.first.Files) != 1 {
+		t.Fatalf("team files: %+v %v", l.first, err)
+	}
+	if l.first.Text != "这个任务的文件。" {
+		t.Fatalf("the files' message is %q", l.first.Text)
 	}
 }

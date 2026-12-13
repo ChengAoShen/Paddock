@@ -169,7 +169,7 @@ func plan(a *nui.App, w *client.Workspace, dir, prog, prompt string, x *more) (l
 		if prompt == "" {
 			return launch{}, errors.New(nui.T("Say what the team should do."))
 		}
-		l.first = &client.PromptInput{Text: "The files for this task.", Files: files}
+		l.first = &client.PromptInput{Text: nui.T("The files for this task."), Files: files}
 	}
 	return l, nil
 }

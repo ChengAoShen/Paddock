@@ -23,6 +23,7 @@ func init() {
 		"Say what should be true when it is done.":                                                       "说清楚做完时应该是什么样。",
 		"Choose a project first.":      "先选一个项目。",
 		"Say what the team should do.": "说说团队要做什么。",
+		"The files for this task.":     "这个任务的文件。",
 	} {
 		zhNative[en] = zh
 	}
