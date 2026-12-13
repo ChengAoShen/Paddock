@@ -14,6 +14,17 @@ import (
 // toolState is a tool call's state as a dot's: done, error, waiting,
 // running.
 func toolState(status string) string {
+	return callState(&client.ToolCall{Status: status})
+}
+
+// callState is toolState of a call, which is "ended" when it never told
+// its end and is over all the same (client.ToolCall.Ended): a neutral dot,
+// neither done nor still waiting.
+func callState(tc *client.ToolCall) string {
+	if tc.Ended != "" {
+		return "ended"
+	}
+	status := tc.Status
 	switch status {
 	case "completed":
 		return "done"
@@ -36,6 +47,8 @@ func tdot(c *ui.Context, state string) ui.Element {
 		col, label = k.Red, "Error"
 	case "waiting":
 		col, label = k.Orange, "Waiting"
+	case "ended":
+		col, label = k.Text3, "Ended"
 	}
 	return nui.Dot(c, col, 7).Tooltip(nui.T(label))
 }
@@ -81,7 +94,7 @@ func toolRow(c *ui.Context, p *nui.Page, st *state, key string, tc *client.ToolC
 		if dur > 0 {
 			ui.Text(c, nui.DurationText(dur)).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(0)
 		}
-		tdot(c, toolState(tc.Status))
+		tdot(c, callState(tc))
 		ui.Box(c).TextColor(k.Text3).Rotate(h.Animate("chev", b2f(open)*180, 150e6)).Children(func() { nui.Icon(c, "chevron.down", 14) })
 	})
 	if open {

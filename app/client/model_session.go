@@ -224,6 +224,12 @@ type ToolCall struct {
 	Diff      string   `json:"diff,omitempty"` // unified diff of an edit
 	// Images are the images in its result (a screenshot, a chart).
 	Images []Attachment `json:"images,omitempty"`
+	// Ended: the call never told its end, and is over all the same (Status
+	// completed): its turn ended ("turn"), it is a background agent's that
+	// was let run ("background"), its sub-agent ended ("parent"). The Hub
+	// says so (_meta.paddock.ended), or the conversation finds it
+	// (workflow.go).
+	Ended string `json:"ended,omitempty"`
 	// more: Output is more of a running tool's output, to add (fold.go);
 	// term: the ACP terminal whose output it shows.
 	more bool
@@ -256,6 +262,9 @@ type SubAgentRef struct {
 	// Background: sent to the background, its call returned at once; the
 	// task it runs as ends it (taskSub).
 	Background bool `json:"background,omitempty"`
+	// Workflow: a Claude Code Workflow run; its steps are its agents'
+	// calls (workflow.go).
+	Workflow bool `json:"workflow,omitempty"`
 }
 
 // PlanEntry is an item of the agent's plan.
