@@ -97,19 +97,19 @@ app/nui/
 |---|---|---|---|
 | 1 | 空状态和未知字符串 | `mapStatus`（live.go:359）原样透传 `""`；`teamTaskStatus`（live_team.go:61）→ idle；`runStatus`（live_workflows.go:140）→ stopped；`mapSubStatus`（live_team.go:301）→ running | Agent 的 `""`/未知 → **idle**（活着、不忙；刚建的行不闪"已停止"）；子 Agent 的 `""` → running；工作流 `RunState` 保持 stopped |
 | 2 | starting 算不算在忙 | `Summarize` busy、`stateOf`、graph/nodes.go:83 算；frame.go:652、tray.go:50、home/widgets.go:135、composer.go:239、dock.go:29 不算 | `Busy` = starting 或 running。**decided 2026-12-12**：计数里 starting 算在忙（`Counts.Busy`；`TestCount`） |
-| 3 | 后台任务 | summary.go:173 空闲 + 后台 = 进行中；托盘、topCounts、`active()` 不管后台；composer 不能算（否则输入框显示停止） | `StateOf` 保持 idle；另给 `Working(state, background)`，看板/`TaskState`/`Count` 用它。**decided 2026-12-12**：空闲 + 后台 = 进行中，但只在该会话 `agents.ProcessAlive` 为真时；已退出、残留 running 后台任务的会话不让团队 working（snapshot.go `background`；`TestSnapshotBackgroundNeedsLiveProgram`） |
+| 3 | 后台任务 | summary.go:173 空闲 + 后台 = 进行中；托盘、topCounts、`active()` 不管后台；composer 不能算（否则输入框显示停止） | `StateOf` 保持 idle；另给 `Working(state, background)`，看板/`TaskState`/`Count` 用它。**decided 2026-12-12**：空闲 + 后台 = 进行中，但只在该会话 `agents.ProcessAlive` 为真时（`agents.BackgroundOf`，Hub 和 App 共用）；已退出、残留 running 后台任务的会话不让团队 working（`TestBackgroundOf`、`TestSnapshotBackgroundNeedsLiveProgram`） |
 | 4 | 审批数压过 stopped/error | live_team.go:138 任何状态有审批就 waiting；solo 路径没有这条 | 照 App：有审批 → needs_you。副作用：已停止但审批数残留的 Agent 一直显示"需要你" |
 | 5 | 运行中报 blocked/failed | team_status.go:110 标 attention；attention.go:222 和 `Summarize` 不管运行中的 | 照 App/Attention：运行中不算需要你。看板可能出现"团队 attention 但需要你列里没有"，B2 随 TeamStatus 一起消掉 |
 | 6 | 已交接的成员 | TeamStatus/Attention 按库里 `handed_off` 跳过；`Hub.node`、`liveStatus`（bus.go:135）在会话还在时显示活状态；Attention 的独立循环会把已交接的出错会话报出来 | 交接 → stopped（`Signals.HandedOff` 或 `handed_off`）；App 角色为 history |
 | 7 | 单人任务空闲即完成 | live.go:609 solo 任务 idle 且 Turns>0 → done，Agent 仍 idle；团队任务没有这条 | `SoloDone(signals)` 作为 `TaskState` 的 done 传入；Agent 状态不变 |
-| 8 | 任务 done 与"需要你"谁先 | team_status.go:119 主控报 done 最先；summary.go:229 Needs 最先 | 照 App：needs_you → error → 在忙 → done/accepted。**decided 2026-12-12（部分）**：成员真实的待办项（`Agent.Waiting`：审批、提问、审查）压过主控 done/已验收；成员出错、因故障停下或报 blocked 而没有待办项的，不压过 done，完成的团队不因成员崩溃显示 attention（`TestTaskState` 矛盾8 各例；`TestSnapshotFields`） |
-| 9 | 子 Agent waiting/idle | applyTeams 只把 running 当活的，waiting 子 Agent 进 EndedSubs；别处 waiting 算活跃 | 子 Agent 的 waiting → needs_you、idle → idle（经进程状态映射）。**decided 2026-12-12**：EndedSubs 用 `agents.Ended`，waiting 的子 Agent 不进 EndedSubs（app/client/live_team.go `subEnded`；`TestSubEnded`） |
+| 8 | 任务 done 与"需要你"谁先 | team_status.go:119 主控报 done 最先；summary.go:229 Needs 最先 | 照 App：needs_you → error → 在忙 → done/accepted。**decided 2026-12-12（部分）**：成员真实的待办项（`Agent.Waiting` = `agents.ItemsOf`：审批和提问，agentd 都列为审批；程序 waiting 但没列出的算一项）压过主控 done/已验收；成员出错、因故障停下或报 blocked 而没有待办项的，不压过 done，完成的团队不因成员崩溃显示 attention（`TestTaskState` 矛盾8 各例、`TestItemsOf`、`TestSnapshotFields`） |
+| 9 | 子 Agent waiting/idle | applyTeams 只把 running 当活的，waiting 子 Agent 进 EndedSubs；别处 waiting 算活跃 | 子 Agent 的 waiting → needs_you、idle → idle（经进程状态映射）。**decided 2026-12-12**：waiting（needs_you）的子 Agent 不进 EndedSubs；其余不在运行的照旧进（含 idle）（app/client/live_team.go `subEnded`；`TestSubEnded`） |
 | 10 | terminal | TeamStatus 不计入任何类；reclaim.go 算忙；secretary `live()` 算活；side/agentd `isLive` 不算活 | terminal → idle（活着、没有回合） |
-| 11 | 计数范围 | `Summarize.Working` 只数成员；frame.go topCounts、tray.go 数全部（含子 Agent、顾问、历史、计划中的） | **decided 2026-12-12**：`Count(as)` 只数成员（lead、worker、reviewer；`agents.Member`），去掉 Scope/All（`TestCount`） |
+| 11 | 计数范围 | `Summarize.Working` 只数成员；frame.go topCounts、tray.go 数全部（含子 Agent、顾问、历史、计划中的） | **decided 2026-12-12**：`Count(as)` 的状态计数只数成员（lead、worker、reviewer；`agents.Member`），去掉 Scope/All；待办项 `Waiting` 对除 history 外所有 Agent 求和，子 Agent 的审批不丢（`TestCount`） |
 | 12 | "活着"的定义 | agentd `isLive`、side.go:123：starting/idle/running/waiting；secretary.go:384 `live()`：除 stopped/exited/error/"" 外都活（含 handed_off、未知）；bgreconcile 只把 stopped/exited/error 当已死 | `Alive` = starting/running/needs_you/idle |
 | 13 | "需要你"的来源 | 看板列（columns.go:44）由服务端 attention 列表驱动，覆盖 `Summarize.Needs`；`Summarize` 还有 sign-in、merge-waiting 两类 attention 没有 | 纯函数统一不了，只记录。B2 的快照要把 attention 项作为 `Agent.Waiting`/任务的需要你一并给出 |
 | 14 | 离线机器 | graph/nodes.go:83 离线时不算运行/等待；别处不管 | `Signals` 不含 Offline（不影响状态）；离线是设备字段，界面另外显示 |
-| 15 | 审批数 | tray.go 徽标用 `len(w.Approvals)`；topCounts 用 `pendingFor` 按 Agent | **decided 2026-12-12**：托盘的需要你数项不数 Agent：`Counts.NeedsYou` = 各成员 `Waiting` 之和，没有待办项但需要你的成员（blocked 报告）算一项；`Counts.Waiting` 删去（`TestCount`） |
+| 15 | 审批数 | tray.go 徽标用 `len(w.Approvals)`；topCounts 用 `pendingFor` 按 Agent | **decided 2026-12-12**：托盘的需要你数项不数 Agent，用 `Counts.Waiting`（项数）；`Counts.NeedsYou` 仍是需要你的成员个数，两个都保留（`TestCount`） |
 | 16 | 未读消息 | attention.go 的 review 用全部发给人的未读；`UnreadForYou`、overview 用 `forPerson` 过滤 | 不属于状态推导，只记录给 B2 |
 | 17 | 库里的状态与活状态 | `store.ConvFilter.State` 按库里的 `s.status` 精确匹配；重启后库里仍是 running、活状态已是 exited | 数据库查询换不成函数调用，见迁移表 |
 | 18 | 非 agent 行的状态来源 | `Hub.node`（team_status.go:177）只对 agent 行用活 meta，顾问/秘书/旁支行用库里的值；`advisorStatus` 却是活 meta 优先 | B2 统一为 `process()`（snapshot.go）：除子 Agent 外一律活 meta 优先，否则库里的值。树里顾问/秘书/旁支节点的 status 因此不再是过期的库值 |
@@ -176,5 +176,7 @@ app/nui/
 
 - 快照：单人对话有 Project（与对话列表同一 `projectExpr`，`store.SessionProjects`）；`Agent.Doing` = 最近一次工具调用标题，否则报告摘要首行；`Task.Step/Of` = 团队在跑的工作流（流水线阶段 / 轮次 of 上限，`workflow.Engine.Progress` 经 `Hub.SetProgress`，不查库），否则主控的计划（ACP plan 条目完成数 of 总数，`planNow`）。
 - `store.Sessions()` 不含已归档、已删除的行（`TestSessionsLeavesOutHidden`）；整理类调用（worktree 清理、交接整理、后台子 Agent 对账）改用 `AllSessions()`。
-- 每次构建快照的查询数固定（projects、tasks、teams、sessions、会话项目、hidden、accepted kv），与团队数无关；`BenchmarkSnapshot` 比较 1 和 20 个团队。
+- 每次构建快照的查询数固定为 7（projects、tasks、teams、sessions、会话项目、hidden、accepted kv），与团队数无关：`TestSnapshotQueries` 断言 1 个和 20 个团队查询数相同；`BenchmarkSnapshot` 留作记录。
+- 旧 App 读 `TeamStatus.State`：矛盾 3、8、19 的决定会改变它的值（团队完成后成员崩溃仍是 done；子 Agent 不再让团队 working/attention；已退出会话的残留后台任务不再算 working）。
+- 秘书 Bot（SPEC-界面 §8）：默认关闭；额度池没有订阅账号（billing_kind plan）时 `SetSecretary` 拒绝打开（409，`ErrNoSubscription`）；`SecretaryState.subscription` 给 App 灰掉开关；已打开后账号全删不自动关（`TestSecretaryNeedsSubscription`）。
 - `/v1/snapshot` 的权限与 `/v1/teams` 一致：agentd 只认本机 Host/Origin（`TestSnapshotLocalOnly`），设备看的权限即可读、写需完全权限（`remote/policy_test.go`），App 托管的 Hub 提供此路由（`localhost_test.go`）。

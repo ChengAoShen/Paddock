@@ -175,16 +175,16 @@ func RunState(s string) State {
 //     failed or alive. Sub-agents, residents and side threads never do:
 //     a sub-agent row stuck "running" or failed does not move the task
 //     (矛盾 19). History rows count for nothing.
-//   - Real items waiting for the person (Agent.Waiting: approvals,
-//     questions, reviews), on any agent but history, come first, even
-//     before the lead's done (矛盾 8).
+//   - Real items waiting for the person (Agent.Waiting, ItemsOf:
+//     approvals and questions), on any agent but history, come first,
+//     even before the lead's done (矛盾 8).
 //   - Without items, a member needing you (a blocked or failed report, a
 //     program waiting) or one that failed comes next, but not once the
 //     task is done or accepted: a finished team does not show attention
 //     because a member crashed or stopped with an outage (矛盾 8).
 //   - Then busy (Working: starting, running, or idle with background
-//     tasks; the caller zeroes Background once the program has exited,
-//     矛盾 3); then done or accepted; nobody alive → stopped; else idle.
+//     tasks, counted only while the program runs: BackgroundOf, 矛盾 3);
+//     then done or accepted; nobody alive → stopped; else idle.
 func TaskState(members []Agent, accepted, done bool) State {
 	var items, needs, failed, busy, alive bool
 	for _, a := range members {
@@ -265,32 +265,36 @@ func Member(a Agent) bool {
 
 // Counts are the numbers the sidebar, tray and overview show.
 type Counts struct {
-	// agents by state; an agent needing you is in no bucket here
-	Starting, Running, Idle, Done, Error, Stopped int
-	// NeedsYou counts items waiting for the person, not agents: an agent's
-	// Waiting items (approvals, questions, reviews), or one for an agent
-	// needing you without items (a blocked report).
-	NeedsYou int
+	// Members (Member) by state. An agent with items waiting is counted
+	// as needing you whatever its state; NeedsYou counts agents.
+	Starting, Running, NeedsYou, Idle, Done, Error, Stopped int
+	// Waiting counts items, not agents: the sum of Agent.Waiting
+	// (approvals and questions) over every agent but history, sub-agents
+	// and residents included, so an approval a sub-agent waits on is not
+	// lost. The tray's needs-you number.
+	Waiting int
 }
 
 // Busy is Starting + Running: starting counts as busy.
 func (c Counts) Busy() int { return c.Starting + c.Running }
 
-// Count counts members only (lead, worker, reviewer; Member). Owner's
-// rules, decided 2026-12-12: starting is busy (Counts.Busy); idle with
-// background tasks counts as running (Working); needs-you counts items,
-// not agents (an agent with items is counted there whatever its state,
-// app/nui/frame.go:655).
+// Count: owner's rules, decided 2026-12-12 (矛盾 2, 3, 11, 15). The state
+// counts are members only (lead, worker, reviewer); starting is busy
+// (Counts.Busy); idle with background tasks counts as running (Working);
+// the tray's needs-you counts items (Counts.Waiting), over every agent but
+// history.
 func Count(as []Agent) Counts {
 	var c Counts
 	for _, a := range as {
+		if a.Role == RoleHistory {
+			continue
+		}
+		c.Waiting += a.Waiting
 		if !Member(a) {
 			continue
 		}
 		switch {
-		case a.Waiting > 0:
-			c.NeedsYou += a.Waiting
-		case a.State == NeedsYou:
+		case a.Waiting > 0 || a.State == NeedsYou:
 			c.NeedsYou++
 		case a.State == Starting:
 			c.Starting++
@@ -307,6 +311,33 @@ func Count(as []Agent) Counts {
 		}
 	}
 	return c
+}
+
+// BackgroundOf is how many of a session's background tasks count: the
+// program's count only while the program runs (ProcessAlive). A session
+// that exited with a stale "running" task does not keep its task working
+// (矛盾 3, decided 2026-12-12). Fill Agent.Background with it, Hub and App
+// alike.
+func BackgroundOf(in Signals) int {
+	if !ProcessAlive(in.Process) {
+		return 0
+	}
+	return in.Background
+}
+
+// ItemsOf is how many items an agent has waiting for the person: its
+// pending approvals and questions, or one when its program waits with
+// none listed (an approval not yet seen by this side). A blocked or
+// failed report, an error or an outage is not an item (矛盾 8). Fill
+// Agent.Waiting with it.
+func ItemsOf(in Signals) int {
+	if in.HandedOff || in.Process == ProcHandedOff || in.Sub {
+		return in.Approvals
+	}
+	if in.Approvals == 0 && in.Process == ProcWaiting {
+		return 1
+	}
+	return in.Approvals
 }
 
 // ProcessAlive: a raw program status (Proc* values) whose program still
