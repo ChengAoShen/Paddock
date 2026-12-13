@@ -116,10 +116,13 @@ type SecretaryState struct {
 	Status  string `json:"status,omitempty"`
 	// State is agents.StateOf of its session ("" until it is started).
 	State agents.State `json:"state,omitempty"`
-	// Subscription: the quota pool has a subscription account, so it may
-	// be turned on (SetSecretary refuses otherwise; the App greys its
-	// switch). Read from the gateway each time it is described.
-	Subscription bool   `json:"subscription"`
+	// Subscription: the quota pool has a subscription account (billing
+	// kind "plan"), so it may be turned on (SetSecretary refuses
+	// otherwise; the App greys its switch). The gateway's last answer,
+	// cached (cachedSubscription); nil until the gateway has answered, so
+	// a gateway that does not answer greys nothing and turning it on says
+	// why it failed.
+	Subscription *bool  `json:"subscription,omitempty"`
 	AgentName    string `json:"agent_name,omitempty"`
 	// Dir is its folder and Notes its NOTES.md.
 	Dir   string `json:"dir"`
@@ -155,6 +158,7 @@ type secretarySvc struct {
 
 	subscriptionMu         sync.Mutex
 	subscription           bool
+	subscriptionKnown      bool // the gateway has answered once
 	subscriptionAt         time.Time
 	subscriptionRevision   time.Time
 	subscriptionRefreshing bool
@@ -309,7 +313,11 @@ func (svc *secretarySvc) poolRevision() time.Time {
 	return info.ModTime()
 }
 
-func (svc *secretarySvc) cachedSubscription() bool {
+// cachedSubscription is the gateway's last word on a subscription
+// account (nil before its first answer). Reads never wait on the gateway:
+// a stale or invalidated answer (the pool changed, pool.changed) is
+// refreshed in the background.
+func (svc *secretarySvc) cachedSubscription() *bool {
 	revision := svc.poolRevision()
 	svc.subscriptionMu.Lock()
 	defer svc.subscriptionMu.Unlock()
@@ -321,13 +329,25 @@ func (svc *secretarySvc) cachedSubscription() bool {
 			defer svc.subscriptionMu.Unlock()
 			svc.subscriptionRefreshing = false
 			if err == nil {
-				svc.subscription = available
+				svc.subscription, svc.subscriptionKnown = available, true
 			}
 			svc.subscriptionAt = time.Now()
 			svc.subscriptionRevision = revision
 		}()
 	}
-	return svc.subscription
+	if !svc.subscriptionKnown {
+		return nil
+	}
+	v := svc.subscription
+	return &v
+}
+
+// noteSubscription keeps an answer SetSecretary got from the gateway, so
+// the switch the person sees agrees with what turning it on just said.
+func (svc *secretarySvc) noteSubscription(available bool) {
+	svc.subscriptionMu.Lock()
+	defer svc.subscriptionMu.Unlock()
+	svc.subscription, svc.subscriptionKnown = available, true
 }
 
 // checkSubscription checks for a subscription account (billing kind "plan").
@@ -385,8 +405,9 @@ func (svc *secretarySvc) SetSecretary(ctx context.Context, s SecretarySettings) 
 		available, err := svc.h.checkSubscription(ctx)
 		if err != nil {
 			svc.open.Unlock()
-			return svc.Secretary(), &httpError{http.StatusServiceUnavailable, fmt.Errorf("cannot turn on the Secretary Bot: the gateway subscription check failed: %w", err)}
+			return svc.Secretary(), &httpError{http.StatusServiceUnavailable, fmt.Errorf("cannot turn on the Secretary Bot: the gateway subscription check failed (try again once the gateway answers): %w", err)}
 		}
+		svc.noteSubscription(available)
 		if !available {
 			svc.open.Unlock()
 			return svc.Secretary(), &httpError{http.StatusConflict, ErrNoSubscription}

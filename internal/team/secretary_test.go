@@ -517,8 +517,8 @@ func TestSecretaryNeedsSubscription(t *testing.T) {
 	noSubscription.Store(true)
 	var st SecretaryState
 	e.get(t, "/v1/secretary", &st)
-	if st.Enabled || st.Subscription {
-		t.Fatalf("no subscription: enabled %v subscription %v, want both false", st.Enabled, st.Subscription)
+	if st.Enabled || subOf(st) {
+		t.Fatalf("no subscription: enabled %v subscription %v, want both false", st.Enabled, subOf(st))
 	}
 	if code := e.putJSON(t, "/v1/secretary/settings", SecretarySettings{Enabled: true, Agent: "fake"}, nil); code != http.StatusConflict {
 		t.Fatalf("turning on without a subscription: %d, want 409", code)
@@ -546,10 +546,12 @@ func TestSecretaryNeedsSubscription(t *testing.T) {
 	if code := e.putJSON(t, "/v1/secretary/settings", SecretarySettings{Enabled: true, Agent: "fake", Brief: true}, &st); code != 200 {
 		t.Fatalf("settings while on without a subscription: %d", code)
 	}
-	if e.get(t, "/v1/secretary", &st); !st.Enabled || st.Subscription || st.Session != on.Session {
+	if e.get(t, "/v1/secretary", &st); !st.Enabled || subOf(st) || st.Session != on.Session {
 		t.Fatalf("after the accounts went: %+v", st)
 	}
 }
+
+func subOf(st SecretaryState) bool { return st.Subscription != nil && *st.Subscription }
 
 func signalPoolChange(t *testing.T, h *Hub) {
 	t.Helper()
@@ -563,7 +565,7 @@ func waitSubscription(t *testing.T, h *Hub, want bool) {
 	t.Helper()
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
-		if h.Secretary().Subscription == want {
+		if st := h.Secretary(); st.Subscription != nil && *st.Subscription == want {
 			return
 		}
 		time.Sleep(time.Millisecond)
@@ -598,5 +600,47 @@ func TestSecretarySubscriptionCache(t *testing.T) {
 	}
 	if e.h.Secretary().Enabled {
 		t.Fatal("secretary was enabled")
+	}
+}
+
+// A gateway that does not answer: describing the Bot does not wait on it
+// and greys nothing (Subscription unknown); turning it on fails with a
+// reason to try again, and does once the gateway answers.
+func TestSecretaryGatewayDown(t *testing.T) {
+	e := newEnv(t)
+	release := make(chan struct{})
+	var up atomic.Bool
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !up.Load() {
+			select { // hangs past the check's timeout
+			case <-release:
+			case <-r.Context().Done():
+			}
+			return
+		}
+		io.WriteString(w, `{"providers":[{"billing_kind":"plan","healthy_accounts":1}]}`)
+	}))
+	defer gateway.Close()
+	defer close(release)
+	e.h.opts.Gateway = gateway.URL
+	start := time.Now()
+	st := e.h.Secretary()
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("describing the Bot waited %s on the gateway", d)
+	}
+	if st.Subscription != nil {
+		t.Fatalf("subscription %v before the gateway answered, want unknown", *st.Subscription)
+	}
+	var out map[string]any
+	if code := e.putJSON(t, "/v1/secretary/settings", SecretarySettings{Enabled: true, Agent: "fake"}, &out); code != http.StatusServiceUnavailable {
+		t.Fatalf("turning on with the gateway down: %d, want 503", code)
+	}
+	if e.h.Secretary().Enabled {
+		t.Fatal("turned on without the check")
+	}
+	up.Store(true)
+	on := e.enableSecretary(t, SecretarySettings{})
+	if !subOf(on) {
+		t.Fatalf("after a good check: %+v", on.Subscription)
 	}
 }
