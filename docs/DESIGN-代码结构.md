@@ -82,7 +82,7 @@ app/nui/
 | U4 | `pages/plan`（删 rules、schedule） | U1 |
 | U5 | 额度、路由（分组抽屉、为什么走这里、账号浮层） | U1 |
 | B2 | Hub 快照 `/v1/snapshot`，`TeamStatus/TeamTree/Attention` 改为视图 | B1 |
-| B3 | App 读快照，删掉 App 端全部状态推导；侧栏/看板/总览/托盘计数统一 | B2，U2、U3 合并后 |
+| B3 | App 读快照，删掉 App 端全部状态推导；侧栏/看板/总览/托盘计数统一（托盘角标用 Counts.Waiting，数待处理的事；NeedsYou 数的是成员）；秘书 Bot 开关用 SecretaryState.subscription 决定灰不灰 | B2，U2、U3 合并后 |
 | U6 | 对话页、团队看板（去 Bot 标签页、换外观）、其余资源页换 kit；分屏多个对话时各栏头部固定同一高度（项目名行有无都一样高），聚焦栏不改头部底色，正文顶边和状态行左右对齐 | U1 |
 | U7 | 手机：五个标签、看板页标题、计划两行、底部面板 | U2–U6 |
 | B4 | 删除重复类型和改名（Teammate、OverviewAgent、workflow.Node/Member…） | B3 |
