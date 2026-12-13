@@ -110,17 +110,22 @@ func roleOf(x store.Session) (agents.Role, agents.Life) {
 type sources struct {
 	metas     map[string]*agentd.Meta
 	approvals map[string]int
+	delegated map[string]int
 }
 
 func (h *Hub) sources() sources {
-	src := sources{metas: map[string]*agentd.Meta{}, approvals: map[string]int{}}
+	src := sources{metas: map[string]*agentd.Meta{}, approvals: map[string]int{}, delegated: map[string]int{}}
 	if ms, err := h.m.Sessions(); err == nil {
 		for i := range ms {
 			src.metas[ms[i].ID] = &ms[i]
 		}
 	}
 	for _, a := range h.m.Approvals() {
-		src.approvals[a.Session]++
+		if h.ApprovalDelegate(a) == "" {
+			src.approvals[a.Session]++
+		} else {
+			src.delegated[a.Session]++
+		}
 	}
 	return src
 }
@@ -134,6 +139,9 @@ func (src sources) agentOf(x store.Session, task, project string) agents.Agent {
 		Name: firstNonEmpty(x.Name, x.Title, x.ID), Program: x.Agent, Model: x.Model, Device: device(x),
 		Dir: x.Dir, Worktree: x.Worktree, Branch: x.Branch, Since: x.Updated}
 	in := signals(x, meta, src.approvals[x.ID])
+	if in.Process == agents.ProcWaiting && src.delegated[x.ID] > 0 && in.Approvals == 0 {
+		in.Process = agents.ProcRunning
+	}
 	a.State = agents.StateOf(in)
 	a.Waiting = agents.ItemsOf(in)         // 矛盾 8: what outranks the lead's done
 	a.Background = agents.BackgroundOf(in) // 矛盾 3: only while the program runs
@@ -226,7 +234,7 @@ func (h *Hub) buildSnapshot(db snapStore) Snapshot {
 	seen := map[string]bool{}
 	teams, _ := db.Teams()
 	for _, t := range teams {
-		if t.Status == statusMerged {
+		if t.Status == statusMerged || hidden[t.Lead] {
 			continue
 		}
 		task := agents.Task{ID: firstNonEmpty(t.Task, t.ID), Lead: t.Lead, Title: t.Name, Since: t.Updated}

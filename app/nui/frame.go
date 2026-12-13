@@ -647,15 +647,8 @@ func (a *App) topCounts(c *ui.Context, k *Tokens, w *client.Workspace, head, res
 			}
 		}
 	}
-	running, waiting := 0, 0
-	for _, x := range scope {
-		if x.Status == client.StatusRunning {
-			running++
-		}
-		if x.Status == client.StatusWaiting || pendingFor(w, x.ID) > 0 {
-			waiting++
-		}
-	}
+	counts := client.CountAgents(w, scope)
+	running, waiting := counts.Busy(), counts.NeedsYou
 	if running == 0 && waiting == 0 && machine == "" {
 		return
 	}

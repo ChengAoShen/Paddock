@@ -98,17 +98,28 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 		}
 		ms.Merge = h.mergeRecord(x.ID)
 		ms.Step = h.stepOf(x.ID)
+		a := src.agentOf(x, t.Task, "")
+		ms.Approvals = src.approvals[x.ID]
+		if a.Waiting == 0 {
+			ms.Approvals = 0
+			if ms.Live == agents.ProcWaiting && src.delegated[x.ID] > 0 {
+				ms.Live = agents.ProcRunning
+			}
+		}
 		ts.Members = append(ts.Members, ms)
 		ts.Approvals += ms.Approvals
 		if x.Status == agents.ProcHandedOff {
 			continue
 		}
-		counted = append(counted, src.agentOf(x, t.Task, ""))
-		if ms.Approvals > 0 || ms.Live == agents.ProcWaiting {
+		counted = append(counted, a)
+		if a.Waiting > 0 {
 			waiting = true
 		}
 	}
-	ts.State = teamState(counted, t.Status == "done", waiting)
+	if at := h.acceptedAt(id); !at.IsZero() {
+		ts.Accepted = &at
+	}
+	ts.State = teamState(counted, t.Status == "done" || ts.Accepted != nil, waiting)
 	if msgs, err := h.db.TeamMessages(id, 0); err == nil {
 		ts.Messages = len(msgs)
 	}
@@ -123,17 +134,13 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 		ts.Deliverables = len(withoutWorkingFiles(ds))
 	}
 	ts.Machines = h.machines(ts.Members)
-	if at := h.acceptedAt(id); !at.IsZero() {
-		ts.Accepted = &at
-	}
 	return ts, nil
 }
 
 // teamState is TeamStatus.State, in the words the board has always read
 // (working, waiting, attention, done, idle), from agents.TaskState over
 // the team's members (not sub-agents: 矛盾 19; not the advisor, not
-// handed-off members). done: the lead reported done. Acceptance is not
-// passed: the board shows it separately (TeamStatus.Accepted).
+// handed-off members). done: the lead reported done. Acceptance also counts as done.
 // waiting: some member has an approval pending or its program waits
 // ("waiting"); a member needing you for a blocked or failed report is
 // "attention".

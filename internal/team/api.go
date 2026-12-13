@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -201,6 +202,32 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 			_ = h.m.Stop(r.Context(), c.Session) // a later consultation starts it again
 		}
 		reply(w, map[string]bool{"ok": true}, err)
+	})
+	mux.HandleFunc("POST /v1/inbox/read", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			IDs []int64 `json:"ids"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		unread, err := h.db.Inbox(store.ToHuman, true)
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		through := map[string]int64{}
+		for _, m := range unread {
+			if slices.Contains(req.IDs, m.ID) && forPerson(m) {
+				through[m.From] = max(through[m.From], m.ID)
+			}
+		}
+		var read []int64
+		for _, m := range unread {
+			if m.ID <= through[m.From] {
+				read = append(read, m.ID)
+			}
+		}
+		reply(w, map[string]bool{"ok": true}, h.db.MarkRead(store.ToHuman, read))
 	})
 	mux.HandleFunc("GET /v1/inbox", func(w http.ResponseWriter, r *http.Request) {
 		unread := r.URL.Query().Get("unread") != ""

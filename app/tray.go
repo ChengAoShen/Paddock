@@ -45,15 +45,8 @@ func (d *desktopShell) startTray() {
 		w := data.cached()
 		running, waiting, approvals := 0, 0, 0
 		if w != nil {
-			for _, a := range w.Agents {
-				switch a.Status {
-				case client.StatusRunning:
-					running++
-				case client.StatusWaiting:
-					waiting++
-				}
-			}
-			approvals = len(w.Approvals)
+			counts := client.CountAgents(w, w.Agents)
+			running, waiting, approvals = counts.Busy(), counts.NeedsYou, counts.Waiting
 		}
 		key := fmt.Sprint(running, waiting, approvals, uiLanguage())
 		if key == last {

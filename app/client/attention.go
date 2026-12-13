@@ -20,6 +20,7 @@ const (
 	AttentionBlocked      AttentionKind = "blocked"
 	AttentionDeadlineRisk AttentionKind = "deadline_risk"
 	AttentionReview       AttentionKind = "review"
+	AttentionMessage      AttentionKind = "message"
 )
 
 // AttentionItem is one item in the unified "Needs You" triage queue.
@@ -317,4 +318,25 @@ func DeriveAttention(w *Workspace) []AttentionItem {
 		return strings.Compare(a.ID, b.ID)
 	})
 	return items
+}
+
+// ActionableAttention preserves the task queue order for items requiring action.
+func ActionableAttention(items []AttentionItem) []AttentionItem {
+	var out []AttentionItem
+	for _, item := range items {
+		if item.Kind != AttentionMessage {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// HasTaskAttention reports whether a task has an item requiring action.
+func HasTaskAttention(w *Workspace, taskID string) bool {
+	for _, item := range AttentionForTask(w, taskID) {
+		if item.Kind != AttentionMessage {
+			return true
+		}
+	}
+	return false
 }

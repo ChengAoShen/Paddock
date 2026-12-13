@@ -805,8 +805,8 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 							ui.Text(c, t.Title).FontSize(16).FontWeight(600).TextColor(k.Text).SingleLine()
 							ui.Text(c, agentsText(workers)+" · "+nui.Money(cost)+" · "+nui.Ago(t.Updated)).FontSize(13).TextColor(k.Text3).SingleLine()
 						})
-						if len(items) > 0 {
-							nui.Badge(c, len(items), 20).Tooltip(nui.T("Needs your attention · {0}", len(items)))
+						if n := len(client.ActionableAttention(items)); n > 0 {
+							nui.Badge(c, n, 20).Tooltip(nui.T("Needs your attention · {0}", n))
 						}
 						icon := "chevron.right"
 						if open {

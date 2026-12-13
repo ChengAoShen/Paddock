@@ -41,11 +41,18 @@ func TestParityMapStatus(t *testing.T) {
 	}
 }
 
-// live_team.go:138: a member with approvals is waiting whatever its status.
+// A live member with approvals waits. Ended members discard stale items.
 func TestParityApprovals(t *testing.T) {
 	for _, raw := range rawStatuses {
-		if got := agents.StateOf(agents.Signals{Process: raw, Approvals: 1}); got != agents.NeedsYou {
-			t.Errorf("%q with an approval = %s, want needs_you", raw, got)
+		want := agents.NeedsYou
+		switch raw {
+		case agents.ProcStopped, agents.ProcExited, agents.ProcHandedOff:
+			want = agents.Stopped
+		case agents.ProcError:
+			want = agents.Error
+		}
+		if got := agents.StateOf(agents.Signals{Process: raw, Approvals: 1}); got != want {
+			t.Errorf("%q with an approval = %s, want %s", raw, got, want)
 		}
 	}
 }

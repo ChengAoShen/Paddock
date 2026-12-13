@@ -27,7 +27,7 @@ func init() {
 		Kind: "needs", Name: func() string { return nui.T("Needs you") },
 		Icon: "notifications_active", Color: ui.Hex("#e8870b"), Page: "/board?attention=1",
 		Sizes: [][2]int{{1, 1}, {2, 1}, {2, 3}, {4, 2}, {4, 4}},
-		Count: func(w *client.Workspace) int { return len(w.Attention) },
+		Count: func(w *client.Workspace) int { return len(client.ActionableAttention(w.Attention)) },
 		Extra: func(c *ui.Context, _ *nui.Page, _ *client.Workspace, _, _ int) { kit.Faint(c, nui.T("Riskiest first")) },
 		Draw:  needsWidget,
 	})
@@ -67,6 +67,8 @@ func needAction(it client.AttentionItem) string {
 			return nui.T("Asks")
 		}
 		return nui.T("Wants to")
+	case client.AttentionMessage:
+		return nui.T("New message")
 	case client.AttentionReview:
 		return nui.T("To accept")
 	case client.AttentionDeadlineRisk:
@@ -89,7 +91,7 @@ func needRoute(it client.AttentionItem) string {
 
 // sortedNeeds are the items, the risky ones first, then the oldest.
 func sortedNeeds(w *client.Workspace) []client.AttentionItem {
-	out := slices.Clone(w.Attention)
+	out := client.ActionableAttention(w.Attention)
 	slices.SortStableFunc(out, func(a, b client.AttentionItem) int {
 		if a.HighRisk != b.HighRisk {
 			if a.HighRisk {
@@ -384,7 +386,7 @@ func boardColsWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int
 	counts := map[string]int{}
 	for _, t := range w.Tasks {
 		s := client.Summarize(w, t, now)
-		if len(client.AttentionForTask(w, t.ID)) > 0 {
+		if client.HasTaskAttention(w, t.ID) {
 			s.Phase = client.PhaseNeeds
 		}
 		counts[s.Phase]++

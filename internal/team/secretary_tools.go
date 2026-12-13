@@ -148,7 +148,7 @@ func (svc *secretarySvc) secAgents(self string) []agentd.Meta {
 func (svc *secretarySvc) overview(self string) Overview {
 	ov := Overview{Now: time.Now().Format(time.RFC3339), Projects: []string{}, Agents: []OverviewAgent{}}
 	waiting := map[string]int{}
-	for _, a := range svc.h.m.Approvals() {
+	for _, a := range svc.h.m.HumanApprovals() {
 		if a.Session == self {
 			continue
 		}
@@ -245,7 +245,7 @@ func (svc *secretarySvc) secApprovals(self string) []SecApproval {
 		sugg[k] = v
 	}
 	svc.mu.Unlock()
-	for _, a := range svc.h.m.Approvals() {
+	for _, a := range svc.h.m.HumanApprovals() {
 		if a.Session == self {
 			continue
 		}
@@ -402,7 +402,7 @@ func (svc *secretarySvc) secSend(me store.Session, to, text string) (mcpbus.Resu
 }
 
 func (svc *secretarySvc) secFind(self, id string) (agentd.Approval, error) {
-	for _, a := range svc.h.m.Approvals() {
+	for _, a := range svc.h.m.HumanApprovals() {
 		if a.ID == id {
 			if a.Session == self {
 				return a, errors.New("that request is your own")

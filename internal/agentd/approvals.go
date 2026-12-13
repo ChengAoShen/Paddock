@@ -451,3 +451,35 @@ func (svc *approvalSvc) forgetNodeApproval(id string) {
 	defer svc.mu.Unlock()
 	delete(svc.autoSeen, id)
 }
+
+func (m *Manager) approvalDelegate(a Approval) string {
+	if router, ok := m.extension().(interface{ ApprovalDelegate(Approval) string }); ok {
+		return router.ApprovalDelegate(a)
+	}
+	return ""
+}
+
+// HumanApprovals lists items currently assigned to the person.
+func (m *Manager) HumanApprovals() []Approval {
+	all := m.Approvals()
+	human := all[:0]
+	for _, approval := range all {
+		if m.approvalDelegate(approval) == "" {
+			human = append(human, approval)
+		}
+	}
+	return human
+}
+
+// ApprovalPending distinguishes a live request from a logged automatic decision.
+func (m *Manager) ApprovalPending(session, id string) bool {
+	if m.remote(session) != nil {
+		_, ok := m.approvalSvc.approval(id)
+		return ok
+	}
+	svc := m.approvalSvc
+	svc.mu.Lock()
+	defer svc.mu.Unlock()
+	approval := svc.pending[id]
+	return approval != nil && approval.Session == session
+}

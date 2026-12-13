@@ -87,7 +87,7 @@ func StateOf(in Signals) State {
 		// any other value: read as a process status below
 		return StateOf(Signals{Process: in.SubStatus, Approvals: in.Approvals})
 	}
-	if in.Approvals > 0 || in.Process == ProcWaiting {
+	if ItemsOf(in) > 0 {
 		return NeedsYou
 	}
 	working := in.Process == ProcStarting || in.Process == ProcRunning
@@ -331,7 +331,10 @@ func BackgroundOf(in Signals) int {
 // failed report, an error or an outage is not an item (矛盾 8). Fill
 // Agent.Waiting with it.
 func ItemsOf(in Signals) int {
-	if in.HandedOff || in.Process == ProcHandedOff || in.Sub {
+	if in.HandedOff || in.Process == ProcHandedOff || in.Process == ProcStopped || in.Process == ProcExited || in.Process == ProcError {
+		return 0
+	}
+	if in.Sub {
 		return in.Approvals
 	}
 	if in.Approvals == 0 && in.Process == ProcWaiting {

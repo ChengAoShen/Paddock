@@ -37,8 +37,8 @@ func TestStateOf(t *testing.T) {
 		{"live_team.go:138 approvals over running", Signals{Process: ProcRunning, Approvals: 1}, NeedsYou},
 		{"live_team.go:138 approvals over idle", Signals{Process: ProcIdle, Approvals: 2}, NeedsYou},
 		// 矛盾 4: approvals win over stopped/error in the App; a stale count keeps a stopped agent "needs you".
-		{"矛盾4 live_team.go:138 approvals over stopped", Signals{Process: ProcStopped, Approvals: 1}, NeedsYou},
-		{"矛盾4 live_team.go:138 approvals over error", Signals{Process: ProcError, Approvals: 1}, NeedsYou},
+		{"矛盾4 live_team.go:138 approvals over stopped", Signals{Process: ProcStopped, Approvals: 1}, Stopped},
+		{"矛盾4 live_team.go:138 approvals over error", Signals{Process: ProcError, Approvals: 1}, Error},
 
 		// internal/team/attention.go:222 + app/client/summary.go blocked/failed only when not working
 		{"attention.go:222 idle + blocked → needs you", Signals{Process: ProcIdle, Report: ReportBlocked}, NeedsYou},

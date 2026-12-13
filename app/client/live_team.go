@@ -137,7 +137,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 				}
 			}
 			st := mapStatus(nonEmpty(m.Live, m.Status))
-			if m.Approvals > 0 {
+			if m.Approvals > 0 && st != StatusStopped && st != StatusError {
 				st = StatusWaiting
 			}
 			role := Role(nonEmpty(m.Role, "worker"))

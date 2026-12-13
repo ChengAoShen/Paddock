@@ -95,6 +95,20 @@ func TestHubAttentionFourClassesAndRedLines(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := e.h.db.UpdateSession("s_acc", func(row *store.Session) {
+		row.ReportStatus, row.ReportSummary = "failed", "late report after acceptance"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []store.Session{
+		{ID: "advisor-error", Team: "team1", Kind: store.KindAdvisor, Status: "error"},
+		{ID: "secretary-error", Kind: store.KindSecretary, Status: "error"},
+	} {
+		if err := e.h.db.PutSession(row); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	// Pending external approval (high risk via workflow_limit) + routine approval.
 	noopAnswer := func(context.Context, agentd.Approval, agentd.AnswerRequest) (agentd.Resolution, error) {
 		return agentd.Resolution{Outcome: "selected"}, nil
@@ -161,5 +175,51 @@ func TestHubAttentionFourClassesAndRedLines(t *testing.T) {
 	}
 	if !got[0].HighRisk || got[1].HighRisk {
 		t.Errorf("high risk ordering wrong: [0]=%v [1]=%v", got[0].HighRisk, got[1].HighRisk)
+	}
+}
+
+func TestHumanMessageAttentionReadAndArchived(t *testing.T) {
+	e := newEnv(t)
+	const team, lead = "messages-team", "messages-lead"
+	if _, err := e.h.db.CreateTeam(store.Team{ID: team, Lead: lead, Status: "active"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.h.db.PutSession(store.Session{ID: lead, Team: team, Role: "lead", Kind: store.KindAgent, Status: "running"}); err != nil {
+		t.Fatal(err)
+	}
+	send := func(to string) store.BusMessage {
+		t.Helper()
+		m, err := e.h.db.Send(store.BusMessage{Team: team, From: lead, To: to, Text: "hello"}, []string{store.ToHuman})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	send(store.ToAll)
+	if items := e.h.Attention(); len(items) != 0 {
+		t.Fatalf("broadcast produced human attention: %+v", items)
+	}
+	send(store.ToHuman)
+	msg := send(store.ToHuman)
+	if items := e.h.Attention(); len(items) != 1 || items[0].Kind != AttentionMessage {
+		t.Fatalf("direct message attention: %+v", items)
+	}
+	ts, err := e.h.TeamStatus(team)
+	if err != nil || ts.State != "working" || ts.UnreadForYou != 2 {
+		t.Fatalf("message changed team state: %+v, %v", ts, err)
+	}
+	e.post(t, "/v1/inbox/read", map[string][]int64{"ids": {msg.ID}}, nil)
+	if items := e.h.Attention(); len(items) != 0 {
+		t.Fatalf("read message still visible: %+v", items)
+	}
+	send(store.ToHuman)
+	if err := e.h.db.SetArchived([]string{lead}, true); err != nil {
+		t.Fatal(err)
+	}
+	if items := e.h.Attention(); len(items) != 0 {
+		t.Fatalf("archived team still visible: %+v", items)
+	}
+	if tasks := e.h.Snapshot().Tasks; len(tasks) != 0 {
+		t.Fatalf("archived task in snapshot: %+v", tasks)
 	}
 }

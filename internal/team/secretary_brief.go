@@ -28,7 +28,7 @@ func (s *secretarySvc) briefsWithin(now time.Time, d time.Duration) int {
 // requests and messages are never in it.
 func (svc *secretarySvc) attention(self string) []briefItem {
 	var out []briefItem
-	for _, a := range svc.h.m.Approvals() {
+	for _, a := range svc.h.m.HumanApprovals() {
 		if a.Session == self {
 			continue
 		}

@@ -341,6 +341,7 @@ func init() {
 		"Inbox":                               "收件箱",
 		"Approval":                            "审批",
 		"Deadline risk":                       "截止日期风险",
+		"New message":                         "未读消息",
 		"Review requested":                    "待验收",
 		"Needs your attention · {0}":          "需要你处理 · {0}",
 		"Nothing needs your attention":        "没有需要你处理的对话",

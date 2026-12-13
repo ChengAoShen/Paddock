@@ -40,7 +40,7 @@ func boardTasks(w *client.Workspace, inView []client.Agent, now time.Time) []cli
 	for _, t := range nui.SortTasks(w) {
 		if has[t.ID] {
 			summary := client.Summarize(w, t, now)
-			if len(client.AttentionForTask(w, t.ID)) > 0 {
+			if client.HasTaskAttention(w, t.ID) {
 				summary.Phase = client.PhaseNeeds
 			} else if summary.Phase == client.PhaseNeeds {
 				switch {

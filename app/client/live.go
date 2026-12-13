@@ -646,6 +646,18 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		agentOf[a.ID] = a
 	}
 	for _, a := range approv {
+		if hidden[a.Session] {
+			continue
+		}
+		switch agentOf[a.Session].Status {
+		case StatusStopped, StatusError:
+			if a.Type == "permission" || a.Type == "question" || a.Type == "mode" {
+				continue
+			}
+		}
+		if hidden[a.Session] {
+			continue
+		}
 		w.Approvals = append(w.Approvals, approvalOf(a, agentOf[a.Session], limits))
 	}
 	applySecretary(w, sec)

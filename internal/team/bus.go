@@ -27,6 +27,8 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 		return mcpbus.Result{}, fmt.Errorf("no agent session %s", session)
 	}
 	var a struct {
+		ID          string          `json:"id"`
+		Decision    string          `json:"decision"`
 		To          string          `json:"to"`
 		Text        string          `json:"text"`
 		Attachments []string        `json:"attachments"`
@@ -82,7 +84,7 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 		if a.To == "" && h.rulesOf(me.ID).NoDelegate {
 			return mcpbus.Errorf("the person did not let you start teammates: do the work yourself, give work to a teammate you have (delegate with to=), or ask the agent you work under"), nil
 		}
-		return h.delegate(ctx, me, DelegateRequest{Task: a.Task, To: a.To, Agent: a.Agent, Model: a.Model, Device: a.Device, Dir: a.Dir, Name: a.Name, Role: a.Role, Keep: a.Keep})
+		return h.delegate(ctx, me, DelegateRequest{Task: a.Task, To: a.To, Agent: a.Agent, Model: a.Model, Device: a.Device, Dir: a.Dir, Name: a.Name, Role: a.Role, Keep: a.Keep, Mode: a.Mode})
 	case "dismiss":
 		return h.dismiss(ctx, me, a.To, a.Force)
 	case "ask", "publish":
@@ -104,6 +106,8 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 		return h.generateImage(ctx, me, a.Prompt, a.Size, a.Path)
 	case "vision":
 		return h.vision(ctx, me, a.Image, a.Question)
+	case "answer_approval":
+		return h.answerDelegatedApproval(ctx, me.ID, a.ID, a.Decision, a.Reason)
 	case "request_mode":
 		return h.requestMode(ctx, me, a.Mode, a.Reason, a.Duration)
 	}
@@ -638,7 +642,7 @@ func (h *Hub) doReport(me store.Session, status, summary, mark string) (mcpbus.R
 // (doReport puts every report there for the record). A copy's blocked or
 // failed report still is: the person may be the one to unblock it.
 func forPerson(m store.BusMessage) bool {
-	if m.To == store.ToHuman || m.To == store.ToAll || m.To == "" {
+	if m.To == store.ToHuman || m.To == "" {
 		return true
 	}
 	return m.Kind == "report" && (strings.HasPrefix(m.Text, reportHead("blocked")) || strings.HasPrefix(m.Text, reportHead("failed")))
