@@ -74,7 +74,7 @@ type Options struct {
 	// claudeRoom); 0 means DefaultMaxRuns, from the machine's memory.
 	MaxRuns int
 	// IdleKeep is how long a run is kept after a reply that calls no tool,
-	// for the conversation's next turn; 0 means 10 minutes.
+	// for the conversation's next turn; 0 means 55 minutes.
 	IdleKeep time.Duration
 	// WaitKeep is how long a run waits for the agent's tool results; 0
 	// means 30 minutes.
@@ -135,7 +135,7 @@ func New(opt Options) *Bridge {
 		opt.MaxRuns = DefaultMaxRuns()
 	}
 	if opt.IdleKeep <= 0 {
-		opt.IdleKeep = 10 * time.Minute
+		opt.IdleKeep = 55 * time.Minute
 	}
 	if opt.WaitKeep <= 0 {
 		opt.WaitKeep = 30 * time.Minute
