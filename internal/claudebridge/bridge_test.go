@@ -113,7 +113,8 @@ func TestPlainTurnAndNextTurnInSameRun(t *testing.T) {
 			}
 		}
 		req.Messages = append(req.Messages, translate.Message{Role: "assistant", Content: text(said.String())},
-			translate.Message{Role: "user", Content: text("again")})
+			translate.Message{Role: "user", Content: text("again")},
+			translate.Message{Role: "system", Content: text("# Environment update\nPrimary working directory: /tmp")})
 		rep = b.Serve(context.Background(), Turn{Model: req.Model, Req: req, OnLimits: on})
 		body = readAll(t, rep)
 		if !strings.Contains(body, "turn=2") || !strings.Contains(body, `said=\"again\"`) {
@@ -363,5 +364,34 @@ func TestToolsKeyAndToolReference(t *testing.T) {
 	// calls them by the agent's name; others keep theirs
 	if offeredName("mcp__paddock__delegate") != "delegate" || offeredName("mcp__linear__get") != "mcp__linear__get" || offeredName("echo") != "echo" {
 		t.Fatal("offered names")
+	}
+}
+
+func TestRetireWaitingRequiresToolResult(t *testing.T) {
+	b := New(Options{})
+	r := &run{state: stWaiting, lastIDs: map[string]bool{"pending": true}}
+	b.runs[r] = true
+	turn := Turn{Req: translate.MsgRequest{Messages: []translate.Message{
+		{Role: "assistant", Content: translate.Content{{Type: "tool_use", ID: "pending", Name: "echo"}}},
+	}}}
+	if why := b.retireWaiting(turn); why != "" || r.state != stWaiting {
+		t.Fatalf("history-only request changed waiting run: reason %q, state %d", why, r.state)
+	}
+
+	turn.Req.Messages = append(turn.Req.Messages,
+		translate.Message{Role: "user", Content: translate.Content{{Type: "tool_result", ToolUseID: "pending"}}},
+		translate.Message{Role: "system", Content: text("# Environment update")})
+	if why := b.retireWaiting(turn); why == "" || r.state != stDead {
+		t.Fatalf("matching result did not retire waiting run: reason %q, state %d", why, r.state)
+	}
+}
+
+func TestNextTurnIgnoresNudgeOnlyTail(t *testing.T) {
+	turn := Turn{Req: translate.MsgRequest{Messages: []translate.Message{
+		{Role: "assistant", Content: text("Done.")},
+		{Role: "system", Content: text("The user hasn't heard from you in a while.")},
+	}}}
+	if _, after := nextTurn(turn); len(after) != 0 {
+		t.Fatalf("nudge-only tail produced a new user message: %+v", after)
 	}
 }
