@@ -650,7 +650,7 @@ func accountDetail(c *ui.Context, p *nui.Page, w *client.Workspace, a client.Acc
 		if a.Requests > 0 {
 			ui.Text(c, nui.T("{0} requests today", a.Requests)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(usageTip(a))
 		}
-		nui.QuotaBarsWith(c, a, nui.QuotaBarsOpts{Color: vendorColor(a.Icon, k.Accent), Rest: rest})
+		nui.QuotaBarsWith(c, a, nui.QuotaBarsOpts{Rest: rest, ColorOf: func(left int) ui.Color { return kit.QuotaColor(c, left) }})
 		if s := nui.CreditsText(a.Credits); s != "" {
 			tip := nui.T("With no credits left, a used-up window rests the account until it renews.")
 			col := k.Text3
@@ -833,21 +833,6 @@ func money(usd, cny float64) string {
 		return fmt.Sprintf("$%.0f", usd)
 	}
 	return fmt.Sprintf("$%.2f", usd)
-}
-
-var vendorColors = map[string]string{
-	"claude": "#d97757", "claudecode": "#d97757", "anthropic": "#d97757", "openai": "#10a37f", "codex": "#10a37f", "chatgpt": "#10a37f",
-	"gemini": "#4c7cf3", "geminicli": "#4c7cf3", "antigravity": "#4c7cf3", "google": "#4c7cf3", "githubcopilot": "#24292f", "copilot": "#24292f",
-	"zhipu": "#3859ff", "zai": "#3859ff", "glm": "#3859ff", "minimax": "#e8336e", "hunyuan": "#0052d9", "kimi": "#111111", "moonshot": "#111111",
-	"volcengine": "#3c6df0", "doubao": "#3c6df0", "deepseek": "#4d6bfe", "qwen": "#615ced", "bailian": "#615ced", "opencode": "#6e6e73",
-	"xai": "#111111", "grok": "#111111", "mistral": "#fa520f", "openrouter": "#6467f2", "ollama": "#111111", "stepfun": "#005aff",
-}
-
-func vendorColor(icon string, def ui.Color) ui.Color {
-	if h, ok := vendorColors[strings.ToLower(icon)]; ok {
-		return ui.Hex(h)
-	}
-	return def
 }
 
 // strategies are how a subscription's accounts take turns.
