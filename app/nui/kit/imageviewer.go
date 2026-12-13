@@ -130,7 +130,7 @@ func ImageViewer(c *ui.Context, p *nui.Page, v *Viewer, items []ViewerItem, o Vi
 		}
 	}
 	nui.GuardDialog(c, &v.Open, nil, func(backdrop, panel ui.Element, closed *bool) {
-		backdrop.Background(ui.RGBA(0, 0, 0, .82)).Padding(0)
+		backdrop.Background(ui.RGBA(14, 14, 16, 1)).Padding(0)
 		ww, wh := c.Size()
 		if phone {
 			t, r, b, l := c.SafeArea()
@@ -139,7 +139,7 @@ func ImageViewer(c *ui.Context, p *nui.Page, v *Viewer, items []ViewerItem, o Vi
 		} else {
 			panel.Size(ww, wh).MaxWidth(ww).MaxHeight(wh)
 		}
-		panel.Label(nui.T("Image viewer")).TextColor(ui.RGBA(255, 255, 255, .92))
+		panel.Background(ui.RGBA(14, 14, 16, 1)).Label(nui.T("Image viewer")).TextColor(ui.RGBA(255, 255, 255, .92))
 		if v.swiping && v.swipeY > 0 {
 			backdrop.Opacity(max(.3, 1-v.swipeY/400))
 		}
@@ -458,7 +458,7 @@ func viewerStrip(c *ui.Context, v *Viewer, items []ViewerItem, i int, o ViewerOp
 	cur := ViewerIndex(items, v.Ref)
 	sc := nui.ScrollX(c, nil).Shrink(0).Height(size + 20).Label(nui.T("Thumbnails"))
 	sc.Children(func() {
-		ui.Row(c).Gap(6).Padding(10, 16).Margin(0, ui.Auto).Children(func() {
+		ui.Row(c).Gap(6).Padding(10, 16).MinWidthPercent(100).Justify(ui.Center).Children(func() {
 			for n, it := range items {
 				b := ui.ButtonBase(c.Key(n)).Size(size, size).Shrink(0).Radius(8).Clip().
 					Label(nui.T("Image {0} of {1}", n+1, len(items))).Selected(n == cur)
