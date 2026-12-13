@@ -43,11 +43,15 @@ func TestMessageImageShownAfterMessage(t *testing.T) {
 		t.Fatalf("no picture: %v", err)
 	}
 	tt.Frame()
-	if got := a.Router.Path(); got != "/session/a-frontend" || pageStateOf(a).states["a-frontend"].zoom != "dlv:d-shot" {
-		t.Fatalf("inline click changed route or missed the viewer: %q, %q", got, pageStateOf(a).states["a-frontend"].zoom)
+	if got := a.Router.Path(); got != "/session/a-frontend" || pageStateOf(a).states["a-frontend"].viewer.Ref != "dlv:d-shot" {
+		t.Fatalf("inline click changed route or missed the viewer: %q, %q", got, pageStateOf(a).states["a-frontend"].viewer.Ref)
 	}
-	if err := tt.Click("Open in Deliverables"); err != nil {
+	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem("Open in Deliverables"); err != nil {
+		t.Fatalf("%v in %q", err, tt.Menu())
 	}
 	tt.Frame()
 	if got := a.Router.Path(); got != "/deliverables/d-shot" {

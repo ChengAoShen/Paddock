@@ -440,13 +440,13 @@ func TestAgentImages(t *testing.T) {
 		t.Fatalf("no image under the tool card: %v", err)
 	}
 	tt.Frame()
-	if st := pageStateOf(a).states["a-frontend"]; st.zoom != "att:mock-design" {
-		t.Fatalf("the image did not open: %q", st.zoom)
+	if st := pageStateOf(a).states["a-frontend"]; st.viewer.Ref != "att:mock-design" {
+		t.Fatalf("the image did not open: %q", st.viewer.Ref)
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if st := pageStateOf(a).states["a-frontend"]; st.zoom != "" {
-		t.Errorf("the image did not close: %q", st.zoom)
+	if st := pageStateOf(a).states["a-frontend"]; st.viewer.Open {
+		t.Errorf("the image did not close: %q", st.viewer.Ref)
 	}
 }
 

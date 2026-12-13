@@ -27,6 +27,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 func init() {
@@ -73,10 +74,11 @@ type state struct {
 
 	advisor *advisorAsk // "Ask the advisor…", while open (advisor.go)
 
-	zoomRefs  []string
-	zoomIndex int
-	imageView imageTransform
-	zoom      string // the image opened larger, by its ref ("" for none)
+	// The image viewer (viewer.go): its state, the items it reads the
+	// conversation's images from (as last drawn) and the set it built.
+	viewer  kit.Viewer
+	viewSrc []client.Item
+	vset    viewerSet
 
 	split      *splitPanel // the split panel, while open
 	splitStart bool        // its lines are still to ask for
@@ -319,7 +321,7 @@ func stopOnEscape(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 // escapeFree: nothing else has a use for Escape (see stopOnEscape).
 func escapeFree(p *nui.Page, st *state, d *client.SessionDetail) bool {
 	return !(p.Phone || st.find.open || st.split != nil || st.rejoin != nil || st.head.confirm != nil ||
-		st.zoom != "" || st.menuOpen || st.comp.menuShown(d) || st.btw.open || st.bg.open || st.bg.review != nil || st.bg.goal != nil || st.bg.fork != nil || st.advisor != nil)
+		st.viewer.Open || st.menuOpen || st.comp.menuShown(d) || st.btw.open || st.bg.open || st.bg.review != nil || st.bg.goal != nil || st.bg.fork != nil || st.advisor != nil)
 }
 
 // closeSideOnEscape: Escape closes the side panel, ahead of stopping the
@@ -461,10 +463,10 @@ func overlays(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 	if st.rejoin != nil {
 		rejoinView(c, p, st)
 	}
-	if st.zoom != "" {
-		imageDialog(c, p, st)
-	} else if sub := st.btw.items; st.btw.open && sub != nil && sub.zoom != "" {
-		imageDialog(c, p, sub)
+	if st.viewer.Open {
+		imageViewer(c, p, st, w)
+	} else if sub := st.btw.items; st.btw.open && sub != nil && sub.viewer.Open {
+		imageViewer(c, p, sub, w)
 	}
 	forwardDialog(c, p, st)
 	selectSheet(c, p, st) // over the side question's sheet

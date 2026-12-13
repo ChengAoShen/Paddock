@@ -99,7 +99,7 @@ func thumbs(c *ui.Context, p *nui.Page, st *state, key string, refs []string) {
 			b := ui.ButtonBase(c.Key(i)).Size(size, size).Shrink(0).Radius(8).Clip().Border(1, k.Hairline).
 				Label(nui.T("Image")).Tooltip(nui.T("Open larger"))
 			if b.Clicked() {
-				st.openImage(refs, i)
+				st.openImage(ref)
 			}
 			b.Children(func() { picView(c, p, ref, size, size) })
 		}

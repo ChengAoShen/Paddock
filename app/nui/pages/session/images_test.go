@@ -13,6 +13,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 	"paddock/app/nui/nuitest"
 )
 
@@ -98,18 +99,20 @@ func TestImageGallery(t *testing.T) {
 	}
 	click("Image")
 	st := pageStateOf(a).states["a-frontend"]
-	if len(st.zoomRefs) != 7 {
-		t.Fatalf("dialog includes %d images, want 7", len(st.zoomRefs))
+	// The fixture's eight reads show three pictures (the same bytes under
+	// other hashes): the viewer shows each picture once.
+	if len(st.vset.items) != 3 {
+		t.Fatalf("dialog includes %d images, want 3", len(st.vset.items))
 	}
-	before := st.zoomIndex
+	before := kit.ViewerIndex(st.vset.items, st.viewer.Ref)
 	tt.Key(0, ui.KeyRight)
 	frames(tt, 2)
-	if st.zoomIndex != before+1 {
-		t.Fatalf("right arrow moved from %d to %d", before, st.zoomIndex)
+	if kit.ViewerIndex(st.vset.items, st.viewer.Ref) != before+1 {
+		t.Fatalf("right arrow moved from %d to %d", before, kit.ViewerIndex(st.vset.items, st.viewer.Ref))
 	}
 	click("Previous image")
-	if st.zoomIndex != before {
-		t.Fatalf("previous button moved to %d, want %d", st.zoomIndex, before)
+	if kit.ViewerIndex(st.vset.items, st.viewer.Ref) != before {
+		t.Fatalf("previous button moved to %d, want %d", kit.ViewerIndex(st.vset.items, st.viewer.Ref), before)
 	}
 	tt.Key(0, ui.KeyEscape)
 	frames(tt, 2)
@@ -173,18 +176,18 @@ func TestImageConversationShots(t *testing.T) {
 				tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, -250)
 			}
 			frames(tt, 2)
-			if pageStateOf(a).states["a-frontend"].imageView.scale == 0 {
+			if pageStateOf(a).states["a-frontend"].viewer.Scale() == 0 {
 				t.Fatal("zoom gesture did not reach the viewer")
 			}
 			nuitest.SavePNG(t, filepath.Join(dir, "image-viewer-zoomed-"+v.name+".png"), tt.Image())
 			st := pageStateOf(a).states["a-frontend"]
 			x, y := r.X+r.W/2, r.Y+r.H/2
-			before := st.imageView.x
+			before, _ := st.viewer.Pan()
 			tt.Press(x, y)
 			tt.Move(x+60, y)
 			tt.Release(x+60, y)
 			frames(tt, 2)
-			if st.imageView.x == before {
+			if x, _ := st.viewer.Pan(); x == before {
 				t.Fatal("drag did not pan the zoomed image")
 			}
 			for _, label := range []string{"100%", "Fit image", "Close"} {
@@ -192,8 +195,8 @@ func TestImageConversationShots(t *testing.T) {
 					t.Fatal(err)
 				}
 				frames(tt, 2)
-				if label == "100%" && st.imageView.scale != 1 || label == "Fit image" && st.imageView.scale != 0 || label == "Close" && st.zoom != "" {
-					t.Fatalf("%s did not update the viewer: %+v", label, st.imageView)
+				if label == "100%" && st.viewer.Scale() != 1 || label == "Fit image" && st.viewer.Scale() != 0 || label == "Close" && st.viewer.Open {
+					t.Fatalf("%s did not update the viewer: %+v", label, st.viewer.Scale())
 				}
 			}
 			if err := tt.Click(nui.T("Image")); err != nil {
@@ -202,7 +205,7 @@ func TestImageConversationShots(t *testing.T) {
 			frames(tt, 2)
 			tt.ClickAt(5, 5)
 			frames(tt, 2)
-			if st.zoom != "" {
+			if st.viewer.Open {
 				t.Fatal("backdrop click did not close the viewer")
 			}
 		})

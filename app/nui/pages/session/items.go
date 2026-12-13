@@ -82,6 +82,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	// reads the items as they came (older pages, the selection).
 	anchored := anchoredItems(ss, w)
 	all := items
+	st.viewSrc = all
 	items, st.marks = approvalMarks(items, anchored)
 	var secretaryCards map[string][]client.SecretaryAction
 	if isSecretary(d.Agent) && w != nil && w.Secretary != nil && w.Secretary.Session == d.Agent.ID {
