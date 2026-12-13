@@ -89,7 +89,7 @@ func (g *Gateway) restingFor(targets []Target) ([]Resting, time.Time) {
 	for _, t := range targets {
 		for _, a := range t.Provider.Accounts() {
 			r := Resting{Provider: t.Provider.ID(), AccountID: a.ID, Account: a.Label, Model: t.Model}
-			until, f := a.State.Rest()
+			until, f := a.State.RestFor(t.Model)
 			if f != pool.FailNone {
 				r.Why, r.Until = restWhy(f), until
 			}

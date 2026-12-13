@@ -5,6 +5,7 @@ package pool
 
 import (
 	"math"
+	"math/rand/v2"
 	"net/http"
 	"regexp"
 	"sort"
@@ -150,8 +151,15 @@ type State struct {
 	restUntil time.Time
 	restWhy   Failure
 	restTold  bool // the vendor said when the rest ends
-	streak    int
-	lastFail  time.Time
+	// streak is the rung of the ladder restWhy's kind climbs (Refuse);
+	// errs is the failures in a row of any kind, for a group's "after N
+	// errors" (FailStreak).
+	streak   int
+	errs     int
+	lastFail time.Time
+	// overloads are the models their vendor said it was too busy for on
+	// this account: each rests alone, on a ladder of its own (Refuse).
+	overloads map[string]*overload
 	windows   map[string]Window
 	updated   time.Time
 	requests  int64
@@ -286,23 +294,99 @@ func (s *State) RestUntil() time.Time {
 	return s.restUntil
 }
 
+// overload is one model's run of "too busy" refusals on an account.
+type overload struct {
+	until time.Time // its rest's end
+	n     int       // overloads in a row, as the ladder counts them
+	at    time.Time // the last one
+}
+
+// Rests, after magpie's routing.go.
+const (
+	// forgetAfter: a failure this long after the last rest of its kind
+	// ended starts its ladder again (magpie's rateForget).
+	forgetAfter = 30 * time.Minute
+	// overloadFirst and overloadMost: a model its vendor is too busy for
+	// rests overloadFirst, twice as long each time it is overloaded again
+	// once that rest is over, up to overloadMost (magpie's overloadRest,
+	// overloadRestMost).
+	overloadFirst = 30 * time.Second
+	overloadMost  = 10 * time.Minute
+)
+
+// creditLadder is how long an API key out of money sits out, by how many
+// times in a row it was refused so, each rung once the last rest ended: a
+// spent balance comes back when someone tops it up, not in half an hour
+// (magpie's creditLadder).
+var creditLadder = []time.Duration{30 * time.Minute, 2 * time.Hour, 8 * time.Hour, 24 * time.Hour, 3 * 24 * time.Hour, 7 * 24 * time.Hour}
+
+// OverloadJitter spreads an overload rest ±20 %, so a pool's accounts
+// don't all come back in the same second (magpie's overloadJitter). Tests
+// hold it at 1.
+var OverloadJitter = func() float64 { return 0.8 + 0.4*rand.Float64() }
+
+// Refusal is what an upstream's refusal said beyond its kind.
+type Refusal struct {
+	// Reset is when the vendor said the limit lifts (zero: it didn't).
+	Reset time.Time
+	// Model is the model asked for; an overload rests it alone.
+	Model string
+	// Overloaded: the vendor was too busy for anyone (Overloaded), not
+	// the account's fault.
+	Overloaded bool
+	// Key: an API key, not a signed-in plan. Out of credit, a key climbs
+	// creditLadder; a plan rests the first rung each time.
+	Key bool
+	// Soon: an out-of-credit refusal that says it passes soon (Retry-After,
+	// "try again in 30 seconds"): the first rung, no climbing.
+	Soon bool
+}
+
 // Fail records a failure and starts a cooldown. resetAt, when known, is the
 // time the vendor said the limit lifts.
 func (s *State) Fail(f Failure, resetAt time.Time) time.Duration {
+	return s.Refuse(f, Refusal{Reset: resetAt})
+}
+
+// Refuse records a refusal and starts a cooldown, as magpie's routing
+// does: a failure again while the account still rests for one of its kind
+// (asked all the same, as the last one left) keeps its ladder's rung, which
+// climbs only once a rest has ended; a failure of another kind starts its
+// own ladder, and one long after the last rest ended starts it over
+// (out of credit excepted: a balance does not refill by itself). An
+// overload rests the model alone, on a ladder of its own.
+func (s *State) Refuse(f Failure, r Refusal) time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := Now()
+	resetAt := r.Reset
 	if now.Sub(s.lastFail) > 30*time.Minute {
+		s.errs = 0
+	}
+	s.errs++
+	s.lastFail = now
+	if f == FailServer && r.Overloaded && r.Model != "" {
+		return s.overloadLocked(r.Model, resetAt, now)
+	}
+	resting := now.Before(s.restUntil) && s.restWhy == f
+	switch {
+	case f != s.restWhy, s.restUntil.IsZero():
+		s.streak = 0 // another kind, or its rest lifted: a new run
+	case !resting && f != FailCredit && now.Sub(s.restUntil) > forgetAfter:
 		s.streak = 0
 	}
-	s.streak++
-	s.lastFail = now
+	if !resting || s.streak == 0 {
+		s.streak++
+	}
 	var d time.Duration
 	switch f {
 	case FailRate:
+		// as long as the vendor said, up to an hour, and never shorter
+		// than its rung: a "try again in 2s" asked again at once was
+		// refused again (magpie's rateRest)
 		d = ladder(s.streak, time.Minute, 30*time.Minute)
-		if !resetAt.IsZero() {
-			d = min(resetAt.Sub(now), time.Hour)
+		if w := resetAt.Sub(now); !resetAt.IsZero() && w >= d {
+			d = min(w, time.Hour)
 		}
 	case FailQuota:
 		// Untold, a window read as used up says when; else a short guess
@@ -318,11 +402,24 @@ func (s *State) Fail(f Failure, resetAt time.Time) time.Duration {
 			d = min(w.ResetAt.Sub(now), 8*24*time.Hour)
 		}
 	case FailCredit:
-		d = ladder(s.streak, 30*time.Minute, 7*24*time.Hour)
+		// a Retry-After on it says "soon", not when the balance is back:
+		// the first rung (magpie's creditBackoff reads only a reset)
+		switch {
+		case r.Soon:
+			d = creditLadder[0]
+		case resetAt.After(now):
+			d = min(resetAt.Sub(now), 35*24*time.Hour)
+		case r.Key:
+			d = creditLadder[min(s.streak, len(creditLadder))-1]
+		default:
+			d = creditLadder[0]
+		}
 	case FailAuth:
 		d = 5 * time.Minute
 	case FailServer:
-		d = ladder(s.streak, 30*time.Second, time.Minute)
+		// a failure that says nothing of why: a minute, doubling to ten
+		// (magpie's failOther backoff, fallbackCooldown<<n to longestRetry)
+		d = ladder(s.streak, time.Minute, 10*time.Minute)
 	default:
 		return 0
 	}
@@ -333,26 +430,90 @@ func (s *State) Fail(f Failure, resetAt time.Time) time.Duration {
 	return d
 }
 
-// FailStreak is how many times in a row the account has failed, as the
-// rest ladder counts them: 0 once it served, or 30 minutes after its last
-// failure.
+// overloadLocked rests model alone: overloadFirst the first time, twice
+// as long for each overload after a rest of it ended, up to overloadMost,
+// each ±20 % (OverloadJitter); never shorter than a Retry-After, up to
+// overloadMost. Overloaded again while it still rests keeps the count, so
+// one request's tries don't climb it; an overload forgetAfter after the
+// last one starts a new run (magpie's restOverload).
+func (s *State) overloadLocked(model string, resetAt, now time.Time) time.Duration {
+	if s.overloads == nil {
+		s.overloads = map[string]*overload{}
+	}
+	o := s.overloads[model]
+	if o == nil {
+		o = &overload{}
+		s.overloads[model] = o
+	}
+	if now.Sub(o.at) >= forgetAfter {
+		o.n = 0
+	}
+	if !now.Before(o.until) || o.n == 0 {
+		o.n++
+	}
+	o.at = now
+	d := min(overloadFirst<<min(o.n-1, 10), overloadMost)
+	d = time.Duration(float64(d) * OverloadJitter())
+	if w := resetAt.Sub(now); !resetAt.IsZero() && w > d {
+		d = min(w, overloadMost)
+	}
+	o.until = onWall(now.Add(d))
+	return d
+}
+
+// RestFor is when the account may be sent a request for model again and
+// why not before (FailNone: it may now): the account's own rest, or the
+// model's after an overload (FailServer), whichever ends later.
+func (s *State) RestFor(model string) (time.Time, Failure) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := Now()
+	until, why := time.Time{}, FailNone
+	if now.Before(s.restUntil) {
+		until, why = s.restUntil, s.restWhy
+	}
+	if o := s.overloads[model]; o != nil && now.Before(o.until) && o.until.After(until) {
+		until, why = o.until, FailServer
+	}
+	return until, why
+}
+
+// RestingFor reports whether the account cools down at now for model: it
+// rests, or its vendor was too busy for model on it lately.
+func (s *State) RestingFor(model string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if now.Before(s.restUntil) {
+		return true
+	}
+	o := s.overloads[model]
+	return o != nil && now.Before(o.until)
+}
+
+// FailStreak is how many times in a row the account has failed, of any
+// kind: 0 once it served, or 30 minutes after its last failure.
 func (s *State) FailStreak(now time.Time) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.streak == 0 || now.Sub(s.lastFail) > 30*time.Minute {
+	if s.errs == 0 || now.Sub(s.lastFail) > 30*time.Minute {
 		return 0
 	}
-	return s.streak
+	return s.errs
 }
 
 // Succeed clears the failure streak, and a rest whose end was a guess
 // (the vendor told none): the account just served a request.
-func (s *State) Succeed() {
+func (s *State) Succeed() { s.SucceedFor("") }
+
+// SucceedFor is Succeed for a request for model: an overload run of
+// model ends too (magpie's servedCandidate).
+func (s *State) SucceedFor(model string) {
 	s.mu.Lock()
-	s.streak = 0
+	s.streak, s.errs = 0, 0
 	if !s.restTold {
 		s.restUntil, s.restWhy = time.Time{}, FailNone
 	}
+	delete(s.overloads, model)
 	s.mu.Unlock()
 }
 
@@ -696,7 +857,7 @@ func OrderWithOptions[T Candidate](strategy string, cands []T, now time.Time, tu
 	var rs []ranked
 	for i, c := range cands {
 		st := c.PoolState()
-		if st.Resting(now) {
+		if st.RestingFor(model, now) {
 			continue
 		}
 		if spent, _ := st.Spent(model); spent {
@@ -961,33 +1122,50 @@ func resetFrom(h http.Header, body []byte) time.Time {
 	if h == nil {
 		return time.Time{}
 	}
+	// Retry-After-Ms, then Retry-After in seconds (a fraction too) or as a
+	// date, then any *ratelimit*reset* header (OpenAI's
+	// x-ratelimit-reset-requests "6m0s", Anthropic's RFC 3339 and epoch
+	// ones); an allowance window Anthropic did not reject says only when
+	// it renews (magpie's retryAfterSaid)
 	if v := h.Get("Retry-After-Ms"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
-			return onWall(now.Add(time.Duration(n) * time.Millisecond))
+		if n, err := strconv.ParseFloat(v, 64); err == nil && n > 0 && n < 1e12 {
+			return onWall(now.Add(time.Duration(n * float64(time.Millisecond))))
 		}
 	}
 	if v := h.Get("Retry-After"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
-			return onWall(now.Add(time.Duration(n) * time.Second))
+		if n, err := strconv.ParseFloat(v, 64); err == nil && n >= 0 && n < 1e9 {
+			return onWall(now.Add(time.Duration(n * float64(time.Second))))
 		}
 		if t, err := http.ParseTime(v); err == nil {
 			return t
 		}
 	}
-	// anthropic-ratelimit-unified-<window>-reset counts only when rejected;
-	// with several rejected, the latest is when the account serves again.
 	var latest time.Time
 	for k, vs := range h {
 		lk := strings.ToLower(k)
-		if strings.HasPrefix(lk, "anthropic-ratelimit-unified-") && strings.HasSuffix(lk, "-reset") && len(vs) > 0 {
-			status := h.Get(strings.TrimSuffix(lk, "-reset") + "-status") // lk: k is canonical ("-Reset")
-			if status != "rejected" {
-				continue
-			}
-			if n, err := strconv.ParseInt(vs[0], 10, 64); err == nil && time.Unix(n, 0).After(latest) {
-				latest = time.Unix(n, 0)
-			}
+		if len(vs) == 0 || !strings.Contains(lk, "ratelimit") || !strings.Contains(lk, "reset") {
+			continue
 		}
+		if base, ok := strings.CutSuffix(lk, "-reset"); ok && strings.Contains(base, "ratelimit-unified") && h.Get(base+"-status") != "rejected" {
+			continue
+		}
+		v := strings.TrimSpace(vs[0])
+		var t time.Time
+		if at, err := time.Parse(time.RFC3339, v); err == nil {
+			t = at
+		} else if d, err := time.ParseDuration(v); err == nil {
+			t = onWall(now.Add(d))
+		} else if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 1e12 {
+			t = time.UnixMilli(n) // OpenRouter's X-RateLimit-Reset: epoch ms
+		} else if err == nil && n > 1e9 {
+			t = time.Unix(n, 0)
+		}
+		if t.After(latest) {
+			latest = t
+		}
+	}
+	if !latest.After(now) {
+		return time.Time{}
 	}
 	return latest
 }

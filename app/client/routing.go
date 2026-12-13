@@ -139,10 +139,19 @@ type ImportPreview struct {
 	Same       []string          `json:"same,omitempty"`
 	Missing    []MissingRef      `json:"missing,omitempty"`
 	Dropped    []string          `json:"dropped,omitempty"`
+	NoAccount  []MissingSeat     `json:"no_account,omitempty"`
 	Failover   string            `json:"failover,omitempty"`
 	Strategies map[string]string `json:"strategies,omitempty"`
 	Aliases    map[string]string `json:"aliases,omitempty"`
 	Applied    bool              `json:"applied,omitempty"`
+}
+
+// MissingSeat is a group's candidate held to an account this machine
+// lacks: the import leaves it out.
+type MissingSeat struct {
+	Group   string `json:"group"`
+	Ref     string `json:"ref"`
+	Account string `json:"account"`
 }
 
 // MissingRef is a ref the file names that this pool lacks.
