@@ -68,6 +68,25 @@ type Account struct {
 	LongWindowProtected bool   `json:"long_window_protected,omitempty"`
 	OffPeak             bool   `json:"off_peak,omitempty"`
 	IdleExpiring        bool   `json:"idle_expiring,omitempty"`
+	// The person's settings for the account (gateway.json "accounts"):
+	// Paused keeps routing off it; Priority is "first", "last" or ""
+	// (normal), among its provider's accounts; Renews is the day its plan
+	// renews, YYYY-MM-DD, as entered ("" unknown).
+	Paused   bool   `json:"paused,omitempty"`
+	Priority string `json:"priority,omitempty"`
+	Renews   string `json:"renews,omitempty"`
+}
+
+// AccountPrefs are an account's settings as the Hub keeps them.
+type AccountPrefs struct {
+	Paused   bool   `json:"paused,omitempty"`
+	Priority string `json:"priority,omitempty"`
+	Renews   string `json:"renews,omitempty"`
+}
+
+// Prefs are a's settings.
+func (a Account) Prefs() AccountPrefs {
+	return AccountPrefs{Paused: a.Paused, Priority: a.Priority, Renews: a.Renews}
 }
 
 // PoolSummary mirrors GET /paddock/pool/summary: real-time pool headroom,

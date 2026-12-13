@@ -48,6 +48,7 @@ type editor struct {
 	strategy                 string
 	allowScarce, crossVendor bool
 	harness                  string
+	tries                    int // 现在试一次 presses: each asks the Hub again
 	fallback                 string
 	tiers                    client.Tiers
 	pin                      string
@@ -94,17 +95,15 @@ func editorFor(g client.Group, mode string) *editor {
 	return e
 }
 
-// groupsSection is the groups' heading and cards, and the editor's drawer.
+// groupsSection is the groups' card (SPEC §7): a row each, the
+// automatic ones first. Hovering a row lights its path in the flow;
+// clicking it opens the drawer, where it is changed, tried and deleted.
+// New group opens the same drawer.
 func groupsSection(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, edit bool) {
-	ui.Row(c).Margin(4, 0, 8, 0).Gap(8).Children(func() {
-		nui.SectLabel(c, nui.T("Groups")).Grow(1)
-		if edit && st.ed == nil && nui.Btn(c, nui.T("New group"), "plus", nui.BtnDefault, nui.BtnSm).Clicked() {
-			st.ed = newEditor()
-		}
-	})
-	// Making or changing a group is a drawer at the right (SPEC §7): the
-	// cards stay where they are. It has input, so a press on the page
-	// does not throw it away; Escape and Close do.
+	k := nui.Tok(c)
+	// The drawer at the right: the rows stay where they are. It has
+	// input, so a press on the page does not throw it away; Escape and
+	// Close do.
 	if st.ed != nil {
 		open := true
 		title := nui.T("New group")
@@ -116,21 +115,99 @@ func groupsSection(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, e
 			st.ed = nil
 		}
 	}
-	if len(w.Groups) == 0 {
-		if st.ed == nil {
-			nui.Empty(c, nui.T("No groups"), func() {
-				if edit {
-					ui.Text(c, nui.T("Make one with New group above")).TextAlign(ui.Center)
+	kit.Card(c).Gap(2).Children(func() {
+		kit.Row(c).Children(func() {
+			ui.Text(c, nui.T("Groups")).FontWeight(600).TextColor(k.Text).Grow(1).MinWidth(0)
+			if edit && nui.Btn(c, nui.T("New group"), "plus", nui.BtnDefault, nui.BtnSm).Clicked() {
+				st.ed = newEditor()
+			}
+		})
+		ui.Text(c, nui.T("One name for several models. Open one to set its candidates, how to pick and when to move on")).
+			FontSize(nui.FSXs).TextColor(k.Text3).Margin(0, 0, 8, 0)
+		if len(w.Groups) == 0 {
+			nui.Faint(c, nui.T("No groups"))
+			st.flow.group = ""
+			return
+		}
+		lit := ""
+		for _, g := range w.Groups {
+			if groupRow(c.Key(g.ID), st, g, edit).Hovered() {
+				lit = g.ID
+			}
+		}
+		st.flow.group = lit
+	})
+}
+
+// groupRow is one group in the list: its name, what kind it is and how
+// many candidates it has.
+func groupRow(c *ui.Context, st *state, g client.Group, edit bool) ui.Element {
+	k := nui.Tok(c)
+	// Without full permission the row only lights its path: it opens nothing.
+	label := "group/" + g.ID
+	if edit {
+		label = nui.T("Open {0}", "group/"+g.ID)
+	}
+	r := ui.ButtonBase(c).Padding(8).Gap(10).Radius(8).Justify(ui.Start).AlignItems(ui.Center).Label(label)
+	if r.Hovered() {
+		r.Background(k.Hover)
+	}
+	if edit && r.Clicked() {
+		st.ed = editorFor(g, groupMode(g))
+	}
+	r.Children(func() {
+		nui.Icon(c, "arrow.triangle.branch", 14).TextColor(k.Text3).Shrink(0)
+		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
+				ui.Text(c, "group/"+g.ID).Font(nui.Mono).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
+				if g.Automatic {
+					kit.Chip(c, nui.T("Automatic"))
+				}
+				if g.Customised {
+					kit.Chip(c, nui.T("Customised"))
 				}
 			})
-		}
-		return
-	}
-	nui.CardGrid(c, 300, 0, 12).Margin(0, 0, 22, 0).Children(func() {
-		for _, g := range w.Groups {
-			groupCard(c.Key(g.ID), p, w, st, g, edit)
+			ui.Text(c, groupLine(g)).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine()
+		})
+		if edit {
+			nui.Icon(c, "chevron.right", 12).TextColor(k.Text3).Shrink(0)
 		}
 	})
+	return r
+}
+
+// groupMode is how a group's drawer edits it: an automatic group's pins,
+// or the person's own group.
+func groupMode(g client.Group) string {
+	if g.Automatic {
+		return "pin"
+	}
+	return "edit"
+}
+
+// groupLine is a group's row's second line: what it does and how many
+// candidates it has.
+func groupLine(g client.Group) string {
+	var head string
+	switch {
+	case g.Automatic:
+		head = nui.T("Automatic")
+		if h := client.AutomaticHints["group/"+g.ID]; h != "" {
+			head = nui.T(h)
+		}
+	case g.Tiers != nil:
+		head = nui.T("By difficulty")
+	default:
+		s := strategyName[g.Strategy]
+		if s == "" {
+			s = "Smart quota savings"
+		}
+		head = nui.T(s)
+	}
+	if n := len(g.Models); n > 0 && g.Tiers == nil && !g.Automatic {
+		head += " · " + nui.T("{0} candidates", n)
+	}
+	return head
 }
 
 // shortRef is a ref without its provider: "claude-opus-5-5".
@@ -142,140 +219,6 @@ func shortRef(ref string) string {
 		return m
 	}
 	return ref
-}
-
-func groupCard(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, g client.Group, edit bool) {
-	k := nui.Tok(c)
-	kit.Card(c).Gap(8).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "group/"+g.ID).Font(nui.Mono).FontWeight(600).TextColor(k.Text).Shrink(1).MinWidth(0).SingleLine()
-			ui.Box(c).Grow(1)
-			if g.Automatic {
-				nui.Pill(c, nui.T("Automatic"), nui.ToneAccent)
-				if g.Customised {
-					nui.Chip(c, "", nui.T("Customised"))
-				}
-			} else {
-				name := nui.T("By difficulty")
-				if g.Tiers == nil {
-					s := strategyName[g.Strategy]
-					if s == "" {
-						s = "Smart quota savings"
-					}
-					name = nui.T(s)
-				}
-				nui.Chip(c, "", name)
-			}
-		})
-		if hint := client.AutomaticHints["group/"+g.ID]; g.Automatic && hint != "" {
-			ui.Text(c, nui.T(hint)).FontSize(nui.FSSm).TextColor(k.Text3)
-		}
-		groupBody(c, g)
-		if !edit {
-			return
-		}
-		ui.Spacer(c) // the buttons sit at the card's bottom, whatever its row's height
-		ui.Row(c).Gap(6).Wrap().Margin(4, 0, 0, 0).Children(func() {
-			if g.Automatic {
-				if nui.Btn(c, nui.T("Customise"), "pin", nui.BtnDefault, nui.BtnSm).Clicked() {
-					st.ed = editorFor(g, "pin")
-				}
-				if g.Customised && nui.Btn(c, nui.T("Reset to automatic"), "restore", nui.BtnGhost, nui.BtnSm).Clicked() {
-					id := g.ID
-					p.App.Do(func(ctx context.Context, s client.Source) error {
-						ge, ok := s.(client.QuotaRoutingAPI)
-						if !ok {
-							return client.ErrUnsupported
-						}
-						return ge.DeleteGroup(ctx, id, false)
-					}, func() { p.App.Toast(nui.T("group/{0} is automatic again", id)) })
-				}
-				if nui.Btn(c, nui.T("Customise a copy"), "copy", nui.BtnGhost, nui.BtnSm).Clicked() {
-					st.ed = editorFor(g, "copy")
-				}
-				return
-			}
-			if nui.Btn(c, nui.T("Edit"), "wrench", nui.BtnDefault, nui.BtnSm).Clicked() {
-				st.ed = editorFor(g, "edit")
-			}
-			del := nui.Btn(c, nui.T("Delete"), "trash", nui.BtnGhost, nui.BtnSm)
-			if del.Clicked() {
-				st.del, st.delErr = g.ID, nil
-			}
-			// Asked by the button, over the page (SPEC §0.3).
-			if st.del == g.ID {
-				open := true
-				kit.Popover(c, del, &open, kit.PopoverOpts{}, func() { deleteConfirm(c, p, w, st, g) })
-				if !open {
-					st.del, st.delErr = "", nil
-				}
-			}
-		})
-	})
-}
-
-// groupBody is what a group routes to: tiers with what each picks now,
-// or members in order, and the fallback.
-func groupBody(c *ui.Context, g client.Group) {
-	k := nui.Tok(c)
-	ui.Column(c).Gap(4).Children(func() {
-		if g.Tiers != nil {
-			for _, t := range tiers {
-				ui.Row(c.Key(t[0])).Gap(6).AlignItems(ui.Center).Children(func() {
-					nui.Faint(c, nui.T(t[1])).Width(96).Shrink(0).SingleLine()
-					ref := g.Tiers.Ref(t[0])
-					pick := g.Picks[t[0]]
-					shown := ref
-					if pick != "" && (g.Automatic || ref == "" || strings.HasPrefix(ref, "group/")) {
-						shown = pick
-					}
-					if shown == "" {
-						shown = "—"
-					}
-					if pick != "" {
-						nui.Logo(c, client.IconFor(shortRef(pick)), "", 13)
-					}
-					ui.Text(c, shortRef(shown)).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
-					if g.Automatic && ref != "" && !strings.HasPrefix(ref, "group/") {
-						nui.Icon(c, "pin", 12).TextColor(k.AccentInk).Tooltip(nui.T("Pinned"))
-					}
-					// An empty tier: the group's other tiers serve it; a tier that
-					// serves nothing now says what took its place.
-					if fb := g.TierFallback[t[0]]; fb != "" {
-						nui.Faint(c, nui.T("stand-in")).TextColor(k.OrangeFG).Shrink(0).SingleLine().Tooltip(fb)
-					} else if ref == "" && !g.Automatic {
-						nui.Faint(c, nui.T("not set")).Shrink(0).SingleLine().Tooltip(nui.T("This tier is not set: the group's other tiers serve it"))
-					}
-				})
-			}
-		}
-		show := g.Models
-		more := 0
-		if g.Automatic && len(show) > 3 {
-			show, more = show[:3], len(show)-3
-		}
-		for i, m := range show {
-			ui.Row(c.Key(fmt.Sprint("m", m))).Gap(6).AlignItems(ui.Center).Children(func() {
-				nui.Faint(c, fmt.Sprint(i+1)).Width(14).Shrink(0)
-				if !strings.HasPrefix(m, "group/") {
-					nui.Logo(c, client.IconFor(shortRef(m)), "", 13)
-				}
-				ui.Text(c, m).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
-				if g.Automatic && g.Auto && i == 0 {
-					nui.Icon(c, "pin", 12).TextColor(k.AccentInk).Tooltip(nui.T("Pinned"))
-				}
-			})
-		}
-		if more > 0 {
-			nui.Faint(c, nui.T("then {0} more, weaker first", more))
-		}
-		if g.Fallback != "" {
-			ui.Row(c).Gap(6).Children(func() {
-				nui.Faint(c, nui.T("When all are used up")).Shrink(0)
-				ui.Text(c, g.Fallback).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
-			})
-		}
-	})
 }
 
 // usesOf is where a group is chosen in the app: agent programs'
@@ -342,7 +285,7 @@ func deleteConfirm(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, g
 						st.delErr = err
 						return
 					}
-					st.del, st.delErr = "", nil
+					st.del, st.delErr, st.ed = "", nil, nil
 					p.App.Toast(nui.T("Deleted group/{0}", id))
 				})
 			}
@@ -547,9 +490,7 @@ func groupEditor(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 		}
 		nui.CheckBox(c, &e.allowScarce, nui.T("Allow scarce top-tier models"))
 		nui.CheckBox(c, &e.crossVendor, nui.T("Disable harness affinity"))
-		if e.id != "" {
-			groupPreview(c, p, e)
-		}
+		tryNow(c, p, e)
 		msg := ""
 		if e.mode != "new" || e.name != "" {
 			msg = e.check(w)
@@ -587,8 +528,52 @@ func groupEditor(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 			if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
 				st.ed = nil
 			}
+			ui.Spacer(c)
+			drawerActions(c, p, w, st, g0)
 		})
 	})
+}
+
+// drawerActions are the drawer's buttons at the right end: Delete for
+// the person's own group (asked by the button); Reset to automatic and
+// Customise a copy for an automatic one.
+func drawerActions(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, g0 client.Group) {
+	k := nui.Tok(c)
+	e := st.ed
+	if e == nil { // saved or cancelled this frame
+		return
+	}
+	switch {
+	case e.mode == "edit":
+		del := nui.Btn(c, nui.T("Delete group"), "trash", nui.BtnGhost, nui.BtnSm).TextColor(k.RedFG)
+		if del.Clicked() {
+			st.del, st.delErr = g0.ID, nil
+		}
+		if st.del == g0.ID {
+			open := true
+			kit.Popover(c, del, &open, kit.PopoverOpts{}, func() { deleteConfirm(c, p, w, st, g0) })
+			if !open {
+				st.del, st.delErr = "", nil
+			}
+		}
+	case e.mode == "pin" && g0.Automatic:
+		if g0.Customised && nui.Btn(c, nui.T("Reset to automatic"), "restore", nui.BtnGhost, nui.BtnSm).Clicked() {
+			id := g0.ID
+			p.App.Do(func(ctx context.Context, s client.Source) error {
+				ge, ok := s.(client.QuotaRoutingAPI)
+				if !ok {
+					return client.ErrUnsupported
+				}
+				return ge.DeleteGroup(ctx, id, false)
+			}, func() {
+				st.ed = nil
+				p.App.Toast(nui.T("group/{0} is automatic again", id))
+			})
+		}
+		if nui.Btn(c, nui.T("Customise a copy"), "copy", nui.BtnGhost, nui.BtnSm).Clicked() {
+			st.ed = editorFor(g0, "copy")
+		}
+	}
 }
 
 // membersEditor is the members in order: each a model, moved up or
@@ -627,14 +612,32 @@ func membersEditor(c *ui.Context, e *editor, opts []client.ModelInfo) {
 	})
 }
 
-func groupPreview(c *ui.Context, p *nui.Page, e *editor) {
+// tryNow is 现在试一次 (SPEC §7): the Hub's own router says, for the
+// saved group, which candidate it would pick now and why each other one
+// is skipped or waits (gateway.TryForHarness, nothing sent). A new group
+// is tried once saved.
+func tryNow(c *ui.Context, p *nui.Page, e *editor) {
+	nui.SectLabel(c, nui.T("Try it now"))
+	if e.id == "" {
+		nui.Faint(c, nui.T("Save the group first, then try it"))
+		return
+	}
 	if e.harness == "" {
 		e.harness = "codex"
 	}
-	nui.SectLabel(c, nui.T("Current first-hop preview"))
-	nui.Seg(c, &e.harness, nui.Opts("codex", "Codex", "claude", "Claude", "antigravity", "Antigravity"))
+	kit.Row(c).Wrap().Children(func() {
+		if nui.Btn(c, nui.T("See who it would pick now"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+			e.tries++
+		}
+		if nui.Seg(c, &e.harness, nui.Opts("codex", "Codex", "claude", "Claude", "antigravity", "Antigravity")).Changed() && e.tries == 0 {
+			e.tries = 1
+		}
+	})
+	if e.tries == 0 {
+		return
+	}
 	ref, harness := "group/"+e.id, e.harness
-	preview := nui.Load(p.App, "routing-preview:"+ref+":"+harness, func(ctx context.Context, s client.Source) (*client.TryResult, error) {
+	res := nui.Load(p.App, fmt.Sprintf("routing-try:%s:%s:%d", ref, harness, e.tries), func(ctx context.Context, s client.Source) (*client.TryResult, error) {
 		api, ok := s.(client.QuotaRoutingAPI)
 		if !ok {
 			return nil, client.ErrUnsupported
@@ -642,14 +645,59 @@ func groupPreview(c *ui.Context, p *nui.Page, e *editor) {
 		return api.TryRouteForHarness(ctx, ref, harness, "tools")
 	})
 	switch {
-	case !preview.Ready:
+	case !res.Ready:
 		nui.Loading(c)
-	case preview.Err != nil:
-		nui.Faint(c, nui.ErrText(preview.Err))
-	case preview.Value != nil && len(preview.Value.Seats) > 0:
-		seat := preview.Value.Seats[0]
-		nui.Faint(c, seat.Model+" · "+seat.Account)
-	default:
-		nui.Faint(c, nui.T("No eligible routing account"))
+	case res.Err != nil:
+		nui.Faint(c, nui.ErrText(res.Err))
+	case res.Value != nil:
+		tryOut(c, res.Value)
 	}
+}
+
+// tryOut is a dry run's answer, a line per candidate: the one picked,
+// the ones skipped with why, the ones after it waiting.
+func tryOut(c *ui.Context, r *client.TryResult) {
+	k := nui.Tok(c)
+	kit.Card(c).Padding(10, 12).Gap(5).Children(func() {
+		for i, s := range r.Seats {
+			if i == 0 {
+				ui.Text(c, "✓ "+nui.T("{0} · {1}: {2}, picked", s.Model, s.Account, seatLeft(s))).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
+				continue
+			}
+			ui.Text(c.Key(fmt.Sprint("s", i)), "· "+nui.T("{0} · {1}: after it, standby", s.Model, s.Account)).FontSize(nui.FSSm).TextColor(k.Text3)
+		}
+		for i, s := range r.Skipped {
+			ui.Text(c.Key(fmt.Sprint("x", i)), "✕ "+nui.T("{0} · {1}: {2}, skipped", s.Model, s.Account, skipWhy(s))).FontSize(nui.FSSm).TextColor(k.Text2)
+		}
+		if r.Nothing != "" {
+			ui.Text(c, nui.T(r.Nothing)).FontSize(nui.FSSm).TextColor(k.RedFG)
+		}
+		if len(r.Seats)+len(r.Skipped) == 0 && r.Nothing == "" {
+			nui.Faint(c, nui.T("No candidates yet"))
+		}
+		if r.NoSticky {
+			nui.Faint(c, nui.T("A conversation already on an account stays there; this try has none."))
+		}
+	})
+}
+
+// seatLeft is what a candidate has left, in words.
+func seatLeft(s client.TrySeat) string {
+	if s.Used < 0 {
+		return nui.T("no quota reading")
+	}
+	return nui.T("{0}% left", max(0, 100-int(s.Used+0.5)))
+}
+
+// skipWhy is why the router skipped a candidate (TrySeat.Skip).
+func skipWhy(s client.TrySeat) string {
+	switch s.Skip {
+	case "paused":
+		return nui.T("paused")
+	case "spent":
+		return nui.T("quota used up")
+	case "resting":
+		return nui.T("cooling down")
+	}
+	return nui.T("not available now")
 }

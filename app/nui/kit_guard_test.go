@@ -106,7 +106,6 @@ var cardAllowed = map[string]int{
 // importAllowed are the imports of one page by another that are there
 // today ("from -> to"), each with the task that removes it.
 var importAllowed = map[string]string{
-	"routing -> quotas":       "U5: routing's part of quotas moves into pages/routing",
 	"board -> newtask":        "U6: the graph opens New task through App.Go",
 	"library -> browser":      "U6: the library opens the browser through App.Go",
 	"session -> board":        "U6: the approval cards move into kit; the conversation stops importing the board",

@@ -167,6 +167,10 @@ type AccountStatus struct {
 	LongWindowProtected bool   `json:"long_window_protected,omitempty"`
 	OffPeak             bool   `json:"off_peak,omitempty"`
 	IdleExpiring        bool   `json:"idle_expiring,omitempty"`
+	// The person's settings for the account (config.AccountPrefs).
+	Paused   bool   `json:"paused,omitempty"`
+	Priority string `json:"priority,omitempty"`
+	Renews   string `json:"renews,omitempty"`
 }
 
 // stale is AccountStatus.Stale for an account of provider p.
@@ -206,6 +210,8 @@ func (g *Gateway) Snapshot() Status {
 				Sessions: on[sessionAcct{Provider: p.ID(), Account: a.ID}.key()], Run: runStatus(p, a), Stale: g.stale(p, snap, now),
 				CostTier: string(cost.Tier), TierLabel: cost.Label, TierReason: cost.Reason,
 				LongWindowProtected: cost.LongWindowProtected, OffPeak: cost.OffPeak, IdleExpiring: cost.IdleExpiring}
+			pr := g.prefsOf(p.ID(), a.ID)
+			as.Paused, as.Priority, as.Renews = pr.Paused, pr.Priority, pr.Renews
 			if cp != nil {
 				if c := cp.Caps(a); len(c.Long)+len(c.LongCredits)+len(c.Fast) > 0 {
 					as.Caps = &c

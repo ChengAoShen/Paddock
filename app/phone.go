@@ -50,12 +50,12 @@ var phone *phoneShell
 var phoneTabs = []struct{ title, symbol, route string }{
 	{"Board", "square.grid.2x2", "/board"},
 	{"Conversations", "bubble.left.and.bubble.right", "/sessions"},
-	{"Quotas & Routing", "gauge.with.dots.needle.50percent", "/routing"},
+	{"Quotas", "gauge.with.dots.needle.50percent", "/quotas"},
 	{"Me", "person.crop.circle", "/me"},
 }
 
 // tabTitles are the tabs' names in Chinese.
-var tabTitles = map[string]string{"Board": "看板", "Conversations": "对话", "Quotas & Routing": "额度", "Me": "我的"}
+var tabTitles = map[string]string{"Board": "看板", "Conversations": "对话", "Quotas": "额度", "Me": "我的"}
 
 func startPhone() {
 	p := &phoneShell{}

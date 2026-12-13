@@ -13,13 +13,10 @@ import (
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
-	"paddock/app/nui/pages/quotas"
 )
 
 func init() {
-	for _, head := range []string{"routing", "quotas"} {
-		nui.Register(nui.PageDef{Head: head, Title: "Quotas & Routing", MaxWidth: 100000, PhoneLeadRow: true, View: view})
-	}
+	nui.Register(nui.PageDef{Head: "routing", Title: "Routing", MaxWidth: 100000, PhoneLeadRow: true, View: view})
 }
 
 // strategyName are the strategies' names, English.
@@ -34,14 +31,13 @@ var tierName = map[string]string{"light": "Light tier", "standard": "Standard ti
 const logRows = 200
 
 type state struct {
-	flow     flowState
-	ed       *editor // the group being made, edited or pinned
-	del      string  // the group whose delete is being confirmed
-	delErr   error
-	im       importState
-	external externalImportState
-	// anchored is the opening already scrolled to the subscriptions.
-	anchored string
+	flow   flowState
+	ed     *editor // the group being made, edited or pinned
+	del    string  // the group whose delete is being confirmed
+	delErr error
+	im     importState
+	// why is the request whose 为什么走这里 floats by its row ("": none).
+	why string
 }
 
 func tierRef(t *client.Tiers, k string) *string {
@@ -61,15 +57,12 @@ func view(c *ui.Context, p *nui.Page) {
 	w := p.Workspace()
 	root.Children(func() {
 		more := func() {
-			if w != nil {
-				st.external.button(c, p, w)
-			}
 			if w != nil && canEdit(w) {
 				moreMenu(c, p, w, &st.im)
 			}
 		}
 		if !p.Phone {
-			head := nui.PageHead(c, nui.T("Quotas & Routing"), nui.T("One name for several models; the right one is picked for you"), more)
+			head := nui.PageHead(c, nui.T("Routing"), nui.T("One name for several models; the right one is picked for you"), more)
 			if w != nil && canEdit(w) {
 				if fill := portMenu(c, p, &st.im); fill != nil {
 					head.PopoverMenu(fill, nui.ContextLook(c)) // right-click: the ⋯ menu
@@ -80,15 +73,11 @@ func view(c *ui.Context, p *nui.Page) {
 			nui.Loading(c)
 			return
 		}
-		// The one row of filter, figures and actions (the phone's: its
-		// title, Refresh and Add).
 		if p.Phone {
-			quotas.PhoneHead(c, p)
-		} else {
-			quotas.FilterRow(c, p)
-		}
-		if nui.Can(w, "full") {
-			st.external.view(c, p)
+			ui.Row(c).Gap(8).Children(func() {
+				nui.LeadChip(c, p)
+				nui.PhoneTitle(c, p, nui.T("Routing"))
+			})
 		}
 		edit := canEdit(w)
 		switch {
@@ -100,30 +89,29 @@ func view(c *ui.Context, p *nui.Page) {
 		if edit {
 			importDialog(c, p, w, &st.im)
 		}
-		// The sections, in one order whichever way the page was opened
-		// (PLAN-整修 3.6): ① where requests go, ② the subscriptions,
-		// ③ the groups, ④ the recent requests. /quotas scrolls to
-		// ②, ?account= to its card there.
+		// The sections (SPEC §7): where requests go, the groups, the
+		// recent requests. The accounts are the Quotas page's.
 		if len(w.Accounts) == 0 {
 			kit.Card(c).Margin(0, 0, 22, 0).Children(func() {
 				ui.Row(c).Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, nui.T("Add a subscription and requests are routed to it automatically.")).TextColor(k.Text).Grow(1).Basis(240)
 					if edit && nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
-						p.Go(p.Route.Path() + "?add=1")
+						p.Go("/quotas?add=1")
 					}
 				})
 			})
 		} else {
 			flowView(c, p, w, &st.flow)
 		}
-		head := sectHead(c, nui.T("Subscriptions"))
-		anchor(head, p, st)
-		ui.Column(c).Margin(0, 0, 22, 0).Children(func() { quotas.Accounts(c, p) })
 		if p.Phone {
 			more()
 		}
-		groupsSection(c, p, w, st, edit)
-		recentRequests(c, p, w, st)
+		// The groups and the recent requests side by side (1 : 1.4), one
+		// under the other where the page is narrow.
+		ui.Row(c).Wrap().Gap(16).AlignItems(ui.Start).Children(func() {
+			ui.Column(c).Grow(1).Basis(320).MinWidth(0).Children(func() { groupsSection(c, p, w, st, edit) })
+			ui.Column(c).Grow(1.4).Basis(460).MinWidth(0).Children(func() { recentRequests(c, p, w, st) })
+		})
 	})
 }
 
@@ -132,49 +120,25 @@ func sectHead(c *ui.Context, label string) ui.Element {
 	return nui.SectLabel(c, label).Margin(4, 0, 8, 0)
 }
 
-// anchorKey is the opening that scrolls to the subscriptions: /quotas on
-// a computer; "" for the rest (?account= scrolls to its card; on a phone
-// the flow is one line, the subscriptions already near the top).
-func anchorKey(p *nui.Page) string {
-	if p.Head == "quotas" && p.Query("account") == "" && !p.Phone {
-		return p.Route.Path()
-	}
-	return ""
-}
-
-// anchor scrolls the subscriptions' heading to the top once per opening
-// at /quotas, once it has its place (the flow's height is known).
-func anchor(head ui.Element, p *nui.Page, st *state) {
-	key := anchorKey(p)
-	if key == "" {
-		st.anchored = ""
-		return
-	}
-	if st.anchored == key {
-		return
-	}
-	head.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
-	if head.LayoutBounds().H > 0 {
-		st.anchored = key
-	}
-}
-
-// recentRequests is the log (SPEC §7): its head and the table, always
-// shown; nothing unfolds in place.
+// recentRequests is the log (SPEC §7) in its card: time, from, group,
+// model, account, tokens. A row's 为什么走这里 floats by it.
 func recentRequests(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
-	ui.Row(c).Margin(4, 0, 8, 0).Gap(6).AlignItems(ui.Center).Children(func() {
-		nui.SectLabel(c, nui.T("Recent requests"))
-		if n := min(len(w.RouteLog), logRows); n > 0 {
-			nui.Count(c, n)
-		}
-	})
-	if len(w.RouteLog) == 0 {
-		nui.Empty(c, nui.T("No routing log"), func() {
-			ui.Text(c, nui.T("Requests show here as agents work")).TextAlign(ui.Center)
+	k := nui.Tok(c)
+	kit.Card(c).Gap(4).Children(func() {
+		kit.Row(c).Children(func() {
+			ui.Text(c, nui.T("Recent requests")).FontWeight(600).TextColor(k.Text)
+			if n := min(len(w.RouteLog), logRows); n > 0 {
+				nui.Faint(c, nui.T("Click a row to see why it went there")).SingleLine().Shrink(1).MinWidth(0)
+			}
 		})
-		return
-	}
-	routeLog(c, w.RouteLog)
+		if len(w.RouteLog) == 0 {
+			nui.Empty(c, nui.T("No routing log"), func() {
+				ui.Text(c, nui.T("Requests show here as agents work")).TextAlign(ui.Center)
+			})
+			return
+		}
+		routeLog(c, p, w, st, w.RouteLog)
+	})
 }
 
 // canEdit: this machine is the Hub, or a device with full permission on
@@ -183,97 +147,192 @@ func canEdit(w *client.Workspace) bool {
 	return (w.Hub.Perm == "" || w.Hub.Perm == "full") && !w.Hub.OldRouting
 }
 
-// routeLog is the table of recent requests (table.t): time, model with
-// its tier, account, why, status, latency.
-func routeLog(c *ui.Context, log []client.RouteEntry) {
+// logCols are the log's columns: a fixed width, or a share of the rest.
+var logCols = []struct {
+	name  string
+	w     float32
+	grow  float32
+	right bool
+}{{"Time", 48, 0, false}, {"Asked by", 0, 1, false}, {"Group", 0, 1, false}, {"Model", 0, 1.2, false}, {"Account", 0, 1, false}, {"Tokens", 56, 0, true}}
+
+// logCell sizes a cell of column i.
+func logCell(e ui.Element, i int) ui.Element {
+	col := logCols[i]
+	if col.w > 0 {
+		e.Width(col.w).Shrink(0)
+	} else {
+		e.Grow(col.grow).Basis(0).MinWidth(0)
+	}
+	if col.right {
+		e.Justify(ui.End)
+	}
+	return e
+}
+
+// routeLog is the table of recent requests; a row clicked says why it
+// went where it went (whyPop), by the row.
+func routeLog(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, log []client.RouteEntry) {
 	k := nui.Tok(c)
 	if len(log) > logRows {
 		log = log[:logRows]
 	}
-	// Columns: Time, Model, Account, Why (the rest), Status, Latency.
-	cols := []ui.Track{ui.Fixed(88), ui.Fr(1.6).Min(170), ui.Fr(1).Min(120), ui.Fr(2).Min(120), ui.Fixed(64), ui.Fixed(72)}
-	cell := func(e ui.Element) ui.Element { return e.Padding(0, 12).MinHeight(36).AlignItems(ui.Center).MinWidth(0) }
-	card := nui.Card(c)
-	// Narrower than its columns (a phone): it scrolls sideways.
-	cw := nui.Room(card, "log", 0)
-	narrow := cw > 0 && cw < 660
-	card.Children(func() {
-		box := ui.Column(c).MinWidth(0)
-		grid := func() ui.Element { return ui.Grid(c).ColumnTracks(cols...).MinWidth(0) }
+	box := ui.Column(c).MinWidth(0)
+	cw := nui.Room(box, "log", 0)
+	narrow := cw > 0 && cw < 520
+	if narrow { // a phone: it scrolls sideways
+		box = nui.ScrollX(c, nil).PaddingBottom(nui.ScrollGutter)
+	}
+	box.Children(func() {
+		table := ui.Column(c).MinWidth(0)
 		if narrow {
-			box = nui.ScrollX(c, nil).PaddingBottom(nui.ScrollGutter)
-			grid = func() ui.Element { return ui.Grid(c).ColumnTracks(cols...).Width(660) }
+			table.Width(520)
 		}
-		box.Children(func() {
-			grid().Children(func() {
-				for i, h := range []string{"Time", "Model", "Account", "Why", "Status", "Latency"} {
-					hc := ui.Row(c.Key(fmt.Sprint("h", i))).Padding(6, 12).BorderColor(k.Hairline).BorderWidth(0, 0, 1, 0)
-					if i == 5 {
-						hc.Justify(ui.End)
-					}
-					hc.Children(func() {
-						ui.Text(c, nui.T(h)).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text2).SingleLine()
-					})
-				}
-				for i, r := range log {
-					last := i == len(log)-1
-					row := func(col int, build func()) {
-						e := cell(ui.Row(c.Key([2]int{i, col})))
-						if !last {
-							e.BorderColor(k.Hairline).BorderWidth(0, 0, 1, 0)
-						}
-						if col == 5 {
-							e.Justify(ui.End)
-						}
-						e.Children(build)
-					}
-					row(0, func() { ui.Text(c, clock(r.Time)).TextColor(k.Text2).SingleLine() })
-					row(1, func() {
-						ui.Row(c).Gap(4).MinWidth(0).Children(func() {
-							ui.Text(c, r.Model).Font(nui.Mono).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
-							if r.Tier != "" {
-								n := tierName[r.Tier]
-								if n == "" {
-									n = r.Tier
-								}
-								nui.Chip(c, "", nui.T(n)).Tooltip(tierWhy(r))
-							}
-						})
-					})
-					row(2, func() {
-						ui.Row(c).Gap(4).MinWidth(0).Tooltip(r.Mask).Children(func() {
-							nui.Logo(c, r.Icon, r.Account, 14)
-							ui.Text(c, r.Account).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
-						})
-					})
-					row(3, func() {
-						why := whyInLog(r)
-						ui.Text(c, why).TextColor(k.Text2).SingleLine().Tooltip(whyOf(r)).MinWidth(0)
-					})
-					row(4, func() {
-						s := client.StatusDone
-						if r.Status >= 300 {
-							s = client.StatusError
-						}
-						ui.Row(c).Gap(5).Children(func() {
-							dot := k.Green
-							if s == client.StatusError {
-								dot = k.Red
-							}
-							nui.Dot(c, dot, 7)
-							col := k.Text
-							if s == client.StatusError {
-								col = k.RedFG
-							}
-							ui.Text(c, fmt.Sprint(r.Status)).FontSize(11.5).FontWeight(550).TextColor(col)
-						})
-					})
-					row(5, func() {
-						ui.Text(c, fmt.Sprintf("%.2fs", float64(r.Latency)/1000)).TextColor(k.Text2).SingleLine()
+		table.Children(func() {
+			ui.Row(c).Padding(6, 8).Gap(10).BorderColor(k.Hairline).BorderWidth(0, 0, 1, 0).Children(func() {
+				for i, col := range logCols {
+					logCell(ui.Row(c.Key(fmt.Sprint("h", i))), i).Children(func() {
+						ui.Text(c, nui.T(col.name)).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text3).SingleLine()
 					})
 				}
 			})
+			for i, r := range log {
+				logRow(c.Key(fmt.Sprint("r", i, r.Time.UnixNano())), p, w, st, r)
+			}
 		})
+	})
+}
+
+// logKey names a request of the log, kept as new ones come in.
+func logKey(r client.RouteEntry) string {
+	return fmt.Sprint(r.Time.UnixNano(), "|", r.AccountID, "|", r.Session)
+}
+
+// logRow is one request; clicked, its 为什么走这里 floats by it.
+func logRow(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, r client.RouteEntry) {
+	k := nui.Tok(c)
+	key := logKey(r)
+	row := ui.ButtonBase(c).Padding(6, 8).Gap(10).Radius(6).Justify(ui.Start).AlignItems(ui.Center).
+		Label(nui.T("Why {0} went to {1}", clock(r.Time), r.Account))
+	switch {
+	case st.why == key:
+		row.Background(k.AccentSoft)
+	case row.Hovered():
+		row.Background(k.Hover)
+	}
+	if row.Clicked() {
+		if st.why == key {
+			st.why = ""
+		} else {
+			st.why = key
+		}
+	}
+	text := func(i int, s string, mono bool, col ui.Color) {
+		logCell(ui.Row(c.Key(i)), i).Children(func() {
+			t := ui.Text(c, s).FontSize(nui.FSSm).TextColor(col).SingleLine().Shrink(1).MinWidth(0)
+			if mono {
+				t.Font(nui.Mono)
+			}
+		})
+	}
+	row.Children(func() {
+		text(0, clock(r.Time), false, k.Text2)
+		text(1, askedBy(w, r.Session), false, k.Text)
+		group := "—"
+		if r.Group != "" {
+			group = "group/" + r.Group
+		}
+		text(2, group, true, k.Text2)
+		text(3, servedModel(r), false, k.Text)
+		logCell(ui.Row(c.Key(4)).Gap(5).AlignItems(ui.Center), 4).Tooltip(r.Mask).Children(func() {
+			nui.Logo(c, r.Icon, r.Account, 14)
+			col := k.Text
+			if r.Status >= 300 {
+				col = k.RedFG
+			}
+			ui.Text(c, r.Account).FontSize(nui.FSSm).TextColor(col).SingleLine().Shrink(1).MinWidth(0)
+		})
+		tok := "—"
+		if r.Tokens > 0 {
+			tok = nui.TokensText(r.Tokens)
+		}
+		text(5, tok, false, k.Text3)
+	})
+	if st.why != key {
+		return
+	}
+	open := true
+	body := func() { whyPop(c, p, w, st, r) }
+	if p.Phone {
+		kit.Sheet(c, &open, nui.T("Why it went here"), body, nil)
+	} else {
+		kit.Popover(c, row, &open, kit.PopoverOpts{Width: 360}, body)
+	}
+	if !open && st.why == key {
+		st.why = ""
+	}
+}
+
+// servedModel is the model that answered r (the one asked when the
+// gateway names no other).
+func servedModel(r client.RouteEntry) string {
+	if r.Upstream != "" {
+		return r.Upstream
+	}
+	return r.Model
+}
+
+// askedBy names who sent a request: the conversation's agent, the
+// Secretary, another conversation, or something outside Paddock.
+func askedBy(w *client.Workspace, session string) string {
+	switch {
+	case session == "":
+		return nui.T("Outside Paddock")
+	case w.Secretary != nil && w.Secretary.Session == session:
+		return nui.T("Secretary Bot")
+	}
+	for _, a := range w.Agents {
+		if a.ID == session {
+			return a.Name
+		}
+	}
+	return nui.T("Another conversation")
+}
+
+// whyPop is 为什么走这里: who asked for what, what was picked, the
+// router's own reason as it recorded it, and a way to the group.
+func whyPop(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, r client.RouteEntry) {
+	k := nui.Tok(c)
+	ui.Column(c).Gap(6).MinWidth(0).LineHeight(1.5).Children(func() {
+		kit.Row(c).Children(func() {
+			ui.Text(c, nui.T("Why it went here")).FontWeight(600).TextColor(k.Text).Grow(1).MinWidth(0)
+			s := clock(r.Time)
+			if r.Tokens > 0 {
+				s += " · " + nui.T("{0} tokens", nui.TokensText(r.Tokens))
+			}
+			nui.Faint(c, s).Shrink(0)
+		})
+		asked := r.Model
+		if r.Group != "" {
+			asked = "group/" + r.Group
+		}
+		ui.Text(c, nui.T("{0} asked for {1}", askedBy(w, r.Session), asked)).FontSize(nui.FSSm).TextColor(k.Text2)
+		ui.Text(c, nui.T("Picked {0} · {1}", servedModel(r), r.Account)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
+		if why := whyOf(r); why != "" {
+			ui.Text(c, why).FontSize(nui.FSSm).TextColor(k.Text2)
+		}
+		if r.Status >= 300 {
+			ui.Text(c, nui.T("It failed: status {0}", r.Status)).FontSize(nui.FSSm).TextColor(k.RedFG)
+		}
+		if r.Group == "" || !canEdit(w) {
+			return
+		}
+		for _, g := range w.Groups {
+			if g.ID == r.Group {
+				if nui.Btn(c, nui.T("Open group {0}", "group/"+g.ID), "", nui.BtnDefault, nui.BtnSm).AlignSelf(ui.Start).Clicked() {
+					st.why, st.ed = "", editorFor(g, groupMode(g))
+				}
+			}
+		}
 	})
 }
 

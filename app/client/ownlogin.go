@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"time"
@@ -80,6 +81,23 @@ func (m *Mock) SetOwnLoginPooled(ctx context.Context, kind string, pooled bool) 
 			w.Accounts = append(slices.Clip(w.Accounts), a)
 		}
 	}
+	m.mu.Unlock()
+	m.notify(Change{Kind: "workspace"})
+	return nil
+}
+
+// SetAccountPrefs in the sample: the account's settings change in place.
+func (m *Mock) SetAccountPrefs(ctx context.Context, id string, prefs AccountPrefs) error {
+	m.mu.Lock()
+	w := &m.st.ws
+	i := slices.IndexFunc(w.Accounts, func(a Account) bool { return a.ID == id })
+	if i < 0 {
+		m.mu.Unlock()
+		return fmt.Errorf("no account %s", id)
+	}
+	w.Accounts = slices.Clone(w.Accounts) // a workspace handed out keeps what it was
+	a := &w.Accounts[i]
+	a.Paused, a.Priority, a.Renews = prefs.Paused, prefs.Priority, prefs.Renews
 	m.mu.Unlock()
 	m.notify(Change{Kind: "workspace"})
 	return nil

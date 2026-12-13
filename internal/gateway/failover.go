@@ -51,12 +51,14 @@ var settingsFileMu sync.Mutex
 // tiers turn that off, and drop a group left with no models.
 func (g *Gateway) putSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Failover string        `json:"failover"`
-		Group    string        `json:"group"`
-		Tiers    *config.Tiers `json:"tiers"`
-		Provider string        `json:"provider"`
-		Strategy *string       `json:"strategy"`
-		Mask     *bool         `json:"mask"`
+		Failover string               `json:"failover"`
+		Group    string               `json:"group"`
+		Tiers    *config.Tiers        `json:"tiers"`
+		Provider string               `json:"provider"`
+		Strategy *string              `json:"strategy"`
+		Mask     *bool                `json:"mask"`
+		Account  string               `json:"account"`
+		Prefs    *config.AccountPrefs `json:"prefs"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -64,6 +66,10 @@ func (g *Gateway) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Mask != nil {
 		g.putMask(w, *req.Mask)
+		return
+	}
+	if req.Account != "" && req.Prefs != nil {
+		g.putAccountPrefs(w, req.Account, *req.Prefs)
 		return
 	}
 	if req.Provider != "" && req.Strategy != nil {

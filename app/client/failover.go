@@ -58,6 +58,12 @@ func (l *Live) SetStrategy(ctx context.Context, provider, strategy string) error
 	return l.putSettings(ctx, string(b))
 }
 
+// SetAccountPrefs sets account id's settings; zero prefs clear them.
+func (l *Live) SetAccountPrefs(ctx context.Context, id string, prefs AccountPrefs) error {
+	b, _ := json.Marshal(map[string]any{"account": id, "prefs": prefs})
+	return l.putSettings(ctx, string(b))
+}
+
 // putSettings sends one PUT /paddock/settings and refreshes the workspace.
 func (l *Live) putSettings(ctx context.Context, body string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, strings.TrimRight(l.gateway.Base, "/")+"/paddock/settings",

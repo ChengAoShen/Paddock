@@ -73,6 +73,9 @@ type GatewayAccount struct {
 	LongWindowProtected bool                     `json:"long_window_protected,omitempty"`
 	OffPeak             bool                     `json:"off_peak,omitempty"`
 	IdleExpiring        bool                     `json:"idle_expiring,omitempty"`
+	Paused              bool                     `json:"paused,omitempty"`
+	Priority            string                   `json:"priority,omitempty"`
+	Renews              string                   `json:"renews,omitempty"`
 }
 
 // GatewayRun is gateway.RunStatus: how a Claude account's latest run
@@ -411,6 +414,7 @@ func (s *GatewayStatus) Accounts() []Account {
 				Error: a.QuotaError, Sessions: a.Sessions, Read: a.Updated, Stale: a.Stale, Credits: a.Credits,
 				CostTier: a.CostTier, TierLabel: a.TierLabel, TierReason: a.TierReason,
 				LongWindowProtected: a.LongWindowProtected, OffPeak: a.OffPeak, IdleExpiring: a.IdleExpiring,
+				Paused: a.Paused, Priority: a.Priority, Renews: a.Renews,
 			}
 			if c := a.Caps; c != nil {
 				acc.Long, acc.LongCredits, acc.Fast, acc.FastNote = c.Long, c.LongCredits, c.Fast, c.FastNote

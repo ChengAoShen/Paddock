@@ -39,41 +39,24 @@ func ys(t *testing.T, tt *ui.Tester, texts ...string) []float32 {
 	return out
 }
 
-// The sections keep one order whichever way the page is opened: where
-// requests go, the subscriptions, the groups, the recent requests
-// (PLAN-整修 3.6).
+// The routing page's sections in order: where requests go, the groups,
+// the recent requests (SPEC §7); the subscriptions are the Quotas page's.
 func TestSectionOrder(t *testing.T) {
-	for _, start := range []string{"/routing", "/quotas", "/quotas?account=ollama/local"} {
-		t.Run(start, func(t *testing.T) {
-			tt := pageAt(t, start, 6000)
-			y := ys(t, tt, "Where requests go", "Found on this machine", "Groups", "Recent requests")
-			for i := 1; i < len(y); i++ {
-				if y[i] <= y[i-1] {
-					t.Fatalf("out of order at %d: %v", i, y)
-				}
-			}
-		})
+	tt := pageAt(t, "/routing", 6000)
+	y := ys(t, tt, "Where requests go", "Groups", "Recent requests")
+	if y[1] <= y[0] || y[2] <= y[0] {
+		t.Fatalf("the groups and the log are not under the flow: %v", y)
 	}
-}
-
-// /quotas opens scrolled to the subscriptions: the flow is above the
-// window, the subscriptions' heading at its top.
-func TestQuotasAnchor(t *testing.T) {
-	plain := pageAt(t, "/routing", 700)
-	if r, ok := plain.Find("Where requests go"); !ok || r.Y < 0 {
-		t.Fatalf("/routing does not start at the flow: %v %v", r, ok)
-	}
-	tt := pageAt(t, "/quotas", 700)
-	r, ok := tt.Find("Found on this machine")
-	if !ok || r.Y < 0 || r.Y > 400 {
-		t.Fatalf("/quotas is not scrolled to the subscriptions: %v %v", r, ok)
+	// The accounts are the Quotas page's alone.
+	if tt.HasText("Found on this machine") {
+		t.Error("the routing page still shows the subscriptions")
 	}
 }
 
 // The log shows on opening: nothing unfolds in place (SPEC §0.3, §7).
 func TestLogShown(t *testing.T) {
 	tt := pageAt(t, "/routing", 6000)
-	if !tt.HasText("Latency") {
+	if !tt.HasText("Asked by") || !tt.HasText("Tokens") {
 		t.Fatalf("the log is not shown: %q", tt.Texts())
 	}
 }

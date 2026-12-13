@@ -103,10 +103,10 @@ func TestOpenCloseSettingsLinks(t *testing.T) {
 
 func TestOpenCloseQuotaSheet(t *testing.T) {
 	for _, phone := range []bool{false, true} {
-		a, _ := newApp(t, "/routing?add=1")
+		a, _ := newApp(t, "/quotas?add=1")
 		view, width := a.View, 780
 		if phone {
-			view, width = a.PhoneView("/routing?add=1"), 393
+			view, width = a.PhoneView("/quotas?add=1"), 393
 		}
 		tt := ui.NewTester(view, width, 852)
 		settle(tt)
@@ -125,7 +125,7 @@ func TestOpenCloseQuotaSheet(t *testing.T) {
 				t.Fatal(err)
 			}
 		} else {
-			a.Router.Push("/routing?add=1")
+			a.Router.Push("/quotas?add=1")
 		}
 		settle(tt)
 		if !tt.HasText(nui.T("Add a subscription or API key")) {

@@ -273,6 +273,9 @@ type TrySeat struct {
 	TierReason          string  `json:"tier_reason,omitempty"`
 	LongWindowProtected bool    `json:"long_window_protected,omitempty"`
 	NativeHarness       bool    `json:"native_harness,omitempty"`
+	// Skip is why plan left a skipped account out (SkipPaused,
+	// SkipSpent, SkipResting); "" for a seat it would try.
+	Skip string `json:"skip,omitempty"`
 }
 
 // TryResult is where a request would go now, and why.
@@ -288,6 +291,9 @@ type TryResult struct {
 	// Skipped are the accounts left out now: resting or used up.
 	Skipped  []TrySeat `json:"skipped,omitempty"`
 	Decision string    `json:"decision,omitempty"`
+	// NoSticky: the dry run has no conversation, so it ignores stickiness;
+	// a conversation already on an account stays there.
+	NoSticky bool `json:"no_sticky,omitempty"`
 	// Nothing says why nothing would serve it.
 	Nothing string `json:"nothing,omitempty"`
 }
@@ -362,7 +368,9 @@ func (g *Gateway) TryForHarness(ctx context.Context, model, harness string, raw 
 	for i, t := range targets {
 		for _, a := range t.Provider.Accounts() {
 			if !kept[t.String()+"|"+a.ID] {
-				res.Skipped = append(res.Skipped, ts(seat{t: t, a: a, ti: i}))
+				s := ts(seat{t: t, a: a, ti: i})
+				s.Skip = p.skips[seatKey(t, a)]
+				res.Skipped = append(res.Skipped, s)
 			}
 		}
 	}
@@ -370,10 +378,15 @@ func (g *Gateway) TryForHarness(ctx context.Context, model, harness string, raw 
 		res.Nothing = OwnLoginOut
 		return res, nil
 	}
+	if len(p.ordered) == 0 && g.allPaused(targets) {
+		res.Nothing = "every account for it is paused"
+		return res, nil
+	}
 	if len(p.ordered) == 0 {
 		res.Nothing = "every account for it is resting or used up"
 		return res, nil
 	}
+	res.NoSticky = true
 	first := p.ordered[0]
 	res.Decision, _ = g.decide(in, targets, first, 0, 1, p.stuck, p.ranked)
 	return res, nil

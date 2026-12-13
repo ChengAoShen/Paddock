@@ -436,6 +436,12 @@ type PoolImporter interface {
 	RescanAccounts(ctx context.Context) (added int, restart bool, err error)
 }
 
+// AccountPrefsSetter sets one account's settings (id "provider/account"):
+// paused, priority, renewal date. A Hub without it refuses (404/400).
+type AccountPrefsSetter interface {
+	SetAccountPrefs(ctx context.Context, id string, prefs AccountPrefs) error
+}
+
 // StrategySetter says how a provider's accounts take turns.
 type StrategySetter interface {
 	SetStrategy(ctx context.Context, provider, strategy string) error

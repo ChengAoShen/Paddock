@@ -30,7 +30,7 @@ func TestQuotasPage(t *testing.T) {
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	tt.Frame()
-	for _, s := range []string{"Quotas & Routing", "Accounts", "Available", "Tokens today", "ChatGPT Pro", "Claude Max", "Type"} {
+	for _, s := range []string{"Quotas", "Accounts", "Available", "Tokens today", "ChatGPT Pro", "Claude Max", "Type"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
@@ -504,7 +504,7 @@ var extraShots = []shotCase{
 	{name: "board-approvals-zh-1440", path: "/board", lang: "zh", w: 1440, h: 2600},
 	{name: "settings-toast-zh-phone", path: "/settings", lang: "zh", phone: true, w: 402, h: 874, do: toast},
 	// group/auto's tiers, as its Customise opens them
-	{name: "routing-tiers-light", path: "/routing", lang: "en", w: 1440, h: 1600, do: click("Customise")},
+	{name: "routing-tiers-light", path: "/routing", lang: "en", w: 1440, h: 1600, do: click("Open group/auto")},
 	// every program's line of what it does, Pi's among them
 	{name: "agents-all-zh-1440", path: "/agents", lang: "zh", w: 1440, h: 1700},
 	{name: "agents-all-zh-1000", path: "/agents", lang: "zh", w: 1000, h: 1900},
