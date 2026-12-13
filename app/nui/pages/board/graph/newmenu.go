@@ -59,8 +59,10 @@ type newMenu struct {
 
 // NewButton is the Graph toolbar's "＋ New", at its left, in the accent
 // colour: the bar's one New button. iconOnly where the toolbar is narrow. A
-// second click closes the menu. Without a graph, the button opens the task form.
-func NewButton(c *ui.Context, p *nui.Page, iconOnly, graphLive bool) ui.Element {
+// second click closes the menu. It opens the menu in every view: where the
+// Graph is not drawn (the timeline, the columns, an empty or all-asleep
+// board), NewMenuHost holds it.
+func NewButton(c *ui.Context, p *nui.Page, iconOnly bool) ui.Element {
 	label := nui.T("New")
 	var b ui.Element
 	if iconOnly {
@@ -70,10 +72,7 @@ func NewButton(c *ui.Context, p *nui.Page, iconOnly, graphLive bool) ui.Element 
 	}
 	b.Label(label).Tooltip(label + " (N)").Shrink(0)
 	if b.Clicked() {
-		if !graphLive {
-			pageStateOf(p.App).newAsk.on = false
-			goToNewTask(p)
-		} else if s := pageStateOf(p.App).last; s != nil && (s.nm.open || c.Now().Sub(s.nm.closed) < 400*time.Millisecond) {
+		if s := pageStateOf(p.App).menuAt; s != nil && (s.nm.open || c.Now().Sub(s.nm.closed) < 400*time.Millisecond) {
 			s.nm.open = false
 		} else {
 			pageStateOf(p.App).newAsk.on, pageStateOf(p.App).newAsk.r = true, b.Bounds()
@@ -81,6 +80,32 @@ func NewButton(c *ui.Context, p *nui.Page, iconOnly, graphLive bool) ui.Element 
 		}
 	}
 	return b
+}
+
+// NewMenuHost holds the "＋ New" menu where the board draws no Graph: the
+// timeline, the columns, a board with no tasks or with every agent asleep.
+// It is the same menu; a draft made in it opens on the Graph (the board
+// goes to the Graph view and selects it there).
+func NewMenuHost(c *ui.Context, p *nui.Page) {
+	w := p.Workspace()
+	if w == nil || p.Phone {
+		return
+	}
+	root := ui.Box(c).Absolute().Left(0).Top(0).Size(0, 0)
+	s := ui.Local(root, "graph-newmenu", newState)
+	if s.epoch != epoch {
+		*s = newState()
+	}
+	s.host = true
+	pageStateOf(p.App).menuAt = s
+	g := &gview{c: c, p: p, k: nui.Tok(c), w: w, s: s, now: c.Now(), root: root}
+	g.canFull = w.Hub.Perm == "" || w.Hub.Perm == "full"
+	g.drafts = client.DraftAgents(w)
+	s.rootB = root.Bounds()
+	root.Children(func() {
+		g.newMenuView()
+		s.fp.Dialog(c, p, w)
+	})
 }
 
 // NewButtonWidth is the button's width, for the toolbar's measure.
@@ -696,6 +721,14 @@ func (g *gview) putDrafts(at newWhere, ds []client.Draft, program string, own bo
 		}
 		if placed && made[0].Parent == "" {
 			s.placeAt = &placeT{id: made[0].ID, x: wx, y: wy}
+		}
+		if s.host {
+			// made outside the Graph: open it there
+			pageStateOf(g.p.App).selectNext = made[0].ID
+			if v := g.p.Query("view"); v == "timeline" || v == "columns" {
+				g.boardQuery(map[string]string{"view": ""})
+			}
+			return
 		}
 		s.selected, s.ed, s.newDraft = made[0].ID, draftEd{}, made[0].ID
 		s.lastInput = time.Now()

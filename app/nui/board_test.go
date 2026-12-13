@@ -17,7 +17,7 @@ func TestBoardViews(t *testing.T) {
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	tt.Frame()
-	for _, s := range []string{"Needs you", "In progress", "To accept", "Finished", "New team", "Approvals", "Quota", "Remembered approvals ›"} {
+	for _, s := range []string{"Needs you", "In progress", "To accept", "Finished", "New", "Approvals", "Quota", "Remembered approvals ›"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
@@ -97,7 +97,7 @@ func TestBoardToolbarFits(t *testing.T) {
 				}
 				want := map[string]bool{nui.T("Graph"): true, nui.T("Timeline"): true, nui.T("Columns"): true, nui.T("Project"): true,
 					nui.T("Status"): true, nui.T("Agent type"): true, nui.T("Machine"): true, nui.T("Sort"): true, nui.T("Layout"): true,
-					nui.T("Filters"): true, nui.T("New team"): true, nui.T("Clear filters"): true, nui.T("Approvals and team messages"): true}
+					nui.T("Filters"): true, nui.T("New"): true, nui.T("New team"): true, nui.T("Clear filters"): true, nui.T("Approvals and team messages"): true}
 				var boxes []ui.Rect
 				var names []string
 				b := bar.Bounds
