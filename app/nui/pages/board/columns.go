@@ -11,6 +11,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // ── Columns ────────────────────────────────────────────────
@@ -93,7 +94,7 @@ func columnsView(c *ui.Context, p *nui.Page, w *client.Workspace, inView []clien
 					list = append(list, s)
 				}
 			}
-			box := nui.Frost(c, ui.Column(c.Key(cl.phase)).Grow(1).Basis(0).MinWidth(0).Radius(nui.RStrip).Padding(pad))
+			box := kit.Card(c.Key(cl.phase)).Grow(1).Basis(0).Padding(pad).Gap(0)
 			if !o.compact {
 				box.MinHeight(120)
 			}
@@ -203,7 +204,7 @@ func finishedColumn(c *ui.Context, p *nui.Page, w *client.Workspace, list []clie
 // does, and its members.
 func taskCard(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSummary, now time.Time, compact bool) {
 	k := nui.Tok(c)
-	card := nui.Card(c).Padding(10, 12).Gap(6).Cursor(ui.CursorPointer).Label(s.Task.Title)
+	card := kit.Card(c).Padding(10, 12).Gap(6).Cursor(ui.CursorPointer).Label(s.Task.Title)
 	if card.Hovered() {
 		card.Shadow(0, 0, 0, 3, k.AccentGlow)
 	}

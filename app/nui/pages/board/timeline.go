@@ -384,7 +384,10 @@ func timelineView(c *ui.Context, p *nui.Page, w *client.Workspace, agents []clie
 	// over it, as the panels' glass (not a flat grey).
 	panelBG := over(k.GlassBG, k.WindowTint.Alpha(1))
 	headBG := over(k.FrostBG, panelBG)
-	corner := rangeWord(ts.rng)
+	// On the board the range is the toolbar's (its chosen button says it):
+	// the ruler's corner repeated it in grey (SPEC-界面 §11.3) and is left
+	// empty there; the compact timeline has no toolbar and says its hours.
+	corner := ""
 	if o.compact {
 		corner = nui.T("Last {0} hours", max(1, o.hours))
 	}
@@ -396,7 +399,9 @@ func timelineView(c *ui.Context, p *nui.Page, w *client.Workspace, agents []clie
 				BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Children(func() {
 				ui.Row(c).Width(tlHead).Height(tlRuler).Shrink(0).Padding(0, 16).Sticky().Left(0).ZIndex(5).Background(headBG).
 					BorderWidth(0, 1, 0, 0).BorderColor(k.Hairline).Children(func() {
-					ui.Text(c, corner).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+					if corner != "" {
+						ui.Text(c, corner).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+					}
 				})
 				ui.Box(c).Width(total).Height(tlRuler).Shrink(0).Children(func() {
 					for _, tk := range ticks {
@@ -577,7 +582,7 @@ func segRow(a *nui.App, c *ui.Context, r tlRowT, total float32, headBG ui.Color)
 // tlRanges are the range choices in the toolbar: 自动, then the jumps.
 func tlRanges() []string { return []string{"", "2h", "today", "week"} }
 
-// rangeWord names the range on the toolbar and in the ruler's corner.
+// rangeWord names the range on the toolbar.
 func rangeWord(rng string) string {
 	switch rng {
 	case "2h":

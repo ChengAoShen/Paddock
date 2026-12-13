@@ -91,7 +91,7 @@ const (
 
 func toolbar(c *ui.Context, p *nui.Page, w *client.Workspace, f nui.BoardFilters, viewName string, drawerBtn bool, hiddenAsleep int, graphLive bool) {
 	k := nui.Tok(c)
-	bar := nui.Glass(c, ui.Row(c).Absolute().Left(12).Right(12).Top(12).Height(48).Padding(0, 8).Gap(8).Radius(nui.RBtn+8)).
+	bar := nui.Glass(c, ui.Row(c).Absolute().Left(12).Right(12).Top(barTop).Height(barH).Padding(0, 8).Gap(8).Radius(nui.RBtn+8)).
 		Background(over(k.GlassBG, k.WindowTint)).Label(nui.T("Board")).ZIndex(12)
 	avail := bar.Bounds().W - 18
 	if avail <= 0 {
@@ -434,7 +434,7 @@ func moreMenu(c *ui.Context, p *nui.Page, f nui.BoardFilters, defs []filterDef, 
 			n += len(*f.Get(key))
 		}
 		if n > 0 {
-			ui.Box(c).Absolute().Top(4).Right(4).Size(6, 6).Radius(3).Background(k.Accent)
+			nui.Dot(c, k.Accent, 6).Absolute().Top(4).Right(4)
 		}
 	})
 	if b.Clicked() {
