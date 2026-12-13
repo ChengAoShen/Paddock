@@ -47,6 +47,9 @@ func (a *App) ProjectMenu(p client.Project) func(m *ui.Menu) {
 		if item("memory", "brain", T("Project memory…"), !a.canMemory(), ".paddock/MEMORY.md").Chosen() {
 			a.OpenProjectMemory(p)
 		}
+		if item("worktrees", "branch", T("Worktrees…"), !a.CanProjectWorktrees(), T("Every worktree of the project, and its setup command")).Chosen() {
+			a.OpenProjectWorktrees(p) // projectsheet.go
+		}
 		m.Separator()
 		if item("remove", "archive", T("Remove from list…"), !full, T("Archives its conversations; files on disk stay")).Chosen() {
 			a.lists.proj = projectDialog{d: nodeDialog{open: true}, p: p}

@@ -974,7 +974,8 @@ func (h *Hub) setupCommandFor(repo string) string {
 //	POST /v1/sessions/{id}/worktree/archive   {confirm} → WorktreeState
 //	POST /v1/sessions/{id}/worktree/delete    {confirm} → WorktreeState
 //	PUT  /v1/sessions/{id}/worktree/pin       {pinned} → WorktreeState
-//	GET|PUT /v1/projects/{id}/setup           ProjectSetup
+//	GET|PUT /v1/projects/{id}/setup           ProjectSetup (GET: with its last run)
+//	GET  /v1/projects/{id}/worktrees          ProjectWorktrees (projwt.go)
 func (h *Hub) worktreeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/housekeeping/worktrees/preview", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, h.PreviewWorktrees(context.WithoutCancel(r.Context()), time.Now()), nil)
@@ -1037,12 +1038,10 @@ func (h *Hub) worktreeRoutes(mux *http.ServeMux) {
 		reply(w, v, err)
 	})
 	mux.HandleFunc("GET /v1/projects/{id}/setup", func(w http.ResponseWriter, r *http.Request) {
-		if _, err := h.db.Project(r.PathValue("id")); err != nil {
-			reply(w, nil, notFound(err))
-			return
-		}
-		reply(w, h.projectSetup(r.PathValue("id")), nil)
+		v, err := h.projectSetupState(r.PathValue("id")) // projwt.go: with its last run
+		reply(w, v, err)
 	})
+	h.projectWorktreeRoutes(mux) // projwt.go: GET /v1/projects/{id}/worktrees
 	mux.HandleFunc("PUT /v1/projects/{id}/setup", func(w http.ResponseWriter, r *http.Request) {
 		var s ProjectSetup
 		if !decode(w, r, &s) {

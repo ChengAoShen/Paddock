@@ -55,16 +55,18 @@ type App struct {
 	cache      map[string]*entry
 	pageStates map[string]any // pagestate.go: StateOf[T]
 
-	nav     navState
-	palette paletteState
-	pair    pairState
-	toast   toastState
-	choices map[string]*choice // formsync.go: Chosen, Choose
-	lists   listsState
-	memory  *memoryEditor // projectmemory.go: the open project memory, or nil
-	clean   cleanState    // cleanwt.go
-	prefs   prefStore
-	inbox   inboxState
+	nav       navState
+	palette   paletteState
+	pair      pairState
+	toast     toastState
+	choices   map[string]*choice // formsync.go: Chosen, Choose
+	lists     listsState
+	memory    *memoryEditor // projectmemory.go: the open project memory, or nil
+	projSheet projSheet     // projectsheet.go: a project's worktrees and setup
+	versions  versionsSheet // versionsheet.go: a versions team compared
+	clean     cleanState    // cleanwt.go
+	prefs     prefStore
+	inbox     inboxState
 	// subSeek: by a conversation's id, the sub-agent whose card it is to
 	// show (OpenAgent).
 	subSeek map[string]string
