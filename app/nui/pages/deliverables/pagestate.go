@@ -2,7 +2,9 @@ package deliverables
 
 import (
 	"github.com/egoist/mygo/ui/editor"
+
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 type pageState struct {
@@ -20,6 +22,10 @@ type pageState struct {
 	renaming    renameState
 	codes       map[string]*editor.State
 	diffs       map[string][]*editor.DiffState
+	// viewer is the image viewer of this page; ovViewer the Overview
+	// widget's (imageset.go).
+	viewer   kit.Viewer
+	ovViewer kit.Viewer
 }
 
 func pageStateOf(a *nui.App) *pageState {

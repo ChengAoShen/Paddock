@@ -21,6 +21,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 func init() {
@@ -115,6 +116,7 @@ func view(c *ui.Context, p *nui.Page) {
 	}
 	renameDialog(c, p)
 	shareDialog(c, p, "")
+	kit.ImageViewer(c, p, &pageStateOf(p.App).viewer, imageSet(p, w, shown(p.App, w)), kit.ViewerOpts{Load: imageLoader(p, w), InDeliverables: true})
 	if p.Phone {
 		if sel != nil {
 			viewer(c, p, *sel, false)

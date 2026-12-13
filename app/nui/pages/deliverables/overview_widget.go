@@ -87,7 +87,15 @@ func ovDelivWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) 
 		nui.Note(c, nui.T("No deliverables yet"))
 		return
 	}
-	open := func(d client.Deliverable) { p.Go("/deliverables/" + url.PathEscape(d.ID)) }
+	ov := &pageStateOf(p.App).ovViewer
+	kit.ImageViewer(c, p, ov, imageSet(p, w, items), kit.ViewerOpts{Load: imageLoader(p, w)})
+	open := func(d client.Deliverable) {
+		if d.Kind == "image" {
+			ov.Show("dlv:" + d.ID) // over the widget's images (SPEC §11.1)
+			return
+		}
+		p.Go("/deliverables/" + url.PathEscape(d.ID))
+	}
 	if hh == 1 {
 		d := items[0]
 		kit.Row(c).Children(func() {
