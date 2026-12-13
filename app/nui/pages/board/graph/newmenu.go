@@ -16,8 +16,6 @@ package graph
 
 import (
 	"context"
-	"path"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -36,21 +34,13 @@ type newWhere struct {
 	sx, sy  float32 // the point a draft goes to (view units): the click, or the view's centre
 }
 
-// newMenu is the menu's state.
+// newMenu is the Graph's "＋ New" menu: where it opens and for what; the
+// menu itself is the shared one.
 type newMenu struct {
-	open   bool
+	m      newmenu.Menu
 	x, y   float32 // where it opens, in the view's units
 	at     newWhere
-	q      string
-	hi     int    // the row Enter takes
-	pane   string // "" (the list), "conv", "folder", "empty" or "clone"
-	proj   string // New conversation: the project's folder
-	prog   string // and its program
-	path   string // a folder (New project)
-	url    string // a repository (Clone)
-	git    bool   // New empty folder: git init it
-	busy   bool
-	err    string
+	was    bool      // open in the last frame it was drawn
 	closed time.Time // when it last closed (the toolbar's button does not open it again at once)
 }
 
@@ -72,8 +62,8 @@ func NewButton(c *ui.Context, p *nui.Page, iconOnly bool) ui.Element {
 	}
 	b.Label(label).Tooltip(label + " (N)").Shrink(0)
 	if b.Clicked() {
-		if s := pageStateOf(p.App).menuAt; s != nil && (s.nm.open || c.Now().Sub(s.nm.closed) < 400*time.Millisecond) {
-			s.nm.open = false
+		if s := pageStateOf(p.App).menuAt; s != nil && (s.nm.m.IsOpen() || c.Now().Sub(s.nm.closed) < 400*time.Millisecond) {
+			s.nm.m.Close()
 		} else {
 			pageStateOf(p.App).newAsk.on, pageStateOf(p.App).newAsk.r = true, b.Bounds()
 			c.Invalidate()
@@ -128,7 +118,8 @@ func (g *gview) openNew(at newWhere, x, y float32) {
 	if !g.canNew() {
 		return
 	}
-	s.nm = newMenu{open: true, x: x, y: y, at: at, closed: s.nm.closed}
+	s.nm.x, s.nm.y, s.nm.at, s.nm.was = x, y, at, true
+	s.nm.m.Open()
 	s.lastInput = g.now
 	s.hoverID = ""
 }
@@ -142,14 +133,6 @@ func (g *gview) openNewFromToolbar(r ui.Rect) {
 		x, y = r.X-s.rootB.X, r.Y+r.H+6-s.rootB.Y
 	}
 	g.openNew(newWhere{kind: "toolbar", sx: s.W / 2, sy: (s.H + s.top(false)) / 2}, x, y)
-}
-
-// nmRow is one row of the menu.
-type nmRow struct {
-	key, icon, logo, label, hint string
-	group                        string // its heading
-	words                        string // more words it is found by
-	run                          func()
 }
 
 // templates are the menu's templates: their key, words and icon.
@@ -166,61 +149,6 @@ var roleWords = []struct{ role, label, words string }{
 	{client.DraftWorker, "Add a member", "member worker 成员 队友"},
 	{client.DraftReviewer, "Add a reviewer", "reviewer review 审查 审查人"},
 	{client.DraftAdvisor, "Add an advisor", "advisor 顾问"},
-}
-
-// nmRows are the menu's rows for its query.
-func (g *gview) nmRows() []nmRow {
-	s, w := g.s, g.w
-	at := s.nm.at
-	q := strings.ToLower(strings.TrimSpace(s.nm.q))
-	drafts := g.canDraft()
-	var rows []nmRow
-	if q != "" && drafts {
-		// what is typed: a program, a role
-		for _, pr := range installed(w) {
-			if strings.Contains(strings.ToLower(pr.Name), q) || strings.Contains(strings.ToLower(pr.ID), q) {
-				id := pr.ID
-				rows = append(rows, nmRow{key: "prog:" + id, logo: pr.Icon, label: nui.T("Add a {0} agent", pr.Name), hint: nui.T("A draft of it, its editor open"),
-					run: func() { g.addTyped(at, id, "") }})
-			}
-		}
-		for _, r := range roleWords {
-			if strings.Contains(r.words, q) || strings.Contains(strings.ToLower(nui.T(r.label)), q) {
-				role := r.role
-				rows = append(rows, nmRow{key: "role:" + role, icon: roleIcon(role), label: nui.T(r.label), hint: nui.T("A draft of it, its editor open"),
-					run: func() { g.addTyped(at, "", role) }})
-			}
-		}
-	}
-	var base []nmRow
-	base = append(base, nmRow{key: "conv", icon: "bubble", label: nui.T("New conversation"), hint: nui.T("Pick a project and a program; it starts at once"),
-		words: "chat conversation session 对话 会话", run: func() { g.nmPane("conv") }})
-	if drafts {
-		base = append(base, nmRow{key: "blank", icon: "plus", label: nui.T("Blank Agent"), hint: nui.T("A draft you set up, then launch"),
-			words: "agent draft blank 空白 草稿", run: func() { g.addTyped(at, "", "") }})
-		for _, t := range templates {
-			key := t.key
-			base = append(base, nmRow{key: "tpl:" + key, icon: t.icon, label: nui.T(t.label), hint: nui.T(t.hint), group: nui.T("From template"),
-				words: "template team 模板 团队", run: func() { g.addTemplate(at, key) }})
-		}
-		base = append(base, g.customTemplateRows(at)...)
-	}
-	if at.kind != "node" {
-		base = append(base, nmRow{key: "folder", icon: "folder", label: nui.T("Open a folder…"), hint: nui.T("A folder on the Hub's machine"),
-			group: nui.T("New project"), words: "project folder open 项目 文件夹", run: func() { g.nmPane("folder") }})
-		if _, ok := g.p.App.Backend().Source().(client.WorkspaceAPI); ok {
-			base = append(base, nmRow{key: "empty", icon: "plus", label: nui.T("New empty folder…"), hint: nui.T("Optionally a git repository"),
-				group: nui.T("New project"), words: "project folder new empty git init 项目 新建", run: func() { g.nmPane("empty") }})
-			base = append(base, nmRow{key: "clone", icon: "arrow.down.circle", label: nui.T("Clone a git URL…"), hint: nui.T("A copy of a repository"),
-				group: nui.T("New project"), words: "project clone git url repository 项目 克隆", run: func() { g.nmPane("clone") }})
-		}
-	}
-	for _, r := range base {
-		if q == "" || strings.Contains(strings.ToLower(r.label+" "+r.group+" "+r.words), q) {
-			rows = append(rows, r)
-		}
-	}
-	return rows
 }
 
 func roleIcon(role string) string {
@@ -246,28 +174,6 @@ func installed(w *client.Workspace) []client.Program {
 		}
 	}
 	return out
-}
-
-// nmPane opens one of the menu's forms.
-func (g *gview) nmPane(pane string) {
-	nm := &g.s.nm
-	nm.pane, nm.err, nm.busy = pane, "", false
-	if pane == "conv" {
-		nm.proj = g.projectPath(g.projectAt(nm.at))
-		if nm.proj == "" {
-			for _, p := range g.w.Projects {
-				if p.Path != "" && !p.Gone && !p.Away {
-					nm.proj = p.Path
-					break
-				}
-			}
-		}
-		prog := ""
-		if a := g.findAgent(nm.at.parent); a != nil {
-			prog = a.Program
-		}
-		nm.prog = newmenu.DefaultMember(g.w, prog).Program
-	}
 }
 
 // projectAt is the project the menu makes things in: the region's, the
@@ -299,7 +205,9 @@ func (g *gview) projectAt(at newWhere) string {
 	return ""
 }
 
-// newMenuView draws the menu while it is open.
+// newMenuView draws the menu while it is open: the shared "＋ New" menu
+// (nui/newmenu), with the Graph's hooks: what is typed offers a draft
+// of it, the ready-made teams, and drafts made where the menu opened.
 func (g *gview) newMenuView() {
 	c, s := g.c, g.s
 	if pageStateOf(g.p.App).newAsk.on {
@@ -307,279 +215,64 @@ func (g *gview) newMenuView() {
 		g.openNewFromToolbar(pageStateOf(g.p.App).newAsk.r)
 	}
 	nm := &s.nm
-	if !nm.open || s.fp.IsOpen() {
-		return // while the folder picker is over it, the menu waits
-	}
-	s.menuLive = true
-	anchor := ui.Box(c.Key("nm-at")).Absolute().Left(nm.x).Top(nm.y).Size(1, 1).IgnoreInput(true)
-	open := true
-	ui.PopoverBase(c, anchor, &open, func(panel ui.Element) {
-		panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorTopStart)
-		nui.MenuGlass(c, panel.Width(320).Padding(8).Gap(4)).Label(nui.T("New"))
-		switch nm.pane {
-		case "conv":
-			g.convPane()
-		case "folder", "empty", "clone":
-			g.projectPane()
-		default:
-			g.listPane()
+	if !nm.m.IsOpen() {
+		if nm.was {
+			nm.was, nm.closed = false, g.now
 		}
-	})
-	if !open {
-		nm.open, nm.closed = false, g.now
-	}
-}
-
-// listPane is the search box and the rows.
-func (g *gview) listPane() {
-	c, k, s := g.c, g.k, g.s
-	nm := &s.nm
-	rows := g.nmRows()
-	if nm.hi >= len(rows) {
-		nm.hi = max(0, len(rows)-1)
-	}
-	box := ui.Row(c).Height(32).Padding(0, 8).Gap(6).Radius(nui.RBtn).Background(k.FieldBG).Border(1, k.FieldBorder).AlignItems(ui.Center)
-	box.Children(func() {
-		nui.Icon(c, "magnifyingglass", 14).TextColor(k.Text3)
-		ph := nui.T("Search, or type a program or a role")
-		was := nm.q
-		in := ui.TextInput(c.Key("nm-q"), &nm.q).Placeholder(ph).AutoFocus().Grow(1).MinWidth(0).Background(ui.Transparent).
-			Border(0, ui.Transparent).Padding(0).FontSize(nui.FSSm).Label(ph)
-		if nm.q != was {
-			nm.hi = 0
-		}
-		if in.Shortcut(0, ui.KeyDown) && len(rows) > 0 {
-			nm.hi = (nm.hi + 1) % len(rows)
-		}
-		if in.Shortcut(0, ui.KeyUp) && len(rows) > 0 {
-			nm.hi = (nm.hi + len(rows) - 1) % len(rows)
-		}
-		if in.Submitted() && len(rows) > 0 {
-			g.runRow(rows[nm.hi])
-		}
-	})
-	if len(rows) == 0 {
-		nui.Faint(c, nui.T("No matches")).Padding(8, 10)
 		return
 	}
-	group := ""
-	for i, r := range rows {
-		if r.group != group {
-			group = r.group
-			if group != "" {
-				ui.Text(c, group).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text3).Padding(8, 10, 2, 10)
-			}
-		}
-		b := ui.ButtonBase(c.Key("nm:"+r.key)).MinHeight(40).Padding(4, 10).Gap(10).Radius(nui.RBtn).Justify(ui.Start).AlignItems(ui.Center).Label(r.label)
-		if b.Hovered() {
-			nm.hi = i
-		}
-		if i == nm.hi {
-			b.Background(k.Hover)
-		}
-		b.Children(func() {
-			if r.logo != "" {
-				nui.Logo(c, r.logo, r.label, 16)
-			} else {
-				nui.Icon(c, r.icon, 16).TextColor(k.Text2)
-			}
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, r.label).FontSize(nui.FSSm).FontWeight(500).TextColor(k.Text).SingleLine()
-				if r.hint != "" {
-					ui.Text(c, r.hint).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
-				}
-			})
-			if i == nm.hi && len(rows) > 1 {
-				ui.Text(c, "↵").FontSize(nui.FSXs).TextColor(k.Text3).Shrink(0)
-			}
-		})
-		if b.Clicked() {
-			g.runRow(r)
-		}
-	}
-}
-
-// runRow does a row: a form opens in the menu, anything else closes it.
-func (g *gview) runRow(r nmRow) {
-	nm := &g.s.nm
-	r.run()
-	if nm.pane == "" {
-		nm.open, nm.closed = false, g.now
-	}
-}
-
-// paneHead is a form's title, with the way back to the list.
-func (g *gview) paneHead(title string) {
-	c, k := g.c, g.k
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(0, 0, 4, 0).Children(func() {
-		if nui.IconBtn(c, "chevron.left", nui.T("Back"), 12).Clicked() {
-			g.s.nm.pane, g.s.nm.err = "", ""
-		}
-		ui.Text(c, title).FontSize(nui.FS).FontWeight(600).TextColor(k.Text).SingleLine()
-	})
-}
-
-func (g *gview) paneErr() {
-	if e := g.s.nm.err; e != "" {
-		ui.Text(g.c, e).FontSize(nui.FSSm).TextColor(g.k.RedFG).Wrap()
-	}
-}
-
-// convPane: a new conversation, in a project with a program, at once.
-func (g *gview) convPane() {
-	c, w := g.c, g.w
-	nm := &g.s.nm
-	g.paneHead(nui.T("New conversation"))
-	var projs []nui.Option
-	for _, p := range w.Projects {
-		if p.Path != "" && !p.Gone && !p.Away {
-			projs = append(projs, nui.Option{Value: p.Path, Label: p.Name, Hint: p.Path})
-		}
-	}
-	var progs []nui.Option
-	for _, p := range installed(w) {
-		progs = append(progs, nui.Option{Value: p.ID, Label: p.Name})
-	}
-	ui.Column(c).Gap(6).Padding(0, 4).Children(func() {
-		nui.SectLabel(c, nui.T("Project"))
-		nui.Dropdown(c.Key("nm-proj"), &nm.proj, projs, nui.DropdownOpts{Field: true, Placeholder: nui.T("Choose a project")})
-		nui.SectLabel(c, nui.T("Agent program"))
-		nui.Dropdown(c.Key("nm-prog"), &nm.prog, progs, nui.DropdownOpts{Field: true})
-		g.paneErr()
-		ui.Row(c).Gap(8).MarginTop(4).Children(func() {
-			ui.Spacer(c)
-			b := nui.Btn(c, nui.T("Start"), "play", nui.BtnPrimary, nui.BtnMd).Disabled(nm.busy || nm.proj == "" || nm.prog == "")
-			if b.Clicked() {
-				g.startConversation(nm.proj, nm.prog)
-			}
-		})
-	})
-}
-
-// startConversation starts one agent in a project, idle for the person's
-// first message, and opens it.
-func (g *gview) startConversation(dir, prog string) {
-	nm, p := &g.s.nm, g.p
-	nm.busy, nm.err = true, ""
-	m := newmenu.DefaultMember(g.w, prog)
-	m.Role = client.RoleLead
-	var lead string
-	p.App.Do(func(ctx context.Context, src client.Source) error {
-		t, err := src.CreateTask(ctx, client.NewTask{ProjectPath: dir, Template: "solo", Members: []client.Member{m}})
-		if err == nil && t != nil {
-			lead = t.Lead
-		}
-		if err != nil {
-			p.App.Update(func() { nm.busy, nm.err = false, nui.ErrText(err) })
-		}
-		return err
-	}, func() {
-		nm.busy, nm.open, nm.closed = false, false, g.now
-		if lead != "" {
-			p.Go("/session/" + lead)
-		}
-	})
-}
-
-// projectPane: open a folder, make an empty one, or clone a repository;
-// the new project shows as a region with a draft lead in it, its editor
-// open.
-func (g *gview) projectPane() {
-	c, k := g.c, g.k
-	nm := &g.s.nm
-	title := map[string]string{"folder": nui.T("Open a folder…"), "empty": nui.T("New empty folder…"), "clone": nui.T("Clone a git URL…")}[nm.pane]
-	g.paneHead(strings.TrimSuffix(title, "…"))
-	ui.Column(c).Gap(6).Padding(0, 4).Children(func() {
-		if nm.pane == "clone" {
-			nui.SectLabel(c, nui.T("Repository URL"))
-			nui.TextBox(c.Key("nm-url"), &nm.url, "https://github.com/owner/repo.git").Font(nui.Mono).AutoFocus()
-			nui.SectLabel(c, nui.T("Into the folder"))
-			g.pathRow(func() { nui.TextBox(c.Key("nm-path"), &nm.path, cloneDest(nm.url)).Font(nui.Mono).Grow(1).MinWidth(0) })
-		} else {
-			nui.SectLabel(c, nui.T("Folder"))
-			g.pathRow(func() {
-				nui.TextBox(c.Key("nm-path"), &nm.path, "~/Projects/my-app").Font(nui.Mono).AutoFocus().Tooltip(nui.T("A folder on the Hub's machine")).Grow(1).MinWidth(0)
-			})
-		}
-		if nm.pane == "empty" {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, nui.T("Initialize a git repository")).FontSize(nui.FSSm).TextColor(k.Text).Grow(1)
-				nui.Toggle(c, &nm.git).Label(nui.T("Initialize a git repository"))
-			})
-		}
-		nui.Faint(c, nui.T("It shows as a project with a draft agent in it; launch it when it is set up."))
-		g.paneErr()
-		ui.Row(c).Gap(8).MarginTop(4).Children(func() {
-			ui.Spacer(c)
-			verb := map[string]string{"folder": nui.T("Add"), "empty": nui.T("Create"), "clone": nui.T("Clone")}[nm.pane]
-			ok := strings.TrimSpace(nm.path) != "" || nm.pane == "clone" && strings.TrimSpace(nm.url) != ""
-			if nui.Btn(c, verb, "", nui.BtnPrimary, nui.BtnMd).Disabled(nm.busy || !ok).Clicked() {
-				g.makeProject()
-			}
-		})
-	})
-}
-
-// pathRow is the project form's folder field with the folder picker
-// beside it (the Hub's machine: the project is made there). A folder
-// chosen comes back to the menu, which waited under the picker.
-func (g *gview) pathRow(field func()) {
-	c, s := g.c, g.s
-	nm := &s.nm
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-		field()
-		s.fp.Buttons(c, g.p, g.w, "", nm.path, func(dir string) {
-			nm.path, nm.open = dir, true
-		})
-	})
-}
-
-// cloneDest is the folder a clone goes to when none is given: the
-// repository's name under ~/Projects.
-func cloneDest(url string) string {
-	name := strings.TrimSuffix(path.Base(strings.TrimRight(strings.TrimSpace(url), "/")), ".git")
-	if name == "" || name == "." || name == "/" {
-		name = "repo"
-	}
-	return "~/Projects/" + name
-}
-
-// makeProject does the project form: the folder made or cloned when
-// asked, then a draft lead in it.
-func (g *gview) makeProject() {
-	nm, p := &g.s.nm, g.p
-	pane := nm.pane
-	dir := strings.TrimSpace(nm.path)
-	url := strings.TrimSpace(nm.url)
-	if pane == "clone" && dir == "" {
-		dir = cloneDest(url)
-	}
-	git := nm.git
+	nm.was = true
+	s.menuLive = true
 	at := nm.at
-	nm.busy, nm.err = true, ""
-	p.App.Do(func(ctx context.Context, src client.Source) error {
-		var err error
-		switch pane {
-		case "empty", "clone":
-			pf, ok := src.(client.WorkspaceAPI)
-			if !ok {
-				err = errUnsupported
-			} else if pane == "empty" {
-				dir, err = pf.MakeFolder(ctx, "", dir, git)
-			} else {
-				dir, err = pf.CloneRepo(ctx, "", url, dir)
+	h := newmenu.Hooks{Placeholder: nui.T("Search, or type a program or a role"), NoProjects: at.kind == "node",
+		Typed: func(q string) []newmenu.Row { return g.typedRows(at, q) }, Templates: func() []newmenu.Row { return g.templateRows(at) },
+		Put: func(ds []client.Draft, own bool) {
+			if own {
+				at.parent, at.project = "", ""
 			}
+			g.putDrafts(at, ds, "", own)
+		},
+		Project: g.projectPath(g.projectAt(at))}
+	if a := g.findAgent(at.parent); a != nil {
+		h.Program = a.Program
+	}
+	nm.m.SetHooks(h)
+	if nm.m.Picker(c, g.p, g.w) {
+		return // while the folder picker is over it, the menu waits
+	}
+	anchor := ui.Box(c.Key("nm-at")).Absolute().Left(nm.x).Top(nm.y).Size(1, 1).IgnoreInput(true)
+	nm.m.Popover(c, g.p, g.w, anchor)
+}
+
+// typedRows are the rows for what is typed: a program, a role.
+func (g *gview) typedRows(at newWhere, q string) []newmenu.Row {
+	var rows []newmenu.Row
+	for _, pr := range installed(g.w) {
+		if strings.Contains(strings.ToLower(pr.Name), q) || strings.Contains(strings.ToLower(pr.ID), q) {
+			id := pr.ID
+			rows = append(rows, newmenu.Row{Key: "prog:" + id, Logo: pr.Icon, Label: nui.T("Add a {0} agent", pr.Name), Hint: nui.T("A draft of it, its editor open"),
+				Run: func() { g.addTyped(at, id, "") }})
 		}
-		if err != nil {
-			p.App.Update(func() { nm.busy, nm.err = false, nui.ErrText(err) })
+	}
+	for _, r := range roleWords {
+		if strings.Contains(r.words, q) || strings.Contains(strings.ToLower(nui.T(r.label)), q) {
+			role := r.role
+			rows = append(rows, newmenu.Row{Key: "role:" + role, Icon: roleIcon(role), Label: nui.T(r.label), Hint: nui.T("A draft of it, its editor open"),
+				Run: func() { g.addTyped(at, "", role) }})
 		}
-		return err
-	}, func() {
-		nm.busy, nm.open, nm.closed = false, false, g.now
-		at.parent, at.project = "", ""
-		name := filepath.Base(dir)
-		g.putDrafts(at, []client.Draft{{Dir: dir, Name: name, MayDelegate: true}}, "", true)
-	})
+	}
+	return rows
+}
+
+// templateRows are the ready-made teams, under "From template".
+func (g *gview) templateRows(at newWhere) []newmenu.Row {
+	var rows []newmenu.Row
+	for _, t := range templates {
+		key := t.key
+		rows = append(rows, newmenu.Row{Key: "tpl:" + key, Icon: t.icon, Label: nui.T(t.label), Hint: nui.T(t.hint), Group: nui.T("From template"),
+			Words: "template team 模板 团队", Run: func() { g.addTemplate(at, key) }})
+	}
+	return rows
 }
 
 // ── Drafts from the menu ──

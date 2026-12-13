@@ -27,8 +27,10 @@ import (
 
 func init() { nui.NewMenuLayer = layer }
 
-// menu is the open menu's state, one per App.
-type menu struct {
+// Menu is a "＋ New" menu's state: the App's one (OpenNew, drawn by the
+// layer over the page), or one a page holds and draws at its own places
+// with its own Hooks (the board's Graph).
+type Menu struct {
 	open   bool
 	at     nui.NewAt
 	q      string
@@ -47,9 +49,74 @@ type menu struct {
 	x      more   // New conversation's More options (more.go)
 	rename string // a template's id while its name is edited in the list
 	name   string // and the name
+	hooks  Hooks
 }
 
-func menuOf(a *nui.App) *menu { return nui.StateOf[menu](a, "newmenu.menu", nil) }
+// Hooks are what a page's own menu adds to the shared one: the Graph's
+// rows for what is typed, its ready-made teams, and how its drafts are
+// made (placed where the menu opened, selected, undoable).
+type Hooks struct {
+	// Placeholder is the search box's ("" Search).
+	Placeholder string
+	// Typed are rows for the query, shown before the others, unfiltered.
+	Typed func(q string) []Row
+	// Templates are rows after Blank Agent, before the saved templates.
+	Templates func() []Row
+	// Put makes drafts instead of the menu (own: at the project made,
+	// not where the menu opened).
+	Put func(ds []client.Draft, own bool)
+	// NoProjects leaves out New project (a menu opened on an agent).
+	NoProjects bool
+	// Project and Program are New conversation's defaults (a folder, a
+	// program id; "" the menu's own).
+	Project, Program string
+}
+
+// Row is a row a page adds to the list.
+type Row struct {
+	Key, Icon, Logo, Label, Hint, Group, Words string
+	Run                                        func()
+}
+
+// Open opens a page's own menu at its list; SetHooks then gives it the
+// page's hooks every frame it is drawn.
+func (s *Menu) Open() { *s = Menu{open: true, fp: s.fp} }
+
+// IsOpen tells whether the menu is open.
+func (s *Menu) IsOpen() bool { return s.open }
+
+// Close closes it, unless a start is under way.
+func (s *Menu) Close() {
+	if !s.busy {
+		s.close()
+	}
+}
+
+// SetHooks gives the menu the page's hooks for this frame.
+func (s *Menu) SetHooks(h Hooks) { s.hooks = h }
+
+// Picker draws the folder picker New project opened, and says whether it
+// is open (the menu waits under it).
+func (s *Menu) Picker(c *ui.Context, p *nui.Page, w *client.Workspace) bool {
+	s.fp.Dialog(c, p, w)
+	return s.fp.IsOpen()
+}
+
+// Body draws the menu's list or form, in the panel the page gives it.
+func (s *Menu) Body(c *ui.Context, p *nui.Page, w *client.Workspace) {
+	switch s.pane {
+	case "conv":
+		s.convPane(c, p, w)
+	case "under":
+		s.underPane(c, p, w)
+	case "folder", "empty", "clone":
+		s.projectPane(c, p, w)
+	default:
+		s.listPane(c, p, w)
+	}
+}
+
+func menuOf(a *nui.App) *Menu { return nui.StateOf[Menu](a, "newmenu.menu", nil) }
 
 // IsOpen tells whether the menu is open (tests, and pages that hold their
 // own shortcuts while it is).
@@ -72,18 +139,7 @@ func layer(c *ui.Context, p *nui.Page) {
 	if s.fp.IsOpen() {
 		return // the menu waits under the folder picker
 	}
-	body := func() {
-		switch s.pane {
-		case "conv":
-			s.convPane(c, p, w)
-		case "under":
-			s.underPane(c, p, w)
-		case "folder", "empty", "clone":
-			s.projectPane(c, p, w)
-		default:
-			s.listPane(c, p, w)
-		}
-	}
+	body := func() { s.Body(c, p, w) }
 	if p.Phone {
 		nui.Modal(c.Key("newmenu"), &s.open, nui.T("New"), 420, func() {
 			ui.Column(c).Gap(4).Padding(0, 12, 12, 12).Children(body)
@@ -97,25 +153,34 @@ func layer(c *ui.Context, p *nui.Page) {
 	}
 	x = max(8, min(x, ww-328))
 	anchor := ui.Box(c.Key("newmenu-at")).Absolute().Left(x).Top(y).Size(1, 1).IgnoreInput(true)
+	s.Popover(c, p, w, anchor)
+}
+
+// Popover draws the menu in its glass panel from anchor's top left (a
+// 1×1 box where it opens); a press outside closes it, unless a start is
+// under way. It reports whether the menu is still open.
+func (s *Menu) Popover(c *ui.Context, p *nui.Page, w *client.Workspace, anchor ui.Element) bool {
 	open := true
 	_, wh := c.Size()
+	y := anchor.Bounds().Y
 	ui.PopoverBase(c, anchor, &open, func(panel ui.Element) {
 		panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorTopStart)
 		nui.MenuGlass(c, panel.Width(320).Padding(8).MaxHeight(max(wh-y-12, 240))).Label(nui.T("New"))
 		// More options make New conversation taller than some windows.
 		nui.Scroll(c.Key("newmenu-scroll")).Shrink(1).MinHeight(0).Children(func() {
-			ui.Column(c).Gap(4).Children(body)
+			ui.Column(c).Gap(4).Children(func() { s.Body(c, p, w) })
 		})
 	})
 	if !open && !s.busy {
 		s.open = false
 	}
+	return s.open
 }
 
 // reset opens the menu for at: its form for an agent to work under, else
 // the list; a prompt given opens New conversation with it.
-func (s *menu) reset(p *nui.Page, at nui.NewAt) {
-	*s = menu{open: true, at: at, fp: s.fp}
+func (s *Menu) reset(p *nui.Page, at nui.NewAt) {
+	*s = Menu{open: true, at: at, fp: s.fp}
 	w := p.Workspace()
 	if w == nil {
 		return
@@ -134,7 +199,7 @@ func (s *menu) reset(p *nui.Page, at nui.NewAt) {
 	s.prompt = at.Prompt
 }
 
-func (s *menu) canUnder(p *nui.Page, w *client.Workspace) bool {
+func (s *Menu) canUnder(p *nui.Page, w *client.Workspace) bool {
 	if _, ok := p.App.Backend().Source().(client.TeamAPI); !ok {
 		return false
 	}
@@ -142,7 +207,7 @@ func (s *menu) canUnder(p *nui.Page, w *client.Workspace) bool {
 	return ok
 }
 
-func (s *menu) canDraft(p *nui.Page) bool {
+func (s *Menu) canDraft(p *nui.Page) bool {
 	if p.Phone {
 		return false
 	}
@@ -151,15 +216,18 @@ func (s *menu) canDraft(p *nui.Page) bool {
 }
 
 // setPane opens one of the menu's forms.
-func (s *menu) setPane(w *client.Workspace, pane string) {
+func (s *Menu) setPane(w *client.Workspace, pane string) {
 	s.pane, s.err, s.busy = pane, "", false
 	switch pane {
 	case "conv":
-		s.proj = projectPath(w, s.at.Project)
+		s.proj = s.hooks.Project
+		if s.proj == "" {
+			s.proj = projectPath(w, s.at.Project)
+		}
 		if s.proj == "" {
 			s.proj = DefaultProject(w)
 		}
-		s.prog = DefaultMember(w, "").Program
+		s.prog = DefaultMember(w, s.hooks.Program).Program
 	case "under":
 		prog := ""
 		if a, ok := ParentOf(w, s.at.Parent); ok {
@@ -169,16 +237,24 @@ func (s *menu) setPane(w *client.Workspace, pane string) {
 	}
 }
 
-func (s *menu) close() { s.open, s.busy = false, false }
+func (s *Menu) close() { s.open, s.busy = false, false }
 
 // row is one row of the list.
 type row struct {
-	key, icon, label, hint string
-	group, words           string
-	run                    func()
+	key, icon, logo, label, hint string
+	group, words                 string
+	run                          func()
 }
 
-func (s *menu) rows(p *nui.Page, w *client.Workspace) []row {
+func rowsOf(rs []Row) []row {
+	var out []row
+	for _, r := range rs {
+		out = append(out, row{key: r.Key, icon: r.Icon, logo: r.Logo, label: r.Label, hint: r.Hint, group: r.Group, words: r.Words, run: r.Run})
+	}
+	return out
+}
+
+func (s *Menu) rows(p *nui.Page, w *client.Workspace) []row {
 	var rows []row
 	if s.at.Parent != "" && s.canUnder(p, w) {
 		name := s.at.Parent
@@ -193,16 +269,19 @@ func (s *menu) rows(p *nui.Page, w *client.Workspace) []row {
 	if s.canDraft(p) {
 		rows = append(rows, row{key: "blank", icon: "plus", label: nui.T("Blank Agent"), hint: nui.T("A draft you set up, then launch"),
 			words: "agent draft blank 空白 草稿", run: func() { s.putDrafts(p, w, []client.Draft{{}}) }})
+		if s.hooks.Templates != nil {
+			rows = append(rows, rowsOf(s.hooks.Templates())...)
+		}
 		for _, t := range Templates(p.App) {
 			if !t.Team || len(t.Agents) == 0 {
 				continue
 			}
 			tt := t
-			rows = append(rows, row{key: "ctpl:" + t.ID, icon: "stars_2", label: t.Name, group: nui.T("From template"),
+			rows = append(rows, row{key: "ctpl:" + t.ID, icon: "stars_2", label: t.Name, hint: TemplateHint(w, t), group: nui.T("From template"),
 				words: "template team saved 模板 团队 " + t.Name, run: func() { s.putDrafts(p, w, TemplateDrafts(w, tt)) }})
 		}
 	}
-	if s.at.Parent == "" && s.canDraft(p) {
+	if s.at.Parent == "" && !s.hooks.NoProjects && s.canDraft(p) {
 		rows = append(rows, row{key: "folder", icon: "folder", label: nui.T("Open a folder…"), hint: nui.T("A folder on the Hub's machine"),
 			group: nui.T("New project"), words: "project folder open 项目 文件夹", run: func() { s.setPane(w, "folder") }})
 		if _, ok := p.App.Backend().Source().(client.WorkspaceAPI); ok {
@@ -217,6 +296,9 @@ func (s *menu) rows(p *nui.Page, w *client.Workspace) []row {
 		return rows
 	}
 	var out []row
+	if s.hooks.Typed != nil && s.canDraft(p) {
+		out = rowsOf(s.hooks.Typed(q))
+	}
 	for _, r := range rows {
 		if strings.Contains(strings.ToLower(r.label+" "+r.group+" "+r.words), q) {
 			out = append(out, r)
@@ -226,7 +308,7 @@ func (s *menu) rows(p *nui.Page, w *client.Workspace) []row {
 }
 
 // listPane is the search box and the rows.
-func (s *menu) listPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
+func (s *Menu) listPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	k := nui.Tok(c)
 	rows := s.rows(p, w)
 	if s.hi >= len(rows) {
@@ -241,6 +323,9 @@ func (s *menu) listPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	ui.Row(c).Height(32).Padding(0, 8).Gap(6).Radius(nui.RBtn).Background(k.FieldBG).Border(1, k.FieldBorder).AlignItems(ui.Center).Children(func() {
 		nui.Icon(c, "magnifyingglass", 14).TextColor(k.Text3)
 		ph := nui.T("Search")
+		if s.hooks.Placeholder != "" {
+			ph = s.hooks.Placeholder
+		}
 		was := s.q
 		in := ui.TextInput(c.Key("newmenu-q"), &s.q).Placeholder(ph).AutoFocus().Grow(1).MinWidth(0).Background(ui.Transparent).
 			Border(0, ui.Transparent).Padding(0).FontSize(nui.FSSm).Label(ph)
@@ -283,7 +368,11 @@ func (s *menu) listPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 				b.Background(k.Hover)
 			}
 			b.Children(func() {
-				nui.Icon(c, r.icon, 16).TextColor(k.Text2)
+				if r.logo != "" {
+					nui.Logo(c, r.logo, r.label, 16)
+				} else {
+					nui.Icon(c, r.icon, 16).TextColor(k.Text2)
+				}
 				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 					ui.Text(c, r.label).FontSize(nui.FSSm).FontWeight(500).TextColor(k.Text).SingleLine()
 					if r.hint != "" {
@@ -302,7 +391,7 @@ func (s *menu) listPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 }
 
 // templateMenu is a saved template's ⋯ in the list: rename it, delete it.
-func (s *menu) templateMenu(c *ui.Context, p *nui.Page, id, name string) {
+func (s *Menu) templateMenu(c *ui.Context, p *nui.Page, id, name string) {
 	nui.IconBtn(c.Key("newmenu-tplmore:"+id), "more", nui.T("More")+": "+name, 14).Shrink(0).PopoverMenuButton(func(m *ui.Menu) {
 		if nui.MenuLine(m.Item(nui.T("Rename…")).ID("rename"), "rename", nui.T("Rename…"), "").Chosen() {
 			s.rename, s.name = id, name
@@ -318,7 +407,7 @@ func (s *menu) templateMenu(c *ui.Context, p *nui.Page, id, name string) {
 }
 
 // renameRow is the field that renames the template being renamed.
-func (s *menu) renameRow(c *ui.Context, p *nui.Page) {
+func (s *Menu) renameRow(c *ui.Context, p *nui.Page) {
 	save := func() {
 		if RenameTemplate(p.App, s.rename, s.name) {
 			s.rename = ""
@@ -338,7 +427,7 @@ func (s *menu) renameRow(c *ui.Context, p *nui.Page) {
 	})
 }
 
-func (s *menu) head(c *ui.Context, title string) {
+func (s *Menu) head(c *ui.Context, title string) {
 	k := nui.Tok(c)
 	ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(0, 0, 4, 0).Children(func() {
 		if nui.IconBtn(c, "chevron.left", nui.T("Back"), 12).Clicked() {
@@ -348,14 +437,14 @@ func (s *menu) head(c *ui.Context, title string) {
 	})
 }
 
-func (s *menu) errLine(c *ui.Context) {
+func (s *Menu) errLine(c *ui.Context) {
 	if s.err != "" {
 		ui.Text(c, s.err).FontSize(nui.FSSm).TextColor(nui.Tok(c).RedFG).Wrap()
 	}
 }
 
 // convPane: a new conversation, in a project with a program, at once.
-func (s *menu) convPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
+func (s *Menu) convPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	s.head(c, nui.T("New conversation"))
 	var projs []nui.Option
 	for _, pr := range Projects(w) {
@@ -391,7 +480,7 @@ func (s *menu) convPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 }
 
 // underPane: a teammate under the agent the menu was opened for.
-func (s *menu) underPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
+func (s *Menu) underPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	s.head(c, nui.T("Add an agent"))
 	name := s.at.Parent
 	if a, ok := ParentOf(w, s.at.Parent); ok {
@@ -419,7 +508,7 @@ func (s *menu) underPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 }
 
 // done ends a start: the conversation opens; an error stays in the form.
-func (s *menu) done(p *nui.Page, id string, err error) {
+func (s *Menu) done(p *nui.Page, id string, err error) {
 	s.busy = false
 	if err != nil {
 		s.err = nui.ErrText(err)
@@ -436,7 +525,7 @@ func (s *menu) done(p *nui.Page, id string, err error) {
 
 // projectPane: open a folder, make an empty one, or clone a repository;
 // the new project shows on the board with a draft lead in it.
-func (s *menu) projectPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
+func (s *Menu) projectPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	k := nui.Tok(c)
 	title := map[string]string{"folder": nui.T("Open a folder…"), "empty": nui.T("New empty folder…"), "clone": nui.T("Clone a git URL…")}[s.pane]
 	s.head(c, strings.TrimSuffix(title, "…"))
@@ -489,7 +578,7 @@ func cloneDest(url string) string {
 	return "~/Projects/" + name
 }
 
-func (s *menu) makeProject(p *nui.Page, w *client.Workspace) {
+func (s *Menu) makeProject(p *nui.Page, w *client.Workspace) {
 	pane, dir, url, git := s.pane, strings.TrimSpace(s.path), strings.TrimSpace(s.url), s.git
 	if pane == "clone" && dir == "" {
 		dir = cloneDest(url)
@@ -524,8 +613,16 @@ func (s *menu) makeProject(p *nui.Page, w *client.Workspace) {
 // putDrafts makes drafts where the menu was opened (under its agent, else
 // in its project, else the default one), the first the lead of the rest,
 // and shows them on the board.
-func (s *menu) putDrafts(p *nui.Page, w *client.Workspace, ds []client.Draft) {
+func (s *Menu) putDrafts(p *nui.Page, w *client.Workspace, ds []client.Draft) {
 	if len(ds) == 0 {
+		return
+	}
+	if s.hooks.Put != nil {
+		// The page makes them where its menu opened; a project just made
+		// has its own folder.
+		own := ds[0].Dir != ""
+		s.hooks.Put(ds, own)
+		s.close()
 		return
 	}
 	first := ds[0]

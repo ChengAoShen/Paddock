@@ -48,7 +48,7 @@ func TestGraphSaveTemplateAndNew(t *testing.T) {
 	// "＋ New" lists it under "From template"; chosen, it makes its drafts.
 	pageStateOf(a).newAsk.on = true
 	frames(tt, 3, 16*time.Millisecond)
-	if !s0.nm.open || !tt.HasText("From template") {
+	if !s0.nm.m.IsOpen() || !tt.HasText("From template") {
 		t.Fatalf("no menu: %q", tt.Texts())
 	}
 	if err := tt.Click("Retry crew"); err != nil {

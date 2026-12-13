@@ -330,7 +330,7 @@ func (l launch) Start(a *nui.App, then func(id string, err error)) {
 }
 
 // moreOptions draws the folded options under New conversation's prompt.
-func (s *menu) moreOptions(c *ui.Context, p *nui.Page, w *client.Workspace) {
+func (s *Menu) moreOptions(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	k := nui.Tok(c)
 	x := &s.x
 	icon := "chevron.right"
