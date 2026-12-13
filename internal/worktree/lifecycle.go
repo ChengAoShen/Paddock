@@ -235,9 +235,10 @@ func HeadTime(dir string) time.Time {
 }
 
 // BranchUnmerged counts the commits of branch on none of bases (those
-// that do not exist are skipped); ok is false when there is no such branch
-// or nothing to compare it with.
-func BranchUnmerged(repo, branch string, bases []string) (n int, ok bool) {
+// that do not exist are skipped) and under none of the checkpoints of the
+// sessions in checkpointsOf (as Inspect); ok is false when there is no
+// such branch or nothing to compare it with.
+func BranchUnmerged(repo, branch string, bases, checkpointsOf []string) (n int, ok bool) {
 	if branch == "" || strings.HasPrefix(branch, "-") {
 		return 0, false
 	}
@@ -255,6 +256,11 @@ func BranchUnmerged(repo, branch string, bases []string) (n int, ok bool) {
 	}
 	if len(not) == 0 {
 		return 0, false
+	}
+	for _, s := range checkpointsOf {
+		if checkSession(s) == nil {
+			not = append(not, "--glob="+RefPrefix+s+"/*")
+		}
 	}
 	out, err := git(repo, nil, append([]string{"rev-list", "--count", "refs/heads/" + branch, "--not"}, not...)...)
 	if err != nil {

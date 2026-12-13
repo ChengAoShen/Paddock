@@ -56,10 +56,12 @@ type ReclaimSettings struct {
 	// when it reports done (automerge.go); nil (not set) is on. A team's
 	// own setting wins.
 	AutoMerge *bool `json:"auto_merge,omitempty"`
-	// AutoClean: a member's clean, merged worktree whose session has
-	// slept for CleanAfter is removed by the daily sweep (housekeep.go);
-	// nil is on.
+	// AutoClean: the worktree auto-clean rules run (housekeep.go,
+	// wtlife.go); nil is on. Off, no rule runs.
 	AutoClean *bool `json:"auto_clean,omitempty"`
+	// Rules are the auto-clean rules (wtlife.go); one not set is its
+	// default (only RuleMemberMerged on).
+	Rules *WorktreeRules `json:"rules,omitempty"`
 }
 
 func (s ReclaimSettings) autoMerge() bool { return s.AutoMerge == nil || *s.AutoMerge }
@@ -103,6 +105,7 @@ func (h *Hub) SetReclaimSettings(s ReclaimSettings) (ReclaimSettings, error) {
 	if s.AutoClean == nil {
 		s.AutoClean = old.AutoClean
 	}
+	s.Rules = old.Rules.over(s.Rules)
 	if s.IdleMinutes != nil && (*s.IdleMinutes < 0 || *s.IdleMinutes > 7*24*60) {
 		return s, badRequest(errors.New("idle_minutes: 0 (never) to 10080 (a week)"))
 	}
@@ -684,6 +687,7 @@ func (h *Hub) reclaimRoutes(mux *http.ServeMux) {
 		s.MaxIdleAlive = &cap
 		am, ac := s.autoMerge(), s.autoClean()
 		s.AutoMerge, s.AutoClean = &am, &ac
+		s.Rules = s.Rules.resolved()
 		reply(w, s, nil)
 	})
 	mux.HandleFunc("PUT /v1/reclaim", func(w http.ResponseWriter, r *http.Request) {
@@ -692,6 +696,10 @@ func (h *Hub) reclaimRoutes(mux *http.ServeMux) {
 			return
 		}
 		v, err := h.SetReclaimSettings(s)
+		if err == nil {
+			ac := v.autoClean()
+			v.AutoClean, v.Rules = &ac, v.Rules.resolved()
+		}
 		reply(w, v, err)
 	})
 	mux.HandleFunc("POST /v1/teams/{id}/worktrees/clean", func(w http.ResponseWriter, r *http.Request) {

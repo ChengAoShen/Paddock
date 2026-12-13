@@ -112,16 +112,16 @@ func TestBranchUnmerged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, ok := BranchUnmerged(repo, w.Branch, []string{"main"}); !ok || n != 0 {
+	if n, ok := BranchUnmerged(repo, w.Branch, []string{"main"}, nil); !ok || n != 0 {
 		t.Fatalf("fresh %d %v", n, ok)
 	}
 	write(t, filepath.Join(w.Path, "b.txt"), "b\n")
 	run(t, w.Path, "add", "b.txt")
 	run(t, w.Path, "commit", "-q", "-m", "b")
-	if n, ok := BranchUnmerged(repo, w.Branch, []string{"main", "nope"}); !ok || n != 1 {
+	if n, ok := BranchUnmerged(repo, w.Branch, []string{"main", "nope"}, nil); !ok || n != 1 {
 		t.Fatalf("one commit %d %v", n, ok)
 	}
-	if _, ok := BranchUnmerged(repo, w.Branch, []string{"nope"}); ok {
+	if _, ok := BranchUnmerged(repo, w.Branch, []string{"nope"}, nil); ok {
 		t.Error("compared with nothing")
 	}
 	if HeadTime(w.Path).IsZero() {
