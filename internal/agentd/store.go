@@ -291,17 +291,26 @@ func (s *Store) readIndex() ([]Meta, error) {
 func (s *Store) writeIndexLocked(list []Meta) error {
 	p := filepath.Join(s.root, "index.json")
 	b, _ := json.MarshalIndent(list, "", "  ")
-	if err := writeAtomic(p, b); err != nil {
+	st, err := writeAtomicStat(p, b)
+	indexWritten()
+	if err != nil {
 		s.index, s.indexStat = nil, nil
 		return err
 	}
-	if st, err := os.Stat(p); err == nil {
+	// st is the written file's own (taken before the rename), not the
+	// path's after it: another process replacing the index in between
+	// must not leave this list cached under its file.
+	if st != nil {
 		s.index, s.indexStat = slices.Clone(list), st
 	} else {
 		s.index, s.indexStat = nil, nil
 	}
 	return nil
 }
+
+// indexWritten runs after the Store writes index.json (tests: another
+// process writing it at that moment).
+var indexWritten = func() {}
 
 func sameIndexFile(a, b os.FileInfo) bool {
 	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
@@ -525,20 +534,32 @@ func (l *eventLog) Close() error {
 }
 
 func writeAtomic(path string, b []byte) error {
+	_, err := writeAtomicStat(path, b)
+	return err
+}
+
+// writeAtomicStat is writeAtomic that also returns the written file's
+// stat, taken before the rename (nil when it could not be taken).
+func writeAtomicStat(path string, b []byte) (os.FileInfo, error) {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if _, err := tmp.Write(b); err != nil {
 		tmp.Close()
 		os.Remove(tmp.Name())
-		return err
+		return nil, err
 	}
+	st, _ := tmp.Stat()
 	if err := tmp.Close(); err != nil {
 		os.Remove(tmp.Name())
-		return err
+		return nil, err
 	}
-	return os.Rename(tmp.Name(), path)
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		os.Remove(tmp.Name())
+		return nil, err
+	}
+	return st, nil
 }
 
 func validID(id string) bool {
