@@ -38,11 +38,12 @@ type MemberSpec struct {
 
 // Settings are a team's defaults, kept with the team.
 type Settings struct {
-	Gateway     bool         `json:"gateway,omitempty"` // older teams; the gateway is the default
-	Direct      bool         `json:"direct,omitempty"`  // agents bypass Paddock's gateway
-	AutoApprove bool         `json:"auto_approve,omitempty"`
-	Mode        string       `json:"mode,omitempty"`
-	Roster      []MemberSpec `json:"roster,omitempty"` // suggested workers for delegate
+	DelegatedApprovalTimeoutSeconds int          `json:"delegated_approval_timeout_seconds,omitempty"`
+	Gateway                         bool         `json:"gateway,omitempty"` // older teams; the gateway is the default
+	Direct                          bool         `json:"direct,omitempty"`  // agents bypass Paddock's gateway
+	AutoApprove                     bool         `json:"auto_approve,omitempty"`
+	Mode                            string       `json:"mode,omitempty"`
+	Roster                          []MemberSpec `json:"roster,omitempty"` // suggested workers for delegate
 	// Pool and Only are the way the team's first session reached its
 	// models when the team was made around it (the quota pool, or its
 	// vendor's own accounts): its teammates reach theirs the same way.

@@ -13,17 +13,19 @@ import (
 
 func TestApprovalDelegateRouting(t *testing.T) {
 	e := newEnv(t)
-	if _, err := e.h.db.CreateTeam(store.Team{ID: "routing", Settings: []byte(`{"mode":"edit"}`)}); err != nil {
+	var team TeamStatus
+	e.post(t, "/v1/teams", CreateTeamRequest{Title: "Routing", Dir: t.TempDir(), Template: TemplateSingle,
+		Lead: MemberSpec{Agent: "fake", Mode: "edit"}}, &team)
+	lead, err := e.h.db.Session(team.Lead)
+	if err != nil {
 		t.Fatal(err)
 	}
-	for _, x := range []store.Session{
-		{ID: "lead", Team: "routing", Kind: store.KindAgent},
-		{ID: "nested", Team: "routing", Kind: store.KindAgent, DelegatedBy: "lead"},
-		{ID: "member", Team: "routing", Kind: store.KindAgent, DelegatedBy: "nested"},
-	} {
-		if err := e.h.db.PutSession(x); err != nil {
-			t.Fatal(err)
-		}
+	nested, _, err := e.h.spawnWorker(context.Background(), lead, team.ID, MemberSpec{Agent: "fake"}, workerName{By: lead.ID, Name: "Nested"}, "worker", "", "delegate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.h.db.PutSession(store.Session{ID: "member", Team: team.ID, Kind: store.KindAgent, DelegatedBy: nested.ID}); err != nil {
+		t.Fatal(err)
 	}
 	now := time.Now()
 	for _, tc := range []struct {
@@ -31,10 +33,10 @@ func TestApprovalDelegateRouting(t *testing.T) {
 		approval agentd.Approval
 		want     string
 	}{
-		{"routine", agentd.Approval{Type: agentd.ApprovalPermission, Created: now}, "nested"},
+		{"routine", agentd.Approval{Type: agentd.ApprovalPermission, Created: now}, nested.ID},
 		{"timeout", agentd.Approval{Type: agentd.ApprovalPermission, Created: now.Add(-delegatedApprovalWait)}, ""},
 		{"danger", agentd.Approval{Type: agentd.ApprovalPermission, Created: now, Danger: []agentd.GuardHit{{}}}, ""},
-		{"inside ceiling", agentd.Approval{Type: agentd.ApprovalMode, Created: now, Mode: &agentd.ModeRequest{Mode: "edit"}}, "nested"},
+		{"inside ceiling", agentd.Approval{Type: agentd.ApprovalMode, Created: now, Mode: &agentd.ModeRequest{Mode: "edit"}}, nested.ID},
 		{"above ceiling", agentd.Approval{Type: agentd.ApprovalMode, Created: now, Mode: &agentd.ModeRequest{Mode: "bypass"}}, ""},
 		{"question", agentd.Approval{Type: agentd.ApprovalQuestion, Created: now}, ""},
 	} {
@@ -44,6 +46,29 @@ func TestApprovalDelegateRouting(t *testing.T) {
 				t.Fatalf("recipient = %q, want %q", got, tc.want)
 			}
 		})
+	}
+	if _, err := e.m.SetMode(context.Background(), nested.ID, agentd.ModeSetRequest{Mode: "ask"}); err != nil {
+		t.Fatal(err)
+	}
+	higherMode := agentd.Approval{Session: "member", Type: agentd.ApprovalMode, Created: now, Mode: &agentd.ModeRequest{Mode: "edit"}}
+	if got := e.h.ApprovalDelegate(higherMode); got != "" {
+		t.Fatalf("mode above delegator's current mode routed to %q", got)
+	}
+	if _, err := e.m.SetMode(context.Background(), nested.ID, agentd.ModeSetRequest{Mode: "edit"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.h.db.UpdateSession("member", func(row *store.Session) { row.Role = "researcher" }); err != nil {
+		t.Fatal(err)
+	}
+	mode := agentd.Approval{Session: "member", Type: agentd.ApprovalMode, Created: now, Mode: &agentd.ModeRequest{Mode: "edit"}}
+	if got := e.h.ApprovalDelegate(mode); got != "" {
+		t.Fatalf("read-only role routed to %q", got)
+	}
+	if err := e.m.Stop(context.Background(), nested.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.h.ApprovalDelegate(agentd.Approval{Session: "member", Type: agentd.ApprovalPermission, Created: now}); got != "" {
+		t.Fatalf("stopped delegator received approval: %q", got)
 	}
 }
 
