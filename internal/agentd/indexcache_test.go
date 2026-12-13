@@ -105,3 +105,54 @@ func BenchmarkStoreIndex(b *testing.B) {
 		}
 	}
 }
+
+// Another process may replace index.json right after the Store wrote it:
+// the Store must not keep its own list cached as that file's contents.
+func TestIndexCacheSeesReplaceRightAfterWrite(t *testing.T) {
+	st, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := st.Save(Meta{ID: "a", Status: StatusStopped, Created: now}); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(st.root, "index.json")
+	other, _ := json.Marshal([]Meta{{ID: "other", Status: StatusIdle, Created: now}})
+	indexWritten = func() {
+		if err := writeAtomic(p, other); err != nil {
+			t.Error(err)
+		}
+	}
+	defer func() { indexWritten = func() {} }()
+	if err := st.Save(Meta{ID: "b", Status: StatusStopped, Created: now.Add(time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	indexWritten = func() {}
+	list, err := st.Index()
+	if err != nil || len(list) != 1 || list[0].ID != "other" {
+		t.Fatalf("index replaced after the Store's write not picked up: %+v, %v", list, err)
+	}
+}
+
+// The Store's own write is cached: an unchanged index is not read after it.
+func TestIndexCachedAfterOwnWrite(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads unreadable files")
+	}
+	st, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Save(Meta{ID: "a", Status: StatusStopped, Created: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(st.root, "index.json")
+	if err := os.Chmod(p, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(p, 0o600)
+	if list, err := st.Index(); err != nil || len(list) != 1 {
+		t.Fatalf("index re-read after the Store's own write: %d, %v", len(list), err)
+	}
+}
