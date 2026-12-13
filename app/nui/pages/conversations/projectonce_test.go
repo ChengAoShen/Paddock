@@ -14,15 +14,15 @@ import (
 // A team whose title is its project's name ("Paddock", as one started
 // without a title is called):
 // each of its rows names the project once, in the title, not again after
-// the status, on a phone and on a desktop, wide and narrow, in English and
-// Chinese. A worker's "Under Paddock" names its lead, not the project, and
+// the status, on a desktop, wide and narrow, in English and Chinese (a
+// phone shows the tree, project → task → member: TestPhoneConversationsTree). A worker's "Under Paddock" names its lead, not the project, and
 // is not counted. NUI_SHOTS=dir saves each.
 func TestProjectNamedOnce(t *testing.T) {
 	for _, lang := range []string{"en", "zh"} {
 		for _, v := range []struct {
 			phone bool
 			w     int
-		}{{true, 390}, {true, 320}, {false, 1440}, {false, 600}, {false, 480}} {
+		}{{false, 1440}, {false, 600}, {false, 480}} {
 			kind := "desktop"
 			if v.phone {
 				kind = "phone"

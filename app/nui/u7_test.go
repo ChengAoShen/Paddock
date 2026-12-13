@@ -42,3 +42,54 @@ func TestPhoneMeHoldsTheRest(t *testing.T) {
 		t.Errorf("Quotas under Me has no way back: %q", tt.Texts())
 	}
 }
+
+// The phone's Board is a tab like the others (SPEC §3): the large title
+// "Board", Filters and New beside it, the four views across the width;
+// the sample workspace is in the filter sheet, not beside the title.
+func TestPhoneBoardHead(t *testing.T) {
+	a, tt := u7Phone(t, "/board")
+	for _, s := range []string{"Board", "Needs you 8", "Graph", "Timeline", "Columns"} {
+		if !tt.HasText(nui.T(s)) && !tt.HasText(s) {
+			t.Errorf("no %q on the phone board: %q", s, tt.Texts())
+		}
+	}
+	if tt.HasText(nui.T("Team board")) {
+		t.Error("the phone board still says Team board")
+	}
+	// The last segment's label sits in the right quarter: the switch spans
+	// the width, its segments sharing it.
+	if r, ok := tt.Find(nui.T("Columns")); !ok || r.X < 390*3/4-20 {
+		t.Errorf("the view switch does not span the width: Columns at %+v", r)
+	}
+	if err := tt.Click(nui.T("Filters")); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		tt.Frame()
+	}
+	if !tt.HasText(nui.T("Leave the sample")) || !tt.HasText(nui.T("All projects")) {
+		t.Errorf("the filter sheet lacks projects or the sample: %q", tt.Texts())
+	}
+	_ = a
+}
+
+// The phone's Conversations are grouped as the computer's sidebar is
+// (SPEC §9): project → task → member, the Secretary Bot pinned above.
+func TestPhoneConversationsTree(t *testing.T) {
+	a, _ := u7Phone(t, "/sessions")
+	tt := ui.NewTester(a.PhoneView("/sessions"), 390, 1800)
+	for range 4 {
+		tt.Frame()
+	}
+	for _, s := range []string{"Secretary Bot", "Paddock", "Research", "Passkey sign-in for the web app", "Backend"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in the phone's Conversations: %q", s, tt.Texts())
+		}
+	}
+	proj, _ := tt.Find("Research")
+	task, _ := tt.Find("Make the quota tests pass")
+	member, ok := tt.Find("Round 2")
+	if !ok || !(proj.Y < task.Y && task.Y < member.Y) {
+		t.Errorf("not project → task → member: %v %v %v", proj, task, member)
+	}
+}

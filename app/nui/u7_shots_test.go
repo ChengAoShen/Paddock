@@ -21,6 +21,9 @@ func TestU7PhoneShots(t *testing.T) {
 	if dir == "" {
 		t.Skip("NUI_SHOTS not set")
 	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	only := os.Getenv("NUI_SHOTS_ONLY")
 	type pshot struct {
 		name, path string
@@ -32,7 +35,10 @@ func TestU7PhoneShots(t *testing.T) {
 		{name: "phone-home-off", path: "/home", secOff: true},
 		{name: "phone-home-2", path: "/home", act: func(tt *ui.Tester) { tt.Scroll(196, 500, 0, 700) }},
 		{name: "phone-board", path: "/board"},
-		{name: "phone-board-new", path: "/board", act: func(tt *ui.Tester) { tt.Click(nui.T("New")) }},
+		{name: "phone-board-new", path: "/board", act: func(tt *ui.Tester) { tt.Click(nui.T("New team")) }},
+		{name: "phone-board-filters", path: "/board", act: func(tt *ui.Tester) { tt.Click(nui.T("Filters")) }},
+		{name: "phone-board-timeline", path: "/board?view=timeline"},
+		{name: "phone-board-columns", path: "/board?view=columns"},
 		{name: "phone-sessions", path: "/sessions"},
 		{name: "phone-plan", path: "/plan"},
 		{name: "phone-plan-rules", path: "/plan?tab=rules"},

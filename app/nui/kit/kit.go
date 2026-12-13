@@ -179,3 +179,9 @@ func Empty(c *ui.Context, title string, more func()) ui.Element { return nui.Emp
 func Segmented(c *ui.Context, value *string, options []nui.Option) ui.Element {
 	return nui.Seg(c, value, options)
 }
+
+// SegmentedFull is Segmented across its column's width (a phone's view
+// switch).
+func SegmentedFull(c *ui.Context, value *string, options []nui.Option) ui.Element {
+	return nui.SegFull(c, value, options)
+}

@@ -20,6 +20,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 	"paddock/app/nui/pages/board/approvals"
 	"paddock/app/nui/pages/board/graph"
 )
@@ -700,31 +701,83 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		})
 		return
 	}
-	// Starting a team is a button of the page's first row, beside its own
-	// title where it shows one: not of the system's bar, where iOS puts a
-	// button a row above the large title.
-	start := func() { p.App.OpenNew(nui.NewAt{}) }
+	// The phone's board is a tab like the others (SPEC §3): the large
+	// title "Board" with Filter and New beside it, the view switch across
+	// the width under it. The sample workspace is in the filter sheet, not
+	// beside the title; the Secretary Bot is on the Overview and pinned in
+	// Conversations, not here.
 	can := w != nil && nui.Can(w, "full")
-	if can || !p.SystemBar || nui.HasLeadChip(p) {
-		ui.Row(c).Gap(8).Children(func() {
-			nui.LeadChip(c, p)
-			nui.PhoneTitle(c, p, nui.T("Team board"))
-			ui.Spacer(c)
-			if can && nui.Btn(c, nui.T("New team"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
-				start()
-			}
-		})
-	}
+	ps := phoneStateOf(p.App)
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		nui.PhoneTitle(c, p, nui.T("Board"))
+		ui.Spacer(c)
+		f := nui.IconBtn(c, "filter", nui.T("Filters"), 18)
+		if nui.BoardFiltersOf(p).Any() {
+			f.TextColor(nui.Tok(c).AccentInk)
+		}
+		if f.Clicked() {
+			ps.filters = true
+		}
+		// The shared "＋ New" menu (newmenu), a sheet on a phone.
+		if can && nui.Btn(c, nui.T("New team"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
+			p.App.OpenNew(nui.NewAt{})
+		}
+	})
 	if w == nil {
 		nui.Loading(c)
 		return
 	}
+	phoneFilterSheet(c, p, w, ps)
+	waiting := len(approvals.Waiting(p.App, w, nil))
+	needs := nui.T("Needs you")
+	if waiting > 0 {
+		needs += " " + fmt.Sprint(waiting)
+	}
+	view := p.Query("view")
+	if view != "timeline" && view != "columns" {
+		view = "needs"
+	}
+	chosen := view
+	if nui.SegFull(c.Key("phone-views"), &chosen, []nui.Option{{Value: "needs", Label: needs}, {Value: "graph", Label: nui.T("Graph")},
+		{Value: "timeline", Label: nui.T("Timeline")}, {Value: "columns", Label: nui.T("Columns")}}).Changed() {
+		switch chosen {
+		case "graph":
+			// The graph has the screen (a page of its own, above).
+			p.Go(nui.BoardQuery(p, map[string]string{"view": "graph"}))
+		case "needs":
+			p.Replace(nui.BoardQuery(p, map[string]string{"view": ""}))
+		default:
+			p.Replace(nui.BoardQuery(p, map[string]string{"view": chosen}))
+		}
+	}
 	tasks := nui.SortTasks(w)
+	f := nui.BoardFiltersOf(p)
+	if len(f.Project) > 0 {
+		var in []client.Task
+		for _, t := range tasks {
+			if containsStr(f.Project, t.ProjectID) {
+				in = append(in, t)
+			}
+		}
+		tasks = in
+	}
 	ui.Column(c).Gap(12).Children(func() {
 		if nui.Unpaired(p) {
 			nui.PairCard(c, p) // no Hub yet (or the sample): how to pair, first
 		}
-		PhoneSecretaryRow(c, p, w) // secretary.go
+		if view == "timeline" || view == "columns" {
+			agents := phoneAgents(p, w)
+			if len(agents) == 0 {
+				nui.Empty(c, nui.T("No agents match the filters."), nil)
+				return
+			}
+			if view == "columns" {
+				columns(c, p, w, agents)
+				return
+			}
+			ui.Column(c).Height(560).Children(func() { timeline(c, p, w, agents) })
+			return
+		}
 		approvals.Phone(c, p, w)
 		if len(w.Notices) > 0 {
 			Notices(c, w.Notices)
@@ -736,7 +789,7 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 						FontSize(nui.FSSm).TextColor(nui.Tok(c).Text2).TextAlign(ui.Center).Wrap().MaxWidth(320)
 					ui.Row(c).Gap(8).MarginTop(6).Children(func() {
 						if can && nui.Btn(c, nui.T("New team"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
-							start()
+							p.App.OpenNew(nui.NewAt{})
 						}
 						if nui.Btn(c, nui.T("Conversations"), "bubble", nui.BtnDefault, nui.BtnSm).Clicked() {
 							p.Go("/sessions")
@@ -748,6 +801,81 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		}
 		phoneTasks(c, p, w, tasks)
 	})
+}
+
+// phoneState is the phone board's own: whether its filter sheet is up.
+type phoneState struct{ filters bool }
+
+func phoneStateOf(a *nui.App) *phoneState {
+	return nui.StateOf(a, "board.phone", func() *phoneState { return &phoneState{} })
+}
+
+// phoneAgents are the agents the phone's timeline and columns show: the
+// filters', with hand-off history folded away (as the computer's views).
+func phoneAgents(p *nui.Page, w *client.Workspace) []client.Agent {
+	all := w.Agents
+	if keep := nui.BoardFiltersOf(p).Keep(w); keep != nil {
+		all = nil
+		for _, a := range w.Agents {
+			if keep(a) {
+				all = append(all, a)
+			}
+		}
+	}
+	current, _ := graph.Folded(all)
+	return graph.SortAgents(current, graph.CurrentPrefs(p.App).Sort, nui.ApprovalsOf(w))
+}
+
+// phoneFilterSheet is the phone board's filters, a sheet from the bottom:
+// which projects show, and the sample workspace (shown, and left, here).
+func phoneFilterSheet(c *ui.Context, p *nui.Page, w *client.Workspace, ps *phoneState) {
+	kit.Sheet(c.Key("board-filters"), &ps.filters, nui.T("Filters"), func() {
+		k := nui.Tok(c)
+		f := nui.BoardFiltersOf(p)
+		nui.GroupHead(c, nui.T("Projects"))
+		nui.CardList(c, func() {
+			row := func(label string, on bool, click func()) {
+				b := ui.ButtonBase(c.Key("f-"+label)).MinHeight(44).Padding(0, 14).Gap(10).Justify(ui.Start).Label(label)
+				b.Children(func() {
+					ui.Text(c, label).FontSize(15).TextColor(k.Text).Grow(1).MinWidth(0).SingleLine()
+					if on {
+						nui.Icon(c, "checkmark", 15).TextColor(k.AccentInk)
+					}
+				})
+				if b.Clicked() {
+					click()
+				}
+			}
+			row(nui.T("All projects"), len(f.Project) == 0, func() { p.Replace(nui.BoardQuery(p, map[string]string{"project": ""})) })
+			for _, pr := range w.Projects {
+				pr := pr
+				on := containsStr(f.Project, pr.ID)
+				row(pr.Name, on, func() {
+					var next []string
+					for _, id := range f.Project {
+						if id != pr.ID {
+							next = append(next, id)
+						}
+					}
+					if !on {
+						next = append(next, pr.ID)
+					}
+					p.Replace(nui.BoardQuery(p, map[string]string{"project": strings.Join(next, ",")}))
+				})
+			}
+		})
+		if w.Source == "mock" {
+			nui.GroupHead(c, nui.T("Sample workspace"))
+			nui.CardList(c, func() {
+				nui.SettingRow(c, nui.T("Sample workspace"), nui.T("A sample team at work. Nothing runs."), func() {
+					if nui.Btn(c, nui.T("Leave the sample"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+						ps.filters = false
+						p.App.SetSource("hub")
+					}
+				})
+			})
+		}
+	}, nil)
 }
 
 func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.Task) {

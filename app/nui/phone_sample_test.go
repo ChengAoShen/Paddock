@@ -85,9 +85,11 @@ func TestPhoneUnpairedOffersSample(t *testing.T) {
 func TestPhoneSampleSaysSo(t *testing.T) {
 	dir := os.Getenv("NUI_SHOTS")
 	a, b := newPhone(t, client.NewMock(false), true, "/board")
-	board := phoneTester(a, "/board")
+	// The Board keeps it in its filter sheet (SPEC §3); the other tabs
+	// say it in a chip.
+	board := phoneTester(a, "/sessions")
 	if !board.HasText("Sample workspace") {
-		t.Fatalf("no sample pill on the board: %q", board.Texts())
+		t.Fatalf("no sample pill on Conversations: %q", board.Texts())
 	}
 	me := phoneTester(a, "/me")
 	if !me.HasText("Leave the sample") {

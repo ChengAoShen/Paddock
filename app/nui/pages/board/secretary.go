@@ -15,8 +15,8 @@ import (
 // (Secretary, Approvals, Team messages), never the one selected by
 // default. Off, the tab leads to Settings › Secretary; on,
 // its tab shows what it last said, the rules it proposes, a line to write
-// to it and a button to its conversation. On a phone: one row at the top
-// of the board (PhoneSecretaryRow).
+// to it and a button to its conversation. On a phone it is pinned at the
+// top of Conversations (nui.PhoneSecretaryRow).
 
 // isSecretary says whether id is the secretary's session (a message from
 // it on the team bus).
@@ -264,50 +264,6 @@ func proposalCard(c *ui.Context, p *nui.Page, pr client.RuleProposal, full bool)
 			})
 		}
 	})
-}
-
-// PhoneSecretaryRow is the secretary's row at the top of the phone's
-// board: on, its last line and an unread dot, opening its conversation;
-// off, "Not set up", opening Settings › Secretary.
-func PhoneSecretaryRow(c *ui.Context, p *nui.Page, w *client.Workspace) {
-	if w == nil || w.Secretary == nil {
-		return
-	}
-	k := nui.Tok(c)
-	s := w.Secretary
-	sub := nui.T("Not set up")
-	if s.Enabled {
-		sub = firstLine(s.Last)
-		if sub == "" {
-			sub = nui.T("Ask it what is going on")
-		}
-	}
-	b := ui.ButtonBase(c.Key("secretary-row")).MinHeight(56).Padding(8, 12).Gap(12).Radius(nui.RCard).Justify(ui.Start).
-		Background(k.FrostBG).Border(1, k.Hairline).Label(nui.T("Secretary Bot"))
-	b.Children(func() {
-		nui.SecretaryAvatar(c, 28)
-		ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(6).Children(func() {
-				ui.Text(c, nui.T("Secretary Bot")).FontSize(15).FontWeight(600).TextColor(k.Text).SingleLine()
-				if s.Enabled && s.Unread > 0 {
-					unreadDot(c)
-				}
-			})
-			ui.Text(c, sub).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
-		})
-		nui.Icon(c, "chevron.right", 14).TextColor(k.Text3).Shrink(0)
-	})
-	if b.Clicked() {
-		if !s.Enabled {
-			p.Go("/settings?section=secretary")
-			return
-		}
-		if s.Session != "" && s.Running() {
-			p.Go("/session/" + s.Session)
-			return
-		}
-		openSecretary(p)
-	}
 }
 
 // firstLine is a reply's first line of words, without Markdown's marks.

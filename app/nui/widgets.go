@@ -335,6 +335,16 @@ func Opts(pairs ...string) []Option {
 //
 //	if nui.Seg(c, &s.Theme, nui.Opts("system", nui.T("System"), "light", nui.T("Light"))).Changed() { save() }
 func Seg(c *ui.Context, value *string, options []Option) ui.Element {
+	return seg(c, value, options, false)
+}
+
+// SegFull is Seg across the whole width of its column, its segments
+// sharing it equally (a phone's view switches, SPEC §3, §5).
+func SegFull(c *ui.Context, value *string, options []Option) ui.Element {
+	return seg(c, value, options, true)
+}
+
+func seg(c *ui.Context, value *string, options []Option, full bool) ui.Element {
 	k := Tok(c)
 	idx := -1
 	for i, o := range options {
@@ -344,9 +354,15 @@ func Seg(c *ui.Context, value *string, options []Option) ui.Element {
 	}
 	at := idx
 	seg := ui.SegmentedBase(c, &at, len(options))
+	if full {
+		seg.Track.AlignSelf(ui.Stretch).FillWidth()
+	}
 	Frost(c, seg.Track.Padding(3).Gap(2).Radius(10).Shrink(0)).Children(func() {
 		for i, o := range options {
 			s := seg.Segment(i).Height(26).Padding(0, 12).Radius(RTab).Label(o.Label)
+			if full {
+				s.Grow(1).Basis(0).MinWidth(0).Padding(0, 4).Justify(ui.Center)
+			}
 			on := i == at
 			if on {
 				s.Background(k.SegOn).Shadow(0, 1, 3, 0, k.SegOnShadow)
@@ -358,6 +374,9 @@ func Seg(c *ui.Context, value *string, options []Option) ui.Element {
 					Icon(c, o.Icon, 13)
 				}
 				t := ui.Text(c, o.Label).FontSize(FSSm).SingleLine()
+				if full {
+					t.Shrink(1).MinWidth(0)
+				}
 				if on {
 					t.FontWeight(600).TextColor(k.Text)
 				} else {
