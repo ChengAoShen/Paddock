@@ -337,7 +337,7 @@ func (s *Menu) moreOptions(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	if x.open {
 		icon = "chevron.down"
 	}
-	b := ui.ButtonBase(c.Key("newmenu-more")).Gap(4).Padding(4, 2).Radius(nui.RBtn).AlignItems(ui.Center).
+	b := ui.ButtonBase(c.Key("newmenu-more")).AlignSelf(ui.Start).Gap(4).Padding(4, 2).Radius(nui.RBtn).AlignItems(ui.Center).
 		Label(nui.T("More options")).Expanded(x.open)
 	b.Children(func() {
 		nui.Icon(c, icon, 12).TextColor(k.Text2)
