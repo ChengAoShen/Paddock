@@ -38,7 +38,7 @@ import (
 // The daily run also deletes orphan folders in Paddock's worktrees folder
 // (OrphanAfter old, unknown to git) and keeps each repository under
 // InactiveCap sleeping worktrees, removing the oldest safe ones first
-// (only teammates' asleep for CleanAfter or more, never a conversation
+// (only teammates' asleep for CapAfter or more, never a conversation
 // the person started), and sweeps Paddock's leftovers in the temporary folder older than a
 // week (tempfiles.Sweep, claudebridge.Sweep).
 //
@@ -59,6 +59,10 @@ const (
 	OrphanAfter = 24 * time.Hour
 	// InactiveCap is the soft limit of sleeping worktrees per repository.
 	InactiveCap = 12
+	// CapAfter is how long a teammate sleeps before the soft cap may take
+	// its (safe) worktree: hours, never minutes. Shorter than CleanAfter,
+	// or the cap could only ever land on what the normal pass already took.
+	CapAfter = 6 * time.Hour
 )
 
 var (
@@ -280,12 +284,12 @@ func (h *Hub) convergeWorktrees(ctx context.Context, now time.Time, sweep bool) 
 		return out
 	}
 	// The soft cap: the oldest safe sleeping worktrees go first. Only a
-	// teammate's (one with a delegating parent) asleep for CleanAfter or
-	// more: the walk passes over older worktrees that hold work, and must
+	// teammate's (one with a delegating parent, not a team's lead) asleep
+	// for CapAfter or more: the walk passes over older worktrees that hold work, and must
 	// not land on one that fell asleep a minute ago, nor on a conversation
 	// the person started (they resume it; it goes only by the rules above).
 	capRemovable := func(c candidate) bool {
-		return c.x.Parent != "" && asleepSince(c.meta, now.Add(-CleanAfter)) && removable(c)
+		return !c.lead && c.x.Parent != "" && asleepSince(c.meta, now.Add(-CapAfter)) && removable(c)
 	}
 	byRepo := map[string][]candidate{}
 	for _, c := range kept {
