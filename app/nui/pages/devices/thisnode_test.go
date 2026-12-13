@@ -82,8 +82,13 @@ func nodeApp(t *testing.T, src client.Source, offered bool) (*nui.App, *nodeBack
 func TestThisComputerSwitch(t *testing.T) {
 	src := &hubSample{Mock: client.NewMock(false)}
 	a, b, tt := nodeApp(t, src, true)
-	if !tt.HasText("Also run agents on this machine") || !tt.HasText("Studio Mac can start agents here too") {
+	if !tt.HasText("Also run agents on this machine") {
 		t.Fatalf("no switch: %q", tt.Texts())
+	}
+	// What the switch means is the title's hover tip, not a line under it
+	// (SPEC §11.3).
+	if tt.HasText("Studio Mac can start agents here too") {
+		t.Fatalf("the explanation is still a line under the title: %q", tt.Texts())
 	}
 	if err := tt.Click("Run agents here"); err != nil {
 		t.Fatal(err)

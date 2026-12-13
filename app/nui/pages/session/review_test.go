@@ -24,13 +24,9 @@ func TestReviewByAnotherAgent(t *testing.T) {
 	a, m := newApp(t, "/session/a-lead", false) // Claude Code, of a team with Codex and others
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	if err := tt.Click("More"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.ChooseMenuItem("Review…"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
-	}
+	// A Claude Code conversation's ⋯ has no Codex group: the sheet opens
+	// from the Changes panel's Review (TestReviewButtonsAndRule).
+	openReview(stateOf(a, "a-lead"), detail(t, m, "a-lead"), a.Workspace(), false)
 	tt.Frame()
 	for _, s := range []string{"Review the changes", "What", "Uncommitted changes", "Against a branch", "A commit", "Who", "Start review"} {
 		if !tt.HasText(s) {
@@ -189,7 +185,7 @@ func TestForkDialog(t *testing.T) {
 			t.Errorf("the ⋯ still has %q", s)
 		}
 	}
-	if err := tt.ChooseMenuItem("More", "Fork…"); err != nil {
+	if err := tt.ChooseMenuItem("Fork…"); err != nil {
 		t.Fatalf("%v; menu %q", err, tt.Menu())
 	}
 	tt.Frame()

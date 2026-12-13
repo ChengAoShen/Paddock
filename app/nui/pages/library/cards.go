@@ -16,6 +16,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // The cards' widths.
@@ -29,7 +30,7 @@ const (
 // item's detail.
 func card(c *ui.Context, st *state, it client.CatalogItem) ui.Element {
 	k := nui.Tok(c)
-	e := nui.Card(c).Shrink(0).Cursor(ui.CursorPointer).Label(it.Name)
+	e := kit.Card(c).Gap(0).Shrink(0).Cursor(ui.CursorPointer).Label(it.Name)
 	lift := e.Animate("lift", b2f(e.Hovered()), 140*time.Millisecond)
 	e.Translate(0, -2*lift)
 	if e.Hovered() {

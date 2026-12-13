@@ -45,7 +45,9 @@ func navPageOf(id string) navPage {
 	case "agents":
 		return navPage{"/agents", "terminal", func() string { return T("Agent programs") }}
 	case "browser":
-		return navPage{"/browser", "globe", func() string { return T("Browser") }}
+		// The browser's page is inside Extensions (/library/browser);
+		// /browser is only the old address.
+		return navPage{"/library/browser", "globe", func() string { return T("Browser") }}
 	}
 	return navPage{}
 }

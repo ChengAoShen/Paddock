@@ -96,3 +96,22 @@ func TestModePillShowsChoiceAtOnce(t *testing.T) {
 		}
 	}
 }
+
+// On a narrow desktop the bypass pill stays in the composer's row with its
+// words, never folded into the "…" with the effort (docs/TODO-整修.md U6).
+func TestBypassPillNeverFolds(t *testing.T) {
+	for _, w := range []int{360, 420, 480, 560} {
+		a, m := newApp(t, "/session/a-backend", false)
+		if err := m.SetMode(t.Context(), "a-backend", "bypass", 0); err != nil {
+			t.Fatal(err)
+		}
+		tt := ui.NewTester(a.View, w, 800)
+		frames(tt, 4)
+		if !tt.HasText("Bypass") {
+			t.Errorf("%d wide: no Bypass pill in %q", w, tt.Texts())
+		}
+		if f := pageStateOf(a).pillFold; f >= 2 {
+			t.Errorf("%d wide: the mode folded (pillFold %d)", w, f)
+		}
+	}
+}

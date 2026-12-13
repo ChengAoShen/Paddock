@@ -102,7 +102,7 @@ func effortMenu(p *nui.Page, d *client.SessionDetail) (func(m *ui.Menu), string,
 func optionsPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
 	opts := client.OtherOptions(d.Options)
 	var folded []func(m *ui.Menu)
-	if pageStateOf(p.App).pillFold >= 2 {
+	if pageStateOf(p.App).pillFold >= 2 && !bypassOn(p, d) {
 		a := withPending(p.App, d.Agent)
 		_, label, _ := modeLook(a)
 		build := modeMenu(p, a)

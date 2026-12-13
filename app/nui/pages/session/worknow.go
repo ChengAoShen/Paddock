@@ -62,8 +62,9 @@ func composerWork(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	c.After(time.Second)
 	now := time.Now()
 	text := workText(st.dir, items, now)
+	shorter := workShort(items, now)
 	if !turnRuns(d) {
-		text = bgText(d)
+		text, shorter = bgText(d), []string{nui.T("Running in the background")}
 	}
 	col := k.Text3
 	if retryText(items, now) != "" {
@@ -74,7 +75,18 @@ func composerWork(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	if p.Phone {
 		box.Shrink(0).Label(text) // the dot (and Stop) at their own width
 	} else {
-		box.MinWidth(0).Basis(0).Grow(1).Shrink(1).Label(nui.T("Work"))
+		// The label is the whole line, whatever form shows (workFit).
+		box.MinWidth(0).Basis(0).Grow(1).Shrink(1).Label(text)
+	}
+	// A narrow row (a column of three) cuts the line to a shorter form
+	// that fits whole, "52 s" at the least, never to "Work…": the line
+	// is the one place that says the agent works (SPEC §4).
+	shown := text
+	if b := box.LayoutBounds(); b.W > 0 && !p.Phone {
+		shown = workFit(append([]string{text}, shorter...), b.W-12, func(s string) float32 {
+			w, _ := c.MeasureText(0, ui.Span{Text: s, Size: nui.FSXs})
+			return w
+		})
 	}
 	box.Children(func() {
 		line := ui.Row(c).Gap(6).AlignItems(ui.Center).Tooltip(text)
@@ -90,7 +102,7 @@ func composerWork(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			}
 			nui.PulseDot(c, 6, dot, 0.35, 1400*time.Millisecond)
 			if !p.Phone {
-				ui.Text(c, text).FontSize(nui.FSXs).TextColor(col).SingleLine().Shrink(1).MinWidth(0)
+				ui.Text(c, shown).FontSize(nui.FSXs).TextColor(col).SingleLine().Shrink(1).MinWidth(0)
 			}
 		})
 		if p.Phone {
@@ -102,6 +114,28 @@ func composerWork(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		// keeps its width (in the line it lay over Queue).
 		smallStop(c, p, st, d)
 	}
+}
+
+// workShort are the working line's shorter forms, longest first:
+// "Working for 52 s", then "52 s" (workFit).
+func workShort(items []client.Item, now time.Time) []string {
+	t := turnStart(items)
+	if t.IsZero() || !now.After(t) {
+		return []string{nui.T("Working…")}
+	}
+	span := spanText(now.Sub(t))
+	return []string{nui.T("Working for {0}", span), span}
+}
+
+// workFit is the first of forms that fits room whole; the last when none
+// does (cut by the row then).
+func workFit(forms []string, room float32, width func(string) float32) string {
+	for _, f := range forms {
+		if width(f) <= room {
+			return f
+		}
+	}
+	return forms[len(forms)-1]
 }
 
 // smallStop is Stop while a draft waits: the round button is Send (Queue)

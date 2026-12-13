@@ -204,10 +204,19 @@ func ErrorText(c *ui.Context, s string) ui.Element {
 // SettingRow is a row of a settings card (settings.tsx's Row): a title,
 // a faint line under it, and the control at the end.
 func SettingRow(c *ui.Context, title, sub string, control func()) ui.Element {
+	return SettingRowTip(c, title, sub, "", control)
+}
+
+// SettingRowTip is SettingRow whose title has the hover tip tip: what the
+// setting means, where a grey line would only explain it (SPEC §11.3).
+func SettingRowTip(c *ui.Context, title, sub, tip string, control func()) ui.Element {
 	k := Tok(c)
 	return ui.Row(c).MinHeight(52).Padding(8, 14).Gap(10).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, title).TextColor(k.Text)
+			t := ui.Text(c, title).TextColor(k.Text)
+			if tip != "" {
+				t.Tooltip(tip)
+			}
 			if sub != "" {
 				Faint(c, sub)
 			}

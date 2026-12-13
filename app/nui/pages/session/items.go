@@ -231,7 +231,10 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	if st.comp.sent != nil {
 		rows = append(rows, row{kind: rowSent, key: "\x00sent"})
 	}
-	if thinkingNow(d, st) {
+	// The working state shows once (SPEC §4): on a desktop in the
+	// composer's row in words ("Working for 2 min 52 s"), so the list has
+	// no thinking line; a phone's composer has only the dot for it.
+	if p.Phone && thinkingNow(d, st) {
 		rows = append(rows, row{kind: rowThinking, key: "\x00thinking"})
 	}
 	rows = append(rows, queueRows(d)...)
@@ -356,11 +359,11 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 					})
 					return
 				}
-				nui.Empty(c, nui.T("No messages yet"), func() { ui.Text(c, nui.T("Send the first prompt below.")) })
+				nui.Empty(c, nui.T("No messages yet"), nil) // the composer is right under it
 			}
 		})
-		// A selection in the conversation can be split out: the header's
-		// Split becomes "Split out" (head.go splitChip), never over the text.
+		// A selection in the conversation can be split out: ⌘⇧S and the
+		// ⋯'s "Split into lines…" take it (selectionOf).
 		st.selText, st.selItems = "", nil
 		shown := false
 		if sel := list.SelectedTexts(); len(sel) > 0 {

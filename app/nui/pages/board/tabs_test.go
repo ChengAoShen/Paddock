@@ -9,8 +9,9 @@ import (
 )
 
 // The right panel's tabs keep their words whole ("Team messages" was cut
-// to "Team"), at the panel's narrowest too and with the secretary's tab
-// beside them; they stay left of the fold button.
+// to "Team"), at the panel's narrowest too; they stay left of the fold
+// button. With the secretary on, the panel has no tab of its (SPEC-界面
+// §3: Approvals · Team messages only).
 func TestAsideTabsKeepTheirWords(t *testing.T) {
 	t.Cleanup(func() {
 		client.SetLanguage("en", true)
@@ -36,6 +37,9 @@ func TestAsideTabsKeepTheirWords(t *testing.T) {
 			apr, ok3 := tt.Find(nui.T("Approvals"))
 			if !ok || !ok2 || !ok3 {
 				t.Fatalf("%s %v: no tabs: %q", lang, aw, tt.Texts())
+			}
+			if sec, ok := tt.Find(nui.T("Secretary Bot")); ok && sec.X >= apr.X-40 && sec.Y <= apr.Y+apr.H && sec.Y+sec.H >= apr.Y {
+				t.Errorf("%s %v: the secretary still has a tab in the right panel at %+v", lang, aw, sec)
 			}
 			need := float32(len([]rune(word)))*5.5 + 2*tabPad // Latin letters at 13: 5.5 and more each
 			if lang == "zh" {

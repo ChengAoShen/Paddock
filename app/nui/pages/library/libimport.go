@@ -21,6 +21,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // importSheet is the sheet's state.
@@ -676,7 +677,7 @@ func planList(c *ui.Context, p *nui.Page, s *importSheet) {
 			})
 		}
 	})
-	nui.CardList(c, func() {
+	kit.Card(c).Padding(0).Gap(0).Dividers(1, nui.Tok(c).Hairline).Children(func() {
 		for _, it := range items {
 			planRow(c.Key(it.name+"/"+it.action), s, it)
 		}

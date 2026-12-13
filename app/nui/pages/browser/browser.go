@@ -192,11 +192,15 @@ func Content(c *ui.Context, p *nui.Page) {
 			viewerView(c, p, ps, hb, root.LayoutBounds().W)
 			return
 		}
-		sub := nui.T("A browser for your agents. Sign in once and they reuse it.")
+		// What it is is the head's hover tip (SPEC §11.3); the line under
+		// the title is there only for another machine's browser, which it
+		// names.
+		sub, tip := "", nui.T("A browser for your agents. Sign in once and they reuse it.")
 		if remote && hubName != "" {
 			sub = nui.T("The agents' browser on {0}. Sign in once and they reuse it.", hubName)
+			tip = sub
 		}
-		nui.PageHead(c, nui.T("Browser"), sub, nil)
+		nui.PageHead(c, nui.T("Browser"), sub, nil).Tooltip(tip)
 		if (runtime.GOOS == "ios" || runtime.GOOS == "android") && !remote {
 			nui.Empty(c, nui.T("Only on a desktop"), func() {
 				ui.Text(c, nui.T("It runs on the Hub's machine")).TextAlign(ui.Center)
@@ -410,7 +414,8 @@ func agentsCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, ful
 				}, func() { p.App.Reload(statusKey) })
 			})
 		}
-		nui.SettingRow(c, nui.T("Let agents use this browser"), sub, func() {
+		// What it gives and needs is the row's hover tip (SPEC §11.3).
+		nui.SettingRowTip(c, nui.T("Let agents use this browser"), "", sub, func() {
 			on := st.agents
 			tg := nui.Toggle(c, &on)
 			if st.hub {
@@ -491,12 +496,12 @@ func extensionCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, 
 	nui.Card(c).Padding(14, 16).Margin(12, 0, 0, 0).Gap(8).Children(func() {
 		ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).Basis(260).MinWidth(0).Gap(4).Children(func() {
+				// What it does is the title's hover tip (SPEC §11.3).
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 					nui.Icon(c, "globe", 16).TextColor(k.Text2)
-					ui.Text(c, nui.T("Chrome extension (Paddock tab group)")).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0)
+					ui.Text(c, nui.T("Chrome extension (Paddock tab group)")).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).
+						Tooltip(nui.T("Reuses your everyday Chrome logins. Agents can only see and control tabs inside the blue Paddock tab group."))
 				})
-				ui.Text(c, nui.T("Reuses your everyday Chrome logins. Agents can only see and control tabs inside the blue Paddock tab group.")).
-					FontSize(nui.FSSm).TextColor(k.Text2).Wrap()
 			})
 			ui.Row(c).Gap(8).AlignSelf(ui.Center).Children(func() {
 				if st.extConnected {

@@ -31,8 +31,8 @@ func leadAndWorker(t *testing.T, m *client.Mock) (lead, worker client.Agent) {
 	return
 }
 
-// A team lead's ⋯ › More has the team's auto-merge (follow the Hub, on,
-// off); a member's has none; choosing On reaches the Hub.
+// A team lead's ⋯ "Merge into lead" is the team's auto-merge (follow the
+// Hub, on, off); a member's merges at once, no submenu; choosing On reaches the Hub.
 func TestAutoMergeInLeadMenu(t *testing.T) {
 	a, m := newApp(t, "/session/x", false)
 	lead, worker := leadAndWorker(t, m)
@@ -44,8 +44,8 @@ func TestAutoMergeInLeadMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("More", "Follow the Hub's setting"); err == nil || !strings.Contains(err.Error(), "has no item") {
-		t.Errorf("a member's More has the team's auto-merge: %v", err)
+	if err := tt.ChooseMenuItem("Merge into lead", "Merge automatically: follow the Hub's setting"); err == nil || !strings.Contains(err.Error(), "has no submenu") {
+		t.Errorf("a member's Merge into lead has the team's auto-merge: %v", err)
 	}
 
 	a.Go("/session/" + lead.ID)
@@ -58,7 +58,7 @@ func TestAutoMergeInLeadMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("More", "On"); err != nil {
+	if err := tt.ChooseMenuItem("Merge into lead", "Merge automatically: on"); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
