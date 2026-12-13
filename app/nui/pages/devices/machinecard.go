@@ -9,13 +9,15 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // A machine's card on Devices › Machines, in three lines: its name, tags
 // and status; its system and how it is reached; what it does now. Then
-// its programs as one row of marks, which unfolds into their names and
-// versions with the machine's address and versions. Its actions are in
-// one menu, the "⋯" at the top right and a right click alike; an offline
+// its programs as one row of marks, whose click shows their names and
+// versions with the machine's address and versions in a popover by the row
+// (a sheet on a phone). Its actions are in one menu, the "⋯" at the top
+// right and a right click alike; its log opens in a drawer. An offline
 // machine shows Reconnect itself.
 
 // shownPrograms is how many program marks the folded row shows before
@@ -169,24 +171,49 @@ func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d clie
 		// 3: what it does now.
 		nowLine(c, d, manage && isNode, busy, reconnect)
 		if len(progs) > 0 {
-			programRow(c, st, d, progs, more)
-		}
-		if more {
-			cardDetails(c, d, release, progs)
+			row := programRow(c, st, d, progs, more)
+			if more {
+				detailsFloat(c, p, st, d, row, release, progs)
+			}
 		}
 		if d.Kind == "hub" {
 			hubUpdateArea(c, p, st, w, nui.MachineName(d.Name))
 		}
-		if l := st.logs[d.ID]; l != nil {
-			text := *l
-			if text == "" {
-				text = nui.T("The log is empty.")
-			}
-			nui.Scroll(c).MaxHeight(220).Radius(6).Background(k.Well).Children(func() {
-				ui.Text(c, text).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).Padding(8).Selectable()
-			})
+		if st.logs[d.ID] != nil {
+			logsDrawer(c, st, d)
 		}
 	})
+}
+
+// detailsFloat shows the card's details by its programs row, which opened
+// them: in a popover, on a phone in a sheet. Closing them folds the row.
+func detailsFloat(c *ui.Context, p *nui.Page, st *state, d client.Device, row ui.Element, release string, progs []cardProgram) {
+	open := true
+	body := func() { cardDetails(c, d, release, progs) }
+	if p.Phone {
+		kit.Sheet(c, &open, nui.MachineName(d.Name), body, nil)
+	} else {
+		kit.Popover(c, row, &open, kit.PopoverOpts{Width: 360}, body)
+	}
+	if !open {
+		delete(st.more, d.ID)
+	}
+}
+
+// logsDrawer shows a node's log in a drawer; closing it forgets the log.
+func logsDrawer(c *ui.Context, st *state, d client.Device) {
+	k := nui.Tok(c)
+	text := *st.logs[d.ID]
+	if text == "" {
+		text = nui.T("The log is empty.")
+	}
+	open := true
+	kit.Drawer(c, &open, nui.MachineName(d.Name)+" · "+nui.T("Logs"), func() {
+		ui.Text(c, text).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).Selectable()
+	}, nil)
+	if !open {
+		delete(st.logs, d.ID)
+	}
 }
 
 // updateTag is the "Update available" tag of a machine older than the
@@ -261,8 +288,9 @@ func nowLine(c *ui.Context, d client.Device, canReconnect, busy bool, reconnect 
 }
 
 // programRow is the machine's programs, folded: their marks, "+N" past
-// shownPrograms, how many in all; a click unfolds the card.
-func programRow(c *ui.Context, st *state, d client.Device, progs []cardProgram, more bool) {
+// shownPrograms, how many in all; a click shows the card's details by it
+// (detailsFloat), which are attached to the row it returns.
+func programRow(c *ui.Context, st *state, d client.Device, progs []cardProgram, more bool) ui.Element {
 	k := nui.Tok(c)
 	label := nui.T("Show details")
 	chevron := "chevron.down"
@@ -288,15 +316,20 @@ func programRow(c *ui.Context, st *state, d client.Device, progs []cardProgram, 
 		nui.Icon(c, chevron, 14).TextColor(k.Text3)
 	})
 	if b.Clicked() {
-		st.more[d.ID] = !more
+		if more {
+			delete(st.more, d.ID)
+		} else {
+			st.more[d.ID] = true
+		}
 	}
+	return b
 }
 
-// cardDetails is the unfolded card: each program with its version, then
+// cardDetails are the card's details: each program with its version, then
 // the machine's address and versions in words.
 func cardDetails(c *ui.Context, d client.Device, release string, progs []cardProgram) {
 	k := nui.Tok(c)
-	ui.Column(c).Gap(4).Padding(8, 10).Radius(nui.RTile).Background(k.Well).Children(func() {
+	ui.Column(c).Gap(4).Children(func() {
 		for _, pr := range progs {
 			ui.Row(c.Key(pr.id)).Gap(8).AlignItems(ui.Center).Children(func() {
 				nui.Logo(c, pr.icon, pr.name, 13)
@@ -365,12 +398,8 @@ func machineMenu(p *nui.Page, st *state, w *client.Workspace, d client.Device, n
 		if m.Item(nui.T("Reconnect")).Disabled(busy).Chosen() {
 			reconnect()
 		}
-		label := nui.T("Logs")
-		if st.logs[d.ID] != nil {
-			label = nui.T("Hide logs")
-		}
-		if m.Item(label).Chosen() {
-			toggleLogs(p, st, d.ID, name)
+		if m.Item(nui.T("Logs")).Chosen() {
+			openLogs(p, st, d.ID, name)
 		}
 		m.Separator()
 		if m.Item(nui.T("Remove…")).Disabled(busy).Chosen() {
@@ -381,12 +410,9 @@ func machineMenu(p *nui.Page, st *state, w *client.Workspace, d client.Device, n
 	}, true
 }
 
-// toggleLogs shows a node's log under its card, or hides it.
-func toggleLogs(p *nui.Page, st *state, id, name string) {
-	if st.logs[id] != nil {
-		delete(st.logs, id)
-		return
-	}
+// openLogs fetches a node's log; its card then shows it in a drawer
+// (logsDrawer).
+func openLogs(p *nui.Page, st *state, id, name string) {
 	src := p.App.Backend().Source()
 	go func() {
 		var s string

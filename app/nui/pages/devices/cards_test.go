@@ -103,7 +103,8 @@ func TestMachineCardsOwnHeight(t *testing.T) {
 }
 
 // The programs show as one row of marks, "+N" past six and how many in
-// all; a click unfolds their names and versions with the machine's.
+// all; a click shows their names and versions with the machine's in a
+// popover, and a second click closes it.
 func TestMachineCardProgramsUnfold(t *testing.T) {
 	_, tt := cardsApp(t)
 	for _, s := range []string{"+6", "12 in all", "3 in all"} {
@@ -129,6 +130,32 @@ func TestMachineCardProgramsUnfold(t *testing.T) {
 	tt.Frame()
 	if tt.HasText("Factory Droid") {
 		t.Fatal("does not fold again")
+	}
+}
+
+// The details float by the programs row (SPEC §0.3): the cards of the
+// next row stay where they were.
+func TestMachineCardDetailsFloat(t *testing.T) {
+	_, tt := cardsApp(t)
+	before := map[string]ui.Rect{}
+	for _, n := range []string{"lab-box", "old-mini", "render"} {
+		r, ok := tt.Find(n)
+		if !ok {
+			t.Fatalf("no card %q: %q", n, tt.Texts())
+		}
+		before[n] = r
+	}
+	if err := tt.Click("12 in all"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Factory Droid") {
+		t.Fatalf("details not shown: %q", tt.Texts())
+	}
+	for n, b := range before {
+		if r, _ := tt.Find(n); r.Y != b.Y {
+			t.Fatalf("%q moved from %v to %v when the details opened", n, b.Y, r.Y)
+		}
 	}
 }
 

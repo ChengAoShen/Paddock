@@ -59,7 +59,7 @@ var cardAllowed = map[string]int{
 	"pages/deliverables/deliverables.go":      2, // U6
 	"pages/deliverables/events.go":            1, // U6
 	"pages/devices/addnode.go":                2, // U6
-	"pages/devices/machinecard.go":            3, // U6
+	"pages/devices/machinecard.go":            1, // U6
 	"pages/devices/makehub.go":                1, // U6
 	"pages/home/home.go":                      1, // U3
 	"pages/library/catalog.go":                4, // U6
