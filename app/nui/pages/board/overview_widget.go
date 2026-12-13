@@ -1,0 +1,403 @@
+package board
+
+import (
+	"cmp"
+	"fmt"
+	"net/url"
+	"slices"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+	"paddock/app/nui/kit"
+	"paddock/app/nui/pages/board/approvals"
+)
+
+// The board's widgets on the Overview (SPEC §2.1): what needs you, what
+// runs, the timeline and the columns' counts; the organization is in
+// overview_org.go. The Overview only places them.
+//
+// TODO(B3): counts come from the Workspace's own fields; app/client does
+// not expose internal/agents' members-only Count yet.
+
+func init() {
+	nui.RegisterWidgetKind(nui.WidgetKind{
+		Kind: "needs", Name: func() string { return nui.T("Needs you") },
+		Icon: "notifications_active", Color: ui.Hex("#e8870b"), Page: "/board?attention=1",
+		Sizes: [][2]int{{1, 1}, {2, 1}, {2, 3}, {4, 2}, {4, 4}},
+		Count: func(w *client.Workspace) int { return len(w.Attention) },
+		Extra: func(c *ui.Context, _ *nui.Page, _ *client.Workspace, _, _ int) { kit.Faint(c, nui.T("Riskiest first")) },
+		Draw:  needsWidget,
+	})
+	nui.RegisterWidgetKind(nui.WidgetKind{
+		Kind: "running", Name: func() string { return nui.T("Running") },
+		Icon: "play_circle", Color: ui.Hex("#28a745"), Page: "/board",
+		Sizes: [][2]int{{1, 1}, {2, 1}, {2, 3}, {4, 3}},
+		Count: func(w *client.Workspace) int { return len(runningTasks(w, time.Now())) },
+		Extra: func(c *ui.Context, _ *nui.Page, _ *client.Workspace, _, _ int) { kit.Faint(c, nui.T("Stuck ones first")) },
+		Draw:  runningWidget,
+	})
+	nui.RegisterWidgetKind(nui.WidgetKind{
+		Kind: "timeline", Name: func() string { return nui.T("Timeline") },
+		Icon: "view_timeline", Color: ui.Hex("#af52de"), Page: "/board?view=timeline",
+		Sizes: [][2]int{{1, 1}, {2, 2}, {4, 2}, {4, 4}},
+		Extra: func(c *ui.Context, _ *nui.Page, _ *client.Workspace, _, _ int) { kit.Faint(c, nui.T("Today")) },
+		Draw:  timelineWidget,
+	})
+	nui.RegisterWidgetKind(nui.WidgetKind{
+		Kind: "boardcols", Name: func() string { return nui.T("Board columns") },
+		Icon: "view_kanban", Color: ui.Hex("#007aff"), Page: "/board?view=columns",
+		Sizes: [][2]int{{1, 1}, {2, 1}, {4, 1}},
+		Draw:  boardColsWidget,
+	})
+}
+
+// cells is how tall w×h cells are, less the card's head and padding.
+func bodyH(h int) float32 { return float32(h)*86 + float32(h-1)*14 - 54 }
+
+// ── Needs you ──────────────────────────────────────────────
+
+// needAction is what the person does with an item, in a word.
+func needAction(it client.AttentionItem) string {
+	switch it.Kind {
+	case client.AttentionApproval:
+		if it.SubKind == "question" {
+			return nui.T("Asks")
+		}
+		return nui.T("Wants to")
+	case client.AttentionReview:
+		return nui.T("To accept")
+	case client.AttentionDeadlineRisk:
+		return nui.T("Deadline")
+	}
+	return nui.T("Blocked")
+}
+
+// needRoute is where an item's own button goes when it is not answered
+// here.
+func needRoute(it client.AttentionItem) string {
+	switch {
+	case it.Kind == client.AttentionReview && it.DeliverableID != "":
+		return "/deliverables/" + url.PathEscape(it.DeliverableID)
+	case it.SessionID != "":
+		return "/session/" + url.PathEscape(it.SessionID)
+	}
+	return "/board?attention=1"
+}
+
+// sortedNeeds are the items, the risky ones first, then the oldest.
+func sortedNeeds(w *client.Workspace) []client.AttentionItem {
+	out := slices.Clone(w.Attention)
+	slices.SortStableFunc(out, func(a, b client.AttentionItem) int {
+		if a.HighRisk != b.HighRisk {
+			if a.HighRisk {
+				return -1
+			}
+			return 1
+		}
+		return a.Created.Compare(b.Created)
+	})
+	return out
+}
+
+// needButton is an item's own button: Allow answers it here; the others
+// go to it.
+func needButton(c *ui.Context, p *nui.Page, w *client.Workspace, it client.AttentionItem) {
+	if it.Kind == client.AttentionApproval && it.SubKind != "question" && it.ApprovalID != "" && nui.Can(w, "approve") {
+		if nui.Btn(c, nui.T("Allow"), "", nui.BtnPrimary, nui.BtnXs).Clicked() {
+			approvals.AnswerWith(p, client.AnswerInput{ID: it.ApprovalID, Decision: "allow_once"})
+		}
+		return
+	}
+	label := nui.T("Open")
+	switch {
+	case it.SubKind == "question":
+		label = nui.T("Answer")
+	case it.Kind == client.AttentionReview:
+		label = nui.T("Accept")
+	}
+	if nui.Btn(c, label, "", nui.BtnDefault, nui.BtnXs).Clicked() {
+		p.Go(needRoute(it))
+	}
+}
+
+func needsWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
+	items := sortedNeeds(w)
+	k := nui.Tok(c)
+	if len(items) == 0 {
+		if ww == 1 && hh == 1 {
+			kit.BigNumber(c, "0", ui.Color{})
+		}
+		nui.Note(c, nui.T("All clear"))
+		return
+	}
+	if ww == 1 && hh == 1 {
+		kit.BigNumber(c, fmt.Sprint(len(items)), k.Orange)
+		kit.Muted(c, cmp.Or(items[0].Agent, items[0].Title)+" · "+cmp.Or(items[0].Detail, items[0].Title))
+		return
+	}
+	if hh == 1 {
+		it := items[0]
+		kit.Row(c).Children(func() {
+			ui.Text(c, cmp.Or(it.Agent, it.ProjectName)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(0).MaxWidth(110)
+			kit.Muted(c, cmp.Or(it.Detail, it.Title)).Grow(1)
+			needButton(c.Key(it.ID), p, w, it)
+		})
+		return
+	}
+	// Grouped by agent, a line each; as many as fit, a line kept for the foot.
+	capacity := max(1, int((bodyH(hh)-30)/31))
+	type group struct {
+		agent string
+		items []client.AttentionItem
+	}
+	var groups []group
+	for _, it := range items {
+		name := cmp.Or(it.Agent, it.ProjectName, nui.T("Agent"))
+		if i := slices.IndexFunc(groups, func(g group) bool { return g.agent == name }); i >= 0 {
+			groups[i].items = append(groups[i].items, it)
+		} else {
+			groups = append(groups, group{name, []client.AttentionItem{it}})
+		}
+	}
+	shown := 0
+	ui.Column(c).Gap(1).MinWidth(0).Children(func() {
+		for _, g := range groups {
+			if capacity <= 1 {
+				break
+			}
+			capacity--
+			kit.Row(c.Key("g:"+g.agent)).MarginTop(4).Children(func() {
+				ui.Text(c, g.agent).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine()
+				kit.Faint(c, fmt.Sprint(len(g.items)))
+			})
+			for _, it := range g.items {
+				if capacity <= 0 {
+					break
+				}
+				capacity--
+				shown++
+				row := kit.ListRow(c.Key(it.ID)).PaddingLeft(18).Label(cmp.Or(it.Detail, it.Title))
+				if row.Clicked() {
+					p.Go(needRoute(it))
+				}
+				row.Children(func() {
+					kit.Muted(c, needAction(it)).Shrink(0)
+					t := ui.Text(c, cmp.Or(it.Detail, it.Title)).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+					if it.Kind == client.AttentionApproval && it.SubKind != "question" {
+						t.Font(nui.Mono)
+					}
+					if it.HighRisk {
+						t.TextColor(k.RedFG)
+					}
+					needButton(c, p, w, it)
+				})
+			}
+		}
+	})
+	ui.Spacer(c)
+	var low []string
+	for _, it := range items {
+		if it.Kind == client.AttentionApproval && it.SubKind != "question" && !it.HighRisk && it.ApprovalID != "" {
+			low = append(low, it.ApprovalID)
+		}
+	}
+	if rest := len(items) - shown; rest > 0 || len(low) > 1 {
+		kit.Row(c).Shrink(0).Children(func() {
+			if rest > 0 {
+				kit.Faint(c, nui.T("{0} more", rest))
+			}
+			ui.Spacer(c)
+			if len(low) > 1 && nui.Can(w, "approve") && nui.Btn(c, nui.T("Allow all (low risk)"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
+				approvals.AnswerBatch(p, low, "allow_once")
+			}
+		})
+	}
+}
+
+// ── Running ────────────────────────────────────────────────
+
+// runningTasks are the tasks at work or waiting for the person, those
+// waiting first.
+func runningTasks(w *client.Workspace, now time.Time) []client.TaskSummary {
+	var out []client.TaskSummary
+	for _, t := range nui.SortTasks(w) {
+		s := client.Summarize(w, t, now)
+		if s.Phase == client.PhaseWorking || s.Phase == client.PhaseNeeds {
+			out = append(out, s)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b client.TaskSummary) int { return len(b.Needs) - len(a.Needs) })
+	return out
+}
+
+func agentByID(w *client.Workspace, id string) (client.Agent, bool) {
+	i := slices.IndexFunc(w.Agents, func(a client.Agent) bool { return a.ID == id })
+	if i < 0 {
+		return client.Agent{}, false
+	}
+	return w.Agents[i], true
+}
+
+func runningWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
+	now := time.Now()
+	tasks := runningTasks(w, now)
+	k := nui.Tok(c)
+	if len(tasks) == 0 {
+		if ww == 1 && hh == 1 {
+			kit.BigNumber(c, "0", ui.Color{})
+		}
+		nui.Note(c, nui.T("No agents running"))
+		return
+	}
+	if ww == 1 && hh == 1 {
+		kit.BigNumber(c, fmt.Sprint(len(tasks)), k.Green)
+		kit.Muted(c, nui.T("tasks · {0} waiting for you", len(tasks[0].Needs)))
+		return
+	}
+	if hh == 1 {
+		kit.Row(c).Children(func() {
+			for _, t := range tasks {
+				tone := nui.ToneOK
+				if len(t.Needs) > 0 {
+					tone = nui.ToneWarn
+				}
+				nui.Dot(c, nui.ToneDot(c, tone), 7)
+				ui.Text(c, t.Task.Title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
+			}
+		})
+		return
+	}
+	budget := bodyH(hh)
+	avatars := 7
+	if ww >= 3 {
+		avatars = 10
+	}
+	for i, t := range tasks {
+		cost := float32(96)
+		if len(t.Needs) > 0 {
+			cost = 118
+		}
+		if budget < cost && i > 0 {
+			break
+		}
+		budget -= cost + 8
+		team := client.TeamOf(w, t.Task.ID)
+		block := kit.ListRow(c.Key(t.Task.ID)).Column().AlignItems(ui.Stretch).Gap(6).Padding(8, 10).Label(t.Task.Title)
+		if block.Clicked() {
+			if t.Lead != "" {
+				nui.OpenAgentID(p.App, t.Lead, false)
+			} else {
+				p.Go("/board")
+			}
+		}
+		block.Children(func() {
+			kit.Row(c).Children(func() {
+				ui.Text(c, t.Task.Title).FontSize(nui.FSSm).FontWeight(650).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+				if !t.Since.IsZero() {
+					kit.Faint(c, nui.T("worked {0}", nui.DurationText(now.Sub(t.Since).Seconds()))).Shrink(0)
+				}
+			})
+			if lead, ok := agentByID(w, t.Lead); ok {
+				kit.Row(c).Children(func() {
+					kit.Avatar(c, lead.Icon, lead.Name, 18)
+					ui.Text(c, cmp.Or(lead.Name, nui.T("Lead"))).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(0)
+					kit.Muted(c, cmp.Or(client.StepOf(lead), lead.Activity, t.Step)).Grow(1)
+				})
+			}
+			if len(t.Needs) > 0 {
+				n := t.Needs[0]
+				kit.Row(c).TextColor(k.OrangeFG).Children(func() {
+					nui.Icon(c, "pause_circle", 14).TextColor(k.OrangeFG)
+					s := n.Agent + " " + n.Text
+					if len(t.Needs) > 1 {
+						s += " · " + nui.T("{0} more waiting for you", len(t.Needs)-1)
+					}
+					ui.Text(c, s).FontSize(nui.FSSm).TextColor(k.OrangeFG).SingleLine().Shrink(1).MinWidth(0)
+				})
+			}
+			kit.Row(c).Gap(6).Children(func() {
+				for _, a := range team[:min(avatars, len(team))] {
+					ui.Box(c.Key(a.ID)).Size(20, 20).Shrink(0).Tooltip(a.Name).Children(func() {
+						kit.Avatar(c, a.Icon, a.Name, 20)
+						ui.Box(c).Absolute().Right(-2).Bottom(-2).Children(func() { nui.AgentDot(c, a, 7) })
+					})
+				}
+				ui.Spacer(c)
+				if name := projectName(w, t.Task.ProjectID); name != "" {
+					kit.Chip(c, name)
+				}
+			})
+		})
+	}
+}
+
+// ── Timeline ───────────────────────────────────────────────
+
+// workedToday is how many agents worked today.
+func workedToday(w *client.Workspace, now time.Time) int {
+	y, m, d := now.Date()
+	day := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
+	n := 0
+	for _, a := range w.Agents {
+		if a.Role != client.RoleHistory && a.Updated.After(day) {
+			n++
+		}
+	}
+	return n
+}
+
+func timelineWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
+	if ww == 1 || hh == 1 {
+		if ww == 1 && hh == 1 {
+			kit.BigNumber(c, fmt.Sprint(workedToday(w, time.Now())), ui.Color{})
+		}
+		kit.Muted(c, nui.T("{0} agents worked today", workedToday(w, time.Now())))
+		return
+	}
+	ui.Column(c).Grow(1).MinHeight(0).MinWidth(0).Clip().Children(func() {
+		CompactTimeline(c, p, w, "", 9)
+	})
+}
+
+// ── Board columns ──────────────────────────────────────────
+
+func boardColsWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
+	k := nui.Tok(c)
+	now := time.Now()
+	counts := map[string]int{}
+	for _, t := range w.Tasks {
+		s := client.Summarize(w, t, now)
+		if len(client.AttentionForTask(w, t.ID)) > 0 {
+			s.Phase = client.PhaseNeeds
+		}
+		counts[s.Phase]++
+	}
+	cols := []struct {
+		label string
+		n     int
+		col   ui.Color
+	}{
+		{nui.T("Needs you"), counts[client.PhaseNeeds], k.Orange},
+		{nui.T("In progress"), counts[client.PhaseWorking], k.Green},
+		{nui.T("To accept"), counts[client.PhaseAccept], k.Accent},
+		{nui.T("Finished"), counts[client.PhaseFinished], k.Text3},
+	}
+	if ww == 1 {
+		cols = cols[:2]
+	}
+	fs := float32(19)
+	if hh > 1 {
+		fs = 24
+	}
+	ui.Row(c).Gap(8).MinWidth(0).Children(func() {
+		for _, col := range cols {
+			ui.Column(c).Grow(1).Width(0).MinWidth(0).Children(func() {
+				ui.Text(c, fmt.Sprint(col.n)).FontSize(fs).FontWeight(700).TextColor(col.col).SingleLine()
+				kit.Faint(c, col.label)
+			})
+		}
+	})
+}

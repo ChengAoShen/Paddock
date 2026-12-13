@@ -3,6 +3,7 @@ package nui
 // The Overview's widget grid (widgetgrid.go, pages/home).
 func init() {
 	for en, zh := range map[string]string{
+		"Project memory…":         "项目记忆…",
 		"+1 project":              "+1 个项目",
 		"+{0} projects":           "+{0} 个项目",
 		"Presets":                 "预设",

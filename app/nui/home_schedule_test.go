@@ -9,6 +9,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit/grid"
 )
 
 type domainFiveSource struct {
@@ -89,19 +90,17 @@ func TestDomainFiveOverview(t *testing.T) {
 				t.Fatal(err)
 			}
 			settle(tt)
-			// The default grid: the Secretary Bot, what needs you, what runs,
-			// quota; on a computer also what is planned and the agents'
-			// organization. No status line under it (it repeated Quota).
-			domainTexts(t, tt, "Secretary Bot", "Needs you", "Review this request", "Running", "Running helper", "Quota", "80% left", "60% left", "Open full page", "Edit overview")
-			for _, gone := range []string{"Bots online", "Machines · "} {
+			// The default grid (SPEC §2): the Secretary Bot, what needs you,
+			// what runs, quota, the plan; no "Open full page" anywhere (a
+			// click on a widget goes to its page).
+			domainTexts(t, tt, "Secretary Bot", "Needs you", "Review this request", "Running", "Running helper", "Quota", "80%", "Plan", "Due today", "Edit")
+			for _, gone := range []string{"Open full page", "Bots online", "Machines · "} {
 				if tt.HasText(gone) {
-					t.Errorf("the status line is still there: %q", gone)
+					t.Errorf("%q is still there", gone)
 				}
 			}
-			if phone {
-				domainTexts(t, tt, "Quota · 5h 80% · Week 60%")
-			} else {
-				domainTexts(t, tt, "Agent organization", "Planned tasks", "Due today · "+nui.RunTime(src.deadline, true), "Weekly briefing · "+nui.RunTime(src.deadline, true))
+			if !phone {
+				domainTexts(t, tt, "Organization", "Timeline", "Where requests go", "60%")
 			}
 		})
 	}
@@ -113,45 +112,42 @@ func TestDomainFiveCustomizeAndMemory(t *testing.T) {
 	if _, err := src.SaveProjectMemory(ctx, "test-project", "# Existing"); err != nil {
 		t.Fatal(err)
 	}
-	// An Overview arranged before the grid keeps its widgets.
-	a.SaveSettings(func(s *nui.Settings) { s.HomeWidgets = "projects:medium,deliverables:small" })
-	settle(tt)
-	domainTexts(t, tt, "Project overview", "Domain Five project", "New deliverables", "Presented report")
-	// Edit mode: its bar; Done leaves it; nothing was stored yet.
-	domainClick(t, tt, "Edit overview")
-	domainTexts(t, tt, "Add widget", "Reset to default", "Done", "Drop here")
-	if tt.HasText("Open full page") {
-		t.Error("edit mode shows the cards' page links")
+	// Edit mode: its bar; Done leaves it; nothing was stored.
+	domainClick(t, tt, "Edit")
+	domainTexts(t, tt, "Add widget", "Reset to default", "Done")
+	domainClick(t, tt, "Done")
+	if tt.HasText("Add widget") || b.Settings().Overview != nil {
+		t.Fatalf("after Done: edit bar shown %v, layout %+v", tt.HasText("Add widget"), b.Settings().Overview)
+	}
+	// Removing a widget stores the computer's side only.
+	domainClick(t, tt, "Edit", "Remove")
+	o := b.Settings().Overview
+	if o == nil || len(o.Desk) != 9 || o.Phone != nil {
+		t.Fatalf("after Remove: %+v", o)
+	}
+	// Reset puts the default back.
+	domainClick(t, tt, "Reset to default")
+	if o := b.Settings().Overview; o == nil || len(o.Desk) != 10 {
+		t.Fatalf("after Reset: %+v", o)
+	}
+	// The gallery adds a widget at the first free place.
+	domainClick(t, tt, "Add widget", "Board columns", "Add to Overview")
+	if o := b.Settings().Overview; o == nil || len(o.Desk) != 11 || o.Desk[len(o.Desk)-1].Kind != "boardcols" && !hasKind(o.Desk, "boardcols") {
+		t.Fatalf("after Add: %+v", o)
 	}
 	domainClick(t, tt, "Done")
-	if tt.HasText("Add widget") || b.Settings().HomeGrid != "" {
-		t.Fatalf("after Done: edit bar shown %v, grid %q", tt.HasText("Add widget"), b.Settings().HomeGrid)
+	// The project's memory opens from the project's menu, whatever the
+	// Overview shows.
+	var proj client.Project
+	for _, p := range a.Workspace().Projects {
+		if p.ID == "test-project" {
+			proj = p
+		}
 	}
-	// A preset asks first; cancelled, nothing is stored; confirmed, it
-	// replaces the computer's grid only.
-	domainClick(t, tt, "Edit overview")
-	domainClick(t, tt, "Presets")
-	if err := tt.ChooseMenuItem("Team first"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
-	}
+	a.OpenProjectMemory(proj)
 	settle(tt)
-	domainClick(t, tt, "Cancel")
-	if b.Settings().HomeGrid != "" {
-		t.Fatalf("a cancelled preset stored %q", b.Settings().HomeGrid)
-	}
-	domainClick(t, tt, "Presets")
-	if err := tt.ChooseMenuItem("Team first"); err != nil {
-		t.Fatal(err)
-	}
-	settle(tt)
-	domainClick(t, tt, "Use this layout")
-	if g := nui.ParseGrid(b.Settings().HomeGrid, nui.GridLayout{}); len(g.Desktop[0]) == 0 || g.Desktop[0][0].Kind != "orgchart" || g.Phone != nil && len(g.Phone) > 0 {
-		t.Fatalf("after Team first: %q", b.Settings().HomeGrid)
-	}
-	domainClick(t, tt, "Done")
-	a.SaveSettings(func(s *nui.Settings) { s.HomeGrid = "" })
-	settle(tt)
-	domainClick(t, tt, "Memory", ".paddock/MEMORY.md")
+	domainTexts(t, tt, "Project memory", ".paddock/MEMORY.md")
+	domainClick(t, tt, ".paddock/MEMORY.md")
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("# Updated")
 	domainClick(t, tt, "Save")
@@ -159,12 +155,22 @@ func TestDomainFiveCustomizeAndMemory(t *testing.T) {
 	if err != nil || memory.Content != "# Updated" {
 		t.Fatalf("memory after save = %+v, %v", memory, err)
 	}
-	domainClick(t, tt, "Memory")
+	a.OpenProjectMemory(proj)
+	settle(tt)
 	tt.Key(0, ui.KeyEscape)
 	settle(tt)
 	if tt.HasText("Project memory") {
 		t.Fatal("Escape left project memory open")
 	}
+}
+
+func hasKind(l []grid.Placement, kind string) bool {
+	for _, p := range l {
+		if p.Kind == kind {
+			return true
+		}
+	}
+	return false
 }
 
 func TestDomainFiveSchedule(t *testing.T) {
