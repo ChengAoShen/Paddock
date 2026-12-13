@@ -65,9 +65,11 @@ type Live struct {
 	// relayLimit: see LiveOptions.RelayLimit.
 	relayLimit func() bool
 	// snap is the Hub's last snapshot (snapshot.go), kept through a read
-	// that failed; noSnapAt is when the Hub said it has none (404).
+	// that failed (until snapMaxAge after snapAt, when it was read);
+	// noSnapAt is when the Hub said it has none (404).
 	snapMu   sync.Mutex
 	snap     *Snapshot
+	snapAt   time.Time
 	noSnapAt time.Time
 }
 

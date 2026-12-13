@@ -233,3 +233,35 @@ func TestOldHubTeamDone(t *testing.T) {
 		}
 	}
 }
+
+// A snapshot kept through failed reads is dropped once it is older than
+// snapMaxAge: the workspace derives states itself rather than show stale
+// ones.
+func TestSnapshotKeptOnlySoLong(t *testing.T) {
+	var fail atomic.Bool
+	body := `{"version":1,"agents":[{"ID":"s1","Task":"s1","Role":"lead","State":"running","Waiting":3}],
+	  "tasks":[{"ID":"s1","Lead":"s1","State":"running"}]}`
+	l, _ := snapHub(t, func() (int, string) {
+		if fail.Load() {
+			return http.StatusInternalServerError, "boom"
+		}
+		return http.StatusOK, body
+	})
+	if w, err := l.Workspace(context.Background()); err != nil || w.Snapshot == nil {
+		t.Fatalf("first read: %v %v", err, w)
+	}
+	fail.Store(true)
+	l.snapMu.Lock()
+	l.snapAt = time.Now().Add(-snapMaxAge - time.Second)
+	l.snapMu.Unlock()
+	w, err := l.Workspace(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Snapshot != nil {
+		t.Fatal("a snapshot older than snapMaxAge was kept")
+	}
+	if a := snapAgent(t, w, "s1"); a.State != agents.NeedsYou || a.Waiting != 1 {
+		t.Fatalf("derived s1 state %s waiting %d", a.State, a.Waiting)
+	}
+}

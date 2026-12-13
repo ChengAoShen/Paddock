@@ -54,11 +54,17 @@ var errNoSnapshot = errors.New("agentd: no /v1/snapshot")
 // again (it may be updated meanwhile).
 const snapRetry = 10 * time.Minute
 
+// snapMaxAge is how long a snapshot is kept through reads that fail:
+// past it the workspace derives states itself rather than showing ones
+// that may be long out of date.
+var snapMaxAge = time.Minute
+
 // readSnapshot is the Hub's snapshot for this workspace read, within the
 // workspace poll (no loop of its own). nil from a Hub without one (404):
 // the workspace then derives states itself, with the same internal/agents
 // functions. A read that fails otherwise (a timeout, a 500) keeps the last
-// snapshot, so states do not flip between the two ways from poll to poll.
+// snapshot, so states do not flip between the two ways from poll to poll,
+// for snapMaxAge after it was read.
 func (l *Live) readSnapshot(ctx context.Context) *Snapshot {
 	l.snapMu.Lock()
 	no := !l.noSnapAt.IsZero() && time.Since(l.noSnapAt) < snapRetry
@@ -73,7 +79,9 @@ func (l *Live) readSnapshot(ctx context.Context) *Snapshot {
 	case errors.Is(err, errNoSnapshot):
 		l.snap, l.noSnapAt = nil, time.Now()
 	case err == nil:
-		l.snap, l.noSnapAt = s, time.Time{}
+		l.snap, l.snapAt, l.noSnapAt = s, time.Now(), time.Time{}
+	case l.snap != nil && time.Since(l.snapAt) > snapMaxAge:
+		l.snap = nil
 	}
 	return l.snap
 }
