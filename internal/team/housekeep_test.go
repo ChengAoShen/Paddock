@@ -268,6 +268,18 @@ func TestCapSparesYoungAndTopLevel(t *testing.T) {
 	if len(r.OverCap) != 1 {
 		t.Errorf("over cap %+v", r.OverCap)
 	}
+	// Hours later (CapAfter, still short of CleanAfter) the cap does take
+	// the teammate's safe worktree, and still not the lead's.
+	r = e.h.Housekeep(ctx, time.Now().Add(CapAfter+time.Hour))
+	if len(r.Worktrees) != 1 || r.Worktrees[0].Session != w.ID {
+		t.Fatalf("the cap after %v removed %+v, want the worker only", CapAfter, r.Worktrees)
+	}
+	if _, err := os.Stat(wm.Worktree); !os.IsNotExist(err) {
+		t.Errorf("the worker's worktree is left: %v", err)
+	}
+	if _, err := os.Stat(lead.Worktree); err != nil {
+		t.Errorf("the lead's worktree went: %v", err)
+	}
 }
 
 // A deliverable changed in a worktree after Paddock saved it keeps the
