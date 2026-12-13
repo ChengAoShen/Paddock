@@ -232,7 +232,7 @@ func (svc *secretarySvc) Secretary() SecretaryState {
 		st.Last, st.LastTime, st.Unread = svc.secLast(r.Session, r.Seen)
 	}
 	pending := map[string]bool{}
-	for _, a := range svc.h.m.Approvals() {
+	for _, a := range svc.h.m.HumanApprovals() {
 		pending[a.ID] = true
 	}
 	svc.mu.Lock()

@@ -128,6 +128,8 @@ app/nui/
 
 角色对照：现有 `subagent` → `helper`；`advisor`、`secretary` → `resident`（Life `resident`）；`side` → `side`；交接后的成员 → `history`；`lead`、`worker`（含 `version*`）、`reviewer` 不变。
 
+补充（边角审计）：直发给人的未读消息独立显示，广播只进入消息记录，两者均不参与任务状态推导。Hub 在快照中区分等待委派人和等待人类的审批，只有后者计入待处理项。
+
 ## 附录：迁移表（B2/B3 用）
 
 | 现有推导 | 位置 | 换成 |

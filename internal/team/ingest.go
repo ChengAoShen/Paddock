@@ -160,6 +160,11 @@ func (h *Hub) ingestEvent(e agentd.Event, replay bool) {
 	row := h.ensureRow(e.Session)
 	st := h.stateOf(e.Session, row)
 	switch e.Kind {
+	case agentd.EventPermission:
+		var approval agentd.Approval
+		if !replay && json.Unmarshal(e.Data, &approval) == nil {
+			h.notifyApprovalDelegate(row, approval)
+		}
 	case agentd.EventSession:
 		var meta agentd.Meta
 		if json.Unmarshal(e.Data, &meta) == nil {

@@ -233,7 +233,7 @@ func Summarize(w *Workspace, t Task, now time.Time) TaskSummary {
 // columns and the Overview's column counts both read it.
 func BoardSummary(w *Workspace, t Task, now time.Time) TaskSummary {
 	s := Summarize(w, t, now)
-	if len(AttentionForTask(w, t.ID)) > 0 {
+	if HasTaskAttention(w, t.ID) { // an unread message alone is not "needs you"
 		s.Phase = PhaseNeeds
 	} else if s.Phase == PhaseNeeds {
 		switch {

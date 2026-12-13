@@ -150,6 +150,9 @@ func (h *Hub) delegate(ctx context.Context, me store.Session, r DelegateRequest)
 		}
 		return mcpbus.Text(fmt.Sprintf("Task sent to %s; they will report back to you.", h.nameOf(target))), nil
 	}
+	if !r.byUser && r.Mode != "" && !modeWithinCeiling(r.Mode, h.settings(me.Team).Mode) {
+		return mcpbus.Errorf("requested mode exceeds the team ceiling"), nil
+	}
 	spec := MemberSpec{Agent: r.Agent, Model: r.Model, Mode: r.Mode, Effort: r.Effort, Name: r.Name, Role: r.Role, Device: r.Device, Dir: r.Dir}
 	if spec.Agent == "" {
 		// The team's roster suggests one; else the same program as me.

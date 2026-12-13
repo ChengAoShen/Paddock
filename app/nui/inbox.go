@@ -1,6 +1,8 @@
 package nui
 
 import (
+	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -87,6 +89,9 @@ func (a *App) reportInbox() {
 // newer event.
 func (a *App) InboxRead(i client.InboxItem) {
 	a.inboxMarks().MarkRead(i)
+	if i.Reason == client.InboxMessage {
+		a.readSessionMessages(i.SessionID, i.Time)
+	}
 	a.saveInbox()
 }
 
@@ -125,8 +130,30 @@ func (a *App) SessionShown(id string) {
 		}
 	}
 	if fresh || moved {
+		a.readSessionMessages(id, at)
 		m.Open(id, at)
 		a.saveInbox()
+	}
+}
+
+func (a *App) readSessionMessages(id string, through time.Time) {
+	var ids []int64
+	for _, item := range client.AttentionForSession(a.ws, id) {
+		if item.Kind == client.AttentionMessage && !item.Created.After(through) {
+			if messageID, err := strconv.ParseInt(strings.TrimPrefix(item.ID, "message:"), 10, 64); err == nil {
+				ids = append(ids, messageID)
+			}
+		}
+	}
+	if len(ids) > 0 {
+		a.Do(func(ctx context.Context, s client.Source) error {
+			if reader, ok := s.(interface {
+				ReadMessages(context.Context, []int64) error
+			}); ok {
+				return reader.ReadMessages(ctx, ids)
+			}
+			return nil
+		}, nil)
 	}
 }
 

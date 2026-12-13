@@ -375,3 +375,8 @@ func (a *Agentd) Merge(ctx context.Context, team string, sessions []string, note
 	}
 	return out, a.do(ctx, http.MethodPost, p, map[string]any{"sessions": sessions, "note": note}, &out)
 }
+
+// ReadMessages acknowledges the displayed human inbox messages.
+func (l *Live) ReadMessages(ctx context.Context, ids []int64) error {
+	return l.agentd.do(ctx, http.MethodPost, "/v1/inbox/read", map[string][]int64{"ids": ids}, nil)
+}

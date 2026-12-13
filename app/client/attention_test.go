@@ -90,3 +90,14 @@ func TestGatewayAccountCostTierAndMockPoolSummary(t *testing.T) {
 		t.Fatalf("mock TryRouteForHarness: %+v %v", tr, err)
 	}
 }
+
+func TestMessageDoesNotRequireTaskAttention(t *testing.T) {
+	w := &Workspace{Attention: []AttentionItem{{Kind: AttentionMessage, TaskID: "work", SessionID: "lead"}}}
+	if HasTaskAttention(w, "work") || len(AttentionForSession(w, "lead")) != 1 {
+		t.Fatalf("unread message must appear only as a message: %+v", w.Attention)
+	}
+	w.Attention = append(w.Attention, AttentionItem{Kind: AttentionReview, TaskID: "work"})
+	if !HasTaskAttention(w, "work") {
+		t.Fatal("finished work awaiting review requires attention")
+	}
+}

@@ -28,6 +28,7 @@ const (
 	AttentionBlocked      = "blocked"
 	AttentionDeadlineRisk = "deadline_risk"
 	AttentionReview       = "review"
+	AttentionMessage      = "message"
 )
 
 // AttentionItem is one unified item in the Hub's "Needs You" queue.
@@ -113,10 +114,21 @@ func (h *Hub) Attention() []AttentionItem {
 		items = append(items, it)
 	}
 
+	teams, _ := h.db.Teams()
+	teamLeads := make(map[string]string, len(teams))
+	for _, team := range teams {
+		teamLeads[team.ID] = team.Lead
+	}
+
 	// 1. Approvals (pending permission, question, mode, workflow_limit asks).
-	for _, ap := range h.m.Approvals() {
-		if ap.Session != "" && hidden[ap.Session] {
+	for _, ap := range h.m.HumanApprovals() {
+		if hidden[ap.Session] || hidden[teamLeads[ap.Team]] {
 			continue
+		}
+		if ap.Type == agentd.ApprovalPermission || ap.Type == agentd.ApprovalQuestion || ap.Type == agentd.ApprovalMode {
+			if meta := h.meta(ap.Session); meta != nil && exited(*meta) {
+				continue
+			}
 		}
 		sub := ap.Type
 		if sub == "" {
@@ -160,22 +172,26 @@ func (h *Hub) Attention() []AttentionItem {
 		})
 	}
 
-	// Map unread human-addressed messages by team so we attach clean review items.
-	unreadByTeam := map[string][]store.BusMessage{}
+	// Map unread human-addressed messages by team so we can display the latest message.
+	unreadByTeam := map[string]map[string]store.BusMessage{}
 	if inbox, err := h.db.Inbox(store.ToHuman, true); err == nil {
 		for _, m := range inbox {
-			if m.From != "" && hidden[m.From] {
+			if !forPerson(m) || hidden[m.From] {
 				continue
 			}
-			unreadByTeam[m.Team] = append(unreadByTeam[m.Team], m)
+			if unreadByTeam[m.Team] == nil {
+				unreadByTeam[m.Team] = map[string]store.BusMessage{}
+			}
+			if unreadByTeam[m.Team][m.From].ID < m.ID {
+				unreadByTeam[m.Team][m.From] = m
+			}
 		}
 	}
 
 	// 2. Blocked / failed / error / conflict sessions & 4. Review (finished unaccepted teams / unread human messages).
-	teams, _ := h.db.Teams()
 	seenSessions := map[string]bool{}
 	for _, t := range teams {
-		if t.Status == statusMerged {
+		if t.Status == statusMerged || hidden[t.Lead] {
 			continue
 		}
 		sessList, _ := h.db.TeamSessions(t.ID)
@@ -195,6 +211,7 @@ func (h *Hub) Attention() []AttentionItem {
 		blockedOrWaiting := false
 		var leadSession string
 		var latestUpdate time.Time
+		accepted := !h.acceptedAt(t.ID).IsZero()
 
 		for _, x := range sessList {
 			if x.Kind != store.KindAgent || hidden[x.ID] || x.Status == "handed_off" {
@@ -213,7 +230,7 @@ func (h *Hub) Attention() []AttentionItem {
 			in := signals(x, h.meta(x.ID), 0)
 			in.Report, in.Outage = "", false
 			st := agents.StateOf(in)
-			isWorking := agents.Busy(st)
+			isWorking := agents.Working(st, agents.BackgroundOf(in))
 			if isWorking {
 				workingMembers++
 			}
@@ -225,7 +242,7 @@ func (h *Hub) Attention() []AttentionItem {
 			}
 
 			// Blocked / Failed / Error
-			if !isWorking {
+			if !isWorking && t.Status != "done" && !accepted {
 				switch {
 				case x.ReportStatus == "blocked" || x.ReportStatus == "failed":
 					blockedOrWaiting = true
@@ -285,17 +302,15 @@ func (h *Hub) Attention() []AttentionItem {
 			}
 		}
 
-		// Unread direct messages to the human in this team -> Review.
-		if msgs := unreadByTeam[t.ID]; len(msgs) > 0 {
-			last := msgs[len(msgs)-1]
+		// Unread direct messages to the human in this team.
+		for _, last := range unreadByTeam[t.ID] {
 			fromName := last.From
 			if row, err := h.db.Session(last.From); err == nil && row.Name != "" {
 				fromName = row.Name
 			}
 			add(AttentionItem{
-				ID:          fmt.Sprintf("review:msg:%d", last.ID),
-				Kind:        AttentionReview,
-				SubKind:     "message",
+				ID:          fmt.Sprintf("message:%d", last.ID),
+				Kind:        AttentionMessage,
 				SessionID:   pickText(last.From, leadSession),
 				TeamID:      t.ID,
 				TaskID:      t.Task,
@@ -306,11 +321,10 @@ func (h *Hub) Attention() []AttentionItem {
 				Detail:      compactLine(last.Text, 160),
 				Created:     last.Created,
 			})
-			continue
 		}
 
 		// Finished & unaccepted team (all done or stopped with deliverables, no active work) -> Review.
-		if activeMembers > 0 && workingMembers == 0 && !blockedOrWaiting && h.acceptedAt(t.ID).IsZero() {
+		if activeMembers > 0 && workingMembers == 0 && !blockedOrWaiting && !accepted {
 			dlvs, _ := h.db.ListDeliverables(store.DeliverableFilter{Team: t.ID, Show: "presented"})
 			if doneMembers > 0 || len(dlvs) > 0 {
 				detail := "ready for review"
@@ -342,6 +356,9 @@ func (h *Hub) Attention() []AttentionItem {
 	metas, _ := h.m.Sessions()
 	for _, meta := range metas {
 		if seenSessions[meta.ID] || hidden[meta.ID] || meta.SideOf != "" || meta.Role == agentd.RoleSecretary || meta.Role == agentd.RoleAdvisor {
+			continue
+		}
+		if row, err := h.db.Session(meta.ID); err == nil && (row.Status == agents.ProcHandedOff || row.Team != "") {
 			continue
 		}
 		if agents.StateOf(agents.Signals{Process: meta.Status}) == agents.Error {

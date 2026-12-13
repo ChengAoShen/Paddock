@@ -23,13 +23,18 @@ import (
 //	POST   /v1/sessions/{id}/mode/request    ask the person for a mode (as request_mode does) -> ModeResult
 //	POST   /v1/sessions/{id}/mode/revoke     end a temporary mode now -> Meta
 func (svc *approvalSvc) routes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/approvals", func(w http.ResponseWriter, r *http.Request) { reply(w, svc.Approvals(), nil) })
+	mux.HandleFunc("GET /v1/approvals", func(w http.ResponseWriter, r *http.Request) { reply(w, svc.m.HumanApprovals(), nil) })
 	mux.HandleFunc("POST /v1/approvals/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var req AnswerRequest
 		if !decode(w, r, &req) {
 			return
 		}
-		reply(w, ok, svc.AnswerWith(r.Context(), r.PathValue("id"), req))
+		id := r.PathValue("id")
+		if a, found := svc.approval(id); found && svc.m.approvalDelegate(a) != "" {
+			reply(w, nil, badRequest(errors.New("approval is assigned to the delegating agent")))
+			return
+		}
+		reply(w, ok, svc.AnswerWith(r.Context(), id, req))
 	})
 	mux.HandleFunc("POST /v1/approvals/answer", func(w http.ResponseWriter, r *http.Request) {
 		var req BatchRequest

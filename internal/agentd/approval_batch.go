@@ -72,7 +72,7 @@ func (svc *approvalSvc) AnswerBatch(ctx context.Context, b BatchRequest) (BatchR
 		b.By = "batch"
 	}
 	var picked []Approval
-	all := svc.Approvals()
+	all := svc.m.HumanApprovals()
 	if len(b.IDs) > 0 {
 		byID := map[string]Approval{}
 		for _, a := range all {
