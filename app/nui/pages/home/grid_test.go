@@ -443,11 +443,11 @@ func TestWidgetsDrawAtEverySize(t *testing.T) {
 								t.Errorf("Bot on shows Not on: %q", tt.Texts())
 							}
 						case v.noSubs || v.empty:
-							if !tt.HasText("Add subscription") || tt.HasText("Turn on") {
+							if !tt.HasText("Add subscription") || tt.HasText("Turn it on") {
 								t.Errorf("no subscription: want Add subscription only: %q", tt.Texts())
 							}
 						default:
-							if !tt.HasText("Turn on") || tt.HasText("Add subscription") {
+							if !tt.HasText("Turn it on") || tt.HasText("Add subscription") {
 								t.Errorf("with a subscription: want Turn on only: %q", tt.Texts())
 							}
 						}
@@ -466,7 +466,7 @@ func TestBotOffButton(t *testing.T) {
 		src          variantSource
 		label, route string
 	}{
-		{variantSource{}, "Turn on", "/settings"},
+		{variantSource{}, "Turn it on", "/settings"},
 		{variantSource{noSubs: true}, "Add subscription", "/quotas"},
 	} {
 		c.src.Mock = client.NewMock(false)
