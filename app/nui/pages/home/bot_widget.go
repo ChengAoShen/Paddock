@@ -56,8 +56,8 @@ func botOn(w *client.Workspace) bool { return w != nil && w.Secretary != nil && 
 // sidebar's pinned row says it).
 func botOffAction(w *client.Workspace) (label, route string) { return nui.SecretaryOffAction(w) }
 
-// botOff is the widget while the Bot is off: "Not on" and the button that
-// leads to turning it on.
+// botOff is the widget while the Bot is off: the button that leads to
+// turning it on ("Not on" beside it in a small widget, else in the head).
 func botOff(c *ui.Context, p *nui.Page, w *client.Workspace, small bool) {
 	label, route := botOffAction(w)
 	if small {
@@ -69,10 +69,10 @@ func botOff(c *ui.Context, p *nui.Page, w *client.Workspace, small bool) {
 			}
 		})
 		return
-	} else {
-		nui.Note(c, nui.T("Not on. It watches every team once it is on; it uses quota only then."))
 	}
-	if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnXs).AlignSelf(ui.Start).Clicked() {
+	// "Not on" is the head's (botExtra); what turning it on means is the
+	// button's hover tip, not a line saying "Not on" again (SPEC §11.3).
+	if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnXs).AlignSelf(ui.Start).Tooltip(nui.T("It watches every team once it is on; it uses quota only then.")).Clicked() {
 		p.Go(route)
 	}
 }

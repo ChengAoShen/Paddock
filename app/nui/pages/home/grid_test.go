@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -468,6 +469,19 @@ func TestWidgetsDrawAtEverySize(t *testing.T) {
 						default:
 							if !tt.HasText("Turn it on") || tt.HasText("Add subscription") {
 								t.Errorf("with a subscription: want Turn on only: %q", tt.Texts())
+							}
+						}
+						if !v.botOn {
+							// Said once, not in the head and again in a
+							// line under it (SPEC §11.3).
+							n := 0
+							for _, x := range tt.AccessAll() {
+								if strings.HasPrefix(x.Name, "Not on") && (phone || x.Bounds.X > nui.NavW) {
+									n++ // the sidebar's pinned row says it too
+								}
+							}
+							if n != 1 {
+								t.Errorf("Not on %d times: %q", n, tt.Texts())
 							}
 						}
 					})

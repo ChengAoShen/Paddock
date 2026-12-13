@@ -76,7 +76,7 @@ func init() {
 		"Zoom out":                    "缩小",
 		"Not on":                      "没打开",
 		"Turn it on":                  "打开",
-		"Not on. It watches every team once it is on; it uses quota only then.": "没打开。打开后它会盯着所有团队，只有那时才用额度。",
+		"It watches every team once it is on; it uses quota only then.": "打开后它会盯着所有团队，只有那时才用额度。",
 		"{0} waiting for you": "{0} 个等你",
 		"agents":              "个 Agent",
 		"for you":             "给你",
