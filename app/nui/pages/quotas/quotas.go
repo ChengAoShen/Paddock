@@ -553,7 +553,11 @@ func windowsRow(c *ui.Context, a client.Account) {
 	ui.Row(c).Gap(14).AlignItems(ui.Start).Children(func() {
 		for i, q := range ws {
 			left := max(0, 100-int(q.UsedPercent+0.5))
-			kit.QuotaLine(c.Key(i), nui.QuotaWindowName(q), left, nui.ResetText(q.ResetAt)).Grow(1).Basis(0)
+			reset := nui.ResetText(q.ResetAt)
+			if left == 0 && resting(a) {
+				reset = nui.RecoverText(a.RestUntil) // when the account serves again, not the window's reset
+			}
+			kit.QuotaLine(c.Key(i), nui.QuotaWindowName(q), left, reset).Grow(1).Basis(0)
 		}
 	})
 }

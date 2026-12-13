@@ -72,8 +72,10 @@ func TestPopoverPushesNothingDown(t *testing.T) {
 
 // With no room below, it goes above the anchor.
 func TestPopoverFlipsAbove(t *testing.T) {
-	open := true
+	open := false
 	tt := ui.NewTester(popView(&open, 20, 540, kit.PopoverOpts{}), 600, 600)
+	frames(tt)
+	open = true
 	frames(tt)
 	anchor, _ := tt.Find("OPENER")
 	body, ok := tt.Find("POPBODY")
@@ -88,8 +90,10 @@ func TestPopoverFlipsAbove(t *testing.T) {
 
 // At the window's right edge it moves left to stay inside.
 func TestPopoverStaysInWindow(t *testing.T) {
-	open := true
+	open := false
 	tt := ui.NewTester(popView(&open, 500, 40, kit.PopoverOpts{Width: 290}), 600, 600)
+	frames(tt)
+	open = true
 	frames(tt)
 	body, ok := tt.Find("POPBODY")
 	if !ok {
@@ -104,8 +108,10 @@ func TestPopoverStaysInWindow(t *testing.T) {
 // Above and end-aligned (the conversation's ⋯ menu): its right edge on
 // the anchor's.
 func TestPopoverAboveEnd(t *testing.T) {
-	open := true
+	open := false
 	tt := ui.NewTester(popView(&open, 300, 400, kit.PopoverOpts{Side: kit.Above, Align: kit.AlignEnd, Width: 200}), 600, 600)
+	frames(tt)
+	open = true
 	frames(tt)
 	anchor, _ := tt.Find("OPENER")
 	body, ok := tt.Find("POPBODY")
@@ -122,10 +128,12 @@ func TestPopoverAboveEnd(t *testing.T) {
 
 // Scrolled out of the window, the anchor's popover closes.
 func TestPopoverClosesWhenAnchorGone(t *testing.T) {
-	open := true
+	open := false
 	y := float32(40)
 	view := func(c *ui.Context) { popView(&open, 20, y, kit.PopoverOpts{})(c) }
 	tt := ui.NewTester(view, 600, 600)
+	frames(tt)
+	open = true
 	frames(tt)
 	if !tt.HasText("POPBODY") {
 		t.Fatal("not open")
@@ -152,5 +160,16 @@ func TestQuotaLevel(t *testing.T) {
 		if got != c.want {
 			t.Errorf("QuotaLevel(%d) = %s, want %s", c.left, got, c.want)
 		}
+	}
+}
+
+// Left open and built again later (its page was left and opened again),
+// a popover does not come back by itself.
+func TestPopoverClosesWhenAnchorNew(t *testing.T) {
+	open := true
+	tt := ui.NewTester(popView(&open, 20, 40, kit.PopoverOpts{}), 600, 600)
+	frames(tt)
+	if open || tt.HasText("POPBODY") {
+		t.Error("a popover open before its anchor was ever shown stayed open")
 	}
 }

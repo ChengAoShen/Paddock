@@ -323,6 +323,11 @@ func (a *App) PairBlock(c *ui.Context) {
 		if how.Clicked() {
 			st.how = !st.how
 		}
+		// Closed once the button scrolls out of view or was not shown (the
+		// page was left), as kit.Popover does.
+		if r := how.Bounds(); st.how && (r.W == 0 && r.H == 0 || !how.InView()) {
+			st.how = false
+		}
 		ui.PopoverBase(c, how, &st.how, func(panel ui.Element) {
 			panel.AttachTo(how, ui.AnchorBottom, ui.AnchorTop).AttachEdgeMargin(8).MarginTop(6).
 				Width(300).Padding(12, 14).Gap(4).Radius(RTile).Clip().

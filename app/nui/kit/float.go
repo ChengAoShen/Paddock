@@ -46,15 +46,15 @@ const (
 // (.pop, floatAt): beside the anchor as opts say, flipped to its other
 // side where the window has no room, and moved along it to stay inside the
 // window. It takes no room in the page: what is under the anchor stays
-// where it is. A press outside the panel and the anchor, Escape, or the
-// anchor scrolling out of the window closes it; presses in it stay in it.
+// where it is. A press outside the panel and the anchor, Escape, the
+// anchor scrolling out of view, or its page being left closes it; presses in it stay in it.
 // Build anchor before it, in the same frame. It returns the panel, or a
 // zero Element while closed.
 func Popover(c *ui.Context, anchor ui.Element, open *bool, opts PopoverOpts, body func()) ui.Element {
 	if !*open {
 		return ui.Element{}
 	}
-	if gone(c, anchor) {
+	if gone(anchor) {
 		*open = false
 		return ui.Element{}
 	}
@@ -90,15 +90,13 @@ func popAnchors(o PopoverOpts) (at, self ui.Anchor) {
 	return ui.AnchorBottomStart, ui.AnchorTopStart
 }
 
-// gone reports whether anchor was laid out wholly outside the window (it
-// scrolled away): its popover then has nothing to point at.
-func gone(c *ui.Context, anchor ui.Element) bool {
+// gone reports whether anchor showed nowhere in the frame before: it
+// scrolled out of its scroll area (under the top bar too), or it was not
+// built then (the page was left and opened again: a popover left open
+// does not come back by itself). Its popover has nothing to point at.
+func gone(anchor ui.Element) bool {
 	r := anchor.Bounds()
-	if r.W == 0 && r.H == 0 {
-		return false // not laid out yet: the first frame
-	}
-	ww, wh := c.Size()
-	return r.Y+r.H <= 0 || r.Y >= wh || r.X+r.W <= 0 || r.X >= ww
+	return r.W == 0 && r.H == 0 || !anchor.InView()
 }
 
 // DrawerW is a drawer's width (.drawer).
