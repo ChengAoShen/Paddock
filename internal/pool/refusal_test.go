@@ -1,6 +1,7 @@
 package pool
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -183,5 +184,33 @@ func TestOverloaded(t *testing.T) {
 		if got := Overloaded(c.status, []byte(c.body)); got != c.want {
 			t.Errorf("%d %s: %v", c.status, c.body, got)
 		}
+	}
+}
+
+// Out of credit with a Retry-After of a second rests the first rung, not
+// the second (magpie's creditBackoff: a Retry-After says "soon"); a reset
+// already past does not leave the account unrested.
+func TestCreditRetryAfterIsSoon(t *testing.T) {
+	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	clockAt(t, &now)
+	h := http.Header{"Retry-After": {"1"}}
+	var s State
+	if d := s.Refuse(FailCredit, Refusal{Reset: resetFrom(h, nil), Key: true, Soon: CreditSoon(h, nil)}); d != 30*time.Minute {
+		t.Fatalf("Retry-After 1: %v", d)
+	}
+	var p State
+	if d := p.Refuse(FailCredit, Refusal{Reset: now.Add(-time.Hour), Key: true}); d != 30*time.Minute {
+		t.Fatalf("past reset: %v", d)
+	}
+}
+
+// An epoch in milliseconds (OpenRouter's X-RateLimit-Reset) is read as
+// such, not as a time thousands of years away.
+func TestResetHeaderEpochMillis(t *testing.T) {
+	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	clockAt(t, &now)
+	h := http.Header{"X-Ratelimit-Reset": {fmt.Sprint(now.Add(40 * time.Second).UnixMilli())}}
+	if got := resetFrom(h, nil).Sub(now); got != 40*time.Second {
+		t.Fatalf("ms epoch: %v", got)
 	}
 }

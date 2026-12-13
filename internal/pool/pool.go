@@ -402,10 +402,14 @@ func (s *State) Refuse(f Failure, r Refusal) time.Duration {
 			d = min(w.ResetAt.Sub(now), 8*24*time.Hour)
 		}
 	case FailCredit:
+		// a Retry-After on it says "soon", not when the balance is back:
+		// the first rung (magpie's creditBackoff reads only a reset)
 		switch {
-		case !resetAt.IsZero():
+		case r.Soon:
+			d = creditLadder[0]
+		case resetAt.After(now):
 			d = min(resetAt.Sub(now), 35*24*time.Hour)
-		case r.Key && !r.Soon:
+		case r.Key:
 			d = creditLadder[min(s.streak, len(creditLadder))-1]
 		default:
 			d = creditLadder[0]
@@ -1151,7 +1155,9 @@ func resetFrom(h http.Header, body []byte) time.Time {
 			t = at
 		} else if d, err := time.ParseDuration(v); err == nil {
 			t = onWall(now.Add(d))
-		} else if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 1e9 {
+		} else if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 1e12 {
+			t = time.UnixMilli(n) // OpenRouter's X-RateLimit-Reset: epoch ms
+		} else if err == nil && n > 1e9 {
 			t = time.Unix(n, 0)
 		}
 		if t.After(latest) {

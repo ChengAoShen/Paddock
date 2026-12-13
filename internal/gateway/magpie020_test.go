@@ -158,3 +158,17 @@ func TestRelayedCutIsTold(t *testing.T) {
 		t.Fatalf("no error at the cut: %s", body)
 	}
 }
+
+// response.done ends a Responses stream as response.completed does
+// (magpie's replyEvent); a Chat stream ends without [DONE] and is whole.
+func TestStreamEndedWords(t *testing.T) {
+	if !streamEnded("responses", "response.done", []byte(`{"type":"response.done"}`)) {
+		t.Fatal("response.done not an end")
+	}
+	if streamEnded("responses", "response.output_text.delta", []byte(`{"type":"response.output_text.delta"}`)) {
+		t.Fatal("a delta read as an end")
+	}
+	if !streamEnded("anthropic", "message_stop", []byte(`{"type":"message_stop"}`)) {
+		t.Fatal("message_stop not an end")
+	}
+}

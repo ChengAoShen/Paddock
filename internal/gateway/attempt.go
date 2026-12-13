@@ -307,6 +307,11 @@ func relay(w http.ResponseWriter, body io.Reader, format string) (committed bool
 				// reply that reads as whole (magpie 5b63dfd1)
 				ev, data := cutEvent(format, rerr.Error())
 				_ = sse.Write(ev, data)
+				if format == string(providers.Chat) {
+					// a severed Chat stream ends on [DONE] too, so a
+					// client reading to it stops (magpie #3197)
+					_ = sse.Write("", []byte("[DONE]"))
+				}
 			}
 			return committed, usage, rerr
 		}
@@ -383,7 +388,7 @@ func streamEnded(format, event string, data []byte) bool {
 	case string(providers.Anthropic):
 		return typ == "message_stop" || typ == "error"
 	case string(providers.Responses):
-		return typ == "response.completed" || typ == "response.incomplete" || typ == "response.failed" || typ == "error"
+		return typ == "response.completed" || typ == "response.incomplete" || typ == "response.done" || typ == "response.failed" || typ == "error"
 	case string(providers.Chat):
 		return bytes.Equal(bytes.TrimSpace(data), []byte("[DONE]")) || bytes.HasPrefix(bytes.TrimSpace(data), []byte(`{"error"`))
 	}
