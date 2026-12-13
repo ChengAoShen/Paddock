@@ -8,3 +8,6 @@ state.json
 .env
 design/logo/round*/
 /app/resources/*-*/
+
+# Prototype-vs-app comparison images: deliverables, not source (large PNGs)
+design/shots-*/
