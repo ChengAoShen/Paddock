@@ -77,6 +77,10 @@ type Options struct {
 
 // Hub is the team layer of one agentd.
 type Hub struct {
+	// progress is the workflow engine's live runs' place by team
+	// (SetProgress; the snapshot's Task.Step/Of).
+	progress atomic.Pointer[func() map[string][2]int]
+
 	m           *agentd.Manager
 	db          *store.Store
 	opts        Options

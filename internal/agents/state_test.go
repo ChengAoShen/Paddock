@@ -165,7 +165,16 @@ func TestTaskState(t *testing.T) {
 	}{
 		// app/client/summary.go:229 needs first. 矛盾 8: team_status.go:119 puts
 		// the lead's "done" first; the board (summary.go) puts needs first.
-		{"矛盾8 summary.go:229 needs before done", []Agent{ag(RoleLead, Idle), ag(RoleWorker, NeedsYou)}, false, true, NeedsYou},
+		// 矛盾 8, decided 2026-12-12: a member's real items (approvals,
+		// questions, reviews) outrank the lead's done; a member that
+		// failed, stopped with an outage or reported blocked does not.
+		{"矛盾8 items before done", []Agent{ag(RoleLead, Idle), {Role: RoleWorker, State: NeedsYou, Waiting: 1}}, false, true, NeedsYou},
+		{"矛盾8 items before accepted", []Agent{ag(RoleLead, Idle), {Role: RoleWorker, State: Stopped, Waiting: 2}}, true, false, NeedsYou},
+		{"矛盾8 error after done", []Agent{ag(RoleLead, Idle), ag(RoleWorker, Error)}, false, true, Done},
+		{"矛盾8 blocked report after done", []Agent{ag(RoleLead, Idle), ag(RoleWorker, NeedsYou)}, false, true, Done},
+		{"矛盾8 error after accepted", []Agent{ag(RoleLead, Stopped), ag(RoleWorker, Error)}, true, false, Done},
+		{"blocked report, not done", []Agent{ag(RoleLead, Idle), ag(RoleWorker, NeedsYou)}, false, false, NeedsYou},
+		{"error, not done", []Agent{ag(RoleLead, Idle), ag(RoleWorker, Error)}, false, false, Error},
 		{"live_team.go:138 waiting count", []Agent{{Role: RoleLead, State: Running, Waiting: 1}}, false, false, NeedsYou},
 		// summary.go:168 an error is a need, before working
 		{"summary.go:168 error before running", []Agent{ag(RoleLead, Running), ag(RoleWorker, Error)}, false, false, Error},
@@ -179,7 +188,14 @@ func TestTaskState(t *testing.T) {
 		{"summary.go:180 nobody alive", []Agent{ag(RoleLead, Stopped)}, false, false, Stopped},
 		{"empty team", nil, false, false, Stopped},
 		{"live_team.go:145 history left out", []Agent{ag(RoleHistory, Error), ag(RoleLead, Idle)}, false, false, Idle},
-		{"helpers count (summary.go TeamOf keeps sub-agents)", []Agent{ag(RoleLead, Idle), ag(RoleHelper, Running)}, false, false, Running},
+		// 矛盾 19, decided 2026-12-12: sub-agents (and residents, side
+		// threads) never make a task busy or failed.
+		{"矛盾19 running helper", []Agent{ag(RoleLead, Idle), ag(RoleHelper, Running)}, false, false, Idle},
+		{"矛盾19 failed helper", []Agent{ag(RoleLead, Idle), ag(RoleHelper, Error)}, false, false, Idle},
+		{"矛盾19 failed helper, lead done", []Agent{ag(RoleLead, Idle), ag(RoleHelper, Error)}, false, true, Done},
+		{"矛盾19 helper alone keeps nobody alive", []Agent{ag(RoleLead, Stopped), ag(RoleHelper, Running)}, false, false, Stopped},
+		{"resident not counted", []Agent{ag(RoleLead, Idle), ag(RoleResident, Running)}, false, false, Idle},
+		{"side not counted", []Agent{ag(RoleLead, Idle), ag(RoleSide, Error)}, false, false, Idle},
 	}
 	for _, c := range cases {
 		if got := TaskState(c.members, c.accepted, c.done); got != c.want {
@@ -212,26 +228,32 @@ func TestPhaseOf(t *testing.T) {
 	}
 }
 
+// Owner's count rules, decided 2026-12-12 (矛盾 2, 3, 11, 15): members
+// only; starting is busy; background tasks count as running; needs-you
+// counts items, not agents.
 func TestCount(t *testing.T) {
 	as := []Agent{
 		{Role: RoleLead, State: Running},
 		{Role: RoleWorker, State: Starting},
-		{Role: RoleWorker, State: Running, Waiting: 2}, // frame.go:655: pending approvals count as waiting
+		{Role: RoleWorker, State: Running, Waiting: 2}, // two items: counted as 2 needs-you, not as running
+		{Role: RoleWorker, State: NeedsYou},            // a blocked report: one item
 		{Role: RoleReviewer, State: Idle},
-		{Role: RoleHelper, State: Running},
+		{Role: RoleWorker, State: Idle, Background: 1}, // background task: running
+		{Role: RoleHelper, State: Running, Waiting: 3},
 		{Role: RoleResident, State: Idle},
 		{Role: RoleSide, State: Error},
 		{Role: RoleHistory, State: Running},
 		{Role: RoleWorker, State: Stopped},
+		{Role: RoleWorker, State: Error},
+		{Role: RoleWorker, State: Done},
 	}
-	// 矛盾 11: Summarize.Working counts members only; topCounts/tray count everyone.
-	m := Count(as, Members)
-	if m.Running != 1 || m.Starting != 1 || m.NeedsYou != 1 || m.Waiting != 2 || m.Idle != 1 || m.Stopped != 1 || m.Busy() != 2 {
-		t.Errorf("Members: %+v", m)
+	got := Count(as)
+	want := Counts{Starting: 1, Running: 2, NeedsYou: 3, Idle: 1, Stopped: 1, Error: 1, Done: 1}
+	if got != want {
+		t.Errorf("Count = %+v, want %+v", got, want)
 	}
-	a := Count(as, All)
-	if a.Running != 2 || a.Idle != 2 || a.Error != 1 || a.NeedsYou != 1 || a.Busy() != 3 {
-		t.Errorf("All: %+v", a)
+	if got.Busy() != 3 {
+		t.Errorf("Busy = %d, want 3 (starting counts)", got.Busy())
 	}
 }
 

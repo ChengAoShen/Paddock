@@ -28,7 +28,7 @@ func (h *Hub) Closed(id string) error {
 // current one, and the team's lead is it. Run on every start: a store
 // already tidied has no such family, so it changes nothing.
 func (h *Hub) tidyHandoffs() {
-	all, err := h.db.Sessions()
+	all, err := h.db.AllSessions()
 	if err != nil {
 		return
 	}

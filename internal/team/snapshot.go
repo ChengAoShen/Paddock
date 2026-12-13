@@ -3,6 +3,7 @@ package team
 import (
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"paddock/internal/agentd"
@@ -77,12 +78,23 @@ func signals(x store.Session, meta *agentd.Meta, approvals int) agents.Signals {
 		in.Sub, in.SubStatus = true, x.Status
 	}
 	if meta != nil {
-		in.Turns, in.Background = meta.Turns, meta.Background
+		in.Turns, in.Background = meta.Turns, background(in.Process, meta)
 		if meta.Outage != nil {
 			in.Outage, in.OutageRunning = true, meta.Outage.Running
 		}
 	}
 	return in
+}
+
+// background is how many background tasks of a session count: agentd's
+// count only while its program runs (agents.ProcessAlive). A session that
+// exited with a stale running task does not keep its task working
+// (矛盾 3, decided 2026-12-12).
+func background(proc string, meta *agentd.Meta) int {
+	if meta == nil || !agents.ProcessAlive(proc) {
+		return 0
+	}
+	return meta.Background
 }
 
 // roleOf places a store row among agents' roles (矛盾清单, 角色对照).
@@ -124,7 +136,8 @@ func (h *Hub) sources() sources {
 	return src
 }
 
-// agentOf is a store row as an agents.Agent.
+// agentOf is a store row as an agents.Agent. Its Doing is filled by the
+// Hub (doing).
 func (src sources) agentOf(x store.Session, task, project string) agents.Agent {
 	meta := src.metas[x.ID]
 	role, life := roleOf(x)
@@ -133,8 +146,8 @@ func (src sources) agentOf(x store.Session, task, project string) agents.Agent {
 		Dir: x.Dir, Worktree: x.Worktree, Branch: x.Branch, Waiting: src.approvals[x.ID], Since: x.Updated}
 	in := signals(x, meta, src.approvals[x.ID])
 	a.State = agents.StateOf(in)
+	a.Background = in.Background
 	if meta != nil {
-		a.Background = meta.Background
 		if a.Model == "" {
 			a.Model = meta.Model
 		}
@@ -145,12 +158,34 @@ func (src sources) agentOf(x store.Session, task, project string) agents.Agent {
 	return a
 }
 
-// Snapshot builds every project, task and agent once. Hidden sessions and
-// merged teams are left out, as on the board.
+// doing is an agent's one line: its latest tool call title while it has
+// one (in memory, ingest.go), else its last report's summary.
+func (h *Hub) doing(x store.Session) string {
+	return firstNonEmpty(h.stepOf(x.ID), firstLine(x.ReportSummary, 120))
+}
+
+// step is a task's place: its team's live workflow run (stage or round),
+// else its lead's plan (entries completed of entries).
+func (h *Hub) step(t *agents.Task, runs map[string][2]int, team string) {
+	if p, ok := runs[team]; ok && team != "" {
+		t.Step, t.Of = p[0], p[1]
+		return
+	}
+	if done, of, ok := h.planProgress(t.Lead); ok {
+		t.Step, t.Of = done, of
+	}
+}
+
+// Snapshot builds every project, task and agent once. Archived and deleted
+// sessions and merged teams are left out, as on the board. It reads the
+// store with a fixed number of queries whatever the number of teams
+// (projects, teams, tasks, sessions, their projects, hidden ids, accepted
+// marks): BenchmarkSnapshot.
 func (h *Hub) Snapshot() Snapshot {
 	snap := Snapshot{Version: SnapshotVersion, Built: time.Now().UTC(),
 		Projects: []agents.Project{}, Tasks: []agents.Task{}, Agents: []agents.Agent{}}
 	src := h.sources()
+	runs := h.workflowProgress()
 	hidden := map[string]bool{}
 	if ids, err := h.db.Hidden(); err == nil {
 		for _, id := range ids {
@@ -162,6 +197,28 @@ func (h *Hub) Snapshot() Snapshot {
 			snap.Projects = append(snap.Projects, agents.Project{ID: p.ID, Name: p.Name, Repo: p.Repo})
 		}
 	}
+	tasks := map[string]store.Task{}
+	if ts, err := h.db.Tasks(""); err == nil {
+		for _, t := range ts {
+			tasks[t.ID] = t
+		}
+	}
+	accepted := map[string]bool{}
+	if kv, err := h.db.KVPrefix(acceptKey); err == nil {
+		for _, p := range kv {
+			if at, err := time.Parse(time.RFC3339, p[1]); err == nil && !at.IsZero() {
+				accepted[strings.TrimPrefix(p[0], acceptKey)] = true
+			}
+		}
+	}
+	projectOf, _ := h.db.SessionProjects()
+	rows, _ := h.db.Sessions() // archived and deleted rows are not in it
+	byTeam := map[string][]store.Session{}
+	for _, x := range rows {
+		if x.Team != "" {
+			byTeam[x.Team] = append(byTeam[x.Team], x)
+		}
+	}
 	seen := map[string]bool{}
 	teams, _ := h.db.Teams()
 	for _, t := range teams {
@@ -169,37 +226,37 @@ func (h *Hub) Snapshot() Snapshot {
 			continue
 		}
 		task := agents.Task{ID: firstNonEmpty(t.Task, t.ID), Lead: t.Lead, Title: t.Name, Since: t.Updated}
-		if info, err := h.db.Task(t.Task); err == nil {
+		if info, ok := tasks[t.Task]; ok {
 			task.Project, task.Title = info.Project, firstNonEmpty(info.Title, t.Name)
 		}
-		rows, _ := h.db.TeamSessions(t.ID)
 		var members []agents.Agent
-		for _, x := range rows {
+		for _, x := range byTeam[t.ID] {
 			seen[x.ID] = true
-			if hidden[x.ID] {
-				continue
-			}
-			a := src.agentOf(x, task.ID, task.Project)
+			a := src.agentOf(x, task.ID, firstNonEmpty(task.Project, projectOf[x.ID]))
+			a.Doing = h.doing(x)
 			members = append(members, a)
 			snap.Agents = append(snap.Agents, a)
 		}
-		task.State = agents.TaskState(members, !h.acceptedAt(t.ID).IsZero(), t.Status == "done")
+		task.State = agents.TaskState(members, accepted[t.ID], t.Status == "done")
+		h.step(&task, runs, t.ID)
 		snap.Tasks = append(snap.Tasks, task)
 	}
 	// Sessions in no team: solo conversations, the secretary, side threads.
-	rows, _ := h.db.Sessions()
 	for _, x := range rows {
-		if seen[x.ID] || hidden[x.ID] || x.Team != "" {
+		if seen[x.ID] || x.Team != "" {
 			continue
 		}
 		seen[x.ID] = true
-		a := src.agentOf(x, "", "")
+		a := src.agentOf(x, "", projectOf[x.ID])
+		a.Doing = h.doing(x)
 		if x.Kind == store.KindAgent && x.Parent == "" {
 			// a solo conversation is its own task (app/client/live.go:609)
 			a.Task = x.ID
 			in := signals(x, src.metas[x.ID], src.approvals[x.ID])
-			snap.Tasks = append(snap.Tasks, agents.Task{ID: x.ID, Lead: x.ID, Title: firstNonEmpty(x.Title, x.Name),
-				Since: x.Updated, State: agents.TaskState([]agents.Agent{a}, false, agents.SoloDone(in))})
+			task := agents.Task{ID: x.ID, Project: a.Project, Lead: x.ID, Title: firstNonEmpty(x.Title, x.Name),
+				Since: x.Updated, State: agents.TaskState([]agents.Agent{a}, false, agents.SoloDone(in))}
+			h.step(&task, runs, "")
+			snap.Tasks = append(snap.Tasks, task)
 		}
 		snap.Agents = append(snap.Agents, a)
 	}
@@ -225,6 +282,7 @@ func (h *Hub) Snapshot() Snapshot {
 			x.Kind = store.KindAdvisor
 		}
 		a := src.agentOf(x, "", "")
+		a.Doing = h.doing(x)
 		if a.Name == id && meta.Title == "" {
 			a.Name = filepath.Base(meta.Dir)
 		}

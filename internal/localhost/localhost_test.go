@@ -59,6 +59,7 @@ func TestAppHostedRoutes(t *testing.T) {
 		{ad, "PUT", "/v1/sessions/nope/review-rule", "{}"},
 		{ad, "GET", "/v1/rules", ""},
 		{ad, "GET", "/v1/teams", ""},
+		{ad, "GET", "/v1/snapshot", ""},
 		{ad, "GET", "/v1/library", ""},
 		{gw, "GET", "/paddock/status", ""},
 		{gw, "GET", "/paddock/holds", ""},

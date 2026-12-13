@@ -48,6 +48,7 @@ func Install(m *agentd.Manager, h *team.Hub, opts Options) (*Engine, error) {
 		sink.Bind(e)
 	}
 	m.AddRoutes(e.Routes)
+	h.SetProgress(e.Progress) // the snapshot's Task.Step/Of
 	return e, nil
 }
 

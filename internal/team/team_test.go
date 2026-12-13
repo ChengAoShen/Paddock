@@ -49,7 +49,7 @@ func TestMain(m *testing.M) {
 
 // fakeGateway answers like Paddock's gateway: a model list, Messages
 // completions (summaries, ask, vision) and Responses image generation.
-func fakeGateway(t *testing.T) *httptest.Server {
+func fakeGateway(t testing.TB) *httptest.Server {
 	png := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\nfake-image"))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -97,7 +97,7 @@ type env struct {
 	api *httptest.Server
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t testing.TB) *env {
 	t.Helper()
 	home := t.TempDir()
 	reg, err := agentd.LoadRegistry(home)
