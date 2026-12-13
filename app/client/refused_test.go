@@ -93,6 +93,7 @@ func TestGatewayErrorsAreNotImportErrors(t *testing.T) {
 	for name, err := range map[string]error{
 		"failover":  l.SetFailover(ctx, "off"),
 		"strategy":  l.SetStrategy(ctx, "p", "order"),
+		"prefs":     l.SetAccountPrefs(ctx, "p/a", AccountPrefs{Paused: true}),
 		"tiers":     l.SetTiers(ctx, "auto", nil),
 		"remove":    l.RemoveProvider(ctx, "p"),
 		"key":       l.SetProviderKey(ctx, "p", "sk-test-123"),

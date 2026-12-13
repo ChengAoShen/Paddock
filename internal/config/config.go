@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"paddock/internal/pricing"
 )
@@ -43,6 +44,10 @@ type Config struct {
 	// Strategy wins.
 	Strategies map[string]string `json:"strategies,omitempty"`
 	Failover   string            `json:"failover,omitempty"`
+	// Accounts are the person's own settings for single accounts of the
+	// pool, by "provider/account" id (the Quotas page's account details):
+	// paused, used first or last, when the plan renews.
+	Accounts map[string]AccountPrefs `json:"accounts,omitempty"`
 	// Prices override or add to the built-in price table, by model name
 	// (a prefix matches longer names): {"glm-5.4": {"currency": "USD",
 	// "input": 1.4, "output": 4.4}}, per million tokens.
@@ -128,6 +133,39 @@ func (m *Mask) UnmarshalJSON(b []byte) error {
 		return fmt.Errorf(`"mask" is true, false or {"enabled": true}: %w`, err)
 	}
 	*m = Mask(p)
+	return nil
+}
+
+// AccountPrefs are the person's settings for one account of the pool.
+type AccountPrefs struct {
+	// Paused keeps the gateway off the account until it is resumed; the
+	// account stays signed in and its usage is still read.
+	Paused bool `json:"paused,omitempty"`
+	// Priority is "first" (used before the provider's other accounts),
+	// "last" (only after them) or "" (normal). It orders an account among
+	// its own provider's accounts for one model, after the strategy; it
+	// never reorders a group's models.
+	Priority string `json:"priority,omitempty"`
+	// Renews is the day the paid plan renews, YYYY-MM-DD, as the person
+	// entered it (no vendor tells it).
+	Renews string `json:"renews,omitempty"`
+}
+
+// Zero: nothing is set.
+func (a AccountPrefs) Zero() bool { return a == AccountPrefs{} }
+
+// Valid says what is wrong with a, nil when nothing.
+func (a AccountPrefs) Valid() error {
+	switch a.Priority {
+	case "", "first", "last":
+	default:
+		return fmt.Errorf("priority is first, last or empty, not %q", a.Priority)
+	}
+	if a.Renews != "" {
+		if _, err := time.Parse("2006-01-02", a.Renews); err != nil {
+			return fmt.Errorf("renews is a date, YYYY-MM-DD: %q", a.Renews)
+		}
+	}
 	return nil
 }
 

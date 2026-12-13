@@ -64,7 +64,20 @@ type routePlan struct {
 	rank    []int // each target's rank (rankOf)
 	stuck   bool  // the first seat is the session's sticky one
 	soonest time.Time
+	// skips says, by seatKey, why plan left a seat out: SkipPaused,
+	// SkipSpent or SkipResting (the dry run's "skipped, because").
+	skips map[string]string
 }
+
+// Why plan left an account out (TrySeat.Skip).
+const (
+	SkipPaused  = "paused"  // the person paused it (config.AccountPrefs)
+	SkipSpent   = "spent"   // a window that limits the model is used up
+	SkipResting = "resting" // cooling down after a failure
+)
+
+// seatKey names a target's account in routePlan.skips.
+func seatKey(t Target, a *providers.Account) string { return t.String() + "|" + a.ID }
 
 // isRoutine reports whether a request is light or routine work that should
 // route around long-window-protected accounts (>= 85% weekly used).
@@ -88,13 +101,20 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 			p.soonest = t
 		}
 	}
+	p.skips = map[string]string{}
+	skip := func(t Target, a *providers.Account, why string) { p.skips[seatKey(t, a)] = why }
 	on := g.load.active(pool.Now().Add(-activeFor))
 	for i, t := range targets {
 		bill := g.billingOf(t.Provider)
 		for _, a := range t.Provider.Accounts() {
+			if g.prefsOf(t.Provider.ID(), a.ID).Paused {
+				skip(t, a, SkipPaused) // no seat, no "try again at"
+				continue
+			}
 			later(a.State.RestUntil())
 			if spent, until := a.State.Spent(t.Model); spent {
 				later(until) // a window that limits this model is used up
+				skip(t, a, SkipSpent)
 				continue
 			}
 			ss := on[sessionAcct{Provider: t.Provider.ID(), Account: a.ID}.key()]
@@ -109,6 +129,20 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 		Model:          targets[0].Model,
 		LightOrRoutine: g.isRoutine(in),
 	})
+	// What the pool's ordering dropped: resting, or spent on this model.
+	kept := map[string]bool{}
+	for _, s := range p.ordered {
+		kept[seatKey(s.t, s.a)] = true
+	}
+	for _, s := range seats {
+		if !kept[seatKey(s.t, s.a)] {
+			why := SkipSpent
+			if s.a.State.Resting(pool.Now()) {
+				why = SkipResting
+			}
+			skip(s.t, s.a, why)
+		}
+	}
 	p.ranked = g.ranked(in.routeAs())
 	if id, ok := strings.CutPrefix(g.unalias(in.routeAs()), "group/"); ok && id == BalancedGroup && p.ranked {
 		pinned := 0
@@ -122,6 +156,7 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 	if p.ranked {
 		p.ordered = rankSeats(p.ordered, p.rank)
 	}
+	p.ordered = g.byPriority(p.ordered)
 	p.ordered = fallbackLast(p.ordered, targets)
 	if g.shouldApplyAffinity(in) {
 		p.ordered = prioritizeHarness(p.ordered, in.harness)
