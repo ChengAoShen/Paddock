@@ -47,6 +47,9 @@ type inbound struct {
 	tierFallback     string
 	tierFallbackCode *Code
 	retiered         bool // sent on to another tier after its own refused it (retier)
+	// defaulted: the request asked for group/auto and went to the group
+	// that is the default for this role (Group.DefaultFor).
+	defaulted string
 	// geminiArray: a Gemini stream asked without alt=sse, answered as a
 	// JSON array of one response.
 	geminiArray bool
@@ -155,6 +158,11 @@ func (g *Gateway) serve(f providers.Format) http.HandlerFunc {
 // no provider serves the model.
 func (g *Gateway) dispatch(w http.ResponseWriter, r *http.Request, in *inbound) {
 	in.background = isBackgroundRequest(in.hub, in.model, in.compact)
+	if g.unalias(in.model) == "group/"+AutoGroup {
+		// Only group/auto has a default group: the team layer is asked
+		// who the caller is for it alone, not on every request.
+		g.applyDefault(in, g.roleOf(r, in))
+	}
 	if !in.background {
 		in.stick = g.stickKey(in)
 	}

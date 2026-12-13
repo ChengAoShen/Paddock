@@ -202,6 +202,16 @@ type Group struct {
 	AllowScarce bool `json:"allow_scarce,omitempty"`
 	// CrossVendor disables Harness Affinity for this group.
 	CrossVendor bool `json:"cross_vendor,omitempty"`
+	// Seats are the candidates as model + account, in order (Account ""
+	// is any account of the model); Models is then their refs.
+	Seats []GroupSeat `json:"seats,omitempty"`
+	// SwitchBelow: move on from an account with less than this percent
+	// left; SwitchAfter: after this many errors in a row (0: off).
+	SwitchBelow int `json:"switch_below,omitempty"`
+	SwitchAfter int `json:"switch_after,omitempty"`
+	// DefaultFor: who asking group/auto gets this group: "lead",
+	// "teammates", "titles" (titles and summaries).
+	DefaultFor []string `json:"default_for,omitempty"`
 	// Automatic: one of the gateway's automatic groups (auto, best,
 	// balanced, fast), computed from the pool; Customised: the person
 	// pinned a model or tier of it, which reset undoes.
@@ -283,4 +293,11 @@ type DecisionCode struct {
 	Model   string     `json:"model"`
 	Account string     `json:"account,omitempty"`
 	Why     ReasonCode `json:"why"`
+}
+
+// GroupSeat is one candidate of a group: a model ref and, optionally, one
+// account (its id within the provider) of that model's provider.
+type GroupSeat struct {
+	Ref     string `json:"ref"`
+	Account string `json:"account,omitempty"`
 }

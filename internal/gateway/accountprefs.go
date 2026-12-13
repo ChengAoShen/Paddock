@@ -156,24 +156,3 @@ func (g *Gateway) hasAccount(id string) bool {
 	}
 	return false
 }
-
-// pausedAccounts returns the account IDs when every candidate account is paused.
-func (g *Gateway) pausedAccounts(targets []Target) []string {
-	seen := map[string]bool{}
-	var ids []string
-	for _, t := range targets {
-		provider := t.Provider.ID()
-		for _, a := range t.Provider.Accounts() {
-			if !g.prefsOf(provider, a.ID).Paused {
-				return nil
-			}
-			id := acctKey(provider, a.ID)
-			if !seen[id] {
-				seen[id] = true
-				ids = append(ids, id)
-			}
-		}
-	}
-	slices.Sort(ids)
-	return ids
-}

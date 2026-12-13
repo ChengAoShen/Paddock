@@ -28,7 +28,19 @@ var strategies = [][3]string{
 	{"rotate", "Round robin", "Takes turns, one request each"},
 
 	{"pace", "Steady quota usage", "Spreads use so no quota runs out before it renews"},
+	{"cheap", "Cheapest", "Subscriptions first, then the lowest list price"},
 }
+
+// defaultRoles are who a group can be the default for (Group.DefaultFor),
+// with their words, English. (Functions, not vars: the pages keep few
+// package-level variables.)
+func defaultRoles() [][2]string {
+	return [][2]string{{"lead", "Team leads"}, {"teammates", "Teammates"}, {"titles", "Titles and summaries"}}
+}
+
+// switchBelowOpts and switchAfterOpts are the thresholds offered.
+func switchBelowOpts() []int { return []int{0, 5, 10, 15, 20, 30, 50} }
+func switchAfterOpts() []int { return []int{0, 1, 2, 3, 5, 10} }
 
 var nameRule = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 
@@ -45,7 +57,11 @@ type editor struct {
 	name                     string
 	kind                     string // "members" or "tiers"
 	members                  []string
+	accts                    []string // each member's account ("" any), as members
 	strategy                 string
+	switchBelow, switchAfter int
+	defaultFor               []string
+	role                     string // 现在试一次 asked as (a DefaultFor role, "" none)
 	allowScarce, crossVendor bool
 	harness                  string
 	tries                    int // 现在试一次 presses: each asks the Hub again
@@ -55,11 +71,39 @@ type editor struct {
 }
 
 func newEditor() *editor {
-	return &editor{mode: "new", kind: "members", members: []string{""}, strategy: "smart"}
+	return &editor{mode: "new", kind: "members", members: []string{""}, accts: []string{""}, strategy: "smart"}
+}
+
+// fitAccts gives every member an account entry ("" any).
+func (e *editor) fitAccts() {
+	for len(e.accts) < len(e.members) {
+		e.accts = append(e.accts, "")
+	}
+	e.accts = e.accts[:len(e.members)]
+}
+
+// move puts member i at j, its account with it.
+func (e *editor) move(i, j int) {
+	e.fitAccts()
+	if i == j || i < 0 || j < 0 || i >= len(e.members) || j >= len(e.members) {
+		return
+	}
+	m, a := e.members[i], e.accts[i]
+	e.members = slices.Delete(e.members, i, i+1)
+	e.accts = slices.Delete(e.accts, i, i+1)
+	e.members = slices.Insert(e.members, j, m)
+	e.accts = slices.Insert(e.accts, j, a)
 }
 
 func editorFor(g client.Group, mode string) *editor {
-	e := &editor{mode: mode, id: g.ID, name: g.ID, kind: "members", members: slices.Clone(g.Models), strategy: g.Strategy, fallback: g.Fallback, allowScarce: g.AllowScarce, crossVendor: g.CrossVendor}
+	e := &editor{mode: mode, id: g.ID, name: g.ID, kind: "members", members: slices.Clone(g.Models), strategy: g.Strategy, fallback: g.Fallback, allowScarce: g.AllowScarce, crossVendor: g.CrossVendor,
+		switchBelow: g.SwitchBelow, switchAfter: g.SwitchAfter, defaultFor: slices.Clone(g.DefaultFor)}
+	if len(g.Seats) > 0 {
+		e.members = nil
+		for _, st := range g.Seats {
+			e.members, e.accts = append(e.members, st.Ref), append(e.accts, st.Account)
+		}
+	}
 	if e.strategy == "" {
 		e.strategy = "smart"
 	}
@@ -69,7 +113,9 @@ func editorFor(g client.Group, mode string) *editor {
 	if len(e.members) == 0 {
 		e.members = []string{""}
 	}
+	e.fitAccts()
 	if mode == "copy" {
+		e.defaultFor = nil // one group at most is the default for each
 		e.mode, e.id, e.name = "new", "", g.ID+"-copy"
 		if g.Automatic && g.Tiers != nil {
 			// the copy names what auto picks now
@@ -396,11 +442,29 @@ func (e *editor) group(g0 *client.Group) client.Group {
 		g.Tiers = &t
 		return g
 	}
-	for _, m := range e.members {
-		if m != "" && !slices.Contains(g.Models, m) {
+	e.fitAccts()
+	withAcct := false
+	for i, m := range e.members {
+		if m == "" {
+			continue
+		}
+		if !slices.Contains(g.Models, m) {
 			g.Models = append(g.Models, m)
 		}
+		st := client.GroupSeat{Ref: m, Account: e.accts[i]}
+		if strings.HasPrefix(m, "group/") {
+			st.Account = ""
+		}
+		if !slices.Contains(g.Seats, st) {
+			g.Seats = append(g.Seats, st)
+		}
+		withAcct = withAcct || st.Account != ""
 	}
+	if !withAcct {
+		g.Seats = nil // models alone: Models says it all
+	}
+	g.SwitchBelow, g.SwitchAfter = e.switchBelow, e.switchAfter
+	g.DefaultFor = slices.Clone(e.defaultFor)
 	g.Strategy, g.Fallback = e.strategy, e.fallback
 	if g.Strategy == "smart" {
 		g.Strategy = ""
@@ -458,8 +522,8 @@ func groupEditor(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 					})
 				}
 			} else {
-				ui.Text(c, nui.T("Members in order, or by quota")).FontSize(nui.FSSm).TextColor(k.Text3)
-				membersEditor(c, e, opts)
+				ui.Text(c, nui.T("Candidates: a model and, if you like, one account of it. Drag to reorder")).FontSize(nui.FSSm).TextColor(k.Text3)
+				membersEditor(c, e, opts, w.Accounts)
 				ui.Column(c).Gap(4).Children(func() {
 					ui.Text(c, nui.T("Which account goes first")).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
 					if e.strategy == "usage" {
@@ -483,13 +547,15 @@ func groupEditor(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 						})
 					}
 				})
+				switchRules(c, e)
 				nui.FieldRow(c, nui.T("When all are used up"), func() {
 					nui.ModelPicker(c, &e.fallback, opts, nui.T("Nothing more"), 240).Shrink(1).MinWidth(0)
 				})
+				defaultFor(c, e, w, e.id)
 			}
 		}
-		nui.CheckBox(c, &e.allowScarce, nui.T("Allow scarce top-tier models"))
-		nui.CheckBox(c, &e.crossVendor, nui.T("Disable harness affinity"))
+		check(c, &e.allowScarce, nui.T("Allow scarce top-tier models"))
+		check(c, &e.crossVendor, nui.T("Disable harness affinity"))
 		tryNow(c, p, e)
 		msg := ""
 		if e.mode != "new" || e.name != "" {
@@ -576,40 +642,173 @@ func drawerActions(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, g
 	}
 }
 
-// membersEditor is the members in order: each a model, moved up or
+// memberDrag is the value a candidate row drags: its index.
+type memberDrag int
+
+// membersEditor is the candidates in order (SPEC §7): each a model and
+// an account of it (any, or one), dragged into place or moved up and
 // down, removed; one more added.
-func membersEditor(c *ui.Context, e *editor, opts []client.ModelInfo) {
+func membersEditor(c *ui.Context, e *editor, opts []client.ModelInfo, accounts []client.Account) {
 	k := nui.Tok(c)
+	e.fitAccts()
 	ui.Column(c).Gap(6).Children(func() {
-		move := -1
-		dir := 0
+		from, to := -1, -1
 		remove := -1
 		for i := range e.members {
-			ui.Row(c.Key(fmt.Sprint("mem", i))).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, fmt.Sprint(i+1)).FontSize(nui.FSSm).TextColor(k.Text3).Width(16).Shrink(0)
-				nui.ModelPicker(c, &e.members[i], opts, nui.T("Choose a model"), 240).Shrink(1).MinWidth(0)
+			row := ui.Row(c.Key(fmt.Sprint("mem", i))).Gap(6).AlignItems(ui.Center).Radius(6).Label(nui.T("Candidate {0}", i+1))
+			row.Drag(memberDrag(i))
+			if row.Dragging() {
+				row.Opacity(.5)
+			}
+			if f, over := ui.DragOver[memberDrag](row); over && int(f) != i {
+				row.Shadow(0, -2, 0, 0, k.Accent)
+			}
+			if f, ok := ui.Drop[memberDrag](row); ok && int(f) != i {
+				from, to = int(f), i
+			}
+			row.Children(func() {
+				nui.Icon(c, "drag", 14).TextColor(k.Text3).Shrink(0)
+				nui.ModelPicker(c, &e.members[i], opts, nui.T("Choose a model"), 190).Shrink(1).MinWidth(0)
+				if ao := accountOpts(e.members[i], accounts); len(ao) > 1 {
+					if !slices.ContainsFunc(ao, func(o nui.Option) bool { return o.Value == e.accts[i] }) {
+						e.accts[i] = "" // its model changed: any account
+					}
+					nui.Dropdown(c, &e.accts[i], ao, nui.DropdownOpts{Small: true, Width: 118}).Shrink(1).MinWidth(0)
+				} else {
+					e.accts[i] = ""
+				}
 				if i > 0 && nui.IconBtn(c, "chevron.up", nui.T("Move up"), 12).Clicked() {
-					move, dir = i, -1
+					from, to = i, i-1
 				}
 				if i < len(e.members)-1 && nui.IconBtn(c, "chevron.down", nui.T("Move down"), 12).Clicked() {
-					move, dir = i, 1
+					from, to = i, i+1
 				}
 				if len(e.members) > 1 && nui.IconBtn(c, "xmark", nui.T("Remove"), 12).Clicked() {
 					remove = i
 				}
 			})
 		}
-		if move >= 0 {
-			j := move + dir
-			e.members[move], e.members[j] = e.members[j], e.members[move]
+		if from >= 0 {
+			e.move(from, to)
 		}
 		if remove >= 0 {
 			e.members = slices.Delete(e.members, remove, remove+1)
+			e.accts = slices.Delete(e.accts, remove, remove+1)
 		}
 		if nui.Btn(c, nui.T("Add a model"), "plus", nui.BtnGhost, nui.BtnSm).AlignSelf(ui.Start).Clicked() {
-			e.members = append(e.members, "")
+			e.members, e.accts = append(e.members, ""), append(e.accts, "")
 		}
 	})
+}
+
+// accountOpts are the accounts a candidate of model ref can be held to:
+// any, then each account of its provider. A group has none to choose.
+func accountOpts(ref string, accounts []client.Account) []nui.Option {
+	pid, _, ok := strings.Cut(ref, "/")
+	if !ok || pid == "group" {
+		return nil
+	}
+	out := []nui.Option{{Value: "", Label: nui.T("Any account")}}
+	for _, a := range accounts {
+		if a.Provider != pid {
+			continue
+		}
+		id := strings.TrimPrefix(a.ID, pid+"/")
+		label := a.Label
+		if a.Mask != "" {
+			label += " " + a.Mask
+		}
+		if label == "" {
+			label = id
+		}
+		out = append(out, nui.Option{Value: id, Label: label})
+	}
+	return out
+}
+
+// switchRules is 什么时候换下一个 (SPEC §7): allowance below X %, or N
+// errors in a row, puts an account behind the group's others.
+func switchRules(c *ui.Context, e *editor) {
+	k := nui.Tok(c)
+	pct := func(n int) string {
+		if n == 0 {
+			return nui.T("Only when used up")
+		}
+		return nui.T("Under {0}% left", n)
+	}
+	errs := func(n int) string {
+		if n == 0 {
+			return nui.T("Never by errors")
+		}
+		return nui.T("After {0} errors in a row", n)
+	}
+	ui.Column(c).Gap(6).Children(func() {
+		ui.Text(c, nui.T("When to move on to the next")).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
+		nui.FieldRow(c, nui.T("Allowance"), func() {
+			below := fmt.Sprint(e.switchBelow)
+			if nui.Dropdown(c, &below, intOpts(switchBelowOpts(), e.switchBelow, pct), nui.DropdownOpts{Small: true, Width: 200}).Changed() {
+				fmt.Sscan(below, &e.switchBelow)
+			}
+		})
+		nui.FieldRow(c, nui.T("Errors"), func() {
+			after := fmt.Sprint(e.switchAfter)
+			if nui.Dropdown(c, &after, intOpts(switchAfterOpts(), e.switchAfter, errs), nui.DropdownOpts{Small: true, Width: 200}).Changed() {
+				fmt.Sscan(after, &e.switchAfter)
+			}
+		})
+		nui.Faint(c, nui.T("An account past either goes behind the others until it recovers; the fallback still comes last"))
+	})
+}
+
+// intOpts are ns as options worded by label, with cur among them.
+func intOpts(ns []int, cur int, label func(int) string) []nui.Option {
+	if !slices.Contains(ns, cur) {
+		ns = append(slices.Clone(ns), cur)
+		slices.Sort(ns)
+	}
+	out := make([]nui.Option, len(ns))
+	for i, n := range ns {
+		out[i] = nui.Option{Value: fmt.Sprint(n), Label: label(n)}
+	}
+	return out
+}
+
+// defaultFor is 默认给谁用 (SPEC §7): who asking group/auto gets this
+// group. Another group that is the default for one is named; saving
+// takes it over.
+func defaultFor(c *ui.Context, e *editor, w *client.Workspace, self string) {
+	k := nui.Tok(c)
+	ui.Column(c).Gap(4).Children(func() {
+		ui.Text(c, nui.T("Default for")).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
+		nui.Faint(c, nui.T("Who asks for group/auto and gets this group instead"))
+		for _, r := range defaultRoles() {
+			on := slices.Contains(e.defaultFor, r[0])
+			was := on
+			ui.Row(c.Key("df" + r[0])).Gap(8).AlignItems(ui.Center).Children(func() {
+				check(c, &on, nui.T(r[1]))
+				if other := defaultHolder(w, r[0], self); other != "" && !on {
+					nui.Faint(c, nui.T("now group/{0}", other))
+				}
+			})
+			if on != was {
+				if on {
+					e.defaultFor = append(e.defaultFor, r[0])
+				} else {
+					e.defaultFor = slices.DeleteFunc(e.defaultFor, func(x string) bool { return x == r[0] })
+				}
+			}
+		}
+	})
+}
+
+// defaultHolder is the group other than self that is the default for role.
+func defaultHolder(w *client.Workspace, role, self string) string {
+	for _, g := range w.Groups {
+		if g.ID != self && slices.Contains(g.DefaultFor, role) {
+			return g.ID
+		}
+	}
+	return ""
 }
 
 // tryNow is 现在试一次 (SPEC §7): the Hub's own router says, for the
@@ -633,16 +832,35 @@ func tryNow(c *ui.Context, p *nui.Page, e *editor) {
 			e.tries = 1
 		}
 	})
+	if len(e.defaultFor) > 0 {
+		// As one it is the default for: group/auto asked, as the gateway
+		// would send it here.
+		roles := []string{"", nui.T("This group")}
+		for _, r := range defaultRoles() {
+			if slices.Contains(e.defaultFor, r[0]) {
+				roles = append(roles, r[0], nui.T("group/auto from {0}", nui.T(r[1])))
+			}
+		}
+		if !slices.Contains(e.defaultFor, e.role) {
+			e.role = ""
+		}
+		if nui.Seg(c, &e.role, nui.Opts(roles...)).Changed() && e.tries == 0 {
+			e.tries = 1
+		}
+	}
 	if e.tries == 0 {
 		return
 	}
-	ref, harness := "group/"+e.id, e.harness
-	res := nui.Load(p.App, fmt.Sprintf("routing-try:%s:%s:%d", ref, harness, e.tries), func(ctx context.Context, s client.Source) (*client.TryResult, error) {
+	ref, harness, role := "group/"+e.id, e.harness, e.role
+	if role != "" {
+		ref = "group/auto"
+	}
+	res := nui.Load(p.App, fmt.Sprintf("routing-try:%s:%s:%s:%d", ref, harness, role, e.tries), func(ctx context.Context, s client.Source) (*client.TryResult, error) {
 		api, ok := s.(client.QuotaRoutingAPI)
 		if !ok {
 			return nil, client.ErrUnsupported
 		}
-		return api.TryRouteForHarness(ctx, ref, harness, "tools")
+		return api.TryRouteAs(ctx, ref, harness, role, "tools")
 	})
 	switch {
 	case !res.Ready:
@@ -659,18 +877,28 @@ func tryNow(c *ui.Context, p *nui.Page, e *editor) {
 func tryOut(c *ui.Context, r *client.TryResult) {
 	k := nui.Tok(c)
 	kit.Card(c).Padding(10, 12).Gap(5).Children(func() {
+		for _, l := range tryHead(r) {
+			ui.Text(c.Key("h"+l), l).FontSize(nui.FSXs).TextColor(k.Text2)
+		}
 		for i, s := range r.Seats {
 			if i == 0 {
-				ui.Text(c, "✓ "+nui.T("{0} · {1}: {2}, picked", s.Model, s.Account, seatLeft(s))).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
+				ui.Text(c, "✓ "+nui.T("{0} · {1}: {2}, picked", s.Model, s.Account, seatWhy(r, s))).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
 				continue
 			}
-			ui.Text(c.Key(fmt.Sprint("s", i)), "· "+nui.T("{0} · {1}: after it, standby", s.Model, s.Account)).FontSize(nui.FSSm).TextColor(k.Text3)
+			line := nui.T("{0} · {1}: after it, standby", s.Model, s.Account)
+			if m := movedWhy(r, s); m != "" {
+				line = nui.T("{0} · {1}: {2}, moved behind the others", s.Model, s.Account, m)
+			}
+			ui.Text(c.Key(fmt.Sprint("s", i)), "· "+line).FontSize(nui.FSSm).TextColor(k.Text3)
 		}
 		for i, s := range r.Skipped {
 			ui.Text(c.Key(fmt.Sprint("x", i)), "✕ "+nui.T("{0} · {1}: {2}, skipped", s.Model, s.Account, skipWhy(s))).FontSize(nui.FSSm).TextColor(k.Text2)
 		}
 		if r.Nothing != "" {
 			ui.Text(c, nui.T(r.Nothing)).FontSize(nui.FSSm).TextColor(k.RedFG)
+			if len(r.Paused) > 0 {
+				ui.Text(c, nui.T("Paused: {0}. A request now is refused; resume one on the Quotas page", strings.Join(r.Paused, ", "))).FontSize(nui.FSXs).TextColor(k.RedFG)
+			}
 		}
 		if len(r.Seats)+len(r.Skipped) == 0 && r.Nothing == "" {
 			nui.Faint(c, nui.T("No candidates yet"))
@@ -679,6 +907,63 @@ func tryOut(c *ui.Context, r *client.TryResult) {
 			nui.Faint(c, nui.T("A conversation already on an account stays there; this try has none."))
 		}
 	})
+}
+
+// tryHead are the lines above a dry run's candidates: who it was asked
+// as and the group's own rules, so the answer names what decided it.
+func tryHead(r *client.TryResult) []string {
+	var out []string
+	if r.Defaulted != "" {
+		for _, d := range defaultRoles() {
+			if d[0] == r.Defaulted {
+				out = append(out, nui.T("group/auto from {0} goes to group/{1}, its default", nui.T(d[1]), r.DefaultGroup))
+			}
+		}
+	}
+	if name := strategyName[r.Strategy]; name != "" && r.Strategy != "" {
+		out = append(out, nui.T("Picked by: {0}", nui.T(name)))
+	}
+	if ru := r.Rules; ru != nil {
+		if ru.Listed {
+			out = append(out, nui.T("Only the accounts listed serve their models"))
+		}
+		switch {
+		case ru.SwitchBelow > 0 && ru.SwitchAfter > 0:
+			out = append(out, nui.T("Moves on under {0}% left or after {1} errors in a row", ru.SwitchBelow, ru.SwitchAfter))
+		case ru.SwitchBelow > 0:
+			out = append(out, nui.T("Moves on under {0}% left", ru.SwitchBelow))
+		case ru.SwitchAfter > 0:
+			out = append(out, nui.T("Moves on after {0} errors in a row", ru.SwitchAfter))
+		}
+	}
+	return out
+}
+
+// seatWhy is why the first candidate was picked: what it has left, and
+// its price when the group picks the cheapest.
+func seatWhy(r *client.TryResult, s client.TrySeat) string {
+	if r.Strategy == "cheap" && s.Price > 0 {
+		return nui.T("{0}, ${1} per million tokens", seatLeft(s), fmt.Sprintf("%.2f", s.Price))
+	}
+	if m := movedWhy(r, s); m != "" {
+		return nui.T("{0}; every other is worse off", m)
+	}
+	return seatLeft(s)
+}
+
+// movedWhy says which of the group's thresholds moved s, or "".
+func movedWhy(r *client.TryResult, s client.TrySeat) string {
+	switch s.Moved {
+	case "low":
+		below := 0
+		if r.Rules != nil {
+			below = r.Rules.SwitchBelow
+		}
+		return nui.T("{0}, under {1}%", seatLeft(s), below)
+	case "errors":
+		return nui.T("{0} errors in a row", s.Errors)
+	}
+	return ""
 }
 
 // seatLeft is what a candidate has left, in words.
@@ -698,6 +983,21 @@ func skipWhy(s client.TrySeat) string {
 		return nui.T("quota used up")
 	case "resting":
 		return nui.T("cooling down")
+	case "not_listed":
+		return nui.T("not one of the accounts this group lists")
 	}
 	return nui.T("not available now")
+}
+
+// check is a checkbox with its words beside it, both flipping it (the
+// checkbox alone names itself only to assistive technology).
+func check(c *ui.Context, on *bool, label string) {
+	k := nui.Tok(c)
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		nui.CheckBox(c, on, label)
+		t := ui.Text(c, label).FontSize(nui.FSSm).TextColor(k.Text).Cursor(ui.CursorPointer)
+		if t.Clicked() {
+			*on = !*on
+		}
+	})
 }

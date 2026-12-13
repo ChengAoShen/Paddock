@@ -32,6 +32,7 @@ import (
 // Services are the ones this process started; Close stops them.
 type Services struct {
 	Gateway bool // the gateway runs here
+	gw      *gateway.Gateway
 	Agentd  bool // agentd runs here
 
 	mu     sync.Mutex
@@ -139,7 +140,7 @@ func (s *Services) gateway(cfg *config.Config, log *slog.Logger) error {
 	ran := make(chan struct{})
 	go func() { g.Run(ctx, state); close(ran) }()
 	stop := serve(ln, g.Handler(), log, "gateway")
-	s.Gateway = true
+	s.Gateway, s.gw = true, g
 	s.onClose(func() { stop(); cancel(); <-ran })
 	log.Info("gateway listening", "addr", "http://"+cfg.Listen)
 	return nil
@@ -175,6 +176,11 @@ func (s *Services) agentd(cfg *config.Config, log *slog.Logger, o Options) error
 		h = nil
 	} else {
 		closeAll = append(closeAll, func() { _ = h.Close() })
+		if s.gw != nil {
+			// A group can be the default for a team's lead or its
+			// teammates: the gateway asks the team layer who is which.
+			s.gw.SetRoleOf(h.RoleOf)
+		}
 	}
 	var devOnline func() map[string]bool
 	if nh, err := nodes.NewHub(m, nodes.HubOptions{Home: config.Home(), Gateway: gw, Log: log.With("svc", "nodes"),

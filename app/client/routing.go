@@ -91,6 +91,23 @@ type TryResult struct {
 	// NoSticky: the dry run ignores which account a conversation is on.
 	NoSticky bool   `json:"no_sticky,omitempty"`
 	Nothing  string `json:"nothing,omitempty"`
+	// Role is who it asked as; Defaulted the role whose default group
+	// group/auto went to, DefaultGroup that group.
+	Role         string `json:"role,omitempty"`
+	Defaulted    string `json:"defaulted,omitempty"`
+	DefaultGroup string `json:"default_group,omitempty"`
+	// Rules are the group's thresholds, when it has any.
+	Rules *TryRules `json:"rules,omitempty"`
+	// Paused are the accounts, all paused, when that is why nothing serves.
+	Paused []string `json:"paused,omitempty"`
+}
+
+// TryRules are a group's own rules a dry run applied.
+type TryRules struct {
+	Group       string `json:"group"`
+	SwitchBelow int    `json:"switch_below,omitempty"`
+	SwitchAfter int    `json:"switch_after,omitempty"`
+	Listed      bool   `json:"listed,omitempty"`
 }
 
 // TrySeat is one account the dry run would try.
@@ -106,8 +123,13 @@ type TrySeat struct {
 	LongWindowProtected bool    `json:"long_window_protected,omitempty"`
 	NativeHarness       bool    `json:"native_harness,omitempty"`
 	// Skip is why the router left a skipped account out: "paused",
-	// "spent" or "resting" ("" from an older Hub).
+	// "spent", "resting" or "not_listed" ("" from an older Hub).
 	Skip string `json:"skip,omitempty"`
+	// Moved: the group's thresholds put it behind the others, "low"
+	// (allowance under SwitchBelow) or "errors" (Errors in a row).
+	Moved  string  `json:"moved,omitempty"`
+	Errors int     `json:"errors,omitempty"`
+	Price  float64 `json:"price,omitempty"` // list price, USD per million in and out (cheapest)
 }
 
 // ImportPreview is gateway.ImportPreview.
@@ -183,6 +205,18 @@ func groupBody(g Group) map[string]any {
 	if g.AllowScarce {
 		m["allow_scarce"] = true
 	}
+	if len(g.Seats) > 0 {
+		m["seats"] = g.Seats
+	}
+	if g.SwitchBelow > 0 {
+		m["switch_below"] = g.SwitchBelow
+	}
+	if g.SwitchAfter > 0 {
+		m["switch_after"] = g.SwitchAfter
+	}
+	if len(g.DefaultFor) > 0 {
+		m["default_for"] = g.DefaultFor
+	}
 	if g.CrossVendor {
 		m["cross_vendor"] = true
 	}
@@ -228,10 +262,17 @@ func (l *Live) TryRoute(ctx context.Context, model, shape string) (*TryResult, e
 }
 
 func (l *Live) TryRouteForHarness(ctx context.Context, model, harness, shape string) (*TryResult, error) {
+	return l.TryRouteAs(ctx, model, harness, "", shape)
+}
+
+func (l *Live) TryRouteAs(ctx context.Context, model, harness, role, shape string) (*TryResult, error) {
 	var out TryResult
 	req := map[string]string{"model": model, "shape": shape}
 	if harness != "" {
 		req["harness"] = harness
+	}
+	if role != "" {
+		req["role"] = role
 	}
 	_, err := l.call(ctx, http.MethodPost, "/paddock/route/try", req, &out)
 	return &out, err
@@ -405,17 +446,32 @@ func (m *Mock) TryRoute(ctx context.Context, model, shape string) (*TryResult, e
 }
 
 func (m *Mock) TryRouteForHarness(ctx context.Context, model, harness, shape string) (*TryResult, error) {
+	return m.TryRouteAs(ctx, model, harness, "", shape)
+}
+
+// TryRouteAs in the sample: the gateway's group rules, roughly: the
+// default for role, the listed accounts, the switch threshold.
+func (m *Mock) TryRouteAs(ctx context.Context, model, harness, role, shape string) (*TryResult, error) {
 	m.mu.Lock()
 	gs := slices.Clone(m.st.ws.Groups)
 	accts := slices.Clone(m.st.ws.Accounts)
 	m.mu.Unlock()
-	res := &TryResult{Model: model, RoutedAs: model, Strategy: "smart"}
+	res := &TryResult{Model: model, RoutedAs: model, Strategy: "smart", Role: role}
 	find := func(ref string) (Group, bool) {
 		i := slices.IndexFunc(gs, func(g Group) bool { return "group/"+g.ID == ref })
 		if i < 0 {
 			return Group{}, false
 		}
 		return gs[i], true
+	}
+	if model == "group/auto" && role != "" {
+		for _, g := range gs {
+			if slices.Contains(g.DefaultFor, role) {
+				res.Defaulted, res.DefaultGroup, res.RoutedAs = role, g.ID, "group/"+g.ID
+				model = res.RoutedAs
+				break
+			}
+		}
 	}
 	g, ok := find(model)
 	if ok && g.Tiers != nil {
@@ -429,12 +485,32 @@ func (m *Mock) TryRouteForHarness(ctx context.Context, model, harness, shape str
 		g, ok = find(res.RoutedAs)
 	}
 	refs := []string{res.RoutedAs}
+	var moved []TrySeat
 	if ok {
 		refs = g.Models
 		if g.Strategy != "" {
 			res.Strategy = g.Strategy
 		}
+		if len(g.Seats) > 0 || g.SwitchBelow > 0 || g.SwitchAfter > 0 {
+			res.Rules = &TryRules{Group: g.ID, SwitchBelow: g.SwitchBelow, SwitchAfter: g.SwitchAfter, Listed: len(g.Seats) > 0}
+		}
 	}
+	listed := func(ref, acct string) bool {
+		if !ok || len(g.Seats) == 0 {
+			return true
+		}
+		named := false
+		for _, s := range g.Seats {
+			if s.Ref == ref {
+				named = true
+				if s.Account == "" || s.Account == acct {
+					return true
+				}
+			}
+		}
+		return !named
+	}
+	allPaused := true
 	for _, r := range refs {
 		pid, model, _ := strings.Cut(r, "/")
 		for _, a := range accts {
@@ -457,24 +533,43 @@ func (m *Mock) TryRouteForHarness(ctx context.Context, model, harness, shape str
 				NativeHarness:       harness != "" && strings.EqualFold(pid, harness),
 			}
 			switch {
+			case !listed(r, s.AccountID):
+				s.Skip = "not_listed"
+				res.Skipped = append(res.Skipped, s)
+				continue
 			case a.Paused:
 				s.Skip = "paused"
 				res.Skipped = append(res.Skipped, s)
+				res.Paused = append(res.Paused, pid+"/"+s.AccountID)
+				continue
+			}
+			allPaused = false
+			switch {
 			case used >= 100:
 				s.Skip = "spent"
 				res.Skipped = append(res.Skipped, s)
 			case a.RestUntil.After(time.Now()):
 				s.Skip = "resting"
 				res.Skipped = append(res.Skipped, s)
+			case ok && g.SwitchBelow > 0 && used >= 0 && 100-used < float64(g.SwitchBelow):
+				s.Moved = "low"
+				moved = append(moved, s)
 			default:
 				res.Seats = append(res.Seats, s)
 			}
 		}
 	}
+	res.Seats = append(res.Seats, moved...)
 	if len(res.Seats) == 0 {
+		if allPaused && len(res.Paused) > 0 {
+			res.Nothing = "every account for it is paused"
+			return res, nil
+		}
+		res.Paused = nil
 		res.Nothing = "every account for it is resting or used up"
 		return res, nil
 	}
+	res.Paused = nil
 	res.NoSticky = true
 	s := res.Seats[0]
 	head := res.Tier
