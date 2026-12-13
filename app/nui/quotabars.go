@@ -19,6 +19,9 @@ type QuotaBarsOpts struct {
 	// NameW is the width of the windows' names (60, the quotas card's,
 	// when zero; QuotaBars gives them room for "5 小时窗口").
 	NameW float32
+	// ColorOf, when set, colors each bar by the percent left instead
+	// (kit.QuotaColor: the one place the levels are set).
+	ColorOf func(left int) ui.Color
 }
 
 // QuotaBars is every quota window of an account (5h, week, week · Opus,
@@ -59,7 +62,12 @@ func QuotaBarsWith(c *ui.Context, a client.Account, o QuotaBarsOpts) ui.Element 
 	}
 	return ui.Column(c).Gap(6).Children(func() {
 		for i, q := range a.Windows {
-			quotaRow(c.Key(i), q, a, o.Color, o.Rest, o.NameW)
+			col := o.Color
+			if o.ColorOf != nil {
+				cur := q.Current(time.Now())
+				col = o.ColorOf(max(0, 100-int(cur.UsedPercent+0.5)))
+			}
+			quotaRow(c.Key(i), q, a, col, o.Rest, o.NameW, o.ColorOf != nil)
 		}
 	})
 }
@@ -75,7 +83,7 @@ func balanceText(q client.QuotaWindow) string {
 // quotaRow is one usage window on one line: its name, the bar, the
 // percent, and when it resets. A row too narrow for the time says it on a
 // line of its own, under the bar. A balance is its name and the amount.
-func quotaRow(c *ui.Context, q client.QuotaWindow, a client.Account, color ui.Color, rest bool, nameW float32) {
+func quotaRow(c *ui.Context, q client.QuotaWindow, a client.Account, color ui.Color, rest bool, nameW float32, exact bool) {
 	k := Tok(c)
 	q = q.Current(time.Now())
 	row := ui.Row(c).Gap(8).AlignItems(ui.Center)
@@ -91,6 +99,9 @@ func quotaRow(c *ui.Context, q client.QuotaWindow, a client.Account, color ui.Co
 		pct := int(q.UsedPercent + 0.5)
 		left := max(0, 100-pct)
 		bar := color.Mix(k.Text, .28)
+		if exact {
+			bar = color
+		}
 		if pct >= 100 {
 			bar = k.Orange
 		}

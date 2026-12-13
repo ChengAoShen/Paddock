@@ -30,7 +30,7 @@ type pairState struct {
 	err       string
 	busy      bool
 	known     map[string]bool // the devices paired when the code was made
-	how       bool            // How to pair is open
+	how       bool            // How to pair's popover is open
 	compat    bool            // the long code shows, for phones before 0.0.8
 	resetting bool            // a new code comes after Paired with
 	pairedAt  time.Time       // when Paired with showed: its check draws from then
@@ -314,28 +314,34 @@ func (a *App) PairBlock(c *ui.Context) {
 				st.compat = !st.compat
 			}
 		}
+		// The steps float by the button (SPEC §0.3): the code above stays put.
 		how := ui.ButtonBase(c).Gap(4).Justify(ui.Start).AlignSelf(ui.Center).Label(T("How to pair"))
 		how.Children(func() {
-			chev := "chevron.right"
-			if st.how {
-				chev = "chevron.down"
-			}
-			Icon(c, chev, 11).TextColor(k.Text3)
+			Icon(c, "suggest", 11).TextColor(k.Text3)
 			ui.Text(c, T("How to pair")).FontSize(FSXs).TextColor(k.Text3)
 		})
 		if how.Clicked() {
 			st.how = !st.how
 		}
-		if st.how {
-			ui.Column(c).Gap(4).AlignSelf(ui.Center).Children(func() {
+		// Closed once the button scrolls out of view or was not shown (the
+		// page was left), as kit.Popover does.
+		if r := how.Bounds(); st.how && (r.W == 0 && r.H == 0 || !how.InView()) {
+			st.how = false
+		}
+		ui.PopoverBase(c, how, &st.how, func(panel ui.Element) {
+			panel.AttachTo(how, ui.AnchorBottom, ui.AnchorTop).AttachEdgeMargin(8).MarginTop(6).
+				Width(300).Padding(12, 14).Gap(4).Radius(RTile).Clip().
+				Background(k.FrostBG.Over(k.SheetBG)).Border(1, k.FrostBorder).
+				Shadow(0, 16, 40, 0, ui.RGBA(30, 40, 80, .18))
+			panel.Children(func() {
 				for i, s := range []string{"Install Paddock on your phone", "Open it and tap Scan code", "Point it at this code"} {
 					ui.Text(c.Key(s), fmt.Sprint(i+1)+". "+T(s)).FontSize(FSXs).TextColor(k.Text2)
 				}
 				if off := st.offer; off != nil && off.Relay != "" {
-					ui.Text(c, T("On another network, the phone connects through the end-to-end encrypted relay.")).FontSize(FSXs).TextColor(k.Text3)
+					ui.Text(c, T("On another network, the phone connects through the end-to-end encrypted relay.")).FontSize(FSXs).TextColor(k.Text3).Wrap()
 				}
 			})
-		}
+		})
 	})
 }
 

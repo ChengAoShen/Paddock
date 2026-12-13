@@ -75,14 +75,12 @@ func TestMachinesShowVersions(t *testing.T) {
 	if !tt.HasText("Older than this machine") {
 		t.Fatalf("no relation: %q", tt.Texts())
 	}
-	// The versions are in the unfolded cards.
-	for _, fold := range []string{"12 in all", "3 in all"} {
-		if err := tt.Click(fold); err != nil {
+	// The versions are in the cards' details, one popover at a time.
+	for i, s := range []string{"Paddock 0.0.5", "Paddock 0.0.6"} {
+		if err := tt.Click([]string{"12 in all", "3 in all"}[i]); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
-	}
-	for _, s := range []string{"Paddock 0.0.5", "Paddock 0.0.6"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}

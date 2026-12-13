@@ -2,8 +2,8 @@ package quotas
 
 import (
 	"context"
+	"regexp"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -54,7 +54,8 @@ func (s *ownSample) SetOwnLoginPooled(ctx context.Context, kind string, pooled b
 // signed in there, and the switch puts it in.
 func TestOwnLogin(t *testing.T) {
 	src := &ownSample{Mock: client.NewMock(false)}
-	_, tt := joinedApp(t, src, "/quotas")
+	a, tt := joinedApp(t, src, "/quotas")
+	openDetail(a, tt, "claude/max") // the switch and the chips are in its popover
 	for _, s := range []string{"Found on this machine", "This machine's Claude Code login", "In the pool", "Added through Paddock",
 		"a@example.com left the pool. This machine's Claude Code login is now b@example.com.", "19% left"} {
 		if !tt.HasText(s) {
@@ -64,13 +65,18 @@ func TestOwnLogin(t *testing.T) {
 	countQuotaLines := func(tt *ui.Tester) int {
 		count := 0
 		for _, text := range tt.Texts() {
-			if strings.HasSuffix(text, "% left") {
+			if pctOnly.MatchString(text) { // a card's window: "19%"
 				count++
 			}
 		}
 		return count
 	}
+	a.Router.Replace("/quotas") // the popover closed: count the cards' lines
+	accountsStateOf(a).detail = ""
+	tt.Frame()
+	tt.Frame()
 	inPool := countQuotaLines(tt)
+	openDetail(a, tt, "claude/max")
 	texts := tt.Texts()
 	if slices.Index(texts, "b@example.com") > slices.Index(texts, "ChatGPT Pro") {
 		t.Fatal("the own login is not first")
@@ -195,4 +201,19 @@ func TestRefreshOnPhoneIsSmall(t *testing.T) {
 	if r.H > 32 || r.W > 32 {
 		t.Errorf("Refresh is %vx%v", r.W, r.H)
 	}
+}
+
+var pctOnly = regexp.MustCompile(`^[0-9]+%$`)
+
+// accountsStateOf is the quotas page's state in a test.
+func accountsStateOf(a *nui.App) *state {
+	return nui.StateOf(a, "pages.quotas.accounts", func() *state { return &state{filter: "all"} })
+}
+
+// openDetail opens an account's details over the page, as clicking its
+// card does.
+func openDetail(a *nui.App, tt *ui.Tester, id string) {
+	accountsStateOf(a).detail = id
+	tt.Frame()
+	tt.Frame()
 }

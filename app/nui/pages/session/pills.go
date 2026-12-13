@@ -261,6 +261,28 @@ func pillMenu(a *nui.App, c *ui.Context, b ui.Element, name string, build func(m
 	ui.Box(c.Key(name+"-menu")).Absolute().Left(0).Top(y).Size(28, 1).PopoverMenuButton(build, look)
 }
 
+// buttonMenu gives the round button b (inside its Children) a menu that
+// opens right above it, its right edge on the button's (SPEC §4: the ⋯
+// Agent options menu), flipping below only where the window has no room.
+// It hangs from a line along the drawn circle's top: on a phone the
+// button's touch area is taller than the circle it shows.
+func buttonMenu(a *nui.App, c *ui.Context, b ui.Element, name string, build func(m *ui.Menu)) {
+	open := pageStateOf(a).pillOpen[name]
+	if open == nil {
+		open = new(bool)
+		pageStateOf(a).pillOpen[name] = open
+	}
+	if b.Clicked() {
+		*open = !*open
+	}
+	inset := float32(0)
+	if h := b.Bounds().H; h > 28 {
+		inset = (h - 28) / 2
+	}
+	look := nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorTopEnd, Self: ui.AnchorBottomEnd, Open: open})
+	ui.Box(c.Key(name+"-menu")).Absolute().Left(0).Right(0).Top(inset).Height(1).PopoverMenuButton(build, look)
+}
+
 // modes are the permission modes (approvals.tsx modes).
 var modes = [][3]string{
 	{"ask", "Ask before changes", "Changes ask"},

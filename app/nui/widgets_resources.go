@@ -45,6 +45,10 @@ func CardGridIn(c *ui.Context, minW float32, maxCols int, gap, inset float32) ui
 // phoneSheetW is the widest window SheetDialog is a sheet from the bottom in.
 const phoneSheetW = 500
 
+// IsPhoneWidth reports whether a window w wide is a phone's: its dialogs
+// are sheets from the bottom (kit.Drawer, kit.Sheet, SheetDialog).
+func IsPhoneWidth(w float32) bool { return w <= phoneSheetW }
+
 // SheetDialog is a dialog over the window (treeops.tsx's Modal, .nm-modal):
 // a glass sheet with its title and a close button, its body, and a row of
 // buttons at its foot (foot may be nil). It shows while *open; Escape or

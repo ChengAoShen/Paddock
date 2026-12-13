@@ -17,6 +17,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 func init() {
@@ -38,6 +39,8 @@ type state struct {
 	// focus is the account the page was opened on (?account=<id>), marked
 	// for a moment; focused is the last one asked for, scrolled to once.
 	focus, focused, scrolled string
+	// detail is the account whose details float over the page ("": none).
+	detail string
 	// asked: the Hub was asked for a usage read when the page opened.
 	asked bool
 	// reading: the Refresh button's read runs (it spins, and is off).
@@ -120,17 +123,6 @@ func view(c *ui.Context, p *nui.Page) { accounts(c, p, false) }
 
 // Accounts renders the subscription controls and cards on the routing page.
 func Accounts(c *ui.Context, p *nui.Page) { accounts(c, p, true) }
-
-// AccountCard renders an account with its existing management actions.
-func AccountCard(c *ui.Context, p *nui.Page, w *client.Workspace, a client.Account) {
-	for _, login := range ownShown(w) {
-		if ownAccount([]client.Account{a}, login) != nil {
-			accountCard(c, p, a, &login, canManage(w), false, false)
-			return
-		}
-	}
-	accountCard(c, p, a, nil, canManage(w), false, false)
-}
 
 func accounts(c *ui.Context, p *nui.Page, embedded bool) {
 	k := nui.Tok(c)
@@ -442,15 +434,157 @@ func stat(c *ui.Context, v, label string, color ui.Color) {
 	})
 }
 
-// accountCard is one account of the pool (.qcard); own is this machine's
-// own login it is signed in at, which adds its switch.
+// accountCard is one account of the pool (.card, SPEC §6): its logo,
+// name, plan and state; its 5-hour and weekly windows side by side; what
+// it served today. Clicking it opens its details over the page
+// (accountDetail): a popover by the card, a sheet on a phone. Nothing
+// unfolds in the grid. own is this machine's own login it is signed in
+// at; mark and scroll: opened from the flow (?account=).
 func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLogin, full, mark, scroll bool) {
 	k := nui.Tok(c)
+	st := accountsState(p)
 	ed, canEdit := p.App.Backend().Source().(client.QuotaRoutingAPI)
 	canEdit = canEdit && full && (a.Editable || a.Removable)
 	rest := resting(a)
-	color := vendorColor(a.Icon, k.Accent)
-	menu := func(m *ui.Menu) {
+	title := a.Label
+	if a.Kind == client.KindLAN { // another machine's pool, borrowed
+		title = nui.T("From {0}", a.Label)
+	}
+	card := kit.CardButton(c).LineHeight(1.4)
+	if mark {
+		card.Border(2, k.Accent)
+	}
+	if scroll {
+		card.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollCenter})
+	}
+	if canEdit {
+		card.PopoverMenu(cardMenu(p, a, ed), nui.ContextLook(c)) // right-click: the detail's "⋯" menu
+	}
+	if card.Clicked() {
+		if st.detail == a.ID {
+			st.detail = ""
+		} else {
+			st.detail = a.ID
+		}
+	}
+	card.Children(func() {
+		kit.Row(c).Gap(10).Children(func() {
+			kit.Avatar(c, a.Icon, a.Provider, 30)
+			ui.Column(c).MinWidth(0).Grow(1).Shrink(1).LineHeight(1.25).Children(func() {
+				ui.Text(c, title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Tooltip(strings.TrimSpace(title + "  " + a.Mask))
+				ui.Text(c, source(p.Workspace(), a)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+			})
+			if a.Plan != "" {
+				kit.Chip(c, a.Plan)
+			}
+			switch {
+			case rest:
+				kit.Pill(c, nui.T("Resting"), kit.Wait)
+			case a.Error != "":
+				kit.Pill(c, nui.T("Error"), kit.Err)
+			default:
+				kit.Pill(c, nui.T("Available"), kit.Run)
+			}
+		})
+		windowsRow(c, a)
+		var foot []string
+		if a.Requests > 0 {
+			foot = append(foot, nui.T("{0} requests today", a.Requests))
+		}
+		switch n := len(a.Sessions); {
+		case n == 1:
+			foot = append(foot, nui.T("1 conversation on it now"))
+		case n > 1:
+			foot = append(foot, nui.T("{0} conversations on it now", n))
+		}
+		// Why it rests; an error's words are in its details (usageNote).
+		if rest && a.RestWhy != "" {
+			ui.Text(c, restReason(a.RestWhy)).FontSize(nui.FSXs).TextColor(k.OrangeFG).SingleLine()
+		}
+		if len(foot) > 0 {
+			ui.Text(c, strings.Join(foot, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+		}
+	})
+	open := st.detail == a.ID
+	if !open {
+		return
+	}
+	body := func() { accountDetail(c, p, p.Workspace(), a, own, full) }
+	if p.Phone {
+		kit.Sheet(c, &open, title, body, nil)
+	} else {
+		kit.Popover(c, card, &open, kit.PopoverOpts{Width: 380}, body)
+	}
+	if !open && st.detail == a.ID {
+		st.detail = ""
+	}
+}
+
+// source is where an account comes from, under its name: its vendor and
+// the machine it was signed in on.
+func source(w *client.Workspace, a client.Account) string {
+	if a.Kind == client.KindLAN {
+		return nui.T("Another machine's pool, on the local network")
+	}
+	s := cmp.Or(nui.VendorName(a.Kind, ""), a.Provider)
+	if m := signedOn(w, a); m != "" {
+		s += " · " + nui.T("Signed in on {0}", m)
+	}
+	return s
+}
+
+// windowsRow is the card's two windows side by side: 5 hours and the
+// week (the first two it has), each its bar, what is left and when it
+// resets; a balance, or a line saying there is no reading.
+func windowsRow(c *ui.Context, a client.Account) {
+	k := nui.Tok(c)
+	now := time.Now()
+	ws := cardWindows(a, now)
+	if len(ws) == 0 {
+		s := nui.T("No quota reading")
+		for _, q := range a.Windows {
+			if q.Kind == "balance" {
+				s = nui.QuotaLine(client.Account{Windows: []client.QuotaWindow{q}}) // "Balance $12.30"
+			}
+		}
+		ui.Text(c, s).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+		return
+	}
+	ui.Row(c).Gap(14).AlignItems(ui.Start).Children(func() {
+		for i, q := range ws {
+			left := max(0, 100-int(q.UsedPercent+0.5))
+			reset := nui.ResetText(q.ResetAt)
+			if left == 0 && resting(a) {
+				reset = nui.RecoverText(a.RestUntil) // when the account serves again, not the window's reset
+			}
+			kit.QuotaLine(c.Key(i), nui.QuotaWindowName(q), left, reset).Grow(1).Basis(0)
+		}
+	})
+}
+
+// cardWindows are the windows a card shows: its 5-hour and weekly ones
+// first, then the others, two at most; no balance.
+func cardWindows(a client.Account, now time.Time) []client.QuotaWindow {
+	var out []client.QuotaWindow
+	for _, pass := range []func(client.QuotaWindow) bool{
+		func(q client.QuotaWindow) bool { return q.Kind == "5h" && q.Scope == "" },
+		func(q client.QuotaWindow) bool { return q.Kind == "week" && q.Scope == "" },
+		func(client.QuotaWindow) bool { return true },
+	} {
+		for _, q := range a.Windows {
+			q = q.Current(now)
+			if q.Kind == "balance" || !pass(q) || slices.ContainsFunc(out, func(o client.QuotaWindow) bool { return o.Kind == q.Kind && o.Scope == q.Scope }) {
+				continue
+			}
+			out = append(out, q)
+		}
+	}
+	return out[:min(2, len(out))]
+}
+
+// cardMenu is an account's "⋯" menu: change its key, remove it, sign out.
+func cardMenu(p *nui.Page, a client.Account, ed client.QuotaRoutingAPI) func(m *ui.Menu) {
+	return func(m *ui.Menu) {
 		if a.Editable {
 			if m.Item(nui.T("Change key…")).Chosen() {
 				*keyEditOf(p.App) = keyEdit{open: true, provider: a.Provider, label: a.Label}
@@ -467,71 +601,60 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 			}
 		}
 	}
-	// The web's line heights: 1.45 (the body's), 1.25 in the head.
-	card := nui.Glass(c, ui.Column(c).Radius(nui.RPanel).Padding(12, 14).Gap(8).MinWidth(0).LineHeight(1.4))
-	// Opened from the flow (?account=): scrolled to, marked for a moment.
-	if mark {
-		card.Border(2, k.Accent)
+}
+
+// AccountDetail is an account's details, as its card's popover shows
+// them: the routing page's account boxes open the same.
+func AccountDetail(c *ui.Context, p *nui.Page, w *client.Workspace, a client.Account) {
+	for _, login := range ownShown(w) {
+		if ownAccount([]client.Account{a}, login) != nil {
+			accountDetail(c, p, w, a, &login, canManage(w))
+			return
+		}
 	}
-	if scroll {
-		card.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollCenter})
-	}
-	if canEdit {
-		card.PopoverMenu(menu, nui.ContextLook(c)) // right-click: the "⋯" menu
-	}
-	card.Children(func() {
-		ui.Row(c).Gap(10).Children(func() {
-			nui.Mark(c, a.Icon, a.Provider, 34)
+	accountDetail(c, p, w, a, nil, canManage(w))
+}
+
+// accountDetail is what an account's popover shows: its name and menu;
+// whether it is in the pool (this machine's own login); every window with
+// its bar and reset; credits, why it rests, how fresh the reading is;
+// signing in again; its attributes as chips (cost tier and the rest).
+func accountDetail(c *ui.Context, p *nui.Page, w *client.Workspace, a client.Account, own *client.OwnLogin, full bool) {
+	k := nui.Tok(c)
+	ed, canEdit := p.App.Backend().Source().(client.QuotaRoutingAPI)
+	canEdit = canEdit && full && (a.Editable || a.Removable)
+	rest := resting(a)
+	ui.Column(c).Gap(10).MinWidth(0).LineHeight(1.4).Children(func() {
+		kit.Row(c).Gap(10).Children(func() {
+			kit.Avatar(c, a.Icon, a.Provider, 30)
 			ui.Column(c).MinWidth(0).Grow(1).Shrink(1).LineHeight(1.25).Children(func() {
-				// One line, whole in its tooltip: an email broken across
-				// lines read as two names.
 				title := a.Label
-				if a.Kind == client.KindLAN { // another machine's pool, borrowed
+				if a.Kind == client.KindLAN {
 					title = nui.T("From {0}", a.Label)
 				}
 				ui.Text(c, title).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text).SingleLine().Tooltip(strings.TrimSpace(title + "  " + a.Mask))
-				// Its plan; with none, whose sign-in an email is (the
-				// provider's id said nothing the name did not).
-				sub := a.Plan
-				if sub == "" && strings.Contains(a.Label, "@") {
-					sub = nui.VendorName(a.Kind, "")
-				}
-				if a.Kind == client.KindLAN {
-					sub = nui.T("Another machine's pool, on the local network")
-				}
-				if sub != "" {
+				if sub := cmp.Or(a.Plan, source(w, a)); sub != "" {
 					ui.Text(c, sub).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
 				}
 			})
-			switch {
-			case rest:
-				nui.Pill(c, nui.T("Resting"), nui.ToneWarn)
-			case a.Error != "":
-				nui.Pill(c, nui.T("Error"), nui.ToneError)
-			default:
-				nui.Pill(c, nui.T("Available"), nui.ToneOK)
-			}
 			if canEdit {
-				nui.IconBtn(c, "more", nui.T("More"), 14).PopoverMenuButton(menu, cardMenuLook(c))
+				nui.IconBtn(c, "more", nui.T("More"), 14).PopoverMenuButton(cardMenu(p, a, ed), cardMenuLook(c))
 			}
 		})
-		if a.Requests > 0 {
-			// What it served today; its tokens and cost (no longer chips:
-			// the page's row has the totals) in the tooltip.
-			ui.Text(c, nui.T("{0} requests today", a.Requests)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(usageTip(a))
-		}
 		if own != nil {
-			ownSwitch(c, p, p.Workspace(), *own, full)
+			ownSwitch(c, p, w, *own, full)
 		}
 		if n := len(a.Sessions); n > 0 {
 			on := nui.T("{0} conversations on it now", n)
 			if n == 1 {
 				on = nui.T("1 conversation on it now")
 			}
-			ui.Text(c, on).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().
-				Tooltip(sessionsTip(p.Workspace(), a.Sessions))
+			ui.Text(c, on).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().Tooltip(sessionsTip(w, a.Sessions))
 		}
-		nui.QuotaBarsWith(c, a, nui.QuotaBarsOpts{Color: color, Rest: rest})
+		if a.Requests > 0 {
+			ui.Text(c, nui.T("{0} requests today", a.Requests)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(usageTip(a))
+		}
+		nui.QuotaBarsWith(c, a, nui.QuotaBarsOpts{Rest: rest, ColorOf: func(left int) ui.Color { return kit.QuotaColor(c, left) }})
 		if s := nui.CreditsText(a.Credits); s != "" {
 			tip := nui.T("With no credits left, a used-up window rests the account until it renews.")
 			col := k.Text3
@@ -544,7 +667,7 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 		if rest && a.RestWhy != "" {
 			ui.Text(c, restReason(a.RestWhy)).FontSize(nui.FSXs).TextColor(k.OrangeFG)
 		}
-		if line, raw := usageNote(p.Workspace(), a); line != "" {
+		if line, raw := usageNote(w, a); line != "" {
 			col := k.Text3
 			if a.Error != "" {
 				col = k.RedFG
@@ -555,13 +678,10 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 			}
 		}
 		if full && signInExpired(a) {
-			if nui.Btn(c, nui.T("Sign in again"), "person.crop.circle", nui.BtnDefault, nui.BtnSm).Clicked() {
+			if nui.Btn(c, nui.T("Sign in again"), "person.crop.circle", nui.BtnDefault, nui.BtnSm).AlignSelf(ui.Start).Clicked() {
 				signInAgain(p)
 			}
 		}
-		// The chips sit at the card's bottom, whatever its row's height:
-		// its attributes, the most telling first (PLAN-整修 principle 5).
-		ui.Spacer(c)
 		accountChips(c, p, a)
 	})
 }
@@ -717,21 +837,6 @@ func money(usd, cny float64) string {
 		return fmt.Sprintf("$%.0f", usd)
 	}
 	return fmt.Sprintf("$%.2f", usd)
-}
-
-var vendorColors = map[string]string{
-	"claude": "#d97757", "claudecode": "#d97757", "anthropic": "#d97757", "openai": "#10a37f", "codex": "#10a37f", "chatgpt": "#10a37f",
-	"gemini": "#4c7cf3", "geminicli": "#4c7cf3", "antigravity": "#4c7cf3", "google": "#4c7cf3", "githubcopilot": "#24292f", "copilot": "#24292f",
-	"zhipu": "#3859ff", "zai": "#3859ff", "glm": "#3859ff", "minimax": "#e8336e", "hunyuan": "#0052d9", "kimi": "#111111", "moonshot": "#111111",
-	"volcengine": "#3c6df0", "doubao": "#3c6df0", "deepseek": "#4d6bfe", "qwen": "#615ced", "bailian": "#615ced", "opencode": "#6e6e73",
-	"xai": "#111111", "grok": "#111111", "mistral": "#fa520f", "openrouter": "#6467f2", "ollama": "#111111", "stepfun": "#005aff",
-}
-
-func vendorColor(icon string, def ui.Color) ui.Color {
-	if h, ok := vendorColors[strings.ToLower(icon)]; ok {
-		return ui.Hex(h)
-	}
-	return def
 }
 
 // strategies are how a subscription's accounts take turns.

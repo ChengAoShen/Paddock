@@ -11,6 +11,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 	"paddock/app/nui/pages/quotas"
 )
 
@@ -20,7 +21,7 @@ import (
 // an account refused and passed on is a dashed link; a resting account
 // is greyed with when it is back. Hover (or tap) a box or a link for its
 // numbers and its last decisions; click a conversation to open it, an
-// account for its card on Subscriptions. With nothing routed in the
+// account for its details in a popover by its box. With nothing routed in the
 // window the flow is drawn from the setup alone, faintly.
 //
 // Taken from Magpie's routing view (internal/gui/assets/plugins/routing):
@@ -208,20 +209,6 @@ func flowView(c *ui.Context, p *nui.Page, w *client.Workspace, fs *flowState) {
 			return
 		}
 		desktopFlow(c, p, w, &g, fs)
-		for _, account := range w.Accounts {
-			if account.ID != fs.tapped || fs.tapped == "" {
-				continue
-			}
-			nui.Card(c).MinWidth(0).Width(320).MaxWidth(320).AlignSelf(ui.End).MarginTop(12).Padding(8).Gap(6).Children(func() {
-				ui.Row(c).Justify(ui.End).Children(func() {
-					if nui.IconBtn(c, "xmark", nui.T("Close"), 14).Clicked() || c.Shortcut(0, ui.KeyEscape) {
-						fs.tapped = ""
-					}
-				})
-				quotas.AccountCard(c, p, w, account)
-			})
-			break
-		}
 	})
 }
 
@@ -425,6 +412,18 @@ func flowNode(c *ui.Context, p *nui.Page, pl *placed, fs *flowState, lit bool) u
 			} else {
 				fs.tapped = n.Account.ID
 			}
+		}
+	}
+	// An account's details float by its box (SPEC §7): the quotas card's
+	// popover, nothing unfolding under the diagram.
+	if n.Account != nil && fs.tapped == n.Account.ID {
+		open := true
+		a := *n.Account
+		kit.Popover(c, b, &open, kit.PopoverOpts{Width: 380}, func() {
+			quotas.AccountDetail(c, p, p.Workspace(), a)
+		})
+		if !open {
+			fs.tapped = ""
 		}
 	}
 	b.Children(func() {

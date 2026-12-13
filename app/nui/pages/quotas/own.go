@@ -8,6 +8,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // The programs' own sign-ins on this machine (Claude Code's, Codex's,
@@ -124,15 +125,15 @@ func ownOutCard(c *ui.Context, p *nui.Page, w *client.Workspace, o client.OwnLog
 	k := nui.Tok(c)
 	agent := ownAgent(o.Kind)
 	// Its own height, not its row's: beside a full card it would be half empty.
-	card := nui.Glass(c, ui.Column(c).Radius(nui.RPanel).Padding(12, 14).Gap(8).MinWidth(0).LineHeight(1.4).AlignSelf(ui.Start))
+	card := kit.Card(c).LineHeight(1.4).AlignSelf(ui.Start)
 	card.Children(func() {
 		ui.Row(c).Gap(10).Opacity(.55).Children(func() {
-			nui.Mark(c, client.IconFor(o.Provider, o.Kind), o.Provider, 34)
+			kit.Avatar(c, client.IconFor(o.Provider, o.Kind), o.Provider, 30)
 			ui.Column(c).MinWidth(0).Grow(1).Shrink(1).LineHeight(1.25).Children(func() {
-				ui.Text(c, cmp.Or(o.Label, nui.T("Signed out"))).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text).SingleLine().Tooltip(o.Label)
+				ui.Text(c, cmp.Or(o.Label, nui.T("Signed out"))).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Tooltip(o.Label)
 				ui.Text(c, agent).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
 			})
-			nui.Pill(c, nui.T("Not in the pool"), nui.ToneGray)
+			kit.Pill(c, nui.T("Not in the pool"), kit.Idle)
 		})
 		ownSwitch(c, p, w, o, full)
 		// One line: the change of person is told by the switch's own line.

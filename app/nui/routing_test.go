@@ -72,6 +72,7 @@ func TestRoutingFlowDesktop(t *testing.T) {
 	settle(tt)
 	tt.Move(5, 5)
 	settle(tt)
+	kimi := countText(tt, "Kimi Code")
 	if err := tt.Click("Kimi Code"); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +80,10 @@ func TestRoutingFlowDesktop(t *testing.T) {
 	if got := a.Router.Path(); got != "/routing" {
 		t.Errorf("clicked an account: %s", got)
 	}
-	routingHas(t, tt, "Close")
+	// Its details float by its box: its name again, over the page.
+	if n := countText(tt, "Kimi Code"); n < kimi+1 {
+		t.Errorf("clicking an account showed no details: %d \"Kimi Code\" before, %d after", kimi, n)
+	}
 
 }
 
@@ -210,7 +214,7 @@ func TestRoutingNewGroupFlow(t *testing.T) {
 	}
 	settle(tt)
 	routingHas(t, tt, "Delete group/cheap?")
-	if err := tt.Click("Delete"); err != nil {
+	if err := tt.Click("Delete group/cheap"); err != nil { // in the popover by the card's Delete
 		t.Fatal(err)
 	}
 	settle(tt)
@@ -327,4 +331,15 @@ func TestRoutingShots(t *testing.T) {
 			nuitest.SavePNG(t, filepath.Join(dir, "routing-"+s.name+".png"), tt.Image())
 		})
 	}
+}
+
+// countText is how many texts of the last frame are s.
+func countText(tt *ui.Tester, s string) int {
+	n := 0
+	for _, l := range tt.Texts() {
+		if l == s {
+			n++
+		}
+	}
+	return n
 }

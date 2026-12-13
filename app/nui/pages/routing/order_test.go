@@ -70,18 +70,11 @@ func TestQuotasAnchor(t *testing.T) {
 	}
 }
 
-// The log is folded until its heading is clicked.
-func TestLogFolded(t *testing.T) {
+// The log shows on opening: nothing unfolds in place (SPEC §0.3, §7).
+func TestLogShown(t *testing.T) {
 	tt := pageAt(t, "/routing", 6000)
-	if tt.HasText("Latency") {
-		t.Fatal("the log is open on opening")
-	}
-	if err := tt.Click("Recent requests"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
 	if !tt.HasText("Latency") {
-		t.Fatalf("the log did not open: %q", tt.Texts())
+		t.Fatalf("the log is not shown: %q", tt.Texts())
 	}
 }
 
