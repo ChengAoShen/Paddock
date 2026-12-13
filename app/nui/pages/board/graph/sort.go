@@ -27,11 +27,11 @@ func finished(s client.Status) bool {
 // Rank is the attention rank: waiting for approval > error > running > idle > stopped > done.
 func Rank(a *client.Agent, approvals map[string]int) int {
 	switch {
-	case a.Status == client.StatusWaiting || approvals[a.ID] > 0:
+	case a.Shown() == client.StatusWaiting:
 		return 0
-	case a.Status == client.StatusError:
+	case a.Shown() == client.StatusError:
 		return 1
-	case a.Status == client.StatusRunning || a.Status == client.StatusStarting:
+	case client.Busy(a.State) || a.Status == client.StatusRunning || a.Status == client.StatusStarting:
 		return 2
 	case a.Status == client.StatusIdle || a.Status == client.StatusQueued:
 		return 3

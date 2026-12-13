@@ -553,7 +553,7 @@ func subShown(s *client.Agent, approvals map[string]int) bool {
 	if s.BgTask != "" {
 		return true
 	}
-	if s.Ended || s.Status == client.StatusError {
+	if s.Ended || s.Shown() == client.StatusError {
 		return false
 	}
 	return !finished(s.Status) || Lively(s, approvals)

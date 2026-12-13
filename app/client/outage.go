@@ -76,17 +76,6 @@ func (o *Outage) Text() string {
 	return s
 }
 
-// outageStatus is the status a session shows with outage o: one whose
-// program is gone reads as failed, not as put to sleep (a stopped session
-// is one the person or the Hub stopped), so lists keep it in sight and
-// offer Resume.
-func outageStatus(st Status, o *Outage) Status {
-	if o != nil && !o.Running && st == StatusStopped {
-		return StatusError
-	}
-	return st
-}
-
 // outage folds an outage event: a line saying the session is
 // disconnected or out of allowance (Note.Kind "outage": Title the kind,
 // Agent whose allowance, Detail until when, RFC 3339, or of a

@@ -153,19 +153,19 @@ func (p Project) NoNewWork() bool { return p.Gone || p.Away }
 
 // Task is one thing to get done, by a team of one or more agents.
 type Task struct {
-	ID        string    `json:"id"`
-	ProjectID string    `json:"project_id"`
-	Title     string    `json:"title"`
-	Status    Status    `json:"status"`
+	ID        string `json:"id"`
+	ProjectID string `json:"project_id"`
+	Title     string `json:"title"`
+	Status    Status `json:"status"`
 	// State is the task's state (agents.TaskState): the Hub's snapshot's,
 	// else derived the same way (states.go). Status is it in older words.
-	State     State     `json:"state,omitempty"`
-	Branch    string    `json:"branch,omitempty"`
-	Template  string    `json:"template,omitempty"` // solo | lead-workers | variants
-	Lead      string    `json:"lead,omitempty"`     // the lead agent's session id
-	Progress  float64   `json:"progress"`           // 0..1
-	Created   time.Time `json:"created"`
-	Updated   time.Time `json:"updated"`
+	State    State     `json:"state,omitempty"`
+	Branch   string    `json:"branch,omitempty"`
+	Template string    `json:"template,omitempty"` // solo | lead-workers | variants
+	Lead     string    `json:"lead,omitempty"`     // the lead agent's session id
+	Progress float64   `json:"progress"`           // 0..1
+	Created  time.Time `json:"created"`
+	Updated  time.Time `json:"updated"`
 	// Badges are the workflow marks of the tree, as icon keys: loop,
 	// schedule, trigger, watch; Workflow is its WorkflowInfo id.
 	Badges   []string `json:"badges,omitempty"`

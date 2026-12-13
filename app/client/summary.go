@@ -166,7 +166,7 @@ func Summarize(w *Workspace, t Task, now time.Time) TaskSummary {
 			}
 		}
 		switch {
-		case a.Status == StatusError:
+		case a.Status == StatusError || a.State == agents.Error:
 			s.Needs = append(s.Needs, NeedItem{Kind: errorKind(nonEmpty(a.Error, a.Activity)), AgentID: a.ID, Agent: a.Name, Text: oneLine(nonEmpty(a.Error, a.Activity), 160)})
 		case a.StartedAs != "" && a.SignedInAs != "" && a.StartedAs != a.SignedInAs && a.Status != StatusStopped:
 			s.Needs = append(s.Needs, NeedItem{Kind: NeedSignIn, AgentID: a.ID, Agent: a.Name, Text: a.StartedAs})
@@ -224,6 +224,27 @@ func Summarize(w *Workspace, t Task, now time.Time) TaskSummary {
 	// agents.PhaseOf; the board puts a task with attention items under
 	// needs you on top of it (矛盾 13).
 	s.Phase = string(agents.PhaseOf(TaskStateOf(w, t), s.Accepted))
+	return s
+}
+
+// BoardSummary is Summarize with the board's column: a task with
+// attention items (w.Attention) needs the person (矛盾 13); one in needs
+// by its state with none listed goes where its work is. The board's
+// columns and the Overview's column counts both read it.
+func BoardSummary(w *Workspace, t Task, now time.Time) TaskSummary {
+	s := Summarize(w, t, now)
+	if len(AttentionForTask(w, t.ID)) > 0 {
+		s.Phase = PhaseNeeds
+	} else if s.Phase == PhaseNeeds {
+		switch {
+		case s.Working > 0:
+			s.Phase = PhaseWorking
+		case s.Accepted:
+			s.Phase = PhaseFinished
+		default:
+			s.Phase = PhaseAccept
+		}
+	}
 	return s
 }
 
@@ -300,12 +321,13 @@ type StateSpan struct {
 }
 
 func stateOf(s Status) string {
-	switch s {
-	case StatusRunning, StatusStarting:
+	st := agents.StateOf(agents.Signals{Process: string(s)})
+	switch {
+	case agents.Busy(st):
 		return StateWorking
-	case StatusWaiting:
+	case st == agents.NeedsYou:
 		return StateWaiting
-	case StatusIdle, StatusDone, StatusQueued:
+	case st == agents.Idle || st == agents.Done:
 		return StateIdle
 	}
 	return StateAsleep

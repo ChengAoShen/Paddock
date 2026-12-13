@@ -39,20 +39,7 @@ func boardTasks(w *client.Workspace, inView []client.Agent, now time.Time) []cli
 	var out []client.TaskSummary
 	for _, t := range nui.SortTasks(w) {
 		if has[t.ID] {
-			summary := client.Summarize(w, t, now)
-			if len(client.AttentionForTask(w, t.ID)) > 0 {
-				summary.Phase = client.PhaseNeeds
-			} else if summary.Phase == client.PhaseNeeds {
-				switch {
-				case summary.Working > 0:
-					summary.Phase = client.PhaseWorking
-				case summary.Accepted:
-					summary.Phase = client.PhaseFinished
-				default:
-					summary.Phase = client.PhaseAccept
-				}
-			}
-			out = append(out, summary)
+			out = append(out, client.BoardSummary(w, t, now))
 		}
 	}
 	return out
