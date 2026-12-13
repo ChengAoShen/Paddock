@@ -162,10 +162,15 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 	ui.Grid(c).ColumnTracks(tracks...).GapX(10).AlignItems(ui.Center).MinHeight(46).Padding(padY, 12).Children(func() {
 		nui.Logo(c, pr.Icon, pr.Name, 20)
 		ui.Column(c).MinWidth(0).Children(func() {
-			ui.Text(c, pr.Name).FontWeight(600).TextColor(k.Text).SingleLine()
-			// What it does under Paddock, found by running it.
-			if l, tip := limitLine(pr); l != "" && pr.Installed {
-				nui.Faint(c, l).SingleLine().Tooltip(tip)
+			name := ui.Text(c, pr.Name).FontWeight(600).TextColor(k.Text).SingleLine()
+			// What it does under Paddock, found by running it: what it
+			// misses under its name, the rest in the tooltip.
+			if l, tip := limitLine(pr); pr.Installed && (l != "" || tip != "") {
+				if l != "" {
+					nui.Faint(c, l).SingleLine().Tooltip(tip)
+				} else {
+					name.Tooltip(tip)
+				}
 			}
 			// The other machines that have it: one click shows them.
 			if others := alsoOn(m.ms, m.cur, pr.ID); len(others) > 0 {
@@ -302,15 +307,18 @@ func limitLine(pr client.Program) (line, tip string) {
 		// it asks before each edit even where edits are allowed (Pi)
 		not = append(not, nui.T("Auto-allow edits"))
 	}
-	// What is missing comes first, so a narrow column still shows it.
-	line = nui.T("All of it: {0}", strings.Join(has, " · "))
+	// The row says only what is missing (SPEC §11.3: a status, not a list);
+	// what it does, and the version that showed it, is the tooltip. A
+	// program that does all of it has no line.
+	full := nui.T("All of it: {0}", strings.Join(has, " · "))
 	if len(not) > 0 {
 		line = nui.T("no {0}", strings.Join(not, nui.T(", ")))
+		full = line
 		if len(has) > 0 {
-			line = nui.T("{0}; {1}", line, strings.Join(has, " · "))
+			full = nui.T("{0}; {1}", line, strings.Join(has, " · "))
 		}
 	}
-	return line, nui.T("{0} (checked with {1})", line, cn.Verified)
+	return line, nui.T("{0} (checked with {1})", full, cn.Verified)
 }
 
 func modelIcon(w *client.Workspace, id string) string {
