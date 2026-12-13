@@ -1,0 +1,20 @@
+package nui
+
+// Chinese translations: the image viewer (kit/imageviewer.go, SPEC §11.1).
+func init() {
+	for en, zh := range map[string]string{
+		"Image viewer":             "图片查看器",
+		"Image preview":            "图片预览",
+		"Image {0} of {1}":         "第 {0} 张，共 {1} 张",
+		"Previous image":           "上一张图片",
+		"Next image":               "下一张图片",
+		"Thumbnails":               "缩略图",
+		"Fit image":                "适应",
+		"100%":                     "100%",
+		"Open in Deliverables":     "在交付物中打开",
+		"Could not copy the image": "无法复制这张图片",
+		"Could not load the image": "无法加载这张图片",
+	} {
+		zhNative[en] = zh
+	}
+}
