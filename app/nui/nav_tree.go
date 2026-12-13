@@ -70,7 +70,9 @@ func newAgentTree(w *client.Workspace) *agentTree {
 	t := &agentTree{byID: map[string]client.Agent{}, kids: map[string][]client.Agent{}}
 	for _, ag := range w.Agents {
 		t.byID[ag.ID] = ag
-		if !IsHistory(ag) {
+		// The Secretary Bot is the tree's own first row (secretaryRow), not
+		// a team of a project.
+		if !IsHistory(ag) && ag.Role != client.RoleSecretary {
 			t.agents = append(t.agents, ag)
 		}
 	}
@@ -212,6 +214,9 @@ func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head st
 	a.nav.overTree = tree.Hovered()
 	tree.Children(func() {
 		shown := 0
+		if a.secretaryRow(c, k, w, cur, q) { // pinned above the projects
+			shown++
+		}
 		for _, p := range projects {
 			var roots, all []client.Agent
 			for _, ag := range t.agents {

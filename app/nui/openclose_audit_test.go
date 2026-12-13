@@ -47,13 +47,13 @@ func TestOpenCloseSettingsLinks(t *testing.T) {
 				view, home = a.PhoneView("/me"), nui.T("Settings")
 			}
 			tt := ui.NewTester(view, screen.width, 852)
-			if !screen.phone {
-				settle(tt)
-				if err := tt.Click(nui.T("More")); err != nil {
-					t.Fatal(err)
-				}
+			// The sidebar shows every entry (no More); Rules are no entry
+			// there, only on the phone's Me.
+			links := []string{"Devices", "Agent programs"}
+			if screen.phone {
+				links = append([]string{"Rules"}, links...)
 			}
-			for _, link := range []string{"Rules", "Devices", "Agent programs"} {
+			for _, link := range links {
 				settle(tt)
 				if err := tt.Click(nui.T(link)); err != nil {
 					t.Fatal(err)

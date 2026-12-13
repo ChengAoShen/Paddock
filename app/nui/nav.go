@@ -7,9 +7,8 @@ import (
 )
 
 // The navigation panel of frame.tsx: the page entries (nav_pages.go), the
-// project tree (each project's agent forest), and Settings at the bottom
-// with the gateway's dot. On the icon rail the tree is an icon that opens
-// it beside it, More an icon that opens a menu.
+// project tree (each project's agent forest), and Settings at the bottom.
+// On the icon rail the tree is an icon that opens it beside it.
 
 func (a *App) navPanel(c *ui.Context, rail bool) {
 	k := Tok(c)
@@ -46,33 +45,10 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 			}
 		})
 		a.appUpdateRow(c, k, rail)
-		if rail {
-			// The rail: the gear centered as the other icons, the
-			// gateway's state a dot on its corner.
-			ui.Column(c).Children(func() {
-				a.navItem(c, k, rail, head, "/settings", "gearshape", T("Settings"), nil, 0)
-				if w != nil {
-					a.gatewayDot(c, k, w, true)
-				}
-			})
-		} else {
-			// Selected, the highlight spans the row, the gateway's dot
-			// included, as a project's row does.
-			row := ui.Row(c).Gap(4).Radius(RItem)
-			on := head == "settings" && w != nil
-			if on {
-				row.Background(k.AccentSoft)
-			}
-			row.Children(func() {
-				item := a.navItem(c, k, rail, head, "/settings", "gearshape", T("Settings"), nil, 0).Grow(1)
-				if on {
-					item.Background(ui.Color{})
-				}
-				if w != nil {
-					a.gatewayDot(c, k, w, false)
-				}
-			})
-		}
+		// The bottom holds only Settings (SPEC §1, .foot): the Hub's state
+		// is no row of its own, it is the red dot on Devices while offline.
+		ui.Box(c).Height(1).Shrink(0).Background(k.Hairline).Margin(4, 6, 4, 6)
+		a.navItem(c, k, rail, head, "/settings", "gearshape", T("Settings"), nil, 0)
 	})
 	a.persistNav()
 }
@@ -87,10 +63,11 @@ func navSectionScroll(c *ui.Context) ui.Element {
 // label, and what follows (a badge, a count). On the rail only the icon
 // shows, with the badge over its corner.
 //
+// railBadge navAlert is a red dot over the icon's corner, not a number.
 // prep, when given, sets the button up before its click is read (the
 // sidebar's entries drag so).
 func (a *App) navItem(c *ui.Context, k *Tokens, rail bool, head, path, icon, label string, trail func(), railBadge int, prep ...func(ui.Element)) ui.Element {
-	on := head == strings.TrimPrefix(path, "/") || head == "quotas" && path == "/routing" || head == "browser" && path == "/library"
+	on := head == strings.TrimPrefix(path, "/") || head == "browser" && path == "/library"
 	b := ui.ButtonBase(c).Height(34).Padding(0, 10).Gap(10).Radius(RItem).Justify(ui.Start).Label(label)
 	for _, f := range prep {
 		f(b)
@@ -114,7 +91,11 @@ func (a *App) navItem(c *ui.Context, k *Tokens, rail bool, head, path, icon, lab
 			glyph = Icon(c, icon, 16)
 		}
 		if rail {
-			if railBadge > 0 {
+			if railBadge == navAlert {
+				// Over the icon's top right corner (the rail's item is 52
+				// wide, its 16-wide icon centered).
+				Dot(c, k.Red, 8).Absolute().Top(6).Left(30).Border(1.5, k.SheetBG).PassThrough().Label(T("Hub offline"))
+			} else if railBadge > 0 {
 				if path == "/board" {
 					badge := ui.ButtonBase(c.Key("rail-attention")).Absolute().Top(1).Right(2).Label(T("Needs your attention · {0}", railBadge))
 					badge.Children(func() { Badge(c, railBadge, 15) })
@@ -243,5 +224,7 @@ func (a *App) railFlyout(c *ui.Context, k *Tokens, id, icon, label string, badge
 
 // Keep shortcuts available in the command palette alongside the sidebar destinations.
 func init() {
-	palettePages = append(palettePages, struct{ head, icon string }{"home", "grid_view"}, struct{ head, icon string }{"schedule", "schedule"}, struct{ head, icon string }{"browser", "globe"})
+	type pg = struct{ head, icon string }
+	// Rules have no sidebar entry; the palette and the board reach them.
+	palettePages = append(palettePages, pg{"home", "grid_view"}, pg{"schedule", "schedule"}, pg{"quotas", "gauge"}, pg{"rules", "bolt"}, pg{"browser", "globe"})
 }

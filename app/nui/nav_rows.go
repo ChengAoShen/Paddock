@@ -239,13 +239,87 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, v *treeView, ag client.Agent, d
 				shown, done = slices.DeleteFunc(slices.Clone(ch), func(ag client.Agent) bool { return !v.keep[ag.ID] }), nil
 			}
 			childBranch := treeBranch{x: indent + 8}
-			for i, x := range shown {
-				childBranch.last = i == len(shown)-1 && len(done) == 0
-				a.agentRow(c, k, v, x, depth+1, childBranch)
+			rows := foldSubs(shown)
+			for i, r := range rows {
+				childBranch.last = i == len(rows)-1 && len(done) == 0
+				if len(r) > 1 {
+					a.subFoldRow(c, k, v, ag.ID, r, depth+2, childBranch)
+				} else {
+					a.agentRow(c, k, v, r[0], depth+1, childBranch)
+				}
 			}
 			if len(done) > 0 {
 				a.finishedRow(c, k, v, ag.ID, done, depth+1, childBranch)
 			}
+		}
+	})
+}
+
+// foldSubs groups a member's children into rows: the sub-agents its
+// program spawned that share a name (two or more) make one row, at the
+// place of the first of them; every other child is a row of its own.
+func foldSubs(ch []client.Agent) [][]client.Agent {
+	n := map[string]int{}
+	for _, x := range ch {
+		if InProgram(x) {
+			n[RoleName(x)]++
+		}
+	}
+	var rows [][]client.Agent
+	at := map[string]int{}
+	for _, x := range ch {
+		name := RoleName(x)
+		if !InProgram(x) || n[name] < 2 {
+			rows = append(rows, []client.Agent{x})
+			continue
+		}
+		if i, ok := at[name]; ok {
+			rows[i] = append(rows[i], x)
+			continue
+		}
+		at[name] = len(rows)
+		rows = append(rows, []client.Agent{x})
+	}
+	return rows
+}
+
+// subFoldRow is one quiet row for the same-named sub-agents a member's
+// program spawned ("Explore ×5"), a level further in: their program, the
+// most urgent state among them and their approvals. It opens the
+// parent's conversation at the most urgent (then latest) one's card. No
+// "＋" and no menu: they are the program's, not the team's.
+func (a *App) subFoldRow(c *ui.Context, k *Tokens, v *treeView, parent string, subs []client.Agent, depth int, branch treeBranch) {
+	w := v.w
+	const rowHeight = 28
+	indent := float32(6 + depth*14)
+	first := subs[0]
+	pick, pending, on := first, 0, false
+	for _, x := range subs {
+		pending += pendingFor(w, x.ID)
+		if ux, up := urgency(x.Status), urgency(pick.Status); ux > up || (ux == up && x.Updated.After(pick.Updated)) {
+			pick = x
+		}
+		on = on || v.cur == x.ID
+	}
+	name := T("{0} ×{1}", RoleName(first), len(subs))
+	treeChild(c.Key("subs:"+parent+":"+RoleName(first)), k, branch, indent, rowHeight).Children(func() {
+		row := ui.ButtonBase(c).Height(rowHeight).Padding(0, 8, 0, indent).Gap(6).Radius(RItem).Justify(ui.Start).MinWidth(0).Label(name)
+		if on {
+			treeRowFill(row, indent, k.AccentSoft).TextColor(k.AccentInk)
+		} else if row.Hovered() {
+			treeRowFill(row, indent, k.Hover)
+		}
+		row.Children(func() {
+			Mark(c, first.Icon, first.ProgramName, 16).Radius(4)
+			ui.Text(c, name).FontSize(FSSm).SingleLine().Grow(1).MinWidth(0)
+			if pending > 0 {
+				Badge(c, pending, 16).Tooltip(T("Awaiting approval · {0}", pending))
+			} else {
+				StatusDot(c, pick.Status, 7)
+			}
+		})
+		if row.Clicked() {
+			a.OpenAgent(row, pick)
 		}
 	})
 }

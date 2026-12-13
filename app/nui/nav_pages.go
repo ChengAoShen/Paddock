@@ -6,11 +6,11 @@ import (
 	"paddock/app/client"
 )
 
-// The sidebar's page entries (navlayout.go keeps their arrangement): the
-// pinned group, then "⋯ More", which opens in place (on the rail, a
-// menu). Every entry drags: within the pinned group to reorder, onto
-// More or its rows to tuck it away, out of More to pin it. The right-click
-// menu does the same for those who do not drag.
+// The sidebar's page entries (navlayout.go keeps their arrangement): two
+// groups under small labels, Work and Resources (SPEC-界面 §1). Every
+// entry drags within its group to reorder; a drop on the other group is
+// not taken. The right-click menu hides an entry, brings hidden ones back
+// and restores the default. Devices carries the Hub's offline dot.
 
 // navPage is a sidebar entry: its route, icon and label.
 type navPage struct {
@@ -27,19 +27,22 @@ func navPageOf(id string) navPage {
 	case "sessions":
 		return navPage{"/sessions", "bubble", func() string { return T("Conversations") }}
 	case "schedule":
-		return navPage{"/schedule", "schedule", func() string { return T("Schedule") }}
+		// The plan (SPEC §5); its path becomes /plan with U4.
+		return navPage{"/schedule", "schedule", func() string { return T("Plan") }}
 	case "deliverables":
 		return navPage{"/deliverables", "photo.on.rectangle", func() string { return T("Deliverables") }}
+	case "quotas":
+		return navPage{"/quotas", "gauge", func() string { return T("Quotas") }}
 	case "routing":
-		return navPage{"/routing", "routes", func() string { return T("Quotas & Routing") }}
+		return navPage{"/routing", "routes", func() string { return T("Routing") }}
 	case "library":
 		return navPage{"/library", "books.vertical", func() string { return T("Extensions") }}
 	case "rules":
 		return navPage{"/rules", "bolt", func() string { return T("Rules") }}
 	case "devices":
-		return navPage{"/devices", "device", func() string { return T("Devices") }}
+		return navPage{"/devices", "laptopcomputer.and.iphone", func() string { return T("Devices") }}
 	case "agents":
-		return navPage{"/agents", "cpu", func() string { return T("Agent programs") }}
+		return navPage{"/agents", "terminal", func() string { return T("Agent programs") }}
 	case "browser":
 		return navPage{"/browser", "globe", func() string { return T("Browser") }}
 	}
@@ -51,7 +54,11 @@ func navPageOf(id string) navPage {
 type navDrag string
 
 // navCounts are the numbers the entries carry.
-type navCounts struct{ attention, inbox, sessions, machines int }
+type navCounts struct {
+	attention, inbox, sessions, machines int
+	// hubOff: the Hub does not answer; Devices shows a red dot.
+	hubOff bool
+}
 
 func (a *App) navCountsOf(w *client.Workspace) navCounts {
 	var n navCounts
@@ -66,11 +73,12 @@ func (a *App) navCountsOf(w *client.Workspace) navCounts {
 		}
 	}
 	n.machines = machineWarnings(w)
+	n.hubOff = !w.Hub.Online
 	return n
 }
 
-// badge is what an entry shows on the rail, and what folds into the
-// More row while it is closed.
+// badge is what an entry shows on the rail: a count, or navAlert for the
+// red dot.
 func (n navCounts) badge(id string) int {
 	switch id {
 	case "board":
@@ -78,10 +86,17 @@ func (n navCounts) badge(id string) int {
 	case "sessions":
 		return n.inbox
 	case "devices":
+		if n.hubOff {
+			return navAlert
+		}
 		return n.machines
 	}
 	return 0
 }
+
+// navAlert is a rail badge that is a red dot, not a number: the Hub is
+// offline.
+const navAlert = -1
 
 // navSide is the arrangement this device kind shows.
 func (a *App) navSide() NavSet {
@@ -99,26 +114,30 @@ func (a *App) saveNavSide(s *NavSet) {
 	})
 }
 
-// navPlaces are the page entries: the pinned group and More.
+// navPlaces are the page entries: Work, then Resources.
 func (a *App) navPlaces(c *ui.Context, k *Tokens, rail bool, head string, w *client.Workspace) {
 	set := a.navSide()
 	n := a.navCountsOf(w)
-	// An entry dragged in the last frame or this one: the drop targets
-	// that only show while dragging (an empty More, the end of the
-	// pinned group) show for the whole drag.
+	// An entry dragged in the last frame or this one: the drop zones at
+	// the groups' ends show for the whole drag.
 	dragging := a.nav.pageDrag
 	a.nav.pageDrag = false
-	entry := func(id string, inMore bool) {
+	move := func(from string, res bool, before string) {
+		if next, ok := set.MoveNav(from, res, before); ok {
+			a.saveNavSide(&next)
+		}
+	}
+	entry := func(id string, res bool) {
 		pg := navPageOf(id)
 		var row ui.Element
 		prep := func(b ui.Element) {
 			row = b
-			b.PopoverMenu(func(m *ui.Menu) { a.navMenu(m, set, id, inMore) }, ContextLook(c))
+			b.PopoverMenu(func(m *ui.Menu) { a.navMenu(m, set, id) }, ContextLook(c))
 			if !rail {
 				b.Drag(navDrag(id))
 			}
 		}
-		a.navItem(c.Key("nav:"+id), k, rail, head, pg.path, pg.icon, pg.label(), a.navTrail(c, id, n), n.badge(id), prep)
+		a.navItem(c.Key("nav:"+id), k, rail, head, pg.path, pg.icon, pg.label(), a.navTrail(c, k, id, n), n.badge(id), prep)
 		if rail {
 			return
 		}
@@ -126,94 +145,58 @@ func (a *App) navPlaces(c *ui.Context, k *Tokens, rail bool, head string, w *cli
 			a.nav.pageDrag, dragging = true, true
 			row.Opacity(.5)
 		}
-		if _, over := ui.DragOver[navDrag](row); over {
+		// Only an entry of the same group shows where it would land.
+		if from, over := ui.DragOver[navDrag](row); over && set.InRes(string(from)) == res {
 			row.Shadow(0, -2, 0, 0, k.Accent)
 		}
 		if from, ok := ui.Drop[navDrag](row); ok && string(from) != id {
-			next := set.MoveNav(string(from), inMore, id)
-			a.saveNavSide(&next)
+			move(string(from), res, id)
 		}
 	}
-	for _, id := range Shown(set.Pinned) {
-		entry(id, false)
-	}
-	more := Shown(set.More)
-	if !rail && dragging {
-		// After the last pinned entry. It takes no room (its height and the
-		// column's gap of 2 are given back above it, over the last pinned
-		// row's foot): showing it mid-drag must not push More and its rows
-		// down, or the row under the pointer changes and a drop meant for
-		// More's first row lands on More itself (appended at the end).
-		z := ui.Box(c.Key("nav:end")).Height(8).MarginTop(-10).Radius(2)
-		if _, over := ui.DragOver[navDrag](z); over {
-			z.Background(k.Accent)
+	group := func(res bool, label string, ids []string) {
+		key := "work"
+		if res {
+			key = "res"
 		}
-		if from, ok := ui.Drop[navDrag](z); ok {
-			next := set.MoveNav(string(from), false, "")
-			a.saveNavSide(&next)
-		}
-	}
-	if len(more) == 0 && !dragging {
-		return
-	}
-	folded, inside := 0, false
-	for _, id := range more {
-		folded += n.badge(id)
-		inside = inside || head == navPageOf(id).path[1:] || head == "quotas" && id == "routing" || head == "browser" && id == "library"
-	}
-	if rail {
-		a.navMoreRail(c, k, set, more, folded, inside)
-		return
-	}
-	open := set.MoreOpen
-	b := ui.ButtonBase(c.Key("nav:more")).Height(34).Padding(0, 10).Gap(10).Radius(RItem).Justify(ui.Start).
-		Label(T("More")).TextColor(k.Text2)
-	switch {
-	case inside && !open:
-		b.Background(k.AccentSoft).TextColor(k.AccentInk)
-	case b.Hovered():
-		b.Background(k.Hover)
-	}
-	if _, over := ui.DragOver[navDrag](b); over {
-		b.Shadow(0, 0, 0, 2, k.Accent)
-	}
-	if from, ok := ui.Drop[navDrag](b); ok {
-		next := set.MoveNav(string(from), true, "")
-		a.saveNavSide(&next)
-	}
-	b.PopoverMenu(func(m *ui.Menu) {
-		if m.Item(T("Restore default")).Chosen() {
-			a.saveNavSide(nil)
-		}
-	}, ContextLook(c))
-	b.Children(func() {
-		Icon(c, "more", 16)
-		ui.Text(c, T("More")).SingleLine().Grow(1)
-		if !open && folded > 0 {
-			Badge(c, folded, 18)
-		}
-		if open {
-			Icon(c, "chevron.down", 10)
+		if rail {
+			if res {
+				ui.Box(c).Height(1).Shrink(0).Background(k.Hairline).Margin(6, 8)
+			}
 		} else {
-			Icon(c, "chevron.right", 10)
+			// .sgrp: small faint text; the second one 10 below the first's
+			// last entry. Its right-click menu reaches the hidden entries
+			// even when a whole group is hidden.
+			l := ui.Row(c.Key("nav:grp-"+key)).Height(22).Padding(0, 10).AlignItems(ui.Center).Shrink(0).Label(label) // a whole height: the rows under it stay on whole pixels
+			if res {
+				l.MarginTop(10)
+			}
+			l.PopoverMenu(func(m *ui.Menu) { a.navMenu(m, set, "") }, ContextLook(c))
+			l.Children(func() { ui.Text(c, label).FontSize(FSXs).TextColor(k.Text3) })
 		}
-	})
-	if b.Clicked() {
-		set.MoreOpen = !open
-		a.saveNavSide(&set)
-	}
-	if !open {
-		return
-	}
-	ui.Column(c.Key("nav:more-list")).Gap(2).PaddingLeft(12).Children(func() {
-		for _, id := range more {
-			entry(id, true)
+		for _, id := range ids {
+			entry(id, res)
 		}
-	})
+		if !rail && dragging {
+			// After the group's last entry. It takes no room (its height and
+			// the column's gap of 2 are given back above it, over the last
+			// row's foot): showing it mid-drag must not push the rows below
+			// down, or the row under the pointer changes.
+			z := ui.Box(c.Key("nav:end-" + key)).Height(8).MarginTop(-10).Radius(2)
+			if from, over := ui.DragOver[navDrag](z); over && set.InRes(string(from)) == res {
+				z.Background(k.Accent)
+			}
+			if from, ok := ui.Drop[navDrag](z); ok {
+				move(string(from), res, "")
+			}
+		}
+	}
+	group(false, T("Work"), set.Visible(set.Work))
+	group(true, T("Resources"), set.Visible(set.Res))
 }
 
-// navTrail is what follows an entry's label: the counts.
-func (a *App) navTrail(c *ui.Context, id string, n navCounts) func() {
+// navTrail is what follows an entry's label: the counts, and on Devices
+// the Hub's red dot while it is offline (nothing while it answers).
+func (a *App) navTrail(c *ui.Context, k *Tokens, id string, n navCounts) func() {
 	switch id {
 	case "sessions":
 		return func() {
@@ -235,7 +218,10 @@ func (a *App) navTrail(c *ui.Context, id string, n navCounts) func() {
 		}
 	case "devices":
 		return func() {
-			if n.machines > 0 {
+			switch {
+			case n.hubOff:
+				Dot(c, k.Red, 8).Margin(0, 5).Label(T("Hub offline")).Tooltip(T("Hub offline"))
+			case n.machines > 0:
 				Badge(c, n.machines, 18).Tooltip(T("{0} machines offline or failing", n.machines))
 			}
 		}
@@ -243,45 +229,33 @@ func (a *App) navTrail(c *ui.Context, id string, n navCounts) func() {
 	return nil
 }
 
-// navMenu is an entry's right-click menu.
-func (a *App) navMenu(m *ui.Menu, set NavSet, id string, inMore bool) {
-	if inMore {
-		if m.Item(T("Pin to sidebar")).Chosen() {
-			next := set.MoveNav(id, false, "")
+// navMenu is the right-click menu of an entry (id) or of a group's label
+// (id ""): hide the entry, bring hidden ones back, restore the default.
+func (a *App) navMenu(m *ui.Menu, set NavSet, id string) {
+	if id != "" && !navUnhidable[id] {
+		if m.Item(T("Hide from sidebar")).Chosen() {
+			next := set.Hide(id)
 			a.saveNavSide(&next)
 		}
-	} else if m.Item(T("Tuck into More")).Chosen() {
-		next := set.MoveNav(id, true, "")
-		a.saveNavSide(&next)
+	}
+	if hidden := set.HiddenShown(); len(hidden) > 0 {
+		m.Submenu(T("Show hidden ({0})", len(hidden)), func(m *ui.Menu) {
+			for _, h := range hidden {
+				if m.Item(navPageOf(h).label()).Chosen() {
+					next := set.Unhide(h)
+					a.saveNavSide(&next)
+				}
+			}
+			if len(hidden) > 1 {
+				m.Separator()
+				if m.Item(T("Show all")).Chosen() {
+					next := set.Unhide("")
+					a.saveNavSide(&next)
+				}
+			}
+		})
 	}
 	if m.Item(T("Restore default")).Chosen() {
 		a.saveNavSide(nil)
 	}
-}
-
-// navMoreRail is More on the rail: an icon opening a menu of its pages.
-func (a *App) navMoreRail(c *ui.Context, k *Tokens, set NavSet, more []string, folded int, inside bool) {
-	b := ui.ButtonBase(c.Key("nav:more")).Height(34).Radius(RItem).Center().Label(T("More")).Tooltip(T("More"))
-	if inside {
-		b.Background(k.AccentSoft).TextColor(k.AccentInk)
-	} else if b.Hovered() {
-		b.Background(k.Hover)
-	}
-	b.Children(func() {
-		Icon(c, "more", 16)
-		if folded > 0 {
-			Badge(c, folded, 15).Absolute().Top(1).Right(2)
-		}
-	})
-	b.PopoverMenuButton(func(m *ui.Menu) {
-		for _, id := range more {
-			if m.Item(navPageOf(id).label()).Chosen() {
-				a.Go(navPageOf(id).path)
-			}
-		}
-		m.Separator()
-		if m.Item(T("Restore default")).Chosen() {
-			a.saveNavSide(nil)
-		}
-	}, MenuLook(c))
 }
