@@ -2,12 +2,10 @@ package agentd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -124,12 +122,7 @@ func (s *Store) Remove(id string) error {
 	if !found {
 		return nil
 	}
-	return writeIndex(s.root, out)
-}
-
-func writeIndex(root string, list []Meta) error {
-	b, _ := json.MarshalIndent(list, "", "  ")
-	return writeAtomic(filepath.Join(root, "index.json"), b)
+	return s.writeIndexLocked(out)
 }
 
 func (m *Manager) recordRoutes(mux *http.ServeMux) {
