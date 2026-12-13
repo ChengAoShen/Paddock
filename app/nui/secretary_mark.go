@@ -62,6 +62,9 @@ func (a *App) secretaryRow(c *ui.Context, k *Tokens, w *client.Workspace, cur, q
 	if id == "" && !Can(w, "full") {
 		return false
 	}
+	// Off, on a device that may turn it on: "Not on" and what turns it on,
+	// as the Overview's Bot widget says it (SecretaryOffAction).
+	off := !w.Secretary.Enabled && Can(w, "full")
 	on := id != "" && cur == id
 	row := ui.ButtonBase(c.Key("secretary")).Height(30).MinWidth(0).Padding(0, 8, 0, 2).Gap(6).Radius(RItem).Justify(ui.Start).Label(name)
 	if on {
@@ -76,7 +79,13 @@ func (a *App) secretaryRow(c *ui.Context, k *Tokens, w *client.Workspace, cur, q
 		if on {
 			t.FontWeight(600)
 		}
-		if n := pendingFor(w, id); n > 0 {
+		if off {
+			ui.Text(c, T("Not on")).FontSize(FSXs).TextColor(k.Text3).SingleLine().Shrink(0)
+			label, route := SecretaryOffAction(w)
+			if Btn(c, label, "", BtnDefault, BtnXs).Shrink(0).Clicked() {
+				a.Go(route)
+			}
+		} else if n := pendingFor(w, id); n > 0 {
 			Badge(c, n, 16).Tooltip(T("Awaiting approval · {0}", n))
 		}
 		ui.Box(c).Shrink(0).Center().TextColor(k.Text3).Tooltip(T("Pinned to the top")).Children(func() {
@@ -84,7 +93,7 @@ func (a *App) secretaryRow(c *ui.Context, k *Tokens, w *client.Workspace, cur, q
 		})
 	})
 	if row.Clicked() {
-		if id == "" {
+		if id == "" || off {
 			a.Go("/settings?section=secretary")
 		} else if ag, ok := secretaryAgent(w); ok {
 			a.OpenAgent(row, ag)
@@ -93,4 +102,28 @@ func (a *App) secretaryRow(c *ui.Context, k *Tokens, w *client.Workspace, cur, q
 		}
 	}
 	return true
+}
+
+// SecretaryOffAction is what turns the Bot on (SPEC §8): "Turn it on" in
+// Settings › Secretary Bot; with no subscription account in the pool
+// (the Hub's SecretaryState.subscription, else the accounts listed) "Add
+// subscription" on the quotas page, since it cannot be turned on without
+// one. The Overview's Bot widget and the sidebar's pinned row say it.
+func SecretaryOffAction(w *client.Workspace) (label, route string) {
+	on, add := T("Turn it on"), T("Add subscription")
+	if w == nil {
+		return add, "/quotas"
+	}
+	if s := w.Secretary; s != nil && s.Subscription != nil {
+		if s.NeedsSubscription() {
+			return add, "/quotas"
+		}
+		return on, "/settings?section=bot"
+	}
+	for _, a := range w.Accounts {
+		if a.Category == "subscription" {
+			return on, "/settings?section=bot"
+		}
+	}
+	return add, "/quotas"
 }

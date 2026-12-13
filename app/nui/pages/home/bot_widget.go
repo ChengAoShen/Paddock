@@ -52,19 +52,9 @@ func botExtra(c *ui.Context, p *nui.Page, w *client.Workspace, _, _ int) {
 
 func botOn(w *client.Workspace) bool { return w != nil && w.Secretary != nil && w.Secretary.Enabled }
 
-// botOffAction is what turns the Bot on (SPEC §8): with a subscription
-// account, "Turn it on" in Settings › Secretary Bot; with none, "Add
-// subscription" on the quotas page (it cannot be turned on without one).
-func botOffAction(w *client.Workspace) (label, route string) {
-	if w != nil {
-		for _, a := range w.Accounts {
-			if a.Category == "subscription" {
-				return nui.T("Turn it on"), "/settings?section=bot"
-			}
-		}
-	}
-	return nui.T("Add subscription"), "/quotas"
-}
+// botOffAction is what turns the Bot on (nui.SecretaryOffAction, as the
+// sidebar's pinned row says it).
+func botOffAction(w *client.Workspace) (label, route string) { return nui.SecretaryOffAction(w) }
 
 // botOff is the widget while the Bot is off: "Not on" and the button that
 // leads to turning it on.
