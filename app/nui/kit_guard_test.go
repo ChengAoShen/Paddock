@@ -44,7 +44,6 @@ var cardAllowed = map[string]int{
 	"pages/board/graph/heads.go":              1, // U6
 	"pages/board/graph/legend.go":             1, // U6
 	"pages/board/graph/link.go":               1, // U6
-	"pages/board/graph/newmenu.go":            1, // U6
 	"pages/board/graph/node_actions.go":       1, // U6
 	"pages/board/graph/node_badges.go":        6, // U6
 	"pages/board/graph/nodes.go":              4, // U6
