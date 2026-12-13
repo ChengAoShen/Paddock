@@ -44,7 +44,7 @@ func TestNavExpandsBesideThePage(t *testing.T) {
 			t.Errorf("%d wide: the page %v starts under the navigation %v", width, page, nav)
 		}
 		// It stays open after a page is chosen, like at any other width.
-		a.Go("/rules")
+		a.Go("/plan")
 		tt.Frame()
 		tt.Frame()
 		if !tt.HasText("Hide sidebar") {

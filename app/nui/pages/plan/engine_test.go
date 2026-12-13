@@ -1,10 +1,11 @@
-package rules
+package plan
 
 import (
 	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"paddock/app/client"
 	"paddock/app/nui"
@@ -30,9 +31,9 @@ func engineHub(t *testing.T) *client.Live {
 	return l
 }
 
-// Each example on the empty page, as the editor makes it once the person
-// has picked what it leaves to them, is a rule the engine takes; read
-// back, it opens in the editor as the same sentence.
+// Each rule template of the empty page, as the editor makes it, is a rule
+// the engine takes; read back, it opens in the editor as the same
+// sentence.
 func TestExamplesEngineAccepts(t *testing.T) {
 	nui.SetLang("en")
 	l := engineHub(t)
@@ -45,8 +46,13 @@ func TestExamplesEngineAccepts(t *testing.T) {
 			{ID: "a-review", Role: client.RoleWorker, Name: "Security review"},
 		},
 	}
-	for i, x := range examples() {
-		e := newEditor(w, example(i))
+	n := 0
+	for _, x := range templateList(w, time.Now()) {
+		if x.rule == nil {
+			continue
+		}
+		n++
+		e := newEditor(w, *x.rule)
 		if e.event == "done" {
 			e.r.When.Place, e.r.Where.Place = "a-backend", "a-review"
 		}
@@ -68,7 +74,7 @@ func TestExamplesEngineAccepts(t *testing.T) {
 			t.Errorf("%s: %q read back as %q", x.label, a, b)
 		}
 	}
-	if list, err := l.AutoRules(ctx); err != nil || len(list) != len(examples()) {
+	if list, err := l.AutoRules(ctx); err != nil || len(list) != n {
 		t.Fatalf("the engine has %d rules (%v)", len(list), err)
 	}
 }

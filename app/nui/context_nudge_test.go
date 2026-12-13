@@ -47,7 +47,7 @@ func TestHomeQuotaNudge(t *testing.T) {
 	}
 
 	for _, action := range []struct{ label, path string }{
-		{"Open schedule", "/schedule"},
+		{"Open schedule", "/plan"}, // the overview still links /schedule, which leads here
 		{"New task", "/new"},
 	} {
 		if err := tt.Click(action.label); err != nil {
@@ -64,7 +64,7 @@ func TestHomeQuotaNudge(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	a.Router.Push("/schedule")
+	a.Router.Push("/plan")
 	tt.Frame()
 	a.Router.Push("/home")
 	tt.Frame()

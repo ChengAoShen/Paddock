@@ -6,7 +6,6 @@ import (
 	"math"
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/pages/rules"
 )
 
 // cardInput handles a card's clicks and drags.
@@ -149,7 +148,7 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 		g.askSaveTemplate(a)
 	}
 	if g.canFull && !sub && m.Item(nui.T("Automate after…")).Chosen() {
-		rules.Edit(g.p.App, client.AutoRule{
+		nui.EditRule(g.p.App, client.AutoRule{
 			Name: nui.T("After {0} finishes", CardName(*a)),
 			When: client.AutoWhen{Kind: client.WhenDone, Place: a.ID},
 			Where: client.AutoWhere{
@@ -158,7 +157,6 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 			},
 			What: client.AutoWhat{Do: client.DoTask},
 		})
-		g.p.Go("/rules")
 	}
 	if !sub {
 		g.roleItems(m, a) // drafts.go: set as lead / member / reviewer, an advisor for it

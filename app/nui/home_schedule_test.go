@@ -167,41 +167,48 @@ func TestDomainFiveCustomizeAndMemory(t *testing.T) {
 	}
 }
 
+// The old /schedule?new=1 opens the plan's drawer on a new plan; a
+// deadline made there shows on the calendar, opens in the drawer, and is
+// edited, marked done and deleted there.
 func TestDomainFiveSchedule(t *testing.T) {
 	a, _, tt, src := domainFive(t, "/schedule?new=1", false)
 	settle(tt)
-	domainTexts(t, tt, "Schedule", "Weekly briefing", "Mon "+src.deadline.AddDate(0, 0, -((int(src.deadline.Weekday())+6)%7)).Format("02"))
-	domainClick(t, tt, "Save")
+	if a.Router.Path() != "/plan" {
+		t.Fatalf("/schedule?new=1 led to %s", a.Router.Path())
+	}
+	domainTexts(t, tt, "New plan", "What should it do? Say it in a sentence")
+	domainClick(t, tt, "One deadline", "Save")
 	domainTexts(t, tt, "Enter an event title.")
-	domainClick(t, tt, "Title")
+	domainClick(t, tt, "For example: finish the sign-in page by Friday, with the tests passing")
 	tt.Type("Example deadline")
+	due := src.deadline.AddDate(0, 0, 1)
 	domainClick(t, tt, "YYYY-MM-DD HH:MM")
 	tt.Key(ui.Cmd, ui.KeyA)
-	tt.Type(src.deadline.Format("2006-01-02 15:04"))
+	tt.Type(due.Format("2006-01-02 15:04"))
 	domainClick(t, tt, "Save")
 	ctx := context.Background()
 	events, err := src.Events(ctx, "")
-	if err != nil || len(events) != 1 || events[0].AutoApprove || !events[0].DeadlineAt.Equal(src.deadline) {
+	if err != nil || len(events) != 1 || events[0].AutoApprove || !events[0].DeadlineAt.Equal(due) || events[0].Title != "Example deadline" {
 		t.Fatalf("events after create = %+v, %v", events, err)
 	}
-	domainClick(t, tt, "14:00 Example deadline")
-	domainTexts(t, tt, "Example deadline", "Deadline", "Pending", "Edit", "Delete")
+	domainClick(t, tt, "14:00 Due: Example deadline")
+	domainTexts(t, tt, "Example deadline", "Deadline", "Pending", "Mark done", "Delete")
 	tt.Key(0, ui.KeyEscape)
 	settle(tt)
-	if a.Router.Path() != "/schedule" || tt.HasText("Edit") {
-		t.Fatalf("Escape left event open at %s", a.Router.Path())
+	if a.Router.Path() != "/plan" || tt.HasText("Mark done") {
+		t.Fatalf("Escape left the event open at %s", a.Router.Path())
 	}
-	domainClick(t, tt, "14:00 Example deadline", "Edit", "Title")
+	domainClick(t, tt, "14:00 Due: Example deadline", "Title")
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("Revised deadline")
-	domainClick(t, tt, "Save", "14:00 Revised deadline", "Mark done")
+	domainClick(t, tt, "Save", "14:00 Due: Revised deadline", "Mark done")
 	events, err = src.Events(ctx, "")
 	if err != nil || len(events) != 1 || events[0].Title != "Revised deadline" || events[0].Status != "done" {
 		t.Fatalf("events after edit and completion = %+v, %v", events, err)
 	}
-	domainClick(t, tt, "Delete", "Delete event")
+	domainClick(t, tt, "14:00 Due: Revised deadline", "Delete", "Yes, delete")
 	events, err = src.Events(ctx, "")
-	if err != nil || len(events) != 0 || a.Router.Path() != "/schedule" {
+	if err != nil || len(events) != 0 || a.Router.Path() != "/plan" {
 		t.Fatalf("events after delete = %+v, %v, path %s", events, err, a.Router.Path())
 	}
 }
