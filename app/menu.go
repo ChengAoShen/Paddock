@@ -63,22 +63,16 @@ func setAppMenu(d *desktopShell) {
 	shellItem := item(tr("Open Shell", "打开终端"), "CmdOrCtrl+T", ui.Cmd, ui.KeyT, func() { d.openTerminal("") })
 	report := &mygo.MenuItem{Label: tr("Report a Problem…", "报告问题…"), Click: func(*mygo.MenuItem, *mygo.Window) { d.go_("/settings?report=1") }}
 	settingsItem := item(tr("Settings…", "设置…"), "CmdOrCtrl+,", ui.Cmd, ui.KeyComma, func() { d.go_("/settings") })
-	view := &mygo.MenuItem{Label: tr("View", "显示"), Submenu: []*mygo.MenuItem{
-		// The sidebar's default order (nui.DefaultNav): Work, then Resources.
-		nav(tr("Overview", "总览"), 1, ui.Key1, "/home"),
-		nav(tr("Team Board", "团队看板"), 2, ui.Key2, "/board"),
-		nav(tr("Conversations", "对话"), 3, ui.Key3, "/sessions"),
-		nav(tr("Plan", "计划"), 4, ui.Key4, "/plan"),
-		nav(tr("Deliverables", "交付物"), 5, ui.Key5, "/deliverables"),
-		nav(tr("Quotas", "额度"), 6, ui.Key6, "/quotas"),
-		nav(tr("Routing", "路由"), 7, ui.Key7, "/routing"),
-		nav(tr("Agent Programs", "Agent 程序"), 8, ui.Key8, "/agents"),
-		nav(tr("Devices", "设备"), 9, ui.Key9, "/devices"),
-		nav(tr("Extensions", "扩展"), 0, ui.Key0, "/library"),
+	var pages []*mygo.MenuItem
+	for _, v := range viewPages {
+		pages = append(pages, nav(tr(v.en, v.zh), v.n, ui.Key0+ui.Key(v.n), v.path))
+	}
+	view := &mygo.MenuItem{Label: tr("View", "显示"), Submenu: append(pages, []*mygo.MenuItem{
+		// viewPages, by their ⌥⌘ digit.
 		mygo.Separator(),
 		{Label: "Save Window Image", Hidden: os.Getenv("PADDOCK_SHOT") == "", Click: func(*mygo.MenuItem, *mygo.Window) { d.saveShot(os.Getenv("PADDOCK_SHOT")) }},
 		{Label: "Run Debug Script", Hidden: os.Getenv("PADDOCK_SHOT") == "", Click: func(*mygo.MenuItem, *mygo.Window) { d.runDebugScript(os.Getenv("PADDOCK_SHOT")) }},
-	}}
+	}...)}
 	var items []*mygo.MenuItem
 	if mac {
 		items = []*mygo.MenuItem{
@@ -116,6 +110,30 @@ func setAppMenu(d *desktopShell) {
 		mygo.App.SetMenu(appMenu)
 	}
 	shell.onAppMenu = func(x, y int) { appMenu.PopupAt(d.win, x, y) }
+}
+
+// viewPage is a View menu entry: a page and its ⌥⌘ digit.
+type viewPage struct {
+	en, zh string
+	n      int
+	path   string
+}
+
+// viewPages are the View menu's pages. The digits are the ones they had
+// before the sidebar's Work and Resources groups (0.0.19), so a hand
+// that knows ⌥⌘7 for Extensions and ⌥⌘0 for Agent Programs still finds
+// them; Routing, new as an entry of its own, takes Rules' former 8.
+var viewPages = []viewPage{
+	{"Overview", "总览", 1, "/home"},
+	{"Team Board", "团队看板", 2, "/board"},
+	{"Conversations", "对话", 3, "/sessions"},
+	{"Plan", "计划", 4, "/plan"},
+	{"Deliverables", "交付物", 5, "/deliverables"},
+	{"Quotas", "额度", 6, "/quotas"},
+	{"Extensions", "扩展", 7, "/library"},
+	{"Routing", "路由", 8, "/routing"},
+	{"Devices", "设备", 9, "/devices"},
+	{"Agent Programs", "Agent 程序", 0, "/agents"},
 }
 
 // shortcut is a key the main window takes itself.
