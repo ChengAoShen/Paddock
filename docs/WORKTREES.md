@@ -136,7 +136,9 @@ added/deleted lines, uncommitted files, its report. `POST
 uncommitted is committed on its own branch, its branch is merged into the
 lead's (never into a protected branch; refused with 409 and nothing
 changed while the lead or the version is at work, while the lead's
-worktree is dirty, or on a conflict), and the other versions' folders are
+worktree is dirty or archived; refused with 409 on a conflict, the lead
+untouched, the version's work then committed on its own branch), and the
+other versions' folders are
 archived. A version whose archive would lose work (uncommitted files) is
 left as it is and named in `left`. The branches and conversations of all
 versions stay.

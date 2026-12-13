@@ -204,6 +204,16 @@ func (h *Hub) KeepVersion(ctx context.Context, team, session string) (KeepResult
 	mergeMu.Lock()
 	res := KeepResult{Kept: session, Archived: []string{}}
 	name := firstNonEmpty(chosen.Name, chosen.ID)
+	// Refuse before anything is touched: the version's work is committed
+	// only once the lead can take the merge.
+	if _, err := os.Stat(lm.Worktree); err != nil {
+		mergeMu.Unlock()
+		return res, conflict(errors.New("the lead's worktree is archived: open the lead first"))
+	}
+	if n, err := worktree.Changes(lm.Worktree); err != nil || n > 0 {
+		mergeMu.Unlock()
+		return res, conflict(errors.New("the lead's worktree has uncommitted changes: commit or discard them first"))
+	}
 	if _, err := os.Stat(cm.Worktree); err == nil {
 		if _, err := worktree.CommitAll(cm.Worktree, fmt.Sprintf("%s's version (kept by Paddock)", name)); err != nil {
 			mergeMu.Unlock()

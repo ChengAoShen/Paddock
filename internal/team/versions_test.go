@@ -53,6 +53,10 @@ func TestVersionsKeepArchivesOthers(t *testing.T) {
 	if code, body := e.postStatus(t, "/v1/teams/"+ts.ID+"/versions/keep", map[string]string{"session": a}); code != 409 || !strings.Contains(body, "uncommitted") {
 		t.Fatalf("dirty lead: %d %s", code, body)
 	}
+	// Refused means untouched: alpha's work is still uncommitted.
+	if n, _ := worktree.Changes(am.Worktree); n != 1 {
+		t.Fatalf("a refused keep committed the version's work: %d changes left", n)
+	}
 	gitIn(t, lm.Worktree, "clean", "-fdq")
 
 	// beta's work is uncommitted: kept, not archived.
