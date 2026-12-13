@@ -106,6 +106,7 @@ func (g *Gateway) putOwnLogin(w http.ResponseWriter, r *http.Request) {
 		// Its windows show now, not at the next poll (up to 5 minutes).
 		pollJoined(g, joined)
 	}
+	g.poolChanged()
 	g.log.Info("own sign-in in the pool", "kind", req.Kind, "pooled", *req.Pooled, "by", requester(r))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"kind": req.Kind, "pooled": *req.Pooled})

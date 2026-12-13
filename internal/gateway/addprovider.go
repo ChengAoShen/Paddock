@@ -100,6 +100,7 @@ func (g *Gateway) addProvider(w http.ResponseWriter, r *http.Request) {
 	g.byID[id] = p
 	g.keyed[id] = true
 	g.pmu.Unlock()
+	g.poolChanged()
 	g.log.Info("provider added", "id", id, "name", pre.Name, "plan", req.Plan, "by", requester(r))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"id": id})
@@ -224,6 +225,7 @@ func (g *Gateway) removeProvider(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	g.poolChanged()
 	g.log.Info("provider removed", "id", id, "by", requester(r))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
@@ -275,6 +277,7 @@ func (g *Gateway) removeAccount(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	g.poolChanged()
 	g.log.Info("account removed", "provider", p.ID(), "account", acct, "by", requester(r))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})

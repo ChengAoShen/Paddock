@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -230,3 +232,12 @@ func (g *Gateway) poolSummaryHandler(w http.ResponseWriter, r *http.Request) {
 
 // ensure providers import stays referenced when extended
 var _ providers.Provider
+
+// poolChanged signals the local Hub to refresh subscription availability.
+func (g *Gateway) poolChanged() {
+	if path := SettingsPath(); path != "" {
+		if err := os.WriteFile(filepath.Join(filepath.Dir(path), "pool.changed"), nil, 0o600); err != nil {
+			g.log.Warn("could not signal pool change", "error", err)
+		}
+	}
+}

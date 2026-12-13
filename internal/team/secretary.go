@@ -152,6 +152,13 @@ type secretarySvc struct {
 	last   time.Time   // the last briefing
 	// open serializes creating, resetting and switching it.
 	open sync.Mutex
+
+	subscriptionMu         sync.Mutex
+	subscription           bool
+	subscriptionAt         time.Time
+	subscriptionRevision   time.Time
+	subscriptionRefreshing bool
+
 	// tick is how often it looks; debounce the least time between two
 	// briefings.
 	tick, debounce time.Duration
@@ -200,7 +207,7 @@ func (svc *secretarySvc) SecretaryID() string { return svc.secRecord().Session }
 func (svc *secretarySvc) Secretary() SecretaryState {
 	r := svc.secRecord()
 	st := SecretaryState{SecretarySettings: r.SecretarySettings, Session: r.Session, Dir: svc.SecretaryDir(),
-		Subscription: svc.h.hasSubscription(context.Background()),
+		Subscription: svc.cachedSubscription(),
 		Notes:        filepath.Join(svc.SecretaryDir(), "NOTES.md"), Suggestions: []SecretarySuggestion{}, Proposals: svc.proposals()}
 	if st.Agent == "" {
 		st.Agent = svc.secretaryAgent()
@@ -291,19 +298,52 @@ func (svc *secretarySvc) secretaryAgent() string {
 // pool has no subscription account.
 var ErrNoSubscription = errors.New("add a subscription before turning on the Secretary Bot")
 
-// hasSubscription: the gateway's pool has a subscription account
-// (billing kind "plan": a sign-in or a coding plan), resting or not. No
-// gateway, or one that does not answer, counts as none.
-func (h *Hub) hasSubscription(ctx context.Context) bool {
+const subscriptionTTL = 30 * time.Second
+
+// Pool mutations update a local marker shared by the gateway and Hub processes.
+func (svc *secretarySvc) poolRevision() time.Time {
+	info, err := os.Stat(filepath.Join(svc.h.opts.Home, "pool.changed"))
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
+}
+
+func (svc *secretarySvc) cachedSubscription() bool {
+	revision := svc.poolRevision()
+	svc.subscriptionMu.Lock()
+	defer svc.subscriptionMu.Unlock()
+	if !svc.subscriptionRefreshing && (time.Since(svc.subscriptionAt) >= subscriptionTTL || !revision.Equal(svc.subscriptionRevision)) {
+		svc.subscriptionRefreshing = true
+		go func() {
+			available, err := svc.h.checkSubscription(context.Background())
+			svc.subscriptionMu.Lock()
+			defer svc.subscriptionMu.Unlock()
+			svc.subscriptionRefreshing = false
+			if err == nil {
+				svc.subscription = available
+			}
+			svc.subscriptionAt = time.Now()
+			svc.subscriptionRevision = revision
+		}()
+	}
+	return svc.subscription
+}
+
+// checkSubscription checks for a subscription account (billing kind "plan").
+func (h *Hub) checkSubscription(ctx context.Context) (bool, error) {
 	if h.opts.Gateway == "" {
-		return false
+		return false, errors.New("gateway is not configured")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(h.opts.Gateway, "/")+"/paddock/pool/summary", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(h.opts.Gateway, "/")+"/paddock/pool/summary", nil)
+	if err != nil {
+		return false, err
+	}
 	res, err := h.opts.HTTP.Do(req)
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer res.Body.Close()
 	var sum struct {
@@ -313,15 +353,18 @@ func (h *Hub) hasSubscription(ctx context.Context) bool {
 			Resting     int    `json:"resting_accounts"`
 		} `json:"providers"`
 	}
-	if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&sum) != nil {
-		return false
+	if res.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("gateway returned HTTP %d", res.StatusCode)
+	}
+	if err := json.NewDecoder(res.Body).Decode(&sum); err != nil {
+		return false, err
 	}
 	for _, p := range sum.Providers {
 		if p.BillingKind == "plan" && p.Healthy+p.Resting > 0 {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 // SetSecretary saves the settings. Turning it on starts its conversation;
@@ -336,11 +379,19 @@ func (h *Hub) hasSubscription(ctx context.Context) bool {
 // removed (it reports no quota like any agent), and its other settings
 // can still change.
 func (svc *secretarySvc) SetSecretary(ctx context.Context, s SecretarySettings) (SecretaryState, error) {
-	if s.Enabled && !svc.secRecord().Enabled && !svc.h.hasSubscription(ctx) {
-		return svc.Secretary(), &httpError{http.StatusConflict, ErrNoSubscription}
-	}
 	svc.open.Lock()
 	r := svc.secRecord()
+	if s.Enabled && !r.Enabled {
+		available, err := svc.h.checkSubscription(ctx)
+		if err != nil {
+			svc.open.Unlock()
+			return svc.Secretary(), &httpError{http.StatusServiceUnavailable, fmt.Errorf("cannot turn on the Secretary Bot: the gateway subscription check failed: %w", err)}
+		}
+		if !available {
+			svc.open.Unlock()
+			return svc.Secretary(), &httpError{http.StatusConflict, ErrNoSubscription}
+		}
+	}
 	prev := r.SecretarySettings
 	if s.Act != SecretaryAnswer {
 		s.Act = SecretaryAdvise
