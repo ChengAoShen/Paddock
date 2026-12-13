@@ -49,7 +49,13 @@ func TestStartUnderParent(t *testing.T) {
 			t.Errorf("%q shows under a parent, which starts one agent without it", s)
 		}
 	}
-	if n := strings.Count(strings.Join(tt.Texts(), "\n"), "Agent program"); n != 1 {
+	n := 0
+	for _, l := range tt.Texts() {
+		if strings.Contains(l, "Agent program") && l != "Agent programs" { // the sidebar's entry is not the form's
+			n++
+		}
+	}
+	if n != 1 {
 		t.Errorf("%d agent program steps, want one row", n)
 	}
 	if !tt.HasText("Say what it should do.") {

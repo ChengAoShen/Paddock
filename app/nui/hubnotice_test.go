@@ -19,9 +19,11 @@ import (
 // is set; Retry counts the Try again presses.
 type awayHub struct {
 	*client.Mock
-	down    atomic.Bool
-	retried atomic.Int32
-	ch      chan client.Change
+	down atomic.Bool
+	// poolDown: the Hub answers, its pool (gateway) does not.
+	poolDown atomic.Bool
+	retried  atomic.Int32
+	ch       chan client.Change
 }
 
 func newAwayHub() *awayHub {
@@ -47,6 +49,9 @@ func (h *awayHub) Workspace(ctx context.Context) (*client.Workspace, error) {
 	cp := *w
 	cp.Source, cp.Hub.Name = "hub", "Studio Mac"
 	cp.Hub.Online = !h.down.Load()
+	if h.poolDown.Load() {
+		cp.Hub.Gateway = false
+	}
 	return &cp, err
 }
 

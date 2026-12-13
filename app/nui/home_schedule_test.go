@@ -212,7 +212,7 @@ func TestDomainFiveStartAndSidebar(t *testing.T) {
 	if b.Settings().HomeAsStart {
 		t.Fatal("Overview opt-in defaults on")
 	}
-	for _, label := range []string{"Overview", "Schedule", "Conversations", "Team board", "Deliverables", "Quotas & Routing", "Extensions", "More", "Projects"} {
+	for _, label := range []string{"Overview", "Plan", "Conversations", "Team board", "Deliverables", "Quotas", "Routing", "Extensions", "Devices", "Agent programs", "Projects"} {
 		domainTexts(t, tt, label)
 	}
 	switchNode, ok := tt.AccessByRole(ui.RoleSwitch, "Use Overview as home page")

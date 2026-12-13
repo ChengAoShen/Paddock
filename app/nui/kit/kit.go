@@ -15,7 +15,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/nui"
-	"paddock/app/shellicons"
 )
 
 // ── Cards and rows ──────────────────────────────────────────
@@ -160,19 +159,10 @@ func Avatar(c *ui.Context, icon, name string, size float32) ui.Element {
 	return nui.Mark(c, icon, name, size)
 }
 
-// SecretaryColor is the Secretary Bot's tile: near black.
-var SecretaryColor = ui.Hex("#1d1d1f")
-
 // SecretaryAvatar is the Secretary Bot's avatar (.av.bot): the white
-// Paddock mark on a near-black square. It has no other look.
-func SecretaryAvatar(c *ui.Context, size float32) ui.Element {
-	inner := size * 0.72
-	return ui.Box(c).Size(size, size).Shrink(0).Radius(size * 0.27).Background(SecretaryColor).Center().Label(nui.T("Secretary Bot")).Children(func() {
-		if s := shellicons.Logo("paddock"); s != nil {
-			ui.Icon(c, s).Size(inner, inner).TextColor(ui.RGB(255, 255, 255))
-		}
-	})
-}
+// Paddock mark on a near-black square (nui.SecretaryMark). It has no
+// other look.
+func SecretaryAvatar(c *ui.Context, size float32) ui.Element { return nui.SecretaryMark(c, size) }
 
 // ── States and choices ──────────────────────────────────────
 

@@ -13,25 +13,60 @@ func navLayout(a *nui.App) nui.NavSet {
 	return l.Desktop.Effective()
 }
 
-// More starts closed, its pages hidden; it opens in place and remembers
-// it. The right-click menu tucks a page away, pins it back and restores
-// the default; a plain click on a draggable entry still goes to its page.
+// Every entry shows in two groups under their labels, More is gone,
+// Quotas and Routing are two entries, Settings is at the bottom.
+func TestSidebarPagesGroups(t *testing.T) {
+	nui.SetLang("en")
+	a, _ := newApp(t, "/settings")
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	var ys []float32
+	for _, s := range []string{"Work", "Overview", "Team board", "Conversations", "Plan", "Deliverables",
+		"Resources", "Quotas", "Routing", "Agent programs", "Devices", "Extensions", "Settings"} {
+		r, ok := tt.Find(s)
+		if !ok {
+			t.Fatalf("no %q in the sidebar: %q", s, tt.Texts())
+		}
+		if r.X > nui.NavW+nui.InsetPx {
+			continue // a page's own text
+		}
+		ys = append(ys, r.Y)
+	}
+	for i := 1; i < len(ys); i++ {
+		if ys[i] <= ys[i-1] {
+			t.Fatalf("sidebar out of order: %v", ys)
+		}
+	}
+	if _, ok := tt.Access("More"); ok {
+		t.Fatal("More is still in the sidebar")
+	}
+	if _, ok := tt.Access("Quotas & Routing"); ok {
+		t.Fatal("the old combined entry still shows")
+	}
+	if err := tt.Click("Quotas"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.Router.Path() != "/quotas" {
+		t.Fatalf("Quotas went to %q", a.Router.Path())
+	}
+	if err := tt.Click("Routing"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.Router.Path() != "/routing" {
+		t.Fatalf("Routing went to %q", a.Router.Path())
+	}
+}
+
+// The right-click menu hides an entry, brings it back from "Show hidden",
+// and restores the default; Devices has no Hide; a plain click on a
+// draggable entry still goes to its page.
 func TestSidebarPagesMenu(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/settings")
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	if tt.HasText("Agent programs") {
-		// Settings no longer links them either.
-		t.Fatalf("More's pages show while it is closed: %q", tt.Texts())
-	}
-	if err := tt.Click("More"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText("Agent programs") || !navLayout(a).MoreOpen {
-		t.Fatal("More did not open in place, or did not remember it")
-	}
 	if err := tt.Click("Agent programs"); err != nil {
 		t.Fatal(err)
 	}
@@ -39,30 +74,38 @@ func TestSidebarPagesMenu(t *testing.T) {
 	if a.Router.Path() != "/agents" {
 		t.Fatalf("click went to %q", a.Router.Path())
 	}
-	if err := tt.RightClick("Schedule"); err != nil {
+	if err := tt.RightClick("Plan"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Tuck into More"); err != nil {
+	if err := tt.ChooseMenuItem("Hide from sidebar"); err != nil {
 		t.Fatalf("%v; menu %q", err, tt.Menu())
 	}
 	tt.Frame()
-	if s := navLayout(a); !s.InMore("schedule") {
-		t.Fatalf("not tucked away: %+v", s)
+	if s := navLayout(a); !s.IsHidden("schedule") {
+		t.Fatalf("not hidden: %+v", s)
+	}
+	if _, ok := tt.Find("Plan"); ok {
+		t.Fatal("a hidden entry still shows")
 	}
 	if l := nui.ParseNavLayout(a.Settings().NavLayout); l.Phone != nil {
 		t.Fatal("arranging the computer's sidebar stored the phone's")
 	}
-	if err := tt.RightClick("Schedule"); err != nil {
+	if err := tt.RightClick("Devices"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Pin to sidebar"); err != nil {
+	for _, m := range tt.Menu() {
+		if m == "Hide from sidebar" {
+			t.Fatalf("Devices can be hidden: %q", tt.Menu())
+		}
+	}
+	if err := tt.ChooseMenuItem("Show hidden (1)", "Plan"); err != nil {
 		t.Fatalf("%v; menu %q", err, tt.Menu())
 	}
 	tt.Frame()
-	if navLayout(a).InMore("schedule") {
-		t.Fatal("not pinned back")
+	if navLayout(a).IsHidden("schedule") || !tt.HasText("Plan") {
+		t.Fatal("not shown again")
 	}
 	if err := tt.RightClick("Overview"); err != nil {
 		t.Fatal(err)
@@ -77,8 +120,8 @@ func TestSidebarPagesMenu(t *testing.T) {
 	}
 }
 
-// Dragging an entry onto More tucks it away; dragging it onto a pinned
-// entry puts it back before that one.
+// Dragging an entry onto another of its group puts it before that one;
+// onto an entry of the other group it does not move.
 func TestSidebarPagesDrag(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/settings")
@@ -103,41 +146,104 @@ func TestSidebarPagesDrag(t *testing.T) {
 		tt.Frame()
 		tt.Frame()
 	}
-	drag("Deliverables", "More")
-	if s := navLayout(a); !s.InMore("deliverables") {
-		t.Fatalf("drop on More did not tuck it away: %+v", s)
-	}
-	if err := tt.Click("More"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
 	drag("Deliverables", "Team board")
 	s := navLayout(a)
-	if s.InMore("deliverables") || s.Pinned[1] != "deliverables" {
+	if s.Work[1] != "deliverables" {
 		t.Fatalf("drop on Team board = %+v", s)
+	}
+	drag("Extensions", "Quotas")
+	s = navLayout(a)
+	if s.Res[0] != "library" {
+		t.Fatalf("drop on Quotas = %+v", s)
+	}
+	before := a.Settings().NavLayout
+	drag("Overview", "Devices")
+	if a.Settings().NavLayout != before {
+		t.Fatalf("a drop on the other group moved it: %+v", navLayout(a))
 	}
 	if a.Router.Path() != "/settings" {
 		t.Fatalf("a drag navigated to %q", a.Router.Path())
 	}
 }
 
-// On the rail More is a menu of its pages.
-func TestSidebarMoreRail(t *testing.T) {
+// On the rail every entry is an icon; Devices goes to its page, and there
+// is no More menu.
+func TestSidebarRail(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/settings")
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	a.ToggleNav()
 	tt.Frame()
-	if err := tt.Click("More"); err != nil {
-		t.Fatal(err)
+	if _, ok := tt.Access("More"); ok {
+		t.Fatal("More on the rail")
 	}
-	tt.Frame()
-	if err := tt.ChooseMenuItem("Devices"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
+	if err := tt.Click("Devices"); err != nil {
+		t.Fatal(err)
 	}
 	tt.Frame()
 	if a.Router.Path() != "/devices" {
 		t.Fatalf("went to %q", a.Router.Path())
+	}
+}
+
+// The Hub's state is no row of its own: while it answers nothing says so
+// in the sidebar; when it stops, Devices carries a red dot, on the rail
+// too.
+func TestSidebarHubOfflineDot(t *testing.T) {
+	src := newAwayHub()
+	a := awayApp(t, src, "/settings", "en")
+	tt := ui.NewTester(a.View, 1440, 900)
+	frames(tt, 3)
+	for _, s := range []string{"Hub offline", "Hub running", "Hub online, pool not answering"} {
+		if tt.HasText(s) {
+			t.Fatalf("%q while the Hub answers", s)
+		}
+	}
+	src.goDown(a)
+	frames(tt, 3)
+	dot, ok := tt.Find("Hub offline")
+	dev, ok2 := tt.Find("Devices")
+	if !ok || !ok2 {
+		t.Fatalf("no red dot on Devices while the Hub is offline: %q", tt.Texts())
+	}
+	if mid := dot.Y + dot.H/2; mid < dev.Y || mid > dev.Y+dev.H || dot.X < dev.X {
+		t.Fatalf("the dot %v is not on Devices %v", dot, dev)
+	}
+	a.ToggleNav()
+	frames(tt, 2)
+	if !tt.HasText("Hub offline") {
+		t.Fatal("no red dot on the rail's Devices")
+	}
+}
+
+// The Hub answers but its pool does not (every request fails): Devices
+// carries an orange dot, on the rail too.
+func TestSidebarPoolDownDot(t *testing.T) {
+	src := newAwayHub()
+	a := awayApp(t, src, "/settings", "en")
+	tt := ui.NewTester(a.View, 1440, 900)
+	frames(tt, 3)
+	if tt.HasText("Hub online, pool not answering") {
+		t.Fatal("orange dot while the pool answers")
+	}
+	src.poolDown.Store(true)
+	a.Refresh()
+	frames(tt, 3)
+	dot, ok := tt.Find("Hub online, pool not answering")
+	dev, ok2 := tt.Find("Devices")
+	if !ok || !ok2 {
+		t.Fatalf("no orange dot on Devices while the pool is down: %q", tt.Texts())
+	}
+	if mid := dot.Y + dot.H/2; mid < dev.Y || mid > dev.Y+dev.H || dot.X < dev.X {
+		t.Fatalf("the dot %v is not on Devices %v", dot, dev)
+	}
+	if tt.HasText("Hub offline") {
+		t.Fatal("the red dot while the Hub answers")
+	}
+	a.ToggleNav()
+	frames(tt, 2)
+	if !tt.HasText("Hub online, pool not answering") {
+		t.Fatal("no orange dot on the rail's Devices")
 	}
 }

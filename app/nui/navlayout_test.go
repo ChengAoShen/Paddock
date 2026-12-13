@@ -5,10 +5,16 @@ import (
 	"testing"
 )
 
-// An empty field (older settings) or one that does not read is the
-// default on both sides, and stores as "" again.
+var (
+	navWork = []string{"home", "board", "sessions", "schedule", "deliverables"}
+	navRes  = []string{"quotas", "routing", "agents", "devices", "library"}
+)
+
+// An empty field (older settings), one that does not read or a newer
+// version is the default on both sides, and stores as "" again. The
+// default shows everything, in two groups.
 func TestNavLayoutDefault(t *testing.T) {
-	for _, stored := range []string{"", "not json", `{"v":99,"desktop":{"pinned":["rules"]}}`} {
+	for _, stored := range []string{"", "not json", `{"v":99,"desktop":{"work":["rules"]}}`} {
 		l := ParseNavLayout(stored)
 		if l.Desktop != nil || l.Phone != nil {
 			t.Fatalf("%q read as arranged: %+v", stored, l)
@@ -21,17 +27,67 @@ func TestNavLayoutDefault(t *testing.T) {
 		}
 	}
 	d := DefaultNav()
-	want := []string{"home", "board", "sessions", "schedule", "deliverables", "routing", "library"}
-	if !reflect.DeepEqual(d.Pinned, want) || !reflect.DeepEqual(d.More, []string{"rules", "devices", "agents"}) || d.MoreOpen {
+	if !reflect.DeepEqual(d.Work, navWork) || !reflect.DeepEqual(d.Res, navRes) || len(d.Hidden) != 0 {
 		t.Fatalf("default = %+v", d)
+	}
+	if !reflect.DeepEqual(d.Visible(d.Work), navWork) || !reflect.DeepEqual(d.Visible(d.Res), navRes) {
+		t.Fatalf("default hides something: %+v", d)
+	}
+}
+
+// A version 1 layout converts once when read: More's pages are shown
+// again in their group, the stored order kept (pinned first, then More's),
+// rules and the browser gone, Quotas & Routing both entries now.
+func TestNavLayoutFromV1(t *testing.T) {
+	old := ParseNavLayout(`{"v":1,"desktop":{"pinned":["library","board","home","routing","browser"],"more":["agents","sessions","rules","devices","future"],"more_open":true}}`)
+	if old.Phone != nil {
+		t.Fatalf("phone arranged: %+v", old.Phone)
+	}
+	e := old.Desktop.Effective()
+	if want := []string{"board", "home", "sessions", "future", "schedule", "deliverables"}; !reflect.DeepEqual(e.Work, want) {
+		t.Fatalf("work = %v, want %v", e.Work, want)
+	}
+	if want := []string{"library", "quotas", "routing", "agents", "devices"}; !reflect.DeepEqual(e.Res, want) {
+		t.Fatalf("res = %v, want %v", e.Res, want)
+	}
+	if len(e.Hidden) != 0 {
+		t.Fatalf("More's pages came back hidden: %v", e.Hidden)
+	}
+	if got := e.Visible(e.Work); got[3] != "schedule" {
+		t.Fatalf("an unknown id shows: %v", got)
+	}
+	// Stored again it is version 2, and reads the same.
+	again := ParseNavLayout(old.String())
+	if again.V != 2 || !reflect.DeepEqual(again.Desktop.Effective(), e) {
+		t.Fatalf("round trip %+v != %+v (%s)", again.Desktop, e, old.String())
+	}
+}
+
+// A computer's and a phone's version 1 sets convert apart.
+func TestNavLayoutFromV1Phone(t *testing.T) {
+	l := ParseNavLayout(`{"v":1,"phone":{"pinned":["sessions","home"],"more":["devices"]}}`)
+	if l.Desktop != nil {
+		t.Fatalf("desktop arranged: %+v", l.Desktop)
+	}
+	e := l.Phone.Effective()
+	if e.Work[0] != "sessions" || e.Work[1] != "home" || e.Res[0] != "devices" {
+		t.Fatalf("phone = %+v", e)
+	}
+	if got := l.Desktop.Effective(); !reflect.DeepEqual(got, DefaultNav()) {
+		t.Fatalf("desktop = %+v", got)
 	}
 }
 
 // Arranging one side stores only that side; a round trip keeps it, a
-// newer build's ids included; pages this one adds join their group.
+// newer build's ids and the hidden ones included; pages this build adds
+// join their group, a known id in the wrong group goes back to its own.
 func TestNavLayoutParse(t *testing.T) {
 	l := ParseNavLayout("")
-	s := DefaultNav().MoveNav("schedule", true, "")
+	s, ok := DefaultNav().MoveNav("schedule", false, "home")
+	if !ok {
+		t.Fatal("move refused")
+	}
+	s = s.Hide("library")
 	*l.Side(false) = &s
 	stored := l.String()
 	again := ParseNavLayout(stored)
@@ -41,66 +97,82 @@ func TestNavLayoutParse(t *testing.T) {
 	if !reflect.DeepEqual(*again.Desktop, s) {
 		t.Fatalf("round trip %+v != %+v", *again.Desktop, s)
 	}
-	old := ParseNavLayout(`{"v":1,"desktop":{"pinned":["future","board","home","board"],"more":["rules"],"more_open":true}}`)
-	e := old.Desktop.Effective()
-	if !reflect.DeepEqual(e.Pinned, []string{"future", "board", "home", "sessions", "schedule", "deliverables", "routing", "library"}) {
-		t.Fatalf("pinned = %v", e.Pinned)
+	v2 := ParseNavLayout(`{"v":2,"desktop":{"work":["future","board","home","board","devices"],"res":["routing"],"hidden":["agents","devices"]}}`)
+	e := v2.Desktop.Effective()
+	if !reflect.DeepEqual(e.Work, []string{"future", "board", "home", "sessions", "schedule", "deliverables"}) {
+		t.Fatalf("work = %v", e.Work)
 	}
-	if !reflect.DeepEqual(e.More, []string{"rules", "devices", "agents"}) || !e.MoreOpen {
-		t.Fatalf("more = %+v", e)
+	if !reflect.DeepEqual(e.Res, []string{"devices", "routing", "quotas", "agents", "library"}) {
+		t.Fatalf("res = %v", e.Res)
 	}
-	if got := Shown(e.Pinned); got[0] != "board" {
-		t.Fatalf("unknown id shown: %v", got)
+	if !reflect.DeepEqual(e.Hidden, []string{"agents"}) {
+		t.Fatalf("hidden = %v (devices does not hide)", e.Hidden)
+	}
+	if got := e.Visible(e.Res); !reflect.DeepEqual(got, []string{"devices", "routing", "quotas", "library"}) {
+		t.Fatalf("res shown = %v", got)
 	}
 }
 
+// Within a group an entry moves before another or to the end; into the
+// other group it does not move at all.
 func TestNavLayoutMove(t *testing.T) {
 	d := DefaultNav()
-	in := d.MoveNav("schedule", true, "devices")
-	if in.InMore("schedule") == false || !reflect.DeepEqual(in.More, []string{"rules", "schedule", "devices", "agents"}) {
-		t.Fatalf("into more = %+v", in)
+	r, ok := d.MoveNav("deliverables", false, "board")
+	if !ok || !reflect.DeepEqual(r.Work[:3], []string{"home", "deliverables", "board"}) {
+		t.Fatalf("reorder = %v %v", r.Work, ok)
 	}
-	if len(in.Pinned) != 6 {
-		t.Fatalf("pinned kept it: %v", in.Pinned)
+	if e, ok := d.MoveNav("home", false, ""); !ok || e.Work[len(e.Work)-1] != "home" {
+		t.Fatalf("to end = %v", e.Work)
 	}
-	out := in.MoveNav("devices", false, "home")
-	if out.Pinned[0] != "devices" || out.InMore("devices") {
-		t.Fatalf("out of more = %+v", out)
+	if e, ok := d.MoveNav("home", false, "home"); !ok || e.Work[len(e.Work)-1] != "home" {
+		t.Fatalf("before itself = %v", e.Work)
 	}
-	// Reorder within the pinned group; before itself or missing: the end.
-	r := d.MoveNav("library", false, "board")
-	if !reflect.DeepEqual(r.Pinned[:3], []string{"home", "library", "board"}) {
-		t.Fatalf("reorder = %v", r.Pinned)
+	if e, ok := d.MoveNav("library", true, "quotas"); !ok || e.Res[0] != "library" {
+		t.Fatalf("res reorder = %v", e.Res)
 	}
-	if e := d.MoveNav("home", false, "nope"); e.Pinned[len(e.Pinned)-1] != "home" {
-		t.Fatalf("to end = %v", e.Pinned)
+	for _, c := range []struct {
+		id     string
+		res    bool
+		before string
+	}{
+		{"home", false, "devices"}, // onto a Resources entry
+		{"devices", false, "home"}, // a Resources entry onto Work
+		{"devices", false, ""},     // a Resources entry to Work's end
+		{"board", true, ""},        // a Work entry to Resources' end
+		{"board", false, "nope"},   // before an entry that is not there
+	} {
+		got, ok := d.MoveNav(c.id, c.res, c.before)
+		if ok || !reflect.DeepEqual(got, d) {
+			t.Fatalf("%+v moved: %+v", c, got)
+		}
 	}
-	// Everything tucked away leaves an empty pinned group, not nil.
-	all := d
-	for _, id := range d.Pinned {
-		all = all.MoveNav(id, true, "")
-	}
-	if all.Pinned == nil || len(all.Pinned) != 0 || len(all.More) != 10 {
-		t.Fatalf("all tucked = %+v", all)
+	if !reflect.DeepEqual(d, DefaultNav()) {
+		t.Fatalf("a move changed the set it was made on: %+v", d)
 	}
 }
 
-// The browser lives in Extensions now: a layout stored when it had a
-// sidebar entry still reads, keeps the id and does not show it.
-func TestNavLayoutOldBrowserEntry(t *testing.T) {
-	old := ParseNavLayout(`{"v":1,"desktop":{"pinned":["home","browser","board"],"more":["rules","browser","devices","agents"]}}`)
-	e := old.Desktop.Effective()
-	for _, ids := range [][]string{Shown(e.Pinned), Shown(e.More)} {
-		for _, id := range ids {
-			if id == "browser" {
-				t.Fatalf("the browser still shows in the sidebar: %+v", e)
-			}
-		}
+// Hiding takes an entry out of its group's shown ones and keeps its
+// place; showing it again puts it back there. Devices does not hide.
+func TestNavLayoutHide(t *testing.T) {
+	d := DefaultNav()
+	h := d.Hide("schedule").Hide("agents").Hide("schedule").Hide("devices")
+	if !reflect.DeepEqual(h.Hidden, []string{"schedule", "agents"}) {
+		t.Fatalf("hidden = %v", h.Hidden)
 	}
-	if got := Shown(e.Pinned); !reflect.DeepEqual(got[:2], []string{"home", "board"}) {
-		t.Fatalf("pinned shown = %v", got)
+	if got := h.Visible(h.Work); !reflect.DeepEqual(got, []string{"home", "board", "sessions", "deliverables"}) {
+		t.Fatalf("work shown = %v", got)
 	}
-	if got := Shown(e.More); !reflect.DeepEqual(got, []string{"rules", "devices", "agents"}) {
-		t.Fatalf("more shown = %v", got)
+	if got := h.HiddenShown(); !reflect.DeepEqual(got, []string{"schedule", "agents"}) {
+		t.Fatalf("hidden shown = %v", got)
+	}
+	if len(d.Hidden) != 0 {
+		t.Fatal("Hide changed the set it was made on")
+	}
+	back := h.Unhide("schedule")
+	if got := back.Visible(back.Work); !reflect.DeepEqual(got, navWork) || !back.IsHidden("agents") {
+		t.Fatalf("unhide = %+v", back)
+	}
+	if all := h.Unhide(""); all.Hidden != nil {
+		t.Fatalf("show all = %+v", all)
 	}
 }
