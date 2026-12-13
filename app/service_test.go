@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -85,5 +86,48 @@ func TestSourceSwitchDiscardsStaleRefresh(t *testing.T) {
 	if p.cached() != current || len(events) != 1 || len(badges) != 1 {
 		t.Fatalf("cache = %p, current = %p, workspace events = %d, badge updates = %d",
 			p.cached(), current, len(events), len(badges))
+	}
+}
+
+// Every Hub notification asks for a reload: while one runs, the rest are
+// folded into a single one after it instead of each reading the whole
+// workspace from the Hub at once (the Hub spent its time in GC).
+func TestRefreshSoonFoldsBurst(t *testing.T) {
+	var reads atomic.Int32
+	started, release := make(chan struct{}, 1), make(chan struct{})
+	src := shellTestSource{Source: client.NewMock(false), read: func(context.Context) (*client.Workspace, error) {
+		if reads.Add(1) == 1 {
+			started <- struct{}{}
+			<-release
+		}
+		return &client.Workspace{Source: "burst"}, nil
+	}}
+	var p Paddock
+	p.switchSource(src)
+	defer p.cancel()
+	p.refreshSoon()
+	waitForSourceTest(t, started)
+	for range 50 {
+		p.refreshSoon()
+	}
+	close(release)
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		p.mu.Lock()
+		busy := p.soonBusy
+		p.mu.Unlock()
+		if !busy && reads.Load() >= 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("reloads still running: %d reads", reads.Load())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if n := reads.Load(); n != 2 {
+		t.Fatalf("a burst of 51 asks read the workspace %d times, want 2", n)
+	}
+	if w := p.cached(); w == nil || w.Source != "burst" {
+		t.Fatalf("cache = %+v", w)
 	}
 }

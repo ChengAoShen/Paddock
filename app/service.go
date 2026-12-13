@@ -30,6 +30,10 @@ type Paddock struct {
 	onChange func()
 	// cache is the last workspace, for the native shell.
 	cache *client.Workspace
+	// soonBusy is set while refreshSoon's reload runs and soonAgain when
+	// another was asked for meanwhile: one more follows it, however many
+	// were asked for.
+	soonBusy, soonAgain bool
 }
 
 func (p *Paddock) source() client.Source {
@@ -166,14 +170,36 @@ func (p *Paddock) refresh(ctx context.Context, src client.Source, gen uint64) {
 
 // refreshSoon re-reads the workspace off the caller's goroutine (after a
 // Hub notification, a device change).
+//
+// Calls while a reload runs are folded into one more after it: every
+// Hub notification calls this, and starting a whole workspace read for
+// each piled reads up on the Hub (requests timing out, the Hub in GC).
 func (p *Paddock) refreshSoon() {
 	p.mu.Lock()
-	src, gen := p.src, p.gen
+	if p.soonBusy {
+		p.soonAgain = true
+		p.mu.Unlock()
+		return
+	}
+	p.soonBusy = true
 	p.mu.Unlock()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		p.refresh(ctx, src, gen)
+		for {
+			p.mu.Lock()
+			src, gen := p.src, p.gen
+			p.soonAgain = false
+			p.mu.Unlock()
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			p.refresh(ctx, src, gen)
+			cancel()
+			p.mu.Lock()
+			if !p.soonAgain {
+				p.soonBusy = false
+				p.mu.Unlock()
+				return
+			}
+			p.mu.Unlock()
+		}
 	}()
 }
 
