@@ -57,3 +57,31 @@ func TestInternalLayers(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestSupportPackagesImportNoInternal: the pure support packages that both
+// the Hub and the App (app/client) use import no paddock package, so either
+// side can use them and they use neither. agents is the one Agent model and
+// state derivation (docs/DESIGN-代码结构.md, B1).
+func TestSupportPackagesImportNoInternal(t *testing.T) {
+	for _, pkg := range []string{"agents", "subagent"} {
+		err := filepath.WalkDir(pkg, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
+				return err
+			}
+			f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+			if err != nil {
+				return err
+			}
+			for _, imp := range f.Imports {
+				p, _ := strconv.Unquote(imp.Path.Value)
+				if p == "paddock" || strings.HasPrefix(p, "paddock/") {
+					t.Errorf("internal/%s imports %s: support packages import no paddock package", path, p)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}

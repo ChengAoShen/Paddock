@@ -88,3 +88,76 @@ app/nui/
 | B4 | 删除重复类型和改名（Teammate、OverviewAgent、workflow.Node/Member…） | B3 |
 
 完成标准：`go vet` 和 `go test -short` 在两个模块都过；每页 1440 / 1000 / 手机三张截图和原型并排给 owner 看过。
+
+## 五、矛盾清单（B1，2026-12-12）
+
+现有各处推导对同一输入给出不同结果。`internal/agents` 每条选了一边（倾向 App 端用户看到的行为），用例在 `internal/agents/state_test.go`，对照测试在 `app/client/agents_parity_test.go` 和 `internal/team/agents_parity_test.go`，编号与测试注释一致。**标"待主控定"的，B1 只记录，B2/B3 前要拍板。**
+
+| # | 矛盾 | 各处现状 | agents 的选择 |
+|---|---|---|---|
+| 1 | 空状态和未知字符串 | `mapStatus`（live.go:359）原样透传 `""`；`teamTaskStatus`（live_team.go:61）→ idle；`runStatus`（live_workflows.go:140）→ stopped；`mapSubStatus`（live_team.go:301）→ running | Agent 的 `""`/未知 → **idle**（活着、不忙；刚建的行不闪"已停止"）；子 Agent 的 `""` → running；工作流 `RunState` 保持 stopped |
+| 2 | starting 算不算在忙 | `Summarize` busy、`stateOf`、graph/nodes.go:83 算；frame.go:652、tray.go:50、home/widgets.go:135、composer.go:239、dock.go:29 不算 | `Busy` = starting 或 running。**待主控定**：托盘和顶栏改数 starting 后数字会变大 |
+| 3 | 后台任务 | summary.go:173 空闲 + 后台 = 进行中；托盘、topCounts、`active()` 不管后台；composer 不能算（否则输入框显示停止） | `StateOf` 保持 idle；另给 `Working(state, background)`，看板/`TaskState` 用它。**待主控定**：托盘、侧栏要不要数后台 |
+| 4 | 审批数压过 stopped/error | live_team.go:138 任何状态有审批就 waiting；solo 路径没有这条 | 照 App：有审批 → needs_you。副作用：已停止但审批数残留的 Agent 一直显示"需要你" |
+| 5 | 运行中报 blocked/failed | team_status.go:110 标 attention；attention.go:222 和 `Summarize` 不管运行中的 | 照 App/Attention：运行中不算需要你。看板可能出现"团队 attention 但需要你列里没有"，B2 随 TeamStatus 一起消掉 |
+| 6 | 已交接的成员 | TeamStatus/Attention 按库里 `handed_off` 跳过；`Hub.node`、`liveStatus`（bus.go:135）在会话还在时显示活状态；Attention 的独立循环会把已交接的出错会话报出来 | 交接 → stopped（`Signals.HandedOff` 或 `handed_off`）；App 角色为 history |
+| 7 | 单人任务空闲即完成 | live.go:609 solo 任务 idle 且 Turns>0 → done，Agent 仍 idle；团队任务没有这条 | `SoloDone(signals)` 作为 `TaskState` 的 done 传入；Agent 状态不变 |
+| 8 | 任务 done 与"需要你"谁先 | team_status.go:119 主控报 done 最先；summary.go:229 Needs 最先 | 照 App：needs_you → error → 在忙 → done/accepted |
+| 9 | 子 Agent waiting/idle | applyTeams 只把 running 当活的，waiting 子 Agent 进 EndedSubs；别处 waiting 算活跃 | 子 Agent 的 waiting → needs_you、idle → idle（经进程状态映射）。**待主控定**：B3 的 EndedSubs 要不要改用 `Ended()` |
+| 10 | terminal | TeamStatus 不计入任何类；reclaim.go 算忙；secretary `live()` 算活；side/agentd `isLive` 不算活 | terminal → idle（活着、没有回合） |
+| 11 | 计数范围 | `Summarize.Working` 只数成员；frame.go topCounts、tray.go 数全部（含子 Agent、顾问、历史、计划中的） | `Count(as, Members)` 和 `Count(as, All)` 都给；All 去掉 history。**待主控定**：侧栏/托盘/总览统一用哪个（换成 Members 数字会变小） |
+| 12 | "活着"的定义 | agentd `isLive`、side.go:123：starting/idle/running/waiting；secretary.go:384 `live()`：除 stopped/exited/error/"" 外都活（含 handed_off、未知）；bgreconcile 只把 stopped/exited/error 当已死 | `Alive` = starting/running/needs_you/idle |
+| 13 | "需要你"的来源 | 看板列（columns.go:44）由服务端 attention 列表驱动，覆盖 `Summarize.Needs`；`Summarize` 还有 sign-in、merge-waiting 两类 attention 没有 | 纯函数统一不了，只记录。B2 的快照要把 attention 项作为 `Agent.Waiting`/任务的需要你一并给出 |
+| 14 | 离线机器 | graph/nodes.go:83 离线时不算运行/等待；别处不管 | `Signals` 不含 Offline（不影响状态）；离线是设备字段，界面另外显示 |
+| 15 | 审批数 | tray.go 徽标用 `len(w.Approvals)`；topCounts 用 `pendingFor` 按 Agent | `Counts.NeedsYou`（几个 Agent 在等）和 `Counts.Waiting`（共几项）分开给。**待主控定**：徽标用哪个 |
+| 16 | 未读消息 | attention.go 的 review 用全部发给人的未读；`UnreadForYou`、overview 用 `forPerson` 过滤 | 不属于状态推导，只记录给 B2 |
+| 17 | 库里的状态与活状态 | `store.ConvFilter.State` 按库里的 `s.status` 精确匹配；重启后库里仍是 running、活状态已是 exited | 数据库查询换不成函数调用，见迁移表 |
+
+**线上和库里的字符串 B1 一个不改。** 新旧对照（转换放在边界，B2/B3 做）：
+
+| 现有值 | agents |
+|---|---|
+| agentd `waiting`、团队 `waiting`/`attention` | `needs_you`（attention 里的 error 成员是 `error`） |
+| 团队 `working` | `running` |
+| `exited` | `stopped`（有 Outage 且不在跑 → `error`） |
+| `handed_off` | `stopped`，角色 `history` |
+| `terminal` | `idle` |
+| 子 Agent `completed`/`finished` | `done` |
+
+角色对照：现有 `subagent` → `helper`；`advisor`、`secretary` → `resident`（Life `resident`）；`side` → `side`；交接后的成员 → `history`；`lead`、`worker`（含 `version*`）、`reviewer` 不变。
+
+## 附录：迁移表（B2/B3 用）
+
+| 现有推导 | 位置 | 换成 |
+|---|---|---|
+| `Session.setStatus` / `final` | internal/agentd/session.go:318、339 | **保留**（agentd 是来源）；`final` 的集合与 `agents.Ended` 对应 |
+| `isLive` | internal/agentd/session_lifecycle.go:128 | 保留在 agentd（判断进程），对外用 `agents.Alive(StateOf(...))` |
+| `fromMeta`、`EventStatus` 写库 | internal/team/ingest.go:125、256 | 保留写库；读的一侧改由快照调用 `StateOf` |
+| `settledStatus` / `subagentEnded` | internal/team/ingest.go:594 | `agents.Settled` / `agents.Ended` |
+| `subagentNode`、`backgroundSubagent`、`bgreconcile` 的状态映射 | ingest.go:540、609；bgreconcile.go:23 | 写库值不变；显示用 `StateOf(Signals{Sub: true, SubStatus})` |
+| `Hub.liveStatus` | internal/team/bus.go:135 | 快照里填 `Signals.Process`（活 meta 优先，否则库） |
+| `Hub.node` | internal/team/team_status.go:177 | 快照的 `agents.Agent.State` |
+| `TeamStatus` 计数和 `State` | team_status.go:100-129 | `agents.Count` + `agents.TaskState`（done 传主控报 done） |
+| `Attention` 的 blocked/error 判断 | internal/team/attention.go:222、342 | `StateOf(...) == NeedsYou/Error`；条目本身仍由 attention 生成（矛盾 13） |
+| secretary 工具 `overview` 的 Status | internal/team/secretary_tools.go:185 | `agents.Agent.State` |
+| `live()` | internal/team/secretary.go:384 | `agents.Alive(StateOf(...))`（矛盾 12） |
+| `advisorStatus` | internal/team/advisor.go:211 | 快照里的 resident Agent |
+| `liveStatus(string) bool` | internal/team/side.go:123 | `agents.Alive(StateOf(...))` |
+| `store.ConvFilter.State` | internal/store/conversations.go:113 | **保留**（SQL）；值必须是库里的原值。由 B2 加测试：快照对同一行算出的 `StateOf` 与筛选值一致，或在 HTTP 层把 `agents.State` 翻成库值 |
+| `mapStatus`、`endError` | app/client/live.go:359、380 | 读快照的 `State`；旧 Hub 兼容时 `StateOf(Signals{Process})` |
+| solo `idle && Turns>0 → done` | app/client/live.go:609 | `agents.SoloDone` 传给 `TaskState` |
+| `progressOf` | app/client/live.go:714 | 由 `agents.State` 算（done 1，Busy/needs_you 0.5） |
+| `outageStatus` | app/client/outage.go:83 | `Signals.Outage/OutageRunning` |
+| `applyTeams` 的审批覆盖、交接 | app/client/live_team.go:138、145 | `Signals.Approvals`、`Signals.HandedOff`；角色 history |
+| `teamTaskStatus` | app/client/live_team.go:61 | 快照的 `Task.State` |
+| `mapSubStatus` | app/client/live_team.go:301 | `StateOf(Signals{Sub: true, ...})`；EndedSubs 用 `agents.Ended`（矛盾 9） |
+| `runStatus` | app/client/live_workflows.go:140 | `agents.RunState` |
+| `Summarize` 的 busy/working/live/Phase | app/client/summary.go:173、180、228 | `agents.Working`、`agents.Alive`、`agents.PhaseOf(TaskState(...), accepted)` |
+| `stateOf` | app/client/summary.go:315 | `Busy` → working，needs_you → waiting，idle/done → idle，其余 asleep |
+| 看板列覆盖 | app/nui/pages/board/columns.go:44 | `PhaseOf` + 快照里的需要你（矛盾 13） |
+| `topCounts` | app/nui/frame.go:650 | `agents.Count(as, scope)`（矛盾 2、11、15） |
+| 托盘 | app/tray.go:46 | 同上 |
+| `active()` | app/nui/pages/home/widgets.go:135 | `Busy(s) \|\| s == NeedsYou`（删掉 `"stuck"`） |
+| 图节点 running/waiting | app/nui/pages/board/graph/nodes.go:83 | `Busy` / `NeedsYou \|\| Waiting>0`，离线另判 |
+| 对话 dock working | app/nui/pages/session/dock.go:29 | `Busy` + 后台另判（不用 `Working`，见矛盾 3） |
+| composer working/stopped | app/nui/pages/session/composer.go:239 | `Busy` / `Ended` |
