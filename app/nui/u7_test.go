@@ -114,7 +114,7 @@ func TestPhonePlanFitsTheWidth(t *testing.T) {
 	if r, ok := tt.Find(nui.T("Rules")); !ok || r.X < 390/2 {
 		t.Errorf("the Calendar | Rules switch does not span the width: Rules at %+v", r)
 	}
-	if err := tt.Click(nui.T("New")); err != nil {
+	if err := tt.Click(nui.T("New plan")); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
@@ -128,5 +128,22 @@ func TestPhonePlanFitsTheWidth(t *testing.T) {
 		if r.X+r.W > 390 {
 			t.Errorf("%q runs out of the sheet: ends at %v", s, r.X+r.W)
 		}
+	}
+}
+
+// A phone always opens on the Overview, its first tab: Settings does not
+// offer "Use Overview as home page" there (it would do nothing), while
+// the computer keeps it.
+func TestPhoneSettingsHasNoStartChoice(t *testing.T) {
+	_, tt := u7Phone(t, "/settings?section=general")
+	tt.SetSize(390, 2400)
+	for range 3 {
+		tt.Frame()
+	}
+	if !tt.HasText(nui.T("Theme")) {
+		t.Fatalf("not the general settings: %q", tt.Texts())
+	}
+	if tt.HasText(nui.T("Use Overview as home page")) {
+		t.Error("the phone's Settings offers a start page it does not use")
 	}
 }

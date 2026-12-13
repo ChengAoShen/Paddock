@@ -206,14 +206,14 @@ func withTab(p *nui.Page, tab string) string {
 func head(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 	newPlan := func() { st.dr = newDrawer(w, p) }
 	if p.Phone {
-		if can(w, "full") && p.BarAction(nui.T("New"), "plus", newPlan) {
+		if can(w, "full") && p.BarAction(nui.T("New plan"), "plus", newPlan) {
 			nui.PhoneTitle(c, p, nui.T("Plan"))
 			return
 		}
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
 			nui.PhoneTitle(c, p, nui.T("Plan"))
 			ui.Spacer(c)
-			if can(w, "full") && nui.Btn(c, nui.T("New"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
+			if can(w, "full") && nui.Btn(c, nui.T("New plan"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
 				newPlan()
 			}
 		})
