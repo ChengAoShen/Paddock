@@ -36,8 +36,8 @@ var colNames = [4]string{"Who asks", "Asked for", "Model", "Account"}
 
 // nodeH is a node's height: its name and a second line (the program,
 // "Automatic"). An account's box is acctH tall: its name over its 5-hour
-// and weekly windows, two thin bars (PLAN-整修 3.6: both at once). Each
-// column is centred on the tallest, so the rows read across.
+// and weekly windows, two thin bars (PLAN-整修 3.6: both at once). Every
+// column starts right under its heading; the shorter ones end early.
 const (
 	nodeH = 54
 	acctH = 76
@@ -76,7 +76,7 @@ func flowLayout(g *client.FlowGraph, W float32) (map[string]*placed, float32, fl
 	}
 	out := map[string]*placed{}
 	for c := range g.Cols {
-		y := float32(flowPadY) + (tall-colH(c))/2
+		y := float32(flowPadY) // under its heading; a shorter column ends early
 		x := float32(c) * (nodeW + gapX)
 		h := colNodeH(c)
 		for _, n := range g.Cols[c] {
@@ -548,7 +548,15 @@ func accountQuota(c *ui.Context, a *client.Account, compact bool) {
 		return
 	}
 	if a.RestUntil.After(now) || usedUp {
-		ws = ws[:1] // the line above took the second's room
+		// The red line above says the used-up window: its bar is not
+		// drawn again. That line took one row's room.
+		if usedUp {
+			ws = slices.DeleteFunc(ws, func(q client.QuotaWindow) bool { return q.Kind == full.Kind && q.Scope == full.Scope })
+		}
+		ws = ws[:min(1, len(ws))]
+		if len(ws) == 0 {
+			return
+		}
 	}
 	ui.Column(c).Gap(4).MinWidth(0).Children(func() {
 		for i, q := range ws {
