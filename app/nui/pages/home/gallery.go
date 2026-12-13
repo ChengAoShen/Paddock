@@ -126,7 +126,7 @@ func galleryPreview(c *ui.Context, p *nui.Page, w *client.Workspace, kind nui.Wi
 	scale := min(1, maxW/pw, maxH/ph)
 	frame := ui.Box(c.Key("preview")).Size(pw*scale, ph*scale).Shrink(0).AlignSelf(ui.Center).Margin(8, 0)
 	frame.Children(func() {
-		card := kit.WidgetCard(c).Size(pw, ph).TransformOrigin(0, 0).Scale(scale, scale).Disabled(true).DimDisabled(false)
+		card := kit.WidgetCard(c).Size(pw, ph).TransformOrigin(0, 0).Scale(scale, scale).IgnoreInput(true)
 		card.Children(func() {
 			kit.WidgetHead(c, kind.Icon, kind.Color, kind.Name(), countOf(kind, w), size[0] > 1, extraOf(c, p, w, kind, size[0], size[1]))
 			ui.Column(c).Gap(6).Grow(1).MinHeight(0).MinWidth(0).Children(func() { kind.Draw(c, p, w, size[0], size[1]) })

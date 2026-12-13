@@ -23,6 +23,9 @@ import (
 // restFor is how long the pointer rests on a cell before the others move.
 const restFor = 120 * time.Millisecond
 
+// clock is the time a drag's rest is measured by (tests set it).
+var clock = time.Now
+
 // moveAnim is how widgets glide to their new cells.
 var moveAnim = ui.Animation{Duration: 220 * time.Millisecond}
 
@@ -135,7 +138,7 @@ func widgetBox(c *ui.Context, p *nui.Page, w *client.Workspace, st *gridState, k
 	}
 	card.Label(kind.Name())
 	if st.editing {
-		editInput(c, p, st, card, pl, l, cw, cols, false)
+		editInput(c, p, st, card, pl, l, cw, cols)
 	} else if card.Clicked() {
 		p.Go(kind.RouteOf(w))
 	}
@@ -151,8 +154,10 @@ func widgetBox(c *ui.Context, p *nui.Page, w *client.Workspace, st *gridState, k
 		kit.WidgetHead(c, kind.Icon, kind.Color, kind.Name(), n, pl.W > 1, extra)
 		body := ui.Column(c).Gap(6).Grow(1).MinHeight(0).MinWidth(0)
 		if st.editing {
-			// Nothing in it takes a press while arranging.
-			body.Disabled(true).DimDisabled(false).PassThrough()
+			// Nothing in it takes a press while arranging: a press anywhere
+			// on the card picks it up (IgnoreInput covers what is inside;
+			// PassThrough would only let the body itself through).
+			body.IgnoreInput(true)
 		}
 		body.Children(func() { kind.Draw(c, p, w, pl.W, pl.H) })
 		if st.editing {
@@ -169,45 +174,64 @@ func editControls(c *ui.Context, p *nui.Page, st *gridState, card ui.Element, pl
 		next := slices.DeleteFunc(slices.Clone(l), func(o grid.Placement) bool { return o.ID == pl.ID })
 		save(p, grid.Compact(next))
 	}
-	corner := ui.Box(c.Key("rz")).Absolute().Right(0).Bottom(0).Size(22, 22).ZIndex(2).
-		Cursor(ui.CursorResizeNWSE).Label(nui.T("Drag to resize")).Tooltip(nui.T("Drag to resize"))
+	// The corner only shows and names itself: the card takes the press
+	// there (editInput), as the card resizes under the pointer and a
+	// corner of its own would lose the press as it moves.
+	corner := ui.Box(c.Key("rz")).Absolute().Right(0).Bottom(0).Size(cornerSize, cornerSize).ZIndex(2).
+		PassThrough().Label(nui.T("Drag to resize"))
 	corner.Draw(func(pt *ui.Painter, r ui.Rect) {
 		x1, y1 := r.X+r.W-6, r.Y+r.H-6
 		pt.Line(x1-10, y1, x1, y1-10, 2, k.Text3)
 		pt.Line(x1-5, y1, x1, y1-5, 2, k.Text3)
 	})
-	editInput(c, p, st, corner, pl, l, cw, cols, true)
 }
 
-// editInput is a press on a widget (to move it) or on its corner (to
-// resize it): each step from the snapshot, the layout stored on release,
+// cornerSize is the resize corner's side.
+const cornerSize = 22
+
+// inCorner reports whether the pointer is on the card's resize corner.
+func inCorner(card ui.Element) bool {
+	x, y, over := card.PointerPosition()
+	r := card.Bounds()
+	return over && x >= r.W-cornerSize && y >= r.H-cornerSize
+}
+
+// editInput is a press on a widget: on its corner it resizes it, elsewhere
+// it moves it; each step from the snapshot, the layout stored on release,
 // the snapshot back on Escape or a cancelled press.
-func editInput(c *ui.Context, p *nui.Page, st *gridState, e ui.Element, pl grid.Placement, l []grid.Placement, cw float32, cols int, resize bool) {
+func editInput(c *ui.Context, p *nui.Page, st *gridState, e ui.Element, pl grid.Placement, l []grid.Placement, cw float32, cols int) {
 	d := st.drag
+	corner := inCorner(e)
+	if corner || d != nil && d.id == pl.ID && d.resize {
+		e.Cursor(ui.CursorResizeNWSE)
+	}
 	if e.Pressed() && d == nil {
-		st.drag = &dragState{id: pl.ID, resize: resize, snap: grid.Clone(l), cur: grid.Clone(l), start: pl}
+		st.drag = &dragState{id: pl.ID, resize: corner, snap: grid.Clone(l), cur: grid.Clone(l), start: pl}
 		d = st.drag
 	}
-	if d == nil || d.id != pl.ID || d.resize != resize {
+	if d == nil || d.id != pl.ID {
 		return
 	}
-	if dx, dy, ok := e.Dragged(); ok && (dx != 0 || dy != 0) {
+	// Held, not Pressed: Pressed ends as the pointer leaves the card,
+	// which a resize does at once (the card grows after the pointer).
+	dx, dy, held := e.Dragged()
+	if held && (dx != 0 || dy != 0) {
 		d.dx += dx
 		d.dy += dy
 		d.moved = d.moved || math.Hypot(float64(d.dx), float64(d.dy)) > 4
 	}
 	if d.moved {
-		stepDrag(d, cw, cols, time.Now())
+		stepDrag(d, cw, cols, clock())
 	}
 	if c.Shortcut(0, ui.KeyEscape) || e.PressCanceled() {
 		st.drag = nil
 		return
 	}
-	if !e.Pressed() {
+	if !held {
 		if d.moved {
 			// Let go: the cell under the pointer is taken at once.
 			d.wantAt = time.Time{}
-			stepDrag(d, cw, cols, time.Now())
+			stepDrag(d, cw, cols, clock())
 			save(p, d.cur)
 		}
 		st.drag = nil
