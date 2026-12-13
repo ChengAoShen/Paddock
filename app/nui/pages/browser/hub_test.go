@@ -176,7 +176,7 @@ func TestHubBrowserPage(t *testing.T) {
 	tt.Frame()
 	for _, s := range []string{"The agents' browser on Studio Mac. Sign in once and they reuse it.", "Google Chrome", "Running",
 		"~/.paddock/browser/profile", "Its own profile on Studio Mac. Logins stay there.",
-		"New conversations on Studio Mac get browser tools. Needs Node.js there.", "Click a tab to see and use it from here", "https://example.com/login"} {
+		"Click a tab to see and use it from here", "https://example.com/login"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
@@ -185,6 +185,12 @@ func TestHubBrowserPage(t *testing.T) {
 		if tt.HasText(s) {
 			t.Errorf("%q shows for another computer's browser", s)
 		}
+	}
+	// What the agents' row gives and needs is its tooltip, not a grey line
+	// under it (SPEC §11.3).
+	line := "New conversations on Studio Mac get browser tools. Needs Node.js there."
+	if tt.HasText(line) || !hasTip(tt, line) {
+		t.Errorf("%q should be the row's tooltip only", line)
 	}
 	shot(t, tt, "browser-hub")
 
@@ -234,7 +240,7 @@ func TestHubBrowserOlderHub(t *testing.T) {
 	src.err = client.ErrOldHub
 	_, tt := hubTester(t, src, false, b)
 	waitText(t, tt, "Studio Mac runs an older Paddock. Below is this machine's browser, which the Hub's agents don't use.")
-	if !tt.HasText("No browser found") || !tt.HasText("New conversations on this machine get browser tools. Needs Node.js.") {
+	if !tt.HasText("No browser found") || !hasTip(tt, "New conversations on this machine get browser tools. Needs Node.js.") {
 		t.Errorf("not this computer's browser: %q", tt.Texts())
 	}
 }
@@ -465,4 +471,14 @@ func TestHubViewerRealBrowser(t *testing.T) {
 	if strings.Contains(strings.Join(tt.Texts(), "\n"), "opensesame") {
 		t.Error("what was typed is kept in this window")
 	}
+}
+
+// hasTip reports whether an element's tooltip is tip.
+func hasTip(tt *ui.Tester, tip string) bool {
+	for _, x := range tt.AccessAll() {
+		if x.Description == tip {
+			return true
+		}
+	}
+	return false
 }
