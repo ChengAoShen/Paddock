@@ -160,7 +160,7 @@ func optionsPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) 
 	b.Children(func() {
 		nui.Icon(c, "more", 14)
 		if may {
-			pillMenu(p.App, c, b, "options:"+d.Agent.ID, menu) // one menu a column
+			buttonMenu(p.App, c, b, "options:"+d.Agent.ID, menu) // above the button, right-aligned (SPEC §4)
 		}
 	})
 }
