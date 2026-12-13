@@ -153,3 +153,83 @@ func TestSnapshotStatesWin(t *testing.T) {
 		}
 	}
 }
+
+// teamHub is a Hub with one team whose id (t_1) is not its store task's
+// (k_1), led by s1, idle; teamStatus is the team row's status and
+// snapshot what /v1/snapshot answers.
+func teamHub(t *testing.T, teamStatus string, snapshot func() (int, string)) *Live {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/agents":
+			w.Write([]byte(`[{"id":"claude","name":"Claude Code","installed":true}]`))
+		case "/v1/sessions":
+			w.Write([]byte(`[{"id":"s1","agent":"claude","status":"idle","dir":"/tmp/app","title":"Lead"}]`))
+		case "/v1/approvals", "/v1/nodes":
+			w.Write([]byte(`[]`))
+		case "/v1/teams":
+			w.Write([]byte(`[{"id":"t_1","task":"k_1","name":"Ship it","template":"single","lead":"s1","status":"` + teamStatus + `","state":"idle",
+			  "members":[{"id":"s1","team":"t_1","kind":"agent","role":"lead","agent":"claude","dir":"/tmp/app","status":"idle"}]}]`))
+		case "/v1/snapshot":
+			code, body := snapshot()
+			w.WriteHeader(code)
+			w.Write([]byte(body))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	l := NewLive(LiveOptions{Kind: "hub", Name: "Studio", Gateway: srv.URL, Agentd: srv.URL, HTTP: &http.Client{Timeout: time.Second}})
+	t.Cleanup(func() { l.Close() })
+	return l
+}
+
+func teamTask(t *testing.T, w *Workspace) Task {
+	t.Helper()
+	for _, tk := range w.Tasks {
+		if tk.ID == "t_1" {
+			return tk
+		}
+	}
+	t.Fatalf("no team task t_1 in %+v", w.Tasks)
+	return Task{}
+}
+
+// A team task: the App's Task carries the team id, the snapshot its store
+// task's. The snapshot's state wins over what the App would derive (an
+// idle lead, no report: idle).
+func TestSnapshotTeamTaskWins(t *testing.T) {
+	l := teamHub(t, "active", func() (int, string) {
+		return http.StatusOK, `{"version":1,"agents":[{"ID":"s1","Task":"k_1","Role":"lead","State":"idle"}],
+		  "tasks":[{"ID":"k_1","Lead":"s1","State":"done"}]}`
+	})
+	w, err := l.Workspace(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk := teamTask(t, w); tk.State != agents.Done || tk.Status != StatusDone {
+		t.Fatalf("team task state %s status %s, want the snapshot's done", tk.State, tk.Status)
+	}
+	// matched by lead when the ids differ altogether
+	l = teamHub(t, "active", func() (int, string) {
+		return http.StatusOK, `{"version":1,"tasks":[{"ID":"other","Lead":"s1","State":"needs_you"}]}`
+	})
+	w, _ = l.Workspace(context.Background())
+	if tk := teamTask(t, w); tk.State != agents.NeedsYou {
+		t.Fatalf("by lead: team task state %s, want needs_you", tk.State)
+	}
+}
+
+// An old Hub: a team task is done when the team's status says so, as the
+// Hub reads it, whatever its lead reported.
+func TestOldHubTeamDone(t *testing.T) {
+	for status, want := range map[string]agents.State{"done": agents.Done, "active": agents.Idle} {
+		l := teamHub(t, status, func() (int, string) { return http.StatusNotFound, "" })
+		w, err := l.Workspace(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tk := teamTask(t, w); tk.State != want {
+			t.Errorf("team status %s: task state %s, want %s", status, tk.State, want)
+		}
+	}
+}

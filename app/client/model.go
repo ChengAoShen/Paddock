@@ -186,6 +186,11 @@ type Task struct {
 	// Accepted is when the person accepted the finished task (验收); zero
 	// while it is not. New work in it reopens it (summary.go).
 	Accepted time.Time `json:"accepted,omitzero"`
+	// snapID is the task's id in the Hub's snapshot (a team's store task,
+	// not the team id this Task carries; states.go), teamDone the team's
+	// status says done (TaskState's done, as the Hub reads it).
+	snapID   string
+	teamDone bool
 }
 
 // Role is an agent's place in its team.

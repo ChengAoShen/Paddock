@@ -17,14 +17,29 @@ func applyStates(w *Workspace) {
 	for _, p := range w.Approvals {
 		pending[p.SessionID]++
 	}
-	snapAgents, snapTasks := map[string]agents.Agent{}, map[string]agents.Task{}
+	snapAgents, snapTasks, byLead := map[string]agents.Agent{}, map[string]agents.Task{}, map[string]agents.Task{}
 	if s := w.Snapshot; s != nil {
 		for _, a := range s.Agents {
 			snapAgents[a.ID] = a
 		}
 		for _, t := range s.Tasks {
 			snapTasks[t.ID] = t
+			if t.Lead != "" {
+				byLead[t.Lead] = t
+			}
 		}
+	}
+	// A team's Task carries the team id; the snapshot names it by its
+	// store task (snapID). Else by id (a solo conversation), else by lead,
+	// which both sides carry.
+	snapTask := func(t Task) (agents.Task, bool) {
+		for _, id := range []string{t.snapID, t.ID} {
+			if x, ok := snapTasks[id]; ok && id != "" {
+				return x, true
+			}
+		}
+		x, ok := byLead[t.Lead]
+		return x, ok && t.Lead != ""
 	}
 	fill := func(a *Agent) {
 		if x, ok := snapAgents[a.ID]; ok {
@@ -42,11 +57,14 @@ func applyStates(w *Workspace) {
 	}
 	byTask := map[string][]agents.Agent{}
 	for _, a := range w.Agents {
+		if a.Planned || a.Draft || a.BgTask != "" {
+			continue // as CountsOf and TaskStateOf
+		}
 		byTask[a.TaskID] = append(byTask[a.TaskID], asAgent(a))
 	}
 	for i := range w.Tasks {
 		t := &w.Tasks[i]
-		if x, ok := snapTasks[t.ID]; ok {
+		if x, ok := snapTask(*t); ok {
 			t.State = x.State
 		} else {
 			t.State = agents.TaskState(byTask[t.ID], !t.Accepted.IsZero(), taskDone(w, *t))
@@ -101,9 +119,12 @@ func CountsOf(as []Agent) Counts {
 	return agents.Count(out)
 }
 
-// taskDone is TaskState's done for a task the snapshot lacks: its lead
-// reported done; a solo conversation idle after a turn (agents.SoloDone).
+// taskDone is TaskState's done for a task the snapshot lacks: its team's
+// status is done (the Hub's rule), or its lead reported done; a solo conversation idle after a turn (agents.SoloDone).
 func taskDone(w *Workspace, t Task) bool {
+	if t.teamDone {
+		return true // the team's status, as the Hub reads it
+	}
 	for _, a := range w.Agents {
 		if a.ID != t.Lead {
 			continue

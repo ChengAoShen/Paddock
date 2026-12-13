@@ -209,6 +209,9 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 		if t.TaskInfo != nil {
 			task.Branch = t.TaskInfo.Branch
 		}
+		// the snapshot names it by its store task, the team's own id
+		// without one (internal/team/snapshot.go); done is the team's status
+		task.snapID, task.teamDone = nonEmpty(t.Task, t.ID), t.Status == "done"
 		var set struct {
 			Workflow  *WorkflowTag `json:"workflow"`
 			AutoMerge *bool        `json:"auto_merge"`
