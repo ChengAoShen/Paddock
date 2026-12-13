@@ -5,6 +5,7 @@ import (
 
 	"paddock/internal/acp/acptest"
 	"paddock/internal/agents"
+	"paddock/internal/store"
 )
 
 // GET /v1/snapshot: a finished single-agent team is one task with its lead,
@@ -75,12 +76,41 @@ func TestTeamStateLegacyWords(t *testing.T) {
 		{"矛盾8 needs before done", []agents.Agent{ag(agents.RoleLead, agents.Idle), {Role: agents.RoleWorker, State: agents.NeedsYou, Waiting: 1}}, true, true, "waiting"},
 		// 矛盾 3: idle with background tasks is working (was: idle).
 		{"矛盾3 background", []agents.Agent{{Role: agents.RoleLead, State: agents.Idle, Background: 1}}, false, false, "working"},
-		// B1 TaskState: a running sub-agent keeps the team working (was: idle).
-		{"helper running", []agents.Agent{ag(agents.RoleLead, agents.Idle), ag(agents.RoleHelper, agents.Running)}, false, false, "working"},
 	}
 	for _, c := range cases {
 		if got := teamState(c.members, c.done, c.waiting); got != c.want {
 			t.Errorf("%s: teamState = %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// 矛盾 19: TeamStatus.State counts members only, as before B2. A team whose
+// lead reported done stays "done" with a failed and a stuck "running"
+// sub-agent row (such rows never go away).
+func TestTeamStatusIgnoresSubagents(t *testing.T) {
+	e := newEnv(t)
+	var ts TeamStatus
+	e.post(t, "/v1/teams", CreateTeamRequest{Title: "Subs", Description: acptest.Script(acptest.Step{Say: "ok"}), Dir: t.TempDir(),
+		Template: TemplateSingle, Lead: MemberSpec{Agent: "fake"}}, &ts)
+	e.idle(t, ts.Lead, 1)
+	for id, st := range map[string]string{"sub-failed": "error", "sub-stuck": "running"} {
+		if err := e.h.db.PutSession(store.Session{ID: ts.Lead + ":" + id, Team: ts.ID, Parent: ts.Lead, Kind: store.KindSubagent, Status: st}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := func() string {
+		t.Helper()
+		var out TeamStatus
+		e.get(t, "/v1/teams/"+ts.ID, &out)
+		return out.State
+	}
+	if got := state(); got != "idle" {
+		t.Errorf("idle lead with sub-agent rows: state %q, want idle", got)
+	}
+	if _, err := e.h.db.UpdateTeam(ts.ID, func(x *store.Team) { x.Status = "done" }); err != nil {
+		t.Fatal(err)
+	}
+	if got := state(); got != "done" {
+		t.Errorf("lead reported done: state %q, want done", got)
 	}
 }

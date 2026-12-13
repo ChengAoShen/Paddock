@@ -88,12 +88,6 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 			ts.Members = append(ts.Members, ms)
 			continue
 		}
-		if x.Kind == store.KindSubagent {
-			if x.Status != agents.ProcHandedOff {
-				counted = append(counted, src.agentOf(x, t.Task, ""))
-			}
-			continue
-		}
 		if x.Kind != store.KindAgent {
 			continue
 		}
@@ -137,7 +131,7 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 
 // teamState is TeamStatus.State, in the words the board has always read
 // (working, waiting, attention, done, idle), from agents.TaskState over
-// the team's agents (members and their sub-agents; not the advisor, not
+// the team's members (not sub-agents: 矛盾 19; not the advisor, not
 // handed-off members). done: the lead reported done. Acceptance is not
 // passed: the board shows it separately (TeamStatus.Accepted).
 // waiting: some member has an approval pending or its program waits

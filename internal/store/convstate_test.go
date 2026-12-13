@@ -15,7 +15,7 @@ import (
 func TestConvFilterStateMatchesAgents(t *testing.T) {
 	s := open(t)
 	ids := map[string]string{} // raw status → session id
-	for i, raw := range agents.Processes {
+	for i, raw := range agents.Processes() {
 		id := "s" + string(rune('a'+i))
 		ids[raw] = id
 		if err := s.PutSession(Session{ID: id, Agent: "fake", Title: id, Status: raw}); err != nil {

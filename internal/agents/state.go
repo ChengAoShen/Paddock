@@ -311,7 +311,9 @@ func ProcessAlive(raw string) bool {
 }
 
 // Processes are every raw program status a session row can hold.
-var Processes = []string{ProcStarting, ProcIdle, ProcRunning, ProcWaiting, ProcStopped, ProcExited, ProcError, ProcTerminal, ProcHandedOff, ""}
+func Processes() []string {
+	return []string{ProcStarting, ProcIdle, ProcRunning, ProcWaiting, ProcStopped, ProcExited, ProcError, ProcTerminal, ProcHandedOff, ""}
+}
 
 // ProcessesOf are the raw statuses StateOf reads as s when nothing else is
 // known (no approvals, report or outage). A filter on stored rows
@@ -319,7 +321,7 @@ var Processes = []string{ProcStarting, ProcIdle, ProcRunning, ProcWaiting, ProcS
 // strings, which StateOf reads as idle, cannot be listed.
 func ProcessesOf(s State) []string {
 	var out []string
-	for _, raw := range Processes {
+	for _, raw := range Processes() {
 		if StateOf(Signals{Process: raw}) == s {
 			out = append(out, raw)
 		}
