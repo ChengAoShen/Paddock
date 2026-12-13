@@ -7,6 +7,8 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"paddock/internal/worktree"
 )
 
 // Resume restarts the agent of a session that is not running, reloading
@@ -215,14 +217,35 @@ func (m *Manager) Close() {
 	m.saveMu.Unlock()
 }
 
-// CheckSessionDir verifies the local working directory before starting an agent.
+// CheckSessionDir verifies the local working directory before starting an
+// agent. A session's own worktree that was removed (housekeeping, or by
+// hand) is made again at the same path (worktree.Recreate); only when that
+// is impossible does it fail.
 func CheckSessionDir(meta Meta) error {
 	if meta.Dir == "" {
 		return nil
 	}
 	info, err := os.Stat(meta.Dir)
 	if errors.Is(err, os.ErrNotExist) && meta.Worktree != "" {
-		return fmt.Errorf("its worktree was removed after its branch was merged; start a new teammate (%s)", meta.Dir)
+		_, rerr := os.Stat(meta.Worktree)
+		if errors.Is(rerr, os.ErrNotExist) {
+			_, rerr = worktree.Recreate(meta.Repo, meta.Worktree, meta.Branch, meta.ID, meta.RepoBranch)
+		}
+		if rerr == nil {
+			info, err = os.Stat(meta.Dir)
+			if errors.Is(err, os.ErrNotExist) && meta.Dir != meta.Worktree {
+				// A folder inside the worktree that the branch never had.
+				if err = os.MkdirAll(meta.Dir, 0o755); err == nil {
+					info, err = os.Stat(meta.Dir)
+				}
+			}
+		}
+		if err != nil {
+			if rerr == nil {
+				rerr = err
+			}
+			return fmt.Errorf("its worktree was removed after its branch was merged and could not be made again (%v); start a new teammate (%s)", rerr, meta.Dir)
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("session working directory: %w", err)
