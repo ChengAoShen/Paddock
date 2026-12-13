@@ -99,9 +99,7 @@ func ovQuotaWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) 
 		if kit.QuotaLevel(t.tightest) == nui.ToneError {
 			col = nui.ToneFG(c, nui.ToneError)
 		}
-		kit.BigNumber(c, fmt.Sprintf("%d%%", t.tightest), col)
-		ui.Text(c, ovName(t.a)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0)
-		kit.Faint(c, nui.T("{0} left · tightest", t.tightName))
+		kit.Stat(c, fmt.Sprintf("%d%%", t.tightest), col, ovName(t.a), nui.T("{0} left · tightest", t.tightName))
 		return
 	}
 	line := func(name string, left int, reset time.Time) {
