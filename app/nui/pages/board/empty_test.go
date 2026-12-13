@@ -109,3 +109,38 @@ func TestBoardNewOpensMenuEverywhere(t *testing.T) {
 		})
 	}
 }
+
+// A draft the "＋ New" menu makes where the board drew no Graph (no tasks
+// yet, every agent asleep, the timeline over sleepers) shows at once, its
+// editor open: the board draws the Graph whenever there are drafts.
+func TestBoardNewDraftShowsWithoutGraph(t *testing.T) {
+	for _, tc := range []struct {
+		name, start string
+		src         func() client.Source
+	}{
+		{"empty board", "/board", func() client.Source { return emptyBoardSource{client.NewMock(false), true} }},
+		{"all asleep", "/board", func() client.Source { return asleepBoardSource{client.NewMock(false)} }},
+		{"timeline, all asleep", "/board?view=timeline", func() client.Source { return asleepBoardSource{client.NewMock(false)} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, tt := newBoardApp(t, tc.src(), tc.start)
+			if err := tt.Click("New"); err != nil {
+				t.Fatal(err)
+			}
+			for range 4 {
+				tt.Advance(16 * time.Millisecond)
+				tt.Frame()
+			}
+			if err := tt.Click("Blank Agent"); err != nil {
+				t.Fatal(err)
+			}
+			for range 10 {
+				tt.Advance(16 * time.Millisecond)
+				tt.Frame()
+			}
+			if tt.HasText("All agents are asleep") || tt.HasText("No tasks yet") || !tt.HasText("Launch") {
+				t.Fatalf("the new draft is not on the board, its editor open: %q", tt.Texts())
+			}
+		})
+	}
+}
