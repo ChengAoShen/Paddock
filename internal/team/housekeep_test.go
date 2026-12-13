@@ -229,6 +229,47 @@ func TestConvergeTimers(t *testing.T) {
 	}
 }
 
+// The soft cap never takes a worktree that fell asleep minutes ago (it
+// once walked past older worktrees holding work and removed the newest
+// clean ones, a person's own conversations among them, a minute after
+// they slept), nor the worktree of a conversation the person started.
+func TestCapSparesYoungAndTopLevel(t *testing.T) {
+	repo := gitRepo(t)
+	e := newEnv(t)
+	ctx := context.Background()
+	ts, w := delegatedTeam(t, e, repo, false)
+	lead, _ := e.m.Session(ts.Lead)
+	wm, _ := e.m.Session(w.ID)
+	// The worker's work committed and on main: safe to remove.
+	gitIn(t, wm.Worktree, "add", "w.txt")
+	gitIn(t, wm.Worktree, "commit", "-q", "-m", "work")
+	gitIn(t, repo, "merge", "-q", "--ff-only", wm.Branch)
+	if err := e.m.Stop(ctx, ts.Lead); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the lead stopped", 10*time.Second, func() bool {
+		m, _ := e.m.Session(ts.Lead)
+		return exited(m)
+	})
+	if x, _ := e.h.db.Session(ts.Lead); x.Parent != "" {
+		t.Fatalf("the lead has a parent %q", x.Parent)
+	}
+	inactiveCap = 0
+	defer func() { inactiveCap = InactiveCap }()
+	r := e.h.Housekeep(ctx, time.Now().Add(time.Minute))
+	if len(r.Worktrees) != 0 {
+		t.Fatalf("the cap removed worktrees asleep for a minute: %+v", r.Worktrees)
+	}
+	for _, p := range []string{wm.Worktree, lead.Worktree} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("%s went: %v", p, err)
+		}
+	}
+	if len(r.OverCap) != 1 {
+		t.Errorf("over cap %+v", r.OverCap)
+	}
+}
+
 // A deliverable changed in a worktree after Paddock saved it keeps the
 // worktree.
 func TestUnsavedDeliverableKeepsWorktree(t *testing.T) {
