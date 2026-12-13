@@ -363,6 +363,7 @@ func init() {
 		"Delete worktree":                   "删除工作目录",
 		"Folder and branch":                 "目录和分支一起删",
 		"Pin worktree":                      "钉住",
+		"Worktree":                          "工作目录",
 		"This would lose work: {0}. Go on?": "这样会丢失内容：{0}。继续吗？",
 		// inbox
 		"Inbox":                               "收件箱",

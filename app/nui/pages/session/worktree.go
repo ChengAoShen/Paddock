@@ -48,6 +48,14 @@ func worktreeItems(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail, 
 	if ws.Ready && ws.Err == nil {
 		exists, pinned = ws.Value.Exists, ws.Value.Pinned
 	}
+	// One line in More, its three choices a submenu: the ⋯ keeps about
+	// twelve lines (SPEC §4).
+	label := nui.T("Worktree")
+	nui.MenuLine(m.Submenu(label, func(m *ui.Menu) { worktreeChoices(m, p, st, a, run, reload, exists, pinned) }), "folder", label, "")
+}
+
+// worktreeChoices are the worktree submenu's lines: archive, delete, pin.
+func worktreeChoices(m *ui.Menu, p *nui.Page, st *state, a client.Agent, run func(func(context.Context, client.WorktreeAPI, bool) error, string), reload func(), exists, pinned bool) {
 	if exists {
 		archive := nui.T("Archive worktree")
 		if nui.MenuLine(m.Item(archive), "archive", archive, nui.T("The branch and conversation stay")).Chosen() {
