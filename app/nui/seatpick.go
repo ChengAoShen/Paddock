@@ -769,7 +769,7 @@ func SeatMenu(c *ui.Context, w *client.Workspace, s Seat, query *string) (SeatMo
 	byKey := map[string]*group{}
 	var other []SeatModel
 	for _, m := range all {
-		if q != "" && !strings.Contains(strings.ToLower(m.Name+" "+seatVendor(w, m.Icon)+" "+SeatProgramName(w, m.Program)), q) {
+		if !seatMatch(q, m.Name, m.ID, client.ModelLabel(nil, m.ID), seatVendor(w, m.Icon), SeatProgramName(w, m.Program)) {
 			continue
 		}
 		if m.Other {
@@ -894,6 +894,33 @@ func SeatMenu(c *ui.Context, w *client.Workspace, s Seat, query *string) (SeatMo
 		}
 	})
 	return chosen, picked
+}
+
+// seatMatch reports whether every word of the query q starts a word of
+// the row's texts, the separators of model ids (- _ . / :) and the case aside:
+// "Sonnet 4.6" finds claude/claude-sonnet-4-6 as well as a program's own
+// "Claude Sonnet 4.6", "gpt 6" every gpt-6 the pool has. An empty q
+// matches all.
+func seatMatch(q string, texts ...string) bool {
+	words := seatWords(q)
+	if len(words) == 0 {
+		return true
+	}
+	hay := " " + strings.Join(seatWords(strings.Join(texts, " ")), " ") + " "
+	for _, w := range words {
+		if !strings.Contains(hay, " "+w) {
+			return false
+		}
+	}
+	return true
+}
+
+// seatWords is s in lower case, split at spaces and the separators of
+// model ids.
+func seatWords(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return r == ' ' || r == '-' || r == '_' || r == '.' || r == '/' || r == ':' || r == '(' || r == ')' || r == '·' || r == '\t'
+	})
 }
 
 // seatFreshHint is the small print of a model row that needs a new
