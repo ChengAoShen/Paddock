@@ -23,7 +23,7 @@ In a conversation's **⋯ › More**, and in the project's worktrees sheet:
 | Delete worktree | removed | removed | kept |
 | Pin worktree | kept | kept | kept; no auto-clean rule takes it |
 
-Opening or resuming a conversation whose worktree was archived makes the folder again from its branch. Neither is done while the Agent works or one of its terminals is open; an idle Agent is stopped first. When something would be lost (uncommitted files, git-ignored files only it has, commits on no other branch), Paddock says what and asks first.
+Opening or resuming a conversation whose worktree was archived makes the folder again from its branch. Neither is done while the Agent works or one of its terminals is open; an idle Agent is stopped first. When something would be lost (uncommitted files, git-ignored files only it has, and for Delete also commits on no other branch), Paddock says what and asks first.
 
 ## Auto-clean rules {#rules}
 
