@@ -17,6 +17,7 @@ import (
 	"paddock/internal/agentd"
 	"paddock/internal/mcpbus"
 	"paddock/internal/store"
+	"paddock/internal/worktree"
 )
 
 // agentProcs counts the fake agents running: this test binary's children
@@ -522,9 +523,13 @@ func TestOneShotMemberClosesAndAcceptsAnotherTask(t *testing.T) {
 	if err := os.Rename(w.Worktree, filepath.Join(filepath.Dir(w.Worktree), "missing-member")); err != nil {
 		t.Fatal(err)
 	}
+	// Its worktree gone: the resume makes it again on its branch.
 	res = e.call(t, ts.Lead, "delegate", map[string]any{"to": w.ID, "task": task})
-	if !res.IsError || !strings.Contains(res.Joined(), "cannot resume") {
-		t.Fatalf("expected a resume error, got %s", res.Joined())
+	if res.IsError {
+		t.Fatalf("resume with its worktree gone: %s", res.Joined())
+	}
+	if b := worktree.CurrentBranch(w.Worktree); b != w.Branch {
+		t.Fatalf("worktree made again on %q, want %q", b, w.Branch)
 	}
 }
 
