@@ -114,6 +114,10 @@ func detail(c *ui.Context, p *nui.Page, w *client.Workspace, a client.Account, o
 		if own != nil {
 			OwnSwitch(c, p, w, *own, full)
 		}
+		if a.Paused {
+			ui.Text(c, nui.T("Paused: Paddock routes nothing to it until it is resumed.")).FontSize(nui.FSXs).TextColor(k.OrangeFG)
+		}
+		priorityRow(c, p, w, a)
 		if n := len(a.Sessions); n > 0 {
 			on := nui.T("{0} conversations on it now", n)
 			if n == 1 {
@@ -125,6 +129,7 @@ func detail(c *ui.Context, p *nui.Page, w *client.Workspace, a client.Account, o
 			ui.Text(c, nui.T("{0} requests today", a.Requests)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(UsageTip(a))
 		}
 		nui.QuotaBarsWith(c, a, nui.QuotaBarsOpts{Rest: rest, ColorOf: func(left int) ui.Color { return kit.QuotaColor(c, left) }})
+		renewRow(c, p, w, a)
 		if s := nui.CreditsText(a.Credits); s != "" {
 			tip := nui.T("With no credits left, a used-up window rests the account until it renews.")
 			col := k.Text3
@@ -152,7 +157,10 @@ func detail(c *ui.Context, p *nui.Page, w *client.Workspace, a client.Account, o
 				signInAgain(p)
 			}
 		}
-		chips(c, p, a)
+		kit.Row(c).AlignItems(ui.Start).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Children(func() { chips(c, p, a) })
+			pauseBtn(c, p, w, a)
+		})
 	})
 }
 
