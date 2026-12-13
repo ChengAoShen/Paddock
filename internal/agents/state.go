@@ -1,0 +1,298 @@
+package agents
+
+import "strings"
+
+// Raw statuses as they arrive today. B1 changes no value on the wire or in
+// the database; these are read at the edge and turned into a State.
+const (
+	// agentd session statuses (internal/agentd/store.go:51-60).
+	ProcStarting = "starting"
+	ProcIdle     = "idle"
+	ProcRunning  = "running"
+	ProcWaiting  = "waiting" // a permission request or question is pending
+	ProcStopped  = "stopped"
+	ProcExited   = "exited" // the program ended on its own
+	ProcError    = "error"
+	ProcTerminal = "terminal" // terminal view: the program runs in a terminal
+	// store only: the member handed its work over (internal/team/handoff.go)
+	ProcHandedOff = "handed_off"
+)
+
+// Report statuses an agent sets with the report tool
+// (internal/team/bus.go:549-578).
+const (
+	ReportWorking = "working"
+	ReportBlocked = "blocked"
+	ReportDone    = "done"
+	ReportFailed  = "failed"
+)
+
+// Signals is everything a state is derived from. The Hub fills it from
+// agentd and store; the App from the snapshot. Zero values mean "no such
+// signal".
+type Signals struct {
+	// Process is the program's status: one of the Proc* values (agentd's
+	// live meta first, the store row when there is no live session).
+	Process string
+	// Outage: the session has an outage record; OutageRunning: the outage
+	// is a refused turn while the program still runs (agentd Outage.Running).
+	Outage, OutageRunning bool
+	// Approvals pending for this agent: permissions and questions.
+	Approvals int
+	// Report is the last report status (Report* values), "" when none.
+	Report string
+	// Sub: the agent is a sub-agent the program opened itself; SubStatus is
+	// its tool call's result or its background task's state ("completed",
+	// "done", "finished", "failed", "error", "stopped", "in_progress",
+	// "pending", "running", "").
+	Sub       bool
+	SubStatus string
+	// HandedOff: the member handed its work to another (store row
+	// handed_off, or the App's took[] list).
+	HandedOff bool
+	// Turns the session has run (agentd Meta.Turns).
+	Turns int
+	// Background tasks still running for this agent.
+	Background int
+}
+
+// StateOf is the one derivation of an agent's state. Order (first match
+// wins); each rule names where it comes from, see state_test.go and
+// docs/DESIGN-代码结构.md 矛盾清单:
+//
+//  1. handed off → stopped (its successor carries the work)
+//  2. sub-agent → by its tool result / task state
+//  3. approvals pending or process waiting → needs_you (even when stopped)
+//  4. report blocked/failed while not starting/running → needs_you
+//  5. process: starting, running, idle (terminal counts as idle: alive,
+//     no turn); stopped/exited → stopped, or error when an outage ended it;
+//     error → error; empty or unknown → idle (alive, not busy: what the
+//     App does with mapStatus's pass-through today, app/client/live.go:359;
+//     a row just created must not flash "stopped")
+func StateOf(in Signals) State {
+	if in.HandedOff || in.Process == ProcHandedOff {
+		return Stopped
+	}
+	if in.Sub {
+		switch strings.TrimSpace(in.SubStatus) {
+		case "completed", "done", "finished":
+			return Done
+		case "failed", ProcError:
+			return Error
+		case "", "in_progress", "pending", ProcRunning, "paused":
+			return Running
+		case ProcStopped, ProcExited:
+			return Stopped
+		}
+		// any other value: read as a process status below
+		return StateOf(Signals{Process: in.SubStatus, Approvals: in.Approvals})
+	}
+	if in.Approvals > 0 || in.Process == ProcWaiting {
+		return NeedsYou
+	}
+	working := in.Process == ProcStarting || in.Process == ProcRunning
+	if !working && (in.Report == ReportBlocked || in.Report == ReportFailed) {
+		return NeedsYou
+	}
+	switch in.Process {
+	case ProcStarting:
+		return Starting
+	case ProcRunning:
+		return Running
+	case ProcIdle, ProcTerminal:
+		return Idle
+	case ProcStopped, ProcExited:
+		if in.Outage && !in.OutageRunning {
+			return Error
+		}
+		return Stopped
+	case ProcError:
+		return Error
+	}
+	return Idle
+}
+
+// SoloDone: a solo task whose agent is idle after at least one turn is
+// done (app/client/live.go:609). Pass it as TaskState's done.
+func SoloDone(in Signals) bool {
+	return StateOf(in) == Idle && in.Turns > 0
+}
+
+// Busy: a turn is going (starting or running).
+func Busy(s State) bool { return s == Starting || s == Running }
+
+// Working: busy, or idle with background tasks still running. The board's
+// "in progress" uses it (app/client/summary.go:173); the composer and the
+// conversation's stop button use Busy.
+func Working(s State, background int) bool {
+	return Busy(s) || (s == Idle && background > 0)
+}
+
+// Alive: the program can still take a turn.
+func Alive(s State) bool {
+	switch s {
+	case Starting, Running, NeedsYou, Idle:
+		return true
+	}
+	return false
+}
+
+// Ended: the agent will not run again without a resume.
+func Ended(s State) bool { return s == Done || s == Error || s == Stopped }
+
+// Settled keeps a sub-agent that has ended from going back to running: a
+// late "running" after done, error or stopped is ignored
+// (internal/team/ingest.go:594 settledStatus).
+func Settled(prev, next State) State {
+	if next == Running && (prev == Done || prev == Error || prev == Stopped) {
+		return prev
+	}
+	return next
+}
+
+// RunState is a workflow run's state (app/client/live_workflows.go:140).
+func RunState(s string) State {
+	switch s {
+	case "running":
+		return Running
+	case "waiting":
+		return NeedsYou
+	case "paused":
+		return Idle
+	case "failed":
+		return Error
+	case "done":
+		return Done
+	}
+	return Stopped
+}
+
+// TaskState is a task's state from its members (history rows are left
+// out). done: the lead reported done, or SoloDone for a solo task;
+// accepted: the person accepted the result. First match wins: anyone
+// needs you; anyone failed; anyone working (busy, or idle
+// with background tasks: app/client/summary.go:173); done or accepted; nobody alive →
+// stopped; else idle.
+func TaskState(members []Agent, accepted, done bool) State {
+	var needs, failed, busy, alive bool
+	for _, a := range members {
+		if a.Role == RoleHistory {
+			continue
+		}
+		switch {
+		case a.State == NeedsYou || a.Waiting > 0:
+			needs = true
+		case a.State == Error:
+			failed = true
+		case Working(a.State, a.Background):
+			busy = true
+		}
+		if Alive(a.State) {
+			alive = true
+		}
+	}
+	switch {
+	case needs:
+		return NeedsYou
+	case failed:
+		return Error
+	case busy:
+		return Running
+	case done || accepted:
+		return Done
+	case !alive:
+		return Stopped
+	}
+	return Idle
+}
+
+// Phase is the board column a task goes in.
+type Phase string
+
+const (
+	PhaseNeeds    Phase = "needs"
+	PhaseWorking  Phase = "working"
+	PhaseAccept   Phase = "accept"
+	PhaseFinished Phase = "finished"
+)
+
+// PhaseOf: needs you or failed → needs; busy → working; accepted, or
+// nobody left (stopped) → finished; else waiting for acceptance
+// (app/client/summary.go:228-236).
+func PhaseOf(task State, accepted bool) Phase {
+	switch {
+	case task == NeedsYou || task == Error:
+		return PhaseNeeds
+	case Busy(task):
+		return PhaseWorking
+	case accepted || task == Stopped:
+		return PhaseFinished
+	}
+	return PhaseAccept
+}
+
+// Scope picks which agents a count includes.
+type Scope int
+
+const (
+	// Members: the people-like seats of tasks: not history, helpers,
+	// residents or side threads (app/client/summary.go Summarize.Working).
+	Members Scope = iota
+	// All agents but history (app/nui/frame.go:650, app/tray.go:46).
+	All
+)
+
+// In reports whether an agent counts in the scope.
+func (sc Scope) In(a Agent) bool {
+	switch a.Role {
+	case RoleHistory:
+		return false
+	case RoleHelper, RoleResident, RoleSide:
+		return sc == All
+	}
+	return true
+}
+
+// Counts are the numbers the sidebar, tray and overview show.
+type Counts struct {
+	Starting, Running, NeedsYou, Idle, Done, Error, Stopped int
+	// Waiting is the sum of Agent.Waiting: items (approvals, questions)
+	// waiting for the person; NeedsYou counts agents.
+	Waiting int
+}
+
+// Busy is Starting + Running.
+func (c Counts) Busy() int { return c.Starting + c.Running }
+
+// Count counts agents in the scope by state. An agent with Waiting > 0
+// counts as needing you whatever its state (app/nui/frame.go:655).
+func Count(as []Agent, sc Scope) Counts {
+	var c Counts
+	for _, a := range as {
+		if !sc.In(a) {
+			continue
+		}
+		c.Waiting += a.Waiting
+		st := a.State
+		if a.Waiting > 0 {
+			st = NeedsYou
+		}
+		switch st {
+		case Starting:
+			c.Starting++
+		case Running:
+			c.Running++
+		case NeedsYou:
+			c.NeedsYou++
+		case Idle:
+			c.Idle++
+		case Done:
+			c.Done++
+		case Error:
+			c.Error++
+		default:
+			c.Stopped++
+		}
+	}
+	return c
+}
