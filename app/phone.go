@@ -47,15 +47,27 @@ var phone *phoneShell
 // tabs of the phone: the system's tab bar (UIKit's Liquid Glass bar on
 // iOS, Material's bottom navigation on Android), each tab a window of the
 // native UI with a router of its own.
+// Five (SPEC §9): Overview · Board · Conversations · Plan · Me; Quotas,
+// Routing, the other resources, Deliverables and Settings are under Me.
 var phoneTabs = []struct{ title, symbol, route string }{
-	{"Board", "square.grid.2x2", "/board"},
+	{"Overview", "square.grid.2x2", "/home"},
+	{"Board", "point.3.connected.trianglepath.dotted", "/board"},
 	{"Conversations", "bubble.left.and.bubble.right", "/sessions"},
-	{"Quotas", "gauge.with.dots.needle.50percent", "/quotas"},
+	{"Plan", "calendar", "/plan"},
 	{"Me", "person.crop.circle", "/me"},
 }
 
+// The tabs a push or a pairing opens.
+const (
+	tabOverview = iota
+	tabBoard
+	tabConversations
+	tabPlan
+	tabMe
+)
+
 // tabTitles are the tabs' names in Chinese.
-var tabTitles = map[string]string{"Board": "看板", "Conversations": "对话", "Quotas": "额度", "Me": "我的"}
+var tabTitles = map[string]string{"Overview": "总览", "Board": "看板", "Conversations": "对话", "Plan": "计划", "Me": "我的"}
 
 func startPhone() {
 	p := &phoneShell{}
@@ -68,10 +80,8 @@ func startPhone() {
 		p.refreshScannerPermission()
 	})
 	st := settings.get()
-	first := "/board"
-	if st.HomeAsStart {
-		first = "/home"
-	}
+	// The first tab is the Overview; before onboarding it shows that.
+	first := "/home"
 	if !st.Onboarded {
 		first = "/onboarding"
 	}
@@ -296,11 +306,12 @@ func pushTab(data []byte) int {
 	}
 	switch kind {
 	case "approvals":
-		return 0
+		return tabBoard
 	case "done", "errors", "mentions":
-		return 1
+		return tabConversations
 	case "quota":
-		return 2
+		// Quotas live under Me (SPEC §9).
+		return tabMe
 	}
 	return -1
 }
@@ -317,7 +328,7 @@ func (s *Shell) ScanPairingCode() error {
 }
 
 // paired is what a phone does once a scan or a pasted link paired: it
-// says so and lands on the Board, which is now the Hub's.
+// says so and lands on the Overview, which is now the Hub's.
 func (p *phoneShell) paired(hub string) {
 	a := nuiApp
 	if a == nil {
@@ -326,7 +337,7 @@ func (p *phoneShell) paired(hub string) {
 	a.Update(func() {
 		a.Toast(nui.T("Paired with {0}", hub))
 		if p.tabs != nil {
-			p.tabs.Select(0)
+			p.tabs.Select(tabOverview)
 		}
 	})
 }
@@ -383,7 +394,7 @@ func openPairLink(u string) {
 func (p *phoneShell) pasteLink() {
 	nui.RequestPairPaste()
 	if p.tabs != nil {
-		p.tabs.Select(len(phoneTabs) - 1)
+		p.tabs.Select(tabMe)
 	}
 }
 

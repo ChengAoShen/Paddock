@@ -11,9 +11,10 @@ import (
 // a large title, rows at least 44 high, sheets instead of menus.
 
 // phoneRoots are the pages a tab opens on, or reaches without a back bar
-// (main.tsx phoneRoots).
-var phoneRoots = map[string]bool{"board": true, "home": true, "plan": true, "sessions": true, "quotas": true, "routing": true, "me": true, "session": true,
-	"onboarding": true, "deliverables": true}
+// (main.tsx phoneRoots): the five tabs' pages; the pages under Me show
+// a way back to it.
+var phoneRoots = map[string]bool{"board": true, "home": true, "plan": true, "sessions": true, "me": true, "session": true,
+	"onboarding": true}
 
 type phoneScrollState struct {
 	scroll ui.ScrollState
