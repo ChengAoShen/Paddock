@@ -22,7 +22,7 @@ import (
 // (nui.PageColumn, nui.PageHead). The board (its graph fills the panel,
 // no title), a conversation (its own bar) and the browser's open tab (the
 // page itself, edge to edge) lay out their own; /me is the phone's.
-// /quotas is /routing opened scrolled to its subscriptions (PLAN-整修
+// /quotas is /routing opened scrolled to its subscriptions (docs/archive/PLAN-整修
 // 3.6), its head out of view.
 var headPages = []string{"/sessions", "/plan", "/routing", "/deliverables", "/agents", "/library", "/browser", "/devices", "/settings"}
 

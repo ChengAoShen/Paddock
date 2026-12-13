@@ -6,6 +6,8 @@
 - `v0.0.15` 执行记录：[archive/PLAN-0.0.15.md](archive/PLAN-0.0.15.md)
 - `v0.0.16` 整骨与 6 大功能域（路由与护缓存、统一 `Attention`、订阅并入额度与路由、审查预览/批注/外链分享、`/home` 总览与 `/schedule` 日程排期、专用 Chrome 受控层与移动端收尾、全局一键休眠与 Graph 默认隐藏休眠节点）：[archive/PLAN-总览与日程-2026-12.md](archive/PLAN-总览与日程-2026-12.md)
 - 早期历史规划：[archive/PLAN-旧版.md](archive/PLAN-旧版.md)
+- 2026-12-12 整修计划（目标与面板决定已进 [SPEC-界面.md](SPEC-界面.md)，当前批次见 [PLAN-0.0.20.md](PLAN-0.0.20.md)）：[archive/PLAN-整修.md](archive/PLAN-整修.md)
+- 界面目标 v2（背景，已被 SPEC 取代）：[archive/DESIGN-界面目标-v2.md](archive/DESIGN-界面目标-v2.md)
 
 总原则：**Be the boss, not the supervisor（平时不用管琐事，想管时一手掌控）**。代码推进与发版解耦，先写不变量与红线，再写第一行代码；单一真相源；合入前逐行审 diff 并全量验证。
 

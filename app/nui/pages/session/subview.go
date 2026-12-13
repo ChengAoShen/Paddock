@@ -18,7 +18,7 @@ import (
 // Task/Agent tool) has no conversation of its own: its record is the card
 // in its parent's, with its steps and its final message. On the desktop a
 // click on the card opens that record in a column beside the parent,
-// read-only, titled by who opened it (docs/PLAN-整修.md 3.1). Its column's
+// read-only, titled by who opened it (docs/archive/PLAN-整修.md 3.1). Its column's
 // id names the parent and the card: "sub~<parent>~<item>".
 
 const subColPrefix = "sub~"

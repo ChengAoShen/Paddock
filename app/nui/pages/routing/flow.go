@@ -36,7 +36,7 @@ var colNames = [4]string{"Who asks", "Asked for", "Model", "Account"}
 
 // nodeH is a node's height: its name and a second line (the program,
 // "Automatic"). An account's box is acctH tall: its name over its 5-hour
-// and weekly windows, two thin bars (PLAN-整修 3.6: both at once). Every
+// and weekly windows, two thin bars (docs/archive/PLAN-整修 3.6: both at once). Every
 // column starts right under its heading; the shorter ones end early.
 const (
 	nodeH = 54

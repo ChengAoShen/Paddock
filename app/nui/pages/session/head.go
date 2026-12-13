@@ -594,7 +594,7 @@ func setView(p *nui.Page, id, view, was string, term nui.Terminals) {
 	}, nil)
 }
 
-// opsMenu is the header's ⋯ (SPEC §4, docs/PLAN-整修.md 3.1), in groups:
+// opsMenu is the header's ⋯ (SPEC §4, docs/archive/PLAN-整修.md 3.1), in groups:
 // View (a narrow column's header buttons), Conversation (find, rename,
 // export, deliverables, undo), Team (add an agent or an advisor, what to
 // do when it finishes), Codex (review and goal, a Codex conversation's
