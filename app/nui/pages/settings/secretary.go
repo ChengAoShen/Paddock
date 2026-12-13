@@ -39,6 +39,19 @@ func secretary(c *ui.Context, p *nui.Page) {
 	group(c, "", func() {
 		nui.SettingRow(c, nui.T("Secretary Bot"), nui.T("Watches every team and tells you what needs you. Off, it uses no quota."), func() {
 			on := cur.Enabled
+			if !cur.Enabled && s.NeedsSubscription() {
+				// No subscription account in the pool: the Hub refuses to
+				// turn it on (SPEC-界面 §8), so the switch is grey and the
+				// way to one is beside it.
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					nui.Faint(c, nui.T("Add a subscription to turn it on"))
+					if nui.Btn(c, nui.T("Add subscription"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+						p.Go("/quotas")
+					}
+					nui.Toggle(c, &on).Label(nui.T("Turn Secretary Bot on")).Disabled(true).Opacity(0.45)
+				})
+				return
+			}
 			if nui.Toggle(c, &on).Label(nui.T("Turn Secretary Bot on")).Changed() {
 				save(func(x *client.SecretarySettings) { x.Enabled = on })
 			}

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"paddock/internal/agents"
 )
 
 // What a task's team is doing now, for the board's columns and timeline:
@@ -130,7 +132,6 @@ func Summarize(w *Workspace, t Task, now time.Time) TaskSummary {
 		}
 		s.Needs = append(s.Needs, NeedItem{Kind: kind, AgentID: ap.SessionID, Agent: nonEmpty(a.Name, ap.Agent), Text: oneLine(text, 120), Approval: &ap})
 	}
-	working, live := false, false
 	var latest time.Time
 	var stepAt time.Time
 	for _, a := range team {
@@ -165,20 +166,14 @@ func Summarize(w *Workspace, t Task, now time.Time) TaskSummary {
 			}
 		}
 		switch {
-		case a.Status == StatusError:
+		case a.Status == StatusError || a.State == agents.Error:
 			s.Needs = append(s.Needs, NeedItem{Kind: errorKind(nonEmpty(a.Error, a.Activity)), AgentID: a.ID, Agent: a.Name, Text: oneLine(nonEmpty(a.Error, a.Activity), 160)})
 		case a.StartedAs != "" && a.SignedInAs != "" && a.StartedAs != a.SignedInAs && a.Status != StatusStopped:
 			s.Needs = append(s.Needs, NeedItem{Kind: NeedSignIn, AgentID: a.ID, Agent: a.Name, Text: a.StartedAs})
 		}
-		busy := a.Status == StatusRunning || a.Status == StatusStarting || a.Status == StatusWaiting || a.Background
-		if busy || a.Status == StatusQueued {
-			working = true
-		}
+		busy := Working(a) || a.State == agents.NeedsYou
 		if busy && member {
 			s.Working++
-		}
-		if a.Status != StatusStopped && !a.Asleep && !a.Ended {
-			live = true
 		}
 		for _, bt := range w.BgTasks[a.ID] {
 			if bt.Status == "running" {
@@ -225,17 +220,30 @@ func Summarize(w *Workspace, t Task, now time.Time) TaskSummary {
 	}
 	s.Ended = nonZeroTime(latest, t.Updated)
 
-	switch {
-	case len(s.Needs) > 0:
+	// The column: the task's State (the snapshot's, states.go) through
+	// agents.PhaseOf; the board puts a task with attention items under
+	// needs you on top of it (矛盾 13).
+	s.Phase = string(agents.PhaseOf(TaskStateOf(w, t), s.Accepted))
+	return s
+}
+
+// BoardSummary is Summarize with the board's column: a task with
+// attention items (w.Attention) needs the person (矛盾 13); one in needs
+// by its state with none listed goes where its work is. The board's
+// columns and the Overview's column counts both read it.
+func BoardSummary(w *Workspace, t Task, now time.Time) TaskSummary {
+	s := Summarize(w, t, now)
+	if len(AttentionForTask(w, t.ID)) > 0 {
 		s.Phase = PhaseNeeds
-	case working:
-		s.Phase = PhaseWorking
-	case s.Accepted || !live:
-		s.Phase = PhaseFinished
-	default:
-		// The work is over (a done report, or its turn ended): the person
-		// looks at it and accepts it.
-		s.Phase = PhaseAccept
+	} else if s.Phase == PhaseNeeds {
+		switch {
+		case s.Working > 0:
+			s.Phase = PhaseWorking
+		case s.Accepted:
+			s.Phase = PhaseFinished
+		default:
+			s.Phase = PhaseAccept
+		}
 	}
 	return s
 }
@@ -313,12 +321,13 @@ type StateSpan struct {
 }
 
 func stateOf(s Status) string {
-	switch s {
-	case StatusRunning, StatusStarting:
+	st := agents.StateOf(agents.Signals{Process: string(s)})
+	switch {
+	case agents.Busy(st):
 		return StateWorking
-	case StatusWaiting:
+	case st == agents.NeedsYou:
 		return StateWaiting
-	case StatusIdle, StatusDone, StatusQueued:
+	case st == agents.Idle || st == agents.Done:
 		return StateIdle
 	}
 	return StateAsleep

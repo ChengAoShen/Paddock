@@ -72,7 +72,7 @@ func (g *gview) statePill(a *client.Agent, fs float32) {
 	case a.Offline:
 		g.pill(nui.T("Offline"), nui.ToneWarn, fs)
 		return
-	case g.approvals[a.ID] > 0 || a.Status == client.StatusWaiting:
+	case a.Shown() == client.StatusWaiting:
 		g.pill(nui.T("Waiting for approval"), nui.ToneWarn, fs)
 		return
 	case a.Role == client.RoleLead && a.Status == client.StatusRunning:
@@ -171,7 +171,7 @@ func (g *gview) counts(gr *Group, fs float32) {
 	var run, wait, errs int
 	for _, a := range working(gr.Agents) {
 		switch {
-		case g.approvals[a.ID] > 0 || a.Status == client.StatusWaiting:
+		case a.Shown() == client.StatusWaiting:
 			wait++
 		case a.Status == client.StatusError:
 			errs++

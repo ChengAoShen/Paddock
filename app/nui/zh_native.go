@@ -34,6 +34,7 @@ var zhNative = map[string]string{
 	"Extra usage":                            "额外用量",
 	"Apps":                                   "应用",
 	"Add subscription":                       "添加订阅",
+	"Add a subscription to turn it on":       "添加订阅后才能打开",
 	"Import conversations from other agents": "导入其他 Agent 的对话",
 	"Choose a vendor":                        "选择服务商",
 	"Choose a provider":                      "选择服务商",

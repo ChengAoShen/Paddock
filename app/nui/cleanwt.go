@@ -65,7 +65,7 @@ func AgentDot(c *ui.Context, ag client.Agent, size float32) ui.Element {
 	if ag.Background {
 		return StatusDot(c, client.StatusRunning, size).Tooltip(T("Running in the background"))
 	}
-	return StatusDot(c, ag.Status, size)
+	return StatusDot(c, ag.Shown(), size)
 }
 
 // cleanState is the App's state of the clean dialog.

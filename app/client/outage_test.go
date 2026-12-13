@@ -12,10 +12,15 @@ import (
 // status and says whose allowance and until when.
 func TestOutageShown(t *testing.T) {
 	gone := &Outage{Kind: OutageDisconnected, Reason: "signal: killed", Resume: "acp-1"}
-	if st := outageStatus(mapStatus("exited"), gone); st != StatusError {
+	shown := func(raw string, o *Outage) Status {
+		a := Agent{Status: mapStatus(raw), Outage: o}
+		derive(&a, 0)
+		return a.Shown()
+	}
+	if st := shown("exited", gone); st != StatusError {
 		t.Errorf("a disconnected session shows as %s", st)
 	}
-	if st := outageStatus(mapStatus("stopped"), nil); st != StatusStopped {
+	if st := shown("stopped", nil); st != StatusStopped {
 		t.Errorf("a stopped session shows as %s", st)
 	}
 	if got := gone.Text(); got != "Disconnected: signal: killed" {
@@ -23,7 +28,7 @@ func TestOutageShown(t *testing.T) {
 	}
 	until := time.Now().Add(2 * time.Hour)
 	out := &Outage{Kind: OutageExhausted, Account: "a@x", Provider: "codex", Until: until, Running: true}
-	if st := outageStatus(StatusIdle, out); st != StatusIdle {
+	if st := shown("idle", out); st != StatusIdle {
 		t.Errorf("a running exhausted session shows as %s", st)
 	}
 	if got := out.Text(); !strings.HasPrefix(got, "Out of allowance (a@x), back at ") || !strings.Contains(got, until.Local().Format("15:04")) {

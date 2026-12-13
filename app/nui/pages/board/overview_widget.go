@@ -19,8 +19,12 @@ import (
 // runs, the timeline and the columns' counts; the organization is in
 // overview_org.go. The Overview only places them.
 //
-// TODO(B3): counts come from the Workspace's own fields; app/client does
-// not expose internal/agents' members-only Count yet.
+// Counts come from one source: a task's column is client.BoardSummary
+// (the snapshot's task State through agents.PhaseOf, as on the board);
+// agents' numbers are Workspace.Counts (agents.Count), as in the tray and
+// the sidebar. "Needs you" lists w.Attention: approvals, questions,
+// blocked, deadline risk and review, so it may count more than the
+// tray's Counts.Waiting (approvals and questions only).
 
 func init() {
 	nui.RegisterWidgetKind(nui.WidgetKind{
@@ -224,7 +228,7 @@ func needsWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 func runningTasks(w *client.Workspace, now time.Time) []client.TaskSummary {
 	var out []client.TaskSummary
 	for _, t := range nui.SortTasks(w) {
-		s := client.Summarize(w, t, now)
+		s := client.BoardSummary(w, t, now)
 		if s.Phase == client.PhaseWorking || s.Phase == client.PhaseNeeds {
 			out = append(out, s)
 		}
@@ -383,11 +387,7 @@ func boardColsWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int
 	now := time.Now()
 	counts := map[string]int{}
 	for _, t := range w.Tasks {
-		s := client.Summarize(w, t, now)
-		if len(client.AttentionForTask(w, t.ID)) > 0 {
-			s.Phase = client.PhaseNeeds
-		}
-		counts[s.Phase]++
+		counts[client.BoardSummary(w, t, now).Phase]++ // the board's own columns
 	}
 	cols := []struct {
 		label string

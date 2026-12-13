@@ -93,7 +93,6 @@ func (f BoardFilters) Keep(w *client.Workspace) func(client.Agent) bool {
 	for _, t := range w.Tasks {
 		proj[t.ID] = t.ProjectID
 	}
-	pending := ApprovalsOf(w)
 	return func(a client.Agent) bool {
 		if len(f.Project) > 0 && !slices.Contains(f.Project, proj[a.TaskID]) {
 			return false
@@ -113,9 +112,9 @@ func (f BoardFilters) Keep(w *client.Workspace) func(client.Agent) bool {
 			for _, st := range f.Status {
 				switch st {
 				case "running":
-					ok = ok || a.Status == client.StatusRunning || a.Status == client.StatusStarting
+					ok = ok || client.Busy(a.State)
 				case "waiting":
-					ok = ok || a.Status == client.StatusWaiting || pending[a.ID] > 0
+					ok = ok || a.Shown() == client.StatusWaiting
 				case "done":
 					ok = ok || a.Status == client.StatusDone
 				default:
@@ -287,7 +286,7 @@ func StatePill(c *ui.Context, a client.Agent, w *client.Workspace) ui.Element {
 	if IsHistory(a) {
 		return Pill(c, T("Handed off"), ToneGray) // history: not stopped work to resume
 	}
-	if waiting > 0 || a.Status == client.StatusWaiting {
+	if waiting > 0 || a.Shown() == client.StatusWaiting {
 		return Pill(c, T("Waiting for approval"), ToneWarn)
 	}
 	if a.Role == client.RoleLead && a.Status == client.StatusRunning {

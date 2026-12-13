@@ -44,9 +44,9 @@ type Secretary struct {
 	AgentName string `json:"agent_name,omitempty"`
 	// Subscription: the quota pool has a subscription account. Without
 	// one the Hub refuses to turn it on, so the switch is greyed with
-	// "add a subscription" (docs/SPEC-界面.md §8). Older Hubs leave it
-	// false.
-	Subscription bool `json:"subscription,omitempty"`
+	// "add a subscription" (docs/SPEC-界面.md §8). nil from a Hub older
+	// than the field: nothing is greyed then.
+	Subscription *bool `json:"subscription,omitempty"`
 	// Notes is its NOTES.md (its memory), in its folder Dir.
 	Dir   string `json:"dir,omitempty"`
 	Notes string `json:"notes,omitempty"`
@@ -95,6 +95,14 @@ type RuleProposal struct {
 	Agent    string    `json:"agent,omitempty"`
 	Reason   string    `json:"reason,omitempty"`
 	Created  time.Time `json:"created"`
+}
+
+// NeedsSubscription: the Bot is off and the Hub says the quota pool has
+// no subscription account, so it cannot be turned on (SPEC-界面 §8). An
+// on Bot stays usable and can always be turned off; an old Hub that does
+// not say is never greyed.
+func (s *Secretary) NeedsSubscription() bool {
+	return s != nil && !s.Enabled && s.Subscription != nil && !*s.Subscription
 }
 
 // Running says whether its conversation is up.

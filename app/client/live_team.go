@@ -60,20 +60,6 @@ func (l *Live) readTeams(ctx context.Context) teamLayer {
 	return tl
 }
 
-func teamTaskStatus(state string) Status {
-	switch state {
-	case "working":
-		return StatusRunning
-	case "waiting":
-		return StatusWaiting
-	case "attention":
-		return StatusError
-	case "done":
-		return StatusDone
-	}
-	return StatusIdle
-}
-
 var templateFromTeam = map[string]string{"single": "solo", "lead_workers": "lead-workers", "versions": "variants", "executor_advisor": TemplateAdvised}
 var templateToTeam = map[string]string{"solo": "single", "lead-workers": "lead_workers", "variants": "versions", TemplateAdvised: "executor_advisor"}
 
@@ -137,9 +123,6 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 				}
 			}
 			st := mapStatus(nonEmpty(m.Live, m.Status))
-			if m.Approvals > 0 {
-				st = StatusWaiting
-			}
 			role := Role(nonEmpty(m.Role, "worker"))
 			if m.ID == t.Lead {
 				role = RoleLead
@@ -166,7 +149,6 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 				activity = nonEmpty(sm.Error, activity)
 			}
 			if sm.Outage != nil {
-				st = outageStatus(st, sm.Outage)
 				activity = sm.Outage.Text()
 			}
 			if sm.Offline {
@@ -222,11 +204,14 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 		}
 		walk("", tl.trees[t.ID])
 
-		task := Task{ID: t.ID, ProjectID: pid, Title: title, Status: teamTaskStatus(t.State), Template: nonEmpty(templateFromTeam[t.Template], t.Template),
+		task := Task{ID: t.ID, ProjectID: pid, Title: title, Template: nonEmpty(templateFromTeam[t.Template], t.Template),
 			Lead: t.Lead, Created: t.Created, Updated: t.Updated}
 		if t.TaskInfo != nil {
 			task.Branch = t.TaskInfo.Branch
 		}
+		// the snapshot names it by its store task, the team's own id
+		// without one (internal/team/snapshot.go); done is the team's status
+		task.snapID, task.teamDone = nonEmpty(t.Task, t.ID), t.Status == "done"
 		var set struct {
 			Workflow  *WorkflowTag `json:"workflow"`
 			AutoMerge *bool        `json:"auto_merge"`
@@ -252,7 +237,6 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 		if t.Accepted != nil {
 			task.Accepted = *t.Accepted
 		}
-		task.Progress = progressOf(task.Status)
 		teamTasks = append(teamTasks, task)
 
 		for _, m := range tl.messages[t.ID] {

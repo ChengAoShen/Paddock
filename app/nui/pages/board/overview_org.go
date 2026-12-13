@@ -56,7 +56,7 @@ func members(w *client.Workspace, taskID string) []client.Agent {
 }
 
 func waitingAgent(w *client.Workspace, a client.Agent, aps map[string]int) bool {
-	return a.Status == client.StatusWaiting || aps[a.ID] > 0
+	return a.Shown() == client.StatusWaiting
 }
 
 // busiestProject is the project with the most that needs the person,
@@ -68,7 +68,7 @@ func busiestProject(w *client.Workspace) string {
 	for _, t := range w.Tasks {
 		for _, a := range members(w, t.ID) {
 			has[t.ProjectID] = true
-			if a.Status == client.StatusRunning || a.Status == client.StatusWaiting {
+			if client.Active(a.State) {
 				score[t.ProjectID]++
 			}
 		}
