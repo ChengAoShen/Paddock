@@ -93,3 +93,40 @@ func TestPhoneConversationsTree(t *testing.T) {
 		t.Errorf("not project → task → member: %v %v %v", proj, task, member)
 	}
 }
+
+// A short conversation on a phone keeps its line to type in at the foot
+// of the screen: no wide empty band under it (owner 12-13 01:48 2(e)).
+func TestPhoneConversationComposerAtFoot(t *testing.T) {
+	_, tt := u7Phone(t, "/session/a-review")
+	r, ok := tt.Find(nui.T("Send a message"))
+	if !ok {
+		t.Fatalf("no composer: %q", tt.Texts())
+	}
+	if r.Y < 844-160 {
+		t.Errorf("the composer sits at %v of 844: an empty band under it", r.Y)
+	}
+}
+
+// The plan's switch spans the phone's width, and the new plan's sheet
+// keeps its choices inside it (owner 12-13 01:48 2(b)).
+func TestPhonePlanFitsTheWidth(t *testing.T) {
+	_, tt := u7Phone(t, "/plan")
+	if r, ok := tt.Find(nui.T("Rules")); !ok || r.X < 390/2 {
+		t.Errorf("the Calendar | Rules switch does not span the width: Rules at %+v", r)
+	}
+	if err := tt.Click(nui.T("New")); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		tt.Frame()
+	}
+	for _, s := range []string{"When something happens", "One deadline"} {
+		r, ok := tt.Find(nui.T(s))
+		if !ok {
+			t.Fatalf("no %q in the new plan's sheet: %q", s, tt.Texts())
+		}
+		if r.X+r.W > 390 {
+			t.Errorf("%q runs out of the sheet: ends at %v", s, r.X+r.W)
+		}
+	}
+}

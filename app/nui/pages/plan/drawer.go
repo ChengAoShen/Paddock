@@ -171,7 +171,9 @@ func drawerBody(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d *d
 		sayBox(c, target, nui.T("For example: finish the sign-in page by Friday, with the tests passing"), false)
 		nui.SectLabel(c, nui.T("When"))
 		was := d.when
-		kit.Segmented(c.Key("when"), &d.when, nui.Opts(whenTime, nui.T("At a time"), whenEvent, nui.T("When something happens")))
+		// On a phone the choices share the sheet's width: side by side at
+		// their own widths they ran out of it.
+		segOf(p)(c.Key("when"), &d.when, nui.Opts(whenTime, nui.T("At a time"), whenEvent, nui.T("When something happens")))
 		if d.when != was {
 			switch {
 			case d.when == whenEvent && kindOf(d.rule.trigger()) == kindTime:
@@ -182,7 +184,7 @@ func drawerBody(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d *d
 			d.rule.follow = false
 		}
 		if d.when == whenTime {
-			kit.Segmented(c.Key("at"), &d.at, nui.Opts(timeRepeat, nui.T("Repeats"), timeDeadline, nui.T("One deadline")))
+			segOf(p)(c.Key("at"), &d.at, nui.Opts(timeRepeat, nui.T("Repeats"), timeDeadline, nui.T("One deadline")))
 		}
 		if d.isRule() {
 			ruleFields(c, p, w, d.rule)
@@ -632,4 +634,12 @@ func runEvent(p *nui.Page, busy *bool, action func(context.Context, client.Works
 			done()
 		}
 	})
+}
+
+// segOf is the segmented control for p: across the width on a phone.
+func segOf(p *nui.Page) func(*ui.Context, *string, []nui.Option) ui.Element {
+	if p.Phone {
+		return kit.SegmentedFull
+	}
+	return kit.Segmented
 }

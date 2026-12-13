@@ -2,6 +2,7 @@ package home
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -103,7 +104,11 @@ func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 			ui.Row(c).Gap(8).AlignItems(ui.Start).MinWidth(0).Children(func() {
 				kit.SecretaryAvatar(c, 22)
 				lines := botLines(p.Phone, hh)
-				ui.Text(c, sec.Last).FontSize(nui.FSSm).LineHeight(1.55).TextColor(k.Text).MaxLines(lines).Shrink(1).MinWidth(0)
+				said := sec.Last
+				if p.Phone {
+					said = plainReply(said)
+				}
+				ui.Text(c, said).FontSize(nui.FSSm).LineHeight(1.55).TextColor(k.Text).MaxLines(lines).Shrink(1).MinWidth(0)
 			})
 		}
 		if p.Phone {
@@ -146,6 +151,21 @@ func botLines(phone bool, hh int) int {
 		return 3 * hh
 	}
 	return 2
+}
+
+// plainReply is a reply as one run of words for a few lines: Markdown's
+// marks and list bullets gone, its lines joined ("有两个 Agent 卡住了：
+// 前端在等你允许…", not "- **前端**在等…" on a line of its own).
+func plainReply(s string) string {
+	var out []string
+	for _, l := range strings.Split(s, "\n") {
+		l = strings.TrimSpace(strings.NewReplacer("**", "", "__", "", "`", "").Replace(l))
+		l = strings.TrimLeft(l, "#>-*• ")
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, " ")
 }
 
 // botComposer says whether the widget has the line to the Bot: from two

@@ -95,3 +95,12 @@ func TestPhoneOneByOneWording(t *testing.T) {
 		t.Error("a longer number is not drawn smaller")
 	}
 }
+
+// The phone's Bot widget says its last reply as plain words, its list
+// joined into the lines it has.
+func TestPlainReply(t *testing.T) {
+	got := plainReply("有两个 Agent 卡住了：\n\n- **前端**在等你允许 `npm install`\n- 方案 C 停了")
+	if want := "有两个 Agent 卡住了： 前端在等你允许 npm install 方案 C 停了"; got != want {
+		t.Errorf("plainReply = %q, want %q", got, want)
+	}
+}

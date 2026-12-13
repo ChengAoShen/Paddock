@@ -42,10 +42,13 @@ func TestU7PhoneShots(t *testing.T) {
 		{name: "phone-sessions", path: "/sessions"},
 		{name: "phone-plan", path: "/plan"},
 		{name: "phone-plan-rules", path: "/plan?tab=rules"},
+		{name: "phone-plan-new", path: "/plan", act: func(tt *ui.Tester) { tt.Click(nui.T("New")) }},
 		{name: "phone-me", path: "/me"},
 		{name: "phone-quotas", path: "/quotas"},
 		{name: "phone-routing", path: "/routing"},
 		{name: "phone-session", path: "/session/a-backend"},
+		{name: "phone-session-short", path: "/session/a-review"},
+		{name: "phone-session-flaky", path: "/session/a-flaky"},
 		{name: "phone-secretary", path: "/session/" + client.MockSecretaryID},
 	}
 	for _, s := range shots {

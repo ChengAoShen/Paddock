@@ -153,10 +153,14 @@ func view(c *ui.Context, p *nui.Page) {
 		head(c, p, st, w)
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
 			chosen := tab
-			seg := kit.Segmented(c, &chosen, []nui.Option{{Value: tabCal, Label: nui.T("Calendar"), Icon: "schedule"},
-				{Value: tabRules, Label: nui.T("Rules"), Icon: "bolt"}})
+			opts := []nui.Option{{Value: tabCal, Label: nui.T("Calendar"), Icon: "schedule"},
+				{Value: tabRules, Label: nui.T("Rules"), Icon: "bolt"}}
 			if p.Phone {
-				seg.Grow(1)
+				// Across the width, its halves equal (SPEC §5): the rules are
+				// reached here on a phone.
+				kit.SegmentedFull(c, &chosen, opts)
+			} else {
+				kit.Segmented(c, &chosen, opts)
 			}
 			if chosen != tab {
 				t := ""
