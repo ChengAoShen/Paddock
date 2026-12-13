@@ -51,10 +51,17 @@ func boardTasks(w *client.Workspace, inView []client.Agent, now time.Time) []cli
 type colsOpts struct {
 	compact bool
 	top     int // cards per column when compact
+	// colW, when set, is each column's width, the row scrolling sideways
+	// (a phone: four columns do not fit across its width).
+	colW float32
 }
 
 func columns(c *ui.Context, p *nui.Page, w *client.Workspace, inView []client.Agent) {
-	columnsView(c, p, w, inView, colsOpts{})
+	o := colsOpts{}
+	if p.Phone {
+		o.colW = 260
+	}
+	columnsView(c, p, w, inView, o)
 }
 
 // colDef is one of the four columns.
@@ -82,7 +89,12 @@ func columnsView(c *ui.Context, p *nui.Page, w *client.Workspace, inView []clien
 	if o.compact {
 		gap, pad = 8, 6
 	}
-	row := ui.Row(c).Gap(gap).AlignItems(ui.Start)
+	var row ui.Element
+	if o.colW > 0 {
+		row = nui.ScrollX(c, nil).Gap(gap).AlignItems(ui.Start).PaddingBottom(nui.ScrollGutter)
+	} else {
+		row = ui.Row(c).Gap(gap).AlignItems(ui.Start)
+	}
 	if !o.compact {
 		row.MarginTop(8)
 	}
@@ -95,6 +107,9 @@ func columnsView(c *ui.Context, p *nui.Page, w *client.Workspace, inView []clien
 				}
 			}
 			box := kit.Card(c.Key(cl.phase)).Grow(1).Basis(0).Padding(pad).Gap(0)
+			if o.colW > 0 {
+				box.Grow(0).Basis(o.colW).Width(o.colW).Shrink(0)
+			}
 			if !o.compact {
 				box.MinHeight(120)
 			}

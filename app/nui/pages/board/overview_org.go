@@ -20,6 +20,11 @@ import (
 // conversation; a project's right click is the project's menu (its
 // memory too); a project's click shows that project alone.
 
+// orgSideways says whether a finger's move goes mostly sideways.
+func orgSideways(dx, dy float32) bool {
+	return math.Abs(float64(dx)) > 1.5*math.Abs(float64(dy))
+}
+
 func init() {
 	nui.RegisterWidgetKind(nui.WidgetKind{
 		Kind: "org", Name: func() string { return nui.T("Organization") },
@@ -333,6 +338,13 @@ func orgWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 			return true
 		case ui.InputScroll:
 			if ev.Mods&(ui.Ctrl|ui.Super) == 0 {
+				// On a phone a finger going sideways pans (a drag there is
+				// the page's); one going down or up scrolls the page: the
+				// widget never takes the page's scrolling.
+				if p.Phone && orgSideways(ev.DX, ev.DY) {
+					st.tx -= ev.DX
+					return true
+				}
 				return false // the page scrolls
 			}
 			rate := 0.0022
@@ -344,9 +356,12 @@ func orgWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 		}
 		return false
 	})
-	if dx, dy, ok := stage.Dragged(); ok && (dx != 0 || dy != 0) {
-		st.tx += dx
-		st.ty += dy
+	// A drag pans on a computer; a phone's finger pans only sideways (above).
+	if !p.Phone {
+		if dx, dy, ok := stage.Dragged(); ok && (dx != 0 || dy != 0) {
+			st.tx += dx
+			st.ty += dy
+		}
 	}
 	if stage.Pressed() {
 		stage.Cursor(ui.CursorGrabbing)

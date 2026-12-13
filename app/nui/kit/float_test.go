@@ -173,3 +173,22 @@ func TestPopoverClosesWhenAnchorNew(t *testing.T) {
 		t.Error("a popover open before its anchor was ever shown stayed open")
 	}
 }
+
+// On a phone a popover is a sheet from the bottom (SPEC §9): its body
+// sits in the window's lower part, across its width, not by the anchor.
+func TestPopoverIsASheetOnAPhone(t *testing.T) {
+	open := false
+	tt := ui.NewTester(popView(&open, 20, 40, kit.PopoverOpts{}), 390, 844)
+	frames(tt)
+	if err := tt.Click("OPENER"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt)
+	r, ok := tt.Find("POPBODY")
+	if !ok {
+		t.Fatal("no popover body")
+	}
+	if r.Y < 844/2 {
+		t.Errorf("the popover's body is at %v: by the anchor, not in a sheet at the bottom", r.Y)
+	}
+}

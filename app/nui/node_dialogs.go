@@ -23,6 +23,11 @@ func Modal(c *ui.Context, open *bool, title string, width float32, body, foot fu
 		bg := k.SheetBG.Alpha(.97)
 		panel.Width(width).MaxWidthPercent(94).MaxHeightPercent(90).Radius(16).Background(bg).Border(1, k.GlassBorder).
 			Shadow(0, 20, 60, 0, ui.RGBA(0, 0, 0, .22)).Label(title)
+		if ww, wh := c.Size(); IsPhoneWidth(ww) {
+			// A phone's dialogs come up from the bottom (SPEC §9).
+			PhoneSheet(c, backdrop, panel)
+			panel.MaxWidthPercent(100).MaxHeight(wh * .88)
+		}
 		ui.Row(c).Padding(12, 12, 6, 18).Gap(8).Children(func() {
 			ui.Text(c, title).FontWeight(600).FontSize(FSH2).TextColor(k.Text).Grow(1).SingleLine()
 			if IconBtn(c, "xmark", T("Close"), 12).Clicked() {

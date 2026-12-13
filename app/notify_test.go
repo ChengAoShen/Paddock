@@ -68,8 +68,8 @@ func TestNotifyWantedFollowsSettings(t *testing.T) {
 // A tapped push opens the tab of its kind.
 func TestPushTab(t *testing.T) {
 	for data, want := range map[string]int{
-		`{"kind":"approvals"}`: 0, `{"kind":"done"}`: 1, `{"kind":"errors"}`: 1, `{"kind":"mentions"}`: 1, `{"kind":"quota"}`: 2,
-		`{"aps":{"alert":{"body":"2 approvals waiting"}}}`: 0, `{"kind":"other"}`: -1, ``: -1, `not json`: -1,
+		`{"kind":"approvals"}`: tabBoard, `{"kind":"done"}`: tabConversations, `{"kind":"errors"}`: tabConversations, `{"kind":"mentions"}`: tabConversations, `{"kind":"quota"}`: tabMe,
+		`{"aps":{"alert":{"body":"2 approvals waiting"}}}`: tabBoard, `{"kind":"other"}`: -1, ``: -1, `not json`: -1,
 	} {
 		if got := pushTab([]byte(data)); got != want {
 			t.Errorf("%s: tab %d, want %d", data, got, want)

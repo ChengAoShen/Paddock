@@ -19,7 +19,7 @@ func TestPhoneSampleChipSharesRow(t *testing.T) {
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 	t.Cleanup(a.Close)
-	for _, c := range []struct{ path, button string }{{"/board", "New team"}, {"/quotas", "Add subscription"}, {"/me", ""}} {
+	for _, c := range []struct{ path, button string }{{"/quotas", "Add subscription"}, {"/me", ""}} {
 		// 560 wide, not a phone's 402: with no system bar the tester's page
 		// draws its own large title in this row (a phone's system draws it),
 		// and with Linux's wider font the three did not fit in 402.

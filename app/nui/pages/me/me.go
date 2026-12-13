@@ -98,22 +98,23 @@ func view(c *ui.Context, p *nui.Page) {
 			nui.PairRows(c, p)
 		})
 	}
+	// Resources, as the computer's sidebar groups them (SPEC §9): the
+	// phone's tabs are the work; everything else is here.
+	nui.GroupHead(c, nui.T("Resources"))
 	nui.CardList(c, func() {
-		// Quotas is a tab of its own; Routing is reached here (SPEC §9).
+		row("gauge.with.dots.needle.50percent", nui.T("Quotas"), nil, "/quotas")
 		row("arrow.triangle.branch", nui.T("Routing"), nil, "/routing")
-		row("laptopcomputer.and.iphone", nui.T("Devices"), nil, "/devices")
-		row("photo.on.rectangle", nui.T("Deliverables"), func() { nui.Faint(c, itoa(len(w.Deliverables))) }, "/deliverables")
-		row("bolt", nui.T("Rules"), nil, "/plan?tab=rules")
-		// The computer's sidebar keeps it in More; Settings no longer
-		// links it, so the phone reaches it here.
 		row("cpu", nui.T("Agent programs"), nil, "/agents")
+		row("laptopcomputer.and.iphone", nui.T("Devices"), nil, "/devices")
+		row("books.vertical", nui.T("Extensions"), nil, "/library")
+	})
+	nui.CardList(c, func() {
+		row("photo.on.rectangle", nui.T("Deliverables"), func() { nui.Faint(c, itoa(len(w.Deliverables))) }, "/deliverables")
+		// One row: its own name is its head (a "Settings" head over a
+		// "Settings" row said it twice).
+		row("gearshape", nui.T("Settings"), nil, "/settings")
 	}).MarginTop(8)
 	sample(c, p, w.Source)
-	// One row: its own name is its head (a "Settings" head over a
-	// "Settings" row said it twice).
-	nui.CardList(c, func() {
-		row("gearshape", nui.T("Settings"), nil, "/settings")
-	}).MarginTop(8) // apart from the sample, as the cards above are
 }
 
 // sample offers the sample workspace while the phone has no Hub (the
