@@ -49,7 +49,7 @@ func TestMigrateOldSchedulesTriggersAndWatches(t *testing.T) {
 	}
 	runRow(Run{ID: "run_old1", Kind: KindLead, Name: "nightly deps", Schedule: "sch_team", Status: RunDone, Steps: []Step{{N: 1, Kind: "lead", Session: "s-old", Status: StepDone}}})
 	runRow(Run{ID: "run_w1", Kind: KindWatch, Name: "PR 7", Dir: dir, Goal: "get PR 7 merged", Status: RunRunning, Root: "s-watcher",
-		Def:   Definition{Kind: KindWatch, Lead: Member{Agent: "claude"}, Watch: &Watch{Source: WatchPR, Repo: "o/r", PR: 7, Helper: Member{Agent: "codex"}, HelperPrompt: "Fix: {{event_summary}}"}},
+		Def:   Definition{Kind: KindWatch, Lead: team.MemberSpec{Agent: "claude"}, Watch: &Watch{Source: WatchPR, Repo: "o/r", PR: 7, Helper: team.MemberSpec{Agent: "codex"}, HelperPrompt: "Fix: {{event_summary}}"}},
 		State: json.RawMessage(`{"repo":"o/r","handled":{"ci:abc:test":true}}`)})
 	runRow(Run{ID: "run_l1", Kind: KindLoop, Name: "loop", Status: RunWaiting, Approval: "wfa_1", Steps: []Step{{N: 1, Kind: "iteration", Session: "s-it1", Status: StepDone, Verdict: "not_met"}}})
 	if err := d.putApproval(Pending{ID: "wfa_1", Run: "run_l1", Type: "workflow_limit", Created: now}); err != nil {
@@ -148,8 +148,8 @@ func TestDoneRuleHandsOff(t *testing.T) {
 	defer check()
 	rt := newFakeRT()
 	e := openTest(t, rt, nil)
-	a, _ := rt.NewTree(context.Background(), TreeSpec{Lead: Member{Agent: "claude"}})
-	b, _ := rt.NewTree(context.Background(), TreeSpec{Lead: Member{Agent: "codex"}})
+	a, _ := rt.NewTree(context.Background(), TreeSpec{Lead: team.MemberSpec{Agent: "claude"}})
+	b, _ := rt.NewTree(context.Background(), TreeSpec{Lead: team.MemberSpec{Agent: "codex"}})
 	r, err := e.SaveRule(Rule{When: When{Kind: WhenDone, Place: a.Session}, Where: Where{Place: b.Session}, What: What{Do: DoHandoff, Text: "Review it."}})
 	if err != nil {
 		t.Fatal(err)
@@ -187,8 +187,8 @@ func TestDoneRulesDoNotLoop(t *testing.T) {
 	rt := newFakeRT()
 	e := openTest(t, rt, nil)
 	defer e.Close()
-	a, _ := rt.NewTree(context.Background(), TreeSpec{Lead: Member{Agent: "claude"}})
-	b, _ := rt.NewTree(context.Background(), TreeSpec{Lead: Member{Agent: "codex"}})
+	a, _ := rt.NewTree(context.Background(), TreeSpec{Lead: team.MemberSpec{Agent: "claude"}})
+	b, _ := rt.NewTree(context.Background(), TreeSpec{Lead: team.MemberSpec{Agent: "codex"}})
 	ab, err := e.SaveRule(Rule{When: When{Kind: WhenDone, Place: a.Session}, Where: Where{Place: b.Session}, What: What{Do: DoHandoff}})
 	if err != nil {
 		t.Fatal(err)
@@ -244,7 +244,7 @@ func TestGoalRule(t *testing.T) {
 	rt := newFakeRT()
 	e := openTest(t, rt, nil)
 	defer e.Close()
-	x, err := e.SaveRule(Rule{When: When{Kind: WhenWebhook}, Where: Where{Dir: t.TempDir(), Definition: &Definition{Lead: Member{Agent: "codex"}}},
+	x, err := e.SaveRule(Rule{When: When{Kind: WhenWebhook}, Where: Where{Dir: t.TempDir(), Definition: &Definition{Lead: team.MemberSpec{Agent: "codex"}}},
 		What: What{Do: DoGoal, Text: "Keep the build green."}})
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +262,7 @@ func TestGoalRule(t *testing.T) {
 		t.Fatalf("goal agent stopped %v, badges %q", rt.isStopped(s), r.Badges)
 	}
 	// On a place.
-	p, _ := rt.NewTree(context.Background(), TreeSpec{Lead: Member{Agent: "claude"}})
+	p, _ := rt.NewTree(context.Background(), TreeSpec{Lead: team.MemberSpec{Agent: "claude"}})
 	y, err := e.SaveRule(Rule{When: When{Kind: WhenSchedule, Cron: "@daily"}, Where: Where{Place: p.Session}, What: What{Do: DoGoal, Text: "Triage the issues."}})
 	if err != nil {
 		t.Fatal(err)
@@ -284,7 +284,7 @@ func TestReviewRule(t *testing.T) {
 	rt := newFakeRT()
 	e := openTest(t, rt, nil)
 	defer e.Close()
-	p, _ := rt.NewTree(context.Background(), TreeSpec{Lead: Member{Agent: "claude"}})
+	p, _ := rt.NewTree(context.Background(), TreeSpec{Lead: team.MemberSpec{Agent: "claude"}})
 	// Unset: the uncommitted changes, by the place itself.
 	x, err := e.SaveRule(Rule{When: When{Kind: WhenWebhook}, Where: Where{Place: p.Session}, What: What{Do: DoReview}})
 	if err != nil {

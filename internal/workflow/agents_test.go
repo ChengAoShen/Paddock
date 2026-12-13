@@ -127,7 +127,7 @@ func TestGoalWithAgents(t *testing.T) {
 	env := newAgentEnv(t)
 	repo := initRepo(t)
 	goal := "Make the file.\n" + script(acptest.Step{Write: "goal.txt", Content: "x"}, acptest.Step{Say: "Made it.\nGOAL DONE"})
-	r, err := env.e.Start(StartRequest{Workflow: KindGoal, Dir: repo, Goal: goal, Definition: &Definition{Lead: Member{Agent: "fake"}}})
+	r, err := env.e.Start(StartRequest{Workflow: KindGoal, Dir: repo, Goal: goal, Definition: &Definition{Lead: team.MemberSpec{Agent: "fake"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestPipelineWithAgents(t *testing.T) {
 	env := newAgentEnv(t)
 	repo := initRepo(t)
 	stage := func(name, agent string) Stage {
-		return Stage{Name: name, Member: Member{Agent: agent}, Prompt: "Do the " + name + ".\n" + script(acptest.Step{Write: name + ".txt", Content: name})}
+		return Stage{Name: name, MemberSpec: team.MemberSpec{Agent: agent}, Prompt: "Do the " + name + ".\n" + script(acptest.Step{Write: name + ".txt", Content: name})}
 	}
 	r, err := env.e.Start(StartRequest{Workflow: KindPipeline, Dir: repo, Goal: "ship it", Definition: &Definition{Pipeline: &Pipeline{Stages: []Stage{
 		stage("plan", "fake"), stage("implement", "fake2"), stage("test", "fake"),
@@ -249,7 +249,7 @@ func TestTeamTemplatesWithAgents(t *testing.T) {
 	// single: the run ends when the lead reports done.
 	goal := "Do it.\n" + script(acptest.Step{Write: "out.txt", Content: "x"},
 		acptest.Step{Tool: "report", Args: json.RawMessage(`{"status":"done","summary":"single done"}`)})
-	r, err := env.e.Start(StartRequest{Workflow: KindSingle, Dir: repo, Goal: goal, Definition: &Definition{Lead: Member{Agent: "fake"}}})
+	r, err := env.e.Start(StartRequest{Workflow: KindSingle, Dir: repo, Goal: goal, Definition: &Definition{Lead: team.MemberSpec{Agent: "fake"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestTeamTemplatesWithAgents(t *testing.T) {
 	// single whose agent never reports (nothing asks it to): its turn
 	// ending ends the run, with what it said.
 	goal = "Do it quietly.\n" + script(acptest.Step{Write: "quiet.txt", Content: "x"}, acptest.Step{Say: "wrote quiet.txt"})
-	r, err = env.e.Start(StartRequest{Workflow: KindSingle, Dir: repo, Goal: goal, Definition: &Definition{Lead: Member{Agent: "fake"}}})
+	r, err = env.e.Start(StartRequest{Workflow: KindSingle, Dir: repo, Goal: goal, Definition: &Definition{Lead: team.MemberSpec{Agent: "fake"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,8 +274,8 @@ func TestTeamTemplatesWithAgents(t *testing.T) {
 	}
 	// versions: delegated to the team template (two workers, lead picks).
 	goal = "Pick.\n" + script(acptest.Step{Tool: "report", Args: json.RawMessage(`{"status":"done","summary":"picked"}`)})
-	r, err = env.e.Start(StartRequest{Workflow: KindVersions, Dir: repo, Goal: goal, Definition: &Definition{Lead: Member{Agent: "fake"},
-		Workers: []Member{{Agent: "fake"}, {Agent: "fake2"}}}})
+	r, err = env.e.Start(StartRequest{Workflow: KindVersions, Dir: repo, Goal: goal, Definition: &Definition{Lead: team.MemberSpec{Agent: "fake"},
+		Workers: []team.MemberSpec{{Agent: "fake"}, {Agent: "fake2"}}}})
 	if err != nil {
 		t.Fatal(err)
 	}

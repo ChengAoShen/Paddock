@@ -20,17 +20,17 @@ import (
 type Runtime interface {
 	// NewTree starts a tree (a team from a template) whose lead gets
 	// spec.Goal as its first prompt.
-	NewTree(ctx context.Context, spec TreeSpec) (Node, error)
+	NewTree(ctx context.Context, spec TreeSpec) (Seat, error)
 	// Continue grows a child node of from: a fork from from's latest
 	// checkpoint (its files and conversation), possibly another agent or
 	// model, prompted with spec.Prompt.
-	Continue(ctx context.Context, from string, spec NodeSpec) (Node, error)
+	Continue(ctx context.Context, from string, spec SeatSpec) (Seat, error)
 	// Attach adds a node in team under parent that works in dir (shares
 	// the parent's worktree; a reviewer). It is not prompted.
-	Attach(ctx context.Context, team, parent, dir string, spec NodeSpec) (Node, error)
+	Attach(ctx context.Context, team, parent, dir string, spec SeatSpec) (Seat, error)
 	// Delegate has from spawn a worker of its own (own worktree from
 	// from's checkpoint) with spec.Prompt as the task.
-	Delegate(ctx context.Context, from string, spec NodeSpec) (Node, error)
+	Delegate(ctx context.Context, from string, spec SeatSpec) (Seat, error)
 	// Prompt sends text to a session (restarting it if it stopped).
 	Prompt(ctx context.Context, session, text string) error
 	// WaitTurn waits for the turn whose prompt contains marker to end.
@@ -104,24 +104,24 @@ type TreeSpec struct {
 	Title       string
 	Goal        string
 	Dir         string
-	Lead        Member
-	Workers     []Member
+	Lead        team.MemberSpec
+	Workers     []team.MemberSpec
 	Worktree    *bool
 	Direct      bool
 	AutoApprove bool
 }
 
-// NodeSpec describes a node to add.
-type NodeSpec struct {
-	Member
+// SeatSpec describes a seat (a session) to add to a tree.
+type SeatSpec struct {
+	team.MemberSpec
 	Prompt      string
 	Title       string
 	Direct      bool
 	AutoApprove bool
 }
 
-// Node is a session in a tree.
-type Node struct {
+// Seat is a session in a tree.
+type Seat struct {
 	Session string `json:"session"`
 	Team    string `json:"team,omitempty"`
 }
@@ -175,27 +175,21 @@ func NewHubRuntime(m *agentd.Manager, h *team.Hub) *HubRuntime {
 	return &HubRuntime{M: m, H: h, since: map[string]int64{}}
 }
 
-func spec(m Member) team.MemberSpec {
-	return team.MemberSpec{Agent: m.Agent, Model: m.Model, Mode: m.Mode, Name: m.Name, Role: m.Role, Device: m.Device, Dir: m.Dir}
-}
-
-func (r *HubRuntime) NewTree(ctx context.Context, s TreeSpec) (Node, error) {
-	req := team.CreateTeamRequest{Title: s.Title, Description: s.Goal, Dir: s.Dir, Template: s.Template, Lead: spec(s.Lead),
+func (r *HubRuntime) NewTree(ctx context.Context, s TreeSpec) (Seat, error) {
+	req := team.CreateTeamRequest{Title: s.Title, Description: s.Goal, Dir: s.Dir, Template: s.Template, Lead: s.Lead,
 		Worktree: s.Worktree, Direct: s.Direct, AutoApprove: s.AutoApprove}
-	for _, w := range s.Workers {
-		req.Workers = append(req.Workers, spec(w))
-	}
+	req.Workers = append(req.Workers, s.Workers...)
 	ts, err := r.H.CreateTeam(ctx, req)
 	if err != nil {
-		return Node{}, err
+		return Seat{}, err
 	}
-	return Node{Session: ts.Lead, Team: ts.ID}, nil
+	return Seat{Session: ts.Lead, Team: ts.ID}, nil
 }
 
-func (r *HubRuntime) Continue(ctx context.Context, from string, s NodeSpec) (Node, error) {
+func (r *HubRuntime) Continue(ctx context.Context, from string, s SeatSpec) (Seat, error) {
 	res, err := r.H.Fork(ctx, from, team.ForkRequest{Agent: s.Agent, Model: s.Model, Mode: s.Mode, Prompt: s.Prompt, Name: s.Name, Role: s.Role})
 	if err != nil {
-		return Node{}, err
+		return Seat{}, err
 	}
 	if s.Title != "" {
 		// The conversation too (agentd's title is the fork's "… (fork)"),
@@ -207,14 +201,14 @@ func (r *HubRuntime) Continue(ctx context.Context, from string, s NodeSpec) (Nod
 			x.Title = s.Title
 		}
 	})
-	return Node{Session: res.Session, Team: row.Team}, nil
+	return Seat{Session: res.Session, Team: row.Team}, nil
 }
 
-func (r *HubRuntime) Attach(ctx context.Context, teamID, parent, dir string, s NodeSpec) (Node, error) {
+func (r *HubRuntime) Attach(ctx context.Context, teamID, parent, dir string, s SeatSpec) (Seat, error) {
 	meta, err := r.M.Create(ctx, agentd.CreateRequest{Agent: s.Agent, Dir: dir, Model: s.Model, Mode: s.Mode, Direct: s.Direct,
 		AutoApprove: s.AutoApprove, Title: s.Title, Node: s.Device})
 	if err != nil {
-		return Node{}, err
+		return Seat{}, err
 	}
 	_, err = r.H.Store().UpdateSession(meta.ID, func(x *store.Session) {
 		x.Kind, x.Agent, x.Dir = store.KindAgent, meta.Agent, meta.Dir
@@ -226,27 +220,27 @@ func (r *HubRuntime) Attach(ctx context.Context, teamID, parent, dir string, s N
 			x.Model = s.Model
 		}
 	})
-	return Node{Session: meta.ID, Team: teamID}, err
+	return Seat{Session: meta.ID, Team: teamID}, err
 }
 
-func (r *HubRuntime) Delegate(ctx context.Context, from string, s NodeSpec) (Node, error) {
+func (r *HubRuntime) Delegate(ctx context.Context, from string, s SeatSpec) (Seat, error) {
 	args, _ := json.Marshal(map[string]string{"task": s.Prompt, "agent": s.Agent, "model": s.Model, "mode": s.Mode, "name": s.Name, "role": s.Role, "device": s.Device})
 	res, err := r.H.Call(ctx, from, "delegate", args)
 	if err != nil {
-		return Node{}, err
+		return Seat{}, err
 	}
 	var text strings.Builder
 	for _, c := range res.Content {
 		text.WriteString(c.Text)
 	}
 	if res.IsError {
-		return Node{}, errors.New(text.String())
+		return Seat{}, errors.New(text.String())
 	}
 	var out struct {
 		Session string `json:"session"`
 	}
 	if err := json.Unmarshal([]byte(text.String()), &out); err != nil || out.Session == "" {
-		return Node{}, fmt.Errorf("delegate: unexpected result %q", text.String())
+		return Seat{}, fmt.Errorf("delegate: unexpected result %q", text.String())
 	}
 	row, _ := r.H.Store().Session(out.Session)
 	if s.Title != "" {
@@ -255,7 +249,7 @@ func (r *HubRuntime) Delegate(ctx context.Context, from string, s NodeSpec) (Nod
 		_, _ = r.M.SetTitle(ctx, out.Session, s.Title)
 		_, _ = r.H.Store().UpdateSession(out.Session, func(x *store.Session) { x.Title = s.Title })
 	}
-	return Node{Session: out.Session, Team: row.Team}, nil
+	return Seat{Session: out.Session, Team: row.Team}, nil
 }
 
 func ended(status string) bool {

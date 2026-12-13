@@ -99,7 +99,7 @@ func (s *startFlags) definition(kind string) *workflow.Definition {
 	d := &workflow.Definition{AutoApprove: s.yes}
 	set := s.yes
 	if s.agent != "" {
-		d.Lead, set = workflow.Member{Agent: s.agent, Model: s.model}, true
+		d.Lead, set = team.MemberSpec{Agent: s.agent, Model: s.model}, true
 	}
 	for _, st := range s.stages {
 		parts := strings.SplitN(st, "=", 3)
@@ -110,7 +110,7 @@ func (s *startFlags) definition(kind string) *workflow.Definition {
 		if d.Pipeline == nil {
 			d.Pipeline = &workflow.Pipeline{}
 		}
-		d.Pipeline.Stages = append(d.Pipeline.Stages, workflow.Stage{Name: parts[0], Member: workflow.Member{Agent: a, Model: m}, Prompt: parts[2]})
+		d.Pipeline.Stages = append(d.Pipeline.Stages, workflow.Stage{Name: parts[0], MemberSpec: team.MemberSpec{Agent: a, Model: m}, Prompt: parts[2]})
 		set = true
 	}
 	if s.maxIter > 0 || s.maxCost > 0 || s.maxDur > 0 {

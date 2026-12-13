@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"paddock/internal/agentd"
+	"paddock/internal/team"
 )
 
 // Workflow kinds.
@@ -82,17 +83,6 @@ func (b *Badges) UnmarshalJSON(d []byte) error {
 	return json.Unmarshal(d, (*[]string)(b))
 }
 
-// Member picks an agent program and model.
-type Member struct {
-	Agent  string `json:"agent"`
-	Model  string `json:"model,omitempty"`
-	Mode   string `json:"mode,omitempty"`
-	Name   string `json:"name,omitempty"`
-	Role   string `json:"role,omitempty"`
-	Device string `json:"device,omitempty"`
-	Dir    string `json:"dir,omitempty"`
-}
-
 // Duration is a time.Duration written as "90m" in JSON (numbers are
 // seconds).
 type Duration time.Duration
@@ -139,8 +129,8 @@ type Limits struct {
 
 // Stage is one stage of a pipeline.
 type Stage struct {
-	Name   string `json:"name"`
-	Member        // agent, model, mode for the stage
+	Name            string `json:"name"`
+	team.MemberSpec        // agent, model, mode for the stage
 	// Prompt is the stage's instruction (template; {{previous}} is the
 	// previous stage's result).
 	Prompt string `json:"prompt"`
@@ -172,8 +162,8 @@ type Watch struct {
 	Interval Duration `json:"interval,omitempty"`
 	// Helper and HelperPrompt are the old watch workflow's (each event's
 	// agent and task): read when its runs become rules.
-	Helper       Member `json:"helper"`
-	HelperPrompt string `json:"helper_prompt,omitempty"`
+	Helper       team.MemberSpec `json:"helper"`
+	HelperPrompt string          `json:"helper_prompt,omitempty"`
 }
 
 // Definition is a workflow: a built-in or a saved custom template.
@@ -192,8 +182,8 @@ type Definition struct {
 
 	// Team kinds (single, lead_workers, versions); Lead is also the agent
 	// of a goal.
-	Lead    Member   `json:"lead,omitempty"`
-	Workers []Member `json:"workers,omitempty"`
+	Lead    team.MemberSpec   `json:"lead,omitempty"`
+	Workers []team.MemberSpec `json:"workers,omitempty"`
 	// Place is an existing place's session (kinds place and goal): the
 	// work goes there, followed to whoever took the place over.
 	Place string `json:"place,omitempty"`
@@ -238,10 +228,10 @@ func Builtins() []Definition {
 		{ID: KindGoal, Kind: KindGoal, Builtin: true, Name: "Work toward a goal", Description: "One agent keeps at the goal until it is met (the program's own /goal where it has one)."},
 		{ID: KindPipeline, Kind: KindPipeline, Builtin: true, Name: "Pipeline", Description: "Plan → implement → test → review, each stage its own agent, handed off automatically.",
 			Pipeline: &Pipeline{Stages: []Stage{
-				{Name: "plan", Member: Member{Agent: "claude"}, Prompt: "Write a short implementation plan for the goal in PLAN.md. Do not implement yet.\n\nGoal: {{goal}}"},
-				{Name: "implement", Member: Member{Agent: "codex"}, Prompt: "Implement the plan in PLAN.md.\n\nGoal: {{goal}}\n\nPrevious stage: {{previous}}"},
-				{Name: "test", Member: Member{Agent: "codex"}, Prompt: "Add or fix tests for the change and make them pass.\n\nGoal: {{goal}}\n\nPrevious stage: {{previous}}"},
-				{Name: "review", Member: Member{Agent: "claude"}, Prompt: "Review the change against the goal and the plan; fix small problems, list the rest.\n\nGoal: {{goal}}\n\nPrevious stage: {{previous}}"},
+				{Name: "plan", MemberSpec: team.MemberSpec{Agent: "claude"}, Prompt: "Write a short implementation plan for the goal in PLAN.md. Do not implement yet.\n\nGoal: {{goal}}"},
+				{Name: "implement", MemberSpec: team.MemberSpec{Agent: "codex"}, Prompt: "Implement the plan in PLAN.md.\n\nGoal: {{goal}}\n\nPrevious stage: {{previous}}"},
+				{Name: "test", MemberSpec: team.MemberSpec{Agent: "codex"}, Prompt: "Add or fix tests for the change and make them pass.\n\nGoal: {{goal}}\n\nPrevious stage: {{previous}}"},
+				{Name: "review", MemberSpec: team.MemberSpec{Agent: "claude"}, Prompt: "Review the change against the goal and the plan; fix small problems, list the rest.\n\nGoal: {{goal}}\n\nPrevious stage: {{previous}}"},
 			}}},
 	}
 }
@@ -305,7 +295,7 @@ func (d *Definition) Validate() error {
 }
 
 // member is m in the run's mode when it sets none of its own.
-func (d *Definition) member(m Member) Member {
+func (d *Definition) member(m team.MemberSpec) team.MemberSpec {
 	if m.Mode == "" {
 		m.Mode = d.Mode
 	}
