@@ -75,7 +75,12 @@ func botOff(c *ui.Context, p *nui.Page, w *client.Workspace, small bool) {
 	}
 	// "Not on" is the head's (botExtra); what turning it on means is the
 	// button's hover tip, not a line saying "Not on" again (SPEC §11.3).
-	if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnXs).AlignSelf(ui.Start).Tooltip(nui.T("It watches every team once it is on; it uses quota only then.")).Clicked() {
+	// A phone has no hover: there it is one plain line over the button.
+	what := nui.T("It watches every team once it is on; it uses quota only then.")
+	if p.Phone {
+		ui.Text(c, what).FontSize(nui.FSSm).LineHeight(1.45).TextColor(nui.Tok(c).Text2).MaxLines(3).MinWidth(0)
+	}
+	if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnXs).AlignSelf(ui.Start).Tooltip(what).Clicked() {
 		p.Go(route)
 	}
 }
