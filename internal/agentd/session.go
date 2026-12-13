@@ -671,7 +671,16 @@ func startFailure(name, command, install string, err error, code int, stderr str
 		hint = " (install: " + install + ")"
 	}
 	if err != nil {
-		if _, lookup := exec.LookPath(command); errors.Is(err, exec.ErrNotFound) || errors.Is(lookup, exec.ErrNotFound) || errors.Is(lookup, fs.ErrNotExist) {
+		// "Not found" from the start is the program missing; a missing file
+		// can also be the working folder, so it counts only when the program
+		// itself cannot be found. Any other error (permission denied…) is a
+		// program that is there but would not run.
+		missing := errors.Is(err, exec.ErrNotFound)
+		if !missing && errors.Is(err, fs.ErrNotExist) {
+			_, lookup := exec.LookPath(command)
+			missing = errors.Is(lookup, exec.ErrNotFound) || errors.Is(lookup, fs.ErrNotExist)
+		}
+		if missing {
 			return fmt.Errorf("%s is not installed: %s was not found%s", name, command, hint)
 		}
 		return fmt.Errorf("%s refused to start: %s", name, strings.TrimPrefix(err.Error(), "start "+command+": "))
