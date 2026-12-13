@@ -89,7 +89,7 @@ const (
 	foldSort           // the sort too
 )
 
-func toolbar(c *ui.Context, p *nui.Page, w *client.Workspace, f nui.BoardFilters, viewName string, drawerBtn bool, hiddenAsleep int, graphLive bool) {
+func toolbar(c *ui.Context, p *nui.Page, w *client.Workspace, f nui.BoardFilters, viewName string, drawerBtn bool, hiddenAsleep int) {
 	k := nui.Tok(c)
 	bar := nui.Glass(c, ui.Row(c).Absolute().Left(12).Right(12).Top(12).Height(48).Padding(0, 8).Gap(8).Radius(nui.RBtn+8)).
 		Background(over(k.GlassBG, k.WindowTint)).Label(nui.T("Board")).ZIndex(12)
@@ -103,7 +103,7 @@ func toolbar(c *ui.Context, p *nui.Page, w *client.Workspace, f nui.BoardFilters
 	bar.Children(func() {
 		if newHere(w, viewName) {
 			// the Graph's "＋ New" menu (graph/newmenu.go), at the bar's left
-			graph.NewButton(c, p, lv >= foldIcons, graphLive)
+			graph.NewButton(c, p, lv >= foldIcons)
 			sep(c)
 		}
 		viewSwitch(c, p, viewName, lv >= foldViewWords)
@@ -244,10 +244,11 @@ func chooseFold(a *nui.App, c *ui.Context, defs []filterDef, f nui.BoardFilters,
 	return foldSort
 }
 
-// newHere says whether the bar has the Graph's "＋ New": the Graph, with
-// full permission.
+// newHere says whether the bar has the Graph's "＋ New": with full
+// permission, in every view (graph.NewMenuHost holds its menu where no
+// Graph is drawn).
 func newHere(w *client.Workspace, viewName string) bool {
-	return viewName == "graph" && nui.Can(w, "full")
+	return nui.Can(w, "full")
 }
 
 func sep(c *ui.Context) {

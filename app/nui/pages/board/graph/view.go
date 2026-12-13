@@ -82,7 +82,13 @@ func canvas(c *ui.Context, p *nui.Page, agents []client.Agent, outerW float32, c
 		if pageStateOf(p.App).grab != nil {
 			pageStateOf(p.App).grab(s)
 		}
-		pageStateOf(p.App).last = s
+		pageStateOf(p.App).last, pageStateOf(p.App).menuAt = s, s
+		if id := pageStateOf(p.App).selectNext; id != "" {
+			// a draft the "＋ New" menu made while the Graph was not drawn
+			pageStateOf(p.App).selectNext = ""
+			s.selected, s.ed, s.newDraft = id, draftEd{}, id
+			s.lastInput, s.editAt = c.Now(), c.Now()
+		}
 	}
 	now := c.Now()
 	// Opening counts from the first frame the person can see with the

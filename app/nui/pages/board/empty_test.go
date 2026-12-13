@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -24,7 +25,36 @@ func (s emptyBoardSource) Workspace(ctx context.Context) (*client.Workspace, err
 	return w, err
 }
 
-func TestEmptyBoardNewNavigates(t *testing.T) {
+// asleepBoardSource is a board whose agents are all asleep: the Graph
+// hides them (the owner's default), so it draws no graph.
+type asleepBoardSource struct{ *client.Mock }
+
+func (s asleepBoardSource) Workspace(ctx context.Context) (*client.Workspace, error) {
+	w, err := s.Mock.Workspace(ctx)
+	for i := range w.Agents {
+		w.Agents[i].Asleep = true
+	}
+	w.Attention = nil
+	return w, err
+}
+
+func newBoardApp(t *testing.T, src client.Source, start string) (*nui.App, *ui.Tester) {
+	t.Helper()
+	client.SetLanguage("en", true)
+	nui.SetLang("en")
+	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: start, Sync: true})
+	t.Cleanup(a.Close)
+	tt := ui.NewTester(a.View, 1440, 900)
+	for range 5 {
+		tt.Frame()
+	}
+	return a, tt
+}
+
+// The empty board's "New task" opens the task form, with the board's project.
+func TestEmptyBoardNewTaskNavigates(t *testing.T) {
 	for _, tc := range []struct {
 		name, start, want string
 		withProject       bool
@@ -32,26 +62,50 @@ func TestEmptyBoardNewNavigates(t *testing.T) {
 		{"no projects", "/board", "/new", false},
 		{"project without tasks", "/board?project=web", "/new?project=web", true},
 	} {
-		for _, label := range []string{"New", "New task"} {
-			t.Run(tc.name+"/"+label, func(t *testing.T) {
-				client.SetLanguage("en", true)
-				nui.SetLang("en")
-				b := nui.NewSourceBackend(emptyBoardSource{client.NewMock(false), tc.withProject}, nui.Platform{Sample: true, ShellVersion: "test"})
-				t.Cleanup(func() { b.Close() })
-				a := nui.New(b, nui.Options{Start: tc.start, Sync: true})
-				t.Cleanup(a.Close)
-				tt := ui.NewTester(a.View, 1440, 900)
-				for range 5 {
-					tt.Frame()
-				}
-				if err := tt.Click(label); err != nil {
-					t.Fatal(err)
-				}
+		t.Run(tc.name, func(t *testing.T) {
+			a, tt := newBoardApp(t, emptyBoardSource{client.NewMock(false), tc.withProject}, tc.start)
+			if err := tt.Click("New task"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if got := a.Router.Location(); got != tc.want {
+				t.Fatalf("route = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// The toolbar's "＋ New" opens the small "＋ New" menu in every case, never
+// the full new-task page: an empty board, a board whose agents are all
+// asleep (the Graph draws none), the timeline and the columns.
+func TestBoardNewOpensMenuEverywhere(t *testing.T) {
+	for _, tc := range []struct {
+		name, start string
+		src         func() client.Source
+	}{
+		{"empty board", "/board", func() client.Source { return emptyBoardSource{client.NewMock(false), true} }},
+		{"all asleep", "/board", func() client.Source { return asleepBoardSource{client.NewMock(false)} }},
+		{"timeline", "/board?view=timeline", func() client.Source { return client.NewMock(false) }},
+		{"columns", "/board?view=columns", func() client.Source { return client.NewMock(false) }},
+		{"graph", "/board", func() client.Source { return client.NewMock(false) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tt := newBoardApp(t, tc.src(), tc.start)
+			if err := tt.Click("New"); err != nil {
+				t.Fatal(err)
+			}
+			for range 4 {
+				tt.Advance(16 * time.Millisecond)
 				tt.Frame()
-				if got := a.Router.Location(); got != tc.want {
-					t.Fatalf("route = %q, want %q", got, tc.want)
+			}
+			if got := a.Router.Location(); got != tc.start {
+				t.Fatalf("\"New\" went to %q, want the menu on %q", got, tc.start)
+			}
+			for _, s := range []string{"New conversation", "Open a folder…"} {
+				if !tt.HasText(s) {
+					t.Fatalf("no %q: the \"New\" menu did not open: %q", s, tt.Texts())
 				}
-			})
-		}
+			}
+		})
 	}
 }

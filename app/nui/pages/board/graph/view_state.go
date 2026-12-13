@@ -164,6 +164,7 @@ type state struct {
 	renameText       string
 	pendingOpen      string
 	compact          bool // the overview's read-only copy (Compact)
+	host             bool // NewMenuHost's: the "＋ New" menu alone, no Graph
 	openAt           time.Time
 	searchVer        int
 	menuOpen         string
