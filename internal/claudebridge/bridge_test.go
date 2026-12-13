@@ -148,13 +148,13 @@ func TestToolRoundTrip(t *testing.T) {
 			translate.Message{Role: "assistant", Content: translate.Content{{Type: "tool_use", ID: "toolu_fake1", Name: "echo", Input: json.RawMessage(`{"text":"ping"}`)}}},
 			translate.Message{Role: "user", Content: translate.Content{{Type: "tool_result", ToolUseID: "toolu_fake1", Content: &inner}}})
 		req.Messages = append(req.Messages,
-			translate.Message{Role: "user", Content: text("<system-reminder>\nThe user hasn't heard from you in a while.\n</system-reminder>")},
+			translate.Message{Role: "user", Content: text("<system-reminder>\nThe user hasn't heard from you in a while.\n</system-reminder>\n<system-reminder>\nPlan mode is active.\n</system-reminder>")},
 			translate.Message{Role: "system", Content: text("# Environment update\nPrimary working directory: /tmp")},
 			translate.Message{Role: "developer", Content: text("<system-reminder>\nThe user sent a new message while you were working:\nkeep going with the original plan\n\nPlease address this message and continue with your tasks\n</system-reminder>")})
 
 		rep = b.Serve(context.Background(), Turn{Model: "m", Req: req})
 		body = readAll(t, rep)
-		if rep.Status != 200 || !strings.Contains(body, "tool said: ") || !strings.Contains(body, "pong") || !strings.Contains(body, "keep going with the original plan") || (strings.Contains(body, "Environment update") || strings.Contains(body, "heard from you")) {
+		if rep.Status != 200 || !strings.Contains(body, "tool said: ") || !strings.Contains(body, "pong") || !strings.Contains(body, "keep going with the original plan") || !strings.Contains(body, "Plan mode is active.") || (strings.Contains(body, "Environment update") || strings.Contains(body, "heard from you")) {
 			t.Fatalf("second reply %d %s", rep.Status, body)
 		}
 		b.mu.Lock()

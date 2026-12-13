@@ -44,16 +44,27 @@ func appendTailBlock(out []translate.Block, role string, blk translate.Block) []
 		}
 	}
 	if role == "user" && len(heads) == 0 {
-		words := strings.TrimSpace(tailReminder.ReplaceAllString(text, ""))
-		lower := strings.ToLower(words)
-		if words != "" && !strings.HasPrefix(words, "# Environment update") &&
-			!strings.HasPrefix(lower, "the user hasn't heard from you") &&
-			!strings.HasPrefix(lower, "the user hasn’t heard from you") {
+		words := tailReminder.ReplaceAllStringFunc(text, func(reminder string) string {
+			_, body, _ := strings.Cut(reminder, ">")
+			if dropTailNotice(strings.TrimSuffix(body, "</system-reminder>")) {
+				return ""
+			}
+			return reminder
+		})
+		if strings.TrimSpace(words) != "" && !dropTailNotice(words) {
 			blk.Text = words
 			out = append(out, blk)
 		}
 	}
 	return out
+}
+
+// dropTailNotice recognizes client environment updates and the idle nudge.
+func dropTailNotice(text string) bool {
+	text = strings.ToLower(strings.TrimSpace(text))
+	return strings.HasPrefix(text, "# environment update") ||
+		strings.HasPrefix(text, "the user hasn't heard from you") ||
+		strings.HasPrefix(text, "the user hasn’t heard from you")
 }
 
 // retireWaiting releases a superseded run before starting its replacement.
