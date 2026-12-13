@@ -88,7 +88,11 @@ func phoneFold(c *ui.Context, p *nui.Page, d *client.SessionDetail, room float32
 	}
 	_, hasEffort := effortText(p, d)
 	others := len(client.OtherOptions(d.Options)) > 0
-	for _, try := range [][2]int{{0, 3}, {1, 3}, {1, 4}, {2, 4}} {
+	tries := [][2]int{{0, 3}, {1, 3}, {1, 4}, {2, 4}}
+	if bypassOn(p, d) {
+		tries = tries[:3] // bypass's pill never folds: the one sign of it
+	}
+	for _, try := range tries {
 		fold, level = try[0], try[1]
 		need := modelRoom(c, p, d, level)
 		if fold < 2 {
@@ -134,7 +138,13 @@ func pillsFor(c *ui.Context, p *nui.Page, d *client.SessionDetail, width float32
 	}
 	a := d.Agent
 	prog, model := nui.SeatNames(p.App.Workspace(), nui.Seat{Agent: a, Own: d.Models})
-	_, mode, _ := modeLook(a)
+	_, mode, _ := modeLook(withPending(p.App, a))
+	bypass := bypassOn(p, d)
+	// The mode pill at its icon: 53; bypass's keeps its words (modePill).
+	modeIcon := float32(53)
+	if bypass {
+		modeIcon = 59 + tw(mode)
+	}
 	effort, hasEffort := effortText(p, d)
 	// Each pill: 10 in (8 compact), 6 between (4), its rim (2), an icon
 	// 13 or the logo 14, the chevron 12 (11). The rest of the row: the
@@ -172,7 +182,7 @@ func pillsFor(c *ui.Context, p *nui.Page, d *client.SessionDetail, width float32
 		if level < 2 {
 			need += 59 + tw(mode)
 		} else {
-			need += 53
+			need += modeIcon
 		}
 		if hasEffort {
 			need += 8
@@ -187,11 +197,16 @@ func pillsFor(c *ui.Context, p *nui.Page, d *client.SessionDetail, width float32
 		}
 	}
 	// The icons alone do not fit either: the effort, then the mode, go
-	// into the "…" menu (optionsPill), as on a phone (phoneFold).
-	for fold = 0; fold < 2; fold++ {
+	// into the "…" menu (optionsPill), as on a phone (phoneFold); bypass's
+	// pill never does: it is the one sign that nothing asks.
+	most := 2
+	if bypass {
+		most = 1
+	}
+	for fold = 0; fold < most; fold++ {
 		need := rest + 6 + 47 + 46 // the program's logo and the model's, bare
 		if fold < 2 {
-			need += 8 + 53
+			need += 8 + modeIcon
 		}
 		if hasEffort && fold < 1 {
 			need += 8 + 53
@@ -203,7 +218,13 @@ func pillsFor(c *ui.Context, p *nui.Page, d *client.SessionDetail, width float32
 			return 4, fold
 		}
 	}
-	return 4, 2
+	return 4, most
+}
+
+// bypassOn is whether the conversation's mode is bypass (with a change
+// on its way counted).
+func bypassOn(p *nui.Page, d *client.SessionDetail) bool {
+	return withPending(p.App, d.Agent).Mode == "bypass"
 }
 
 // effortText is the effort pill's label (effortPill), and whether it
@@ -306,11 +327,13 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 		cur = "ask"
 	}
 	icon, label, tip := modeLook(a)
-	iconOnly := pageStateOf(p.App).pillLevel >= 2 // the row has the model to fit
+	// The row has the model to fit: the icon alone; bypass keeps its
+	// words on a desktop, and never folds (pillsFor, phoneFold).
+	iconOnly := pageStateOf(p.App).pillLevel >= 2 && (p.Phone || cur != "bypass")
 	if iconOnly && cur != "bypass" {
 		tip += " · " + label
 	}
-	if pageStateOf(p.App).pillFold >= 2 {
+	if pageStateOf(p.App).pillFold >= 2 && cur != "bypass" {
 		return // in the "…" menu (optionsPill)
 	}
 	b := pill(p.App, c, label, cur == "bypass").Disabled(!may).Tooltip(tip)
