@@ -445,27 +445,27 @@ func TestFocusedColumnAlwaysInView(t *testing.T) {
 	colInView(t, tt, cs)
 }
 
-// Columns of leads say whose team each is: a real row read "Lead" four
-// times.
+// Columns of leads say whose team each is, once: in the task line under
+// the name (a real row read "Lead" four times), not in the name as well.
 func TestColumnHeadersNameTheTeam(t *testing.T) {
 	a, tt := colApp(t, "/session/a-docs")
 	nui.OpenBeside(a, "a-lead")
 	frames(tt, 5)
+	var head []string
+	for _, x := range tt.AccessAll() {
+		if x.Bounds.X > nui.NavW && x.Bounds.Y > nui.BarH && x.Bounds.Y < nui.BarH+90 {
+			head = append(head, x.Name)
+		}
+	}
 	for _, title := range []string{"Document the pool's quota windows", "Passkey sign-in for the web app"} {
-		found := false
-		for _, x := range tt.AccessAll() {
-			if strings.HasPrefix(x.Name, "Coordinator · "+title[:8]) && x.Bounds.X > nui.NavW && x.Bounds.Y < nui.BarH+64 {
-				found = true
+		n := 0
+		for _, x := range head {
+			if strings.Contains(x, title[:7]) {
+				n++
 			}
 		}
-		if !found {
-			var head []string
-			for _, x := range tt.AccessAll() {
-				if x.Bounds.X > nui.NavW && x.Bounds.Y < nui.BarH+64 {
-					head = append(head, x.Name)
-				}
-			}
-			t.Errorf("no %q in a column's header: %q", title, head)
+		if n != 1 {
+			t.Errorf("%q %d times in the columns' headers: %q", title, n, head)
 		}
 	}
 }

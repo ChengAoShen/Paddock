@@ -518,12 +518,9 @@ func nameView(c *ui.Context, p *nui.Page, st *state, a client.Agent, full bool) 
 		}
 		return
 	}
+	// A lead's team is its task line, under the name (taskText): the name
+	// does not say it again, in a row of columns either.
 	name := nui.RoleName(a)
-	if team := leadTeam(p.Workspace(), a); st.head.col != "" && team != "" {
-		// In a row of columns every lead read "Lead": its team says which
-		// conversation it is (the breadcrumb names only the focused one).
-		name += " · " + team
-	}
 	t := ui.Text(c, nui.MidTrunc(name, 40)).FontSize(15).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
 	if full {
 		t.Tooltip(nui.T("Double-click to rename"))
