@@ -35,8 +35,6 @@ type Settings struct {
 	WorkingEnter string `json:"working_enter,omitempty"`
 	// HomeAsStart opens /home (Overview) as the start page instead of /board.
 	HomeAsStart bool `json:"home_as_start,omitempty"`
-	// HomeWidgets stores the customized Overview widget list ("running:medium,...").
-	HomeWidgets string `json:"home_widgets,omitempty"`
 	// HomeGrid is the Overview's arranged grid (nui.GridLayout as JSON).
 	HomeGrid string `json:"home_grid,omitempty"`
 	// Overview is the Overview's widget grid (nui.OverviewLayout).

@@ -68,11 +68,10 @@ const (
 // Settings mirror the app's settings.json (package main's Settings), with
 // the same JSON names.
 type Settings struct {
-	HomeAsStart bool   `json:"home_as_start,omitempty"`
-	HomeWidgets string `json:"home_widgets,omitempty"`
+	HomeAsStart bool `json:"home_as_start,omitempty"`
 	// HomeGrid is the Overview's arranged grid (GridLayout, JSON): a
-	// computer's columns and a phone's list. "" until arranged; the grid
-	// then starts from HomeWidgets.
+	// computer's columns and a phone's list. "" until arranged. Read
+	// only to convert it into Overview.
 	HomeGrid string `json:"home_grid,omitempty"`
 	// Overview is the Overview's widget grid, a computer's and a phone's
 	// apart (SPEC §2). A nil side was never arranged; the older HomeGrid
