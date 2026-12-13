@@ -2,8 +2,10 @@ package gateway
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
+	"strings"
 
 	"paddock/internal/config"
 )
@@ -85,32 +87,62 @@ func (g *Gateway) putAccountPrefs(w http.ResponseWriter, id string, prefs config
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	settingsFileMu.Lock()
+	defer settingsFileMu.Unlock()
 	if !g.hasAccount(id) {
 		http.Error(w, "no account "+id, http.StatusNotFound)
 		return
 	}
-	settingsFileMu.Lock()
-	defer settingsFileMu.Unlock()
-	g.smu.Lock()
-	all := map[string]config.AccountPrefs{}
-	for k, v := range g.cfg.Accounts {
-		all[k] = v
-	}
+	all := g.cloneAccountPrefs()
 	if prefs.Zero() {
 		delete(all, id)
 	} else {
 		all[id] = prefs
 	}
-	g.cfg.Accounts = all
-	g.smu.Unlock()
-	if p := SettingsPath(); p != "" {
-		if err := setJSONKeyLocked(p, "accounts", all); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
+	if err := g.saveAccountPrefsLocked(all); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"account": id, "prefs": prefs})
+}
+
+func (g *Gateway) cloneAccountPrefs() map[string]config.AccountPrefs {
+	g.smu.RLock()
+	defer g.smu.RUnlock()
+	all := make(map[string]config.AccountPrefs, len(g.cfg.Accounts))
+	maps.Copy(all, g.cfg.Accounts)
+	return all
+}
+
+// saveAccountPrefsLocked persists the settings before replacing the live copy.
+// The caller holds settingsFileMu.
+func (g *Gateway) saveAccountPrefsLocked(all map[string]config.AccountPrefs) error {
+	if path := SettingsPath(); path != "" {
+		if err := setJSONKeyLocked(path, "accounts", all); err != nil {
+			return err
+		}
+	}
+	g.smu.Lock()
+	g.cfg.Accounts = all
+	g.smu.Unlock()
+	return nil
+}
+
+func (g *Gateway) dropAccountPrefsLocked(provider, account string) error {
+	all := g.cloneAccountPrefs()
+	before := len(all)
+	if account == "" {
+		maps.DeleteFunc(all, func(id string, _ config.AccountPrefs) bool {
+			return strings.HasPrefix(id, provider+"/")
+		})
+	} else {
+		delete(all, acctKey(provider, account))
+	}
+	if len(all) == before {
+		return nil
+	}
+	return g.saveAccountPrefsLocked(all)
 }
 
 // hasAccount: id ("provider/account") is an account of the pool now.

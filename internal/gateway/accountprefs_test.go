@@ -154,3 +154,32 @@ func TestAccountPrefsValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestRemoveProviderDropsAccountPrefs(t *testing.T) {
+	g, put, path := prefsGW(t)
+	for _, id := range []string{"a/key1", "b/key1"} {
+		if code := put(`{"account":"` + id + `","prefs":{"paused":true}}`); code != http.StatusOK {
+			t.Fatal(code)
+		}
+	}
+	g.keyed["a"] = true
+	req := httptest.NewRequest(http.MethodDelete, "/paddock/providers/a", nil)
+	rec := httptest.NewRecorder()
+	g.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
+	}
+	var saved struct {
+		Accounts map[string]config.AccountPrefs
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Accounts) != 1 || !saved.Accounts["b/key1"].Paused || g.prefsOf("a", "key1").Paused {
+		t.Fatalf("saved prefs = %+v, live prefs = %+v", saved.Accounts, g.cloneAccountPrefs())
+	}
+}
