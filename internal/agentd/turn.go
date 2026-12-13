@@ -147,6 +147,7 @@ func (s *Session) turn(p PromptRecord) {
 	if !stopped {
 		s.setStatus(StatusIdle, "")
 	}
+	s.endTurnCalls() // what the turn left open ends with it (opencalls.go)
 	s.publish(EventTurnEnd, end)
 	s.save()
 	if !stopped {

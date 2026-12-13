@@ -28,6 +28,7 @@ func (s *Session) SessionUpdate(n acp.SessionNotification) {
 		}
 	case acp.UpdateToolCall, acp.UpdateToolCallUpdate:
 		if tc := n.Update.ToolCall; tc != nil && tc.ToolCallID != "" {
+			s.trackCall(n.Update.Kind, *tc) // opencalls.go
 			s.rememberCall(*tc)
 			s.subagentRefused(*tc)
 			for _, c := range tc.Content {
@@ -153,7 +154,9 @@ func (s *Session) newApproval(meta Meta, typ string, tc acp.ToolCall, opts []acp
 // flags it); otherwise it waits in the queue until a client answers it
 // or the turn is cancelled.
 func (s *Session) RequestPermission(ctx context.Context, req acp.RequestPermissionRequest) (acp.PermissionOutcome, error) {
+	s.askingCall(req.ToolCall.ToolCallID, 1) // opencalls.go
 	out, err := s.requestPermission(ctx, req)
+	s.askingCall(req.ToolCall.ToolCallID, -1)
 	s.noteWriteAllowed(req, out) // askwrite.go
 	return out, err
 }

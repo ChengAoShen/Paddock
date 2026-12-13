@@ -133,3 +133,37 @@ func Launched(result string) bool {
 	}
 	return false
 }
+
+// runIDRe is the run id a Claude Code Workflow call answers with ("Run ID:
+// wf_f595ba6b-977"); its agents work in worktrees named after it
+// (".claude/worktrees/wf_f595ba6b-977-1").
+var runIDRe = regexp.MustCompile(`Run ID: (wf_[0-9a-f]{6,}-[0-9]+)\b`)
+
+// WorkflowRun is the run id a Workflow call's answer names, or "".
+func WorkflowRun(output string) string {
+	if m := runIDRe.FindStringSubmatch(output); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// InRun reports whether a tool call's input names the workflow run's
+// worktrees or transcripts: the only sign that the call is one of the run's
+// agents', whose calls Claude Code's adapter sends with no parent.
+func InRun(input, run string) bool {
+	if run == "" {
+		return false
+	}
+	for i := 0; ; {
+		j := strings.Index(input[i:], run)
+		if j < 0 {
+			return false
+		}
+		end := i + j + len(run)
+		// the run's own id, not a longer one ("wf_x-97" in "wf_x-977")
+		if end == len(input) || input[end] < '0' || input[end] > '9' {
+			return true
+		}
+		i = end
+	}
+}
