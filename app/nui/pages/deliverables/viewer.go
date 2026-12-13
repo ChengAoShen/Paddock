@@ -156,10 +156,18 @@ func imageBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
 	default:
 		nui.Scroll(c).Grow(1).Children(func() {
 			ui.Column(c).Padding(16, 16-nui.ScrollGutter, 16, 16).AlignItems(ui.Center).Children(func() {
-				e := ui.Image(c, img.Value).Fit(ui.Contain).Radius(8).Border(1, k.Hairline).MaxWidthPercent(100)
-				if w, h := ui.ImageSize(img.Value); w > 0 && h > 0 {
-					e.AspectRatio(w / h).Width(w)
+				// A click opens the viewer over the images the filters show.
+				b := ui.ButtonBase(c).Radius(8).Clip().Border(1, k.Hairline).MaxWidthPercent(100).
+					Label(nui.T("Open larger")).Tooltip(nui.T("Open larger"))
+				if b.Clicked() {
+					pageStateOf(p.App).viewer.Show("dlv:" + d.ID)
 				}
+				b.Children(func() {
+					e := ui.Image(c, img.Value).Fit(ui.Contain).MaxWidthPercent(100)
+					if w, h := ui.ImageSize(img.Value); w > 0 && h > 0 {
+						e.AspectRatio(w / h).Width(w)
+					}
+				})
 			})
 		})
 	}

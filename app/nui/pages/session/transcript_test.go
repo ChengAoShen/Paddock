@@ -618,12 +618,12 @@ func TestEscapeStopsTheTurn(t *testing.T) {
 		t.Fatal("Escape in the slash menu stopped the turn")
 	}
 	st := pageStateOf(a).states["a-backend"]
-	st.zoom = "data:image/png;base64,"
+	st.viewer.Show("data:image/png;base64,")
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if status() != running || st.zoom != "" {
-		t.Fatalf("Escape in the image dialog: status %s, image %q", status(), st.zoom)
+	if status() != running || st.viewer.Open {
+		t.Fatalf("Escape in the image dialog: status %s, image %q", status(), st.viewer.Ref)
 	}
 	// Nothing else wants it now.
 	tt.Key(0, ui.KeyEscape)

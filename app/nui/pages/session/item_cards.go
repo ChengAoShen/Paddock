@@ -78,7 +78,7 @@ func userBubbleBody(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
 			for i, ref := range refs {
 				b := ui.ButtonBase(c.Key(i)).MaxWidth(220).Radius(10).Clip().Border(1, ui.RGBA(255, 255, 255, .5)).Label(nui.T("Image")).Tooltip(nui.T("Open larger"))
 				if b.Clicked() {
-					st.openImage(refs, i)
+					st.openImage(ref)
 				}
 				b.Children(func() {
 					picView(c, p, ref, 220, 140)
@@ -155,7 +155,7 @@ func inlineImage(c *ui.Context, p *nui.Page, st *state, dl *client.Deliverable) 
 	pic := inlineOf(p, ref)
 	b := ui.ButtonBase(c).Radius(10).Clip().Border(1, k.Hairline).MaxWidthPercent(100).Label(dl.Title).Tooltip(dl.Title)
 	if b.Clicked() {
-		st.openImage([]string{ref}, 0)
+		st.openImage(ref)
 	}
 	b.Children(func() {
 		w, h := float32(0), float32(0)

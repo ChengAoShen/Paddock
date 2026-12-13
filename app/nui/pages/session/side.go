@@ -259,6 +259,7 @@ func sidePanel(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 			busy = true
 		}
 	}
+	sub.viewSrc = items
 	last := -1
 	for i := range items {
 		if items[i].Kind == "agent" && items[i].Text != "" {

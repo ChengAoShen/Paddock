@@ -120,7 +120,7 @@ func followLink(p *nui.Page, st *state, svc ui.Services, link string) {
 	}
 	if d, ok := linkedDeliverable(p.Workspace(), st.dir, link); ok { // a deliverable the message names
 		if d.Kind == "image" {
-			st.openImage([]string{"dlv:" + d.ID}, 0)
+			st.openImage("dlv:" + d.ID)
 		} else {
 			p.Go("/deliverables/" + d.ID)
 		}
