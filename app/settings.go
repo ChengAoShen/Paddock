@@ -69,6 +69,41 @@ type settingsStore struct {
 	// saved is what settings.json holds, so an update that changes
 	// nothing writes nothing (docs/archive/CONCEPTS-愿景-2026-11.md §13.5).
 	saved []byte
+	// layoutSaved is what layout.json holds (savedLayout).
+	layoutSaved []byte
+}
+
+// savedLayout is layout.json beside settings.json: the sidebar's and the
+// Overview's arrangements as this build writes them. An older build (one
+// before the version 2 sidebar and the Overview grid) does not know
+// these keys and drops them when it saves settings.json, or writes a
+// version 1 sidebar there; it never touches layout.json, so a later
+// launch of this build takes them back from it (restoreLayout).
+type savedLayout struct {
+	NavLayout string              `json:"nav_layout,omitempty"`
+	Overview  *nui.OverviewLayout `json:"overview,omitempty"`
+}
+
+// navV2 says whether a stored sidebar arrangement is this build's
+// (version 2 or later).
+func navV2(stored string) bool {
+	var v struct {
+		V int `json:"v"`
+	}
+	return stored != "" && json.Unmarshal([]byte(stored), &v) == nil && v.V >= 2
+}
+
+// restoreLayout puts back what an older build dropped or overwrote: a
+// version 2 sidebar where settings.json has none or a version 1 one, an
+// Overview grid where it has none. What this build changed itself is in
+// both files alike, so it is left alone.
+func restoreLayout(s *Settings, l savedLayout) {
+	if navV2(l.NavLayout) && !navV2(s.NavLayout) {
+		s.NavLayout = l.NavLayout
+	}
+	if s.Overview == nil && l.Overview != nil {
+		s.Overview = l.Overview
+	}
 }
 
 var settings = &settingsStore{s: Settings{Source: "mock", Theme: "system",
@@ -81,6 +116,13 @@ func (st *settingsStore) load(dir string) {
 	if b, err := os.ReadFile(st.path); err == nil {
 		_ = json.Unmarshal(b, &st.s)
 		st.saved = b
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "layout.json")); err == nil {
+		var l savedLayout
+		if json.Unmarshal(b, &l) == nil {
+			restoreLayout(&st.s, l)
+		}
+		st.layoutSaved = b
 	}
 	// A first launch on a desktop opens this machine's real workspace; the
 	// sample one is chosen in onboarding ("Look around first") or by
@@ -121,14 +163,22 @@ func (st *settingsStore) update(fn func(*Settings)) Settings {
 	fn(&st.s)
 	s := st.s
 	path := st.path
-	var write []byte
+	var write, writeLayout []byte
 	if b, err := json.MarshalIndent(s, "", "  "); err == nil && path != "" && !bytes.Equal(b, st.saved) {
 		write, st.saved = b, b
 	}
+	if b, err := json.MarshalIndent(savedLayout{s.NavLayout, s.Overview}, "", "  "); err == nil && path != "" && !bytes.Equal(b, st.layoutSaved) {
+		writeLayout, st.layoutSaved = b, b
+	}
 	st.mu.Unlock()
-	if write != nil {
+	if write != nil || writeLayout != nil {
 		_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	}
+	if write != nil {
 		_ = os.WriteFile(path, write, 0o644)
+	}
+	if writeLayout != nil {
+		_ = os.WriteFile(filepath.Join(filepath.Dir(path), "layout.json"), writeLayout, 0o644)
 	}
 	if path != "" && s != old {
 		nativeNotify(nui.Event{Kind: nui.EventSettings})
