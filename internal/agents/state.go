@@ -296,3 +296,33 @@ func Count(as []Agent, sc Scope) Counts {
 	}
 	return c
 }
+
+// ProcessAlive: a raw program status (Proc* values) whose program still
+// runs, so it can take a prompt without a resume. starting, idle, running,
+// waiting (agentd isLive, internal/agentd/session_lifecycle.go:128) and
+// terminal (the program runs in a terminal). Empty, ended, handed off and
+// unknown values are not: the caller resumes (矛盾 12).
+func ProcessAlive(raw string) bool {
+	switch raw {
+	case ProcStarting, ProcIdle, ProcRunning, ProcWaiting, ProcTerminal:
+		return true
+	}
+	return false
+}
+
+// Processes are every raw program status a session row can hold.
+var Processes = []string{ProcStarting, ProcIdle, ProcRunning, ProcWaiting, ProcStopped, ProcExited, ProcError, ProcTerminal, ProcHandedOff, ""}
+
+// ProcessesOf are the raw statuses StateOf reads as s when nothing else is
+// known (no approvals, report or outage). A filter on stored rows
+// (store.ConvFilter.State) takes these to select an agents.State; unknown
+// strings, which StateOf reads as idle, cannot be listed.
+func ProcessesOf(s State) []string {
+	var out []string
+	for _, raw := range Processes {
+		if StateOf(Signals{Process: raw}) == s {
+			out = append(out, raw)
+		}
+	}
+	return out
+}

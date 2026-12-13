@@ -132,15 +132,8 @@ type Teammate struct {
 	You      bool   `json:"you,omitempty"`
 }
 
-func (h *Hub) liveStatus(x store.Session) string {
-	if x.Kind != store.KindAgent {
-		return x.Status
-	}
-	if meta, err := h.m.Session(x.ID); err == nil {
-		return meta.Status
-	}
-	return x.Status
-}
+// liveStatus is a session's program status (snapshot.go process).
+func (h *Hub) liveStatus(x store.Session) string { return process(x, h.meta(x.ID)) }
 
 func (h *Hub) listTeammates(me store.Session) (mcpbus.Result, error) {
 	out := []Teammate{}

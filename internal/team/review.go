@@ -36,6 +36,7 @@ import (
 
 	"paddock/internal/agentcfg"
 	"paddock/internal/agentd"
+	"paddock/internal/agents"
 	"paddock/internal/proc"
 	"paddock/internal/store"
 )
@@ -716,7 +717,7 @@ func (svc *reviewSvc) wakeUp(ctx context.Context, id string) error {
 	if err != nil {
 		return notFound(err)
 	}
-	if !live(meta.Status) {
+	if !agents.ProcessAlive(meta.Status) {
 		if _, err := svc.h.m.Resume(ctx, id); err != nil {
 			return fmt.Errorf("could not start %s: %w", id, err)
 		}

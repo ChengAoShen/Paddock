@@ -37,6 +37,7 @@ import (
 
 	"paddock/internal/agentcfg"
 	"paddock/internal/agentd"
+	"paddock/internal/agents"
 	"paddock/internal/store"
 )
 
@@ -111,9 +112,11 @@ type SecretaryState struct {
 	SecretarySettings
 	// Session is its conversation ("" until it is first started) and
 	// Status that session's.
-	Session   string `json:"session,omitempty"`
-	Status    string `json:"status,omitempty"`
-	AgentName string `json:"agent_name,omitempty"`
+	Session string `json:"session,omitempty"`
+	Status  string `json:"status,omitempty"`
+	// State is agents.StateOf of its session ("" until it is started).
+	State     agents.State `json:"state,omitempty"`
+	AgentName string       `json:"agent_name,omitempty"`
 	// Dir is its folder and Notes its NOTES.md.
 	Dir   string `json:"dir"`
 	Notes string `json:"notes"`
@@ -208,6 +211,7 @@ func (svc *secretarySvc) Secretary() SecretaryState {
 	if r.Session != "" {
 		if meta, err := svc.h.m.Session(r.Session); err == nil {
 			st.Status = meta.Status
+			st.State = svc.h.agentState(r.Session, &meta, 0)
 			if meta.Model != "" && st.Model == "" {
 				st.Model = meta.Model
 			}
@@ -300,7 +304,7 @@ func (svc *secretarySvc) SetSecretary(ctx context.Context, s SecretarySettings) 
 	svc.open.Unlock()
 	switch {
 	case !s.Enabled && r.Session != "":
-		if meta, err := svc.h.m.Session(r.Session); err == nil && live(meta.Status) {
+		if meta, err := svc.h.m.Session(r.Session); err == nil && agents.ProcessAlive(meta.Status) {
 			_ = svc.h.m.Stop(ctx, r.Session)
 		}
 	case s.Enabled && r.Session != "" && s.Agent != "" && prev.Agent != "" && s.Agent != prev.Agent:
@@ -381,14 +385,6 @@ func (svc *secretarySvc) withSecretaryNote(id, text string) string {
 	return text + "\n\n" + note
 }
 
-func live(status string) bool {
-	switch status {
-	case agentd.StatusStopped, agentd.StatusExited, agentd.StatusError, "":
-		return false
-	}
-	return true
-}
-
 var errSecretaryOff = errors.New("the secretary is off: turn it on in Settings › Secretary")
 
 // OpenSecretary makes sure its conversation runs: created the first time,
@@ -403,7 +399,7 @@ func (svc *secretarySvc) OpenSecretary(ctx context.Context) (SecretaryState, err
 	if r.Session != "" {
 		meta, err := svc.h.m.Session(r.Session)
 		if err == nil {
-			if !live(meta.Status) {
+			if !agents.ProcessAlive(meta.Status) {
 				if _, err := svc.h.m.Resume(ctx, r.Session); err != nil {
 					return svc.Secretary(), err
 				}
@@ -431,7 +427,7 @@ func (svc *secretarySvc) ResetSecretary(ctx context.Context) (SecretaryState, er
 		return svc.Secretary(), errSecretaryOff
 	}
 	if r.Session != "" {
-		if meta, err := svc.h.m.Session(r.Session); err == nil && live(meta.Status) {
+		if meta, err := svc.h.m.Session(r.Session); err == nil && agents.ProcessAlive(meta.Status) {
 			_ = svc.h.m.Stop(ctx, r.Session)
 		}
 		r.Earlier = append(r.Earlier, r.Session)

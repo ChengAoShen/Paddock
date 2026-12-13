@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"paddock/internal/agentd"
+	"paddock/internal/agents"
 	"paddock/internal/store"
 )
 
@@ -82,7 +83,7 @@ func (h *Hub) consultNow(ctx context.Context, job consultJob) consultAnswer {
 	if err != nil {
 		return consultAnswer{Err: errors.New("the advisor's conversation is gone")}
 	}
-	if !live(meta.Status) {
+	if !agents.ProcessAlive(meta.Status) {
 		if meta, err = h.m.Resume(ctx, c.Session); err != nil {
 			return consultAnswer{Err: fmt.Errorf("the advisor could not start: %w", err)}
 		}

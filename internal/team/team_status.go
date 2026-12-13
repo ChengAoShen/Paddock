@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"paddock/internal/agentd"
+	"paddock/internal/agents"
 	"paddock/internal/store"
 )
 
@@ -63,10 +63,7 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 	if task, err := h.db.Task(t.Task); err == nil {
 		ts.TaskInfo = &task
 	}
-	approvals := map[string]int{}
-	for _, a := range h.m.Approvals() {
-		approvals[a.Session]++
-	}
+	src := h.sources()
 	all, _ := h.db.TeamSessions(id)
 	subs := map[string]int{}
 	for _, x := range all {
@@ -74,59 +71,50 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 			subs[x.Parent]++
 		}
 	}
-	running, waiting, attention, done := 0, 0, 0, 0
 	adv, hasAdv := h.advisorOf(id)
 	if hasAdv {
 		ts.Advisor = h.advisorStatus(id, adv)
 	}
+	var counted []agents.Agent // the team's state is derived from these
+	waiting := false
 	for _, x := range all {
+		meta := src.metas[x.ID]
 		if x.Kind == store.KindAdvisor && hasAdv && x.ID == adv.Session {
 			// Shown with the team, never counted as a teammate at work.
 			ms := MemberState{Session: x, Live: ts.Advisor.Status, Usage: h.db.GetUsage(x.ID), Machine: device(x)}
-			if meta, err := h.m.Session(x.ID); err == nil {
+			if meta != nil {
 				ms.Offline = meta.Offline
 			}
 			ts.Members = append(ts.Members, ms)
 			continue
 		}
+		if x.Kind == store.KindSubagent {
+			if x.Status != agents.ProcHandedOff {
+				counted = append(counted, src.agentOf(x, t.Task, ""))
+			}
+			continue
+		}
 		if x.Kind != store.KindAgent {
 			continue
 		}
-		ms := MemberState{Session: x, Live: h.liveStatus(x), Approvals: approvals[x.ID], Usage: h.db.GetUsage(x.ID), Subagents: subs[x.ID],
+		ms := MemberState{Session: x, Live: process(x, meta), Approvals: src.approvals[x.ID], Usage: h.db.GetUsage(x.ID), Subagents: subs[x.ID],
 			Machine: device(x)}
-		if meta, err := h.m.Session(x.ID); err == nil {
+		if meta != nil {
 			ms.Offline, ms.StopReason = meta.Offline, meta.StopReason
 		}
 		ms.Merge = h.mergeRecord(x.ID)
 		ms.Step = h.stepOf(x.ID)
 		ts.Members = append(ts.Members, ms)
 		ts.Approvals += ms.Approvals
-		if x.Status == "handed_off" {
+		if x.Status == agents.ProcHandedOff {
 			continue
 		}
-		switch {
-		case ms.Approvals > 0 || ms.Live == agentd.StatusWaiting:
-			waiting++
-		case ms.Live == agentd.StatusError || x.ReportStatus == "blocked" || x.ReportStatus == "failed":
-			attention++
-		case ms.Live == agentd.StatusRunning || ms.Live == agentd.StatusStarting:
-			running++
-		case x.ReportStatus == "done":
-			done++
+		counted = append(counted, src.agentOf(x, t.Task, ""))
+		if ms.Approvals > 0 || ms.Live == agents.ProcWaiting {
+			waiting = true
 		}
 	}
-	switch {
-	case t.Status == "done":
-		ts.State = "done"
-	case waiting > 0:
-		ts.State = "waiting"
-	case attention > 0:
-		ts.State = "attention"
-	case running > 0:
-		ts.State = "working"
-	default:
-		ts.State = "idle"
-	}
+	ts.State = teamState(counted, t.Status == "done", waiting)
 	if msgs, err := h.db.TeamMessages(id, 0); err == nil {
 		ts.Messages = len(msgs)
 	}
@@ -145,6 +133,31 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 		ts.Accepted = &at
 	}
 	return ts, nil
+}
+
+// teamState is TeamStatus.State, in the words the board has always read
+// (working, waiting, attention, done, idle), from agents.TaskState over
+// the team's agents (members and their sub-agents; not the advisor, not
+// handed-off members). done: the lead reported done. Acceptance is not
+// passed: the board shows it separately (TeamStatus.Accepted).
+// waiting: some member has an approval pending or its program waits
+// ("waiting"); a member needing you for a blocked or failed report is
+// "attention".
+func teamState(members []agents.Agent, done, waiting bool) string {
+	switch agents.TaskState(members, false, done) {
+	case agents.NeedsYou:
+		if waiting {
+			return "waiting"
+		}
+		return "attention"
+	case agents.Error:
+		return "attention"
+	case agents.Running, agents.Starting:
+		return "working"
+	case agents.Done:
+		return "done"
+	}
+	return "idle"
 }
 
 // Node is one node of a team or session tree: lead → workers → sub-agents.
@@ -182,10 +195,10 @@ func (h *Hub) node(x store.Session) *Node {
 	n := &Node{Edge: edge, Session: x.ID, Kind: x.Kind, Role: x.Role, Name: x.Name, NameSource: x.NameSource, DelegatedBy: x.DelegatedBy,
 		Task: x.TaskText, Agent: x.Agent, Model: x.Model, Status: x.Status,
 		Title: x.Title, Branch: x.Branch, Origin: x.Origin, Report: x.ReportStatus, Summary: x.ReportSummary, Children: []*Node{}}
-	if x.Kind == store.KindAgent {
-		if meta, err := h.m.Session(x.ID); err == nil {
-			n.Status, n.StopReason = meta.Status, meta.StopReason
-		}
+	meta := h.meta(x.ID)
+	n.Status = process(x, meta)
+	if meta != nil && x.Kind == store.KindAgent {
+		n.StopReason = meta.StopReason
 	}
 	return n
 }
