@@ -17,7 +17,9 @@ func TestStoreSessionsCallers(t *testing.T) {
 	allowed := map[string]string{
 		"internal/team/snapshot.go": "the board's snapshot shows only the rows on the lists",
 	}
-	call := regexp.MustCompile(`\bdb\.Sessions\(\)`)
+	// The store as the Hub keeps it (h.db) or as others reach it
+	// (H.Store(), x.Store()).
+	call := regexp.MustCompile(`(\bdb|\bStore\(\))\.Sessions\(\)`)
 	root := filepath.Join("..", "..")
 	for _, dir := range []string{"internal", "cmd"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
