@@ -260,7 +260,7 @@ func TestClickFocusesColumn(t *testing.T) {
 	a, tt := colApp(t, "/session/a-lead")
 	nui.OpenBeside(a, "a-backend")
 	frames(tt, 3)
-	r, ok := tt.Find("Coordinator · Passkey si…for the web app") // the lead names its team in a column
+	r, ok := tt.Find("Coordinator") // the lead's name; its team is the task line under it
 	if !ok {
 		t.Fatalf("no Lead: %q", tt.Texts())
 	}
