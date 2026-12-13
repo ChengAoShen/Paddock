@@ -75,3 +75,20 @@ func TestDelegate(t *testing.T) {
 		t.Errorf("sentence answer gave session %q", s)
 	}
 }
+
+func TestWorkflowRun(t *testing.T) {
+	out := "Workflow launched in background. Task ID: w8u8wwoq1\nRun ID: wf_f595ba6b-977\nTo resume"
+	if got := WorkflowRun(out); got != "wf_f595ba6b-977" {
+		t.Fatalf("WorkflowRun = %q", got)
+	}
+	if WorkflowRun("Async agent launched successfully.") != "" {
+		t.Fatal("no run id expected")
+	}
+	in := `{"command":"cd /p/.claude/worktrees/wf_f595ba6b-977-1/app && go test ./..."}`
+	if !InRun(in, "wf_f595ba6b-977") {
+		t.Fatal("call in the run's worktree not matched")
+	}
+	if InRun(in, "wf_f595ba6b-97") || InRun(in, "") || InRun(`{"command":"ls"}`, "wf_f595ba6b-977") {
+		t.Fatal("matched a call outside the run")
+	}
+}

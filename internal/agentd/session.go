@@ -169,6 +169,8 @@ type Session struct {
 	wantMode   string                  // the agent mode Paddock last set (its echo is not the agent's own switch)
 	grantTimer *time.Timer             // ends a mode grant
 	calls      map[string]acp.ToolCall // recent tool calls by id (permission requests refer to them)
+	open       map[string]*openCall    // tool calls told and not ended (opencalls.go)
+	runs       []string                // the Workflow runs the agent started (opencalls.go)
 	// writes is what the person allowed of the file writes of a program
 	// that writes without asking (askwrite.go).
 	writes writeGrants
