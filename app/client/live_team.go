@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"paddock/internal/agents"
 )
 
 // The team layer on the live source: agentd's teams, trees, bus messages
@@ -194,7 +196,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 				if tl.hidden[n.Session] {
 					continue // archived or deleted, with what is under it
 				}
-				if n.Kind == "subagent" && mapSubStatus(n.Status) != StatusRunning {
+				if n.Kind == "subagent" && subEnded(n.Status) {
 					// a sub-agent its program ran is over: what it found is
 					// in its card in the parent's conversation, and a row
 					// for each one finished only piled up in the sidebar;
@@ -296,6 +298,13 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 		}
 		w.Deliverables = append(w.Deliverables, dl)
 	}
+}
+
+// subEnded: a sub-agent that is over goes to EndedSubs (agents.Ended: done,
+// error, stopped). One waiting for the person, or idle, stays among the
+// team's agents (矛盾 9, decided 2026-12-12).
+func subEnded(status string) bool {
+	return agents.Ended(agents.StateOf(agents.Signals{Sub: true, SubStatus: status}))
 }
 
 func mapSubStatus(s string) Status {

@@ -89,3 +89,29 @@ func (h *Hub) stepOf(id string) string {
 	s, _ := v.(string)
 	return s
 }
+
+// planNow is each session's latest plan (an ACP "plan" update) as
+// [entries completed, entries], by busKey: in memory, like stepNow.
+var planNow sync.Map
+
+// planProgress is a session's plan progress; ok false before any plan.
+func (h *Hub) planProgress(id string) (done, of int, ok bool) {
+	v, ok := planNow.Load(busKey{h, id})
+	if !ok {
+		return 0, 0, false
+	}
+	p := v.([2]int)
+	return p[0], p[1], true
+}
+
+// SetProgress gives the Hub where each team's live workflow run is: its
+// stage or round, of how many (workflow.Install sets the engine's).
+func (h *Hub) SetProgress(f func() map[string][2]int) { h.progress.Store(&f) }
+
+// workflowProgress is the live runs' place by team; nil without an engine.
+func (h *Hub) workflowProgress() map[string][2]int {
+	if f := h.progress.Load(); f != nil && *f != nil {
+		return (*f)()
+	}
+	return nil
+}

@@ -327,6 +327,18 @@ func (h *Hub) ingestUpdate(e agentd.Event, row store.Session, st *ingestState, u
 		if u.Content != nil {
 			appendChunk(h.cur(e, row, st), "thinking", u.Content.Text)
 		}
+	case acp.UpdatePlan:
+		done := 0
+		for _, p := range u.Plan {
+			if p.Status == "completed" {
+				done++
+			}
+		}
+		if len(u.Plan) == 0 {
+			planNow.Delete(busKey{h, e.Session})
+		} else {
+			planNow.Store(busKey{h, e.Session}, [2]int{done, len(u.Plan)}) // the snapshot's Task.Step/Of (accept.go)
+		}
 	case acp.UpdateToolCall, acp.UpdateToolCallUpdate:
 		tc := u.ToolCall
 		if tc == nil || tc.ToolCallID == "" {

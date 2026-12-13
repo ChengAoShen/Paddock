@@ -162,7 +162,7 @@ type candidate struct {
 // repositories under InactiveCap.
 func (h *Hub) convergeWorktrees(ctx context.Context, now time.Time, sweep bool) HousekeepResult {
 	out := HousekeepResult{Worktrees: []MemberWorktree{}}
-	all, err := h.db.Sessions()
+	all, err := h.db.AllSessions()
 	if err != nil {
 		return out
 	}
@@ -454,5 +454,6 @@ func (h *Hub) forgetSession(id string) {
 	suggestCache.Delete(id)
 	soloBus.Delete(busKey{h, id})
 	stepNow.Delete(busKey{h, id})
+	planNow.Delete(busKey{h, id})
 	_ = h.db.DeleteKV(mergeKey + id)
 }

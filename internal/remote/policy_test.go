@@ -31,6 +31,13 @@ func TestAgentdPolicy(t *testing.T) {
 	}{
 		{"GET", "/v1/agents", pairing.PermView},
 		{"GET", "/v1/nodes", pairing.PermView},
+		// The board's reads: teams and the snapshot every page reads
+		// (internal/team/snapshot.go) are seen by every device.
+		{"GET", "/v1/teams", pairing.PermView},
+		{"GET", "/v1/snapshot", pairing.PermView},
+		{"HEAD", "/v1/snapshot", pairing.PermView},
+		{"POST", "/v1/teams", pairing.PermFull},
+		{"POST", "/v1/snapshot", pairing.PermFull},
 		{"POST", "/v1/approvals/a1", pairing.PermApprove},
 		{"POST", "/v1/sessions/s1/prompt", pairing.PermFull},
 		// A session's background tasks are seen by all; stopping one, or

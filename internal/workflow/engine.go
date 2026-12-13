@@ -569,6 +569,36 @@ func (e *Engine) asking(r *Run) {
 	r.Asking = e.rt.Asks(r.Team, r.sessions())
 }
 
+// Progress is each live run's place by team: a pipeline's stage of its
+// stages, else its round (Iteration) of its round limit (0: no limit). It
+// reads the live runs in memory, no database (team.Hub.SetProgress; the
+// snapshot's Task.Step/Of).
+func (e *Engine) Progress() map[string][2]int {
+	out := map[string][2]int{}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, c := range e.runs {
+		r := c.run
+		if r == nil || r.Team == "" || r.finished() {
+			continue
+		}
+		if p := r.Def.Pipeline; p != nil && len(p.Stages) > 0 {
+			n := 0
+			for _, s := range r.Steps {
+				if s.Kind == "stage" {
+					n++
+				}
+			}
+			out[r.Team] = [2]int{min(n, len(p.Stages)), len(p.Stages)}
+			continue
+		}
+		if r.Iteration > 0 || r.Limits.MaxIterations > 0 {
+			out[r.Team] = [2]int{r.Iteration, r.Limits.MaxIterations}
+		}
+	}
+	return out
+}
+
 // Runs is the run history, newest first.
 func (e *Engine) Runs(f RunFilter) ([]*Run, error) {
 	list, err := e.db.runs(f)

@@ -167,20 +167,38 @@ func RunState(s string) State {
 	return Stopped
 }
 
-// TaskState is a task's state from its members (history rows are left
-// out). done: the lead reported done, or SoloDone for a solo task;
-// accepted: the person accepted the result. First match wins: anyone
-// needs you; anyone failed; anyone working (busy, or idle
-// with background tasks: app/client/summary.go:173); done or accepted; nobody alive →
-// stopped; else idle.
+// TaskState is a task's state from its agents. done: the lead reported
+// done, or SoloDone for a solo task; accepted: the person accepted the
+// result. Decided 2026-12-12 (docs/DESIGN-代码结构.md 矛盾 3, 8, 19):
+//
+//   - Only members (lead, worker, reviewer: Member) make a task busy,
+//     failed or alive. Sub-agents, residents and side threads never do:
+//     a sub-agent row stuck "running" or failed does not move the task
+//     (矛盾 19). History rows count for nothing.
+//   - Real items waiting for the person (Agent.Waiting: approvals,
+//     questions, reviews), on any agent but history, come first, even
+//     before the lead's done (矛盾 8).
+//   - Without items, a member needing you (a blocked or failed report, a
+//     program waiting) or one that failed comes next, but not once the
+//     task is done or accepted: a finished team does not show attention
+//     because a member crashed or stopped with an outage (矛盾 8).
+//   - Then busy (Working: starting, running, or idle with background
+//     tasks; the caller zeroes Background once the program has exited,
+//     矛盾 3); then done or accepted; nobody alive → stopped; else idle.
 func TaskState(members []Agent, accepted, done bool) State {
-	var needs, failed, busy, alive bool
+	var items, needs, failed, busy, alive bool
 	for _, a := range members {
 		if a.Role == RoleHistory {
 			continue
 		}
+		if a.Waiting > 0 {
+			items = true
+		}
+		if !Member(a) {
+			continue
+		}
 		switch {
-		case a.State == NeedsYou || a.Waiting > 0:
+		case a.State == NeedsYou:
 			needs = true
 		case a.State == Error:
 			failed = true
@@ -191,14 +209,17 @@ func TaskState(members []Agent, accepted, done bool) State {
 			alive = true
 		}
 	}
+	finished := done || accepted
 	switch {
-	case needs:
+	case items:
 		return NeedsYou
-	case failed:
+	case needs && !finished:
+		return NeedsYou
+	case failed && !finished:
 		return Error
 	case busy:
 		return Running
-	case done || accepted:
+	case finished:
 		return Done
 	case !alive:
 		return Stopped
@@ -231,64 +252,55 @@ func PhaseOf(task State, accepted bool) Phase {
 	return PhaseAccept
 }
 
-// Scope picks which agents a count includes.
-type Scope int
-
-const (
-	// Members: the people-like seats of tasks: not history, helpers,
-	// residents or side threads (app/client/summary.go Summarize.Working).
-	Members Scope = iota
-	// All agents but history (app/nui/frame.go:650, app/tray.go:46).
-	All
-)
-
-// In reports whether an agent counts in the scope.
-func (sc Scope) In(a Agent) bool {
+// Member: one of a task's seats (lead, worker, reviewer). Helpers
+// (sub-agents), residents (advisor, secretary), side threads and history
+// are not.
+func Member(a Agent) bool {
 	switch a.Role {
-	case RoleHistory:
-		return false
-	case RoleHelper, RoleResident, RoleSide:
-		return sc == All
+	case RoleLead, RoleWorker, RoleReviewer:
+		return true
 	}
-	return true
+	return false
 }
 
 // Counts are the numbers the sidebar, tray and overview show.
 type Counts struct {
-	Starting, Running, NeedsYou, Idle, Done, Error, Stopped int
-	// Waiting is the sum of Agent.Waiting: items (approvals, questions)
-	// waiting for the person; NeedsYou counts agents.
-	Waiting int
+	// agents by state; an agent needing you is in no bucket here
+	Starting, Running, Idle, Done, Error, Stopped int
+	// NeedsYou counts items waiting for the person, not agents: an agent's
+	// Waiting items (approvals, questions, reviews), or one for an agent
+	// needing you without items (a blocked report).
+	NeedsYou int
 }
 
-// Busy is Starting + Running.
+// Busy is Starting + Running: starting counts as busy.
 func (c Counts) Busy() int { return c.Starting + c.Running }
 
-// Count counts agents in the scope by state. An agent with Waiting > 0
-// counts as needing you whatever its state (app/nui/frame.go:655).
-func Count(as []Agent, sc Scope) Counts {
+// Count counts members only (lead, worker, reviewer; Member). Owner's
+// rules, decided 2026-12-12: starting is busy (Counts.Busy); idle with
+// background tasks counts as running (Working); needs-you counts items,
+// not agents (an agent with items is counted there whatever its state,
+// app/nui/frame.go:655).
+func Count(as []Agent) Counts {
 	var c Counts
 	for _, a := range as {
-		if !sc.In(a) {
+		if !Member(a) {
 			continue
 		}
-		c.Waiting += a.Waiting
-		st := a.State
-		if a.Waiting > 0 {
-			st = NeedsYou
-		}
-		switch st {
-		case Starting:
-			c.Starting++
-		case Running:
-			c.Running++
-		case NeedsYou:
+		switch {
+		case a.Waiting > 0:
+			c.NeedsYou += a.Waiting
+		case a.State == NeedsYou:
 			c.NeedsYou++
-		case Idle:
+		case a.State == Starting:
+			c.Starting++
+		case Working(a.State, a.Background):
+			c.Running++
+		case a.State == Idle:
 			c.Idle++
-		case Done:
+		case a.State == Done:
 			c.Done++
-		case Error:
+		case a.State == Error:
 			c.Error++
 		default:
 			c.Stopped++

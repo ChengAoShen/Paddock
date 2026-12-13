@@ -682,6 +682,29 @@ func (s *Store) Purge(ids []string) (orphans []string, err error) {
 	return orphans, err
 }
 
+// SessionProjects is the project of every listed session (not archived or
+// deleted) by id, as the conversation list reads it (projectExpr): set on
+// the session, else its team's task's, else its repository's. One query;
+// sessions in no project are left out.
+func (s *Store) SessionProjects() (map[string]string, error) {
+	rows, err := s.db.Query(`SELECT s.id, ` + projectExpr + convFrom + ` WHERE s.archived = '' AND s.deleted = ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, p string
+		if err := rows.Scan(&id, &p); err != nil {
+			return nil, err
+		}
+		if p != "" {
+			out[id] = p
+		}
+	}
+	return out, rows.Err()
+}
+
 // SetProject sets the project of sessions explicitly.
 func (s *Store) SetProject(ids []string, project string) error {
 	return s.inTx(func(tx *sql.Tx) error {

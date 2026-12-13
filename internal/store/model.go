@@ -443,5 +443,13 @@ func (s *Store) TeamSessions(team string) ([]Session, error) {
 // Children lists the sessions whose parent is id.
 func (s *Store) Children(id string) ([]Session, error) { return s.sessionsWhere(`parent_id=?`, id) }
 
-// Sessions lists every session.
-func (s *Store) Sessions() ([]Session, error) { return s.sessionsWhere(`1=1`) }
+// Sessions lists the sessions on the lists: archived and deleted (not yet
+// purged) rows are left out (Hidden lists those).
+func (s *Store) Sessions() ([]Session, error) {
+	return s.sessionsWhere(`archived = '' AND deleted = ''`)
+}
+
+// AllSessions lists every session row, archived and deleted ones too: for
+// housekeeping that must see them (worktrees, hand-off families, background
+// sub-agents).
+func (s *Store) AllSessions() ([]Session, error) { return s.sessionsWhere(`1=1`) }

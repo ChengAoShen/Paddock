@@ -21,7 +21,7 @@ const bgGrace = time.Minute
 // all, or an agent that no longer runs, stops the sub-agent. It returns
 // the ids it ended.
 func (h *Hub) reconcileBackground(ctx context.Context, now time.Time) []string {
-	all, err := h.db.Sessions()
+	all, err := h.db.AllSessions()
 	if err != nil {
 		return nil
 	}
