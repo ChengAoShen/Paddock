@@ -34,7 +34,9 @@ func TestClassify(t *testing.T) {
 	}{
 		{"haiku background", req("claude-haiku-4-5", tools, user("Refactor everything")), TierLight, "background model"},
 		{"title prompt", req("group/auto", `"system":"Analyze if this message indicates a new conversation topic. If it does, extract a 2-3 word title"`, user("fix the build")), TierLight, "background request"},
-		{"codex compaction", req("group/auto", tools, user("You are performing a CONTEXT CHECKPOINT COMPACTION. Summarize...")), TierLight, "background request"},
+		// a compaction is weighed as the conversation's turn is, not as
+		// housekeeping (compactMarks)
+		{"codex compaction", req("group/auto", tools, user("You are performing a CONTEXT CHECKPOINT COMPACTION. Summarize...")), TierStandard, ""},
 		{"rename, no tools", req("group/auto", "", user("rename foo to bar")), TierLight, `"rename"`},
 		{"typo with tools", req("group/auto", tools, user("fix the typo in README")), TierLight, `"typo"`},
 		{"plain task", req("group/auto", tools, user("add a --verbose flag to the CLI that prints each step")), TierStandard, ""},

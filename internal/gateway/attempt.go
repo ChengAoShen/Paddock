@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -110,11 +111,18 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		UserTurn: userTurn(in.hub), Images: hasImages(in.hub), Long: in.long, Speed: in.speed, Effort: in.effort}
 
 	var resp *http.Response
-	unsealed := false
+	unsealed, reasked := false, false
 	for try := 0; try < 2; try++ {
 		req, err := t.Provider.Build(ctx, a, preq)
 		if err != nil && ctx.Err() != nil {
 			return false, canceled()
+		}
+		if err != nil && linkBroke(err) {
+			// the sign-in's host not reached (a token refresh with the
+			// network down): the way failed, not the sign-in (magpie's
+			// unreached)
+			g.log.Warn("build failed: host not reached", "target", t, "account", a.Label, "err", err)
+			return false, &attemptErr{status: 502, msg: err.Error(), unreached: true}
 		}
 		if err != nil {
 			a.State.Fail(pool.FailAuth, time.Time{})
@@ -125,6 +133,25 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		if err != nil {
 			if ctx.Err() != nil {
 				return false, canceled()
+			}
+			if linkBroke(err) && !reasked {
+				// no reply at all (EOF, reset, a TLS or dial failure): it
+				// says nothing of the account. Asked again once after a
+				// moment, on a new connection; nobody rests (magpie's
+				// unreached, b8f82315)
+				reasked = true
+				g.log.Info("upstream not reached, asking again", "target", t, "account", a.Label, "err", err)
+				select {
+				case <-ctx.Done():
+					return false, canceled()
+				case <-time.After(unreachedPause):
+				}
+				try--
+				continue
+			}
+			if linkBroke(err) {
+				g.log.Warn("upstream not reached", "target", t, "account", a.Label, "err", err)
+				return false, &attemptErr{status: 502, msg: err.Error(), unreached: true}
 			}
 			a.State.Fail(pool.FailServer, time.Time{})
 			g.log.Warn("upstream unreachable", "target", t, "account", a.Label, "err", err)
@@ -170,6 +197,12 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 			g.log.Info("upstream refused request", "target", t, "status", resp.StatusCode, "body", truncate(eb, 300))
 			return false, &attemptErr{status: resp.StatusCode, msg: msg, kind: kind}
 		}
+		if pool.Overloaded(resp.StatusCode, eb) {
+			// the vendor too busy for anyone: the model rests on this
+			// account, on a ladder of its own, the account not (magpie's
+			// restOverload)
+			kind = pool.FailServer
+		}
 		if kind == pool.FailQuota && a.State.SpentOnly(t.Model) {
 			// only this model's family's window is spent ("Week · Opus"):
 			// the window itself keeps this model off the account, which
@@ -177,7 +210,7 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 			g.log.Warn("model window spent", "target", t, "account", a.Label)
 			return false, &attemptErr{status: resp.StatusCode, msg: msg, retry: reset, kind: kind}
 		}
-		d := a.State.Fail(kind, reset)
+		d := a.State.Refuse(kind, g.refusal(t, reset, resp.StatusCode, resp.Header, eb))
 		g.log.Warn("account resting", "target", t, "account", a.Label, "why", kind, "for", d.Round(time.Second))
 		return false, &attemptErr{status: resp.StatusCode, msg: msg, retry: reset, kind: kind}
 	}
@@ -202,11 +235,19 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		return false, &attemptErr{status: http.StatusBadRequest, msg: err.Error(), kind: pool.FailClient}
 	}
 	if err != nil && !committed {
-		kind, reset := pool.Classify(429, nil, []byte(err.Error()))
+		// what the error says, as its status before streaming would have
+		// (magpie's streamStatus): a request the vendor turned away goes
+		// back to the agent and rests nobody
+		status := pool.StreamStatus(err.Error())
+		kind, reset := pool.Classify(status, nil, []byte(err.Error()))
+		if kind == pool.FailClient && usage == (translate.Usage{}) {
+			g.log.Info("upstream refused request in its stream", "target", t, "err", err)
+			return false, &attemptErr{status: http.StatusBadRequest, msg: err.Error(), kind: pool.FailClient}
+		}
 		if kind == pool.FailClient {
 			kind = pool.FailServer
 		}
-		a.State.Fail(kind, reset)
+		a.State.Refuse(kind, g.refusal(t, reset, status, nil, []byte(err.Error())))
 		g.log.Warn("stream failed before content", "target", t, "account", a.Label, "err", err)
 		if usage.InputTokens == 0 && usage.CacheReadInputTokens == 0 && usage.CacheCreationInputTokens == 0 && usage.OutputTokens == 0 {
 			return false, &attemptErr{status: 502, msg: err.Error(), kind: kind}
@@ -215,8 +256,8 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		// Return the error and account for the usage without replaying the prompt.
 		w.Header().Set("X-Should-Retry", "false")
 		writeError(w, in.format, http.StatusBadGateway, "api_error", err.Error())
-	} else {
-		a.State.Succeed()
+	} else if err == nil {
+		a.State.SucceedFor(t.Model)
 	}
 	if body, ok := resp.Body.(interface {
 		BillingUsage(translate.Usage) translate.Usage
@@ -247,6 +288,7 @@ func relay(w http.ResponseWriter, body io.Reader, format string) (committed bool
 	rd := translate.NewSSEReader(body)
 	var sse *translate.SSEWriter
 	var held []translate.SSEEvent
+	ended := false // the stream's last word came (streamEnded)
 	write := func(ev translate.SSEEvent) error {
 		if sse == nil {
 			sse = translate.NewSSEWriter(w)
@@ -260,7 +302,16 @@ func relay(w http.ResponseWriter, body io.Reader, format string) (committed bool
 			break
 		}
 		if rerr != nil {
+			if committed && !ended {
+				// cut mid-reply: the agent is told, not left with half a
+				// reply that reads as whole (magpie 5b63dfd1)
+				ev, data := cutEvent(format, rerr.Error())
+				_ = sse.Write(ev, data)
+			}
 			return committed, usage, rerr
+		}
+		if streamEnded(format, ev.Event, ev.Data) {
+			ended = true
 		}
 		if u, ok := translate.PeekUsage(format, ev.Data); ok {
 			mergeUsage(&usage, u)
@@ -305,7 +356,76 @@ func relay(w http.ResponseWriter, body io.Reader, format string) (committed bool
 			_ = write(h)
 		}
 	}
+	if !ended && format != string(providers.Chat) {
+		// closed before its last word (message_stop, response.completed):
+		// a cut, not a whole reply (a Chat stream may end without [DONE])
+		msg := "upstream closed the stream before the reply ended"
+		ev, data := cutEvent(format, msg)
+		_ = sse.Write(ev, data)
+		return true, usage, fmt.Errorf("%s", msg)
+	}
 	return true, usage, nil
+}
+
+// streamEnded says a relayed event is its stream's last word: Anthropic's
+// message_stop or error, a Responses stream's response.completed,
+// incomplete or failed, a Chat stream's [DONE] or error.
+func streamEnded(format, event string, data []byte) bool {
+	var t struct {
+		Type string `json:"type"`
+	}
+	_ = json.Unmarshal(data, &t)
+	typ := t.Type
+	if typ == "" {
+		typ = event
+	}
+	switch format {
+	case string(providers.Anthropic):
+		return typ == "message_stop" || typ == "error"
+	case string(providers.Responses):
+		return typ == "response.completed" || typ == "response.incomplete" || typ == "response.failed" || typ == "error"
+	case string(providers.Chat):
+		return bytes.Equal(bytes.TrimSpace(data), []byte("[DONE]")) || bytes.HasPrefix(bytes.TrimSpace(data), []byte(`{"error"`))
+	}
+	return true
+}
+
+// cutEvent is the error event a relayed stream cut mid-reply ends with,
+// in the agent's format.
+func cutEvent(format, msg string) (string, []byte) {
+	switch format {
+	case string(providers.Responses):
+		b, _ := json.Marshal(map[string]any{"type": "response.failed", "response": map[string]any{"status": "failed",
+			"error": map[string]string{"code": "server_error", "message": msg}}})
+		return "response.failed", b
+	case string(providers.Chat):
+		b, _ := json.Marshal(map[string]any{"error": map[string]string{"type": "api_error", "message": msg}})
+		return "", b
+	}
+	b, _ := json.Marshal(map[string]any{"type": "error", "error": map[string]string{"type": "api_error", "message": msg}})
+	return "error", b
+}
+
+// unreachedPause is how long a request that got no reply waits before it
+// is asked again (magpie's lastRetries pause).
+var unreachedPause = time.Second
+
+// linkBroke says err is a request that got no reply because the
+// connection failed: broke off (EOF, reset) or was never made (refused,
+// no route, a name not resolved, a TLS handshake). A reply slow to come
+// (a header wait) is not one: the vendor was reached (magpie's linkBroke).
+func linkBroke(err error) bool {
+	return err != nil && linkBrokeWords.MatchString(err.Error())
+}
+
+var linkBrokeWords = regexp.MustCompile(`(?i)\bEOF\b|unexpected EOF|dial (tcp|udp)|i/o timeout|TLS handshake timeout|\btls: |connection (was )?(reset|refused|aborted|closed)|forcibly closed|broken pipe|no such host|network is unreachable|no route to host|server closed idle connection|http2: (client connection lost|client connection force closed|server sent GOAWAY)`)
+
+// refusal is what Refuse is told of an account's refusal: the model it
+// was for, whether the vendor was too busy for anyone, and whether the
+// account is an API key (out of credit it climbs magpie's credit ladder).
+func (g *Gateway) refusal(t Target, reset time.Time, status int, h http.Header, body []byte) pool.Refusal {
+	return pool.Refusal{Reset: reset, Model: t.Model, Overloaded: pool.Overloaded(status, body),
+		Key: g.billingOf(t.Provider).Kind != pool.BillingPlan, Soon: pool.CreditSoon(h, body)}
 }
 
 func mergeUsage(dst *translate.Usage, src translate.Usage) {
