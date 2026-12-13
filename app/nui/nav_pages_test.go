@@ -216,3 +216,34 @@ func TestSidebarHubOfflineDot(t *testing.T) {
 		t.Fatal("no red dot on the rail's Devices")
 	}
 }
+
+// The Hub answers but its pool does not (every request fails): Devices
+// carries an orange dot, on the rail too.
+func TestSidebarPoolDownDot(t *testing.T) {
+	src := newAwayHub()
+	a := awayApp(t, src, "/settings", "en")
+	tt := ui.NewTester(a.View, 1440, 900)
+	frames(tt, 3)
+	if tt.HasText("Hub online, pool not answering") {
+		t.Fatal("orange dot while the pool answers")
+	}
+	src.poolDown.Store(true)
+	a.Refresh()
+	frames(tt, 3)
+	dot, ok := tt.Find("Hub online, pool not answering")
+	dev, ok2 := tt.Find("Devices")
+	if !ok || !ok2 {
+		t.Fatalf("no orange dot on Devices while the pool is down: %q", tt.Texts())
+	}
+	if mid := dot.Y + dot.H/2; mid < dev.Y || mid > dev.Y+dev.H || dot.X < dev.X {
+		t.Fatalf("the dot %v is not on Devices %v", dot, dev)
+	}
+	if tt.HasText("Hub offline") {
+		t.Fatal("the red dot while the Hub answers")
+	}
+	a.ToggleNav()
+	frames(tt, 2)
+	if !tt.HasText("Hub online, pool not answering") {
+		t.Fatal("no orange dot on the rail's Devices")
+	}
+}

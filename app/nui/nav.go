@@ -63,7 +63,8 @@ func navSectionScroll(c *ui.Context) ui.Element {
 // label, and what follows (a badge, a count). On the rail only the icon
 // shows, with the badge over its corner.
 //
-// railBadge navAlert is a red dot over the icon's corner, not a number.
+// railBadge navAlert is a red dot over the icon's corner, navWarn an
+// orange one, not a number.
 // prep, when given, sets the button up before its click is read (the
 // sidebar's entries drag so).
 func (a *App) navItem(c *ui.Context, k *Tokens, rail bool, head, path, icon, label string, trail func(), railBadge int, prep ...func(ui.Element)) ui.Element {
@@ -95,6 +96,8 @@ func (a *App) navItem(c *ui.Context, k *Tokens, rail bool, head, path, icon, lab
 				// Over the icon's top right corner (the rail's item is 52
 				// wide, its 16-wide icon centered).
 				Dot(c, k.Red, 8).Absolute().Top(6).Left(30).Border(1.5, k.SheetBG).PassThrough().Label(T("Hub offline"))
+			} else if railBadge == navWarn {
+				Dot(c, ToneDot(c, ToneWarn), 8).Absolute().Top(6).Left(30).Border(1.5, k.SheetBG).PassThrough().Label(T("Hub online, pool not answering"))
 			} else if railBadge > 0 {
 				if path == "/board" {
 					badge := ui.ButtonBase(c.Key("rail-attention")).Absolute().Top(1).Right(2).Label(T("Needs your attention · {0}", railBadge))

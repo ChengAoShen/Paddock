@@ -57,7 +57,9 @@ type navDrag string
 type navCounts struct {
 	attention, inbox, sessions, machines int
 	// hubOff: the Hub does not answer; Devices shows a red dot.
-	hubOff bool
+	// poolOff: the Hub answers but its pool (the gateway) does not, so
+	// every request fails; Devices shows an orange dot.
+	hubOff, poolOff bool
 }
 
 func (a *App) navCountsOf(w *client.Workspace) navCounts {
@@ -74,6 +76,7 @@ func (a *App) navCountsOf(w *client.Workspace) navCounts {
 	}
 	n.machines = machineWarnings(w)
 	n.hubOff = !w.Hub.Online
+	n.poolOff = w.Hub.Online && !w.Hub.Gateway
 	return n
 }
 
@@ -89,6 +92,9 @@ func (n navCounts) badge(id string) int {
 		if n.hubOff {
 			return navAlert
 		}
+		if n.poolOff {
+			return navWarn
+		}
 		return n.machines
 	}
 	return 0
@@ -97,6 +103,10 @@ func (n navCounts) badge(id string) int {
 // navAlert is a rail badge that is a red dot, not a number: the Hub is
 // offline.
 const navAlert = -1
+
+// navWarn is a rail badge that is an orange dot: the Hub answers, its
+// pool does not.
+const navWarn = -2
 
 // navSide is the arrangement this device kind shows.
 func (a *App) navSide() NavSet {
@@ -195,7 +205,8 @@ func (a *App) navPlaces(c *ui.Context, k *Tokens, rail bool, head string, w *cli
 }
 
 // navTrail is what follows an entry's label: the counts, and on Devices
-// the Hub's red dot while it is offline (nothing while it answers).
+// the Hub's red dot while it is offline, an orange one while it answers
+// but its pool does not (nothing while both answer).
 func (a *App) navTrail(c *ui.Context, k *Tokens, id string, n navCounts) func() {
 	switch id {
 	case "sessions":
@@ -221,6 +232,8 @@ func (a *App) navTrail(c *ui.Context, k *Tokens, id string, n navCounts) func() 
 			switch {
 			case n.hubOff:
 				Dot(c, k.Red, 8).Margin(0, 5).Label(T("Hub offline")).Tooltip(T("Hub offline"))
+			case n.poolOff:
+				Dot(c, ToneDot(c, ToneWarn), 8).Margin(0, 5).Label(T("Hub online, pool not answering")).Tooltip(T("Hub online, pool not answering"))
 			case n.machines > 0:
 				Badge(c, n.machines, 18).Tooltip(T("{0} machines offline or failing", n.machines))
 			}

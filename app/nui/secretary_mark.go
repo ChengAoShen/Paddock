@@ -51,9 +51,16 @@ func (a *App) secretaryRow(c *ui.Context, k *Tokens, w *client.Workspace, cur, q
 	if q != "" && !strings.Contains(strings.ToLower(name), q) && !strings.Contains("secretary bot", q) {
 		return false
 	}
-	id := ""
-	if w.Secretary != nil {
-		id = w.Secretary.Session
+	// Only where it leads somewhere: the Bot's conversation, or, before it
+	// has one, Settings' Bot section (shown only for a Bot to set up and a
+	// full-access device; otherwise ?section=secretary would land on
+	// General and the row would seem to do nothing).
+	if w.Secretary == nil {
+		return false
+	}
+	id := w.Secretary.Session
+	if id == "" && !Can(w, "full") {
+		return false
 	}
 	on := id != "" && cur == id
 	row := ui.ButtonBase(c.Key("secretary")).Height(30).MinWidth(0).Padding(0, 8, 0, 2).Gap(6).Radius(RItem).Justify(ui.Start).Label(name)
