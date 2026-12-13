@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -113,5 +114,24 @@ func TestResumeRecreatesRemovedWorktree(t *testing.T) {
 	}
 	if b := worktree.CurrentBranch(w.Path); b != w.Branch {
 		t.Errorf("recreated on %q, want %q", b, w.Branch)
+	}
+}
+
+// Another node's session is not made again on this machine.
+func TestCheckSessionDirLeavesOtherNodes(t *testing.T) {
+	repo := gitRepo(t)
+	w, err := worktree.Create(worktree.CreateOptions{Repo: repo, Name: "far"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := worktree.Remove(repo, w.Path, true); err != nil {
+		t.Fatal(err)
+	}
+	meta := Meta{ID: "far", Node: "laptop", Dir: w.Path, Worktree: w.Path, Repo: repo, Branch: w.Branch, RepoBranch: "main"}
+	if err := CheckSessionDir(meta); err == nil {
+		t.Fatal("CheckSessionDir made another node's worktree here")
+	}
+	if _, err := os.Stat(w.Path); !os.IsNotExist(err) {
+		t.Errorf("a folder was made: %v", err)
 	}
 }
