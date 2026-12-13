@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/nui/kit/grid"
 )
 
 // Backend is everything the native views need from the outside world. The
@@ -73,6 +74,10 @@ type Settings struct {
 	// computer's columns and a phone's list. "" until arranged; the grid
 	// then starts from HomeWidgets.
 	HomeGrid string `json:"home_grid,omitempty"`
+	// Overview is the Overview's widget grid, a computer's and a phone's
+	// apart (SPEC §2). A nil side was never arranged; the older HomeGrid
+	// is converted into it once, when read (pages/home).
+	Overview *OverviewLayout `json:"overview,omitempty"`
 	// NavLayout is the sidebar's arrangement (NavLayout, JSON): the Work
 	// and Resources groups' order and the hidden pages; a computer's and a
 	// phone's apart. "" until arranged.
@@ -95,6 +100,13 @@ type Settings struct {
 	// Off, they fold to the message, "Worked for 4 min · 32 steps" and the
 	// answer (the session page's ⋯ "Fold finished turns", on by default).
 	TurnsOpen bool `json:"turns_open,omitempty"`
+}
+
+// OverviewLayout is the Overview's widgets, placed on a computer's six
+// columns (Desk) and a phone's two (Phone).
+type OverviewLayout struct {
+	Desk  []grid.Placement `json:"desk,omitempty"`
+	Phone []grid.Placement `json:"phone,omitempty"`
 }
 
 // NotifySettings choose which events notify.

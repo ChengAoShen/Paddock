@@ -164,6 +164,10 @@ func Avatar(c *ui.Context, icon, name string, size float32) ui.Element {
 // other look.
 func SecretaryAvatar(c *ui.Context, size float32) ui.Element { return nui.SecretaryMark(c, size) }
 
+// SecretaryColor is the Secretary Bot's tile color (#1d1d1f), for where a
+// color stands for it (a widget kind's).
+var SecretaryColor = ui.Hex("#1d1d1f")
+
 // ── States and choices ──────────────────────────────────────
 
 // Empty says there is nothing here and what to do: more builds what goes

@@ -41,6 +41,7 @@ func Modal(c *ui.Context, open *bool, title string, width float32, body, foot fu
 // listOverlays builds the dialogs of the lists over the frame.
 func (a *App) listOverlays(c *ui.Context) {
 	a.projectOverlay(c)
+	a.memoryOverlay(c)
 	d := &a.lists.dlg
 	if !d.open {
 		return

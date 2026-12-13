@@ -101,7 +101,7 @@ func view(c *ui.Context, p *nui.Page) {
 	nui.CardList(c, func() {
 		row("laptopcomputer.and.iphone", nui.T("Devices"), nil, "/devices")
 		row("photo.on.rectangle", nui.T("Deliverables"), func() { nui.Faint(c, itoa(len(w.Deliverables))) }, "/deliverables")
-		row("bolt", nui.T("Rules"), nil, "/rules")
+		row("bolt", nui.T("Rules"), nil, "/plan?tab=rules")
 		// The computer's sidebar keeps it in More; Settings no longer
 		// links it, so the phone reaches it here.
 		row("cpu", nui.T("Agent programs"), nil, "/agents")
