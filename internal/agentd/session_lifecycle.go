@@ -228,7 +228,8 @@ func CheckSessionDir(meta Meta) error {
 	info, err := os.Stat(meta.Dir)
 	if errors.Is(err, os.ErrNotExist) && meta.Worktree != "" {
 		_, rerr := os.Stat(meta.Worktree)
-		if errors.Is(rerr, os.ErrNotExist) {
+		if errors.Is(rerr, os.ErrNotExist) && meta.Node == "" {
+			// Only on this machine: another node's folders are not here.
 			_, rerr = worktree.Recreate(meta.Repo, meta.Worktree, meta.Branch, meta.ID, meta.RepoBranch)
 		}
 		if rerr == nil {
