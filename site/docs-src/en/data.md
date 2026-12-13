@@ -28,7 +28,7 @@ The desktop app's own settings (appearance, language, notifications, which Hub i
 
 ## In your projects {#projects}
 
-Each Agent of a team works in its own git worktree under `.paddock/worktrees/` in the repository, and files you attach are copied to `.paddock/attachments/` there. Paddock never deletes a worktree by itself: see [Teams](teams#sleep).
+Each Agent of a team works in its own git worktree under `.paddock/worktrees/` in the repository, and files you attach are copied to `.paddock/attachments/` there. Which worktrees Paddock removes by itself, and what it never removes: see [Worktrees](worktrees#rules).
 
 ## The agent programs' own folders {#programs}
 
@@ -41,5 +41,5 @@ Quit Paddock (<kbd>⌘Q</kbd>) and copy the data folder. It holds API keys and s
 ## Remove everything {#remove}
 
 1. On **Agent programs**, **Revert** each program you set up (or `paddock restore AGENT`).
-2. Clean up the Agents' worktrees you no longer need.
+2. Archive or delete the worktrees you no longer need, from a project's **Worktrees…** sheet (see [Worktrees](worktrees#project)).
 3. Quit Paddock and delete the data folder and the app.

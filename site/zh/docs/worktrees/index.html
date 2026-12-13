@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工作目录 · Paddock 文档</title>
+<meta name="description" content="每个改 git 仓库的对话都在自己的 工作目录（git worktree）和自己的分支上工作，Agent 之间不会互相踩到文件。目录在 &lt;仓库&gt;/.paddock/worktrees/&lt;对话&gt;。只读的 Agent（顾问、调研、普通聊天）没有工作目录。">
+<link rel="icon" href="../../../img/icon-dark.png">
+<link rel="alternate" hreflang="en" href="../../../docs/worktrees/">
+<link rel="stylesheet" href="../../../style.css">
+<link rel="stylesheet" href="../../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="zh">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../../zh/"><img src="../../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../../zh/">首页</a><a href="../" aria-current="page">文档</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="语言" title="语言"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>中</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="false" href="../../../docs/worktrees/" hreflang="en" lang="en">English</a><a role="menuitemradio" aria-checked="true" href="../../../zh/docs/worktrees/" hreflang="zh-CN" lang="zh-CN">简体中文<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock 的 X 账号" title="Paddock 的 X 账号"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../../zh/#download">下载</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="搜索文档" aria-label="搜索文档" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="文档">
+    <p>开始使用</p>
+    <a href="../">Paddock 是什么</a>
+    <a href="../install/">安装</a>
+    <a href="../first-steps/">五分钟上手</a>
+    <a href="../concepts/">一页看懂概念</a>
+    <p>日常使用</p>
+    <a href="../overview/">总览和秘书 Bot</a>
+    <a href="../conversations/">对话</a>
+    <a href="../teams/">团队</a>
+    <a href="../board/">看板和关系图</a>
+    <a href="../rules/">计划和规则</a>
+    <a href="../deliverables/">交付物</a>
+    <a href="../worktrees/" aria-current="page">工作目录</a>
+    <a href="../subscriptions/">额度和额度池</a>
+    <a href="../routing/">路由与分组</a>
+    <a href="../agents/">Agent 程序</a>
+    <a href="../extensions/">扩展</a>
+    <p>机器和手机</p>
+    <a href="../hub/">Hub 和机器</a>
+    <a href="../phone/">手机</a>
+    <a href="../proxy/">网络代理</a>
+    <p>参考</p>
+    <a href="../shortcuts/">快捷键</a>
+    <a href="../cli/">命令行</a>
+    <a href="../data/">数据存在哪</a>
+    <a href="../privacy/">隐私与安全</a>
+    <a href="../troubleshooting/">排查问题</a>
+    <a href="../faq/">常见问题</a>
+    <a href="../changelog/">更新日志</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>目录</button>
+<article class="prose">
+<p class="dgroup">日常使用</p>
+<h1>工作目录</h1>
+<p>每个改 git 仓库的对话都在自己的 <strong>工作目录</strong>（git worktree）和自己的分支上工作，Agent 之间不会互相踩到文件。目录在 <code>&lt;仓库&gt;/.paddock/worktrees/&lt;对话&gt;</code>。只读的 Agent（顾问、调研、普通聊天）没有工作目录。</p>
+<h2 id="branches">分支名<a class="hash" href="#branches" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>分支按任务命名：<code>paddock/&lt;单词&gt;-&lt;短 id&gt;</code>。单词取自对话标题里的英文单词（队友的标题是“名字: 任务”），没有就取第一条消息的，最多 40 个字符；短 id 是对话 id 的前 6 个字符。标题里一个英文单词都没有（比如中文标题）时，分支是 <code>paddock/&lt;短 id&gt;</code>。0.0.20 之前建的分支保持原名。</p>
+<p>多版本团队里，每个版本的分支按版本名命名。</p>
+<h2 id="create">新建工作目录时<a class="hash" href="#create" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul>
+<li><strong><code>.worktreeinclude</code></strong>：仓库根目录下的一个文件，写法同 gitignore。它列出的、被 git 忽略的文件（比如 <code>.env</code>）会从主目录复制到每个新工作目录里。被 git 跟踪的文件本来就随分支过来。</li>
+<li><strong>初始化命令</strong>：项目可以有一条命令（比如 <code>npm install</code>），在这个项目每个新工作目录里、复制完上面的文件后，在后台运行一次，最长 10 分钟。输出进 Hub 的日志；失败只记日志。在项目的 <strong>工作目录…</strong> 面板里设置。</li>
+</ul>
+<h2 id="actions">归档、删除、钉住<a class="hash" href="#actions" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>在对话的 <strong>⋯ › 更多</strong> 里，也在项目的工作目录面板里：</p>
+<div class="table"><table>
+<thead><tr><th>操作</th><th>目录</th><th>分支</th><th>对话</th></tr></thead>
+<tbody>
+<tr><td>归档工作目录</td><td>删除</td><td>保留</td><td>保留</td></tr>
+<tr><td>删除工作目录</td><td>删除</td><td>删除</td><td>保留</td></tr>
+<tr><td>钉住</td><td>保留</td><td>保留</td><td>保留；自动清理不会动它</td></tr>
+</tbody></table></div>
+<p>打开或继续一个工作目录已归档的对话时，会从它的分支重新建出目录。Agent 正在干活、或者它的终端还开着时，两者都不做；空闲的 Agent 会先停下。会丢东西时（未提交的文件、只有它有的被 git 忽略的文件、不在别的分支上的提交），Paddock 先写明会丢什么，再问你。</p>
+<h2 id="rules">自动清理规则<a class="hash" href="#rules" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><strong>设置 › Agent 与团队 › 工作目录</strong>。<strong>自动清理工作目录</strong> 是总开关（默认开），每条规则有自己的开关：</p>
+<div class="table"><table>
+<thead><tr><th>规则</th><th>默认</th><th>什么时候清理</th></tr></thead>
+<tbody>
+<tr><td>队友汇报完成，且分支已干净合并</td><td><strong>开</strong></td><td>队友报告完成，它的分支已合并进主控的分支</td></tr>
+<tr><td>提交已全部合并</td><td>关</td><td>它的每个提交都已在某个基础分支上</td></tr>
+<tr><td>1 天没有改动</td><td>关</td><td>它的分支没有自己的提交、也没改任何文件，满 24 小时</td></tr>
+<tr><td>30 天没有活动</td><td>关</td><td>30 天里什么都没发生</td></tr>
+</tbody></table></div>
+<p>最后一次活动后 1 小时内，任何规则都不会动它。被规则清理的工作目录连同它的分支一起删；主控的工作目录要等团队里其他的都删完。规则每 5 分钟运行一次。</p>
+<p>下面这些情况，工作目录 <strong>绝不</strong> 会被删：它的 Agent 在运行、它的终端开着、有未提交的文件或不在任何基础分支上的提交、有只有它有的被 git 忽略的文件（比如 <code>.env</code>；<code>.worktreeinclude</code> 复制来的和构建产物不算）、别的对话在里面工作、里面有交付物在 Paddock 保存之后又改过、被钉住或被锁定、git 说不清它的状态。</p>
+<figure><img src="../../../img/docs/worktrees-zh.jpg" alt="设置 › Agent 与团队：工作目录的规则、预览和执行记录" width="1800" height="1125" loading="lazy"><figcaption>设置 › Agent 与团队：工作目录的规则、预览和执行记录</figcaption></figure>
+<ul>
+<li><strong>预览</strong>：现在规则会删哪些（按哪条规则）、留下哪些（为什么）。</li>
+<li><strong>执行记录</strong>：最近几次运行，删了几个、留了几个、是哪些。</li>
+<li><strong>立即清理</strong>（在 <strong>设置 › 存储与诊断</strong> 里）马上运行这些规则。</li>
+</ul>
+<h2 id="project">一个项目的工作目录<a class="hash" href="#project" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>侧栏项目的菜单（它的 <strong>⋯</strong>，或右键）› <strong>工作目录…</strong> 打开一个面板：</p>
+<figure><img src="../../../img/docs/projectwt-zh.jpg" alt="一个项目的工作目录：初始化命令，下面是每个工作目录的状态和分支" width="1800" height="1125" loading="lazy"><figcaption>一个项目的工作目录：初始化命令，下面是每个工作目录的状态和分支</figcaption></figure>
+<ul>
+<li>上面是 <strong>初始化命令</strong> 和 <strong>保存</strong>，以及它上次运行的结果：成功还是失败、用了多久、多久以前、输出的最后几行。</li>
+<li>下面是 <strong>全部工作目录</strong>：每个对话的（包括已归档的）和 Claude Code 自己的。每一行有名字、状态（运行中、休眠中、已归档、空闲）、分支、比基础分支领先和落后多少、未提交的文件数和最后改动时间。按钮：打开对话、归档、删除、钉住。</li>
+</ul>
+<h2 id="claude-code">Claude Code 自己的工作目录<a class="hash" href="#claude-code" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Claude Code 会在 <code>&lt;仓库&gt;/.claude/worktrees/</code> 里为它自己的子 Agent 建工作目录，分支名是 <code>worktree-*</code>。Paddock 工作的仓库里，这些也会列出来（按钮是在 Finder 中显示），也可以钉住。只有默认关闭的那几条规则会作用于它们，而且 git 锁着它、或有进程在里面工作时，绝不动它。</p>
+<h2 id="versions">多版本<a class="hash" href="#versions" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>多版本团队把同一件事交给几个 Agent，每个在自己的工作目录里，都从同一个快照开始。<strong>比较版本…</strong> 把它们并排列出；<strong>保留这个</strong> 把这个版本合并到主控的分支，并归档其他版本的目录。它们的分支和对话都保留。见<a href="../teams/#versions">团队</a>。</p>
+</article>
+<nav class="dpn"><a class="prev" href="../deliverables/"><small>上一页</small><b>交付物</b></a><a class="next" href="../subscriptions/"><small>下一页</small><b>额度和额度池</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/worktrees.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
+</main>
+
+<aside class="dtoc"><p>本页内容</p><a href="#branches">分支名</a><a href="#create">新建工作目录时</a><a href="#actions">归档、删除、钉住</a><a href="#rules">自动清理规则</a><a href="#project">一个项目的工作目录</a><a href="#claude-code">Claude Code 自己的工作目录</a><a href="#versions">多版本</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../changelog/">更新日志</a><a href="../../../docs/worktrees/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock 不隶属于任何 Agent 或模型厂商。</span>
+</div></footer>
+
+<script src="../../../site.js"></script>
+<script src="../../../docs.js"></script>
+</body>
+</html>

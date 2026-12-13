@@ -4,7 +4,7 @@ Paddock 把编程 Agent 组成团队来用。Claude Code、Codex、Kimi Code、O
 
 Paddock 不取代这些程序。程序自己能做的（它自己的目标、审查命令、子 Agent、网页搜索），Paddock 只转达和显示。Paddock 只做跨程序的事：团队、额度池和路由、从一个程序交接到另一个程序，以及你的机器和手机。
 
-![团队看板：一个团队的 Agent 关系图，右边是审批](/img/board-hd.jpg)
+![总览：需要你、进行中、额度和计划等小组件](/img/docs/overview-zh.jpg)
 
 ## 从这里开始 {#start}
 
@@ -14,8 +14,10 @@ Paddock 不取代这些程序。程序自己能做的（它自己的目标、审
 
 ## 按需查找 {#map}
 
-- **日常使用**：[对话](conversations)、[团队](teams)、[看板和关系图](board)、自动开始工作的[规则](rules)、[交付物](deliverables)、[订阅](subscriptions)、[路由](routing)、[Agent 程序](agents)和[扩展](extensions)。
+侧栏分两组。**工作**：总览、团队看板、对话、计划、交付物。**资源**：额度、路由、Agent 程序、设备、扩展。下面是项目树，最上面固定着秘书 Bot；最底下是设置。
+
+- **日常使用**：[总览](overview)和秘书 Bot、[对话](conversations)、[团队](teams)、[看板和关系图](board)、[计划和规则](rules)、[交付物](deliverables)、[工作目录](worktrees)、[额度](subscriptions)、[路由](routing)、[Agent 程序](agents)和[扩展](extensions)。
 - **机器和手机**：[Hub 和机器](hub)、[手机](phone)、[网络代理](proxy)。
 - **参考**：[快捷键](shortcuts)、[命令行](cli)、[数据存在哪](data)、[隐私与安全](privacy)、[排查问题](troubleshooting)和[常见问题](faq)。
 
-> 这些页面对应 Paddock 0.0.8。Paddock 免费开源（MIT）。有问题请到 [GitHub Issues](https://github.com/ChengAoShen/Paddock/issues)。
+> 这些页面对应 Paddock 0.0.20。Paddock 免费开源（MIT）。有问题请到 [GitHub Issues](https://github.com/ChengAoShen/Paddock/issues)。

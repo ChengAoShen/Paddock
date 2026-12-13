@@ -32,12 +32,14 @@
     <a href="../first-steps/" aria-current="page">First five minutes</a>
     <a href="../concepts/">Concepts in one page</a>
     <p>Using Paddock</p>
+    <a href="../overview/">Overview and the Secretary Bot</a>
     <a href="../conversations/">Conversations</a>
     <a href="../teams/">Teams</a>
     <a href="../board/">Board and Graph</a>
-    <a href="../rules/">Rules</a>
+    <a href="../rules/">Plan and rules</a>
     <a href="../deliverables/">Deliverables</a>
-    <a href="../subscriptions/">Subscriptions and the pool</a>
+    <a href="../worktrees/">Worktrees</a>
+    <a href="../subscriptions/">Quotas and the pool</a>
     <a href="../routing/">Routing and groups</a>
     <a href="../agents/">Agent programs</a>
     <a href="../extensions/">Extensions</a>
@@ -69,36 +71,36 @@
 <li>Paddock offers to pair your phone. Click <strong>Skip</strong> if you want to do it later.</li>
 <li>Paddock then lists the conversations your agent programs already had on this machine (Claude Code&#39;s, Codex&#39;s…). Import them, or close the dialog.</li>
 </ol>
+<p>You land on the <a href="../overview/">Overview</a>.</p>
 <div class="note"><p>Just looking? <strong>Look around a sample workspace first</strong> opens a sample team where nothing runs. The <a href="../../#manage">live demo</a> on the home page is the same.</p></div>
 <h2 id="pool">2. Give it something to run on<a class="hash" href="#pool" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Open <strong>Subscriptions</strong> in the sidebar.</p>
+<p>Open <strong>Quotas</strong> in the sidebar.</p>
 <ul>
 <li>Under <strong>Found on this machine</strong> you see the sign-ins of the agent programs on this computer (your Claude Code login, your Codex login…). Turn on <strong>Add to the pool</strong> for the ones Paddock may use.</li>
 <li>Or click <strong>Add subscription</strong>: sign in to an account through Paddock, or paste an API key or a coding plan&#39;s key.</li>
 </ul>
-<p>You can also skip the pool: an Agent set to use its own sign-in talks to its vendor directly. More in <a href="../subscriptions/">Subscriptions and the pool</a>.</p>
+<p>You can also skip the pool: an Agent set to use its own sign-in talks to its vendor directly. More in <a href="../subscriptions/">Quotas and the pool</a>.</p>
 <h2 id="start">3. Start one Agent<a class="hash" href="#start" aria-hidden="true" tabindex="-1">#</a></h2>
 <ol>
-<li>Press <kbd>⌘N</kbd> (<kbd>Ctrl</kbd>+<kbd>N</kbd> on Windows and Linux), or the <strong>＋</strong> beside a project in the sidebar.</li>
-<li>Pick the <strong>Project</strong>: a folder on the machine the agents run on. A git repository is best: each Agent then works in its own copy (a worktree).</li>
-<li>Keep <strong>Single agent</strong>, write what it should do, and pick the program and model.</li>
-<li><strong>Permission</strong>, in the Agent&#39;s row: <strong>Ask before changes</strong> is the default unless the program has its own default. <strong>Auto-allow edits</strong> lets edits go ahead and asks for commands; <strong>Bypass</strong> runs on its own. See <a href="../teams/#permissions">Teams</a>.</li>
-<li>Click <strong>Start</strong> (or <kbd>⌘</kbd><kbd>⏎</kbd>). The conversation opens.</li>
+<li>Press <kbd>⌘N</kbd> (<kbd>Ctrl</kbd>+<kbd>N</kbd> on Windows and Linux), or the <strong>＋</strong> beside <strong>Projects</strong> in the sidebar. The <strong>＋ New</strong> menu opens.</li>
+<li>Choose <strong>New conversation</strong>. (No project yet? Under <strong>New project</strong>, <strong>Open a folder…</strong> adds one: a folder on the machine the agents run on. A git repository is best: each Agent then works in its own <a href="../worktrees/">worktree</a>.)</li>
+<li>Pick the <strong>Project</strong> and the <strong>Agent program</strong>, and write what it should do.</li>
+<li>Click <strong>Start</strong>. The conversation opens, with the program&#39;s default model and mode from <strong>Agent programs</strong>. Change either under the composer: <strong>Ask before changes</strong> asks before each edit and command, <strong>Bypass</strong> runs on its own. See <a href="../conversations/#composer">Conversations</a>.</li>
 </ol>
-<figure><img src="../../img/docs/conversation-en.jpg" alt="A conversation: the agent&#39;s steps, a change waiting for approval, the composer with program, model and mode" width="1800" height="1125" loading="lazy"><figcaption>A conversation: the agent&#39;s steps, a change waiting for approval, the composer with program, model and mode</figcaption></figure>
+<figure><img src="../../img/docs/newtask-en.jpg" alt="The ＋ New menu: a new conversation, a blank Agent, a new project" width="1800" height="1125" loading="lazy"><figcaption>The ＋ New menu: a new conversation, a blank Agent, a new project</figcaption></figure>
 <h2 id="approve">4. Approve a change<a class="hash" href="#approve" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>When the Agent wants to run a command or edit a file it may not touch by itself, a card appears in the conversation with what it wants to do (a command, or the diff of an edit).</p>
 <ul>
 <li><strong>Allow once</strong> lets this one through. The arrow beside it has <strong>Always allow</strong> for the same kind of request.</li>
 <li><strong>Deny</strong> refuses it; the Agent is told and goes on.</li>
 </ul>
-<p>The same requests wait in the approvals column of the Team board, and on your phone.</p>
+<p>The same requests wait in <strong>Needs you</strong> on the Overview, in the approvals column of the Team board, and on your phone.</p>
 <h2 id="board">5. See it on the board<a class="hash" href="#board" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Open <strong>Team board</strong>. The <strong>Graph</strong> shows your team: the Agent, what it is doing, and a badge when it waits for you. Double-click it to go back to its conversation. More in <a href="../board/">Board and Graph</a>.</p>
 <h2 id="next">Next<a class="hash" href="#next" aria-hidden="true" tabindex="-1">#</a></h2>
 <ul>
-<li>Add a second Agent under the first, or start a lead with workers: <a href="../teams/">Teams</a>.</li>
-<li>Let work start by itself: <a href="../rules/">Rules</a>.</li>
+<li>Add a second Agent under the first, or build a team on the Graph: <a href="../teams/">Teams</a>.</li>
+<li>Let work start by itself: <a href="../rules/">Plan and rules</a>.</li>
 <li>Approve from your phone: <a href="../phone/">Phone</a>.</li>
 </ul>
 </article>

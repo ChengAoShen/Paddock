@@ -32,12 +32,14 @@
     <a href="../first-steps/">First five minutes</a>
     <a href="../concepts/">Concepts in one page</a>
     <p>Using Paddock</p>
+    <a href="../overview/">Overview and the Secretary Bot</a>
     <a href="../conversations/">Conversations</a>
     <a href="../teams/">Teams</a>
     <a href="../board/">Board and Graph</a>
-    <a href="../rules/">Rules</a>
+    <a href="../rules/">Plan and rules</a>
     <a href="../deliverables/">Deliverables</a>
-    <a href="../subscriptions/">Subscriptions and the pool</a>
+    <a href="../worktrees/">Worktrees</a>
+    <a href="../subscriptions/">Quotas and the pool</a>
     <a href="../routing/" aria-current="page">Routing and groups</a>
     <a href="../agents/">Agent programs</a>
     <a href="../extensions/">Extensions</a>
@@ -61,10 +63,13 @@
 <article class="prose">
 <p class="dgroup">Using Paddock</p>
 <h1>Routing and groups</h1>
-<p>Every model request of an Agent that uses the pool goes through the gateway on the Hub. The gateway picks a model and an account for it, sends it, and records where it went and why. <strong>Routing &amp; groups</strong> shows those decisions and lets you shape them.</p>
-<figure><img src="../../img/docs/routing-en.jpg" alt="Routing &amp; groups: where requests go, the groups, the last decisions" width="1800" height="1125" loading="lazy"><figcaption>Routing &amp; groups: where requests go, the groups, the last decisions</figcaption></figure>
+<p>Every model request of an Agent that uses the pool goes through the gateway on the Hub. The gateway picks a model and an account for it, sends it, and records where it went and why. <strong>Routing</strong> in the sidebar shows those decisions and lets you shape them. The accounts themselves are on <a href="../subscriptions/">Quotas</a>.</p>
+<figure><img src="../../img/docs/routing-en.jpg" alt="Routing: where requests go, the groups, the recent requests" width="1800" height="1125" loading="lazy"><figcaption>Routing: where requests go, the groups, the recent requests</figcaption></figure>
+<h2 id="flow">Where requests go<a class="hash" href="#flow" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>A flow in four columns, left to right: <strong>who asked</strong> (an Agent, the Secretary Bot, another conversation, something outside Paddock) → <strong>the model or group it asked for</strong> → <strong>the model that answered</strong> → <strong>the account</strong>. Each link is as thick as its share of the requests, in the vendor&#39;s colour; a request an account refused and passed on is a dashed link. Each account shows its 5-hour and weekly bars; a resting one is greyed, with when it is back.</p>
+<p>Pick <strong>5 min</strong>, <strong>1 hour</strong> or <strong>Today</strong> above it. Hover a box or a link for its numbers; click a conversation to open it, or an account for the same details as on Quotas.</p>
 <h2 id="groups">Groups<a class="hash" href="#groups" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>A group is one name for several models, written <code>group/&lt;name&gt;</code>. Give an Agent a group instead of a model and the right one is picked for each request.</p>
+<p>A group is one name for several models, written <code>group/&lt;name&gt;</code>. Give an Agent a group instead of a model and the right one is picked for each request. Hover a group in the list and the flow lights up the path it takes.</p>
 <p>Four groups are there without any setup, made from what your pool can serve now:</p>
 <div class="table"><table>
 <thead><tr><th>Group</th><th>What it holds</th></tr></thead>
@@ -74,24 +79,32 @@
 <tr><td><code>group/balanced</code></td><td>The models between the strongest tier and the light one, then the strongest, then the light</td></tr>
 <tr><td><code>group/auto</code></td><td>By difficulty: light requests to fast, standard to balanced, heavy to best</td></tr>
 </tbody></table></div>
-<p>Models that cannot chat (embeddings, speech, images) are left out, and each group holds at most 8 models.</p>
+<p>Models that cannot chat (embeddings, speech, images) are left out, and each group holds at most 8 models. <strong>Customise a copy</strong> of an automatic group pins a model to go first (the ranking stays behind it), or for <code>group/auto</code> pins each tier to a model; <strong>Reset to automatic</strong> undoes it.</p>
+<h2 id="drawer">A group&#39;s drawer<a class="hash" href="#drawer" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Click a group, or <strong>New group</strong>, and its drawer opens at the right:</p>
+<ol>
+<li><strong>Name</strong>.</li>
+<li><strong>Candidates</strong>: a model and, if you like, one account of it. Drag them into order. A group can instead send each request to the model set for how hard it is (<strong>By difficulty</strong>).</li>
+<li><strong>How to pick</strong>: <strong>Strict order</strong>, <strong>Smart quota savings</strong> (the quota that renews soonest first, so none expires unused), <strong>Round robin</strong>, <strong>Steady quota usage</strong> or <strong>Cheapest</strong> (subscriptions first, then the lowest list price).</li>
+<li><strong>When to move on to the next</strong>: when an account has less than X % left, or after N errors in a row. An account past either goes behind the others until it recovers.</li>
+<li><strong>Default for</strong>: <strong>Team leads</strong>, <strong>Teammates</strong>, or <strong>Titles and summaries</strong>. When one of them asks for <code>group/auto</code>, it gets this group instead.</li>
+<li><strong>Try it now</strong>: who it would pick now, candidate by candidate, picked or skipped and why.</li>
+<li><strong>Save</strong>, <strong>Cancel</strong>, <strong>Delete group</strong>.</li>
+</ol>
+<p>When every candidate is paused, a request is refused and the page says which ones and why; resume one on Quotas.</p>
 <h2 id="difficulty">How auto judges difficulty<a class="hash" href="#difficulty" aria-hidden="true" tabindex="-1">#</a></h2>
 <p><code>group/auto</code> scores the request itself and asks no model. It reads what you typed last, not what the agent program added. A request for a background model, or the program&#39;s own chores (a title, a summary, compaction), is light. Otherwise long context, long prompts, long code blocks, images and words like refactor, architecture, debug or root cause push it up; very short prompts and words like rename, typo or translate push it down. A high reasoning effort alone does not make a request heavy.</p>
-<h2 id="custom">Your own groups<a class="hash" href="#custom" aria-hidden="true" tabindex="-1">#</a></h2>
-<ul>
-<li><strong>Customise</strong> an automatic group: pin a model to go first (the ranking stays behind it), or for <code>group/auto</code> pin each tier to a model. <strong>Reset to automatic</strong> undoes it.</li>
-<li><strong>New group</strong>: members in order (a <code>vendor/model</code> or another group) and how they take turns, or one model per tier (&#34;By difficulty&#34;). A fallback is used only when every member is used up, resting or failing.</li>
-</ul>
 <p>When a tier has no model that can serve now, the request goes to the group&#39;s other tiers, then to the automatic groups, and the routing log says so.</p>
-<h2 id="log">The log<a class="hash" href="#log" aria-hidden="true" tabindex="-1">#</a></h2>
-<p><strong>Last decisions</strong> lists recent requests: the conversation, the model, the account, the result and the reason (&#34;same account as last time, its prompt cache is there&#34;, &#34;the others were resting or used up&#34;…). Click one to open its conversation. The log keeps 7 days and never holds what was said or any key.</p>
+<h2 id="log">Recent requests<a class="hash" href="#log" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><strong>Recent requests</strong> is a table: time, from, group, model, account, tokens. Click a row and <strong>Why it went here</strong> floats by it: who asked for what, what was picked, the gateway&#39;s own reason (&#34;same account as last time, its prompt cache is there&#34;, &#34;the others were resting or used up&#34;…), and a way to open the group. The log keeps 7 days and never holds what was said or any key.</p>
 <p><strong>Export routing…</strong> copies your groups and settings (no accounts or keys) to move them to another Hub; <strong>Import routing…</strong> brings them in, with a preview and <strong>Undo import</strong>.</p>
+<p>On the phone, where requests go is a list grouped by account, with the groups under it.</p>
 </article>
-<nav class="dpn"><a class="prev" href="../subscriptions/"><small>Previous</small><b>Subscriptions and the pool</b></a><a class="next" href="../agents/"><small>Next</small><b>Agent programs</b></a></nav>
+<nav class="dpn"><a class="prev" href="../subscriptions/"><small>Previous</small><b>Quotas and the pool</b></a><a class="next" href="../agents/"><small>Next</small><b>Agent programs</b></a></nav>
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/routing.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
 </main>
 
-<aside class="dtoc"><p>On this page</p><a href="#groups">Groups</a><a href="#difficulty">How auto judges difficulty</a><a href="#custom">Your own groups</a><a href="#log">The log</a></aside>
+<aside class="dtoc"><p>On this page</p><a href="#flow">Where requests go</a><a href="#groups">Groups</a><a href="#drawer">A group&#39;s drawer</a><a href="#difficulty">How auto judges difficulty</a><a href="#log">Recent requests</a></aside>
 </div>
 
 <footer><div class="wrap">

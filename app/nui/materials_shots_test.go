@@ -35,6 +35,7 @@ func TestMaterialShots(t *testing.T) {
 		scale             float32
 		window            bool // the macOS window buttons, as the website's demo draws them
 		phone             bool
+		open              func(a *nui.App, w *client.Workspace) // a sheet or menu over the page
 	}
 	var shots []matShot
 	// the website: all dark
@@ -44,11 +45,24 @@ func TestMaterialShots(t *testing.T) {
 	} {
 		shots = append(shots, matShot{name: s.name, path: s.path, theme: "dark", w: 1440, h: 900, scale: 2, window: true})
 	}
-	for _, s := range []struct{ name, path string }{
-		{"docs-conversation", "/session/a-backend"}, {"docs-devices", "/devices"},
-		{"docs-routing", "/routing"}, {"docs-rules", "/plan"}, {"docs-subscriptions", "/quotas"}, {"docs-extensions", "/library"},
+	for _, s := range []struct {
+		name, path string
+		open       func(a *nui.App, w *client.Workspace)
+	}{
+		{"docs-conversation", "/session/a-backend", nil}, {"docs-devices", "/devices", nil},
+		{"docs-routing", "/routing", nil}, {"docs-plan", "/plan", nil}, {"docs-rules", "/plan?tab=rules", nil},
+		{"docs-subscriptions", "/quotas", nil}, {"docs-extensions", "/library", nil},
+		{"docs-overview", "/home", nil}, {"docs-worktrees", "/settings?section=agents", nil},
+		// the "＋ New" menu, as the sidebar's ＋ opens it
+		{"docs-newtask", "/board?view=graph", func(a *nui.App, _ *client.Workspace) { a.OpenNew(nui.NewAt{}) }},
+		// a project's worktrees sheet (the project menu › Worktrees…)
+		{"docs-projectwt", "/board?view=graph", func(a *nui.App, w *client.Workspace) {
+			if w != nil && len(w.Projects) > 0 {
+				a.OpenProjectWorktrees(w.Projects[0])
+			}
+		}},
 	} {
-		shots = append(shots, matShot{name: s.name, path: s.path, theme: "dark", w: 1440, h: 900, scale: 2})
+		shots = append(shots, matShot{name: s.name, path: s.path, theme: "dark", w: 1440, h: 900, scale: 2, open: s.open})
 	}
 	shots = append(shots,
 		matShot{name: "phone-board", path: "/board", theme: "dark", w: 402, h: 874, scale: 3, phone: true},
@@ -102,6 +116,12 @@ func TestMaterialShots(t *testing.T) {
 				if err := tt.Click(nui.T("Fit")); err != nil {
 					t.Logf("fit: %v", err)
 				}
+				for range 6 {
+					tt.Frame()
+				}
+			}
+			if s.open != nil {
+				s.open(a, a.Workspace())
 				for range 6 {
 					tt.Frame()
 				}

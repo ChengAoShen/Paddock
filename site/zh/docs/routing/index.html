@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>路由与分组 · Paddock 文档</title>
-<meta name="description" content="走额度池的 Agent，每个模型请求都经过 Hub 上的网关。网关为请求挑模型和账号，发出去，并记下去了哪里、为什么。路由与分组 页显示这些决定，也让你调整它们。">
+<meta name="description" content="用额度池的 Agent，每个模型请求都经过 Hub 上的网关。网关为它挑一个模型和一个账号，发出去，并记下它去了哪里、为什么。侧栏的 路由 页显示这些决定，也让你调整它们。账号本身在额度页。">
 <link rel="icon" href="../../../img/icon-dark.png">
 <link rel="alternate" hreflang="en" href="../../../docs/routing/">
 <link rel="stylesheet" href="../../../style.css">
@@ -32,12 +32,14 @@
     <a href="../first-steps/">五分钟上手</a>
     <a href="../concepts/">一页看懂概念</a>
     <p>日常使用</p>
+    <a href="../overview/">总览和秘书 Bot</a>
     <a href="../conversations/">对话</a>
     <a href="../teams/">团队</a>
     <a href="../board/">看板和关系图</a>
-    <a href="../rules/">规则</a>
+    <a href="../rules/">计划和规则</a>
     <a href="../deliverables/">交付物</a>
-    <a href="../subscriptions/">订阅和额度池</a>
+    <a href="../worktrees/">工作目录</a>
+    <a href="../subscriptions/">额度和额度池</a>
     <a href="../routing/" aria-current="page">路由与分组</a>
     <a href="../agents/">Agent 程序</a>
     <a href="../extensions/">扩展</a>
@@ -61,37 +63,48 @@
 <article class="prose">
 <p class="dgroup">日常使用</p>
 <h1>路由与分组</h1>
-<p>走额度池的 Agent，每个模型请求都经过 Hub 上的网关。网关为请求挑模型和账号，发出去，并记下去了哪里、为什么。<strong>路由与分组</strong> 页显示这些决定，也让你调整它们。</p>
-<figure><img src="../../../img/docs/routing-zh.jpg" alt="路由与分组：请求去向、分组、最近的决定" width="1800" height="1125" loading="lazy"><figcaption>路由与分组：请求去向、分组、最近的决定</figcaption></figure>
+<p>用额度池的 Agent，每个模型请求都经过 Hub 上的网关。网关为它挑一个模型和一个账号，发出去，并记下它去了哪里、为什么。侧栏的 <strong>路由</strong> 页显示这些决定，也让你调整它们。账号本身在<a href="../subscriptions/">额度</a>页。</p>
+<figure><img src="../../../img/docs/routing-zh.jpg" alt="路由：请求去向、分组、最近的请求" width="1800" height="1125" loading="lazy"><figcaption>路由：请求去向、分组、最近的请求</figcaption></figure>
+<h2 id="flow">请求去向<a class="hash" href="#flow" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>一张四列的流向图，从左到右：<strong>谁在请求</strong>（某个 Agent、秘书 Bot、别的对话、Paddock 之外的程序）→ <strong>它请求的模型或分组</strong> → <strong>实际回答的模型</strong> → <strong>账号</strong>。每条线的粗细是它占的请求比例，颜色是服务它的厂商；被某个账号拒绝、转给下一个的请求画成虚线。每个账号带 5 小时和本周两条额度条；冷却中的是灰的，写着何时恢复。</p>
+<p>上方可以选 <strong>5 分钟</strong>、<strong>1 小时</strong> 或 <strong>今天</strong>。鼠标停在方块或线上看它的数字；点对话打开它，点账号看和额度页一样的详情。</p>
 <h2 id="groups">分组<a class="hash" href="#groups" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>分组是几个模型的统称，写作 <code>group/&lt;名字&gt;</code>。给 Agent 一个分组而不是一个模型，每个请求会自动挑合适的那个。</p>
-<p>有四个分组不用设置就有，按你的额度池现在能用的模型算出来：</p>
+<p>分组是几个模型共用的一个名字，写作 <code>group/&lt;名字&gt;</code>。给 Agent 一个分组而不是某个模型，每个请求都会挑合适的那一个。鼠标移到列表里的一个分组上，流向图会高亮它走的路径。</p>
+<p>不用任何设置就有四个分组，由你的额度池眼下能服务的模型组成：</p>
 <div class="table"><table>
-<thead><tr><th>分组</th><th>包含</th></tr></thead>
+<thead><tr><th>分组</th><th>里面有什么</th></tr></thead>
 <tbody>
-<tr><td><code>group/best</code></td><td>全部模型，最强的在前；失败时沿排名往下换</td></tr>
+<tr><td><code>group/best</code></td><td>所有模型，最强的在前；失败时按排名往下走</td></tr>
 <tr><td><code>group/fast</code></td><td>轻量模型（haiku、mini、flash……），其中最强的在前</td></tr>
-<tr><td><code>group/balanced</code></td><td>最强一档和轻量一档之间的模型，然后是最强一档，最后是轻量的</td></tr>
-<tr><td><code>group/auto</code></td><td>按难度：轻量的去 fast，标准的去 balanced，重度的去 best</td></tr>
+<tr><td><code>group/balanced</code></td><td>介于最强一档和轻量一档之间的模型，然后是最强的，最后是轻量的</td></tr>
+<tr><td><code>group/auto</code></td><td>按难度：轻量请求给 fast，普通的给 balanced，重度的给 best</td></tr>
 </tbody></table></div>
-<p>不能聊天的模型（向量、语音、图片）不放进来，每个分组最多 8 个模型。</p>
+<p>不能对话的模型（嵌入、语音、图片）不算在内，每个分组最多 8 个模型。<strong>复制一份来自定义</strong> 可以让某个模型排第一（排名仍跟在后面），或者给 <code>group/auto</code> 的每一档指定模型；<strong>恢复自动</strong> 撤销。</p>
+<h2 id="drawer">分组的抽屉<a class="hash" href="#drawer" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>点一个分组，或者 <strong>新建分组</strong>，右侧打开它的抽屉：</p>
+<ol>
+<li><strong>名字</strong>。</li>
+<li><strong>候选</strong>：一个模型，也可以指定它的一个账号。拖动排序。也可以按请求的难度交给各档设好的模型（<strong>按难度</strong>）。</li>
+<li><strong>怎么挑</strong>：<strong>严格顺序</strong>、<strong>智能省额度</strong>（先用最快续上的额度，不让额度白白过期）、<strong>轮询</strong>、<strong>均匀续航</strong> 或 <strong>最便宜</strong>（先用订阅，再按标价从低到高）。</li>
+<li><strong>什么时候换下一个</strong>：账号剩余低于 X%，或者连续出错 N 次。满足任一条的账号排到其他候选后面，恢复后再回来。</li>
+<li><strong>默认给谁用</strong>：<strong>主控</strong>、<strong>队友</strong>，或者 <strong>标题、摘要</strong>。它们请求 <code>group/auto</code> 时改用这个分组。</li>
+<li><strong>现在试一次</strong>：现在会挑谁，逐个候选列出选中或跳过，以及原因。</li>
+<li><strong>保存</strong>、<strong>取消</strong>、<strong>删除分组</strong>。</li>
+</ol>
+<p>候选全部暂停时，请求会被拒绝，页面写明是哪几个、为什么；到额度页恢复其中一个。</p>
 <h2 id="difficulty">auto 怎么判断难度<a class="hash" href="#difficulty" aria-hidden="true" tabindex="-1">#</a></h2>
 <p><code>group/auto</code> 只看请求本身打分，不问任何模型。它读的是你最近一次打的字，不是 Agent 程序自己加的内容。请求的是后台模型，或者是程序自己的杂务（起标题、总结、压缩上下文），直接算轻量。其余的，上下文长、输入长、代码块长、带图片，以及 refactor、architecture、debug、root cause 这类词会往上加分；很短的输入和 rename、typo、translate 这类词往下减分。单凭推理强度高，不会变成重度。</p>
-<h2 id="custom">自己的分组<a class="hash" href="#custom" aria-hidden="true" tabindex="-1">#</a></h2>
-<ul>
-<li><strong>自定义</strong> 一个自动分组：把某个模型钉在最前面（后面仍按排名），或者给 <code>group/auto</code> 的每一档各钉一个模型。<strong>恢复自动</strong> 撤掉定制。</li>
-<li><strong>新建分组</strong>：按顺序排列的成员（<code>厂商/模型</code> 或别的分组）加上它们怎么轮换，或者每一档一个模型（“按难度”）。备用的只在所有成员都用完、冷却或出错时才用。</li>
-</ul>
-<p>某一档现在没有能用的模型时，请求先让给这个分组的其他档，再让给自动分组，路由记录里会写明。</p>
-<h2 id="log">记录<a class="hash" href="#log" aria-hidden="true" tabindex="-1">#</a></h2>
-<p><strong>最近的决定</strong> 列出最近的请求：对话、模型、账号、结果和原因（“和上次同一个账号，提示缓存在那里”“其他账号在冷却或已用完”……）。点一条打开它的对话。记录保留 7 天，从不包含对话内容，也不包含任何密钥。</p>
+<p>某一档眼下没有能服务的模型时，请求会去这个分组的其他档，再去自动分组，路由记录里会写明。</p>
+<h2 id="log">最近的请求<a class="hash" href="#log" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><strong>最近的请求</strong> 是一张表：时间、来自、分组、模型、账号、tokens。点一行，旁边浮出 <strong>为什么走这里</strong>：谁请求了什么、挑中了什么、网关自己记下的原因（“和上次同一个账号，提示缓存在那里”“其他账号在冷却或已用完”……），以及打开这个分组的入口。记录保留 7 天，从不包含对话内容，也不包含任何密钥。</p>
 <p><strong>导出路由设置…</strong> 把你的分组和设置（不含账号和 Key）复制出来，挪到另一台 Hub；<strong>导入路由设置…</strong> 把它们导进来，先预览，可以 <strong>撤销导入</strong>。</p>
+<p>手机上，请求去向显示成按账号分组的列表，下面是分组列表。</p>
 </article>
-<nav class="dpn"><a class="prev" href="../subscriptions/"><small>上一页</small><b>订阅和额度池</b></a><a class="next" href="../agents/"><small>下一页</small><b>Agent 程序</b></a></nav>
+<nav class="dpn"><a class="prev" href="../subscriptions/"><small>上一页</small><b>额度和额度池</b></a><a class="next" href="../agents/"><small>下一页</small><b>Agent 程序</b></a></nav>
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/routing.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
 </main>
 
-<aside class="dtoc"><p>本页内容</p><a href="#groups">分组</a><a href="#difficulty">auto 怎么判断难度</a><a href="#custom">自己的分组</a><a href="#log">记录</a></aside>
+<aside class="dtoc"><p>本页内容</p><a href="#flow">请求去向</a><a href="#groups">分组</a><a href="#drawer">分组的抽屉</a><a href="#difficulty">auto 怎么判断难度</a><a href="#log">最近的请求</a></aside>
 </div>
 
 <footer><div class="wrap">

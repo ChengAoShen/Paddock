@@ -6,7 +6,7 @@ On Windows and Linux, <kbd>Ctrl</kbd> takes the place of <kbd>⌘</kbd> and <kbd
 
 | Action | macOS | Windows and Linux |
 |---|---|---|
-| Start Agents (a new team) | <kbd>⌘N</kbd> | <kbd>Ctrl</kbd>+<kbd>N</kbd> |
+| Open the ＋ New menu | <kbd>⌘N</kbd> | <kbd>Ctrl</kbd>+<kbd>N</kbd> |
 | Command palette: actions, pages, Agents, every conversation's text | <kbd>⌘K</kbd> | <kbd>Ctrl</kbd>+<kbd>K</kbd> |
 | Next conversation that needs you | <kbd>⌘J</kbd> | <kbd>Ctrl</kbd>+<kbd>J</kbd> |
 | Filter the sidebar's tree | <kbd>⌘⇧F</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> |
@@ -22,15 +22,16 @@ In the command palette, start with `@` to search only Agents, `#` only projects,
 
 | Page | macOS | Windows and Linux |
 |---|---|---|
-| Team board | <kbd>⌥⌘1</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd> |
-| Conversations | <kbd>⌥⌘2</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>2</kbd> |
-| Deliverables | <kbd>⌥⌘3</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>3</kbd> |
-| Subscriptions | <kbd>⌥⌘4</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>4</kbd> |
-| Routing & groups | <kbd>⌥⌘5</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>5</kbd> |
-| Agent programs | <kbd>⌥⌘6</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>6</kbd> |
-| Devices | <kbd>⌥⌘7</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>7</kbd> |
-| Extensions | <kbd>⌥⌘8</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>8</kbd> |
-| Rules | <kbd>⌥⌘9</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>9</kbd> |
+| Overview | <kbd>⌥⌘1</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd> |
+| Team board | <kbd>⌥⌘2</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>2</kbd> |
+| Conversations | <kbd>⌥⌘3</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>3</kbd> |
+| Plan | <kbd>⌥⌘4</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>4</kbd> |
+| Deliverables | <kbd>⌥⌘5</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>5</kbd> |
+| Quotas | <kbd>⌥⌘6</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>6</kbd> |
+| Routing | <kbd>⌥⌘7</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>7</kbd> |
+| Agent programs | <kbd>⌥⌘8</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>8</kbd> |
+| Devices | <kbd>⌥⌘9</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>9</kbd> |
+| Extensions | <kbd>⌥⌘0</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>0</kbd> |
 
 ## In a conversation {#conversation}
 
@@ -44,7 +45,6 @@ In the command palette, start with `@` to search only Agents, `#` only projects,
 | Side question | <kbd>⌘⇧B</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> |
 | Previous or next column | <kbd>⌥⌘←</kbd> <kbd>⌥⌘→</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>←</kbd> <kbd>→</kbd> |
 | Go round the columns | <kbd>⌃Tab</kbd> <kbd>⌃⇧Tab</kbd> | <kbd>Ctrl</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> |
-| Start the new task | <kbd>⌘⏎</kbd> | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> |
 
 In the composer, <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>Tab</kbd> or <kbd>⏎</kbd> pick from the `/` command and `@` mention lists; <kbd>Esc</kbd> closes them.
 

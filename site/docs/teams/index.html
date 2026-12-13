@@ -32,12 +32,14 @@
     <a href="../first-steps/">First five minutes</a>
     <a href="../concepts/">Concepts in one page</a>
     <p>Using Paddock</p>
+    <a href="../overview/">Overview and the Secretary Bot</a>
     <a href="../conversations/">Conversations</a>
     <a href="../teams/" aria-current="page">Teams</a>
     <a href="../board/">Board and Graph</a>
-    <a href="../rules/">Rules</a>
+    <a href="../rules/">Plan and rules</a>
     <a href="../deliverables/">Deliverables</a>
-    <a href="../subscriptions/">Subscriptions and the pool</a>
+    <a href="../worktrees/">Worktrees</a>
+    <a href="../subscriptions/">Quotas and the pool</a>
     <a href="../routing/">Routing and groups</a>
     <a href="../agents/">Agent programs</a>
     <a href="../extensions/">Extensions</a>
@@ -62,56 +64,66 @@
 <p class="dgroup">Using Paddock</p>
 <h1>Teams</h1>
 <p>A team is a group of Agents on one task. Every conversation belongs to one, even a single Agent&#39;s.</p>
-<figure><img src="../../img/docs/newtask-en.jpg" alt="Starting a team: project, team shape, prompt, program and model, permissions" width="1800" height="1125" loading="lazy"><figcaption>Starting a team: project, team shape, prompt, program and model, permissions</figcaption></figure>
-<h2 id="start">Start a team<a class="hash" href="#start" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Press <kbd>⌘N</kbd> and pick a <strong>team shape</strong>:</p>
+<figure><img src="../../img/docs/newtask-en.jpg" alt="The ＋ New menu: a new conversation, a blank Agent, a new project" width="1800" height="1125" loading="lazy"><figcaption>The ＋ New menu: a new conversation, a blank Agent, a new project</figcaption></figure>
+<h2 id="start">The ＋ New menu<a class="hash" href="#start" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>All new work starts from one small menu, <strong>＋ New</strong>. <kbd>⌘N</kbd>, the <strong>＋</strong> beside <strong>Projects</strong> in the sidebar, <strong>New</strong> on the Team board, the command palette, a project&#39;s menu and an Agent&#39;s <strong>Add an agent…</strong> all open it, over the page you are on. Type to search it.</p>
 <div class="table"><table>
-<thead><tr><th>Shape</th><th>How it works</th></tr></thead>
+<thead><tr><th>Item</th><th>What it makes</th></tr></thead>
 <tbody>
-<tr><td>Single agent</td><td>One Agent and the sub-agents its program opens</td></tr>
-<tr><td>Lead + workers</td><td>A lead hands out work to workers of any vendor</td></tr>
-<tr><td>Best of versions</td><td>Several make a version, the lead picks the best</td></tr>
-<tr><td>Executor + advisor</td><td>A fast Agent works, a strong one advises</td></tr>
-<tr><td>Pipeline</td><td>Stages in order, handing over by themselves</td></tr>
+<tr><td>Add an agent…</td><td>(opened from an Agent) a teammate that works under it and reports to it</td></tr>
+<tr><td>New conversation</td><td>One Agent in a project, with a program and a first message; it starts at once</td></tr>
+<tr><td>Blank Agent</td><td>A draft on the Graph that you set up, then launch</td></tr>
+<tr><td>From template</td><td>The drafts of a team you saved</td></tr>
+<tr><td>New project › Open a folder…, New empty folder…, Clone a git URL…</td><td>A project, with a draft Agent in it</td></tr>
 </tbody></table></div>
-<p>The same page also starts <strong>Work toward a goal</strong> (one Agent until the goal is met) and an <strong>Automatic rule</strong> (see <a href="../rules/">Rules</a>).</p>
-<p>If the lead fails to start, its team is removed, so a failed start leaves no empty team behind.</p>
-<h2 id="permissions">Permissions<a class="hash" href="#permissions" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Each Agent&#39;s permission is chosen in its own row, from Paddock&#39;s four modes, the same for every program: <strong>Ask before changes</strong>, <strong>Auto-allow edits</strong>, <strong>Read-only plan</strong> and <strong>Bypass</strong>. A mode a program cannot take is greyed out with the reason. A row starts in the program&#39;s default mode from <strong>Agent programs</strong>, else <strong>Ask before changes</strong>.</p>
+<p>A new Agent starts with its program&#39;s defaults from <strong>Agent programs</strong>: model, mode and effort.</p>
+<h2 id="drafts">Build a team on the Graph<a class="hash" href="#drafts" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>On the <a href="../board/#graph">Graph</a>, a team can be laid out before anything runs. The Graph has its own <strong>＋ New</strong> menu: from the toolbar&#39;s <strong>New</strong>, the <strong>＋</strong> beside a project&#39;s title, the <strong>＋</strong> at a card&#39;s corner (under that Agent), or a right click on the background (there). Its <strong>From template</strong> has <strong>Single</strong>, <strong>Lead + workers</strong>, <strong>Executor + advisor</strong> and <strong>Versions</strong> besides your own, and typing a program or a role (&#34;Codex&#34;, &#34;reviewer&#34;) offers a draft of it.</p>
 <ul>
-<li>With more than one Agent, <strong>Set all</strong> gives every Agent one mode.</li>
+<li>A right click on the background puts a draft there: under the lead of the tree you clicked in, or a new tree in that project. <strong>Blank Agent</strong> does the same.</li>
+<li>A draft is a dashed card. It runs nothing and uses no quota until it is launched. Select it to edit it in the side panel: name, program, model, mode, effort and machine, folder, duty, what it may do (start teammates, merge branches, read only), a first task, its role (member, reviewer, advisor) and when it sleeps.</li>
+<li>A draft&#39;s menu: <strong>Launch</strong>, its role, <strong>Add an advisor for it…</strong>, <strong>Delete draft</strong>. A tree with drafts has <strong>Launch</strong> in its head, which starts them all.</li>
+<li><strong>Save as template…</strong> in an Agent&#39;s menu keeps the team&#39;s shape; it then shows under <strong>From template</strong> in ＋ New.</li>
+</ul>
+<p>Drafts are kept by the Hub, so every device shows them. A phone only shows them.</p>
+<h2 id="permissions">Permissions<a class="hash" href="#permissions" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Each Agent has one of Paddock&#39;s four modes, the same for every program: <strong>Ask before changes</strong>, <strong>Auto-allow edits</strong>, <strong>Read-only plan</strong> and <strong>Bypass</strong>. A mode a program cannot take is greyed out with the reason. An Agent starts in the program&#39;s default mode from <strong>Agent programs</strong>, else <strong>Ask before changes</strong>. Change it under the composer, or in a draft&#39;s editor.</p>
+<ul>
 <li>A new worker takes the lead&#39;s mode.</li>
-<li>An advisor and a reviewer only read: their rows show it and cannot be changed.</li>
+<li>An advisor and a reviewer only read.</li>
 </ul>
 <h2 id="lead">Lead and workers<a class="hash" href="#lead" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>A team has one lead. The lead hands work to workers with Paddock&#39;s team tools; workers can be any program on any vendor&#39;s model, on any machine of your network. Workers report back when they are done, and the team&#39;s messages show on the Team board.</p>
-<p>You can add an Agent under <strong>any</strong> Agent: the <strong>＋</strong> on its row in the sidebar (<strong>Add an agent under it…</strong>), its menu, the list on the path at the top, or the Graph.</p>
+<p>You can add an Agent under <strong>any</strong> Agent: the <strong>＋</strong> on its row in the sidebar, its menu, the list on the path at the top, the conversation&#39;s <strong>⋯ › Add an agent…</strong>, or the Graph.</p>
+<p>When a member reports done, its branch merges into its lead&#39;s by itself (<strong>Settings › Agents &amp; teams › Merge members&#39; branches into their lead&#39;s when done</strong>; a lead&#39;s <strong>⋯ › Merge into lead</strong> sets it per team).</p>
 <h2 id="handoff">Change the program or the model<a class="hash" href="#handoff" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Each Agent has two choices, <strong>Program</strong> and <strong>Model</strong>, in the same control everywhere: the conversation&#39;s composer, the Graph&#39;s side panel, and a new task.</p>
+<p>Each Agent has two choices, <strong>Program</strong> and <strong>Model</strong>, in the same control everywhere: the conversation&#39;s composer, the Graph&#39;s side panel, and a draft&#39;s editor.</p>
 <ul>
 <li>A model the program can switch to changes <strong>in place</strong>, in the same conversation.</li>
 <li>Anything else is a <strong>hand-off</strong>: a new conversation takes the same seat, with the same name, role, team, queue and goal. The earlier conversation is kept as its history; the new one starts with a line &#34;Handed over from …&#34; that opens it.</li>
 </ul>
 <p>So Claude Code can hand its seat to Codex halfway through a task, and the work goes on.</p>
 <h2 id="review">Review<a class="hash" href="#review" aria-hidden="true" tabindex="-1">#</a></h2>
-<p><strong>Review</strong> (on a turn&#39;s changed-files line, the Changes panel, or the <strong>⋯</strong>) asks for one review:</p>
+<p><strong>Review</strong> (on a turn&#39;s changed-files line, in the Changes panel, or <strong>Review…</strong> in a Codex conversation&#39;s <strong>⋯</strong>) asks for one review:</p>
 <ul>
 <li><strong>What</strong>: the uncommitted changes, the changes against a branch, or one commit.</li>
 <li><strong>Who</strong>: the Agent itself (with its program&#39;s own review command when it has one), another Agent of the team, or a new reviewer with a program and model you pick. By default, an Agent of the team on another vendor&#39;s model, else itself.</li>
 </ul>
 <p>Another Agent&#39;s findings come back as a review card with <strong>Send back</strong>, which gives them to the author as its next message.</p>
-<p><strong>Add a review…</strong> (in the conversation&#39;s <strong>⋯</strong>, or the <strong>Add a review</strong> switch when you start a team) puts a rule on a team member: when it reports done, the reviewer looks and its findings go back by themselves, at most N rounds (2 by default). After the last round the report goes through, marked.</p>
+<p>A <strong>reviewer</strong> member (a role set on the Graph) reviews the work of the Agent above it each time that one reports done; its findings go back by themselves, at most N rounds (2 by default). After the last round the report goes through, marked.</p>
+<h2 id="versions">Best of versions<a class="hash" href="#versions" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>A versions team gives one task to several Agents. Each works in its own worktree on its own branch, all made from the same snapshot. <strong>Compare versions…</strong> in the lead&#39;s menu (its row in the sidebar, or its card on the Graph) shows them side by side: program, model, branch, commits, files, lines added and removed, its report and the files changed. <strong>Keep this one</strong> merges that version into the lead&#39;s branch; the other versions&#39; folders are archived, and their branches and conversations stay.</p>
 <h2 id="advisor">Advisor<a class="hash" href="#advisor" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>In <strong>Executor + advisor</strong>, the advisor is a stronger model that only reads. The executor consults it when it needs to, and you can <strong>Ask the advisor…</strong> yourself. Any team&#39;s lead can <strong>Add an advisor…</strong>.</p>
+<p>An advisor is a stronger model that only reads. The team&#39;s Agents consult it when they need to, and you can <strong>Ask the advisor…</strong> from its card. Any team&#39;s lead can <strong>Add an advisor…</strong> (in the conversation&#39;s <strong>⋯</strong>).</p>
 <h2 id="sleep">Finished members sleep<a class="hash" href="#sleep" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>A member that has reported and sat idle for 30 minutes has its program stopped, to free the machine. Its conversation stays, and the next message to it (from the lead, a teammate, a review or you) wakes it. The lead, the Secretary Bot, advisors and conversations you started yourself never sleep. Change the time in <strong>Settings › Teams</strong> (0 turns it off).</p>
-<p>Each member works in its own git worktree. Paddock never deletes one by itself: <strong>Clean up finished members&#39; copies…</strong> in the lead&#39;s menu lists each finished member&#39;s worktree and what removing it would lose, ticks only the clean, merged ones, and removes only what you tick.</p>
+<p>A member that has reported and sat idle for 30 minutes has its program stopped, to free the machine. Its conversation stays, and the next message to it (from the lead, a teammate, a review or you) wakes it. The lead, the Secretary Bot, advisors and conversations you started yourself never sleep. Change the time in <strong>Settings › Agents &amp; teams</strong> (0 turns it off).</p>
+<p>Each member works in its own git worktree. A finished member&#39;s worktree is removed when its branch merged cleanly into its lead&#39;s, unless it holds work that would be lost; see <a href="../worktrees/#rules">Worktrees</a>. <strong>Clean up finished members&#39; copies…</strong> in the lead&#39;s menu lists each finished member&#39;s worktree and what removing it would lose, and removes only what you tick.</p>
 </article>
 <nav class="dpn"><a class="prev" href="../conversations/"><small>Previous</small><b>Conversations</b></a><a class="next" href="../board/"><small>Next</small><b>Board and Graph</b></a></nav>
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/teams.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
 </main>
 
-<aside class="dtoc"><p>On this page</p><a href="#start">Start a team</a><a href="#permissions">Permissions</a><a href="#lead">Lead and workers</a><a href="#handoff">Change the program or the model</a><a href="#review">Review</a><a href="#advisor">Advisor</a><a href="#sleep">Finished members sleep</a></aside>
+<aside class="dtoc"><p>On this page</p><a href="#start">The ＋ New menu</a><a href="#drafts">Build a team on the Graph</a><a href="#permissions">Permissions</a><a href="#lead">Lead and workers</a><a href="#handoff">Change the program or the model</a><a href="#review">Review</a><a href="#versions">Best of versions</a><a href="#advisor">Advisor</a><a href="#sleep">Finished members sleep</a></aside>
 </div>
 
 <footer><div class="wrap">

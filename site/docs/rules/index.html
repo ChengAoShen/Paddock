@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rules · Paddock Docs</title>
-<meta name="description" content="A rule gives an Agent work by itself: when something happens (a time, an event, an Agent finishing), the Agent you chose starts the work you wrote down. Rule…">
+<title>Plan and rules · Paddock Docs</title>
+<meta name="description" content="Plan in the sidebar is what happens by itself: deadlines, the planned start of pending work, quota resets and rules. Its two views are under one switch at th…">
 <link rel="icon" href="../../img/icon-dark.png">
 <link rel="alternate" hreflang="zh-CN" href="../../zh/docs/rules/">
 <link rel="stylesheet" href="../../style.css">
@@ -32,12 +32,14 @@
     <a href="../first-steps/">First five minutes</a>
     <a href="../concepts/">Concepts in one page</a>
     <p>Using Paddock</p>
+    <a href="../overview/">Overview and the Secretary Bot</a>
     <a href="../conversations/">Conversations</a>
     <a href="../teams/">Teams</a>
     <a href="../board/">Board and Graph</a>
-    <a href="../rules/" aria-current="page">Rules</a>
+    <a href="../rules/" aria-current="page">Plan and rules</a>
     <a href="../deliverables/">Deliverables</a>
-    <a href="../subscriptions/">Subscriptions and the pool</a>
+    <a href="../worktrees/">Worktrees</a>
+    <a href="../subscriptions/">Quotas and the pool</a>
     <a href="../routing/">Routing and groups</a>
     <a href="../agents/">Agent programs</a>
     <a href="../extensions/">Extensions</a>
@@ -60,18 +62,33 @@
 <button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>Menu</button>
 <article class="prose">
 <p class="dgroup">Using Paddock</p>
-<h1>Rules</h1>
-<p>A rule gives an Agent work by itself: when something happens (a time, an event, an Agent finishing), the Agent you chose starts the work you wrote down. Rules run on the Hub, so the Hub&#39;s machine has to be on.</p>
-<figure><img src="../../img/docs/rules-en.jpg" alt="The Rules page: each rule as when → where → what, its last run and its next" width="1800" height="1125" loading="lazy"><figcaption>The Rules page: each rule as when → where → what, its last run and its next</figcaption></figure>
-<h2 id="examples">Start from an example<a class="hash" href="#examples" aria-hidden="true" tabindex="-1">#</a></h2>
-<p><strong>Rules</strong> in the sidebar, then <strong>New rule</strong>. Three examples fill in the rule for you; you only pick the folder or the Agents:</p>
+<h1>Plan and rules</h1>
+<p><strong>Plan</strong> in the sidebar is what happens by itself: deadlines, the planned start of pending work, quota resets and rules. Its two views are under one switch at the top, <strong>Calendar</strong> and <strong>Rules</strong>, and it has one button, <strong>New plan…</strong>. Rules run on the Hub, so the Hub&#39;s machine has to be on.</p>
+<figure><img src="../../img/docs/plan-en.jpg" alt="The Plan&#39;s calendar: today and the next 7 days" width="1800" height="1125" loading="lazy"><figcaption>The Plan&#39;s calendar: today and the next 7 days</figcaption></figure>
+<h2 id="calendar">Calendar<a class="hash" href="#calendar" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Today and the next 7 days as one stream, earliest first. Days with nothing on them fold into one line. The bar at an item&#39;s left says what it is:</p>
+<div class="table"><table>
+<thead><tr><th>Colour</th><th>What</th></tr></thead>
+<tbody>
+<tr><td>Blue</td><td>Something scheduled: a rule&#39;s next run, a planned start</td></tr>
+<tr><td>Red</td><td>A deadline</td></tr>
+<tr><td>Orange</td><td>A quota reset</td></tr>
+<tr><td>Purple</td><td>An event</td></tr>
+</tbody></table></div>
+<p>Click an item to open it in the drawer at the right. Every edit of the page happens in that drawer (a sheet on the phone).</p>
+<h2 id="new">A new plan<a class="hash" href="#new" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><strong>New plan…</strong> opens the drawer:</p>
 <ol>
-<li><strong>Update dependencies every night at 3 and open a PR</strong>: &#34;Update the dependencies, run the tests, and open a PR if they pass.&#34;</li>
-<li><strong>When CI fails on main, have an agent fix it</strong>: &#34;CI failed on main. Find the cause in the log, fix it, and open a PR.&#34;</li>
-<li><strong>When an agent finishes, hand its work to a security review</strong>: &#34;Review the change for security problems before it is merged.&#34;</li>
+<li><strong>What should it do? Say it in a sentence.</strong></li>
+<li><strong>When</strong>: <strong>At a time</strong> (it <strong>Repeats</strong>, which makes a rule, or <strong>One deadline</strong>, which makes an event) or <strong>When something happens</strong> (a rule an event starts).</li>
+<li>The fields that choice needs.</li>
 </ol>
-<h2 id="steps">The three steps<a class="hash" href="#steps" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>A rule is one sentence in three parts, and the editor shows that sentence at its foot as you go.</p>
+<p>An event has a title, a project, its deadline, when to start (<strong>Now</strong>, <strong>When quota is available</strong>, <strong>Before deadline</strong>, with buffer minutes), a description and what is to be delivered. An event&#39;s drawer has <strong>Mark done</strong>.</p>
+<p>With no plan at all, the page offers three templates that fill the drawer in one click: <strong>Every morning, a summary</strong>, <strong>Go on when quota resets</strong> and <strong>Deliver by Friday</strong>.</p>
+<h2 id="rules">Rules<a class="hash" href="#rules" aria-hidden="true" tabindex="-1">#</a></h2>
+<figure><img src="../../img/docs/rules-en.jpg" alt="The Plan&#39;s rules: one sentence each, with its switch, last and next run" width="1800" height="1125" loading="lazy"><figcaption>The Plan&#39;s rules: one sentence each, with its switch, last and next run</figcaption></figure>
+<p>A rule gives an Agent work by itself. Each one is listed as one sentence, its key words picked out, with its switch, when it last ran, when it runs next and how many times it ran.</p>
+<p>A rule is one sentence in three parts, and the drawer shows that sentence as you go:</p>
 <ol>
 <li><strong>When it starts</strong>: a time, an event, or an Agent finishing.</li>
 <li><strong>Where it works</strong>: an Agent that is there, or a new team in a folder each time (single agent, lead + workers, a set of versions, or a pipeline).</li>
@@ -81,13 +98,14 @@
 <div class="table"><table>
 <thead><tr><th>Trigger</th><th>Starts when</th></tr></thead>
 <tbody>
-<tr><td>On a schedule</td><td>Every day, on weekdays, weekly or every few hours; or <strong>Write a cron expression</strong></td></tr>
-<tr><td>New commits on a branch</td><td>Someone pushes to it</td></tr>
+<tr><td>At a time</td><td>Every day, on weekdays, weekly, every N hours, a cron expression, or before a deadline</td></tr>
+<tr><td>New commits</td><td>Someone pushes to the branch</td></tr>
 <tr><td>A pull request is opened, CI fails</td><td>GitHub says so (checked every 5 minutes)</td></tr>
 <tr><td>Files change</td><td>Files matching the paths change</td></tr>
+<tr><td>A deploy check fails</td><td>The deploy check command does not exit 0</td></tr>
+<tr><td>An agent finishes</td><td>A turn that a person or a rule started ends, or the Agent reports</td></tr>
+<tr><td>Quota is about to expire</td><td>A subscription&#39;s window resets soon with quota left unused</td></tr>
 <tr><td>A webhook is called</td><td>Something posts to the rule&#39;s address with its token</td></tr>
-<tr><td>Follow a pull request, a branch&#39;s CI or a deploy</td><td>Until the PR is merged, CI passes, or the deploy check passes</td></tr>
-<tr><td>An Agent finishes its work</td><td>A turn that a person or a rule started ends, or the Agent reports</td></tr>
 </tbody></table></div>
 <p>A schedule uses this machine&#39;s time zone. From the command line it can also say what to do with runs missed while the machine slept: skip them, run once, or run each (at most 5).</p>
 <h2 id="safety">Safety<a class="hash" href="#safety" aria-hidden="true" tabindex="-1">#</a></h2>
@@ -97,14 +115,15 @@
 <li>An Agent&#39;s finished work cannot go back to itself, except to be reviewed by another Agent.</li>
 <li>A rule given to an Agent follows the hand-offs: the work goes to whoever sits in that seat now.</li>
 </ul>
-<p><strong>Run now</strong> runs a rule at once, as if its time or event had come. Each rule can be turned off with its switch; <strong>Recent runs</strong> lists what happened, with a link to each conversation.</p>
+<p><strong>Run now</strong> in a rule&#39;s drawer runs it at once, as if its time or event had come; <strong>Duplicate</strong> makes a copy, off until you turn it on. <strong>Recent runs</strong> lists what happened, with a link to each conversation. A conversation&#39;s <strong>⋯ › When done, automatically…</strong> opens a new rule with that Agent already chosen.</p>
+<p>On the phone, the Plan tab shows the same: each date as a small heading, each item in two lines.</p>
 <p>From the command line: <code>paddock rule</code> (see <a href="../cli/#work">Command line</a>).</p>
 </article>
 <nav class="dpn"><a class="prev" href="../board/"><small>Previous</small><b>Board and Graph</b></a><a class="next" href="../deliverables/"><small>Next</small><b>Deliverables</b></a></nav>
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/rules.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
 </main>
 
-<aside class="dtoc"><p>On this page</p><a href="#examples">Start from an example</a><a href="#steps">The three steps</a><a href="#when">When</a><a href="#safety">Safety</a></aside>
+<aside class="dtoc"><p>On this page</p><a href="#calendar">Calendar</a><a href="#new">A new plan</a><a href="#rules">Rules</a><a href="#when">When</a><a href="#safety">Safety</a></aside>
 </div>
 
 <footer><div class="wrap">

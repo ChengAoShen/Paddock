@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>对话 · Paddock 文档</title>
-<meta name="description" content="一段对话就是一个 Agent 的工作：它的消息、它走过的步骤、改过的文件，以及它请求过的审批。从 对话 页、侧栏的树或团队看板都能打开。">
+<meta name="description" content="一段对话就是一个 Agent 的工作：它的消息、它做的每一步、它改过的文件和它请求过的审批。对话都在侧栏的项目树里（项目 → 任务 → 成员）；从那里、从 对话、从总览或者从团队看板都能打开。">
 <link rel="icon" href="../../../img/icon-dark.png">
 <link rel="alternate" hreflang="en" href="../../../docs/conversations/">
 <link rel="stylesheet" href="../../../style.css">
@@ -32,12 +32,14 @@
     <a href="../first-steps/">五分钟上手</a>
     <a href="../concepts/">一页看懂概念</a>
     <p>日常使用</p>
+    <a href="../overview/">总览和秘书 Bot</a>
     <a href="../conversations/" aria-current="page">对话</a>
     <a href="../teams/">团队</a>
     <a href="../board/">看板和关系图</a>
-    <a href="../rules/">规则</a>
+    <a href="../rules/">计划和规则</a>
     <a href="../deliverables/">交付物</a>
-    <a href="../subscriptions/">订阅和额度池</a>
+    <a href="../worktrees/">工作目录</a>
+    <a href="../subscriptions/">额度和额度池</a>
     <a href="../routing/">路由与分组</a>
     <a href="../agents/">Agent 程序</a>
     <a href="../extensions/">扩展</a>
@@ -61,63 +63,80 @@
 <article class="prose">
 <p class="dgroup">日常使用</p>
 <h1>对话</h1>
-<p>一段对话就是一个 Agent 的工作：它的消息、它走过的步骤、改过的文件，以及它请求过的审批。从 <strong>对话</strong> 页、侧栏的树或团队看板都能打开。</p>
+<p>一段对话就是一个 Agent 的工作：它的消息、它做的每一步、它改过的文件和它请求过的审批。对话都在侧栏的项目树里（项目 → 任务 → 成员）；从那里、从 <strong>对话</strong>、从总览或者从团队看板都能打开。</p>
 <figure><img src="../../../img/docs/conversation-zh.jpg" alt="一段等待审批的对话" width="1800" height="1125" loading="lazy"><figcaption>一段等待审批的对话</figcaption></figure>
-<h2 id="columns">并排<a class="hash" href="#columns" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>对话区是一排列，一列一个对话。</p>
+<h2 id="header">页头<a class="hash" href="#header" aria-hidden="true" tabindex="-1">#</a></h2>
 <ul>
-<li>普通点击替换当前这一列。<kbd>⌘</kbd> 点击，或者 <strong>在旁边打开</strong>，在它右边再开一列。</li>
-<li>列数不限，也没有标签页。放不下时整排横向滚动，下方有一条显示所有列的滚动条，沿着它拖，或者点其中一段。</li>
-<li><kbd>⌘W</kbd> 关闭当前列，<kbd>⌥⌘←</kbd> 和 <kbd>⌥⌘→</kbd> 换列，<kbd>⌃Tab</kbd> 轮流切换。</li>
-<li>打开的列在重启后还在。</li>
+<li>头像、名字、状态和角色；名字下面是它的任务；再下面是 <strong>程序 · 模型 · 机器</strong> 和上下文用了多少。鼠标停在这一行上能看到分支、token 和账号。</li>
+<li>上下文超过 80% 时，上下文条旁边出现 <strong>立即压缩</strong>。</li>
+<li>右边：<strong>改动 · N</strong> 打开它改过的文件，<strong>旁支提问</strong> 在不打断它的情况下问问这项工作，<strong>后台 · N</strong> 只在有后台任务时出现。栏太窄时，这几个收进 <strong>⋯</strong>。</li>
+</ul>
+<h2 id="menu">⋯ 菜单<a class="hash" href="#menu" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table"><table>
+<thead><tr><th>组</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>对话</td><td>在对话中查找、重命名…、导出…、交付物、撤销上一轮，有分支时还有分支</td></tr>
+<tr><td>团队</td><td>添加 Agent…、添加顾问…、做完后自动…</td></tr>
+<tr><td>Codex（只在 Codex 对话里）</td><td>审查…、设定目标…</td></tr>
+<tr><td>结束</td><td>停下这一轮、休眠（或唤醒）、停止整个团队、归档、删除…</td></tr>
+<tr><td>更多</td><td>分叉…、拆分成多条线…、合并到主控、打开终端，以及它的工作目录：归档工作目录、删除工作目录、钉住</td></tr>
+</tbody></table></div>
+<p><strong>打开终端</strong> 在页面下方的面板里打开 Agent 自己的界面，或者它文件夹里的一个 shell。<strong>折叠已完成的轮次</strong> 现在是一个设置，在 <strong>设置 › 通用</strong> 里。</p>
+<h2 id="columns">并排打开<a class="hash" href="#columns" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>对话区是一排栏，每栏一段对话。</p>
+<ul>
+<li>直接点击会替换当前这一栏。<kbd>⌘</kbd> 点击，或者 <strong>在旁边打开</strong>，会在它右边再开一栏。每一栏有自己的页头，高度一样，正文从同一条线开始。</li>
+<li>栏数不限，也没有标签页。放不下时这一排可以横向滚动，下面有一条显示所有栏的条，拖动它或点其中一段即可。</li>
+<li><kbd>⌘W</kbd>（或 <strong>⋯</strong> 里的 <strong>关闭这一列</strong>）关闭当前栏，<kbd>⌥⌘←</kbd> 和 <kbd>⌥⌘→</kbd> 在栏之间移动，<kbd>⌃Tab</kbd> 依次轮换。</li>
+<li>重启后，打开的栏会恢复。</li>
 </ul>
 <h2 id="composer">给 Agent 写消息<a class="hash" href="#composer" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>输入框下方是这段对话的 <strong>程序</strong>、<strong>模型</strong>、<strong>模式</strong> 和 <strong>推理强度</strong>。四种模式：</p>
+<p>输入框固定在页面底部，消息在它上方滚动。输入框下面是这段对话的 <strong>程序</strong>、<strong>模型</strong>、<strong>模式</strong> 和 <strong>推理强度</strong>。模式有四种：</p>
 <div class="table"><table>
 <thead><tr><th>模式</th><th>Agent 怎么做</th></tr></thead>
 <tbody>
-<tr><td>改动前询问</td><td>每次编辑和命令前都询问</td></tr>
-<tr><td>自动允许编辑</td><td>编辑直接进行，命令会询问</td></tr>
-<tr><td>只读规划</td><td>只读和做计划，不改动任何东西</td></tr>
-<tr><td>免审批</td><td>Agent 自行运行，联网和破坏性命令仍会询问</td></tr>
+<tr><td>改动前询问</td><td>每次编辑和命令前都先问</td></tr>
+<tr><td>自动允许编辑</td><td>编辑直接进行，命令会问</td></tr>
+<tr><td>只读规划</td><td>只读和规划，什么都不改</td></tr>
+<tr><td>免审批</td><td>自己跑，什么都不问</td></tr>
 </tbody></table></div>
-<p><kbd>⏎</kbd> 发送。图片和文件可以拖进来或粘贴；输入 <code>@</code> 提到某个文件或 Agent，输入 <code>/</code> 用程序自己的命令。</p>
+<p><kbd>⏎</kbd> 发送。图片和文件可以拖进来或粘贴；输入 <code>@</code> 提及文件或 Agent，输入 <code>/</code> 用程序自己的命令。</p>
 <h2 id="working">它在干活时<a class="hash" href="#working" aria-hidden="true" tabindex="-1">#</a></h2>
 <ul>
-<li>输入框上方有一行写着它已经干了多久、正在做什么，旁边是 <strong>停止</strong>。按 <kbd>Esc</kbd> 也能停。</li>
-<li>它干活时你发的消息会 <strong>排队</strong>，等它下一轮再处理。能在一轮中途接收消息的程序也可以 <strong>引导</strong>：发送按钮上写着 <kbd>⏎</kbd> 是哪一种，<kbd>⌘</kbd><kbd>⏎</kbd> 是另一种。<kbd>⏎</kbd> 默认做哪一种，在 <strong>设置 › 消息</strong> 里改。</li>
-<li>排队的消息放在输入框上方：<strong>立即发送</strong>、<strong>编辑</strong>、上移、下移、移除。</li>
-<li>停下的对话有 <strong>恢复</strong>。</li>
+<li>输入框那一行写着它已经工作了多久（“已工作 2 分 52 秒”），旁边是 <strong>停止</strong>。<kbd>Esc</kbd> 也能停下它。</li>
+<li>它干活时你发的消息会 <strong>排队</strong>，等它下一轮再处理。能在一轮中途接收消息的程序也可以 <strong>插话</strong>：发送按钮旁边写着 <kbd>⏎</kbd> 做的是哪一种，<kbd>⌘</kbd><kbd>⏎</kbd> 做另一种。<kbd>⏎</kbd> 做哪一种在 <strong>设置 › 通用</strong> 里设。</li>
+<li>排队的消息在输入框上方的托盘里：<strong>立即发送</strong>、<strong>编辑</strong>、上移下移、删除。</li>
+<li>停下的对话有 <strong>继续</strong>。</li>
 </ul>
 <h2 id="approvals">审批<a class="hash" href="#approvals" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>每个请求在对话里它自己的卡片上回答：<strong>允许一次</strong>，旁边箭头里的 <strong>总是允许</strong>，或者 <strong>拒绝</strong>。卡片不在视野里时，输入框上方有一行指过去。同样的请求也在团队看板和手机上等着你。</p>
+<p>每个请求在对话里有自己的卡片：<strong>允许一次</strong>，旁边箭头里的 <strong>总是允许</strong>，或者 <strong>拒绝</strong>。卡片不在视野里时，输入框上方有一行提示指向它。同样的请求也在总览、团队看板和你的手机上等着。</p>
 <h2 id="branch">分出去<a class="hash" href="#branch" aria-hidden="true" tabindex="-1">#</a></h2>
 <ul>
-<li><strong>分叉…</strong>（在对话的 <strong>⋯</strong> 里）：开一个新对话，带一份自己的文件副本，用同样的程序和模型，或者换别的。</li>
-<li><strong>回退到这里</strong>（在你某条消息下方）：对话和文件一起回到那条消息之前，之后的部分保留为分支。</li>
-<li><strong>拆分成多条线…</strong>（<kbd>⌘⇧S</kbd>）：把对话拆成几条工作线，每条只带它需要的上下文，交给合适的 Agent。做完的线会回来汇报。</li>
-<li><strong>旁支提问</strong>（<kbd>⌘⇧B</kbd>，或在输入框里输入 <code>/btw</code>）：在旁边的面板里问问正在做的事，不打断它。</li>
+<li><strong>分叉…</strong>：一段新对话，带一份自己的文件副本，用同样的程序和模型，或者换别的。</li>
+<li><strong>回退到这里</strong>（在你的某条消息下面）和 <strong>撤销上一轮</strong>：对话和文件都回到之前的样子。后面那部分保留为一个分支。</li>
+<li><strong>拆分成多条线…</strong>（<kbd>⌘⇧S</kbd>，或右键某条消息）：把这段对话拆成几条工作线，每条只带它需要的上下文，交给合适的 Agent。做完的线会回来汇报。</li>
+<li><strong>旁支提问</strong>（<kbd>⌘⇧B</kbd>，或在输入框里输入 <code>/btw</code>）：在旁边的面板里问问这项工作，不打断它。</li>
 </ul>
 <h2 id="goal">目标<a class="hash" href="#goal" aria-hidden="true" tabindex="-1">#</a></h2>
-<p><strong>⋯</strong> 里的 <strong>设定目标…</strong>：一句话，Agent 一直做到它说目标达成为止。Claude Code 和 Codex 用它们自己的目标功能，其他程序由 Paddock 按轮次推进。加上一条 <strong>检查命令</strong>，只有它在对话的文件夹里返回 0 才算达成；否则命令输出的最后几行会交回给 Agent。目标和当前轮次显示在输入框上方，可以暂停、继续或停止。</p>
-<h2 id="turn">每轮之后<a class="hash" href="#turn" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>每次回答结尾有一行，列出这一轮改过的文件和增删行数，行尾是 <strong>审查</strong>：见<a href="../teams/#review">团队</a>。页面 <strong>⋯</strong> 里的 <strong>折叠已完成的轮次</strong> 可以把之前的轮次折成只剩回答。</p>
+<p>目标是一句话，Agent 一直做到它认为达成为止。在 Codex 对话里，<strong>设定目标…</strong> 在 <strong>⋯</strong> 的 Codex 组里；<a href="../rules/">规则</a>可以给任何程序设目标。加一条 <strong>检查命令</strong> 后，只有它在对话的文件夹里返回 0 才算达成；否则把输出的最后几行交回给 Agent。目标和它的轮次显示在输入框上方，可以暂停、继续或停止。</p>
+<h2 id="turn">每一轮之后<a class="hash" href="#turn" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>每个回答最后有一行这一轮改了哪些文件、增删多少行，行尾是 <strong>审查</strong>：见<a href="../teams/#review">团队</a>。已完成的轮次折叠到只剩回答；不想折叠就在 <strong>设置 › 通用</strong> 里关掉。</p>
 <h2 id="allowance">额度用完<a class="hash" href="#allowance" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>额度池里没有账号能服务这个模型时，这一轮结束，显示“额度已用完，23:05 恢复”，卡片上写着谁在休息、休息到几点。到点后 Paddock 会自动让 Agent 接着做。<strong>停止等待</strong> 可以取消。有别的账号可用时会立刻换过去。</p>
-<p><kbd>⌘F</kbd> 在对话里查找。</p>
+<p>额度池里没有账号能服务这个模型时，这一轮以“额度用完，23:05 恢复”结束，卡片上写着谁在休息、休息到几点。到时间 Paddock 会自己让 Agent 继续。<strong>停止等待</strong> 取消它。有别的账号可用时会立刻换过去。</p>
+<p><kbd>⌘F</kbd> 在对话里查找文字。</p>
 <h2 id="projects">项目<a class="hash" href="#projects" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>侧栏按项目，也就是对话所在的文件夹，把对话分组。项目只在它还有列表上的对话或团队时才列出。</p>
+<p>侧栏的项目树按项目，也就是它们工作的文件夹，把对话分组。项目只在列表里还有对话或团队时才显示。项目的 <strong>⋯</strong>（或右键）里有：</p>
 <ul>
-<li>项目菜单里的 <strong>从列表移除…</strong> 把它的对话归档。磁盘上的文件不动；对话可以在 <strong>对话</strong> 页恢复。</li>
-<li>文件夹被删掉的项目，只在里面还有东西在干活时留着，标着 <strong>文件夹不存在</strong>，不能在里面开新的工作。</li>
-<li>文件夹在未连接的磁盘上，不算删掉：项目留着，标着 <strong>磁盘未连接</strong>，磁盘接回来之前不能在里面开新的工作。</li>
+<li><strong>工作目录…</strong>：这个项目的全部工作目录和初始化命令。见<a href="../worktrees/#project">工作目录</a>。</li>
+<li><strong>从列表移除…</strong>：归档它的对话。磁盘上的文件不动；对话可以在 <strong>对话</strong> 里恢复。</li>
 </ul>
+<p>文件夹被删掉的项目，只在里面还有工作进行时保留，标着 <strong>文件夹不存在</strong>，不能再在里面开新工作。磁盘没接上不算删除：项目保留，标着 <strong>磁盘未连接</strong>，磁盘接回来之前不能在里面开新工作。</p>
 </article>
-<nav class="dpn"><a class="prev" href="../concepts/"><small>上一页</small><b>一页看懂概念</b></a><a class="next" href="../teams/"><small>下一页</small><b>团队</b></a></nav>
+<nav class="dpn"><a class="prev" href="../overview/"><small>上一页</small><b>总览和秘书 Bot</b></a><a class="next" href="../teams/"><small>下一页</small><b>团队</b></a></nav>
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/conversations.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
 </main>
 
-<aside class="dtoc"><p>本页内容</p><a href="#columns">并排</a><a href="#composer">给 Agent 写消息</a><a href="#working">它在干活时</a><a href="#approvals">审批</a><a href="#branch">分出去</a><a href="#goal">目标</a><a href="#turn">每轮之后</a><a href="#allowance">额度用完</a><a href="#projects">项目</a></aside>
+<aside class="dtoc"><p>本页内容</p><a href="#header">页头</a><a href="#menu">⋯ 菜单</a><a href="#columns">并排打开</a><a href="#composer">给 Agent 写消息</a><a href="#working">它在干活时</a><a href="#approvals">审批</a><a href="#branch">分出去</a><a href="#goal">目标</a><a href="#turn">每一轮之后</a><a href="#allowance">额度用完</a><a href="#projects">项目</a></aside>
 </div>
 
 <footer><div class="wrap">

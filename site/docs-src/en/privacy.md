@@ -5,7 +5,7 @@ Paddock runs on your own machines. It has no account to sign up for and sends no
 ## What leaves your machines {#leaves}
 
 - **Requests to the vendors you use.** The agent programs and the pool send your prompts and code to the model vendors you signed in to or added a key for, under those vendors' own terms. Nowhere else.
-- **The relay, if it is on.** When a phone or laptop is not on the Hub's network, their traffic passes through `relay.paddock.ing`, end-to-end encrypted: the relay forwards what it cannot read. Turn it off in **Settings › Phones & remote**.
+- **The relay, if it is on.** When a phone or laptop is not on the Hub's network, their traffic passes through `relay.paddock.ing`, end-to-end encrypted: the relay forwards what it cannot read. Turn it off in **Settings › Network & privacy**.
 - **Notifications, if you allow them.** A short note ("an Agent needs your approval") goes from the Hub through the relay to Apple's or Google's push service. Its title and text are not encrypted on that path.
 - **Updates.** The app and the command-line program ask Paddock's download mirror (`dl.paddock.ing`), or GitHub when it does not answer, whether there is a new version, and check every download's signature.
 - **What you set up.** GitHub, when a rule watches pull requests or CI; npm, PyPI or Docker when an MCP server or a program you install comes from there.
@@ -18,7 +18,7 @@ Paddock runs on your own machines. It has no account to sign up for and sends no
 
 ## The two privacy switches {#switches}
 
-**Settings › Privacy** has two switches. Both are off by default.
+**Settings › Network & privacy** has two switches. Both are off by default.
 
 ### Mask secrets {#mask}
 
@@ -39,11 +39,11 @@ With it on, the Hub's gateway replaces the secrets in what it sends a model vend
 
 With it on, Paddock on other machines on the same local network can use this machine's pool.
 
-- Only machines you add can: under **Add a machine**, **Show a code** gives a one-time code (good for 10 minutes, once); paste it on the other machine under **Settings › Privacy › Use another machine's pool** and click **Join**. Pairing uses the same encrypted handshake as pairing a phone; afterwards every request is encrypted and authenticated as that machine. An unpaired machine gets nothing.
+- Only machines you add can: under **Add a machine**, **Show a code** gives a one-time code (good for 10 minutes, once); paste it on the other machine under **Settings › Network & privacy › Use another machine's pool** and click **Join**. Pairing uses the same encrypted handshake as pairing a phone; afterwards every request is encrypted and authenticated as that machine. An unpaired machine gets nothing.
 - While on, the Hub listens on its own port of the local network (the gateway's port + 4, 3539 by default) and Settings shows the address; off, it stops listening and connected machines are dropped at once.
 - Credentials never leave this machine: the other machine sends model requests; this machine's gateway picks an account, calls the vendor and streams the answer back.
 - Each machine is listed with what it used today and in all; it can be given daily request and token limits, and removed at any time (its next request is refused).
-- On the borrowing machine, **Subscriptions** shows one more card, **From <machine>**. Routing uses its own subscriptions first and then that pool, or that pool first with **Before this machine's own**.
+- On the borrowing machine, **Quotas** shows one more card, **From <machine>**. Routing uses its own subscriptions first and then that pool, or that pool first with **Before this machine's own**.
 - There is no automatic discovery: joining is by code, which carries the address.
 - Sharing a subscription beyond its owner may be against the provider's terms; the choice is yours.
 
@@ -53,11 +53,11 @@ With it on, Paddock on other machines on the same local network can use this mac
 
 ## The log {#log}
 
-Paddock keeps a log of what it did and what went wrong, on each machine, for 7 days and at most 20 MB (**Settings › Diagnostics**: on, off, normal or detailed). It never holds prompts, replies, file contents or diffs. Keys, tokens, headers, proxy passwords and pairing secrets are removed from every line before it is written, emails are shortened, and your home folder is written as `~`. The routing log records which model and account served each request, never what was said.
+Paddock keeps a log of what it did and what went wrong, on each machine, for 7 days and at most 20 MB (**Settings › Storage & diagnostics**: on, off, normal or detailed). It never holds prompts, replies, file contents or diffs. Keys, tokens, headers, proxy passwords and pairing secrets are removed from every line before it is written, emails are shortened, and your home folder is written as `~`. The routing log records which model and account served each request, never what was said.
 
 ## The diagnostics bundle {#diagnostics}
 
-**Copy diagnostics…** in **Settings › Diagnostics** (or `paddock diagnose`) gathers, for a problem report:
+**Copy diagnostics…** in **Settings › Storage & diagnostics** (or `paddock diagnose`) gathers, for a problem report:
 
 - Paddock's version and what this machine is;
 - the agent programs found and their versions, and the run defaults;
@@ -68,4 +68,4 @@ Paddock keeps a log of what it did and what went wrong, on each machine, for 7 d
 
 It is at most 120,000 characters, redacted as the log is, and you see all of it before it is copied. Nothing is sent: you paste it where you choose.
 
-**Report a problem…** (in **Settings › Diagnostics › Feedback**, <kbd>⌘K</kbd> or the **Help** menu) shows what a report holds, a summary of this bundle without the log unless you tick it, and hands it to GitHub's issue form in your browser, a mail or the clipboard. Paddock sends nothing itself. See [Troubleshooting](troubleshooting#diagnostics).
+**Report a problem…** (in **Settings › Storage & diagnostics › Feedback**, <kbd>⌘K</kbd> or the **Help** menu) shows what a report holds, a summary of this bundle without the log unless you tick it, and hands it to GitHub's issue form in your browser, a mail or the clipboard. Paddock sends nothing itself. See [Troubleshooting](troubleshooting#diagnostics).

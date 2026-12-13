@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Phone · Paddock Docs</title>
-<meta name="description" content="The phone app follows your Hub: the board, conversations, approvals and the pool, with notifications when an Agent needs you. It does not run Agents itself.">
+<meta name="description" content="The phone app follows your Hub: the overview, the board, conversations, approvals, the plan and the pool, with notifications when an Agent needs you. It does…">
 <link rel="icon" href="../../img/icon-dark.png">
 <link rel="alternate" hreflang="zh-CN" href="../../zh/docs/phone/">
 <link rel="stylesheet" href="../../style.css">
@@ -32,12 +32,14 @@
     <a href="../first-steps/">First five minutes</a>
     <a href="../concepts/">Concepts in one page</a>
     <p>Using Paddock</p>
+    <a href="../overview/">Overview and the Secretary Bot</a>
     <a href="../conversations/">Conversations</a>
     <a href="../teams/">Teams</a>
     <a href="../board/">Board and Graph</a>
-    <a href="../rules/">Rules</a>
+    <a href="../rules/">Plan and rules</a>
     <a href="../deliverables/">Deliverables</a>
-    <a href="../subscriptions/">Subscriptions and the pool</a>
+    <a href="../worktrees/">Worktrees</a>
+    <a href="../subscriptions/">Quotas and the pool</a>
     <a href="../routing/">Routing and groups</a>
     <a href="../agents/">Agent programs</a>
     <a href="../extensions/">Extensions</a>
@@ -61,7 +63,7 @@
 <article class="prose">
 <p class="dgroup">Machines and phone</p>
 <h1>Phone</h1>
-<p>The phone app follows your Hub: the board, conversations, approvals and the pool, with notifications when an Agent needs you. It does not run Agents itself.</p>
+<p>The phone app follows your Hub: the overview, the board, conversations, approvals, the plan and the pool, with notifications when an Agent needs you. It does not run Agents itself.</p>
 <figure><img src="../../img/phone-board-en.jpg" alt="Paddock on a phone: approvals on the board" width="1206" height="2622" loading="lazy"><figcaption>Paddock on a phone: approvals on the board</figcaption></figure>
 <h2 id="pair">Pair<a class="hash" href="#pair" aria-hidden="true" tabindex="-1">#</a></h2>
 <ol>
@@ -72,13 +74,24 @@
 <p>The phone is paired and shows the Hub&#39;s work. The code works once. <strong>New code</strong> makes another.</p>
 <p>Before you scan, the menu under the code picks what the phone may do: <strong>Can do everything</strong> (the default), <strong>Can answer approvals</strong>, or <strong>Can only look</strong>. You can lower it later, or <strong>Revoke…</strong> the phone, from its row on the same page.</p>
 <h2 id="codes">The short code and the compatibility code<a class="hash" href="#codes" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Paddock 0.0.8 shows a short pairing code: a plain white plate of round dots with Paddock&#39;s mark in the middle (a standard QR code). It holds a fingerprint of the Hub&#39;s key and a one-time secret; the phone checks the Hub&#39;s signed keys against it before it connects.</p>
+<p>Paddock shows a short pairing code: a plain white plate of round dots with Paddock&#39;s mark in the middle (a standard QR code). It holds a fingerprint of the Hub&#39;s key and a one-time secret; the phone checks the Hub&#39;s signed keys against it before it connects.</p>
 <p>A phone app older than 0.0.8 cannot read it. Under the code, <strong>Older Paddock on the phone? Show the compatibility code</strong> shows the earlier, longer code, which every version reads.</p>
 <h2 id="relay">On the same network, and away from it<a class="hash" href="#relay" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>The phone tries, in order: the local network, the addresses it knows (a private network such as Tailscale), then the <strong>relay</strong>.</p>
-<p>The relay (<code>relay.paddock.ing</code>, on Cloudflare) passes data between the phone and the Hub when they are not on the same network. Everything is end-to-end encrypted between the two: the relay forwards what it cannot read, and holds it for at most two minutes when the other side is briefly offline. Turn it off with <strong>Settings › Phones &amp; remote › Use the relay when the phone is not on the same network</strong>; the phone then needs the same local or private network.</p>
+<p>The relay (<code>relay.paddock.ing</code>, on Cloudflare) passes data between the phone and the Hub when they are not on the same network. Everything is end-to-end encrypted between the two: the relay forwards what it cannot read, and holds it for at most two minutes when the other side is briefly offline. Turn it off with <strong>Settings › Network &amp; privacy › Use the relay when the phone is not on the same network</strong>; the phone then needs the same local or private network.</p>
+<h2 id="tabs">The five tabs<a class="hash" href="#tabs" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table"><table>
+<thead><tr><th>Tab</th><th>What it has</th></tr></thead>
+<tbody>
+<tr><td>Overview</td><td>The widgets, two columns wide, only to look at: the Secretary Bot&#39;s widget shows its last reply, and a tap opens its conversation</td></tr>
+<tr><td>Board</td><td><strong>Needs you</strong>, <strong>Graph</strong>, <strong>Timeline</strong> and <strong>Columns</strong>, with a filter and <strong>New team</strong></td></tr>
+<tr><td>Conversations</td><td>Every conversation, grouped by project → task → member, as in the computer&#39;s sidebar</td></tr>
+<tr><td>Plan</td><td>The calendar and the rules, each date a small heading</td></tr>
+<tr><td>Me</td><td>Quotas, Routing, Agent programs, Devices, Extensions, Deliverables and Settings</td></tr>
+</tbody></table></div>
+<p>Dialogs come up from the bottom of the screen. Where a page shows ⓘ, a tap on it shows the explanation.</p>
 <h2 id="approve">Approving from the phone<a class="hash" href="#approve" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>The <strong>Board</strong> tab lists the waiting approvals with <strong>Allow</strong> and <strong>Deny</strong> on each card, and <strong>Allow all</strong> or <strong>Deny all</strong> per Agent. The other tabs are <strong>Conversations</strong>, <strong>Subscriptions</strong> and <strong>Me</strong>. Notifications say which Agent needs you; turn them off in Paddock&#39;s <strong>Settings › Notifications</strong> or in the phone&#39;s settings.</p>
+<p><strong>Board › Needs you</strong> lists the waiting approvals with <strong>Allow</strong> and <strong>Deny</strong> on each card, and <strong>Allow all</strong> or <strong>Deny all</strong> per Agent. Notifications say which Agent needs you; turn them off in Paddock&#39;s <strong>Settings › General</strong> or in the phone&#39;s settings.</p>
 <h2 id="sample">Just looking<a class="hash" href="#sample" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Without a Hub, <strong>Look around first</strong> opens a sample workspace on the phone where nothing runs.</p>
 </article>
@@ -86,7 +99,7 @@
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/phone.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
 </main>
 
-<aside class="dtoc"><p>On this page</p><a href="#pair">Pair</a><a href="#codes">The short code and the compatibility code</a><a href="#relay">On the same network, and away from it</a><a href="#approve">Approving from the phone</a><a href="#sample">Just looking</a></aside>
+<aside class="dtoc"><p>On this page</p><a href="#pair">Pair</a><a href="#codes">The short code and the compatibility code</a><a href="#relay">On the same network, and away from it</a><a href="#tabs">The five tabs</a><a href="#approve">Approving from the phone</a><a href="#sample">Just looking</a></aside>
 </div>
 
 <footer><div class="wrap">

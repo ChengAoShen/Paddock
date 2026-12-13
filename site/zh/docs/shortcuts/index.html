@@ -32,12 +32,14 @@
     <a href="../first-steps/">五分钟上手</a>
     <a href="../concepts/">一页看懂概念</a>
     <p>日常使用</p>
+    <a href="../overview/">总览和秘书 Bot</a>
     <a href="../conversations/">对话</a>
     <a href="../teams/">团队</a>
     <a href="../board/">看板和关系图</a>
-    <a href="../rules/">规则</a>
+    <a href="../rules/">计划和规则</a>
     <a href="../deliverables/">交付物</a>
-    <a href="../subscriptions/">订阅和额度池</a>
+    <a href="../worktrees/">工作目录</a>
+    <a href="../subscriptions/">额度和额度池</a>
     <a href="../routing/">路由与分组</a>
     <a href="../agents/">Agent 程序</a>
     <a href="../extensions/">扩展</a>
@@ -66,7 +68,7 @@
 <div class="table"><table>
 <thead><tr><th>操作</th><th>macOS</th><th>Windows 和 Linux</th></tr></thead>
 <tbody>
-<tr><td>启动 Agent（新建团队）</td><td><kbd>⌘N</kbd></td><td><kbd>Ctrl</kbd>+<kbd>N</kbd></td></tr>
+<tr><td>打开 ＋ 新建菜单</td><td><kbd>⌘N</kbd></td><td><kbd>Ctrl</kbd>+<kbd>N</kbd></td></tr>
 <tr><td>命令面板：操作、页面、Agent、所有对话的全文</td><td><kbd>⌘K</kbd></td><td><kbd>Ctrl</kbd>+<kbd>K</kbd></td></tr>
 <tr><td>下一个需要处理的对话</td><td><kbd>⌘J</kbd></td><td><kbd>Ctrl</kbd>+<kbd>J</kbd></td></tr>
 <tr><td>筛选侧栏的树</td><td><kbd>⌘⇧F</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd></td></tr>
@@ -81,15 +83,16 @@
 <div class="table"><table>
 <thead><tr><th>页面</th><th>macOS</th><th>Windows 和 Linux</th></tr></thead>
 <tbody>
-<tr><td>团队看板</td><td><kbd>⌥⌘1</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd></td></tr>
-<tr><td>对话</td><td><kbd>⌥⌘2</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>2</kbd></td></tr>
-<tr><td>交付物</td><td><kbd>⌥⌘3</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>3</kbd></td></tr>
-<tr><td>订阅</td><td><kbd>⌥⌘4</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>4</kbd></td></tr>
-<tr><td>路由与分组</td><td><kbd>⌥⌘5</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>5</kbd></td></tr>
-<tr><td>Agent 程序</td><td><kbd>⌥⌘6</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>6</kbd></td></tr>
-<tr><td>设备</td><td><kbd>⌥⌘7</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>7</kbd></td></tr>
-<tr><td>扩展</td><td><kbd>⌥⌘8</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>8</kbd></td></tr>
-<tr><td>规则</td><td><kbd>⌥⌘9</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>9</kbd></td></tr>
+<tr><td>总览</td><td><kbd>⌥⌘1</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd></td></tr>
+<tr><td>团队看板</td><td><kbd>⌥⌘2</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>2</kbd></td></tr>
+<tr><td>对话</td><td><kbd>⌥⌘3</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>3</kbd></td></tr>
+<tr><td>计划</td><td><kbd>⌥⌘4</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>4</kbd></td></tr>
+<tr><td>交付物</td><td><kbd>⌥⌘5</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>5</kbd></td></tr>
+<tr><td>额度</td><td><kbd>⌥⌘6</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>6</kbd></td></tr>
+<tr><td>路由</td><td><kbd>⌥⌘7</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>7</kbd></td></tr>
+<tr><td>Agent 程序</td><td><kbd>⌥⌘8</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>8</kbd></td></tr>
+<tr><td>设备</td><td><kbd>⌥⌘9</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>9</kbd></td></tr>
+<tr><td>扩展</td><td><kbd>⌥⌘0</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>0</kbd></td></tr>
 </tbody></table></div>
 <h2 id="conversation">对话里<a class="hash" href="#conversation" aria-hidden="true" tabindex="-1">#</a></h2>
 <div class="table"><table>
@@ -103,7 +106,6 @@
 <tr><td>旁支提问</td><td><kbd>⌘⇧B</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd></td></tr>
 <tr><td>上一列、下一列</td><td><kbd>⌥⌘←</kbd> <kbd>⌥⌘→</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>←</kbd> <kbd>→</kbd></td></tr>
 <tr><td>轮流切换各列</td><td><kbd>⌃Tab</kbd> <kbd>⌃⇧Tab</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Tab</kbd>、<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd></td></tr>
-<tr><td>开始新任务</td><td><kbd>⌘⏎</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td></tr>
 </tbody></table></div>
 <p>在输入框里，<kbd>↑</kbd> <kbd>↓</kbd> 加 <kbd>Tab</kbd> 或 <kbd>⏎</kbd> 从 <code>/</code> 命令和 <code>@</code> 提及的列表里选；<kbd>Esc</kbd> 关掉列表。</p>
 <h2 id="board">团队看板<a class="hash" href="#board" aria-hidden="true" tabindex="-1">#</a></h2>

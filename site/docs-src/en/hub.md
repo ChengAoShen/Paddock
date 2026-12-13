@@ -6,12 +6,12 @@ Your network has one **Hub**: the machine that keeps the Agents, conversations, 
 
 ## Add a machine over SSH {#ssh}
 
-1. Open **Devices › Machines** and click **Add a machine** (or **＋ Add a machine over SSH** at the foot of the sidebar).
+1. Open **Devices** (in the sidebar's **Resources**) › **Machines** and click **Add a machine**.
 2. Pick a host from your SSH config, or type one.
 3. The first time, check the host's fingerprint and click **Trust and add**. If the machine does not take your SSH key, enter its password once to install a key; the password is not saved.
 4. Paddock connects, puts itself there and starts its agent service. It takes up to a minute the first time. Nothing has to be installed on that machine beforehand.
 
-The machine then shows on the page and in the sidebar, and you can pick it when you start a team or send a worker. Its Agents use the Hub's pool: sign-ins and keys stay on the Hub, and the machine's model requests go back to the Hub through the link. If the link drops, those requests wait for it (up to 15 minutes) and Agents keep running.
+The machine then shows on the page, and you can pick it for a new Agent or a worker. Its Agents use the Hub's pool: sign-ins and keys stay on the Hub, and the machine's model requests go back to the Hub through the link. If the link drops, those requests wait for it (up to 15 minutes) and Agents keep running.
 
 ## A machine's card {#card}
 

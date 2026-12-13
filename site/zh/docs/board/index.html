@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>看板和关系图 · Paddock 文档</title>
-<meta name="description" content="团队看板 一次显示所有团队，有三种视图，旁边是审批。看板左上角的按钮切换视图；可以按项目、状态、Agent 类型或机器筛选。">
+<meta name="description" content="团队看板 一次显示所有团队，有三种视图，旁边是审批。看板左上角的按钮切换视图；可以按项目、状态、Agent 类型或机器筛选。新增 打开关系图的 ＋ 新建菜单。">
 <link rel="icon" href="../../../img/icon-dark.png">
 <link rel="alternate" hreflang="en" href="../../../docs/board/">
 <link rel="stylesheet" href="../../../style.css">
@@ -32,12 +32,14 @@
     <a href="../first-steps/">五分钟上手</a>
     <a href="../concepts/">一页看懂概念</a>
     <p>日常使用</p>
+    <a href="../overview/">总览和秘书 Bot</a>
     <a href="../conversations/">对话</a>
     <a href="../teams/">团队</a>
     <a href="../board/" aria-current="page">看板和关系图</a>
-    <a href="../rules/">规则</a>
+    <a href="../rules/">计划和规则</a>
     <a href="../deliverables/">交付物</a>
-    <a href="../subscriptions/">订阅和额度池</a>
+    <a href="../worktrees/">工作目录</a>
+    <a href="../subscriptions/">额度和额度池</a>
     <a href="../routing/">路由与分组</a>
     <a href="../agents/">Agent 程序</a>
     <a href="../extensions/">扩展</a>
@@ -61,12 +63,12 @@
 <article class="prose">
 <p class="dgroup">日常使用</p>
 <h1>看板和关系图</h1>
-<p><strong>团队看板</strong> 一次显示所有团队，有三种视图，旁边是审批。看板左上角的按钮切换视图；可以按项目、状态、Agent 类型或机器筛选。</p>
+<p><strong>团队看板</strong> 一次显示所有团队，有三种视图，旁边是审批。看板左上角的按钮切换视图；可以按项目、状态、Agent 类型或机器筛选。<strong>新增</strong> 打开关系图的 <a href="../teams/#drafts">＋ 新建菜单</a>。</p>
 <h2 id="graph">关系图<a class="hash" href="#graph" aria-hidden="true" tabindex="-1">#</a></h2>
 <figure><img src="../../../img/board-hd.jpg" alt="关系图：主控、它派出的工作 Agent 和子 Agent，右边是审批" width="2880" height="1800" loading="lazy"><figcaption>关系图：主控、它派出的工作 Agent 和子 Agent，右边是审批</figcaption></figure>
 <p>谁是主控，派出了哪些工作 Agent 和子 Agent，它们之间说了什么。</p>
 <ul>
-<li><strong>单击</strong> 卡片选中它：侧边面板显示它的程序、模型、状态和目标，程序和模型的选择控件，交接历史和常用操作。</li>
+<li><strong>单击</strong> 卡片选中它：侧边面板显示它的程序、模型、状态和目标，程序和模型的选择控件，交接历史和常用操作。虚线卡片是待启动的 Agent：见<a href="../teams/#drafts">在关系图上搭团队</a>。</li>
 <li><strong>双击</strong> 打开它的对话；<kbd>⌘</kbd> 点击在当前对话旁边打开；右键打开它的菜单。</li>
 <li><strong>拖动</strong> 卡片，它下面的整棵树一起移动。</li>
 <li>用 <kbd>⌘</kbd><kbd>+</kbd> 和 <kbd>⌘</kbd><kbd>−</kbd> <strong>缩放</strong>；<kbd>⌘0</kbd> 适应整张图，<kbd>⌘1</kbd> 是 100%。缩小时只看状态点；55% 起每张卡片显示名字、模型和正在做什么。</li>
@@ -77,21 +79,23 @@
 <h2 id="columns">看板列<a class="hash" href="#columns" aria-hidden="true" tabindex="-1">#</a></h2>
 <figure><img src="../../../img/columns-hd.jpg" alt="看板列" width="2880" height="1800" loading="lazy"><figcaption>看板列</figcaption></figure>
 <p>Agent 是卡片，按状态分列：<strong>需要你</strong>、<strong>工作中</strong>、<strong>排队与空闲</strong>、<strong>完成</strong>，有停下的 Agent 时还有 <strong>已停止</strong>。像管工单一样管理它们。</p>
-<h2 id="side">审批、团队消息、秘书 Bot<a class="hash" href="#side" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>右侧栏有三个标签。</p>
+<h2 id="side">审批和团队消息<a class="hash" href="#side" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>右侧栏有两个标签。</p>
 <ul>
-<li><strong>审批</strong>：所有 Agent 等着你处理的请求，按团队和 Agent 分组，每个 Agent 有 <strong>全部允许</strong> 和 <strong>全部拒绝</strong>。危险操作会标出来。用键盘：<kbd>↑</kbd> <kbd>↓</kbd> 选择，<kbd>⏎</kbd> 允许一次，<kbd>⌘</kbd><kbd>⏎</kbd> 总是允许，<kbd>⌫</kbd> 拒绝。</li>
+<li><strong>审批</strong>：所有 Agent 等着你处理的请求，按团队和 Agent 分组，每个 Agent 有 <strong>全部允许</strong> 和 <strong>全部拒绝</strong>。危险操作会标出来；秘书 Bot 打开时，它的建议附在卡片上，带 <strong>照办</strong>。用键盘：<kbd>↑</kbd> <kbd>↓</kbd> 选择，<kbd>⏎</kbd> 允许一次，<kbd>⌘</kbd><kbd>⏎</kbd> 总是允许，<kbd>⌫</kbd> 拒绝。</li>
 <li><strong>团队消息</strong>：一个团队里的 Agent 之间说了什么。你也可以给团队发消息，用 <code>@</code> 提到某个 Agent。</li>
-<li><strong>秘书 Bot</strong>：一个常驻、记性好的 Agent，替你盯着所有团队，告诉你哪里需要你，并在审批上附上它的建议。在 <strong>设置 › 秘书 Bot</strong> 里打开。</li>
 </ul>
+<p>秘书 Bot 不在这里占标签：它固定在侧栏项目树的最上面，总览里有它的小组件，见<a href="../overview/#secretary">总览</a>。</p>
 <p>右侧栏可以折成一条窄边，上面仍显示等待中的审批数。</p>
 <p>底部那一条是额度池各账号的额度，一眼就能看到。</p>
+<h2 id="phone">手机上<a class="hash" href="#phone" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><strong>看板</strong> 标签是大标题，右边是筛选和 <strong>新建</strong>；下面一排分段：<strong>需要你</strong>、<strong>关系图</strong>、<strong>时间线</strong> 和 <strong>看板列</strong>。</p>
 </article>
-<nav class="dpn"><a class="prev" href="../teams/"><small>上一页</small><b>团队</b></a><a class="next" href="../rules/"><small>下一页</small><b>规则</b></a></nav>
+<nav class="dpn"><a class="prev" href="../teams/"><small>上一页</small><b>团队</b></a><a class="next" href="../rules/"><small>下一页</small><b>计划和规则</b></a></nav>
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/board.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
 </main>
 
-<aside class="dtoc"><p>本页内容</p><a href="#graph">关系图</a><a href="#timeline">时间线</a><a href="#columns">看板列</a><a href="#side">审批、团队消息、秘书 Bot</a></aside>
+<aside class="dtoc"><p>本页内容</p><a href="#graph">关系图</a><a href="#timeline">时间线</a><a href="#columns">看板列</a><a href="#side">审批和团队消息</a><a href="#phone">手机上</a></aside>
 </div>
 
 <footer><div class="wrap">

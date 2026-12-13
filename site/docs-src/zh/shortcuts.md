@@ -6,7 +6,7 @@ Windows 和 Linux 上，<kbd>Ctrl</kbd> 代替 <kbd>⌘</kbd>，<kbd>Alt</kbd> �
 
 | 操作 | macOS | Windows 和 Linux |
 |---|---|---|
-| 启动 Agent（新建团队） | <kbd>⌘N</kbd> | <kbd>Ctrl</kbd>+<kbd>N</kbd> |
+| 打开 ＋ 新建菜单 | <kbd>⌘N</kbd> | <kbd>Ctrl</kbd>+<kbd>N</kbd> |
 | 命令面板：操作、页面、Agent、所有对话的全文 | <kbd>⌘K</kbd> | <kbd>Ctrl</kbd>+<kbd>K</kbd> |
 | 下一个需要处理的对话 | <kbd>⌘J</kbd> | <kbd>Ctrl</kbd>+<kbd>J</kbd> |
 | 筛选侧栏的树 | <kbd>⌘⇧F</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> |
@@ -22,15 +22,16 @@ Windows 和 Linux 上，<kbd>Ctrl</kbd> 代替 <kbd>⌘</kbd>，<kbd>Alt</kbd> �
 
 | 页面 | macOS | Windows 和 Linux |
 |---|---|---|
-| 团队看板 | <kbd>⌥⌘1</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd> |
-| 对话 | <kbd>⌥⌘2</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>2</kbd> |
-| 交付物 | <kbd>⌥⌘3</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>3</kbd> |
-| 订阅 | <kbd>⌥⌘4</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>4</kbd> |
-| 路由与分组 | <kbd>⌥⌘5</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>5</kbd> |
-| Agent 程序 | <kbd>⌥⌘6</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>6</kbd> |
-| 设备 | <kbd>⌥⌘7</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>7</kbd> |
-| 扩展 | <kbd>⌥⌘8</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>8</kbd> |
-| 规则 | <kbd>⌥⌘9</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>9</kbd> |
+| 总览 | <kbd>⌥⌘1</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd> |
+| 团队看板 | <kbd>⌥⌘2</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>2</kbd> |
+| 对话 | <kbd>⌥⌘3</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>3</kbd> |
+| 计划 | <kbd>⌥⌘4</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>4</kbd> |
+| 交付物 | <kbd>⌥⌘5</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>5</kbd> |
+| 额度 | <kbd>⌥⌘6</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>6</kbd> |
+| 路由 | <kbd>⌥⌘7</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>7</kbd> |
+| Agent 程序 | <kbd>⌥⌘8</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>8</kbd> |
+| 设备 | <kbd>⌥⌘9</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>9</kbd> |
+| 扩展 | <kbd>⌥⌘0</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>0</kbd> |
 
 ## 对话里 {#conversation}
 
@@ -44,7 +45,6 @@ Windows 和 Linux 上，<kbd>Ctrl</kbd> 代替 <kbd>⌘</kbd>，<kbd>Alt</kbd> �
 | 旁支提问 | <kbd>⌘⇧B</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> |
 | 上一列、下一列 | <kbd>⌥⌘←</kbd> <kbd>⌥⌘→</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>←</kbd> <kbd>→</kbd> |
 | 轮流切换各列 | <kbd>⌃Tab</kbd> <kbd>⌃⇧Tab</kbd> | <kbd>Ctrl</kbd>+<kbd>Tab</kbd>、<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> |
-| 开始新任务 | <kbd>⌘⏎</kbd> | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> |
 
 在输入框里，<kbd>↑</kbd> <kbd>↓</kbd> 加 <kbd>Tab</kbd> 或 <kbd>⏎</kbd> 从 `/` 命令和 `@` 提及的列表里选；<kbd>Esc</kbd> 关掉列表。
 
