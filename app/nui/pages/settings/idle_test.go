@@ -75,11 +75,11 @@ func TestSettingsHubErrorsPlain(t *testing.T) {
 	}
 }
 
-// Settings has the Hub's two switches (both on until changed) with their
-// explanations; changing one reaches the Hub and leaves the other alone.
+// Settings has the Hub's auto-merge switch and the worktree folders' card
+// (both switches on until changed); changing one leaves the other alone.
 func TestAutoSwitches(t *testing.T) {
 	a, tt := settingsAt(t, "/settings?section=agents", "en", 1440, 3000)
-	for _, s := range []string{"Merge members' branches into their lead's when done", "Remove merged worktrees after 7 days asleep"} {
+	for _, s := range []string{"Merge members' branches into their lead's when done", "Clean up worktree folders automatically"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
@@ -101,7 +101,7 @@ func TestAutoSwitches(t *testing.T) {
 // The switches show in Chinese.
 func TestAutoSwitchesZh(t *testing.T) {
 	_, tt := settingsAt(t, "/settings?section=agents", "zh", 1440, 3000)
-	if !tt.HasText("成员完成后合并到主控的分支") || !tt.HasText("休眠满 7 天后删除已合并的工作树") {
+	if !tt.HasText("成员完成后合并到主控的分支") || !tt.HasText("自动清理工作目录") {
 		t.Errorf("no zh switches: %q", tt.Texts())
 	}
 }

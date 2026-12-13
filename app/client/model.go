@@ -289,12 +289,15 @@ type Agent struct {
 	Error string `json:"error,omitempty"`
 	// View is "terminal" while the session shows its agent's own TUI
 	// (terminal mode); "" in conversation mode.
-	View      string `json:"view,omitempty"`
-	Branch    string `json:"branch,omitempty"`
-	Dir       string `json:"dir,omitempty"`
-	Turns     int    `json:"turns"`
-	TokensIn  int64  `json:"tokens_in"`
-	TokensOut int64  `json:"tokens_out"`
+	View   string `json:"view,omitempty"`
+	Branch string `json:"branch,omitempty"`
+	Dir    string `json:"dir,omitempty"`
+	// Worktree: it works in a worktree of its own (archive, delete, pin
+	// in its ⋯).
+	Worktree  bool  `json:"worktree,omitempty"`
+	Turns     int   `json:"turns"`
+	TokensIn  int64 `json:"tokens_in"`
+	TokensOut int64 `json:"tokens_out"`
 	// TokensCached is the part of TokensIn read from the cache.
 	TokensCached int64 `json:"tokens_cached,omitempty"`
 	// ContextUsed of ContextSize tokens fill the model's window; Size 0

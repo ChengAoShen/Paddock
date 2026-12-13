@@ -11,9 +11,9 @@ import (
 
 const switchesKey = "hub-switches"
 
-// autoRows are the Hub's two switches, under the idle stop: a member's
-// branch merged into its lead's when it is done, and its merged worktree
-// removed after a week asleep (GET/PUT /v1/reclaim). Only with full
+// autoRows is the Hub's auto-merge switch, under the idle stop: a
+// member's branch merged into its lead's when it is done (GET/PUT
+// /v1/reclaim). Auto-clean is in the worktree folders' card (worktrees.go). Only with full
 // permission, on a source whose Hub has them and once it has answered.
 func autoRows(c *ui.Context, p *nui.Page) {
 	if !nui.Can(p.Workspace(), "full") {
@@ -54,10 +54,5 @@ func autoRows(c *ui.Context, p *nui.Page) {
 		nui.T("A member's finished work joins its lead's branch by itself; on a conflict the lead is told."),
 		d.Value.AutoMerge, func(am client.SettingsAPI, ctx context.Context, on bool) error {
 			return am.SetHubSwitches(ctx, &on, nil)
-		})
-	row(nui.T("Remove merged worktrees after 7 days asleep"),
-		nui.T("A finished member's clean, merged worktree is removed once it has slept a week; its branch stays."),
-		d.Value.AutoClean, func(am client.SettingsAPI, ctx context.Context, on bool) error {
-			return am.SetHubSwitches(ctx, nil, &on)
 		})
 }

@@ -278,6 +278,7 @@ func (m *Mock) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	m.syncSessionLocked(d)
 	d.Steer = mockSteers(d.Agent.Program)
 	out := clone(d)
+	out.Agent.Worktree = strings.HasPrefix(out.Agent.Branch, "paddock/") // the sample's own worktrees
 	if u, ok := mockPoolUse[id]; ok && out.Account == "" {
 		out.Account, out.PoolUse = u.Account, []PoolUse{u}
 	}
