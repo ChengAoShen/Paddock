@@ -198,3 +198,30 @@ func TestMockProjectsFollowArchive(t *testing.T) {
 		t.Fatal("gone mark lost")
 	}
 }
+
+// The Hub marks a session's project gone by its repository's folder, not
+// its worktree's: a repository with removed worktrees stays on the lists
+// while idle; one whose folder was deleted leaves them once nothing in it
+// is at work.
+func TestGoneIdleByRepository(t *testing.T) {
+	const repo, wt = "/p/repo", "/p/repo/.paddock/worktrees/abc"
+	kept := []AgentdMeta{
+		{ID: "main", Dir: repo, Status: "stopped"},
+		{ID: "merged", Dir: wt, Repo: repo, Checkout: repo, Worktree: wt, Status: "stopped"},
+		{ID: "mate", Dir: "/p/repo/.paddock/worktrees/def", Checkout: repo, Status: "idle"},
+	}
+	if g := goneIdle(kept); len(g) != 0 {
+		t.Fatalf("worktrees removed, repository there: hidden %v", g)
+	}
+	gone := []AgentdMeta{
+		{ID: "a", Dir: "/p/old", DirGone: true, Status: "stopped"},
+		{ID: "b", Dir: "/p/old/.paddock/worktrees/x", Repo: "/p/old", DirGone: true, Status: "idle"},
+	}
+	if g := goneIdle(gone); !g["a"] || !g["b"] {
+		t.Fatalf("repository deleted, idle: hidden %v", g)
+	}
+	gone[1].Status = "running"
+	if g := goneIdle(gone); len(g) != 0 {
+		t.Fatalf("repository deleted, one at work: hidden %v", g)
+	}
+}
