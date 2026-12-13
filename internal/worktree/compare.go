@@ -64,3 +64,23 @@ func CommitAll(dir, msg string) (committed bool, err error) {
 	}
 	return true, nil
 }
+
+// AheadBehind counts the commits branch has that base has not (ahead) and
+// those base has that branch has not (behind); ok is false when git
+// cannot tell (a branch is gone).
+func AheadBehind(repo, base, branch string) (ahead, behind int, ok bool) {
+	if base == "" || branch == "" || strings.HasPrefix(base, "-") || strings.HasPrefix(branch, "-") {
+		return 0, 0, false
+	}
+	out, err := git(repo, nil, "rev-list", "--left-right", "--count", "refs/heads/"+base+"...refs/heads/"+branch)
+	if err != nil {
+		return 0, 0, false
+	}
+	f := strings.Fields(out)
+	if len(f) != 2 {
+		return 0, 0, false
+	}
+	behind, _ = strconv.Atoi(f[0])
+	ahead, _ = strconv.Atoi(f[1])
+	return ahead, behind, true
+}

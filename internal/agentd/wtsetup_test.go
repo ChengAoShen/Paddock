@@ -27,4 +27,15 @@ func TestWorktreeSetupRuns(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(meta.Worktree, "setup.txt")); err != nil || string(b) != "ready\n" {
 		t.Fatalf("setup output %q %v", b, err)
 	}
+	if r, ok := m.LastSetup(repo); !ok || !r.OK || r.Running || r.Session != meta.ID || r.Command != "echo ready > setup.txt" {
+		t.Fatalf("last run %+v %v", r, ok)
+	}
+	m.SetWorktreeSetup(func(string) string { return "echo broken; exit 3" })
+	if _, err := m.Create(context.Background(), CreateRequest{Agent: "fake", Dir: repo, Worktree: true}); err != nil {
+		t.Fatal(err)
+	}
+	setupRuns.Wait()
+	if r, _ := m.LastSetup(repo); r.OK || r.Output != "broken\n" || r.Error == "" {
+		t.Fatalf("failed run %+v", r)
+	}
 }
