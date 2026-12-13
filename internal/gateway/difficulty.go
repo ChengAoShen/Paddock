@@ -36,16 +36,41 @@ type difficulty struct {
 }
 
 // backgroundMarks are prompts agents send for their own housekeeping:
-// Claude Code's titles, topic checks and summaries, Codex's compaction.
+// Claude Code's titles, topic checks and summaries.
 var backgroundMarks = []string{
 	"extract a 2-3 word title",
 	"new conversation topic",
 	"write a 5-10 word title",
 	"generate a concise",
-	"context checkpoint compaction",
-	"create a detailed summary of the conversation",
 	"summarize this coding conversation",
 	"summarize the conversation",
+}
+
+// compactMarks are the prompts an agent compacts its own conversation
+// with: Codex's checkpoint, Claude Code's /compact. A compaction is the
+// conversation itself, whole, asked for a summary: it goes where the
+// conversation's turns go (its group, its tier, its account and prompt
+// cache), never to the titles group or the light tier (magpie keeps a
+// compaction on the model asked, codexCompactTo).
+var compactMarks = []string{
+	"context checkpoint compaction",
+	"create a detailed summary of the conversation",
+}
+
+// isCompaction reports whether the request compacts its conversation: a
+// Responses compaction (compact), or a compaction prompt.
+func isCompaction(m translate.MsgRequest, compact bool) bool {
+	if compact {
+		return true
+	}
+	sys := strings.ToLower(m.System.Text())
+	turn := strings.ToLower(latestUserText(m))
+	for _, mark := range compactMarks {
+		if strings.Contains(sys, mark) || strings.Contains(turn, mark) {
+			return true
+		}
+	}
+	return false
 }
 
 var (
@@ -272,12 +297,12 @@ func (g *Gateway) tieredGroup(model string) (config.Group, bool) {
 }
 
 // isBackgroundRequest reports whether the request is an agent's stateless
-// housekeeping task (title, topic check, summary, compaction, or explicit
+// housekeeping task (title, topic check, summary, or explicit
 // background model). Such requests route to the light tier without reading
 // or overwriting the main conversation's sticky prompt-cache seat.
 func isBackgroundRequest(m translate.MsgRequest, model string, compact bool) bool {
-	if compact {
-		return true
+	if isCompaction(m, compact) {
+		return false // the conversation's own request (compactMarks)
 	}
 	lowModel := strings.ToLower(model)
 	if strings.Contains(lowModel, "haiku") || strings.Contains(lowModel, "-nano") || strings.Contains(lowModel, "flash-lite") {
@@ -306,7 +331,7 @@ func (g *Gateway) stickySeatAvailable(targets []Target, st stick) bool {
 			if a.ID != st.account {
 				continue
 			}
-			if a.State.Resting(now) {
+			if a.State.RestingFor(t.Model, now) {
 				return false
 			}
 			if spent, _ := a.State.Spent(t.Model); spent {
@@ -349,9 +374,6 @@ func (g *Gateway) pickTier(ctx context.Context, in *inbound) {
 		}
 	}
 	d := classify(in.hub, in.raw, in.model, gr.Tiers.HeavyTokens)
-	if in.compact && d.Tier != TierLight {
-		d = tierOf(TierLight, 0, []Code{code(SigBackground, "compaction")})
-	}
 	in.tier, in.tierWhy, in.tierCodes, in.tierGroup = d.Tier, d.Reason, d.Codes, gr.ID
 	var fb *Code
 	in.via, _, fb = g.tierRoute(ctx, gr, d.Tier)
@@ -458,7 +480,7 @@ func hasRoom(ts []Target) bool {
 	now := pool.Now()
 	for _, t := range ts {
 		for _, a := range t.Provider.Accounts() {
-			if a.State.Resting(now) {
+			if a.State.RestingFor(t.Model, now) {
 				continue
 			}
 			if spent, _ := a.State.Spent(t.Model); spent {

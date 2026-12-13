@@ -117,6 +117,10 @@ func view(c *ui.Context, p *nui.Page) {
 	}
 	if p.Phone {
 		nui.PhoneTitle(c, p, nui.T("Conversations"))
+		// The Secretary Bot pinned at the top, as the computer's tree pins it.
+		if w != nil {
+			nui.PhoneSecretaryRow(c, p, w)
+		}
 		if !f.any() {
 			inbox(c, p)
 		}
@@ -151,7 +155,13 @@ func view(c *ui.Context, p *nui.Page) {
 			})
 		}
 		notice(c, p)
-		body()
+		// Live, unsearched, unfiltered: the tree, as the computer's sidebar
+		// (SPEC §9); else the list of what matches.
+		if w != nil && q == "" && !f.any() && f.arch == "" {
+			phoneTreeView(c, p, w)
+		} else {
+			body()
+		}
 		if nui.Btn(c, nui.T("Import external conversations"), "import", nui.BtnDefault, nui.BtnMd).Margin(12, 0).Clicked() {
 			openImport(p, false)
 		}

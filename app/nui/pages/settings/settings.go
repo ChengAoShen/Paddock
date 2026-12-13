@@ -106,12 +106,16 @@ func run(p *nui.Page, st *state, what string, fn func() error, done ...func(erro
 func appearance(c *ui.Context, p *nui.Page) {
 	s := p.App.Settings()
 	group(c, nui.T("Appearance"), func() {
-		nui.SettingRow(c, nui.T("Use Overview as home page"), "", func() {
-			on := s.HomeAsStart
-			if nui.Toggle(c, &on).Label(nui.T("Use Overview as home page")).Changed() {
-				p.App.SaveSettings(func(s *nui.Settings) { s.HomeAsStart = on })
-			}
-		})
+		// A phone always opens on its first tab, the Overview (SPEC §9):
+		// the choice is the computer's only.
+		if !p.Phone {
+			nui.SettingRow(c, nui.T("Use Overview as home page"), "", func() {
+				on := s.HomeAsStart
+				if nui.Toggle(c, &on).Label(nui.T("Use Overview as home page")).Changed() {
+					p.App.SaveSettings(func(s *nui.Settings) { s.HomeAsStart = on })
+				}
+			})
+		}
 		nui.SettingRow(c, nui.T("Theme"), "", func() {
 			theme := s.Theme
 			if nui.Seg(c, &theme, nui.Opts("system", nui.T("System"), "light", nui.T("Light"), "dark", nui.T("Dark"))).Changed() {

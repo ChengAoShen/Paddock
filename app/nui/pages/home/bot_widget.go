@@ -2,6 +2,7 @@ package home
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -13,7 +14,9 @@ import (
 // The Secretary Bot's widget (SPEC §2.1): at 1×1 how many suggestions
 // wait; two rows high what it said last; three and more the conversation
 // so far (what it said, what it proposes); four and more its suggestion
-// to act on; a line to it at the bottom from two rows up.
+// to act on; a line to it at the bottom from two rows up. On a phone it
+// only shows what it said last (three lines at most) and a tap opens its
+// conversation.
 func init() {
 	nui.RegisterWidgetKind(nui.WidgetKind{
 		Kind: "bot", Name: func() string { return nui.T("Secretary Bot") },
@@ -100,14 +103,18 @@ func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 		default:
 			ui.Row(c).Gap(8).AlignItems(ui.Start).MinWidth(0).Children(func() {
 				kit.SecretaryAvatar(c, 22)
-				lines := 2
-				if hh == 1 {
-					lines = 1
-				} else if hh >= 3 {
-					lines = 3 * hh
+				lines := botLines(p.Phone, hh)
+				said := sec.Last
+				if p.Phone {
+					said = plainReply(said)
 				}
-				ui.Text(c, sec.Last).FontSize(nui.FSSm).LineHeight(1.55).TextColor(k.Text).MaxLines(lines).Shrink(1).MinWidth(0)
+				ui.Text(c, said).FontSize(nui.FSSm).LineHeight(1.55).TextColor(k.Text).MaxLines(lines).Shrink(1).MinWidth(0)
 			})
+		}
+		if p.Phone {
+			// A phone's Overview only shows (SPEC §11.2): what it said last;
+			// a tap opens its conversation, where the person types.
+			return
 		}
 		if hh >= 3 {
 			proposalCard(c, p, w, st, session, route)
@@ -127,7 +134,41 @@ func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 	})
 	// The line stays while the Bot is off: what is typed still becomes a
 	// plan to confirm, or a new task.
-	if hh > 1 {
+	if botComposer(p.Phone, hh) {
 		composer(c, p, w, st)
 	}
 }
+
+// botLines is how many lines of what the Bot said last its widget shows:
+// on a phone never more than three (SPEC §11.2).
+func botLines(phone bool, hh int) int {
+	switch {
+	case phone:
+		return 3
+	case hh == 1:
+		return 1
+	case hh >= 3:
+		return 3 * hh
+	}
+	return 2
+}
+
+// plainReply is a reply as one run of words for a few lines: Markdown's
+// marks and list bullets gone, its lines joined ("有两个 Agent 卡住了：
+// 前端在等你允许…", not "- **前端**在等…" on a line of its own).
+func plainReply(s string) string {
+	var out []string
+	for _, l := range strings.Split(s, "\n") {
+		l = strings.TrimSpace(strings.NewReplacer("**", "", "__", "", "`", "").Replace(l))
+		l = strings.TrimLeft(l, "#>-*• ")
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// botComposer says whether the widget has the line to the Bot: from two
+// rows up on a computer, never on a phone (the keyboard would leave no
+// room; the Bot's conversation has the line).
+func botComposer(phone bool, hh int) bool { return !phone && hh > 1 }

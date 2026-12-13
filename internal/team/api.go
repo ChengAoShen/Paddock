@@ -58,6 +58,7 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 	h.reclaimRoutes(mux)   // reclaim.go: idle stop setting, cleaning worktrees
 	h.autoMergeRoutes(mux) // automerge.go: a team's auto-merge setting
 	h.housekeepRoutes(mux) // housekeep.go: storage overview, clean up now
+	h.versionsRoutes(mux)  // versions.go: compare a versions team's versions, keep one
 	h.worktreeRoutes(mux)  // wtlife.go: worktree rules preview, history, archive, delete, pin, project setup
 	h.draftRoutes(mux)     // drafts.go: agents set up on the Graph, not started
 	h.acceptRoutes(mux)    // accept.go: the person accepts a finished task

@@ -23,8 +23,11 @@ type attemptErr struct {
 	retry  time.Time
 	kind   pool.Failure // why the account refused (FailClient: the request)
 	// busy: the Claude bridge's line for a process never moved (no
-	// account's fault); canceled: the agent went away (nobody's fault).
-	busy, canceled bool
+	// account's fault); canceled: the agent went away (nobody's fault);
+	// unreached: no reply from the vendor's host at all (nobody rests,
+	// and the provider's other accounts, which go the same way, are not
+	// asked: magpie's unreached).
+	busy, canceled, unreached bool
 }
 
 // seat is one account of one target: the unit routing orders.
@@ -149,7 +152,8 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 				p.paused = append(p.paused, acctKey(t.Provider.ID(), a.ID))
 				continue
 			}
-			later(a.State.RestUntil())
+			restEnd, _ := a.State.RestFor(t.Model)
+			later(restEnd)
 			if spent, until := a.State.Spent(t.Model); spent {
 				later(until) // a window that limits this model is used up
 				skip(t, a, SkipSpent)
@@ -180,7 +184,7 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 	for _, s := range seats {
 		if !kept[seatKey(s.t, s.a)] {
 			why := SkipSpent
-			if s.a.State.Resting(pool.Now()) {
+			if s.a.State.RestingFor(s.t.Model, pool.Now()) {
 				why = SkipResting
 			}
 			skip(s.t, s.a, why)
@@ -243,7 +247,8 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	prev, hadPrev := g.last.get(in.logSession())
 	failed := map[string]pool.Failure{} // accounts that refused this request, by sessionAcct.key
 	bodies := map[int]built{}
-	lacking := map[int]bool{} // targets whose provider lacks the model
+	lacking := map[int]bool{}   // targets whose provider lacks the model
+	offWay := map[string]bool{} // providers whose host did not answer
 	var last *attemptErr
 	var lastSeat seat // the account that gave last
 	start := time.Now()
@@ -276,7 +281,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 		}
 	}
 	for i, s := range ordered {
-		if lacking[s.ti] {
+		if lacking[s.ti] || offWay[s.t.Provider.ID()] {
 			continue
 		}
 		b, ok := bodies[s.ti]
@@ -365,6 +370,13 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			g.holds.clear(in.logSession())
 			return
 		}
+		if aerr != nil && aerr.unreached {
+			last, lastSeat = aerr, s
+			offWay[s.t.Provider.ID()] = true
+			refused = append(refused, flowRefusal{Provider: s.t.Provider.ID(), Upstream: s.t.Model, AccountID: s.a.ID, Account: s.a.Label,
+				Status: aerr.status, Reason: refusalWhy(aerr)})
+			continue
+		}
 		if aerr != nil {
 			last, lastSeat = aerr, s
 			failed[sessionAcct{Provider: s.t.Provider.ID(), Account: s.a.ID}.key()] = aerr.kind
@@ -452,6 +464,10 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	status := last.status
 	if status < 400 {
 		status = http.StatusBadGateway
+	}
+	if status == http.StatusTooManyRequests && !freeAt.IsZero() && time.Until(freeAt) > 0 {
+		// the last refusal carries the reset known (magpie 4da183f3)
+		w.Header().Set("Retry-After", fmt.Sprint(int(time.Until(freeAt).Seconds())+1))
 	}
 	entry.Status, entry.Reason = status, last.msg
 	writeError(w, in.format, status, errType(status), last.msg)

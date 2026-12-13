@@ -17,8 +17,9 @@ type CreateRequest struct {
 	Agent string `json:"agent"`
 	// Dir is the project directory; default the current directory.
 	Dir string `json:"dir,omitempty"`
-	// Worktree gives the session its own git worktree and branch
-	// (paddock/<session id>) made from Dir's repository.
+	// Worktree gives the session its own git worktree and branch made
+	// from Dir's repository: the folder is named after the session id, the
+	// branch after the task (paddock/<slug>-<short id>, branchHint).
 	Worktree bool `json:"worktree,omitempty"`
 	// Continues is the session whose work this one carries on (a
 	// hand-off): working in that session's worktree (Dir), it is of the
@@ -160,7 +161,8 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 		if err != nil {
 			return Meta{}, fmt.Errorf("worktree: %s is not in a git repository", dir)
 		}
-		w, err := worktree.Create(worktree.CreateOptions{Repo: top, Name: meta.ID, Dir: m.opts.WorktreeDir, Base: req.Base})
+		w, err := worktree.Create(worktree.CreateOptions{Repo: top, Name: meta.ID, Dir: m.opts.WorktreeDir, Base: req.Base,
+			UseHint: true, Hint: branchHint(req)})
 		if err != nil {
 			return Meta{}, err
 		}
@@ -209,4 +211,16 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	}
 	m.goStart(s, req.LoadSession != "")
 	return meta, nil
+}
+
+// branchHint is what a new worktree's branch is named after: the title the
+// conversation was given, else its first message (worktree.BranchFor).
+func branchHint(req CreateRequest) string {
+	if strings.TrimSpace(req.Title) != "" {
+		return req.Title
+	}
+	if req.Prompt != nil {
+		return req.Prompt.Text
+	}
+	return ""
 }

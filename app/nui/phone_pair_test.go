@@ -158,8 +158,8 @@ func TestPhoneMeLeadsWithHub(t *testing.T) {
 
 // The sample chip leads to Me, whose first item is the pairing card.
 func TestPhoneSampleChipLeadsToPairing(t *testing.T) {
-	a, _ := pairPhone(t, client.NewMock(false), "/board")
-	tt := phoneTester(a, "/board")
+	a, _ := pairPhone(t, client.NewMock(false), "/sessions")
+	tt := phoneTester(a, "/sessions")
 	if err := tt.Click("Sample workspace"); err != nil {
 		t.Fatal(err)
 	}

@@ -49,7 +49,8 @@ const (
 // where it is. A press outside the panel and the anchor, Escape, the
 // anchor scrolling out of view, or its page being left closes it; presses in it stay in it.
 // Build anchor before it, in the same frame. It returns the panel, or a
-// zero Element while closed.
+// zero Element while closed. At a phone's width it is a sheet from the
+// bottom instead.
 func Popover(c *ui.Context, anchor ui.Element, open *bool, opts PopoverOpts, body func()) ui.Element {
 	if !*open {
 		return ui.Element{}
@@ -63,7 +64,18 @@ func Popover(c *ui.Context, anchor ui.Element, open *bool, opts PopoverOpts, bod
 	if w == 0 {
 		w = 290
 	}
-	ww, _ := c.Size()
+	ww, wh := c.Size()
+	if nui.IsPhoneWidth(ww) {
+		// On a phone it comes up from the bottom (SPEC §9): no room by the
+		// anchor for a panel, and a thumb reaches the bottom.
+		return nui.GuardDialog(c, open, nil, func(backdrop, panel ui.Element, _ *bool) {
+			sheetLook(c, backdrop, panel, wh)
+			ui.Box(c).Size(36, 5).Radius(3).Background(k.Track).AlignSelf(ui.Center).MarginTop(6).Shrink(0)
+			nui.Scroll(c).Shrink(1).MinHeight(0).Children(func() {
+				ui.Column(c).Padding(12, 18-nui.ScrollGutter, 20, 18).Gap(8).FontSize(nui.FSSm).LineHeight(1.5).TextColor(k.Text2).Children(body)
+			})
+		})
+	}
 	w = min(w, ww-2*popEdge)
 	at, self := popAnchors(opts)
 	return ui.PopoverBase(c, anchor, open, func(panel ui.Element) {

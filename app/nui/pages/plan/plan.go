@@ -153,14 +153,16 @@ func view(c *ui.Context, p *nui.Page) {
 		head(c, p, st, w)
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
 			chosen := tab
-			seg := kit.Segmented(c, &chosen, []nui.Option{{Value: tabCal, Label: nui.T("Calendar"), Icon: "schedule"},
-				{Value: tabRules, Label: nui.T("Rules"), Icon: "bolt"}})
+			opts := []nui.Option{{Value: tabCal, Label: nui.T("Calendar"), Icon: "schedule"},
+				{Value: tabRules, Label: nui.T("Rules"), Icon: "bolt"}}
 			if p.Phone {
-				seg.Grow(1)
+				// Across the width, its halves equal (SPEC §5): the rules are
+				// reached here on a phone.
+				kit.SegmentedFull(c, &chosen, opts)
 			} else {
 				// What each tab holds is the switch's hover tip (SPEC
 				// §11.3), not a grey line beside it.
-				seg.Tooltip(nui.T("Calendar") + ": " + nui.T("What happens at a time · the rules' next runs are here too") + "\n" +
+				kit.Segmented(c, &chosen, opts).Tooltip(nui.T("Calendar") + ": " + nui.T("What happens at a time · the rules' next runs are here too") + "\n" +
 					nui.T("Rules") + ": " + nui.T("What starts when something happens · each run leaves a mark on the calendar"))
 			}
 			if chosen != tab {
@@ -200,14 +202,14 @@ func withTab(p *nui.Page, tab string) string {
 func head(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 	newPlan := func() { st.dr = newDrawer(w, p) }
 	if p.Phone {
-		if can(w, "full") && p.BarAction(nui.T("New"), "plus", newPlan) {
+		if can(w, "full") && p.BarAction(nui.T("New plan"), "plus", newPlan) {
 			nui.PhoneTitle(c, p, nui.T("Plan"))
 			return
 		}
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
 			nui.PhoneTitle(c, p, nui.T("Plan"))
 			ui.Spacer(c)
-			if can(w, "full") && nui.Btn(c, nui.T("New"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
+			if can(w, "full") && nui.Btn(c, nui.T("New plan"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
 				newPlan()
 			}
 		})

@@ -112,7 +112,7 @@ func TestSessionWorktreeApprovalsCheckpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if meta.Branch != "paddock/"+meta.ID || !strings.Contains(meta.Dir, ".paddock") {
+	if meta.Branch != "paddock/work-now-"+meta.ID[:6] || filepath.Base(meta.Worktree) != meta.ID || !strings.Contains(meta.Dir, ".paddock") {
 		t.Fatalf("meta %+v", meta)
 	}
 	ch, err := m.Events(ctx, meta.ID, 0)

@@ -77,15 +77,15 @@ func TestSecretaryTab(t *testing.T) {
 	}
 }
 
-// On a phone, the board starts with one Secretary row: off, "Not set up",
+// On a phone, Conversations starts with one Secretary row: off, "Not set up",
 // opening Settings › Secretary; on, its last line and an unread dot,
 // opening its conversation.
 func TestPhoneSecretaryRow(t *testing.T) {
 	nui.SetLang("en")
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
-	a, b := newApp(t, "/board")
-	tt := ui.NewTester(a.PhoneView("/board"), 402, 874)
+	a, b := newApp(t, "/sessions")
+	tt := ui.NewTester(a.PhoneView("/sessions"), 402, 874)
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("Not set up") {
@@ -105,9 +105,9 @@ func TestPhoneSecretaryRow(t *testing.T) {
 		t.Fatalf("not in Settings: %q", tt.Texts())
 	}
 
-	a2, b2 := newApp(t, "/board")
+	a2, b2 := newApp(t, "/sessions")
 	mockOf(t, b2).SetSecretary(true)
-	tt = ui.NewTester(a2.PhoneView("/board"), 402, 874)
+	tt = ui.NewTester(a2.PhoneView("/sessions"), 402, 874)
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("Two agents are blocked") || tt.HasText("Not set up") {

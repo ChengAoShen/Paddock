@@ -1,7 +1,14 @@
 # Worktrees: how a conversation's folder lives and goes
 
 Each conversation that edits a repository gets its own git worktree and its
-own branch (`paddock/<session>`, in `<repo>/.paddock/worktrees/<session>`).
+own branch, in `<repo>/.paddock/worktrees/<session>`. Since 0.0.20 the branch
+is named after the task: `paddock/<slug>-<short id>`, the slug made of the
+ASCII words of the conversation's title (a teammate's is "<name>: <task>")
+or else its first message, at most 40 characters, the short id the first 6
+of the session id. A title with no ASCII word (Chinese) gives
+`paddock/<short id>`. If that branch exists, the whole id is used.
+Branches made before keep their `paddock/<session>` names; the folder name
+stays the session id (`worktree.BranchFor`).
 Read-only roles (advisor, research, plain chat) get none. The code is in
 `internal/worktree` (git) and `internal/team/wtlife.go` (rules, actions,
 routes); `internal/team/housekeep.go` runs them.
@@ -102,16 +109,36 @@ The rules run every 5 minutes, and with the daily housekeeping run. The
 daily run also removes orphan folders in `.paddock/worktrees` (unknown to
 git, older than a day) and old temporary files.
 
-## Settings (for SPEC-界面.md §8)
+## A project's worktrees (the project menu › 工作目录…)
 
-工作目录 card, in Agents & teams, under the idle stop:
+`GET /v1/projects/{id}/worktrees` lists every worktree of the project:
+each conversation's (archived ones too) and Claude Code's own in
+`.claude/worktrees`. Each row has its branch, conversation, state
+(`running`, `asleep`, `archived`, `gone`; Claude Code's `idle` or `busy`),
+ahead/behind its base (the lead's or parent's branch, else the default
+branch), uncommitted files and last activity. The sheet's actions use the
+routes above (open, archive, delete, pin; a Claude Code worktree is pinned
+by path with `PUT /v1/housekeeping/worktrees/pin`).
 
-- 自动清理工作目录: the master switch.
-- One switch per rule, in the order above. A rule's explanation shows on
-  hover, not as small print.
-- 预览: each worktree that would go (with its rule), and each that is kept
-  (with its blockers in words).
-- 执行记录: the last 10 runs ("删除 N 个，保留 M 个", the names removed,
-  and how long ago).
+`GET /v1/projects/{id}/setup` also returns `last`: the last run of the
+setup command in a new worktree (command, start, how long, ok or the
+error, the last 16 KB of output). It is kept in memory: a restarted Hub
+has none until the next run.
 
-The old switch "休眠满 7 天后删除已合并的工作树" is gone.
+## One task, several agents (versions)
+
+A versions team gives one task to several agents. Each version works in
+its own worktree on its own branch (named after it), all made from the
+same snapshot of the lead. `GET /v1/teams/{id}/versions` compares each
+version's branch with the lead's: commits ahead, files changed with
+added/deleted lines, uncommitted files, its report. `POST
+/v1/teams/{id}/versions/keep {session}` keeps one: what it left
+uncommitted is committed on its own branch, its branch is merged into the
+lead's (never into a protected branch; refused with 409 and nothing
+changed while the lead or the version is at work, while the lead's
+worktree is dirty or archived; refused with 409 on a conflict, the lead
+untouched, the version's work then committed on its own branch), and the
+other versions' folders are
+archived. A version whose archive would lose work (uncommitted files) is
+left as it is and named in `left`. The branches and conversations of all
+versions stay.

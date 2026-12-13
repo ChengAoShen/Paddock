@@ -549,11 +549,22 @@ type ImportPreview struct {
 	Missing  []MissingRef `json:"missing,omitempty"`
 	// Dropped are imported groups left with no model once the missing
 	// refs are skipped.
-	Dropped    []string          `json:"dropped,omitempty"`
+	Dropped []string `json:"dropped,omitempty"`
+	// NoAccount are candidates (model + account) whose account is not on
+	// this machine: left out of their groups, the rest imported.
+	NoAccount  []MissingSeat     `json:"no_account,omitempty"`
 	Failover   string            `json:"failover,omitempty"` // the new setting, when it changes
 	Strategies map[string]string `json:"strategies,omitempty"`
 	Aliases    map[string]string `json:"aliases,omitempty"`
 	Applied    bool              `json:"applied,omitempty"`
+}
+
+// MissingSeat is a group's candidate held to an account this machine
+// lacks.
+type MissingSeat struct {
+	Group   string `json:"group"`
+	Ref     string `json:"ref"`
+	Account string `json:"account"`
 }
 
 // importReq is POST /paddock/routing/import.
@@ -617,6 +628,26 @@ func (g *Gateway) prepare(req importReq) ([]config.Group, ImportPreview, error) 
 			gr.Tiers = &t
 		}
 		gr.Fallback = mapRef(gr.ID, gr.Fallback)
+		if len(gr.Seats) > 0 {
+			// a candidate held to an account not on this machine is
+			// left out with a word, not the whole file refused
+			var keep []config.GroupSeat
+			for _, s := range gr.Seats {
+				s.Ref, s.Account = mapRef(gr.ID, strings.TrimSpace(s.Ref)), strings.TrimSpace(s.Account)
+				if s.Ref == "" {
+					continue
+				}
+				if pid, _, _ := strings.Cut(s.Ref, "/"); s.Account != "" && !strings.HasPrefix(s.Ref, "group/") && !g.hasAccount(acctKey(pid, s.Account)) {
+					pv.NoAccount = append(pv.NoAccount, MissingSeat{Group: gr.ID, Ref: s.Ref, Account: s.Account})
+					continue
+				}
+				keep = append(keep, s)
+			}
+			if len(keep) == 0 {
+				gr.Models = nil // every candidate left out: so is the group
+			}
+			gr.Seats = keep
+		}
 		if err := g.checkGroup(&gr, ids); err != nil {
 			if es, ok := err.(errStatus); ok && strings.Contains(es.msg, "at least one model") {
 				pv.Dropped = append(pv.Dropped, gr.ID)

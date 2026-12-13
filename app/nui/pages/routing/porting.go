@@ -155,6 +155,15 @@ func importDialog(c *ui.Context, p *nui.Page, w *client.Workspace, im *importSta
 		list("Replaces", pv.Replaced)
 		list("Unchanged", pv.Same)
 		list("Left out", pv.Dropped)
+		if len(pv.NoAccount) > 0 {
+			ui.Text(c, nui.T("Candidates left out: their account is not on this machine")).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).Margin(6, 0, 0, 0)
+			for i, m := range pv.NoAccount {
+				ui.Row(c.Key(fmt.Sprint("noacct", i))).Gap(8).Children(func() {
+					ui.Text(c, m.Ref+" · "+m.Account).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).Shrink(1).MinWidth(0).SingleLine()
+					ui.Text(c, "group/"+m.Group).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text2).Shrink(0)
+				})
+			}
+		}
 		if pv.Failover != "" {
 			ui.Text(c, nui.T("Switching accounts becomes {0}", nui.T(failoverName[pv.Failover]))).FontSize(nui.FSSm).TextColor(k.Text2)
 		}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"time"
@@ -26,6 +27,43 @@ func (m *Manager) SetWorktreeSetup(f func(repo string) string) { m.setup.Store(&
 // setupRuns are the setup commands still running (tests wait for them).
 var setupRuns sync.WaitGroup
 
+// SetupRun is the last run of a project's setup command in one of its
+// worktrees (the project sheet shows it).
+type SetupRun struct {
+	Session string        `json:"session"`
+	Dir     string        `json:"dir"`
+	Command string        `json:"command"`
+	Started time.Time     `json:"started"`
+	Took    time.Duration `json:"took"`
+	Running bool          `json:"running,omitempty"`
+	OK      bool          `json:"ok"`
+	Error   string        `json:"error,omitempty"`
+	Output  string        `json:"output,omitempty"` // the last 16 KB
+}
+
+// setupLast holds the last SetupRun of each repository (its main checkout).
+var setupLast sync.Map
+
+// LastSetup is the last run of the setup command in a new worktree of the
+// repository whose main checkout is repo.
+func (m *Manager) LastSetup(repo string) (SetupRun, bool) {
+	if r, err := filepath.EvalSymlinks(repo); err == nil {
+		repo = r
+	}
+	v, ok := setupLast.Load(repo)
+	if !ok {
+		return SetupRun{}, false
+	}
+	return v.(SetupRun), true
+}
+
+func noteSetup(repo string, r SetupRun) {
+	if rr, err := filepath.EvalSymlinks(repo); err == nil {
+		repo = rr
+	}
+	setupLast.Store(repo, r)
+}
+
 // runSetup runs the setup command of repo's project in the new worktree
 // dir of session id, in the background.
 func (m *Manager) runSetup(id, repo, dir string) {
@@ -38,6 +76,8 @@ func (m *Manager) runSetup(id, repo, dir string) {
 		return
 	}
 	setupRuns.Add(1)
+	run := SetupRun{Session: id, Dir: dir, Command: cmdline, Started: time.Now().UTC(), Running: true}
+	noteSetup(repo, run)
 	go func() {
 		defer setupRuns.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), setupTimeout)
@@ -57,6 +97,11 @@ func (m *Manager) runSetup(id, repo, dir string) {
 		if len(text) > 16<<10 {
 			text = "…" + text[len(text)-16<<10:]
 		}
+		run.Running, run.Took, run.Output, run.OK = false, time.Since(start).Round(time.Millisecond), text, err == nil
+		if err != nil {
+			run.Error = err.Error()
+		}
+		noteSetup(repo, run)
 		if err != nil {
 			m.log.Warn("worktree setup failed", "session", id, "dir", dir, "command", cmdline, "err", err, "took", time.Since(start), "output", text)
 			return
