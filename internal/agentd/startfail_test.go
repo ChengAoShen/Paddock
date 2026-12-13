@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -17,24 +18,23 @@ func TestStartFailureWording(t *testing.T) {
 		name   string
 		err    error
 		code   int
-		exited bool
 		stderr string
 		want   []string
 	}{
-		{"program missing", notFound, 0, false, "", []string{"Antigravity CLI is not installed", "agy was not found", "install: brew x"}},
-		{"exit 127", nil, 127, true, "sh: agy: command not found", []string{"Antigravity CLI is not installed"}},
-		{"refused", nil, 1, true, "error: Not logged in", []string{"Antigravity CLI refused to start: error: Not logged in"}},
-		{"refused silently", nil, 2, true, "", []string{"refused to start: it exited with status 2 and said nothing"}},
-		{"cannot run", errors.New("start agy: fork/exec /x/agy: permission denied"), 0, false, "", []string{"refused to start: fork/exec /x/agy: permission denied"}},
+		{"program missing", notFound, 0, "", []string{"Antigravity CLI is not installed", "agy was not found", "install: brew x"}},
+		{"exit 127", nil, 127, "sh: agy: command not found", []string{"Antigravity CLI refused to start"}},
+		{"refused", nil, 1, "error: Not logged in", []string{"Antigravity CLI refused to start: error: Not logged in"}},
+		{"refused silently", nil, 2, "", []string{"refused to start: it exited with status 2 and said nothing"}},
+		{"cannot run", errors.New("start agy: fork/exec /x/agy: permission denied"), 0, "", []string{"refused to start: fork/exec /x/agy: permission denied"}},
 	} {
-		got := startFailure("Antigravity CLI", "agy", "brew x", c.err, c.code, c.exited, c.stderr).Error()
+		got := startFailure("Antigravity CLI", "agy", "brew x", c.err, c.code, c.stderr).Error()
 		for _, w := range c.want {
 			if !strings.Contains(got, w) {
 				t.Errorf("%s: %q lacks %q", c.name, got, w)
 			}
 		}
 	}
-	if got := startFailure("X", "x", "", nil, 127, true, "").Error(); strings.Contains(got, "install:") {
+	if got := startFailure("X", "x", "", nil, 127, "").Error(); strings.Contains(got, "install:") {
 		t.Errorf("no install hint expected: %q", got)
 	}
 }
@@ -57,7 +57,7 @@ func TestSessionStartFailureMessage(t *testing.T) {
 		want  string
 	}{
 		{"missing", Agent{ID: "gone", Name: "Gone", Command: "/nonexistent/gone-agent"}, "Gone is not installed"},
-		{"exit 127", Agent{ID: "e127", Name: "E127", Command: "sh", Args: []string{"-c", "echo 'sh: x: not found' >&2; exit 127"}}, "E127 is not installed"},
+		{"exit 127", Agent{ID: "e127", Name: "E127", Command: "sh", Args: []string{"-c", "echo 'sh: x: not found' >&2; exit 127"}}, "E127 refused to start: sh: x: not found"},
 		{"refuses", Agent{ID: "nope", Name: "Nope", Command: "sh", Args: []string{"-c", "echo 'please sign in' >&2; exit 1"}}, "Nope refused to start: please sign in"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -79,5 +79,17 @@ func TestSessionStartFailureMessage(t *testing.T) {
 			}
 			t.Fatal("session never failed")
 		})
+	}
+}
+
+func TestResumeRemovedWorktree(t *testing.T) {
+	m := newManager(t)
+	dir := filepath.Join(t.TempDir(), "removed")
+	meta := Meta{ID: "removed", Dir: dir, Worktree: dir}
+	if err := m.store.Save(meta); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Resume(context.Background(), meta.ID); err == nil || !strings.Contains(err.Error(), "start a new teammate") {
+		t.Fatalf("Resume error = %v", err)
 	}
 }

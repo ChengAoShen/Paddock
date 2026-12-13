@@ -377,6 +377,10 @@ func (s *Session) fail(err error) {
 // session, then processes queued prompts.
 func (s *Session) start(resume bool) {
 	meta := s.Meta()
+	if err := CheckSessionDir(meta); err != nil {
+		s.fail(err)
+		return
+	}
 	logf, err := openAgentLog(filepath.Join(s.m.store.Dir(meta.ID), "agent.log")) // agentlog.go: capped
 	if err != nil {
 		s.fail(err)
@@ -397,7 +401,7 @@ func (s *Session) start(resume bool) {
 	})
 	if err != nil {
 		logf.Close()
-		s.fail(startFailure(s.agent.Name, s.agent.Command, s.agent.Install, err, 0, false, ""))
+		s.fail(startFailure(s.agent.Name, sl.Command, s.agent.Install, err, 0, ""))
 		return
 	}
 	go func() { <-client.Done(); logf.Close() }()
@@ -648,33 +652,29 @@ func (s *Session) stop() {
 }
 
 // exitedAtStart is the error for an agent process that ended before it was
-// ready: not installed (exit 127, what a shell or npx says of a missing
-// program) or refusing to start, with what it printed.
+// ready, with its exit status and what it printed.
 func (s *Session) exitedAtStart(c *acp.Client) error {
 	tail := ""
 	if b, err := os.ReadFile(filepath.Join(s.m.store.Dir(s.Meta().ID), "agent.log")); err == nil {
 		tail = lastLines(string(b), 3)
 	}
-	return startFailure(s.agent.Name, s.agent.Command, s.agent.Install, nil, c.ExitCode(), true, tail)
+	return startFailure(s.agent.Name, s.agent.Command, s.agent.Install, nil, c.ExitCode(), tail)
 }
 
 // startFailure words a failed start. err is the failure to launch the
 // process (the program is not found, or cannot be run); when the process
-// ran and ended, exited is set with its exit code and the end of what it
+// ran and ended, code is its exit code and stderr is the end of what it
 // printed.
-func startFailure(name, command, install string, err error, code int, exited bool, stderr string) error {
+func startFailure(name, command, install string, err error, code int, stderr string) error {
 	hint := ""
 	if install != "" {
 		hint = " (install: " + install + ")"
 	}
 	if err != nil {
-		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+		if _, lookup := exec.LookPath(command); errors.Is(err, exec.ErrNotFound) || errors.Is(lookup, exec.ErrNotFound) || errors.Is(lookup, fs.ErrNotExist) {
 			return fmt.Errorf("%s is not installed: %s was not found%s", name, command, hint)
 		}
 		return fmt.Errorf("%s refused to start: %s", name, strings.TrimPrefix(err.Error(), "start "+command+": "))
-	}
-	if exited && code == 127 {
-		return fmt.Errorf("%s is not installed: %s was not found%s", name, command, hint)
 	}
 	msg := strings.TrimSpace(stderr)
 	if msg == "" {
