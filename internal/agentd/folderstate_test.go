@@ -76,3 +76,35 @@ func TestFolderState(t *testing.T) {
 		t.Fatalf("%+v", list)
 	}
 }
+
+// A session in a worktree that housekeeping removed belongs to its
+// repository: the project counts as deleted only when the repository's
+// folder is gone, never because the worktree is.
+func TestMarkGoneWorktree(t *testing.T) {
+	base := t.TempDir()
+	repo := filepath.Join(base, "home", "repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := mountRoots
+	mountRoots = nil
+	oi, of := mountInfo, fstab
+	mountInfo, fstab = "", ""
+	defer func() { mountRoots, mountInfo, fstab = old, oi, of }()
+	wt := filepath.Join(repo, ".paddock", "worktrees", "abc123") // removed: never created
+	deleted := filepath.Join(base, "home", "deleted")
+	list := []Meta{
+		{ID: "repo", Dir: wt, Repo: repo, Checkout: repo, Worktree: wt},
+		{ID: "checkout", Dir: wt, Checkout: repo},
+		{ID: "path", Dir: wt},
+		{ID: "gone", Dir: filepath.Join(deleted, ".paddock", "worktrees", "x"), Repo: deleted},
+		{ID: "gone-path", Dir: filepath.Join(deleted, ".paddock", "worktrees", "y")},
+	}
+	markGone(list)
+	for _, m := range list {
+		want := m.ID == "gone" || m.ID == "gone-path"
+		if m.DirGone != want || m.DiskAway {
+			t.Errorf("%s: DirGone %v DiskAway %v, want DirGone %v", m.ID, m.DirGone, m.DiskAway, want)
+		}
+	}
+}
