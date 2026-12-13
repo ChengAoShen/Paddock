@@ -12,7 +12,7 @@ import (
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
-	"paddock/app/nui/pages/quotas"
+	"paddock/app/nui/quotaview"
 )
 
 // The flow: who asks → what they asked for → the model that answered →
@@ -420,7 +420,7 @@ func flowNode(c *ui.Context, p *nui.Page, pl *placed, fs *flowState, lit bool) u
 		open := true
 		a := *n.Account
 		kit.Popover(c, b, &open, kit.PopoverOpts{Width: 380}, func() {
-			quotas.AccountDetail(c, p, p.Workspace(), a)
+			quotaview.Detail(c, p, p.Workspace(), a)
 		})
 		if !open {
 			fs.tapped = ""

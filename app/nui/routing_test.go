@@ -102,7 +102,7 @@ func TestRoutingFlowWindowsAndEmpty(t *testing.T) {
 
 func TestRoutingFlowPhone(t *testing.T) {
 	_, _, tt := routingApp(t, true)
-	routingHas(t, tt, "Quotas & Routing", "ChatGPT Pro", "Add subscription", "Where requests go")
+	routingHas(t, tt, "Routing", "Where requests go")
 	if tt.HasText("Who asks") {
 		t.Error("phone flow should be a summary")
 	}

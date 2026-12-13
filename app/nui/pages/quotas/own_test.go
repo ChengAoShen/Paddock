@@ -11,6 +11,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/quotaview"
 )
 
 // ownSample is the sample whose Claude account is this machine's own
@@ -92,14 +93,14 @@ func TestOwnLogin(t *testing.T) {
 		t.Fatalf("set %v", src.pooled)
 	}
 
-	if ownChange(&client.Workspace{}, client.OwnLogin{Kind: "claude", Was: "a@x", Pooled: true, Changed: time.Now()}) != "a@x left the pool: this machine's Claude Code login is signed out." {
+	if quotaview.OwnChange(&client.Workspace{}, client.OwnLogin{Kind: "claude", Was: "a@x", Pooled: true, Changed: time.Now()}) != "a@x left the pool: this machine's Claude Code login is signed out." {
 		t.Fatal("signed-out wording")
 	}
 	w := &client.Workspace{Accounts: []client.Account{{Provider: "claude", Label: "a@x"}}}
-	if ownChange(w, client.OwnLogin{Provider: "claude", Kind: "claude", Was: "a@x", Label: "b@x", Pooled: true, Changed: time.Now()}) != "This machine's Claude Code login changed from a@x to b@x." {
+	if quotaview.OwnChange(w, client.OwnLogin{Provider: "claude", Kind: "claude", Was: "a@x", Label: "b@x", Pooled: true, Changed: time.Now()}) != "This machine's Claude Code login changed from a@x to b@x." {
 		t.Fatal("still-in-pool wording")
 	}
-	if ownChange(w, client.OwnLogin{Kind: "grok", Was: "a@x", Label: "b@x", Changed: time.Now()}) != "This machine's Grok Build login changed from a@x to b@x." {
+	if quotaview.OwnChange(w, client.OwnLogin{Kind: "grok", Was: "a@x", Label: "b@x", Changed: time.Now()}) != "This machine's Grok Build login changed from a@x to b@x." {
 		t.Fatal("kept-out wording")
 	}
 

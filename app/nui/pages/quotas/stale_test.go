@@ -14,6 +14,7 @@ import (
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
+	"paddock/app/nui/quotaview"
 )
 
 // staleSample is the sample just after the Hub started: Codex's windows
@@ -73,7 +74,7 @@ func TestUsageNote(t *testing.T) {
 		{client.Account{Category: "subscription", Error: "Claude sign-in expired (Claude Code renews it on its next run)"},
 			"mini 读不到这个账号的用量：", "Claude sign-in expired (Claude Code renews it on its next run)"},
 	} {
-		line, tip := usageNote(w, c.a)
+		line, tip := quotaview.UsageNote(w, c.a)
 		if !strings.HasPrefix(line, c.line) || (c.line == "" && line != "") || tip != c.tip {
 			t.Errorf("%+v: %q (%q), want %q (%q)", c.a, line, tip, c.line, c.tip)
 		}

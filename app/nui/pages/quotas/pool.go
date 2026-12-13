@@ -9,6 +9,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/quotaview"
 )
 
 // One pool, on the Hub: the agent sign-ins found on the network's other
@@ -49,7 +50,7 @@ const poolPrefs = "pool.offers"
 // promptOffers asks once, in a toast, about a sign-in newly found on
 // another machine: Add opens the confirmation, Not now is remembered.
 func promptOffers(a *nui.App, w *client.Workspace) {
-	if !canManage(w) || a.Toasting() {
+	if !quotaview.CanManage(w) || a.Toasting() {
 		return
 	}
 	if _, ok := a.Backend().Source().(client.PoolImporter); !ok {

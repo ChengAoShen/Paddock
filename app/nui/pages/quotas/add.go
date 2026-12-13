@@ -97,7 +97,7 @@ func addBusy(a *nui.App) bool {
 // sheetShown: router shows the add sheet. A sign-in waits only while it
 // does: left by other navigation (⌘K, the sidebar, Back), it is canceled.
 func sheetShown(r *ui.Router) bool {
-	return r != nil && (r.Path() == "/quotas" || r.Path() == "/routing") && r.Query("add") != ""
+	return r != nil && r.Path() == "/quotas" && r.Query("add") != ""
 }
 
 func resetAdd(a *nui.App) {
@@ -127,7 +127,15 @@ func addDialog(c *ui.Context, p *nui.Page, live bool) {
 	open := p.Query("add") != ""
 	was := open
 	if open {
-		pageStateOf(p.App).addForm.router = p.Router
+		f := &pageStateOf(p.App).addForm
+		f.router = p.Router
+		// ?add=<vendor>: opened at that vendor's sign-in (an account's
+		// "Sign in again"); the query goes back to ?add=1 once read.
+		if v := p.Query("add"); v != "1" && f.sign == nil {
+			resetAdd(p.App)
+			f.app, f.vendor, f.way = p.App, v, "signin"
+			p.Replace(p.Route.Path() + "?add=1")
+		}
 	}
 	src := p.App.Backend().Source()
 	si, _ := src.(client.QuotaRoutingAPI)

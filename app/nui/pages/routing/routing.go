@@ -13,13 +13,10 @@ import (
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
-	"paddock/app/nui/pages/quotas"
 )
 
 func init() {
-	for _, head := range []string{"routing", "quotas"} {
-		nui.Register(nui.PageDef{Head: head, Title: "Quotas & Routing", MaxWidth: 100000, PhoneLeadRow: true, View: view})
-	}
+	nui.Register(nui.PageDef{Head: "routing", Title: "Routing", MaxWidth: 100000, PhoneLeadRow: true, View: view})
 }
 
 // strategyName are the strategies' names, English.
@@ -40,8 +37,6 @@ type state struct {
 	delErr   error
 	im       importState
 	external externalImportState
-	// anchored is the opening already scrolled to the subscriptions.
-	anchored string
 }
 
 func tierRef(t *client.Tiers, k string) *string {
@@ -69,7 +64,7 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 		}
 		if !p.Phone {
-			head := nui.PageHead(c, nui.T("Quotas & Routing"), nui.T("One name for several models; the right one is picked for you"), more)
+			head := nui.PageHead(c, nui.T("Routing"), nui.T("One name for several models; the right one is picked for you"), more)
 			if w != nil && canEdit(w) {
 				if fill := portMenu(c, p, &st.im); fill != nil {
 					head.PopoverMenu(fill, nui.ContextLook(c)) // right-click: the ⋯ menu
@@ -80,12 +75,11 @@ func view(c *ui.Context, p *nui.Page) {
 			nui.Loading(c)
 			return
 		}
-		// The one row of filter, figures and actions (the phone's: its
-		// title, Refresh and Add).
 		if p.Phone {
-			quotas.PhoneHead(c, p)
-		} else {
-			quotas.FilterRow(c, p)
+			ui.Row(c).Gap(8).Children(func() {
+				nui.LeadChip(c, p)
+				nui.PhoneTitle(c, p, nui.T("Routing"))
+			})
 		}
 		if nui.Can(w, "full") {
 			st.external.view(c, p)
@@ -100,25 +94,20 @@ func view(c *ui.Context, p *nui.Page) {
 		if edit {
 			importDialog(c, p, w, &st.im)
 		}
-		// The sections, in one order whichever way the page was opened
-		// (PLAN-整修 3.6): ① where requests go, ② the subscriptions,
-		// ③ the groups, ④ the recent requests. /quotas scrolls to
-		// ②, ?account= to its card there.
+		// The sections (SPEC §7): where requests go, the groups, the
+		// recent requests. The accounts are the Quotas page's.
 		if len(w.Accounts) == 0 {
 			kit.Card(c).Margin(0, 0, 22, 0).Children(func() {
 				ui.Row(c).Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, nui.T("Add a subscription and requests are routed to it automatically.")).TextColor(k.Text).Grow(1).Basis(240)
 					if edit && nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
-						p.Go(p.Route.Path() + "?add=1")
+						p.Go("/quotas?add=1")
 					}
 				})
 			})
 		} else {
 			flowView(c, p, w, &st.flow)
 		}
-		head := sectHead(c, nui.T("Subscriptions"))
-		anchor(head, p, st)
-		ui.Column(c).Margin(0, 0, 22, 0).Children(func() { quotas.Accounts(c, p) })
 		if p.Phone {
 			more()
 		}
@@ -130,33 +119,6 @@ func view(c *ui.Context, p *nui.Page) {
 // sectHead is a section's heading, every section's alike.
 func sectHead(c *ui.Context, label string) ui.Element {
 	return nui.SectLabel(c, label).Margin(4, 0, 8, 0)
-}
-
-// anchorKey is the opening that scrolls to the subscriptions: /quotas on
-// a computer; "" for the rest (?account= scrolls to its card; on a phone
-// the flow is one line, the subscriptions already near the top).
-func anchorKey(p *nui.Page) string {
-	if p.Head == "quotas" && p.Query("account") == "" && !p.Phone {
-		return p.Route.Path()
-	}
-	return ""
-}
-
-// anchor scrolls the subscriptions' heading to the top once per opening
-// at /quotas, once it has its place (the flow's height is known).
-func anchor(head ui.Element, p *nui.Page, st *state) {
-	key := anchorKey(p)
-	if key == "" {
-		st.anchored = ""
-		return
-	}
-	if st.anchored == key {
-		return
-	}
-	head.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
-	if head.LayoutBounds().H > 0 {
-		st.anchored = key
-	}
 }
 
 // recentRequests is the log (SPEC §7): its head and the table, always

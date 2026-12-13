@@ -99,6 +99,8 @@ func view(c *ui.Context, p *nui.Page) {
 		})
 	}
 	nui.CardList(c, func() {
+		// Quotas is a tab of its own; Routing is reached here (SPEC §9).
+		row("arrow.triangle.branch", nui.T("Routing"), nil, "/routing")
 		row("laptopcomputer.and.iphone", nui.T("Devices"), nil, "/devices")
 		row("photo.on.rectangle", nui.T("Deliverables"), func() { nui.Faint(c, itoa(len(w.Deliverables))) }, "/deliverables")
 		row("bolt", nui.T("Rules"), nil, "/rules")
