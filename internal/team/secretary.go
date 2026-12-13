@@ -115,8 +115,12 @@ type SecretaryState struct {
 	Session string `json:"session,omitempty"`
 	Status  string `json:"status,omitempty"`
 	// State is agents.StateOf of its session ("" until it is started).
-	State     agents.State `json:"state,omitempty"`
-	AgentName string       `json:"agent_name,omitempty"`
+	State agents.State `json:"state,omitempty"`
+	// Subscription: the quota pool has a subscription account, so it may
+	// be turned on (SetSecretary refuses otherwise; the App greys its
+	// switch). Read from the gateway each time it is described.
+	Subscription bool   `json:"subscription"`
+	AgentName    string `json:"agent_name,omitempty"`
 	// Dir is its folder and Notes its NOTES.md.
 	Dir   string `json:"dir"`
 	Notes string `json:"notes"`
@@ -196,7 +200,8 @@ func (svc *secretarySvc) SecretaryID() string { return svc.secRecord().Session }
 func (svc *secretarySvc) Secretary() SecretaryState {
 	r := svc.secRecord()
 	st := SecretaryState{SecretarySettings: r.SecretarySettings, Session: r.Session, Dir: svc.SecretaryDir(),
-		Notes: filepath.Join(svc.SecretaryDir(), "NOTES.md"), Suggestions: []SecretarySuggestion{}, Proposals: svc.proposals()}
+		Subscription: svc.h.hasSubscription(context.Background()),
+		Notes:        filepath.Join(svc.SecretaryDir(), "NOTES.md"), Suggestions: []SecretarySuggestion{}, Proposals: svc.proposals()}
 	if st.Agent == "" {
 		st.Agent = svc.secretaryAgent()
 	}
@@ -282,11 +287,58 @@ func (svc *secretarySvc) secretaryAgent() string {
 	return "claude"
 }
 
+// ErrNoSubscription: the Secretary Bot is not turned on while the quota
+// pool has no subscription account.
+var ErrNoSubscription = errors.New("add a subscription before turning on the Secretary Bot")
+
+// hasSubscription: the gateway's pool has a subscription account
+// (billing kind "plan": a sign-in or a coding plan), resting or not. No
+// gateway, or one that does not answer, counts as none.
+func (h *Hub) hasSubscription(ctx context.Context) bool {
+	if h.opts.Gateway == "" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(h.opts.Gateway, "/")+"/paddock/pool/summary", nil)
+	res, err := h.opts.HTTP.Do(req)
+	if err != nil {
+		return false
+	}
+	defer res.Body.Close()
+	var sum struct {
+		Providers []struct {
+			BillingKind string `json:"billing_kind"`
+			Healthy     int    `json:"healthy_accounts"`
+			Resting     int    `json:"resting_accounts"`
+		} `json:"providers"`
+	}
+	if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&sum) != nil {
+		return false
+	}
+	for _, p := range sum.Providers {
+		if p.BillingKind == "plan" && p.Healthy+p.Resting > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // SetSecretary saves the settings. Turning it on starts its conversation;
 // turning it off stops it (kept, for when it is turned on again); another
 // agent program starts a new conversation (its notes stay), another model
 // switches the one it has.
+//
+// It stays off until the person turns it on (docs/SPEC-界面.md §8), and
+// turning it on needs a subscription account in the quota pool: it spends
+// quota all the time. Without one, turning it on is refused
+// (ErrNoSubscription). Once on, it stays on when the accounts are later
+// removed (it reports no quota like any agent), and its other settings
+// can still change.
 func (svc *secretarySvc) SetSecretary(ctx context.Context, s SecretarySettings) (SecretaryState, error) {
+	if s.Enabled && !svc.secRecord().Enabled && !svc.h.hasSubscription(ctx) {
+		return svc.Secretary(), &httpError{http.StatusConflict, ErrNoSubscription}
+	}
 	svc.open.Lock()
 	r := svc.secRecord()
 	prev := r.SecretarySettings
