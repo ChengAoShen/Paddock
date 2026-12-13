@@ -10,10 +10,11 @@ import (
 
 // The former HomeGrid is read once into placements: an arranged layout
 // keeps its columns (each two cells wide) and order, the sizes as cells;
-// kinds this grid has no widget for are left out; a side never arranged
+// kinds this grid has no widget for, and a kind a second time, are left
+// out; a side never arranged
 // falls back to the default; nothing is written until an edit.
 func TestFromHomeGrid(t *testing.T) {
-	arranged := `{"desktop":[[{"Kind":"bot","Size":"large"},{"Kind":"overview","Size":"small"},{"Kind":"orgchart","Size":"medium"}],[{"Kind":"attention","Size":"medium"},{"Kind":"bogus","Size":"full"},{"Kind":"running","Size":"weird"}],[{"Kind":"quota","Size":"small"}]]}`
+	arranged := `{"desktop":[[{"Kind":"bot","Size":"large"},{"Kind":"overview","Size":"small"},{"Kind":"orgchart","Size":"medium"}],[{"Kind":"attention","Size":"medium"},{"Kind":"bogus","Size":"full"},{"Kind":"running","Size":"weird"}],[{"Kind":"quota","Size":"small"},{"Kind":"attention","Size":"large"}]]}`
 	got := fromHomeGrid(arranged, false)
 	want := []grid.Placement{
 		at("bot", 0, 0, 2, 4), at("org", 0, 4, 2, 3),

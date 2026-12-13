@@ -335,6 +335,25 @@ func TestOverviewClickGoesToPage(t *testing.T) {
 	}
 }
 
+// In edit mode a click on a widget does not go to its page: it is a
+// press that picks the card up and puts it back.
+func TestOverviewEditClickStays(t *testing.T) {
+	a, b, tt, _ := overview(t, false)
+	if err := tt.Click("Edit"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt)
+	r := cellRect(t, tt, placed(t, defaultDesk(), "devices"))
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	frames(tt)
+	if got := a.Router.Path(); got != "/home" {
+		t.Fatalf("a click in edit mode went to %q", got)
+	}
+	if !gridStateOf(a).editing || b.Settings().Overview != nil {
+		t.Fatalf("editing %v, stored %+v", gridStateOf(a).editing, b.Settings().Overview)
+	}
+}
+
 // sizeCase is the kind, size and cell width the test page draws.
 var sizeCase struct {
 	kind  string
