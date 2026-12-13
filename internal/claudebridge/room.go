@@ -121,6 +121,7 @@ func (b *Bridge) letGo() {
 		}
 		r.state = stDead
 		r.stopTimer()
+		b.recordStopLocked(r.session, "evicted")
 		r.mu.Unlock()
 	}
 	b.mu.Unlock()

@@ -55,3 +55,43 @@ func (b *Bridge) Drop(session string) int {
 	}
 	return len(ended)
 }
+
+// Keep recent stop reasons even after a process and its transcript are gone.
+type runStop struct {
+	session string
+	reason  string
+}
+
+func (b *Bridge) recordStopLocked(session, reason string) {
+	if session == "" {
+		return
+	}
+	b.recentStops[b.nextStop] = runStop{session, reason}
+	b.nextStop = (b.nextStop + 1) % len(b.recentStops)
+}
+
+func (b *Bridge) startReason(t Turn, session, fallback string) string {
+	if session == "" {
+		return fallback
+	}
+	said, _ := nextTurn(t)
+	tools, web := toolsKey(t.Req.Tools), webSearchTool(t.Req.Tools)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for r := range b.runs {
+		r.mu.Lock()
+		differ := r.state == stIdle && r.session == session && said != "" && said == r.reply &&
+			(r.toolsHash != tools || r.web != web)
+		r.mu.Unlock()
+		if differ {
+			return "tools differ"
+		}
+	}
+	for i := 1; i <= len(b.recentStops); i++ {
+		stop := b.recentStops[(b.nextStop+len(b.recentStops)-i)%len(b.recentStops)]
+		if stop.session == session {
+			return stop.reason
+		}
+	}
+	return fallback
+}

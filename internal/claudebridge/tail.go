@@ -58,7 +58,7 @@ func appendTailBlock(out []translate.Block, role string, blk translate.Block) []
 
 // retireWaiting releases a superseded run before starting its replacement.
 // Mark it dead while holding the same locks used to claim a waiting run.
-func (b *Bridge) retireWaiting(t Turn) {
+func (b *Bridge) retireWaiting(t Turn) (why string) {
 	_, tail := afterAssistant(t.Req.Messages)
 	ids := make(map[string]bool)
 	for _, m := range tail {
@@ -69,7 +69,7 @@ func (b *Bridge) retireWaiting(t Turn) {
 		}
 	}
 	if len(ids) == 0 {
-		return
+		return ""
 	}
 	b.mu.Lock()
 	var retired []*run
@@ -78,6 +78,14 @@ func (b *Bridge) retireWaiting(t Turn) {
 		if r.state == stWaiting {
 			for id := range ids {
 				if r.lastIDs[id] {
+					switch {
+					case r.dir != t.ConfigDir:
+						why = "account changed"
+					case !r.offers(t.Req.Tools) || r.web != webSearchTool(t.Req.Tools):
+						why = "tools differ"
+					default:
+						why = "waiting run superseded"
+					}
 					r.state = stDead
 					r.stopTimer()
 					retired = append(retired, r)
@@ -91,6 +99,7 @@ func (b *Bridge) retireWaiting(t Turn) {
 	for _, r := range retired {
 		r.kill()
 	}
+	return why
 }
 
 func isTailResult(m translate.Message, blk translate.Block) bool {

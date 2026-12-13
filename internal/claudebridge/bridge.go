@@ -112,11 +112,13 @@ type Bridge struct {
 	slots chan struct{}
 	freed chan struct{} // closed and replaced when a run ends or goes idle
 
-	mu      sync.Mutex
-	runs    map[*run]bool
-	byToken map[string]*run
-	line    []*int                // requests waiting for a place, first come first
-	tuiDown map[string]tuiFailure // account -> its interactive mode failing to start, or stalling
+	mu          sync.Mutex
+	runs        map[*run]bool
+	byToken     map[string]*run
+	recentStops [128]runStop
+	nextStop    int
+	line        []*int                // requests waiting for a place, first come first
+	tuiDown     map[string]tuiFailure // account -> its interactive mode failing to start, or stalling
 	// account -> its interactive mode not taking an image
 	imagesDown map[string]tuiFailure
 	modes      map[string]RunMode    // account -> how its latest run ran
@@ -283,7 +285,8 @@ func (b *Bridge) Serve(ctx context.Context, t Turn) *Reply {
 			"version", version, "for", d)
 	}
 	prompt := firstPrompt(t.Req)
-	r, err := b.start(ctx, t, nil, prompt)
+	why := "interactive retry: " + r.retry
+	r, err := b.start(ctx, t, nil, prompt, why)
 	if err != nil {
 		return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{})
 	}
@@ -316,7 +319,7 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 	} else if s, msgs := b.findSuspended(t); s != nil {
 		// the new message only, in the session resumed
 		blocks := userBlocks(msgs)
-		r, err := b.start(ctx, t, s, blocks)
+		r, err := b.start(ctx, t, s, blocks, resendUnresumed)
 		switch {
 		case err != nil:
 			b.addSuspended(s) // for a turn that finds room
@@ -336,8 +339,12 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 	} else if lastResults(t) {
 		why = resendNoWaiting
 	}
-	b.retireWaiting(t)
-	r, err := b.start(ctx, t, nil, firstPrompt(t.Req))
+	if reason := b.retireWaiting(t); reason != "" {
+		why = reason
+	} else if why == resendNoRun || why == resendNoWaiting {
+		why = b.startReason(t, callerOf(ctx).Session, why)
+	}
+	r, err := b.start(ctx, t, nil, firstPrompt(t.Req), why)
 	if err != nil {
 		return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{}), nil
 	}

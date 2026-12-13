@@ -65,15 +65,19 @@ func (r *run) suspensionLocked() *suspended {
 
 // idleOut ends a run kept idle too long, suspending it.
 func (r *run) idleOut() {
+	r.b.mu.Lock()
 	r.mu.Lock()
 	if r.state != stIdle {
 		r.mu.Unlock()
+		r.b.mu.Unlock()
 		return
 	}
 	s := r.suspensionLocked()
 	r.state = stDead
 	r.stopTimer()
+	r.b.recordStopLocked(r.session, "idle expired")
 	r.mu.Unlock()
+	r.b.mu.Unlock()
 	r.b.addSuspended(s)
 	if r.proc != nil {
 		r.proc.Kill()
