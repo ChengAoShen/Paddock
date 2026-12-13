@@ -156,14 +156,16 @@ func unescapeMount(s string) string {
 
 // markGone sets DirGone (deleted) or DiskAway (its disk not connected) on
 // this machine's sessions whose project folder is not there, looking at
-// each folder once.
+// each folder once. The project folder is the repository's, not the
+// session's own worktree: housekeeping removes a worktree once its branch
+// is merged, and that must not make the project count as deleted.
 func markGone(list []Meta) {
 	state := map[string]string{}
 	for i, x := range list {
 		if x.Node != "" && !IsLocalNode(x.Node) {
 			continue
 		}
-		d := firstOf(x.Repo, x.Dir)
+		d := projectFolder(x)
 		if d == "" || !filepath.IsAbs(d) {
 			continue
 		}
@@ -174,4 +176,17 @@ func markGone(list []Meta) {
 		}
 		list[i].DirGone, list[i].DiskAway = s == "gone", s == "away"
 	}
+}
+
+// projectFolder is the folder of the project a session belongs to: its
+// repository (or main checkout) rather than the worktree it works in.
+func projectFolder(x Meta) string {
+	if d := firstOf(x.Repo, x.Checkout); d != "" {
+		return d
+	}
+	sep := string(filepath.Separator)
+	if i := strings.LastIndex(x.Dir, sep+".paddock"+sep+"worktrees"+sep); i > 0 {
+		return x.Dir[:i]
+	}
+	return x.Dir
 }
