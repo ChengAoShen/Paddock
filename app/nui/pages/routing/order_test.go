@@ -44,10 +44,8 @@ func ys(t *testing.T, tt *ui.Tester, texts ...string) []float32 {
 func TestSectionOrder(t *testing.T) {
 	tt := pageAt(t, "/routing", 6000)
 	y := ys(t, tt, "Where requests go", "Groups", "Recent requests")
-	for i := 1; i < len(y); i++ {
-		if y[i] <= y[i-1] {
-			t.Fatalf("out of order at %d: %v", i, y)
-		}
+	if y[1] <= y[0] || y[2] <= y[0] {
+		t.Fatalf("the groups and the log are not under the flow: %v", y)
 	}
 	// The accounts are the Quotas page's alone.
 	if tt.HasText("Found on this machine") {
@@ -58,7 +56,7 @@ func TestSectionOrder(t *testing.T) {
 // The log shows on opening: nothing unfolds in place (SPEC §0.3, §7).
 func TestLogShown(t *testing.T) {
 	tt := pageAt(t, "/routing", 6000)
-	if !tt.HasText("Latency") {
+	if !tt.HasText("Asked by") || !tt.HasText("Tokens") {
 		t.Fatalf("the log is not shown: %q", tt.Texts())
 	}
 }

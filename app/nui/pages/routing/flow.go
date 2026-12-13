@@ -177,6 +177,34 @@ type flowState struct {
 	window string
 	hover  string // "n:<id>" or "l:<index>"
 	tapped string // the phone's opened row
+	// group is the group hovered in the list (SPEC §7): its path is lit.
+	group string
+}
+
+// groupPath is the nodes and links a group's requests take: the askers
+// that asked for it, its node, and onward to the models and accounts.
+// nil when no group is hovered.
+func groupPath(rs []ribbon, group string) (map[string]bool, map[int]bool) {
+	if group == "" {
+		return nil, nil
+	}
+	rid := "r:group/" + group
+	nodes := map[string]bool{rid: true}
+	links := map[int]bool{}
+	for i, r := range rs {
+		if r.l.To == rid {
+			nodes[r.l.From], links[i] = true, true
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for i, r := range rs {
+			if nodes[r.l.From] && !links[i] && !strings.HasPrefix(r.l.From, "a:") {
+				nodes[r.l.To], links[i], changed = true, true, true
+			}
+		}
+	}
+	return nodes, links
 }
 
 // flowView draws the flow of the window chosen.
@@ -206,6 +234,7 @@ func flowView(c *ui.Context, p *nui.Page, w *client.Workspace, fs *flowState) {
 			})
 		})
 		if p.Phone {
+			phoneFlow(c, p, w, fs)
 			return
 		}
 		desktopFlow(c, p, w, &g, fs)
@@ -291,6 +320,7 @@ func flowStage(c *ui.Context, p *nui.Page, w *client.Workspace, g *client.FlowGr
 	if strings.HasPrefix(fs.hover, "l:") {
 		fmt.Sscan(strings.TrimPrefix(fs.hover, "l:"), &litLink)
 	}
+	gNodes, gLinks := groupPath(rs, fs.group)
 	// the nodes the hovered node or link joins stay lit
 	near := map[string]bool{}
 	for i, r := range rs {
@@ -304,6 +334,9 @@ func flowStage(c *ui.Context, p *nui.Page, w *client.Workspace, g *client.FlowGr
 			r.y0, r.y1 = r.y0+box.Y, r.y1+box.Y
 			col := vendorCol(k, r.l.Icon)
 			dim := (litNode != "" && r.l.From != litNode && r.l.To != litNode) || (litLink >= 0 && litLink != i)
+			if gNodes != nil {
+				dim = !gLinks[i]
+			}
 			switch {
 			case r.l.Faint:
 				a := float32(.55)
@@ -321,7 +354,7 @@ func flowStage(c *ui.Context, p *nui.Page, w *client.Workspace, g *client.FlowGr
 				a := float32(.38)
 				if dim {
 					a = .1
-				} else if litLink == i || litNode != "" {
+				} else if litLink == i || litNode != "" || gNodes != nil {
 					a = .62
 				}
 				pt.FillPath(r.path(), col.Alpha(a))
@@ -337,7 +370,11 @@ func flowStage(c *ui.Context, p *nui.Page, w *client.Workspace, g *client.FlowGr
 		for _, col := range g.Cols {
 			for _, n := range col {
 				pl := at[n.ID]
-				e := flowNode(c.Key(fmt.Sprint("n", n.ID)), p, pl, fs, hovered(n.ID) || litNode == "" && litLink < 0 || near[n.ID])
+				lit := hovered(n.ID) || litNode == "" && litLink < 0 || near[n.ID]
+				if gNodes != nil {
+					lit = gNodes[n.ID]
+				}
+				e := flowNode(c.Key(fmt.Sprint("n", n.ID)), p, pl, fs, lit)
 				if e.Hovered() {
 					fs.hover = "n:" + n.ID
 				} else if fs.hover == "n:"+n.ID {
@@ -399,8 +436,11 @@ func flowNode(c *ui.Context, p *nui.Page, pl *placed, fs *flowState, lit bool) u
 	if resting {
 		b.BorderStyle(ui.BorderDashed)
 	}
-	if !lit && n.Account == nil {
+	if !lit && (n.Account == nil || fs.group != "") {
 		b.Opacity(.45)
+	}
+	if lit && fs.group != "" {
+		b.BorderColor(k.AccentLine)
 	}
 	if b.Clicked() {
 		switch {
@@ -686,4 +726,99 @@ func translateReasons(rs []string) string {
 		out = append(out, r)
 	}
 	return strings.Join(out, ", ")
+}
+
+// phoneFlow is the flow on a phone (SPEC §7, the prototype's routeList):
+// the accounts, busiest first, each with what is left of its tightest
+// window and, under it, who sent it requests and to which model.
+func phoneFlow(c *ui.Context, p *nui.Page, w *client.Workspace, fs *flowState) {
+	k := nui.Tok(c)
+	var edges []client.FlowEdge
+	if w.Flow != nil {
+		edges = w.Flow.Windows[fs.window]
+	}
+	type line struct {
+		who, model string
+		n          int
+	}
+	type acct struct {
+		id, label, icon string
+		a               *client.Account
+		n               int
+		lines           []line
+	}
+	by := map[string]*acct{}
+	var order []*acct
+	for _, e := range edges {
+		if e.Refused || e.Requests == 0 {
+			continue
+		}
+		id := e.Provider + "/" + e.AccountID
+		ac := by[id]
+		if ac == nil {
+			ac = &acct{id: id, label: e.Account, icon: client.IconFor(e.Provider, e.Upstream)}
+			for i := range w.Accounts {
+				if w.Accounts[i].ID == id {
+					ac.a, ac.label, ac.icon = &w.Accounts[i], w.Accounts[i].Label, w.Accounts[i].Icon
+				}
+			}
+			if ac.label == "" {
+				ac.label = e.Provider
+			}
+			by[id] = ac
+			order = append(order, ac)
+		}
+		ac.n += e.Requests
+		model := e.Upstream
+		if model == "" {
+			model = e.Model
+		}
+		who := askedBy(w, e.Session)
+		if i := slices.IndexFunc(ac.lines, func(l line) bool { return l.who == who && l.model == model }); i >= 0 {
+			ac.lines[i].n += e.Requests
+		} else {
+			ac.lines = append(ac.lines, line{who, model, e.Requests})
+		}
+	}
+	if len(order) == 0 {
+		nui.Faint(c, nui.T("Nothing routed yet. The lines show where requests would go."))
+		return
+	}
+	slices.SortStableFunc(order, func(a, b *acct) int { return b.n - a.n })
+	most := 1
+	for _, ac := range order {
+		for _, l := range ac.lines {
+			most = max(most, l.n)
+		}
+	}
+	ui.Column(c).Gap(4).Margin(10, 0, 0, 0).Children(func() {
+		for i, ac := range order {
+			ui.Column(c.Key(ac.id)).Gap(4).Margin(float32(min(i, 1))*8, 0, 0, 0).Children(func() {
+				kit.Row(c).Children(func() {
+					kit.Avatar(c, ac.icon, ac.label, 18)
+					ui.Text(c, ac.label).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+					ui.Text(c, nui.T("{0} requests", ac.n)).FontSize(nui.FSXs).TextColor(k.Text2).Shrink(0)
+					if ac.a != nil {
+						if q, ok := client.TightestQuota(ac.a, time.Now()); ok {
+							left := max(0, 100-int(q.UsedPercent+0.5))
+							col := k.Text3
+							if kit.QuotaLevel(left) == nui.ToneError {
+								col = nui.ToneFG(c, nui.ToneError)
+							}
+							ui.Text(c, nui.T("{0}% left", left)).FontSize(nui.FSXs).TextColor(col).Shrink(0)
+						}
+					}
+				})
+				slices.SortStableFunc(ac.lines, func(a, b line) int { return b.n - a.n })
+				for j, l := range ac.lines {
+					kit.Row(c.Key(j)).Gap(8).Padding(0, 0, 0, 26).Children(func() {
+						ui.Text(c, l.who).FontSize(nui.FSXs).TextColor(k.Text).SingleLine().Width(90).Shrink(0)
+						ui.Text(c, l.model).Font(nui.Mono).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+						nui.FillBar(c, float32(l.n)/float32(most), k.Accent.Alpha(.6), 4).Width(48).Shrink(0)
+						ui.Text(c, fmt.Sprint(l.n)).FontSize(nui.FSXs).TextColor(k.Text2).Width(28).Shrink(0).TextAlign(ui.End)
+					})
+				}
+			})
+		}
+	})
 }

@@ -53,7 +53,7 @@ func routingApp(t *testing.T, src client.Source) *ui.Tester {
 }
 
 // hidden are what changes routing: absent without full permission.
-var hidden = []string{"New group", "Edit", "Delete", "Customise", "Customise a copy"}
+var hidden = []string{"New group", "Open group/coding", "Open group/auto"}
 
 func absent(t *testing.T, tt *ui.Tester, texts ...string) {
 	t.Helper()

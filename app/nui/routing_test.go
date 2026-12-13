@@ -113,16 +113,16 @@ func TestRoutingAutomaticGroupsCustomiseReset(t *testing.T) {
 	tt.SetSize(1440, 2700)
 	settle(tt)
 	routingHas(t, tt, "group/auto", "group/best", "group/balanced", "group/fast", "Picks a model by how hard the request is",
-		"Always the strongest model you have", "Customise", "Customise a copy")
+		"Always the strongest model you have")
 	if tt.HasText("Reset to automatic") || tt.HasText("Customised") {
 		t.Error("nothing is customised yet")
 	}
-	// Customise opens the pins, automatic unless set.
-	if err := tt.Click("Customise"); err != nil {
+	// The row opens the drawer at the pins, automatic unless set.
+	if err := tt.Click("Open group/auto"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
-	routingHas(t, tt, "Pin a tier to a model; the others stay automatic")
+	routingHas(t, tt, "Pin a tier to a model; the others stay automatic", "Customise a copy")
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,11 @@ func TestRoutingAutomaticGroupsCustomiseReset(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	routingHas(t, tt, "Customised", "Reset to automatic")
+	routingHas(t, tt, "Customised")
+	if err := tt.Click("Open group/best"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 	if err := tt.Click("Reset to automatic"); err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +213,11 @@ func TestRoutingNewGroupFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if err := tt.Click("Delete"); err != nil { // the first custom group left: cheap
+	if err := tt.Click("Open group/cheap"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Delete group"); err != nil { // in the drawer
 		t.Fatal(err)
 	}
 	settle(tt)

@@ -88,7 +88,9 @@ type TryResult struct {
 	Seats      []TrySeat `json:"seats"`
 	Skipped    []TrySeat `json:"skipped,omitempty"`
 	Decision   string    `json:"decision,omitempty"`
-	Nothing    string    `json:"nothing,omitempty"`
+	// NoSticky: the dry run ignores which account a conversation is on.
+	NoSticky bool   `json:"no_sticky,omitempty"`
+	Nothing  string `json:"nothing,omitempty"`
 }
 
 // TrySeat is one account the dry run would try.
@@ -103,6 +105,9 @@ type TrySeat struct {
 	TierReason          string  `json:"tier_reason,omitempty"`
 	LongWindowProtected bool    `json:"long_window_protected,omitempty"`
 	NativeHarness       bool    `json:"native_harness,omitempty"`
+	// Skip is why the router left a skipped account out: "paused",
+	// "spent" or "resting" ("" from an older Hub).
+	Skip string `json:"skip,omitempty"`
 }
 
 // ImportPreview is gateway.ImportPreview.
@@ -451,9 +456,17 @@ func (m *Mock) TryRouteForHarness(ctx context.Context, model, harness, shape str
 				LongWindowProtected: a.LongWindowProtected,
 				NativeHarness:       harness != "" && strings.EqualFold(pid, harness),
 			}
-			if a.RestUntil.After(time.Now()) {
+			switch {
+			case a.Paused:
+				s.Skip = "paused"
 				res.Skipped = append(res.Skipped, s)
-			} else {
+			case used >= 100:
+				s.Skip = "spent"
+				res.Skipped = append(res.Skipped, s)
+			case a.RestUntil.After(time.Now()):
+				s.Skip = "resting"
+				res.Skipped = append(res.Skipped, s)
+			default:
 				res.Seats = append(res.Seats, s)
 			}
 		}
@@ -462,6 +475,7 @@ func (m *Mock) TryRouteForHarness(ctx context.Context, model, harness, shape str
 		res.Nothing = "every account for it is resting or used up"
 		return res, nil
 	}
+	res.NoSticky = true
 	s := res.Seats[0]
 	head := res.Tier
 	if head != "" {

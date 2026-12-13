@@ -114,8 +114,28 @@ func summaryCard(c *ui.Context, w *client.Workspace) {
 					ui.Text(c, line).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
 				}
 			})
+			if a, ok := nextRenewal(w.Accounts, time.Now()); ok {
+				ui.Spacer(c)
+				ui.Column(c).Gap(2).AlignItems(ui.End).Shrink(0).Children(func() {
+					ui.Text(c, nui.T("Next renewal")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+					ui.Text(c, quotaview.RenewText(a)+" · "+a.Label).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine()
+				})
+			}
 		})
 	})
+}
+
+// nextRenewal is the account whose plan renews next, today or later, by
+// the day the person entered; ok is false when none has one.
+func nextRenewal(accts []client.Account, now time.Time) (client.Account, bool) {
+	today := now.Format("2006-01-02")
+	var best client.Account
+	for _, a := range accts {
+		if a.Renews != "" && a.Renews >= today && (best.Renews == "" || a.Renews < best.Renews) {
+			best = a
+		}
+	}
+	return best, best.Renews != ""
 }
 
 // cardWindowName is a window's name on a card: "5 hours" and "This week"

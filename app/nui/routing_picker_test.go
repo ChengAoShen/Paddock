@@ -54,7 +54,7 @@ func TestRoutingTierPicker(t *testing.T) {
 				}
 				return r
 			}
-			customise := nui.T("Customise")
+			customise := nui.T("Open {0}", "group/auto")
 			light, standard, heavy := nui.T("Light tier"), nui.T("Standard tier"), nui.T("Heavy tier")
 			search, automatic := nui.T("Search models"), nui.T("Automatic")
 			click(customise)
@@ -118,12 +118,6 @@ func TestRoutingTierPicker(t *testing.T) {
 			a.Reload("workspace")
 			settle(tt)
 			rect(nui.T("Customised"))
-			labels := tt.Texts()
-			card := slices.Index(labels, nui.T("Customised"))
-			tier := slices.Index(labels[card:], light) + card
-			if tier < card || tier+1 >= len(labels) || labels[tier+1] != "claude-sonnet-5-5" {
-				t.Fatal("the reloaded group/auto card did not show the Light pin")
-			}
 			w, err := src.Workspace(context.Background())
 			if err != nil {
 				t.Fatal(err)

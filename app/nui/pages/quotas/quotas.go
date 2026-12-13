@@ -451,6 +451,10 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 			// The foot (.card's last row): over a hairline, what it served.
 			ui.Box(c).Height(0.5).Background(k.Hairline).Shrink(0)
 			kit.Row(c).Children(func() {
+				if r := quotaview.RenewText(a); r != "" {
+					ui.Text(c, nui.T("Renews")).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(0)
+					ui.Text(c, r).FontSize(nui.FSXs).TextColor(k.Text).Shrink(0)
+				}
 				ui.Spacer(c)
 				ui.Text(c, strings.Join(foot, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
 			})
