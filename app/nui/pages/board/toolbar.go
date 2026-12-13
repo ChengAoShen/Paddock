@@ -478,11 +478,11 @@ func newTeam(c *ui.Context, p *nui.Page, f nui.BoardFilters, iconOnly bool) {
 		b = nui.Btn(c, label, "plus", nui.BtnPrimary, nui.BtnMd).Padding(0, 14)
 	}
 	if b.Clicked() {
-		to := "/new"
+		at := nui.NewAt{Anchor: b.Bounds()}
 		if len(f.Project) == 1 {
-			to += "?project=" + f.Project[0]
+			at.Project = f.Project[0]
 		}
-		p.Go(to)
+		p.App.OpenNew(at)
 	}
 }
 

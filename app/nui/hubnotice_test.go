@@ -105,7 +105,7 @@ func TestHubUnreachableNotice(t *testing.T) {
 	if src.retried.Load() != 1 {
 		t.Fatalf("Try again retried %d times", src.retried.Load())
 	}
-	for _, path := range []string{"/quotas", "/settings", "/new"} {
+	for _, path := range []string{"/quotas", "/settings"} {
 		a.Go(path)
 		frames(tt, 3)
 		if !tt.HasText("Cannot reach Studio Mac") {

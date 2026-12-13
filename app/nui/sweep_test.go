@@ -21,7 +21,7 @@ func TestSweepShots(t *testing.T) {
 		t.Skip("NUI_SHOTS not set")
 	}
 	pages := []string{"/board?view=columns", "/board?view=timeline", "/sessions", "/session/a-backend", "/quotas", "/routing",
-		"/agents", "/devices", "/library", "/deliverables", "/deliverables/d-notes", "/new", "/settings", "/onboarding",
+		"/agents", "/devices", "/library", "/deliverables", "/deliverables/d-notes", "/settings", "/onboarding",
 		"/quotas?add=1"} // a sheet over the page: its scrim
 	for _, path := range pages {
 		for _, v := range []struct {

@@ -182,7 +182,7 @@ func splitPath(path string) (head, rest string) {
 var pageTitles = map[string]string{
 	"board": "Team board", "sessions": "Conversations", "quotas": "Quotas", "routing": "Routing",
 	"deliverables": "Deliverables", "agents": "Agent programs", "library": "Extensions", "devices": "Devices", "settings": "Settings",
-	"new": "Start agents in a project", "terminal": "Terminal", "onboarding": "Welcome", "session": "Conversation", "me": "Me",
+	"terminal": "Terminal", "onboarding": "Welcome", "session": "Conversation", "me": "Me",
 }
 
 // TitleOf is a head's page title, translated.
@@ -207,7 +207,7 @@ func (a *App) buildPage(c *ui.Context, r *ui.Route, router *ui.Router, phone boo
 
 // phoneTitles are the names a phone's bar gives the pages its tabs open
 // on, the tabs' own.
-var phoneTitles = map[string]string{"board": "Board", "quotas": "Quotas", "routing": "Routing", "new": "New team"}
+var phoneTitles = map[string]string{"board": "Board", "quotas": "Quotas", "routing": "Routing"}
 
 // buildPageBar is buildPage that collects the page's buttons for the
 // system's navigation bar in bar, where the bar shows (bar is not nil).
@@ -235,6 +235,10 @@ func (a *App) buildPageBarTitle(c *ui.Context, r *ui.Route, router *ui.Router, p
 				}
 			}
 		}
+		return
+	case "new":
+		// The start page there was: its link opens the "＋ New" menu.
+		legacyNewLink(a, r, router)
 		return
 	case "approvals":
 		// Approvals live in the board's panel.

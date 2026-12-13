@@ -60,7 +60,7 @@ func (g *gview) act(what, id string) {
 			s.renaming, s.renameText = id, a.Name
 		}
 	case "addagent":
-		g.p.Go(nui.AddAgentPath(id)) // the start page, under it (newtask)
+		nui.AddAgentUnder(g.p.App, id) // the "＋ New" menu, under it
 	case "addadvisor":
 		if a != nil {
 			g.addAdvisor(a)

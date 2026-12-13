@@ -42,7 +42,7 @@ func (a *App) ProjectMenu(p client.Project) func(m *ui.Menu) {
 		}
 		full := Can(a.Workspace(), "full")
 		if item("new", "plus", T("Start agents in this project"), p.NoNewWork() || !full, ProjectMark(p)).Chosen() {
-			a.Go("/new?project=" + p.ID)
+			a.OpenNew(NewAt{Project: p.ID})
 		}
 		if item("memory", "brain", T("Project memory…"), !a.canMemory(), ".paddock/MEMORY.md").Chosen() {
 			a.OpenProjectMemory(p)

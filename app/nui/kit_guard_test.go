@@ -64,9 +64,6 @@ var cardAllowed = map[string]int{
 	"pages/library/catalog.go":                4, // U6
 	"pages/library/detail.go":                 6, // U6
 	"pages/library/libimport.go":              2, // U6
-	"pages/newtask/diagrams.go":               1, // U6
-	"pages/newtask/members.go":                2, // U6
-	"pages/newtask/newtask.go":                3, // U6
 	"pages/onboarding/onboarding.go":          3, // U6
 	"pages/quotas/add.go":                     1, // U5
 	"pages/routing/flow.go":                   1, // U5
@@ -106,7 +103,6 @@ var cardAllowed = map[string]int{
 // importAllowed are the imports of one page by another that are there
 // today ("from -> to"), each with the task that removes it.
 var importAllowed = map[string]string{
-	"board -> newtask":        "U6: the graph opens New task through App.Go",
 	"library -> browser":      "U6: the library opens the browser through App.Go",
 	"session -> board":        "U6: the approval cards move into kit; the conversation stops importing the board",
 	"session -> deliverables": "U6: the conversation opens deliverables through App.Go",

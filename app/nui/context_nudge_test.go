@@ -9,6 +9,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/newmenu"
 )
 
 type quotaNudgeSample struct {
@@ -48,7 +49,7 @@ func TestHomeQuotaNudge(t *testing.T) {
 
 	for _, action := range []struct{ label, path string }{
 		{"Open schedule", "/plan"}, // the overview still links /schedule, which leads here
-		{"New task", "/new"},
+		{"New task", "/home"},      // the "＋ New" menu, over the overview
 	} {
 		if err := tt.Click(action.label); err != nil {
 			t.Fatal(err)
@@ -56,6 +57,14 @@ func TestHomeQuotaNudge(t *testing.T) {
 		tt.Frame()
 		if got := a.Router.Path(); got != action.path {
 			t.Fatalf("%s opened %q", action.label, got)
+		}
+		if action.label == "New task" {
+			tt.Frame()
+			if !newmenu.IsOpen(a) || !tt.HasText("New conversation") {
+				t.Fatalf("New task did not open the menu: %q", tt.Texts())
+			}
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
 		}
 		a.Router.Push("/home")
 		tt.Frame()

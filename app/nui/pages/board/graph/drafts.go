@@ -21,7 +21,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/pages/newtask"
+	"paddock/app/nui/newmenu"
 )
 
 // draftSave is how long an edit rests before it is saved.
@@ -598,7 +598,7 @@ func (g *gview) draftBody(a *client.Agent) {
 		}
 	})
 	field(nui.T("Agent program"), func() {
-		newtask.MemberRow(c, p, w, &e.m)
+		newmenu.MemberRow(c, p, w, &e.m)
 		e.Local.Program, e.Local.Model, e.Local.Mode, e.Local.Effort, e.Local.Device = e.m.Program, e.m.Model, e.m.Mode, e.m.Effort, e.m.Device
 	})
 	if parent := g.findAgent(d.Parent); parent != nil {

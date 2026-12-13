@@ -1,8 +1,13 @@
 package graph
 
-import "testing"
+import (
+	"testing"
 
-// A card's "Add an agent…" opens the start page under that card's agent.
+	"paddock/app/nui/newmenu"
+)
+
+// A card's "Add an agent…" opens the "＋ New" menu under that card's
+// agent, over the board.
 func TestGraphAddAgentOpensStartPage(t *testing.T) {
 	a, _, tt, s0 := newAdvisorApp(t)
 	rightClickCard(t, tt, s0, "a-retry")
@@ -10,7 +15,11 @@ func TestGraphAddAgentOpensStartPage(t *testing.T) {
 		t.Fatalf("%v: menu %q", err, tt.Menu())
 	}
 	tt.Frame()
-	if p, q := a.Router.Path(), a.Router.Query("parent"); p != "/new" || q != "a-retry" {
-		t.Fatalf("went to %q parent %q", p, q)
+	tt.Frame()
+	if p := a.Router.Path(); p != "/board" {
+		t.Fatalf("went to %q", p)
+	}
+	if !newmenu.IsOpen(a) || !tt.HasText("Add an agent") || !tt.HasText("It works under Coordinator and reports to it") {
+		t.Fatalf("the menu did not open under it: %q", tt.Texts())
 	}
 }

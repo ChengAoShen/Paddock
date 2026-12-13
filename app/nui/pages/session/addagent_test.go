@@ -8,7 +8,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	_ "paddock/app/nui/pages/newtask" // the start page "Add an agent…" opens
+	"paddock/app/nui/newmenu"
 )
 
 func taskAgents(t *testing.T, m *client.Mock, task string) []client.Agent {
@@ -83,8 +83,8 @@ func TestAddAgentEntryPoints(t *testing.T) {
 	}
 }
 
-// "Add an agent…" opens the start page under the conversation's agent
-// (the old sheet is gone).
+// "Add an agent…" opens the "＋ New" menu's form under the conversation's
+// agent, over the conversation (no page of its own).
 func TestAddAgentOpensStartPage(t *testing.T) {
 	for _, tc := range []struct{ from, parent string }{{"a-flaky", "a-flaky"}, {"a-backend", "a-backend"}} {
 		a, _ := newApp(t, "/session/"+tc.from, false)
@@ -92,17 +92,23 @@ func TestAddAgentOpensStartPage(t *testing.T) {
 		tt.Frame()
 		addAgentFromMenu(t, tt)
 		tt.Frame()
-		if p, q := a.Router.Path(), a.Router.Query("parent"); p != "/new" || q != tc.parent {
-			t.Errorf("from %s: went to %q parent %q", tc.from, p, q)
+		if p := a.Router.Path(); p != "/session/"+tc.from {
+			t.Errorf("from %s: went to %q", tc.from, p)
 		}
-		if !tt.HasText("Works under") {
-			t.Errorf("from %s: the start page does not say whom it works under: %q", tc.from, tt.Texts())
+		var name string
+		for _, ag := range a.Workspace().Agents {
+			if ag.ID == tc.parent {
+				name = nui.RoleName(ag)
+			}
+		}
+		if !newmenu.IsOpen(a) || !tt.HasText("It works under "+name+" and reports to it") {
+			t.Errorf("from %s: the menu does not say whom it works under: %q", tc.from, tt.Texts())
 		}
 	}
 }
 
 // The sidebar's row menu "Add an agent under it…" and the "＋" shown on
-// hover open the start page under the row's agent. A sub-agent its
+// hover open the "＋ New" menu under the row's agent. A sub-agent its
 // program runs offers neither.
 func TestAddAgentFromSidebar(t *testing.T) {
 	a, tt := colApp(t, "/session/a-lead")
@@ -120,13 +126,15 @@ func TestAddAgentFromSidebar(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if p, q := a.Router.Path(), a.Router.Query("parent"); id == "" || p != "/new" || q != id {
-		t.Fatalf("the menu went to %q under %q, want under %q", p, q, id)
+	if p := a.Router.Path(); id == "" || p != "/session/a-lead" {
+		t.Fatalf("the menu went to %q (row %q)", p, id)
 	}
-	if !tt.HasText("It works under Sign-in page and reports to it") {
+	if !newmenu.IsOpen(a) || !tt.HasText("It works under Sign-in page and reports to it") {
 		t.Errorf("not under the row's agent: %q", tt.Texts())
 	}
 
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
 	a.Go("/session/a-lead")
 	tt.Frame()
 	r = navRowAt(t, tt, "Security review")
@@ -138,10 +146,12 @@ func TestAddAgentFromSidebar(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if p := a.Router.Path(); p != "/new" || a.Router.Query("parent") == "" || !tt.HasText("It works under Security review and reports to it") {
+	if p := a.Router.Path(); p != "/session/a-lead" || !tt.HasText("It works under Security review and reports to it") {
 		t.Fatalf("the ＋ went to %q: %q", p, tt.Texts())
 	}
 
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
 	a.Go("/session/a-lead")
 	tt.Frame()
 	r = navRowAt(t, tt, "Explore")

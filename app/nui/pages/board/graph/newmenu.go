@@ -25,7 +25,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/pages/newtask"
+	"paddock/app/nui/newmenu"
 )
 
 // newWhere is where the menu makes things.
@@ -266,7 +266,7 @@ func (g *gview) nmPane(pane string) {
 		if a := g.findAgent(nm.at.parent); a != nil {
 			prog = a.Program
 		}
-		nm.prog = newtask.DefaultMember(g.w, prog).Program
+		nm.prog = newmenu.DefaultMember(g.w, prog).Program
 	}
 }
 
@@ -461,7 +461,7 @@ func (g *gview) convPane() {
 func (g *gview) startConversation(dir, prog string) {
 	nm, p := &g.s.nm, g.p
 	nm.busy, nm.err = true, ""
-	m := newtask.DefaultMember(g.w, prog)
+	m := newmenu.DefaultMember(g.w, prog)
 	m.Role = client.RoleLead
 	var lead string
 	p.App.Do(func(ctx context.Context, src client.Source) error {
@@ -673,7 +673,7 @@ func (g *gview) putDrafts(at newWhere, ds []client.Draft, program string, own bo
 	if program != "" {
 		prog = program
 	}
-	m := newtask.DefaultMember(w, prog)
+	m := newmenu.DefaultMember(w, prog)
 	advisorProg := m.Program
 	for _, pr := range w.Programs {
 		if pr.ID == "claude" && pr.Installed {

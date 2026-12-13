@@ -189,7 +189,7 @@ func (a *App) paletteActions(match func(...string) bool) []paletteItem {
 		}
 	}
 	acts := T("Actions")
-	add(paletteItem{group: acts, icon: "plus", label: T("New task"), hint: "⌘N", to: "/new"})
+	add(paletteItem{group: acts, icon: "plus", label: T("New task"), hint: "⌘N", run: func() { a.OpenNew(NewAt{}) }})
 	add(paletteItem{group: acts, icon: "bell", label: T("Next conversation needing attention"), hint: "⌘J", run: a.NextAttention})
 	if a.CanReclaimMembers() && Can(a.Workspace(), "full") {
 		add(paletteItem{group: acts, icon: "moon", label: T("Sleep all idle agents"), run: a.SleepAllIdle})

@@ -15,7 +15,7 @@ func TestMainPageButtonGeometry(t *testing.T) {
 		t.Errorf("rendered Glyph(%q, %q) could not resolve", name, variant)
 	}
 	defer func() { *nui.InspectMissingIconForTest = nil }()
-	desktop := []string{"/board", "/board?view=timeline", "/sessions", "/session/a-backend", "/quotas", "/routing", "/agents", "/devices", "/library", "/deliverables", "/new", "/settings", "/plan", "/onboarding"}
+	desktop := []string{"/board", "/board?view=timeline", "/sessions", "/session/a-backend", "/quotas", "/routing", "/agents", "/devices", "/library", "/deliverables", "/settings", "/plan", "/onboarding"}
 	phone := []string{"/board", "/sessions", "/session/a-backend", "/quotas", "/me"}
 	for _, lang := range []string{"en", "zh"} {
 		for _, layout := range []struct {
