@@ -87,6 +87,8 @@ func mergeTool(dst, src *ToolCall) {
 	}
 	if src.Ended != "" {
 		dst.Ended = src.Ended
+	} else if src.Status == "completed" || src.Status == "failed" {
+		dst.Ended = "" // its own end came after all: it tells how it went
 	}
 	if src.Input != "" {
 		dst.Input = src.Input

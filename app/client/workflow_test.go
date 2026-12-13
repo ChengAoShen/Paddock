@@ -116,4 +116,9 @@ func TestWorkflowStepsFoldAndEnd(t *testing.T) {
 	if tc := tools[len(tools)-1].Tool; tc.ID != "hub" || tc.Status != "completed" || tc.Ended != "background" {
 		t.Errorf("ended by the Hub: %+v", tc)
 	}
+	// Its own end comes after all, a failure: that is what it shows.
+	l.ev(34, "update", map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "hub", "status": "failed"})
+	if tc := l.tools()[len(tools)-1].Tool; tc.Status != "failed" || tc.Ended != "" {
+		t.Errorf("a real end after the Hub's: %s/%q, want failed, not ended", tc.Status, tc.Ended)
+	}
 }
