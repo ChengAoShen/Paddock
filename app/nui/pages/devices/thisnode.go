@@ -147,13 +147,15 @@ func thisComputerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 		if ns.Offered && (ns.On || can(w, "full")) {
 			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, nui.T("Also run agents on this machine")).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
+					// What it means is the title's hover tip (SPEC §11.3); the
+					// line under it says only its state.
+					ui.Text(c, nui.T("Also run agents on this machine")).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).
+						Tooltip(nui.T("{0} can start agents here too", w.Hub.Name))
 					var line string
 					switch {
 					case pageStateOf(p.App).thisSwitch.busy && !ns.On:
 						line = nui.T("Stopping…")
 					case !ns.On:
-						line = nui.T("{0} can start agents here too", w.Hub.Name)
 					case ns.Status == "online":
 						line = nui.T("Online as \"{0}\"", ns.Name)
 					case ns.Status == "error":
@@ -161,9 +163,11 @@ func thisComputerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 					default:
 						line = nui.T("Starting…")
 					}
-					t := ui.Text(c, line).FontSize(nui.FSSm).TextColor(k.Text2)
-					if ns.Status == "error" && ns.On {
-						t.TextColor(k.Red)
+					if line != "" {
+						t := ui.Text(c, line).FontSize(nui.FSSm).TextColor(k.Text2)
+						if ns.Status == "error" && ns.On {
+							t.TextColor(k.Red)
+						}
 					}
 					if pageStateOf(p.App).thisSwitch.err != "" {
 						nui.ErrorText(c, pageStateOf(p.App).thisSwitch.err)

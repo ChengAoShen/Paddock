@@ -63,7 +63,8 @@ func underView(c *ui.Context, p *nui.Page, w *client.Workspace, f *form) {
 
 // startUnder starts the form's agent as a teammate under f.parent, the
 // prompt its task, then shows its conversation in the page's place (Back
-// does not lead to the filled form, to start it twice).
+// does not lead to the filled form, to start it twice); the parent's,
+// when the Hub gives no id for it.
 func startUnder(p *nui.Page, f *form) {
 	if len(f.members) == 0 {
 		f.busy = false
@@ -86,6 +87,13 @@ func startUnder(p *nui.Page, f *form) {
 				return
 			}
 			app.Reload("session:" + parent)
+			if id == "" {
+				// Added, but the Hub did not say as whom: its parent's
+				// conversation, where the new teammate shows, rather than
+				// "/session/", which is no conversation.
+				p.Replace("/session/" + parent)
+				return
+			}
 			p.Replace("/session/" + id)
 		})
 		return nil

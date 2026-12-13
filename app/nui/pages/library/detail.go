@@ -20,6 +20,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // sheetW is the detail's width.
@@ -59,13 +60,13 @@ func detail(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it clien
 			if note.En == "" {
 				continue
 			}
-			ui.Row(c.Key(note.En)).Gap(8).Margin(0, 20, 12, 20).Padding(10, 12).Radius(nui.RTile).Background(k.OrangeBG).AlignItems(ui.Start).Children(func() {
+			kit.Panel(c.Key(note.En), k.OrangeBG).Row().Gap(8).Margin(0, 20, 12, 20).Shrink(0).AlignItems(ui.Start).Children(func() {
 				nui.Icon(c, "bolt", 14).TextColor(k.OrangeFG)
 				ui.Text(c, note.In(nui.Lang())).FontSize(nui.FSSm).FontWeight(550).TextColor(k.OrangeFG).Grow(1).MinWidth(0)
 			})
 		}
 		if e := st.errs[it.ID]; e != "" {
-			ui.Row(c).Gap(8).Margin(0, 20, 12, 20).Padding(10, 12).Radius(nui.RTile).Background(k.RedBG).AlignItems(ui.Start).Children(func() {
+			kit.Panel(c, k.RedBG).Row().Gap(8).Margin(0, 20, 12, 20).Shrink(0).AlignItems(ui.Start).Children(func() {
 				nui.Icon(c, "xmark", 12).TextColor(k.RedFG).Margin(2, 0, 0, 0)
 				ui.Text(c, e).FontSize(nui.FSSm).FontWeight(550).TextColor(k.RedFG).Grow(1).MinWidth(0)
 			})
@@ -157,7 +158,7 @@ func detailBody(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it c
 	} else {
 		serverPlan(c, p, st, w, it)
 	}
-	ui.Row(c).Gap(8).AlignItems(ui.Start).Padding(10, 12).Radius(nui.RTile).Background(k.Well).Children(func() {
+	kit.Panel(c, k.Well).Row().Gap(8).Shrink(0).AlignItems(ui.Start).Children(func() {
 		nui.Icon(c, "checkmark.shield", 14).TextColor(k.Text2)
 		ui.Text(c, nui.T("A skill is instructions the agent reads; an MCP server is a program that runs on your machine. Install only from sources you trust.")).
 			FontSize(nui.FSSm).TextColor(k.Text2).Grow(1).MinWidth(0)
@@ -199,7 +200,7 @@ func pickBlock(c *ui.Context, p *nui.Page, st *state, it client.CatalogItem) {
 			}
 		})
 		key := it.ID + " skills"
-		nui.CardList(c, func() {
+		kit.Card(c).Padding(0).Gap(0).Dividers(1, k.Hairline).Children(func() {
 			for _, s := range it.Skills[:folded(p, st, key, len(it.Skills))] {
 				on := !off[s.Name]
 				row := ui.Row(c.Key(s.Name)).Gap(10).Padding(8, 10).AlignItems(ui.Start)
@@ -290,8 +291,8 @@ func fact(c *ui.Context, label string, value func()) {
 }
 
 // heading is a block's title in the detail.
-func heading(c *ui.Context, s string) {
-	ui.Text(c, s).FontSize(nui.FSSm).FontWeight(650).TextColor(nui.Tok(c).Text).Margin(0, 0, 6, 0)
+func heading(c *ui.Context, s string) ui.Element {
+	return ui.Text(c, s).FontSize(nui.FSSm).FontWeight(650).TextColor(nui.Tok(c).Text).Margin(0, 0, 6, 0)
 }
 
 // reachBlock says which programs here it reaches, and which it does not
@@ -399,7 +400,7 @@ func skillMDBox(c *ui.Context, p *nui.Page, it client.CatalogItem, skill string)
 	})
 	switch {
 	case !d.Ready:
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(10, 12).Radius(nui.RTile).Background(k.Well).Children(func() {
+		kit.Panel(c, k.Well).Row().Gap(8).Shrink(0).AlignItems(ui.Center).Children(func() {
 			ui.Spinner(c).Size(12, 12)
 			ui.Text(c, nui.T("Reading SKILL.md from its repository…")).FontSize(nui.FSSm).TextColor(k.Text3)
 		})
@@ -446,10 +447,12 @@ func skillPlan(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it cl
 
 // valueFields are text boxes for the values an item asks for, by name,
 // into vals; secret ones hide what is typed.
-func valueFields(c *ui.Context, title string, fields []client.CatalogSecret, vals map[string]string, secret bool) {
+func valueFields(c *ui.Context, title, tip string, fields []client.CatalogSecret, vals map[string]string, secret bool) {
 	k := nui.Tok(c)
 	ui.Column(c).Children(func() {
-		heading(c, title)
+		if h := heading(c, title); tip != "" {
+			h.Tooltip(tip)
+		}
 		ui.Column(c).Gap(10).Children(func() {
 			for _, s := range fields {
 				ui.Column(c.Key(s.Name)).Gap(4).Children(func() {
@@ -483,7 +486,11 @@ func serverPlan(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it c
 		if it.Install.URL != "" {
 			heading(c, nui.T("Connects to"))
 		} else {
-			heading(c, nui.T("Runs on this machine"))
+			// What running means is the heading's hover tip (SPEC §11.3).
+			h := heading(c, nui.T("Runs on this machine"))
+			if it.Install.Command != "" {
+				h.Tooltip(nui.T("Nothing runs now: each program starts it when an agent first uses it."))
+			}
 		}
 		nui.CodeBox(c, it.Command())
 		switch it.Auth {
@@ -499,9 +506,6 @@ func serverPlan(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it c
 		if it.AuthNote.En != "" {
 			nui.Faint(c, it.AuthNote.In(nui.Lang())).Margin(4, 0, 0, 0)
 		}
-		if it.Install.Command != "" {
-			nui.Faint(c, nui.T("Nothing runs now: each program starts it when an agent first uses it.")).Margin(6, 0, 0, 0)
-		}
 	})
 	if len(it.Params) > 0 {
 		vals := st.params[it.ID]
@@ -509,7 +513,7 @@ func serverPlan(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it c
 			vals = map[string]string{}
 			st.params[it.ID] = vals
 		}
-		valueFields(c, nui.T("Values it needs"), it.Params, vals, false)
+		valueFields(c, nui.T("Values it needs"), "", it.Params, vals, false)
 	}
 	if len(it.Secrets) > 0 {
 		vals := st.secrets[it.ID]
@@ -517,8 +521,8 @@ func serverPlan(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it c
 			vals = map[string]string{}
 			st.secrets[it.ID] = vals
 		}
-		valueFields(c, nui.T("Secrets it asks for"), it.Secrets, vals, true)
-		nui.Faint(c, nui.T("Kept in the library's MCP config on the Hub and written into each program's own config, which starts the server with them.")).Margin(-8, 0, 0, 0)
+		// Where the secrets are kept is the heading's hover tip (SPEC §11.3).
+		valueFields(c, nui.T("Secrets it asks for"), nui.T("Kept in the library's MCP config on the Hub and written into each program's own config, which starts the server with them."), it.Secrets, vals, true)
 	}
 	notesBlock(c, it)
 	placesBlock(c, p, st, w, it, nui.T("Written into"))

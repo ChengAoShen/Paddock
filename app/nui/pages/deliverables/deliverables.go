@@ -294,7 +294,9 @@ func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverab
 		nui.PhoneTitle(c, p, nui.T("Deliverables"))
 		nui.Muted(c, nui.T("Screenshots, documents and pages the agents shared")).Wrap()
 	} else {
-		nui.PageHead(c, nui.T("Deliverables"), nui.T("Screenshots, documents and pages the agents shared"), nil)
+		// What they are is the head's hover tip (SPEC §11.3); the count is
+		// in the row of filters.
+		nui.PageHead(c, nui.T("Deliverables"), "", nil).Tooltip(nui.T("Screenshots, documents and pages the agents shared"))
 	}
 	controls(c, p, w, len(items))
 	if len(items) == 0 {
@@ -322,8 +324,7 @@ func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverab
 	card := func(i int) {
 		d := items[i]
 		on := sel != nil && sel.ID == d.ID
-		b := nui.Frost(c, ui.ButtonBase(c.Key(d.ID)).Grow(1).Height(206).Radius(nui.RCard).Clip().AlignItems(ui.Stretch).Justify(ui.Start)).Label(title(d))
-		b.Column()
+		b := kit.CardButton(c.Key(d.ID)).Padding(0).Gap(0).Grow(1).Height(206).Label(title(d))
 		if on {
 			b.BorderColor(k.Accent).Shadow(0, 0, 0, 1, k.Accent)
 		} else if b.Hovered() {

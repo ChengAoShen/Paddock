@@ -157,6 +157,11 @@ func view(c *ui.Context, p *nui.Page) {
 				{Value: tabRules, Label: nui.T("Rules"), Icon: "bolt"}})
 			if p.Phone {
 				seg.Grow(1)
+			} else {
+				// What each tab holds is the switch's hover tip (SPEC
+				// §11.3), not a grey line beside it.
+				seg.Tooltip(nui.T("Calendar") + ": " + nui.T("What happens at a time · the rules' next runs are here too") + "\n" +
+					nui.T("Rules") + ": " + nui.T("What starts when something happens · each run leaves a mark on the calendar"))
 			}
 			if chosen != tab {
 				t := ""
@@ -165,13 +170,6 @@ func view(c *ui.Context, p *nui.Page) {
 				}
 				p.Replace(withTab(p, t))
 				tab = chosen
-			}
-			if !p.Phone {
-				hint := nui.T("What happens at a time · the rules' next runs are here too")
-				if tab == tabRules {
-					hint = nui.T("What starts when something happens · each run leaves a mark on the calendar")
-				}
-				nui.Faint(c, hint).Shrink(1).MinWidth(0)
 			}
 		})
 		rs := []client.AutoRule{}

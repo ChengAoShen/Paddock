@@ -12,6 +12,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // kinds are the sections, in order, with their English names.
@@ -69,7 +70,7 @@ func installedView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 		}
 		ui.Column(c.Key(kd[0])).Margin(0, 0, 18, 0).Children(func() {
 			nui.SectLabel(c, nui.T(kd[1])).Margin(4, 0, 8, 0)
-			nui.CardList(c, func() {
+			kit.Card(c).Padding(0).Gap(0).Dividers(1, nui.Tok(c).Hairline).Children(func() {
 				for _, l := range items {
 					ui.Row(c.Key(l.ID)).MinHeight(50).Padding(7, 12).Gap(10).Children(func() {
 						ui.Column(c).Grow(1).MinWidth(0).Children(func() {

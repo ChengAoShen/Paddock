@@ -133,3 +133,36 @@ func (r *recordBoth) CreateTask(ctx context.Context, nt client.NewTask) (*client
 	r.made = append(r.made, nt)
 	return r.Mock.CreateTask(ctx, nt)
 }
+
+// noID adds the agent but, like an older Hub, says no id for it.
+type noID struct{ recordAdds }
+
+func (r *noID) AddAgent(ctx context.Context, id string, in client.AddAgentInput) (string, error) {
+	r.from, r.added = append(r.from, id), append(r.added, in)
+	return "", nil
+}
+
+// An agent added with no id given back opens its parent's conversation,
+// not "/session/" (no conversation at all).
+func TestStartUnderParentNoID(t *testing.T) {
+	nui.SetLang("en")
+	client.SetLanguage("en", true)
+	src := &noID{recordAdds{Mock: client.NewMock(false)}}
+	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: "/new?parent=a-backend", Sync: true})
+	t.Cleanup(a.Close)
+	tt := ui.NewTester(a.View, 1440, 2400)
+	frames(tt, 3)
+	typeInto(t, tt, "What to change, where, and how to know it is done", "Check the redirect")
+	if err := tt.Click("Start"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 3)
+	if len(src.added) != 1 {
+		t.Fatalf("added %+v", src.added)
+	}
+	if p := a.Router.Path(); p != "/session/a-backend" {
+		t.Fatalf("went to %q, want the parent's conversation", p)
+	}
+}
