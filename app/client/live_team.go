@@ -334,7 +334,7 @@ func (l *Live) createTeam(ctx context.Context, t NewTask) (*Task, error) {
 	}
 	yes := true
 	req := TeamCreate{Title: t.Title, Description: t.Prompt, Dir: t.ProjectPath, Template: tmpl, Lead: spec(t.Members[0]),
-		Worktree: &yes, AutoApprove: t.Permission == "full-auto", Lang: Lang()}
+		Worktree: &yes, AutoApprove: t.Permission == "full-auto", Lang: Lang(), Base: strings.TrimSpace(t.Branch)}
 	for _, m := range t.Members[1:] {
 		req.Workers = append(req.Workers, spec(m))
 	}

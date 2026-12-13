@@ -42,6 +42,9 @@ type CreateTeamRequest struct {
 	// Lang is the language of the app that asks ("zh", "en"): the lead's
 	// default name is in it (leadName).
 	Lang string `json:"lang,omitempty"`
+	// Base is what the lead's worktree branches from: a branch, tag or
+	// commit (default the repository's HEAD); the start menu's branch.
+	Base string `json:"base,omitempty"`
 }
 
 // way is the request's one way to the models: Only before Direct before
@@ -196,7 +199,7 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 		leadName, leadSource = defaultLeadName(req.Lang), store.NameSystem
 	}
 	lead, leadMeta, err := h.spawn(ctx, spawnReq{
-		create: agentd.CreateRequest{Agent: req.Lead.Agent, Dir: dir, Worktree: wt, Model: req.Lead.Model, Mode: req.Lead.Mode,
+		create: agentd.CreateRequest{Agent: req.Lead.Agent, Dir: dir, Worktree: wt, Base: strings.TrimSpace(req.Base), Model: req.Lead.Model, Mode: req.Lead.Mode,
 			Direct: direct, Pool: pool, Only: only, AutoApprove: req.AutoApprove, Title: sessionTitle, Node: req.Lead.Device},
 		row: store.Session{Team: t.ID, Role: "lead", Name: leadName, Origin: "team", NameSource: leadSource, DelegatedBy: store.ToHuman,
 			TaskText: req.Description},

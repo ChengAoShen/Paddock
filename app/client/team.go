@@ -240,6 +240,8 @@ type TeamCreate struct {
 	Review      *ReviewRuleInput `json:"review,omitempty"`
 	// Lang is the app's language: the Hub names the lead in it (主控).
 	Lang string `json:"lang,omitempty"`
+	// Base is what the lead's worktree branches from (NewTask.Branch).
+	Base string `json:"base,omitempty"`
 }
 
 // OpResult is what a conversation operation returns.

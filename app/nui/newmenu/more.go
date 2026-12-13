@@ -1,0 +1,496 @@
+package newmenu
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// New conversation's "More options", folded by default: what the start
+// page there was had and the small menu did not (owner, 2026-12-13). A
+// branch, pictures and files, a goal, a reviewer, an advisor, a team of a
+// lead and workers, a pipeline, a saved template. Folded, the menu starts
+// one agent as before.
+
+// more is the folded options' state.
+type more struct {
+	open    bool
+	tpl     string // a saved template's id ("" none)
+	shape   string // kSolo, kLeadWorkers or kPipeline
+	workers int    // Lead + workers: how many workers
+	branch  string
+	ats     nui.Attachments
+	goal    bool
+	check   string
+	review  bool
+	by      string // the reviewer: client.ReviewByAdvisor or a program
+	advisor bool
+	advProg string
+}
+
+// shapeOf is the shape the options start: a template's, else the one
+// chosen (one agent by default).
+func (x *more) shapeOf(a *nui.App) string {
+	if x.tpl != "" {
+		loadPresets(a)
+		if p := findPreset(a, x.tpl); p != nil {
+			if p.Shape == kPipeline {
+				return kPipeline
+			}
+			if len(p.Members) > 1 {
+				return kLeadWorkers
+			}
+			return kSolo
+		}
+	}
+	switch x.shape {
+	case kLeadWorkers, kPipeline:
+		return x.shape
+	}
+	return kSolo
+}
+
+// launch is what Start sends the Hub, made of the menu's fields.
+type launch struct {
+	task *client.NewTask      // a team (CreateTask), else
+	flow *client.WorkflowSpec // a pipeline (StartWorkflow)
+	// goal is set for a goal: the lead's goal is set once it starts, with
+	// its check and the pictures.
+	goal, check string
+	goalImages  []client.ImageInput
+	// first is the first message sent once the lead starts, when it takes
+	// files (NewTask takes only pictures).
+	first *client.PromptInput
+}
+
+// plan makes the launch of a conversation in dir with prog, prompt its
+// first message, x its options (nil: one agent); an error says what is
+// missing.
+func plan(a *nui.App, w *client.Workspace, dir, prog, prompt string, x *more) (launch, error) {
+	prompt = strings.TrimSpace(prompt)
+	if x == nil {
+		x = &more{}
+	}
+	if dir == "" {
+		return launch{}, errors.New(nui.T("Choose a project first."))
+	}
+	var images []client.ImageInput
+	var files []client.FileInput
+	for _, at := range x.ats.List {
+		if at.Image() {
+			images = append(images, client.ImageInput{Data: at.Data, Mime: at.Mime})
+		} else {
+			files = append(files, client.FileInput{Name: at.Name, Data: at.Data})
+		}
+	}
+	shape := x.shapeOf(a)
+	branch := strings.TrimSpace(x.branch)
+	lead := DefaultMember(w, prog)
+	lead.Role = client.RoleLead
+	if shape == kPipeline {
+		if prompt == "" {
+			return launch{}, errors.New(nui.T("Versions and pipelines need the task: write it in the prompt."))
+		}
+		if len(files) > 0 {
+			return launch{}, errors.New(nui.T("A pipeline takes pictures, not files: add the files in a conversation."))
+		}
+		spec := client.WorkflowSpec{Kind: client.WorkflowPipeline, Prompt: prompt, Images: images, ProjectPath: dir, Branch: branch}
+		for _, st := range stagesOf(a, w, x.tpl, prog) {
+			spec.Stages = append(spec.Stages, client.StageSpec{Name: st.Name, Members: st.Members})
+			spec.Members = append(spec.Members, st.Members...)
+		}
+		return launch{flow: &spec}, nil
+	}
+	members := []client.Member{lead}
+	switch {
+	case x.tpl != "":
+		members = templateMembers(a, w, x.tpl, prog)
+	case shape == kLeadWorkers:
+		n := x.workers
+		if n <= 0 {
+			n = 2
+		}
+		for range n {
+			m := DefaultMember(w, prog)
+			m.Role = client.RoleWorker
+			members = append(members, m)
+		}
+	}
+	tmpl := kSolo
+	if len(members) > 1 {
+		tmpl = kLeadWorkers
+	}
+	nt := client.NewTask{ProjectPath: dir, Branch: branch, Template: tmpl, Members: members, Prompt: prompt, Images: images}
+	if x.advisor {
+		s := client.DefaultAdvisorSpec()
+		s.Program = x.advProg
+		if programOf(w, s.Program) == nil {
+			s.Program = advisorProgram(w)
+		}
+		s.Model = strongestFor(w, s.Program)
+		s.ReviewDone = x.review && x.reviewer(w, members[0].Program) == client.ReviewByAdvisor
+		nt.Advisor = &s
+	}
+	if x.review {
+		by := x.reviewer(w, members[0].Program)
+		if by == client.ReviewByAdvisor {
+			nt.Review = &client.ReviewRuleInput{By: client.ReviewBy{Session: client.ReviewByAdvisor}, Rounds: client.DefaultReviewRounds}
+		} else {
+			nt.Review = &client.ReviewRuleInput{By: client.ReviewBy{Program: by, Model: fromDefaults(w, "", by).Model}, Rounds: client.DefaultReviewRounds}
+		}
+	}
+	l := launch{task: &nt}
+	switch {
+	case x.goal && shape == kSolo && x.tpl == "":
+		// One agent, its goal set at start: as "Set a goal…" in a
+		// conversation (its first turn is the goal's, the pictures go with
+		// it).
+		if prompt == "" {
+			return launch{}, errors.New(nui.T("Say what should be true when it is done."))
+		}
+		if len(files) > 0 {
+			return launch{}, errors.New(nui.T("A goal takes pictures, not files: add the files in its conversation."))
+		}
+		nt.Prompt, nt.Images = "", nil
+		l.goal, l.check, l.goalImages = prompt, strings.TrimSpace(x.check), images
+	case len(files) > 0 && len(members) == 1:
+		// The files go with the first message, once the agent is there.
+		l.first = &client.PromptInput{Text: prompt, Images: images, Files: files}
+		nt.Prompt, nt.Images = "", nil
+	case len(files) > 0:
+		// A team starts on its task (it needs one); the files follow it
+		// to the lead.
+		if prompt == "" {
+			return launch{}, errors.New(nui.T("Say what the team should do."))
+		}
+		l.first = &client.PromptInput{Text: "The files for this task.", Files: files}
+	}
+	return l, nil
+}
+
+// reviewer is who reviews: the one chosen, else the advisor when there is
+// one, else an installed program of another vendor than the lead's.
+func (x *more) reviewer(w *client.Workspace, lead string) string {
+	if x.by == client.ReviewByAdvisor && x.advisor {
+		return x.by
+	}
+	if p := programOf(w, x.by); p != nil && p.Installed {
+		return x.by
+	}
+	if x.advisor {
+		return client.ReviewByAdvisor
+	}
+	progs := Installed(w)
+	for _, p := range progs {
+		if p.ID != lead {
+			return p.ID
+		}
+	}
+	if len(progs) > 0 {
+		return progs[0].ID
+	}
+	return lead
+}
+
+// advisorProgram is the advisor's program with none chosen: Claude when
+// installed, else the first installed.
+func advisorProgram(w *client.Workspace) string {
+	if p := programOf(w, "claude"); p != nil && p.Installed {
+		return "claude"
+	}
+	return firstProgram(w)
+}
+
+// strongestFor is the strongest model a program offers (its default when
+// it offers none).
+func strongestFor(w *client.Workspace, program string) string {
+	var ids []string
+	for _, m := range client.RunnableModels(w, program) {
+		ids = append(ids, m.ID)
+	}
+	if s := client.StrongestModel(ids); s != "" {
+		return s
+	}
+	return fromDefaults(w, "", program).Model
+}
+
+// templateMembers are a saved team's agents, the first the lead; one of a
+// program not installed takes prog's defaults.
+func templateMembers(a *nui.App, w *client.Workspace, id, prog string) []client.Member {
+	loadPresets(a)
+	p := findPreset(a, id)
+	if p == nil || len(p.Members) == 0 {
+		m := DefaultMember(w, prog)
+		m.Role = client.RoleLead
+		return []client.Member{m}
+	}
+	var out []client.Member
+	for i, m := range p.Members {
+		if programOf(w, m.Program) == nil {
+			role := m.Role
+			m = DefaultMember(w, prog)
+			m.Role = role
+		}
+		if i == 0 {
+			m.Role = client.RoleLead
+		} else if m.Role != client.RoleReviewer {
+			m.Role = client.RoleWorker
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// stagesOf are a pipeline's stages: a saved pipeline's, else Plan, Build,
+// Test and Review, one agent of prog each.
+func stagesOf(a *nui.App, w *client.Workspace, id, prog string) []stage {
+	if id != "" {
+		loadPresets(a)
+		if p := findPreset(a, id); p != nil && len(p.Stages) > 0 {
+			var out []stage
+			for _, s := range p.Stages {
+				st := stage{Name: s.Name}
+				for _, m := range s.Members {
+					if programOf(w, m.Program) == nil {
+						m = DefaultMember(w, prog)
+					}
+					st.Members = append(st.Members, m)
+				}
+				out = append(out, st)
+			}
+			return out
+		}
+	}
+	var out []stage
+	for _, n := range []string{"Plan", "Build", "Test", "Review"} {
+		out = append(out, stage{Name: nui.T(n), Members: []client.Member{DefaultMember(w, prog)}})
+	}
+	return out
+}
+
+// Start starts l; then is given the lead's id (the pipeline's first
+// stage's lead), or an error. An answer with no conversation to open is
+// an error, as StartConversation's.
+func (l launch) Start(a *nui.App, then func(id string, err error)) {
+	var id string
+	a.DoErr(func(ctx context.Context, src client.Source) error {
+		var err error
+		if l.flow != nil {
+			wf, ok := src.(client.WorkspaceAPI)
+			if !ok {
+				return client.ErrUnsupported
+			}
+			info, err := wf.StartWorkflow(ctx, *l.flow)
+			if err != nil {
+				return err
+			}
+			if info != nil && info.TaskID != "" {
+				if ws, err := src.Workspace(ctx); err == nil {
+					for _, t := range ws.Tasks {
+						if t.ID == info.TaskID {
+							id = t.Lead
+						}
+					}
+				}
+			}
+			return nil // a pipeline with no lead yet shows on the board
+		}
+		t, err := src.CreateTask(ctx, *l.task)
+		if err == nil && t != nil {
+			id = t.Lead
+		}
+		if err == nil && id == "" {
+			err = errors.New(nui.T("The Hub did not start the agent"))
+		}
+		if err != nil {
+			return err
+		}
+		if l.goal != "" {
+			sa, ok := src.(client.SessionAPI)
+			switch {
+			case !ok:
+				err = client.ErrUnsupported
+			case len(l.goalImages) > 0:
+				err = sa.SetGoalWithImages(ctx, id, l.goal, l.check, l.goalImages)
+			default:
+				err = sa.ControlGoal(ctx, id, client.GoalSet, l.goal, l.check)
+			}
+		}
+		if err == nil && l.first != nil {
+			err = src.Prompt(ctx, id, *l.first)
+		}
+		return err
+	}, func(err error) { then(id, err) })
+}
+
+// moreOptions draws the folded options under New conversation's prompt.
+func (s *menu) moreOptions(c *ui.Context, p *nui.Page, w *client.Workspace) {
+	k := nui.Tok(c)
+	x := &s.x
+	icon := "chevron.right"
+	if x.open {
+		icon = "chevron.down"
+	}
+	b := ui.ButtonBase(c.Key("newmenu-more")).Gap(4).Padding(4, 2).Radius(nui.RBtn).AlignItems(ui.Center).
+		Label(nui.T("More options")).Expanded(x.open)
+	b.Children(func() {
+		nui.Icon(c, icon, 12).TextColor(k.Text2)
+		ui.Text(c, nui.T("More options")).FontSize(nui.FSSm).TextColor(k.Text2)
+		if n := x.count(); n > 0 && !x.open {
+			ui.Text(c, "· "+strconv.Itoa(n)).FontSize(nui.FSSm).TextColor(k.Text3)
+		}
+	})
+	if b.Clicked() {
+		x.open = !x.open
+	}
+	if !x.open {
+		return
+	}
+	shape := x.shapeOf(p.App)
+	ui.Column(c.Key("newmenu-more-body")).Gap(6).Children(func() {
+		// Pictures and files, with the prompt.
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			if nui.Btn(c, nui.T("Attach images or files"), "paperclip", nui.BtnGhost, nui.BtnSm).Clicked() {
+				x.ats.Pick(p.App, false)
+			}
+		})
+		nui.AttachmentsView(c, &x.ats)
+
+		// The team: a saved template, else a shape.
+		tpls := allPresets(p.App)
+		if len(tpls) > 0 {
+			opts := []nui.Option{{Value: "", Label: nui.T("No template")}}
+			for _, t := range tpls {
+				opts = append(opts, nui.Option{Value: t.ID, Label: t.Name})
+			}
+			label(c, nui.T("Template"), "")
+			nui.Dropdown(c.Key("newmenu-tpl"), &x.tpl, opts, nui.DropdownOpts{Field: true})
+		}
+		if x.tpl == "" {
+			label(c, nui.T("Team"), nui.T("One agent; a lead that hands work to workers; or stages in order, each handing over by itself."))
+			ui.Row(c).Gap(6).MinWidth(0).Children(func() {
+				nui.Dropdown(c.Key("newmenu-shape"), &x.shape, []nui.Option{
+					{Value: kSolo, Label: nui.T("Single agent")},
+					{Value: kLeadWorkers, Label: nui.T("Lead + workers")},
+					{Value: kPipeline, Label: nui.T("Pipeline")},
+				}, nui.DropdownOpts{Field: true, Placeholder: nui.T("Single agent")}).Grow(1).Basis(0)
+				if shape == kLeadWorkers {
+					n := strconv.Itoa(max(x.workers, 2))
+					var opts []nui.Option
+					for i := 1; i <= 5; i++ {
+						opts = append(opts, nui.Option{Value: strconv.Itoa(i), Label: nui.T("{0} workers", i)})
+					}
+					if nui.Dropdown(c.Key("newmenu-workers"), &n, opts, nui.DropdownOpts{Field: true}).Grow(1).Basis(0).Changed() {
+						x.workers, _ = strconv.Atoi(n)
+					}
+				}
+			})
+		}
+
+		// Its branch.
+		ph := "paddock/…"
+		if pr := projectByPath(w, s.proj); pr != nil && pr.Branch != "" {
+			ph = pr.Branch
+		}
+		label(c, nui.T("Branch (optional)"), nui.T("The branch its work starts from; empty: the project's current one."))
+		nui.TextBox(c.Key("newmenu-branch"), &x.branch, ph).Font(nui.Mono)
+
+		if shape == kSolo && x.tpl == "" {
+			toggle(c, "newmenu-goal", &x.goal, nui.T("Work toward a goal"),
+				nui.T("The prompt is the goal: it keeps at it, round after round, until the goal is met."))
+			if x.goal {
+				nui.TextBox(c.Key("newmenu-check"), &x.check, nui.T("Check command (optional)")).Font(nui.Mono).
+					Tooltip(nui.T("Run in this folder; the goal is met only when it exits 0."))
+			}
+		}
+		if shape != kPipeline {
+			toggle(c, "newmenu-review", &x.review, nui.T("Add a review"),
+				nui.T("The reviewer looks when an agent reports done; its findings go back by themselves."))
+			if x.review {
+				var opts []nui.Option
+				if x.advisor {
+					opts = append(opts, nui.Option{Value: client.ReviewByAdvisor, Label: nui.T("Advisor"), Icon: "bubble"})
+				}
+				for _, pr := range Installed(w) {
+					opts = append(opts, nui.Option{Value: pr.ID, Label: pr.Name, Logo: pr.Icon})
+				}
+				x.by = x.reviewer(w, s.prog)
+				nui.Dropdown(c.Key("newmenu-by"), &x.by, opts, nui.DropdownOpts{Field: true, Label: nui.T("Reviewer")})
+			}
+			toggle(c, "newmenu-advisor", &x.advisor, nui.T("Add an advisor"),
+				nui.T("A strong model the team consults; it only reads, and changes nothing."))
+			if x.advisor {
+				if programOf(w, x.advProg) == nil {
+					x.advProg = advisorProgram(w)
+				}
+				var opts []nui.Option
+				for _, pr := range Installed(w) {
+					opts = append(opts, nui.Option{Value: pr.ID, Label: pr.Name, Logo: pr.Icon})
+				}
+				nui.Dropdown(c.Key("newmenu-adv"), &x.advProg, opts, nui.DropdownOpts{Field: true, Label: nui.T("Advisor")})
+			}
+		}
+	})
+}
+
+// count is how many options are set, shown by the folded disclosure.
+func (x *more) count() int {
+	n := len(x.ats.List)
+	for _, on := range []bool{x.tpl != "", x.shape != "" && x.shape != kSolo, strings.TrimSpace(x.branch) != "", x.goal, x.review, x.advisor} {
+		if on {
+			n++
+		}
+	}
+	return n
+}
+
+// label is a field's label, its meaning in its hover tip (SPEC §11.3).
+func label(c *ui.Context, text, tip string) {
+	l := nui.SectLabel(c, text)
+	if tip != "" {
+		l.Tooltip(tip)
+	}
+}
+
+// toggle is a switch with its sentence, its meaning in the hover tip.
+func toggle(c *ui.Context, key string, on *bool, text, tip string) {
+	k := nui.Tok(c)
+	ui.Row(c.Key(key)).Gap(8).MinHeight(28).AlignItems(ui.Center).Children(func() {
+		t := ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.Text).Grow(1).MinWidth(0)
+		if tip != "" {
+			t.Tooltip(tip)
+		}
+		nui.Toggle(c, on).Label(text)
+	})
+}
+
+func projectByPath(w *client.Workspace, dir string) *client.Project {
+	if w == nil {
+		return nil
+	}
+	for i := range w.Projects {
+		if w.Projects[i].Path == dir {
+			return &w.Projects[i]
+		}
+	}
+	return nil
+}
+
+// allPresets are the saved templates the conversation can start from:
+// teams and pipelines.
+func allPresets(a *nui.App) []preset {
+	loadPresets(a)
+	var out []preset
+	for _, p := range storeOf(a).presets {
+		if isTeam(p.Shape) || p.Shape == kPipeline {
+			out = append(out, p)
+		}
+	}
+	return out
+}

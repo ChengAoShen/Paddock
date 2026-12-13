@@ -175,6 +175,8 @@ type AgentdCreate struct {
 	AutoApprove bool              `json:"auto_approve,omitempty"`
 	Title       string            `json:"title,omitempty"`
 	Prompt      *AgentdPrompt     `json:"prompt,omitempty"`
+	// Base is what the worktree branches from (default HEAD).
+	Base string `json:"base,omitempty"`
 }
 
 // AgentdImage is an image of a prompt: base64 data, or an uploaded hash.

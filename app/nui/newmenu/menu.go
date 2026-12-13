@@ -44,6 +44,9 @@ type menu struct {
 	busy   bool
 	err    string
 	fp     nui.FolderPicker
+	x      more   // New conversation's More options (more.go)
+	rename string // a template's id while its name is edited in the list
+	name   string // and the name
 }
 
 func menuOf(a *nui.App) *menu { return nui.StateOf[menu](a, "newmenu.menu", nil) }
@@ -95,10 +98,14 @@ func layer(c *ui.Context, p *nui.Page) {
 	x = max(8, min(x, ww-328))
 	anchor := ui.Box(c.Key("newmenu-at")).Absolute().Left(x).Top(y).Size(1, 1).IgnoreInput(true)
 	open := true
+	_, wh := c.Size()
 	ui.PopoverBase(c, anchor, &open, func(panel ui.Element) {
 		panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorTopStart)
-		nui.MenuGlass(c, panel.Width(320).Padding(8).Gap(4)).Label(nui.T("New"))
-		body()
+		nui.MenuGlass(c, panel.Width(320).Padding(8).MaxHeight(max(wh-y-12, 240))).Label(nui.T("New"))
+		// More options make New conversation taller than some windows.
+		nui.Scroll(c.Key("newmenu-scroll")).Shrink(1).MinHeight(0).Children(func() {
+			ui.Column(c).Gap(4).Children(body)
+		})
 	})
 	if !open && !s.busy {
 		s.open = false
@@ -262,26 +269,73 @@ func (s *menu) listPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 				ui.Text(c, group).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text3).Padding(8, 10, 2, 10)
 			}
 		}
-		b := ui.ButtonBase(c.Key("newmenu:"+r.key)).MinHeight(40).Padding(4, 10).Gap(10).Radius(nui.RBtn).Justify(ui.Start).AlignItems(ui.Center).Label(r.label)
-		if b.Hovered() {
-			s.hi = i
+		tpl, isTpl := strings.CutPrefix(r.key, "ctpl:")
+		if isTpl && s.rename == tpl {
+			s.renameRow(c, p)
+			continue
 		}
-		if i == s.hi {
-			b.Background(k.Hover)
-		}
-		b.Children(func() {
-			nui.Icon(c, r.icon, 16).TextColor(k.Text2)
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, r.label).FontSize(nui.FSSm).FontWeight(500).TextColor(k.Text).SingleLine()
-				if r.hint != "" {
-					ui.Text(c, r.hint).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
-				}
+		ui.Row(c.Key("newmenu-row:" + r.key)).Gap(2).AlignItems(ui.Center).Children(func() {
+			b := ui.ButtonBase(c.Key("newmenu:"+r.key)).Grow(1).MinWidth(0).MinHeight(40).Padding(4, 10).Gap(10).Radius(nui.RBtn).Justify(ui.Start).AlignItems(ui.Center).Label(r.label)
+			if b.Hovered() {
+				s.hi = i
+			}
+			if i == s.hi {
+				b.Background(k.Hover)
+			}
+			b.Children(func() {
+				nui.Icon(c, r.icon, 16).TextColor(k.Text2)
+				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+					ui.Text(c, r.label).FontSize(nui.FSSm).FontWeight(500).TextColor(k.Text).SingleLine()
+					if r.hint != "" {
+						ui.Text(c, r.hint).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+					}
+				})
 			})
+			if b.Clicked() {
+				run(r)
+			}
+			if isTpl {
+				s.templateMenu(c, p, tpl, r.label)
+			}
 		})
-		if b.Clicked() {
-			run(r)
+	}
+}
+
+// templateMenu is a saved template's ⋯ in the list: rename it, delete it.
+func (s *menu) templateMenu(c *ui.Context, p *nui.Page, id, name string) {
+	nui.IconBtn(c.Key("newmenu-tplmore:"+id), "more", nui.T("More")+": "+name, 14).Shrink(0).PopoverMenuButton(func(m *ui.Menu) {
+		if nui.MenuLine(m.Item(nui.T("Rename…")).ID("rename"), "rename", nui.T("Rename…"), "").Chosen() {
+			s.rename, s.name = id, name
+		}
+		if nui.MenuLine(m.Item(nui.T("Delete template")).ID("delete").Danger(), "trash", nui.T("Delete template"), "").Chosen() {
+			DeleteTemplate(p.App, id)
+			if s.x.tpl == id {
+				s.x.tpl = ""
+			}
+			p.App.Toast(nui.T("Template deleted"))
+		}
+	}, nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}))
+}
+
+// renameRow is the field that renames the template being renamed.
+func (s *menu) renameRow(c *ui.Context, p *nui.Page) {
+	save := func() {
+		if RenameTemplate(p.App, s.rename, s.name) {
+			s.rename = ""
 		}
 	}
+	ui.Row(c.Key("newmenu-renaming")).Gap(6).Padding(4, 6).AlignItems(ui.Center).Children(func() {
+		in := nui.TextBox(c.Key("newmenu-rename"), &s.name, nui.T("Template name")).AutoFocus().Grow(1).MinWidth(0).Label(nui.T("Template name"))
+		if in.Submitted() {
+			save()
+		}
+		if nui.Btn(c, nui.T("Save"), "", nui.BtnPrimary, nui.BtnSm).Disabled(strings.TrimSpace(s.name) == "").Clicked() {
+			save()
+		}
+		if nui.IconBtn(c, "xmark", nui.T("Cancel"), 12).Clicked() {
+			s.rename = ""
+		}
+	})
 }
 
 func (s *menu) head(c *ui.Context, title string) {
@@ -317,15 +371,20 @@ func (s *menu) convPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		nui.SectLabel(c, nui.T("Agent program"))
 		nui.Dropdown(c.Key("newmenu-prog"), &s.prog, progs, nui.DropdownOpts{Field: true})
 		nui.SectLabel(c, nui.T("Prompt"))
-		nui.TextAreaBox(c.Key("newmenu-prompt"), &s.prompt, nui.T("What should the agent do? You can leave it empty")).MinHeight(64)
+		nui.TextAreaBox(c.Key("newmenu-prompt"), &s.prompt, nui.T("What should the agent do? You can leave it empty")).MinHeight(64).
+			OnPaste(s.x.ats.Paste(c, p.App))
+		s.moreOptions(c, p, w)
 		s.errLine(c)
 		ui.Row(c).Gap(8).MarginTop(4).Children(func() {
 			ui.Spacer(c)
 			if nui.Btn(c, nui.T("Start"), "play", nui.BtnPrimary, nui.BtnMd).Disabled(s.busy || s.proj == "" || s.prog == "").Clicked() {
+				l, err := plan(p.App, w, s.proj, s.prog, s.prompt, &s.x)
+				if err != nil {
+					s.err = nui.ErrText(err)
+					return
+				}
 				s.busy, s.err = true, ""
-				StartConversation(p.App, s.proj, s.prog, s.prompt, func(id string, err error) {
-					s.done(p, id, err)
-				})
+				l.Start(p.App, func(id string, err error) { s.done(p, id, err) })
 			}
 		})
 	})
@@ -367,8 +426,11 @@ func (s *menu) done(p *nui.Page, id string, err error) {
 		return
 	}
 	s.close()
-	if id != "" {
+	switch {
+	case id != "":
 		p.Go("/session/" + id)
+	case p.Head != "board":
+		p.Go("/board") // a pipeline whose first stage has not started yet
 	}
 }
 
