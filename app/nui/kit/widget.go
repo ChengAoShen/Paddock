@@ -145,6 +145,17 @@ func WidgetRemove(c *ui.Context) ui.Element {
 // the card's padding (12 + 12), its head (22) and the gap under it (8).
 const StatH = 32
 
+// StatSize is the number's size in a Stat: smaller the longer it is.
+func StatSize(num string) float32 {
+	switch n := len([]rune(num)); {
+	case n > 7:
+		return 15
+	case n > 4:
+		return 18
+	}
+	return 24
+}
+
 // Stat is a 1×1 widget's body (.wg.xs .wb): the big number and, beside it,
 // up to two short lines (the first in the second text color, the second
 // fainter), each cut with "…", so it fits in StatH whatever the cell's
@@ -155,12 +166,11 @@ func Stat(c *ui.Context, num string, col ui.Color, lines ...string) ui.Element {
 	if col == (ui.Color{}) {
 		col = k.Text
 	}
-	size := float32(24)
-	if len([]rune(num)) > 4 {
-		size = 18
-	}
-	return ui.Row(c).Gap(7).AlignItems(ui.Center).MinWidth(0).Shrink(0).Children(func() {
-		ui.Text(c, num).FontSize(size).FontWeight(700).LineHeight(1).TextColor(col).SingleLine().Shrink(0)
+	size := StatSize(num)
+	// A long number shrinks, then gives way to an ellipsis: it never runs
+	// out of a 1×1 cell (the row clips, the number may shrink).
+	return ui.Row(c).Gap(7).AlignItems(ui.Center).MinWidth(0).Shrink(0).Clip().Children(func() {
+		ui.Text(c, num).FontSize(size).FontWeight(700).LineHeight(1).TextColor(col).SingleLine().Shrink(0.2).MinWidth(0)
 		if len(lines) == 0 {
 			return
 		}

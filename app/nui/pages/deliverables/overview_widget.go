@@ -80,7 +80,7 @@ func ovDelivWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) 
 	wait := ovToAccept(w)
 	items := ovLatest(w, wait)
 	if ww == 1 && hh == 1 {
-		kit.Stat(c, fmt.Sprint(len(wait)), ui.Color{}, nui.T("waiting for you"), nui.T("to accept"))
+		kit.Stat(c, fmt.Sprint(len(wait)), ui.Color{}, nui.T("waiting for your review"))
 		return
 	}
 	if len(items) == 0 {

@@ -70,6 +70,15 @@ func ovAccounts(w *client.Workspace, now time.Time) []ovAcc {
 	return out
 }
 
+// tightLine is the 1×1's second line: which window is the tightest, said
+// whole ("5 小时剩余 · 最紧", not "剩 周窗口 · 最紧").
+func tightLine(o ovAcc) string {
+	if o.tightest == o.h5 && o.h5 >= 0 {
+		return nui.T("5h window left · tightest")
+	}
+	return nui.T("This week left · tightest")
+}
+
 func ovName(a client.Account) string { return cmp.Or(a.Label, a.Provider, a.ID) }
 
 func ovReset(at, now time.Time) string {
@@ -99,7 +108,7 @@ func ovQuotaWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) 
 		if kit.QuotaLevel(t.tightest) == nui.ToneError {
 			col = nui.ToneFG(c, nui.ToneError)
 		}
-		kit.Stat(c, fmt.Sprintf("%d%%", t.tightest), col, ovName(t.a), nui.T("{0} left · tightest", t.tightName))
+		kit.Stat(c, fmt.Sprintf("%d%%", t.tightest), col, ovName(t.a), tightLine(t))
 		return
 	}
 	line := func(name string, left int, reset time.Time) {
