@@ -92,7 +92,7 @@
 | 账号卡：5 小时/本周并列、状态 Pill、详情浮层；优先级、续费日、暂停 | owner 12-13 01:48；SPEC §6 | 完成 `c1a0eb92` `0427b76d` `ce1dfc39` | U5 |
 | 订阅页"额度的框"回来 | owner 12-12 22:20 | 完成 `c1a0eb92` | U5 |
 | 额度写死的英文 tokens 等 | owner 12-12 06:17 | 完成 `d706f54f`（分支 `ce9a16db3ae4`）| P0 |
-| 用量查询：为什么 3 个 Claude 100 刀账号周额度用到约 60%，和 Magpie/原生 Claude Code 的差别 | owner 12-13 06:15 | 进行中（队友"用量"）| 无 ⚠ |
+| 用量查询：为什么 3 个 Claude 100 刀账号周额度用到约 60%，和 Magpie/原生 Claude Code 的差别 | owner 12-13 06:15 | 完成：报告 `1ee74a53`，修复 `92335f3b` `652faac0` `4e13ccdb` `bf3ccb5c` `3c7e1f2f` `405cc3c9` `a3c7085d`；待长会话复测 | 无 |
 
 ## 路由
 
@@ -160,7 +160,7 @@
 | Codex 压缩检查点（经网关可移植）| `06ded4e5` | 完成 | 无 |
 | 子 Agent 完整记录后端是否存了（补记录算新功能）| PLAN §3.1 | 待 owner 定（`48692b4b` 只做只读展示）| P5 |
 | 「自动合并 workbench」是否还在 | owner 12-13 06:04 | 完成：12-13 已答复 owner（`internal/team/automerge.go` 默认开，冲突/脏工作区/未完成时交手动） | 无 |
-| 用量差异（Magpie 对比 Claude Code）| owner 12-13 06:15 | 进行中（"用量"）| 无 |
+| 用量差异（Magpie 对比 Claude Code）| owner 12-13 06:15 | 完成（同上，`7ca0c7a8`）| 无 |
 
 ## 清理
 
