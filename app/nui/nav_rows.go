@@ -310,6 +310,11 @@ func (a *App) subFoldRow(c *ui.Context, k *Tokens, v *treeView, parent string, s
 			treeRowFill(row, indent, k.Hover)
 		}
 		row.Children(func() {
+			// A twisty's empty place, as on every other leaf: the mark
+			// sits a level in from its siblings' (SPEC §1), not 8 left
+			// of where a row at its depth puts it, and the guide's stub
+			// ends as far from it as theirs do from theirs.
+			twisty(c, k, false, false, "")
 			Mark(c, first.Icon, first.ProgramName, 16).Radius(4)
 			ui.Text(c, name).FontSize(FSSm).SingleLine().Grow(1).MinWidth(0)
 			if pending > 0 {
