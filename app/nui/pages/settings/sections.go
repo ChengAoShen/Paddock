@@ -196,7 +196,8 @@ func sectionBody(c *ui.Context, p *nui.Page, st *state, s section) {
 		messages(c, p)
 		notifications(c, p)
 	case secAgents:
-		teams(c, p) // idle.go
+		teams(c, p)           // idle.go
+		worktreeSection(c, p) // worktrees.go
 		rules(c, p, st)
 	case secBot:
 		secretary(c, p) // secretary.go

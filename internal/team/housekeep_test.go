@@ -13,14 +13,14 @@ import (
 	"paddock/internal/worktree"
 )
 
-// Auto-merge and the worktree sweep on a real repository:
+// Auto-merge and the worktree rules on a real repository:
 //   - a worker that reports done with uncommitted work is not merged and
 //     its lead is told why;
 //   - with a conflict nothing moves and the files are named;
 //   - with the team's auto-merge off nothing happens;
 //   - a clean branch with commits is merged into the lead's (never main);
 //   - once merged and its agent process gone, its worktree and its branch
-//     go on the next convergence; the lead's worktree stays;
+//     go by the default rule after the quiet hour; the lead's stays;
 //   - purging the worker forgets the Hub's memory of it.
 func TestAutoMergeAndSweep(t *testing.T) {
 	repo := gitRepo(t)
@@ -54,7 +54,7 @@ func TestAutoMergeAndSweep(t *testing.T) {
 	if err := e.m.StopIdleSession(ctx, w.ID); err != nil {
 		t.Fatal(err)
 	}
-	later := time.Now().Add(CleanAfter + time.Hour)
+	later := time.Now().Add(InactiveFor + time.Hour)
 	if r := e.h.Housekeep(ctx, later); len(r.Worktrees) != 0 {
 		t.Fatalf("removed a dirty worktree: %+v", r)
 	}
@@ -97,9 +97,12 @@ func TestAutoMergeAndSweep(t *testing.T) {
 		t.Error("main moved")
 	}
 
-	// Merged and asleep: the worktree and its branch go at once; the
-	// lead's (idle) stays.
-	r := e.h.Housekeep(ctx, time.Now())
+	// Merged and asleep: not within the quiet hour; after it the worktree
+	// and its branch go by the default rule; the lead's (idle) stays.
+	if r := e.h.Housekeep(ctx, time.Now()); len(r.Worktrees) != 0 {
+		t.Fatalf("removed within the quiet hour: %+v", r)
+	}
+	r := e.h.Housekeep(ctx, time.Now().Add(QuietFor+time.Minute))
 	if len(r.Worktrees) != 1 || r.Worktrees[0].Session != w.ID || !r.Worktrees[0].Removed {
 		t.Fatalf("sweep %+v", r)
 	}
@@ -136,149 +139,6 @@ func TestAutoMergeAndSweep(t *testing.T) {
 	_, sb := soloBus.Load(busKey{e.h, w.ID})
 	if c || s || sg || sb || e.h.mergeRecord(w.ID) != nil {
 		t.Errorf("kept after purge: caps %v state %v suggest %v solo %v merge %v", c, s, sg, sb, e.h.mergeRecord(w.ID) != nil)
-	}
-}
-
-// The convergence's timers on a real repository: a worker that never
-// committed goes an hour after it fell asleep (its branch too); a lead
-// with a dirty worktree never goes but shows over the cap; once its work
-// is on main it goes after CleanAfter asleep; an orphan folder goes once
-// old, a young one stays.
-func TestConvergeTimers(t *testing.T) {
-	repo := gitRepo(t)
-	e := newEnv(t)
-	ctx := context.Background()
-	ts, w := delegatedTeam(t, e, repo, false)
-	lead, _ := e.m.Session(ts.Lead)
-	wm, _ := e.m.Session(w.ID)
-	now := time.Now()
-
-	// The worker wrote w.txt and never committed: dirty, kept.
-	if r := e.h.Housekeep(ctx, now.Add(CleanAfter+time.Hour)); len(r.Worktrees) != 0 {
-		t.Fatalf("removed a dirty worktree: %+v", r)
-	}
-	// Without it the branch is empty: an hour asleep and it goes.
-	if err := os.Remove(filepath.Join(wm.Worktree, "w.txt")); err != nil {
-		t.Fatal(err)
-	}
-	if got := e.h.converge(ctx, now); len(got) != 0 {
-		t.Fatalf("removed an empty branch asleep for seconds: %+v", got)
-	}
-	got := e.h.converge(ctx, now.Add(EmptyAfter+time.Minute))
-	if len(got) != 1 || got[0].Session != w.ID {
-		t.Fatalf("empty branch: %+v", got)
-	}
-	if b := gitIn(t, repo, "branch", "--list", wm.Branch); b != "" {
-		t.Errorf("the empty branch was kept: %q", b)
-	}
-
-	// The lead, asleep with uncommitted work: kept, and over a cap of 0.
-	if err := e.m.Stop(ctx, ts.Lead); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "the lead stopped", 10*time.Second, func() bool {
-		m, _ := e.m.Session(ts.Lead)
-		return exited(m)
-	})
-	if err := os.WriteFile(filepath.Join(lead.Worktree, "l.txt"), []byte("lead\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	inactiveCap = 0
-	defer func() { inactiveCap = InactiveCap }()
-	r := e.h.Housekeep(ctx, now.Add(CleanAfter+time.Hour))
-	if len(r.Worktrees) != 0 || len(r.OverCap) != 1 {
-		t.Fatalf("a dirty lead: %+v", r)
-	}
-	inactiveCap = InactiveCap
-
-	// Committed and on main: kept for CleanAfter, then it goes.
-	gitIn(t, lead.Worktree, "add", "l.txt")
-	gitIn(t, lead.Worktree, "commit", "-q", "-m", "lead's work")
-	gitIn(t, repo, "merge", "-q", "--ff-only", lead.Branch)
-	if got := e.h.converge(ctx, now.Add(EmptyAfter+time.Minute)); len(got) != 0 {
-		t.Fatalf("removed a lead asleep for an hour: %+v", got)
-	}
-	// An orphan folder: an old one goes, a young one stays.
-	dir := filepath.Dir(lead.Worktree)
-	old, young := filepath.Join(dir, "old-orphan"), filepath.Join(dir, "young-orphan")
-	for _, d := range []string{old, young} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	at := time.Now().Add(CleanAfter + time.Hour)
-	past, recent := at.Add(-OrphanAfter-time.Hour), at.Add(-time.Minute)
-	if err := os.Chtimes(old, past, past); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(young, recent, recent); err != nil {
-		t.Fatal(err)
-	}
-	r = e.h.Housekeep(ctx, at)
-	if len(r.Worktrees) != 1 || r.Worktrees[0].Session != ts.Lead {
-		t.Fatalf("lead on main: %+v", r)
-	}
-	if b := gitIn(t, repo, "branch", "--list", lead.Branch); b != "" {
-		t.Errorf("the lead's branch was kept: %q", b)
-	}
-	if len(r.Orphans) != 1 || filepath.Base(r.Orphans[0]) != "old-orphan" {
-		t.Errorf("orphans %+v", r.Orphans)
-	}
-	if _, err := os.Stat(young); err != nil {
-		t.Error("the young orphan went")
-	}
-}
-
-// The soft cap never takes a worktree that fell asleep minutes ago (it
-// once walked past older worktrees holding work and removed the newest
-// clean ones, a person's own conversations among them, a minute after
-// they slept), nor the worktree of a conversation the person started.
-func TestCapSparesYoungAndTopLevel(t *testing.T) {
-	repo := gitRepo(t)
-	e := newEnv(t)
-	ctx := context.Background()
-	ts, w := delegatedTeam(t, e, repo, false)
-	lead, _ := e.m.Session(ts.Lead)
-	wm, _ := e.m.Session(w.ID)
-	// The worker's work committed and on main: safe to remove.
-	gitIn(t, wm.Worktree, "add", "w.txt")
-	gitIn(t, wm.Worktree, "commit", "-q", "-m", "work")
-	gitIn(t, repo, "merge", "-q", "--ff-only", wm.Branch)
-	if err := e.m.Stop(ctx, ts.Lead); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "the lead stopped", 10*time.Second, func() bool {
-		m, _ := e.m.Session(ts.Lead)
-		return exited(m)
-	})
-	if x, _ := e.h.db.Session(ts.Lead); x.Parent != "" {
-		t.Fatalf("the lead has a parent %q", x.Parent)
-	}
-	inactiveCap = 0
-	defer func() { inactiveCap = InactiveCap }()
-	r := e.h.Housekeep(ctx, time.Now().Add(time.Minute))
-	if len(r.Worktrees) != 0 {
-		t.Fatalf("the cap removed worktrees asleep for a minute: %+v", r.Worktrees)
-	}
-	for _, p := range []string{wm.Worktree, lead.Worktree} {
-		if _, err := os.Stat(p); err != nil {
-			t.Errorf("%s went: %v", p, err)
-		}
-	}
-	if len(r.OverCap) != 1 {
-		t.Errorf("over cap %+v", r.OverCap)
-	}
-	// Hours later (CapAfter, still short of CleanAfter) the cap does take
-	// the teammate's safe worktree, and still not the lead's.
-	r = e.h.Housekeep(ctx, time.Now().Add(CapAfter+time.Hour))
-	if len(r.Worktrees) != 1 || r.Worktrees[0].Session != w.ID {
-		t.Fatalf("the cap after %v removed %+v, want the worker only", CapAfter, r.Worktrees)
-	}
-	if _, err := os.Stat(wm.Worktree); !os.IsNotExist(err) {
-		t.Errorf("the worker's worktree is left: %v", err)
-	}
-	if _, err := os.Stat(lead.Worktree); err != nil {
-		t.Errorf("the lead's worktree went: %v", err)
 	}
 }
 

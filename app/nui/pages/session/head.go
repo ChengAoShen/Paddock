@@ -725,7 +725,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 }
 
 // moreMenu is the ⋯'s "More": fork, split, merge into the lead, the
-// terminal and the browser.
+// terminal, the browser and its worktree folder.
 func moreMenu(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	a := d.Agent
 	full := nui.Can(w, "full")
@@ -764,6 +764,7 @@ func moreMenu(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 	if a.Browser != "" {
 		browserItem(m, p, a)
 	}
+	worktreeItems(m, p, st, d, w) // worktree.go: archive, delete, pin its folder
 }
 
 // terminalItem is "Open terminal": the agent's own interface in a

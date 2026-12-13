@@ -11,7 +11,8 @@ import (
 // housekeeping, or by hand), on branch: the branch itself when it still
 // exists; otherwise the branch made again from the session's latest
 // checkpoint (RefPrefix<session>/<n>), or else from base (the branch the
-// project was on). from says which it used.
+// project was on). from says which it used. As a new worktree does, it
+// gets the files .worktreeinclude names (CopyIncluded).
 func Recreate(repo, path, branch, session, base string) (from string, err error) {
 	if repo == "" || path == "" || branch == "" {
 		return "", errors.New("not enough is known about it to make it again")
@@ -31,6 +32,7 @@ func Recreate(repo, path, branch, session, base string) (from string, err error)
 		if _, err := git(top, nil, "worktree", "add", path, branch); err != nil {
 			return "", err
 		}
+		_, _ = CopyIncluded(top, path)
 		return branch, nil
 	}
 	start := ""
@@ -50,5 +52,6 @@ func Recreate(repo, path, branch, session, base string) (from string, err error)
 	if _, err := git(top, nil, "worktree", "add", "-b", branch, path, start); err != nil {
 		return "", err
 	}
+	_, _ = CopyIncluded(top, path)
 	return from, nil
 }

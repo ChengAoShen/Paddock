@@ -12,8 +12,8 @@ import (
 const storageKey = "housekeeping-storage"
 
 // storage is the Hub's disk use (GET /v1/housekeeping/storage) with
-// "Clean up now": finished members' clean, merged worktrees asleep a week
-// and old temporary copies go at once, as the daily sweep does. Only on a
+// "Clean up now": the worktree folders' rules run (worktrees.go) and old
+// temporary copies go at once, as the daily sweep does. Only on a
 // source whose Hub does it, once it has answered.
 func storage(c *ui.Context, p *nui.Page) {
 	if _, ok := p.App.Backend().Source().(client.SettingsAPI); !ok {
@@ -36,7 +36,7 @@ func storage(c *ui.Context, p *nui.Page) {
 		nui.SettingRow(c, nui.T("Deliverables and attachments"), "", func() { nui.Faint(c, nui.Bytes(u.Deliverables)) })
 		nui.SettingRow(c, nui.T("Temporary files"), "", func() { nui.Faint(c, nui.Bytes(u.Temp)) })
 		tipRow(c, nui.T("Clean up now"),
-			nui.T("Removes finished members' worktrees that are clean, merged and asleep for a week (their branches stay), and temporary files older than a week. Paddock also does this daily."),
+			nui.T("Runs the worktree folders' rules now and removes temporary files older than a week. Paddock also does this by itself."),
 			func() {
 				if nui.Btn(c, nui.T("Clean up now"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
 					p.App.Do(func(ctx context.Context, s client.Source) error {
