@@ -73,7 +73,8 @@ type Manager struct {
 	// promptHook may rewrite the text of a prompt before it is delivered
 	// (the Hub adds its pending notes to the secretary's next message).
 	promptHook  atomic.Pointer[func(id, text string) string]
-	hidden      atomic.Pointer[func() map[string]bool] // SetHidden (dirs.go)
+	hidden      atomic.Pointer[func() map[string]bool]   // SetHidden (dirs.go)
+	setup       atomic.Pointer[func(repo string) string] // SetWorktreeSetup (wtsetup.go)
 	nodesR      atomic.Pointer[NodeRouter]
 	approvalSvc *approvalSvc
 

@@ -166,6 +166,10 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 		}
 		meta.Repo, meta.Worktree, meta.Branch, meta.Dir = top, w.Path, w.Branch, w.Path
 		meta.RepoBranch = worktree.CurrentBranch(top)
+		if w.Copied > 0 {
+			m.log.Info("copied .worktreeinclude files into a new worktree", "session", meta.ID, "files", w.Copied)
+		}
+		m.runSetup(meta.ID, top, w.Path)
 		// Keep the same subdirectory inside the worktree.
 		if rt, err := filepath.EvalSymlinks(top); err == nil {
 			if rd, err := filepath.EvalSymlinks(dir); err == nil {

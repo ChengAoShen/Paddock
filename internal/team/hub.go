@@ -188,6 +188,7 @@ func Attach(m *agentd.Manager, opts Options) (*Hub, error) {
 	m.Extend(h)
 	m.SetPromptHook(h.sec.withSecretaryNote)
 	m.SetRules(db) // approval rules live in the Hub's store
+	m.SetWorktreeSetup(h.setupCommandFor) // wtlife.go: a project's setup command
 	m.SetHidden(func() map[string]bool {
 		ids, _ := db.Hidden()
 		out := make(map[string]bool, len(ids))
