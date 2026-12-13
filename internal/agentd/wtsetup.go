@@ -44,11 +44,10 @@ func (m *Manager) runSetup(id, repo, dir string) {
 		defer cancel()
 		var cmd *exec.Cmd
 		if runtime.GOOS == "windows" {
-			cmd = exec.CommandContext(ctx, "cmd", "/C", cmdline)
+			cmd = proc.Hide(exec.CommandContext(ctx, "cmd", "/C", cmdline))
 		} else {
-			cmd = exec.CommandContext(ctx, "sh", "-c", cmdline)
+			cmd = proc.Hide(exec.CommandContext(ctx, "sh", "-c", cmdline))
 		}
-		proc.Hide(cmd)
 		cmd.Dir = dir
 		var out bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &out
