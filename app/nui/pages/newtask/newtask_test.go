@@ -15,6 +15,7 @@ import (
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/newtask"
+	_ "paddock/app/nui/pages/plan" // the automatic-rule card opens its rule editor
 )
 
 // newApp is the App over the sample workspace (standing still), loading
@@ -108,8 +109,8 @@ func TestAutomaticRuleCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt, 3)
-	if a.Router.Path() != "/rules" {
-		t.Fatalf("at %s, not the Rules page", a.Router.Path())
+	if a.Router.Location() != "/plan?tab=rules" {
+		t.Fatalf("at %s, not the plan's rules", a.Router.Location())
 	}
 	for _, s := range []string{"New rule", "Whenever", ", have", "What it does", "Paddock", "Claude Code"} {
 		if !tt.HasText(s) {

@@ -110,13 +110,10 @@ var cardAllowed = map[string]int{
 var importAllowed = map[string]string{
 	"routing -> quotas":       "U5: routing's part of quotas moves into pages/routing",
 	"board -> newtask":        "U6: the graph opens New task through App.Go",
-	"board -> rules":          "U4: rules move into pages/plan; the graph goes there through App.Go",
 	"home -> board":           "U3: the board exports Widgets(); the overview only places them",
 	"library -> browser":      "U6: the library opens the browser through App.Go",
-	"newtask -> rules":        "U4: rules move into pages/plan; New task goes there through App.Go",
 	"session -> board":        "U6: the approval cards move into kit; the conversation stops importing the board",
 	"session -> deliverables": "U6: the conversation opens deliverables through App.Go",
-	"session -> rules":        "U4: rules move into pages/plan; the conversation goes there through App.Go",
 }
 
 // pagesDir walks pages/**, giving each non-test Go file parsed.

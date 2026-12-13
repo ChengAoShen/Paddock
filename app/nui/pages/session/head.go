@@ -9,7 +9,6 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/pages/rules"
 )
 
 // headState is the header's: renaming, a question waiting for a yes.
@@ -686,8 +685,7 @@ func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			}
 		}
 		if !p.Phone && a.Role != client.RoleSubagent && item(nui.T("When done, automatically…"), "bolt", nui.T("Hand its work on, or start other work")).Chosen() {
-			rules.Edit(p.App, client.AutoRule{When: client.AutoWhen{Kind: client.WhenDone, Place: a.ID}, What: client.AutoWhat{Do: client.DoHandoff}})
-			p.App.Go("/rules")
+			nui.EditRule(p.App, client.AutoRule{When: client.AutoWhen{Kind: client.WhenDone, Place: a.ID}, What: client.AutoWhat{Do: client.DoHandoff}})
 		}
 
 		if full && (canReview(p, d) || canGoal(d)) {

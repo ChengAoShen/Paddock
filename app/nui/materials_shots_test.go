@@ -46,7 +46,7 @@ func TestMaterialShots(t *testing.T) {
 	}
 	for _, s := range []struct{ name, path string }{
 		{"docs-conversation", "/session/a-backend"}, {"docs-devices", "/devices"}, {"docs-newtask", "/new"},
-		{"docs-routing", "/routing"}, {"docs-rules", "/rules"}, {"docs-subscriptions", "/quotas"}, {"docs-extensions", "/library"},
+		{"docs-routing", "/routing"}, {"docs-rules", "/plan"}, {"docs-subscriptions", "/quotas"}, {"docs-extensions", "/library"},
 	} {
 		shots = append(shots, matShot{name: s.name, path: s.path, theme: "dark", w: 1440, h: 900, scale: 2})
 	}

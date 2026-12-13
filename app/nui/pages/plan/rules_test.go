@@ -1,4 +1,4 @@
-package rules
+package plan
 
 import (
 	"context"
@@ -65,12 +65,12 @@ func menu(t *testing.T, tt *ui.Tester, rule, item string) {
 // The list is one row a rule: its sentence and status; the recent runs
 // fold under it and open their conversation.
 func TestRulesList(t *testing.T) {
-	a, _ := newApp(t, "/rules", false)
+	a, _ := newApp(t, "/plan?tab=rules", false)
 	tt := ui.NewTester(a.View, 1440, 1400)
 	frames(tt, 3)
 	for _, s := range []string{"Rules", "Nightly dependency update", "When every day at 03:00, have a new single agent in Paddock start a task",
 		"When CI fails on main, have", "When PR #218 changes, until it is merged, have", "When Backend finishes its work, have Security review take over the result",
-		"Security review was busy with another turn", "Last run failed", "Running", "Off"} {
+		"Security review was busy with another turn", "Running", "Next Off", "Ran 3 times"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
@@ -78,7 +78,7 @@ func TestRulesList(t *testing.T) {
 	if tt.HasText("Open conversation") {
 		t.Fatal("the runs are unfolded before they are asked for")
 	}
-	if err := tt.Click("Recent runs: Follow PR #218 to merge"); err != nil {
+	if err := tt.Click("Edit: Follow PR #218 to merge"); err != nil {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
@@ -94,7 +94,7 @@ func TestRulesList(t *testing.T) {
 // The switch turns a rule off and on; Run now records a run; Duplicate
 // opens a copy that starts off; Delete removes it.
 func TestRulesActions(t *testing.T) {
-	a, m := newApp(t, "/rules", false)
+	a, m := newApp(t, "/plan?tab=rules", false)
 	tt := ui.NewTester(a.View, 1440, 1400)
 	frames(tt, 3)
 	if err := tt.Click("On: Nightly dependency update"); err != nil {
@@ -149,7 +149,7 @@ func TestDuplicateWebhook(t *testing.T) {
 // A rule's switch stays where it was put when an old read of the rules
 // arrives just after the save.
 func TestRuleSwitchKeepsAgainstOldRead(t *testing.T) {
-	a, m := newApp(t, "/rules", false)
+	a, m := newApp(t, "/plan?tab=rules", false)
 	tt := ui.NewTester(a.View, 1440, 1400)
 	frames(tt, 3)
 	const label = "On: Nightly dependency update"
@@ -184,10 +184,10 @@ func TestRuleSwitchKeepsAgainstOldRead(t *testing.T) {
 
 // The editor is one sentence and says what is missing.
 func TestRulesEditor(t *testing.T) {
-	a, m := newApp(t, "/rules", false)
+	a, m := newApp(t, "/plan?tab=rules", false)
 	tt := ui.NewTester(a.View, 1440, 1600)
 	frames(tt, 3)
-	if err := tt.Click("＋ New rule"); err != nil {
+	if err := tt.Click("New plan…"); err != nil {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
@@ -241,10 +241,10 @@ func TestRulesEditor(t *testing.T) {
 // the branch reviewed by another agent" is saved with them, and running
 // it puts a review card in the agent's conversation.
 func TestRulesEditorReview(t *testing.T) {
-	a, m := newApp(t, "/rules", false)
+	a, m := newApp(t, "/plan?tab=rules", false)
 	tt := ui.NewTester(a.View, 1440, 1800)
 	frames(tt, 3)
-	if err := tt.Click("＋ New rule"); err != nil {
+	if err := tt.Click("New plan…"); err != nil {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
@@ -319,10 +319,10 @@ func clear(t *testing.T, m *client.Mock) {
 	}
 }
 
-// With no rules the page offers five examples; each opens the editor
-// filled in, the person to pick the rest.
-func TestRulesExamples(t *testing.T) {
-	a, m := newApp(t, "/rules", false)
+// With no rules the rules tab offers the templates; each opens the
+// drawer filled in, and a rule template saves as it says.
+func TestRulesTemplates(t *testing.T) {
+	a, m := newApp(t, "/plan?tab=rules", false)
 	clear(t, m)
 	tt := ui.NewTester(a.View, 1440, 1600)
 	frames(tt, 3)
@@ -330,63 +330,44 @@ func TestRulesExamples(t *testing.T) {
 		t.Fatalf("no empty state: %q", tt.Texts())
 	}
 	checks := map[string]func(e *editor) bool{
-		"Every morning, run the tests and fix what fails": func(e *editor) bool {
-			return e.trigger() == "daily" && e.cron() == "0 9 * * *" && e.where == "new" && e.r.What.Do == client.DoTask
+		"Every morning, a summary": func(e *editor) bool {
+			return e.trigger() == "daily" && e.cron() == "0 9 * * *" && e.where == "new" && e.r.What.Text != ""
 		},
-		"When CI fails, have an agent fix it": func(e *editor) bool { return e.trigger() == "ci_failed" && !e.follow && e.where == "new" },
-		"When a PR is opened, have a reviewer look at it": func(e *editor) bool {
-			return e.trigger() == "pr_opened" && !e.follow && e.r.What.Text != ""
-		},
-		"When an agent finishes, hand its work to a reviewer": func(e *editor) bool {
-			return e.trigger() == "done" && e.where == "place" && e.r.What.Do == client.DoHandoff
-		},
-		"When quota is about to expire, start the queued work": func(e *editor) bool {
-			return e.trigger() == "idle_quota" && kindOf("idle_quota") == kindAgent && e.where == "new"
-		},
+		"Go on when quota resets": func(e *editor) bool { return e.trigger() == "idle_quota" && e.where == "new" },
 	}
-	if len(checks) != len(examples()) {
-		t.Fatalf("%d examples, %d checked", len(examples()), len(checks))
-	}
-	for _, x := range examples() {
-		if err := tt.Click(x.label); err != nil {
+	for label, ok := range checks {
+		if err := tt.Click(label); err != nil {
 			t.Fatal(err)
 		}
 		frames(tt, 2)
-		if e := editing(a, t); !checks[x.label](e) {
-			t.Errorf("%s: editor %+v", x.label, e)
+		if e := editing(a, t); !ok(e) {
+			t.Errorf("%s: editor %+v", label, e)
 		}
 		if err := tt.Click("Cancel"); err != nil {
 			t.Fatal(err)
 		}
 		frames(tt, 2)
 	}
-	// The hand-off example, its agents picked, saves as it says.
-	if err := tt.Click("When an agent finishes, hand its work to a reviewer"); err != nil {
+	if err := tt.Click("Go on when quota resets"); err != nil {
 		t.Fatal(err)
 	}
-	frames(tt, 2)
-	e := editing(a, t)
-	e.r.When.Place, e.r.Where.Place = "a-backend", "a-review"
 	frames(tt, 2)
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}
 	frames(tt, 3)
-	if list, _ := m.AutoRules(context.Background()); len(list) != 1 || list[0].What.Do != client.DoHandoff || list[0].Where.Place != "a-review" {
+	if list, _ := m.AutoRules(context.Background()); len(list) != 1 || list[0].When.Kind != client.WhenIdleQuota {
 		t.Fatalf("saved %+v", list)
-	}
-	if !tt.HasText("When Backend finishes its work, have Security review take over the result") {
-		t.Fatalf("the saved rule's sentence: %q", tt.Texts())
 	}
 }
 
 // Each trigger shows its own fields and hides the others'.
 func TestRulesEditorFields(t *testing.T) {
-	a, m := newApp(t, "/rules", false)
+	a, m := newApp(t, "/plan?tab=rules", false)
 	clear(t, m) // so only the editor's words are on the page
 	tt := ui.NewTester(a.View, 1440, 1800)
 	frames(tt, 3)
-	if err := tt.Click("＋ New rule"); err != nil {
+	if err := tt.Click("New plan…"); err != nil {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
@@ -473,10 +454,10 @@ func TestRulesEditorFields(t *testing.T) {
 
 // What is missing is said after Save, and goes away once it is filled in.
 func TestRulesValidation(t *testing.T) {
-	a, _ := newApp(t, "/rules", false)
+	a, _ := newApp(t, "/plan?tab=rules", false)
 	tt := ui.NewTester(a.View, 1440, 1800)
 	frames(tt, 3)
-	if err := tt.Click("＋ New rule"); err != nil {
+	if err := tt.Click("New plan…"); err != nil {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
@@ -523,7 +504,7 @@ func TestRulesReasons(t *testing.T) {
 			t.Errorf("Reason(%q) = %q", in, got)
 		}
 	}
-	a, m := newApp(t, "/rules", false)
+	a, m := newApp(t, "/plan?tab=rules", false)
 	if _, err := m.SaveAutoRule(context.Background(), client.AutoRule{Name: "Old hand-off", When: client.AutoWhen{Kind: client.WhenDone, Place: "a-backend"},
 		Where: client.AutoWhere{Place: "a-deleted"}, What: client.AutoWhat{Do: client.DoHandoff}}); err != nil {
 		t.Fatal(err)
@@ -539,22 +520,22 @@ func TestRulesReasons(t *testing.T) {
 
 // On a phone the list is one column: read, switch, run now; no editor.
 func TestRulesPhone(t *testing.T) {
-	a, _ := newApp(t, "/rules", true)
-	tt := ui.NewTester(a.PhoneView("/rules"), 393, 2000)
+	a, _ := newApp(t, "/plan?tab=rules", true)
+	tt := ui.NewTester(a.PhoneView("/plan?tab=rules"), 393, 2000)
 	frames(tt, 4)
 	for _, s := range []string{"Nightly dependency update", "When every day at 03:00"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q on the phone: %q", s, tt.Texts())
 		}
 	}
-	if tt.HasText("＋ New rule") {
+	if tt.HasText("New plan…") {
 		t.Error("New rule on the phone")
 	}
 	if err := tt.Click("More: Nightly dependency update"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := tt.Menu(); !slices.Equal(got, []string{"Run now"}) {
+	if got := tt.Menu(); !slices.Equal(got, []string{"Run now", "Details"}) {
 		t.Errorf("the phone's menu %q", got)
 	}
 }
@@ -573,18 +554,18 @@ func shotRules() map[string]client.AutoRule {
 		"when-schedule":     at(client.AutoWhen{Kind: client.WhenSchedule, Cron: "0 3 * * 1"}),
 		"when-git":          at(client.AutoWhen{Kind: client.WhenGit, Branch: "main"}),
 		"when-pr-opened":    at(client.AutoWhen{Kind: client.WhenGitHub, Events: []string{"pr_opened"}}),
-		"when-ci-failed":    example(1),
+		"when-ci-failed":    at(client.AutoWhen{Kind: client.WhenGitHub, Events: []string{"ci_failed"}}),
 		"when-files":        at(client.AutoWhen{Kind: client.WhenFiles, Patterns: []string{"go.mod", "package.json"}}),
 		"when-webhook":      at(client.AutoWhen{Kind: client.WhenWebhook}),
 		"when-watch-pr":     at(client.AutoWhen{Kind: client.WhenWatch, Source: "pr", Repo: "you/paddock", PR: 218}),
 		"when-watch-ci":     at(client.AutoWhen{Kind: client.WhenWatch, Source: "ci", Ref: "main"}),
 		"when-watch-deploy": at(client.AutoWhen{Kind: client.WhenWatch, Source: "deploy", Command: "curl -fsS https://example.com/health"}),
 		"when-done":         {When: client.AutoWhen{Kind: client.WhenDone, Place: "a-backend"}, Where: client.AutoWhere{Place: "a-review"}, What: task},
-		"what-task":         example(0),
+		"what-task":         at(client.AutoWhen{Kind: client.WhenSchedule, Cron: "0 9 * * *"}),
 		"what-goal": {When: client.AutoWhen{Kind: client.WhenSchedule, Cron: "0 9 * * 1-5"}, Where: client.AutoWhere{Place: "a-flaky"},
 			What: client.AutoWhat{Do: client.DoGoal, Text: nui.T("The quota polling test passes 200 runs in a row")}},
 		"what-handoff": {When: client.AutoWhen{Kind: client.WhenDone, Place: "a-backend"}, Where: client.AutoWhere{Place: "a-review"},
-			What: example(2).What},
+			What: client.AutoWhat{Do: client.DoHandoff, Text: nui.T("Review the change before it is merged.")}},
 		"what-review": reviewRule,
 	}
 }
@@ -633,21 +614,21 @@ func TestShots(t *testing.T) {
 			b := nui.NewSourceBackend(m, nui.Platform{Sample: true, Phone: s.phone, ShellVersion: "test"})
 			t.Cleanup(func() { b.Close() })
 
-			a := nui.New(b, nui.Options{Start: "/rules", Sync: true})
+			a := nui.New(b, nui.Options{Start: "/plan?tab=rules", Sync: true})
 			t.Cleanup(a.Close)
 			a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
 			switch s.edit {
 			case "":
 			case "new":
-				Edit(a, client.AutoRule{})
+				nui.EditRule(a, client.AutoRule{})
 			case "example":
-				Edit(a, example(0))
+				nui.EditRule(a, *templateList(nil, time.Now())[0].rule)
 			default:
-				Edit(a, shotRules()[s.edit])
+				nui.EditRule(a, shotRules()[s.edit])
 			}
 			view := a.View
 			if s.phone {
-				view = a.PhoneView("/rules")
+				view = a.PhoneView("/plan?tab=rules")
 			}
 			tt := ui.NewTester(view, s.w, s.h)
 			tt.SetScale(2)

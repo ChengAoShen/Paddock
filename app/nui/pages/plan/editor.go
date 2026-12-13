@@ -1,8 +1,7 @@
-package rules
+package plan
 
 import (
 	"cmp"
-	"context"
 	"fmt"
 	"os"
 	"slices"
@@ -537,60 +536,6 @@ func readPR(s string) (repo string, n int) {
 
 // ── The form ────────────────────────────────────────────────
 
-func editorView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
-	k := nui.Tok(c)
-	e := st.edit
-	pageStateOf(p.App).lastEditor = e
-	if e.where == "new" && (e.r.What.Do == client.DoHandoff || e.r.What.Do == client.DoReview) {
-		e.r.What.Do = client.DoTask // only an agent that is there can be handed or reviewed
-	}
-	_, missing := e.rule()
-	nui.Card(c.Key("editor")).Padding(14, 16).Gap(10).Children(func() {
-		title := nui.T("New rule")
-		if e.r.ID != "" {
-			title = nui.T("Edit rule")
-		}
-		ui.Text(c, title).FontSize(nui.FS).Bold().TextColor(k.Text)
-		sentenceRow(c, w, e)
-		whenFields(c, w, e)
-		if e.where == "new" {
-			newTeamFields(c, w, e)
-		}
-		if e.r.What.Do == client.DoReview {
-			reviewFields(c, p, w, e)
-		}
-		ph := nui.T("What should the agent do each time?")
-		switch e.r.What.Do {
-		case client.DoGoal:
-			ph = nui.T("What should be true when it is done?")
-		case client.DoHandoff:
-			ph = nui.T("A note to go with the result (optional)")
-		case client.DoReview:
-			ph = nui.T("What the reviewer should look at (optional)")
-		}
-		nui.TextAreaBox(c, &e.r.What.Text, ph).Lines(5, 14).FontSize(nui.FS)
-		nui.FieldRow(c, nui.T("Name"), func() {
-			nui.TextBox(c, &e.r.Name, nui.T("Optional")).Grow(1).MinWidth(0).MaxWidth(420)
-		})
-		ui.Row(c).Gap(6).PaddingTop(4).Children(func() {
-			switch {
-			case e.err != "":
-				ui.Text(c, e.err).FontSize(nui.FSSm).TextColor(k.RedFG).Grow(1).MinWidth(0)
-			case e.tried && missing.msg != "":
-				ui.Text(c, missing.msg).FontSize(nui.FSSm).TextColor(k.RedFG).Grow(1).MinWidth(0)
-			default:
-				ui.Spacer(c)
-			}
-			if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-				st.edit = nil
-			}
-			if nui.Btn(c, nui.T("Save"), "", nui.BtnPrimary, nui.BtnSm).Clicked() && !e.busy {
-				save(p, st, e)
-			}
-		})
-	})
-}
-
 // sentenceRow is "当 [kind][trigger] 时，让 [who] [what]": the pickers
 // read as one sentence, wrapping where the card is narrow.
 func sentenceRow(c *ui.Context, w *client.Workspace, e *editor) {
@@ -688,33 +633,6 @@ func newTeamFields(c *ui.Context, w *client.Workspace, e *editor) {
 		ui.Row(c).Width(220).Children(func() {
 			nui.ModePicker(c.Key("rule-mode"), w, e.lead, &e.perm, nui.ModePickOpts{})
 		})
-	})
-}
-
-func save(p *nui.Page, st *state, e *editor) {
-	r, missing := e.rule()
-	e.tried, e.err = true, ""
-	if missing.msg != "" {
-		return
-	}
-	e.busy = true
-	var err error
-	p.App.Do(func(ctx context.Context, s client.Source) error {
-		x, er := source(s)
-		if er == nil {
-			_, er = x.SaveAutoRule(ctx, r)
-		}
-		err = er
-		return nil
-	}, func() {
-		e.busy = false
-		if err != nil {
-			e.err = nui.ErrText(err)
-			return
-		}
-		st.edit = nil
-		p.App.Reload(rulesKey)
-		p.App.Reload(runsKey)
 	})
 }
 

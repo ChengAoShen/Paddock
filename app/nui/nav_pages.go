@@ -27,8 +27,9 @@ func navPageOf(id string) navPage {
 	case "sessions":
 		return navPage{"/sessions", "bubble", func() string { return T("Conversations") }}
 	case "schedule":
-		// The plan (SPEC §5); its path becomes /plan with U4.
-		return navPage{"/schedule", "schedule", func() string { return T("Plan") }}
+		// The plan (SPEC §5): the id stays "schedule", as stored
+		// layouts name it; the page is /plan.
+		return navPage{"/plan", "schedule", func() string { return T("Plan") }}
 	case "deliverables":
 		return navPage{"/deliverables", "photo.on.rectangle", func() string { return T("Deliverables") }}
 	case "quotas":
@@ -38,7 +39,7 @@ func navPageOf(id string) navPage {
 	case "library":
 		return navPage{"/library", "books.vertical", func() string { return T("Extensions") }}
 	case "rules":
-		return navPage{"/rules", "bolt", func() string { return T("Rules") }}
+		return navPage{"/plan?tab=rules", "bolt", func() string { return T("Rules") }}
 	case "devices":
 		return navPage{"/devices", "laptopcomputer.and.iphone", func() string { return T("Devices") }}
 	case "agents":

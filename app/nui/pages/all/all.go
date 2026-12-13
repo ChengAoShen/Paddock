@@ -15,10 +15,9 @@ import (
 	_ "paddock/app/nui/pages/me"
 	_ "paddock/app/nui/pages/newtask"
 	_ "paddock/app/nui/pages/onboarding"
+	_ "paddock/app/nui/pages/plan"
 	_ "paddock/app/nui/pages/quotas"
 	_ "paddock/app/nui/pages/routing"
-	_ "paddock/app/nui/pages/rules"
-	_ "paddock/app/nui/pages/schedule"
 	_ "paddock/app/nui/pages/session"
 	_ "paddock/app/nui/pages/settings"
 )

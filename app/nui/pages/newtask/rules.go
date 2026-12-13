@@ -3,11 +3,10 @@ package newtask
 import (
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/pages/rules"
 )
 
 // What starts by itself (a schedule, an event, a watch) is an automatic
-// rule: its card opens the Rules page's editor, filled in from this form
+// rule: its card opens the plan page's rule editor, filled in from this form
 // (autoRule).
 
 // autoRule opens the rule editor with what the form has so far: its
@@ -18,6 +17,5 @@ func autoRule(p *nui.Page, w *client.Workspace, f *form) {
 	if t := f.team(); isTeam(t) && t != kAdvised && len(f.members) > 0 {
 		r.Where.Shape, r.Where.Members = backendKind[t], append([]client.Member(nil), f.members...)
 	}
-	rules.Edit(p.App, r)
-	p.App.Go("/rules")
+	nui.EditRule(p.App, r)
 }

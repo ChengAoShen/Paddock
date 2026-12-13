@@ -12,7 +12,7 @@ func TestOpenCloseMainPages(t *testing.T) {
 	a, _ := newApp(t, "/settings")
 	tt := ui.NewTester(a.View, 780, 852)
 	settle(tt)
-	for _, path := range []string{"/home", "/schedule", "/board", "/sessions", "/session/a-backend", "/agents", "/library", "/browser", "/devices", "/rules", "/routing", "/quotas", "/deliverables", "/new", "/me", "/onboarding"} {
+	for _, path := range []string{"/home", "/plan", "/board", "/sessions", "/session/a-backend", "/agents", "/library", "/browser", "/devices", "/routing", "/quotas", "/deliverables", "/new", "/me", "/onboarding"} {
 		t.Run(path, func(t *testing.T) {
 			a.Router.Push(path)
 			settle(tt)
@@ -27,6 +27,32 @@ func TestOpenCloseMainPages(t *testing.T) {
 				t.Fatalf("returned to %s", a.Router.Path())
 			}
 		})
+	}
+}
+
+// The old addresses of the plan lead to it in place of themselves: Back
+// from there returns to where they were opened, not to the old address.
+func TestOldPlanAddressesRedirect(t *testing.T) {
+	a, _ := newApp(t, "/settings")
+	tt := ui.NewTester(a.View, 1440, 900)
+	settle(tt)
+	for from, to := range map[string]string{
+		"/schedule":               "/plan",
+		"/rules":                  "/plan?tab=rules",
+		"/schedule?event=ev-none": "/plan?event=ev-none",
+	} {
+		a.Router.Push(from)
+		settle(tt)
+		if got := a.Router.Location(); got != to {
+			t.Fatalf("%s led to %s, want %s", from, got, to)
+		}
+		if err := tt.Click(nui.T("Back") + " (⌘[)"); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		if got := a.Router.Path(); got != "/settings" {
+			t.Fatalf("Back from %s went to %s", from, got)
+		}
 	}
 }
 

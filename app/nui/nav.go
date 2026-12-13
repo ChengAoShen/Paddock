@@ -228,6 +228,6 @@ func (a *App) railFlyout(c *ui.Context, k *Tokens, id, icon, label string, badge
 // Keep shortcuts available in the command palette alongside the sidebar destinations.
 func init() {
 	type pg = struct{ head, icon string }
-	// Rules have no sidebar entry; the palette and the board reach them.
-	palettePages = append(palettePages, pg{"home", "grid_view"}, pg{"schedule", "schedule"}, pg{"quotas", "gauge"}, pg{"rules", "bolt"}, pg{"browser", "globe"})
+	// The plan's rules are its second tab (/plan?tab=rules).
+	palettePages = append(palettePages, pg{"home", "grid_view"}, pg{"plan", "schedule"}, pg{"quotas", "gauge"}, pg{"browser", "globe"})
 }
