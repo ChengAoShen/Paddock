@@ -93,8 +93,13 @@ type CreateOptions struct {
 	Name string
 	// Dir is the parent directory for worktrees; default <repo>/.paddock/worktrees.
 	Dir string
-	// Branch is the new branch; default paddock/<name>.
+	// Branch is the new branch; default paddock/<name>, or with Hint
+	// set, a name from the task (BranchFor).
 	Branch string
+	// Hint is the task or name the branch is named after (Hint set, even
+	// to "", names the branch BranchFor(Hint, Name)).
+	Hint    string
+	UseHint bool
 	// Base is the commit to branch from; default HEAD.
 	Base string
 }
@@ -115,6 +120,9 @@ func Create(o CreateOptions) (Worktree, error) {
 		if err := exclude(top); err != nil {
 			return Worktree{}, err
 		}
+	}
+	if o.Branch == "" && o.UseHint {
+		o.Branch = freeBranch(top, o.Hint, o.Name)
 	}
 	if o.Branch == "" {
 		o.Branch = "paddock/" + o.Name
