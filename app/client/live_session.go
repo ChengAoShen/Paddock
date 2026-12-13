@@ -3,40 +3,101 @@ package client
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 )
 
 type liveConv struct {
-	conv   *conversation
+	conv *conversation
+	// cancel stops following the session's events, nil while it is not
+	// followed (a conversation kept from before, idleConvs); loaded closes
+	// once the follow has the backlog in.
 	cancel context.CancelFunc
+	loaded chan struct{}
 	used   time.Time
 }
 
+// stop stops following the session (l.mu held); the folded conversation
+// stays, for the next follow to go on from its last seq.
+func (c *liveConv) stop() {
+	if c.cancel != nil {
+		c.cancel()
+		c.cancel = nil
+	}
+}
+
+const (
+	// convWait is how long a page's first read of a conversation waits
+	// for its history: the page shows it loading meanwhile, then whole,
+	// rather than filling in from the first message.
+	convWait = 25 * time.Second
+	// convIdle is how long a conversation no page asked for is followed;
+	// keptConvs is how many of those no longer followed are kept folded,
+	// the latest used, so that opening one again asks the Hub only for
+	// what came since.
+	convIdle  = 10 * time.Minute
+	keptConvs = 8
+)
+
 // conv returns the session's folded conversation, subscribing to its
-// events the first time.
+// events the first time, or again after a while unused (from the last seq
+// folded). It waits for the history to be in.
 func (l *Live) conv(id string) *conversation {
 	l.mu.Lock()
 	c, ok := l.convs[id]
-	if ok {
-		c.used = time.Now()
-		l.mu.Unlock()
-		return c.conv
+	if !ok {
+		c = &liveConv{conv: newConversation()}
+		l.convs[id] = c
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	c = &liveConv{conv: newConversation(), cancel: cancel, used: time.Now()}
-	l.convs[id] = c
+	c.used = time.Now()
+	if c.cancel == nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		c.cancel, c.loaded = cancel, make(chan struct{})
+		go l.follow(ctx, id, c, c.loaded)
+	}
+	loaded := c.loaded
 	l.mu.Unlock()
-
-	loaded := make(chan struct{})
-	go l.follow(ctx, id, c, loaded)
-	// Give the history a moment to arrive, so the first answer has it.
 	select {
 	case <-loaded:
-	case <-time.After(1500 * time.Millisecond):
+	case <-time.After(convWait):
 	}
 	return c.conv
+}
+
+// idleConvs stops following the conversations no page asked for in idle,
+// and forgets those beyond the keptConvs latest used of them.
+func (l *Live) idleConvs(idle time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.idleConvsLocked(idle)
+}
+
+func (l *Live) idleConvsLocked(idle time.Duration) {
+	var kept []*liveConv
+	for _, c := range l.convs {
+		if time.Since(c.used) >= idle {
+			c.stop()
+		}
+		if c.cancel == nil {
+			kept = append(kept, c)
+		}
+	}
+	if len(kept) <= keptConvs {
+		return
+	}
+	slices.SortFunc(kept, func(a, b *liveConv) int { return b.used.Compare(a.used) })
+	for _, c := range kept[keptConvs:] {
+		for id, x := range l.convs {
+			if x == c {
+				delete(l.convs, id)
+				if l.older.id == id {
+					l.older = olderCache{}
+				}
+			}
+		}
+	}
 }
 
 // followEvery is how often the pages are told of a session's events while
@@ -44,16 +105,21 @@ func (l *Live) conv(id string) *conversation {
 const followEvery = 200 * time.Millisecond
 
 // follow streams a session's events into its conversation, reconnecting
-// from the last seq until ctx ends.
+// from the last seq until ctx ends. The backlog (the events the Hub had
+// when the stream began, up to the seq its answer names) is folded
+// without telling the pages: they are told once it is all in, and show
+// the conversation as it is now at once. A Hub that does not name it
+// (before 0.0.20) has the backlog taken as in once the stream is quiet.
 func (l *Live) follow(ctx context.Context, id string, c *liveConv, loaded chan struct{}) {
 	var once sync.Once
 	signal := func() { once.Do(func() { close(loaded) }) }
 	defer signal()
+	fileURL := func(h string) string { return l.fileURL("att:" + h) }
 	for ctx.Err() == nil {
 		l.mu.Lock()
 		since := c.conv.lastSeq
 		l.mu.Unlock()
-		ch, err := l.agentd.Events(ctx, id, since)
+		ch, backlog, err := l.agentd.EventsFrom(ctx, id, since)
 		if err != nil {
 			signal()
 			select {
@@ -63,11 +129,23 @@ func (l *Live) follow(ctx context.Context, id string, c *liveConv, loaded chan s
 				continue
 			}
 		}
-		idle := time.NewTimer(300 * time.Millisecond)
-		// told is when the pages were last told, once the backlog is in
-		// (zero before): a reply streaming steadily never leaves the
-		// stream quiet, so the pages are told every followEvery too.
+		// caught: the backlog is in, and the pages are told of what comes.
+		caught := backlog >= 0 && since >= backlog
+		if caught {
+			signal()
+		}
+		quiet := 300 * time.Millisecond
+		if backlog < 0 {
+			quiet = 2 * time.Second // an older Hub reads the whole log before its first event
+		}
+		idle := time.NewTimer(quiet)
 		var told time.Time
+		catchUp := func() {
+			caught = true
+			signal()
+			told = time.Now()
+			l.notify(Change{Kind: "session", SessionID: id})
+		}
 	loop:
 		for {
 			select {
@@ -76,22 +154,31 @@ func (l *Live) follow(ctx context.Context, id string, c *liveConv, loaded chan s
 					break loop
 				}
 				l.mu.Lock()
-				c.conv.apply(e, func(h string) string { return l.fileURL("att:" + h) })
+				c.conv.apply(e, fileURL)
 				l.mu.Unlock()
-				switch e.Kind {
-				case "status", "permission", "resolved", "turn_end":
-					l.wake()
-				}
-				if !told.IsZero() && time.Since(told) >= followEvery {
-					told = time.Now()
-					l.notify(Change{Kind: "session", SessionID: id})
+				switch {
+				case !caught && backlog >= 0 && e.Seq >= backlog:
+					catchUp()
+				case caught:
+					switch e.Kind {
+					case "status", "permission", "resolved", "turn_end":
+						l.wake()
+					}
+					if time.Since(told) >= followEvery {
+						told = time.Now()
+						l.notify(Change{Kind: "session", SessionID: id})
+					}
 				}
 				idle.Reset(150 * time.Millisecond)
 			case <-idle.C:
-				// The backlog is in: tell the pages, then wait for more.
-				signal()
-				told = time.Now()
-				l.notify(Change{Kind: "session", SessionID: id})
+				switch {
+				case caught:
+					// what came is in: tell the pages, then wait for more
+					told = time.Now()
+					l.notify(Change{Kind: "session", SessionID: id})
+				case backlog < 0:
+					catchUp()
+				}
 			case <-ctx.Done():
 				return
 			}
@@ -315,10 +402,19 @@ func (l *Live) File(ctx context.Context, ref string) (string, []byte, error) {
 	return "", nil, fmt.Errorf("no file %s", ref)
 }
 
+// olderCache is the items before the window of the conversation whose
+// older items were read last: scrolling up reads the session's events
+// once, not once a page.
+type olderCache struct {
+	id    string
+	end   int // the items have ids under i<end>
+	items []Item
+}
+
 // Older replays a session's events from the Hub into a conversation of
 // its own, without the window, and returns the items before the item
-// before: those the in-memory window dropped. The replay is read once and
-// let go.
+// before: those the in-memory window dropped. The replay is kept for the
+// next page (olderCache).
 func (l *Live) Older(ctx context.Context, id, before string, limit int) ([]Item, error) {
 	end := itemSeq(before)
 	if end < 0 {
@@ -327,9 +423,37 @@ func (l *Live) Older(ctx context.Context, id, before string, limit int) ([]Item,
 	if limit <= 0 || limit > MaxItems {
 		limit = MaxItems
 	}
+	l.mu.Lock()
+	oc := l.older
+	l.mu.Unlock()
+	if oc.id != id || oc.end < end {
+		items, err := l.replayBefore(ctx, id, end)
+		if err != nil {
+			return nil, err
+		}
+		oc = olderCache{id: id, end: end, items: items}
+		l.mu.Lock()
+		l.older = oc
+		l.mu.Unlock()
+	}
+	var out []Item
+	for _, it := range oc.items {
+		if n := itemSeq(it.ID); n >= 0 && n < end {
+			out = append(out, it)
+		}
+	}
+	if len(out) > limit {
+		out = out[len(out)-limit:]
+	}
+	return out, nil
+}
+
+// replayBefore folds a session's events until its items reach i<end>,
+// and returns the items shown before it.
+func (l *Live) replayBefore(ctx context.Context, id string, end int) ([]Item, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	ch, err := l.agentd.Events(ctx, id, 0)
+	ch, backlog, err := l.agentd.EventsFrom(ctx, id, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -345,8 +469,8 @@ read:
 				break read
 			}
 			c.apply(e, func(h string) string { return l.fileURL("att:" + h) })
-			if c.nextID >= end {
-				break read // the replay has reached the window
+			if c.nextID >= end || backlog >= 0 && e.Seq >= backlog {
+				break read // the replay has reached the window, or all there is
 			}
 			idle.Reset(300 * time.Millisecond)
 		case <-idle.C:
@@ -360,9 +484,6 @@ read:
 		if n := itemSeq(it.ID); n >= 0 && n < end && it.Kind != hiddenItem {
 			out = append(out, it)
 		}
-	}
-	if len(out) > limit {
-		out = out[len(out)-limit:]
 	}
 	return out, nil
 }
