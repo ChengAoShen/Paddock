@@ -15,6 +15,7 @@ import (
 	"paddock/internal/acp"
 	"paddock/internal/agentcfg"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -215,7 +216,17 @@ const RoleAdvisor = "advisor"
 //	<id>/agent.log      the agent's stderr
 type Store struct {
 	root string
-	mu   sync.Mutex // index.json
+	mu   sync.Mutex // index.json and the cache of it below
+
+	// index is index.json as last read or written by this Store and
+	// indexStat the file it came from: while the file on disk is that
+	// same file (same inode, size and modification time) it is not read
+	// again. The UI polls the session list and team status all the time,
+	// and parsing the whole index on every poll kept the Hub busy in GC.
+	// Other processes (paddock run) writing the index replace the file,
+	// which the stat notices.
+	index     []Meta
+	indexStat os.FileInfo
 
 	logMu sync.Mutex
 	logs  map[string]*eventLog // the sessions' logs open for appending
@@ -239,9 +250,26 @@ func (s *Store) Index() ([]Meta, error) {
 	return s.readIndex()
 }
 
+// readIndex returns the index, from the cache when index.json has not
+// changed since it was last read or written. The list is the caller's own
+// (a copy of the cache's); the Metas' pointers, maps and slices are
+// shared with the cache and must not be changed in place. s.mu is held.
 func (s *Store) readIndex() ([]Meta, error) {
-	b, err := os.ReadFile(filepath.Join(s.root, "index.json"))
+	p := filepath.Join(s.root, "index.json")
+	st, err := os.Stat(p)
 	if errors.Is(err, os.ErrNotExist) {
+		s.index, s.indexStat = nil, nil
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if s.indexStat != nil && sameIndexFile(s.indexStat, st) {
+		return slices.Clone(s.index), nil
+	}
+	b, err := os.ReadFile(p)
+	if errors.Is(err, os.ErrNotExist) {
+		s.index, s.indexStat = nil, nil
 		return nil, nil
 	}
 	if err != nil {
@@ -249,9 +277,34 @@ func (s *Store) readIndex() ([]Meta, error) {
 	}
 	var list []Meta
 	if err := json.Unmarshal(b, &list); err != nil {
+		s.index, s.indexStat = nil, nil
 		return nil, err
 	}
-	return list, nil
+	// The stat was taken before the read: if the file was replaced in
+	// between, the next call sees a different file and reads it again.
+	s.index, s.indexStat = list, st
+	return slices.Clone(list), nil
+}
+
+// writeIndexLocked writes list as index.json and keeps it as the cache.
+// s.mu is held.
+func (s *Store) writeIndexLocked(list []Meta) error {
+	p := filepath.Join(s.root, "index.json")
+	b, _ := json.MarshalIndent(list, "", "  ")
+	if err := writeAtomic(p, b); err != nil {
+		s.index, s.indexStat = nil, nil
+		return err
+	}
+	if st, err := os.Stat(p); err == nil {
+		s.index, s.indexStat = slices.Clone(list), st
+	} else {
+		s.index, s.indexStat = nil, nil
+	}
+	return nil
+}
+
+func sameIndexFile(a, b os.FileInfo) bool {
+	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }
 
 // Save writes a session's meta.json and its entry in the index. The index
@@ -281,8 +334,7 @@ func (s *Store) Save(m Meta) error {
 		list = append(list, m)
 	}
 	sort.SliceStable(list, func(i, j int) bool { return list[i].Created.After(list[j].Created) })
-	b, _ = json.MarshalIndent(list, "", "  ")
-	return writeAtomic(filepath.Join(s.root, "index.json"), b)
+	return s.writeIndexLocked(list)
 }
 
 // Load reads a session's meta.json.
