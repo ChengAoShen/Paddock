@@ -23,7 +23,7 @@ import (
 func TestPagesDoNotRelayoutOnOpen(t *testing.T) {
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
-	pages := []string{"/quotas", "/routing", "/plan", "/deliverables", "/agents", "/library", "/devices", "/sessions", "/settings", "/new", "/browser"}
+	pages := []string{"/quotas", "/routing", "/plan", "/deliverables", "/agents", "/library", "/devices", "/sessions", "/settings", "/browser"}
 	for _, width := range []int{1340, 1000} {
 		for _, rail := range []bool{true, false} {
 			b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})

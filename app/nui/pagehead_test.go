@@ -24,7 +24,7 @@ import (
 // page itself, edge to edge) lay out their own; /me is the phone's.
 // /quotas is /routing opened scrolled to its subscriptions (PLAN-整修
 // 3.6), its head out of view.
-var headPages = []string{"/sessions", "/plan", "/routing", "/deliverables", "/agents", "/library", "/browser", "/devices", "/settings", "/new"}
+var headPages = []string{"/sessions", "/plan", "/routing", "/deliverables", "/agents", "/library", "/browser", "/devices", "/settings"}
 
 // headBox is where a page's head and content start, in the window's DIPs.
 type headBox struct {

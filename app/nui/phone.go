@@ -13,7 +13,7 @@ import (
 // phoneRoots are the pages a tab opens on, or reaches without a back bar
 // (main.tsx phoneRoots).
 var phoneRoots = map[string]bool{"board": true, "home": true, "plan": true, "sessions": true, "quotas": true, "routing": true, "me": true, "session": true,
-	"onboarding": true, "new": true, "deliverables": true}
+	"onboarding": true, "deliverables": true}
 
 type phoneScrollState struct {
 	scroll ui.ScrollState
@@ -154,6 +154,7 @@ func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Con
 				setBar(actions)
 			}
 		}
+		a.newMenuLayer(c, router, true)
 		a.overlays(c, false)
 	}
 }

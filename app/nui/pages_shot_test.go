@@ -21,7 +21,7 @@ func TestPageShots(t *testing.T) {
 		t.Skip("NUI_SHOTS not set")
 	}
 	only := os.Getenv("NUI_SHOTS_ONLY")
-	pages := []string{"/home", "/devices", "/devices?area=phones", "/browser", "/library", "/library?tab=official", "/library/browser", "/sessions", "/new", "/new?parent=a-backend", "/plan", "/settings", "/session/a-backend", "/session/secretary", "/quotas", "/routing"}
+	pages := []string{"/home", "/devices", "/devices?area=phones", "/browser", "/library", "/library?tab=official", "/library/browser", "/sessions", "/plan", "/settings", "/session/a-backend", "/session/secretary", "/quotas", "/routing"}
 	for _, path := range pages {
 		if only != "" && !strings.Contains(path, only) {
 			continue
@@ -42,7 +42,7 @@ func TestPageShots(t *testing.T) {
 					m.SetSecretaryActionSample()
 				}
 				view := a.View
-				if (path == "/home" || path == "/settings" || path == "/new?parent=a-backend") && v.name == "zh-1440" {
+				if (path == "/home" || path == "/settings") && v.name == "zh-1440" {
 					// The Overview's phone layout too (its own list).
 					pt := ui.NewTesterWith(a.PhoneView(path), 393, 852, ui.TesterOptions{})
 					pt.SetScale(2)

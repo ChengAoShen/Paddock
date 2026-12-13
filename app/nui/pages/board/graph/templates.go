@@ -1,6 +1,6 @@
 package graph
 
-// Templates saved by the person (newtask's store, the start page's too):
+// Templates saved by the person (nui/newmenu's store):
 // the "＋ New" menu makes their drafts under "From template", and a card's
 // menu saves its team (itself and the agents under it, drafts or running)
 // as one, by a name asked in a dialog.
@@ -12,7 +12,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/pages/newtask"
+	"paddock/app/nui/newmenu"
 )
 
 // tplSave is the "Save as template" dialog.
@@ -25,19 +25,19 @@ type tplSave struct {
 // customTemplateRows are the menu's rows of the saved team templates.
 func (g *gview) customTemplateRows(at newWhere) []nmRow {
 	var rows []nmRow
-	for _, t := range newtask.Templates(g.p.App) {
+	for _, t := range newmenu.Templates(g.p.App) {
 		if !t.Team || len(t.Agents) == 0 {
 			continue
 		}
 		tt := t
 		rows = append(rows, nmRow{key: "ctpl:" + t.ID, icon: "stars_2", label: t.Name, hint: g.templateHint(t), group: nui.T("From template"),
-			words: "template team saved 模板 团队 " + t.Name, run: func() { g.putDrafts(at, newtask.TemplateDrafts(g.w, tt), "", false) }})
+			words: "template team saved 模板 团队 " + t.Name, run: func() { g.putDrafts(at, newmenu.TemplateDrafts(g.w, tt), "", false) }})
 	}
 	return rows
 }
 
 // templateHint lists a template's agents: their names, else programs.
-func (g *gview) templateHint(t newtask.Template) string {
+func (g *gview) templateHint(t newmenu.Template) string {
 	var names []string
 	for _, a := range t.Agents {
 		names = append(names, nonEmptyStr(a.Name, programName(g.w, a.Program)))
@@ -75,7 +75,7 @@ func (g *gview) askSaveTemplate(a *client.Agent) {
 // teamOf is the team a card heads as a template's agents: the card first,
 // then the agents (and drafts) under it, a level at a time; sub-agents and
 // background tasks left out, an advisor its advisor.
-func (g *gview) teamOf(rootID string) ([]newtask.TemplateAgent, *client.AdvisorSpec) {
+func (g *gview) teamOf(rootID string) ([]newmenu.TemplateAgent, *client.AdvisorSpec) {
 	root := g.findAgent(rootID)
 	if root == nil {
 		return nil, nil
@@ -87,7 +87,7 @@ func (g *gview) teamOf(rootID string) ([]newtask.TemplateAgent, *client.AdvisorS
 	for i := range g.drafts {
 		all = append(all, &g.drafts[i])
 	}
-	var out []newtask.TemplateAgent
+	var out []newmenu.TemplateAgent
 	var adv *client.AdvisorSpec
 	seen := map[string]bool{root.ID: true}
 	level := []*client.Agent{root}
@@ -118,8 +118,8 @@ func (g *gview) teamOf(rootID string) ([]newtask.TemplateAgent, *client.AdvisorS
 }
 
 // templateAgent is an agent (or a draft) as a template keeps it.
-func (g *gview) templateAgent(a *client.Agent) newtask.TemplateAgent {
-	ta := newtask.TemplateAgent{Member: client.Member{Program: a.Program, Model: a.Model, Effort: a.Effort, Mode: a.Mode, Device: a.Device}}
+func (g *gview) templateAgent(a *client.Agent) newmenu.TemplateAgent {
+	ta := newmenu.TemplateAgent{Member: client.Member{Program: a.Program, Model: a.Model, Effort: a.Effort, Mode: a.Mode, Device: a.Device}}
 	if a.Role == client.RoleReviewer {
 		ta.Role = client.RoleReviewer
 	}
@@ -147,7 +147,7 @@ func (g *gview) saveTemplateView() {
 		if name == "" {
 			return
 		}
-		newtask.SaveTemplate(g.p.App, name, agents, adv)
+		newmenu.SaveTemplate(g.p.App, name, agents, adv)
 		s.ts.open = false
 		g.p.App.Toast(nui.T("Saved as template “{0}”", name))
 	}
@@ -159,12 +159,12 @@ func (g *gview) saveTemplateView() {
 		summary += " · " + nui.T("an advisor")
 	}
 	nui.Modal(c.Key("tpl-save"), &s.ts.open, nui.T("Save as template"), 440, func() {
-		nui.Faint(c, summary+": "+g.templateHint(newtask.Template{Agents: agents, Advisor: adv}))
+		nui.Faint(c, summary+": "+g.templateHint(newmenu.Template{Agents: agents, Advisor: adv}))
 		in := nui.TextBox(c.Key("tpl-name"), &s.ts.name, nui.T("Template name")).AutoFocus()
 		if in.Submitted() {
 			save()
 		}
-		nui.Faint(c, nui.T("It shows under “From template” in ＋ New and on the start page."))
+		nui.Faint(c, nui.T("It shows under “From template” in ＋ New."))
 	}, func() {
 		ui.Spacer(c)
 		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnGhost, nui.BtnSm).Clicked() {

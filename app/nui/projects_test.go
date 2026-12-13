@@ -12,6 +12,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/newmenu"
 	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/all"
 )
@@ -42,15 +43,14 @@ func phoneBoard(t *testing.T, m *client.Mock) *ui.Tester {
 	return tt
 }
 
-// newTaskCards are the project cards of the New task page.
+// newTaskCards are the projects the "＋ New" menu's New conversation
+// offers.
 func newTaskCards(t *testing.T, m *client.Mock) []string {
 	t.Helper()
-	_, tt := projectApps(t, m, "/new", 1440)
+	a, _ := projectApps(t, m, "/settings", 1440)
 	var out []string
-	for _, p := range []string{"Paddock", "Research", "Platform"} {
-		if _, ok := tt.AccessByRole(ui.RoleButton, p); ok {
-			out = append(out, p)
-		}
+	for _, p := range newmenu.Projects(a.Workspace()) {
+		out = append(out, p.Name)
 	}
 	return out
 }

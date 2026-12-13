@@ -1,4 +1,4 @@
-package newtask
+package newmenu
 
 import (
 	"context"
@@ -13,7 +13,7 @@ func templatesApp(t *testing.T) (*nui.App, *client.Workspace) {
 	m := client.NewMock(false)
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/new", Sync: true})
+	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
 	t.Cleanup(a.Close)
 	w, err := m.Workspace(context.Background())
 	if err != nil {

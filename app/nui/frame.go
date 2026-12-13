@@ -141,6 +141,7 @@ func (a *App) View(c *ui.Context) {
 			a.navPanel(c, rail)
 		}
 		a.topBar(c, bp, rail || hidden)
+		a.newMenuLayer(c, a.Router, false)
 		a.overlays(c, true)
 	})
 }
@@ -153,7 +154,7 @@ func (a *App) shortcuts(c *ui.Context) {
 		a.ToggleNav()
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyN) {
-		a.Go("/new")
+		a.OpenNew(NewAt{})
 	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyF) {
 		a.FilterTree()

@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"paddock/app/client"
-	"paddock/app/nui/pages/newtask"
+	"paddock/app/nui/newmenu"
 )
 
 // The toolbar has one New button, the Graph's; a card's menu saves its
@@ -30,17 +30,17 @@ func TestGraphSaveTemplateAndNew(t *testing.T) {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}
 	frames(tt, 3, 16*time.Millisecond)
-	var got *newtask.Template
-	for _, x := range newtask.Templates(a) {
+	var got *newmenu.Template
+	for _, x := range newmenu.Templates(a) {
 		if x.Name == "Retry crew" {
 			x := x
 			got = &x
 		}
 	}
 	if got == nil || s0.ts.open {
-		t.Fatalf("not saved: %+v", newtask.Templates(a))
+		t.Fatalf("not saved: %+v", newmenu.Templates(a))
 	}
-	t.Cleanup(func() { newtask.DeleteTemplate(a, got.ID) })
+	t.Cleanup(func() { newmenu.DeleteTemplate(a, got.ID) })
 	if len(got.Agents) != 1 || got.Agents[0].Program != "codex" || got.Advisor == nil || got.Advisor.Program != "claude" {
 		t.Fatalf("template %+v", got)
 	}

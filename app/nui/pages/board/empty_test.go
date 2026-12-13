@@ -53,14 +53,15 @@ func newBoardApp(t *testing.T, src client.Source, start string) (*nui.App, *ui.T
 	return a, tt
 }
 
-// The empty board's "New task" opens the task form, with the board's project.
+// The empty board's "New task" opens the "＋ New" menu over the board (no
+// page of its own), in the board's project.
 func TestEmptyBoardNewTaskNavigates(t *testing.T) {
 	for _, tc := range []struct {
 		name, start, want string
 		withProject       bool
 	}{
-		{"no projects", "/board", "/new", false},
-		{"project without tasks", "/board?project=web", "/new?project=web", true},
+		{"no projects", "/board", "/board", false},
+		{"project without tasks", "/board?project=web", "/board?project=web", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, tt := newBoardApp(t, emptyBoardSource{client.NewMock(false), tc.withProject}, tc.start)
@@ -68,8 +69,12 @@ func TestEmptyBoardNewTaskNavigates(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
+			tt.Frame()
 			if got := a.Router.Location(); got != tc.want {
 				t.Fatalf("route = %q, want %q", got, tc.want)
+			}
+			if !tt.HasText("New conversation") {
+				t.Fatalf("the menu did not open: %q", tt.Texts())
 			}
 		})
 	}

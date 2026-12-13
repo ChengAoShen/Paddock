@@ -68,6 +68,8 @@ type App struct {
 	// subSeek: by a conversation's id, the sub-agent whose card it is to
 	// show (OpenAgent).
 	subSeek map[string]string
+	// newAsk is the "＋ New" menu asked for (OpenNew), until it opens.
+	newAsk *NewAt
 
 	themeKey string // the appearance and accent the tokens were made for
 }

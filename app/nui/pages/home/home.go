@@ -4,7 +4,6 @@ package home
 import (
 	"cmp"
 	"context"
-	"net/url"
 	"strings"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/newmenu"
 )
 
 func init() {
@@ -73,9 +73,10 @@ func homeState(a *nui.App) *state {
 	return nui.StateOf(a, "home", func() *state { return &state{} })
 }
 
-// botRoute is the Secretary Bot's conversation, or a new task without one.
+// botRoute is the Secretary Bot's conversation ("" without one: what is
+// typed then starts a conversation of its own, newConversation).
 func botRoute(w *client.Workspace) (session, route string) {
-	session, route = "", "/new"
+	session, route = "", ""
 	if w != nil && w.Secretary != nil && w.Secretary.Enabled {
 		session = w.Secretary.Session
 		route = "/session/" + cmp.Or(session, "secretary")
@@ -96,7 +97,7 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 			button := nui.Btn(c, nui.T("Send"), "", nui.BtnPrimary, nui.BtnMd).Disabled(st.sending)
 			nui.IconBtn(c, "plus", nui.T("Create"), 16).PopoverMenuButton(func(m *ui.Menu) {
 				if m.Item(nui.T("New task")).Chosen() {
-					p.Go("/new")
+					p.App.OpenNew(nui.NewAt{})
 				}
 				if m.Item(nui.T("New event")).Chosen() {
 					p.Go("/plan?new=1")
@@ -108,7 +109,7 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 			message := strings.TrimSpace(st.message)
 			if message == "" {
 				if session == "" {
-					p.Go(route)
+					p.App.OpenNew(nui.NewAt{})
 				}
 				return
 			}
@@ -120,10 +121,9 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 				}
 			}
 			if session == "" {
-				// No Bot to take it: the new task starts with it as its
-				// prompt, not an empty box.
-				st.message = ""
-				p.Go(newTaskRoute(route, message))
+				// No Bot to take it: a conversation starts with it as its
+				// first message, in the default project and program.
+				newConversation(p, w, st, message)
 				return
 			}
 			sendToBot(p, st, session, route, message)
@@ -131,13 +131,27 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 	})
 }
 
-// newTaskRoute carries message to the new-task page as its prompt; other
-// routes (the Bot's conversation, waiting to start) take it as they are.
-func newTaskRoute(route, message string) string {
-	if route != "/new" || message == "" {
-		return route
+// newConversation starts a conversation with message as its first
+// message (the "＋ New" menu's New conversation with its defaults) and
+// opens it; with no project to start in, the menu opens with it instead.
+func newConversation(p *nui.Page, w *client.Workspace, st *state, message string) {
+	dir := newmenu.DefaultProject(w)
+	if dir == "" || newmenu.DefaultMember(w, "").Program == "" {
+		st.message = ""
+		p.App.OpenNew(nui.NewAt{Prompt: message})
+		return
 	}
-	return "/new?prompt=" + url.QueryEscape(message)
+	st.sending = true
+	newmenu.StartConversation(p.App, dir, "", message, func(id string, err error) {
+		st.sending = false
+		if err != nil {
+			return // the App's toast says why; the line keeps what was typed
+		}
+		st.message = ""
+		if id != "" {
+			p.Go("/session/" + id)
+		}
+	})
 }
 
 func sendToBot(p *nui.Page, st *state, session, route, message string) {

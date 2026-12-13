@@ -1,4 +1,4 @@
-package newtask
+package newmenu
 
 import (
 	"crypto/rand"
@@ -11,27 +11,64 @@ import (
 	"paddock/app/nui"
 )
 
-// The saved templates, one store for the start page and the Graph (its
-// "＋ New" makes their drafts, "Save as template" adds one): kept between
-// launches through the App's SavePref.
+// The saved team templates, kept between launches through the App's
+// SavePref: the "＋ New" menus make their drafts, a Graph card's "Save as
+// template" adds one. Their key and form are the start page's there was
+// (its pipelines kept as they were saved).
+
+// The shapes a template was saved with.
+const (
+	kSolo        = "solo"
+	kLeadWorkers = "lead-workers"
+	kVariants    = "variants"
+	kAdvised     = client.TemplateAdvised
+	kPipeline    = "pipeline"
+)
+
+func isTeam(k string) bool { return k == kSolo || k == kLeadWorkers || k == kVariants || k == kAdvised }
+
+type stage struct {
+	Name    string
+	Members []client.Member
+}
+
+// preset is a saved template, as kept.
+type preset struct {
+	ID, Name string
+	Shape    string
+	Members  []client.Member
+	Stages   []stage
+	Advisor  *client.AdvisorSpec `json:",omitempty"`
+	Names    []string            `json:",omitempty"`
+	Duties   []string            `json:",omitempty"`
+}
+
+type store struct {
+	loaded  bool
+	presets []preset
+}
+
+func storeOf(a *nui.App) *store {
+	return nui.StateOf[store](a, "newmenu.templates", nil)
+}
 
 const templatesPref = "newtask.templates"
 
 // loadPresets reads the templates saved for a, once per App.
 func loadPresets(a *nui.App) {
-	if pageStateOf(a).loaded {
+	if storeOf(a).loaded {
 		return
 	}
-	pageStateOf(a).loaded = true
+	storeOf(a).loaded = true
 	var saved []preset
 	if a.LoadPref(templatesPref, &saved) {
-		pageStateOf(a).presets = saved
+		storeOf(a).presets = saved
 	}
 }
 
 func persistPresets(a *nui.App) {
 	loadPresets(a)
-	a.SavePref(templatesPref, pageStateOf(a).presets)
+	a.SavePref(templatesPref, storeOf(a).presets)
 }
 
 // newPresetID is a template's id: unique across launches (a counter
@@ -45,9 +82,9 @@ func newPresetID() string {
 }
 
 func findPreset(a *nui.App, id string) *preset {
-	for i := range pageStateOf(a).presets {
-		if pageStateOf(a).presets[i].ID == id {
-			return &pageStateOf(a).presets[i]
+	for i := range storeOf(a).presets {
+		if storeOf(a).presets[i].ID == id {
+			return &storeOf(a).presets[i]
 		}
 	}
 	return nil
@@ -89,8 +126,8 @@ func (p *preset) template() Template {
 func Templates(a *nui.App) []Template {
 	loadPresets(a)
 	var out []Template
-	for i := range pageStateOf(a).presets {
-		p := &pageStateOf(a).presets[i]
+	for i := range storeOf(a).presets {
+		p := &storeOf(a).presets[i]
 		if isTeam(p.Shape) || p.Shape == kPipeline {
 			out = append(out, p.template())
 		}
@@ -125,8 +162,8 @@ func SaveTemplate(a *nui.App, name string, agents []TemplateAgent, advisor *clie
 	case advisor != nil:
 		pr.Shape = kAdvised
 	}
-	pageStateOf(a).presets = append(pageStateOf(a).presets, pr)
-	a.SavePref(templatesPref, pageStateOf(a).presets)
+	storeOf(a).presets = append(storeOf(a).presets, pr)
+	a.SavePref(templatesPref, storeOf(a).presets)
 	return pr.ID
 }
 
@@ -139,7 +176,7 @@ func RenameTemplate(a *nui.App, id, name string) bool {
 		return false
 	}
 	p.Name = name
-	a.SavePref(templatesPref, pageStateOf(a).presets)
+	a.SavePref(templatesPref, storeOf(a).presets)
 	return true
 }
 
@@ -147,17 +184,17 @@ func RenameTemplate(a *nui.App, id, name string) bool {
 func DeleteTemplate(a *nui.App, id string) {
 	loadPresets(a)
 	removePreset(a, id)
-	a.SavePref(templatesPref, pageStateOf(a).presets)
+	a.SavePref(templatesPref, storeOf(a).presets)
 }
 
 func removePreset(a *nui.App, id string) {
-	out := pageStateOf(a).presets[:0:0]
-	for _, p := range pageStateOf(a).presets {
+	out := storeOf(a).presets[:0:0]
+	for _, p := range storeOf(a).presets {
 		if p.ID != id {
 			out = append(out, p)
 		}
 	}
-	pageStateOf(a).presets = out
+	storeOf(a).presets = out
 }
 
 // TemplateDrafts are the drafts a team template makes, for the Graph: the

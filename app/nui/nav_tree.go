@@ -1,7 +1,6 @@
 package nui
 
 import (
-	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -139,7 +138,7 @@ func (a *App) projectHead(c *ui.Context, k *Tokens) {
 		}
 		b.Children(func() { ui.Text(c, "＋").FontSize(13) })
 		if b.Clicked() {
-			a.Go("/new")
+			a.OpenNew(NewAt{Anchor: b.Bounds()})
 		}
 	})
 }
@@ -383,15 +382,6 @@ func (a *App) seekSub(parent, sub string) string {
 	a.subSeek[parent] = sub
 	return parent
 }
-
-// AddAgentUnder opens the start page to start agents under agent id
-// (/new?parent=id, the newtask page): the sidebar's row menu and its "＋",
-// the crumbs, the graph's card menu, the conversation's "Add an agent…".
-func AddAgentUnder(a *App, id string) { a.Go(AddAgentPath(id)) }
-
-// AddAgentPath is the start page under agent id; a page goes there on its
-// own router (p.Go), which on a phone is not the App's.
-func AddAgentPath(id string) string { return "/new?parent=" + url.QueryEscape(id) }
 
 // TakeSubSeek is the in-program sub-agent whose card the conversation of
 // parent is to show, once: OpenAgent asked for it.

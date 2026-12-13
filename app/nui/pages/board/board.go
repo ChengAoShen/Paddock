@@ -703,7 +703,7 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	// Starting a team is a button of the page's first row, beside its own
 	// title where it shows one: not of the system's bar, where iOS puts a
 	// button a row above the large title.
-	start := func() { p.Go("/new") }
+	start := func() { p.App.OpenNew(nui.NewAt{}) }
 	can := w != nil && nui.Can(w, "full")
 	if can || !p.SystemBar || nui.HasLeadChip(p) {
 		ui.Row(c).Gap(8).Children(func() {

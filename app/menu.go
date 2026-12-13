@@ -57,7 +57,7 @@ func setAppMenu(d *desktopShell) {
 	// ⌘N and ⌘K: the frame takes them itself (nui's App.shortcuts), so
 	// they are no window shortcut of their own here. ⌘J is the menu's, as
 	// ⌘T is: the main window takes it where there is no menu bar.
-	start := item(tr("Start Agents…", "启动 Agent…"), "CmdOrCtrl+N", 0, ui.KeyUnknown, func() { d.go_("/new") })
+	start := item(tr("Start Agents…", "启动 Agent…"), "CmdOrCtrl+N", 0, ui.KeyUnknown, func() { d.openNew() })
 	palette := item(tr("Command Palette", "命令面板"), "CmdOrCtrl+K", 0, ui.KeyUnknown, d.openPalette)
 	nextItem := item(tr("Next Conversation Needing Attention", "下一个需要处理的对话"), "CmdOrCtrl+J", ui.Cmd, ui.KeyJ, d.nextAttention)
 	shellItem := item(tr("Open Shell", "打开终端"), "CmdOrCtrl+T", ui.Cmd, ui.KeyT, func() { d.openTerminal("") })

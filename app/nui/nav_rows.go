@@ -52,7 +52,7 @@ func (a *App) projectRow(c *ui.Context, k *Tokens, v *treeView, p client.Project
 				add := ui.ButtonBase(c).Size(16, 16).Radius(4).Center().TextColor(k.Text3).Label(T("Start agents in this project")).Tooltip(T("Start agents in this project"))
 				add.Children(func() { ui.Text(c, "＋").FontSize(13) })
 				if add.Clicked() {
-					a.Go("/new?project=" + p.ID)
+					a.OpenNew(NewAt{Project: p.ID, Anchor: add.Bounds()})
 				}
 			case !row.Hovered() || p.ID == "":
 				Count(c, len(all))

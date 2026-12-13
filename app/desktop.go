@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/nui"
 	"paddock/internal/applog"
 )
 
@@ -144,6 +145,13 @@ func (d *desktopShell) go_(path string) {
 	}
 	a := nuiApp
 	a.Update(func() { a.Go(path) })
+}
+
+// openNew opens the "＋ New" menu over the page shown (⌘N from the menu
+// bar).
+func (d *desktopShell) openNew() {
+	a := nuiApp
+	a.Update(func() { a.OpenNew(nui.NewAt{}) })
 }
 
 // openPalette opens the command palette (⌘K from the menu bar).
