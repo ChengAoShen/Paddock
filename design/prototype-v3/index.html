@@ -96,7 +96,8 @@ svg.i{width:16px;height:16px;flex:none;display:block}
 .av svg{width:14px;height:14px}
 .av.claude{color:#d97757}.av.codex{color:#111}.av.gemini{color:#3b82f6}
 .av.bot{background:linear-gradient(135deg,#4f7cff,#8b5cf6);color:#fff;box-shadow:none}
-.av.bot svg{width:15px;height:15px}
+.av.bot svg{width:16px;height:16px}
+.wi svg:not(.i){width:16px;height:16px}
 .bar{display:block;height:5px;border-radius:3px;background:rgba(0,0,0,.07);overflow:hidden;flex:1;min-width:24px}
 .bar i{display:block;height:100%;border-radius:3px;background:var(--green)}
 .bar.low i{background:var(--orange)}.bar.crit i{background:var(--red)}
@@ -191,11 +192,11 @@ table.tb{width:100%;border-collapse:collapse}
 /* conversation: as in the app, no list column (conversations live in the sidebar tree) */
 .chead{display:flex;align-items:flex-start;gap:10px;padding:14px 18px 12px;border-bottom:.5px solid var(--line)}
 .cbody{flex:1;overflow:auto;display:flex;flex-direction:column;align-items:center;padding:20px 24px 0}
-.msgs{display:flex;flex-direction:column;gap:10px;width:100%;max-width:760px}
+.msgs{flex:none;margin-bottom:10px;display:flex;flex-direction:column;gap:10px;width:100%;max-width:760px}
 .blk{display:flex;align-items:center;gap:9px;padding:9px 12px;font-size:12.5px}
 .bub{align-self:flex-end;background:var(--accent);color:#fff;border-radius:16px 16px 4px 16px;padding:9px 13px;max-width:70%;line-height:1.55}
 .amsg{line-height:1.65;font-size:13.5px}
-.composer{width:100%;max-width:760px;margin:10px auto 14px;padding:12px 14px 10px;position:relative}
+.composer{width:100%;max-width:760px;margin:auto auto 14px;flex:none;position:sticky;bottom:14px;z-index:2;padding:12px 14px 10px;position:relative}
 .composer .ta{min-height:38px;color:var(--text3);font-size:13.5px}
 .crow{display:flex;align-items:center;gap:6px}
 .cp{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border-radius:14px;box-shadow:0 0 0 .5px rgba(0,0,0,.16);background:#fff;font-weight:500;white-space:nowrap}
@@ -251,7 +252,7 @@ table.tb{width:100%;border-collapse:collapse}
 /* ---------- icons: Material Symbols Rounded (the app's own set) and program logos ---------- */
 const ic=(n,fill)=>{const d=MS[n+(fill?'-fill':'')]||MS[n];if(!d)console.warn('icon',n);return `<svg class="i" viewBox="0 -960 960 960" fill="currentColor"><path d="${d||''}"/></svg>`;};
 const logo=n=>LOGO[n]||'';
-const av=v=>v==='bot'?`<span class="av bot">${ic('support_agent',1)}</span>`:`<span class="av ${v}">${logo(v)}</span>`;
+const av=v=>v==='bot'?`<span class="av bot">${logo('paddock')}</span>`:`<span class="av ${v}">${logo(v)}</span>`;
 const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 
 /* ---------- fake data ---------- */
@@ -323,7 +324,7 @@ const page=id=>PAGES.find(p=>p.id===id);
 
 /* ---------- widgets ---------- */
 const WIDGETS={
- bot:{name:'秘书 Bot',icon:'support_agent',color:'linear-gradient(135deg,#4f7cff,#8b5cf6)',page:'chat'},
+ bot:{name:'秘书 Bot',icon:'paddock',color:'linear-gradient(135deg,#4f7cff,#8b5cf6)',page:'chat'},
  needs:{name:'需要你',icon:'notifications_active',color:'#e8870b',page:'board',count:()=>needsCount()},
  quota:{name:'额度',icon:'data_usage',color:'#0a66e4',page:'quota'},
  running:{name:'进行中',icon:'play_circle',color:'#28a745',page:'board',count:()=>D.tasks.length},
@@ -340,7 +341,7 @@ const capacity=(h,head=40,line=30)=>Math.max(1,Math.floor((h*ROWH+(h-1)*GAP-head
 const wcls=(w,h)=>w===1&&h===1?'xs':'';
 function wHead(kind,w,h,extra=''){
   const W=WIDGETS[kind];const n=W.count?W.count():'';
-  return `<div class="wh"><span class="wi" style="background:${W.color}">${ic(W.icon,1)}</span><span class="wt ell">${W.name}</span>${w>1&&n!==''?`<span class="wn">${n}</span>`:''}${w>1?`<span class="wx">${extra}</span>`:''}</div>`;
+  return `<div class="wh"><span class="wi" style="background:${W.color}">${W.icon==='paddock'?logo('paddock'):ic(W.icon,1)}</span><span class="wt ell">${W.name}</span>${w>1&&n!==''?`<span class="wn">${n}</span>`:''}${w>1?`<span class="wx">${extra}</span>`:''}</div>`;
 }
 const qbar=p=>`<span class="bar ${p<25?'crit':p<50?'low':''}"><i style="width:${p}%"></i></span>`;
 const tight=a=>Math.min(a.h5,a.wk);
@@ -735,7 +736,7 @@ function gallery(getL,setL,cols,done,host){
   host=host||document.getElementById('main');closeFloat();
   const sc=document.createElement('div');sc.className='scrim';const sizes=[[1,1],[2,1],[2,2],[4,2],[4,4]].filter(s=>s[0]<=cols);
   let sel='needs',sz=[2,2];
-  const draw=()=>{sc.innerHTML=`<div class="modal card"><div class="gal-list"><div class="sect" style="padding:4px 8px 8px">小组件</div>${Object.entries(WIDGETS).map(([k,w])=>`<div class="nav ${k===sel?'on':''}" data-k="${k}"><span style="width:20px;height:20px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#fff;background:${w.color}">${ic(w.icon,1).replace('class="i"','class="i" style="width:13px;height:13px"')}</span>${w.name}</div>`).join('')}</div>
+  const draw=()=>{sc.innerHTML=`<div class="modal card"><div class="gal-list"><div class="sect" style="padding:4px 8px 8px">小组件</div>${Object.entries(WIDGETS).map(([k,w])=>`<div class="nav ${k===sel?'on':''}" data-k="${k}"><span style="width:20px;height:20px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#fff;background:${w.color}">${(w.icon==='paddock'?logo('paddock'):ic(w.icon,1)).replace('class="i"','class="i" style="width:13px;height:13px"')}</span>${w.name}</div>`).join('')}</div>
    <div class="gal-main"><div class="row"><b style="font-size:16px">${WIDGETS[sel].name}</b><span class="faint">来自「${page(WIDGETS[sel].page).name}」页</span><span style="flex:1"></span><button class="icbtn" data-close>${ic('close')}</button></div>
    <div class="gal-prev"><div id="gp"></div></div>
    <div class="row" style="justify-content:center;gap:8px"><div class="seg">${sizes.map(s=>`<button class="${s[0]===sz[0]&&s[1]===sz[1]?'on':''}" data-sz="${s}">${s[0]}×${s[1]}</button>`).join('')}</div><button class="btn pri" data-add>添加到总览</button></div></div></div>`;
@@ -790,7 +791,7 @@ function changes(){
   const c=document.createElement('div');c.className='change card';
   c.innerHTML=`<div class="row"><h4 style="flex:1">这一版（v3）改了什么</h4><button class="icbtn" data-x>${ic('close')}</button></div><ol>
   <li><b>小组件拖动</b>：每次都从拖动开始时的布局重新算，不会越拖越乱；同样大小的两个会互换位置；空位自动往上补；指针在新格子上停一下才会让位；松手放回原处时布局完全复原。</li>
-  <li><b>图标</b>：全部换成软件在用的 Material Symbols（圆角版），不再自己画。Agent 头像用各程序的官方 logo，秘书 Bot 用「客服助理」图标。</li>
+  <li><b>图标</b>：全部换成软件在用的 Material Symbols（圆角版），不再自己画。Agent 头像用各程序的官方 logo，秘书 Bot 用 Paddock 标志（和软件一致，不做自定义）。</li>
   <li><b>团队看板</b>：直接用软件的真实画面，关系图、时间线、看板列和右侧审批栏都不动。</li>
   <li><b>侧边栏</b>：项目树放回来了，子对话挂在任务下面；对话页去掉了那一列列表。</li>
   <li><b>额度</b>：点账号，详情是浮在上面的卡片，不会把其他卡片往下挤。路由页的账号节点也一样。</li>
