@@ -36,10 +36,13 @@ type GatewayStatus struct {
 
 // GatewayProvider is one provider of the gateway.
 type GatewayProvider struct {
-	ID       string           `json:"id"`
-	Kind     string           `json:"kind"`
-	Strategy string           `json:"strategy,omitempty"`
-	Editable bool             `json:"editable,omitempty"`
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	Strategy string `json:"strategy,omitempty"`
+	Editable bool   `json:"editable,omitempty"`
+	// Billing is the gateway's billing kind ("plan", "payg", "free",
+	// "local"; "" from a gateway older than the field).
+	Billing  string           `json:"billing_kind,omitempty"`
 	Accounts []GatewayAccount `json:"accounts"`
 }
 
@@ -408,7 +411,7 @@ func (s *GatewayStatus) Accounts() []Account {
 		for _, a := range p.Accounts {
 			acc := Account{
 				ID: p.ID + "/" + a.ID, Provider: p.ID, Kind: p.Kind, Strategy: p.Strategy, Editable: p.Editable, Removable: a.Removable, Own: a.Own, Key: a.Key, Machine: a.Machine, Label: a.Label, Plan: a.Plan,
-				Icon: IconFor(p.ID, p.Kind), Category: categoryOf(p.ID, p.Kind, a),
+				Icon: IconFor(p.ID, p.Kind), Category: categoryOf(p.ID, p.Kind, a), Billing: p.Billing,
 				RestUntil: a.RestUntil, RestWhy: a.RestWhy, Requests: a.Requests,
 				TokensIn: a.TokensIn, TokensOut: a.TokensOut, CostUSD: a.CostUSD, CostCNY: a.CostCNY,
 				Error: a.QuotaError, Sessions: a.Sessions, Read: a.Updated, Stale: a.Stale, Credits: a.Credits,

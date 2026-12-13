@@ -122,11 +122,14 @@ type ModelStatus struct {
 
 // ProviderStatus is one provider's state.
 type ProviderStatus struct {
-	ID       string          `json:"id"`
-	Kind     string          `json:"kind"`
-	Editable bool            `json:"editable,omitempty"` // from gateway.json's keys: its key changes, it can go
-	Strategy string          `json:"strategy,omitempty"`
-	Accounts []AccountStatus `json:"accounts"`
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	Editable bool   `json:"editable,omitempty"` // from gateway.json's keys: its key changes, it can go
+	Strategy string `json:"strategy,omitempty"`
+	// BillingKind is how it bills (pool.BillingKind: "plan" for a
+	// subscription or coding plan), as the pool summary says it.
+	BillingKind string          `json:"billing_kind,omitempty"`
+	Accounts    []AccountStatus `json:"accounts"`
 }
 
 // AccountStatus is one account's state.
@@ -192,7 +195,7 @@ func (g *Gateway) Snapshot() Status {
 	on := g.last.active(now.Add(-activeFor))
 	for _, p := range g.provs() {
 		bill := g.billingOf(p)
-		ps := ProviderStatus{ID: p.ID(), Kind: p.Kind(), Strategy: g.providerStrategy(p.ID()), Editable: g.isKeyed(p.ID())}
+		ps := ProviderStatus{ID: p.ID(), Kind: p.Kind(), Strategy: g.providerStrategy(p.ID()), Editable: g.isKeyed(p.ID()), BillingKind: string(g.billingOf(p).Kind)}
 		ar, _ := p.(providers.AccountRemover)
 		cp, _ := p.(providers.Capable)
 		for _, a := range p.Accounts() {

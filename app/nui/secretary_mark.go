@@ -106,7 +106,8 @@ func (a *App) secretaryRow(c *ui.Context, k *Tokens, w *client.Workspace, cur, q
 
 // SecretaryOffAction is what turns the Bot on (SPEC §8): "Turn it on" in
 // Settings › Secretary Bot; with no subscription account in the pool
-// (the Hub's SecretaryState.subscription, else the accounts listed) "Add
+// (the Hub's SecretaryState.subscription, else an account listed that
+// bills by plan, Account.BillsPlan) "Add
 // subscription" on the quotas page, since it cannot be turned on without
 // one. The Overview's Bot widget and the sidebar's pinned row say it.
 func SecretaryOffAction(w *client.Workspace) (label, route string) {
@@ -121,7 +122,7 @@ func SecretaryOffAction(w *client.Workspace) (label, route string) {
 		return on, "/settings?section=bot"
 	}
 	for _, a := range w.Accounts {
-		if a.Category == "subscription" {
+		if a.BillsPlan() {
 			return on, "/settings?section=bot"
 		}
 	}
