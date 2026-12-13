@@ -6,15 +6,17 @@ import (
 )
 
 type graphState struct {
-	widths    map[string]float32
-	prefsNow  Prefs
-	prefsVer  int
-	searchQ   string
-	searchI   int
-	searchVer int
-	grab      func(*state)
-	last      *state
-	newAsk    struct {
+	widths     map[string]float32
+	prefsNow   Prefs
+	prefsVer   int
+	searchQ    string
+	searchI    int
+	searchVer  int
+	grab       func(*state)
+	last       *state
+	menuAt     *state // the state that hosted the "＋ New" menu this frame: the Graph's, or NewMenuHost's
+	selectNext string // a draft NewMenuHost made, for the Graph to select and open once it shows
+	newAsk     struct {
 		on bool
 		r  ui.Rect
 	}

@@ -152,7 +152,7 @@ func view(c *ui.Context, p *nui.Page) {
 					ui.Box(c).Padding(72, 14, 0, 14).Children(func() { Notices(c, w.Notices) })
 				}
 				switch {
-				case len(w.Tasks) == 0:
+				case len(w.Tasks) == 0 && len(w.Drafts) == 0:
 					ui.Column(c).Grow(1).PaddingTop(64).Children(func() {
 						nui.Empty(c, nui.T("No tasks yet"), func() {
 							graph.NewTaskButton(c, p)
@@ -186,8 +186,9 @@ func view(c *ui.Context, p *nui.Page) {
 						containsStr(f.Status, "stopped") ||
 						graph.SearchQuery(p.App) != ""
 					graphAgents, hiddenAsleep := graph.FilterAsleep(all, w.Attention, showAsleep)
-					graphLive := len(graphAgents) > 0 || hiddenAsleep == 0
-					if !graphLive {
+					// drafts are the Graph's alone (graph/prefs.go): with any, it
+					// draws, so one the "＋ New" menu made here shows
+					if len(graphAgents) == 0 && hiddenAsleep > 0 && len(w.Drafts) == 0 {
 						ui.Column(c).Grow(1).PaddingTop(64).Children(func() {
 							nui.Empty(c, nui.T("All agents are asleep"), func() {
 								if nui.Btn(c, nui.T("Show {0} asleep", hiddenAsleep), "moon", nui.BtnDefault, nui.BtnSm).Clicked() {
@@ -195,13 +196,16 @@ func view(c *ui.Context, p *nui.Page) {
 								}
 							})
 						})
+						graph.NewMenuHost(c, p)
 					} else {
 						graphView(c, p, graphAgents, nil)
 					}
-					toolbar(c, p, w, f, viewName, !docked, hiddenAsleep, graphLive)
+					toolbar(c, p, w, f, viewName, !docked, hiddenAsleep)
 					return
 				}
-				toolbar(c, p, w, f, viewName, !docked, 0, false)
+				// no Graph drawn: the toolbar's "＋ New" opens its menu here
+				graph.NewMenuHost(c, p)
+				toolbar(c, p, w, f, viewName, !docked, 0)
 			})
 			quotaStrip(c, p, w)
 		})
