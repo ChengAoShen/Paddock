@@ -42,6 +42,31 @@ func TestAddUnderEmptyIDIsError(t *testing.T) {
 	}
 }
 
+// noLead is a Hub whose CreateTask answers with a task and no lead.
+type noLead struct{ *client.Mock }
+
+func (noLead) CreateTask(context.Context, client.NewTask) (*client.Task, error) {
+	return &client.Task{ID: "t-x"}, nil
+}
+
+// A conversation started with no lead answered is an error (the
+// overview's line keeps what was typed), not a silent nothing or a jump
+// to "/session/".
+func TestStartConversationNoLeadIsError(t *testing.T) {
+	nui.SetLang("en")
+	b := nui.NewSourceBackend(noLead{client.NewMock(false)}, nui.Platform{Sample: true, ShellVersion: "test"})
+	a := nui.New(b, nui.Options{Start: "/home", Sync: true})
+	t.Cleanup(func() { a.Close(); b.Close() })
+	called := false
+	var gotErr error
+	StartConversation(a, DefaultProject(a.Workspace()), "", "hi", func(id string, err error) {
+		called, gotErr = true, err
+	})
+	if !called || gotErr == nil {
+		t.Fatalf("called %v err %v", called, gotErr)
+	}
+}
+
 // With no program given, a new agent gets Claude Code when installed,
 // not whichever program the Hub lists first.
 func TestDefaultMemberPrefersClaude(t *testing.T) {

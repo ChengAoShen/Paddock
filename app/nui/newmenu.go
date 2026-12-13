@@ -65,6 +65,12 @@ func (a *App) newMenuLayer(c *ui.Context, router *ui.Router, phone bool) {
 func legacyNewLink(a *App, r *ui.Route, router *ui.Router) {
 	at := NewAt{Project: r.Query("project"), Parent: r.Query("parent"), Prompt: strings.TrimSpace(r.Query("prompt"))}
 	a.Update(func() {
+		// The page can be built more than once before this runs (each
+		// frame, and while it animates out): only the first, still on
+		// the link, leaves it; another Back would leave the page before.
+		if head, _ := splitPath(router.Path()); head != "new" {
+			return
+		}
 		if router.CanGoBack() {
 			router.Back()
 		} else {

@@ -26,6 +26,10 @@ func StartConversation(a *nui.App, dir, prog, prompt string, then func(id string
 		if err == nil && t != nil {
 			id = t.Lead
 		}
+		if err == nil && id == "" {
+			// No conversation to open: an error, not a jump to /session/.
+			err = errors.New(nui.T("The Hub did not start the agent"))
+		}
 		return err
 	}, func(err error) { then(id, err) })
 }
