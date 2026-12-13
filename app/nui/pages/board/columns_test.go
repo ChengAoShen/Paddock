@@ -69,7 +69,7 @@ func shot(t *testing.T, tt *ui.Tester, name string) {
 func TestColumnsByTask(t *testing.T) {
 	m, tt := boardApp(t, "en", "columns", 1440)
 	for _, want := range []string{"Needs you", "In progress", "To accept", "Finished",
-		"Approval · Remove the old login fixtures", "Blocked · Pricing page: three variants, pick the best", "Review requested · Fix the flaky quota polling test", "Reported done",
+		"Approval · Remove the old login fixtures", "Blocked · Pricing page: three variants, pick the best", "Reported done",
 		"Passkey sign-in for the web app", "Fix the flaky quota polling test", "Today "} {
 		if !hasText(tt, want) {
 			t.Fatalf("no %q in %q", want, tt.Texts())
@@ -77,6 +77,10 @@ func TestColumnsByTask(t *testing.T) {
 	}
 	if hasText(tt, "Queued & idle") {
 		t.Fatal("the old per-agent columns are still there")
+	}
+	// Finished work to review is To accept, not needs you (B3 review).
+	if hasText(tt, "Review requested · Fix the flaky quota polling test") {
+		t.Fatal("a review shows under Needs you")
 	}
 	if err := tt.Click("Accept"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
@@ -167,7 +171,7 @@ func TestSidebarOpensAttentionQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	count, _, _, _, _ := client.AttentionCounts(w.Attention)
+	count := client.NeedsYouCount(w.Attention) // reviews are not needs you
 	if err := tt.Click(nui.T("Needs your attention · {0}", count)); err != nil {
 		t.Fatal(err)
 	}

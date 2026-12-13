@@ -390,7 +390,7 @@ func (s variantSource) Workspace(ctx context.Context) (*client.Workspace, error)
 		return nil, err
 	}
 	if s.noSubs {
-		w.Accounts = slices.DeleteFunc(w.Accounts, func(a client.Account) bool { return a.Category == "subscription" })
+		w.Accounts = slices.DeleteFunc(w.Accounts, func(a client.Account) bool { return a.BillsPlan() })
 	}
 	if s.empty {
 		w.Tasks, w.Agents, w.Attention, w.Deliverables, w.Events, w.Workflows, w.Accounts, w.Devices = nil, nil, nil, nil, nil, nil, nil, nil
