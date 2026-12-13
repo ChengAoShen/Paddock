@@ -47,7 +47,7 @@ func quotaNudge(c *ui.Context, p *nui.Page, accounts []client.Account) {
 			}
 		})
 		ui.Row(c).Wrap().Gap(6).Children(func() {
-			link(c, nui.T("Open schedule"), "/schedule", p)
+			link(c, nui.T("Open schedule"), "/plan", p)
 			link(c, nui.T("New task"), "/new", p)
 		})
 	})

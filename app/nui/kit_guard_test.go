@@ -61,7 +61,6 @@ var cardAllowed = map[string]int{
 	"pages/devices/addnode.go":                2, // U6
 	"pages/devices/machinecard.go":            1, // U6
 	"pages/devices/makehub.go":                1, // U6
-	"pages/home/home.go":                      1, // U3
 	"pages/library/catalog.go":                4, // U6
 	"pages/library/detail.go":                 6, // U6
 	"pages/library/libimport.go":              2, // U6
@@ -71,7 +70,6 @@ var cardAllowed = map[string]int{
 	"pages/onboarding/onboarding.go":          3, // U6
 	"pages/quotas/add.go":                     1, // U5
 	"pages/routing/flow.go":                   1, // U5
-	"pages/routing/widget.go":                 1, // U5
 	"pages/session/account.go":                1, // U6
 	"pages/session/advisor.go":                1, // U6
 	"pages/session/allowance.go":              1, // U6
@@ -110,7 +108,6 @@ var cardAllowed = map[string]int{
 var importAllowed = map[string]string{
 	"routing -> quotas":       "U5: routing's part of quotas moves into pages/routing",
 	"board -> newtask":        "U6: the graph opens New task through App.Go",
-	"home -> board":           "U3: the board exports Widgets(); the overview only places them",
 	"library -> browser":      "U6: the library opens the browser through App.Go",
 	"session -> board":        "U6: the approval cards move into kit; the conversation stops importing the board",
 	"session -> deliverables": "U6: the conversation opens deliverables through App.Go",

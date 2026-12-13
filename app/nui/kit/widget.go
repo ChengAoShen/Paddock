@@ -1,0 +1,151 @@
+package kit
+
+import (
+	"fmt"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/nui"
+)
+
+// The Overview's widget looks (design/prototype-v4: .wg, .wh, .wi, .wn,
+// .big): the card every widget is drawn in, its head, and the big number
+// of a 1×1 widget. Pages draw what is in a widget with the rest of kit.
+
+// WidgetCard is a widget's card (.wg): a card padded 12×14, its children a
+// column 8 apart, clipped to its corners.
+func WidgetCard(c *ui.Context) ui.Element {
+	return nui.Card(c).Padding(12, 14).Gap(8).MinWidth(0).MinHeight(0).Clip()
+}
+
+// WidgetTile is a widget's icon (.wi): a white symbol on a rounded square
+// of its color, or the Secretary Bot's avatar for nui.WidgetSecretaryIcon.
+func WidgetTile(c *ui.Context, icon string, color ui.Color, size float32) ui.Element {
+	if icon == nui.WidgetSecretaryIcon {
+		return SecretaryAvatar(c, size)
+	}
+	return ui.Box(c).Size(size, size).Shrink(0).Radius(size * 0.3).Background(color).Center().Children(func() {
+		nui.IconFill(c, icon, size*0.62).TextColor(ui.RGB(255, 255, 255))
+	})
+}
+
+// WidgetHead is a widget's head (.wh): its tile, its name and, wider than
+// one cell, its count and whatever extra builds at the right end.
+func WidgetHead(c *ui.Context, icon string, color ui.Color, name string, n int, wide bool, extra func()) ui.Element {
+	k := nui.Tok(c)
+	return ui.Row(c).Gap(7).AlignItems(ui.Center).MinWidth(0).Shrink(0).Height(22).Children(func() {
+		WidgetTile(c, icon, color, 20)
+		ui.Text(c, name).FontSize(nui.FSSm + 1).FontWeight(650).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
+		if !wide {
+			return
+		}
+		if n > 0 {
+			ui.Text(c, fmt.Sprint(n)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text3).Shrink(0)
+		}
+		if extra != nil {
+			ui.Spacer(c)
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(1).MinWidth(0).TextColor(k.Text3).FontSize(nui.FSXs).Children(extra)
+		}
+	})
+}
+
+// BigNumber is a 1×1 widget's number (.big): 28, bold, in col (the text's
+// color when col is zero).
+func BigNumber(c *ui.Context, text string, col ui.Color) ui.Element {
+	if col == (ui.Color{}) {
+		col = nui.Tok(c).Text
+	}
+	return ui.Text(c, text).FontSize(28).FontWeight(700).TextColor(col).SingleLine()
+}
+
+// Muted is a line in the second text color, one line, cut with "…".
+func Muted(c *ui.Context, s string) ui.Element {
+	return ui.Text(c, s).FontSize(nui.FSSm).TextColor(nui.Tok(c).Text2).SingleLine().MinWidth(0)
+}
+
+// Faint is a small line in the third text color, one line.
+func Faint(c *ui.Context, s string) ui.Element {
+	return ui.Text(c, s).FontSize(nui.FSXs).TextColor(nui.Tok(c).Text3).SingleLine().MinWidth(0)
+}
+
+// ListRow is a row in a widget's list that acts on its item (.row.r): a
+// button 30 high, its children in a line, hover-tinted. Read Clicked.
+func ListRow(c *ui.Context) ui.Element {
+	k := nui.Tok(c)
+	b := ui.ButtonBase(c).MinHeight(30).Padding(3, 8).Gap(8).Radius(nui.RTile - 3).AlignItems(ui.Center).MinWidth(0).Row()
+	if b.Hovered() {
+		b.Background(k.Hover)
+	}
+	return b
+}
+
+// ColorBar is a short upright bar of an item's color (.plan's color bar).
+func ColorBar(c *ui.Context, col ui.Color, h float32) ui.Element {
+	return ui.Box(c).Size(3, h).Radius(2).Background(col).Shrink(0)
+}
+
+// Panel is a light inset area in a widget (a suggestion, a thumbnail
+// frame): a soft accent wash, rounded 11.
+func Panel(c *ui.Context, col ui.Color) ui.Element {
+	if col == (ui.Color{}) {
+		col = nui.Tok(c).Well
+	}
+	return ui.Column(c).Padding(10, 12).Gap(4).Radius(11).Background(col).MinWidth(0).MinHeight(0).Clip()
+}
+
+// Node is a box of a small diagram in a widget (the organization's
+// members, the request flow's nodes): a white tile rounded 9 with a
+// hairline, or an orange rim when warn; a button (read Clicked). Its
+// place is the caller's (Absolute, Left, Top, Size).
+func Node(c *ui.Context, warn bool) ui.Element {
+	k := nui.Tok(c)
+	b := ui.ButtonBase(c).Padding(0, 8).Gap(6).Radius(9).AlignItems(ui.Center).Row().MinWidth(0).
+		Background(k.SheetBG.Alpha(.96)).Shadow(0, 1, 3, 0, ui.RGBA(30, 40, 80, .05))
+	if warn {
+		b.Border(1.5, k.Orange)
+	} else {
+		b.Border(1, k.GlassBorder)
+	}
+	if b.Hovered() {
+		b.BorderColor(k.AccentLine)
+	}
+	return b
+}
+
+// MapControl is a small button of a diagram's corner control (−, fit, +).
+func MapControl(c *ui.Context, icon, label string) ui.Element {
+	k := nui.Tok(c)
+	b := ui.ButtonBase(c).Height(22).Padding(0, 6).Radius(6).Center().Row().Gap(3).
+		Background(k.SheetBG.Alpha(.94)).Border(1, k.GlassBorder).TextColor(k.Text2).Label(label).Tooltip(label)
+	if b.Hovered() {
+		b.TextColor(k.Text)
+	}
+	return b.Children(func() {
+		if icon != "" {
+			nui.Icon(c, icon, 12)
+		} else {
+			ui.Text(c, label).FontSize(nui.FS2xs).FontWeight(600).SingleLine()
+		}
+	})
+}
+
+// Thumb is a deliverable's tile in a widget: a soft colored frame,
+// rounded 10, its children at its bottom. A button (read Clicked).
+func Thumb(c *ui.Context, col ui.Color) ui.Element {
+	b := ui.ButtonBase(c).Padding(8).Radius(10).Background(col).Column().Justify(ui.End).
+		AlignItems(ui.Stretch).MinWidth(0).MinHeight(0).Clip()
+	if b.Hovered() {
+		b.Opacity(.9)
+	}
+	return b
+}
+
+// WidgetRemove is a widget's remove button in edit mode (.wg .rm): a
+// white − on a round gray badge, 22 across. Place it.
+func WidgetRemove(c *ui.Context) ui.Element {
+	k := nui.Tok(c)
+	b := ui.ButtonBase(c).Size(22, 22).Radius(11).Background(k.Text2).Center().
+		Label(nui.T("Remove")).Tooltip(nui.T("Remove"))
+	b.Children(func() { nui.Icon(c, "remove", 13).TextColor(ui.RGB(255, 255, 255)) })
+	return b
+}

@@ -61,7 +61,8 @@ type App struct {
 	toast   toastState
 	choices map[string]*choice // formsync.go: Chosen, Choose
 	lists   listsState
-	clean   cleanState // cleanwt.go
+	memory  *memoryEditor // projectmemory.go: the open project memory, or nil
+	clean   cleanState    // cleanwt.go
 	prefs   prefStore
 	inbox   inboxState
 	// subSeek: by a conversation's id, the sub-agent whose card it is to
