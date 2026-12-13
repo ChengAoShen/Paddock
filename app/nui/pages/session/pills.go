@@ -218,8 +218,17 @@ func pillsFor(c *ui.Context, p *nui.Page, d *client.SessionDetail, width float32
 			return 4, fold
 		}
 	}
+	if bypass {
+		// Not even with the effort folded: bypass's pill stays, its gold
+		// icon alone (pillBare).
+		return pillBare, most
+	}
 	return 4, most
 }
+
+// pillBare is the level past the icons where bypass's pill, too, is its
+// icon alone: the narrowest desktop row, which still never folds it.
+const pillBare = 5
 
 // bypassOn is whether the conversation's mode is bypass (with a change
 // on its way counted).
@@ -329,8 +338,9 @@ func modePill(c *ui.Context, p *nui.Page, a client.Agent, may bool) {
 	icon, label, tip := modeLook(a)
 	// The row has the model to fit: the icon alone; bypass keeps its
 	// words on a desktop, and never folds (pillsFor, phoneFold).
-	iconOnly := pageStateOf(p.App).pillLevel >= 2 && (p.Phone || cur != "bypass")
-	if iconOnly && cur != "bypass" {
+	lv := pageStateOf(p.App).pillLevel
+	iconOnly := lv >= 2 && (p.Phone || cur != "bypass" || lv >= pillBare)
+	if iconOnly && (cur != "bypass" || lv >= pillBare) {
 		tip += " · " + label
 	}
 	if pageStateOf(p.App).pillFold >= 2 && cur != "bypass" {

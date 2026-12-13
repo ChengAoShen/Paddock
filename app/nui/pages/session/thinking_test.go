@@ -1,8 +1,11 @@
 package session
 
 import (
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 )
@@ -59,5 +62,31 @@ func TestSentGoesWhenQueued(t *testing.T) {
 	}
 	if sentQueued([]client.QueuedPrompt{{ID: "q0", Text: "then this", Time: time.Now().Add(-time.Hour)}}, m) {
 		t.Fatal("an old queued message of the same words took it for its own")
+	}
+}
+
+// On a desktop the working state shows once, in the composer's row: the
+// list has no "Thinking…" line under the person's message (SPEC §4).
+func TestWorkingShownOnce(t *testing.T) {
+	a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+		return with{m, func(d *client.SessionDetail) {
+			d.Busy = true
+			d.Agent.Status = client.StatusRunning
+			d.Items = append(d.Items, client.Item{ID: "u-last", Kind: "user", Text: "go on", Time: time.Now().Add(-time.Minute)})
+		}}
+	}, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	frames(tt, 3)
+	n := 0
+	for _, x := range tt.Texts() {
+		if strings.HasPrefix(x, "Thinking…") {
+			t.Errorf("a thinking line in the list: %q", x)
+		}
+		if strings.HasPrefix(x, "Working for") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("the working line %d times: %q", n, tt.Texts())
 	}
 }
