@@ -20,9 +20,15 @@ import (
 // coloured under them (a blue Send button read as a blot through it).
 var phoneMenus bool
 
-// menuPanel styles a menu's panel, and each submenu's, as glass.
-func menuPanel(k *Tokens) func(ui.Element) {
+// menuPanel styles a menu's panel, and each submenu's, as glass; at a
+// phone's width, as a sheet from the bottom (phoneMenuSheet).
+func menuPanel(c *ui.Context) func(ui.Element) {
+	k := Tok(c)
 	return func(panel ui.Element) {
+		if ww, _ := c.Size(); IsPhoneWidth(ww) {
+			phoneMenuSheet(c, panel)
+			return
+		}
 		g := glass.Glass{}
 		if phoneMenus {
 			g.Tint = k.SheetBG.Alpha(.7)
@@ -34,32 +40,76 @@ func menuPanel(k *Tokens) func(ui.Element) {
 	}
 }
 
+// phoneMenuSheet makes a drawn menu's panel a sheet from the bottom of
+// the window, as kit.Sheet is (SPEC §9): a phone has no room by the ⋯ or
+// the row for a panel, and a thumb reaches the bottom. The items and their
+// groups stay the menu's own; only the panel moves. Its huge spread shadow
+// is the sheet's scrim, and a tap on it closes the menu, as a press outside
+// a menu does. A submenu comes up as a sheet over it.
+func phoneMenuSheet(c *ui.Context, panel ui.Element) {
+	k := Tok(c)
+	ww, wh := c.Size()
+	_, r, b, l := c.SafeArea()
+	w := ww - r - l
+	panel.AttachTo(c.Root(), ui.AnchorBottomStart, ui.AnchorBottomStart).AttachEdgeMargin(0).
+		Width(w).MinWidth(w).MaxWidth(w).MaxHeight(wh*.88).
+		Background(k.SheetBG).Border(0, ui.Transparent).Radius(18, 18, 0, 0).
+		Padding(4, 10, b+14, 10).
+		NoShadow().Shadow(0, 0, 0, 2*max(ww, wh), k.Scrim)
+	ui.Box(c).Size(36, 5).Radius(3).Background(k.Track).AlignSelf(ui.Center).Margin(2, 0, 8, 0).Shrink(0)
+}
+
 // MenuGlass styles the panel of a popover (the model picker, a dropdown) as
 // the drawn menus' panels are, so that they are one material. The caller
 // sets the panel's size, padding and radius.
 func MenuGlass(c *ui.Context, panel ui.Element) ui.Element {
-	menuPanel(Tok(c))(panel)
+	menuPanel(c)(panel)
 	return panel
 }
 
-// menuRow rounds a row of the menu, inset from the panel's edges.
-func menuRow(item ui.Element) { item.Radius(RBtn - 1) }
+// menuRow rounds a row of the menu, inset from the panel's edges; in a
+// phone's sheet it is a row a finger hits.
+func menuRow(c *ui.Context) func(ui.Element) {
+	return func(item ui.Element) {
+		if ww, _ := c.Size(); IsPhoneWidth(ww) {
+			item.MinHeight(44).Radius(10)
+			return
+		}
+		item.Radius(RBtn - 1)
+	}
+}
 
-// MenuLook is the options of a menu button's drawn menu: glass. Pass the
-// button's own options (placement, Open) to keep them.
+// MenuLook is the options of a menu button's drawn menu: glass, or a sheet
+// from the bottom at a phone's width. Every drawn menu takes it (or
+// ContextLook), so that every ⋯ is a sheet on a phone. Pass the button's
+// own options (placement, Open) to keep them.
 func MenuLook(c *ui.Context, o ...ui.PopoverMenuButtonOptions) ui.PopoverMenuButtonOptions {
 	var opt ui.PopoverMenuButtonOptions
 	if len(o) > 0 {
 		opt = o[0]
 	}
-	opt.Panel, opt.Item = menuPanel(Tok(c)), menuRow
+	opt.Panel, opt.Item = menuPanel(c), menuRow(c)
 	return opt
 }
 
-// ContextLook is the options of a right-click menu drawn in the window:
-// glass, as MenuLook.
+// PlainLook is the options of a menu button's drawn menu that keeps the
+// toolkit's own look on a computer (the image viewer's ⋯, a message's
+// long press): only at a phone's width is it the sheet MenuLook makes.
+func PlainLook(c *ui.Context, o ...ui.PopoverMenuButtonOptions) ui.PopoverMenuButtonOptions {
+	if ww, _ := c.Size(); IsPhoneWidth(ww) {
+		return MenuLook(c, o...)
+	}
+	var opt ui.PopoverMenuButtonOptions
+	if len(o) > 0 {
+		opt = o[0]
+	}
+	return opt
+}
+
+// ContextLook is the options of a right-click (or long-press) menu drawn
+// in the window: glass, or a sheet on a phone, as MenuLook.
 func ContextLook(c *ui.Context) ui.PopoverMenuOptions {
-	return ui.PopoverMenuOptions{Panel: menuPanel(Tok(c)), Item: menuRow}
+	return ui.PopoverMenuOptions{Panel: menuPanel(c), Item: menuRow(c)}
 }
 
 // MenuGroup starts a group of a menu: a hairline between it and what is
