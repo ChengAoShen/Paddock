@@ -210,6 +210,11 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 				a.ReclaimMembers(n.TaskID, "")
 			}
 		}
+		if n.Role == client.RoleLead && !n.Archived && a.CanCompareVersions() && IsVersionsTask(a.Workspace(), n.TaskID) {
+			if item("versions", "split", T("Compare versions…"), false, T("Keep one: it is merged, the others are archived")).Chosen() {
+				a.OpenVersions(n.TaskID, NodeLabel(n)) // versionsheet.go
+			}
+		}
 		if n.Role == client.RoleLead && n.Children > 0 && !n.Archived && a.CanCleanWorktrees() {
 			if item("cleanwt", "trash", T("Clean up finished members' copies…"), false, T("Remove the git worktrees of members whose work is done")).Chosen() {
 				a.OpenCleanWorktrees(n.TaskID, NodeLabel(n)) // cleanwt.go

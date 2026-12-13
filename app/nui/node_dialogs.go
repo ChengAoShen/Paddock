@@ -42,6 +42,8 @@ func Modal(c *ui.Context, open *bool, title string, width float32, body, foot fu
 func (a *App) listOverlays(c *ui.Context) {
 	a.projectOverlay(c)
 	a.memoryOverlay(c)
+	a.projSheetOverlay(c) // projectsheet.go
+	a.versionsOverlay(c)  // versionsheet.go
 	d := &a.lists.dlg
 	if !d.open {
 		return
