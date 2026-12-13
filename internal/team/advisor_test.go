@@ -12,6 +12,7 @@ import (
 
 	"paddock/internal/acp/acptest"
 	"paddock/internal/agentd"
+	"paddock/internal/agents"
 	"paddock/internal/store"
 )
 
@@ -441,7 +442,7 @@ func TestAdvisorAddRemove(t *testing.T) {
 			t.Fatal("removed advisor still a member")
 		}
 	}
-	if m, _ := e.m.Session(id); live(m.Status) {
+	if m, _ := e.m.Session(id); agents.ProcessAlive(m.Status) {
 		t.Fatalf("removed advisor runs: %s", m.Status)
 	}
 
@@ -450,7 +451,7 @@ func TestAdvisorAddRemove(t *testing.T) {
 	if _, err := e.h.Delete(context.Background(), ts2.Lead, false); err != nil {
 		t.Fatal(err)
 	}
-	if m, _ := e.m.Session(ts2.Advisor.Session); live(m.Status) {
+	if m, _ := e.m.Session(ts2.Advisor.Session); agents.ProcessAlive(m.Status) {
 		t.Fatalf("advisor of a deleted team runs: %s", m.Status)
 	}
 

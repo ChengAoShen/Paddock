@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"paddock/internal/agentd"
+	"paddock/internal/agents"
 	"paddock/internal/store"
 )
 
@@ -69,12 +70,14 @@ type SideRequest struct {
 // SideThread is a session's side thread. Its conversation is the events of
 // Session (GET /v1/sessions/{session}/events).
 type SideThread struct {
-	Session   string `json:"session"`
-	Parent    string `json:"parent"`
-	Agent     string `json:"agent"`
-	Model     string `json:"model,omitempty"`
-	Status    string `json:"status"`
-	Questions int    `json:"questions"`
+	Session string `json:"session"`
+	Parent  string `json:"parent"`
+	Agent   string `json:"agent"`
+	Model   string `json:"model,omitempty"`
+	Status  string `json:"status"`
+	// State is agents.StateOf of the side thread (internal/agents).
+	State     agents.State `json:"state"`
+	Questions int          `json:"questions"`
 	// Truncated: the main conversation was longer than a side thread is
 	// given; it started with its latest part.
 	Truncated bool      `json:"truncated,omitempty"`
@@ -117,15 +120,8 @@ func (h *Hub) Side(parent string) (SideThread, error) {
 
 func sideThread(parent string, r sideRec, meta agentd.Meta) SideThread {
 	return SideThread{Session: meta.ID, Parent: parent, Agent: meta.Agent, Model: meta.Model, Status: meta.Status,
-		Questions: r.Questions, Truncated: r.Truncated, Created: meta.Created, Updated: meta.Updated}
-}
-
-func liveStatus(s string) bool {
-	switch s {
-	case agentd.StatusStarting, agentd.StatusIdle, agentd.StatusRunning, agentd.StatusWaiting:
-		return true
-	}
-	return false
+		Questions: r.Questions, Truncated: r.Truncated, Created: meta.Created, Updated: meta.Updated,
+		State: agents.StateOf(signals(store.Session{ID: meta.ID, Kind: store.KindSide}, &meta, 0))}
 }
 
 // AskSide asks the session's side thread a question, starting the thread
@@ -147,7 +143,7 @@ func (h *Hub) AskSide(ctx context.Context, parent string, req SideRequest) (Side
 	hist, working := h.mainSoFar(parent)
 	if r, ok := h.sideRec(parent); ok {
 		sm, err := h.m.Session(r.Session)
-		if err == nil && !liveStatus(sm.Status) {
+		if err == nil && !agents.ProcessAlive(sm.Status) {
 			sm, err = h.m.Resume(ctx, r.Session)
 		}
 		if err == nil {
@@ -301,7 +297,7 @@ func (h *Hub) dropSide(ctx context.Context, parent string) {
 		return
 	}
 	_ = h.db.DeleteKV(sideKey + parent)
-	if meta, err := h.m.Session(r.Session); err == nil && liveStatus(meta.Status) {
+	if meta, err := h.m.Session(r.Session); err == nil && agents.ProcessAlive(meta.Status) {
 		_ = h.m.Stop(ctx, r.Session)
 	}
 	h.Flush()

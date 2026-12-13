@@ -234,3 +234,15 @@ func TestCount(t *testing.T) {
 		t.Errorf("All: %+v", a)
 	}
 }
+
+// 矛盾 12: side.go:123 liveStatus and agentd isLive (starting, idle,
+// running, waiting) against secretary.go:384 live() (everything but
+// stopped, exited, error, ""). ProcessAlive is the first set plus terminal.
+func TestProcessAlive(t *testing.T) {
+	want := map[string]bool{ProcStarting: true, ProcIdle: true, ProcRunning: true, ProcWaiting: true, ProcTerminal: true}
+	for _, raw := range []string{ProcStarting, ProcIdle, ProcRunning, ProcWaiting, ProcTerminal, ProcStopped, ProcExited, ProcError, ProcHandedOff, "", "odd"} {
+		if got := ProcessAlive(raw); got != want[raw] {
+			t.Errorf("ProcessAlive(%q) = %v", raw, got)
+		}
+	}
+}

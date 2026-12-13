@@ -112,6 +112,8 @@ app/nui/
 | 15 | 审批数 | tray.go 徽标用 `len(w.Approvals)`；topCounts 用 `pendingFor` 按 Agent | `Counts.NeedsYou`（几个 Agent 在等）和 `Counts.Waiting`（共几项）分开给。**待主控定**：徽标用哪个 |
 | 16 | 未读消息 | attention.go 的 review 用全部发给人的未读；`UnreadForYou`、overview 用 `forPerson` 过滤 | 不属于状态推导，只记录给 B2 |
 | 17 | 库里的状态与活状态 | `store.ConvFilter.State` 按库里的 `s.status` 精确匹配；重启后库里仍是 running、活状态已是 exited | 数据库查询换不成函数调用，见迁移表 |
+| 18 | 非 agent 行的状态来源 | `Hub.node`（team_status.go:177）只对 agent 行用活 meta，顾问/秘书/旁支行用库里的值；`advisorStatus` 却是活 meta 优先 | B2 统一为 `process()`（snapshot.go）：除子 Agent 外一律活 meta 优先，否则库里的值。树里顾问/秘书/旁支节点的 status 因此不再是过期的库值 |
+| 19 | 子 Agent 算不算团队在忙/出错 | `TaskState`（B1）把 helper 算进去；旧 TeamStatus（team_status.go:100-116）完全不看子 Agent。库里卡在 running 或失败的子 Agent 行不会消失 | B2 的 `TeamStatus.State` 只数成员，与旧行为一致。**待主控定**：B3 的看板/快照任务状态要不要数子 Agent |
 
 **线上和库里的字符串 B1 一个不改。** 新旧对照（转换放在边界，B2/B3 做）：
 
@@ -161,3 +163,11 @@ app/nui/
 | 图节点 running/waiting | app/nui/pages/board/graph/nodes.go:83 | `Busy` / `NeedsYou \|\| Waiting>0`，离线另判 |
 | 对话 dock working | app/nui/pages/session/dock.go:29 | `Busy` + 后台另判（不用 `Working`，见矛盾 3） |
 | composer working/stopped | app/nui/pages/session/composer.go:239 | `Busy` / `Ended` |
+
+### B2 完成情况（2026-12-12）
+
+- `internal/team/snapshot.go`：`Hub.Snapshot()`、`GET /v1/snapshot`（`version` 字段，现为 1）；状态一律 `agents.StateOf` / `TaskState`。所有来源选择走 `process()`，输入收集走 `signals()`。
+- `TeamStatus.State` 只数成员（不含子 Agent，矛盾 19），由 `teamState`（`agents.TaskState` → 旧词 working/waiting/attention/done/idle）求得；`MemberState.Live`、`Node.Status`、各 `Status` 字段仍是原始字符串（旧 App 在读），另加 `state` 字段（`OverviewAgent`、`AdvisorStatus`、`SecretaryState`、`SideThread`）。
+- `Attention` 的在忙/出错判断用 `agents.Busy` / `StateOf == Error`；条目 id 与种类不变。
+- `side.go liveStatus` 和 `secretary.go live()` 合并为 `agents.ProcessAlive`（矛盾 12：terminal 算活；handed_off、未知字符串不算活）。
+- `store.ConvFilter.State`：`internal/store/convstate_test.go` 用 `agents.ProcessesOf` 保证筛选与 `StateOf` 一致。

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"paddock/internal/agentd"
+	"paddock/internal/agents"
 	"paddock/internal/store"
 )
 
@@ -121,7 +122,7 @@ func (svc *secretarySvc) briefOnce(now time.Time) bool {
 		return false
 	}
 	if meta.Status != agentd.StatusIdle {
-		if !live(meta.Status) && meta.Status != agentd.StatusError {
+		if !agents.ProcessAlive(meta.Status) && meta.Status != agentd.StatusError {
 			go func() { _, _ = svc.h.m.Resume(context.Background(), r.Session) }()
 		}
 		return false

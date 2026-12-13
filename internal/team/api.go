@@ -17,6 +17,7 @@ import (
 // Routes adds the team endpoints to agentd's API (documented in
 // docs/archive/PLAN-旧版.md "agentd API"):
 //
+//	GET  /v1/snapshot                      Snapshot: every project, task and agent (internal/agents)
 //	GET  /v1/teams · POST /v1/teams (CreateTeamRequest)
 //	GET  /v1/teams/{id}                    TeamStatus (board)
 //	GET  /v1/teams/{id}/tree               lead → workers → sub-agents
@@ -61,6 +62,9 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 	h.attentionRoutes(mux) // attention.go: unified "Needs You" triage queue
 	h.memoryRoutes(mux)    // memory.go: project .paddock/MEMORY.md
 	h.eventRoutes(mux)     // memory.go: scheduled /v1/events CRUD
+	mux.HandleFunc("GET /v1/snapshot", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, h.Snapshot(), nil)
+	})
 	mux.HandleFunc("GET /v1/teams", func(w http.ResponseWriter, r *http.Request) {
 		teams, err := h.db.Teams()
 		out := []TeamStatus{}

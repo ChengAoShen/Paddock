@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"paddock/internal/agentd"
+	"paddock/internal/agents"
 	"paddock/internal/store"
 )
 
@@ -207,11 +208,16 @@ func (h *Hub) Attention() []AttentionItem {
 			if x.Updated.After(latestUpdate) {
 				latestUpdate = x.Updated
 			}
-			live := h.liveStatus(x)
-			if live == agentd.StatusRunning || live == agentd.StatusStarting {
+			// The program's own state (agents.StateOf without approvals,
+			// report or outage: those are judged below, as before).
+			in := signals(x, h.meta(x.ID), 0)
+			in.Report, in.Outage = "", false
+			st := agents.StateOf(in)
+			isWorking := agents.Busy(st)
+			if isWorking {
 				workingMembers++
 			}
-			if live == agentd.StatusWaiting {
+			if st == agents.NeedsYou { // its program waits on an approval
 				blockedOrWaiting = true
 			}
 			if x.ReportStatus == "done" {
@@ -219,7 +225,6 @@ func (h *Hub) Attention() []AttentionItem {
 			}
 
 			// Blocked / Failed / Error
-			isWorking := live == agentd.StatusRunning || live == agentd.StatusStarting
 			if !isWorking {
 				switch {
 				case x.ReportStatus == "blocked" || x.ReportStatus == "failed":
@@ -242,7 +247,7 @@ func (h *Hub) Attention() []AttentionItem {
 						Detail:      compactLine(detail, 160),
 						Created:     x.Updated,
 					})
-				case live == agentd.StatusError:
+				case st == agents.Error:
 					blockedOrWaiting = true
 					add(AttentionItem{
 						ID:          "blocked:" + x.ID,
@@ -339,7 +344,7 @@ func (h *Hub) Attention() []AttentionItem {
 		if seenSessions[meta.ID] || hidden[meta.ID] || meta.SideOf != "" || meta.Role == agentd.RoleSecretary || meta.Role == agentd.RoleAdvisor {
 			continue
 		}
-		if meta.Status == agentd.StatusError {
+		if agents.StateOf(agents.Signals{Process: meta.Status}) == agents.Error {
 			add(AttentionItem{
 				ID:        "blocked:" + meta.ID,
 				Kind:      AttentionBlocked,

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"paddock/internal/agentd"
+	"paddock/internal/agents"
 	"paddock/internal/mcpbus"
 	"paddock/internal/store"
 )
@@ -197,7 +198,7 @@ func TestSecretaryLifecycle(t *testing.T) {
 	e.putJSON(t, "/v1/secretary/settings", s, &r)
 	waitFor(t, "the secretary stopped", 10*time.Second, func() bool {
 		m, err := e.m.Session(r.Session)
-		return err == nil && !live(m.Status)
+		return err == nil && !agents.ProcessAlive(m.Status)
 	})
 }
 
@@ -293,7 +294,7 @@ func TestSecretaryTools(t *testing.T) {
 	if r := e.call(t, sec, "stop_session", map[string]string{"session": w.ID, "reason": "done"}); r.IsError {
 		t.Fatal(r.Content[0].Text)
 	}
-	waitFor(t, "worker stopped", 10*time.Second, func() bool { m, _ := e.m.Session(w.ID); return !live(m.Status) })
+	waitFor(t, "worker stopped", 10*time.Second, func() bool { m, _ := e.m.Session(w.ID); return !agents.ProcessAlive(m.Status) })
 	if r := e.call(t, sec, "resume_session", map[string]string{"session": w.ID, "reason": "go on"}); r.IsError {
 		t.Fatal(r.Content[0].Text)
 	}

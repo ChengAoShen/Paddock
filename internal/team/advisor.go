@@ -44,6 +44,7 @@ import (
 
 	"paddock/internal/agentcfg"
 	"paddock/internal/agentd"
+	"paddock/internal/agents"
 	"paddock/internal/mcpbus"
 	"paddock/internal/store"
 )
@@ -137,6 +138,8 @@ func newAdvisorConfig(s AdvisorSpec) AdvisorConfig {
 type AdvisorStatus struct {
 	AdvisorConfig
 	Status string `json:"status"`
+	// State is agents.StateOf of its session (internal/agents).
+	State agents.State `json:"state,omitempty"`
 	// Consults is how many consultations it answered for the team (reviews
 	// and the person's questions included); Used is how many each working
 	// agent spent of its cap for its current task.
@@ -210,13 +213,15 @@ func (h *Hub) putAdvisor(team string, c *AdvisorConfig) error {
 
 func (h *Hub) advisorStatus(team string, c AdvisorConfig) *AdvisorStatus {
 	st := &AdvisorStatus{AdvisorConfig: c}
-	if meta, err := h.m.Session(c.Session); err == nil {
-		st.Status = meta.Status
-		if st.Model == "" {
-			st.Model = meta.Model
-		}
-	} else if x, err := h.db.Session(c.Session); err == nil {
-		st.Status = x.Status
+	x, _ := h.db.Session(c.Session) // zero row when the store has none
+	x.Kind = store.KindAdvisor
+	meta := h.meta(c.Session)
+	st.Status = process(x, meta) // snapshot.go: live meta first, else the row
+	if c.Session != "" {
+		st.State = agents.StateOf(signals(x, meta, 0))
+	}
+	if meta != nil && st.Model == "" {
+		st.Model = meta.Model
 	}
 	r := h.advRecord(team)
 	st.Consults = r.Total
@@ -659,7 +664,7 @@ func (h *Hub) RemoveAdvisor(ctx context.Context, team string) (TeamStatus, error
 
 // dropAdvisor stops and deletes the advisor and forgets it.
 func (h *Hub) dropAdvisor(ctx context.Context, team string, c AdvisorConfig) {
-	if meta, err := h.m.Session(c.Session); err == nil && live(meta.Status) {
+	if meta, err := h.m.Session(c.Session); err == nil && agents.ProcessAlive(meta.Status) {
 		_ = h.m.Stop(ctx, c.Session)
 	}
 	_ = h.db.SoftDelete([]string{c.Session})

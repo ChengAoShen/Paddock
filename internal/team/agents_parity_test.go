@@ -26,30 +26,36 @@ func TestParitySettledStatus(t *testing.T) {
 	}
 }
 
-// side.go:123 liveStatus (the same set as agentd isLive,
-// session_lifecycle.go:128) against agents.Alive.
-func TestParitySideLive(t *testing.T) {
-	// 矛盾 1/10: "", unknown and terminal are idle (alive) in agents, not live here.
-	known := map[string]bool{"": true, "odd": true, "terminal": true}
-	for _, raw := range rawStatuses {
-		want := liveStatus(raw)
-		got := agents.Alive(agents.StateOf(agents.Signals{Process: raw}))
-		if got != want && !known[raw] {
-			t.Errorf("liveStatus(%q) = %v, agents.Alive = %v", raw, want, got)
-		}
+// legacySideLive is side.go:123 liveStatus (the same set as agentd isLive,
+// session_lifecycle.go:128) as it was before B2.
+func legacySideLive(s string) bool {
+	switch s {
+	case "starting", "idle", "running", "waiting":
+		return true
 	}
+	return false
 }
 
-// secretary.go:384 live: everything but stopped, exited, error and "".
-func TestParitySecretaryLive(t *testing.T) {
-	// 矛盾 12: live() calls handed_off live; agents says stopped. "" is idle in
-	// agents (矛盾 1) but not live here.
-	known := map[string]bool{"": true, "handed_off": true}
+// legacySecretaryLive is secretary.go:384 live() as it was before B2.
+func legacySecretaryLive(s string) bool {
+	switch s {
+	case "stopped", "exited", "error", "":
+		return false
+	}
+	return true
+}
+
+// B2 replaced both with agents.ProcessAlive (矛盾 12).
+func TestParityProcessAlive(t *testing.T) {
 	for _, raw := range rawStatuses {
-		want := live(raw)
-		got := agents.Alive(agents.StateOf(agents.Signals{Process: raw}))
-		if got != want && !known[raw] {
-			t.Errorf("live(%q) = %v, agents.Alive = %v", raw, want, got)
+		got := agents.ProcessAlive(raw)
+		// side/agentd: terminal is now alive (its program runs).
+		if want := legacySideLive(raw); got != want && raw != "terminal" {
+			t.Errorf("side liveStatus(%q) = %v, agents.ProcessAlive = %v", raw, want, got)
+		}
+		// secretary: handed_off and unknown strings are no longer alive.
+		if want := legacySecretaryLive(raw); got != want && raw != "handed_off" && raw != "odd" {
+			t.Errorf("secretary live(%q) = %v, agents.ProcessAlive = %v", raw, want, got)
 		}
 	}
 }
