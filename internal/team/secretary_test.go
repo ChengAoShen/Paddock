@@ -6,9 +6,11 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -533,17 +535,68 @@ func TestSecretaryNeedsSubscription(t *testing.T) {
 	}
 
 	noSubscription.Store(false)
-	if e.get(t, "/v1/secretary", &st); !st.Subscription {
-		t.Fatal("subscription not reported")
-	}
+	signalPoolChange(t, e.h)
+	waitSubscription(t, e.h, true)
 	on := e.enableSecretary(t, SecretarySettings{})
 
 	// every account removed: it stays on, and its settings still change
 	noSubscription.Store(true)
+	signalPoolChange(t, e.h)
+	waitSubscription(t, e.h, false)
 	if code := e.putJSON(t, "/v1/secretary/settings", SecretarySettings{Enabled: true, Agent: "fake", Brief: true}, &st); code != 200 {
 		t.Fatalf("settings while on without a subscription: %d", code)
 	}
 	if e.get(t, "/v1/secretary", &st); !st.Enabled || st.Subscription || st.Session != on.Session {
 		t.Fatalf("after the accounts went: %+v", st)
+	}
+}
+
+func signalPoolChange(t *testing.T, h *Hub) {
+	t.Helper()
+	path := filepath.Join(h.opts.Home, "pool.changed")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func waitSubscription(t *testing.T, h *Hub, want bool) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if h.Secretary().Subscription == want {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("subscription did not become %v", want)
+}
+
+func TestSecretarySubscriptionCache(t *testing.T) {
+	e := newEnv(t)
+	var requests atomic.Int32
+	var down atomic.Bool
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if down.Load() {
+			http.Error(w, "gateway offline", http.StatusServiceUnavailable)
+			return
+		}
+		io.WriteString(w, `{"providers":[{"billing_kind":"plan","healthy_accounts":1}]}`)
+	}))
+	defer gateway.Close()
+	e.h.opts.Gateway = gateway.URL
+	waitSubscription(t, e.h, true)
+	for range 5 {
+		e.h.Secretary()
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("requests = %d, want one", got)
+	}
+	down.Store(true)
+	if _, err := e.h.SetSecretary(t.Context(), SecretarySettings{Enabled: true}); err == nil || !strings.Contains(err.Error(), "gateway subscription check failed") {
+		t.Fatalf("enable while gateway down: %v", err)
+	}
+	if e.h.Secretary().Enabled {
+		t.Fatal("secretary was enabled")
 	}
 }

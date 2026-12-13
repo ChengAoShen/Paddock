@@ -138,6 +138,13 @@ func TestAllPaused(t *testing.T) {
 	if _, res := tryOrder(t, g); res.Nothing != "every account for it is paused" {
 		t.Fatalf("nothing %q", res.Nothing)
 	}
+	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"model":"group/g","max_tokens":16,"messages":[{"role":"user","content":"hello"}]}`))
+	rec := httptest.NewRecorder()
+	g.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "is paused (a/key1, a/key2, a/key3, b/key1)") {
+		t.Fatalf("live refusal: %d %s", rec.Code, rec.Body.String())
+	}
+
 }
 
 // Bad settings are refused; an unknown account is not found.
@@ -152,5 +159,34 @@ func TestAccountPrefsValidation(t *testing.T) {
 		if c := put(body); c != want {
 			t.Errorf("%s: %d, want %d", body, c, want)
 		}
+	}
+}
+
+func TestRemoveProviderDropsAccountPrefs(t *testing.T) {
+	g, put, path := prefsGW(t)
+	for _, id := range []string{"a/key1", "b/key1"} {
+		if code := put(`{"account":"` + id + `","prefs":{"paused":true}}`); code != http.StatusOK {
+			t.Fatal(code)
+		}
+	}
+	g.keyed["a"] = true
+	req := httptest.NewRequest(http.MethodDelete, "/paddock/providers/a", nil)
+	rec := httptest.NewRecorder()
+	g.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
+	}
+	var saved struct {
+		Accounts map[string]config.AccountPrefs
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Accounts) != 1 || !saved.Accounts["b/key1"].Paused || g.prefsOf("a", "key1").Paused {
+		t.Fatalf("saved prefs = %+v, live prefs = %+v", saved.Accounts, g.cloneAccountPrefs())
 	}
 }

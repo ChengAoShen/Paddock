@@ -100,6 +100,7 @@ func (g *Gateway) addProvider(w http.ResponseWriter, r *http.Request) {
 	g.byID[id] = p
 	g.keyed[id] = true
 	g.pmu.Unlock()
+	g.poolChanged()
 	g.log.Info("provider added", "id", id, "name", pre.Name, "plan", req.Plan, "by", requester(r))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"id": id})
@@ -220,6 +221,11 @@ func (g *Gateway) removeProvider(w http.ResponseWriter, r *http.Request) {
 	delete(g.byID, id)
 	delete(g.keyed, id)
 	g.pmu.Unlock()
+	if err := g.dropAccountPrefsLocked(id, ""); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	g.poolChanged()
 	g.log.Info("provider removed", "id", id, "by", requester(r))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
@@ -228,6 +234,8 @@ func (g *Gateway) removeProvider(w http.ResponseWriter, r *http.Request) {
 // removeAccount signs out of an account Paddock signed in to: it leaves
 // the pool and its home is deleted (DELETE /paddock/accounts/{provider}/{account}).
 func (g *Gateway) removeAccount(w http.ResponseWriter, r *http.Request) {
+	settingsFileMu.Lock()
+	defer settingsFileMu.Unlock()
 	p := g.provider(r.PathValue("provider"))
 	ar, ok := p.(providers.AccountRemover)
 	if p == nil || !ok {
@@ -263,6 +271,13 @@ func (g *Gateway) removeAccount(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if !g.hasAccount(acctKey(p.ID(), acct)) {
+		if err := g.dropAccountPrefsLocked(p.ID(), acct); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+	g.poolChanged()
 	g.log.Info("account removed", "provider", p.ID(), "account", acct, "by", requester(r))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})

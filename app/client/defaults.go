@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"paddock/internal/agentcfg"
+	"paddock/internal/claudebridge"
 )
 
 // AgentDefault is an agent program's defaults (internal/agentcfg
@@ -309,13 +310,8 @@ func RunnableModels(w *Workspace, program string) []ModelInfo {
 			out = append(out, m)
 		}
 	}
-	for _, p := range w.Programs {
-		if p.ID == program && p.Reported != nil {
-			for _, m := range p.Reported.Models {
-				add(ModelInfo{ID: m.Value, Icon: p.Icon})
-			}
-			break
-		}
+	for _, m := range OwnModels(w, program) {
+		add(m)
 	}
 	pooled := agentcfg.TakesPoolModels(program) || !w.Defaults[program].Direct
 	for _, m := range PoolModelsFor(w, program, pooled) {
@@ -324,22 +320,30 @@ func RunnableModels(w *Workspace, program string) []ModelInfo {
 	return out
 }
 
-// OwnModels are the models program reported when it last ran: what its
-// own sign-in runs, for a direct default.
+// OwnModels lists native models for a direct default, using the known
+// catalogue until the program reports its own models.
 func OwnModels(w *Workspace, program string) []ModelInfo {
 	if w == nil {
 		return nil
 	}
 	var out []ModelInfo
 	for _, p := range w.Programs {
-		if p.ID == program && p.Reported != nil {
+		if p.ID != program {
+			continue
+		}
+		if p.Reported != nil {
 			for _, m := range p.Reported.Models {
 				if m.Value != "" {
 					out = append(out, ModelInfo{ID: m.Value, Icon: p.Icon})
 				}
 			}
-			break
 		}
+		if len(out) == 0 && program == "claude" {
+			for _, id := range claudebridge.DefaultModels {
+				out = append(out, ModelInfo{ID: id, Icon: p.Icon})
+			}
+		}
+		break
 	}
 	return out
 }

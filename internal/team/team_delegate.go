@@ -212,6 +212,9 @@ func (h *Hub) prepareDelegation(ctx context.Context, id string) error {
 	h.memberMu.Lock()
 	meta, err := h.m.Session(id)
 	restarting := err == nil && !meta.Offline && meta.Status == agentd.StatusStopped && meta.StopReason == agentd.StopIdle
+	if err == nil && !meta.Offline && meta.Remote == "" {
+		err = agentd.CheckSessionDir(meta)
+	}
 	if err == nil && !meta.Offline {
 		switch {
 		case meta.Status == agentd.StatusStopped && !restarting:

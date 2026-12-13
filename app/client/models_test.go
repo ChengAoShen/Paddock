@@ -2,6 +2,7 @@ package client
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -104,5 +105,17 @@ func TestFoldPaddockNote(t *testing.T) {
 	}
 	if n := f.c.items[0].Note; n == nil || n.Kind != "team_tools" || n.Severity != "info" || n.Title != "Team tools connected" {
 		t.Fatalf("note %+v", n)
+	}
+}
+
+func TestNativeModelsBeforeFirstLaunch(t *testing.T) {
+	w := &Workspace{
+		Programs: []Program{{ID: "claude", Icon: "claudecode"}},
+		Models:   modelList([]string{"antigravity/claude-sonnet-4-6"}, nil),
+	}
+	for _, list := range [][]ModelInfo{OwnModels(w, "claude"), RunnableModels(w, "claude")} {
+		if !slices.Contains(ids(list), "claude-sonnet-5-5") {
+			t.Fatalf("native Sonnet missing: %v", ids(list))
+		}
 	}
 }

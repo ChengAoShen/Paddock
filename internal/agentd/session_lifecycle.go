@@ -2,7 +2,9 @@ package agentd
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"time"
 )
@@ -35,6 +37,9 @@ func (m *Manager) Resume(ctx context.Context, id string) (Meta, error) {
 	meta, err := m.store.Load(id)
 	if err != nil {
 		return Meta{}, fmt.Errorf("no session %s", id)
+	}
+	if err := CheckSessionDir(meta); err != nil {
+		return Meta{}, err
 	}
 	a, ok := m.reg.Get(meta.Agent)
 	if !ok {
@@ -208,4 +213,22 @@ func (m *Manager) Close() {
 	m.saveMu.Lock()
 	m.closed = true
 	m.saveMu.Unlock()
+}
+
+// CheckSessionDir verifies the local working directory before starting an agent.
+func CheckSessionDir(meta Meta) error {
+	if meta.Dir == "" {
+		return nil
+	}
+	info, err := os.Stat(meta.Dir)
+	if errors.Is(err, os.ErrNotExist) && meta.Worktree != "" {
+		return fmt.Errorf("its worktree was removed after its branch was merged; start a new teammate (%s)", meta.Dir)
+	}
+	if err != nil {
+		return fmt.Errorf("session working directory: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("session working directory %q is not a directory", meta.Dir)
+	}
+	return nil
 }
