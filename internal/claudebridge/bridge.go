@@ -336,6 +336,7 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 	} else if lastResults(t) {
 		why = resendNoWaiting
 	}
+	b.retireWaiting(t)
 	r, err := b.start(ctx, t, nil, firstPrompt(t.Req))
 	if err != nil {
 		return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{}), nil
@@ -356,15 +357,23 @@ func (b *Bridge) told(ctx context.Context, t Turn, r *run, why string) (*Reply, 
 	return b.resent(t, rep, why), r
 }
 
-// lastResults says the request's last message answers tool calls.
-func lastResults(t Turn) bool {
-	n := len(t.Req.Messages)
-	if n == 0 || t.Req.Messages[n-1].Role != "user" {
-		return false
+// afterAssistant returns the latest assistant reply and the messages after it.
+func afterAssistant(msgs []translate.Message) ([]translate.Block, []translate.Message) {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "assistant" {
+			return msgs[i].Content, msgs[i+1:]
+		}
 	}
-	for _, blk := range t.Req.Messages[n-1].Content {
-		if blk.Type == "tool_result" {
-			return true
+	return nil, msgs
+}
+
+func lastResults(t Turn) bool {
+	_, tail := afterAssistant(t.Req.Messages)
+	for _, m := range tail {
+		for _, blk := range m.Content {
+			if isTailResult(m, blk) {
+				return true
+			}
 		}
 	}
 	return false
@@ -382,29 +391,21 @@ func retryWhy(why string) string {
 }
 
 func (b *Bridge) findWaiting(t Turn) (*run, map[string]toolResult, []translate.Block) {
-	n := len(t.Req.Messages)
-	if n == 0 || t.Req.Messages[n-1].Role != "user" {
-		return nil, nil, nil
-	}
+	_, tail := afterAssistant(t.Req.Messages)
 	results := map[string]toolResult{}
 	var extra []translate.Block
-	for _, blk := range t.Req.Messages[n-1].Content {
-		switch blk.Type {
-		case "tool_result":
-			results[blk.ToolUseID] = resultOf(blk)
-		case "text", "image":
-			extra = append(extra, blk)
+	for _, m := range tail {
+		for _, blk := range m.Content {
+			if isTailResult(m, blk) {
+				results[blk.ToolUseID] = resultOf(blk)
+				continue
+			}
+			extra = appendTailBlock(extra, m.Role, blk)
 		}
 	}
 	if len(results) == 0 {
 		return nil, nil, nil
 	}
-	var moved []*run
-	defer func() {
-		for _, r := range moved {
-			r.kill()
-		}
-	}()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for r := range b.runs {
@@ -418,15 +419,7 @@ func (b *Bridge) findWaiting(t Turn) (*run, map[string]toolResult, []translate.B
 				}
 			}
 		}
-		if ok && (r.dir != t.ConfigDir || !r.offers(t.Req.Tools) || r.web != webSearchTool(t.Req.Tools)) {
-			// the conversation moved to another account (this one used up
-			// or failing), or the agent has tools now that this run can't
-			// call (Claude Code sends a deferred tool once its ToolSearch
-			// has loaded it, in the request with that result): a new run
-			// is told it all, with every tool, and this run's wait is over
-			moved = append(moved, r)
-			ok = false
-		}
+		ok = ok && r.dir == t.ConfigDir && r.offers(t.Req.Tools) && r.web == webSearchTool(t.Req.Tools)
 		if ok {
 			r.state = stBusy
 			r.stopTimer()
@@ -442,25 +435,20 @@ func (b *Bridge) findWaiting(t Turn) (*run, map[string]toolResult, []translate.B
 // nextTurn is the conversation's last reply and the messages after it,
 // when they are a next turn (no tool results); said is "" when not.
 func nextTurn(t Turn) (said string, after []translate.Message) {
-	msgs := t.Req.Messages
-	last := -1
-	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i].Role == "assistant" {
-			last = i
-			break
-		}
-	}
-	if last < 0 || last == len(msgs)-1 {
+	if lastResults(t) {
 		return "", nil
 	}
-	for _, m := range msgs[last+1:] {
+	reply, tail := afterAssistant(t.Req.Messages)
+	for _, m := range tail {
+		var content []translate.Block
 		for _, blk := range m.Content {
-			if blk.Type == "tool_result" {
-				return "", nil
-			}
+			content = appendTailBlock(content, m.Role, blk)
+		}
+		if len(content) > 0 {
+			after = append(after, translate.Message{Role: "user", Content: content})
 		}
 	}
-	return replyText(msgs[last].Content), msgs[last+1:]
+	return replyText(reply), after
 }
 
 // newImages says the turn's new messages have an image an interactive run

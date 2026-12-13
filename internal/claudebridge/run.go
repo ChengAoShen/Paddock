@@ -410,7 +410,11 @@ func (r *run) resume(results map[string]toolResult, extra []translate.Block) {
 			for _, blk := range extra {
 				switch blk.Type {
 				case "text":
-					res.content = append(res.content, map[string]any{"type": "text", "text": "[user message]\n" + blk.Text})
+					text := blk.Text
+					if !strings.HasPrefix(text, "<system-reminder>\n") {
+						text = "[user message]\n" + text
+					}
+					res.content = append(res.content, map[string]any{"type": "text", "text": text})
 				case "image":
 					if im := mcpImage(blk.Source); im != nil {
 						res.content = append(res.content, im)
