@@ -135,3 +135,14 @@ func TestCheckSessionDirLeavesOtherNodes(t *testing.T) {
 		t.Errorf("a folder was made: %v", err)
 	}
 }
+
+// A program that is there but will not run (permission denied) is not
+// "not installed", even when its name is not on PATH.
+func TestStartFailureRefusedIsNotMissing(t *testing.T) {
+	cmd := "paddock-test-no-such-program"
+	denied := fmt.Errorf("start %s: %w", cmd, &os.PathError{Op: "fork/exec", Path: "/x/" + cmd, Err: os.ErrPermission})
+	got := startFailure("X", cmd, "", denied, 0, "").Error()
+	if !strings.Contains(got, "refused to start") || strings.Contains(got, "not installed") {
+		t.Fatalf("permission denied worded as %q", got)
+	}
+}
