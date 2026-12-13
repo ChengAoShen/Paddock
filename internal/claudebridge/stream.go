@@ -157,7 +157,8 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, f
 	client := false                   // this message calls one of the agent's tools
 	inside := false                   // a message ended on own calls: the reply goes on
 	searched, searches := false, 0    // own calls made, results told
-	var start map[string]any          // this message's usage, as its message_start told it
+	var contextTokens int
+	var start map[string]any // this message's usage, as its message_start told it
 	priorOutput := float64(0)
 	var previousSearch map[string]any
 
@@ -412,6 +413,8 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, f
 				ev.raw = mustJSON(m)
 			}
 			body.setUsage(final)
+			usage := tokenUsage(final)
+			contextTokens = usage.InputTokens + usage.CacheReadInputTokens + usage.CacheCreationInputTokens + usage.OutputTokens
 		case "message_stop":
 			if inside {
 				continue
@@ -433,6 +436,7 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, f
 		}
 		if stop == translate.StopToolUse {
 			r.mu.Lock()
+			r.contextTokens = contextTokens
 			r.lastIDs = map[string]bool{}
 			for _, u := range r.uses {
 				r.lastIDs[u.id] = true

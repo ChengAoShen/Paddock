@@ -187,7 +187,7 @@ func toolArgs(web bool) []string {
 // resume, Claude Code's interactive mode resumes that suspended session
 // (r.resumed); when it can't, the run starts fresh, and the session is
 // dropped.
-func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []map[string]any) (*run, error) {
+func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []map[string]any, reason string) (*run, error) {
 	bin, err := b.binary()
 	if err != nil {
 		return nil, err
@@ -364,7 +364,11 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 	if r.tui {
 		mode = ModeInteractive
 	}
-	b.opt.Log.Info("claude bridge: run started", "model", t.Model, "account", accountName(t.ConfigDir), "tools", len(r.tools), "mode", mode)
+	if r.resumed {
+		reason = "resumed suspended session"
+	}
+	b.opt.Log.Info("claude bridge: run started", "session", callerOf(ctx).Session, "reason", reason,
+		"model", t.Model, "account", accountName(t.ConfigDir), "tools", len(r.tools), "mode", mode)
 	return r, nil
 }
 

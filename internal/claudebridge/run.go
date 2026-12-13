@@ -83,21 +83,22 @@ type run struct {
 	dead    chan struct{}
 	stderr  *tail
 
-	mu       sync.Mutex
-	state    int
-	uses     []*toolUse      // the current message's tool calls
-	ownIDs   map[string]bool // Claude Code's own calls (WebSearch) whose results are to come
-	lastIDs  map[string]bool
-	calls    []*mcpCall
-	results  map[string]toolResult
-	reply    string // the last reply's text, for the next turn to find
-	timer    *time.Timer
-	onLimits func([]Limit)
-	onNotice func(string)
-	started  time.Time
-	parked   time.Time // when it last came to wait (stWaiting, stIdle)
-	session  string    // the Paddock session it serves (Caller), for Drop
-	retry    string    // why its turn runs again as -p, when stream gave no reply
+	mu            sync.Mutex
+	state         int
+	uses          []*toolUse      // the current message's tool calls
+	ownIDs        map[string]bool // Claude Code's own calls (WebSearch) whose results are to come
+	lastIDs       map[string]bool
+	calls         []*mcpCall
+	results       map[string]toolResult
+	reply         string // the last reply's text, for the next turn to find
+	timer         *time.Timer
+	onLimits      func([]Limit)
+	onNotice      func(string)
+	started       time.Time
+	contextTokens int       // latest model request and reply
+	parked        time.Time // when it last came to wait (stWaiting, stIdle)
+	session       string    // the Paddock session it serves (Caller), for Drop
+	retry         string    // why its turn runs again as -p, when stream gave no reply
 }
 
 // send writes one user message to the run.
@@ -410,7 +411,11 @@ func (r *run) resume(results map[string]toolResult, extra []translate.Block) {
 			for _, blk := range extra {
 				switch blk.Type {
 				case "text":
-					res.content = append(res.content, map[string]any{"type": "text", "text": "[user message]\n" + blk.Text})
+					text := blk.Text
+					if !strings.HasPrefix(text, "<system-reminder>\n") {
+						text = "[user message]\n" + text
+					}
+					res.content = append(res.content, map[string]any{"type": "text", "text": text})
 				case "image":
 					if im := mcpImage(blk.Source); im != nil {
 						res.content = append(res.content, im)

@@ -315,22 +315,19 @@ func clientWorkDir(m translate.MsgRequest) string {
 			}
 		}
 	}
-	dir := ""
 	for _, t := range texts {
 		for _, mm := range workDirLine.FindAllStringSubmatch(t, -1) {
-			d := strings.TrimSpace(mm[1] + mm[2])
-			if filepath.IsAbs(d) {
-				dir = d
+			dir := strings.TrimSpace(mm[1] + mm[2])
+			if !filepath.IsAbs(dir) {
+				continue
 			}
+			if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+				continue
+			}
+			return filepath.Clean(dir)
 		}
 	}
-	if dir == "" {
-		return ""
-	}
-	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		return ""
-	}
-	return filepath.Clean(dir)
+	return ""
 }
 
 // offeredName is the name a run's MCP server offers the agent's tool

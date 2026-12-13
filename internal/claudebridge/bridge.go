@@ -74,7 +74,7 @@ type Options struct {
 	// claudeRoom); 0 means DefaultMaxRuns, from the machine's memory.
 	MaxRuns int
 	// IdleKeep is how long a run is kept after a reply that calls no tool,
-	// for the conversation's next turn; 0 means 10 minutes.
+	// for the conversation's next turn; 0 means 55 minutes.
 	IdleKeep time.Duration
 	// WaitKeep is how long a run waits for the agent's tool results; 0
 	// means 30 minutes.
@@ -112,11 +112,13 @@ type Bridge struct {
 	slots chan struct{}
 	freed chan struct{} // closed and replaced when a run ends or goes idle
 
-	mu      sync.Mutex
-	runs    map[*run]bool
-	byToken map[string]*run
-	line    []*int                // requests waiting for a place, first come first
-	tuiDown map[string]tuiFailure // account -> its interactive mode failing to start, or stalling
+	mu          sync.Mutex
+	runs        map[*run]bool
+	byToken     map[string]*run
+	recentStops [128]runStop
+	nextStop    int
+	line        []*int                // requests waiting for a place, first come first
+	tuiDown     map[string]tuiFailure // account -> its interactive mode failing to start, or stalling
 	// account -> its interactive mode not taking an image
 	imagesDown map[string]tuiFailure
 	modes      map[string]RunMode    // account -> how its latest run ran
@@ -133,7 +135,7 @@ func New(opt Options) *Bridge {
 		opt.MaxRuns = DefaultMaxRuns()
 	}
 	if opt.IdleKeep <= 0 {
-		opt.IdleKeep = 10 * time.Minute
+		opt.IdleKeep = 55 * time.Minute
 	}
 	if opt.WaitKeep <= 0 {
 		opt.WaitKeep = 30 * time.Minute
@@ -283,7 +285,8 @@ func (b *Bridge) Serve(ctx context.Context, t Turn) *Reply {
 			"version", version, "for", d)
 	}
 	prompt := firstPrompt(t.Req)
-	r, err := b.start(ctx, t, nil, prompt)
+	why := "interactive retry: " + r.retry
+	r, err := b.start(ctx, t, nil, prompt, why)
 	if err != nil {
 		return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{})
 	}
@@ -316,7 +319,7 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 	} else if s, msgs := b.findSuspended(t); s != nil {
 		// the new message only, in the session resumed
 		blocks := userBlocks(msgs)
-		r, err := b.start(ctx, t, s, blocks)
+		r, err := b.start(ctx, t, s, blocks, resendUnresumed)
 		switch {
 		case err != nil:
 			b.addSuspended(s) // for a turn that finds room
@@ -336,7 +339,12 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 	} else if lastResults(t) {
 		why = resendNoWaiting
 	}
-	r, err := b.start(ctx, t, nil, firstPrompt(t.Req))
+	if reason := b.retireWaiting(t); reason != "" {
+		why = reason
+	} else if why == resendNoRun || why == resendNoWaiting {
+		why = b.startReason(t, callerOf(ctx).Session, why)
+	}
+	r, err := b.start(ctx, t, nil, firstPrompt(t.Req), why)
 	if err != nil {
 		return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{}), nil
 	}
@@ -356,15 +364,23 @@ func (b *Bridge) told(ctx context.Context, t Turn, r *run, why string) (*Reply, 
 	return b.resent(t, rep, why), r
 }
 
-// lastResults says the request's last message answers tool calls.
-func lastResults(t Turn) bool {
-	n := len(t.Req.Messages)
-	if n == 0 || t.Req.Messages[n-1].Role != "user" {
-		return false
+// afterAssistant returns the latest assistant reply and the messages after it.
+func afterAssistant(msgs []translate.Message) ([]translate.Block, []translate.Message) {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "assistant" {
+			return msgs[i].Content, msgs[i+1:]
+		}
 	}
-	for _, blk := range t.Req.Messages[n-1].Content {
-		if blk.Type == "tool_result" {
-			return true
+	return nil, msgs
+}
+
+func lastResults(t Turn) bool {
+	_, tail := afterAssistant(t.Req.Messages)
+	for _, m := range tail {
+		for _, blk := range m.Content {
+			if isTailResult(m, blk) {
+				return true
+			}
 		}
 	}
 	return false
@@ -382,29 +398,21 @@ func retryWhy(why string) string {
 }
 
 func (b *Bridge) findWaiting(t Turn) (*run, map[string]toolResult, []translate.Block) {
-	n := len(t.Req.Messages)
-	if n == 0 || t.Req.Messages[n-1].Role != "user" {
-		return nil, nil, nil
-	}
+	_, tail := afterAssistant(t.Req.Messages)
 	results := map[string]toolResult{}
 	var extra []translate.Block
-	for _, blk := range t.Req.Messages[n-1].Content {
-		switch blk.Type {
-		case "tool_result":
-			results[blk.ToolUseID] = resultOf(blk)
-		case "text", "image":
-			extra = append(extra, blk)
+	for _, m := range tail {
+		for _, blk := range m.Content {
+			if isTailResult(m, blk) {
+				results[blk.ToolUseID] = resultOf(blk)
+				continue
+			}
+			extra = appendTailBlock(extra, m.Role, blk)
 		}
 	}
 	if len(results) == 0 {
 		return nil, nil, nil
 	}
-	var moved []*run
-	defer func() {
-		for _, r := range moved {
-			r.kill()
-		}
-	}()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for r := range b.runs {
@@ -418,15 +426,7 @@ func (b *Bridge) findWaiting(t Turn) (*run, map[string]toolResult, []translate.B
 				}
 			}
 		}
-		if ok && (r.dir != t.ConfigDir || !r.offers(t.Req.Tools) || r.web != webSearchTool(t.Req.Tools)) {
-			// the conversation moved to another account (this one used up
-			// or failing), or the agent has tools now that this run can't
-			// call (Claude Code sends a deferred tool once its ToolSearch
-			// has loaded it, in the request with that result): a new run
-			// is told it all, with every tool, and this run's wait is over
-			moved = append(moved, r)
-			ok = false
-		}
+		ok = ok && r.dir == t.ConfigDir && r.offers(t.Req.Tools) && r.web == webSearchTool(t.Req.Tools)
 		if ok {
 			r.state = stBusy
 			r.stopTimer()
@@ -442,25 +442,20 @@ func (b *Bridge) findWaiting(t Turn) (*run, map[string]toolResult, []translate.B
 // nextTurn is the conversation's last reply and the messages after it,
 // when they are a next turn (no tool results); said is "" when not.
 func nextTurn(t Turn) (said string, after []translate.Message) {
-	msgs := t.Req.Messages
-	last := -1
-	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i].Role == "assistant" {
-			last = i
-			break
-		}
-	}
-	if last < 0 || last == len(msgs)-1 {
+	if lastResults(t) {
 		return "", nil
 	}
-	for _, m := range msgs[last+1:] {
+	reply, tail := afterAssistant(t.Req.Messages)
+	for _, m := range tail {
+		var content []translate.Block
 		for _, blk := range m.Content {
-			if blk.Type == "tool_result" {
-				return "", nil
-			}
+			content = appendTailBlock(content, m.Role, blk)
+		}
+		if len(content) > 0 {
+			after = append(after, translate.Message{Role: "user", Content: content})
 		}
 	}
-	return replyText(msgs[last].Content), msgs[last+1:]
+	return replyText(reply), after
 }
 
 // newImages says the turn's new messages have an image an interactive run
