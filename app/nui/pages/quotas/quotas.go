@@ -43,6 +43,8 @@ type state struct {
 	asked bool
 	// reading: the Refresh button's read runs (it spins, and is off).
 	reading bool
+	// external is Import…'s scan of other tools' setups.
+	external externalImportState
 }
 
 // refreshNow is the Refresh button: the Hub reads every account's usage
@@ -236,12 +238,25 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		// The page's head; under it its one row of the filter, the figures
 		// and the actions.
-		nui.PageHeadBy(c, nui.T("Quotas"), func() { ui.Column(c).Children(whose) }, nil).
-			Shrink(0).MarginBottom(0).Tooltip(nui.T("All your subscriptions and keys in one pool. When one runs out, the next takes over."))
+		// The head (SPEC §6): the title, how many accounts and whose pool;
+		// Import… and Add subscription at its end.
+		sub := func() {
+			ui.Column(c).Gap(2).Children(func() {
+				ui.Text(c, nui.T("{0} subscription accounts", len(w.Accounts))).TextColor(k.Text2)
+				whose()
+			})
+		}
+		nui.PageHeadBy(c, nui.T("Quotas"), sub, func() {
+			st.external.button(c, p, w)
+			if full && nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnMd).Shrink(0).Clicked() {
+				p.Go(p.Route.Path() + "?add=1")
+			}
+		}).Shrink(0).MarginBottom(0).Tooltip(nui.T("All your subscriptions and keys in one pool. When one runs out, the next takes over."))
 		if full {
 			showAdded(p, w)
 		}
-		controlRow(c, p, w, st, full)
+		controlRow(c, p, w, st)
+		summaryCard(c, w)
 		var notes []string
 		for _, n := range w.Notices {
 			if strings.Contains(strings.ToLower(n), "gateway") {
@@ -274,6 +289,9 @@ func view(c *ui.Context, p *nui.Page) {
 			addDialog(c, p, signs)
 			quotaview.KeyEditDialog(c, p)
 		}
+		if nui.Can(w, "full") {
+			st.external.view(c, p)
+		}
 	})
 }
 
@@ -299,34 +317,26 @@ func phoneHead(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 	})
 }
 
-// controlRow is the one row of the filter, the pool's figures and the
-// actions: the type at the left, Refresh and Add at the right end. Too
-// narrow for all, the figures go first.
-func controlRow(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, full bool) {
-	row := ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(12)
-	wide := nui.Room(row, "quotas.controls", 0) >= statsMinRoom
-	row.Children(func() {
-		var opts []nui.Option
-		for _, f := range filters {
-			if f[0] == "all" || hasCategory(w, f[0]) {
-				opts = append(opts, nui.Option{Value: f[0], Label: nui.T(f[1])})
-			}
-		}
-		nui.Dropdown(c, &st.filter, opts, nui.DropdownOpts{Label: nui.T("Type")})
-		if wide {
-			poolStats(c, w, true)
-		}
+// controlRow is the line under the head: the pool's figures at the left
+// (SPEC §6: accounts · available · resting · tokens today · at API
+// prices), the type filter and Refresh at the right end; they wrap when
+// narrow.
+func controlRow(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
+	ui.Row(c).Shrink(0).Wrap().AlignItems(ui.Center).Gap(12).Children(func() {
+		poolStats(c, w, true)
 		ui.Spacer(c)
-		refreshBtn(c, p, st)
-		if full && nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnMd).Shrink(0).Clicked() {
-			p.Go(p.Route.Path() + "?add=1")
-		}
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
+			var opts []nui.Option
+			for _, f := range filters {
+				if f[0] == "all" || hasCategory(w, f[0]) {
+					opts = append(opts, nui.Option{Value: f[0], Label: nui.T(f[1])})
+				}
+			}
+			nui.Dropdown(c, &st.filter, opts, nui.DropdownOpts{Label: nui.T("Type")})
+			refreshBtn(c, p, st)
+		})
 	})
 }
-
-// statsMinRoom is the least row the figures share with the filter and
-// the buttons.
-const statsMinRoom = 860
 
 // poolStats is the pool's figures in a line: how many accounts, how many
 // available and resting, today's tokens and, pay, what they come to at
@@ -340,7 +350,7 @@ func poolStats(c *ui.Context, w *client.Workspace, pay bool) {
 		}
 		toks += a.TokensIn + a.TokensOut
 	}
-	ui.Row(c).Gap(14).Wrap().MinWidth(0).Children(func() {
+	ui.Row(c).Gap(18).Wrap().MinWidth(0).Children(func() {
 		stat(c, fmt.Sprint(len(w.Accounts)), nui.T("Accounts"), ui.Color{})
 		stat(c, fmt.Sprint(len(w.Accounts)-rest), nui.T("Available"), ui.Color{})
 		var col ui.Color
@@ -419,14 +429,8 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 			if a.Plan != "" {
 				kit.Chip(c, a.Plan)
 			}
-			switch {
-			case rest:
-				kit.Pill(c, nui.T("Resting"), kit.Wait)
-			case a.Error != "":
-				kit.Pill(c, nui.T("Error"), kit.Err)
-			default:
-				kit.Pill(c, nui.T("Available"), kit.Run)
-			}
+			pill, ps := cardState(a)
+			kit.Pill(c, pill, ps)
 		})
 		windowsRow(c, a)
 		var foot []string
@@ -444,7 +448,12 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 			ui.Text(c, quotaview.RestReason(a.RestWhy)).FontSize(nui.FSXs).TextColor(k.OrangeFG).SingleLine()
 		}
 		if len(foot) > 0 {
-			ui.Text(c, strings.Join(foot, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+			// The foot (.card's last row): over a hairline, what it served.
+			ui.Box(c).Height(0.5).Background(k.Hairline).Shrink(0)
+			kit.Row(c).Children(func() {
+				ui.Spacer(c)
+				ui.Text(c, strings.Join(foot, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+			})
 		}
 	})
 	open := st.detail == a.ID
@@ -486,7 +495,7 @@ func windowsRow(c *ui.Context, a client.Account) {
 			if left == 0 && quotaview.Resting(a) {
 				reset = nui.RecoverText(a.RestUntil) // when the account serves again, not the window's reset
 			}
-			kit.QuotaLine(c.Key(i), nui.QuotaWindowName(q), left, reset).Grow(1).Basis(0)
+			kit.QuotaLine(c.Key(i), cardWindowName(q), left, reset).Grow(1).Basis(0)
 		}
 	})
 }

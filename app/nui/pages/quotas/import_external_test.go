@@ -1,4 +1,4 @@
-package routing
+package quotas
 
 import (
 	"context"
@@ -27,7 +27,7 @@ func (r *recordingExternalImporter) ApplyExternalConfigs(ctx context.Context, id
 
 func TestExternalImportDialog(t *testing.T) {
 	src := &recordingExternalImporter{Mock: client.NewMock(false)}
-	tt := routingApp(t, src)
+	_, tt := joinedApp(t, src, "/quotas")
 	click := func(label string) {
 		t.Helper()
 		if err := tt.Click(label); err != nil {
@@ -65,6 +65,8 @@ func TestExternalImportDialog(t *testing.T) {
 }
 
 func TestExternalImportRequiresFullPermission(t *testing.T) {
-	tt := routingApp(t, &joined{Mock: client.NewMock(false), perm: "approve"})
-	absent(t, tt, "Import from tools…")
+	_, tt := joinedApp(t, &joinedSample{Mock: client.NewMock(false), perm: "approve"}, "/quotas")
+	if tt.HasText("Import from tools…") {
+		t.Error("import shown without full permission")
+	}
 }

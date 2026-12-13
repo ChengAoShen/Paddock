@@ -41,7 +41,6 @@ func ys(t *testing.T, tt *ui.Tester, texts ...string) []float32 {
 
 // The routing page's sections in order: where requests go, the groups,
 // the recent requests (SPEC §7); the subscriptions are the Quotas page's.
-// (PLAN-整修 3.6).
 func TestSectionOrder(t *testing.T) {
 	tt := pageAt(t, "/routing", 6000)
 	y := ys(t, tt, "Where requests go", "Groups", "Recent requests")
