@@ -300,11 +300,12 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 	}
 }
 
-// subEnded: a sub-agent that is over goes to EndedSubs (agents.Ended: done,
-// error, stopped). One waiting for the person, or idle, stays among the
-// team's agents (矛盾 9, decided 2026-12-12).
+// subEnded: a sub-agent that is not running goes to EndedSubs, as before;
+// one waiting for the person stays among the team's agents (矛盾 9,
+// decided 2026-12-12).
 func subEnded(status string) bool {
-	return agents.Ended(agents.StateOf(agents.Signals{Sub: true, SubStatus: status}))
+	st := agents.StateOf(agents.Signals{Sub: true, SubStatus: status})
+	return st != agents.Running && st != agents.NeedsYou
 }
 
 func mapSubStatus(s string) Status {

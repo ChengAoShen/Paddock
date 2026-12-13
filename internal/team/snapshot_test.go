@@ -309,29 +309,73 @@ func TestSnapshotLocalOnly(t *testing.T) {
 	}
 }
 
-// BenchmarkSnapshot builds the snapshot over 1 and 20 teams of three
-// members and two sub-agents each. The store is read with a fixed number
-// of queries (Hub.Snapshot), so 20 teams cost about rows, not round trips.
+// countStore counts the store reads of a snapshot build.
+type countStore struct {
+	*store.Store
+	n int
+}
+
+func (c *countStore) Hidden() ([]string, error)          { c.n++; return c.Store.Hidden() }
+func (c *countStore) Projects() ([]store.Project, error) { c.n++; return c.Store.Projects() }
+func (c *countStore) Tasks(p string) ([]store.Task, error) {
+	c.n++
+	return c.Store.Tasks(p)
+}
+func (c *countStore) KVPrefix(p string) ([][2]string, error) { c.n++; return c.Store.KVPrefix(p) }
+func (c *countStore) SessionProjects() (map[string]string, error) {
+	c.n++
+	return c.Store.SessionProjects()
+}
+func (c *countStore) Sessions() ([]store.Session, error) { c.n++; return c.Store.Sessions() }
+func (c *countStore) Teams() ([]store.Team, error)       { c.n++; return c.Store.Teams() }
+
+// benchTeams adds n teams of a lead, two workers and two sub-agents.
+func benchTeams(tb testing.TB, e *env, from, n int) {
+	tb.Helper()
+	p, _ := e.h.db.ProjectFor("/repo/bench")
+	for i := from; i < from+n; i++ {
+		task, _ := e.h.db.CreateTask(store.Task{Project: p.ID, Title: fmt.Sprint("task ", i)})
+		lead := fmt.Sprintf("t%d-lead", i)
+		team, _ := e.h.db.CreateTeam(store.Team{Task: task.ID, Lead: lead})
+		rows := []store.Session{{ID: lead, Team: team.ID, Role: "lead", Status: "idle"}}
+		for j := range 2 {
+			rows = append(rows, store.Session{ID: fmt.Sprintf("t%d-w%d", i, j), Team: team.ID, Parent: lead, Role: "worker", Status: "running"},
+				store.Session{ID: fmt.Sprintf("%s:sub%d", lead, j), Team: team.ID, Parent: lead, Kind: store.KindSubagent, Status: "completed"})
+		}
+		for _, x := range rows {
+			if err := e.h.db.PutSession(x); err != nil {
+				tb.Fatal(err)
+			}
+		}
+	}
+}
+
+// A snapshot reads the store with the same number of queries for 1 team
+// and for 20: it never asks per team or per session.
+func TestSnapshotQueries(t *testing.T) {
+	e := newEnv(t)
+	count := func(teams int) int {
+		c := &countStore{Store: e.h.db}
+		if s := e.h.buildSnapshot(c); len(s.Tasks) != teams {
+			t.Fatalf("%d tasks, want %d", len(s.Tasks), teams)
+		}
+		return c.n
+	}
+	benchTeams(t, e, 0, 1)
+	one := count(1)
+	benchTeams(t, e, 1, 19)
+	if twenty := count(20); twenty != one || one != 7 {
+		t.Errorf("store queries: %d for 1 team, %d for 20 (want 7 both)", one, twenty)
+	}
+}
+
+// BenchmarkSnapshot builds the snapshot over 1 and 20 teams (the record
+// of TestSnapshotQueries' fixed query count).
 func BenchmarkSnapshot(b *testing.B) {
 	for _, n := range []int{1, 20} {
 		b.Run(fmt.Sprintf("teams=%d", n), func(b *testing.B) {
 			e := newEnv(b)
-			p, _ := e.h.db.ProjectFor("/repo/bench")
-			for i := range n {
-				task, _ := e.h.db.CreateTask(store.Task{Project: p.ID, Title: fmt.Sprint("task ", i)})
-				lead := fmt.Sprintf("t%d-lead", i)
-				team, _ := e.h.db.CreateTeam(store.Team{Task: task.ID, Lead: lead})
-				rows := []store.Session{{ID: lead, Team: team.ID, Role: "lead", Status: "idle"}}
-				for j := range 2 {
-					rows = append(rows, store.Session{ID: fmt.Sprintf("t%d-w%d", i, j), Team: team.ID, Parent: lead, Role: "worker", Status: "running"},
-						store.Session{ID: fmt.Sprintf("%s:sub%d", lead, j), Team: team.ID, Parent: lead, Kind: store.KindSubagent, Status: "completed"})
-				}
-				for _, x := range rows {
-					if err := e.h.db.PutSession(x); err != nil {
-						b.Fatal(err)
-					}
-				}
-			}
+			benchTeams(b, e, 0, n)
 			b.ResetTimer()
 			for b.Loop() {
 				if s := e.h.Snapshot(); len(s.Tasks) != n {

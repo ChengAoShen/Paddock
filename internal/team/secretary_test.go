@@ -3,6 +3,7 @@ package team
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -502,5 +503,47 @@ func TestReportCopyNotForPerson(t *testing.T) {
 	e.get(t, "/v1/inbox?unread=1", &unread)
 	if len(unread) != 2 {
 		t.Fatalf("GET /v1/inbox?unread=1: %d messages, want 2: %+v", len(unread), unread)
+	}
+}
+
+// docs/SPEC-界面.md §8: the Secretary Bot is off by default and is turned
+// on only while the quota pool has a subscription account; once on, it
+// stays on when every account is removed.
+func TestSecretaryNeedsSubscription(t *testing.T) {
+	e := newEnv(t)
+	t.Cleanup(func() { noSubscription.Store(false) })
+	noSubscription.Store(true)
+	var st SecretaryState
+	e.get(t, "/v1/secretary", &st)
+	if st.Enabled || st.Subscription {
+		t.Fatalf("no subscription: enabled %v subscription %v, want both false", st.Enabled, st.Subscription)
+	}
+	if code := e.putJSON(t, "/v1/secretary/settings", SecretarySettings{Enabled: true, Agent: "fake"}, nil); code != http.StatusConflict {
+		t.Fatalf("turning on without a subscription: %d, want 409", code)
+	}
+	if _, err := e.h.SetSecretary(context.Background(), SecretarySettings{Enabled: true, Agent: "fake"}); !errors.Is(err, ErrNoSubscription) {
+		t.Fatalf("SetSecretary without a subscription: %v", err)
+	}
+	if e.get(t, "/v1/secretary", &st); st.Enabled || st.Session != "" {
+		t.Fatalf("refused but %+v", st)
+	}
+	// turning it off, or changing settings while off, is never refused
+	if code := e.putJSON(t, "/v1/secretary/settings", SecretarySettings{Agent: "fake", Brief: true}, nil); code != 200 {
+		t.Fatalf("settings while off: %d", code)
+	}
+
+	noSubscription.Store(false)
+	if e.get(t, "/v1/secretary", &st); !st.Subscription {
+		t.Fatal("subscription not reported")
+	}
+	on := e.enableSecretary(t, SecretarySettings{})
+
+	// every account removed: it stays on, and its settings still change
+	noSubscription.Store(true)
+	if code := e.putJSON(t, "/v1/secretary/settings", SecretarySettings{Enabled: true, Agent: "fake", Brief: true}, &st); code != 200 {
+		t.Fatalf("settings while on without a subscription: %d", code)
+	}
+	if e.get(t, "/v1/secretary", &st); !st.Enabled || st.Subscription || st.Session != on.Session {
+		t.Fatalf("after the accounts went: %+v", st)
 	}
 }

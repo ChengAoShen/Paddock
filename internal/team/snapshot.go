@@ -78,23 +78,12 @@ func signals(x store.Session, meta *agentd.Meta, approvals int) agents.Signals {
 		in.Sub, in.SubStatus = true, x.Status
 	}
 	if meta != nil {
-		in.Turns, in.Background = meta.Turns, background(in.Process, meta)
+		in.Turns, in.Background = meta.Turns, meta.Background
 		if meta.Outage != nil {
 			in.Outage, in.OutageRunning = true, meta.Outage.Running
 		}
 	}
 	return in
-}
-
-// background is how many background tasks of a session count: agentd's
-// count only while its program runs (agents.ProcessAlive). A session that
-// exited with a stale running task does not keep its task working
-// (矛盾 3, decided 2026-12-12).
-func background(proc string, meta *agentd.Meta) int {
-	if meta == nil || !agents.ProcessAlive(proc) {
-		return 0
-	}
-	return meta.Background
 }
 
 // roleOf places a store row among agents' roles (矛盾清单, 角色对照).
@@ -143,10 +132,11 @@ func (src sources) agentOf(x store.Session, task, project string) agents.Agent {
 	role, life := roleOf(x)
 	a := agents.Agent{ID: x.ID, Task: task, Project: project, Parent: x.Parent, Role: role, Life: life,
 		Name: firstNonEmpty(x.Name, x.Title, x.ID), Program: x.Agent, Model: x.Model, Device: device(x),
-		Dir: x.Dir, Worktree: x.Worktree, Branch: x.Branch, Waiting: src.approvals[x.ID], Since: x.Updated}
+		Dir: x.Dir, Worktree: x.Worktree, Branch: x.Branch, Since: x.Updated}
 	in := signals(x, meta, src.approvals[x.ID])
 	a.State = agents.StateOf(in)
-	a.Background = in.Background
+	a.Waiting = agents.ItemsOf(in)         // 矛盾 8: what outranks the lead's done
+	a.Background = agents.BackgroundOf(in) // 矛盾 3: only while the program runs
 	if meta != nil {
 		if a.Model == "" {
 			a.Model = meta.Model
@@ -181,38 +171,52 @@ func (h *Hub) step(t *agents.Task, runs map[string][2]int, team string) {
 // store with a fixed number of queries whatever the number of teams
 // (projects, teams, tasks, sessions, their projects, hidden ids, accepted
 // marks): BenchmarkSnapshot.
-func (h *Hub) Snapshot() Snapshot {
+func (h *Hub) Snapshot() Snapshot { return h.buildSnapshot(h.db) }
+
+// snapStore is all a snapshot reads from the store: each method is one
+// query, and the build calls each once (TestSnapshotQueries).
+type snapStore interface {
+	Hidden() ([]string, error)
+	Projects() ([]store.Project, error)
+	Tasks(project string) ([]store.Task, error)
+	KVPrefix(prefix string) ([][2]string, error)
+	SessionProjects() (map[string]string, error)
+	Sessions() ([]store.Session, error)
+	Teams() ([]store.Team, error)
+}
+
+func (h *Hub) buildSnapshot(db snapStore) Snapshot {
 	snap := Snapshot{Version: SnapshotVersion, Built: time.Now().UTC(),
 		Projects: []agents.Project{}, Tasks: []agents.Task{}, Agents: []agents.Agent{}}
 	src := h.sources()
 	runs := h.workflowProgress()
 	hidden := map[string]bool{}
-	if ids, err := h.db.Hidden(); err == nil {
+	if ids, err := db.Hidden(); err == nil {
 		for _, id := range ids {
 			hidden[id] = true
 		}
 	}
-	if ps, err := h.db.Projects(); err == nil {
+	if ps, err := db.Projects(); err == nil {
 		for _, p := range ps {
 			snap.Projects = append(snap.Projects, agents.Project{ID: p.ID, Name: p.Name, Repo: p.Repo})
 		}
 	}
 	tasks := map[string]store.Task{}
-	if ts, err := h.db.Tasks(""); err == nil {
+	if ts, err := db.Tasks(""); err == nil {
 		for _, t := range ts {
 			tasks[t.ID] = t
 		}
 	}
 	accepted := map[string]bool{}
-	if kv, err := h.db.KVPrefix(acceptKey); err == nil {
+	if kv, err := db.KVPrefix(acceptKey); err == nil {
 		for _, p := range kv {
 			if at, err := time.Parse(time.RFC3339, p[1]); err == nil && !at.IsZero() {
 				accepted[strings.TrimPrefix(p[0], acceptKey)] = true
 			}
 		}
 	}
-	projectOf, _ := h.db.SessionProjects()
-	rows, _ := h.db.Sessions() // archived and deleted rows are not in it
+	projectOf, _ := db.SessionProjects()
+	rows, _ := db.Sessions() // archived and deleted rows are not in it
 	byTeam := map[string][]store.Session{}
 	for _, x := range rows {
 		if x.Team != "" {
@@ -220,7 +224,7 @@ func (h *Hub) Snapshot() Snapshot {
 		}
 	}
 	seen := map[string]bool{}
-	teams, _ := h.db.Teams()
+	teams, _ := db.Teams()
 	for _, t := range teams {
 		if t.Status == statusMerged {
 			continue

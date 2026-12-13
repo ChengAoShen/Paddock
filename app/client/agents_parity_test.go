@@ -89,12 +89,12 @@ func TestParityStateOf(t *testing.T) {
 	}
 }
 
-// 矛盾 9, decided 2026-12-12: EndedSubs holds the sub-agents that are over
-// (agents.Ended); a waiting one stays among the team's agents.
+// 矛盾 9, decided 2026-12-12: a waiting sub-agent stays out of EndedSubs;
+// every other one not running goes there, as before (idle included).
 func TestSubEnded(t *testing.T) {
 	for raw, want := range map[string]bool{
 		"completed": true, "done": true, "finished": true, "failed": true, "error": true, "stopped": true, "exited": true,
-		"waiting": false, "running": false, "in_progress": false, "pending": false, "": false, "idle": false,
+		"idle": true, "waiting": false, "running": false, "in_progress": false, "pending": false, "": false,
 	} {
 		if got := subEnded(raw); got != want {
 			t.Errorf("subEnded(%q) = %v, want %v", raw, got, want)

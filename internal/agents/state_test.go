@@ -228,32 +228,82 @@ func TestPhaseOf(t *testing.T) {
 	}
 }
 
-// Owner's count rules, decided 2026-12-12 (矛盾 2, 3, 11, 15): members
-// only; starting is busy; background tasks count as running; needs-you
-// counts items, not agents.
+// Owner's count rules, decided 2026-12-12 (矛盾 2, 3, 11, 15): states of
+// members only; starting is busy; background tasks count as running;
+// needs-you items summed over every agent but history.
 func TestCount(t *testing.T) {
 	as := []Agent{
 		{Role: RoleLead, State: Running},
 		{Role: RoleWorker, State: Starting},
-		{Role: RoleWorker, State: Running, Waiting: 2}, // two items: counted as 2 needs-you, not as running
-		{Role: RoleWorker, State: NeedsYou},            // a blocked report: one item
+		{Role: RoleWorker, State: Running, Waiting: 2}, // two items: one agent needing you
+		{Role: RoleWorker, State: NeedsYou},            // a blocked report: needs you, no item
 		{Role: RoleReviewer, State: Idle},
 		{Role: RoleWorker, State: Idle, Background: 1}, // background task: running
-		{Role: RoleHelper, State: Running, Waiting: 3},
+		{Role: RoleHelper, State: Running, Waiting: 3}, // its items count; its state does not
 		{Role: RoleResident, State: Idle},
 		{Role: RoleSide, State: Error},
-		{Role: RoleHistory, State: Running},
+		{Role: RoleHistory, State: Running, Waiting: 5},
 		{Role: RoleWorker, State: Stopped},
 		{Role: RoleWorker, State: Error},
 		{Role: RoleWorker, State: Done},
 	}
 	got := Count(as)
-	want := Counts{Starting: 1, Running: 2, NeedsYou: 3, Idle: 1, Stopped: 1, Error: 1, Done: 1}
+	want := Counts{Starting: 1, Running: 2, NeedsYou: 2, Idle: 1, Stopped: 1, Error: 1, Done: 1, Waiting: 5}
 	if got != want {
 		t.Errorf("Count = %+v, want %+v", got, want)
 	}
 	if got.Busy() != 3 {
 		t.Errorf("Busy = %d, want 3 (starting counts)", got.Busy())
+	}
+}
+
+// 矛盾 3, decided 2026-12-12: background tasks count only while the
+// program runs.
+func TestBackgroundOf(t *testing.T) {
+	for raw, want := range map[string]int{ProcIdle: 2, ProcRunning: 2, ProcWaiting: 2, ProcTerminal: 2,
+		ProcExited: 0, ProcStopped: 0, ProcError: 0, ProcHandedOff: 0, "": 0} {
+		if got := BackgroundOf(Signals{Process: raw, Background: 2}); got != want {
+			t.Errorf("BackgroundOf(%q, 2) = %d, want %d", raw, got, want)
+		}
+	}
+	// an exited lead with a stale task: its task is not working
+	in := Signals{Process: ProcExited, Background: 1}
+	a := Agent{Role: RoleLead, State: StateOf(in), Background: BackgroundOf(in)}
+	if got := TaskState([]Agent{a}, false, false); got == Running {
+		t.Errorf("exited lead with a stale background task: task %s", got)
+	}
+}
+
+// 矛盾 8: items are approvals and questions (agentd lists both as
+// approvals), or a program waiting with none listed; a blocked report, an
+// error or an outage is not one.
+func TestItemsOf(t *testing.T) {
+	cases := []struct {
+		name string
+		in   Signals
+		want int
+	}{
+		{"approval", Signals{Process: ProcRunning, Approvals: 1}, 1},
+		{"question while waiting", Signals{Process: ProcWaiting, Approvals: 1}, 1},
+		{"waiting, none listed", Signals{Process: ProcWaiting}, 1},
+		{"blocked report", Signals{Process: ProcIdle, Report: ReportBlocked}, 0},
+		{"error", Signals{Process: ProcError}, 0},
+		{"outage", Signals{Process: ProcExited, Outage: true}, 0},
+		{"handed off", Signals{Process: ProcWaiting, HandedOff: true}, 0},
+	}
+	for _, c := range cases {
+		if got := ItemsOf(c.in); got != c.want {
+			t.Errorf("%s: ItemsOf = %d, want %d", c.name, got, c.want)
+		}
+		// done + this member: only an item outranks the lead's done
+		m := Agent{Role: RoleWorker, State: StateOf(c.in), Waiting: ItemsOf(c.in)}
+		want := Done
+		if c.want > 0 {
+			want = NeedsYou
+		}
+		if got := TaskState([]Agent{{Role: RoleLead, State: Idle}, m}, false, true); got != want {
+			t.Errorf("%s: done task = %s, want %s", c.name, got, want)
+		}
 	}
 }
 

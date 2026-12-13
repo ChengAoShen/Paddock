@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -49,12 +50,23 @@ func TestMain(m *testing.M) {
 
 // fakeGateway answers like Paddock's gateway: a model list, Messages
 // completions (summaries, ask, vision) and Responses image generation.
+// noSubscription makes fakeGateway's pool have no subscription account
+// (/paddock/pool/summary lists only a pay-as-you-go key); by default it
+// has one, so the Secretary Bot may be turned on.
+var noSubscription atomic.Bool
+
 func fakeGateway(t testing.TB) *httptest.Server {
 	png := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\nfake-image"))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/models":
 			io.WriteString(w, `{"data":[{"id":"codex/gpt-6-sol","owned_by":"codex"},{"id":"codex/gpt-6-luna","owned_by":"codex"}]}`)
+		case "/paddock/pool/summary":
+			if noSubscription.Load() {
+				io.WriteString(w, `{"providers":[{"id":"openai","kind":"openai","billing_kind":"payg","healthy_accounts":1}]}`)
+			} else {
+				io.WriteString(w, `{"providers":[{"id":"codex","kind":"codex","billing_kind":"plan","healthy_accounts":1}]}`)
+			}
 		case "/v1/messages":
 			var req struct {
 				Model    string `json:"model"`

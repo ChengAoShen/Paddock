@@ -42,6 +42,11 @@ type Secretary struct {
 	Session   string `json:"session,omitempty"`
 	Status    string `json:"status,omitempty"`
 	AgentName string `json:"agent_name,omitempty"`
+	// Subscription: the quota pool has a subscription account. Without
+	// one the Hub refuses to turn it on, so the switch is greyed with
+	// "add a subscription" (docs/SPEC-界面.md §8). Older Hubs leave it
+	// false.
+	Subscription bool `json:"subscription,omitempty"`
 	// Notes is its NOTES.md (its memory), in its folder Dir.
 	Dir   string `json:"dir,omitempty"`
 	Notes string `json:"notes,omitempty"`
