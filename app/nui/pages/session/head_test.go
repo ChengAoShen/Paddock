@@ -194,6 +194,42 @@ func TestSplitHeadersSameHeight(t *testing.T) {
 	}
 }
 
+// Two columns wide enough for the meta line: one at 93% context (Compact
+// now beside its bar), and the same pair with one agent's task cleared.
+func TestSplitHeadersSameHeightTwo(t *testing.T) {
+	for _, noTask := range []bool{false, true} {
+		mk := idle
+		if noTask {
+			mk = func(m *client.Mock) client.Source {
+				return with{m, func(d *client.SessionDetail) {
+					d.Busy = false
+					if d.Agent.ID == "a-backend" {
+						d.Agent.TaskDesc = ""
+					}
+				}}
+			}
+		}
+		a, _ := newAppOn(t, mk, "/session/a-lead", false)
+		tt := ui.NewTester(a.View, 1440, 900)
+		tt.Frame()
+		tt.Frame()
+		nui.OpenBeside(a, "a-backend")
+		frames(tt, 20)
+		var ys []float32
+		for _, x := range tt.AccessAll() {
+			if x.Name == "Close this column" {
+				ys = append(ys, x.Bounds.Y+x.Bounds.H/2)
+			}
+		}
+		if len(ys) != 2 {
+			t.Fatalf("%d column headers", len(ys))
+		}
+		if d := ys[1] - ys[0]; d > .5 || d < -.5 {
+			t.Errorf("noTask=%v: headers not the same height: ✕ at %v", noTask, ys)
+		}
+	}
+}
+
 func hasHan(s string) bool {
 	for _, r := range s {
 		if r >= 0x4e00 && r <= 0x9fff {

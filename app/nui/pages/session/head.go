@@ -108,8 +108,11 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 			if task := taskText(d, w); task != "" && !p.Phone {
 				// What it was given to do, always under its name.
 				flat := strings.Join(strings.Fields(task), " ")
-				ui.Text(c, cutRunes(flat, 140)).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().Shrink(1).MinWidth(0).
+				tl := ui.Text(c, cutRunes(flat, 140)).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().Shrink(1).MinWidth(0).
 					Tooltip(nui.T("Its task") + "\n" + task)
+				if inCols {
+					tl.Height(colTaskH) // as tall as the placeholder below
+				}
 			} else if inCols {
 				ui.Box(c).Height(colTaskH) // no task: its line kept, as the other columns have one
 			}
@@ -267,7 +270,11 @@ func meta(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 		whole = textW(parts[0]) <= budget
 	}
 	tip := metaTip(d, machine, here, !p.Phone)
-	ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
+	mr := ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0)
+	if !p.Phone {
+		mr.Height(metaH) // with or without Compact now: split headers stay level
+	}
+	mr.Children(func() {
 		if !fit || whole {
 			info := ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(tip)
 			if width < 520 || fit {
@@ -903,6 +910,8 @@ func leadTeam(w *client.Workspace, a client.Agent) string {
 const (
 	colLineH = 14
 	colTaskH = 16
+	// metaH the meta line's on a computer: the Compact now button's height.
+	metaH = 18
 )
 
 // projectName is the name of the project the agent works in; "" when it
