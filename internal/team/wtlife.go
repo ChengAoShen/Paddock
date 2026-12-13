@@ -183,6 +183,8 @@ type wtItem struct {
 	x    store.Session
 	meta agentd.Meta
 	lead bool
+	// bases are what a Claude Code worktree's commits are compared with.
+	bases []string
 }
 
 // WorktreeRun is one auto-clean run in the history.
@@ -210,7 +212,7 @@ func (h *Hub) pinned(session, path string) bool {
 		}
 	}
 	if path != "" {
-		if v, err := h.db.GetKV(pinPathKey + path); err == nil && v == "1" {
+		if v, err := h.db.GetKV(pinPathKey + realDir(path)); err == nil && v == "1" {
 			return true
 		}
 	}
@@ -225,7 +227,7 @@ func (h *Hub) PinWorktree(session, path string, on bool) error {
 		if path == "" {
 			return badRequest(errors.New("name a session or a path"))
 		}
-		key = pinPathKey + path
+		key = pinPathKey + realDir(path)
 	} else if _, err := h.m.Session(session); err != nil {
 		return notFound(err)
 	}
@@ -490,7 +492,7 @@ func (h *Hub) scanWorktrees(ctx context.Context, now time.Time, rules *WorktreeR
 			if worktrees[realDir(wt.Path)] {
 				continue // a session's: checked above
 			}
-			it := &wtItem{}
+			it := &wtItem{bases: bases}
 			it.WorktreeCheck = WorktreeCheck{Name: firstNonEmpty(strings.TrimPrefix(wt.Branch, worktree.ClaudeBranch), wt.Path), Kind: "claude",
 				Repo: top, Path: wt.Path, Branch: wt.Branch, LastActive: worktree.HeadTime(wt.Path)}
 			if fi, err := os.Stat(wt.Path); err == nil && fi.ModTime().After(it.LastActive) {
@@ -615,15 +617,51 @@ func (h *Hub) removeChecked(it *wtItem) error {
 		if pids, err := worktree.ProcessesIn(it.Path); err != nil || len(pids) > 0 {
 			return errors.New("a process works in it")
 		}
+		in, err := worktree.Inspect(it.Path, it.bases, nil)
+		if err := stillClean(it.Path, in.Changes, in.Unmerged, err); err != nil {
+			return err
+		}
 		return worktree.Remove(it.Repo, it.Path, true)
 	}
 	if _, err := worktree.Owned(it.Repo, it.Path, h.m.WorktreeDir()); err != nil {
 		return err
 	}
-	if m, err := h.m.Session(it.Session); err != nil || !exited(m) {
+	m, err := h.m.Session(it.Session)
+	if err != nil || !exited(m) {
 		return errors.New("its agent is up again")
 	}
+	w := h.inspectWorktree(context.Background(), it.x, m)
+	var werr error
+	if w.Error != "" {
+		werr = errors.New(w.Error)
+	}
+	if err := stillClean(it.Path, w.Changes, w.Unmerged, werr); err != nil {
+		return err
+	}
 	return worktree.Remove(it.Repo, it.Path, true)
+}
+
+// stillClean checks, right before a rule removes the worktree at path
+// with --force and deletes its branch, that nothing in it changed since
+// the scan: no uncommitted file, no commit on no base, no git-ignored file
+// only it has.
+func stillClean(path string, changes, unmerged int, err error) error {
+	switch {
+	case err != nil:
+		return fmt.Errorf("its state is unknown now: %w", err)
+	case changes > 0:
+		return fmt.Errorf("it has %d uncommitted files now", changes)
+	case unmerged > 0:
+		return fmt.Errorf("it has %d commits on no base now", unmerged)
+	}
+	lost, err := worktree.LostIgnored(path)
+	if err != nil {
+		return fmt.Errorf("its state is unknown now: %w", err)
+	}
+	if len(lost) > 0 {
+		return fmt.Errorf("it has git-ignored files only it has now: %s", strings.Join(clipList(lost, 8), ", "))
+	}
+	return nil
 }
 
 // WorktreePreview is GET /v1/housekeeping/worktrees/preview: what the
@@ -667,7 +705,10 @@ type WorktreeState struct {
 	Changes  int      `json:"changes"`
 	Unmerged int      `json:"unmerged"`
 	Lost     []string `json:"lost,omitempty"`
-	Error    string   `json:"error,omitempty"`
+	// Others are the other conversations that work in it (a hand-off's
+	// history left out): removing it takes their folder too.
+	Others []string `json:"others,omitempty"`
+	Error  string   `json:"error,omitempty"`
 }
 
 // sessionWorktree is a session's worktree on this machine, or why there
@@ -720,7 +761,31 @@ func (h *Hub) worktreeState(ctx context.Context, x store.Session, meta agentd.Me
 		}
 	}
 	st.BranchExists = worktree.BranchExists(meta.Repo, st.Branch)
+	st.Others, _ = h.othersIn(x.ID, meta.Worktree)
 	return st
+}
+
+// othersIn lists the sessions other than id on this machine whose folder
+// is path or inside it, but for the hand-off history of a conversation
+// (it is only read); busy is set when one of them is not stopped.
+func (h *Hub) othersIn(id, path string) (others []string, busy bool) {
+	ms, err := h.m.Sessions()
+	if err != nil {
+		return nil, false
+	}
+	for _, m := range ms {
+		if m.ID == id || m.Node != "" || !inside(path, m.Worktree) && !inside(path, m.Dir) {
+			continue
+		}
+		if !exited(m) {
+			busy = true
+		}
+		if x, err := h.db.Session(m.ID); err == nil && (x.Status == "handed_off" || x.Role == RoleHistory) && exited(m) {
+			continue
+		}
+		others = append(others, m.ID)
+	}
+	return others, busy
 }
 
 // readyToRemove checks that a session's worktree folder may go now: one
@@ -736,6 +801,9 @@ func (h *Hub) readyToRemove(ctx context.Context, x store.Session, meta agentd.Me
 	}
 	if ts, err := h.m.Terminals(ctx, x.ID); err == nil && slices.ContainsFunc(ts, func(t agentd.TermInfo) bool { return t.Running }) {
 		return conflict(errors.New("a terminal of it is open: close it first"))
+	}
+	if _, busy := h.othersIn(x.ID, meta.Worktree); busy {
+		return conflict(errors.New("another conversation is at work in it: stop it first"))
 	}
 	if meta.Status == agentd.StatusIdle {
 		if err := h.m.StopIdleSession(ctx, x.ID); err != nil {
@@ -759,6 +827,9 @@ func (st WorktreeState) loses(withBranch bool) string {
 	}
 	if withBranch && st.Unmerged > 0 {
 		parts = append(parts, fmt.Sprintf("%d commits on no other branch", st.Unmerged))
+	}
+	if len(st.Others) > 0 {
+		parts = append(parts, fmt.Sprintf("the folder of %d other conversations", len(st.Others)))
 	}
 	return strings.Join(parts, "; ")
 }
@@ -809,6 +880,9 @@ func (h *Hub) DeleteWorktree(ctx context.Context, id string, confirm bool) (Work
 	if !st.Exists && !st.BranchExists {
 		return st, conflict(errors.New("its worktree and branch are already gone"))
 	}
+	if st.BranchExists && h.baseBranch(x, meta, st.Branch) {
+		return st, conflict(fmt.Errorf("%s is a branch other work is based on: it is not deleted", st.Branch))
+	}
 	if why := st.loses(true); why != "" && !confirm {
 		return st, conflict(fmt.Errorf("deleting it would lose %s: confirm to delete anyway", why))
 	}
@@ -830,6 +904,19 @@ func (h *Hub) DeleteWorktree(ctx context.Context, id string, confirm bool) (Work
 		h.teamEvent(x.Team, "worktree_removed", map[string]string{"session": id, "path": meta.Worktree, "branch": st.Branch, "why": "deleted"})
 	}
 	return h.worktreeState(ctx, x, meta), nil
+}
+
+// baseBranch says whether branch is one a conversation's worktree must
+// never take with it: the repository's default branch, the branch its main
+// checkout is on, or one of the session's bases.
+func (h *Hub) baseBranch(x store.Session, meta agentd.Meta, branch string) bool {
+	top := meta.Repo
+	if l, err := worktree.List(meta.Repo); err == nil && len(l) > 0 {
+		top = l[0].Path
+	}
+	bases, _ := h.bases(x, meta)
+	bases = append(bases, worktree.DefaultBranch(top), worktree.CurrentBranch(top), meta.RepoBranch)
+	return slices.Contains(bases, branch)
 }
 
 // ---- a project's setup ----

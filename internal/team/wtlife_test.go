@@ -432,3 +432,114 @@ func TestClaudeWorktrees(t *testing.T) {
 		t.Errorf("its branch is left: %q", b)
 	}
 }
+
+// A worktree a rule took at the scan is not removed when it changed
+// before the removal: the folder and its branch stay.
+func TestRemoveRechecks(t *testing.T) {
+	repo := gitRepo(t)
+	e := newEnv(t)
+	ctx := context.Background()
+	_, w := delegatedTeam(t, e, repo, false)
+	wm, _ := e.m.Session(w.ID)
+	if err := os.Remove(filepath.Join(wm.Worktree, "w.txt")); err != nil {
+		t.Fatal(err)
+	}
+	e.putJSON(t, "/v1/reclaim", map[string]any{"rules": map[string]bool{RuleUnchanged: true}}, nil)
+	at := time.Now().Add(25 * time.Hour)
+	items, _, _, _, _ := e.h.scanWorktrees(ctx, at, e.h.reclaimSettings().Rules)
+	var it *wtItem
+	for _, x := range items {
+		if x.Session == w.ID && x.Removable() {
+			it = x
+		}
+	}
+	if it == nil {
+		t.Fatal("the rule did not take it")
+	}
+	// Meanwhile a file is written in it.
+	if err := os.WriteFile(filepath.Join(wm.Worktree, "late.txt"), []byte("late\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.h.removeChecked(it); err == nil {
+		t.Fatal("removed a worktree that changed after the scan")
+	}
+	if _, err := os.Stat(filepath.Join(wm.Worktree, "late.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if b := gitIn(t, repo, "branch", "--list", wm.Branch); b == "" {
+		t.Error("its branch went")
+	}
+}
+
+// Archive and delete do not pull a worktree from under another
+// conversation: refused while it works there, asked about after.
+func TestArchiveOtherConversation(t *testing.T) {
+	repo := gitRepo(t)
+	e := newEnv(t)
+	ctx := context.Background()
+	_, w := delegatedTeam(t, e, repo, false)
+	wm, _ := e.m.Session(w.ID)
+	gitIn(t, wm.Worktree, "add", "w.txt")
+	gitIn(t, wm.Worktree, "commit", "-q", "-m", "work")
+	other, err := e.m.Create(ctx, agentd.CreateRequest{Agent: "fake", Dir: wm.Worktree})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "/v1/sessions/" + w.ID + "/worktree"
+	if code, body := e.postStatus(t, base+"/archive", map[string]bool{"confirm": true}); code != 409 || !strings.Contains(body, "another conversation") {
+		t.Fatalf("archive under a working conversation: %d %s", code, body)
+	}
+	if code, body := e.postStatus(t, base+"/delete", map[string]bool{"confirm": true}); code != 409 {
+		t.Fatalf("delete under a working conversation: %d %s", code, body)
+	}
+	if _, err := os.Stat(wm.Worktree); err != nil {
+		t.Fatal("the folder went")
+	}
+	if err := e.m.Stop(ctx, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "stopped", 10*time.Second, func() bool {
+		m, _ := e.m.Session(other.ID)
+		return exited(m)
+	})
+	if code, body := e.postStatus(t, base+"/archive", map[string]any{}); code != 409 || !strings.Contains(body, "other conversation") {
+		t.Fatalf("archive not asked about: %d %s", code, body)
+	}
+	if code, body := e.postStatus(t, base+"/archive", map[string]bool{"confirm": true}); code != 200 {
+		t.Fatalf("archive confirmed: %d %s", code, body)
+	}
+}
+
+// Delete never takes a branch other work is based on.
+func TestBaseBranchKept(t *testing.T) {
+	repo := gitRepo(t)
+	e := newEnv(t)
+	ts, w := delegatedTeam(t, e, repo, false)
+	lead, _ := e.m.Session(ts.Lead)
+	wm, _ := e.m.Session(w.ID)
+	x, _ := e.h.db.Session(w.ID)
+	for _, b := range []string{lead.Branch, wm.RepoBranch} {
+		if !e.h.baseBranch(x, wm, b) {
+			t.Errorf("%s is not a base", b)
+		}
+	}
+	if e.h.baseBranch(x, wm, wm.Branch) {
+		t.Errorf("its own branch %s counted as a base", wm.Branch)
+	}
+}
+
+// A pin by path holds whichever spelling of the path is used.
+func TestPinPathSymlink(t *testing.T) {
+	e := newEnv(t)
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip(err)
+	}
+	if err := e.h.PinWorktree("", link, true); err != nil {
+		t.Fatal(err)
+	}
+	if !e.h.pinned("", real) || !e.h.pinned("", link) {
+		t.Fatal("the pin does not hold for the real path")
+	}
+}
