@@ -12,6 +12,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 	"paddock/app/nui/pages/quotas"
 )
 
@@ -41,7 +42,6 @@ type state struct {
 	external externalImportState
 	// anchored is the opening already scrolled to the subscriptions.
 	anchored string
-	logOpen  bool
 }
 
 func tierRef(t *client.Tiers, k string) *string {
@@ -102,10 +102,10 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		// The sections, in one order whichever way the page was opened
 		// (PLAN-整修 3.6): ① where requests go, ② the subscriptions,
-		// ③ the groups, ④ the recent requests, folded. /quotas scrolls to
+		// ③ the groups, ④ the recent requests. /quotas scrolls to
 		// ②, ?account= to its card there.
 		if len(w.Accounts) == 0 {
-			nui.Card(c).Padding(14, 16).Margin(0, 0, 22, 0).Children(func() {
+			kit.Card(c).Margin(0, 0, 22, 0).Children(func() {
 				ui.Row(c).Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, nui.T("Add a subscription and requests are routed to it automatically.")).TextColor(k.Text).Grow(1).Basis(240)
 					if edit && nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
@@ -123,11 +123,6 @@ func view(c *ui.Context, p *nui.Page) {
 			more()
 		}
 		groupsSection(c, p, w, st, edit)
-		if st.ed != nil && c.Shortcut(0, ui.KeyEscape) {
-			st.ed = nil
-		} else if st.del != "" && c.Shortcut(0, ui.KeyEscape) {
-			st.del, st.delErr = "", nil
-		}
 		recentRequests(c, p, w, st)
 	})
 }
@@ -164,30 +159,15 @@ func anchor(head ui.Element, p *nui.Page, st *state) {
 	}
 }
 
-// recentRequests is the log, folded until opened (?log=1 opens it).
+// recentRequests is the log (SPEC §7): its head and the table, always
+// shown; nothing unfolds in place.
 func recentRequests(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
-	k := nui.Tok(c)
-	if p.Query("log") != "" {
-		st.logOpen = true
-	}
-	b := ui.ButtonBase(c).Margin(4, 0, 8, 0).Gap(6).AlignItems(ui.Center).AlignSelf(ui.Start).Label(nui.T("Recent requests"))
-	if b.Clicked() {
-		st.logOpen = !st.logOpen
-	}
-	b.Children(func() {
-		icon := "chevron.right"
-		if st.logOpen {
-			icon = "chevron.down"
-		}
-		nui.Icon(c, icon, 10).TextColor(k.Text3)
+	ui.Row(c).Margin(4, 0, 8, 0).Gap(6).AlignItems(ui.Center).Children(func() {
 		nui.SectLabel(c, nui.T("Recent requests"))
 		if n := min(len(w.RouteLog), logRows); n > 0 {
 			nui.Count(c, n)
 		}
 	})
-	if !st.logOpen {
-		return
-	}
 	if len(w.RouteLog) == 0 {
 		nui.Empty(c, nui.T("No routing log"), func() {
 			ui.Text(c, nui.T("Requests show here as agents work")).TextAlign(ui.Center)

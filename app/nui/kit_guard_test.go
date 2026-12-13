@@ -71,7 +71,6 @@ var cardAllowed = map[string]int{
 	"pages/onboarding/onboarding.go":          3, // U6
 	"pages/quotas/add.go":                     1, // U5
 	"pages/routing/flow.go":                   1, // U5
-	"pages/routing/groups.go":                 1, // U5
 	"pages/routing/widget.go":                 1, // U5
 	"pages/session/account.go":                1, // U6
 	"pages/session/advisor.go":                1, // U6

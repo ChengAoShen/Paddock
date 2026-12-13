@@ -479,6 +479,7 @@ func init() {
 		"Nothing more":                                         "不再转",
 		"{0}'s default":                                        "{0} 的默认模型",
 		"{0} running conversations":                            "{0} 个进行中的对话",
+		"Delete group/{0}":                                     "删除 group/{0}",
 		"Delete group/{0}?":                                    "删除 group/{0}？",
 		"It is in use: {0}. Those requests will find no model.": "它正在被使用：{0}。这些请求将找不到模型。",
 		"Nothing uses it now.":                                 "现在没有地方用它。",

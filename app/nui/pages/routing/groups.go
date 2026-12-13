@@ -12,6 +12,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // The groups: the automatic ones first (each can be customised, a tier
@@ -93,20 +94,27 @@ func editorFor(g client.Group, mode string) *editor {
 	return e
 }
 
-// groupsSection is the groups' heading, the editor and the cards.
+// groupsSection is the groups' heading and cards, and the editor's drawer.
 func groupsSection(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, edit bool) {
-	k := nui.Tok(c)
 	ui.Row(c).Margin(4, 0, 8, 0).Gap(8).Children(func() {
 		nui.SectLabel(c, nui.T("Groups")).Grow(1)
 		if edit && st.ed == nil && nui.Btn(c, nui.T("New group"), "plus", nui.BtnDefault, nui.BtnSm).Clicked() {
 			st.ed = newEditor()
 		}
 	})
-	if st.ed != nil && st.ed.mode == "new" {
-		nui.Card(c).Padding(14, 16).Margin(0, 0, 12, 0).Children(func() {
-			ui.Text(c, nui.T("New group")).FontWeight(600).TextColor(k.Text)
-			groupEditor(c, p, w, st)
-		})
+	// Making or changing a group is a drawer at the right (SPEC §7): the
+	// cards stay where they are. It has input, so a press on the page
+	// does not throw it away; Escape and Close do.
+	if st.ed != nil {
+		open := true
+		title := nui.T("New group")
+		if st.ed.mode != "new" {
+			title = "group/" + st.ed.id
+		}
+		kit.Drawer(c, &open, title, func() { groupEditor(c, p, w, st) }, nil, nui.Busy(true))
+		if !open {
+			st.ed = nil
+		}
 	}
 	if len(w.Groups) == 0 {
 		if st.ed == nil {
@@ -138,8 +146,7 @@ func shortRef(ref string) string {
 
 func groupCard(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, g client.Group, edit bool) {
 	k := nui.Tok(c)
-	editing := st.ed != nil && st.ed.id == g.ID && st.ed.mode != "new"
-	nui.Card(c).Padding(14, 16).MinWidth(0).Gap(8).Children(func() {
+	kit.Card(c).Gap(8).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "group/"+g.ID).Font(nui.Mono).FontWeight(600).TextColor(k.Text).Shrink(1).MinWidth(0).SingleLine()
 			ui.Box(c).Grow(1)
@@ -163,15 +170,7 @@ func groupCard(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, g cli
 		if hint := client.AutomaticHints["group/"+g.ID]; g.Automatic && hint != "" {
 			ui.Text(c, nui.T(hint)).FontSize(nui.FSSm).TextColor(k.Text3)
 		}
-		if editing {
-			groupEditor(c, p, w, st)
-			return
-		}
 		groupBody(c, g)
-		if st.del == g.ID {
-			deleteConfirm(c, p, w, st, g)
-			return
-		}
 		if !edit {
 			return
 		}
@@ -199,8 +198,17 @@ func groupCard(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, g cli
 			if nui.Btn(c, nui.T("Edit"), "wrench", nui.BtnDefault, nui.BtnSm).Clicked() {
 				st.ed = editorFor(g, "edit")
 			}
-			if nui.Btn(c, nui.T("Delete"), "trash", nui.BtnGhost, nui.BtnSm).Clicked() {
+			del := nui.Btn(c, nui.T("Delete"), "trash", nui.BtnGhost, nui.BtnSm)
+			if del.Clicked() {
 				st.del, st.delErr = g.ID, nil
+			}
+			// Asked by the button, over the page (SPEC §0.3).
+			if st.del == g.ID {
+				open := true
+				kit.Popover(c, del, &open, kit.PopoverOpts{}, func() { deleteConfirm(c, p, w, st, g) })
+				if !open {
+					st.del, st.delErr = "", nil
+				}
 			}
 		})
 	})
@@ -303,7 +311,7 @@ func deleteConfirm(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, g
 	if errors.As(st.delErr, &inUse) {
 		uses = append(uses, inUse.UsedBy...)
 	}
-	ui.Column(c).Gap(6).Margin(4, 0, 0, 0).Padding(10).Radius(10).Background(k.RedBG).Children(func() {
+	ui.Column(c).Gap(6).Children(func() {
 		ui.Text(c, nui.T("Delete group/{0}?", g.ID)).FontWeight(600).TextColor(k.Text)
 		if len(uses) > 0 {
 			ui.Text(c, nui.T("It is in use: {0}. Those requests will find no model.", strings.Join(uses, ", "))).FontSize(nui.FSSm).TextColor(k.RedFG)
@@ -312,7 +320,7 @@ func deleteConfirm(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, g
 		}
 		ui.Row(c).Gap(8).Children(func() {
 			force := inUse != nil
-			label := nui.T("Delete")
+			label := nui.T("Delete group/{0}", g.ID) // not "Delete": its card's button, beside it, says that
 			if force {
 				label = nui.T("Delete anyway")
 			}
@@ -469,7 +477,7 @@ func groupEditor(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 		}
 	}
 	opts := modelsFor(w, e.id)
-	ui.Column(c).Gap(10).Margin(6, 0, 0, 0).Children(func() {
+	ui.Column(c).Gap(10).Children(func() {
 		if e.mode == "pin" {
 			if g0.Tiers != nil {
 				ui.Text(c, nui.T("Pin a tier to a model; the others stay automatic")).FontSize(nui.FSSm).TextColor(k.Text2)

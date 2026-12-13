@@ -58,7 +58,10 @@ func TestRoutingTierPicker(t *testing.T) {
 			light, standard, heavy := nui.T("Light tier"), nui.T("Standard tier"), nui.T("Heavy tier")
 			search, automatic := nui.T("Search models"), nui.T("Automatic")
 			click(customise)
-			rows := func() [3]ui.Rect { return [3]ui.Rect{rect(light), rect(standard), rect(heavy)} }
+			// The drawer's rows, by their pickers: the group's card behind the
+			// drawer shows the same tier names.
+			pick := func(tier string) ui.Rect { return rect(tier + " · " + nui.T("Model")) }
+			rows := func() [3]ui.Rect { return [3]ui.Rect{pick(light), pick(standard), pick(heavy)} }
 			before := rows()
 			openLight := func() {
 				click(light + " · " + nui.T("Model"))
@@ -135,7 +138,11 @@ func TestRoutingTierPicker(t *testing.T) {
 			click(light + " · " + automatic)
 			click(nui.T("Cancel"))
 			click(customise)
-			if r, ok := tt.Find(model); !ok || r.Y < rect(light).Y-4 || r.Y > rect(light).Y+4 {
+			// The drawer's Light picker shows the model again.
+			if ls := tt.Texts(); func() bool {
+				i := slices.Index(ls, light+" · "+nui.T("Model"))
+				return i < 0 || i+1 >= len(ls) || ls[i+1] != model
+			}() {
 				t.Fatalf("cancel did not restore %q on the Light tier", model)
 			}
 			openLight()
