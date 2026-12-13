@@ -20,6 +20,9 @@ func TestSeatMatch(t *testing.T) {
 		{"gpt-6.2", "gpt-6.2-sol", true},
 		{"sonnet 4.6", "claude/claude-opus-4-6", false},
 		{"opus", "claude/claude-sonnet-4-6", false},
+		{"池", "团队池 · claude-sonnet-4-6", true},
+		{"团队 sonnet", "我的团队 claude-sonnet-4-6", true},
+		{"onnet", "claude/claude-sonnet-4-6", false},
 	} {
 		if got := seatMatch(c.q, c.text); got != c.want {
 			t.Errorf("seatMatch(%q, %q) = %v", c.q, c.text, got)

@@ -908,11 +908,23 @@ func seatMatch(q string, texts ...string) bool {
 	}
 	hay := " " + strings.Join(seatWords(strings.Join(texts, " ")), " ") + " "
 	for _, w := range words {
-		if !strings.Contains(hay, " "+w) {
+		// A word in Chinese (no spaces between words) may sit anywhere:
+		// "池" finds "团队池", as the search did before.
+		if !strings.Contains(hay, " "+w) && (!seatWide(w) || !strings.Contains(hay, w)) {
 			return false
 		}
 	}
 	return true
+}
+
+// seatWide reports whether w has a letter outside ASCII (Chinese, say).
+func seatWide(w string) bool {
+	for _, r := range w {
+		if r > 0x7f {
+			return true
+		}
+	}
+	return false
 }
 
 // seatWords is s in lower case, split at spaces and the separators of
