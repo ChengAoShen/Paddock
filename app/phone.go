@@ -209,8 +209,8 @@ func (p *phoneShell) refreshScannerPermission() {
 	}()
 }
 
-// updateBadge shows the number of unified Attention items on the Board
-// tab, where they are triaged.
+// updateBadge shows the number of Attention items that need the person
+// (client.NeedsYouCount) on the Board tab, where they are triaged.
 func (p *phoneShell) updateBadge() {
 	if p.tabs == nil {
 		return
@@ -218,7 +218,7 @@ func (p *phoneShell) updateBadge() {
 	n := 0
 	if w := data.cached(); w != nil {
 		if len(w.Attention) > 0 {
-			n, _, _, _, _ = client.AttentionCounts(w.Attention)
+			n = client.NeedsYouCount(w.Attention)
 		} else {
 			n = len(w.Approvals)
 		}
