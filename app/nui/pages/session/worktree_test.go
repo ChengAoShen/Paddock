@@ -9,7 +9,7 @@ import (
 	"paddock/app/client"
 )
 
-// A worktree conversation's ⋯ › More has archive, delete and pin; pin
+// A worktree conversation's ⋯ has, in its More group, archive, delete and pin; pin
 // and archive reach the Hub.
 func TestWorktreeMenu(t *testing.T) {
 	a, m := newApp(t, "/session/x", false)
@@ -28,7 +28,7 @@ func TestWorktreeMenu(t *testing.T) {
 		tt.Frame()
 	}
 	open()
-	if err := tt.ChooseMenuItem("More", "Pin worktree"); err != nil {
+	if err := tt.ChooseMenuItem("Pin worktree"); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
@@ -39,7 +39,7 @@ func TestWorktreeMenu(t *testing.T) {
 		t.Fatal("pin did not reach the Hub")
 	}
 	open()
-	if err := tt.ChooseMenuItem("More", "Archive worktree"); err != nil {
+	if err := tt.ChooseMenuItem("Archive worktree"); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {

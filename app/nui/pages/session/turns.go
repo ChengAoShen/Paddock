@@ -13,8 +13,8 @@ import (
 // line "Worked for 4 min · 32 steps ›", and the agent's last reply (with
 // an error, a step that failed or still runs, an approval still waiting, a
 // deliverable). The line opens the work again. The turn running never
-// folds. Turns fold unless the setting "Fold finished turns" (the
-// header's ⋯) is turned off.
+// folds. Turns fold unless the setting "Fold finished turns" (Settings ›
+// General › Messages) is turned off.
 
 // turn is a turn of the conversation, from the person's message (head,
 // an index of items) to before the next.

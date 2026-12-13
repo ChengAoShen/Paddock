@@ -190,7 +190,18 @@ table.tb{width:100%;border-collapse:collapse}
 .realnote{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:rgba(30,30,32,.82);color:#fff;border-radius:10px;padding:7px 12px;font-size:12px;white-space:nowrap;z-index:5}
 
 /* conversation: as in the app, no list column (conversations live in the sidebar tree) */
-.chead{display:flex;align-items:flex-start;gap:10px;padding:14px 18px 12px;border-bottom:.5px solid var(--line)}
+.chead{display:flex;align-items:flex-start;gap:10px;padding:12px 18px 10px;border-bottom:.5px solid var(--line);height:96px;box-sizing:border-box;flex:none}
+.chead .proj{font-size:11px;color:var(--text3);height:15px;line-height:15px}
+.chead .task{font-size:12.5px;color:var(--text);margin-top:2px}
+.chead .meta{font-size:11.5px;color:var(--text3);margin-top:3px;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.cbar{display:inline-block;width:46px;height:4px;border-radius:2px;background:rgba(0,0,0,.1);overflow:hidden;vertical-align:middle}.cbar i{display:block;height:100%;background:var(--accent)}
+.cbar.hot i{background:var(--orange,#e8890c)}
+.cmp{font-size:11.5px;color:var(--accent);cursor:pointer;font-weight:550}
+.chead .acts{display:flex;gap:6px;align-items:center;flex:none}
+.split{display:flex;flex:1;min-height:0}.split .pane{flex:1;min-width:0;display:flex;flex-direction:column;border-left:.5px solid var(--line)}.split .pane:first-child{border-left:0}
+.split .pane.focus{box-shadow:inset 0 2px 0 var(--accent)}
+.menu .mi.row2{flex-direction:row;align-items:center;gap:8px}.menu .mi .k{margin-left:auto;font-size:11px;color:var(--text3)}
+.menu .mi.danger{color:var(--red)}
 .cbody{flex:1;overflow:auto;display:flex;flex-direction:column;align-items:center;padding:20px 24px 0}
 .msgs{flex:none;margin-bottom:10px;display:flex;flex-direction:column;gap:10px;width:100%;max-width:760px}
 .blk{display:flex;align-items:center;gap:9px;padding:9px 12px;font-size:12.5px}
@@ -729,6 +740,7 @@ function renderDesk(){
   d.querySelectorAll('.head [data-act]').forEach(b=>b.onclick=()=>toast(b.dataset.act));
   const np=d.querySelector('[data-newplan]');if(np)np.onclick=()=>openDrawer(null);
   (VIEWS[S.page]||(()=>{}))(d.querySelector('#body'));
+  if(new URLSearchParams(location.search).get('more'))document.querySelector('[data-more]')?.click();
 }
 function showNote(btn,p){closeFloat();const pop=document.createElement('div');pop.className='pop card';
   pop.innerHTML=`<div style="font-weight:650;color:var(--text);margin-bottom:4px">${p.name}是做什么的</div>${p.note}`;floatAt(document.getElementById('main'),btn,pop);
@@ -752,24 +764,11 @@ const VIEWS={
   body.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{S.boardTab=b.dataset.v;renderDesk();});
  },
  chat(body){
-  const nm=convName();
-  body.innerHTML=`<div class="chead">${av(S.conv==='bot'?'bot':'claude').replace('class="av','style="width:30px;height:30px" class="av')}<div style="flex:1;min-width:0"><div class="row"><b style="font-size:15px">${nm}</b><span class="pill run">运行中</span><span class="chip">${nm==='主控'?'主控':'队友'}</span></div><div class="muted ell" style="font-size:12px;margin-top:2px">把总览按新的设计改，先出原型给我看。目标在 docs/DESIGN-界面目标-v2.md。</div><div class="faint" style="font-size:11.5px;margin-top:2px">Claude Code · Opus 5.5 · 工作室 Mac Mini · 上下文 41%</div></div><button class="btn sm">${ic('difference')}改动 · 3</button><button class="btn sm">${ic('forum')}旁支提问</button><button class="icbtn">${ic('more_horiz')}</button></div>
-  <div class="cbody"><div class="msgs">
-   <div class="bub">把总览按新的设计改，先出原型给我看</div>
-   <div class="card blk" style="box-shadow:inset 0 0 0 .5px rgba(0,0,0,.12);background:none;border:1px dashed rgba(0,0,0,.12)">${ic('chevron_right')}${ic('psychology')}<span class="muted">思考 · 9 秒</span></div>
-   <div class="amsg">好。我先把目标写进 <span class="mono">DESIGN-界面目标-v2.md</span>，再派三个队友：看板整修、共用控件、实测。</div>
-   <div class="card blk">${ic('code')}<span class="ell" style="flex:1">修改 app/nui/pages/home/grid.go</span><span class="dot run"></span>${ic('keyboard_arrow_down')}</div>
-   <div class="card blk">${ic('terminal')}<span class="mono ell" style="flex:1">go test -short ./app/nui/...</span><span class="dot run"></span>${ic('keyboard_arrow_down')}</div>
-   <div class="card blk" style="background:rgba(255,255,255,.55)">${ic('forum')}<div style="flex:1;min-width:0"><div class="faint" style="font-size:11px">来自 队友 · 实测</div><div class="ell">侧栏拖动修好了，截图在交付物里。</div></div></div>
-   <div class="amsg">实测已经交了第一件，我在合并分支。</div>
-   <div class="card blk" style="box-shadow:0 0 0 1px #f2c27a">${ic('verified_user')}<span class="ell" style="flex:1">等你批准：看板整修 想运行 go test ./internal/... · 另有 2 个</span><button class="btn sm">查看</button></div>
-  </div>
-  <div class="card composer" id="composer"><div class="ta">发消息，可拖入文件，@ 文件或 Agent</div>
-   <div class="crow"><button class="icbtn">${ic('attach_file')}</button><span class="cp">${logo('claude').replace('<svg','<svg style="color:#d97757"')}Claude Code${ic('keyboard_arrow_down')}</span><span class="cp">Opus 5.5${ic('keyboard_arrow_down')}</span><span class="cp">${ic('verified_user')}改动前询问${ic('keyboard_arrow_down')}</span><span class="cp">${ic('psychology')}中${ic('keyboard_arrow_down')}</span><button class="icbtn" id="optBtn" title="Agent 选项" style="box-shadow:0 0 0 .5px rgba(0,0,0,.16);border-radius:14px">${ic('more_horiz')}</button>
-   <span class="working"><span class="dot done pulse"></span><span class="ell">已工作 2 分 52 秒</span></span><button class="stop" title="停止"><i></i></button></div></div></div>`;
-  body.querySelector('#optBtn').onclick=e=>{e.stopPropagation();closeFloat();const m=document.createElement('div');m.className='menu card';
-    m.innerHTML=`<div class="mg">模式</div><div class="mi">Fast mode<span class="faint" style="font-size:11.5px">支持的模型回复更快</span></div><div class="mi">Ultracode<span class="faint" style="font-size:11.5px">每个任务都用动态工作流</span></div><hr><div class="mg">审查与目标</div><div class="mi">审查改动…</div><div class="mi">设定目标…</div>`;
-    floatAt(document.getElementById('main'),e.currentTarget,m,'above');};
+  const split=new URLSearchParams(location.search).get('split');
+  if(split){body.innerHTML=`<div class="split"><div class="pane focus" id="pa"></div><div class="pane" id="pb"></div></div>`;
+    chatPane(body.querySelector('#pa'),{conv:'lead',proj:'Paddock · 界面整修 0.0.19',ctx:41,bg:2});
+    chatPane(body.querySelector('#pb'),{conv:'m5',proj:'',ctx:86,bg:0,codex:true});return;}
+  chatPane(body,{conv:S.conv,proj:'',ctx:+(new URLSearchParams(location.search).get('ctx')||41),bg:2,codex:S.conv==='m5'});
  },
  plan(body){
   body.innerHTML=`<div class="row" style="margin-bottom:14px"><div class="seg">${[['cal','日历','calendar_month'],['rules','规则','rule']].map(([k,n,i])=>`<button class="${S.planTab===k?'on':''}" data-t="${k}">${ic(i)}${n}</button>`).join('')}</div><span class="faint" style="margin-left:8px">${S.planTab==='cal'?'按时间发生的事 · 规则的下一次运行也在这里':'按事件触发的事 · 每次运行都在日历上留一个点'}</span></div><div id="pv"></div>`;
@@ -946,10 +945,53 @@ function changes(){
   <li><b>请求去向小组件</b>：宽度不到 4 格时改成按账号分组的列表；4 格以上才画流向图。</li>
   <li><b>路由</b>：点分组 → 右侧抽屉：候选（拖动排序）、怎么挑、什么时候换、默认给谁、「现在试一次」。鼠标移到分组上图里标出路径；点最近的请求看为什么走这里；账号浮层加了优先级。</li>
   <li><b>手机</b>：看板页和其他页一样（大标题、视图切换、没有示例工作区标签）；计划每项两行、不再有超宽的标签；请求去向是列表；添加小组件从底部滑上来。</li>
-  <li><b>对话页</b>：输入框固定在底部。</li></ol>`;
+  <li><b>对话页</b>：输入框固定在底部。页头：名字下一行固定显示「它的任务」，副文只留 程序 · 模型 · 机器 · 上下文条（其余在悬停提示里），上下文 ≥80% 才有「立即压缩」；右侧只有 改动 · N、旁支提问、⋯，后台 · N 有后台任务才出现。⋯ 分 对话 / 团队 / 结束 + 更多，Codex 对话多一个 Codex 组；窄屏多一个视图组。分屏时各栏头部同高（<code>?page=chat&split=1</code>）。</li></ol>`;
   document.body.appendChild(c);c.querySelector('[data-x]').onclick=()=>c.remove();
 }
 
+
+/* conversation pane: header (SPEC §4) + messages + composer; used alone and in split view */
+const TASKS={lead:'把总览按新的设计改，先出原型给我看。目标在 docs/DESIGN-界面目标-v2.md。',m5:'扩展页的规则列表按 SPEC §8 换成 kit 的卡片和行，旧实现同一提交删掉。',bot:'盯着所有团队，替你整理要紧的事。'};
+function chatPane(host,o){
+  const nm=o.conv==='bot'?'秘书 Bot':(()=>{for(const p of TREE)for(const t of p.tasks)for(const m of t.members)if(m[0]===o.conv)return m[1];return '主控';})();
+  const v=o.codex?'codex':o.conv==='bot'?'bot':'claude';
+  const prog=o.codex?'Codex CLI · GPT-6.2 · 本机':'Claude Code · Opus 5.5 · 工作室 Mac Mini';
+  const tip=`${prog}\n分支 paddock/617a989f\n已遮盖 2 段 · 128k / 200k tokens\n额度池：auto · 强`;
+  const hot=o.ctx>=80;
+  const narrow=host.getBoundingClientRect().width<760;
+  const acts=narrow?'':`<button class="btn sm">${ic('difference')}改动 · 3</button><button class="btn sm">${ic('forum')}旁支提问</button>${o.bg?`<button class="btn sm">${ic('schedule')}后台 · ${o.bg}</button>`:''}`;
+  host.innerHTML=`<div class="chead">${av(v).replace('class="av','style="width:30px;height:30px;margin-top:15px" class="av')}<div style="flex:1;min-width:0">
+   <div class="proj ell">${o.proj||''}</div>
+   <div class="row"><b style="font-size:15px">${nm}</b><span class="pill run">运行中</span><span class="chip" title="${nm==='主控'?'理解任务、拆分、派给队友、合并结果、向你汇报':'在自己的分支里做一块，做完报告主控'}">${nm==='主控'?'主控':'队友'}</span></div>
+   <div class="task ell" title="它的任务">${TASKS[o.conv]||TASKS.lead}</div>
+   <div class="meta" title="${tip}"><span class="ell">${prog}</span>·<span class="cbar ${hot?'hot':''}"><i style="width:${o.ctx}%"></i></span><span>${o.ctx}%</span>${hot?`<span class="cmp">立即压缩</span>`:''}</div></div>
+   <div class="acts">${acts}<button class="icbtn" data-more title="更多">${ic('more_horiz')}</button></div></div>
+  <div class="cbody"><div class="msgs">
+   <div class="bub">把总览按新的设计改，先出原型给我看</div>
+   <div class="amsg">好。我先把目标写进 <span class="mono">DESIGN-界面目标-v2.md</span>，再派三个队友：看板整修、共用控件、实测。</div>
+   <div class="card blk">${ic('code')}<span class="ell" style="flex:1">修改 app/nui/pages/home/grid.go</span><span class="dot run"></span>${ic('keyboard_arrow_down')}</div>
+   <div class="card blk">${ic('terminal')}<span class="mono ell" style="flex:1">go test -short ./app/nui/...</span><span class="dot run"></span>${ic('keyboard_arrow_down')}</div>
+   <div class="card blk" style="background:rgba(255,255,255,.55)">${ic('forum')}<div style="flex:1;min-width:0"><div class="faint" style="font-size:11px">来自 队友 · 实测</div><div class="ell">侧栏拖动修好了，截图在交付物里。</div></div></div>
+   <div class="amsg">实测已经交了第一件，我在合并分支。</div>
+  </div>
+  <div class="card composer"><div class="ta">发消息，可拖入文件，@ 文件或 Agent</div>
+   <div class="crow"><button class="icbtn">${ic('attach_file')}</button><span class="cp">${o.codex?'Codex CLI':'Claude Code'}${ic('keyboard_arrow_down')}</span><span class="cp">${o.codex?'GPT-6.2':'Opus 5.5'}${ic('keyboard_arrow_down')}</span><button class="icbtn" id="optBtn" title="Agent 选项" style="box-shadow:0 0 0 .5px rgba(0,0,0,.16);border-radius:14px">${ic('more_horiz')}</button>
+   <span class="working"><span class="dot done pulse"></span><span class="ell">已工作 2 分 52 秒</span></span><button class="stop" title="停止"><i></i></button></div></div></div>`;
+  host.querySelector('[data-more]').onclick=e=>{e.stopPropagation();closeFloat();moreMenu(e.currentTarget,{narrow,bg:o.bg,codex:o.codex});};
+}
+function moreMenu(btn,o){
+  const m=document.createElement('div');m.className='menu card';
+  const it=(i,t,k='',c='')=>`<div class="mi row2 ${c}">${ic(i)}<span>${t}</span>${k?`<span class="k">${k}</span>`:''}</div>`;
+  let h='';
+  if(o.narrow)h+=`<div class="mg">视图</div>${it('difference','改动 · 3')}${it('forum','旁支提问')}${o.bg?it('schedule','后台 · '+o.bg):''}<hr>`;
+  h+=`<div class="mg">对话</div>${it('search','在对话中查找','⌘F')}${it('edit','重命名')}${it('ios_share','导出')}${it('inventory_2','交付物')}${it('undo','撤销上一轮')}<hr>`;
+  h+=`<div class="mg">团队</div>${it('add','添加 Agent…')}${it('lightbulb','添加顾问…')}${it('bolt','做完后自动…')}<hr>`;
+  if(o.codex)h+=`<div class="mg">Codex</div>${it('visibility','审查改动…')}${it('task_alt','设定目标…')}<hr>`;
+  h+=`<div class="mg">结束</div>${it('stop','停下这一轮')}${it('dark_mode','休眠')}${it('group','停止整个团队')}${it('archive','归档')}${it('delete','删除','','danger')}<hr>`;
+  h+=`<div class="mg">更多</div>${it('fork_right','分叉…')}${it('call_split','拆分成多条线…','⌘⇧S')}${it('call_merge','合并到主控')}${it('terminal','打开终端')}`;
+  m.innerHTML=h;floatAt(document.getElementById('main'),btn,m,'below');
+  m.style.left=(parseFloat(m.style.left)-m.offsetWidth+btn.offsetWidth)+'px';
+}
 /* ---------- boot ---------- */
 document.getElementById('modeSeg').onclick=e=>{const m=e.target.dataset.mode;if(!m)return;document.querySelectorAll('#modeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));
   document.getElementById('desk').hidden=m!=='desk';document.getElementById('phoneView').hidden=m!=='phone';if(m==='phone')renderPhone();else renderDesk();};
@@ -961,6 +1003,7 @@ renderDesk();
 if(q.get('mode')==='phone'){document.querySelector('[data-mode=phone]').click();if(q.get('ptab'))S.phoneTab=q.get('ptab');if(q.get('psub'))S.phoneSub=q.get('psub');renderPhone();}
 if(q.get('gallery'))document.getElementById('addW')?.click();
 if(q.get('menu'))setTimeout(()=>document.getElementById('optBtn')?.click(),50);
+
 if(q.get('acc'))setTimeout(()=>document.querySelector('[data-acc]')?.click(),50);
 if(q.get('changes'))changes();
 if(q.get('group'))setTimeout(()=>openGroup(+q.get('group')),50);

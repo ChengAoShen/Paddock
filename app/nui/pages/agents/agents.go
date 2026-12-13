@@ -14,6 +14,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 func init() {
@@ -74,7 +75,8 @@ func view(c *ui.Context, p *nui.Page) {
 				ui.Row(c).Margin(0, 0, 10, 0).Children(picker)
 			}
 		} else {
-			nui.PageHead(c, nui.T("Agent programs"), nui.T("Coding agents on each machine and how each starts"), picker)
+			// The explanation is the head's hover tip (SPEC §11.3).
+			nui.PageHead(c, nui.T("Agent programs"), "", picker).Tooltip(nui.T("Coding agents on each machine and how each starts"))
 		}
 		if w == nil {
 			nui.Loading(c)
@@ -110,7 +112,7 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 			return strings.Compare(a.ID, b.ID)
 		})
-		list := nui.CardList(c, func() {})
+		list := kit.Card(c).Padding(0).Gap(0).Dividers(1, nui.Tok(c).Hairline)
 		lw := nui.Room(list, "programs", 0)
 		narrow := p.Phone || (lw > 0 && lw <= 720)
 		list.Children(func() {
@@ -636,13 +638,11 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 		}()
 	}
 	choice := func(m, title, body string) {
-		bb := ui.ButtonBase(c.Key("b" + m)).Justify(ui.Start).AlignItems(ui.Start)
+		bb := kit.CardButton(c.Key("b"+m)).Gap(4).Padding(12, 14).AlignItems(ui.Start).Label(title)
 		on := s.mode == m
-		bb.Column().Gap(4).Padding(12, 14).Radius(nui.RCard).Background(k.FrostBG).Border(1, k.FrostBorder).Label(title).AccessSelected(on)
+		bb.AccessSelected(on)
 		if on {
 			bb.BorderColor(k.Accent).InsetShadow(0, 0, 0, 1, k.Accent)
-		} else if bb.Hovered() {
-			bb.Background(k.Hover.Over(k.FrostBG))
 		}
 		bb.Children(func() {
 			ui.Text(c, title).FontWeight(600).TextColor(k.Text)

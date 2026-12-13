@@ -137,10 +137,9 @@ func tasksPanel(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) 
 	full := nui.Can(p.Workspace(), "full")
 	ui.Row(c).Padding(12, 12, 8, 16).Gap(8).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Children(func() {
 		nui.Icon(c, "terminal", 14).TextColor(k.AccentInk)
-		ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, nui.T("Background tasks")).FontSize(nui.FS).FontWeight(600).TextColor(k.Text).SingleLine()
-			ui.Text(c, nui.T("Tasks still running after the turn")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(1)
-		})
+		// What they are, in the title's tooltip (SPEC §11.3).
+		ui.Text(c, nui.T("Background tasks")).FontSize(nui.FS).FontWeight(600).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0).
+			Tooltip(nui.T("Tasks still running after the turn"))
 		if nui.IconBtn(c, "xmark", nui.T("Close"), 12).Clicked() {
 			st.bg.open = false
 		}
@@ -397,7 +396,7 @@ func goalDialog(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) 
 // codexMenu is the header ⋯'s lines for Codex's review and the goal.
 func codexMenu(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	if canReview(p, d) {
-		if nui.MenuLine(m.Item(nui.T("Review…")), "eye", nui.T("Review…"), nui.T("By itself or another agent")).Chosen() {
+		if nui.MenuLine(m.Item(nui.T("Review…")), "eye", nui.T("Review…"), "").Tooltip(nui.T("By itself or another agent")).Chosen() {
 			openReview(st, d, w, false)
 		}
 		if d.Agent.TaskID != "" {
@@ -412,7 +411,7 @@ func codexMenu(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail, w *c
 		if d.Goal != nil {
 			label = nui.T("Edit the goal…")
 		}
-		if nui.MenuLine(m.Item(label), "result", label, nui.T("The agent keeps working toward it")).Chosen() {
+		if nui.MenuLine(m.Item(label), "result", label, "").Tooltip(nui.T("The agent keeps working toward it")).Chosen() {
 			ga := &goalAsk{open: true}
 			if d.Goal != nil {
 				ga.text, ga.check, ga.edit = d.Goal.Objective, d.Goal.Check, true

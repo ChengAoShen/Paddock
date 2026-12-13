@@ -20,6 +20,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 	"paddock/app/nui/pages/board/approvals"
 	"paddock/app/nui/pages/board/graph"
 )
@@ -61,6 +62,17 @@ type state struct {
 }
 
 const contentMin = 480
+
+// barSpace is the room the toolbar takes at the top of the section (its
+// 12 of margin and 48 of height): the columns and the timeline start
+// under it. The graph alone runs beneath the bar, its canvas keeping
+// cards out of it (graph/camera.go).
+const barSpace = barTop + barH
+
+const (
+	barTop = 12 // the toolbar's distance from the section's top
+	barH   = 48 // and its height: one row at every width (it folds, never wraps)
+)
 
 func view(c *ui.Context, p *nui.Page) {
 	persist(p.App)
@@ -149,7 +161,7 @@ func view(c *ui.Context, p *nui.Page) {
 			sec := nui.Glass(c, ui.Column(c).Radius(nui.RSection).Clip().MinHeight(0).MinWidth(0).Grow(1)).Label(nui.T("Agent graph"))
 			sec.Children(func() {
 				if len(w.Notices) > 0 {
-					ui.Box(c).Padding(72, 14, 0, 14).Children(func() { Notices(c, w.Notices) })
+					ui.Box(c).Padding(barSpace+12, 14, 0, 14).Children(func() { Notices(c, w.Notices) })
 				}
 				switch {
 				case len(w.Tasks) == 0 && len(w.Drafts) == 0:
@@ -166,15 +178,19 @@ func view(c *ui.Context, p *nui.Page) {
 						})
 					})
 				case viewName == "columns":
-					nui.Scroll(c).Grow(1).Padding(64, 16, 16, 16).Children(func() {
-						if len(agents) == 0 {
-							nui.Empty(c, nui.T("No agents match the filters."), nil)
-							return
-						}
-						columns(c, p, w, agents)
+					// The scroll starts under the bar (barSpace), so a card
+					// scrolled up goes out of sight there instead of under it.
+					ui.Column(c).Grow(1).MinHeight(0).PaddingTop(barSpace).Children(func() {
+						nui.Scroll(c).Grow(1).MinHeight(0).Padding(4, 16, 16, 16).Children(func() {
+							if len(agents) == 0 {
+								nui.Empty(c, nui.T("No agents match the filters."), nil)
+								return
+							}
+							columns(c, p, w, agents)
+						})
 					})
 				case viewName == "timeline":
-					ui.Column(c).Grow(1).MinHeight(0).PaddingTop(72).Children(func() {
+					ui.Column(c).Grow(1).MinHeight(0).PaddingTop(barSpace + 12).Children(func() {
 						if len(agents) == 0 {
 							nui.Empty(c, nui.T("No agents match the filters."), nil)
 							return
@@ -234,7 +250,7 @@ func Notices(c *ui.Context, list []string) {
 	k := nui.Tok(c)
 	ui.Column(c).Gap(4).Children(func() {
 		for _, n := range list {
-			nui.Frost(c, ui.Row(c.Key(n)).Gap(8).Padding(10, 12).Radius(nui.RTile).AlignItems(ui.Start)).Children(func() {
+			kit.Card(c.Key(n)).Row().Gap(8).Padding(10, 12).AlignItems(ui.Start).Children(func() {
 				nui.Icon(c, "bolt", 13).TextColor(k.Text2)
 				ui.Text(c, n).FontSize(nui.FSXs).LineHeight(1.5).TextColor(k.Text2).Grow(1).MinWidth(0)
 			})
@@ -337,7 +353,7 @@ const foldedW = 48
 
 // foldedAside is the right panel folded (the person's choice, kept; it
 // never folds by itself): a narrow edge with the count of approvals
-// waiting and the secretary's unread mark, which opens it on a click.
+// waiting, which opens it on a click.
 func foldedAside(a *nui.App, c *ui.Context, w *client.Workspace) {
 	k := nui.Tok(c)
 	n := len(approvals.Waiting(a, w, nil))
@@ -351,12 +367,6 @@ func foldedAside(a *nui.App, c *ui.Context, w *client.Workspace) {
 		nui.Icon(c, "sidebar.right", 16).TextColor(k.Text2)
 		if n > 0 {
 			nui.Badge(c, n, 20).Tooltip(nui.T("Awaiting approval · {0}", n))
-		}
-		if secretaryOn(w) && w.Secretary.Unread > 0 {
-			ui.Box(c).Children(func() {
-				nui.SecretaryAvatar(c, 22)
-				ui.Box(c).Absolute().Top(-2).Right(-2).Children(func() { unreadDot(c) })
-			})
 		}
 	})
 	if b.Clicked() {
@@ -392,10 +402,7 @@ func drawer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task) 
 func asideBody(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task, panel ui.Element, foldable bool) {
 	n := len(approvals.Waiting(p.App, w, nil))
 	cur := pageStateOf(p.App).st.tab
-	if cur == "secretary" && !secretaryOn(w) {
-		cur = "" // turned off meanwhile (secretary.go)
-	}
-	if cur == "" {
+	if cur != "approvals" && cur != "messages" {
 		cur = "messages"
 		if n > 0 {
 			cur = "approvals"
@@ -405,7 +412,7 @@ func asideBody(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Tas
 	// team's messages (.seg.asidetabs); docked, the fold at the end of
 	// their row (foldedAside).
 	ui.Row(c).Gap(6).Margin(0, -6).Shrink(0).Children(func() {
-		tabsRow(c, p, w, cur, n)
+		tabsRow(c, p, cur, n)
 		if foldable {
 			label := nui.T("Fold approvals and team messages")
 			if nui.IconBtn(c, "sidebar.right", label, 16).Shrink(0).Clicked() {
@@ -418,46 +425,18 @@ func asideBody(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Tas
 			p.App.ReclaimMembers(task.ID, "")
 		}
 	}
-	if cur == "secretary" {
-		secretaryPanel(c, p, w)
-		return
-	}
 	asideTab(c, p, w, task, panel, cur)
 }
 
 // tabPad is the least room beside a tab's word (a tab grows into more).
 const tabPad = 2
 
-// tabsNeed is the width the approvals' and the team messages' tabs take
-// with their words whole (the approvals' with its count of n).
-func tabsNeed(c *ui.Context, n int) float32 {
-	// one of them at most is the open one, in bold: the wider case of
-	// the two, so the room does not change with the tab that is open
-	var need, bold float32
-	for _, s := range []string{nui.T("Approvals"), nui.T("Team messages")} {
-		w, _ := c.MeasureText(0, ui.Span{Text: s, Size: nui.FSSm})
-		wb, _ := c.MeasureText(0, ui.Span{Text: s, Size: nui.FSSm, Weight: 600})
-		need += w + 2*tabPad
-		bold = max(bold, wb-w)
-	}
-	need += bold
-	if n > 0 {
-		need += 4 + countW(n, 17)
-	}
-	return need
-}
-
-// countW is the width of nui.Badge(n) of a size.
-func countW(n int, size float32) float32 {
-	return size + 7*float32(len(fmt.Sprint(n))-1)
-}
-
-func tabsRow(c *ui.Context, p *nui.Page, w *client.Workspace, cur string, n int) {
+func tabsRow(c *ui.Context, p *nui.Page, cur string, n int) {
 	k := nui.Tok(c)
 	nui.Frost(c, ui.Row(c).Padding(3).Gap(2).Radius(10).Grow(1).MinWidth(0)).Children(func() {
 		tab := func(id, label string, badge int, tip string) {
 			// as wide as its word at least: a tab cut to "Team" (团队) names
-			// nothing; the secretary's word gives way first (secretaryTab)
+			// nothing
 			b := ui.ButtonBase(c.Key(id)).Grow(1).Shrink(0).Height(26).Padding(0, tabPad).Gap(4).Radius(nui.RTab).Label(label)
 			if tip != "" {
 				b.Tooltip(tip)
@@ -483,7 +462,6 @@ func tabsRow(c *ui.Context, p *nui.Page, w *client.Workspace, cur string, n int)
 				pageStateOf(p.App).st.tab = id
 			}
 		}
-		secretaryTab(c, p, w, cur, n) // first, never the default (secretary.go)
 		tab("approvals", nui.T("Approvals"), n, nui.T("↑↓ select · ⏎ allow · ⌘⏎ always allow · ⌫ deny"))
 		tab("messages", nui.T("Team messages"), 0, "")
 	})

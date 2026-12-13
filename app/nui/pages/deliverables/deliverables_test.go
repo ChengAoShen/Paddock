@@ -71,10 +71,15 @@ func TestDeliverablesChinese(t *testing.T) {
 	a, tt := zhApp(t, "/deliverables", 1440)
 	pageStateOf(a).others = true
 	frames(tt)
-	for _, s := range []string{"图片", "文档", "Agent 分享的截图、文档和页面", "网址", "截图", "3 分钟前", "3 个版本"} {
+	for _, s := range []string{"图片", "文档", "网址", "截图", "3 分钟前", "3 个版本"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
+	}
+	// What the page is for is the title's hover tip, not a line under it
+	// (SPEC §11.3).
+	if tt.HasText("Agent 分享的截图、文档和页面") {
+		t.Errorf("the page's explanation is still a line under its title")
 	}
 	for _, s := range []string{"image", "markdown", "diff", "Screenshot", "url"} {
 		if tt.HasText(s) {

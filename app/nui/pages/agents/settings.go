@@ -14,6 +14,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // ── What the agent offers ───────────────────────────────────
@@ -419,11 +420,8 @@ func editorField(c *ui.Context, p *nui.Page, label, unverified string, build fun
 // unverifiedTag is the faint mark on a setting taken from a program's
 // documentation only.
 func unverifiedTag(c *ui.Context, program string) {
-	k := nui.Tok(c)
-	ui.Row(c).Height(16).Padding(0, 6).Radius(nui.RTag).Background(k.Well).Shrink(0).
-		Tooltip(nui.T("Taken from {0}'s documentation, not tested by Paddock", program)).Children(func() {
-		ui.Text(c, nui.T("not verified by Paddock")).FontSize(nui.FS2xs).FontWeight(500).TextColor(k.Text3).SingleLine()
-	})
+	kit.Chip(c, nui.T("not verified by Paddock")).
+		Tooltip(nui.T("Taken from {0}'s documentation, not tested by Paddock", program))
 }
 
 // groupOpen is whether the editor's group is unfolded: as the person left

@@ -92,7 +92,7 @@ func TestBtwPanel(t *testing.T) {
 	if !st.btw.open || st.btwFly || st.comp.text != "" {
 		t.Fatalf("the panel: open=%v over=%v, draft %q", st.btw.open, st.btwFly, st.comp.text)
 	}
-	if !tt.HasText("Kept out of the conversation") || !tt.HasText("how far along is it?") {
+	if !tt.HasText("Close side question") || !tt.HasText("how far along is it?") {
 		t.Errorf("no side panel with the question: %q", tt.Texts())
 	}
 	side := sideAnswered(t, m, tt, "a-lead", 1)
@@ -233,7 +233,7 @@ func TestBtwPhoneSheet(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !pageStateOf(a).states["a-lead"].btw.open || !tt.HasText("Kept out of the conversation") {
+	if !pageStateOf(a).states["a-lead"].btw.open || !tt.HasText("Close side question") {
 		t.Fatalf("no sheet: %q", tt.Texts())
 	}
 	if err := tt.Click("Ask a side question"); err != nil {

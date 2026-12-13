@@ -15,6 +15,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // rowLen is how many cards a row shows before "See all".
@@ -44,7 +45,7 @@ func catalogView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 				ui.Box(c).Size(96, 14).Radius(4).Background(k.Well).Margin(0, 2, 12, 2)
 				ui.Row(c).Gap(12).ClipX().Children(func() {
 					for i := range 5 {
-						nui.Card(c.Key(i)).Width(tileW).Height(tileH).Shrink(0).Padding(12).Gap(8).Children(func() {
+						kit.Card(c.Key(i)).Width(tileW).Height(tileH).Shrink(0).Padding(12).Gap(8).Children(func() {
 							ui.Row(c).Gap(12).Children(func() {
 								ui.Box(c).Size(40, 40).Radius(11).Background(k.Well)
 								ui.Column(c).Gap(6).Grow(1).Children(func() {

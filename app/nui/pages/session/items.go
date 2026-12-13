@@ -356,11 +356,11 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 					})
 					return
 				}
-				nui.Empty(c, nui.T("No messages yet"), func() { ui.Text(c, nui.T("Send the first prompt below.")) })
+				nui.Empty(c, nui.T("No messages yet"), nil) // the composer is right under it
 			}
 		})
-		// A selection in the conversation can be split out: the header's
-		// Split becomes "Split out" (head.go splitChip), never over the text.
+		// A selection in the conversation can be split out: ⌘⇧S and the
+		// ⋯'s "Split into lines…" take it (selectionOf).
 		st.selText, st.selItems = "", nil
 		shown := false
 		if sel := list.SelectedTexts(); len(sel) > 0 {

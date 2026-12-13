@@ -32,8 +32,7 @@ import (
 // U3 the overview, U4 the plan, U5 quotas and routing, U6 the conversation,
 // the board and the other resource pages.
 var cardAllowed = map[string]int{
-	"pages/agents/agents.go":                  1, // U6
-	"pages/agents/settings.go":                2, // U6
+	"pages/agents/settings.go":                1, // U6
 	"pages/board/approvals/approval_cards.go": 6, // U6
 	"pages/board/approvals/approval_forms.go": 4, // U6
 	"pages/board/approvals/approvals.go":      1, // U6
@@ -51,9 +50,8 @@ var cardAllowed = map[string]int{
 	"pages/board/graph/nodes.go":              4, // U6
 	"pages/board/graph/overlays.go":           2, // U6
 	"pages/board/graph/view.go":               1, // U6
-	"pages/board/secretary.go":                3, // U6
 	"pages/board/timeline.go":                 3, // U6
-	"pages/board/toolbar.go":                  2, // U6
+	"pages/board/toolbar.go":                  1, // U6
 	"pages/conversations/conversations.go":    4, // U6
 	"pages/conversations/import.go":           1, // U6
 	"pages/deliverables/deliverables.go":      2, // U6
@@ -62,7 +60,7 @@ var cardAllowed = map[string]int{
 	"pages/devices/machinecard.go":            1, // U6
 	"pages/devices/makehub.go":                1, // U6
 	"pages/library/catalog.go":                4, // U6
-	"pages/library/detail.go":                 6, // U6
+	"pages/library/detail.go":                 2, // U6
 	"pages/library/libimport.go":              2, // U6
 	"pages/onboarding/onboarding.go":          3, // U6
 	"pages/quotas/add.go":                     1, // U5
