@@ -570,8 +570,9 @@ func (e *Engine) asking(r *Run) {
 }
 
 // Progress is each live run's place by team: a pipeline's stage of its
-// stages, else its round (Iteration) of its round limit (0: no limit). It
-// reads the live runs in memory, no database (team.Hub.SetProgress; the
+// stages, else its round (Iteration) of its round limit; a loop with no
+// limit is left out. Under the engine's lock (TestProgressWhileRunning
+// under -race), it reads the live runs in memory, no database (team.Hub.SetProgress; the
 // snapshot's Task.Step/Of).
 func (e *Engine) Progress() map[string][2]int {
 	out := map[string][2]int{}
@@ -592,8 +593,10 @@ func (e *Engine) Progress() map[string][2]int {
 			out[r.Team] = [2]int{min(n, len(p.Stages)), len(p.Stages)}
 			continue
 		}
-		if r.Iteration > 0 || r.Limits.MaxIterations > 0 {
-			out[r.Team] = [2]int{r.Iteration, r.Limits.MaxIterations}
+		// A loop without a round limit has no "of": left out (the board
+		// shows the lead's plan) rather than round n of 0.
+		if of := r.Limits.MaxIterations; of > 0 {
+			out[r.Team] = [2]int{min(r.Iteration, of), of}
 		}
 	}
 	return out
