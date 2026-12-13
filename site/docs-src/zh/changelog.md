@@ -2,6 +2,20 @@
 
 Paddock 每个版本的变化，最新的在前。更新说明只有英文。下载见 [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases)。
 
+## 0.0.19 {#v0-0-19}
+
+*2026-12-13*
+
+0.0.19 fixes 0.0.18: conversations that vanished from projects, conversations that could not restart after their folder was cleaned up, a busy CPU, and the team board's "＋ New" opening the old full page.
+
+### Fixes {#v0-0-19-fixes}
+
+- **Conversations no longer vanish.** A project's conversations were hidden whenever one of its cleaned-up worktrees was gone and nothing in it was running. Now a conversation is hidden only when its project folder itself is gone.
+- **Clean-up no longer removes a conversation's folder right after it stops.** Over the limit of sleeping worktrees, clean-up took the newest ones, including your own lead conversations a minute after they stopped. It now never takes a conversation you started, and takes a teammate's only after six hours asleep with nothing unsaved.
+- **A conversation whose folder was removed starts again.** Restarting it makes the worktree again from its branch or last checkpoint, instead of failing with "npx was not found".
+- **Much less CPU.** The Hub keeps the conversation index in memory and reads it again only when it changes; bursts of refreshes in the app fold into one.
+- **"＋ New" on the team board always opens the small menu**, also on an empty or all-asleep board, in the timeline and in columns; a draft made from it shows at once.
+
 ## 0.0.18 {#v0-0-18}
 
 *2026-12-12*
