@@ -128,14 +128,14 @@ func needsWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 	k := nui.Tok(c)
 	if len(items) == 0 {
 		if ww == 1 && hh == 1 {
-			kit.BigNumber(c, "0", ui.Color{})
+			kit.Stat(c, "0", ui.Color{}, nui.T("All clear"))
+			return
 		}
 		nui.Note(c, nui.T("All clear"))
 		return
 	}
 	if ww == 1 && hh == 1 {
-		kit.BigNumber(c, fmt.Sprint(len(items)), k.Orange)
-		kit.Muted(c, cmp.Or(items[0].Agent, items[0].Title)+" · "+cmp.Or(items[0].Detail, items[0].Title))
+		kit.Stat(c, fmt.Sprint(len(items)), k.Orange, cmp.Or(items[0].Agent, items[0].Title), cmp.Or(items[0].Detail, items[0].Title))
 		return
 	}
 	if hh == 1 {
@@ -260,14 +260,14 @@ func runningWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) 
 	k := nui.Tok(c)
 	if len(tasks) == 0 {
 		if ww == 1 && hh == 1 {
-			kit.BigNumber(c, "0", ui.Color{})
+			kit.Stat(c, "0", ui.Color{}, nui.T("No agents running"))
+			return
 		}
 		nui.Note(c, nui.T("No agents running"))
 		return
 	}
 	if ww == 1 && hh == 1 {
-		kit.BigNumber(c, fmt.Sprint(len(tasks)), k.Green)
-		kit.Muted(c, nui.T("tasks · {0} waiting for you", len(tasks[0].Needs)))
+		kit.Stat(c, fmt.Sprint(len(tasks)), k.Green, nui.T("tasks"), nui.T("{0} waiting for you", len(tasks[0].Needs)))
 		return
 	}
 	if hh == 1 {
@@ -365,7 +365,8 @@ func workedToday(w *client.Workspace, now time.Time) int {
 func timelineWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 	if ww == 1 || hh == 1 {
 		if ww == 1 && hh == 1 {
-			kit.BigNumber(c, fmt.Sprint(workedToday(w, time.Now())), ui.Color{})
+			kit.Stat(c, fmt.Sprint(workedToday(w, time.Now())), ui.Color{}, nui.T("agents"), nui.T("worked today"))
+			return
 		}
 		kit.Muted(c, nui.T("{0} agents worked today", workedToday(w, time.Now())))
 		return
@@ -401,15 +402,21 @@ func boardColsWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int
 	if ww == 1 {
 		cols = cols[:2]
 	}
-	fs := float32(19)
-	if hh > 1 {
-		fs = 24
-	}
+	// One row high (kit.StatH) each number has its label beside it, as
+	// a 1×1 stat does; taller, the label goes under it.
 	ui.Row(c).Gap(8).MinWidth(0).Children(func() {
 		for _, col := range cols {
-			ui.Column(c).Grow(1).Width(0).MinWidth(0).Children(func() {
-				ui.Text(c, fmt.Sprint(col.n)).FontSize(fs).FontWeight(700).TextColor(col.col).SingleLine()
-				kit.Faint(c, col.label)
+			cell := ui.Column(c).Grow(1).Width(0).MinWidth(0)
+			if hh == 1 {
+				cell = ui.Row(c).Grow(1).Width(0).MinWidth(0).Gap(5).AlignItems(ui.Center)
+			}
+			cell.Children(func() {
+				fs := float32(24)
+				if hh == 1 {
+					fs = 18
+				}
+				ui.Text(c, fmt.Sprint(col.n)).FontSize(fs).LineHeight(1.1).FontWeight(700).TextColor(col.col).SingleLine().Shrink(0)
+				kit.Faint(c, col.label).Shrink(1)
 			})
 		}
 	})

@@ -71,7 +71,14 @@ func botOffAction(w *client.Workspace) (label, route string) {
 func botOff(c *ui.Context, p *nui.Page, w *client.Workspace, small bool) {
 	label, route := botOffAction(w)
 	if small {
-		kit.Muted(c, nui.T("Not on"))
+		// No room for a button under the line: the button is beside it.
+		ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			kit.Muted(c, nui.T("Not on")).Shrink(1)
+			if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnXs).Shrink(1).MinWidth(0).Clicked() {
+				p.Go(route)
+			}
+		})
+		return
 	} else {
 		nui.Note(c, nui.T("Not on. It watches every team once it is on; it uses quota only then."))
 	}
@@ -89,8 +96,7 @@ func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 			botOff(c, p, w, true)
 			return
 		}
-		kit.BigNumber(c, fmt.Sprint(suggestions(w)), ui.Color{})
-		kit.Muted(c, nui.T("suggestions for you"))
+		kit.Stat(c, fmt.Sprint(suggestions(w)), ui.Color{}, nui.T("suggestions"), nui.T("for you"))
 		return
 	}
 	st := homeState(p.App)

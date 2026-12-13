@@ -81,8 +81,7 @@ func ovPlanWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 		if it.Overdue {
 			top = nui.T("Overdue")
 		}
-		ui.Text(c, top).FontSize(22).FontWeight(700).TextColor(kit.PlanColor(c, it.Kind)).SingleLine()
-		kit.Muted(c, it.Title)
+		kit.Stat(c, top, kit.PlanColor(c, it.Kind), it.Title, ovWhen(it, now))
 		return
 	}
 	capN := max(1, int((float32(hh)*86+float32(hh-1)*14-54)/36))

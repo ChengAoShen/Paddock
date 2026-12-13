@@ -2,6 +2,7 @@ package board
 
 import (
 	"cmp"
+	"fmt"
 	"math"
 
 	"github.com/egoist/mygo/ui"
@@ -151,12 +152,7 @@ func orgWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 				team = append(team, members(w, t.ID)...)
 			}
 		}
-		ui.Row(c).Gap(4).Wrap().Children(func() {
-			for _, a := range team[:min(12, len(team))] {
-				nui.AgentDot(c.Key(a.ID), a, 9)
-			}
-		})
-		kit.Muted(c, nui.T("Lead with {0} teammates", max(0, len(team)-1)))
+		kit.Stat(c, fmt.Sprint(len(team)), ui.Color{}, nui.T("members"), nui.T("Lead with {0} teammates", max(0, len(team)-1)))
 		return
 	}
 	W := float32(ww)*178 + float32(ww-1)*14 - 28

@@ -49,15 +49,11 @@ func ovDevicesWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int
 	}
 	on, off := ovOnline(w)
 	if ww == 1 && hh == 1 {
-		ui.Row(c).AlignItems(ui.End).Children(func() {
-			kit.BigNumber(c, fmt.Sprint(on), ui.Color{})
-			ui.Text(c, fmt.Sprintf("/%d", len(w.Devices))).FontSize(16).TextColor(k.Text3).MarginBottom(4)
-		})
+		status := nui.T("All online")
 		if off != nil {
-			kit.Muted(c, nui.T("{0} offline", nui.MachineName(cmp.Or(off.Name, off.ID))))
-		} else {
-			kit.Muted(c, nui.T("All online"))
+			status = nui.T("{0} offline", nui.MachineName(cmp.Or(off.Name, off.ID)))
 		}
+		kit.Stat(c, fmt.Sprintf("%d/%d", on, len(w.Devices)), ui.Color{}, nui.T("online"), status)
 		return
 	}
 	capN := max(1, int((float32(hh)*86+float32(hh-1)*14-54)/26))

@@ -77,6 +77,18 @@ func init() {
 		"Not on":                      "没打开",
 		"Turn it on":                  "打开",
 		"Not on. It watches every team once it is on; it uses quota only then.": "没打开。打开后它会盯着所有团队，只有那时才用额度。",
+		"{0} waiting for you": "{0} 个等你",
+		"agents":              "个 Agent",
+		"for you":             "给你",
+		"members":             "名成员",
+		"online":              "台在线",
+		"requests":            "次请求",
+		"suggestions":         "条建议",
+		"tasks":               "个任务",
+		"to accept":           "验收",
+		"today":               "今天",
+		"waiting for you":     "件等你",
+		"worked today":        "今天干过活",
 	} {
 		zhNative[en] = zh
 	}

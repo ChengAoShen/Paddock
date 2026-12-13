@@ -199,8 +199,7 @@ func routesWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 		if g.Requests >= 1000 {
 			n = fmt.Sprintf("%.1fk", float64(g.Requests)/1000)
 		}
-		kit.BigNumber(c, n, ui.Color{})
-		kit.Muted(c, nui.T("requests today"))
+		kit.Stat(c, n, ui.Color{}, nui.T("requests"), nui.T("today"))
 		return
 	}
 	bodyH := float32(hh)*86 + float32(hh-1)*14 - 54

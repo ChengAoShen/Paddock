@@ -49,15 +49,6 @@ func WidgetHead(c *ui.Context, icon string, color ui.Color, name string, n int, 
 	})
 }
 
-// BigNumber is a 1×1 widget's number (.big): 28, bold, in col (the text's
-// color when col is zero).
-func BigNumber(c *ui.Context, text string, col ui.Color) ui.Element {
-	if col == (ui.Color{}) {
-		col = nui.Tok(c).Text
-	}
-	return ui.Text(c, text).FontSize(28).FontWeight(700).TextColor(col).SingleLine()
-}
-
 // Muted is a line in the second text color, one line, cut with "…".
 func Muted(c *ui.Context, s string) ui.Element {
 	return ui.Text(c, s).FontSize(nui.FSSm).TextColor(nui.Tok(c).Text2).SingleLine().MinWidth(0)
@@ -148,4 +139,40 @@ func WidgetRemove(c *ui.Context) ui.Element {
 		Label(nui.T("Remove")).Tooltip(nui.T("Remove"))
 	b.Children(func() { nui.Icon(c, "remove", 13).TextColor(ui.RGB(255, 255, 255)) })
 	return b
+}
+
+// StatH is the most a 1×1 widget's body may be tall: a cell (86) less
+// the card's padding (12 + 12), its head (22) and the gap under it (8).
+const StatH = 32
+
+// Stat is a 1×1 widget's body (.wg.xs .wb): the big number and, beside it,
+// up to two short lines (the first in the second text color, the second
+// fainter), each cut with "…", so it fits in StatH whatever the cell's
+// width or the language. A long number (a time) is drawn smaller. col is
+// the number's color (the text's when zero).
+func Stat(c *ui.Context, num string, col ui.Color, lines ...string) ui.Element {
+	k := nui.Tok(c)
+	if col == (ui.Color{}) {
+		col = k.Text
+	}
+	size := float32(24)
+	if len([]rune(num)) > 4 {
+		size = 18
+	}
+	return ui.Row(c).Gap(7).AlignItems(ui.Center).MinWidth(0).Shrink(0).Children(func() {
+		ui.Text(c, num).FontSize(size).FontWeight(700).LineHeight(1).TextColor(col).SingleLine().Shrink(0)
+		if len(lines) == 0 {
+			return
+		}
+		ui.Column(c).Gap(1).Shrink(1).MinWidth(0).Children(func() {
+			for i, s := range lines[:min(2, len(lines))] {
+				t := ui.Text(c, s).FontSize(nui.FSXs).LineHeight(1.25).SingleLine().MinWidth(0)
+				if i == 0 {
+					t.TextColor(k.Text2).FontWeight(550)
+				} else {
+					t.TextColor(k.Text3)
+				}
+			}
+		})
+	})
 }
