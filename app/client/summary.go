@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"paddock/internal/agents"
 )
 
 // What a task's team is doing now, for the board's columns and timeline:
@@ -130,7 +132,6 @@ func Summarize(w *Workspace, t Task, now time.Time) TaskSummary {
 		}
 		s.Needs = append(s.Needs, NeedItem{Kind: kind, AgentID: ap.SessionID, Agent: nonEmpty(a.Name, ap.Agent), Text: oneLine(text, 120), Approval: &ap})
 	}
-	working, live := false, false
 	var latest time.Time
 	var stepAt time.Time
 	for _, a := range team {
@@ -170,15 +171,9 @@ func Summarize(w *Workspace, t Task, now time.Time) TaskSummary {
 		case a.StartedAs != "" && a.SignedInAs != "" && a.StartedAs != a.SignedInAs && a.Status != StatusStopped:
 			s.Needs = append(s.Needs, NeedItem{Kind: NeedSignIn, AgentID: a.ID, Agent: a.Name, Text: a.StartedAs})
 		}
-		busy := a.Status == StatusRunning || a.Status == StatusStarting || a.Status == StatusWaiting || a.Background
-		if busy || a.Status == StatusQueued {
-			working = true
-		}
+		busy := Working(a) || a.State == agents.NeedsYou
 		if busy && member {
 			s.Working++
-		}
-		if a.Status != StatusStopped && !a.Asleep && !a.Ended {
-			live = true
 		}
 		for _, bt := range w.BgTasks[a.ID] {
 			if bt.Status == "running" {
@@ -225,18 +220,10 @@ func Summarize(w *Workspace, t Task, now time.Time) TaskSummary {
 	}
 	s.Ended = nonZeroTime(latest, t.Updated)
 
-	switch {
-	case len(s.Needs) > 0:
-		s.Phase = PhaseNeeds
-	case working:
-		s.Phase = PhaseWorking
-	case s.Accepted || !live:
-		s.Phase = PhaseFinished
-	default:
-		// The work is over (a done report, or its turn ended): the person
-		// looks at it and accepts it.
-		s.Phase = PhaseAccept
-	}
+	// The column: the task's State (the snapshot's, states.go) through
+	// agents.PhaseOf; the board puts a task with attention items under
+	// needs you on top of it (矛盾 13).
+	s.Phase = string(agents.PhaseOf(TaskStateOf(w, t), s.Accepted))
 	return s
 }
 

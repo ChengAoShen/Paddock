@@ -175,6 +175,7 @@ func (m *Mock) Workspace(ctx context.Context) (*Workspace, error) {
 		w.Mask = &on
 	}
 	w.Projects = listedProjects(w)   // projects.go: as the Hub's
+	applyStates(w)                   // states.go: the same derivation as a Hub without a snapshot
 	w.Attention = DeriveAttention(w) // attention.go: unified four-class queue
 	if len(m.events) > 0 {
 		w.Events = slices.Clone(m.events)

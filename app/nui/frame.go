@@ -647,15 +647,9 @@ func (a *App) topCounts(c *ui.Context, k *Tokens, w *client.Workspace, head, res
 			}
 		}
 	}
-	running, waiting := 0, 0
-	for _, x := range scope {
-		if x.Status == client.StatusRunning {
-			running++
-		}
-		if x.Status == client.StatusWaiting || pendingFor(w, x.ID) > 0 {
-			waiting++
-		}
-	}
+	// the same counts as the tray's (client.CountsOf: members, starting busy)
+	n := client.CountsOf(scope)
+	running, waiting := n.Busy(), n.NeedsYou
 	if running == 0 && waiting == 0 && machine == "" {
 		return
 	}

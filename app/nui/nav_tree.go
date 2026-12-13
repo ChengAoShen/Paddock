@@ -22,14 +22,15 @@ func ProjectOf(w *client.Workspace, ag client.Agent) string {
 	return ""
 }
 
+// pendingFor is how many items the agent has waiting for the person
+// (Agent.Waiting: the snapshot's, client/states.go).
 func pendingFor(w *client.Workspace, id string) int {
-	n := 0
-	for _, p := range w.Approvals {
-		if p.SessionID == id {
-			n++
+	for _, x := range w.Agents {
+		if x.ID == id {
+			return x.Waiting
 		}
 	}
-	return n
+	return 0
 }
 
 // agentTree is the sidebar's tree of a workspace's agents. A conversation
@@ -201,9 +202,9 @@ func (a *App) projectTree(c *ui.Context, k *Tokens, w *client.Workspace, head st
 		c := 0
 		for _, x := range append(descendants(ag.ID, kids), ag) {
 			switch {
-			case need[x.ID] || x.Status == client.StatusWaiting || pendingFor(w, x.ID) > 0:
+			case need[x.ID] || x.Shown() == client.StatusWaiting:
 				return 2
-			case x.Status == client.StatusRunning || x.Status == client.StatusStarting:
+			case client.Busy(x.State):
 				c = 1
 			}
 		}

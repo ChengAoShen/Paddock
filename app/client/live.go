@@ -64,6 +64,11 @@ type Live struct {
 	shown atomic.Value
 	// relayLimit: see LiveOptions.RelayLimit.
 	relayLimit func() bool
+	// snap is the Hub's last snapshot (snapshot.go), kept through a read
+	// that failed; noSnapAt is when the Hub said it has none (404).
+	snapMu   sync.Mutex
+	snap     *Snapshot
+	noSnapAt time.Time
 }
 
 // hubRelease is the Paddock release the Hub runs and what hosts it, asked
@@ -436,6 +441,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		attn     []AttentionItem
 		attnErr  error
 		events   []Event
+		snap     *Snapshot
 	)
 	wg.Add(4)
 	go func() { defer wg.Done(); gs, gerr = l.gateway.Status(ctx) }()
@@ -480,9 +486,11 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 			lib = l.agentd.Library(ctx)
 			attn, attnErr = l.agentd.Attention(ctx)
 			events, _ = l.Events(ctx, "")
+			snap = l.readSnapshot(ctx)
 		}
 	}()
 	wg.Wait()
+	w.Snapshot = snap
 	// A joined machine whose Hub answers but has no flow route is from
 	// before the routing routes (or its policy refuses them).
 	w.Hub.OldRouting = l.link != nil && gerr == nil && w.Flow == nil
@@ -605,12 +613,8 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		if st == StatusRunning || st == StatusWaiting || st == StatusStarting {
 			running++
 		}
-		taskStatus := st
-		if st == StatusIdle && s.Turns > 0 {
-			taskStatus = StatusDone
-		}
-		w.Tasks = append(w.Tasks, Task{ID: s.ID, ProjectID: pid, Title: title, Status: taskStatus, Branch: s.Branch,
-			Template: "solo", Lead: s.ID, Created: s.Created, Updated: s.Updated, Progress: progressOf(taskStatus)})
+		w.Tasks = append(w.Tasks, Task{ID: s.ID, ProjectID: pid, Title: title, Branch: s.Branch,
+			Template: "solo", Lead: s.ID, Created: s.Created, Updated: s.Updated})
 		icon := s.Icon
 		if icon == "" {
 			icon = byID[s.Agent].Icon
@@ -625,7 +629,6 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 			activity = s.Error
 		}
 		if s.Outage != nil {
-			st = outageStatus(st, s.Outage)
 			activity = s.Outage.Text()
 		}
 		if s.Offline {
@@ -649,6 +652,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		w.Approvals = append(w.Approvals, approvalOf(a, agentOf[a.Session], limits))
 	}
 	applySecretary(w, sec)
+	applyStates(w) // states.go: the snapshot's, else internal/agents
 	w.Drafts = drafts
 	if aerr == nil && attnErr == nil {
 		w.Attention = attn
@@ -709,16 +713,6 @@ func lastSeen(seen, now *Workspace) *Workspace {
 		}
 	}
 	return &w
-}
-
-func progressOf(s Status) float64 {
-	switch s {
-	case StatusDone:
-		return 1
-	case StatusRunning, StatusWaiting:
-		return 0.5
-	}
-	return 0
 }
 
 func nonEmpty(ss ...string) string {

@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-
-	"paddock/app/client"
 )
 
 // The icon in the macOS menu bar and the Windows / Linux notification
@@ -43,18 +41,7 @@ func (d *desktopShell) startTray() {
 	last := ""
 	refresh := func() {
 		w := data.cached()
-		running, waiting, approvals := 0, 0, 0
-		if w != nil {
-			for _, a := range w.Agents {
-				switch a.Status {
-				case client.StatusRunning:
-					running++
-				case client.StatusWaiting:
-					waiting++
-				}
-			}
-			approvals = len(w.Approvals)
-		}
+		running, waiting, approvals := trayCounts(w)
 		key := fmt.Sprint(running, waiting, approvals, uiLanguage())
 		if key == last {
 			return

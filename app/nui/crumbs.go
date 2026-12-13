@@ -77,11 +77,11 @@ func (a *App) listAgent(c *ui.Context, k *Tokens, w *client.Workspace, ag client
 		// A row with agents under it speaks for them too, as a folded row
 		// of the sidebar does: how many, their approvals, the most urgent
 		// state.
-		n, worst := pendingFor(w, ag.ID), ag.Status
+		n, worst := pendingFor(w, ag.ID), ag.Shown()
 		for _, x := range below {
 			n += pendingFor(w, x.ID)
-			if urgency(x.Status) > urgency(worst) {
-				worst = x.Status
+			if urgency(x.Shown()) > urgency(worst) {
+				worst = x.Shown()
 			}
 		}
 		if len(below) > 0 {
@@ -92,7 +92,7 @@ func (a *App) listAgent(c *ui.Context, k *Tokens, w *client.Workspace, ag client
 			return
 		}
 		ui.Text(c, StatusText(worst)).FontSize(FSXs).TextColor(k.Text3).SingleLine().Shrink(0)
-		if worst != ag.Status {
+		if worst != ag.Shown() {
 			StatusDot(c, worst, 7)
 			return
 		}

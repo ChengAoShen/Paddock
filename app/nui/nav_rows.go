@@ -120,7 +120,7 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, v *treeView, ag client.Agent, d
 		// A team opens by itself when something under it waits for the
 		// person; otherwise it stays folded (its row speaks for it).
 		for _, x := range descendants(ag.ID, kids) {
-			if x.Status == client.StatusWaiting || pendingFor(w, x.ID) > 0 {
+			if x.Shown() == client.StatusWaiting {
 				open = true
 			}
 		}
@@ -171,14 +171,14 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, v *treeView, ag client.Agent, d
 			// Folded, a row speaks for those under it too: how many, and
 			// the most urgent state among them.
 			folded := !open && len(ch) > 0
-			all, worst := n, ag.Status
+			all, worst := n, ag.Shown()
 			var below []client.Agent
 			if folded {
 				below = descendants(ag.ID, kids)
 				for _, x := range below {
 					all += pendingFor(w, x.ID)
-					if urgency(x.Status) > urgency(worst) {
-						worst = x.Status
+					if urgency(x.Shown()) > urgency(worst) {
+						worst = x.Shown()
 					}
 				}
 			}
@@ -296,7 +296,7 @@ func (a *App) subFoldRow(c *ui.Context, k *Tokens, v *treeView, parent string, s
 	pick, pending, on := first, 0, false
 	for _, x := range subs {
 		pending += pendingFor(w, x.ID)
-		if ux, up := urgency(x.Status), urgency(pick.Status); ux > up || (ux == up && x.Updated.After(pick.Updated)) {
+		if ux, up := urgency(x.Shown()), urgency(pick.Shown()); ux > up || (ux == up && x.Updated.After(pick.Updated)) {
 			pick = x
 		}
 		on = on || v.cur == x.ID
@@ -320,7 +320,7 @@ func (a *App) subFoldRow(c *ui.Context, k *Tokens, v *treeView, parent string, s
 			if pending > 0 {
 				Badge(c, pending, 16).Tooltip(T("Awaiting approval · {0}", pending))
 			} else {
-				StatusDot(c, pick.Status, 7)
+				StatusDot(c, pick.Shown(), 7)
 			}
 		})
 		if row.Clicked() {
@@ -373,7 +373,7 @@ func finished(w *client.Workspace, x client.Agent, kids map[string][]client.Agen
 		return false
 	}
 	for _, y := range descendants(x.ID, kids) {
-		if urgency(y.Status) >= urgency(client.StatusRunning) || pendingFor(w, y.ID) > 0 {
+		if urgency(y.Shown()) >= urgency(client.StatusRunning) || pendingFor(w, y.ID) > 0 {
 			return false
 		}
 	}

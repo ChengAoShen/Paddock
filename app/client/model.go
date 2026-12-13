@@ -100,6 +100,13 @@ type Workspace struct {
 	// agent (graphkids.go); no list shows them.
 	BgTasks   map[string][]BackgroundTask `json:"bg_tasks,omitempty"`
 	EndedSubs []Agent                     `json:"ended_subs,omitempty"`
+	// Snapshot is the Hub's snapshot this workspace was read with (nil from
+	// a Hub without one, and from the mock: snapshot.go). Not encoded: its
+	// Built changes every read and the watcher hashes the workspace.
+	Snapshot *Snapshot `json:"-"`
+	// Counts are the members' states and the items waiting (agents.Count),
+	// the one source of the sidebar's, tray's and Overview's numbers.
+	Counts Counts `json:"counts"`
 }
 
 // HubInfo is the workspace's Hub and how the client reaches it.
@@ -150,6 +157,9 @@ type Task struct {
 	ProjectID string    `json:"project_id"`
 	Title     string    `json:"title"`
 	Status    Status    `json:"status"`
+	// State is the task's state (agents.TaskState): the Hub's snapshot's,
+	// else derived the same way (states.go). Status is it in older words.
+	State     State     `json:"state,omitempty"`
 	Branch    string    `json:"branch,omitempty"`
 	Template  string    `json:"template,omitempty"` // solo | lead-workers | variants
 	Lead      string    `json:"lead,omitempty"`     // the lead agent's session id
@@ -257,6 +267,12 @@ type Agent struct {
 	Mode      string    `json:"mode,omitempty"`
 	ModeUntil time.Time `json:"mode_until,omitzero"`
 	Status    Status    `json:"status"`
+	// State is what the person sees (agents.StateOf), Waiting the items it
+	// has waiting for the person (agents.ItemsOf): the Hub's snapshot's,
+	// else derived the same way (states.go). Dots, badges and counts read
+	// these; Status is the program's, for what acts on it.
+	State   State `json:"state,omitempty"`
+	Waiting int   `json:"waiting,omitempty"`
 	// Background: the agent's turn is over (Status Idle) but a background
 	// task of it still runs: it reads "Running in the background".
 	Background bool `json:"background,omitempty"`
