@@ -198,6 +198,10 @@ func (g *Gateway) setProviderKey(w http.ResponseWriter, r *http.Request) {
 	}
 	g.byID[id] = p
 	g.pmu.Unlock()
+	if err := g.dropGoneLocked(id); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	g.log.Info("provider key replaced", "id", id, "by", requester(r))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"id": id})
@@ -222,6 +226,10 @@ func (g *Gateway) removeProvider(w http.ResponseWriter, r *http.Request) {
 	delete(g.keyed, id)
 	g.pmu.Unlock()
 	if err := g.dropAccountPrefsLocked(id, ""); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := g.dropSeatsOf(id, ""); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -273,6 +281,10 @@ func (g *Gateway) removeAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	if !g.hasAccount(acctKey(p.ID(), acct)) {
 		if err := g.dropAccountPrefsLocked(p.ID(), acct); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if err := g.dropSeatsOf(p.ID(), acct); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}

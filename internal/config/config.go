@@ -233,6 +233,8 @@ type Group struct {
 	//   usage  the least used (by its fullest window) first
 	//   pace   the most allowance left per hour until its reset first, so
 	//          every window lasts until it renews
+	//   cheap  the cheapest first: subscriptions (already paid for) before
+	//          pay-as-you-go, each by the model's list price
 	Strategy string `json:"strategy,omitempty"`
 	// Tiers make the group route by difficulty (按难度路由): each request
 	// is scored light, standard or heavy and sent to that tier's ref.
@@ -252,7 +254,39 @@ type Group struct {
 	// CrossVendor turns off Harness Affinity for this group, letting
 	// cross-vendor models rank equally with the calling agent's native family.
 	CrossVendor bool `json:"cross_vendor,omitempty"`
+	// Seats, when set, are the group's candidates as model + account, in
+	// order (the Routing page's drawer): a seat with an Account limits its
+	// model to that account in this group; one without takes every
+	// account of the model. Models is then the seats' refs, in order.
+	Seats []GroupSeat `json:"seats,omitempty"`
+	// SwitchBelow moves an account to the back of the group once less
+	// than this percent of its allowance is left (0: only when used up).
+	SwitchBelow int `json:"switch_below,omitempty"`
+	// SwitchAfter moves an account to the back of the group after this
+	// many errors in a row, until it serves again (0: never by count).
+	SwitchAfter int `json:"switch_after,omitempty"`
+	// DefaultFor names who the group serves when they ask for group/auto
+	// ("let Paddock pick"): DefaultLead, DefaultTeammates, DefaultTitles.
+	// One group at most is the default for each.
+	DefaultFor []string `json:"default_for,omitempty"`
 }
+
+// GroupSeat is one candidate of a group: a model ref ("provider/model")
+// and, optionally, one account of that provider.
+type GroupSeat struct {
+	Ref     string `json:"ref"`
+	Account string `json:"account,omitempty"`
+}
+
+// Who a group can be the default for (Group.DefaultFor).
+const (
+	DefaultLead      = "lead"      // a team's lead
+	DefaultTeammates = "teammates" // a team's other members
+	DefaultTitles    = "titles"    // titles, summaries and other housekeeping requests
+)
+
+// DefaultRoles are Group.DefaultFor's values, in the order shown.
+var DefaultRoles = []string{DefaultLead, DefaultTeammates, DefaultTitles}
 
 // Tiers are a difficulty-routed group's destinations, each a ref
 // ("group/<id>" or "provider/model"); an empty tier falls back to the

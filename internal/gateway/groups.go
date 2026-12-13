@@ -79,6 +79,9 @@ func (g *Gateway) checkGroup(gr *config.Group, extra map[string]bool) error {
 	if !validStrategy(gr.Strategy) {
 		return bad("unknown strategy %s", gr.Strategy)
 	}
+	if err := g.checkGroupRules(gr); err != nil {
+		return err
+	}
 	gr.Models = dedupe(gr.Models)
 	if gr.Models == nil {
 		gr.Models = []string{}
@@ -119,6 +122,13 @@ func (g *Gateway) checkGroup(gr *config.Group, extra map[string]bool) error {
 // saveGroups applies change to the groups in gateway.json and to those
 // in force, both or neither.
 func (g *Gateway) saveGroups(change func([]config.Group) ([]config.Group, error)) error {
+	settingsFileMu.Lock()
+	defer settingsFileMu.Unlock()
+	return g.saveGroupsLocked(change)
+}
+
+// saveGroupsLocked is saveGroups; the caller holds settingsFileMu.
+func (g *Gateway) saveGroupsLocked(change func([]config.Group) ([]config.Group, error)) error {
 	g.gmu.Lock()
 	defer g.gmu.Unlock()
 	cur := make([]config.Group, 0, len(g.groups))
@@ -146,7 +156,7 @@ func (g *Gateway) saveGroups(change func([]config.Group) ([]config.Group, error)
 		if fg == nil {
 			fg = []config.Group{}
 		}
-		if err := setJSONKey(p, "groups", fg); err != nil {
+		if err := setJSONKeyLocked(p, "groups", fg); err != nil {
 			return err
 		}
 	}
@@ -182,7 +192,7 @@ func (g *Gateway) putGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	err := g.saveGroups(func(gs []config.Group) ([]config.Group, error) {
 		out := slices.DeleteFunc(slices.Clone(gs), func(x config.Group) bool { return x.ID == gr.ID })
-		return append(out, gr), nil
+		return onlyDefault(append(out, gr), gr), nil
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -274,8 +284,24 @@ type TrySeat struct {
 	LongWindowProtected bool    `json:"long_window_protected,omitempty"`
 	NativeHarness       bool    `json:"native_harness,omitempty"`
 	// Skip is why plan left a skipped account out (SkipPaused,
-	// SkipSpent, SkipResting); "" for a seat it would try.
+	// SkipSpent, SkipResting, SkipNotListed); "" for a seat it would try.
 	Skip string `json:"skip,omitempty"`
+	// Moved is why the group's thresholds put this seat behind the
+	// others (MovedLow, MovedErrors); Errors is its errors in a row.
+	Moved  string `json:"moved,omitempty"`
+	Errors int    `json:"errors,omitempty"`
+	// Price is the model's list price, USD per million tokens in and
+	// out, when the group picks the cheapest (0 unknown).
+	Price float64 `json:"price,omitempty"`
+}
+
+// TryRules are the group's own rules the dry run applied.
+type TryRules struct {
+	Group       string `json:"group"`
+	SwitchBelow int    `json:"switch_below,omitempty"`
+	SwitchAfter int    `json:"switch_after,omitempty"`
+	// Listed: the group names candidates with accounts.
+	Listed bool `json:"listed,omitempty"`
 }
 
 // TryResult is where a request would go now, and why.
@@ -296,6 +322,17 @@ type TryResult struct {
 	NoSticky bool `json:"no_sticky,omitempty"`
 	// Nothing says why nothing would serve it.
 	Nothing string `json:"nothing,omitempty"`
+	// Role is who the dry run asked as (lead, teammates, titles; "" no
+	// one), and Defaulted the role whose default group group/auto went
+	// to (Group.DefaultFor), with DefaultGroup that group.
+	Role         string `json:"role,omitempty"`
+	Defaulted    string `json:"defaulted,omitempty"`
+	DefaultGroup string `json:"default_group,omitempty"`
+	// Rules are the group's thresholds and candidates, when it has any.
+	Rules *TryRules `json:"rules,omitempty"`
+	// Paused are the accounts, every one paused, when that is why nothing
+	// would serve it.
+	Paused []string `json:"paused,omitempty"`
 }
 
 // Try is where a request for model, shaped as raw (an Anthropic Messages
@@ -308,6 +345,14 @@ func (g *Gateway) Try(ctx context.Context, model string, raw []byte) (TryResult,
 // TryForHarness is Try evaluated for a specific agent harness (codex, claude,
 // gemini, or "" for neutral), powering the Routing UI's live landing preview.
 func (g *Gateway) TryForHarness(ctx context.Context, model, harness string, raw []byte) (TryResult, error) {
+	return g.TryAs(ctx, model, harness, "", raw)
+}
+
+// TryAs is TryForHarness asked as role (config.DefaultRoles, or "").
+func (g *Gateway) TryAs(ctx context.Context, model, harness, role string, raw []byte) (TryResult, error) {
+	if role != "" && !slices.Contains(config.DefaultRoles, role) {
+		return TryResult{}, bad("role is lead, teammates or titles")
+	}
 	var m map[string]any
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return TryResult{}, bad("the sample is not a request: %v", err)
@@ -322,8 +367,12 @@ func (g *Gateway) TryForHarness(ctx context.Context, model, harness string, raw 
 		return TryResult{}, bad("the sample is not a request: %v", err)
 	}
 	in.background = isBackgroundRequest(in.hub, in.model, in.compact)
+	used := g.applyDefault(in, role)
 	g.pickTier(ctx, in)
-	res := TryResult{Model: model, Tier: in.tier, TierReason: in.tierWhy, TierFallback: in.tierFallback, RoutedAs: in.routeAs()}
+	res := TryResult{Model: model, Tier: in.tier, TierReason: in.tierWhy, TierFallback: in.tierFallback, RoutedAs: in.routeAs(), Role: role}
+	if used != "" {
+		res.Defaulted, res.DefaultGroup = used, strings.TrimPrefix(in.model, "group/")
+	}
 	targets := g.Resolve(ctx, in.routeAs())
 	if g.shouldFilterScarce(in) {
 		targets = filterScarceTargets(targets)
@@ -340,6 +389,10 @@ func (g *Gateway) TryForHarness(ctx context.Context, model, harness string, raw 
 	}
 	p := g.plan(in, targets, turn)
 	now := pool.Now()
+	if gr := p.rules; gr != nil {
+		res.Rules = &TryRules{Group: gr.ID, SwitchBelow: gr.SwitchBelow, SwitchAfter: gr.SwitchAfter, Listed: len(gr.Seats) > 0}
+	}
+	cheap := res.Strategy == pool.Cheapest
 	ts := func(s seat) TrySeat {
 		used, _ := s.a.State.UsedFor(s.t.Model)
 		bill := s.billing
@@ -347,7 +400,7 @@ func (g *Gateway) TryForHarness(ctx context.Context, model, harness string, raw 
 			bill = g.billingOf(s.t.Provider)
 		}
 		cost := pool.ClassifyAccount(&s.a.State, bill, s.t.Model, now)
-		return TrySeat{
+		out := TrySeat{
 			Provider:            s.t.Provider.ID(),
 			Model:               s.t.Model,
 			AccountID:           s.a.ID,
@@ -358,7 +411,15 @@ func (g *Gateway) TryForHarness(ctx context.Context, model, harness string, raw 
 			TierReason:          cost.Reason,
 			LongWindowProtected: cost.LongWindowProtected,
 			NativeHarness:       in.harness != "" && matchesHarness(in.harness, s.t),
+			Moved:               p.moved[seatKey(s.t, s.a)],
+			Errors:              s.a.State.FailStreak(now),
 		}
+		if cheap {
+			if pr := listPrice(g.prices, s.t.Model); pr > 0 {
+				out.Price = pr
+			}
+		}
+		return out
 	}
 	kept := map[string]bool{}
 	for _, s := range p.ordered {
@@ -378,8 +439,8 @@ func (g *Gateway) TryForHarness(ctx context.Context, model, harness string, raw 
 		res.Nothing = OwnLoginOut
 		return res, nil
 	}
-	if len(p.ordered) == 0 && len(g.pausedAccounts(targets)) > 0 {
-		res.Nothing = "every account for it is paused"
+	if paused := p.allPaused(); len(paused) > 0 {
+		res.Nothing, res.Paused = "every account for it is paused", paused
 		return res, nil
 	}
 	if len(p.ordered) == 0 {
@@ -396,6 +457,7 @@ func (g *Gateway) tryRoute(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Model   string          `json:"model"`
 		Harness string          `json:"harness"`
+		Role    string          `json:"role"`
 		Shape   string          `json:"shape"`
 		Request json.RawMessage `json:"request"`
 	}
@@ -412,7 +474,7 @@ func (g *Gateway) tryRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		raw = []byte(s)
 	}
-	res, err := g.TryForHarness(r.Context(), req.Model, req.Harness, raw)
+	res, err := g.TryAs(r.Context(), req.Model, req.Harness, req.Role, raw)
 	if err != nil {
 		writeErr(w, err)
 		return

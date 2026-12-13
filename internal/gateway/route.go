@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"paddock/internal/claudebridge"
+	"paddock/internal/config"
 	"paddock/internal/masking"
 	"paddock/internal/pool"
 	"paddock/internal/providers"
@@ -33,6 +34,7 @@ type seat struct {
 	ti      int              // index of t among the targets
 	load    int              // the other conversations on the account now (plan)
 	billing pool.BillingInfo // provider billing metadata for cost-tier ordering
+	price   float64          // the model's list price (ListPrice), -1 unpriced
 }
 
 func (s seat) PoolState() *pool.State    { return &s.a.State }
@@ -67,6 +69,29 @@ type routePlan struct {
 	// skips says, by seatKey, why plan left a seat out: SkipPaused,
 	// SkipSpent or SkipResting (the dry run's "skipped, because").
 	skips map[string]string
+	// moved says, by seatKey, why the group's thresholds put a seat
+	// behind the others (MovedLow, MovedErrors).
+	moved map[string]string
+	// paused are the accounts ("provider/account") left out as paused.
+	paused []string
+	// rules is the configured group whose rules applied, if any.
+	rules *config.Group
+}
+
+// allPaused is, when no seat is left and every account the request could
+// have gone to is paused, those accounts; else nil.
+func (p routePlan) allPaused() []string {
+	if len(p.ordered) > 0 || len(p.paused) == 0 {
+		return nil
+	}
+	for _, why := range p.skips {
+		if why != SkipPaused && why != SkipNotListed {
+			return nil
+		}
+	}
+	out := slices.Clone(p.paused)
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // Why plan left an account out (TrySeat.Skip).
@@ -74,6 +99,7 @@ const (
 	SkipPaused  = "paused"  // the person paused it (config.AccountPrefs)
 	SkipSpent   = "spent"   // a window that limits the model is used up
 	SkipResting = "resting" // cooling down after a failure
+	// SkipNotListed (grouprules.go): the group lists other accounts.
 )
 
 // seatKey names a target's account in routePlan.skips.
@@ -104,11 +130,23 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 	p.skips = map[string]string{}
 	skip := func(t Target, a *providers.Account, why string) { p.skips[seatKey(t, a)] = why }
 	on := g.load.active(pool.Now().Add(-activeFor))
+	gr, hasRules := g.rulesGroup(in)
+	if hasRules {
+		p.rules = &gr
+	}
 	for i, t := range targets {
 		bill := g.billingOf(t.Provider)
+		price := listPrice(g.prices, t.Model)
 		for _, a := range t.Provider.Accounts() {
+			if hasRules {
+				if _, ok := seatRank(gr, t, a.ID); !ok {
+					skip(t, a, SkipNotListed) // the group names other accounts of this model
+					continue
+				}
+			}
 			if g.prefsOf(t.Provider.ID(), a.ID).Paused {
 				skip(t, a, SkipPaused) // no seat, no "try again at"
+				p.paused = append(p.paused, acctKey(t.Provider.ID(), a.ID))
 				continue
 			}
 			later(a.State.RestUntil())
@@ -122,8 +160,13 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 			if slices.Contains(ss, in.logSession()) {
 				n--
 			}
-			seats = append(seats, seat{t: t, a: a, ti: i, load: n, billing: bill})
+			seats = append(seats, seat{t: t, a: a, ti: i, load: n, billing: bill, price: price})
 		}
+	}
+	if hasRules {
+		// The candidates' order: what order and rotate keep, and the
+		// others' tie-break.
+		seats = pickSeats(gr, seats, func(s seat, why string) { skip(s.t, s.a, why) })
 	}
 	p.ordered = pool.OrderWithOptions(g.orderFor(in.routeAs(), targets), seats, pool.Now(), turn, pool.OrderOptions{
 		Model:          targets[0].Model,
@@ -161,11 +204,22 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 	if g.shouldApplyAffinity(in) {
 		p.ordered = prioritizeHarness(p.ordered, in.harness)
 	}
+	if hasRules {
+		// When to move on: after the order, the affinity and the
+		// priorities, an account past the group's thresholds goes behind
+		// the others.
+		p.ordered, p.moved = moveBack(gr, p.ordered)
+	}
 	// Prompt Cache Invariant: once a conversation lands on (provider, model,
 	// account), stickiness ALWAYS beats ranking and strategy ordering, yielding
 	// only to resting, spent, or >= 98% exhaustion.
 	if in.stick != "" && !in.background {
+		before := p.ordered
 		p.ordered, p.stuck = g.sticky.first(in.stick, p.ordered)
+		if p.stuck && p.moved[seatKey(p.ordered[0].t, p.ordered[0].a)] != "" {
+			// The group says move on from it: the conversation does.
+			p.ordered, p.stuck = before, false
+		}
 	}
 	return p
 }
@@ -209,8 +263,8 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 		g.flow.add(entry, refused)
 	}()
 	if len(ordered) == 0 {
-		if paused := g.pausedAccounts(targets); len(paused) > 0 {
-			msg := "every account for this model is paused (" + strings.Join(paused, ", ") + ")"
+		if paused := p.allPaused(); len(paused) > 0 {
+			msg := pausedText(in.routeAs(), paused)
 			entry.Status, entry.Reason = http.StatusServiceUnavailable, msg
 			w.Header().Set("X-Should-Retry", "false")
 			writeError(w, in.format, entry.Status, "api_error", msg)
@@ -432,4 +486,15 @@ func canonicalModel(model string, targets []Target) string {
 		}
 	}
 	return pid + "/" + model
+}
+
+// pausedText is the refusal for a request every account of which is
+// paused: what was asked, the accounts, and where to resume one.
+func pausedText(asked string, paused []string) string {
+	what := "this model"
+	if strings.HasPrefix(asked, "group/") {
+		what = asked
+	}
+	return "every account for " + what + " is paused (" + strings.Join(paused, ", ") +
+		"): Paddock sends it nowhere until one is resumed on the Quotas page"
 }

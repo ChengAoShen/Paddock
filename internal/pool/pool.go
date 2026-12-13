@@ -333,6 +333,18 @@ func (s *State) Fail(f Failure, resetAt time.Time) time.Duration {
 	return d
 }
 
+// FailStreak is how many times in a row the account has failed, as the
+// rest ladder counts them: 0 once it served, or 30 minutes after its last
+// failure.
+func (s *State) FailStreak(now time.Time) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.streak == 0 || now.Sub(s.lastFail) > 30*time.Minute {
+		return 0
+	}
+	return s.streak
+}
+
 // Succeed clears the failure streak, and a rest whose end was a guess
 // (the vendor told none): the account just served a request.
 func (s *State) Succeed() {
@@ -587,13 +599,38 @@ const (
 	Rotate    = "rotate"
 	LeastUsed = "usage"
 	Pace      = "pace"
+	Cheapest  = "cheap"
 )
 
 // Strategies lists every accepted strategy name (including legacy "usage").
-var Strategies = []string{Smart, Ordered, Rotate, LeastUsed, Pace}
+var Strategies = []string{Smart, Ordered, Rotate, LeastUsed, Pace, Cheapest}
 
-// PrimaryStrategies lists the four strategies shown in the Routing UI.
-var PrimaryStrategies = []string{Smart, Pace, Ordered, Rotate}
+// PrimaryStrategies lists the strategies shown in the Routing UI.
+var PrimaryStrategies = []string{Smart, Pace, Ordered, Rotate, Cheapest}
+
+// Priced is a Candidate that knows its model's list price (USD per
+// million tokens, input and output together; < 0 when unknown), which
+// Cheapest orders by.
+type Priced interface {
+	ListPrice() float64
+}
+
+// cheapKey is what Cheapest sorts by: what one more request costs (0 on a
+// subscription or a local model, already paid for; the list price on
+// pay-as-you-go), then the list price itself; unknown prices last.
+func cheapKey(c any, cost AccountCost) (marginal, list float64) {
+	list = -1
+	if p, ok := c.(Priced); ok {
+		list = p.ListPrice()
+	}
+	if list < 0 {
+		list = 1e9
+	}
+	if cost.Tier == CostPaygCredits {
+		return list, list
+	}
+	return 0, list
+}
 
 // NormalizeStrategy maps accepted aliases ("auto" -> "smart") to their
 // canonical strategy name.
@@ -633,6 +670,9 @@ func OrderFor[T Candidate](strategy string, cands []T, now time.Time, turn uint6
 //     those it does;
 //   - pace: the most allowance left per hour until reset first, so each
 //     window lasts until it renews (unknown goes after known).
+//   - cheap: subscriptions and local models (nothing more to pay) before
+//     pay-as-you-go, each by its model's list price (Priced), the cheapest
+//     first; config order among equals.
 //
 // Under smart, usage and pace, accounts whose use no window tells (API
 // keys) go among themselves by what was sent to them lately (State.Lately),
@@ -650,6 +690,7 @@ func OrderWithOptions[T Candidate](strategy string, cands []T, now time.Time, tu
 		score   float64
 		lateTok float64
 		lateReq float64
+		cheap   [2]float64
 		i       int
 	}
 	var rs []ranked
@@ -669,6 +710,9 @@ func OrderWithOptions[T Candidate](strategy string, cands []T, now time.Time, tu
 		used, reset := st.UsedFor(model)
 		r := ranked{c: c, tier: 1, cost: cost, used: used, known: used >= 0, reset: reset, i: i}
 		r.lateTok, r.lateReq = st.Lately(now)
+		if strategy == Cheapest {
+			r.cheap[0], r.cheap[1] = cheapKey(c, cost)
+		}
 		switch {
 		case used >= 98 && !st.OnOverflowCredits(model, now):
 			r.tier = 3
@@ -728,6 +772,14 @@ func OrderWithOptions[T Candidate](strategy string, cands []T, now time.Time, tu
 				return x.score > y.score
 			}
 		case Ordered, Rotate:
+			return x.i < y.i
+		case Cheapest:
+			if x.cheap != y.cheap {
+				if x.cheap[0] != y.cheap[0] {
+					return x.cheap[0] < y.cheap[0]
+				}
+				return x.cheap[1] < y.cheap[1]
+			}
 			return x.i < y.i
 		default: // smart: 4-tier cost ladder + expiry urgency + off-peak
 			if x.cost.Rank != y.cost.Rank {
