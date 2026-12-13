@@ -256,8 +256,7 @@ func TestAllPausedGroupLiveRefusal(t *testing.T) {
 	}
 }
 
-// A removed account leaves no candidate behind in gateway.json; a model
-// whose listed accounts all went stays, with any account.
+// A removed account leaves no candidate behind in gateway.json.
 func TestRemovedAccountLeavesGroups(t *testing.T) {
 	g, put, path := rulesGW(t, config.Group{ID: "g", Models: []string{"a/m"}})
 	if c, b := put("g", `{"seats":[{"ref":"a/m","account":"key1"},{"ref":"a/m","account":"key2"},{"ref":"b/n","account":"key1"}]}`); c != 200 {
@@ -299,4 +298,67 @@ func TestRemovedAccountLeavesGroups(t *testing.T) {
 func mustJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+// A model whose only listed account is removed leaves the group: it does
+// not widen to the model's other accounts, which the person kept off it.
+func TestRemovedAccountDoesNotWidenGroup(t *testing.T) {
+	g, put, _ := rulesGW(t, config.Group{ID: "g", Models: []string{"a/m"}})
+	if c, b := put("g", `{"strategy":"order","seats":[{"ref":"a/m","account":"key1"},{"ref":"b/n"}]}`); c != 200 {
+		t.Fatalf("save: %d %s", c, b)
+	}
+	settingsFileMu.Lock()
+	err := g.dropSeatsOf("a", "key1")
+	settingsFileMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gr, _ := g.configured("g")
+	if !same(gr.Models, []string{"b/n"}) || gr.Seats != nil {
+		t.Fatalf("after key1: models %v seats %+v", gr.Models, gr.Seats)
+	}
+	seats, _ := tryAs(t, g, "group/g", "")
+	if !same(seats, []string{"b/key1"}) {
+		t.Fatalf("seats %v: another account of a/m serves the group", seats)
+	}
+}
+
+// When every member is past the group's threshold, a conversation keeps
+// its account (and its prompt cache): there is nowhere better to move on to.
+func TestGroupSwitchStaysStuckWhenAllMoved(t *testing.T) {
+	g, _, _ := rulesGW(t, config.Group{ID: "g", Strategy: "order", Models: []string{"a/m", "b/n"}, SwitchBelow: 20})
+	for _, k := range [][2]string{{"a", "key1"}, {"a", "key2"}, {"a", "key3"}, {"b", "key1"}} {
+		acctOf(g, k[0], k[1]).SetWindow("5h", pool.Window{UsedPercent: 85, Minutes: 300, ResetAt: pool.Now().Add(time.Hour)})
+	}
+	targets := g.Resolve(t.Context(), "group/g")
+	var bt Target
+	for _, x := range targets {
+		if x.Provider.ID() == "b" {
+			bt = x
+		}
+	}
+	g.sticky.set("conv", bt, bt.Provider.Accounts()[0], "", "")
+	p := g.plan(&inbound{model: "group/g", stick: "conv"}, targets, 0)
+	if !p.stuck || p.ordered[0].t.Provider.ID() != "b" {
+		t.Fatalf("moved off its account though every member is low: stuck %v first %s", p.stuck, p.ordered[0].t.String())
+	}
+}
+
+// The team layer is asked who the caller is only for group/auto, not on
+// every request.
+func TestRoleAskedOnlyForAuto(t *testing.T) {
+	g, _, _ := rulesGW(t, config.Group{ID: "g", Models: []string{"a/m"}})
+	g.cfg.Accounts = map[string]config.AccountPrefs{"a/key1": {Paused: true}, "a/key2": {Paused: true}, "a/key3": {Paused: true}}
+	asked := 0
+	g.SetRoleOf(func(string) string { asked++; return "" })
+	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"model":"a/m","max_tokens":16,"messages":[{"role":"user","content":"hello"}]}`))
+	req.Header.Set("x-paddock-session", "s1")
+	rec := httptest.NewRecorder()
+	g.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	if asked != 0 {
+		t.Fatalf("role asked %d times for a model named outright", asked)
+	}
 }

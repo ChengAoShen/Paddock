@@ -297,8 +297,12 @@ func onlyDefault(gs []config.Group, keep config.Group) []config.Group {
 
 // dropSeatsOf removes account (every account of provider when "") from
 // the groups' candidates, in gateway.json and in force: a removed account
-// leaves no entry behind. A group left with no candidate keeps its models
-// (any account of them). The caller holds settingsFileMu.
+// leaves no entry behind. A candidate held to a removed account goes with
+// it, and so does its model when no other candidate names it: the group
+// never widens to accounts the person left out (another account of that
+// model may be one they keep off this group, a paid key say). A group left
+// with no account named keeps its remaining models, any account of them.
+// The caller holds settingsFileMu.
 func (g *Gateway) dropSeatsOf(provider, account string) error {
 	gone := func(s config.GroupSeat) bool {
 		pid, _, _ := strings.Cut(s.Ref, "/")
@@ -313,24 +317,19 @@ func (g *Gateway) dropSeatsOf(provider, account string) error {
 			if !slices.ContainsFunc(gr.Seats, gone) {
 				continue
 			}
-			// A model whose every listed account went stays a candidate,
-			// with any account, where it was.
 			var seats []config.GroupSeat
 			var refs []string
 			for _, s := range gr.Seats {
-				if gone(s) {
-					kept := slices.ContainsFunc(gr.Seats, func(x config.GroupSeat) bool { return x.Ref == s.Ref && !gone(x) })
-					if kept {
-						continue
-					}
-					s.Account = ""
+				if gone(s) || slices.Contains(seats, s) {
+					continue
 				}
-				if !slices.Contains(seats, s) {
-					seats = append(seats, s)
-					refs = append(refs, s.Ref)
-				}
+				seats = append(seats, s)
+				refs = append(refs, s.Ref)
 			}
 			gr.Seats, gr.Models = seats, dedupe(refs)
+			if gr.Models == nil {
+				gr.Models = []string{}
+			}
 			if !slices.ContainsFunc(seats, func(x config.GroupSeat) bool { return x.Account != "" }) {
 				gr.Seats = nil // nothing left to say which accounts: its models, any account
 			}
