@@ -76,6 +76,13 @@ type Worktree struct {
 	Detached bool   `json:"detached,omitempty"`
 	// Paddock marks worktrees Paddock created (on a paddock/ branch).
 	Paddock bool `json:"paddock,omitempty"`
+	// Locked is set when git holds a lock on it (`git worktree lock`),
+	// with LockReason when one was given.
+	Locked     bool   `json:"locked,omitempty"`
+	LockReason string `json:"lock_reason,omitempty"`
+	// Copied counts the files a new worktree got from .worktreeinclude
+	// (CopyIncluded).
+	Copied int `json:"copied,omitempty"`
 }
 
 // CreateOptions describe a new worktree.
@@ -123,7 +130,8 @@ func Create(o CreateOptions) (Worktree, error) {
 		return Worktree{}, err
 	}
 	head, _ := git(path, nil, "rev-parse", "HEAD")
-	return Worktree{Path: path, Branch: o.Branch, Head: head, Paddock: strings.HasPrefix(o.Branch, "paddock/")}, nil
+	copied, _ := CopyIncluded(top, path) // best effort: the worktree is there either way
+	return Worktree{Path: path, Branch: o.Branch, Head: head, Paddock: strings.HasPrefix(o.Branch, "paddock/"), Copied: copied}, nil
 }
 
 // List lists the repository's worktrees, the main one first.
@@ -152,6 +160,10 @@ func List(repo string) ([]Worktree, error) {
 		case "detached":
 			if cur != nil {
 				cur.Detached = true
+			}
+		case "locked":
+			if cur != nil {
+				cur.Locked, cur.LockReason = true, v
 			}
 		}
 	}
