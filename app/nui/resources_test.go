@@ -44,10 +44,34 @@ func TestQuotasPage(t *testing.T) {
 	}
 	// the sessions on an account now, and what its plan offers beyond its
 	// models
-	for _, s := range []string{"1 conversation on it now", "2 conversations on it now", "1M context", "Fast mode"} {
+	for _, s := range []string{"1 conversation on it now", "2 conversations on it now"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
+	}
+	// The plan's extras are chips of the account's details, which float
+	// by its card as it is clicked; the cards under it stay put.
+	under, _ := tt.Find("ChatGPT Pro")
+	if tt.HasText("1M context") {
+		t.Error("the details show before the card is clicked")
+	}
+	if err := tt.Click("Claude Max"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	for _, s := range []string{"1M context", "Fast mode"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in the details: %q", s, tt.Texts())
+		}
+	}
+	if after, _ := tt.Find("ChatGPT Pro"); after != under {
+		t.Errorf("opening the details moved the next card from %v to %v", under, after)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if tt.HasText("1M context") {
+		t.Error("Escape did not close the details")
 	}
 	a.Router.Push("/quotas?add=1")
 	tt.Frame()

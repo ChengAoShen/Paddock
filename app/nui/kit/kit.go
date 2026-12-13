@@ -28,12 +28,11 @@ func Card(c *ui.Context) ui.Element {
 }
 
 // CardButton is a card that is one button: the whole card clicks (a
-// quota account opening its details). label names it for assistive
-// technology.
-func CardButton(c *ui.Context, label string) ui.Element {
+// quota account opening its details). Its texts name it.
+func CardButton(c *ui.Context) ui.Element {
 	k := nui.Tok(c)
 	b := nui.Frost(c, ui.ButtonBase(c).Radius(nui.RCard).Clip()).Padding(14, 16).Gap(10).MinWidth(0).
-		Column().Justify(ui.Start).AlignItems(ui.Stretch).Label(label)
+		Column().Justify(ui.Start).AlignItems(ui.Stretch)
 	if b.Hovered() {
 		b.BorderColor(k.AccentLine)
 	}

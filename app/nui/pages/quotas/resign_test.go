@@ -30,6 +30,10 @@ func (s expiredClaude) Workspace(ctx context.Context) (*client.Workspace, error)
 // opens the Subscriptions sign-in for Claude; the other cards have none.
 func TestSignInAgain(t *testing.T) {
 	a, tt := joinedApp(t, expiredClaude{client.NewMock(false)}, "/quotas")
+	if tt.HasText("Sign in again") {
+		t.Fatal("Sign in again on the card: it is in the account's details")
+	}
+	openDetail(a, tt, "claude/max")
 	if !tt.HasText("Sign in again") {
 		t.Fatalf("no button: %q", tt.Texts())
 	}
