@@ -489,7 +489,7 @@ func TestSplitPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("More", "Split into lines…"); err != nil {
+	if err := tt.ChooseMenuItem("Split into lines…"); err != nil {
 		t.Fatalf("%v; menu %q", err, tt.Menu())
 	}
 	tt.Frame()
@@ -544,7 +544,7 @@ func TestShots(t *testing.T) {
 		{"session-split-light", "/session/a-lead", false, false, 1440, 900, func(a *nui.App, tt *ui.Tester) {
 			_ = tt.Click("More")
 			tt.Frame()
-			_ = tt.ChooseMenuItem("More", "Split into lines…")
+			_ = tt.ChooseMenuItem("Split into lines…")
 			tt.Frame()
 		}},
 		{"session-composer-light", "/session/a-backend", false, false, 1440, 900, func(a *nui.App, tt *ui.Tester) {

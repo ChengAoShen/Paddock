@@ -59,10 +59,12 @@ func teamOps(s client.Source) (client.TeamAPI, error) {
 	return nil, client.ErrUnsupported
 }
 
-// header is the session's header in its panel (session.tsx SessHead): the
-// agent's name (double-click renames), its state, its program, machine,
-// branch and tokens, the branches where the conversation forks, the
-// conversation/terminal switch, Split, Changes and the operations menu.
+// header is the session's header in its panel (SPEC §4): the agent's
+// name (double-click renames), its state and role, its task, its program,
+// model, machine and context use; Changes · N, Side question, Background
+// · N while there are background tasks, and the ⋯. In a row of columns
+// every header has the same lines (the project's name on top, the task
+// line kept even when empty), so their bodies start at the same height.
 func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	k := nui.Tok(c)
 	a := d.Agent
@@ -74,9 +76,9 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 	if p.Phone {
 		hd.Gap(8).Padding(12) // the switch, the side question and the ⋯ beside the name
 	}
-	if st.head.col == "focused" {
-		hd.Background(k.AccentSoft.Alpha(.6)) // the focused column, quietly
-	}
+	// The focused column's header looks as the others do (no tint): the
+	// column bar and the composer's focus say which one has the keys.
+	inCols := st.head.col != "" && !p.Phone
 	full := nui.Can(w, "full")
 	hd.Children(func() {
 		if isSecretary(a) {
@@ -86,6 +88,11 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 		}
 		col := ui.Column(c).Gap(2).MinWidth(0).Shrink(1)
 		col.Children(func() {
+			if inCols {
+				// The project's line, kept when there is none: the columns'
+				// headers are the same height.
+				ui.Text(c, projectName(w, a)).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine().Height(colLineH).Shrink(1).MinWidth(0)
+			}
 			ui.Row(c).Gap(8).MinWidth(0).Children(func() {
 				nameView(c, p, st, a, full)
 				if w != nil {
@@ -103,6 +110,8 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 				flat := strings.Join(strings.Fields(task), " ")
 				ui.Text(c, cutRunes(flat, 140)).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().Shrink(1).MinWidth(0).
 					Tooltip(nui.T("Its task") + "\n" + task)
+			} else if inCols {
+				ui.Box(c).Height(colTaskH) // no task: its line kept, as the other columns have one
 			}
 			if width >= 560 || p.Phone { // two columns of a 1440 window (592) keep it
 				meta(c, p, st, d, w, width)
@@ -111,9 +120,6 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 		sp := ui.Spacer(c)
 		if cb, sb := col.LayoutBounds(), sp.LayoutBounds(); cb.W > 0 {
 			st.head.metaRoom = cb.W + sb.W
-		}
-		if w != nil && width >= 600 {
-			headBranches(c, p, d, w)
 		}
 		sec := bare(a) // secretary.go, advisor.go: none of a worktree's tools
 		narrow := !p.Phone && width < 600 && full && !sec && !isSecretary(a) && !isAdvisor(a)
@@ -124,18 +130,11 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 			narrow = true
 		}
 		st.head.narrow = narrow
-		// The terminal is the ⋯'s "Open terminal", splitting its "More ›
-		// Split into lines…" (⌘⇧S); while text is selected, "Split out"
-		// splits the selection.
-		if full && st.selShown {
-			splitChip(c, st, d)
-		}
-		if full && !sec {
-			backToConversation(c, p, a)
-		}
-		if !narrow {
-			bgChip(c, p, st, d, width) // background.go
-		}
+		// The header's buttons are Changes · N, Side question, Background
+		// · N (only while there are background tasks) and the ⋯ (SPEC §4).
+		// The terminal is the ⋯'s "Open terminal", splitting its "Split
+		// into lines…" (⌘⇧S, which splits a selection too), the branches
+		// of a forked conversation its "Branch i/n".
 		if !p.Phone && !sec && !narrow {
 			label := nui.T("Changes")
 			if n := len(d.Files); n > 0 {
@@ -155,6 +154,9 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 		}
 		if !sec && !narrow {
 			sideButton(c, p, st, width) // side.go
+		}
+		if !narrow {
+			bgChip(c, p, st, d, width) // background.go: nothing without background tasks
 		}
 		if full && isSecretary(a) {
 			secretaryMenu(c, p, st, d, w)
@@ -211,24 +213,6 @@ func headSwitch(c *ui.Context, st *state) {
 	})
 	if at != was && at >= 0 && at < len(opts) {
 		st.phoneTab = opts[at].Value
-	}
-}
-
-// splitChip is "Split out" while text of the conversation is selected: in
-// the header, where Split is, so that it never lies over the messages.
-func splitChip(c *ui.Context, st *state, d *client.SessionDetail) {
-	k := nui.Tok(c)
-	b := nui.Glass(c, ui.ButtonBase(c)).Height(28).Padding(0, 12).Gap(6).Radius(14).Shrink(0).
-		Label(nui.T("Split into lines")).TextColor(k.Text).Tooltip(nui.T("Split the selection into lines of work · ⌘⇧S"))
-	b.Children(func() {
-		nui.Icon(c, "split", 13)
-		ui.Text(c, nui.T("Split into lines")).FontSize(nui.FSSm).FontWeight(500).SingleLine()
-		if n := len(st.selItems); n > 0 {
-			nui.Faint(c, nui.T("{0} msgs", n)).SingleLine()
-		}
-	})
-	if b.Clicked() {
-		openSplit(st, selectionOf(st, d), "")
 	}
 }
 
@@ -542,10 +526,12 @@ func nameView(c *ui.Context, p *nui.Page, st *state, a client.Agent, full bool) 
 	}
 }
 
-// headBranches is "Branch 1/3" when this conversation has forks (or is
-// one); the arrows move between them.
-func headBranches(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspace) {
-	k := nui.Tok(c)
+// forkBranches are the conversations of this one's forks, the first it
+// came from, and which of them this is; fewer than two: none.
+func forkBranches(d *client.SessionDetail, w *client.Workspace) ([]client.Agent, int) {
+	if w == nil {
+		return nil, 0
+	}
 	origin := d.Agent.Origin
 	if origin == "" {
 		origin = d.Agent.ID
@@ -561,26 +547,33 @@ func headBranches(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client
 		}
 	}
 	if len(list) < 2 {
-		return
+		return nil, 0
 	}
 	i := 0
-	var names []string
 	for j, a := range list {
 		if a.ID == d.Agent.ID {
 			i = j
 		}
-		names = append(names, nui.RoleName(a))
 	}
-	goTo := func(j int) { p.Replace("/session/" + list[(j+len(list))%len(list)].ID) }
-	ui.Row(c).Gap(2).Shrink(0).TextColor(k.Text2).Tooltip(strings.Join(names, " · ")).Label(nui.T("Branches")).Children(func() {
-		if nui.IconBtn(c, "chevron.left", nui.T("Previous branch"), 14).Clicked() {
-			goTo(i - 1)
+	return list, i
+}
+
+// branchesItem is "Branch 1/3" in the ⋯'s Conversation group when this
+// conversation has forks (or is one): a submenu of them, this one checked.
+// It was arrows in the header, which keeps only its four buttons.
+func branchesItem(m *ui.Menu, p *nui.Page, d *client.SessionDetail, w *client.Workspace) {
+	list, i := forkBranches(d, w)
+	if len(list) == 0 {
+		return
+	}
+	label := nui.T("Branch {0}/{1}", i+1, len(list))
+	nui.MenuLine(m.Submenu(label, func(m *ui.Menu) {
+		for j, a := range list {
+			if m.Item(nui.RoleName(a)).ID("branch-"+a.ID).Radio(j == i).Chosen() && j != i {
+				p.Replace("/session/" + a.ID)
+			}
 		}
-		ui.Text(c, nui.T("Branch {0}/{1}", i+1, len(list))).FontSize(nui.FSSm).TextColor(k.Text2)
-		if nui.IconBtn(c, "chevron.right", nui.T("Next branch"), 14).Clicked() {
-			goTo(i + 1)
-		}
-	})
+	}), "fork", label, "")
 }
 
 func setView(p *nui.Page, id, view, was string, term nui.Terminals) {
@@ -597,146 +590,161 @@ func setView(p *nui.Page, id, view, was string, term nui.Terminals) {
 	}, nil)
 }
 
-// opsMenu is the header's ⋯, in groups (docs/PLAN-整修.md 3.1):
-// Conversation (find, rename, export, deliverables, undo), Team (add an
-// agent or an advisor, what to do when it finishes), Codex's review and
-// goal, Close (stop the turn, sleep, archive, delete, stop the team), and
-// More (fork, split, merge into the lead, the terminal, the browser).
-// A narrow column has the header's buttons first. Handing off to another
-// program is the composer's seat picker.
+// opsMenu is the header's ⋯ (SPEC §4, docs/PLAN-整修.md 3.1), in groups:
+// View (a narrow column's header buttons), Conversation (find, rename,
+// export, deliverables, undo), Team (add an agent or an advisor, what to
+// do when it finishes), Codex (review and goal, a Codex conversation's
+// only), End (stop the turn, sleep, stop the team, archive, delete) and
+// More (fork, split, merge into the lead, the terminal). Handing off to
+// another program is the composer's seat picker; compacting is the
+// context bar's at 80% (compact.go); folding finished turns is a setting.
 func opsMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
-	a := d.Agent
-	svc := c.Services()
 	b := nui.IconBtn(c, "more", nui.T("More"), 18)
 	b.PopoverMenuButton(func(m *ui.Menu) {
-		full := nui.Can(w, "full")
-		item := func(label, icon, sub string) *ui.MenuItem {
-			return nui.MenuLine(m.Item(label), icon, label, sub)
-		}
-		sub := func(label, icon string, build func(m *ui.Menu)) {
-			nui.MenuLine(m.Submenu(label, build), icon, label, "")
-		}
+		opsItems(m, c, p, st, d, w)
+	}, nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}))
+}
 
-		if st.head.narrow {
-			// The header's buttons, in a column too narrow for them.
-			nui.MenuGroup(m, "view", nui.T("View"), true)
-			changes := nui.T("Changes")
-			if n := len(d.Files); n > 0 {
-				changes += fmt.Sprintf(" · %d", n)
-			}
-			if !p.Phone && nui.MenuLine(m.Item(changes).Checked(pageStateOf(p.App).side), "sidebar.right", changes, "").Chosen() {
-				toggleChanges(p.App)
-			}
-			if nui.MenuLine(m.Item(nui.T("Side question")).Checked(st.btw.open), "bubble", nui.T("Side question"), "").Chosen() {
-				if st.btw.open {
-					st.btw.open = false
-				} else {
-					openSide(st)
-				}
-			}
-			if len(d.Tasks) > 0 {
-				bg := nui.T("Background") + fmt.Sprintf(" · %d", len(d.Tasks))
-				if nui.MenuLine(m.Item(bg).Checked(st.bg.open), "terminal", bg, "").Chosen() {
-					st.bg.open = !st.bg.open
-				}
-			}
-		}
+// codexGroup reports whether the ⋯ has the Codex group: Codex's review
+// and goal, in a Codex conversation only (SPEC §4).
+func codexGroup(p *nui.Page, d *client.SessionDetail, w *client.Workspace) bool {
+	return d.Agent.Program == "codex" && nui.Can(w, "full") && (canReview(p, d) || canGoal(d))
+}
 
-		nui.MenuGroup(m, "conversation", nui.T("Conversation"), !st.head.narrow)
-		if item(nui.T("Find in conversation"), "search", "").Chosen() {
-			st.phoneTab = "chat"
-			openFind(st)
+// opsItems are the ⋯'s items (opsMenu).
+func opsItems(m *ui.Menu, c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
+	a := d.Agent
+	svc := c.Services()
+	item := func(label, icon, tip string) *ui.MenuItem {
+		it := nui.MenuLine(m.Item(label), icon, label, "")
+		if tip != "" {
+			it.Tooltip(tip)
 		}
-		if item(nui.T("Rename…"), "rename", "").Chosen() {
-			st.head.renaming, st.head.name = true, a.Name
+		return it
+	}
+
+	if st.head.narrow {
+		// The header's buttons, in a column too narrow for them.
+		nui.MenuGroup(m, "view", nui.T("View"), true)
+		changes := nui.T("Changes")
+		if n := len(d.Files); n > 0 {
+			changes += fmt.Sprintf(" · %d", n)
 		}
-		sub(nui.T("Export…"), "export", func(m *ui.Menu) {
-			if m.Item(nui.T("Copy as Markdown")).Chosen() {
-				exportMarkdown(p, a.ID, a.Name, svc, nil)
+		if !p.Phone && nui.MenuLine(m.Item(changes).Checked(pageStateOf(p.App).side), "sidebar.right", changes, "").Chosen() {
+			toggleChanges(p.App)
+		}
+		if nui.MenuLine(m.Item(nui.T("Side question")).Checked(st.btw.open), "bubble", nui.T("Side question"), "").Chosen() {
+			if st.btw.open {
+				st.btw.open = false
+			} else {
+				openSide(st)
 			}
-			if fs, ok := p.App.Backend().(nui.FileSaver); ok {
-				if m.Item(nui.T("Save as a Markdown file…")).Chosen() {
-					exportMarkdown(p, a.ID, a.Name, svc, fs)
+		}
+		if len(d.Tasks) > 0 {
+			bg := nui.T("Background") + fmt.Sprintf(" · %d", len(d.Tasks))
+			if nui.MenuLine(m.Item(bg).Checked(st.bg.open), "terminal", bg, "").Chosen() {
+				st.bg.open = !st.bg.open
+			}
+		}
+	}
+
+	nui.MenuGroup(m, "conversation", nui.T("Conversation"), !st.head.narrow)
+	if item(nui.T("Find in conversation"), "search", "").Chosen() {
+		st.phoneTab = "chat"
+		openFind(st)
+	}
+	if item(nui.T("Rename…"), "rename", "").Chosen() {
+		st.head.renaming, st.head.name = true, a.Name
+	}
+	nui.MenuLine(m.Submenu(nui.T("Export…"), func(m *ui.Menu) {
+		if m.Item(nui.T("Copy as Markdown")).Chosen() {
+			exportMarkdown(p, a.ID, a.Name, svc, nil)
+		}
+		if fs, ok := p.App.Backend().(nui.FileSaver); ok {
+			if m.Item(nui.T("Save as a Markdown file…")).Chosen() {
+				exportMarkdown(p, a.ID, a.Name, svc, fs)
+			}
+		}
+	}), "export", nui.T("Export…"), "")
+	if item(nui.T("Deliverables"), "photo.on.rectangle", "").Chosen() {
+		p.Go("/deliverables?session=" + a.ID)
+	}
+	if item(nui.T("Undo last turn"), "arrow.uturn.backward", "").Chosen() {
+		ask(st, nui.T("Undo the last turn? Files go back too. The undone part is kept as a branch."), nui.T("Undo last turn"), func() {
+			p.App.Do(func(ctx context.Context, s client.Source) error {
+				t, err := teamOps(s)
+				if err != nil {
+					return err
 				}
-			}
+				return t.Rewind(ctx, a.ID)
+			}, func() { p.App.Reload("session:" + a.ID) })
 		})
-		if item(nui.T("Deliverables"), "photo.on.rectangle", "").Chosen() {
-			p.Go("/deliverables?session=" + a.ID)
+	}
+	branchesItem(m, p, d, w)
+
+	nui.MenuGroup(m, "team", nui.T("Team"), false)
+	if item(nui.T("Add an agent…"), "new", nui.T("It works alongside, then reports back")).Chosen() {
+		p.Go(nui.AddAgentPath(a.ID)) // the start page, under it (newtask)
+	}
+	if canAddAdvisor(p, d, w) {
+		if item(nui.T("Add an advisor…"), "plus", nui.T("A strong model the team's agents can consult")).Chosen() {
+			addAdvisor(p, d, w)
 		}
-		if item(nui.T("Undo last turn"), "arrow.uturn.backward", "").Chosen() {
-			ask(st, nui.T("Undo the last turn? Files go back too. The undone part is kept as a branch."), nui.T("Undo last turn"), func() {
+	}
+	if !p.Phone && a.Role != client.RoleSubagent && item(nui.T("When done, automatically…"), "bolt", nui.T("Hand its work on, or start other work")).Chosen() {
+		nui.EditRule(p.App, client.AutoRule{When: client.AutoWhen{Kind: client.WhenDone, Place: a.ID}, What: client.AutoWhat{Do: client.DoHandoff}})
+	}
+
+	if codexGroup(p, d, w) {
+		nui.MenuGroup(m, "codex", "Codex", false)
+		codexMenu(m, p, st, d, w) // background.go: review (review.go), goal
+	}
+
+	if a.Role != client.RoleSubagent || len(d.Team) > 1 {
+		nui.MenuGroup(m, "close", nui.T("End"), false)
+	}
+	if a.Role != client.RoleSubagent {
+		// The close items, as the sidebar's and the Graph's menus have
+		// them (nui/closeitems.go); then the whole team.
+		p.App.CloseItems(m, nui.NodeOfAgent(w, a), true)
+	}
+	if len(d.Team) > 1 {
+		if nui.MenuLine(m.Item(nui.T("Stop the whole team")).Danger(), "stop", nui.T("Stop the whole team"), "").Chosen() {
+			ask(st, nui.T("Stop every agent of this task?"), nui.T("Stop"), func() {
 				p.App.Do(func(ctx context.Context, s client.Source) error {
 					t, err := teamOps(s)
 					if err != nil {
 						return err
 					}
-					return t.Rewind(ctx, a.ID)
-				}, func() { p.App.Reload("session:" + a.ID) })
+					return t.StopTask(ctx, d.Task.ID)
+				}, nil)
 			})
 		}
+	}
 
-		nui.MenuGroup(m, "team", nui.T("Team"), false)
-		if item(nui.T("Add an agent…"), "new", nui.T("It works alongside, then reports back")).Chosen() {
-			p.Go(nui.AddAgentPath(a.ID)) // the start page, under it (newtask)
-		}
-		if canAddAdvisor(p, d, w) {
-			if item(nui.T("Add an advisor…"), "plus", nui.T("A strong model the team's agents can consult")).Chosen() {
-				addAdvisor(p, d, w)
-			}
-		}
-		if !p.Phone && a.Role != client.RoleSubagent && item(nui.T("When done, automatically…"), "bolt", nui.T("Hand its work on, or start other work")).Chosen() {
-			nui.EditRule(p.App, client.AutoRule{When: client.AutoWhen{Kind: client.WhenDone, Place: a.ID}, What: client.AutoWhat{Do: client.DoHandoff}})
-		}
-
-		if full && (canReview(p, d) || canGoal(d)) {
-			// Review and the goal, one group for every program: the
-			// program's own /review and /goal where it has them (Codex,
-			// Claude Code), Paddock's otherwise.
-			nui.MenuGroup(m, "codex", nui.T("Review and goal"), false)
-			codexMenu(m, p, st, d, w) // background.go: review (review.go), goal
-		}
-
-		if a.Role != client.RoleSubagent || len(d.Team) > 1 {
-			nui.MenuGroup(m, "close", nui.T("End"), false)
-		}
-		if a.Role != client.RoleSubagent {
-			// The four close items, as the sidebar's and the Graph's menus
-			// have them (nui/closeitems.go).
-			p.App.CloseItems(m, nui.NodeOfAgent(w, a), true)
-		}
-		if len(d.Team) > 1 {
-			if nui.MenuLine(m.Item(nui.T("Stop the whole team")).Danger(), "stop", nui.T("Stop the whole team"), "").Chosen() {
-				ask(st, nui.T("Stop every agent of this task?"), nui.T("Stop"), func() {
-					p.App.Do(func(ctx context.Context, s client.Source) error {
-						t, err := teamOps(s)
-						if err != nil {
-							return err
-						}
-						return t.StopTask(ctx, d.Task.ID)
-					}, nil)
-				})
-			}
-		}
-
-		m.Separator()
-		sub(nui.T("More"), "more", func(m *ui.Menu) { moreMenu(m, p, st, d, w) })
-		closeColumnItem(m, p, st)
-	}, nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}))
+	nui.MenuGroup(m, "more", nui.T("More"), false)
+	moreItems(m, p, st, d, w)
+	closeColumnItem(m, p, st)
 }
 
-// moreMenu is the ⋯'s "More": fork, split, merge into the lead, the
-// terminal and the browser.
-func moreMenu(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
+// moreItems are the ⋯'s "More" group: fork, split, merge into the lead
+// (with the team's auto-merge, for its lead), the terminal, and the
+// browser where the agent has one.
+func moreItems(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	a := d.Agent
 	full := nui.Can(w, "full")
-	item := func(label, icon, sub string) *ui.MenuItem {
-		return nui.MenuLine(m.Item(label), icon, label, sub)
+	item := func(label, icon, tip string) *ui.MenuItem {
+		it := nui.MenuLine(m.Item(label), icon, label, "")
+		if tip != "" {
+			it.Tooltip(tip)
+		}
+		return it
 	}
 	if item(nui.T("Fork…"), "fork", nui.T("A new conversation with its own copy of the files")).Chosen() {
 		openFork(st, d) // fork.go
 	}
 	if !p.Phone {
-		it := item(nui.T("Split into lines…"), "split", "").Tooltip(nui.T("Give each line of work to a suitable agent"))
+		it := item(nui.T("Split into lines…"), "split", nui.T("Give each line of work to a suitable agent"))
 		if full {
 			it.Shortcut(ui.Cmd|ui.Shift, ui.KeyS)
 		}
@@ -744,8 +752,23 @@ func moreMenu(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 			openSplit(st, selectionOf(st, d), "")
 		}
 	}
+	mergeItem(m, p, d, w)
+	if !p.Phone {
+		terminalItem(m, p, a)
+	}
+	if a.Browser != "" {
+		browserItem(m, p, a)
+	}
+}
+
+// mergeItem is "Merge into lead", one line: a member's merges its work
+// into the lead's; a team lead's is the team's auto-merge (whether its
+// members' work merges into it by itself), a submenu (automerge.go).
+func mergeItem(m *ui.Menu, p *nui.Page, d *client.SessionDetail, w *client.Workspace) {
+	a := d.Agent
+	label := nui.T("Merge into lead")
 	if lead := d.Task.Lead; lead != "" && lead != a.ID {
-		if item(nui.T("Merge into lead"), "rejoin", nui.T("The lead compares and merges")).Chosen() {
+		if nui.MenuLine(m.Item(label), "rejoin", label, "").Tooltip(nui.T("The lead compares and merges")).Chosen() {
 			goTo(p, func(ctx context.Context, s client.Source) (string, error) {
 				t, err := teamOps(s)
 				if err != nil {
@@ -755,59 +778,40 @@ func moreMenu(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 				return "", err
 			})
 		}
-	} else if full && a.Role == client.RoleLead && len(d.Team) > 1 {
-		autoMergeItems(m, p, d) // automerge.go: the lead merges its members' work
-	}
-	if !p.Phone {
-		terminalItem(m, p, a)
-	}
-	if a.Browser != "" {
-		browserItem(m, p, a)
+	} else if nui.Can(w, "full") && a.Role == client.RoleLead && len(d.Team) > 1 {
+		autoMergeItem(m, p, d, label)
 	}
 }
 
-// terminalItem is "Open terminal": the agent's own interface in a
-// terminal; where it has none, a shell in its folder. A shell beside the
-// agent's interface is a line of its own (one level: no submenu in More).
+// terminalItem is "Open terminal", one line: the agent's own interface in
+// the terminal panel under the page; where it has none, a shell in its
+// folder there. While the agent's interface has the conversation, the
+// way back is the line after it (the header has no switch).
 func terminalItem(m *ui.Menu, p *nui.Page, a client.Agent) {
 	term, hasTerm := p.App.Backend().(nui.Terminals)
 	sh, hasShell := p.App.Backend().(nui.SessionShells)
 	label := nui.T("Open terminal")
-	shell := func() {
-		if err := sh.OpenShell(a.ID); err != nil {
-			p.App.Toast(nui.ErrText(err))
-		}
-	}
-	if hasTerm && !bare(a) {
-		if nui.MenuLine(m.Item(label), "terminal", label, nui.T("The agent's own interface")).Chosen() {
+	switch {
+	case hasTerm && !bare(a):
+		if nui.MenuLine(m.Item(label), "terminal", label, "").Tooltip(nui.T("The agent's own interface, in the panel under the page")).Chosen() {
 			was := "conversation"
 			if a.View == client.ViewTerminal {
 				was = "terminal"
 			}
 			setView(p, a.ID, "terminal", was, term)
 		}
-		if hasShell {
-			sl := nui.T("Open a shell in its folder")
-			if nui.MenuLine(m.Item(sl), "terminal", sl, "").Chosen() {
-				shell()
+	case hasShell:
+		if nui.MenuLine(m.Item(label), "terminal", label, "").Tooltip(nui.T("A shell in its folder, in the panel under the page")).Chosen() {
+			if err := sh.OpenShell(a.ID); err != nil {
+				p.App.Toast(nui.ErrText(err))
 			}
 		}
-	} else if hasShell {
-		if nui.MenuLine(m.Item(label), "terminal", label, nui.T("A shell in its folder")).Chosen() {
-			shell()
+	}
+	if a.View == client.ViewTerminal && !bare(a) {
+		back := nui.T("Back to the conversation view")
+		if nui.MenuLine(m.Item(back), "bubble", back, "").Tooltip(nui.T("It is in its terminal now")).Chosen() {
+			setView(p, a.ID, "conversation", "terminal", nil) // the terminal is not needed to leave it
 		}
-	}
-}
-
-// backToConversation is the header's way back while the agent's own
-// interface has it (the ⋯'s Open terminal): the switch that was there.
-func backToConversation(c *ui.Context, p *nui.Page, a client.Agent) {
-	if p.Phone || a.View != client.ViewTerminal {
-		return
-	}
-	if nui.Btn(c, nui.T("Back to the conversation view"), "bubble", nui.BtnDefault, nui.BtnSm).
-		Tooltip(nui.T("It is in its terminal now")).Clicked() {
-		setView(p, a.ID, "conversation", "terminal", nil) // the terminal is not needed to leave it
 	}
 }
 
@@ -889,6 +893,28 @@ func leadTeam(w *client.Workspace, a client.Agent) string {
 	for _, t := range w.Tasks {
 		if t.ID == a.TaskID {
 			return t.Title
+		}
+	}
+	return ""
+}
+
+// colLineH is the project line's height over the name in a row of columns;
+// colTaskH the task line's, kept where an agent has no task.
+const (
+	colLineH = 14
+	colTaskH = 16
+)
+
+// projectName is the name of the project the agent works in; "" when it
+// has none.
+func projectName(w *client.Workspace, a client.Agent) string {
+	if w == nil {
+		return ""
+	}
+	id := nui.ProjectOf(w, a)
+	for _, pr := range w.Projects {
+		if pr.ID == id && id != "" {
+			return pr.Name
 		}
 	}
 	return ""

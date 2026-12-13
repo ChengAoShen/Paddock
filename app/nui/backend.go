@@ -98,7 +98,7 @@ type Settings struct {
 	PairButtonOff bool `json:"pair_button_off,omitempty"`
 	// TurnsOpen: a conversation's finished turns show all their work.
 	// Off, they fold to the message, "Worked for 4 min · 32 steps" and the
-	// answer (the session page's ⋯ "Fold finished turns", on by default).
+	// answer (folded by default; the switch is in Settings › General).
 	TurnsOpen bool `json:"turns_open,omitempty"`
 }
 

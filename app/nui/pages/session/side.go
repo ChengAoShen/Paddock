@@ -229,10 +229,9 @@ func sidePanel(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 
 	ui.Row(c).Padding(12, 12, 8, 16).Gap(8).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Children(func() {
 		nui.Icon(c, "bubble", 15).TextColor(k.AccentInk)
-		ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, nui.T("Side question")).FontSize(nui.FS).FontWeight(600).TextColor(k.Text).SingleLine()
-			ui.Text(c, nui.T("Kept out of the conversation")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(1)
-		})
+		// What it is, in the title's tooltip (SPEC §11.3: no grey line under it).
+		ui.Text(c, nui.T("Side question")).FontSize(nui.FS).FontWeight(600).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0).
+			Tooltip(nui.T("Kept out of the conversation"))
 		if side != nil && full {
 			if nui.Btn(c, nui.T("Clear"), "", nui.BtnGhost, nui.BtnSm).Tooltip(nui.T("End the side thread")).Clicked() {
 				clearSide(p, st)

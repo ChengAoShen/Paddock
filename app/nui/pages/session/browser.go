@@ -17,11 +17,11 @@ import (
 func browserItem(m *ui.Menu, p *nui.Page, a client.Agent) {
 	on := a.Browser == client.BrowserOn
 	label := nui.T("Use the browser")
-	sub := nui.T("Adds the browser's tools to this conversation")
+	tip := nui.T("Adds the browser's tools to this conversation")
 	if on {
-		sub = nui.T("Its tools are added")
+		tip = nui.T("Its tools are added")
 	}
-	it := nui.MenuLine(m.Item(label).Checked(on), "globe", label, sub).Disabled(on)
+	it := nui.MenuLine(m.Item(label).Checked(on), "globe", label, "").Tooltip(tip).Disabled(on)
 	if !it.Chosen() || on {
 		return
 	}

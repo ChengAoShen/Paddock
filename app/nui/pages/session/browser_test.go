@@ -28,7 +28,7 @@ func TestBrowserItem(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
-	if err := tt.ChooseMenuItem("More", "Use the browser"); err != nil {
+	if err := tt.ChooseMenuItem("Use the browser"); err != nil {
 		t.Fatal(err)
 	}
 	frames(tt, 8)
