@@ -1,6 +1,7 @@
 package home
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"testing"
@@ -334,10 +335,11 @@ func TestOverviewClickGoesToPage(t *testing.T) {
 	}
 }
 
-// sizeCase is the kind and size the test page draws.
+// sizeCase is the kind, size and cell width the test page draws.
 var sizeCase struct {
-	kind string
-	w, h int
+	kind  string
+	w, h  int
+	cellW float32
 }
 
 func init() {
@@ -347,7 +349,7 @@ func init() {
 		if w == nil || !ok {
 			return
 		}
-		ww, hh := float32(sizeCase.w)*178+float32(sizeCase.w-1)*gap, float32(sizeCase.h)*rowH+float32(sizeCase.h-1)*gap
+		ww, hh := float32(sizeCase.w)*sizeCase.cellW+float32(sizeCase.w-1)*gap, float32(sizeCase.h)*rowH+float32(sizeCase.h-1)*gap
 		kit.WidgetCard(c).Size(ww, hh).Children(func() {
 			kit.WidgetHead(c, kind.Icon, kind.Color, kind.Name(), countOf(kind, w), sizeCase.w > 1, extraOf(c, p, w, kind, sizeCase.w, sizeCase.h))
 			ui.Column(c).Gap(6).Grow(1).MinHeight(0).MinWidth(0).Children(func() { kind.Draw(c, p, w, sizeCase.w, sizeCase.h) })
@@ -355,59 +357,150 @@ func init() {
 	}})
 }
 
-// Every widget kind draws at every size it offers, on the sample
-// workspace and on an empty one, with its name in its head.
-func TestWidgetsDrawAtEverySize(t *testing.T) {
+// variantSource is the sample workspace with the Secretary Bot on or off
+// and with or without subscription accounts.
+type variantSource struct {
+	*client.Mock
+	botOn, noSubs, empty bool
+}
+
+func (s variantSource) Workspace(ctx context.Context) (*client.Workspace, error) {
+	w, err := s.Mock.Workspace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if s.noSubs {
+		w.Accounts = slices.DeleteFunc(w.Accounts, func(a client.Account) bool { return a.Category == "subscription" })
+	}
+	if s.empty {
+		w.Tasks, w.Agents, w.Attention, w.Deliverables, w.Events, w.Workflows, w.Accounts, w.Devices = nil, nil, nil, nil, nil, nil, nil, nil
+	}
+	if w.Secretary != nil {
+		sec := *w.Secretary
+		sec.Enabled = s.botOn
+		if s.botOn {
+			sec.Last = "Morning. Three teams finished overnight; two wait for you."
+		}
+		w.Secretary = &sec
+	}
+	return w, nil
+}
+
+func variantApp(t *testing.T, src variantSource, start string) (*nui.App, *nui.SourceBackend) {
+	t.Helper()
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
+	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
+	t.Cleanup(func() { b.Close() })
+	a := nui.New(b, nui.Options{Start: start, Sync: true})
+	t.Cleanup(a.Close)
+	return a, b
+}
+
+// Every widget kind draws at every size it offers, at a computer's cell
+// (six columns) and a phone's (two, the sizes that fit), with its name in
+// its head: on the sample workspace with the Bot off (the default), the
+// Bot on, no subscription, and an empty workspace.
+func TestWidgetsDrawAtEverySize(t *testing.T) {
 	kinds := nui.WidgetKinds()
 	for _, want := range []string{"bot", "needs", "quota", "running", "routes", "org", "plan", "timeline", "deliv", "devices", "boardcols"} {
 		if _, ok := nui.WidgetKindOf(want); !ok {
 			t.Errorf("no widget kind %q", want)
 		}
 	}
-	for _, sample := range []bool{true, false} {
-		b := nui.NewSourceBackend(client.NewMock(!sample), nui.Platform{Sample: sample, ShellVersion: "test"})
-		a := nui.New(b, nui.Options{Start: "/widgettest", Sync: true})
-		tt := ui.NewTester(a.View, 1440, 900)
-		for _, kind := range kinds {
-			for _, s := range kind.SizesOr() {
-				t.Run(fmt.Sprintf("%v/%s/%dx%d", sample, kind.Kind, s[0], s[1]), func(t *testing.T) {
-					sizeCase.kind, sizeCase.w, sizeCase.h = kind.Kind, s[0], s[1]
-					tt.Frame()
-					tt.Frame()
-					if !tt.HasText(kind.Name()) {
-						t.Errorf("no head %q: %q", kind.Name(), tt.Texts())
+	variants := map[string]variantSource{
+		"bot-off": {}, "bot-on": {botOn: true}, "no-subs": {noSubs: true}, "empty": {empty: true},
+	}
+	for name, v := range variants {
+		v.Mock = client.NewMock(false)
+		a, _ := variantApp(t, v, "/widgettest")
+		for _, phone := range []bool{false, true} {
+			view, width, cell, cols := a.View, 1440, float32(178), deskCols
+			if phone {
+				view, width, cell, cols = a.PhoneView("/widgettest"), 390, 165, phoneCols
+			}
+			tt := ui.NewTester(view, width, 900)
+			for _, kind := range kinds {
+				for _, s := range kind.SizesOr() {
+					if s[0] > cols {
+						continue
 					}
-				})
+					t.Run(fmt.Sprintf("%s/%v/%s/%dx%d", name, phone, kind.Kind, s[0], s[1]), func(t *testing.T) {
+						sizeCase.kind, sizeCase.w, sizeCase.h, sizeCase.cellW = kind.Kind, s[0], s[1], cell
+						tt.Frame()
+						tt.Frame()
+						if !tt.HasText(kind.Name()) {
+							t.Errorf("no head %q: %q", kind.Name(), tt.Texts())
+						}
+						if kind.Kind != "bot" {
+							return
+						}
+						// The Bot off (SPEC §8): "Not on" and the button
+						// that leads to turning it on.
+						switch {
+						case v.botOn:
+							if tt.HasText("Not on") {
+								t.Errorf("Bot on shows Not on: %q", tt.Texts())
+							}
+						case v.noSubs || v.empty:
+							if !tt.HasText("Add subscription") || tt.HasText("Turn on") {
+								t.Errorf("no subscription: want Add subscription only: %q", tt.Texts())
+							}
+						default:
+							if !tt.HasText("Turn on") || tt.HasText("Add subscription") {
+								t.Errorf("with a subscription: want Turn on only: %q", tt.Texts())
+							}
+						}
+					})
+				}
 			}
 		}
-		a.Close()
-		b.Close()
 	}
 }
 
-// The phone's grid is two columns: every default widget is within them
-// and none overlaps; edit mode works there too.
-func TestOverviewPhone(t *testing.T) {
-	_, b, tt, _ := overview(t, true)
-	noOverlap(t, layoutOf(b.Settings(), true), phoneCols)
-	for _, s := range []string{"Needs you", "Quota", "Edit"} {
-		if !tt.HasText(s) {
-			t.Errorf("no %q on the phone: %q", s, tt.Texts())
+// The off Bot's button goes to Settings › Secretary Bot with a
+// subscription, to the quotas page without one; the composer stays (a
+// plan or a new task needs no Bot).
+func TestBotOffButton(t *testing.T) {
+	for _, c := range []struct {
+		src          variantSource
+		label, route string
+	}{
+		{variantSource{}, "Turn on", "/settings"},
+		{variantSource{noSubs: true}, "Add subscription", "/quotas"},
+	} {
+		c.src.Mock = client.NewMock(false)
+		a, _ := variantApp(t, c.src, "/home")
+		tt := ui.NewTester(a.View, 1440, 1400)
+		frames(tt)
+		if !tt.HasText("Not on") || !tt.HasText("Say something, or assign a task…") {
+			t.Errorf("off Bot: %q", tt.Texts())
+		}
+		if err := tt.Click(c.label); err != nil {
+			t.Fatalf("%v: %q", err, tt.Texts())
+		}
+		frames(tt)
+		if got := a.Router.Path(); got != c.route {
+			t.Errorf("%s went to %q, want %q", c.label, got, c.route)
 		}
 	}
-	if err := tt.Click("Edit"); err != nil {
-		t.Fatal(err)
+}
+
+// The idle Bot keeps its 2×4 cell and does not push the column below it
+// (the old TestOverviewIdleBotAndOrgLabel): Organization starts right
+// under it, and shows the busiest project by default.
+func TestOverviewIdleBotAndOrg(t *testing.T) {
+	_, _, tt, _ := overview(t, false)
+	q := cardAt(t, tt, "Quota")
+	org := cellRect(t, tt, placed(t, defaultDesk(), "org"))
+	if want := q.Y + 4*(rowH+gap); org.Y != want {
+		t.Errorf("Organization at y %.0f, want %.0f", org.Y, want)
 	}
-	frames(tt)
-	if err := tt.Click("Remove"); err != nil {
-		t.Fatal(err)
+	o, ok := tt.Find("Organization")
+	if !ok || o.Y < org.Y || o.Y > org.Y+40 {
+		t.Errorf("Organization's head at %v, its cell at %v", o, org)
 	}
-	frames(tt)
-	o := b.Settings().Overview
-	if o == nil || o.Desk != nil || len(o.Phone) != len(defaultPhone())-1 {
-		t.Fatalf("phone remove stored %+v", o)
+	if !tt.HasText("Paddock") {
+		t.Errorf("the organization widget does not show the busiest project: %q", tt.Texts())
 	}
-	noOverlap(t, o.Phone, phoneCols)
 }

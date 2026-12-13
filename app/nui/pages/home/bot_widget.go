@@ -18,7 +18,14 @@ func init() {
 	nui.RegisterWidgetKind(nui.WidgetKind{
 		Kind: "bot", Name: func() string { return nui.T("Secretary Bot") },
 		Icon: nui.WidgetSecretaryIcon, Color: kit.SecretaryColor,
-		Route: func(w *client.Workspace) string { _, r := botRoute(w); return r },
+		Route: func(w *client.Workspace) string {
+			if !botOn(w) {
+				_, r := botOffAction(w)
+				return r
+			}
+			_, r := botRoute(w)
+			return r
+		},
 		Sizes: [][2]int{{1, 1}, {2, 2}, {2, 4}, {4, 4}},
 		Extra: botExtra,
 		Draw:  botWidget,
@@ -36,11 +43,41 @@ func suggestions(w *client.Workspace) int {
 func botExtra(c *ui.Context, p *nui.Page, w *client.Workspace, _, _ int) {
 	sec := w.Secretary
 	if sec == nil || !sec.Enabled {
-		kit.Faint(c, nui.T("Off"))
+		kit.Faint(c, nui.T("Not on"))
 		return
 	}
 	nui.Dot(c, nui.ToneDot(c, nui.ToneOK), 7)
 	kit.Faint(c, nui.T("Watching {0} projects", len(w.Projects)))
+}
+
+func botOn(w *client.Workspace) bool { return w != nil && w.Secretary != nil && w.Secretary.Enabled }
+
+// botOffAction is what turns the Bot on (SPEC §8): with a subscription
+// account, "Turn on" in Settings › Secretary Bot; with none, "Add
+// subscription" on the quotas page (it cannot be turned on without one).
+func botOffAction(w *client.Workspace) (label, route string) {
+	if w != nil {
+		for _, a := range w.Accounts {
+			if a.Category == "subscription" {
+				return nui.T("Turn on"), "/settings?section=bot"
+			}
+		}
+	}
+	return nui.T("Add subscription"), "/quotas"
+}
+
+// botOff is the widget while the Bot is off: "Not on" and the button that
+// leads to turning it on.
+func botOff(c *ui.Context, p *nui.Page, w *client.Workspace, small bool) {
+	label, route := botOffAction(w)
+	if small {
+		kit.Muted(c, nui.T("Not on"))
+	} else {
+		nui.Note(c, nui.T("Not on. It watches every team once it is on; it uses quota only then."))
+	}
+	if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnXs).AlignSelf(ui.Start).Clicked() {
+		p.Go(route)
+	}
 }
 
 func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
@@ -49,7 +86,7 @@ func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 	k := nui.Tok(c)
 	if ww == 1 && hh == 1 {
 		if !on {
-			kit.Muted(c, nui.T("Off"))
+			botOff(c, p, w, true)
 			return
 		}
 		kit.BigNumber(c, fmt.Sprint(suggestions(w)), ui.Color{})
@@ -61,7 +98,7 @@ func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 	ui.Column(c).Gap(9).Grow(1).MinHeight(0).MinWidth(0).Clip().Children(func() {
 		switch {
 		case !on:
-			nui.Note(c, nui.T("The Secretary Bot is off. Turn it on in Settings to have it watch every team."))
+			botOff(c, p, w, false)
 		case sec.Last == "":
 			nui.Note(c, nui.T("Tell it what you want done, such as \"finish the login page by Friday\"."))
 		default:
@@ -92,6 +129,8 @@ func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 			})
 		}
 	})
+	// The line stays while the Bot is off: what is typed still becomes a
+	// plan to confirm, or a new task.
 	if hh > 1 {
 		composer(c, p, w, st)
 	}
