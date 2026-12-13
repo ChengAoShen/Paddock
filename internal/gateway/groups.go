@@ -378,7 +378,7 @@ func (g *Gateway) TryForHarness(ctx context.Context, model, harness string, raw 
 		res.Nothing = OwnLoginOut
 		return res, nil
 	}
-	if len(p.ordered) == 0 && g.allPaused(targets) {
+	if len(p.ordered) == 0 && len(g.pausedAccounts(targets)) > 0 {
 		res.Nothing = "every account for it is paused"
 		return res, nil
 	}

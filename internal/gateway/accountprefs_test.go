@@ -138,6 +138,13 @@ func TestAllPaused(t *testing.T) {
 	if _, res := tryOrder(t, g); res.Nothing != "every account for it is paused" {
 		t.Fatalf("nothing %q", res.Nothing)
 	}
+	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"model":"group/g","max_tokens":16,"messages":[{"role":"user","content":"hello"}]}`))
+	rec := httptest.NewRecorder()
+	g.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "is paused (a/key1, a/key2, a/key3, b/key1)") {
+		t.Fatalf("live refusal: %d %s", rec.Code, rec.Body.String())
+	}
+
 }
 
 // Bad settings are refused; an unknown account is not found.

@@ -208,6 +208,15 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 		g.routes.add(entry)
 		g.flow.add(entry, refused)
 	}()
+	if len(ordered) == 0 {
+		if paused := g.pausedAccounts(targets); len(paused) > 0 {
+			msg := "every account for this model is paused (" + strings.Join(paused, ", ") + ")"
+			entry.Status, entry.Reason = http.StatusServiceUnavailable, msg
+			w.Header().Set("X-Should-Retry", "false")
+			writeError(w, in.format, entry.Status, "api_error", msg)
+			return
+		}
+	}
 	for i, s := range ordered {
 		if lacking[s.ti] {
 			continue
