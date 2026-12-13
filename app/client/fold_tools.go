@@ -23,7 +23,7 @@ func (c *conversation) term(id string) *termOutput {
 // (_meta.paddock.append) is to add to the call's (mergeTool); a terminal
 // in the content is named, for its output to be shown (conversation.term).
 func toolOf(tc AgentdToolCall) *ToolCall {
-	t := &ToolCall{ID: tc.ToolCallID, Title: tc.Title, Kind: tc.Kind, Status: tc.Status, more: tc.Meta.Paddock.Append}
+	t := &ToolCall{ID: tc.ToolCallID, Title: tc.Title, Kind: tc.Kind, Status: tc.Status, Ended: tc.Meta.Paddock.Ended, more: tc.Meta.Paddock.Append}
 	for _, l := range tc.Locations {
 		t.Locations = append(t.Locations, l.Path)
 	}
@@ -84,6 +84,9 @@ func mergeTool(dst, src *ToolCall) {
 	}
 	if src.Status != "" {
 		dst.Status = src.Status
+	}
+	if src.Ended != "" {
+		dst.Ended = src.Ended
 	}
 	if src.Input != "" {
 		dst.Input = src.Input

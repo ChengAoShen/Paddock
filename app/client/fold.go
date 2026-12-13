@@ -22,6 +22,9 @@ type conversation struct {
 	// tool call id → its sub-agent's (see subagentTool).
 	subs  map[string]time.Time
 	steps map[string]string
+	// runs: a Claude Code Workflow run's id → the call that started it
+	// (workflow.go).
+	runs  map[string]string
 	perms map[string]int // approval id → index
 	// msg is the agent's message being written, where the driver names
 	// it, and msgItem the item that shows it.
@@ -64,7 +67,7 @@ type conversation struct {
 
 func newConversation() *conversation {
 	return &conversation{tools: map[string]int{}, perms: map[string]int{}, files: map[string]*ChangedFile{},
-		subs: map[string]time.Time{}, steps: map[string]string{}, terms: map[string]*termOutput{}}
+		subs: map[string]time.Time{}, steps: map[string]string{}, runs: map[string]string{}, terms: map[string]*termOutput{}}
 }
 
 // termOutput is an ACP terminal's output so far and the tool call showing it.
@@ -230,6 +233,11 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		if i, ok := c.perms[r.ID]; ok {
 			it := &c.items[i]
 			it.Approval = ""
+			if !c.busy && it.Tool != nil && r.Outcome == "selected" && !strings.HasPrefix(r.Kind, "reject") {
+				// Let run between turns: a background agent's call, whose
+				// end nothing tells (workflow.go).
+				c.endOpen(it.Tool.ID, "background")
+			}
 			if r.Auto && r.By == "paddock" && r.Outcome == "selected" { // Paddock's own tool: its call says enough
 				it.Kind = hiddenItem
 				break
@@ -251,6 +259,7 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		}
 	case "turn_end":
 		c.busy = false
+		c.endTurnTools() // workflow.go
 		var t struct {
 			StopReason string `json:"stop_reason"`
 			Error      string `json:"error"`
@@ -292,6 +301,7 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		}
 		if s.Status == "stopped" || s.Status == "exited" || s.Status == "error" {
 			c.queue, c.paused = nil, false // what waited is gone with the agent
+			c.endTurnTools()
 			c.signIn, c.allow = nil, nil
 			c.tasksGone(e.Time)
 		}
@@ -675,6 +685,7 @@ func (c *conversation) update(t time.Time, raw json.RawMessage, attachmentURL fu
 			c.add(Item{Kind: "tool", Time: t, Tool: tool})
 		}
 		c.delegated(tc.ToolCallID)
+		c.workflowRun(tc) // workflow.go
 		c.noteFiles(tc)
 	case "async_task_spawned", "async_task_progress", "async_task_state_update":
 		c.task(t, head.Kind, raw)

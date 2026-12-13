@@ -249,6 +249,9 @@ type AgentdToolCall struct {
 		Paddock struct {
 			Append bool   `json:"append"`
 			Parent string `json:"parentToolCallId"`
+			// Ended: the Hub ended a call that never told its end (see
+			// ToolCall.Ended).
+			Ended string `json:"ended"`
 		} `json:"paddock"`
 	} `json:"_meta"`
 }

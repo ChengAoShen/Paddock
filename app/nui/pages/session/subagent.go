@@ -70,6 +70,9 @@ func subAgent(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 	if sub.Name != "" && sub.Name != "Sub-agent" {
 		title += " · " + sub.Name
 	}
+	if sub.Workflow {
+		title = nui.T("Workflow") // a Claude Code Workflow run (client/workflow.go)
+	}
 	if sub.SessionID != "" {
 		subSessionCard(c, p, it, title, state, col)
 		return

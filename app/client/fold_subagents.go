@@ -21,7 +21,11 @@ import (
 func (c *conversation) subagentTool(t time.Time, tc AgentdToolCall, attachmentURL func(string) string) bool {
 	cc := tc.Meta.ClaudeCode
 	id := tc.ToolCallID
-	if parent := nonEmpty(cc.Parent, tc.Meta.Paddock.Parent, c.steps[id]); parent != "" {
+	parent := nonEmpty(cc.Parent, tc.Meta.Paddock.Parent, c.steps[id])
+	if parent == "" {
+		parent = c.workflowStep(t, tc) // workflow.go
+	}
+	if parent != "" {
 		i, ok := c.tools[parent]
 		if !ok || c.items[i].Sub == nil {
 			return c.subs[parent] != (time.Time{}) // its card left the window
