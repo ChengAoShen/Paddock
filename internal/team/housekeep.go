@@ -37,8 +37,9 @@ import (
 //
 // The daily run also deletes orphan folders in Paddock's worktrees folder
 // (OrphanAfter old, unknown to git) and keeps each repository under
-// InactiveCap sleeping worktrees, removing the oldest safe ones first,
-// and sweeps Paddock's leftovers in the temporary folder older than a
+// InactiveCap sleeping worktrees, removing the oldest safe ones first
+// (only teammates' asleep for CleanAfter or more, never a conversation
+// the person started), and sweeps Paddock's leftovers in the temporary folder older than a
 // week (tempfiles.Sweep, claudebridge.Sweep).
 //
 // Read-only roles (an advisor, a researcher, a plain chat: readOnlyRole)
@@ -278,7 +279,14 @@ func (h *Hub) convergeWorktrees(ctx context.Context, now time.Time, sweep bool) 
 	if !sweep {
 		return out
 	}
-	// The soft cap: the oldest safe sleeping worktrees go first.
+	// The soft cap: the oldest safe sleeping worktrees go first. Only a
+	// teammate's (one with a delegating parent) asleep for CleanAfter or
+	// more: the walk passes over older worktrees that hold work, and must
+	// not land on one that fell asleep a minute ago, nor on a conversation
+	// the person started (they resume it; it goes only by the rules above).
+	capRemovable := func(c candidate) bool {
+		return c.x.Parent != "" && asleepSince(c.meta, now.Add(-CleanAfter)) && removable(c)
+	}
 	byRepo := map[string][]candidate{}
 	for _, c := range kept {
 		byRepo[c.meta.Repo] = append(byRepo[c.meta.Repo], c)
@@ -293,7 +301,7 @@ func (h *Hub) convergeWorktrees(ctx context.Context, now time.Time, sweep bool) 
 			if n <= inactiveCap {
 				break
 			}
-			if removable(c) && remove(c, "cap") {
+			if capRemovable(c) && remove(c, "cap") {
 				n--
 			}
 		}
