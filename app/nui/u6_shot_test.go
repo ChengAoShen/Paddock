@@ -24,18 +24,21 @@ func TestU6Shots(t *testing.T) {
 	type page struct {
 		name, path string
 		beside     []string
+		click      string // a button to press before the shot (its English label)
 	}
 	pages := []page{
-		{"session", "/session/a-backend", nil},
-		{"session-split2", "/session/a-lead", []string{"a-backend"}},
-		{"session-split3", "/session/a-lead", []string{"a-backend", "a-review"}},
-		{"board", "/board", nil},
-		{"home", "/home", nil},
-		{"agents", "/agents", nil},
-		{"library", "/library", nil},
-		{"deliverables", "/deliverables", nil},
-		{"devices", "/devices", nil},
-		{"browser", "/library/browser", nil},
+		{"session", "/session/a-backend", nil, ""},
+		{"session-split2", "/session/a-lead", []string{"a-backend"}, ""},
+		{"session-split3", "/session/a-lead", []string{"a-backend", "a-review"}, ""},
+		{"session-menu", "/session/a-lead", nil, "More"},
+		{"session-menu-codex", "/session/a-backend", nil, "More"},
+		{"board", "/board", nil, ""},
+		{"home", "/home", nil, ""},
+		{"agents", "/agents", nil, ""},
+		{"library", "/library", nil, ""},
+		{"deliverables", "/deliverables", nil, ""},
+		{"devices", "/devices", nil, ""},
+		{"browser", "/library/browser", nil, ""},
 	}
 	for _, p := range pages {
 		if only != "" && !strings.Contains(p.name, only) {
@@ -59,6 +62,13 @@ func TestU6Shots(t *testing.T) {
 						tt.Advance(30 * time.Millisecond)
 						tt.Frame()
 					}
+				}
+				if p.click != "" {
+					if err := tt.Click(nui.T(p.click)); err != nil {
+						t.Fatal(err)
+					}
+					tt.Frame()
+					tt.Frame()
 				}
 				shot(t, tt, filepath.Join(dir, name+".png"))
 			})
