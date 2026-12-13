@@ -319,6 +319,9 @@ type QuotaRoutingAPI interface {
 	SetTiers(ctx context.Context, group string, tiers *Tiers) error
 	TryRoute(ctx context.Context, model, shape string) (*TryResult, error)
 	TryRouteForHarness(ctx context.Context, model, harness, shape string) (*TryResult, error)
+	// TryRouteAs is TryRouteForHarness asked as role: "lead",
+	// "teammates", "titles" or "" (a group's DefaultFor).
+	TryRouteAs(ctx context.Context, model, harness, role, shape string) (*TryResult, error)
 	PoolSummary(ctx context.Context) (*PoolSummary, error)
 	ExportRouting(ctx context.Context) ([]byte, error)
 	// ImportRouting previews file (apply false) or applies it; mapping
