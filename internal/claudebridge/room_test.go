@@ -83,7 +83,7 @@ func TestReplyEndsAfterRunParked(t *testing.T) {
 
 // Every place taken by a run waiting on tool results its client will never
 // send (a conversation stopped mid-call, a sub agent its lead let go): a
-// new conversation has the longest-waiting one's place once that has waited
+// new conversation takes the smallest-context run's place once it has waited
 // RoomPark, and that conversation's results, should they come after all,
 // go to a new run told the whole conversation: answered once, no call made
 // again.
@@ -100,6 +100,18 @@ func TestRoomLetsGoOfLongParkedRun(t *testing.T) {
 		if _, w, _, _ := b.count(); w != 2 {
 			t.Fatalf("%d runs waiting, want 2", w)
 		}
+		b.mu.Lock()
+		for r := range b.runs {
+			r.mu.Lock()
+			// Alpha waited longer but has the larger context.
+			if r.lastIDs["toolu_alpha"] {
+				r.contextTokens = 10000
+			} else {
+				r.contextTokens = 100
+			}
+			r.mu.Unlock()
+		}
+		b.mu.Unlock()
 		time.Sleep(400 * time.Millisecond) // both have waited RoomPark
 		start := time.Now()
 		req := translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("a new conversation")}}}
@@ -109,29 +121,29 @@ func TestRoomLetsGoOfLongParkedRun(t *testing.T) {
 			t.Fatalf("new conversation: %d %s", rep.Status, body)
 		}
 		t.Logf("the new conversation had a place after %s", time.Since(start).Round(time.Millisecond))
-		// alpha waited longest: it was let go; charlie still waits in its run
+		// Charlie had the smaller context. Alpha still waits in its run.
 		_, w, _, _ := b.count()
 		if w != 1 {
-			t.Fatalf("%d runs waiting, want charlie's", w)
+			t.Fatalf("%d runs waiting, want alpha's", w)
 		}
-		// alpha's result comes after all: a new run, told the conversation,
+		// Charlie's result comes after all: a new run, told the conversation,
 		// answers it in words, calling nothing again
-		late := answered(a, "pong-alpha")
+		late := answered(c, "pong-charlie")
 		rep = b.Serve(context.Background(), Turn{Model: "m", Req: late})
 		body = readAll(t, rep)
 		if rep.Status != 200 || strings.Contains(body, `"tool_use"`) || !strings.Contains(body, "turn=1") {
-			t.Fatalf("alpha's result after its run was let go: %d %s", rep.Status, body)
+			t.Fatalf("charlie's result after its run was let go: %d %s", rep.Status, body)
 		}
 		// what that run was told: the call once, as made, and its result
 		told, _ := json.Marshal(firstPrompt(late))
-		if strings.Count(string(told), "[tool call echo id=toolu_alpha") != 1 || !strings.Contains(string(told), `[tool result id=toolu_alpha]\npong-alpha`) {
+		if strings.Count(string(told), "[tool call echo id=toolu_charlie") != 1 || !strings.Contains(string(told), `[tool result id=toolu_charlie]\npong-charlie`) {
 			t.Fatalf("told %s", told)
 		}
-		// charlie's goes on in the run that waited for it
-		rep = b.Serve(context.Background(), Turn{Model: "m", Req: answered(c, "pong-charlie")})
+		// Alpha's goes on in the run that waited for it
+		rep = b.Serve(context.Background(), Turn{Model: "m", Req: answered(a, "pong-alpha")})
 		body = readAll(t, rep)
-		if rep.Status != 200 || !strings.Contains(body, "tool said: ") || !strings.Contains(body, "pong-charlie") {
-			t.Fatalf("charlie's result: %d %s", rep.Status, body)
+		if rep.Status != 200 || !strings.Contains(body, "tool said: ") || !strings.Contains(body, "pong-alpha") {
+			t.Fatalf("alpha's result: %d %s", rep.Status, body)
 		}
 	})
 }

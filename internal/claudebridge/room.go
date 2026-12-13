@@ -86,7 +86,8 @@ func (b *Bridge) nudge() {
 }
 
 // letGo ends one run for room: the one idle longest, else the one waiting
-// longest on tool results, if for RoomPark or longer. It lets none go while
+// on tool results with the smallest context, if parked for RoomPark or
+// longer. Suspended sessions already hold no slot. It lets none go while
 // one it let go is still ending, so asks waiting together end no more runs
 // than they need (magpie's leaving). The run is marked ended under the
 // locks findIdle and findWaiting take a run under, so one taken for a turn
@@ -95,9 +96,10 @@ func (b *Bridge) letGo() {
 	b.mu.Lock()
 	var idle, parked *run
 	var idleAt, parkedAt time.Time
+	var parkedTokens int
 	for r := range b.runs {
 		r.mu.Lock()
-		state, at := r.state, r.parked
+		state, at, tokens := r.state, r.parked, r.contextTokens
 		r.mu.Unlock()
 		switch {
 		case state == stDead:
@@ -105,8 +107,8 @@ func (b *Bridge) letGo() {
 			return // ending already: its place comes free
 		case state == stIdle && (idle == nil || at.Before(idleAt)):
 			idle, idleAt = r, at
-		case state == stWaiting && time.Since(at) >= b.opt.RoomPark && (parked == nil || at.Before(parkedAt)):
-			parked, parkedAt = r, at
+		case state == stWaiting && time.Since(at) >= b.opt.RoomPark && (parked == nil || tokens < parkedTokens || tokens == parkedTokens && at.Before(parkedAt)):
+			parked, parkedAt, parkedTokens = r, at, tokens
 		}
 	}
 	r := idle
@@ -131,7 +133,7 @@ func (b *Bridge) letGo() {
 	b.addSuspended(s)
 	if r == parked {
 		b.opt.Log.Info("claude bridge: a run waiting on tool results is let go to make room; its conversation goes on in a new run told it all",
-			"account", accountName(r.dir), "waited", time.Since(parkedAt).Round(time.Second), "most", b.opt.MaxRuns)
+			"account", accountName(r.dir), "waited", time.Since(parkedAt).Round(time.Second), "context_tokens", parkedTokens, "most", b.opt.MaxRuns)
 	}
 	r.proc.Kill()
 }
