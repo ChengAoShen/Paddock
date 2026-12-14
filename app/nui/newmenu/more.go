@@ -571,8 +571,8 @@ func (s *Menu) shapeRow(c *ui.Context, p *nui.Page) {
 	cur := x.shapeOf(p.App)
 	label(c, nui.T("Team"), nui.T("One agent; a lead that hands work to workers; or stages in order, each handing over by itself."))
 	if nui.SegFull(c.Key("newmenu-shape"), &cur, []nui.Option{
-		{Value: kSolo, Label: nui.T("Single agent")},
-		{Value: kLeadWorkers, Label: nui.T("Lead + workers")},
+		{Value: kSolo, Label: nui.T("Solo")},
+		{Value: kLeadWorkers, Label: nui.T("Lead + team")},
 		{Value: kPipeline, Label: nui.T("Pipeline")},
 	}).Changed() {
 		x.shape = cur
