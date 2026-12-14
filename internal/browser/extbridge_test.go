@@ -45,6 +45,37 @@ func TestEnsureExtensionMaterializesMV3AndConfig(t *testing.T) {
 	}
 }
 
+// Playwright's connectOverCDP asks GET /json/version/ (trailing slash); every
+// discovery form must be routed (503 while no extension is connected, never 404).
+func TestExtBridgeDiscoveryPathForms(t *testing.T) {
+	eb, err := StartExtBridge(New(t.TempDir()), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eb.Close()
+	for _, p := range []string{"/json/version", "/json/version/", "/json", "/json/", "/json/list", "/json/list/"} {
+		res, err := http.Get(eb.Endpoint() + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusServiceUnavailable {
+			t.Errorf("GET %s: want 503 while disconnected, got %d", p, res.StatusCode)
+		}
+	}
+	// Exact patterns: other /json/* paths must stay 404.
+	for _, p := range []string{"/json/nope", "/json/version/x"} {
+		res, err := http.Get(eb.Endpoint() + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusNotFound {
+			t.Errorf("GET %s: want 404, got %d", p, res.StatusCode)
+		}
+	}
+}
+
 func TestExtBridgeAuthOriginCDPAndStop(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
