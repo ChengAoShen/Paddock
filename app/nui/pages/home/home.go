@@ -12,7 +12,6 @@ import (
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
-	"paddock/app/nui/newmenu"
 )
 
 func init() {
@@ -117,10 +116,7 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, d *cli
 			}
 		}
 		if session == "" {
-			// No Bot to take it: a conversation starts with it as its
-			// first message, in the default project and program.
-			newConversation(p, w, st, message)
-			return
+			return // the line shows only while the Bot is on
 		}
 		sendToBot(p, st, session, message)
 	}
@@ -155,29 +151,6 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, d *cli
 			ui.Box(c).Grow(1).MinWidth(0).Children(line)
 			ui.Column(c).Gap(6).Shrink(0).Children(buttons)
 		})
-	})
-}
-
-// newConversation starts a conversation with message as its first
-// message (the "＋ New" menu's New conversation with its defaults) and
-// opens it; with no project to start in, the menu opens with it instead.
-func newConversation(p *nui.Page, w *client.Workspace, st *state, message string) {
-	dir := newmenu.DefaultProject(w)
-	if dir == "" || newmenu.DefaultMember(w, "").Program == "" {
-		st.comp.Clear()
-		p.App.OpenNew(nui.NewAt{Prompt: message})
-		return
-	}
-	st.sending = true
-	newmenu.StartConversation(p.App, dir, "", message, func(id string, err error) {
-		st.sending = false
-		if err != nil {
-			return // the App's toast says why; the line keeps what was typed
-		}
-		st.comp.Clear()
-		if id != "" {
-			p.Go("/session/" + id)
-		}
 	})
 }
 
