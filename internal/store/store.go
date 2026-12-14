@@ -237,6 +237,11 @@ ALTER TABLE teams ADD COLUMN event_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE deliverables ADD COLUMN event_id TEXT NOT NULL DEFAULT '';
 CREATE INDEX deliverables_event ON deliverables(event_id);
 `,
+	// 10: a session's input tokens written to the prompt cache, counted
+	// apart (priced 1.25-2x input; shown beside the cache hit).
+	`
+ALTER TABLE usage ADD COLUMN cache_write_tokens INTEGER NOT NULL DEFAULT 0;
+`,
 }
 
 // afterMigration runs Go code in the transaction of a migration (by its

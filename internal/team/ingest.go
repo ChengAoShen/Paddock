@@ -250,7 +250,7 @@ func (h *Hub) ingestEvent(e agentd.Event, replay bool) {
 		_ = json.Unmarshal(e.Data, &end)
 		if u := end.Usage; u != nil {
 			// All input counts as input; what the cache gave, apart too.
-			_ = h.db.AddTokens(e.Session, u.InputTokens+u.CachedReadTokens+u.CachedWriteTokens, u.OutputTokens, u.CachedReadTokens)
+			_ = h.db.AddTokens(e.Session, u.InputTokens+u.CachedReadTokens+u.CachedWriteTokens, u.OutputTokens, u.CachedReadTokens, u.CachedWriteTokens)
 		}
 		reason := end.StopReason
 		if end.Error != "" {

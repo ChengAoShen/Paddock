@@ -460,7 +460,7 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 					ui.Text(c, r).FontSize(nui.FSXs).TextColor(k.Text).Shrink(0)
 				}
 				ui.Spacer(c)
-				ui.Text(c, strings.Join(foot, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+				ui.Text(c, strings.Join(foot, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(quotaview.UsageTip(a))
 			})
 		}
 	})

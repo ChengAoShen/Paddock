@@ -147,9 +147,13 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 					continue
 				}
 			}
-			if g.prefsOf(t.Provider.ID(), a.ID).Paused {
+			if pr := g.prefsOf(t.Provider.ID(), a.ID); pr.PausedAt(pool.Now()) {
 				skip(t, a, SkipPaused) // no seat, no "try again at"
-				p.paused = append(p.paused, acctKey(t.Provider.ID(), a.ID))
+				name := acctKey(t.Provider.ID(), a.ID)
+				if !pr.PausedUntil.IsZero() {
+					name += " (until " + pr.PausedUntil.Local().Format("Jan 2 15:04") + ")"
+				}
+				p.paused = append(p.paused, name)
 				continue
 			}
 			restEnd, _ := a.State.RestFor(t.Model)
@@ -330,6 +334,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			entry.Status = http.StatusOK
 			entry.InputTokens = in.used.InputTokens + in.used.CacheReadInputTokens + in.used.CacheCreationInputTokens
 			entry.OutputTokens = in.used.OutputTokens
+			entry.CacheReadTokens, entry.CacheWriteTokens = in.used.CacheReadInputTokens, in.used.CacheCreationInputTokens
 			entry.CostUSD = in.cost
 			entry.Notices = in.notes
 			if aerr != nil {

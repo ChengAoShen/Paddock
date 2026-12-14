@@ -126,12 +126,14 @@ type TeamMember struct {
 // input, CachedTokens the part read from the cache; Cost is as the agent
 // tells it (a number, or {amount, currency}).
 type TeamUsage struct {
-	Used         int64           `json:"used"`
-	Size         int64           `json:"size"`
-	InputTokens  int64           `json:"input_tokens,omitempty"`
-	OutputTokens int64           `json:"output_tokens,omitempty"`
-	CachedTokens int64           `json:"cached_tokens,omitempty"`
-	Cost         json.RawMessage `json:"cost,omitempty"`
+	Used         int64 `json:"used"`
+	Size         int64 `json:"size"`
+	InputTokens  int64 `json:"input_tokens,omitempty"`
+	OutputTokens int64 `json:"output_tokens,omitempty"`
+	CachedTokens int64 `json:"cached_tokens,omitempty"`
+	// CacheWriteTokens is the part of InputTokens written to the cache.
+	CacheWriteTokens int64           `json:"cache_write_tokens,omitempty"`
+	Cost             json.RawMessage `json:"cost,omitempty"`
 }
 
 // USD is the cost in dollars, 0 when not told or in another currency.

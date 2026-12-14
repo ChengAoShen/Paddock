@@ -22,8 +22,9 @@ func contextCard(c *ui.Context, d *client.SessionDetail) {
 		usedPct = float64(d.Agent.ContextUsed) / float64(d.Agent.ContextSize) * 100
 		usage = contextPercent(usedPct)
 	}
-	if d.Agent.TokensIn > 0 {
-		cache = contextPercent(float64(max(0, min(d.Agent.TokensCached, d.Agent.TokensIn))) / float64(d.Agent.TokensIn) * 100)
+	split := client.SplitTokens(d.Agent.TokensIn, d.Agent.TokensCached, d.Agent.TokensCacheWrite, d.Agent.TokensOut)
+	if split.In > 0 {
+		cache = contextPercent(split.Hit)
 	}
 	title := nui.T("Context & cache")
 	summary := nui.T("Context {0} · Cache hit {1}", usage, cache)
@@ -52,10 +53,17 @@ func contextCard(c *ui.Context, d *client.SessionDetail) {
 				contextRow(c, nui.T("Context window"), nui.TokensText(stats.ContextUsed)+" / "+nui.TokensText(stats.ContextSize), false)
 				nui.LoadBar(c, float32(usedPct))
 			}
+			// all input = read + written + fresh: the three rows add up to
+			// the input the usage line and the routing log count
 			contextRow(c, nui.T("Cache hit"), cache, false)
-			contextRow(c, nui.T("Cached"), nui.TokensText(stats.TokensCached), false)
-			contextRow(c, nui.T("Fresh input"), nui.TokensText(stats.FreshInput), false)
-			contextRow(c, nui.T("Output"), nui.TokensText(stats.TokensOut), false)
+			contextRow(c, nui.T("Input"), nui.TokensText(split.In), false)
+			contextRow(c, nui.T("Read from cache"), nui.TokensText(split.Read), false)
+			contextRow(c, nui.T("Written to cache"), nui.TokensText(split.Write), split.In > 0 && split.Write*4 > split.In)
+			contextRow(c, nui.T("Fresh input"), nui.TokensText(split.Fresh), false)
+			contextRow(c, nui.T("Output"), nui.TokensText(split.Out), false)
+			if split.In > 0 && split.Write*4 > split.In {
+				nui.Faint(c, nui.T("Much of the input was written to the cache anew, which costs more than reading it: the conversation's cache was lost (a new run, another account, a long pause)."))
+			}
 			if stats.TopDriver != "" {
 				toolsDominate := stats.ToolPct > 50
 				contextRow(c, nui.T("Tools"), contextShare(stats.ToolTokens, stats.ToolPct), toolsDominate)

@@ -319,8 +319,10 @@ type Agent struct {
 	Turns     int   `json:"turns"`
 	TokensIn  int64 `json:"tokens_in"`
 	TokensOut int64 `json:"tokens_out"`
-	// TokensCached is the part of TokensIn read from the cache.
-	TokensCached int64 `json:"tokens_cached,omitempty"`
+	// TokensCached is the part of TokensIn read from the cache,
+	// TokensCacheWrite the part written to it.
+	TokensCached     int64 `json:"tokens_cached,omitempty"`
+	TokensCacheWrite int64 `json:"tokens_cache_write,omitempty"`
 	// ContextUsed of ContextSize tokens fill the model's window; Size 0
 	// when unknown.
 	ContextUsed int64   `json:"context_used,omitempty"`
