@@ -33,12 +33,15 @@ func planProposalCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 			nui.Pill(c, label, tone)
 			ui.Text(c, pp.Title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).Grow(1).Shrink(1).MaxLines(2)
 		})
+		// Label and value share a first line (FieldRow centres its label
+		// on a control's 32pt height, which sat below plain text).
 		field := func(label, text string, color ui.Color) {
 			if text == "" {
 				return
 			}
-			nui.FieldRow(c, label, func() {
-				ui.Text(c, text).FontSize(nui.FSSm).TextColor(color).Wrap()
+			ui.Row(c.Key(label)).Gap(10).AlignItems(ui.Start).Children(func() {
+				ui.Text(c, label).FontSize(nui.FSSm).TextColor(k.Text3).Width(72).Shrink(0)
+				ui.Text(c, text).FontSize(nui.FSSm).TextColor(color).Grow(1).Shrink(1).Wrap()
 			})
 		}
 		field(nui.T("When"), planWhen(pp), k.Text)
@@ -90,7 +93,23 @@ func planWhen(pp client.PlanProposal) string {
 	switch {
 	case pp.Cron != "":
 		next := nui.CronNext(pp.Cron, pp.TZ, time.Now())
-		return strings.TrimSpace(pp.Cron + "  " + nui.T("Next {0}", nui.ZoneRunTime(next, pp.TZ)))
+		words, run := nui.CronWords(pp.Cron), ""
+		if !next.IsZero() {
+			run = nui.ZoneRunTime(next, pp.TZ)
+		}
+		// The zone is said once: the next run names it when it isn't
+		// the viewer's; otherwise it follows the words.
+		if label := client.ZoneLabel(pp.TZ, nui.Lang() == "zh"); pp.TZ != "" && !strings.Contains(run, label) {
+			if nui.Lang() == "zh" {
+				words += "（" + label + "）"
+			} else {
+				words += " (" + label + ")"
+			}
+		}
+		if run == "" {
+			return words
+		}
+		return words + " · " + nui.T("Next {0}", run)
 	case !pp.At.IsZero():
 		return pp.At.In(nui.ZoneLoc(pp.TZ)).Format("2006-01-02") + " " + nui.ZoneWhen(pp.At, pp.TZ)
 	}
