@@ -47,6 +47,7 @@ type Menu struct {
 	err    string
 	fp     nui.FolderPicker
 	x      more   // New conversation's More options (more.go)
+	made   made   // what a failed Start got done (a retry reuses it)
 	rename string // a template's id while its name is edited in the list
 	name   string // and the name
 	hooks  Hooks
