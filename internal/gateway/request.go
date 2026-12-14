@@ -70,6 +70,9 @@ type inbound struct {
 	cacheRetention string
 	// cacheKey is the client's own prompt_cache_key, kept (cachekey.go)
 	cacheKey string
+	// keptAgain: the attempt is on the seat the conversation is kept on
+	// (sticky, first), which a passing failure asks again once (attempt)
+	keptAgain bool
 }
 
 // intentFrom reads what the agent asked beyond the model, whichever

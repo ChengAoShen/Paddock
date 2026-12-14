@@ -311,7 +311,9 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			continue
 		}
 		tried++
+		in.keptAgain = i == 0 && stuck
 		done, aerr := g.attempt(w, r, in, s.t, s.a, b.f, b.body)
+		in.keptAgain = false
 		if aerr != nil && aerr.busy {
 			// The bridge waited in line as long as the agent did and the line
 			// never moved (claudebridge room: stuck). No account's fault, and

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -267,6 +268,23 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 			g.log.Info("upstream refused request", "target", t, "status", resp.StatusCode, "body", truncate(eb, 300))
 			return false, &attemptErr{status: resp.StatusCode, msg: msg, kind: kind}
 		}
+		if in.keptAgain && resp.StatusCode != http.StatusTooManyRequests && kind != pool.FailQuota && kind != pool.FailAuth &&
+			(resp.StatusCode >= 500 || pool.Overloaded(resp.StatusCode, eb)) {
+			// the seat the conversation is kept on for its prompt cache
+			// failed in a way that may pass in a moment (overloaded, a
+			// 5xx): asked again once after min(Retry-After, 2s) before it
+			// rests and the next one is sent the whole prompt uncached
+			// (magpie's keptAgain, affinity.go)
+			in.keptAgain = false
+			wait := keptPause(resp.Header)
+			g.log.Info("asking the kept account again", "target", t, "account", a.Label, "status", resp.StatusCode, "after", wait)
+			select {
+			case <-ctx.Done():
+				return false, canceled()
+			case <-time.After(wait):
+			}
+			return g.attempt(w, r, in, t, a, f, body)
+		}
 		if pool.Overloaded(resp.StatusCode, eb) {
 			// the vendor too busy for anyone: the model rests on this
 			// account, on a ladder of its own, the account not (magpie's
@@ -499,6 +517,19 @@ func cutEvent(format, msg string) (string, []byte) {
 	}
 	b, _ := json.Marshal(map[string]any{"type": "error", "error": map[string]string{"type": "api_error", "message": msg}})
 	return "error", b
+}
+
+// keptPauseMax and keptPauseDefault bound the wait before the kept seat
+// is asked again: its Retry-After, at most keptPauseMax; without one,
+// keptPauseDefault.
+var keptPauseMax, keptPauseDefault = 2 * time.Second, time.Second
+
+func keptPause(h http.Header) time.Duration {
+	wait := keptPauseDefault
+	if n, err := strconv.Atoi(strings.TrimSpace(h.Get("Retry-After"))); err == nil && n >= 0 {
+		wait = time.Duration(n) * time.Second
+	}
+	return min(wait, keptPauseMax)
 }
 
 // unreachedPause is how long a request that got no reply waits before it
