@@ -3,6 +3,7 @@ package claudebridge
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -55,19 +56,40 @@ type suspended struct {
 	branch bool
 }
 
+// drop removes the session's files: a -p session's alone, as it may be in
+// the agent's own project folder, whose other sessions are the person's.
+func (s *suspended) drop() {
+	if s.print {
+		removeSession(s.projects, s.sid)
+		return
+	}
+	dropSessionFiles(s.projects, s.sid)
+}
+
+// removeSession removes a session's files and nothing else.
+func removeSession(projects, sid string) {
+	if sid == "" || strings.ContainsAny(sid, `/\*?[`) {
+		return
+	}
+	m, _ := filepath.Glob(filepath.Join(projects, "*", sid+"*"))
+	for _, f := range m {
+		_ = os.RemoveAll(f)
+	}
+}
+
 // suspensionLocked is what to keep of r as it ends idle, nil when it can't
 // be resumed: r.mu is held. Its session's files are then kept as it ends.
 func (r *run) suspensionLocked() *suspended {
-	if r.state != stIdle || !r.tui || r.reply == "" {
+	if r.state != stIdle || r.reply == "" {
 		return nil
 	}
-	tp, ok := r.proc.(*tuiProc)
-	if !ok || tp.sid == "" {
+	sid, projects, keep := r.sessionLocked()
+	if sid == "" {
 		return nil
 	}
-	tp.keep.Store(true)
-	return &suspended{sid: tp.sid, projects: tp.projects, dir: r.dir, model: r.model, effort: r.effort, fast: r.fast,
-		sysHash: r.sysHash, toolsHash: r.toolsHash, web: r.web, reply: r.reply, at: time.Now()}
+	keep()
+	return &suspended{sid: sid, projects: projects, dir: r.dir, model: r.model, effort: r.effort, fast: r.fast,
+		sysHash: r.sysHash, toolsHash: r.toolsHash, web: r.web, reply: r.reply, at: time.Now(), print: !r.tui}
 }
 
 // idleOut ends a run kept idle too long, suspending it.
@@ -98,7 +120,7 @@ func (b *Bridge) addSuspended(s *suspended) {
 		return
 	}
 	if s.branch {
-		dropSessionFiles(s.projects, s.sid) // a copy for one run, which never took it
+		s.drop() // a copy for one run, which never took it
 		return
 	}
 	var drop []*suspended
@@ -121,7 +143,7 @@ func (b *Bridge) addSuspended(s *suspended) {
 	}
 	b.mu.Unlock()
 	for _, o := range drop {
-		dropSessionFiles(o.projects, o.sid)
+		o.drop()
 	}
 	b.opt.Log.Debug("claude bridge: run suspended; its conversation resumes in its session", "account", accountName(s.dir))
 }
@@ -134,14 +156,14 @@ func (b *Bridge) expire(s *suspended) {
 	}
 	b.mu.Unlock()
 	if mine {
-		dropSessionFiles(s.projects, s.sid)
+		s.drop()
 	}
 }
 
 // takeSuspended takes the suspension t's conversation goes on in, as
 // findIdle takes a live run; said is the conversation's last reply. Its
 // effort is any: the session is resumed at the turn's.
-func (b *Bridge) takeSuspended(t Turn, said string) *suspended {
+func (b *Bridge) takeSuspended(t Turn, said string, print bool) *suspended {
 	if said == "" {
 		return nil
 	}
@@ -150,7 +172,7 @@ func (b *Bridge) takeSuspended(t Turn, said string) *suspended {
 	defer b.mu.Unlock()
 	for sid, s := range b.suspended {
 		if s.dir == t.ConfigDir && s.model == t.runModel() && s.fast == t.Fast && s.sysHash == sys &&
-			s.toolsHash == tools && s.web == web && s.reply == said {
+			s.toolsHash == tools && s.web == web && s.reply == said && s.print == print {
 			delete(b.suspended, sid)
 			s.timer.Stop()
 			return s
@@ -167,7 +189,7 @@ func (b *Bridge) dropSuspended() {
 	b.mu.Unlock()
 	for _, s := range all {
 		s.timer.Stop()
-		dropSessionFiles(s.projects, s.sid)
+		s.drop()
 	}
 }
 

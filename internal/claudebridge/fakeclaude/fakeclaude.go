@@ -70,10 +70,10 @@ func Main() {
 		interactive(args, mcpURL)
 		os.Exit(0)
 	}
+	n := printSession(args)
 	emit(map[string]any{"type": "system", "subtype": "init", "model": model})
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 1<<20), 64<<20)
-	n := 0
 	for in.Scan() {
 		var m struct {
 			Type    string `json:"type"`
@@ -108,6 +108,7 @@ func Main() {
 		}
 		t := text.String()
 		n++
+		printRow(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": t}})
 		_, opusSpent := os.Stat(filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), ".fake-opus-spent"))
 		switch {
 		case opusSpent == nil && strings.Contains(model, "opus"):
@@ -145,6 +146,8 @@ func Main() {
 		case strings.Contains(current(t), "use tool"):
 			message(fmt.Sprintf("msg_%d_a", n), nil, &toolCall{useID(t), "mcp__paddock__echo", `{"text":"ping"}`}, "tool_use")
 			res := callTool(mcpURL, "echo", `{"text":"ping"}`, useID(t))
+			printRow(map[string]any{"type": "user", "message": map[string]any{"role": "user",
+				"content": []any{map[string]any{"type": "tool_result", "tool_use_id": useID(t), "content": res}}}})
 			message(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", res}, nil, "end_turn")
 			limits()
 			emit(map[string]any{"type": "result", "is_error": false, "result": "done"})
@@ -161,6 +164,7 @@ func Main() {
 			limits()
 			emit(map[string]any{"type": "result", "is_error": false, "result": "done"})
 		}
+		printRow(map[string]any{"type": "system", "subtype": "turn_duration", "durationMs": 5})
 	}
 	os.Exit(0)
 }
@@ -262,7 +266,69 @@ func contains(xs []string, s string) bool {
 
 type toolCall struct{ id, name, input string }
 
+// printRows is the transcript of a -p run's session, "" when it keeps
+// none (--no-session-persistence).
+var printRows string
+
+// printSession reads a -p run's session flags: --session-id starts one,
+// --resume goes on in one, ending as Claude Code does when there is none.
+// It returns how many turns the session had.
+func printSession(args []string) int {
+	sid, resume := "", false
+	for i := 0; i < len(args)-1; i++ {
+		switch args[i] {
+		case "--session-id":
+			sid = args[i+1]
+		case "--resume":
+			sid, resume = args[i+1], true
+		}
+	}
+	if sid == "" || contains(args, "--no-session-persistence") {
+		return 0
+	}
+	home := os.Getenv("CLAUDE_CONFIG_DIR")
+	if home == "" {
+		h, _ := os.UserHomeDir()
+		home = filepath.Join(h, ".claude")
+	}
+	dir := filepath.Join(home, "projects", "print")
+	_ = os.MkdirAll(dir, 0o700)
+	printRows = filepath.Join(dir, sid+".jsonl")
+	_ = os.WriteFile(filepath.Join(dir, sid+".args"), []byte(strings.Join(args, "\n")), 0o600)
+	if !resume {
+		return 0
+	}
+	old, err := os.ReadFile(printRows)
+	if err != nil || os.Getenv("FAKE_RESUME_FAIL") == "1" {
+		fmt.Fprintln(os.Stderr, "No conversation found with session ID: "+sid)
+		os.Exit(1)
+	}
+	return strings.Count(string(old), `"turn_duration"`)
+}
+
+func printRow(v any) {
+	if printRows == "" {
+		return
+	}
+	b, _ := json.Marshal(v)
+	w, _ := os.OpenFile(printRows, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	w.Write(append(b, '\n'))
+	w.Close()
+}
+
 func message(id string, texts []string, tc *toolCall, stop string) {
+	var content []any
+	if len(texts) > 0 {
+		content = append(content, map[string]any{"type": "text", "text": strings.Join(texts, "")})
+	}
+	if tc != nil {
+		content = append(content, map[string]any{"type": "tool_use", "id": tc.id, "name": tc.name, "input": json.RawMessage(tc.input)})
+	}
+	defer func() {
+		for _, c := range content {
+			printRow(map[string]any{"type": "assistant", "message": map[string]any{"id": id, "role": "assistant", "content": []any{c}, "stop_reason": stop}})
+		}
+	}()
 	ev(map[string]any{"type": "message_start", "message": map[string]any{"id": id, "type": "message", "role": "assistant", "model": "fake",
 		"content": []any{}, "usage": map[string]any{"input_tokens": 10, "output_tokens": 1}}})
 	idx := 0

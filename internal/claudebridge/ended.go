@@ -62,8 +62,15 @@ func (r *run) endedLocked() *suspended {
 // sessionLocked is r's session, where its transcript is, and what keeps
 // its files as the run ends; "" when it keeps none. r.mu is held.
 func (r *run) sessionLocked() (sid, projects string, keep func()) {
-	if tp, ok := r.proc.(*tuiProc); ok && tp.sid != "" {
-		return tp.sid, tp.projects, func() { tp.keep.Store(true) }
+	switch p := r.proc.(type) {
+	case *tuiProc:
+		if p.sid != "" {
+			return p.sid, p.projects, func() { p.keep.Store(true) }
+		}
+	case *printProc:
+		if p.sid != "" {
+			return p.sid, p.projects, func() { p.keep.Store(true) }
+		}
 	}
 	return "", "", nil
 }
@@ -115,7 +122,7 @@ func (b *Bridge) keepEnded(s *suspended) {
 	}
 	b.mu.Unlock()
 	for _, o := range drop {
-		dropSessionFiles(o.projects, o.sid)
+		o.drop()
 	}
 	b.opt.Log.Debug("claude bridge: a waiting run ended; its session is kept for its tool results", "account", accountName(s.dir))
 }
@@ -128,7 +135,7 @@ func (b *Bridge) dropEnded(s *suspended) {
 	}
 	b.mu.Unlock()
 	if mine {
-		dropSessionFiles(s.projects, s.sid)
+		s.drop()
 	}
 }
 
@@ -140,7 +147,7 @@ func (b *Bridge) dropAllEnded() {
 	b.mu.Unlock()
 	for _, s := range all {
 		s.timer.Stop()
-		dropSessionFiles(s.projects, s.sid)
+		s.drop()
 	}
 }
 

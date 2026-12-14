@@ -210,3 +210,63 @@ func TestResumeArgs(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// A -p run keeps its session (--session-id, no --no-session-persistence):
+// let go idle, it is suspended, and its conversation's next turn resumes it
+// with claude -p --resume, sent the new message only. A -p session is never
+// resumed by the interactive mode, and one that can't be resumed is told
+// it all by a new run. A run that ends unsuspended leaves no session.
+func TestPrintRunSuspendedAndResumed(t *testing.T) {
+	b := newFake(t, 1)
+	a := first(t, b, translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("one")}}}, "two")
+	other := translate.MsgRequest{Model: "m", System: translate.SystemPrompt{{Type: "text", Text: "other"}},
+		Messages: []translate.Message{{Role: "user", Content: text("elsewhere")}}}
+	readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: other}))
+	b.mu.Lock()
+	var s *suspended
+	for _, x := range b.suspended {
+		s = x
+	}
+	b.mu.Unlock()
+	if s == nil || !s.print || sessionFile(s.projects, s.sid) == "" {
+		t.Fatalf("the -p run wasn't suspended: %+v", s)
+	}
+	args, _ := os.ReadFile(filepath.Join(s.projects, "print", s.sid+".args"))
+	if a := strings.Split(string(args), "\n"); !slices.Contains(a, "--session-id") || slices.Contains(a, "--no-session-persistence") {
+		t.Fatalf("args %q", a)
+	}
+	// the interactive mode takes no -p session
+	b.opt.Mode = ModeInteractive
+	if got := b.takeSuspended(Turn{Model: "m", Req: a}, "x", false); got != nil {
+		t.Fatal("an interactive turn took a -p session")
+	}
+	b.opt.Mode = ModePrint
+	var told resends
+	body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: a, OnResend: told.on}))
+	if !strings.Contains(body, "turn=2") || !strings.Contains(body, `said=\"two\"`) || len(told.all()) != 0 {
+		t.Fatalf("not resumed (%q): %s", told.all(), body)
+	}
+	args, _ = os.ReadFile(filepath.Join(s.projects, "print", s.sid+".args"))
+	if a := strings.Split(string(args), "\n"); !slices.Contains(a, "--resume") {
+		t.Fatalf("args %q", a)
+	}
+	// the other conversation's run, let go for this one, ended suspended;
+	// this one ends unsuspended and leaves nothing
+	r := onlyRun(t, b)
+	r.kill()
+	waitFor(t, "the run's session to be removed", func() bool { return sessionFile(s.projects, s.sid) == "" })
+}
+
+func TestPrintResumeFailingTellsItAll(t *testing.T) {
+	b := newFake(t, 1)
+	b.opt.Env = append(b.opt.Env, "FAKE_RESUME_FAIL=1")
+	a := first(t, b, translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("one")}}}, "two")
+	readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: translate.MsgRequest{Model: "m", System: translate.SystemPrompt{{Type: "text", Text: "other"}},
+		Messages: []translate.Message{{Role: "user", Content: text("elsewhere")}}}}))
+	var told resends
+	rep := b.Serve(context.Background(), Turn{Model: "m", Req: a, OnResend: told.on})
+	body := readAll(t, rep)
+	if rep.Status != 200 || !strings.Contains(body, "current_turn") || !slices.Equal(told.all(), []string{resendUnresumed}) {
+		t.Fatalf("%d %q: %s", rep.Status, told.all(), body)
+	}
+}

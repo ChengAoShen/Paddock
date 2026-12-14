@@ -53,19 +53,17 @@ func forModes(t *testing.T, f func(t *testing.T, mode string)) {
 	}
 }
 
-// newFakeMode is a bridge on the fake claude. An interactive one runs in a
-// home of its own: Claude Code's ~/.claude (its transcripts) and Paddock's
-// work folder are under it.
+// newFakeMode is a bridge on the fake claude, in a home of its own: Claude
+// Code's ~/.claude (its transcripts, -p's too) and Paddock's work folder
+// are under it.
 func newFakeMode(t *testing.T, max int, mode string, env ...string) *Bridge {
 	t.Helper()
 	if mode == modeNoTap {
 		mode, env = ModeInteractive, append(env, "FAKE_NO_TAP=1")
 	}
-	if mode != ModePrint {
-		home := t.TempDir()
-		t.Setenv("HOME", home)
-		t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
-	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
 	b := New(Options{Binary: os.Args[0], Env: append([]string{"FAKE_CLAUDE=1"}, env...), MaxRuns: max, RoomWait: 5 * time.Second, Mode: mode})
 	t.Cleanup(func() {
 		b.mu.Lock()

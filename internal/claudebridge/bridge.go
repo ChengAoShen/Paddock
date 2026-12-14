@@ -324,7 +324,9 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 			case r.resumed:
 				b.opt.Log.Debug("claude bridge: tool results go on in the session of the run that waited on them")
 				if err := r.send(blocks); err == nil {
-					return b.stream(ctx, r, t), r
+					if rep := b.stream(ctx, r, t); !b.unresumed(r, rep) {
+						return rep, r
+					}
 				}
 				r.kill()
 			default:
@@ -353,7 +355,9 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 		case r.resumed:
 			b.opt.Log.Debug("claude bridge: next turn resumes its suspended session")
 			if err := r.send(blocks); err == nil {
-				return b.stream(ctx, r, t), r
+				if rep := b.stream(ctx, r, t); !b.unresumed(r, rep) {
+					return rep, r
+				}
 			}
 			r.kill()
 			why = resendUnresumed
@@ -375,6 +379,18 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 		return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{}), nil
 	}
 	return b.told(ctx, t, r, why)
+}
+
+// unresumed says a -p run started resuming a session ended at once, the
+// session not found: the turn goes to a new run told it all. An
+// interactive run's resume fails as it starts (startTUI).
+func (b *Bridge) unresumed(r *run, rep *Reply) bool {
+	if rep == nil || rep.Status == 200 || r.tui || !r.resumed || !strings.Contains(r.stderr.String(), "No conversation found") {
+		return false
+	}
+	rep.Body.Close()
+	b.opt.Log.Info("claude bridge: the -p session couldn't be resumed; a new run is told the conversation", "account", accountName(r.dir))
+	return true
 }
 
 // told tells a new run t's conversation so far and streams its reply.
@@ -502,13 +518,15 @@ func (b *Bridge) newImages(t Turn, after []translate.Message) bool {
 }
 
 // findSuspended takes the suspended session t's conversation goes on in,
-// with the messages to send it; none when the turn would be -p's.
+// with the messages to send it: a -p session for a turn that would be
+// -p's, an interactive one for the interactive mode's.
 func (b *Bridge) findSuspended(t Turn) (*suspended, []translate.Message) {
 	said, after := nextTurn(t)
-	if said == "" || !b.interactive() || b.newImages(t, after) {
+	if said == "" {
 		return nil, nil
 	}
-	s := b.takeSuspended(t, said)
+	print := !b.interactive() || t.print != "" || b.newImages(t, after)
+	s := b.takeSuspended(t, said, print)
 	if s == nil {
 		return nil, nil
 	}

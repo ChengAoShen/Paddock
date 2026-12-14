@@ -94,3 +94,24 @@ func TestLetGoWaitingRunBranches(t *testing.T) {
 		t.Fatalf("the results were told it all (%q): %s", told.all(), body)
 	}
 }
+
+// A -p run waiting on tool results keeps its session too, branched by -p.
+func TestEndedPrintRunBranches(t *testing.T) {
+	b := newFake(t, 2)
+	b.opt.WaitKeep = 200 * time.Millisecond
+	a := toolTurn("alpha")
+	readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: a}))
+	kept := b.onlyEnded(t)
+	if !kept.print {
+		t.Fatalf("%+v", kept)
+	}
+	var told resends
+	body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: answered(a, "pong"), OnResend: told.on}))
+	if len(told.all()) != 0 || !strings.Contains(body, "[tool result id=toolu_alpha]") || strings.Contains(body, "conversation_history") {
+		t.Fatalf("(%q) %s", told.all(), body)
+	}
+	r := onlyRun(t, b)
+	if p, ok := r.proc.(*printProc); !ok || !r.resumed || p.sid == kept.sid {
+		t.Fatalf("resumed=%v", r.resumed)
+	}
+}

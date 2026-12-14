@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"paddock/internal/netproxy"
@@ -258,7 +259,7 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 	}
 	dropResume := func() {
 		if resume != nil && resumeID == "" {
-			dropSessionFiles(resume.projects, resume.sid)
+			resume.drop()
 		}
 	}
 	tmp, err := tempDir("")
@@ -293,7 +294,7 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 		"--include-partial-messages", "--verbose", "--model", r.model,
 		"--strict-mcp-config", "--mcp-config", string(mcp),
 		"--setting-sources", "", "--settings", runSettings(t.Fast),
-		"--no-session-persistence", "--system-prompt-file", sysPath}
+		"--system-prompt-file", sysPath}
 	args = append(args, toolArgs(r.web != "")...)
 	if r.effort != "" {
 		args = append(args, "--effort", r.effort)
@@ -313,8 +314,10 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 	var p process
 	version := b.version(bin)
 	why := b.printWhy(t, version, prompt)
-	if why != "" {
-		resumeID = "" // a -p run resumes nothing
+	if resume != nil && resume.print != (why != "") {
+		// a -p session is resumed by -p alone, an interactive one by the
+		// interactive mode
+		resumeID = ""
 	}
 	if why == "" {
 		tp, err := startTUI(ctx, bin, args, env, t.ConfigDir, tmp, r.listed, r.stderr, resumeID)
@@ -349,10 +352,10 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 	} else if b.interactive() {
 		b.opt.Log.Debug("claude bridge: this run is claude -p", "why", why)
 	}
-	if p == nil {
+	if p == nil && (resume == nil || !resume.print) {
 		resumeID = ""
-		dropResume()
 	}
+	dropResume()
 	if p == nil && why != whyImages && why != whyUntaken {
 		// a turn with images, or whose message wasn't taken, says nothing
 		// of how the account's runs go
@@ -372,15 +375,22 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 		}
 		err := writeSystem(work)
 		var pp *printProc
+		sid := resumeID
+		if sid == "" {
+			sid = newSessionID()
+		}
 		if err == nil {
-			pp, err = startPrint(bin, args, env, work, r.stderr)
+			pp, err = startPrint(bin, args, env, work, t.ConfigDir, sid, resumeID != "", r.stderr)
 		}
 		if err != nil {
 			unregister()
 			os.RemoveAll(tmp)
+			if resumeID != "" {
+				b.addSuspended(resume) // the next turn may resume it yet
+			}
 			return nil, err
 		}
-		p = pp
+		p, r.resumed = pp, resumeID != ""
 	}
 	ok = true
 	r.mu.Lock()
@@ -494,9 +504,19 @@ type printProc struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
 	stdout io.Reader
+	// its session, kept by Claude Code in projects; keep: suspended, its
+	// files kept as it ends (suspend.go, ended.go)
+	sid, projects string
+	keep          atomic.Bool
 }
 
-func startPrint(bin string, args, env []string, dir string, stderr io.Writer) (*printProc, error) {
+// startPrint starts claude -p in session sid, resumed when resume says so.
+func startPrint(bin string, args, env []string, dir, configDir, sid string, resume bool, stderr io.Writer) (*printProc, error) {
+	flag := "--session-id"
+	if resume {
+		flag = "--resume"
+	}
+	args = append(slices.Clone(args), flag, sid)
 	cmd := proc.Hide(exec.Command(bin, args...))
 	cmd.Dir, cmd.Env, cmd.Stderr = dir, env, stderr
 	stdin, err := cmd.StdinPipe()
@@ -510,7 +530,8 @@ func startPrint(bin string, args, env []string, dir string, stderr io.Writer) (*
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start claude: %w", err)
 	}
-	return &printProc{cmd: cmd, job: proc.TrackProcess(cmd.Process.Pid), stdin: stdin, stdout: stdout}, nil
+	return &printProc{cmd: cmd, job: proc.TrackProcess(cmd.Process.Pid), stdin: stdin, stdout: stdout, sid: sid,
+		projects: filepath.Join(configHome(configDir), "projects")}, nil
 }
 
 func (p *printProc) Write(b []byte) (int, error) { return p.stdin.Write(b) }
@@ -518,7 +539,12 @@ func (p *printProc) Close() error                { return p.stdin.Close() }
 func (p *printProc) Stdout() io.Reader           { return p.stdout }
 func (p *printProc) Wait() error {
 	defer p.job.Close()
-	return p.cmd.Wait()
+	err := p.cmd.Wait()
+	if !p.keep.Load() {
+		// its own files alone: it may run in the agent's project folder
+		removeSession(p.projects, p.sid)
+	}
+	return err
 }
 func (p *printProc) Kill() { p.job.KillProcess(p.cmd.Process) }
 
