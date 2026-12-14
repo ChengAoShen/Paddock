@@ -17,6 +17,7 @@ import (
 	"context"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -270,6 +271,8 @@ func (s *Menu) rows(p *nui.Page, w *client.Workspace) []row {
 	}
 	rows = append(rows, row{key: "conv", icon: "bubble", label: nui.T("New conversation"), hint: nui.T("Pick a project and a program; it starts at once"),
 		words: "chat conversation session 对话 会话", run: func() { s.setPane(w, "conv") }})
+	rows = append(rows, row{key: "pipeline", icon: "arrow.right", label: nui.T("Pipeline (plan → build → review)"), hint: nui.T("Stages in order, each handing over by itself"),
+		words: "pipeline workflow stages flow 流水线 流程", run: func() { s.x.shape = kPipeline; s.setPane(w, "conv") }})
 	if s.canDraft(p) {
 		rows = append(rows, row{key: "blank", icon: "plus", label: nui.T("Blank Agent"), hint: nui.T("A draft you set up, then launch"),
 			words: "agent draft blank 空白 草稿", run: func() { s.putDrafts(p, w, []client.Draft{{}}) }})
@@ -286,6 +289,11 @@ func (s *Menu) rows(p *nui.Page, w *client.Workspace) []row {
 		}
 	}
 	if s.at.Parent == "" && !s.hooks.NoProjects && s.canDraft(p) {
+		first := len(rows)
+		if len(Projects(w)) == 0 {
+			first = 0 // nothing can start without a project: they come first
+		}
+		n := len(rows)
 		rows = append(rows, row{key: "folder", icon: "folder", label: nui.T("Open a folder…"), hint: nui.T("A folder on the Hub's machine"),
 			group: nui.T("New project"), words: "project folder open 项目 文件夹", run: func() { s.setPane(w, "folder") }})
 		if _, ok := p.App.Backend().Source().(client.WorkspaceAPI); ok {
@@ -293,6 +301,10 @@ func (s *Menu) rows(p *nui.Page, w *client.Workspace) []row {
 				group: nui.T("New project"), words: "project folder new empty git init 项目 新建", run: func() { s.setPane(w, "empty") }})
 			rows = append(rows, row{key: "clone", icon: "arrow.down.circle", label: nui.T("Clone a git URL…"), hint: nui.T("A copy of a repository"),
 				group: nui.T("New project"), words: "project clone git url repository 项目 克隆", run: func() { s.setPane(w, "clone") }})
+		}
+		if first < n {
+			added := slices.Clone(rows[n:])
+			rows = append(added, rows[:n]...)
 		}
 	}
 	q := strings.ToLower(strings.TrimSpace(s.q))
@@ -320,7 +332,7 @@ func (s *Menu) listPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	}
 	run := func(r row) {
 		r.run()
-		if s.pane == "" && !s.busy {
+		if s.pane == "" && !s.busy && !s.fp.IsOpen() {
 			s.close()
 		}
 	}
@@ -454,19 +466,16 @@ func (s *Menu) errLine(c *ui.Context) {
 // convPane: a new conversation, in a project with a program, at once.
 func (s *Menu) convPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	s.head(c, nui.T("New conversation"))
-	var projs []nui.Option
-	for _, pr := range Projects(w) {
-		projs = append(projs, nui.Option{Value: pr.Path, Label: pr.Name, Hint: pr.Path})
-	}
 	var progs []nui.Option
 	for _, pr := range Installed(w) {
 		progs = append(progs, nui.Option{Value: pr.ID, Label: pr.Name})
 	}
 	ui.Column(c).Gap(6).Padding(0, 4).Children(func() {
 		nui.SectLabel(c, nui.T("Project"))
-		nui.Dropdown(c.Key("newmenu-proj"), &s.proj, projs, nui.DropdownOpts{Field: true, Placeholder: nui.T("Choose a project")})
+		ProjectField(c, p, w, "newmenu-proj", &s.proj, &s.fp)
 		nui.SectLabel(c, nui.T("Agent program"))
 		nui.Dropdown(c.Key("newmenu-prog"), &s.prog, progs, nui.DropdownOpts{Field: true})
+		s.shapeRow(c, p)
 		nui.SectLabel(c, nui.T("Prompt"))
 		nui.TextAreaBox(c.Key("newmenu-prompt"), &s.prompt, nui.T("What should the agent do? You can leave it empty")).MinHeight(64).
 			OnPaste(s.x.ats.Paste(c, p.App))
@@ -659,6 +668,16 @@ func (s *Menu) putDrafts(p *nui.Page, w *client.Workspace, ds []client.Draft) {
 	}
 	if first.Dir == "" && first.Parent == "" {
 		first.Dir = DefaultProject(w)
+	}
+	if first.Dir == "" && first.Parent == "" {
+		// No project to draft in: pick a folder first (no dead end), then
+		// the drafts go there.
+		ds[0] = first
+		s.fp.Open(p, w, "", "", func(dir string) {
+			ds[0].Dir, ds[0].Name = dir, filepath.Base(dir)
+			s.putDrafts(p, w, ds)
+		})
+		return
 	}
 	ds = append([]client.Draft{first}, ds[1:]...)
 	m := DefaultMember(w, "")
