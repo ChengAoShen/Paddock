@@ -577,14 +577,23 @@ var streamAnswerWait = 20 * time.Second
 // then live ones, until ctx ends or the session stops. The channel closes
 // when the stream ends.
 func (a *Agentd) Events(ctx context.Context, id string, since int64) (<-chan AgentdEvent, error) {
+	ch, _, err := a.EventsFrom(ctx, id, since)
+	return ch, err
+}
+
+// EventsFrom is Events that also returns where the stream's backlog
+// ends: the seq of the last event the Hub had logged when it began, -1
+// when the Hub does not say (one older than 0.0.20). The stream is lean:
+// what no page shows (agentd's leanEvent) is left out.
+func (a *Agentd) EventsFrom(ctx context.Context, id string, since int64) (<-chan AgentdEvent, int64, error) {
 	// No client timeout: the stream is long-lived. Its answer has one: a
 	// Hub that takes the request and says nothing is given up on.
 	ctx, cancel := context.WithCancel(ctx)
 	answered := time.AfterFunc(streamAnswerWait, cancel)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.url("/v1/sessions/"+id+"/events?since="+strconv.FormatInt(since, 10)), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.url("/v1/sessions/"+id+"/events?lean=1&since="+strconv.FormatInt(since, 10)), nil)
 	if err != nil {
 		cancel()
-		return nil, err
+		return nil, -1, err
 	}
 	req.Header.Set("Accept", "text/event-stream")
 	c := *httpClient(a.HTTP)
@@ -596,12 +605,18 @@ func (a *Agentd) Events(ctx context.Context, id string, since int64) (<-chan Age
 	}
 	if err != nil {
 		cancel()
-		return nil, err
+		return nil, -1, err
 	}
 	if res.StatusCode != http.StatusOK {
 		res.Body.Close()
 		cancel()
-		return nil, fmt.Errorf("agentd: events: %s", res.Status)
+		return nil, -1, fmt.Errorf("agentd: events: %s", res.Status)
+	}
+	backlog := int64(-1)
+	if v := res.Header.Get("X-Paddock-Backlog"); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+			backlog = n
+		}
 	}
 	ch := make(chan AgentdEvent, 64)
 	go func() {
@@ -621,7 +636,7 @@ func (a *Agentd) Events(ctx context.Context, id string, since int64) (<-chan Age
 			}
 		})
 	}()
-	return ch, nil
+	return ch, backlog, nil
 }
 
 // ReadSSE calls fn with the data of each server-sent event until the
