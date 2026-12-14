@@ -5,10 +5,25 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 )
 
 // The MCP server Claude Code calls the agent's tools through.
+//
+// A tool the agent's ToolSearch loaded while a run waited on a call comes
+// with the call's results (findWaiting adds it to the run). Claude Code is
+// told the tools changed (notifications/tools/list_changed, as magpie's
+// tuitools does): in the answer to the call, an SSE stream with the
+// notification first, or on the GET stream it holds open, and the answer
+// waits up to listWait for it to list them again, so its next request
+// offers the tool.
+
+// listWait is how long a call's answer waits for Claude Code to list the
+// tools again, once told they changed.
+var listWait = 5 * time.Second
+
+const listChanged = `{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}`
 
 func (b *Bridge) server() (string, error) {
 	b.srvOnce.Do(func() {
@@ -31,6 +46,10 @@ func (b *Bridge) mcp(w http.ResponseWriter, req *http.Request) {
 	b.mu.Unlock()
 	if r == nil {
 		http.Error(w, "no such run", http.StatusNotFound)
+		return
+	}
+	if req.Method == http.MethodGet && strings.Contains(req.Header.Get("Accept"), "text/event-stream") {
+		r.notifications(w, req)
 		return
 	}
 	if req.Method != http.MethodPost {
@@ -61,13 +80,20 @@ func (b *Bridge) mcp(w http.ResponseWriter, req *http.Request) {
 		if p.ProtocolVersion == "" {
 			p.ProtocolVersion = "2025-06-18"
 		}
-		result = map[string]any{"protocolVersion": p.ProtocolVersion, "capabilities": map[string]any{"tools": map[string]any{}},
+		result = map[string]any{"protocolVersion": p.ProtocolVersion, "capabilities": map[string]any{"tools": map[string]any{"listChanged": true}},
 			"serverInfo": map[string]any{"name": "paddock", "version": "1"}}
 	case "ping":
 		result = map[string]any{}
 	case "tools/list":
 		r.lonce.Do(func() { close(r.listed) })
+		r.mu.Lock()
 		tools := r.tools
+		if r.relisted != nil {
+			// answered before the call waiting on it goes on
+			defer close(r.relisted)
+			r.relisted = nil
+		}
+		r.mu.Unlock()
 		if tools == nil {
 			tools = []map[string]any{}
 		}
@@ -91,6 +117,10 @@ func (b *Bridge) mcp(w http.ResponseWriter, req *http.Request) {
 			content = []map[string]any{{"type": "text", "text": ""}}
 		}
 		result = map[string]any{"content": content, "isError": res.isError}
+		if r.tellToolsChanged(w, req) {
+			writeEvent(w, map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": result})
+			return
+		}
 	default:
 		rpcErr = map[string]any{"code": -32601, "message": "method not found: " + msg.Method}
 	}
@@ -102,4 +132,90 @@ func (b *Bridge) mcp(w http.ResponseWriter, req *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+// tellToolsChanged tells Claude Code the run's tools changed since it
+// listed them, if they did, and waits for it to list them again: in the
+// answer to its call (req), an SSE stream it says it reads, whose answer
+// event the caller then writes (true); else on its GET stream, if it
+// holds one open.
+func (r *run) tellToolsChanged(w http.ResponseWriter, req *http.Request) bool {
+	r.mu.Lock()
+	if !r.toolsChanged {
+		r.mu.Unlock()
+		return false
+	}
+	r.toolsChanged = false
+	done := make(chan struct{})
+	r.relisted = done
+	notify := r.notify
+	r.mu.Unlock()
+	sse := strings.Contains(req.Header.Get("Accept"), "text/event-stream")
+	switch {
+	case sse:
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.WriteHeader(http.StatusOK)
+		writeEvent(w, json.RawMessage(listChanged))
+	case notify != nil:
+		select {
+		case notify <- struct{}{}:
+		default:
+		}
+	default:
+		r.mu.Lock()
+		r.relisted = nil
+		r.mu.Unlock()
+		r.b.opt.Log.Info("claude bridge: the run's tools changed and Claude Code has no stream to be told on")
+		return false
+	}
+	select {
+	case <-done:
+	case <-time.After(listWait):
+		r.b.opt.Log.Info("claude bridge: Claude Code didn't list the run's tools again", "waited", listWait)
+	case <-req.Context().Done():
+	case <-r.dead:
+	}
+	return sse
+}
+
+// writeEvent writes one SSE message event and flushes it.
+func writeEvent(w http.ResponseWriter, v any) {
+	b, _ := json.Marshal(v)
+	_, _ = w.Write([]byte("event: message\ndata: " + string(b) + "\n\n"))
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// notifications is the GET stream Claude Code may hold open for what the
+// server tells it unasked: list_changed, once the run's tools change.
+func (r *run) notifications(w http.ResponseWriter, req *http.Request) {
+	ch := make(chan struct{}, 1)
+	r.mu.Lock()
+	r.notify = ch
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		if r.notify == ch {
+			r.notify = nil
+		}
+		r.mu.Unlock()
+	}()
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+	for {
+		select {
+		case <-ch:
+			writeEvent(w, json.RawMessage(listChanged))
+		case <-req.Context().Done():
+			return
+		case <-r.dead:
+			return
+		}
+	}
 }

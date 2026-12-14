@@ -20,6 +20,11 @@ func TestAnalyzeContextCache(t *testing.T) {
 			}
 		})
 	}
+	// A cache write is not fresh input: it is priced apart, and shown so.
+	got := AnalyzeContext(&SessionDetail{Agent: Agent{TokensIn: 100, TokensCached: 60, TokensCacheWrite: 30, TokensOut: 5}})
+	if got.CacheHitRate != 60 || got.FreshInput != 10 || got.TokensCacheWrite != 30 {
+		t.Fatalf("with cache writes: %+v", got)
+	}
 	if got := AnalyzeContext(nil); got != (ContextBreakdown{}) {
 		t.Fatalf("nil detail produced %+v", got)
 	}
@@ -50,5 +55,21 @@ func TestAnalyzeContextBuckets(t *testing.T) {
 	got = AnalyzeContext(d)
 	if got.UserTokens != 1 || got.AssistantTokens != 2 || got.ToolTokens != 6 || got.ThinkingTokens != 1 {
 		t.Fatalf("unexpected unscaled estimates: %+v", got)
+	}
+}
+
+func TestSplitTokens(t *testing.T) {
+	for _, tc := range []struct {
+		in, read, write int64
+		want            TokenSplit
+	}{
+		{1000, 900, 50, TokenSplit{In: 1000, Read: 900, Write: 50, Fresh: 50, Hit: 90}},
+		{100, 150, 10, TokenSplit{In: 100, Read: 100, Write: 0, Fresh: 0, Hit: 100}},
+		{100, 80, 50, TokenSplit{In: 100, Read: 80, Write: 20, Fresh: 0, Hit: 80}},
+		{0, 0, 0, TokenSplit{}},
+	} {
+		if got := SplitTokens(tc.in, tc.read, tc.write, 0); got != tc.want {
+			t.Errorf("SplitTokens(%d, %d, %d) = %+v, want %+v", tc.in, tc.read, tc.write, got, tc.want)
+		}
 	}
 }

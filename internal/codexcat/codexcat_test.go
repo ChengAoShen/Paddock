@@ -106,6 +106,13 @@ func TestCatalog(t *testing.T) {
 	if ds["context_window"] != float64(Unknown) || len(efforts(ds)) != 0 || ds["default_reasoning_level"] != nil {
 		t.Errorf("deepseek: %v", ds)
 	}
+	// Codex's tool search on, or every MCP tool's schema rides on every
+	// request (#258); the gateway serves it to any model as a function
+	for _, e := range []map[string]any{opus, ds} {
+		if e["supports_search_tool"] != true {
+			t.Errorf("no tool search: %v", e["slug"])
+		}
+	}
 	if _, ok := ds["apply_patch_tool_type"]; ok {
 		t.Errorf("an unknown model has the apply_patch tool, which Codex's fallback hasn't")
 	}
@@ -116,6 +123,9 @@ func TestCatalog(t *testing.T) {
 		t.Errorf("auto (one member unknown): %v", auto)
 	}
 	best := es["group/best"]
+	if auto["supports_search_tool"] != true {
+		t.Errorf("auto: no tool search")
+	}
 	if best["context_window"] != float64(200000) || !slices.Equal(efforts(best), []string{"low", "medium", "high", "xhigh", "max"}) {
 		t.Errorf("best: window %v efforts %v", best["context_window"], efforts(best))
 	}

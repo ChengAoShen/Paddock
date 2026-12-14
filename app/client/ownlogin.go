@@ -97,7 +97,7 @@ func (m *Mock) SetAccountPrefs(ctx context.Context, id string, prefs AccountPref
 	}
 	w.Accounts = slices.Clone(w.Accounts) // a workspace handed out keeps what it was
 	a := &w.Accounts[i]
-	a.Paused, a.Priority, a.Renews = prefs.Paused, prefs.Priority, prefs.Renews
+	a.Paused, a.PausedUntil, a.Priority, a.Renews = prefs.Paused, prefs.PausedUntil, prefs.Priority, prefs.Renews
 	m.mu.Unlock()
 	m.notify(Change{Kind: "workspace"})
 	return nil

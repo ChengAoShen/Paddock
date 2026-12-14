@@ -263,7 +263,7 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 		// A session of no team: its usage is not in the workspace's teams.
 		if u, err := l.agentd.SessionUsage(ctx, id); err == nil {
 			a := &d.Agent
-			a.TokensIn, a.TokensOut, a.TokensCached, a.CostUSD = u.InputTokens, u.OutputTokens, u.CachedTokens, u.USD()
+			a.TokensIn, a.TokensOut, a.TokensCached, a.TokensCacheWrite, a.CostUSD = u.InputTokens, u.OutputTokens, u.CachedTokens, u.CacheWriteTokens, u.USD()
 			a.ContextUsed, a.ContextSize = u.Used, u.Size
 		}
 	}

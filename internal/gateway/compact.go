@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"paddock/internal/providers"
 	"paddock/internal/translate"
 )
 
@@ -16,23 +17,31 @@ import (
 const checkpointPrefix = "paddock-summary-v1:"
 const compactPrompt = "Create a concise handoff summary of this conversation for the assistant that will resume it. Preserve the user's goals, constraints, completed work, decisions, relevant files and results, and remaining steps. Respond with the summary only."
 
-func prepareCompaction(raw []byte) ([]byte, bool) {
+// prepareCompaction expands Paddock's checkpoints in raw, a Responses
+// request, and when it asks for a compaction (compaction_trigger) turns it
+// into a request for a summary. native is then the request with the
+// checkpoints expanded and the trigger as Codex sent it, for the ChatGPT
+// backend, which compacts itself and answers the compaction item Codex
+// reads (magpie's codex_backend.go: the trigger goes on unchanged to it).
+func prepareCompaction(raw []byte) (out []byte, compact bool, native []byte) {
 	if !strings.Contains(string(raw), "compaction") {
-		return raw, false
+		return raw, false, nil
 	}
 	var body map[string]json.RawMessage
 	var input []json.RawMessage
 	if json.Unmarshal(raw, &body) != nil || json.Unmarshal(body["input"], &input) != nil {
-		return raw, false
+		return raw, false, nil
 	}
-	items := input[:0]
-	changed, compact := false, false
+	items := make([]json.RawMessage, 0, len(input))
+	all := make([]json.RawMessage, 0, len(input)) // with the trigger
+	changed := false
 	for _, item := range input {
 		var it translate.RespItem
 		_ = json.Unmarshal(item, &it)
 		switch it.Type {
 		case "compaction_trigger":
 			changed, compact = true, true
+			all = append(all, item)
 			continue
 		case "compaction":
 			if payload, ok := strings.CutPrefix(it.EncryptedContent, checkpointPrefix); ok {
@@ -44,9 +53,18 @@ func prepareCompaction(raw []byte) ([]byte, bool) {
 			}
 		}
 		items = append(items, item)
+		all = append(all, item)
 	}
 	if !changed {
-		return raw, false
+		return raw, false, nil
+	}
+	if compact {
+		nb := make(map[string]json.RawMessage, len(body))
+		for k, v := range body {
+			nb[k] = v
+		}
+		nb["input"], _ = json.Marshal(all)
+		native, _ = json.Marshal(nb)
 	}
 	if compact {
 		for _, key := range []string{"tools", "tool_choice", "parallel_tool_calls", "previous_response_id", "text"} {
@@ -57,8 +75,15 @@ func prepareCompaction(raw []byte) ([]byte, bool) {
 		items = append(items, prompt)
 	}
 	body["input"], _ = json.Marshal(items)
-	out, _ := json.Marshal(body)
-	return out, compact
+	out, _ = json.Marshal(body)
+	return out, compact, native
+}
+
+// nativeCompact says a compaction goes to t as Codex sent it (the trigger
+// unchanged) and its answer back as it came: a ChatGPT account on the
+// Responses API, for a client that streams.
+func nativeCompact(in *inbound, t Target, f providers.Format) bool {
+	return in.compact && in.stream && in.nativeCompact != nil && f == providers.Responses && in.format == f && t.Provider.Kind() == "codex"
 }
 
 func writeCompaction(w http.ResponseWriter, in *inbound, msg translate.MsgResponse) (bool, translate.Usage, error) {

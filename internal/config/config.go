@@ -141,6 +141,10 @@ type AccountPrefs struct {
 	// Paused keeps the gateway off the account until it is resumed; the
 	// account stays signed in and its usage is still read.
 	Paused bool `json:"paused,omitempty"`
+	// PausedUntil, on a paused account, is when it is used again by itself
+	// (magpie's OffUntil: paused for 1 hour, a day, 7 or 30 days); zero is
+	// paused until resumed.
+	PausedUntil time.Time `json:"paused_until,omitzero"`
 	// Priority is "first" (used before the provider's other accounts),
 	// "last" (only after them) or "" (normal). It orders an account among
 	// its own provider's accounts for one model, after the strategy; it
@@ -153,6 +157,12 @@ type AccountPrefs struct {
 
 // Zero: nothing is set.
 func (a AccountPrefs) Zero() bool { return a == AccountPrefs{} }
+
+// PausedAt says the account is paused at now: paused with no time, or
+// with a time not yet reached.
+func (a AccountPrefs) PausedAt(now time.Time) bool {
+	return a.Paused && (a.PausedUntil.IsZero() || now.Before(a.PausedUntil))
+}
 
 // Valid says what is wrong with a, nil when nothing.
 func (a AccountPrefs) Valid() error {

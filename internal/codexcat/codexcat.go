@@ -239,6 +239,13 @@ func generic(slug, desc string, window int, efforts []string) map[string]any {
 		"truncation_policy":            map[string]any{"mode": "tokens", "limit": 10000},
 		"experimental_supported_tools": []string{}, "input_modalities": []string{"text", "image"},
 		"supports_parallel_tool_calls": true,
+		// Without the search, Codex puts every MCP tool's schema in
+		// every request (120-190K tokens before the first word); with
+		// it they are named in tool_search's description and handed
+		// over when searched for. The gateway serves the search to any
+		// model as a function (translate/toolsearch.go; magpie's
+		// codexcat.go, #258).
+		"supports_search_tool": true,
 		// the whole window, of which Codex counts 95% as the
 		// conversation's room, as every entry of its own catalog says
 		"context_window": window, "effective_context_window_percent": 95,
@@ -283,4 +290,27 @@ func boolInt(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// Newest is the slug of own's newest listed model of family ("sol": the
+// slugs ending in "-sol"), Codex's own order deciding (its priority: the
+// smallest first); "" when own lists none.
+func (own Own) Newest(family string) string {
+	best, bestPri := "", 0
+	for s, e := range own {
+		if !strings.HasSuffix(s, "-"+family) {
+			continue
+		}
+		if v, _ := e["visibility"].(string); v != "" && v != "list" {
+			continue
+		}
+		p, ok := num(e["priority"])
+		if !ok {
+			p = 1 << 30
+		}
+		if best == "" || p < bestPri || p == bestPri && s > best {
+			best, bestPri = s, p
+		}
+	}
+	return best
 }

@@ -84,6 +84,7 @@ func (b *Bridge) retireWaiting(t Turn) (why string) {
 	}
 	b.mu.Lock()
 	var retired []*run
+	var kept []*suspended
 	for r := range b.runs {
 		r.mu.Lock()
 		if r.state == stWaiting {
@@ -97,6 +98,7 @@ func (b *Bridge) retireWaiting(t Turn) (why string) {
 					default:
 						why = "waiting run superseded"
 					}
+					kept = append(kept, r.endedLocked())
 					r.state = stDead
 					r.stopTimer()
 					retired = append(retired, r)
@@ -107,6 +109,9 @@ func (b *Bridge) retireWaiting(t Turn) (why string) {
 		r.mu.Unlock()
 	}
 	b.mu.Unlock()
+	for _, s := range kept {
+		b.keepEnded(s)
+	}
 	for _, r := range retired {
 		r.kill()
 	}

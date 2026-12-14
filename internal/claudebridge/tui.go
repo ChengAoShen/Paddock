@@ -168,7 +168,7 @@ func tuiEnv(env, extra []string) []string {
 	for _, e := range env {
 		k, _, _ := strings.Cut(e, "=")
 		switch {
-		case k == "TERM", k == "COLUMNS", k == "LINES", k == "BUN_OPTIONS", k == tapEnv:
+		case k == "TERM", k == "COLUMNS", k == "LINES", k == "BUN_OPTIONS", k == tapEnv, k == guardEnv:
 			continue
 		}
 		out = append(out, e)
@@ -282,6 +282,9 @@ func (p *tuiProc) dropSession() {
 // dropSessionFiles removes a session's files, and those of sessions a day
 // old beside it.
 func dropSessionFiles(projects, sid string) {
+	if sid == "" || strings.ContainsAny(sid, `/\*?[`) {
+		return
+	}
 	m, _ := filepath.Glob(filepath.Join(projects, "*", sid+"*"))
 	for _, f := range m {
 		_ = os.RemoveAll(f)

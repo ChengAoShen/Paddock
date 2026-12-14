@@ -147,7 +147,7 @@ func TestNamespacedCallsComeBack(t *testing.T) {
 				t.Errorf("%s %s: a plain function changed: %+v", f, what, got[2])
 			}
 		}
-		if !strings.Contains(done[1].Args, "yo") && f != "responses" {
+		if !strings.Contains(string(done[1].Args), "yo") && f != "responses" {
 			t.Errorf("%s: arguments lost: %+v", f, done[1])
 		}
 	}

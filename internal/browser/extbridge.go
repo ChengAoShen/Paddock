@@ -45,6 +45,7 @@ type ExtBridge struct {
 	subs       map[string]map[chan extMsg]struct{} // tabID (or "*" for browser) -> subscribers
 	reqSeq     atomic.Int64
 	closed     bool
+	panel      panelState // the side panel's Hub and who drives which tab (extpanel.go)
 }
 
 type extMsg struct {
@@ -94,7 +95,8 @@ func StartExtBridge(b *Browser, port int) (*ExtBridge, error) {
 	mux.HandleFunc("GET /json/activate/{id}", eb.handleActivate)
 	mux.HandleFunc("GET /devtools/page/{id}", eb.handlePageWS)
 	mux.HandleFunc("GET /devtools/browser/ext", eb.handleBrowserWS)
-	eb.srv = &http.Server{Handler: mux}
+	eb.panelRoutes(mux)
+	eb.srv = &http.Server{Handler: guard(mux)}
 	go func() { _ = eb.srv.Serve(ln) }()
 	return eb, nil
 }
@@ -238,6 +240,9 @@ func (eb *ExtBridge) onExtMsg(ctx context.Context, msg extMsg) {
 		eb.mu.Unlock()
 		_ = eb.b.Resume(ctx)
 	case "cdp_event", "tab_created", "tab_removed":
+		if msg.Type == "tab_removed" {
+			eb.forgetDriver(msg.TabID)
+		}
 		eb.broadcastEvent(msg)
 	default:
 		if msg.ReqID != "" {
@@ -298,6 +303,12 @@ func (eb *ExtBridge) callExt(ctx context.Context, msg extMsg) (extMsg, error) {
 		if !ok {
 			return extMsg{}, errors.New("chrome extension disconnected")
 		}
+		switch {
+		case msg.Type == "cdp" && res.Error == "":
+			eb.noteDriver(ctx, msg.TabID, msg.Method)
+		case msg.Type == "new_tab" && res.Tab != nil:
+			eb.noteDriver(ctx, res.Tab.ID, "new_tab")
+		}
 		return res, nil
 	}
 }
@@ -344,7 +355,7 @@ func (eb *ExtBridge) handleVersion(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(Version{
 		Browser:   "Chrome (Paddock Extension)",
 		UserAgent: "PaddockExtensionBridge/1.0",
-		WebSocket: "ws://" + r.Host + "/devtools/browser/ext",
+		WebSocket: "ws://" + r.Host + wsPrefix(r.Context()) + "/devtools/browser/ext",
 	})
 }
 
@@ -374,7 +385,7 @@ func (eb *ExtBridge) handleList(w http.ResponseWriter, r *http.Request) {
 			Type:      "page",
 			Title:     t.Title,
 			URL:       t.URL,
-			WebSocket: "ws://" + r.Host + "/devtools/page/" + url.PathEscape(t.ID),
+			WebSocket: "ws://" + r.Host + wsPrefix(r.Context()) + "/devtools/page/" + url.PathEscape(t.ID),
 		})
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -405,7 +416,7 @@ func (eb *ExtBridge) handleNewTab(w http.ResponseWriter, r *http.Request) {
 		Type:      "page",
 		Title:     res.Tab.Title,
 		URL:       res.Tab.URL,
-		WebSocket: "ws://" + r.Host + "/devtools/page/" + url.PathEscape(res.Tab.ID),
+		WebSocket: "ws://" + r.Host + wsPrefix(r.Context()) + "/devtools/page/" + url.PathEscape(res.Tab.ID),
 	})
 }
 

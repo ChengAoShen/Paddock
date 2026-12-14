@@ -33,16 +33,20 @@ type FlowEdge struct {
 	// Refused: the account refused these requests and the next was tried
 	// (a failover), Reason saying why; else they were answered, or failed
 	// with Status when nothing could serve them.
-	Refused      bool      `json:"refused,omitempty"`
-	Status       int       `json:"status,omitempty"`
-	Reason       string    `json:"reason,omitempty"`
-	Requests     int       `json:"requests"`
-	Errors       int       `json:"errors,omitempty"`
-	Canceled     int       `json:"canceled,omitempty"` // the agent gave up on them: not errors
-	InputTokens  int64     `json:"input_tokens,omitempty"`
-	OutputTokens int64     `json:"output_tokens,omitempty"`
-	CostUSD      float64   `json:"cost_usd,omitempty"`
-	Last         time.Time `json:"last"`
+	Refused      bool   `json:"refused,omitempty"`
+	Status       int    `json:"status,omitempty"`
+	Reason       string `json:"reason,omitempty"`
+	Requests     int    `json:"requests"`
+	Errors       int    `json:"errors,omitempty"`
+	Canceled     int    `json:"canceled,omitempty"` // the agent gave up on them: not errors
+	InputTokens  int64  `json:"input_tokens,omitempty"`
+	OutputTokens int64  `json:"output_tokens,omitempty"`
+	// CacheReadTokens and CacheWriteTokens are the parts of InputTokens
+	// read from and written to the prompt cache (RouteEntry's).
+	CacheReadTokens  int64     `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens int64     `json:"cache_write_tokens,omitempty"`
+	CostUSD          float64   `json:"cost_usd,omitempty"`
+	Last             time.Time `json:"last"`
 }
 
 func (e FlowEdge) key() string {
@@ -55,6 +59,8 @@ func (e *FlowEdge) add(o FlowEdge) {
 	e.Errors += o.Errors
 	e.Canceled += o.Canceled
 	e.InputTokens += o.InputTokens
+	e.CacheReadTokens += o.CacheReadTokens
+	e.CacheWriteTokens += o.CacheWriteTokens
 	e.OutputTokens += o.OutputTokens
 	e.CostUSD += o.CostUSD
 	if o.Last.After(e.Last) {
@@ -119,6 +125,7 @@ func (f *flowLog) add(e RouteEntry, refused []flowRefusal) {
 	x := base
 	x.Provider, x.Upstream, x.AccountID, x.Account, x.Own, x.Requests = e.Provider, e.Upstream, e.AccountID, e.Account, e.Own, 1
 	x.InputTokens, x.OutputTokens, x.CostUSD = int64(e.InputTokens), int64(e.OutputTokens), e.CostUSD
+	x.CacheReadTokens, x.CacheWriteTokens = int64(e.CacheReadTokens), int64(e.CacheWriteTokens)
 	switch {
 	case e.Canceled:
 		x.Canceled, x.Status, x.Reason = 1, e.Status, "cancelled"

@@ -36,10 +36,12 @@ func (b *Bridge) Drop(session string) int {
 		return 0
 	}
 	var ended []*run
+	var kept []*suspended
 	b.mu.Lock()
 	for r := range b.runs {
 		r.mu.Lock()
 		if r.session == session && (r.state == stWaiting || r.state == stIdle) {
+			kept = append(kept, r.endedLocked()) // results that come after all branch off it
 			r.state = stDead
 			r.stopTimer()
 			ended = append(ended, r)
@@ -47,6 +49,9 @@ func (b *Bridge) Drop(session string) int {
 		r.mu.Unlock()
 	}
 	b.mu.Unlock()
+	for _, s := range kept {
+		b.keepEnded(s)
+	}
 	for _, r := range ended {
 		r.proc.Kill()
 	}

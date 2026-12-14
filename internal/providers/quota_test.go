@@ -176,7 +176,7 @@ func TestProviderProxy(t *testing.T) {
 	if _, err := ClientFor("ftp://x"); err == nil {
 		t.Fatal("bad scheme accepted")
 	}
-	if c, _ := ClientFor("direct"); c.Transport.(*http.Transport).Proxy != nil {
+	if c, _ := ClientFor("direct"); c.Transport.(*uploadSplit).transport().Proxy != nil {
 		t.Fatal("direct still proxies")
 	}
 }

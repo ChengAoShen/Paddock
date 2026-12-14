@@ -30,9 +30,14 @@ type RouteEntry struct {
 	// agent's id beside Paddock's.
 	Session      string `json:"session,omitempty"`
 	AgentSession string `json:"agent_session,omitempty"`
-	// InputTokens and OutputTokens are what the answer used, when it said.
-	InputTokens  int `json:"input_tokens,omitempty"`
-	OutputTokens int `json:"output_tokens,omitempty"`
+	// InputTokens and OutputTokens are what the answer used, when it said:
+	// InputTokens counts every input token; CacheReadTokens and
+	// CacheWriteTokens are the parts of it read from and written to the
+	// prompt cache (what the account's totals count too).
+	InputTokens      int `json:"input_tokens,omitempty"`
+	OutputTokens     int `json:"output_tokens,omitempty"`
+	CacheReadTokens  int `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens int `json:"cache_write_tokens,omitempty"`
 	// Own: the agent's own sign-in answered, passed through, not the
 	// pool's accounts (nothing is counted against them).
 	Own bool `json:"own,omitempty"`

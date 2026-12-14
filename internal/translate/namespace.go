@@ -30,6 +30,10 @@ var noneSealed = json.RawMessage(`[]`)
 type NSName struct {
 	Namespace string
 	Name      string
+	// Search marks Codex's tool search, offered as a plain function: the
+	// model's call to it goes back as the tool_search_call Codex runs
+	// (toolsearch.go)
+	Search bool
 }
 
 // FlatName is the name a namespaced function is offered under:

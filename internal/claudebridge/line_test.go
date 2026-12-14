@@ -117,7 +117,7 @@ func TestDropFreesTheConversationsPlace(t *testing.T) {
 			t.Fatalf("dropped %d, want sA's waiting run", n)
 		}
 		start := time.Now()
-		req := translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("a new conversation")}}}
+		req := translate.MsgRequest{Model: "m", Tools: []translate.Tool{echoTool}, Messages: []translate.Message{{Role: "user", Content: text("a new conversation")}}}
 		ctx, cancel := context.WithTimeout(in("sC"), 5*time.Second)
 		defer cancel()
 		rep := b.Serve(ctx, Turn{Model: "m", Req: req})

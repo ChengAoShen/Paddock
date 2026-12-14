@@ -12,6 +12,7 @@ import (
 	"paddock/internal/masking"
 	"paddock/internal/pool"
 	"paddock/internal/providers"
+	"paddock/internal/translate"
 )
 
 // A request routed over its targets' seats (routing.go tells how).
@@ -147,9 +148,13 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 					continue
 				}
 			}
-			if g.prefsOf(t.Provider.ID(), a.ID).Paused {
+			if pr := g.prefsOf(t.Provider.ID(), a.ID); pr.PausedAt(pool.Now()) {
 				skip(t, a, SkipPaused) // no seat, no "try again at"
-				p.paused = append(p.paused, acctKey(t.Provider.ID(), a.ID))
+				name := acctKey(t.Provider.ID(), a.ID)
+				if !pr.PausedUntil.IsZero() {
+					name += " (until " + pr.PausedUntil.Local().Format("Jan 2 15:04") + ")"
+				}
+				p.paused = append(p.paused, name)
 				continue
 			}
 			restEnd, _ := a.State.RestFor(t.Model)
@@ -220,10 +225,12 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 	if in.stick != "" && !in.background {
 		before := p.ordered
 		p.ordered, p.stuck = g.sticky.first(in.stick, p.ordered)
-		if p.stuck && p.moved[seatKey(p.ordered[0].t, p.ordered[0].a)] != "" &&
+		if p.stuck && userTurn(in.hub) && p.moved[seatKey(p.ordered[0].t, p.ordered[0].a)] != "" &&
 			len(before) > 0 && p.moved[seatKey(before[0].t, before[0].a)] == "" && !before[0].t.fallback {
 			// The group says move on from it, and another member is not
-			// past a threshold: the conversation moves on. When every
+			// past a threshold: the conversation moves on, at a new user
+			// turn; within a turn (a tool result) it stays, on what the
+			// turn has cached and sealed (magpie's affinity.go). When every
 			// member is (only the fallback is left), it stays where its
 			// prompt cache is.
 			p.ordered, p.stuck = before, false
@@ -306,7 +313,9 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			continue
 		}
 		tried++
+		in.keptAgain = i == 0 && stuck
 		done, aerr := g.attempt(w, r, in, s.t, s.a, b.f, b.body)
+		in.keptAgain = false
 		if aerr != nil && aerr.busy {
 			// The bridge waited in line as long as the agent did and the line
 			// never moved (claudebridge room: stuck). No account's fault, and
@@ -323,6 +332,13 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			// The agent went away: nobody failed (no rest, no refusal).
 			entry.at(s)
 			entry.Status, entry.Reason, entry.Canceled = StatusCanceled, "cancelled by the agent", true
+			if in.used != (translate.Usage{}) {
+				// what the upstream used before the agent went, charged
+				entry.InputTokens = in.used.InputTokens + in.used.CacheReadInputTokens + in.used.CacheCreationInputTokens
+				entry.OutputTokens = in.used.OutputTokens
+				entry.CacheReadTokens, entry.CacheWriteTokens = in.used.CacheReadInputTokens, in.used.CacheCreationInputTokens
+				entry.CostUSD = in.cost
+			}
 			return
 		}
 		if done {
@@ -330,6 +346,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			entry.Status = http.StatusOK
 			entry.InputTokens = in.used.InputTokens + in.used.CacheReadInputTokens + in.used.CacheCreationInputTokens
 			entry.OutputTokens = in.used.OutputTokens
+			entry.CacheReadTokens, entry.CacheWriteTokens = in.used.CacheReadInputTokens, in.used.CacheCreationInputTokens
 			entry.CostUSD = in.cost
 			entry.Notices = in.notes
 			if aerr != nil {

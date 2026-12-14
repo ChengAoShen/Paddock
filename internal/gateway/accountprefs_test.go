@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"paddock/internal/config"
 )
@@ -126,6 +127,44 @@ func TestAccountPriority(t *testing.T) {
 	put(`{"account":"b/key1","prefs":{"priority":"first"}}`)
 	if seats, _ := tryOrder(t, g); !same(seats, []string{"a/key3", "a/key2", "a/key1", "b/key1"}) {
 		t.Fatalf("seats %v", seats)
+	}
+}
+
+// A pause for a while (magpie's OffUntil) keeps the account out until its
+// time, says until when, and is over by itself once the time has passed.
+func TestTimedPause(t *testing.T) {
+	g, put, _ := prefsGW(t)
+	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	if c := put(`{"account":"a/key1","prefs":{"paused":true,"paused_until":"` + until + `"}}`); c != 200 {
+		t.Fatalf("status %d", c)
+	}
+	if seats, _ := tryOrder(t, g); !same(seats, []string{"a/key2", "a/key3", "b/key1"}) {
+		t.Fatalf("paused for an hour, still served: %v", seats)
+	}
+	var st AccountStatus
+	for _, p := range g.Snapshot().Providers {
+		for _, a := range p.Accounts {
+			if p.ID == "a" && a.ID == "key1" {
+				st = a
+			}
+		}
+	}
+	if !st.Paused || st.PausedUntil.IsZero() {
+		t.Fatalf("status paused=%v until=%v", st.Paused, st.PausedUntil)
+	}
+	for _, a := range []string{"a/key2", "a/key3", "b/key1"} {
+		put(`{"account":"` + a + `","prefs":{"paused":true}}`)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"model":"group/g","max_tokens":16,"messages":[{"role":"user","content":"hello"}]}`))
+	rec := httptest.NewRecorder()
+	g.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "a/key1 (until ") {
+		t.Fatalf("the refusal doesn't say until when: %d %s", rec.Code, rec.Body.String())
+	}
+	past := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+	put(`{"account":"a/key1","prefs":{"paused":true,"paused_until":"` + past + `"}}`)
+	if seats, _ := tryOrder(t, g); !same(seats, []string{"a/key1"}) {
+		t.Fatalf("a pause whose time passed still holds: %v", seats)
 	}
 }
 

@@ -184,7 +184,7 @@ var logCols = []struct {
 	w     float32
 	grow  float32
 	right bool
-}{{"Time", 48, 0, false}, {"Asked by", 0, 1, false}, {"Group", 0, 1, false}, {"Model", 0, 1.2, false}, {"Account", 0, 1, false}, {"Tokens", 56, 0, true}}
+}{{"Time", 48, 0, false}, {"Asked by", 0, 1, false}, {"Group", 0, 1, false}, {"Model", 0, 1.2, false}, {"Account", 0, 1, false}, {"Tokens", 88, 0, true}}
 
 // logCell sizes a cell of column i.
 func logCell(e ui.Element, i int) ui.Element {
@@ -319,7 +319,7 @@ func phoneLogRow(c *ui.Context, w *client.Workspace, r client.RouteEntry) {
 			ui.Text(c, r.Account).FontSize(nui.FSXs).TextColor(col).SingleLine().Shrink(1).MinWidth(0)
 			if r.Tokens > 0 {
 				ui.Spacer(c)
-				ui.Text(c, nui.TokensText(r.Tokens)).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(0)
+				tokensCell(c, ui.Row(c).Gap(4).Shrink(0), r)
 			}
 		})
 	})
@@ -345,13 +345,42 @@ func tableLogRow(c *ui.Context, w *client.Workspace, r client.RouteEntry, text f
 			}
 			ui.Text(c, r.Account).FontSize(nui.FSSm).TextColor(col).SingleLine().Shrink(1).MinWidth(0)
 		})
-		tok := "—"
 		if r.Tokens > 0 {
-			tok = nui.TokensText(r.Tokens)
+			tokensCell(c, logCell(ui.Row(c.Key(5)).Gap(4).AlignItems(ui.Center), 5), r)
+		} else {
+			text(5, "—", false, k.Text3)
 		}
-		text(5, tok, false, k.Text3)
 	}
 }
+
+// tokensCell is a request's tokens and how much of its input the prompt
+// cache gave ("1.2M 92%"), the whole split in its tooltip (nui.TokensTip,
+// as the session's context card and the account's requests line split
+// it). A request whose input was mostly written to the cache anew (its
+// conversation's cache lost) has its share in orange.
+func tokensCell(c *ui.Context, e ui.Element, r client.RouteEntry) {
+	k := nui.Tok(c)
+	s := r.Split
+	if s.In == 0 && s.Out == 0 {
+		e.Children(func() {
+			ui.Text(c, nui.TokensText(r.Tokens)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+		})
+		return
+	}
+	e.Tooltip(nui.TokensTip(s)).Children(func() {
+		ui.Text(c, nui.TokensText(r.Tokens)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+		if s.In > 0 {
+			col := k.Text3
+			if cacheMissed(s) {
+				col = k.OrangeFG
+			}
+			ui.Text(c, fmt.Sprintf("%.0f%%", s.Hit)).FontSize(nui.FSXs).TextColor(col).SingleLine()
+		}
+	})
+}
+
+// cacheMissed: over a quarter of the input was written to the cache anew.
+func cacheMissed(s client.TokenSplit) bool { return s.In > 0 && s.Write*4 > s.In }
 
 // servedModel is the model that answered r (the one asked when the
 // gateway names no other).
@@ -392,6 +421,9 @@ func whyPop(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, r client
 			}
 			nui.Faint(c, s).Shrink(0)
 		})
+		if r.Split.In > 0 {
+			nui.Faint(c, nui.TokensTip(r.Split))
+		}
 		asked := r.Model
 		if r.Group != "" {
 			asked = "group/" + r.Group

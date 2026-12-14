@@ -136,6 +136,10 @@ type stick struct {
 type stickies struct {
 	mu sync.Mutex
 	m  map[string]stick
+	// path is where they are saved (stickdisk.go), "" when not; pending
+	// says a save is scheduled
+	path    string
+	pending bool
 }
 
 func newStickies() *stickies { return &stickies{m: map[string]stick{}} }
@@ -150,6 +154,7 @@ func sessionFrom(r *http.Request, in *inbound) {
 			in.session = v
 		}
 	}
+	in.agent = r.Header.Get("x-claude-code-agent-id")
 	in.paddock = r.Header.Get("x-paddock-session")
 	if in.paddock == "" {
 		in.paddock = pathSession(r.Context())
@@ -179,6 +184,21 @@ func (g *Gateway) stickKey(in *inbound) string {
 	if !g.cfg.StickyOn() {
 		return ""
 	}
+	key := g.conversationKey(in)
+	if key != "" && in.agent != "" {
+		// Claude Code sends its session's id with its subagents'
+		// requests too, which say only by x-claude-code-agent-id that
+		// they are one: under the session's key a subagent's answer took
+		// the lead's stick over, and the lead's next turn moved to the
+		// subagent's account, its whole conversation written to that
+		// cache again (magpie's stickKeyOf)
+		key += "|agent:" + in.agent
+	}
+	return key
+}
+
+// conversationKey is stickKey without a subagent's part.
+func (g *Gateway) conversationKey(in *inbound) string {
 	if in.session != "" || in.paddock != "" {
 		// Include both Paddock's session id and the agent's own id so two
 		// conversations that loaded one agent session (a handoff) stay apart,
@@ -226,7 +246,9 @@ func (s *stickies) first(key string, seats []seat) ([]seat, bool) {
 		if c.t.Provider.ID() != st.provider || c.t.Model != st.model || c.a.ID != st.account {
 			continue
 		}
-		if used, _ := c.a.State.UsedFor(c.t.Model); used >= 98 {
+		if used, _ := c.a.State.UsedFor(c.t.Model); used >= 98 && !c.a.State.OnOverflowCredits(c.t.Model, pool.Now()) {
+			// (an account on its overflow credits serves on past its
+			// window, as stickyHealthy has it)
 			return seats, false
 		}
 		if i == 0 {
@@ -261,7 +283,8 @@ func (s *stickies) set(key string, t Target, a *providers.Account, tier, via str
 	defer s.mu.Unlock()
 	now := pool.Now()
 	s.m[key] = stick{provider: t.Provider.ID(), model: t.Model, account: a.ID, tier: tier, via: via, at: now}
-	if len(s.m) > 4096 {
+	s.changedLocked()
+	if len(s.m) > stickMax {
 		for k, v := range s.m {
 			if now.Sub(v.at) > stickTTL {
 				delete(s.m, k)
@@ -276,7 +299,7 @@ func (s *stickies) set(key string, t Target, a *providers.Account, tier, via str
 // account, and returns the cost (0 when the model has no price).
 func (g *Gateway) charge(t Target, a *providers.Account, u translate.Usage) float64 {
 	usd, _ := g.prices.Cost(t.Model, pricing.Tokens{Input: u.InputTokens, Output: u.OutputTokens,
-		CacheRead: u.CacheReadInputTokens, CacheWrite: u.CacheCreationInputTokens})
+		CacheRead: u.CacheReadInputTokens, CacheWrite: u.CacheCreationInputTokens, CacheWrite1h: u.CacheWrite1h()})
 	a.State.Record(t.Model, pool.ModelUsage{
 		TokensIn:   int64(u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens),
 		TokensOut:  int64(u.OutputTokens),

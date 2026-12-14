@@ -35,3 +35,31 @@ func TestBillingLineStaysWithAnthropic(t *testing.T) {
 		}
 	}
 }
+
+// An Anthropic client's own request to another vendor's model on
+// Anthropic's wire goes without the billing line too: a block that is only
+// the line is left out, a leading line cut; a Claude model keeps it
+// (magpie's billing_line.go).
+func TestBillingLineLeftOutForOtherModelsOnAnthropicWire(t *testing.T) {
+	var seen atomic.Value
+	up := httptest.NewServer(anthropicUp(t, &seen))
+	defer up.Close()
+	gw := newGW(t, &config.Config{Providers: []config.Provider{{ID: "an", Kind: "anthropic", BaseURL: up.URL, Keys: []string{"k"}, Models: []string{"kimi-k3", "claude-sonnet-9"}}}})
+	line := "x-anthropic-billing-header: cc_version=2.1.300.abc; cc_entrypoint=cli; cch=1f2e3;"
+	for _, c := range []struct{ model, system, want string }{
+		{"an/kimi-k3", `[{"type":"text","text":"` + line + `"},{"type":"text","text":"You are Claude Code.","cache_control":{"type":"ephemeral"}}]`,
+			`"system":[{"cache_control":{"type":"ephemeral"},"text":"You are Claude Code.","type":"text"}]`},
+		{"an/kimi-k3", `"` + line + `\nYou are Claude Code."`, `"system":"You are Claude Code."`},
+		{"an/kimi-k3", `[{"type":"text","text":"` + line + `\nYou are Claude Code."}]`, `"system":[{"text":"You are Claude Code.","type":"text"}]`},
+		{"an/claude-sonnet-9", `[{"type":"text","text":"` + line + `"},{"type":"text","text":"You are Claude Code."}]`, `cch=1f2e3`},
+	} {
+		code, body := post(t, gw.URL+"/v1/messages", `{"model":"`+c.model+`","max_tokens":10,"system":`+c.system+`,"messages":[{"role":"user","content":"hi"}]}`)
+		if code != 200 {
+			t.Fatalf("%s: status %d: %s", c.model, code, body)
+		}
+		up := seen.Load().(string)
+		if !strings.Contains(up, c.want) || (c.model == "an/kimi-k3" && strings.Contains(up, "billing-header")) {
+			t.Errorf("%s %s: upstream body %s", c.model, c.system, up)
+		}
+	}
+}

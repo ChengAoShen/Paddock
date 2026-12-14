@@ -113,20 +113,57 @@ func renewRow(c *ui.Context, p *nui.Page, w *client.Workspace, a client.Account)
 	}
 }
 
-// pauseBtn is Pause / Resume.
+// PauseFor are the pause menu's choices, as magpie's (offfor.js): how
+// long, then the account is used again by itself; 0 is until resumed.
+var PauseFor = []struct {
+	For   time.Duration
+	Label string
+}{
+	{time.Hour, "For 1 hour"},
+	{24 * time.Hour, "For 1 day"},
+	{7 * 24 * time.Hour, "For 7 days"},
+	{30 * 24 * time.Hour, "For 30 days"},
+	{0, "Until resumed"},
+}
+
+// Paused prefs pr for d (PauseFor), from now.
+func pausedFor(pr *client.AccountPrefs, d time.Duration, now time.Time) {
+	pr.Paused, pr.PausedUntil = true, time.Time{}
+	if d > 0 {
+		pr.PausedUntil = now.Add(d).UTC().Truncate(time.Second)
+	}
+}
+
+// pauseBtn is Pause (a menu: for how long) / Resume.
 func pauseBtn(c *ui.Context, p *nui.Page, w *client.Workspace, a client.Account) {
 	if !canSetPrefs(p, w, a) {
 		return
 	}
-	label := nui.T("Pause")
 	if a.Paused {
-		label = nui.T("Resume")
+		if nui.Btn(c, nui.T("Resume"), "", nui.BtnDefault, nui.BtnSm).Shrink(0).Clicked() {
+			setPrefs(p, a, func(pr *client.AccountPrefs) { pr.Paused, pr.PausedUntil = false, time.Time{} })
+		}
+		return
 	}
-	b := nui.Btn(c, label, "", nui.BtnDefault, nui.BtnSm).Shrink(0)
+	b := nui.Btn(c, nui.T("Pause"), "", nui.BtnDefault, nui.BtnSm).Shrink(0)
 	if a.Own {
 		b.Tooltip(nui.T("Paddock stops routing to it; {0} itself still uses this sign-in", OwnAgent(a.Kind)))
 	}
-	if b.Clicked() {
-		setPrefs(p, a, func(pr *client.AccountPrefs) { pr.Paused = !a.Paused })
+	b.PopoverMenuButton(func(m *ui.Menu) {
+		for _, f := range PauseFor {
+			if m.Item(nui.T(f.Label)).Chosen() {
+				d := f.For
+				setPrefs(p, a, func(pr *client.AccountPrefs) { pausedFor(pr, d, time.Now()) })
+			}
+		}
+	}, MenuLook(c))
+}
+
+// PausedText is the line under a paused account: until when, or until
+// resumed.
+func PausedText(a client.Account) string {
+	if !a.PausedUntil.IsZero() {
+		return nui.T("Paused: Paddock routes nothing to it; {0}, by itself.", nui.RecoverText(a.PausedUntil))
 	}
+	return nui.T("Paused: Paddock routes nothing to it until it is resumed.")
 }

@@ -198,7 +198,7 @@ func TestResponsesClientToAnthropicUpstream(t *testing.T) {
 		}
 	}
 	up1 := seen.Load().(string)
-	if !strings.Contains(up1, `"system":[{"type":"text","text":"you are codex"}]`) || !strings.Contains(up1, `"model":"k3"`) {
+	if !strings.Contains(up1, `"system":[{"type":"text","text":"you are codex","cache_control":{"type":"ephemeral"}}]`) || !strings.Contains(up1, `"model":"k3"`) {
 		t.Errorf("upstream body: %s", up1)
 	}
 }
