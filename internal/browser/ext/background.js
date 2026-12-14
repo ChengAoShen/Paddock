@@ -20,6 +20,14 @@ const attachedTabs = new Set();
 let reconnectDelay = 1000;
 let reconnectTimer = null;
 let keepaliveTimer = null;
+let lastActAt = 0;
+let lastActTabId = null;
+
+// The pairing token is for this extension's own pages and worker only: if it
+// is ever kept in storage, content scripts must not be able to read it.
+try {
+  chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+} catch (_) {}
 
 async function loadConfig() {
   try {
@@ -284,6 +292,8 @@ async function handleBridgeMessage(msg) {
     }
     case 'cdp': {
       const tabId = Number(msg.tabId);
+      lastActAt = Date.now();
+      lastActTabId = tabId;
       if (stopped) {
         sendBridge({ type: 'cdp_result', reqId: msg.reqId, error: 'Browser control was stopped by the user' });
         return;
@@ -321,34 +331,7 @@ function scheduleReconnect() {
   if (reconnectTimer) return;
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
-    function ensureKeepaliveAlarm() {
-  try {
-    chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 0.5 });
-  } catch (_) {}
-}
-
-chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm && alarm.name === KEEPALIVE_ALARM) {
-    if (!connected) {
-      connectBridge();
-    } else {
-      sendBridge({ type: 'ping' });
-    }
-  }
-});
-
-chrome.runtime.onInstalled.addListener(() => {
-  ensureKeepaliveAlarm();
-  connectBridge();
-});
-
-chrome.runtime.onStartup.addListener(() => {
-  ensureKeepaliveAlarm();
-  connectBridge();
-});
-
-ensureKeepaliveAlarm();
-connectBridge();
+    connectBridge();
   }, reconnectDelay);
   reconnectDelay = Math.min(reconnectDelay * 2, 10000);
 }
@@ -432,7 +415,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const tabs = await listGroupTabs();
         const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
         const inGroup = activeTab ? await isTabInGroup(activeTab.id) : false;
+        let acting = false;
+        let actingTitle = '';
+        if (connected && !stopped && lastActTabId !== null && Date.now() - lastActAt < 6000) {
+          try {
+            const t = await chrome.tabs.get(lastActTabId);
+            actingTitle = (t && t.title) || '';
+            acting = true;
+          } catch (_) {}
+        }
         sendResponse({
+          acting,
+          actingTitle,
           connected,
           stopped,
           groupTabCount: tabs.length,
@@ -467,6 +461,32 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
   })();
   return true;
+});
+
+function ensureKeepaliveAlarm() {
+  try {
+    chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 0.5 });
+  } catch (_) {}
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm && alarm.name === KEEPALIVE_ALARM) {
+    if (!connected) {
+      connectBridge();
+    } else {
+      sendBridge({ type: 'ping' });
+    }
+  }
+});
+
+chrome.runtime.onInstalled.addListener(() => {
+  ensureKeepaliveAlarm();
+  connectBridge();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  ensureKeepaliveAlarm();
+  connectBridge();
 });
 
 function ensureKeepaliveAlarm() {
