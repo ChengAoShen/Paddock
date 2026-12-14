@@ -40,6 +40,7 @@ func view(c *ui.Context, p *nui.Page) {
 		}
 		head(c, p, gs)
 		quotaNudge(c.Key("quota-nudge"), p, w.Accounts)
+		firstRun(c, p, w)
 		widgetGrid(c.Key("grid"), p, w, gs, layoutOf(p.App.Settings(), p.Phone))
 		gallery(c.Key("gallery"), p, w)
 	})

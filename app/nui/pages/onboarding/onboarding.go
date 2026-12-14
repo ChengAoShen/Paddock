@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/nui"
+	"paddock/app/nui/newmenu"
 )
 
 func init() {
@@ -26,6 +27,7 @@ type state struct {
 	scanning bool   // waiting for a pairing that switches the source to a Hub
 	code     string // the pairing link pasted to join a network (desktop or phone)
 	paste    bool   // phone: show paste pairing link field instead of scanning
+	first    newmenu.FirstTask
 }
 
 var vendors = []string{"claudecode", "codex", "antigravity", "opencode", "kimi", "qwen", "githubcopilot"}
@@ -49,9 +51,19 @@ func view(c *ui.Context, p *nui.Page) {
 	if ok, _ := p.App.CanPairPhone(); ok && st.choice == "live" {
 		phoneStep = true
 	}
+	// On this machine the last step starts the first task (skippable).
+	taskStep := st.choice == "live"
+	taskAt := 2
+	if phoneStep {
+		taskAt = 3
+	}
 	finish := func() {
 		if phoneStep && st.step < 2 {
 			st.step = 2
+			return
+		}
+		if taskStep && st.step < taskAt {
+			st.step = taskAt
 			return
 		}
 		p.App.SaveSettings(func(s *nui.Settings) { s.Onboarded = true })
@@ -79,7 +91,10 @@ func view(c *ui.Context, p *nui.Page) {
 			ui.Row(c).Gap(6).Margin(0, 0, 22, 0).Children(func() {
 				steps := 2
 				if phoneStep {
-					steps = 3
+					steps++
+				}
+				if taskStep {
+					steps++
 				}
 				for i := 0; i < steps; i++ {
 					col := k.Track
@@ -89,11 +104,13 @@ func view(c *ui.Context, p *nui.Page) {
 					ui.Box(c.Key(i)).Size(22, 4).Radius(2).Background(col)
 				}
 			})
-			switch st.step {
-			case 0:
+			switch {
+			case st.step == 0:
 				intro(c, st)
-			case 2:
+			case phoneStep && st.step == 2:
 				phone(c, p, finish)
+			case taskStep && st.step == taskAt:
+				firstTask(c, p, st, finish)
 			default:
 				choose(c, p, st, finish)
 			}
@@ -123,6 +140,28 @@ func phone(c *ui.Context, p *nui.Page, finish func()) {
 		}
 		ui.Spacer(c)
 		if nui.Btn(c, nui.T("Done"), "", nui.BtnPrimary, nui.BtnMd).Height(38).Padding(0, 20).Clicked() {
+			finish()
+		}
+	})
+}
+
+// firstTask is the step "Start your first task": programs, a project, a
+// first prompt (the form the Overview's start card shares). Skip leaves
+// it for later.
+func firstTask(c *ui.Context, p *nui.Page, st *state, finish func()) {
+	k := nui.Tok(c)
+	ui.Text(c, nui.T("Start your first task")).FontSize(nui.FSH1).Bold().TextColor(k.Text).Margin(0, 0, 6, 0)
+	ui.Text(c, nui.T("Pick a project, say what to do, and an agent gets to work. Everything it does shows up here.")).
+		FontSize(nui.FSSm).TextColor(k.Text2).Margin(0, 0, 18, 0)
+	if w := p.Workspace(); w != nil {
+		st.first.Draw(c, p, w, "onboarding-first", func(id string) {
+			p.App.SaveSettings(func(s *nui.Settings) { s.Onboarded = true })
+			p.App.Refresh()
+			p.Replace("/session/" + id)
+		})
+	}
+	ui.Row(c).Margin(20, 0, 0, 0).Children(func() {
+		if nui.Btn(c, nui.T("Skip"), "", nui.BtnGhost, nui.BtnMd).Disabled(st.first.Busy()).Clicked() {
 			finish()
 		}
 	})

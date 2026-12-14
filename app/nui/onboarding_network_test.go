@@ -57,6 +57,14 @@ func TestOnboardingDefaultsToThisComputer(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	// This machine: one more step, the first task; Skip leaves it.
+	if !tt.HasText("Start your first task") {
+		t.Fatalf("no first-task step: %q", tt.Texts())
+	}
+	if err := tt.Click("Skip"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if !a.Settings().Onboarded || a.Router.Path() != "/sessions" {
 		t.Fatalf("onboarded %v, path %q", a.Settings().Onboarded, a.Router.Path())
 	}
