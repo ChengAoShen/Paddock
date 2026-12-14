@@ -6,6 +6,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -17,8 +18,14 @@ var updateGolden = flag.Bool("update-golden", false, "rewrite testdata/*.golden.
 // arrays) is what agents read, so it must not move by accident.
 func golden(t *testing.T, name, got string, subst map[string]string) {
 	t.Helper()
-	for from, to := range subst {
-		got = strings.ReplaceAll(got, from, to)
+	// Longest first: a path must be replaced before its own base name.
+	keys := make([]string, 0, len(subst))
+	for from := range subst {
+		keys = append(keys, from)
+	}
+	sort.Slice(keys, func(i, j int) bool { return len(keys[i]) > len(keys[j]) })
+	for _, from := range keys {
+		got = strings.ReplaceAll(got, from, subst[from])
 	}
 	p := filepath.Join("testdata", name+".golden.json")
 	if *updateGolden {
