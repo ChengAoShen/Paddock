@@ -26,7 +26,9 @@ type RespRequest struct {
 	Temperature       *float64        `json:"temperature,omitempty"`
 	TopP              *float64        `json:"top_p,omitempty"`
 	PromptCacheKey    string          `json:"prompt_cache_key,omitempty"`
-	Text              json.RawMessage `json:"text,omitempty"`
+	// "in_memory" or "24h": how long the client asked its prompt cached
+	PromptCacheRetention string          `json:"prompt_cache_retention,omitempty"`
+	Text                 json.RawMessage `json:"text,omitempty"`
 }
 
 // RespReasoning sets reasoning effort.

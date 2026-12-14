@@ -62,6 +62,7 @@ type Gateway struct {
 	failover    map[string]string // provider id -> its Failover, when set
 	failoverAll atomic.Value      // the gateway's Failover once changed at run time (string)
 	turns       sync.Map          // model asked -> *atomic.Uint64, for rotate
+	hourRefused sync.Map          // provider id -> true: refused the 1h cache marks added (cachemarks.go)
 	roleHook    atomic.Value      // func(session string) string: a session's role in its team (SetRoleOf)
 	// AnthropicBase is where Claude sign-in requests are passed through
 	// when no provider serves the model.

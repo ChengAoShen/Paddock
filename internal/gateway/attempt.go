@@ -64,6 +64,11 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 	switch f {
 	case providers.Anthropic:
 		hub.Stream = true
+		if t.Provider.Kind() != "claude" {
+			// (the Claude subscription's bridge renders the
+			// conversation itself)
+			hub.MarkCache(g.addedMark(in, t))
+		}
 		if isClaude(t.Model) && t.Provider.Kind() != "claude" {
 			withoutForeignThinking(&hub)
 		}
@@ -124,7 +129,7 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		UserTurn: userTurn(in.hub), Images: hasImages(in.hub), Long: in.long, Speed: in.speed, Effort: in.effort}
 
 	var resp *http.Response
-	unsealed, reasked := false, false
+	unsealed, reasked, unhoured := false, false, false
 	for try := 0; try < 2; try++ {
 		req, err := t.Provider.Build(ctx, a, preq)
 		if err != nil && ctx.Err() != nil {
@@ -186,6 +191,22 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 			if b, ok := withoutSeals(preq.Body); ok && foreignReasoning.Match(eb) {
 				g.log.Info("asking again without another account's reasoning", "target", t, "account", a.Label)
 				preq.Body, unsealed = b, true
+				try--
+				continue
+			}
+			resp.Body = io.NopCloser(bytes.NewReader(eb))
+		}
+		if resp.StatusCode == http.StatusBadRequest && f == providers.Anthropic && in.format != f && !unhoured &&
+			bytes.Contains(preq.Body, translate.CacheMark1h) {
+			// the hour-long cache marks added turned away (a relay that
+			// knows no ttl): asked again with five-minute ones, and the
+			// provider remembered (magpie's hourMarksRefused)
+			eb, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+			resp.Body.Close()
+			if hourMarksRefusal(eb) {
+				g.hourRefused.Store(t.Provider.ID(), true)
+				g.log.Info("asking again without hour-long cache marks", "target", t, "account", a.Label)
+				preq.Body, unhoured = bytes.ReplaceAll(preq.Body, translate.CacheMark1h, translate.CacheMark5m), true
 				try--
 				continue
 			}

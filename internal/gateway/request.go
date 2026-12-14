@@ -65,6 +65,9 @@ type inbound struct {
 	// masker put placeholders in what was sent (mask.go): the answer has
 	// them put back. nil when nothing was masked.
 	masker *masking.Masker
+	// cacheRetention is a Responses client's prompt_cache_retention
+	// ("in_memory" keeps a Claude model's added cache marks at 5m)
+	cacheRetention string
 }
 
 // intentFrom reads what the agent asked beyond the model, whichever
@@ -126,6 +129,7 @@ func (g *Gateway) parse(f providers.Format, r *http.Request, raw []byte) (*inbou
 		if err = json.Unmarshal(raw, &rr); err == nil {
 			in.hub, err = translate.ResponsesToMessages(rr)
 			in.session = rr.PromptCacheKey
+			in.cacheRetention = rr.PromptCacheRetention
 		}
 	}
 	if err != nil {

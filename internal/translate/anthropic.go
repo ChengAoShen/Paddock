@@ -198,6 +198,8 @@ type Tool struct {
 	// sends a deferred tool's definition once its ToolSearch has loaded it
 	// (a tool_reference in the result), and a placeholder before.
 	DeferLoading bool `json:"defer_loading,omitempty"`
+	// a prompt-cache mark (cachemarks.go)
+	CacheControl json.RawMessage `json:"cache_control,omitempty"`
 }
 
 // ToolChoice is auto | any | tool | none.
