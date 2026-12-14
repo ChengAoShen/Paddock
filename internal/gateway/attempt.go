@@ -298,6 +298,7 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 	}); ok {
 		usage = body.BillingUsage(usage)
 	}
+	usage = g.cacheOnce(t, f, len(preq.Body), usage)
 	in.used = usage
 	in.notes = notes.List()
 	in.cost = g.charge(t, a, usage)
@@ -322,6 +323,8 @@ func relay(w http.ResponseWriter, body io.Reader, format string) (committed bool
 	rd := translate.NewSSEReader(body)
 	var sse *translate.SSEWriter
 	var held []translate.SSEEvent
+	var counted translate.StreamUsage
+	defer func() { usage = counted.Usage }()
 	ended := false // the stream's last word came (streamEnded)
 	write := func(ev translate.SSEEvent) error {
 		if sse == nil {
@@ -352,9 +355,7 @@ func relay(w http.ResponseWriter, body io.Reader, format string) (committed bool
 		if streamEnded(format, ev.Event, ev.Data) {
 			ended = true
 		}
-		if u, ok := translate.PeekUsage(format, ev.Data); ok {
-			mergeUsage(&usage, u)
-		}
+		counted.Add(format, ev.Data)
 		if !committed {
 			if msg, isErr := translate.IsStreamError(format, ev.Event, ev.Data); isErr {
 				if format == string(providers.Responses) && pool.TooLong(msg) {
@@ -479,6 +480,9 @@ func mergeUsage(dst *translate.Usage, src translate.Usage) {
 	}
 	if src.CacheCreationInputTokens > 0 {
 		dst.CacheCreationInputTokens = src.CacheCreationInputTokens
+	}
+	if src.CacheCreation != nil {
+		dst.CacheCreation = src.CacheCreation
 	}
 }
 

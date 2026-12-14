@@ -85,12 +85,17 @@ type RespPart struct {
 
 // RespUsage counts tokens.
 type RespUsage struct {
-	InputTokens        int `json:"input_tokens"`
-	OutputTokens       int `json:"output_tokens"`
-	TotalTokens        int `json:"total_tokens"`
-	InputTokensDetails *struct {
-		CachedTokens int `json:"cached_tokens"`
-	} `json:"input_tokens_details,omitempty"`
+	InputTokens        int               `json:"input_tokens"`
+	OutputTokens       int               `json:"output_tokens"`
+	TotalTokens        int               `json:"total_tokens"`
+	InputTokensDetails *RespInputDetails `json:"input_tokens_details,omitempty"`
+}
+
+// RespInputDetails is what of the input was read from the cache and
+// written to it.
+type RespInputDetails struct {
+	CachedTokens     int `json:"cached_tokens"`
+	CacheWriteTokens int `json:"cache_write_tokens,omitempty"`
 }
 
 // RespObject is a response object.
@@ -545,12 +550,7 @@ func DecodeResponsesStream(body io.Reader, model string, e *Emitter) error {
 			ended = true
 			if o := re.Response; o != nil {
 				if o.Usage != nil {
-					e.Usage.InputTokens = o.Usage.InputTokens
-					e.Usage.OutputTokens = o.Usage.OutputTokens
-					if d := o.Usage.InputTokensDetails; d != nil {
-						e.Usage.CacheReadInputTokens = d.CachedTokens
-						e.Usage.InputTokens -= d.CachedTokens
-					}
+					e.Usage = o.Usage.Hub()
 				}
 				if o.Incomplete != nil && o.Incomplete.Reason == "max_output_tokens" {
 					stop = StopMaxTokens
@@ -794,10 +794,8 @@ const anthSigPrefix = "paddock-anth:"
 func respUsage(u Usage) RespUsage {
 	in := u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens
 	ru := RespUsage{InputTokens: in, OutputTokens: u.OutputTokens, TotalTokens: in + u.OutputTokens}
-	if u.CacheReadInputTokens > 0 {
-		ru.InputTokensDetails = &struct {
-			CachedTokens int `json:"cached_tokens"`
-		}{u.CacheReadInputTokens}
+	if u.CacheReadInputTokens > 0 || u.CacheCreationInputTokens > 0 {
+		ru.InputTokensDetails = &RespInputDetails{CachedTokens: u.CacheReadInputTokens, CacheWriteTokens: u.CacheCreationInputTokens}
 	}
 	return ru
 }

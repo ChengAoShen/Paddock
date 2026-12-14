@@ -276,7 +276,7 @@ func (s *stickies) set(key string, t Target, a *providers.Account, tier, via str
 // account, and returns the cost (0 when the model has no price).
 func (g *Gateway) charge(t Target, a *providers.Account, u translate.Usage) float64 {
 	usd, _ := g.prices.Cost(t.Model, pricing.Tokens{Input: u.InputTokens, Output: u.OutputTokens,
-		CacheRead: u.CacheReadInputTokens, CacheWrite: u.CacheCreationInputTokens})
+		CacheRead: u.CacheReadInputTokens, CacheWrite: u.CacheCreationInputTokens, CacheWrite1h: u.CacheWrite1h()})
 	a.State.Record(t.Model, pool.ModelUsage{
 		TokensIn:   int64(u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens),
 		TokensOut:  int64(u.OutputTokens),

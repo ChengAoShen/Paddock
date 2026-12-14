@@ -23,8 +23,11 @@ type Price struct {
 }
 
 // Tokens is what one request used. Input excludes cached tokens.
+// CacheWrite1h is the part of CacheWrite kept an hour, priced at twice
+// the input (Anthropic's 1h writes; the 5m ones are CacheWrite's price).
 type Tokens struct {
 	Input, Output, CacheRead, CacheWrite int
+	CacheWrite1h                         int
 }
 
 // DefaultCNYPerUSD converts between the two currencies when config says nothing.
@@ -139,8 +142,9 @@ func (t *Table) Cost(model string, u Tokens) (usd float64, ok bool) {
 	if cw == 0 {
 		cw = p.Input
 	}
+	hour := min(max(u.CacheWrite1h, 0), u.CacheWrite)
 	amt := (float64(u.Input)*p.Input + float64(u.Output)*p.Output +
-		float64(u.CacheRead)*cr + float64(u.CacheWrite)*cw) / 1e6
+		float64(u.CacheRead)*cr + float64(u.CacheWrite-hour)*cw + float64(hour)*2*p.Input) / 1e6
 	if strings.EqualFold(p.Currency, "CNY") {
 		amt /= t.rate
 	}

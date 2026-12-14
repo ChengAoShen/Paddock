@@ -82,12 +82,25 @@ type ChatToolDef struct {
 
 // ChatUsage counts tokens.
 type ChatUsage struct {
-	PromptTokens        int `json:"prompt_tokens"`
-	CompletionTokens    int `json:"completion_tokens"`
-	TotalTokens         int `json:"total_tokens"`
-	PromptTokensDetails *struct {
-		CachedTokens int `json:"cached_tokens"`
-	} `json:"prompt_tokens_details,omitempty"`
+	PromptTokens        int                `json:"prompt_tokens"`
+	CompletionTokens    int                `json:"completion_tokens"`
+	TotalTokens         int                `json:"total_tokens"`
+	PromptTokensDetails *ChatPromptDetails `json:"prompt_tokens_details,omitempty"`
+	// what vendors call the cache read outside the details: DeepSeek's
+	// prompt_cache_hit_tokens, a top-level cached_tokens, Fireworks'
+	// num_cached_tokens, and a relay's Anthropic names (usage.go)
+	PromptCacheHitTokens     int `json:"prompt_cache_hit_tokens,omitempty"`
+	CachedTokens             int `json:"cached_tokens,omitempty"`
+	NumCachedTokens          int `json:"num_cached_tokens,omitempty"`
+	CacheReadInputTokens     int `json:"cache_read_input_tokens,omitempty"`
+	CacheCreationInputTokens int `json:"cache_creation_input_tokens,omitempty"`
+}
+
+// ChatPromptDetails is what of the prompt was read from the cache and
+// written to it.
+type ChatPromptDetails struct {
+	CachedTokens     int `json:"cached_tokens"`
+	CacheWriteTokens int `json:"cache_write_tokens,omitempty"`
 }
 
 // ChatChunk is one streamed chunk, or (with Message set) a whole response.
@@ -467,6 +480,7 @@ func DecodeChatStream(body io.Reader, model string, e *Emitter) error {
 	r := NewSSEReader(body)
 	stop := StopEndTurn
 	keys := map[int]string{} // tool index -> call id
+	var pc PromptCount
 	for {
 		ev, err := r.Next()
 		if err == io.EOF {
@@ -489,11 +503,12 @@ func DecodeChatStream(body io.Reader, model string, e *Emitter) error {
 			return err
 		}
 		if ch.Usage != nil {
-			e.Usage.InputTokens = ch.Usage.PromptTokens
-			e.Usage.OutputTokens = ch.Usage.CompletionTokens
-			if d := ch.Usage.PromptTokensDetails; d != nil {
-				e.Usage.CacheReadInputTokens = d.CachedTokens
-				e.Usage.InputTokens -= d.CachedTokens
+			// the prompt, read and write each the last a chunk named,
+			// the input what they leave (PromptCount)
+			u := pc.Fit(ch.Usage.Hub(), ch.Usage.PromptTokens > 0)
+			e.Usage.InputTokens, e.Usage.CacheReadInputTokens, e.Usage.CacheCreationInputTokens = u.InputTokens, u.CacheReadInputTokens, u.CacheCreationInputTokens
+			if u.OutputTokens > 0 {
+				e.Usage.OutputTokens = u.OutputTokens
 			}
 		}
 		for _, choice := range ch.Choices {
@@ -683,10 +698,8 @@ func (s *ChatSink) Event(e StreamEvent) error {
 func chatUsage(u Usage) ChatUsage {
 	in := u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens
 	cu := ChatUsage{PromptTokens: in, CompletionTokens: u.OutputTokens, TotalTokens: in + u.OutputTokens}
-	if u.CacheReadInputTokens > 0 {
-		cu.PromptTokensDetails = &struct {
-			CachedTokens int `json:"cached_tokens"`
-		}{u.CacheReadInputTokens}
+	if u.CacheReadInputTokens > 0 || u.CacheCreationInputTokens > 0 {
+		cu.PromptTokensDetails = &ChatPromptDetails{CachedTokens: u.CacheReadInputTokens, CacheWriteTokens: u.CacheCreationInputTokens}
 	}
 	return cu
 }

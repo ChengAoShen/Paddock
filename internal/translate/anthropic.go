@@ -232,6 +232,23 @@ type Usage struct {
 	OutputTokens             int `json:"output_tokens"`
 	CacheCreationInputTokens int `json:"cache_creation_input_tokens,omitempty"`
 	CacheReadInputTokens     int `json:"cache_read_input_tokens,omitempty"`
+	// CacheCreation splits the cache written by how long it is kept: an
+	// hour's write costs 2x the input price, five minutes' 1.25x
+	CacheCreation *CacheCreation `json:"cache_creation,omitempty"`
+}
+
+// CacheCreation is Anthropic's cache written, by its ttl.
+type CacheCreation struct {
+	Ephemeral5m int `json:"ephemeral_5m_input_tokens"`
+	Ephemeral1h int `json:"ephemeral_1h_input_tokens"`
+}
+
+// CacheWrite1h is how much of the cache written is kept an hour.
+func (u Usage) CacheWrite1h() int {
+	if u.CacheCreation == nil {
+		return 0
+	}
+	return min(u.CacheCreation.Ephemeral1h, u.CacheCreationInputTokens)
 }
 
 // Stop reasons.
