@@ -68,6 +68,11 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 		m["stream"] = true
 		if f == providers.Chat {
 			m["stream_options"] = map[string]any{"include_usage": true}
+			if _, has := m["prompt_cache_key"]; !has {
+				if k := g.chatCacheKey(in, t); k != "" {
+					m["prompt_cache_key"] = k
+				}
+			}
 		}
 		return json.Marshal(m)
 	}
@@ -106,7 +111,9 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 		return json.Marshal(hub)
 	case providers.Chat:
 		hub.System = hub.System.WithoutBillingLine()
-		return json.Marshal(translate.MessagesToChat(hub))
+		c := translate.MessagesToChat(hub)
+		c.PromptCacheKey = g.chatCacheKey(in, t)
+		return json.Marshal(c)
 	default:
 		hub.System = hub.System.WithoutBillingLine()
 		rr := translate.MessagesToResponses(hub)
@@ -141,7 +148,7 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		UserTurn: userTurn(in.hub), Images: hasImages(in.hub), Long: in.long, Speed: in.speed, Effort: in.effort}
 
 	var resp *http.Response
-	unsealed, reasked, unhoured := false, false, false
+	unsealed, reasked, unhoured, unkeyed := false, false, false, false
 	for try := 0; try < 2; try++ {
 		req, err := t.Provider.Build(ctx, a, preq)
 		if err != nil && ctx.Err() != nil {
@@ -205,6 +212,23 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 				preq.Body, unsealed = b, true
 				try--
 				continue
+			}
+			resp.Body = io.NopCloser(bytes.NewReader(eb))
+		}
+		if (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnprocessableEntity) && f == providers.Chat && in.cacheKey == "" && !unkeyed && g.addsCacheKey(t) {
+			// the prompt_cache_key added turned away: asked again
+			// without it, and the provider remembered (magpie's
+			// ownCacheKey)
+			eb, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+			resp.Body.Close()
+			if bytes.Contains(eb, []byte(cacheKeyField)) {
+				if b, ok := withoutField(preq.Body, cacheKeyField); ok {
+					g.keyRefused.Store(t.Provider.ID(), true)
+					g.log.Info("asking again without a prompt cache key", "target", t, "account", a.Label)
+					preq.Body, unkeyed = b, true
+					try--
+					continue
+				}
 			}
 			resp.Body = io.NopCloser(bytes.NewReader(eb))
 		}

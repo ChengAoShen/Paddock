@@ -68,6 +68,8 @@ type inbound struct {
 	// cacheRetention is a Responses client's prompt_cache_retention
 	// ("in_memory" keeps a Claude model's added cache marks at 5m)
 	cacheRetention string
+	// cacheKey is the client's own prompt_cache_key, kept (cachekey.go)
+	cacheKey string
 }
 
 // intentFrom reads what the agent asked beyond the model, whichever
@@ -123,6 +125,7 @@ func (g *Gateway) parse(f providers.Format, r *http.Request, raw []byte) (*inbou
 		var c translate.ChatRequest
 		if err = json.Unmarshal(raw, &c); err == nil {
 			in.hub, err = translate.ChatToMessages(c)
+			in.cacheKey = c.PromptCacheKey
 		}
 	case providers.Responses:
 		var rr translate.RespRequest
@@ -130,6 +133,7 @@ func (g *Gateway) parse(f providers.Format, r *http.Request, raw []byte) (*inbou
 			in.hub, err = translate.ResponsesToMessages(rr)
 			in.session = rr.PromptCacheKey
 			in.cacheRetention = rr.PromptCacheRetention
+			in.cacheKey = rr.PromptCacheKey
 		}
 	}
 	if err != nil {

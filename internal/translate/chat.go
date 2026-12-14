@@ -24,6 +24,9 @@ type ChatRequest struct {
 	Tools               []ChatTool      `json:"tools,omitempty"`
 	ToolChoice          json.RawMessage `json:"tool_choice,omitempty"`
 	ReasoningEffort     string          `json:"reasoning_effort,omitempty"`
+	// PromptCacheKey routes a conversation to where its prompt is cached
+	// (OpenAI's, Mistral's)
+	PromptCacheKey string `json:"prompt_cache_key,omitempty"`
 }
 
 // StreamOptions asks for usage in the last chunk.
