@@ -404,21 +404,26 @@ func boardColsWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int
 	if ww == 1 {
 		cols = cols[:2]
 	}
-	// One row high (kit.StatH) each number has its label beside it, as
-	// a 1×1 stat does; taller, the label goes under it.
+	// One row high (kit.StatH) and wider than a cell each number has its
+	// label beside it, as a 1×1 stat does; taller, or in one cell (a
+	// phone's half width cut both labels to "…"), the label goes under it.
+	beside := hh == 1 && ww > 1
 	ui.Row(c).Gap(8).MinWidth(0).Children(func() {
 		for _, col := range cols {
 			cell := ui.Column(c).Grow(1).Width(0).MinWidth(0)
-			if hh == 1 {
+			if beside {
 				cell = ui.Row(c).Grow(1).Width(0).MinWidth(0).Gap(5).AlignItems(ui.Center)
 			}
 			cell.Children(func() {
-				fs := float32(24)
-				if hh == 1 {
+				fs, lh := float32(24), float32(1.1)
+				switch {
+				case beside:
 					fs = 18
+				case hh == 1: // the label under it, in one row's height
+					fs, lh = 16, 1
 				}
-				ui.Text(c, fmt.Sprint(col.n)).FontSize(fs).LineHeight(1.1).FontWeight(700).TextColor(col.col).SingleLine().Shrink(0)
-				kit.Faint(c, col.label).Shrink(1)
+				ui.Text(c, fmt.Sprint(col.n)).FontSize(fs).LineHeight(lh).FontWeight(700).TextColor(col.col).SingleLine().Shrink(0)
+				kit.Faint(c, col.label).Shrink(1).SingleLine().MinWidth(0)
 			})
 		}
 	})

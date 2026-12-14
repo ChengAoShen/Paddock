@@ -74,9 +74,13 @@ func view(c *ui.Context, p *nui.Page) {
 			return
 		}
 		if p.Phone {
-			ui.Row(c).Gap(8).Children(func() {
+			// The import / export ⋯ on the title's row, not alone under
+			// the flow.
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				nui.LeadChip(c, p)
 				nui.PhoneTitle(c, p, nui.T("Routing"))
+				ui.Spacer(c)
+				more()
 			})
 		}
 		edit := canEdit(w)
@@ -102,9 +106,6 @@ func view(c *ui.Context, p *nui.Page) {
 			})
 		} else {
 			flowView(c, p, w, &st.flow)
-		}
-		if p.Phone {
-			more()
 		}
 		// The groups and the recent requests side by side (1 : 1.4), one
 		// under the other where the page is narrow.
@@ -176,6 +177,16 @@ func routeLog(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, log []
 	if len(log) > logRows {
 		log = log[:logRows]
 	}
+	if p.Phone {
+		// A phone: each request in two lines (who → model; group ·
+		// account · tokens) rather than a table scrolled sideways.
+		ui.Column(c).MinWidth(0).Children(func() {
+			for i, r := range log {
+				logRow(c.Key(fmt.Sprint("r", i, r.Time.UnixNano())), p, w, st, r)
+			}
+		})
+		return
+	}
 	box := ui.Column(c).MinWidth(0)
 	cw := nui.Room(box, "log", 0)
 	narrow := cw > 0 && cw < 520
@@ -234,7 +245,60 @@ func logRow(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, r client
 			}
 		})
 	}
-	row.Children(func() {
+	if p.Phone {
+		row.MinHeight(48).Children(func() { phoneLogRow(c, w, r) })
+	} else {
+		row.Children(func() { tableLogRow(c, w, r, text) })
+	}
+	if st.why != key {
+		return
+	}
+	open := true
+	body := func() { whyPop(c, p, w, st, r) }
+	if p.Phone {
+		kit.Sheet(c, &open, nui.T("Why it went here"), body, nil)
+	} else {
+		kit.Popover(c, row, &open, kit.PopoverOpts{Width: 360}, body)
+	}
+	if !open && st.why == key {
+		st.why = ""
+	}
+}
+
+// phoneLogRow is a request in a phone's two lines: the time, who asked
+// and the model; under them the group, the account and the tokens.
+func phoneLogRow(c *ui.Context, w *client.Workspace, r client.RouteEntry) {
+	k := nui.Tok(c)
+	ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			ui.Text(c, clock(r.Time)).FontSize(nui.FSSm).TextColor(k.Text3).Shrink(0)
+			ui.Text(c, askedBy(w, r.Session)).FontSize(nui.FSSm).FontWeight(550).TextColor(k.Text).SingleLine().Shrink(0).MaxWidth(140)
+			ui.Text(c, servedModel(r)).FontSize(nui.FSSm).Font(nui.Mono).TextColor(k.Text2).SingleLine().Shrink(1).MinWidth(0)
+		})
+		ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			group := "—"
+			if r.Group != "" {
+				group = "group/" + r.Group
+			}
+			ui.Text(c, group).FontSize(nui.FSXs).Font(nui.Mono).TextColor(k.Text3).SingleLine().Shrink(1).MinWidth(0)
+			nui.Logo(c, r.Icon, r.Account, 12)
+			col := k.Text2
+			if r.Status >= 300 {
+				col = k.RedFG
+			}
+			ui.Text(c, r.Account).FontSize(nui.FSXs).TextColor(col).SingleLine().Shrink(1).MinWidth(0)
+			if r.Tokens > 0 {
+				ui.Spacer(c)
+				ui.Text(c, nui.TokensText(r.Tokens)).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(0)
+			}
+		})
+	})
+}
+
+// tableLogRow is a request as the table's row.
+func tableLogRow(c *ui.Context, w *client.Workspace, r client.RouteEntry, text func(int, string, bool, ui.Color)) {
+	k := nui.Tok(c)
+	{
 		text(0, clock(r.Time), false, k.Text2)
 		text(1, askedBy(w, r.Session), false, k.Text)
 		group := "—"
@@ -256,19 +320,6 @@ func logRow(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, r client
 			tok = nui.TokensText(r.Tokens)
 		}
 		text(5, tok, false, k.Text3)
-	})
-	if st.why != key {
-		return
-	}
-	open := true
-	body := func() { whyPop(c, p, w, st, r) }
-	if p.Phone {
-		kit.Sheet(c, &open, nui.T("Why it went here"), body, nil)
-	} else {
-		kit.Popover(c, row, &open, kit.PopoverOpts{Width: 360}, body)
-	}
-	if !open && st.why == key {
-		st.why = ""
 	}
 }
 

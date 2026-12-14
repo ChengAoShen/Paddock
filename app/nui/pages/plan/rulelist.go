@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -52,6 +53,37 @@ func sentenceSpans(c *ui.Context, w *client.Workspace, r client.AutoRule) []ui.S
 		tpl = tpl[i+3:]
 	}
 	return out
+}
+
+// sentence draws spans (sentenceSpans) as a line that wraps between its
+// words and its highlighted phrases, never inside one: in Chinese a phrase
+// broke anywhere ("开始任 / 务", "在 / Paddock"). A phrase longer than the
+// line is cut with "…", whole in the tip.
+func sentence(c *ui.Context, spans []ui.Span) ui.Element {
+	var whole strings.Builder
+	for _, sp := range spans {
+		whole.WriteString(sp.Text)
+	}
+	return ui.Row(c).Wrap().GapY(4).AlignItems(ui.Center).MinWidth(0).Label(whole.String()).Children(func() {
+		for i, sp := range spans {
+			if sp.Background != (ui.Color{}) {
+				// The phrase is a span of its own: its highlight is the
+				// span's (no hand-drawn card), and it never breaks.
+				sp.Size = nui.FS
+				ui.RichText(c.Key(i), sp).Margin(0, 2).SingleLine().Shrink(1).MinWidth(0).Tooltip(sp.Text)
+				continue
+			}
+			for j, word := range strings.SplitAfter(sp.Text, " ") {
+				if strings.TrimSpace(word) == "" {
+					continue
+				}
+				// A word's space kept as a no-break one: a line's own
+				// spaces at its ends are not measured.
+				word = strings.TrimSuffix(word, " ") + strings.Repeat("\u00a0", len(word)-len(strings.TrimRight(word, " ")))
+				ui.Text(c.Key(i*1000+j), word).FontSize(nui.FS).TextColor(sp.Color).SingleLine().Shrink(0)
+			}
+		}
+	})
 }
 
 // indexArg is where the next "{n}" (n a digit) starts in s, or -1.
@@ -160,7 +192,7 @@ func ruleRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r clien
 				nui.Choose(p.App, "rule-on:"+id, !now, now))
 		}
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			s := ui.RichText(c, sentenceSpans(c, w, r)...).FontSize(nui.FS).LineHeight(1.6).MaxLines(3).Tooltip(r.What.Text)
+			s := sentence(c, sentenceSpans(c, w, r)).Tooltip(r.What.Text)
 			if r.Disabled {
 				s.Opacity(.6)
 			}
