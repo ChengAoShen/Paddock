@@ -213,12 +213,13 @@ func (a *App) stage(c *ui.Context, left float32) {
 				// The page's content width, for layouts that follow their
 				// own (Room): the stage less the panel's rim and the
 				// page's sides, within the page's most.
-				ww, _ := c.Size()
+				ww, wh := c.Size()
 				content := ww - left - InsetPx - 2 - 2*PageSide
 				if d.MaxWidth > 0 {
 					content = min(content, d.MaxWidth)
 				}
 				setRoom(head, ww, content)
+				room.windowH = wh
 			}
 			if (ok && d.OwnStage) || (!ok && ownStage[head]) {
 				ui.Column(c).Grow(1).Gap(Gap).MinHeight(0).Children(func() { a.buildPage(c, r, a.Router, false) })

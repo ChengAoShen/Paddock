@@ -60,10 +60,37 @@ func cellW(room float32, cols int) float32 {
 	return max(40, (room-gap*float32(cols-1))/float32(cols))
 }
 
+// rowUnit is a row's height as the grid last laid it out (0 until then:
+// rowH). On a computer the rows stretch to fill the window's height, never
+// below rowH nor beyond rowStretch times it.
+var rowUnit float32
+
+const rowStretch = 1.6
+
+func unit() float32 {
+	if rowUnit <= 0 {
+		return rowH
+	}
+	return rowUnit
+}
+
+// fitRows is the row height that makes rows rows fill the window under the
+// grid's top (about gridTop from the window's top, less the frame's rim).
+func fitRows(rows int) float32 {
+	const gridTop = 145
+	h := nui.WindowHeight()
+	if h <= 0 || rows < 1 {
+		return rowH
+	}
+	avail := h - gridTop - nui.InsetPx - 12
+	u := (avail+gap-4)/float32(rows) - gap
+	return min(max(u, rowH), rowH*rowStretch)
+}
+
 // rect is a placement's box in DIPs.
 func rect(pl grid.Placement, cw float32) (x, y, w, h float32) {
-	return float32(pl.X) * (cw + gap), float32(pl.Y) * (rowH + gap),
-		float32(pl.W)*cw + float32(pl.W-1)*gap, float32(pl.H)*rowH + float32(pl.H-1)*gap
+	return float32(pl.X) * (cw + gap), float32(pl.Y) * (unit() + gap),
+		float32(pl.W)*cw + float32(pl.W-1)*gap, float32(pl.H)*unit() + float32(pl.H-1)*gap
 }
 
 // widgetGrid builds the grid of the layout l for the page's device.
@@ -74,7 +101,11 @@ func widgetGrid(c *ui.Context, p *nui.Page, w *client.Workspace, st *gridState, 
 		shown = d.cur
 	}
 	rows := max(grid.Rows(shown), 1)
-	box := ui.Box(c).MinWidth(0).Height(float32(rows)*(rowH+gap) - gap + 4)
+	rowUnit = rowH
+	if !p.Phone {
+		rowUnit = fitRows(rows)
+	}
+	box := ui.Box(c).MinWidth(0).Height(float32(rows)*(unit()+gap) - gap + 4)
 	room := nui.Room(box, "home.grid", 0)
 	cw := cellW(room, cols)
 	box.Children(func() {
@@ -244,13 +275,13 @@ func stepDrag(d *dragState, cw float32, cols int, now time.Time) {
 	var want [4]int
 	if d.resize {
 		w := int(math.Round(float64(float32(d.start.W) + d.dx/(cw+gap))))
-		h := int(math.Round(float64(float32(d.start.H) + d.dy/(rowH+gap))))
+		h := int(math.Round(float64(float32(d.start.H) + d.dy/(unit()+gap))))
 		_, _, w, h = grid.Clamp(d.start.X, d.start.Y, w, h, cols-d.start.X)
 		want = [4]int{d.start.X, d.start.Y, w, h}
 	} else {
 		sx, sy, _, _ := rect(d.start, cw)
 		gx := int(math.Round(float64((sx + d.dx) / (cw + gap))))
-		gy := int(math.Round(float64((sy + d.dy) / (rowH + gap))))
+		gy := int(math.Round(float64((sy + d.dy) / (unit() + gap))))
 		x, y, _, _ := grid.Clamp(gx, gy, d.start.W, d.start.H, cols)
 		want = [4]int{x, y, d.start.W, d.start.H}
 	}

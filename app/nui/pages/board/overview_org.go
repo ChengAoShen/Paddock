@@ -323,17 +323,34 @@ func orgWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 			y0 += span + 10
 		}
 	}
-	zoom := st.k
-	if zoom == 0 {
-		zoom = 1
+	// Until the person pans or zooms (st.k stays 0) the graph is fitted to
+	// the card, its controls' strip kept clear; Fit goes back to that.
+	zoom, tx, ty := st.k, st.tx, st.ty
+	auto := st.k == 0
+	// adopt takes the fitted view as the person's own, before a pan or zoom
+	// moves it.
+	adopt := func() {
+		if auto {
+			st.k, st.tx, st.ty = zoom, tx, ty
+			auto = false
+		}
 	}
 	// The stage is a button of its own: a press on it pans, and goes no
 	// further (a click on the widget's background is not the widget's).
 	stage := ui.ButtonBase(c.Key("org-stage")).Grow(1).MinHeight(0).MinWidth(0).Clip().Radius(nui.RTile - 2).
 		Label(nui.T("Organization")).Tooltip(nui.T("Drag to pan · ⌘ + wheel to zoom · click a member to open it"))
+	if auto {
+		vb := stage.LayoutBounds() // last frame's: the first uses the cells'
+		vw, vh := vb.W, vb.H
+		if vw <= 0 || vh <= 0 {
+			vw, vh = W, H
+		}
+		zoom, tx, ty = orgFit(nodes, vw, vh)
+	}
 	stage.HandleInput(func(ev ui.InputEvent) bool {
 		switch ev.Kind {
 		case ui.InputZoom:
+			adopt()
 			orgZoomAt(st, ev.X, ev.Y, zoom*ev.Scale)
 			return true
 		case ui.InputScroll:
@@ -342,11 +359,13 @@ func orgWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 				// the page's); one going down or up scrolls the page: the
 				// widget never takes the page's scrolling.
 				if p.Phone && orgSideways(ev.DX, ev.DY) {
+					adopt()
 					st.tx -= ev.DX
 					return true
 				}
 				return false // the page scrolls
 			}
+			adopt()
 			rate := 0.0022
 			if ev.Precise || math.Abs(float64(ev.DY)) < 50 {
 				rate = 0.01
@@ -359,6 +378,7 @@ func orgWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 	// A drag pans on a computer; a phone's finger pans only sideways (above).
 	if !p.Phone {
 		if dx, dy, ok := stage.Dragged(); ok && (dx != 0 || dy != 0) {
+			adopt()
 			st.tx += dx
 			st.ty += dy
 		}
@@ -370,7 +390,7 @@ func orgWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 	}
 	stage.Children(func() {
 		pan := ui.Box(c).Absolute().Left(0).Top(0).Size(W, CH).TransformOrigin(0, 0).
-			Translate(st.tx, st.ty).Scale(zoom, zoom)
+			Translate(tx, ty).Scale(zoom, zoom)
 		pan.Draw(func(pt *ui.Painter, r ui.Rect) {
 			for _, l := range links {
 				col := k.AccentLine
@@ -396,26 +416,48 @@ func orgWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 		})
 		ui.Row(c).Absolute().Right(6).Bottom(6).Gap(3).Children(func() {
 			if kit.MapControl(c, "remove", nui.T("Zoom out")).Clicked() {
+				adopt()
 				orgZoomAt(st, W/2, CH/2, zoom/1.15)
 			}
 			if kit.MapControl(c, "", nui.T("Fit")).Clicked() {
 				st.tx, st.ty, st.k = 0, 0, 0
 			}
 			if kit.MapControl(c, "add", nui.T("Zoom in")).Clicked() {
+				adopt()
 				orgZoomAt(st, W/2, CH/2, zoom*1.15)
 			}
 		})
 	})
 }
 
-// orgZoomAt zooms to to (0.5…2), keeping the point x, y where it is.
+// orgZoomAt zooms to to (0.3…2), keeping the point x, y where it is.
 func orgZoomAt(st *orgState, x, y, to float32) {
 	from := st.k
 	if from == 0 {
 		from = 1
 	}
-	to = max(.5, min(2, to))
+	to = max(.3, min(2, to))
 	st.tx = x - (x-st.tx)/from*to
 	st.ty = y - (y-st.ty)/from*to
 	st.k = to
+}
+
+// orgFit is the zoom and pan that show all of nodes in a stage vw × vh,
+// centred, with a margin and the strip of the zoom controls at the foot
+// kept free; never bigger than 1.
+func orgFit(nodes []orgNode, vw, vh float32) (zoom, tx, ty float32) {
+	if len(nodes) == 0 {
+		return 1, 0, 0
+	}
+	const margin, strip = 10, 30
+	x0, y0, x1, y1 := nodes[0].x, nodes[0].y, nodes[0].x+nodes[0].w, nodes[0].y+nodes[0].h
+	for _, n := range nodes[1:] {
+		x0, y0 = min(x0, n.x), min(y0, n.y)
+		x1, y1 = max(x1, n.x+n.w), max(y1, n.y+n.h)
+	}
+	cw, ch := x1-x0, y1-y0
+	zoom = max(.3, min(1, (vw-2*margin)/cw, (vh-2*margin-strip)/ch))
+	tx = (vw-cw*zoom)/2 - x0*zoom
+	ty = margin + max(0, (vh-2*margin-strip-ch*zoom)/2) - y0*zoom
+	return zoom, tx, ty
 }

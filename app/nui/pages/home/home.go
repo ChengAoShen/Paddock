@@ -127,17 +127,32 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, d *cli
 		p.App.Do(func(ctx context.Context, s client.Source) error { return s.Control(ctx, session, "cancel") },
 			func() { p.App.Reload("session:" + session) })
 	}
-	ui.Row(c).Gap(8).AlignItems(ui.End).MinWidth(0).Shrink(0).Children(func() {
-		ui.Box(c).Grow(1).MinWidth(0).Children(func() {
-			st.comp.Draw(c, p, "home-bot-line", nui.T("Say something, or assign a task…"), working, st.sending, send, stop)
-		})
-		ui.Column(c).Gap(6).Shrink(0).Children(func() {
-			if nui.Btn(c, nui.T("New project"), "folder", nui.BtnDefault, nui.BtnXs).Clicked() {
-				p.App.OpenNew(nui.NewAt{Pane: "folder"})
-			}
-			if nui.Btn(c, nui.T("New task"), "plus", nui.BtnDefault, nui.BtnXs).Clicked() {
-				p.App.OpenNew(nui.NewAt{})
-			}
+	// Beside the line when the widget is wide enough for both; under it
+	// (the two buttons in a row) when it is not: the line keeps its width.
+	outer := ui.Box(c).MinWidth(0).Shrink(0).FillWidth()
+	narrow := nui.Room(outer, "home.botline", 0) < 420
+	line := func() {
+		st.comp.Draw(c, p, "home-bot-line", nui.T("Say something, or assign a task…"), working, st.sending, send, stop)
+	}
+	buttons := func() {
+		if nui.Btn(c, nui.T("New project"), "folder", nui.BtnDefault, nui.BtnXs).Clicked() {
+			p.App.OpenNew(nui.NewAt{Pane: "folder"})
+		}
+		if nui.Btn(c, nui.T("New task"), "plus", nui.BtnDefault, nui.BtnXs).Clicked() {
+			p.App.OpenNew(nui.NewAt{})
+		}
+	}
+	outer.Children(func() {
+		if narrow {
+			ui.Column(c).Gap(6).MinWidth(0).Children(func() {
+				line()
+				ui.Row(c).Gap(8).MinWidth(0).Children(buttons)
+			})
+			return
+		}
+		ui.Row(c).Gap(8).AlignItems(ui.End).MinWidth(0).Children(func() {
+			ui.Box(c).Grow(1).MinWidth(0).Children(line)
+			ui.Column(c).Gap(6).Shrink(0).Children(buttons)
 		})
 	})
 }
