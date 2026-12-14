@@ -553,3 +553,29 @@ func TestThinkingOff(t *testing.T) {
 		}
 	})
 }
+
+// A next turn sent the moment the reply's message_stop is read (before the
+// body ends and before the run is parked) goes on in the same run.
+func TestNextTurnAtMessageStopJoinsRun(t *testing.T) {
+	forModes(t, func(t *testing.T, mode string) {
+		b := newFakeMode(t, 4, mode)
+		req := translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("hi")}}}
+		rep := b.Serve(context.Background(), Turn{Model: "m", Req: req})
+		var got strings.Builder
+		buf := make([]byte, 512)
+		for !strings.Contains(got.String(), "event: message_stop") {
+			n, err := rep.Body.Read(buf)
+			got.Write(buf[:n])
+			if err != nil {
+				break
+			}
+		}
+		go io.Copy(io.Discard, rep.Body) // a client goes on reading
+		req.Messages = append(req.Messages, translate.Message{Role: "assistant", Content: text(replyOf(got.String()))},
+			translate.Message{Role: "user", Content: text("again")})
+		body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+		if !strings.Contains(body, "turn=2") {
+			t.Fatalf("the next turn started a new run: %s", body)
+		}
+	})
+}

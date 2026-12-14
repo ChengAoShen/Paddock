@@ -99,6 +99,7 @@ type run struct {
 	started       time.Time
 	contextTokens int       // latest model request and reply
 	parked        time.Time // when it last came to wait (stWaiting, stIdle)
+	finishing     bool      // its reply's message_stop is out, it is not yet parked
 	hist          string    // the conversation its latest reply answers (histKey)
 	oneOff        bool      // started for a one-off ask: shelved once answered (shelveOneOff)
 	session       string    // the Paddock session it serves (Caller), for Drop
@@ -142,6 +143,13 @@ func (r *run) stopTimer() {
 // is then suspended (idleOut). It is parked with its reply given: an
 // interactive run's account is taken off -p's backoff (tuiWorked).
 func (r *run) park(state int, d time.Duration) {
+	// Parked (or shelved, or dead) it is no longer finishing: a turn
+	// waiting on it (awaitFinishing) may look for it now.
+	defer func() {
+		r.mu.Lock()
+		r.finishing = false
+		r.mu.Unlock()
+	}()
 	if r.tui {
 		r.b.tuiWorked(r.dir) // b.mu, never under r.mu (findWaiting takes them the other way)
 	}
