@@ -47,6 +47,7 @@ func init() {
 		"Zoom in":                          "放大",
 		"Zoom out":                         "缩小",
 		"Not on":                           "没打开",
+		"Show more":                        "显示更多",
 		"Lower is quicker and spends less": "低一些更快，也更省额度", "Turn it on": "打开",
 		"It watches every team once it is on; it uses quota only then.": "打开后它会盯着所有团队，只有那时才用额度。",
 		"{0} waiting for you":     "{0} 个等你",
