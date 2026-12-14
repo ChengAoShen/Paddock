@@ -240,6 +240,14 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		rows = append(rows, row{kind: rowThinking, key: "\x00thinking"})
 	}
 	rows = append(rows, queueRows(d)...)
+	// The plans the Secretary Bot proposed wait at the end of its chat
+	// until the person confirms or cancels them.
+	if isSecretary(d.Agent) && w != nil && w.Secretary != nil && w.Secretary.Session == d.Agent.ID {
+		for i := range w.Secretary.PlanProposals {
+			pp := &w.Secretary.PlanProposals[i]
+			rows = append(rows, row{kind: rowPlanProp, key: "\x00plan:" + pp.ID, planProp: pp})
+		}
+	}
 	// The last reply streams in (pace and fade) only once it grows while
 	// shown: opening a busy session shows what came so far at once.
 	streaming := ""

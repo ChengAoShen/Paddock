@@ -74,7 +74,6 @@ func init() {
 		"Proposed change":              "秘书提议的修改",
 		"Proposed deletion":            "秘书提议删除",
 		"In":                           "项目",
-		"Goes to":                      "交给",
 		"Used for new plans on every device. Plans already made keep their own time zone.": "新计划在每台设备上都默认用它。已有的计划保持各自的时区。",
 	} {
 		zhNative[en] = zh

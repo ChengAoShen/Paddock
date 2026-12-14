@@ -128,6 +128,7 @@ func drawerView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 	if d == nil {
 		return
 	}
+	pageStateOf(p.App).lastDrawer = d
 	if d.rule != nil {
 		pageStateOf(p.App).lastEditor = d.rule
 	}

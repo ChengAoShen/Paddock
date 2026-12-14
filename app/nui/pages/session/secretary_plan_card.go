@@ -47,7 +47,7 @@ func planProposalCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 		if who == "" && pp.Op != "delete" {
 			who = nui.T("A new agent")
 		}
-		field(nui.T("Goes to"), who, k.Text2)
+		field(nui.T("Who does it"), who, k.Text2)
 		if pp.Op == "change" && len(pp.Changes) > 0 {
 			ui.Column(c).Gap(2).Children(func() {
 				for _, ch := range pp.Changes {

@@ -466,7 +466,6 @@ func init() {
 		"Pull request": "PR",
 		"Check":        "检查命令",
 		"A command run in the folder; the deploy is done when it exits 0.": "在文件夹里运行的命令；它返回 0 时部署算完成。",
-		"A new team each time":                "每次新开一个团队",
 		"Shape":                               "形状",
 		"Choose a folder":                     "选择文件夹",
 		"and {0} more":                        "还有 {0} 个",

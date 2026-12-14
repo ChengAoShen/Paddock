@@ -47,8 +47,11 @@ type state struct {
 }
 
 // planState is what outlives the page's elements (the tests read the
-// editor the drawer has open).
-type planState struct{ lastEditor *editor }
+// editor and the drawer it has open).
+type planState struct {
+	lastEditor *editor
+	lastDrawer *drawer
+}
 
 func pageStateOf(a *nui.App) *planState { return nui.StateOf[planState](a, "pages.plan", nil) }
 
