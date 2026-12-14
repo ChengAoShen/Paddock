@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"archive/zip"
 	"context"
 	"crypto/rand"
 	"embed"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"paddock/internal/proc"
@@ -111,31 +113,93 @@ func (b *Browser) EnsureExtensionAt(bridgeWSURL string) (string, error) {
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), append(cfg, '\n'), 0o600); err != nil {
 		return "", err
 	}
+	if err := b.writeExtensionZip(dir); err != nil {
+		return "", err
+	}
 	return dir, nil
 }
 
-// LaunchForExtensionInstall materializes the Chrome extension and launches the
-// user's everyday Chromium-family browser straight to chrome://extensions so
-// they can load or enable the extension in one step.
-func (b *Browser) LaunchForExtensionInstall(_ context.Context) (string, error) {
+// ExtensionZip is paddock-extension.zip, the same extension as one file,
+// beside the unpacked folder.
+func (b *Browser) ExtensionZip() string {
+	return filepath.Join(b.Dir(), "paddock-extension.zip")
+}
+
+func (b *Browser) writeExtensionZip(dir string) error {
+	tmp := b.ExtensionZip() + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	zw := zip.NewWriter(f)
+	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil || d.IsDir() {
+			return walkErr
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		w, err := zw.Create(filepath.ToSlash(rel))
+		if err != nil {
+			return err
+		}
+		_, err = w.Write(data)
+		return err
+	})
+	if cerr := zw.Close(); err == nil {
+		err = cerr
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, b.ExtensionZip())
+}
+
+// LaunchForExtensionInstall materializes the Chrome extension (folder and
+// zip) and opens the user's everyday Chromium-family browser on
+// chrome://extensions, returning the folder.
+func (b *Browser) LaunchForExtensionInstall(ctx context.Context) (string, error) {
 	dir, err := b.EnsureExtension()
 	if err != nil {
 		return "", err
 	}
+	return dir, b.OpenExtensionsPage(ctx)
+}
+
+// OpenExtensionsPage opens chrome://extensions in the user's browser. On
+// macOS the browser's own binary, started a second time, hands the URL to the
+// running instance and chrome:// is dropped, so it goes through `open -a`.
+func (b *Browser) OpenExtensionsPage(_ context.Context) error {
 	inst, err := b.Installed()
 	if err != nil {
-		return dir, err
+		return err
 	}
-	var args []string
-	lower := strings.ToLower(inst.Name)
-	if strings.Contains(lower, "chromium") || strings.Contains(lower, "brave") {
-		args = append(args, "--load-extension="+dir)
-	}
-	args = append(args, "chrome://extensions")
-	cmd := proc.Hide(exec.Command(inst.Path, args...))
+	name, args := extensionsPageCommand(runtime.GOOS, inst)
+	cmd := proc.Hide(exec.Command(name, args...))
 	detach(cmd)
 	if err := cmd.Start(); err != nil {
-		return dir, fmt.Errorf("open %s: %w", inst.Name, err)
+		return fmt.Errorf("open %s: %w", inst.Name, err)
 	}
-	return dir, nil
+	go func() { _ = cmd.Wait() }()
+	return nil
+}
+
+// extensionsPageCommand is the command that opens chrome://extensions in inst.
+func extensionsPageCommand(goos string, inst Install) (string, []string) {
+	const page = "chrome://extensions"
+	if goos == "darwin" {
+		if i := strings.Index(inst.Path, ".app/"); i >= 0 {
+			return "open", []string{"-a", inst.Path[:i+len(".app")], page}
+		}
+	}
+	return inst.Path, []string{page}
 }
