@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"paddock/internal/proc"
@@ -39,18 +40,27 @@ var ErrNoNode = errors.New("the browser tools need Node.js (npx), which is not i
 
 // MCPCommand is the command line of Playwright MCP attached to the
 // browser over CDP.
-func (b *Browser) MCPCommand() []string {
-	if p, err := exec.LookPath(MCPBin); err == nil {
-		return []string{p, "--cdp-endpoint", b.Endpoint()}
+func (b *Browser) MCPCommand() []string { return b.MCPCommandFor("") }
+
+// MCPCommandFor is MCPCommand for one session's tools: in extension mode
+// its endpoint names the session (/s/<session>), so the bridge can tell
+// the side panel which conversation drives a tab.
+func (b *Browser) MCPCommandFor(session string) []string {
+	ep := b.Endpoint()
+	if session != "" && b.Settings.EffectiveMode() == ModeExtension {
+		ep += "/s/" + url.PathEscape(session)
 	}
-	return []string{"npx", "-y", MCPPackage, "--cdp-endpoint", b.Endpoint()}
+	if p, err := exec.LookPath(MCPBin); err == nil {
+		return []string{p, "--cdp-endpoint", ep}
+	}
+	return []string{"npx", "-y", MCPPackage, "--cdp-endpoint", ep}
 }
 
 // MCPMain serves the `browser` MCP server on stdin and stdout: Playwright
 // MCP, with the browser started (or started again) before each tool call.
 func MCPMain(home string) error {
 	b := New(home)
-	cmd := b.MCPCommand()
+	cmd := b.MCPCommandFor(os.Getenv(EnvSession))
 	if _, err := exec.LookPath(cmd[0]); err != nil {
 		return ErrNoNode
 	}
