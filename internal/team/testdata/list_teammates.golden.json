@@ -1,0 +1,15 @@
+[
+  {
+    "name": "SESSION",
+    "session": "SESSION",
+    "agent": "fake",
+    "model": "fake-small",
+    "status": "idle",
+    "device": "local",
+    "you": true
+  },
+  {
+    "name": "you",
+    "role": "human (the person supervising)"
+  }
+]
