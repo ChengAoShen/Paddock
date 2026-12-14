@@ -52,6 +52,18 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 			// itself, its own thinking unsigned: it gets it as it came)
 			withoutForeignThinkingRaw(m)
 		}
+		if f == providers.Anthropic && !isClaude(t.Model) && t.Provider.Kind() != "claude" {
+			// Claude Code's billing line is Anthropic's: its cch changes
+			// every turn, breaking another vendor's prompt cache
+			// (magpie's billing_line.go)
+			if sys, ok := m["system"]; ok {
+				if sys = translate.WithoutBillingLineRaw(sys); sys == nil {
+					delete(m, "system")
+				} else {
+					m["system"] = sys
+				}
+			}
+		}
 		m["model"] = t.Model
 		m["stream"] = true
 		if f == providers.Chat {

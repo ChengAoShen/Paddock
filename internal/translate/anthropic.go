@@ -68,16 +68,64 @@ const billingLine = "x-anthropic-billing-header:"
 func (s SystemPrompt) WithoutBillingLine() SystemPrompt {
 	var out SystemPrompt
 	for _, b := range s {
-		if b.Type == "text" && strings.HasPrefix(b.Text, billingLine) {
-			_, rest, _ := strings.Cut(b.Text, "\n")
-			if strings.TrimSpace(rest) == "" {
+		if b.Type == "text" {
+			rest, drop := cutBillingLine(b.Text)
+			if drop {
 				continue
 			}
-			b.Text = strings.TrimLeft(rest, "\n")
+			b.Text = rest
 		}
 		out = append(out, b)
 	}
 	return out
+}
+
+// cutBillingLine is text without a leading billing line, and whether
+// nothing else was left of it (the block goes).
+func cutBillingLine(text string) (string, bool) {
+	if !strings.HasPrefix(text, billingLine) {
+		return text, false
+	}
+	_, rest, _ := strings.Cut(text, "\n")
+	if strings.TrimSpace(rest) == "" {
+		return "", true
+	}
+	return strings.TrimLeft(rest, "\n"), false
+}
+
+// WithoutBillingLineRaw is WithoutBillingLine for an Anthropic body's
+// system as decoded into any (a string, or a list of blocks): the blocks'
+// other fields go as they came; a string left empty is nil.
+func WithoutBillingLineRaw(system any) any {
+	switch v := system.(type) {
+	case string:
+		rest, drop := cutBillingLine(v)
+		if drop {
+			return nil
+		}
+		return rest
+	case []any:
+		out := make([]any, 0, len(v))
+		for _, b := range v {
+			if bm, ok := b.(map[string]any); ok && bm["type"] == "text" {
+				if text, ok := bm["text"].(string); ok && strings.HasPrefix(text, billingLine) {
+					rest, drop := cutBillingLine(text)
+					if drop {
+						continue
+					}
+					nb := make(map[string]any, len(bm))
+					for k, x := range bm {
+						nb[k] = x
+					}
+					nb["text"] = rest
+					b = nb
+				}
+			}
+			out = append(out, b)
+		}
+		return out
+	}
+	return system
 }
 
 // Text joins the system blocks' text.
