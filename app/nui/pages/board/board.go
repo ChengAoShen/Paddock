@@ -264,15 +264,22 @@ func quotaStrip(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	k := nui.Tok(c)
 	var accts []client.Account
 	for _, a := range w.Accounts {
-		if len(a.Windows) > 0 && len(accts) < 6 {
+		if len(a.Windows) > 0 {
 			accts = append(accts, a)
 		}
 	}
 	if len(accts) == 0 {
 		return
 	}
-	strip := nui.Glass(c, ui.ButtonBase(c).Radius(nui.RStrip).Padding(10, 14).Gap(10).Shrink(0).Justify(ui.Start)).
+	strip := nui.Glass(c, ui.ButtonBase(c.Key("quota-strip")).Radius(nui.RStrip).Padding(10, 14).Gap(10).Shrink(0).Justify(ui.Start)).
 		Label(nui.T("Subscription quotas")).Cursor(ui.CursorDefault)
+	// As many accounts as keep their names whole (about 170 each, last
+	// frame's width): a narrow window shows fewer, not six cut to "Clau…".
+	most := 6
+	if bw := strip.Bounds().W; bw > 0 {
+		most = max(2, min(6, int((bw-70)/170)))
+	}
+	accts = accts[:min(len(accts), most)]
 	strip.Children(func() {
 		ui.Text(c, nui.T("Quota")).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(0)
 		for _, a := range accts {

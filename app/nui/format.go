@@ -227,13 +227,23 @@ func AgentsText(n int) string {
 }
 
 // DurationText is a duration in seconds, short (lib.ts duration): "42s",
-// "3m 5s", "1h 12m".
+// "3m 5s", "1h 12m" ("42 秒", "3 分 5 秒", "1 小时 12 分" in Chinese).
 func DurationText(sec float64) string {
+	zh := Lang() == "zh"
 	switch {
 	case sec < 60:
+		if zh {
+			return fmt.Sprintf("%d 秒", int(math.Round(sec)))
+		}
 		return fmt.Sprintf("%ds", int(math.Round(sec)))
 	case sec < 3600:
+		if zh {
+			return fmt.Sprintf("%d 分 %d 秒", int(sec/60), int(math.Round(math.Mod(sec, 60))))
+		}
 		return fmt.Sprintf("%dm %ds", int(sec/60), int(math.Round(math.Mod(sec, 60))))
+	}
+	if zh {
+		return fmt.Sprintf("%d 小时 %d 分", int(sec/3600), int(math.Round(math.Mod(sec, 3600)/60)))
 	}
 	return fmt.Sprintf("%dh %dm", int(sec/3600), int(math.Round(math.Mod(sec, 3600)/60)))
 }

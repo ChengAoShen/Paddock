@@ -109,10 +109,8 @@ func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 			ui.Row(c).Gap(8).AlignItems(ui.Start).MinWidth(0).Children(func() {
 				kit.SecretaryAvatar(c, 22)
 				lines := botLines(p.Phone, hh)
-				said := sec.Last
-				if p.Phone {
-					said = plainReply(said)
-				}
+				// Its words, not its Markdown: no ** or ` in a widget.
+				said := plainReply(sec.Last)
 				ui.Text(c, said).FontSize(nui.FSSm).LineHeight(1.55).TextColor(k.Text).MaxLines(lines).Shrink(1).MinWidth(0)
 			})
 		}

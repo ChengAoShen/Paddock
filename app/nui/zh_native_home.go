@@ -4,7 +4,7 @@ package nui
 func init() {
 	for en, zh := range map[string]string{
 		"Project memory…":               "项目记忆…",
-		"Add widget":                    "添加组件",
+		"Add widget":                    "添加小组件",
 		"Reset to default":              "恢复默认",
 		"Nothing planned yet.":          "还没有计划中的任务。",
 		"No accounts with a quota yet.": "还没有带额度的账号。",
@@ -43,7 +43,7 @@ func init() {
 		"Wants to":                "想要",
 		"Watching {0} projects":   "盯着 {0} 个项目",
 		"Weekly average left":     "本周平均剩余",
-		"worked {0}":              "已干 {0}",
+		"worked {0}":              "已工作 {0}",
 		"Zoom in":                 "放大",
 		"Zoom out":                "缩小",
 		"Not on":                  "没打开",
