@@ -3,7 +3,6 @@ package plan
 import (
 	"cmp"
 	"fmt"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -107,9 +106,14 @@ type editor struct {
 	// (dateTime) and the minutes before it to start; a quota rule's
 	// provider ("" any).
 	eventID, deadline, buffer, provider string
-	where                               string // new | place
-	lead                                string // the new team's agent program
-	perm                                string // its permission mode (client.Modes)
+	// zone is the rule's time zone: its own, else 我的时区 (a schedule's
+	// times and a deadline are in it; never "").
+	zone string
+	// who is 交给谁 (target.go): a new team each time, or Where.Place.
+	who   *target
+	where string // new | place
+	lead  string // the new team's agent program
+	perm  string // its permission mode (client.Modes)
 	// A review's WHAT (uncommitted, branch, commit) and WHO (self, new or
 	// an agent's id), as in the review sheet.
 	rvWhat, rvBase, rvCommit, rvWho string
@@ -126,10 +130,12 @@ type editor struct {
 type problem struct{ at, msg string }
 
 func newEditor(w *client.Workspace, r client.AutoRule) *editor {
-	now := time.Now()
+	// New rules on every device default to 我的时区; a rule keeps its own.
+	zone := client.ZoneOr(w, r.When.TZ)
+	now := time.Now().In(nui.ZoneLoc(zone))
 	tomorrow := now.AddDate(0, 0, 1)
-	e := &editor{r: r, mode: "daily", at: time.Date(now.Year(), now.Month(), now.Day(), 9, 0, 0, 0, time.Local), hours: "6", raw: "0 9 * * *", day: "1", where: "new",
-		deadline: time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(), 18, 0, 0, 0, time.Local).Format(dateTime), buffer: "60"}
+	e := &editor{r: r, zone: zone, mode: "daily", at: time.Date(now.Year(), now.Month(), now.Day(), 9, 0, 0, 0, time.Local), hours: "6", raw: "0 9 * * *", day: "1", where: "new",
+		deadline: time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(), 18, 0, 0, 0, tomorrow.Location()).Format(dateTime), buffer: "60"}
 	x := r.When
 	switch x.Kind {
 	case "", client.WhenSchedule:
@@ -156,7 +162,7 @@ func newEditor(w *client.Workspace, r client.AutoRule) *editor {
 	case client.WhenDeadline:
 		e.event, e.eventID = "deadline", x.EventID
 		if !x.Deadline.IsZero() {
-			e.deadline = x.Deadline.Local().Format(dateTime)
+			e.deadline = x.Deadline.In(nui.ZoneLoc(e.zone)).Format(dateTime)
 		}
 		if x.BufferMinutes > 0 {
 			e.buffer = strconv.Itoa(x.BufferMinutes)
@@ -173,6 +179,10 @@ func newEditor(w *client.Workspace, r client.AutoRule) *editor {
 	}
 	if r.Where.Place != "" || r.What.Do == client.DoHandoff || r.What.Do == client.DoReview {
 		e.where = "place"
+	}
+	e.who = newTarget(w, r.Where.Place)
+	if e.where == "place" {
+		e.who.to = toExisting
 	}
 	e.readReview(w, r.What.Review)
 	if e.r.Where.Dir == "" && len(w.Projects) > 0 {
@@ -377,19 +387,6 @@ func dayName(d string) string {
 	return d
 }
 
-// localZone is the machine's time zone by its IANA name.
-func localZone() string {
-	if tz := os.Getenv("TZ"); tz != "" && !strings.HasPrefix(tz, ":") {
-		return tz
-	}
-	if l, err := os.Readlink("/etc/localtime"); err == nil {
-		if i := strings.Index(l, "zoneinfo/"); i >= 0 {
-			return l[i+len("zoneinfo/"):]
-		}
-	}
-	return ""
-}
-
 // ── From the form to the rule ───────────────────────────────
 
 // rule is the form's rule (whole, even when something is missing, for the
@@ -423,14 +420,14 @@ func (e *editor) rule() (client.AutoRule, problem) {
 	switch e.event {
 	case "schedule":
 		w = base(client.WhenSchedule)
-		w.Cron, w.TZ = e.cron(), cmp.Or(w.TZ, localZone())
+		w.Cron, w.TZ = e.cron(), client.ZoneOr(nil, cmp.Or(e.zone, w.TZ))
 		if msg := cronErr(w.Cron); msg != "" {
 			fail("when", msg)
 		}
 	case "deadline":
 		w = base(client.WhenDeadline)
 		w.EventID = e.eventID
-		t, err := time.ParseInLocation(dateTime, strings.TrimSpace(e.deadline), time.Local)
+		t, err := time.ParseInLocation(dateTime, strings.TrimSpace(e.deadline), nui.ZoneLoc(e.zone))
 		if err != nil {
 			fail("when", nui.T("Give the deadline as a date and time: {0}.", "2026-12-20 18:00"))
 		}
@@ -579,17 +576,10 @@ func sentenceRow(c *ui.Context, w *client.Workspace, e *editor) {
 			}
 		}
 		word(nui.T(", have"))
-		who := e.r.Where.Place
-		if e.where == "new" {
-			who = "new"
-		}
-		opts := agentOptions(w, "")
-		opts = append(opts, nui.Option{Value: "new", Label: nui.T("A new team each time"), Icon: "plus"})
-		nui.Dropdown(c.Key("who"), &who, opts, nui.DropdownOpts{Placeholder: nui.T("Choose an agent")}).Label(nui.T("Who"))
-		if who == "new" {
-			e.where = "new"
-		} else if who != "" {
-			e.where, e.r.Where.Place = "place", who
+		if name, _, gone := targetName(w, e.r.Where.Place); e.where == "place" && !gone && name != "" {
+			word(name)
+		} else if e.where == "new" {
+			word(nui.T("a new agent"))
 		}
 		dos := nui.Opts(client.DoTask, nui.T("Start a task"), client.DoGoal, nui.T("Set the goal"))
 		if e.where == "place" {
@@ -681,13 +671,13 @@ func whenFields(c *ui.Context, w *client.Workspace, e *editor) {
 			}
 			if msg := cronErr(e.cron()); msg != "" {
 				ui.Text(c, msg).FontSize(nui.FSXs).TextColor(k.RedFG)
-			} else if cr, err := client.ParseCron(e.cron()); err == nil {
-				if t := cr.Next(time.Now()); !t.IsZero() {
-					nui.Faint(c, nui.T("Next {0}", nui.RunTime(t, true)))
-				}
+			} else if t := nui.CronNext(e.cron(), e.zone, time.Now()); !t.IsZero() {
+				nui.Faint(c, nui.T("Next {0}", nui.RunTime(t, true)))
 			}
 		})
+		zoneRow(c, w, &e.zone, e.r.ID == "")
 	case "deadline":
+		zoneRow(c, w, &e.zone, e.r.ID == "")
 		nui.FieldRow(c, nui.T("Schedule event"), func() {
 			opts := []nui.Option{{Value: "", Label: nui.T("None")}}
 			found := e.eventID == ""
@@ -814,4 +804,17 @@ func agentOptions(w *client.Workspace, skip string) []nui.Option {
 // agentPicker chooses an agent that is there (not a sub-agent).
 func agentPicker(c *ui.Context, w *client.Workspace, v *string) ui.Element {
 	return nui.Dropdown(c, v, agentOptions(w, ""), nui.DropdownOpts{Placeholder: nui.T("Choose an agent")})
+}
+
+// zoneRow is a plan's time zone: 我的时区 by default, its own after.
+// When it differs from this device's, the field says what the next time
+// is here too.
+func zoneRow(c *ui.Context, w *client.Workspace, zone *string, isNew bool) {
+	my := client.ZoneOr(w, "")
+	nui.FieldRow(c, nui.T("Time zone"), func() {
+		nui.Dropdown(c.Key("zone"), zone, nui.ZoneOptions(*zone, my, client.DeviceZone()), nui.DropdownOpts{})
+		if *zone == my && isNew {
+			nui.Faint(c, nui.T("My time zone"))
+		}
+	})
 }

@@ -191,7 +191,7 @@ func drawerBody(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d *d
 		if d.isRule() {
 			ruleFields(c, p, w, d.rule)
 		} else {
-			eventFields(c, w, d.ev)
+			eventFields(c, p, w, d.ev)
 		}
 	case drRule:
 		e := d.rule
@@ -228,7 +228,7 @@ func drawerBody(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d *d
 		}
 		if can(w, "full") {
 			nui.TextBox(c.Key("title"), &d.ev.event.Title, nui.T("Title")).Disabled(d.ev.busy)
-			eventFields(c, w, d.ev)
+			eventFields(c, p, w, d.ev)
 		} else {
 			eventRead(c, w, d.ev.event)
 		}
@@ -287,6 +287,19 @@ func whatPlaceholder(e *editor) string {
 func ruleFields(c *ui.Context, p *nui.Page, w *client.Workspace, e *editor) {
 	if e.where == "new" && (e.r.What.Do == client.DoHandoff || e.r.What.Do == client.DoReview) {
 		e.r.What.Do = client.DoTask // only an agent that is there can be handed or reviewed
+	}
+	// e.where and 交给谁 say the same: either may have changed (a
+	// template, the board's 加入计划…, a click).
+	if e.where == "place" {
+		e.who.to = toExisting
+	} else {
+		e.who.to = toNew
+	}
+	whoFields(c, p, w, e.who, &e.r.Where.Place)
+	if e.who.to == toNew {
+		e.where = "new"
+	} else {
+		e.where = "place"
 	}
 	sentenceRow(c, w, e)
 	whenFields(c, w, e)
@@ -462,18 +475,32 @@ const eventDT = "2006-01-02 15:04"
 type eventEditor struct {
 	event            client.Event
 	deadline, buffer string
-	busy             bool
-	err              string
+	// zone is what the deadline is typed in: 我的时区 (set on the first
+	// frame, when the workspace is known); who is 交给谁.
+	zone string
+	who  *target
+	busy bool
+	err  string
 }
 
 func newEventEditor(e client.Event) *eventEditor {
-	return &eventEditor{event: e, deadline: e.DeadlineAt.Local().Format(eventDT), buffer: strconv.Itoa(e.BufferMinutes)}
+	return &eventEditor{event: e, deadline: e.DeadlineAt.Local().Format(eventDT), buffer: strconv.Itoa(e.BufferMinutes)} // retyped in 我的时区 on its first frame
 }
 
 // eventFields are an event's: its project, what it is, its deadline,
 // when to start and how much before.
-func eventFields(c *ui.Context, w *client.Workspace, edit *eventEditor) {
+func eventFields(c *ui.Context, p *nui.Page, w *client.Workspace, edit *eventEditor) {
 	e := &edit.event
+	if edit.zone == "" {
+		edit.zone = client.ZoneOr(w, "")
+		if !e.DeadlineAt.IsZero() {
+			edit.deadline = e.DeadlineAt.In(nui.ZoneLoc(edit.zone)).Format(eventDT)
+		}
+	}
+	if edit.who == nil {
+		edit.who = newTarget(w, e.SessionID)
+	}
+	whoFields(c, p, w, edit.who, &e.SessionID)
 	options := nui.Opts("", nui.T("No project"))
 	for _, project := range w.Projects {
 		if !project.NoNewWork() || project.ID == e.ProjectID {
@@ -485,9 +512,14 @@ func eventFields(c *ui.Context, w *client.Workspace, edit *eventEditor) {
 	}
 	nui.FieldRow(c, nui.T("Deadline"), func() {
 		nui.TextBox(c, &edit.deadline, "YYYY-MM-DD HH:MM").Font(nui.Mono).Width(160).Disabled(edit.busy)
+		if t, err := time.ParseInLocation(eventDT, strings.TrimSpace(edit.deadline), nui.ZoneLoc(edit.zone)); err == nil {
+			if here := nui.ZoneHere(t, edit.zone); here != "" {
+				nui.Faint(c, client.ZoneLabel(edit.zone, nui.Lang() == "zh")+here)
+			}
+		}
 	})
 	nui.FieldRow(c, "", func() {
-		now := time.Now()
+		now := time.Now().In(nui.ZoneLoc(edit.zone))
 		tomorrow := now.AddDate(0, 0, 1)
 		for _, preset := range []struct {
 			label string
@@ -545,6 +577,10 @@ func eventStatus(c *ui.Context, p *nui.Page, w *client.Workspace, e client.Event
 	if e.Status == "at_risk" && e.RiskReason != "" {
 		ui.Text(c, e.RiskReason).FontSize(nui.FSXs).TextColor(nui.Tok(c).RedFG)
 	}
+	if e.Status == "failed" && e.Error != "" {
+		ui.Text(c, e.Error).FontSize(nui.FSXs).TextColor(nui.Tok(c).RedFG)
+	}
+	targetLine(c, w, e.SessionID)
 }
 
 // eventRead is an event for a device that may not change it.
@@ -556,6 +592,12 @@ func eventRead(c *ui.Context, w *client.Workspace, e client.Event) {
 		nui.FieldRow(c, label, func() { ui.Text(c, text).FontSize(nui.FSSm).TextColor(nui.Tok(c).Text).Selectable() })
 	}
 	field(nui.T("Deadline"), nui.FullTime(e.DeadlineAt))
+	if name, _, gone := targetName(w, e.SessionID); e.SessionID != "" {
+		if gone {
+			name = nui.T("The agent it goes to is gone")
+		}
+		field(nui.T("Who does it"), name)
+	}
 	field(nui.T("Planned start"), nui.FullTime(e.PlannedStart))
 	field(nui.T("Description"), e.Description)
 	field(nui.T("Deliverable spec"), e.DeliverableSpec)
@@ -571,6 +613,8 @@ func statusState(s string) kit.State {
 		return kit.Err
 	case "done":
 		return kit.Done
+	case "failed":
+		return kit.Err
 	}
 	return kit.Idle
 }
@@ -585,6 +629,8 @@ func statusWord(s string) string {
 		return nui.T("At risk")
 	case "done":
 		return nui.T("Done")
+	case "failed":
+		return nui.T("Failed")
 	}
 	return nui.T("Pending")
 }
@@ -596,7 +642,7 @@ func saveEvent(p *nui.Page, edit *eventEditor, done func()) {
 		edit.err = nui.T("Enter an event title.")
 		return
 	}
-	deadline, err := time.ParseInLocation(eventDT, strings.TrimSpace(edit.deadline), time.Local)
+	deadline, err := time.ParseInLocation(eventDT, strings.TrimSpace(edit.deadline), nui.ZoneLoc(client.ZoneOr(nil, edit.zone)))
 	if err != nil {
 		edit.err = nui.T("Enter a deadline as YYYY-MM-DD HH:MM.")
 		return
@@ -607,6 +653,10 @@ func saveEvent(p *nui.Page, edit *eventEditor, done func()) {
 		return
 	}
 	e.DeadlineAt, e.BufferMinutes = deadline, buffer
+	if edit.who != nil && edit.who.to == toExisting && e.SessionID == "" {
+		edit.err = nui.T("Choose the agent it goes to.")
+		return
+	}
 	edit.err = ""
 	runEvent(p, &edit.busy, func(ctx context.Context, api client.WorkspaceAPI) error {
 		if e.ID == "" {
@@ -617,6 +667,7 @@ func saveEvent(p *nui.Page, edit *eventEditor, done func()) {
 			"title": e.Title, "project_id": e.ProjectID, "description": e.Description,
 			"deliverable_spec": e.DeliverableSpec, "deadline_at": e.DeadlineAt,
 			"start_policy": e.StartPolicy, "buffer_minutes": e.BufferMinutes, "auto_approve": e.AutoApprove,
+			"session_id": e.SessionID,
 		})
 		return err
 	}, done)

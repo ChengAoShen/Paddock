@@ -193,6 +193,7 @@ func sectionBody(c *ui.Context, p *nui.Page, st *state, s section) {
 	switch s {
 	case secGeneral:
 		appearance(c, p)
+		timeZone(c, p) // timezone.go: 我的时区
 		messages(c, p)
 		notifications(c, p)
 	case secAgents:

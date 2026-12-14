@@ -440,6 +440,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		attnErr  error
 		events   []Event
 		snap     *Snapshot
+		zone     string
 	)
 	wg.Add(4)
 	go func() { defer wg.Done(); gs, gerr = l.gateway.Status(ctx) }()
@@ -484,6 +485,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 			lib = l.agentd.Library(ctx)
 			attn, attnErr = l.agentd.Attention(ctx)
 			events, _ = l.Events(ctx, "")
+			zone = l.myZone(ctx) // zone.go: 我的时区, set from this device's when unset
 			snap = l.readSnapshot(ctx)
 		}
 	}()
@@ -523,6 +525,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 
 	w.Workflows = wfs
 	w.Events = events
+	w.MyZone = zone
 	if lib != nil {
 		w.Library = lib
 	}

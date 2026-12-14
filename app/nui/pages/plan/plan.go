@@ -137,6 +137,10 @@ func view(c *ui.Context, p *nui.Page) {
 		if p.Query("new") == "1" {
 			if can(w, "full") {
 				st.dr = newDrawer(w, p)
+				// The board's 加入计划…: the agent it goes to, picked.
+				if sid := p.Query("target"); sid != "" {
+					st.dr.target(w, sid)
+				}
 			}
 			p.Replace(withTab(p, ""))
 		}

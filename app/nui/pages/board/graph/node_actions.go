@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/egoist/mygo/ui"
 	"math"
+	"net/url"
 	"paddock/app/client"
 	"paddock/app/nui"
 )
@@ -146,6 +147,10 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 	}
 	if !sub && g.canSaveTemplate(a) && m.Item(nui.T("Save as template…")).Chosen() {
 		g.askSaveTemplate(a)
+	}
+	if g.canFull && !sub && m.Item(nui.T("Add to plan…")).Chosen() {
+		// The plan page's new-plan drawer, going to this agent.
+		g.p.Go("/plan?new=1&target=" + url.QueryEscape(a.ID))
 	}
 	if g.canFull && !sub && m.Item(nui.T("Automate after…")).Chosen() {
 		nui.EditRule(g.p.App, client.AutoRule{

@@ -27,6 +27,7 @@ const (
 	rowImageRun                // consecutive tools with image results
 	rowFiles                   // the files a finished turn changed, under its answer (turnfiles.go)
 	rowThinking                // the agent works and nothing of it shows yet (thinking.go)
+	rowPlanProp                // a plan the Secretary Bot proposes, 确认 / 取消 (secretary_plan_card.go)
 )
 
 type row struct {
@@ -37,6 +38,7 @@ type row struct {
 	files       []fileSum
 	key         string
 	imageDetail bool
+	planProp    *client.PlanProposal
 }
 
 // conversation is the timeline and the composer (session.tsx
@@ -342,6 +344,8 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				column(c, func() { sentBubble(c, p, st, d) })
 			case rowThinking:
 				column(c, func() { thinkingRow(c, st, d) })
+			case rowPlanProp:
+				column(c, func() { planProposalCard(c.Key(r.key), p, st, w, *r.planProp) })
 			}
 		}).Fill().Padding(pad, right, 8, pad).Gap(16).Justify(listJustify(p.App, p.Phone)).Selectable().Label(nui.T("Conversation"))
 		nui.Vertical(list, nil) // a gesture down over a wide table or code moves it

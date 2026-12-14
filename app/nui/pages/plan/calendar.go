@@ -57,9 +57,20 @@ func Items(w *client.Workspace, rules []client.AutoRule, now time.Time, days int
 			ruleOfEvent[e.RuleID] = true
 		}
 		open := e.Status != "done"
+		// An event for an agent that is there says which (red when gone).
+		who := func(src string) string {
+			if e.SessionID == "" {
+				return src
+			}
+			name, _, gone := targetName(w, e.SessionID)
+			if gone {
+				name = nui.T("The agent it goes to is gone")
+			}
+			return strings.Trim(src+" · → "+name, " ·")
+		}
 		switch {
 		case in(e.DeadlineAt):
-			items = append(items, Item{At: e.DeadlineAt, Kind: kit.PlanDeadline, Title: nui.T("Due: {0}", e.Title), Source: project(e.ProjectID), EventID: e.ID})
+			items = append(items, Item{At: e.DeadlineAt, Kind: kit.PlanDeadline, Title: nui.T("Due: {0}", e.Title), Source: who(project(e.ProjectID)), EventID: e.ID})
 		case open && !e.DeadlineAt.IsZero() && e.DeadlineAt.Before(from):
 			items = append(items, Item{At: from, Kind: kit.PlanDeadline, Title: nui.T("Due: {0}", e.Title),
 				Source: nui.T("Overdue since {0}", nui.RunTime(e.DeadlineAt, true)), EventID: e.ID, Overdue: true})
@@ -71,7 +82,7 @@ func Items(w *client.Workspace, rules []client.AutoRule, now time.Time, days int
 			if e.StartPolicy == "when_quota" {
 				src = strings.Trim(src+" · "+nui.T("when quota is there"), " ·")
 			}
-			items = append(items, Item{At: e.PlannedStart, Kind: kit.PlanScheduled, Title: nui.T("Start: {0}", e.Title), Source: src, EventID: e.ID})
+			items = append(items, Item{At: e.PlannedStart, Kind: kit.PlanScheduled, Title: nui.T("Start: {0}", e.Title), Source: who(src), EventID: e.ID})
 		}
 	}
 	names := map[string]bool{}
