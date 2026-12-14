@@ -136,13 +136,19 @@ func ChatToMessages(c ChatRequest) (MsgRequest, error) {
 		m.Thinking = &Thinking{Type: "enabled", BudgetTokens: effortBudget(c.ReasoningEffort)}
 	}
 
+	replied := false // an assistant turn came: later instructions stay in place
 	for _, cm := range c.Messages {
 		switch cm.Role {
 		case "system", "developer":
+			if replied {
+				appendReminder(&m.Messages, chatText(cm.Content))
+				continue
+			}
 			m.System = append(m.System, Block{Type: "text", Text: chatText(cm.Content)})
 		case "user":
 			appendMsg(&m.Messages, "user", chatPartsToBlocks(cm.Content)...)
 		case "assistant":
+			replied = true
 			var blocks []Block
 			if cm.ReasoningContent != "" {
 				blocks = append(blocks, Block{Type: "thinking", Thinking: cm.ReasoningContent})
@@ -162,6 +168,18 @@ func ChatToMessages(c ChatRequest) (MsgRequest, error) {
 		}
 	}
 	return m, nil
+}
+
+// appendReminder puts a system or developer message that came after the
+// first reply where it stood, as a user message telling it as the system's
+// words: added to the top-level system it changed the prompt's start, so
+// every turn after it missed the prompt cache, and the model read it out of
+// its order (magpie's responses.go and chat.go).
+func appendReminder(msgs *[]Message, text string) {
+	if text == "" {
+		return
+	}
+	appendMsg(msgs, "user", Block{Type: "text", Text: "<system-reminder>\n" + text + "\n</system-reminder>"})
 }
 
 // appendMsg adds blocks, merging into the last message when roles match, as

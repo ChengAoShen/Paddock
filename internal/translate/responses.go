@@ -146,10 +146,15 @@ func ResponsesToMessages(r RespRequest) (MsgRequest, error) {
 	}
 
 	var found []RespTool // what Codex's tool searches found (toolsearch.go)
+	replied := false     // an assistant turn came: later instructions stay in place
 	for _, it := range items {
 		typ := it.Type
 		if typ == "" && it.Role != "" {
 			typ = "message"
+		}
+		switch typ {
+		case "function_call", "reasoning", "tool_search_call":
+			replied = true
 		}
 		switch typ {
 		case "tool_search_call":
@@ -161,8 +166,13 @@ func ResponsesToMessages(r RespRequest) (MsgRequest, error) {
 		case "message":
 			switch it.Role {
 			case "system", "developer":
+				if replied {
+					appendReminder(&m.Messages, respText(it.Content))
+					break
+				}
 				m.System = append(m.System, Block{Type: "text", Text: respText(it.Content)})
 			case "assistant":
+				replied = true
 				if t := respText(it.Content); t != "" {
 					appendMsg(&m.Messages, "assistant", Block{Type: "text", Text: t})
 				}
