@@ -25,6 +25,11 @@ var tapJS []byte
 
 const tapEnv = "PADDOCK_CLAUDE_TAP"
 
+// guardEnv names the file tap.js reads the effort the run's next requests
+// ask at (setEffort): the interactive mode takes another level only from a
+// person typing /effort, which saves it as the account's default.
+const guardEnv = "PADDOCK_CLAUDE_GUARD"
+
 // how long a message of the transcript waits for its stream, and a turn's
 // end for its streams to end; and how often the tap is read meanwhile
 var (
@@ -36,10 +41,11 @@ type tapEmitter interface{ emit(v any) }
 
 // tap reads what tap.js writes.
 type tap struct {
-	dir  string
-	f    *os.File
-	rd   *bufio.Reader
-	part []byte
+	dir   string
+	guard string // the effort file tap.js reads (guardEnv)
+	f     *os.File
+	rd    *bufio.Reader
+	part  []byte
 	// on: tap.js was loaded and taps Claude Code's requests
 	on      bool
 	seen    bool // tap.js said whether it is on
@@ -69,7 +75,7 @@ func newTap() (*tap, []string) {
 	if err != nil {
 		return nil, nil
 	}
-	t := &tap{dir: dir, open: map[int]*tapStream{}, ended: map[int]bool{}, started: map[string]bool{}, dropped: map[string]bool{}}
+	t := &tap{dir: dir, guard: filepath.Join(dir, "guard.json"), open: map[int]*tapStream{}, ended: map[int]bool{}, started: map[string]bool{}, dropped: map[string]bool{}}
 	js, out := filepath.Join(dir, "tap.js"), filepath.Join(dir, "tap.jsonl")
 	if os.WriteFile(js, tapJS, 0o600) != nil || os.WriteFile(out, nil, 0o600) != nil {
 		t.drop()
@@ -90,7 +96,7 @@ func newTap() (*tap, []string) {
 	if v := strings.TrimSpace(os.Getenv("BUN_OPTIONS")); v != "" {
 		opts = v + " " + opts
 	}
-	return t, []string{"BUN_OPTIONS=" + opts, tapEnv + "=" + out}
+	return t, []string{"BUN_OPTIONS=" + opts, tapEnv + "=" + out, guardEnv + "=" + t.guard}
 }
 
 func (t *tap) drop() {

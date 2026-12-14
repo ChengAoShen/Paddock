@@ -165,7 +165,13 @@ func mergeUsage(dst *Usage, src Usage) {
 	if src.CacheReadInputTokens > 0 {
 		dst.CacheReadInputTokens = src.CacheReadInputTokens
 	}
+	if src.CacheCreation != nil {
+		dst.CacheCreation = src.CacheCreation
+	}
 }
+
+// MergeUsage merges src into dst, each count the last non-zero one.
+func MergeUsage(dst *Usage, src Usage) { mergeUsage(dst, src) }
 
 // ---- Emitter: helps decoders produce well-formed Anthropic streams ----
 

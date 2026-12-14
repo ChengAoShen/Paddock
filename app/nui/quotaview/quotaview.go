@@ -115,7 +115,7 @@ func detail(c *ui.Context, p *nui.Page, w *client.Workspace, a client.Account, o
 			OwnSwitch(c, p, w, *own, full)
 		}
 		if a.Paused {
-			ui.Text(c, nui.T("Paused: Paddock routes nothing to it until it is resumed.")).FontSize(nui.FSXs).TextColor(k.OrangeFG)
+			ui.Text(c, PausedText(a)).FontSize(nui.FSXs).TextColor(k.OrangeFG)
 		}
 		priorityRow(c, p, w, a)
 		if n := len(a.Sessions); n > 0 {
@@ -208,6 +208,11 @@ func UsageTip(a client.Account) string {
 	var parts []string
 	if t := a.TokensIn + a.TokensOut; t > 0 {
 		parts = append(parts, nui.T("{0} tokens", Tokens(t)))
+	}
+	// the cache's part, split as the routing log and the session's
+	// context card split it (client.SplitTokens)
+	if sp := client.SplitTokens(a.TokensIn, a.CacheRead, a.CacheWrite, a.TokensOut); sp.Read+sp.Write > 0 {
+		parts = append(parts, nui.TokensTip(sp))
 	}
 	if a.CostUSD > 0 || a.CostCNY > 0 {
 		parts = append(parts, nui.T("{0} at API prices", Money(a.CostUSD, a.CostCNY)))

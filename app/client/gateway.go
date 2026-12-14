@@ -48,37 +48,51 @@ type GatewayProvider struct {
 
 // GatewayAccount is one account's state (pool.Snapshot inlined).
 type GatewayAccount struct {
-	Removable           bool                     `json:"removable,omitempty"`
-	Own                 bool                     `json:"own,omitempty"`
-	Key                 string                   `json:"key,omitempty"`
-	Machine             string                   `json:"machine,omitempty"`
-	ID                  string                   `json:"id"`
-	Label               string                   `json:"label"`
-	Plan                string                   `json:"plan,omitempty"`
-	RestUntil           time.Time                `json:"rest_until,omitzero"`
-	RestWhy             string                   `json:"rest_why,omitempty"`
-	Windows             map[string]GatewayWindow `json:"windows,omitempty"`
-	Updated             time.Time                `json:"updated,omitzero"`
-	Requests            int64                    `json:"requests"`
-	TokensIn            int64                    `json:"tokens_in"`
-	TokensOut           int64                    `json:"tokens_out"`
-	CostUSD             float64                  `json:"cost_usd,omitempty"`
-	CostCNY             float64                  `json:"cost_cny,omitempty"`
-	QuotaError          string                   `json:"quota_error,omitempty"`
-	Caps                *GatewayCaps             `json:"caps,omitempty"`
-	Run                 *GatewayRun              `json:"run,omitempty"`
-	Sessions            []string                 `json:"sessions,omitempty"`
-	Stale               bool                     `json:"stale,omitempty"`
-	Credits             *Credits                 `json:"credits,omitempty"`
-	CostTier            string                   `json:"cost_tier,omitempty"`
-	TierLabel           string                   `json:"tier_label,omitempty"`
-	TierReason          string                   `json:"tier_reason,omitempty"`
-	LongWindowProtected bool                     `json:"long_window_protected,omitempty"`
-	OffPeak             bool                     `json:"off_peak,omitempty"`
-	IdleExpiring        bool                     `json:"idle_expiring,omitempty"`
-	Paused              bool                     `json:"paused,omitempty"`
-	Priority            string                   `json:"priority,omitempty"`
-	Renews              string                   `json:"renews,omitempty"`
+	Removable bool                     `json:"removable,omitempty"`
+	Own       bool                     `json:"own,omitempty"`
+	Key       string                   `json:"key,omitempty"`
+	Machine   string                   `json:"machine,omitempty"`
+	ID        string                   `json:"id"`
+	Label     string                   `json:"label"`
+	Plan      string                   `json:"plan,omitempty"`
+	RestUntil time.Time                `json:"rest_until,omitzero"`
+	RestWhy   string                   `json:"rest_why,omitempty"`
+	Windows   map[string]GatewayWindow `json:"windows,omitempty"`
+	Updated   time.Time                `json:"updated,omitzero"`
+	Requests  int64                    `json:"requests"`
+	TokensIn  int64                    `json:"tokens_in"`
+	TokensOut int64                    `json:"tokens_out"`
+	CostUSD   float64                  `json:"cost_usd,omitempty"`
+	CostCNY   float64                  `json:"cost_cny,omitempty"`
+	// Models is pool.ModelUsage by model: the cache's part of TokensIn.
+	Models              map[string]GatewayModelUsage `json:"models,omitempty"`
+	QuotaError          string                       `json:"quota_error,omitempty"`
+	Caps                *GatewayCaps                 `json:"caps,omitempty"`
+	Run                 *GatewayRun                  `json:"run,omitempty"`
+	Sessions            []string                     `json:"sessions,omitempty"`
+	Stale               bool                         `json:"stale,omitempty"`
+	Credits             *Credits                     `json:"credits,omitempty"`
+	CostTier            string                       `json:"cost_tier,omitempty"`
+	TierLabel           string                       `json:"tier_label,omitempty"`
+	TierReason          string                       `json:"tier_reason,omitempty"`
+	LongWindowProtected bool                         `json:"long_window_protected,omitempty"`
+	OffPeak             bool                         `json:"off_peak,omitempty"`
+	IdleExpiring        bool                         `json:"idle_expiring,omitempty"`
+	Paused              bool                         `json:"paused,omitempty"`
+	PausedUntil         time.Time                    `json:"paused_until,omitzero"`
+	Priority            string                       `json:"priority,omitempty"`
+	Renews              string                       `json:"renews,omitempty"`
+}
+
+// GatewayModelUsage is pool.ModelUsage: one model's requests on an
+// account; TokensIn counts every input token, CacheRead and CacheWrite the
+// parts of it read from and written to the prompt cache.
+type GatewayModelUsage struct {
+	Requests   int64 `json:"requests"`
+	TokensIn   int64 `json:"tokens_in"`
+	TokensOut  int64 `json:"tokens_out"`
+	CacheRead  int64 `json:"cache_read,omitempty"`
+	CacheWrite int64 `json:"cache_write,omitempty"`
 }
 
 // GatewayRun is gateway.RunStatus: how a Claude account's latest run
@@ -254,6 +268,8 @@ type gwRoute struct {
 	AccountID    string   `json:"account_id"`
 	InputTokens  int64    `json:"input_tokens"`
 	OutputTokens int64    `json:"output_tokens"`
+	CacheRead    int64    `json:"cache_read_tokens"`
+	CacheWrite   int64    `json:"cache_write_tokens"`
 	CostUSD      float64  `json:"cost_usd"`
 	// The reasons as codes (gateway reasons.go), when the gateway sends them.
 	ReasonCodes  []ReasonCode  `json:"reason_codes"`
@@ -308,6 +324,7 @@ func routeEntries(l []gwRoute) []RouteEntry {
 			Reason: r.Reason, Status: r.Status, Latency: r.Latency, Tier: r.Tier, TierReason: r.TierReason,
 			Decision: r.Decision, Session: r.Session, Provider: r.Provider, Upstream: r.Upstream, AccountID: r.AccountID,
 			Tokens: r.InputTokens + r.OutputTokens, CostUSD: r.CostUSD,
+			Split:       SplitTokens(r.InputTokens, r.CacheRead, r.CacheWrite, r.OutputTokens),
 			ReasonCodes: r.ReasonCodes, TierCodes: r.TierCodes, DecisionCode: r.DecisionCode})
 	}
 	return out
@@ -417,7 +434,11 @@ func (s *GatewayStatus) Accounts() []Account {
 				Error: a.QuotaError, Sessions: a.Sessions, Read: a.Updated, Stale: a.Stale, Credits: a.Credits,
 				CostTier: a.CostTier, TierLabel: a.TierLabel, TierReason: a.TierReason,
 				LongWindowProtected: a.LongWindowProtected, OffPeak: a.OffPeak, IdleExpiring: a.IdleExpiring,
-				Paused: a.Paused, Priority: a.Priority, Renews: a.Renews,
+				Paused: a.Paused, PausedUntil: a.PausedUntil, Priority: a.Priority, Renews: a.Renews,
+			}
+			for _, m := range a.Models {
+				acc.CacheRead += m.CacheRead
+				acc.CacheWrite += m.CacheWrite
 			}
 			if c := a.Caps; c != nil {
 				acc.Long, acc.LongCredits, acc.Fast, acc.FastNote = c.Long, c.LongCredits, c.Fast, c.FastNote

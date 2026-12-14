@@ -30,6 +30,7 @@ func (b *Bridge) stream(ctx context.Context, r *run, t Turn) *Reply {
 	if c := callerOf(ctx); c.Session != "" {
 		r.session = c.Session
 	}
+	r.hist = histKey(t.Req.Messages)
 	r.mu.Unlock()
 	var rejected time.Time
 	var first event
@@ -308,7 +309,7 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, f
 			}
 			_ = end()
 			r.mu.Lock()
-			r.reply = strings.TrimSpace(said.String())
+			r.reply = replyWords(said.String())
 			r.mu.Unlock()
 			r.park(stIdle, b.opt.IdleKeep)
 			endReply(pw)
@@ -461,7 +462,7 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, f
 		}
 		wait.Stop()
 		r.mu.Lock()
-		r.reply = strings.TrimSpace(said.String())
+		r.reply = replyWords(said.String())
 		r.mu.Unlock()
 		r.park(stIdle, b.opt.IdleKeep)
 		endReply(pw)

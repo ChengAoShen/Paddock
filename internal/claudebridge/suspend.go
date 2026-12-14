@@ -3,6 +3,7 @@ package claudebridge
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -40,27 +41,100 @@ type suspended struct {
 	dir           string
 	model, effort string
 	fast          bool
+	thinkOff      bool
 	sysHash       string
 	toolsHash     string
 	web           string
 	reply         string
 	at            time.Time
 	timer         *time.Timer
+	// a waiting run's (ended.go): the calls it waited on, the conversation
+	// its reply answered, and whether it is a -p session; branch: a copy
+	// cut for one run, dropped when that run can't take it
+	ids    map[string]bool
+	hist   string
+	print  bool
+	branch bool
+	oneOff bool // a one-off ask's (shelveOneOff)
+}
+
+// drop removes the session's files: a -p session's alone, as it may be in
+// the agent's own project folder, whose other sessions are the person's.
+func (s *suspended) drop() {
+	if s.print {
+		removeSession(s.projects, s.sid)
+		return
+	}
+	dropSessionFiles(s.projects, s.sid)
+}
+
+// removeSession removes a session's files and nothing else.
+func removeSession(projects, sid string) {
+	if sid == "" || strings.ContainsAny(sid, `/\*?[`) {
+		return
+	}
+	m, _ := filepath.Glob(filepath.Join(projects, "*", sid+"*"))
+	for _, f := range m {
+		_ = os.RemoveAll(f)
+	}
 }
 
 // suspensionLocked is what to keep of r as it ends idle, nil when it can't
 // be resumed: r.mu is held. Its session's files are then kept as it ends.
 func (r *run) suspensionLocked() *suspended {
-	if r.state != stIdle || !r.tui || r.reply == "" {
+	if r.state != stIdle || r.reply == "" {
 		return nil
 	}
-	tp, ok := r.proc.(*tuiProc)
-	if !ok || tp.sid == "" {
+	sid, projects, keep := r.sessionLocked()
+	if sid == "" {
 		return nil
 	}
-	tp.keep.Store(true)
-	return &suspended{sid: tp.sid, projects: tp.projects, dir: r.dir, model: r.model, effort: r.effort, fast: r.fast,
-		sysHash: r.sysHash, toolsHash: r.toolsHash, web: r.web, reply: r.reply, at: time.Now()}
+	keep()
+	return &suspended{sid: sid, projects: projects, dir: r.dir, model: r.model, effort: r.effort, fast: r.fast, thinkOff: r.thinkOff,
+		sysHash: r.sysHash, toolsHash: r.toolsHash, web: r.web, reply: r.reply, at: time.Now(), print: !r.tui}
+}
+
+// One-off asks (magpie's shelveOneOff): a request with no tools and no
+// reply yet is mostly asked once and never followed (a title, a summary,
+// a classifier's verdict), and a run kept idle for it held a place for
+// IdleKeep for nothing. Its run ends once it has answered, its session
+// suspended, so a conversation that does go on (one whose client offers no
+// tools) resumes it rather than being told it all; at most oneOffMost such
+// suspensions are kept, the oldest let go first.
+const oneOffMost = 16
+
+// isOneOff says t is a one-off ask.
+func isOneOff(t Turn) bool {
+	return !hasHistory(t) && len(agentTools(t.Req.Tools)) == 0 && webSearchTool(t.Req.Tools) == ""
+}
+
+// shelveOneOff ends r, a one-off ask's run that has answered, suspending
+// it; false when it isn't one, or can't be suspended (it is kept idle).
+func (r *run) shelveOneOff() bool {
+	r.b.mu.Lock()
+	r.mu.Lock()
+	if !r.oneOff || r.state == stDead {
+		r.mu.Unlock()
+		r.b.mu.Unlock()
+		return false
+	}
+	r.oneOff = false
+	r.state = stIdle
+	s := r.suspensionLocked()
+	if s == nil {
+		r.mu.Unlock()
+		r.b.mu.Unlock()
+		return false
+	}
+	s.oneOff = true
+	r.state = stDead
+	r.stopTimer()
+	r.b.recordStopLocked(r.session, "one-off ask answered")
+	r.mu.Unlock()
+	r.b.mu.Unlock()
+	r.b.addSuspended(s)
+	r.proc.Kill()
+	return true
 }
 
 // idleOut ends a run kept idle too long, suspending it.
@@ -90,13 +164,36 @@ func (b *Bridge) addSuspended(s *suspended) {
 	if s == nil || sessionFile(s.projects, s.sid) == "" {
 		return
 	}
+	if s.branch {
+		s.drop() // a copy for one run, which never took it
+		return
+	}
 	var drop []*suspended
 	b.mu.Lock()
 	if old := b.suspended[s.sid]; old != nil && old.timer != nil {
 		old.timer.Stop()
 	}
 	b.suspended[s.sid] = s
-	s.timer = time.AfterFunc(b.opt.SuspendKeep, func() { b.expire(s) })
+	// for what is left of SuspendKeep: one taken up from the last start
+	// (persist.go) was suspended a while ago
+	s.timer = time.AfterFunc(max(b.opt.SuspendKeep-time.Since(s.at), time.Second), func() { b.expire(s) })
+	for oneOffs := 0; ; oneOffs = 0 {
+		var oldest *suspended
+		for _, o := range b.suspended {
+			if o.oneOff {
+				oneOffs++
+				if oldest == nil || o.at.Before(oldest.at) {
+					oldest = o
+				}
+			}
+		}
+		if oneOffs <= oneOffMost {
+			break
+		}
+		oldest.timer.Stop()
+		delete(b.suspended, oldest.sid)
+		drop = append(drop, oldest)
+	}
 	for len(b.suspended) > maxSuspended {
 		var oldest *suspended
 		for _, o := range b.suspended {
@@ -110,7 +207,7 @@ func (b *Bridge) addSuspended(s *suspended) {
 	}
 	b.mu.Unlock()
 	for _, o := range drop {
-		dropSessionFiles(o.projects, o.sid)
+		o.drop()
 	}
 	b.opt.Log.Debug("claude bridge: run suspended; its conversation resumes in its session", "account", accountName(s.dir))
 }
@@ -123,13 +220,14 @@ func (b *Bridge) expire(s *suspended) {
 	}
 	b.mu.Unlock()
 	if mine {
-		dropSessionFiles(s.projects, s.sid)
+		s.drop()
 	}
 }
 
 // takeSuspended takes the suspension t's conversation goes on in, as
-// findIdle takes a live run; said is the conversation's last reply.
-func (b *Bridge) takeSuspended(t Turn, said string) *suspended {
+// findIdle takes a live run; said is the conversation's last reply. Its
+// effort is any: the session is resumed at the turn's.
+func (b *Bridge) takeSuspended(t Turn, said string, print bool) *suspended {
 	if said == "" {
 		return nil
 	}
@@ -137,8 +235,8 @@ func (b *Bridge) takeSuspended(t Turn, said string) *suspended {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for sid, s := range b.suspended {
-		if s.dir == t.ConfigDir && s.model == t.runModel() && s.effort == t.effort() && s.fast == t.Fast && s.sysHash == sys &&
-			s.toolsHash == tools && s.web == web && s.reply == said {
+		if s.dir == t.ConfigDir && s.model == t.runModel() && s.thinkOff == t.thinkOff() && s.fast == t.Fast && s.sysHash == sys &&
+			s.toolsHash == tools && s.web == web && s.reply == said && s.print == print {
 			delete(b.suspended, sid)
 			s.timer.Stop()
 			return s
@@ -155,7 +253,7 @@ func (b *Bridge) dropSuspended() {
 	b.mu.Unlock()
 	for _, s := range all {
 		s.timer.Stop()
-		dropSessionFiles(s.projects, s.sid)
+		s.drop()
 	}
 }
 

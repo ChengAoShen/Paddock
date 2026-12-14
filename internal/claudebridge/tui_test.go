@@ -55,7 +55,7 @@ func onlyRun(t *testing.T, b *Bridge) *run {
 func TestInteractiveRunIsTheTUI(t *testing.T) {
 	needTUI(t)
 	b := newFakeMode(t, 2, "") // the default
-	req := translate.MsgRequest{Model: "m", System: translate.SystemPrompt{{Type: "text", Text: "be brief"}},
+	req := translate.MsgRequest{Model: "m", Tools: []translate.Tool{echoTool}, System: translate.SystemPrompt{{Type: "text", Text: "be brief"}},
 		Messages: []translate.Message{{Role: "user", Content: text("/not a command\nsecond line")}}}
 	var mu sync.Mutex
 	var limits []Limit
