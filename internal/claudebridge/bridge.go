@@ -239,6 +239,11 @@ func (t Turn) runModel() string {
 	return t.Model
 }
 
+// thinkOff says the turn turned thinking off (--thinking disabled), as
+// Claude Code's auto mode classifier and small asks do: a run at Claude
+// Code's own default would think first (magpie's ThinkOff).
+func (t Turn) thinkOff() bool { return t.Req.Thinking != nil && t.Req.Thinking.Type == "disabled" }
+
 // effort is the --effort a turn runs at.
 func (t Turn) effort() string {
 	if t.Effort != "" {
@@ -544,7 +549,7 @@ func (b *Bridge) findIdle(t Turn) (*run, []translate.Message) {
 	defer b.mu.Unlock()
 	for r := range b.runs {
 		r.mu.Lock()
-		ok := r.state == stIdle && r.dir == t.ConfigDir && r.model == t.runModel() && r.takesEffort(t.effort()) && r.fast == t.Fast && r.sysHash == sys &&
+		ok := r.state == stIdle && r.dir == t.ConfigDir && r.model == t.runModel() && r.takesEffort(t.effort()) && r.thinkOff == t.thinkOff() && r.fast == t.Fast && r.sysHash == sys &&
 			r.toolsHash == tools && r.web == webSearchTool(t.Req.Tools) && said != "" && r.reply == said && !(r.tui && img)
 		if ok {
 			r.state = stBusy

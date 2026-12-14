@@ -41,6 +41,7 @@ type suspended struct {
 	dir           string
 	model, effort string
 	fast          bool
+	thinkOff      bool
 	sysHash       string
 	toolsHash     string
 	web           string
@@ -88,7 +89,7 @@ func (r *run) suspensionLocked() *suspended {
 		return nil
 	}
 	keep()
-	return &suspended{sid: sid, projects: projects, dir: r.dir, model: r.model, effort: r.effort, fast: r.fast,
+	return &suspended{sid: sid, projects: projects, dir: r.dir, model: r.model, effort: r.effort, fast: r.fast, thinkOff: r.thinkOff,
 		sysHash: r.sysHash, toolsHash: r.toolsHash, web: r.web, reply: r.reply, at: time.Now(), print: !r.tui}
 }
 
@@ -171,7 +172,7 @@ func (b *Bridge) takeSuspended(t Turn, said string, print bool) *suspended {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for sid, s := range b.suspended {
-		if s.dir == t.ConfigDir && s.model == t.runModel() && s.fast == t.Fast && s.sysHash == sys &&
+		if s.dir == t.ConfigDir && s.model == t.runModel() && s.thinkOff == t.thinkOff() && s.fast == t.Fast && s.sysHash == sys &&
 			s.toolsHash == tools && s.web == web && s.reply == said && s.print == print {
 			delete(b.suspended, sid)
 			s.timer.Stop()

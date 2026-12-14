@@ -55,7 +55,7 @@ func (r *run) endedLocked() *suspended {
 	for id := range r.lastIDs {
 		ids[id] = true
 	}
-	return &suspended{sid: sid, projects: projects, dir: r.dir, model: r.model, effort: r.effort, fast: r.fast,
+	return &suspended{sid: sid, projects: projects, dir: r.dir, model: r.model, effort: r.effort, fast: r.fast, thinkOff: r.thinkOff,
 		sysHash: r.sysHash, toolsHash: r.toolsHash, web: r.web, at: time.Now(), ids: ids, hist: r.hist, print: !r.tui}
 }
 
@@ -192,7 +192,7 @@ func (b *Bridge) findEnded(t Turn) (*suspended, []translate.Message) {
 	b.mu.Lock()
 	var found *suspended
 	for _, s := range b.ended {
-		ok := s.dir == t.ConfigDir && s.model == t.runModel() && s.fast == t.Fast && s.sysHash == sys && s.toolsHash == tools &&
+		ok := s.dir == t.ConfigDir && s.model == t.runModel() && s.thinkOff == t.thinkOff() && s.fast == t.Fast && s.sysHash == sys && s.toolsHash == tools &&
 			s.web == web && s.hist == hist && s.print == print
 		for _, id := range results {
 			ok = ok && s.ids[id]

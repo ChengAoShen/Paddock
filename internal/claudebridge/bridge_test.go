@@ -525,3 +525,30 @@ func TestEffortChangeKeepsTheRun(t *testing.T) {
 		}
 	})
 }
+
+// A turn that turns thinking off runs with --thinking disabled (magpie's
+// ThinkOff), and goes on only in a run that has it off too.
+func TestThinkingOff(t *testing.T) {
+	forModes(t, func(t *testing.T, mode string) {
+		b := newFakeMode(t, 4, mode)
+		off := &translate.Thinking{Type: "disabled"}
+		req := translate.MsgRequest{Model: "m", Thinking: off, Messages: []translate.Message{{Role: "user", Content: text("hi")}}}
+		body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+		if !strings.Contains(body, "thinking=disabled") {
+			t.Fatalf("thinking wasn't turned off: %s", body)
+		}
+		req.Messages = append(req.Messages, translate.Message{Role: "assistant", Content: text(replyOf(body))},
+			translate.Message{Role: "user", Content: text("again")})
+		body = readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+		if !strings.Contains(body, "turn=2") || !strings.Contains(body, "thinking=disabled") {
+			t.Fatalf("the next turn with thinking off didn't go on in its run: %s", body)
+		}
+		req.Thinking = nil
+		req.Messages = append(req.Messages, translate.Message{Role: "assistant", Content: text(replyOf(body))},
+			translate.Message{Role: "user", Content: text("thinking on")})
+		body = readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+		if !strings.Contains(body, "turn=1") || strings.Contains(body, "thinking=disabled") {
+			t.Fatalf("a turn with thinking on went on in a run with it off: %s", body)
+		}
+	})
+}

@@ -223,13 +223,15 @@ func guardEffort() string {
 // (with [1m] for the 1M variant), effort and fast mode; the effort as the
 // run was told since.
 func flagsOf(args []string) string {
-	model, effort, fast := "", "", false
+	model, effort, fast, think := "", "", false, ""
 	for i := 0; i < len(args)-1; i++ {
 		switch args[i] {
 		case "--model":
 			model = args[i+1]
 		case "--effort":
 			effort = args[i+1]
+		case "--thinking":
+			think = " thinking=" + args[i+1]
 		case "--settings":
 			var s map[string]any
 			_ = json.Unmarshal([]byte(args[i+1]), &s)
@@ -240,7 +242,7 @@ func flagsOf(args []string) string {
 		effort = *effortNow
 	}
 	cwd, _ := os.Getwd()
-	return fmt.Sprintf("model=%s effort=%s fast=%v bash=%v cwd=%s scratch=%v", model, effort, fast, BuiltinOn(args, "Bash"), cwd, scratchNote(args))
+	return fmt.Sprintf("model=%s effort=%s fast=%v bash=%v cwd=%s scratch=%v%s", model, effort, fast, BuiltinOn(args, "Bash"), cwd, scratchNote(args), think)
 }
 
 // scratchNote says whether the run's instructions say its folder isn't the

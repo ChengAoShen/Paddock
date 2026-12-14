@@ -65,6 +65,7 @@ type run struct {
 	model     string // as run: with [1m] for the 1M variant
 	effort    string // as the run was told last (effort.go)
 	ownEffort string // as it started: its --effort
+	thinkOff  bool   // --thinking disabled
 	fast      bool
 	sysHash   string
 	toolsHash string
