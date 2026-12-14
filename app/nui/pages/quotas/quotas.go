@@ -422,13 +422,17 @@ func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLo
 	card.Children(func() {
 		kit.Row(c).Gap(10).Children(func() {
 			kit.Avatar(c, a.Icon, a.Provider, 30)
-			ui.Column(c).MinWidth(0).Grow(1).Shrink(1).LineHeight(1.25).Children(func() {
+			// The plan's chip goes on the source's line: beside the name it
+			// left four cards in a row "Cla…" and "O…".
+			ui.Column(c).MinWidth(0).Grow(1).Shrink(1).Gap(2).LineHeight(1.25).Children(func() {
 				ui.Text(c, title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Tooltip(strings.TrimSpace(title + "  " + a.Mask))
-				ui.Text(c, quotaview.Source(p.Workspace(), a)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+				kit.Row(c).Gap(6).Children(func() {
+					ui.Text(c, quotaview.Source(p.Workspace(), a)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(1).MinWidth(0)
+					if a.Plan != "" {
+						kit.Chip(c, a.Plan).Shrink(0)
+					}
+				})
 			})
-			if a.Plan != "" {
-				kit.Chip(c, a.Plan)
-			}
 			pill, ps := cardState(a)
 			kit.Pill(c, pill, ps)
 		})

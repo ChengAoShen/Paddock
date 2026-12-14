@@ -145,11 +145,23 @@ func (m onMachine) dev() string {
 	return m.cur.ID
 }
 
+// actionsW is the width of a row's buttons at their most: Update, Set up
+// and Defaults (wider in English than in Chinese).
+func actionsW() float32 {
+	if nui.Lang() == "zh" {
+		return 190
+	}
+	return 230
+}
+
 func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr client.Program, narrow bool, m onMachine) {
 	k := nui.Tok(c)
 	d := w.Defaults[pr.ID]
 	full := can(w, "full")
-	tracks := []ui.Track{ui.Fixed(20), ui.Fixed(200), ui.Fixed(180), ui.Fr(1).Min(0), ui.FitContent(), ui.FitContent()}
+	// Each row is a grid of its own: the actions keep one width in every
+	// row (Update, Set up, Defaults), so the Quota pool chips and the
+	// buttons stand in one column whether a row has Update or not.
+	tracks := []ui.Track{ui.Fixed(20), ui.Fixed(200), ui.Fixed(180), ui.Fr(1).Min(0), ui.FitContent(), ui.Fixed(actionsW())}
 	if narrow {
 		tracks = []ui.Track{ui.Fixed(20), ui.Fr(1).Min(0), ui.FitContent(), ui.FitContent()}
 	}
@@ -236,7 +248,7 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 			}
 		})
 		// The actions.
-		ui.Row(c).Gap(4).Justify(ui.End).Children(func() {
+		ui.Row(c).Gap(4).Justify(ui.End).MinWidth(0).Children(func() {
 			// A newer version than this machine has, and an installer.
 			update := pr.Installed && pr.Latest != "" && pr.Version != "" && pr.Latest != pr.Version && pr.Install != ""
 			if (!pr.Installed || update) && pr.Install != "" {

@@ -92,7 +92,7 @@ func TestHubHasAll(t *testing.T) {
 }
 
 // Less than full: the flow, the groups and the log work; what
-// changes anything is hidden, the failover is text; one line says why.
+// changes anything is hidden; one line says why.
 func TestJoinedApprove(t *testing.T) {
 	src := &joined{Mock: client.NewMock(false), perm: "approve"}
 	tt := routingApp(t, src)
@@ -105,9 +105,9 @@ func TestJoinedApprove(t *testing.T) {
 		}
 	}
 	absent(t, tt, append(hidden, "Import routing…", "Export routing…", "Undo import")...)
-	if !tt.HasText("On") {
-		t.Error("the failover setting is not shown")
-	}
+	// The page has no failover switch now (each group says when to move
+	// on, in its drawer); the old check for "On" only matched "One name…"
+	// of the head's line. Whatever is clicked here changes nothing.
 	_ = tt.Click("Off")
 	tt.Frame()
 	if len(src.set) != 0 {

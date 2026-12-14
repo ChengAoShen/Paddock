@@ -7,6 +7,11 @@ func init() {
 		"Teammate":        "队友",
 		"Background task": "后台任务",
 		"Paddock":         "Paddock",
+		// What the programs name their options (Codex, Claude Code), shown
+		// in the composer's ⋯.
+		"Collaboration mode":               "协作模式",
+		"1.5x speed, increased usage":      "1.5 倍速度，用量更多",
+		"Faster output, at a higher price": "输出更快，价格更高",
 		// The conversation's header and ⋯ (docs/archive/PLAN-整修.md 3.1, 3.2, 3.3).
 		"Its task":                  "它的任务",
 		"Ended sub-agents":          "已结束的子 Agent",

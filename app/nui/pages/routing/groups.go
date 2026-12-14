@@ -163,13 +163,13 @@ func groupsSection(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, e
 	}
 	kit.Card(c).Gap(2).Children(func() {
 		kit.Row(c).Children(func() {
-			ui.Text(c, nui.T("Groups")).FontWeight(600).TextColor(k.Text).Grow(1).MinWidth(0)
+			// What a group is: the title's hover tip (SPEC §11.3).
+			ui.Text(c, nui.T("Groups")).FontWeight(600).TextColor(k.Text).Grow(1).MinWidth(0).
+				Tooltip(nui.T("One name for several models. Open one to set its candidates, how to pick and when to move on"))
 			if edit && nui.Btn(c, nui.T("New group"), "plus", nui.BtnDefault, nui.BtnSm).Clicked() {
 				st.ed = newEditor()
 			}
 		})
-		ui.Text(c, nui.T("One name for several models. Open one to set its candidates, how to pick and when to move on")).
-			FontSize(nui.FSXs).TextColor(k.Text3).Margin(0, 0, 8, 0)
 		if len(w.Groups) == 0 {
 			nui.Faint(c, nui.T("No groups"))
 			st.flow.group = ""

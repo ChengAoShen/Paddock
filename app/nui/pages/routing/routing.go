@@ -62,7 +62,7 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 		}
 		if !p.Phone {
-			head := nui.PageHead(c, nui.T("Routing"), nui.T("One name for several models; the right one is picked for you"), more)
+			head := nui.PageHeadTip(c, nui.T("Routing"), nui.T("One name for several models; the right one is picked for you"), more)
 			if w != nil && canEdit(w) {
 				if fill := portMenu(c, p, &st.im); fill != nil {
 					head.PopoverMenu(fill, nui.ContextLook(c)) // right-click: the ⋯ menu
