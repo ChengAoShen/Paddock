@@ -42,7 +42,7 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 		hub.System = hub.System.WithoutBillingLine()
 		return json.Marshal(translate.MessagesToGemini(hub))
 	}
-	if f == in.format {
+	if asSent(in, t, f) {
 		var m map[string]any
 		if err := json.Unmarshal(in.raw, &m); err != nil {
 			return nil, err
@@ -98,6 +98,19 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 		}
 		return json.Marshal(rr)
 	}
+}
+
+// asSent says the agent's own body goes upstream (the model swapped), not
+// a translation of the hub: the formats match, and it is no Codex request
+// with a tool search for another Responses API than the ChatGPT backend's.
+// Few others know a tool_search tool or its items; translated, the search
+// goes as a function and its calls come back to Codex as it runs them
+// (translate/toolsearch.go, magpie's searchAsFunction).
+func asSent(in *inbound, t Target, f providers.Format) bool {
+	if f != in.format {
+		return false
+	}
+	return f != providers.Responses || t.Provider.Kind() == "codex" || !bytes.Contains(in.raw, []byte(`"tool_search`))
 }
 
 // attempt sends one request to one account. done means a response reached
@@ -218,7 +231,7 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 	var usage translate.Usage
 	var err error
 	committed := false
-	if in.stream && !in.compact && f == in.format && in.masker == nil && f != providers.Gemini {
+	if in.stream && !in.compact && asSent(in, t, f) && in.masker == nil && f != providers.Gemini {
 		committed, usage, err = relay(w, resp.Body, string(f))
 	} else {
 		committed, usage, err = g.translateStream(w, resp.Body, in, t, f)

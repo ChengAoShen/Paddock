@@ -44,6 +44,8 @@ type RespTool struct {
 	Parameters  json.RawMessage `json:"parameters,omitempty"`
 	Strict      *bool           `json:"strict,omitempty"`
 	Tools       []RespTool      `json:"tools,omitempty"` // a namespace's
+	// "client" on Codex's tool_search (toolsearch.go)
+	Execution string `json:"execution,omitempty"`
 }
 
 // RespItem is one input or output item.
@@ -56,10 +58,15 @@ type RespItem struct {
 	CallID  string `json:"call_id,omitempty"`
 	Name    string `json:"name,omitempty"`
 	// a namespaced function's namespace (namespace.go)
-	Namespace string     `json:"namespace,omitempty"`
-	Args      string     `json:"arguments,omitempty"`
-	Output    any        `json:"output,omitempty"`
-	Summary   []RespPart `json:"summary,omitempty"`
+	Namespace string `json:"namespace,omitempty"`
+	// a JSON string on a function_call, an object on Codex's
+	// tool_search_call (RespArgs)
+	Args      RespArgs `json:"arguments,omitempty"`
+	Execution string   `json:"execution,omitempty"`
+	// a tool_search_output's: the tools Codex's search found
+	Tools   []RespTool `json:"tools,omitempty"`
+	Output  any        `json:"output,omitempty"`
+	Summary []RespPart `json:"summary,omitempty"`
 	// Encrypted reasoning, round-tripped as an Anthropic thinking signature.
 	EncryptedContent string `json:"encrypted_content,omitempty"`
 	// the arguments of a namespaced call that are sealed: none, [], on a
@@ -118,18 +125,7 @@ func ResponsesToMessages(r RespRequest) (MsgRequest, error) {
 		m.System = append(m.System, Block{Type: "text", Text: r.Instructions})
 	}
 	for _, t := range r.Tools {
-		switch t.Type {
-		case "function":
-			m.Tools = append(m.Tools, Tool{Name: t.Name, Description: t.Description, InputSchema: schemaOrEmpty(t.Parameters)})
-		case "namespace":
-			// offered flat; the model's call is named back (namespace.go)
-			for _, nt := range t.Tools {
-				if nt.Type != "function" || nt.Name == "" || t.Name == "" {
-					continue
-				}
-				m.Tools = append(m.Tools, Tool{Name: m.nameFlat(t.Name, nt.Name), Description: nt.Description, InputSchema: schemaOrEmpty(nt.Parameters)})
-			}
-		}
+		m.offerResp(t)
 	}
 	m.ToolChoice = respToolChoice(r.ToolChoice)
 	if r.Reasoning != nil && r.Reasoning.Effort != "" && r.Reasoning.Effort != "none" {
@@ -147,12 +143,19 @@ func ResponsesToMessages(r RespRequest) (MsgRequest, error) {
 		return m, fmt.Errorf("input: %w", err)
 	}
 
+	var found []RespTool // what Codex's tool searches found (toolsearch.go)
 	for _, it := range items {
 		typ := it.Type
 		if typ == "" && it.Role != "" {
 			typ = "message"
 		}
 		switch typ {
+		case "tool_search_call":
+			appendMsg(&m.Messages, "assistant", Block{Type: "tool_use", ID: it.CallID, Name: toolSearch, Input: argsOrEmpty(string(it.Args))})
+		case "tool_search_output":
+			found = append(found, it.Tools...)
+			result := Content{{Type: "text", Text: searchFound(it.Tools)}}
+			appendMsg(&m.Messages, "user", Block{Type: "tool_result", ToolUseID: it.CallID, Content: &result})
 		case "message":
 			switch it.Role {
 			case "system", "developer":
@@ -183,7 +186,7 @@ func ResponsesToMessages(r RespRequest) (MsgRequest, error) {
 			if it.Namespace != "" {
 				name = m.nameFlat(it.Namespace, it.Name)
 			}
-			appendMsg(&m.Messages, "assistant", Block{Type: "tool_use", ID: it.CallID, Name: name, Input: argsOrEmpty(it.Args)})
+			appendMsg(&m.Messages, "assistant", Block{Type: "tool_use", ID: it.CallID, Name: name, Input: argsOrEmpty(string(it.Args))})
 		case "function_call_output":
 			var inner Content
 			switch o := it.Output.(type) {
@@ -195,7 +198,46 @@ func ResponsesToMessages(r RespRequest) (MsgRequest, error) {
 			appendMsg(&m.Messages, "user", Block{Type: "tool_result", ToolUseID: it.CallID, Content: &inner})
 		}
 	}
+	// the tools found are offered after those sent, as Codex does not
+	// send them again; one sent as well, or found twice, is offered once
+	for _, t := range found {
+		m.offerResp(t)
+	}
 	return m, nil
+}
+
+// offerResp offers a Responses tool to the hub: a function as it is, a
+// namespace's functions flat, Codex's tool search as a function; a tool of
+// a name already offered is not offered again.
+func (m *MsgRequest) offerResp(t RespTool) {
+	add := func(tool Tool) {
+		for _, o := range m.Tools {
+			if o.Name == tool.Name {
+				return
+			}
+		}
+		m.Tools = append(m.Tools, tool)
+	}
+	switch t.Type {
+	case "function":
+		add(Tool{Name: t.Name, Description: t.Description, InputSchema: schemaOrEmpty(t.Parameters)})
+	case "namespace":
+		// offered flat; the model's call is named back (namespace.go)
+		for _, nt := range t.Tools {
+			if nt.Type != "function" || nt.Name == "" || t.Name == "" {
+				continue
+			}
+			add(Tool{Name: m.nameFlat(t.Name, nt.Name), Description: nt.Description, InputSchema: schemaOrEmpty(nt.Parameters)})
+		}
+	case toolSearch:
+		if t.Execution == "client" {
+			if m.Namespaced == nil {
+				m.Namespaced = map[string]NSName{}
+			}
+			m.Namespaced[toolSearch] = NSName{Name: toolSearch, Search: true}
+			add(Tool{Name: toolSearch, Description: t.Description, InputSchema: schemaOrEmpty(t.Parameters)})
+		}
+	}
 }
 
 // nameFlat is a namespaced function's flat name, remembered so the model's
@@ -314,7 +356,7 @@ func MessagesToResponses(m MsgRequest) RespRequest {
 						items = append(items, it)
 					}
 				case "tool_use":
-					items = append(items, RespItem{Type: "function_call", CallID: b.ID, Name: b.Name, Args: string(argsOrEmpty(string(b.Input)))})
+					items = append(items, RespItem{Type: "function_call", CallID: b.ID, Name: b.Name, Args: RespArgs(argsOrEmpty(string(b.Input)))})
 				}
 			}
 			continue
@@ -563,6 +605,7 @@ type respBlock struct {
 	callID string
 	name   string
 	ns     string
+	search bool // a call to Codex's tool search
 }
 
 func (s *ResponsesSink) send(typ string, fields map[string]any) error {
@@ -628,7 +671,12 @@ func (s *ResponsesSink) Event(e StreamEvent) error {
 		case "tool_use":
 			rb.kind, rb.itemID, rb.callID, rb.name = "tool", fmt.Sprintf("fc_%s_%d", s.id, e.Index), b.ID, b.Name
 			item := map[string]any{"type": "function_call", "id": rb.itemID, "call_id": b.ID, "name": b.Name, "arguments": "", "status": "in_progress"}
-			if q, ok := named(s.Names, b.Name); ok {
+			if s.Names[b.Name].Search {
+				// Codex runs its search from the item it knows it by;
+				// its arguments go whole when the call is done
+				rb.search, rb.itemID = true, fmt.Sprintf("tsc_%s_%d", s.id, e.Index)
+				item = map[string]any{"type": "tool_search_call", "id": rb.itemID, "call_id": b.ID, "execution": "client", "arguments": map[string]any{}, "status": "in_progress"}
+			} else if q, ok := named(s.Names, b.Name); ok {
 				rb.name, rb.ns = q.Name, q.Namespace
 				item["name"], item["namespace"], item["encrypted_function_args"] = q.Name, q.Namespace, noneSealed
 			}
@@ -651,6 +699,9 @@ func (s *ResponsesSink) Event(e StreamEvent) error {
 			rb.sig += d.Signature
 		case "input_json_delta":
 			rb.text.WriteString(d.PartialJSON)
+			if rb.search {
+				return nil
+			}
 			return s.send("response.function_call_arguments.delta", map[string]any{"item_id": rb.itemID, "output_index": rb.outIdx, "delta": d.PartialJSON})
 		}
 	case "content_block_stop":
@@ -684,10 +735,14 @@ func (s *ResponsesSink) Event(e StreamEvent) error {
 			if args == "" {
 				args = "{}"
 			}
+			if rb.search {
+				item = searchCall(rb.itemID, rb.callID, args)
+				break
+			}
 			if err := s.send("response.function_call_arguments.done", map[string]any{"item_id": rb.itemID, "output_index": rb.outIdx, "arguments": args}); err != nil {
 				return err
 			}
-			item = RespItem{Type: "function_call", ID: rb.itemID, CallID: rb.callID, Name: rb.name, Namespace: rb.ns, Args: args, Status: "completed"}
+			item = RespItem{Type: "function_call", ID: rb.itemID, CallID: rb.callID, Name: rb.name, Namespace: rb.ns, Args: RespArgs(args), Status: "completed"}
 			if rb.ns != "" {
 				item.SealedArgs = noneSealed
 			}
@@ -754,8 +809,10 @@ func MessagesRespToResponses(r MsgResponse, names map[string]NSName) RespObject 
 			}
 			s.output = append(s.output, it)
 		case "tool_use":
-			it := RespItem{Type: "function_call", ID: "fc_" + id, CallID: b.ID, Name: b.Name, Args: string(argsOrEmpty(string(b.Input))), Status: "completed"}
-			if q, ok := named(names, b.Name); ok {
+			it := RespItem{Type: "function_call", ID: "fc_" + id, CallID: b.ID, Name: b.Name, Args: RespArgs(argsOrEmpty(string(b.Input))), Status: "completed"}
+			if names[b.Name].Search {
+				it = searchCall("tsc_"+id, b.ID, string(it.Args))
+			} else if q, ok := named(names, b.Name); ok {
 				it.Name, it.Namespace, it.SealedArgs = q.Name, q.Namespace, noneSealed
 			}
 			s.output = append(s.output, it)
