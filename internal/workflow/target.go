@@ -106,6 +106,67 @@ func (e *Engine) DispatchEvent(ctx context.Context, ev store.Event) (planner.Dis
 	return planner.Dispatched{RunID: run.ID, TeamID: run.Team}, nil
 }
 
+// UnmarshalJSON reads a WHERE; session_id is another name for place (the
+// agent that is there a plan goes to).
+func (w *Where) UnmarshalJSON(b []byte) error {
+	type plain Where
+	var x struct {
+		plain
+		SessionID string `json:"session_id"`
+	}
+	if err := json.Unmarshal(b, &x); err != nil {
+		return err
+	}
+	*w = Where(x.plain)
+	if w.Place == "" {
+		w.Place = x.SessionID
+	}
+	return nil
+}
+
+// planRules are the engine's rules for the Secretary (team.PlanRules).
+type planRules struct{ e *Engine }
+
+func (p planRules) Rules() ([]json.RawMessage, error) {
+	list, err := p.e.Rules()
+	out := make([]json.RawMessage, 0, len(list))
+	for _, r := range list {
+		b, _ := json.Marshal(r)
+		out = append(out, b)
+	}
+	return out, err
+}
+
+func (p planRules) Rule(id string) (json.RawMessage, error) {
+	r, err := p.e.RuleByID(id)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(r)
+}
+
+func (p planRules) CheckRule(raw json.RawMessage) error {
+	var r Rule
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return err
+	}
+	return r.validate()
+}
+
+func (p planRules) SaveRule(raw json.RawMessage) (json.RawMessage, error) {
+	var r Rule
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return nil, err
+	}
+	r, err := p.e.SaveRule(r)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(r)
+}
+
+func (p planRules) DeleteRule(id string) error { return p.e.DeleteRule(id) }
+
 // EventRunState is planner.RunState on this engine's runs.
 func (e *Engine) EventRunState(id string) (string, string) {
 	r, err := e.Run(id)

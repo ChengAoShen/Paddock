@@ -14,7 +14,7 @@ type Tool struct {
 const Instructions = `This is Paddock's team bus. You may be one of several AI coding agents (possibly from different vendors) working on the same task, each in its own git worktree. Use list_teammates to see the team, send_message / read_inbox / wait_for_message to talk (the person supervising is "you"), delegate to hand a sub-task to a teammate or a new agent, report to update your status on the board (always report "done" with a summary when you finish a task you were given), present to show finished results meant for the person (reports, pages, screenshots, documents; never plans, briefs, notes, memory or scratch files), request_mode to ask for a different permission mode (e.g. bypass for a while).`
 
 // SecretaryInstructions is what the server tells the Hub's secretary.
-const SecretaryInstructions = `This is Paddock's secretary bus: you oversee every team and agent on this Hub for the person. overview shows what is going on; list_approvals what waits for the person; read_messages what agents wrote to them; session_summary one conversation's recent turns. send_message writes to an agent (it sees the message as from the secretary). suggest records your advice on an approval, shown to the person beside it. answer_approval, stop_session and resume_session work only when the person allowed them in Settings; propose_rule shows a standing rule for the person to confirm.`
+const SecretaryInstructions = `This is Paddock's secretary bus: you oversee every team and agent on this Hub for the person. overview shows what is going on; list_approvals what waits for the person; read_messages what agents wrote to them; session_summary one conversation's recent turns. send_message writes to an agent (it sees the message as from the secretary). suggest records your advice on an approval, shown to the person beside it. answer_approval, stop_session and resume_session work only when the person allowed them in Settings; propose_rule shows a standing rule for the person to confirm. list_plans shows the plans (events and repeating rules); propose_plan* and propose_plan_rule* show a create, change or delete of one as a card the person confirms: nothing changes until they do.`
 
 // instructionsFor is the instructions that go with a tool set.
 func instructionsFor(tools []Tool) string {
@@ -57,8 +57,29 @@ func SecretaryTools() []Tool {
 			InputSchema: schema(`"session":{"type":"string"},"reason":{"type":"string"}`, "session", "reason")},
 		{Name: "propose_rule", Description: "Propose a standing approval rule (e.g. allow `go test *` in a project). It shows as a card the person confirms; you cannot add rules yourself.",
 			InputSchema: schema(`"decision":{"type":"string","enum":["allow","reject"]},"tool":{"type":"string"},"pattern":{"type":"string","description":"command glob, e.g. \"go test *\""},"project":{"type":"string","description":"repository path; omit for every project"},"agent":{"type":"string"},"reason":{"type":"string"}`, "decision", "reason")},
+		{Name: "list_plans", Description: "The plans on the Plan page: one-deadline events and repeating rules, with id, title, time, time zone, next run, project, the agent each goes to, status and last error; and the person's time zone (my_time_zone).",
+			InputSchema: schema(``)},
+		{Name: "propose_plan", Description: "Propose a new one-deadline plan (an event). It shows as a card the person confirms; nothing is created until they press 确认.",
+			InputSchema: schema(planEventProps, "title", "deadline", "reason")},
+		{Name: "propose_plan_change", Description: "Propose a change to an event from list_plans (only the fields given change). The person confirms it; a plan changed after you proposed is not overwritten.",
+			InputSchema: schema(`"id":{"type":"string"},`+planEventProps, "id", "reason")},
+		{Name: "propose_plan_delete", Description: "Propose deleting an event from list_plans. The person confirms it.",
+			InputSchema: schema(`"id":{"type":"string"},"reason":{"type":"string"}`, "id", "reason")},
+		{Name: "propose_plan_rule", Description: "Propose a new repeating plan (a schedule rule: a cron in a time zone). It shows as a card the person confirms; nothing is created until they press 确认.",
+			InputSchema: schema(planRuleProps, "text", "cron", "reason")},
+		{Name: "propose_plan_rule_change", Description: "Propose a change to a rule from list_plans (only the fields given change). The person confirms it.",
+			InputSchema: schema(`"id":{"type":"string"},`+planRuleProps, "id", "reason")},
+		{Name: "propose_plan_rule_delete", Description: "Propose deleting a rule from list_plans. The person confirms it.",
+			InputSchema: schema(`"id":{"type":"string"},"reason":{"type":"string"}`, "id", "reason")},
 	}
 }
+
+// The plan tools' fields.
+const (
+	planTarget     = `"agent":{"type":"string","description":"the agent that is there it goes to (a name or session id from overview; its conversation gets the work), or \"new\" for a new agent"},"project":{"type":"string","description":"project id or name a new agent works in"},"tz":{"type":"string","description":"IANA time zone, e.g. Asia/Shanghai; default the person's (list_plans' my_time_zone)"},"reason":{"type":"string"}`
+	planEventProps = `"title":{"type":"string"},"description":{"type":"string","description":"what the agent should do and deliver"},"deadline":{"type":"string","description":"YYYY-MM-DD HH:MM in tz"},"start_policy":{"type":"string","enum":["now","when_quota","before_deadline"]},` + planTarget
+	planRuleProps  = `"title":{"type":"string","description":"a short name"},"text":{"type":"string","description":"what the agent does each time"},"do":{"type":"string","enum":["task","goal"]},"cron":{"type":"string","description":"five-field cron, e.g. \"0 9 * * 1-5\" (weekdays 9:00 in tz)"},"enabled":{"type":"boolean"},` + planTarget
+)
 
 func schema(props string, required ...string) json.RawMessage {
 	req, _ := json.Marshal(required)

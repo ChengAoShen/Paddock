@@ -49,6 +49,7 @@ func Install(m *agentd.Manager, h *team.Hub, opts Options) (*Engine, error) {
 	}
 	m.AddRoutes(e.Routes)
 	h.SetProgress(e.Progress) // the snapshot's Task.Step/Of
+	h.SetPlans(planRules{e})  // the Secretary's plan tools
 	return e, nil
 }
 

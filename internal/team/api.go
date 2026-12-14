@@ -65,6 +65,7 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 	h.attentionRoutes(mux) // attention.go: unified "Needs You" triage queue
 	h.memoryRoutes(mux)    // memory.go: project .paddock/MEMORY.md
 	h.eventRoutes(mux)     // memory.go: scheduled /v1/events CRUD
+	h.timezoneRoutes(mux)  // timezone.go: 我的时区
 	mux.HandleFunc("GET /v1/snapshot", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, h.Snapshot(), nil)
 	})

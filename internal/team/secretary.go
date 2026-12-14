@@ -139,6 +139,10 @@ type SecretaryState struct {
 	Actions     []SecretaryAction     `json:"actions,omitempty"`
 	Suggestions []SecretarySuggestion `json:"suggestions"`
 	Proposals   []RuleProposal        `json:"proposals"`
+	// PlanProposals are the plan changes it proposed, shown as cards in
+	// its chat (secretary_plan_tools.go); TimeZone is 我的时区.
+	PlanProposals []PlanProposal `json:"plan_proposals"`
+	TimeZone      string         `json:"time_zone,omitempty"`
 }
 
 // secretarySvc manages the secretary session, settings and briefings.
@@ -212,7 +216,8 @@ func (svc *secretarySvc) Secretary() SecretaryState {
 	r := svc.secRecord()
 	st := SecretaryState{SecretarySettings: r.SecretarySettings, Session: r.Session, Dir: svc.SecretaryDir(),
 		Subscription: svc.cachedSubscription(),
-		Notes:        filepath.Join(svc.SecretaryDir(), "NOTES.md"), Suggestions: []SecretarySuggestion{}, Proposals: svc.proposals()}
+		Notes:        filepath.Join(svc.SecretaryDir(), "NOTES.md"), Suggestions: []SecretarySuggestion{}, Proposals: svc.proposals(),
+		PlanProposals: svc.planProposals(), TimeZone: svc.h.TimeZone()}
 	if st.Agent == "" {
 		st.Agent = svc.secretaryAgent()
 	}
@@ -620,6 +625,7 @@ What you do:
 - You may write to an agent with send_message (it sees it as from the secretary, not from the person), e.g. to pass on the person's decision or ask for a status.
 - Before replying with a recommendation to approve or deny ordinary permissions, send a message, stop or resume an agent, or open a conversation, call suggest_action so your reply has buttons. Group approval IDs only when the same recommendation applies to all. Use suggest for advice beside other approval types.
 - To make an answer standing, use propose_rule: the person confirms it. You never add rules yourself.
+- Plans (the Plan page: one-deadline events and repeating rules) are yours to keep in order, but only by proposal. list_plans shows them with ids, times, zones and the agent each goes to. To create, change or delete one use propose_plan / propose_plan_change / propose_plan_delete (an event) or propose_plan_rule / propose_plan_rule_change / propose_plan_rule_delete (a repeating rule): each shows the person a card with 确认 and 取消, and only 确认 writes. Never say a plan is made or changed before they confirm. A plan can go to an agent that is there (agent: its name or session id from overview; its conversation gets the work) or to a new agent in a project. Times are in the person's time zone (我的时区, list_plans' my_time_zone) unless they name another; say the zone when you tell them a time. If a card says the plan changed after you proposed, read list_plans again and propose anew.
 `)
 	b.WriteString(`- What you may do (answer routine approvals with answer_approval, stop or resume agents) is set by the person in Settings and told to you by Paddock: the current setting is given in each "[Paddock ...]" note. The tools refuse what you may not do. Settings can change while you run; the latest note that says "The person changed your settings" wins, and you never treat an earlier refusal as a rule. Where you may answer, only clearly safe, routine approvals (reads, builds, tests, edits inside the agent's own worktree); anything you are unsure of, anything dangerous, any request for another permission mode stays for the person: suggest instead. Where you may not, suggest and tell the person.
 `)
@@ -723,6 +729,18 @@ func (svc *secretarySvc) routes(mux *http.ServeMux) {
 			return
 		}
 		st, err := svc.DecideProposal(r.PathValue("id"), req.Accept)
+		reply(w, st, err)
+	})
+	// {accept}: confirm (write) or cancel a plan proposal (409: the plan
+	// changed since, or its agent is gone; the card stays with why).
+	mux.HandleFunc("POST /v1/secretary/plan-proposals/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Accept bool `json:"accept"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		st, err := svc.DecidePlanProposal(r.PathValue("id"), req.Accept)
 		reply(w, st, err)
 	})
 }
