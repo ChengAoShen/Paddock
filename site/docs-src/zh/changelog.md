@@ -2,6 +2,59 @@
 
 Paddock 每个版本的变化，最新的在前。更新说明只有英文。下载见 [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases)。
 
+## 0.0.21 {#v0-0-21}
+
+*2026-12-14*
+
+0.0.21 makes the first run easier, lets the Secretary Bot chat right on the Overview, asks you less about teammates' approvals, and fills in the browser extension, usage and plans.
+
+### Overview and first run {#v0-0-21-overview}
+
+- **The Secretary Bot chats in place on the Overview.** Sending no longer jumps away. The reply shows in the widget, which scrolls. The line takes attachments and pasted images, with New project and New task beside it.
+- **A new default layout.** The Secretary is on the left, three rows tall. Needs you, Organization and Running are in the middle. Quota, Where requests go and Plan are on the right. Rows stretch to the window. A layout you arranged stays as it is; only Reset to default uses the new one.
+- **You can start with no project.** The project field offers "Open a folder…" and "New empty folder…" right there. With no project, the project rows come first in the menu.
+- **Solo, Lead + team and Pipeline are in plain view**, and the menu has a Pipeline row.
+- **The welcome has one more step, "Start your first task":** pick a program and a project, and write a first line. With no conversations, the Overview shows the same start card.
+- **Open a folder starts on the folder browser,** with a breadcrumb and a path line.
+
+### Conversations and teams {#v0-0-21-teams}
+
+- **A teammate starts in the mode of whoever delegated it,** and always gets its own worktree. Approving a plan now starts the work instead of leaving it in read-only planning.
+- **Approvals go to the delegator first,** up the chain. Only what the lead cannot answer reaches you. "Show it" on the approval bar now opens the request.
+- **The review bar:** "Waiting for your review · N files changed", with View changes, Accept and Send back (with a line if you like).
+- A reply that ends a turn is no longer folded into "Worked for N s". Tool calls in old records that stayed "running" are closed.
+
+### Plans {#v0-0-21-plans}
+
+- **Plans that are due start by themselves.** A plan or rule can go to an existing agent and wakes it if needed.
+- **The Secretary can propose creating, changing and deleting plans.** You confirm each one.
+- **New "My time zone"** in Settings. New rules and the Secretary's proposals use it.
+
+### Secretary Bot {#v0-0-21-secretary}
+
+- It sees every project, including those with no conversations. Archived ones no longer crowd the Overview.
+- Choosing its model works like a new conversation, with a thinking effort.
+- When it is off, its page says how to turn it on.
+
+### Quotas, Routing and usage {#v0-0-21-usage}
+
+- We checked caching and usage counting item by item: tool search, cache marks, cancelled requests billed, and more. On a long conversation the cache hit is about 96.5%, with no resends.
+- "Use first / Use last" on Quotas takes effect at once.
+- Routing's "Recent requests" is a block with its own scroll: 50 rows, then Show more.
+- A Hub update says "Paddock is restarting (the computer is not)".
+
+### Browser {#v0-0-21-browser}
+
+- **The extension connects again,** with a 3-step install guide and a zip.
+- **A new popup and in-page overlay,** light and dark, with real states. The icons are the Paddock mark.
+- **A Chrome side panel:** see conversations, send a message, stop, or start a new one in a project, without leaving the browser.
+- Official extensions is the first tab on the Extensions page.
+- For now you install the extension by loading its folder (the 3-step guide). It is not on the Chrome Web Store yet.
+
+### Phone {#v0-0-21-phone}
+
+- The Settings title has no faint double. The collapsed title bar no longer shows content through it.
+
 ## 0.0.20 {#v0-0-20}
 
 *2026-12-14*
