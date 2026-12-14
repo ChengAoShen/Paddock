@@ -395,3 +395,21 @@ func TestNextTurnIgnoresNudgeOnlyTail(t *testing.T) {
 		t.Fatalf("nudge-only tail produced a new user message: %+v", after)
 	}
 }
+
+// A run keeps the prompt the agent sent: Claude Code neither compacts it,
+// adds a memory to it, offers the account's claude.ai MCP servers nor names
+// an Artifact scratchpad, whatever the gateway's environment says.
+func TestRunEnvKeepsThePrompt(t *testing.T) {
+	t.Setenv("DISABLE_AUTO_COMPACT", "0")
+	t.Setenv("ENABLE_CLAUDEAI_MCP_SERVERS", "1")
+	forModes(t, func(t *testing.T, mode string) {
+		b := newFakeMode(t, 2, mode)
+		body := readAll(t, b.Serve(context.Background(), Turn{Model: "m",
+			Req: translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("SAY_ENV")}}}}))
+		for _, want := range []string{"DISABLE_AUTO_COMPACT=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "ENABLE_CLAUDEAI_MCP_SERVERS=0", "CLAUDE_CODE_DISABLE_ARTIFACT=1"} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("the run has no %s: %s", want, body)
+			}
+		}
+	})
+}

@@ -107,6 +107,9 @@ func Main() {
 			ev(map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "text", "text": ""}})
 			ev(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "thinking it over"}})
 			time.Sleep(time.Minute)
+		case strings.Contains(t, "SAY_ENV"):
+			message(fmt.Sprintf("msg_%d", n), []string{envSaid()}, nil, "end_turn")
+			emit(map[string]any{"type": "result", "is_error": false, "result": "done"})
 		case strings.Contains(t, "FAIL_LIMIT"):
 			emit(map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{"status": "rejected", "resetsAt": 4102444800, "rateLimitType": "five_hour"}})
 			emit(map[string]any{"type": "result", "is_error": true, "result": "You've hit your session limit"})
@@ -143,6 +146,16 @@ func Main() {
 		}
 	}
 	os.Exit(0)
+}
+
+// envSaid tells the variables that keep a run's prompt as the agent sent
+// it, as the run has them.
+func envSaid() string {
+	var sb strings.Builder
+	for _, k := range []string{"DISABLE_AUTO_COMPACT", "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "ENABLE_CLAUDEAI_MCP_SERVERS", "CLAUDE_CODE_DISABLE_ARTIFACT"} {
+		fmt.Fprintf(&sb, "%s=%s ", k, os.Getenv(k))
+	}
+	return sb.String()
 }
 
 // useID is the id of the echo call "use tool" makes: toolu_fake1, or

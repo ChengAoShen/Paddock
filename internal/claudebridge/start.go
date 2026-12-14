@@ -92,6 +92,8 @@ func cleanEnv(base, extra []string, dir string) []string {
 			"ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL",
 			"CLAUDE_CODE_ENTRYPOINT", "CLAUDECODE", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
 			"CLAUDE_CODE_SSE_PORT", "MCP_TOOL_TIMEOUT", "MCP_TIMEOUT",
+			// set below: a value of the gateway's own would undo them
+			"DISABLE_AUTO_COMPACT", "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "ENABLE_CLAUDEAI_MCP_SERVERS", "CLAUDE_CODE_DISABLE_ARTIFACT",
 			// what a Claude Code above marks its children with: a child
 			// session keeps no transcript (magpie's childEnv)
 			"CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SESSION_ATTENDED",
@@ -111,7 +113,13 @@ func cleanEnv(base, extra []string, dir string) []string {
 		// wait on the agent's tool for as long as it takes: the interactive
 		// mode otherwise moves a call past 120s to the background and its
 		// model goes on without the result (magpie's claudeToolWaitVars)
-		"CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0", "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0")
+		"CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0", "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0",
+		// what would rewrite a run's prompt behind the agent's back (magpie's
+		// cleanClaudeEnvTTL): Claude Code compacting the conversation itself,
+		// a memory one run wrote in the shared work folder put in every
+		// run's system prompt, the account's claude.ai MCP servers' tools,
+		// and the Artifact tool's scratchpad named in the environment
+		"DISABLE_AUTO_COMPACT=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "ENABLE_CLAUDEAI_MCP_SERVERS=0", "CLAUDE_CODE_DISABLE_ARTIFACT=1")
 	if os.Geteuid() == 0 {
 		// Claude Code refuses --dangerously-skip-permissions as root unless
 		// told it is sandboxed (magpie's claudeCLI.asRoot)

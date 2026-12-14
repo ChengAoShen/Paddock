@@ -310,6 +310,8 @@ func (f *tuiFake) answer(t string) {
 	n := f.turn
 	f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": t}})
 	switch {
+	case strings.Contains(t, "SAY_ENV"):
+		f.stream(fmt.Sprintf("msg_%d", n), []string{envSaid()}, nil, "end_turn")
 	case strings.Contains(t, "FAIL_LIMIT"):
 		f.row(map[string]any{"type": "assistant", "isApiErrorMessage": true,
 			"apiErrorParams": map[string]any{"rate_limit_info": map[string]any{"status": "rejected", "resetsAt": 4102444800, "rateLimitType": "five_hour"}},
