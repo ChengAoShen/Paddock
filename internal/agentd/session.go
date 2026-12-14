@@ -289,13 +289,21 @@ func (s *Session) publishLocked(kind string, raw json.RawMessage) {
 }
 
 // subscribe returns past events after since and a channel of new ones,
-// with nothing lost or repeated in between.
-func (s *Session) subscribe(since int64) ([]Event, chan Event, error) {
+// with nothing lost or repeated in between, and the seq of the last past
+// event (since, when there are none).
+func (s *Session) subscribe(since int64) ([]Event, chan Event, int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	past, err := s.m.store.ReadEvents(s.meta.ID, since)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
+	}
+	// only what the stream sends: an event published but not logged (a
+	// failed write) is not in past, and a backlog said to end at it
+	// would keep the app waiting for it
+	last := since
+	if n := len(past); n > 0 {
+		last = max(since, past[n-1].Seq)
 	}
 	ch := make(chan Event, 1024)
 	if s.stopped {
@@ -303,7 +311,7 @@ func (s *Session) subscribe(since int64) ([]Event, chan Event, error) {
 	} else {
 		s.subs[ch] = struct{}{}
 	}
-	return past, ch, nil
+	return past, ch, last, nil
 }
 
 func (s *Session) unsubscribe(ch chan Event) {

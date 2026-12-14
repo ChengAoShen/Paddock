@@ -458,8 +458,11 @@ func (l *Live) StopTask(ctx context.Context, taskID string) error {
 func (l *Live) dropConv(id string) {
 	l.mu.Lock()
 	if c, ok := l.convs[id]; ok {
-		c.cancel()
+		c.stop()
 		delete(l.convs, id)
+	}
+	if l.older.id == id {
+		l.older = olderCache{}
 	}
 	l.mu.Unlock()
 }

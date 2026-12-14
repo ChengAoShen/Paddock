@@ -1,7 +1,6 @@
 package agentd
 
 import (
-	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
@@ -230,6 +229,9 @@ type Store struct {
 
 	logMu sync.Mutex
 	logs  map[string]*eventLog // the sessions' logs open for appending
+
+	seqMu sync.Mutex
+	seqs  map[string]*seqIndex // where in each events.jsonl a seq begins (seqindex.go)
 }
 
 // NewStore uses root, creating it.
@@ -360,31 +362,18 @@ func (s *Store) Load(id string) (Meta, error) {
 }
 
 // ReadEvents returns a session's events with Seq > since.
+// It starts reading where the seq index puts since (seqindex.go), and
+// decodes only the lines after it: asking for the events since the last
+// one seen reads the end of the log, not the whole of it.
 func (s *Store) ReadEvents(id string, since int64) ([]Event, error) {
-	s.Flush(id)
-	f, err := os.Open(filepath.Join(s.Dir(id), "events.jsonl"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
 	var out []Event
-	br := bufio.NewReaderSize(f, 1<<16)
-	for {
-		line, err := br.ReadBytes('\n')
-		if len(bytes.TrimSpace(line)) > 0 {
-			var e Event
-			if json.Unmarshal(line, &e) == nil && e.Seq > since {
-				out = append(out, e)
-			}
+	_, err := s.scanEvents(id, since, func(line []byte) {
+		var e Event
+		if json.Unmarshal(line, &e) == nil && e.Seq > since {
+			out = append(out, e)
 		}
-		if err != nil {
-			break
-		}
-	}
-	return out, nil
+	})
+	return out, err
 }
 
 // Append adds events to a session's log as they are (the Hub keeps
@@ -418,13 +407,9 @@ func (s *Store) Append(id string, evs ...Event) error {
 // sequence number in it. While it is open, this Store's reads of the
 // session's events see what waits in it.
 func (s *Store) openLog(id string) (*eventLog, int64, error) {
-	evs, err := s.ReadEvents(id, 0)
+	last, err := s.LastSeq(id)
 	if err != nil {
 		return nil, 0, err
-	}
-	var last int64
-	if len(evs) > 0 {
-		last = evs[len(evs)-1].Seq
 	}
 	f, err := os.OpenFile(filepath.Join(s.Dir(id), "events.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {

@@ -1,6 +1,7 @@
 package agentd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -278,10 +279,14 @@ func (m *Manager) serveEvents(w http.ResponseWriter, r *http.Request) {
 		since, _ = strconv.ParseInt(v, 10, 64)
 	}
 	id := r.PathValue("id")
-	ch, err := m.Events(r.Context(), id, since)
+	ch, backlog, err := m.EventsFrom(r.Context(), id, since)
 	if err != nil {
 		reply(w, nil, notFound(err))
 		return
+	}
+	if backlog >= 0 {
+		// where the past ends: the app shows the conversation once it has it
+		w.Header().Set(BacklogHeader, strconv.FormatInt(backlog, 10))
 	}
 	m.views.add(id, 1) // a conversation open in an app: not idle (idle.go)
 	defer m.views.add(id, -1)
@@ -292,7 +297,11 @@ func (m *Manager) serveEvents(w http.ResponseWriter, r *http.Request) {
 	if fl != nil {
 		fl.Flush()
 	}
+	lean := r.URL.Query().Get("lean") == "1"
 	for e := range ch {
+		if lean {
+			e = leanEvent(e)
+		}
 		b, _ := json.Marshal(e)
 		if _, err := fmt.Fprintf(w, "id: %d\ndata: %s\n\n", e.Seq, b); err != nil {
 			return
@@ -302,6 +311,44 @@ func (m *Manager) serveEvents(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
+
+// leanEvent drops from an event what no page shows, for a stream asked
+// for lean (?lean=1, the app's): Claude Code's copy of a tool's whole
+// result in _meta.claudeCode.toolResponse, which repeats the call's
+// output and was a third of a long session's log. The log keeps it.
+func leanEvent(e Event) Event {
+	if e.Kind != EventUpdate || !bytes.Contains(e.Data, []byte(`"toolResponse"`)) {
+		return e
+	}
+	var d map[string]json.RawMessage
+	if json.Unmarshal(e.Data, &d) != nil {
+		return e
+	}
+	var u map[string]json.RawMessage
+	if json.Unmarshal(d["update"], &u) != nil {
+		return e
+	}
+	var meta map[string]json.RawMessage
+	if json.Unmarshal(u["_meta"], &meta) != nil {
+		return e
+	}
+	var cc map[string]json.RawMessage
+	if json.Unmarshal(meta["claudeCode"], &cc) != nil || cc["toolResponse"] == nil {
+		return e
+	}
+	delete(cc, "toolResponse")
+	meta["claudeCode"], _ = json.Marshal(cc)
+	u["_meta"], _ = json.Marshal(meta)
+	d["update"], _ = json.Marshal(u)
+	if b, err := json.Marshal(d); err == nil {
+		e.Data = b
+	}
+	return e
+}
+
+// BacklogHeader, on an event stream's answer, is the seq of the last
+// event logged when it began (EventsFrom).
+const BacklogHeader = "X-Paddock-Backlog"
 
 type httpError struct {
 	code int
