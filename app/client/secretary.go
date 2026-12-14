@@ -22,6 +22,8 @@ type SecretarySettings struct {
 	// Agent is the agent program, Model its model ("" its default).
 	Agent string `json:"agent,omitempty"`
 	Model string `json:"model,omitempty"`
+	// Effort is its reasoning effort ("" the program's default).
+	Effort string `json:"effort,omitempty"`
 	// Act is SecretaryAdvise or SecretaryAnswer; Control lets it stop and
 	// resume agents.
 	Act     string `json:"act"`
@@ -61,6 +63,30 @@ type Secretary struct {
 	Briefs    int               `json:"briefs,omitempty"`
 	Actions   []SecretaryAction `json:"actions,omitempty"`
 	Proposals []RuleProposal    `json:"proposals,omitempty"`
+	// PlanProposals are plan changes it proposed: cards in its chat with
+	// 确认 / 取消; only 确认 writes.
+	PlanProposals []PlanProposal `json:"plan_proposals,omitempty"`
+}
+
+// PlanProposal mirrors team.PlanProposal: a create, change or delete of
+// a plan (an event or a rule) the secretary proposes.
+type PlanProposal struct {
+	ID      string    `json:"id"`
+	Op      string    `json:"op"`   // create | change | delete
+	Kind    string    `json:"kind"` // event | rule
+	Target  string    `json:"target,omitempty"`
+	Title   string    `json:"title"`
+	At      time.Time `json:"at,omitzero"`
+	Cron    string    `json:"cron,omitempty"`
+	TZ      string    `json:"tz,omitempty"`
+	Project string    `json:"project,omitempty"`
+	Agent   string    `json:"agent,omitempty"`
+	AgentID string    `json:"agent_id,omitempty"`
+	Changes []string  `json:"changes,omitempty"`
+	Reason  string    `json:"reason,omitempty"`
+	Created time.Time `json:"created"`
+	Stale   bool      `json:"stale,omitempty"`
+	Error   string    `json:"error,omitempty"`
 }
 
 // SecretaryAction is a proposal for the person to carry out.
@@ -186,6 +212,11 @@ func (l *Live) SaveSecretary(ctx context.Context, s SecretarySettings) (*Secreta
 
 func (l *Live) SecretarySeen(ctx context.Context) error {
 	_, err := l.secretaryCall(ctx, "POST", "/v1/secretary/seen", nil)
+	return err
+}
+
+func (l *Live) DecidePlanProposal(ctx context.Context, id string, accept bool) error {
+	_, err := l.secretaryCall(ctx, "POST", "/v1/secretary/plan-proposals/"+id, map[string]bool{"accept": accept})
 	return err
 }
 

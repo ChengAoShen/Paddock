@@ -476,9 +476,21 @@ func flowNode(c *ui.Context, p *nui.Page, pl *placed, fs *flowState, lit bool) u
 					nui.Logo(c, n.Icon, "", 14)
 				}
 				label := nodeLabel(n)
-				t := ui.Text(c, label).FontSize(nui.FSSm).FontWeight(550).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0).Tooltip(label) // whole, where a narrow window cuts it
-				if n.Col == client.ColRoute || n.Col == client.ColModel {
-					t.Font(nui.Mono)
+				wraps := (n.Col == client.ColRoute || n.Col == client.ColModel) && !n.Automatic && n.Account == nil
+				shown := label
+				if wraps {
+					shown = breakName(label)
+				}
+				t := ui.Text(c, shown).FontSize(nui.FSSm).FontWeight(550).TextColor(k.Text).Shrink(1).MinWidth(0).Tooltip(label) // whole, where a narrow window cuts it
+				if wraps {
+					// A model's long name wraps after its dashes and slashes
+					// (two lines at most); its hover tip says it whole.
+					t.Font(nui.Mono).Wrap().MaxLines(2)
+				} else {
+					t.SingleLine()
+					if n.Col == client.ColRoute || n.Col == client.ColModel {
+						t.Font(nui.Mono)
+					}
 				}
 				ui.Box(c).Grow(1)
 				if n.Requests > 0 {
@@ -829,4 +841,17 @@ func phoneFlow(c *ui.Context, p *nui.Page, w *client.Workspace, fs *flowState) {
 			})
 		}
 	})
+}
+
+// breakName lets a model's name wrap after its dashes and slashes (a zero
+// width space), not mid-word.
+func breakName(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		b.WriteRune(r)
+		if r == '-' || r == '/' || r == '_' || r == ':' {
+			b.WriteRune('\u200b')
+		}
+	}
+	return b.String()
 }

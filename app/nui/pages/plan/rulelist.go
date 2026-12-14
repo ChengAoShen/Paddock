@@ -108,6 +108,8 @@ func metaLine(r client.AutoRule) string {
 		next = nui.T("Off")
 	case r.Ended != "":
 		next = nui.T("Ended")
+	case !r.NextRun.IsZero() && r.When.Kind == client.WhenSchedule:
+		next = nui.ZoneRunTime(r.NextRun, r.When.TZ) // 上海时间 · 你这里 …
 	case !r.NextRun.IsZero():
 		next = nui.RunTime(r.NextRun, true)
 	case r.When.Kind != client.WhenSchedule:

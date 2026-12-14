@@ -62,7 +62,7 @@ func view(c *ui.Context, p *nui.Page) {
 	}
 	root := ui.Column(c)
 	st := ui.Local(root, "library", func() state {
-		return state{tab: tabSkills, secrets: map[string]map[string]string{}, params: map[string]map[string]string{}, peek: map[string]string{}, unpicked: map[string]map[string]bool{}, busy: map[string]bool{}, errs: map[string]string{}}
+		return state{tab: tabOfficial, secrets: map[string]map[string]string{}, params: map[string]map[string]string{}, peek: map[string]string{}, unpicked: map[string]map[string]bool{}, busy: map[string]bool{}, errs: map[string]string{}}
 	})
 	if !st.routed {
 		st.routed = true
@@ -107,7 +107,7 @@ func view(c *ui.Context, p *nui.Page) {
 // toolbar is the page's one row of controls: the tabs, the search over
 // the catalog, and on Installed its sync and import buttons.
 func toolbar(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, hasCatalog bool) {
-	tabs := []nui.Option{{Value: tabSkills, Label: nui.T("Skills")}, {Value: tabMCP, Label: "MCP"}, {Value: tabOfficial, Label: nui.T("Official extensions")}, {Value: tabInstalled, Label: nui.T("Installed")}}
+	tabs := []nui.Option{{Value: tabOfficial, Label: nui.T("Official extensions")}, {Value: tabSkills, Label: nui.T("Skills")}, {Value: tabMCP, Label: "MCP"}, {Value: tabInstalled, Label: nui.T("Installed")}}
 	row := ui.Row(c).Gap(10).Margin(0, 0, 14, 0)
 	if p.Phone {
 		row.Wrap()

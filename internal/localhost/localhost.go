@@ -206,7 +206,7 @@ func (s *Services) agentd(cfg *config.Config, log *slog.Logger, o Options) error
 		closeAll = append(closeAll, nh.Close)
 	}
 	if h != nil {
-		planner.Install(m, h, gw, devOnline)
+		hp := planner.Install(m, h, gw, devOnline)
 		wopts := workflow.Options{
 			Home:       config.Home(),
 			Log:        log.With("svc", "rules"),
@@ -216,6 +216,9 @@ func (s *Services) agentd(cfg *config.Config, log *slog.Logger, o Options) error
 			log.Warn("workflow engine unavailable", "err", err)
 		} else {
 			closeAll = append(closeAll, func() { _ = e.Close() })
+			// The due-event runner: closed before the engine (closeAll
+			// runs backwards).
+			closeAll = append(closeAll, hp.StartRunner(e.DispatchEvent, e.EventRunState))
 		}
 	}
 	stop := serve(ln, m.Handler(), log, "agentd")

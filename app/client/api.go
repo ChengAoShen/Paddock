@@ -122,6 +122,11 @@ type WorkspaceAPI interface {
 	// CompleteSecretaryAction records what became of an action the
 	// secretary asked the app to take.
 	CompleteSecretaryAction(ctx context.Context, id, outcome string) error
+	// DecidePlanProposal confirms (writes) or cancels a plan the
+	// secretary proposed; a confirm of a plan changed since fails.
+	DecidePlanProposal(ctx context.Context, id string, accept bool) error
+	// SetTimeZone sets 我的时区 (zone.go); rules keep their own zones.
+	SetTimeZone(ctx context.Context, tz string) (string, error)
 
 	// Scheduled deliver-by-deadline events and project .paddock/MEMORY.md (Domain 5).
 	Events(ctx context.Context, projectID string) ([]Event, error)

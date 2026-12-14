@@ -29,6 +29,7 @@ func officialView(c *ui.Context, p *nui.Page) {
 func browserCard(c *ui.Context, p *nui.Page) {
 	k := nui.Tok(c)
 	text, tone, install, ready := browser.Summary(p)
+	browser.InstallSheet(c, p)
 	e := kit.Card(c.Key("browser")).Gap(0).Height(tileH).Padding(12, 14).Cursor(ui.CursorPointer).Label(nui.T("Browser"))
 	lift := e.Animate("lift", b2f(e.Hovered()), 140*time.Millisecond)
 	e.Translate(0, -2*lift)

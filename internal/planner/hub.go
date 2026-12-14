@@ -74,6 +74,15 @@ func (p *HubPlanner) Evaluate(ctx context.Context, now time.Time) PlanResult {
 	if p.hub != nil && p.hub.Store() != nil {
 		events, _ = p.hub.Store().ListEvents(store.EventFilter{})
 	}
+	res := Plan(now, events, nil, p.snapshot(ctx))
+	p.mu.Lock()
+	p.cached, p.cacheAt = res, now
+	p.mu.Unlock()
+	return res
+}
+
+// snapshot is the live pool, machines and files Plan looks at.
+func (p *HubPlanner) snapshot(ctx context.Context) PoolSnapshot {
 	snap := p.fetchPoolSnapshot(ctx)
 	if p.devices != nil {
 		snap.OnlineDevices = p.devices()
@@ -85,11 +94,18 @@ func (p *HubPlanner) Evaluate(ctx context.Context, now time.Time) PlanResult {
 		_, err := os.Stat(path)
 		return err == nil
 	}
-	res := Plan(now, events, nil, snap)
-	p.mu.Lock()
-	p.cached, p.cacheAt = res, now
-	p.mu.Unlock()
-	return res
+	return snap
+}
+
+// StartRunner starts the due-event runner (runner.go) with dispatch, the
+// workflow engine's; the returned func stops it.
+func (p *HubPlanner) StartRunner(dispatch Dispatch, state RunState) func() {
+	if p == nil || p.hub == nil || p.hub.Store() == nil || dispatch == nil {
+		return func() {}
+	}
+	r := NewRunner(RunnerOptions{Store: p.hub.Store(), Dispatch: dispatch, RunState: state, Snapshot: p.snapshot})
+	r.Start()
+	return r.Close
 }
 
 func (p *HubPlanner) fetchPoolSnapshot(ctx context.Context) PoolSnapshot {

@@ -30,12 +30,17 @@ var tierName = map[string]string{"light": "Light tier", "standard": "Standard ti
 // logRows bounds the routing log shown (the gateway keeps its last ones).
 const logRows = 200
 
+// logPage is how many rows the desktop log shows, and each 显示更多 adds.
+const logPage = 50
+
 type state struct {
 	flow   flowState
 	ed     *editor // the group being made, edited or pinned
 	del    string  // the group whose delete is being confirmed
 	delErr error
 	im     importState
+	// rows is how many requests the desktop log shows (0: logPage).
+	rows int
 	// why is the request whose 为什么走这里 floats by its row ("": none).
 	why string
 }
@@ -125,7 +130,14 @@ func sectHead(c *ui.Context, label string) ui.Element {
 // model, account, tokens. A row's 为什么走这里 floats by it.
 func recentRequests(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 	k := nui.Tok(c)
-	kit.Card(c).Gap(4).Children(func() {
+	card := kit.Card(c).Gap(4)
+	if !p.Phone {
+		// A bounded card that scrolls inside, so the page is no longer than
+		// the flow and the groups with 200 rows under them.
+		_, wh := c.Size()
+		card.Height(min(720, max(420, wh*0.7)))
+	}
+	card.Children(func() {
 		kit.Row(c).Children(func() {
 			ui.Text(c, nui.T("Recent requests")).FontWeight(600).TextColor(k.Text)
 			if n := min(len(w.RouteLog), logRows); n > 0 {
@@ -138,7 +150,25 @@ func recentRequests(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) 
 			})
 			return
 		}
-		routeLog(c, p, w, st, w.RouteLog)
+		if p.Phone {
+			routeLog(c, p, w, st, w.RouteLog)
+			return
+		}
+		log := w.RouteLog[:min(len(w.RouteLog), logRows)]
+		if st.rows <= 0 {
+			st.rows = logPage
+		}
+		shown := min(st.rows, len(log))
+		nui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
+			routeLog(c, p, w, st, log[:shown])
+			if shown < len(log) {
+				ui.Row(c).Justify(ui.Center).Padding(8, 0).Children(func() {
+					if nui.Btn(c, nui.T("Show more"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+						st.rows = min(shown+logPage, logRows)
+					}
+				})
+			}
+		})
 	})
 }
 

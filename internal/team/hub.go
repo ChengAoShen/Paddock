@@ -80,6 +80,10 @@ type Hub struct {
 	// progress is the workflow engine's live runs' place by team
 	// (SetProgress; the snapshot's Task.Step/Of).
 	progress atomic.Pointer[func() map[string][2]int]
+	// plans is the workflow engine's rules for the Secretary's plan
+	// tools (SetPlans; secretary_plan_tools.go); tzMu guards 我的时区.
+	plans atomic.Pointer[PlanRules]
+	tzMu  sync.Mutex
 
 	m           *agentd.Manager
 	db          *store.Store

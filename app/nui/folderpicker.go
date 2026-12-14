@@ -35,6 +35,7 @@ type FolderPicker struct {
 	err     string // why the last folder asked for was not listed
 	gen     int    // the listing being waited for
 	use     func(path string)
+	typed   string // the 输入路径 row's text, until a listing of it answers
 }
 
 // pickWait bounds one listing: the machine answers within a few seconds
@@ -138,7 +139,7 @@ func (fp *FolderPicker) Buttons(c *ui.Context, p *Page, w *client.Workspace, dev
 // Open opens the listing of device's folders at start.
 func (fp *FolderPicker) Open(p *Page, w *client.Workspace, device, start string, use func(path string)) {
 	fp.open, fp.device, fp.machine = true, device, FolderMachine(w, device)
-	fp.list, fp.err, fp.use = nil, "", use
+	fp.list, fp.err, fp.use, fp.typed = nil, "", use, ""
 	fp.listDir(p, w, strings.TrimSpace(start))
 }
 
@@ -182,6 +183,7 @@ func (fp *FolderPicker) listDir(p *Page, w *client.Workspace, dir string) {
 				}
 			default:
 				fp.list = l
+				fp.typed = ""
 			}
 		})
 	}
@@ -216,28 +218,28 @@ func (fp *FolderPicker) Dialog(c *ui.Context, p *Page, w *client.Workspace) {
 	if fp == nil || !fp.open {
 		return
 	}
-	k := Tok(c)
 	l := fp.list
 	ww, _ := c.Size()
 	narrow := ww < 560
 	SheetDialog(c, &fp.open, T("Folders on {0}", fp.machine), 560, func() {
 		ui.Column(c).Gap(8).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(6).AlignItems(ui.Start).Children(func() {
 				up := IconBtn(c, "arrow.up", T("Up"), 12)
 				if l == nil || l.UpPath() == "" || fp.busy {
 					up.Disabled(true)
 				} else if up.Clicked() {
 					fp.listDir(p, w, l.UpPath())
 				}
-				where := ""
 				if l != nil {
-					where = l.Path
+					fp.crumbs(c, p, w, l.Path)
+				} else {
+					ui.Box(c).Grow(1)
 				}
-				MonoText(c, where).FontSize(FSSm).TextColor(k.Text2).Grow(1).MinWidth(0).SingleLine()
 				if fp.busy {
 					ui.Spinner(c).Size(14, 14)
 				}
 			})
+			fp.typedRow(c, p, w)
 			if fp.err != "" {
 				ErrorText(c, fp.err).Wrap()
 			}
@@ -255,15 +257,41 @@ func (fp *FolderPicker) Dialog(c *ui.Context, p *Page, w *client.Workspace) {
 			})
 		})
 	}, func() {
+		if nf, ok := nativeFolders(p, w, fp.device); ok {
+			// This computer's own dialog, the secondary way in.
+			if Btn(c, T("Choose…"), "", BtnDefault, BtnSm).Tooltip(T("Choose a folder with this computer's dialog")).Clicked() {
+				use, title := fp.use, T("Choose a project folder")
+				fp.Close()
+				run := func() {
+					d, err := nf.ChooseFolder(title)
+					if err != nil || d == "" || use == nil {
+						return
+					}
+					p.App.Update(func() { use(d) })
+				}
+				if SyncReads {
+					run()
+				} else {
+					go run()
+				}
+			}
+			ui.Spacer(c)
+		}
 		if Btn(c, T("Cancel"), "", BtnDefault, BtnSm).Clicked() {
 			fp.Close()
 		}
-		use := Btn(c, T("Use this folder"), "", BtnPrimary, BtnSm)
-		if l == nil || fp.busy {
+		use := Btn(c, T("Choose this folder"), "", BtnPrimary, BtnSm)
+		typed := strings.TrimSpace(fp.typed)
+		switch {
+		case fp.busy || (l == nil && typed == ""):
 			use.Disabled(true)
-		} else if use.Clicked() {
+		case use.Clicked():
+			path := typed // a typed path is always taken, listed or not
+			if path == "" {
+				path = l.Path
+			}
 			if fp.use != nil {
-				fp.use(l.Path)
+				fp.use(path)
 			}
 			fp.Close()
 		}
@@ -339,4 +367,50 @@ func (fp *FolderPicker) folders(c *ui.Context, p *Page, w *client.Workspace, l *
 			fp.listDir(p, w, l.Path+"/"+name)
 		}
 	}
+}
+
+// crumbs is the path as a trail of folders, each a button to list it.
+func (fp *FolderPicker) crumbs(c *ui.Context, p *Page, w *client.Workspace, path string) {
+	k := Tok(c)
+	ui.Row(c).Wrap().Grow(1).MinWidth(0).Gap(0).AlignItems(ui.Center).Children(func() {
+		acc := ""
+		if strings.HasPrefix(path, "/") {
+			acc = "/"
+			fp.crumb(c, p, w, "/", "/", k)
+		}
+		for _, part := range strings.Split(strings.Trim(path, "/"), "/") {
+			if part == "" {
+				continue
+			}
+			if acc == "" || acc == "/" {
+				acc += part
+			} else {
+				acc += "/" + part
+			}
+			Icon(c, "chevron.right", 10).TextColor(k.Text3)
+			fp.crumb(c, p, w, part, acc, k)
+		}
+	})
+}
+
+func (fp *FolderPicker) crumb(c *ui.Context, p *Page, w *client.Workspace, name, path string, k *Tokens) {
+	b := ui.ButtonBase(c.Key("c:"+path)).Padding(2, 5).Radius(RBtn).Label(name).Tooltip(path)
+	if b.Hovered() {
+		b.Background(k.Hover)
+	}
+	b.Children(func() { MonoText(c, name).FontSize(FSSm).TextColor(k.Text2) })
+	if b.Clicked() && !fp.busy {
+		fp.listDir(p, w, path)
+	}
+}
+
+// typedRow is the small 输入路径 row: a path typed is listed on Enter, and
+// is the one chosen if its listing does not answer.
+func (fp *FolderPicker) typedRow(c *ui.Context, p *Page, w *client.Workspace) {
+	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+		in := TextBox(c.Key("fp:typed"), &fp.typed, T("Type a path")).Font(Mono).Grow(1).MinWidth(0)
+		if in.Submitted() && strings.TrimSpace(fp.typed) != "" && !fp.busy {
+			fp.listDir(p, w, strings.TrimSpace(fp.typed))
+		}
+	})
 }

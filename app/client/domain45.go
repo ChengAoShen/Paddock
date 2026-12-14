@@ -73,8 +73,15 @@ type Event struct {
 	EstimatedQuotaPct float64   `json:"estimated_quota_pct,omitempty"`
 	Failures          int       `json:"failures,omitempty"`
 	TargetDevice      string    `json:"target_device,omitempty"`
-	Created           time.Time `json:"created,omitzero"`
-	Updated           time.Time `json:"updated,omitzero"`
+	// SessionID is the agent that is there it goes to ("" a new agent);
+	// RunID the run firing it started, FiredAt when, Error why firing or
+	// the run failed (「目标 Agent 已不存在」: its agent is gone).
+	SessionID string    `json:"session_id,omitempty"`
+	RunID     string    `json:"run_id,omitempty"`
+	FiredAt   time.Time `json:"fired_at,omitzero"`
+	Error     string    `json:"error,omitempty"`
+	Created   time.Time `json:"created,omitzero"`
+	Updated   time.Time `json:"updated,omitzero"`
 }
 
 // ProjectMemory mirrors team.ProjectMemoryResult (GET/PUT /v1/projects/{id}/memory).
@@ -328,6 +335,9 @@ func (m *Mock) UpdateEvent(ctx context.Context, id string, patch map[string]any)
 		}
 		if v, ok := patch["project_id"].(string); ok {
 			m.events[i].ProjectID = v
+		}
+		if v, ok := patch["session_id"].(string); ok {
+			m.events[i].SessionID = v
 		}
 		if v, ok := patch["start_policy"].(string); ok {
 			m.events[i].StartPolicy = v

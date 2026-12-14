@@ -27,6 +27,7 @@ const (
 	rowImageRun                // consecutive tools with image results
 	rowFiles                   // the files a finished turn changed, under its answer (turnfiles.go)
 	rowThinking                // the agent works and nothing of it shows yet (thinking.go)
+	rowPlanProp                // a plan the Secretary Bot proposes, 确认 / 取消 (secretary_plan_card.go)
 )
 
 type row struct {
@@ -37,6 +38,7 @@ type row struct {
 	files       []fileSum
 	key         string
 	imageDetail bool
+	planProp    *client.PlanProposal
 }
 
 // conversation is the timeline and the composer (session.tsx
@@ -238,6 +240,14 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		rows = append(rows, row{kind: rowThinking, key: "\x00thinking"})
 	}
 	rows = append(rows, queueRows(d)...)
+	// The plans the Secretary Bot proposed wait at the end of its chat
+	// until the person confirms or cancels them.
+	if isSecretary(d.Agent) && w != nil && w.Secretary != nil && w.Secretary.Session == d.Agent.ID {
+		for i := range w.Secretary.PlanProposals {
+			pp := &w.Secretary.PlanProposals[i]
+			rows = append(rows, row{kind: rowPlanProp, key: "\x00plan:" + pp.ID, planProp: pp})
+		}
+	}
 	// The last reply streams in (pace and fade) only once it grows while
 	// shown: opening a busy session shows what came so far at once.
 	streaming := ""
@@ -342,6 +352,8 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				column(c, func() { sentBubble(c, p, st, d) })
 			case rowThinking:
 				column(c, func() { thinkingRow(c, st, d) })
+			case rowPlanProp:
+				column(c, func() { planProposalCard(c.Key(r.key), p, st, w, *r.planProp) })
 			}
 		}).Fill().Padding(pad, right, 8, pad).Gap(16).Justify(listJustify(p.App, p.Phone)).Selectable().Label(nui.T("Conversation"))
 		nui.Vertical(list, nil) // a gesture down over a wide table or code moves it
@@ -391,7 +403,8 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			}
 		}
 	})
-	dock(c, p, st, d, w) // dock.go: approvals, plan, queue, goal
+	dock(c, p, st, d, w)      // dock.go: approvals, plan, queue, goal
+	acceptBar(c, p, st, d, w) // acceptbar.go: 待验收
 	composerView(c, p, st, d, w)
 }
 

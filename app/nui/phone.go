@@ -128,7 +128,7 @@ func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Con
 				// sticky header bar with the collapsed title.
 				if !sys && ps.scroll.Y > 44 && ps.title != "" {
 					ui.Row(c.Key("collapsed-title")).Absolute().Top(0).Left(0).Right(0).Height(40).
-						Padding(0, 16).Gap(8).AlignItems(ui.Center).Background(k.FrostBG).
+						Padding(0, 16).Gap(8).AlignItems(ui.Center).Background(k.SheetBG).
 						BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Children(func() {
 						if head != root && !phoneRoots[head] || router.CanGoBack() {
 							b := ui.ButtonBase(c).Height(32).Gap(2).TextColor(k.AccentInk).Label(T("Back"))

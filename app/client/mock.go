@@ -20,6 +20,7 @@ type mockState struct {
 	autoRules []AutoRule
 	autoRuns  []AutoRuleRun
 	ownOut    map[string]Account // own logins' accounts while kept out, by id (ownlogin.go)
+	zone      string             // 我的时区 (zone.go)
 }
 
 // Mock is a sample workspace that moves: agents' activity changes, quotas
@@ -180,6 +181,7 @@ func (m *Mock) Workspace(ctx context.Context) (*Workspace, error) {
 	if len(m.events) > 0 {
 		w.Events = slices.Clone(m.events)
 	}
+	w.MyZone = m.mockZone()
 	if len(m.dlvEvents) > 0 {
 		for i := range w.Deliverables {
 			if eid, ok := m.dlvEvents[w.Deliverables[i].ID]; ok {

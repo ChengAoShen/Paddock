@@ -38,16 +38,16 @@ const (
 var mockSecretaryZh = map[string]string{
 	"Secretary Bot":       "秘书 Bot",
 	" (by Secretary Bot)": "（秘书 Bot 代答）",
-	mockBrief:           "[Paddock brief] 自上次简报以来新增：\n- 后端发来 5 份报告（网页版通行密钥登录）\n- 审批 ap-2，来自 后端：编辑 internal/auth/passkey.go\n- 审批 ap-6，来自 后端：rm -rf internal/auth/testdata/legacy（标为危险）\n- 审批 ap-1，来自 前端：npm install @simplewebauthn/browser@13",
-	mockSecBrief:        "**通行密钥登录项目：**后端团队发来 5 份报告，我核对了 4 份。有 1 项需要你签字：后端对 `internal/auth/passkey.go` 的修改，加上了挑战过期检查（审批在等你，附带改动）。\n\n后端还想删掉旧的登录测试数据；安全守卫标为危险，只能由你决定。",
-	mockSecAsk:          "现在有什么卡住了？",
-	mockSecBlocked:      "有两个 Agent 卡住了：\n\n- **前端**在等你允许 `npm install @simplewebauthn/browser@13`。计划里锁定了这个版本，我建议允许。\n- **方案 C**（定价页）停了：Kimi Code 的周额度用完，排队等额度恢复。\n\n**安全审查**只是在等后端的处理函数，现在已经合入：我已经通知它开始。",
-	mockSecSent:         "已发给安全审查：“后端的 WebAuthn 处理函数已合入 paddock/passkey-signin，可以开始审查重放保护和过期逻辑了。”",
-	mockSuggestAllow:    "计划里锁定了这个版本，只装在前端自己的工作树里。",
-	mockSuggestDeny:     "它会删掉其他测试可能还在读的测试数据。我不建议允许：请你亲自看一下。",
-	mockProposalWhy:     "后端每次改动后都跑测试，每次都问你没有意义。",
-	mockNotes:           "# 笔记\n\n- 喜欢简短的回答，最重要的放前面。\n- 通行密钥：普通用户可选，管理员必须（12 月 3 日定）。\n- testdata 下的删除一律先问。",
-	mockSecNoted:        "好的。我会盯着，有需要你的事再告诉你。",
+	mockBrief:             "[Paddock brief] 自上次简报以来新增：\n- 后端发来 5 份报告（网页版通行密钥登录）\n- 审批 ap-2，来自 后端：编辑 internal/auth/passkey.go\n- 审批 ap-6，来自 后端：rm -rf internal/auth/testdata/legacy（标为危险）\n- 审批 ap-1，来自 前端：npm install @simplewebauthn/browser@13",
+	mockSecBrief:          "**通行密钥登录项目：**后端团队发来 5 份报告，我核对了 4 份。有 1 项需要你签字：后端对 `internal/auth/passkey.go` 的修改，加上了挑战过期检查（审批在等你，附带改动）。\n\n后端还想删掉旧的登录测试数据；安全守卫标为危险，只能由你决定。",
+	mockSecAsk:            "现在有什么卡住了？",
+	mockSecBlocked:        "有两个 Agent 卡住了：\n\n- **前端**在等你允许 `npm install @simplewebauthn/browser@13`。计划里锁定了这个版本，我建议允许。\n- **方案 C**（定价页）停了：Kimi Code 的周额度用完，排队等额度恢复。\n\n**安全审查**只是在等后端的处理函数，现在已经合入：我已经通知它开始。",
+	mockSecSent:           "已发给安全审查：“后端的 WebAuthn 处理函数已合入 paddock/passkey-signin，可以开始审查重放保护和过期逻辑了。”",
+	mockSuggestAllow:      "计划里锁定了这个版本，只装在前端自己的工作树里。",
+	mockSuggestDeny:       "它会删掉其他测试可能还在读的测试数据。我不建议允许：请你亲自看一下。",
+	mockProposalWhy:       "后端每次改动后都跑测试，每次都问你没有意义。",
+	mockNotes:             "# 笔记\n\n- 喜欢简短的回答，最重要的放前面。\n- 通行密钥：普通用户可选，管理员必须（12 月 3 日定）。\n- testdata 下的删除一律先问。",
+	mockSecNoted:          "好的。我会盯着，有需要你的事再告诉你。",
 	"Here is what I see: {0} agents working, {1} waiting on you, {2} approvals pending, {3} stopped with an error.":                                                         "我看到的情况：{0} 个 Agent 在工作，{1} 个在等你，{2} 项审批待处理，{3} 个因错误停止。",
 	"Approvals waiting: {0}. The routine ones carry my suggestion; take it with one click. The dangerous ones stay yours.":                                                  "待处理审批 {0} 项。例行的我都附上了建议，一键照办即可；危险的仍由你决定。",
 	"Status: the passkey team is halfway (Backend's endpoints done, Frontend wiring the button), the pricing variants are in and B is the pick, CI waits for build-server.": "进展：通行密钥团队过半（后端接口完成，前端在接按钮），定价页方案都已交付、选 B，CI 迁移在等 build-server 空出来。",
@@ -94,6 +94,12 @@ func mockSecretary(on bool, now time.Time) (*Secretary, *SessionDetail) {
 	s.Briefs = 1
 	s.Proposals = []RuleProposal{{ID: "rp-1", Decision: "allow", Tool: "Bash", Pattern: "go test ./...", Project: "~/code/web",
 		Reason: zh(mockProposalWhy), Created: ago(1 * time.Minute)}}
+	// A plan proposed for an agent that is there, in 我的时区.
+	tomorrow := time.Now().In(mustZone("Asia/Shanghai")).AddDate(0, 0, 1)
+	s.PlanProposals = []PlanProposal{{ID: "pp-1", Op: "create", Kind: "rule", Title: zh("Morning CI check"), Cron: "0 9 * * *",
+		TZ: "Asia/Shanghai", Project: "web", Agent: "Backend", AgentID: "a-backend",
+		At:     time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(), 9, 0, 0, 0, tomorrow.Location()),
+		Reason: zh("You asked for a daily look at CI."), Created: ago(1 * time.Minute)}}
 	return s, d
 }
 
@@ -153,6 +159,7 @@ func (m *Mock) secretaryCopyLocked() *Secretary {
 	}
 	s := *m.st.ws.Secretary
 	s.Proposals = append([]RuleProposal(nil), s.Proposals...)
+	s.PlanProposals = append([]PlanProposal(nil), s.PlanProposals...)
 	return &s
 }
 
@@ -216,6 +223,33 @@ func (m *Mock) SecretarySeen(ctx context.Context) error {
 		m.notify(Change{Kind: "workspace"})
 	}
 	return nil
+}
+
+// DecidePlanProposal: a confirm makes the event (a rule proposal's
+// effect is not modelled), a cancel drops the card.
+func (m *Mock) DecidePlanProposal(ctx context.Context, id string, accept bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.st.ws.Secretary
+	if s == nil {
+		return fmt.Errorf("no plan proposal %s", id)
+	}
+	for i, p := range s.PlanProposals {
+		if p.ID != id {
+			continue
+		}
+		if accept && p.Stale {
+			return fmt.Errorf("这个计划在提议后被改过，请让秘书重新提议")
+		}
+		if accept && p.Kind == "event" && p.Op == "create" {
+			m.events = append(m.events, Event{ID: fmt.Sprintf("ev_sec_%d", len(m.events)+1), Title: p.Title, DeadlineAt: p.At,
+				SessionID: p.AgentID, Status: "pending", StartPolicy: "before_deadline", BufferMinutes: 60, Created: time.Now().UTC()})
+		}
+		s.PlanProposals = append(s.PlanProposals[:i], s.PlanProposals[i+1:]...)
+		m.notify(Change{Kind: "workspace"})
+		return nil
+	}
+	return fmt.Errorf("no plan proposal %s", id)
 }
 
 func (m *Mock) DecideProposal(ctx context.Context, id string, accept bool) error {
@@ -319,4 +353,11 @@ func (m *Mock) CompleteSecretaryAction(_ context.Context, id, outcome string) er
 		}
 	}
 	return ErrUnsupported
+}
+
+func mustZone(n string) *time.Location {
+	if l, err := time.LoadLocation(n); err == nil {
+		return l
+	}
+	return time.UTC
 }

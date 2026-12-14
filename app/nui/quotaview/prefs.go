@@ -56,20 +56,72 @@ func RenewText(a client.Account) string {
 	return nui.T("{0}/{1}", int(d.Month()), d.Day())
 }
 
+// prioBusy are the accounts whose priority is being saved (the main
+// thread only): a second choice waits for the first's answer.
+var prioBusy = map[string]bool{}
+
+func prioKey(id string) string { return "quota:priority:" + id }
+
+// Priority is a's priority as the person last chose it while its save
+// runs (nui.Chosen), so the cards reorder at once; the source's when
+// none is.
+func Priority(app *nui.App, a client.Account) string {
+	return nui.Chosen(app, prioKey(a.ID), a.Priority)
+}
+
+// PriorityRank orders accounts: first, normal, last.
+func PriorityRank(pri string) int {
+	switch pri {
+	case "first":
+		return 0
+	case "last":
+		return 2
+	}
+	return 1
+}
+
+// setPriority saves a's priority; the choice shows at once and is given
+// back, with a toast, if the save fails (DoErr toasts; Choose's answer
+// drops the choice).
+func setPriority(p *nui.Page, a client.Account, v string) {
+	if prioBusy[a.ID] {
+		return
+	}
+	prioBusy[a.ID] = true
+	pr := a.Prefs()
+	pr.Priority = v
+	id := a.ID
+	done := nui.Choose(p.App, prioKey(id), a.Priority, v)
+	p.App.DoErr(func(ctx context.Context, s client.Source) error {
+		set, ok := s.(client.AccountPrefsSetter)
+		if !ok {
+			return client.ErrUnsupported
+		}
+		return set.SetAccountPrefs(ctx, id, pr)
+	}, func(err error) {
+		delete(prioBusy, id)
+		done(err)
+	})
+}
+
 // priorityRow is "Priority: First · Normal · Last".
 func priorityRow(c *ui.Context, p *nui.Page, w *client.Workspace, a client.Account) {
 	k := nui.Tok(c)
 	kit.Row(c).Children(func() {
 		ui.Text(c, nui.T("Priority")).FontSize(nui.FSSm).TextColor(k.Text).Grow(1).MinWidth(0)
-		v := a.Priority
+		busy := prioBusy[a.ID]
+		if busy {
+			nui.Faint(c, nui.T("Saving…")).SingleLine().Shrink(0)
+		}
+		v := Priority(p.App, a)
 		seg := kit.Segmented(c, &v, nui.Opts("first", nui.T("Use first"), "", nui.T("Normal priority"), "last", nui.T("Use last")))
 		seg.Tooltip(nui.T("Among {0}'s accounts; a group's model order stays as it is", a.Provider))
-		if !canSetPrefs(p, w, a) {
+		if !canSetPrefs(p, w, a) || busy {
 			seg.Disabled(true)
 			return
 		}
 		if seg.Changed() {
-			setPrefs(p, a, func(pr *client.AccountPrefs) { pr.Priority = v })
+			setPriority(p, a, v)
 		}
 	})
 }
