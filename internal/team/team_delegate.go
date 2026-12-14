@@ -145,13 +145,21 @@ func (h *Hub) delegate(ctx context.Context, me store.Session, r DelegateRequest)
 		if err := h.prepareDelegation(ctx, target); err != nil {
 			return mcpbus.Errorf("cannot resume %s: %v", h.nameOf(target), err), nil
 		}
+		if r.Mode != "" {
+			if !r.byUser && !modeWithinCeiling(r.Mode, h.ceilingFor(me)) {
+				return mcpbus.Errorf("%s", ceilingError(r.Mode, h.ceilingFor(me))), nil
+			}
+			if _, err := h.m.SetMode(ctx, target, agentd.ModeSetRequest{Mode: r.Mode, Reason: "delegated by " + h.nameOf(me.ID)}); err != nil {
+				return mcpbus.Errorf("cannot set %s to %s: %v", h.nameOf(target), r.Mode, err), nil
+			}
+		}
 		if _, err := h.Send(store.BusMessage{Team: me.Team, From: me.ID, FromName: me.Name, To: target, Kind: "task", Text: r.Task}, recips); err != nil {
 			return mcpbus.Result{}, err
 		}
 		return mcpbus.Text(fmt.Sprintf("Task sent to %s; they will report back to you.", h.nameOf(target))), nil
 	}
-	if !r.byUser && r.Mode != "" && !modeWithinCeiling(r.Mode, h.settings(me.Team).Mode) {
-		return mcpbus.Errorf("requested mode exceeds the team ceiling"), nil
+	if !r.byUser && r.Mode != "" && !modeWithinCeiling(r.Mode, h.ceilingFor(me)) {
+		return mcpbus.Errorf("%s", ceilingError(r.Mode, h.ceilingFor(me))), nil
 	}
 	spec := MemberSpec{Agent: r.Agent, Model: r.Model, Mode: r.Mode, Effort: r.Effort, Name: r.Name, Role: r.Role, Device: r.Device, Dir: r.Dir}
 	if spec.Agent == "" {
@@ -170,6 +178,9 @@ func (h *Hub) delegate(ctx context.Context, me store.Session, r DelegateRequest)
 				break
 			}
 		}
+	}
+	if spec.Mode == "" {
+		spec.Mode = h.modeOf(me.ID) // a new teammate starts in its delegator's mode
 	}
 	if _, ok := findAgent(h.m.Agents(), spec.Agent); !ok && agentd.IsLocalNode(spec.Device) {
 		return mcpbus.Errorf("unknown agent %q (available: %s)", spec.Agent, h.agentList()), nil
@@ -271,4 +282,9 @@ func (h *Hub) prepareDelegation(ctx context.Context, id string) error {
 			}
 		}
 	}
+}
+
+// ceilingError says what mode a delegation may ask for and how to raise it.
+func ceilingError(asked, ceiling string) string {
+	return fmt.Sprintf("requested mode %q exceeds the team ceiling %q (the higher of the team's mode setting and your own mode); raise it by setting the team's mode or by asking the person to switch you to %q", asked, ceiling, asked)
 }

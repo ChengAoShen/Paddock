@@ -149,6 +149,9 @@ type verdict struct {
 	res     Resolution
 	mode    string
 	dur     time.Duration
+	// said is what the answerer wrote with the answer, allow or deny: it
+	// reaches the agent as a note.
+	said string
 }
 
 // ApprovalContext is what the team layer knows about a session, for
@@ -285,8 +288,9 @@ func (svc *approvalSvc) verdictFor(a *Approval, req AnswerRequest) (verdict, err
 		by = "user"
 	}
 	v := verdict{res: Resolution{ID: a.ID, Type: a.Type, By: by, Rule: req.RuleID, Auto: req.RuleID != "" || (by != "user" && by != "batch")}}
+	v.said = strings.TrimSpace(req.Reason)
 	if isReject(req.Decision) {
-		v.res.Reason = strings.TrimSpace(req.Reason)
+		v.res.Reason = v.said
 	}
 	switch a.Type {
 	case ApprovalQuestion:

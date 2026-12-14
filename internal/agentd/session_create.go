@@ -29,6 +29,8 @@ type CreateRequest struct {
 	// Mode is a permission mode (ask, edit, plan, auto, bypass) or the agent's
 	// own mode id.
 	Mode string `json:"mode,omitempty"`
+	// WorkMode: see Meta.WorkMode.
+	WorkMode string `json:"work_mode,omitempty"`
 	// Effort is the reasoning effort to select, when the agent offers it.
 	// Empty model, mode and effort come from the agent's defaults
 	// (defaults.json, see Defaults).
@@ -151,6 +153,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	if claudeCode(a) {
 		meta.SignIn = m.currentSignIn() // who the conversation will belong to
 	}
+	meta.WorkMode = NormalizeMode(req.WorkMode)
 	if pm := normalizeFor(a, req.Mode); pm != "" {
 		meta.PermissionMode, meta.Mode = pm, ""
 	} else if req.Mode != "" {
