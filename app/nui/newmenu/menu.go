@@ -393,7 +393,11 @@ func (s *Menu) listPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 
 // templateMenu is a saved template's ⋯ in the list: rename it, delete it.
 func (s *Menu) templateMenu(c *ui.Context, p *nui.Page, id, name string) {
-	nui.IconBtn(c.Key("newmenu-tplmore:"+id), "more", nui.T("More")+": "+name, 14).Shrink(0).PopoverMenuButton(func(m *ui.Menu) {
+	b := nui.IconBtn(c.Key("newmenu-tplmore:"+id), "more", nui.T("More")+": "+name, 14).Shrink(0)
+	if p.Phone {
+		b.Size(44, 44) // a finger's target (the list's rows are taller than it)
+	}
+	b.PopoverMenuButton(func(m *ui.Menu) {
 		if nui.MenuLine(m.Item(nui.T("Rename…")).ID("rename"), "rename", nui.T("Rename…"), "").Chosen() {
 			s.rename, s.name = id, name
 		}

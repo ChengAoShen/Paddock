@@ -255,6 +255,13 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 			if (!pr.Installed || update) && pr.Install != "" {
 				installButton(c, p, st, pr, m.dev(), update, !full)
 			}
+			if pr.Installed && m.here && p.Phone {
+				// A phone: Set up and Defaults behind one ⋯ of a finger's
+				// size, leaving the name its room (two small buttons cut
+				// it to "Claude Co…" at 360 wide).
+				phoneActions(c, st, pr, full)
+				return
+			}
 			if pr.Installed && m.here {
 				if nui.Btn(c, nui.T("Set up"), "", nui.BtnDefault, nui.BtnSm).Disabled(!full).Clicked() && full {
 					openSetup(st, pr.ID)
@@ -273,6 +280,32 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 			}
 		})
 	})
+}
+
+// phoneActions is a phone row's ⋯: Set up, and Defaults (or Done while
+// they are open).
+func phoneActions(c *ui.Context, st *state, pr client.Program, full bool) {
+	if st.open == pr.ID {
+		if nui.Btn(c, nui.T("Done"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+			st.open = ""
+		}
+		return
+	}
+	b := nui.IconBtn(c.Key("more"), "more", nui.T("More")+": "+pr.Name, 16).Size(44, 44).Margin(-6, -8, -6, 0)
+	if !full {
+		// Set up and Defaults need the full app (the desktop buttons are
+		// Disabled): a dimmed ⋯ rather than one that does nothing.
+		b.Disabled(true)
+		return
+	}
+	b.PopoverMenuButton(func(m *ui.Menu) {
+		if nui.MenuLine(m.Item(nui.T("Set up")).ID("setup"), "settings", nui.T("Set up"), "").Chosen() {
+			openSetup(st, pr.ID)
+		}
+		if nui.MenuLine(m.Item(nui.T("Defaults")).ID("defaults"), "wrench", nui.T("Defaults"), "").Chosen() {
+			st.open = pr.ID
+		}
+	}, nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}))
 }
 
 // limitLine says in one line what a program does under Paddock: one

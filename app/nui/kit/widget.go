@@ -167,10 +167,12 @@ func Stat(c *ui.Context, num string, col ui.Color, lines ...string) ui.Element {
 		col = k.Text
 	}
 	size := StatSize(num)
-	// A long number shrinks, then gives way to an ellipsis: it never runs
-	// out of a 1×1 cell (the row clips, the number may shrink).
+	// A long number is drawn smaller (StatSize) and the row clips: it never
+	// runs out of a 1×1 cell.
 	return ui.Row(c).Gap(7).AlignItems(ui.Center).MinWidth(0).Shrink(0).Clip().Children(func() {
-		ui.Text(c, num).FontSize(size).FontWeight(700).LineHeight(1).TextColor(col).SingleLine().Shrink(0.2).MinWidth(0)
+		// The number keeps its width: the lines beside it give way first
+		// (a phone's half-width cell cut "3/4" to "3…" for a long label).
+		ui.Text(c, num).FontSize(size).FontWeight(700).LineHeight(1).TextColor(col).SingleLine().Shrink(0)
 		if len(lines) == 0 {
 			return
 		}

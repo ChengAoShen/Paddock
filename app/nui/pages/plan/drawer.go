@@ -196,11 +196,11 @@ func drawerBody(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d *d
 	case drRule:
 		e := d.rule
 		if !editable(p, w) {
-			ui.RichText(c, sentenceSpans(c, w, e.r)...).FontSize(nui.FS).LineHeight(1.6)
+			sentence(c, sentenceSpans(c, w, e.r))
 			sayBox(c, &e.r.What.Text, "", true)
 			ruleMeta(c, w, e.r)
 		} else {
-			ui.RichText(c, sentenceSpans(c, w, mustRule(e))...).FontSize(nui.FS).LineHeight(1.6)
+			sentence(c, sentenceSpans(c, w, mustRule(e)))
 			sayBox(c, &e.r.What.Text, whatPlaceholder(e), false)
 			ruleFields(c, p, w, e)
 			nui.FieldRow(c, nui.T("Name"), func() {

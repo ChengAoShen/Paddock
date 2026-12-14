@@ -13,6 +13,18 @@ import (
 // Defaults button of its row.
 func openDefaults(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
+	// A phone's row has Defaults behind its ⋯.
+	if _, ok := tt.Find(nui.T("More") + ": " + name); ok {
+		if err := tt.Click(nui.T("More") + ": " + name); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if err := tt.ChooseMenuItem("Defaults"); err != nil {
+			t.Fatalf("%v; menu %q", err, tt.Menu())
+		}
+		tt.Frame()
+		return
+	}
 	row, ok := tt.Find(name)
 	btn, ok2 := tt.Find("Defaults")
 	if !ok || !ok2 {
