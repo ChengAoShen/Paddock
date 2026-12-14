@@ -395,6 +395,8 @@ type Approval struct {
 	Limit *LimitInfo `json:"limit,omitempty"`
 	// Suggestion is the secretary's advice on it, when it gave one.
 	Suggestion *SecretarySuggestion `json:"suggestion,omitempty"`
+	// Escalated: an agent it was routed to left it to the person.
+	Escalated bool `json:"escalated,omitempty"`
 }
 
 // Question is one question an agent asks: choose one or several options,

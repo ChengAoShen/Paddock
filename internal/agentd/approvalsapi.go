@@ -24,6 +24,7 @@ import (
 //	POST   /v1/sessions/{id}/mode/revoke     end a temporary mode now -> Meta
 func (svc *approvalSvc) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/approvals", func(w http.ResponseWriter, r *http.Request) { reply(w, svc.m.HumanApprovals(), nil) })
+	mux.HandleFunc("GET /v1/approvals/routed", func(w http.ResponseWriter, r *http.Request) { reply(w, svc.m.RoutedApprovals(), nil) })
 	mux.HandleFunc("POST /v1/approvals/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var req AnswerRequest
 		if !decode(w, r, &req) {

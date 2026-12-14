@@ -133,6 +133,9 @@ func (h *Hub) escalatedApproval(id string) bool {
 	return false
 }
 
+// ApprovalEscalated is escalatedApproval for agentd's list.
+func (h *Hub) ApprovalEscalated(id string) bool { return h.escalatedApproval(id) }
+
 const escalatedKey = "approval.escalated."
 
 // approvalPathsInside checks the paths identified by the permission adapter.

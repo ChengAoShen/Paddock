@@ -292,6 +292,8 @@ type AgentdApproval struct {
 	} `json:"danger,omitempty"`
 	ModeRequest *AgentdModeRequest `json:"mode_request,omitempty"`
 	Question    *AgentdQuestion    `json:"question,omitempty"`
+	// Escalated: the agent it was routed to sent it on to the person.
+	Escalated bool `json:"escalated,omitempty"`
 }
 
 // AgentdModeGrant is a time-boxed permission mode.
