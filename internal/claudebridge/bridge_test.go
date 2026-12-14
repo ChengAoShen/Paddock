@@ -506,7 +506,8 @@ func TestNextTurnPastWhitespaceAndLocalReply(t *testing.T) {
 func TestEffortChangeKeepsTheRun(t *testing.T) {
 	forModes(t, func(t *testing.T, mode string) {
 		b := newFakeMode(t, 2, mode)
-		req := first(t, b, translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("hi")}}}, "again")
+		// with a tool: not a one-off ask, whose run is let go once answered
+		req := first(t, b, translate.MsgRequest{Model: "m", Tools: []translate.Tool{echoTool}, Messages: []translate.Message{{Role: "user", Content: text("hi")}}}, "again")
 		var told resends
 		body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req, Effort: "high", OnResend: told.on}))
 		if !strings.Contains(body, "effort=high") {

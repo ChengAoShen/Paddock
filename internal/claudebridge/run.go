@@ -100,6 +100,7 @@ type run struct {
 	contextTokens int       // latest model request and reply
 	parked        time.Time // when it last came to wait (stWaiting, stIdle)
 	hist          string    // the conversation its latest reply answers (histKey)
+	oneOff        bool      // started for a one-off ask: shelved once answered (shelveOneOff)
 	session       string    // the Paddock session it serves (Caller), for Drop
 	retry         string    // why its turn runs again as -p, when stream gave no reply
 	// toolsChanged: tools were added since Claude Code listed them, to be
@@ -143,6 +144,9 @@ func (r *run) stopTimer() {
 func (r *run) park(state int, d time.Duration) {
 	if r.tui {
 		r.b.tuiWorked(r.dir) // b.mu, never under r.mu (findWaiting takes them the other way)
+	}
+	if state == stIdle && r.shelveOneOff() {
+		return
 	}
 	r.mu.Lock()
 	if r.state == stDead {

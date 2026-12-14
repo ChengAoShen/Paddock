@@ -389,6 +389,9 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 	if err != nil {
 		return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{}), nil
 	}
+	r.mu.Lock()
+	r.oneOff = isOneOff(t)
+	r.mu.Unlock()
 	return b.told(ctx, t, r, why)
 }
 

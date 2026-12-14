@@ -55,6 +55,7 @@ type suspended struct {
 	hist   string
 	print  bool
 	branch bool
+	oneOff bool // a one-off ask's (shelveOneOff)
 }
 
 // drop removes the session's files: a -p session's alone, as it may be in
@@ -91,6 +92,49 @@ func (r *run) suspensionLocked() *suspended {
 	keep()
 	return &suspended{sid: sid, projects: projects, dir: r.dir, model: r.model, effort: r.effort, fast: r.fast, thinkOff: r.thinkOff,
 		sysHash: r.sysHash, toolsHash: r.toolsHash, web: r.web, reply: r.reply, at: time.Now(), print: !r.tui}
+}
+
+// One-off asks (magpie's shelveOneOff): a request with no tools and no
+// reply yet is mostly asked once and never followed (a title, a summary,
+// a classifier's verdict), and a run kept idle for it held a place for
+// IdleKeep for nothing. Its run ends once it has answered, its session
+// suspended, so a conversation that does go on (one whose client offers no
+// tools) resumes it rather than being told it all; at most oneOffMost such
+// suspensions are kept, the oldest let go first.
+const oneOffMost = 16
+
+// isOneOff says t is a one-off ask.
+func isOneOff(t Turn) bool {
+	return !hasHistory(t) && len(agentTools(t.Req.Tools)) == 0 && webSearchTool(t.Req.Tools) == ""
+}
+
+// shelveOneOff ends r, a one-off ask's run that has answered, suspending
+// it; false when it isn't one, or can't be suspended (it is kept idle).
+func (r *run) shelveOneOff() bool {
+	r.b.mu.Lock()
+	r.mu.Lock()
+	if !r.oneOff || r.state == stDead {
+		r.mu.Unlock()
+		r.b.mu.Unlock()
+		return false
+	}
+	r.oneOff = false
+	r.state = stIdle
+	s := r.suspensionLocked()
+	if s == nil {
+		r.mu.Unlock()
+		r.b.mu.Unlock()
+		return false
+	}
+	s.oneOff = true
+	r.state = stDead
+	r.stopTimer()
+	r.b.recordStopLocked(r.session, "one-off ask answered")
+	r.mu.Unlock()
+	r.b.mu.Unlock()
+	r.b.addSuspended(s)
+	r.proc.Kill()
+	return true
 }
 
 // idleOut ends a run kept idle too long, suspending it.
@@ -133,6 +177,23 @@ func (b *Bridge) addSuspended(s *suspended) {
 	// for what is left of SuspendKeep: one taken up from the last start
 	// (persist.go) was suspended a while ago
 	s.timer = time.AfterFunc(max(b.opt.SuspendKeep-time.Since(s.at), time.Second), func() { b.expire(s) })
+	for oneOffs := 0; ; oneOffs = 0 {
+		var oldest *suspended
+		for _, o := range b.suspended {
+			if o.oneOff {
+				oneOffs++
+				if oldest == nil || o.at.Before(oldest.at) {
+					oldest = o
+				}
+			}
+		}
+		if oneOffs <= oneOffMost {
+			break
+		}
+		oldest.timer.Stop()
+		delete(b.suspended, oldest.sid)
+		drop = append(drop, oldest)
+	}
 	for len(b.suspended) > maxSuspended {
 		var oldest *suspended
 		for _, o := range b.suspended {

@@ -103,9 +103,9 @@ func TestIdleRunSuspendedAndResumed(t *testing.T) {
 func TestRunLetGoForRoomIsResumed(t *testing.T) {
 	needTUI(t)
 	b := newFakeMode(t, 1, ModeInteractive)
-	a := first(t, b, translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("one")}}}, "two")
+	a := first(t, b, translate.MsgRequest{Model: "m", Tools: []translate.Tool{echoTool}, Messages: []translate.Message{{Role: "user", Content: text("one")}}}, "two")
 	// another conversation takes the only place: the idle run is let go
-	other := translate.MsgRequest{Model: "m", System: translate.SystemPrompt{{Type: "text", Text: "other"}},
+	other := translate.MsgRequest{Model: "m", Tools: []translate.Tool{echoTool}, System: translate.SystemPrompt{{Type: "text", Text: "other"}},
 		Messages: []translate.Message{{Role: "user", Content: text("elsewhere")}}}
 	if body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: other})); !strings.Contains(body, "turn=1") {
 		t.Fatalf("%s", body)
@@ -218,8 +218,8 @@ func TestResumeArgs(t *testing.T) {
 // it all by a new run. A run that ends unsuspended leaves no session.
 func TestPrintRunSuspendedAndResumed(t *testing.T) {
 	b := newFake(t, 1)
-	a := first(t, b, translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("one")}}}, "two")
-	other := translate.MsgRequest{Model: "m", System: translate.SystemPrompt{{Type: "text", Text: "other"}},
+	a := first(t, b, translate.MsgRequest{Model: "m", Tools: []translate.Tool{echoTool}, Messages: []translate.Message{{Role: "user", Content: text("one")}}}, "two")
+	other := translate.MsgRequest{Model: "m", Tools: []translate.Tool{echoTool}, System: translate.SystemPrompt{{Type: "text", Text: "other"}},
 		Messages: []translate.Message{{Role: "user", Content: text("elsewhere")}}}
 	readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: other}))
 	b.mu.Lock()
@@ -296,4 +296,58 @@ func TestSuspendedSurviveRestart(t *testing.T) {
 			t.Fatal("the file was left to be taken up again")
 		}
 	})
+}
+
+// A one-off ask (no tools, no reply yet) ends its run once answered, its
+// session suspended (magpie's shelveOneOff): its place is free at once, and
+// a conversation that goes on resumes the session. At most oneOffMost are
+// kept, the oldest let go first.
+func TestOneOffAskShelved(t *testing.T) {
+	forModes(t, func(t *testing.T, mode string) {
+		b := newFakeMode(t, 2, mode)
+		req := first(t, b, translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("a title, please")}}}, "go on")
+		s := b.onlySuspended(t)
+		if !s.oneOff {
+			t.Fatalf("%+v", s)
+		}
+		var told resends
+		body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req, OnResend: told.on}))
+		if !strings.Contains(body, "turn=2") || len(told.all()) != 0 {
+			t.Fatalf("not resumed (%q): %s", told.all(), body)
+		}
+		// the turn after has a reply: its run is kept idle
+		if busy, w, idle, _ := b.count(); idle != 1 || busy+w != 0 {
+			t.Fatalf("%d busy, %d waiting, %d idle", busy, w, idle)
+		}
+	})
+}
+
+func TestOneOffsAtMost(t *testing.T) {
+	b := newFake(t, 1)
+	for i := 0; i < oneOffMost+3; i++ {
+		b.addSuspended(&suspended{sid: newSessionID(), projects: t.TempDir(), oneOff: true, at: time.Now().Add(time.Duration(i) * time.Second)})
+	}
+	b.mu.Lock()
+	n := len(b.suspended)
+	b.mu.Unlock()
+	if n != 0 { // no transcript: none is kept
+		t.Fatalf("%d kept", n)
+	}
+	for i := 0; i < oneOffMost+3; i++ {
+		s := &suspended{sid: newSessionID(), projects: t.TempDir(), oneOff: i > 0, at: time.Now().Add(time.Duration(i) * time.Second)}
+		os.MkdirAll(filepath.Join(s.projects, "p"), 0o700)
+		os.WriteFile(filepath.Join(s.projects, "p", s.sid+".jsonl"), []byte("{}\n"), 0o600)
+		b.addSuspended(s)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	ones := 0
+	for _, s := range b.suspended {
+		if s.oneOff {
+			ones++
+		}
+	}
+	if ones != oneOffMost || len(b.suspended) != oneOffMost+1 {
+		t.Fatalf("%d one-offs of %d", ones, len(b.suspended))
+	}
 }
