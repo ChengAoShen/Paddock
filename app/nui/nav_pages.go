@@ -71,7 +71,7 @@ func (a *App) navCountsOf(w *client.Workspace) navCounts {
 	if w == nil {
 		return n
 	}
-	n.attention, _, _, _, _ = client.AttentionCounts(w.Attention)
+	n.attention = client.NeedsYouCount(w.Attention)
 	for _, ag := range w.Agents {
 		if ag.Role != client.RoleSubagent && !IsHistory(ag) {
 			n.sessions++

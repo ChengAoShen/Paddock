@@ -255,7 +255,7 @@ var inspectButton func(label string, button, icon, text ui.Element)
 // Btn is a button of the pages. icon names an icon before the label (""
 // for none). Read Clicked, or give OnClick; Disabled dims it.
 //
-//	if nui.Btn(c, nui.T("Check now"), "", nui.BtnDefault, nui.BtnSm).Clicked() { … }
+//	if nui.Btn(c, nui.T("Retry"), "", nui.BtnDefault, nui.BtnSm).Clicked() { … }
 func Btn(c *ui.Context, label, icon string, kind BtnKind, size BtnSize) ui.Element {
 	k := Tok(c)
 	h, px, fs := float32(32), float32(12), float32(FSSm)

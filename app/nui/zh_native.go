@@ -3,9 +3,8 @@ package nui
 // zhNative are the Chinese of strings added since the web pages (whose
 // strings are in zh_gen.go).
 var zhNative = map[string]string{
-	"Attach":          "添加附件",
-	"{0}h":            "{0} 小时",
-	"{0} · {1}% left": "{0} · 剩余 {1}%",
+	"Attach": "添加附件",
+	"{0}h":   "{0} 小时",
 	// Approval rules: what a Hub's rule says beyond the form.
 	"Tool kind": "工具类型",
 	// Subscriptions & quotas: more accounts, and how they take turns.
@@ -29,7 +28,6 @@ var zhNative = map[string]string{
 	"From your SSH config":                 "来自你的 SSH 配置",
 	"Password, if no SSH key":              "密码，没有 SSH 密钥时填",
 	"Used once to set up a key, not saved": "只用一次来装密钥，不保存",
-	"End-to-end encrypted":                 "端到端加密",
 	// Quota windows that limit one part of a plan.
 	"Extra usage":                            "额外用量",
 	"Apps":                                   "应用",
@@ -37,7 +35,6 @@ var zhNative = map[string]string{
 	"Add a subscription to turn it on":       "添加订阅后才能打开",
 	"Import conversations from other agents": "导入其他 Agent 的对话",
 	"Choose a vendor":                        "选择服务商",
-	"Choose a provider":                      "选择服务商",
 	"API key":                                "API Key",
 	"Get a key: {0}":                         "获取 Key：{0}",
 	"Add to the pool":                        "加入额度池",

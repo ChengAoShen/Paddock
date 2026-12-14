@@ -334,9 +334,27 @@ func ActionableAttention(items []AttentionItem) []AttentionItem {
 // HasTaskAttention reports whether a task has an item requiring action.
 func HasTaskAttention(w *Workspace, taskID string) bool {
 	for _, item := range AttentionForTask(w, taskID) {
-		if item.Kind != AttentionMessage {
+		if item.NeedsYou() {
 			return true
 		}
 	}
 	return false
+}
+
+// NeedsYou: the item waits on the person's decision (an approval, a
+// block, a deadline at risk). Finished work to review goes to 待验收 and
+// an unread message is only a message: neither is "needs you".
+func (it AttentionItem) NeedsYou() bool {
+	return it.Kind != AttentionMessage && it.Kind != AttentionReview
+}
+
+// NeedsYouCount is how many of items need the person (NeedsYou).
+func NeedsYouCount(items []AttentionItem) int {
+	n := 0
+	for _, it := range items {
+		if it.NeedsYou() {
+			n++
+		}
+	}
+	return n
 }

@@ -46,11 +46,8 @@ func boardTasks(w *client.Workspace, inView []client.Agent, now time.Time) []cli
 	return out
 }
 
-// colsOpts shape the columns: the board's page, or the overview's
-// compact widget (counts and the top few cards, no actions).
+// colsOpts shape the board's columns.
 type colsOpts struct {
-	compact bool
-	top     int // cards per column when compact
 	// colW, when set, is each column's width, the row scrolling sideways
 	// (a phone: four columns do not fit across its width).
 	colW float32
@@ -86,18 +83,13 @@ func columnsView(c *ui.Context, p *nui.Page, w *client.Workspace, inView []clien
 	now := time.Now()
 	sums := boardTasks(w, inView, now)
 	gap, pad := float32(12), float32(8)
-	if o.compact {
-		gap, pad = 8, 6
-	}
 	var row ui.Element
 	if o.colW > 0 {
 		row = nui.ScrollX(c, nil).Gap(gap).AlignItems(ui.Start).PaddingBottom(nui.ScrollGutter)
 	} else {
 		row = ui.Row(c).Gap(gap).AlignItems(ui.Start)
 	}
-	if !o.compact {
-		row.MarginTop(8)
-	}
+	row.MarginTop(8)
 	row.Children(func() {
 		for _, cl := range colDefs() {
 			var list []client.TaskSummary
@@ -110,9 +102,7 @@ func columnsView(c *ui.Context, p *nui.Page, w *client.Workspace, inView []clien
 			if o.colW > 0 {
 				box.Grow(0).Basis(o.colW).Width(o.colW).Shrink(0)
 			}
-			if !o.compact {
-				box.MinHeight(120)
-			}
+			box.MinHeight(120)
 			box.Children(func() {
 				ui.Column(c).Padding(4, 6, 8, 6).Gap(2).Children(func() {
 					ui.Row(c).Gap(6).Children(func() {
@@ -125,10 +115,6 @@ func columnsView(c *ui.Context, p *nui.Page, w *client.Workspace, inView []clien
 					}
 				})
 				ui.Column(c).Gap(8).Children(func() {
-					if o.compact {
-						compactCards(c, p, w, list, now, o.top, cl.phase)
-						return
-					}
 					if cl.phase == client.PhaseFinished {
 						finishedColumn(c, p, w, list, now)
 						return
@@ -137,30 +123,12 @@ func columnsView(c *ui.Context, p *nui.Page, w *client.Workspace, inView []clien
 						ui.Text(c, nui.T(emptyWords[cl.phase])).FontSize(nui.FSXs).TextColor(k.Text3).Padding(4, 6)
 					}
 					for _, s := range list {
-						taskCard(c.Key(s.Task.ID), p, w, s, now, false)
+						taskCard(c.Key(s.Task.ID), p, w, s, now)
 					}
 				})
 			})
 		}
 	})
-}
-
-// compactCards are a compact column's top cards and how many more.
-func compactCards(c *ui.Context, p *nui.Page, w *client.Workspace, list []client.TaskSummary, now time.Time, top int, phase string) {
-	k := nui.Tok(c)
-	if top <= 0 {
-		top = 3
-	}
-	if len(list) == 0 && emptyWords[phase] != "" {
-		ui.Text(c, nui.T(emptyWords[phase])).FontSize(nui.FSXs).TextColor(k.Text3).Padding(2, 6)
-	}
-	for i, s := range list {
-		if i == top {
-			nui.Faint(c, nui.T("{0} more tasks", len(list)-top)).Padding(0, 6)
-			break
-		}
-		taskCard(c.Key(s.Task.ID), p, w, s, now, true)
-	}
 }
 
 var emptyWords = map[string]string{
@@ -210,14 +178,14 @@ func finishedColumn(c *ui.Context, p *nui.Page, w *client.Workspace, list []clie
 	}
 	if open {
 		for _, s := range list {
-			taskCard(c.Key(s.Task.ID), p, w, s, now, false)
+			taskCard(c.Key(s.Task.ID), p, w, s, now)
 		}
 	}
 }
 
 // taskCard is one task's card: its project, title, what it needs or
 // does, and its members.
-func taskCard(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSummary, now time.Time, compact bool) {
+func taskCard(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSummary, now time.Time) {
 	k := nui.Tok(c)
 	card := kit.Card(c).Padding(10, 12).Gap(6).Cursor(ui.CursorPointer).Label(s.Task.Title)
 	if card.Hovered() {
@@ -239,10 +207,6 @@ func taskCard(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSumm
 		})
 		ui.Text(c, s.Task.Title).FontSize(12.5).FontWeight(700).LineHeight(1.3).TextColor(k.Text).MaxLines(2).Tooltip(s.Task.Title)
 		itsTaskLine(c, w, s)
-		if compact {
-			memberRow(c, p, w, s)
-			return
-		}
 		switch s.Phase {
 		case client.PhaseNeeds:
 			needsBody(c, p, w, s)

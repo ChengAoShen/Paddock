@@ -100,7 +100,7 @@ func full85(m *client.Mock) client.Source {
 }
 
 // Under 80% the header has no Compact now, and the ⋯ never has it
-// (docs/PLAN-整修.md 3.1: it shows when the context needs it).
+// (docs/archive/PLAN-整修.md 3.1: it shows when the context needs it).
 func TestCompactNowOnlyFrom80(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false) // 62%
 	tt := ui.NewTester(a.View, 1440, 900)

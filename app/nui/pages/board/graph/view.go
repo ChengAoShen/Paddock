@@ -46,17 +46,6 @@ func View(c *ui.Context, p *nui.Page, agents []client.Agent) ui.Element {
 	return outer
 }
 
-// Compact is the graph for the overview's widget: the same layout and
-// cards, fitted to the box it is given, read-only. It has a view of its
-// own (the board's zoom, selection and card positions are left as they
-// are), writes no prefs, takes no keys and no wheel (the overview
-// scrolls); a click on a card opens it (nui.OpenAgent, ⌘-click beside).
-func Compact(c *ui.Context, p *nui.Page, agents []client.Agent) ui.Element {
-	outer := ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch)
-	outer.Children(func() { canvas(c, p, agents, outer.LayoutBounds().W, true) })
-	return outer
-}
-
 func canvas(c *ui.Context, p *nui.Page, agents []client.Agent, outerW float32, compact bool) {
 	k := nui.Tok(c)
 	w := p.Workspace()

@@ -21,12 +21,14 @@ type Account struct {
 	// Key is who a signed-in account is, hashed (MachineSignIn.Key);
 	// Machine is the machine its sign-in was copied from ("" for one
 	// signed in on the Hub).
-	Key       string        `json:"key,omitempty"`
-	Machine   string        `json:"machine,omitempty"`
-	Label     string        `json:"label"`
-	Plan      string        `json:"plan,omitempty"`
-	Icon      string        `json:"icon"`
-	Category  string        `json:"category"` // subscription | coding-plan | payg | local
+	Key      string `json:"key,omitempty"`
+	Machine  string `json:"machine,omitempty"`
+	Label    string `json:"label"`
+	Plan     string `json:"plan,omitempty"`
+	Icon     string `json:"icon"`
+	Category string `json:"category"` // subscription | coding-plan | payg | local
+	// Billing is the gateway's billing kind (GatewayProvider.Billing).
+	Billing   string        `json:"billing,omitempty"`
 	Windows   []QuotaWindow `json:"windows"`
 	RestUntil time.Time     `json:"rest_until,omitzero"`
 	RestWhy   string        `json:"rest_why,omitempty"`
@@ -300,4 +302,15 @@ type DecisionCode struct {
 type GroupSeat struct {
 	Ref     string `json:"ref"`
 	Account string `json:"account,omitempty"`
+}
+
+// BillsPlan: the account bills by plan (the gateway's billing kind
+// "plan": a subscription or a coding plan), which is what the Hub counts
+// as a subscription for the Secretary Bot. A gateway older than the
+// billing kind: the quota page's categories that bill so.
+func (a Account) BillsPlan() bool {
+	if a.Billing != "" {
+		return a.Billing == "plan"
+	}
+	return a.Category == "subscription" || a.Category == "coding-plan"
 }

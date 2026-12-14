@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"paddock/internal/team"
 )
 
 // job is a runner's handle on its run.
@@ -165,7 +167,7 @@ func (x *job) last(kinds ...string) (int, Step) {
 }
 
 // tree records the tree's team and root and tags the team.
-func (x *job) tree(n Node, lead string) {
+func (x *job) tree(n Seat, lead string) {
 	x.e.update(x.c, func(r *Run) {
 		if r.Team == "" {
 			r.Team = n.Team
@@ -200,16 +202,16 @@ func (x *job) await(ctx context.Context, i int) (Turn, error) {
 	return x.e.rt.WaitTurn(ctx, s.Session, m)
 }
 
-func (x *job) node(m Member, name, role, prompt, title string) NodeSpec {
+func (x *job) node(m team.MemberSpec, name, role, prompt, title string) SeatSpec {
 	d := x.def()
 	m = d.member(m)
 	m.Name, m.Role = firstNonEmpty(name, m.Name), firstNonEmpty(role, m.Role)
-	return NodeSpec{Member: m, Prompt: prompt, Title: title, Direct: d.Direct, AutoApprove: d.AutoApprove}
+	return SeatSpec{MemberSpec: m, Prompt: prompt, Title: title, Direct: d.Direct, AutoApprove: d.AutoApprove}
 }
 
-func (x *job) treeSpec(template string, lead Member, workers []Member, goal string) TreeSpec {
+func (x *job) treeSpec(template string, lead team.MemberSpec, workers []team.MemberSpec, goal string) TreeSpec {
 	d := x.def()
-	ws := make([]Member, len(workers))
+	ws := make([]team.MemberSpec, len(workers))
 	for i, w := range workers {
 		ws[i] = d.member(w)
 	}
@@ -438,15 +440,15 @@ func runPipeline(ctx context.Context, x *job) error {
 		}
 		prompt = header + "\n\n" + prompt
 		r := x.run()
-		var node Node
+		var node Seat
 		var err error
 		if i < 0 {
-			node, err = x.e.rt.NewTree(ctx, x.treeSpec(KindSingle, st.Member, nil, prompt))
+			node, err = x.e.rt.NewTree(ctx, x.treeSpec(KindSingle, st.MemberSpec, nil, prompt))
 			if err == nil {
 				x.tree(node, "")
 			}
 		} else {
-			node, err = x.e.rt.Continue(ctx, last.Session, x.node(st.Member, st.Name, "stage", prompt, r.Name+" · "+st.Name))
+			node, err = x.e.rt.Continue(ctx, last.Session, x.node(st.MemberSpec, st.Name, "stage", prompt, r.Name+" · "+st.Name))
 			if err == nil {
 				x.e.rt.Tag(r.Team, x.e.tag(r), node.Session)
 				x.e.rt.Stop(context.Background(), last.Session)

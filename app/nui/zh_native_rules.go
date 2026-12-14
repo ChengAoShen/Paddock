@@ -41,22 +41,10 @@ func init() {
 		// the list
 		"No rules yet":                           "还没有规则",
 		"Ended":                                  "已结束",
-		"Last run failed":                        "上次失败",
-		"Last run succeeded":                     "上次成功",
-		"Last run succeeded {0}":                 "上次成功：{0}",
 		"{0} (copy)":                             "{0}（副本）",
 		"Other runs":                             "其他运行",
 		"Pipelines, and rules that were deleted": "流水线，以及已删除的规则",
 		// the examples
-		"Every morning, run the tests and fix what fails":                                                                             "每天早上跑测试并修好失败的",
-		"When CI fails, have an agent fix it":                                                                                         "CI 失败时让 Agent 去修",
-		"When a PR is opened, have a reviewer look at it":                                                                             "有新 PR 时让审查人看",
-		"When an agent finishes, hand its work to a reviewer":                                                                         "某 Agent 做完后交给审查人",
-		"When quota is about to expire, start the queued work":                                                                        "额度快过期时开始排队的任务",
-		"Run the tests. Fix whatever fails, run them again, and open a PR when they pass.":                                            "跑测试。修好失败的，再跑一遍，全部通过后开一个 PR。",
-		"CI failed. Find the cause in the log, fix it, and open a PR.":                                                                "CI 失败了。从日志里找出原因，修好，开一个 PR。",
-		"Review the new pull request: read the change, run it, and leave comments on what should change.":                             "审查这个新 PR：读改动、跑一遍，在需要改的地方留评论。",
-		"Review the change before it is merged.":                                                                                      "合并前审查这次改动。",
 		"Quota that would go unused is about to reset. Take the next unfinished item from the project's plan or TODO and work on it.": "有额度快要重置、用不完了。从项目的计划或 TODO 里取下一件没做完的事来做。",
 	} {
 		zhNative[en] = zh

@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"paddock/internal/team"
 )
 
 // schedRule is a schedule rule that starts a single agent in dir.
@@ -151,7 +153,7 @@ func TestScheduleRuleSurvivesRestart(t *testing.T) {
 func stages(n int, l Limits) *Definition {
 	p := &Pipeline{}
 	for i := range n {
-		p.Stages = append(p.Stages, Stage{Name: fmt.Sprint("s", i+1), Member: Member{Agent: "claude"}, Prompt: "{{goal}}"})
+		p.Stages = append(p.Stages, Stage{Name: fmt.Sprint("s", i+1), MemberSpec: team.MemberSpec{Agent: "claude"}, Prompt: "{{goal}}"})
 	}
 	return &Definition{Kind: KindPipeline, Pipeline: p, Limits: l}
 }
@@ -264,9 +266,9 @@ func TestPipelineFake(t *testing.T) {
 	e := openTest(t, rt, nil)
 	defer e.Close()
 	r, err := e.Start(StartRequest{Workflow: KindPipeline, Dir: t.TempDir(), Goal: "feature", Definition: &Definition{Pipeline: &Pipeline{Stages: []Stage{
-		{Name: "plan", Member: Member{Agent: "claude"}, Prompt: "plan {{goal}}"},
-		{Name: "build", Member: Member{Agent: "codex", Model: "gpt"}, Prompt: "build after: {{previous}}"},
-		{Name: "check", Member: Member{Agent: "gemini"}, Prompt: "check after: {{previous}}"},
+		{Name: "plan", MemberSpec: team.MemberSpec{Agent: "claude"}, Prompt: "plan {{goal}}"},
+		{Name: "build", MemberSpec: team.MemberSpec{Agent: "codex", Model: "gpt"}, Prompt: "build after: {{previous}}"},
+		{Name: "check", MemberSpec: team.MemberSpec{Agent: "gemini"}, Prompt: "check after: {{previous}}"},
 	}}}})
 	if err != nil {
 		t.Fatal(err)
@@ -574,7 +576,7 @@ func TestWatchRulePR(t *testing.T) {
 	}
 	defer e.Close()
 	r, err := e.SaveRule(Rule{When: When{Kind: WhenWatch, Source: WatchPR, Repo: "o/r", PR: 7},
-		Where: Where{Dir: t.TempDir(), Definition: &Definition{Lead: Member{Agent: "codex"}}}, What: What{Text: "fix it"}})
+		Where: Where{Dir: t.TempDir(), Definition: &Definition{Lead: team.MemberSpec{Agent: "codex"}}}, What: What{Text: "fix it"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -626,8 +628,8 @@ func TestSavedWorkflowsAndAPI(t *testing.T) {
 		t.Fatalf("%d built-ins", len(list))
 	}
 	var d Definition
-	if code := call("POST", "/v1/workflows", Definition{Name: "FE+BE+QA", Kind: KindLead, Lead: Member{Agent: "claude"},
-		Workers: []Member{{Agent: "agy", Role: "frontend"}, {Agent: "codex", Role: "backend"}, {Agent: "claude", Role: "tests"}}}, &d); code != 200 || d.ID == "" {
+	if code := call("POST", "/v1/workflows", Definition{Name: "FE+BE+QA", Kind: KindLead, Lead: team.MemberSpec{Agent: "claude"},
+		Workers: []team.MemberSpec{{Agent: "agy", Role: "frontend"}, {Agent: "codex", Role: "backend"}, {Agent: "claude", Role: "tests"}}}, &d); code != 200 || d.ID == "" {
 		t.Fatalf("save: %d %+v", code, d)
 	}
 	d.Description = "fixed team"

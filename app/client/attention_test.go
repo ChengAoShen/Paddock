@@ -97,7 +97,11 @@ func TestMessageDoesNotRequireTaskAttention(t *testing.T) {
 		t.Fatalf("unread message must appear only as a message: %+v", w.Attention)
 	}
 	w.Attention = append(w.Attention, AttentionItem{Kind: AttentionReview, TaskID: "work"})
-	if !HasTaskAttention(w, "work") {
-		t.Fatal("finished work awaiting review requires attention")
+	if HasTaskAttention(w, "work") || NeedsYouCount(w.Attention) != 0 {
+		t.Fatal("finished work awaiting review is 待验收, not needs you")
+	}
+	w.Attention = append(w.Attention, AttentionItem{Kind: AttentionApproval, TaskID: "work"})
+	if !HasTaskAttention(w, "work") || NeedsYouCount(w.Attention) != 1 {
+		t.Fatal("an approval needs you")
 	}
 }

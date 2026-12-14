@@ -162,30 +162,30 @@ func (f *fakeRT) newSession(team, parent, prompt, mode string) string {
 	return id
 }
 
-func (f *fakeRT) NewTree(ctx context.Context, s TreeSpec) (Node, error) {
+func (f *fakeRT) NewTree(ctx context.Context, s TreeSpec) (Seat, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.trees++
 	team := fmt.Sprintf("t%d", f.trees)
-	return Node{Session: f.newSession(team, "", s.Goal, s.Lead.Mode), Team: team}, nil
+	return Seat{Session: f.newSession(team, "", s.Goal, s.Lead.Mode), Team: team}, nil
 }
 
-func (f *fakeRT) Continue(ctx context.Context, from string, s NodeSpec) (Node, error) {
+func (f *fakeRT) Continue(ctx context.Context, from string, s SeatSpec) (Seat, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return Node{Session: f.newSession(f.team[from], from, s.Prompt, s.Mode), Team: f.team[from]}, nil
+	return Seat{Session: f.newSession(f.team[from], from, s.Prompt, s.Mode), Team: f.team[from]}, nil
 }
 
-func (f *fakeRT) Attach(ctx context.Context, team, parent, dir string, s NodeSpec) (Node, error) {
+func (f *fakeRT) Attach(ctx context.Context, team, parent, dir string, s SeatSpec) (Seat, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return Node{Session: f.newSession(team, parent, "", s.Mode), Team: team}, nil
+	return Seat{Session: f.newSession(team, parent, "", s.Mode), Team: team}, nil
 }
 
-func (f *fakeRT) Delegate(ctx context.Context, from string, s NodeSpec) (Node, error) {
+func (f *fakeRT) Delegate(ctx context.Context, from string, s SeatSpec) (Seat, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return Node{Session: f.newSession(f.team[from], from, s.Prompt, s.Mode), Team: f.team[from]}, nil
+	return Seat{Session: f.newSession(f.team[from], from, s.Prompt, s.Mode), Team: f.team[from]}, nil
 }
 
 func (f *fakeRT) Prompt(ctx context.Context, session, text string) error {

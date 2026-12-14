@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"paddock/internal/team"
 )
 
 // A run's permission mode reaches every agent it starts that sets none of
@@ -26,7 +28,7 @@ func TestRunModeReachesEveryNode(t *testing.T) {
 	defer e.Close()
 
 	r, err := e.Start(StartRequest{Dir: t.TempDir(), Goal: "g", Definition: &Definition{Kind: KindPipeline, Mode: "auto-edit",
-		Pipeline: &Pipeline{Stages: []Stage{{Name: "a", Member: Member{Agent: "codex"}}, {Name: "b", Member: Member{Agent: "claude", Mode: "plan"}}, {Name: "c", Member: Member{Agent: "claude"}}}}}})
+		Pipeline: &Pipeline{Stages: []Stage{{Name: "a", MemberSpec: team.MemberSpec{Agent: "codex"}}, {Name: "b", MemberSpec: team.MemberSpec{Agent: "claude", Mode: "plan"}}, {Name: "c", MemberSpec: team.MemberSpec{Agent: "claude"}}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
