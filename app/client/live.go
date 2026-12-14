@@ -36,6 +36,7 @@ type Live struct {
 
 	mu       sync.Mutex
 	convs    map[string]*liveConv
+	older    olderCache // live_session.go
 	subs     map[chan Change]struct{}
 	lastHash [32]byte
 	// seen is the last workspace read while the Hub answered: shown,
@@ -154,7 +155,7 @@ func (l *Live) Close() error {
 		close(l.closed)
 		l.mu.Lock()
 		for _, c := range l.convs {
-			c.cancel()
+			c.stop()
 		}
 		l.mu.Unlock()
 	})
@@ -308,13 +309,8 @@ func (l *Live) poll() {
 		l.mu.Lock()
 		changed := h != l.lastHash
 		l.lastHash = h
-		// Forget conversations no page asked for in a while.
-		for id, c := range l.convs {
-			if time.Since(c.used) > 10*time.Minute {
-				c.cancel()
-				delete(l.convs, id)
-			}
-		}
+		// Stop following conversations no page asked for in a while.
+		l.idleConvsLocked(convIdle)
 		l.mu.Unlock()
 		if changed {
 			wait = lo

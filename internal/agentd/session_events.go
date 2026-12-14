@@ -10,17 +10,32 @@ import (
 // session stops, or the reader falls too far behind (reconnect with the
 // last seq seen).
 func (m *Manager) Events(ctx context.Context, id string, since int64) (<-chan Event, error) {
+	ch, _, err := m.EventsFrom(ctx, id, since)
+	return ch, err
+}
+
+// EventsFrom is Events that also says the seq of the last event logged
+// when the stream began (-1 when unknown, a session of another machine):
+// the stream's backlog ends there. An app opening a conversation folds
+// the backlog out of sight and shows it once that seq is in, rather than
+// show it building up from the first message.
+func (m *Manager) EventsFrom(ctx context.Context, id string, since int64) (<-chan Event, int64, error) {
 	if r := m.remote(id); r != nil {
-		return r.Events(ctx, id, since)
+		ch, err := r.Events(ctx, id, since)
+		return ch, -1, err
 	}
 	s := m.get(id)
 	if s == nil {
 		if _, err := m.store.Load(id); err != nil {
-			return nil, fmt.Errorf("no session %s", id)
+			return nil, -1, fmt.Errorf("no session %s", id)
 		}
 		past, err := m.store.ReadEvents(id, since)
 		if err != nil {
-			return nil, err
+			return nil, -1, err
+		}
+		last := since
+		if n := len(past); n > 0 {
+			last = max(last, past[n-1].Seq)
 		}
 		out := make(chan Event)
 		go func() {
@@ -33,11 +48,11 @@ func (m *Manager) Events(ctx context.Context, id string, since int64) (<-chan Ev
 				}
 			}
 		}()
-		return out, nil
+		return out, last, nil
 	}
-	past, live, err := s.subscribe(since)
+	past, live, last, err := s.subscribe(since)
 	if err != nil {
-		return nil, err
+		return nil, -1, err
 	}
 	out := make(chan Event)
 	go func() {
@@ -66,7 +81,7 @@ func (m *Manager) Events(ctx context.Context, id string, since int64) (<-chan Ev
 			}
 		}
 	}()
-	return out, nil
+	return out, last, nil
 }
 
 // Publish adds an event to a running session's log and stream (used by
