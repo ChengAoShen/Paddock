@@ -225,10 +225,12 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 	if in.stick != "" && !in.background {
 		before := p.ordered
 		p.ordered, p.stuck = g.sticky.first(in.stick, p.ordered)
-		if p.stuck && p.moved[seatKey(p.ordered[0].t, p.ordered[0].a)] != "" &&
+		if p.stuck && userTurn(in.hub) && p.moved[seatKey(p.ordered[0].t, p.ordered[0].a)] != "" &&
 			len(before) > 0 && p.moved[seatKey(before[0].t, before[0].a)] == "" && !before[0].t.fallback {
 			// The group says move on from it, and another member is not
-			// past a threshold: the conversation moves on. When every
+			// past a threshold: the conversation moves on, at a new user
+			// turn; within a turn (a tool result) it stays, on what the
+			// turn has cached and sealed (magpie's affinity.go). When every
 			// member is (only the fallback is left), it stays where its
 			// prompt cache is.
 			p.ordered, p.stuck = before, false
