@@ -16,7 +16,7 @@ type bare struct{ *client.Mock }
 func (b bare) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := b.Mock.Workspace(ctx)
 	if w != nil {
-		w.Projects, w.Tasks = nil, nil
+		w.Projects, w.Tasks, w.Agents, w.Approvals, w.Messages = nil, nil, nil, nil, nil
 	}
 	return w, err
 }
@@ -159,7 +159,7 @@ func TestShapeRowIsVisible(t *testing.T) {
 	a.OpenNew(nui.NewAt{Prompt: "x"})
 	frames(tt)
 	s := menuOf(a)
-	if !tt.HasText("Single agent") || !tt.HasText("Lead + workers") || !tt.HasText("Pipeline") {
+	if !tt.HasText("Solo") || !tt.HasText("Lead + team") || !tt.HasText("Pipeline") {
 		t.Fatalf("shape row not shown: %q", tt.Texts())
 	}
 	if err := tt.Click("Pipeline"); err != nil {
@@ -169,7 +169,7 @@ func TestShapeRowIsVisible(t *testing.T) {
 	if s.x.shape != kPipeline {
 		t.Fatalf("shape %q", s.x.shape)
 	}
-	if err := tt.Click("Single agent"); err != nil {
+	if err := tt.Click("Solo"); err != nil {
 		t.Fatal(err)
 	}
 	frames(tt)
