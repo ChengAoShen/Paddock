@@ -63,7 +63,9 @@ type run struct {
 	b         *Bridge
 	dir       string
 	model     string // as run: with [1m] for the 1M variant
-	effort    string
+	effort    string // as the run was told last (effort.go)
+	ownEffort string // as it started: its --effort
+	thinkOff  bool   // --thinking disabled
 	fast      bool
 	sysHash   string
 	toolsHash string
@@ -97,8 +99,16 @@ type run struct {
 	started       time.Time
 	contextTokens int       // latest model request and reply
 	parked        time.Time // when it last came to wait (stWaiting, stIdle)
+	hist          string    // the conversation its latest reply answers (histKey)
+	oneOff        bool      // started for a one-off ask: shelved once answered (shelveOneOff)
 	session       string    // the Paddock session it serves (Caller), for Drop
 	retry         string    // why its turn runs again as -p, when stream gave no reply
+	// toolsChanged: tools were added since Claude Code listed them, to be
+	// told with a call's answer (mcp.go); relisted is closed by the next
+	// tools/list after; notify carries list_changed to an open GET stream
+	toolsChanged bool
+	relisted     chan struct{}
+	notify       chan struct{}
 }
 
 // send writes one user message to the run.
@@ -135,6 +145,9 @@ func (r *run) park(state int, d time.Duration) {
 	if r.tui {
 		r.b.tuiWorked(r.dir) // b.mu, never under r.mu (findWaiting takes them the other way)
 	}
+	if state == stIdle && r.shelveOneOff() {
+		return
+	}
 	r.mu.Lock()
 	if r.state == stDead {
 		r.mu.Unlock()
@@ -146,7 +159,7 @@ func (r *run) park(state int, d time.Duration) {
 	if state == stIdle {
 		r.timer = time.AfterFunc(d, r.idleOut)
 	} else {
-		r.timer = time.AfterFunc(d, r.kill)
+		r.timer = time.AfterFunc(d, r.waitOut)
 	}
 	r.mu.Unlock()
 	if state == stIdle {
@@ -365,9 +378,11 @@ func jsonEqual(a, b json.RawMessage) bool {
 // says none): it waits for the agent's result.
 func (r *run) call(ctx context.Context, name string, args json.RawMessage, use string) (toolResult, error) {
 	offered := name
+	r.mu.Lock()
 	if orig, ok := r.names[name]; ok {
 		name = orig
 	}
+	r.mu.Unlock()
 	given := args // as Claude Code gave it: none at all is told by its message (whole.go)
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage("{}")
@@ -465,7 +480,10 @@ func (r *run) rename(raw json.RawMessage) json.RawMessage {
 	}
 	name, _ := cb["name"].(string)
 	if bn, ok := strings.CutPrefix(name, mcpPrefix); ok {
-		if orig, ok := r.names[bn]; ok {
+		r.mu.Lock()
+		orig, ok := r.names[bn]
+		r.mu.Unlock()
+		if ok {
 			cb["name"] = orig
 		} else {
 			cb["name"] = bn

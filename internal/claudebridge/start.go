@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"paddock/internal/netproxy"
@@ -69,6 +70,44 @@ func agentTools(tools []translate.Tool) []translate.Tool {
 	return out
 }
 
+// addTools has the run offer these tools as they are, beside those it
+// offers; it says whether it offers any it didn't. r.mu is held, or the
+// run isn't known yet.
+func (r *run) addTools(tools []translate.Tool) bool {
+	changed := false
+	for _, tl := range agentTools(tools) {
+		h := toolHash(tl)
+		if r.defs[tl.Name] == h {
+			continue
+		}
+		if !changed {
+			r.tools = slices.Clone(r.tools) // tools/list may be telling the old ones
+		}
+		changed = true
+		def := map[string]any{"description": tl.Description, "inputSchema": objectSchema(tl.InputSchema)}
+		if _, had := r.defs[tl.Name]; had {
+			// offered before, defined otherwise now: in its place
+			for i, old := range r.tools {
+				if bn, _ := old["name"].(string); r.names[bn] == tl.Name {
+					def["name"] = bn
+					r.tools[i] = def
+				}
+			}
+			r.defs[tl.Name] = h
+			continue
+		}
+		bn := offeredName(tl.Name)
+		if _, taken := r.names[bn]; taken {
+			bn = bridgeName(tl.Name) // the agent has both X and mcp__paddock__X
+		}
+		def["name"] = bn
+		r.names[bn] = tl.Name
+		r.defs[tl.Name] = h
+		r.tools = append(r.tools, def)
+	}
+	return changed
+}
+
 // offers reports whether the run offers each of these tools as they are.
 func (r *run) offers(tools []translate.Tool) bool {
 	for _, tl := range agentTools(tools) {
@@ -92,6 +131,8 @@ func cleanEnv(base, extra []string, dir string) []string {
 			"ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL",
 			"CLAUDE_CODE_ENTRYPOINT", "CLAUDECODE", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
 			"CLAUDE_CODE_SSE_PORT", "MCP_TOOL_TIMEOUT", "MCP_TIMEOUT",
+			// set below: a value of the gateway's own would undo them
+			"DISABLE_AUTO_COMPACT", "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "ENABLE_CLAUDEAI_MCP_SERVERS", "CLAUDE_CODE_DISABLE_ARTIFACT",
 			// what a Claude Code above marks its children with: a child
 			// session keeps no transcript (magpie's childEnv)
 			"CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SESSION_ATTENDED",
@@ -111,7 +152,13 @@ func cleanEnv(base, extra []string, dir string) []string {
 		// wait on the agent's tool for as long as it takes: the interactive
 		// mode otherwise moves a call past 120s to the background and its
 		// model goes on without the result (magpie's claudeToolWaitVars)
-		"CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0", "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0")
+		"CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0", "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0",
+		// what would rewrite a run's prompt behind the agent's back (magpie's
+		// cleanClaudeEnvTTL): Claude Code compacting the conversation itself,
+		// a memory one run wrote in the shared work folder put in every
+		// run's system prompt, the account's claude.ai MCP servers' tools,
+		// and the Artifact tool's scratchpad named in the environment
+		"DISABLE_AUTO_COMPACT=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "ENABLE_CLAUDEAI_MCP_SERVERS=0", "CLAUDE_CODE_DISABLE_ARTIFACT=1")
 	if os.Geteuid() == 0 {
 		// Claude Code refuses --dangerously-skip-permissions as root unless
 		// told it is sandboxed (magpie's claudeCLI.asRoot)
@@ -212,27 +259,19 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 	}
 	dropResume := func() {
 		if resume != nil && resumeID == "" {
-			dropSessionFiles(resume.projects, resume.sid)
+			resume.drop()
 		}
 	}
 	tmp, err := tempDir("")
 	if err != nil {
 		return nil, err
 	}
-	r := &run{b: b, dir: t.ConfigDir, model: t.runModel(), effort: t.effort(), fast: t.Fast, token: randomToken(), tmp: tmp,
+	r := &run{b: b, dir: t.ConfigDir, model: t.runModel(), effort: t.effort(), ownEffort: t.effort(), thinkOff: t.thinkOff(), fast: t.Fast, token: randomToken(), tmp: tmp,
 		sysHash: hashOf(systemText(t.Req)), toolsHash: toolsKey(t.Req.Tools), web: webSearchTool(t.Req.Tools),
 		names: map[string]string{}, defs: map[string]string{}, events: make(chan event, 4096), dead: make(chan struct{}), listed: make(chan struct{}),
 		stderr: &tail{}, results: map[string]toolResult{}, lastIDs: map[string]bool{}, ownIDs: map[string]bool{}, started: time.Now(),
 		onLimits: t.OnLimits, onNotice: t.OnNotice}
-	for _, tl := range agentTools(t.Req.Tools) {
-		bn := offeredName(tl.Name)
-		if _, taken := r.names[bn]; taken {
-			bn = bridgeName(tl.Name) // the agent has both X and mcp__paddock__X
-		}
-		r.names[bn] = tl.Name
-		r.defs[tl.Name] = toolHash(tl)
-		r.tools = append(r.tools, map[string]any{"name": bn, "description": tl.Description, "inputSchema": objectSchema(tl.InputSchema)})
-	}
+	r.addTools(t.Req.Tools)
 	// the run's instructions, with a word on the folder it runs in when
 	// that isn't the agent's (cwdNote): written as the run is started
 	sysPath := filepath.Join(tmp, "system.md")
@@ -255,10 +294,13 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 		"--include-partial-messages", "--verbose", "--model", r.model,
 		"--strict-mcp-config", "--mcp-config", string(mcp),
 		"--setting-sources", "", "--settings", runSettings(t.Fast),
-		"--no-session-persistence", "--system-prompt-file", sysPath}
+		"--system-prompt-file", sysPath}
 	args = append(args, toolArgs(r.web != "")...)
 	if r.effort != "" {
 		args = append(args, "--effort", r.effort)
+	}
+	if r.thinkOff {
+		args = append(args, "--thinking", "disabled")
 	}
 	env := cleanEnv(os.Environ(), b.opt.Env, t.ConfigDir)
 	// the run takes MCP calls (tools/list) as soon as it starts
@@ -275,8 +317,10 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 	var p process
 	version := b.version(bin)
 	why := b.printWhy(t, version, prompt)
-	if why != "" {
-		resumeID = "" // a -p run resumes nothing
+	if resume != nil && resume.print != (why != "") {
+		// a -p session is resumed by -p alone, an interactive one by the
+		// interactive mode
+		resumeID = ""
 	}
 	if why == "" {
 		tp, err := startTUI(ctx, bin, args, env, t.ConfigDir, tmp, r.listed, r.stderr, resumeID)
@@ -311,10 +355,10 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 	} else if b.interactive() {
 		b.opt.Log.Debug("claude bridge: this run is claude -p", "why", why)
 	}
-	if p == nil {
+	if p == nil && (resume == nil || !resume.print) {
 		resumeID = ""
-		dropResume()
 	}
+	dropResume()
 	if p == nil && why != whyImages && why != whyUntaken {
 		// a turn with images, or whose message wasn't taken, says nothing
 		// of how the account's runs go
@@ -334,15 +378,22 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 		}
 		err := writeSystem(work)
 		var pp *printProc
+		sid := resumeID
+		if sid == "" {
+			sid = newSessionID()
+		}
 		if err == nil {
-			pp, err = startPrint(bin, args, env, work, r.stderr)
+			pp, err = startPrint(bin, args, env, work, t.ConfigDir, sid, resumeID != "", r.stderr)
 		}
 		if err != nil {
 			unregister()
 			os.RemoveAll(tmp)
+			if resumeID != "" {
+				b.addSuspended(resume) // the next turn may resume it yet
+			}
 			return nil, err
 		}
-		p = pp
+		p, r.resumed = pp, resumeID != ""
 	}
 	ok = true
 	r.mu.Lock()
@@ -364,7 +415,7 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 	if r.tui {
 		mode = ModeInteractive
 	}
-	if r.resumed {
+	if r.resumed && resume.ids == nil {
 		reason = "resumed suspended session"
 	}
 	b.opt.Log.Info("claude bridge: run started", "session", callerOf(ctx).Session, "reason", reason,
@@ -456,9 +507,19 @@ type printProc struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
 	stdout io.Reader
+	// its session, kept by Claude Code in projects; keep: suspended, its
+	// files kept as it ends (suspend.go, ended.go)
+	sid, projects string
+	keep          atomic.Bool
 }
 
-func startPrint(bin string, args, env []string, dir string, stderr io.Writer) (*printProc, error) {
+// startPrint starts claude -p in session sid, resumed when resume says so.
+func startPrint(bin string, args, env []string, dir, configDir, sid string, resume bool, stderr io.Writer) (*printProc, error) {
+	flag := "--session-id"
+	if resume {
+		flag = "--resume"
+	}
+	args = append(slices.Clone(args), flag, sid)
 	cmd := proc.Hide(exec.Command(bin, args...))
 	cmd.Dir, cmd.Env, cmd.Stderr = dir, env, stderr
 	stdin, err := cmd.StdinPipe()
@@ -472,7 +533,8 @@ func startPrint(bin string, args, env []string, dir string, stderr io.Writer) (*
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start claude: %w", err)
 	}
-	return &printProc{cmd: cmd, job: proc.TrackProcess(cmd.Process.Pid), stdin: stdin, stdout: stdout}, nil
+	return &printProc{cmd: cmd, job: proc.TrackProcess(cmd.Process.Pid), stdin: stdin, stdout: stdout, sid: sid,
+		projects: filepath.Join(configHome(configDir), "projects")}, nil
 }
 
 func (p *printProc) Write(b []byte) (int, error) { return p.stdin.Write(b) }
@@ -480,7 +542,12 @@ func (p *printProc) Close() error                { return p.stdin.Close() }
 func (p *printProc) Stdout() io.Reader           { return p.stdout }
 func (p *printProc) Wait() error {
 	defer p.job.Close()
-	return p.cmd.Wait()
+	err := p.cmd.Wait()
+	if !p.keep.Load() {
+		// its own files alone: it may run in the agent's project folder
+		removeSession(p.projects, p.sid)
+	}
+	return err
 }
 func (p *printProc) Kill() { p.job.KillProcess(p.cmd.Process) }
 

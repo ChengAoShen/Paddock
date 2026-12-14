@@ -8,8 +8,17 @@
 // PADDOCK_CLAUDE_TAP names: a JSON line an event, and the reply's
 // anthropic-ratelimit-unified-* headers as it opens. Claude Code reads its
 // own copy of the stream as before.
+//
+// PADDOCK_CLAUDE_GUARD names a file of the bridge's holding the effort the
+// run was told since it started ({"effort":"high"}; magpie's guard file):
+// each main request asks it in output_config.effort, in place of the
+// --effort Claude Code started with. The interactive mode takes another
+// level only from a person typing /effort, which saves it as the
+// account's default for new sessions.
 (() => {
   const file = process.env.PADDOCK_CLAUDE_TAP;
+  const guard = process.env.PADDOCK_CLAUDE_GUARD;
+  delete process.env.PADDOCK_CLAUDE_GUARD;
   if (!file) return;
   // none of it is handed on to what Claude Code runs
   delete process.env.PADDOCK_CLAUDE_TAP;
@@ -42,6 +51,27 @@
     return;
   }
   let streams = 0;
+  // guarded is a main request's body asking the guard file's effort; the
+  // same bytes when there is none, or it asks that already
+  const guarded = (body) => {
+    if (!guard || typeof body !== "string") return body;
+    let level;
+    try {
+      level = JSON.parse(fs.readFileSync(guard, "utf8")).effort;
+    } catch {
+      return body;
+    }
+    if (typeof level !== "string" || !level) return body;
+    let req;
+    try {
+      req = JSON.parse(body);
+    } catch {
+      return body;
+    }
+    if (!req || typeof req !== "object" || (req.output_config && req.output_config.effort === level)) return body;
+    req.output_config = { ...(req.output_config || {}), effort: level };
+    return JSON.stringify(req);
+  };
   // read tells each event of stream s, then its end: cut when it broke off
   const read = async (s, body) => {
     const dec = new TextDecoder();
@@ -78,6 +108,14 @@
   };
   class FetchSession extends Real {
     async fetch(input, init) {
+      try {
+        const url = String((input && input.url) || input);
+        const headers = new Headers((init && init.headers) || (input && input.headers) || undefined);
+        if (init && headers.get("x-claude-code-request-class") === "main" && /\/v1\/messages(\?|$)/.test(url)) {
+          const body = guarded(init.body);
+          if (body !== init.body) init = { ...init, body };
+        }
+      } catch {}
       const res = await super.fetch(input, init);
       try {
         const url = String((input && input.url) || input);
