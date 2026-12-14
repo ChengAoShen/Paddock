@@ -95,11 +95,14 @@ type Hub struct {
 	inboxMu  sync.Mutex
 	memberMu sync.Mutex // serializes completion with reassignment
 
-	qmu    sync.Mutex
-	qcond  *sync.Cond
-	queue  []agentd.Event
-	closed bool
-	done   chan struct{}
+	qmu sync.Mutex
+	// escalated: approvals an answerer sent on to the person.
+	escMu     sync.Mutex
+	escalated map[string]bool
+	qcond     *sync.Cond
+	queue     []agentd.Event
+	closed    bool
+	done      chan struct{}
 
 	mu          sync.Mutex
 	state       map[string]*ingestState

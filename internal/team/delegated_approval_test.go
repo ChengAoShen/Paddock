@@ -51,8 +51,9 @@ func TestApprovalDelegateRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	higherMode := agentd.Approval{Session: "member", Type: agentd.ApprovalMode, Created: now, Mode: &agentd.ModeRequest{Mode: "edit"}}
-	if got := e.h.ApprovalDelegate(higherMode); got != "" {
-		t.Fatalf("mode above delegator's current mode routed to %q", got)
+	// Above what its delegator may give: one level up, to the lead (edit).
+	if got := e.h.ApprovalDelegate(higherMode); got != lead.ID {
+		t.Fatalf("mode above delegator's current mode routed to %q, want the lead", got)
 	}
 	if _, err := e.m.SetMode(context.Background(), nested.ID, agentd.ModeSetRequest{Mode: "edit"}); err != nil {
 		t.Fatal(err)
@@ -67,8 +68,14 @@ func TestApprovalDelegateRouting(t *testing.T) {
 	if err := e.m.Stop(context.Background(), nested.ID); err != nil {
 		t.Fatal(err)
 	}
+	if got := e.h.ApprovalDelegate(agentd.Approval{Session: "member", Type: agentd.ApprovalPermission, Created: now}); got != lead.ID {
+		t.Fatalf("stopped delegator: approval routed to %q, want the lead", got)
+	}
+	if err := e.m.Stop(context.Background(), lead.ID); err != nil {
+		t.Fatal(err)
+	}
 	if got := e.h.ApprovalDelegate(agentd.Approval{Session: "member", Type: agentd.ApprovalPermission, Created: now}); got != "" {
-		t.Fatalf("stopped delegator received approval: %q", got)
+		t.Fatalf("nobody up the chain: routed to %q, want the person", got)
 	}
 }
 
