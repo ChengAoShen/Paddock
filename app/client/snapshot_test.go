@@ -281,16 +281,25 @@ func TestSnapshotCache(t *testing.T) {
 	if n := asked.Load(); n != 1 {
 		t.Fatalf("fetched %d times within the cache window", n)
 	}
+	// wake kicks the watcher too, which reads the workspace itself: one
+	// or two fetches follow, never none; once it settles, reads reuse.
 	l.wake()
 	l.Workspace(ctx)
-	if n := asked.Load(); n != 2 {
+	if n := asked.Load(); n < 2 {
 		t.Fatalf("wake did not invalidate: %d fetches", n)
+	}
+	time.Sleep(300 * time.Millisecond)
+	settled := asked.Load()
+	l.Workspace(ctx)
+	l.Workspace(ctx)
+	if n := asked.Load(); n != settled {
+		t.Fatalf("a fresh snapshot was fetched again: %d -> %d", settled, n)
 	}
 	l.snapMu.Lock()
 	l.snapAt = time.Now().Add(-snapMaxAge - time.Second)
 	l.snapMu.Unlock()
 	l.Workspace(ctx)
-	if n := asked.Load(); n != 3 {
+	if n := asked.Load(); n <= settled {
 		t.Fatalf("a stale snapshot was reused: %d fetches", n)
 	}
 }

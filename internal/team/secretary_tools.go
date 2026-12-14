@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -111,9 +110,20 @@ type Overview struct {
 
 // secAgents are the sessions the secretary oversees: not itself, not side
 // threads.
-func (svc *secretarySvc) secAgents(self string) []agentd.Meta {
+func (svc *secretarySvc) secAgents(self string) []agentd.Meta { return svc.secAgentsIn(self, false) }
+
+// secAgentsIn: withArchived keeps archived sessions (target lookup: an
+// archived agent is off the lists but still addressable).
+func (svc *secretarySvc) secAgentsIn(self string, withArchived bool) []agentd.Meta {
 	all, _ := svc.h.m.Sessions()
 	gone, _ := svc.h.db.DeletedIDs()
+	if !withArchived {
+		off, _ := svc.h.db.Hidden() // archived and deleted
+		gone = map[string]bool{}
+		for _, id := range off {
+			gone[id] = true
+		}
+	}
 	var out []agentd.Meta
 	for _, m := range all {
 		if gone[m.ID] || m.ID == self || m.Role == agentd.RoleSecretary || m.Role == agentd.RoleAdvisor || m.SideOf != "" {
@@ -145,15 +155,13 @@ func (svc *secretarySvc) overview(self string) Overview {
 		}
 	}
 	metas := svc.secAgents(self)
-	// Archived sessions are off the overview but stay addressable (secTarget).
-	off, _ := svc.h.db.Hidden()
-	archived := map[string]bool{}
-	for _, id := range off {
-		archived[id] = true
-	}
-	metas = slices.DeleteFunc(metas, func(m agentd.Meta) bool { return archived[m.ID] })
 	sort.Slice(metas, func(i, j int) bool { return metas[i].Updated.After(metas[j].Updated) })
 	projects := map[string]bool{}
+	names := map[string]string{} // registered project names by repo
+	regd, _ := svc.h.db.Projects()
+	for _, p := range regd {
+		names[p.Repo] = p.Name
+	}
 	teams := map[string]string{}
 	for i, m := range metas {
 		repo := m.Repo
@@ -165,7 +173,11 @@ func (svc *secretarySvc) overview(self string) Overview {
 		}
 		if !projects[repo] {
 			projects[repo] = true
-			ov.Projects = append(ov.Projects, repo)
+			name := filepath.Base(repo)
+			if n := names[repo]; n != "" {
+				name = n
+			}
+			ov.Projects = append(ov.Projects, name+" ("+repo+")")
 		}
 		if i >= 60 {
 			ov.More++
@@ -191,13 +203,15 @@ func (svc *secretarySvc) overview(self string) Overview {
 		ov.Agents = append(ov.Agents, x)
 	}
 	// Registered projects with no sessions are part of the person's work too.
-	if ps, err := svc.h.db.Projects(); err == nil {
-		for _, p := range ps {
-			if p.Repo != "" && !projects[p.Repo] {
-				projects[p.Repo] = true
-				ov.Projects = append(ov.Projects, firstNonEmpty(p.Name, filepath.Base(p.Repo))+" ("+p.Repo+")")
-			}
+	for _, p := range regd {
+		if p.Repo != "" && !projects[p.Repo] {
+			projects[p.Repo] = true
+			ov.Projects = append(ov.Projects, firstNonEmpty(p.Name, filepath.Base(p.Repo))+" ("+p.Repo+")")
 		}
+	}
+	if len(ov.Projects) > 60 {
+		more := len(ov.Projects) - 60
+		ov.Projects = append(ov.Projects[:60], fmt.Sprintf("…and %d more", more))
 	}
 	return ov
 }
@@ -308,7 +322,7 @@ func (svc *secretarySvc) secTarget(self, who string) (store.Session, error) {
 	if t == "" {
 		return store.Session{}, errors.New("say which agent (a session id or a name from overview)")
 	}
-	metas := svc.secAgents(self)
+	metas := svc.secAgentsIn(self, true)
 	for _, m := range metas {
 		if m.ID == t {
 			return svc.h.ensureRow(m.ID), nil
