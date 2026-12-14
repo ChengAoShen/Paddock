@@ -287,8 +287,14 @@ func calendar(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, rules 
 				}
 				flush(emptyLine)
 				day := today.AddDate(0, 0, d)
+				// "Today · Sunday" took two lines in 92 (English day names
+				// are longer than 周日).
+				dayW := float32(92)
+				if nui.Lang() != "zh" {
+					dayW = 150
+				}
 				ui.Row(c.Key(fmt.Sprint("day", d))).Gap(18).Padding(14, 16).AlignItems(ui.Start).Children(func() {
-					ui.Column(c).Width(92).Shrink(0).Gap(2).Children(func() {
+					ui.Column(c).Width(dayW).Shrink(0).Gap(2).Children(func() {
 						t := ui.Text(c, dayLabel(day, today)).FontSize(15).Bold().TextColor(k.Text)
 						if d == 0 {
 							t.TextColor(k.Accent)

@@ -163,13 +163,13 @@ func groupsSection(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, e
 	}
 	kit.Card(c).Gap(2).Children(func() {
 		kit.Row(c).Children(func() {
-			ui.Text(c, nui.T("Groups")).FontWeight(600).TextColor(k.Text).Grow(1).MinWidth(0)
+			// What a group is: the title's hover tip (SPEC §11.3).
+			ui.Text(c, nui.T("Groups")).FontWeight(600).TextColor(k.Text).Grow(1).MinWidth(0).
+				Tooltip(nui.T("One name for several models. Open one to set its candidates, how to pick and when to move on"))
 			if edit && nui.Btn(c, nui.T("New group"), "plus", nui.BtnDefault, nui.BtnSm).Clicked() {
 				st.ed = newEditor()
 			}
 		})
-		ui.Text(c, nui.T("One name for several models. Open one to set its candidates, how to pick and when to move on")).
-			FontSize(nui.FSXs).TextColor(k.Text3).Margin(0, 0, 8, 0)
 		if len(w.Groups) == 0 {
 			nui.Faint(c, nui.T("No groups"))
 			st.flow.group = ""
@@ -673,15 +673,27 @@ func membersEditor(c *ui.Context, e *editor, opts []client.ModelInfo, accounts [
 					if !slices.ContainsFunc(ao, func(o nui.Option) bool { return o.Value == e.accts[i] }) {
 						e.accts[i] = "" // its model changed: any account
 					}
-					nui.Dropdown(c, &e.accts[i], ao, nui.DropdownOpts{Small: true, Width: 118}).Shrink(1).MinWidth(0)
+					// The account keeps its words ("任一账号" was cut to
+					// "任—…"); the model's name gives way instead.
+					nui.Dropdown(c, &e.accts[i], ao, nui.DropdownOpts{Small: true, Width: 118}).Shrink(0)
 				} else {
 					e.accts[i] = ""
 				}
-				if i > 0 && nui.IconBtn(c, "chevron.up", nui.T("Move up"), 12).Clicked() {
-					from, to = i, i-1
+				// Up and down keep their places in every row (the first has
+				// no up, the last no down), so the rows line up.
+				if i > 0 {
+					if nui.IconBtn(c, "chevron.up", nui.T("Move up"), 12).Clicked() {
+						from, to = i, i-1
+					}
+				} else {
+					ui.Box(c).Size(26, 26).Shrink(0)
 				}
-				if i < len(e.members)-1 && nui.IconBtn(c, "chevron.down", nui.T("Move down"), 12).Clicked() {
-					from, to = i, i+1
+				if i < len(e.members)-1 {
+					if nui.IconBtn(c, "chevron.down", nui.T("Move down"), 12).Clicked() {
+						from, to = i, i+1
+					}
+				} else {
+					ui.Box(c).Size(26, 26).Shrink(0)
 				}
 				if len(e.members) > 1 && nui.IconBtn(c, "xmark", nui.T("Remove"), 12).Clicked() {
 					remove = i

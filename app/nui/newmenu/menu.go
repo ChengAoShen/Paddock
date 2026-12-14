@@ -47,6 +47,7 @@ type Menu struct {
 	err    string
 	fp     nui.FolderPicker
 	x      more   // New conversation's More options (more.go)
+	made   made   // what a failed Start got done (a retry reuses it)
 	rename string // a template's id while its name is edited in the list
 	name   string // and the name
 	hooks  Hooks
@@ -467,16 +468,24 @@ func (s *Menu) convPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		ui.Row(c).Gap(8).MarginTop(4).Children(func() {
 			ui.Spacer(c)
 			if nui.Btn(c, nui.T("Start"), "play", nui.BtnPrimary, nui.BtnMd).Disabled(s.busy || s.proj == "" || s.prog == "").Clicked() {
-				l, err := plan(p.App, w, s.proj, s.prog, s.prompt, &s.x)
-				if err != nil {
-					s.err = nui.ErrText(err)
-					return
-				}
-				s.busy, s.err = true, ""
-				l.Start(p.App, func(id string, err error) { s.done(p, id, err) })
+				s.startConv(p.App, w, func(id string, err error) { s.done(p, id, err) })
 			}
 		})
 	})
+}
+
+// startConv starts New conversation's form; then is given the lead's id
+// or an error. A Start again after one that failed part way (its goal not
+// set) goes on with the conversation that one made, not a second.
+func (s *Menu) startConv(a *nui.App, w *client.Workspace, then func(id string, err error)) {
+	l, err := plan(a, w, s.proj, s.prog, s.prompt, &s.x)
+	if err != nil {
+		s.err = nui.ErrText(err)
+		return
+	}
+	l.made = &s.made
+	s.busy, s.err = true, ""
+	l.Start(a, then)
 }
 
 // underPane: a teammate under the agent the menu was opened for.

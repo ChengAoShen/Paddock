@@ -111,12 +111,18 @@ func ovQuotaWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) 
 		kit.Stat(c, fmt.Sprintf("%d%%", t.tightest), col, ovName(t.a), tightLine(t))
 		return
 	}
+	// The window's name column: "This week" is wider than "本周" (44
+	// cut it to "This w…").
+	nameW := float32(44)
+	if nui.Lang() != "zh" {
+		nameW = 62
+	}
 	line := func(name string, left int, reset time.Time) {
 		if left < 0 {
 			return
 		}
 		kit.Row(c).Gap(6).Children(func() {
-			ui.Text(c, name).FontSize(nui.FSXs).TextColor(k.Text).Width(44).Shrink(0).SingleLine()
+			ui.Text(c, name).FontSize(nui.FSXs).TextColor(k.Text).Width(nameW).Shrink(0).SingleLine()
 			kit.QuotaBar(c, left)
 			pc := ui.Text(c, fmt.Sprintf("%d%%", left)).FontSize(nui.FSXs).FontWeight(650).TextColor(k.Text).Width(34).Shrink(0).SingleLine()
 			if kit.QuotaLevel(left) == nui.ToneError {

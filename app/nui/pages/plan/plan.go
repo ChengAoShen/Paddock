@@ -150,7 +150,7 @@ func view(c *ui.Context, p *nui.Page) {
 		if p.Query("tab") == tabRules {
 			tab = tabRules
 		}
-		head(c, p, st, w)
+		head(c, p, st, w, tab)
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
 			chosen := tab
 			opts := []nui.Option{{Value: tabCal, Label: nui.T("Calendar"), Icon: "schedule"},
@@ -199,7 +199,7 @@ func withTab(p *nui.Page, tab string) string {
 }
 
 // head is the title and New plan… (the phone's: its large title, New).
-func head(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
+func head(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, tab string) {
 	newPlan := func() { st.dr = newDrawer(w, p) }
 	if p.Phone {
 		if can(w, "full") && p.BarAction(nui.T("New plan"), "plus", newPlan) {
@@ -215,7 +215,13 @@ func head(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 		})
 		return
 	}
-	nui.PageHead(c, nui.T("Plan"), nui.T("Today and the next 7 days"), func() {
+	// "Today and the next 7 days" says what the calendar shows; the rules
+	// are not a span of days.
+	sub := nui.T("Today and the next 7 days")
+	if tab == tabRules {
+		sub = ""
+	}
+	nui.PageHead(c, nui.T("Plan"), sub, func() {
 		if can(w, "full") && nui.Btn(c, nui.T("New plan…"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
 			newPlan()
 		}

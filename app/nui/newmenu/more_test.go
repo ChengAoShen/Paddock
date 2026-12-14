@@ -219,3 +219,100 @@ func TestMoreOptionsTeamFilesZh(t *testing.T) {
 		t.Fatalf("the files' message is %q", l.first.Text)
 	}
 }
+
+// An option the team's type or template hides is cleared: not started
+// unseen, not counted in the folded "· N".
+func TestMoreOptionsHiddenCleared(t *testing.T) {
+	a, _ := recApp(t)
+	w := a.Workspace()
+	dir, prog := DefaultProject(w), DefaultMember(w, "").Program
+
+	// A goal, then the team becomes a pipeline: the goal goes; so do the
+	// review and the advisor.
+	x := &more{goal: true, check: "make test", review: true, advisor: true}
+	if n := x.count(a); n != 3 {
+		t.Fatalf("solo count %d", n)
+	}
+	x.shape = kPipeline
+	if n := x.count(a); n != 1 || x.goal || x.check != "" || x.review || x.advisor {
+		t.Fatalf("pipeline kept hidden options: %d %+v", n, x)
+	}
+	l, err := plan(a, w, dir, prog, "ship", x)
+	if err != nil || l.flow == nil || l.goal != "" {
+		t.Fatalf("pipeline plan %+v %v", l, err)
+	}
+
+	// A lead + workers shape, then a template: the shape and the workers
+	// go (the template says who works).
+	id := SaveTemplate(a, "Pair", []TemplateAgent{{Member: client.Member{Program: prog}}, {Member: client.Member{Program: prog}}}, nil)
+	x = &more{shape: kLeadWorkers, workers: 4, goal: true}
+	x.tpl = id
+	if n := x.count(a); n != 1 || x.shape != "" || x.workers != 0 || x.goal {
+		t.Fatalf("template kept hidden options: %d %+v", n, x)
+	}
+	// A template since deleted is none.
+	x = &more{tpl: "gone"}
+	if n := x.count(a); n != 0 || x.tpl != "" {
+		t.Fatalf("a deleted template counted: %d %+v", n, x)
+	}
+}
+
+// goalFails is a Hub whose goal fails the first time.
+type goalFails struct {
+	*recorder
+	creates, goals int
+}
+
+func (g *goalFails) CreateTask(ctx context.Context, nt client.NewTask) (*client.Task, error) {
+	g.creates++
+	return g.recorder.CreateTask(ctx, nt)
+}
+
+func (g *goalFails) ControlGoal(ctx context.Context, id, action, objective string, check ...string) error {
+	g.goals++
+	if g.goals == 1 {
+		return context.DeadlineExceeded
+	}
+	return g.recorder.ControlGoal(ctx, id, action, objective, check...)
+}
+
+// Start again after the goal failed reuses the conversation it made, not
+// a second: through the menu's own Start, as its button does.
+func TestStartRetryAfterGoalFailure(t *testing.T) {
+	nui.SetLang("en")
+	g := &goalFails{recorder: &recorder{Mock: client.NewMock(false)}}
+	b := nui.NewSourceBackend(g, nui.Platform{Sample: true, ShellVersion: "test"})
+	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
+	t.Cleanup(func() { a.Close(); b.Close() })
+	w := a.Workspace()
+	var s Menu
+	s.Open()
+	s.proj, s.prog, s.prompt = DefaultProject(w), DefaultMember(w, "").Program, "tests pass"
+	s.x.goal = true
+	try := func() (string, error) {
+		var id string
+		var serr error
+		s.startConv(a, w, func(i string, e error) { s.busy = false; id, serr = i, e })
+		return id, serr
+	}
+	id1, err := try()
+	if err == nil || id1 == "" || s.made.id != id1 || s.made.goal {
+		t.Fatalf("first start: %q %v %+v", id1, err, s.made)
+	}
+	id2, err := try()
+	if err != nil || id2 != id1 {
+		t.Fatalf("retry: %q %v (first %q)", id2, err, id1)
+	}
+	if g.creates != 1 || g.goals != 2 || g.recorder.goal != "tests pass" {
+		t.Fatalf("creates %d goals %d goal %q", g.creates, g.goals, g.recorder.goal)
+	}
+	// Another program is another conversation, not the one made.
+	g.goals = 0
+	s.made = made{key: "elsewhere", id: id1}
+	if _, err := try(); err == nil {
+		t.Fatal("the goal did not fail again")
+	}
+	if g.creates != 2 {
+		t.Fatalf("a different form reused the conversation: creates %d", g.creates)
+	}
+}

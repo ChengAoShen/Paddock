@@ -37,13 +37,19 @@ func bgLine(a *client.Agent, now time.Time) string {
 
 // shortDur is a duration in its largest unit: 45s, 12m, 3h.
 func shortDur(d time.Duration) string {
+	unit := func(n int, en, zh string) string {
+		if nui.Lang() == "zh" {
+			return itoa(n) + " " + zh
+		}
+		return itoa(n) + en
+	}
 	switch {
 	case d < time.Minute:
-		return itoa(max(0, int(d.Seconds()))) + "s"
+		return unit(max(0, int(d.Seconds())), "s", "秒")
 	case d < time.Hour:
-		return itoa(int(d.Minutes())) + "m"
+		return unit(int(d.Minutes()), "m", "分钟")
 	}
-	return itoa(int(d.Hours())) + "h"
+	return unit(int(d.Hours()), "h", "小时")
 }
 
 // bgTaskMenu is a background task's menu: its agent's conversation, and

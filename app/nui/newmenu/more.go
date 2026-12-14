@@ -67,6 +67,28 @@ type launch struct {
 	// first is the first message sent once the lead starts, when it takes
 	// files (NewTask takes only pictures).
 	first *client.PromptInput
+	// made is what an earlier Start of the same form already did (nil: a
+	// fresh start): its conversation is reused, not made a second time.
+	made *made
+}
+
+// made is what a Start got done before it failed: the conversation it
+// created (for the team key names) and whether the goal was set. Start
+// again with the same project and team reuses the conversation and goes
+// on from there; another project or team is a conversation of its own.
+type made struct {
+	key, id string
+	goal    bool
+}
+
+// madeKey is what a made conversation is: its project and its team's
+// programs, in order.
+func madeKey(nt *client.NewTask) string {
+	k := nt.ProjectPath + "\x00" + nt.Template
+	for _, m := range nt.Members {
+		k += "\x00" + m.Program + "/" + string(m.Role)
+	}
+	return k
 }
 
 // plan makes the launch of a conversation in dir with prog, prompt its
@@ -77,6 +99,7 @@ func plan(a *nui.App, w *client.Workspace, dir, prog, prompt string, x *more) (l
 	if x == nil {
 		x = &more{}
 	}
+	x.prune(a)
 	if dir == "" {
 		return launch{}, errors.New(nui.T("Choose a project first."))
 	}
@@ -276,9 +299,15 @@ func stagesOf(a *nui.App, w *client.Workspace, id, prog string) []stage {
 
 // Start starts l; then is given the lead's id (the pipeline's first
 // stage's lead), or an error. An answer with no conversation to open is
-// an error, as StartConversation's.
+// an error, as StartConversation's. With l.made set, a conversation an
+// earlier Start created is reused (its goal not set again when it was),
+// and l.made learns what this one got done.
 func (l launch) Start(a *nui.App, then func(id string, err error)) {
 	var id string
+	goalSet := false
+	if l.made != nil && l.made.id != "" && l.task != nil && l.made.key == madeKey(l.task) {
+		id, goalSet = l.made.id, l.made.goal
+	}
 	a.DoErr(func(ctx context.Context, src client.Source) error {
 		var err error
 		if l.flow != nil {
@@ -301,17 +330,19 @@ func (l launch) Start(a *nui.App, then func(id string, err error)) {
 			}
 			return nil // a pipeline with no lead yet shows on the board
 		}
-		t, err := src.CreateTask(ctx, *l.task)
-		if err == nil && t != nil {
-			id = t.Lead
+		if id == "" {
+			t, err := src.CreateTask(ctx, *l.task)
+			if err == nil && t != nil {
+				id = t.Lead
+			}
+			if err == nil && id == "" {
+				err = errors.New(nui.T("The Hub did not start the agent"))
+			}
+			if err != nil {
+				return err
+			}
 		}
-		if err == nil && id == "" {
-			err = errors.New(nui.T("The Hub did not start the agent"))
-		}
-		if err != nil {
-			return err
-		}
-		if l.goal != "" {
+		if l.goal != "" && !goalSet {
 			sa, ok := src.(client.SessionAPI)
 			switch {
 			case !ok:
@@ -321,12 +352,18 @@ func (l launch) Start(a *nui.App, then func(id string, err error)) {
 			default:
 				err = sa.ControlGoal(ctx, id, client.GoalSet, l.goal, l.check)
 			}
+			goalSet = err == nil
 		}
 		if err == nil && l.first != nil {
 			err = src.Prompt(ctx, id, *l.first)
 		}
 		return err
-	}, func(err error) { then(id, err) })
+	}, func(err error) {
+		if l.made != nil && l.task != nil {
+			*l.made = made{key: madeKey(l.task), id: id, goal: goalSet}
+		}
+		then(id, err)
+	})
 }
 
 // moreOptions draws the folded options under New conversation's prompt.
@@ -342,7 +379,7 @@ func (s *Menu) moreOptions(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	b.Children(func() {
 		nui.Icon(c, icon, 12).TextColor(k.Text2)
 		ui.Text(c, nui.T("More options")).FontSize(nui.FSSm).TextColor(k.Text2)
-		if n := x.count(); n > 0 && !x.open {
+		if n := x.count(p.App); n > 0 && !x.open {
 			ui.Text(c, "· "+strconv.Itoa(n)).FontSize(nui.FSSm).TextColor(k.Text3)
 		}
 	})
@@ -352,6 +389,7 @@ func (s *Menu) moreOptions(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	if !x.open {
 		return
 	}
+	x.prune(p.App)
 	shape := x.shapeOf(p.App)
 	ui.Column(c.Key("newmenu-more-body")).Gap(6).Children(func() {
 		// Pictures and files, with the prompt.
@@ -375,11 +413,14 @@ func (s *Menu) moreOptions(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		if x.tpl == "" {
 			label(c, nui.T("Team"), nui.T("One agent; a lead that hands work to workers; or stages in order, each handing over by itself."))
 			ui.Row(c).Gap(6).MinWidth(0).Children(func() {
-				nui.Dropdown(c.Key("newmenu-shape"), &x.shape, []nui.Option{
+				if nui.Dropdown(c.Key("newmenu-shape"), &x.shape, []nui.Option{
 					{Value: kSolo, Label: nui.T("Single agent")},
 					{Value: kLeadWorkers, Label: nui.T("Lead + workers")},
 					{Value: kPipeline, Label: nui.T("Pipeline")},
-				}, nui.DropdownOpts{Field: true, Placeholder: nui.T("Single agent")}).Grow(1).Basis(0)
+				}, nui.DropdownOpts{Field: true, Placeholder: nui.T("Single agent")}).Grow(1).Basis(0).Changed() {
+					x.prune(p.App)
+					shape = x.shapeOf(p.App)
+				}
 				if shape == kLeadWorkers {
 					n := strconv.Itoa(max(x.workers, 2))
 					var opts []nui.Option
@@ -439,8 +480,36 @@ func (s *Menu) moreOptions(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	})
 }
 
-// count is how many options are set, shown by the folded disclosure.
-func (x *more) count() int {
+// prune clears the options the team's type or template hides, so none
+// is started, or counted, unseen: with a template there is no shape or
+// worker count; a goal is for one agent with no template; a pipeline has
+// no reviewer or advisor. A template since deleted is no template.
+func (x *more) prune(a *nui.App) {
+	if x.tpl != "" {
+		loadPresets(a)
+		if findPreset(a, x.tpl) == nil {
+			x.tpl = ""
+		}
+	}
+	if x.tpl != "" {
+		x.shape, x.workers = "", 0
+	}
+	shape := x.shapeOf(a)
+	if shape != kLeadWorkers {
+		x.workers = 0
+	}
+	if shape != kSolo || x.tpl != "" {
+		x.goal, x.check = false, ""
+	}
+	if shape == kPipeline {
+		x.review, x.by, x.advisor, x.advProg = false, "", false, ""
+	}
+}
+
+// count is how many options are set (and shown, once opened), shown by
+// the folded disclosure.
+func (x *more) count(a *nui.App) int {
+	x.prune(a)
 	n := len(x.ats.List)
 	for _, on := range []bool{x.tpl != "", x.shape != "" && x.shape != kSolo, strings.TrimSpace(x.branch) != "", x.goal, x.review, x.advisor} {
 		if on {

@@ -137,12 +137,12 @@ func optionsPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) 
 		for _, o := range opts {
 			o := o
 			if o.Type == "boolean" {
-				if m.Item(o.Name).Checked(o.On).Subtitle(o.Description).Chosen() {
+				if m.Item(nui.T(o.Name)).Checked(o.On).Subtitle(nui.T(o.Description)).Chosen() {
 					setConfig(p, id, o.ID, !o.On)
 				}
 				continue
 			}
-			m.Submenu(o.Name, func(m *ui.Menu) {
+			m.Submenu(nui.T(o.Name), func(m *ui.Menu) {
 				for _, ch := range o.Choices {
 					if m.Item(nui.AgentChoice(ch.Value, ch.Name)).Radio(ch.Value == o.Value).Trailing(ch.Group).Chosen() {
 						setConfig(p, id, o.ID, ch.Value)

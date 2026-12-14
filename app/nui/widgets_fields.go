@@ -295,9 +295,13 @@ func StepLabel(c *ui.Context, n int, label string) ui.Element {
 // FieldRow is a label beside its control (.nt-field): the label in a
 // column 88 wide, the control after it.
 func FieldRow(c *ui.Context, label string, control func()) ui.Element {
-	return ui.Row(c).Gap(10).MinHeight(30).Children(func() {
-		SectLabel(c, label).Width(88).Shrink(0)
-		ui.Row(c).Grow(1).MinWidth(0).Gap(8).Wrap().Children(control)
+	// The label stays level with the first line of controls, however
+	// many lines they wrap to (it stood centred between two).
+	return ui.Row(c).Gap(10).MinHeight(30).AlignItems(ui.Start).Children(func() {
+		ui.Row(c).Width(88).Shrink(0).MinHeight(32).AlignItems(ui.Center).Children(func() {
+			SectLabel(c, label)
+		})
+		ui.Row(c).Grow(1).MinWidth(0).Gap(8).Wrap().AlignItems(ui.Center).Children(control)
 	})
 }
 

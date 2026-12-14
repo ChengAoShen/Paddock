@@ -126,8 +126,11 @@ func Drawer(c *ui.Context, open *bool, title string, body, foot func(), opts ...
 		if nui.IsPhoneWidth(ww) {
 			sheetLook(c, backdrop, panel, wh)
 		} else {
-			backdrop.Background(k.ScrimSoft).Justify(ui.End).AlignItems(ui.Stretch).Padding(0)
-			panel.Width(min(DrawerW, ww-32)).Height(wh).Background(k.SheetBG.Alpha(.97)).
+			// The backdrop is a column: the panel, the window's height, sits
+			// at its right end (AlignItems), not its left.
+			backdrop.Background(k.ScrimSoft).Justify(ui.Start).AlignItems(ui.End).Padding(0)
+			// Opaque: at .97 the page's text showed through the form.
+			panel.Width(min(DrawerW, ww-32)).Height(wh).Background(k.SheetBG).
 				Shadow(-10, 0, 40, 0, ui.RGBA(30, 40, 80, .15)).Label(title)
 		}
 		floatBody(c, title, body, foot, closed, false)

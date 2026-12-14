@@ -11,6 +11,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 	"paddock/app/nui/newmenu"
 )
 
@@ -52,6 +53,11 @@ func head(c *ui.Context, p *nui.Page, gs *gridState) {
 			}
 			return
 		}
+		if !p.Phone {
+			// How to move and resize floats from the bar, not a grey line
+			// under the title (SPEC §11.3).
+			kit.HowItWorks(c, nui.T("Drag to move (widgets of the same size swap) · drag the corner to resize"))
+		}
 		if nui.Btn(c, nui.T("Add widget"), "plus", nui.BtnDefault, nui.BtnSm).Clicked() {
 			st.gallery.open = true
 		}
@@ -63,9 +69,6 @@ func head(c *ui.Context, p *nui.Page, gs *gridState) {
 			gs.editing, gs.drag = false, nil
 		}
 	})
-	if gs.editing && !p.Phone {
-		nui.Faint(c, nui.T("Drag to move (widgets of the same size swap) · drag the corner to resize")).MarginTop(-8)
-	}
 }
 
 // homeState is the Overview's state, which its widgets share.
