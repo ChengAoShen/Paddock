@@ -97,7 +97,7 @@ func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string
 		return store.Session{}, agentd.Meta{}, errors.New("the delegating session has no directory")
 	}
 	create := agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: wt, Base: base, Model: spec.Model, Effort: spec.Effort, Node: "local",
-		Mode: mode, AutoApprove: set.AutoApprove,
+		Mode: mode, WorkMode: h.workModeFor(parent, mode), AutoApprove: set.AutoApprove,
 		Title: name + ": " + firstLine(taskLine(task), 60)}
 	set.route(&create)
 	row, meta, err := h.spawn(ctx, spawnReq{
@@ -161,7 +161,7 @@ func (h *Hub) spawnElsewhere(ctx context.Context, parent store.Session, team str
 	}
 	mode, _ := readOnlyMode(role, firstNonEmpty(spec.Mode, h.modeOf(parent.ID), set.Mode))
 	create := agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: true, Model: spec.Model, Effort: spec.Effort, Node: node,
-		Mode: mode, AutoApprove: set.AutoApprove,
+		Mode: mode, WorkMode: h.workModeFor(parent, mode), AutoApprove: set.AutoApprove,
 		Title: name + ": " + firstLine(taskLine(task), 60)}
 	set.route(&create) // the node is told the way, not left to its own defaults
 	row := store.Session{Team: team, Parent: parent.ID, Role: role, Name: name, Origin: origin, NameSource: nm.Source,

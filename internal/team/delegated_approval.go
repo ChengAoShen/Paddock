@@ -165,3 +165,16 @@ func (h *Hub) answerDelegatedApproval(ctx context.Context, lead, id, decision, r
 	}
 	return mcpbus.Errorf("approval is not assigned to you or its answer window ended"), nil
 }
+
+// workModeFor is the mode a teammate started in mode goes to when its plan is
+// approved: the mode itself unless that is plan, then edit, kept within
+// what the delegator may give.
+func (h *Hub) workModeFor(delegator store.Session, mode string) string {
+	if mode != agentd.ModePlan {
+		return mode
+	}
+	if modeWithinCeiling(agentd.ModeEdit, h.ceilingFor(delegator)) {
+		return agentd.ModeEdit
+	}
+	return agentd.ModeAsk
+}

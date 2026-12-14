@@ -1,6 +1,7 @@
 package agentd
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -201,6 +202,11 @@ func (s *Session) requestPermission(ctx context.Context, req acp.RequestPermissi
 	rejected := strings.HasPrefix(v.res.Kind, "reject")
 	if a.Type == ApprovalMode && !rejected && v.mode != "" {
 		s.agentGrant(a, v)
+	} else if !rejected && s.isPlanApproval(a) {
+		// Approving a plan ends planning: the session works in its working
+		// mode and goes on (Codex has no option that says so).
+		v.mode = cmp.Or(s.workMode(), ModeEdit)
+		s.agentGrant(a, v)
 	}
 	if v.said != "" {
 		s.addNote(answerNote(a, v.res.By, rejected, v.said))
@@ -357,4 +363,28 @@ func (s *Session) ElicitationComplete(n acp.ElicitationComplete) {
 	if hit != nil {
 		hit.ch <- verdict{elicit: &acp.ElicitationResponse{Action: "accept"}, res: Resolution{ID: hit.ID, Type: hit.Type, Outcome: "completed", By: "agent"}}
 	}
+}
+
+// workMode is the mode an approved plan switches to.
+func (s *Session) workMode() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.meta.WorkMode != ModePlan {
+		return s.meta.WorkMode
+	}
+	return ""
+}
+
+// isPlanApproval: a on a session in plan mode asks to carry out its plan
+// (Claude Code's ExitPlanMode, Codex's implement-this-plan prompt).
+func (s *Session) isPlanApproval(a *Approval) bool {
+	s.mu.Lock()
+	cur := s.meta.PermissionMode
+	s.mu.Unlock()
+	if cur != ModePlan {
+		return false
+	}
+	t := strings.ToLower(a.ToolCall.Title)
+	return a.Facts.Kind == "switch_mode" || strings.EqualFold(a.Facts.Tool, "ExitPlanMode") ||
+		strings.Contains(t, "plan") && (strings.Contains(t, "implement") || strings.Contains(t, "execute") || strings.Contains(t, "proceed"))
 }
