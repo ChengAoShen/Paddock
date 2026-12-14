@@ -192,3 +192,20 @@ func TestPopoverIsASheetOnAPhone(t *testing.T) {
 		t.Errorf("the popover's body is at %v: by the anchor, not in a sheet at the bottom", r.Y)
 	}
 }
+
+// A drawer stands at the window's right edge (SPEC §5, §7), not its left.
+func TestDrawerAtRight(t *testing.T) {
+	open := true
+	tt := ui.NewTester(func(c *ui.Context) {
+		kit.Drawer(c, &open, "Drawer", func() { ui.Text(c, "inside") }, nil)
+	}, 1200, 800)
+	tt.Frame()
+	tt.Frame()
+	r, ok := tt.Find("inside")
+	if !ok {
+		t.Fatal("no drawer")
+	}
+	if r.X < 1200-kit.DrawerW {
+		t.Fatalf("the drawer's body is at x %v, not at the right", r.X)
+	}
+}

@@ -150,13 +150,26 @@ const (
 // it hangs from the head's top), and under the title only where the two
 // would not fit side by side.
 func PageHeadBy(c *ui.Context, title string, sub, trailing func()) ui.Element {
+	return pageHead(c, title, "", sub, trailing)
+}
+
+// PageHeadTip is PageHead whose explanation is the title's hover tip, not
+// a grey line under it (SPEC §11.3): the line is only for facts.
+func PageHeadTip(c *ui.Context, title, tip string, trailing func()) ui.Element {
+	return pageHead(c, title, tip, nil, trailing)
+}
+
+func pageHead(c *ui.Context, title, tip string, sub, trailing func()) ui.Element {
 	k := Tok(c)
 	// The title keeps room for a line of its own: where the trailing part
 	// leaves it less, that part goes under it (Subscriptions' figures
 	// stood the title up one character a line in a narrow window).
 	return ui.Row(c).Wrap().AlignItems(ui.Start).Gap(16).Margin(4, 0, PageGap, 0).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(headTitleMin).Gap(4).AlignSelf(ui.Start).Children(func() {
-			ui.Text(c, title).FontSize(FSH1).Bold().LetterSpacing(-0.24).TextColor(k.Text)
+			t := ui.Text(c, title).FontSize(FSH1).Bold().LetterSpacing(-0.24).TextColor(k.Text).AlignSelf(ui.Start)
+			if tip != "" {
+				t.Tooltip(tip)
+			}
 			if sub != nil {
 				sub()
 			}
@@ -368,7 +381,7 @@ func seg(c *ui.Context, value *string, options []Option, full bool) ui.Element {
 	}
 	Frost(c, seg.Track.Padding(3).Gap(2).Radius(10).Shrink(0)).Children(func() {
 		for i, o := range options {
-			s := seg.Segment(i).Height(26).Padding(0, 12).Radius(RTab).Label(o.Label)
+			s := seg.Segment(i).Height(26).Padding(0, 12).Gap(5).AlignItems(ui.Center).Radius(RTab).Label(o.Label)
 			if full {
 				s.Grow(1).Basis(0).MinWidth(0).Padding(0, 4).Justify(ui.Center)
 			}

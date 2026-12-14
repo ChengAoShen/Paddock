@@ -169,7 +169,9 @@ func drawerBody(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d *d
 			target = &d.rule.r.What.Text
 		}
 		sayBox(c, target, nui.T("For example: finish the sign-in page by Friday, with the tests passing"), false)
-		nui.SectLabel(c, nui.T("When"))
+		// Not "When": its first choice is "At a time" (时间), the label
+		// and the choice said the same word.
+		nui.SectLabel(c, nui.T("What starts it"))
 		was := d.when
 		// On a phone the choices share the sheet's width: side by side at
 		// their own widths they ran out of it.
