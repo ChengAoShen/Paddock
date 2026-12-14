@@ -135,9 +135,10 @@ type Overview struct {
 // threads.
 func (svc *secretarySvc) secAgents(self string) []agentd.Meta {
 	all, _ := svc.h.m.Sessions()
+	gone, _ := svc.h.db.DeletedIDs()
 	var out []agentd.Meta
 	for _, m := range all {
-		if m.ID == self || m.Role == agentd.RoleSecretary || m.Role == agentd.RoleAdvisor || m.SideOf != "" {
+		if gone[m.ID] || m.ID == self || m.Role == agentd.RoleSecretary || m.Role == agentd.RoleAdvisor || m.SideOf != "" {
 			continue
 		}
 		out = append(out, m)
@@ -203,6 +204,15 @@ func (svc *secretarySvc) overview(self string) Overview {
 			}
 		}
 		ov.Agents = append(ov.Agents, x)
+	}
+	// Registered projects with no sessions are part of the person's work too.
+	if ps, err := svc.h.db.Projects(); err == nil {
+		for _, p := range ps {
+			if p.Repo != "" && !projects[p.Repo] {
+				projects[p.Repo] = true
+				ov.Projects = append(ov.Projects, p.Repo)
+			}
+		}
 	}
 	return ov
 }
