@@ -1,6 +1,6 @@
 # Network proxy
 
-Paddock reaches the internet through one setting: **Settings › Network › Network proxy**.
+Paddock reaches the internet through one setting: **Settings › Network & privacy › Network proxy**.
 
 | Choice | What happens |
 |---|---|

@@ -32,12 +32,14 @@
     <a href="../first-steps/">五分钟上手</a>
     <a href="../concepts/" aria-current="page">一页看懂概念</a>
     <p>日常使用</p>
+    <a href="../overview/">总览和秘书 Bot</a>
     <a href="../conversations/">对话</a>
     <a href="../teams/">团队</a>
     <a href="../board/">看板和关系图</a>
-    <a href="../rules/">规则</a>
+    <a href="../rules/">计划和规则</a>
     <a href="../deliverables/">交付物</a>
-    <a href="../subscriptions/">订阅和额度池</a>
+    <a href="../worktrees/">工作目录</a>
+    <a href="../subscriptions/">额度和额度池</a>
     <a href="../routing/">路由与分组</a>
     <a href="../agents/">Agent 程序</a>
     <a href="../extensions/">扩展</a>
@@ -63,31 +65,31 @@
 <h1>一页看懂概念</h1>
 <p>七个词，加上存放它们的那台机器。Paddock 里的一切都由这些搭起来。</p>
 <h2 id="team">团队<a class="hash" href="#team" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>团队是做同一件事的一组 Agent。启动时选一种形状：</p>
+<p>团队是做同一件事的一组 Agent。每段对话都属于一个团队，单个 Agent 的也是。一个团队只有一个主控，可以在团队里任何一个 Agent 下面再添加 Agent。常见的形状：</p>
 <ul>
 <li><strong>单个 Agent</strong>：一个 Agent，它的程序自己开的子 Agent 挂在它下面。</li>
 <li><strong>主控 + 工作 Agent</strong>：主控把活分给任意厂商的 Agent。</li>
-<li><strong>多版本择优</strong>：几个 Agent 各做一版，主控比较后留下最好的，或者合并。</li>
+<li><strong>多版本</strong>：几个 Agent 各做同一件事的一版，你比较后留下一个。</li>
 <li><strong>执行者 + 顾问</strong>：快的 Agent 干活，更强的只读模型给它出主意。</li>
 <li><strong>流水线</strong>：按阶段依次进行，一个阶段做完自动交给下一个。</li>
 </ul>
-<p>一个团队只有一个主控。可以在团队里任何一个 Agent 下面再添加 Agent。见<a href="../teams/">团队</a>。</p>
+<p>团队在关系图上用待启动的 Agent 搭起来，也可以从保存的模板开始。见<a href="../teams/">团队</a>。</p>
 <h2 id="agent">Agent 和它的位置<a class="hash" href="#agent" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Agent 是团队里的一个座位：它的名字、角色、上级、下级、队列、目标和文件夹。<strong>程序</strong>（Claude Code、Codex……）和 <strong>模型</strong> 是这个座位上的两个选择。换哪个都不影响手上的工作：程序自己能切的模型在原对话里直接切；其他情况是一次交接，由一个新对话坐到同一个座位上，原来的对话成为它的历史。</p>
 <h2 id="conversation">对话<a class="hash" href="#conversation" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>对话是一个座位上正在进行的工作：某台机器上、某个文件夹或 worktree 里，一个程序的一段会话。对话可以分叉、回退到之前的某条消息、拆分成几条工作线，也可以旁支提问而不打断它。见<a href="../conversations/">对话</a>。</p>
+<p>对话是一个座位上正在进行的工作：某台机器上、某个文件夹里，一个程序的一段会话。改 git 仓库的对话在自己的<a href="../worktrees/">工作目录</a>和分支里工作。对话可以分叉、回退、拆分成几条工作线，也可以旁支提问而不打断它。见<a href="../conversations/">对话</a>。</p>
 <h2 id="goal">目标<a class="hash" href="#goal" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>目标是一句话，Agent 一直做到它达成为止。Claude Code 和 Codex 用它们自己的目标功能；其他程序由 Paddock 按轮次推进（默认最多 10 轮，然后暂停）。目标可以带一条检查命令：命令返回 0 才算达成。</p>
 <h2 id="review">审查<a class="hash" href="#review" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>审查是一个动作：“看看这些改动”。你选审什么（未提交的改动、与某个分支相比的改动、某一个提交）和由谁审（它自己、团队里另一个 Agent，或者新开一个审查者）。别的 Agent 的意见以卡片回来，带 <strong>发回给作者</strong>。团队成员还可以带一条规则：“完成后由 X 审查，最多 N 轮”。</p>
+<p>审查是一个动作：“看看这些改动”。你选审什么（未提交的改动、与某个分支相比的改动、某一个提交）和由谁审（它自己、团队里另一个 Agent，或者新开一个审查者）。别的 Agent 的意见以卡片回来，带 <strong>发回给作者</strong>。团队成员也可以是审查者：它上面的 Agent 报告完成时，先由它来审。</p>
 <h2 id="rule">规则<a class="hash" href="#rule" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>规则让工作自动开始：<strong>何时</strong>（到了时间、有推送、有 PR、CI 失败、文件变化、webhook、某个 Agent 做完）→ <strong>在哪</strong>（一个已有的 Agent，或者在某个文件夹里新开一个团队）→ <strong>做什么</strong>（一个任务、一个目标、交出结果、一次审查）。规则在 Hub 上运行。见<a href="../rules/">规则</a>。</p>
+<p>规则让工作自动开始：<strong>何时</strong>（到了时间、有推送、有 PR、CI 失败、文件变化、webhook、某个 Agent 做完）→ <strong>在哪</strong>（一个已有的 Agent，或者在某个文件夹里新开一个团队）→ <strong>做什么</strong>（一个任务、一个目标、交出结果、一次审查）。规则在 Hub 上运行，放在 <strong>计划</strong> 页里。见<a href="../rules/">计划和规则</a>。</p>
 <h2 id="pool">额度池<a class="hash" href="#pool" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>额度池是 Paddock 用来转发模型请求的账号：通过 Paddock 登录的订阅、API Key、Coding Plan、本地模型，以及你打开了开关的程序自己的登录。Hub 上的网关为每个请求挑模型和账号，一个账号用完就换下一个。见<a href="../subscriptions/">订阅和额度池</a>和<a href="../routing/">路由与分组</a>。</p>
+<p>额度池是 Paddock 用来转发模型请求的账号：通过 Paddock 登录的订阅、API Key、Coding Plan、本地模型，以及你打开了开关的程序自己的登录。Hub 上的网关为每个请求挑模型和账号，一个账号用完就换下一个。见<a href="../subscriptions/">额度和额度池</a>和<a href="../routing/">路由与分组</a>。</p>
 <h2 id="hub">Hub<a class="hash" href="#hub" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Hub 是保存 Agent、对话、规则和额度池的那一台机器。只有一台机器时，它就是 Hub。其他机器替它跑 Agent；手机和别的笔记本与它配对，用来查看和审批。见 <a href="../hub/">Hub 和机器</a>。</p>
 </article>
-<nav class="dpn"><a class="prev" href="../first-steps/"><small>上一页</small><b>五分钟上手</b></a><a class="next" href="../conversations/"><small>下一页</small><b>对话</b></a></nav>
+<nav class="dpn"><a class="prev" href="../first-steps/"><small>上一页</small><b>五分钟上手</b></a><a class="next" href="../overview/"><small>下一页</small><b>总览和秘书 Bot</b></a></nav>
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/concepts.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
 </main>
 

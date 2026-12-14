@@ -22,7 +22,7 @@ That depends on each vendor's terms. Some coding plans say they may only be used
 
 ## Can I use only my own Claude Code or Codex login? {#own}
 
-Yes. Turn on **Add to the pool** for that sign-in on **Subscriptions**, or set the program to use its own sign-in on **Agent programs**: it then talks to its vendor directly, without the pool.
+Yes. Turn on **Add to the pool** for that sign-in on **Quotas**, or set the program to use its own sign-in on **Agent programs**: it then talks to its vendor directly, without the pool.
 
 ## What happens when my computer sleeps? {#sleep}
 

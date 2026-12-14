@@ -1,15 +1,21 @@
-# Subscriptions and the pool
+# Quotas and the pool
 
-The **pool** is the accounts Paddock sends model requests through. It lives on the Hub and every machine of your network shares it. **Subscriptions** in the sidebar shows each account, its usage and its state.
+The **pool** is the accounts Paddock sends model requests through. It lives on the Hub and every machine of your network shares it. **Quotas** in the sidebar shows each account, its usage and its state. Where each request goes is on the separate [Routing](routing) page.
 
-![Subscriptions: this machine's own sign-ins first, then the accounts added through Paddock](/img/docs/subscriptions-en.jpg)
+![Quotas: the pool's figures, the summary, one card per account](/img/docs/subscriptions-en.jpg)
+
+## The page {#page}
+
+- One line of figures at the top: how many accounts, how many are available and how many rest, today's tokens, and what they come to at API prices.
+- The summary: the 5-hour and weekly average left, the tightest account, and the next renewal.
+- A grid of cards, one per account. **Add subscription** and **Import from tools…** are at the top right; **Refresh** reads every account's usage now.
 
 ## Two kinds of sign-in {#kinds}
 
 - **Found on this machine**: the agent programs' own sign-ins on this computer (Claude Code, Codex, Antigravity, Gemini CLI, Grok, Copilot). They are **not** in the pool until you turn on **Add to the pool** on the card. A card that is off is dimmed and says who is signed in there. So a `/login` in the program itself does not change the pool unless its switch is on.
 - **Added through Paddock**: accounts you sign in to with **Add subscription**, API keys, coding plans and local models (Ollama and others).
 
-To add one: **Add subscription** (beside the type filter), choose the vendor, then sign in with the account or paste the key. **Sign in** opens the vendor's sign-in page in your browser. While it waits, the sheet stays open: **Cancel** stops the sign-in, and leaving the page cancels it too. When the sign-in is done, the sheet closes by itself and the new account's card is marked.
+To add one: **Add subscription**, choose the vendor, then sign in with the account or paste the key. **Sign in** opens the vendor's sign-in page in your browser. While it waits, the sheet stays open: **Cancel** stops the sign-in, and leaving the page cancels it too. When the sign-in is done, the sheet closes by itself and the new account's card is marked.
 
 Sign-ins found on your other machines show under **On other machines, not in the pool**. Adding one copies it to the Hub over the encrypted link, after you confirm. Claude Code's sign-in cannot be copied: its button signs in on the Hub instead.
 
@@ -17,9 +23,11 @@ A pool borrowed from another machine on the local network shows as one more card
 
 ## A card {#card}
 
-The account's name, its requests today, one line per usage window (5-hour, weekly, monthly…) with how much is used and when it resets, or the balance for prepaid keys, and the tokens and their cost at API prices. The top of the page adds them up.
+The program's logo, the account's name, where it comes from, its plan and its state; the **5 hours** and **week** windows side by side, each with a bar, how much is left and when it resets (or the balance for prepaid keys); at the foot, when it renews and its requests today.
 
-The Hub reads every account's usage every 5 minutes. After a restart the last usage read shows at once, with its age (**Last read …**) until the next read. **Refresh**, beside **Add subscription**, reads every account's usage again now, and tries again an account that could not be read.
+**Click a card** for its details, in a popover by the card (a sheet on the phone): whether it is in the pool, its **Priority** (**Use first**, normal, **Use last**), every window, its renewal date, its cost tier, and **Pause**: a paused account gets nothing from Paddock until it is resumed. The details float over the page; the grid does not move.
+
+The Hub reads every account's usage every 5 minutes. After a restart the last usage read shows at once, with its age (**Last read …**) until the next read.
 
 ## States {#states}
 
@@ -37,7 +45,7 @@ The Hub reads every account's usage every 5 minutes. After a restart the last us
 
 ## Account order {#order}
 
-When a vendor has several accounts, **Account order** on this page picks which goes first:
+When a vendor has several accounts, **Account order** on this page picks which goes first (a [routing group](routing#groups) can set its own):
 
 | Order | Who goes first |
 |---|---|

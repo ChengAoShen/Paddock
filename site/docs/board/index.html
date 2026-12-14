@@ -32,12 +32,14 @@
     <a href="../first-steps/">First five minutes</a>
     <a href="../concepts/">Concepts in one page</a>
     <p>Using Paddock</p>
+    <a href="../overview/">Overview and the Secretary Bot</a>
     <a href="../conversations/">Conversations</a>
     <a href="../teams/">Teams</a>
     <a href="../board/" aria-current="page">Board and Graph</a>
-    <a href="../rules/">Rules</a>
+    <a href="../rules/">Plan and rules</a>
     <a href="../deliverables/">Deliverables</a>
-    <a href="../subscriptions/">Subscriptions and the pool</a>
+    <a href="../worktrees/">Worktrees</a>
+    <a href="../subscriptions/">Quotas and the pool</a>
     <a href="../routing/">Routing and groups</a>
     <a href="../agents/">Agent programs</a>
     <a href="../extensions/">Extensions</a>
@@ -61,12 +63,12 @@
 <article class="prose">
 <p class="dgroup">Using Paddock</p>
 <h1>Board and Graph</h1>
-<p><strong>Team board</strong> shows every team at once, in three views, with the approvals beside them. Switch views with the buttons at the top left of the board; filter by project, status, agent type or machine.</p>
+<p><strong>Team board</strong> shows every team at once, in three views, with the approvals beside them. Switch views with the buttons at the top left of the board; filter by project, status, agent type or machine. <strong>New</strong> opens the Graph&#39;s <a href="../teams/#drafts">＋ New menu</a>.</p>
 <h2 id="graph">Graph<a class="hash" href="#graph" aria-hidden="true" tabindex="-1">#</a></h2>
 <figure><img src="../../img/board-hd-en.jpg" alt="The Graph: leads, their workers and sub-agents, approvals on the right" width="2880" height="1800" loading="lazy"><figcaption>The Graph: leads, their workers and sub-agents, approvals on the right</figcaption></figure>
 <p>Who leads, which workers and sub-agents it sent out, and what they told each other.</p>
 <ul>
-<li><strong>Click</strong> a card to select it: a panel at the side shows its program, model, state and goal, the Program and Model choices, its hand-off history and common actions.</li>
+<li><strong>Click</strong> a card to select it: a panel at the side shows its program, model, state and goal, the Program and Model choices, its hand-off history and common actions. A dashed card is a draft: see <a href="../teams/#drafts">Build a team on the Graph</a>.</li>
 <li><strong>Double-click</strong> opens its conversation; <kbd>⌘</kbd>-click opens it beside the current one; right-click opens its menu.</li>
 <li><strong>Drag</strong> a card to move it and everything under it.</li>
 <li><strong>Zoom</strong> with <kbd>⌘</kbd><kbd>+</kbd> and <kbd>⌘</kbd><kbd>−</kbd>; <kbd>⌘0</kbd> fits the whole graph, <kbd>⌘1</kbd> is 100 %. Zoomed out you see status dots; from 55 % each card shows its name, model and what it is doing.</li>
@@ -77,21 +79,23 @@
 <h2 id="columns">Columns<a class="hash" href="#columns" aria-hidden="true" tabindex="-1">#</a></h2>
 <figure><img src="../../img/columns-hd-en.jpg" alt="The board&#39;s columns" width="2880" height="1800" loading="lazy"><figcaption>The board&#39;s columns</figcaption></figure>
 <p>Agents as cards in columns by state: <strong>Needs you</strong>, <strong>Working</strong>, <strong>Queued &amp; idle</strong>, <strong>Done</strong>, and <strong>Stopped</strong> when there are stopped ones. Manage them like tickets.</p>
-<h2 id="side">Approvals, team messages, Secretary Bot<a class="hash" href="#side" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>The column on the right has three tabs.</p>
+<h2 id="side">Approvals and team messages<a class="hash" href="#side" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The column on the right has two tabs.</p>
 <ul>
-<li><strong>Approvals</strong>: every Agent&#39;s waiting requests, grouped by team and Agent, with <strong>Allow all</strong> and <strong>Deny all</strong> per Agent. Dangerous ones are marked. With the keyboard: <kbd>↑</kbd> <kbd>↓</kbd> select, <kbd>⏎</kbd> allows once, <kbd>⌘</kbd><kbd>⏎</kbd> always allows, <kbd>⌫</kbd> denies.</li>
+<li><strong>Approvals</strong>: every Agent&#39;s waiting requests, grouped by team and Agent, with <strong>Allow all</strong> and <strong>Deny all</strong> per Agent. Dangerous ones are marked, and the Secretary Bot&#39;s advice, when it is on, sits on the card with <strong>Take it</strong>. With the keyboard: <kbd>↑</kbd> <kbd>↓</kbd> select, <kbd>⏎</kbd> allows once, <kbd>⌘</kbd><kbd>⏎</kbd> always allows, <kbd>⌫</kbd> denies.</li>
 <li><strong>Team messages</strong>: what the Agents of a team said to each other. You can write to the team too, and <code>@</code> an Agent.</li>
-<li><strong>Secretary Bot</strong>: a standing Agent with a long memory that watches every team, briefs you on what needs you and puts its advice on approvals. Turn it on in <strong>Settings › Secretary Bot</strong>.</li>
 </ul>
+<p>The Secretary Bot is not a tab here: it is pinned on top of the sidebar&#39;s project tree and has its widget on the <a href="../overview/#secretary">Overview</a>.</p>
 <p>The column folds to a thin edge that still shows how many approvals wait.</p>
 <p>The bar along the bottom shows the pool&#39;s quotas at a glance.</p>
+<h2 id="phone">On the phone<a class="hash" href="#phone" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The <strong>Board</strong> tab has a large title with a filter and <strong>New team</strong>, and four views under it: <strong>Needs you</strong>, <strong>Graph</strong>, <strong>Timeline</strong> and <strong>Columns</strong>.</p>
 </article>
-<nav class="dpn"><a class="prev" href="../teams/"><small>Previous</small><b>Teams</b></a><a class="next" href="../rules/"><small>Next</small><b>Rules</b></a></nav>
+<nav class="dpn"><a class="prev" href="../teams/"><small>Previous</small><b>Teams</b></a><a class="next" href="../rules/"><small>Next</small><b>Plan and rules</b></a></nav>
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/board.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
 </main>
 
-<aside class="dtoc"><p>On this page</p><a href="#graph">Graph</a><a href="#timeline">Timeline</a><a href="#columns">Columns</a><a href="#side">Approvals, team messages, Secretary Bot</a></aside>
+<aside class="dtoc"><p>On this page</p><a href="#graph">Graph</a><a href="#timeline">Timeline</a><a href="#columns">Columns</a><a href="#side">Approvals and team messages</a><a href="#phone">On the phone</a></aside>
 </div>
 
 <footer><div class="wrap">

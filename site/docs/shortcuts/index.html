@@ -32,12 +32,14 @@
     <a href="../first-steps/">First five minutes</a>
     <a href="../concepts/">Concepts in one page</a>
     <p>Using Paddock</p>
+    <a href="../overview/">Overview and the Secretary Bot</a>
     <a href="../conversations/">Conversations</a>
     <a href="../teams/">Teams</a>
     <a href="../board/">Board and Graph</a>
-    <a href="../rules/">Rules</a>
+    <a href="../rules/">Plan and rules</a>
     <a href="../deliverables/">Deliverables</a>
-    <a href="../subscriptions/">Subscriptions and the pool</a>
+    <a href="../worktrees/">Worktrees</a>
+    <a href="../subscriptions/">Quotas and the pool</a>
     <a href="../routing/">Routing and groups</a>
     <a href="../agents/">Agent programs</a>
     <a href="../extensions/">Extensions</a>
@@ -66,7 +68,7 @@
 <div class="table"><table>
 <thead><tr><th>Action</th><th>macOS</th><th>Windows and Linux</th></tr></thead>
 <tbody>
-<tr><td>Start Agents (a new team)</td><td><kbd>⌘N</kbd></td><td><kbd>Ctrl</kbd>+<kbd>N</kbd></td></tr>
+<tr><td>Open the ＋ New menu</td><td><kbd>⌘N</kbd></td><td><kbd>Ctrl</kbd>+<kbd>N</kbd></td></tr>
 <tr><td>Command palette: actions, pages, Agents, every conversation&#39;s text</td><td><kbd>⌘K</kbd></td><td><kbd>Ctrl</kbd>+<kbd>K</kbd></td></tr>
 <tr><td>Next conversation that needs you</td><td><kbd>⌘J</kbd></td><td><kbd>Ctrl</kbd>+<kbd>J</kbd></td></tr>
 <tr><td>Filter the sidebar&#39;s tree</td><td><kbd>⌘⇧F</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd></td></tr>
@@ -81,15 +83,16 @@
 <div class="table"><table>
 <thead><tr><th>Page</th><th>macOS</th><th>Windows and Linux</th></tr></thead>
 <tbody>
-<tr><td>Team board</td><td><kbd>⌥⌘1</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd></td></tr>
-<tr><td>Conversations</td><td><kbd>⌥⌘2</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>2</kbd></td></tr>
-<tr><td>Deliverables</td><td><kbd>⌥⌘3</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>3</kbd></td></tr>
-<tr><td>Subscriptions</td><td><kbd>⌥⌘4</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>4</kbd></td></tr>
-<tr><td>Routing &amp; groups</td><td><kbd>⌥⌘5</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>5</kbd></td></tr>
-<tr><td>Agent programs</td><td><kbd>⌥⌘6</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>6</kbd></td></tr>
-<tr><td>Devices</td><td><kbd>⌥⌘7</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>7</kbd></td></tr>
-<tr><td>Extensions</td><td><kbd>⌥⌘8</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>8</kbd></td></tr>
-<tr><td>Rules</td><td><kbd>⌥⌘9</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>9</kbd></td></tr>
+<tr><td>Overview</td><td><kbd>⌥⌘1</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd></td></tr>
+<tr><td>Team board</td><td><kbd>⌥⌘2</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>2</kbd></td></tr>
+<tr><td>Conversations</td><td><kbd>⌥⌘3</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>3</kbd></td></tr>
+<tr><td>Plan</td><td><kbd>⌥⌘4</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>4</kbd></td></tr>
+<tr><td>Deliverables</td><td><kbd>⌥⌘5</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>5</kbd></td></tr>
+<tr><td>Quotas</td><td><kbd>⌥⌘6</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>6</kbd></td></tr>
+<tr><td>Routing</td><td><kbd>⌥⌘7</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>7</kbd></td></tr>
+<tr><td>Agent programs</td><td><kbd>⌥⌘8</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>8</kbd></td></tr>
+<tr><td>Devices</td><td><kbd>⌥⌘9</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>9</kbd></td></tr>
+<tr><td>Extensions</td><td><kbd>⌥⌘0</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>0</kbd></td></tr>
 </tbody></table></div>
 <h2 id="conversation">In a conversation<a class="hash" href="#conversation" aria-hidden="true" tabindex="-1">#</a></h2>
 <div class="table"><table>
@@ -103,7 +106,6 @@
 <tr><td>Side question</td><td><kbd>⌘⇧B</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd></td></tr>
 <tr><td>Previous or next column</td><td><kbd>⌥⌘←</kbd> <kbd>⌥⌘→</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>←</kbd> <kbd>→</kbd></td></tr>
 <tr><td>Go round the columns</td><td><kbd>⌃Tab</kbd> <kbd>⌃⇧Tab</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd></td></tr>
-<tr><td>Start the new task</td><td><kbd>⌘⏎</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td></tr>
 </tbody></table></div>
 <p>In the composer, <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>Tab</kbd> or <kbd>⏎</kbd> pick from the <code>/</code> command and <code>@</code> mention lists; <kbd>Esc</kbd> closes them.</p>
 <h2 id="board">Team board<a class="hash" href="#board" aria-hidden="true" tabindex="-1">#</a></h2>

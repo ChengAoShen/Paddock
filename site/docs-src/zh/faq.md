@@ -22,7 +22,7 @@ Claude Code、Codex、OpenCode、Qwen Code、Kimi Code、GitHub Copilot CLI、Go
 
 ## 能只用我自己的 Claude Code 或 Codex 登录吗？ {#own}
 
-能。在 **订阅** 页上打开这个登录的 **加入额度池**；或者在 **Agent 程序** 页上把程序设成用自己的登录，它就直接连厂商，不走额度池。
+能。在 **额度** 页上打开这个登录的 **加入额度池**；或者在 **Agent 程序** 页上把程序设成用自己的登录，它就直接连厂商，不走额度池。
 
 ## 电脑睡眠了会怎样？ {#sleep}
 

@@ -28,7 +28,7 @@ macOS 和 Linux 上是主目录下的 `~/.paddock`。Paddock 0.0.7 及更早的�
 
 ## 你的项目里 {#projects}
 
-团队里每个 Agent 在仓库里 `.paddock/worktrees/` 下自己的 git worktree 里干活，你发给它的文件会复制到那里的 `.paddock/attachments/`。Paddock 从不自己删 worktree：见[团队](teams#sleep)。
+团队里每个 Agent 在仓库里 `.paddock/worktrees/` 下自己的 git worktree 里干活，你发给它的文件会复制到那里的 `.paddock/attachments/`。Paddock 会自己清理哪些工作目录、哪些绝不会删：见[工作目录](worktrees#rules)。
 
 ## Agent 程序自己的文件夹 {#programs}
 
@@ -41,5 +41,5 @@ Claude Code、Codex 等程序的数据仍放在它们原来的地方（`~/.claud
 ## 全部删除 {#remove}
 
 1. 在 **Agent 程序** 页上，对每个接入过的程序点 **还原**（或者 `paddock restore 程序`）。
-2. 清理不再需要的 Agent worktree。
+2. 在项目的 **工作目录…** 面板里归档或删除不再需要的工作目录（见[工作目录](worktrees#project)）。
 3. 退出 Paddock，删除数据文件夹和 App。

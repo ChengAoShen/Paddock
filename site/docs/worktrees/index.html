@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Worktrees · Paddock Docs</title>
+<meta name="description" content="Each conversation that edits a git repository works in its own worktree, on its own branch, so Agents never step on each other&#39;s files. The folder is &lt;repo&gt;/…">
+<link rel="icon" href="../../img/icon-dark.png">
+<link rel="alternate" hreflang="zh-CN" href="../../zh/docs/worktrees/">
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="en">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../"><img src="../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../">Home</a><a href="../" aria-current="page">Docs</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="Language" title="Language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>EN</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="true" href="../../docs/worktrees/" hreflang="en" lang="en">English<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a><a role="menuitemradio" aria-checked="false" href="../../zh/docs/worktrees/" hreflang="zh-CN" lang="zh-CN">简体中文</a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock on X" title="Paddock on X"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../#download">Download</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="Docs">
+    <p>Getting started</p>
+    <a href="../">What is Paddock?</a>
+    <a href="../install/">Install</a>
+    <a href="../first-steps/">First five minutes</a>
+    <a href="../concepts/">Concepts in one page</a>
+    <p>Using Paddock</p>
+    <a href="../overview/">Overview and the Secretary Bot</a>
+    <a href="../conversations/">Conversations</a>
+    <a href="../teams/">Teams</a>
+    <a href="../board/">Board and Graph</a>
+    <a href="../rules/">Plan and rules</a>
+    <a href="../deliverables/">Deliverables</a>
+    <a href="../worktrees/" aria-current="page">Worktrees</a>
+    <a href="../subscriptions/">Quotas and the pool</a>
+    <a href="../routing/">Routing and groups</a>
+    <a href="../agents/">Agent programs</a>
+    <a href="../extensions/">Extensions</a>
+    <p>Machines and phone</p>
+    <a href="../hub/">Hub and machines</a>
+    <a href="../phone/">Phone</a>
+    <a href="../proxy/">Network proxy</a>
+    <p>Reference</p>
+    <a href="../shortcuts/">Keyboard shortcuts</a>
+    <a href="../cli/">Command line</a>
+    <a href="../data/">Where data lives</a>
+    <a href="../privacy/">Privacy and security</a>
+    <a href="../troubleshooting/">Troubleshooting</a>
+    <a href="../faq/">FAQ</a>
+    <a href="../changelog/">Changelog</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>Menu</button>
+<article class="prose">
+<p class="dgroup">Using Paddock</p>
+<h1>Worktrees</h1>
+<p>Each conversation that edits a git repository works in its own <strong>worktree</strong>, on its own branch, so Agents never step on each other&#39;s files. The folder is <code>&lt;repo&gt;/.paddock/worktrees/&lt;conversation&gt;</code>. Read-only Agents (advisors, research, plain chat) get none.</p>
+<h2 id="branches">Branch names<a class="hash" href="#branches" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>A branch is named after the task: <code>paddock/&lt;words&gt;-&lt;short id&gt;</code>. The words are the ASCII words of the conversation&#39;s title (a teammate&#39;s is &#34;name: task&#34;), or else of its first message, at most 40 characters; the short id is the first 6 characters of the conversation&#39;s id. A title with no ASCII word (Chinese, say) gives <code>paddock/&lt;short id&gt;</code>. Branches made before 0.0.20 keep their names.</p>
+<p>In a versions team, each version&#39;s branch is named after it.</p>
+<h2 id="create">New worktrees<a class="hash" href="#create" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul>
+<li><strong><code>.worktreeinclude</code></strong>: a file at the repository&#39;s root, in gitignore syntax. The files it names that git ignores (such as <code>.env</code>) are copied from the main checkout into each new worktree. Tracked files come with the branch anyway.</li>
+<li><strong>Setup command</strong>: a project can have a command (such as <code>npm install</code>) that runs once in each of its new worktrees, in the background, after the copies, for at most 10 minutes. Its output goes to the Hub&#39;s log; a failure is only logged. Set it in the project&#39;s <strong>Worktrees…</strong> sheet.</li>
+</ul>
+<h2 id="actions">Archive, delete, pin<a class="hash" href="#actions" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>In a conversation&#39;s <strong>⋯ › More</strong>, and in the project&#39;s worktrees sheet:</p>
+<div class="table"><table>
+<thead><tr><th>Action</th><th>Folder</th><th>Branch</th><th>Conversation</th></tr></thead>
+<tbody>
+<tr><td>Archive worktree</td><td>removed</td><td>kept</td><td>kept</td></tr>
+<tr><td>Delete worktree</td><td>removed</td><td>removed</td><td>kept</td></tr>
+<tr><td>Pin worktree</td><td>kept</td><td>kept</td><td>kept; no auto-clean rule takes it</td></tr>
+</tbody></table></div>
+<p>Opening or resuming a conversation whose worktree was archived makes the folder again from its branch. Neither is done while the Agent works or one of its terminals is open; an idle Agent is stopped first. When something would be lost (uncommitted files, git-ignored files only it has, and for Delete also commits on no other branch), Paddock says what and asks first.</p>
+<h2 id="rules">Auto-clean rules<a class="hash" href="#rules" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><strong>Settings › Agents &amp; teams › Worktree folders</strong>. <strong>Clean up worktree folders automatically</strong> is the master switch (on), and each rule has its own:</p>
+<div class="table"><table>
+<thead><tr><th>Rule</th><th>Default</th><th>Takes a worktree when</th></tr></thead>
+<tbody>
+<tr><td>A teammate finished and its branch merged cleanly</td><td><strong>on</strong></td><td>a teammate reported done and its branch merged into its lead&#39;s</td></tr>
+<tr><td>All its commits are merged</td><td>off</td><td>every commit of it is on a base branch</td></tr>
+<tr><td>Unchanged for a day</td><td>off</td><td>its branch has no commit of its own and nothing is edited, for 24 hours</td></tr>
+<tr><td>Inactive for 30 days</td><td>off</td><td>nothing happened in it for 30 days</td></tr>
+</tbody></table></div>
+<p>No rule takes a worktree within an hour of its last activity. A worktree a rule takes goes with its branch; a lead&#39;s waits until its team&#39;s other worktrees are gone. The rules run every 5 minutes.</p>
+<p>A worktree is <strong>never</strong> removed while: its Agent runs, a terminal of it is open, it has uncommitted files or commits on no base, it has git-ignored files only it has (such as <code>.env</code>; copies from <code>.worktreeinclude</code> and build output do not count), another conversation works in it, a deliverable in it changed since Paddock saved it, it is pinned or locked, or git cannot tell its state.</p>
+<figure><img src="../../img/docs/worktrees-en.jpg" alt="Settings › Agents &amp; teams: the worktree rules, the preview and the history" width="1800" height="1125" loading="lazy"><figcaption>Settings › Agents &amp; teams: the worktree rules, the preview and the history</figcaption></figure>
+<ul>
+<li><strong>Preview</strong> lists what the rules would remove now (and by which rule) and what they keep (and why).</li>
+<li><strong>History</strong> lists the last runs: how many removed and kept, and which.</li>
+<li><strong>Clean up now</strong> (in <strong>Settings › Storage &amp; diagnostics</strong>) runs the rules at once.</li>
+</ul>
+<h2 id="project">A project&#39;s worktrees<a class="hash" href="#project" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>A project&#39;s menu in the sidebar (its <strong>⋯</strong>, or a right click) › <strong>Worktrees…</strong> opens a sheet:</p>
+<figure><img src="../../img/docs/projectwt-en.jpg" alt="A project&#39;s worktrees: the setup command, then every worktree with its state and branch" width="1800" height="1125" loading="lazy"><figcaption>A project&#39;s worktrees: the setup command, then every worktree with its state and branch</figcaption></figure>
+<ul>
+<li>At the top, the <strong>Setup command</strong>, with <strong>Save</strong>, and its last run: succeeded or failed, how long, when, and the last lines of its output.</li>
+<li>Under it, <strong>All worktrees</strong>: each conversation&#39;s (archived ones too) and Claude Code&#39;s own. Each row has its name, its state (running, asleep, archived, idle), its branch, how far it is ahead and behind its base, uncommitted files and when it last changed. Its buttons: open the conversation, archive, delete, pin.</li>
+</ul>
+<h2 id="claude-code">Claude Code&#39;s own worktrees<a class="hash" href="#claude-code" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Claude Code makes worktrees for its own sub-agents in <code>&lt;repo&gt;/.claude/worktrees/</code>, on <code>worktree-*</code> branches. For the repositories Paddock works in, they are listed too (their button shows the folder in Finder), and they can be pinned. Only the rules that are off by default ever apply to them, and never while git holds a lock on one or a process works inside one.</p>
+<h2 id="versions">Best of versions<a class="hash" href="#versions" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>A versions team gives one task to several Agents, each in its own worktree, all made from the same snapshot. <strong>Compare versions…</strong> shows them side by side; <strong>Keep this one</strong> merges that version into the lead&#39;s branch and archives the other versions&#39; folders. Their branches and conversations stay. See <a href="../teams/#versions">Teams</a>.</p>
+</article>
+<nav class="dpn"><a class="prev" href="../deliverables/"><small>Previous</small><b>Deliverables</b></a><a class="next" href="../subscriptions/"><small>Next</small><b>Quotas and the pool</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/worktrees.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
+</main>
+
+<aside class="dtoc"><p>On this page</p><a href="#branches">Branch names</a><a href="#create">New worktrees</a><a href="#actions">Archive, delete, pin</a><a href="#rules">Auto-clean rules</a><a href="#project">A project&#39;s worktrees</a><a href="#claude-code">Claude Code&#39;s own worktrees</a><a href="#versions">Best of versions</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../changelog/">Changelog</a><a href="../../zh/docs/worktrees/">简体中文</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock is not affiliated with any agent or model vendor.</span>
+</div></footer>
+
+<script src="../../site.js"></script>
+<script src="../../docs.js"></script>
+</body>
+</html>

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Subscriptions and the pool · Paddock Docs</title>
-<meta name="description" content="The pool is the accounts Paddock sends model requests through. It lives on the Hub and every machine of your network shares it. Subscriptions in the sidebar …">
+<title>Quotas and the pool · Paddock Docs</title>
+<meta name="description" content="The pool is the accounts Paddock sends model requests through. It lives on the Hub and every machine of your network shares it. Quotas in the sidebar shows e…">
 <link rel="icon" href="../../img/icon-dark.png">
 <link rel="alternate" hreflang="zh-CN" href="../../zh/docs/subscriptions/">
 <link rel="stylesheet" href="../../style.css">
@@ -32,12 +32,14 @@
     <a href="../first-steps/">First five minutes</a>
     <a href="../concepts/">Concepts in one page</a>
     <p>Using Paddock</p>
+    <a href="../overview/">Overview and the Secretary Bot</a>
     <a href="../conversations/">Conversations</a>
     <a href="../teams/">Teams</a>
     <a href="../board/">Board and Graph</a>
-    <a href="../rules/">Rules</a>
+    <a href="../rules/">Plan and rules</a>
     <a href="../deliverables/">Deliverables</a>
-    <a href="../subscriptions/" aria-current="page">Subscriptions and the pool</a>
+    <a href="../worktrees/">Worktrees</a>
+    <a href="../subscriptions/" aria-current="page">Quotas and the pool</a>
     <a href="../routing/">Routing and groups</a>
     <a href="../agents/">Agent programs</a>
     <a href="../extensions/">Extensions</a>
@@ -60,20 +62,27 @@
 <button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>Menu</button>
 <article class="prose">
 <p class="dgroup">Using Paddock</p>
-<h1>Subscriptions and the pool</h1>
-<p>The <strong>pool</strong> is the accounts Paddock sends model requests through. It lives on the Hub and every machine of your network shares it. <strong>Subscriptions</strong> in the sidebar shows each account, its usage and its state.</p>
-<figure><img src="../../img/docs/subscriptions-en.jpg" alt="Subscriptions: this machine&#39;s own sign-ins first, then the accounts added through Paddock" width="1800" height="1125" loading="lazy"><figcaption>Subscriptions: this machine&#39;s own sign-ins first, then the accounts added through Paddock</figcaption></figure>
+<h1>Quotas and the pool</h1>
+<p>The <strong>pool</strong> is the accounts Paddock sends model requests through. It lives on the Hub and every machine of your network shares it. <strong>Quotas</strong> in the sidebar shows each account, its usage and its state. Where each request goes is on the separate <a href="../routing/">Routing</a> page.</p>
+<figure><img src="../../img/docs/subscriptions-en.jpg" alt="Quotas: the pool&#39;s figures, the summary, one card per account" width="1800" height="1125" loading="lazy"><figcaption>Quotas: the pool&#39;s figures, the summary, one card per account</figcaption></figure>
+<h2 id="page">The page<a class="hash" href="#page" aria-hidden="true" tabindex="-1">#</a></h2>
+<ul>
+<li>One line of figures at the top: how many accounts, how many are available and how many rest, today&#39;s tokens, and what they come to at API prices.</li>
+<li>The summary: the 5-hour and weekly average left, the tightest account, and the next renewal.</li>
+<li>A grid of cards, one per account. <strong>Add subscription</strong> and <strong>Import from tools…</strong> are at the top right; <strong>Refresh</strong> reads every account&#39;s usage now.</li>
+</ul>
 <h2 id="kinds">Two kinds of sign-in<a class="hash" href="#kinds" aria-hidden="true" tabindex="-1">#</a></h2>
 <ul>
 <li><strong>Found on this machine</strong>: the agent programs&#39; own sign-ins on this computer (Claude Code, Codex, Antigravity, Gemini CLI, Grok, Copilot). They are <strong>not</strong> in the pool until you turn on <strong>Add to the pool</strong> on the card. A card that is off is dimmed and says who is signed in there. So a <code>/login</code> in the program itself does not change the pool unless its switch is on.</li>
 <li><strong>Added through Paddock</strong>: accounts you sign in to with <strong>Add subscription</strong>, API keys, coding plans and local models (Ollama and others).</li>
 </ul>
-<p>To add one: <strong>Add subscription</strong> (beside the type filter), choose the vendor, then sign in with the account or paste the key. <strong>Sign in</strong> opens the vendor&#39;s sign-in page in your browser. While it waits, the sheet stays open: <strong>Cancel</strong> stops the sign-in, and leaving the page cancels it too. When the sign-in is done, the sheet closes by itself and the new account&#39;s card is marked.</p>
+<p>To add one: <strong>Add subscription</strong>, choose the vendor, then sign in with the account or paste the key. <strong>Sign in</strong> opens the vendor&#39;s sign-in page in your browser. While it waits, the sheet stays open: <strong>Cancel</strong> stops the sign-in, and leaving the page cancels it too. When the sign-in is done, the sheet closes by itself and the new account&#39;s card is marked.</p>
 <p>Sign-ins found on your other machines show under <strong>On other machines, not in the pool</strong>. Adding one copies it to the Hub over the encrypted link, after you confirm. Claude Code&#39;s sign-in cannot be copied: its button signs in on the Hub instead.</p>
 <p>A pool borrowed from another machine on the local network shows as one more card, <strong>From &lt;machine&gt;</strong>. See <a href="../privacy/#share">Privacy</a>.</p>
 <h2 id="card">A card<a class="hash" href="#card" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>The account&#39;s name, its requests today, one line per usage window (5-hour, weekly, monthly…) with how much is used and when it resets, or the balance for prepaid keys, and the tokens and their cost at API prices. The top of the page adds them up.</p>
-<p>The Hub reads every account&#39;s usage every 5 minutes. After a restart the last usage read shows at once, with its age (<strong>Last read …</strong>) until the next read. <strong>Refresh</strong>, beside <strong>Add subscription</strong>, reads every account&#39;s usage again now, and tries again an account that could not be read.</p>
+<p>The program&#39;s logo, the account&#39;s name, where it comes from, its plan and its state; the <strong>5 hours</strong> and <strong>week</strong> windows side by side, each with a bar, how much is left and when it resets (or the balance for prepaid keys); at the foot, when it renews and its requests today.</p>
+<p><strong>Click a card</strong> for its details, in a popover by the card (a sheet on the phone): whether it is in the pool, its <strong>Priority</strong> (<strong>Use first</strong>, normal, <strong>Use last</strong>), every window, its renewal date, its cost tier, and <strong>Pause</strong>: a paused account gets nothing from Paddock until it is resumed. The details float over the page; the grid does not move.</p>
+<p>The Hub reads every account&#39;s usage every 5 minutes. After a restart the last usage read shows at once, with its age (<strong>Last read …</strong>) until the next read.</p>
 <h2 id="states">States<a class="hash" href="#states" aria-hidden="true" tabindex="-1">#</a></h2>
 <div class="table"><table>
 <thead><tr><th>State</th><th>Meaning</th></tr></thead>
@@ -88,7 +97,7 @@
 </tbody></table></div>
 <p><strong>Resting</strong> means: the vendor refused a request, so Paddock leaves the account out and uses the next one. A full window rests until its reset time; rate limits and errors rest for a short wait that grows if they repeat. A request the Agent cancelled never counts against an account. A resting account keeps its place on the page.</p>
 <h2 id="order">Account order<a class="hash" href="#order" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>When a vendor has several accounts, <strong>Account order</strong> on this page picks which goes first:</p>
+<p>When a vendor has several accounts, <strong>Account order</strong> on this page picks which goes first (a <a href="../routing/#groups">routing group</a> can set its own):</p>
 <div class="table"><table>
 <thead><tr><th>Order</th><th>Who goes first</th></tr></thead>
 <tbody>
@@ -105,11 +114,11 @@
 <p>A Claude subscription in the pool is served by Claude Code on the Hub, run in its interactive mode, which uses less allowance than <code>claude -p</code>. Replies then arrive a whole message at a time. When a conversation has images, or the interactive mode fails to start or stalls, Paddock switches to <code>-p</code> for a while by itself and goes back later; there is nothing for you to do. Each switch and its reason is in the log.</p>
 <p>How requests pick a model: <a href="../routing/">Routing and groups</a>.</p>
 </article>
-<nav class="dpn"><a class="prev" href="../deliverables/"><small>Previous</small><b>Deliverables</b></a><a class="next" href="../routing/"><small>Next</small><b>Routing and groups</b></a></nav>
+<nav class="dpn"><a class="prev" href="../worktrees/"><small>Previous</small><b>Worktrees</b></a><a class="next" href="../routing/"><small>Next</small><b>Routing and groups</b></a></nav>
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/subscriptions.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
 </main>
 
-<aside class="dtoc"><p>On this page</p><a href="#kinds">Two kinds of sign-in</a><a href="#card">A card</a><a href="#states">States</a><a href="#order">Account order</a><a href="#out">When everything is used up</a><a href="#claude">Claude Code through the pool</a></aside>
+<aside class="dtoc"><p>On this page</p><a href="#page">The page</a><a href="#kinds">Two kinds of sign-in</a><a href="#card">A card</a><a href="#states">States</a><a href="#order">Account order</a><a href="#out">When everything is used up</a><a href="#claude">Claude Code through the pool</a></aside>
 </div>
 
 <footer><div class="wrap">

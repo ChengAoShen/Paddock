@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>总览和秘书 Bot · Paddock 文档</title>
+<meta name="description" content="总览 是侧栏的第一页：一格一格的小组件，每个是某一页的小窗口。点小组件本身就进入那一页；组件里的单独一行或按钮会直接去那一项，或者原地完成操作（例如 允许 一个审批）。">
+<link rel="icon" href="../../../img/icon-dark.png">
+<link rel="alternate" hreflang="en" href="../../../docs/overview/">
+<link rel="stylesheet" href="../../../style.css">
+<link rel="stylesheet" href="../../../docs.css">
+</head>
+<body class="docs" data-docs="../" data-lang="zh">
+
+<nav class="top"><div class="wrap">
+  <a class="brand" href="../../../zh/"><img src="../../../img/mark-white.png" alt="">Paddock</a>
+  <div class="links"><a href="../../../zh/">首页</a><a href="../" aria-current="page">文档</a></div>
+  <span class="spacer"></span>
+  <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="语言" title="语言"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>中</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="false" href="../../../docs/overview/" hreflang="en" lang="en">English</a><a role="menuitemradio" aria-checked="true" href="../../../zh/docs/overview/" hreflang="zh-CN" lang="zh-CN">简体中文<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a></div></div>
+  <a class="nav-gh nav-x" href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener" aria-label="Paddock 的 X 账号" title="Paddock 的 X 账号"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.21-6.82-5.97 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg></a>
+  <a class="nav-gh" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+  <a class="btn white sm" href="../../../zh/#download">下载</a>
+</div></nav>
+
+<div class="dwrap">
+<aside class="dside" id="dside">
+  <div class="dsearch"><input type="search" placeholder="搜索文档" aria-label="搜索文档" autocomplete="off" spellcheck="false"><kbd>/</kbd><div class="dresults" role="listbox" hidden></div></div>
+  <nav class="dnav" aria-label="文档">
+    <p>开始使用</p>
+    <a href="../">Paddock 是什么</a>
+    <a href="../install/">安装</a>
+    <a href="../first-steps/">五分钟上手</a>
+    <a href="../concepts/">一页看懂概念</a>
+    <p>日常使用</p>
+    <a href="../overview/" aria-current="page">总览和秘书 Bot</a>
+    <a href="../conversations/">对话</a>
+    <a href="../teams/">团队</a>
+    <a href="../board/">看板和关系图</a>
+    <a href="../rules/">计划和规则</a>
+    <a href="../deliverables/">交付物</a>
+    <a href="../worktrees/">工作目录</a>
+    <a href="../subscriptions/">额度和额度池</a>
+    <a href="../routing/">路由与分组</a>
+    <a href="../agents/">Agent 程序</a>
+    <a href="../extensions/">扩展</a>
+    <p>机器和手机</p>
+    <a href="../hub/">Hub 和机器</a>
+    <a href="../phone/">手机</a>
+    <a href="../proxy/">网络代理</a>
+    <p>参考</p>
+    <a href="../shortcuts/">快捷键</a>
+    <a href="../cli/">命令行</a>
+    <a href="../data/">数据存在哪</a>
+    <a href="../privacy/">隐私与安全</a>
+    <a href="../troubleshooting/">排查问题</a>
+    <a href="../faq/">常见问题</a>
+    <a href="../changelog/">更新日志</a>
+  </nav>
+</aside>
+
+<main class="dmain">
+<button type="button" class="dmenu" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>目录</button>
+<article class="prose">
+<p class="dgroup">日常使用</p>
+<h1>总览和秘书 Bot</h1>
+<p><strong>总览</strong> 是侧栏的第一页：一格一格的小组件，每个是某一页的小窗口。点小组件本身就进入那一页；组件里的单独一行或按钮会直接去那一项，或者原地完成操作（例如 <strong>允许</strong> 一个审批）。</p>
+<figure><img src="../../../img/docs/overview-zh.jpg" alt="总览：秘书 Bot、需要你、额度、运行中、组织结构、请求去向、计划" width="1800" height="1125" loading="lazy"><figcaption>总览：秘书 Bot、需要你、额度、运行中、组织结构、请求去向、计划</figcaption></figure>
+<h2 id="widgets">小组件<a class="hash" href="#widgets" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table"><table>
+<thead><tr><th>小组件</th><th>显示什么</th></tr></thead>
+<tbody>
+<tr><td>秘书 Bot</td><td>它最近说的话、它的建议，以及给它写话的输入框</td></tr>
+<tr><td>需要你</td><td>等你的审批、问题和待验收的工作，按 Agent 分组，带 <strong>全部允许（低风险）</strong></td></tr>
+<tr><td>额度</td><td>每个账号的 5 小时和本周窗口，以及什么时候重置</td></tr>
+<tr><td>运行中</td><td>正在做的每个任务：第几步、主控在做什么、谁在等你</td></tr>
+<tr><td>组织结构</td><td>项目和任务，或者某个项目的主控和成员；拖动平移，滚轮缩放</td></tr>
+<tr><td>请求去向</td><td>今天的请求按账号分组；够宽时画出从 Agent 到账号的流向图</td></tr>
+<tr><td>时间线</td><td>今天每个 Agent 一条泳道，带“现在”线</td></tr>
+<tr><td>计划</td><td>接下来 7 天：截止时间、额度重置、规则的下一次运行</td></tr>
+<tr><td>交付物</td><td>等你验收的东西</td></tr>
+<tr><td>设备</td><td>在线的机器数 / 总数</td></tr>
+<tr><td>看板列</td><td>每一列各有几个 Agent</td></tr>
+</tbody></table></div>
+<p>小组件越大显示越多：1×1 只有一个数字和一行字，宽一些、高一些就是完整的列表。</p>
+<h2 id="edit">编辑布局<a class="hash" href="#edit" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>点右上角的 <strong>编辑</strong>。</p>
+<ul>
+<li>拖动小组件来移动。放到同样大小的组件上，两者互换；否则其他组件往下让开，网格再向上收紧。</li>
+<li>拖小组件的右下角改大小，按格子吸附。</li>
+<li>小组件角上的 <strong>−</strong> 把它移除。</li>
+<li><strong>添加组件</strong> 列出所有小组件，带预览和可选尺寸；新组件放进第一个放得下的空位。</li>
+<li><strong>恢复默认</strong> 回到最初的布局。<strong>完成</strong> 退出编辑。</li>
+</ul>
+<p>每台设备各自保存自己的布局。电脑上是 6 列，手机上是 2 列。</p>
+<h2 id="secretary">秘书 Bot<a class="hash" href="#secretary" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>秘书 Bot 是一个常驻的 Agent，记性很长。它盯着每个团队，告诉你哪些事需要你，并在审批上附上它的建议（<strong>照办</strong> 就按它说的做）。它固定在侧栏项目树的最上面，总览里也有它的小组件。电脑上，在小组件里输入的话发给它；手机上小组件只显示它最近的回复，点一下进入它的对话。</p>
+<p>它 <strong>默认关闭</strong>，因为打开后会持续用额度。在 <strong>设置 › 秘书 Bot</strong> 里打开。</p>
+<ul>
+<li>要有订阅才能打开：<strong>额度</strong> 页里一个订阅账号都没有时，开关是灰的，写着 <strong>添加订阅后才能打开</strong>，并给出 <strong>添加订阅</strong> 按钮。Hub 也拒绝在这时打开它。</li>
+<li>打开之后订阅全被删掉：它不会自动关，会照常报告没有可用额度。</li>
+<li>关闭时，侧栏那一行和总览的小组件显示 <strong>没打开</strong>，旁边是打开它的按钮，没有订阅时是先添加订阅的按钮。</li>
+</ul>
+<p>没有秘书 Bot 时，在总览里输入的话会开一个新对话，作为它的第一条消息。</p>
+</article>
+<nav class="dpn"><a class="prev" href="../concepts/"><small>上一页</small><b>一页看懂概念</b></a><a class="next" href="../conversations/"><small>下一页</small><b>对话</b></a></nav>
+<p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/overview.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
+</main>
+
+<aside class="dtoc"><p>本页内容</p><a href="#widgets">小组件</a><a href="#edit">编辑布局</a><a href="#secretary">秘书 Bot</a></aside>
+</div>
+
+<footer><div class="wrap">
+  <span>© 2026 Paddock · MIT</span><a href="../changelog/">更新日志</a><a href="../../../docs/overview/">English</a><a href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener">GitHub</a><a href="https://x.com/Paddock_ADE" target="_blank" rel="me noopener">X</a>
+  <span class="spacer"></span><span>Paddock 不隶属于任何 Agent 或模型厂商。</span>
+</div></footer>
+
+<script src="../../../site.js"></script>
+<script src="../../../docs.js"></script>
+</body>
+</html>

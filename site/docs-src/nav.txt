@@ -9,11 +9,13 @@ first-steps
 concepts
 
 == Using Paddock | 日常使用
+overview
 conversations
 teams
 board
 rules
 deliverables
+worktrees
 subscriptions
 routing
 agents
