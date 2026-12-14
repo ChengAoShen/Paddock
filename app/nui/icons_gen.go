@@ -58,6 +58,7 @@ var iconNames = map[string]string{
 	"globe":                            "language",
 	"image":                            "image",
 	"import":                           "download",
+	"info.circle":                      "info",
 	"laptopcomputer.and.iphone":        "devices",
 	"library":                          "local_library",
 	"line.3.horizontal":                "menu",

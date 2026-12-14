@@ -157,7 +157,9 @@ func messages(c *ui.Context, p *nui.Page) {
 			title = nui.T("When the agent is working, Send…")
 			hint = nui.T("The button's menu has the other. Some agents can only queue.")
 		}
-		nui.SettingRow(c, title, hint, func() {
+		// The hint is the title's ⓘ: as a grey line it was squeezed by
+		// the choice beside it, a word or two a line on a phone.
+		nui.SettingRowTip(c, title, "", hint, func() {
 			how := s.WorkingEnter
 			if how != client.DeliverSteer {
 				how = client.DeliverQueue

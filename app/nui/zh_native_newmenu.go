@@ -5,6 +5,7 @@ package nui
 func init() {
 	for en, zh := range map[string]string{
 		"More options":       "更多选项",
+		"About {0}":          "{0}：说明",
 		"Branch (optional)":  "分支（可选）",
 		"Work toward a goal": "目标",
 		"Delete template":    "删除模板",

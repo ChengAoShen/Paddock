@@ -228,14 +228,10 @@ func group(c *ui.Context, head string, rows func()) {
 	nui.CardList(c, rows)
 }
 
-// tipRow is a settings row whose explanation shows on hover (INTERFACE.md
-// rule 8: no small print that only explains).
+// tipRow is a settings row whose explanation is behind its title's ⓘ
+// (INTERFACE.md rule 8: no small print that only explains).
 func tipRow(c *ui.Context, title, tip string, control func()) ui.Element {
-	r := nui.SettingRow(c, title, "", control)
-	if tip != "" {
-		r.Tooltip(tip)
-	}
-	return r
+	return nui.SettingRowTip(c, title, "", tip, control)
 }
 
 // narrow: the category's column is too narrow for a row's words beside

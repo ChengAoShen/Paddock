@@ -370,7 +370,18 @@ func (s *Menu) moreOptions(c *ui.Context, p *nui.Page, w *client.Workspace) {
 				opts = append(opts, nui.Option{Value: t.ID, Label: t.Name})
 			}
 			label(c, nui.T("Template"), "")
-			nui.Dropdown(c.Key("newmenu-tpl"), &x.tpl, opts, nui.DropdownOpts{Field: true})
+			if x.tpl != "" && s.rename == x.tpl {
+				s.renameRow(c, p)
+			} else {
+				// The chosen template's ⋯ renames or deletes it here too:
+				// a phone's list has no template rows to hold one.
+				ui.Row(c).Gap(4).AlignItems(ui.Center).MinWidth(0).Children(func() {
+					nui.Dropdown(c.Key("newmenu-tpl"), &x.tpl, opts, nui.DropdownOpts{Field: true}).Grow(1).MinWidth(0)
+					if pr := findPreset(p.App, x.tpl); pr != nil {
+						s.templateMenu(c, p, pr.ID, pr.Name)
+					}
+				})
+			}
 		}
 		if x.tpl == "" {
 			label(c, nui.T("Team"), nui.T("One agent; a lead that hands work to workers; or stages in order, each handing over by itself."))
@@ -405,8 +416,11 @@ func (s *Menu) moreOptions(c *ui.Context, p *nui.Page, w *client.Workspace) {
 			toggle(c, "newmenu-goal", &x.goal, nui.T("Work toward a goal"),
 				nui.T("The prompt is the goal: it keeps at it, round after round, until the goal is met."))
 			if x.goal {
-				nui.TextBox(c.Key("newmenu-check"), &x.check, nui.T("Check command (optional)")).Font(nui.Mono).
-					Tooltip(nui.T("Run in this folder; the goal is met only when it exits 0."))
+				ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
+					nui.TextBox(c.Key("newmenu-check"), &x.check, nui.T("Check command (optional)")).Font(nui.Mono).Grow(1).MinWidth(0).
+						Tooltip(nui.T("Run in this folder; the goal is met only when it exits 0."))
+					nui.Info(c, nui.T("Check command (optional)"), nui.T("Run in this folder; the goal is met only when it exits 0."))
+				})
 			}
 		}
 		if shape != kPipeline {
@@ -450,22 +464,28 @@ func (x *more) count() int {
 	return n
 }
 
-// label is a field's label, its meaning in its hover tip (SPEC §11.3).
+// label is a field's label, its meaning behind the ⓘ beside it (SPEC
+// §11.3): a hover tip on a computer, a sheet on a tap on a phone.
 func label(c *ui.Context, text, tip string) {
-	l := nui.SectLabel(c, text)
-	if tip != "" {
-		l.Tooltip(tip)
+	if tip == "" {
+		nui.SectLabel(c, text)
+		return
 	}
+	ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
+		nui.SectLabel(c, text)
+		nui.Info(c, text, tip)
+	})
 }
 
-// toggle is a switch with its sentence, its meaning in the hover tip.
+// toggle is a switch with its sentence, its meaning behind the ⓘ.
 func toggle(c *ui.Context, key string, on *bool, text, tip string) {
 	k := nui.Tok(c)
-	ui.Row(c.Key(key)).Gap(8).MinHeight(28).AlignItems(ui.Center).Children(func() {
-		t := ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.Text).Grow(1).MinWidth(0)
+	ui.Row(c.Key(key)).Gap(4).MinHeight(32).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.Text).Shrink(1).MinWidth(0)
 		if tip != "" {
-			t.Tooltip(tip)
+			nui.Info(c, text, tip)
 		}
+		ui.Spacer(c)
 		nui.Toggle(c, on).Label(text)
 	})
 }
