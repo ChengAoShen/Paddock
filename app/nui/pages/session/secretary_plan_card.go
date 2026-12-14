@@ -1,0 +1,112 @@
+package session
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client"
+	"paddock/app/nui"
+)
+
+// A plan the Secretary Bot proposes (a new one, a change, a deletion)
+// waits at the end of its chat as a card, in the look of the home page's
+// confirm card: what it is, when (in its zone, and the viewer's time
+// when that differs), the project, the agent it goes to, what changes.
+// Only 确认 writes it; the Hub refuses a plan changed since (the card
+// says so: ask the Bot again). 取消 drops it.
+
+func planProposalCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pp client.PlanProposal) {
+	k := nui.Tok(c)
+	busy := st.secretaryOutcomes[pp.ID] != ""
+	nui.Card(c).Padding(10, 12).Gap(8).Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			label, tone := nui.T("Proposed plan"), nui.ToneAccent
+			switch pp.Op {
+			case "change":
+				label = nui.T("Proposed change")
+			case "delete":
+				label, tone = nui.T("Proposed deletion"), nui.ToneError
+			}
+			nui.Pill(c, label, tone)
+			ui.Text(c, pp.Title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).Grow(1).Shrink(1).MaxLines(2)
+		})
+		field := func(label, text string, color ui.Color) {
+			if text == "" {
+				return
+			}
+			nui.FieldRow(c, label, func() {
+				ui.Text(c, text).FontSize(nui.FSSm).TextColor(color).Wrap()
+			})
+		}
+		field(nui.T("When"), planWhen(pp), k.Text)
+		field(nui.T("In project"), pp.Project, k.Text2)
+		who := pp.Agent
+		if who == "" && pp.Op != "delete" {
+			who = nui.T("A new agent")
+		}
+		field(nui.T("Who does it"), who, k.Text2)
+		if pp.Op == "change" && len(pp.Changes) > 0 {
+			ui.Column(c).Gap(2).Children(func() {
+				for _, ch := range pp.Changes {
+					ui.Text(c.Key(ch), ch).FontSize(nui.FSXs).TextColor(k.Text2).Font(nui.Mono).Wrap()
+				}
+			})
+		}
+		if pp.Reason != "" {
+			ui.Text(c, pp.Reason).FontSize(nui.FSXs).TextColor(k.Text3).Wrap()
+		}
+		if pp.Error != "" {
+			nui.ErrorText(c, pp.Error)
+		}
+		if !nui.Can(w, "full") {
+			return
+		}
+		ui.Row(c).Wrap().Gap(8).Children(func() {
+			btn := func(label, icon string, kind nui.BtnKind, accept bool) {
+				b := nui.Btn(c, label, icon, kind, nui.BtnSm).Disabled(busy || accept && pp.Stale)
+				if p.Phone {
+					b.Height(44).MinWidth(44)
+				}
+				if b.Clicked() {
+					decidePlan(p, st, pp.ID, accept)
+				}
+			}
+			confirm := nui.BtnPrimary
+			if pp.Op == "delete" {
+				confirm = nui.BtnDanger
+			}
+			btn(nui.T("Confirm"), "check", confirm, true)
+			btn(nui.T("Cancel"), "", nui.BtnDefault, false)
+		})
+	})
+}
+
+// planWhen is the card's time: a deadline, or a repeat's next time, in
+// the plan's zone with the viewer's beside it.
+func planWhen(pp client.PlanProposal) string {
+	switch {
+	case pp.Cron != "":
+		next := nui.CronNext(pp.Cron, pp.TZ, time.Now())
+		return strings.TrimSpace(pp.Cron + "  " + nui.T("Next {0}", nui.ZoneRunTime(next, pp.TZ)))
+	case !pp.At.IsZero():
+		return pp.At.In(nui.ZoneLoc(pp.TZ)).Format("2006-01-02") + " " + nui.ZoneWhen(pp.At, pp.TZ)
+	}
+	return ""
+}
+
+func decidePlan(p *nui.Page, st *state, id string, accept bool) {
+	setSecretaryOutcome(st, id, "…")
+	p.App.DoErr(func(ctx context.Context, s client.Source) error {
+		api, ok := s.(client.WorkspaceAPI)
+		if !ok {
+			return nil
+		}
+		return api.DecidePlanProposal(ctx, id, accept)
+	}, func(err error) {
+		delete(st.secretaryOutcomes, id)
+		p.App.Refresh() // the card goes, or comes back with why
+	})
+}

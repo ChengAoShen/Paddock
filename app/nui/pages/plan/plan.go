@@ -47,8 +47,11 @@ type state struct {
 }
 
 // planState is what outlives the page's elements (the tests read the
-// editor the drawer has open).
-type planState struct{ lastEditor *editor }
+// editor and the drawer it has open).
+type planState struct {
+	lastEditor *editor
+	lastDrawer *drawer
+}
 
 func pageStateOf(a *nui.App) *planState { return nui.StateOf[planState](a, "pages.plan", nil) }
 
@@ -137,6 +140,10 @@ func view(c *ui.Context, p *nui.Page) {
 		if p.Query("new") == "1" {
 			if can(w, "full") {
 				st.dr = newDrawer(w, p)
+				// The board's 加入计划…: the agent it goes to, picked.
+				if sid := p.Query("target"); sid != "" {
+					st.dr.target(w, sid)
+				}
 			}
 			p.Replace(withTab(p, ""))
 		}

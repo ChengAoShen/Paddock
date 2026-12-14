@@ -335,7 +335,7 @@ func TestReviewRule(t *testing.T) {
 		t.Fatal("a review of nobody")
 	}
 	q, _ = e.RuleByID(q.ID)
-	if !strings.HasPrefix(q.LastError, "review: ") {
+	if q.LastError != "目标 Agent 已不存在" { // a gone target: never a new agent instead
 		t.Fatalf("last error %q", q.LastError)
 	}
 }

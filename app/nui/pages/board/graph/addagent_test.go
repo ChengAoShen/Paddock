@@ -23,3 +23,17 @@ func TestGraphAddAgentOpensStartPage(t *testing.T) {
 		t.Fatalf("the menu did not open under it: %q", tt.Texts())
 	}
 }
+
+// A card's "Add to plan…" opens a new plan going to that agent.
+func TestGraphAddToPlan(t *testing.T) {
+	a, _, tt, s0 := newAdvisorApp(t)
+	rightClickCard(t, tt, s0, "a-retry")
+	if err := tt.ChooseMenuItem("Add to plan…"); err != nil {
+		t.Fatalf("%v: menu %q", err, tt.Menu())
+	}
+	tt.Frame()
+	tt.Frame()
+	if p := a.Router.Path(); p != "/plan" {
+		t.Fatalf("went to %q", p)
+	}
+}

@@ -83,6 +83,9 @@ func (svc *secretarySvc) secretaryCall(ctx context.Context, me store.Session, to
 		return mcpbus.Text(fmt.Sprintf("%s %s", verb, nameOr(x))), nil
 	case "propose_rule":
 		return svc.secPropose(a.Decision, a.Tool, a.Pattern, a.Project, a.Agent, a.Reason)
+	case "list_plans", "propose_plan", "propose_plan_change", "propose_plan_delete",
+		"propose_plan_rule", "propose_plan_rule_change", "propose_plan_rule_delete":
+		return svc.secPlanCall(me, tool, args) // secretary_plan_tools.go
 	}
 	return mcpbus.Errorf("unknown tool %q", tool), nil
 }

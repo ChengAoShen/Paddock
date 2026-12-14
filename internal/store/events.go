@@ -27,7 +27,14 @@ const (
 	EventDone      = "done"
 	EventAtRisk    = "at_risk"
 	EventCanceled  = "canceled"
+	// EventFailed: firing it started nothing (its target agent is gone,
+	// the run could not start) or its run failed; Error says why.
+	EventFailed = "failed"
 )
+
+// ErrTargetGone is the error of an event or rule whose target agent is
+// gone (deleted, purged): firing it never starts a new agent instead.
+var ErrTargetGone = errors.New("目标 Agent 已不存在")
 
 // Event is a scheduled deliver-by-deadline commitment (docs/PLAN-总览与日程.md §5).
 // It does not replace teams or tasks; it binds a deadline and optional
@@ -53,8 +60,17 @@ type Event struct {
 	EstimatedQuotaPct float64   `json:"estimated_quota_pct,omitempty"`
 	Failures          int       `json:"failures,omitempty"`
 	TargetDevice      string    `json:"target_device,omitempty"`
-	Created           time.Time `json:"created"`
-	Updated           time.Time `json:"updated"`
+	// SessionID is the agent that is there the event goes to ("" a new
+	// agent). Firing sends it the event; it never starts a new one in
+	// its place.
+	SessionID string `json:"session_id,omitempty"`
+	// RunID is the run firing it started, FiredAt when; Error why firing
+	// or its run failed.
+	RunID   string    `json:"run_id,omitempty"`
+	FiredAt time.Time `json:"fired_at,omitzero"`
+	Error   string    `json:"error,omitempty"`
+	Created time.Time `json:"created"`
+	Updated time.Time `json:"updated"`
 }
 
 // EventFilter filters ListEvents.
@@ -64,6 +80,13 @@ type EventFilter struct {
 	From      time.Time
 	To        time.Time
 }
+
+const eventCols = `id, project_id, title, description, deliverable_spec, materials,
+	start_policy, deadline_at, planned_start, buffer_minutes, status,
+	risk_reason, team_id, task_id, rule_id, auto_approve,
+	estimated_minutes, estimated_quota_pct, failures, target_device,
+	session_id, run_id, fired_at, error,
+	created, updated`
 
 // CreateEvent inserts a new scheduled Event.
 func (s *Store) CreateEvent(ev Event) (Event, error) {
@@ -94,37 +117,27 @@ func (s *Store) CreateEvent(ev Event) (Event, error) {
 	if ev.Materials == nil {
 		mats = []byte("[]")
 	}
-	auto := 0
-	if ev.AutoApprove {
-		auto = 1
-	}
-	_, err := s.db.Exec(`
-INSERT INTO events (
-	id, project_id, title, description, deliverable_spec, materials,
-	start_policy, deadline_at, planned_start, buffer_minutes, status,
-	risk_reason, team_id, task_id, rule_id, auto_approve,
-	estimated_minutes, estimated_quota_pct, failures, target_device,
-	created, updated
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err := s.db.Exec(`INSERT INTO events (`+eventCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		ev.ID, ev.ProjectID, ev.Title, ev.Description, ev.DeliverableSpec, string(mats),
 		ev.StartPolicy, fmtTime(ev.DeadlineAt), fmtTime(ev.PlannedStart), ev.BufferMinutes, ev.Status,
-		ev.RiskReason, ev.TeamID, ev.TaskID, ev.RuleID, auto,
+		ev.RiskReason, ev.TeamID, ev.TaskID, ev.RuleID, boolInt(ev.AutoApprove),
 		ev.EstimatedMinutes, ev.EstimatedQuotaPct, ev.Failures, ev.TargetDevice,
+		ev.SessionID, ev.RunID, fmtTime(ev.FiredAt), ev.Error,
 		fmtTime(ev.Created), fmtTime(ev.Updated),
 	)
 	return ev, err
 }
 
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 // Event fetches a single Event by id.
 func (s *Store) Event(id string) (Event, error) {
-	row := s.db.QueryRow(`
-SELECT id, project_id, title, description, deliverable_spec, materials,
-	start_policy, deadline_at, planned_start, buffer_minutes, status,
-	risk_reason, team_id, task_id, rule_id, auto_approve,
-	estimated_minutes, estimated_quota_pct, failures, target_device,
-	created, updated
-FROM events WHERE id = ?`, id)
-	ev, err := scanEvent(row)
+	ev, err := scanEvent(s.db.QueryRow(`SELECT `+eventCols+` FROM events WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Event{}, ErrNotFound
 	}
@@ -145,25 +158,56 @@ func (s *Store) UpdateEvent(id string, fn func(*Event)) (Event, error) {
 	if ev.Materials == nil {
 		mats = []byte("[]")
 	}
-	auto := 0
-	if ev.AutoApprove {
-		auto = 1
-	}
 	_, err = s.db.Exec(`
 UPDATE events SET
 	project_id=?, title=?, description=?, deliverable_spec=?, materials=?,
 	start_policy=?, deadline_at=?, planned_start=?, buffer_minutes=?, status=?,
 	risk_reason=?, team_id=?, task_id=?, rule_id=?, auto_approve=?,
 	estimated_minutes=?, estimated_quota_pct=?, failures=?, target_device=?,
+	session_id=?, run_id=?, fired_at=?, error=?,
 	updated=?
 WHERE id=?`,
 		ev.ProjectID, ev.Title, ev.Description, ev.DeliverableSpec, string(mats),
 		ev.StartPolicy, fmtTime(ev.DeadlineAt), fmtTime(ev.PlannedStart), ev.BufferMinutes, ev.Status,
-		ev.RiskReason, ev.TeamID, ev.TaskID, ev.RuleID, auto,
+		ev.RiskReason, ev.TeamID, ev.TaskID, ev.RuleID, boolInt(ev.AutoApprove),
 		ev.EstimatedMinutes, ev.EstimatedQuotaPct, ev.Failures, ev.TargetDevice,
+		ev.SessionID, ev.RunID, fmtTime(ev.FiredAt), ev.Error,
 		fmtTime(ev.Updated), ev.ID,
 	)
 	return ev, err
+}
+
+// firable are the statuses a due event fires from.
+var firable = []any{EventPending, EventScheduled, EventAtRisk}
+
+// ClaimEvent marks event id running (fired at now) if it still waits to
+// fire, in one statement. Only the caller that gets ok fires it: two
+// runners, or a tick and a retry, never both start its work.
+func (s *Store) ClaimEvent(id string, now time.Time) (Event, bool, error) {
+	s.mu.Lock()
+	args := append([]any{EventRunning, fmtTime(now), fmtTime(time.Now().UTC()), id}, firable...)
+	res, err := s.db.Exec(`UPDATE events SET status=?, fired_at=?, error='', updated=? WHERE id=? AND status IN (?,?,?)`, args...)
+	s.mu.Unlock()
+	if err != nil {
+		return Event{}, false, err
+	}
+	n, _ := res.RowsAffected()
+	ev, err := s.Event(id)
+	return ev, n == 1 && err == nil, err
+}
+
+// FinishEvent records what firing event id did: its status, the run it
+// started (kept when ""), the error ("" clears it). A failure counts.
+func (s *Store) FinishEvent(id, status, runID, errText string) (Event, error) {
+	return s.UpdateEvent(id, func(e *Event) {
+		if status == EventFailed && e.Status != EventFailed {
+			e.Failures++
+		}
+		e.Status, e.Error = status, errText
+		if runID != "" {
+			e.RunID = runID
+		}
+	})
 }
 
 // DeleteEvent removes Event id.
@@ -200,13 +244,7 @@ func (s *Store) ListEvents(f EventFilter) ([]Event, error) {
 		conds = append(conds, "deadline_at != '' AND deadline_at <= ?")
 		args = append(args, fmtTime(f.To))
 	}
-	q := `
-SELECT id, project_id, title, description, deliverable_spec, materials,
-	start_policy, deadline_at, planned_start, buffer_minutes, status,
-	risk_reason, team_id, task_id, rule_id, auto_approve,
-	estimated_minutes, estimated_quota_pct, failures, target_device,
-	created, updated
-FROM events`
+	q := `SELECT ` + eventCols + ` FROM events`
 	if len(conds) > 0 {
 		q += " WHERE " + strings.Join(conds, " AND ")
 	}
@@ -286,13 +324,14 @@ type eventScanner interface {
 
 func scanEvent(row eventScanner) (Event, error) {
 	var ev Event
-	var mats, deadline, planned, created, updated string
+	var mats, deadline, planned, fired, created, updated string
 	var auto int
 	err := row.Scan(
 		&ev.ID, &ev.ProjectID, &ev.Title, &ev.Description, &ev.DeliverableSpec, &mats,
 		&ev.StartPolicy, &deadline, &planned, &ev.BufferMinutes, &ev.Status,
 		&ev.RiskReason, &ev.TeamID, &ev.TaskID, &ev.RuleID, &auto,
 		&ev.EstimatedMinutes, &ev.EstimatedQuotaPct, &ev.Failures, &ev.TargetDevice,
+		&ev.SessionID, &ev.RunID, &fired, &ev.Error,
 		&created, &updated,
 	)
 	if err != nil {
@@ -301,6 +340,7 @@ func scanEvent(row eventScanner) (Event, error) {
 	_ = json.Unmarshal([]byte(mats), &ev.Materials)
 	ev.DeadlineAt = parseOptTime(deadline)
 	ev.PlannedStart = parseOptTime(planned)
+	ev.FiredAt = parseOptTime(fired)
 	ev.Created = parseOptTime(created)
 	ev.Updated = parseOptTime(updated)
 	ev.AutoApprove = auto != 0

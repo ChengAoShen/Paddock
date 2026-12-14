@@ -48,7 +48,7 @@ func startWorkflows(cfg *config.Config, log *slog.Logger, m *agentd.Manager, h *
 	if h == nil {
 		return func() {}
 	}
-	planner.Install(m, h, "http://"+cfg.Listen, nil)
+	p := planner.Install(m, h, "http://"+cfg.Listen, nil)
 	e, err := workflow.Install(m, h, workflow.Options{
 		Home:       config.Home(),
 		Log:        log,
@@ -58,7 +58,8 @@ func startWorkflows(cfg *config.Config, log *slog.Logger, m *agentd.Manager, h *
 		log.Warn("workflow engine unavailable", "err", err)
 		return func() {}
 	}
-	return func() { _ = e.Close() }
+	stopEvents := p.StartRunner(e.DispatchEvent, e.EventRunState)
+	return func() { stopEvents(); _ = e.Close() }
 }
 
 // agentdBase is the running agentd's API: PADDOCK_AGENTD (as paddock goal

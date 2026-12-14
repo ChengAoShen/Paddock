@@ -86,6 +86,9 @@ type Workspace struct {
 	Workflows []WorkflowInfo `json:"workflows,omitempty"`
 	// Events are the deadline-backed scheduled events (domain45.go).
 	Events []Event `json:"events,omitempty"`
+	// MyZone is 我的时区, the person's time zone on the Hub (zone.go): new
+	// rules and events default to it; "" from a Hub without it.
+	MyZone string `json:"my_zone,omitempty"`
 	// Secretary is the Hub's secretary (secretary.go); nil when the Hub
 	// has none to offer.
 	Secretary *Secretary `json:"secretary,omitempty"`
