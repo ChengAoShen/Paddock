@@ -84,9 +84,10 @@ func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string
 	if !agentd.IsLocalNode(spec.Device) || remote(parent) {
 		return h.spawnElsewhere(ctx, parent, team, spec, set, nm, role, task, origin)
 	}
-	// A read-only member works in the repository itself, in plan mode.
-	mode, ro := readOnlyMode(role, firstNonEmpty(spec.Mode, set.Mode))
-	if dir != "" && worktree.IsRepo(dir) && !ro {
+	// Every member gets its own worktree, a read-only one too: never the
+	// main checkout. A failed creation fails the delegation (agentd).
+	mode, _ := readOnlyMode(role, firstNonEmpty(spec.Mode, h.modeOf(parent.ID), set.Mode))
+	if dir != "" && worktree.IsRepo(dir) {
 		wt = true
 		if cp, err := h.snapshot(parent, "delegate to "+name); err == nil {
 			base = cp.Commit
@@ -158,8 +159,8 @@ func (h *Hub) spawnElsewhere(ctx context.Context, parent store.Session, team str
 	if dir == "" {
 		return store.Session{}, agentd.Meta{}, errors.New("give the project's directory on that device (dir)")
 	}
-	mode, ro := readOnlyMode(role, firstNonEmpty(spec.Mode, set.Mode))
-	create := agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: !ro, Model: spec.Model, Effort: spec.Effort, Node: node,
+	mode, _ := readOnlyMode(role, firstNonEmpty(spec.Mode, h.modeOf(parent.ID), set.Mode))
+	create := agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: true, Model: spec.Model, Effort: spec.Effort, Node: node,
 		Mode: mode, AutoApprove: set.AutoApprove,
 		Title: name + ": " + firstLine(taskLine(task), 60)}
 	set.route(&create) // the node is told the way, not left to its own defaults

@@ -22,8 +22,32 @@ func (s Settings) delegatedApprovalTimeout() time.Duration {
 	return delegatedApprovalWait
 }
 
+var modeOrder = []string{agentd.ModePlan, agentd.ModeAsk, agentd.ModeEdit, agentd.ModeAuto, agentd.ModeBypass}
+
+// modeOf is a session's permission mode now ("" when unknown).
+func (h *Hub) modeOf(id string) string {
+	if m := h.meta(id); m != nil {
+		return agentd.NormalizeMode(m.PermissionMode)
+	}
+	return ""
+}
+
+// ceilingFor is the most a delegator may give a teammate: the higher of
+// the team's setting and its own mode (a team made around a session in plan
+// mode must not cap everyone at plan), ask at least.
+func (h *Hub) ceilingFor(delegator store.Session) string {
+	best := agentd.ModeAsk
+	for _, m := range []string{h.settings(delegator.Team).Mode, h.modeOf(delegator.ID)} {
+		m = agentd.NormalizeMode(m)
+		if slices.Index(modeOrder, m) > slices.Index(modeOrder, best) {
+			best = m
+		}
+	}
+	return best
+}
+
 func modeWithinCeiling(mode, ceiling string) bool {
-	order := []string{agentd.ModePlan, agentd.ModeAsk, agentd.ModeEdit, agentd.ModeAuto, agentd.ModeBypass}
+	order := modeOrder
 	mode, ceiling = agentd.NormalizeMode(mode), agentd.NormalizeMode(ceiling)
 	if ceiling == "" {
 		ceiling = agentd.ModeAsk
@@ -63,7 +87,7 @@ func (h *Hub) ApprovalDelegate(a agentd.Approval) string {
 		return ""
 	}
 	if a.Type == agentd.ApprovalMode {
-		if a.Mode == nil || !modeWithinCeiling(a.Mode.Mode, settings.Mode) ||
+		if a.Mode == nil || !modeWithinCeiling(a.Mode.Mode, h.ceilingFor(lead)) ||
 			!modeWithinCeiling(a.Mode.Mode, meta.PermissionMode) ||
 			(readOnlyRole(member.Role, "") && agentd.NormalizeMode(a.Mode.Mode) != agentd.ModePlan) {
 			return ""
