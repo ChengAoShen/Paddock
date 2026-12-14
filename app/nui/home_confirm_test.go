@@ -14,6 +14,7 @@ func TestHomeBotProposalConfirmationCard(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	m := client.NewMock(false)
+	m.SetSecretary(true) // the line to the Bot shows only while it is on
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/home", Sync: true})
