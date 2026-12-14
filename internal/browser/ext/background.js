@@ -321,34 +321,7 @@ function scheduleReconnect() {
   if (reconnectTimer) return;
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
-    function ensureKeepaliveAlarm() {
-  try {
-    chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 0.5 });
-  } catch (_) {}
-}
-
-chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm && alarm.name === KEEPALIVE_ALARM) {
-    if (!connected) {
-      connectBridge();
-    } else {
-      sendBridge({ type: 'ping' });
-    }
-  }
-});
-
-chrome.runtime.onInstalled.addListener(() => {
-  ensureKeepaliveAlarm();
-  connectBridge();
-});
-
-chrome.runtime.onStartup.addListener(() => {
-  ensureKeepaliveAlarm();
-  connectBridge();
-});
-
-ensureKeepaliveAlarm();
-connectBridge();
+    connectBridge();
   }, reconnectDelay);
   reconnectDelay = Math.min(reconnectDelay * 2, 10000);
 }
@@ -467,6 +440,32 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
   })();
   return true;
+});
+
+function ensureKeepaliveAlarm() {
+  try {
+    chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 0.5 });
+  } catch (_) {}
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm && alarm.name === KEEPALIVE_ALARM) {
+    if (!connected) {
+      connectBridge();
+    } else {
+      sendBridge({ type: 'ping' });
+    }
+  }
+});
+
+chrome.runtime.onInstalled.addListener(() => {
+  ensureKeepaliveAlarm();
+  connectBridge();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  ensureKeepaliveAlarm();
+  connectBridge();
 });
 
 function ensureKeepaliveAlarm() {
