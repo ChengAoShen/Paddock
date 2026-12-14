@@ -136,7 +136,6 @@ func init() {
 		"Waiting for your approval: {0}":        "等你批准：{0}",
 		"{0} more":                              "另有 {0} 个",
 		"{0} is waiting for your approval: {1}": "{0} 等你批准：{1}",
-		"Open its conversation":                 "打开它的对话",
 		"Show it":                               "查看",
 		"Go to its card":                        "转到它的卡片",
 		// conversation
