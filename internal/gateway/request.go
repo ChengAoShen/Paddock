@@ -70,6 +70,9 @@ type inbound struct {
 	cacheRetention string
 	// cacheKey is the client's own prompt_cache_key, kept (cachekey.go)
 	cacheKey string
+	// nativeCompact is a compaction request as Codex sent it, for the
+	// ChatGPT backend (compact.go)
+	nativeCompact []byte
 	// agent is Claude Code's subagent id (x-claude-code-agent-id)
 	agent string
 	// keptAgain: the attempt is on the seat the conversation is kept on
@@ -120,7 +123,7 @@ func (g *Gateway) parse(f providers.Format, r *http.Request, raw []byte) (*inbou
 	in := &inbound{format: f, raw: raw}
 	var err error
 	if f == providers.Responses {
-		raw, in.compact = prepareCompaction(raw)
+		raw, in.compact, in.nativeCompact = prepareCompaction(raw)
 		in.raw = raw
 	}
 	switch f {

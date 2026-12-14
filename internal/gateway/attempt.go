@@ -44,8 +44,12 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 		return json.Marshal(translate.MessagesToGemini(hub))
 	}
 	if asSent(in, t, f) {
+		raw := in.raw
+		if nativeCompact(in, t, f) {
+			raw = in.nativeCompact
+		}
 		var m map[string]any
-		if err := json.Unmarshal(in.raw, &m); err != nil {
+		if err := json.Unmarshal(raw, &m); err != nil {
 			return nil, err
 		}
 		if f == providers.Anthropic && isClaude(t.Model) && t.Provider.Kind() != "claude" && bytes.Contains(in.raw, []byte(`"thinking"`)) {
@@ -306,7 +310,7 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 	var usage translate.Usage
 	var err error
 	committed := false
-	if in.stream && !in.compact && asSent(in, t, f) && in.masker == nil && f != providers.Gemini {
+	if in.stream && (!in.compact || nativeCompact(in, t, f)) && asSent(in, t, f) && in.masker == nil && f != providers.Gemini {
 		committed, usage, err = relay(w, resp.Body, string(f))
 	} else {
 		committed, usage, err = g.translateStream(w, resp.Body, in, t, f)
