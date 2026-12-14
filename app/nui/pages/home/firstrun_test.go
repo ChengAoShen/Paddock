@@ -18,7 +18,7 @@ type bare struct{ *client.Mock }
 func (b bare) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := b.Mock.Workspace(ctx)
 	if w != nil {
-		w.Projects, w.Tasks = nil, nil
+		w.Projects, w.Tasks, w.Agents, w.Approvals, w.Messages = nil, nil, nil, nil, nil
 	}
 	return w, err
 }
