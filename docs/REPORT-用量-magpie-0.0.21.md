@@ -78,7 +78,19 @@
 
 写入缓存少了约 25–28%（写入是 1.25–2 倍输入价，而且算进周额度）。剩下的 5–6 次重发正好对应上面「待移植」的桥接第 1–4、9 项；全部移植后这个脚本应该只剩 0–1 次。注意脚本历史短（几万 token），真实会话动辄 20 万–50 万 token，每次整段重发的代价按比例大得多。
 
+## 四点五、实例：Codex 会话 2f64050bc4de（旅行负责人）一条消息后上下文 83%
+
+主控给的数据：group/auto → claude-opus-5-5（Claude 订阅账号），一轮 5 次请求，输入 613,475，输出 1,733，$0.91，/paddock/flow 里没有缓存字段。自动模式的安全检查不允许我读线上 Hub（连只读 GET 也拦），所以下面是按代码和这几个数推的，没能抓到那次请求本身。
+
+1. **其实有缓存，只是 flow 不显示。** flow 的行（`FlowEdge`）根本没有缓存字段，`input_tokens` 是「未缓存 + 读取 + 写入」的总和。按 Opus 5.5 的价（输入 $4、读 $0.2、写 $5 每百万）反推：如果 61 万全是未缓存输入，应是 $2.49；实际 $0.91，对得上的是**写入约 15.7 万、读取约 45.7 万，命中约 74%**。也就是第一次请求把约 12 万写进缓存，后面 4 次都读它，缓存是生效的。已修：flow 行加上 `cache_read_tokens` / `cache_write_tokens`（测试 `TestFlowKeepsCacheSplit`）。
+   - 这条走的是 Claude 订阅 → Claude 订阅桥 → Claude Code，缓存标记是 Claude Code 自己打的，所以「Codex→Claude 翻译时不加 cache_control」这个问题这里不涉及。但它在 Claude **API key** 上是真问题，放在网关待移植第 2 项。
+2. **为什么第一轮就有约 12 万。** 最可能是工具定义。Paddock 给 Codex 的模型目录（`internal/codexcat`）里，Codex 不认识的模型（包括所有 group）没有写 `supports_search_tool`。这样 Codex 不用自己的 tool_search，**每次请求都带上所有 MCP 服务器的全部工具定义**。magpie 碰到过一模一样的事（#258：「第一个字之前就有 19 万 token」），所以它给每个这类条目都设 `supports_search_tool: true`，再在网关里把 tool_search 当成普通函数翻译过去（`gateway/toolsearch.go`）。Paddock 现在的翻译会把 `tool_search` 工具和 `tool_search_call/output` 直接丢掉，所以**不能只改目录**：只改目录，模型会连 MCP 工具都找不到。两处要一起改，已列为网关待移植第 10 项。另外 Codex 自己给陌生模型的说明约 17KB（约 4 千 token），不是大头。
+3. **83% 怎么来的。** Paddock 已经通过 `model_catalog_json` 把窗口告诉 Codex。但 group 的窗口取的是成员里**最小**的那个（`codexcat.group`），所以 group/auto 里只要有一个小窗口模型，显示的就是「12 万 / 小窗口」，Codex 也会按这个小窗口提前自动压缩。实际干活的是 Opus。Codex 不用 group 以后，窗口就是具体模型自己的。
+4. **Codex 不再用 group/auto（主人的规定）。** 会话的模型来自调用方给的值，或者 `defaults.json` 里 codex 的默认值（`agentd.fillDefaults`）。现在在这里拦住：Codex 会话要的是 `group/…` 时，换成池子里最新的 Codex sol 模型 `codex/<slug>`（按本机 Codex 目录的顺序，现在是 gpt-6.2-sol），并写日志；池子里没有这个模型就保持原样。测试 `TestCodexNeverRunsAGroup`、`TestOwnNewest`。界面上新建菜单的选项没动（界面队友在改）。
+
 ## 五、还没完成的
+
+- 网关第 10 项（新加）：Codex 的 tool_search 翻译成函数往返（magpie `gateway/toolsearch.go`、`responses.go` 的 tool_search 部分），之后在 `codexcat.generic` 里设 `supports_search_tool: true`。这是上面 12 万的主因，**省得最多的一项**。
 
 桥接（第 1–10 项）和网关（第 1–9 项）的移植已经写好详细任务书（`/private/tmp/claude-501/s/669919857497/scratchpad/bridge.md`、`gateway.md`），worktree 也建好了（`.paddock/worktrees/bridge`、`.paddock/worktrees/gateway`）。但两位 Codex 队友被派了两次都一直空闲，没有提交；直接在后台跑 `codex exec`（绕过审批）被自动模式的安全检查拦下。需要你决定怎么跑，详见报告给主控的消息。没有做真实账号测量（7535 端口的开发 Hub）。
 

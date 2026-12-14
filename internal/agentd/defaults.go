@@ -7,6 +7,7 @@ import (
 
 	"paddock/internal/acp"
 	"paddock/internal/agentcfg"
+	"paddock/internal/codexcat"
 )
 
 // defaultsEnv is agentcfg's view of this agentd's Paddock folder (where
@@ -72,6 +73,9 @@ func (m *Manager) fillDefaults(req CreateRequest) CreateRequest {
 		// rather than the default's way being dropped for the pool.
 		req.Model = agentcfg.OwnModel(req.Agent, req.Model)
 	}
+	if req.Agent == "codex" && strings.HasPrefix(req.Model, "group/") {
+		req.Model = m.codexConcrete(req.Model)
+	}
 	if !req.Pool && !req.Direct && req.Only == "" {
 		switch {
 		case !v.Direct || agentcfg.PoolRef(req.Agent, req.Model):
@@ -117,4 +121,36 @@ func setEffort(ctx context.Context, c *acp.Client, sid, effort string) error {
 		return c.SetConfigOption(ctx, sid, o.ID, effort)
 	}
 	return errors.New("the agent has no effort setting")
+}
+
+// codexConcrete is the model a session of Codex runs in place of group,
+// a group of the pool (the owner's rule: a Codex session never runs on a
+// group). Codex knows no group: it runs it on fallback metadata, sends
+// every MCP tool's schema in each request, and a group can route it to a
+// model whose prompt cache its translated requests never hit (0.0.21
+// report). So it takes the pool's newest Codex "sol" model
+// (codex/<slug>, the newest by Codex's own catalog), when the pool has it;
+// else the group stays.
+func (m *Manager) codexConcrete(group string) string {
+	if m.opts.Gateway == "" {
+		return group
+	}
+	slug := newestCodexSol()
+	if slug == "" {
+		return group
+	}
+	ref := "codex/" + slug
+	models, err := fetchModels(context.Background(), m.opts.Gateway)
+	if err != nil || !hasModel(models, ref) {
+		return group
+	}
+	if m.log != nil {
+		m.log.Info("a Codex session asked for a group runs on a concrete model", "asked", group, "model", ref)
+	}
+	return ref
+}
+
+// newestCodexSol is the newest "sol" model of this machine's Codex catalog.
+var newestCodexSol = func() string {
+	return codexcat.ReadOwn("", programHome("codex", "CODEX_HOME", nil)).Newest("sol")
 }

@@ -284,3 +284,26 @@ func boolInt(b bool) int {
 	}
 	return 0
 }
+
+// Newest is the slug of own's newest listed model of family ("sol": the
+// slugs ending in "-sol"), Codex's own order deciding (its priority: the
+// smallest first); "" when own lists none.
+func (own Own) Newest(family string) string {
+	best, bestPri := "", 0
+	for s, e := range own {
+		if !strings.HasSuffix(s, "-"+family) {
+			continue
+		}
+		if v, _ := e["visibility"].(string); v != "" && v != "list" {
+			continue
+		}
+		p, ok := num(e["priority"])
+		if !ok {
+			p = 1 << 30
+		}
+		if best == "" || p < bestPri || p == bestPri && s > best {
+			best, bestPri = s, p
+		}
+	}
+	return best
+}
