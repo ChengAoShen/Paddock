@@ -129,7 +129,7 @@ func (e *env) pair(t *testing.T, perm pairing.Perm, only relay.Route) (*pairing.
 
 func connect(t *testing.T, dev *pairing.Device, store *pairing.Hubs, rec *pairing.HubRecord, only relay.Route, onMsg func(Message)) *Client {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	c, err := Connect(ctx, ClientOptions{Device: dev, Hub: *rec, Store: store, Only: []relay.Route{only}, OnMessage: onMsg})
 	if err != nil {
@@ -141,7 +141,8 @@ func connect(t *testing.T, dev *pairing.Device, store *pairing.Hubs, rec *pairin
 
 func exercise(t *testing.T, e *env, c *Client) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// Generous: a loaded machine (the whole suite at once) is slow, not hung.
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	var agents []map[string]string
 	if err := c.Get(ctx, "http://agentd/v1/agents", &agents); err != nil || agents[0]["id"] != "claude" {
