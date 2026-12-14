@@ -268,3 +268,68 @@ func TestOpenThenLiveEventsOnce(t *testing.T) {
 		t.Fatalf("pages told %v: the live events too", s)
 	}
 }
+
+// A follow stopped (idleConvs, dropConv, Close) folds nothing after: an
+// event it had in hand when stopped, folded after a new follow began
+// from the last seq, would make that one skip the events before it.
+func TestStoppedFollowFoldsNothing(t *testing.T) {
+	h := &openHub{n: 10, header: true, live: []int64{11}}
+	srv := h.start(t)
+	l := NewLive(LiveOptions{Gateway: srv.URL, Agentd: srv.URL})
+	defer l.Close()
+	c := l.conv("s1")
+	l.mu.Lock()
+	// the live event comes in and its follow waits for l.mu
+	time.Sleep(300 * time.Millisecond)
+	l.convs["s1"].stop()
+	l.mu.Unlock()
+	time.Sleep(200 * time.Millisecond)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if c.lastSeq != 10 {
+		t.Fatalf("a stopped follow folded up to seq %d", c.lastSeq)
+	}
+}
+
+// A page that no longer wants a conversation (its read ended) is not
+// held for the whole of a long history; nor is a phone's notice.
+func TestConvWaitEndsWithPage(t *testing.T) {
+	h := &openHub{n: 20, header: true, first: 3 * time.Second}
+	srv := h.start(t)
+	l := NewLive(LiveOptions{Gateway: srv.URL, Agentd: srv.URL})
+	defer l.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	t0 := time.Now()
+	l.convWithin(ctx, "s1", convWait)
+	if d := time.Since(t0); d > time.Second {
+		t.Fatalf("the read waited %v after its page let go", d)
+	}
+	t0 = time.Now()
+	l.CompletionText("s2")
+	if d := time.Since(t0); d > completionWait+time.Second {
+		t.Fatalf("CompletionText waited %v", d)
+	}
+}
+
+// Older pages over a slow link (pauses in the stream) are whole, and a
+// replay cut short is not kept for the pages after.
+func TestOlderPagesSlowLink(t *testing.T) {
+	h := &openHub{n: 400, header: true, pause: 400 * time.Millisecond}
+	srv := h.start(t)
+	l := NewLive(LiveOptions{Gateway: srv.URL, Agentd: srv.URL})
+	defer l.Close()
+	c := l.conv("s1")
+	l.mu.Lock()
+	first := c.items[0].ID
+	l.mu.Unlock()
+	end := itemSeq(first)
+	if end < 60 {
+		t.Fatalf("window starts at %s: too few older items for the test", first)
+	}
+	p, err := l.Older(context.Background(), "s1", first, end)
+	// all of them: from the first item to the one just before the window
+	if err != nil || len(p) < end-1 || itemSeq(p[0].ID) > 1 || itemSeq(p[len(p)-1].ID) != end-1 {
+		t.Fatalf("older page over a slow link: %d items before %s, %v", len(p), first, err)
+	}
+}

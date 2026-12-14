@@ -298,7 +298,10 @@ func (s *Session) subscribe(since int64) ([]Event, chan Event, int64, error) {
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	last := max(since, s.seq)
+	// only what the stream sends: an event published but not logged (a
+	// failed write) is not in past, and a backlog said to end at it
+	// would keep the app waiting for it
+	last := since
 	if n := len(past); n > 0 {
 		last = max(since, past[n-1].Seq)
 	}

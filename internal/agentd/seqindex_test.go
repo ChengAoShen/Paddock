@@ -163,3 +163,25 @@ func TestEventsBacklogHeaderAndLean(t *testing.T) {
 	}
 	_ = fmt.Sprint
 }
+
+// The backlog a stream names is what it sends: an event published but
+// not logged (a failed write) is not in it, or the app opening the
+// conversation would wait for that seq until the next live event.
+func TestSubscribeBacklogIsWhatIsSent(t *testing.T) {
+	m, err := New(Options{Home: t.TempDir(), Registry: &Registry{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := "abc123def456"
+	os.MkdirAll(m.store.Dir(id), 0o700)
+	writeLog(t, m.store, id, 1, 5, 5, false)
+	s := &Session{m: m, meta: Meta{ID: id}, seq: 7, subs: map[chan Event]struct{}{}}
+	past, _, last, err := s.subscribe(5)
+	if err != nil || len(past) != 0 || last != 5 {
+		t.Fatalf("since 5: %d past, backlog %d, %v; want 0 and 5", len(past), last, err)
+	}
+	past, _, last, _ = s.subscribe(2)
+	if len(past) != 3 || last != 5 {
+		t.Fatalf("since 2: %d past, backlog %d; want 3 and 5", len(past), last)
+	}
+}

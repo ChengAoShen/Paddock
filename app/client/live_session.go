@@ -45,6 +45,12 @@ const (
 // events the first time, or again after a while unused (from the last seq
 // folded). It waits for the history to be in.
 func (l *Live) conv(id string) *conversation {
+	return l.convWithin(context.Background(), id, convWait)
+}
+
+// convWithin is conv waiting at most wait, or until ctx ends (a page
+// that no longer wants it): what is folded by then is returned.
+func (l *Live) convWithin(ctx context.Context, id string, wait time.Duration) *conversation {
 	l.mu.Lock()
 	c, ok := l.convs[id]
 	if !ok {
@@ -61,10 +67,15 @@ func (l *Live) conv(id string) *conversation {
 	l.mu.Unlock()
 	select {
 	case <-loaded:
-	case <-time.After(convWait):
+	case <-ctx.Done():
+	case <-time.After(wait):
 	}
 	return c.conv
 }
+
+// completionWait is how long CompletionText waits for a conversation not
+// followed yet: a phone's notice is not held back for a long history.
+const completionWait = 1500 * time.Millisecond
 
 // idleConvs stops following the conversations no page asked for in idle,
 // and forgets those beyond the keptConvs latest used of them.
@@ -154,6 +165,13 @@ func (l *Live) follow(ctx context.Context, id string, c *liveConv, loaded chan s
 					break loop
 				}
 				l.mu.Lock()
+				if ctx.Err() != nil {
+					// stopped (under l.mu): a follow started since goes on
+					// from the last seq folded, and an event folded here now
+					// would skip those before it that it streams
+					l.mu.Unlock()
+					return
+				}
 				c.conv.apply(e, fileURL)
 				l.mu.Unlock()
 				switch {
@@ -258,7 +276,7 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 		}
 		return d, nil
 	}
-	c := l.conv(id)
+	c := l.convWithin(ctx, id, convWait)
 	l.mu.Lock()
 	d.Items = c.window()
 	d.Plan = append([]PlanEntry(nil), c.plan...)
@@ -299,7 +317,7 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 
 // CompletionText returns the last agent reply in the current turn.
 func (l *Live) CompletionText(id string) string {
-	c := l.conv(id)
+	c := l.convWithin(context.Background(), id, completionWait)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for i := len(c.items) - 1; i >= 0; i-- {
@@ -427,14 +445,18 @@ func (l *Live) Older(ctx context.Context, id, before string, limit int) ([]Item,
 	oc := l.older
 	l.mu.Unlock()
 	if oc.id != id || oc.end < end {
-		items, err := l.replayBefore(ctx, id, end)
+		items, whole, err := l.replayBefore(ctx, id, end)
 		if err != nil {
 			return nil, err
 		}
 		oc = olderCache{id: id, end: end, items: items}
-		l.mu.Lock()
-		l.older = oc
-		l.mu.Unlock()
+		if whole {
+			// a replay cut short (a slow link, a Hub slow to answer) is
+			// not kept: the next page reads again rather than find none
+			l.mu.Lock()
+			l.older = oc
+			l.mu.Unlock()
+		}
 	}
 	var out []Item
 	for _, it := range oc.items {
@@ -450,12 +472,12 @@ func (l *Live) Older(ctx context.Context, id, before string, limit int) ([]Item,
 
 // replayBefore folds a session's events until its items reach i<end>,
 // and returns the items shown before it.
-func (l *Live) replayBefore(ctx context.Context, id string, end int) ([]Item, error) {
+func (l *Live) replayBefore(ctx context.Context, id string, end int) (items []Item, whole bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	ch, backlog, err := l.agentd.EventsFrom(ctx, id, 0)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	c := newConversation()
 	c.unbounded = true
@@ -470,13 +492,21 @@ read:
 			}
 			c.apply(e, func(h string) string { return l.fileURL("att:" + h) })
 			if c.nextID >= end || backlog >= 0 && e.Seq >= backlog {
+				whole = true
 				break read // the replay has reached the window, or all there is
 			}
-			idle.Reset(300 * time.Millisecond)
+			if backlog < 0 {
+				// a Hub that does not say where its log ends: a quiet
+				// stream is taken as at its end
+				idle.Reset(300 * time.Millisecond)
+			}
 		case <-idle.C:
+			if backlog >= 0 {
+				continue // a slow link: the backlog's end is still to come
+			}
 			break read
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, false, ctx.Err()
 		}
 	}
 	var out []Item
@@ -485,5 +515,5 @@ read:
 			out = append(out, it)
 		}
 	}
-	return out, nil
+	return out, whole, nil
 }

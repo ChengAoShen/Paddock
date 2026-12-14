@@ -22,7 +22,7 @@ func toolUpdate(t *testing.T, fields map[string]any) acp.SessionNotification {
 // endedCalls are the calls Paddock ended, by id, with why.
 func endedCalls(t *testing.T, s *Session) map[string]string {
 	t.Helper()
-	past, _, err := s.subscribe(0)
+	past, _, _, err := s.subscribe(0)
 	if err != nil {
 		t.Fatal(err)
 	}
