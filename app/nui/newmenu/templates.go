@@ -229,3 +229,22 @@ func TemplateDrafts(w *client.Workspace, t Template) []client.Draft {
 	}
 	return ds
 }
+
+// TemplateHint lists a template's agents: their names, else programs.
+func TemplateHint(w *client.Workspace, t Template) string {
+	var names []string
+	for _, a := range t.Agents {
+		n := a.Name
+		if n == "" {
+			n = a.Program
+			if p := programOf(w, a.Program); p != nil && p.Name != "" {
+				n = p.Name
+			}
+		}
+		names = append(names, n)
+	}
+	if t.Advisor != nil {
+		names = append(names, nui.T("Advisor"))
+	}
+	return strings.Join(names, " · ")
+}

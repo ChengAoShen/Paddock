@@ -239,7 +239,7 @@ func viewerMore(c *ui.Context, p *nui.Page, v *Viewer, it ViewerItem, o ViewerOp
 				revealer(p).Reveal(it.Path)
 			}
 		}
-	})
+	}, nui.PlainLook(c))
 }
 
 func revealer(p *nui.Page) nui.Revealer {

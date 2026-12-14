@@ -34,7 +34,7 @@ type importState struct {
 // moreMenu is the page's ⋯: export and import.
 func moreMenu(c *ui.Context, p *nui.Page, w *client.Workspace, im *importState) {
 	if fill := portMenu(c, p, im); fill != nil {
-		nui.IconBtn(c, "more", nui.T("More"), 18).PopoverMenuButton(fill)
+		nui.IconBtn(c, "more", nui.T("More"), 18).PopoverMenuButton(fill, nui.PlainLook(c))
 	}
 }
 

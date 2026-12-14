@@ -56,7 +56,7 @@ func TestGraphAddDraftAndLaunch(t *testing.T) {
 	tt.Frame()
 	frames(tt, 2, 16*time.Millisecond)
 	// the "＋ New" menu, where it was clicked (newmenu.go)
-	if !s0.nm.open || s0.nm.at.kind != "bg" {
+	if !s0.nm.m.IsOpen() || s0.nm.at.kind != "bg" {
 		t.Fatalf("no New menu at the right click: %+v", s0.nm)
 	}
 	if err := tt.Click("Blank Agent"); err != nil {

@@ -437,7 +437,7 @@ func (g *gview) keys() {
 	if g.p.Phone || c.FocusTakesText() || s.renaming != "" || s.sleep.open || s.role.open || s.dlg.open || s.ask.open {
 		return
 	}
-	if g.canNew() && !s.nm.open {
+	if g.canNew() && !s.nm.m.IsOpen() {
 		c.OnWindowShortcut(0, ui.KeyN, func() { g.openNewFromToolbar(ui.Rect{}) })
 	}
 	c.OnWindowShortcut(0, ui.KeySpace, func() {
@@ -477,5 +477,5 @@ func (g *gview) keys() {
 // it, or it was changed a moment ago.
 func (g *gview) held(now time.Time) bool {
 	s := g.s
-	return s.nm.open || s.selected != "" || s.legend || s.sleep.open || now.Sub(s.editAt) < editHold
+	return s.nm.m.IsOpen() || s.selected != "" || s.legend || s.sleep.open || now.Sub(s.editAt) < editHold
 }

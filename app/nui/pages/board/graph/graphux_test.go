@@ -68,7 +68,7 @@ func TestGraphNewMenu(t *testing.T) {
 	a, m, tt, s0 := newAdvisorApp(t)
 	tt.Key(0, ui.KeyN)
 	frames(tt, 3, 16*time.Millisecond)
-	if !s0.nm.open {
+	if !s0.nm.m.IsOpen() {
 		t.Fatal("N opened no menu")
 	}
 	for _, s := range []string{"New conversation", "Blank Agent", "From template", "Single", "Lead + workers", "Executor + advisor", "Versions",
@@ -86,8 +86,8 @@ func TestGraphNewMenu(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	frames(tt, 6, 16*time.Millisecond)
 	ds := drafts(t, m)
-	if len(ds) != 1 || ds[0].Program != "codex" || s0.nm.open {
-		t.Fatalf("drafts %+v, menu open %v", ds, s0.nm.open)
+	if len(ds) != 1 || ds[0].Program != "codex" || s0.nm.m.IsOpen() {
+		t.Fatalf("drafts %+v, menu open %v", ds, s0.nm.m.IsOpen())
 	}
 	if s0.selected != ds[0].ID || !tt.HasText("Duty") {
 		t.Fatalf("the new draft's editor is not open (selected %q)", s0.selected)
@@ -138,7 +138,7 @@ func TestGraphNewMenu(t *testing.T) {
 	x, y := screen(s0, n.X+n.W, n.Y+n.H)
 	tt.ClickAt(x-2, y-2)
 	frames(tt, 3, 16*time.Millisecond)
-	if !s0.nm.open || s0.nm.at.kind != "node" || s0.nm.at.parent != "a-retry" {
+	if !s0.nm.m.IsOpen() || s0.nm.at.kind != "node" || s0.nm.at.parent != "a-retry" {
 		t.Fatalf("the card's ＋ opened %+v", s0.nm)
 	}
 	tt.Type("reviewer")
@@ -240,8 +240,8 @@ func TestGraphNewProject(t *testing.T) {
 	if len(ds) != 1 || ds[0].Dir != "/Users/demo/Projects/fresh" || ds[0].Parent != "" {
 		t.Fatalf("drafts %+v", ds)
 	}
-	if s0.nm.open || s0.selected != ds[0].ID {
-		t.Fatalf("menu open %v, selected %q", s0.nm.open, s0.selected)
+	if s0.nm.m.IsOpen() || s0.selected != ds[0].ID {
+		t.Fatalf("menu open %v, selected %q", s0.nm.m.IsOpen(), s0.selected)
 	}
 	// Its project's region shows.
 	frames(tt, 4, 16*time.Millisecond)

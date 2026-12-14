@@ -35,7 +35,7 @@ func TestAddUnderEmptyIDIsError(t *testing.T) {
 	}
 
 	// The menu's form keeps it as an error and goes nowhere.
-	s := &menu{open: true}
+	s := &Menu{open: true}
 	s.done(&nui.Page{App: a, Router: a.Router}, "", gotErr)
 	if s.err == "" || !s.open || a.Router.Path() != "/settings" {
 		t.Fatalf("err %q open %v path %q", s.err, s.open, a.Router.Path())

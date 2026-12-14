@@ -60,11 +60,15 @@ func TestPhoneOverviewHasNoComposer(t *testing.T) {
 }
 
 // Off, the phone's Bot widget says so once ("Not on", SPEC §11.3) with
-// the way to turn it on.
+// the way to turn it on, and, as a phone has no hover for the button's
+// tip, says in plain words what turning it on does (SPEC §11.2).
 func TestPhoneOverviewBotOff(t *testing.T) {
 	_, tt := phoneHome(t, false, nil)
 	if !tt.HasText(nui.T("Not on")) {
 		t.Errorf("no off state: %q", tt.Texts())
+	}
+	if !tt.HasText(nui.T("It watches every team once it is on; it uses quota only then.")) {
+		t.Errorf("the phone's off Bot does not say what turning it on does: %q", tt.Texts())
 	}
 	if tt.HasText(nui.T("Say something, or assign a task…")) {
 		t.Error("the off Bot has a line to type in on a phone")

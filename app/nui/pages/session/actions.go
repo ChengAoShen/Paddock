@@ -183,7 +183,7 @@ func msgBar(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, it *
 func msgAnchor(c *ui.Context, st *state, menu func(*ui.Menu)) {
 	open := true
 	ui.ButtonBase(c).Absolute().Right(0).Top(0).Size(28, 28).
-		PopoverMenuButton(menu, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Open: &open})
+		PopoverMenuButton(menu, nui.PlainLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Open: &open}))
 	if !open {
 		st.menuOpen, st.menuItem = false, ""
 	}

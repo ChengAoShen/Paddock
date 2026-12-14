@@ -22,40 +22,8 @@ type tplSave struct {
 	name string
 }
 
-// customTemplateRows are the menu's rows of the saved team templates.
-func (g *gview) customTemplateRows(at newWhere) []nmRow {
-	var rows []nmRow
-	for _, t := range newmenu.Templates(g.p.App) {
-		if !t.Team || len(t.Agents) == 0 {
-			continue
-		}
-		tt := t
-		rows = append(rows, nmRow{key: "ctpl:" + t.ID, icon: "stars_2", label: t.Name, hint: g.templateHint(t), group: nui.T("From template"),
-			words: "template team saved 模板 团队 " + t.Name, run: func() { g.putDrafts(at, newmenu.TemplateDrafts(g.w, tt), "", false) }})
-	}
-	return rows
-}
-
 // templateHint lists a template's agents: their names, else programs.
-func (g *gview) templateHint(t newmenu.Template) string {
-	var names []string
-	for _, a := range t.Agents {
-		names = append(names, nonEmptyStr(a.Name, programName(g.w, a.Program)))
-	}
-	if t.Advisor != nil {
-		names = append(names, nui.T("Advisor"))
-	}
-	return strings.Join(names, " · ")
-}
-
-func programName(w *client.Workspace, id string) string {
-	for _, p := range w.Programs {
-		if p.ID == id && p.Name != "" {
-			return p.Name
-		}
-	}
-	return id
-}
+func (g *gview) templateHint(t newmenu.Template) string { return newmenu.TemplateHint(g.w, t) }
 
 // canSaveTemplate says whether a card's team can be saved: a team's
 // member, not a sub-agent, a background task or an advisor.
