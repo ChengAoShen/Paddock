@@ -23,8 +23,8 @@ import (
 type NewAt struct {
 	Project, Parent, Prompt string
 	// Pane opens the menu at one of its panes ("folder": open a folder).
-	Pane string
-	Anchor                  ui.Rect
+	Pane   string
+	Anchor ui.Rect
 }
 
 // NewMenuLayer draws the menu the App was asked to open (OpenNew), over

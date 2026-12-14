@@ -77,16 +77,17 @@ func PageColumn(c *ui.Context, bottom float32) ui.Element {
 // sidebar width; else the page's own content width, less inset (how much
 // narrower than the page's content the element is: a card's padding).
 var room struct {
-	page   float32 // the content width of the page being built
-	window float32 // the window's width
-	state  string  // the page, the window's width and the sidebar's
-	seen   map[string]float32
+	page    float32 // the content width of the page being built
+	window  float32 // the window's width
+	windowH float32 // and its height (0 for a page built without the frame)
+	state   string  // the page, the window's width and the sidebar's
+	seen    map[string]float32
 }
 
 // setRoom is the frame's: the page about to be built, and its content
 // width.
 func setRoom(head string, window, content float32) {
-	room.page, room.window = content, window
+	room.page, room.window, room.windowH = content, window, 0
 	room.state = fmt.Sprintf("%s|%.0f|%.0f", head, window, content)
 	if room.seen == nil {
 		room.seen = map[string]float32{}
@@ -113,6 +114,10 @@ func Room(e ui.Element, key string, inset float32) float32 {
 // WindowRoom is the width of the window the page is built in (0 for a
 // page built without the frame).
 func WindowRoom() float32 { return room.window }
+
+// WindowHeight is the height of the window the page is built in (0 for a
+// page built without the frame, and for a phone's tab).
+func WindowHeight() float32 { return room.windowH }
 
 // PageRoom is the content width of the page being built.
 func PageRoom() float32 { return room.page }
