@@ -196,6 +196,8 @@ func (s *Menu) reset(p *nui.Page, at nui.NewAt) {
 		s.setPane(w, "under")
 	case at.Prompt != "":
 		s.setPane(w, "conv")
+	case at.Pane != "":
+		s.setPane(w, at.Pane)
 	}
 	s.prompt = at.Prompt
 }

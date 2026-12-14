@@ -110,7 +110,7 @@ func cmpID(a, b grid.Placement) int {
 // A resize takes its size at once, clamped to the columns left.
 func TestStepDragResizeAtOnce(t *testing.T) {
 	const cw = 178
-	l := defaultDesk()
+	l := legacyDesk()
 	start := placed(t, l, "deliv") // 4,7,1,1
 	d := &dragState{id: "deliv", resize: true, snap: grid.Clone(l), cur: grid.Clone(l), start: start, moved: true}
 	d.dx, d.dy = 5*(cw+gap), rowH+gap
@@ -119,6 +119,17 @@ func TestStepDragResizeAtOnce(t *testing.T) {
 		t.Fatalf("resized to %+v, want 4,7 2×2 (clamped to the columns left)", got)
 	}
 	noOverlap(t, d.cur, deskCols)
+}
+
+// legacyDesk is the layout before 0.0.21's (what a person who arranged
+// theirs may still have stored): Deliverables and Devices are in it.
+func legacyDesk() []grid.Placement {
+	return []grid.Placement{
+		at("bot", 0, 0, 2, 4), at("needs", 2, 0, 2, 3), at("quota", 4, 0, 2, 3),
+		at("running", 2, 3, 2, 3), at("routes", 4, 3, 2, 2), at("org", 0, 4, 2, 3),
+		at("plan", 4, 5, 2, 2), at("timeline", 0, 7, 4, 2), at("deliv", 4, 7, 1, 1),
+		at("devices", 5, 7, 1, 1),
+	}
 }
 
 // overview is the Overview of the sample workspace at 1440×1400, the
@@ -251,6 +262,11 @@ func TestOverviewDragInEditMode(t *testing.T) {
 // the first free place; Reset brings the default back; Done leaves.
 func TestOverviewEditResizeRemoveAdd(t *testing.T) {
 	a, b, tt, _ := overview(t, false)
+	// A stored layout with Deliverables and Devices in it.
+	st := b.Settings()
+	withLayout(&st, false, legacyDesk())
+	b.SaveSettings(st)
+	frames(tt)
 	if err := tt.Click("Edit"); err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +274,7 @@ func TestOverviewEditResizeRemoveAdd(t *testing.T) {
 	// Resize Deliverables (1×1 at 4,7) one column wider: Devices moves down.
 	// The corner is the card's bottom right 22×22 (cardAt is the card:
 	// it carries the widget's name).
-	d := cellRect(t, tt, placed(t, defaultDesk(), "deliv"))
+	d := cellRect(t, tt, placed(t, legacyDesk(), "deliv"))
 	corner := ui.Rect{X: d.X + d.W - 22, Y: d.Y + d.H - 22, W: 22, H: 22}
 	x, y := corner.X+corner.W/2, corner.Y+corner.H/2
 	tt.Press(x, y)
@@ -328,11 +344,13 @@ func TestOverviewEditResizeRemoveAdd(t *testing.T) {
 // A click on a widget outside edit mode goes to its page.
 func TestOverviewClickGoesToPage(t *testing.T) {
 	a, _, tt, _ := overview(t, false)
-	r := cellRect(t, tt, placed(t, defaultDesk(), "devices"))
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	r := cellRect(t, tt, placed(t, defaultDesk(), "plan"))
+	// The card's corner: its middle is a row of its own (it may go to
+	// the thing it names).
+	tt.ClickAt(r.X+r.W-6, r.Y+6)
 	frames(tt)
-	if got := a.Router.Path(); got != "/devices" {
-		t.Fatalf("a click on Devices went to %q", got)
+	if got := a.Router.Path(); !strings.HasPrefix(got, "/plan") {
+		t.Fatalf("a click on Plan went to %q", got)
 	}
 }
 
@@ -344,7 +362,7 @@ func TestOverviewEditClickStays(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt)
-	r := cellRect(t, tt, placed(t, defaultDesk(), "devices"))
+	r := cellRect(t, tt, placed(t, defaultDesk(), "plan"))
 	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	frames(tt)
 	if got := a.Router.Path(); got != "/home" {
@@ -519,14 +537,13 @@ func TestBotOffButton(t *testing.T) {
 	}
 }
 
-// The idle Bot keeps its 2×4 cell and does not push the column below it
-// (the old TestOverviewIdleBotAndOrgLabel): Organization starts right
-// under it, and shows the busiest project by default.
+// Organization sits in its cell (cols 3–4, under Needs you: two rows
+// down) and shows the busiest project by default.
 func TestOverviewIdleBotAndOrg(t *testing.T) {
 	_, _, tt, _ := overview(t, false)
 	q := cardAt(t, tt, "Quota")
 	org := cellRect(t, tt, placed(t, defaultDesk(), "org"))
-	if want := q.Y + 4*(rowH+gap); org.Y != want {
+	if want := q.Y + 2*(rowH+gap); org.Y != want {
 		t.Errorf("Organization at y %.0f, want %.0f", org.Y, want)
 	}
 	o, ok := tt.Find("Organization")

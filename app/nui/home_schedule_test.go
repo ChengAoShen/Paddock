@@ -95,14 +95,18 @@ func TestDomainFiveOverview(t *testing.T) {
 			// click on a widget goes to its page). The phone's quota is 1×1:
 			// only the tightest window (the week's 60% left); the computer's
 			// shows the 5 hours' 80% too.
-			domainTexts(t, tt, "Secretary Bot", "Needs you", "Review this request", "Running", "Running helper", "Quota", "60%", "Plan", "Due today", "Edit")
+			domainTexts(t, tt, "Secretary Bot", "Needs you", "Review this request", "Running", "Running helper", "Quota", "60%", "Plan", "Edit")
+			if phone {
+				// The computer's Plan is one row high: its next item only.
+				domainTexts(t, tt, "Due today")
+			}
 			for _, gone := range []string{"Open full page", "Bots online", "Machines · "} {
 				if tt.HasText(gone) {
 					t.Errorf("%q is still there", gone)
 				}
 			}
 			if !phone {
-				domainTexts(t, tt, "Organization", "Timeline", "Where requests go", "80%")
+				domainTexts(t, tt, "Organization", "Where requests go", "80%")
 			}
 		})
 	}
@@ -124,17 +128,17 @@ func TestDomainFiveCustomizeAndMemory(t *testing.T) {
 	// Removing a widget stores the computer's side only.
 	domainClick(t, tt, "Edit", "Remove")
 	o := b.Settings().Overview
-	if o == nil || len(o.Desk) != 9 || o.Phone != nil {
+	if o == nil || len(o.Desk) != 6 || o.Phone != nil {
 		t.Fatalf("after Remove: %+v", o)
 	}
 	// Reset puts the default back.
 	domainClick(t, tt, "Reset to default")
-	if o := b.Settings().Overview; o == nil || len(o.Desk) != 10 {
+	if o := b.Settings().Overview; o == nil || len(o.Desk) != 7 {
 		t.Fatalf("after Reset: %+v", o)
 	}
 	// The gallery adds a widget at the first free place.
 	domainClick(t, tt, "Add widget", "Board columns", "Add to Overview")
-	if o := b.Settings().Overview; o == nil || len(o.Desk) != 11 || o.Desk[len(o.Desk)-1].Kind != "boardcols" && !hasKind(o.Desk, "boardcols") {
+	if o := b.Settings().Overview; o == nil || len(o.Desk) != 8 || o.Desk[len(o.Desk)-1].Kind != "boardcols" && !hasKind(o.Desk, "boardcols") {
 		t.Fatalf("after Add: %+v", o)
 	}
 	domainClick(t, tt, "Done")
