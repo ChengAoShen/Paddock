@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -144,6 +145,13 @@ func (svc *secretarySvc) overview(self string) Overview {
 		}
 	}
 	metas := svc.secAgents(self)
+	// Archived sessions are off the overview but stay addressable (secTarget).
+	off, _ := svc.h.db.Hidden()
+	archived := map[string]bool{}
+	for _, id := range off {
+		archived[id] = true
+	}
+	metas = slices.DeleteFunc(metas, func(m agentd.Meta) bool { return archived[m.ID] })
 	sort.Slice(metas, func(i, j int) bool { return metas[i].Updated.After(metas[j].Updated) })
 	projects := map[string]bool{}
 	teams := map[string]string{}
@@ -187,7 +195,7 @@ func (svc *secretarySvc) overview(self string) Overview {
 		for _, p := range ps {
 			if p.Repo != "" && !projects[p.Repo] {
 				projects[p.Repo] = true
-				ov.Projects = append(ov.Projects, p.Repo)
+				ov.Projects = append(ov.Projects, firstNonEmpty(p.Name, filepath.Base(p.Repo))+" ("+p.Repo+")")
 			}
 		}
 	}
