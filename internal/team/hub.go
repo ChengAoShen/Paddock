@@ -421,7 +421,7 @@ func (h *Hub) browserSpec(meta agentd.Meta) (mcpbus.BrowserSpec, bool) {
 		mode = mcpbus.BrowserTools
 	}
 	return mcpbus.BrowserSpec{Mode: mode, Command: append([]string{h.opts.BrowserCommand}, h.opts.BrowserArgs...),
-		Env: []string{browser.EnvHome + "=" + h.opts.Home}}, true
+		Env: []string{browser.EnvHome + "=" + h.opts.Home, browser.EnvSession + "=" + meta.ID}}, true
 }
 
 // PromptPrefix hands the agent what it should know before its next

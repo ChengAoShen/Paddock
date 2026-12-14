@@ -32,7 +32,7 @@ func TestBrowserServer(t *testing.T) {
 		log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	s, ok := h.browserSpec(agentd.Meta{ID: "a", Agent: "codex"})
 	if !ok || s.Mode != mcpbus.BrowserProxy || len(s.Command) != 2 || s.Command[0] != "paddock" || s.Command[1] != "mcp-browser" ||
-		len(s.Env) != 1 || s.Env[0] != browser.EnvHome+"="+home {
+		len(s.Env) != 2 || s.Env[0] != browser.EnvHome+"="+home || s.Env[1] != browser.EnvSession+"=a" {
 		t.Fatalf("browser %+v %v", s, ok)
 	}
 	if s, _ := h.browserSpec(agentd.Meta{ID: "c", Agent: "claude"}); s.Mode != mcpbus.BrowserTools {
