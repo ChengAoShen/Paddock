@@ -67,23 +67,44 @@ var snapMaxAge = time.Minute
 // for snapMaxAge after it was read.
 func (l *Live) readSnapshot(ctx context.Context) *Snapshot {
 	l.snapMu.Lock()
-	no := !l.noSnapAt.IsZero() && time.Since(l.noSnapAt) < snapRetry
-	l.snapMu.Unlock()
-	if no {
+	if !l.noSnapAt.IsZero() && time.Since(l.noSnapAt) < snapRetry {
+		l.snapMu.Unlock()
 		return nil
 	}
+	// Reused without a fetch while nothing happened since it was read
+	// (snapFresh, cleared by invalidateSnapshot) and it is under snapMaxAge.
+	if l.snap != nil && l.snapFresh && time.Since(l.snapAt) < snapMaxAge {
+		s := l.snap
+		l.snapMu.Unlock()
+		return s
+	}
+	gen := l.snapGen
+	l.snapMu.Unlock()
 	s, err := l.agentd.Snapshot(ctx)
 	l.snapMu.Lock()
 	defer l.snapMu.Unlock()
 	switch {
 	case errors.Is(err, errNoSnapshot):
-		l.snap, l.noSnapAt = nil, time.Now()
+		l.snap, l.snapFresh, l.noSnapAt = nil, false, time.Now()
 	case err == nil:
+		// A fetch that began before an invalidation is shown but not
+		// kept as current: the next read fetches again.
 		l.snap, l.snapAt, l.noSnapAt = s, time.Now(), time.Time{}
+		l.snapFresh = gen == l.snapGen
 	case l.snap != nil && time.Since(l.snapAt) > snapMaxAge:
-		l.snap = nil
+		l.snap, l.snapFresh = nil, false
 	}
 	return l.snap
+}
+
+// invalidateSnapshot says something changed (a session's status, an
+// approval, a turn's end, a local action): the next read fetches. The
+// generation keeps a fetch already in flight from revalidating the cache.
+func (l *Live) invalidateSnapshot() {
+	l.snapMu.Lock()
+	l.snapGen++
+	l.snapFresh = false
+	l.snapMu.Unlock()
 }
 
 // Snapshot reads the Hub's snapshot; errNoSnapshot from a Hub without one.

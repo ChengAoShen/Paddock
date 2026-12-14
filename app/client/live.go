@@ -68,10 +68,14 @@ type Live struct {
 	// snap is the Hub's last snapshot (snapshot.go), kept through a read
 	// that failed (until snapMaxAge after snapAt, when it was read);
 	// noSnapAt is when the Hub said it has none (404).
-	snapMu   sync.Mutex
-	snap     *Snapshot
-	snapAt   time.Time
-	noSnapAt time.Time
+	snapMu sync.Mutex
+	snap   *Snapshot
+	snapAt time.Time
+	// snapFresh: snap may be reused without a fetch; snapGen counts
+	// invalidations (invalidateSnapshot).
+	snapFresh bool
+	snapGen   uint64
+	noSnapAt  time.Time
 }
 
 // hubRelease is the Paddock release the Hub runs and what hosts it, asked
@@ -263,6 +267,7 @@ func (l *Live) wake() {
 	l.mu.Lock()
 	l.gen++
 	l.mu.Unlock()
+	l.invalidateSnapshot()
 	select {
 	case l.kick <- struct{}{}:
 	default:
