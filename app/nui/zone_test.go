@@ -30,3 +30,12 @@ func TestZoneWhenAcrossDST(t *testing.T) {
 		t.Fatalf("zh: %q", got)
 	}
 }
+
+func TestCronWords(t *testing.T) {
+	for expr, want := range map[string]string{"0 9 * * *": "Every day at 09:00", "30 8 * * 1-5": "Weekdays at 08:30",
+		"0 3 * * 1": "Every Monday at 03:00", "0 */6 * * *": "Every 6 hours", "5 4 1 * *": "On the schedule 5 4 1 * *"} {
+		if got := CronWords(expr); got != want {
+			t.Errorf("%s: %q, want %q", expr, got, want)
+		}
+	}
+}

@@ -1,6 +1,7 @@
 package nui_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -35,7 +36,13 @@ func phoneSample(t *testing.T, path, lang string, setup ...func(*client.Mock)) *
 // On the phone a conversation shorter than the screen starts under its
 // head: the Secretary's first line came under a band of nothing.
 func TestPhoneConversationStartsAtTheTop(t *testing.T) {
-	tt := phoneSample(t, "/session/"+client.MockSecretaryID, "zh") // the brief is shorter than the screen in Chinese
+	// The brief is shorter than the screen in Chinese, without the
+	// sample's proposed plan card (which makes it longer).
+	tt := phoneSample(t, "/session/"+client.MockSecretaryID, "zh", func(m *client.Mock) {
+		if err := m.DecidePlanProposal(context.Background(), "pp-1", false); err != nil {
+			t.Fatal(err)
+		}
+	})
 	more, ok := tt.Access(nui.T("More"))
 	if !ok {
 		t.Fatalf("no head: %q", tt.Texts())

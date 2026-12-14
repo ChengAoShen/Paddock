@@ -26,11 +26,17 @@ func TestPlanCardShots(t *testing.T) {
 	}{{"card-1440", 1440, 1000, false}, {"card-1000", 1000, 1000, false}, {"card-phone", 393, 852, true}} {
 		t.Run(s.name, func(t *testing.T) {
 			path := "/session/" + client.MockSecretaryID
-			a, m := newApp(t, path, s.phone)
-			m.SetSecretary(true)
+			// The sample is made in the language set when it is made.
 			nui.SetLang("zh")
-			client.SetLanguage("zh", true)
+			client.SetLanguage("zh", false)
 			t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
+			nui.SyncReads = true
+			m := client.NewMock(false) // not newApp: it sets English
+			m.SetSecretary(true)
+			b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test", Phone: s.phone})
+			t.Cleanup(func() { b.Close() })
+			a := nui.New(b, nui.Options{Start: path, Sync: true})
+			t.Cleanup(a.Close)
 			a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
 			view := a.View
 			if s.phone {

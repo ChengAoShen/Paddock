@@ -353,21 +353,7 @@ func cronErr(expr string) string {
 }
 
 // cronText says a schedule in words where it can: "every day at 03:00".
-func cronText(expr string) string {
-	var e editor
-	e.readCron(expr)
-	switch e.mode {
-	case "daily":
-		return nui.T("Every day at {0}", e.at.Format("15:04"))
-	case "weekdays":
-		return nui.T("Weekdays at {0}", e.at.Format("15:04"))
-	case "weekly":
-		return nui.T("Every {0} at {1}", dayName(e.day), e.at.Format("15:04"))
-	case "hours":
-		return nui.T("Every {0} hours", e.hours)
-	}
-	return nui.T("On the schedule {0}", expr)
-}
+func cronText(expr string) string { return nui.CronWords(expr) }
 
 // dateTime is how a deadline is typed.
 const dateTime = "2006-01-02 15:04"

@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -32,5 +33,25 @@ func TestSecretaryPlanCard(t *testing.T) {
 	}
 	if after, _ := m.Events(context.Background(), ""); len(after) != len(before) {
 		t.Fatal("Cancel wrote a plan")
+	}
+}
+
+// The card says a repeat in words with its zone and next run, not cron.
+func TestSecretaryPlanCardWhenInWords(t *testing.T) {
+	a, m := newApp(t, "/session/"+client.MockSecretaryID, false)
+	m.SetSecretary(true)
+	tt := ui.NewTester(a.View, 1440, 1000)
+	frames(tt, 4)
+	found := false
+	for _, s := range tt.Texts() {
+		if strings.Contains(s, "0 9 * * *") {
+			t.Fatalf("raw cron on the card: %q", s)
+		}
+		if strings.HasPrefix(s, "Every day at 09:00") && strings.Contains(s, "Next ") && strings.Count(s, "Shanghai time") == 1 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no time in words: %q", tt.Texts())
 	}
 }

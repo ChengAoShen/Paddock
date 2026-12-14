@@ -535,9 +535,17 @@ func eventFields(c *ui.Context, p *nui.Page, w *client.Workspace, edit *eventEdi
 			}
 		}
 	})
-	nui.FieldRow(c, nui.T("Project"), func() {
-		nui.Dropdown(c, &e.ProjectID, options, nui.DropdownOpts{}).Disabled(edit.busy)
-	})
+	// One 项目 only: an agent that is there brings its own (picked above
+	// under 交给谁); a new agent's is chosen here.
+	if edit.who.to == toExisting {
+		if edit.who.project != "" {
+			e.ProjectID = edit.who.project
+		}
+	} else {
+		nui.FieldRow(c, nui.T("Project"), func() {
+			nui.Dropdown(c, &e.ProjectID, options, nui.DropdownOpts{}).Disabled(edit.busy)
+		})
+	}
 	nui.FieldRow(c, nui.T("Start"), func() {
 		nui.Dropdown(c, &e.StartPolicy, nui.Opts("now", nui.T("Now"), "when_quota", nui.T("When quota is available"),
 			"before_deadline", nui.T("Before deadline")), nui.DropdownOpts{}).Disabled(edit.busy)

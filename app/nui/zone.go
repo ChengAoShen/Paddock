@@ -1,6 +1,9 @@
 package nui
 
 import (
+	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"paddock/app/client"
@@ -77,6 +80,30 @@ func CronNext(cron, tz string, now time.Time) time.Time {
 		return time.Time{}
 	}
 	return c.Next(now.In(ZoneLoc(tz)))
+}
+
+// CronWords says a schedule in words where it can ("every day at 09:00"),
+// as the rule list and the Secretary's plan card show it.
+func CronWords(expr string) string {
+	f := strings.Fields(expr)
+	if len(f) == 5 && f[2] == "*" && f[3] == "*" {
+		m, err1 := strconv.Atoi(f[0])
+		h, err2 := strconv.Atoi(f[1])
+		at := fmt.Sprintf("%02d:%02d", h, m)
+		ok := err1 == nil && err2 == nil
+		switch {
+		case ok && f[4] == "*":
+			return T("Every day at {0}", at)
+		case ok && f[4] == "1-5":
+			return T("Weekdays at {0}", at)
+		case ok && len(f[4]) == 1 && f[4] >= "0" && f[4] <= "6":
+			names := []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
+			return T("Every {0} at {1}", T(names[f[4][0]-'0']), at)
+		case f[0] == "0" && strings.HasPrefix(f[1], "*/") && f[4] == "*":
+			return T("Every {0} hours", strings.TrimPrefix(f[1], "*/"))
+		}
+	}
+	return T("On the schedule {0}", expr)
 }
 
 // commonZones are the zones offered first; the device's, 我的时区 and

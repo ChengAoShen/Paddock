@@ -97,7 +97,7 @@ func mockSecretary(on bool, now time.Time) (*Secretary, *SessionDetail) {
 	// A plan proposed for an agent that is there, in 我的时区.
 	tomorrow := time.Now().In(mustZone("Asia/Shanghai")).AddDate(0, 0, 1)
 	s.PlanProposals = []PlanProposal{{ID: "pp-1", Op: "create", Kind: "rule", Title: zh("Morning CI check"), Cron: "0 9 * * *",
-		TZ: "Asia/Shanghai", Project: "web", Agent: "Backend", AgentID: "a-backend",
+		TZ: "Asia/Shanghai", Project: "web", Agent: zh("Backend"), AgentID: "a-backend",
 		At:     time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(), 9, 0, 0, 0, tomorrow.Location()),
 		Reason: zh("You asked for a daily look at CI."), Created: ago(1 * time.Minute)}}
 	return s, d

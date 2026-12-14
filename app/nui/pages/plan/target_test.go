@@ -104,3 +104,35 @@ func TestTargetGoneShown(t *testing.T) {
 		t.Fatalf("a-backend: %q %v", name, gone)
 	}
 }
+
+// A deadline's drawer has one 项目: the target's (under 交给谁) for an
+// agent that is there, the dropdown below the deadline for a new one.
+func TestEventDrawerOneProject(t *testing.T) {
+	a, _ := newApp(t, "/plan?new=1&target=a-backend", false)
+	tt := ui.NewTester(a.View, 1440, 1800)
+	frames(tt, 4)
+	if err := tt.Click("One deadline"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	projects := func() int {
+		n := 0
+		for _, s := range tt.Texts() {
+			if s == "Project" {
+				n++
+			}
+		}
+		return n
+	}
+	d := pageStateOf(a).lastDrawer
+	if n := projects(); n != 1 || d.ev.who.to != toExisting || d.ev.event.ProjectID != d.ev.who.project {
+		t.Fatalf("existing agent: %d Project rows, event project %q, target's %q", n, d.ev.event.ProjectID, d.ev.who.project)
+	}
+	if err := tt.Click("A new agent"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	if n := projects(); n != 1 || d.ev.who.to != toNew {
+		t.Fatalf("new agent: %d Project rows", n)
+	}
+}
