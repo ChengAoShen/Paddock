@@ -91,6 +91,13 @@ func (m *Manager) fillDefaults(req CreateRequest) CreateRequest {
 	} else if req.Pool {
 		req.Direct = false
 	}
+	if req.Agent == "codex" && req.Pool && req.Model == "" {
+		// no model asked and none by default: Codex would take the top of
+		// the pool's catalog (codexcat puts the groups first, group/auto
+		// at priority 1), which is how a Codex session came to run on
+		// group/auto with nothing in its config.toml
+		req.Model = m.codexConcrete("")
+	}
 	if req.Driver == "" {
 		req.Driver = v.Driver
 	}
@@ -130,7 +137,7 @@ func setEffort(ctx context.Context, c *acp.Client, sid, effort string) error {
 // model whose prompt cache its translated requests never hit (0.0.21
 // report). So it takes the pool's newest Codex "sol" model
 // (codex/<slug>, the newest by Codex's own catalog), when the pool has it;
-// else the group stays.
+// else the group (or "", for none asked) stays.
 func (m *Manager) codexConcrete(group string) string {
 	if m.opts.Gateway == "" {
 		return group
@@ -145,7 +152,7 @@ func (m *Manager) codexConcrete(group string) string {
 		return group
 	}
 	if m.log != nil {
-		m.log.Info("a Codex session asked for a group runs on a concrete model", "asked", group, "model", ref)
+		m.log.Info("a Codex session runs on a concrete model, not a group", "asked", group, "model", ref)
 	}
 	return ref
 }

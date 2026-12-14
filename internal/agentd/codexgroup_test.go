@@ -26,6 +26,14 @@ func TestCodexNeverRunsAGroup(t *testing.T) {
 	if got := m.fillDefaults(CreateRequest{Agent: "codex", Model: "claude/claude-opus-5-5"}); got.Model != "claude/claude-opus-5-5" {
 		t.Fatalf("a concrete model changed to %q", got.Model)
 	}
+	// none asked and no default: not left to Codex, which would take the
+	// catalog's first entry, group/auto
+	if got := m.fillDefaults(CreateRequest{Agent: "codex"}); got.Model != "codex/gpt-6-luna" || !got.Pool {
+		t.Fatalf("codex with no model runs %q (pool %v)", got.Model, got.Pool)
+	}
+	if got := m.fillDefaults(CreateRequest{Agent: "codex", Direct: true}); got.Model != "" {
+		t.Fatalf("a direct codex session was given %q", got.Model)
+	}
 	newestCodexSol = func() string { return "gpt-9-sol" } // not in the pool
 	if got := m.fillDefaults(CreateRequest{Agent: "codex", Model: "group/auto"}); got.Model != "group/auto" {
 		t.Fatalf("a model the pool lacks was picked: %q", got.Model)

@@ -85,8 +85,8 @@
 1. **其实有缓存，只是 flow 不显示。** flow 的行（`FlowEdge`）根本没有缓存字段，`input_tokens` 是「未缓存 + 读取 + 写入」的总和。按 Opus 5.5 的价（输入 $4、读 $0.2、写 $5 每百万）反推：如果 61 万全是未缓存输入，应是 $2.49；实际 $0.91，对得上的是**写入约 15.7 万、读取约 45.7 万，命中约 74%**。也就是第一次请求把约 12 万写进缓存，后面 4 次都读它，缓存是生效的。已修：flow 行加上 `cache_read_tokens` / `cache_write_tokens`（测试 `TestFlowKeepsCacheSplit`）。
    - 这条走的是 Claude 订阅 → Claude 订阅桥 → Claude Code，缓存标记是 Claude Code 自己打的，所以「Codex→Claude 翻译时不加 cache_control」这个问题这里不涉及。但它在 Claude **API key** 上是真问题，放在网关待移植第 2 项。
 2. **为什么第一轮就有约 12 万。** 最可能是工具定义。Paddock 给 Codex 的模型目录（`internal/codexcat`）里，Codex 不认识的模型（包括所有 group）没有写 `supports_search_tool`。这样 Codex 不用自己的 tool_search，**每次请求都带上所有 MCP 服务器的全部工具定义**。magpie 碰到过一模一样的事（#258：「第一个字之前就有 19 万 token」），所以它给每个这类条目都设 `supports_search_tool: true`，再在网关里把 tool_search 当成普通函数翻译过去（`gateway/toolsearch.go`）。Paddock 现在的翻译会把 `tool_search` 工具和 `tool_search_call/output` 直接丢掉，所以**不能只改目录**：只改目录，模型会连 MCP 工具都找不到。两处要一起改，已列为网关待移植第 10 项。另外 Codex 自己给陌生模型的说明约 17KB（约 4 千 token），不是大头。
-3. **83% 怎么来的。** Paddock 已经通过 `model_catalog_json` 把窗口告诉 Codex。但 group 的窗口取的是成员里**最小**的那个（`codexcat.group`），所以 group/auto 里只要有一个小窗口模型，显示的就是「12 万 / 小窗口」，Codex 也会按这个小窗口提前自动压缩。实际干活的是 Opus。Codex 不用 group 以后，窗口就是具体模型自己的。
-4. **Codex 不再用 group/auto（主人的规定）。** 会话的模型来自调用方给的值，或者 `defaults.json` 里 codex 的默认值（`agentd.fillDefaults`）。现在在这里拦住：Codex 会话要的是 `group/…` 时，换成池子里最新的 Codex sol 模型 `codex/<slug>`（按本机 Codex 目录的顺序，现在是 gpt-6.2-sol），并写日志；池子里没有这个模型就保持原样。测试 `TestCodexNeverRunsAGroup`、`TestOwnNewest`。界面上新建菜单的选项没动（界面队友在改）。
+3. **83% 怎么来的；要不要把窗口告诉 Codex。** 已经在告诉了，和 magpie 一样：Paddock 用 `model_catalog_json` 给池子里每个模型一个条目，写明 `context_window` 和 `effective_context_window_percent: 95`。group 取成员里最小的窗口，magpie 也是这样（`catalog.LeastWindow`）。`auto_compact_token_limit` magpie 只在用户自己设了压缩阈值时才写，Paddock 也是走用户的设置（`model_auto_compact_token_limit`），所以这里不用改。问题出在 group 本身： Paddock 已经通过 `model_catalog_json` 把窗口告诉 Codex。但 group 的窗口取的是成员里**最小**的那个（`codexcat.group`），所以 group/auto 里只要有一个小窗口模型，显示的就是「12 万 / 小窗口」，Codex 也会按这个小窗口提前自动压缩。实际干活的是 Opus。Codex 不用 group 以后，窗口就是具体模型自己的。
+4. **这个会话的 group/auto 从哪来。** 主人的 `~/.codex/config.toml` 没写模型，Paddock 的 codex 默认值也可能是空的。会话没带模型时，Codex 取 Paddock 给的目录里排第一的条目。`codexcat.Catalog` 故意把 group 排在前面（Codex 的 `/model` 菜单就按这个顺序列），所以第一个就是 `group/auto`（priority 1）。另一条路是 `defaults.json` 里 codex 的默认值本身就是 group/auto。两条路都在 `agentd.fillDefaults` 堵上了：Codex 走池子的会话，要的是 `group/…`，或者**根本没给模型**时，换成池子里最新的 Codex sol 模型 `codex/<slug>`（按本机 Codex 目录的顺序，现在是 gpt-6.2-sol），并写日志；池子里没有这个模型就保持原样。测试 `TestCodexNeverRunsAGroup`、`TestOwnNewest`。界面上新建菜单的选项没动（界面队友在改）。
 
 ## 五、还没完成的
 
@@ -96,6 +96,7 @@
 
 ## 六、检查
 
+- 下面两处失败在基准提交上就有，属于原有问题，不挡本分支。
 - 根模块：`go vet ./...`、`go test -short ./...` 全部通过；改动过的包（netproxy、providers、gateway、store、team、config、claudebridge）`-race` 通过。
 - app 模块：`go vet ./...` 通过；`go test -short ./...` 只有 `paddock/app` 的 `TestNoFreezeHubGone/refused/was_connected` 卡到 10 分钟超时，其余 22 个包通过。这个测试在基准提交 62c0a878（不含本分支任何改动）上同样卡住，不是这次引入的。
 - app 的 `-race`：client、nui/pages/routing 通过；nui/pages/quotas 报数据竞争，在 62c0a878 上同样出现（`quotas.view` 渲染路径），不是这次引入的，留给界面队友。
