@@ -24,6 +24,9 @@ type ChatRequest struct {
 	Tools               []ChatTool      `json:"tools,omitempty"`
 	ToolChoice          json.RawMessage `json:"tool_choice,omitempty"`
 	ReasoningEffort     string          `json:"reasoning_effort,omitempty"`
+	// PromptCacheKey routes a conversation to where its prompt is cached
+	// (OpenAI's, Mistral's)
+	PromptCacheKey string `json:"prompt_cache_key,omitempty"`
 }
 
 // StreamOptions asks for usage in the last chunk.
@@ -82,12 +85,25 @@ type ChatToolDef struct {
 
 // ChatUsage counts tokens.
 type ChatUsage struct {
-	PromptTokens        int `json:"prompt_tokens"`
-	CompletionTokens    int `json:"completion_tokens"`
-	TotalTokens         int `json:"total_tokens"`
-	PromptTokensDetails *struct {
-		CachedTokens int `json:"cached_tokens"`
-	} `json:"prompt_tokens_details,omitempty"`
+	PromptTokens        int                `json:"prompt_tokens"`
+	CompletionTokens    int                `json:"completion_tokens"`
+	TotalTokens         int                `json:"total_tokens"`
+	PromptTokensDetails *ChatPromptDetails `json:"prompt_tokens_details,omitempty"`
+	// what vendors call the cache read outside the details: DeepSeek's
+	// prompt_cache_hit_tokens, a top-level cached_tokens, Fireworks'
+	// num_cached_tokens, and a relay's Anthropic names (usage.go)
+	PromptCacheHitTokens     int `json:"prompt_cache_hit_tokens,omitempty"`
+	CachedTokens             int `json:"cached_tokens,omitempty"`
+	NumCachedTokens          int `json:"num_cached_tokens,omitempty"`
+	CacheReadInputTokens     int `json:"cache_read_input_tokens,omitempty"`
+	CacheCreationInputTokens int `json:"cache_creation_input_tokens,omitempty"`
+}
+
+// ChatPromptDetails is what of the prompt was read from the cache and
+// written to it.
+type ChatPromptDetails struct {
+	CachedTokens     int `json:"cached_tokens"`
+	CacheWriteTokens int `json:"cache_write_tokens,omitempty"`
 }
 
 // ChatChunk is one streamed chunk, or (with Message set) a whole response.
@@ -136,13 +152,19 @@ func ChatToMessages(c ChatRequest) (MsgRequest, error) {
 		m.Thinking = &Thinking{Type: "enabled", BudgetTokens: effortBudget(c.ReasoningEffort)}
 	}
 
+	replied := false // an assistant turn came: later instructions stay in place
 	for _, cm := range c.Messages {
 		switch cm.Role {
 		case "system", "developer":
+			if replied {
+				appendReminder(&m.Messages, chatText(cm.Content))
+				continue
+			}
 			m.System = append(m.System, Block{Type: "text", Text: chatText(cm.Content)})
 		case "user":
 			appendMsg(&m.Messages, "user", chatPartsToBlocks(cm.Content)...)
 		case "assistant":
+			replied = true
 			var blocks []Block
 			if cm.ReasoningContent != "" {
 				blocks = append(blocks, Block{Type: "thinking", Thinking: cm.ReasoningContent})
@@ -162,6 +184,18 @@ func ChatToMessages(c ChatRequest) (MsgRequest, error) {
 		}
 	}
 	return m, nil
+}
+
+// appendReminder puts a system or developer message that came after the
+// first reply where it stood, as a user message telling it as the system's
+// words: added to the top-level system it changed the prompt's start, so
+// every turn after it missed the prompt cache, and the model read it out of
+// its order (magpie's responses.go and chat.go).
+func appendReminder(msgs *[]Message, text string) {
+	if text == "" {
+		return
+	}
+	appendMsg(msgs, "user", Block{Type: "text", Text: "<system-reminder>\n" + text + "\n</system-reminder>"})
 }
 
 // appendMsg adds blocks, merging into the last message when roles match, as
@@ -449,6 +483,7 @@ func DecodeChatStream(body io.Reader, model string, e *Emitter) error {
 	r := NewSSEReader(body)
 	stop := StopEndTurn
 	keys := map[int]string{} // tool index -> call id
+	var pc PromptCount
 	for {
 		ev, err := r.Next()
 		if err == io.EOF {
@@ -471,11 +506,12 @@ func DecodeChatStream(body io.Reader, model string, e *Emitter) error {
 			return err
 		}
 		if ch.Usage != nil {
-			e.Usage.InputTokens = ch.Usage.PromptTokens
-			e.Usage.OutputTokens = ch.Usage.CompletionTokens
-			if d := ch.Usage.PromptTokensDetails; d != nil {
-				e.Usage.CacheReadInputTokens = d.CachedTokens
-				e.Usage.InputTokens -= d.CachedTokens
+			// the prompt, read and write each the last a chunk named,
+			// the input what they leave (PromptCount)
+			u := pc.Fit(ch.Usage.Hub(), ch.Usage.PromptTokens > 0)
+			e.Usage.InputTokens, e.Usage.CacheReadInputTokens, e.Usage.CacheCreationInputTokens = u.InputTokens, u.CacheReadInputTokens, u.CacheCreationInputTokens
+			if u.OutputTokens > 0 {
+				e.Usage.OutputTokens = u.OutputTokens
 			}
 		}
 		for _, choice := range ch.Choices {
@@ -665,10 +701,8 @@ func (s *ChatSink) Event(e StreamEvent) error {
 func chatUsage(u Usage) ChatUsage {
 	in := u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens
 	cu := ChatUsage{PromptTokens: in, CompletionTokens: u.OutputTokens, TotalTokens: in + u.OutputTokens}
-	if u.CacheReadInputTokens > 0 {
-		cu.PromptTokensDetails = &struct {
-			CachedTokens int `json:"cached_tokens"`
-		}{u.CacheReadInputTokens}
+	if u.CacheReadInputTokens > 0 || u.CacheCreationInputTokens > 0 {
+		cu.PromptTokensDetails = &ChatPromptDetails{CachedTokens: u.CacheReadInputTokens, CacheWriteTokens: u.CacheCreationInputTokens}
 	}
 	return cu
 }

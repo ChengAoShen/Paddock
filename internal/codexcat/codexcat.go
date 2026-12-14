@@ -239,6 +239,13 @@ func generic(slug, desc string, window int, efforts []string) map[string]any {
 		"truncation_policy":            map[string]any{"mode": "tokens", "limit": 10000},
 		"experimental_supported_tools": []string{}, "input_modalities": []string{"text", "image"},
 		"supports_parallel_tool_calls": true,
+		// Without the search, Codex puts every MCP tool's schema in
+		// every request (120-190K tokens before the first word); with
+		// it they are named in tool_search's description and handed
+		// over when searched for. The gateway serves the search to any
+		// model as a function (translate/toolsearch.go; magpie's
+		// codexcat.go, #258).
+		"supports_search_tool": true,
 		// the whole window, of which Codex counts 95% as the
 		// conversation's room, as every entry of its own catalog says
 		"context_window": window, "effective_context_window_percent": 95,

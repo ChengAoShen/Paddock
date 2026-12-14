@@ -49,24 +49,13 @@ func PeekUsage(format string, data []byte) (u Usage, ok bool) {
 		if json.Unmarshal(data, &re) != nil || re.Response == nil || re.Response.Usage == nil {
 			return u, false
 		}
-		ru := re.Response.Usage
-		u.InputTokens, u.OutputTokens = ru.InputTokens, ru.OutputTokens
-		if d := ru.InputTokensDetails; d != nil {
-			u.CacheReadInputTokens = d.CachedTokens
-			u.InputTokens -= d.CachedTokens
-		}
-		return u, true
+		return re.Response.Usage.Hub(), true
 	case "chat":
 		var ch ChatChunk
 		if json.Unmarshal(data, &ch) != nil || ch.Usage == nil {
 			return u, false
 		}
-		u.InputTokens, u.OutputTokens = ch.Usage.PromptTokens, ch.Usage.CompletionTokens
-		if d := ch.Usage.PromptTokensDetails; d != nil {
-			u.CacheReadInputTokens = d.CachedTokens
-			u.InputTokens -= d.CachedTokens
-		}
-		return u, true
+		return ch.Usage.Hub(), true
 	}
 	return u, false
 }

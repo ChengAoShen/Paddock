@@ -55,6 +55,7 @@ type accountsDoc struct {
 
 // LoadState restores account state saved at path; a missing file is fine.
 func (g *Gateway) LoadState(path string) error {
+	g.sticky.open(stickiesFile(path))
 	var doc accountsDoc
 	if b, err := os.ReadFile(accountsFile(path)); err == nil {
 		_ = json.Unmarshal(b, &doc)
@@ -362,6 +363,7 @@ func (g *Gateway) Run(ctx context.Context, statePath string) {
 			if err := g.SaveState(statePath); err != nil {
 				g.log.Warn("saving state failed", "err", err)
 			}
+			_ = g.sticky.save()
 			g.Close()
 			return
 		case <-save.C:

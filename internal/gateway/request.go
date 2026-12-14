@@ -65,6 +65,19 @@ type inbound struct {
 	// masker put placeholders in what was sent (mask.go): the answer has
 	// them put back. nil when nothing was masked.
 	masker *masking.Masker
+	// cacheRetention is a Responses client's prompt_cache_retention
+	// ("in_memory" keeps a Claude model's added cache marks at 5m)
+	cacheRetention string
+	// cacheKey is the client's own prompt_cache_key, kept (cachekey.go)
+	cacheKey string
+	// nativeCompact is a compaction request as Codex sent it, for the
+	// ChatGPT backend (compact.go)
+	nativeCompact []byte
+	// agent is Claude Code's subagent id (x-claude-code-agent-id)
+	agent string
+	// keptAgain: the attempt is on the seat the conversation is kept on
+	// (sticky, first), which a passing failure asks again once (attempt)
+	keptAgain bool
 }
 
 // intentFrom reads what the agent asked beyond the model, whichever
@@ -110,7 +123,7 @@ func (g *Gateway) parse(f providers.Format, r *http.Request, raw []byte) (*inbou
 	in := &inbound{format: f, raw: raw}
 	var err error
 	if f == providers.Responses {
-		raw, in.compact = prepareCompaction(raw)
+		raw, in.compact, in.nativeCompact = prepareCompaction(raw)
 		in.raw = raw
 	}
 	switch f {
@@ -120,12 +133,15 @@ func (g *Gateway) parse(f providers.Format, r *http.Request, raw []byte) (*inbou
 		var c translate.ChatRequest
 		if err = json.Unmarshal(raw, &c); err == nil {
 			in.hub, err = translate.ChatToMessages(c)
+			in.cacheKey = c.PromptCacheKey
 		}
 	case providers.Responses:
 		var rr translate.RespRequest
 		if err = json.Unmarshal(raw, &rr); err == nil {
 			in.hub, err = translate.ResponsesToMessages(rr)
 			in.session = rr.PromptCacheKey
+			in.cacheRetention = rr.PromptCacheRetention
+			in.cacheKey = rr.PromptCacheKey
 		}
 	}
 	if err != nil {
