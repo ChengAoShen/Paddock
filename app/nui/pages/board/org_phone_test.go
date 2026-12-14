@@ -58,9 +58,10 @@ func TestPhoneOrgStageLeavesVerticalToThePage(t *testing.T) {
 		t.Errorf("a finger going sideways did not pan the stage (tx %v)", os.tx)
 	}
 	n0, _ := tt.Find(nui.T("Needs you"))
+	ty0 := os.ty // the fitted view's, taken when the sideways pan began
 	swipe(0, -20)
-	if os.ty != 0 {
-		t.Errorf("a finger going up panned the stage by %v: the page's scroll was taken", os.ty)
+	if os.ty != ty0 {
+		t.Errorf("a finger going up panned the stage by %v: the page's scroll was taken", os.ty-ty0)
 	}
 	if n1, ok := tt.Find(nui.T("Needs you")); ok && n1.Y > n0.Y-100 {
 		t.Errorf("the page did not scroll: Needs you at %v, then %v", n0.Y, n1.Y)

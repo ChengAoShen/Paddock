@@ -22,7 +22,7 @@ func TestApprovalStripPerColumn(t *testing.T) {
 	}
 	var lines []string
 	for _, s := range tt.Texts() {
-		if strings.HasPrefix(s, "Waiting for your approval: ") {
+		if strings.HasPrefix(s, "Waiting for your approval: ") || strings.Contains(s, " is waiting for your approval: ") {
 			lines = append(lines, s)
 		}
 	}

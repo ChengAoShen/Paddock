@@ -143,6 +143,10 @@ func fromNui(s nui.Settings) Settings {
 
 // systemLanguage is the system's language, "zh" or "en", whatever the
 // setting (uiLanguage without it).
+// preferredLanguages is the OS's language list; a seam, because mygo
+// waits for a main loop that tests do not run.
+var preferredLanguages = func() []string { return mygo.App.PreferredLanguages() }
+
 func systemLanguage() string {
 	for _, k := range []string{"PADDOCK_LANG", "LC_ALL", "LC_MESSAGES", "LANG"} {
 		if v := os.Getenv(k); v != "" {
@@ -152,5 +156,5 @@ func systemLanguage() string {
 			return "en"
 		}
 	}
-	return osLanguage(mygo.App.PreferredLanguages())
+	return osLanguage(preferredLanguages())
 }

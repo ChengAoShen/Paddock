@@ -16,6 +16,7 @@ import (
 // 1440 × 1000; prep sets the sample's catalog up before the page reads it.
 func extApp(t *testing.T, start string, prep func(m *client.Mock)) (*client.Mock, *ui.Tester) {
 	t.Helper()
+	t.Setenv("PADDOCK_HOME", t.TempDir()) // the Official tab draws the browser's status, which reads the home
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	m := client.NewMock(false)

@@ -77,6 +77,7 @@ func TestStepDragRestsBeforeMoving(t *testing.T) {
 	// Passing over another cell without resting keeps the last layout.
 	swapped := grid.Clone(d.cur)
 	t1 := t0.Add(time.Second)
+	rowUnit = 0
 	d.dx, d.dy = -4*(cw+gap), 3*(rowH+gap)
 	stepDrag(d, cw, deskCols, t1)
 	stepDrag(d, cw, deskCols, t1.Add(50*time.Millisecond))
@@ -113,6 +114,7 @@ func TestStepDragResizeAtOnce(t *testing.T) {
 	l := legacyDesk()
 	start := placed(t, l, "deliv") // 4,7,1,1
 	d := &dragState{id: "deliv", resize: true, snap: grid.Clone(l), cur: grid.Clone(l), start: start, moved: true}
+	rowUnit = 0
 	d.dx, d.dy = 5*(cw+gap), rowH+gap
 	stepDrag(d, cw, deskCols, time.Now())
 	if got := placed(t, d.cur, "deliv"); got.W != 2 || got.H != 2 || got.X != 4 || got.Y != 7 {
@@ -387,7 +389,7 @@ func init() {
 		if w == nil || !ok {
 			return
 		}
-		ww, hh := float32(sizeCase.w)*sizeCase.cellW+float32(sizeCase.w-1)*gap, float32(sizeCase.h)*rowH+float32(sizeCase.h-1)*gap
+		ww, hh := float32(sizeCase.w)*sizeCase.cellW+float32(sizeCase.w-1)*gap, float32(sizeCase.h)*unit()+float32(sizeCase.h-1)*gap
 		kit.WidgetCard(c).Size(ww, hh).Children(func() {
 			kit.WidgetHead(c, kind.Icon, kind.Color, kind.Name(), countOf(kind, w), sizeCase.w > 1, extraOf(c, p, w, kind, sizeCase.w, sizeCase.h))
 			ui.Column(c).Gap(6).Grow(1).MinHeight(0).MinWidth(0).Children(func() { kind.Draw(c, p, w, sizeCase.w, sizeCase.h) })
@@ -543,7 +545,7 @@ func TestOverviewIdleBotAndOrg(t *testing.T) {
 	_, _, tt, _ := overview(t, false)
 	q := cardAt(t, tt, "Quota")
 	org := cellRect(t, tt, placed(t, defaultDesk(), "org"))
-	if want := q.Y + 2*(rowH+gap); org.Y != want {
+	if want := q.Y + 2*(unit()+gap); org.Y != want {
 		t.Errorf("Organization at y %.0f, want %.0f", org.Y, want)
 	}
 	o, ok := tt.Find("Organization")

@@ -50,6 +50,10 @@ type Approval struct {
 	Danger   []GuardHit   `json:"danger,omitempty"`
 	Mode     *ModeRequest `json:"mode_request,omitempty"`
 	Question *Question    `json:"question,omitempty"`
+	// RoutedTo is the agent the request waits on (its delegate) while the
+	// person is not asked; Escalated: that agent sent it on to the person.
+	RoutedTo  string `json:"routed_to,omitempty"`
+	Escalated bool   `json:"escalated,omitempty"`
 
 	ch  chan verdict
 	ext ExternalAnswer // set for items AddExternal queued
@@ -149,6 +153,9 @@ type verdict struct {
 	res     Resolution
 	mode    string
 	dur     time.Duration
+	// said is what the answerer wrote with the answer, allow or deny: it
+	// reaches the agent as a note.
+	said string
 }
 
 // ApprovalContext is what the team layer knows about a session, for
@@ -285,8 +292,9 @@ func (svc *approvalSvc) verdictFor(a *Approval, req AnswerRequest) (verdict, err
 		by = "user"
 	}
 	v := verdict{res: Resolution{ID: a.ID, Type: a.Type, By: by, Rule: req.RuleID, Auto: req.RuleID != "" || (by != "user" && by != "batch")}}
+	v.said = strings.TrimSpace(req.Reason)
 	if isReject(req.Decision) {
-		v.res.Reason = strings.TrimSpace(req.Reason)
+		v.res.Reason = v.said
 	}
 	switch a.Type {
 	case ApprovalQuestion:
@@ -459,16 +467,32 @@ func (m *Manager) approvalDelegate(a Approval) string {
 	return ""
 }
 
-// HumanApprovals lists items currently assigned to the person.
+// HumanApprovals lists items currently assigned to the person. One an
+// agent escalated says so (Escalated).
 func (m *Manager) HumanApprovals() []Approval {
 	all := m.Approvals()
 	human := all[:0]
+	esc, _ := m.extension().(interface{ ApprovalEscalated(string) bool })
 	for _, approval := range all {
 		if m.approvalDelegate(approval) == "" {
+			approval.Escalated = esc != nil && esc.ApprovalEscalated(approval.ID)
 			human = append(human, approval)
 		}
 	}
 	return human
+}
+
+// RoutedApprovals lists items waiting on an agent, not the person, each
+// with RoutedTo set.
+func (m *Manager) RoutedApprovals() []Approval {
+	var out []Approval
+	for _, approval := range m.Approvals() {
+		if to := m.approvalDelegate(approval); to != "" {
+			approval.RoutedTo = to
+			out = append(out, approval)
+		}
+	}
+	return out
 }
 
 // ApprovalPending distinguishes a live request from a logged automatic decision.

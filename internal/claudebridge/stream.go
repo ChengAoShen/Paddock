@@ -420,6 +420,14 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, f
 			if inside {
 				continue
 			}
+			if stop != translate.StopToolUse {
+				// The client sees the reply end now, but the run is parked
+				// idle only once Claude Code's result line is in: a next
+				// turn sent at once waits for it (awaitFinishing).
+				r.mu.Lock()
+				r.finishing = true
+				r.mu.Unlock()
+			}
 		}
 		if n, ok := idx[at.Index]; ok && n != at.Index && strings.HasPrefix(ev.typ, "content_block_") {
 			var m map[string]any

@@ -94,8 +94,11 @@ type Meta struct {
 	Mode           string     `json:"mode,omitempty"`
 	PermissionMode string     `json:"permission_mode,omitempty"`
 	ModeGrant      *ModeGrant `json:"mode_grant,omitempty"`
-	Effort         string     `json:"effort,omitempty"`
-	Gateway        bool       `json:"gateway,omitempty"`
+	// WorkMode is the mode a plan's approval switches the session to (a
+	// teammate started in plan: the mode it works in); empty means edit.
+	WorkMode string `json:"work_mode,omitempty"`
+	Effort   string `json:"effort,omitempty"`
+	Gateway  bool   `json:"gateway,omitempty"`
 	// Only limits the gateway to one kind of subscription ("claude",
 	// "codex"): an agent on its own vendor's accounts, switching between
 	// them (agentcfg.Default.Switch).

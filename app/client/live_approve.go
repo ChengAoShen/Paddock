@@ -63,7 +63,7 @@ func grantMinutes(s string) int {
 
 // approvalOf is a pending item of agentd as the pages show it.
 func approvalOf(a AgentdApproval, ag Agent, limits map[string]LimitInfo) Approval {
-	ap := Approval{ID: a.ID, SessionID: a.Session, TaskID: nonEmpty(ag.TaskID, a.Session), Agent: nonEmpty(ag.ProgramName, a.Session),
+	ap := Approval{Escalated: a.Escalated, ID: a.ID, SessionID: a.Session, TaskID: nonEmpty(ag.TaskID, a.Session), Agent: nonEmpty(ag.ProgramName, a.Session),
 		Icon: ag.Icon, Kind: nonEmpty(a.ToolCall.Kind, a.Kind, "other"), Title: nonEmpty(a.ToolCall.Title, a.Title, "Permission requested"), Created: a.Created}
 	tc := toolOf(a.ToolCall)
 	if tc.Kind == "execute" || tc.Input != "" && !strings.HasPrefix(tc.Input, "{") {

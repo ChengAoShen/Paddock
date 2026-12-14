@@ -455,7 +455,7 @@ func thumb(c *ui.Context, p *nui.Page, d client.Deliverable) {
 	icon := kindIcon[d.Kind]
 	switch client.DeliverableType(d) {
 	case "data":
-		icon = "table"
+		icon = "square.grid.2x2"
 	case "doc":
 		icon = "doc"
 	}

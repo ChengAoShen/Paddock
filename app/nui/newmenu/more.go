@@ -421,30 +421,6 @@ func (s *Menu) moreOptions(c *ui.Context, p *nui.Page, w *client.Workspace) {
 				})
 			}
 		}
-		if x.tpl == "" {
-			label(c, nui.T("Team"), nui.T("One agent; a lead that hands work to workers; or stages in order, each handing over by itself."))
-			ui.Row(c).Gap(6).MinWidth(0).Children(func() {
-				if nui.Dropdown(c.Key("newmenu-shape"), &x.shape, []nui.Option{
-					{Value: kSolo, Label: nui.T("Single agent")},
-					{Value: kLeadWorkers, Label: nui.T("Lead + workers")},
-					{Value: kPipeline, Label: nui.T("Pipeline")},
-				}, nui.DropdownOpts{Field: true, Placeholder: nui.T("Single agent")}).Grow(1).Basis(0).Changed() {
-					x.prune(p.App)
-					shape = x.shapeOf(p.App)
-				}
-				if shape == kLeadWorkers {
-					n := strconv.Itoa(max(x.workers, 2))
-					var opts []nui.Option
-					for i := 1; i <= 5; i++ {
-						opts = append(opts, nui.Option{Value: strconv.Itoa(i), Label: nui.T("{0} workers", i)})
-					}
-					if nui.Dropdown(c.Key("newmenu-workers"), &n, opts, nui.DropdownOpts{Field: true}).Grow(1).Basis(0).Changed() {
-						x.workers, _ = strconv.Atoi(n)
-					}
-				}
-			})
-		}
-
 		// Its branch.
 		ph := "paddock/…"
 		if pr := projectByPath(w, s.proj); pr != nil && pr.Branch != "" {
@@ -582,4 +558,34 @@ func allPresets(a *nui.App) []preset {
 		}
 	}
 	return out
+}
+
+// shapeRow is the choice of what a conversation is: one agent, a lead with
+// workers, or a pipeline, in view (not under More options). A saved
+// template decides it instead, and the row is left out.
+func (s *Menu) shapeRow(c *ui.Context, p *nui.Page) {
+	x := &s.x
+	if x.tpl != "" {
+		return
+	}
+	cur := x.shapeOf(p.App)
+	label(c, nui.T("Team"), nui.T("One agent; a lead that hands work to workers; or stages in order, each handing over by itself."))
+	if nui.SegFull(c.Key("newmenu-shape"), &cur, []nui.Option{
+		{Value: kSolo, Label: nui.T("Solo")},
+		{Value: kLeadWorkers, Label: nui.T("Lead + team")},
+		{Value: kPipeline, Label: nui.T("Pipeline")},
+	}).Changed() {
+		x.shape = cur
+		x.prune(p.App)
+	}
+	if cur == kLeadWorkers {
+		n := strconv.Itoa(max(x.workers, 2))
+		var opts []nui.Option
+		for i := 1; i <= 5; i++ {
+			opts = append(opts, nui.Option{Value: strconv.Itoa(i), Label: nui.T("{0} workers", i)})
+		}
+		if nui.Dropdown(c.Key("newmenu-workers"), &n, opts, nui.DropdownOpts{Field: true}).Changed() {
+			x.workers, _ = strconv.Atoi(n)
+		}
+	}
 }

@@ -834,3 +834,29 @@ func TestAutoModeNative(t *testing.T) {
 		t.Error("NormalizeMode 自动")
 	}
 }
+
+// Approving a plan (here a plain permission, as Codex asks it) ends
+// planning: the session works in its WorkMode (edit when none was given).
+func TestPlanApprovalSwitchesToWorkMode(t *testing.T) {
+	for _, tc := range []struct{ work, want string }{{"", ModeEdit}, {"auto", ModeAuto}} {
+		e := newPolicyEnv(t)
+		meta, ch := e.start(t, CreateRequest{Agent: "cc", Mode: "plan", WorkMode: tc.work})
+		ask := acptest.Perm{Title: "Implement this plan?", Kind: "other",
+			Options: []acp.PermissionOption{{OptionID: "yes", Name: "Yes, implement this plan", Kind: acp.AllowOnce}, {OptionID: "no", Name: "No, stay in plan mode", Kind: acp.RejectOnce}}}
+		_, _ = turn(t, e.m, ch, meta.ID, permStep(ask), func(a Approval) *AnswerRequest {
+			return &AnswerRequest{Decision: "allow"}
+		})
+		if got := e.m.get(meta.ID).Meta().PermissionMode; got != tc.want {
+			t.Fatalf("work %q: mode after approving the plan %q, want %q", tc.work, got, tc.want)
+		}
+	}
+	// Refusing it keeps planning.
+	e := newPolicyEnv(t)
+	meta, ch := e.start(t, CreateRequest{Agent: "cc", Mode: "plan"})
+	ask := acptest.Perm{Title: "Implement this plan?", Kind: "other",
+		Options: []acp.PermissionOption{{OptionID: "yes", Name: "Yes", Kind: acp.AllowOnce}, {OptionID: "no", Name: "No", Kind: acp.RejectOnce}}}
+	_, _ = turn(t, e.m, ch, meta.ID, permStep(ask), func(a Approval) *AnswerRequest { return &AnswerRequest{Decision: "reject"} })
+	if got := e.m.get(meta.ID).Meta().PermissionMode; got != ModePlan {
+		t.Fatalf("refused plan left mode %q", got)
+	}
+}

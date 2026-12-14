@@ -826,3 +826,6 @@ func hasAnyShort(w []string, c rune) bool {
 	}
 	return false
 }
+
+// TitleCommand is titleCommand for other packages.
+func TitleCommand(t string) string { return titleCommand(t) }
