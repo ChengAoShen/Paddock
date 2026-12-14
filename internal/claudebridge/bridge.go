@@ -445,7 +445,7 @@ func nextTurn(t Turn) (said string, after []translate.Message) {
 	if lastResults(t) {
 		return "", nil
 	}
-	reply, tail := afterAssistant(t.Req.Messages)
+	reply, tail := afterReply(t.Req.Messages)
 	for _, m := range tail {
 		var content []translate.Block
 		for _, blk := range m.Content {
@@ -508,6 +508,8 @@ func (b *Bridge) findIdle(t Turn) (*run, []translate.Message) {
 	return nil, nil
 }
 
+// replyText is a reply's words as a run's reply is kept to be found
+// (replyWords).
 func replyText(c []translate.Block) string {
 	var sb strings.Builder
 	for _, b := range c {
@@ -515,5 +517,31 @@ func replyText(c []translate.Block) string {
 			sb.WriteString(b.Text)
 		}
 	}
-	return strings.TrimSpace(sb.String())
+	return replyWords(sb.String())
+}
+
+// replyWords is a reply's text with no whitespace: an agent echoes a reply
+// spaced and split as it likes (magpie's messageWords), and it is the
+// run's reply all the same.
+func replyWords(s string) string { return strings.Join(strings.Fields(s), "") }
+
+// noResponse is the assistant message Claude Code adds to a conversation
+// itself after a turn its user cancelled (magpie's localResumeReply): no
+// run gave it, so the reply before it is the run's last.
+const noResponse = "No response requested."
+
+func localReply(m translate.Message) bool {
+	return m.Role == "assistant" && len(m.Content) == 1 && m.Content[0].Type == "text" && strings.TrimSpace(m.Content[0].Text) == noResponse
+}
+
+// afterReply is afterAssistant past Claude Code's local replies: the
+// latest reply a run gave and the messages after it, the cancelled turn
+// among them (magpie's pastLocalReply).
+func afterReply(msgs []translate.Message) ([]translate.Block, []translate.Message) {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "assistant" && !localReply(msgs[i]) {
+			return msgs[i].Content, msgs[i+1:]
+		}
+	}
+	return nil, msgs
 }

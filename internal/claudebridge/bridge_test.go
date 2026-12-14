@@ -413,3 +413,30 @@ func TestRunEnvKeepsThePrompt(t *testing.T) {
 		}
 	})
 }
+
+// A next turn goes on in its run when the agent echoes the run's reply
+// spaced and split its own way, and past Claude Code's own "No response
+// requested." after a cancelled turn (magpie's messageWords,
+// pastLocalReply): the run's last reply is still the one before it.
+func TestNextTurnPastWhitespaceAndLocalReply(t *testing.T) {
+	forModes(t, func(t *testing.T, mode string) {
+		b := newFakeMode(t, 2, mode)
+		req := translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("hi there")}}}
+		body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+		echoed := strings.Join(strings.Fields(replyOf(body)), "\n  ")
+		req.Messages = append(req.Messages,
+			translate.Message{Role: "assistant", Content: translate.Content{{Type: "text", Text: echoed[:5]}, {Type: "text", Text: echoed[5:] + "\n"}}},
+			translate.Message{Role: "user", Content: text("never mind that")},
+			translate.Message{Role: "assistant", Content: text(noResponse)},
+			translate.Message{Role: "user", Content: text("again")})
+		var told resends
+		rep := b.Serve(context.Background(), Turn{Model: "m", Req: req, OnResend: told.on})
+		body = readAll(t, rep)
+		if !strings.Contains(body, "turn=2") || len(told.all()) != 0 {
+			t.Fatalf("the next turn didn't go on in its run (%q): %s", told.all(), body)
+		}
+		if !strings.Contains(body, `again`) {
+			t.Fatalf("the new message wasn't sent: %s", body)
+		}
+	})
+}
