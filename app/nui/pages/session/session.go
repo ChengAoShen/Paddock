@@ -64,13 +64,14 @@ type state struct {
 	sideFly  bool   // the changes over the conversation
 	btwFly   bool   // the side question over the conversation (no room beside it)
 
-	comp composer
-	head headState
-	chg  changesState
-	find findState
-	btw  btwState    // the side question panel (side.go)
-	sel  selectState // a reply opened to select from (selecttext.go)
-	bg   bgState     // the background tasks, the review and goal dialogs (background.go)
+	comp   composer
+	head   headState
+	chg    changesState
+	accept acceptState
+	find   findState
+	btw    btwState    // the side question panel (side.go)
+	sel    selectState // a reply opened to select from (selecttext.go)
+	bg     bgState     // the background tasks, the review and goal dialogs (background.go)
 
 	advisor *advisorAsk // "Ask the advisor…", while open (advisor.go)
 
