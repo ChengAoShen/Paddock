@@ -25,8 +25,10 @@ func tempDir(kind string) (string, error) {
 }
 
 // Close ends the bridge's runs and removes their folders: a gateway that
-// stops leaves none behind.
+// stops leaves none behind. Its idle runs are suspended first, and every
+// suspension is kept for the next start (persist.go).
 func (b *Bridge) Close() {
+	kept := b.keepSuspended()
 	b.mu.Lock()
 	runs := make([]*run, 0, len(b.runs))
 	for r := range b.runs {
@@ -43,7 +45,9 @@ func (b *Bridge) Close() {
 		}
 		_ = os.RemoveAll(r.tmp)
 	}
-	b.dropSuspended()
+	if !kept {
+		b.dropSuspended()
+	}
 	b.dropAllEnded()
 }
 

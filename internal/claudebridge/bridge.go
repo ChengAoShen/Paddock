@@ -92,6 +92,10 @@ type Options struct {
 	// SuspendKeep is how long a suspended run's session is kept for its
 	// conversation's next turn to resume (suspend.go); 0 means 24 hours.
 	SuspendKeep time.Duration
+	// StateDir is where the suspended sessions are written as the bridge
+	// closes, for the next one (persist.go); "" is claude-bridge in
+	// Paddock's home.
+	StateDir string
 	// Env is added to every run's environment (tests, proxies).
 	Env []string
 	// Mode is how Claude Code runs: "interactive" (the default; its TUI
@@ -125,9 +129,10 @@ type Bridge struct {
 	suspended  map[string]*suspended // session -> an ended run's, to resume
 	ended      map[string]*suspended // session -> a waiting run's that ended, to branch (ended.go)
 
-	srvOnce sync.Once
-	srvErr  error
-	addr    string
+	loadOnce sync.Once // the suspensions of the last start taken up (persist.go)
+	srvOnce  sync.Once
+	srvErr   error
+	addr     string
 }
 
 // New returns a bridge.
@@ -309,6 +314,7 @@ func (b *Bridge) Serve(ctx context.Context, t Turn) *Reply {
 
 // serve answers a turn in a run; a nil reply when that run stalled.
 func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
+	b.loadSuspended()
 	if r, results, extra := b.findWaiting(t); r != nil {
 		b.opt.Log.Debug("claude bridge: tool results go on in their run", "results", len(results))
 		r.resume(results, extra)

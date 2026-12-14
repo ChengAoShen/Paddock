@@ -130,7 +130,9 @@ func (b *Bridge) addSuspended(s *suspended) {
 		old.timer.Stop()
 	}
 	b.suspended[s.sid] = s
-	s.timer = time.AfterFunc(b.opt.SuspendKeep, func() { b.expire(s) })
+	// for what is left of SuspendKeep: one taken up from the last start
+	// (persist.go) was suspended a while ago
+	s.timer = time.AfterFunc(max(b.opt.SuspendKeep-time.Since(s.at), time.Second), func() { b.expire(s) })
 	for len(b.suspended) > maxSuspended {
 		var oldest *suspended
 		for _, o := range b.suspended {

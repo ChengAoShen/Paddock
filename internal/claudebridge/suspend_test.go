@@ -270,3 +270,30 @@ func TestPrintResumeFailingTellsItAll(t *testing.T) {
 		t.Fatalf("%d %q: %s", rep.Status, told.all(), body)
 	}
 }
+
+// Suspensions outlive the bridge: Close suspends its idle runs and writes
+// every suspension to a file, which the next bridge takes up at its first
+// turn (magpie's keepShelf, loadShelf): the conversation resumes its
+// session rather than being told it all.
+func TestSuspendedSurviveRestart(t *testing.T) {
+	forModes(t, func(t *testing.T, mode string) {
+		state := t.TempDir()
+		b := newFakeMode(t, 2, mode)
+		b.opt.StateDir = state
+		req := first(t, b, translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("hi")}}}, "again")
+		b.Close()
+		if _, err := os.Stat(filepath.Join(state, "suspended.json")); err != nil {
+			t.Fatal(err)
+		}
+		b2 := New(Options{Binary: b.opt.Binary, Env: b.opt.Env, MaxRuns: 2, Mode: b.opt.Mode, StateDir: state})
+		t.Cleanup(b2.Close)
+		var told resends
+		body := readAll(t, b2.Serve(context.Background(), Turn{Model: "m", Req: req, OnResend: told.on}))
+		if !strings.Contains(body, "turn=2") || len(told.all()) != 0 {
+			t.Fatalf("not resumed after the restart (%q): %s", told.all(), body)
+		}
+		if _, err := os.Stat(filepath.Join(state, "suspended.json")); err == nil {
+			t.Fatal("the file was left to be taken up again")
+		}
+	})
+}

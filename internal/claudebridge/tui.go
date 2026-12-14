@@ -282,6 +282,9 @@ func (p *tuiProc) dropSession() {
 // dropSessionFiles removes a session's files, and those of sessions a day
 // old beside it.
 func dropSessionFiles(projects, sid string) {
+	if sid == "" || strings.ContainsAny(sid, `/\*?[`) {
+		return
+	}
 	m, _ := filepath.Glob(filepath.Join(projects, "*", sid+"*"))
 	for _, f := range m {
 		_ = os.RemoveAll(f)
