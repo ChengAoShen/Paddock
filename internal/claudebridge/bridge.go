@@ -345,6 +345,7 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 			}
 		}
 	}
+	b.awaitFinishing(t)
 	if r, msgs := b.findIdle(t); r != nil {
 		b.opt.Log.Debug("claude bridge: next turn goes on in its run")
 		err := r.setEffort(t.effort())
@@ -545,6 +546,30 @@ func (b *Bridge) findSuspended(t Turn) (*suspended, []translate.Message) {
 		return nil, nil
 	}
 	return s, after
+}
+
+// finishWait bounds awaitFinishing.
+var finishWait = 2 * time.Second
+
+// awaitFinishing waits, for finishWait at most, for runs of the turn's
+// account whose reply has ended on the wire but that are not yet parked:
+// the turn after it should go on in that run, not start a new one.
+func (b *Bridge) awaitFinishing(t Turn) {
+	for end := time.Now().Add(finishWait); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		found := false
+		b.mu.Lock()
+		for r := range b.runs {
+			r.mu.Lock()
+			if r.finishing && r.dir == t.ConfigDir && r.model == t.runModel() {
+				found = true
+			}
+			r.mu.Unlock()
+		}
+		b.mu.Unlock()
+		if !found {
+			return
+		}
+	}
 }
 
 func (b *Bridge) findIdle(t Turn) (*run, []translate.Message) {

@@ -112,7 +112,25 @@ func TestRoomLetsGoOfLongParkedRun(t *testing.T) {
 			r.mu.Unlock()
 		}
 		b.mu.Unlock()
-		time.Sleep(400 * time.Millisecond) // both have waited RoomPark
+		// both have waited RoomPark (their own parked time, not a guess)
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			b.mu.Lock()
+			all := len(b.runs) > 0
+			for r := range b.runs {
+				r.mu.Lock()
+				all = all && time.Since(r.parked) > b.opt.RoomPark
+				r.mu.Unlock()
+			}
+			b.mu.Unlock()
+			if all {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the runs never waited RoomPark")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 		start := time.Now()
 		req := translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("a new conversation")}}}
 		rep := b.Serve(context.Background(), Turn{Model: "m", Req: req})
