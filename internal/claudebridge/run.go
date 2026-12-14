@@ -101,6 +101,12 @@ type run struct {
 	hist          string    // the conversation its latest reply answers (histKey)
 	session       string    // the Paddock session it serves (Caller), for Drop
 	retry         string    // why its turn runs again as -p, when stream gave no reply
+	// toolsChanged: tools were added since Claude Code listed them, to be
+	// told with a call's answer (mcp.go); relisted is closed by the next
+	// tools/list after; notify carries list_changed to an open GET stream
+	toolsChanged bool
+	relisted     chan struct{}
+	notify       chan struct{}
 }
 
 // send writes one user message to the run.
@@ -367,9 +373,11 @@ func jsonEqual(a, b json.RawMessage) bool {
 // says none): it waits for the agent's result.
 func (r *run) call(ctx context.Context, name string, args json.RawMessage, use string) (toolResult, error) {
 	offered := name
+	r.mu.Lock()
 	if orig, ok := r.names[name]; ok {
 		name = orig
 	}
+	r.mu.Unlock()
 	given := args // as Claude Code gave it: none at all is told by its message (whole.go)
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage("{}")
@@ -467,7 +475,10 @@ func (r *run) rename(raw json.RawMessage) json.RawMessage {
 	}
 	name, _ := cb["name"].(string)
 	if bn, ok := strings.CutPrefix(name, mcpPrefix); ok {
-		if orig, ok := r.names[bn]; ok {
+		r.mu.Lock()
+		orig, ok := r.names[bn]
+		r.mu.Unlock()
+		if ok {
 			cb["name"] = orig
 		} else {
 			cb["name"] = bn

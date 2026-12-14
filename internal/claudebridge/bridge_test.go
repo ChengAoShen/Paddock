@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -296,8 +298,10 @@ func TestWarm(t *testing.T) {
 // Claude Code with tool search sends its MCP tools deferred: a
 // placeholder at first, and a tool's definition once its ToolSearch has
 // loaded it, in the request with that result (a tool_reference). The run
-// that waited on the ToolSearch can't call the tool, so a new one is told
-// the conversation with every tool, and calls it.
+// that waited on the ToolSearch goes on: the tool is added to it, and
+// Claude Code is told the tools changed with the call's answer
+// (notifications/tools/list_changed, magpie's tuitools), lists them again
+// and calls it.
 func TestDeferredToolLoadedByToolSearch(t *testing.T) {
 	forModes(t, func(t *testing.T, mode string) {
 		b := newFakeMode(t, 4, mode)
@@ -328,9 +332,20 @@ func TestDeferredToolLoadedByToolSearch(t *testing.T) {
 			translate.Message{Role: "assistant", Content: translate.Content{{Type: "tool_use", ID: "toolu_fake_s", Name: "ToolSearch",
 				Input: json.RawMessage(`{"query":"select:mcp__paddock__list_teammates"}`)}}},
 			translate.Message{Role: "user", Content: translate.Content{{Type: "tool_result", ToolUseID: "toolu_fake_s", Content: &ref}, {Type: "text", Text: "Tool loaded."}}})
-		body = readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+		var told resends
+		body = readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req, OnResend: told.on}))
 		if strings.Contains(body, "No such tool") || !strings.Contains(body, `"name":"mcp__paddock__list_teammates"`) || !strings.Contains(body, `"stop_reason":"tool_use"`) {
 			t.Fatalf("after the tool search %s", body)
+		}
+		if w := told.all(); len(w) != 0 {
+			t.Fatalf("the loaded tool moved the run: %q", w)
+		}
+		r := onlyRun(t, b)
+		r.mu.Lock()
+		has := r.defs[teammates.Name] != "" && r.toolsHash == toolsKey(req.Tools)
+		r.mu.Unlock()
+		if !has {
+			t.Fatal("the loaded tool wasn't added to the run")
 		}
 		team := text("alice, bob")
 		req.Messages = append(req.Messages,
@@ -340,7 +355,51 @@ func TestDeferredToolLoadedByToolSearch(t *testing.T) {
 		if !strings.Contains(body, "teammates said: ") || !strings.Contains(body, "alice, bob") {
 			t.Fatalf("the tool's result %s", body)
 		}
+		if w := told.all(); len(w) != 0 {
+			t.Fatalf("resent: %q", w)
+		}
 	})
+}
+
+// The answer to a call whose run's tools changed is an SSE stream with
+// list_changed first, and waits for the tools to be listed again; a GET
+// stream held open is told so too.
+func TestToolsChangedTold(t *testing.T) {
+	b := newFake(t, 2)
+	req := toolTurn("alpha")
+	readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+	late := translate.Tool{Name: "loaded_late", Description: "late", InputSchema: json.RawMessage(`{"type":"object"}`)}
+	next := answered(req, "pong")
+	next.Tools = append(next.Tools, late)
+	var told resends
+	body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: next, OnResend: told.on}))
+	if len(told.all()) != 0 || !strings.Contains(body, "pong (tools listed again: echo,loaded_late)") {
+		t.Fatalf("(%q) %s", told.all(), body)
+	}
+	// a GET stream: list_changed comes on it
+	r := onlyRun(t, b)
+	addr, _ := b.server()
+	get, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/mcp/"+r.token, nil)
+	get.Header.Set("Accept", "text/event-stream")
+	resp, err := http.DefaultClient.Do(get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	waitFor(t, "the GET stream", func() bool { r.mu.Lock(); defer r.mu.Unlock(); return r.notify != nil })
+	old := listWait
+	listWait = 100 * time.Millisecond
+	t.Cleanup(func() { listWait = old })
+	r.mu.Lock()
+	r.toolsChanged = true
+	r.mu.Unlock()
+	post := httptest.NewRecorder()
+	r.tellToolsChanged(post, httptest.NewRequest(http.MethodPost, "/", nil))
+	line := make([]byte, 200)
+	n, _ := resp.Body.Read(line)
+	if !strings.Contains(string(line[:n]), "notifications/tools/list_changed") {
+		t.Fatalf("GET stream said %q", line[:n])
+	}
 }
 
 // The same tools in another order, or with the placeholder, are the same

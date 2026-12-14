@@ -69,6 +69,44 @@ func agentTools(tools []translate.Tool) []translate.Tool {
 	return out
 }
 
+// addTools has the run offer these tools as they are, beside those it
+// offers; it says whether it offers any it didn't. r.mu is held, or the
+// run isn't known yet.
+func (r *run) addTools(tools []translate.Tool) bool {
+	changed := false
+	for _, tl := range agentTools(tools) {
+		h := toolHash(tl)
+		if r.defs[tl.Name] == h {
+			continue
+		}
+		if !changed {
+			r.tools = slices.Clone(r.tools) // tools/list may be telling the old ones
+		}
+		changed = true
+		def := map[string]any{"description": tl.Description, "inputSchema": objectSchema(tl.InputSchema)}
+		if _, had := r.defs[tl.Name]; had {
+			// offered before, defined otherwise now: in its place
+			for i, old := range r.tools {
+				if bn, _ := old["name"].(string); r.names[bn] == tl.Name {
+					def["name"] = bn
+					r.tools[i] = def
+				}
+			}
+			r.defs[tl.Name] = h
+			continue
+		}
+		bn := offeredName(tl.Name)
+		if _, taken := r.names[bn]; taken {
+			bn = bridgeName(tl.Name) // the agent has both X and mcp__paddock__X
+		}
+		def["name"] = bn
+		r.names[bn] = tl.Name
+		r.defs[tl.Name] = h
+		r.tools = append(r.tools, def)
+	}
+	return changed
+}
+
 // offers reports whether the run offers each of these tools as they are.
 func (r *run) offers(tools []translate.Tool) bool {
 	for _, tl := range agentTools(tools) {
@@ -232,15 +270,7 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 		names: map[string]string{}, defs: map[string]string{}, events: make(chan event, 4096), dead: make(chan struct{}), listed: make(chan struct{}),
 		stderr: &tail{}, results: map[string]toolResult{}, lastIDs: map[string]bool{}, ownIDs: map[string]bool{}, started: time.Now(),
 		onLimits: t.OnLimits, onNotice: t.OnNotice}
-	for _, tl := range agentTools(t.Req.Tools) {
-		bn := offeredName(tl.Name)
-		if _, taken := r.names[bn]; taken {
-			bn = bridgeName(tl.Name) // the agent has both X and mcp__paddock__X
-		}
-		r.names[bn] = tl.Name
-		r.defs[tl.Name] = toolHash(tl)
-		r.tools = append(r.tools, map[string]any{"name": bn, "description": tl.Description, "inputSchema": objectSchema(tl.InputSchema)})
-	}
+	r.addTools(t.Req.Tools)
 	// the run's instructions, with a word on the folder it runs in when
 	// that isn't the agent's (cwdNote): written as the run is started
 	sysPath := filepath.Join(tmp, "system.md")

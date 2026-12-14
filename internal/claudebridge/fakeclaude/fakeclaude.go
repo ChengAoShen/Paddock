@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -288,16 +289,65 @@ func limits() {
 			"seven_day": map[string]any{"utilization": 0.5, "resetsAt": 4102444800, "status": "allowed"}}}})
 }
 
+// rpc makes one MCP request, taking its answer as JSON or, as Claude
+// Code's MCP client does, as an SSE stream: told the tools changed
+// there, it lists them again (relisted) before it reads on.
 func rpc(url string, id int, method string, params any) map[string]any {
 	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
-	resp, err := http.Post(url, "application/json", bytes.NewReader(b))
+	req, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return map[string]any{"error": err.Error()}
 	}
 	defer resp.Body.Close()
 	var out map[string]any
-	_ = json.NewDecoder(resp.Body).Decode(&out)
+	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return out
+	}
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	for sc.Scan() {
+		d, ok := strings.CutPrefix(sc.Text(), "data: ")
+		if !ok {
+			continue
+		}
+		var m map[string]any
+		if json.Unmarshal([]byte(d), &m) != nil {
+			continue
+		}
+		if m["method"] == "notifications/tools/list_changed" {
+			names := toolNames(rpc(url, 9, "tools/list", map[string]any{}))
+			relistedMu.Lock()
+			relisted = names
+			relistedMu.Unlock()
+			continue
+		}
+		if m["id"] != nil {
+			return m
+		}
+	}
 	return out
+}
+
+// relisted is the tools listed again after the server said they changed.
+var (
+	relistedMu sync.Mutex
+	relisted   []string
+)
+
+func toolNames(list map[string]any) []string {
+	r, _ := list["result"].(map[string]any)
+	tools, _ := r["tools"].([]any)
+	var names []string
+	for _, tl := range tools {
+		if m, ok := tl.(map[string]any); ok {
+			names = append(names, fmt.Sprint(m["name"]))
+		}
+	}
+	return names
 }
 
 // loaded is the deferred tool "use search" loads: the agent's tool from
@@ -412,6 +462,9 @@ func callTool(url, name, args, id string) string {
 	if os.Getenv("FAKE_NO_TOOL_ID") != "1" {
 		params["_meta"] = map[string]any{"claudecode/toolUseId": id}
 	}
+	relistedMu.Lock()
+	relisted = nil
+	relistedMu.Unlock()
 	res := rpc(url, 3, "tools/call", params)
 	r, _ := res["result"].(map[string]any)
 	content, _ := r["content"].([]any)
@@ -421,5 +474,10 @@ func callTool(url, name, args, id string) string {
 			sb.WriteString(fmt.Sprint(m["text"]))
 		}
 	}
+	relistedMu.Lock()
+	if relisted != nil {
+		fmt.Fprintf(&sb, " (tools listed again: %s)", strings.Join(relisted, ","))
+	}
+	relistedMu.Unlock()
 	return sb.String()
 }

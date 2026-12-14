@@ -452,10 +452,16 @@ func (b *Bridge) findWaiting(t Turn) (*run, map[string]toolResult, []translate.B
 				}
 			}
 		}
-		ok = ok && r.dir == t.ConfigDir && r.offers(t.Req.Tools) && r.web == webSearchTool(t.Req.Tools)
+		// a tool the request brings that the run lacks (loaded by Claude
+		// Code's ToolSearch mid-call) is added to the run, which is told
+		// with the call's answer (mcp.go), rather than moved to a new run
+		ok = ok && r.dir == t.ConfigDir && r.web == webSearchTool(t.Req.Tools)
 		if ok {
 			r.state = stBusy
 			r.stopTimer()
+			if r.addTools(t.Req.Tools) {
+				r.toolsChanged, r.toolsHash = true, toolsKey(t.Req.Tools)
+			}
 		}
 		r.mu.Unlock()
 		if ok {
