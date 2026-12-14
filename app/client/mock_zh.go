@@ -89,6 +89,19 @@ func zhValue(v reflect.Value) {
 }
 
 var mockZh = map[string]string{
+	// The sample's task descriptions (mock_names.go) and a tool's title.
+	"Map the sign-in flow: routes, handlers and the session store.":                                                 "梳理登录流程：路由、接口和会话存储。",
+	"Run go test ./internal/auth/... and report failures.":                                                          "运行 go test ./internal/auth/... 并汇报失败。",
+	"Add BeginLogin/FinishLogin in internal/auth with discoverable credentials. Contract in docs/auth.md §4.":       "在 internal/auth 里加上 BeginLogin/FinishLogin，支持可发现凭据。接口约定见 docs/auth.md §4。",
+	"Passkey button on /signin using the challenge endpoint; fall back to password if the browser has no WebAuthn.": "在 /signin 加通行密钥按钮，调用挑战接口；浏览器不支持 WebAuthn 时退回密码登录。",
+	"Check replay protection and challenge expiry once Backend lands.":                                              "后端合入后，检查重放保护和挑战过期。",
+	"Pricing page: three variants, pick the best.":                                                                  "定价页：做三个方案，选出最好的。",
+	"Make variant B of the pricing page: a comparison table first.":                                                 "做定价页方案 B：先放对比表。",
+	"Make variant C of the pricing page: plans as cards with an FAQ.":                                               "做定价页方案 C：套餐做成卡片，附常见问题。",
+	"Fix the flaky quota polling test.":                                                                             "修复额度轮询那个时好时坏的测试。",
+	"Move CI to arm64 runners.":                                                                                     "把 CI 迁到 arm64 机器上。",
+	"Waiting for the handlers to land.":                                                                             "等待接口合入。",
+	"Run go test ./internal/auth/...":                                                                               "运行 go test ./internal/auth/...",
 	// Rules (mock_autorules.go)
 	"Backend done → security review":                               "后端做完 → 安全审查",
 	"Review the change for security problems before it is merged.": "合并前检查这次改动有没有安全问题。",

@@ -212,8 +212,9 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 					nui.GoldChip(c, nui.T("{0} available", pr.Latest))
 				}
 			})
-			// The defaults, cut at the end.
-			ui.Row(c).Gap(4).MinWidth(0).Clip().Children(func() {
+			// The defaults: the chips go under the model where the column
+			// is narrow (cut, they showed half a character: "推").
+			ui.Row(c).Gap(4).MinWidth(0).Wrap().AlignItems(ui.Center).Clip().Children(func() {
 				if !pr.Installed || !m.here {
 					return
 				}

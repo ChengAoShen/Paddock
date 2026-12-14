@@ -74,9 +74,13 @@ func view(c *ui.Context, p *nui.Page) {
 			return
 		}
 		if p.Phone {
-			ui.Row(c).Gap(8).Children(func() {
+			// The ⋯ sits by the title, as on the desktop (under the flow
+			// it stood alone between two cards).
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				nui.LeadChip(c, p)
 				nui.PhoneTitle(c, p, nui.T("Routing"))
+				ui.Spacer(c)
+				more()
 			})
 		}
 		edit := canEdit(w)
@@ -102,9 +106,6 @@ func view(c *ui.Context, p *nui.Page) {
 			})
 		} else {
 			flowView(c, p, w, &st.flow)
-		}
-		if p.Phone {
-			more()
 		}
 		// The groups and the recent requests side by side (1 : 1.4), one
 		// under the other where the page is narrow.

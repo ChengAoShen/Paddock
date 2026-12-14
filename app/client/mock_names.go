@@ -115,7 +115,7 @@ func (m *Mock) nameAgentsLocked() {
 		name, src := "", ""
 		if v, ok := mockNames[a.ID]; ok {
 			name, src = v[0], v[1]
-			a.TaskDesc = nonEmpty(a.TaskDesc, v[2])
+			a.TaskDesc = nonEmpty(a.TaskDesc, zh(v[2]))
 		} else {
 			if a.Role == RoleWorker || a.Role == RoleReviewer {
 				workers[r]++

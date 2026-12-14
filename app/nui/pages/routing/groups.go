@@ -673,15 +673,27 @@ func membersEditor(c *ui.Context, e *editor, opts []client.ModelInfo, accounts [
 					if !slices.ContainsFunc(ao, func(o nui.Option) bool { return o.Value == e.accts[i] }) {
 						e.accts[i] = "" // its model changed: any account
 					}
-					nui.Dropdown(c, &e.accts[i], ao, nui.DropdownOpts{Small: true, Width: 118}).Shrink(1).MinWidth(0)
+					// The account keeps its words ("任一账号" was cut to
+					// "任—…"); the model's name gives way instead.
+					nui.Dropdown(c, &e.accts[i], ao, nui.DropdownOpts{Small: true, Width: 118}).Shrink(0)
 				} else {
 					e.accts[i] = ""
 				}
-				if i > 0 && nui.IconBtn(c, "chevron.up", nui.T("Move up"), 12).Clicked() {
-					from, to = i, i-1
+				// Up and down keep their places in every row (the first has
+				// no up, the last no down), so the rows line up.
+				if i > 0 {
+					if nui.IconBtn(c, "chevron.up", nui.T("Move up"), 12).Clicked() {
+						from, to = i, i-1
+					}
+				} else {
+					ui.Box(c).Size(26, 26).Shrink(0)
 				}
-				if i < len(e.members)-1 && nui.IconBtn(c, "chevron.down", nui.T("Move down"), 12).Clicked() {
-					from, to = i, i+1
+				if i < len(e.members)-1 {
+					if nui.IconBtn(c, "chevron.down", nui.T("Move down"), 12).Clicked() {
+						from, to = i, i+1
+					}
+				} else {
+					ui.Box(c).Size(26, 26).Shrink(0)
 				}
 				if len(e.members) > 1 && nui.IconBtn(c, "xmark", nui.T("Remove"), 12).Clicked() {
 					remove = i

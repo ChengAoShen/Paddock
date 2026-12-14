@@ -337,7 +337,9 @@ func acceptBody(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSu
 		return
 	}
 	id := s.Task.ID
-	ui.Row(c).Gap(6).Children(func() {
+	// Wraps: in English "Send back to its lead" is wider than a column
+	// leaves beside Accept (it was cut to "Send back to i").
+	ui.Row(c).Gap(6).Wrap().Children(func() {
 		if nui.Btn(c.Key("acc"+id), nui.T("Accept"), "checkmark", nui.BtnPrimary, nui.BtnXs).Clicked() {
 			acceptTask(p, id, true)
 		}
