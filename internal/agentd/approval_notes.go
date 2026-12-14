@@ -40,7 +40,7 @@ func (s *Session) flushNotes() {
 	s.poke()
 }
 
-func denyNote(a *Approval, reason string) string {
+func answerNote(a *Approval, by string, denied bool, reason string) string {
 	what := a.Command
 	if what == "" {
 		what = a.ToolCall.Title
@@ -54,5 +54,15 @@ func denyNote(a *Approval, reason string) string {
 	if len(what) > 300 {
 		what = what[:300] + "…"
 	}
-	return fmt.Sprintf("[Paddock brief] The person denied your request (%s). Their reason: %s\nDo not retry it as it was; take a different approach that respects this.", what, reason)
+	who := "The person"
+	switch by {
+	case "delegator":
+		who = "Your delegator"
+	case "secretary":
+		who = "The secretary"
+	}
+	if !denied {
+		return fmt.Sprintf("[Paddock brief] %s allowed your request (%s). Their note: %s", who, what, reason)
+	}
+	return fmt.Sprintf("[Paddock brief] %s denied your request (%s). Their reason: %s\nDo not retry it as it was; take a different approach that respects this.", who, what, reason)
 }

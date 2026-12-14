@@ -202,8 +202,8 @@ func (s *Session) requestPermission(ctx context.Context, req acp.RequestPermissi
 	if a.Type == ApprovalMode && !rejected && v.mode != "" {
 		s.agentGrant(a, v)
 	}
-	if rejected && v.res.Reason != "" {
-		s.addNote(denyNote(a, v.res.Reason))
+	if v.said != "" {
+		s.addNote(answerNote(a, v.res.By, rejected, v.said))
 	}
 	return v.outcome, nil
 }
@@ -340,8 +340,8 @@ func (s *Session) Elicit(ctx context.Context, req acp.ElicitationRequest) (acp.E
 	if v.elicit == nil {
 		return acp.ElicitationResponse{Action: "cancel"}, nil
 	}
-	if v.elicit.Action == "decline" && v.res.Reason != "" {
-		s.addNote(denyNote(a, v.res.Reason))
+	if v.said != "" {
+		s.addNote(answerNote(a, v.res.By, v.elicit.Action == "decline", v.said))
 	}
 	return *v.elicit, nil
 }

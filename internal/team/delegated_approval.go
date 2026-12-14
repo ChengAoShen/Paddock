@@ -100,7 +100,12 @@ func (h *Hub) notifyApprovalDelegate(member store.Session, a agentd.Approval) {
 		return
 	}
 	wait := h.settings(member.Team).delegatedApprovalTimeout()
-	detail := fmt.Sprintf("Tool: %q\nCommand: %q\nPaths: %q", a.Tool, a.Command, strings.Join(a.Paths, "\n"))
+	// The whole command, with any leading "cd <dir> &&", and where it runs.
+	cmd := a.Command
+	if t := agentd.TitleCommand(a.ToolCall.Title); len(t) > len(cmd) && strings.Contains(t, cmd) {
+		cmd = t
+	}
+	detail := fmt.Sprintf("Tool: %q\nCommand: %q\nRuns in: %q\nPaths: %q", a.Tool, cmd, a.Cwd, strings.Join(a.Paths, "\n"))
 	if a.Mode != nil {
 		detail = fmt.Sprintf("Requested mode: %q\nDuration: %q\nReason: %q", a.Mode.Mode, a.Mode.Duration, a.Mode.Reason)
 	}
