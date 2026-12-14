@@ -92,3 +92,72 @@ func TestEventsCRUDAndEventIDPropagation(t *testing.T) {
 		t.Fatalf("expected ErrNotFound after delete, got %v", err)
 	}
 }
+
+// A store from before 0.0.21 (migration 9) keeps its events: they read
+// with no target agent (a new agent, as before).
+func TestEventsMigrationFromV9(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "store.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev, err := s.CreateEvent(Event{Title: "Old plan", DeadlineAt: time.Now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"session_id", "run_id", "fired_at", "error"} {
+		if _, err := s.db.Exec(`ALTER TABLE events DROP COLUMN ` + c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.db.Exec(`PRAGMA user_version = 9`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if s.Version() != len(migrations) {
+		t.Fatalf("version %d", s.Version())
+	}
+	got, err := s.Event(ev.ID)
+	if err != nil || got.Title != "Old plan" || got.SessionID != "" || got.Status != EventPending {
+		t.Fatalf("old event: %+v %v", got, err)
+	}
+}
+
+// Only one of several claims of a due event wins.
+func TestClaimEventOneWinner(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ev, _ := s.CreateEvent(Event{Title: "Due", SessionID: "s1"})
+	wins := make(chan bool, 8)
+	for range 8 {
+		go func() {
+			_, ok, _ := s.ClaimEvent(ev.ID, time.Now())
+			wins <- ok
+		}()
+	}
+	n := 0
+	for range 8 {
+		if <-wins {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d claims won, want 1", n)
+	}
+	got, _ := s.Event(ev.ID)
+	if got.Status != EventRunning || got.FiredAt.IsZero() || got.SessionID != "s1" {
+		t.Fatalf("claimed: %+v", got)
+	}
+	got, _ = s.FinishEvent(ev.ID, EventFailed, "", ErrTargetGone.Error())
+	if got.Failures != 1 || got.Error != "目标 Agent 已不存在" {
+		t.Fatalf("finished: %+v", got)
+	}
+}

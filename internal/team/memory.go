@@ -160,11 +160,23 @@ func (h *Hub) eventRoutes(mux *http.ServeMux) {
 			RiskReason      *string    `json:"risk_reason"`
 			AutoApprove     *bool      `json:"auto_approve"`
 			TargetDevice    *string    `json:"target_device"`
+			ProjectID       *string    `json:"project_id"`
+			SessionID       *string    `json:"session_id"`
 		}
 		if !decode(w, r, &patch) {
 			return
 		}
 		ev, err := h.db.UpdateEvent(r.PathValue("id"), func(e *store.Event) {
+			if patch.ProjectID != nil {
+				e.ProjectID = *patch.ProjectID
+			}
+			if patch.SessionID != nil {
+				e.SessionID = *patch.SessionID
+			}
+			// A failed event given a new time or target waits to fire again.
+			if e.Status == store.EventFailed && patch.Status == nil && (patch.DeadlineAt != nil || patch.SessionID != nil || patch.StartPolicy != nil) {
+				e.Status, e.Error = store.EventPending, ""
+			}
 			if patch.Title != nil {
 				e.Title = *patch.Title
 			}

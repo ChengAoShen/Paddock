@@ -294,9 +294,9 @@ func runPlace(ctx context.Context, x *job) error {
 			return err
 		}
 		r := x.run()
-		session, team := x.e.rt.Place(r.Def.Place)
-		if session == "" {
-			return fmt.Errorf("the place %s is gone", r.Def.Place)
+		session, team, err := x.e.target(ctx, r.Def.Place)
+		if err != nil {
+			return err
 		}
 		m := x.marker(1, "task")
 		prompt := m + ":\n\n" + x.vars(nil)["goal"]
@@ -341,8 +341,9 @@ func runGoal(ctx context.Context, x *job) error {
 		var session string
 		if d.Place != "" {
 			var team string
-			if session, team = x.e.rt.Place(d.Place); session == "" {
-				return fmt.Errorf("the place %s is gone", d.Place)
+			var err error
+			if session, team, err = x.e.target(ctx, d.Place); err != nil {
+				return err
 			}
 			x.e.update(x.c, func(r *Run) { r.Team, r.Root = team, session })
 		} else {

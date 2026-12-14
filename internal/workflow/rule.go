@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"paddock/internal/store"
 	"paddock/internal/team"
 )
 
@@ -479,13 +480,19 @@ func (e *Engine) fireLocked(r *Rule, event map[string]any, manual bool, chain []
 			}
 		}
 	}
-	if r.What.Do == DoReview {
-		cur, _ := e.rt.Place(r.Where.Place)
-		if cur == "" {
-			err := fmt.Errorf("the place %s is gone", r.Where.Place)
-			r.LastError = "review: " + err.Error()
+	if r.Where.Place != "" {
+		// An agent that is there: gone fails the firing (never a new
+		// agent instead); archived comes back.
+		if _, _, err := e.target(e.ctx, r.Where.Place); err != nil {
+			r.LastError = err.Error()
+			if errors.Is(err, store.ErrTargetGone) {
+				r.LastError = store.ErrTargetGone.Error()
+			}
 			return nil, err
 		}
+	}
+	if r.What.Do == DoReview {
+		cur, _ := e.rt.Place(r.Where.Place)
 		if err := e.rt.Review(e.ctx, cur, r.review(event)); err != nil {
 			r.LastError = "review: " + err.Error()
 			return nil, err
