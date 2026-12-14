@@ -10,6 +10,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // 待验收 in the conversation: a member of a task that is waiting for the
@@ -59,7 +60,7 @@ func acceptBar(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w
 	case n > 1:
 		head += " · " + nui.T("{0} files changed", n)
 	}
-	ui.Column(c).FillWidth().MaxWidth(760).Gap(6).Padding(8, 12).Radius(12).Background(k.AccentSoft).
+	kit.Card(c).FillWidth().MaxWidth(760).Gap(6).Padding(8, 12).
 		Margin(0, 0, 6, 0).Label(head).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
 			ui.Text(c, head).FontSize(nui.FSSm).FontWeight(600).TextColor(k.AccentInk).Grow(1).MinWidth(0)
