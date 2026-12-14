@@ -1,12 +1,16 @@
 package session
 
 import (
-	"slices"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"paddock/app/nui/nuitest"
 )
 
 // cardShown: the approval card's Allow once is drawn inside the window.
@@ -54,37 +58,118 @@ func TestApprovalStripGoesToTheCard(t *testing.T) {
 	}
 }
 
-// An approval of another agent of the team: the line is in the lead's
-// conversation too, and Show it opens the agent's conversation beside it,
-// at the card.
+// An approval of another agent of the team: the lead's line says whose it
+// is, and Show it opens its card on a sheet with Allow and Deny, in the
+// lead's own conversation; Open its conversation goes there.
 func TestApprovalStripOpensTheTeammate(t *testing.T) {
-	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	var line string
-	for _, s := range tt.Texts() {
-		if strings.HasPrefix(s, "Waiting for your approval: ") {
-			line = s
+	for _, phone := range []bool{false, true} {
+		a, _ := newApp(t, "/session/a-lead", phone)
+		tt := ui.NewTester(a.View, 1440, 900)
+		if phone {
+			tt = ui.NewTester(a.View, 393, 852)
+		}
+		tt.Frame()
+		var line string
+		for _, s := range tt.Texts() {
+			if strings.Contains(s, " is waiting for your approval: ") {
+				line = s
+			}
+		}
+		if line == "" {
+			t.Fatalf("phone=%v: no line naming whose request it is: %q", phone, tt.Texts())
+		}
+		if err := tt.Click("Show it"); err != nil {
+			t.Fatal(err)
+		}
+		for range 4 {
+			tt.Advance(time.Second)
+			tt.Frame()
+		}
+		if path := a.Router.Path(); path != "/session/a-lead" {
+			t.Fatalf("phone=%v: Show it left the lead's conversation for %q", phone, path)
+		}
+		if !tt.HasText("Open its conversation") || !cardShown(tt, 900) {
+			t.Fatalf("phone=%v: no sheet with the card: %q", phone, tt.Texts())
+		}
+		shot(t, tt, fmt.Sprintf("approval-sheet-phone%v.png", phone))
+		// Its conversation is a button away.
+		if err := tt.Click("Open its conversation"); err != nil {
+			t.Fatal(err)
+		}
+		frames(tt, 4)
+		if path := a.Router.Path(); path == "/session/a-lead" || !strings.HasPrefix(path, "/session/") {
+			t.Errorf("phone=%v: Open its conversation went to %q", phone, path)
 		}
 	}
-	if line == "" {
-		t.Fatalf("no approval line in the lead's conversation: %q", tt.Texts())
-	}
+}
+
+// Whoever answers it (the Hub drops it from the waiting), the sheet and the
+// line go from the pane: an answer elsewhere, or a timeout.
+func TestApprovalSheetGoesWhenAnsweredElsewhere(t *testing.T) {
+	a, m := newApp(t, "/session/a-lead", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
 	if err := tt.Click("Show it"); err != nil {
 		t.Fatal(err)
 	}
+	frames(tt, 3)
+	if !tt.HasText("Open its conversation") {
+		t.Fatalf("no sheet: %q", tt.Texts())
+	}
+	w, _ := m.Workspace(t.Context())
+	for _, ap := range w.Approvals {
+		if err := m.Answer(t.Context(), ap.ID, "deny"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.Reload("workspace")
 	for range 6 {
 		tt.Advance(time.Second)
 		tt.Frame()
 	}
-	path := a.Router.Path()
-	if path != "/session/a-frontend" && path != "/session/a-backend" {
-		t.Fatalf("Show it went to %q", path)
+	if tt.HasText("Open its conversation") {
+		t.Errorf("the sheet stays after every approval is answered")
 	}
-	if ids := columnsOf(a).ids; !slices.Contains(ids, "a-lead") || len(ids) != 2 {
-		t.Errorf("the columns are %q: the teammate's should open beside the lead's", ids)
+	for _, s := range tt.Texts() {
+		if strings.Contains(s, "waiting for your approval") && len(s) < 140 {
+			t.Errorf("the line stays: %q", s)
+		}
+	}
+}
+
+// shot saves the window as a PNG under PADDOCK_SHOTS, when it is set.
+func shot(t *testing.T, tt *ui.Tester, name string) {
+	if dir := os.Getenv("PADDOCK_SHOTS"); dir != "" {
+		frames(tt, 20)
+		nuitest.SavePNG(t, filepath.Join(dir, name), tt.Image())
+	}
+}
+
+// An approval of this conversation whose card is not among its items
+// (not loaded, or none was made): Show it opens the card on a sheet rather
+// than doing nothing.
+func TestApprovalStripWithoutACardOpensASheet(t *testing.T) {
+	a, m := newApp(t, "/session/a-backend", false)
+	tt := ui.NewTester(a.View, 1440, 900)
+	tt.Frame()
+	// ap-2 has its card in the conversation; answered, the next waiting
+	// one (a read) has none.
+	if err := m.Answer(t.Context(), "ap-2", "deny"); err != nil {
+		t.Fatal(err)
+	}
+	a.Reload("workspace")
+	frames(tt, 4)
+	if cardShown(tt, 900) {
+		t.Fatal("a card is in sight before Show it: nothing to test")
+	}
+	if err := tt.Click("Show it"); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		tt.Advance(time.Second)
+		tt.Frame()
 	}
 	if !cardShown(tt, 900) {
-		t.Errorf("the teammate's card is not in sight: %q", tt.Texts())
+		t.Fatalf("Show it did nothing for an approval without a card: %q", tt.Texts())
 	}
 }

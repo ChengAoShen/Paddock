@@ -114,7 +114,10 @@ type state struct {
 
 	// apGo is the approval whose card the list goes to in the next frame
 	// (the approval strip's Show, dock.go), by its id.
-	apGo         string
+	apGo string
+	// apSheet is the approval shown on a sheet over this conversation (a
+	// teammate's, or one whose card is not among the items), by its id.
+	apSheet      string
 	approvalLink string
 	// latest is the latest finished reply, whose actions always show.
 	latest string

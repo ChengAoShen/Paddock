@@ -4,6 +4,9 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -75,7 +78,7 @@ func (svc *approvalSvc) decide(meta Meta, a *Approval, agent Agent, avail []acp.
 		return auto(acp.AllowOnce, "auto_edit", "edit mode: inside the workspace", "")
 	case pm == ModeEdit && a.ReadOnly && a.Kind != "execute" && len(a.Paths) == 0 && a.Kind != "fetch":
 		return auto(acp.AllowOnce, "auto_edit", "edit mode: read-only", "")
-	case (pm == ModeAsk || pm == "" || pm == ModeEdit || pm == ModeAuto) && readsInside(a, workspace(meta)):
+	case (pm == ModeAsk || pm == "" || pm == ModeEdit || pm == ModeAuto) && readsInside(a, readRoots(meta, a)):
 		return auto(acp.AllowOnce, "read_only", "read-only inside the workspace", "")
 	}
 	if rs := svc.ruleStore(); rs != nil {
@@ -387,6 +390,40 @@ func workspace(meta Meta) []string {
 		}
 	}
 	return out
+}
+
+// scratchRe is Claude Code's per-session scratchpad: <tmp>/claude-<uid>/
+// <project>/<session>/scratchpad, in the system's temporary folder.
+var scratchRe = regexp.MustCompile(`^(.*/claude-[0-9]+/(?:[^/]+/)*)([^/]+)/scratchpad(?:/|$)`)
+
+// scratchpadOf is the session's own scratchpad that p lies in ("" when p
+// is not in it): the folder the program makes for the session's notes,
+// outside the worktree. Only the session's own (Meta.ACPSession is in its
+// path) and only a clean path: another session's, or one with .., is not.
+func scratchpadOf(meta Meta, p string) string {
+	if meta.ACPSession == "" || !filepath.IsAbs(p) || filepath.Clean(p) != strings.TrimRight(p, "/") {
+		return ""
+	}
+	m := scratchRe.FindStringSubmatch(p)
+	if m == nil || m[2] != meta.ACPSession {
+		return ""
+	}
+	return m[1] + m[2] + "/scratchpad"
+}
+
+// readRoots is what a read may be inside: the workspace and the session's
+// own scratchpad, when the request reads from it.
+func readRoots(meta Meta, a *Approval) []string {
+	ws := workspace(meta)
+	if len(ws) == 0 {
+		return ws
+	}
+	for _, p := range a.Paths {
+		if r := scratchpadOf(meta, p); r != "" && !slices.Contains(ws, r) {
+			ws = append(ws, r)
+		}
+	}
+	return ws
 }
 
 func guardScope(meta Meta) GuardScope {

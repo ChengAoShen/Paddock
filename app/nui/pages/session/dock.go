@@ -23,6 +23,7 @@ import (
 // dock is the strips.
 func dock(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
 	aps := waitingHere(p.App, d, w)
+	approvalSheet(c, p, st, d, w)
 	// The queue and the working line are the composer's, when it shows.
 	own := !composerShown(d, w)
 	queue := own && len(d.Queue) > 0
@@ -100,38 +101,34 @@ func stripRow(c *ui.Context) ui.Element {
 
 // approvalStrip points to the approval waiting first, in one line: what
 // it asks, how many more wait, and Show, which goes to its card in the
-// conversation (another agent's: its conversation opens, or takes the
-// focus, and goes there). It is answered on the card, not here.
+// conversation (another agent's: its card opens on a sheet, to allow or
+// deny there). It is answered on the card, not on the strip.
 func approvalStrip(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, ap client.Approval, more int) {
 	k := nui.Tok(c)
 	title := ap.Title
 	if ap.Command != "" && ap.Kind == "execute" {
 		title = ap.Command
 	}
+	other := ap.SessionID != d.Agent.ID
 	text := nui.T("Waiting for your approval: {0}", title)
+	if other && ap.Agent != "" {
+		// On a lead's pane: whose request it is.
+		text = nui.T("{0} is waiting for your approval: {1}", ap.Agent, title)
+	}
 	if more > 0 {
 		text += " · " + nui.T("{0} more", more)
 	}
-	other := ap.SessionID != d.Agent.ID
 	tip := text
-	if other && ap.Agent != "" {
-		tip = ap.Agent + " · " + text
-	}
 	stripBox(c).BorderColor(k.Orange.Alpha(.6)).Label(nui.T("Waiting for your approval")).Children(func() {
 		stripRow(c).Children(func() {
 			nui.Icon(c, "checkmark.shield", 13).TextColor(k.OrangeFG)
 			ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(tip)
 			if nui.Btn(c, nui.T("Show it"), "", nui.BtnDefault, nui.BtnSm).Shrink(0).Tooltip(nui.T("Go to its card")).Clicked() {
 				if !other {
-					st.apGo = ap.ID
+					st.apGo = ap.ID // scrolls to its card and marks it
 					return
 				}
-				stateOf(p.App, ap.SessionID).apGo = ap.ID
-				if p.Phone {
-					p.App.Go("/session/" + ap.SessionID)
-				} else {
-					openBeside(p.App, ap.SessionID) // columns.go: or focuses its column
-				}
+				st.apSheet = ap.ID // a teammate's: its card on a sheet
 			}
 		})
 	})
@@ -239,5 +236,45 @@ func queueLines(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, 
 			}
 			queuedLine(c.Key("q"+q[i].ID), p, st, d, &q[i], i, len(q), full)
 		}
+	}
+}
+
+// approvalSheet is an approval's card on a sheet over the conversation,
+// with the conversation it belongs to a button away. It goes by itself
+// when the approval is answered (by anyone) or has timed out: it is no
+// longer among the waiting.
+func approvalSheet(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
+	if st.apSheet == "" || w == nil {
+		return
+	}
+	var ap *client.Approval
+	for _, x := range approvals.Waiting(p.App, w, nil) {
+		if x.ID == st.apSheet {
+			x := x
+			ap = &x
+		}
+	}
+	if ap == nil {
+		st.apSheet = ""
+		return
+	}
+	title := nui.T("Approval")
+	if ap.Agent != "" {
+		title = ap.Agent
+	}
+	open := true
+	nui.SheetDialog(c.Key("apsheet"), &open, title, 520, func() {
+		ui.Column(c).Gap(10).Children(func() {
+			approvals.Item(c, p, w, *ap)
+			if ap.SessionID != d.Agent.ID {
+				if nui.Btn(c, nui.T("Open its conversation"), "", nui.BtnGhost, nui.BtnSm).Clicked() {
+					st.apSheet = ""
+					p.App.Go("/session/" + ap.SessionID)
+				}
+			}
+		})
+	}, nil)
+	if !open {
+		st.apSheet = ""
 	}
 }
