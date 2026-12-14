@@ -22,7 +22,7 @@ func TestExtensionsNarrow(t *testing.T) {
 	t.Cleanup(func() { nui.SyncReads = false })
 	for _, width := range []int{650, 800} {
 		b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
-		a := nui.New(b, nui.Options{Start: "/library", Sync: true})
+		a := nui.New(b, nui.Options{Start: "/library?tab=skill", Sync: true})
 		tt := ui.NewTester(a.View, width, 900)
 		tt.Frame()
 		a.ToggleNav()

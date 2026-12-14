@@ -65,6 +65,8 @@ type SecretarySettings struct {
 	// program's default model).
 	Agent string `json:"agent,omitempty"`
 	Model string `json:"model,omitempty"`
+	// Effort is its reasoning effort ("" is the program's default).
+	Effort string `json:"effort,omitempty"`
 	// Act is SecretaryAdvise or SecretaryAnswer; Control lets it stop and
 	// resume agents.
 	Act     string `json:"act"`
@@ -446,6 +448,14 @@ func (svc *secretarySvc) SetSecretary(ctx context.Context, s SecretarySettings) 
 			svc.note = secretarySettingsNote(s)
 			svc.noteMu.Unlock()
 		}
+		if s.Effort != "" && s.Effort != prev.Effort && r.Session != "" {
+			// Best effort: a program with no effort setting keeps its own.
+			if meta, err := svc.h.m.Session(r.Session); err == nil && meta.Effort != s.Effort {
+				if _, err := svc.h.m.SetConfig(ctx, r.Session, agentd.ConfigSetRequest{ID: "effort", Value: s.Effort}); err != nil {
+					svc.h.log.Warn("secretary effort", "err", err)
+				}
+			}
+		}
 		if s.Model != "" && s.Model != prev.Model && r.Session != "" {
 			if meta, err := svc.h.m.Session(r.Session); err == nil && meta.Model != s.Model {
 				if _, err := svc.h.m.SetConfig(ctx, r.Session, agentd.ConfigSetRequest{ID: "model", Value: s.Model}); err != nil {
@@ -594,7 +604,7 @@ func (svc *secretarySvc) startSecretary(ctx context.Context, r secretaryRecord) 
 	if agent == "" {
 		agent = svc.secretaryAgent()
 	}
-	meta, err := svc.h.m.Create(ctx, agentd.CreateRequest{Agent: agent, Model: r.Model, Dir: dir, Role: agentd.RoleSecretary,
+	meta, err := svc.h.m.Create(ctx, agentd.CreateRequest{Agent: agent, Model: r.Model, Effort: r.Effort, Dir: dir, Role: agentd.RoleSecretary,
 		Title: SecretaryName, Mode: agentd.ModeAsk, Settings: &agentcfg.Settings{Instructions: secretaryBrief(r.SecretarySettings)}})
 	if err != nil {
 		return "", err

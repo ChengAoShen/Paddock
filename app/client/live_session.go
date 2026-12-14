@@ -278,6 +278,11 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 	}
 	c := l.convWithin(ctx, id, convWait)
 	l.mu.Lock()
+	if !c.busy && d.Agent.Status != StatusRunning && d.Agent.Status != StatusWaiting {
+		// An old record whose calls never told their end: the agent is
+		// not working, so none of them is still going.
+		c.endTurnTools()
+	}
 	d.Items = c.window()
 	d.Plan = append([]PlanEntry(nil), c.plan...)
 	d.Files = c.changedFiles()

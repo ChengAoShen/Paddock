@@ -148,7 +148,13 @@ func view(c *ui.Context, p *nui.Page) {
 			}
 		}
 		// By shape, so the cards of a row are about as tall as each other.
-		sort.SliceStable(list, func(i, j int) bool { return shape(list[i]) < shape(list[j]) })
+		sort.SliceStable(list, func(i, j int) bool {
+			ri, rj := quotaview.PriorityRank(quotaview.Priority(p.App, list[i])), quotaview.PriorityRank(quotaview.Priority(p.App, list[j]))
+			if ri != rj {
+				return ri < rj // 先用 first, 最后用 last, as just chosen
+			}
+			return shape(list[i]) < shape(list[j])
+		})
 		// On a joined machine the pool is the Hub's; changing it needs
 		// full permission there.
 		hub := w.Source == "hub"

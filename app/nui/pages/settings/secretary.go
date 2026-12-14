@@ -16,6 +16,38 @@ import (
 //
 // It is the category Secretary Bot (sections.go).
 func secretary(c *ui.Context, p *nui.Page) {
+	secretaryBody(c, p)
+}
+
+// secretaryProgram is the program the Bot runs: the chosen one, else the
+// one the Hub named (its default) by its display name.
+func secretaryProgram(w *client.Workspace, agent, name string) string {
+	if agent != "" || w == nil {
+		return agent
+	}
+	for _, pr := range w.Programs {
+		if name != "" && pr.Name == name {
+			return pr.ID
+		}
+	}
+	return ""
+}
+
+// secretaryModels is what the new-conversation picker offers for the
+// chosen program (client.OwnModels), then the pool's groups as an option.
+func secretaryModels(w *client.Workspace, agent, name string) []client.ModelInfo {
+	out := client.OwnModels(w, secretaryProgram(w, agent, name))
+	if w != nil {
+		for _, m := range w.Models {
+			if m.Group {
+				out = append(out, m)
+			}
+		}
+	}
+	return out
+}
+
+func secretaryBody(c *ui.Context, p *nui.Page) {
 	w := p.Workspace()
 	if w == nil || w.Secretary == nil || !nui.Can(w, "full") {
 		return
@@ -68,15 +100,27 @@ func secretary(c *ui.Context, p *nui.Page) {
 				}
 			}
 			if nui.Dropdown(c, &agent, opts, nui.DropdownOpts{Small: true, Placeholder: s.AgentName}).Changed() {
-				save(func(x *client.SecretarySettings) { x.Agent, x.Model = agent, "" })
+				save(func(x *client.SecretarySettings) { x.Agent, x.Model, x.Effort = agent, "", "" })
 			}
 		})
 		tipRow(c, nui.T("Model"), nui.T("A mid-tier model is plenty"), func() {
 			model := cur.Model
-			if nui.ModelPicker(c, &model, w.Models, "", 220).Changed() {
+			if nui.ModelPicker(c, &model, secretaryModels(w, cur.Agent, s.AgentName), "", 220).Changed() {
 				save(func(x *client.SecretarySettings) { x.Model = model })
 			}
 		})
+		if efforts := nui.EffortsOf(secretaryProgram(w, cur.Agent, s.AgentName)); len(efforts) > 0 {
+			tipRow(c, nui.T("Reasoning effort"), nui.T("Lower is quicker and spends less"), func() {
+				effort := cur.Effort
+				opts := []nui.Option{{Value: "", Label: nui.T("Agent's own default")}}
+				for _, e := range efforts {
+					opts = append(opts, nui.Option{Value: e, Label: nui.T(e)})
+				}
+				if nui.Dropdown(c.Key("effort"), &effort, opts, nui.DropdownOpts{Small: true}).Changed() {
+					save(func(x *client.SecretarySettings) { x.Effort = effort })
+				}
+			})
+		}
 		nui.SettingRow(c, nui.T("What it may do"), nui.T("Dangerous operations, modes and rules always stay yours"), func() {
 			act := cur.Act
 			if act != client.SecretaryAnswer {

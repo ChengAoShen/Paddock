@@ -49,6 +49,7 @@ type conversation struct {
 	tasks   []BackgroundTask
 	goal    *Goal
 	busy    bool
+	ended   bool // a turn ended and no prompt has come since
 	status  string
 	// model, agentMode and title are the session's as last told, for a
 	// line when one changes; modeAt is the line of the last mode change.
@@ -172,6 +173,12 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 			c.busy = true
 			break
 		}
+		// A prompt that follows a turn's end starts a turn of its own, however
+		// it was handed over (a team message steered into a turn just over).
+		if c.ended {
+			p.Steered = false
+		}
+		c.ended = false
 		it := Item{Kind: "user", Time: e.Time, Text: p.Text, Steered: p.Steered, Goal: p.Origin == "goal", Resumed: p.Origin == "allowance"}
 		if it.Goal {
 			// A round of Paddock's goal: its mark is said by the goal's line.
@@ -259,6 +266,7 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		}
 	case "turn_end":
 		c.busy = false
+		c.ended = true
 		c.endTurnTools() // workflow.go
 		var t struct {
 			StopReason string `json:"stop_reason"`

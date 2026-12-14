@@ -2,6 +2,7 @@ package session
 
 import (
 	"cmp"
+	"fmt"
 	"strings"
 	"time"
 
@@ -81,12 +82,19 @@ func composerWork(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	// A narrow row (a column of three) cuts the line to a shorter form
 	// that fits whole, "52 s" at the least, never to "Work…": the line
 	// is the one place that says the agent works (SPEC §4).
-	shown := text
+	shown, noDot := text, false
 	if b := box.LayoutBounds(); b.W > 0 && !p.Phone {
-		shown = workFit(append([]string{text}, shorter...), b.W-12, func(s string) float32 {
+		wide := func(s string) float32 {
 			w, _ := c.MeasureText(0, ui.Span{Text: s, Size: nui.FSXs})
 			return w
-		})
+		}
+		forms := append([]string{text}, shorter...)
+		shown = workFit(forms, b.W-12, wide)
+		if last := forms[len(forms)-1]; shown == last && wide(last) > b.W-12 {
+			// Room for the clock alone: the dot gives its place up, the
+			// time is the one thing the line must say.
+			noDot = wide(last) <= b.W
+		}
 	}
 	box.Children(func() {
 		line := ui.Row(c).Gap(6).AlignItems(ui.Center).Tooltip(text)
@@ -100,7 +108,9 @@ func composerWork(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			if col == k.OrangeFG {
 				dot = k.Orange
 			}
-			nui.PulseDot(c, 6, dot, 0.35, 1400*time.Millisecond)
+			if !noDot {
+				nui.PulseDot(c, 6, dot, 0.35, 1400*time.Millisecond)
+			}
 			if !p.Phone {
 				ui.Text(c, shown).FontSize(nui.FSXs).TextColor(col).SingleLine().Shrink(1).MinWidth(0)
 			}
@@ -124,7 +134,18 @@ func workShort(items []client.Item, now time.Time) []string {
 		return []string{nui.T("Working…")}
 	}
 	span := spanText(now.Sub(t))
-	return []string{nui.T("Working for {0}", span), span}
+	return []string{nui.T("Working for {0}", span), span, clockSpan(now.Sub(t))}
+}
+
+// clockSpan is d as a clock, "41:12" or "1:02:03": the shortest form of
+// how long the agent has worked, the same in every language, for a
+// column with room for no more (the label and tooltip keep the words).
+func clockSpan(d time.Duration) string {
+	s := int(d.Seconds())
+	if s >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
+	}
+	return fmt.Sprintf("%d:%02d", s/60, s%60)
 }
 
 // workFit is the first of forms that fits room whole; the last when none

@@ -31,26 +31,27 @@ func init() { nui.NewMenuLayer = layer }
 // layer over the page), or one a page holds and draws at its own places
 // with its own Hooks (the board's Graph).
 type Menu struct {
-	open   bool
-	at     nui.NewAt
-	q      string
-	hi     int
-	pane   string // "" (the list), "conv", "under", "folder", "empty" or "clone"
-	proj   string // New conversation: the project's folder
-	prog   string // and its program
-	prompt string // its first message (Add an agent: its task)
-	m      client.Member
-	path   string
-	url    string
-	git    bool
-	busy   bool
-	err    string
-	fp     nui.FolderPicker
-	x      more   // New conversation's More options (more.go)
-	made   made   // what a failed Start got done (a retry reuses it)
-	rename string // a template's id while its name is edited in the list
-	name   string // and the name
-	hooks  Hooks
+	open    bool
+	at      nui.NewAt
+	q       string
+	hi      int
+	pane    string // "" (the list), "conv", "under", "folder", "empty" or "clone"
+	proj    string // New conversation: the project's folder
+	prog    string // and its program
+	prompt  string // its first message (Add an agent: its task)
+	m       client.Member
+	path    string
+	url     string
+	git     bool
+	busy    bool
+	err     string
+	fp      nui.FolderPicker
+	browsed bool   // 打开文件夹 opened the folder browser once
+	x       more   // New conversation's More options (more.go)
+	made    made   // what a failed Start got done (a retry reuses it)
+	rename  string // a template's id while its name is edited in the list
+	name    string // and the name
+	hooks   Hooks
 }
 
 // Hooks are what a page's own menu adds to the shared one: the Graph's
@@ -220,7 +221,7 @@ func (s *Menu) canDraft(p *nui.Page) bool {
 
 // setPane opens one of the menu's forms.
 func (s *Menu) setPane(w *client.Workspace, pane string) {
-	s.pane, s.err, s.busy = pane, "", false
+	s.pane, s.err, s.busy, s.browsed = pane, "", false, false
 	switch pane {
 	case "conv":
 		s.proj = s.hooks.Project
@@ -544,6 +545,14 @@ func (s *Menu) projectPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	k := nui.Tok(c)
 	title := map[string]string{"folder": nui.T("Open a folder…"), "empty": nui.T("New empty folder…"), "clone": nui.T("Clone a git URL…")}[s.pane]
 	s.head(c, strings.TrimSuffix(title, "…"))
+	if s.pane == "folder" && !s.browsed {
+		// 打开文件夹 opens straight on the folder browser; the typed path
+		// below stays for where the browser is no help (cancel to it).
+		s.browsed = true
+		if _, ok := nui.FolderLister(p, w); ok && !s.fp.NoList {
+			s.fp.Open(p, w, "", s.path, func(dir string) { s.path, s.open = dir, true })
+		}
+	}
 	pathRow := func(field func()) {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			field()

@@ -137,5 +137,13 @@ func TestWorkFit(t *testing.T) {
 // workingLine: x is the working line in one of its forms ("Working for
 // 1 min · …", "Working for 1 min", "1 min", "52 s").
 func workingLine(x string) bool {
-	return strings.HasPrefix(x, "Working") || regexp.MustCompile(`^\d+ (s|min)( \d+ s)?$`).MatchString(x)
+	return strings.HasPrefix(x, "Working") || regexp.MustCompile(`^(\d+ (s|min)( \d+ s)?|\d+:\d\d(:\d\d)?)$`).MatchString(x)
+}
+
+func TestClockSpan(t *testing.T) {
+	for d, want := range map[time.Duration]string{52 * time.Second: "0:52", 41*time.Minute + 5*time.Second: "41:05", time.Hour + 2*time.Minute + 3*time.Second: "1:02:03"} {
+		if got := clockSpan(d); got != want {
+			t.Errorf("%v: %q, want %q", d, got, want)
+		}
+	}
 }
