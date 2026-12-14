@@ -42,7 +42,7 @@ func planProposalCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 			})
 		}
 		field(nui.T("When"), planWhen(pp), k.Text)
-		field(nui.T("In"), pp.Project, k.Text2)
+		field(nui.T("In project"), pp.Project, k.Text2)
 		who := pp.Agent
 		if who == "" && pp.Op != "delete" {
 			who = nui.T("A new agent")

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -51,19 +53,17 @@ func forModes(t *testing.T, f func(t *testing.T, mode string)) {
 	}
 }
 
-// newFakeMode is a bridge on the fake claude. An interactive one runs in a
-// home of its own: Claude Code's ~/.claude (its transcripts) and Paddock's
-// work folder are under it.
+// newFakeMode is a bridge on the fake claude, in a home of its own: Claude
+// Code's ~/.claude (its transcripts, -p's too) and Paddock's work folder
+// are under it.
 func newFakeMode(t *testing.T, max int, mode string, env ...string) *Bridge {
 	t.Helper()
 	if mode == modeNoTap {
 		mode, env = ModeInteractive, append(env, "FAKE_NO_TAP=1")
 	}
-	if mode != ModePrint {
-		home := t.TempDir()
-		t.Setenv("HOME", home)
-		t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
-	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
 	b := New(Options{Binary: os.Args[0], Env: append([]string{"FAKE_CLAUDE=1"}, env...), MaxRuns: max, RoomWait: 5 * time.Second, Mode: mode})
 	t.Cleanup(func() {
 		b.mu.Lock()
@@ -296,8 +296,10 @@ func TestWarm(t *testing.T) {
 // Claude Code with tool search sends its MCP tools deferred: a
 // placeholder at first, and a tool's definition once its ToolSearch has
 // loaded it, in the request with that result (a tool_reference). The run
-// that waited on the ToolSearch can't call the tool, so a new one is told
-// the conversation with every tool, and calls it.
+// that waited on the ToolSearch goes on: the tool is added to it, and
+// Claude Code is told the tools changed with the call's answer
+// (notifications/tools/list_changed, magpie's tuitools), lists them again
+// and calls it.
 func TestDeferredToolLoadedByToolSearch(t *testing.T) {
 	forModes(t, func(t *testing.T, mode string) {
 		b := newFakeMode(t, 4, mode)
@@ -328,9 +330,20 @@ func TestDeferredToolLoadedByToolSearch(t *testing.T) {
 			translate.Message{Role: "assistant", Content: translate.Content{{Type: "tool_use", ID: "toolu_fake_s", Name: "ToolSearch",
 				Input: json.RawMessage(`{"query":"select:mcp__paddock__list_teammates"}`)}}},
 			translate.Message{Role: "user", Content: translate.Content{{Type: "tool_result", ToolUseID: "toolu_fake_s", Content: &ref}, {Type: "text", Text: "Tool loaded."}}})
-		body = readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+		var told resends
+		body = readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req, OnResend: told.on}))
 		if strings.Contains(body, "No such tool") || !strings.Contains(body, `"name":"mcp__paddock__list_teammates"`) || !strings.Contains(body, `"stop_reason":"tool_use"`) {
 			t.Fatalf("after the tool search %s", body)
+		}
+		if w := told.all(); len(w) != 0 {
+			t.Fatalf("the loaded tool moved the run: %q", w)
+		}
+		r := onlyRun(t, b)
+		r.mu.Lock()
+		has := r.defs[teammates.Name] != "" && r.toolsHash == toolsKey(req.Tools)
+		r.mu.Unlock()
+		if !has {
+			t.Fatal("the loaded tool wasn't added to the run")
 		}
 		team := text("alice, bob")
 		req.Messages = append(req.Messages,
@@ -340,7 +353,51 @@ func TestDeferredToolLoadedByToolSearch(t *testing.T) {
 		if !strings.Contains(body, "teammates said: ") || !strings.Contains(body, "alice, bob") {
 			t.Fatalf("the tool's result %s", body)
 		}
+		if w := told.all(); len(w) != 0 {
+			t.Fatalf("resent: %q", w)
+		}
 	})
+}
+
+// The answer to a call whose run's tools changed is an SSE stream with
+// list_changed first, and waits for the tools to be listed again; a GET
+// stream held open is told so too.
+func TestToolsChangedTold(t *testing.T) {
+	b := newFake(t, 2)
+	req := toolTurn("alpha")
+	readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+	late := translate.Tool{Name: "loaded_late", Description: "late", InputSchema: json.RawMessage(`{"type":"object"}`)}
+	next := answered(req, "pong")
+	next.Tools = append(next.Tools, late)
+	var told resends
+	body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: next, OnResend: told.on}))
+	if len(told.all()) != 0 || !strings.Contains(body, "pong (tools listed again: echo,loaded_late)") {
+		t.Fatalf("(%q) %s", told.all(), body)
+	}
+	// a GET stream: list_changed comes on it
+	r := onlyRun(t, b)
+	addr, _ := b.server()
+	get, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/mcp/"+r.token, nil)
+	get.Header.Set("Accept", "text/event-stream")
+	resp, err := http.DefaultClient.Do(get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	waitFor(t, "the GET stream", func() bool { r.mu.Lock(); defer r.mu.Unlock(); return r.notify != nil })
+	old := listWait
+	listWait = 100 * time.Millisecond
+	t.Cleanup(func() { listWait = old })
+	r.mu.Lock()
+	r.toolsChanged = true
+	r.mu.Unlock()
+	post := httptest.NewRecorder()
+	r.tellToolsChanged(post, httptest.NewRequest(http.MethodPost, "/", nil))
+	line := make([]byte, 200)
+	n, _ := resp.Body.Read(line)
+	if !strings.Contains(string(line[:n]), "notifications/tools/list_changed") {
+		t.Fatalf("GET stream said %q", line[:n])
+	}
 }
 
 // The same tools in another order, or with the placeholder, are the same
@@ -394,4 +451,105 @@ func TestNextTurnIgnoresNudgeOnlyTail(t *testing.T) {
 	if _, after := nextTurn(turn); len(after) != 0 {
 		t.Fatalf("nudge-only tail produced a new user message: %+v", after)
 	}
+}
+
+// A run keeps the prompt the agent sent: Claude Code neither compacts it,
+// adds a memory to it, offers the account's claude.ai MCP servers nor names
+// an Artifact scratchpad, whatever the gateway's environment says.
+func TestRunEnvKeepsThePrompt(t *testing.T) {
+	t.Setenv("DISABLE_AUTO_COMPACT", "0")
+	t.Setenv("ENABLE_CLAUDEAI_MCP_SERVERS", "1")
+	forModes(t, func(t *testing.T, mode string) {
+		b := newFakeMode(t, 2, mode)
+		body := readAll(t, b.Serve(context.Background(), Turn{Model: "m",
+			Req: translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("SAY_ENV")}}}}))
+		for _, want := range []string{"DISABLE_AUTO_COMPACT=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "ENABLE_CLAUDEAI_MCP_SERVERS=0", "CLAUDE_CODE_DISABLE_ARTIFACT=1"} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("the run has no %s: %s", want, body)
+			}
+		}
+	})
+}
+
+// A next turn goes on in its run when the agent echoes the run's reply
+// spaced and split its own way, and past Claude Code's own "No response
+// requested." after a cancelled turn (magpie's messageWords,
+// pastLocalReply): the run's last reply is still the one before it.
+func TestNextTurnPastWhitespaceAndLocalReply(t *testing.T) {
+	forModes(t, func(t *testing.T, mode string) {
+		b := newFakeMode(t, 2, mode)
+		req := translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("hi there")}}}
+		body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+		echoed := strings.Join(strings.Fields(replyOf(body)), "\n  ")
+		req.Messages = append(req.Messages,
+			translate.Message{Role: "assistant", Content: translate.Content{{Type: "text", Text: echoed[:5]}, {Type: "text", Text: echoed[5:] + "\n"}}},
+			translate.Message{Role: "user", Content: text("never mind that")},
+			translate.Message{Role: "assistant", Content: text(noResponse)},
+			translate.Message{Role: "user", Content: text("again")})
+		var told resends
+		rep := b.Serve(context.Background(), Turn{Model: "m", Req: req, OnResend: told.on})
+		body = readAll(t, rep)
+		if !strings.Contains(body, "turn=2") || len(told.all()) != 0 {
+			t.Fatalf("the next turn didn't go on in its run (%q): %s", told.all(), body)
+		}
+		if !strings.Contains(body, `again`) {
+			t.Fatalf("the new message wasn't sent: %s", body)
+		}
+	})
+}
+
+// A turn asking another effort goes on in its run, told the level first:
+// -p by apply_flag_settings, the interactive mode by its tap's guard file
+// (magpie's setEffort, setTUIEffort). With no tap to tell it, a new run
+// starts at the level. A turn asking none after one asking a level goes on
+// only in a run started at none.
+func TestEffortChangeKeepsTheRun(t *testing.T) {
+	forModes(t, func(t *testing.T, mode string) {
+		b := newFakeMode(t, 2, mode)
+		// with a tool: not a one-off ask, whose run is let go once answered
+		req := first(t, b, translate.MsgRequest{Model: "m", Tools: []translate.Tool{echoTool}, Messages: []translate.Message{{Role: "user", Content: text("hi")}}}, "again")
+		var told resends
+		body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req, Effort: "high", OnResend: told.on}))
+		if !strings.Contains(body, "effort=high") {
+			t.Fatalf("the turn didn't run at high: %s", body)
+		}
+		kept := strings.Contains(body, "turn=2")
+		if want := mode != modeNoTap; kept != want || kept == (len(told.all()) > 0) {
+			t.Fatalf("kept the run %v, want %v (%q): %s", kept, want, told.all(), body)
+		}
+		req.Messages = append(req.Messages, translate.Message{Role: "assistant", Content: text(replyOf(body))},
+			translate.Message{Role: "user", Content: text("once more")})
+		body = readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req, Effort: "", OnResend: told.on}))
+		// back to Claude Code's own: an interactive run started at none goes on
+		if kept := !strings.Contains(body, "turn=1"); kept != (mode == ModeInteractive) || !strings.Contains(body, "effort= ") {
+			t.Fatalf("back to none (kept %v): %s", kept, body)
+		}
+	})
+}
+
+// A turn that turns thinking off runs with --thinking disabled (magpie's
+// ThinkOff), and goes on only in a run that has it off too.
+func TestThinkingOff(t *testing.T) {
+	forModes(t, func(t *testing.T, mode string) {
+		b := newFakeMode(t, 4, mode)
+		off := &translate.Thinking{Type: "disabled"}
+		req := translate.MsgRequest{Model: "m", Thinking: off, Messages: []translate.Message{{Role: "user", Content: text("hi")}}}
+		body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+		if !strings.Contains(body, "thinking=disabled") {
+			t.Fatalf("thinking wasn't turned off: %s", body)
+		}
+		req.Messages = append(req.Messages, translate.Message{Role: "assistant", Content: text(replyOf(body))},
+			translate.Message{Role: "user", Content: text("again")})
+		body = readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+		if !strings.Contains(body, "turn=2") || !strings.Contains(body, "thinking=disabled") {
+			t.Fatalf("the next turn with thinking off didn't go on in its run: %s", body)
+		}
+		req.Thinking = nil
+		req.Messages = append(req.Messages, translate.Message{Role: "assistant", Content: text(replyOf(body))},
+			translate.Message{Role: "user", Content: text("thinking on")})
+		body = readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req}))
+		if !strings.Contains(body, "turn=1") || strings.Contains(body, "thinking=disabled") {
+			t.Fatalf("a turn with thinking on went on in a run with it off: %s", body)
+		}
+	})
 }

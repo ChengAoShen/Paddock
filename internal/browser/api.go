@@ -9,10 +9,13 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"paddock/internal/config"
 )
 
 // The browser over the Hub's API, for an app that is not on the Hub's
@@ -76,8 +79,13 @@ type API struct {
 	// Every is the least time between two pictures of a tab (default
 	// 250ms: four a second).
 	Every time.Duration
+	// Gateway is the gateway's base URL ("http://127.0.0.1:3535"): the
+	// side panel's model list asks it (extpanel.go). Default: the address
+	// in the home's gateway.json.
+	Gateway string
 
 	mu      sync.Mutex
+	hub     http.Handler // the Hub's API that Routes was given: the side panel's, through the bridge
 	viewers map[string]*viewing
 	ext     *ExtBridge
 }
@@ -92,6 +100,7 @@ func (a *API) ensureExtBridge(b *Browser) *ExtBridge {
 	if err != nil {
 		return nil
 	}
+	eb.SetHub(a.hubAPI, a.gatewayOf(b))
 	a.ext = eb
 	return eb
 }
@@ -248,8 +257,32 @@ func (a *API) frame(ctx context.Context, id string) (Frame, string, error) {
 	return f, vw.tag, nil
 }
 
-// Routes registers the browser's endpoints.
+// gatewayOf is the gateway's base URL for the side panel.
+func (a *API) gatewayOf(b *Browser) string {
+	if a.Gateway != "" {
+		return a.Gateway
+	}
+	c, err := config.Load(filepath.Join(b.Home, "gateway.json"))
+	if err != nil {
+		return ""
+	}
+	return "http://" + c.Listen
+}
+
+// hubAPI is the Hub's API Routes was last given (nil before).
+func (a *API) hubAPI() http.Handler {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.hub
+}
+
+// Routes registers the browser's endpoints. mux is the Hub's API, which
+// the extension's side panel then reaches through the bridge (a few
+// routes of it, extpanel.go).
 func (a *API) Routes(mux *http.ServeMux) {
+	a.mu.Lock()
+	a.hub = mux
+	a.mu.Unlock()
 	reply := func(w http.ResponseWriter, v any, err error) {
 		w.Header().Set("Content-Type", "application/json")
 		if err != nil {

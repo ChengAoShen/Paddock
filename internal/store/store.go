@@ -237,7 +237,12 @@ ALTER TABLE teams ADD COLUMN event_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE deliverables ADD COLUMN event_id TEXT NOT NULL DEFAULT '';
 CREATE INDEX deliverables_event ON deliverables(event_id);
 `,
-	// 10: an event may go to an agent that is there (session_id; '' a new
+	// 10: a session's input tokens written to the prompt cache, counted
+	// apart (priced 1.25-2x input; shown beside the cache hit).
+	`
+ALTER TABLE usage ADD COLUMN cache_write_tokens INTEGER NOT NULL DEFAULT 0;
+`,
+	// 11: an event may go to an agent that is there (session_id; '' a new
 	// agent), and the due-event runner records what firing it did.
 	`
 ALTER TABLE events ADD COLUMN session_id TEXT NOT NULL DEFAULT '';

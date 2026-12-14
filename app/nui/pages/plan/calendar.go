@@ -64,7 +64,7 @@ func Items(w *client.Workspace, rules []client.AutoRule, now time.Time, days int
 			}
 			name, _, gone := targetName(w, e.SessionID)
 			if gone {
-				name = nui.T("The agent it goes to is gone")
+				name = nui.T("The target agent no longer exists")
 			}
 			return strings.Trim(src+" · → "+name, " ·")
 		}

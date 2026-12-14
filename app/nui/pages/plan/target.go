@@ -119,7 +119,7 @@ func whoFields(c *ui.Context, p *nui.Page, w *client.Workspace, t *target, sessi
 	nui.FieldRow(c, nui.T("Member"), func() {
 		ph := nui.T("Choose a member")
 		if *session != "" && agentByID(w, *session) == nil {
-			ph = nui.T("The agent it goes to is gone")
+			ph = nui.T("The target agent no longer exists")
 		}
 		nui.Dropdown(c.Key("tmember"), session, members, nui.DropdownOpts{Placeholder: ph})
 	})
@@ -134,7 +134,7 @@ func targetLine(c *ui.Context, w *client.Workspace, session string) {
 	k := nui.Tok(c)
 	ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
 		if gone {
-			ui.Text(c, nui.T("The agent it goes to is gone")).FontSize(nui.FSXs).TextColor(k.RedFG)
+			ui.Text(c, nui.T("The target agent no longer exists")).FontSize(nui.FSXs).TextColor(k.RedFG)
 			return
 		}
 		ui.Text(c, "→").FontSize(nui.FSXs).TextColor(k.Text2)

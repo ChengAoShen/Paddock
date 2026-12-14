@@ -396,12 +396,12 @@ func routeTip(d *client.SessionDetail) string {
 	return signInTip(nui.RouteTip(d.Agent), d.Agent)
 }
 
-// usageTip is the agent's usage in full: input (and how much of it the
-// cache gave), output, cost, turns.
+// usageTip is the agent's usage in full: input (and how the cache split
+// it, as the context card does), output, cost, turns.
 func usageTip(a client.Agent) string {
 	in := nui.TokensText(a.TokensIn) + " " + nui.T("Input")
-	if a.TokensCached > 0 {
-		in += " (" + nui.T("{0} cached", nui.TokensText(a.TokensCached)) + ")"
+	if s := client.SplitTokens(a.TokensIn, a.TokensCached, a.TokensCacheWrite, a.TokensOut); s.Read+s.Write > 0 {
+		in += " (" + nui.CacheText(s) + ")"
 	}
 	return fmt.Sprintf("%s · %s %s · $%.2f · %d %s", in, nui.TokensText(a.TokensOut), nui.T("Output"), a.CostUSD, a.Turns, nui.T("turns"))
 }

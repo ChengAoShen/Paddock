@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -42,9 +43,13 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 		hub.System = hub.System.WithoutBillingLine()
 		return json.Marshal(translate.MessagesToGemini(hub))
 	}
-	if f == in.format {
+	if asSent(in, t, f) {
+		raw := in.raw
+		if nativeCompact(in, t, f) {
+			raw = in.nativeCompact
+		}
 		var m map[string]any
-		if err := json.Unmarshal(in.raw, &m); err != nil {
+		if err := json.Unmarshal(raw, &m); err != nil {
 			return nil, err
 		}
 		if f == providers.Anthropic && isClaude(t.Model) && t.Provider.Kind() != "claude" && bytes.Contains(in.raw, []byte(`"thinking"`)) {
@@ -52,10 +57,27 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 			// itself, its own thinking unsigned: it gets it as it came)
 			withoutForeignThinkingRaw(m)
 		}
+		if f == providers.Anthropic && !isClaude(t.Model) && t.Provider.Kind() != "claude" {
+			// Claude Code's billing line is Anthropic's: its cch changes
+			// every turn, breaking another vendor's prompt cache
+			// (magpie's billing_line.go)
+			if sys, ok := m["system"]; ok {
+				if sys = translate.WithoutBillingLineRaw(sys); sys == nil {
+					delete(m, "system")
+				} else {
+					m["system"] = sys
+				}
+			}
+		}
 		m["model"] = t.Model
 		m["stream"] = true
 		if f == providers.Chat {
 			m["stream_options"] = map[string]any{"include_usage": true}
+			if _, has := m["prompt_cache_key"]; !has {
+				if k := g.chatCacheKey(in, t); k != "" {
+					m["prompt_cache_key"] = k
+				}
+			}
 		}
 		return json.Marshal(m)
 	}
@@ -64,6 +86,11 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 	switch f {
 	case providers.Anthropic:
 		hub.Stream = true
+		if t.Provider.Kind() != "claude" {
+			// (the Claude subscription's bridge renders the
+			// conversation itself)
+			hub.MarkCache(g.addedMark(in, t))
+		}
 		if isClaude(t.Model) && t.Provider.Kind() != "claude" {
 			withoutForeignThinking(&hub)
 		}
@@ -89,7 +116,9 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 		return json.Marshal(hub)
 	case providers.Chat:
 		hub.System = hub.System.WithoutBillingLine()
-		return json.Marshal(translate.MessagesToChat(hub))
+		c := translate.MessagesToChat(hub)
+		c.PromptCacheKey = g.chatCacheKey(in, t)
+		return json.Marshal(c)
 	default:
 		hub.System = hub.System.WithoutBillingLine()
 		rr := translate.MessagesToResponses(hub)
@@ -98,6 +127,19 @@ func (g *Gateway) upstreamBody(in *inbound, t Target, f providers.Format) ([]byt
 		}
 		return json.Marshal(rr)
 	}
+}
+
+// asSent says the agent's own body goes upstream (the model swapped), not
+// a translation of the hub: the formats match, and it is no Codex request
+// with a tool search for another Responses API than the ChatGPT backend's.
+// Few others know a tool_search tool or its items; translated, the search
+// goes as a function and its calls come back to Codex as it runs them
+// (translate/toolsearch.go, magpie's searchAsFunction).
+func asSent(in *inbound, t Target, f providers.Format) bool {
+	if f != in.format {
+		return false
+	}
+	return f != providers.Responses || t.Provider.Kind() == "codex" || !bytes.Contains(in.raw, []byte(`"tool_search`))
 }
 
 // attempt sends one request to one account. done means a response reached
@@ -111,7 +153,7 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		UserTurn: userTurn(in.hub), Images: hasImages(in.hub), Long: in.long, Speed: in.speed, Effort: in.effort}
 
 	var resp *http.Response
-	unsealed, reasked := false, false
+	unsealed, reasked, unhoured, unkeyed := false, false, false, false
 	for try := 0; try < 2; try++ {
 		req, err := t.Provider.Build(ctx, a, preq)
 		if err != nil && ctx.Err() != nil {
@@ -178,6 +220,39 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 			}
 			resp.Body = io.NopCloser(bytes.NewReader(eb))
 		}
+		if (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnprocessableEntity) && f == providers.Chat && in.cacheKey == "" && !unkeyed && g.addsCacheKey(t) {
+			// the prompt_cache_key added turned away: asked again
+			// without it, and the provider remembered (magpie's
+			// ownCacheKey)
+			eb, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+			resp.Body.Close()
+			if bytes.Contains(eb, []byte(cacheKeyField)) {
+				if b, ok := withoutField(preq.Body, cacheKeyField); ok {
+					g.keyRefused.Store(t.Provider.ID(), true)
+					g.log.Info("asking again without a prompt cache key", "target", t, "account", a.Label)
+					preq.Body, unkeyed = b, true
+					try--
+					continue
+				}
+			}
+			resp.Body = io.NopCloser(bytes.NewReader(eb))
+		}
+		if resp.StatusCode == http.StatusBadRequest && f == providers.Anthropic && in.format != f && !unhoured &&
+			bytes.Contains(preq.Body, translate.CacheMark1h) {
+			// the hour-long cache marks added turned away (a relay that
+			// knows no ttl): asked again with five-minute ones, and the
+			// provider remembered (magpie's hourMarksRefused)
+			eb, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+			resp.Body.Close()
+			if hourMarksRefusal(eb) {
+				g.hourRefused.Store(t.Provider.ID(), true)
+				g.log.Info("asking again without hour-long cache marks", "target", t, "account", a.Label)
+				preq.Body, unhoured = bytes.ReplaceAll(preq.Body, translate.CacheMark1h, translate.CacheMark5m), true
+				try--
+				continue
+			}
+			resp.Body = io.NopCloser(bytes.NewReader(eb))
+		}
 		break
 	}
 	defer resp.Body.Close()
@@ -196,6 +271,23 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		if kind == pool.FailClient {
 			g.log.Info("upstream refused request", "target", t, "status", resp.StatusCode, "body", truncate(eb, 300))
 			return false, &attemptErr{status: resp.StatusCode, msg: msg, kind: kind}
+		}
+		if in.keptAgain && resp.StatusCode != http.StatusTooManyRequests && kind != pool.FailQuota && kind != pool.FailAuth &&
+			(resp.StatusCode >= 500 || pool.Overloaded(resp.StatusCode, eb)) {
+			// the seat the conversation is kept on for its prompt cache
+			// failed in a way that may pass in a moment (overloaded, a
+			// 5xx): asked again once after min(Retry-After, 2s) before it
+			// rests and the next one is sent the whole prompt uncached
+			// (magpie's keptAgain, affinity.go)
+			in.keptAgain = false
+			wait := keptPause(resp.Header)
+			g.log.Info("asking the kept account again", "target", t, "account", a.Label, "status", resp.StatusCode, "after", wait)
+			select {
+			case <-ctx.Done():
+				return false, canceled()
+			case <-time.After(wait):
+			}
+			return g.attempt(w, r, in, t, a, f, body)
 		}
 		if pool.Overloaded(resp.StatusCode, eb) {
 			// the vendor too busy for anyone: the model rests on this
@@ -218,12 +310,22 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 	var usage translate.Usage
 	var err error
 	committed := false
-	if in.stream && !in.compact && f == in.format && in.masker == nil && f != providers.Gemini {
+	if in.stream && (!in.compact || nativeCompact(in, t, f)) && asSent(in, t, f) && in.masker == nil && f != providers.Gemini {
 		committed, usage, err = relay(w, resp.Body, string(f))
 	} else {
 		committed, usage, err = g.translateStream(w, resp.Body, in, t, f)
 	}
 	if err != nil && !committed && ctx.Err() != nil {
+		// the agent went away; what the upstream said it used before
+		// then is still charged (magpie books a cancelled reply's usage)
+		if usage != (translate.Usage{}) {
+			if body, ok := resp.Body.(interface {
+				BillingUsage(translate.Usage) translate.Usage
+			}); ok {
+				usage = body.BillingUsage(usage)
+			}
+			g.book(r, in, t, a, f, preq.Body, usage)
+		}
 		return false, canceled()
 	}
 	if err != nil && !committed && pool.TooLong(err.Error()) {
@@ -264,16 +366,10 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 	}); ok {
 		usage = body.BillingUsage(usage)
 	}
-	in.used = usage
 	in.notes = notes.List()
-	in.cost = g.charge(t, a, usage)
-	g.ledger.add(ledgerRow{at: pool.Now(), session: in.logSession(), provider: t.Provider.ID(), account: a.ID, label: a.Label,
-		tokensIn: int64(usage.InputTokens + usage.CacheReadInputTokens + usage.CacheCreationInputTokens), tokensOut: int64(usage.OutputTokens), cost: in.cost})
+	usage = g.book(r, in, t, a, f, preq.Body, usage)
 	if in.stick != "" && !in.background && err == nil {
 		g.sticky.set(in.stick, t, a, in.tier, in.via)
-	}
-	if peer := peerOf(r.Context()); peer != "" {
-		g.shareStore().Used(peer, int64(usage.InputTokens+usage.CacheReadInputTokens+usage.CacheCreationInputTokens), int64(usage.OutputTokens))
 	}
 	if err != nil && !committed {
 		return true, &attemptErr{status: http.StatusBadGateway, msg: err.Error()}
@@ -282,12 +378,30 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 	return true, nil
 }
 
+// book charges what an answer from a on t used, its cache counted once
+// (cacheOnce), and records it: the request's usage and cost, the ledger
+// row, a peer's share. It returns the usage as booked.
+func (g *Gateway) book(r *http.Request, in *inbound, t Target, a *providers.Account, f providers.Format, body []byte, usage translate.Usage) translate.Usage {
+	usage = g.cacheOnce(t, f, len(body), usage)
+	in.used = usage
+	in.cost = g.charge(t, a, usage)
+	g.ledger.add(ledgerRow{at: pool.Now(), session: in.logSession(), provider: t.Provider.ID(), account: a.ID, label: a.Label,
+		tokensIn: int64(usage.InputTokens + usage.CacheReadInputTokens + usage.CacheCreationInputTokens), tokensOut: int64(usage.OutputTokens),
+		cacheRead: int64(usage.CacheReadInputTokens), cacheWrite: int64(usage.CacheCreationInputTokens), cost: in.cost})
+	if peer := peerOf(r.Context()); peer != "" {
+		g.shareStore().Used(peer, int64(usage.InputTokens+usage.CacheReadInputTokens+usage.CacheCreationInputTokens), int64(usage.OutputTokens))
+	}
+	return usage
+}
+
 // relay copies an upstream stream in the agent's own format, holding the
 // first events until content begins so an early failure can still move on.
 func relay(w http.ResponseWriter, body io.Reader, format string) (committed bool, usage translate.Usage, err error) {
 	rd := translate.NewSSEReader(body)
 	var sse *translate.SSEWriter
 	var held []translate.SSEEvent
+	var counted translate.StreamUsage
+	defer func() { usage = counted.Usage }()
 	ended := false // the stream's last word came (streamEnded)
 	write := func(ev translate.SSEEvent) error {
 		if sse == nil {
@@ -318,9 +432,7 @@ func relay(w http.ResponseWriter, body io.Reader, format string) (committed bool
 		if streamEnded(format, ev.Event, ev.Data) {
 			ended = true
 		}
-		if u, ok := translate.PeekUsage(format, ev.Data); ok {
-			mergeUsage(&usage, u)
-		}
+		counted.Add(format, ev.Data)
 		if !committed {
 			if msg, isErr := translate.IsStreamError(format, ev.Event, ev.Data); isErr {
 				if format == string(providers.Responses) && pool.TooLong(msg) {
@@ -411,6 +523,19 @@ func cutEvent(format, msg string) (string, []byte) {
 	return "error", b
 }
 
+// keptPauseMax and keptPauseDefault bound the wait before the kept seat
+// is asked again: its Retry-After, at most keptPauseMax; without one,
+// keptPauseDefault.
+var keptPauseMax, keptPauseDefault = 2 * time.Second, time.Second
+
+func keptPause(h http.Header) time.Duration {
+	wait := keptPauseDefault
+	if n, err := strconv.Atoi(strings.TrimSpace(h.Get("Retry-After"))); err == nil && n >= 0 {
+		wait = time.Duration(n) * time.Second
+	}
+	return min(wait, keptPauseMax)
+}
+
 // unreachedPause is how long a request that got no reply waits before it
 // is asked again (magpie's lastRetries pause).
 var unreachedPause = time.Second
@@ -445,6 +570,9 @@ func mergeUsage(dst *translate.Usage, src translate.Usage) {
 	}
 	if src.CacheCreationInputTokens > 0 {
 		dst.CacheCreationInputTokens = src.CacheCreationInputTokens
+	}
+	if src.CacheCreation != nil {
+		dst.CacheCreation = src.CacheCreation
 	}
 }
 

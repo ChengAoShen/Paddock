@@ -35,9 +35,13 @@ type Account struct {
 	Requests  int64         `json:"requests"`
 	TokensIn  int64         `json:"tokens_in"`
 	TokensOut int64         `json:"tokens_out"`
-	CostUSD   float64       `json:"cost_usd"`
-	CostCNY   float64       `json:"cost_cny"`
-	Error     string        `json:"error,omitempty"`
+	// CacheRead and CacheWrite are the parts of TokensIn read from and
+	// written to the prompt cache.
+	CacheRead  int64   `json:"cache_read,omitempty"`
+	CacheWrite int64   `json:"cache_write,omitempty"`
+	CostUSD    float64 `json:"cost_usd"`
+	CostCNY    float64 `json:"cost_cny"`
+	Error      string  `json:"error,omitempty"`
 	// What the plan offers beyond its models: the models whose 1M context
 	// it includes (Long) or has on usage credits (LongCredits), and those
 	// with fast mode, which FastNote qualifies (on usage credits).
@@ -74,21 +78,25 @@ type Account struct {
 	// Paused keeps routing off it; Priority is "first", "last" or ""
 	// (normal), among its provider's accounts; Renews is the day its plan
 	// renews, YYYY-MM-DD, as entered ("" unknown).
-	Paused   bool   `json:"paused,omitempty"`
-	Priority string `json:"priority,omitempty"`
-	Renews   string `json:"renews,omitempty"`
+	// PausedUntil is when a paused account is used again by itself (zero:
+	// until resumed).
+	Paused      bool      `json:"paused,omitempty"`
+	PausedUntil time.Time `json:"paused_until,omitzero"`
+	Priority    string    `json:"priority,omitempty"`
+	Renews      string    `json:"renews,omitempty"`
 }
 
 // AccountPrefs are an account's settings as the Hub keeps them.
 type AccountPrefs struct {
-	Paused   bool   `json:"paused,omitempty"`
-	Priority string `json:"priority,omitempty"`
-	Renews   string `json:"renews,omitempty"`
+	Paused      bool      `json:"paused,omitempty"`
+	PausedUntil time.Time `json:"paused_until,omitzero"`
+	Priority    string    `json:"priority,omitempty"`
+	Renews      string    `json:"renews,omitempty"`
 }
 
 // Prefs are a's settings.
 func (a Account) Prefs() AccountPrefs {
-	return AccountPrefs{Paused: a.Paused, Priority: a.Priority, Renews: a.Renews}
+	return AccountPrefs{Paused: a.Paused, PausedUntil: a.PausedUntil, Priority: a.Priority, Renews: a.Renews}
 }
 
 // PoolSummary mirrors GET /paddock/pool/summary: real-time pool headroom,
@@ -265,6 +273,8 @@ type RouteEntry struct {
 	AccountID string  `json:"account_id,omitempty"`
 	Tokens    int64   `json:"tokens,omitempty"`
 	CostUSD   float64 `json:"cost_usd,omitempty"`
+	// Split is Tokens' input as the prompt cache split it, and its output.
+	Split TokenSplit `json:"split,omitzero"`
 	// Reason, TierReason and Decision as the gateway's codes, for the
 	// page to say in the UI language (nil from a gateway that sends none).
 	ReasonCodes  []ReasonCode  `json:"reason_codes,omitempty"`

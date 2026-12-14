@@ -293,3 +293,21 @@ func Bytes(n int64) string {
 	}
 	return fmt.Sprintf("%.1f GB", float64(n)/1024/1024/1024)
 }
+
+// CacheText is how the prompt cache split some input, the same words on
+// every page: "92% from cache · 40k written", "命中 92% · 写入 40k".
+func CacheText(s client.TokenSplit) string {
+	out := T("{0}% from cache", fmt.Sprintf("%.0f", s.Hit))
+	if s.Write > 0 {
+		out += " · " + T("{0} written", TokensText(s.Write))
+	}
+	return out
+}
+
+// TokensTip is input and output in full, split as CacheText splits it:
+// for a tooltip ("Input 1.2M: 1.1M from cache (92%), 40k written, 60k
+// fresh · Output 12k").
+func TokensTip(s client.TokenSplit) string {
+	return T("Input {0}: {1} from cache ({2}%), {3} written to cache, {4} fresh · Output {5}",
+		TokensText(s.In), TokensText(s.Read), fmt.Sprintf("%.0f", s.Hit), TokensText(s.Write), TokensText(s.Fresh), TokensText(s.Out))
+}

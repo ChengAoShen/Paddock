@@ -320,7 +320,7 @@ func (s *Store) CopyChain(id, session string, strip bool) ([]Message, error) {
 
 // Usage is a session's latest usage: the context now, and the tokens of
 // all its turns. InputTokens counts all input, CachedTokens the part of
-// it read from the cache.
+// it read from the cache, CacheWriteTokens the part written to it.
 type Usage struct {
 	Session      string          `json:"session"`
 	Used         int64           `json:"used"` // context tokens in use
@@ -329,29 +329,34 @@ type Usage struct {
 	InputTokens  int64           `json:"input_tokens,omitempty"`
 	OutputTokens int64           `json:"output_tokens,omitempty"`
 	CachedTokens int64           `json:"cached_tokens,omitempty"`
-	Updated      time.Time       `json:"updated"`
+	// CacheWriteTokens is the part of InputTokens written to the cache.
+	CacheWriteTokens int64     `json:"cache_write_tokens,omitempty"`
+	Updated          time.Time `json:"updated"`
 }
 
 // SetUsage records a session's usage: the context and the cost as they
 // are now (a cost not told keeps the last one), the tokens added to
 // those counted so far.
 func (s *Store) SetUsage(u Usage) error {
-	_, err := s.db.Exec(`INSERT INTO usage(session_id, used, size, cost, input_tokens, output_tokens, cached_tokens, updated) VALUES(?,?,?,?,?,?,?,?)
+	_, err := s.db.Exec(`INSERT INTO usage(session_id, used, size, cost, input_tokens, output_tokens, cached_tokens, cache_write_tokens, updated) VALUES(?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(session_id) DO UPDATE SET used=excluded.used, size=excluded.size,
 		cost=CASE WHEN excluded.cost='' THEN usage.cost ELSE excluded.cost END,
 		input_tokens=usage.input_tokens+excluded.input_tokens, output_tokens=usage.output_tokens+excluded.output_tokens,
-		cached_tokens=usage.cached_tokens+excluded.cached_tokens, updated=excluded.updated`,
-		u.Session, u.Used, u.Size, string(u.Cost), u.InputTokens, u.OutputTokens, u.CachedTokens, now())
+		cached_tokens=usage.cached_tokens+excluded.cached_tokens, cache_write_tokens=usage.cache_write_tokens+excluded.cache_write_tokens,
+		updated=excluded.updated`,
+		u.Session, u.Used, u.Size, string(u.Cost), u.InputTokens, u.OutputTokens, u.CachedTokens, u.CacheWriteTokens, now())
 	return err
 }
 
 // AddTokens adds a turn's tokens to a session's usage, leaving its
-// context and cost as they are.
-func (s *Store) AddTokens(session string, input, output, cached int64) error {
-	_, err := s.db.Exec(`INSERT INTO usage(session_id, input_tokens, output_tokens, cached_tokens, updated) VALUES(?,?,?,?,?)
+// context and cost as they are: input is all of it, cached the part read
+// from the cache, written the part written to it.
+func (s *Store) AddTokens(session string, input, output, cached, written int64) error {
+	_, err := s.db.Exec(`INSERT INTO usage(session_id, input_tokens, output_tokens, cached_tokens, cache_write_tokens, updated) VALUES(?,?,?,?,?,?)
 		ON CONFLICT(session_id) DO UPDATE SET input_tokens=usage.input_tokens+excluded.input_tokens,
-		output_tokens=usage.output_tokens+excluded.output_tokens, cached_tokens=usage.cached_tokens+excluded.cached_tokens, updated=excluded.updated`,
-		session, input, output, cached, now())
+		output_tokens=usage.output_tokens+excluded.output_tokens, cached_tokens=usage.cached_tokens+excluded.cached_tokens,
+		cache_write_tokens=usage.cache_write_tokens+excluded.cache_write_tokens, updated=excluded.updated`,
+		session, input, output, cached, written, now())
 	return err
 }
 
@@ -359,8 +364,8 @@ func (s *Store) AddTokens(session string, input, output, cached int64) error {
 func (s *Store) GetUsage(session string) Usage {
 	u := Usage{Session: session}
 	var cost, upd string
-	if s.db.QueryRow(`SELECT used, size, cost, input_tokens, output_tokens, cached_tokens, updated FROM usage WHERE session_id=?`, session).
-		Scan(&u.Used, &u.Size, &cost, &u.InputTokens, &u.OutputTokens, &u.CachedTokens, &upd) == nil {
+	if s.db.QueryRow(`SELECT used, size, cost, input_tokens, output_tokens, cached_tokens, cache_write_tokens, updated FROM usage WHERE session_id=?`, session).
+		Scan(&u.Used, &u.Size, &cost, &u.InputTokens, &u.OutputTokens, &u.CachedTokens, &u.CacheWriteTokens, &upd) == nil {
 		if cost != "" {
 			u.Cost = json.RawMessage(cost)
 		}

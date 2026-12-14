@@ -7,13 +7,39 @@ import (
 	"unicode/utf8"
 )
 
+// TokenSplit is input as the prompt cache split it: In is every input
+// token, Read the part read from the cache (billed at about a tenth of
+// input), Write the part written to it (1.25x input, 2x for the 1-hour
+// cache), Fresh the rest; Hit is Read as a percentage of In. Every page
+// that shows tokens (a session's context card and usage line, the
+// routing log, an account's requests line) splits them so, so their
+// numbers agree.
+type TokenSplit struct {
+	In, Read, Write, Fresh, Out int64
+	Hit                         float64
+}
+
+// SplitTokens splits in (all input) by read and write, clamped so a
+// count over-reported by an agent never gives more than all of it.
+func SplitTokens(in, read, write, out int64) TokenSplit {
+	s := TokenSplit{In: max(in, 0), Out: max(out, 0)}
+	s.Read = max(0, min(read, s.In))
+	s.Write = max(0, min(write, s.In-s.Read))
+	s.Fresh = s.In - s.Read - s.Write
+	if s.In > 0 {
+		s.Hit = float64(s.Read) / float64(s.In) * 100
+	}
+	return s
+}
+
 // ContextBreakdown combines reported usage with estimates from the visible
 // transcript. The percentages describe the relative share of its text buckets.
 type ContextBreakdown struct {
 	TokensIn, TokensOut, TokensCached int64
+	TokensCacheWrite                  int64
 	ContextUsed, ContextSize          int64
 	CacheHitRate                      float64
-	FreshInput                        int64
+	FreshInput                        int64 // input neither read from nor written to the cache
 
 	UserTokens, AssistantTokens, ToolTokens, ThinkingTokens int64
 	UserPct, AssistantPct, ToolPct, ThinkingPct             float64
@@ -29,13 +55,12 @@ func AnalyzeContext(d *SessionDetail) ContextBreakdown {
 	}
 	a := d.Agent
 	b := ContextBreakdown{
-		TokensIn: a.TokensIn, TokensOut: a.TokensOut, TokensCached: a.TokensCached,
+		TokensIn: a.TokensIn, TokensOut: a.TokensOut, TokensCached: a.TokensCached, TokensCacheWrite: a.TokensCacheWrite,
 		ContextUsed: a.ContextUsed, ContextSize: a.ContextSize,
 	}
 	if b.TokensIn > 0 {
-		cached := max(0, min(b.TokensIn, b.TokensCached))
-		b.CacheHitRate = float64(cached) / float64(b.TokensIn) * 100
-		b.FreshInput = b.TokensIn - cached
+		s := SplitTokens(a.TokensIn, a.TokensCached, a.TokensCacheWrite, a.TokensOut)
+		b.CacheHitRate, b.FreshInput = s.Hit, s.Fresh
 	}
 	for _, item := range d.Items {
 		switch item.Kind {

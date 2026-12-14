@@ -21,12 +21,14 @@ var listPrices = pricing.New(nil, 0)
 // /v1/usage/direct). CostUSD is as the agents told it, else list price
 // for the model; Priced is how many sessions had a cost either way.
 type DirectUsage struct {
-	Sessions     int     `json:"sessions"`
-	Priced       int     `json:"priced"`
-	InputTokens  int64   `json:"input_tokens"`
-	OutputTokens int64   `json:"output_tokens"`
-	CachedTokens int64   `json:"cached_tokens"`
-	CostUSD      float64 `json:"cost_usd"`
+	Sessions     int   `json:"sessions"`
+	Priced       int   `json:"priced"`
+	InputTokens  int64 `json:"input_tokens"`
+	OutputTokens int64 `json:"output_tokens"`
+	CachedTokens int64 `json:"cached_tokens"`
+	// CacheWriteTokens is the part of InputTokens written to the cache.
+	CacheWriteTokens int64   `json:"cache_write_tokens,omitempty"`
+	CostUSD          float64 `json:"cost_usd"`
 }
 
 // withEstimatedCost fills a session's cost from list prices when the
@@ -35,8 +37,9 @@ func withEstimatedCost(u store.Usage, model string) store.Usage {
 	if len(u.Cost) != 0 || model == "" || u.InputTokens+u.OutputTokens == 0 {
 		return u
 	}
-	fresh := max(u.InputTokens-u.CachedTokens, 0)
-	usd, ok := listPrices.Cost(model, pricing.Tokens{Input: int(fresh), Output: int(u.OutputTokens), CacheRead: int(u.CachedTokens)})
+	// a cache write is priced as one, not as fresh input
+	fresh := max(u.InputTokens-u.CachedTokens-u.CacheWriteTokens, 0)
+	usd, ok := listPrices.Cost(model, pricing.Tokens{Input: int(fresh), Output: int(u.OutputTokens), CacheRead: int(u.CachedTokens), CacheWrite: int(u.CacheWriteTokens)})
 	if !ok {
 		return u
 	}
@@ -98,6 +101,7 @@ func sumDirect(metas []agentd.Meta, usage func(id string) store.Usage) DirectUsa
 		out.InputTokens += u.InputTokens
 		out.OutputTokens += u.OutputTokens
 		out.CachedTokens += u.CachedTokens
+		out.CacheWriteTokens += u.CacheWriteTokens
 		if len(u.Cost) != 0 {
 			out.Priced++
 			out.CostUSD += costUSD(u.Cost)

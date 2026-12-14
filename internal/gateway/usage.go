@@ -25,7 +25,9 @@ type ledgerRow struct {
 	provider, account   string
 	label               string
 	tokensIn, tokensOut int64
-	cost                float64
+	// the parts of tokensIn read from the prompt cache and written to it
+	cacheRead, cacheWrite int64
+	cost                  float64
 }
 
 const (
@@ -68,14 +70,17 @@ type SessionUsage struct {
 
 // SessionAccountUsage is what a session used of one account.
 type SessionAccountUsage struct {
-	Provider     string    `json:"provider"`
-	Account      string    `json:"account"` // the account's id
-	Label        string    `json:"label"`
-	Requests     int       `json:"requests"`
-	InputTokens  int64     `json:"input_tokens"`
-	OutputTokens int64     `json:"output_tokens"`
-	CostUSD      float64   `json:"cost_usd,omitempty"`
-	LastUsed     time.Time `json:"last_used"`
+	Provider     string `json:"provider"`
+	Account      string `json:"account"` // the account's id
+	Label        string `json:"label"`
+	Requests     int    `json:"requests"`
+	InputTokens  int64  `json:"input_tokens"`
+	OutputTokens int64  `json:"output_tokens"`
+	// the parts of InputTokens read from the prompt cache and written to it
+	CacheReadTokens  int64     `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens int64     `json:"cache_write_tokens,omitempty"`
+	CostUSD          float64   `json:"cost_usd,omitempty"`
+	LastUsed         time.Time `json:"last_used"`
 	// Windows are the session's estimated share of each of the account's
 	// windows now.
 	Windows []WindowShare `json:"windows,omitempty"`
@@ -114,6 +119,8 @@ func (g *Gateway) SessionsUsage(only string) []SessionUsage {
 		u.Requests++
 		u.InputTokens += r.tokensIn
 		u.OutputTokens += r.tokensOut
+		u.CacheReadTokens += r.cacheRead
+		u.CacheWriteTokens += r.cacheWrite
 		u.CostUSD += r.cost
 		u.LastUsed = r.at
 		u.Label = r.label

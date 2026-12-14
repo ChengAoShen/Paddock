@@ -385,11 +385,11 @@ func TestNoteLines(t *testing.T) {
 // too), the cost and the turns.
 func TestUsageTip(t *testing.T) {
 	nui.SetLang("en")
-	a := client.Agent{TokensIn: 1300, TokensOut: 50, TokensCached: 1200, CostUSD: .25, Turns: 3}
-	if got, want := usageTip(a), "1.3k Input (1.2k cached) · 50 Output · $0.25 · 3 turns"; got != want {
+	a := client.Agent{TokensIn: 1300, TokensOut: 50, TokensCached: 1200, TokensCacheWrite: 60, CostUSD: .25, Turns: 3}
+	if got, want := usageTip(a), "1.3k Input (92% from cache · 60 written) · 50 Output · $0.25 · 3 turns"; got != want {
 		t.Errorf("usageTip = %q, want %q", got, want)
 	}
-	a.TokensCached = 0
+	a.TokensCached, a.TokensCacheWrite = 0, 0
 	if got, want := usageTip(a), "1.3k Input · 50 Output · $0.25 · 3 turns"; got != want {
 		t.Errorf("usageTip = %q, want %q", got, want)
 	}

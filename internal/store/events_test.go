@@ -110,6 +110,11 @@ func TestEventsMigrationFromV9(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Migration 10 (usage cache writes) came in the same release; undo it
+	// too, so the store really is a v9 one.
+	if _, err := s.db.Exec(`ALTER TABLE usage DROP COLUMN cache_write_tokens`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.db.Exec(`PRAGMA user_version = 9`); err != nil {
 		t.Fatal(err)
 	}

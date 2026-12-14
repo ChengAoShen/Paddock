@@ -88,3 +88,18 @@ func TestFlowTotalsCountRequests(t *testing.T) {
 		t.Fatalf("totals %+v (routes %d)", tot, len(g.Routes()))
 	}
 }
+
+// A flow edge keeps the cache's part of its input, summed over requests:
+// without it /paddock/flow showed a cached conversation as uncached.
+func TestFlowKeepsCacheSplit(t *testing.T) {
+	f := &flowLog{mins: map[int64]map[string]*FlowEdge{}}
+	at := time.Now()
+	for range 2 {
+		f.add(RouteEntry{Time: at, Session: "s", Model: "group/auto", Provider: "claude", AccountID: "a", Status: 200,
+			InputTokens: 120_000, CacheReadTokens: 100_000, CacheWriteTokens: 15_000, OutputTokens: 300}, nil)
+	}
+	edges := f.since(at.Add(-time.Minute))
+	if len(edges) != 1 || edges[0].InputTokens != 240_000 || edges[0].CacheReadTokens != 200_000 || edges[0].CacheWriteTokens != 30_000 {
+		t.Fatalf("edges %+v", edges)
+	}
+}

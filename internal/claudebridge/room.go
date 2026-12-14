@@ -115,11 +115,13 @@ func (b *Bridge) letGo() {
 	if r == nil {
 		r = parked
 	}
-	var s *suspended
+	var s, e *suspended
 	if r != nil {
 		r.mu.Lock()
 		if r == idle {
 			s = r.suspensionLocked() // its conversation resumes its session
+		} else {
+			e = r.endedLocked() // its tool results branch off its session
 		}
 		r.state = stDead
 		r.stopTimer()
@@ -131,8 +133,9 @@ func (b *Bridge) letGo() {
 		return
 	}
 	b.addSuspended(s)
+	b.keepEnded(e)
 	if r == parked {
-		b.opt.Log.Info("claude bridge: a run waiting on tool results is let go to make room; its conversation goes on in a new run told it all",
+		b.opt.Log.Info("claude bridge: a run waiting on tool results is let go to make room; its tool results go on in its session, kept",
 			"account", accountName(r.dir), "waited", time.Since(parkedAt).Round(time.Second), "context_tokens", parkedTokens, "most", b.opt.MaxRuns)
 	}
 	r.proc.Kill()

@@ -595,7 +595,7 @@ func eventRead(c *ui.Context, w *client.Workspace, e client.Event) {
 	field(nui.T("Deadline"), nui.FullTime(e.DeadlineAt))
 	if name, _, gone := targetName(w, e.SessionID); e.SessionID != "" {
 		if gone {
-			name = nui.T("The agent it goes to is gone")
+			name = nui.T("The target agent no longer exists")
 		}
 		field(nui.T("Who does it"), name)
 	}
