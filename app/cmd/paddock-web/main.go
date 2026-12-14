@@ -32,7 +32,7 @@ func main() {
 	client.SetLanguage(lang, lang != "zh")
 	start := hashRoute()
 	if start == "" {
-		start = "/board"
+		start = "/home" // the Overview in its default layout, on sample data
 	}
 	phone := queryPhone()
 	// The demo shows the Secretary Bot on, with its sample conversation

@@ -69,7 +69,7 @@ var cardAllowed = map[string]int{
 	"pages/session/allowance.go":              1, // U6
 	"pages/session/background.go":             6, // U6
 	"pages/session/colbar.go":                 1, // U6
-	"pages/session/composer.go":               5, // U6
+	"pages/session/composer.go":               4, // U6
 	"pages/session/dock.go":                   1, // U6
 	"pages/session/find.go":                   1, // U6
 	"pages/session/fork.go":                   1, // U6

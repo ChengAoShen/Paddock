@@ -410,7 +410,7 @@ func proposalCard(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, se
 			if session != "" && nui.Btn(c, nui.T("Send to Bot instead"), "", nui.BtnDefault, nui.BtnSm).Disabled(prop.busy).Clicked() {
 				raw := prop.raw
 				st.proposal = nil
-				sendToBot(p, st, session, route, raw)
+				sendToBot(p, st, session, raw)
 			}
 			if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnSm).Disabled(prop.busy).Clicked() {
 				st.proposal = nil
@@ -472,8 +472,8 @@ func confirmProposal(p *nui.Page, w *client.Workspace, st *state, session string
 		}
 		kind := prop.kind
 		st.proposal = nil
-		if strings.TrimSpace(st.message) == prop.raw {
-			st.message = ""
+		if strings.TrimSpace(st.comp.Text) == prop.raw {
+			st.comp.Text = ""
 		}
 		if kind == proposalRule {
 			p.App.Toast(nui.T("Automatic rule created"))

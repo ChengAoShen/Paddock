@@ -20,8 +20,11 @@ func init() {
 }
 
 type state struct {
-	message  string
+	// comp is the line to the Secretary Bot (the shared compact composer):
+	// its Text is the draft.
+	comp     nui.MiniComposer
 	sending  bool
+	chat     ui.ListState // the Bot widget's messages
 	proposal *botProposal
 	// gallery is the add-widget dialog (sheet on a phone) while open.
 	gallery galleryState
@@ -90,46 +93,51 @@ func botRoute(w *client.Workspace) (session, route string) {
 // composer is the line to the Secretary Bot at the bottom of its widget:
 // what is typed goes to it (or becomes a proposal to confirm, or a new
 // task when there is no Bot).
-func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
-	session, route := botRoute(w)
-	ui.Column(c).Gap(8).MinWidth(0).Shrink(0).Children(func() {
-		// The line to it follows what it said, not the column's foot: a
-		// full-column Bot is taller than the window.
-		ui.Row(c).Gap(8).Children(func() {
-			input := nui.TextBox(c, &st.message, nui.T("Say something, or assign a task…")).Grow(1).MinWidth(0)
-			button := nui.Btn(c, nui.T("Send"), "", nui.BtnPrimary, nui.BtnMd).Disabled(st.sending)
-			nui.IconBtn(c, "plus", nui.T("Create"), 16).PopoverMenuButton(func(m *ui.Menu) {
-				if m.Item(nui.T("New task")).Chosen() {
-					p.App.OpenNew(nui.NewAt{})
-				}
-				if m.Item(nui.T("New event")).Chosen() {
-					p.Go("/plan?new=1")
-				}
-			}, nui.MenuLook(c))
-			if st.sending || (!input.Submitted() && !button.Clicked()) {
+//
+// It is the conversation's composer in small (nui.MiniComposer: attach,
+// paste, Send, Stop), with New project and New task beside it. d is the
+// Bot's conversation when it has one: while it works, Stop shows.
+func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, d *client.SessionDetail) {
+	session, _ := botRoute(w)
+	working := d != nil && (d.Busy || d.Agent.Status == client.StatusRunning)
+	send := func() {
+		if st.sending {
+			return
+		}
+		message := strings.TrimSpace(st.comp.Text)
+		if message == "" && len(st.comp.Ats.List) == 0 {
+			return
+		}
+		if _, hasWS := p.App.Backend().Source().(client.WorkspaceAPI); hasWS && nui.Can(w, "full") && len(st.comp.Ats.List) == 0 {
+			if prop := parseBotProposal(message, time.Now()); prop != nil {
+				prop.projectID = defaultProposalProject(w, message, prop.kind == proposalRule)
+				st.proposal = prop
 				return
 			}
-			message := strings.TrimSpace(st.message)
-			if message == "" {
-				if session == "" {
-					p.App.OpenNew(nui.NewAt{})
-				}
-				return
+		}
+		if session == "" {
+			// No Bot to take it: a conversation starts with it as its
+			// first message, in the default project and program.
+			newConversation(p, w, st, message)
+			return
+		}
+		sendToBot(p, st, session, message)
+	}
+	stop := func() {
+		p.App.Do(func(ctx context.Context, s client.Source) error { return s.Control(ctx, session, "cancel") },
+			func() { p.App.Reload("session:" + session) })
+	}
+	ui.Row(c).Gap(8).AlignItems(ui.End).MinWidth(0).Shrink(0).Children(func() {
+		ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+			st.comp.Draw(c, p, "home-bot-line", nui.T("Say something, or assign a task…"), working, st.sending, send, stop)
+		})
+		ui.Column(c).Gap(6).Shrink(0).Children(func() {
+			if nui.Btn(c, nui.T("New project"), "folder", nui.BtnDefault, nui.BtnXs).Clicked() {
+				p.App.OpenNew(nui.NewAt{Pane: "folder"})
 			}
-			if _, hasWS := p.App.Backend().Source().(client.WorkspaceAPI); hasWS && nui.Can(w, "full") {
-				if prop := parseBotProposal(message, time.Now()); prop != nil {
-					prop.projectID = defaultProposalProject(w, message, prop.kind == proposalRule)
-					st.proposal = prop
-					return
-				}
+			if nui.Btn(c, nui.T("New task"), "plus", nui.BtnDefault, nui.BtnXs).Clicked() {
+				p.App.OpenNew(nui.NewAt{})
 			}
-			if session == "" {
-				// No Bot to take it: a conversation starts with it as its
-				// first message, in the default project and program.
-				newConversation(p, w, st, message)
-				return
-			}
-			sendToBot(p, st, session, route, message)
 		})
 	})
 }
@@ -140,7 +148,7 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 func newConversation(p *nui.Page, w *client.Workspace, st *state, message string) {
 	dir := newmenu.DefaultProject(w)
 	if dir == "" || newmenu.DefaultMember(w, "").Program == "" {
-		st.message = ""
+		st.comp.Clear()
 		p.App.OpenNew(nui.NewAt{Prompt: message})
 		return
 	}
@@ -150,24 +158,38 @@ func newConversation(p *nui.Page, w *client.Workspace, st *state, message string
 		if err != nil {
 			return // the App's toast says why; the line keeps what was typed
 		}
-		st.message = ""
+		st.comp.Clear()
 		if id != "" {
 			p.Go("/session/" + id)
 		}
 	})
 }
 
-func sendToBot(p *nui.Page, st *state, session, route, message string) {
+// sendToBot sends message (with the line's attachments when it is the
+// line's draft) to the Bot's conversation and stays on the Overview: the
+// reply shows in the widget.
+func sendToBot(p *nui.Page, st *state, session, message string) {
+	in := client.PromptInput{Text: message}
+	if strings.TrimSpace(st.comp.Text) == message {
+		for _, at := range st.comp.Ats.List {
+			if at.Image() {
+				in.Images = append(in.Images, client.ImageInput{Data: at.Data, Mime: at.Mime})
+			} else {
+				in.Files = append(in.Files, client.FileInput{Name: at.Name, Data: at.Data})
+			}
+		}
+	}
 	st.sending = true
 	p.App.DoErr(func(ctx context.Context, src client.Source) error {
-		return src.Prompt(ctx, session, client.PromptInput{Text: message})
+		return src.Prompt(ctx, session, in)
 	}, func(err error) {
 		st.sending = false
 		if err == nil {
-			if strings.TrimSpace(st.message) == message {
-				st.message = ""
+			if strings.TrimSpace(st.comp.Text) == message {
+				st.comp.Clear()
 			}
-			p.Go(route)
+			st.chat.ScrollToEnd()
+			p.App.Reload("session:" + session)
 		}
 	})
 }

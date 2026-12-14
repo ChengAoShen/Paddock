@@ -32,10 +32,10 @@ func at(kind string, x, y, w, h int) grid.Placement {
 // defaultDesk is SPEC §2's computer layout.
 func defaultDesk() []grid.Placement {
 	return []grid.Placement{
-		at("bot", 0, 0, 2, 4), at("needs", 2, 0, 2, 3), at("quota", 4, 0, 2, 3),
-		at("running", 2, 3, 2, 3), at("routes", 4, 3, 2, 2), at("org", 0, 4, 2, 3),
-		at("plan", 4, 5, 2, 2), at("timeline", 0, 7, 4, 2), at("deliv", 4, 7, 1, 1),
-		at("devices", 5, 7, 1, 1),
+		// Rows 2/2/1 high: the Secretary down all three on the left.
+		at("bot", 0, 0, 2, 5),
+		at("needs", 2, 0, 2, 2), at("org", 2, 2, 2, 2), at("running", 2, 4, 2, 1),
+		at("quota", 4, 0, 2, 2), at("routes", 4, 2, 2, 2), at("plan", 4, 4, 2, 1),
 	}
 }
 

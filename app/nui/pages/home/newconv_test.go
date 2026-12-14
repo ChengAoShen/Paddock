@@ -28,7 +28,7 @@ func TestOverviewSendStartsConversation(t *testing.T) {
 		t.Fatal("the sample has the Bot on")
 	}
 	before := len(a.Workspace().Tasks)
-	homeState(a).message = "fix the login bug"
+	homeState(a).comp.Text = "fix the login bug"
 	tt.Frame()
 	if err := tt.Click("Send"); err != nil {
 		t.Fatal(err)
@@ -54,7 +54,7 @@ func TestOverviewSendStartsConversation(t *testing.T) {
 	if task == nil || task.Title != "fix the login bug" {
 		t.Fatalf("no task led by %q with the message: %+v", id, task)
 	}
-	if homeState(a).message != "" {
-		t.Fatalf("the line kept %q", homeState(a).message)
+	if homeState(a).comp.Text != "" {
+		t.Fatalf("the line kept %q", homeState(a).comp.Text)
 	}
 }

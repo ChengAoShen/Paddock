@@ -363,21 +363,9 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 }
 
 // roundBtn is the send and stop button (.sendbtn): 32 round, the accent.
+// It is nui.RoundBtn, which the Overview's compact composer shares.
 func roundBtn(c *ui.Context, icon, label string, off bool) ui.Element {
-	k := nui.Tok(c)
-	b := ui.ButtonBase(c).Size(32, 32).Radius(16).Background(k.Accent).TextColor(k.AccentFG).Center().Shrink(0).Label(label).Disabled(off)
-	if off {
-		b.Opacity(.35)
-	} else if b.Hovered() {
-		b.Opacity(.9)
-	}
-	return b.Children(func() {
-		if icon == "stop" {
-			nui.IconFill(c, "stop", 14)
-		} else {
-			nui.Icon(c, icon, 16)
-		}
-	})
+	return nui.RoundBtn(c, icon, label, off)
 }
 
 // workingDelivery is how a message sent while the agent works goes: as

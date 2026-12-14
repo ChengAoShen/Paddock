@@ -1,6 +1,7 @@
 package home
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -99,10 +100,23 @@ func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 	}
 	st := homeState(p.App)
 	session, route := botRoute(w)
+	var detail *client.SessionDetail
+	if !p.Phone && hh > 1 && session != "" {
+		// The same cache entry as the conversation page: live.
+		d := nui.Load(p.App, "session:"+session, func(ctx context.Context, s client.Source) (*client.SessionDetail, error) {
+			return s.Session(ctx, session)
+		})
+		if d.Ready {
+			detail = d.Value
+		}
+	}
 	ui.Column(c).Gap(9).Grow(1).MinHeight(0).MinWidth(0).Clip().Children(func() {
 		switch {
 		case !on:
 			botOff(c, p, w, false)
+		case !p.Phone && hh > 1 && session != "":
+			// The conversation in place: the reply streams in here.
+			chatList(c, p, st, session, detail)
 		case sec.Last == "":
 			nui.Note(c, nui.T("Tell it what you want done, such as \"finish the login page by Friday\"."))
 		default:
@@ -138,8 +152,49 @@ func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 	// The line stays while the Bot is off: what is typed still becomes a
 	// plan to confirm, or a new task.
 	if botComposer(p.Phone, hh) {
-		composer(c, p, w, st)
+		composer(c, p, w, st, detail)
 	}
+}
+
+// chatList is the Bot's recent messages (what the person said, what it
+// said), scrolling, following the end unless scrolled up.
+func chatList(c *ui.Context, p *nui.Page, st *state, session string, d *client.SessionDetail) {
+	k := nui.Tok(c)
+	var msgs []client.Item
+	if d != nil {
+		for _, it := range d.Items {
+			if (it.Kind == "user" || it.Kind == "agent") && strings.TrimSpace(it.Text) != "" {
+				msgs = append(msgs, it)
+			}
+		}
+	}
+	if len(msgs) > 12 {
+		msgs = msgs[len(msgs)-12:]
+	}
+	if len(msgs) == 0 {
+		nui.Note(c, nui.T("Tell it what you want done, such as \"finish the login page by Friday\"."))
+		return
+	}
+	st.chat.FollowEnd = true
+	ui.Box(c).Grow(1).MinHeight(0).Children(func() {
+		ui.List(c, &st.chat, len(msgs), func(i int) {
+			it := msgs[i]
+			row := ui.Row(c).Gap(8).AlignItems(ui.Start).MinWidth(0).Padding(0, 0, 8, 0)
+			if it.Kind == "user" {
+				row.Justify(ui.End)
+			}
+			row.Children(func() {
+				if it.Kind == "user" {
+					kit.Panel(c, k.AccentSoft).Shrink(1).Children(func() {
+						ui.Text(c, plainReply(it.Text)).FontSize(nui.FSSm).LineHeight(1.5).TextColor(k.Text)
+					})
+					return
+				}
+				kit.SecretaryAvatar(c, 22)
+				ui.Text(c, plainReply(it.Text)).FontSize(nui.FSSm).LineHeight(1.5).TextColor(k.Text).Shrink(1).MinWidth(0)
+			})
+		})
+	})
 }
 
 // botLines is how many lines of what the Bot said last its widget shows:
