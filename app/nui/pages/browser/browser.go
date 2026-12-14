@@ -201,6 +201,7 @@ func Content(c *ui.Context, p *nui.Page) {
 			tip = sub
 		}
 		nui.PageHead(c, nui.T("Browser"), sub, nil).Tooltip(tip)
+		InstallSheet(c, p)
 		if (runtime.GOOS == "ios" || runtime.GOOS == "android") && !remote {
 			nui.Empty(c, nui.T("Only on a desktop"), func() {
 				ui.Text(c, nui.T("It runs on the Hub's machine")).TextAlign(ui.Center)
@@ -514,35 +515,6 @@ func extensionCard(c *ui.Context, p *nui.Page, st status, hb client.HubBrowser, 
 			})
 		})
 		details(c, p, st)
-	})
-}
-
-// installExtension opens chrome://extensions with the extension's folder
-// copied (and shown, on this computer), or asks the Hub to.
-func installExtension(c *ui.Context, p *nui.Page, hub bool, hb client.HubBrowser) {
-	local := browserFactory(p.App).newBrowser
-	extAPI, _ := hb.(client.BrowserExtensionAPI)
-	p.App.Do(func(ctx context.Context, _ client.Source) error {
-		if hub {
-			if extAPI == nil {
-				return client.ErrUnsupported
-			}
-			_, err := extAPI.InstallBrowserExtension(ctx)
-			return err
-		}
-		dir, err := local().LaunchForExtensionInstall(ctx)
-		if dir != "" {
-			p.App.Update(func() {
-				c.Services().WriteClipboard(dir)
-				if r, ok := p.App.Backend().(nui.Revealer); ok {
-					r.Reveal(dir)
-				}
-			})
-		}
-		return err
-	}, func() {
-		p.App.Toast(nui.T("Opened chrome://extensions and copied extension folder"))
-		p.App.Reload(statusKey)
 	})
 }
 

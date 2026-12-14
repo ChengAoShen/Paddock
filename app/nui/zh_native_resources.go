@@ -618,8 +618,18 @@ func init() {
 		"Connected · {0} tabs in group":        "已连接 · 标签组内 {0} 个标签页",
 		"Reuses your everyday Chrome logins. Agents can only see and control tabs inside the blue Paddock tab group.": "直接复用日常 Chrome 的登录态。Agent 只能查看和操作蓝色 Paddock 标签组内的标签页。",
 		"1. Turn on Developer mode in chrome://extensions  2. Click Load unpacked and pick the opened folder.":        "1. 在 chrome://extensions 打开开发者模式  2. 点「加载已解压的扩展程序」并选择打开的文件夹。",
-		"Copy extension folder":                                  "复制扩展路径",
-		"Opened chrome://extensions and copied extension folder": "已打开 chrome://extensions 并复制扩展目录路径",
+		"Copy extension folder":                              "复制扩展路径",
+		"Open the extensions page":                           "打开扩展页",
+		"Opens chrome://extensions in your everyday Chrome.": "在你日常使用的 Chrome 里打开 chrome://extensions。",
+		"Open chrome://extensions":                           "打开 chrome://extensions",
+		"Open it again":                                      "再打开一次",
+		"Turn on Developer mode":                             "打开开发者模式",
+		"It is the switch at the top right of that page.":    "就是那个页面右上角的开关。",
+		"Load the folder":                                    "加载文件夹",
+		"Click Load unpacked, then pick this folder.":        "点「加载已解压的扩展程序」，再选这个文件夹。",
+		"Copy folder path":                                   "复制文件夹路径",
+		"Show the folder":                                    "在访达中显示文件夹",
+		"Show the zip":                                       "显示压缩包",
 	} {
 		zhNative[en] = zh
 	}
