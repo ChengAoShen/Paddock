@@ -1,6 +1,7 @@
 package session
 
 import (
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -37,7 +38,7 @@ func (h hiddenSet) has(i int) bool { return i < len(h) && h[i] }
 func turnsOf(items []client.Item, st *state, w *client.Workspace, busy bool) (map[int]*turn, hiddenSet) {
 	var starts []int
 	for i := range items {
-		if it := &items[i]; it.Kind == "user" && !it.Steered {
+		if it := &items[i]; startsTurn(it) {
 			starts = append(starts, i)
 		}
 	}
@@ -93,6 +94,16 @@ func turnsOf(items []client.Item, st *state, w *client.Workspace, busy bool) (ma
 		}
 	}
 	return heads, hidden
+}
+
+// startsTurn: the person's message, or a message Paddock or the team
+// handed the agent (a note of where a prompt came from), begins a turn of
+// its own; a steered message belongs to the turn running.
+func startsTurn(it *client.Item) bool {
+	if it.Kind == "user" {
+		return !it.Steered
+	}
+	return it.Kind == "notice" && it.Note != nil && strings.HasPrefix(it.Note.Kind, "prompt_")
 }
 
 // kept marks in keep the items of a turn that show when it is folded: its
