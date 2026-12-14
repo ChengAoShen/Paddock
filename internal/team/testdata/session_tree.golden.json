@@ -1,0 +1,9 @@
+{
+  "session": "SESSION",
+  "kind": "agent",
+  "agent": "fake",
+  "model": "fake-small",
+  "status": "idle",
+  "title": "Dummy work",
+  "children": []
+}

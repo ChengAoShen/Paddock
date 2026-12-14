@@ -265,3 +265,55 @@ func TestSnapshotKeptOnlySoLong(t *testing.T) {
 		t.Fatalf("derived s1 state %s waiting %d", a.State, a.Waiting)
 	}
 }
+
+// The snapshot is reused until something wakes the watcher, a fetch in
+// flight across a wake does not revalidate it, and it is never kept past
+// snapMaxAge.
+func TestSnapshotCache(t *testing.T) {
+	body := `{"version":1,"agents":[{"ID":"s1","Task":"s1","Role":"lead","State":"running"}],"tasks":[{"ID":"s1","Lead":"s1","State":"running"}]}`
+	l, asked := snapHub(t, func() (int, string) { return http.StatusOK, body })
+	ctx := context.Background()
+	for i := 0; i < 3; i++ {
+		if _, err := l.Workspace(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := asked.Load(); n != 1 {
+		t.Fatalf("fetched %d times within the cache window", n)
+	}
+	l.wake()
+	l.Workspace(ctx)
+	if n := asked.Load(); n != 2 {
+		t.Fatalf("wake did not invalidate: %d fetches", n)
+	}
+	l.snapMu.Lock()
+	l.snapAt = time.Now().Add(-snapMaxAge - time.Second)
+	l.snapMu.Unlock()
+	l.Workspace(ctx)
+	if n := asked.Load(); n != 3 {
+		t.Fatalf("a stale snapshot was reused: %d fetches", n)
+	}
+}
+
+func TestSnapshotInFlightDoesNotRevalidate(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	var first atomic.Bool
+	body := `{"version":1,"agents":[],"tasks":[]}`
+	l, asked := snapHub(t, func() (int, string) {
+		if first.CompareAndSwap(false, true) {
+			close(started)
+			<-release
+		}
+		return http.StatusOK, body
+	})
+	done := make(chan struct{})
+	go func() { l.readSnapshot(context.Background()); close(done) }()
+	<-started
+	l.invalidateSnapshot()
+	close(release)
+	<-done
+	l.readSnapshot(context.Background())
+	if n := asked.Load(); n != 2 {
+		t.Fatalf("an in-flight fetch revalidated the cache: %d fetches", n)
+	}
+}

@@ -571,6 +571,24 @@ func (s *Store) Hidden() ([]string, error) {
 	return out, rows.Err()
 }
 
+// DeletedIDs is the set of sessions soft-deleted and not yet purged.
+func (s *Store) DeletedIDs() (map[string]bool, error) {
+	rows, err := s.db.Query(`SELECT id FROM sessions WHERE deleted != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 // SoftDelete marks sessions deleted; they are purged PurgeAfter later.
 func (s *Store) SoftDelete(ids []string) error {
 	return s.inTx(func(tx *sql.Tx) error {

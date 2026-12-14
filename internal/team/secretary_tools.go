@@ -6,13 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"paddock/internal/acp"
 	"paddock/internal/agentd"
-	"paddock/internal/agents"
 	"paddock/internal/mcpbus"
 	"paddock/internal/store"
 )
@@ -98,28 +98,6 @@ func nameOr(x store.Session) string {
 	return x.ID
 }
 
-// OverviewAgent is one agent in overview.
-type OverviewAgent struct {
-	Session string `json:"session"`
-	Name    string `json:"name,omitempty"`
-	Title   string `json:"title,omitempty"`
-	Agent   string `json:"agent"`
-	Model   string `json:"model,omitempty"`
-	Status  string `json:"status"`
-	// State is agents.StateOf of the session (internal/agents).
-	State    agents.State `json:"state"`
-	Project  string       `json:"project,omitempty"`
-	Team     string       `json:"team,omitempty"`
-	Device   string       `json:"device,omitempty"`
-	Report   string       `json:"report,omitempty"`
-	Error    string       `json:"error,omitempty"`
-	Waiting  int          `json:"waiting_approvals,omitempty"`
-	Turns    int          `json:"turns"`
-	Updated  string       `json:"updated"`
-	Mode     string       `json:"mode,omitempty"`
-	Worktree bool         `json:"worktree,omitempty"`
-}
-
 // Overview is the overview tool's answer.
 type Overview struct {
 	Now       string          `json:"now"`
@@ -135,9 +113,10 @@ type Overview struct {
 // threads.
 func (svc *secretarySvc) secAgents(self string) []agentd.Meta {
 	all, _ := svc.h.m.Sessions()
+	gone, _ := svc.h.db.DeletedIDs()
 	var out []agentd.Meta
 	for _, m := range all {
-		if m.ID == self || m.Role == agentd.RoleSecretary || m.Role == agentd.RoleAdvisor || m.SideOf != "" {
+		if gone[m.ID] || m.ID == self || m.Role == agentd.RoleSecretary || m.Role == agentd.RoleAdvisor || m.SideOf != "" {
 			continue
 		}
 		out = append(out, m)
@@ -166,6 +145,13 @@ func (svc *secretarySvc) overview(self string) Overview {
 		}
 	}
 	metas := svc.secAgents(self)
+	// Archived sessions are off the overview but stay addressable (secTarget).
+	off, _ := svc.h.db.Hidden()
+	archived := map[string]bool{}
+	for _, id := range off {
+		archived[id] = true
+	}
+	metas = slices.DeleteFunc(metas, func(m agentd.Meta) bool { return archived[m.ID] })
 	sort.Slice(metas, func(i, j int) bool { return metas[i].Updated.After(metas[j].Updated) })
 	projects := map[string]bool{}
 	teams := map[string]string{}
@@ -203,6 +189,15 @@ func (svc *secretarySvc) overview(self string) Overview {
 			}
 		}
 		ov.Agents = append(ov.Agents, x)
+	}
+	// Registered projects with no sessions are part of the person's work too.
+	if ps, err := svc.h.db.Projects(); err == nil {
+		for _, p := range ps {
+			if p.Repo != "" && !projects[p.Repo] {
+				projects[p.Repo] = true
+				ov.Projects = append(ov.Projects, firstNonEmpty(p.Name, filepath.Base(p.Repo))+" ("+p.Repo+")")
+			}
+		}
 	}
 	return ov
 }
