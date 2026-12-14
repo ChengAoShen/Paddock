@@ -280,6 +280,9 @@ func phoneActions(c *ui.Context, st *state, pr client.Program, full bool) {
 	}
 	b := nui.IconBtn(c.Key("more"), "more", nui.T("More")+": "+pr.Name, 16).Size(44, 44).Margin(-6, -8, -6, 0)
 	if !full {
+		// Set up and Defaults need the full app (the desktop buttons are
+		// Disabled): a dimmed ⋯ rather than one that does nothing.
+		b.Disabled(true)
 		return
 	}
 	b.PopoverMenuButton(func(m *ui.Menu) {
