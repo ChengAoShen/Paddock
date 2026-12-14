@@ -104,10 +104,17 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	// The approval strip's Show goes to the approval's card (dock.go), as
 	// to a search's match: its fold opens and the list goes there.
 	if st.apGo != "" {
+		found := false
 		for i := range items {
 			if items[i].Approval == st.apGo {
 				st.find.show = items[i].ID
+				found = true
 			}
+		}
+		if !found {
+			// Its card is not in the conversation (not loaded, or none):
+			// it is answered on a sheet, never a Show that does nothing.
+			st.apSheet = st.apGo
 		}
 		st.apGo = ""
 	}
