@@ -123,6 +123,7 @@ type Bridge struct {
 	imagesDown map[string]tuiFailure
 	modes      map[string]RunMode    // account -> how its latest run ran
 	suspended  map[string]*suspended // session -> an ended run's, to resume
+	ended      map[string]*suspended // session -> a waiting run's that ended, to branch (ended.go)
 
 	srvOnce sync.Once
 	srvErr  error
@@ -154,7 +155,7 @@ func New(opt Options) *Bridge {
 	}
 	return &Bridge{opt: opt, slots: make(chan struct{}, opt.MaxRuns), freed: make(chan struct{}),
 		runs: map[*run]bool{}, byToken: map[string]*run{}, tuiDown: map[string]tuiFailure{}, imagesDown: map[string]tuiFailure{}, modes: map[string]RunMode{},
-		suspended: map[string]*suspended{}}
+		suspended: map[string]*suspended{}, ended: map[string]*suspended{}}
 }
 
 // SetLog sets the bridge's log; call it before the bridge serves.
@@ -308,7 +309,29 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 		r.resume(results, extra)
 		return b.stream(ctx, r, t), r
 	}
-	why := resendNoRun
+	why, retired := resendNoRun, ""
+	if lastResults(t) {
+		// no run waits on them: those that do but can't take them end, and
+		// the results branch off the session of one that waited (ended.go)
+		retired = b.retireWaiting(t)
+		if s, msgs := b.findEnded(t); s != nil {
+			blocks := userBlocks(msgs)
+			r, err := b.start(ctx, t, s, blocks, branchReason)
+			switch {
+			case err != nil:
+				b.addSuspended(s) // the copy is dropped
+				return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{}), nil
+			case r.resumed:
+				b.opt.Log.Debug("claude bridge: tool results go on in the session of the run that waited on them")
+				if err := r.send(blocks); err == nil {
+					return b.stream(ctx, r, t), r
+				}
+				r.kill()
+			default:
+				return b.told(ctx, t, r, resendUnresumed)
+			}
+		}
+	}
 	if r, msgs := b.findIdle(t); r != nil {
 		b.opt.Log.Debug("claude bridge: next turn goes on in its run")
 		err := r.setEffort(t.effort())
@@ -342,8 +365,8 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 	} else if lastResults(t) {
 		why = resendNoWaiting
 	}
-	if reason := b.retireWaiting(t); reason != "" {
-		why = reason
+	if retired != "" {
+		why = retired
 	} else if why == resendNoRun || why == resendNoWaiting {
 		why = b.startReason(t, callerOf(ctx).Session, why)
 	}

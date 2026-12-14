@@ -372,7 +372,7 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 	if r.tui {
 		mode = ModeInteractive
 	}
-	if r.resumed {
+	if r.resumed && resume.ids == nil {
 		reason = "resumed suspended session"
 	}
 	b.opt.Log.Info("claude bridge: run started", "session", callerOf(ctx).Session, "reason", reason,

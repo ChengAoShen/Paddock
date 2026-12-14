@@ -46,6 +46,13 @@ type suspended struct {
 	reply         string
 	at            time.Time
 	timer         *time.Timer
+	// a waiting run's (ended.go): the calls it waited on, the conversation
+	// its reply answered, and whether it is a -p session; branch: a copy
+	// cut for one run, dropped when that run can't take it
+	ids    map[string]bool
+	hist   string
+	print  bool
+	branch bool
 }
 
 // suspensionLocked is what to keep of r as it ends idle, nil when it can't
@@ -88,6 +95,10 @@ func (r *run) idleOut() {
 // maxSuspended.
 func (b *Bridge) addSuspended(s *suspended) {
 	if s == nil || sessionFile(s.projects, s.sid) == "" {
+		return
+	}
+	if s.branch {
+		dropSessionFiles(s.projects, s.sid) // a copy for one run, which never took it
 		return
 	}
 	var drop []*suspended

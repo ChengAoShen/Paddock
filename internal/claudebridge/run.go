@@ -98,6 +98,7 @@ type run struct {
 	started       time.Time
 	contextTokens int       // latest model request and reply
 	parked        time.Time // when it last came to wait (stWaiting, stIdle)
+	hist          string    // the conversation its latest reply answers (histKey)
 	session       string    // the Paddock session it serves (Caller), for Drop
 	retry         string    // why its turn runs again as -p, when stream gave no reply
 }
@@ -147,7 +148,7 @@ func (r *run) park(state int, d time.Duration) {
 	if state == stIdle {
 		r.timer = time.AfterFunc(d, r.idleOut)
 	} else {
-		r.timer = time.AfterFunc(d, r.kill)
+		r.timer = time.AfterFunc(d, r.waitOut)
 	}
 	r.mu.Unlock()
 	if state == stIdle {

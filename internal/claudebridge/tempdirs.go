@@ -44,6 +44,7 @@ func (b *Bridge) Close() {
 		_ = os.RemoveAll(r.tmp)
 	}
 	b.dropSuspended()
+	b.dropAllEnded()
 }
 
 // Sweep removes what earlier bridges left in the temporary folder (a

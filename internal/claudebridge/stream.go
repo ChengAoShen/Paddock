@@ -30,6 +30,7 @@ func (b *Bridge) stream(ctx context.Context, r *run, t Turn) *Reply {
 	if c := callerOf(ctx); c.Session != "" {
 		r.session = c.Session
 	}
+	r.hist = histKey(t.Req.Messages)
 	r.mu.Unlock()
 	var rejected time.Time
 	var first event
