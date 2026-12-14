@@ -122,6 +122,9 @@ func (h *Hub) escalatedApproval(id string) bool {
 	return h.escalated[id]
 }
 
+// ApprovalEscalated is escalatedApproval for agentd's list.
+func (h *Hub) ApprovalEscalated(id string) bool { return h.escalatedApproval(id) }
+
 // approvalPathsInside checks the paths identified by the permission adapter.
 func approvalPathsInside(member store.Session, facts agentd.Facts) bool {
 	root := firstNonEmpty(member.Worktree, member.Dir)

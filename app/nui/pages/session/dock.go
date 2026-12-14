@@ -115,6 +115,9 @@ func approvalStrip(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetai
 		// On a lead's pane: whose request it is.
 		text = nui.T("{0} is waiting for your approval: {1}", ap.Agent, title)
 	}
+	if ap.Escalated {
+		text += " · " + nui.T("passed on to you")
+	}
 	if more > 0 {
 		text += " · " + nui.T("{0} more", more)
 	}
