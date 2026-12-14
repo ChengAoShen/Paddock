@@ -1,72 +1,114 @@
+:root {
+  --bg: #f6f6f8;
+  --card: rgba(255, 255, 255, 0.8);
+  --line: rgba(0, 0, 0, 0.08);
+  --text: #1d1d1f;
+  --text2: #3a3a3c;
+  --text3: #555;
+  --btn: rgba(255, 255, 255, 0.7);
+  --btn-line: rgba(0, 0, 0, 0.15);
+  --hover: rgba(0, 0, 0, 0.05);
+  --accent: #1d2b3a;
+  --accent-fg: #fff;
+  --ok: #28c840;
+  --busy: #2f6df6;
+  --warn: #ff9f0a;
+  --gray: #8e8e93;
+  --pill: rgba(0, 0, 0, 0.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1e1e21;
+    --card: rgba(54, 54, 60, 0.62);
+    --line: rgba(255, 255, 255, 0.12);
+    --text: #f5f5f7;
+    --text2: #e2e2e6;
+    --text3: #c2c2c7;
+    --btn: rgba(255, 255, 255, 0.07);
+    --btn-line: rgba(255, 255, 255, 0.16);
+    --hover: rgba(255, 255, 255, 0.08);
+    --accent: #f1e9da;
+    --accent-fg: #1d2b3a;
+    --pill: rgba(255, 255, 255, 0.1);
+  }
+}
+* { box-sizing: border-box; }
 body {
   margin: 0;
+  width: 300px;
   padding: 12px;
-  width: 280px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background: #111827;
-  color: #f9fafb;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif;
 }
 .card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
 }
-.head {
-  display: flex;
+.head { display: flex; align-items: center; gap: 8px; }
+.mark { display: block; }
+@media (prefers-color-scheme: dark) { .mark { filter: invert(1); } }
+.title { flex: 1; font-weight: 600; font-size: 14px; }
+.pill {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  padding: 3px 9px 3px 8px;
+  border-radius: 999px;
+  background: var(--pill);
+  color: var(--text2);
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color .25s ease, color .25s ease;
 }
 .dot {
-  width: 9px;
-  height: 9px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: #9ca3af;
+  background: var(--gray);
+  transition: background-color .25s ease, box-shadow .25s ease;
 }
-.dot.ok { background: #22c55e; }
-.dot.stopped { background: #f59e0b; }
-.title {
-  font-weight: 600;
-  font-size: 14px;
-}
-.status {
-  margin-left: auto;
-  font-size: 11px;
-  color: #9ca3af;
-}
-.desc {
+[data-state="connected"] .dot { background: var(--ok); }
+[data-state="acting"] .dot { background: var(--busy); animation: pulse 1.8s infinite; }
+[data-state="stopped"] .dot { background: var(--warn); }
+[data-state="connecting"] .dot { animation: blink 1.2s ease-in-out infinite; }
+.line {
   margin: 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: #d1d5db;
+  min-height: 2.9em;
+  color: var(--text3);
+  transition: opacity .2s ease;
 }
-.meta {
-  font-size: 11px;
-  color: #93c5fd;
-}
-.actions {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
+.line.swap { opacity: 0; }
+.actions { display: flex; flex-direction: column; gap: 8px; }
 .btn {
-  border: 0;
-  border-radius: 8px;
-  padding: 8px 10px;
-  font-size: 12px;
-  font-weight: 600;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--btn-line);
+  background: var(--btn);
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
   cursor: pointer;
+  transition: background-color .15s ease, opacity .2s ease, transform .1s ease;
 }
-.btn.primary {
-  background: #2563eb;
-  color: #fff;
+.btn:hover { background: var(--hover); }
+.btn:active { transform: scale(0.985); }
+.btn:focus-visible { outline: 2px solid var(--busy); outline-offset: 1px; }
+.btn.primary { background: var(--accent); border-color: transparent; color: var(--accent-fg); }
+.btn.primary:hover { background: var(--accent); opacity: .88; }
+.btn[disabled] { opacity: .45; cursor: default; }
+@keyframes pulse {
+  0% { box-shadow: 0 0 0 0 rgba(47, 109, 246, .55); }
+  70% { box-shadow: 0 0 0 6px rgba(47, 109, 246, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(47, 109, 246, 0); }
 }
-.btn.primary:hover { background: #1d4ed8; }
-.btn.secondary {
-  background: #374151;
-  color: #f9fafb;
+@keyframes blink { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }
-.btn.danger {
-  background: #dc2626;
-  color: #fff;
-}
-.btn.danger:hover { background: #b91c1c; }
