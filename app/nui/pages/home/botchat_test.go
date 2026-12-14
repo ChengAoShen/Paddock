@@ -143,3 +143,28 @@ func TestBotWidgetAttachedImageSent(t *testing.T) {
 		t.Fatalf("the attachment stayed: %+v", st.comp.Ats.List)
 	}
 }
+
+// The line to the Bot and the New project / New task buttons show only
+// while it is on; off, the widget says what turning it on means.
+func TestBotWidgetComposerOnlyWhenOn(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		nui.SetLang("en")
+		client.SetLanguage("en", true)
+		nui.SyncReads = true
+		m := client.NewMock(false)
+		m.SetSecretary(on)
+		b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
+		a := nui.New(b, nui.Options{Start: "/home", Sync: true})
+		tt := ui.NewTester(a.View, 1440, 1300)
+		for range 4 {
+			tt.Frame()
+		}
+		has := tt.HasText("New task")
+		says := tt.HasText("It watches every team once it is on; it uses quota only then.")
+		if has != on || says == on {
+			t.Errorf("Secretary on=%v: New task shown %v, explanation shown %v", on, has, says)
+		}
+		a.Close()
+		b.Close()
+	}
+}

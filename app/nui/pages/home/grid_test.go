@@ -512,8 +512,8 @@ func TestWidgetsDrawAtEverySize(t *testing.T) {
 }
 
 // The off Bot's button goes to Settings › Secretary Bot with a
-// subscription, to the quotas page without one; the composer stays (a
-// plan or a new task needs no Bot).
+// subscription, to the quotas page without one; the line to the Bot is
+// gone while it is off.
 func TestBotOffButton(t *testing.T) {
 	for _, c := range []struct {
 		src          variantSource
@@ -526,7 +526,7 @@ func TestBotOffButton(t *testing.T) {
 		a, _ := variantApp(t, c.src, "/home")
 		tt := ui.NewTester(a.View, 1440, 1400)
 		frames(tt)
-		if !tt.HasText("Not on") || !tt.HasText("Say something, or assign a task…") {
+		if !tt.HasText("Not on") || tt.HasText("Say something, or assign a task…") {
 			t.Errorf("off Bot: %q", tt.Texts())
 		}
 		if err := tt.Click(c.label); err != nil {
