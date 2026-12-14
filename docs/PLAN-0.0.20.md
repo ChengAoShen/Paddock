@@ -58,6 +58,10 @@ owner 12-13：不再等 v0.1.0，所有功能一起进 0.0.20，做完、验收�
 7. 旧对话记录（`/messages`）里个别工具调用仍显示「进行中」：读旧记录时也按回合结束补上结束。
 8. 各页新截图给 owner（发布时说好的，还没给）。
 9. 更新 `docs/TODO-整修.md` 和 `release/HANDOFF.md`，写上 0.0.19、0.0.20 已发。
+10. **没合并的分支逐个对比 `main`**（12-13 整理后剩下的）：有用的合进 0.0.21，没用的经 owner 同意再删。
+    - 要对比、可能合：`paddock/c3751c83d879`（手机推送显示加密事件详情，24 个文件）、`site/demo-graph`（看板图大项目自动框住第一个活跃团队；演示部分已过时，只取代码）、`backup/pre-rewrite-0.0.9`（隐私打码提交，查 main 是否已有）、`paddock/3b21d8588329`（保留用户提示和暂停时的队列）、`paddock/68f83bdbfa42`（删没用的旧接口）、`paddock/683612ca7ce4`（图标检查测试）、`paddock/bb0e7fadd3db`、`paddock/c0c8ffb66cfc`（整理时存下的半成品）。
+    - 建议删（等 owner 点头）：`paddock/687a4332bef2`（旧 `docs/PLAN.md` 草稿，已被取代）、`paddock/e68bb5d08d1c`、`paddock/fdc86f12460b`（只有日志和截图）。
+    - 已删的 42 个分支内容都在 main 里，删前的提交编号记在 `~/.Trash/paddock-leftovers-2026-12-13/branches-deleted.txt`。
 
 ## 本地整理（12-13）
 - 主仓库里没进 git 的 `bugs/`、`design/Ref/`、`design/screens/`、`app/tools/`（旧 bug 截图、参考录屏、审查截图、截图脚本，共约 186 MB，没有代码引用）移到废纸篓 `~/.Trash/paddock-leftovers-2026-12-13/`，需要可从那里找回。
