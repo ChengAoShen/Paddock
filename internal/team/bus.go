@@ -121,40 +121,18 @@ func jsonResult(v any) mcpbus.Result {
 
 // ---- teammates ----
 
-// Teammate is how list_teammates shows a member.
-type Teammate struct {
-	Name     string `json:"name"`
-	Session  string `json:"session,omitempty"`
-	Role     string `json:"role,omitempty"`
-	Agent    string `json:"agent,omitempty"`
-	Model    string `json:"model,omitempty"`
-	Status   string `json:"status,omitempty"`
-	Device   string `json:"device,omitempty"`
-	Branch   string `json:"branch,omitempty"`
-	Worktree string `json:"worktree,omitempty"`
-	Report   string `json:"report,omitempty"`
-	You      bool   `json:"you,omitempty"`
-}
-
 // liveStatus is a session's program status (snapshot.go process).
 func (h *Hub) liveStatus(x store.Session) string { return process(x, h.meta(x.ID)) }
 
 func (h *Hub) listTeammates(me store.Session) (mcpbus.Result, error) {
 	out := []Teammate{}
+	src := h.sources()
 	members := []store.Session{me}
 	if me.Team != "" {
 		members, _ = h.members(me.Team)
 	}
 	for _, x := range members {
-		t := Teammate{Name: x.Name, Session: x.ID, Role: x.Role, Agent: x.Agent, Model: x.Model, Status: h.liveStatus(x),
-			Device: x.Device, Branch: x.Branch, Worktree: x.Worktree, You: x.ID == me.ID}
-		if t.Name == "" {
-			t.Name = x.ID
-		}
-		if x.ReportStatus != "" {
-			t.Report = x.ReportStatus + ": " + x.ReportSummary
-		}
-		out = append(out, t)
+		out = append(out, teammateOf(src.agentOf(x, "", ""), x, h.liveStatus(x), x.ID == me.ID))
 	}
 	out = append(out, Teammate{Name: store.ToHuman, Role: "human (the person supervising)"})
 	return jsonResult(out), nil

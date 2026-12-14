@@ -12,7 +12,6 @@ import (
 
 	"paddock/internal/acp"
 	"paddock/internal/agentd"
-	"paddock/internal/agents"
 	"paddock/internal/mcpbus"
 	"paddock/internal/store"
 )
@@ -96,28 +95,6 @@ func nameOr(x store.Session) string {
 		return x.Title + " (" + x.ID + ")"
 	}
 	return x.ID
-}
-
-// OverviewAgent is one agent in overview.
-type OverviewAgent struct {
-	Session string `json:"session"`
-	Name    string `json:"name,omitempty"`
-	Title   string `json:"title,omitempty"`
-	Agent   string `json:"agent"`
-	Model   string `json:"model,omitempty"`
-	Status  string `json:"status"`
-	// State is agents.StateOf of the session (internal/agents).
-	State    agents.State `json:"state"`
-	Project  string       `json:"project,omitempty"`
-	Team     string       `json:"team,omitempty"`
-	Device   string       `json:"device,omitempty"`
-	Report   string       `json:"report,omitempty"`
-	Error    string       `json:"error,omitempty"`
-	Waiting  int          `json:"waiting_approvals,omitempty"`
-	Turns    int          `json:"turns"`
-	Updated  string       `json:"updated"`
-	Mode     string       `json:"mode,omitempty"`
-	Worktree bool         `json:"worktree,omitempty"`
 }
 
 // Overview is the overview tool's answer.

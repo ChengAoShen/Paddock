@@ -1,6 +1,8 @@
 package team
 
 import (
+	"bytes"
+	"encoding/json"
 	"flag"
 	"os"
 	"path/filepath"
@@ -66,4 +68,16 @@ func blankTimes(s string) string {
 		out = append(out, l)
 	}
 	return strings.Join(out, "\n")
+}
+
+// The tree view's JSON (children always an array, empties omitted) is what
+// the App and /v1/team readers get.
+func TestGoldenSessionTree(t *testing.T) {
+	e := newEnv(t)
+	w := e.worker(t)
+	var raw json.RawMessage
+	e.get(t, "/v1/sessions/"+w.ID+"/tree", &raw)
+	var buf bytes.Buffer
+	json.Indent(&buf, raw, "", "  ")
+	golden(t, "session_tree", buf.String(), map[string]string{w.ID: "SESSION"})
 }
