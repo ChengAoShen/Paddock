@@ -22,6 +22,8 @@ type SecretarySettings struct {
 	// Agent is the agent program, Model its model ("" its default).
 	Agent string `json:"agent,omitempty"`
 	Model string `json:"model,omitempty"`
+	// Effort is its reasoning effort ("" the program's default).
+	Effort string `json:"effort,omitempty"`
 	// Act is SecretaryAdvise or SecretaryAnswer; Control lets it stop and
 	// resume agents.
 	Act     string `json:"act"`
