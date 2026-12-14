@@ -63,7 +63,8 @@ type run struct {
 	b         *Bridge
 	dir       string
 	model     string // as run: with [1m] for the 1M variant
-	effort    string
+	effort    string // as the run was told last (effort.go)
+	ownEffort string // as it started: its --effort
 	fast      bool
 	sysHash   string
 	toolsHash string

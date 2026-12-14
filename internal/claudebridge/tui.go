@@ -168,7 +168,7 @@ func tuiEnv(env, extra []string) []string {
 	for _, e := range env {
 		k, _, _ := strings.Cut(e, "=")
 		switch {
-		case k == "TERM", k == "COLUMNS", k == "LINES", k == "BUN_OPTIONS", k == tapEnv:
+		case k == "TERM", k == "COLUMNS", k == "LINES", k == "BUN_OPTIONS", k == tapEnv, k == guardEnv:
 			continue
 		}
 		out = append(out, e)

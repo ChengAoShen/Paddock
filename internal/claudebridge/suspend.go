@@ -128,7 +128,8 @@ func (b *Bridge) expire(s *suspended) {
 }
 
 // takeSuspended takes the suspension t's conversation goes on in, as
-// findIdle takes a live run; said is the conversation's last reply.
+// findIdle takes a live run; said is the conversation's last reply. Its
+// effort is any: the session is resumed at the turn's.
 func (b *Bridge) takeSuspended(t Turn, said string) *suspended {
 	if said == "" {
 		return nil
@@ -137,7 +138,7 @@ func (b *Bridge) takeSuspended(t Turn, said string) *suspended {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for sid, s := range b.suspended {
-		if s.dir == t.ConfigDir && s.model == t.runModel() && s.effort == t.effort() && s.fast == t.Fast && s.sysHash == sys &&
+		if s.dir == t.ConfigDir && s.model == t.runModel() && s.fast == t.Fast && s.sysHash == sys &&
 			s.toolsHash == tools && s.web == web && s.reply == said {
 			delete(b.suspended, sid)
 			s.timer.Stop()

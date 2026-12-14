@@ -227,7 +227,7 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 	if err != nil {
 		return nil, err
 	}
-	r := &run{b: b, dir: t.ConfigDir, model: t.runModel(), effort: t.effort(), fast: t.Fast, token: randomToken(), tmp: tmp,
+	r := &run{b: b, dir: t.ConfigDir, model: t.runModel(), effort: t.effort(), ownEffort: t.effort(), fast: t.Fast, token: randomToken(), tmp: tmp,
 		sysHash: hashOf(systemText(t.Req)), toolsHash: toolsKey(t.Req.Tools), web: webSearchTool(t.Req.Tools),
 		names: map[string]string{}, defs: map[string]string{}, events: make(chan event, 4096), dead: make(chan struct{}), listed: make(chan struct{}),
 		stderr: &tail{}, results: map[string]toolResult{}, lastIDs: map[string]bool{}, ownIDs: map[string]bool{}, started: time.Now(),

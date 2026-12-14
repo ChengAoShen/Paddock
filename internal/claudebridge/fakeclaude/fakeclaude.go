@@ -75,6 +75,14 @@ func Main() {
 	n := 0
 	for in.Scan() {
 		var m struct {
+			Type    string `json:"type"`
+			ID      string `json:"request_id"`
+			Request struct {
+				Subtype  string `json:"subtype"`
+				Settings struct {
+					Effort *string `json:"effortLevel"`
+				} `json:"settings"`
+			} `json:"request"`
 			Message struct {
 				Content []struct {
 					Type string `json:"type"`
@@ -83,6 +91,14 @@ func Main() {
 			} `json:"message"`
 		}
 		if json.Unmarshal(in.Bytes(), &m) != nil {
+			continue
+		}
+		if m.Type == "control_request" {
+			// Claude Code's SDK changes a setting so (apply_flag_settings)
+			if m.Request.Subtype == "apply_flag_settings" && m.Request.Settings.Effort != nil {
+				effortNow = m.Request.Settings.Effort
+			}
+			emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": m.ID}})
 			continue
 		}
 		var text strings.Builder
@@ -179,8 +195,28 @@ func current(t string) string {
 	return t
 }
 
+// effortNow is the effort the run was told since it started, nil when none
+// (-p's apply_flag_settings).
+var effortNow *string
+
+// guardEffort is the effort the bridge's guard file asks a run's requests
+// at, as tap.js reads it; "" when there is none or no tap is loaded.
+func guardEffort() string {
+	f := os.Getenv("PADDOCK_CLAUDE_GUARD")
+	if f == "" {
+		return ""
+	}
+	b, _ := os.ReadFile(f)
+	var g struct {
+		Effort string `json:"effort"`
+	}
+	_ = json.Unmarshal(b, &g)
+	return g.Effort
+}
+
 // flagsOf tells, for the reply, what the run was started as: its model
-// (with [1m] for the 1M variant), effort and fast mode.
+// (with [1m] for the 1M variant), effort and fast mode; the effort as the
+// run was told since.
 func flagsOf(args []string) string {
 	model, effort, fast := "", "", false
 	for i := 0; i < len(args)-1; i++ {
@@ -194,6 +230,9 @@ func flagsOf(args []string) string {
 			_ = json.Unmarshal([]byte(args[i+1]), &s)
 			fast = s["fastMode"] == true
 		}
+	}
+	if effortNow != nil {
+		effort = *effortNow
 	}
 	cwd, _ := os.Getwd()
 	return fmt.Sprintf("model=%s effort=%s fast=%v bash=%v cwd=%s scratch=%v", model, effort, fast, BuiltinOn(args, "Bash"), cwd, scratchNote(args))

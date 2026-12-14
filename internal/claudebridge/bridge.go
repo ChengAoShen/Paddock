@@ -311,7 +311,10 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 	why := resendNoRun
 	if r, msgs := b.findIdle(t); r != nil {
 		b.opt.Log.Debug("claude bridge: next turn goes on in its run")
-		if err := r.send(userBlocks(msgs)); err == nil {
+		err := r.setEffort(t.effort())
+		if err != nil {
+			b.opt.Log.Info("claude bridge: the run couldn't be told the turn's effort; a new run is told the conversation", "err", err)
+		} else if err = r.send(userBlocks(msgs)); err == nil {
 			return b.stream(ctx, r, t), r
 		}
 		r.kill()
@@ -494,7 +497,7 @@ func (b *Bridge) findIdle(t Turn) (*run, []translate.Message) {
 	defer b.mu.Unlock()
 	for r := range b.runs {
 		r.mu.Lock()
-		ok := r.state == stIdle && r.dir == t.ConfigDir && r.model == t.runModel() && r.effort == t.effort() && r.fast == t.Fast && r.sysHash == sys &&
+		ok := r.state == stIdle && r.dir == t.ConfigDir && r.model == t.runModel() && r.takesEffort(t.effort()) && r.fast == t.Fast && r.sysHash == sys &&
 			r.toolsHash == tools && r.web == webSearchTool(t.Req.Tools) && said != "" && r.reply == said && !(r.tui && img)
 		if ok {
 			r.state = stBusy
