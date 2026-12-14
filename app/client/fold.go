@@ -202,9 +202,6 @@ func (c *conversation) apply(e AgentdEvent, attachmentURL func(hash string) stri
 		}
 		_ = json.Unmarshal(e.Data, &n)
 		c.update(e.Time, n.Update, attachmentURL)
-		if c.ended { // a call's word that came after its turn's end
-			c.endTurnTools()
-		}
 	case "deliverable":
 		// A file the session made or a message named: it follows what came
 		// before it. Announced twice in a row (new, then named), once shown.
