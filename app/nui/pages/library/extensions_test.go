@@ -75,7 +75,7 @@ func has(t *testing.T, tt *ui.Tester, ss ...string) {
 // category, each with See all once it has more than three; See all
 // opens the category as a grid with a way back.
 func TestExtensionsRows(t *testing.T) {
-	_, tt := extApp(t, "/library", nil)
+	_, tt := extApp(t, "/library?tab=skill",nil)
 	has(t, tt, "Extensions", "Skills", "MCP", "Installed", "Popular", "Coding & review", "superpowers", "See all")
 	if tt.HasText("Instructions") {
 		t.Fatal("the library's list shows on the Skills tab")
@@ -133,7 +133,7 @@ func TestExtensionsReach(t *testing.T) {
 // files, where they are linked, the licence in words); its Install
 // installs, and the detail then offers Remove.
 func TestExtensionsInstallSkill(t *testing.T) {
-	m, tt := extApp(t, "/library", nil)
+	m, tt := extApp(t, "/library?tab=skill",nil)
 	openItem(t, tt, "scientific-figure-making")
 	has(t, tt, "ChenLiu-1996/figures4papers", "Non-commercial use only (the author's terms): CC-BY-NC-4.0", "SKILL.md", "references/api.md",
 		"As it is at daa2833, the commit the catalog pins.", "Needs", "python: matplotlib",
@@ -161,7 +161,7 @@ func TestExtensionsInstallSkill(t *testing.T) {
 // filled in; the command it runs shows before. One installed at an older
 // commit offers the update.
 func TestExtensionsSecretAndUpdate(t *testing.T) {
-	_, tt := extApp(t, "/library", nil)
+	_, tt := extApp(t, "/library?tab=skill",nil)
 	openItem(t, tt, "Framelink Figma")
 	has(t, tt, "Runs on this machine", "npx -y figma-developer-mcp@0.13.2 --stdio", "Secrets it asks for", "FIGMA_API_KEY", "Fill in the values it needs to install it.")
 	if b, ok := tt.AccessByRole(ui.RoleButton, "Install"); !ok || !b.Disabled {
@@ -179,7 +179,7 @@ func TestExtensionsSecretAndUpdate(t *testing.T) {
 		t.Fatal("the secret shows in the clear")
 	}
 
-	_, tt = extApp(t, "/library", nil)
+	_, tt = extApp(t, "/library?tab=skill",nil)
 	openItem(t, tt, "humanizer")
 	has(t, tt, "Update to a32f244", "Remove")
 }
@@ -187,7 +187,7 @@ func TestExtensionsSecretAndUpdate(t *testing.T) {
 // The search covers skills and servers together; with nothing found it
 // says so in a sentence.
 func TestExtensionsSearch(t *testing.T) {
-	_, tt := extApp(t, "/library", nil)
+	_, tt := extApp(t, "/library?tab=skill",nil)
 	tt.Click("Search skills and MCP servers")
 	tt.Type("figma")
 	tt.Frame()
@@ -200,9 +200,9 @@ func TestExtensionsSearch(t *testing.T) {
 // Offline, the page shows the copy kept and its date; with no copy, one
 // sentence and Try again; the Installed tab works either way.
 func TestExtensionsOffline(t *testing.T) {
-	_, tt := extApp(t, "/library", func(m *client.Mock) { m.SetCatalogState(true, false, 0, 0) })
+	_, tt := extApp(t, "/library?tab=skill",func(m *client.Mock) { m.SetCatalogState(true, false, 0, 0) })
 	has(t, tt, "Offline: showing the catalog kept on", "Popular")
-	_, tt = extApp(t, "/library", func(m *client.Mock) { m.SetCatalogState(false, true, 0, 0) })
+	_, tt = extApp(t, "/library?tab=skill",func(m *client.Mock) { m.SetCatalogState(false, true, 0, 0) })
 	has(t, tt, "The catalog cannot be reached", "Try again")
 	if err := tt.Click("Installed"); err != nil {
 		t.Fatal(err)
@@ -223,7 +223,7 @@ func searchFor(t *testing.T, tt *ui.Tester, q string) {
 
 // A skill's pill installs it at once, and the toast undoes it.
 func TestExtensionsOneClick(t *testing.T) {
-	m, tt := extApp(t, "/library", nil)
+	m, tt := extApp(t, "/library?tab=skill",nil)
 	searchFor(t, tt, "diagram-design")
 	if err := tt.Click("Install"); err != nil {
 		t.Fatal(err)
@@ -261,7 +261,7 @@ func TestExtensionsPillOpensDetail(t *testing.T) {
 		{"superpowers", "Skills in this collection"},
 		{"playwright", "Runs on this machine"},
 	} {
-		_, tt := extApp(t, "/library", nil)
+		_, tt := extApp(t, "/library?tab=skill",nil)
 		searchFor(t, tt, c.q)
 		if err := tt.Click("Install"); err != nil {
 			t.Fatal(c.q, err)
@@ -274,7 +274,7 @@ func TestExtensionsPillOpensDetail(t *testing.T) {
 // A collection's detail lists its skills, all picked; None and one box
 // install just that one.
 func TestExtensionsCollection(t *testing.T) {
-	m, tt := extApp(t, "/library", nil)
+	m, tt := extApp(t, "/library?tab=skill",nil)
 	openItem(t, tt, "superpowers")
 	has(t, tt, "Skills in this collection", "8 of 8 picked", "Install 8", "brainstorming")
 	if err := tt.Click("Select none"); err != nil {
@@ -307,7 +307,7 @@ func TestExtensionsCollection(t *testing.T) {
 
 // A Hub without the catalog says so on the tabs; Installed still works.
 func TestExtensionsOldHub(t *testing.T) {
-	_, tt := extApp(t, "/library", func(m *client.Mock) { m.SetCatalogTrouble(true, "") })
+	_, tt := extApp(t, "/library?tab=skill",func(m *client.Mock) { m.SetCatalogTrouble(true, "") })
 	has(t, tt, "This Hub needs updating to show the catalog")
 	if err := tt.Click("Installed"); err != nil {
 		t.Fatal(err)
@@ -319,7 +319,7 @@ func TestExtensionsOldHub(t *testing.T) {
 // A failed install says why in plain words, in the detail (from a card
 // too: the detail opens with it).
 func TestExtensionsInstallError(t *testing.T) {
-	_, tt := extApp(t, "/library", func(m *client.Mock) { m.SetCatalogTrouble(false, "commit-gone") })
+	_, tt := extApp(t, "/library?tab=skill",func(m *client.Mock) { m.SetCatalogTrouble(false, "commit-gone") })
 	searchFor(t, tt, "diagram-design")
 	if err := tt.Click("Install"); err != nil {
 		t.Fatal(err)
@@ -342,7 +342,7 @@ func TestExtensionsInstalledSources(t *testing.T) {
 
 // A collection's skill shows its SKILL.md on demand.
 func TestExtensionsCollectionPeek(t *testing.T) {
-	_, tt := extApp(t, "/library", nil)
+	_, tt := extApp(t, "/library?tab=skill",nil)
 	openItem(t, tt, "superpowers")
 	if err := tt.Click("Show brainstorming's SKILL.md"); err != nil {
 		t.Fatal(err)
@@ -403,9 +403,9 @@ func TestPhoneDetailFoldsLongLists(t *testing.T) {
 	m.SetCatalogState(false, false, 0, 0)
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test", Phone: true, NoSampleChip: true})
 	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/library", Sync: true})
+	a := nui.New(b, nui.Options{Start: "/library?tab=skill", Sync: true})
 	t.Cleanup(a.Close)
-	tt := ui.NewTesterWith(a.PhoneView("/library"), 390, 844, ui.TesterOptions{})
+	tt := ui.NewTesterWith(a.PhoneView("/library?tab=skill"), 390, 844, ui.TesterOptions{})
 	for range 3 {
 		tt.Frame()
 	}

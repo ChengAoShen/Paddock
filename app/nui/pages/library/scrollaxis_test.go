@@ -35,7 +35,7 @@ func rowTexts(tt *ui.Tester, r ui.Rect) map[string]ui.Rect {
 // motion) scrolls the page and leaves the row; a sideways one scrolls the
 // row and not the page.
 func TestExtensionsRowKeepsTheAxis(t *testing.T) {
-	_, tt := extApp(t, "/library", nil)
+	_, tt := extApp(t, "/library?tab=skill",nil)
 	r, ok := tt.Find("superpowers")
 	if !ok {
 		t.Fatalf("no superpowers: %q", tt.Texts())
