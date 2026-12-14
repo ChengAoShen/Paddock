@@ -15,6 +15,15 @@ import (
 
 func isSecretary(a client.Agent) bool { return a.Role == client.RoleSecretary }
 
+// secretaryOff is the Bot's own address (/session/secretary, or its id)
+// while it is off: there is no session to show.
+func secretaryOff(w *client.Workspace, id string) bool {
+	if w == nil || w.Secretary == nil || w.Secretary.Enabled {
+		return false
+	}
+	return id == "secretary" || (id != "" && id == w.Secretary.Session)
+}
+
 // secretarySeen tells the Hub the person saw what the secretary said,
 // once per reply shown.
 
