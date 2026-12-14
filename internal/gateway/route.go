@@ -12,6 +12,7 @@ import (
 	"paddock/internal/masking"
 	"paddock/internal/pool"
 	"paddock/internal/providers"
+	"paddock/internal/translate"
 )
 
 // A request routed over its targets' seats (routing.go tells how).
@@ -327,6 +328,13 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			// The agent went away: nobody failed (no rest, no refusal).
 			entry.at(s)
 			entry.Status, entry.Reason, entry.Canceled = StatusCanceled, "cancelled by the agent", true
+			if in.used != (translate.Usage{}) {
+				// what the upstream used before the agent went, charged
+				entry.InputTokens = in.used.InputTokens + in.used.CacheReadInputTokens + in.used.CacheCreationInputTokens
+				entry.OutputTokens = in.used.OutputTokens
+				entry.CacheReadTokens, entry.CacheWriteTokens = in.used.CacheReadInputTokens, in.used.CacheCreationInputTokens
+				entry.CostUSD = in.cost
+			}
 			return
 		}
 		if done {

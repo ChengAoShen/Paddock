@@ -270,6 +270,16 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		committed, usage, err = g.translateStream(w, resp.Body, in, t, f)
 	}
 	if err != nil && !committed && ctx.Err() != nil {
+		// the agent went away; what the upstream said it used before
+		// then is still charged (magpie books a cancelled reply's usage)
+		if usage != (translate.Usage{}) {
+			if body, ok := resp.Body.(interface {
+				BillingUsage(translate.Usage) translate.Usage
+			}); ok {
+				usage = body.BillingUsage(usage)
+			}
+			g.book(r, in, t, a, f, preq.Body, usage)
+		}
 		return false, canceled()
 	}
 	if err != nil && !committed && pool.TooLong(err.Error()) {
@@ -310,23 +320,32 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 	}); ok {
 		usage = body.BillingUsage(usage)
 	}
-	usage = g.cacheOnce(t, f, len(preq.Body), usage)
-	in.used = usage
 	in.notes = notes.List()
-	in.cost = g.charge(t, a, usage)
-	g.ledger.add(ledgerRow{at: pool.Now(), session: in.logSession(), provider: t.Provider.ID(), account: a.ID, label: a.Label,
-		tokensIn: int64(usage.InputTokens + usage.CacheReadInputTokens + usage.CacheCreationInputTokens), tokensOut: int64(usage.OutputTokens), cost: in.cost})
+	usage = g.book(r, in, t, a, f, preq.Body, usage)
 	if in.stick != "" && !in.background && err == nil {
 		g.sticky.set(in.stick, t, a, in.tier, in.via)
-	}
-	if peer := peerOf(r.Context()); peer != "" {
-		g.shareStore().Used(peer, int64(usage.InputTokens+usage.CacheReadInputTokens+usage.CacheCreationInputTokens), int64(usage.OutputTokens))
 	}
 	if err != nil && !committed {
 		return true, &attemptErr{status: http.StatusBadGateway, msg: err.Error()}
 	}
 	g.log.Debug("served", "target", t, "account", a.Label, "in", usage.InputTokens, "cached", usage.CacheReadInputTokens, "out", usage.OutputTokens)
 	return true, nil
+}
+
+// book charges what an answer from a on t used, its cache counted once
+// (cacheOnce), and records it: the request's usage and cost, the ledger
+// row, a peer's share. It returns the usage as booked.
+func (g *Gateway) book(r *http.Request, in *inbound, t Target, a *providers.Account, f providers.Format, body []byte, usage translate.Usage) translate.Usage {
+	usage = g.cacheOnce(t, f, len(body), usage)
+	in.used = usage
+	in.cost = g.charge(t, a, usage)
+	g.ledger.add(ledgerRow{at: pool.Now(), session: in.logSession(), provider: t.Provider.ID(), account: a.ID, label: a.Label,
+		tokensIn: int64(usage.InputTokens + usage.CacheReadInputTokens + usage.CacheCreationInputTokens), tokensOut: int64(usage.OutputTokens),
+		cacheRead: int64(usage.CacheReadInputTokens), cacheWrite: int64(usage.CacheCreationInputTokens), cost: in.cost})
+	if peer := peerOf(r.Context()); peer != "" {
+		g.shareStore().Used(peer, int64(usage.InputTokens+usage.CacheReadInputTokens+usage.CacheCreationInputTokens), int64(usage.OutputTokens))
+	}
+	return usage
 }
 
 // relay copies an upstream stream in the agent's own format, holding the
