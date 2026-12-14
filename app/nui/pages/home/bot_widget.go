@@ -78,12 +78,21 @@ func botOff(c *ui.Context, p *nui.Page, w *client.Workspace, small bool) {
 	// button's hover tip, not a line saying "Not on" again (SPEC §11.3).
 	// A phone has no hover: there it is one plain line over the button.
 	what := nui.T("It watches every team once it is on; it uses quota only then.")
-	if p.Phone {
-		ui.Text(c, what).FontSize(nui.FSSm).LineHeight(1.45).TextColor(nui.Tok(c).Text2).MaxLines(3).MinWidth(0)
+	// Desktop and phone say the same: the line, then the button. On the
+	// desktop both sit in the middle of the empty area.
+	col := ui.Column(c).Gap(10).Grow(1).MinHeight(0).MinWidth(0).Justify(ui.Center)
+	if !p.Phone {
+		col = col.AlignItems(ui.Center)
 	}
-	if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnXs).AlignSelf(ui.Start).Tooltip(what).Clicked() {
-		p.Go(route)
-	}
+	col.Children(func() {
+		t := ui.Text(c, what).FontSize(nui.FSSm).LineHeight(1.45).TextColor(nui.Tok(c).Text2).MaxLines(3).MinWidth(0)
+		if !p.Phone {
+			t.TextAlign(ui.Center)
+		}
+		if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnXs).Clicked() {
+			p.Go(route)
+		}
+	})
 }
 
 func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
@@ -149,9 +158,9 @@ func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 			})
 		}
 	})
-	// The line stays while the Bot is off: what is typed still becomes a
-	// plan to confirm, or a new task.
-	if botComposer(p.Phone, hh) {
+	// Off: no line to it and no buttons; the explanation and the
+	// button that turns it on are all there is.
+	if on && botComposer(p.Phone, hh) {
 		composer(c, p, w, st, detail)
 	}
 }
