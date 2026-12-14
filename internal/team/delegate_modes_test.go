@@ -125,3 +125,21 @@ func TestApprovalRoutesUpTheChain(t *testing.T) {
 		t.Fatalf("the lead's request routed to %q", got)
 	}
 }
+
+// An escalation is kept in the store: a new Hub over the same store still
+// routes the approval to the person.
+func TestEscalationSurvivesRestart(t *testing.T) {
+	e := newEnv(t)
+	if e.h.escalatedApproval("apX") {
+		t.Fatal("escalated before")
+	}
+	if err := e.h.db.PutKV(escalatedKey+"apX", "now"); err != nil {
+		t.Fatal(err)
+	}
+	e.h.escMu.Lock()
+	e.h.escalated = nil // a restarted Hub has nothing in memory
+	e.h.escMu.Unlock()
+	if !e.h.escalatedApproval("apX") {
+		t.Fatal("escalation forgotten after restart")
+	}
+}

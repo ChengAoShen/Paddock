@@ -119,8 +119,21 @@ func (h *Hub) mayAnswerFor(member, up store.Session, meta agentd.Meta, a agentd.
 func (h *Hub) escalatedApproval(id string) bool {
 	h.escMu.Lock()
 	defer h.escMu.Unlock()
-	return h.escalated[id]
+	if h.escalated[id] {
+		return true
+	}
+	// Kept in the store: an escalation survives a Hub restart.
+	if _, err := h.db.GetKV(escalatedKey + id); err == nil {
+		if h.escalated == nil {
+			h.escalated = map[string]bool{}
+		}
+		h.escalated[id] = true
+		return true
+	}
+	return false
 }
+
+const escalatedKey = "approval.escalated."
 
 // approvalPathsInside checks the paths identified by the permission adapter.
 func approvalPathsInside(member store.Session, facts agentd.Facts) bool {
@@ -187,6 +200,7 @@ func (h *Hub) answerDelegatedApproval(ctx context.Context, lead, id, decision, r
 				}
 				h.escalated[id] = true
 				h.escMu.Unlock()
+				_ = h.db.PutKV(escalatedKey+id, time.Now().UTC().Format(time.RFC3339))
 				h.teamEvent(h.approvalTeam(a), "approval", a)
 				return mcpbus.Text("Escalated: the person will answer it."), nil
 			}
