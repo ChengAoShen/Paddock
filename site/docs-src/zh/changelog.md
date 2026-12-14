@@ -2,6 +2,44 @@
 
 Paddock 每个版本的变化，最新的在前。更新说明只有英文。下载见 [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases)。
 
+## 0.0.20 {#v0-0-20}
+
+*2026-12-14*
+
+0.0.20 is the redesign: a new sidebar and a widget Overview, a tidier conversation page, a Plan page, Quotas and Routing as two pages, a real phone layout, worktrees managed like Orca's, a gateway checked against magpie, and conversations that open at once.
+
+### Pages {#v0-0-20-pages}
+
+- **Sidebar** in two groups, Work and Resources, with the Secretary Bot pinned on top (off by default; it needs a subscription to turn on).
+- **Overview** is a grid of widgets you can move, resize, add and remove; a click on a widget opens its page.
+- **Conversation page:** a quieter header (program · model · machine · context), the ⋯ menu in groups (Conversation, Team, End, More), "Compact now" only past 80 %, the composer fixed at the bottom, split columns level with each other.
+- **One "＋ New" menu** everywhere replaces the old new-task page; More options holds branch, attachments, goal, reviewer and advisor, lead + workers, pipelines and templates.
+- **Plan:** calendar and rules on one page, edited in a side drawer.
+- **Quotas and Routing** are separate pages. A group can move on when allowance falls below a level or after errors in a row, say whom it serves by default, pick the cheapest, and name model + account candidates.
+- **Team board:** the same cards everywhere; the right panel is Approvals and Team messages.
+- One image viewer with previous/next, thumbnails and zoom. Small print that only repeated a title is gone; explanations are behind ⓘ.
+
+### Phone {#v0-0-20-phone}
+
+- Five tabs: Overview, Board, Conversations, Plan, Me. The Overview only shows; the Secretary Bot widget shows its last reply.
+- Every menu opens as a bottom sheet; ⓘ can be tapped.
+
+### Worktrees and teams {#v0-0-20-worktrees}
+
+- **Archive** a conversation's worktree (the branch and the conversation stay, opening it rebuilds the folder), **delete** it (asks first when commits would be lost) or **pin** it.
+- **Clean-up by rules**, not timers: only "teammate done and merged" is on by default; "merged", "unchanged for a day" and "inactive for 30 days" are opt-in. Nothing goes while its agent or terminal runs, with uncommitted or unmerged work, ignored files only it has, another conversation inside, or pinned. Settings › Worktrees shows a preview and the last runs.
+- `.worktreeinclude` copies files like `.env` into new worktrees; a project can run a setup command.
+- Branches are named after the task. Versions of one task can be compared and one kept.
+- A project's Worktrees sheet lists every worktree, Claude Code's included.
+
+### Fixes {#v0-0-20-fixes}
+
+- Conversations open at their latest messages instead of filling in from the first; reopening one is instant.
+- Steps of a sub-agent workflow no longer stay "running" forever; they fold under their Workflow card.
+- Gateway, checked against magpie: an out-of-credit account rests 30 minutes, millisecond reset headers are read right, compactions route like the conversation, an import naming unknown accounts drops them instead of failing.
+- Claude runs keep their cache: the bridge no longer restarts a run on system notes, keeps the first working folder and keeps idle runs 55 minutes.
+- Teammates' approvals go to the agent that delegated first; unread messages no longer show as "to review".
+
 ## 0.0.19 {#v0-0-19}
 
 *2026-12-13*
