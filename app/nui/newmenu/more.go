@@ -73,11 +73,22 @@ type launch struct {
 }
 
 // made is what a Start got done before it failed: the conversation it
-// created (in dir) and whether the goal was set. Start again from the
-// same form reuses the conversation and goes on from there.
+// created (for the team key names) and whether the goal was set. Start
+// again with the same project and team reuses the conversation and goes
+// on from there; another project or team is a conversation of its own.
 type made struct {
-	dir, id string
+	key, id string
 	goal    bool
+}
+
+// madeKey is what a made conversation is: its project and its team's
+// programs, in order.
+func madeKey(nt *client.NewTask) string {
+	k := nt.ProjectPath + "\x00" + nt.Template
+	for _, m := range nt.Members {
+		k += "\x00" + m.Program + "/" + string(m.Role)
+	}
+	return k
 }
 
 // plan makes the launch of a conversation in dir with prog, prompt its
@@ -294,7 +305,7 @@ func stagesOf(a *nui.App, w *client.Workspace, id, prog string) []stage {
 func (l launch) Start(a *nui.App, then func(id string, err error)) {
 	var id string
 	goalSet := false
-	if l.made != nil && l.made.id != "" && l.task != nil && l.made.dir == l.task.ProjectPath {
+	if l.made != nil && l.made.id != "" && l.task != nil && l.made.key == madeKey(l.task) {
 		id, goalSet = l.made.id, l.made.goal
 	}
 	a.DoErr(func(ctx context.Context, src client.Source) error {
@@ -349,7 +360,7 @@ func (l launch) Start(a *nui.App, then func(id string, err error)) {
 		return err
 	}, func(err error) {
 		if l.made != nil && l.task != nil {
-			*l.made = made{dir: l.task.ProjectPath, id: id, goal: goalSet}
+			*l.made = made{key: madeKey(l.task), id: id, goal: goalSet}
 		}
 		then(id, err)
 	})

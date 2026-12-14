@@ -277,7 +277,7 @@ func (g *goalFails) ControlGoal(ctx context.Context, id, action, objective strin
 }
 
 // Start again after the goal failed reuses the conversation it made, not
-// a second one.
+// a second: through the menu's own Start, as its button does.
 func TestStartRetryAfterGoalFailure(t *testing.T) {
 	nui.SetLang("en")
 	g := &goalFails{recorder: &recorder{Mock: client.NewMock(false)}}
@@ -285,22 +285,19 @@ func TestStartRetryAfterGoalFailure(t *testing.T) {
 	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
 	t.Cleanup(func() { a.Close(); b.Close() })
 	w := a.Workspace()
-	dir, prog := DefaultProject(w), DefaultMember(w, "").Program
-	var m made
+	var s Menu
+	s.Open()
+	s.proj, s.prog, s.prompt = DefaultProject(w), DefaultMember(w, "").Program, "tests pass"
+	s.x.goal = true
 	try := func() (string, error) {
-		l, err := plan(a, w, dir, prog, "tests pass", &more{goal: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		l.made = &m
 		var id string
 		var serr error
-		l.Start(a, func(i string, e error) { id, serr = i, e })
+		s.startConv(a, w, func(i string, e error) { s.busy = false; id, serr = i, e })
 		return id, serr
 	}
 	id1, err := try()
-	if err == nil || id1 == "" || m.id != id1 || m.goal {
-		t.Fatalf("first start: %q %v %+v", id1, err, m)
+	if err == nil || id1 == "" || s.made.id != id1 || s.made.goal {
+		t.Fatalf("first start: %q %v %+v", id1, err, s.made)
 	}
 	id2, err := try()
 	if err != nil || id2 != id1 {
@@ -308,5 +305,14 @@ func TestStartRetryAfterGoalFailure(t *testing.T) {
 	}
 	if g.creates != 1 || g.goals != 2 || g.recorder.goal != "tests pass" {
 		t.Fatalf("creates %d goals %d goal %q", g.creates, g.goals, g.recorder.goal)
+	}
+	// Another program is another conversation, not the one made.
+	g.goals = 0
+	s.made = made{key: "elsewhere", id: id1}
+	if _, err := try(); err == nil {
+		t.Fatal("the goal did not fail again")
+	}
+	if g.creates != 2 {
+		t.Fatalf("a different form reused the conversation: creates %d", g.creates)
 	}
 }

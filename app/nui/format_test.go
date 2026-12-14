@@ -66,3 +66,19 @@ func TestResetTipWhen(t *testing.T) {
 		t.Errorf("no time told: %q", got)
 	}
 }
+
+// A duration is rounded once: never "0m 60s" or "1h 60m"; Chinese reads
+// in Chinese.
+func TestDurationTextRounds(t *testing.T) {
+	SetLang("en")
+	defer SetLang("en")
+	for sec, want := range map[float64]string{59.6: "1m 0s", 119.7: "2m 0s", 7199: "2h 0m", 42: "42s"} {
+		if got := DurationText(sec); got != want {
+			t.Errorf("%v: %q, want %q", sec, got, want)
+		}
+	}
+	SetLang("zh")
+	if got := DurationText(2401); got != "40 分 1 秒" {
+		t.Errorf("zh: %q", got)
+	}
+}

@@ -230,22 +230,28 @@ func AgentsText(n int) string {
 // "3m 5s", "1h 12m" ("42 秒", "3 分 5 秒", "1 小时 12 分" in Chinese).
 func DurationText(sec float64) string {
 	zh := Lang() == "zh"
+	// Rounded once, so 59.6s is "1m 0s", not "0m 60s".
+	n := int(math.Round(max(0, sec)))
 	switch {
-	case sec < 60:
+	case n < 60:
 		if zh {
-			return fmt.Sprintf("%d 秒", int(math.Round(sec)))
+			return fmt.Sprintf("%d 秒", n)
 		}
-		return fmt.Sprintf("%ds", int(math.Round(sec)))
-	case sec < 3600:
+		return fmt.Sprintf("%ds", n)
+	case n < 3600:
 		if zh {
-			return fmt.Sprintf("%d 分 %d 秒", int(sec/60), int(math.Round(math.Mod(sec, 60))))
+			return fmt.Sprintf("%d 分 %d 秒", n/60, n%60)
 		}
-		return fmt.Sprintf("%dm %ds", int(sec/60), int(math.Round(math.Mod(sec, 60))))
+		return fmt.Sprintf("%dm %ds", n/60, n%60)
+	}
+	h, m := n/3600, int(math.Round(float64(n%3600)/60))
+	if m == 60 {
+		h, m = h+1, 0
 	}
 	if zh {
-		return fmt.Sprintf("%d 小时 %d 分", int(sec/3600), int(math.Round(math.Mod(sec, 3600)/60)))
+		return fmt.Sprintf("%d 小时 %d 分", h, m)
 	}
-	return fmt.Sprintf("%dh %dm", int(sec/3600), int(math.Round(math.Mod(sec, 3600)/60)))
+	return fmt.Sprintf("%dh %dm", h, m)
 }
 
 // TokensText is a token count, short (lib.ts tokens): "812", "4.2k", "452k", "1.3M".
