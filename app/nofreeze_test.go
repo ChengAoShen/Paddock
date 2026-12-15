@@ -361,8 +361,8 @@ func waitsInApp(stack string) bool {
 			pkg = pkg[:i]
 		}
 		switch {
-		case strings.HasPrefix(fn, "github.com/egoist/mygo"):
-			return false // the toolkit waits on its own
+		case strings.HasPrefix(fn, "github.com/egoist/mygo"), strings.HasPrefix(fn, "github.com/ebitengine/purego"):
+			return false // the toolkit waits on its own (purego: its calls into the OS, e.g. CoreText loading a font)
 		case pkg == "main" || pkg == "paddock" || strings.Contains(pkg, "."):
 			return true // the app's code (or a library it called) waits
 		}
