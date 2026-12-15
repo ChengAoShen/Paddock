@@ -81,7 +81,11 @@ func TestTeamStateLegacyWords(t *testing.T) {
 		{"矛盾3 background", []agents.Agent{{Role: agents.RoleLead, State: agents.Idle, Background: 1}}, false, false, "working"},
 	}
 	for _, c := range cases {
-		if got := teamState(c.members, c.done, c.waiting); got != c.want {
+		st := store.TeamActive
+		if c.done {
+			st = store.TeamDone
+		}
+		if got := teamState(store.Team{Status: st}, c.members, c.waiting); got != c.want {
 			t.Errorf("%s: teamState = %q, want %q", c.name, got, c.want)
 		}
 	}
@@ -97,7 +101,7 @@ func TestTeamStatusIgnoresSubagents(t *testing.T) {
 		Template: TemplateSingle, Lead: MemberSpec{Agent: "fake"}}, &ts)
 	e.idle(t, ts.Lead, 1)
 	for id, st := range map[string]string{"sub-failed": "error", "sub-stuck": "running"} {
-		if err := e.h.db.PutSession(store.Session{ID: ts.Lead + ":" + id, Team: ts.ID, Parent: ts.Lead, Kind: store.KindSubagent, Status: st}); err != nil {
+		if err := putLive(e.h, store.Session{ID: ts.Lead + ":" + id, Team: ts.ID, Parent: ts.Lead, Kind: store.KindSubagent, Status: st}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -139,7 +143,7 @@ func TestSnapshotBackgroundNeedsLiveProgram(t *testing.T) {
 		if agents.ProcessAlive(c.status) != (a.Background == c.bg) && c.bg > 0 {
 			t.Errorf("%s with %d background: Agent.Background = %d", c.status, c.bg, a.Background)
 		}
-		if got := teamState([]agents.Agent{a}, false, false); got != c.want {
+		if got := teamState(store.Team{}, []agents.Agent{a}, false); got != c.want {
 			t.Errorf("%s with %d background: team %q, want %q", c.status, c.bg, got, c.want)
 		}
 		task := agents.TaskState([]agents.Agent{a}, false, false)
@@ -159,8 +163,7 @@ func snapEnv(t *testing.T) (*env, store.Project, store.Team) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, _ := e.h.db.CreateTask(store.Task{Project: p.ID, Title: "Snap task"})
-	team, _ := e.h.db.CreateTeam(store.Team{Task: task.ID, Name: "Snap", Lead: "lead"})
+	team, _ := e.h.db.CreateTeam(store.Team{Project: p.ID, Title: "Snap task", Name: "Snap", Lead: "lead"})
 	for _, x := range []store.Session{
 		{ID: "lead", Team: team.ID, Kind: store.KindAgent, Role: "lead", Status: "idle"},
 		{ID: "worker", Team: team.ID, Parent: "lead", Kind: store.KindAgent, Role: "worker", Status: "idle",
@@ -171,7 +174,7 @@ func snapEnv(t *testing.T) (*env, store.Project, store.Team) {
 		{ID: "gone", Kind: store.KindAgent, Status: "idle", Title: "Archived"},
 		{ID: "binned", Team: team.ID, Parent: "lead", Kind: store.KindAgent, Role: "worker", Status: "error"},
 	} {
-		if err := e.h.db.PutSession(x); err != nil {
+		if err := putLive(e.h, x); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -214,9 +217,9 @@ func TestSnapshotFields(t *testing.T) {
 			t.Errorf("hidden %s in the snapshot", id)
 		}
 	}
-	task := snapTask(snap, team.Task)
+	task := snapTask(snap, team.TaskID())
 	if task == nil {
-		t.Fatalf("no task %s: %+v", team.Task, snap.Tasks)
+		t.Fatalf("no task %s: %+v", team.TaskID(), snap.Tasks)
 	}
 	if task.Project != p.ID {
 		t.Errorf("team task project %q, want %q", task.Project, p.ID)
@@ -247,11 +250,11 @@ func TestSnapshotFields(t *testing.T) {
 	if s := snapTask(snap, "solo"); s.Step != 1 || s.Of != 3 {
 		t.Errorf("solo step %d/%d, want 1/3", s.Step, s.Of)
 	}
-	if s := snapTask(snap, team.Task); s.Step != 2 || s.Of != 5 {
+	if s := snapTask(snap, team.TaskID()); s.Step != 2 || s.Of != 5 {
 		t.Errorf("team plan step %d/%d, want 2/5", s.Step, s.Of)
 	}
 	e.h.SetProgress(func() map[string][2]int { return map[string][2]int{team.ID: {3, 4}} })
-	if s := snapTask(e.h.Snapshot(), team.Task); s.Step != 3 || s.Of != 4 {
+	if s := snapTask(e.h.Snapshot(), team.TaskID()); s.Step != 3 || s.Of != 4 {
 		t.Errorf("team run step %d/%d, want 3/4", s.Step, s.Of)
 	}
 
@@ -262,7 +265,7 @@ func TestSnapshotFields(t *testing.T) {
 	if _, err := e.h.db.UpdateSession("worker", func(x *store.Session) { x.Status = "error" }); err != nil {
 		t.Fatal(err)
 	}
-	if s := snapTask(e.h.Snapshot(), team.Task); s.State != agents.Done {
+	if s := snapTask(e.h.Snapshot(), team.TaskID()); s.State != agents.Done {
 		t.Errorf("done team with a crashed worker: %s, want done", s.State)
 	}
 	var ts TeamStatus
@@ -334,16 +337,15 @@ func benchTeams(tb testing.TB, e *env, from, n int) {
 	tb.Helper()
 	p, _ := e.h.db.ProjectFor("/repo/bench")
 	for i := from; i < from+n; i++ {
-		task, _ := e.h.db.CreateTask(store.Task{Project: p.ID, Title: fmt.Sprint("task ", i)})
 		lead := fmt.Sprintf("t%d-lead", i)
-		team, _ := e.h.db.CreateTeam(store.Team{Task: task.ID, Lead: lead})
+		team, _ := e.h.db.CreateTeam(store.Team{Project: p.ID, Title: fmt.Sprint("task ", i), Lead: lead})
 		rows := []store.Session{{ID: lead, Team: team.ID, Role: "lead", Status: "idle"}}
 		for j := range 2 {
 			rows = append(rows, store.Session{ID: fmt.Sprintf("t%d-w%d", i, j), Team: team.ID, Parent: lead, Role: "worker", Status: "running"},
 				store.Session{ID: fmt.Sprintf("%s:sub%d", lead, j), Team: team.ID, Parent: lead, Kind: store.KindSubagent, Status: "completed"})
 		}
 		for _, x := range rows {
-			if err := e.h.db.PutSession(x); err != nil {
+			if err := putLive(e.h, x); err != nil {
 				tb.Fatal(err)
 			}
 		}
@@ -364,8 +366,8 @@ func TestSnapshotQueries(t *testing.T) {
 	benchTeams(t, e, 0, 1)
 	one := count(1)
 	benchTeams(t, e, 1, 19)
-	if twenty := count(20); twenty != one || one != 7 {
-		t.Errorf("store queries: %d for 1 team, %d for 20 (want 7 both)", one, twenty)
+	if twenty := count(20); twenty != one || one != 5 {
+		t.Errorf("store queries: %d for 1 team, %d for 20 (want 5 both)", one, twenty)
 	}
 }
 

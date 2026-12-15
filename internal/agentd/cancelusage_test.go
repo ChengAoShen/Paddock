@@ -3,6 +3,7 @@ package agentd
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -26,6 +27,10 @@ func TestCancelUsageTotalNotRecorded(t *testing.T) {
 			t.Fatal(err)
 		}
 		waitStatus(t, m, meta.ID, StatusRunning)
+		// Running is set before the prompt is sent: a cancel that comes
+		// first ends the turn with no usage at all. Wait for the agent
+		// to say it has the turn.
+		waitUpdateText(t, m, meta.ID, "cancelusage: running")
 		if err := m.Cancel(ctx, meta.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -58,6 +63,30 @@ func waitEvent(t *testing.T, m *Manager, id string, since int64, kind string) Ev
 		}
 		if ctx.Err() != nil {
 			t.Fatalf("no %s event in session %s", kind, id)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// waitUpdateText waits for a session update that carries text.
+func waitUpdateText(t *testing.T, m *Manager, id, text string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	var since int64
+	for {
+		ch, err := m.Events(ctx, id, since)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for e := range ch {
+			since = e.Seq
+			if e.Kind == EventUpdate && strings.Contains(string(e.Data), text) {
+				return
+			}
+		}
+		if ctx.Err() != nil {
+			t.Fatalf("no update saying %q in session %s", text, id)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

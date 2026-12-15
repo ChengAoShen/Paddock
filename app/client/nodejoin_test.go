@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// Where machines join the Hub: the port, and an older Hub, which reads
-// the path as a node named "invite".
+// Where machines join the Hub: the port; a Hub without the route is
+// ErrOldHub.
 func TestLiveNodeJoinPort(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/nodes/invite", func(w http.ResponseWriter, r *http.Request) {
@@ -23,16 +23,12 @@ func TestLiveNodeJoinPort(t *testing.T) {
 	if p, err := h.NodeJoinPort(context.Background()); err != nil || p != 3538 {
 		t.Fatalf("port %d %v", p, err)
 	}
-	old := http.NewServeMux()
-	old.HandleFunc("GET /v1/nodes/{name}", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNotFound)
-		fmt.Fprint(w, `{"error":"no session: no node `+r.PathValue("name")+`"}`)
-	})
-	osrv := httptest.NewServer(old)
-	defer osrv.Close()
-	o := NewHub(HubOptions{Name: "Old", Transport: http.DefaultTransport, Gateway: osrv.URL, Agentd: osrv.URL})
+	// a Hub without the route
+	none := httptest.NewServer(http.NotFoundHandler())
+	defer none.Close()
+	o := NewHub(HubOptions{Name: "Old", Transport: http.DefaultTransport, Gateway: none.URL, Agentd: none.URL})
 	defer o.Close()
 	if _, err := o.NodeJoinPort(context.Background()); !errors.Is(err, ErrOldHub) {
-		t.Fatalf("an older hub: %v", err)
+		t.Fatalf("a Hub without the route: %v", err)
 	}
 }

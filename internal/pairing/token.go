@@ -36,7 +36,9 @@ type Claims struct {
 
 // Token lifetimes.
 const (
-	HubTokenTTL    = 5 * time.Minute
+	// HubTokenTTL stays under the 15 minutes the relay accepts for a
+	// Hub token (relay/src/token.ts); the Hub link renews it before then.
+	HubTokenTTL    = 14 * time.Minute
 	DeviceTokenTTL = 30 * 24 * time.Hour
 )
 

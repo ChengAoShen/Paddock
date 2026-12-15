@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -22,7 +23,7 @@ const longCmd = "T=/private/var/folders/xy/T/paddock-test; lsof -nP -iTCP -sTCP:
 // small calls each answered by a rule, a command the person allowed, one
 // denied, one still running.
 type approvalSample struct {
-	*client.Mock
+	*sample.Mock
 	queue bool // three messages wait for the next turn
 }
 
@@ -107,7 +108,7 @@ func TestApprovalMarks(t *testing.T) {
 // between fold into one quiet line; the command allowed is a card with
 // its mark, not repeated; a denial says so; the running call stays.
 func TestApprovalHeavyTurnFolds(t *testing.T) {
-	a := convApp(t, approvalSample{Mock: client.NewMock(false)}, "en")
+	a := convApp(t, approvalSample{Mock: sample.New(false)}, "en")
 	tt := ui.NewTester(a.View, 1440, 1000)
 	frames(tt, 3)
 	if !tt.HasText("Started 3 teammates · 2 more steps") {
@@ -160,10 +161,10 @@ func TestApprovalShots(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client.SetLanguage("zh", false)
-			src := approvalSample{Mock: client.NewMock(false), queue: strings.HasSuffix(tc.name, "queue")}
+			src := approvalSample{Mock: sample.New(false), queue: strings.HasSuffix(tc.name, "queue")}
 			var a *nui.App
 			if tc.phone {
-				a, _ = newAppOn(t, func(*client.Mock) client.Source { return src }, "/session/a-backend", true)
+				a, _ = newAppOn(t, func(*sample.Mock) client.Source { return src }, "/session/a-backend", true)
 				nui.SetLang("zh")
 				t.Cleanup(func() { nui.SetLang("en") })
 			} else {
@@ -211,8 +212,8 @@ func TestApprovalMarksAnchoredAndFind(t *testing.T) {
 // The queue sits on the composer; a phone with a draft while the agent
 // works still has a Stop.
 func TestQueueOnComposerAndPhoneStop(t *testing.T) {
-	src := approvalSample{Mock: client.NewMock(false), queue: true}
-	a, m := newAppOn(t, func(*client.Mock) client.Source { return src }, "/session/a-backend", true)
+	src := approvalSample{Mock: sample.New(false), queue: true}
+	a, m := newAppOn(t, func(*sample.Mock) client.Source { return src }, "/session/a-backend", true)
 	tt := ui.NewTester(a.PhoneView("/session/a-backend"), 360, 780)
 	frames(tt, 3)
 	if !tt.HasText("Queued") {

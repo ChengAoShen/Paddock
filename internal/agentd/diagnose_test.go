@@ -1,7 +1,6 @@
 package agentd
 
 import (
-	"context"
 	"io"
 	"log/slog"
 	"net/http"
@@ -29,15 +28,7 @@ func TestDiagnoseKeepsNoContent(t *testing.T) {
 	m.log = slog.New(applog.Handler())
 	m.opts.Log = m.log
 	const marker = "MARKER-only-the-person-knows"
-	ctx := context.Background()
-	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir(), Prompt: &PromptRequest{Text: "hello " + marker}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, err := m.Events(ctx, meta.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	meta, ch := create(t, m, CreateRequest{Agent: "fake", Dir: t.TempDir(), Prompt: &PromptRequest{Text: "hello " + marker}})
 	if text := until(t, m, ch, "", isKind(EventTurnEnd)); !strings.Contains(text, marker) {
 		t.Fatalf("the fake agent did not echo: %q", text)
 	}

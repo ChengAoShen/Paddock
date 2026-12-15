@@ -8,12 +8,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/newmenu"
 )
 
 type quotaNudgeSample struct {
-	*client.Mock
+	*sample.Mock
 	accounts []client.Account
 }
 
@@ -30,7 +31,7 @@ func TestHomeQuotaNudge(t *testing.T) {
 	client.SetLanguage("en", true)
 	reset := time.Now().Add(time.Hour)
 	window := client.QuotaWindow{Kind: "5h", UsedPercent: 25, ResetAt: reset}
-	src := quotaNudgeSample{client.NewMock(false), []client.Account{
+	src := quotaNudgeSample{sample.New(false), []client.Account{
 		{ID: "verified", Label: "Verified account", IdleExpiring: true, Windows: []client.QuotaWindow{window}},
 		{ID: "unflagged", Label: "Unflagged account", Windows: []client.QuotaWindow{window}},
 		{ID: "unknown", Label: "Unknown reset", IdleExpiring: true},
@@ -48,8 +49,8 @@ func TestHomeQuotaNudge(t *testing.T) {
 	}
 
 	for _, action := range []struct{ label, path string }{
-		{"Open schedule", "/plan"}, // the overview still links /schedule, which leads here
-		{"New task", "/home"},      // the "＋ New" menu, over the overview
+		{"Open the plan", "/plan"}, // the overview still links /schedule, which leads here
+		{"New", "/home"},           // the "＋ New" menu, over the overview
 	} {
 		if err := tt.Click(action.label); err != nil {
 			t.Fatal(err)
@@ -58,7 +59,7 @@ func TestHomeQuotaNudge(t *testing.T) {
 		if got := a.Router.Path(); got != action.path {
 			t.Fatalf("%s opened %q", action.label, got)
 		}
-		if action.label == "New task" {
+		if action.label == "New" {
 			tt.Frame()
 			if !newmenu.IsOpen(a) || !tt.HasText("New conversation") {
 				t.Fatalf("New task did not open the menu: %q", tt.Texts())

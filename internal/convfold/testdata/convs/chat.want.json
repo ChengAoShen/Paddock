@@ -1,0 +1,486 @@
+{
+ "en": [
+  {
+   "seq": 11,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.598493Z",
+     "text": "hi there"
+    },
+    {
+     "id": "i2",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.598839Z",
+     "text": "echo: hi there"
+    }
+   ],
+   "plan": null,
+   "files": [],
+   "commands": null,
+   "models": [
+    {
+     "value": "fake-small",
+     "name": "Fake Small"
+    },
+    {
+     "value": "fake-large",
+     "name": "Fake Large"
+    }
+   ],
+   "options": [
+    {
+     "id": "model",
+     "name": "Model",
+     "category": "model",
+     "type": "select",
+     "value": "fake-small",
+     "choices": [
+      {
+       "value": "fake-small",
+       "name": "Fake Small"
+      },
+      {
+       "value": "fake-large",
+       "name": "Fake Large"
+      }
+     ]
+    }
+   ],
+   "modes": [
+    {
+     "id": "default",
+     "name": "Default"
+    },
+    {
+     "id": "plan",
+     "name": "Plan"
+    }
+   ],
+   "agent_mode": "default",
+   "queue": null,
+   "paused": false,
+   "steer": false,
+   "tasks": null,
+   "goal": null,
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  },
+  {
+   "seq": 17,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.598493Z",
+     "text": "hi there"
+    },
+    {
+     "id": "i2",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.598839Z",
+     "text": "echo: hi there"
+    },
+    {
+     "id": "i3",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.604902Z",
+     "text": "what next?"
+    },
+    {
+     "id": "i4",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.605219Z",
+     "text": "echo: what next?"
+    }
+   ],
+   "plan": null,
+   "files": [],
+   "commands": null,
+   "models": [
+    {
+     "value": "fake-small",
+     "name": "Fake Small"
+    },
+    {
+     "value": "fake-large",
+     "name": "Fake Large"
+    }
+   ],
+   "options": [
+    {
+     "id": "model",
+     "name": "Model",
+     "category": "model",
+     "type": "select",
+     "value": "fake-small",
+     "choices": [
+      {
+       "value": "fake-small",
+       "name": "Fake Small"
+      },
+      {
+       "value": "fake-large",
+       "name": "Fake Large"
+      }
+     ]
+    }
+   ],
+   "modes": [
+    {
+     "id": "default",
+     "name": "Default"
+    },
+    {
+     "id": "plan",
+     "name": "Plan"
+    }
+   ],
+   "agent_mode": "default",
+   "queue": null,
+   "paused": false,
+   "steer": false,
+   "tasks": null,
+   "goal": null,
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  },
+  {
+   "seq": 23,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.598493Z",
+     "text": "hi there"
+    },
+    {
+     "id": "i2",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.598839Z",
+     "text": "echo: hi there"
+    },
+    {
+     "id": "i3",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.604902Z",
+     "text": "what next?"
+    },
+    {
+     "id": "i4",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.605219Z",
+     "text": "echo: what next?"
+    },
+    {
+     "id": "i5",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.611118Z",
+     "text": "and then?"
+    },
+    {
+     "id": "i6",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.611423Z",
+     "text": "echo: and then?"
+    }
+   ],
+   "plan": null,
+   "files": [],
+   "commands": null,
+   "models": [
+    {
+     "value": "fake-small",
+     "name": "Fake Small"
+    },
+    {
+     "value": "fake-large",
+     "name": "Fake Large"
+    }
+   ],
+   "options": [
+    {
+     "id": "model",
+     "name": "Model",
+     "category": "model",
+     "type": "select",
+     "value": "fake-small",
+     "choices": [
+      {
+       "value": "fake-small",
+       "name": "Fake Small"
+      },
+      {
+       "value": "fake-large",
+       "name": "Fake Large"
+      }
+     ]
+    }
+   ],
+   "modes": [
+    {
+     "id": "default",
+     "name": "Default"
+    },
+    {
+     "id": "plan",
+     "name": "Plan"
+    }
+   ],
+   "agent_mode": "default",
+   "queue": null,
+   "paused": false,
+   "steer": false,
+   "tasks": null,
+   "goal": null,
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  }
+ ],
+ "zh": [
+  {
+   "seq": 11,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.598493Z",
+     "text": "hi there"
+    },
+    {
+     "id": "i2",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.598839Z",
+     "text": "echo: hi there"
+    }
+   ],
+   "plan": null,
+   "files": [],
+   "commands": null,
+   "models": [
+    {
+     "value": "fake-small",
+     "name": "Fake Small"
+    },
+    {
+     "value": "fake-large",
+     "name": "Fake Large"
+    }
+   ],
+   "options": [
+    {
+     "id": "model",
+     "name": "Model",
+     "category": "model",
+     "type": "select",
+     "value": "fake-small",
+     "choices": [
+      {
+       "value": "fake-small",
+       "name": "Fake Small"
+      },
+      {
+       "value": "fake-large",
+       "name": "Fake Large"
+      }
+     ]
+    }
+   ],
+   "modes": [
+    {
+     "id": "default",
+     "name": "Default"
+    },
+    {
+     "id": "plan",
+     "name": "Plan"
+    }
+   ],
+   "agent_mode": "default",
+   "queue": null,
+   "paused": false,
+   "steer": false,
+   "tasks": null,
+   "goal": null,
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  },
+  {
+   "seq": 17,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.598493Z",
+     "text": "hi there"
+    },
+    {
+     "id": "i2",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.598839Z",
+     "text": "echo: hi there"
+    },
+    {
+     "id": "i3",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.604902Z",
+     "text": "what next?"
+    },
+    {
+     "id": "i4",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.605219Z",
+     "text": "echo: what next?"
+    }
+   ],
+   "plan": null,
+   "files": [],
+   "commands": null,
+   "models": [
+    {
+     "value": "fake-small",
+     "name": "Fake Small"
+    },
+    {
+     "value": "fake-large",
+     "name": "Fake Large"
+    }
+   ],
+   "options": [
+    {
+     "id": "model",
+     "name": "Model",
+     "category": "model",
+     "type": "select",
+     "value": "fake-small",
+     "choices": [
+      {
+       "value": "fake-small",
+       "name": "Fake Small"
+      },
+      {
+       "value": "fake-large",
+       "name": "Fake Large"
+      }
+     ]
+    }
+   ],
+   "modes": [
+    {
+     "id": "default",
+     "name": "Default"
+    },
+    {
+     "id": "plan",
+     "name": "Plan"
+    }
+   ],
+   "agent_mode": "default",
+   "queue": null,
+   "paused": false,
+   "steer": false,
+   "tasks": null,
+   "goal": null,
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  },
+  {
+   "seq": 23,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.598493Z",
+     "text": "hi there"
+    },
+    {
+     "id": "i2",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.598839Z",
+     "text": "echo: hi there"
+    },
+    {
+     "id": "i3",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.604902Z",
+     "text": "what next?"
+    },
+    {
+     "id": "i4",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.605219Z",
+     "text": "echo: what next?"
+    },
+    {
+     "id": "i5",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.611118Z",
+     "text": "and then?"
+    },
+    {
+     "id": "i6",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.611423Z",
+     "text": "echo: and then?"
+    }
+   ],
+   "plan": null,
+   "files": [],
+   "commands": null,
+   "models": [
+    {
+     "value": "fake-small",
+     "name": "Fake Small"
+    },
+    {
+     "value": "fake-large",
+     "name": "Fake Large"
+    }
+   ],
+   "options": [
+    {
+     "id": "model",
+     "name": "Model",
+     "category": "model",
+     "type": "select",
+     "value": "fake-small",
+     "choices": [
+      {
+       "value": "fake-small",
+       "name": "Fake Small"
+      },
+      {
+       "value": "fake-large",
+       "name": "Fake Large"
+      }
+     ]
+    }
+   ],
+   "modes": [
+    {
+     "id": "default",
+     "name": "Default"
+    },
+    {
+     "id": "plan",
+     "name": "Plan"
+    }
+   ],
+   "agent_mode": "default",
+   "queue": null,
+   "paused": false,
+   "steer": false,
+   "tasks": null,
+   "goal": null,
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  }
+ ]
+}

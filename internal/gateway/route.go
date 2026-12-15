@@ -15,7 +15,7 @@ import (
 	"paddock/internal/translate"
 )
 
-// A request routed over its targets' seats (routing.go tells how).
+// A request routed over its targets' slots (routing.go tells how).
 
 // attemptErr is a failed attempt the next account or target may fix.
 type attemptErr struct {
@@ -31,8 +31,8 @@ type attemptErr struct {
 	busy, canceled, unreached bool
 }
 
-// seat is one account of one target: the unit routing orders.
-type seat struct {
+// slot is one account of one target: the unit routing orders.
+type slot struct {
 	t       Target
 	a       *providers.Account
 	ti      int              // index of t among the targets
@@ -41,18 +41,18 @@ type seat struct {
 	price   float64          // the model's list price (ListPrice), -1 unpriced
 }
 
-func (s seat) PoolState() *pool.State    { return &s.a.State }
-func (s seat) Billing() pool.BillingInfo { return s.billing }
+func (s slot) PoolState() *pool.State    { return &s.a.State }
+func (s slot) Billing() pool.BillingInfo { return s.billing }
 
-// at names seat s as where the entry's request went.
-func (e *RouteEntry) at(s seat) {
+// at names slot s as where the entry's request went.
+func (e *RouteEntry) at(s slot) {
 	e.Provider, e.Upstream, e.Account, e.AccountID = s.t.Provider.ID(), s.t.Model, s.a.Label, s.a.ID
 }
 
 // Load and Group are pool.Loaded: new conversations spread over a model's
 // accounts by how many are on each now.
-func (s seat) Load() int  { return s.load }
-func (s seat) Group() int { return s.ti }
+func (s slot) Load() int  { return s.load }
+func (s slot) Group() int { return s.ti }
 
 // built is a target's upstream body, built once however many of its
 // accounts are tried.
@@ -62,18 +62,18 @@ type built struct {
 	err  error
 }
 
-// routePlan is the order a request's seats are tried in (route; the
+// routePlan is the order a request's slots are tried in (route; the
 // dry run, tryRoute, makes the same).
 type routePlan struct {
-	ordered []seat
+	ordered []slot
 	ranked  bool  // an automatic group's ranking: strongest model first
 	rank    []int // each target's rank (rankOf)
-	stuck   bool  // the first seat is the session's sticky one
+	stuck   bool  // the first slot is the session's sticky one
 	soonest time.Time
-	// skips says, by seatKey, why plan left a seat out: SkipPaused,
+	// skips says, by slotKey, why plan left a slot out: SkipPaused,
 	// SkipSpent or SkipResting (the dry run's "skipped, because").
 	skips map[string]string
-	// moved says, by seatKey, why the group's thresholds put a seat
+	// moved says, by slotKey, why the group's thresholds put a slot
 	// behind the others (MovedLow, MovedErrors).
 	moved map[string]string
 	// paused are the accounts ("provider/account") left out as paused.
@@ -82,7 +82,7 @@ type routePlan struct {
 	rules *config.Group
 }
 
-// allPaused is, when no seat is left and every account the request could
+// allPaused is, when no slot is left and every account the request could
 // have gone to is paused, those accounts; else nil.
 func (p routePlan) allPaused() []string {
 	if len(p.ordered) > 0 || len(p.paused) == 0 {
@@ -98,7 +98,7 @@ func (p routePlan) allPaused() []string {
 	return slices.Compact(out)
 }
 
-// Why plan left an account out (TrySeat.Skip).
+// Why plan left an account out (TrySlot.Skip).
 const (
 	SkipPaused  = "paused"  // the person paused it (config.AccountPrefs)
 	SkipSpent   = "spent"   // a window that limits the model is used up
@@ -106,8 +106,8 @@ const (
 	// SkipNotListed (grouprules.go): the group lists other accounts.
 )
 
-// seatKey names a target's account in routePlan.skips.
-func seatKey(t Target, a *providers.Account) string { return t.String() + "|" + a.ID }
+// slotKey names a target's account in routePlan.skips.
+func slotKey(t Target, a *providers.Account) string { return t.String() + "|" + a.ID }
 
 // isRoutine reports whether a request is light or routine work that should
 // route around long-window-protected accounts (>= 85% weekly used).
@@ -121,18 +121,18 @@ func (g *Gateway) isRoutine(in *inbound) bool {
 	return false
 }
 
-// plan orders targets' seats for in (routing.go's steps 1–4); turn is
+// plan orders targets' slots for in (routing.go's steps 1–4); turn is
 // rotate's.
 func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 	var p routePlan
-	var seats []seat
+	var slots []slot
 	later := func(t time.Time) {
 		if !t.IsZero() && (p.soonest.IsZero() || t.Before(p.soonest)) {
 			p.soonest = t
 		}
 	}
 	p.skips = map[string]string{}
-	skip := func(t Target, a *providers.Account, why string) { p.skips[seatKey(t, a)] = why }
+	skip := func(t Target, a *providers.Account, why string) { p.skips[slotKey(t, a)] = why }
 	on := g.load.active(pool.Now().Add(-activeFor))
 	gr, hasRules := g.rulesGroup(in)
 	if hasRules {
@@ -143,13 +143,13 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 		price := listPrice(g.prices, t.Model)
 		for _, a := range t.Provider.Accounts() {
 			if hasRules {
-				if _, ok := seatRank(gr, t, a.ID); !ok {
+				if _, ok := slotRank(gr, t, a.ID); !ok {
 					skip(t, a, SkipNotListed) // the group names other accounts of this model
 					continue
 				}
 			}
 			if pr := g.prefsOf(t.Provider.ID(), a.ID); pr.PausedAt(pool.Now()) {
-				skip(t, a, SkipPaused) // no seat, no "try again at"
+				skip(t, a, SkipPaused) // no slot, no "try again at"
 				name := acctKey(t.Provider.ID(), a.ID)
 				if !pr.PausedUntil.IsZero() {
 					name += " (until " + pr.PausedUntil.Local().Format("Jan 2 15:04") + ")"
@@ -169,25 +169,25 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 			if slices.Contains(ss, in.logSession()) {
 				n--
 			}
-			seats = append(seats, seat{t: t, a: a, ti: i, load: n, billing: bill, price: price})
+			slots = append(slots, slot{t: t, a: a, ti: i, load: n, billing: bill, price: price})
 		}
 	}
 	if hasRules {
 		// The candidates' order: what order and rotate keep, and the
 		// others' tie-break.
-		seats = pickSeats(gr, seats, func(s seat, why string) { skip(s.t, s.a, why) })
+		slots = pickSlots(gr, slots, func(s slot, why string) { skip(s.t, s.a, why) })
 	}
-	p.ordered = pool.OrderWithOptions(g.orderFor(in.routeAs(), targets), seats, pool.Now(), turn, pool.OrderOptions{
+	p.ordered = pool.OrderWithOptions(g.orderFor(in.routeAs(), targets), slots, pool.Now(), turn, pool.OrderOptions{
 		Model:          targets[0].Model,
 		LightOrRoutine: g.isRoutine(in),
 	})
 	// What the pool's ordering dropped: resting, or spent on this model.
 	kept := map[string]bool{}
 	for _, s := range p.ordered {
-		kept[seatKey(s.t, s.a)] = true
+		kept[slotKey(s.t, s.a)] = true
 	}
-	for _, s := range seats {
-		if !kept[seatKey(s.t, s.a)] {
+	for _, s := range slots {
+		if !kept[slotKey(s.t, s.a)] {
 			why := SkipSpent
 			if s.a.State.RestingFor(s.t.Model, pool.Now()) {
 				why = SkipResting
@@ -206,7 +206,7 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 		p.rank = rankOf(targets)
 	}
 	if p.ranked {
-		p.ordered = rankSeats(p.ordered, p.rank)
+		p.ordered = rankSlots(p.ordered, p.rank)
 	}
 	p.ordered = g.byPriority(p.ordered)
 	p.ordered = fallbackLast(p.ordered, targets)
@@ -225,8 +225,8 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 	if in.stick != "" && !in.background {
 		before := p.ordered
 		p.ordered, p.stuck = g.sticky.first(in.stick, p.ordered)
-		if p.stuck && userTurn(in.hub) && p.moved[seatKey(p.ordered[0].t, p.ordered[0].a)] != "" &&
-			len(before) > 0 && p.moved[seatKey(before[0].t, before[0].a)] == "" && !before[0].t.fallback {
+		if p.stuck && userTurn(in.hub) && p.moved[slotKey(p.ordered[0].t, p.ordered[0].a)] != "" &&
+			len(before) > 0 && p.moved[slotKey(before[0].t, before[0].a)] == "" && !before[0].t.fallback {
 			// The group says move on from it, and another member is not
 			// past a threshold: the conversation moves on, at a new user
 			// turn; within a turn (a tool result) it stays, on what the
@@ -257,7 +257,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	lacking := map[int]bool{}   // targets whose provider lacks the model
 	offWay := map[string]bool{} // providers whose host did not answer
 	var last *attemptErr
-	var lastSeat seat // the account that gave last
+	var lastSlot slot // the account that gave last
 	start := time.Now()
 	entry := RouteEntry{Time: start, Model: canonicalModel(in.model, targets), Session: in.logSession(), AgentSession: in.agentSession(), Tier: in.tier, TierReason: in.tierWhy, TierFallback: in.tierFallback,
 		TierCodes: in.tierCodes, TierFallbackCode: in.tierFallbackCode}
@@ -388,14 +388,14 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			return
 		}
 		if aerr != nil && aerr.unreached {
-			last, lastSeat = aerr, s
+			last, lastSlot = aerr, s
 			offWay[s.t.Provider.ID()] = true
 			refused = append(refused, flowRefusal{Provider: s.t.Provider.ID(), Upstream: s.t.Model, AccountID: s.a.ID, Account: s.a.Label,
 				Status: aerr.status, Reason: refusalWhy(aerr)})
 			continue
 		}
 		if aerr != nil {
-			last, lastSeat = aerr, s
+			last, lastSlot = aerr, s
 			failed[sessionAcct{Provider: s.t.Provider.ID(), Account: s.a.ID}.key()] = aerr.kind
 			refused = append(refused, flowRefusal{Provider: s.t.Provider.ID(), Upstream: s.t.Model, AccountID: s.a.ID, Account: s.a.Label,
 				Status: aerr.status, Reason: refusalWhy(aerr)})
@@ -433,7 +433,7 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	resting, freeAt := g.restingFor(targets)
 	entry.Resting = resting
 	if last != nil {
-		entry.at(lastSeat)
+		entry.at(lastSlot)
 	} else {
 		// none was tried: the first account the model has, resting
 		entry.Provider, entry.Upstream = targets[0].Provider.ID(), targets[0].Model

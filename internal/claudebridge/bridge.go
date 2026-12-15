@@ -52,17 +52,15 @@ package claudebridge
 
 import (
 	"context"
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
-	"os/exec"
-	"path/filepath"
+	"paddock/internal/claudetui"
 	"strings"
 	"sync"
 	"time"
 
+	"paddock/internal/claudeauth"
 	"paddock/internal/translate"
 )
 
@@ -106,8 +104,8 @@ type Options struct {
 
 // Modes of Options.Mode.
 const (
-	ModeInteractive = "interactive"
-	ModePrint       = "print"
+	ModeInteractive = claudetui.ModeInteractive
+	ModePrint       = claudetui.ModePrint
 )
 
 // Bridge runs Claude Code processes for subscription requests.
@@ -121,11 +119,12 @@ type Bridge struct {
 	byToken     map[string]*run
 	recentStops [128]runStop
 	nextStop    int
-	line        []*int                // requests waiting for a place, first come first
-	tuiDown     map[string]tuiFailure // account -> its interactive mode failing to start, or stalling
+	line        []*int // requests waiting for a place, first come first
+	// account -> its interactive mode failing to start, or stalling, and how
+	// its latest run ran
+	tui *claudetui.Backoff
 	// account -> its interactive mode not taking an image
 	imagesDown map[string]tuiFailure
-	modes      map[string]RunMode    // account -> how its latest run ran
 	suspended  map[string]*suspended // session -> an ended run's, to resume
 	ended      map[string]*suspended // session -> a waiting run's that ended, to branch (ended.go)
 
@@ -159,7 +158,7 @@ func New(opt Options) *Bridge {
 		opt.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	return &Bridge{opt: opt, slots: make(chan struct{}, opt.MaxRuns), freed: make(chan struct{}),
-		runs: map[*run]bool{}, byToken: map[string]*run{}, tuiDown: map[string]tuiFailure{}, imagesDown: map[string]tuiFailure{}, modes: map[string]RunMode{},
+		runs: map[*run]bool{}, byToken: map[string]*run{}, tui: claudetui.NewBackoff(""), imagesDown: map[string]tuiFailure{},
 		suspended: map[string]*suspended{}, ended: map[string]*suspended{}}
 }
 
@@ -170,41 +169,11 @@ func (b *Bridge) SetLog(l *slog.Logger) {
 	}
 }
 
-// Find locates the claude binary: $PADDOCK_CLAUDE_BIN, PATH, then where
-// the native installer and npm put it.
-func Find() (string, error) {
-	if p := os.Getenv("PADDOCK_CLAUDE_BIN"); p != "" {
-		return p, nil
-	}
-	if p, err := exec.LookPath("claude"); err == nil {
-		return p, nil
-	}
-	home, _ := os.UserHomeDir()
-	for _, p := range []string{
-		filepath.Join(home, ".local", "bin", "claude"),
-		filepath.Join(home, ".claude", "local", "claude"),
-		"/opt/homebrew/bin/claude", "/usr/local/bin/claude",
-	} {
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-			return p, nil
-		}
-	}
-	return "", errors.New("claude (Claude Code) is not installed")
-}
-
 func (b *Bridge) binary() (string, error) {
 	if b.opt.Binary != "" {
 		return b.opt.Binary, nil
 	}
-	return Find()
-}
-
-// Limit is one plan window as Claude Code tells it.
-type Limit struct {
-	Kind     string // five_hour, seven_day, seven_day_opus, ...
-	Used     float64
-	ResetsAt time.Time
-	Status   string // allowed | allowed_warning | rejected | ""
+	return claudeauth.Find()
 }
 
 // Turn is one request.
@@ -223,7 +192,7 @@ type Turn struct {
 	// code.claude.com/docs/en/fast-mode).
 	Fast bool
 	// OnLimits receives the plan windows Claude Code reports.
-	OnLimits func([]Limit)
+	OnLimits func([]claudeauth.Limit)
 	// OnNotice receives what Claude Code tells of the turn beside it (a
 	// system notification: "Fast mode disabled · Out of usage credits").
 	OnNotice func(string)
@@ -292,8 +261,8 @@ func (b *Bridge) Serve(ctx context.Context, t Turn) *Reply {
 			"version", version)
 	default:
 		d := b.tuiFailed(t.ConfigDir, version, whyStalled)
-		b.opt.Log.Warn("claude bridge: the interactive mode stalled on a tool call; the turn runs again as claude -p", "account", accountName(t.ConfigDir),
-			"version", version, "for", d)
+		b.opt.Log.Warn("claude bridge: the interactive mode stalled on a tool call; the turn runs again as claude -p", append([]any{"account", accountName(t.ConfigDir),
+			"version", version, "for", d}, r.stallInfo()...)...)
 	}
 	prompt := firstPrompt(t.Req)
 	why := "interactive retry: " + r.retry
@@ -346,7 +315,14 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 		}
 	}
 	b.awaitFinishing(t)
-	if r, msgs := b.findIdle(t); r != nil {
+	r, msgs := b.findIdle(t)
+	if r == nil {
+		// an interactive run that can't take the turn's effort (no tap) is
+		// suspended, so the turn resumes its session at that effort and
+		// isn't told the conversation again
+		b.suspendForEffort(t)
+	}
+	if r != nil {
 		b.opt.Log.Debug("claude bridge: next turn goes on in its run")
 		err := r.setEffort(t.effort())
 		if err != nil {
@@ -354,6 +330,9 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 		} else if err = r.send(userBlocks(msgs)); err == nil {
 			return b.stream(ctx, r, t), r
 		}
+		b.mu.Lock()
+		b.recordStopLocked(r.session, "the run couldn't be told the effort")
+		b.mu.Unlock()
 		r.kill()
 		why = resendRunGone
 	} else if s, msgs := b.findSuspended(t); s != nil {
@@ -570,6 +549,46 @@ func (b *Bridge) awaitFinishing(t Turn) {
 			return
 		}
 	}
+}
+
+// suspendForEffort suspends the idle run that holds t's conversation in
+// all but its effort, which the run can't take: Claude Code's own level
+// can't be told to an interactive run that loads no tap (takesEffort).
+// The session is then resumed at the new effort (findSuspended).
+func (b *Bridge) suspendForEffort(t Turn) bool {
+	said, after := nextTurn(t)
+	if after == nil || said == "" {
+		return false
+	}
+	sys, tools := hashOf(systemText(t.Req)), toolsKey(t.Req.Tools)
+	b.mu.Lock()
+	var found *run
+	var s *suspended
+	for r := range b.runs {
+		r.mu.Lock()
+		if r.state == stIdle && r.tui && r.dir == t.ConfigDir && r.model == t.runModel() && !r.takesEffort(t.effort()) && r.thinkOff == t.thinkOff() &&
+			r.fast == t.Fast && r.sysHash == sys && r.toolsHash == tools && r.web == webSearchTool(t.Req.Tools) && r.reply == said {
+			if s = r.suspensionLocked(); s != nil {
+				r.state = stDead
+				r.stopTimer()
+				b.recordStopLocked(r.session, "effort changed")
+				found = r
+			}
+		}
+		r.mu.Unlock()
+		if found != nil {
+			break
+		}
+	}
+	b.mu.Unlock()
+	if found == nil {
+		return false
+	}
+	b.addSuspended(s)
+	if found.proc != nil {
+		found.proc.Kill()
+	}
+	return true
 }
 
 func (b *Bridge) findIdle(t Turn) (*run, []translate.Message) {

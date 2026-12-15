@@ -5,6 +5,10 @@ import (
 	"runtime/debug"
 	"runtime/metrics"
 	"time"
+
+	"github.com/egoist/mygo"
+
+	"paddock/internal/memtrim"
 )
 
 // The soft limit on the Go heap. It was a fixed 64 MB for every build:
@@ -51,6 +55,7 @@ func memLimitFor(phone bool, live uint64) int64 {
 }
 
 func startMemLimit() {
+	memtrim.Start() // the heap's free memory back to the system after a burst
 	if !phoneOS && os.Getenv("GOGC") == "" {
 		debug.SetGCPercent(desktopGOGC)
 	}
@@ -61,18 +66,53 @@ func startMemLimit() {
 	if !phoneOS {
 		return
 	}
-	go func() {
-		s := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
-		var last int64
-		for range time.Tick(memEvery) {
-			metrics.Read(s)
-			if s[0].Value.Kind() != metrics.KindUint64 {
-				return
-			}
-			if l := memLimitFor(true, s[0].Value.Uint64()); l != last {
-				debug.SetMemoryLimit(l)
-				last = l
-			}
+	// In the background (the system suspends the app: mygo.Power) the
+	// heap hardly moves: the check waits until the app is back.
+	away := make(chan bool, 1)
+	tell := func(v bool) {
+		select {
+		case <-away:
+		default:
 		}
-	}()
+		away <- v
+	}
+	mygo.Power.OnSuspend(func() { tell(true) })
+	mygo.Power.OnResume(func() { tell(false) })
+	go memLoop(memEvery, away, func() bool {
+		s := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
+		metrics.Read(s)
+		if s[0].Value.Kind() != metrics.KindUint64 {
+			return false
+		}
+		if l := memLimitFor(true, s[0].Value.Uint64()); l != memLast {
+			debug.SetMemoryLimit(l)
+			memLast = l
+		}
+		return true
+	})
+}
+
+// memLast is the limit memLoop's check set last.
+var memLast int64
+
+// memLoop runs check every period until it returns false; while away
+// says true (the app in the background) it waits, with no timer, for
+// false, and checks at once then.
+func memLoop(every time.Duration, away <-chan bool, check func() bool) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-t.C:
+		case a := <-away:
+			for a {
+				t.Stop()
+				a = <-away
+			}
+			t.Reset(every)
+		}
+		if !check() {
+			return
+		}
+	}
 }

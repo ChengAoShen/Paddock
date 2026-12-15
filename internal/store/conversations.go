@@ -1,11 +1,13 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -22,10 +24,17 @@ import (
 // purged for good.
 const PurgeAfter = 30 * 24 * time.Hour
 
+// indexInputCap is how much of a tool's name and of its input the search
+// index holds: the start of a command or a path. The rest (file
+// contents, long scripts; ACP names a tool call by its whole command)
+// made up most of the index: migration 17 cut the input from 1024 and the
+// name from no limit.
+const indexInputCap = 256
+
 // IndexText is the text of a message the search index holds: its text
-// blocks, and the tools it called with their input (commands, paths),
-// capped so huge inputs do not bloat the index. Thinking and tool
-// results stay out.
+// blocks, and the tools it called with the start of their names and
+// input (indexInputCap), so huge inputs do not bloat the index. Thinking and
+// tool results stay out.
 func IndexText(blocks []Block) string {
 	var b strings.Builder
 	for _, c := range blocks {
@@ -34,12 +43,9 @@ func IndexText(blocks []Block) string {
 			b.WriteString(c.Text)
 			b.WriteByte('\n')
 		case "tool_use":
-			b.WriteString(c.Name)
+			b.WriteString(truncUTF8(c.Name, indexInputCap))
 			if len(c.Input) > 0 && string(c.Input) != "null" && string(c.Input) != "{}" {
-				in := string(c.Input)
-				if len(in) > 1024 {
-					in = truncUTF8(in, 1024)
-				}
+				in := truncUTF8(string(c.Input), indexInputCap)
 				b.WriteByte(' ')
 				b.WriteString(in)
 			}
@@ -104,13 +110,20 @@ func backfillFTS(tx *sql.Tx) error {
 // ConvFilter narrows the conversation list. List fields hold several
 // values; empty fields match anything.
 type ConvFilter struct {
-	Query    string    // full-text search over message text, titles and names
-	Projects []string  // project ids
-	Agents   []string  // agent programs (claude, codex, ...)
-	Devices  []string  // devices ("local" is the Hub)
-	Models   []string  // models
-	Status   string    // active (default), archived, deleted, all
-	State    []string  // session status: idle, running, exited, handed_off, ...
+	Query    string   // full-text search over message text, titles and names
+	Projects []string // project ids
+	Agents   []string // agent programs (claude, codex, ...)
+	Devices  []string // devices ("local" is the Hub)
+	Models   []string // models
+	Status   string   // active (default), archived, deleted, all
+	State    []string // session status: idle, running, exited, handed_off, ...
+	// Live is agentd's status of every session it knows, by id, and
+	// Absent the status of one it does not know. A row that keeps no
+	// status of its own (an agentd session's, OwnStatus) shows and is
+	// filtered by these: the store never holds a copy of it. Without Live
+	// such rows show no status and State never matches them.
+	Live     map[string]string
+	Absent   string
 	Kind     string    // agent (default), subagent, all
 	Team     string    // one team's
 	Imported string    // "" any; "1" imported only; or the source (claude, codex, ...)
@@ -163,16 +176,19 @@ type ConvPage struct {
 }
 
 // projectExpr is a session's project: set on the session (moved,
-// detached, imported), else its team's task's, else the project of its
+// detached, imported), else its team's (task's), else the project of its
 // repository.
-const projectExpr = `COALESCE(NULLIF(s.project_id, ''), tk.project_id, pr.id, '')`
+const projectExpr = `COALESCE(NULLIF(s.project_id, ''), NULLIF(tm.project_id, ''), pr.id, '')`
 
 const convFrom = ` FROM sessions s
 	LEFT JOIN teams tm ON tm.id = s.team_id
-	LEFT JOIN tasks tk ON tk.id = tm.task_id
 	LEFT JOIN projects pr ON pr.repo = s.repo AND s.repo != ''`
 
-const convCols = `s.id, s.name, s.title, s.team_id, COALESCE(tk.id, ''), COALESCE(tk.title, ''), ` + projectExpr + `,
+// taskIDExpr is a team's id as a task: the id of the task record it was
+// made with before 0.0.22, else its own (TaskOf).
+const taskIDExpr = `COALESCE(NULLIF(tm.task_id, ''), tm.id, '')`
+
+const convCols = `s.id, s.name, s.title, s.team_id, ` + taskIDExpr + `, COALESCE(tm.title, ''), ` + projectExpr + `,
 	s.kind, s.role, s.agent, s.model, s.device, s.dir, s.status, s.parent_id, s.origin, s.head_message,
 	s.archived, s.deleted, s.detached_from, s.imported, s.source_id, s.created, s.updated,
 	(SELECT count(*) FROM messages WHERE session_id = s.id),
@@ -271,6 +287,12 @@ func matchClause(terms []string) (string, []any) {
 // ListConversations lists conversations matching f, most recently
 // updated first, a page at a time.
 func (s *Store) ListConversations(f ConvFilter) (ConvPage, error) {
+	return s.ListConversationsCtx(context.Background(), f)
+}
+
+// ListConversationsCtx is ListConversations that stops when ctx ends (a
+// search a newer one replaced).
+func (s *Store) ListConversationsCtx(ctx context.Context, f ConvFilter) (ConvPage, error) {
 	var where []string
 	var args []any
 	in := func(col string, vals []string) {
@@ -314,7 +336,9 @@ func (s *Store) ListConversations(f ConvFilter) (ConvPage, error) {
 	in(`s.agent`, f.Agents)
 	in(`s.device`, f.Devices)
 	in(`s.model`, f.Models)
-	in(`s.status`, f.State)
+	if where1, args1 := stateClause(f); where1 != "" {
+		where, args = append(where, where1), append(args, args1...)
+	}
 	if f.Team != "" {
 		where, args = append(where, `s.team_id = ?`), append(args, f.Team)
 	}
@@ -331,20 +355,6 @@ func (s *Store) ListConversations(f ConvFilter) (ConvPage, error) {
 	if !f.Until.IsZero() {
 		where, args = append(where, `s.updated < ?`), append(args, ts(f.Until))
 	}
-	terms := searchTerms(f.Query)
-	var mc string
-	var margs []any
-	if len(terms) > 0 {
-		mc, margs = matchClause(terms)
-		var meta []string
-		var metaArgs []any
-		for _, t := range terms {
-			meta = append(meta, `(s.title || char(10) || s.name || char(10) || s.task || char(10) || COALESCE(tk.title, '')) LIKE ? ESCAPE '\'`)
-			metaArgs = append(metaArgs, likeArg(t))
-		}
-		where = append(where, `(s.id IN (SELECT m.session_id FROM messages m WHERE `+mc+`) OR (`+strings.Join(meta, " AND ")+`))`)
-		args = append(append(args, margs...), metaArgs...)
-	}
 	if f.Cursor != "" {
 		u, id, err := decodeCursor(f.Cursor)
 		if err != nil {
@@ -358,41 +368,105 @@ func (s *Store) ListConversations(f ConvFilter) (ConvPage, error) {
 		limit = 50
 	}
 	limit = min(limit, 500)
-	q := `SELECT ` + convCols + convFrom
-	if len(where) > 0 {
-		q += ` WHERE ` + strings.Join(where, " AND ")
-	}
-	q += ` ORDER BY s.updated DESC, s.id DESC LIMIT ?`
-	args = append(args, limit+1)
-	rows, err := s.db.Query(q, args...)
-	if err != nil {
-		return ConvPage{}, err
-	}
-	page := ConvPage{Conversations: []ConvRow{}}
+	terms := searchTerms(f.Query)
+	var mc string
+	var margs []any
+	var scanned map[string]string
+	var list []ConvRow
 	var updated []string
-	for rows.Next() {
-		x, err := scanConv(rows)
-		if err != nil {
-			rows.Close()
+	if len(terms) == 0 {
+		var err error
+		if list, updated, err = s.convRows(ctx, where, args, limit+1); err != nil {
 			return ConvPage{}, err
 		}
-		page.Conversations = append(page.Conversations, x)
-		updated = append(updated, ts(x.Updated))
+	} else {
+		mc, margs = matchClause(terms)
+		var err error
+		if list, updated, scanned, err = s.searchRows(ctx, where, args, terms, mc, margs, limit); err != nil {
+			return ConvPage{}, err
+		}
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return ConvPage{}, err
-	}
+	page := ConvPage{Conversations: list}
 	if len(page.Conversations) > limit {
 		page.Conversations = page.Conversations[:limit]
 		last := page.Conversations[limit-1]
 		page.Next = encodeCursor(s.rawUpdated(last.ID, updated[limit-1]), last.ID)
 	}
-	if err := s.fillRows(page.Conversations, terms, mc, margs); err != nil {
+	if err := s.fillRows(page.Conversations, terms, mc, margs, scanned); err != nil {
 		return ConvPage{}, err
+	}
+	if f.Live != nil {
+		for i := range page.Conversations {
+			x := &page.Conversations[i]
+			x.Status = LiveStatus(x.Kind, x.Status, f.Live, f.Absent, x.ID)
+		}
 	}
 	return page, nil
 }
+
+// LiveStatus is the status a row shows: its own when it keeps one
+// (OwnStatus), else agentd's (live[id]), else absent.
+func LiveStatus(kind, own string, live map[string]string, absent, id string) string {
+	if OwnStatus(kind, own) {
+		return own
+	}
+	if st, ok := live[id]; ok {
+		return st
+	}
+	return absent
+}
+
+// stateClause is the State filter: a row's own status, or for a row that
+// keeps none, agentd's (Live, else Absent).
+func stateClause(f ConvFilter) (string, []any) {
+	var want []string
+	for _, v := range f.State {
+		if v = strings.TrimSpace(v); v != "" {
+			want = append(want, v)
+		}
+	}
+	if len(want) == 0 {
+		return "", nil
+	}
+	marks := func(n int) string { return strings.TrimSuffix(strings.Repeat("?,", n), ",") }
+	var args []any
+	for _, v := range want {
+		args = append(args, v)
+	}
+	if f.Live == nil {
+		return `s.status IN (` + marks(len(want)) + `)`, args
+	}
+	// a row's own status only where it keeps one (OwnStatus): a value
+	// left in an agentd session's row by an older Paddock is never read
+	own := `(` + ownSQL + `) AND s.status IN (` + marks(len(want)) + `)`
+	var live, known []any
+	for id, st := range f.Live {
+		known = append(known, id)
+		if slices.Contains(want, st) {
+			live = append(live, id)
+		}
+	}
+	var theirs []string
+	if len(live) > 0 {
+		theirs = append(theirs, `s.id IN (`+marks(len(live))+`)`)
+		args = append(args, live...)
+	}
+	if f.Absent != "" && slices.Contains(want, f.Absent) {
+		if len(known) > 0 {
+			theirs = append(theirs, `s.id NOT IN (`+marks(len(known))+`)`)
+			args = append(args, known...)
+		} else {
+			theirs = append(theirs, `1`)
+		}
+	}
+	if len(theirs) == 0 {
+		return own, args
+	}
+	return `((` + own + `) OR (NOT (` + ownSQL + `) AND (` + strings.Join(theirs, " OR ") + `)))`, args
+}
+
+// ownSQL is OwnStatus in SQL.
+const ownSQL = `s.kind = 'subagent' OR s.status IN ('` + StatusHandedOff + `', '` + StatusImported + `')`
 
 // rawUpdated is the stored text of a session's updated time (the cursor
 // compares stored text).
@@ -404,8 +478,135 @@ func (s *Store) rawUpdated(id, fallback string) string {
 	return fallback
 }
 
+// convRows reads the conversations matching where, most recently updated
+// first, at most n, with their stored updated times.
+func (s *Store) convRows(ctx context.Context, where []string, args []any, n int) ([]ConvRow, []string, error) {
+	q := `SELECT ` + convCols + convFrom
+	if len(where) > 0 {
+		q += ` WHERE ` + strings.Join(where, " AND ")
+	}
+	q += ` ORDER BY s.updated DESC, s.id DESC LIMIT ?`
+	rows, err := s.db.QueryContext(ctx, q, append(slices.Clip(args), n)...)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	list := []ConvRow{}
+	var updated []string
+	for rows.Next() {
+		x, err := scanConv(rows)
+		if err != nil {
+			return nil, nil, err
+		}
+		list = append(list, x)
+		updated = append(updated, ts(x.Updated))
+	}
+	return list, updated, rows.Err()
+}
+
+// searchRows is the first limit+1 conversations matching where that
+// hold every term (searchscan.go): found by the index, the stubs, a
+// title, a small row's whole JSON, or else a packed row's, which is read
+// only for conversations that may still come into the page. scanned is
+// the snippet of the conversations found past the index.
+func (s *Store) searchRows(ctx context.Context, where []string, args []any, terms []string, mc string, margs []any, limit int) (list []ConvRow, updated []string, scanned map[string]string, err error) {
+	m := newMatcher(terms)
+	if scanned, err = s.smallHits(ctx, m, where, args); err != nil {
+		return
+	}
+	ids := make([]string, 0, len(scanned))
+	for id := range scanned {
+		ids = append(ids, id)
+	}
+	var meta []string
+	var metaArgs []any
+	for _, t := range terms {
+		meta = append(meta, `(s.title || char(10) || s.name || char(10) || s.task || char(10) || COALESCE(tm.title, '')) LIKE ? ESCAPE '\'`)
+		metaArgs = append(metaArgs, likeArg(t))
+	}
+	found := `(s.id IN (SELECT m.session_id FROM messages m WHERE m.body IS NOT NULL AND ` + mc + `) OR s.id IN (SELECT value FROM json_each(?)) OR (` + strings.Join(meta, " AND ") + `))`
+	fargs := append(append(append(slices.Clip(args), margs...), mustJSON(ids)), metaArgs...)
+	if list, updated, err = s.convRows(ctx, append(slices.Clip(where), found), fargs, limit+1); err != nil {
+		return
+	}
+	// The conversations with packed rows that may still come into the
+	// page, newest first: not found yet, and newer than the page's last
+	// row when the page is full.
+	have := make([]string, len(list))
+	for i, x := range list {
+		have[i] = x.ID
+	}
+	type key struct{ updated, id string }
+	newer := func(a, b key) bool { return a.updated > b.updated || (a.updated == b.updated && a.id > b.id) }
+	var page []key // the page's rows as SQL orders them
+	if len(list) > 0 {
+		raw := map[string]string{}
+		rows, qerr := s.db.QueryContext(ctx, `SELECT id, updated FROM sessions WHERE id IN (SELECT value FROM json_each(?))`, mustJSON(have))
+		if qerr != nil {
+			return nil, nil, nil, qerr
+		}
+		for rows.Next() {
+			var id, u string
+			if rows.Scan(&id, &u) == nil {
+				raw[id] = u
+			}
+		}
+		rows.Close()
+		for _, x := range list {
+			page = append(page, key{raw[x.ID], x.ID})
+		}
+	}
+	pw := append(slices.Clip(where), `s.id IN (SELECT session_id FROM messages WHERE body IS NOT NULL)`, `s.id NOT IN (SELECT value FROM json_each(?))`)
+	pargs := append(slices.Clip(args), mustJSON(have))
+	if len(page) > limit {
+		b := page[limit-1]
+		pw = append(pw, `(s.updated > ? OR (s.updated = ? AND s.id > ?))`)
+		pargs = append(pargs, b.updated, b.updated, b.id)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT s.id, s.updated`+convFrom+` WHERE `+strings.Join(pw, " AND ")+` ORDER BY s.updated DESC, s.id DESC`, pargs...)
+	if err != nil {
+		return
+	}
+	var cands []key
+	for rows.Next() {
+		var k key
+		if err = rows.Scan(&k.id, &k.updated); err != nil {
+			rows.Close()
+			return
+		}
+		cands = append(cands, k)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return
+	}
+	sess := make([]string, len(cands))
+	for i, k := range cands {
+		sess[i] = k.id
+	}
+	// Enough once the hits and the page's rows newer than the next
+	// conversation fill the page and one more (the next page's cursor).
+	j := 0
+	enough := func(i, n int) bool {
+		for j < len(page) && newer(page[j], cands[i]) {
+			j++
+		}
+		return j+n >= limit+1
+	}
+	packed, err := s.packedHits(ctx, m, sess, enough)
+	if err != nil || len(packed) == 0 {
+		return
+	}
+	for id, sn := range packed {
+		scanned[id] = sn
+		have = append(have, id)
+	}
+	list, updated, err = s.convRows(ctx, append(slices.Clip(where), `s.id IN (SELECT value FROM json_each(?))`), append(slices.Clip(args), mustJSON(have)), limit+1)
+	return
+}
+
 // fillRows adds project names, detached trees and search snippets.
-func (s *Store) fillRows(list []ConvRow, terms []string, mc string, margs []any) error {
+func (s *Store) fillRows(list []ConvRow, terms []string, mc string, margs []any, scanned map[string]string) error {
 	if len(list) == 0 {
 		return nil
 	}
@@ -430,6 +631,12 @@ func (s *Store) fillRows(list []ConvRow, terms []string, mc string, margs []any)
 		if len(terms) == 0 {
 			continue
 		}
+		if sn, ok := scanned[x.ID]; ok { // of the first message showing every term
+			x.Snippet = sn
+			continue
+		}
+		// found by the index or a stub: the snippet is made of the stub
+		// (what the index holds is in it), not the whole row
 		var content string
 		err := s.db.QueryRow(`SELECT m.content FROM messages m WHERE m.session_id = ? AND `+mc+` ORDER BY m.created LIMIT 1`,
 			append([]any{x.ID}, margs...)...).Scan(&content)
@@ -438,7 +645,7 @@ func (s *Store) fillRows(list []ConvRow, terms []string, mc string, margs []any)
 		}
 		var blocks []Block
 		_ = json.Unmarshal([]byte(content), &blocks)
-		x.Snippet = Snippet(IndexText(blocks), terms, 160)
+		x.Snippet = Snippet(VisibleText(blocks), terms, 160)
 	}
 	return nil
 }
@@ -484,7 +691,7 @@ func (s *Store) Conversation(id string) (ConvRow, error) {
 		return x, err
 	}
 	list := []ConvRow{x}
-	_ = s.fillRows(list, nil, "", nil)
+	_ = s.fillRows(list, nil, "", nil, nil)
 	return list[0], nil
 }
 
@@ -683,6 +890,17 @@ func (s *Store) Purge(ids []string) (orphans []string, err error) {
 				}
 			}
 		}
+		// seats: one whose current went sits its latest conversation left;
+		// one with none left goes
+		for _, q := range []string{
+			`UPDATE seats SET current = COALESCE((SELECT x.id FROM sessions x WHERE x.seat_id = seats.id ORDER BY x.created DESC LIMIT 1), current)
+				WHERE current NOT IN (SELECT id FROM sessions)`,
+			`DELETE FROM seats WHERE NOT EXISTS (SELECT 1 FROM sessions x WHERE x.seat_id = seats.id)`,
+		} {
+			if _, err := tx.Exec(q); err != nil {
+				return err
+			}
+		}
 		for _, h := range hashes {
 			var n int
 			if err := tx.QueryRow(`SELECT count(*) FROM message_attachments WHERE hash=?`, h).Scan(&n); err != nil {
@@ -751,6 +969,12 @@ func (s *Store) Detach(id, project string) error {
 			parent_id='', updated=? WHERE id=?`, t, id); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(`UPDATE seats SET parent='', updated=? WHERE id=(SELECT seat_id FROM sessions WHERE id=?)`, t, id); err != nil {
+			return err
+		}
+		if err := execEach(tx, `UPDATE seats SET team_id='', updated=? WHERE id=(SELECT seat_id FROM sessions WHERE id=?)`, sub, t); err != nil {
+			return err
+		}
 		return execEach(tx, `UPDATE sessions SET team_id='', project_id=?, updated=? WHERE id=?`, sub, project, t)
 	})
 }
@@ -782,6 +1006,12 @@ func (s *Store) AttachTo(id, parent string) error {
 		project := p.Project
 		if p.Team != "" {
 			project = "" // the team's task says it
+		}
+		if _, err := tx.Exec(`UPDATE seats SET parent=COALESCE((SELECT seat_id FROM sessions WHERE id=?), ''), updated=? WHERE id=(SELECT seat_id FROM sessions WHERE id=?)`, parent, t, id); err != nil {
+			return err
+		}
+		if err := execEach(tx, `UPDATE seats SET team_id=?, updated=? WHERE id=(SELECT seat_id FROM sessions WHERE id=?)`, sub, p.Team, t); err != nil {
+			return err
 		}
 		return execEach(tx, `UPDATE sessions SET team_id=?, project_id=?, updated=? WHERE id=?`, sub, p.Team, project, t)
 	})
@@ -870,10 +1100,10 @@ func (s *Store) PutConversation(x Session, msgs []Message, src ImportSource, pro
 			}
 		}
 		if _, err := tx.Exec(`INSERT INTO sessions(`+sessionCols+`, project_id, imported, source_id, source_hash)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			x.ID, x.Team, x.Parent, x.Kind, x.Role, x.Name, x.Agent, x.Model, x.Device, x.Dir, x.Repo, x.Worktree, x.Branch,
 			x.Title, x.Status, x.Head, x.ForkedFrom, x.Origin, x.ToolCall, x.ReportStatus, x.ReportSummary, x.ImportedSeq,
-			ts(x.Created), ts(x.Updated), x.NameSource, x.DelegatedBy, x.TaskText, project, src.Source, src.ID, src.Hash); err != nil {
+			ts(x.Created), ts(x.Updated), x.NameSource, x.DelegatedBy, x.TaskText, x.Seat, project, src.Source, src.ID, src.Hash); err != nil {
 			return err
 		}
 		for _, m := range msgs {
@@ -937,4 +1167,78 @@ func (s *Store) AppendMessages(session string, msgs []Message) ([]Message, error
 func (s *Store) SetTitle(id, title string) error {
 	_, err := s.db.Exec(`UPDATE sessions SET title=? WHERE id=?`, title, id)
 	return err
+}
+
+// ArchivedBefore is the conversations archived before t and not deleted:
+// the ones the log cleanup (team/cachegc.go) may purge, oldest first.
+func (s *Store) ArchivedBefore(t time.Time) ([]string, error) {
+	rows, err := s.db.Query(`SELECT id FROM sessions WHERE archived != '' AND archived < ? AND deleted = '' ORDER BY archived`, ts(t))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// ReferencedHashes is every attachment hash the database refers to: the
+// links of messages, the deliverables' versions, and any 64-hex word in a
+// message, a bus message, a team event or a stored value (an image block
+// names its hash in its JSON). The attachment files nobody else names are
+// the cleanup's to remove.
+func (s *Store) ReferencedHashes() (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, q := range []string{
+		`SELECT hash FROM message_attachments`,
+		`SELECT hash FROM deliverable_versions`,
+		`SELECT attachments FROM bus_messages WHERE attachments != '[]'`,
+		`SELECT content FROM messages WHERE content LIKE '%hash%'`,
+		`SELECT data FROM team_events WHERE data LIKE '%hash%'`,
+		`SELECT value FROM kv WHERE value LIKE '%hash%'`,
+	} {
+		rows, err := s.db.Query(q)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var v string
+			if err := rows.Scan(&v); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			HexWords([]byte(v), out)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+	}
+	return out, nil
+}
+
+// HexWords adds to into every run of exactly 64 lowercase hex digits in b
+// (a SHA-256 as attachments are named).
+func HexWords(b []byte, into map[string]bool) {
+	run := 0
+	for i, c := range b {
+		if c >= '0' && c <= '9' || c >= 'a' && c <= 'f' {
+			run++
+			continue
+		}
+		if run == 64 {
+			into[string(b[i-64:i])] = true
+		}
+		run = 0
+	}
+	if run == 64 {
+		into[string(b[len(b)-64:])] = true
+	}
 }

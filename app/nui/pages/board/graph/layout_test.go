@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 )
 
 func mockWorkspace(t testing.TB, agents string) *client.Workspace {
@@ -14,7 +15,7 @@ func mockWorkspace(t testing.TB, agents string) *client.Workspace {
 		t.Setenv("PADDOCK_MOCK_AGENTS", agents)
 	}
 	client.SetLanguage("en", true)
-	m := client.NewMock(false)
+	m := sample.New(false)
 	t.Cleanup(func() { m.Close() })
 	w, err := m.Workspace(context.Background())
 	if err != nil {

@@ -15,6 +15,7 @@ import (
 	"math"
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 	"strings"
 )
 
@@ -101,7 +102,7 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 	if nui.Sleeping(*a) && a.Status != client.StatusError {
 		border = k.Dash
 	}
-	card := ui.Column(c).Fill().Radius(radius).Background(k.FrostBG).Border(1, border).
+	card := kit.Fill(ui.Column(c).Fill(), k.FrostBG, radius).Border(1, border).
 		InsetShadow(0, 1, 0, 0, k.GlassHighlight).Label(CardName(*a))
 	if off || plan || a.Draft { // a draft is dashed as a planned teammate is (drafts.go)
 		card.BorderStyle(ui.BorderDashed)
@@ -124,7 +125,9 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 		card.Draw(func(p *ui.Painter, r ui.Rect) {
 			al := float32(.6)
 			if !still {
-				p.AnimationFrameRate(30)
+				if g.shown() {
+					p.AnimationFrameRate(glowFPS)
+				}
 				t := float64(p.Now().UnixMilli()%6400) / 3200 // 0..2, alternate
 				if t > 1 {
 					t = 2 - t
@@ -140,7 +143,9 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 		if waiting {
 			al := float32(.8)
 			if !still {
-				p.AnimationFrameRate(30)
+				if g.shown() {
+					p.AnimationFrameRate(ringFPS)
+				}
 				t := float64(p.Now().UnixMilli()%1600) / 1600
 				al = .2 + .7*float32((1+math.Cos(t*2*math.Pi))/2)
 			}
@@ -252,7 +257,7 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 		})
 		if g.multi() && !sub {
 			sz := min(28, 8/g.kq)
-			ui.Box(c).Absolute().Left(n.W*.08).Top((n.H-sz)/2).Size(sz, sz).Radius(sz / 2).Background(machineColor(k, g.machines.of(a).slot))
+			kit.Fill(ui.Box(c).Absolute().Left(n.W*.08).Top((n.H-sz)/2).Size(sz, sz), machineColor(k, g.machines.of(a).slot), sz/2)
 		}
 		return
 	case LodMid:
@@ -337,7 +342,7 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 			if g.multi() {
 				m := g.machines.of(a)
 				ui.Row(c).Gap(tSm * .4).AlignItems(ui.Center).Shrink(0).MaxWidth(n.W * .45).Tooltip(m.name).Children(func() {
-					ui.Box(c).Size(tSm*.65, tSm*.65).Radius(2).Background(machineColor(k, m.slot))
+					kit.Fill(ui.Box(c).Size(tSm*.65, tSm*.65), machineColor(k, m.slot), 2)
 					ui.Text(c, clipName(m.name)).FontSize(tSm).TextColor(k.Text2).SingleLine().Shrink(1)
 				})
 			}
@@ -355,7 +360,7 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 			t.Tooltip(a.Activity)
 		}
 		if near {
-			ui.Box(c).Radius(nui.RBtn).Background(k.Well).Padding(tXs*.3, tXs*.7).Shrink(0).Children(func() {
+			kit.Well(c, ui.Box(c), nui.RBtn).Padding(tXs*.3, tXs*.7).Shrink(0).Children(func() {
 				if m, ok := g.lastMsg[a.ID]; ok {
 					ui.RichText(c,
 						ui.Span{Text: nameOf(g.w, m.From) + " → " + nameOf(g.w, m.To), Weight: 600, Color: k.Text, Size: tXs},

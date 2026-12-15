@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"paddock/internal/acp/acptest"
 )
 
 // A program that reaches the pool only through its own config (OpenCode
@@ -20,29 +18,25 @@ func TestUnwiredProgramRefused(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	m := newManager(t)
-	env := map[string]string{}
-	for _, kv := range acptest.Env() {
-		k, v, _ := strings.Cut(kv, "=")
-		env[k] = v
-	}
-	m.reg.Add(Agent{ID: "opencode", Name: "OpenCode", Command: acptest.Command(), Args: acptest.Args(), Env: env})
+	m.reg.Add(fakeAgent("opencode", "OpenCode"))
 	ctx := context.Background()
 	dir := t.TempDir()
 
-	_, err := m.Create(ctx, CreateRequest{Agent: "opencode", Dir: dir})
+	_, err := m.Create(ctx, CreateRequest{Agent: "opencode", Dir: dir, Pool: true})
 	if err == nil || err.Error() != "OpenCode is not wired to the quota pool yet: wire it on the Agent programs page, or choose its own sign-in" {
 		t.Fatalf("unwired through the pool: %v", err)
 	}
 	if list, _ := m.Sessions(); len(list) != 0 {
 		t.Fatalf("a session was made: %+v", list)
 	}
-	if _, err := m.Create(ctx, CreateRequest{Agent: "opencode", Dir: dir, Pool: true}); err == nil {
-		t.Fatal("asked for the pool, unwired: started")
-	}
 
-	direct, err := m.Create(ctx, CreateRequest{Agent: "opencode", Dir: dir, Direct: true})
+	// direct by default (0.0.22), and on purpose
+	direct, err := m.Create(ctx, CreateRequest{Agent: "opencode", Dir: dir})
 	if err != nil || direct.Gateway {
-		t.Fatalf("direct on purpose: %+v %v", direct, err)
+		t.Fatalf("direct by default: %+v %v", direct, err)
+	}
+	if d, err := m.Create(ctx, CreateRequest{Agent: "opencode", Dir: dir, Direct: true}); err != nil || d.Gateway {
+		t.Fatalf("direct on purpose: %+v %v", d, err)
 	}
 
 	cfg := filepath.Join(home, ".config", "opencode", "opencode.json")

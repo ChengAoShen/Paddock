@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"paddock/internal/agentd"
-	"paddock/internal/poolshare"
+	"paddock/internal/signinimport"
 )
 
 // A machine reports its agent sign-ins to the Hub, identity only; adding
@@ -68,12 +68,12 @@ func TestNodeSignInsToPool(t *testing.T) {
 		t.Fatal(err)
 	}
 	l, err := StartLocal(context.Background(), LocalOptions{Home: home, Hub: "hub.invalid", Code: code, Name: "desk", Dial: dial,
-		Agentd: func(o *agentd.Options) { o.Registry = fakeRegistry(t, home) }, SignIns: poolshare.Discover})
+		Agentd: func(o *agentd.Options) { o.Registry = fakeRegistry(t, home) }, SignIns: signinimport.Discover})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	var found []poolshare.Found
+	var found []signinimport.Found
 	waitFor(t, "the machine's sign-ins", func() bool {
 		n := hub.h.node("desk")
 		if n == nil {

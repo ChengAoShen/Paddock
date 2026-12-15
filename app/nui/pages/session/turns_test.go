@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -41,7 +42,7 @@ func TestTurnFiles(t *testing.T) {
 // on unless turned off in the page's ⋯: then every turn shows its work.
 func TestFinishedTurnsFold(t *testing.T) {
 	now := time.Now()
-	turns := func(m *client.Mock) client.Source {
+	turns := func(m *sample.Mock) client.Source {
 		return with{m, func(d *client.SessionDetail) {
 			d.Busy = false
 			d.Items = []client.Item{

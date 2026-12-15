@@ -110,7 +110,6 @@ func diagDefaults(home string) []string {
 		add("model", v.Model)
 		add("mode", v.Mode)
 		add("effort", v.Effort)
-		add("driver", v.Driver)
 		add("device", v.Device)
 		if v.Direct {
 			parts = append(parts, "direct")

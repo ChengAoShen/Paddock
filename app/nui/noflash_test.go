@@ -9,7 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -23,10 +23,13 @@ import (
 func TestPagesDoNotRelayoutOnOpen(t *testing.T) {
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
-	pages := []string{"/quotas", "/routing", "/plan", "/deliverables", "/agents", "/library", "/devices", "/sessions", "/settings", "/browser"}
+	pages := []string{"/quotas", "/routing", "/plan", "/deliverables", "/agents", "/library", "/devices", "/sessions", "/settings", "/library/browser"}
 	for _, width := range []int{1340, 1000} {
 		for _, rail := range []bool{true, false} {
-			b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+			if testing.Short() && rail != (width < 1180) {
+				continue // -short: each width as it opens (1340 expanded, 1000 on the rail)
+			}
+			b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 			a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 			tt := ui.NewTester(a.View, width, 900)
 			tt.Frame()

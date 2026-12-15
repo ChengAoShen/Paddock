@@ -33,7 +33,7 @@ func agentsTable() string {
 		switch {
 		case a.GatewayOnly:
 			note = append(note, "它的 ACP 要走它自己的网关：在它自己的窗口里用")
-		case len(a.ACP) == 0:
+		case !a.Runs():
 			note = append(note, "没有 ACP：只能接入额度池和同步资料库")
 		}
 		if a.SignIn != "" {
@@ -44,6 +44,12 @@ func agentsTable() string {
 		}
 		if a.NoAsk {
 			note = append(note, "改文件前不询问")
+		}
+		if a.Can == nil && a.Runs() && !a.GatewayOnly {
+			note = append(note, "未验证：没在 Paddock 里开过对话")
+		}
+		if a.MinVersion != "" {
+			note = append(note, "最低版本 "+strings.ReplaceAll(a.MinVersion, ",", " 或 "))
 		}
 		row := []string{a.Name + " (`" + a.ID + "`)"}
 		if c := a.Can; c != nil {

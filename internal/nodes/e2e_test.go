@@ -70,7 +70,7 @@ func TestE2E(t *testing.T) {
 	env := append(os.Environ(), "PADDOCK_HOME="+hubHome, "HOME="+hubUser, "SSH_AUTH_SOCK=", "XDG_CONFIG_HOME=",
 		"PADDOCK_NODE_PORT="+portStr(nodeAPI), "PADDOCK_NODE_GATEWAY_PORT="+portStr(nodeGW))
 	var hubLog bytes.Buffer
-	hub := exec.Command(bin, "agentd", "--listen", hubAPI)
+	hub := exec.Command(bin, "hub", "start", "--only", "agents", "--listen", hubAPI)
 	hub.Env, hub.Stdout, hub.Stderr = env, &hubLog, &hubLog
 	if err := hub.Start(); err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func TestE2E(t *testing.T) {
 		return string(out)
 	}
 	fp := ssh.FingerprintSHA256(srv.HostKey.PublicKey())
-	if out := cli("node", "add", "ssh", "testnode", "--trust", fp); !strings.Contains(out, "added testnode") || !strings.Contains(out, "online") {
+	if out := cli("devices", "machines", "add", "ssh", "testnode", "--trust", fp); !strings.Contains(out, "added testnode") || !strings.Contains(out, "online") {
 		t.Fatalf("add: %s", out)
 	}
 	var node Status
@@ -118,7 +118,7 @@ func TestE2E(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(nodeUser, NodeDir, "bin", "paddock-"+node.Info.Version)); err != nil {
 		t.Fatalf("agentd not uploaded to the node: %v", err)
 	}
-	if out := cli("node", "list"); !strings.Contains(out, "testnode") || !strings.Contains(out, "online") || !strings.Contains(out, "fake") {
+	if out := cli("devices", "machines", "list"); !strings.Contains(out, "testnode") || !strings.Contains(out, "online") || !strings.Contains(out, "fake") {
 		t.Fatalf("list: %s", out)
 	}
 

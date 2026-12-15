@@ -1,0 +1,23 @@
+paddock devices: pair phones and laptops; add machines that run agents
+
+Usage:
+  paddock devices [--json]                       phones, laptops and machines
+  paddock devices pair [--perm view|approve|full] [--name N] [--ttl 10m] [--json] [--no-wait]
+  paddock devices pair --remote [--hub ID]       from a machine paired with a Hub (full permission there)
+  paddock devices phones [list] [--json]
+  paddock devices phones revoke|remove ID
+  paddock devices phones perm ID view|approve|full
+  paddock devices phones rename ID NAME
+  paddock devices machines [list] [--json] [--api ADDR]
+  paddock devices machines show NAME [--json]
+  paddock devices machines add ssh HOST [--name N] [--trust FINGERPRINT] [--yes]
+  paddock devices machines invite [NAME]         a one-time code for a machine that dials in
+  paddock devices machines remove NAME [--stop]
+  paddock devices machines logs NAME [-n LINES]
+  paddock devices machines reconnect NAME
+
+devices pair shows a QR code (and a link) for a phone or laptop to pair with
+the Hub running here, and waits for it. It needs a running Hub: paddock hub
+start, or the Paddock app. On the machine you add, "paddock hub join" uses
+the invite code. machines commands talk to the Hub's agent service
+(--api ADDR, default PADDOCK_AGENTD or 127.0.0.1:3536).

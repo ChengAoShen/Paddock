@@ -8,15 +8,13 @@ import (
 )
 
 // The seat switches a running session in place to its own rows, to the
-// row that runs a pool model, and through a built-in driver to any pool
-// model; any other model is a handoff to a new session on it.
+// row that runs a pool model, and Claude Code and Codex through the pool
+// to any pool model; any other model is a handoff to a new session on it.
 func TestSeatInPlace(t *testing.T) {
 	codex := &client.SessionDetail{Agent: client.Agent{Program: "codex", Status: client.StatusIdle},
 		Models: []client.ModelOption{{Value: "gpt-6.2-sol"}, {Value: "gpt-6-luna"}}}
 	claude := &client.SessionDetail{Agent: client.Agent{Program: "claude", Status: client.StatusIdle},
 		Models: []client.ModelOption{{Value: "default"}, {Value: "opus", Name: "Opus 5.5"}}}
-	native := &client.SessionDetail{Agent: client.Agent{Program: "claude", Driver: "native", Status: client.StatusIdle},
-		Models: claude.Models}
 	direct := &client.SessionDetail{Agent: client.Agent{Program: "claude", Direct: true, Status: client.StatusIdle}, Models: claude.Models}
 	stopped := &client.SessionDetail{Agent: client.Agent{Program: "codex", Status: client.StatusStopped}, Models: codex.Models}
 	for _, c := range []struct {
@@ -26,15 +24,17 @@ func TestSeatInPlace(t *testing.T) {
 	}{
 		{codex, "gpt-6.2-sol", true},
 		{codex, "codex/gpt-6-luna", true},
-		{codex, "claude/claude-opus-5-5", false},
+		{codex, "claude/claude-opus-5-5", true},
 		{claude, "opus", true},
 		// Claude Code through the pool takes any pool model itself: its
 		// opus row for claude/claude-opus-5-5 (F1), GPT by name (F2).
 		{claude, "claude/claude-opus-5-5", true},
 		{claude, "codex/gpt-5.6-luna", true},
-		{direct, "codex/gpt-5.6-luna", false},
-		{native, "claude/claude-opus-5-5", true},
-		{native, "group/coding", true},
+		// A direct one given another vendor's model goes through the
+		// gateway on the same conversation (0.0.22): no new session.
+		{direct, "codex/gpt-5.6-luna", true},
+		{direct, "opus", true},
+		{claude, "group/coding", true},
 		{stopped, "gpt-6.2-sol", false},
 	} {
 		if got := SeatInPlace(c.d.Agent, c.d.Models, c.model); got != c.want {
@@ -88,7 +88,7 @@ func TestSeatHandoffSaid(t *testing.T) {
 func TestSeatProgramLabel(t *testing.T) {
 	for id, want := range map[string]bool{"claude": false, "codex": false, "antigravity": false, "kimi": true, "opencode": true} {
 		got := SeatProgramLabel(client.Program{ID: id, Name: "X"})
-		if strings.Contains(got, T("Experimental")) != want || !strings.HasPrefix(got, "X") {
+		if strings.Contains(got, T("Unverified")) != want || !strings.HasPrefix(got, "X") {
 			t.Errorf("%s: %q", id, got)
 		}
 	}

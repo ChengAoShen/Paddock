@@ -35,7 +35,7 @@ func TestIdleExpiringQuotaRuleFiresOncePerResetWindow(t *testing.T) {
 	}
 	defer e.Close()
 
-	r, err := e.SaveRule(Rule{
+	r, err := e.SaveRule(AutoRule{
 		Name:  "burn expiring codex",
 		When:  When{Kind: WhenIdleQuota, Provider: "codex", MinRemaining: 40, MaxHours: 3},
 		Where: Where{Dir: t.TempDir()},

@@ -1,6 +1,7 @@
 // Package shellicons holds the native shell's icons: vendor and agent
 // logos from LobeHub's icon set (@lobehub/icons-static-svg 1.107.0, MIT),
-// keyed by the "icon" field of the provider presets and the agent catalog,
+// keyed by the "icon" field of the provider presets and the agent catalog
+// (factory.svg, kilo.svg and omp.svg are from Orca's agent icons, MIT),
 // and the pages' Phosphor icons where the system has no SF Symbols
 // (glyph.go).
 package shellicons

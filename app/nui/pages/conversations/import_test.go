@@ -11,12 +11,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	_ "paddock/app/nui/pages/conversations"
 )
 
 // remoteHub is the sample workspace as a remote Hub's.
-type remoteHub struct{ *client.Mock }
+type remoteHub struct{ *sample.Mock }
 
 func (remoteHub) Kind() string { return "hub" }
 
@@ -28,7 +29,7 @@ func TestImportSaysWhichMachine(t *testing.T) {
 	for _, tc := range []struct {
 		src  client.Source
 		says bool
-	}{{client.NewMock(false), false}, {remoteHub{client.NewMock(false)}, true}} {
+	}{{sample.New(false), false}, {remoteHub{sample.New(false)}, true}} {
 		b := nui.NewSourceBackend(tc.src, nui.Platform{Sample: true, ShellVersion: "test"})
 		a := nui.New(b, nui.Options{Start: "/sessions?import=1", Sync: true})
 		tt := ui.NewTester(a.View, 1440, 1000)
@@ -44,7 +45,7 @@ func TestImportSaysWhichMachine(t *testing.T) {
 }
 
 // noHistories is a machine whose agents have no conversations of their own.
-type noHistories struct{ *client.Mock }
+type noHistories struct{ *sample.Mock }
 
 func (noHistories) Importable(context.Context) ([]client.ImportCandidate, error) { return nil, nil }
 
@@ -58,7 +59,7 @@ func TestImportAfterSetUpQuietWhenEmpty(t *testing.T) {
 		start string
 		shown bool
 	}{{"/sessions?import=first", false}, {"/sessions?import=1", true}} {
-		b := nui.NewSourceBackend(noHistories{client.NewMock(false)}, nui.Platform{Sample: true, ShellVersion: "test"})
+		b := nui.NewSourceBackend(noHistories{sample.New(false)}, nui.Platform{Sample: true, ShellVersion: "test"})
 		a := nui.New(b, nui.Options{Start: tc.start, Sync: true})
 		tt := ui.NewTester(a.View, 1440, 1000)
 		for range 4 {
@@ -75,7 +76,7 @@ func TestImportAfterSetUpQuietWhenEmpty(t *testing.T) {
 // manyHistories is a machine with 120 conversations to import, whose
 // import stops in the third batch.
 type manyHistories struct {
-	*client.Mock
+	*sample.Mock
 	batches int
 }
 
@@ -108,7 +109,7 @@ func (m *manyHistories) ImportBatched(ctx context.Context, ids []string, progres
 func TestImportStoppedHalfwayShowsAtTop(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
-	src := &manyHistories{Mock: client.NewMock(false)}
+	src := &manyHistories{Mock: sample.New(false)}
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: "/sessions?import=1", Sync: true})
 	defer a.Close()

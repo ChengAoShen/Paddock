@@ -1,0 +1,4 @@
+#!/bin/sh
+# Refuses a commit that adds a file over 5 MB or build output.
+# Turn on: git config core.hooksPath scripts/hooks
+exec "$(git rev-parse --show-toplevel)/scripts/check-large-files.sh" --staged

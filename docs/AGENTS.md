@@ -4,7 +4,7 @@ Paddock 驱动的是别家的编程 Agent。本页写：哪个程序在 Paddock 
 
 ## 兼容表
 
-每一行是这个程序的能力记录（`Agent.Can` 和旁边的标记）。记录来自让程序经 agentd 对着一个假的模型服务实际跑一遍，不是读它的文档得来的。"验证版本"是跑的那个版本。"无记录"表示从没在 Paddock 里开过对话：要么没跑过（Antigravity CLI 和 Gemini CLI 不在真实账号上跑），要么它不能作为 Paddock 的对话运行（Droid、Qoder、OpenClaw，见下文）。"接入额度池"表示 Paddock 能把这个程序自己的配置指向网关。
+每一行是这个程序的能力记录（`Agent.Can` 和旁边的标记）。记录来自让程序经 agentd 对着一个假的模型服务实际跑一遍，不是读它的文档得来的。"验证版本"是跑的那个版本。"无记录"表示从没在 Paddock 里开过对话：要么没跑过（Antigravity CLI 和 Gemini CLI 不在真实账号上跑），要么它不能作为 Paddock 的对话运行（OpenClaw，见下文）。说明里写"未验证"的，是照程序的文档和 Orca 记下的启动方式实现的，Paddock 还没让它真正跑过一次对话。"接入额度池"表示 Paddock 能把这个程序自己的配置指向网关。
 
 这张表由代码生成，有测试检查它和代码一致。改了能力记录后运行 `PADDOCK_UPDATE_DOCS=1 go test ./internal/agentcfg -run TestAgentsDoc` 重新生成。
 
@@ -13,32 +13,104 @@ Paddock 驱动的是别家的编程 Agent。本页写：哪个程序在 Paddock 
 |---|---|---|---|---|---|---|---|---|---|---|
 | Claude Code (`claude`) | 2.1.340 | 能 | 能 | 能 | 能 | 能 | 能 | 能 | 能 |  |
 | Codex CLI (`codex`) | 0.172.0 | 能 | 能 | 能 | 能 | 能 | 能 | 能 | 能 |  |
-| Gemini CLI (legacy) (`gemini`) | 无记录 |  |  |  |  |  |  |  | 能 |  |
-| Antigravity CLI (`antigravity`) | 无记录 |  |  |  |  |  |  |  | 能 |  |
+| Gemini CLI (legacy) (`gemini`) | 无记录 |  |  |  |  |  |  |  | 能 | 未验证：没在 Paddock 里开过对话; 最低版本 0.68.0 |
+| Antigravity CLI (`antigravity`) | 无记录 |  |  |  |  |  |  |  | 能 | 未验证：没在 Paddock 里开过对话 |
 | OpenCode (`opencode`) | 2.4.6 | 能 | 能 | 能 | 能 | 能 | 能 | 能 | 能 |  |
 | Qwen Code (`qwen`) | 0.29.7 | 能 | 能 | 能 | 能 | 能 | 能 | 能 | 能 |  |
-| Kimi Code (`kimi`) | 2.9.1 | 能 | 能 | 能 | 能 | 能 | 能 | 能 | 能 |  |
-| GitHub Copilot CLI (`copilot`) | 1.0.123 | 能 | 能 | 能 | 能 | 能 | 能 | 能 | 能 |  |
+| Kimi Code (`kimi`) | 2.9.1 | 能 | 能 | 能 | 能 | 能 | 能 | 能 | 能 | 最低版本 2.5.0 |
+| GitHub Copilot CLI (`copilot`) | 1.0.123 | 能 | 能 | 能 | 能 | 能 | 能 | 能 | 能 | 最低版本 1.0.88 |
 | Crush (`crush`) | 0.105.0 | 不能 | 不能 | 不能 | 不能 | 不能 | 能 | 不能 | 能 | 没有 ACP：只能接入额度池和同步资料库 |
-| Factory Droid (`droid`) | 无记录 |  |  |  |  |  |  |  | 能 | 需要它自己的账号登录 |
-| DeepSeek Harness (`dsh`) | 无记录 |  |  |  |  |  |  |  | 不能 |  |
+| Factory Droid (`droid`) | 无记录 |  |  |  |  |  |  |  | 能 | 需要它自己的账号登录; 未验证：没在 Paddock 里开过对话; 最低版本 0.236.0 |
+| DeepSeek Harness (`dsh`) | 无记录 |  |  |  |  |  |  |  | 不能 | 未验证：没在 Paddock 里开过对话; 最低版本 0.2.0 |
 | Codewhale (`codewhale`) | 0.10.4 | 能 | 能 | 不能 | 不能 | 不能 | 能 | 不能 | 能 | session/new 带 MCP 服务器就报错，所以不给它 |
-| MiniMax Code (`mcode`) | 无记录 |  |  |  |  |  |  |  | 不能 |  |
+| MiniMax Code (`mcode`) | 无记录 |  |  |  |  |  |  |  | 不能 | 未验证：没在 Paddock 里开过对话 |
 | Goose (`goose`) | 1.62.0 | 能 | 能 | 不能 | 能 | 能 | 能 | 能 | 能 |  |
 | Pi (`pi`) | 1.8.0 | 能 | 能 | 能 | 能 | 不能 | 不能 | 能 | 能 |  |
 | Hermes Agent (`hermes`) | 2026.9.24 | 能 | 能 | 不能 | 能 | 不能 | 不能 | 能 | 能 |  |
 | OpenClaw (`openclaw`) | 无记录 |  |  |  |  |  |  |  | 能 | 它的 ACP 要走它自己的网关：在它自己的窗口里用 |
-| Qoder CLI (`qoder`) | 无记录 |  |  |  |  |  |  |  | 能 | 需要它自己的账号登录 |
-| Cline CLI (`cline`) | 无记录 |  |  |  |  |  |  |  | 不能 |  |
-| Grok Build (`grok`) | 无记录 |  |  |  |  |  |  |  | 不能 |  |
-| Mistral Vibe (`vibe`) | 无记录 |  |  |  |  |  |  |  | 不能 |  |
-| CodeBuddy Code (`codebuddy`) | 无记录 |  |  |  |  |  |  |  | 不能 |  |
-| Cursor CLI (`cursor`) | 无记录 |  |  |  |  |  |  |  | 不能 |  |
-| Kiro CLI (`kiro`) | 无记录 |  |  |  |  |  |  |  | 不能 |  |
-| Auggie (Augment) (`auggie`) | 无记录 |  |  |  |  |  |  |  | 不能 |  |
+| Qoder CLI (`qoder`) | 无记录 |  |  |  |  |  |  |  | 能 | 需要它自己的账号登录; 未验证：没在 Paddock 里开过对话 |
+| Cline CLI (`cline`) | 无记录 |  |  |  |  |  |  |  | 不能 | 未验证：没在 Paddock 里开过对话; 最低版本 3.0.66 |
+| Grok Build (`grok`) | 无记录 |  |  |  |  |  |  |  | 不能 | 未验证：没在 Paddock 里开过对话 |
+| Mistral Vibe (`vibe`) | 无记录 |  |  |  |  |  |  |  | 不能 | 未验证：没在 Paddock 里开过对话 |
+| CodeBuddy Code (`codebuddy`) | 无记录 |  |  |  |  |  |  |  | 不能 | 未验证：没在 Paddock 里开过对话; 最低版本 2.121.0 |
+| Cursor CLI (`cursor`) | 无记录 |  |  |  |  |  |  |  | 不能 | 未验证：没在 Paddock 里开过对话; 最低版本 2.0.13 或 2026.10.21 |
+| Kiro CLI (`kiro`) | 无记录 |  |  |  |  |  |  |  | 不能 | 未验证：没在 Paddock 里开过对话; 最低版本 3.1.0 |
+| Auggie (Augment) (`auggie`) | 无记录 |  |  |  |  |  |  |  | 不能 | 未验证：没在 Paddock 里开过对话; 最低版本 1.2.0 |
+| Qoder CLI (China) (`qodercn`) | 无记录 |  |  |  |  |  |  |  | 不能 | 需要它自己的账号登录; 未验证：没在 Paddock 里开过对话 |
+| Devin (`devin`) | 无记录 |  |  |  |  |  |  |  | 不能 | 需要它自己的账号登录; 未验证：没在 Paddock 里开过对话; 最低版本 3000.14.30821 |
+| Kilo (`kilo`) | 无记录 |  |  |  |  |  |  |  | 不能 | 未验证：没在 Paddock 里开过对话 |
+| MiMo Code (`mimo`) | 无记录 |  |  |  |  |  |  |  | 不能 | 未验证：没在 Paddock 里开过对话 |
+| Oh My Pi (`omp`) | 无记录 |  |  |  |  |  |  |  | 不能 | 未验证：没在 Paddock 里开过对话; 最低版本 17.0.5 |
 <!-- end of table -->
 
-Claude Code 和 Codex 有两种跑法：经它们的 ACP 适配器，或者经 Paddock 自己的驱动（`internal/native/claude` 驱动 Claude Code 的 stream-json，`internal/native/codex` 驱动 Codex 的 app-server）。只有这两个程序能用额度池里的任何模型启动，Claude 的或别家的都行（`agentcfg.TakesPoolModels`）。其他程序只能跑接入时写进它配置的那些模型。
+**最低版本**：`Agent.Min`（`internal/agentcfg/version.go`）。设了的程序，装的版本比它旧时，开对话会在启动前失败，对话里显示“Please update <程序> to <最低版本> or later (installed: <版本>).”；程序页的版本旁显示“请更新到 … 或更高版本”。版本只在第一次问（`--version`，按程序文件缓存，程序更新后重新问），读不出版本的不拦。只有代码或这张表的说明能证明旧版本跑不了的程序才设：上表的“验证版本”只是测过的版本，不是最低版本。设的时候在程序自己的文件里加一行 `Min: "x.y.z"`，并在这里写下证据。
+
+Claude Code 和 Codex 的对话只经 Paddock 自己的驱动跑：`internal/native/claude` 驱动 Claude Code 的 stream-json，`internal/native/codex` 驱动 Codex 的 app-server（原因见下一节）。只有这两个程序能用额度池里的任何模型启动，Claude 的或别家的都行（`agentcfg.TakesPoolModels`）。其他程序只能跑接入时写进它配置的那些模型。
+
+## Claude Code 和 Codex 各只用一种驱动（0.0.22）
+
+以前 Claude Code 有四种跑法：ACP 适配器 `claude-agent-acp`、Paddock 自己的驱动、终端界面、网关里的 Claude 桥（`internal/claudebridge`）。Codex 有三种：ACP 适配器 `codex-acp`、Paddock 自己的驱动、终端界面。0.0.22 起，对话只用 Paddock 自己的驱动，两个适配器都去掉了。
+
+为什么选 Paddock 自己的驱动，按 0.0.22 要的功能逐项对照：
+
+| 功能 | Paddock 的驱动 | 适配器 |
+|---|---|---|
+| 直连时用程序自己的模式（`ModeMap.OwnModes`） | 能 | 能 |
+| Codex 的「自动审查」（Paddock 的自动模式） | 能（0.0.22 补上：模式 `agent`，Codex 自己的审查 Agent 回答） | codex-acp 能 |
+| 计划开关：Claude Code 的 ExitPlanMode | 能 | 能 |
+| 计划开关：Codex 的计划协作模式 | 能（0.0.22 补上：设置项 `collaboration_mode`） | codex-acp 能 |
+| 换账号：同一个对话在另一个账号的目录里接着跑 | 能（`--resume`、`thread/resume`） | 能 |
+| 子 Agent 的完整记录：Claude Code 的子 Agent（读它自己的文件） | 能 | 能 |
+| 子 Agent 的完整记录：Codex 派出的子 Agent | 能（从它的线程里发出，`native/codex/subagent.go`） | 不能 |
+| 改推理强度 | 能（Claude Code 的 `apply_flag_settings` 马上生效，Codex 下一轮 `turn/start`） | 能 |
+| Codex 的快速模式（更快的服务档位，用量更多） | 能（0.0.22 补上：设置项 `fast-mode`，`turn/start` 的 `serviceTier`） | codex-acp 能 |
+| 本对话内换成额度池里的任何模型 | 能 | Codex 不能，只能开新对话 |
+| 插话、程序自己的命令（`/compact`、`/review`、`/goal`）、后台任务 | 能 | 不能 |
+
+**MCP 服务器不放在命令行上（0.0.22）。** 任何用户用 `ps` 都能看到别人进程的命令行，以前 Paddock 的 `paddock` 服务器的令牌（`PADDOCK_BUS_TOKEN`）就在上面。现在：Claude Code 的 `--mcp-config` 是一个只有本用户能读的文件（0600，放在这个对话自己的临时文件夹里，每次启动重写，对话关掉就删；驱动被杀留下的，一天后下一个对话启动时清掉）；网关里 Claude 桥的也一样，放在这次运行的临时文件夹里。Codex 的 `-c` 里只写变量名（`env_vars`、`env_http_headers`），值放在 app-server 进程的环境里，Codex 交给它启动的 MCP 服务器。Codex 默认不把名字里带 `TOKEN`、`KEY`、`SECRET` 的变量交给它跑的命令。
+
+**MCP 服务器要人填信息（elicitation）。** Claude Code 把 MCP 服务器的提问转成 `control_request` 的 `elicitation`（2.1.347）。驱动把它作为一个问题放进 Paddock 的待处理队列：要人打开链接的，选项是「已打开，继续」和「拒绝」；表单没有字段的，选项是「继续」和「拒绝」；只有一个选择项的（枚举或是/否），每个值一个选项。更长的表单做不成选项，驱动直接拒绝，并告诉人哪个服务器要了哪些字段。`request_user_dialog` 只发给在 initialize 里说明能显示哪些对话框的客户端，Paddock 不说明，所以收不到；万一收到，回一个空结果，Claude Code 按默认处理（`internal/native/claude/elicit.go`）。
+
+**Claude Code 的两种运行方式：省额度和兼容（0.0.22）。** 设置在「Agent 程序 › Claude Code › 运行方式」，三个选项：按账号类型（默认）、省额度、兼容。
+
+- **省额度**：在伪终端里跑 Claude Code 真正的交互模式（`internal/native/claude/tui.go`，终端和输入框的驱动在 `internal/claudetui`，网关的 Claude 桥也用它）。请求和你在终端里用的一样，`entrypoint` 是 `cli`。Paddock 不改任何标识，不设 `CLAUDE_CODE_ENTRYPOINT`。
+  - 回复从 Claude Code 的会话文件（`projects/<文件夹>/<会话>.jsonl`）读，所以一段一段出现，不是逐字。
+  - 审批经 hooks 回到 Paddock 的待处理队列：每个对话一个只有本用户能读的设置文件，经 `--settings` 交给 Claude Code，里面是 `PermissionRequest`、`PreToolUse`、`Elicitation`、`Stop` 四个 HTTP hook，地址是驱动在 127.0.0.1 上开的一个随机路径，令牌只在环境变量 `PADDOCK_HOOK_TOKEN` 里。不碰用户自己的 `~/.claude/settings.json`。允许和拒绝都在 2.1.347 上实测过。
+  - 四种模式和计划开关用 Shift+Tab 切换，看底栏的字确认到了。停止是 Esc。干活时发的消息排进输入框，Claude Code 在这一轮里读到。子 Agent 的记录从它自己的文件读。
+  - 做不到的：逐字流式输出、后台任务的事件和单独停止、速率提醒（`rate_limit_event`，只有到了上限的那条会报）、每轮的费用。`/compact` 这类命令、换模型和推理强度后的那一轮用兼容跑。
+- **兼容**：跑 `-p` 的 stream-json，就是以前的驱动。逐字出现，什么都能做，但 `-p` 的请求可能多用套餐额度（anthropics/claude-code#97074）。
+- **按账号类型**：订阅登录（OAuth）用省额度；API Key、经 Paddock 网关（环境里有 `ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN` 或 `ANTHROPIC_BASE_URL`）总是用兼容，因为按 token 计费，两种方式一样贵。设成省额度也一样。
+- **自动退回**：省额度起不来、输入框不收消息、图片贴不进去时，这一轮用兼容跑，对话里写一行「这次用了兼容模式 · 原因：…」。起不来的，这个账号在一段时间里直接用兼容（1、2、5、10 分钟，`claudetui.Backoff`，记在 Paddock 家目录的 `claude-run-modes.json`），再试成功就清掉。程序设置里关了 hooks 的，也用兼容，因为省额度的审批靠 hooks。
+- 量两种方式的用量：`tools/measure/claude-modes.sh`（它花你的额度，见脚本开头）。
+
+**兼容模式从 Orca 学来的几样（0.0.22，`internal/native/claude`）。** 下面这些只用在兼容模式（`-p` stream-json）。省额度模式的行为不变。参考的是 Orca 的 Claude Code 集成。
+
+- **看版本再加参数**（`caps.go`）。启动前看一下装的 Claude Code：2.1.347 及以后（逐项在程序里核对过）全部都有，不再多问；更早的，或读不出版本的，每个版本问一次 `claude --help`，帮助里有哪个参数就用哪个。`--resume-session-at` 不在帮助里，它和 `--fork-session` 一起进的 Agent SDK，所以跟着 `--fork-session` 走。旧版本照样能跑，只是少了下面这些。
+- **空闲就算这一轮结束。** 启动时带上 `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1`，Claude Code 会发 `session_state_changed`。收到 `idle` 时，还开着的这一轮就结束，没有 `result` 也一样；先到的 `result` 照旧结束这一轮。插话还没被读到就空闲了，那条插话算作丢了（Orca 也这样）。
+- **回显确认插话被读到。** 带 `--replay-user-messages`，每条发进去的用户消息都带一个 uuid；Claude Code 把它收进某一轮时，会把这条原样发回来。驱动用它判断插话读到没有：`result` 到了，还有插话没回显，这一轮就接着等。不支持回显的旧版本，还是看 `result` 的 `queued_turn_count`。回显的消息不再显示一遍。
+- **立刻插话（`now`）。** `_session/steering` 的 `_meta.steering.priority` 可以是 `next`（默认，等正在跑的工具跑完）或 `now`（马上打断当前这一步）。`now` 之前，先把主对话里还在前台跑的子 Agent 和命令放到后台（`control_request` 的 `background_tasks`，带它的 `tool_use_id`，每个最多等 5 秒），然后再发。子 Agent 自己的命令不动，不然会跟着它一起结束。省额度模式把 `now` 当 `next`。界面现在还没有发 `now` 的地方，驱动这边已经接好。
+- **倒回和分叉。** `session/new` 的 `_meta.paddock.fork` 是另一个 Claude Code 对话的 id：新对话从它复制一份，用自己的 id（`--resume <它> --fork-session --session-id <新的>`）。`resumeAt` 是一条消息的 uuid：接着跑的对话（加载的那个，或 `fork` 的那个）从这条消息之后截断（`--resume-session-at`）。这两个参数一直留到第一条消息发出，因为 Claude Code 那时才写新的分支；在那之前用兼容模式，因为 Claude Code 只在 `-p` 里截断。版本不支持就直接报错。界面还没有入口。
+- **批准计划后回到原来的模式。** 进入计划模式时记下之前的模式。ExitPlanMode 的选项里，之前那个模式排第一；之前是 Auto 的，加一个「Yes, and go back to Auto mode」。agentd 本来就会回到计划下面的模式（`planOff`），这样不用再多切一次。
+- **补上 Paddock 关着时跑完的内容**（`catchup.go`）。驱动把主对话里最后处理的那一行的 uuid 记在 Paddock 主目录的 `claude-seen/<会话 id>` 里。`session/load` 时，从对话记录的末尾往前读到这一行，把后面的助手消息和工具结果按正常方式发出去。用户自己打的消息不发，Paddock 自己留着它发过的那些。最多往前读 16 MB、5000 行；超出或者找不到那一行就不补。agentd 会丢掉 `session/load` 期间的更新，所以这些更新等加载返回后再发：赶在这个对话的下一个请求之前，或者 1 秒后。补的内容里只有开始、没有结果的工具调用，标成失败。指定了 `resumeAt` 的加载不补。
+
+去掉适配器少了一样：`claude-agent-acp` 自己加的开关「Ultracode」（它的说明是 "Dynamic workflows on every task"）。这是适配器自己的功能，Claude Code 本身没有（2.1.347 里找不到这个设置），Paddock 也从没用过它，只是在对话的「更多选项」里列出来。所以不为它留着适配器。
+
+另外，适配器有已知的毛病：
+- `codex-acp` 在没登录 Codex 的机器上要 `OPENAI_API_KEY`，Paddock 为此专门写过一段绕过的代码（已删）。
+- `codex-acp` 把 Codex 的警告当成回复正文写出来。
+- `codex-acp` 的「询问」模式下，Codex 有时直接说不能写，而不是询问。
+- 适配器每次经 `npx` 取，要装 Node、要联网；`claude-agent-acp` 自带一份 Claude Code，要另外告诉它用装好的那份。
+
+反面的事实：到 0.0.21 为止，默认的是适配器（`defaults.json` 的 `driver` 为空），主人到现在的对话都是经适配器开的。所以旧对话的迁移必须做好：
+
+- 旧对话（`Meta.Driver` 为空）读出来就算 Paddock 的驱动（agentd `driverOf`）。恢复时用程序自己的会话 id 接着同一个对话：适配器用的就是 Claude Code 的会话 id 和 Codex 的线程 id，和驱动一样（测试 `TestAdapterSessionResumesOnDriver`）。
+- 旧 `defaults.json` 里的 `driver` 读到就丢，代理程序页上也不再有「接入方式」这一项。
+- `reported.json` 里适配器以前报的（键 `claude`、`codex`）不再读，用驱动报的（`claude:native`、`codex:native`）。
+- Hub 给 0.0.22 之前的设备开对话时，仍然带上 `driver: native`，那台设备就不会去用适配器。
+
+另外两种跑法：
+- **终端界面**留着：它是对话 ⋯ 菜单里的「打开终端」，接着同一个对话，不是对话的驱动。
+- **Claude 桥**（`internal/claudebridge`）只给经网关的请求用，把 Claude 订阅当成模型来源。只有 `gateway` 和 `providers` 能引用它（`internal/layers_test.go` 检查）。读 Claude 的登录（哪个账号、哪个目录、有哪些模型、套餐用量）在 `internal/claudeauth`，谁都可以用。
 
 ## 各程序做不到的，和原因
 
@@ -47,10 +119,60 @@ Claude Code 和 Codex 有两种跑法：经它们的 ACP 适配器，或者经 P
 - **Hermes Agent**：改动不显示为 diff；没有团队工具（它的 ACP 收下了 MCP 服务器，但它的工具搜索找不到，它自己的日志说 MCP 事件循环没有运行）；拿不到资料库的 MCP（Paddock 不给它写 MCP 配置）。
 - **Codewhale**：对话带着 MCP 服务器它就报错，所以不给它：没有团队工具，没有浏览器。资料库的服务器经它自己的 `mcp.json` 到达。改动不显示为 diff，不能在本对话内换模型，资料库技能没有出现在它的请求里。
 - **Crush**：没有 ACP。Paddock 把它接入额度池、给它同步资料库，在它自己的窗口里用。
-- **Factory Droid**、**Qoder CLI**：不管接没接入额度池，都要先用它们自己的账号登录。接入后在它们自己的窗口里用。
+- **Factory Droid**、**Qoder CLI**、**Qoder CLI（国内版）**、**Devin**：不管接没接入额度池，都要先用它们自己的账号登录。
+- **Qoder CLI（国际版，`qodercli`）**：留在它自己的窗口里用。它的 ACP 只在登录 Qoder 账号后跑 Qoder 自己的模型，Paddock 没见它跑通过。国内版 `qoderclicn` 作为对话运行（下一节）。
+- **Devin**：它不载入 Paddock 给对话的工具（Orca 也这么记），所以没有团队工具。它的"询问"模式是只读的，这是它最接近"改动前询问"的模式。
 - **OpenClaw**：它的 ACP 服务器只是通往它自己网关的桥，所以 Paddock 只把它接入额度池，不把它作为对话运行。
 - **Kimi Code**：它的默认模式下，git 工作区里的写文件和改文件不问就做；它也没有只对某次运行生效的配置路径、参数或变量（`KIMI_CODE_HOME` 会连登录和会话一起换掉）。它的写入经过 Paddock（`fs/write_text_file`），所以 Paddock 在写入前自己询问，按对话的模式回答（`agentcfg` 的 `WritesUnasked`，`agentd/askwrite.go`）；Kimi 自己问过的不再问第二次。在终端里直接用 Kimi 不受影响。0.0.7 和 0.0.8 在 Kimi 自己的 `config.toml` 里写过 Write、Edit 的询问规则，升级后 agentd 启动时把它们拿掉（只拿掉 Paddock 写的那一条列表，放回原来的内容，先把文件留一份副本 `agents/kimi/config.toml.before-0.0.9`）。
 - **OpenCode**：它的 ACP 只有 build 和 plan 两种模式；Paddock 只给这一个对话设置"询问"。
+
+## 0.0.22 加的程序和启动方式
+
+下面这些都照 Orca（2026-12）记下的启动方式实现，没在 Paddock 里跑过（表里写"未验证"）。最低版本是程序定义里的一项数据（`Agent.MinVersion`），版本检查读它。
+
+| 程序 | 命令 | 环境变量 | 其他 |
+|---|---|---|---|
+| Factory Droid | `droid exec --output-format acp` | `DROID_DISABLE_AUTO_UPDATE=true`、`FACTORY_DROID_AUTO_UPDATE_ENABLED=false` | 自主级别当模式：询问 `normal`，自动 `auto-medium`，免审批 `auto-high`；接着旧对话时先用 `session/resume`（不重放），没有才用 `session/load`；指令写进文件，用 `--append-system-prompt-file` 传；命令失败时它仍报"完成"，Paddock 读输出最后一行（`[Process exited with code N]`、`Error: Command failed (exit code: N)`）把这一步标成失败；不列模型 |
+| Qoder CLI（国内版） | `qoderclicn --acp` | | 模型从 `qoderclicn --list-models` 读（"显示名 (id)"或只有 id）；按显示名选模型时对上会话里的 `显示名 (default)`；stdio MCP 的命令先换成绝对路径，找不到的不给；指令用 `--append-system-prompt-file` |
+| Devin | `devin acp --process-model in-process` | | 它自己的模式：询问 `ask`（只读）、自动允许编辑 `accept-edits`、自动 `smart`、免审批 `bypass` |
+| Kilo | `kilo acp` | `KILO_ENABLE_QUESTION_TOOL=false` | 它的构建模式叫 `code` |
+| MiMo Code | `mimo acp` | `MIMOCODE_ENABLE_QUESTION_TOOL=false` | |
+| Oh My Pi | `omp acp` | `PI_NO_PTY=1` | 指令用 `--append-system-prompt=<文件>` |
+| Grok Build | `grok agent stdio` | | 只有以免审批开始的对话加 `--always-approve`（在 `stdio` 前）；换成别的模式时，空闲马上、否则这一轮结束后重新启动程序接着同一个对话；登录方式：设了 `XAI_API_KEY` 用 `xai.api_key`，否则用它存着的登录 |
+
+已有程序按 Orca 改的：Cursor 加 `--disable-auto-update`（最低 2.0.13，旧的日期版本最低 2026.10.21）；Gemini CLI 加 `--approval-mode default` 和 `NO_BROWSER=true`（最低 0.68.0）；Cline 加 `CLINE_SESSION_BACKEND_MODE=local`（最低 3.0.66）；Kimi 加 `KIMI_CODE_NO_AUTO_UPDATE=1`（最低 2.5.0）；DeepSeek Harness 的 MCP 命令换成绝对路径（最低 0.2.0）；CodeBuddy 的模式表 `default`/`acceptEdits`/`auto`/`fullAccess`（最低 2.121.0）；Kiro 最低 3.1.0，Auggie 最低 1.2.0，Copilot CLI 最低 1.0.88。
+
+## 各程序的账号
+
+Claude Code 和 Codex 之外，下面这些程序也能存多个账号。每个账号一个目录，在 `<Paddock 数据目录>/accounts/<种类>/` 下；程序直连的对话用某个账号时，把程序认的变量设成那个目录。表在 `internal/providers/programhomes.go`。
+
+添加账号：额度页"添加账号"选这个程序，Paddock 建一个新目录，在终端里用这个目录跑程序自己的登录命令（有的要在程序里输入 `/login`、`/auth`）。程序把登录写进目录后，账号就出现在列表里。程序自己默认的目录（没设变量时用的那个）也算一个账号，列在第一行。
+
+| 程序 | 变量 | 登录命令 | 共享对话记录 | 读额度 |
+|---|---|---|---|---|
+| GitHub Copilot CLI | `COPILOT_HOME` | `copilot login` | `session-state` | 读它自己存的用量（`copilot-user-cache.json`），不用令牌、不联网 |
+| Kimi Code | `KIMI_CODE_HOME` | `kimi login` | `sessions` | 用它自己的令牌问 `api.kimi.com/coding/v1/usages`；令牌过期不刷新，提示先跑一次 kimi |
+| Gemini CLI | `GEMINI_CLI_HOME` | `gemini`，再输入 `/auth` | 不共享 | 用它自己的登录问 Code Assist 的 `retrieveUserQuota` |
+| Cursor CLI | `CURSOR_CONFIG_DIR` | `cursor-agent login` | 不共享 | 不读：令牌在系统钥匙串里，用量在网页后台 |
+| Factory Droid | `FACTORY_HOME_OVERRIDE` | `droid`，再输入 `/login` | `.factory/sessions` | 不读 |
+| Qoder CLI（国内版） | `QODERCN_CONFIG_DIR` | `qoderclicn`，再输入 `/login` | 不共享 | 不读 |
+| Grok Build | `GROK_HOME` | `grok login` | 不共享 | 已有的读法（网关的 Grok 账号） |
+| Pi、Oh My Pi | `PI_CODING_AGENT_DIR` | `pi` / `omp`，再输入 `/login` | `sessions` | 不读 |
+| Kiro CLI | `KIRO_HOME` | `kiro-cli login` | 不共享 | 不读 |
+| Qwen Code | `QWEN_HOME` | `qwen`，再输入 `/auth` | 不共享 | 不读 |
+| Cline CLI | `CLINE_DIR` | `cline auth` | 不共享 | 不读 |
+| DeepSeek Harness | `DSH_HOME` | `dsh web` | `sessions` | 不读 |
+| Auggie | `AUGMENT_CACHE_DIR` | `auggie auth login --headless` | 不共享 | 不读 |
+| Hermes Agent | `HERMES_HOME` | `hermes model` | 不共享 | 不读 |
+| Goose | `GOOSE_PATH_ROOT` | `goose configure` | 不共享 | 不读 |
+| CodeBuddy Code | `CODEBUDDY_CONFIG_DIR` | `codebuddy`，再输入 `/login` | 不共享 | 不读 |
+| Kilo、MiMo Code、Devin | `XDG_DATA_HOME`（Windows 上 `APPDATA`） | `kilo auth login` / `mimo auth login` / `devin auth login` | 不共享 | 不读 |
+
+共享对话记录：只共享程序把对话单独放在一个文件夹、和登录分开的那些。新账号目录里的这个文件夹链接到默认目录的同名文件夹，所以每个账号都看得到所有对话。其他程序的对话和登录放在一起（或者放法没弄清），不共享，免得把登录一起带过去。
+
+自动切换：新对话按额度页的顺序（先用 / 正常 / 最后用、暂停）挑账号，对话可以固定一个账号。已经开始的对话不换账号：这些程序要在另一个目录里接着同一个对话，得那个目录里也有这段对话，而共享记录只覆盖上表的一部分，接上后程序还可能用新目录的设置重放。Orca 也是这样做的（"新对话换到下一个能用的账号，用完额度的对话留在自己的账号上"）。所以一个对话用完额度时，Paddock 把这个账号记为用完，对话等这个账号恢复，提示里写明新对话会用下一个账号。手动换账号也会被拒绝，提示开一个新对话。
+
+程序自己的配置经 `paddock agents use` 指向网关时，它的对话只用默认目录（别的目录里没有这份配置）。
 
 ## 怎么告诉程序额度池里的模型
 
@@ -68,10 +190,22 @@ Claude Code 和 Codex 有两种跑法：经它们的 ACP 适配器，或者经 P
 
 每个对话都有 `paddock` 这个 MCP 服务器；旁支提问和顾问除外，它们只读（`internal/team/hub.go`、`internal/mcpbus`）。
 
-- **单独一个 Agent** 只拿到不需要队友的工具：`present`（只把最终成品文件或页面交给人看；队友之间传文件用 `share`）、`request_mode`、`generate_image`、`vision`；自己不会搜网页的程序另有 `web_search`、`web_fetch`（Claude Code 和 Codex 用它们自己的）。
-- **在团队里**（团队超过一个人、多 Agent 团队或多版本团队的主控、由别的 Agent 派活的成员、有顾问的团队）另外拿到 `list_teammates`、`send_message`、`read_inbox`、`wait_for_message`、`delegate`、`report`、`consult`、`share`。工具列表变了，服务器会通知程序（`tools/list_changed`）。对着假的模型服务实测（2026-12-09）：Claude Code、Copilot CLI、Goose 会重新取列表；Codex（两种驱动）、Qwen Code、OpenCode 不会（`agentcfg` 的 `ToolsChanged`）。Kimi Code 2.9.1 会重新取，但只对它认为能"按需载入工具"的模型（模型能力 `dynamically_loaded_tools`）发新工具的定义，对额度池里的模型只在提醒里列出名字；它的对话重新载入后也还是开始时那套工具（`SettledTools`），所以单独的 Kimi 加入团队后，要到下一个新对话才有团队工具。不重新取的程序这样拿到团队工具：Qwen Code 和 OpenCode 只按名字列出 MCP 工具（`LazyTools`），团队工具每个请求只多约 60（Qwen）和 110（OpenCode）token，所以一开始就给全套；Codex 在加入团队后、空闲时由 Paddock 在它原来的对话上重新启动一次（session/load，上下文不丢），对话里出现一行"已为它接上团队工具"（`internal/team/toolset.go`）。团队工具让 Codex、Kimi、Copilot、Goose 每个请求多出约 1.7–2k token，这就是单独的 Agent 不给它们的原因。
+- **一开始就是一个人的对话**只拿到不需要队友的工具：`present`（只把最终成品文件或页面交给人看；队友之间传文件用 `share`）、`request_mode`、`generate_image`、`vision`；自己不会搜网页的程序另有 `web_search`、`web_fetch`（Claude Code 和 Codex 用它们自己的）。另外有 `delegate`（精简版，只有 task、agent、model、name 四项；第一次派活就自动成为团队）、`send_message`（发给你，或者跨团队发），和一个小工具 `team`：有了团队以后，用它按名字调其余的团队工具（`{"action": "report", "args": {...}}`，action "list" 列出每个动作的参数）。说明还是简短的那段，不提 `team`。
+- **一开始就在团队里的对话**（团队超过一个人、多 Agent 团队或多版本团队的主控、由别的 Agent 派活的成员、有顾问的团队），以及只按名字列出 MCP 工具的程序（Qwen Code、OpenCode，`LazyTools`，全套每个请求只多约 60 和 110 token），一开始就拿到全套：`list_agents`（旧名 `list_teammates` 照样能用；`all` 时连别的团队一起列）、`read_inbox`、`wait_for_message`、完整的 `delegate`、`report`、`consult`、`share`、`dismiss`、`answer_approval`。给 Agent 的说明只讲三个动作：派活 `delegate`、发消息 `send_message`、汇报 `report`（带上派活的编号；做完 / 失败 / 卡住的意思写死）；其余工具保留，但不写进说明。
+- **工具列表在一个对话里从不变**（0.0.22 起）。对话中途加工具，会改掉之后每个请求开头的工具列表，模型的提示缓存就作废，整段上下文按没缓存的价钱重读一遍。所以 `paddock` 服务器只在开始时问一次用哪套（`_toolset`），Hub 把答案记在对话上（agentd 的 `Meta.Bus`），之后包括 Hub 重启、程序在原对话上重新启动，都还是这一套；服务器也不再发 `tools/list_changed`。一个人的对话后来有了队友（比如第一次派活），继续用 `team` 调团队工具，不再像 0.0.21 那样给 Codex 在原对话上重启一次去接团队工具（`internal/team/toolset.go`）。代价（2026-12-15 量的 `ToolsOf` JSON，`mcpbus` 的 `TestToolBudget`）：`team` 约 0.5 KB（约 130 token）；它代替的那些团队工具约 4.2 KB（约 1.1k token，程序自己再包一层会更多，2026-12-09 实测 Codex、Kimi、Copilot、Goose 约 1.7–2k）。所以没有给每个一个人的对话都挂全套：每个请求省约 3.7 KB，代价是后来才成团队的对话要经 `team` 多一层调用。一人对话整套约 4.3 KB（自带搜网页的程序约 3.8 KB），团队整套约 8.1 KB（7.5 KB）。各程序收到 `tools/list_changed` 时的做法（2026-12-09 对着假的模型服务实测，`agentcfg` 的 `ToolsChanged`、`SettledTools`）只作为记录保留，Paddock 不再依赖它。
 - **秘书 Bot** 有自己的一套工具（总览、审批、消息、建议；设置里允许时，还能回答常规审批、停止或恢复 Agent），没有浏览器。
-- **浏览器**（Playwright MCP 固定在 0.0.86，优先用 npm 缓存或已安装的那份）：设置里打开了 Agent 使用浏览器、并且找得到 `npx` 时，本机的对话可以用。对话开始时不带浏览器的 25 个工具（Codex、Kimi、Copilot、Goose 每个请求约 5k token），只在 `paddock` 服务器上带一个小工具：会重新取工具列表的程序（Claude Code、Copilot、Goose）拿到 `browser_open`，用它就启动浏览器、把浏览器自己的工具加进这个对话（`tools/list_changed`）；其他程序拿到 `browser`，按名字转给浏览器的工具（先用 action "list" 列出）。用过之后记在对话上（agentd 的 `Meta.Browser`），Hub 重启后工具还在；也可以在对话的 ⋯ 菜单里"使用浏览器"手动接上，对话头部显示"浏览器"（`internal/mcpbus/browser.go`）。浏览器服务器最多等它启动 20 秒。
+- **发给停着的 Agent**：在休眠的（空闲久了被 Paddock 停掉的）会被消息唤醒。被人停掉的不会：`send_message`、`report` 和秘书 Bot 的 `send_message` 回答里多一句"<名字> is stopped; it will read this when restarted"，机器离线的写"machine is offline"；消息留在收件箱，它重新运行后送到（`Hub.StoppedNote`，`internal/team/reclaim.go`）。
+- **浏览器**（Playwright MCP 固定在 0.0.86，优先用 npm 缓存或已安装的那份）：设置里打开了 Agent 使用浏览器、并且找得到 `npx` 时，本机的对话可以用。浏览器自己的 25 个工具（Codex、Kimi、Copilot、Goose 每个请求约 5k token）从不挂上；每个程序从一开始就在 `paddock` 服务器上带同一个小工具 `browser`（约 0.4 KB，约 110 token），按名字转给浏览器的工具（先用 action "list" 列出），第一次用时才启动浏览器。0.0.21 给会重新取列表的程序（Claude Code、Copilot、Goose）的是 `browser_open`，用了就把 25 个工具加进对话，提示缓存随之作废，现在不这样了；旧对话里还在调 `browser_open` 或直接调 `browser_navigate` 这类名字的，照样能用。用过之后记在对话上（agentd 的 `Meta.Browser`），对话头部显示"浏览器"；对话的 ⋯ 菜单里"使用浏览器"也只是记一下，工具列表不变（`internal/mcpbus/browser.go`）。浏览器服务器最多等它启动 20 秒。Paddock 自己的 Chrome 按需启动，10 分钟没人用（Agent 的浏览器工具调用、打开、把标签页提到前面、远程查看器的画面和输入；浏览器页每 3 秒读的状态和小图不算）或 Hub 退出时由 Hub 关掉，下次用时用同一个 profile 再启动，登录还在；只关命令行里 `--user-data-dir` 是 Paddock profile 的那个进程（`internal/browser/lifetime.go`，`settings.json` 的 `idle_minutes` 可改，负数不关）。日常 Chrome 模式下扩展的 service worker 不保活：配对后它只有一个每分钟的签到闹钟，醒来发一个 `GET /ext/checkin` 问 Hub 有没有活，没有就不开连接、接着睡；有活（有 Agent 调用在等它、Agent 10 分钟内用过、或有一个它睡着时发出的"继续"）才连 WebSocket。标签页更新也会签到，每次醒来最多一次；Hub 没开时签到立刻失败，下个闹钟前不重试。Agent 在用时 Hub 每 20 秒 ping 它，否则它就休眠。Agent 调工具时扩展在睡，最多等 90 秒（一个签到周期加余量），等的时候告诉 Agent "The Paddock extension checks in every minute; waiting for it…"（调用带 progressToken 时发进度通知），等不到就说该查什么（Chrome 开着没有、扩展装了并打开没有、配对没有）。扩展模式下桥随 Hub 启动（`browser.API.Start`），不用先打开浏览器页；换成独立 Chrome 时关掉，不占端口。扩展睡着时在 Paddock 里点"继续"，Hub 记在 `ext-resume`，下次连上时发给它，Hub 重启也不丢（`internal/browser/extwake.go`）。
+
+## 不能用 MCP 的程序：命令行
+
+不能用 MCP 服务器的程序（Pi、Codewhale，Hermes Agent 的工具搜索也找不到）拿不到上面的 `paddock` 工具。它们改用命令行，做的事一样：
+
+- `paddock team send [--attach 文件]… 给谁 "文字"`：给队友发消息（名字或会话 id），给所有人（`"*"`），或给人（`"you"`）。
+- `paddock team report --status done|failed|stuck|working [--task 编号] [--file 文件]… [--deliverable 文件]… "摘要"`：向派活的人汇报一项任务。
+- `paddock team delegate [--to 名字] [--agent 程序] [--model 模型] [--name 角色] "任务"`：把任务派给队友，或者开一个新 Agent。
+
+这三条读对话环境里的 `PADDOCK_AGENTD`（Agent 服务的地址）、`PADDOCK_SESSION`（这个对话的 id）和 `PADDOCK_BUS_TOKEN`（令牌）。agentd 把它们放进每个 Agent 的环境；旁支提问、顾问和 Bot 没有。`paddock` 命令行程序要在 Agent 的 PATH 上。别的机器（节点）上的对话现在还拿不到这三个变量。用法全文：`paddock help team`。
 
 ## 资料库
 

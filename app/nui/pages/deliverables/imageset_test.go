@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"paddock/app/nui"
+	"paddock/app/nui/deliverview"
 	"paddock/app/nui/kit"
 )
 
@@ -22,7 +23,7 @@ func TestViewerSetFollowsFilter(t *testing.T) {
 	p := &nui.Page{App: a}
 	set := func() []string {
 		w := a.Workspace()
-		return refsOf(imageSet(p, w, shown(a, w)))
+		return refsOf(deliverview.ImageSet(p, w, shown(a, w)))
 	}
 	has := func(refs []string, r string) bool {
 		for _, x := range refs {
@@ -47,9 +48,9 @@ func TestViewerSetFollowsFilter(t *testing.T) {
 		t.Errorf("documents only: %v", got)
 	}
 	pageStateOf(a).typeF = "all"
-	pageStateOf(a).viewer.Show("dlv:d-shot")
+	deliverview.ImageViewer(a).Show("dlv:d-shot")
 	frames(tt)
-	if !tt.HasText("通行密钥登录（截图）") || !pageStateOf(a).viewer.Open {
+	if !tt.HasText("通行密钥登录（截图）") || !deliverview.ImageViewer(a).Open {
 		t.Fatalf("viewer did not open: %q", tt.Texts())
 	}
 }

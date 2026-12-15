@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -16,7 +17,7 @@ import (
 // with perm, whose network has sign-ins on other machines: one in the
 // pool already, one on two machines, a Claude Code one, a Copilot one.
 type poolSample struct {
-	*client.Mock
+	*sample.Mock
 	perm     string
 	mu       sync.Mutex
 	imported []client.MachineSignIn
@@ -95,7 +96,7 @@ func poolApp(t *testing.T, src client.Source, start string, quiet bool) (*nui.Ap
 // machine it was signed in on; the sign-ins on other machines not in it
 // are listed once each, and adding one asks first, then copies it.
 func TestPoolSection(t *testing.T) {
-	src := &poolSample{Mock: client.NewMock(false), perm: "full"}
+	src := &poolSample{Mock: sample.New(false), perm: "full"}
 	_, tt := poolApp(t, src, "/quotas", true)
 	for _, want := range []string{"Mini's pool, shared by every machine", "On other machines, not in the pool",
 		"dev@example.com", "ChatGPT · studio", "max@example.com", "Sign in on Mini", "octo", "GitHub Copilot · gpu", "desk"} {
@@ -154,7 +155,7 @@ func TestPoolSection(t *testing.T) {
 // An account in the pool is not offered (pooled@example.com is a card,
 // not a row of the section).
 func TestPoolOffersNotPooled(t *testing.T) {
-	src := &poolSample{Mock: client.NewMock(false), perm: "full"}
+	src := &poolSample{Mock: sample.New(false), perm: "full"}
 	w, _ := src.Workspace(context.Background())
 	for _, s := range w.PoolOffers() {
 		if s.Key == "k-pooled" {
@@ -166,7 +167,7 @@ func TestPoolOffersNotPooled(t *testing.T) {
 // A Claude Code sign-in cannot be copied: its button opens the Hub's
 // sign-in, for Claude.
 func TestPoolSignInOnHub(t *testing.T) {
-	src := &poolSample{Mock: client.NewMock(false), perm: "full"}
+	src := &poolSample{Mock: sample.New(false), perm: "full"}
 	a, tt := poolApp(t, src, "/quotas", true)
 	if err := tt.Click("Sign in on Mini"); err != nil {
 		t.Fatal(err)
@@ -199,7 +200,7 @@ func TestPoolSignInOnHub(t *testing.T) {
 // A toast asks once about a sign-in newly found: Not now is remembered,
 // and the same sign-in is not asked about again.
 func TestPoolToastNotNow(t *testing.T) {
-	src := &poolSample{Mock: client.NewMock(false), perm: "full"}
+	src := &poolSample{Mock: sample.New(false), perm: "full"}
 	a, tt := poolApp(t, src, "/board", false)
 	ask := "studio has a ChatGPT sign-in that is not in the pool. Add it?"
 	if !tt.HasText(ask) {
@@ -233,9 +234,9 @@ func TestPoolToastNotNow(t *testing.T) {
 	}
 }
 
-// The toast's Add opens the confirmation on the Subscriptions page.
+// The toast's Add opens the confirmation on the Quotas page.
 func TestPoolToastAdd(t *testing.T) {
-	src := &poolSample{Mock: client.NewMock(false), perm: "full"}
+	src := &poolSample{Mock: sample.New(false), perm: "full"}
 	_, tt := poolApp(t, src, "/board", false)
 	if err := tt.Click("Add"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
@@ -253,7 +254,7 @@ func TestPoolToastAdd(t *testing.T) {
 // Without full permission the sign-ins show, with no way to add them and
 // no toast.
 func TestPoolApprove(t *testing.T) {
-	src := &poolSample{Mock: client.NewMock(false), perm: "approve"}
+	src := &poolSample{Mock: sample.New(false), perm: "approve"}
 	_, tt := poolApp(t, src, "/quotas", false)
 	if !tt.HasText("On other machines, not in the pool") || !tt.HasText("dev@example.com") {
 		t.Fatalf("%q", tt.Texts())

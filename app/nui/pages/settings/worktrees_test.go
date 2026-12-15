@@ -25,14 +25,14 @@ func TestWorktreeFoldersCard(t *testing.T) {
 	w := a.Backend().Source().(client.WorktreeAPI)
 	ctx := context.Background()
 	pv, _ := w.WorktreePreview(ctx)
-	if !pv.Rules[client.RuleMemberMerged] || pv.Rules[client.RuleMerged] || pv.Rules[client.RuleInactive] {
-		t.Fatalf("defaults %+v", pv.Rules)
+	if !pv.Cleanup[client.CleanupMemberMerged] || pv.Cleanup[client.CleanupMerged] || pv.Cleanup[client.CleanupInactive] {
+		t.Fatalf("defaults %+v", pv.Cleanup)
 	}
-	if err := w.SetWorktreeRule(ctx, client.RuleInactive, true); err != nil {
+	if err := w.SetCleanupCondition(ctx, client.CleanupInactive, true); err != nil {
 		t.Fatal(err)
 	}
-	defer w.SetWorktreeRule(ctx, client.RuleInactive, false)
-	if pv, _ := w.WorktreePreview(ctx); !pv.Rules[client.RuleInactive] {
+	defer w.SetCleanupCondition(ctx, client.CleanupInactive, false)
+	if pv, _ := w.WorktreePreview(ctx); !pv.Cleanup[client.CleanupInactive] {
 		t.Error("the rule did not change")
 	}
 }

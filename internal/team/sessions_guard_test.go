@@ -16,6 +16,7 @@ import (
 func TestStoreSessionsCallers(t *testing.T) {
 	allowed := map[string]string{
 		"internal/team/snapshot.go": "the board's snapshot shows only the rows on the lists",
+		"internal/team/xteam.go":    "only agents on the lists can be written to across teams",
 	}
 	// The store as the Hub keeps it (h.db) or as others reach it
 	// (H.Store(), x.Store()).

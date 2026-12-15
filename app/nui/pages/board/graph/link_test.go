@@ -8,14 +8,15 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
-func newLinkApp(t *testing.T) (*nui.App, *client.Mock) {
+func newLinkApp(t *testing.T) (*nui.App, *sample.Mock) {
 	t.Helper()
 	client.SetLanguage("en", true)
 	nui.SetLang("en")
-	m := client.NewMock(false)
+	m := sample.New(false)
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
@@ -34,7 +35,7 @@ func screen(s *state, x, y float32) (float32, float32) {
 	return s.rootB.X + s.v.tx + x*s.v.k, s.rootB.Y + s.v.ty + y*s.v.k
 }
 
-func agentOf(t *testing.T, m *client.Mock, id string) client.Agent {
+func agentOf(t *testing.T, m *sample.Mock, id string) client.Agent {
 	t.Helper()
 	w, _ := m.Workspace(context.Background())
 	for _, a := range w.Agents {
@@ -217,7 +218,7 @@ func TestGraphLinkMenu(t *testing.T) {
 	}
 }
 
-func mustWS(t *testing.T, m *client.Mock) *client.Workspace {
+func mustWS(t *testing.T, m *sample.Mock) *client.Workspace {
 	w, err := m.Workspace(context.Background())
 	if err != nil {
 		t.Fatal(err)

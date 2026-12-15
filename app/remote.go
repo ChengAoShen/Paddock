@@ -22,9 +22,9 @@ import (
 	"paddock/internal/config"
 	"paddock/internal/hubserve"
 	"paddock/internal/pairing"
-	"paddock/internal/poolshare"
 	"paddock/internal/relay"
 	"paddock/internal/remote"
+	"paddock/internal/signinimport"
 )
 
 // Remote access (docs/DISTRIBUTED.md §10): a phone or laptop pairs with a
@@ -48,6 +48,36 @@ type hubLink struct {
 	failedID string
 	failedAt time.Time
 	failErr  error
+	// live is the source of the Hub liveID, told what the Hub says
+	// changed (watcher).
+	live   *client.Live
+	liveID string
+}
+
+func (h *hubLink) setWatcher(id string, l *client.Live) {
+	h.mu.Lock()
+	h.live, h.liveID = l, id
+	h.mu.Unlock()
+}
+
+// watcher is the source of the Hub id, if it is the one made last.
+func (h *hubLink) watcher(id string) *client.Live {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.liveID == id {
+		return h.live
+	}
+	return nil
+}
+
+// hubNotice is a Hub's notice of what changed, as a source takes it.
+func hubNotice(m remote.Message) client.HubNotice {
+	n := client.HubNotice{Watch: m.Watch, Changed: m.Changed}
+	for _, p := range m.Parts {
+		n.Parts = append(n.Parts, client.NoticePart{URL: p.URL, ETag: p.ETag, Status: p.Status, Type: p.Type, Header: p.Header,
+			Base: p.Base, Z: p.Z, JSON: p.JSON})
+	}
+	return n
 }
 
 var link = &hubLink{}
@@ -135,7 +165,23 @@ func (h *hubLink) dial(ctx context.Context, id string) (*remote.Client, *pairing
 	ctx, cancel := context.WithTimeout(ctx, remote.ConnectTimeout)
 	defer cancel()
 	c, err := remote.Connect(ctx, remote.ClientOptions{Device: dev, Hub: *rec, Store: h.hubs(), HandshakeTimeout: hubHandshake,
-		OnMessage: func(m remote.Message) { data.refreshSoon() }})
+		OnMessage: func(m remote.Message) {
+			// Only a notification means the Hub changed something; the
+			// token and address messages that follow every connect would
+			// add a second whole read to the first one. A notice of what
+			// changed among the reads the Hub watches goes to the source,
+			// whose watcher shows it (client.HubNotice).
+			if m.T != "notify" {
+				return
+			}
+			if m.Watch != "" {
+				if l := h.watcher(id); l != nil {
+					l.HubNotice(hubNotice(m))
+				}
+				return
+			}
+			data.refreshSoon()
+		}})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -159,32 +205,38 @@ func (h *hubLink) close() {
 
 // source makes the "hub" data source: Live over the remote transport.
 // It connects in the background; until then the workspace says offline.
+//
+// The source keeps no connection of its own: it uses the link's, which the
+// link closes when it connects to another Hub or leaves this one. A source
+// that held on to its first connection read nothing after that, the Hub
+// shown offline for good although it answered (re-pairing, switching Hubs).
+// A source the link no longer uses (another made since: the app switched
+// source) connects no more: its reads still under way would close the
+// connection of the source in use.
 func (h *hubLink) source(id string) client.Source {
-	var (
-		mu sync.Mutex
-		c  *remote.Client
-	)
-	get := func() *remote.Client { mu.Lock(); defer mu.Unlock(); return c }
+	get := func() *remote.Client { c, _ := h.current(id); return c }
 	var relayLimit atomic.Bool
 	name := id
 	if rec, err := h.hubs().Get(id); err == nil {
 		name = rec.Name
 	}
+	var self atomic.Pointer[client.Live] // src, once made
 	tr := &lazyTransport{get: func(ctx context.Context) (*remote.Client, error) {
-		if cl := get(); cl != nil {
-			return cl, nil
+		if l := h.watcher(id); l == nil || l != self.Load() {
+			return nil, errSourceLeft
 		}
 		cl, _, err := h.connect(ctx, id)
-		if err == nil {
-			mu.Lock()
-			c = cl
-			mu.Unlock()
-		}
 		return cl, err
 	}}
-	return client.NewHub(client.HubOptions{
+	src := client.NewHub(client.HubOptions{
 		Name: name, Transport: tr, Gateway: "http://" + remote.ServiceGateway, Agentd: "http://" + remote.ServiceAgentd,
-		FileURL: fileURL,
+		Bundle: "http://" + remote.ServiceHub, FileURL: fileURL,
+		// A phone in the background lets its relay link go (remote.Client.Away).
+		Away: func(away bool) {
+			if cl := get(); cl != nil {
+				cl.Away(away)
+			}
+		},
 		// This computer's agent sign-ins, offered to the Hub's pool.
 		Local: localSignIns(),
 		Link: func() (string, string) {
@@ -200,9 +252,9 @@ func (h *hubLink) source(id string) client.Source {
 				return "", "", errors.New("not connected")
 			}
 			w, err := cl.Whoami(ctx)
-			if err == nil {
-				relayLimit.Store(w.Hub.RelayLimit) // asked with the release, once a minute
-			}
+			// asked with the release, once a minute; unknown (not busy)
+			// while the Hub does not answer
+			relayLimit.Store(err == nil && w.Hub.RelayLimit)
 			return w.Hub.Release, w.Hub.Build, err
 		},
 		RelayLimit: relayLimit.Load,
@@ -211,7 +263,12 @@ func (h *hubLink) source(id string) client.Source {
 			if cl == nil || !cl.Perm().Allows(pairing.PermFull) {
 				return nil, errors.New("listing devices needs full permission")
 			}
-			ds, err := cl.Devices(ctx)
+			// read with the workspace (bundled, and watched), else alone
+			var ds []pairing.PairedDevice
+			handled, err := client.HubGet(ctx, "/v1/devices", &ds)
+			if !handled {
+				ds, err = cl.Devices(ctx)
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -223,6 +280,9 @@ func (h *hubLink) source(id string) client.Source {
 			return out, nil
 		},
 	})
+	self.Store(src)
+	h.setWatcher(id, src)
+	return src
 }
 
 // pair completes a scanned or pasted pairing offer and, with use, switches
@@ -308,6 +368,9 @@ func (h *hubLink) registerPush(c *remote.Client) {
 	}
 }
 
+// errSourceLeft is a read of a Hub source the app no longer uses.
+var errSourceLeft = errors.New("this Hub source is no longer in use")
+
 // lazyTransport sends requests through the Hub connection, opening it on
 // the first request (and again after it failed).
 type lazyTransport struct {
@@ -391,7 +454,7 @@ func hubErr(err error) error {
 	var se *remote.StatusError
 	switch {
 	case errors.Is(err, remote.ErrHubTooOld):
-		return client.ErrOldHubPairing
+		return client.OldHub(client.OldHubPairing)
 	case errors.As(err, &se) && se.Body != "":
 		return errors.New(strings.TrimSpace(se.Body))
 	}
@@ -612,13 +675,14 @@ func (s *Shell) ForgetHub(id string) error {
 		settings.update(func(st *Settings) { st.Hub = ""; st.Source = src })
 		data.use(src)
 	}
+	dropWorkspaceCache(id) // what this device kept of it goes with it
 	return err
 }
 
 // appIdentifier is the bundle id (mygo.json), the APNs topic.
 const appIdentifier = "ing.paddock.app"
 
-// localSignIns is this computer's agent sign-ins (internal/poolshare),
+// localSignIns is this computer's agent sign-ins (internal/signinimport),
 // which a Hub it is joined to offers to add to its pool; a phone has
 // none.
 func localSignIns() *client.LocalSignIns {
@@ -626,5 +690,5 @@ func localSignIns() *client.LocalSignIns {
 		return nil
 	}
 	name, _ := os.Hostname()
-	return &client.LocalSignIns{Name: name, Find: poolshare.Recent, Export: poolshare.Export}
+	return &client.LocalSignIns{Name: name, Find: signinimport.Recent, Export: signinimport.Export}
 }

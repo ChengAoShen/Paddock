@@ -3,13 +3,13 @@ package agentd
 import (
 	"net/http"
 
-	"paddock/internal/poolshare"
+	"paddock/internal/signinimport"
 )
 
-// signInRoutes: the agent sign-ins of this machine (internal/poolshare).
+// signInRoutes: the agent sign-ins of this machine (internal/signinimport).
 //
-//	GET  /v1/signins          [poolshare.Found]: who, never a token
-//	POST /v1/signins/export   {kind, key} -> poolshare.Bundle: that one sign-in's files
+//	GET  /v1/signins          [signinimport.Found]: who, never a token
+//	POST /v1/signins/export   {kind, key} -> signinimport.Bundle: that one sign-in's files
 //
 // The export is for the Hub only: it asks a node for one when someone
 // with full permission adds it to the pool, over the nodes link, and a
@@ -17,7 +17,7 @@ import (
 // reach it (remote.AgentdPolicy).
 func (m *Manager) signInRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/signins", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, poolshare.Recent(), nil)
+		reply(w, signinimport.Recent(), nil)
 	})
 	mux.HandleFunc("POST /v1/signins/export", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -27,8 +27,8 @@ func (m *Manager) signInRoutes(mux *http.ServeMux) {
 		if !decode(w, r, &req) {
 			return
 		}
-		b, err := poolshare.Export(req.Kind, req.Key)
-		if err == poolshare.ErrNotFound {
+		b, err := signinimport.Export(req.Kind, req.Key)
+		if err == signinimport.ErrNotFound {
 			err = notFound(err)
 		}
 		reply(w, b, err)

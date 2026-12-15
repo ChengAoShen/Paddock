@@ -16,6 +16,10 @@ func (s *Session) SessionUpdate(n acp.SessionNotification) {
 	if s.loading.Load() {
 		return // history the agent replays is already in our log
 	}
+	if n.Update.Kind == acp.UpdateRateLimits {
+		s.observeLimits(n.Update.Raw) // for the gateway, not the conversation
+		return
+	}
 	switch n.Update.Kind {
 	case acp.UpdateSessionInfo:
 		// A title the agent made from a note of Paddock's ("[Paddock team]
@@ -28,6 +32,7 @@ func (s *Session) SessionUpdate(n acp.SessionNotification) {
 			s.mu.Unlock()
 		}
 	case acp.UpdateToolCall, acp.UpdateToolCallUpdate:
+		fixShellExit(s.agent.ID, &n.Update) // shellexit.go
 		if tc := n.Update.ToolCall; tc != nil && tc.ToolCallID != "" {
 			s.trackCall(n.Update.Kind, *tc) // opencalls.go
 			s.rememberCall(*tc)
@@ -53,6 +58,9 @@ func (s *Session) SessionUpdate(n acp.SessionNotification) {
 	s.publish(EventUpdate, n)
 	if n.Update.Kind == acp.UpdateCurrentMode && n.Update.ModeID != "" {
 		s.agentModeUpdate(n.Update.ModeID)
+	}
+	if n.Update.Kind == acp.UpdateConfigOption {
+		s.planOptionUpdate(n.Update.Config)
 	}
 }
 
@@ -178,16 +186,16 @@ func (s *Session) requestPermission(ctx context.Context, req acp.RequestPermissi
 		// Under bypass nothing is called dangerous: everything runs.
 		a.Danger = s.m.approvalSvc.guard.Check(a.Facts, guardScope(meta))
 	}
-	if meta.SideOf != "" || meta.Role == RoleSecretary || meta.Role == RoleAdvisor {
-		v := decideSide(a)
-		switch meta.Role {
-		case RoleSecretary:
-			v = decideSecretary(meta, a)
-		case RoleAdvisor:
-			v = decideAdvisor(meta, a)
-		}
+	if g := GrantsOf(meta); g.AsksNoOne {
+		v := decideGranted(meta, g, a)
 		s.publish(EventPermission, a)
 		s.publish(EventResolved, v.res)
+		return v.outcome, nil
+	}
+	if v, ok := s.planOff(meta, a); ok {
+		s.publish(EventPermission, a)
+		s.publish(EventResolved, v.res)
+		s.agentGrant(a, v)
 		return v.outcome, nil
 	}
 	if v := s.m.approvalSvc.decide(meta, a, s.agent, s.availModes()); v != nil {
@@ -247,15 +255,38 @@ func (s *Session) signInAsked(asked string) {
 // itself to the option's mode, which Paddock then expects.
 func (s *Session) agentGrant(a *Approval, v verdict) {
 	avail := s.availModes()
-	want := agentModeFor(s.agent, v.mode, avail)
+	target := agentModeFor(s.agent, v.mode, avail) // where the agent should end up
+	// Where the option takes the agent: its own switch, which Paddock
+	// expects (else it would read it as the agent changing its mode).
+	goes := ""
 	if pick([]string{v.outcome.OptionID}, avail) != "" {
-		want = v.outcome.OptionID // the option is a mode id the agent switches to
+		goes = v.outcome.OptionID // the option is a mode id the agent switches to
+	} else if a.Mode != nil {
+		for pm, id := range a.Mode.Options {
+			if id == v.outcome.OptionID {
+				goes = ownModeID(s.agent, pm, avail)
+			}
+		}
+	}
+	want := cmp.Or(goes, target)
+	if goes != "" && target != "" && goes != target {
+		// The option leads elsewhere (no option for the mode beneath the
+		// plan switch): once the agent has switched, Paddock moves it on.
+		mode := v.mode
+		time.AfterFunc(time.Second, func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if s.Meta().PermissionMode == mode {
+				_, _ = s.setMode(ctx, mode, "", "grant", s.Meta().ModeGrant)
+			}
+		})
 	}
 	s.mu.Lock()
 	prev := s.meta.PermissionMode
 	if prev == "" {
 		prev = ModeAsk
 	}
+	keepWorkMode(&s.meta, prev, v.mode)
 	s.meta.PermissionMode = v.mode
 	if want != "" {
 		s.wantMode = want
@@ -324,17 +355,10 @@ func (s *Session) Elicit(ctx context.Context, req acp.ElicitationRequest) (acp.E
 	}
 	a := s.newApproval(meta, ApprovalQuestion, tc, nil)
 	a.Question = questionFromElicitation(req)
-	if meta.SideOf != "" || meta.Role == RoleSecretary || meta.Role == RoleAdvisor {
-		// A side thread asks no one (decideSide), nor does the secretary:
-		// it asks the person in its own reply; nor does an advisor, which
-		// answers with what it can read.
-		res := Resolution{ID: a.ID, Type: a.Type, Outcome: "decline", Auto: true, By: "side", Reason: "a side question asks no one; answer with what you can read"}
-		switch meta.Role {
-		case RoleSecretary:
-			res.By, res.Reason = RoleSecretary, "the secretary asks the person in its own reply, not with a question card"
-		case RoleAdvisor:
-			res.By, res.Reason = RoleAdvisor, "the advisor asks no one: it answers with what it can read"
-		}
+	if g := GrantsOf(meta); g.AsksNoOne && g.NoQuestions {
+		// A Bot asks no one: a side thread and an advisor answer with what
+		// they can read, the secretary asks in its own reply.
+		res := declineQuestion(g, a)
 		s.publish(EventPermission, a)
 		s.publish(EventResolved, res)
 		return acp.ElicitationResponse{Action: "decline"}, nil
@@ -365,14 +389,51 @@ func (s *Session) ElicitationComplete(n acp.ElicitationComplete) {
 	}
 }
 
+// planOff handles the agent leaving plan by itself (Claude Code's
+// ExitPlanMode, Codex's "implement this plan?"): the plan switch goes off
+// and the session goes back to the mode beneath it, never to another the
+// request names. Under auto or bypass nobody is asked (ok: v answers it);
+// otherwise it is a plan to review, answered as any request (its target
+// is the mode beneath).
+func (s *Session) planOff(meta Meta, a *Approval) (verdict, bool) {
+	if meta.PermissionMode != ModePlan {
+		return verdict{}, false
+	}
+	leaving := a.Type == ApprovalMode && a.Mode != nil && a.Mode.Source == "agent" && a.Mode.Mode != ModePlan
+	if !leaving && !(a.Type == ApprovalPermission && s.isPlanApproval(a)) {
+		return verdict{}, false
+	}
+	base := cmp.Or(workModeOf(meta), ModeEdit)
+	if a.Mode != nil {
+		a.Mode.Mode = base
+	}
+	if base != ModeAuto && base != ModeBypass {
+		return verdict{}, false
+	}
+	req := AnswerRequest{Decision: acp.AllowOnce, By: "plan_off"}
+	v := verdict{res: Resolution{ID: a.ID, Type: a.Type, By: "plan_off", Auto: true, Reason: "plan off: back to " + base}}
+	if a.Type == ApprovalMode {
+		var err error
+		if v, err = s.m.modeVerdict(a, req, v); err != nil {
+			return verdict{}, false
+		}
+	} else {
+		o, ok := acp.PickOption(a.Options, acp.AllowOnce)
+		if !ok {
+			return verdict{}, false
+		}
+		v.outcome = acp.Selected(o.OptionID)
+		v.res.Outcome, v.res.OptionID, v.res.Kind, v.res.Mode = "selected", o.OptionID, o.Kind, base
+	}
+	v.mode = base
+	return v, true
+}
+
 // workMode is the mode an approved plan switches to.
 func (s *Session) workMode() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.meta.WorkMode != ModePlan {
-		return s.meta.WorkMode
-	}
-	return ""
+	return workModeOf(s.meta)
 }
 
 // isPlanApproval: a on a session in plan mode asks to carry out its plan

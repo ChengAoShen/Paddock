@@ -12,6 +12,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // composer is the composer's state: the draft, what is attached, the
@@ -225,6 +226,10 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		outer.Padding(16).Children(func() { handedOn(c, p, a) })
 		return
 	}
+	if a.Role == client.RoleSubagent {
+		outer.Padding(16).Children(func() { subReadOnly(c, p, d, w) })
+		return
+	}
 	if !nui.Can(w, "full") {
 		msg := nui.T("This device can only view. Sending needs full permission.")
 		if nui.Can(w, "approve") {
@@ -401,7 +406,7 @@ func sendWorking(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail)
 	// One button in two parts: no gap between them, a hairline of the
 	// button's own text colour marks where the chevron starts.
 	ui.Row(c).Gap(0).Shrink(0).Children(func() {
-		b := ui.ButtonBase(c).Height(h).Padding(0, 8, 0, 14).Radius(h/2, 0, 0, h/2).Background(k.Accent).TextColor(k.AccentFG).
+		b := kit.Fill(ui.ButtonBase(c).Height(h).Padding(0, 8, 0, 14), k.Accent, h/2, 0, 0, h/2).TextColor(k.AccentFG).
 			Center().Shrink(0).Label(label).Disabled(cp.sending).Tooltip(label + " (⏎)")
 		if cp.sending {
 			b.Opacity(.35)
@@ -415,7 +420,7 @@ func sendWorking(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail)
 		ui.Box(c).Size(1, h).Background(k.Accent).Shrink(0).Children(func() {
 			ui.Box(c).Size(1, h*.5).MarginTop(h * .25).Background(k.AccentFG.Alpha(.35))
 		})
-		m := ui.ButtonBase(c).Size(w, h).Radius(0, h/2, h/2, 0).Background(k.Accent).TextColor(k.AccentFG).Center().Shrink(0).
+		m := kit.Fill(ui.ButtonBase(c).Size(w, h), k.Accent, 0, h/2, h/2, 0).TextColor(k.AccentFG).Center().Shrink(0).
 			Label(nui.T("More ways to send")).Tooltip(nui.T("More ways to send")).Disabled(cp.sending)
 		if cp.sending {
 			m.Opacity(.35)
@@ -565,8 +570,7 @@ func menus(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cl
 	k := nui.Tok(c)
 	ui.Overlay(c, func() {
 		// Opaque: the conversation under it does not show through its rows.
-		panel := ui.Column(c).Width(bw.W).MaxHeight(max(room, 88)).Radius(nui.RCard).Clip().
-			Background(k.FrostBG.Over(k.SheetBG)).Border(1, k.FrostBorder).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, .14)).
+		panel := kit.Fill(ui.Column(c).Width(bw.W).MaxHeight(max(room, 88)), k.FrostBG.Over(k.SheetBG), nui.RCard).Clip().Border(1, k.FrostBorder).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, .14)).
 			AttachTo(box, ui.AnchorTopLeft, ui.AnchorBottomLeft).MarginBottom(6).Label(nui.T("Commands and mentions"))
 		if panel.PressedOutside() {
 			cp.dismissed = cp.text
@@ -600,7 +604,7 @@ func menuRows(c *ui.Context, st *state, cmds []client.Command, n int) {
 				ui.Text(c, "/"+cmd.Name).Font(nui.Mono).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).Shrink(0)
 				ui.Text(c, cmd.Description).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1)
 				if cmd.Name == btwCmd { // Paddock's, not the agent's
-					ui.Text(c, "Paddock").FontSize(nui.FS2xs).TextColor(k.AccentInk).Padding(1, 6).Radius(6).Background(k.AccentSoft).Shrink(0)
+					kit.Fill(ui.Text(c, "Paddock").FontSize(nui.FS2xs).TextColor(k.AccentInk).Padding(1, 6), k.AccentSoft, 6).Shrink(0)
 				}
 			})
 		}

@@ -54,7 +54,11 @@ func Main() {
 					URL string `json:"url"`
 				} `json:"mcpServers"`
 			}
-			_ = json.Unmarshal([]byte(args[i+1]), &c)
+			cfg := []byte(args[i+1])
+			if b, err := os.ReadFile(args[i+1]); err == nil {
+				cfg = b // a file, as Claude Code also takes it
+			}
+			_ = json.Unmarshal(cfg, &c)
 			mcpURL = c.Servers["paddock"].URL
 		case "--model":
 			model = args[i+1]

@@ -2,6 +2,7 @@ package nui
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -158,10 +159,25 @@ func (a *App) readSessionMessages(id string, through time.Time) {
 }
 
 // NextAttention opens the next session that needs the person after the one
-// shown (the first when none is): the menu's ⌘J and the palette.
+// shown (the first when none is): the menu's ⌘J and the palette. It walks
+// the sessions of the items the "needs you" number counts
+// (client.NeedsYouOf), then, when none waits, the inbox's (finished,
+// unread).
 func (a *App) NextAttention() {
-	items := a.Inbox()
-	if len(items) == 0 {
+	var ids []string
+	if w := a.Workspace(); w != nil {
+		for _, it := range client.NeedsYouItems(w.Attention) {
+			if it.SessionID != "" && !slices.Contains(ids, it.SessionID) {
+				ids = append(ids, it.SessionID)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		for _, it := range a.Inbox() {
+			ids = append(ids, it.SessionID)
+		}
+	}
+	if len(ids) == 0 {
 		a.Toast(T("Nothing needs your attention"))
 		return
 	}
@@ -169,11 +185,9 @@ func (a *App) NextAttention() {
 	if head, rest := splitPath(a.Router.Path()); head == "session" {
 		cur, _, _ = strings.Cut(rest, "/")
 	}
-	next := items[0]
-	for i, it := range items {
-		if it.SessionID == cur {
-			next = items[(i+1)%len(items)]
-		}
+	next := ids[0]
+	if i := slices.Index(ids, cur); i >= 0 {
+		next = ids[(i+1)%len(ids)]
 	}
-	a.Go("/session/" + next.SessionID)
+	a.Go("/session/" + next)
 }

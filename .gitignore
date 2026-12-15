@@ -11,3 +11,8 @@ design/logo/round*/
 
 # Prototype-vs-app comparison images: deliverables, not source (large PNGs)
 design/shots-*/
+/app/app
+
+# The website demo: built by app/cmd/paddock-web/build.sh before a site
+# deploy (about 50 MB of WebAssembly), never committed.
+/site/demo/

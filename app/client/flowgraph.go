@@ -54,6 +54,10 @@ type FlowLink struct {
 	Tiers map[string]int
 	Icon  string // the vendor that served the most of it: its colour
 	Faint bool
+	// Direct: a direct conversation on the account (0.0.22), past the
+	// gateway: Paddock knows which account it started on, not each of its
+	// requests, so the link has no numbers.
+	Direct bool
 }
 
 // FlowGraph is the flow of one window.
@@ -109,6 +113,61 @@ func accountFor(w *Workspace, provider, id string) *Account {
 const NoAccountLabel = "No account took them"
 
 func FoldFlow(w *Workspace, window string) FlowGraph {
+	g := foldFlow(w, window)
+	addDirect(w, &g)
+	return g
+}
+
+// addDirect draws w's direct conversations on g: each from its asker
+// straight to the account it runs on, past the routes and models of the
+// gateway (Direct links).
+func addDirect(w *Workspace, g *FlowGraph) {
+	for _, a := range w.Agents {
+		if !a.Direct || a.Account == nil || a.Account.Key == "" || !liveStatus(a.Status) {
+			continue
+		}
+		aid := "a:" + a.ID
+		if g.Node(aid) == nil {
+			g.Cols[ColAsk] = append(g.Cols[ColAsk], FlowNode{ID: aid, Col: ColAsk, Label: a.Name, Sub: a.ProgramName, Icon: a.Icon,
+				Session: a.ID, Program: a.Program})
+		}
+		cid := "c:" + a.Account.Key
+		icon := a.Icon
+		if n := g.Node(cid); n != nil {
+			n.Faint = false // in use, though the gateway counted nothing
+			icon = nonEmpty(n.Icon, icon)
+		} else {
+			n := FlowNode{ID: cid, Col: ColAccount, Label: nonEmpty(a.Account.Label, a.Account.Key), Icon: icon, Sub: a.Account.Kind}
+			if acct := accountByID(w, a.Account.Key); acct != nil {
+				ac := *acct
+				n.Account, n.Label, n.Icon = &ac, ac.Label, ac.Icon
+			}
+			g.Cols[ColAccount] = append(g.Cols[ColAccount], n)
+		}
+		g.Links = append(g.Links, FlowLink{From: aid, To: cid, Direct: true, Icon: icon})
+	}
+}
+
+// liveStatus: a conversation of status has its program running.
+func liveStatus(s Status) bool {
+	switch s {
+	case StatusRunning, StatusIdle, StatusWaiting:
+		return true
+	}
+	return false
+}
+
+// accountByID is w's account with id ("provider/account").
+func accountByID(w *Workspace, id string) *Account {
+	for i := range w.Accounts {
+		if w.Accounts[i].ID == id {
+			return &w.Accounts[i]
+		}
+	}
+	return nil
+}
+
+func foldFlow(w *Workspace, window string) FlowGraph {
 	var edges []FlowEdge
 	if w.Flow != nil {
 		edges = w.Flow.Windows[window]
@@ -168,7 +227,7 @@ func FoldFlow(w *Workspace, window string) FlowGraph {
 	// requests read "Another conversation".
 	if sec := w.Secretary; sec != nil && sec.Session != "" && agents[sec.Session] == nil {
 		prog := sec.Agent
-		a := &Agent{ID: sec.Session, Name: zh("Secretary Bot"), Role: RoleSecretary, Program: prog, ProgramName: prog, Icon: IconFor(prog)}
+		a := &Agent{ID: sec.Session, Name: Zh("Secretary Bot"), Role: RoleSecretary, Program: prog, ProgramName: prog, Icon: IconFor(prog)}
 		for _, pr := range w.Programs {
 			if pr.ID == prog {
 				a.ProgramName, a.Icon = nonEmpty(pr.Name, prog), nonEmpty(pr.Icon, a.Icon)
@@ -529,15 +588,6 @@ func TightestQuotaIn(a *Account, now time.Time, kind string) (QuotaWindow, bool)
 		}
 	}
 	return best, best.UsedPercent >= 0
-}
-
-// QuotaLeft is the percent left in the fullest window and when it renews.
-func QuotaLeft(a *Account) (left float64, reset time.Time, ok bool) {
-	window, ok := TightestQuota(a, time.Now())
-	if !ok {
-		return 0, time.Time{}, false
-	}
-	return max(0, 100-window.UsedPercent), window.ResetAt, true
 }
 
 // Resting says whether an account is resting (used up or failing) now.

@@ -7,7 +7,7 @@ import (
 
 var qoderAgent = &Agent{
 	ID: "qoder", Name: "Qoder CLI", Icon: "qoder", Bin: "qodercli",
-	Docs: "https://docs.qoder.com/cli", ACP: []string{"qodercli", "--acp"}, ACPNative: true,
+	Docs: "https://docs.qoder.com/cli", ACP: []string{"qodercli", "--acp"}, ACPBuiltin: true,
 	// qodercli runs only on Qoder's own models, after its own login
 	SignIn:  "a Qoder account (run qodercli and use /login)",
 	Install: []Installer{{Via: "npm", Cmd: "npm install -g @qoder-ai/qodercli"}},

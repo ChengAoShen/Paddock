@@ -21,6 +21,7 @@ type gview struct {
 	now    time.Time
 	fresh  bool
 	motion bool
+	shown  func() bool // the window shows (nui.ViewShown): moving drawings ask for frames
 	root   ui.Element
 
 	approvals map[string]int

@@ -2,17 +2,6 @@ package main
 
 // paddock library: instructions, MCP servers and skills written once and
 // given to every agent.
-//
-//	paddock library [list]                              what the library has, with where imports came from
-//	paddock library init
-//	paddock library sync [--dry-run] [--agent a,b]
-//	paddock library import mcp <file|-|url> [--from agent,…|all] [--project dir]
-//	        [--name n] [--header "K: V"]… [--transport http|sse] [--no-probe]
-//	        [--replace] [--env-refs] [--only a,b] [--dry-run]
-//	paddock library import skill <dir|zip|git-url> [--ref r] [--path sub]
-//	        [--from agent,…|all] [--replace] [--only a,b] [--dry-run]
-//	paddock library update [name…] [--force] [--dry-run]
-//	paddock library remove mcp|skill <name>
 
 import (
 	"context"
@@ -30,21 +19,38 @@ import (
 	"paddock/internal/library"
 )
 
-const libraryUsage = "library [list] | init | sync [--dry-run] [--agent ID,…] | import mcp <file|-|url> [--from AGENT,…|all] | import skill <dir|zip|git-url> [--from AGENT,…|all] | update [NAME…] | remove mcp|skill NAME  (imports and update take --dry-run)"
+const libraryUsage = `paddock library: instructions, MCP servers and skills given to every agent
+
+Usage:
+  paddock library [list] [--json]                what the library has, with where imports came from
+  paddock library init
+  paddock library sync [--dry-run] [--agent ID,…]
+  paddock library import mcp FILE|-|URL [--from AGENT,…|all] [--project DIR] [--name N]
+        [--header "K: V"]… [--transport http|sse] [--no-probe] [--replace] [--env-refs] [--only A,B] [--dry-run]
+  paddock library import skill DIR|ZIP|GIT-URL [--ref R] [--path SUB] [--from AGENT,…|all]
+        [--replace] [--only A,B] [--dry-run]
+  paddock library update [NAME…] [--force] [--dry-run]
+  paddock library remove mcp|skill NAME
+
+sync gives the library to every agent program found here (or --agent's).
+import brings servers or skills in from a file, a URL, or the programs'
+own setup (--from); it shows what it found and what each runs or reaches.`
 
 func init() {
-	register("library", libraryUsage, runLibrary)
+	register(&command{name: "library", group: groupSetup, usage: libraryUsage,
+		summary: "instructions, MCP servers and skills given to every agent", run: runLibrary})
 }
 
 func runLibrary(_ *config.Config, _ *slog.Logger, args []string) {
 	headers, args := takeRepeated(args, "header")
-	pos, flags := parseArgs(args, "agent", "from", "project", "name", "transport", "ref", "path", "only")
+	pos, flags := parseArgs(args, []string{"agent", "from", "project", "name", "transport", "ref", "path", "only"},
+		"dry-run", "replace", "env-refs", "no-probe", "force", "json")
 	e := agentcfg.System()
 	dir := library.Dir(e)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if len(pos) == 0 || pos[0] == "list" {
-		listLibrary(e)
+	if len(pos) == 0 || pos[0] == "list" || pos[0] == "ls" {
+		listLibrary(e, has(flags, "json"))
 		return
 	}
 	switch pos[0] {
@@ -98,7 +104,7 @@ func runLibrary(_ *config.Config, _ *slog.Logger, args []string) {
 		}
 	case "import":
 		if len(pos) < 2 {
-			fatal("usage: paddock library import mcp|skill <source> [--from AGENT,…|all] [--dry-run]")
+			usageFail("paddock library import mcp|skill SOURCE [--from AGENT,…|all] [--dry-run]")
 		}
 		o := library.Options{DryRun: has(flags, "dry-run"), Replace: has(flags, "replace"), EnvRefs: has(flags, "env-refs"), Only: splitList(flags["only"])}
 		var p *library.Plan
@@ -134,7 +140,7 @@ func runLibrary(_ *config.Config, _ *slog.Logger, args []string) {
 					src.File = arg
 				}
 			} else if len(src.Agents) == 0 {
-				fatal("usage: paddock library import mcp <json-or-toml-file|-|url> | --from AGENT,…|all")
+				usageFail("paddock library import mcp FILE|-|URL | --from AGENT,…|all")
 			}
 			p, err = library.ImportMCP(ctx, e, src, o)
 		case "skill", "skills":
@@ -147,11 +153,11 @@ func runLibrary(_ *config.Config, _ *slog.Logger, args []string) {
 					src.URL = arg
 				}
 			} else if len(src.Agents) == 0 {
-				fatal("usage: paddock library import skill <dir|zip|git-url> | --from AGENT,…|all")
+				usageFail("paddock library import skill DIR|ZIP|GIT-URL | --from AGENT,…|all")
 			}
 			p, err = library.ImportSkills(ctx, e, src, o)
 		default:
-			fatal("import what? mcp or skill, not %q", pos[1])
+			usageFail("import what? mcp or skill, not %q", pos[1])
 		}
 		if err != nil {
 			fatal("%v", err)
@@ -163,16 +169,16 @@ func runLibrary(_ *config.Config, _ *slog.Logger, args []string) {
 			fatal("%v", err)
 		}
 		printPlan(p)
-	case "remove", "rm":
+	case "remove", "rm", "delete":
 		if len(pos) != 3 {
-			fatal("usage: paddock library remove mcp|skill NAME")
+			usageFail("paddock library remove mcp|skill NAME")
 		}
 		if err := library.Remove(e, pos[1], pos[2]); err != nil {
 			fatal("%v", err)
 		}
 		fmt.Printf("removed %s %s; `paddock library sync` takes it out of the agents\n", pos[1], pos[2])
 	default:
-		fatal("usage: paddock %s", libraryUsage)
+		unknownSub("library", pos[0])
 	}
 }
 
@@ -205,10 +211,14 @@ func takeRepeated(args []string, name string) (vals, rest []string) {
 	return vals, rest
 }
 
-func listLibrary(e agentcfg.Env) {
+func listLibrary(e agentcfg.Env, asJSON bool) {
 	l, err := library.List(e)
 	if err != nil {
 		fatal("%v", err)
+	}
+	if asJSON {
+		printJSON(l)
+		return
 	}
 	fmt.Printf("library: %s\n  instructions: %d bytes (AGENTS.md)\n", l.Dir, l.Instructions)
 	fmt.Printf("  MCP servers:  %d (mcp.json)\n", len(l.MCP))

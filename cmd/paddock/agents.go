@@ -1,11 +1,7 @@
 package main
 
-// Agent configuration commands:
-//
-//	paddock agents [--json]                      detected agents, versions, wiring
-//	paddock agents install AGENT [--via X] [--yes]
-//	paddock use AGENT MODEL [--direct] [--dry-run]
-//	paddock restore AGENT [--force] [--dry-run]
+// paddock agents: the agent programs on this machine, and how they reach
+// models (defaults.go, profile.go).
 
 import (
 	"bufio"
@@ -13,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -20,10 +17,60 @@ import (
 	"paddock/internal/config"
 )
 
+const agentsUsage = `paddock agents: the agent programs on this machine, and how they reach models
+
+Usage:
+  paddock agents [list] [--json]                 detected programs, versions, wiring
+  paddock agents install AGENT [--via npm|brew|script|winget] [--yes]
+  paddock agents use AGENT MODEL|group/NAME [--direct] [--dry-run]
+  paddock agents restore AGENT [--force] [--dry-run]
+  paddock agents defaults [AGENT [MODEL] [--mode M] [--effort E] [--direct] [--device D] [--no-wire]] [--json]
+  paddock agents defaults AGENT --clear
+  paddock agents profiles [list] [--json]
+  paddock agents profiles save NAME [AGENT=MODEL…] [--gateway]
+  paddock agents profiles use NAME [--dry-run]
+  paddock agents profiles show NAME [--json]
+  paddock agents profiles remove NAME
+  paddock agents env AGENT [MODEL]
+
+use points a program's own config at a model through Paddock's gateway (backed
+up first; restore puts it back; --direct leaves Claude Code on its own sign-in).
+defaults are the model, mode and effort Paddock starts a program with; giving a
+MODEL also wires the program's own config unless --no-wire. profiles are named
+sets of wirings. env prints the shell lines that point a program at the gateway.`
+
 func init() {
-	register("agents", "agents [--json] | agents install AGENT [--via npm|brew|script|winget] [--yes]", runAgents)
-	register("use", "use AGENT MODEL|group/NAME [--direct] [--dry-run]", runUse)
-	register("restore", "restore AGENT [--force] [--dry-run]", runRestore)
+	register(&command{name: "agents", group: groupSetup, usage: agentsUsage,
+		summary: "the agent programs here: install, wire to models, defaults", run: runAgents})
+}
+
+func runAgents(cfg *config.Config, log *slog.Logger, args []string) {
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		switch rest := args[1:]; args[0] {
+		case "list", "ls":
+			listAgents(cfg, rest)
+		case "install":
+			pos, flags := parseArgs(rest, []string{"via"}, "yes")
+			if len(pos) != 1 {
+				usageFail("paddock agents install AGENT [--via npm|brew|script|winget] [--yes]")
+			}
+			install(agentArg(pos[0]), flags["via"], has(flags, "yes"))
+		case "use":
+			runUse(cfg, rest)
+		case "restore":
+			runRestore(rest)
+		case "defaults", "default":
+			runDefault(cfg, rest)
+		case "profiles", "profile":
+			runProfile(cfg, rest)
+		case "env":
+			env(cfg, rest)
+		default:
+			unknownSub("agents", args[0])
+		}
+		return
+	}
+	listAgents(cfg, args)
 }
 
 // gatewayKey is the token agents send the gateway (it takes any).
@@ -31,25 +78,36 @@ const gatewayKey = agentcfg.GatewayKey
 
 func gatewayBase(cfg *config.Config) string { return "http://" + cfg.Listen }
 
-// parseArgs splits args into positionals and --flags; the flags named in
-// valued take a value ("--via npm" or "--via=npm").
-func parseArgs(args []string, valued ...string) ([]string, map[string]string) {
+// parseArgs splits args into positionals and --flags. The flags named in
+// valued take a value ("--via npm" or "--via=npm"), those in bools none;
+// any other flag is a usage error (exit 2). A lone "--" ends the flags.
+func parseArgs(args []string, valued []string, bools ...string) ([]string, map[string]string) {
 	var pos []string
 	flags := map[string]string{}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
+		if a == "--" {
+			pos = append(pos, args[i+1:]...)
+			break
+		}
 		if !strings.HasPrefix(a, "-") || a == "-" {
 			pos = append(pos, a)
 			continue
 		}
-		k, v, has := strings.Cut(strings.TrimLeft(a, "-"), "=")
-		if !has {
-			for _, n := range valued {
-				if n == k && i+1 < len(args) {
-					i++
-					v = args[i]
+		k, v, hasValue := strings.Cut(strings.TrimLeft(a, "-"), "=")
+		switch {
+		case slices.Contains(valued, k):
+			if !hasValue {
+				if i+1 >= len(args) {
+					usageFail("--%s wants a value", k)
 				}
+				i++
+				v = args[i]
 			}
+		case slices.Contains(bools, k):
+		default:
+			fmt.Fprintf(os.Stderr, "paddock: unknown flag %s\n", a)
+			exit(2)
 		}
 		flags[k] = v
 	}
@@ -65,19 +123,15 @@ func agentArg(name string) *agentcfg.Agent {
 		for _, x := range agentcfg.Agents {
 			ids = append(ids, x.ID)
 		}
-		fatal("unknown agent %q (%s)", name, strings.Join(ids, " | "))
+		usageFail("unknown agent %q (%s)", name, strings.Join(ids, " | "))
 	}
 	return a
 }
 
-func runAgents(cfg *config.Config, _ *slog.Logger, args []string) {
-	pos, flags := parseArgs(args, "via")
-	if len(pos) > 0 && pos[0] == "install" {
-		if len(pos) < 2 {
-			fatal("usage: paddock agents install AGENT [--via npm|brew|script|winget] [--yes]")
-		}
-		install(agentArg(pos[1]), flags["via"], has(flags, "yes"))
-		return
+func listAgents(cfg *config.Config, args []string) {
+	pos, flags := parseArgs(args, nil, "json")
+	if len(pos) > 0 {
+		usageFail("paddock agents [list] [--json]")
 	}
 	e := agentcfg.System()
 	var all []agentcfg.Status
@@ -91,7 +145,7 @@ func runAgents(cfg *config.Config, _ *slog.Logger, args []string) {
 			State          agentcfg.State
 			WiredBy        bool     `json:"wired_by_paddock"`
 			ACP            []string `json:"acp"`
-			ACPNative      bool     `json:"acp_native"`
+			ACPBuiltin     bool     `json:"acp_native"`
 			Files          agentcfg.Files
 			// Capability is the program's row of the one table every
 			// command and the app read (agentcfg.Capabilities).
@@ -100,7 +154,7 @@ func runAgents(cfg *config.Config, _ *slog.Logger, args []string) {
 		var out []row
 		for _, s := range all {
 			a := s.Agent
-			out = append(out, row{a.ID, a.Name, a.Icon, s.Detected, s.State, s.Wired != nil, a.ACP, a.ACPNative, a.Files(e), agentcfg.Cap(a.ID)})
+			out = append(out, row{a.ID, a.Name, a.Icon, s.Detected, s.State, s.Wired != nil, a.ACP, a.ACPBuiltin, a.Files(e), agentcfg.Cap(a.ID)})
 		}
 		b, _ := json.MarshalIndent(out, "", "  ")
 		fmt.Println(string(b))
@@ -124,9 +178,12 @@ func runAgents(cfg *config.Config, _ *slog.Logger, args []string) {
 			route += " (paddock)"
 		}
 		acp := "adapter"
-		if s.Agent.ACPNative {
+		switch {
+		case s.Agent.Native != "":
+			acp = "paddock" // Paddock's driver of its own protocol
+		case s.Agent.ACPBuiltin:
 			acp = "native"
-		} else if len(s.Agent.ACP) == 0 {
+		case len(s.Agent.ACP) == 0:
 			acp = "-"
 		}
 		model := s.State.Model
@@ -206,11 +263,10 @@ func install(a *agentcfg.Agent, via string, yes bool) {
 	}
 }
 
-func runUse(cfg *config.Config, _ *slog.Logger, args []string) {
-	pos, flags := parseArgs(args)
-	if len(pos) < 2 {
-		fatal("usage: paddock use AGENT MODEL|group/NAME [--direct] [--dry-run]\n" +
-			"  every agent goes through Paddock's gateway; --direct leaves Claude Code talking to api.anthropic.com")
+func runUse(cfg *config.Config, args []string) {
+	pos, flags := parseArgs(args, nil, "direct", "dry-run")
+	if len(pos) != 2 {
+		usageFail("paddock agents use AGENT MODEL|group/NAME [--direct] [--dry-run]")
 	}
 	a := agentArg(pos[0])
 	dry := has(flags, "dry-run")
@@ -230,7 +286,7 @@ func runUse(cfg *config.Config, _ *slog.Logger, args []string) {
 	case len(ch) == 0:
 		fmt.Printf("%s already uses %s.\n", a.Name, t.Model)
 	case !dry:
-		fmt.Printf("%s now uses %s; `paddock restore %s` undoes it.\n", a.Name, t.Model, a.ID)
+		fmt.Printf("%s now uses %s; `paddock agents restore %s` undoes it.\n", a.Name, t.Model, a.ID)
 	}
 	if a.LaunchEnv != nil {
 		fmt.Println("start it with:", strings.Join(a.LaunchEnv(t), " "), a.Bin)
@@ -240,10 +296,10 @@ func runUse(cfg *config.Config, _ *slog.Logger, args []string) {
 	}
 }
 
-func runRestore(_ *config.Config, _ *slog.Logger, args []string) {
-	pos, flags := parseArgs(args)
-	if len(pos) < 1 {
-		fatal("usage: paddock restore AGENT [--force] [--dry-run]")
+func runRestore(args []string) {
+	pos, flags := parseArgs(args, nil, "force", "dry-run")
+	if len(pos) != 1 {
+		usageFail("paddock agents restore AGENT [--force] [--dry-run]")
 	}
 	a := agentArg(pos[0])
 	dry := has(flags, "dry-run")
@@ -353,4 +409,25 @@ func keyWords(k string) []string {
 	}
 	flush()
 	return out
+}
+
+// env prints the shell lines (or config) that point a program at the
+// gateway.
+func env(cfg *config.Config, args []string) {
+	pos, _ := parseArgs(args, nil)
+	if len(pos) == 0 || len(pos) > 2 {
+		usageFail("paddock agents env AGENT [MODEL]")
+	}
+	a := agentArg(pos[0])
+	model := ""
+	if len(pos) > 1 {
+		model = pos[1]
+	}
+	lines, ok := agentcfg.ShellLines(a.ID, gatewayBase(cfg), model)
+	if !ok {
+		fatal("%s reads the gateway from its own config: paddock agents use %s MODEL", a.Name, a.ID)
+	}
+	for _, l := range lines {
+		fmt.Println(l)
+	}
 }

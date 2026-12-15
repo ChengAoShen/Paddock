@@ -159,7 +159,7 @@ main { flex: 1; min-height: 0; position: relative; }
 .badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--warn); color: #fff; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
 .role { font-size: 10.5px; padding: 0 6px; border-radius: 6px; background: var(--card-2); color: var(--text-3); }
 .secretary { padding: 4px; margin-bottom: 12px; }
-.secretary .avatar { width: 22px; height: 22px; border-radius: 6px; background: var(--text); color: var(--bg); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; }
+.secretary .avatar { width: 22px; height: 22px; border-radius: 6px; background: #1d1d1f; color: #fff; display: inline-flex; align-items: center; justify-content: center; }
 
 /* ── chat ── */
 .chat-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex: none; }
@@ -188,10 +188,24 @@ main { flex: 1; min-height: 0; position: relative; }
 .tool .st.failed { background: var(--bad); }
 .note { align-self: center; color: var(--text-3); font-size: 11.5px; padding: 2px 8px; }
 .note.err { color: var(--bad); }
-.approval { padding: 10px 12px; border-color: var(--warn); }
-.approval .ttl { font-weight: 600; margin-bottom: 2px; }
-.approval .what { color: var(--text-2); font-size: 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
-.approval .opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.approval { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.approval.danger { border-color: var(--bad); }
+.approval .head { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 12px; }
+.approval .verb { flex-shrink: 0; }
+.approval .sep { color: var(--text-3, var(--text-2)); }
+.approval .ttl { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.approval .pill { flex-shrink: 0; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 6px; background: var(--card-2); color: var(--text-2); }
+.approval .pill.err { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+.approval .pill.gold { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.approval .cmd { margin: 0; padding: 6px 8px; border-radius: 6px; background: var(--card-2); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9em; overflow: auto; }
+.approval .dir, .approval .why-text { font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.approval .acts { display: flex; align-items: center; gap: 6px; }
+.approval .acts.wrap { flex-wrap: wrap; }
+.approval .grow, .approval .why .grow { flex: 1; }
+.approval .offers { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.approval .why { display: flex; flex-direction: column; gap: 6px; }
+.approval .why textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 12px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--text); resize: vertical; }
+.approval .why .row { display: flex; gap: 6px; }
 .approval.done { border-color: var(--line); opacity: 0.7; }
 .typing { display: inline-flex; gap: 3px; padding: 4px 0; }
 .typing i { width: 5px; height: 5px; border-radius: 50%; background: var(--text-3); animation: pulse 1.2s infinite; }

@@ -9,9 +9,11 @@ of the session id. A title with no ASCII word (Chinese) gives
 `paddock/<short id>`. If that branch exists, the whole id is used.
 Branches made before keep their `paddock/<session>` names; the folder name
 stays the session id (`worktree.BranchFor`).
-Read-only roles (advisor, research, plain chat) get none. The code is in
-`internal/worktree` (git) and `internal/team/wtlife.go` (rules, actions,
-routes); `internal/team/housekeep.go` runs them.
+Read-only roles (advisor, research, plain chat) work in plan mode, but they get a worktree like every member: never the main checkout (`team_spawn.go`). Only a conversation with no repository gets none. The code is in
+`internal/worktree` (git) and `internal/checkout/wtlife.go` (cleanup conditions, actions,
+routes); `internal/checkout/housekeep.go` runs them. Their settings
+(`ReclaimSettings`, `CleanupConditions`) and a member's worktree stay in
+`internal/team`.
 
 ## Creation
 
@@ -32,7 +34,7 @@ routes); `internal/team/housekeep.go` runs them.
 |---|---|---|---|---|
 | 归档工作目录 (archive) | removed | kept | kept | uncommitted files, git-ignored files only it has |
 | 删除工作目录 (delete) | removed | removed | kept | the above, or commits on no base |
-| 钉住 (pin) | — | — | — | never; no auto-clean rule takes a pinned worktree |
+| 钉住 (pin) | — | — | — | never; no cleanup condition takes a pinned worktree |
 
 Both archive and delete are refused while the agent is working or one of its
 terminals is open. An idle agent is stopped first. Opening or resuming an
@@ -44,22 +46,22 @@ Routes: `GET /v1/sessions/{id}/worktree`, `POST …/worktree/archive {confirm}`,
 `POST …/worktree/delete {confirm}`, `PUT …/worktree/pin {pinned}`. A refusal
 is 409, and its message says what would be lost.
 
-## Auto-clean rules
+## Cleanup conditions
 
 Settings → Agents & teams → 工作目录. `ReclaimSettings.AutoClean` (on by
-default) is the master switch, and each rule has its own switch
-(`ReclaimSettings.Rules`, `PUT /v1/reclaim {"rules": {...}}`):
+default) is the master switch, and each condition has its own switch
+(`ReclaimSettings.Cleanup`, `PUT /v1/reclaim {"rules": {...}}`):
 
-| Rule | Key | Default | Takes a worktree when |
+| Condition | Key | Default | Takes a worktree when |
 |---|---|---|---|
 | Teammate finished and merged | `member_merged` | **on** | a delegated teammate reported done and auto-merge merged its branch cleanly |
 | Merged | `merged` | off | every commit of it is on a base (its parent's, its lead's, or the project's branch) |
 | Unchanged for a day | `unchanged_1d` | off | its branch has no commit of its own and nothing is edited, for 24 h |
 | Inactive for 30 days | `inactive_30d` | off | no activity for 30 days |
 
-No rule takes a worktree within **1 hour** of its last activity. Activity
+No condition takes a worktree within **1 hour** of its last activity. Activity
 means the session's last change, the HEAD commit's time, or an auto-merge.
-A worktree a rule takes goes together with its branch. A lead's worktree
+A worktree a condition takes goes together with its branch. A lead's worktree
 waits until none of its team's other worktrees is left.
 
 The old timers (a never-committed branch removed after 1 hour, and the soft
@@ -89,23 +91,23 @@ recorded in the preview and the history:
 
 Claude Code makes worktrees for its own sub-agents in
 `<repo>/.claude/worktrees/*`, on `worktree-*` branches. For the repositories
-Paddock works in, these are listed too, but only the opt-in rules
-(`merged`, `unchanged_1d`, `inactive_30d`) apply to them. The default rule
+Paddock works in, these are listed too, but only the opt-in conditions
+(`merged`, `unchanged_1d`, `inactive_30d`) apply to them. The default condition
 never does. They are never removed while git holds a lock on one or a
 process works inside one (checked with `lsof`; if `lsof` cannot answer, that
 counts as locked). All the blockers above apply to them too.
 
 ## Preview and history
 
-- `GET /v1/housekeeping/worktrees/preview`: the master switch, the rules,
-  and every worktree a rule (on or off) meets. `Rule` is the first rule
+- `GET /v1/housekeeping/worktrees/preview`: the master switch, the conditions (`"rules"`),
+  and every worktree a condition (on or off) meets. `rule` is the first one
   that is on, and `Blockers` says what keeps it. Nothing is removed.
 - `GET /v1/housekeeping/worktrees/history`: the last 50 runs (time, auto or
-  manual, what was removed by which rule, what was blocked and why). A
+  manual, what was removed by which condition, what was blocked and why). A
   manual run ("Clean up now") is always recorded. A loop run is recorded
   when it removed something or when what it was blocked by changed.
 
-The rules run every 5 minutes, and with the daily housekeeping run. The
+The conditions are checked every 5 minutes, and with the daily housekeeping run. The
 daily run also removes orphan folders in `.paddock/worktrees` (unknown to
 git, older than a day) and old temporary files.
 

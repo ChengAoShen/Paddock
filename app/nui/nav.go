@@ -22,13 +22,21 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 		Radius(RPanel).Padding(14, pad).Gap(2).ZIndex(1)).Label(T("Main navigation"))
 	p.Children(func() {
 		// The places stay put; only the projects under the line scroll.
-		ui.Column(c).Gap(2).Shrink(0).Children(func() {
-			a.navPlaces(c, k, rail, head, w) // nav_pages.go
+		// In a short window (1000×640) the places scroll too, so the
+		// projects keep a few rows (navProjectsMin).
+		Scroll(c.Key("places-scroll")).Shrink(1).MinHeight(72).Children(func() {
+			ui.Column(c).Gap(2).Children(func() {
+				a.navPlaces(c, k, rail, head, w) // nav_pages.go
+			})
 		})
 		if w != nil {
 			ui.Box(c).Height(1).Shrink(0).Background(k.Hairline).Margin(8, 6, 4, 6)
 		}
-		ui.Column(c).Grow(1).MinHeight(0).Gap(2).Children(func() {
+		projects := ui.Column(c).Grow(1).MinHeight(0).Gap(2)
+		if w != nil && !rail {
+			projects.MinHeight(navProjectsMin)
+		}
+		projects.Children(func() {
 			if w == nil {
 				return
 			}
@@ -45,13 +53,27 @@ func (a *App) navPanel(c *ui.Context, rail bool) {
 			}
 		})
 		a.appUpdateRow(c, k, rail)
-		// The bottom holds only Settings (SPEC §1, .foot): the Hub's state
-		// is no row of its own, it is the red dot on Devices while offline.
+		// The bottom holds Devices, on a row of its own, and Settings
+		// (SPEC §1, .foot): the Hub's state is no row of its own, it is the
+		// red dot on Devices while offline.
 		ui.Box(c).Height(1).Shrink(0).Background(k.Hairline).Margin(4, 6, 4, 6)
-		a.navItem(c, k, rail, head, "/settings", "gearshape", T("Settings"), nil, 0)
+		n := a.navCountsOf(w)
+		dev := NavPageOf("devices")
+		// Its right-click menu has no Hide, only the hidden entries and the
+		// default.
+		devMenu := func(b ui.Element) {
+			b.PopoverMenu(func(m *ui.Menu) { a.navMenu(m, a.navSide(), "") }, ContextLook(c))
+		}
+		a.navItem(c.Key("nav:devices"), k, rail, head, dev.Path, dev.Icon, dev.Title(false), a.navTrail(c, k, "devices", n), n.badge("devices"), devMenu)
+		set := NavPageOf("settings")
+		a.navItem(c, k, rail, head, set.Path, set.Icon, set.Title(false), nil, 0)
 	})
 	a.persistNav()
 }
+
+// navProjectsMin is the least room the project tree keeps in the
+// sidebar: its head and two rows.
+const navProjectsMin = 110
 
 // Place the scrollbar in the panel's right padding so scrolling and
 // non-scrolling rows have the same width.
@@ -68,7 +90,7 @@ func navSectionScroll(c *ui.Context) ui.Element {
 // prep, when given, sets the button up before its click is read (the
 // sidebar's entries drag so).
 func (a *App) navItem(c *ui.Context, k *Tokens, rail bool, head, path, icon, label string, trail func(), railBadge int, prep ...func(ui.Element)) ui.Element {
-	on := head == strings.TrimPrefix(path, "/") || head == "browser" && path == "/library"
+	on := head == strings.TrimPrefix(path, "/")
 	b := ui.ButtonBase(c).Height(34).Padding(0, 10).Gap(10).Radius(RItem).Justify(ui.Start).Label(label)
 	for _, f := range prep {
 		f(b)
@@ -103,7 +125,7 @@ func (a *App) navItem(c *ui.Context, k *Tokens, rail bool, head, path, icon, lab
 					badge := ui.ButtonBase(c.Key("rail-attention")).Absolute().Top(1).Right(2).Label(T("Needs your attention · {0}", railBadge))
 					badge.Children(func() { Badge(c, railBadge, 15) })
 					if badge.Clicked() {
-						a.Go("/board?attention=1")
+						a.OpenNeedsYou()
 					}
 				} else {
 					Badge(c, railBadge, 15).Absolute().Top(1).Right(2)
@@ -227,7 +249,8 @@ func (a *App) railFlyout(c *ui.Context, k *Tokens, id, icon, label string, badge
 
 // Keep shortcuts available in the command palette alongside the sidebar destinations.
 func init() {
-	type pg = struct{ head, icon string }
-	// The plan's rules are its second tab (/plan?tab=rules).
-	palettePages = append(palettePages, pg{"home", "grid_view"}, pg{"plan", "schedule"}, pg{"quotas", "gauge"}, pg{"browser", "globe"})
+	type pg = struct{ head, icon, path string }
+	// The plan's rules are its second tab (/plan?tab=rules); the browser is
+	// inside Extensions.
+	palettePages = append(palettePages, pg{"home", "grid_view", ""}, pg{"plan", "schedule", ""}, pg{"quotas", "gauge", ""}, pg{"browser", "globe", "/library/browser"})
 }

@@ -10,6 +10,7 @@ import (
 	"log"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -30,6 +31,8 @@ type phoneShell struct {
 	tabs *mygo.Tabs
 	wins []*mygo.Window
 	main *mygo.Window
+	// tw is the tabs' windows as the App's changes build them.
+	tw tabWindows
 
 	mu      sync.Mutex
 	token   string
@@ -47,14 +50,18 @@ var phone *phoneShell
 // tabs of the phone: the system's tab bar (UIKit's Liquid Glass bar on
 // iOS, Material's bottom navigation on Android), each tab a window of the
 // native UI with a router of its own.
-// Five (SPEC §9): Overview · Board · Conversations · Plan · Me; Quotas,
-// Routing, the other resources, Deliverables and Settings are under Me.
-var phoneTabs = []struct{ title, symbol, route string }{
-	{"Overview", "square.grid.2x2", "/home"},
-	{"Board", "point.3.connected.trianglepath.dotted", "/board"},
-	{"Conversations", "bubble.left.and.bubble.right", "/sessions"},
-	{"Plan", "calendar", "/plan"},
-	{"Me", "person.crop.circle", "/me"},
+// Five (SPEC §9): Overview · Board · Conversations · Plan · Me; the other
+// pages are rows under Me. Their names and icons are the sidebar's
+// (nui.NavPageOf): one table.
+type phoneTab struct{ title, symbol, route string }
+
+func phoneTabList() []phoneTab {
+	var out []phoneTab
+	for _, id := range nui.PhoneTabs {
+		n := nui.NavPageOf(id)
+		out = append(out, phoneTab{title: n.Title(true), symbol: n.Icon, route: n.Path})
+	}
+	return out
 }
 
 // The tabs a push or a pairing opens.
@@ -66,15 +73,18 @@ const (
 	tabMe
 )
 
-// tabTitles are the tabs' names in Chinese.
-var tabTitles = map[string]string{"Overview": "总览", "Board": "看板", "Conversations": "对话", "Plan": "计划", "Me": "我的"}
-
 func startPhone() {
 	p := &phoneShell{}
 	phone = p
-	// In the background the Hub is read much less often (pushes tell of
-	// approvals); back in front it is read at once.
-	mygo.App.OnDidResignActive(func() { client.SetForeground(false) })
+	// In the background the Hub is not read (pushes tell of approvals and
+	// turns ending); back in front it is read at once.
+	// Away is a real background (Power.OnSuspend), not a short inactive
+	// moment: on iOS a system alert (the notification prompt, Control
+	// Center, a call banner) resigns active too, and streams must keep
+	// going under it.
+	client.StopWhenAway(true)
+	mygo.Power.OnSuspend(func() { client.SetForeground(false) })
+	mygo.Power.OnResume(func() { client.SetForeground(true) })
 	mygo.App.OnDidBecomeActive(func() {
 		client.SetForeground(true)
 		p.refreshScannerPermission()
@@ -87,12 +97,15 @@ func startPhone() {
 	}
 	var items []mygo.TabItem
 	a := newNativeApp(first)
-	for i, tab := range phoneTabs {
+	list := phoneTabList() // after newNativeApp: its language
+	p.wins = make([]*mygo.Window, len(list))
+	p.tw.wins = make([]tabWindow, len(list))
+	for i, tab := range list {
 		route := tab.route
 		if i == 0 {
 			route = first
 		}
-		title := tr(tab.title, tabTitles[tab.title])
+		title := tab.title
 		// The system's bar at the top has the page's title and the back
 		// button, and the buttons the page puts at its end.
 		var w *mygo.Window
@@ -116,19 +129,12 @@ func startPhone() {
 			}()
 		}
 		w = mygo.NewWindow(mygo.WindowOptions{Title: title, Hidden: true,
-			BackgroundColor: "light-dark(#f5f5f7, #1c1c1e)", Content: ui.View(a.PhoneViewBar(route, setBar))})
+			BackgroundColor: "light-dark(#f5f5f7, #1c1c1e)", Content: ui.View(a.PhoneViewTab(route, setBar, p.tw.isShown(i)))})
+		p.wins[i] = w
+		p.tw.wins[i] = w
 		if i == 0 {
-			first := w
-			a.Attach(func(fn func()) {
-				first.Update(func() {
-					fn()
-					for _, o := range p.wins {
-						o.Invalidate()
-					}
-				})
-			})
+			a.Attach(p.tw.update)
 		}
-		p.wins = append(p.wins, w)
 		items = append(items, mygo.TabItem{Title: title, Symbol: tab.symbol, Icon: tabIconPNG(tab.symbol), Window: w})
 	}
 	tabs, err := mygo.NewTabs(items...)
@@ -138,13 +144,9 @@ func startPhone() {
 	}
 	p.tabs = tabs
 	if tabs != nil {
-		// A tab shown again draws anew: what changed while it was hidden
-		// (an approval that came in) was built but not shown.
-		tabs.OnSelect(func(i int) {
-			if i >= 0 && i < len(p.wins) {
-				p.wins[i].Invalidate()
-			}
-		})
+		// A tab shown again builds anew: what changed while it was
+		// hidden (an approval that came in) was not built.
+		tabs.OnSelect(p.tw.show)
 	}
 	data.onChange = func() { p.updateBadge() }
 	shell.onTerminal = nil
@@ -170,6 +172,69 @@ func phonePick(images bool) ([]string, error) {
 		return imagepicker.Pick(context.Background(), imagepicker.Options{Kind: imagepicker.Images, Limit: -1})
 	}
 	return mygo.Dialog.Open(mygo.OpenDialogOptions{Multiple: true})
+}
+
+// tabWindows are the phone's tab windows as the App's changes build
+// them: the tab shown alone. Up to five windows built on each change,
+// five times a second while a reply streams, cost the phone most of its
+// CPU; a hidden tab builds as it is chosen, with all that changed.
+type tabWindows struct {
+	sel  atomic.Int32 // the tab shown
+	wins []tabWindow
+}
+
+// tabWindow is what tabWindows does with a window (*mygo.Window).
+type tabWindow interface {
+	Update(func())
+	Invalidate()
+}
+
+// update is the App's Update (nui.App.Attach): fn runs on the main
+// thread, then the tab shown builds.
+func (t *tabWindows) update(fn func()) {
+	i := t.sel.Load()
+	t.win(i).Update(func() {
+		fn()
+		// fn chose another tab: it builds too.
+		if j := t.sel.Load(); j != i {
+			t.win(j).Invalidate()
+		}
+	})
+}
+
+// win is tab i's window, the first while the tabs are made.
+func (t *tabWindows) win(i int32) tabWindow {
+	if i >= 0 && int(i) < len(t.wins) && t.wins[i] != nil {
+		return t.wins[i]
+	}
+	return t.wins[0]
+}
+
+// show is tab i being chosen, by the person (OnSelect) or by the app
+// (selectTab): it is the one that builds from now on, and builds now
+// with what changed while it was hidden.
+func (t *tabWindows) show(i int) {
+	if i < 0 || i >= len(t.wins) || t.wins[i] == nil {
+		return
+	}
+	t.sel.Store(int32(i))
+	t.wins[i].Invalidate()
+}
+
+// isShown is the check that tab i is the one shown, for its view's
+// moving drawings (nui.ViewShown).
+func (t *tabWindows) isShown(i int) func() bool {
+	return func() bool { return t.sel.Load() == int32(i) }
+}
+
+// selectTab chooses tab i as the person would (Tabs.Select tells no
+// OnSelect).
+func (p *phoneShell) selectTab(i int) {
+	if p.tabs == nil {
+		return
+	}
+	p.tabs.Select(i)
+	p.tw.show(i)
 }
 
 // activeWindow returns the currently selected phone tab window.
@@ -209,25 +274,21 @@ func (p *phoneShell) refreshScannerPermission() {
 	}()
 }
 
-// updateBadge shows the number of Attention items that need the person
-// (client.NeedsYouCount) on the Board tab, where they are triaged.
+// updateBadge shows the one "needs you" number (client.NeedsYouOf) on
+// the Board tab, whose 需要你 segment lists them.
 func (p *phoneShell) updateBadge() {
 	if p.tabs == nil {
 		return
 	}
 	n := 0
 	if w := data.cached(); w != nil {
-		if len(w.Attention) > 0 {
-			n = client.NeedsYouCount(w.Attention)
-		} else {
-			n = len(w.Approvals)
-		}
+		n = client.NeedsYouOf(w)
 	}
 	label := ""
 	if n > 0 {
 		label = itoa(n)
 	}
-	p.tabs.SetBadge(0, label)
+	p.tabs.SetBadge(tabBoard, label)
 }
 
 // setInboxBadge shows how many sessions need the person on the
@@ -240,7 +301,7 @@ func (p *phoneShell) setInboxBadge(n int) {
 	if n > 0 {
 		label = itoa(n)
 	}
-	p.tabs.SetBadge(1, label)
+	p.tabs.SetBadge(tabConversations, label)
 }
 
 func itoa(n int) string {
@@ -274,7 +335,7 @@ func (p *phoneShell) registerPush() {
 	})
 	push.OnOpened(func(data []byte) {
 		if tab := pushTab(data); tab >= 0 && p.tabs != nil {
-			p.tabs.Select(tab)
+			p.selectTab(tab)
 		}
 	})
 	if _, err := push.Register(context.Background()); err != nil {
@@ -328,17 +389,21 @@ func (s *Shell) ScanPairingCode() error {
 }
 
 // paired is what a phone does once a scan or a pasted link paired: it
-// says so and lands on the Overview, which is now the Hub's.
+// says so and lands on the Overview, which is now the Hub's. Pairing ends
+// the welcome too, wherever it was done (the Me tab while the welcome
+// shows, a link from the Camera app): the welcome page leaves for the
+// Overview once it sees Onboarded.
 func (p *phoneShell) paired(hub string) {
 	a := nuiApp
 	if a == nil {
 		return
 	}
 	a.Update(func() {
-		a.Toast(nui.T("Paired with {0}", hub))
-		if p.tabs != nil {
-			p.tabs.Select(tabOverview)
+		if !a.Settings().Onboarded {
+			a.SaveSettings(func(s *nui.Settings) { s.Onboarded = true })
 		}
+		a.Toast(nui.T("Paired with {0}", hub))
+		p.selectTab(tabOverview)
 	})
 }
 
@@ -393,9 +458,7 @@ func openPairLink(u string) {
 // pasteLink leads to the field where a pairing link is pasted: Me.
 func (p *phoneShell) pasteLink() {
 	nui.RequestPairPaste()
-	if p.tabs != nil {
-		p.tabs.Select(tabMe)
-	}
+	p.selectTab(tabMe)
 }
 
 type errorString string
@@ -509,7 +572,10 @@ func (p *phoneShell) openScanner() {
 // tabIconPNG is Android's tab icon: a line icon drawn as a 72×72
 // template PNG.
 func tabIconPNG(symbol string) []byte {
-	svg := shellicons.Glyph(symbol)
+	svg := nui.Glyph(symbol, "") // the sidebar's own glyph
+	if svg == nil {
+		svg = shellicons.Glyph(symbol)
+	}
 	if svg == nil {
 		return nil
 	}

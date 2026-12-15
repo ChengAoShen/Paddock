@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"paddock/internal/claudeauth"
 	"paddock/internal/translate"
 )
 
@@ -30,7 +31,7 @@ func TestSmokeRealClaude(t *testing.T) {
 		b.mu.Unlock()
 		time.Sleep(time.Second)
 	}()
-	on := func(ls []Limit) {
+	on := func(ls []claudeauth.Limit) {
 		for _, l := range ls {
 			t.Logf("limit %s used=%.4f%% status=%s resets=%s", l.Kind, l.Used, l.Status, l.ResetsAt.Format(time.RFC3339))
 		}
@@ -84,7 +85,7 @@ func TestSmokeUsage(t *testing.T) {
 	if os.Getenv("PADDOCK_SMOKE") != "usage" {
 		t.Skip("set PADDOCK_SMOKE=usage to read the real account's windows")
 	}
-	ls, err := Usage(context.Background(), http.DefaultClient, os.Getenv("PADDOCK_SMOKE_DIR"))
+	ls, err := claudeauth.Usage(context.Background(), http.DefaultClient, os.Getenv("PADDOCK_SMOKE_DIR"))
 	if err != nil {
 		t.Fatal(err)
 	}

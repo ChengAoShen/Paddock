@@ -185,3 +185,61 @@ func TestSubscribeBacklogIsWhatIsSent(t *testing.T) {
 		t.Fatalf("since 2: %d past, backlog %d; want 3 and 5", len(past), last)
 	}
 }
+
+// TailSeq reads where a log ends from its last line, whatever the size of
+// that line; EachEventOf decodes only the kinds asked for and stops when
+// told; a line longer than the reader's buffer comes whole.
+func TestTailSeqAndEachEventOf(t *testing.T) {
+	s, _ := NewStore(t.TempDir())
+	if last, err := s.TailSeq("none"); last != 0 || err != nil {
+		t.Fatalf("no log: %d %v", last, err)
+	}
+	writeLog(t, s, "s1", 1, 50, 10, false)
+	writeLog(t, s, "s1", 51, 1, 300<<10, true) // a last line of 300 KB
+	if last, err := s.TailSeq("s1"); last != 51 || err != nil {
+		t.Fatalf("TailSeq %d %v, want 51", last, err)
+	}
+	p := filepath.Join(s.Dir("s1"), "events.jsonl")
+	f, _ := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0o600)
+	f.WriteString(`{"seq":52,"time":"1970-01-01T00:00:00Z","session":"s1","kind":"turn_end","data":{"text":"\"kind\":\"prompt\""}}` + "\n\n")
+	f.WriteString(`{"kind":"status","seq":53}` + "\n") // another shape: decoded
+	f.Close()
+	if last, _ := s.TailSeq("s1"); last != 53 {
+		t.Fatalf("TailSeq %d, want 53", last)
+	}
+	var got []int64
+	big := 0
+	if err := s.EachEventOf("s1", 10, []string{EventPrompt}, func(e Event) bool {
+		got = append(got, e.Seq)
+		if e.Seq == 51 {
+			big = len(e.Data)
+		}
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 41 || got[0] != 11 || got[40] != 51 || big < 300<<10 {
+		t.Fatalf("prompts after 10: %d (%v…), the long one %d bytes", len(got), got[:min(3, len(got))], big)
+	}
+	n := 0
+	_ = s.EachEvent("s1", 0, func(e Event) bool { n++; return e.Seq < 5 })
+	if n != 5 {
+		t.Fatalf("stopped after %d events, want 5", n)
+	}
+	if evs, _ := s.ReadEvents("s1", 50); len(evs) != 3 || evs[2].Seq != 53 {
+		t.Fatalf("after 50: %d events", len(evs))
+	}
+	// sealed (logarchive.go): no tail, the archive says where it ends
+	writeLog(t, s, "s2", 1, 40, 10, false)
+	if _, err := s.seal("s2"); err != nil {
+		t.Fatal(err)
+	}
+	if last, err := s.TailSeq("s2"); last != 40 || err != nil {
+		t.Fatalf("sealed: TailSeq %d %v, want 40", last, err)
+	}
+	n = 0
+	_ = s.EachEventOf("s2", 30, []string{EventPrompt}, func(Event) bool { n++; return true })
+	if n != 10 {
+		t.Fatalf("sealed: %d prompts after 30, want 10", n)
+	}
+}

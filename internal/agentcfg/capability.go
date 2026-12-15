@@ -47,9 +47,18 @@ type Capability struct {
 	// sign-in does not know. Without it the program names its own models
 	// and reaches the pool on the one model its config is wired to.
 	PoolModels bool
-	// SwitchKind is the kind of provider whose signed-in accounts the
-	// gateway can move a direct session between; "" when it cannot.
+	// SwitchKind is the kind of provider whose signed-in accounts a
+	// direct session of the program moves between (each account its own
+	// sign-in home, the program started again on the next one); "" when
+	// it cannot. Also the gateway's /only/<kind>, which an old session,
+	// and a Claude Code session another sign-in would not let go on,
+	// still use.
 	SwitchKind string
+	// Vendor is the kind of provider of the program's own subscription
+	// (claude, codex, antigravity): its own models are that provider's in
+	// the pool (claude/claude-opus-5-5), and run direct. "" for a program
+	// that has none.
+	Vendor string
 
 	// Via is how the program is given the gateway (ViaLaunch, ViaConfig);
 	// "" when Paddock knows no way.
@@ -82,11 +91,9 @@ type Capability struct {
 	// recorded as the turn's (Copilot CLI).
 	CancelUsageTotal bool
 
-	// SwitchNative and SwitchAdapter say how a pool session is put on
-	// another pool model, through the built-in driver and through the
-	// program's ACP adapter (or its own ACP server).
-	SwitchNative  string
-	SwitchAdapter string
+	// Switch says how a pool session is put on another pool model:
+	// SwitchInPlace or SwitchHandoff (the default).
+	Switch string
 
 	// WireDirect: the program's wiring (`paddock use --direct`) can also
 	// name a model on its own endpoint, off the gateway.
@@ -120,26 +127,27 @@ const GatewayKey = "paddock"
 var Capabilities = []Capability{
 	{
 		ID: "claude", Names: []string{"claude-code", "cc"},
-		PoolModels: true, SwitchKind: "claude", Via: ViaLaunch,
+		PoolModels: true, SwitchKind: "claude", Vendor: "claude", Via: ViaLaunch,
 		GatewayEnv: map[string]string{
 			"ANTHROPIC_BASE_URL":       "{gateway}",
 			"ANTHROPIC_CUSTOM_HEADERS": "x-paddock-session: {session}",
 		},
 		Isolation: "settings", WireDirect: true, Shell: claudeShell,
 		// Claude Code's own /model takes any of the pool's by name.
-		SwitchNative: SwitchInPlace, SwitchAdapter: SwitchInPlace,
+		Switch:      SwitchInPlace,
 		DirectStrip: []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_CUSTOM_HEADERS"},
 		PoolStrip:   ClaudeCloudSwitches,
 	},
 	{
 		ID:         "codex",
-		PoolModels: true, SwitchKind: "codex", Via: ViaLaunch,
+		PoolModels: true, SwitchKind: "codex", Vendor: "codex", Via: ViaLaunch,
 		// Codex takes no extra header: the base URL carries the session.
-		GatewayEnv: map[string]string{"CODEX_CONFIG": `{"openai_base_url":"{gateway}/s/{session}/v1"}`},
+		// Paddock's driver of it gives the URL to Codex's built-in
+		// provider (internal/native/codex).
+		GatewayEnv: map[string]string{"PADDOCK_CODEX_BASE_URL": "{gateway}/s/{session}/v1"},
 		Isolation:  "config-keys", Shell: codexShell,
-		// The adapter runs only its own rows: a pool model none of them
-		// runs goes to a new session.
-		SwitchNative: SwitchInPlace, SwitchAdapter: SwitchHandoff,
+		// Paddock's driver takes any model mid-session.
+		Switch:      SwitchInPlace,
 		DirectStrip: []string{"OPENAI_BASE_URL", "CODEX_CONFIG", "PADDOCK_CODEX_BASE_URL"},
 	},
 	{
@@ -150,15 +158,15 @@ var Capabilities = []Capability{
 		// keeps naming its own models (a side request on its small one
 		// too), so the pool model goes in the base's path ({as}) and the
 		// gateway runs every request of the session on it.
-		PoolModels: true, Via: ViaLaunch,
+		PoolModels: true, Vendor: "antigravity", Via: ViaLaunch,
 		GatewayEnv: map[string]string{
 			"GOOGLE_GEMINI_BASE_URL": "{gateway}/s/{session}{as}",
 			"GEMINI_API_KEY":         "{key}",
 		},
-		GatewayArgs: []string{"--settings", `{"modelProvider":"gemini"}`},
+		GatewayArgs: agyGatewayArgs,
 		GatewayAuth: "gemini-api-key", Isolation: "settings",
 		// The model is in the base URL the process was started with.
-		SwitchNative: SwitchHandoff, SwitchAdapter: SwitchHandoff,
+		Switch:      SwitchHandoff,
 		DirectStrip: []string{"GOOGLE_GEMINI_BASE_URL", "GEMINI_API_KEY"},
 	},
 	{ID: "gemini", Names: []string{"gemini-cli"}, Via: ViaConfig, Experimental: true,
@@ -246,11 +254,8 @@ func Cap(program string) Capability {
 }
 
 func (c Capability) filled() Capability {
-	if c.SwitchNative == "" {
-		c.SwitchNative = SwitchHandoff
-	}
-	if c.SwitchAdapter == "" {
-		c.SwitchAdapter = SwitchHandoff
+	if c.Switch == "" {
+		c.Switch = SwitchHandoff
 	}
 	return c
 }
@@ -276,22 +281,36 @@ func isRef(model string) bool { return strings.Contains(model, "/") }
 // a direct session of program between; "" when it cannot.
 func SwitchKind(program string) string { return Cap(program).SwitchKind }
 
+// Vendor is the kind of provider of program's own subscription; "" for
+// none.
+func Vendor(program string) string { return Cap(program).Vendor }
+
+// OwnRef reports whether model, a pool ref, is one of program's own
+// vendor's models (claude/claude-opus-5-5 for Claude Code, codex/... for
+// Codex): the program's own sign-in runs it, direct.
+func OwnRef(program, model string) bool {
+	v := Vendor(program)
+	return v != "" && PoolRef(program, model) && strings.HasPrefix(model, v+"/") && !strings.Contains(strings.TrimPrefix(model, v+"/"), "/")
+}
+
+// Borrowed reports whether model, asked of program, can only be run
+// through the gateway: another vendor's model, or a group (auto, best…).
+// The model chosen decides the way (0.0.22): the program's own models go
+// direct, the rest through the gateway.
+func Borrowed(program, model string) bool {
+	return PoolRef(program, model) && !OwnRef(program, model)
+}
+
 // LaunchWired reports whether Paddock gives program the gateway when it
 // starts a session: its config files need no change.
 func LaunchWired(program string) bool { return Cap(program).Via == ViaLaunch }
 
-// SwitchInPlaceBy reports whether a pool session of program through
-// driver ("native" for a built-in one) takes another of the pool's models
-// in place; otherwise the conversation is handed to a new session.
-func SwitchInPlaceBy(program, driver string) bool {
+// SwitchesInPlace reports whether a pool session of program takes
+// another of the pool's models in place; otherwise the conversation is
+// handed to a new session.
+func SwitchesInPlace(program string) bool {
 	c := Cap(program)
-	if !c.PoolModels {
-		return false
-	}
-	if driver == "native" {
-		return c.SwitchNative == SwitchInPlace
-	}
-	return c.SwitchAdapter == SwitchInPlace
+	return c.PoolModels && c.Switch == SwitchInPlace
 }
 
 // GatewayEnvFor is the environment a pool session of program is started

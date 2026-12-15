@@ -20,12 +20,11 @@ import (
 // ── What the agent offers ───────────────────────────────────
 
 // knownModes and knownEfforts stand in until a session of the agent has
-// run and reported its own (Program.Reported): the modes of the ACP
-// adapters, and of Paddock's built-in drivers under "<id>:native".
+// run and reported its own (Program.Reported): Claude Code's and Codex's
+// are those of Paddock's drivers of them.
 var knownModes = map[string][][2]string{
-	"claude":       {{"default", "Ask"}, {"acceptEdits", "Accept edits"}, {"plan", "Plan only"}, {"auto", "Auto"}, {"bypassPermissions", "Bypass"}},
-	"codex":        {{"read-only", "Read only"}, {"workspace-write", "Workspace access"}, {"agent", "Auto review"}, {"agent-full-access", "Full access"}},
-	"codex:native": {{"read-only", "Read only"}, {"auto", "Auto"}, {"full-access", "Full access"}},
+	"claude": {{"default", "Ask"}, {"acceptEdits", "Accept edits"}, {"plan", "Plan only"}, {"auto", "Auto"}, {"bypassPermissions", "Bypass"}},
+	"codex":  {{"read-only", "Read only"}, {"auto", "Auto"}, {"agent", "Auto review"}, {"full-access", "Full access"}},
 	// From the programs' documentation (GOOSE_MODE; agy --mode).
 	"goose":       {{"auto", "Auto"}, {"approve", "Approve"}, {"smart_approve", "Smart approve"}},
 	"antigravity": {{"accept-edits", "Accept edits"}, {"auto", "Auto"}, {"plan", "Plan only"}},
@@ -40,7 +39,7 @@ var knownEfforts = map[string][]string{
 
 // modesOf are the agent's own modes (id, label): as it last reported
 // them, else the ones Paddock knows.
-func modesOf(pr client.Program, driver string) [][2]string {
+func modesOf(pr client.Program) [][2]string {
 	if r := pr.Reported; r != nil && len(r.Modes) > 0 {
 		out := make([][2]string, 0, len(r.Modes))
 		for _, m := range r.Modes {
@@ -51,11 +50,6 @@ func modesOf(pr client.Program, driver string) [][2]string {
 			out = append(out, [2]string{m.ID, name})
 		}
 		return out
-	}
-	if driver == "native" {
-		if m := knownModes[pr.ID+":native"]; m != nil {
-			return m
-		}
 	}
 	return knownModes[pr.ID]
 }
@@ -106,8 +100,8 @@ func effortLabel(id string) string {
 	return id
 }
 
-func modeLabel(pr client.Program, driver, mode string) string {
-	for _, m := range modesOf(pr, driver) {
+func modeLabel(pr client.Program, mode string) string {
+	for _, m := range modesOf(pr) {
 		if m[0] == mode {
 			return m[1]
 		}
@@ -475,7 +469,7 @@ func chipList(c *ui.Context, p *nui.Page, list *[]string, typed *string, placeho
 			ui.Row(c).Wrap().Gap(6).Children(func() {
 				for i, x := range *list {
 					i, x := i, x
-					ui.Row(c.Key("chip"+x)).Height(chipH).Padding(0, 4, 0, 8).Gap(4).AlignItems(ui.Center).Radius(nui.RTag).Background(k.Well).Children(func() {
+					kit.Well(c, ui.Row(c.Key("chip"+x)).Height(chipH).Padding(0, 4, 0, 8).Gap(4).AlignItems(ui.Center), nui.RTag).Children(func() {
 						ui.Text(c, x).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine()
 						if nui.IconBtn(c, "xmark", nui.T("Remove {0}", x), 10).Clicked() {
 							*list = slices.Delete(slices.Clone(*list), i, i+1)
@@ -596,6 +590,27 @@ func settingsEditor(c *ui.Context, p *nui.Page, st *state, pr client.Program, cu
 			}
 		})
 	})
+
+	// How Claude Code runs: Save mode (its interactive mode) or Compatible
+	// mode (-p). The account decides by default.
+	if caps.RunMode {
+		group(c, p, st, "runmode", nui.T("Run mode"), true, func() {
+			row("runmode", func() {
+				plain(nui.T("Run mode"), func() {
+					ui.Column(c).Gap(4).AlignItems(ui.Start).Children(func() {
+						v := cur.RunMode
+						opts := []nui.Option{{Value: "", Label: nui.T("By account type")}, {Value: "save", Label: nui.T("Save mode")}, {Value: "compat", Label: nui.T("Compatible mode")}}
+						if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Field: p.Phone})).Changed() {
+							save(func(dd *client.AgentDefault) { dd.RunMode = v }, nil)
+						}
+						nui.Faint(c, nui.T("Save mode: Claude Code's own interactive mode. Replies show a paragraph at a time."))
+						nui.Faint(c, nui.T("Compatible mode: replies show word by word. It may use more of your plan."))
+						nui.Faint(c, nui.T("By account type: subscriptions use Save mode. API keys always use Compatible mode."))
+					})
+				})
+			})
+		})
+	}
 
 	// Where it compacts, in the program's own unit.
 	group(c, p, st, "context", nui.T("Context"), true, func() {

@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
 	"paddock/app/nui/kit/grid"
@@ -15,7 +16,7 @@ func phoneHome(t *testing.T, secretary bool, layout []grid.Placement) (*nui.App,
 	t.Helper()
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
-	m := client.NewMock(false)
+	m := sample.New(false)
 	m.SetSecretary(secretary)
 	b := nui.NewSourceBackend(m, nui.Platform{OS: "ios", Phone: true, Sample: true, NoSampleChip: true, ShellVersion: "test"})
 	if layout != nil {

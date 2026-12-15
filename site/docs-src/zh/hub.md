@@ -21,7 +21,7 @@
 
 ## 用邀请码邀请机器 {#invite}
 
-Hub 连不过去的机器（在防火墙后面、云服务器）：**添加机器 › 用邀请码邀请它**。在那台机器上装好 Paddock，运行页面上给出的命令（`paddock node join …`）。之后它会自己连上 Hub，替 Hub 跑 Agent。
+Hub 连不过去的机器（在防火墙后面、云服务器）：**添加机器 › 用邀请码邀请它**。在那台机器上装好 Paddock，运行页面上给出的命令（`paddock hub join …`）。之后它会自己连上 Hub，替 Hub 跑 Agent。
 
 ## 第二台机器 {#second}
 
@@ -40,10 +40,8 @@ Hub 连不过去的机器（在防火墙后面、云服务器）：**添加机�
 用[命令行程序](install#cli)：
 
 ```
-./paddock gateway &          # 模型网关（保持运行：nohup、tmux 或系统服务）
-./paddock agentd --detach    # Agent 服务，在后台运行
-./paddock hub &              # 为配对的设备服务（局域网 + 加密中继）
-./paddock pair --perm full   # 打印一个给 App 用的配对链接
+./paddock hub start &        # 整个 Hub 一个进程：网关、Agent 服务、设备（保持运行：nohup、tmux 或系统服务）
+./paddock devices pair --perm full   # 打印一个给 App 用的配对链接
 ```
 
 把链接粘贴到 App 里（第一次打开时的 **加入网络**，或者设备页）。

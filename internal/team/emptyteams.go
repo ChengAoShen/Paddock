@@ -1,6 +1,7 @@
 package team
 
 import (
+	"context"
 	"errors"
 
 	"paddock/internal/store"
@@ -21,7 +22,24 @@ func (h *Hub) dropTeam(id string) {
 		}
 		return
 	}
-	_ = h.db.DeleteKV(advisorKey + id)
+	_ = h.db.DeleteKV(AdvisorKey + id)
+}
+
+// abortTeam takes back a team whose start failed half way (its advisor or
+// a version did not start): the conversations it made are removed with
+// their folders, then the team and its task, so none is left half made.
+func (h *Hub) abortTeam(ctx context.Context, id string) {
+	ss, _ := h.db.TeamSessions(id)
+	var ids []string
+	for _, x := range ss {
+		ids = append(ids, x.ID)
+	}
+	if len(ids) > 0 {
+		if err := h.Purge(ctx, ids); err != nil {
+			h.log.Warn("remove a team that did not start", "team", id, "err", err)
+		}
+	}
+	h.dropTeam(id)
 }
 
 // sweepEmptyTeams removes the teams with no lead and no conversation.
@@ -39,7 +57,7 @@ func (h *Hub) sweepEmptyTeams() {
 			continue
 		}
 		if err := h.db.DeleteTeam(t.ID); err == nil {
-			_ = h.db.DeleteKV(advisorKey + t.ID)
+			_ = h.db.DeleteKV(AdvisorKey + t.ID)
 			n++
 		}
 	}

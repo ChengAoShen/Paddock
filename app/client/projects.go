@@ -48,8 +48,8 @@ func goneIdle(sessions []AgentdMeta) map[string]bool {
 	return out
 }
 
-// listedProjects keeps the projects with at least one agent in them.
-func listedProjects(w *Workspace) []Project {
+// ListedProjects keeps the projects with at least one agent in them.
+func ListedProjects(w *Workspace) []Project {
 	in := map[string]bool{}
 	task := map[string]string{}
 	for _, t := range w.Tasks {
@@ -125,3 +125,7 @@ func RemoveProject(ctx context.Context, s Source, projectID string) error {
 	}
 	return errors.Join(errs...)
 }
+
+// CheckoutOf is the project folder a session's folder stands for: a
+// folder in one of Paddock's worktrees is its repository's.
+func CheckoutOf(dir string) string { return checkoutOf(dir) }

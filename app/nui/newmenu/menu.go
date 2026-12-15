@@ -1,6 +1,5 @@
 // Package newmenu is the "＋ New" menu every page opens (nui.OpenNew): the
-// one way to start work since the start page was taken out (owner's
-// decision of 2026-12-13). It is not a page: pages and the frame use it,
+// one way to start work (owner's decision of 2026-12-13). It is not a page: pages and the frame use it,
 // and it draws through nui.NewMenuLayer over whatever page shows. The
 // board's Graph opens its own copy of the menu at its places (a card, a
 // region, the background), which makes drafts where it was opened; it
@@ -52,6 +51,7 @@ type Menu struct {
 	made    made   // what a failed Start got done (a retry reuses it)
 	rename  string // a template's id while its name is edited in the list
 	name    string // and the name
+	paste   bool   // "Paste a shared template…" was chosen: read the clipboard
 	hooks   Hooks
 }
 
@@ -63,8 +63,6 @@ type Hooks struct {
 	Placeholder string
 	// Typed are rows for the query, shown before the others, unfiltered.
 	Typed func(q string) []Row
-	// Templates are rows after Blank Agent, before the saved templates.
-	Templates func() []Row
 	// Put makes drafts instead of the menu (own: at the project made,
 	// not where the menu opened).
 	Put func(ds []client.Draft, own bool)
@@ -84,6 +82,14 @@ type Row struct {
 // Open opens a page's own menu at its list; SetHooks then gives it the
 // page's hooks every frame it is drawn.
 func (s *Menu) Open() { *s = Menu{open: true, fp: s.fp} }
+
+// OpenAt opens a page's own menu for at, as the App's opens (reset): in
+// its project, at its pane. The Graph's menus open so.
+func (s *Menu) OpenAt(p *nui.Page, at nui.NewAt) {
+	hooks := s.hooks
+	s.reset(p, at)
+	s.hooks = hooks
+}
 
 // IsOpen tells whether the menu is open.
 func (s *Menu) IsOpen() bool { return s.open }
@@ -271,23 +277,36 @@ func (s *Menu) rows(p *nui.Page, w *client.Workspace) []row {
 	}
 	rows = append(rows, row{key: "conv", icon: "bubble", label: nui.T("New conversation"), hint: nui.T("Pick a project and a program; it starts at once"),
 		words: "chat conversation session 对话 会话", run: func() { s.setPane(w, "conv") }})
-	rows = append(rows, row{key: "pipeline", icon: "arrow.right", label: nui.T("Pipeline (plan → build → review)"), hint: nui.T("Stages in order, each handing over by itself"),
-		words: "pipeline workflow stages flow 流水线 流程", run: func() { s.x.shape = kPipeline; s.setPane(w, "conv") }})
 	if s.canDraft(p) {
 		rows = append(rows, row{key: "blank", icon: "plus", label: nui.T("Blank Agent"), hint: nui.T("A draft you set up, then launch"),
 			words: "agent draft blank 空白 草稿", run: func() { s.putDrafts(p, w, []client.Draft{{}}) }})
-		if s.hooks.Templates != nil {
-			rows = append(rows, rowsOf(s.hooks.Templates())...)
+		// The template area: the four ready-made, the person's own, the
+		// ones shared with them; a team grows from there.
+		tg := nui.T("From template")
+		for _, b := range Builtins {
+			key := b.Key
+			rows = append(rows, row{key: "tpl:" + key, icon: b.Icon, label: nui.T(b.Label), hint: nui.T(b.Hint), group: tg,
+				words: "template team 模板 团队", run: func() { s.putDrafts(p, w, BuiltinDrafts(key)) }})
 		}
 		for _, t := range Templates(p.App) {
 			if !t.Team || len(t.Agents) == 0 {
 				continue
 			}
 			tt := t
-			rows = append(rows, row{key: "ctpl:" + t.ID, icon: "stars_2", label: t.Name, hint: TemplateHint(w, t), group: nui.T("From template"),
-				words: "template team saved 模板 团队 " + t.Name, run: func() { s.putDrafts(p, w, TemplateDrafts(w, tt)) }})
+			hint := TemplateHint(w, t)
+			if t.Shared {
+				hint = nui.T("Shared") + " · " + hint
+			}
+			rows = append(rows, row{key: "ctpl:" + t.ID, icon: "stars_2", label: t.Name, hint: hint, group: tg,
+				words: "template team saved shared 模板 团队 分享 " + t.Name, run: func() { s.putDrafts(p, w, TemplateDrafts(w, tt)) }})
 		}
+		rows = append(rows, row{key: "tplpaste", icon: "import", label: nui.T("Paste a shared template…"), hint: nui.T("A template someone sent you"),
+			group: tg, words: "template paste import share 模板 粘贴 导入 分享", run: func() { s.paste = true }})
 	}
+	// A pipeline: stages in order, each handing over by itself (a
+	// workflow, started from the conversation's form).
+	rows = append(rows, row{key: "pipeline", icon: "arrow.right", label: nui.T("Pipeline (plan → build → review)"), hint: nui.T("Stages in order, each handing over by itself"),
+		group: nui.T("Workflow"), words: "pipeline workflow stages flow 流水线 流程", run: func() { s.x.shape = kPipeline; s.setPane(w, "conv") }})
 	if s.at.Parent == "" && !s.hooks.NoProjects && s.canDraft(p) {
 		first := len(rows)
 		if len(Projects(w)) == 0 {
@@ -332,6 +351,11 @@ func (s *Menu) listPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	}
 	run := func(r row) {
 		r.run()
+		if s.paste {
+			s.paste = false
+			s.pasteTemplate(c, p)
+			return // the list stays, the template in it
+		}
 		if s.pane == "" && !s.busy && !s.fp.IsOpen() {
 			s.close()
 		}
@@ -406,13 +430,29 @@ func (s *Menu) listPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	}
 }
 
-// templateMenu is a saved template's ⋯ in the list: rename it, delete it.
+// pasteTemplate saves the template on the clipboard among the person's.
+func (s *Menu) pasteTemplate(c *ui.Context, p *nui.Page) {
+	if _, err := ImportTemplate(p.App, c.Services().ReadClipboard()); err != nil {
+		p.App.Toast(err.Error())
+		return
+	}
+	p.App.Toast(nui.T("Template added"))
+}
+
+// templateMenu is a saved template's ⋯ in the list: share it, rename it,
+// delete it.
 func (s *Menu) templateMenu(c *ui.Context, p *nui.Page, id, name string) {
 	b := nui.IconBtn(c.Key("newmenu-tplmore:"+id), "more", nui.T("More")+": "+name, 14).Shrink(0)
 	if p.Phone {
 		b.Size(44, 44) // a finger's target (the list's rows are taller than it)
 	}
 	b.PopoverMenuButton(func(m *ui.Menu) {
+		if t, ok := TemplateByID(p.App, id); ok && t.Team {
+			if nui.MenuLine(m.Item(nui.T("Copy to share")).ID("share"), "copy", nui.T("Copy to share"), "").Chosen() {
+				c.Services().WriteClipboard(ShareCode(t))
+				p.App.Toast(nui.T("Copied. Whoever pastes it in ＋ New gets the same team, without your machines or secrets."))
+			}
+		}
 		if nui.MenuLine(m.Item(nui.T("Rename…")).ID("rename"), "rename", nui.T("Rename…"), "").Chosen() {
 			s.rename, s.name = id, name
 		}
@@ -465,7 +505,11 @@ func (s *Menu) errLine(c *ui.Context) {
 
 // convPane: a new conversation, in a project with a program, at once.
 func (s *Menu) convPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
-	s.head(c, nui.T("New conversation"))
+	title := nui.T("New conversation")
+	if s.x.shapeOf(p.App) == kPipeline && s.x.tpl == "" {
+		title = nui.T("Pipeline (plan → build → review)")
+	}
+	s.head(c, title)
 	var progs []nui.Option
 	for _, pr := range Installed(w) {
 		progs = append(progs, nui.Option{Value: pr.ID, Label: pr.Name})
@@ -475,10 +519,10 @@ func (s *Menu) convPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		ProjectField(c, p, w, "newmenu-proj", &s.proj, &s.fp)
 		nui.SectLabel(c, nui.T("Agent program"))
 		nui.Dropdown(c.Key("newmenu-prog"), &s.prog, progs, nui.DropdownOpts{Field: true})
-		s.shapeRow(c, p)
 		nui.SectLabel(c, nui.T("Prompt"))
 		nui.TextAreaBox(c.Key("newmenu-prompt"), &s.prompt, nui.T("What should the agent do? You can leave it empty")).MinHeight(64).
 			OnPaste(s.x.ats.Paste(c, p.App))
+		deadlineField(c, w, &s.x.due)
 		s.moreOptions(c, p, w)
 		s.errLine(c)
 		ui.Row(c).Gap(8).MarginTop(4).Children(func() {
@@ -554,18 +598,26 @@ func (s *Menu) projectPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	k := nui.Tok(c)
 	title := map[string]string{"folder": nui.T("Open a folder…"), "empty": nui.T("New empty folder…"), "clone": nui.T("Clone a git URL…")}[s.pane]
 	s.head(c, strings.TrimSuffix(title, "…"))
+	// 打开文件夹: a folder picked is the project, made at once (no Add to
+	// press after it). The menu opens straight on the folder browser; the
+	// typed path below stays for where the browser is no help (cancel to
+	// it). A new empty folder and a clone still need their name or URL.
+	picked := func(dir string) {
+		s.path, s.open = dir, true
+		if s.pane == "folder" && strings.TrimSpace(dir) != "" {
+			s.makeProject(p, w)
+		}
+	}
 	if s.pane == "folder" && !s.browsed {
-		// 打开文件夹 opens straight on the folder browser; the typed path
-		// below stays for where the browser is no help (cancel to it).
 		s.browsed = true
 		if _, ok := nui.FolderLister(p, w); ok && !s.fp.NoList {
-			s.fp.Open(p, w, "", s.path, func(dir string) { s.path, s.open = dir, true })
+			s.fp.Open(p, w, "", s.path, picked)
 		}
 	}
 	pathRow := func(field func()) {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			field()
-			s.fp.Buttons(c, p, w, "", s.path, func(dir string) { s.path, s.open = dir, true })
+			s.fp.Buttons(c, p, w, "", s.path, picked)
 		})
 	}
 	ui.Column(c).Gap(6).Padding(0, 4).Children(func() {

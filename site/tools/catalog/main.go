@@ -2,7 +2,7 @@
 // lists: site/catalog/v1.json (what the Hubs fetch from
 // https://paddock.ing/catalog/v1.json), site/catalog/v1.meta.json (its
 // time, counts and sha256) and the app's sample copy
-// (app/client/sample_catalog.json). From the repository root:
+// (app/client/sample/sample_catalog.json). From the repository root:
 //
 //	go run ./site/tools/catalog                  make the catalog from data/
 //	go run ./site/tools/catalog -refresh         refresh the facts first (GITHUB_TOKEN; without it a dry run)
@@ -49,7 +49,7 @@ func main() {
 	flag.StringVar(&cfg.in, "in", "site/tools/catalog/data", "the curated lists")
 	flag.StringVar(&cfg.here, "here", "site/tools/catalog", "this tool's folder (zh.json, overrides.json)")
 	flag.StringVar(&cfg.out, "out", "site/catalog", "where v1.json and v1.meta.json go")
-	flag.StringVar(&cfg.sample, "sample", "app/client/sample_catalog.json", "the app's sample copy (\"\" for none)")
+	flag.StringVar(&cfg.sample, "sample", "app/client/sample/sample_catalog.json", "the app's sample copy (\"\" for none)")
 	flag.StringVar(&cfg.prev, "previous", "", "the catalog this one replaces (default: the one at -out), for the dates items were added")
 	flag.StringVar(&cfg.report, "report", "site/tools/catalog/REPORT.md", "where a refresh writes its report")
 	refresh := flag.Bool("refresh", false, "refresh stars, dates, archived and heads from GitHub first (GITHUB_TOKEN; without it a dry run)")

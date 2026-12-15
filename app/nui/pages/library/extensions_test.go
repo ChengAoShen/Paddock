@@ -9,17 +9,18 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // extApp opens the Extensions page on the sample, in English, at
 // 1440 × 1000; prep sets the sample's catalog up before the page reads it.
-func extApp(t *testing.T, start string, prep func(m *client.Mock)) (*client.Mock, *ui.Tester) {
+func extApp(t *testing.T, start string, prep func(m *sample.Mock)) (*sample.Mock, *ui.Tester) {
 	t.Helper()
 	t.Setenv("PADDOCK_HOME", t.TempDir()) // the Official tab draws the browser's status, which reads the home
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
-	m := client.NewMock(false)
+	m := sample.New(false)
 	m.SetCatalogState(false, false, 0, 0)
 	if prep != nil {
 		prep(m)
@@ -201,9 +202,9 @@ func TestExtensionsSearch(t *testing.T) {
 // Offline, the page shows the copy kept and its date; with no copy, one
 // sentence and Try again; the Installed tab works either way.
 func TestExtensionsOffline(t *testing.T) {
-	_, tt := extApp(t, "/library?tab=skill", func(m *client.Mock) { m.SetCatalogState(true, false, 0, 0) })
+	_, tt := extApp(t, "/library?tab=skill", func(m *sample.Mock) { m.SetCatalogState(true, false, 0, 0) })
 	has(t, tt, "Offline: showing the catalog kept on", "Popular")
-	_, tt = extApp(t, "/library?tab=skill", func(m *client.Mock) { m.SetCatalogState(false, true, 0, 0) })
+	_, tt = extApp(t, "/library?tab=skill", func(m *sample.Mock) { m.SetCatalogState(false, true, 0, 0) })
 	has(t, tt, "The catalog cannot be reached", "Try again")
 	if err := tt.Click("Installed"); err != nil {
 		t.Fatal(err)
@@ -308,7 +309,7 @@ func TestExtensionsCollection(t *testing.T) {
 
 // A Hub without the catalog says so on the tabs; Installed still works.
 func TestExtensionsOldHub(t *testing.T) {
-	_, tt := extApp(t, "/library?tab=skill", func(m *client.Mock) { m.SetCatalogTrouble(true, "") })
+	_, tt := extApp(t, "/library?tab=skill", func(m *sample.Mock) { m.SetCatalogTrouble(true, "") })
 	has(t, tt, "This Hub needs updating to show the catalog")
 	if err := tt.Click("Installed"); err != nil {
 		t.Fatal(err)
@@ -320,7 +321,7 @@ func TestExtensionsOldHub(t *testing.T) {
 // A failed install says why in plain words, in the detail (from a card
 // too: the detail opens with it).
 func TestExtensionsInstallError(t *testing.T) {
-	_, tt := extApp(t, "/library?tab=skill", func(m *client.Mock) { m.SetCatalogTrouble(false, "commit-gone") })
+	_, tt := extApp(t, "/library?tab=skill", func(m *sample.Mock) { m.SetCatalogTrouble(false, "commit-gone") })
 	searchFor(t, tt, "diagram-design")
 	if err := tt.Click("Install"); err != nil {
 		t.Fatal(err)
@@ -400,7 +401,7 @@ func TestRowShowsWholeColumnsAndAPeek(t *testing.T) {
 func TestPhoneDetailFoldsLongLists(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
-	m := client.NewMock(false)
+	m := sample.New(false)
 	m.SetCatalogState(false, false, 0, 0)
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test", Phone: true, NoSampleChip: true})
 	t.Cleanup(func() { b.Close() })

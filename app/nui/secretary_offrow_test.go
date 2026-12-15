@@ -7,13 +7,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // subSource is the sample with the Hub's word on a subscription account
 // (SecretaryState.subscription), nil for a Hub that does not say.
 type subSource struct {
-	*client.Mock
+	*sample.Mock
 	sub *bool
 }
 
@@ -36,13 +37,13 @@ func TestSidebarSecretaryOffRow(t *testing.T) {
 		label, path string
 	}{
 		{"subscription", &yes, "Turn it on", "/settings"},
-		{"none", &no, "Add subscription", "/quotas"},
+		{"none", &no, "Add an account", "/quotas"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			for _, lang := range []string{"en", "zh"} {
 				nui.SetLang(lang)
 				client.SetLanguage(lang, lang == "en")
-				b := nui.NewSourceBackend(subSource{client.NewMock(false), c.sub}, nui.Platform{Sample: true, ShellVersion: "test"})
+				b := nui.NewSourceBackend(subSource{sample.New(false), c.sub}, nui.Platform{Sample: true, ShellVersion: "test"})
 				a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 				a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
 				tt := ui.NewTester(a.View, 1440, 900)

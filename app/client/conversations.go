@@ -16,6 +16,9 @@ type ConvFilter struct {
 	Since   time.Time `json:"since,omitzero"` // updated since
 	// Archived: "" active only, "only" archived only, "all" both.
 	Archived string `json:"archived,omitempty"`
+	// Limit is how many rows at most (0: 500). A search stops looking
+	// once it has them.
+	Limit int `json:"limit,omitempty"`
 }
 
 // ConversationRow is one conversation of the history page.
@@ -96,8 +99,8 @@ func RowsFromWorkspace(w *Workspace, f ConvFilter, query string) []ConversationR
 	}
 	rows := []ConversationRow{}
 	for _, a := range w.Agents {
-		r := rowOf(w, a)
-		if !f.match(r) {
+		r := RowOf(w, a)
+		if !f.Match(r) {
 			continue
 		}
 		if query != "" && !containsFold(r.Name+"\n"+r.Title+"\n"+r.Activity+"\n"+r.ProgramName+"\n"+r.Model, query) {
@@ -106,7 +109,7 @@ func RowsFromWorkspace(w *Workspace, f ConvFilter, query string) []ConversationR
 		rows = append(rows, r)
 	}
 	rows = FoldHistory(rows)
-	sortRows(rows)
+	SortRows(rows)
 	return rows
 }
 
@@ -164,9 +167,9 @@ func FoldHistory(rows []ConversationRow) []ConversationRow {
 	return out
 }
 
-// rowOf makes an agent's row from the workspace (Messages is the agent's
+// RowOf makes an agent's row from the workspace (Messages is the agent's
 // turns; a source with the conversation counts its items).
-func rowOf(w *Workspace, a Agent) ConversationRow {
+func RowOf(w *Workspace, a Agent) ConversationRow {
 	r := ConversationRow{ID: a.ID, Name: a.Name, TaskID: a.TaskID, Role: a.Role, Program: a.Program, ProgramName: a.ProgramName, Icon: a.Icon,
 		Model: a.Model, ModelIcon: a.ModelIcon, Device: a.Device, Status: a.Status, Activity: a.Activity, Started: a.Started, Updated: a.Updated,
 		Messages: a.Turns, CostUSD: a.CostUSD, Resumable: (a.Status == StatusStopped || a.Outage != nil && !a.Outage.Running) && a.HandedTo == "", ParentID: a.ParentID, Origin: a.Origin, SplitFrom: a.SplitFrom,
@@ -195,7 +198,7 @@ func rowOf(w *Workspace, a Agent) ConversationRow {
 		root = p
 	}
 	r.RootID = root.ID
-	r.Children = len(subtreeIDs(w.Agents, a.ID)) - 1
+	r.Children = len(SubtreeIDs(w.Agents, a.ID)) - 1
 	for _, x := range w.Agents {
 		if x.SplitFrom == a.ID {
 			r.SplitTo = append(r.SplitTo, x.ID)
@@ -204,7 +207,7 @@ func rowOf(w *Workspace, a Agent) ConversationRow {
 	return r
 }
 
-func (f ConvFilter) match(r ConversationRow) bool {
+func (f ConvFilter) Match(r ConversationRow) bool {
 	switch {
 	case !anyOf(f.Project, r.Project), !anyOf(f.Program, r.Program), !anyOf(f.Device, r.Device),
 		f.Status != "" && string(r.Status) != f.Status,
@@ -222,12 +225,12 @@ func anyOf(list, v string) bool {
 	return list == "" || slices.Contains(strings.Split(list, ","), v)
 }
 
-func sortRows(rows []ConversationRow) {
+func SortRows(rows []ConversationRow) {
 	slices.SortStableFunc(rows, func(a, b ConversationRow) int { return b.Updated.Compare(a.Updated) })
 }
 
-// subtreeIDs is id and every node under it (by parent or fork origin).
-func subtreeIDs(agents []Agent, id string) []string {
+// SubtreeIDs is id and every node under it (by parent or fork origin).
+func SubtreeIDs(agents []Agent, id string) []string {
 	out := []string{id}
 	for i := 0; i < len(out); i++ {
 		for _, a := range agents {

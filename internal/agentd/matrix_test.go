@@ -35,11 +35,7 @@ func matrixEnv(t *testing.T) (*policyEnv, *httptest.Server) {
 	reg := &Registry{agents: map[string]Agent{}}
 	for id, modes := range native {
 		b := builtin(t, id)
-		env := map[string]string{}
-		for _, kv := range acptest.Env() {
-			k, v, _ := strings.Cut(kv, "=")
-			env[k] = v
-		}
+		env := fakeEnv()
 		if modes != "" {
 			env[acptest.ModesEnv] = modes
 		}
@@ -58,7 +54,7 @@ func matrixEnv(t *testing.T) (*policyEnv, *httptest.Server) {
 		t.Fatal(err)
 	}
 	db := &memRules{}
-	m.SetRules(db)
+	m.SetApprovalRules(db)
 	t.Cleanup(func() { m.Close() })
 	return &policyEnv{m: m, db: db}, gw
 }
@@ -111,14 +107,14 @@ func TestApprovalMatrix(t *testing.T) {
 			if !strings.Contains(text, "perm: yes") || len(res) != 1 || res[0].Auto || res[0].Rule != "" {
 				t.Fatalf("allow: %q %+v", text, res)
 			}
-			if rules, _ := e.db.Rules(); len(rules) != 0 {
+			if rules, _ := e.db.ApprovalRules(); len(rules) != 0 {
 				t.Fatalf("allowing once made a rule: %+v", rules)
 			}
 			// Always: a rule of this program, which answers the next one.
 			text, res = turn(t, e.m, ch, meta.ID, permStep(bashPerm("npm install left-pad")), func(Approval) *AnswerRequest {
 				return &AnswerRequest{Decision: "always", Scope: ScopePrefix}
 			})
-			rules, _ := e.db.Rules()
+			rules, _ := e.db.ApprovalRules()
 			if !strings.Contains(text, "perm: yes") || len(rules) != 1 || rules[0].Agent != program || rules[0].Command != "npm install *" {
 				t.Fatalf("always: %q %+v %+v", text, res, rules)
 			}
@@ -130,7 +126,7 @@ func TestApprovalMatrix(t *testing.T) {
 				t.Fatalf("rule: %q %+v", text, res)
 			}
 			// The person's reject rule wins.
-			deny, err := e.m.PutRule(Rule{Decision: "deny", Tool: "Bash", Command: "npm install evil*"})
+			deny, err := e.m.PutApprovalRule(ApprovalRule{Decision: "deny", Tool: "Bash", Command: "npm install evil*"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -139,7 +135,7 @@ func TestApprovalMatrix(t *testing.T) {
 				t.Fatalf("reject rule: %q %+v", text, res)
 			}
 			// The guard: asked over an allow rule, and no rule made of it.
-			if _, err := e.m.PutRule(Rule{Tool: "Bash", Command: "git push *"}); err != nil {
+			if _, err := e.m.PutApprovalRule(ApprovalRule{Tool: "Bash", Command: "git push *"}); err != nil {
 				t.Fatal(err)
 			}
 			var seen Approval
@@ -150,7 +146,7 @@ func TestApprovalMatrix(t *testing.T) {
 			if len(seen.Danger) == 0 || len(res) != 1 || res[0].Auto || res[0].Rule != "" || !strings.Contains(text, "perm: yes") {
 				t.Fatalf("guard: %+v %+v %q", seen, res, text)
 			}
-			if rules, _ := e.db.Rules(); len(rules) != 3 {
+			if rules, _ := e.db.ApprovalRules(); len(rules) != 3 {
 				t.Errorf("a rule was made of a dangerous request: %+v", rules)
 			}
 		})

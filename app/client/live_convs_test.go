@@ -58,6 +58,17 @@ func TestLiveConversations(t *testing.T) {
 		}
 		json.NewEncoder(w).Encode(map[string]any{"conversations": out})
 	})
+	mux.HandleFunc("GET /v1/conversations/hidden", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		ids := []string{}
+		for id, on := range archived {
+			if on {
+				ids = append(ids, id)
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"ids": ids})
+	})
 	mux.HandleFunc("POST /v1/conversations/{id}/archive", func(w http.ResponseWriter, r *http.Request) {
 		var b struct{ Archived bool }
 		_ = json.NewDecoder(r.Body).Decode(&b)
@@ -143,6 +154,15 @@ func TestLiveDelete(t *testing.T) {
 			}
 		}
 		json.NewEncoder(w).Encode(map[string]any{"conversations": out})
+	})
+	mux.HandleFunc("GET /v1/conversations/hidden", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		ids := []string{}
+		for id := range deleted {
+			ids = append(ids, id)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"ids": ids})
 	})
 	mux.HandleFunc("DELETE /v1/conversations/{id}", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()

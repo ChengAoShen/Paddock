@@ -19,6 +19,7 @@ import (
 	"paddock/internal/config/hometest"
 	"paddock/internal/mcpbus"
 	"paddock/internal/team"
+	"paddock/internal/team/parts"
 )
 
 // These tests run workflows on the real agentd and team layer with the
@@ -93,7 +94,7 @@ func newAgentEnv(t *testing.T) *agentEnv {
 			http.NotFound(w, r)
 		}
 	}))
-	h, err := team.Attach(m, team.Options{Home: home, MCPCommand: os.Args[0], MCPArgs: []string{"-test.run=^$"}, MCPEnv: []string{busEnv + "=1"}, Gateway: gw.URL})
+	h, err := team.Attach(m, team.Options{Home: home, MCPCommand: os.Args[0], MCPArgs: []string{"-test.run=^$"}, MCPEnv: []string{busEnv + "=1"}, Gateway: gw.URL, Parts: parts.All()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +157,7 @@ func TestPlaceRulesWithAgents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rule, err := env.e.SaveRule(Rule{Name: "A to B", When: When{Kind: WhenDone, Place: a.Lead}, Where: Where{Place: b.Lead},
+	rule, err := env.e.SaveRule(AutoRule{Name: "A to B", When: When{Kind: WhenDone, Place: a.Lead}, Where: Where{Place: b.Lead},
 		What: What{Do: DoHandoff, Text: "Check what A did."}})
 	if err != nil {
 		t.Fatal(err)
@@ -184,7 +185,7 @@ func TestPlaceRulesWithAgents(t *testing.T) {
 	}
 
 	// A task for a place, run now.
-	task, err := env.e.SaveRule(Rule{When: When{Kind: WhenSchedule, Cron: "0 9 * * *"}, Where: Where{Place: a.Lead}, What: What{Text: "Morning check."}})
+	task, err := env.e.SaveRule(AutoRule{When: When{Kind: WhenSchedule, Cron: "0 9 * * *"}, Where: Where{Place: a.Lead}, What: What{Text: "Morning check."}})
 	if err != nil {
 		t.Fatal(err)
 	}

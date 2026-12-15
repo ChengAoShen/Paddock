@@ -5,7 +5,8 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/pages/board/approvals"
+	"paddock/app/nui/kit"
+	"paddock/app/nui/kit/approvals"
 	"strings"
 )
 
@@ -301,7 +302,7 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 	case "error":
 		// An agent's protocol error in plain words; its own in the tooltip.
 		text, raw := nui.PlainError(it.Text)
-		ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.RedFG).Padding(8, 12).Radius(nui.RTile).Background(k.RedBG).
+		kit.Fill(ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.RedFG).Padding(8, 12), k.RedBG, nui.RTile).
 			Border(1, k.Red.Alpha(.4)).Tooltip(raw)
 	default:
 		if it.Note != nil && advisorNoteKind(it.Note) {

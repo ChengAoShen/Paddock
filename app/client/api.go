@@ -31,17 +31,6 @@ var (
 	_ FailoverSetter = (*Live)(nil)
 	_ LocalAgents    = (*Live)(nil)
 	_ HubBrowser     = (*Live)(nil)
-
-	_ Source          = (*Mock)(nil)
-	_ WorkspaceAPI    = (*Mock)(nil)
-	_ SessionAPI      = (*Mock)(nil)
-	_ TeamAPI         = (*Mock)(nil)
-	_ QuotaRoutingAPI = (*Mock)(nil)
-	_ LibraryAPI      = (*Mock)(nil)
-	_ NodeAPI         = (*Mock)(nil)
-	_ SettingsAPI     = (*Mock)(nil)
-
-	_ HistoryOps = (*Soak)(nil)
 )
 
 // WorkspaceAPI is the conversations as a whole and what runs over them:
@@ -116,24 +105,26 @@ type WorkspaceAPI interface {
 	SaveSecretary(ctx context.Context, s SecretarySettings) (*Secretary, error)
 	// SecretarySeen marks what it said as read.
 	SecretarySeen(ctx context.Context) error
-	// DecideProposal confirms a proposed rule (it becomes a rule) or
-	// dismisses it.
-	DecideProposal(ctx context.Context, id string, accept bool) error
 	// CompleteSecretaryAction records what became of an action the
 	// secretary asked the app to take.
 	CompleteSecretaryAction(ctx context.Context, id, outcome string) error
-	// DecidePlanProposal confirms (writes) or cancels a plan the
-	// secretary proposed; a confirm of a plan changed since fails.
-	DecidePlanProposal(ctx context.Context, id string, accept bool) error
+	// A proposal (a rule, a plan, work) is answered as any item of the
+	// queue: AnswerWith, DecisionConfirm or DecisionDismiss (proposals.go).
+	// Unsnooze brings back a Needs-You item the secretary snoozed.
+	Unsnooze(ctx context.Context, item string) error
+	// AddGoal gives the Secretary a goal it drives (it must be on);
+	// PatchGoal marks one done, dropped or active again.
+	AddGoal(ctx context.Context, in GoalInput) (*SecretaryGoal, error)
+	PatchGoal(ctx context.Context, id string, p GoalPatch) error
 	// SetTimeZone sets 我的时区 (zone.go); rules keep their own zones.
 	SetTimeZone(ctx context.Context, tz string) (string, error)
 
 	// Scheduled deliver-by-deadline events and project .paddock/MEMORY.md (Domain 5).
-	Events(ctx context.Context, projectID string) ([]Event, error)
-	CreateEvent(ctx context.Context, ev Event) (*Event, error)
-	UpdateEvent(ctx context.Context, id string, patch map[string]any) (*Event, error)
-	DeleteEvent(ctx context.Context, id string) error
-	SetDeliverableEvent(ctx context.Context, deliverableID, eventID string) error
+	Deadlines(ctx context.Context, projectID string) ([]Deadline, error)
+	CreateDeadline(ctx context.Context, ev Deadline) (*Deadline, error)
+	UpdateDeadline(ctx context.Context, id string, patch map[string]any) (*Deadline, error)
+	DeleteDeadline(ctx context.Context, id string) error
+	SetDeliverableDeadline(ctx context.Context, deliverableID, eventID string) error
 	ProjectMemory(ctx context.Context, projectID string) (*ProjectMemory, error)
 	SaveProjectMemory(ctx context.Context, projectID, content string) (*ProjectMemory, error)
 }
@@ -154,11 +145,11 @@ type SessionAPI interface {
 	// PreviewRestore returns the read-only file/diff preview before rewinding
 	// a session to checkpoint (Domain 4).
 	PreviewRestore(ctx context.Context, sessionID string, checkpoint int) (*RewindPreview, error)
-	// CreateShare / Shares / RevokeShare manage revocable external deliverable
+	// Publish / Publications / Unpublish manage revocable external deliverable
 	// share links via the relay (Domain 4).
-	CreateShare(ctx context.Context, deliverableID string, opts ShareOptions) (*ShareLink, error)
-	Shares(ctx context.Context) ([]ShareLink, error)
-	RevokeShare(ctx context.Context, shareID string) error
+	Publish(ctx context.Context, deliverableID string, opts PublishOptions) (*Publication, error)
+	Publications(ctx context.Context) ([]Publication, error)
+	Unpublish(ctx context.Context, shareID string) error
 	// AttachBrowser gives the session the Hub's browser.
 	AttachBrowser(ctx context.Context, sessionID string) error
 
@@ -173,9 +164,9 @@ type SessionAPI interface {
 
 	AnswerWith(ctx context.Context, in AnswerInput) error
 	AnswerBatch(ctx context.Context, ids []string, decision string) error
-	Rules(ctx context.Context) ([]Rule, error)
-	SaveRule(ctx context.Context, r Rule) (*Rule, error)
-	DeleteRule(ctx context.Context, id string) error
+	ApprovalRules(ctx context.Context) ([]ApprovalRule, error)
+	SaveApprovalRule(ctx context.Context, r ApprovalRule) (*ApprovalRule, error)
+	DeleteApprovalRule(ctx context.Context, id string) error
 	// SetMode switches a session's permission mode live; minutes > 0
 	// time-boxes it (bypass), after which it returns to the agent's default.
 	SetMode(ctx context.Context, sessionID, mode string, minutes int) error
@@ -334,8 +325,8 @@ type QuotaRoutingAPI interface {
 	ImportRouting(ctx context.Context, file []byte, mapping map[string]string, apply bool) (*ImportPreview, error)
 	UndoImport(ctx context.Context) error
 
-	LANShare(ctx context.Context) (*LANShare, error)
-	SetLANShare(ctx context.Context, on bool) error
+	PoolLend(ctx context.Context) (*PoolLend, error)
+	SetPoolLend(ctx context.Context, on bool) error
 	LANOffer(ctx context.Context) (*LANOffer, error)
 	SetPeerLimits(ctx context.Context, id string, l LANLimits) error
 	RemovePeer(ctx context.Context, id string) error
@@ -348,7 +339,7 @@ type QuotaRoutingAPI interface {
 // importing from the agents' own configuration, and syncing to them.
 type LibraryAPI interface {
 	// Catalog is the catalog as the Hub has it, with what is installed
-	// from it here (CatalogItem.Installed). ErrHubTooOld: the Hub has no
+	// from it here (CatalogItem.Installed). OldHub(OldHubCatalog): the Hub has no
 	// catalog to serve.
 	Catalog(ctx context.Context) (*Catalog, error)
 	// PlanCatalog says what installing id (of a collection, skills; all
@@ -407,6 +398,7 @@ type SettingsAPI interface {
 	// SetHubSwitches changes the ones given (nil: unchanged).
 	SetHubSwitches(ctx context.Context, merge, clean *bool) error
 	Storage(ctx context.Context) (Storage, error)
+	SetStorageLimits(ctx context.Context, l StorageLimits) error
 	CleanUp(ctx context.Context) (CleanupResult, error)
 }
 

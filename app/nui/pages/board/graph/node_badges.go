@@ -5,6 +5,7 @@ import (
 	"math"
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 	"strconv"
 	"strings"
 	"time"
@@ -41,7 +42,7 @@ func pill(c *ui.Context, text string, tone nui.Tone, fs float32) ui.Element {
 	case nui.ToneGold:
 		fg, bg = k.GoldFG, k.Gold.Alpha(.2)
 	}
-	return ui.Row(c).Height(fs*1.8).Padding(0, fs*.65).Radius(999).Background(bg).Shrink(0).AlignItems(ui.Center).Children(func() {
+	return kit.Fill(ui.Row(c).Height(fs*1.8).Padding(0, fs*.65), bg, 999).Shrink(0).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, text).FontSize(fs).FontWeight(600).TextColor(fg).SingleLine()
 	})
 }
@@ -136,7 +137,7 @@ func (g *gview) bypass(a *client.Agent, fs float32) {
 			tip = nui.T("Bypass for {0} more min: everything runs without asking", left)
 		}
 	}
-	ui.Row(c).Height(g.pillH(fs)).Padding(0, fs*.65).Gap(3).Radius(999).Background(k.Gold.Alpha(.2)).
+	kit.Fill(ui.Row(c).Height(g.pillH(fs)).Padding(0, fs*.65).Gap(3), k.Gold.Alpha(.2), 999).
 		InsetShadow(0, 0, 0, 1, k.Gold.Alpha(.45)).Shrink(0).AlignItems(ui.Center).Tooltip(tip).Children(func() {
 		ui.Text(c, nui.Bypass()).FontSize(fs).FontWeight(600).TextColor(k.GoldFG).SingleLine()
 		if g.canFull {
@@ -205,8 +206,8 @@ func itoa(n int) string { return strconv.Itoa(n) }
 func (g *gview) name(a *client.Agent, sub bool, fs float32, grow bool) {
 	c, k, s := g.c, g.k, g.s
 	if s.renaming == a.ID {
-		in := ui.TextInput(c, &s.renameText).AutoFocus().FontSize(fs).FontWeight(600).Grow(1).MinWidth(0).Height(fs*1.6).
-			Padding(0, 6).Radius(6).Border(1, k.Accent).Background(k.FieldBG).Shadow(0, 0, 0, 3, k.AccentSoft).MaxLength(40).Label(nui.T("Rename"))
+		in := kit.Fill(ui.TextInput(c, &s.renameText).AutoFocus().FontSize(fs).FontWeight(600).Grow(1).MinWidth(0).Height(fs*1.6).
+			Padding(0, 6), k.FieldBG, 6).Border(1, k.Accent).Shadow(0, 0, 0, 3, k.AccentSoft).MaxLength(40).Label(nui.T("Rename"))
 		if in.Submitted() {
 			g.rename(a.ID, s.renameText)
 		} else if in.Shortcut(0, ui.KeyEscape) {
@@ -233,7 +234,7 @@ func (g *gview) summary(n *Node, isHit bool) {
 	if gr == nil {
 		return
 	}
-	b := ui.ButtonBase(c).Fill().Radius(nui.RStrip).Background(k.FrostBG).Border(1, k.FrostBorder).
+	b := kit.Frost(c, ui.ButtonBase(c).Fill(), nui.RStrip).
 		InsetShadow(0, 1, 0, 0, k.GlassHighlight).Column().AlignItems(ui.Stretch).Justify(ui.Start).Tooltip(nui.T("Expand the tree"))
 	if b.Hovered() {
 		b.Shadow(0, 8, 32, 0, k.GlassShadow).Shadow(0, 0, 0, 3, k.AccentGlow)
@@ -319,7 +320,7 @@ func (g *gview) wfBadge(taskID string, fs float32) {
 	for _, t := range g.w.Tasks {
 		if t.ID == taskID && len(t.Badges) > 0 {
 			k := g.k
-			ui.Row(g.c).Gap(3).Height(g.pillH(fs)).Padding(0, fs*.5).Radius(999).Background(k.Well).AlignItems(ui.Center).Shrink(0).Children(func() {
+			kit.Well(g.c, ui.Row(g.c).Gap(3).Height(g.pillH(fs)).Padding(0, fs*.5), 999).AlignItems(ui.Center).Shrink(0).Children(func() {
 				for _, b := range t.Badges {
 					nui.Icon(g.c, badgeIcon(b), fs).TextColor(k.Text2)
 				}
@@ -393,7 +394,7 @@ func (g *gview) wfCard(n *Node) {
 	}
 	tName, tSm := g.fz(11, 14, 17), g.fz(11, 12, 14)
 	tLogo := min(80, g.fz(14, 24, 24))
-	card := ui.Column(c).Fill().Radius(nui.RStrip).Background(k.FrostBG).Border(1, k.Dash).BorderStyle(ui.BorderDashed).
+	card := kit.Fill(ui.Column(c).Fill(), k.FrostBG, nui.RStrip).Border(1, k.Dash).BorderStyle(ui.BorderDashed).
 		InsetShadow(0, 1, 0, 0, k.GlassHighlight).Tooltip(f.Title)
 	icon := "schedule"
 	if len(f.Badges) > 0 {

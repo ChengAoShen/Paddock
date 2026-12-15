@@ -21,7 +21,8 @@ func TestDelegateModesAndWorktree(t *testing.T) {
 	lead, _ := e.h.db.Session(team.Lead)
 	waitFor(t, "lead ready", 30e9, func() bool { m, err := e.m.Session(lead.ID); return err == nil && m.Status == agentd.StatusIdle })
 
-	// In plan mode: the teammate gets plan (its delegator's) and a worktree.
+	// In plan mode: the teammate gets the mode beneath (none kept: ask),
+	// not the plan switch, and a worktree.
 	r := e.call(t, lead.ID, "delegate", map[string]any{"task": "look", "agent": "fake", "name": "scout"})
 	if r.IsError {
 		t.Fatal(r.Content[0].Text)
@@ -29,9 +30,9 @@ func TestDelegateModesAndWorktree(t *testing.T) {
 	if !strings.Contains(r.Content[0].Text, `"worktree": "/`) {
 		t.Fatalf("a plan-mode teammate has no worktree: %s", r.Content[0].Text)
 	}
-	// Asking for more than the ceiling names it and how to raise it.
+	// Asking for more than its own mode names it.
 	r = e.call(t, lead.ID, "delegate", map[string]any{"task": "build", "agent": "fake", "mode": "bypass"})
-	if !r.IsError || !strings.Contains(r.Content[0].Text, `ceiling "ask"`) || !strings.Contains(r.Content[0].Text, "raise it") {
+	if !r.IsError || !strings.Contains(r.Content[0].Text, `own mode "ask"`) {
 		t.Fatalf("ceiling error: %+v", r)
 	}
 	// Raise the lead: teammates may now get edit, and inherit its mode by default.
@@ -65,11 +66,15 @@ func TestDelegateModesAndWorktree(t *testing.T) {
 	if r.IsError || e.h.modeOf(builder) != "ask" {
 		t.Fatalf("existing teammate mode %q: %+v", e.h.modeOf(builder), r)
 	}
+	// For that task only: it comes back to edit when the task ends.
+	if m := e.h.Meta(builder); m == nil || m.ModeGrant == nil || m.ModeGrant.Previous != "edit" {
+		t.Fatalf("delegated mode is not for the task: %+v", m)
+	}
 }
 
 func (h *Hub) members2(t *testing.T, team string) []struct{ ID, Name string } {
 	t.Helper()
-	ms, _ := h.members(team)
+	ms, _ := h.Members(team)
 	var out []struct{ ID, Name string }
 	for _, x := range ms {
 		out = append(out, struct{ ID, Name string }{x.ID, x.Name})
@@ -77,10 +82,9 @@ func (h *Hub) members2(t *testing.T, team string) []struct{ ID, Name string } {
 	return out
 }
 
-// A request goes to the nearest agent up the delegation chain that can
-// answer; a plan's approval reaches the delegator even when it is itself in
-// plan mode; escalating (or nobody there) leaves it to the person.
-func TestApprovalRoutesUpTheChain(t *testing.T) {
+// A request goes to its delegator only, never further up the chain;
+// escalating (or the delegator gone) leaves it to the person.
+func TestApprovalGoesToTheDelegatorOnly(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	var team TeamStatus
@@ -91,38 +95,31 @@ func TestApprovalRoutesUpTheChain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.h.db.PutSession(store.Session{ID: "leaf", Team: team.ID, Kind: store.KindAgent, DelegatedBy: mid.ID}); err != nil {
+	if err := putRow(e.h.db, store.Session{ID: "leaf", Team: team.ID, Kind: store.KindAgent, DelegatedBy: mid.ID}); err != nil {
 		t.Fatal(err)
 	}
 	perm := agentd.Approval{ID: "ap1", Session: "leaf", Type: agentd.ApprovalPermission, Created: time.Now()}
-	if got := e.h.ApprovalDelegate(perm); got != mid.ID {
+	if got := e.h.approvalDelegator(perm); got != mid.ID {
 		t.Fatalf("permission routed to %q, want its delegator", got)
 	}
-	// A plan approval (plan → edit) reaches its delegator though that one is in plan mode itself.
+	// Mid is in plan over the lead's edit (its own mode): edit is within.
 	plan := agentd.Approval{ID: "ap2", Session: "leaf", Type: agentd.ApprovalMode, Created: time.Now(),
 		Mode: &agentd.ModeRequest{Mode: "edit", From: "plan", Source: "agent"}}
-	if got := e.h.ApprovalDelegate(plan); got != mid.ID {
-		t.Fatalf("plan approval routed to %q, want its delegator %q", got, mid.ID)
+	if got := e.h.approvalDelegator(plan); got != mid.ID {
+		t.Fatalf("mode request routed to %q, want its delegator %q", got, mid.ID)
 	}
-	// Escalated: the person's.
-	res, _ := e.h.answerDelegatedApproval(ctx, mid.ID, "ap1", "escalate", "")
-	_ = res // not pending in agentd: refused, nothing escalated
 	e.h.escMu.Lock()
 	e.h.escalated = map[string]bool{"ap1": true}
 	e.h.escMu.Unlock()
-	if got := e.h.ApprovalDelegate(perm); got != "" {
+	if got := e.h.approvalDelegator(perm); got != "" {
 		t.Fatalf("escalated approval routed to %q", got)
 	}
-	// The delegator stopped: up to the lead.
+	// The delegator stopped: the person's, not the lead's.
 	if err := e.m.Stop(ctx, mid.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.h.ApprovalDelegate(plan); got != lead.ID {
-		t.Fatalf("with its delegator gone routed to %q, want the lead", got)
-	}
-	// The lead's own requests are the person's.
-	if got := e.h.ApprovalDelegate(agentd.Approval{ID: "ap3", Session: lead.ID, Type: agentd.ApprovalPermission, Created: time.Now()}); got != "" {
-		t.Fatalf("the lead's request routed to %q", got)
+	if got := e.h.approvalDelegator(plan); got != "" {
+		t.Fatalf("with its delegator gone routed to %q, want the person", got)
 	}
 }
 

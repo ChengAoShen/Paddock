@@ -143,8 +143,18 @@ type SteeringRequest struct {
 type SteeringMeta struct {
 	Steering struct {
 		IdleBehavior string `json:"idleBehavior,omitempty"`
+		// Priority is when the running turn reads the message: SteerNext
+		// (the default) once the tool calls it is running finish, SteerNow
+		// at once. Agents that know no priorities ignore it.
+		Priority string `json:"priority,omitempty"`
 	} `json:"steering"`
 }
+
+// Priorities of a steered message (SteeringMeta).
+const (
+	SteerNext = "next"
+	SteerNow  = "now"
+)
 
 // Outcomes of _session/steering.
 const (
@@ -436,6 +446,11 @@ const (
 	UpdateNotice          = "notice"
 	UpdateCompaction      = "compaction_update"
 	UpdateCompactionChunk = "compaction_summary_chunk"
+	// UpdateRateLimits is Paddock's own (its built-in drivers'): the
+	// windows of the account the program runs on, as the program told
+	// them ({"limits": [{name, minutes, usedPercent, resetsAt, status}]}).
+	// agentd passes them to the gateway and keeps them out of the log.
+	UpdateRateLimits = "paddock_rate_limits"
 )
 
 // ResetText is when a limit resets, as an UpdateNotice of the native

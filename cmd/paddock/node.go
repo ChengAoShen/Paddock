@@ -1,17 +1,9 @@
 package main
 
-// Machines (docs/DISTRIBUTED.md):
-//
-//	paddock node add ssh HOST [--name N] [--trust FP] [--yes]   add an SSH node (uses ~/.ssh/config, keys, agent)
-//	paddock node invite [NAME]                                  one-time code for a dial-in node (alias: node add dial-in)
-//	paddock node join HUB CODE [--name N] [--detach]            on the node: join the Hub, then run agentd as its node
-//	paddock node list [--json]                                  nodes and their state
-//	paddock node status NAME                                    one node (JSON)
-//	paddock node remove NAME [--stop]                           forget a node (--stop: shut its agentd down)
-//	paddock node logs NAME [-n LINES]                           the node's agentd log
-//	paddock node reconnect NAME
-//
-// All but join talk to the Hub's agentd (--api ADDR, default PADDOCK_AGENTD or 127.0.0.1:3536).
+// Machines that run a Hub's agents (docs/DISTRIBUTED.md): paddock
+// devices machines …, and on the machine itself paddock hub join. All but
+// join talk to the Hub's agent service (--api ADDR, default PADDOCK_AGENTD
+// or 127.0.0.1:3536).
 
 import (
 	"bufio"
@@ -35,44 +27,8 @@ import (
 	"paddock/internal/agentd"
 	"paddock/internal/config"
 	"paddock/internal/nodes"
-	"paddock/internal/poolshare"
-	"paddock/internal/team"
+	"paddock/internal/signinimport"
 )
-
-func init() {
-	register("node", "node add ssh HOST | invite | join HUB CODE | list | status | remove | logs | reconnect", runNode)
-}
-
-// startNodeHub makes this agentd the Hub of its nodes; it returns the
-// function that disconnects them. The team layer (when there is one)
-// gets the machines for the board.
-func startNodeHub(cfg *config.Config, log *slog.Logger, m *agentd.Manager, th *team.Hub, listen string) func() {
-	// this executable is the CLI: nodes of this machine's platform run it
-	opts := nodes.HubOptions{Home: config.Home(), Gateway: "http://" + cfg.Listen, Log: log, Version: version, SelfCLI: true}
-	if p, err := strconv.Atoi(os.Getenv("PADDOCK_NODE_PORT")); err == nil {
-		opts.NodePort = p
-	}
-	if p, err := strconv.Atoi(os.Getenv("PADDOCK_NODE_GATEWAY_PORT")); err == nil {
-		opts.GatewayPort = p
-	}
-	h, err := nodes.NewHub(m, opts)
-	if err != nil {
-		log.Warn("nodes unavailable", "err", err)
-		return func() {}
-	}
-	if th != nil {
-		th.SetMachines(h.Machines)
-	}
-	if listen != "" {
-		ln, err := h.ListenNodes(listen)
-		if err != nil {
-			log.Warn("cannot accept dial-in nodes", "addr", listen, "err", err)
-		} else {
-			log.Info("accepting dial-in nodes", "addr", ln.Addr().String(), "fingerprint", h.HubFingerprint())
-		}
-	}
-	return h.Close
-}
 
 // runNodeAgentd serves agentd as a node: no team layer (the Hub has it);
 // the agents' gateway is gwListen, forwarded to the Hub.
@@ -89,7 +45,7 @@ func runNodeAgentd(log *slog.Logger, listen, gwListen string) {
 	if err != nil {
 		fatal("agentd: %v", err)
 	}
-	n := nodes.NewNode(m, gw, nodes.NodeOptions{Home: home, API: listen, Log: log, SignIns: poolshare.Recent, Release: version})
+	n := nodes.NewNode(m, gw, nodes.NodeOptions{Home: home, API: listen, Log: log, SignIns: signinimport.Recent, Release: version})
 	srv := &http.Server{Addr: listen, Handler: m.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -116,8 +72,8 @@ func runNodeAgentd(log *slog.Logger, listen, gwListen string) {
 	gw.Close()
 }
 
-// detachAgentd restarts `paddock agentd` (without --detach) in the
-// background and waits until it serves.
+// detachAgentd restarts `paddock hub start --only agents` (without
+// --detach) in the background and waits until it serves.
 func detachAgentd(args []string, listen string) {
 	var rest []string
 	for _, a := range args {
@@ -125,18 +81,15 @@ func detachAgentd(args []string, listen string) {
 			rest = append(rest, a)
 		}
 	}
-	pid, err := nodes.Detach(config.Home(), append([]string{"agentd"}, rest...), listen)
+	pid, err := nodes.Detach(config.Home(), append([]string{"hub", "start", "--only", "agents"}, rest...), listen)
 	if err != nil {
 		fatal("%v", err)
 	}
-	fmt.Printf("agentd running in the background (pid %d), log in %s\n", pid, config.Home())
+	fmt.Printf("the agent service runs in the background (pid %d), log in %s\n", pid, config.Home())
 }
 
-func runNode(cfg *config.Config, log *slog.Logger, args []string) {
-	pos, flags := parseArgs(args, "name", "trust", "api", "n", "lines")
-	if len(pos) == 0 {
-		fatal("usage: paddock node add ssh HOST | invite [NAME] | join HUB CODE | list | status NAME | remove NAME [--stop] | logs NAME [-n N] | reconnect NAME")
-	}
+func runMachines(args []string) {
+	pos, flags := parseArgs(args, []string{"name", "trust", "api", "n", "lines"}, "json", "yes", "stop")
 	api := agentdURL()
 	if a := flags["api"]; a != "" {
 		api = "http://" + strings.TrimPrefix(a, "http://")
@@ -144,8 +97,11 @@ func runNode(cfg *config.Config, log *slog.Logger, args []string) {
 	c := &hubClient{base: api}
 	need := func(n int, usage string) {
 		if len(pos) < n {
-			fatal("usage: paddock node %s", usage)
+			usageFail("paddock devices machines %s", usage)
 		}
+	}
+	if len(pos) == 0 {
+		pos = []string{"list"}
 	}
 	switch pos[0] {
 	case "add":
@@ -157,75 +113,31 @@ func runNode(cfg *config.Config, log *slog.Logger, args []string) {
 		case "dial-in", "dialin", "join":
 			nodeInvite(c, strings.Join(pos[2:], " "))
 		default:
-			fatal("node kinds: ssh, dial-in")
+			usageFail("machine kinds: ssh, dial-in")
 		}
 	case "invite":
 		nodeInvite(c, firstArg(pos[1:], flags["name"]))
-	case "join":
-		need(3, "join HUB[:PORT] CODE [--name N] [--detach]")
-		jc, err := nodes.Join(context.Background(), config.Home(), pos[1], pos[2], flags["name"])
-		if err != nil {
-			fatal("join: %v", err)
-		}
-		fmt.Printf("joined %s as %q (hub certificate %s…)\n", jc.Hub, jc.Name, jc.HubFingerprint[:16])
-		fmt.Println("this machine now runs `paddock agentd` as a node of that hub; keep it running (or use --detach)")
-		agentdArgs := []string{"--node"}
-		if has(flags, "detach") {
-			agentdArgs = append(agentdArgs, "--detach")
-		}
-		runAgentd(cfg, log, agentdArgs)
 	case "list", "ls":
 		var list []nodes.Status
 		if err := c.do("GET", "/v1/nodes", nil, &list); err != nil {
 			fatal("%v", err)
 		}
 		if has(flags, "json") {
-			b, _ := json.MarshalIndent(list, "", "  ")
-			fmt.Println(string(b))
+			if list == nil {
+				list = []nodes.Status{}
+			}
+			printJSON(list)
 			return
 		}
-		w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(w, "NAME\tKIND\tSTATUS\tPLATFORM\tVERSION\tLOAD\tSESSIONS\tAGENTS\tHOST")
-		for _, s := range list {
-			plat, ver, load, sess, agents := "-", "-", "-", "-", "-"
-			if i := s.Info; i != nil {
-				plat, ver = i.OS+"/"+i.Arch, i.Version
-				load = fmt.Sprintf("%.2f/%d", i.Load, i.CPUs)
-				sess = strconv.Itoa(i.Sessions)
-				var ids []string
-				for _, a := range i.Agents {
-					if a.Installed && a.ACP {
-						ids = append(ids, a.ID)
-					}
-				}
-				agents = strings.Join(ids, ",")
-			}
-			st := s.Status
-			if s.Outdated {
-				st += " (outdated)"
-			}
-			if s.Error != "" && s.Status != nodes.StatusOnline {
-				st += ": " + firstLineOf(s.Error, 50)
-			}
-			host := s.Host
-			if host == "" {
-				host = s.Fingerprint
-				if len(host) > 12 {
-					host = "cert " + host[:12]
-				}
-			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.Name, s.Kind, st, plat, ver, load, sess, agents, host)
-		}
-		_ = w.Flush()
-	case "status", "show":
-		need(2, "status NAME")
+		fmt.Print(machinesTable(list))
+	case "show", "status":
+		need(2, "show NAME [--json]")
 		var st nodes.Status
 		if err := c.do("GET", "/v1/nodes/"+pos[1], nil, &st); err != nil {
 			fatal("%v", err)
 		}
-		b, _ := json.MarshalIndent(st, "", "  ")
-		fmt.Println(string(b))
-	case "remove", "rm":
+		printJSON(st)
+	case "remove", "rm", "delete":
 		need(2, "remove NAME [--stop]")
 		q := ""
 		if has(flags, "stop") {
@@ -249,8 +161,47 @@ func runNode(cfg *config.Config, log *slog.Logger, args []string) {
 			fatal("%v", err)
 		}
 	default:
-		fatal("unknown node command %q", pos[0])
+		unknownSub("devices machines", pos[0])
 	}
+}
+
+// machinesTable lists the machines and their state.
+func machinesTable(list []nodes.Status) string {
+	var b strings.Builder
+	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "NAME\tKIND\tSTATUS\tPLATFORM\tVERSION\tLOAD\tSESSIONS\tAGENTS\tHOST")
+	for _, s := range list {
+		plat, ver, load, sess, agents := "-", "-", "-", "-", "-"
+		if i := s.Info; i != nil {
+			plat, ver = i.OS+"/"+i.Arch, i.Version
+			load = fmt.Sprintf("%.2f/%d", i.Load, i.CPUs)
+			sess = strconv.Itoa(i.Sessions)
+			var ids []string
+			for _, a := range i.Agents {
+				if a.Installed && a.ACP {
+					ids = append(ids, a.ID)
+				}
+			}
+			agents = strings.Join(ids, ",")
+		}
+		st := s.Status
+		if s.Outdated {
+			st += " (outdated)"
+		}
+		if s.Error != "" && s.Status != nodes.StatusOnline {
+			st += ": " + firstLineOf(s.Error, 50)
+		}
+		host := s.Host
+		if host == "" {
+			host = s.Fingerprint
+			if len(host) > 12 {
+				host = "cert " + host[:12]
+			}
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.Name, s.Kind, st, plat, ver, load, sess, agents, host)
+	}
+	_ = w.Flush()
+	return b.String()
 }
 
 func nodeAddSSH(c *hubClient, host, name, trust string, yes bool) {
@@ -312,9 +263,9 @@ func nodeInvite(c *hubClient, name string) {
 	}
 	fmt.Printf("code %s (one use, expires %s)\n", res.Code, res.Expires)
 	if res.Listen == "" {
-		fmt.Println("note: this agentd does not accept dial-in nodes yet; restart it with --nodes-listen :3537")
+		fmt.Println("note: this Hub does not take machines that dial in; restart it with --nodes-listen :" + nodes.DefaultHubPort)
 	}
-	fmt.Printf("on the node run:\n  paddock node join <this machine's address>[:%s] %s\n", nodes.DefaultHubPort, res.Code)
+	fmt.Printf("on the machine to add, run:\n  paddock hub join <this machine's address>[:%s] %s\n", nodes.DefaultHubPort, res.Code)
 }
 
 func firstArg(pos []string, more ...string) string {
@@ -369,7 +320,7 @@ func (c *hubClient) send(method, path string, body any) (*http.Response, error) 
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("agentd is not running at %s (start it with `paddock agentd`): %w", c.base, err)
+		return nil, fmt.Errorf("the Hub's agent service is not running at %s (start it with `paddock hub start`): %w", c.base, err)
 	}
 	if res.StatusCode >= 300 {
 		defer res.Body.Close()

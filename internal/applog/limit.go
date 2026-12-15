@@ -3,6 +3,7 @@ package applog
 import (
 	"context"
 	"log/slog"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -188,4 +189,22 @@ func (l *limiter) take(now time.Time) bool {
 		_ = plain.Handle(context.Background(), r)
 	}
 	return true
+}
+
+// PlainLogMost is how big a plain log file (agentd.log, update.log: the
+// output of a process that is not the app's own logger) may be before it is
+// rotated.
+const PlainLogMost = 5 << 20
+
+// RotateFile moves a plain log that has grown past most to path+".1"
+// (the one before it goes), so the next open starts a small one: at most
+// two files, 2*most. A process that has the old file open goes on writing to
+// it as ".1" until it ends. Nothing happens when the file is small or missing.
+func RotateFile(path string, most int64) {
+	fi, err := os.Stat(path)
+	if err != nil || fi.Size() <= most {
+		return
+	}
+	_ = os.Remove(path + ".1")
+	_ = os.Rename(path, path+".1")
 }

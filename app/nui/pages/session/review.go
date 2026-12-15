@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // Review (审查): one action. "Review" on a finished turn's changed-files
@@ -244,7 +245,7 @@ func reviewSheetView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDet
 	}
 	nui.GuardDialog(c, &rs.open, []nui.DialogOpt{nui.Busy(rs.what != client.ReviewUncommitted)}, func(backdrop, panel ui.Element, _ *bool) {
 		backdrop.Background(k.Scrim)
-		panel.Width(460).Padding(20).Gap(14).Radius(nui.RCard).Background(k.SheetBG).Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow).Label(title)
+		kit.DialogPanel(c, panel.Width(460).Padding(20).Gap(14), nui.RCard).Label(title)
 		panel.Children(func() {
 			ui.Text(c, title).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text)
 			if rs.rule {
@@ -422,9 +423,9 @@ func agentReviewCard(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
 			case r.Error != "":
 				ui.Text(c, nui.T("Did not finish")).FontSize(nui.FSXs).TextColor(k.RedFG).Shrink(0)
 			case r.Verdict == "approve":
-				ui.Text(c, nui.T("Approved")).FontSize(nui.FSXs).FontWeight(600).TextColor(k.GreenFG).Padding(1, 6).Radius(4).Background(k.GreenBG).Shrink(0)
+				kit.Fill(ui.Text(c, nui.T("Approved")).FontSize(nui.FSXs).FontWeight(600).TextColor(k.GreenFG).Padding(1, 6), k.GreenBG, 4).Shrink(0)
 			case r.Verdict == "revise":
-				ui.Text(c, nui.T("Changes asked")).FontSize(nui.FSXs).FontWeight(600).TextColor(k.OrangeFG).Padding(1, 6).Radius(4).Background(k.OrangeBG).Shrink(0)
+				kit.Fill(ui.Text(c, nui.T("Changes asked")).FontSize(nui.FSXs).FontWeight(600).TextColor(k.OrangeFG).Padding(1, 6), k.OrangeBG, 4).Shrink(0)
 			}
 		})
 		what := targetText(r.Target)

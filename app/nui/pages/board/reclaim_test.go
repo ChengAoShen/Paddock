@@ -12,13 +12,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
+
+	"github.com/egoist/mygo/ui"
 )
 
 type reclaimSource struct {
-	*client.Mock
+	*sample.Mock
 	agentd *client.Agentd
 }
 
@@ -43,7 +45,7 @@ func TestCloseAllIdleCallsHub(t *testing.T) {
 		w.Write([]byte(`{"sessions":[]}`))
 	}))
 	defer server.Close()
-	source := &reclaimSource{client.NewMock(false), &client.Agentd{Base: server.URL, HTTP: server.Client()}}
+	source := &reclaimSource{sample.New(false), &client.Agentd{Base: server.URL, HTTP: server.Client()}}
 	backend := nui.NewSourceBackend(source, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { backend.Close() })
 	app := nui.New(backend, nui.Options{Start: "/board", Sync: true})
@@ -66,7 +68,7 @@ func TestCloseAllIdleCallsHub(t *testing.T) {
 }
 
 // failingCloser is a sample whose Hub refuses to close the idle members.
-type failingCloser struct{ *client.Mock }
+type failingCloser struct{ *sample.Mock }
 
 func (s *failingCloser) CloseIdle(ctx context.Context, team string) (int, error) {
 	return 0, errors.New("the Hub said no")
@@ -164,7 +166,7 @@ func says(t *testing.T, tt *ui.Tester, want string) {
 }
 
 // idleTeam is a team of the sample with members that idle, and how many.
-func idleTeam(t *testing.T, m *client.Mock) (client.Task, int) {
+func idleTeam(t *testing.T, m *sample.Mock) (client.Task, int) {
 	t.Helper()
 	w, err := m.Workspace(context.Background())
 	if err != nil {
@@ -191,7 +193,7 @@ func idleTeam(t *testing.T, m *client.Mock) (client.Task, int) {
 // none to close, or why it could not. It said nothing either way, so the
 // button looked dead.
 func TestPhoneCloseAllIdleAnswers(t *testing.T) {
-	m := client.NewMock(false)
+	m := sample.New(false)
 	team, n := idleTeam(t, m)
 	tt := phoneBoardTester(t, m, team)
 	b, ok := named(tt, "Close all idle")
@@ -222,7 +224,7 @@ func TestPhoneCloseAllIdleAnswers(t *testing.T) {
 }
 
 func TestPhoneCloseAllIdleSaysWhyItFailed(t *testing.T) {
-	m := client.NewMock(false)
+	m := sample.New(false)
 	team, _ := idleTeam(t, m)
 	tt := phoneBoardTester(t, &failingCloser{m}, team)
 	tap(t, tt, "Close all idle")

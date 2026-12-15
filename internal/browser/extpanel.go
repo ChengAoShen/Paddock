@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"paddock/internal/agentcfg"
-	"paddock/internal/claudebridge"
+	"paddock/internal/claudeauth"
 )
 
 // The Chrome side panel ("a small Paddock") talks to the Hub only through
@@ -453,7 +453,7 @@ func panelOptions(agents []hubAgent, snap hubSnapshot, pool []string) PanelOptio
 			}
 		}
 		if len(pr.Models) == 0 && a.ID == "claude" {
-			for _, id := range claudebridge.DefaultModels {
+			for _, id := range claudeauth.DefaultModels {
 				add(id, false)
 			}
 		}
@@ -593,8 +593,12 @@ func teamRequest(in PanelNew, prog PanelProgram) map[string]any {
 		lang = "en"
 	}
 	yes := true
+	title := firstLine(in.Prompt, 60)
+	if title == "" && in.Page != nil {
+		title = firstLine(in.Page.Title, 60) // "": the Hub names it after the project
+	}
 	return map[string]any{
-		"title":        firstLine(in.Prompt, 60),
+		"title":        title,
 		"description":  desc,
 		"dir":          in.Project,
 		"template":     "single",
@@ -611,10 +615,8 @@ func (eb *ExtBridge) handlePanelNew(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if strings.TrimSpace(in.Prompt) == "" {
-		writeErr(w, http.StatusBadRequest, errors.New("say what the agent should do"))
-		return
-	}
+	// The prompt is optional, as in the app's New conversation: with none
+	// (and no page attached) the agent waits for the first message.
 	opts, err := eb.options(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusServiceUnavailable, err)

@@ -14,7 +14,7 @@ func TestHeaderRouteAndDirectModels(t *testing.T) {
 	a, m := newApp(t, "/session/a-lead", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	if tip := metaTip(detail(t, m, "a-lead"), "Studio Mac", true, true); !strings.Contains(tip, "Quota pool") {
+	if tip := metaTip(detail(t, m, "a-lead"), "Studio Mac", true, true); !strings.Contains(tip, "Via gateway") {
 		t.Errorf("pooled session: no route in the meta line's tooltip %q", tip)
 	}
 	if err := clickButton(tt, "Claude Code · Claude Opus 5.5"); err != nil { // the model by its button's name

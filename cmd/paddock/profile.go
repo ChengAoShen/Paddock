@@ -1,10 +1,10 @@
 package main
 
-// paddock profile save|use|list|show|delete: named sets of agent wirings.
+// paddock agents profiles list|save|use|show|remove: named sets of agent
+// wirings.
 
 import (
 	"fmt"
-	"log/slog"
 	"sort"
 	"strings"
 
@@ -13,12 +13,8 @@ import (
 	"paddock/internal/profile"
 )
 
-func init() {
-	register("profile", "profile list | save NAME [AGENT=MODEL…] [--gateway] | use NAME [--dry-run] | show NAME | delete NAME", runProfile)
-}
-
-func runProfile(cfg *config.Config, _ *slog.Logger, args []string) {
-	pos, flags := parseArgs(args)
+func runProfile(cfg *config.Config, args []string) {
+	pos, flags := parseArgs(args, nil, "gateway", "dry-run", "json")
 	e := agentcfg.System()
 	f, err := profile.Load(e)
 	if err != nil {
@@ -30,13 +26,26 @@ func runProfile(cfg *config.Config, _ *slog.Logger, args []string) {
 	name := ""
 	if len(pos) > 1 {
 		name = pos[1]
-	} else if pos[0] != "list" {
-		fatal("usage: paddock profile %s NAME", pos[0])
+	} else if pos[0] != "list" && pos[0] != "ls" {
+		usageFail("paddock agents profiles %s NAME", pos[0])
 	}
 	switch pos[0] {
 	case "list", "ls":
+		if has(flags, "json") {
+			type row struct {
+				Name   string          `json:"name"`
+				Active bool            `json:"active"`
+				Agents profile.Profile `json:"profile"`
+			}
+			out := []row{}
+			for _, n := range f.Names() {
+				out = append(out, row{n, n == f.Active, f.Profiles[n]})
+			}
+			printJSON(out)
+			return
+		}
 		if len(f.Profiles) == 0 {
-			fmt.Println("No profiles yet: `paddock profile save NAME` saves the agents wired now.")
+			fmt.Println("No profiles yet: `paddock agents profiles save NAME` saves the agents wired now.")
 		}
 		for _, n := range f.Names() {
 			mark := " "
@@ -61,7 +70,7 @@ func runProfile(cfg *config.Config, _ *slog.Logger, args []string) {
 			fatal("%v", err)
 		}
 		if len(p.Agents) == 0 {
-			fatal("no agent is wired by Paddock; name them: paddock profile save %s codex=group/coding …", name)
+			fatal("no agent is wired by Paddock; name them: paddock agents profiles save %s codex=group/coding …", name)
 		}
 		f.Profiles[name] = p
 		if err := f.Save(e); err != nil {
@@ -98,6 +107,10 @@ func runProfile(cfg *config.Config, _ *slog.Logger, args []string) {
 		if !ok {
 			fatal("no profile %q", name)
 		}
+		if has(flags, "json") {
+			printJSON(p)
+			return
+		}
 		for _, id := range sortedIDs(p) {
 			w := p.Agents[id]
 			via := ""
@@ -106,7 +119,7 @@ func runProfile(cfg *config.Config, _ *slog.Logger, args []string) {
 			}
 			fmt.Printf("%-10s %s%s\n", id, w.Model, via)
 		}
-	case "delete", "rm":
+	case "remove", "rm", "delete":
 		if _, ok := f.Profiles[name]; !ok {
 			fatal("no profile %q", name)
 		}
@@ -118,7 +131,7 @@ func runProfile(cfg *config.Config, _ *slog.Logger, args []string) {
 			fatal("%v", err)
 		}
 	default:
-		fatal("usage: paddock profile list | save NAME | use NAME | show NAME | delete NAME")
+		unknownSub("agents profiles", pos[0])
 	}
 }
 

@@ -36,10 +36,10 @@
     <a href="../conversations/">对话</a>
     <a href="../teams/">团队</a>
     <a href="../board/">看板和关系图</a>
-    <a href="../rules/">计划和规则</a>
+    <a href="../plan/">计划和规则</a>
     <a href="../deliverables/">交付物</a>
     <a href="../worktrees/">工作目录</a>
-    <a href="../subscriptions/">额度和额度池</a>
+    <a href="../quotas/">额度和额度池</a>
     <a href="../routing/">路由与分组</a>
     <a href="../agents/">Agent 程序</a>
     <a href="../extensions/">扩展</a>
@@ -77,7 +77,7 @@
 <p><strong>设备 › 机器</strong> 里每台机器一张卡片，分三行：名字、标签和状态；系统和 Hub 怎么连到它；它现在在做什么（空闲，或者有几段对话在运行，以及 CPU 负载）。下面是它的 Agent 程序，排成一行图标；<strong>展开详情</strong> 展开它们的名字和版本，还有这台机器的地址和后台服务。比 Hub 旧的机器显示 <strong>可更新</strong>。</p>
 <p>它的操作（<strong>重命名…</strong>、<strong>设置为 Hub…</strong>、<strong>终端</strong>、<strong>重新连接</strong>、<strong>日志</strong>、<strong>移除…</strong>）都在一个菜单里：右上角的 <strong>⋯</strong>，或者在卡片上点右键。离线的机器在卡片上直接显示 <strong>重新连接</strong>。出错时用平常话说清发生了什么、该怎么办；原始错误在提示和日志里。</p>
 <h2 id="invite">用邀请码邀请机器<a class="hash" href="#invite" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Hub 连不过去的机器（在防火墙后面、云服务器）：<strong>添加机器 › 用邀请码邀请它</strong>。在那台机器上装好 Paddock，运行页面上给出的命令（<code>paddock node join …</code>）。之后它会自己连上 Hub，替 Hub 跑 Agent。</p>
+<p>Hub 连不过去的机器（在防火墙后面、云服务器）：<strong>添加机器 › 用邀请码邀请它</strong>。在那台机器上装好 Paddock，运行页面上给出的命令（<code>paddock hub join …</code>）。之后它会自己连上 Hub，替 Hub 跑 Agent。</p>
 <h2 id="second">第二台机器<a class="hash" href="#second" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>想在另一台笔记本上操作同一批 Agent：在那台笔记本上第一次打开 Paddock 时选 <strong>加入网络</strong>，粘贴 Hub 上 <strong>设备 › 手机</strong> 里的配对链接（<strong>复制链接</strong>）。这台笔记本就能看到 Hub 上的工作了。打开它的 <strong>也在这台机器上运行 Agent</strong>，Hub 也能在它上面跑 Agent。</p>
 <p>另一台机器上的 Agent 启动了网页服务时，对话里指向 <code>localhost</code> 的链接会经 Hub 在你的机器上打开。</p>
@@ -86,10 +86,8 @@
 <p>在 Linux 和 macOS 上，这些服务一直运行到那台机器重启。在 Windows 上，Paddock 为当前用户注册一个名为“Paddock Hub”的计划任务，登录时启动它们；不需要管理员权限，也不需要密码。</p>
 <h2 id="headless">没有屏幕的 Hub<a class="hash" href="#headless" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>用<a href="../install/#cli">命令行程序</a>：</p>
-<pre><code>./paddock gateway &amp;          # 模型网关（保持运行：nohup、tmux 或系统服务）
-./paddock agentd --detach    # Agent 服务，在后台运行
-./paddock hub &amp;              # 为配对的设备服务（局域网 + 加密中继）
-./paddock pair --perm full   # 打印一个给 App 用的配对链接</code></pre>
+<pre><code>./paddock hub start &amp;        # 整个 Hub 一个进程：网关、Agent 服务、设备（保持运行：nohup、tmux 或系统服务）
+./paddock devices pair --perm full   # 打印一个给 App 用的配对链接</code></pre>
 <p>把链接粘贴到 App 里（第一次打开时的 <strong>加入网络</strong>，或者设备页）。</p>
 <p>Hub 停了的话，其他机器上用它额度池的 Agent 也会停下，直到它恢复。</p>
 </article>

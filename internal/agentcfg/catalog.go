@@ -28,11 +28,16 @@ type Agent struct {
 	// Bin is the executable looked up on PATH; VersionArgs print its version.
 	Bin         string
 	VersionArgs []string
-	Docs        string
+	// Min is the oldest version of the program Paddock can run sessions
+	// on ("" when none is known): an older one fails the launch with
+	// "Please update X to Min or later" (version.go). Set only where the
+	// code or the notes of AGENTS.md say an older one fails.
+	Min  string
+	Docs string
 	// ACP is how Paddock starts the agent as an ACP server over stdio:
-	// the agent itself when ACPNative, else an adapter.
-	ACP       []string
-	ACPNative bool
+	// the agent itself when ACPBuiltin, else an adapter.
+	ACP        []string
+	ACPBuiltin bool
 	// ACPBin is the adapter's own executable: used instead of ACP when it
 	// is on PATH, so an installed adapter is not fetched again (Pi's pi-acp).
 	ACPBin string
@@ -50,7 +55,9 @@ type Agent struct {
 	// (2026-12-09): Claude Code 2.1.340, Copilot CLI 1.0.123 and Goose
 	// 1.62.0 do; Codex 0.172.0 (both drivers), Qwen Code 0.29.7 and
 	// OpenCode 2.4.6 keep the list they were first given, Kimi Code 2.9.1
-	// too (SettledTools).
+	// too (SettledTools). A recorded fact only: since 0.0.22 Paddock never
+	// adds tools to a running conversation, which would throw away the
+	// model's prompt cache (internal/team toolset.go).
 	ToolsChanged bool
 	// SettledTools: its conversation keeps the tools it started with even
 	// when its program starts again on it (session/load), so only a new
@@ -80,11 +87,73 @@ type Agent struct {
 	Can *Can
 	// Install lists one-click installers, best first.
 	Install []Installer
+
+	// How agentd runs it as a conversation (launch.go; every agent with
+	// ACP or a built-in driver is one agentd can run).
+	//
+	// RunName is the name its conversations list it by, when not Name.
+	RunName string
+	// ACPInstall says how to get its ACP command when that is missing,
+	// when not Install's first.
+	ACPInstall string
+	// Native names Paddock's built-in driver of its own protocol
+	// ("claude", "codex"): its conversations run through that driver
+	// (`paddock acp-native <Native>`), and it has no ACP command.
+	Native string
+	// Modes maps Paddock's permission modes to its own ACP modes; nil:
+	// agentd guesses from the modes it reports.
+	Modes *ModeMap
+	// TUI is its own terminal interface, for terminal mode.
+	TUI *TUI
 	// Note is shown with the agent: caveats of its wiring.
 	Note string
 	// LaunchEnv is the environment a wired agent must be started with,
 	// for one that reads its endpoint only from there (Antigravity).
 	LaunchEnv func(t Target) []string
+
+	// What its ACP command needs beyond the command (0.0.22, from Orca's
+	// launch specs and dialects, src/main/acp):
+	//
+	// MinVersion is the oldest release known to run as a Paddock
+	// conversation ("" none known): plain data for the version gate.
+	// Several, comma separated, are one a release line, told apart by
+	// their first number (Cursor's 2.x and its dated 2026.x builds), as
+	// Orca's minimumVersions.
+	MinVersion string
+	// ACPEnv is added to its environment when it runs as a conversation
+	// (auto-update off, a question tool its ACP cannot answer turned off).
+	ACPEnv map[string]string
+	// BypassArgs go into its ACP command, before the argument at BypassAt,
+	// for a conversation started in bypass (免审批) only: Grok Build's
+	// --always-approve. Leaving bypass starts it again without them.
+	BypassArgs []string
+	BypassAt   int
+	// AbsMCP: its ACP server refuses a stdio MCP server whose command is
+	// not an absolute path (Qoder CLI China): commands are looked up first,
+	// and one not found is left out.
+	AbsMCP bool
+	// ResumeFirst: it resumes a conversation (session/resume) without
+	// replaying it, which session/load would (Droid): preferred when the
+	// program offers it.
+	ResumeFirst bool
+	// PromptFileArg is the option that takes a file of instructions added
+	// to its system prompt ("--append-system-prompt-file"), for a program
+	// that takes none over ACP: the session's instructions go in a file.
+	PromptFileArg string
+	// ListModels is the command that lists its models, for a program whose
+	// ACP session names none (Qoder CLI China's --list-models): read by
+	// ParseModelList.
+	ListModels []string
+	// ShellExit: it reports a shell command that failed as done, the exit
+	// in the output's last line ("[Process exited with code 1]", "Error:
+	// Command failed (exit code: 1)"): Factory Droid. Paddock marks such a
+	// call failed.
+	ShellExit bool
+	// AuthPrefer are the ACP sign-in methods to use, in order, when it
+	// asks for one: the first it offers whose variable (IfEnv) is set, or
+	// that needs none. Grok Build: its API key when XAI_API_KEY is set,
+	// else the sign-in it keeps; never one that waits on a person.
+	AuthPrefer []AuthPref
 
 	// Files says where the agent keeps its config on a machine.
 	Files func(e Env) Files
@@ -150,6 +219,12 @@ type Files struct {
 	SkillsAlso string
 }
 
+// AuthPref is one of AuthPrefer.
+type AuthPref struct {
+	Method string
+	IfEnv  string
+}
+
 // Installer is one way to install an agent.
 type Installer struct {
 	Via string   // npm | brew | script | winget | scoop
@@ -165,6 +240,9 @@ type Env struct {
 	Getenv  func(string) string
 	// LookPath finds an executable; nil means exec.LookPath.
 	LookPath func(string) (string, error)
+	// Output runs a program and returns its stdout; nil means running it
+	// for real (with a 5 second limit). Tests put a fake here.
+	Output func(path string, args ...string) ([]byte, error)
 }
 
 // System is this machine.
@@ -248,6 +326,11 @@ var Agents = []*Agent{
 	cursorAgent,
 	kiroAgent,
 	auggieAgent,
+	qodercnAgent,
+	devinAgent,
+	kiloAgent,
+	mimoAgent,
+	ompAgent,
 }
 
 // Find returns the agent with that id (or a common alias).

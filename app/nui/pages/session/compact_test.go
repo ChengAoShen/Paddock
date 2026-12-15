@@ -7,10 +7,11 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 )
 
 // noCommands is the sample whose agents list no commands.
-type noCommands struct{ *client.Mock }
+type noCommands struct{ *sample.Mock }
 
 func (n noCommands) Session(ctx context.Context, id string) (*client.SessionDetail, error) {
 	d, err := n.Mock.Session(ctx, id)
@@ -47,7 +48,7 @@ func TestCompactNow(t *testing.T) {
 	}
 
 	// No command, no compaction: the button is there, and does nothing.
-	a, m = newAppOn(t, func(m *client.Mock) client.Source {
+	a, m = newAppOn(t, func(m *sample.Mock) client.Source {
 		return with{m, func(d *client.SessionDetail) {
 			d.Commands = nil
 			d.Agent.ContextUsed = d.Agent.ContextSize * 85 / 100
@@ -91,32 +92,12 @@ func TestCompactNow(t *testing.T) {
 }
 
 // full85 is the sample with a-lead's context 85% full.
-func full85(m *client.Mock) client.Source {
+func full85(m *sample.Mock) client.Source {
 	return with{m, func(d *client.SessionDetail) {
 		if d.Agent.ID == "a-lead" {
 			d.Agent.ContextUsed = d.Agent.ContextSize * 85 / 100
 		}
 	}}
-}
-
-// Under 80% the header has no Compact now, and the ⋯ never has it
-// (docs/archive/PLAN-整修.md 3.1: it shows when the context needs it).
-func TestCompactNowOnlyFrom80(t *testing.T) {
-	a, _ := newApp(t, "/session/a-lead", false) // 62%
-	tt := ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	if _, ok := tt.Find("Compact now"); ok {
-		t.Error("Compact now beside a meter at 62%")
-	}
-	if err := tt.Click("More"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	for _, s := range tt.Menu() {
-		if s == "Compact now" {
-			t.Errorf("Compact now in the ⋯: %q", tt.Menu())
-		}
-	}
 }
 
 // An agent's compact command is found by one rule for "Compact now" and

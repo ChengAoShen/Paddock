@@ -71,7 +71,7 @@ func (s *scheduler) tick() {
 	e := s.e
 	e.rulesMu.Lock()
 	now := e.clock.Now()
-	list, err := listJSON[Rule](e.db, "rules")
+	list, err := listJSON[AutoRule](e.db, "rules")
 	if err != nil {
 		e.rulesMu.Unlock()
 		e.log.Warn("rules", "err", err)
@@ -129,7 +129,7 @@ func (s *scheduler) tick() {
 
 // fire starts a due schedule rule's runs per its missed policy and moves
 // its next run past now.
-func (s *scheduler) fire(r *Rule, c *Cron, now time.Time) {
+func (s *scheduler) fire(r *AutoRule, c *Cron, now time.Time) {
 	due := c.Between(r.NextRun.Add(-time.Second), now, 0)
 	onTime, missed := 0, 0
 	for _, t := range due {

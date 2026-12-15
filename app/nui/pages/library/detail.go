@@ -311,7 +311,7 @@ func reachBlock(c *ui.Context, w *client.Workspace, it client.CatalogItem) {
 		}
 		ui.Row(c).Gap(6).Wrap().Children(func() {
 			for _, pr := range reach {
-				ui.Row(c.Key(pr.ID)).Gap(5).Height(24).Padding(0, 8, 0, 5).Radius(nui.RTag).Background(k.Well).AlignItems(ui.Center).Children(func() {
+				kit.Well(c, ui.Row(c.Key(pr.ID)).Gap(5).Height(24).Padding(0, 8, 0, 5), nui.RTag).AlignItems(ui.Center).Children(func() {
 					nui.Logo(c, pr.Icon, pr.Name, 14)
 					ui.Text(c, pr.Name).FontSize(nui.FSXs).FontWeight(550).TextColor(k.Text2).SingleLine()
 				})
@@ -407,7 +407,7 @@ func skillMDBox(c *ui.Context, p *nui.Page, it client.CatalogItem, skill string)
 	case d.Err != nil:
 		nui.ErrorText(c, errWords(d.Err, it))
 	default:
-		box := ui.Scroll(c).MaxHeight(260).Radius(nui.RTile).Background(k.Well)
+		box := kit.Well(c, ui.Scroll(c).MaxHeight(260), nui.RTile)
 		box.Children(func() {
 			ui.Text(c, strings.TrimRight(d.Value, "\n")).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text).Padding(10, 12).Selectable()
 		})

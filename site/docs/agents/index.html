@@ -36,10 +36,10 @@
     <a href="../conversations/">Conversations</a>
     <a href="../teams/">Teams</a>
     <a href="../board/">Board and Graph</a>
-    <a href="../rules/">Plan and rules</a>
+    <a href="../plan/">Plan and rules</a>
     <a href="../deliverables/">Deliverables</a>
     <a href="../worktrees/">Worktrees</a>
-    <a href="../subscriptions/">Quotas and the pool</a>
+    <a href="../quotas/">Quotas and the pool</a>
     <a href="../routing/">Routing and groups</a>
     <a href="../agents/" aria-current="page">Agent programs</a>
     <a href="../extensions/">Extensions</a>
@@ -77,8 +77,8 @@
 <div class="table wide"><table class="progs">
 <thead><tr><th>Program</th><th>Checked</th><th>Runs here</th><th>Asks first</th><th>Diffs</th><th>Switches model</th><th>Team tools</th><th>Library MCP</th><th>Library skills</th><th>Pool</th></tr></thead>
 <tbody>
-<tr><td><b>Claude Code</b> <code>claude</code></td><td>2.1.340</td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td></tr>
-<tr><td><b>Codex CLI</b> <code>codex</code></td><td>0.172.0</td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td></tr>
+<tr><td><b>Claude Code</b> <code>claude</code><small>No ACP: it can only use the pool and get the Library</small></td><td>2.1.340</td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td></tr>
+<tr><td><b>Codex CLI</b> <code>codex</code><small>No ACP: it can only use the pool and get the Library</small></td><td>0.172.0</td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td></tr>
 <tr><td><b>Gemini CLI (legacy)</b> <code>gemini</code></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="yes" title="Yes">✓</span></td></tr>
 <tr><td><b>Antigravity CLI</b> <code>antigravity</code></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="yes" title="Yes">✓</span></td></tr>
 <tr><td><b>OpenCode</b> <code>opencode</code></td><td>2.4.6</td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td><td><span class="yes" title="Yes">✓</span></td></tr>
@@ -102,6 +102,11 @@
 <tr><td><b>Cursor CLI</b> <code>cursor</code></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="no" title="No">—</span></td></tr>
 <tr><td><b>Kiro CLI</b> <code>kiro</code></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="no" title="No">—</span></td></tr>
 <tr><td><b>Auggie (Augment)</b> <code>auggie</code></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="no" title="No">—</span></td></tr>
+<tr><td><b>Qoder CLI (China)</b> <code>qodercn</code><small>Needs its own account&#39;s sign-in</small></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="no" title="No">—</span></td></tr>
+<tr><td><b>Devin</b> <code>devin</code><small>Needs its own account&#39;s sign-in</small></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="no" title="No">—</span></td></tr>
+<tr><td><b>Kilo</b> <code>kilo</code></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="no" title="No">—</span></td></tr>
+<tr><td><b>MiMo Code</b> <code>mimo</code></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="no" title="No">—</span></td></tr>
+<tr><td><b>Oh My Pi</b> <code>omp</code></td><td class="none" colspan="8">Not run in Paddock yet</td><td><span class="no" title="No">—</span></td></tr>
 </tbody></table></div>
 <p>This table is made from the same records in Paddock&#39;s code as the repository&#39;s own docs, so it changes when they do.</p>
 <h2 id="any-model">Only Claude Code and Codex start on any model<a class="hash" href="#any-model" aria-hidden="true" tabindex="-1">#</a></h2>

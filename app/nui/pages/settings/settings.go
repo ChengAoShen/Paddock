@@ -24,6 +24,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 func init() {
@@ -37,7 +38,6 @@ type state struct {
 	rule *ruleForm
 	by   string  // the rules shown: "" (all), "agent", "project", "device", "pattern"
 	net  netForm // the Network section (network.go)
-	lan  lanForm // sharing the pool on the local network (lanshare.go)
 	// sec is the category chosen (sections.go); asked, the link already
 	// followed; jump, a phone's list still to scroll to it.
 	sec   section
@@ -48,6 +48,11 @@ type state struct {
 func view(c *ui.Context, p *nui.Page) {
 	root := ui.Column(c)
 	st := ui.Local(root, "settings", func() state { return state{} })
+	if to := devicesLink(p.Query("section")); to != "" {
+		// What moved to Devices: an old link goes there.
+		p.Replace(to)
+		return
+	}
 	cur := chosen(p, st)
 	root.Children(func() {
 		if listed(p) {
@@ -106,16 +111,6 @@ func run(p *nui.Page, st *state, what string, fn func() error, done ...func(erro
 func appearance(c *ui.Context, p *nui.Page) {
 	s := p.App.Settings()
 	group(c, nui.T("Appearance"), func() {
-		// A phone always opens on its first tab, the Overview (SPEC §9):
-		// the choice is the computer's only.
-		if !p.Phone {
-			nui.SettingRow(c, nui.T("Use Overview as home page"), "", func() {
-				on := s.HomeAsStart
-				if nui.Toggle(c, &on).Label(nui.T("Use Overview as home page")).Changed() {
-					p.App.SaveSettings(func(s *nui.Settings) { s.HomeAsStart = on })
-				}
-			})
-		}
 		nui.SettingRow(c, nui.T("Theme"), "", func() {
 			theme := s.Theme
 			if nui.Seg(c, &theme, nui.Opts("system", nui.T("System"), "light", nui.T("Light"), "dark", nui.T("Dark"))).Changed() {
@@ -192,7 +187,7 @@ func accentSwatches(c *ui.Context, p *nui.Page, chosen string) {
 		for _, a := range nui.Accents {
 			hex := a.Hex
 			on := strings.EqualFold(chosen, hex)
-			b := ui.ButtonBase(c.Key(hex)).Size(22, 22).Radius(11).Background(nui.ParseHex(hex, k.Accent)).
+			b := kit.Fill(ui.ButtonBase(c.Key(hex)).Size(22, 22), nui.ParseHex(hex, k.Accent), 11).
 				Label(nui.T(a.Name)).Tooltip(nui.T(a.Name))
 			if on {
 				// The ring: the panel's color, then the accent's (box-shadow
@@ -342,30 +337,6 @@ func about(c *ui.Context, p *nui.Page, st *state, joined bool) {
 		if sourceShown(p) {
 			sourceRow(c, p)
 		}
-	})
-}
-
-// remoteSection is the relay of this computer's Hub (desktop): on by
-// default, off for the local network and private networks only. On the
-// same local network a phone connects directly either way.
-func remoteSection(c *ui.Context, p *nui.Page, st *state) {
-	rs, ok := p.App.Backend().(nui.RelaySetting)
-	pf := p.App.Platform()
-	if !ok || pf.Phone || pf.Browser {
-		return
-	}
-	d := nui.Load(p.App, "settings:relay", func(context.Context, client.Source) (bool, error) { return rs.RelayEnabled(), nil })
-	group(c, nui.T("Phones & remote"), func() {
-		tipRow(c, nui.T("Use the relay when the phone is not on the same network"),
-			nui.T("End-to-end encrypted. On the same network the phone connects directly."), func() {
-				on := nui.Chosen(p.App, "settings:relay", d.Value)
-				if nui.Toggle(c, &on).Label(nui.T("Use the relay when the phone is not on the same network")).Disabled(!d.Ready || st.busy == "relay").Changed() {
-					run(p, st, "relay", func() error {
-						defer p.App.Update(func() { p.App.Reload("settings:relay") })
-						return rs.SetRelayEnabled(on)
-					}, nui.Choose(p.App, "settings:relay", !on, on))
-				}
-			})
 	})
 }
 

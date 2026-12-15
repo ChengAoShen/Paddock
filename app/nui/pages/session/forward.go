@@ -25,16 +25,29 @@ type elsewhere struct {
 	ok      bool
 	node    string // the Hub's name of the node; "" is the Hub's own machine
 	machine string // the machine's name as shown
+	// needFull: the conversation runs on another machine, and this
+	// device may not have the Hub forward a port (less than full
+	// permission): a localhost link says so instead of opening dead.
+	needFull bool
 }
 
 func whereRuns(p *nui.Page, w *client.Workspace, ag client.Agent) elsewhere {
-	// The Hub forwards ports for devices with full permission only: the
-	// others open the link as it is.
-	if p.Phone || w == nil || !nui.Can(w, "full") {
+	if p.Phone || w == nil {
 		return elsewhere{}
 	}
 	if _, ok := p.App.Backend().(nui.PortForwards); !ok {
 		return elsewhere{}
+	}
+	machine := ag.Device
+	if machine == "" {
+		machine = w.Hub.Name
+	}
+	if nui.IsHere(w, machine) {
+		return elsewhere{} // this computer: its own loopback
+	}
+	// The Hub forwards ports for devices with full permission only.
+	if !nui.Can(w, "full") {
+		return elsewhere{needFull: true, machine: nui.MachineName(machine)}
 	}
 	onHub := ag.Device == "" || ag.Device == w.Hub.Name
 	for _, d := range w.Devices {
@@ -112,6 +125,11 @@ type forwardAsk struct {
 func followLink(p *nui.Page, st *state, svc ui.Services, link string) {
 	if host, port, ok := localTarget(link); ok && st.runs.ok {
 		st.forward = &forwardAsk{open: true, url: link, at: st.runs, host: host, port: port}
+		return
+	}
+	if _, _, ok := localTarget(link); ok && st.runs.needFull {
+		p.App.ToastAction(nui.T("This address is on {0}. Opening it from here needs full permission on the Hub.", st.runs.machine),
+			nui.T("Open here anyway"), func() { openLink(p, svc, link) })
 		return
 	}
 	if to, ok := pagePath(link); ok {

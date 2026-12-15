@@ -24,20 +24,20 @@ type CreateTeamRequest struct {
 	Workers  []MemberSpec `json:"workers,omitempty"`
 	// Worktree gives the lead its own worktree (default true in a repo).
 	Worktree    *bool `json:"worktree,omitempty"`
-	Gateway     bool  `json:"gateway,omitempty"` // ignored: the gateway is the default
-	Direct      bool  `json:"direct,omitempty"`  // agents bypass Paddock's gateway
-	AutoApprove bool  `json:"auto_approve,omitempty"`
+	Gateway     bool  `json:"gateway,omitempty"`      // ignored: the gateway is the default
+	Direct      bool  `json:"direct,omitempty"`       // agents bypass Paddock's gateway
+	AutoApprove bool  `json:"auto_approve,omitempty"` // older clients: the lead starts in bypass
 	// Pool sends the team's agents through the quota pool even where an
 	// agent's default is Direct; Only holds them to one vendor's own
 	// accounts ("claude", "codex"), as agentd's CreateRequest has them.
 	// With none of Direct, Pool and Only each agent's default decides.
 	Pool bool   `json:"pool,omitempty"`
 	Only string `json:"only,omitempty"`
-	// Advisor adds an advisor to the team (advisor.go); the
+	// Advisor adds an advisor to the team (internal/team/advisor); the
 	// executor_advisor template has one whether asked or not.
 	Advisor *AdvisorSpec `json:"advisor,omitempty"`
 	// Review is the rule "when done, X reviews, at most N rounds" on all
-	// the team's working agents (review.go).
+	// the team's working agents (advising.go, internal/team/advisor).
 	Review *ReviewRuleSpec `json:"review,omitempty"`
 	// Lang is the language of the app that asks ("zh", "en"): the lead's
 	// default name is in it (leadName).
@@ -59,37 +59,66 @@ func (req CreateTeamRequest) way() (direct, pool bool, only string) {
 	return false, req.Pool, ""
 }
 
-// ensureTeam puts a session that is in no team into a new single-agent
+// EnsureTeam puts a session that is in no team into a new single-agent
 // team as its lead (so it can delegate and message).
-func (h *Hub) ensureTeam(me store.Session) store.Session {
+func (h *Hub) EnsureTeam(me store.Session) store.Session {
 	if me.Team != "" {
 		return me
 	}
 	meta, _ := h.m.Session(me.ID)
-	task, _ := h.db.CreateTask(store.Task{Title: firstNonEmpty(me.Title, "Task of "+me.ID), Branch: me.Branch, Status: "open"})
-	if me.Repo != "" {
-		if p, err := h.db.ProjectFor(me.Repo); err == nil {
-			task.Project = p.ID
-		}
-	}
-	set, _ := json.Marshal(Settings{Direct: !meta.Gateway, Pool: meta.Gateway && meta.Only == "", Only: meta.Only,
-		AutoApprove: meta.AutoApprove, Mode: meta.Mode})
-	t, err := h.db.CreateTeam(store.Team{Task: task.ID, Template: TemplateSingle, Lead: me.ID, Settings: set})
+	set, _ := json.Marshal(Settings{Direct: !meta.Gateway, Pool: meta.Gateway && meta.Only == "", Only: meta.Only})
+	t, err := h.db.CreateTeam(store.Team{Template: TemplateSingle, Lead: me.ID, Settings: set,
+		Title: FirstNonEmpty(me.Title, "Task of "+me.ID), Branch: me.Branch, Project: h.ProjectOf(me)})
 	if err != nil {
 		return me
 	}
 	// a conversation made a team on its own (it delegated): its lead is
 	// named in the language the person writes to it in
 	hist, _ := h.db.Messages(me.ID)
-	lang := langOf(hist)
+	lang := LangOf(hist)
 	me, _ = h.db.UpdateSession(me.ID, func(x *store.Session) {
 		x.Team, x.Role = t.ID, "lead"
 		if x.Name == "" {
 			x.Name, x.NameSource = defaultLeadName(lang), store.NameSystem
 		}
 	})
-	h.teamEvent(t.ID, "member", me)
+	h.TeamEvent(t.ID, "member", me)
 	return me
+}
+
+// ProjectOf is the project of a session's repository, as CreateTeam finds
+// it for a team's lead ("" outside one): the task of a team a conversation
+// makes by itself belongs to it too, so the board and the lists put the
+// team under its project.
+func (h *Hub) ProjectOf(me store.Session) string {
+	repo := me.Repo
+	if !agentd.IsLocalNode(me.Device) {
+		if repo == "" {
+			return ""
+		}
+		if p, err := h.db.ProjectFor(me.Device + ":" + repo); err == nil {
+			return p.ID
+		}
+		return ""
+	}
+	if repo == "" && me.Dir != "" {
+		// a conversation in the repository itself, with no worktree
+		if top, err := worktree.Root(me.Dir); err == nil {
+			repo = top
+		}
+	}
+	if repo == "" {
+		return ""
+	}
+	main, err := worktree.MainRoot(repo)
+	if err != nil {
+		main = repo
+	}
+	p, err := h.db.ProjectForCheckout("local", main, worktree.RemoteURL(main), "session")
+	if err != nil {
+		return ""
+	}
+	return p.ID
 }
 
 // CreateTeam starts a team for a task from a template.
@@ -141,7 +170,7 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 		// cloned) there.
 		dir = req.Lead.Dir
 		if dir == "" {
-			mapped, err := h.localCheckoutOn(ctx, firstNonEmpty(req.Dir, "."), req.Lead.Device)
+			mapped, err := h.localCheckoutOn(ctx, FirstNonEmpty(req.Dir, "."), req.Lead.Device)
 			if err != nil {
 				return TeamStatus{}, err
 			}
@@ -164,14 +193,14 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 	if req.Worktree != nil {
 		wt = *req.Worktree && (isRepo || remoteLead)
 	}
-	title := firstNonEmpty(req.Title, firstLine(req.Description, 80), filepath.Base(firstNonEmpty(repo, dir)))
+	title := FirstNonEmpty(req.Title, FirstLine(req.Description, 80), filepath.Base(FirstNonEmpty(repo, dir)))
 	// With no first message the session has no title yet: agentd names it
 	// from the first one, and the task is called after the project till then.
 	sessionTitle := title
 	if alone || idleLead {
 		sessionTitle = ""
 	}
-	task := store.Task{Title: title, Description: req.Description}
+	task := store.Team{Title: title, Description: req.Description}
 	if isRepo {
 		main, err := worktree.MainRoot(repo)
 		if err != nil {
@@ -183,66 +212,67 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 		}
 		task.Project = p.ID
 	}
-	task, err := h.db.CreateTask(task)
-	if err != nil {
-		return TeamStatus{}, err
-	}
 	direct, pool, only := req.way()
-	set := Settings{Direct: direct, Pool: pool, Only: only, AutoApprove: req.AutoApprove, Mode: req.Lead.Mode, Roster: req.Workers}
+	set := Settings{Direct: direct, Pool: pool, Only: only, Roster: req.Workers}
+	if req.AutoApprove && req.Lead.Mode == "" {
+		req.Lead.Mode = agentd.ModeBypass // the older "auto-approve": the lead's mode
+	}
 	sb, _ := json.Marshal(set)
-	t, err := h.db.CreateTeam(store.Team{Task: task.ID, Name: title, Template: req.Template, Settings: sb})
+	t, err := h.db.CreateTeam(store.Team{Name: title, Template: req.Template, Settings: sb,
+		Title: task.Title, Description: task.Description, Project: task.Project})
 	if err != nil {
 		return TeamStatus{}, err
 	}
-	leadName, leadSource := normName(req.Lead.Name), store.NameUser
+	leadName, leadSource := NormName(req.Lead.Name), store.NameUser
 	if leadName == "" {
 		leadName, leadSource = defaultLeadName(req.Lang), store.NameSystem
 	}
-	lead, leadMeta, err := h.spawn(ctx, spawnReq{
-		create: agentd.CreateRequest{Agent: req.Lead.Agent, Dir: dir, Worktree: wt, Base: strings.TrimSpace(req.Base), Model: req.Lead.Model, Mode: req.Lead.Mode,
-			Direct: direct, Pool: pool, Only: only, AutoApprove: req.AutoApprove, Title: sessionTitle, Node: req.Lead.Device},
-		row: store.Session{Team: t.ID, Role: "lead", Name: leadName, Origin: "team", NameSource: leadSource, DelegatedBy: store.ToHuman,
+	lead, leadMeta, err := h.Spawn(ctx, SpawnRequest{
+		Create: agentd.CreateRequest{Agent: req.Lead.Agent, Dir: dir, Worktree: wt, Base: strings.TrimSpace(req.Base), Model: req.Lead.Model, Mode: req.Lead.Mode,
+			Direct: direct, Pool: pool, Only: only, Title: sessionTitle, Node: req.Lead.Device},
+		Row: store.Session{Team: t.ID, Role: "lead", Name: leadName, Origin: "team", NameSource: leadSource, DelegatedBy: store.ToHuman,
 			TaskText: req.Description},
-		prefix: req.Lead.Brief,
+		Prefix: req.Lead.Brief,
 	})
 	if err != nil {
 		h.dropTeam(t.ID) // a start that failed leaves no empty team behind
 		return TeamStatus{}, err
 	}
-	_, _ = h.db.UpdateTeam(t.ID, func(x *store.Team) { x.Lead = lead.ID })
-	_ = h.db.UpdateTask(task.ID, "running", leadMeta.Branch)
+	_, _ = h.db.UpdateTeam(t.ID, func(x *store.Team) { x.Lead, x.Branch = lead.ID, FirstNonEmpty(leadMeta.Branch, x.Branch) })
 	if req.Advisor != nil {
-		c, err := h.startAdvisor(ctx, t.ID, lead, newAdvisorConfig(*req.Advisor))
+		c, err := h.startAdvisor(ctx, t.ID, lead, NewAdvisorConfig(*req.Advisor))
 		if err != nil {
+			h.abortTeam(ctx, t.ID)
 			return TeamStatus{}, fmt.Errorf("the advisor: %w", err)
 		}
-		if err := h.putAdvisor(t.ID, &c); err != nil {
+		if err := h.PutAdvisor(t.ID, &c); err != nil {
+			h.abortTeam(ctx, t.ID)
 			return TeamStatus{}, err
 		}
 	}
 	if req.Review != nil && !req.Review.By.Self {
-		if err := h.reviews.putRule(t.ID, req.Review.rule("")); err != nil {
+		if err := h.PutRule(t.ID, req.Review.Rule("")); err != nil {
 			return TeamStatus{}, err
 		}
 	}
-	h.teamEvent(t.ID, "team", map[string]string{"status": "active", "template": req.Template})
+	h.TeamEvent(t.ID, "team", map[string]string{"status": "active", "template": req.Template})
 
 	var prompt string
 	switch req.Template {
 	case TemplateSingle, TemplateAdvised:
 		if alone {
-			if c, ok := h.advisorOf(t.ID); ok {
-				h.addPrefix(lead.ID, "[Paddock team] "+executorPrompt(lead, c)) // told with the person's first message
+			if c, ok := h.AdvisorOf(t.ID); ok {
+				h.AddPrefix(lead.ID, "[Paddock team] "+executorPrompt(lead, c)) // told with the person's first message
 			}
 			return h.TeamStatus(t.ID) // idle: nothing is sent to the agent
 		}
 		prompt = req.Description
-		if c, ok := h.advisorOf(t.ID); ok {
+		if c, ok := h.AdvisorOf(t.ID); ok {
 			prompt = executorPrompt(lead, c) + "\n\n## Task\n\n" + req.Description
 		}
 	case TemplateLead:
 		if idleLead {
-			h.addPrefix(lead.ID, "[Paddock team] "+h.withAdvisorNote(t.ID, h.leadPrompt(lead, req)))
+			h.AddPrefix(lead.ID, "[Paddock team] "+h.withAdvisorNote(t.ID, h.leadPrompt(lead, req)))
 			return h.TeamStatus(t.ID) // idle: the person's first message is the task
 		}
 		prompt = h.leadPrompt(lead, req) + "\n\n## Task\n\n" + req.Description
@@ -250,13 +280,14 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 		var vs []store.Session
 		for i, w := range req.Workers {
 			nm := workerName{By: store.ToHuman}
-			if normName(w.Name) != "" {
-				nm.Name, nm.Source = h.uniqueName(t.ID, w.Name), store.NameUser
+			if NormName(w.Name) != "" {
+				nm.Name, nm.Source = h.UniqueName(t.ID, w.Name), store.NameUser
 			} else {
 				nm.Name, nm.Source = fallbackName(h.takenNames(store.Session{Team: t.ID}, ""), req.Lang), store.NameFallback
 			}
-			x, _, err := h.spawnWorker(ctx, lead, t.ID, w, nm, firstNonEmpty(w.Role, fmt.Sprintf("version %d", i+1)), req.Description, "versions")
+			x, _, err := h.spawnWorker(ctx, lead, t.ID, w, nm, FirstNonEmpty(w.Role, fmt.Sprintf("version %d", i+1)), req.Description, "versions")
 			if err != nil {
+				h.abortTeam(ctx, t.ID)
 				return TeamStatus{}, fmt.Errorf("worker %s: %w", nm.Name, err)
 			}
 			if nm.Source == store.NameFallback {

@@ -1,7 +1,10 @@
 package client
 
 import (
-	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 )
@@ -13,7 +16,7 @@ func TestDeviceZoneNeverEmpty(t *testing.T) {
 	t.Setenv("TZ", "")
 	for _, loc := range []*time.Location{time.FixedZone("", 8*3600), time.FixedZone("", 0), time.FixedZone("", 5*3600+1800)} {
 		time.Local = loc
-		if z := DeviceZone(); z == "" || !validZone(z) {
+		if z := DeviceZone(); z == "" || !ValidZone(z) {
 			t.Fatalf("DeviceZone() = %q for %v", z, loc)
 		}
 	}
@@ -28,37 +31,47 @@ func TestDeviceZoneNeverEmpty(t *testing.T) {
 	}
 }
 
-// Two devices in different zones both get the Hub's 我的时区, and
-// changing it leaves saved rules' zones alone.
-func TestMyZoneSharedAcrossDevices(t *testing.T) {
-	m := NewMock(false)
-	if _, err := m.SetTimeZone(context.Background(), "Asia/Shanghai"); err != nil {
-		t.Fatal(err)
-	}
-	defer func(l *time.Location) { time.Local = l }(time.Local)
-	for _, dev := range []string{"America/New_York", "Europe/Berlin"} {
-		time.Local, _ = time.LoadLocation(dev)
-		w, _ := m.Workspace(context.Background())
-		if w.MyZone != "Asia/Shanghai" || ZoneOr(w, "") != "Asia/Shanghai" {
-			t.Fatalf("device in %s: MyZone %q", dev, w.MyZone)
+// The first device sets an unset 我的时区 and later reads only read it; a
+// device the Hub refuses the setting tries once, not on every read.
+func TestMyZoneSetOnceNotEveryRead(t *testing.T) {
+	for _, refuse := range []bool{false, true} {
+		var mu sync.Mutex
+		stored, puts := "", 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/v1/settings/timezone" {
+				http.NotFound(w, r)
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if r.Method == http.MethodPut {
+				puts++
+				if refuse {
+					http.Error(w, `{"error":"view permission"}`, http.StatusForbidden)
+					return
+				}
+				var in timezoneWire
+				json.NewDecoder(r.Body).Decode(&in)
+				if stored == "" || !in.IfUnset {
+					stored = in.TZ
+				}
+			}
+			json.NewEncoder(w).Encode(timezoneWire{TZ: stored})
+		}))
+		l := &Live{agentd: &Agentd{Base: server.URL, HTTP: server.Client()}}
+		var got string
+		for range 5 {
+			got = l.myZone(t.Context())
 		}
-	}
-	r, err := m.SaveAutoRule(context.Background(), AutoRule{Name: "Daily", When: AutoWhen{Kind: WhenSchedule, Cron: "0 9 * * *", TZ: "Asia/Shanghai"},
-		Where: AutoWhere{Dir: "/tmp"}, What: AutoWhat{Do: DoTask, Text: "x"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := m.SetTimeZone(context.Background(), "Europe/London"); err != nil {
-		t.Fatal(err)
-	}
-	rules, _ := m.AutoRules(context.Background())
-	for _, x := range rules {
-		if x.ID == r.ID && x.When.TZ != "Asia/Shanghai" {
-			t.Fatalf("rule moved to %q", x.When.TZ)
+		server.Close()
+		switch {
+		case puts != 1:
+			t.Fatalf("refused %v: %d PUTs over 5 reads, want 1", refuse, puts)
+		case !refuse && (got == "" || stored != got):
+			t.Fatalf("the first device did not set it: read %q, stored %q", got, stored)
+		case refuse && got != "":
+			t.Fatalf("refused, yet read %q", got)
 		}
-	}
-	if _, err := m.SetTimeZone(context.Background(), ""); err == nil {
-		t.Fatal("saved an empty zone")
 	}
 }
 

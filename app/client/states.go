@@ -4,29 +4,33 @@ import "paddock/internal/agents"
 
 // The one boundary between the workspace and internal/agents (B3). Every
 // agent's State, Waiting and Background and every task's State come from
-// the Hub's snapshot when the agent or task is in it; else (a Hub older
-// than /v1/snapshot, the mock, a row the snapshot does not have yet: a
-// queued agent, one started between two reads) from the same
-// internal/agents functions over the workspace's own fields. Nothing else
-// in the App derives a state; Agent.Status stays the program's status, for
-// what acts on the program (stop, resume, the composer).
+// the Hub's snapshot (internal/team/snapshot.go); the App works none of
+// them out. A Hub older than the snapshot and the sample workspace, which
+// plays a Hub, are the exception, in oldhub.go (DeriveStates). A row the
+// snapshot does not have yet (one started between two reads) has no State
+// until the next read: its dot shows its program's Status meanwhile
+// (Agent.Shown). Agent.Status stays the program's status, for what acts
+// on the program (stop, resume, the composer).
 
-// applyStates fills the workspace's states and counts.
-func applyStates(w *Workspace) {
-	pending := map[string]int{}
-	for _, p := range w.Approvals {
-		pending[p.SessionID]++
+// applyStates fills the workspace's states and counts from snap, the
+// Hub's snapshot; derive: the Hub has none (older than 0.0.20).
+func applyStates(w *Workspace, snap *Snapshot, derive bool) {
+	if snap == nil {
+		if derive {
+			DeriveStates(w)
+		} else {
+			w.Counts = CountsOf(w.Agents)
+		}
+		return
 	}
 	snapAgents, snapTasks, byLead := map[string]agents.Agent{}, map[string]agents.Task{}, map[string]agents.Task{}
-	if s := w.Snapshot; s != nil {
-		for _, a := range s.Agents {
-			snapAgents[a.ID] = a
-		}
-		for _, t := range s.Tasks {
-			snapTasks[t.ID] = t
-			if t.Lead != "" {
-				byLead[t.Lead] = t
-			}
+	for _, a := range snap.Agents {
+		snapAgents[a.ID] = a
+	}
+	for _, t := range snap.Tasks {
+		snapTasks[t.ID] = t
+		if t.Lead != "" {
+			byLead[t.Lead] = t
 		}
 	}
 	// A team's Task carries the team id; the snapshot names it by its
@@ -45,9 +49,7 @@ func applyStates(w *Workspace) {
 		if x, ok := snapAgents[a.ID]; ok {
 			a.State, a.Waiting = x.State, x.Waiting
 			a.Background = x.State == agents.Idle && x.Background > 0
-			return
 		}
-		derive(a, pending[a.ID])
 	}
 	for i := range w.Agents {
 		fill(&w.Agents[i])
@@ -55,55 +57,14 @@ func applyStates(w *Workspace) {
 	for i := range w.EndedSubs {
 		fill(&w.EndedSubs[i])
 	}
-	byTask := map[string][]agents.Agent{}
-	for _, a := range w.Agents {
-		if a.Planned || a.Draft || a.BgTask != "" {
-			continue // as CountsOf and TaskStateOf
-		}
-		byTask[a.TaskID] = append(byTask[a.TaskID], asAgent(a))
-	}
 	for i := range w.Tasks {
 		t := &w.Tasks[i]
 		if x, ok := snapTask(*t); ok {
 			t.State = x.State
-		} else {
-			t.State = agents.TaskState(byTask[t.ID], !t.Accepted.IsZero(), taskDone(w, *t))
 		}
 		t.Status, t.Progress = statusOf(t.State), progressOf(t.State)
 	}
 	w.Counts = CountsOf(w.Agents)
-}
-
-// derive fills an agent's State, Waiting and Background from its own
-// fields with internal/agents (no snapshot row for it).
-func derive(a *Agent, approvals int) {
-	in := signalsOf(*a, approvals)
-	a.State, a.Waiting = agents.StateOf(in), agents.ItemsOf(in)
-	a.Background = a.State == agents.Idle && agents.BackgroundOf(in) > 0
-}
-
-// TaskStateOf is a task's State: the one filled in (the snapshot's, or
-// applyStates'), else derived the same way from a workspace whose states
-// were never filled (a page's own sample).
-func TaskStateOf(w *Workspace, t Task) State {
-	if t.State != "" {
-		return t.State
-	}
-	pending := map[string]int{}
-	for _, p := range w.Approvals {
-		pending[p.SessionID]++
-	}
-	var as []agents.Agent
-	for _, a := range w.Agents {
-		if a.TaskID != t.ID || a.Planned || a.Draft || a.BgTask != "" {
-			continue
-		}
-		if a.State == "" {
-			derive(&a, pending[a.ID])
-		}
-		as = append(as, asAgent(a))
-	}
-	return agents.TaskState(as, !t.Accepted.IsZero(), taskDone(w, t))
 }
 
 // CountsOf are agents.Count over a list of the workspace's agents (filled
@@ -119,62 +80,19 @@ func CountsOf(as []Agent) Counts {
 	return agents.Count(out)
 }
 
-// taskDone is TaskState's done for a task the snapshot lacks: its team's
-// status is done (the Hub's rule), or its lead reported done; a solo conversation idle after a turn (agents.SoloDone).
-func taskDone(w *Workspace, t Task) bool {
-	if t.teamDone {
-		return true // the team's status, as the Hub reads it
-	}
-	for _, a := range w.Agents {
-		if a.ID != t.Lead {
-			continue
-		}
-		if t.Template == "solo" && a.TaskID == a.ID {
-			return agents.SoloDone(signalsOf(a, 0))
-		}
-		return a.ReportStatus == agents.ReportDone
-	}
-	return false
-}
-
-// signalsOf is what agents.StateOf reads, from an agent's own fields.
-func signalsOf(a Agent, approvals int) agents.Signals {
-	raw := string(a.Status)
-	if a.Status == StatusQueued {
-		raw = agents.ProcStarting // about to start: busy, as starting is
-	}
-	in := agents.Signals{Process: raw, Approvals: approvals, Report: a.ReportStatus,
-		HandedOff: a.Role == RoleHistory || a.HandedTo != "", Turns: a.Turns}
-	switch {
-	case a.Role == RoleSubagent:
-		in.Sub, in.SubStatus = true, raw // by its tool result or task state
-	case a.Status == StatusDone:
-		// no program status: a member whose turn is over (the mock's
-		// word). Its program still runs, as an idle one's does.
-		in.Process = agents.ProcIdle
-	}
-	if a.Outage != nil {
-		in.Outage, in.OutageRunning = true, a.Outage.Running
-	}
-	if a.Background {
-		in.Background = 1
-	}
-	return in
-}
-
 // asAgent places a workspace agent among agents' roles (矛盾清单, 角色对照).
 func asAgent(a Agent) agents.Agent {
 	role := agents.RoleWorker
-	switch a.Role {
-	case RoleLead:
-		role = agents.RoleLead
-	case RoleReviewer:
-		role = agents.RoleReviewer
-	case RoleSubagent:
-		role = agents.RoleHelper
-	case RoleAdvisor, RoleSecretary:
+	switch {
+	case a.Role.IsBot():
 		role = agents.RoleResident
-	case RoleHistory:
+	case a.Role == RoleLead:
+		role = agents.RoleLead
+	case a.Role == RoleReviewer:
+		role = agents.RoleReviewer
+	case a.Role == RoleSubagent:
+		role = agents.RoleHelper
+	case a.Role == RoleHistory:
 		role = agents.RoleHistory
 	}
 	bg := 0

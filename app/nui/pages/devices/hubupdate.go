@@ -49,7 +49,7 @@ func stepText(s nui.HubUpdateStep, hub string) string {
 	case "installing":
 		return nui.T("Installing")
 	case "restarting":
-		return nui.T("Paddock is restarting (the computer is not)")
+		return nui.T("Paddock is restarting")
 	case "reconnecting":
 		return nui.T("Reconnecting to {0}", hub)
 	}

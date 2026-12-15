@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/newmenu"
 	"paddock/app/nui/nuitest"
@@ -19,7 +20,7 @@ import (
 
 // projectApps are two devices on one Hub (the sample): a desktop and a
 // phone.
-func projectApps(t *testing.T, m *client.Mock, start string, w int) (*nui.App, *ui.Tester) {
+func projectApps(t *testing.T, m *sample.Mock, start string, w int) (*nui.App, *ui.Tester) {
 	t.Helper()
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
@@ -31,7 +32,7 @@ func projectApps(t *testing.T, m *client.Mock, start string, w int) (*nui.App, *
 	return a, tt
 }
 
-func phoneBoard(t *testing.T, m *client.Mock) *ui.Tester {
+func phoneBoard(t *testing.T, m *sample.Mock) *ui.Tester {
 	t.Helper()
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, Phone: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
@@ -45,7 +46,7 @@ func phoneBoard(t *testing.T, m *client.Mock) *ui.Tester {
 
 // newTaskCards are the projects the "＋ New" menu's New conversation
 // offers.
-func newTaskCards(t *testing.T, m *client.Mock) []string {
+func newTaskCards(t *testing.T, m *sample.Mock) []string {
 	t.Helper()
 	a, _ := projectApps(t, m, "/settings", 1440)
 	var out []string
@@ -57,7 +58,7 @@ func newTaskCards(t *testing.T, m *client.Mock) []string {
 
 // whereListed says in which lists a project's name shows: the sidebar,
 // New task's cards and ⌘K on a desktop, the board on a phone.
-func whereListed(t *testing.T, m *client.Mock, name string) []string {
+func whereListed(t *testing.T, m *sample.Mock, name string) []string {
 	t.Helper()
 	var out []string
 	_, tt := projectApps(t, m, "/settings", 1440)
@@ -87,7 +88,7 @@ func whereListed(t *testing.T, m *client.Mock, name string) []string {
 func TestProjectRemoveFromList(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
-	m := client.NewMock(false)
+	m := sample.New(false)
 	if got := whereListed(t, m, "Research"); len(got) != 4 {
 		t.Fatalf("before: Research is listed in %v", got)
 	}
@@ -148,7 +149,7 @@ func TestProjectFolderGone(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	for state, mark := range map[string]string{"gone": "Folder no longer exists", "away": "Disk not connected"} {
-		m := client.NewMock(false)
+		m := sample.New(false)
 		m.SetProjectFolder("infra", state)
 		_, tt := projectApps(t, m, "/settings", 1440)
 		if !tt.HasText(mark) {
@@ -187,7 +188,7 @@ func TestProjectShots(t *testing.T) {
 		nui.SetLang("en")
 		client.SetLanguage("en", true)
 	}()
-	m := client.NewMock(false)
+	m := sample.New(false)
 	m.SetProjectFolder("paddock", "gone")
 	m.SetProjectFolder("web", "away")
 	a, tt := projectApps(t, m, "/settings", 1440)

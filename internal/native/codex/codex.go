@@ -1,7 +1,7 @@
 // Package codex is an ACP agent that drives the Codex CLI through its own
 // protocol, `codex app-server` (JSON-RPC 2.0 over stdio, v2 thread/turn
-// API). agentd launches it over stdio as the "native" Codex agent, in place
-// of the npx ACP adapter.
+// API). agentd launches it over stdio for every Codex session (the only
+// way since 0.0.22, docs/AGENTS.md; before, codex-acp was the default).
 //
 // Each ACP session runs its own app-server child, started on session/new
 // or session/load and stopped when the ACP connection ends. One child per
@@ -16,10 +16,13 @@
 //	             read: on-request let a small model run a write in the
 //	             sandbox and say it was denied), read-only sandbox
 //	auto         on-request, workspace-write sandbox (default)
+//	agent        auto with Codex's own reviewer agent answering what it
+//	             asks (approvalsReviewer auto_review): Paddock's Auto
 //	full-access  never ask, no sandbox
 //
 // The model and the reasoning effort are config options, their choices
-// read from the app-server's model/list; a change goes with the next
+// read from the app-server's model/list, and so is Codex's collaboration
+// mode (default or plan: Paddock's plan mode); a change goes with the next
 // turn/start. What a session starts with beyond its directory comes in
 // session/new's _meta.paddock (see Launch). Codex's own commands (/compact,
 // /review and its kin, /goal) and its skills are slash commands of the
@@ -31,6 +34,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"sync"
@@ -235,7 +239,7 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		var req struct {
 			SessionID string `json:"sessionId"`
 			ConfigID  string `json:"configId"`
-			Value     string `json:"value"`
+			Value     any    `json:"value"` // a string, or a boolean option's true or false
 		}
 		if err := json.Unmarshal(params, &req); err != nil {
 			return nil, bad(err)
@@ -244,7 +248,11 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		if err != nil {
 			return nil, err
 		}
-		if err := s.setConfig(req.ConfigID, req.Value); err != nil {
+		value := ""
+		if req.Value != nil {
+			value = fmt.Sprint(req.Value)
+		}
+		if err := s.setConfig(req.ConfigID, value); err != nil {
 			return nil, bad(err)
 		}
 		return map[string]any{"configOptions": s.configOptions()}, nil
@@ -274,8 +282,9 @@ func (a *agent) open(ctx context.Context, req acp.LoadSessionRequest) (*session,
 	}
 	l := launchOf(req.Meta)
 	s := &session{agent: a, cwd: cwd, mode: defaultMode, items: map[string]*acp.ToolCall{}, threads: map[string]string{}}
-	args := append(appServerArgs(os.Getenv(BaseURLEnv), req.McpServers), l.Args...)
-	proc, err := startAppServer(ctx, a.opts, cwd, args, acp.Handlers{Request: s.serverRequest, Notify: s.serverNotify})
+	args, env := appServerArgs(os.Getenv(BaseURLEnv), req.McpServers)
+	args = append(args, l.Args...)
+	proc, err := startAppServer(ctx, a.opts, cwd, args, env, acp.Handlers{Request: s.serverRequest, Notify: s.serverNotify})
 	if err != nil {
 		return nil, err
 	}
@@ -291,6 +300,7 @@ func (a *agent) open(ctx context.Context, req acp.LoadSessionRequest) (*session,
 	}
 	if len(l.Config) > 0 {
 		params["config"] = l.Config
+		s.reviewer, _ = l.Config["approvals_reviewer"].(string)
 	}
 	if l.Instructions != "" {
 		params["developerInstructions"] = l.Instructions

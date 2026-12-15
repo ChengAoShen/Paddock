@@ -10,30 +10,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
-func TestIsText(t *testing.T) {
-	mp4 := []byte{0, 0, 0, 0x20, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0, 0, 2, 0}
-	for _, c := range []struct {
-		b    []byte
-		want bool
-	}{
-		{[]byte("hello\n世界"), true},
-		{nil, true},
-		{[]byte("a\x00b"), false},
-		{[]byte{0xff, 0xfe, 'a'}, false},
-		{mp4, false},
-	} {
-		if got := isText(c.b); got != c.want {
-			t.Errorf("isText(%q) = %v, want %v", c.b, got, c.want)
-		}
-	}
-}
-
 // binSample adds a binary file with a code-like kind and a video.
 type binSample struct {
-	*client.Mock
+	*sample.Mock
 	reads *atomic.Int32
 }
 
@@ -65,7 +48,7 @@ func binApp(t *testing.T, start string, phone bool) (*ui.Tester, *atomic.Int32) 
 	t.Helper()
 	zhApp(t, "/deliverables", 1440) // the language and the control row, put back after
 	reads := new(atomic.Int32)
-	b := nui.NewSourceBackend(binSample{client.NewMock(false), reads}, nui.Platform{OS: "darwin", Phone: phone, Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(binSample{sample.New(false), reads}, nui.Platform{OS: "darwin", Phone: phone, Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
 	t.Cleanup(a.Close)

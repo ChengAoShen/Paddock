@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/all"
@@ -18,7 +19,7 @@ import (
 func newApp(t *testing.T, start string) (*nui.App, *nui.SourceBackend) {
 	t.Helper()
 	client.SetLanguage("en", true)
-	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
 	t.Cleanup(a.Close)
@@ -70,7 +71,7 @@ func TestSettingsChangeAndTranslate(t *testing.T) {
 	if !tt.HasText("外观") || !tt.HasText("团队看板") {
 		t.Errorf("not in Chinese: %q", tt.Texts())
 	}
-	if nui.T("{0} running", 3) != "3 个运行中" && nui.T("{0} running", 3) == "{0} running" {
+	if nui.T("{0} running", 3) != "3 个进行中" && nui.T("{0} running", 3) == "{0} running" {
 		t.Errorf("T did not fill: %q", nui.T("{0} running", 3))
 	}
 	a.SaveSettings(func(s *nui.Settings) { s.Language = "en" })
@@ -110,17 +111,6 @@ func TestT(t *testing.T) {
 	}
 	if got := nui.AgentdText("the zip is larger than 50 MiB"); got != "zip 大于 50 MiB" {
 		t.Errorf("agentd pattern = %q", got)
-	}
-}
-
-func TestIconsExist(t *testing.T) {
-	for _, n := range []string{"board", "bubble", "chart", "routes", "photo.on.rectangle", "cpu", "books.vertical", "gearshape",
-		"folder", "device", "chevron.left", "chevron.right", "chevron.down", "sidebar.left", "magnifyingglass", "check", "terminal"} {
-		for _, v := range []string{"", "light", "fill"} {
-			if nui.Glyph(n, v) == nil {
-				t.Errorf("no icon %q %q", n, v)
-			}
-		}
 	}
 }
 

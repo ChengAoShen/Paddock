@@ -40,19 +40,12 @@ func TestGoalCheck(t *testing.T) {
 	f := newFolder()
 	f.event("goal", map[string]any{"objective": "tests pass", "by": "paddock", "state": "paused", "reason": "check", "note": "exited 1: FAIL",
 		"check": "go test ./...", "checks": 2})
-	if g := f.c.goal; g == nil || g.Check != "go test ./..." || g.Checks != 2 || g.Reason != GoalReasonCheck || !g.Active() {
+	if g := f.view().Goal; g == nil || g.Check != "go test ./..." || g.Checks != 2 || g.Reason != GoalReasonCheck || !g.Active() {
 		t.Errorf("goal %+v", g)
 	}
 	f.event("goal", map[string]any{"objective": "tests pass", "by": "paddock", "state": "running", "check": "go test ./...", "checking": true})
-	if g := f.c.goal; !g.Checking {
+	if g := f.view().Goal; !g.Checking {
 		t.Errorf("checking %+v", g)
 	}
 
-	m := NewMock(false)
-	if err := m.ControlGoal(ctx, "a-flaky", GoalSet, "fix it", "make test"); err != nil {
-		t.Fatal(err)
-	}
-	if d, _ := m.Session(ctx, "a-flaky"); d.Goal == nil || d.Goal.Check != "make test" {
-		t.Errorf("sample goal %+v", d.Goal)
-	}
 }

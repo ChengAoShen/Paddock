@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"paddock/internal/config"
 )
@@ -17,9 +16,6 @@ import (
 // it rests and the conversation moves, uncached; a 429 moves at once
 // (magpie's keptAgain).
 func TestKeptSeatAskedAgainOnce(t *testing.T) {
-	old := keptPauseDefault
-	keptPauseDefault = 10 * time.Millisecond
-	t.Cleanup(func() { keptPauseDefault = old })
 	var mu sync.Mutex
 	var calls []string
 	fails := map[string][]int{} // key -> statuses to answer first
@@ -45,13 +41,7 @@ func TestKeptSeatAskedAgainOnce(t *testing.T) {
 			io.WriteString(w, `{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}`)
 			return
 		}
-		sse(w,
-			`event: message_start`+"\n"+`data: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"x","content":[],"usage":{"input_tokens":10,"output_tokens":0}}}`,
-			`event: content_block_start`+"\n"+`data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
-			`event: content_block_delta`+"\n"+`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}`,
-			`event: content_block_stop`+"\n"+`data: {"type":"content_block_stop","index":0}`,
-			`event: message_delta`+"\n"+`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`,
-			`event: message_stop`+"\n"+`data: {"type":"message_stop"}`)
+		anthropicText(w, "ok")
 	}))
 	defer up.Close()
 	gw := newGW(t, &config.Config{Providers: []config.Provider{{ID: "an", Kind: "anthropic", BaseURL: up.URL, Keys: []string{"ka", "kb"}, Models: []string{"m"}}}})

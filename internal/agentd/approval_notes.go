@@ -55,11 +55,11 @@ func answerNote(a *Approval, by string, denied bool, reason string) string {
 		what = what[:300] + "…"
 	}
 	who := "The person"
-	switch by {
-	case "delegator":
+	switch g := GrantsFor(by); {
+	case by == "delegator":
 		who = "Your delegator"
-	case "secretary":
-		who = "The secretary"
+	case g.Who != "":
+		who = g.Who // a Bot that answers (grants.go)
 	}
 	if !denied {
 		return fmt.Sprintf("[Paddock brief] %s allowed your request (%s). Their note: %s", who, what, reason)

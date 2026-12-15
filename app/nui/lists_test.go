@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -74,7 +75,7 @@ func TestConversationsListAndFilter(t *testing.T) {
 func TestNavRemembersRail(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
-	src := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+	src := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	defer src.Close()
 	b := &memState{SourceBackend: src}
 	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
@@ -101,7 +102,7 @@ func TestNavRemembersRail(t *testing.T) {
 func TestEnglishRoleNames(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("zh", false)
-	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	defer b.Close()
 	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
 	defer a.Close()
@@ -202,7 +203,7 @@ func TestTreeRowMenuRenames(t *testing.T) {
 // With nothing paired (a release build's empty source), Me says so.
 func TestMeNotPaired(t *testing.T) {
 	nui.SetLang("en")
-	b := nui.NewSourceBackend(client.NewEmpty(), nui.Platform{Phone: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.NewEmpty(), nui.Platform{Phone: true, ShellVersion: "test"})
 	defer b.Close()
 	a := nui.New(b, nui.Options{Start: "/me", Sync: true})
 	defer a.Close()

@@ -15,14 +15,15 @@ import (
 // PermMode is one of Paddock's permission modes as the app shows it.
 type PermMode struct{ ID, Label, Hint, Icon string }
 
-// PermModes are the modes, by client.Modes' ids (session/pills.go modes
-// and BypassWord).
+// PermModes are the four modes, by client.Modes' ids (session/pills.go
+// modes and BypassWord), then plan: a switch over a mode in a running
+// conversation, here a start in read-only planning.
 var PermModes = []PermMode{
 	{"ask", "Ask before changes", "Changes ask", "checkmark.shield"},
 	{"edits", "Auto-allow edits", "Commands still ask", "code"},
-	{"plan", "Read-only plan", "Changes nothing", "eye"},
 	{"auto", "Auto", "Only risky steps ask", "brain"},
 	{"bypass", BypassWord, "Nothing asks", "bolt"},
+	{"plan", "Read-only plan", "Changes nothing", "eye"},
 }
 
 // PermModeOf is the mode of id (a program's own id read as Paddock's);
@@ -59,8 +60,6 @@ func LimitsOf(w *client.Workspace, program string) ModeLimits {
 		if pr.NoAsk || pr.Can != nil && pr.Can.Sessions && !pr.Can.Approvals {
 			l.Note = T("{0} does not ask before changes. Use it only where that is fine.", pr.Name)
 			l.Off = map[string]string{"ask": T("Changes files without asking: it has no ask-first mode")}
-		} else if pr.ID == "codex" && w.Defaults[pr.ID].Driver != "native" {
-			l.Note = T("Codex sometimes says it cannot write instead of asking.")
 		}
 		l.Hint = map[string]string{}
 		if pr.Can != nil && pr.Can.EditsAsk {
@@ -146,8 +145,8 @@ func ModePicker(c *ui.Context, w *client.Workspace, program string, mode *string
 			m.Separator()
 		}
 		for _, md := range PermModes {
-			if md.ID == "auto" {
-				m.Separator() // the modes that run without asking
+			if md.ID == "auto" || md.ID == "plan" {
+				m.Separator() // the modes that run without asking; the plan switch
 			}
 			hint := T(md.Hint)
 			if h := lim.Hint[md.ID]; h != "" {

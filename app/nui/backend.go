@@ -10,7 +10,7 @@ import (
 // Backend is everything the native views need from the outside world. The
 // desktop and phone apps implement it once over their data source and
 // shell (package main, nativeui.go); the browser build and the tests
-// use SourceBackend over client.NewMock. Pages never talk to package main.
+// use SourceBackend over sample.New (client/sample). Pages never talk to package main.
 //
 // Data and actions go through Source(): the workspace, a session, Prompt,
 // Answer, Control, and the optional interfaces of package client by type
@@ -49,6 +49,18 @@ type Backend interface {
 type Event struct {
 	Kind      EventKind
 	SessionID string // for EventSession
+	// Workspace, with EventWorkspace, is the workspace the backend just
+	// read: the App shows it rather than read it again. Unchanged says it
+	// shows nothing new (client.WatchHash): what the pages loaded stays.
+	Workspace *client.Workspace
+	Unchanged bool
+}
+
+// CachedWorkspace is a Backend that already holds a workspace when the
+// App attaches (read at start, or the last one kept on this device): the
+// first frame shows it instead of a loading screen.
+type CachedWorkspace interface {
+	CachedWorkspace() *client.Workspace
 }
 
 // EventKind names what changed.
@@ -68,7 +80,6 @@ const (
 // Settings mirror the app's settings.json (package main's Settings), with
 // the same JSON names.
 type Settings struct {
-	HomeAsStart bool `json:"home_as_start,omitempty"`
 	// HomeGrid is the Overview's arranged grid (GridLayout, JSON): a
 	// computer's columns and a phone's list. "" until arranged. Read
 	// only to convert it into Overview.
@@ -155,6 +166,30 @@ type Terminals interface {
 	// OpenMachineShell opens a shell on a machine: this one when node is
 	// "", else one of the Hub's machines by name.
 	OpenMachineShell(node, label string) error
+}
+
+// SignInTerminal opens a terminal on the Hub's machine that runs a
+// program's own login in a sign-in home (an account of kind), for the
+// programs that sign in only so (providers.ProgramHomes).
+type SignInTerminal interface {
+	OpenSignIn(kind, home, label string) error
+}
+
+// DeviceStorage is what this device keeps for itself, apart from the Hub's
+// disk: the workspaces it kept of paired Hubs (shown at once as the app
+// opens) and Paddock's leftovers in the temporary folder.
+type DeviceStorage interface {
+	DeviceUse() DeviceUse
+	// ClearDeviceCache deletes the kept workspaces and the old temporary
+	// files; Hubs stay paired.
+	ClearDeviceCache()
+}
+
+// DeviceUse is DeviceStorage's sizes, in bytes.
+type DeviceUse struct {
+	Workspaces int64 // the kept workspaces
+	Hubs       int   // how many Hubs they are of
+	Temp       int64 // Paddock's temporary files here
 }
 
 // DockTab is a terminal in the panel docked under the page.

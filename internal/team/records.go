@@ -96,12 +96,12 @@ func (h *Hub) PurgeExpired(ctx context.Context, now time.Time) (int, error) {
 	if err != nil || len(ids) == 0 {
 		return 0, err
 	}
-	return len(ids), h.purge(ctx, ids)
+	return len(ids), h.Purge(ctx, ids)
 }
 
-// purge removes conversations for good, with agentd's files of them (so
+// Purge removes conversations for good, with agentd's files of them (so
 // they are not imported again from the event logs).
-func (h *Hub) purge(ctx context.Context, ids []string) error {
+func (h *Hub) Purge(ctx context.Context, ids []string) error {
 	_, err := h.purgeKeeping(ctx, ids)
 	return err
 }
@@ -118,7 +118,12 @@ func (h *Hub) purgeKeeping(ctx context.Context, ids []string) ([]MemberWorktree,
 				h.log.Warn("remove session files", "session", id, "err", err)
 			}
 		}
-		h.forgetSession(id) // housekeep.go: the Hub's memory of it
+	}
+	// What agentd said of them before they went (a last status) is
+	// imported first, so no late write brings a purged row back.
+	h.Flush()
+	for _, id := range ids {
+		h.forgetSession(id) // the Hub's memory of it
 	}
 	_, err := h.db.Purge(ids)
 	return kept, err
@@ -129,12 +134,13 @@ func (h *Hub) purgeKeeping(ctx context.Context, ids []string) ([]MemberWorktree,
 func (h *Hub) conversation(id string) (store.ConvRow, error) {
 	h.Flush()
 	if _, err := h.db.Session(id); errors.Is(err, store.ErrNotFound) {
-		h.ensureRow(id)
+		h.EnsureRow(id)
 	}
 	x, err := h.db.Conversation(id)
 	if err != nil {
-		return x, notFound(fmt.Errorf("no conversation %s", id))
+		return x, NotFound(fmt.Errorf("no conversation %s", id))
 	}
+	x.Status = shownStatus(store.Session{ID: x.ID, Kind: x.Kind, Status: x.Status}, h.Meta(id))
 	return x, nil
 }
 
@@ -142,7 +148,7 @@ func (h *Hub) conversation(id string) (store.ConvRow, error) {
 func (h *Hub) resolveProject(p string) (store.Project, error) {
 	p = strings.TrimSpace(p)
 	if p == "" {
-		return store.Project{}, badRequest(errors.New("give a project (id or repository path)"))
+		return store.Project{}, BadRequest(errors.New("give a project (id or repository path)"))
 	}
 	if pr, err := h.db.ProjectByID(p); err == nil {
 		return pr, nil
@@ -154,7 +160,7 @@ func (h *Hub) resolveProject(p string) (store.Project, error) {
 		}
 		return h.db.ProjectFor(root)
 	}
-	return store.Project{}, notFound(fmt.Errorf("no project %s", p))
+	return store.Project{}, NotFound(fmt.Errorf("no project %s", p))
 }
 
 // Detach makes a conversation (with what is below it) a tree of its own,
@@ -166,7 +172,7 @@ func (h *Hub) Detach(id, project string) (store.ConvRow, error) {
 	}
 	if x.Team != "" {
 		if t, err := h.db.Team(x.Team); err == nil && t.Lead == id {
-			return x, badRequest(fmt.Errorf("%s leads team %s: move the whole tree instead", id, x.Team))
+			return x, BadRequest(fmt.Errorf("%s leads team %s: move the whole tree instead", id, x.Team))
 		}
 	}
 	pid := ""
@@ -180,7 +186,7 @@ func (h *Hub) Detach(id, project string) (store.ConvRow, error) {
 	if err := h.db.Detach(id, pid); err != nil {
 		return x, err
 	}
-	h.teamEvent(x.Team, "detached", map[string]string{"session": id, "project": pid})
+	h.TeamEvent(x.Team, "detached", map[string]string{"session": id, "project": pid})
 	return h.db.Conversation(id)
 }
 
@@ -233,9 +239,9 @@ func (h *Hub) AttachTo(id, parent string) (store.ConvRow, error) {
 		return store.ConvRow{}, err
 	}
 	if err := h.db.AttachTo(id, parent); err != nil {
-		return store.ConvRow{}, badRequest(err)
+		return store.ConvRow{}, BadRequest(err)
 	}
-	h.teamEvent(p.Team, "attached", map[string]string{"session": id, "parent": parent})
+	h.TeamEvent(p.Team, "attached", map[string]string{"session": id, "parent": parent})
 	return h.db.Conversation(id)
 }
 
@@ -269,9 +275,9 @@ func (h *Hub) Continue(ctx context.Context, id string, r ContinueRequest) (OpRes
 	if err != nil {
 		return OpResult{}, err
 	}
-	how := firstNonEmpty(r.How, "summary")
+	how := FirstNonEmpty(r.How, "summary")
 	if how != "summary" && how != "full" && how != "history" {
-		return OpResult{}, badRequest(errors.New("how must be summary, full or history"))
+		return OpResult{}, BadRequest(errors.New("how must be summary, full or history"))
 	}
 	if x.Imported == "" && r.Dir == "" {
 		if _, err := h.m.Session(id); err == nil {
@@ -282,17 +288,17 @@ func (h *Hub) Continue(ctx context.Context, id string, r ContinueRequest) (OpRes
 	if err != nil {
 		return OpResult{}, err
 	}
-	agent := firstNonEmpty(r.Agent, src.Agent)
-	if _, ok := findAgent(h.m.Agents(), agent); !ok && agentd.IsLocalNode(r.Node) {
-		return OpResult{}, badRequest(fmt.Errorf("unknown agent %q (available: %s)", agent, h.agentList()))
+	agent := FirstNonEmpty(r.Agent, src.Agent)
+	if _, ok := FindAgent(h.m.Agents(), agent); !ok && agentd.IsLocalNode(r.Node) {
+		return OpResult{}, BadRequest(fmt.Errorf("unknown agent %q (available: %s)", agent, h.AgentList()))
 	}
-	dir := firstNonEmpty(r.Dir, src.Dir)
+	dir := FirstNonEmpty(r.Dir, src.Dir)
 	if dir == "" {
-		return OpResult{}, badRequest(errors.New("the conversation has no directory: give dir"))
+		return OpResult{}, BadRequest(errors.New("the conversation has no directory: give dir"))
 	}
 	if agentd.IsLocalNode(r.Node) {
 		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-			return OpResult{}, badRequest(fmt.Errorf("%s is not a directory here: give dir", dir))
+			return OpResult{}, BadRequest(fmt.Errorf("%s is not a directory here: give dir", dir))
 		}
 	}
 	hist, err := h.db.History(id)
@@ -311,19 +317,19 @@ func (h *Hub) Continue(ctx context.Context, id string, r ContinueRequest) (OpRes
 	if model == "" && agent == src.Agent {
 		model = src.Model
 	}
-	create := agentd.CreateRequest{Agent: agent, Dir: dir, Model: model, Mode: r.Mode, Node: firstNonEmpty(r.Node, "local"),
-		Title: firstNonEmpty(src.Title, x.Title, "Continued conversation")}
+	create := agentd.CreateRequest{Agent: agent, Dir: dir, Model: model, Mode: r.Mode, Node: FirstNonEmpty(r.Node, "local"),
+		Title: FirstNonEmpty(src.Title, x.Title, "Continued conversation")}
 	if meta, err := h.m.Session(id); err == nil {
 		create.FollowMeta(meta) // as the session it continues did; else the agent's default
 	}
-	row, nm, err := h.spawn(ctx, spawnReq{
-		create: create,
-		row: store.Session{Parent: src.ID, Role: src.Role, Name: firstNonEmpty(normName(r.Name), src.Name), Origin: "continue",
-			NameSource: firstNonEmpty(src.NameSource, store.NameSystem), TaskText: src.TaskText},
-		prefix:   prefix,
-		prompt:   prompt,
-		copyFrom: src.Head,
-		strip:    agent != src.Agent || src.Agent == "" || x.Imported != "",
+	row, nm, err := h.Spawn(ctx, SpawnRequest{
+		Create: create,
+		Row: store.Session{Parent: src.ID, Role: src.Role, Name: FirstNonEmpty(NormName(r.Name), src.Name), Origin: "continue",
+			NameSource: FirstNonEmpty(src.NameSource, store.NameSystem), TaskText: src.TaskText},
+		Prefix:   prefix,
+		Prompt:   prompt,
+		CopyFrom: src.Head,
+		Strip:    agent != src.Agent || src.Agent == "" || x.Imported != "",
 	})
 	if err != nil {
 		return OpResult{}, err
@@ -363,7 +369,7 @@ func (h *Hub) Archive(id string, archived, tree bool) (store.ConvRow, error) {
 	if !archived {
 		kind = "unarchived"
 	}
-	h.teamEvent(x.Team, kind, map[string]any{"session": id, "sessions": ids})
+	h.TeamEvent(x.Team, kind, map[string]any{"session": id, "sessions": ids})
 	return h.db.Conversation(id)
 }
 
@@ -391,7 +397,7 @@ func (h *Hub) Delete(ctx context.Context, id string, now bool) (map[string]any, 
 		if err != nil {
 			return nil, err
 		}
-		h.teamEvent(x.Team, "deleted", map[string]any{"session": id, "sessions": ids, "purged": true})
+		h.TeamEvent(x.Team, "deleted", map[string]any{"session": id, "sessions": ids, "purged": true})
 		res := map[string]any{"deleted": ids, "purged": true}
 		if len(kept) > 0 {
 			res["kept_worktrees"] = kept // not clean or not merged: left for the person
@@ -401,7 +407,7 @@ func (h *Hub) Delete(ctx context.Context, id string, now bool) (map[string]any, 
 	if err := h.db.SoftDelete(ids); err != nil {
 		return nil, err
 	}
-	h.teamEvent(x.Team, "deleted", map[string]any{"session": id, "sessions": ids})
+	h.TeamEvent(x.Team, "deleted", map[string]any{"session": id, "sessions": ids})
 	return map[string]any{"deleted": ids, "purge_at": time.Now().UTC().Add(store.PurgeAfter)}, nil
 }
 
@@ -447,8 +453,8 @@ func parseDay(v string) (time.Time, error) {
 // convFilter reads a ConvFilter from query parameters.
 func convFilter(r *http.Request) (store.ConvFilter, error) {
 	q := r.URL.Query()
-	f := store.ConvFilter{Query: firstNonEmpty(q.Get("q"), q.Get("query")), Projects: splitList(q.Get("project")),
-		Agents: splitList(firstNonEmpty(q.Get("agent"), q.Get("vendor"))), Devices: splitList(q.Get("device")),
+	f := store.ConvFilter{Query: FirstNonEmpty(q.Get("q"), q.Get("query")), Projects: splitList(q.Get("project")),
+		Agents: splitList(FirstNonEmpty(q.Get("agent"), q.Get("vendor"))), Devices: splitList(q.Get("device")),
 		Models: splitList(q.Get("model")), Status: q.Get("status"), State: splitList(q.Get("state")), Kind: q.Get("kind"),
 		Team: q.Get("team"), Imported: q.Get("imported"), Cursor: q.Get("cursor")}
 	var err error
@@ -482,28 +488,29 @@ func (h *Hub) recordRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/conversations", func(w http.ResponseWriter, r *http.Request) {
 		f, err := convFilter(r)
 		if err != nil {
-			reply(w, nil, badRequest(err))
+			Reply(w, nil, BadRequest(err))
 			return
 		}
 		h.Flush()
-		pg, err := h.db.ListConversations(f)
+		f.Live, f.Absent = h.liveStatuses(), agentd.StatusExited
+		pg, err := h.db.ListConversationsCtx(r.Context(), f) // a search the app replaced ends with its request
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			err = badRequest(err)
+			err = BadRequest(err)
 		}
-		reply(w, pg, err)
+		Reply(w, pg, err)
 	})
 	mux.HandleFunc("GET /v1/conversations/hidden", func(w http.ResponseWriter, r *http.Request) {
 		// The ids off the lists (archived or deleted), all of them, for the
 		// workspace to leave out on every read.
 		h.Flush()
 		ids, err := h.db.Hidden()
-		reply(w, map[string]any{"ids": ids}, err)
+		Reply(w, map[string]any{"ids": ids}, err)
 	})
 	mux.HandleFunc("GET /v1/conversations/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		x, err := h.conversation(id)
 		if err != nil {
-			reply(w, nil, err)
+			Reply(w, nil, err)
 			return
 		}
 		var msgs []store.Message
@@ -515,7 +522,7 @@ func (h *Hub) recordRoutes(mux *http.ServeMux) {
 		if msgs == nil {
 			msgs = []store.Message{}
 		}
-		reply(w, map[string]any{"conversation": x, "head": x.Head, "messages": msgs}, err)
+		Reply(w, map[string]any{"conversation": x, "head": x.Head, "messages": msgs}, err)
 	})
 	type body struct {
 		Project  string `json:"project"`
@@ -526,11 +533,11 @@ func (h *Hub) recordRoutes(mux *http.ServeMux) {
 	post := func(path string, fn func(r *http.Request, id string, b body) (any, error)) {
 		mux.HandleFunc("POST /v1/conversations/{id}/"+path, func(w http.ResponseWriter, r *http.Request) {
 			var b body
-			if !decode(w, r, &b) {
+			if !Decode(w, r, &b) {
 				return
 			}
 			v, err := fn(r, r.PathValue("id"), b)
-			reply(w, v, err)
+			Reply(w, v, err)
 		})
 	}
 	tree := func(b body) bool { return b.Tree == nil || *b.Tree }
@@ -538,7 +545,7 @@ func (h *Hub) recordRoutes(mux *http.ServeMux) {
 	post("move", func(r *http.Request, id string, b body) (any, error) { return h.Move(id, b.Project) })
 	post("attach", func(r *http.Request, id string, b body) (any, error) {
 		if b.Parent == "" {
-			return nil, badRequest(errors.New("give the parent conversation (to continue with an agent, use /continue)"))
+			return nil, BadRequest(errors.New("give the parent conversation (to continue with an agent, use /continue)"))
 		}
 		return h.AttachTo(id, b.Parent)
 	})
@@ -549,29 +556,29 @@ func (h *Hub) recordRoutes(mux *http.ServeMux) {
 	post("restore", func(r *http.Request, id string, b body) (any, error) { return h.Restore(id) })
 	mux.HandleFunc("POST /v1/conversations/{id}/continue", func(w http.ResponseWriter, r *http.Request) {
 		var req ContinueRequest
-		if !decode(w, r, &req) {
+		if !Decode(w, r, &req) {
 			return
 		}
 		v, err := h.Continue(context.WithoutCancel(r.Context()), r.PathValue("id"), req)
-		reply(w, v, err)
+		Reply(w, v, err)
 	})
 	mux.HandleFunc("DELETE /v1/conversations/{id}", func(w http.ResponseWriter, r *http.Request) {
 		v, err := h.Delete(context.WithoutCancel(r.Context()), r.PathValue("id"), boolParam(r.URL.Query().Get("purge"), false))
-		reply(w, v, err)
+		Reply(w, v, err)
 	})
 	mux.HandleFunc("GET /v1/conversations/{id}/export", h.serveExport)
 	mux.HandleFunc("GET /v1/conversations/importable", func(w http.ResponseWriter, r *http.Request) {
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 		list, err := h.Importable(splitList(r.URL.Query().Get("source")), boolParam(r.URL.Query().Get("refresh"), false), limit)
-		reply(w, list, err)
+		Reply(w, list, err)
 	})
 	mux.HandleFunc("POST /v1/conversations/import", func(w http.ResponseWriter, r *http.Request) {
 		var req ImportRequest
-		if !decode(w, r, &req) {
+		if !Decode(w, r, &req) {
 			return
 		}
 		p, err := h.Import(r.Context(), req)
-		reply(w, p, err)
+		Reply(w, p, err)
 	})
 }
 
@@ -579,4 +586,20 @@ func (h *Hub) recordRoutes(mux *http.ServeMux) {
 func jsonBody(v any) []byte {
 	b, _ := json.MarshalIndent(v, "", "  ")
 	return b
+}
+
+// forgetSession drops what the Hub keeps in memory for a session removed
+// for good (records.go purge).
+func (h *Hub) forgetSession(id string) {
+	h.mu.Lock()
+	delete(h.state, id)
+	delete(h.prefix, id)
+	delete(h.caps, id)
+	h.mu.Unlock()
+	for _, fn := range h.hooks.forget {
+		fn(id)
+	}
+	busSet.Delete(busKey{h, id})
+	stepNow.Delete(busKey{h, id})
+	_ = h.db.DeleteKV(mergeKey + id)
 }

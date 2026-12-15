@@ -1,0 +1,29 @@
+paddock conversations: list conversations, attach to one, set its goal, review its changes
+
+Usage:
+  paddock conversations [list] [--json]
+  paddock conversations attach SESSION [--shell | --name N] [--readonly] [--conversation] [--hub ID]
+  paddock conversations goal set SESSION [--check CMD] [--rounds N] "objective"
+  paddock conversations goal pause|resume|stop SESSION
+  paddock conversations goal show SESSION [--json]
+  paddock conversations review SESSION [--what uncommitted|branch|commit] [--base B] [--commit C] [--by WHO]
+
+attach puts this terminal on a conversation's terminal: the agent's own
+interface, or with --shell a shell in its folder. Ctrl-] detaches; the
+terminal keeps running. --conversation switches it back to conversation
+mode. It goes to the agent service here, or with --hub through a paired Hub.
+
+goal: the conversation works on its goal until it is met.
+  --check    a shell command run in its folder when the agent says it is done;
+             only its exit 0 makes the goal done
+  --rounds   how many rounds (or failed checks) before it pauses (default 10)
+  Claude Code and Codex run it as their own /goal; other programs in Paddock's rounds.
+
+review: have a conversation's changes reviewed.
+  --what     uncommitted (default), branch (against --base, default main) or commit (--commit)
+  --by       self (default: its program's own review command, else Paddock's brief),
+             advisor, another conversation's SESSION, or agent[:model] for a new
+             reviewer (e.g. codex:gpt-5.5)
+  Another agent's findings come back as a review card in the conversation.
+
+goal, review and list need the Hub's agent service (paddock hub start).

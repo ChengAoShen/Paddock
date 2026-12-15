@@ -63,7 +63,11 @@ func (s *Store) Send(m BusMessage, recipients []string) (BusMessage, error) {
 			return m, err
 		}
 	}
-	return m, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return m, err
+	}
+	s.changed()
+	return m, nil
 }
 
 const busCols = `b.id, b.team_id, b.from_id, b.from_name, b.to_id, b.kind, b.text, b.attachments, b.created`
@@ -197,6 +201,7 @@ func (s *Store) AddTeamEvent(team, kind string, data any) (TeamEvent, error) {
 		return e, err
 	}
 	e.Seq, _ = res.LastInsertId()
+	s.changed()
 	return e, nil
 }
 
@@ -286,6 +291,7 @@ func upgrades(from, to string) bool {
 // unchanged latest version was presented (its source upgraded, presenter
 // and time recorded).
 func (s *Store) AddDeliverable(d Deliverable, v Version) (Deliverable, bool, error) {
+	defer s.changed()
 	key := d.Path
 	if key == "" {
 		key = d.URL
@@ -351,7 +357,6 @@ const delivCols = `d.id, d.team_id, d.session_id, d.path, d.url, d.title, d.kind
 const delivFrom = ` FROM deliverables d
 	LEFT JOIN sessions s ON s.id = d.session_id
 	LEFT JOIN teams tm ON tm.id = s.team_id
-	LEFT JOIN tasks tk ON tk.id = tm.task_id
 	LEFT JOIN projects pr ON pr.repo = s.repo AND s.repo != ''`
 
 func scanDeliverable(r scanner) (Deliverable, error) {

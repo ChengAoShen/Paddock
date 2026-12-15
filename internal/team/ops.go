@@ -29,10 +29,14 @@ type ForkRequest struct {
 	Message string `json:"message,omitempty"`
 	// At picks the message by time instead (a page shows events, not the
 	// store's message ids): the last one stored at or before it.
-	At    time.Time `json:"at,omitzero"`
-	Agent string    `json:"agent,omitempty"` // default the same agent
-	Model string    `json:"model,omitempty"`
-	Mode  string    `json:"mode,omitempty"`
+	At time.Time `json:"at,omitzero"`
+	// Start forks at the session's first message of the person's (its
+	// task): the task again, from the files it started with. "Make N
+	// more versions" makes its versions so, each in its own worktree.
+	Start bool   `json:"start,omitempty"`
+	Agent string `json:"agent,omitempty"` // default the same agent
+	Model string `json:"model,omitempty"`
+	Mode  string `json:"mode,omitempty"`
 	// Prompt is the new branch's first instruction.
 	Prompt string `json:"prompt,omitempty"`
 	Name   string `json:"name,omitempty"`
@@ -55,18 +59,18 @@ type OpResult struct {
 	Note     string   `json:"note,omitempty"`
 }
 
-func (h *Hub) source(id string) (store.Session, agentd.Meta, error) {
+func (h *Hub) Source(id string) (store.Session, agentd.Meta, error) {
 	meta, err := h.m.Session(id)
 	if err != nil {
 		return store.Session{}, meta, err
 	}
 	h.Flush()
-	return h.ensureRow(id), meta, nil
+	return h.EnsureRow(id), meta, nil
 }
 
-// nextUser finds the user message that follows msg on the session's
+// NextUser finds the user message that follows msg on the session's
 // current branch (its checkpoint holds the files after msg's turn).
-func (h *Hub) nextUser(session string, msg store.Message) (store.Message, bool) {
+func (h *Hub) NextUser(session string, msg store.Message) (store.Message, bool) {
 	hist, err := h.db.History(session)
 	if err != nil {
 		return store.Message{}, false
@@ -101,13 +105,18 @@ func forkMode(asked, agent string, src agentd.Meta) string {
 }
 
 func (h *Hub) Fork(ctx context.Context, id string, r ForkRequest) (OpResult, error) {
-	src, meta, err := h.source(id)
+	src, meta, err := h.Source(id)
 	if err != nil {
 		return OpResult{}, err
 	}
 	at := r.Message
 	if at == "" && !r.At.IsZero() {
 		at = h.messageAt(id, r.At)
+	}
+	if at == "" && r.Start {
+		if at = h.firstUserMessage(id); at == "" {
+			return OpResult{}, BadRequest(errors.New("it has no task to do again yet"))
+		}
 	}
 	if at == "" {
 		at = src.Head
@@ -116,7 +125,7 @@ func (h *Hub) Fork(ctx context.Context, id string, r ForkRequest) (OpResult, err
 	var base string
 	prompt := r.Prompt
 	var forkedFrom string
-	inRepo := h.inRepo(id, meta)
+	inRepo := h.InRepo(id, meta)
 	if at != "" {
 		msg, err := h.db.Message(at)
 		if err != nil {
@@ -137,32 +146,32 @@ func (h *Hub) Fork(ctx context.Context, id string, r ForkRequest) (OpResult, err
 			}
 		} else {
 			history, _ = h.db.Chain(msg.ID)
-			if next, ok := h.nextUser(id, msg); ok {
+			if next, ok := h.NextUser(id, msg); ok {
 				cpN = next.Checkpoint
 			}
 		}
 		if inRepo {
 			if cpN > 0 {
-				cp, err := h.checkpoint(id, cpN)
+				cp, err := h.Checkpoint(id, cpN)
 				if err != nil {
 					return OpResult{}, err
 				}
 				base = cp.Commit
-			} else if cp, err := h.snapshot(src, "fork"); err == nil {
+			} else if cp, err := h.SnapshotNow(src, "fork"); err == nil {
 				base = cp.Commit
 			}
 		}
 	}
-	agent := firstNonEmpty(r.Agent, meta.Agent)
+	agent := FirstNonEmpty(r.Agent, meta.Agent)
 	model := r.Model
 	if model == "" && agent == meta.Agent {
 		model = meta.Model
 	}
-	dir := firstNonEmpty(meta.Repo, meta.Dir)
+	dir := FirstNonEmpty(meta.Repo, meta.Dir)
 	var prefix, copyFrom string
 	if len(history) > 0 {
 		copyFrom = history[len(history)-1].ID
-		prefix = "[Paddock handoff] This conversation is a branch of an earlier one (" + describe(src) + "). Its history up to the branch point, for context:\n\n" +
+		prefix = "[Paddock handoff] This conversation is a branch of an earlier one (" + Describe(src) + "). Its history up to the branch point, for context:\n\n" +
 			Transcript(history, 60000) + "\n\n[End of earlier conversation. Your working directory holds the files as they were at that point.]"
 	}
 	if r.note != "" {
@@ -174,23 +183,23 @@ func (h *Hub) Fork(ctx context.Context, id string, r ForkRequest) (OpResult, err
 	team, parent := src.Team, src.ID
 	name, nameSource := "", store.NameSystem
 	if team != "" {
-		name = h.uniqueName(team, firstNonEmpty(r.Name, src.Name+"-fork", "fork"))
-		if normName(r.Name) != "" {
+		name = h.UniqueName(team, FirstNonEmpty(r.Name, src.Name+"-fork", "fork"))
+		if NormName(r.Name) != "" {
 			nameSource = store.NameUser
 		}
 	}
-	create := agentd.CreateRequest{Agent: agent, Dir: dir, Worktree: inRepo, Base: base, Model: model, Node: firstNonEmpty(meta.Node, "local"),
+	create := agentd.CreateRequest{Agent: agent, Dir: dir, Worktree: inRepo, Base: base, Model: model, Node: FirstNonEmpty(meta.Node, "local"),
 		Mode: forkMode(r.Mode, agent, meta), AutoApprove: meta.AutoApprove,
-		Title: firstNonEmpty(meta.Title, src.Title) + " (fork)"}
+		Title: FirstNonEmpty(meta.Title, src.Title) + " (fork)"}
 	create.FollowMeta(meta) // the fork reaches its models as the session does
-	row, nm, err := h.spawn(ctx, spawnReq{
-		create: create,
-		row: store.Session{Team: team, Parent: parent, Role: firstNonEmpty(r.Role, "fork"), Name: name, Origin: "fork", ForkedFrom: forkedFrom,
+	row, nm, err := h.Spawn(ctx, SpawnRequest{
+		Create: create,
+		Row: store.Session{Team: team, Parent: parent, Role: FirstNonEmpty(r.Role, "fork"), Name: name, Origin: "fork", ForkedFrom: forkedFrom,
 			NameSource: nameSource},
-		prefix:   prefix,
-		prompt:   prompt,
-		copyFrom: copyFrom,
-		strip:    agent != meta.Agent,
+		Prefix:   prefix,
+		Prompt:   prompt,
+		CopyFrom: copyFrom,
+		Strip:    agent != meta.Agent,
 	})
 	if err != nil {
 		return OpResult{}, err
@@ -198,8 +207,8 @@ func (h *Hub) Fork(ctx context.Context, id string, r ForkRequest) (OpResult, err
 	return OpResult{Session: row.ID, Branch: nm.Branch, Worktree: nm.Worktree, Head: forkedFrom}, nil
 }
 
-// checkpoint finds checkpoint n of a session, on the machine that runs it.
-func (h *Hub) checkpoint(id string, n int) (worktree.Checkpoint, error) {
+// Checkpoint finds Checkpoint n of a session, on the machine that runs it.
+func (h *Hub) Checkpoint(id string, n int) (worktree.Checkpoint, error) {
 	list, err := h.m.Checkpoints(id)
 	if err != nil {
 		return worktree.Checkpoint{}, err
@@ -212,7 +221,7 @@ func (h *Hub) checkpoint(id string, n int) (worktree.Checkpoint, error) {
 	return worktree.Checkpoint{}, fmt.Errorf("session %s has no checkpoint %d", id, n)
 }
 
-func describe(x store.Session) string {
+func Describe(x store.Session) string {
 	s := x.Agent
 	if x.Model != "" {
 		s += " / " + x.Model
@@ -244,18 +253,18 @@ func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResul
 	// One hand-off of a conversation at a time: a second one, started
 	// while the first runs, would make a second successor (F4).
 	if _, busy := handingOff.LoadOrStore(id, true); busy {
-		return OpResult{}, conflict(fmt.Errorf("%s is being handed off already", id))
+		return OpResult{}, Conflict(fmt.Errorf("%s is being handed off already", id))
 	}
 	defer handingOff.Delete(id)
-	src, meta, err := h.source(id)
+	src, meta, err := h.Source(id)
 	if err != nil {
 		return OpResult{}, err
 	}
 	if err := h.handedOff(src); err != nil {
 		return OpResult{}, err
 	}
-	agent := firstNonEmpty(r.Agent, meta.Agent)
-	how := firstNonEmpty(r.How, "full")
+	agent := FirstNonEmpty(r.Agent, meta.Agent)
+	how := FirstNonEmpty(r.How, "full")
 	if how != "full" && how != "summary" && how != "history" && how != "fresh" {
 		return OpResult{}, fmt.Errorf("how must be full, summary, history or fresh")
 	}
@@ -264,8 +273,8 @@ func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResul
 	h.mu.Unlock()
 	// It carries on in the old one's worktree, of the same repository: an
 	// agent added from it gets a worktree beside it, not inside it.
-	create := agentd.CreateRequest{Agent: agent, Dir: meta.Dir, Continues: id, Model: r.Model, Mode: firstNonEmpty(r.Mode, handoffMode(meta, agent)), Node: firstNonEmpty(meta.Node, "local"),
-		AutoApprove: meta.AutoApprove, Title: firstNonEmpty(meta.Title, src.Title)}
+	create := agentd.CreateRequest{Agent: agent, Dir: meta.Dir, Continues: id, Model: r.Model, Mode: FirstNonEmpty(r.Mode, handoffMode(meta, agent)), Node: FirstNonEmpty(meta.Node, "local"),
+		AutoApprove: meta.AutoApprove, Title: FirstNonEmpty(meta.Title, src.Title)}
 	create.FollowMeta(meta)
 	var prefix string
 	prompt := r.Note
@@ -292,23 +301,23 @@ func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResul
 	if src.Head != "" {
 		copyFrom = src.Head
 	}
-	row, nm, err := h.spawn(ctx, spawnReq{
-		create: create,
+	row, nm, err := h.Spawn(ctx, SpawnRequest{
+		Create: create,
 		// The new session takes the old one's place (its parent, role and
 		// name), not a place under it: one current lead (F3).
-		row: store.Session{Team: src.Team, Parent: src.Parent, Role: src.Role, Name: src.Name, Origin: "handoff", NameSource: src.NameSource,
+		Row: store.Session{Team: src.Team, Parent: src.Parent, Role: src.Role, Name: src.Name, Origin: "handoff", NameSource: src.NameSource,
 			DelegatedBy: src.DelegatedBy, TaskText: src.TaskText},
-		prefix:   prefix,
-		prompt:   prompt,
-		copyFrom: copyFrom,
-		strip:    agent != meta.Agent,
+		Prefix:   prefix,
+		Prompt:   prompt,
+		CopyFrom: copyFrom,
+		Strip:    agent != meta.Agent,
 	})
 	if err != nil {
 		return OpResult{}, err
 	}
 	h.succeed(src, row.ID)
 	if src.Team != "" {
-		h.teamEvent(src.Team, "handoff", map[string]string{"from": id, "to": row.ID, "mode": mode})
+		h.TeamEvent(src.Team, "handoff", map[string]string{"from": id, "to": row.ID, "mode": mode})
 	}
 	return OpResult{Session: row.ID, Mode: mode, Worktree: nm.Worktree, Branch: nm.Branch}, nil
 }
@@ -317,7 +326,7 @@ func (h *Hub) Handoff(ctx context.Context, id string, r HandoffRequest) (OpResul
 // the session that took its work over (its parent), as hand-off history;
 // it is no lead nor teammate, and is not resumed, prompted or handed off
 // again.
-const RoleHistory = "history"
+const RoleHistory = store.RoleHistory
 
 // handingOff holds the ids of the sessions being handed off.
 var handingOff sync.Map
@@ -328,45 +337,59 @@ func (h *Hub) handedOff(x store.Session) error {
 	if x.Status != "handed_off" && x.Role != RoleHistory {
 		return nil
 	}
-	to := h.successor(x)
-	if to == "" {
-		return conflict(fmt.Errorf("%s was handed off already", label(x)))
+	to := h.Current(x.ID)
+	if to == x.ID || to == "" {
+		return Conflict(fmt.Errorf("%s was handed off already", Label(x)))
 	}
-	return conflict(fmt.Errorf("%s was handed off to %s already: continue there", label(x), to))
+	return Conflict(fmt.Errorf("%s was handed off to %s already: continue there", Label(x), to))
 }
 
-// successor is the session that took x's work over ("" when none is known):
-// its parent once x is history, else (as hand-offs were recorded before
-// 0.0.7) a child that began as its hand-off.
-func (h *Hub) successor(x store.Session) string {
-	if x.Role == RoleHistory && x.Parent != "" {
-		return x.Parent
-	}
-	kids, _ := h.db.Children(x.ID)
-	for _, k := range kids {
-		if k.Origin == "handoff" {
-			return k.ID
+// Current is the conversation in the seat (位置) of session now: session
+// itself unless it was handed off, else the one that took its work over
+// (store.Seat). Everything that keeps an agent's id for good (who gave a
+// task, a parent, a review rule, the Graph's rules) follows it here; ""
+// for a session the store does not know.
+func (h *Hub) Current(session string) string { return h.db.Current(session) }
+
+// Above is the agent me works under now, in its team: the one in its
+// seat's parent seat (else in its parent row's seat), "" when none.
+func (h *Hub) Above(me store.Session) string {
+	up := ""
+	if st, err := h.db.SeatOf(me.ID); err == nil && st.Parent != "" {
+		if p, err := h.db.Seat(st.Parent); err == nil {
+			up = p.Current
 		}
 	}
-	return ""
+	if up == "" && me.Parent != me.ID {
+		up = h.Current(me.Parent)
+	}
+	if up == "" || up == me.ID {
+		return ""
+	}
+	if p, err := h.db.Session(up); err != nil || p.Team != me.Team || me.Team == "" {
+		return ""
+	}
+	return up
 }
 
-// succeed records that session to took old's work over: old becomes
-// hand-off history under to, its teammates (sessions of its team it
-// delegated to, forked, split) move under to, and to is the team's lead
-// if old was.
+// succeed records that session to took old's work over: to sits in old's
+// seat, old becomes hand-off history under to, its teammates (sessions of
+// its team it delegated to, forked, split) move under to, and to is the
+// team's lead if old was.
 func (h *Hub) succeed(old store.Session, to string) {
-	if kids, err := h.db.Children(old.ID); err == nil {
-		for _, k := range kids {
-			if k.ID == to || !movesWith(k, old) {
-				continue // sub-agents and side threads belong to old's own conversation; history stays a chain
-			}
-			_, _ = h.db.UpdateSession(k.ID, func(x *store.Session) { x.Parent = to })
-		}
+	kids, _ := h.db.Children(old.ID)
+	if err := h.db.Succeed(old.ID, to); err != nil {
+		h.log.Warn("hand-off seat", "from", old.ID, "to", to, "err", err)
+		_, _ = h.db.UpdateSession(old.ID, func(x *store.Session) {
+			x.Status, x.Role, x.Parent = "handed_off", RoleHistory, to
+		})
 	}
-	_, _ = h.db.UpdateSession(old.ID, func(x *store.Session) {
-		x.Status, x.Role, x.Parent = "handed_off", RoleHistory, to
-	})
+	for _, k := range kids {
+		if k.ID == to || !movesWith(k, old) {
+			continue // sub-agents and side threads belong to old's own conversation; history stays a chain
+		}
+		_, _ = h.db.UpdateSession(k.ID, func(x *store.Session) { x.Parent = to })
+	}
 	if old.Team != "" {
 		_, _ = h.db.UpdateTeam(old.Team, func(t *store.Team) {
 			if t.Lead == old.ID {
@@ -376,7 +399,7 @@ func (h *Hub) succeed(old store.Session, to string) {
 	}
 }
 
-func conflict(err error) error { return &httpError{http.StatusConflict, err} }
+func Conflict(err error) error { return &HTTPError{http.StatusConflict, err} }
 
 // handoffMode is the mode a hand-off of meta's session to agent starts
 // in: the same program keeps its own mode id, another gets Paddock's
@@ -398,10 +421,10 @@ func (h *Hub) handoffContext(ctx context.Context, src store.Session, hist []stor
 		if err != nil {
 			return "", "", fmt.Errorf("summary handoff: %w", err)
 		}
-		return "[Paddock handoff] You are taking over work another agent (" + describe(src) + ") started in this working directory. Its handoff note:\n\n" + sum, "summary", nil
+		return "[Paddock handoff] You are taking over work another agent (" + Describe(src) + ") started in this working directory. Its handoff note:\n\n" + sum, "summary", nil
 	}
 	if len(hist) > 0 {
-		prefix = "[Paddock handoff] You are taking over a conversation another agent (" + describe(src) + ") had in this working directory. The conversation so far:\n\n" +
+		prefix = "[Paddock handoff] You are taking over a conversation another agent (" + Describe(src) + ") had in this working directory. The conversation so far:\n\n" +
 			Transcript(hist, 80000) + "\n\n[End of handed-over conversation.]"
 	}
 	return prefix, "history", nil
@@ -419,7 +442,7 @@ type RewindRequest struct {
 // session's tree pointer there; the undone branch stays in the tree. The
 // agent is told to disregard the undone turns with its next prompt.
 func (h *Hub) Rewind(ctx context.Context, id string, r RewindRequest) (OpResult, error) {
-	src, meta, err := h.source(id)
+	src, meta, err := h.Source(id)
 	if err != nil {
 		return OpResult{}, err
 	}
@@ -435,7 +458,7 @@ func (h *Hub) Rewind(ctx context.Context, id string, r RewindRequest) (OpResult,
 	if msg.Role == "user" {
 		head, cpN = msg.Parent, msg.Checkpoint
 		undone = append(undone, msg)
-	} else if next, ok := h.nextUser(id, msg); ok {
+	} else if next, ok := h.NextUser(id, msg); ok {
 		cpN = next.Checkpoint
 	}
 	hist, _ := h.db.History(id)
@@ -452,7 +475,7 @@ func (h *Hub) Rewind(ctx context.Context, id string, r RewindRequest) (OpResult,
 		return OpResult{Head: src.Head, Note: "nothing after this message to rewind"}, nil
 	}
 	out := OpResult{Head: head}
-	if cpN > 0 && h.inRepo(id, meta) {
+	if cpN > 0 && h.InRepo(id, meta) {
 		backup, err := h.m.Restore(id, cpN)
 		if err != nil {
 			return OpResult{}, err
@@ -466,18 +489,18 @@ func (h *Hub) Rewind(ctx context.Context, id string, r RewindRequest) (OpResult,
 	}
 	var lines []string
 	for _, u := range undone {
-		lines = append(lines, "- "+firstLine(u.Text(), 120))
+		lines = append(lines, "- "+FirstLine(u.Text(), 120))
 	}
 	note := "[Paddock handoff] The person rewound this conversation: disregard the turns that followed these requests, which were undone"
 	if out.Restored > 0 {
 		note += " (the files are back to how they were before them)"
 	}
 	note += ":\n" + strings.Join(lines, "\n")
-	h.addPrefix(id, note)
-	h.teamEvent(src.Team, "rewind", map[string]any{"session": id, "head": head, "restored": out.Restored})
+	h.AddPrefix(id, note)
+	h.TeamEvent(src.Team, "rewind", map[string]any{"session": id, "head": head, "restored": out.Restored})
 	what := "Rewound to the start"
 	if len(lines) > 0 {
-		what = "Rewound to before: " + firstLine(undone[0].Text(), 80)
+		what = "Rewound to before: " + FirstLine(undone[0].Text(), 80)
 	}
 	h.m.Publish(id, agentd.EventNotice, map[string]string{"message": what})
 	return out, nil
@@ -494,16 +517,19 @@ type MergeRequest struct {
 	Note  string `json:"note,omitempty"`
 }
 
-// Merge checkpoints each session's files and hands the commits to a lead
-// agent with instructions to compare and merge them into its branch.
+// Merge merges each session's branch into a target's (mergeInto): Into,
+// else the team's lead, else a merger started on a new worktree. What
+// Paddock cannot merge (a conflict, no worktree of Paddock's, another
+// repository) is checkpointed and handed to the target to resolve; the
+// target is told what was merged either way.
 func (h *Hub) Merge(ctx context.Context, r MergeRequest) (OpResult, error) {
 	if len(r.Sessions) < 1 {
 		return OpResult{}, errors.New("give the sessions to merge")
 	}
 	h.Flush()
-	var b strings.Builder
-	b.WriteString("[Paddock team] Merge the work of these branches into your current branch:\n")
 	var team, dir, agent, node string
+	rows := make([]store.Session, len(r.Sessions))
+	metas := make([]agentd.Meta, len(r.Sessions))
 	for i, id := range r.Sessions {
 		meta, err := h.m.Session(id)
 		if err != nil {
@@ -513,32 +539,17 @@ func (h *Hub) Merge(ctx context.Context, r MergeRequest) (OpResult, error) {
 		// machine: the merge happens there.
 		if i > 0 && meta.Node != node {
 			return OpResult{}, fmt.Errorf("sessions %s and %s run on different machines (%s, %s); push their branches to a shared remote and merge there",
-				r.Sessions[0], id, firstNonEmpty(node, "local"), firstNonEmpty(meta.Node, "local"))
+				r.Sessions[0], id, FirstNonEmpty(node, "local"), FirstNonEmpty(meta.Node, "local"))
 		}
 		node = meta.Node
-		x := h.ensureRow(id)
-		if !h.inRepo(id, meta) {
+		x := h.EnsureRow(id)
+		if !h.InRepo(id, meta) {
 			return OpResult{}, fmt.Errorf("session %s is not in a git repository", id)
 		}
-		cp, err := h.snapshot(x, "merge")
-		if err != nil {
-			return OpResult{}, err
-		}
-		fmt.Fprintf(&b, "- %s (%s): commit %s", firstNonEmpty(x.Name, id), describe(x), cp.Commit)
-		if meta.Branch != "" {
-			fmt.Fprintf(&b, " — a snapshot of branch %s including uncommitted work", meta.Branch)
-		}
-		if x.ReportSummary != "" {
-			fmt.Fprintf(&b, "\n  their report: %s", x.ReportSummary)
-		}
-		b.WriteString("\n")
-		team = firstNonEmpty(team, x.Team)
-		dir = firstNonEmpty(dir, meta.Repo, meta.Dir)
-		agent = firstNonEmpty(agent, meta.Agent)
-	}
-	b.WriteString("Compare the changes (e.g. `git diff HEAD...<commit>`), merge them (`git merge --no-ff <commit>` or cherry-pick the parts you want), resolve conflicts sensibly and make sure it builds and the tests pass. If a conflict needs a human decision, ask \"you\" with the paddock send_message tool. Finish with report(status=\"done\", summary) describing what you merged.")
-	if r.Note != "" {
-		b.WriteString("\n\n" + r.Note)
+		rows[i], metas[i] = x, meta
+		team = FirstNonEmpty(team, x.Team)
+		dir = FirstNonEmpty(dir, meta.Repo, meta.Dir)
+		agent = FirstNonEmpty(agent, meta.Agent)
 	}
 	into := r.Into
 	if into == "" && team != "" {
@@ -554,32 +565,91 @@ func (h *Hub) Merge(ctx context.Context, r MergeRequest) (OpResult, error) {
 	if into != "" {
 		if im, err := h.m.Session(into); err == nil && im.Node != node {
 			if r.Into != "" {
-				return OpResult{}, fmt.Errorf("session %s runs on %s, the sessions to merge on %s; their snapshots are not there", into, firstNonEmpty(im.Node, "local"), firstNonEmpty(node, "local"))
+				return OpResult{}, fmt.Errorf("session %s runs on %s, the sessions to merge on %s; their snapshots are not there", into, FirstNonEmpty(im.Node, "local"), FirstNonEmpty(node, "local"))
 			}
 			into = "" // the lead is elsewhere: a merger on the sessions' machine
 		}
 	}
-	if into != "" {
-		if err := h.m.Prompt(ctx, into, agentd.PromptRequest{Origin: agentd.OriginTeam, Text: b.String()}); err != nil {
+	out := OpResult{Session: into}
+	if into == "" {
+		set := h.Settings(team)
+		// The merger works in the lead's own mode (a team has none).
+		mode := agentd.ModeAsk
+		if t, err := h.db.Team(team); err == nil && t.Lead != "" {
+			mode = h.ceilingFor(store.Session{ID: t.Lead})
+		}
+		create := agentd.CreateRequest{Agent: FirstNonEmpty(r.Agent, agent), Dir: dir, Worktree: true, Model: r.Model, Node: FirstNonEmpty(node, "local"),
+			Mode: mode, Title: "Merge " + strings.Join(r.Sessions, " + ")}
+		set.route(&create)
+		row, nm, err := h.Spawn(ctx, SpawnRequest{
+			Create: create,
+			Row:    store.Session{Team: team, Role: "merger", Name: h.UniqueName(team, "merger"), Origin: "merge", NameSource: store.NameSystem},
+		})
+		if err != nil {
 			return OpResult{}, err
 		}
-		h.teamEvent(team, "merge", map[string]any{"into": into, "sessions": r.Sessions})
-		return OpResult{Session: into}, nil
+		into = row.ID
+		out = OpResult{Session: row.ID, Branch: nm.Branch, Worktree: nm.Worktree}
 	}
-	set := h.settings(team)
-	create := agentd.CreateRequest{Agent: firstNonEmpty(r.Agent, agent), Dir: dir, Worktree: true, Model: r.Model, Node: firstNonEmpty(node, "local"),
-		AutoApprove: set.AutoApprove, Title: "Merge " + strings.Join(r.Sessions, " + ")}
-	set.route(&create)
-	row, nm, err := h.spawn(ctx, spawnReq{
-		create: create,
-		row:    store.Session{Team: team, Role: "merger", Name: h.uniqueName(team, "merger"), Origin: "merge", NameSource: store.NameSystem},
-		prompt: b.String(),
-	})
-	if err != nil {
+	target, _ := h.db.Session(into)
+	tm, _ := h.m.Session(into)
+	var merged []string
+	var b strings.Builder
+	left := 0
+	for i, x := range rows {
+		name := FirstNonEmpty(x.Name, x.ID)
+		rec, err := h.mergeInto(mergeReq{From: x, FromMeta: metas[i], Into: target, IntoMeta: tm, Commit: !busy(metas[i]),
+			Msg: fmt.Sprintf("Merge %s's branch %s (by Paddock)", name, metas[i].Branch)})
+		if err == nil && (rec == nil || rec.State == MergeMerged) {
+			if rec != nil {
+				merged = append(merged, fmt.Sprintf("%s's branch %s", name, rec.Branch))
+			}
+			continue
+		}
+		why := ""
+		if err != nil {
+			why = err.Error()
+		} else {
+			why = rec.Reason
+		}
+		cp, err := h.SnapshotNow(x, "merge")
+		if err != nil {
+			return OpResult{}, err
+		}
+		if left == 0 {
+			b.WriteString("Paddock could not merge these into your branch; resolve them:\n")
+		}
+		left++
+		fmt.Fprintf(&b, "- %s (%s): commit %s", name, Describe(x), cp.Commit)
+		if metas[i].Branch != "" {
+			fmt.Fprintf(&b, " — a snapshot of branch %s including uncommitted work", metas[i].Branch)
+		}
+		fmt.Fprintf(&b, " (%s)", why)
+		if x.ReportSummary != "" {
+			fmt.Fprintf(&b, "\n  their report: %s", x.ReportSummary)
+		}
+		b.WriteString("\n")
+	}
+	var text strings.Builder
+	text.WriteString("[Paddock team] Merging work into your current branch.\n")
+	if len(merged) > 0 {
+		text.WriteString("Paddock merged " + strings.Join(merged, ", ") + " into your branch.\n")
+	}
+	text.WriteString(b.String())
+	if left > 0 {
+		text.WriteString("Bring in each commit (`git merge --no-ff <commit>`), resolve the conflicts sensibly and make sure it builds and the tests pass. If a conflict needs a human decision, ask \"you\" with the paddock send_message tool. ")
+	} else {
+		text.WriteString("Make sure it builds and the tests pass. ")
+	}
+	text.WriteString("Finish with report(status=\"done\", summary) describing what was merged.")
+	if r.Note != "" {
+		text.WriteString("\n\n" + r.Note)
+	}
+	if err := h.m.Prompt(ctx, into, agentd.PromptRequest{Origin: agentd.OriginTeam, Text: text.String()}); err != nil {
 		return OpResult{}, err
 	}
-	h.teamEvent(team, "merge", map[string]any{"into": row.ID, "sessions": r.Sessions})
-	return OpResult{Session: row.ID, Branch: nm.Branch, Worktree: nm.Worktree}, nil
+	h.TeamEvent(team, "merge", map[string]any{"into": into, "sessions": r.Sessions})
+	return out, nil
 }
 
 // Transcript renders history as plain text another agent can read:
@@ -650,11 +720,26 @@ func (h *Hub) summarize(ctx context.Context, src store.Session, hist []store.Mes
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	sys := "You write handoff notes between AI coding agents. Be concrete and brief. Sections: Goal; Done so far; Not done yet / next steps; Files changed; Open questions. Do not invent anything that is not in the conversation."
-	return h.complete(ctx, h.model("cheap"), sys, "Write the handoff note for this conversation:\n\n"+Transcript(hist, 120000), nil)
+	return h.Complete(ctx, h.Model("cheap"), sys, "Write the handoff note for this conversation:\n\n"+Transcript(hist, 120000), nil)
 }
 
 // messageAt is session id's last message stored at or before t (a page's
 // event time; a little later is allowed: the store lags the event).
+// firstUserMessage is the id of a session's first message from the
+// person (or its delegator): its task. "" when it has none.
+func (h *Hub) firstUserMessage(id string) string {
+	hist, err := h.db.History(id)
+	if err != nil {
+		return ""
+	}
+	for _, m := range hist {
+		if m.Role == "user" {
+			return m.ID
+		}
+	}
+	return ""
+}
+
 func (h *Hub) messageAt(id string, t time.Time) string {
 	hist, err := h.db.History(id)
 	if err != nil {

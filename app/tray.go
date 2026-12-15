@@ -6,8 +6,9 @@ import (
 	_ "embed"
 	"fmt"
 	"log"
+	"paddock/app/nui"
 	"runtime"
-	"time"
+	"sync/atomic"
 
 	"github.com/egoist/mygo"
 )
@@ -52,15 +53,30 @@ func (d *desktopShell) startTray() {
 			title = fmt.Sprint(approvals)
 		}
 		t.SetTitle(title)
-		t.SetToolTip(fmt.Sprintf(tr("Paddock: %d running, %d waiting", "Paddock：%d 个运行中，%d 个等待"), running, waiting))
+		t.SetToolTip(fmt.Sprintf(tr("Paddock: %d running, %d waiting", "Paddock：%d 个进行中，%d 个等待"), running, waiting))
 		t.SetMenu(d.trayMenu(running, waiting, approvals))
 	}
 	refresh()
-	go func() {
-		for range time.Tick(3 * time.Second) {
-			mygo.RunOnMain(refresh)
+	trayWatch(mygo.RunOnMain, refresh)
+}
+
+// trayWatch has refresh run (on the main thread, through onMain) after
+// the workspace, the settings (the language) or the source changes: the
+// tray follows the changes rather than a timer, and a quiet app wakes for
+// nothing. A conversation's own changes (EventSession, many a second
+// while a reply streams) change no count. Changes that come while a
+// refresh waits fold into it.
+func trayWatch(onMain func(func()), refresh func()) (stop func()) {
+	var queued atomic.Bool
+	return nuiBackend{}.Subscribe(func(e nui.Event) {
+		if e.Kind == nui.EventSession || queued.Swap(true) {
+			return
 		}
-	}()
+		go onMain(func() {
+			queued.Store(false)
+			refresh()
+		})
+	})
 }
 
 func (d *desktopShell) trayMenu(running, waiting, approvals int) *mygo.Menu {
@@ -73,15 +89,15 @@ func (d *desktopShell) trayMenu(running, waiting, approvals int) *mygo.Menu {
 			}
 		}
 	}
-	appr := tr("Approvals", "待审批")
+	appr := tr("Needs you", "需要你")
 	if approvals > 0 {
-		appr = fmt.Sprintf(tr("Approvals (%d)", "待审批（%d）"), approvals)
+		appr = fmt.Sprintf(tr("Needs you (%d)", "需要你（%d）"), approvals)
 	}
 	return mygo.NewMenu([]*mygo.MenuItem{
-		{Label: fmt.Sprintf(tr("%d running · %d waiting", "%d 个运行中 · %d 个等待"), running, waiting), Disabled: true},
+		{Label: fmt.Sprintf(tr("%d running · %d waiting", "%d 个进行中 · %d 个等待"), running, waiting), Disabled: true},
 		mygo.Separator(),
 		{Label: tr("Show Paddock", "显示 Paddock"), Click: show("")},
-		{Label: appr, Click: show("/board")},
+		{Label: appr, Click: show(nui.NeedsYouPath)},
 		{Label: tr("Open Shell", "打开终端"), Click: func(*mygo.MenuItem, *mygo.Window) {
 			d.win.Show()
 			d.win.Focus()

@@ -8,11 +8,12 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // noLeadHub answers a new conversation with a task and no lead.
-type noLeadHub struct{ *client.Mock }
+type noLeadHub struct{ *sample.Mock }
 
 func (noLeadHub) CreateTask(context.Context, client.NewTask) (*client.Task, error) {
 	return &client.Task{ID: "t-x"}, nil
@@ -24,7 +25,7 @@ func (noLeadHub) CreateTask(context.Context, client.NewTask) (*client.Task, erro
 func TestGraphNewMenuIsShared(t *testing.T) {
 	client.SetLanguage("en", true)
 	nui.SetLang("en")
-	m := noLeadHub{client.NewMock(false)}
+	m := noLeadHub{sample.New(false)}
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})

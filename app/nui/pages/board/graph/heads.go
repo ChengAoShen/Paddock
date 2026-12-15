@@ -10,6 +10,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // ── Heads ──
@@ -42,10 +43,6 @@ func (g *gview) regionHead(gr *Group) {
 	v := s.v
 	stickTop := float32(72)
 	switch {
-	case s.compact:
-		// No toolbar over the compact graph: a head stuck at 72 floated
-		// over the cards.
-		stickTop = s.top(g.p.Phone)
 	case g.p.Phone:
 		stickTop = 12
 	}
@@ -129,7 +126,7 @@ func (g *gview) regionHead(gr *Group) {
 // machineInfo is a machine region's head: system, online state, load.
 func (g *gview) machineInfo(m machine, fs float32) {
 	c, k := g.c, g.k
-	ui.Box(c).Size(8, 8).Radius(2).Background(machineColor(k, m.slot)).Shrink(0)
+	kit.Fill(ui.Box(c).Size(8, 8), machineColor(k, m.slot), 2).Shrink(0)
 	if g.lod == LodFar {
 		return
 	}

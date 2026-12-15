@@ -171,6 +171,27 @@
       a.Doing ? el('span', { class: 'doing', text: a.Doing }) : null);
   }
 
+  // secretaryMark is the Secretary Bot's avatar, as the app draws it: the
+  // Paddock mark in white on a near-black tile (SPEC-界面 §0.5).
+  function secretaryMark() {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 -126 600 600');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('height', '16');
+    svg.setAttribute('fill', 'currentColor');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(NS, 'path');
+    path.setAttribute('d', 'M68 60L110 10Q122 0 134 10L176 60V327Q176 345 158 345H86Q68 345 68 327ZM246 60L288 10Q300 0 312 10L354 60V327Q354 345 336 345H264Q246 345 246 327ZM423 60L465 10Q477 0 489 10L531 60V327Q531 345 513 345H441Q423 345 423 327Z');
+    svg.append(path);
+    for (const y of ['118', '240']) {
+      const r = document.createElementNS(NS, 'rect');
+      for (const [k, v] of Object.entries({ x: '5', y, width: '590', height: '30', rx: '15' })) r.setAttribute(k, v);
+      svg.append(r);
+    }
+    return el('span', { class: 'avatar', title: t('secretary') }, svg);
+  }
+
   function chevron() {
     const NS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(NS, 'svg');
@@ -228,7 +249,7 @@
       const name = !a.Name || /^(Secretary|General) Bot$/.test(a.Name) ? t('secretary') : a.Name;
       root.append(el('div', { class: 'card secretary' },
         memberRow({ ...a, Name: name, Program: '', Model: '', Doing: a.Doing || t('secretaryHint') },
-          el('span', { class: 'avatar', text: 'P' }))));
+          secretaryMark())));
     }
 
     const byProject = new Map();
@@ -557,8 +578,9 @@
         const card = chat.approvals.get(d.id);
         if (card) {
           card.classList.add('done');
-          const opts = card.querySelector('.opts');
-          if (opts) opts.replaceWith(el('div', { class: 'muted', text: t('answered') }));
+          const acts = card.querySelector('.acts') || card.querySelector('.muted:last-child');
+          if (acts) acts.replaceWith(el('div', { class: 'muted', text: t('answered') }));
+          for (const x of card.querySelectorAll('.why, .offers')) x.remove();
         }
         break;
       }
@@ -628,29 +650,125 @@
     if (u.status) row.querySelector('.st').className = 'st ' + u.status;
   }
 
+  // The approval card says and does what the app's card does
+  // (app/nui/kit approval card): who wants what ("wants to run · title"),
+  // the command, Dangerous and Read-only, then Deny (with an optional
+  // reason for the agent) at the left and Allow once / Always allow at the
+  // right; a dangerous request has no Always allow. A mode request asks
+  // for a mode (Deny / Allow); a question shows its choices.
+  const stdIDs = new Set(['allow', 'always', 'reject', 'allow_once', 'allow_always', 'reject_once', 'reject_always']);
+  const stdKinds = new Set(['allow_once', 'allow_always', 'reject_once', 'reject_always']);
+  const modeKeys = { ask: 'modeAsk', edit: 'modeEdits', edits: 'modeEdits', auto: 'modeAuto', bypass: 'modeBypass', plan: 'modePlan' };
+
   function approvalCard(a) {
     if (!a || !a.id) return;
     const tc = a.tool_call || {};
-    const opts = el('div', { class: 'opts' });
-    for (const o of a.options || []) {
-      const reject = /reject|deny/.test(o.kind || '');
-      opts.append(el('button', { class: 'btn sm' + (reject ? '' : ' primary'), type: 'button', text: o.name || o.optionId,
-        onclick: async (ev) => {
-          for (const b of opts.querySelectorAll('button')) b.disabled = true;
-          try {
-            await call('/panel/hub/approvals/' + encodeURIComponent(a.id), { method: 'POST', body: { decision: o.optionId } });
-          } catch (err) {
-            for (const b of opts.querySelectorAll('button')) b.disabled = false;
-            ev.target.title = t('failed') + err.message;
-          }
-        } }));
+    const card = el('div', { class: 'card approval msg' + ((a.danger || []).length ? ' danger' : '') });
+    const answer = async (body, btn) => {
+      const btns = card.querySelectorAll('button');
+      for (const b of btns) b.disabled = true;
+      try {
+        await call('/panel/hub/approvals/' + encodeURIComponent(a.id), { method: 'POST', body });
+        const acts = card.querySelector('.acts');
+        if (acts) acts.replaceWith(el('div', { class: 'muted', text: t('answering') }));
+        for (const x of card.querySelectorAll('.why, .offers')) x.remove();
+      } catch (err) {
+        for (const b of btns) b.disabled = false;
+        if (btn) btn.title = t('failed') + err.message;
+      }
+    };
+    const btn = (label, cls, body) => {
+      const b = el('button', { class: 'btn sm' + (cls ? ' ' + cls : ''), type: 'button', text: label });
+      b.addEventListener('click', () => answer(body, b));
+      return b;
+    };
+
+    if (a.type === 'mode' && a.mode_request) {
+      const mr = a.mode_request;
+      const mode = modeKeys[mr.mode] ? t(modeKeys[mr.mode]) : mr.mode;
+      const mins = grantMinutes(mr.duration);
+      card.append(el('div', { class: 'head' },
+        el('span', { class: 'pill gold', text: mode }),
+        el('span', { class: 'ttl', text: mins ? t('apModeAskMin', mode, mins) : t('apAsks') })));
+      if (mr.reason) card.append(el('div', { class: 'why-text', text: mr.reason }));
+      card.append(el('div', { class: 'acts' },
+        denyButton(card, answer),
+        el('span', { class: 'grow' }),
+        btn(mins ? t('apAllowMin', mins) : t('apAllow'), 'primary', { decision: 'allow_once' })));
+      chat.approvals.set(a.id, card);
+      add(card);
+      return;
     }
-    const card = el('div', { class: 'card approval msg' },
-      el('div', { class: 'ttl', text: t('approvalTitle') }),
-      el('div', { class: 'what', text: tc.title || tc.kind || '' }),
-      opts);
+
+    if (a.type === 'question') {
+      card.append(el('div', { class: 'head' }, el('span', { class: 'ttl', text: (a.question && a.question.message) || tc.title || '' })));
+      const acts = el('div', { class: 'acts wrap' });
+      for (const o of a.options || []) {
+        const reject = /reject|deny/.test(o.kind || '');
+        acts.append(btn(o.name || o.optionId, reject ? '' : 'primary', { decision: o.optionId }));
+      }
+      card.append(acts);
+      chat.approvals.set(a.id, card);
+      add(card);
+      return;
+    }
+
+    let verb = t('apAsks');
+    if (a.command && a.read_only) verb = t('apRead');
+    else if (a.command) verb = t('apRun');
+    else if (a.kind === 'edit' || a.kind === 'delete' || a.kind === 'move') verb = t('apEdit');
+    const title = a.title || tc.title || a.tool || tc.kind || '';
+    const head = el('div', { class: 'head' }, el('span', { class: 'verb', text: verb }));
+    if (!a.command && title) head.append(el('span', { class: 'sep', text: '·' }), el('span', { class: 'ttl', text: title, title }));
+    const danger = (a.danger || []).length > 0;
+    if (danger) head.append(el('span', { class: 'pill err', text: t('apDanger'), title: t('apDangerTip') }));
+    if (a.read_only) head.append(el('span', { class: 'pill', text: t('apReadOnly') }));
+    card.append(head);
+    if (a.command) card.append(el('pre', { class: 'cmd' }, el('code', { text: a.command })));
+    if (a.cwd) card.append(el('div', { class: 'muted dir', text: a.cwd }));
+    const acts = el('div', { class: 'acts' }, denyButton(card, answer), el('span', { class: 'grow' }),
+      btn(t('apOnce'), 'primary', { decision: 'allow_once' }));
+    if (!danger) acts.append(btn(t('apAlways'), '', { decision: 'allow_always' }));
+    card.append(acts);
+    // The agent's own choices, beyond what the buttons answer.
+    const perKind = {};
+    for (const o of a.options || []) perKind[o.kind] = (perKind[o.kind] || 0) + 1;
+    const own = (a.options || []).filter((o) => !stdIDs.has(o.optionId) && !(stdKinds.has(o.kind) && perKind[o.kind] === 1));
+    if (own.length) {
+      card.append(el('div', { class: 'offers' }, el('span', { class: 'muted', text: t('apOffers') }),
+        own.map((o) => btn(o.name || o.optionId, '', { decision: o.optionId }))));
+    }
     chat.approvals.set(a.id, card);
     add(card);
+  }
+
+  // grantMinutes reads a mode request's duration ("30m", "2h", minutes;
+  // "" or "task" none), as the app does (client.grantMinutes).
+  function grantMinutes(d) {
+    const s = String(d || '').trim().toLowerCase();
+    const m = /^(\d+(?:\.\d+)?)\s*(h|m|min|minutes)?$/.exec(s);
+    if (!m) return 0;
+    return Math.round(parseFloat(m[1]) * (m[2] === 'h' ? 60 : 1));
+  }
+
+  // denyButton is Deny: it opens a box for why (sent to the agent with the
+  // denial), as the app's card does.
+  function denyButton(card, answer) {
+    const b = el('button', { class: 'btn sm', type: 'button', text: t('apDeny'), title: t('apWhy') });
+    b.addEventListener('click', () => {
+      let box = card.querySelector('.why');
+      if (box) { box.remove(); return; }
+      const ta = el('textarea', { rows: '2', placeholder: t('apWhy') });
+      const send = el('button', { class: 'btn sm danger', type: 'button', text: t('apDeny') });
+      ta.addEventListener('input', () => { send.textContent = ta.value.trim() ? t('apDenyTell') : t('apDeny'); });
+      send.addEventListener('click', () => answer({ decision: 'reject_once', reason: ta.value.trim() }, send));
+      const cancel = el('button', { class: 'btn sm ghost', type: 'button', text: t('apCancel') });
+      cancel.addEventListener('click', () => box.remove());
+      box = el('div', { class: 'why' }, ta, el('div', { class: 'row' }, el('span', { class: 'grow' }), cancel, send));
+      card.append(box);
+      ta.focus();
+    });
+    return b;
   }
 
   // Light markdown: fenced code, `code`, **bold**, # headings, links. DOM
@@ -818,11 +936,6 @@
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       err.textContent = '';
-      if (!prompt.value.trim()) {
-        err.textContent = t('needPrompt');
-        prompt.focus();
-        return;
-      }
       start.disabled = true;
       start.textContent = t('starting2');
       chrome.storage.local.set({ panelLastProject: proj.value, panelLastProgram: prog.value, panelLastModel: model.value }).catch(() => {});

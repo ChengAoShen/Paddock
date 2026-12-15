@@ -37,10 +37,11 @@ type paletteItem struct {
 	run                    func()
 }
 
-// palettePages are the pages the palette goes to, with their icons.
-var palettePages = []struct{ head, icon string }{
-	{"board", "board"}, {"sessions", "bubble"}, {"deliverables", "photo.on.rectangle"}, {"routing", "chart"},
-	{"agents", "cpu"}, {"devices", "device"}, {"library", "books.vertical"}, {"settings", "gearshape"},
+// palettePages are the pages the palette goes to, with their icons: at
+// /<head>, or at path when it is set.
+var palettePages = []struct{ head, icon, path string }{
+	{"reports", "task_alt", ""}, {"board", "board", ""}, {"sessions", "bubble", ""}, {"deliverables", "photo.on.rectangle", ""}, {"routing", "chart", ""},
+	{"agents", "cpu", ""}, {"devices", "device", ""}, {"library", "books.vertical", ""}, {"settings", "gearshape", ""},
 }
 
 // paletteScope reads a scope typed before the query: '@' the agents, '#'
@@ -89,7 +90,14 @@ func (a *App) paletteItems() []paletteItem {
 	items = append(items, a.paletteActions(match)...)
 	// Pages.
 	for _, p := range palettePages {
-		add(paletteItem{group: T("Go to"), icon: p.icon, label: TitleOf(p.head), to: "/" + p.head})
+		to, label := "/"+p.head, TitleOf(p.head)
+		if p.path != "" {
+			to = p.path
+		}
+		if p.head == "browser" {
+			label = T("Browser") // inside Extensions, no page of its own
+		}
+		add(paletteItem{group: T("Go to"), icon: p.icon, label: label, to: to})
 	}
 	if w == nil {
 		return items
@@ -116,13 +124,15 @@ func (a *App) paletteItems() []paletteItem {
 	// Messages: the full-text search of the conversations, for a query
 	// of two characters or more.
 	if len([]rune(q)) >= 2 {
-		query := strings.TrimSpace(a.palette.query)
-		d := Load(a, "palette:msgs:"+query, func(ctx context.Context, s client.Source) ([]client.ConversationRow, error) {
+		// searched for when the typing pauses; a newer search cancels
+		// an older one still going on
+		query := a.Settle("palette.q", strings.TrimSpace(a.palette.query), SearchDelay)
+		d := LoadLatest(a, "palette:msgs", "palette:msgs:"+query, func(ctx context.Context, s client.Source) ([]client.ConversationRow, error) {
 			cv, ok := s.(client.WorkspaceAPI)
-			if !ok {
+			if !ok || len([]rune(query)) < 2 {
 				return nil, nil
 			}
-			return cv.List(ctx, client.ConvFilter{Archived: "all"}, query)
+			return cv.List(ctx, client.ConvFilter{Archived: "all", Limit: 50}, query)
 		})
 		n := 0
 		for _, r := range d.Value {
@@ -189,7 +199,7 @@ func (a *App) paletteActions(match func(...string) bool) []paletteItem {
 		}
 	}
 	acts := T("Actions")
-	add(paletteItem{group: acts, icon: "plus", label: T("New task"), hint: "⌘N", run: func() { a.OpenNew(NewAt{}) }})
+	add(paletteItem{group: acts, icon: "plus", label: T("New…"), hint: "⌘N", run: func() { a.OpenNew(NewAt{}) }})
 	add(paletteItem{group: acts, icon: "bell", label: T("Next conversation needing attention"), hint: "⌘J", run: a.NextAttention})
 	if a.CanReclaimMembers() && Can(a.Workspace(), "full") {
 		add(paletteItem{group: acts, icon: "moon", label: T("Sleep all idle agents"), run: a.SleepAllIdle})

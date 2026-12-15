@@ -6,8 +6,8 @@ import (
 )
 
 var (
-	navWork = []string{"home", "board", "sessions", "schedule", "deliverables"}
-	navRes  = []string{"quotas", "routing", "agents", "devices", "library"}
+	navWork = []string{"home", "reports", "board", "sessions", "schedule", "deliverables"}
+	navRes  = []string{"quotas", "agents", "library"}
 )
 
 // An empty field (older settings), one that does not read or a newer
@@ -37,23 +37,23 @@ func TestNavLayoutDefault(t *testing.T) {
 
 // A version 1 layout converts once when read: More's pages are shown
 // again in their group, the stored order kept (pinned first, then More's),
-// rules and the browser gone, Quotas & Routing both entries now.
+// rules and the browser gone, Quotas & Routing one entry, Quotas (0.0.22).
 func TestNavLayoutFromV1(t *testing.T) {
 	old := ParseNavLayout(`{"v":1,"desktop":{"pinned":["library","board","home","routing","browser"],"more":["agents","sessions","rules","devices","future"],"more_open":true}}`)
 	if old.Phone != nil {
 		t.Fatalf("phone arranged: %+v", old.Phone)
 	}
 	e := old.Desktop.Effective()
-	if want := []string{"board", "home", "sessions", "future", "schedule", "deliverables"}; !reflect.DeepEqual(e.Work, want) {
+	if want := []string{"board", "home", "sessions", "future", "reports", "schedule", "deliverables"}; !reflect.DeepEqual(e.Work, want) {
 		t.Fatalf("work = %v, want %v", e.Work, want)
 	}
-	if want := []string{"library", "quotas", "routing", "agents", "devices"}; !reflect.DeepEqual(e.Res, want) {
+	if want := []string{"library", "quotas", "agents"}; !reflect.DeepEqual(e.Res, want) {
 		t.Fatalf("res = %v, want %v", e.Res, want)
 	}
 	if len(e.Hidden) != 0 {
 		t.Fatalf("More's pages came back hidden: %v", e.Hidden)
 	}
-	if got := e.Visible(e.Work); got[3] != "schedule" {
+	if got := e.Visible(e.Work); got[3] != "reports" {
 		t.Fatalf("an unknown id shows: %v", got)
 	}
 	// Stored again it is version 2, and reads the same.
@@ -70,7 +70,7 @@ func TestNavLayoutFromV1Phone(t *testing.T) {
 		t.Fatalf("desktop arranged: %+v", l.Desktop)
 	}
 	e := l.Phone.Effective()
-	if e.Work[0] != "sessions" || e.Work[1] != "home" || e.Res[0] != "devices" {
+	if e.Work[0] != "sessions" || e.Work[1] != "home" || e.Res[0] != "quotas" {
 		t.Fatalf("phone = %+v", e)
 	}
 	if got := l.Desktop.Effective(); !reflect.DeepEqual(got, DefaultNav()) {
@@ -99,16 +99,20 @@ func TestNavLayoutParse(t *testing.T) {
 	}
 	v2 := ParseNavLayout(`{"v":2,"desktop":{"work":["future","board","home","board","devices"],"res":["routing"],"hidden":["agents","devices"]}}`)
 	e := v2.Desktop.Effective()
-	if !reflect.DeepEqual(e.Work, []string{"future", "board", "home", "sessions", "schedule", "deliverables"}) {
+	if !reflect.DeepEqual(e.Work, []string{"future", "board", "home", "reports", "sessions", "schedule", "deliverables"}) {
 		t.Fatalf("work = %v", e.Work)
 	}
-	if !reflect.DeepEqual(e.Res, []string{"devices", "routing", "quotas", "agents", "library"}) {
+	// "routing" is no entry since 0.0.22 (a section of Quotas): it stays
+	// stored where it was, unshown, like any id this build does not know.
+	// Devices is a row of its own since 0.0.22: a layout naming it
+	// leaves it out.
+	if !reflect.DeepEqual(e.Res, []string{"routing", "quotas", "agents", "library"}) {
 		t.Fatalf("res = %v", e.Res)
 	}
 	if !reflect.DeepEqual(e.Hidden, []string{"agents"}) {
 		t.Fatalf("hidden = %v (devices does not hide)", e.Hidden)
 	}
-	if got := e.Visible(e.Res); !reflect.DeepEqual(got, []string{"devices", "routing", "quotas", "library"}) {
+	if got := e.Visible(e.Res); !reflect.DeepEqual(got, []string{"quotas", "library"}) {
 		t.Fatalf("res shown = %v", got)
 	}
 }
@@ -118,7 +122,7 @@ func TestNavLayoutParse(t *testing.T) {
 func TestNavLayoutMove(t *testing.T) {
 	d := DefaultNav()
 	r, ok := d.MoveNav("deliverables", false, "board")
-	if !ok || !reflect.DeepEqual(r.Work[:3], []string{"home", "deliverables", "board"}) {
+	if !ok || !reflect.DeepEqual(r.Work[:4], []string{"home", "reports", "deliverables", "board"}) {
 		t.Fatalf("reorder = %v %v", r.Work, ok)
 	}
 	if e, ok := d.MoveNav("home", false, ""); !ok || e.Work[len(e.Work)-1] != "home" {
@@ -159,7 +163,7 @@ func TestNavLayoutHide(t *testing.T) {
 	if !reflect.DeepEqual(h.Hidden, []string{"schedule", "agents"}) {
 		t.Fatalf("hidden = %v", h.Hidden)
 	}
-	if got := h.Visible(h.Work); !reflect.DeepEqual(got, []string{"home", "board", "sessions", "deliverables"}) {
+	if got := h.Visible(h.Work); !reflect.DeepEqual(got, []string{"home", "reports", "board", "sessions", "deliverables"}) {
 		t.Fatalf("work shown = %v", got)
 	}
 	if got := h.HiddenShown(); !reflect.DeepEqual(got, []string{"schedule", "agents"}) {

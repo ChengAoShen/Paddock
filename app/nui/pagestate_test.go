@@ -1,14 +1,14 @@
 package nui
 
 import (
-	"paddock/app/client"
+	"paddock/app/client/sample"
 	"testing"
 )
 
 func TestStateOfIsolationAndSourceReset(t *testing.T) {
 	type counter struct{ n int }
 
-	backend := NewSourceBackend(client.NewMock(false), Platform{Sample: true})
+	backend := NewSourceBackend(sample.New(false), Platform{Sample: true})
 	t.Cleanup(func() { backend.Close() })
 	a1 := New(backend, Options{Sync: true})
 	t.Cleanup(a1.Close)

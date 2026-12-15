@@ -37,7 +37,7 @@ func TestCreateTeamAloneWithoutPrompt(t *testing.T) {
 	if err != nil || meta.Turns != 0 || meta.Status != agentd.StatusIdle || meta.Title != "" {
 		t.Fatalf("lead %+v %v", meta, err)
 	}
-	for _, ev := range e.h.readLog(ts.Lead) {
+	for _, ev := range e.h.ReadLog(ts.Lead) {
 		if ev.Kind == agentd.EventTurnEnd {
 			t.Fatalf("the agent was sent something: %+v", ev)
 		}
@@ -138,9 +138,9 @@ func TestDelegateUnderParent(t *testing.T) {
 		t.Fatalf("from the lead, under backend: %+v", w)
 	}
 	// Refused: a sub-agent, history, an agent of no such team.
-	e.h.db.PutSession(store.Session{ID: backend + ":tc1", Team: lead.Team, Parent: backend, Kind: store.KindSubagent, Agent: "fake"})
-	e.h.db.PutSession(store.Session{ID: "old", Team: lead.Team, Parent: meta.ID, Role: RoleHistory, Status: "handed_off", Agent: "fake"})
-	e.h.db.PutSession(store.Session{ID: "stranger", Team: "other", Agent: "fake"})
+	putRow(e.h.db, store.Session{ID: backend + ":tc1", Team: lead.Team, Parent: backend, Kind: store.KindSubagent, Agent: "fake"})
+	putRow(e.h.db, store.Session{ID: "old", Team: lead.Team, Parent: meta.ID, Role: RoleHistory, Status: "handed_off", Agent: "fake"})
+	putRow(e.h.db, store.Session{ID: "stranger", Team: "other", Agent: "fake"})
 	for _, p := range []string{backend + ":tc1", "old", "stranger", "nobody"} {
 		b, _ := json.Marshal(DelegateRequest{Task: "x", Agent: "fake", Parent: p})
 		res, err := http.Post(e.api.URL+"/v1/sessions/"+meta.ID+"/delegate", "application/json", strings.NewReader(string(b)))

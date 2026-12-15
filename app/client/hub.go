@@ -28,6 +28,9 @@ type HubOptions struct {
 	Local      *LocalSignIns
 	HubSelf    func(ctx context.Context) (release, build string, err error)
 	RelayLimit func() bool
+	// Bundle and Away: see LiveOptions.
+	Bundle string
+	Away   func(away bool)
 }
 
 // NewHub makes a source for a remote Hub.
@@ -52,5 +55,7 @@ func NewHub(o HubOptions) *Live {
 		Local:      o.Local,
 		HubSelf:    o.HubSelf,
 		RelayLimit: o.RelayLimit,
+		Bundle:     o.Bundle,
+		Away:       o.Away,
 	})
 }

@@ -199,13 +199,19 @@ func TestLiveSetMode(t *testing.T) {
 	if err := l.SetMode(ctx, "s1", "plan", 0); err != nil {
 		t.Fatal(err)
 	}
+	if err := l.SetMode(ctx, "s1", PlanOff+"bypass", 0); err != nil {
+		t.Fatal(err)
+	}
 	if err := l.SetMode(ctx, "s1", "yolo", 0); err == nil {
 		t.Fatal("unknown mode taken")
 	}
+	// Plan is a switch: on over the mode it is in; off back to the mode
+	// beneath (named, for a Hub before the switch).
 	wantReqs(t, f,
 		`POST /v1/sessions/s1/mode {"duration":"30m","mode":"bypass"}`,
 		`POST /v1/sessions/s1/mode {"mode":"edit"}`,
-		`POST /v1/sessions/s1/mode {"mode":"plan"}`)
+		`POST /v1/sessions/s1/mode {"mode":"plan","plan":true}`,
+		`POST /v1/sessions/s1/mode {"mode":"bypass","plan":false}`)
 	if err := l.RevokeMode(ctx, "s2"); err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +228,7 @@ func TestLiveSetMode(t *testing.T) {
 func TestLiveRules(t *testing.T) {
 	f, l := newFakeApprovals(t)
 	ctx := context.Background()
-	rs, err := l.Rules(ctx)
+	rs, err := l.ApprovalRules(ctx)
 	if err != nil || len(rs) != 2 {
 		t.Fatalf("%v %+v", err, rs)
 	}
@@ -234,15 +240,15 @@ func TestLiveRules(t *testing.T) {
 	if r2 := rs[1]; r2.Decision != "allow" || r2.Device != "mini" || r2.URL != "go.dev" || r2.Approval != "a0" {
 		t.Fatalf("r2 %+v", r2)
 	}
-	saved, err := l.SaveRule(ctx, Rule{Decision: "deny", Tool: "Bash", Pattern: "git push *", Device: "hubbox", Note: "no pushes"})
+	saved, err := l.SaveApprovalRule(ctx, ApprovalRule{Decision: "deny", Tool: "Bash", Pattern: "git push *", Device: "hubbox", Note: "no pushes"})
 	if err != nil || saved.ID != "r9" || saved.Decision != "deny" || saved.Pattern != "git push *" || saved.Device != "hubbox" {
 		t.Fatalf("%v %+v", err, saved)
 	}
 	r1.Note = "edited"
-	if _, err := l.SaveRule(ctx, r1); err != nil {
+	if _, err := l.SaveApprovalRule(ctx, r1); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.DeleteRule(ctx, "r2"); err != nil {
+	if err := l.DeleteApprovalRule(ctx, "r2"); err != nil {
 		t.Fatal(err)
 	}
 	wantReqs(t, f,

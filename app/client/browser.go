@@ -23,19 +23,22 @@ type BrowserStatus struct {
 	Missing bool   `json:"missing,omitempty"`
 	// NoDisplay: the Hub's machine has no screen; the browser runs
 	// without a window and is used through the viewer.
-	NoDisplay          bool         `json:"no_display,omitempty"`
-	Running            bool         `json:"running"`
-	Version            string       `json:"version,omitempty"`
-	Agents             bool         `json:"agents"`
-	ControlOverlay     bool         `json:"control_overlay"`
-	HumanLike          bool         `json:"human_like"`
-	Stopped            bool         `json:"stopped"`
-	Mode               string       `json:"mode,omitempty"`
-	ExtensionConnected bool         `json:"extension_connected,omitempty"`
-	ExtensionDir       string       `json:"extension_dir,omitempty"`
-	ExtensionTabs      int          `json:"extension_tabs,omitempty"`
-	Profile            string       `json:"profile"`
-	Tabs               []BrowserTab `json:"tabs"`
+	NoDisplay          bool   `json:"no_display,omitempty"`
+	Running            bool   `json:"running"`
+	Version            string `json:"version,omitempty"`
+	Agents             bool   `json:"agents"`
+	ControlOverlay     bool   `json:"control_overlay"`
+	HumanLike          bool   `json:"human_like"`
+	Stopped            bool   `json:"stopped"`
+	Mode               string `json:"mode,omitempty"`
+	ExtensionConnected bool   `json:"extension_connected,omitempty"`
+	// ExtensionPaired: it connected before; not connected now, it sleeps
+	// until Chrome is used or an agent needs it.
+	ExtensionPaired bool         `json:"extension_paired,omitempty"`
+	ExtensionDir    string       `json:"extension_dir,omitempty"`
+	ExtensionTabs   int          `json:"extension_tabs,omitempty"`
+	Profile         string       `json:"profile"`
+	Tabs            []BrowserTab `json:"tabs"`
 }
 
 // BrowserExtensionAPI controls switching between dedicated Chrome and the
@@ -168,7 +171,7 @@ func (a *Agentd) picture(ctx context.Context, path string) (int, http.Header, []
 		if json.Unmarshal(b, &e) == nil && e.Error != "" {
 			return 0, nil, nil, fmt.Errorf("agentd: %s", e.Error)
 		}
-		if res.StatusCode == http.StatusNotFound {
+		if missingRoute(res.StatusCode) {
 			return 0, nil, nil, ErrOldHub
 		}
 		return 0, nil, nil, fmt.Errorf("agentd: GET %s: %s", path, res.Status)

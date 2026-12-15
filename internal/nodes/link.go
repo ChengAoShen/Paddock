@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -117,8 +118,20 @@ func (n *node) status() Status {
 
 func (n *node) setState(state, errMsg string) {
 	n.mu.Lock()
+	was := n.state
 	n.state, n.err = state, errMsg
 	n.mu.Unlock()
+	if was != state {
+		n.changed()
+	}
+}
+
+// changed tells agentd's change listeners (the devices' Hub) that the
+// machines' list changed.
+func (n *node) changed() {
+	if n.h != nil && n.h.m != nil {
+		n.h.m.Changed("node")
+	}
 }
 
 // runSSH keeps an SSH node connected, reconnecting with backoff.
@@ -203,6 +216,7 @@ func (n *node) attach(client *ssh.Client, up net.Listener) {
 	n.ready = nil
 	n.mu.Unlock()
 	n.h.log.Info("node online", "node", n.rec.Name, "os", info.OS, "arch", info.Arch, "version", info.Version)
+	n.changed()
 	n.mu.Lock()
 	n.guardSent = "" // a (re)started node may have lost it
 	n.mu.Unlock()
@@ -273,16 +287,82 @@ func (n *node) ping(c *ssh.Client) {
 	}
 }
 
+// How often a node is read. One that streams its changes (/v1/changes,
+// 0.0.22) has its sessions and approvals read after each, and its info
+// (load, memory) and latency, with a safety read of the rest, every
+// nodeQuietEvery; one from before is read every nodePollEvery.
+var (
+	nodePollEvery  = 3 * time.Second
+	nodeQuietEvery = 30 * time.Second
+	nodeSettle     = 200 * time.Millisecond
+)
+
 // poll refreshes the node's info, sessions, approvals and latency.
 func (n *node) poll(ctx context.Context, r *agentd.Remote, c *ssh.Client) {
-	t := time.NewTicker(3 * time.Second)
+	var changes <-chan struct{}
+	var followed time.Time
+	follow := func() {
+		followed = time.Now()
+		ch, err := r.Changes(ctx)
+		switch {
+		case err == nil:
+			changes = ch
+		case errors.Is(err, agentd.ErrNoChanges):
+			changes = nil
+		default:
+			changes = nil // tried again at the next read
+		}
+	}
+	follow()
+	// The Hub's own changes: its guard goes to the node at once.
+	hub := make(chan struct{}, 1)
+	stopHub := n.h.m.OnChange(func(what string) {
+		if what == agentd.ChangeGuard || what == agentd.ChangeWrite {
+			select {
+			case hub <- struct{}{}:
+			default:
+			}
+		}
+	})
+	defer stopHub()
+	n.pushGuard(ctx, r) // one set before the subscription
+	every := func() time.Duration {
+		if changes != nil {
+			return nodeQuietEvery
+		}
+		return nodePollEvery
+	}
+	t := time.NewTimer(every())
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case _, ok := <-changes:
+			if !ok { // the stream ended: follow it again, and read all
+				changes = nil
+				if time.Since(followed) > 5*time.Second {
+					follow()
+				} // else polled until the next read tries again
+				break
+			}
+			// those of the next moment with it
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(nodeSettle):
+			}
+			n.refresh(ctx, r, false)
+			continue
+		case <-hub:
+			n.pushGuard(ctx, r)
+			continue
 		case <-t.C:
+			if changes == nil {
+				follow() // a node updated meanwhile, or a stream that failed
+			}
 		}
+		t.Reset(every())
 		var info Info
 		if err := r.Do(ctx, "GET", "/v1/node/info", nil, &info); err == nil {
 			n.mu.Lock()
@@ -398,8 +478,8 @@ func (n *node) lastSeqLocked(id string) int64 {
 		return s
 	}
 	var s int64
-	if evs, err := n.h.m.SessionStore().ReadEvents(id, 0); err == nil && len(evs) > 0 {
-		s = evs[len(evs)-1].Seq
+	if last, err := n.h.m.SessionStore().TailSeq(id); err == nil {
+		s = last // the log's last line, not the whole log read
 	}
 	n.last[id] = s
 	return s

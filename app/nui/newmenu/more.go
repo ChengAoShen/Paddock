@@ -20,10 +20,12 @@ import (
 
 // more is the folded options' state.
 type more struct {
-	open    bool
-	tpl     string // a saved template's id ("" none)
-	shape   string // kSolo, kLeadWorkers or kPipeline
-	workers int    // Lead + workers: how many workers
+	open bool
+	tpl  string // a saved template's id ("" none)
+	// shape is kPipeline for the list's Pipeline row, else one agent: a
+	// team grows from there (or starts from a template), no shape is
+	// chosen up front.
+	shape   string
 	branch  string
 	ats     nui.Attachments
 	goal    bool
@@ -32,6 +34,7 @@ type more struct {
 	by      string // the reviewer: client.ReviewByAdvisor or a program
 	advisor bool
 	advProg string
+	due     string // the deadline typed (deadline.go), "" none
 }
 
 // shapeOf is the shape the options start: a template's, else the one
@@ -49,9 +52,8 @@ func (x *more) shapeOf(a *nui.App) string {
 			return kSolo
 		}
 	}
-	switch x.shape {
-	case kLeadWorkers, kPipeline:
-		return x.shape
+	if x.shape == kPipeline {
+		return kPipeline
 	}
 	return kSolo
 }
@@ -70,6 +72,9 @@ type launch struct {
 	// made is what an earlier Start of the same form already did (nil: a
 	// fresh start): its conversation is reused, not made a second time.
 	made *made
+	// deadline is the plan event of its deadline (deadline.go), bound to
+	// the task once it starts; nil without one.
+	deadline *client.Deadline
 }
 
 // made is what a Start got done before it failed: the conversation it
@@ -78,7 +83,9 @@ type launch struct {
 // on from there; another project or team is a conversation of its own.
 type made struct {
 	key, id string
+	task    string // its task
 	goal    bool
+	due     bool // its deadline's event is made
 }
 
 // madeKey is what a made conversation is: its project and its team's
@@ -102,6 +109,14 @@ func plan(a *nui.App, w *client.Workspace, dir, prog, prompt string, x *more) (l
 	x.prune(a)
 	if dir == "" {
 		return launch{}, errors.New(nui.T("Choose a project first."))
+	}
+	due, err := parseDue(x.due, client.ZoneOr(w, ""))
+	if err != nil {
+		return launch{}, errors.New(nui.T("Enter a deadline as YYYY-MM-DD HH:MM."))
+	}
+	var deadline *client.Deadline
+	if !due.IsZero() {
+		deadline = deadlineEvent(w, dir, prompt, due)
 	}
 	var images []client.ImageInput
 	var files []client.FileInput
@@ -128,22 +143,11 @@ func plan(a *nui.App, w *client.Workspace, dir, prog, prompt string, x *more) (l
 			spec.Stages = append(spec.Stages, client.StageSpec{Name: st.Name, Members: st.Members})
 			spec.Members = append(spec.Members, st.Members...)
 		}
-		return launch{flow: &spec}, nil
+		return launch{flow: &spec, deadline: deadline}, nil
 	}
 	members := []client.Member{lead}
-	switch {
-	case x.tpl != "":
+	if x.tpl != "" {
 		members = templateMembers(a, w, x.tpl, prog)
-	case shape == kLeadWorkers:
-		n := x.workers
-		if n <= 0 {
-			n = 2
-		}
-		for range n {
-			m := DefaultMember(w, prog)
-			m.Role = client.RoleWorker
-			members = append(members, m)
-		}
 	}
 	tmpl := kSolo
 	if len(members) > 1 {
@@ -168,7 +172,7 @@ func plan(a *nui.App, w *client.Workspace, dir, prog, prompt string, x *more) (l
 			nt.Review = &client.ReviewRuleInput{By: client.ReviewBy{Program: by, Model: fromDefaults(w, "", by).Model}, Rounds: client.DefaultReviewRounds}
 		}
 	}
-	l := launch{task: &nt}
+	l := launch{task: &nt, deadline: deadline}
 	switch {
 	case x.goal && shape == kSolo && x.tpl == "":
 		// One agent, its goal set at start: as "Set a goal…" in a
@@ -303,23 +307,32 @@ func stagesOf(a *nui.App, w *client.Workspace, id, prog string) []stage {
 // earlier Start created is reused (its goal not set again when it was),
 // and l.made learns what this one got done.
 func (l launch) Start(a *nui.App, then func(id string, err error)) {
-	var id string
-	goalSet := false
+	var id, task string
+	goalSet, dueSet := false, false
 	if l.made != nil && l.made.id != "" && l.task != nil && l.made.key == madeKey(l.task) {
-		id, goalSet = l.made.id, l.made.goal
+		id, task, goalSet, dueSet = l.made.id, l.made.task, l.made.goal, l.made.due
 	}
-	a.DoErr(func(ctx context.Context, src client.Source) error {
-		var err error
+	a.DoErr(func(ctx context.Context, src client.Source) (err error) {
+		// The deadline's plan event, once the task is there (a named
+		// result: it fails the start when it cannot be made).
+		defer func() {
+			if err == nil && l.deadline != nil && !dueSet && task != "" {
+				err = bindDeadline(ctx, src, *l.deadline, task, id)
+				dueSet = err == nil
+			}
+		}()
 		if l.flow != nil {
 			wf, ok := src.(client.WorkspaceAPI)
 			if !ok {
 				return client.ErrUnsupported
 			}
-			info, err := wf.StartWorkflow(ctx, *l.flow)
+			var info *client.WorkflowInfo
+			info, err = wf.StartWorkflow(ctx, *l.flow)
 			if err != nil {
 				return err
 			}
 			if info != nil && info.TaskID != "" {
+				task = info.TaskID
 				if ws, err := src.Workspace(ctx); err == nil {
 					for _, t := range ws.Tasks {
 						if t.ID == info.TaskID {
@@ -331,9 +344,10 @@ func (l launch) Start(a *nui.App, then func(id string, err error)) {
 			return nil // a pipeline with no lead yet shows on the board
 		}
 		if id == "" {
-			t, err := src.CreateTask(ctx, *l.task)
+			var t *client.Task
+			t, err = src.CreateTask(ctx, *l.task)
 			if err == nil && t != nil {
-				id = t.Lead
+				id, task = t.Lead, t.ID
 			}
 			if err == nil && id == "" {
 				err = errors.New(nui.T("The Hub did not start the agent"))
@@ -360,7 +374,7 @@ func (l launch) Start(a *nui.App, then func(id string, err error)) {
 		return err
 	}, func(err error) {
 		if l.made != nil && l.task != nil {
-			*l.made = made{key: madeKey(l.task), id: id, goal: goalSet}
+			*l.made = made{key: madeKey(l.task), id: id, task: task, goal: goalSet, due: dueSet}
 		}
 		then(id, err)
 	})
@@ -470,9 +484,9 @@ func (s *Menu) moreOptions(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	})
 }
 
-// prune clears the options the team's type or template hides, so none
-// is started, or counted, unseen: with a template there is no shape or
-// worker count; a goal is for one agent with no template; a pipeline has
+// prune clears the options the pipeline or template hides, so none is
+// started, or counted, unseen: with a template there is no pipeline; a
+// goal is for one agent with no template; a pipeline has
 // no reviewer or advisor. A template since deleted is no template.
 func (x *more) prune(a *nui.App) {
 	if x.tpl != "" {
@@ -482,12 +496,9 @@ func (x *more) prune(a *nui.App) {
 		}
 	}
 	if x.tpl != "" {
-		x.shape, x.workers = "", 0
+		x.shape = ""
 	}
 	shape := x.shapeOf(a)
-	if shape != kLeadWorkers {
-		x.workers = 0
-	}
 	if shape != kSolo || x.tpl != "" {
 		x.goal, x.check = false, ""
 	}
@@ -558,34 +569,4 @@ func allPresets(a *nui.App) []preset {
 		}
 	}
 	return out
-}
-
-// shapeRow is the choice of what a conversation is: one agent, a lead with
-// workers, or a pipeline, in view (not under More options). A saved
-// template decides it instead, and the row is left out.
-func (s *Menu) shapeRow(c *ui.Context, p *nui.Page) {
-	x := &s.x
-	if x.tpl != "" {
-		return
-	}
-	cur := x.shapeOf(p.App)
-	label(c, nui.T("Team"), nui.T("One agent; a lead that hands work to workers; or stages in order, each handing over by itself."))
-	if nui.SegFull(c.Key("newmenu-shape"), &cur, []nui.Option{
-		{Value: kSolo, Label: nui.T("Solo")},
-		{Value: kLeadWorkers, Label: nui.T("Lead + team")},
-		{Value: kPipeline, Label: nui.T("Pipeline")},
-	}).Changed() {
-		x.shape = cur
-		x.prune(p.App)
-	}
-	if cur == kLeadWorkers {
-		n := strconv.Itoa(max(x.workers, 2))
-		var opts []nui.Option
-		for i := 1; i <= 5; i++ {
-			opts = append(opts, nui.Option{Value: strconv.Itoa(i), Label: nui.T("{0} workers", i)})
-		}
-		if nui.Dropdown(c.Key("newmenu-workers"), &n, opts, nui.DropdownOpts{Field: true}).Changed() {
-			x.workers, _ = strconv.Atoi(n)
-		}
-	}
 }

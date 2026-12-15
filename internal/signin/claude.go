@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"paddock/internal/claudebridge"
+	"paddock/internal/claudeauth"
 	"paddock/internal/netproxy"
 	"paddock/internal/proc"
 )
@@ -53,7 +53,7 @@ func TookOpenedURL(args []string) bool {
 var LinkWait = 30 * time.Second
 
 // claudeFind finds Claude Code; a var for tests.
-var claudeFind = claudebridge.Find
+var claudeFind = claudeauth.Find
 
 type claudeRun struct {
 	mu   sync.Mutex
@@ -141,7 +141,7 @@ func (f *flow) beginClaude() error {
 			msg = last
 		}
 		if err == nil {
-			info, rerr := claudebridge.ReadInfo(dir)
+			info, rerr := claudeauth.ReadInfo(dir)
 			if rerr == nil {
 				f.mu.Lock()
 				f.kept = !f.finished

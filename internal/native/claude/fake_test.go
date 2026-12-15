@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -51,11 +52,18 @@ type fake struct {
 	inited    bool
 	n         int
 	stopTasks any // initialize's perTaskStopAffordance
+	// replay: --replay-user-messages; states: session_state_changed lines
+	// asked for (sessionStateEnv)
+	replay, states bool
+	bgs            chan string // background_tasks requests' tool_use_id
 }
 
 func fakeMain() {
-	f := &fake{replies: map[string]chan map[string]any{}, interrupt: make(chan struct{}, 1), steers: make(chan string, 8), mode: "default"}
+	f := &fake{replies: map[string]chan map[string]any{}, interrupt: make(chan struct{}, 1), steers: make(chan string, 8), mode: "default",
+		bgs: make(chan string, 8)}
 	f.cwd, _ = os.Getwd()
+	f.replay = slices.Contains(os.Args, "--replay-user-messages")
+	f.states = os.Getenv(sessionStateEnv) == "1"
 	for i, a := range os.Args {
 		if (a == "--session-id" || a == "--resume") && i+1 < len(os.Args) {
 			f.sid = os.Args[i+1]
@@ -129,6 +137,10 @@ func (f *fake) input(m map[string]any, users chan map[string]any) {
 			ok(map[string]any{"mode": req["mode"]})
 		case "set_model":
 			ok(map[string]any{})
+		case "background_tasks":
+			id, _ := req["tool_use_id"].(string)
+			f.bgs <- id
+			ok(map[string]any{})
 		case "get_task_output":
 			ok(map[string]any{"output": "tick 1\ntick 2\n", "total_bytes": 14, "truncated": false})
 		case "stop_task":
@@ -161,6 +173,18 @@ func (f *fake) input(m map[string]any, users chan map[string]any) {
 			ch <- r
 		}
 	}
+}
+
+// controlReq sends a control_request and returns the reply channel.
+func (f *fake) controlReq(req map[string]any) chan map[string]any {
+	f.mu.Lock()
+	f.n++
+	id := fmt.Sprintf("req-%d", f.n)
+	ch := make(chan map[string]any, 1)
+	f.replies[id] = ch
+	f.mu.Unlock()
+	f.out(map[string]any{"type": "control_request", "request_id": id, "request": req})
+	return ch
 }
 
 // ask sends can_use_tool and returns the reply channel.
@@ -206,8 +230,36 @@ func (f *fake) say(id, text string) {
 
 func (f *fake) result(subtype, stop string) { f.resultQueued(subtype, stop, 0) }
 
+// replayed sends a user line read from stdin back, as Claude Code does
+// with --replay-user-messages once it takes the message into a turn.
+func (f *fake) replayed(line string) {
+	if !f.replay {
+		return
+	}
+	var m map[string]any
+	if json.Unmarshal([]byte(line), &m) != nil {
+		return
+	}
+	m["isReplay"] = true
+	m["session_id"] = f.sid
+	f.out(m)
+}
+
+// idle is Claude Code's session_state_changed idle, when asked for.
+func (f *fake) idle() {
+	if f.states {
+		f.out(map[string]any{"type": "system", "subtype": "session_state_changed", "state": "idle", "session_id": f.sid})
+	}
+}
+
 // resultQueued is a result with queued user messages still to answer.
+// Claude Code goes idle after it, unless it holds messages to answer.
 func (f *fake) resultQueued(subtype, stop string, queued int) {
+	defer func() {
+		if queued == 0 {
+			f.idle()
+		}
+	}()
 	f.out(map[string]any{"type": "result", "subtype": subtype, "is_error": subtype != "success", "stop_reason": stop,
 		"result": "", "total_cost_usd": 0.25, "session_id": f.sid, "num_turns": 1, "queued_turn_count": queued,
 		"usage":      map[string]any{"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 20},
@@ -229,6 +281,9 @@ func describeReply(r map[string]any) string {
 }
 
 func (f *fake) turn(u map[string]any) {
+	if b, err := json.Marshal(u); err == nil {
+		f.replayed(string(b))
+	}
 	msg, _ := u["message"].(map[string]any)
 	content, _ := msg["content"].([]any)
 	var text string
@@ -353,7 +408,76 @@ func (f *fake) turn(u map[string]any) {
 		f.result("error_during_execution", "")
 	case "steer":
 		f.say("m1", "Working")
-		f.say("m2", "steered: "+<-f.steers)
+		line := <-f.steers
+		f.replayed(line)
+		f.say("m2", "steered: "+line)
+		f.result("success", "end_turn")
+	case "fg":
+		// A Bash command and a sub-agent run in the foreground, and a
+		// sub-agent's own command; a steer moves the first two to the
+		// background (background_tasks) before it is written.
+		f.assistant("m1", map[string]any{"type": "tool_use", "id": "tu1", "name": "Bash", "input": map[string]any{"command": "sleep 100"}},
+			map[string]any{"type": "tool_use", "id": "tu2", "name": "Agent", "input": map[string]any{"description": "Look", "prompt": "look"}},
+			map[string]any{"type": "tool_use", "id": "tu3", "name": "Bash", "input": map[string]any{"command": "npm run dev", "run_in_background": true}})
+		f.assistantIn("tu2", "s1", map[string]any{"type": "tool_use", "id": "tu4", "name": "Bash", "input": map[string]any{"command": "ls"}})
+		f.say("m2", "Working")
+		line := <-f.steers
+		var moved []string
+	drain:
+		for {
+			select {
+			case id := <-f.bgs:
+				moved = append(moved, id)
+			default:
+				break drain
+			}
+		}
+		slices.Sort(moved)
+		var m struct {
+			Priority string `json:"priority"`
+		}
+		_ = json.Unmarshal([]byte(line), &m)
+		f.replayed(line)
+		f.say("m3", fmt.Sprintf(" moved=%s priority=%s", strings.Join(moved, ","), m.Priority))
+		f.result("success", "end_turn")
+	case "noresult":
+		// The turn ends with Claude Code going idle, and no result.
+		f.say("m1", "Working")
+		if !f.states {
+			f.say("m2", " (no session states asked for)")
+			f.result("success", "end_turn")
+			break
+		}
+		f.idle()
+	case "plan":
+		// ExitPlanMode; the reply's setMode is the mode it goes on in.
+		in := map[string]any{"plan": "1. do it"}
+		f.assistant("m1", map[string]any{"type": "tool_use", "id": "tu1", "name": "ExitPlanMode", "input": in})
+		r := <-f.ask("ExitPlanMode", "tu1", in, nil)
+		ups, _ := r["updatedPermissions"].([]any)
+		for _, u := range ups {
+			if m, _ := u.(map[string]any); m["type"] == "setMode" {
+				f.mu.Lock()
+				f.mode, _ = m["mode"].(string)
+				f.mu.Unlock()
+			}
+		}
+		f.mu.Lock()
+		mode := f.mode
+		f.mu.Unlock()
+		f.toolResult("tu1", "approved", false)
+		f.say("m2", "mode="+mode)
+		f.result("success", "end_turn")
+	case "unread":
+		// A result that counts nothing queued, while the steered message
+		// waits; its replay, then its answer, come after.
+		f.say("m1", "Working")
+		line := <-f.steers
+		f.out(map[string]any{"type": "result", "subtype": "success", "is_error": false, "stop_reason": "end_turn",
+			"result": "", "session_id": f.sid, "num_turns": 1, "queued_turn_count": 0})
+		time.Sleep(100 * time.Millisecond)
+		f.replayed(line)
+		f.say("m2", "then: "+line)
 		f.result("success", "end_turn")
 	case "late", "halt":
 		f.say("m1", "Working")
@@ -365,6 +489,7 @@ func (f *fake) turn(u map[string]any) {
 			f.resultQueued("success", "end_turn", 1)
 		}
 		time.Sleep(100 * time.Millisecond)
+		f.replayed(line)
 		f.say("m2", "then: "+line)
 		f.result("success", "end_turn")
 	case "mode":
@@ -376,11 +501,38 @@ func (f *fake) turn(u map[string]any) {
 	case "image":
 		f.say("m1", fmt.Sprintf("image: %s %d", strings.Join(images, ","), len(images)))
 		f.result("success", "end_turn")
+	case "elicit-url", "elicit-choice", "elicit-form", "dialog":
+		// an MCP server asks for input; the fake says what it was answered
+		req := map[string]any{"subtype": "elicitation", "mcp_server_name": "docs", "message": "Pick a region"}
+		switch text {
+		case "elicit-url":
+			req["mode"], req["url"], req["message"] = "url", "https://example.com/auth", "Sign in to docs"
+		case "elicit-choice":
+			req["requested_schema"] = map[string]any{"type": "object", "properties": map[string]any{"region": map[string]any{"type": "string", "enum": []any{"eu", "us"}}}}
+		case "elicit-form":
+			req["requested_schema"] = map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}, "age": map[string]any{"type": "number"}}}
+		case "dialog":
+			req = map[string]any{"subtype": "request_user_dialog", "dialog_kind": "x"}
+		}
+		r := <-f.controlReq(req)
+		b, _ := json.Marshal(r)
+		f.say("m1", "answered "+string(b))
+		f.result("success", "end_turn")
 	case "args":
 		f.mu.Lock()
 		effort := f.effort
 		f.mu.Unlock()
-		f.say("m1", fmt.Sprintf("args=%s home=%s var=%s effort=%s", strings.Join(os.Args[1:], " "), os.Getenv("HOME"), os.Getenv("PADDOCK_TEST_VAR"), effort))
+		mcp := ""
+		for i, a := range os.Args[:len(os.Args)-1] {
+			if a == "--mcp-config" {
+				b, _ := os.ReadFile(os.Args[i+1])
+				fi, _ := os.Stat(os.Args[i+1])
+				if fi != nil {
+					mcp = fmt.Sprintf(" mcp=%s mode=%o", b, fi.Mode().Perm())
+				}
+			}
+		}
+		f.say("m1", fmt.Sprintf("args=%s home=%s var=%s effort=%s%s", strings.Join(os.Args[1:], " "), os.Getenv("HOME"), os.Getenv("PADDOCK_TEST_VAR"), effort, mcp))
 		f.result("success", "end_turn")
 	case "max":
 		f.say("m1", "truncated")

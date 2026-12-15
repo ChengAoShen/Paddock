@@ -10,6 +10,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // Background tasks, Codex's reviews and its goal.
@@ -88,7 +89,7 @@ func bgChip(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, widt
 	} else {
 		count = fmt.Sprint(running)
 	}
-	b := ui.ButtonBase(c).Height(28).Padding(0, 10).Gap(6).Radius(nui.RBtn).Shrink(0).Background(k.BtnBG).Border(1, k.BtnBorder).
+	b := kit.Fill(ui.ButtonBase(c).Height(28).Padding(0, 10).Gap(6), k.BtnBG, nui.RBtn).Shrink(0).Border(1, k.BtnBorder).
 		TextColor(k.Text).Label(label + " · " + count).Tooltip(tip)
 	if st.bg.open {
 		b.Background(k.AccentSoft)
@@ -99,7 +100,7 @@ func bgChip(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, widt
 		if running > 0 {
 			nui.PulseDot(c, 7, k.Green, 0.35, 1400*time.Millisecond).Shrink(1)
 		} else {
-			ui.Box(c).Size(7, 7).Radius(4).Background(k.Text3)
+			kit.Fill(ui.Box(c).Size(7, 7), k.Text3, 4)
 		}
 		if width >= 1100 && !p.Phone {
 			ui.Text(c, label).FontSize(nui.FSSm).FontWeight(500).SingleLine()
@@ -180,7 +181,7 @@ func taskRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, t c
 	}
 	nui.Card(c).Padding(10, 12).Gap(6).Label(t.Title).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(7, 7).Radius(4).Background(col).Shrink(0)
+			kit.Fill(ui.Box(c).Size(7, 7), col, 4).Shrink(0)
 			ui.Text(c, t.Title).FontSize(nui.FSSm).FontWeight(500).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).Tooltip(t.Title)
 			ui.Text(c, status+" · "+taskElapsed(t)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(0)
 			if t.Running() && t.CanStop && full {
@@ -193,7 +194,7 @@ func taskRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, t c
 			ui.Text(c, "$ "+t.Command).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().Tooltip(t.Command)
 		}
 		if out := lastLines(t.Output, 6); out != "" {
-			ui.Text(c, out).Font(nui.Mono).FontSize(10.5).TextColor(k.Text2).Padding(6, 8).Radius(6).Background(k.Well).FillWidth()
+			kit.Well(c, ui.Text(c, out).Font(nui.Mono).FontSize(10.5).TextColor(k.Text2).Padding(6, 8), 6).FillWidth()
 		}
 		if t.Summary != "" && !t.Running() {
 			ui.Text(c, t.Summary).FontSize(nui.FSXs).TextColor(k.Text3)
@@ -320,7 +321,7 @@ func finding(c *ui.Context, p *nui.Page, st *state, f client.ReviewFinding) {
 				case "P2":
 					col, bg = k.OrangeFG, k.OrangeBG
 				}
-				ui.Text(c, f.Priority).FontSize(nui.FS2xs).FontWeight(600).TextColor(col).Padding(1, 5).Radius(4).Background(bg).Shrink(0)
+				kit.Fill(ui.Text(c, f.Priority).FontSize(nui.FS2xs).FontWeight(600).TextColor(col).Padding(1, 5), bg, 4).Shrink(0)
 			}
 			ui.Text(c, f.Title).FontSize(nui.FSSm).FontWeight(500).TextColor(k.Text).Shrink(1)
 		})
@@ -368,7 +369,7 @@ func goalDialog(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) 
 	}
 	nui.GuardDialog(c, &ga.open, []nui.DialogOpt{nui.Busy(strings.TrimSpace(ga.text) != "")}, func(backdrop, panel ui.Element, _ *bool) {
 		backdrop.Background(k.Scrim)
-		panel.Width(460).Padding(20).Gap(12).Radius(nui.RCard).Background(k.SheetBG).Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow).Label(title)
+		kit.DialogPanel(c, panel.Width(460).Padding(20).Gap(12), nui.RCard).Label(title)
 		panel.Children(func() {
 			ui.Text(c, title).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text)
 			nui.Faint(c, nui.T("The agent keeps working toward it until it is done, paused or stopped."))

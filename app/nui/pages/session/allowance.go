@@ -7,6 +7,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // Out of allowance: no account of the quota pool can serve the session's
@@ -82,7 +83,7 @@ func allowancePanel(c *ui.Context, p *nui.Page, d *client.SessionDetail, full bo
 		}
 		return b
 	}
-	ui.Column(c).Gap(4).Padding(8, 14).Radius(nui.RCard).Background(k.FrostBG).Border(1, k.OrangeFG).
+	kit.Fill(ui.Column(c).Gap(4).Padding(8, 14), k.FrostBG, nui.RCard).Border(1, k.OrangeFG).
 		Label(nui.T("Waiting for allowance")).Tooltip(nui.T("Paddock continues this conversation by itself then.")).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			nui.Icon(c, "clock", 14).TextColor(k.OrangeFG)

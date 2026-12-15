@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -39,6 +40,16 @@ func launchOf(meta json.RawMessage) Launch {
 const (
 	modelOption  = "model"
 	effortOption = "reasoning_effort"
+	// collabOption is Codex's collaboration mode, "default" or "plan":
+	// in plan Codex plans and proposes, changing nothing (turn/start's
+	// collaborationMode). Paddock's plan mode sets it (agentcfg's
+	// PlanOption for Codex).
+	collabOption = "collaboration_mode"
+	// fastOption is Codex's fast mode: the model's faster service tier
+	// (model/list's serviceTiers, "priority" named Fast), at more usage;
+	// turn/start's serviceTier. Its id is codex-acp's, so a setting made
+	// for the adapter still applies.
+	fastOption = "fast-mode"
 )
 
 // modelInfo is a model of model/list.
@@ -53,6 +64,14 @@ type modelInfo struct {
 		Effort      string `json:"reasoningEffort"`
 		Description string `json:"description"`
 	} `json:"supportedReasoningEfforts"`
+	// Tiers are its faster service tiers; DefaultTier the one it runs on
+	// unless told otherwise ("" the standard).
+	Tiers []struct {
+		ID          string `json:"id"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	} `json:"serviceTiers"`
+	DefaultTier string `json:"defaultServiceTier"`
 }
 
 // slug is what thread/start and turn/start take as the model.
@@ -121,12 +140,16 @@ func (s *session) listed(model string) string {
 }
 
 // configOptions are the model and, for a model with efforts, the
-// reasoning effort; none when the app-server listed no models.
+// reasoning effort (none when the app-server listed no models), and the
+// collaboration mode.
 func (s *session) configOptions() []acp.ConfigOption {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	collab, _ := json.Marshal(cmp.Or(s.collabKind, "default"))
+	plan := acp.ConfigOption{ID: collabOption, Name: "Collaboration mode", Type: "select", CurrentValue: collab,
+		Options: []acp.ConfigValue{{Value: "default", Name: "Default"}, {Value: "plan", Name: "Plan"}}}
 	if len(s.models) == 0 {
-		return nil
+		return []acp.ConfigOption{plan}
 	}
 	var choices []acp.ConfigValue
 	known := false
@@ -155,7 +178,37 @@ func (s *session) configOptions() []acp.ConfigOption {
 		eff, _ := json.Marshal(effort)
 		out = append(out, acp.ConfigOption{ID: effortOption, Name: "Reasoning effort", Category: "thought_level", Type: "select", CurrentValue: eff, Options: levels})
 	}
-	return out
+	if m, ok := s.info(s.model); ok && len(m.Tiers) > 0 {
+		on, _ := json.Marshal(s.fastOn(m))
+		out = append(out, acp.ConfigOption{ID: fastOption, Name: "Fast mode", Description: m.Tiers[0].Description, Category: "speed", Type: "boolean", CurrentValue: on})
+	}
+	return append(out, plan)
+}
+
+// fastOn says whether the session runs model m on its faster tier: as
+// asked, else as m runs by default. s.mu is held.
+func (s *session) fastOn(m modelInfo) bool {
+	if s.tierSet {
+		return s.tier != ""
+	}
+	return m.DefaultTier != "" && m.DefaultTier == m.Tiers[0].ID
+}
+
+// serviceTier is turn/start's serviceTier once fast mode was chosen: the
+// faster tier, or for standard speed "default" where the model runs
+// faster by default and null (no override) where it does not. ok is
+// false when nothing is to be sent. s.mu is held.
+func (s *session) serviceTier() (tier any, ok bool) {
+	if !s.tierSet {
+		return nil, false
+	}
+	if s.tier != "" {
+		return s.tier, true
+	}
+	if m, known := s.info(s.model); known && m.DefaultTier != "" {
+		return "default", true
+	}
+	return nil, true
 }
 
 func effortName(id string) string {
@@ -200,8 +253,37 @@ func (s *session) setConfig(id, value string) error {
 			}
 		}
 		s.effort, s.effortSet = value, true
+	case fastOption:
+		m, ok := s.info(s.model)
+		if !ok || len(m.Tiers) == 0 {
+			return fmt.Errorf("%s has no fast mode", s.model)
+		}
+		s.tier, s.tierSet = "", true
+		if value == "true" {
+			s.tier = m.Tiers[0].ID
+		}
+	case collabOption:
+		if value != "default" && value != "plan" {
+			return fmt.Errorf("unknown collaboration mode %q", value)
+		}
+		s.collabKind, s.collabDirty = value, true
 	default:
 		return fmt.Errorf("unknown config option %q", id)
 	}
 	return nil
+}
+
+// collabMode is turn/start's collaborationMode for the session's
+// collaboration mode, with the model and effort it runs (the mode's
+// settings take their place); nil when there is nothing to send: the
+// default mode already in force, or no model known yet.
+func (s *session) collabMode() map[string]any {
+	if !s.collabDirty && s.collabKind != "plan" || s.model == "" {
+		return nil
+	}
+	settings := map[string]any{"model": s.model, "developer_instructions": nil}
+	if s.effort != "" {
+		settings["reasoning_effort"] = s.effort
+	}
+	return map[string]any{"mode": cmp.Or(s.collabKind, "default"), "settings": settings}
 }

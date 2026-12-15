@@ -7,11 +7,12 @@ import (
 	"time"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // hubMock is the mock as a Hub the phone is paired with.
-type hubMock struct{ *client.Mock }
+type hubMock struct{ *sample.Mock }
 
 func (h hubMock) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := h.Mock.Workspace(ctx)
@@ -54,7 +55,7 @@ func pairPhone(t *testing.T, src client.Source, start string) (*nui.App, *scanBa
 // A phone with no Hub leads its Board with the card, and its button
 // starts the scanner.
 func TestPhoneBoardUnpairedShowsPairCard(t *testing.T) {
-	a, b := pairPhone(t, client.NewEmpty(), "/board")
+	a, b := pairPhone(t, sample.NewEmpty(), "/board")
 	tt := phoneTester(a, "/board")
 	for _, s := range []string{"Pair with your Hub", "On the Hub's machine open Devices › Phones, then scan the code", "Scan code", "Paste a link instead"} {
 		if !tt.HasText(s) {
@@ -95,12 +96,12 @@ func TestPhoneBoardUnpairedShowsPairCard(t *testing.T) {
 
 // The sample shows the card too; a paired phone's Board has none.
 func TestPhoneBoardPairedHasNoCard(t *testing.T) {
-	a, _ := pairPhone(t, hubMock{client.NewMock(false)}, "/board")
+	a, _ := pairPhone(t, hubMock{sample.New(false)}, "/board")
 	tt := phoneTester(a, "/board")
 	if tt.HasText("Pair with your Hub") || tt.HasText("Scan code") {
 		t.Fatalf("a paired board has the card: %q", tt.Texts())
 	}
-	a, _ = pairPhone(t, client.NewMock(false), "/board")
+	a, _ = pairPhone(t, sample.New(false), "/board")
 	tt = phoneTester(a, "/board")
 	if !tt.HasText("Pair with your Hub") {
 		t.Fatalf("the sample board has no card: %q", tt.Texts())
@@ -110,7 +111,7 @@ func TestPhoneBoardPairedHasNoCard(t *testing.T) {
 // Me leads with the Hub group: the card with no Hub, the Hub and the
 // scan row with one.
 func TestPhoneMeLeadsWithHub(t *testing.T) {
-	a, b := pairPhone(t, client.NewEmpty(), "/me")
+	a, b := pairPhone(t, sample.NewEmpty(), "/me")
 	tt := phoneTester(a, "/me")
 	texts := tt.Texts()
 	if len(texts) < 2 || !tt.HasText("Hub") || !tt.HasText("Pair with your Hub") || !tt.HasText("Scan code") {
@@ -131,7 +132,7 @@ func TestPhoneMeLeadsWithHub(t *testing.T) {
 		t.Fatalf("Hub group is not first: %q", tt.Texts())
 	}
 
-	a, b = pairPhone(t, hubMock{client.NewMock(false)}, "/me")
+	a, b = pairPhone(t, hubMock{sample.New(false)}, "/me")
 	tt = phoneTester(a, "/me")
 	if !tt.HasText("Hub") || !tt.HasText("Studio Mac") || !tt.HasText("Connected") || !tt.HasText("Scan another Hub's code") {
 		t.Fatalf("paired Me: %q", tt.Texts())
@@ -158,7 +159,7 @@ func TestPhoneMeLeadsWithHub(t *testing.T) {
 
 // The sample chip leads to Me, whose first item is the pairing card.
 func TestPhoneSampleChipLeadsToPairing(t *testing.T) {
-	a, _ := pairPhone(t, client.NewMock(false), "/sessions")
+	a, _ := pairPhone(t, sample.New(false), "/sessions")
 	tt := phoneTester(a, "/sessions")
 	if err := tt.Click("Sample workspace"); err != nil {
 		t.Fatal(err)

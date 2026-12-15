@@ -56,7 +56,7 @@ func TestDrawerTargetPicker(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt, 3)
-	evs, _ := m.Events(context.Background(), "")
+	evs, _ := m.Deadlines(context.Background(), "")
 	found := false
 	for _, ev := range evs {
 		if ev.Title == "Weekly slides" {

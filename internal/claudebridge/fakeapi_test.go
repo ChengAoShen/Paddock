@@ -269,7 +269,7 @@ func dumpRuns(t *testing.T, b *Bridge) {
 		r.mu.Lock()
 		t.Logf("run: %d MCP calls waiting, %d tool uses known", len(r.calls), len(r.uses))
 		r.mu.Unlock()
-		t.Logf("screen:\n%s", p.t.Now())
+		t.Logf("screen:\n%s", p.T.Now())
 		if f, err := os.Open(p.transcript()); err == nil {
 			sc := bufio.NewScanner(f)
 			sc.Buffer(make([]byte, 1<<20), 64<<20)

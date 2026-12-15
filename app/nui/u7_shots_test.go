@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -49,7 +50,7 @@ func TestU7PhoneShots(t *testing.T) {
 		{name: "phone-session", path: "/session/a-backend"},
 		{name: "phone-session-short", path: "/session/a-review"},
 		{name: "phone-session-flaky", path: "/session/a-flaky"},
-		{name: "phone-secretary", path: "/session/" + client.MockSecretaryID},
+		{name: "phone-secretary", path: "/session/" + sample.MockSecretaryID},
 	}
 	for _, s := range shots {
 		if only != "" && !strings.Contains(s.name, only) {
@@ -59,7 +60,7 @@ func TestU7PhoneShots(t *testing.T) {
 			nui.SetLang("zh")
 			client.SetLanguage("zh", false)
 			t.Cleanup(func() { client.SetLanguage("en", true); nui.SetLang("en") })
-			m := client.NewMock(false)
+			m := sample.New(false)
 			m.SetSecretary(!s.secOff)
 			pl := nui.Platform{OS: "ios", Phone: true, Sample: true, NoSampleChip: true, ShellVersion: "test", SystemLanguage: "zh"}
 			b := nui.NewSourceBackend(m, pl)

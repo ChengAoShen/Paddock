@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/agents"
@@ -30,7 +31,9 @@ func TestQuotasPage(t *testing.T) {
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	tt.Frame()
-	for _, s := range []string{"Quotas", "Accounts", "Available", "Tokens today", "ChatGPT Pro", "Claude Max", "Type"} {
+	for _, s := range []string{"Quotas", "Accounts", "Available", "Tokens today", "ChatGPT Pro", "Claude Max",
+		"① Accounts and usage", "② How accounts are chosen", "③ Borrowing across vendors", "④ Where requests go",
+		"Own login"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
@@ -157,12 +160,12 @@ func TestQuotasAddSignIn(t *testing.T) {
 // setting agents up, installing them (at once), the gateway's settings,
 // and an SSH host whose key is unknown until trusted. Nothing runs.
 type resSource struct {
-	*client.Mock
+	*sample.Mock
 	setups map[string]client.AgentSetup
 }
 
 func newResSource() *resSource {
-	return &resSource{Mock: client.NewMock(false), setups: map[string]client.AgentSetup{}}
+	return &resSource{Mock: sample.New(false), setups: map[string]client.AgentSetup{}}
 }
 
 func (s *resSource) AgentSetup(ctx context.Context, agent string) (*client.AgentSetup, error) {
@@ -403,10 +406,16 @@ func TestAgentsPage(t *testing.T) {
 	}
 	// The sheet offers the defaults' ways by their names (the editor
 	// behind it does too: Click takes the one on top).
-	if !tt.HasText("Set up Claude Code") || !tt.HasText("Apply") || !tt.HasText("Quota pool") || !tt.HasText("Direct sign-in") {
+	// Claude Code's direct way is "By model" (0.0.22: its own models
+	// direct, the rest through the gateway).
+	if !tt.HasText("Set up Claude Code") || !tt.HasText("Apply") || !tt.HasText("Quota pool") || !tt.HasText("By model") {
 		t.Fatalf("no setup sheet: %q", tt.Texts())
 	}
-	if err := tt.Click("Direct sign-in"); err != nil {
+	if err := tt.Click("Quota pool"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("By model"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

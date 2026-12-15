@@ -6,8 +6,9 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
-	page "paddock/app/nui/pages/browser"
+	page "paddock/app/nui/pages/library/browser"
 	"paddock/internal/browser"
 )
 
@@ -19,7 +20,7 @@ func officialApp(t *testing.T, start string, find func() (browser.Install, error
 	client.SetLanguage("en", true)
 	t.Setenv("PADDOCK_HOME", t.TempDir())
 	home := t.TempDir()
-	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
 	t.Cleanup(a.Close)
@@ -79,10 +80,4 @@ func TestOfficialExtensions(t *testing.T) {
 	if p := a.Router.Path(); p != "/library" || !tt.HasText("Official extensions") || !tt.HasText("Not installed") {
 		t.Fatalf("back at %s: %q", p, tt.Texts())
 	}
-}
-
-// /browser is still the browser's page, the same as inside Extensions.
-func TestBrowserAlias(t *testing.T) {
-	_, tt := officialApp(t, "/browser", noBrowser)
-	has(t, tt, "Browser", "No browser found", "Let agents use this browser", "Details")
 }

@@ -29,24 +29,69 @@ func TestMain(m *testing.M) {
 		fakeTUI()
 		return
 	}
+	if root := os.Getenv(writerProcEnv); root != "" { // loglock_test.go
+		os.Exit(writeFromAnotherProcess(root))
+	}
 	os.Exit(hometest.Run(m))
 }
 
-func newManager(t *testing.T) *Manager {
-	t.Helper()
-	reg := &Registry{agents: map[string]Agent{}}
+// fakeEnv is the environment that makes the test binary the fake agent.
+func fakeEnv() map[string]string {
 	env := map[string]string{}
 	for _, kv := range acptest.Env() {
 		k, v, _ := strings.Cut(kv, "=")
 		env[k] = v
 	}
-	reg.Add(Agent{ID: "fake", Name: "Fake", Icon: "fake", Command: acptest.Command(), Args: acptest.Args(), Env: env})
-	m, err := New(Options{Home: t.TempDir(), Registry: reg})
+	return env
+}
+
+// fakeAgent is the fake agent under id and name.
+func fakeAgent(id, name string) Agent {
+	return Agent{ID: id, Name: name, Command: acptest.Command(), Args: acptest.Args(), Env: fakeEnv()}
+}
+
+// managerWith is a Manager on opts with agents in its registry (a temp
+// home unless opts has one), closed with the test.
+func managerWith(t *testing.T, opts Options, agents ...Agent) *Manager {
+	t.Helper()
+	reg := &Registry{agents: map[string]Agent{}}
+	for _, a := range agents {
+		reg.Add(a)
+	}
+	if opts.Home == "" {
+		opts.Home = t.TempDir()
+	}
+	opts.Registry = reg
+	m, err := New(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Close)
 	return m
+}
+
+func newManager(t *testing.T) *Manager {
+	t.Helper()
+	a := fakeAgent("fake", "Fake")
+	a.Icon = "fake"
+	return managerWith(t, Options{}, a)
+}
+
+// create makes a session and subscribes to its events from the start
+// (until the test ends).
+func create(t *testing.T, m *Manager, req CreateRequest) (Meta, <-chan Event) {
+	t.Helper()
+	meta, err := m.Create(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	ch, err := m.Events(ctx, meta.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return meta, ch
 }
 
 func gitRepo(t *testing.T) string {
@@ -196,15 +241,7 @@ func TestSessionWorktreeApprovalsCheckpoints(t *testing.T) {
 // as attachments under the hash of their bytes.
 func TestAgentImagesKept(t *testing.T) {
 	m := newManager(t)
-	ctx := context.Background()
-	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir(), Prompt: &PromptRequest{Text: "draw it"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, err := m.Events(ctx, meta.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, ch := create(t, m, CreateRequest{Agent: "fake", Dir: t.TempDir(), Prompt: &PromptRequest{Text: "draw it"}})
 	until(t, m, ch, "", isKind(EventTurnEnd))
 	for _, want := range []string{"hi", "yo"} {
 		sum := sha256.Sum256([]byte(want))
@@ -309,11 +346,7 @@ func TestAPIImagesStopResume(t *testing.T) {
 func TestCancelPendingApproval(t *testing.T) {
 	m := newManager(t)
 	ctx := context.Background()
-	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir(), Prompt: &PromptRequest{Text: "wait"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, _ := m.Events(ctx, meta.ID, 0)
+	meta, ch := create(t, m, CreateRequest{Agent: "fake", Dir: t.TempDir(), Prompt: &PromptRequest{Text: "wait"}})
 	until(t, m, ch, "", isKind(EventPermission))
 	if len(m.Approvals()) != 1 {
 		t.Fatal("approval not queued")
@@ -337,11 +370,7 @@ func TestAutoApproveAndUnknownAgent(t *testing.T) {
 	if _, err := m.Create(ctx, CreateRequest{Agent: "nope", Dir: t.TempDir()}); err == nil {
 		t.Error("unknown agent accepted")
 	}
-	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir(), AutoApprove: true, Prompt: &PromptRequest{Text: "work"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, _ := m.Events(ctx, meta.ID, 0)
+	_, ch := create(t, m, CreateRequest{Agent: "fake", Dir: t.TempDir(), AutoApprove: true, Prompt: &PromptRequest{Text: "work"}})
 	if text := until(t, m, ch, "", isKind(EventTurnEnd)); !strings.Contains(text, "permission: yes") {
 		t.Errorf("auto approve: %q", text)
 	}
@@ -355,7 +384,7 @@ func TestRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, _ := r.Get("codex")
-	if c.Command != "npx" || c.Env["X"] != "1" {
+	if c.Command != "codex" || c.Native != "codex" || c.Env["X"] != "1" {
 		t.Errorf("codex %+v", c)
 	}
 	if a, ok := r.Get("antigravity"); !ok || a.Command != "agy" || a.Args[0] != "acp" {
@@ -366,48 +395,31 @@ func TestRegistry(t *testing.T) {
 	}
 	env := c.env("s1", "http://127.0.0.1:3535", map[string]string{"Y": "2"})
 	joined := strings.Join(env, " ")
-	for _, want := range []string{`CODEX_CONFIG={"openai_base_url":"http://127.0.0.1:3535/s/s1/v1"}`, "X=1", "Y=2", "PADDOCK_SESSION=s1"} {
+	for _, want := range []string{"PADDOCK_CODEX_BASE_URL=http://127.0.0.1:3535/s/s1/v1", "X=1", "Y=2", "PADDOCK_SESSION=s1"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("env lacks %s: %v", want, env)
 		}
 	}
 }
 
-// TestNativeDriver: a session asking for the native driver runs this
-// executable with "acp-native <driver>" (here the test binary, which is
-// the fake agent whatever its arguments) instead of the agent's command.
+// TestNativeDriver: a session of an agent Paddock has a driver of runs
+// this executable with "acp-native <driver>" (here the test binary, which
+// is the fake agent whatever its arguments) instead of the agent's
+// command.
 func TestNativeDriver(t *testing.T) {
-	reg := &Registry{agents: map[string]Agent{}}
-	env := map[string]string{}
-	for _, kv := range acptest.Env() {
-		k, v, _ := strings.Cut(kv, "=")
-		env[k] = v
-	}
-	reg.Add(Agent{ID: "nat", Name: "Nat", Command: "/nonexistent/adapter", Native: "fake", Env: env})
-	m, err := New(Options{Home: t.TempDir(), Registry: reg, Self: acptest.Command()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(m.Close)
-	ctx := context.Background()
-	meta, err := m.Create(ctx, CreateRequest{Agent: "nat", Dir: t.TempDir(), Driver: "native", Prompt: &PromptRequest{Text: "hello"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	m := managerWith(t, Options{Self: acptest.Command()}, Agent{ID: "nat", Name: "Nat", Command: "/nonexistent/adapter", Native: "fake", Env: fakeEnv()})
+	meta, ch := create(t, m, CreateRequest{Agent: "nat", Dir: t.TempDir(), Prompt: &PromptRequest{Text: "hello"}})
 	if meta.Driver != "native" {
 		t.Fatalf("driver %q", meta.Driver)
-	}
-	ch, err := m.Events(ctx, meta.ID, 0)
-	if err != nil {
-		t.Fatal(err)
 	}
 	if text := until(t, m, ch, "", isKind(EventTurnEnd)); !strings.Contains(text, "hello") {
 		t.Fatalf("native session answered %q", text)
 	}
-	// The driver of Codex takes the gateway as PADDOCK_CODEX_BASE_URL,
-	// under the session's /s/<id>/ prefix (Codex sends no session header).
-	if a := NativeAgent(Agent{Command: "x", Native: "codex"}, "/self"); a.Command != "/self" || a.Args[1] != "codex" || a.GatewayEnv["PADDOCK_CODEX_BASE_URL"] != "{gateway}/s/{session}/v1" {
+	if a := NativeAgent(Agent{Command: "x", Native: "codex"}, "/self"); a.Command != "/self" || a.Args[0] != "acp-native" || a.Args[1] != "codex" {
 		t.Fatalf("NativeAgent %+v", a)
+	}
+	if a := NativeAgent(Agent{Command: "x"}, "/self"); a.Command != "x" {
+		t.Fatalf("NativeAgent of an ACP agent %+v", a)
 	}
 }
 
@@ -498,5 +510,49 @@ func TestAgentSetup(t *testing.T) {
 	// Claude Code takes the gateway at launch: only the default changes.
 	if s, err := m.SetUp("claude", "direct", ""); err != nil || s.Wireable || len(s.Changes) != 0 {
 		t.Fatalf("claude %+v %v", s, err)
+	}
+}
+
+// A Claude Code or Codex session recorded before 0.0.22 through the
+// program's ACP adapter (no driver) reads as Paddock's driver's and
+// resumes the same conversation through it: the adapter's session id is
+// the program's own, which the driver loads (claude --resume, Codex's
+// thread/resume).
+func TestAdapterSessionResumesOnDriver(t *testing.T) {
+	for _, program := range []string{"claude", "codex"} {
+		t.Run(program, func(t *testing.T) {
+			m := managerWith(t, Options{Self: acptest.Command()}, Agent{ID: program, Name: program, Command: "/nonexistent/" + program, Native: program, Env: fakeEnv()})
+			now := time.Now().UTC()
+			old := Meta{ID: "a0b1c2d3e4f5", Agent: program, AgentName: program, Dir: t.TempDir(), ACPSession: "conv-1",
+				PermissionMode: ModeAsk, Status: StatusStopped, Created: now, Updated: now}
+			if err := m.store.Save(old); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := m.store.Load(old.ID); err != nil || got.Driver != "native" {
+				t.Fatalf("an adapter's session reads as driver %q (%v)", got.Driver, err)
+			}
+			ctx := context.Background()
+			if _, err := m.Resume(ctx, old.ID); err != nil {
+				t.Fatal(err)
+			}
+			ch, err := m.Events(ctx, old.ID, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			nextEvent(t, ch, isKind(EventReady))
+			if err := m.Prompt(ctx, old.ID, PromptRequest{Text: "launch"}); err != nil {
+				t.Fatal(err)
+			}
+			launch := until(t, m, ch, "", isKind(EventTurnEnd))
+			if !strings.Contains(launch, `"sessionId":"conv-1"`) {
+				t.Errorf("not the same conversation:\n%s", launch)
+			}
+			if !strings.Contains(launch, "args: acp-native "+program) {
+				t.Errorf("not through Paddock's driver:\n%s", launch)
+			}
+			if meta, _ := m.Session(old.ID); meta.Driver != "native" {
+				t.Errorf("driver %q", meta.Driver)
+			}
+		})
 	}
 }

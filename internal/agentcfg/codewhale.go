@@ -7,7 +7,7 @@ var codewhaleAgent = &Agent{
 	// Codewhale 0.10.4 (2026-12-09): the library's MCP servers through
 	// its own mcp.json; skills did not reach its requests
 	Can:  &Can{Verified: "0.10.4", Sessions: true, Approvals: true, LibraryMCP: true},
-	Docs: "https://github.com/codewhale-hq/Codewhale", ACP: []string{"codewhale", "serve", "--acp"}, ACPNative: true,
+	Docs: "https://github.com/codewhale-hq/Codewhale", ACP: []string{"codewhale", "serve", "--acp"}, ACPBuiltin: true,
 	// codewhale serve --acp answers session/new with an error when
 	// mcpServers is not empty (0.1.x)
 	NoMCP: true,

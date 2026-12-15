@@ -111,7 +111,7 @@ func (a *App) secretaryRow(c *ui.Context, k *Tokens, w *client.Workspace, cur, q
 // subscription" on the quotas page, since it cannot be turned on without
 // one. The Overview's Bot widget and the sidebar's pinned row say it.
 func SecretaryOffAction(w *client.Workspace) (label, route string) {
-	on, add := T("Turn it on"), T("Add subscription")
+	on, add := T("Turn it on"), T("Add an account")
 	if w == nil {
 		return add, "/quotas"
 	}

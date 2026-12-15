@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"paddock/internal/agentd"
@@ -77,25 +76,25 @@ const (
 func (h *Hub) versionsTeam(id string) (store.Team, store.Session, agentd.Meta, error) {
 	t, err := h.db.Team(id)
 	if err != nil {
-		return t, store.Session{}, agentd.Meta{}, notFound(err)
+		return t, store.Session{}, agentd.Meta{}, NotFound(err)
 	}
 	if t.Template != TemplateVersions {
-		return t, store.Session{}, agentd.Meta{}, badRequest(errors.New("this team is not one of versions"))
+		return t, store.Session{}, agentd.Meta{}, BadRequest(errors.New("this team is not one of versions"))
 	}
 	lead, err := h.db.Session(t.Lead)
 	if err != nil {
-		return t, lead, agentd.Meta{}, notFound(err)
+		return t, lead, agentd.Meta{}, NotFound(err)
 	}
 	lm, err := h.m.Session(t.Lead)
 	if err != nil {
-		return t, lead, lm, notFound(err)
+		return t, lead, lm, NotFound(err)
 	}
 	return t, lead, lm, nil
 }
 
 // versionMembers are the team's versions, in the order they were made.
 func (h *Hub) versionMembers(team string) []store.Session {
-	ms, _ := h.members(team)
+	ms, _ := h.Members(team)
 	var out []store.Session
 	for _, x := range ms {
 		if x.Origin == "versions" {
@@ -114,7 +113,7 @@ func (h *Hub) Versions(ctx context.Context, team string) (VersionsState, error) 
 	kept, _ := h.db.GetKV(keptKey + t.ID)
 	st := VersionsState{Team: t.ID, Lead: t.Lead, LeadBranch: lm.Branch, Kept: kept, Versions: []Version{}}
 	for _, x := range h.versionMembers(t.ID) {
-		v := Version{Session: x.ID, Name: firstNonEmpty(x.Name, x.ID), Agent: x.Agent, Model: x.Model,
+		v := Version{Session: x.ID, Name: FirstNonEmpty(x.Name, x.ID), Agent: x.Agent, Model: x.Model,
 			ReportStatus: x.ReportStatus, Summary: x.ReportSummary, Kept: x.ID == kept}
 		meta, err := h.m.Session(x.ID)
 		if err != nil {
@@ -122,7 +121,7 @@ func (h *Hub) Versions(ctx context.Context, team string) (VersionsState, error) 
 			st.Versions = append(st.Versions, v)
 			continue
 		}
-		v.Branch, v.Status, v.Model = meta.Branch, meta.Status, firstNonEmpty(meta.Model, v.Model)
+		v.Branch, v.Status, v.Model = meta.Branch, meta.Status, FirstNonEmpty(meta.Model, v.Model)
 		switch {
 		case meta.Node != "":
 			v.Error = "its worktree is on " + meta.Node
@@ -177,76 +176,44 @@ func (h *Hub) KeepVersion(ctx context.Context, team, session string) (KeepResult
 		}
 	}
 	if chosen == nil {
-		return KeepResult{}, badRequest(fmt.Errorf("%s is not a version of this team", session))
+		return KeepResult{}, BadRequest(fmt.Errorf("%s is not a version of this team", session))
 	}
 	cm, err := h.m.Session(session)
 	if err != nil {
-		return KeepResult{}, notFound(err)
+		return KeepResult{}, NotFound(err)
 	}
 	switch {
 	case lm.Node != "" || cm.Node != "":
-		return KeepResult{}, badRequest(errors.New("a version on another machine cannot be kept from here"))
+		return KeepResult{}, BadRequest(errors.New("a version on another machine cannot be kept from here"))
 	case lm.Worktree == "" || lm.Branch == "":
-		return KeepResult{}, conflict(errors.New("the lead has no worktree of its own to merge into"))
+		return KeepResult{}, Conflict(errors.New("the lead has no worktree of its own to merge into"))
 	case cm.Worktree == "" || cm.Branch == "":
-		return KeepResult{}, conflict(errors.New("this version has no worktree of its own"))
+		return KeepResult{}, Conflict(errors.New("this version has no worktree of its own"))
 	case busy(lm):
-		return KeepResult{}, conflict(errors.New("the lead is at work: stop it first"))
+		return KeepResult{}, Conflict(errors.New("the lead is at work: stop it first"))
 	case busy(cm):
-		return KeepResult{}, conflict(errors.New("this version is still at work: stop it first"))
+		return KeepResult{}, Conflict(errors.New("this version is still at work: stop it first"))
 	}
-	if _, err := worktree.Owned(lm.Repo, lm.Worktree, h.m.WorktreeDir()); err != nil || lm.Repo != cm.Repo {
-		return KeepResult{}, conflict(errors.New("the lead works outside Paddock's worktrees: merge it yourself"))
-	}
-	if worktree.Protected(lm.Repo, lm.Branch) {
-		return KeepResult{}, conflict(fmt.Errorf("%s is a protected branch: Paddock never merges into it", lm.Branch))
-	}
-	mergeMu.Lock()
 	res := KeepResult{Kept: session, Archived: []string{}}
-	name := firstNonEmpty(chosen.Name, chosen.ID)
-	// Refuse before anything is touched: the version's work is committed
-	// only once the lead can take the merge.
-	if _, err := os.Stat(lm.Worktree); err != nil {
-		mergeMu.Unlock()
-		return res, conflict(errors.New("the lead's worktree is archived: open the lead first"))
-	}
-	if n, err := worktree.Changes(lm.Worktree); err != nil || n > 0 {
-		mergeMu.Unlock()
-		return res, conflict(errors.New("the lead's worktree has uncommitted changes: commit or discard them first"))
-	}
-	if _, err := os.Stat(cm.Worktree); err == nil {
-		if _, err := worktree.CommitAll(cm.Worktree, fmt.Sprintf("%s's version (kept by Paddock)", name)); err != nil {
-			mergeMu.Unlock()
-			return res, err
-		}
-	}
-	ahead, err := worktree.Ahead(lm.Repo, lm.Branch, cm.Branch)
-	if err != nil {
-		mergeMu.Unlock()
+	name := FirstNonEmpty(chosen.Name, chosen.ID)
+	lead, _ := h.db.Session(t.Lead)
+	rec, err := h.mergeInto(mergeReq{From: *chosen, FromMeta: cm, Into: lead, IntoMeta: lm, Commit: true, Strict: true,
+		Msg: fmt.Sprintf("Keep %s's version: merge %s (by Paddock)", name, cm.Branch)})
+	var no errNoMerge
+	switch {
+	case errors.As(err, &no):
+		return res, Conflict(fmt.Errorf("%s: merge it yourself", no.why))
+	case err != nil:
 		return res, err
-	}
-	if ahead > 0 {
-		msg := fmt.Sprintf("Keep %s's version: merge %s (by Paddock)", name, cm.Branch)
-		conflicts, err := worktree.MergeInto(lm.Worktree, lm.Branch, cm.Branch, msg)
-		switch {
-		case errors.Is(err, worktree.ErrNotClean):
-			mergeMu.Unlock()
-			return res, conflict(errors.New("the lead's worktree has uncommitted changes: commit or discard them first"))
-		case err != nil:
-			mergeMu.Unlock()
-			return res, err
-		case len(conflicts) > 0:
-			mergeMu.Unlock()
-			return res, conflict(fmt.Errorf("merging it would conflict in %s: nothing was changed", strings.Join(clipList(conflicts, 8), ", ")))
+	case rec != nil:
+		res.Merged, res.Commit = true, rec.Commit
+	default: // nothing the lead lacked: kept all the same
+		r := MergeRecord{State: MergeMerged, Branch: cm.Branch, Into: t.Lead, IntoBranch: lm.Branch, Time: time.Now().UTC()}
+		if b, err := json.Marshal(r); err == nil {
+			_ = h.db.PutKV(mergeKey+session, string(b))
 		}
-		res.Merged, res.Commit = true, worktree.Head(lm.Worktree)
-	}
-	rec := MergeRecord{State: MergeMerged, Branch: cm.Branch, Into: t.Lead, IntoBranch: lm.Branch, Commit: res.Commit, Time: time.Now().UTC()}
-	if b, err := json.Marshal(rec); err == nil {
-		_ = h.db.PutKV(mergeKey+session, string(b))
 	}
 	_ = h.db.PutKV(keptKey+t.ID, session)
-	mergeMu.Unlock()
 
 	for _, x := range vs {
 		if x.ID == session {
@@ -259,7 +226,7 @@ func (h *Hub) KeepVersion(ctx context.Context, team, session string) (KeepResult
 		if _, err := os.Stat(m.Worktree); err != nil {
 			continue // archived already
 		}
-		if _, err := h.ArchiveWorktree(ctx, x.ID, false); err != nil {
+		if err := h.archiveWorktree(ctx, x.ID, false); err != nil {
 			if res.Left == nil {
 				res.Left = map[string]string{}
 			}
@@ -269,23 +236,23 @@ func (h *Hub) KeepVersion(ctx context.Context, team, session string) (KeepResult
 		res.Archived = append(res.Archived, x.ID)
 	}
 	h.log.Info("kept a version", "team", t.ID, "session", session, "branch", cm.Branch, "into", lm.Branch, "merged", res.Merged, "archived", len(res.Archived))
-	h.teamEvent(t.ID, "version_kept", map[string]any{"session": session, "name": name, "branch": cm.Branch, "into": lm.Branch, "result": res})
+	h.TeamEvent(t.ID, "version_kept", map[string]any{"session": session, "name": name, "branch": cm.Branch, "into": lm.Branch, "result": res})
 	return res, nil
 }
 
 func (h *Hub) versionsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/teams/{id}/versions", func(w http.ResponseWriter, r *http.Request) {
 		v, err := h.Versions(r.Context(), r.PathValue("id"))
-		reply(w, v, err)
+		Reply(w, v, err)
 	})
 	mux.HandleFunc("POST /v1/teams/{id}/versions/keep", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Session string `json:"session"`
 		}
-		if !decode(w, r, &req) {
+		if !Decode(w, r, &req) {
 			return
 		}
 		v, err := h.KeepVersion(context.WithoutCancel(r.Context()), r.PathValue("id"), req.Session)
-		reply(w, v, err)
+		Reply(w, v, err)
 	})
 }

@@ -13,12 +13,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
 
 type guideSample struct {
-	*client.Mock
+	*sample.Mock
 	lead, member string
 }
 
@@ -62,6 +63,9 @@ func checkSidebarTree(t *testing.T, dir string, check bool) {
 	t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
 	for _, lang := range []string{"en", "zh"} {
 		for _, theme := range []string{"light", "dark"} {
+			if check && testing.Short() && (lang == "en") != (theme == "light") {
+				continue // -short: en-light and zh-dark
+			}
 			t.Run(lang+"-"+theme, func(t *testing.T) {
 				nui.SetLang(lang)
 				client.SetLanguage(lang, lang == "en")
@@ -70,7 +74,7 @@ func checkSidebarTree(t *testing.T, dir string, check bool) {
 					member = "负责后端实现的成员，他的名字很长，需要在侧栏中完整保留行的宽度"
 				}
 				lead := nui.T("Lead")
-				b := nui.NewSourceBackend(guideSample{client.NewMock(false), lead, member}, nui.Platform{Sample: true})
+				b := nui.NewSourceBackend(guideSample{sample.New(false), lead, member}, nui.Platform{Sample: true})
 				defer b.Close()
 				a := nui.New(b, nui.Options{Start: "/session/a-backend", Sync: true})
 				defer a.Close()
@@ -179,7 +183,7 @@ func checkSidebarTree(t *testing.T, dir string, check bool) {
 	}
 }
 
-type crowdedNavSample struct{ *client.Mock }
+type crowdedNavSample struct{ *sample.Mock }
 
 func (s crowdedNavSample) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := s.Mock.Workspace(ctx)
@@ -206,9 +210,9 @@ func checkSidebarSectionScroll(t *testing.T, dir string, width, height int) {
 	nui.SetLang("zh")
 	client.SetLanguage("zh", false)
 	t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
-	b := nui.NewSourceBackend(crowdedNavSample{client.NewMock(false)}, nui.Platform{Sample: true})
+	b := nui.NewSourceBackend(crowdedNavSample{sample.New(false)}, nui.Platform{Sample: true})
 	defer b.Close()
-	a := nui.New(b, nui.Options{Start: "/browser", Sync: true})
+	a := nui.New(b, nui.Options{Start: "/library/browser", Sync: true})
 	defer a.Close()
 	a.SaveSettings(func(st *nui.Settings) { st.Language, st.Theme = "zh", "light" })
 	tt := ui.NewTester(a.View, width, height)

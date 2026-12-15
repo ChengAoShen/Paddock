@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -26,7 +27,7 @@ type extShot struct {
 	dark     bool
 	phone    bool
 	scale    float32
-	prep     func(m *client.Mock)
+	prep     func(m *sample.Mock)
 	skillMD  string // a SKILL.md for the preview, in place of the sample's
 	act      func(tt *ui.Tester)
 	start    string
@@ -102,11 +103,11 @@ func TestExtensionsShots(t *testing.T) {
 		extShot{name: "top", lang: "zh", w: 1440, h: 900},
 		extShot{name: "top", lang: "zh", dark: true, w: 1440, h: 900},
 	)
-	slow := func(m *client.Mock) { m.SetCatalogState(false, false, time.Hour, 0) }
-	offline := func(m *client.Mock) { m.SetCatalogState(true, false, 0, 0) }
-	fail := func(m *client.Mock) { m.SetCatalogState(false, true, 0, 0) }
-	longInstall := func(m *client.Mock) { m.SetCatalogState(false, false, 0, time.Hour) }
-	quick := func(m *client.Mock) { m.SetCatalogState(false, false, 0, 0) }
+	slow := func(m *sample.Mock) { m.SetCatalogState(false, false, time.Hour, 0) }
+	offline := func(m *sample.Mock) { m.SetCatalogState(true, false, 0, 0) }
+	fail := func(m *sample.Mock) { m.SetCatalogState(false, true, 0, 0) }
+	longInstall := func(m *sample.Mock) { m.SetCatalogState(false, false, 0, time.Hour) }
+	quick := func(m *sample.Mock) { m.SetCatalogState(false, false, 0, 0) }
 	pill := func(tt *ui.Tester) { tt.Click(nui.T("Install")) }
 	for _, lang := range []string{"zh", "en"} {
 		shots = append(shots,
@@ -129,13 +130,13 @@ func TestExtensionsShots(t *testing.T) {
 			extShot{name: "installed-sources", lang: lang, w: 1440, h: 900, act: tab("Installed")},
 			extShot{name: "installed-update", lang: lang, w: 1440, h: 900, act: then(tab("Installed"), func(tt *ui.Tester) { tt.Click(nui.T("Update available")) })},
 			extShot{name: "phone-installed", lang: lang, phone: true, w: 390, h: 844, act: tab("Installed")},
-			extShot{name: "install-error", lang: lang, w: 1440, h: 900, prep: func(m *client.Mock) { m.SetCatalogTrouble(false, "offline") },
+			extShot{name: "install-error", lang: lang, w: 1440, h: 900, prep: func(m *sample.Mock) { m.SetCatalogTrouble(false, "offline") },
 				act: then(search("diagram-design"), pill, func(tt *ui.Tester) {
 					waitFor(tt, nui.T("Could not reach GitHub to download it. Check the network (or the proxy in Settings) and try again."))
 				})},
-			extShot{name: "phone-install-error", lang: lang, phone: true, w: 390, h: 844, prep: func(m *client.Mock) { m.SetCatalogTrouble(false, "repo-gone") },
+			extShot{name: "phone-install-error", lang: lang, phone: true, w: 390, h: 844, prep: func(m *sample.Mock) { m.SetCatalogTrouble(false, "repo-gone") },
 				act: then(search("diagram-design"), pill, func(tt *ui.Tester) { waitFor(tt, nui.T("Its repository is gone or private now.")) })},
-			extShot{name: "old-hub", lang: lang, w: 1440, h: 600, prep: func(m *client.Mock) { m.SetCatalogTrouble(true, "") }},
+			extShot{name: "old-hub", lang: lang, w: 1440, h: 600, prep: func(m *sample.Mock) { m.SetCatalogTrouble(true, "") }},
 			extShot{name: "detail-skillmd", lang: lang, w: 1440, h: 1000, skillMD: realMD, act: open("scientific-figure-making")},
 			extShot{name: "phone-skillmd", lang: lang, phone: true, w: 390, h: 844, skillMD: realMD, act: open("scientific-figure-making")},
 		)
@@ -156,7 +157,7 @@ func TestExtensionsShots(t *testing.T) {
 		}
 		nui.SetLang(s.lang)
 		client.SetLanguage(s.lang, s.lang != "zh")
-		m := client.NewMock(false)
+		m := sample.New(false)
 		m.SetCatalogState(false, false, 0, 0)
 		if s.prep != nil {
 			s.prep(m)
@@ -284,7 +285,7 @@ func TestInstallStatesShot(t *testing.T) {
 
 // withSkillMD is the sample with one SKILL.md for every preview.
 type withSkillMD struct {
-	*client.Mock
+	*sample.Mock
 	md string
 }
 

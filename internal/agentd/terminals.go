@@ -26,6 +26,11 @@ type TermRequest struct {
 	Kind string `json:"kind,omitempty"`
 	Cols int    `json:"cols,omitempty"`
 	Rows int    `json:"rows,omitempty"`
+	// SignIn, for a machine terminal, runs a program's own login command
+	// in Home, a sign-in home Paddock made for an account of that kind
+	// (providers.ProgramHomes; signin.State's Kind and Home): signin.go.
+	SignIn string `json:"signin,omitempty"`
+	Home   string `json:"home,omitempty"`
 }
 
 var termName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`)
@@ -151,6 +156,9 @@ func (m *Manager) StartTerminal(ctx context.Context, id string, req TermRequest)
 		// the machine's own shell, in the home folder, with no session
 		if req.Kind == TermAgent {
 			return TermInfo{}, badRequest(errors.New("a machine terminal is a shell"))
+		}
+		if req.SignIn != "" {
+			return m.signInTerminal(id, req)
 		}
 		shell, args := m.opts.Shell, m.opts.ShellArgs
 		if shell == "" {

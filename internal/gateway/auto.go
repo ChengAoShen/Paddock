@@ -16,7 +16,7 @@ package gateway
 //
 // Within each model the account is chosen as for any group (smart by
 // default: pool.OrderFor, stickiness), but a weaker model's account is
-// never put before a stronger model's (rankSeats): the ranking is the
+// never put before a stronger model's (rankSlots): the ranking is the
 // point of the group.
 //
 // A group of the same id in gateway.json customises one: for auto, its
@@ -50,9 +50,6 @@ func IsAutomatic(id string) bool { return slices.Contains(AutomaticGroups, id) }
 
 // autoTiers are group/auto's tiers when not customised.
 var autoTiers = config.Tiers{Light: "group/" + FastGroup, Standard: "group/" + BalancedGroup, Heavy: "group/" + BestGroup}
-
-// AutoTiers are group/auto's automatic tiers.
-func AutoTiers() config.Tiers { return autoTiers }
 
 // autoMax bounds an automatic group's models.
 const autoMax = 8
@@ -190,7 +187,7 @@ func (g *Gateway) automaticGroup(id string) (config.Group, bool) {
 }
 
 // ranked says whether model routes through an automatic group's ranking
-// (not customised away), whose seats go strongest model first.
+// (not customised away), whose slots go strongest model first.
 func (g *Gateway) ranked(model string) bool {
 	id, ok := strings.CutPrefix(g.unalias(model), "group/")
 	if !ok || !IsAutomatic(id) || id == AutoGroup {
@@ -257,22 +254,22 @@ func bandRankOf(targets []Target, pinnedCount int) []int {
 	return out
 }
 
-// rankSeats puts seats in rank order, keeping the strategy's order
+// rankSlots puts slots in rank order, keeping the strategy's order
 // within each rank.
-func rankSeats(seats []seat, rank []int) []seat {
-	out := slices.Clone(seats)
-	slices.SortStableFunc(out, func(a, b seat) int { return rank[a.ti] - rank[b.ti] })
+func rankSlots(slots []slot, rank []int) []slot {
+	out := slices.Clone(slots)
+	slices.SortStableFunc(out, func(a, b slot) int { return rank[a.ti] - rank[b.ti] })
 	return out
 }
 
-// fallbackLast puts the seats of a group's fallback after the members',
+// fallbackLast puts the slots of a group's fallback after the members',
 // keeping the order within each.
-func fallbackLast(seats []seat, targets []Target) []seat {
+func fallbackLast(slots []slot, targets []Target) []slot {
 	if !slices.ContainsFunc(targets, func(t Target) bool { return t.fallback }) {
-		return seats
+		return slots
 	}
-	out := slices.Clone(seats)
-	slices.SortStableFunc(out, func(a, b seat) int {
+	out := slices.Clone(slots)
+	slices.SortStableFunc(out, func(a, b slot) int {
 		x, y := 0, 0
 		if targets[a.ti].fallback {
 			x = 1
@@ -357,9 +354,9 @@ var strategyWhy = map[string]string{
 	"pace":   "most quota left for the time to its reset",
 }
 
-// decide is the decision for seat s, the i-th of the plan, served on the
+// decide is the decision for slot s, the i-th of the plan, served on the
 // tried-th try: in words, and as codes.
-func (g *Gateway) decide(in *inbound, targets []Target, s seat, i, tried int, stuck, ranked bool) (string, *DecisionCode) {
+func (g *Gateway) decide(in *inbound, targets []Target, s slot, i, tried int, stuck, ranked bool) (string, *DecisionCode) {
 	var why Code
 	switch {
 	case tried > 1:

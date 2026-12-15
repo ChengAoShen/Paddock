@@ -19,7 +19,7 @@ import (
 // already runs. Neither restarts anything: every session has the
 // `paddock` MCP server from its start, and its tools read the session's
 // team and parent from the store at each call, so a moved agent has its
-// new team's bus (list_teammates, send_message, report to its new lead)
+// new team's bus (list_agents, send_message, report to its new lead)
 // at its next tool call.
 
 // AttachRequest puts a session under another.
@@ -56,10 +56,10 @@ const statusMerged = "merged"
 //     reports to its new lead.
 func (h *Hub) AttachSession(ctx context.Context, id string, r AttachRequest) (OpResult, error) {
 	if r.Parent == "" {
-		return OpResult{}, badRequest(errors.New("give the agent to put it under (parent)"))
+		return OpResult{}, BadRequest(errors.New("give the agent to put it under (parent)"))
 	}
 	if r.Parent == id {
-		return OpResult{}, badRequest(errors.New("an agent cannot work under itself"))
+		return OpResult{}, BadRequest(errors.New("an agent cannot work under itself"))
 	}
 	me, err := h.attachable(id)
 	if err != nil {
@@ -69,14 +69,14 @@ func (h *Hub) AttachSession(ctx context.Context, id string, r AttachRequest) (Op
 	// that took its place: the place is what the person pointed at.
 	r.Parent = h.holder(r.Parent)
 	if r.Parent == id {
-		return OpResult{}, badRequest(errors.New("an agent cannot work under itself"))
+		return OpResult{}, BadRequest(errors.New("an agent cannot work under itself"))
 	}
 	parent, err := h.attachable(r.Parent)
 	if err != nil {
 		return OpResult{}, err
 	}
 	if me.Parent == parent.ID && me.Team != "" && me.Team == parent.Team {
-		return OpResult{}, badRequest(fmt.Errorf("%s already works under %s", label(me), label(parent)))
+		return OpResult{}, BadRequest(fmt.Errorf("%s already works under %s", Label(me), Label(parent)))
 	}
 	sub, err := h.db.Subtree(id)
 	if err != nil {
@@ -84,20 +84,20 @@ func (h *Hub) AttachSession(ctx context.Context, id string, r AttachRequest) (Op
 	}
 	for _, s := range sub {
 		if s == parent.ID {
-			return OpResult{}, badRequest(fmt.Errorf("%s works under %s: it cannot be its lead too", label(parent), label(me)))
+			return OpResult{}, BadRequest(fmt.Errorf("%s works under %s: it cannot be its lead too", Label(parent), Label(me)))
 		}
 	}
 	oldTeam, oldParent := me.Team, me.Parent
-	parent = h.ensureTeam(parent)
+	parent = h.EnsureTeam(parent)
 	if parent.Team == "" {
-		return OpResult{}, fmt.Errorf("could not make a team for %s", label(parent))
+		return OpResult{}, fmt.Errorf("could not make a team for %s", Label(parent))
 	}
 	team := parent.Team
 
 	// What moves: id's subtree, and its old team whole when the old lead
 	// is in it (a team does not stay without its lead).
 	// A team's advisor never moves: it is the old team's, and ends with it
-	// when the whole team moves (advisor.go).
+	// when the whole team moves (internal/team/advisor).
 	moving := map[string]bool{}
 	for _, s := range sub {
 		if x, err := h.db.Session(s); err == nil && x.Kind != store.KindSide && x.Kind != store.KindAdvisor {
@@ -156,11 +156,11 @@ func (h *Hub) AttachSession(ctx context.Context, id string, r AttachRequest) (Op
 		if err := h.db.MoveTeamRecords(oldTeam, team); err != nil {
 			h.log.Warn("team history not moved", "from", oldTeam, "to", team, "err", err)
 		}
-		if c, ok := h.advisorOf(oldTeam); ok {
+		if c, ok := h.AdvisorOf(oldTeam); ok {
 			h.dropAdvisor(ctx, oldTeam, c)
 		}
 		_, _ = h.db.UpdateTeam(oldTeam, func(t *store.Team) { t.Status, t.Lead = statusMerged, "" })
-		h.teamEvent(oldTeam, "team", map[string]string{"status": statusMerged, "into": team})
+		h.TeamEvent(oldTeam, "team", map[string]string{"status": statusMerged, "into": team})
 	} else if oldTeam == team {
 		if t, err := h.db.Team(team); err == nil && t.Lead == id {
 			root := h.rootOf(parent)
@@ -180,10 +180,10 @@ func (h *Hub) AttachSession(ctx context.Context, id string, r AttachRequest) (Op
 		if err != nil || x.Kind != store.KindAgent {
 			continue
 		}
-		want, source := x.Name, firstNonEmpty(x.NameSource, store.NameSystem)
+		want, source := x.Name, FirstNonEmpty(x.NameSource, store.NameSystem)
 		if want == "" || (systemLeadName(want) && source == store.NameSystem) {
 			// The program by its name (Claude Code), not its id (claude).
-			want = firstNonEmpty(h.programName(x.Agent), "Agent")
+			want = FirstNonEmpty(h.programName(x.Agent), "Agent")
 		}
 		if _, err := h.setName(s, want, source, nil); err != nil {
 			h.log.Debug("name after attach", "session", s, "err", err)
@@ -192,30 +192,30 @@ func (h *Hub) AttachSession(ctx context.Context, id string, r AttachRequest) (Op
 	me, _ = h.db.Session(id)
 	parent, _ = h.db.Session(parent.ID)
 
-	h.teamEvent(team, "attached", map[string]any{"session": id, "parent": parent.ID, "sessions": ids})
+	h.TeamEvent(team, "attached", map[string]any{"session": id, "parent": parent.ID, "sessions": ids})
 	if oldTeam != "" && oldTeam != team && !whole {
-		h.teamEvent(oldTeam, "detached", map[string]string{"session": id, "into": team})
+		h.TeamEvent(oldTeam, "detached", map[string]string{"session": id, "into": team})
 	}
-	what := label(me) + " now works under " + label(parent)
+	what := Label(me) + " now works under " + Label(parent)
 	// Each side's notice is worded for its reader: the same sentence in
 	// both conversations is ambiguous when the names are generic.
 	h.m.Publish(id, agentd.EventNotice, map[string]string{"message": "You now work under " + labelWith(parent)})
 	h.m.Publish(parent.ID, agentd.EventNotice, map[string]string{"message": labelWith(me) + " now works under you"})
 	if oldParent != "" && oldParent != parent.ID {
 		if op, err := h.db.Session(oldParent); err == nil && op.Kind == store.KindAgent {
-			h.m.Publish(oldParent, agentd.EventNotice, map[string]string{"message": labelWith(me) + " no longer works under you: it moved under " + label(parent)})
-			h.addPrefix(oldParent, fmt.Sprintf("[Paddock team] %q no longer works under you: the person moved it under %q. Do not wait for its report.", me.Name, parent.Name))
+			h.m.Publish(oldParent, agentd.EventNotice, map[string]string{"message": labelWith(me) + " no longer works under you: it moved under " + Label(parent)})
+			h.AddPrefix(oldParent, fmt.Sprintf("[Paddock team] %q no longer works under you: the person moved it under %q. Do not wait for its report.", me.Name, parent.Name))
 		}
 	}
-	h.addPrefix(id, fmt.Sprintf("[Paddock team] The person moved you into a Paddock agent team: you now work under %q (%s), your lead. "+
-		busToolNames+" Use them to coordinate: list_teammates, send_message (to %q, a teammate's name, or \"you\" for the person), read_inbox / wait_for_message. "+
-		"When you finish your current work, report(status=\"done\", summary=...) so your lead learns it; if you are stuck, report(status=\"blocked\", ...). Your name in the team is %q.",
-		parent.Name, describe(parent), parent.Name, me.Name))
-	if c, ok := h.advisorOf(team); ok {
-		h.addPrefix(id, "[Paddock team] "+advisorNote(c))
+	h.AddPrefix(id, fmt.Sprintf("[Paddock team] The person moved you into a Paddock agent team: you now work under %q (%s), your lead. "+
+		busToolNames+" send_message(to, text) talks to your lead (%q), a teammate by name, or the person (\"you\"). "+
+		"When you finish your current work, report so your lead learns it: "+reportRule+" Your name in the team is %q.",
+		parent.Name, Describe(parent), parent.Name, me.Name))
+	if c, ok := h.AdvisorOf(team); ok {
+		h.AddPrefix(id, "[Paddock team] "+AdvisorNote(c))
 	}
-	h.addPrefix(parent.ID, fmt.Sprintf("[Paddock team] The person put %q (%s) under you: it is now one of your team's agents and reports to you. "+
-		"Give it work with delegate(task, to=%q) or send_message, and see the team with list_teammates. "+busToolNames, me.Name, describe(me), me.Name))
+	h.AddPrefix(parent.ID, fmt.Sprintf("[Paddock team] The person put %q (%s) under you: it is now one of your team's agents and reports to you. "+
+		"Give it work with delegate(task, to=%q); it reports back with the task's id. "+busToolNames, me.Name, Describe(me), me.Name))
 	return OpResult{Session: id, Sessions: ids, Note: what}, nil
 }
 
@@ -229,11 +229,11 @@ func (h *Hub) DetachSession(ctx context.Context, id string) (OpResult, error) {
 		return OpResult{}, err
 	}
 	if me.Team == "" && me.Parent == "" {
-		return OpResult{}, badRequest(fmt.Errorf("%s works under no one", label(me)))
+		return OpResult{}, BadRequest(fmt.Errorf("%s works under no one", Label(me)))
 	}
 	if me.Team != "" {
 		if t, err := h.db.Team(me.Team); err == nil && t.Lead == id {
-			return OpResult{}, badRequest(fmt.Errorf("%s leads its team: it works under no one", label(me)))
+			return OpResult{}, BadRequest(fmt.Errorf("%s leads its team: it works under no one", Label(me)))
 		}
 	}
 	oldTeam, oldParent := me.Team, me.Parent
@@ -254,19 +254,19 @@ func (h *Hub) DetachSession(ctx context.Context, id string) (OpResult, error) {
 	})
 	if len(below) > 0 {
 		// Its own team: it leads the agents below it.
-		me = h.ensureTeam(me)
+		me = h.EnsureTeam(me)
 		for _, s := range below {
 			_, _ = h.db.UpdateSession(s, func(x *store.Session) { x.Team = me.Team })
 		}
 		_ = h.db.SetProject(append([]string{id}, below...), "")
 	}
-	h.teamEvent(oldTeam, "detached", map[string]string{"session": id})
-	what := label(me) + " works on its own now"
+	h.TeamEvent(oldTeam, "detached", map[string]string{"session": id})
+	what := Label(me) + " works on its own now"
 	h.m.Publish(id, agentd.EventNotice, map[string]string{"message": "You work on your own now: no one is your lead"})
-	h.addPrefix(id, "[Paddock team] The person took you out of your team: you no longer work under a lead and need not report to one.")
+	h.AddPrefix(id, "[Paddock team] The person took you out of your team: you no longer work under a lead and need not report to one.")
 	if op, err := h.db.Session(oldParent); err == nil && op.Kind == store.KindAgent {
 		h.m.Publish(oldParent, agentd.EventNotice, map[string]string{"message": labelWith(me) + " no longer works under you"})
-		h.addPrefix(oldParent, fmt.Sprintf("[Paddock team] %q no longer works under you: the person took it out of the team. Do not wait for its report.", me.Name))
+		h.AddPrefix(oldParent, fmt.Sprintf("[Paddock team] %q no longer works under you: the person took it out of the team. Do not wait for its report.", me.Name))
 	}
 	return OpResult{Session: id, Sessions: append([]string{id}, below...), Note: what}, nil
 }
@@ -290,23 +290,23 @@ func (h *Hub) attachable(id string) (store.Session, error) {
 	h.Flush()
 	x, err := h.db.Session(id)
 	if errors.Is(err, store.ErrNotFound) {
-		x = h.ensureRow(id)
+		x = h.EnsureRow(id)
 		if x.Agent == "" {
-			return x, notFound(fmt.Errorf("no session %s", id))
+			return x, NotFound(fmt.Errorf("no session %s", id))
 		}
 	} else if err != nil {
 		return x, err
 	}
 	switch {
 	case x.Kind == store.KindSubagent:
-		return x, badRequest(fmt.Errorf("%s is a sub-agent its agent runs itself", label(x)))
+		return x, BadRequest(fmt.Errorf("%s is a sub-agent its agent runs itself", Label(x)))
 	case x.Kind != store.KindAgent:
-		return x, badRequest(fmt.Errorf("%s is not an agent", label(x)))
+		return x, BadRequest(fmt.Errorf("%s is not an agent", Label(x)))
 	case x.Status == "handed_off":
-		return x, badRequest(fmt.Errorf("%s was handed off and is kept as history: move the agent that took over", label(x)))
+		return x, BadRequest(fmt.Errorf("%s was handed off and is kept as history: move the agent that took over", Label(x)))
 	}
 	if c, err := h.db.Conversation(id); err == nil && !c.DeletedAt.IsZero() {
-		return x, badRequest(fmt.Errorf("%s is deleted", label(x)))
+		return x, BadRequest(fmt.Errorf("%s is deleted", Label(x)))
 	}
 	return x, nil
 }
@@ -338,11 +338,11 @@ func (h *Hub) rootOf(x store.Session) string {
 // labelWith is the name and the agent program: "Ann (claude)".
 func labelWith(x store.Session) string {
 	if x.Agent == "" {
-		return label(x)
+		return Label(x)
 	}
-	return label(x) + " (" + x.Agent + ")"
+	return Label(x) + " (" + x.Agent + ")"
 }
 
-func label(x store.Session) string {
-	return firstNonEmpty(x.Name, x.Title, x.Agent, x.ID)
+func Label(x store.Session) string {
+	return FirstNonEmpty(x.Name, x.Title, x.Agent, x.ID)
 }

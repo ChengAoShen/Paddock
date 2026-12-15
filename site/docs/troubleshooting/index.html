@@ -36,10 +36,10 @@
     <a href="../conversations/">Conversations</a>
     <a href="../teams/">Teams</a>
     <a href="../board/">Board and Graph</a>
-    <a href="../rules/">Plan and rules</a>
+    <a href="../plan/">Plan and rules</a>
     <a href="../deliverables/">Deliverables</a>
     <a href="../worktrees/">Worktrees</a>
-    <a href="../subscriptions/">Quotas and the pool</a>
+    <a href="../quotas/">Quotas and the pool</a>
     <a href="../routing/">Routing and groups</a>
     <a href="../agents/">Agent programs</a>
     <a href="../extensions/">Extensions</a>
@@ -76,7 +76,7 @@
 <li><strong>Copy diagnostics…</strong> in <strong>Settings › Storage &amp; diagnostics</strong> copies the whole bundle. You see everything before it is copied; it holds no conversation, file contents or keys.</li>
 <li>If the Hub is another machine, copy the Hub&#39;s diagnostics as well (the dialog offers <strong>Get the Hub&#39;s diagnostics</strong>).</li>
 </ol>
-<p><strong>Detailed</strong> under <strong>Level</strong> also records each request&#39;s route and each Agent&#39;s start and stop; turn it on, reproduce the problem, then copy. From a terminal: <code>paddock diagnose</code> and <code>paddock logs --since 15m</code>.</p>
+<p><strong>Detailed</strong> under <strong>Level</strong> also records each request&#39;s route and each Agent&#39;s start and stop; turn it on, reproduce the problem, then copy. From a terminal: <code>paddock doctor</code> and <code>paddock logs --since 15m</code>.</p>
 <h2 id="messages">Common messages<a class="hash" href="#messages" aria-hidden="true" tabindex="-1">#</a></h2>
 <div class="table"><table>
 <thead><tr><th>You see</th><th>What to do</th></tr></thead>
@@ -94,7 +94,7 @@
 <h2 id="surprises">Things that surprise people<a class="hash" href="#surprises" aria-hidden="true" tabindex="-1">#</a></h2>
 <ul>
 <li><strong>The window closed but Paddock still runs.</strong> The red button hides the window, like <kbd>⌘W</kbd>; Paddock keeps running in the menu bar so your Agents and phone keep working. <kbd>⌘Q</kbd> quits, and asks first when Agents run or devices are connected.</li>
-<li><strong>A <code>/login</code> in Claude Code did not change the pool.</strong> A program&#39;s own sign-in is in the pool only when its <strong>Add to the pool</strong> switch is on (see <a href="../subscriptions/#kinds">Quotas</a>).</li>
+<li><strong>A <code>/login</code> in Claude Code did not change the pool.</strong> A program&#39;s own sign-in is in the pool only when its <strong>Add to the pool</strong> switch is on (see <a href="../quotas/#kinds">Quotas</a>).</li>
 <li><strong>Replies through the pool arrive all at once.</strong> Claude Code through the pool sends a whole message at a time.</li>
 <li><strong>A Kimi Code Agent that started alone and then joined a team has no team tools yet.</strong> Kimi keeps the tools its conversation started with; a new conversation has them. (A lone Codex that joins a team is started again on its own conversation, with the line &#34;Team tools connected&#34;; Qwen Code and OpenCode have the team tools from the start.)</li>
 <li><strong>Claude Code ignores the SOCKS proxy.</strong> Give it an <code>http://</code> proxy (see <a href="../proxy/">Network proxy</a>).</li>

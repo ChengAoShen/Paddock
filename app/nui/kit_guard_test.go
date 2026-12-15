@@ -23,87 +23,20 @@ import (
 // styled over several statements is not seen, and is left to review, as
 // is the in-place unfolding of SPEC §0.3.
 //
-// What is there today is allowed below, by file and count: a count may go
-// down, never up, and a file reaching zero is to be taken out of the list.
-// Each line names the task that clears it.
+// Nothing is allowed today: a page's element with a surface of its own
+// gets it from kit (kit.Card, and kit/surface.go's Well, Field, Frost,
+// DialogPanel and Fill). An entry here, by file and count, would let a
+// file keep that many while it is being cleared; a count may only go
+// down.
 
-// cardAllowed is how many hand-drawn cards each file has today.
-// The comment on each line is the task that clears it (DESIGN-代码结构.md §四):
-// U3 the overview, U4 the plan, U5 quotas and routing, U6 the conversation,
-// the board and the other resource pages.
-var cardAllowed = map[string]int{
-	"pages/agents/settings.go":                1, // U6
-	"pages/board/approvals/approval_cards.go": 6, // U6
-	"pages/board/approvals/approval_forms.go": 4, // U6
-	"pages/board/approvals/approvals.go":      1, // U6
-	"pages/board/approvals/suggestion.go":     1, // U6
-	"pages/board/board.go":                    4, // U6
-	"pages/board/columns.go":                  3, // U6
-	"pages/board/graph/card.go":               4, // U6
-	"pages/board/graph/drafts.go":             1, // U6
-	"pages/board/graph/heads.go":              1, // U6
-	"pages/board/graph/legend.go":             1, // U6
-	"pages/board/graph/link.go":               1, // U6
-	"pages/board/graph/node_actions.go":       1, // U6
-	"pages/board/graph/node_badges.go":        6, // U6
-	"pages/board/graph/nodes.go":              4, // U6
-	"pages/board/graph/overlays.go":           2, // U6
-	"pages/board/graph/view.go":               1, // U6
-	"pages/board/timeline.go":                 3, // U6
-	"pages/board/toolbar.go":                  1, // U6
-	"pages/conversations/conversations.go":    4, // U6
-	"pages/conversations/import.go":           1, // U6
-	"pages/deliverables/deliverables.go":      2, // U6
-	"pages/deliverables/events.go":            1, // U6
-	"pages/devices/addnode.go":                2, // U6
-	"pages/devices/machinecard.go":            1, // U6
-	"pages/devices/makehub.go":                1, // U6
-	"pages/library/catalog.go":                4, // U6
-	"pages/library/detail.go":                 2, // U6
-	"pages/library/libimport.go":              2, // U6
-	"pages/onboarding/onboarding.go":          3, // U6
-	"pages/quotas/add.go":                     1, // U5
-	"pages/routing/flow.go":                   1, // U5
-	"pages/session/account.go":                1, // U6
-	"pages/session/advisor.go":                1, // U6
-	"pages/session/allowance.go":              1, // U6
-	"pages/session/background.go":             6, // U6
-	"pages/session/colbar.go":                 1, // U6
-	"pages/session/composer.go":               4, // U6
-	"pages/session/dock.go":                   1, // U6
-	"pages/session/find.go":                   1, // U6
-	"pages/session/fork.go":                   1, // U6
-	"pages/session/head.go":                   2, // U6
-	"pages/session/images.go":                 1, // U6
-	"pages/session/item_body.go":              1, // U6
-	"pages/session/item_cards.go":             3, // U6
-	"pages/session/items.go":                  1, // U6
-	"pages/session/items_notes.go":            2, // U6
-	"pages/session/items_tools.go":            3, // U6
-	"pages/session/review.go":                 3, // U6
-	"pages/session/secretary_actions.go":      1, // U6
-	"pages/session/session.go":                1, // U6
-	"pages/session/side.go":                   2, // U6
-	"pages/session/split.go":                  8, // U6
-	"pages/session/subagent.go":               1, // U6
-	"pages/session/subview.go":                1, // U6
-	"pages/session/turnfiles.go":              1, // U6
-	"pages/session/worknow.go":                1, // U6
-	"pages/settings/diagnose.go":              1, // U6
-	"pages/settings/lanshare.go":              1, // U6
-	"pages/settings/network.go":               1, // U6
-	"pages/settings/report.go":                1, // U6
-	"pages/settings/rules.go":                 2, // U6
-	"pages/settings/settings.go":              1, // U6
-}
+// cardAllowed is how many hand-drawn cards a file may still have.
+var cardAllowed = map[string]int{}
 
-// importAllowed are the imports of one page by another that are there
-// today ("from -> to"), each with the task that removes it.
-var importAllowed = map[string]string{
-	"library -> browser":      "U6: the library opens the browser through App.Go",
-	"session -> board":        "U6: the approval cards move into kit; the conversation stops importing the board",
-	"session -> deliverables": "U6: the conversation opens deliverables through App.Go",
-}
+// importAllowed are imports of one page by another allowed for now
+// ("from -> to"), each with the task that removes it: none. What pages
+// share lives in a package that is not a page (kit/approvals,
+// deliverview, newmenu, quotaview).
+var importAllowed = map[string]string{}
 
 // pagesDir walks pages/**, giving each non-test Go file parsed.
 func pagesDir(t *testing.T, fn func(rel string, fset *token.FileSet, f *ast.File)) {

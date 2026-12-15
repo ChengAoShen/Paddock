@@ -52,7 +52,7 @@ func TestOnboardingSampleHasNoFirstTask(t *testing.T) {
 	for range 3 {
 		tt.Frame()
 	}
-	if tt.HasText("Start your first task") || a.Router.Path() != "/board" {
+	if tt.HasText("Start your first task") || a.Router.Path() != "/home" {
 		t.Fatalf("path %q: %q", a.Router.Path(), tt.Texts())
 	}
 }

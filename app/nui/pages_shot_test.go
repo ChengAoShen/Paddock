@@ -21,7 +21,7 @@ func TestPageShots(t *testing.T) {
 		t.Skip("NUI_SHOTS not set")
 	}
 	only := os.Getenv("NUI_SHOTS_ONLY")
-	pages := []string{"/home", "/devices", "/devices?area=phones", "/browser", "/library", "/library?tab=official", "/library/browser", "/sessions", "/plan", "/settings", "/session/a-backend", "/session/secretary", "/quotas", "/routing"}
+	pages := []string{"/home", "/devices", "/devices?area=phones", "/library", "/library?tab=official", "/library/browser", "/sessions", "/plan", "/settings", "/session/a-backend", "/session/secretary", "/quotas", "/routing", "/reports"}
 	for _, path := range pages {
 		if only != "" && !strings.Contains(path, only) {
 			continue
@@ -34,15 +34,17 @@ func TestPageShots(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				a, b := newApp(t, path)
 				a.SaveSettings(func(s *nui.Settings) { s.Language = v.lang })
-				if path == "/session/secretary" {
+				if path == "/session/secretary" || path == "/reports" {
 					client.SetLanguage(v.lang, v.lang != "zh")
 					t.Cleanup(func() { client.SetLanguage("en", true) })
 					m := mockOf(t, b)
 					m.SetSecretary(true)
-					m.SetSecretaryActionSample()
+					if path == "/session/secretary" {
+						m.SetSecretaryActionSample()
+					}
 				}
 				view := a.View
-				if (path == "/home" || path == "/settings") && v.name == "zh-1440" {
+				if (path == "/home" || path == "/settings" || path == "/reports") && v.name == "zh-1440" {
 					// The Overview's phone layout too (its own list).
 					pt := ui.NewTesterWith(a.PhoneView(path), 393, 852, ui.TesterOptions{})
 					pt.SetScale(2)

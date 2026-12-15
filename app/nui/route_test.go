@@ -16,7 +16,7 @@ func TestRouteLabel(t *testing.T) {
 		a    client.Agent
 		want string
 	}{
-		{client.Agent{Program: "claude", ProgramName: "Claude Code"}, "Quota pool"},
+		{client.Agent{Program: "claude", ProgramName: "Claude Code"}, "Via gateway"},
 		{client.Agent{Program: "claude", ProgramName: "Claude Code", Direct: true}, "Direct (Claude sign-in)"},
 		{client.Agent{Program: "codex", Only: "codex"}, "ChatGPT accounts only"},
 		{client.Agent{Program: "qwen", ProgramName: "Qwen Code", Direct: true}, "Direct (Qwen Code sign-in)"},
@@ -25,7 +25,7 @@ func TestRouteLabel(t *testing.T) {
 			t.Errorf("%+v: %q, want %q", c.a, got, c.want)
 		}
 	}
-	if tip := nui.RouteTip(client.Agent{Program: "claude", Direct: true}); !strings.Contains(tip, "not the pool") {
+	if tip := nui.RouteTip(client.Agent{Program: "claude", Direct: true}); !strings.Contains(tip, "the next when one runs out") {
 		t.Errorf("direct tip %q", tip)
 	}
 	nui.SetLang("zh")

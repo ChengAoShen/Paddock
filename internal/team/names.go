@@ -35,9 +35,9 @@ type workerName struct {
 // nameSep joins a taken name and its number: 后端·2.
 const nameSep = "·"
 
-// normName tidies a name: trimmed, inner whitespace collapsed, wrapping
+// NormName tidies a name: trimmed, inner whitespace collapsed, wrapping
 // quotes and trailing punctuation dropped.
-func normName(s string) string {
+func NormName(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
 	s = strings.Trim(s, "\"'`“”‘’「」《》[]()（）")
 	s = strings.TrimRight(s, ".。,，:：;；!！?？")
@@ -90,7 +90,7 @@ func (h *Hub) treeOf(x store.Session) []store.Session {
 
 // uniqueIn returns want, or want·2, want·3, ... whichever is free.
 func uniqueIn(taken map[string]bool, want string) string {
-	want = normName(want)
+	want = NormName(want)
 	if want == "" {
 		want = "Agent"
 	}
@@ -105,8 +105,8 @@ func uniqueIn(taken map[string]bool, want string) string {
 	}
 }
 
-// uniqueName is want made unique within a team.
-func (h *Hub) uniqueName(team, want string) string {
+// UniqueName is want made unique within a team.
+func (h *Hub) UniqueName(team, want string) string {
 	return uniqueIn(h.takenNames(store.Session{Team: team}, ""), want)
 }
 
@@ -137,7 +137,7 @@ var idLike = regexp.MustCompile(`^[0-9a-f]{6,}$|^[a-z0-9-]+_[0-9a-f]{6,}$|^(tool
 // name, not a vendor, model, agent id or session id. It returns the tidied
 // name.
 func (h *Hub) roleName(s string) (string, bool) {
-	s = normName(s)
+	s = NormName(s)
 	n := utf8.RuneCountInString(s)
 	if n == 0 || n > 24 || strings.ContainsAny(s, "\n\t") {
 		return "", false
@@ -184,12 +184,12 @@ func (h *Hub) delegateName(me store.Session, r DelegateRequest) (nm workerName, 
 		nm.By = store.ToHuman
 	}
 	taken := h.takenNames(me, "")
-	if r.byUser && normName(r.Name) != "" {
+	if r.byUser && NormName(r.Name) != "" {
 		nm.Name, nm.Source = uniqueIn(taken, r.Name), store.NameUser
 		return nm, false
 	}
 	for _, c := range []string{r.Name, r.Role} {
-		if genericRoles[strings.ToLower(normName(c))] {
+		if genericRoles[strings.ToLower(NormName(c))] {
 			continue
 		}
 		if s, ok := h.roleName(c); ok {
@@ -210,14 +210,14 @@ var generateName = func(ctx context.Context, h *Hub, task string) (string, error
 	if h.opts.Gateway == "" {
 		return "", errors.New("no gateway")
 	}
-	model := h.model("cheap")
+	model := h.Model("cheap")
 	if model == "" {
 		return "", errors.New("no model")
 	}
 	sys := "You name AI coding agents by the role they play in a team. Reply with only the name: 2 to 6 Chinese characters " +
 		"when the task is in Chinese (e.g. 后端, 前端, 测试, 代码审查, 数据库迁移), otherwise one or two words (e.g. Backend, Tests, Review). " +
 		"Never a vendor, product or model name (no Claude, Codex, GPT, ...), never an id, no quotes, no punctuation."
-	return h.complete(ctx, model, sys, "Task:\n\n"+truncate(task, 4000), nil)
+	return h.Complete(ctx, model, sys, "Task:\n\n"+Truncate(task, 4000), nil)
 }
 
 // autoName generates a name for session id from its task in the
@@ -287,7 +287,7 @@ func (h *Hub) setName(id, want, source string, ok func(store.Session) bool) (sto
 		return x, err
 	}
 	if prev != name {
-		h.teamEvent(x.Team, "renamed", map[string]string{"session": id, "name": name, "previous": prev, "name_source": source})
+		h.TeamEvent(x.Team, "renamed", map[string]string{"session": id, "name": name, "previous": prev, "name_source": source})
 	}
 	return x, nil
 }
@@ -306,20 +306,20 @@ func renamedTitle(title, prev, name string) (string, bool) {
 
 // Rename is the person renaming an agent (PATCH /v1/sessions/{id}).
 func (h *Hub) Rename(id, name string) (store.Session, error) {
-	name = normName(name)
+	name = NormName(name)
 	if name == "" {
-		return store.Session{}, badRequest(errors.New("give a name"))
+		return store.Session{}, BadRequest(errors.New("give a name"))
 	}
 	if utf8.RuneCountInString(name) > 40 {
-		return store.Session{}, badRequest(errors.New("the name is too long (at most 40 characters)"))
+		return store.Session{}, BadRequest(errors.New("the name is too long (at most 40 characters)"))
 	}
 	if strings.EqualFold(name, store.ToHuman) || name == "*" {
-		return store.Session{}, badRequest(fmt.Errorf("%q is reserved", name))
+		return store.Session{}, BadRequest(fmt.Errorf("%q is reserved", name))
 	}
 	if _, err := h.db.Session(id); errors.Is(err, store.ErrNotFound) {
-		x := h.ensureRow(id)
+		x := h.EnsureRow(id)
 		if x.Agent == "" {
-			return store.Session{}, notFound(fmt.Errorf("no session %s", id))
+			return store.Session{}, NotFound(fmt.Errorf("no session %s", id))
 		}
 	}
 	return h.setName(id, name, store.NameUser, nil)
@@ -329,10 +329,10 @@ func (h *Hub) Rename(id, name string) (store.Session, error) {
 // tool, Codex sub-tasks) from its type, or else its description; "" when
 // neither says anything yet.
 func subagentName(info subagentInfo) string {
-	if t := normName(info.Type); t != "" && !genericRoles[strings.ToLower(t)] {
+	if t := NormName(info.Type); t != "" && !genericRoles[strings.ToLower(t)] {
 		return t
 	}
-	d := normName(info.Description)
+	d := NormName(info.Description)
 	if d == "" || info.Placeholder {
 		return ""
 	}
@@ -386,7 +386,7 @@ func systemLeadName(name string) bool {
 // "en"), where no app request says it.
 func (h *Hub) sessionLang(id string) string {
 	hist, _ := h.db.Messages(id)
-	return langOf(hist)
+	return LangOf(hist)
 }
 
 // personLang is the language the person writes to session id in; when
@@ -416,6 +416,30 @@ func textLang(text string) string {
 			letters++
 		case unicode.IsLetter(r):
 			letters++
+		}
+	}
+	if letters > 0 && han*5 >= letters {
+		return "zh"
+	}
+	return "en"
+}
+
+// LangOf guesses the person's language from their messages: "zh" when
+// much of it is Han script, else "en".
+func LangOf(hist []store.Message) string {
+	han, letters := 0, 0
+	for _, m := range hist {
+		if m.Role != "user" {
+			continue
+		}
+		for _, r := range m.Text() {
+			switch {
+			case unicode.Is(unicode.Han, r):
+				han++
+				letters++
+			case unicode.IsLetter(r):
+				letters++
+			}
 		}
 	}
 	if letters > 0 && han*5 >= letters {

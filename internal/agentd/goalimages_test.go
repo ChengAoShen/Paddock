@@ -18,14 +18,7 @@ func TestGoalImages(t *testing.T) {
 	defer srv.Close()
 	r := &Remote{Base: srv.URL, HTTP: srv.Client()}
 	ctx := context.Background()
-	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, err := m.Events(ctx, meta.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	meta, ch := create(t, m, CreateRequest{Agent: "fake", Dir: t.TempDir()})
 	png := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\nnot really"))
 	req := GoalRequest{Action: "set", Objective: "match the picture", MaxRounds: 2,
 		Images: []ImageInput{{Data: png, MimeType: "image/png"}}}

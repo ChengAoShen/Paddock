@@ -229,6 +229,9 @@ func (s *session) toolUse(parent, id, name string, input json.RawMessage) {
 func (s *session) toolResult(b block) {
 	s.mu.Lock()
 	t := s.tools[b.ToolUseID]
+	if t != nil {
+		t.done = true
+	}
 	s.mu.Unlock()
 	if t != nil && t.name == "TodoWrite" && !t.announced {
 		return

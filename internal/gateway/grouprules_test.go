@@ -2,12 +2,9 @@ package gateway
 
 import (
 	"encoding/json"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -22,34 +19,15 @@ import (
 // temp gateway.json; put saves a group through PUT /paddock/groups/{id}.
 func rulesGW(t *testing.T, gr config.Group) (*Gateway, func(id, body string) (int, string), string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "gateway.json")
-	old := SettingsPath
-	SettingsPath = func() string { return path }
-	t.Cleanup(func() { SettingsPath = old })
-	f := false
-	g, errs := New(&config.Config{Discover: &f,
-		Providers: []config.Provider{
-			{ID: "a", Kind: "anthropic", BaseURL: "http://x", Keys: []string{"k1", "k2", "k3"}, Models: []string{"m"}},
-			{ID: "b", Kind: "anthropic", BaseURL: "http://y", Keys: []string{"k4"}, Models: []string{"n"}},
-		},
+	path := settingsAt(t, t.TempDir(), "")
+	g, s := newGateway(t, &config.Config{Providers: []config.Provider{
+		{ID: "a", Kind: "anthropic", BaseURL: "http://x", Keys: []string{"k1", "k2", "k3"}, Models: []string{"m"}},
+		{ID: "b", Kind: "anthropic", BaseURL: "http://y", Keys: []string{"k4"}, Models: []string{"n"}},
+	},
 		Prices: map[string]pricing.Price{"m": {Input: 10, Output: 50}, "n": {Input: 1, Output: 2}},
 		Groups: []config.Group{gr},
-	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if len(errs) > 0 {
-		t.Fatal(errs)
-	}
-	s := httptest.NewServer(g.Handler())
-	t.Cleanup(s.Close)
-	put := func(id, body string) (int, string) {
-		req, _ := http.NewRequest("PUT", s.URL+"/paddock/groups/"+id, strings.NewReader(body))
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		return resp.StatusCode, string(b)
-	}
+	})
+	put := func(id, body string) (int, string) { return do(t, "PUT", s.URL+"/paddock/groups/"+id, body) }
 	return g, put, path
 }
 
@@ -59,11 +37,11 @@ func tryAs(t *testing.T, g *Gateway, model, role string) ([]string, TryResult) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var seats []string
-	for _, s := range res.Seats {
-		seats = append(seats, s.Provider+"/"+s.AccountID)
+	var slots []string
+	for _, s := range res.Slots {
+		slots = append(slots, s.Provider+"/"+s.AccountID)
 	}
-	return seats, res
+	return slots, res
 }
 
 func skipOf(res TryResult, provider, account string) string {
@@ -87,12 +65,12 @@ func acctOf(g *Gateway, provider, account string) *pool.State {
 // Candidates as model + account: only the accounts listed serve their
 // model in this group, in the order listed; the others are skipped with
 // a reason the dry run names.
-func TestGroupSeatsAreModelAndAccount(t *testing.T) {
+func TestGroupSlotsAreModelAndAccount(t *testing.T) {
 	g, _, _ := rulesGW(t, config.Group{ID: "g", Strategy: "order", Models: []string{"a/m", "b/n"},
-		Seats: []config.GroupSeat{{Ref: "a/m", Account: "key2"}, {Ref: "b/n"}, {Ref: "a/m", Account: "key1"}}})
-	seats, res := tryAs(t, g, "group/g", "")
-	if !same(seats, []string{"a/key2", "b/key1", "a/key1"}) {
-		t.Fatalf("seats %v", seats)
+		Slots: []config.GroupSlot{{Ref: "a/m", Account: "key2"}, {Ref: "b/n"}, {Ref: "a/m", Account: "key1"}}})
+	slots, res := tryAs(t, g, "group/g", "")
+	if !same(slots, []string{"a/key2", "b/key1", "a/key1"}) {
+		t.Fatalf("seats %v", slots)
 	}
 	if why := skipOf(res, "a", "key3"); why != SkipNotListed {
 		t.Fatalf("key3 skip %q", why)
@@ -102,9 +80,9 @@ func TestGroupSeatsAreModelAndAccount(t *testing.T) {
 	}
 }
 
-// Saving a group with seats checks the accounts and keeps Models the
-// seats' refs.
-func TestPutGroupSeats(t *testing.T) {
+// Saving a group with slots checks the accounts and keeps Models the
+// slots' refs.
+func TestPutGroupSlots(t *testing.T) {
 	g, put, _ := rulesGW(t, config.Group{ID: "g", Models: []string{"a/m"}})
 	if c, b := put("h", `{"seats":[{"ref":"a/m","account":"nope"}]}`); c != 400 {
 		t.Fatalf("unknown account: %d %s", c, b)
@@ -126,11 +104,11 @@ func TestPutGroupSeats(t *testing.T) {
 func TestGroupSwitchBelow(t *testing.T) {
 	g, _, _ := rulesGW(t, config.Group{ID: "g", Strategy: "order", Models: []string{"a/m", "b/n"}, SwitchBelow: 20})
 	acctOf(g, "a", "key1").SetWindow("5h", pool.Window{UsedPercent: 85, Minutes: 300, ResetAt: pool.Now().Add(time.Hour)})
-	seats, res := tryAs(t, g, "group/g", "")
-	if !same(seats, []string{"a/key2", "a/key3", "b/key1", "a/key1"}) {
-		t.Fatalf("seats %v", seats)
+	slots, res := tryAs(t, g, "group/g", "")
+	if !same(slots, []string{"a/key2", "a/key3", "b/key1", "a/key1"}) {
+		t.Fatalf("seats %v", slots)
 	}
-	if last := res.Seats[3]; last.Moved != MovedLow {
+	if last := res.Slots[3]; last.Moved != MovedLow {
 		t.Fatalf("moved %q", last.Moved)
 	}
 	if res.Rules == nil || res.Rules.SwitchBelow != 20 {
@@ -142,8 +120,8 @@ func TestGroupSwitchBelow(t *testing.T) {
 	gr.SwitchBelow = 10
 	g.groups["g"] = gr
 	g.gmu.Unlock()
-	if seats, _ := tryAs(t, g, "group/g", ""); seats[0] != "a/key1" {
-		t.Fatalf("seats %v", seats)
+	if slots, _ := tryAs(t, g, "group/g", ""); slots[0] != "a/key1" {
+		t.Fatalf("seats %v", slots)
 	}
 }
 
@@ -159,11 +137,11 @@ func TestGroupSwitchAfterErrors(t *testing.T) {
 	st.Fail(pool.FailServer, time.Time{})
 	st.Fail(pool.FailServer, time.Time{})
 	now = now.Add(5 * time.Minute) // rested, not yet forgotten
-	seats, res := tryAs(t, g, "group/g", "")
-	if !same(seats, []string{"a/key2", "a/key3", "b/key1", "a/key1"}) {
-		t.Fatalf("seats %v", seats)
+	slots, res := tryAs(t, g, "group/g", "")
+	if !same(slots, []string{"a/key2", "a/key3", "b/key1", "a/key1"}) {
+		t.Fatalf("seats %v", slots)
 	}
-	if s := res.Seats[3]; s.Moved != MovedErrors || s.Errors != 2 {
+	if s := res.Slots[3]; s.Moved != MovedErrors || s.Errors != 2 {
 		t.Fatalf("moved %q errors %d", s.Moved, s.Errors)
 	}
 	targets := g.Resolve(t.Context(), "group/g")
@@ -173,20 +151,20 @@ func TestGroupSwitchAfterErrors(t *testing.T) {
 	}
 	// It serves again: the count is gone.
 	st.Succeed()
-	if seats, _ := tryAs(t, g, "group/g", ""); seats[0] != "a/key1" {
-		t.Fatalf("after success %v", seats)
+	if slots, _ := tryAs(t, g, "group/g", ""); slots[0] != "a/key1" {
+		t.Fatalf("after success %v", slots)
 	}
 }
 
 // Cheapest: the cheaper model first though listed second.
 func TestGroupCheapest(t *testing.T) {
 	g, _, _ := rulesGW(t, config.Group{ID: "g", Strategy: "cheap", Models: []string{"a/m", "b/n"}})
-	seats, res := tryAs(t, g, "group/g", "")
-	if seats[0] != "b/key1" || res.Strategy != pool.Cheapest {
-		t.Fatalf("seats %v strategy %s", seats, res.Strategy)
+	slots, res := tryAs(t, g, "group/g", "")
+	if slots[0] != "b/key1" || res.Strategy != pool.Cheapest {
+		t.Fatalf("seats %v strategy %s", slots, res.Strategy)
 	}
-	if res.Seats[0].Price <= 0 || res.Seats[0].Price >= res.Seats[1].Price {
-		t.Fatalf("prices %v %v", res.Seats[0].Price, res.Seats[1].Price)
+	if res.Slots[0].Price <= 0 || res.Slots[0].Price >= res.Slots[1].Price {
+		t.Fatalf("prices %v %v", res.Slots[0].Price, res.Slots[1].Price)
 	}
 }
 
@@ -229,7 +207,7 @@ func TestGroupDefaultFor(t *testing.T) {
 // team's lead asking group/auto reaches the lead's group the same way.
 func TestAllPausedGroupLiveRefusal(t *testing.T) {
 	g, _, _ := rulesGW(t, config.Group{ID: "g", Models: []string{"a/m"}, DefaultFor: []string{"lead"},
-		Seats: []config.GroupSeat{{Ref: "a/m", Account: "key1"}, {Ref: "a/m", Account: "key2"}}})
+		Slots: []config.GroupSlot{{Ref: "a/m", Account: "key1"}, {Ref: "a/m", Account: "key2"}}})
 	g.cfg.Accounts = map[string]config.AccountPrefs{"a/key1": {Paused: true}, "a/key2": {Paused: true}}
 	g.SetRoleOf(func(s string) string {
 		if s == "lead-session" {
@@ -263,7 +241,7 @@ func TestRemovedAccountLeavesGroups(t *testing.T) {
 		t.Fatalf("save: %d %s", c, b)
 	}
 	settingsFileMu.Lock()
-	err := g.dropSeatsOf("a", "key1")
+	err := g.dropSlotsOf("a", "key1")
 	settingsFileMu.Unlock()
 	if err != nil {
 		t.Fatal(err)
@@ -276,8 +254,8 @@ func TestRemovedAccountLeavesGroups(t *testing.T) {
 		}
 		return file.Groups[0]
 	}
-	if gr := saved(); len(gr.Seats) != 2 || gr.Seats[0] != (config.GroupSeat{Ref: "a/m", Account: "key2"}) {
-		t.Fatalf("after key1: %+v", gr.Seats)
+	if gr := saved(); len(gr.Slots) != 2 || gr.Slots[0] != (config.GroupSlot{Ref: "a/m", Account: "key2"}) {
+		t.Fatalf("after key1: %+v", gr.Slots)
 	}
 	// The whole provider goes (DELETE /paddock/providers/b).
 	g.keyed["b"] = true
@@ -287,11 +265,11 @@ func TestRemovedAccountLeavesGroups(t *testing.T) {
 		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
 	}
 	gr := saved()
-	if strings.Contains(mustJSON(gr.Seats), `"b/n","account"`) {
-		t.Fatalf("b's account left: %+v", gr.Seats)
+	if strings.Contains(mustJSON(gr.Slots), `"b/n","account"`) {
+		t.Fatalf("b's account left: %+v", gr.Slots)
 	}
-	if live, _ := g.configured("g"); mustJSON(live.Seats) != mustJSON(gr.Seats) {
-		t.Fatalf("live %+v, saved %+v", live.Seats, gr.Seats)
+	if live, _ := g.configured("g"); mustJSON(live.Slots) != mustJSON(gr.Slots) {
+		t.Fatalf("live %+v, saved %+v", live.Slots, gr.Slots)
 	}
 }
 
@@ -308,18 +286,18 @@ func TestRemovedAccountDoesNotWidenGroup(t *testing.T) {
 		t.Fatalf("save: %d %s", c, b)
 	}
 	settingsFileMu.Lock()
-	err := g.dropSeatsOf("a", "key1")
+	err := g.dropSlotsOf("a", "key1")
 	settingsFileMu.Unlock()
 	if err != nil {
 		t.Fatal(err)
 	}
 	gr, _ := g.configured("g")
-	if !same(gr.Models, []string{"b/n"}) || gr.Seats != nil {
-		t.Fatalf("after key1: models %v seats %+v", gr.Models, gr.Seats)
+	if !same(gr.Models, []string{"b/n"}) || gr.Slots != nil {
+		t.Fatalf("after key1: models %v slots %+v", gr.Models, gr.Slots)
 	}
-	seats, _ := tryAs(t, g, "group/g", "")
-	if !same(seats, []string{"b/key1"}) {
-		t.Fatalf("seats %v: another account of a/m serves the group", seats)
+	slots, _ := tryAs(t, g, "group/g", "")
+	if !same(slots, []string{"b/key1"}) {
+		t.Fatalf("seats %v: another account of a/m serves the group", slots)
 	}
 }
 

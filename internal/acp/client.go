@@ -562,7 +562,19 @@ func (c *Client) OfferedModel(sessionID, model string) (string, bool) {
 			return m.Value, true
 		}
 	}
-	return "", false
+	// A listing outside ACP names a model by its display name, which the
+	// session lists as "<name> (default)" for its default (Qoder CLI
+	// China): taken when one row only is named so.
+	found := ""
+	for _, m := range avail {
+		if n, ok := strings.CutSuffix(m.Name, " (default)"); ok && strings.EqualFold(n, model) {
+			if found != "" {
+				return "", false
+			}
+			found = m.Value
+		}
+	}
+	return found, found != ""
 }
 
 // ModelRowFor is the session's own model row that runs ref, one of

@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -22,7 +23,7 @@ import (
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
-	"paddock/app/nui/pages/board/approvals"
+	"paddock/app/nui/kit/approvals"
 	"paddock/app/nui/pages/board/graph"
 )
 
@@ -33,6 +34,28 @@ func init() {
 // graphView draws the graph view in the board's section, filling it
 // below the toolbar (package board/graph); on a phone, full screen, with
 // a button to close it.
+// asleepHidden says, at the graph's bottom left, how many agents asleep
+// it leaves out, with Show beside it: hidden only in the Layout menu, a
+// project whose agents were all asleep was simply missing.
+func asleepHidden(c *ui.Context, p *nui.Page, n int) {
+	if n <= 0 {
+		return
+	}
+	k := nui.Tok(c)
+	h := float32(32)
+	if p.Phone {
+		h = 44
+	}
+	nui.Glass(c, ui.Row(c.Key("asleep-hidden")).Absolute().Left(16).Bottom(16).Height(h).Padding(0, 4, 0, 12).Gap(6).
+		Radius(nui.RBtn).AlignItems(ui.Center)).Background(over(k.GlassBG, k.WindowTint)).ZIndex(11).Children(func() {
+		nui.Icon(c, "moon", 13).TextColor(k.Text3)
+		ui.Text(c, nui.T("{0} asleep hidden", n)).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
+		if nui.Btn(c, nui.T("Show"), "", nui.BtnGhost, nui.BtnSm).Clicked() {
+			graph.SetPrefs(p.App, func(pr *graph.Prefs) { pr.ShowAsleep = true })
+		}
+	})
+}
+
 func graphView(c *ui.Context, p *nui.Page, agents []client.Agent, onClose func()) {
 	k := nui.Tok(c)
 	ui.Box(c).Grow(1).MinHeight(0).Children(func() {
@@ -78,20 +101,12 @@ const (
 func view(c *ui.Context, p *nui.Page) {
 	persist(p.App)
 	w := p.Workspace()
-	if w != nil && p.Query("attention") == "1" {
-		nui.Panel(c).Grow(1).MinHeight(0).Padding(12).Gap(8).Children(func() {
-			if nui.Btn(c, nui.T("Back"), "chevron.left", nui.BtnDefault, nui.BtnSm).Clicked() || c.Shortcut(0, ui.KeyEscape) {
-				p.Go("/board")
-			}
-			nui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-				ui.Column(c).Gap(6).Children(func() {
-					for _, item := range w.Attention {
-						nui.AttentionRow(c, p, item)
-					}
-				})
-			})
-		})
-		return
+	// A "needs you" badge (nui.NeedsYouPath, or the old ?attention=1):
+	// the approvals panel, open; on a phone the 需要你 segment, the
+	// board's first.
+	if p.Query("panel") == "approvals" || p.Query("attention") == "1" {
+		openApprovals(p)
+		p.Replace(nui.BoardQuery(p, map[string]string{"panel": "", "attention": ""}))
 	}
 	if p.Phone {
 		phoneBoard(c, p, w)
@@ -137,13 +152,7 @@ func view(c *ui.Context, p *nui.Page) {
 	agents := graph.SortAgents(current, graph.CurrentPrefs(p.App).Sort, nui.ApprovalsOf(w))
 	tasks := nui.SortTasks(w)
 	if len(f.Project) > 0 {
-		var in []client.Task
-		for _, t := range tasks {
-			if containsStr(f.Project, t.ProjectID) {
-				in = append(in, t)
-			}
-		}
-		tasks = in
+		tasks = tasksIn(w, tasks, f.Project)
 	}
 	// The composer talks to the busiest team in view.
 	var cur *client.Task
@@ -216,6 +225,7 @@ func view(c *ui.Context, p *nui.Page) {
 						graph.NewMenuHost(c, p)
 					} else {
 						graphView(c, p, graphAgents, nil)
+						asleepHidden(c, p, hiddenAsleep)
 					}
 					toolbar(c, p, w, f, viewName, !docked, hiddenAsleep)
 					return
@@ -235,6 +245,20 @@ func view(c *ui.Context, p *nui.Page) {
 	if !docked && pageStateOf(p.App).st.drawer {
 		drawer(c, p, w, cur)
 	}
+}
+
+// tasksIn are the tasks of the projects chosen: a task's project is found
+// as the filters find an agent's (nui.BoardProjects), so a team whose
+// project is not listed stays under Unsorted rather than drop off.
+func tasksIn(w *client.Workspace, tasks []client.Task, projects []string) []client.Task {
+	po := nui.NewBoardProjects(w)
+	var in []client.Task
+	for _, t := range tasks {
+		if containsStr(projects, po.Task(t)) {
+			in = append(in, t)
+		}
+	}
+	return in
 }
 
 func containsStr(list []string, s string) bool {
@@ -314,8 +338,8 @@ func quotaStrip(c *ui.Context, p *nui.Page, w *client.Workspace) {
 					ui.Spacer(c)
 					ui.Text(c, right).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(0)
 				})
-				ui.Box(c).Height(5).Radius(3).Background(k.Track).Clip().Children(func() {
-					ui.Box(c).HeightPercent(100).WidthPercent(float32(max(0, 100-pct))).Radius(3).Background(col)
+				kit.Fill(ui.Box(c).Height(5), k.Track, 3).Clip().Children(func() {
+					kit.Fill(ui.Box(c).HeightPercent(100).WidthPercent(float32(max(0, 100-pct))), col, 3)
 				})
 				foot := nui.T(windowName(q.Kind))
 				if r := nui.ResetText(q.ResetAt); r != "" {
@@ -386,6 +410,17 @@ func foldedAside(a *nui.App, c *ui.Context, w *client.Workspace) {
 	})
 	if b.Clicked() {
 		pageStateOf(a).st.folded = false
+	}
+}
+
+// openApprovals shows the approvals panel on its approvals tab: unfolded
+// where it docks, as the drawer where it does not (the board's next
+// frame decides which; the drawer closes itself where it docks).
+func openApprovals(p *nui.Page) {
+	st := pageStateOf(p.App).st
+	st.tab, st.folded = "approvals", false
+	if !p.Phone {
+		st.drawer = true
 	}
 }
 
@@ -591,7 +626,7 @@ func attachmentChip(c *ui.Context, at client.Attachment) {
 	if len(sub) > 0 && len(sub) <= 5 {
 		kind += " · " + strings.ToUpper(sub)
 	}
-	ui.Row(c).Height(24).Padding(0, 8).Gap(5).Radius(nui.RTag).Background(k.Well).Shrink(0).Children(func() {
+	kit.Well(c, ui.Row(c).Height(24).Padding(0, 8).Gap(5), nui.RTag).Shrink(0).Children(func() {
 		nui.Icon(c, icon, 12).TextColor(k.Text2)
 		ui.Text(c, kind).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine()
 	})
@@ -602,7 +637,6 @@ func attachmentChip(c *ui.Context, at client.Attachment) {
 // images and files (32 MB each), which go with the message (agentd copies
 // them into each recipient's directory).
 func composer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task, panel ui.Element) {
-	k := nui.Tok(c)
 	if !nui.Can(w, "full") || task == nil || task.Lead == "" {
 		return
 	}
@@ -632,7 +666,7 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task
 			return ops.SendTeam(ctx, id, to, body, files...)
 		}, func() { pageStateOf(p.App).st.msg, pageStateOf(p.App).st.msgAts = "", nui.Attachments{} })
 	}
-	box := ui.Column(c).Padding(0, 6, 0, 12).Radius(nui.RTile).Background(k.FieldBG).Border(1, k.FieldBorder).Shrink(0)
+	box := kit.Field(c, ui.Column(c).Padding(0, 6, 0, 12), nui.RTile).Shrink(0)
 	pageStateOf(p.App).st.msgAts.Drop(c, p.App, panel)
 	box.Children(func() {
 		if len(pageStateOf(p.App).st.msgAts.List) > 0 {
@@ -677,7 +711,7 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 					in = append(in, a)
 				}
 			}
-			in, _ = graph.FilterAsleep(in, w.Attention, graph.CurrentPrefs(p.App).ShowAsleep)
+			in, hidden := graph.FilterAsleep(in, w.Attention, graph.CurrentPrefs(p.App).ShowAsleep)
 			// The bar's back button closes it; without that bar, a button does.
 			var onClose func()
 			if !p.SystemBar {
@@ -690,6 +724,7 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 				}
 			}
 			graphView(c, p, in, onClose)
+			asleepHidden(c, p, hidden)
 		})
 		return
 	}
@@ -711,7 +746,7 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 			ps.filters = true
 		}
 		// The shared "＋ New" menu (newmenu), a sheet on a phone.
-		if can && nui.Btn(c, nui.T("New team"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
+		if can && nui.Btn(c, nui.T("New"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
 			p.App.OpenNew(nui.NewAt{})
 		}
 	})
@@ -720,7 +755,7 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		return
 	}
 	phoneFilterSheet(c, p, w, ps)
-	waiting := len(approvals.Waiting(p.App, w, nil))
+	waiting := client.NeedsYouOf(w) // the one number (the tab's badge too)
 	needs := nui.T("Needs you")
 	if waiting > 0 {
 		needs += " " + fmt.Sprint(waiting)
@@ -745,13 +780,7 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	tasks := nui.SortTasks(w)
 	f := nui.BoardFiltersOf(p)
 	if len(f.Project) > 0 {
-		var in []client.Task
-		for _, t := range tasks {
-			if containsStr(f.Project, t.ProjectID) {
-				in = append(in, t)
-			}
-		}
-		tasks = in
+		tasks = tasksIn(w, tasks, f.Project)
 	}
 	ui.Column(c).Gap(12).Children(func() {
 		if nui.Unpaired(p) {
@@ -780,7 +809,7 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 					ui.Text(c, nui.T("Start a team here, or open a conversation on your Hub.")).
 						FontSize(nui.FSSm).TextColor(nui.Tok(c).Text2).TextAlign(ui.Center).Wrap().MaxWidth(320)
 					ui.Row(c).Gap(8).MarginTop(6).Children(func() {
-						if can && nui.Btn(c, nui.T("New team"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
+						if can && nui.Btn(c, nui.T("New"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
 							p.App.OpenNew(nui.NewAt{})
 						}
 						if nui.Btn(c, nui.T("Conversations"), "bubble", nui.BtnDefault, nui.BtnSm).Clicked() {
@@ -839,7 +868,11 @@ func phoneFilterSheet(c *ui.Context, p *nui.Page, w *client.Workspace, ps *phone
 				}
 			}
 			row(nui.T("All projects"), len(f.Project) == 0, func() { p.Replace(nui.BoardQuery(p, map[string]string{"project": ""})) })
-			for _, pr := range w.Projects {
+			list := w.Projects
+			if hasUnsorted(w) {
+				list = append(slices.Clone(list), client.Project{ID: nui.NoProject, Name: nui.T("Unsorted")})
+			}
+			for _, pr := range list {
 				pr := pr
 				on := containsStr(f.Project, pr.ID)
 				row(pr.Name, on, func() {
@@ -875,20 +908,19 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 	if nui.Btn(c, nui.T("Show the graph"), "board", nui.BtnDefault, nui.BtnMd).Height(44).Clicked() {
 		p.Go("/board?view=graph")
 	}
+	// each task under its project as the filters find it (tasksIn): one
+	// whose project is not listed goes under Unsorted, not under its id
+	po := nui.NewBoardProjects(w)
 	var projects []string
+	projOf := map[string]string{}
 	for _, t := range tasks {
-		if !containsStr(projects, t.ProjectID) {
-			projects = append(projects, t.ProjectID)
+		pid := po.Task(t)
+		projOf[t.ID] = pid
+		if !containsStr(projects, pid) {
+			projects = append(projects, pid)
 		}
 	}
-	pname := func(id string) string {
-		for _, pr := range w.Projects {
-			if pr.ID == id {
-				return pr.Name
-			}
-		}
-		return id
-	}
+	pname := func(id string) string { return nui.ProjectName(w, id) }
 	for _, pid := range projects {
 		pid := pid
 		ui.Column(c.Key(pid)).Gap(8).Children(func() {
@@ -904,7 +936,7 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 				}
 			}
 			for _, t := range tasks {
-				if t.ProjectID != pid {
+				if projOf[t.ID] != pid {
 					continue
 				}
 				t := t

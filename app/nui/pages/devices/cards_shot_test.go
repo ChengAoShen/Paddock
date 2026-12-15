@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -18,7 +19,7 @@ import (
 // everyState is the sample with a machine in each state a card shows:
 // the Hub, a node online, one offline, one connecting, one that failed,
 // one older than the Hub.
-type everyState struct{ *client.Mock }
+type everyState struct{ *sample.Mock }
 
 func (e everyState) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := e.Mock.Workspace(ctx)
@@ -62,7 +63,7 @@ func TestMachineCardShots(t *testing.T) {
 				nui.SetLang(lang)
 				client.SetLanguage(lang, lang == "en")
 				phone := w == 402
-				b := nui.NewSourceBackend(everyState{client.NewMock(false)}, nui.Platform{Sample: true, Phone: phone, ShellVersion: "test"})
+				b := nui.NewSourceBackend(everyState{sample.New(false)}, nui.Platform{Sample: true, Phone: phone, ShellVersion: "test"})
 				a := nui.New(b, nui.Options{Start: "/devices?area=machines", Sync: true})
 				a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
 				view := a.View

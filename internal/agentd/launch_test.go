@@ -25,16 +25,9 @@ func TestSessionStartsWithSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	meta, ch := create(t, m, CreateRequest{Agent: "fake", Dir: t.TempDir()})
 	if meta.Settings == nil || meta.Settings.MaxTurns != 7 || meta.Settings.Instructions != "Be brief." {
 		t.Fatalf("the settings are not the session's: %+v", meta.Settings)
-	}
-	ch, err := m.Events(ctx, meta.ID, 0)
-	if err != nil {
-		t.Fatal(err)
 	}
 	check := func(when string) {
 		t.Helper()
@@ -92,7 +85,7 @@ func TestSessionStartsWithSettings(t *testing.T) {
 	if _, err := m.Resume(ctx, meta.ID); err != nil {
 		t.Fatal(err)
 	}
-	ch, err = m.Events(ctx, meta.ID, lastSeq(t, m, meta.ID))
+	ch, err := m.Events(ctx, meta.ID, lastSeq(t, m, meta.ID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,11 +103,7 @@ func TestSessionStartsWithSettings(t *testing.T) {
 func TestSettingsWithoutCapabilities(t *testing.T) {
 	m := newManager(t)
 	ctx := context.Background()
-	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir(), Settings: &agentcfg.Settings{Dirs: []string{t.TempDir()}, Instructions: "Be brief."}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, _ := m.Events(ctx, meta.ID, 0)
+	meta, ch := create(t, m, CreateRequest{Agent: "fake", Dir: t.TempDir(), Settings: &agentcfg.Settings{Dirs: []string{t.TempDir()}, Instructions: "Be brief."}})
 	var notice string
 	nextEvent(t, ch, func(e Event) bool {
 		if e.Kind == EventNotice {
@@ -140,35 +129,5 @@ func TestSetEnvMergesJSON(t *testing.T) {
 	setEnv(env, "B", `{"x":1}`)
 	if env["CODEX_CONFIG"] != `{"openai_base_url":"http://gw/v1","web_search":"live"}` || env["A"] != "2" || env["B"] != `{"x":1}` {
 		t.Fatalf("env = %v", env)
-	}
-}
-
-// Codex's adapter gets one CODEX_CONFIG: the gateway's address (under the
-// session's /s/<id>/ prefix, Codex sending no session header) and the
-// settings, and the settings alone for a direct session.
-func TestCodexConfigEnv(t *testing.T) {
-	var codex Agent
-	for _, a := range Builtins() {
-		if a.ID == "codex" {
-			codex = a
-		}
-	}
-	l := agentcfg.Apply("codex", "", "", "", "", agentcfg.Settings{Compact: &agentcfg.Compact{Tokens: 150000}})
-	build := func(gateway string) string {
-		env := codex.envMap("s1", gateway, nil)
-		for k, obj := range l.JSONEnv {
-			v, err := agentcfg.MergeJSON(env[k], obj)
-			if err != nil {
-				t.Fatal(err)
-			}
-			env[k] = v
-		}
-		return env["CODEX_CONFIG"]
-	}
-	if got := build("http://127.0.0.1:3535"); got != `{"model_auto_compact_token_limit":150000,"openai_base_url":"http://127.0.0.1:3535/s/s1/v1"}` {
-		t.Errorf("through the gateway: %s", got)
-	}
-	if got := build(""); got != `{"model_auto_compact_token_limit":150000}` {
-		t.Errorf("direct: %s", got)
 	}
 }

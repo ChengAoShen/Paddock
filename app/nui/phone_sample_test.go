@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -33,9 +34,13 @@ func newPhone(t *testing.T, src client.Source, sample bool, start string) (*nui.
 	return a, b
 }
 
+// phoneTester draws at 2x only for NUI_SHOTS: the rasterizer's work is
+// most of these tests' time.
 func phoneTester(a *nui.App, path string) *ui.Tester {
 	tt := ui.NewTesterWith(a.PhoneView(path), 402, 874, ui.TesterOptions{})
-	tt.SetScale(2)
+	if os.Getenv("NUI_SHOTS") != "" {
+		tt.SetScale(2)
+	}
 	for range 3 {
 		tt.Frame()
 	}
@@ -46,28 +51,28 @@ func phoneTester(a *nui.App, path string) *ui.Tester {
 // and on the Me tab; a paired one (no Sample) does not.
 func TestPhoneUnpairedOffersSample(t *testing.T) {
 	dir := os.Getenv("NUI_SHOTS")
-	for _, sample := range []bool{true, false} {
-		a, b := newPhone(t, client.NewEmpty(), sample, "/onboarding")
+	for _, offered := range []bool{true, false} {
+		a, b := newPhone(t, sample.NewEmpty(), offered, "/onboarding")
 		tt := phoneTester(a, "/onboarding")
 		if err := tt.Click("Continue"); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if got := tt.HasText("Look around first"); got != sample {
-			t.Fatalf("sample %v: onboarding offers it: %v (%q)", sample, got, tt.Texts())
+		if got := tt.HasText("Look around first"); got != offered {
+			t.Fatalf("sample %v: onboarding offers it: %v (%q)", offered, got, tt.Texts())
 		}
 		if !tt.HasText("Pair with a Hub") {
 			t.Fatalf("no pairing in onboarding: %q", tt.Texts())
 		}
-		if sample && dir != "" {
+		if offered && dir != "" {
 			shot(t, tt, filepath.Join(dir, "phone-onboarding-sample.png"))
 		}
 
 		me := phoneTester(a, "/me")
-		if got := me.HasText("Try the sample"); got != sample {
-			t.Fatalf("sample %v: Me offers it: %v (%q)", sample, got, me.Texts())
+		if got := me.HasText("Try the sample"); got != offered {
+			t.Fatalf("sample %v: Me offers it: %v (%q)", offered, got, me.Texts())
 		}
-		if sample {
+		if offered {
 			if dir != "" {
 				shot(t, me, filepath.Join(dir, "phone-me-sample-offer.png"))
 			}
@@ -84,7 +89,7 @@ func TestPhoneUnpairedOffersSample(t *testing.T) {
 // In the sample a phone says so on every tab, and the Me tab leads out.
 func TestPhoneSampleSaysSo(t *testing.T) {
 	dir := os.Getenv("NUI_SHOTS")
-	a, b := newPhone(t, client.NewMock(false), true, "/board")
+	a, b := newPhone(t, sample.New(false), true, "/board")
 	// The Board keeps it in its filter sheet (SPEC §3); the other tabs
 	// say it in a chip.
 	board := phoneTester(a, "/sessions")
@@ -116,18 +121,20 @@ type relayBackend struct {
 func (b *relayBackend) RelayEnabled() bool            { return b.on }
 func (b *relayBackend) SetRelayEnabled(on bool) error { b.on = on; return nil }
 
-// Settings › Phones & remote shows the relay, on by default.
-func TestSettingsRelay(t *testing.T) {
+// Devices › Phones shows the relay, on by default.
+func TestDevicesRelay(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
-	b := &relayBackend{SourceBackend: nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"}), on: true}
+	b := &relayBackend{SourceBackend: nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"}), on: true}
 	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/settings?section=network", Sync: true})
+	a := nui.New(b, nui.Options{Start: "/devices?area=phones", Sync: true})
 	t.Cleanup(a.Close)
 	for _, lang := range []string{"en", "zh"} {
 		a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
 		tt := ui.NewTesterWith(a.View, 1440, 1800, ui.TesterOptions{})
-		tt.SetScale(2)
+		if os.Getenv("NUI_SHOTS") != "" {
+			tt.SetScale(2)
+		}
 		for range 4 {
 			tt.Frame()
 		}
@@ -136,7 +143,7 @@ func TestSettingsRelay(t *testing.T) {
 			t.Fatalf("no %q: %q", want, tt.Texts())
 		}
 		if dir := os.Getenv("NUI_SHOTS"); dir != "" {
-			shot(t, tt, filepath.Join(dir, "settings-relay-"+lang+".png"))
+			shot(t, tt, filepath.Join(dir, "devices-relay-"+lang+".png"))
 		}
 	}
 }

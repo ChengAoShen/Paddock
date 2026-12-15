@@ -195,9 +195,13 @@ func decodeQuirc(img image.Image) (string, error) {
 // The pairing code reads back as its link with both decoders, light and
 // dark, at 1x and 2x: the short code with its mark, then, toggled, the
 // long compatibility code (also with a relay of one's own, the longest).
+// -short reads light at 1x and dark at 2x.
 func TestPairCodeDecodes(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, scale := range []float32{1, 2} {
+			if testing.Short() && dark != (scale == 2) {
+				continue
+			}
 			a, b := newRealPairApp(t, "en")
 			tt := ui.NewTesterWith(a.View, 1440, 900, ui.TesterOptions{Dark: dark})
 			tt.SetScale(scale)

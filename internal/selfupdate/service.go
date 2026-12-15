@@ -41,6 +41,13 @@ func recordPath(home, name string) string { return filepath.Join(runDir(home), n
 // RecordService notes that this process is the service name, serving on
 // port, running release. Its arguments are os.Args[1:].
 func RecordService(home, name string, port int, release string) error {
+	return RecordServiceArgs(home, name, port, release, os.Args[1:])
+}
+
+// RecordServiceArgs is RecordService with the arguments to start it with
+// again (the CLI records a command line in its current form, whatever
+// old spelling started it).
+func RecordServiceArgs(home, name string, port int, release string, args []string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -49,7 +56,7 @@ func RecordService(home, name string, port int, release string) error {
 		exe = real
 	}
 	dir, _ := os.Getwd()
-	s := Service{Name: name, PID: os.Getpid(), Exe: exe, Args: os.Args[1:], Dir: dir, Port: port,
+	s := Service{Name: name, PID: os.Getpid(), Exe: exe, Args: args, Dir: dir, Port: port,
 		Release: release, Log: outputPath(), Started: time.Now().UTC()}
 	return writeRecord(home, s)
 }
@@ -93,11 +100,17 @@ func Running(home string) []Service {
 	return out
 }
 
+// Stop stops the service s: a polite stop, then a kill after wait.
+func Stop(s Service, wait time.Duration) { stopProcess(s.PID, wait) }
+
 // sameProgram: the process s.PID runs s.Exe.
 func sameProgram(s Service) bool {
 	exe, err := procExe(s.PID)
 	if err != nil {
 		return false
+	}
+	if !filepath.IsAbs(exe) && s.Dir != "" {
+		exe = filepath.Join(s.Dir, exe) // started as ./paddock (macOS gives the path as typed)
 	}
 	if real, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = real

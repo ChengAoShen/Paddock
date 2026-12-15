@@ -10,7 +10,7 @@ import (
 )
 
 // TestLiveSplit runs suggest → preview → split → splits → rejoin against a
-// fake agentd with its wire shapes (internal/team/split.go).
+// fake agentd with its wire shapes (internal/team/split).
 func TestLiveSplit(t *testing.T) {
 	var mu sync.Mutex
 	got := map[string]map[string]any{}

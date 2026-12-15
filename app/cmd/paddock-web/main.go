@@ -23,6 +23,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	_ "paddock/app/nui/pages/all"
 )
@@ -37,7 +38,7 @@ func main() {
 	phone := queryPhone()
 	// The demo shows the Secretary Bot on, with its sample conversation
 	// (the app's own is off until the person turns it on).
-	mock := client.NewMock(true)
+	mock := sample.New(true)
 	mock.SetSecretary(true)
 	b := nui.NewSourceBackend(mock, nui.Platform{
 		Browser: runtime.GOOS == "js", Phone: phone, Sample: true, ShellVersion: "web", SystemLanguage: lang,

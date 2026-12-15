@@ -8,6 +8,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // Suggestions are recorded before the reply that explains them.
@@ -36,7 +37,7 @@ func secretaryCardsByReply(items []client.Item, cards []client.SecretaryAction) 
 
 func secretaryActionCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, card client.SecretaryAction) {
 	k := nui.Tok(c)
-	ui.Column(c).Gap(7).Padding(10, 12).Radius(nui.RTile).Background(k.Well).Children(func() {
+	kit.Well(c, ui.Column(c).Gap(7).Padding(10, 12), nui.RTile).Children(func() {
 		if card.Target != "" {
 			ui.Text(c, card.Target).FontSize(nui.FSSm).TextColor(k.Text).MaxLines(1)
 		}

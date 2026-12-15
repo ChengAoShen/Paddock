@@ -8,6 +8,7 @@ package graph
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -68,4 +69,20 @@ func (g *gview) bgTaskMenu(m *ui.Menu, a *client.Agent) {
 			return ops.StopBackground(ctx, sid, tid)
 		}, nil)
 	}
+}
+
+// subTask is the running background task of a sub-agent sent to the
+// background, when it can be stopped: the sub-agent is drawn as itself
+// (its row in the Hub's store), its task only gives it Stop.
+func subTask(w *client.Workspace, a *client.Agent) (client.BackgroundTask, bool) {
+	if w == nil || a.Role != client.RoleSubagent || a.ParentID == "" {
+		return client.BackgroundTask{}, false
+	}
+	call := strings.TrimPrefix(a.ID, a.ParentID+":")
+	for _, t := range w.BgTasks[a.ParentID] {
+		if t.ToolCall == call && t.Running() && t.CanStop {
+			return t, true
+		}
+	}
+	return client.BackgroundTask{}, false
 }

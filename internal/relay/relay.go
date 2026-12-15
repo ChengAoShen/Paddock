@@ -44,6 +44,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -121,10 +122,29 @@ func wsURL(base, path, query string) (string, error) {
 	return u.String(), nil
 }
 
+// dialClient, when set (SetDialClient), makes the HTTP client links dial
+// the relay with instead of the proxy-aware default.
+var dialClient atomic.Pointer[func() *http.Client]
+
+// SetDialClient has links dial the relay with the client fn makes: an
+// in-process relay (relaytest.NewMem) for tests that run on a fake
+// clock. nil restores the default.
+func SetDialClient(fn func() *http.Client) {
+	if fn == nil {
+		dialClient.Store(nil)
+		return
+	}
+	dialClient.Store(&fn)
+}
+
 func dialWS(ctx context.Context, u, token string) (*websocket.Conn, error) {
 	h := http.Header{}
 	h.Set("Authorization", "Bearer "+token)
-	c, resp, err := websocket.Dial(ctx, u, &websocket.DialOptions{HTTPHeader: h, HTTPClient: netproxy.Client(0)})
+	hc := netproxy.Client(0)
+	if fn := dialClient.Load(); fn != nil {
+		hc = (*fn)()
+	}
+	c, resp, err := websocket.Dial(ctx, u, &websocket.DialOptions{HTTPHeader: h, HTTPClient: hc})
 	if err != nil {
 		if resp != nil {
 			return nil, &refusedError{code: resp.StatusCode, status: resp.Status, err: err}

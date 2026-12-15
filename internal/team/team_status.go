@@ -24,7 +24,7 @@ type TeamStatus struct {
 	// Advisor is the team's advisor, when it has one: its conversation is
 	// among Members too (role "advisor"), never counted as a teammate.
 	Advisor *AdvisorStatus `json:"advisor,omitempty"`
-	// Reviews are its review rules (review.go).
+	// Reviews are its review rules (advising.go, internal/team/advisor).
 	Reviews []ReviewRule `json:"reviews,omitempty"`
 	// Accepted is when the person accepted the finished task (accept.go);
 	// absent while it is not.
@@ -54,15 +54,14 @@ type MemberState struct {
 
 // TeamStatus describes a team for the board.
 func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
-	h.reviews.migrateReviews(id)
+	h.MigrateReviews(id)
 	t, err := h.db.Team(id)
 	if err != nil {
 		return TeamStatus{}, fmt.Errorf("no team %s", id)
 	}
-	ts := TeamStatus{Team: t, Members: []MemberState{}, Reviews: h.settings(id).Reviews}
-	if task, err := h.db.Task(t.Task); err == nil {
-		ts.TaskInfo = &task
-	}
+	ts := TeamStatus{Team: t, Members: []MemberState{}, Reviews: h.ReviewRules(id)}
+	task := store.TaskOf(t)
+	ts.TaskInfo = &task
 	src := h.sources()
 	all, _ := h.db.TeamSessions(id)
 	subs := map[string]int{}
@@ -71,7 +70,7 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 			subs[x.Parent]++
 		}
 	}
-	adv, hasAdv := h.advisorOf(id)
+	adv, hasAdv := h.AdvisorOf(id)
 	if hasAdv {
 		ts.Advisor = h.advisorStatus(id, adv)
 	}
@@ -81,7 +80,8 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 		meta := src.metas[x.ID]
 		if x.Kind == store.KindAdvisor && hasAdv && x.ID == adv.Session {
 			// Shown with the team, never counted as a teammate at work.
-			ms := MemberState{Session: x, Live: ts.Advisor.Status, Usage: h.db.GetUsage(x.ID), Machine: device(x)}
+			x.Status = shownStatus(x, meta)
+			ms := MemberState{Session: x, Live: ts.Advisor.Status, Usage: h.db.GetUsage(x.ID), Machine: DeviceOf(x)}
 			if meta != nil {
 				ms.Offline = meta.Offline
 			}
@@ -91,14 +91,16 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 		if x.Kind != store.KindAgent {
 			continue
 		}
-		ms := MemberState{Session: x, Live: process(x, meta), Approvals: src.approvals[x.ID], Usage: h.db.GetUsage(x.ID), Subagents: subs[x.ID],
-			Machine: device(x)}
+		live := process(x, meta)
+		x.Status = shownStatus(x, meta)
+		ms := MemberState{Session: x, Live: live, Approvals: src.approvals[x.ID], Usage: h.db.GetUsage(x.ID), Subagents: subs[x.ID],
+			Machine: DeviceOf(x)}
 		if meta != nil {
 			ms.Offline, ms.StopReason = meta.Offline, meta.StopReason
 		}
-		ms.Merge = h.mergeRecord(x.ID)
+		ms.Merge = h.MergeRecordOf(x.ID)
 		ms.Step = h.stepOf(x.ID)
-		a := src.agentOf(x, t.Task, "")
+		a := src.agentOf(x, t.TaskID(), "")
 		ms.Approvals = src.approvals[x.ID]
 		if a.Waiting == 0 {
 			ms.Approvals = 0
@@ -116,22 +118,22 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 			waiting = true
 		}
 	}
-	if at := h.acceptedAt(id); !at.IsZero() {
+	if at := t.Accepted; !at.IsZero() {
 		ts.Accepted = &at
 	}
-	ts.State = teamState(counted, t.Status == "done" || ts.Accepted != nil, waiting)
+	ts.State = teamState(t, counted, waiting)
 	if msgs, err := h.db.TeamMessages(id, 0); err == nil {
 		ts.Messages = len(msgs)
 	}
 	if in, err := h.db.Inbox(store.ToHuman, true); err == nil {
 		for _, m := range in {
-			if m.Team == id && forPerson(m) {
+			if m.Team == id && ForPerson(m) {
 				ts.UnreadForYou++
 			}
 		}
 	}
 	if ds, err := h.db.Deliverables(id, ""); err == nil {
-		ts.Deliverables = len(withoutWorkingFiles(ds))
+		ts.Deliverables = len(WithoutWorkingFiles(ds))
 	}
 	ts.Machines = h.machines(ts.Members)
 	return ts, nil
@@ -144,8 +146,16 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 // waiting: some member has an approval pending or its program waits
 // ("waiting"); a member needing you for a blocked or failed report is
 // "attention".
-func teamState(members []agents.Agent, done, waiting bool) string {
-	switch agents.TaskState(members, false, done) {
+// taskState is a task's state: computed (agents.TaskState) from its
+// agents, its lead's done report (store.TeamDone) and the person's
+// acceptance, all on its record; never stored.
+func taskState(t store.Team, members []agents.Agent) agents.State {
+	return agents.TaskState(members, !t.Accepted.IsZero(), t.Status == store.TeamDone)
+}
+
+// teamState is taskState in the words of a team's status on the wire.
+func teamState(t store.Team, members []agents.Agent, waiting bool) string {
+	switch taskState(t, members) {
 	case agents.NeedsYou:
 		if waiting {
 			return "waiting"
@@ -173,7 +183,7 @@ func (h *Hub) node(x store.Session) *Node {
 	n := &Node{Edge: edge, Session: x.ID, Kind: x.Kind, Role: x.Role, Name: x.Name, NameSource: x.NameSource, DelegatedBy: x.DelegatedBy,
 		Task: x.TaskText, Agent: x.Agent, Model: x.Model, Status: x.Status,
 		Title: x.Title, Branch: x.Branch, Origin: x.Origin, Report: x.ReportStatus, Summary: x.ReportSummary, Children: []*Node{}}
-	meta := h.meta(x.ID)
+	meta := h.Meta(x.ID)
 	n.Status = process(x, meta)
 	if meta != nil && x.Kind == store.KindAgent {
 		n.StopReason = meta.StopReason
@@ -208,7 +218,7 @@ func (h *Hub) TeamTree(id string) ([]*Node, error) {
 func (h *Hub) SessionTree(id string) (*Node, error) {
 	x, err := h.db.Session(id)
 	if errors.Is(err, store.ErrNotFound) {
-		x = h.ensureRow(id)
+		x = h.EnsureRow(id)
 		if x.Agent == "" {
 			return nil, fmt.Errorf("no session %s", id)
 		}

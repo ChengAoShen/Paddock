@@ -49,7 +49,7 @@ func Main() error {
 		req.Header.Set("X-Paddock-Session", session)
 		res, err := hc.Do(req)
 		if err != nil {
-			return Result{}, fmt.Errorf("paddock agentd unreachable: %w", err)
+			return Result{}, fmt.Errorf("Paddock agent service unreachable: %w", err)
 		}
 		defer res.Body.Close()
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 64<<20))
@@ -68,64 +68,36 @@ func Main() error {
 		}
 		return r, nil
 	}
-	changed := make(chan struct{}, 1)
-	br := newBrowserBus(os.Getenv(EnvBrowser), post, changed) // browser.go
-	call := func(ctx context.Context, tool string, args json.RawMessage) (Result, error) {
-		if br.handles(tool) {
+	br := newBrowserBus(os.Getenv(EnvBrowser), post) // browser.go
+	var call Caller
+	call = func(ctx context.Context, tool string, args json.RawMessage) (Result, error) {
+		switch {
+		case br.handles(tool):
 			return br.call(ctx, tool, args)
+		case tool == teamTool.Name:
+			name, targs, done := teamCall(args)
+			if done != nil {
+				return *done, nil
+			}
+			return call(ctx, name, targs)
+		case tool == "wait_for_message":
+			return waitRetrying(ctx, args, post)
 		}
-		if tool != "wait_for_message" {
-			return post(ctx, tool, args)
-		}
-		return waitRetrying(ctx, args, post)
+		return post(ctx, tool, args)
 	}
 	if os.Getenv(EnvRole) == "secretary" {
 		return Serve(context.Background(), os.Stdin, os.Stdout, "paddock", "0.3", SecretaryTools(), call)
 	}
-	go br.watch(toolsetPoll)
-	ownWeb := os.Getenv(EnvWeb) == "own"
-	set := func() string {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		r, err := post(ctx, ToolsetCall, json.RawMessage(`{}`))
-		if err != nil || r.IsError {
-			return SetTeam // an agentd that cannot say: every tool, as before
-		}
-		return r.Joined()
+	// The set is asked once: a conversation keeps its tools for life, so
+	// the model's prompt cache holds (tools.go, SetSolo).
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	set := SetTeam // an agentd that cannot say: every tool, as before
+	if r, err := post(ctx, ToolsetCall, json.RawMessage(`{}`)); err == nil && !r.IsError && r.Joined() == SetSolo {
+		set = SetSolo
 	}
-	var mu sync.Mutex
-	cur := set()
-	if cur == SetSolo {
-		go watchSet(set, toolsetPoll, func(s string) {
-			mu.Lock()
-			cur = s
-			mu.Unlock()
-			changed <- struct{}{}
-		})
-	}
-	tools := func() []Tool {
-		mu.Lock()
-		now := cur
-		mu.Unlock()
-		return append(ToolsOf(now, ownWeb), br.tools()...)
-	}
-	return ServeDynamic(context.Background(), os.Stdin, os.Stdout, "paddock", "0.3", tools, call, changed)
-}
-
-// toolsetPoll is how often an agent on its own asks whether it has a
-// teammate yet.
-var toolsetPoll = 10 * time.Second
-
-// watchSet asks set every period until the session is in a team, then
-// tells to once and stops: a team's tools are not taken away again.
-func watchSet(set func() string, period time.Duration, to func(string)) {
-	for {
-		time.Sleep(period)
-		if s := set(); s == SetTeam {
-			to(s)
-			return
-		}
-	}
+	cancel()
+	tools := append(ToolsOf(set, os.Getenv(EnvWeb) == "own"), br.tools()...)
+	return Serve(context.Background(), os.Stdin, os.Stdout, "paddock", "0.3", tools, call)
 }
 
 // Client is a minimal MCP client over a child process's stdio.

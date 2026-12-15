@@ -43,13 +43,13 @@ func TestNoticeTextAndTarget(t *testing.T) {
 	}
 }
 
-// What phones are told: a count by kind, never approvals (the Hub's own
-// watcher has those).
+// What phones are told from here: finished turns and quotas, by kind;
+// never what needs the person (the Hub's own watcher reads the queue).
 func TestPushCounts(t *testing.T) {
 	got := pushCounts([]client.Notice{
 		{Kind: client.NoticeDone}, {Kind: client.NoticeDone}, {Kind: client.NoticeApprovals}, {Kind: client.NoticeQuota}, {Kind: client.NoticeMentions},
 	})
-	if len(got) != 3 || got["done"] != 2 || got["quota"] != 1 || got["mentions"] != 1 {
+	if len(got) != 2 || got["done"] != 2 || got["quota"] != 1 {
 		t.Fatalf("%v", got)
 	}
 }

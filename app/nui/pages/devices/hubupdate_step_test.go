@@ -6,15 +6,16 @@ import (
 	"paddock/app/nui"
 )
 
-// The restart step says it is Paddock that restarts, not the computer.
+// The restart step says Paddock restarts, in a few words (no aside on
+// the computer: owner, 0.0.22).
 func TestStepTextRestarting(t *testing.T) {
 	nui.SetLang("en")
-	if got, want := stepText(nui.HubUpdateStep{Step: "restarting"}, "Mac mini"), "Paddock is restarting (the computer is not)"; got != want {
+	if got, want := stepText(nui.HubUpdateStep{Step: "restarting"}, "Mac mini"), "Paddock is restarting"; got != want {
 		t.Errorf("en: %q, want %q", got, want)
 	}
 	nui.SetLang("zh")
 	t.Cleanup(func() { nui.SetLang("en") })
-	if got, want := stepText(nui.HubUpdateStep{Step: "restarting"}, "Mac mini"), "Paddock 正在重启（电脑不会重启）"; got != want {
+	if got, want := stepText(nui.HubUpdateStep{Step: "restarting"}, "Mac mini"), "Paddock 正在重启"; got != want {
 		t.Errorf("zh: %q, want %q", got, want)
 	}
 }

@@ -35,7 +35,7 @@ const (
 type warmState struct {
 	mu   sync.Mutex
 	path string
-	Done map[string]string    `json:"done"` // provider/account -> the slot sent ("2006-01-02 15:04")
+	Done map[string]string    `json:"done"` // provider/account -> the due time sent ("2006-01-02 15:04")
 	Try  map[string]time.Time `json:"-"`
 }
 
@@ -62,9 +62,9 @@ func (s *warmState) save() {
 	}
 }
 
-// dueSlot is the latest configured time at or before now, within the
-// slack, as its slot key; "" when none is due.
-func dueSlot(w *config.Warmup, now time.Time) string {
+// dueTime is the latest configured time at or before now, within the
+// slack, as its key; "" when none is due.
+func dueTime(w *config.Warmup, now time.Time) string {
 	loc := time.Local
 	if w.Zone != "" {
 		if l, err := time.LoadLocation(w.Zone); err == nil {
@@ -89,6 +89,54 @@ func dueSlot(w *config.Warmup, now time.Time) string {
 		return ""
 	}
 	return best.Format("2006-01-02 15:04")
+}
+
+// warmCap bounds the warm-up timer: a timer runs late after the machine
+// slept, so a long wait is cut and the time looked at again.
+const warmCap = time.Hour
+
+// untilWarm is how long Run waits before it looks for warm-ups again:
+// soon (retry) while a configured time is due (WarmUp sends what is left
+// and retries what failed), else until the next configured time, at most
+// warmCap. With no times configured it is a year: nothing to look at.
+func (g *Gateway) untilWarm(now time.Time, retry time.Duration) time.Duration {
+	w := g.cfg.Warmup
+	if w == nil || len(w.Times) == 0 {
+		return 365 * 24 * time.Hour
+	}
+	if dueTime(w, now) != "" {
+		return retry
+	}
+	if at := nextWarm(w, now); !at.IsZero() {
+		return min(at.Sub(now), warmCap)
+	}
+	return warmCap
+}
+
+// nextWarm is the first configured time after now (zero when none
+// parses).
+func nextWarm(w *config.Warmup, now time.Time) time.Time {
+	loc := time.Local
+	if w.Zone != "" {
+		if l, err := time.LoadLocation(w.Zone); err == nil {
+			loc = l
+		}
+	}
+	now = now.In(loc)
+	best := time.Time{}
+	for _, t := range w.Times {
+		hm, err := time.Parse("15:04", strings.TrimSpace(t))
+		if err != nil {
+			continue
+		}
+		for _, day := range []time.Time{now, now.AddDate(0, 0, 1)} {
+			at := time.Date(day.Year(), day.Month(), day.Day(), hm.Hour(), hm.Minute(), 0, 0, loc)
+			if at.After(now) && (best.IsZero() || at.Before(best)) {
+				best = at
+			}
+		}
+	}
+	return best
 }
 
 // windowIdle says whether the account's 5-hour window has not started: no
@@ -122,8 +170,8 @@ func (g *Gateway) WarmUp(ctx context.Context, now time.Time) int {
 	if w == nil || len(w.Times) == 0 {
 		return 0
 	}
-	slot := dueSlot(w, now)
-	if slot == "" {
+	due := dueTime(w, now)
+	if due == "" {
 		return 0
 	}
 	st := g.warmState()
@@ -136,14 +184,14 @@ func (g *Gateway) WarmUp(ctx context.Context, now time.Time) int {
 		for _, a := range p.Accounts() {
 			key := p.ID() + "/" + a.ID
 			st.mu.Lock()
-			done, tried := st.Done[key] == slot, st.Try[key]
+			done, tried := st.Done[key] == due, st.Try[key]
 			st.mu.Unlock()
 			if done || now.Sub(tried) < warmRetry {
 				continue
 			}
 			if !windowIdle(a.State.Snapshot(), now) {
 				st.mu.Lock()
-				st.Done[key] = slot // already in a window: nothing to start
+				st.Done[key] = due // already in a window: nothing to start
 				st.save()
 				st.mu.Unlock()
 				continue
@@ -154,7 +202,7 @@ func (g *Gateway) WarmUp(ctx context.Context, now time.Time) int {
 			st.mu.Lock()
 			st.Try[key] = now
 			if err == nil {
-				st.Done[key] = slot
+				st.Done[key] = due
 				st.save()
 			}
 			st.mu.Unlock()
@@ -163,7 +211,7 @@ func (g *Gateway) WarmUp(ctx context.Context, now time.Time) int {
 				continue
 			}
 			sent++
-			g.log.Info("warmed up", "provider", p.ID(), "account", a.Label, "slot", slot)
+			g.log.Info("warmed up", "provider", p.ID(), "account", a.Label, "due", due)
 		}
 	}
 	if sent > 0 {

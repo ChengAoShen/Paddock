@@ -36,10 +36,10 @@
     <a href="../conversations/">对话</a>
     <a href="../teams/">团队</a>
     <a href="../board/">看板和关系图</a>
-    <a href="../rules/">计划和规则</a>
+    <a href="../plan/">计划和规则</a>
     <a href="../deliverables/">交付物</a>
     <a href="../worktrees/">工作目录</a>
-    <a href="../subscriptions/">额度和额度池</a>
+    <a href="../quotas/">额度和额度池</a>
     <a href="../routing/">路由与分组</a>
     <a href="../agents/">Agent 程序</a>
     <a href="../extensions/">扩展</a>
@@ -76,7 +76,7 @@
 <li><strong>设置 › 存储与诊断</strong> 里的 <strong>复制诊断信息…</strong> 复制完整的诊断信息。复制前你会看到全部内容；里面不含对话内容、文件内容和密钥。</li>
 <li>Hub 在另一台机器上的话，把 Hub 的诊断信息也复制下来（对话框里有 <strong>获取 Hub 的诊断信息</strong>）。</li>
 </ol>
-<p><strong>级别</strong> 选 <strong>详细</strong>，还会记下每次请求的路由、每个 Agent 的启动和退出；打开它，重现一次问题，再复制。终端里：<code>paddock diagnose</code> 和 <code>paddock logs --since 15m</code>。</p>
+<p><strong>级别</strong> 选 <strong>详细</strong>，还会记下每次请求的路由、每个 Agent 的启动和退出；打开它，重现一次问题，再复制。终端里：<code>paddock doctor</code> 和 <code>paddock logs --since 15m</code>。</p>
 <h2 id="messages">常见提示<a class="hash" href="#messages" aria-hidden="true" tabindex="-1">#</a></h2>
 <div class="table"><table>
 <thead><tr><th>你看到的</th><th>怎么办</th></tr></thead>
@@ -94,7 +94,7 @@
 <h2 id="surprises">容易让人意外的<a class="hash" href="#surprises" aria-hidden="true" tabindex="-1">#</a></h2>
 <ul>
 <li><strong>窗口关了，Paddock 还在运行。</strong> 红色关闭按钮只是隐藏窗口，和 <kbd>⌘W</kbd> 一样；Paddock 留在菜单栏里继续运行，你的 Agent 和手机才能接着工作。<kbd>⌘Q</kbd> 才退出，有 Agent 在运行或有设备连着时会先问你。</li>
-<li><strong>在 Claude Code 里 <code>/login</code> 了，额度池没变。</strong> 程序自己的登录，只有打开它的 <strong>加入额度池</strong> 开关才在池里（见<a href="../subscriptions/#kinds">额度</a>）。</li>
+<li><strong>在 Claude Code 里 <code>/login</code> 了，额度池没变。</strong> 程序自己的登录，只有打开它的 <strong>加入额度池</strong> 开关才在池里（见<a href="../quotas/#kinds">额度</a>）。</li>
 <li><strong>经额度池的回复一下子整段出现。</strong> 经额度池运行时，Claude Code 的回复一次到达一整条。</li>
 <li><strong>单独启动的 Kimi Code 加入团队后，还没有团队工具。</strong> Kimi 一直用对话开始时的那套工具；到下一个新对话才有。（单独的 Codex 加入团队后，Paddock 会在它原来的对话上重新启动它，对话里出现一行“已为它接上团队工具”；Qwen Code 和 OpenCode 一开始就有团队工具。）</li>
 <li><strong>Claude Code 不走 SOCKS 代理。</strong> 给它填 <code>http://</code> 代理（见<a href="../proxy/">网络代理</a>）。</li>

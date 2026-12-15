@@ -64,6 +64,14 @@ func localIPv4s() []net.IP {
 }
 
 // Advertiser answers mDNS queries for the Hub until closed.
+//
+// It answers only Paddock's own names: the service type and its instance.
+// The host name it puts in the SRV record (paddock-xxxx.local.) travels as
+// extra records in those answers and is never answered on its own. As
+// RFC 6762 asks, a multicast answer goes out on the interface the query came
+// in on, at most once a second per interface, and not at all when the asker
+// already lists our answer (known-answer suppression). A question that asks
+// for a unicast reply, or comes from a port other than 5353, gets one.
 type Advertiser struct {
 	conn     *net.UDPConn
 	pc       *ipv4.PacketConn
@@ -71,7 +79,18 @@ type Advertiser struct {
 	port     int
 	instance string
 	once     sync.Once
+
+	mu   sync.Mutex
+	last map[int]time.Time // interface index → last multicast answer
+	now  func() time.Time
 }
+
+// mdnsTTL is how long askers may cache the answers, in seconds.
+const mdnsTTL = 120
+
+// mdnsEvery is the least time between two multicast answers on one
+// interface (RFC 6762 §6).
+const mdnsEvery = time.Second
 
 // Advertise starts answering for hubID at port on every multicast interface.
 func Advertise(hubID string, port int) (*Advertiser, error) {
@@ -84,7 +103,9 @@ func Advertise(hubID string, port int) (*Advertiser, error) {
 		_ = pc.JoinGroup(&ifi, &net.UDPAddr{IP: mdnsGroup.IP})
 	}
 	_ = pc.SetMulticastLoopback(true)
-	a := &Advertiser{conn: conn, pc: pc, hubID: hubID, port: port, instance: instanceName(hubID)}
+	_ = pc.SetControlMessage(ipv4.FlagInterface, true)
+	a := &Advertiser{conn: conn, pc: pc, hubID: hubID, port: port, instance: instanceName(hubID),
+		last: map[int]time.Time{}, now: time.Now}
 	go a.serve()
 	a.announce()
 	return a, nil
@@ -106,23 +127,37 @@ func (a *Advertiser) names() (svc, inst, host dnsmessage.Name) {
 
 // announce sends an unsolicited answer so browsers already waiting see us.
 func (a *Advertiser) announce() {
-	if b, err := a.response(0, nil); err == nil {
-		a.sendAll(b)
-	}
-}
-
-func (a *Advertiser) sendAll(b []byte) {
 	for _, ifi := range multicastInterfaces() {
-		if a.pc.SetMulticastInterface(&ifi) == nil {
+		if b, err := a.response(0, nil, ifaceIPv4s(&ifi)); err == nil && a.pc.SetMulticastInterface(&ifi) == nil {
+			a.mu.Lock()
+			a.last[ifi.Index] = a.now()
+			a.mu.Unlock()
 			_, _ = a.conn.WriteToUDP(b, mdnsGroup)
 		}
 	}
 }
 
-func (a *Advertiser) response(id uint16, q []dnsmessage.Question) ([]byte, error) {
+// ifaceIPv4s lists the IPv4 addresses of one interface (all of them when
+// ifi is nil), loopback left out.
+func ifaceIPv4s(ifi *net.Interface) []net.IP {
+	if ifi == nil {
+		return localIPv4s()
+	}
+	var out []net.IP
+	addrs, _ := ifi.Addrs()
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			if ip4 := n.IP.To4(); ip4 != nil && !ip4.IsLoopback() {
+				out = append(out, ip4)
+			}
+		}
+	}
+	return out
+}
+
+func (a *Advertiser) response(id uint16, q []dnsmessage.Question, ips []net.IP) ([]byte, error) {
 	svc, inst, host := a.names()
-	const ttl = 120
-	hdr := dnsmessage.ResourceHeader{Class: dnsmessage.ClassINET | 1<<15, TTL: ttl} // cache-flush bit
+	hdr := dnsmessage.ResourceHeader{Class: dnsmessage.ClassINET | 1<<15, TTL: mdnsTTL} // cache-flush bit
 	bld := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: id, Response: true, Authoritative: true})
 	bld.EnableCompression()
 	if err := bld.StartQuestions(); err != nil {
@@ -150,9 +185,9 @@ func (a *Advertiser) response(id uint16, q []dnsmessage.Question) ([]byte, error
 		return nil, err
 	}
 	h.Name = host
-	for _, ip := range localIPv4s() {
+	for _, ip := range ips {
 		var v [4]byte
-		copy(v[:], ip)
+		copy(v[:], ip.To4())
 		if err := bld.AResource(h, dnsmessage.AResource{A: v}); err != nil {
 			return nil, err
 		}
@@ -160,43 +195,131 @@ func (a *Advertiser) response(id uint16, q []dnsmessage.Question) ([]byte, error
 	return bld.Finish()
 }
 
+// A reply is what serve decided to do with one query.
+type reply int
+
+const (
+	replyNone      reply = iota
+	replyUnicast         // to the asker only (legacy port, or the QU bit)
+	replyMulticast       // to the group, on the interface it came in on
+)
+
+// decide reads one packet and says how to answer it. It answers only
+// questions for the service type or our instance, skips a query whose
+// known answers already hold our PTR record with at least half its TTL
+// left, and keeps multicast answers at least mdnsEvery apart per
+// interface (ifindex). The returned questions are the ones to echo in a
+// unicast reply.
+func (a *Advertiser) decide(pkt []byte, fromPort, ifindex int) (reply, uint16, []dnsmessage.Question) {
+	svc, inst, _ := a.names()
+	var p dnsmessage.Parser
+	hdr, err := p.Start(pkt)
+	if err != nil || hdr.Response {
+		return replyNone, 0, nil
+	}
+	qs, err := p.AllQuestions()
+	if err != nil {
+		return replyNone, 0, nil
+	}
+	svcName, instName := strings.ToLower(svc.String()), strings.ToLower(inst.String())
+	var ours []dnsmessage.Question
+	unicast := fromPort != mdnsGroup.Port
+	for _, q := range qs {
+		name := strings.ToLower(q.Name.String())
+		switch {
+		case name == svcName && (q.Type == dnsmessage.TypePTR || q.Type == dnsmessage.TypeALL):
+		case name == instName && (q.Type == dnsmessage.TypeSRV || q.Type == dnsmessage.TypeTXT || q.Type == dnsmessage.TypeALL):
+		default:
+			continue
+		}
+		ours = append(ours, q)
+		if q.Class&(1<<15) != 0 {
+			unicast = true // QU: the asker wants a unicast reply
+		}
+	}
+	if len(ours) == 0 {
+		return replyNone, 0, nil
+	}
+	if a.knownAnswer(&p, svcName, instName) {
+		return replyNone, 0, nil
+	}
+	if unicast {
+		return replyUnicast, hdr.ID, ours
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := a.now()
+	if t, ok := a.last[ifindex]; ok && now.Sub(t) < mdnsEvery {
+		return replyNone, 0, nil
+	}
+	a.last[ifindex] = now
+	return replyMulticast, 0, nil
+}
+
+// knownAnswer reports whether the query's answer section already holds
+// our PTR record with at least half its TTL left (RFC 6762 §7.1).
+func (a *Advertiser) knownAnswer(p *dnsmessage.Parser, svcName, instName string) bool {
+	for {
+		h, err := p.AnswerHeader()
+		if err != nil {
+			return false
+		}
+		if h.Type != dnsmessage.TypePTR || strings.ToLower(h.Name.String()) != svcName {
+			_ = p.SkipAnswer()
+			continue
+		}
+		r, err := p.PTRResource()
+		if err != nil {
+			return false
+		}
+		if strings.ToLower(r.PTR.String()) == instName && h.TTL >= mdnsTTL/2 {
+			return true
+		}
+	}
+}
+
 func (a *Advertiser) serve() {
 	buf := make([]byte, 9000)
-	svc, inst, host := a.names()
 	for {
-		n, src, err := a.conn.ReadFromUDP(buf)
+		n, cm, src, err := a.pc.ReadFrom(buf)
 		if err != nil {
 			return
 		}
-		var p dnsmessage.Parser
-		hdr, err := p.Start(buf[:n])
-		if err != nil || hdr.Response {
+		from, ok := src.(*net.UDPAddr)
+		if !ok {
 			continue
 		}
-		qs, err := p.AllQuestions()
-		if err != nil {
+		ifindex := 0
+		if cm != nil {
+			ifindex = cm.IfIndex
+		}
+		what, id, qs := a.decide(buf[:n], from.Port, ifindex)
+		if what == replyNone {
 			continue
 		}
-		match := false
-		for _, q := range qs {
-			name := strings.ToLower(q.Name.String())
-			if name == strings.ToLower(svc.String()) || name == strings.ToLower(inst.String()) || name == strings.ToLower(host.String()) {
-				match = true
+		var ifi *net.Interface
+		if ifindex > 0 {
+			ifi, _ = net.InterfaceByIndex(ifindex)
+		}
+		ips := ifaceIPv4s(ifi)
+		switch what {
+		case replyUnicast:
+			// Legacy unicast (RFC 6762 §6.7) echoes the ID and question;
+			// a QU reply from port 5353 may too.
+			if b, err := a.response(id, qs, ips); err == nil {
+				_, _ = a.conn.WriteToUDP(b, from)
 			}
-		}
-		if !match {
-			continue
-		}
-		if src.Port != mdnsGroup.Port {
-			// Legacy unicast query (RFC 6762 §6.7): answer the asker
-			// directly, echoing the ID and question.
-			if b, err := a.response(hdr.ID, qs); err == nil {
-				_, _ = a.conn.WriteToUDP(b, src)
+		case replyMulticast:
+			b, err := a.response(0, nil, ips)
+			if err != nil {
+				continue
 			}
-			continue
-		}
-		if b, err := a.response(0, nil); err == nil {
-			a.sendAll(b)
+			if ifi != nil {
+				if a.pc.SetMulticastInterface(ifi) != nil {
+					continue
+				}
+			}
+			_, _ = a.conn.WriteToUDP(b, mdnsGroup)
 		}
 	}
 }

@@ -27,7 +27,7 @@ import (
 )
 
 // DefaultHubPort is where a Hub accepts dial-in nodes.
-const DefaultHubPort = "3537"
+const DefaultHubPort = "3538"
 
 // identity is a long-lived TLS key pair with a self-signed certificate,
 // pinned by its fingerprint (there is no CA: the pairing code

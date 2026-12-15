@@ -95,6 +95,19 @@ describe("room forwarding", () => {
     expect(text(await b.binary())).toBe("to newest");
   });
 
+  it("lets a Hub renew its link: the newer gets the frames", async () => {
+    const hub = await newHub();
+    const d = await open(hub.id, "device", await hub.sign("dev:phone", 3600));
+    const old = await open(hub.id, "hub", await hub.sign("hub"));
+    const renewed = await open(hub.id, "hub", await hub.sign("hub"));
+    expect((await old.waitClosed())?.code).toBe(4000);
+    d.ws.send(bytes("after the renewal"));
+    let f = await renewed.binary();
+    while (f[0] === 2) f = await renewed.binary(); // the device is up
+    expect(f[0]).toBe(1);
+    expect(text(f.subarray(2 + f[1]))).toBe("after the renewal");
+  });
+
   it("caps devices per room", async () => {
     const hub = await newHub();
     for (const n of ["a", "b", "c"]) await open(hub.id, "device", await hub.sign("dev:" + n, 3600));

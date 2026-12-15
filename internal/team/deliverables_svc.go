@@ -80,6 +80,11 @@ func (s *deliverablesSvc) detect(row store.Session, b store.Block, images []acp.
 	}
 }
 
+// DeliverFile stores a file's current content as a deliverable version.
+func (h *Hub) DeliverFile(row store.Session, path, title, source string) (store.Deliverable, error) {
+	return h.dlv.deliverFile(row, path, title, source)
+}
+
 // deliverFile stores a file's current content as a deliverable version.
 func (s *deliverablesSvc) deliverFile(row store.Session, path, title, source string) (store.Deliverable, error) {
 	if remote(row) {
@@ -142,7 +147,7 @@ func (s *deliverablesSvc) deliver(d store.Deliverable, v store.Version) store.De
 	}
 	s.invalidateMissing(out.Path)
 	if added {
-		s.h.teamEvent(out.Team, "deliverable", out)
+		s.h.TeamEvent(out.Team, "deliverable", out)
 		if out.Presented {
 			s.h.m.Publish(out.Session, "deliverable", out)
 		}
@@ -244,7 +249,7 @@ func (s *deliverablesSvc) url(id string) string {
 // and shown).
 func (s *deliverablesSvc) list(f store.DeliverableFilter) ([]store.Deliverable, error) {
 	list, err := s.h.db.ListDeliverables(f)
-	list = withoutWorkingFiles(list)
+	list = WithoutWorkingFiles(list)
 	for i := range list {
 		s.decorate(&list[i])
 	}

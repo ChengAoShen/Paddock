@@ -52,9 +52,9 @@ func (s *Session) turn(p PromptRecord) {
 		s.meta.Title = PromptTitle(p.Text)
 	}
 	s.mu.Unlock()
-	// A side thread or an advisor only reads: its turns change nothing to
+	// A ReadOnly Bot (a side thread, an advisor): its turns change nothing to
 	// go back to (an advisor works in its lead's folder: those are the lead's).
-	if meta.SideOf == "" && meta.Role != RoleAdvisor && worktree.IsRepo(meta.Dir) {
+	if !GrantsOf(meta).ReadOnly && worktree.IsRepo(meta.Dir) {
 		cp, created, err := worktree.Snapshot(meta.Dir, meta.ID, fmt.Sprintf("before turn %d: %s", n, firstLine(p.Text, 60)))
 		if err != nil {
 			s.publish(EventNotice, map[string]string{"message": "checkpoint failed: " + err.Error()})
@@ -100,22 +100,42 @@ func (s *Session) turn(p PromptRecord) {
 			end["error"] = wait.Message
 		}
 	}
+	// A direct session on an account that ran out moves to the next one
+	// once the turn has ended (moveTo), or waits for the first one back.
+	var moveTo *directAcct
+	var ranOut *Outage
 	if err != nil {
 		end["error"] = err.Error()
 		if refusal(err) {
 			end["error_kind"] = acp.ErrorKindAccount
-			s.refused(p, err)
+			if !s.refusedAfterMove(p) {
+				s.refused(p, err)
+			}
 		} else if wait == nil && quotaError(err.Error()) {
-			// Refused for want of allowance, and nothing holds the session
-			// until it is back (a direct session, or the vendor's own
-			// limit): it says so and waits for the person.
 			o := s.exhausted(err.Error(), "turn")
-			o.Running = true
-			end["error_kind"] = ErrorKindQuota
-			end["outage"] = o
-			s.setOutage(o)
+			if to, w := s.directRanOut(o); to != nil {
+				moveTo, ranOut = to, o
+				s.mu.Lock()
+				s.moving = true // held until it is started again there
+				s.mu.Unlock()
+				end["error_kind"] = ErrorKindAllowance
+			} else if w != nil {
+				wait = w
+				end["error_kind"] = ErrorKindAllowance
+				end["allowance"] = w
+			} else {
+				// Refused for want of allowance, and nothing holds the
+				// session until it is back (the vendor's own limit, an
+				// account the person keeps): it says so and waits for the
+				// person.
+				o.Running = true
+				end["error_kind"] = ErrorKindQuota
+				end["outage"] = o
+				s.setOutage(o)
+			}
 		}
 	} else {
+		s.turnWent()
 		if wait == nil && res.StopReason != acp.StopCancelled {
 			s.clearOutage(started)
 		}
@@ -150,6 +170,12 @@ func (s *Session) turn(p PromptRecord) {
 	s.endTurnCalls() // what the turn left open ends with it (opencalls.go)
 	s.publish(EventTurnEnd, end)
 	s.save()
+	if moveTo == nil {
+		s.directTurned() // its account's usage is read (a move read it already)
+	}
+	if !stopped {
+		s.afterTurn(moveTo, ranOut) // another account, now the turn is over
+	}
 	if !stopped {
 		var reason string
 		if res != nil {

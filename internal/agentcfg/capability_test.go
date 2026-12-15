@@ -54,15 +54,9 @@ func TestCapabilityAnswers(t *testing.T) {
 			t.Errorf("PoolRef(%q, %q) = %v", c.program, c.model, got)
 		}
 	}
-	for _, c := range []struct {
-		program, driver string
-		want            bool
-	}{
-		{"claude", "", true}, {"claude", "native", true}, {"codex", "native", true}, {"codex", "", false},
-		{"antigravity", "", false}, {"kimi", "native", false},
-	} {
-		if got := SwitchInPlaceBy(c.program, c.driver); got != c.want {
-			t.Errorf("SwitchInPlaceBy(%q, %q) = %v", c.program, c.driver, got)
+	for program, want := range map[string]bool{"claude": true, "codex": true, "antigravity": false, "kimi": false} {
+		if got := SwitchesInPlace(program); got != want {
+			t.Errorf("SwitchesInPlace(%q) = %v", program, got)
 		}
 	}
 	if !LaunchWired("claude") || !LaunchWired("codex") || LaunchWired("kimi") {
@@ -75,7 +69,7 @@ func TestCapabilityAnswers(t *testing.T) {
 	if env["ANTHROPIC_BASE_URL"] != "http://gw" || env["ANTHROPIC_CUSTOM_HEADERS"] != "x-paddock-session: s1" {
 		t.Errorf("claude gateway env: %v", env)
 	}
-	if env := GatewayEnvFor("codex", "http://gw", "s1", ""); env["CODEX_CONFIG"] != `{"openai_base_url":"http://gw/s/s1/v1"}` {
+	if env := GatewayEnvFor("codex", "http://gw", "s1", ""); env["PADDOCK_CODEX_BASE_URL"] != "http://gw/s/s1/v1" {
 		t.Errorf("codex gateway env: %v", env)
 	}
 	// Antigravity CLI names only its own models, so a pool session's
@@ -119,7 +113,7 @@ func TestCapabilityAnswers(t *testing.T) {
 	}
 	// A program without a row: its own models, wired through its config
 	// when the catalog knows how.
-	if c := Cap("opencode"); c.PoolModels || c.Via != ViaConfig || c.SwitchAdapter != SwitchHandoff {
+	if c := Cap("opencode"); c.PoolModels || c.Via != ViaConfig || c.Switch != SwitchHandoff {
 		t.Errorf("opencode: %+v", c)
 	}
 	if c := Cap("cursor"); c.Via != "" {

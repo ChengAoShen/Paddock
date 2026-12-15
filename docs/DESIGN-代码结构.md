@@ -9,7 +9,7 @@
 - **状态被算了大约 23 次**：服务端约 12 处（`setStatus`、`ingest`、`liveStatus`、`Hub.node`、`TeamStatus.State`、`Attention`、秘书/顾问/旁支各抄一份、子 Agent 的 `settledStatus`……），App 端约 11 处（`mapStatus`、`mapSubStatus`、`teamTaskStatus`、`outageStatus`、`Summarize`、`stateOf`、看板列再覆盖一次、总览和托盘各数一遍……）。"waiting"有两种意思：agentd 的"等审批"和团队里的"需要你"。
 - 侧栏树、看板、总览都来自同一个 `Live.Workspace` 快照，但各自重新推导，所以数字对不上。
 - "Node"一词有三个意思（`team.Node`、`workflow.Node`、设备节点）。`workflow.Member` 与 `team.MemberSpec` 重复。
-- 依赖方向本身是对的：`workflow → team → store → agentd`，`app/client` 只走 HTTP（另外引用纯函数包 `internal/subagent`）。
+- 依赖方向本身是对的：`workflow → team → store → agentd`，`app/client` 主要走 HTTP，但并不只走 HTTP：它还直接引用 17 个内部包（`agents`、`subagent`、`permmode` 等纯函数和类型包，也有 `team`、`workflow`、`agentcfg`、`providers`、`gateway`、`claudebridge`、`pairing`、`signinimport` 等；App 外壳 `app/*.go` 另外引用 `agentd`、`nodes`、`hubserve`、`remote`、`relay`、`signin`、`tempfiles` 等，用来在本机跑 Hub）。目标是页面只用 `app/client`，`app/client` 逐步收窄到类型包。
 
 ## 二、目标模型：项目 → 任务 → Agent
 
@@ -52,7 +52,10 @@ func TaskState(members []Agent, accepted bool, done bool) State
 ```
 app/nui/
   kit/            共用控件：Card, CardHead, Row, Pill, Chip, QuotaBar, Avatar(程序 logo / 秘书 Bot),
-                  Empty, Segmented, Popover, Drawer, Sheet
+                  Empty, Segmented, Popover, Drawer, Sheet；面（surface.go）：Well, Field, Frost,
+                  DialogPanel, Fill——页面里有自己底色和圆角的元素都经过它们
+  kit/approvals/  审批卡片和审批队列：看板右栏、对话、总览、汇报页共用（0.0.22 从 pages/board 搬来）
+  deliverview/    交付物的查看器、菜单、改名、分享、批注：交付物页和对话的侧栏共用（不是页面）
   kit/grid/       总览网格的纯计算：Arrange(快照, id, x, y, w, h)、Compact、FirstFree；不画任何东西
   pages/home      总览：只负责网格、编辑模式、组件库；不画业务内容
   pages/plan      计划（日历 | 规则）。合并旧 pages/rules + pages/schedule，旧包删除
@@ -67,7 +70,7 @@ app/nui/
 - 页面之间不互相 import，跳转只走 `App.Go`。
 - **守卫测试**（`app/nui/kit_guard_test.go`）：
   1. `pages/**` 里同一个元素上同时出现 `.Background(` 和 `.Radius(` 就报错（卡片只能用 `kit.Card`）；
-  2. `pages/A` import `pages/B` 就报错；
+  2. `pages/A` import `pages/B` 就报错（0.0.22 起白名单为空：几个页面共用的东西放进 `kit/…`、`deliverview`、`newmenu`、`quotaview` 这类非页面包）；
   3. 原地展开：页面里出现"一个布尔开关决定是否在列表中间插入详情"的写法时，代码审查按 SPEC 0.3 退回（测试做不到的部分靠审查）。
 - 总览布局存到 `Settings.Overview{Desk, Phone []Placement}`；旧的 `HomeGrid` 只在读取时转换一次。
 
@@ -111,7 +114,7 @@ app/nui/
 | 14 | 离线机器 | graph/nodes.go:83 离线时不算运行/等待；别处不管 | `Signals` 不含 Offline（不影响状态）；离线是设备字段，界面另外显示 |
 | 15 | 审批数 | tray.go 徽标用 `len(w.Approvals)`；topCounts 用 `pendingFor` 按 Agent | **decided 2026-12-12**：托盘的需要你数项不数 Agent，用 `Counts.Waiting`（项数）；`Counts.NeedsYou` 仍是需要你的成员个数，两个都保留（`TestCount`） |
 | 16 | 未读消息 | attention.go 的 review 用全部发给人的未读；`UnreadForYou`、overview 用 `forPerson` 过滤 | 不属于状态推导，只记录给 B2 |
-| 17 | 库里的状态与活状态 | `store.ConvFilter.State` 按库里的 `s.status` 精确匹配；重启后库里仍是 running、活状态已是 exited | 数据库查询换不成函数调用，见迁移表 |
+| 17 | 库里的状态与活状态 | `store.ConvFilter.State` 按库里的 `s.status` 精确匹配；重启后库里仍是 running、活状态已是 exited | **0.0.22 解决**：库里不再存 agentd 会话的状态，筛选读 agentd 的（见第六节） |
 | 18 | 非 agent 行的状态来源 | `Hub.node`（team_status.go:177）只对 agent 行用活 meta，顾问/秘书/旁支行用库里的值；`advisorStatus` 却是活 meta 优先 | B2 统一为 `process()`（snapshot.go）：除子 Agent 外一律活 meta 优先，否则库里的值。树里顾问/秘书/旁支节点的 status 因此不再是过期的库值 |
 | 19 | 子 Agent 算不算团队在忙/出错 | `TaskState`（B1）把 helper 算进去；旧 TeamStatus（team_status.go:100-116）完全不看子 Agent。库里卡在 running 或失败的子 Agent 行不会消失 | **decided 2026-12-12**：子 Agent（以及常驻、旁支）从不影响团队或任务的在忙/出错/活着；`TaskState` 只让成员算这些（`TestTaskState` 矛盾19 各例；`TestTeamStatusIgnoresSubagents`、`TestSnapshotFields`） |
 
@@ -130,13 +133,73 @@ app/nui/
 
 补充（边角审计）：直发给人的未读消息独立显示，广播只进入消息记录，两者均不参与任务状态推导。Hub 在快照中区分等待委派人和等待人类的审批，只有后者计入待处理项。
 
+## 六、数据归谁：会话记录只留一份（0.0.22，结构整理第 6 步）
+
+以前同一个会话有两份记录：agentd 的 `sessions/<id>/meta.json` 和 `events.jsonl`，以及 `team/ingest.go` 导进 `paddock.db` 的那一份。两份都有状态。agentd 被杀掉、或者最后一条状态事件没导进来时，库里还写着 running，进程早就没了。启动时的 `reconcileEnded` 只补了其中一种情况（agentd 说 exited）。
+
+### 每类数据只有一个来源
+
+| 数据 | 来源 | 另一边怎么拿 |
+|---|---|---|
+| 程序的状态（starting、idle、running、waiting、stopped、exited、error、terminal） | **agentd**（`Meta.Status`；进程不在了，`Manager.Session/Sessions` 自己报 exited） | 团队层只在一处读：`team.process`（`snapshot.go`）。库里**不存**。 |
+| 对话的原始事件 | **agentd** 的 `events.jsonl`（会话停下、一小时没写之后，定时整理把它压进 `events.jsonl.zst`，见 `agentd/logarchive.go`；读的时候先读压缩的历史再读 `events.jsonl`；写的进程（agentd、`paddock run`）写时拿 `events.lock` 的共享锁，压缩挪走尾巴时拿独占锁，所以哪一行都不会写进正被挪走的文件，见 `agentd/loglock.go`） | 团队层导入时经 `Store.ReadEvents` 读（`ingest.go`），只往库里写下面几行的数据。 |
+| 程序、模型、目录、仓库、分支、标题、机器、创建时间 | **agentd** 的 meta | 库里留一份**索引**：只由导入从 agentd 写入，从不回写 agentd，用来做对话列表的筛选和搜索（SQL 读不了 meta 文件）。这些值只随事件改变，事件都会导入，所以不会像状态那样在进程死掉时漏掉。团队给的标题和名字（`TitleKept`、`name_source`）归团队层。 |
+| 团队、任务、成员关系、角色、谁派的活、交接（`handed_off`）、合并、汇报、消息、交付物、用量、归档和删除 | **paddock.db**（团队层） | agentd 不知道这些。 |
+| 位置（`seats`）：现在坐着的对话、上级、休眠方式、能不能派活、完成后审查 | **paddock.db** `seats` 表（迁移 15） | 交接只改 `current`；旧的 kv `node/<会话>` 和 `delegate_once` 里的休眠方式都搬到这里。 |
+| 任务（就是团队）：项目、标题、说明、分支、主控的结果、验收时间 | **paddock.db** `teams` 表（迁移 16） | `tasks` 表只留着让 0.0.22 以前的任务 id 找到团队；kv `accepted/<团队>` 搬进 `teams.accepted`。状态只由 `agents.TaskState` 算。 |
+| 子 Agent 的状态 | **paddock.db**：团队层从父对话的工具调用跟出来（`subagentNode`、`backgroundSubagent`），agentd 没有它的会话 | — |
+| 导入的历史对话（`imported`） | **paddock.db**：没有 agentd 会话 | — |
+| 对话的消息（`messages` 表，带全文索引） | 由事件导入得到，是**搜索、导出、分叉和 `/v1/conversations/{id}` 的索引**，随时可以从 `events.jsonl` 重建 | 见下面「事件整理成对话」。大的消息压缩存放（迁移 17，`store/pack.go`）：`body` 是整条内容的 zstd，`content` 只留一份给 SQL 看的缩略：文字和图片来源完整，工具名、输入和结果只留前 256 字节。读消息的都经 `scanMessage` 拿回原样的内容。全文索引里工具名和输入也只留前 256 字节。库开着 `auto_vacuum = INCREMENTAL`，每天的清理把空出来的页还给磁盘（`Store.Reclaim`）。搜索不因此少找：索引和缩略没有的部分（工具的完整输入和输出），由搜索时补上（`store/searchscan.go`）：先查索引；小消息的完整内容就在 `content` 里，用 SQL 的 LIKE 挑出来再核对；压缩的消息只看还没找到、还可能进这一页的对话，从新到旧一条条解压（一个缓冲区反复用，一个协程），这一页满了就停，搜索被新的搜索取代时随请求取消。人看得到的文字里有这个词，就找得到这个对话。应用里的搜索框停顿 300 毫秒才搜（`App.Settle`），新的搜索取消旧的（`LoadLatest`）。 |
+
+### 为什么是 agentd
+
+- 只有 agentd 知道进程在不在。它重启时已经把没在跑的会话报成 exited（`session_lifecycle.go`），节点上的会话由节点路由报（`nodes/router.go`）。库里的副本只能更旧，不会更准。
+- 团队层要的「这一行在不在跑」，读一次 `Manager.Sessions()` 就有全部（它有缓存，节点的也在里面），对话列表 500 行也只读一次。
+- 反过来让库当来源，就要 agentd 每次改状态都同步写库，崩溃时一样会漏；而且 agentd 是更下面的层，不该依赖团队层的库。
+
+### 代码里怎么做到
+
+- `store.OwnStatus(kind, status)`：库里只存团队层自己的状态：子 Agent 的、`handed_off`、`imported`。`putSession` 写行时，别的状态一律丢掉，所以以后谁再写进来也存不下。
+- 迁移 13：`UPDATE sessions SET status = '' WHERE kind != 'subagent' AND status NOT IN ('handed_off', 'imported')`。只清这一列，别的列和 `updated` 不动；可以重复跑。用主人真实库的副本试过：204 行里清掉 155 行（agent 150、顾问 3、秘书 1、旁问 1），留下 11 行 `handed_off` 和 38 行子 Agent；打开加迁移 7ms。
+- 退回旧版也安全：旧版读到空状态，按「空闲」显示，下一条状态事件又会写进去。
+- `team.process(row, meta)` 是读状态的唯一一处：子 Agent 读行；其他读 agentd 的 meta；agentd 不认识的会话（文件没了）读行里团队层的状态，没有就是 exited。`team.shownStatus` 给交出去的行用（对话列表、`/v1/conversations/{id}`、团队成员、改名的回答）：`handed_off`、`imported` 照旧，其余同 `process`。
+- 对话列表：`ConvFilter.Live`（`Hub.liveStatuses()`，一次 `Sessions()`）和 `Absent`（exited）。按状态筛时，SQL 只在团队层自己的状态上比库里的值；agentd 会话按 `Live` 里的 id 比。旧版留在库里的值不会被读到。
+- 删掉 `ingest.go` 里 `fromMeta` 和 `EventStatus` 写状态的两处，以及 `hub.go` 的 `reconcileEnded`。状态事件仍然发团队事件、触发 `statusChanged` 和子 Agent 的收尾。
+- 一个变化：状态改变不再更新行的 `updated`，所以单纯停下不会把对话顶到列表最上面。发消息、一轮结束仍然会。
+- 测试：`TestRestartNeverShowsAGoneProgramLive`（Hub 重启后，再往库里写一个过期的 running，列表、筛选、单个对话、团队成员、快照都不显示它在跑；旧代码在这个测试上错 5 处），`TestMigrationDropsAgentdStatus`（真实库的各种形状），`TestConvFilterStateMatchesAgents`、`TestConvLiveAbsentAndOwn`。测试里只有行、没有程序的会话，用 `putLive` 让「agentd」报它的状态（`Hub.fixtures`，只有测试会设）。
+
+### 事件整理成对话：页面看的那份只在 Hub 上整理（0.0.22）
+
+- **整理只有一份代码**：`internal/convfold`（支撑包，只引用 `subagent`）。输入是 agentd 的事件，输出是页面上的条目（`Item`）和旁边的东西（计划、改过的文件、命令、模型、选项、模式、排队的消息、后台任务、目标、登录和额度等待，合起来是 `View`）。原来在 `app/client/fold*.go` 等文件里，整个搬过来，测试也一起搬；App 里的类型名用别名（`app/client/convfold.go`），页面不用改。
+- **Hub 整理，App 只收结果**：agentd 新加两个接口。
+  - `GET /v1/sessions/{id}/items?since=&lang=`：服务端推送的事件流，每条是一个 `convfold.Patch`。Hub 从头整理到 App 手里那份的位置（`since`），然后只发变化：新的或改过的条目、正在写的回复只发新加的字（`Append`）、旁边的东西变了才发、窗口放掉了哪些（`First`、`Dropped`）。第一条一定马上发，表示过去的都到了；之后最多每 150ms 一条（`PatchEvery`）。`since=0` 时第一条是整个窗口（`Full`）。`Ends`、`Wake` 告诉 App 一轮结束了、状态或审批变了（用来重读用量、叫醒工作区）。
+  - `GET /v1/sessions/{id}/items/older?before=&limit=&lang=`：窗口放掉的旧条目，也在 Hub 上整理。
+  - 语言：整理时写进对话的几句话（允许一次、已停止、检查点……）按 `lang` 出（`convfold.ZhText`，App 的中文表也从它取）。图片的地址由 App 自己填（`FillURLs`）。
+- **App**：0.0.22 的 App 用 `convfold.Mirror` 保存 Hub 发来的结果（`live_session.go` 的 `followItems`），断了以后从自己的位置接着收。连到 0.0.22 之前的 Hub（`/items` 回 404）时，照旧收原始事件、用同一份 `convfold` 在 App 里整理（`followRaw`、`replayBefore`），写在 `oldhub.go`。
+- **旧 App**（0.0.21 及以前）连新 Hub：`/v1/sessions/{id}/events` 一点没改，照旧用原始事件。Chrome 扩展的侧边栏也还用它。
+- **前后一样**：`internal/convfold/testdata/convs/` 里录了几段真实形状的对话（`TestRecordConversations` 用假程序录：工具和终端、检查点和恢复、子 Agent、允许和拒绝、排队；再加一段每种事件都有的手写对话），加上一段比窗口长的。
+  - `TestFoldGolden`（app）：搬家前录下的整理结果，搬家后中英文都逐字相同。
+  - `TestMirrorEqualsFold`：不管事件怎么分成几批、中途断了重连，每收一批后 Mirror 都和 Hub 上的整理逐字相同。
+  - `TestServe`、`TestServeItems`（真的 agentd 会话）、`TestItemsEqualRawFold`（App 经 `/items` 和经原始事件，看到的完全一样，旧条目也一样）。
+- **流量**（`app/client/traffic_test.go`，同一台机器上前后各跑一次；`TRAFFIC_RAW=1` 模拟旧 Hub）：
+
+  | 场景 | 原始事件 | 整理后 |
+  |---|---|---|
+  | 闲置一小时（前台） | 139 条 | 139 条 |
+  | 流式回复一分钟 | 100 条（92/分钟），对话的流 119.7 KB | 96 条（89/分钟），27.5 KB |
+  | 流式回复加每 10 秒一个审批 | 134 条，122.9 KB | 135 条，29.4 KB |
+
+  条数由中继的批处理决定，基本不变（每次跑上下差 2–3 条）；字节少了四分之三。
+
+**还没合成一处的**：服务端 `team/ingest.go` 把事件整理成 `store.Message`（`messages` 表：搜索、导出、分叉、交接的上下文、`/v1/conversations/{id}`）。它和页面的整理输出不一样：保留工具调用的原始输入（`rawInput`）、工具结果单独一块、每条消息记着它来自哪几条事件（`SeqFrom/SeqTo`）、轮次和检查点；导入时还顺带做团队的事（子 Agent 行、交付物、用量、计划进度）。改成从 `Item` 写，会丢掉导出和分叉要用的这些字段，也会让新旧两种行混在同一张表里。要合，得先给 `Item` 补上这些字段、让导出和分叉改读新格式，并给已有的库做迁移或重建；这件事单独做，不放进 0.0.22。两边已经共用 `internal/subagent`（认子 Agent）。
+
 ## 附录：迁移表（B2/B3 用）
 
 | 现有推导 | 位置 | 换成 |
 |---|---|---|
 | `Session.setStatus` / `final` | internal/agentd/session.go:318、339 | **保留**（agentd 是来源）；`final` 的集合与 `agents.Ended` 对应 |
 | `isLive` | internal/agentd/session_lifecycle.go:128 | 保留在 agentd（判断进程），对外用 `agents.Alive(StateOf(...))` |
-| `fromMeta`、`EventStatus` 写库 | internal/team/ingest.go:125、256 | 保留写库；读的一侧改由快照调用 `StateOf` |
+| `fromMeta`、`EventStatus` 写库 | internal/team/ingest.go:125、256 | **0.0.22 起不再写库**（第六节）；读的一侧由快照调用 `StateOf` |
 | `settledStatus` / `subagentEnded` | internal/team/ingest.go:594 | `agents.Settled` / `agents.Ended` |
 | `subagentNode`、`backgroundSubagent`、`bgreconcile` 的状态映射 | ingest.go:540、609；bgreconcile.go:23 | 写库值不变；显示用 `StateOf(Signals{Sub: true, SubStatus})` |
 | `Hub.liveStatus` | internal/team/bus.go:135 | 快照里填 `Signals.Process`（活 meta 优先，否则库） |
@@ -147,7 +210,7 @@ app/nui/
 | `live()` | internal/team/secretary.go:384 | `agents.Alive(StateOf(...))`（矛盾 12） |
 | `advisorStatus` | internal/team/advisor.go:211 | 快照里的 resident Agent |
 | `liveStatus(string) bool` | internal/team/side.go:123 | `agents.Alive(StateOf(...))` |
-| `store.ConvFilter.State` | internal/store/conversations.go:113 | **保留**（SQL）；值必须是库里的原值。由 B2 加测试：快照对同一行算出的 `StateOf` 与筛选值一致，或在 HTTP 层把 `agents.State` 翻成库值 |
+| `store.ConvFilter.State` | internal/store/conversations.go:113 | 保留（SQL）；0.0.22 起 agentd 会话的状态由 `ConvFilter.Live` 传入（第六节），`convstate_test.go` 保证与 `StateOf` 一致 |
 | `mapStatus`、`endError` | app/client/live.go:359、380 | 读快照的 `State`；旧 Hub 兼容时 `StateOf(Signals{Process})` |
 | solo `idle && Turns>0 → done` | app/client/live.go:609 | `agents.SoloDone` 传给 `TaskState` |
 | `progressOf` | app/client/live.go:714 | 由 `agents.State` 算（done 1，Busy/needs_you 0.5） |
@@ -168,11 +231,11 @@ app/nui/
 
 ### B2 完成情况（2026-12-12）
 
-- `internal/team/snapshot.go`：`Hub.Snapshot()`、`GET /v1/snapshot`（`version` 字段，现为 1）；状态一律 `agents.StateOf` / `TaskState`。所有来源选择走 `process()`，输入收集走 `signals()`。
+- `internal/team/snapshot.go`：`Hub.Snapshot()`、`GET /v1/snapshot`（`version` 字段，0.0.22 起为 2：多了「需要你」列表 `attention` 和它的数 `needs_you`）；状态一律 `agents.StateOf` / `TaskState`。所有来源选择走 `process()`，输入收集走 `signals()`。
 - `TeamStatus.State` 只数成员（不含子 Agent，矛盾 19），由 `teamState`（`agents.TaskState` → 旧词 working/waiting/attention/done/idle）求得；`MemberState.Live`、`Node.Status`、各 `Status` 字段仍是原始字符串（旧 App 在读），另加 `state` 字段（`OverviewAgent`、`AdvisorStatus`、`SecretaryState`、`SideThread`）。
 - `Attention` 的在忙/出错判断用 `agents.Busy` / `StateOf == Error`；条目 id 与种类不变。
 - `side.go liveStatus` 和 `secretary.go live()` 合并为 `agents.ProcessAlive`（矛盾 12：terminal 算活；handed_off、未知字符串不算活）。
-- `store.ConvFilter.State`：`internal/store/convstate_test.go` 用 `agents.ProcessesOf` 保证筛选与 `StateOf` 一致。
+- `store.ConvFilter.State`：`internal/store/convstate_test.go` 用 `agents.ProcessesOf` 保证筛选与 `StateOf` 一致（0.0.22 起按 agentd 的状态筛，见第六节）。
 
 ### B2 后续（2026-12-12）
 
@@ -182,3 +245,14 @@ app/nui/
 - 旧 App 读 `TeamStatus.State`：矛盾 3、8、19 的决定会改变它的值（团队完成后成员崩溃仍是 done；子 Agent 不再让团队 working/attention；已退出会话的残留后台任务不再算 working）。
 - 秘书 Bot（SPEC-界面 §8）：默认关闭；额度池没有订阅账号（billing_kind plan）时 `SetSecretary` 拒绝打开（409，`ErrNoSubscription`）；`SecretaryState.subscription` 给 App 灰掉开关；已打开后账号全删不自动关（`TestSecretaryNeedsSubscription`）。
 - `/v1/snapshot` 的权限与 `/v1/teams` 一致：agentd 只认本机 Host/Origin（`TestSnapshotLocalOnly`），设备看的权限即可读、写需完全权限（`remote/policy_test.go`），App 托管的 Hub 提供此路由（`localhost_test.go`）。
+
+### App 只读快照（0.0.22，结构整理第 3 步）
+
+- App 的状态（每个 Agent 的 `State / Waiting / Background`、每个任务的 `State`）只从快照来（`app/client/states.go` 的 `applyStates`）。快照里还没有的行（两次读取之间新开的）先没有状态，圆点显示程序自己的状态，下一次读取补上。读快照失败时沿用上一份，不管多旧，不在 App 里推导。
+- 「需要你」列表和数也从快照来（第 2 版）；每一项是否算「需要你」由 Hub 标出（`needs_you`），App 只数。
+- 旧 Hub 的兼容只在一个文件：`app/client/oldhub.go`。`MinHubRelease = "0.0.16"`：更旧的 Hub 仍然尽量读，但工作区会提示更新，也不再为它保留任何兼容。0.0.16 到 0.0.21 缺什么、App 怎么做，写在文件开头：
+  - 0.0.20 之前没有快照：`DeriveStates` 用同一个 `internal/agents` 推导状态（示例数据也用它，它扮演 Hub）。
+  - 0.0.22 之前快照不带「需要你」：单独读 `/v1/attention`，按种类标出 `needs_you`。
+  - 缺路由（404/405）一律是 `ErrOldHub`（`oldHub`、`doNew`、`missingRoute`）。
+- 去掉了为 0.0.16 之前的 Hub 留的兼容：逐页读已归档对话（0.0.9 前）、规则路由的旧 404（0.0.6 前）、无团队层时逐个建会话、旧式拒绝（0.0.6 前没有 `X-Paddock-Refusal`）、旧的节点邀请路径。
+- 前后对照：`app/client/testdata/hubs/` 里录了 0.0.19、0.0.21、0.0.22 三种 Hub 的回答和 App 据此得到的工作区（`TestRecordedHubs`），以及示例数据的状态和数字（`client/sample` 的 `TestSampleStates`）。改动前录下，改动后除了每项多出的 `needs_you` 外完全一样。

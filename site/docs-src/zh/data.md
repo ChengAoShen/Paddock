@@ -32,7 +32,7 @@ macOS 和 Linux 上是主目录下的 `~/.paddock`。Paddock 0.0.7 及更早的�
 
 ## Agent 程序自己的文件夹 {#programs}
 
-Claude Code、Codex 等程序的数据仍放在它们原来的地方（`~/.claude`、`~/.codex`……）。只有你把程序接入额度池、或者同步资料库时，Paddock 才改它们的文件，而且改之前先留副本（见上表）。**Agent 程序** 页上的 **还原**，或者 `paddock restore 程序`，把程序的配置放回原样。
+Claude Code、Codex 等程序的数据仍放在它们原来的地方（`~/.claude`、`~/.codex`……）。只有你把程序接入额度池、或者同步资料库时，Paddock 才改它们的文件，而且改之前先留副本（见上表）。**Agent 程序** 页上的 **还原**，或者 `paddock agents restore 程序`，把程序的配置放回原样。
 
 ## 备份 {#backup}
 
@@ -40,6 +40,6 @@ Claude Code、Codex 等程序的数据仍放在它们原来的地方（`~/.claud
 
 ## 全部删除 {#remove}
 
-1. 在 **Agent 程序** 页上，对每个接入过的程序点 **还原**（或者 `paddock restore 程序`）。
+1. 在 **Agent 程序** 页上，对每个接入过的程序点 **还原**（或者 `paddock agents restore 程序`）。
 2. 在项目的 **工作目录…** 面板里归档或删除不再需要的工作目录（见[工作目录](worktrees#project)）。
 3. 退出 Paddock，删除数据文件夹和 App。

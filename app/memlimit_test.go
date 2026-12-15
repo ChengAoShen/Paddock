@@ -3,7 +3,10 @@ package main
 import (
 	"runtime"
 	"runtime/debug"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestMemLimitAboveLiveHeap(t *testing.T) {
@@ -73,4 +76,42 @@ func BenchmarkGCUnderLimit(b *testing.B) {
 			b.ReportMetric(float64(ms.NumGC-n0)/float64(b.N), "GCs/op")
 		})
 	}
+}
+
+// The phone's heap check runs every memEvery in front, and not at all in
+// the background: no timer wakes the app there. Back in front it checks
+// at once.
+func TestMemLoopStopsInBackground(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		away := make(chan bool, 1)
+		var checks atomic.Int32
+		var stop atomic.Bool
+		go memLoop(memEvery, away, func() bool { checks.Add(1); return !stop.Load() })
+		time.Sleep(3*memEvery + time.Millisecond)
+		synctest.Wait()
+		if n := checks.Load(); n != 3 {
+			t.Fatalf("%d checks in 3 periods in front", n)
+		}
+		away <- true
+		synctest.Wait()
+		checks.Store(0)
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if n := checks.Load(); n != 0 {
+			t.Fatalf("%d checks in an hour in the background", n)
+		}
+		away <- false
+		synctest.Wait()
+		if n := checks.Load(); n != 1 {
+			t.Fatalf("%d checks coming back, want 1 at once", n)
+		}
+		time.Sleep(memEvery + time.Millisecond)
+		synctest.Wait()
+		if n := checks.Load(); n != 2 {
+			t.Fatalf("%d checks a period after coming back", n)
+		}
+		stop.Store(true) // the loop ends at its next check
+		time.Sleep(memEvery)
+		synctest.Wait()
+	})
 }

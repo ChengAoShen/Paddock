@@ -29,38 +29,6 @@ func frames(tt *ui.Tester, n int) {
 	}
 }
 
-// Columns that do not fit at colMin scroll sideways; the focused one is
-// scrolled fully into view, never left cut.
-func TestFocusedColumnInView(t *testing.T) {
-	a, tt := colApp(t, "/session/a-lead")
-	for _, id := range []string{"a-backend", "a-frontend", "a-review"} {
-		nui.OpenBeside(a, id)
-		frames(tt, 20)
-	}
-	cs := columnsOf(a)
-	inView := func() {
-		t.Helper()
-		frames(tt, 40)
-		x := cs.scroll.X
-		view := float32(1440 - nui.NavW - 3*nui.InsetPx)
-		cw := colWidth(view, len(cs.ids))
-		left := float32(cs.focus) * (cw + nui.Gap)
-		if cs.scroll.MaxX <= 0 || left < x-1 || left+cw > x+view+1 {
-			t.Fatalf("column %d (%v..%v) not in view at %v (+%v), max %v", cs.focus, left, left+cw, x, view, cs.scroll.MaxX)
-		}
-	}
-	inView()
-	tt.Key(ui.Cmd|ui.Alt, ui.KeyLeft)
-	inView()
-	tt.Key(ui.Cmd|ui.Alt, ui.KeyLeft)
-	inView()
-	tt.Key(ui.Cmd|ui.Alt, ui.KeyLeft)
-	inView()
-	tt.Key(ui.Cmd|ui.Alt, ui.KeyRight)
-	tt.Key(ui.Cmd|ui.Alt, ui.KeyRight)
-	inView()
-}
-
 // wantCols checks the columns open and the focused one, which is the
 // route's.
 func wantCols(t *testing.T, a *nui.App, focus string, ids ...string) {
@@ -273,6 +241,7 @@ func TestClickFocusesColumn(t *testing.T) {
 // field: what is typed next goes to that conversation.
 func TestClickTypesInUnfocusedColumn(t *testing.T) {
 	a, m := newAppOn(t, idle, "/session/a-lead", false)
+	m.SetTurnTime(time.Hour) // only the message sent is new when it is looked for
 	tt := ui.NewTester(a.View, 1440, 900)
 	frames(tt, 2)
 	nui.OpenBeside(a, "a-backend")
@@ -307,84 +276,6 @@ func barRect(tt *ui.Tester) (ui.Rect, bool) {
 		}
 	}
 	return ui.Rect{}, false
-}
-
-// Columns that fit show no scroll bar; past that the bar shows.
-func TestColumnBarShowsOnOverflow(t *testing.T) {
-	a, tt := colApp(t, "/session/a-lead")
-	nui.OpenBeside(a, "a-backend")
-	frames(tt, 5)
-	if _, ok := barRect(tt); ok {
-		t.Fatal("a bar with two columns that fit")
-	}
-	nui.OpenBeside(a, "a-frontend")
-	frames(tt, 20)
-	if _, ok := barRect(tt); !ok {
-		t.Fatal("no bar with three columns")
-	}
-}
-
-// A drag along the bar scrolls the row; a click on a segment focuses its
-// column.
-func TestColumnBarDragAndClick(t *testing.T) {
-	a, tt := colApp(t, "/session/a-lead")
-	for _, id := range []string{"a-backend", "a-frontend", "a-review"} {
-		nui.OpenBeside(a, id)
-		frames(tt, 5)
-	}
-	cs := columnsOf(a)
-	frames(tt, 40)
-	b, ok := barRect(tt)
-	if !ok {
-		t.Fatal("no bar")
-	}
-	y := b.Y + b.H/2
-	// Focus is the last column: the row is at its end. Drag the thumb left.
-	before := cs.scroll.X
-	tt.Press(b.X+b.W-30, y)
-	tt.Move(b.X+b.W-80, y)
-	tt.Frame()
-	tt.Move(b.X+b.W-150, y)
-	tt.Frame()
-	tt.Release(b.X+b.W-150, y)
-	frames(tt, 3)
-	if cs.scroll.X >= before-1 {
-		t.Fatalf("dragging left left the offset at %v (was %v)", cs.scroll.X, before)
-	}
-	if cs.focus != 3 {
-		t.Fatalf("a drag moved the focus to %d", cs.focus)
-	}
-	// A click on the first segment focuses it and glides it into view.
-	tt.ClickAt(b.X+20, y)
-	frames(tt, 40)
-	wantCols(t, a, "a-lead", "a-lead", "a-backend", "a-frontend", "a-review")
-	if cs.scroll.X > 1 {
-		t.Fatalf("first column not in view: offset %v", cs.scroll.X)
-	}
-}
-
-// ⌥⌘→ moves the thumb along with the row.
-func TestColumnBarFollowsKeys(t *testing.T) {
-	a, tt := colApp(t, "/session/a-lead")
-	for _, id := range []string{"a-backend", "a-frontend", "a-review"} {
-		nui.OpenBeside(a, id)
-		frames(tt, 5)
-	}
-	cs := columnsOf(a)
-	tt.Key(ui.Cmd|ui.Alt, ui.KeyLeft)
-	tt.Key(ui.Cmd|ui.Alt, ui.KeyLeft)
-	tt.Key(ui.Cmd|ui.Alt, ui.KeyLeft)
-	frames(tt, 40)
-	if cs.scroll.X > 1 {
-		t.Fatalf("offset %v at the first column", cs.scroll.X)
-	}
-	tt.Key(ui.Cmd|ui.Alt, ui.KeyRight)
-	tt.Key(ui.Cmd|ui.Alt, ui.KeyRight)
-	tt.Key(ui.Cmd|ui.Alt, ui.KeyRight)
-	frames(tt, 40)
-	if cs.scroll.MaxX <= 0 || cs.scroll.X < cs.scroll.MaxX-1 {
-		t.Fatalf("offset %v of %v at the last column", cs.scroll.X, cs.scroll.MaxX)
-	}
 }
 
 // colInView fails unless the focused column lies fully in the row's view.
@@ -470,16 +361,31 @@ func TestColumnHeadersNameTheTeam(t *testing.T) {
 	}
 }
 
-// A sideways wheel over a conversation scrolls the row of columns (the
-// window took every sideways scroll for back and forward before).
-func TestSidewaysWheelScrollsColumns(t *testing.T) {
+// Columns that fit show no scroll bar; past that the bar shows and the row
+// scrolls sideways, the focused column always fully in view. ⌥⌘← and ⌥⌘→
+// move the thumb with the row; a sideways wheel over a conversation
+// scrolls the row (the window took every sideways scroll for back and
+// forward before); a drag along the bar scrolls it and a click on a
+// segment focuses its column.
+func TestColumnRowScrolls(t *testing.T) {
 	a, tt := colApp(t, "/session/a-lead")
-	for _, id := range []string{"a-backend", "a-frontend", "a-review"} {
+	nui.OpenBeside(a, "a-backend")
+	frames(tt, 5)
+	if _, ok := barRect(tt); ok {
+		t.Fatal("a bar with two columns that fit")
+	}
+	for _, id := range []string{"a-frontend", "a-review"} {
 		nui.OpenBeside(a, id)
 		frames(tt, 5)
 	}
 	cs := columnsOf(a)
-	frames(tt, 40)
+	colInView(t, tt, cs)
+	b, ok := barRect(tt)
+	if !ok {
+		t.Fatal("no bar with four columns")
+	}
+
+	// The wheel, sideways, over a conversation.
 	before := cs.scroll.X
 	tt.Wheel(800, 400, -300, 0)
 	frames(tt, 5)
@@ -488,5 +394,45 @@ func TestSidewaysWheelScrollsColumns(t *testing.T) {
 	}
 	if got := a.Router.Path(); got != "/session/a-review" {
 		t.Fatalf("the wheel went back in the history: %s", got)
+	}
+
+	// The keys, each focus in view, the row at its ends.
+	for range 3 {
+		tt.Key(ui.Cmd|ui.Alt, ui.KeyLeft)
+		colInView(t, tt, cs)
+	}
+	if cs.focus != 0 || cs.scroll.X > 1 {
+		t.Fatalf("focus %d, offset %v at the first column", cs.focus, cs.scroll.X)
+	}
+	for range 3 {
+		tt.Key(ui.Cmd|ui.Alt, ui.KeyRight)
+		colInView(t, tt, cs)
+	}
+	if cs.scroll.MaxX <= 0 || cs.scroll.X < cs.scroll.MaxX-1 {
+		t.Fatalf("offset %v of %v at the last column", cs.scroll.X, cs.scroll.MaxX)
+	}
+
+	// Focus is the last column: the row is at its end. Drag the thumb left.
+	y := b.Y + b.H/2
+	before = cs.scroll.X
+	tt.Press(b.X+b.W-30, y)
+	tt.Move(b.X+b.W-80, y)
+	tt.Frame()
+	tt.Move(b.X+b.W-150, y)
+	tt.Frame()
+	tt.Release(b.X+b.W-150, y)
+	frames(tt, 3)
+	if cs.scroll.X >= before-1 {
+		t.Fatalf("dragging left left the offset at %v (was %v)", cs.scroll.X, before)
+	}
+	if cs.focus != 3 {
+		t.Fatalf("a drag moved the focus to %d", cs.focus)
+	}
+	// A click on the first segment focuses it and glides it into view.
+	tt.ClickAt(b.X+20, y)
+	frames(tt, 40)
+	wantCols(t, a, "a-lead", "a-lead", "a-backend", "a-frontend", "a-review")
+	if cs.scroll.X > 1 {
+		t.Fatalf("first column not in view: offset %v", cs.scroll.X)
 	}
 }

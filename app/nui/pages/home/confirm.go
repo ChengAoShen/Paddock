@@ -437,8 +437,11 @@ func confirmProposal(p *nui.Page, w *client.Workspace, st *state, session string
 			break
 		}
 	}
+	// The card is a proposal in the Hub's one queue, the person's own
+	// (client.ProposedByPersonQuick): their click is its yes, and the Hub
+	// writes it (it stays in the queue, saying why, if that fails).
 	p.App.DoErr(func(ctx context.Context, src client.Source) error {
-		api, ok := src.(client.WorkspaceAPI)
+		api, ok := src.(client.Proposer)
 		if !ok {
 			return client.ErrUnsupported
 		}
@@ -447,22 +450,22 @@ func confirmProposal(p *nui.Page, w *client.Workspace, st *state, session string
 			if projectDir == "" && session != "" {
 				where = client.AutoWhere{Place: session}
 			}
-			_, err := api.SaveAutoRule(ctx, client.AutoRule{
+			_, err := api.ProposeAutoRule(ctx, client.AutoRule{
 				Name:  title,
 				When:  client.AutoWhen{Kind: client.WhenSchedule, Cron: prop.cron},
 				Where: where,
 				What:  client.AutoWhat{Do: client.DoTask, Text: cmp.Or(prop.task, title)},
-			})
+			}, true)
 			return err
 		}
-		_, err := api.CreateEvent(ctx, client.Event{
+		_, err := api.ProposeEvent(ctx, client.Deadline{
 			ProjectID:     prop.projectID,
 			Title:         title,
 			Description:   prop.raw,
 			DeadlineAt:    prop.deadline.UTC(),
 			StartPolicy:   "when_quota",
 			BufferMinutes: 60,
-		})
+		}, true)
 		return err
 	}, func(err error) {
 		prop.busy = false

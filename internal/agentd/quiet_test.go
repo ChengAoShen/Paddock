@@ -29,14 +29,7 @@ func folderBytes(dir string) int64 {
 func TestQuietConversation(t *testing.T) {
 	m := newManager(t)
 	ctx := context.Background()
-	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir(), AutoApprove: true, Prompt: &PromptRequest{Text: "hello"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, err := m.Events(ctx, meta.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	meta, ch := create(t, m, CreateRequest{Agent: "fake", Dir: t.TempDir(), AutoApprove: true, Prompt: &PromptRequest{Text: "hello"}})
 	until(t, m, ch, "", isKind(EventTurnEnd))
 	home := filepath.Dir(m.store.root)
 	b0, w0 := folderBytes(home), logWrites.Load()

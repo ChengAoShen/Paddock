@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -35,7 +36,9 @@ type App struct {
 	upMu    sync.Mutex
 	update  func(func())
 	pending []func()
-	events  []Event // Options.Sync: changes told since the last frame
+	events  []Event  // Options.Sync: changes told since the last frame
+	later   []func() // Options.Sync: Updates from other goroutines, for the next frame
+	owner   uint64   // Options.Sync: the goroutine that made the App (syncgo.go)
 	stop    func()
 
 	// Router is the desktop window's history of pages. Pages go through
@@ -44,6 +47,8 @@ type App struct {
 
 	settings Settings
 	platform Platform
+	// tabRouter: on a phone, the router of the tab that built last (Go).
+	tabRouter *ui.Router
 
 	ws                *client.Workspace
 	wsErr             error
@@ -51,9 +56,12 @@ type App struct {
 	renewWake         *time.Timer // reads the workspace when a rest ends (renewwake.go)
 	fetching, refetch bool
 	srcGen            int // bumps when the source switches: older results are dropped
+	builds            int // frames the desktop window built (View): what was built in the last
 
 	cache      map[string]*entry
-	pageStates map[string]any // pagestate.go: StateOf[T]
+	latest     map[string]string  // LoadLatest: each slot's key
+	settles    map[string]*settle // Settle: each box's text
+	pageStates map[string]any     // pagestate.go: StateOf[T]
 
 	nav       navState
 	palette   paletteState
@@ -78,7 +86,7 @@ type App struct {
 
 // Options configure an App.
 type Options struct {
-	// Start is the first page ("/board"); "/onboarding" until the user
+	// Start is the first page ("/home"); "/onboarding" until the user
 	// finished the welcome flow, as the shell decides.
 	Start string
 	// Sync loads data on the caller's goroutine instead of in the
@@ -91,10 +99,7 @@ type Options struct {
 func New(b Backend, o Options) *App {
 	settings := b.Settings()
 	if o.Start == "" {
-		o.Start = "/board"
-		if settings.HomeAsStart {
-			o.Start = "/home"
-		}
+		o.Start = "/home" // the Overview is the start page, on every device
 	}
 	a := &App{b: b, opts: o, cache: map[string]*entry{}, pageStates: map[string]any{}}
 	a.Router = ui.NewRouter(o.Start)
@@ -105,7 +110,20 @@ func New(b Backend, o Options) *App {
 	a.nav.init()
 	a.loadNav()
 	if o.Sync {
-		a.update = func(fn func()) { fn() }
+		// Work run inline (Background, reads) applies its results at
+		// once; a goroutine of the App's own (a poll, a stream) has them
+		// applied at the next frame, on the frames' goroutine, so that
+		// nothing changes the views' state while a frame reads it.
+		a.owner = goid()
+		a.update = func(fn func()) {
+			if goid() == a.owner {
+				fn()
+				return
+			}
+			a.upMu.Lock()
+			a.later = append(a.later, fn)
+			a.upMu.Unlock()
+		}
 		// The backend tells of changes from its goroutines: they are
 		// applied at the next frame, on the frames' goroutine.
 		a.stop = b.Subscribe(func(e Event) {
@@ -117,18 +135,21 @@ func New(b Backend, o Options) *App {
 	return a
 }
 
-// syncEvents applies, with Options.Sync, the changes told since the last
-// frame.
+// syncEvents applies, with Options.Sync, the changes told and the
+// Updates from other goroutines since the last frame.
 func (a *App) syncEvents() {
 	if !a.opts.Sync {
 		return
 	}
 	a.upMu.Lock()
-	es := a.events
-	a.events = nil
+	es, later := a.events, a.later
+	a.events, a.later = nil, nil
 	a.upMu.Unlock()
 	for _, e := range es {
 		a.onEvent(e)
+	}
+	for _, fn := range later {
+		fn()
 	}
 }
 
@@ -145,7 +166,50 @@ func (a *App) Attach(update func(func())) {
 		update(fn)
 	}
 	a.stop = a.b.Subscribe(func(e Event) { a.Update(func() { a.onEvent(e) }) })
+	// A backend that already read the workspace (or kept the last one)
+	// gives it: shown at once, and its changes come as events, not by a
+	// second read of everything.
+	if cw, ok := a.b.(CachedWorkspace); ok {
+		if w := cw.CachedWorkspace(); w != nil {
+			a.Update(func() {
+				if a.ws == nil {
+					a.applyWorkspace(w)
+				}
+			})
+			return
+		}
+	}
 	a.Update(func() { a.reloadWorkspace() })
+}
+
+// markStaleOnWorkspace marks what pages loaded to be read again after the
+// workspace changed. A conversation's own events refresh it; one whose
+// read failed (made on another machine, not yet in this one's list) has
+// none, so a new list tries it again. A key that starts with KeepPrefix
+// says when it is to be read again itself (a key made of what it depends
+// on): a workspace change alone does not.
+func (a *App) markStaleOnWorkspace() {
+	a.markStale(func(key string) bool {
+		if strings.HasPrefix(key, KeepPrefix) {
+			return false
+		}
+		if !strings.HasPrefix(key, "session:") {
+			return true
+		}
+		e := a.cache[key]
+		return e != nil && e.err != nil
+	})
+}
+
+// applyWorkspace shows a workspace read (by the App or given by the
+// backend) and tells what follows it.
+func (a *App) applyWorkspace(w *client.Workspace) {
+	a.ws, a.wsErr = w, nil
+	noteVersions(w, a.platform.Release)
+	a.reportInbox()
+	for _, fn := range workspaceWatchers {
+		fn(a, w)
+	}
 }
 
 // Close stops following the backend.
@@ -209,12 +273,7 @@ func (a *App) reloadWorkspace() {
 				return
 			}
 			if err == nil {
-				a.ws, a.wsErr = w, nil
-				noteVersions(w, a.platform.Release)
-				a.reportInbox()
-				for _, fn := range workspaceWatchers {
-					fn(a, w)
-				}
+				a.applyWorkspace(w)
 			} else if a.ws == nil {
 				a.wsErr = err
 			}
@@ -234,16 +293,18 @@ func (a *App) reloadWorkspace() {
 func (a *App) onEvent(e Event) {
 	switch e.Kind {
 	case EventWorkspace:
-		// a conversation's own events refresh it; one whose read failed
-		// (made on another machine, not yet in this one's list) has
-		// none, so a new list tries it again
-		a.markStale(func(key string) bool {
-			if !strings.HasPrefix(key, "session:") {
-				return true
+		if e.Workspace != nil {
+			// The backend read it: shown as it is, not read a second
+			// time. Nothing new in it: what the pages loaded stays.
+			if e.Unchanged && a.ws != nil {
+				a.ws = e.Workspace
+				return
 			}
-			e := a.cache[key]
-			return e != nil && e.err != nil
-		})
+			a.applyWorkspace(e.Workspace)
+			a.markStaleOnWorkspace()
+			return
+		}
+		a.markStaleOnWorkspace()
 		a.reloadWorkspace()
 	case EventSession:
 		p := "session:" + e.SessionID
@@ -259,6 +320,14 @@ func (a *App) onEvent(e Event) {
 		a.ws, a.wsErr = nil, nil
 		a.settings = a.b.Settings()
 		a.platform = a.b.Platform()
+		// The new source's workspace as the backend kept it, if it has
+		// one: shown at once; the backend tells when it is read.
+		if cw, ok := a.b.(CachedWorkspace); ok {
+			if w := cw.CachedWorkspace(); w != nil {
+				a.applyWorkspace(w)
+				return
+			}
+		}
 		a.reloadWorkspace()
 	}
 }
@@ -282,6 +351,7 @@ type entry struct {
 	stale   bool
 	gen     int
 	used    time.Time
+	cancel  context.CancelFunc // ends the read going on (LoadLatest)
 }
 
 // Load reads a value off the main thread and caches it by key, for views
@@ -303,23 +373,27 @@ type entry struct {
 func Load[T any](a *App, key string, fetch func(ctx context.Context, s client.Source) (T, error)) Data[T] {
 	e := a.cache[key]
 	if e == nil {
-		e = &entry{}
+		e = &entry{used: time.Now()}
 		a.cache[key] = e
+		if len(a.cache) > loadKeep {
+			a.trimCache(time.Now())
+		}
 	}
 	e.used = time.Now()
 	if (!e.ready || e.stale) && !e.loading {
 		e.loading, e.stale = true, false
 		gen := a.srcGen
 		src := a.b.Source()
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		e.cancel = cancel
 		run := func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			v, err := fetch(ctx, src)
 			cancel()
 			a.Update(func() {
 				if gen != a.srcGen || a.cache[key] != e {
 					return
 				}
-				e.loading = false
+				e.loading, e.cancel = false, nil
 				if err == nil || !e.ready {
 					e.val, e.err, e.ready = v, err, true
 				}
@@ -338,11 +412,108 @@ func Load[T any](a *App, key string, fetch func(ctx context.Context, s client.So
 	return d
 }
 
+// LoadLatest is Load for a read that a newer one replaces, as a search
+// as the person types: slot names the place it shows in, and when its key
+// changes, the read of the slot's older key, if still going on, is
+// cancelled (its context ends) and forgotten.
+func LoadLatest[T any](a *App, slot, key string, fetch func(ctx context.Context, s client.Source) (T, error)) Data[T] {
+	if a.latest == nil {
+		a.latest = map[string]string{}
+	}
+	if old, ok := a.latest[slot]; ok && old != key {
+		if e := a.cache[old]; e != nil && e.loading && e.cancel != nil {
+			e.cancel()
+			delete(a.cache, old)
+		}
+	}
+	a.latest[slot] = key
+	return Load(a, key, fetch)
+}
+
+// Settle is v once it has held still for d: what a search box's text
+// reads, so that a search starts when the person pauses, not on every
+// key. Until then it is the value settled before (the first value, and
+// an empty one, at once). key names the box.
+func (a *App) Settle(key, v string, d time.Duration) string {
+	if a.opts.Sync || d <= 0 {
+		return v
+	}
+	if a.settles == nil {
+		a.settles = map[string]*settle{}
+	}
+	st := a.settles[key]
+	if st == nil {
+		st = &settle{val: v, want: v}
+		a.settles[key] = st
+		return v
+	}
+	if v == st.want {
+		return st.val
+	}
+	st.want = v
+	if st.t != nil {
+		st.t.Stop()
+		st.t = nil
+	}
+	if v == "" {
+		st.val = v
+		return v
+	}
+	st.t = time.AfterFunc(d, func() {
+		a.Update(func() {
+			if st.want == v {
+				st.val, st.t = v, nil
+			}
+		})
+	})
+	return st.val
+}
+
+// SearchDelay is how long a search box's text holds still before it is
+// searched for (Settle).
+const SearchDelay = 300 * time.Millisecond
+
+type settle struct {
+	val, want string
+	t         *time.Timer
+}
+
+// KeepPrefix begins a Load key that a workspace change does not make
+// stale (markStaleOnWorkspace): the key itself changes when what it
+// loads may have, or Reload marks it.
+const KeepPrefix = "keep:"
+
 // Reload marks a key stale, so that its next Load reads it again (after
 // an action that changed it).
 func (a *App) Reload(key string) {
 	if e := a.cache[key]; e != nil {
 		e.stale = true
+	}
+}
+
+// loadKeep bounds Load's cache: past it, a new key lets go of the values
+// not shown for loadIdle, the least recently shown first, down to
+// loadKeep. One shown in the last loadIdle stays (a page showing more
+// than loadKeep values would otherwise read them again every frame);
+// markStale lets go of every value not shown for 5 minutes.
+const (
+	loadKeep = 384
+	loadIdle = 30 * time.Second
+)
+
+func (a *App) trimCache(now time.Time) {
+	var old []string
+	for k, e := range a.cache {
+		if !e.loading && now.Sub(e.used) >= loadIdle {
+			old = append(old, k)
+		}
+	}
+	slices.SortFunc(old, func(x, y string) int { return a.cache[x].used.Compare(a.cache[y].used) })
+	for _, k := range old {
+		if len(a.cache) <= loadKeep {
+			break
+		}
+		delete(a.cache, k)
 	}
 }
 
@@ -403,13 +574,25 @@ func (a *App) DoErr(fn func(ctx context.Context, s client.Source) error, done fu
 	go run()
 }
 
+// Background runs work off the main thread: on its own goroutine, or,
+// with Options.Sync (view tests), at once on the caller's, so that what
+// it changes through Update is there at the next frame. Pages use it for
+// their actions' calls to the source.
+func (a *App) Background(work func()) {
+	if a.opts.Sync {
+		work()
+		return
+	}
+	go work()
+}
+
 // ErrText is an error for people: client.ErrUnsupported says what it
 // means.
 func ErrText(err error) string {
 	if errors.Is(err, client.ErrUnsupported) {
 		return T("Not supported by this data source")
 	}
-	if errors.Is(err, client.ErrOldHubPairing) {
+	if client.OldHubAbout(err) == client.OldHubPairing {
 		return T("This Hub's Paddock is too old to pair from here; pair on the Hub itself or update it.")
 	}
 	if errors.Is(err, client.ErrOldHub) {
@@ -419,9 +602,6 @@ func ErrText(err error) string {
 	if errors.As(err, &re) {
 		// The Hub's own words are for the log, not the page.
 		log.Printf("the Hub refused: %s", re.Raw)
-		if re.OldHub {
-			return T("Update Paddock on {0} to manage subscriptions from here; until then add them on that machine", re.Hub)
-		}
 		return T("{0} does not allow this from another machine", re.Hub)
 	}
 	// a sentence of agentd's the views know in their language

@@ -1,0 +1,338 @@
+{
+ "sha256": "8a1b600f9144504c2d866c94d4107f72f70ea41a314c018152347eef1f0c8a04",
+ "views": 300,
+ "first": {
+  "en": {
+   "seq": 4,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "user",
+     "time": "2026-12-15T08:00:00Z",
+     "text": "step 0"
+    },
+    {
+     "id": "i2",
+     "kind": "agent",
+     "time": "2026-12-15T08:00:01Z",
+     "text": "on it 0"
+    },
+    {
+     "id": "i3",
+     "kind": "tool",
+     "time": "2026-12-15T08:00:02Z",
+     "tool": {
+      "id": "tc0",
+      "title": "Edit f.go",
+      "kind": "edit",
+      "status": "completed",
+      "diff": "--- a//tmp/rec/f0.go\n+++ b//tmp/rec/f0.go\n@@ -1,1 +1,1 @@\n-a\n+b0\n",
+      "ended": "turn"
+     }
+    }
+   ],
+   "plan": null,
+   "files": [
+    {
+     "path": "/tmp/rec/f0.go",
+     "added": 1,
+     "removed": 1,
+     "status": "modified"
+    }
+   ],
+   "commands": null,
+   "models": null,
+   "options": null,
+   "modes": null,
+   "agent_mode": "",
+   "queue": null,
+   "paused": false,
+   "steer": false,
+   "tasks": null,
+   "goal": null,
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  },
+  "zh": {
+   "seq": 4,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "user",
+     "time": "2026-12-15T08:00:00Z",
+     "text": "step 0"
+    },
+    {
+     "id": "i2",
+     "kind": "agent",
+     "time": "2026-12-15T08:00:01Z",
+     "text": "on it 0"
+    },
+    {
+     "id": "i3",
+     "kind": "tool",
+     "time": "2026-12-15T08:00:02Z",
+     "tool": {
+      "id": "tc0",
+      "title": "Edit f.go",
+      "kind": "edit",
+      "status": "completed",
+      "diff": "--- a//tmp/rec/f0.go\n+++ b//tmp/rec/f0.go\n@@ -1,1 +1,1 @@\n-a\n+b0\n",
+      "ended": "turn"
+     }
+    }
+   ],
+   "plan": null,
+   "files": [
+    {
+     "path": "/tmp/rec/f0.go",
+     "added": 1,
+     "removed": 1,
+     "status": "modified"
+    }
+   ],
+   "commands": null,
+   "models": null,
+   "options": null,
+   "modes": null,
+   "agent_mode": "",
+   "queue": null,
+   "paused": false,
+   "steer": false,
+   "tasks": null,
+   "goal": null,
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  }
+ },
+ "last": {
+  "en": {
+   "seq": 1400,
+   "items": [
+    {
+     "id": "i895",
+     "kind": "user",
+     "time": "2026-12-15T08:23:10Z",
+     "text": "step 298"
+    },
+    {
+     "id": "i896",
+     "kind": "agent",
+     "time": "2026-12-15T08:23:11Z",
+     "text": "on it 298"
+    },
+    {
+     "id": "i897",
+     "kind": "tool",
+     "time": "2026-12-15T08:23:12Z",
+     "tool": {
+      "id": "tc298",
+      "title": "Edit f.go",
+      "kind": "edit",
+      "status": "completed",
+      "diff": "--- a//tmp/rec/f4.go\n+++ b//tmp/rec/f4.go\n@@ -1,1 +1,1 @@\n-a\n+b298\n"
+     },
+     "duration": 1
+    },
+    {
+     "id": "i898",
+     "kind": "user",
+     "time": "2026-12-15T08:23:15Z",
+     "text": "step 299"
+    },
+    {
+     "id": "i899",
+     "kind": "agent",
+     "time": "2026-12-15T08:23:16Z",
+     "text": "on it 299"
+    },
+    {
+     "id": "i900",
+     "kind": "tool",
+     "time": "2026-12-15T08:23:17Z",
+     "tool": {
+      "id": "tc299",
+      "title": "Edit f.go",
+      "kind": "edit",
+      "status": "completed",
+      "diff": "--- a//tmp/rec/f5.go\n+++ b//tmp/rec/f5.go\n@@ -1,1 +1,1 @@\n-a\n+b299\n"
+     },
+     "duration": 1
+    }
+   ],
+   "plan": null,
+   "files": [
+    {
+     "path": "/tmp/rec/f0.go",
+     "added": 43,
+     "removed": 43,
+     "status": "modified"
+    },
+    {
+     "path": "/tmp/rec/f1.go",
+     "added": 43,
+     "removed": 43,
+     "status": "modified"
+    },
+    {
+     "path": "/tmp/rec/f2.go",
+     "added": 43,
+     "removed": 43,
+     "status": "modified"
+    },
+    {
+     "path": "/tmp/rec/f3.go",
+     "added": 43,
+     "removed": 43,
+     "status": "modified"
+    },
+    {
+     "path": "/tmp/rec/f4.go",
+     "added": 43,
+     "removed": 43,
+     "status": "modified"
+    },
+    {
+     "path": "/tmp/rec/f5.go",
+     "added": 43,
+     "removed": 43,
+     "status": "modified"
+    },
+    {
+     "path": "/tmp/rec/f6.go",
+     "added": 42,
+     "removed": 42,
+     "status": "modified"
+    }
+   ],
+   "commands": null,
+   "models": null,
+   "options": null,
+   "modes": null,
+   "agent_mode": "",
+   "queue": null,
+   "paused": false,
+   "steer": false,
+   "tasks": null,
+   "goal": null,
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  },
+  "zh": {
+   "seq": 1400,
+   "items": [
+    {
+     "id": "i895",
+     "kind": "user",
+     "time": "2026-12-15T08:23:10Z",
+     "text": "step 298"
+    },
+    {
+     "id": "i896",
+     "kind": "agent",
+     "time": "2026-12-15T08:23:11Z",
+     "text": "on it 298"
+    },
+    {
+     "id": "i897",
+     "kind": "tool",
+     "time": "2026-12-15T08:23:12Z",
+     "tool": {
+      "id": "tc298",
+      "title": "Edit f.go",
+      "kind": "edit",
+      "status": "completed",
+      "diff": "--- a//tmp/rec/f4.go\n+++ b//tmp/rec/f4.go\n@@ -1,1 +1,1 @@\n-a\n+b298\n"
+     },
+     "duration": 1
+    },
+    {
+     "id": "i898",
+     "kind": "user",
+     "time": "2026-12-15T08:23:15Z",
+     "text": "step 299"
+    },
+    {
+     "id": "i899",
+     "kind": "agent",
+     "time": "2026-12-15T08:23:16Z",
+     "text": "on it 299"
+    },
+    {
+     "id": "i900",
+     "kind": "tool",
+     "time": "2026-12-15T08:23:17Z",
+     "tool": {
+      "id": "tc299",
+      "title": "Edit f.go",
+      "kind": "edit",
+      "status": "completed",
+      "diff": "--- a//tmp/rec/f5.go\n+++ b//tmp/rec/f5.go\n@@ -1,1 +1,1 @@\n-a\n+b299\n"
+     },
+     "duration": 1
+    }
+   ],
+   "plan": null,
+   "files": [
+    {
+     "path": "/tmp/rec/f0.go",
+     "added": 43,
+     "removed": 43,
+     "status": "modified"
+    },
+    {
+     "path": "/tmp/rec/f1.go",
+     "added": 43,
+     "removed": 43,
+     "status": "modified"
+    },
+    {
+     "path": "/tmp/rec/f2.go",
+     "added": 43,
+     "removed": 43,
+     "status": "modified"
+    },
+    {
+     "path": "/tmp/rec/f3.go",
+     "added": 43,
+     "removed": 43,
+     "status": "modified"
+    },
+    {
+     "path": "/tmp/rec/f4.go",
+     "added": 43,
+     "removed": 43,
+     "status": "modified"
+    },
+    {
+     "path": "/tmp/rec/f5.go",
+     "added": 43,
+     "removed": 43,
+     "status": "modified"
+    },
+    {
+     "path": "/tmp/rec/f6.go",
+     "added": 42,
+     "removed": 42,
+     "status": "modified"
+    }
+   ],
+   "commands": null,
+   "models": null,
+   "options": null,
+   "modes": null,
+   "agent_mode": "",
+   "queue": null,
+   "paused": false,
+   "steer": false,
+   "tasks": null,
+   "goal": null,
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  }
+ }
+}

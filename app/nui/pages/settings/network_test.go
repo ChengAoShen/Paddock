@@ -2,7 +2,6 @@ package settings_test
 
 import (
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/settings"
@@ -33,7 +33,7 @@ func settingsAt(t *testing.T, path, lang string, w, h int) (*nui.App, *ui.Tester
 	client.SetLanguage(lang, lang == "en")
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false; nui.SetLang("en") })
-	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(keepSource{b}, nui.Options{Start: path, Sync: true})
 	t.Cleanup(a.Close)
@@ -143,12 +143,10 @@ func TestNetworkProxy(t *testing.T) {
 // this is.
 func TestNetworkProxyZh(t *testing.T) {
 	home := proxyHome(t)
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String() // a proxy that is not there
-	ln.Close()
+	// A proxy that is not there: port 1 refuses. A port freed by closing a
+	// listener could be taken by another test's server meanwhile, which
+	// then answers as a proxy that refuses the password.
+	addr := "127.0.0.1:1"
 	netproxy.Targets = []string{"http://vendor.test/"}
 	if err := netproxy.Save(home, netproxy.Setting{Mode: netproxy.ModeCustom, URL: "socks5://me:pw@" + addr, NoProxy: []string{"*.corp.example", "10.0.0.0/8"}}); err != nil {
 		t.Fatal(err)
@@ -165,9 +163,7 @@ func TestNetworkProxyZh(t *testing.T) {
 		if err := tt.Click("测试"); err != nil {
 			t.Fatal(err)
 		}
-		for i := 0; i < 200 && !tt.HasText("vendor.test：连不上代理"); i++ {
-			tt.Frame()
-		}
+		tt.Frame() // the test ran on the click (Options.Sync)
 		if !tt.HasText("这里设的是本机的代理；Hub 的代理在 Hub 上设置。") || !tt.HasText("vendor.test：连不上代理") {
 			t.Fatalf("no device line or test result: %q", tt.Texts())
 		}

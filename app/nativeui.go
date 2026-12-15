@@ -5,12 +5,14 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 
 	"paddock/app/client"
 	"paddock/app/nui"
 	_ "paddock/app/nui/pages/all"
+	"paddock/internal/tempfiles"
 )
 
 // The UI is package nui, native views in the desktop window and the
@@ -51,8 +53,11 @@ func nativeNotify(e nui.Event) {
 // nuiBackend is nui.Backend over the data source (data) and the shell.
 type nuiBackend struct{}
 
-func (nuiBackend) Source() client.Source       { return data.source() }
-func (nuiBackend) SetSource(kind string) error { return data.SetSource(kind) }
+func (nuiBackend) Source() client.Source { return data.source() }
+
+// CachedWorkspace is the workspace the data source last read (nui.CachedWorkspace).
+func (nuiBackend) CachedWorkspace() *client.Workspace { return data.cached() }
+func (nuiBackend) SetSource(kind string) error        { return data.SetSource(kind) }
 
 func (nuiBackend) Settings() nui.Settings { return toNui(settings.get()) }
 
@@ -95,6 +100,15 @@ func (nuiBackend) OpenMachineShell(node, label string) error {
 	return nil
 }
 
+// OpenSignIn opens the terminal of a program's own login (nui.SignInTerminal).
+func (nuiBackend) OpenSignIn(kind, home, label string) error {
+	if shell.onTerminal == nil || desktop == nil || !hubTerminalsAvailable() {
+		return errNoTerminal
+	}
+	mygo.RunOnMain(func() { _ = shell.OpenSignIn(kind, home, label) })
+	return nil
+}
+
 // OpenShell opens a shell in the session's worktree.
 func (nuiBackend) OpenShell(sessionID string) error {
 	if shell.onTerminal == nil || desktop == nil {
@@ -108,6 +122,18 @@ func (nuiBackend) CheckShellUpdate() error { return shell.CheckShellUpdate() }
 
 func (nuiBackend) ShowAppMenu(x, y int) { shell.ShowAppMenu(x, y) }
 
+// DeviceStorage: what this device keeps (wscache.go).
+func (nuiBackend) DeviceUse() nui.DeviceUse {
+	b, n := workspaceCacheUse()
+	return nui.DeviceUse{Workspaces: b, Hubs: n, Temp: tempfiles.Bytes()}
+}
+
+func (nuiBackend) ClearDeviceCache() {
+	clearWorkspaceCache()
+	// what of Paddock's in the temporary folder is over an hour old
+	tempfiles.Sweep(time.Now().Add(tempfiles.MaxAge - time.Hour))
+}
+
 func (nuiBackend) FileURL(ref string) string { return fileURL(ref) }
 
 func (nuiBackend) MediaURL(ref, kind string) string { return mediaURL(ref, kind) }
@@ -119,11 +145,12 @@ var (
 	_ nui.AppMenu       = nuiBackend{}
 	_ nui.FileURLs      = nuiBackend{}
 	_ nui.MediaURLs     = nuiBackend{}
+	_ nui.DeviceStorage = nuiBackend{}
 )
 
 func toNui(s Settings) nui.Settings {
 	return nui.Settings{
-		HomeAsStart: s.HomeAsStart, HomeGrid: s.HomeGrid, Overview: s.Overview, NavLayout: s.NavLayout,
+		HomeGrid: s.HomeGrid, Overview: s.Overview, NavLayout: s.NavLayout,
 		Source: s.Source, Hub: s.Hub, Theme: s.Theme, Onboarded: s.Onboarded,
 		Notify: nui.NotifySettings(s.Notify),
 		Accent: s.Accent, Language: s.Language, WorkingEnter: s.WorkingEnter,
@@ -133,7 +160,7 @@ func toNui(s Settings) nui.Settings {
 
 func fromNui(s nui.Settings) Settings {
 	return Settings{
-		HomeAsStart: s.HomeAsStart, HomeGrid: s.HomeGrid, Overview: s.Overview, NavLayout: s.NavLayout,
+		HomeGrid: s.HomeGrid, Overview: s.Overview, NavLayout: s.NavLayout,
 		Source: s.Source, Hub: s.Hub, Theme: s.Theme, Onboarded: s.Onboarded,
 		Notify: NotifySettings(s.Notify),
 		Accent: s.Accent, Language: s.Language, WorkingEnter: s.WorkingEnter,

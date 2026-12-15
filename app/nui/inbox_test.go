@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -75,7 +76,7 @@ func TestInboxShowsOnTheConversationsPage(t *testing.T) {
 func TestInboxMarkAsReadHidesAndNewEventBringsItBack(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
-	src := &finishing{Source: client.NewMock(false)}
+	src := &finishing{Source: sample.New(false)}
 	b := &memState{SourceBackend: nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})}
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/sessions", Sync: true})
@@ -171,25 +172,37 @@ func TestSessionOpenedAnswersAFinish(t *testing.T) {
 	}
 }
 
+// needsYouSessions are the sessions of the items the "needs you" number
+// counts, in order: what ⌘J walks.
+func needsYouSessions(a *nui.App) []string {
+	var ids []string
+	for _, it := range client.NeedsYouItems(a.Workspace().Attention) {
+		if it.SessionID != "" && !slices.Contains(ids, it.SessionID) {
+			ids = append(ids, it.SessionID)
+		}
+	}
+	return ids
+}
+
 // The next-session action (the menu's ⌘J, the palette's) goes to the next
-// session that needs the person, and round.
+// session of an item the "needs you" number counts, and round.
 func TestNextAttention(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/board")
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	items := a.Inbox()
+	items := needsYouSessions(a)
 	if len(items) < 2 {
 		t.Fatalf("items %v", items)
 	}
 	a.NextAttention()
 	tt.Frame()
-	if got, want := a.Router.Path(), "/session/"+items[0].SessionID; got != want {
+	if got, want := a.Router.Path(), "/session/"+items[0]; got != want {
 		t.Fatalf("path %q, want %q", got, want)
 	}
 	a.NextAttention()
 	tt.Frame()
-	if got := a.Router.Path(); got == "/session/"+items[0].SessionID {
+	if got := a.Router.Path(); got == "/session/"+items[0] {
 		t.Fatalf("it stayed on %q", got)
 	}
 }
@@ -208,7 +221,7 @@ func TestPaletteHasNextAttention(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := a.Router.Path(); got != "/session/"+a.Inbox()[0].SessionID {
+	if got := a.Router.Path(); got != "/session/"+needsYouSessions(a)[0] {
 		t.Fatalf("path %q", got)
 	}
 }
@@ -226,7 +239,7 @@ func (b *badged) SetInboxBadge(n int) { b.n = n }
 func TestInboxOnThePhone(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
-	pb := &phoneBackend{SourceBackend: nui.NewSourceBackend(client.NewMock(false), nui.Platform{OS: "ios", Phone: true, ShellVersion: "test"})}
+	pb := &phoneBackend{SourceBackend: nui.NewSourceBackend(sample.New(false), nui.Platform{OS: "ios", Phone: true, ShellVersion: "test"})}
 	b := &badged{phoneBackend: pb}
 	t.Cleanup(func() { pb.Close() })
 	a := nui.New(b, nui.Options{Start: "/sessions", Sync: true})

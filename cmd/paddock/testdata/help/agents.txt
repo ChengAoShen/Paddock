@@ -1,0 +1,21 @@
+paddock agents: the agent programs on this machine, and how they reach models
+
+Usage:
+  paddock agents [list] [--json]                 detected programs, versions, wiring
+  paddock agents install AGENT [--via npm|brew|script|winget] [--yes]
+  paddock agents use AGENT MODEL|group/NAME [--direct] [--dry-run]
+  paddock agents restore AGENT [--force] [--dry-run]
+  paddock agents defaults [AGENT [MODEL] [--mode M] [--effort E] [--direct] [--device D] [--no-wire]] [--json]
+  paddock agents defaults AGENT --clear
+  paddock agents profiles [list] [--json]
+  paddock agents profiles save NAME [AGENT=MODEL…] [--gateway]
+  paddock agents profiles use NAME [--dry-run]
+  paddock agents profiles show NAME [--json]
+  paddock agents profiles remove NAME
+  paddock agents env AGENT [MODEL]
+
+use points a program's own config at a model through Paddock's gateway (backed
+up first; restore puts it back; --direct leaves Claude Code on its own sign-in).
+defaults are the model, mode and effort Paddock starts a program with; giving a
+MODEL also wires the program's own config unless --no-wire. profiles are named
+sets of wirings. env prints the shell lines that point a program at the gateway.

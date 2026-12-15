@@ -84,6 +84,17 @@ func (l *Attachments) Files() []client.FileInput {
 // SyncReads reads files on the caller's goroutine (view tests).
 var SyncReads bool
 
+// Async runs work off the main thread, or on the caller's goroutine with
+// SyncReads (view tests: no goroutine races the frame). work hands its
+// result back with App.Update.
+func Async(work func()) {
+	if SyncReads {
+		work()
+		return
+	}
+	go work()
+}
+
 // ReadFiles reads files dropped or picked off the main thread, then
 // attaches them; a file over 32 MB is left out, and said.
 func (l *Attachments) ReadFiles(a *App, paths []string) {

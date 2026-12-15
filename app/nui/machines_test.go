@@ -62,3 +62,13 @@ func TestPairErrText(t *testing.T) {
 		}
 	}
 }
+
+func TestHomeIn(t *testing.T) {
+	for in, want := range map[string]string{
+		"/Users/ann/src/app": "/Users/ann", "/home/bo": "/home/bo", "/Volumes/X/src": "", "/Users/Shared/x": "", "": "",
+	} {
+		if got := homeIn(in); got != want {
+			t.Errorf("homeIn(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

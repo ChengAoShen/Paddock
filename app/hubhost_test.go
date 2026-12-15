@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -264,4 +265,63 @@ func TestDisabledHubHostWaitsForKick(t *testing.T) {
 			t.Fatal("kick did not immediately attempt to start hosting")
 		}
 	})
+}
+
+// While the Hub runs as configured, the supervisor reads nothing on a
+// timer (it read the settings file every 3 s); a Hub another process
+// hosts is tried again less and less often.
+func TestHubHostIdleNoTimer(t *testing.T) {
+	appTestHome(t)
+	oldStart := hubStart
+	defer func() { hubStart = oldStart }()
+	synctest.Test(t, func(t *testing.T) {
+		var busy atomic.Bool
+		busy.Store(true)
+		var starts atomic.Int32
+		hubStart = func(context.Context, hubserve.Options) (*hubserve.Hub, error) {
+			starts.Add(1)
+			if busy.Load() {
+				return nil, &hubserve.BusyError{}
+			}
+			return &hubserve.Hub{}, nil // runs until closed: its Done never closes
+		}
+		h := &hubHost{want: true, kick: make(chan struct{}, 1), changed: make(chan struct{})}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go h.run(ctx)
+		synctest.Wait()
+		// Busy: tries at 0, 3, 9, 21 and 45 s, then every 30 s.
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if n := starts.Load(); n != 5 {
+			t.Fatalf("%d tries in a minute while busy, want 5", n)
+		}
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		if n := starts.Load(); n < 24 || n > 25 {
+			t.Fatalf("%d tries in 11 minutes while busy, want one each 30 s after the first minute", n)
+		}
+		busy.Store(false)
+		time.Sleep(hubHostRetryMax)
+		synctest.Wait()
+		passes := h.passesDone()
+		if cur, _, _ := h.running(); cur == nil {
+			t.Fatal("not hosting once the other process left")
+		}
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if n := h.passesDone(); n != passes {
+			t.Fatalf("%d passes in an idle hour while hosting", n-passes)
+		}
+		h.mu.Lock()
+		h.cur = nil // the zero Hub cannot be closed
+		h.mu.Unlock()
+		cancel()
+	})
+}
+
+func (h *hubHost) passesDone() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.done
 }

@@ -44,9 +44,10 @@ func TestShortCodePairs(t *testing.T) {
 		if !strings.Contains(code, "?r=") {
 			t.Fatalf("the test relay is not named in %q", code)
 		}
-		if route == relay.RouteRelay {
-			waitRendezvous(t, e, i+1)
-		}
+		// Every offer's rendezvous is opened before it is used: a LAN
+		// pairing used to wait 0.8 s for the browse, which gave the Hub the
+		// time; now it is used before the Hub opens it, and never does.
+		waitRendezvous(t, e, i+1)
 		rec, err := shortPair(t, code, route)
 		if err != nil {
 			t.Fatalf("%s: %v", route, err)

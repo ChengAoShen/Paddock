@@ -119,12 +119,12 @@ func TestStickyMovesOnlyAtUserTurn(t *testing.T) {
 	st.Succeed()
 	st.SetCredits(pool.Credits{On: true, Balance: 50, Told: true})
 	st.SetWindow("5h", pool.Window{Kind: pool.Kind5h, UsedPercent: 100, ResetAt: now.Add(time.Hour)})
-	seats := []seat{{t: targets[0], a: targets[0].Provider.Accounts()[1]}, {t: targets[0], a: targets[0].Provider.Accounts()[0]}}
-	if out, stuck := g.sticky.first("conv", seats); !stuck || out[0].a.ID != "key1" {
+	slots := []slot{{t: targets[0], a: targets[0].Provider.Accounts()[1]}, {t: targets[0], a: targets[0].Provider.Accounts()[0]}}
+	if out, stuck := g.sticky.first("conv", slots); !stuck || out[0].a.ID != "key1" {
 		t.Fatalf("an account on overflow credits lost its conversation")
 	}
 	st.SetCredits(pool.Credits{})
-	if _, stuck := g.sticky.first("conv", seats); stuck {
+	if _, stuck := g.sticky.first("conv", slots); stuck {
 		t.Fatalf("a spent account kept its conversation")
 	}
 }

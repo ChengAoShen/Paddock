@@ -120,7 +120,7 @@ func (b *Browser) ServeMCP(ctx context.Context, in io.Reader, out io.Writer, com
 				if err := write(reply); err != nil {
 					break
 				}
-			} else if reply := b.intercept(ctx, line); reply != nil {
+			} else if reply := b.intercept(ctx, line, write); reply != nil {
 				if err := write(reply); err != nil {
 					break
 				}
@@ -140,14 +140,18 @@ func (b *Browser) ServeMCP(ctx context.Context, in io.Reader, out io.Writer, com
 // intercept starts the browser before a tool call, enforces user Stop state,
 // injects the optional controlled-page overlay/ripple, and applies optional
 // human-like pacing; it returns the reply to send instead of passing the call
-// on, or nil.
-func (b *Browser) intercept(ctx context.Context, line []byte) []byte {
+// on, or nil. notify, when set, sends the agent a progress note while
+// the call waits for the extension (when the call asked for progress).
+func (b *Browser) intercept(ctx context.Context, line []byte, notify func([]byte) error) []byte {
 	var msg struct {
 		ID     json.RawMessage `json:"id"`
 		Method string          `json:"method"`
 		Params struct {
 			Name      string         `json:"name"`
 			Arguments map[string]any `json:"arguments"`
+			Meta      struct {
+				ProgressToken json.RawMessage `json:"progressToken"`
+			} `json:"_meta"`
 		} `json:"params"`
 	}
 	if json.Unmarshal(line, &msg) != nil || msg.Method != "tools/call" || len(msg.ID) == 0 {
@@ -157,7 +161,15 @@ func (b *Browser) intercept(ctx context.Context, line []byte) []byte {
 	if b.Stopped() || b.CheckPageStopped(ctx) {
 		return mcpToolError(msg.ID, "Browser control was stopped by the user. Wait for the user to resume before using browser tools.")
 	}
-	if err := b.Ensure(ctx); err != nil {
+	var waiting func(string)
+	if notify != nil && len(msg.Params.Meta.ProgressToken) > 0 {
+		waiting = func(text string) {
+			note, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "notifications/progress",
+				"params": map[string]any{"progressToken": msg.Params.Meta.ProgressToken, "progress": 0, "message": text}})
+			_ = notify(append(note, '\n'))
+		}
+	}
+	if err := b.EnsureWith(ctx, waiting); err != nil {
 		return mcpToolError(msg.ID, fmt.Sprintf("Paddock's browser is not available: %v", err))
 	}
 	if b.CheckPageStopped(ctx) {

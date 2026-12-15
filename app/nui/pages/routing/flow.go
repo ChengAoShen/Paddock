@@ -18,7 +18,9 @@ import (
 // The flow: who asks → what they asked for → the model that answered →
 // the account, left to right, each link as thick as its share of the
 // window's requests and coloured by the vendor that served it. A request
-// an account refused and passed on is a dashed link; a resting account
+// an account refused and passed on is a dashed link; a direct
+// conversation (0.0.22) is a dotted line straight from it to the account it
+// runs on, past the gateway, with no numbers; a resting account
 // is greyed with when it is back. Hover (or tap) a box or a link for its
 // numbers and its last decisions; click a conversation to open it, an
 // account for its details in a popover by its box. With nothing routed in the
@@ -57,6 +59,8 @@ const (
 	maxThick  = 30
 	minThick  = 2
 	faintLine = 1.2
+	// directLine is a direct conversation's line (no counts to size it).
+	directLine = 2.5
 )
 
 // placed is a node with its box in the stage.
@@ -116,6 +120,9 @@ func ribbons(g *client.FlowGraph, at map[string]*placed) []ribbon {
 	thick := func(l client.FlowLink) float32 {
 		if l.Faint {
 			return faintLine
+		}
+		if l.Direct {
+			return directLine
 		}
 		t := float32(l.Requests) / float32(busiest) * maxThick
 		return max(minThick, t)
@@ -350,6 +357,12 @@ func flowStage(c *ui.Context, p *nui.Page, w *client.Workspace, g *client.FlowGr
 					a = .15
 				}
 				pt.StrokePath(r.center().Dash(0, 5, 4), max(1.5, r.th*.6), k.Red.Alpha(a))
+			case r.l.Direct:
+				a := float32(.8)
+				if dim {
+					a = .2
+				}
+				pt.StrokePath(r.center().Dash(0, 2, 3), directLine, col.Alpha(a))
 			default:
 				a := float32(.38)
 				if dim {
@@ -423,8 +436,7 @@ func nodeLabel(n client.FlowNode) string {
 func flowNode(c *ui.Context, p *nui.Page, pl *placed, fs *flowState, lit bool) ui.Element {
 	k := nui.Tok(c)
 	n := pl.n
-	b := ui.ButtonBase(c).Absolute().Left(pl.x).Top(pl.y).Size(pl.w, pl.h).Padding(10, 10, 6, 10).Radius(10).
-		Background(k.SheetBG.Alpha(.92)).Border(1, k.GlassBorder).Justify(ui.Start).AlignItems(ui.Stretch).Label(n.Label)
+	b := kit.Fill(ui.ButtonBase(c).Absolute().Left(pl.x).Top(pl.y).Size(pl.w, pl.h).Padding(10, 10, 6, 10), k.SheetBG.Alpha(.92), 10).Border(1, k.GlassBorder).Justify(ui.Start).AlignItems(ui.Stretch).Label(n.Label)
 	b.Shadow(0, 2, 8, 0, k.GlassShadow)
 	if b.Hovered() {
 		b.BorderColor(k.AccentLine)
@@ -716,6 +728,9 @@ func linkDetails(c *ui.Context, w *client.Workspace, g *client.FlowGraph, l clie
 			ui.Text(c, nui.T("Nothing routed here yet")).FontSize(nui.FSSm).TextColor(k.Text3)
 		case l.Refused:
 			ui.Text(c, nui.T("{0} requests passed on: {1}", l.Requests, translateReasons(l.Reasons))).FontSize(nui.FSSm).TextColor(k.RedFG)
+		case l.Direct:
+			ui.Text(c, nui.T("Direct: the conversation talks to the vendor itself on this account, not through the gateway. Its usage shows on the account.")).
+				FontSize(nui.FSSm).TextColor(k.Text2)
 		default:
 			numbers(c, l.Requests, l.Tokens, l.CostUSD)
 		}
@@ -728,7 +743,7 @@ func linkDetails(c *ui.Context, w *client.Workspace, g *client.FlowGraph, l clie
 			}
 			ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSXs).TextColor(k.Text2)
 		}
-		if !l.Faint {
+		if !l.Faint && !l.Direct {
 			lastDecisions(c, client.LinkDecisions(w, l, 3))
 		}
 	})

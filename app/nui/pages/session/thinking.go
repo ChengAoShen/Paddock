@@ -42,13 +42,22 @@ func thinkingNow(d *client.SessionDetail, st *state) bool {
 // thinkingRow is the line.
 func thinkingRow(c *ui.Context, st *state, d *client.SessionDetail) {
 	k := nui.Tok(c)
-	c.After(time.Second)
-	text := nui.T("Thinking…")
-	if t := turnStart(d.Items); !t.IsZero() && time.Since(t) >= time.Second {
-		text += " · " + spanText(time.Since(t))
+	t := turnStart(d.Items)
+	// The time moves as a drawing (nui.TickText): a repaint a second,
+	// not a build of the whole conversation.
+	at := func(now time.Time) (string, time.Duration) {
+		text := nui.T("Thinking…")
+		if t.IsZero() {
+			return text, 0
+		}
+		if now.Sub(t) >= time.Second {
+			text += " · " + spanText(now.Sub(t))
+		}
+		return text, nui.NextSecond(t, now)
 	}
+	text, _ := at(c.Now())
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Label(text).Children(func() {
 		nui.PulseDot(c, 8, k.Accent, 0.3, 1200*time.Millisecond)
-		ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine()
+		nui.TickText(c, nui.FSSm, k.Text3, "", at)
 	})
 }

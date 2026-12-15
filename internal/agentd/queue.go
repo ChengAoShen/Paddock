@@ -51,7 +51,7 @@ func (s *Session) enqueue(p PromptRecord, first bool) error {
 // idleLocked: next() would take a prompt now: the agent is up and has no
 // turn, hold, pause, allowance wait or compaction. The caller holds s.mu.
 func (s *Session) idleLocked() bool {
-	return s.ready && !s.running && !s.stopped && s.memberStop == nil && !s.paused && !s.signInHold && s.allow == nil && !s.compacting
+	return s.ready && !s.running && !s.stopped && s.memberStop == nil && !s.paused && !s.signInHold && s.allow == nil && !s.compacting && !s.moving
 }
 
 // paddockNote: p is a note Paddock sent by itself (its text starts with
@@ -95,7 +95,7 @@ func (s *Session) enqueueIfIdle(p PromptRecord) error {
 	}
 	// A pause holds back the person's messages; with none left there is
 	// nothing to hold, and the note must not wait for them to type.
-	if !s.ready || s.running || len(s.queue) > 0 || s.signInHold || s.allow != nil || s.compacting {
+	if !s.ready || s.running || len(s.queue) > 0 || s.signInHold || s.allow != nil || s.compacting || s.moving {
 		s.mu.Unlock()
 		return ErrNotIdle
 	}
@@ -301,7 +301,7 @@ func (s *Session) poke() {
 func (s *Session) next() (PromptRecord, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.ready || s.stopped || s.memberStop != nil || s.paused || s.signInHold || s.allow != nil || len(s.queue) == 0 {
+	if !s.ready || s.stopped || s.memberStop != nil || s.paused || s.signInHold || s.allow != nil || s.moving || len(s.queue) == 0 {
 		return PromptRecord{}, false
 	}
 	p := s.queue[0]

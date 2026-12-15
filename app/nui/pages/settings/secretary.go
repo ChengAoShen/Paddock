@@ -72,12 +72,12 @@ func secretaryBody(c *ui.Context, p *nui.Page) {
 		nui.SettingRow(c, nui.T("Secretary Bot"), nui.T("Watches every team and tells you what needs you. Off, it uses no quota."), func() {
 			on := cur.Enabled
 			if !cur.Enabled && s.NeedsSubscription() {
-				// No subscription account in the pool: the Hub refuses to
-				// turn it on (SPEC-界面 §8), so the switch is grey and the
-				// way to one is beside it.
+				// No account in the pool (a subscription or an API key):
+				// the Hub refuses to turn it on (SPEC-界面 §8), so the switch
+				// is grey and the way to one is beside it.
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					nui.Faint(c, nui.T("Add a subscription to turn it on"))
-					if nui.Btn(c, nui.T("Add subscription"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+					nui.Faint(c, nui.T("Add a subscription or an API key to turn it on"))
+					if nui.Btn(c, nui.T("Add an account"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
 						p.Go("/quotas")
 					}
 					nui.Toggle(c, &on).Label(nui.T("Turn Secretary Bot on")).Disabled(true).Opacity(0.45)
@@ -88,6 +88,9 @@ func secretaryBody(c *ui.Context, p *nui.Page) {
 				save(func(x *client.SecretarySettings) { x.Enabled = on })
 			}
 		})
+		if s.KeyOnly() {
+			keyCost(c, w, s, cur, save)
+		}
 		if !cur.Enabled {
 			return
 		}
@@ -159,7 +162,7 @@ func secretaryBody(c *ui.Context, p *nui.Page) {
 		}
 		tipRow(c, nui.T("Its conversation"), nui.T("It answers in the app's language and remembers your preferences"), func() {
 			ui.Row(c).Gap(8).Children(func() {
-				if s.Notes != "" && !p.App.Platform().Phone && w.Hub.Link == "local" {
+				if s.Notes != "" && nui.FilesHere(p.App, w, "") {
 					if nui.Btn(c, nui.T("Open notes"), "", nui.BtnDefault, nui.BtnSm).Tooltip(s.Notes).Clicked() {
 						c.Services().OpenURL("file://" + s.Notes)
 					}
@@ -179,6 +182,9 @@ func secretaryBody(c *ui.Context, p *nui.Page) {
 			})
 		})
 	})
+	if cur.Enabled {
+		grants(c, s, cur, save)
+	}
 	if cur.Enabled && s.NotesPreview != "" {
 		// What it keeps in NOTES.md, its memory.
 		k := nui.Tok(c)
@@ -187,4 +193,86 @@ func secretaryBody(c *ui.Context, p *nui.Page) {
 			ui.Text(c, s.NotesPreview).FontSize(nui.FSSm).TextColor(k.Text2).MaxLines(8)
 		})
 	}
+}
+
+// keyCost is what the Bot costs where only API keys pay for it (billed
+// per token): a rough day's cost on its model, and a cheaper model of its
+// program, one press away. Shown before it is turned on, and after.
+func keyCost(c *ui.Context, w *client.Workspace, s client.Secretary, cur client.SecretarySettings, save func(func(*client.SecretarySettings))) {
+	prog := secretaryProgram(w, cur.Agent, s.AgentName)
+	model := cur.Model
+	if model == "" {
+		model = s.Model
+	}
+	if model == "" {
+		for _, pr := range w.Programs {
+			if pr.ID == prog {
+				model = pr.Model
+			}
+		}
+	}
+	line := nui.T("Only API keys pay for it here: it is billed per token.")
+	if usd, ok := client.SecretaryDayCost(model); ok {
+		line = nui.T("Only API keys pay for it here: it is billed per token, roughly {0} a day when busy on {1}.", nui.Money(usd), nui.ProgramModelName(model))
+	}
+	cheap, cheapUSD := client.CheaperSecretaryModel(w, prog, model)
+	nui.SettingRow(c, nui.T("What it costs"), line, func() {
+		if cheap != "" && nui.Btn(c, nui.T("Use {0} (about {1} a day)", nui.ProgramModelName(cheap), nui.Money(cheapUSD)), "", nui.BtnDefault, nui.BtnSm).Clicked() {
+			save(func(x *client.SecretarySettings) { x.Model = cheap })
+		}
+	})
+}
+
+// grantLabel is a standing grant's kind in words: its row's title and
+// what it covers.
+func grantLabel(kind string) (string, string) {
+	switch kind {
+	case "start":
+		return nui.T("Start agents"), nui.T("Start a team, or give an agent that is there a task")
+	case "goal":
+		return nui.T("Set agents' goals"), nui.T("Set or clear an agent's own goal")
+	case "accept":
+		return nui.T("Accept reports"), nui.T("Take a done report's work")
+	case "retry":
+		return nui.T("Retry agents"), nui.T("Have an agent that stopped try again")
+	case "review":
+		return nui.T("Ask for reviews"), nui.T("Have an agent's changes reviewed")
+	}
+	return nui.T("Merge work"), nui.T("Merge agents' branches into one")
+}
+
+// grants are the standing grants: what the Bot may do on its own, each
+// kind off by default and up to so many a day; the rest of what it
+// proposes waits for the person's 确认. Dangerous approvals, modes and
+// rules are never among them.
+func grants(c *ui.Context, s client.Secretary, cur client.SecretarySettings, save func(func(*client.SecretarySettings))) {
+	group(c, nui.T("What it may do on its own"), func() {
+		nui.SettingRow(c, nui.T("Standing grants"), nui.T("Off, everything it would change waits for you to confirm. On, it does that kind itself, up to the number a day, and lists it under Handled."), func() {})
+		for _, kind := range client.GrantKinds {
+			title, tip := grantLabel(kind)
+			n := cur.Grants.Of(kind)
+			if used := s.GrantsUsed[kind]; n > 0 {
+				tip = nui.T("{0} · {1} of {2} used in the last 24 hours", tip, used, n)
+			}
+			tipRow(c.Key("grant:"+kind), title, tip, func() {
+				v := strconv.Itoa(n)
+				opts := []nui.Option{{Value: "0", Label: nui.T("Ask me")}}
+				for _, x := range []int{1, 3, 5, 10, 20} {
+					opts = append(opts, nui.Option{Value: strconv.Itoa(x), Label: nui.T("Up to {0} a day", x)})
+				}
+				if nui.Dropdown(c, &v, opts, nui.DropdownOpts{Small: true}).Changed() {
+					x, _ := strconv.Atoi(v)
+					save(func(st *client.SecretarySettings) { st.Grants = st.Grants.With(kind, x) })
+				}
+			})
+			if kind == "accept" && n > 0 {
+				nui.SettingRow(c.Key("grant:accept:scope"), nui.T("Only reviewers' reports"), "", func() {
+					on := cur.Grants.AcceptReviewers
+					if nui.Toggle(c, &on).Label(nui.T("Only reviewers' reports")).Changed() {
+						save(func(st *client.SecretarySettings) { st.Grants.AcceptReviewers = on })
+					}
+				})
+			}
+		}
+	})
 }

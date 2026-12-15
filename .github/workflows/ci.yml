@@ -22,6 +22,16 @@ permissions:
   contents: read
 
 jobs:
+  # No file over 5 MB and no build output in git (scripts/check-large-files.sh;
+  # the website demo's parts are the one exception). Seconds, on Linux.
+  files:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: sh scripts/check-large-files.sh
+
   test:
     if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: macos-latest

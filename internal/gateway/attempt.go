@@ -274,7 +274,7 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		}
 		if in.keptAgain && resp.StatusCode != http.StatusTooManyRequests && kind != pool.FailQuota && kind != pool.FailAuth &&
 			(resp.StatusCode >= 500 || pool.Overloaded(resp.StatusCode, eb)) {
-			// the seat the conversation is kept on for its prompt cache
+			// the slot the conversation is kept on for its prompt cache
 			// failed in a way that may pass in a moment (overloaded, a
 			// 5xx): asked again once after min(Retry-After, 2s) before it
 			// rests and the next one is sent the whole prompt uncached
@@ -389,7 +389,7 @@ func (g *Gateway) book(r *http.Request, in *inbound, t Target, a *providers.Acco
 		tokensIn: int64(usage.InputTokens + usage.CacheReadInputTokens + usage.CacheCreationInputTokens), tokensOut: int64(usage.OutputTokens),
 		cacheRead: int64(usage.CacheReadInputTokens), cacheWrite: int64(usage.CacheCreationInputTokens), cost: in.cost})
 	if peer := peerOf(r.Context()); peer != "" {
-		g.shareStore().Used(peer, int64(usage.InputTokens+usage.CacheReadInputTokens+usage.CacheCreationInputTokens), int64(usage.OutputTokens))
+		g.lendStore().Used(peer, int64(usage.InputTokens+usage.CacheReadInputTokens+usage.CacheCreationInputTokens), int64(usage.OutputTokens))
 	}
 	return usage
 }
@@ -523,7 +523,7 @@ func cutEvent(format, msg string) (string, []byte) {
 	return "error", b
 }
 
-// keptPauseMax and keptPauseDefault bound the wait before the kept seat
+// keptPauseMax and keptPauseDefault bound the wait before the kept slot
 // is asked again: its Retry-After, at most keptPauseMax; without one,
 // keptPauseDefault.
 var keptPauseMax, keptPauseDefault = 2 * time.Second, time.Second

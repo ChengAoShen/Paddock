@@ -10,7 +10,7 @@ import (
 )
 
 // SourceBackend is a Backend over one client.Source, with settings kept in
-// memory: the browser build (the website's demo, on client.NewMock) and
+// memory: the browser build (the website's demo, on sample.New (client/sample)) and
 // view tests. Switching sources is not possible; the language and theme
 // are.
 type SourceBackend struct {
@@ -49,7 +49,7 @@ func NewSourceBackend(src client.Source, p Platform) *SourceBackend {
 				if !ok {
 					return
 				}
-				e := Event{Kind: EventWorkspace}
+				e := Event{Kind: EventWorkspace, Workspace: ch.Workspace}
 				if ch.Kind == "session" {
 					e = Event{Kind: EventSession, SessionID: ch.SessionID}
 				}

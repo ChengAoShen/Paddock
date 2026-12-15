@@ -48,9 +48,10 @@ func (m *Manager) SetDefault(agent string, v agentcfg.Default) (agentcfg.Default
 // The way the session reaches its models is settled here too, once, so a
 // node given the request keeps it rather than deciding again from its own
 // defaults: a request naming one (Pool, Direct, Only) keeps it; otherwise
-// the agent's default does (Direct, with Switch held to the vendor's own
-// accounts), except that a pool model asked of a direct agent goes through
-// the pool (the model pickers offer it only there).
+// the model decides (0.0.22, direct by default): another vendor's model or
+// a group goes through the gateway, the program's own models go direct
+// (its own vendor's pool ref is run as its own model), unless the agent
+// was set up on the pool before (Default.Pool: kept as it was).
 func (m *Manager) fillDefaults(req CreateRequest) CreateRequest {
 	req.Agent = CanonicalID(req.Agent)
 	d, err := m.Defaults()
@@ -73,15 +74,14 @@ func (m *Manager) fillDefaults(req CreateRequest) CreateRequest {
 		// rather than the default's way being dropped for the pool.
 		req.Model = agentcfg.OwnModel(req.Agent, req.Model)
 	}
-	if req.Agent == "codex" && strings.HasPrefix(req.Model, "group/") {
-		req.Model = m.codexConcrete(req.Model)
-	}
 	if !req.Pool && !req.Direct && req.Only == "" {
 		switch {
-		case !v.Direct || agentcfg.PoolRef(req.Agent, req.Model):
+		case agentcfg.Borrowed(req.Agent, req.Model):
 			req.Pool = true
-		case v.Switch && agentcfg.SwitchKind(req.Agent) != "":
-			req.Only = agentcfg.SwitchKind(req.Agent)
+		case v.Pool && !v.Direct, !v.Direct && m.configWired(req.Agent):
+			req.Pool = true
+		case agentcfg.OwnRef(req.Agent, req.Model):
+			req.Direct, req.Model = true, agentcfg.OwnModel(req.Agent, req.Model)
 		default:
 			req.Direct = true
 		}
@@ -91,6 +91,9 @@ func (m *Manager) fillDefaults(req CreateRequest) CreateRequest {
 	} else if req.Pool {
 		req.Direct = false
 	}
+	if req.Agent == "codex" && !req.Direct && strings.HasPrefix(req.Model, "group/") {
+		req.Model = m.codexConcrete(req.Model)
+	}
 	if req.Agent == "codex" && req.Pool && req.Model == "" {
 		// no model asked and none by default: Codex would take the top of
 		// the pool's catalog (codexcat puts the groups first, group/auto
@@ -98,9 +101,7 @@ func (m *Manager) fillDefaults(req CreateRequest) CreateRequest {
 		// group/auto with nothing in its config.toml
 		req.Model = m.codexConcrete("")
 	}
-	if req.Driver == "" {
-		req.Driver = v.Driver
-	}
+	req.Driver = driverOf(req.Agent, req.Driver)
 	if req.Settings == nil && !v.Settings.IsZero() {
 		st := v.Settings
 		req.Settings = &st
@@ -109,6 +110,16 @@ func (m *Manager) fillDefaults(req CreateRequest) CreateRequest {
 		req.Node = v.Device
 	}
 	return req
+}
+
+// configWired: agent reaches its models through its own config, and that
+// config points at the gateway now (set up on the pool: kept so).
+func (m *Manager) configWired(agent string) bool {
+	if agentcfg.LaunchWired(agent) {
+		return false
+	}
+	c := agentcfg.Find(agent)
+	return c != nil && c.Wireable() && agentcfg.StatusOf(m.defaultsEnv(), c, m.opts.Gateway).State.Gateway
 }
 
 // DefaultDevice is where new sessions of agent go when nothing says ("" =

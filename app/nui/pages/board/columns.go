@@ -355,7 +355,7 @@ func acceptBody(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSu
 		return
 	}
 	// Send back: one line to the lead, which takes the task up again.
-	ui.Row(c).Height(30).Gap(4).Padding(0, 4, 0, 10).Radius(nui.RTile).Background(k.FieldBG).Border(1, k.FieldBorder).Children(func() {
+	kit.Field(c, ui.Row(c).Height(30).Gap(4).Padding(0, 4, 0, 10), nui.RTile).Children(func() {
 		in := ui.TextInput(c, &pageStateOf(p.App).st.cols.backText).Placeholder(nui.T("What should the lead change?")).Label(nui.T("Send back to the lead")).
 			FontSize(nui.FSXs).Grow(1).MinWidth(0).Background(ui.Transparent).Border(0, ui.Transparent)
 		send := in.Submitted()
@@ -451,7 +451,7 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSum
 				if len(client.AttentionForSession(w, a.ID)) > 0 {
 					col = k.Orange
 				}
-				ui.Box(c).Absolute().Right(-2).Bottom(-2).Size(9, 9).Radius(4.5).Background(over(k.FrostBG, k.WindowTint.Alpha(1))).Center().
+				kit.Fill(ui.Box(c).Absolute().Right(-2).Bottom(-2).Size(9, 9), over(k.FrostBG, k.WindowTint.Alpha(1)), 4.5).Center().
 					Children(func() { nui.Dot(c, col, 6) })
 			})
 			if b.Clicked() {
@@ -503,7 +503,7 @@ func deliverablesPill(c *ui.Context, p *nui.Page, s client.TaskSummary) {
 	}
 	k := nui.Tok(c)
 	label := nui.T("{0} deliverables", s.Deliverables)
-	b := ui.ButtonBase(c.Key("dl"+s.Task.ID)).Height(20).Padding(0, 8).Gap(4).Radius(999).Background(k.GrayBG).Shrink(0).
+	b := kit.Fill(ui.ButtonBase(c.Key("dl"+s.Task.ID)).Height(20).Padding(0, 8).Gap(4), k.GrayBG, 999).Shrink(0).
 		Label(label).Tooltip(nui.T("Open its deliverables"))
 	if b.Hovered() {
 		b.Background(over(k.Hover, k.GrayBG))

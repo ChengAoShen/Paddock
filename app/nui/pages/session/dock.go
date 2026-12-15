@@ -10,7 +10,8 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/pages/board/approvals"
+	"paddock/app/nui/kit"
+	"paddock/app/nui/kit/approvals"
 )
 
 // Between the conversation and the composer, each taking no room when it
@@ -90,8 +91,7 @@ func boolInt(b bool) int {
 // stripBox is a strip's material: frosted, rounded, as wide as the
 // conversation's column.
 func stripBox(c *ui.Context) ui.Element {
-	k := nui.Tok(c)
-	return ui.Column(c).FillWidth().Radius(12).Background(k.FrostBG).Border(1, k.FrostBorder)
+	return kit.Frost(c, ui.Column(c).FillWidth(), 12)
 }
 
 // stripRow is one line of a strip.

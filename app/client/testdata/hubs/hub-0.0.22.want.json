@@ -1,0 +1,730 @@
+{
+  "source": "live",
+  "hub": {
+    "name": "Studio",
+    "address": "",
+    "link": "local",
+    "online": true,
+    "gateway": true,
+    "agentd": true,
+    "encrypted": false,
+    "perm": "full",
+    "release": "0.0.22",
+    "build": "app"
+  },
+  "here": "Studio",
+  "projects": [
+    {
+      "id": "p:/src/web",
+      "name": "web",
+      "path": "/src/web",
+      "branch": "main"
+    },
+    {
+      "id": "p:/src/api",
+      "name": "api",
+      "path": "/src/api",
+      "branch": "main"
+    },
+    {
+      "id": "p:/src/docs",
+      "name": "docs",
+      "path": "/src/docs"
+    },
+    {
+      "id": "p:/src/app",
+      "name": "app",
+      "path": "/src/app",
+      "branch": "main"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "team-1",
+      "project_id": "p:/src/app",
+      "title": "Ship passkeys",
+      "status": "running",
+      "state": "running",
+      "branch": "paddock/passkeys",
+      "template": "lead-workers",
+      "lead": "s-lead",
+      "progress": 0.5,
+      "created": "2026-12-01T09:10:00Z",
+      "updated": "2026-12-01T09:41:00Z"
+    },
+    {
+      "id": "s-run",
+      "project_id": "p:/src/web",
+      "title": "Fix the login form",
+      "status": "waiting",
+      "state": "needs_you",
+      "branch": "main",
+      "template": "solo",
+      "lead": "s-run",
+      "progress": 0.5,
+      "created": "2026-12-01T09:00:00Z",
+      "updated": "2026-12-01T09:50:00Z"
+    },
+    {
+      "id": "s-wait",
+      "project_id": "p:/src/api",
+      "title": "Add rate limits",
+      "status": "waiting",
+      "state": "needs_you",
+      "branch": "main",
+      "template": "solo",
+      "lead": "s-wait",
+      "progress": 0.5,
+      "created": "2026-12-01T09:01:00Z",
+      "updated": "2026-12-01T09:49:00Z"
+    },
+    {
+      "id": "s-done",
+      "project_id": "p:/src/web",
+      "title": "Explain the cache",
+      "status": "done",
+      "state": "done",
+      "branch": "main",
+      "template": "solo",
+      "lead": "s-done",
+      "progress": 1,
+      "created": "2026-12-01T09:02:00Z",
+      "updated": "2026-12-01T09:48:00Z"
+    },
+    {
+      "id": "s-new",
+      "project_id": "p:/src/docs",
+      "title": "Claude Code in docs",
+      "status": "idle",
+      "state": "idle",
+      "template": "solo",
+      "lead": "s-new",
+      "progress": 0,
+      "created": "2026-12-01T09:03:00Z",
+      "updated": "2026-12-01T09:47:00Z"
+    },
+    {
+      "id": "s-asleep",
+      "project_id": "p:/src/web",
+      "title": "Old work",
+      "status": "stopped",
+      "state": "stopped",
+      "template": "solo",
+      "lead": "s-asleep",
+      "progress": 0,
+      "created": "2026-12-01T09:04:00Z",
+      "updated": "2026-12-01T09:46:00Z"
+    },
+    {
+      "id": "s-err",
+      "project_id": "p:/src/api",
+      "title": "Broken run",
+      "status": "error",
+      "state": "error",
+      "template": "solo",
+      "lead": "s-err",
+      "progress": 0,
+      "created": "2026-12-01T09:05:00Z",
+      "updated": "2026-12-01T09:45:00Z"
+    },
+    {
+      "id": "s-exit",
+      "project_id": "p:/src/api",
+      "title": "Ended run",
+      "status": "stopped",
+      "state": "stopped",
+      "template": "solo",
+      "lead": "s-exit",
+      "progress": 0,
+      "created": "2026-12-01T09:06:00Z",
+      "updated": "2026-12-01T09:44:00Z"
+    },
+    {
+      "id": "s-bg",
+      "project_id": "p:/src/web",
+      "title": "Watch the tests",
+      "status": "running",
+      "state": "running",
+      "template": "solo",
+      "lead": "s-bg",
+      "progress": 0.5,
+      "created": "2026-12-01T09:07:00Z",
+      "updated": "2026-12-01T09:43:00Z"
+    },
+    {
+      "id": "s-out",
+      "project_id": "p:/src/web",
+      "title": "Out of allowance",
+      "status": "done",
+      "state": "done",
+      "template": "solo",
+      "lead": "s-out",
+      "progress": 1,
+      "created": "2026-12-01T09:08:00Z",
+      "updated": "2026-12-01T09:42:00Z"
+    }
+  ],
+  "agents": [
+    {
+      "id": "s-run",
+      "task_id": "s-run",
+      "name": "Lead",
+      "role": "lead",
+      "program": "claude",
+      "program_name": "Claude Code",
+      "icon": "claude",
+      "model": "opus",
+      "model_icon": "claude",
+      "device": "Studio",
+      "direct": true,
+      "status": "running",
+      "state": "needs_you",
+      "waiting": 1,
+      "activity": "Working",
+      "branch": "main",
+      "dir": "/src/web",
+      "turns": 3,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0,
+      "started": "2026-12-01T09:00:00Z",
+      "updated": "2026-12-01T09:50:00Z"
+    },
+    {
+      "id": "s-wait",
+      "task_id": "s-wait",
+      "name": "Lead",
+      "role": "lead",
+      "program": "codex",
+      "program_name": "Codex",
+      "icon": "codex",
+      "model": "gpt-5",
+      "model_icon": "openai",
+      "device": "Studio",
+      "direct": true,
+      "status": "waiting",
+      "state": "needs_you",
+      "waiting": 1,
+      "activity": "Waiting for your approval",
+      "branch": "main",
+      "dir": "/src/api",
+      "turns": 1,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0,
+      "started": "2026-12-01T09:01:00Z",
+      "updated": "2026-12-01T09:49:00Z"
+    },
+    {
+      "id": "s-done",
+      "task_id": "s-done",
+      "name": "Lead",
+      "role": "lead",
+      "program": "claude",
+      "program_name": "Claude Code",
+      "icon": "claude",
+      "device": "Studio",
+      "direct": true,
+      "status": "idle",
+      "state": "idle",
+      "branch": "main",
+      "dir": "/src/web",
+      "turns": 2,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0,
+      "started": "2026-12-01T09:02:00Z",
+      "updated": "2026-12-01T09:48:00Z"
+    },
+    {
+      "id": "s-new",
+      "task_id": "s-new",
+      "name": "Lead",
+      "role": "lead",
+      "program": "claude",
+      "program_name": "Claude Code",
+      "icon": "claude",
+      "device": "Studio",
+      "direct": true,
+      "status": "idle",
+      "state": "idle",
+      "dir": "/src/docs",
+      "turns": 0,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0,
+      "started": "2026-12-01T09:03:00Z",
+      "updated": "2026-12-01T09:47:00Z"
+    },
+    {
+      "id": "s-asleep",
+      "task_id": "s-asleep",
+      "name": "Lead",
+      "role": "lead",
+      "program": "claude",
+      "program_name": "Claude Code",
+      "icon": "claude",
+      "device": "Studio",
+      "direct": true,
+      "status": "stopped",
+      "state": "stopped",
+      "asleep": true,
+      "dir": "/src/web",
+      "turns": 4,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0,
+      "started": "2026-12-01T09:04:00Z",
+      "updated": "2026-12-01T09:46:00Z"
+    },
+    {
+      "id": "s-err",
+      "task_id": "s-err",
+      "name": "Lead",
+      "role": "lead",
+      "program": "codex",
+      "program_name": "Codex",
+      "icon": "codex",
+      "device": "Studio",
+      "direct": true,
+      "status": "error",
+      "state": "error",
+      "activity": "exit status 1",
+      "error": "exit status 1",
+      "dir": "/src/api",
+      "turns": 1,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0,
+      "started": "2026-12-01T09:05:00Z",
+      "updated": "2026-12-01T09:45:00Z"
+    },
+    {
+      "id": "s-exit",
+      "task_id": "s-exit",
+      "name": "Lead",
+      "role": "lead",
+      "program": "codex",
+      "program_name": "Codex",
+      "icon": "codex",
+      "device": "Studio",
+      "direct": true,
+      "status": "stopped",
+      "state": "stopped",
+      "error": "killed",
+      "dir": "/src/api",
+      "turns": 1,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0,
+      "started": "2026-12-01T09:06:00Z",
+      "updated": "2026-12-01T09:44:00Z"
+    },
+    {
+      "id": "s-bg",
+      "task_id": "s-bg",
+      "name": "Lead",
+      "role": "lead",
+      "program": "claude",
+      "program_name": "Claude Code",
+      "icon": "claude",
+      "device": "Studio",
+      "direct": true,
+      "status": "idle",
+      "state": "idle",
+      "background": true,
+      "dir": "/src/web",
+      "turns": 1,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0,
+      "started": "2026-12-01T09:07:00Z",
+      "updated": "2026-12-01T09:43:00Z"
+    },
+    {
+      "id": "s-out",
+      "task_id": "s-out",
+      "name": "Lead",
+      "role": "lead",
+      "program": "claude",
+      "program_name": "Claude Code",
+      "icon": "claude",
+      "device": "Studio",
+      "direct": true,
+      "status": "idle",
+      "state": "idle",
+      "activity": "Disconnected: usage limit",
+      "outage": {
+        "kind": "quota",
+        "reason": "usage limit",
+        "at": "2026-12-01T09:40:00Z",
+        "from": "turn",
+        "until": "2026-12-01T11:00:00Z"
+      },
+      "dir": "/src/web",
+      "turns": 2,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0,
+      "started": "2026-12-01T09:08:00Z",
+      "updated": "2026-12-01T09:42:00Z"
+    },
+    {
+      "id": "s-lead",
+      "task_id": "team-1",
+      "name": "Lead",
+      "role": "lead",
+      "program": "claude",
+      "program_name": "Claude Code",
+      "icon": "claude",
+      "device": "Studio",
+      "direct": true,
+      "status": "running",
+      "state": "running",
+      "branch": "paddock/s-lead",
+      "dir": "/src/app/.paddock/worktrees/s-lead",
+      "turns": 5,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0,
+      "started": "2026-12-01T09:10:00Z",
+      "updated": "2026-12-01T09:41:00Z"
+    },
+    {
+      "id": "s-w1",
+      "task_id": "team-1",
+      "name": "Server",
+      "delegated_by": "s-lead",
+      "role": "worker",
+      "program": "codex",
+      "program_name": "Codex",
+      "icon": "codex",
+      "device": "Studio",
+      "direct": true,
+      "status": "waiting",
+      "state": "running",
+      "activity": "Waiting for your approval",
+      "branch": "paddock/s-w1",
+      "dir": "/src/app/.paddock/worktrees/s-w1",
+      "turns": 2,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0,
+      "started": "2026-12-01T09:11:00Z",
+      "updated": "2026-12-01T09:40:00Z"
+    },
+    {
+      "id": "s-w2",
+      "task_id": "team-1",
+      "name": "Form",
+      "delegated_by": "s-lead",
+      "role": "worker",
+      "program": "claude",
+      "program_name": "Claude Code",
+      "icon": "claude",
+      "device": "Studio",
+      "direct": true,
+      "status": "idle",
+      "state": "idle",
+      "report_status": "done",
+      "report_summary": "The form is done.",
+      "branch": "paddock/s-w2",
+      "dir": "/src/app/.paddock/worktrees/s-w2",
+      "turns": 3,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0,
+      "started": "2026-12-01T09:12:00Z",
+      "updated": "2026-12-01T09:39:00Z"
+    },
+    {
+      "id": "s-sub1",
+      "task_id": "team-1",
+      "parent_id": "s-w1",
+      "name": "Search the code",
+      "role": "subagent",
+      "program": "claude",
+      "program_name": "Claude Code",
+      "icon": "claude",
+      "device": "Studio",
+      "status": "running",
+      "state": "running",
+      "turns": 0,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0,
+      "started": "2026-12-01T09:10:00Z",
+      "updated": "2026-12-01T09:41:00Z"
+    }
+  ],
+  "approvals": [
+    {
+      "id": "ap-1",
+      "session_id": "s-wait",
+      "task_id": "s-wait",
+      "agent": "Codex",
+      "icon": "codex",
+      "kind": "execute",
+      "title": "Run npm test",
+      "command": "npm test",
+      "options": [
+        {
+          "id": "allow",
+          "name": "Allow",
+          "kind": "allow_once"
+        }
+      ],
+      "created": "2026-12-01T09:49:00Z",
+      "tool": "Bash"
+    },
+    {
+      "id": "ap-4",
+      "session_id": "s-run",
+      "task_id": "s-run",
+      "agent": "Claude Code",
+      "icon": "claude",
+      "kind": "question",
+      "title": "Which database?",
+      "options": [
+        {
+          "id": "allow",
+          "name": "Allow",
+          "kind": "allow_once"
+        }
+      ],
+      "created": "2026-12-01T09:50:00Z"
+    }
+  ],
+  "routed": [
+    {
+      "id": "ap-2",
+      "session_id": "s-w1",
+      "task_id": "team-1",
+      "agent": "Codex",
+      "icon": "codex",
+      "kind": "edit",
+      "title": "Edit server.go",
+      "options": [
+        {
+          "id": "allow",
+          "name": "Allow",
+          "kind": "allow_once"
+        }
+      ],
+      "created": "2026-12-01T09:40:00Z",
+      "tool": "Edit",
+      "dir": ".",
+      "routed_to": "s-lead",
+      "routed_to_name": "Lead"
+    }
+  ],
+  "attention": [
+    {
+      "id": "approval:ap-4",
+      "kind": "approval",
+      "sub_kind": "question",
+      "session_id": "s-run",
+      "project_id": "/src/web",
+      "project_name": "web",
+      "agent": "Claude Code",
+      "title": "Which database?",
+      "approval_id": "ap-4",
+      "created": "2026-12-01T09:50:00Z",
+      "needs_you": true
+    },
+    {
+      "id": "approval:ap-1",
+      "kind": "approval",
+      "sub_kind": "permission",
+      "high_risk": true,
+      "session_id": "s-wait",
+      "project_id": "/src/api",
+      "project_name": "api",
+      "agent": "Codex",
+      "title": "Run npm test",
+      "approval_id": "ap-1",
+      "created": "2026-12-01T09:49:00Z",
+      "needs_you": true
+    },
+    {
+      "id": "blocked:s-err",
+      "kind": "blocked",
+      "session_id": "s-err",
+      "agent": "Codex",
+      "title": "Broken run failed",
+      "detail": "exit status 1",
+      "created": "2026-12-01T09:45:00Z",
+      "needs_you": true
+    },
+    {
+      "id": "review:task-1:s-w2",
+      "kind": "review",
+      "session_id": "s-w2",
+      "team_id": "team-1",
+      "task_id": "task-1",
+      "agent": "Form",
+      "title": "The form is done.",
+      "created": "2026-12-01T09:39:00Z"
+    },
+    {
+      "id": "message:team-1:2",
+      "kind": "message",
+      "team_id": "team-1",
+      "title": "Form reported",
+      "created": "2026-12-01T09:39:00Z"
+    }
+  ],
+  "messages": [
+    {
+      "id": "1",
+      "task_id": "team-1",
+      "from": "s-lead",
+      "to": "s-w2",
+      "text": "Build the form.",
+      "time": "2026-12-01T09:12:00Z",
+      "kind": "task"
+    },
+    {
+      "id": "2",
+      "task_id": "team-1",
+      "from": "s-w2",
+      "to": "s-lead",
+      "text": "Report (done): The form is done.\n(branch paddock/s-w2, worktree /src/app/.paddock/worktrees/s-w2)",
+      "time": "2026-12-01T09:39:00Z",
+      "kind": "report",
+      "report": "done"
+    }
+  ],
+  "accounts": null,
+  "groups": [],
+  "route_log": [],
+  "flow": {
+    "now": "2026-12-01T09:51:00Z",
+    "windows": null
+  },
+  "programs": [
+    {
+      "id": "claude",
+      "name": "Claude Code",
+      "icon": "claude",
+      "device": "Studio",
+      "installed": true,
+      "acp": "native",
+      "wiring": "gateway",
+      "model": "opus"
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "icon": "codex",
+      "device": "Studio",
+      "installed": true,
+      "acp": "native",
+      "wiring": "gateway"
+    }
+  ],
+  "devices": [
+    {
+      "id": "node:studio",
+      "name": "Studio",
+      "kind": "hub",
+      "os": "darwin/arm64",
+      "online": true,
+      "load": 0,
+      "agents": 0,
+      "this": true
+    }
+  ],
+  "library": null,
+  "deliverables": [
+    {
+      "id": "d-1",
+      "task_id": "team-1",
+      "session_id": "s-w2",
+      "agent": "Form",
+      "icon": "claude",
+      "title": "form.png",
+      "kind": "code",
+      "path": "/src/app/form.png",
+      "mime": "",
+      "version": 0,
+      "size": 0,
+      "created": "0001-01-01T00:00:00Z"
+    }
+  ],
+  "cost_usd": 1.5,
+  "cost_cny": 0,
+  "updated": "0001-01-01T00:00:00Z",
+  "defaults": {
+    "claude": {
+      "model": "opus"
+    }
+  },
+  "models": [
+    {
+      "id": "opus",
+      "icon": "claude"
+    }
+  ],
+  "my_zone": "Asia/Shanghai",
+  "secretary": {
+    "enabled": false,
+    "act": "",
+    "brief": false,
+    "hourly_cap": 0,
+    "grants": []
+  },
+  "bg_tasks": {
+    "s-bg": [
+      {
+        "id": "bg-1",
+        "title": "npm run watch",
+        "command": "npm run watch",
+        "type": "shell",
+        "status": "running",
+        "started": "2026-12-01T09:43:00Z"
+      },
+      {
+        "id": "bg-2",
+        "title": "Review the diff",
+        "type": "agent",
+        "status": "running",
+        "started": "2026-12-01T09:43:00Z",
+        "tool_call": "tc-9"
+      }
+    ]
+  },
+  "ended_subs": [
+    {
+      "id": "s-sub2",
+      "task_id": "team-1",
+      "parent_id": "s-lead",
+      "name": "Read the docs",
+      "role": "subagent",
+      "program": "claude",
+      "program_name": "Claude Code",
+      "icon": "claude",
+      "device": "Studio",
+      "ended": true,
+      "status": "done",
+      "state": "done",
+      "activity": "Found the WebAuthn API.",
+      "turns": 0,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0,
+      "started": "2026-12-01T09:10:00Z",
+      "updated": "2026-12-01T09:41:00Z"
+    }
+  ],
+  "counts": {
+    "Starting": 0,
+    "Running": 3,
+    "NeedsYou": 2,
+    "Idle": 4,
+    "Done": 0,
+    "Error": 1,
+    "Stopped": 2,
+    "Waiting": 2
+  }
+}

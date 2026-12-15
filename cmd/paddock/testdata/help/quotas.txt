@@ -1,0 +1,11 @@
+paddock quotas: plan windows, balances, tokens and list-price cost
+
+Usage:
+  paddock quotas [--refresh] [--json]
+  paddock quotas warmup [--yes]
+
+quotas asks the running gateway, else reads the saved state; --refresh then
+asks the vendors' quota and balance APIs too. warmup starts every
+subscription's window now (Claude, Codex) with a small request each: it
+spends a little of each, so it asks first unless --yes. The daily schedule is
+gateway.json's "warmup".

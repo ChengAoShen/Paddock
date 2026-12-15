@@ -124,16 +124,12 @@ func (m *Manager) AddRoutes(f func(mux *http.ServeMux)) {
 // Relay hands an event of a session on another machine to the extension
 // (the team layer imports it like a local one).
 func (m *Manager) Relay(e Event) {
-	if x := m.extension(); x != nil {
-		x.Event(e)
-	}
+	m.eventSeen(e)
 	switch e.Kind {
 	case EventPermission:
 		var a Approval
 		if json.Unmarshal(e.Data, &a) == nil {
 			m.approvalSvc.enrich(&a)
-			raw, _ := json.Marshal(a)
-			m.approvalSvc.feed(FeedApproval, e.Session, json.RawMessage(raw))
 			go m.approvalSvc.NodeApproval(a)
 		}
 	case EventResolved:
@@ -141,9 +137,6 @@ func (m *Manager) Relay(e Event) {
 		if json.Unmarshal(e.Data, &r) == nil {
 			m.approvalSvc.forgetNodeApproval(r.ID)
 		}
-		m.approvalSvc.feedEvent(e)
-	default:
-		m.approvalSvc.feedEvent(e)
 	}
 }
 

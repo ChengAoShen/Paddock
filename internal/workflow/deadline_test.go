@@ -30,7 +30,7 @@ func TestDeadlineRuleFiresEarlyOnExpiringQuota(t *testing.T) {
 	}
 	defer e.Close()
 
-	r, err := e.SaveRule(Rule{
+	r, err := e.SaveRule(AutoRule{
 		Name: "Wednesday slides",
 		When: When{
 			Kind:          WhenDeadline,

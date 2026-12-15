@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -47,7 +48,7 @@ func TestHomeOffShots(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
-	m := client.NewMock(false)
+	m := sample.New(false)
 	m.SetSecretary(false)
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: "/home", Sync: true})

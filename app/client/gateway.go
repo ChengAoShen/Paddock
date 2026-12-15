@@ -32,6 +32,7 @@ type GatewayStatus struct {
 	Masking   *GatewayMasking         `json:"masking,omitempty"`
 	Failover  string                  `json:"failover,omitempty"`
 	OwnLogins []gwOwnLogin            `json:"own_logins,omitempty"`
+	Direct    []DirectPick            `json:"direct,omitempty"`
 }
 
 // GatewayProvider is one provider of the gateway.
@@ -176,7 +177,7 @@ func poolUses(l []gwSessionUsage, id string) []PoolUse {
 				if kind == "" {
 					kind = w.Name
 				}
-				u.Windows = append(u.Windows, PoolShare{Kind: kind, Scope: windowScope(w.Name), Used: w.Used, Share: w.Share, ResetAt: w.ResetAt})
+				u.Windows = append(u.Windows, WindowShare{Kind: kind, Scope: windowScope(w.Name), Used: w.Used, Share: w.Share, ResetAt: w.ResetAt})
 			}
 			out = append(out, u)
 		}
@@ -310,7 +311,7 @@ func routeEntries(l []gwRoute) []RouteEntry {
 	for _, r := range l {
 		acct := r.Account
 		if r.Own {
-			acct = zh(ownSignIn)
+			acct = Zh(ownSignIn)
 		} else if acct == "" {
 			acct = r.Provider
 		} else if r.Provider != "" {
@@ -405,6 +406,8 @@ func categoryOf(id, kind string, a GatewayAccount) string {
 	// The kinds that run on a person's sign-in are subscriptions, with or
 	// without usage windows read yet (a Claude Team login has none at first).
 	case kind == KindLAN: // another machine's pool: its subscriptions
+		return "subscription"
+	case strings.HasPrefix(kind, "home-"): // a program's own sign-in (providers.ProgramHomes)
 		return "subscription"
 	case kind == "codex" || kind == "copilot" || kind == "claude" || kind == "antigravity" ||
 		kind == "gemini-cli" || kind == "grok" || strings.Contains(s, "claude-sub") || strings.Contains(s, "subscription"):

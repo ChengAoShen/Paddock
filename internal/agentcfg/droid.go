@@ -7,9 +7,17 @@ import (
 
 var droidAgent = &Agent{
 	ID: "droid", Name: "Factory Droid", Icon: "factory", Bin: "droid",
-	Docs: "https://docs.factory.ai/cli", ACP: []string{"droid", "exec", "--output-format", "acp"}, ACPNative: true,
+	Docs: "https://docs.factory.ai/cli", ACP: []string{"droid", "exec", "--output-format", "acp"}, ACPBuiltin: true,
 	// droid exec asks for a Factory sign-in before anything, wired or not
 	SignIn: "a Factory account (run droid once and sign in)",
+	// From Orca's droid-acp-launch-spec.ts (2026-12), not run here: auto
+	// update off (it would replace itself mid-conversation), its autonomy
+	// levels as modes, session/resume over session/load (no replay), the
+	// instructions in a file, and a failed command read from its output.
+	MinVersion:  "0.236.0",
+	ACPEnv:      map[string]string{"DROID_DISABLE_AUTO_UPDATE": "true", "FACTORY_DROID_AUTO_UPDATE_ENABLED": "false"},
+	Modes:       &ModeMap{Ask: []string{"normal"}, Auto: []string{"auto-medium"}, Bypass: []string{"auto-high"}, OwnModes: true},
+	ResumeFirst: true, PromptFileArg: "--append-system-prompt-file", ShellExit: true,
 	Install: []Installer{
 		{Via: "script", OS: unix, Cmd: "curl -fsSL https://app.factory.ai/cli | sh"},
 		{Via: "script", OS: []string{"windows"}, Cmd: "irm https://app.factory.ai/cli/windows | iex"},

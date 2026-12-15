@@ -36,10 +36,10 @@
     <a href="../conversations/">Conversations</a>
     <a href="../teams/">Teams</a>
     <a href="../board/">Board and Graph</a>
-    <a href="../rules/">Plan and rules</a>
+    <a href="../plan/">Plan and rules</a>
     <a href="../deliverables/">Deliverables</a>
     <a href="../worktrees/">Worktrees</a>
-    <a href="../subscriptions/">Quotas and the pool</a>
+    <a href="../quotas/">Quotas and the pool</a>
     <a href="../routing/">Routing and groups</a>
     <a href="../agents/">Agent programs</a>
     <a href="../extensions/">Extensions</a>
@@ -67,7 +67,7 @@
 <h2 id="leaves">What leaves your machines<a class="hash" href="#leaves" aria-hidden="true" tabindex="-1">#</a></h2>
 <ul>
 <li><strong>Requests to the vendors you use.</strong> The agent programs and the pool send your prompts and code to the model vendors you signed in to or added a key for, under those vendors&#39; own terms. Nowhere else.</li>
-<li><strong>The relay, if it is on.</strong> When a phone or laptop is not on the Hub&#39;s network, their traffic passes through <code>relay.paddock.ing</code>, end-to-end encrypted: the relay forwards what it cannot read. Turn it off in <strong>Settings › Network &amp; privacy</strong>.</li>
+<li><strong>The relay, if it is on.</strong> When a phone or laptop is not on the Hub&#39;s network, their traffic passes through <code>relay.paddock.ing</code>, end-to-end encrypted: the relay forwards what it cannot read. Turn it off in <strong>Devices › Phones</strong>.</li>
 <li><strong>Notifications, if you allow them.</strong> A short note (&#34;an Agent needs your approval&#34;) goes from the Hub through the relay to Apple&#39;s or Google&#39;s push service. Its title and text are not encrypted on that path.</li>
 <li><strong>Updates.</strong> The app and the command-line program ask Paddock&#39;s download mirror (<code>dl.paddock.ing</code>), or GitHub when it does not answer, whether there is a new version, and check every download&#39;s signature.</li>
 <li><strong>What you set up.</strong> GitHub, when a rule watches pull requests or CI; npm, PyPI or Docker when an MCP server or a program you install comes from there.</li>
@@ -79,7 +79,7 @@
 <li>Phones and laptops connect to the Hub over an encrypted channel that only a device you paired can open. A paired device can be revoked at once from <strong>Devices</strong>.</li>
 </ul>
 <h2 id="switches">The two privacy switches<a class="hash" href="#switches" aria-hidden="true" tabindex="-1">#</a></h2>
-<p><strong>Settings › Network &amp; privacy</strong> has two switches. Both are off by default.</p>
+<p>Two switches keep what leaves this machine in check, both off by default: <strong>Mask secrets</strong> in <strong>Settings › Network &amp; privacy</strong>, and <strong>Share subscriptions on the local network</strong> in <strong>Devices › Machines › Local network</strong>.</p>
 <h3 id="mask">Mask secrets<a class="hash" href="#mask" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>With it on, the Hub&#39;s gateway replaces the secrets in what it sends a model vendor with placeholders such as <code>{{GITHUB_TOKEN_k3v9x2mq}}</code>, and puts the real values back in the vendor&#39;s answer. The Agent and the tools it runs get the real values; the vendor only ever sees placeholders.</p>
 <ul>
@@ -95,8 +95,8 @@
 <h3 id="share">Share subscriptions on the local network<a class="hash" href="#share" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>With it on, Paddock on other machines on the same local network can use this machine&#39;s pool.</p>
 <ul>
-<li>Only machines you add can: under <strong>Add a machine</strong>, <strong>Show a code</strong> gives a one-time code (good for 10 minutes, once); paste it on the other machine under <strong>Settings › Network &amp; privacy › Use another machine&#39;s pool</strong> and click <strong>Join</strong>. Pairing uses the same encrypted handshake as pairing a phone; afterwards every request is encrypted and authenticated as that machine. An unpaired machine gets nothing.</li>
-<li>While on, the Hub listens on its own port of the local network (the gateway&#39;s port + 4, 3539 by default) and Settings shows the address; off, it stops listening and connected machines are dropped at once.</li>
+<li>Only machines you add can: under <strong>Add a machine</strong>, <strong>Show a code</strong> gives a one-time code (good for 10 minutes, once); paste it on the other machine under <strong>Devices › Machines › Local network › Use another machine&#39;s pool</strong> and click <strong>Join</strong>. Pairing uses the same encrypted handshake as pairing a phone; afterwards every request is encrypted and authenticated as that machine. An unpaired machine gets nothing.</li>
+<li>While on, the Hub listens on its own port of the local network (the gateway&#39;s port + 4, 3539 by default) and Devices shows the address; off, it stops listening and connected machines are dropped at once.</li>
 <li>Credentials never leave this machine: the other machine sends model requests; this machine&#39;s gateway picks an account, calls the vendor and streams the answer back.</li>
 <li>Each machine is listed with what it used today and in all; it can be given daily request and token limits, and removed at any time (its next request is refused).</li>
 <li>On the borrowing machine, <strong>Quotas</strong> shows one more card, <strong>From &lt;machine&gt;</strong>. Routing uses its own subscriptions first and then that pool, or that pool first with <strong>Before this machine&#39;s own</strong>.</li>
@@ -108,7 +108,7 @@
 <h2 id="log">The log<a class="hash" href="#log" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Paddock keeps a log of what it did and what went wrong, on each machine, for 7 days and at most 20 MB (<strong>Settings › Storage &amp; diagnostics</strong>: on, off, normal or detailed). It never holds prompts, replies, file contents or diffs. Keys, tokens, headers, proxy passwords and pairing secrets are removed from every line before it is written, emails are shortened, and your home folder is written as <code>~</code>. The routing log records which model and account served each request, never what was said.</p>
 <h2 id="diagnostics">The diagnostics bundle<a class="hash" href="#diagnostics" aria-hidden="true" tabindex="-1">#</a></h2>
-<p><strong>Copy diagnostics…</strong> in <strong>Settings › Storage &amp; diagnostics</strong> (or <code>paddock diagnose</code>) gathers, for a problem report:</p>
+<p><strong>Copy diagnostics…</strong> in <strong>Settings › Storage &amp; diagnostics</strong> (or <code>paddock doctor</code>) gathers, for a problem report:</p>
 <ul>
 <li>Paddock&#39;s version and what this machine is;</li>
 <li>the agent programs found and their versions, and the run defaults;</li>

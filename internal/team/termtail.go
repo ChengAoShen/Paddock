@@ -280,5 +280,5 @@ func (t *termTail) add(msgs []store.Message) {
 		return
 	}
 	row, _ := t.h.db.Session(t.session)
-	t.h.teamEvent(row.Team, "terminal_turns", map[string]any{"session": t.session, "messages": len(out), "head": row.Head})
+	t.h.TeamEvent(row.Team, "terminal_turns", map[string]any{"session": t.session, "messages": len(out), "head": row.Head})
 }

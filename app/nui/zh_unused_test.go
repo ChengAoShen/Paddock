@@ -67,4 +67,8 @@ func TestZhKeysUsed(t *testing.T) {
 // zhKeyKept are zh keys whose English is not a literal in the app's code:
 // words that come from elsewhere (the Hub, the client package's data) and
 // are translated when shown.
-var zhKeyKept = map[string]bool{}
+var zhKeyKept = map[string]bool{
+	// a notice in conversations recorded before 0.0.22, when Codex was
+	// restarted to take the team tools (it no longer is)
+	"Team tools connected": true,
+}

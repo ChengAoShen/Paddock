@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"paddock/internal/agentd"
 	"paddock/internal/store"
@@ -19,7 +18,7 @@ func (e *env) put(t *testing.T, xs ...store.Session) {
 		if x.Agent == "" {
 			x.Agent = "fake"
 		}
-		if err := e.h.db.PutSession(x); err != nil {
+		if err := putRow(e.h.db, x); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -237,14 +236,8 @@ func TestAttachDetachHTTP(t *testing.T) {
 // noticesOf are the notice texts logged in a session's conversation.
 func (e *env) noticesOf(t *testing.T, id string) []string {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	ch, err := e.m.Events(ctx, id, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var out []string
-	for ev := range ch {
+	for _, ev := range e.h.ReadLog(id) {
 		if ev.Kind == agentd.EventNotice {
 			var d struct{ Message string }
 			_ = json.Unmarshal(ev.Data, &d)

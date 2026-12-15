@@ -229,7 +229,7 @@ func updateTag(c *ui.Context, w *client.Workspace, d client.Device, canReconnect
 		return
 	}
 	k := nui.Tok(c)
-	b := ui.ButtonBase(c).Height(20).Padding(0, 7).Radius(nui.RTag).Background(k.Gold.Alpha(.09)).
+	b := kit.Fill(ui.ButtonBase(c).Height(20).Padding(0, 7), k.Gold.Alpha(.09), nui.RTag).
 		Border(1, k.Gold.Alpha(.45)).Shrink(0).Tooltip(tip).Label(nui.T("Update available"))
 	if b.Hovered() {
 		b.Background(k.Gold.Alpha(.18))

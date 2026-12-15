@@ -9,6 +9,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/deliverview"
 	"paddock/app/nui/kit"
 )
 
@@ -87,8 +88,8 @@ func ovDelivWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) 
 		nui.Note(c, nui.T("No deliverables yet"))
 		return
 	}
-	ov := &pageStateOf(p.App).ovViewer
-	kit.ImageViewer(c, p, ov, imageSet(p, w, items), kit.ViewerOpts{Load: imageLoader(p, w)})
+	ov := deliverview.OverviewViewer(p.App)
+	kit.ImageViewer(c, p, ov, deliverview.ImageSet(p, w, items), kit.ViewerOpts{Load: deliverview.ImageLoader(p, w)})
 	open := func(d client.Deliverable) {
 		if d.Kind == "image" {
 			ov.Show("dlv:" + d.ID) // over the widget's images (SPEC §11.1)

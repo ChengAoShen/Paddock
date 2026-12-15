@@ -21,30 +21,30 @@ In a conversation's **⋯ › More**, and in the project's worktrees sheet:
 |---|---|---|---|
 | Archive worktree | removed | kept | kept |
 | Delete worktree | removed | removed | kept |
-| Pin worktree | kept | kept | kept; no auto-clean rule takes it |
+| Pin worktree | kept | kept | kept; no cleanup condition takes it |
 
 Opening or resuming a conversation whose worktree was archived makes the folder again from its branch. Neither is done while the Agent works or one of its terminals is open; an idle Agent is stopped first. When something would be lost (uncommitted files, git-ignored files only it has, and for Delete also commits on no other branch), Paddock says what and asks first.
 
-## Auto-clean rules {#rules}
+## Cleanup conditions {#rules}
 
-**Settings › Agents & teams › Worktree folders**. **Clean up worktree folders automatically** is the master switch (on), and each rule has its own:
+**Settings › Agents & teams › Worktree folders**. **Clean up worktree folders automatically** is the master switch (on), and each condition has its own:
 
-| Rule | Default | Takes a worktree when |
+| Condition | Default | Takes a worktree when |
 |---|---|---|
 | A teammate finished and its branch merged cleanly | **on** | a teammate reported done and its branch merged into its lead's |
 | All its commits are merged | off | every commit of it is on a base branch |
 | Unchanged for a day | off | its branch has no commit of its own and nothing is edited, for 24 hours |
 | Inactive for 30 days | off | nothing happened in it for 30 days |
 
-No rule takes a worktree within an hour of its last activity. A worktree a rule takes goes with its branch; a lead's waits until its team's other worktrees are gone. The rules run every 5 minutes.
+No condition takes a worktree within an hour of its last activity. A worktree a condition takes goes with its branch; a lead's waits until its team's other worktrees are gone. The conditions are checked every 5 minutes.
 
 A worktree is **never** removed while: its Agent runs, a terminal of it is open, it has uncommitted files or commits on no base, it has git-ignored files only it has (such as `.env`; copies from `.worktreeinclude` and build output do not count), another conversation works in it, a deliverable in it changed since Paddock saved it, it is pinned or locked, or git cannot tell its state.
 
-![Settings › Agents & teams: the worktree rules, the preview and the history](/img/docs/worktrees-en.jpg)
+![Settings › Agents & teams: the cleanup conditions, the preview and the history](/img/docs/worktrees-en.jpg)
 
-- **Preview** lists what the rules would remove now (and by which rule) and what they keep (and why).
+- **Preview** lists what the conditions would remove now (and by which one) and what they keep (and why).
 - **History** lists the last runs: how many removed and kept, and which.
-- **Clean up now** (in **Settings › Storage & diagnostics**) runs the rules at once.
+- **Clean up now** (in **Settings › Storage & diagnostics**) checks the conditions at once.
 
 ## A project's worktrees {#project}
 
@@ -57,7 +57,7 @@ A project's menu in the sidebar (its **⋯**, or a right click) › **Worktrees�
 
 ## Claude Code's own worktrees {#claude-code}
 
-Claude Code makes worktrees for its own sub-agents in `<repo>/.claude/worktrees/`, on `worktree-*` branches. For the repositories Paddock works in, they are listed too (their button shows the folder in Finder), and they can be pinned. Only the rules that are off by default ever apply to them, and never while git holds a lock on one or a process works inside one.
+Claude Code makes worktrees for its own sub-agents in `<repo>/.claude/worktrees/`, on `worktree-*` branches. For the repositories Paddock works in, they are listed too (their button shows the folder in Finder), and they can be pinned. Only the conditions that are off by default ever apply to them, and never while git holds a lock on one or a process works inside one.
 
 ## Best of versions {#versions}
 

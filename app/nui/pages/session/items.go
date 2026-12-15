@@ -6,8 +6,10 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 	"slices"
 	"strings"
+	"time"
 )
 
 // rowKind is what a row of the conversation's list shows.
@@ -39,6 +41,7 @@ type row struct {
 	key         string
 	imageDetail bool
 	planProp    *client.PlanProposal
+	planItem    string // its item in the approval queue
 }
 
 // conversation is the timeline and the composer (session.tsx
@@ -46,7 +49,8 @@ type row struct {
 // follows its end as replies stream in until the person scrolls up, and
 // keeps its place as older items load above.
 func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, panel ui.Element) {
-	if !nui.IsHistory(d.Agent) && nui.Can(w, "full") {
+	sub := d.Agent.Role == client.RoleSubagent // read-only (subview.go)
+	if !nui.IsHistory(d.Agent) && nui.Can(w, "full") && !sub {
 		st.comp.ats.Drop(c, p.App, panel)
 	}
 	k := nui.Tok(c)
@@ -65,7 +69,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	}
 	st.runs = whereRuns(p, w, d.Agent)
 	st.filesHere = filesHere(p, w, d.Agent.Device)
-	full := nui.Can(w, "full")
+	full := nui.Can(w, "full") && !sub
 	ss := splitState(p, d.Agent.ID)
 
 	hasOlder := len(d.Items) > 0 && d.Items[0].ID == client.OlderItemID
@@ -152,7 +156,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	sec := isSecretary(d.Agent)
 	var heads map[int]*turn
 	var hidden hiddenSet
-	if !sec && !p.App.Settings().TurnsOpen {
+	if !sec && !sub && !p.App.Settings().TurnsOpen { // a sub-agent's is opened to read its work
 		heads, hidden = turnsOf(items, st, w, d.Busy) // turns.go
 	}
 	var files map[int][]fileSum
@@ -248,11 +252,13 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	}
 	rows = append(rows, queueRows(d)...)
 	// The plans the Secretary Bot proposed wait at the end of its chat
-	// until the person confirms or cancels them.
+	// until the person confirms or cancels them: the queue's items
+	// (client.ProposalItems), as everywhere.
 	if isSecretary(d.Agent) && w != nil && w.Secretary != nil && w.Secretary.Session == d.Agent.ID {
-		for i := range w.Secretary.PlanProposals {
-			pp := &w.Secretary.PlanProposals[i]
-			rows = append(rows, row{kind: rowPlanProp, key: "\x00plan:" + pp.ID, planProp: pp})
+		for _, a := range client.ProposalItems(w) {
+			if pr := a.Proposal; pr.Plan != nil && pr.ProposedBy != client.ProposedByPersonQuick {
+				rows = append(rows, row{kind: rowPlanProp, key: "\x00plan:" + pr.ID, planProp: pr.Plan, planItem: a.ID})
+			}
 		}
 	}
 	// The last reply streams in (pace and fade) only once it grows while
@@ -302,7 +308,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		return i
 	}
 	st.list.FollowEnd = true
-	st.list.FollowAnimation = &ui.Smooth
+	st.list.FollowAnimation = st.followGlide(items, time.Now()) // follow.go
 	if hasOlder && history && !st.noMore && !st.loadingOlder {
 		if first, lastV := st.list.Visible(); first == 0 && lastV > 0 {
 			loadOlder(p, st, all)
@@ -360,7 +366,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			case rowThinking:
 				column(c, func() { thinkingRow(c, st, d) })
 			case rowPlanProp:
-				column(c, func() { planProposalCard(c.Key(r.key), p, st, w, *r.planProp) })
+				column(c, func() { planProposalCard(c.Key(r.key), p, st, w, r.planItem, *r.planProp) })
 			}
 		}).Fill().Padding(pad, right, 8, pad).Gap(16).Justify(listJustify(p.App, p.Phone)).Selectable().Label(nui.T("Conversation"))
 		nui.Vertical(list, nil) // a gesture down over a wide table or code moves it
@@ -371,7 +377,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 					// anything: why, not "send the first prompt", which waits
 					// for an agent that is not there
 					text, raw := nui.PlainError(why)
-					ui.Column(c).Gap(6).Padding(8, 12).Radius(nui.RTile).Background(k.RedBG).Border(1, k.Red.Alpha(.4)).Children(func() {
+					kit.Fill(ui.Column(c).Gap(6).Padding(8, 12), k.RedBG, nui.RTile).Border(1, k.Red.Alpha(.4)).Children(func() {
 						ui.Text(c, nui.T("The agent did not start")).FontSize(nui.FSSm).FontWeight(600).TextColor(k.RedFG)
 						ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.RedFG).Tooltip(raw)
 						ui.Text(c, nui.T("Send a message to start it again.")).FontSize(nui.FSXs).TextColor(k.Text3)

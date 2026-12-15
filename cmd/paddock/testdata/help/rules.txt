@@ -1,0 +1,27 @@
+paddock rules: what starts work by itself: WHEN → WHERE → WHAT
+
+Usage:
+  paddock rules [list] [--json]
+  paddock rules add --when KIND [FLAGS] "text"     the text is the task, the goal or the hand-off's note
+  paddock rules remove|run|enable|disable ID       run: now, as if its time or event had come
+  paddock rules runs ID [--json]                   its runs, newest first
+
+They need the Hub's agent service (paddock hub start).
+WHEN (--when):
+  schedule  --cron "0 9 * * 1-5" [--tz Zone] [--missed skip|once|all]
+  git       [--branch main]                       new commits on a branch
+  github    [--repo o/r] [--events pr_opened,ci_failed] [--branch B] [--interval 5m]
+  files     [--patterns "src/**/*.go,*.md"] [--dirs src] [--debounce 2s]
+  webhook                                         POST /v1/hooks/ID with the rule's token
+  watch     --source pr --pr 12 | --source ci --ref main | --source deploy --command CMD [--until REGEXP]
+            until the PR is merged or closed, CI passes, the deploy check passes
+  done      --place SESSION                       a place finished its work
+WHERE: --to SESSION (a place: whoever has it now), or a new team each time:
+  [--dir D | --project P] [--shape single|lead_workers|versions|review|pipeline|SAVED] [--agent A --model M …]
+WHAT (--do): task (default) | goal | handoff (to --to, with the finished place's result) |
+  review (--to's changes: [--review-what uncommitted|branch|commit] [--review-base B] [--review-commit C]
+          [--review-by self|advisor|SESSION|agent[:model]]; the text is a note to the reviewer)
+Examples:
+  paddock rules add --when schedule --cron "0 9 * * 1-5" --do goal "keep the build green"
+  paddock rules add --when github --events pr_opened --to SESSION --do review --review-what branch --review-by codex
+  paddock rules add --when done --place s_writer --to s_reviewer --do handoff "check it"

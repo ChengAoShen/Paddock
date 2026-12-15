@@ -184,8 +184,8 @@ func (g *gview) edges(cu Culled) {
 					}
 				}
 			}
-			if anim {
-				p.AnimationFrameRate(30)
+			if anim && g.shown() {
+				p.AnimationFrameRate(flowFPS)
 			}
 		})
 	})

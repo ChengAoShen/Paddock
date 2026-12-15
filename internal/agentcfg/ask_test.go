@@ -55,7 +55,7 @@ func TestAskBeforeChanges(t *testing.T) {
 		t.Fatalf("extension left: %v", err)
 	}
 
-	l := Apply("opencode", "", "fake/x", "ask", "", Settings{})
+	l := Apply("opencode", "fake/x", "ask", "", Settings{})
 	if perm := l.JSONEnv["OPENCODE_CONFIG_CONTENT"]["permission"].(map[string]any); perm["edit"] != "ask" || perm["bash"] != "ask" {
 		t.Fatalf("opencode: %+v", l.JSONEnv)
 	}

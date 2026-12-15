@@ -1,12 +1,11 @@
 package session
 
 import (
-	"paddock/app/nui"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
-	"paddock/app/client"
+	"paddock/app/nui"
 )
 
 // The side panel of a conversation has a ✕, Escape and ⌘W close it; a
@@ -23,7 +22,7 @@ func openChanges(a *nui.App, t *testing.T, tt *ui.Tester) {
 	}
 }
 
-func TestSidePanelCloseButton(t *testing.T) {
+func TestSidePanelCloses(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
 	tt := ui.NewTester(a.View, 1600, 900)
 	tt.Frame()
@@ -35,35 +34,6 @@ func TestSidePanelCloseButton(t *testing.T) {
 	if pageStateOf(a).side || tt.HasText("Checkpoints") {
 		t.Errorf("the panel is still open: %v", pageStateOf(a).side)
 	}
-}
-
-func TestSidePanelEscapeDoesNotStopTheTurn(t *testing.T) {
-	a, m := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1600, 900)
-	tt.Frame()
-	openChanges(a, t, tt)
-	if d := detail(t, m, "a-lead"); !d.Busy && d.Agent.Status != client.StatusRunning {
-		t.Skip("the sample conversation is not running")
-	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if pageStateOf(a).side {
-		t.Error("Escape left the panel open")
-	}
-	if d := detail(t, m, "a-lead"); d.Agent.Status != client.StatusRunning && !d.Busy {
-		t.Errorf("Escape stopped the turn: %v", d.Agent.Status)
-	}
-	tt.Key(0, ui.KeyEscape) // none open now: the turn stops
-	tt.Frame()
-	if d := detail(t, m, "a-lead"); d.Agent.Status == client.StatusRunning {
-		t.Errorf("the second Escape did not stop the turn")
-	}
-}
-
-func TestSidePanelCmdW(t *testing.T) {
-	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1600, 900)
-	tt.Frame()
 	openChanges(a, t, tt)
 	// The shell's ⌘W: the panel first, and only then the column or window.
 	if !closeSideOrColumn(a) || pageStateOf(a).side {

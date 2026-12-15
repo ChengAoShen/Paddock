@@ -17,14 +17,7 @@ import (
 func TestPromptAck(t *testing.T) {
 	m := newManager(t)
 	ctx := context.Background()
-	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, err := m.Events(ctx, meta.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	meta, ch := create(t, m, CreateRequest{Agent: "fake", Dir: t.TempDir()})
 	until(t, m, ch, "", isKind(EventReady))
 	srv := httptest.NewServer(m.Handler())
 	defer srv.Close()

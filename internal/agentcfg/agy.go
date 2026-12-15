@@ -5,9 +5,18 @@ import (
 	"strings"
 )
 
+// agyGatewayArgs point agy at the gateway's Gemini entry (its
+// capability row's GatewayArgs, and its terminal's).
+var agyGatewayArgs = []string{"--settings", `{"modelProvider":"gemini"}`}
+
 var agyAgent = &Agent{
 	ID: "antigravity", Name: "Antigravity CLI", Icon: "antigravity", Bin: "agy",
-	Docs: "https://antigravity.google/docs/cli/", ACP: []string{"agy", "acp"}, ACPNative: true, // agy 1.5.0+; sign in once with `agy`
+	Docs: "https://antigravity.google/docs/cli/", ACP: []string{"agy", "acp"}, ACPBuiltin: true, // agy 1.5.0+; sign in once with `agy`
+	// Through the pool it is given the gateway's Gemini entry and its key
+	// (GatewayEnv in capability.go), and needs no Google sign-in.
+	ACPInstall: "install Antigravity CLI, then sign in with `agy` (see antigravity.google/docs/cli/acp.md)",
+	TUI: &TUI{Command: "agy", Resume: []string{"--conversation", "{session}"}, Model: []string{"--model", "{model}"},
+		Gateway: agyGatewayArgs},
 	Install: []Installer{
 		{Via: "script", OS: unix, Cmd: "curl -fsSL https://antigravity.google/cli/install.sh | bash"},
 		{Via: "script", OS: []string{"windows"}, Cmd: "irm https://antigravity.google/cli/install.ps1 | iex"},

@@ -5,13 +5,19 @@ import (
 	"testing"
 )
 
-// The Chinese says Agent, not 智能体 (the pool's confirmation of copying a
-// sign-in to the Hub said 智能体).
+// The Chinese uses the app's one word for each thing (0.0.22's wording
+// pass): Agent, not 智能体 (the pool's confirmation of copying a sign-in
+// to the Hub said 智能体); 扩展, not 插件; 额度页, not 订阅页; 没打开,
+// not 未设置; 进行中, not 运行中; 休眠所有空闲, not 休眠全部待命; 计划,
+// not 日程.
 func TestZhSaysAgent(t *testing.T) {
+	banned := []string{"智能体", "插件", "订阅页", "未设置", "运行中", "休眠全部待命", "日程"}
 	for _, m := range []map[string]string{zhStrings, zhNative, agentdExact} {
 		for k, v := range m {
-			if strings.Contains(v, "智能体") {
-				t.Errorf("%q → %q", k, v)
+			for _, b := range banned {
+				if strings.Contains(v, b) {
+					t.Errorf("%q → %q says %s", k, v, b)
+				}
 			}
 		}
 	}

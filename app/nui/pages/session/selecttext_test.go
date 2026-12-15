@@ -3,6 +3,7 @@ package session
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -83,16 +84,21 @@ func TestSelectTextFromReplyOnPhone(t *testing.T) {
 	}
 }
 
-// The side question's answer has Select text next to Copy; the sheet opens
-// over the side sheet, and closing it leaves the side sheet open.
+// On a phone the side question is a sheet; its answer has Select text
+// next to Copy; the select sheet opens over the side sheet, and closing it
+// leaves the side sheet open.
 func TestSelectTextFromSideAnswer(t *testing.T) {
 	a, m := newApp(t, "/session/a-lead", true)
+	m.SetTurnTime(sideTime)
 	tt := ui.NewTester(a.PhoneView("/session/a-lead"), 402, 874)
 	tt.Frame()
 	if err := tt.Click("Side question"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	if !pageStateOf(a).states["a-lead"].btw.open || !tt.HasText("Close side question") {
+		t.Fatalf("no sheet: %q", tt.Texts())
+	}
 	if err := tt.Click("Ask a side question"); err != nil {
 		t.Fatal(err)
 	}
@@ -103,6 +109,9 @@ func TestSelectTextFromSideAnswer(t *testing.T) {
 	}
 	tt.Frame()
 	answer := agentText(sideAnswered(t, m, tt, "a-lead", 1))
+	if !tt.HasText("is it stuck?") || !tt.HasText(strings.SplitN(answer, ".", 2)[0]) {
+		t.Errorf("phone sheet: %q", tt.Texts())
+	}
 	if err := tt.Click("Select text"); err != nil {
 		t.Fatalf("%v; %q", err, tt.Texts())
 	}

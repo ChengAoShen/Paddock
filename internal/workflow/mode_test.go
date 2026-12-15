@@ -220,7 +220,7 @@ func TestRuleRunToldItsEvent(t *testing.T) {
 	rt := newFakeRT()
 	e := openTest(t, rt, nil)
 	defer e.Close()
-	x, err := e.SaveRule(Rule{When: When{Kind: WhenWebhook}, Where: Where{Dir: t.TempDir()}, What: What{Text: "Summarise the deploy."}})
+	x, err := e.SaveRule(AutoRule{When: When{Kind: WhenWebhook}, Where: Where{Dir: t.TempDir()}, What: What{Text: "Summarise the deploy."}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestWatchDeployChecksInTheProject(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "deployed"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	x, err := e.SaveRule(Rule{When: When{Kind: WhenWatch, Source: WatchDeploy, Command: "test -f deployed"}, Where: Where{Dir: dir}, What: What{Text: "fix the deploy"}})
+	x, err := e.SaveRule(AutoRule{When: When{Kind: WhenWatch, Source: WatchDeploy, Command: "test -f deployed"}, Where: Where{Dir: dir}, What: What{Text: "fix the deploy"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestUnattendedRunStopsItsAgents(t *testing.T) {
 	rt := newFakeRT()
 	e := openTest(t, rt, nil)
 	defer e.Close()
-	x, err := e.SaveRule(Rule{When: When{Kind: WhenWebhook}, Where: Where{Dir: t.TempDir()}, What: What{Text: "g"}})
+	x, err := e.SaveRule(AutoRule{When: When{Kind: WhenWebhook}, Where: Where{Dir: t.TempDir()}, What: What{Text: "g"}})
 	if err != nil {
 		t.Fatal(err)
 	}

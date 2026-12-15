@@ -77,20 +77,57 @@ func lineSeq(line []byte) (int64, bool) {
 }
 
 // scanEvents calls fn with each line of a session's log that may hold an
-// event after since, in order: the lines whose seq it can read without
-// decoding and is not after since are skipped. It reads what waits in
-// the open log first.
-// It returns the index as it now is (nil when there is no log).
+// event after since, in order: the archive's frames that can hold one
+// (logarchive.go), a .sealing file, then the tail, whose lines with a
+// seq it can read without decoding and not after since are skipped.
+// Lines read twice (a seal ending during the read, or cut short by a
+// crash) are dropped by their seq. It reads what waits in the open log
+// first.
+// It returns the tail's index as it now is (nil when there is no tail).
 func (s *Store) scanEvents(id string, since int64, fn func(line []byte)) (*seqIndex, error) {
 	s.Flush(id)
-	f, err := os.Open(filepath.Join(s.Dir(id), "events.jsonl"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
+	g, err := s.openSegs(id)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer g.close()
+	var floor int64 // the highest seq of the files before the tail
+	if g.arc != nil {
+		if err := scanArchive(g.arc, g.ax, since, fn); err != nil {
+			return nil, err
+		}
+		floor = g.ax.last
+	}
+	if g.sealing != nil {
+		f := floor
+		if err := eachLine(g.sealing, func(t []byte) {
+			seq := anySeq(t)
+			floor = max(floor, seq)
+			if q, ok := lineSeq(t); ok && (q <= since || q <= f) {
+				return
+			}
+			fn(t)
+		}); err != nil {
+			return nil, err
+		}
+	}
+	if g.tail == nil {
+		return nil, nil
+	}
+	if floor > 0 {
+		inner := fn
+		fn = func(t []byte) {
+			if seq, ok := lineSeq(t); ok && seq <= floor {
+				return // read already, from the archive
+			}
+			inner(t)
+		}
+	}
+	return s.scanTail(id, g.tail, since, fn)
+}
+
+// scanTail is scanEvents for the tail, open as f.
+func (s *Store) scanTail(id string, f *os.File, since int64, fn func(line []byte)) (*seqIndex, error) {
 	fi, err := f.Stat()
 	if err != nil {
 		return nil, err
@@ -122,13 +159,15 @@ func (s *Store) scanEvents(id string, since int64, fn func(line []byte)) (*seqIn
 		}
 	}
 	br := bufio.NewReaderSize(f, 1<<16)
+	var buf []byte // the line being read, reused: fn must not keep it
 	pos := off
 	lastMark := int64(-seqMarkEvery)
 	if n := len(work.marks); n > 0 {
 		lastMark = work.marks[n-1].off
 	}
 	for {
-		line, rerr := br.ReadBytes('\n')
+		line, rerr := readLine(br, buf[:0])
+		buf = line
 		at := pos
 		pos += int64(len(line))
 		whole := len(line) > 0 && line[len(line)-1] == '\n'
@@ -169,6 +208,23 @@ func (s *Store) scanEvents(id string, since int64, fn func(line []byte)) (*seqIn
 	return &work, nil
 }
 
+// readLine appends the next line of br (with its '\n', if it has one) to
+// buf and returns it: one buffer for every line of a log, where
+// ReadBytes made a new one for each (gigabytes of garbage for a Hub
+// reading its logs at start).
+func readLine(br *bufio.Reader, buf []byte) ([]byte, error) {
+	for {
+		part, err := br.ReadSlice('\n')
+		buf = append(buf, part...)
+		if err != bufio.ErrBufferFull {
+			if cap(buf) > 4<<20 && len(buf) < 1<<20 {
+				buf = bytes.Clone(buf) // let a huge line's buffer go
+			}
+			return buf, err
+		}
+	}
+}
+
 // markHolds reports whether the line at off still begins with the seq
 // the index marked there.
 func markHolds(f *os.File, off int64, x *seqIndex) bool {
@@ -185,30 +241,117 @@ func markHolds(f *os.File, off int64, x *seqIndex) bool {
 }
 
 // LastSeq returns the seq of the last event in a session's log (0 when
-// it has none), reading only what the index has not seen.
+// it has none), reading only what the indexes have not seen: an archive
+// answers from its frames' headers.
 func (s *Store) LastSeq(id string) (int64, error) {
+	s.Flush(id)
+	g, err := s.openSegs(id)
+	if err != nil {
+		return 0, err
+	}
+	defer g.close()
+	var last int64
+	if g.ax != nil {
+		last = g.ax.last
+	}
+	if g.sealing != nil {
+		n, err := maxSeq(g.sealing)
+		if err != nil {
+			return 0, err
+		}
+		last = max(last, n)
+	}
+	if g.tail == nil {
+		return last, nil
+	}
 	var from int64
 	s.seqMu.Lock()
 	if x := s.seqs[id]; x != nil && !x.unordered {
 		from = x.last
 	}
 	s.seqMu.Unlock()
-	x, err := s.scanEvents(id, from, func([]byte) {})
-	if err != nil || x == nil {
+	x, err := s.scanTail(id, g.tail, from, func([]byte) {})
+	if err != nil {
 		return 0, err
 	}
 	if !x.unordered && x.covered > 0 {
-		return x.last, nil
+		return max(last, x.last), nil
 	}
 	// a log of an unusual shape: its lines are decoded
-	var last int64
-	_, err = s.scanEvents(id, 0, func(line []byte) {
-		var e struct {
-			Seq int64 `json:"seq"`
+	if _, err := g.tail.Seek(0, io.SeekStart); err != nil {
+		return 0, err
+	}
+	n, err := maxSeq(g.tail)
+	return max(last, n), err
+}
+
+// TailSeq returns the seq of the last line of a session's log (0 when it
+// has none), read from the end of the tail: a log of tens of MB is not
+// read to learn where it ends. With no tail, or a seal under way, it is
+// LastSeq (an archive answers from its frames' headers). A last line of
+// another shape is decoded.
+func (s *Store) TailSeq(id string) (int64, error) {
+	s.Flush(id)
+	if _, err := os.Stat(filepath.Join(s.Dir(id), logSealing)); err == nil {
+		return s.LastSeq(id)
+	}
+	f, err := os.Open(filepath.Join(s.Dir(id), "events.jsonl"))
+	if errors.Is(err, os.ErrNotExist) {
+		return s.LastSeq(id)
+	}
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	end := fi.Size()
+	// skip the trailing newlines and spaces
+	var c [1]byte
+	for end > 0 {
+		if _, err := f.ReadAt(c[:], end-1); err != nil {
+			return 0, err
 		}
-		if json.Unmarshal(line, &e) == nil {
-			last = max(last, e.Seq)
+		if c[0] != '\n' && c[0] != '\r' && c[0] != ' ' && c[0] != '\t' {
+			break
 		}
-	})
-	return last, err
+		end--
+	}
+	if end == 0 {
+		return s.LastSeq(id) // an empty tail: the archive's
+	}
+	// back to the start of the last line, a block at a time
+	start := int64(0)
+	const block = 64 << 10
+	b := make([]byte, block)
+	for at := end; at > 0; {
+		n := int64(block)
+		if at < n {
+			n = at
+		}
+		if _, err := f.ReadAt(b[:n], at-n); err != nil {
+			return 0, err
+		}
+		if i := bytes.LastIndexByte(b[:n], '\n'); i >= 0 {
+			start = at - n + int64(i) + 1
+			break
+		}
+		at -= n
+	}
+	var head [40]byte
+	k, _ := f.ReadAt(head[:], start)
+	if seq, ok := lineSeq(head[:k]); ok {
+		return seq, nil
+	}
+	line := make([]byte, end-start)
+	if _, err := f.ReadAt(line, start); err != nil {
+		return 0, err
+	}
+	var e struct {
+		Seq int64 `json:"seq"`
+	}
+	_ = json.Unmarshal(line, &e)
+	return e.Seq, nil
 }

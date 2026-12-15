@@ -36,10 +36,10 @@
     <a href="../conversations/">Conversations</a>
     <a href="../teams/">Teams</a>
     <a href="../board/">Board and Graph</a>
-    <a href="../rules/">Plan and rules</a>
+    <a href="../plan/">Plan and rules</a>
     <a href="../deliverables/">Deliverables</a>
     <a href="../worktrees/">Worktrees</a>
-    <a href="../subscriptions/">Quotas and the pool</a>
+    <a href="../quotas/">Quotas and the pool</a>
     <a href="../routing/">Routing and groups</a>
     <a href="../agents/">Agent programs</a>
     <a href="../extensions/">Extensions</a>
@@ -89,12 +89,12 @@
 <h2 id="projects">In your projects<a class="hash" href="#projects" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Each Agent of a team works in its own git worktree under <code>.paddock/worktrees/</code> in the repository, and files you attach are copied to <code>.paddock/attachments/</code> there. Which worktrees Paddock removes by itself, and what it never removes: see <a href="../worktrees/#rules">Worktrees</a>.</p>
 <h2 id="programs">The agent programs&#39; own folders<a class="hash" href="#programs" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Claude Code, Codex and the others keep their own data where they always do (<code>~/.claude</code>, <code>~/.codex</code>…). Paddock changes their files only when you set a program up for the pool or sync the library, and keeps a copy first (see the table). <strong>Revert</strong> on <strong>Agent programs</strong>, or <code>paddock restore AGENT</code>, puts a program&#39;s settings back.</p>
+<p>Claude Code, Codex and the others keep their own data where they always do (<code>~/.claude</code>, <code>~/.codex</code>…). Paddock changes their files only when you set a program up for the pool or sync the library, and keeps a copy first (see the table). <strong>Revert</strong> on <strong>Agent programs</strong>, or <code>paddock agents restore AGENT</code>, puts a program&#39;s settings back.</p>
 <h2 id="backup">Back up<a class="hash" href="#backup" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Quit Paddock (<kbd>⌘Q</kbd>) and copy the data folder. It holds API keys and sign-ins: keep the copy private.</p>
 <h2 id="remove">Remove everything<a class="hash" href="#remove" aria-hidden="true" tabindex="-1">#</a></h2>
 <ol>
-<li>On <strong>Agent programs</strong>, <strong>Revert</strong> each program you set up (or <code>paddock restore AGENT</code>).</li>
+<li>On <strong>Agent programs</strong>, <strong>Revert</strong> each program you set up (or <code>paddock agents restore AGENT</code>).</li>
 <li>Archive or delete the worktrees you no longer need, from a project&#39;s <strong>Worktrees…</strong> sheet (see <a href="../worktrees/#project">Worktrees</a>).</li>
 <li>Quit Paddock and delete the data folder and the app.</li>
 </ol>

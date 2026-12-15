@@ -1,0 +1,18 @@
+paddock workflows: start and follow workflows: goals, pipelines
+
+Usage:
+  paddock workflows [list] [--json]                 built-in and saved workflows
+  paddock workflows start [FLAGS] WORKFLOW "goal"   start one (a kind or a saved id)
+  paddock workflows runs [--status S] [--workflow W] [--rule R] [-n N] [--json]
+  paddock workflows show RUN [--json]
+  paddock workflows stop|pause|resume RUN
+  paddock workflows continue|end APPROVAL           answer a limit approval
+
+workflows start flags:
+  --dir D | --project P      where (default .)
+  --agent A [--model M]      the lead, or the goal's agent
+  --stage name=agent[:model]=prompt   a pipeline stage (repeatable, in order)
+  --max-iterations N, --max-cost USD, --max-time 2h   limits
+  --yes                      approve every permission request of the agents
+  --title T
+They need the Hub's agent service (paddock hub start).

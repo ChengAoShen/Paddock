@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -26,6 +25,18 @@ func sse(w http.ResponseWriter, events ...string) {
 	for _, e := range events {
 		fmt.Fprint(w, e, "\n\n")
 	}
+}
+
+// anthropicText answers a whole Anthropic stream of one text block.
+func anthropicText(w http.ResponseWriter, text string) {
+	js, _ := json.Marshal(text)
+	sse(w,
+		`event: message_start`+"\n"+`data: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"x","content":[],"usage":{"input_tokens":10,"output_tokens":0}}}`,
+		`event: content_block_start`+"\n"+`data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`event: content_block_delta`+"\n"+`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":`+string(js)+`}}`,
+		`event: content_block_stop`+"\n"+`data: {"type":"content_block_stop","index":0}`,
+		`event: message_delta`+"\n"+`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`,
+		`event: message_stop`+"\n"+`data: {"type":"message_stop"}`)
 }
 
 // anthropicUp answers with text, or a tool call when tools are offered.
@@ -102,14 +113,7 @@ func responsesUp(seen *atomic.Value) http.HandlerFunc {
 
 func newGW(t *testing.T, cfg *config.Config) *httptest.Server {
 	t.Helper()
-	f := false
-	cfg.Discover = &f
-	g, errs := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	for _, e := range errs {
-		t.Fatal(e)
-	}
-	s := httptest.NewServer(g.Handler())
-	t.Cleanup(s.Close)
+	_, s := newGateway(t, cfg)
 	return s
 }
 
@@ -544,18 +548,11 @@ func TestFailoverModes(t *testing.T) {
 // TestPutSettings: the failover setting changes at run time and is written
 // into gateway.json beside the user's other keys.
 func TestPutSettings(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "gateway.json")
-	os.WriteFile(path, []byte(`{"listen":"127.0.0.1:9","providers":[]}`), 0o600)
-	old := SettingsPath
-	SettingsPath = func() string { return path }
-	defer func() { SettingsPath = old }()
+	path := settingsAt(t, t.TempDir(), `{"listen":"127.0.0.1:9","providers":[]}`)
 	gw := newGW(t, &config.Config{})
-	req, _ := http.NewRequest(http.MethodPut, gw.URL+"/paddock/settings", strings.NewReader(`{"failover":"quota"}`))
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil || resp.StatusCode != 200 {
-		t.Fatalf("put: %v %v", err, resp)
+	if c, b := do(t, "PUT", gw.URL+"/paddock/settings", `{"failover":"quota"}`); c != 200 {
+		t.Fatalf("put: %d %s", c, b)
 	}
-	resp.Body.Close()
 	var st Status
 	r2, _ := http.Get(gw.URL + "/paddock/status")
 	json.NewDecoder(r2.Body).Decode(&st)
@@ -564,8 +561,7 @@ func TestPutSettings(t *testing.T) {
 	if st.Failover != "quota" || !strings.Contains(string(b), `"failover": "quota"`) || !strings.Contains(string(b), `"listen": "127.0.0.1:9"`) {
 		t.Fatalf("status %q, file %s", st.Failover, b)
 	}
-	req, _ = http.NewRequest(http.MethodPut, gw.URL+"/paddock/settings", strings.NewReader(`{"failover":"sometimes"}`))
-	if resp, _ := http.DefaultClient.Do(req); resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("bad value accepted: %d", resp.StatusCode)
+	if c, _ := do(t, "PUT", gw.URL+"/paddock/settings", `{"failover":"sometimes"}`); c != http.StatusBadRequest {
+		t.Fatalf("bad value accepted: %d", c)
 	}
 }

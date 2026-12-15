@@ -41,7 +41,9 @@ func launchOf(t *testing.T, m *Manager, direct bool, vars string) (string, strin
 	if err := m.Prompt(ctx, meta.ID, PromptRequest{Text: "launch " + vars}); err != nil {
 		t.Fatal(err)
 	}
-	return meta.ID, until(t, m, ch, "", isKind(EventTurnEnd)) + "\n"
+	// Paddock's driver of Claude Code takes the overrides as the JSON of
+	// its --settings argument: read here unquoted.
+	return meta.ID, strings.ReplaceAll(until(t, m, ch, "", isKind(EventTurnEnd)), `\"`, `"`) + "\n"
 }
 
 // A direct session sees none of the gateway's variables the Hub's own
@@ -108,15 +110,16 @@ func TestDirectOverWiredSettings(t *testing.T) {
 	}
 }
 
-// A running direct session is not switched to a model only the pool has:
-// its own sign-in could not run it.
-func TestDirectSessionRefusesPoolModelInPlace(t *testing.T) {
+// A running direct session given a model only the pool has goes through
+// the gateway for it (its own sign-in could not run it), on the same
+// conversation, rather than set it in place.
+func TestDirectSessionGoesThroughThePoolForAPoolModel(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := claudeFake(t)
 	id, _ := launchOf(t, m, true, "")
-	_, err := m.SetConfig(context.Background(), id, ConfigSetRequest{ID: "model", Value: "group/coding"})
-	if err == nil || !strings.Contains(err.Error(), "quota pool") {
-		t.Fatalf("err %v", err)
+	meta, err := m.SetConfig(context.Background(), id, ConfigSetRequest{ID: "model", Value: "group/coding"})
+	if err != nil || !meta.Gateway || meta.Model != "group/coding" {
+		t.Fatalf("%+v %v", meta, err)
 	}
 }
 

@@ -16,7 +16,6 @@ func TestDefaultIsZero(t *testing.T) {
 	for name, d := range map[string]Default{
 		"model":   {Model: "opus"},
 		"direct":  {Direct: true},
-		"driver":  {Driver: "native"},
 		"compact": {Settings: Settings{Compact: &Compact{Auto: ptr(false)}}},
 		"at":      {Settings: Settings{Compact: &Compact{At: .8}}},
 		"turns":   {Settings: Settings{MaxTurns: 3}},
@@ -82,7 +81,7 @@ func TestDefaultsSettingsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := old["claude"]; c.Model != "opus" || c.Mode != "acceptEdits" || c.Effort != "high" || !c.Direct || c.Driver != "native" || !c.Settings.IsZero() || old["codex"].Device != "build" {
+	if c := old["claude"]; c.Model != "opus" || c.Mode != "acceptEdits" || c.Effort != "high" || !c.Direct || !c.Settings.IsZero() || old["codex"].Device != "build" {
 		t.Fatalf("an older defaults.json: %+v", old)
 	}
 }
@@ -101,28 +100,18 @@ func TestApply(t *testing.T) {
 		own     bool
 		skipped []string
 	}
-	dirs := []string{"/data", "/more"}
 	for _, tc := range []struct {
-		name                                 string
-		program, driver, model, mode, effort string
-		s                                    Settings
-		want                                 want
+		name                         string
+		program, model, mode, effort string
+		s                            Settings
+		want                         want
 	}{
-		{name: "claude adapter", program: "claude", model: "opus", effort: "high", s: full, want: want{
-			env:  map[string]string{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "80", "X": "1"},
-			args: []string{"--debug"}, dirs: dirs, prompt: "Be brief.",
-			meta:    `{"claudeCode":{"options":{"maxBudgetUsd":2.5,"maxTurns":30,"settings":{"autoCompactEnabled":false}}}}`,
-			options: map[string]any{"fast": true}}},
-		{name: "claude native", program: "claude", driver: "native", model: "opus", effort: "high", s: full, want: want{
+		{name: "claude", program: "claude", model: "opus", effort: "high", s: full, want: want{
 			env: map[string]string{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "80", "X": "1"},
 			meta: `{"paddock":{"args":["--settings","{\"autoCompactEnabled\":false}","--max-turns","30","--max-budget-usd","2.5",` +
 				`"--add-dir","/data","--add-dir","/more","--append-system-prompt","Be brief.","--debug"],"effort":"high","model":"opus"}}`,
 			options: map[string]any{"fast": true}, own: true}},
-		{name: "claude extras, adapter", program: "claude", s: Settings{OutputStyle: " Explanatory ", HooksOff: true,
-			AllowedTools: []string{"Bash(git diff:*)", "WebSearch", " ", "WebSearch"}, DisallowedTools: []string{"Edit"}}, want: want{
-			meta: `{"claudeCode":{"options":{"allowedTools":["Bash(git diff:*)","WebSearch"],"disallowedTools":["Edit"],` +
-				`"settings":{"disableAllHooks":true,"outputStyle":"Explanatory"}}}}`}},
-		{name: "claude extras, native", program: "claude", driver: "native", s: Settings{OutputStyle: "my-style", HooksOff: true,
+		{name: "claude extras", program: "claude", s: Settings{OutputStyle: "my-style", HooksOff: true,
 			AllowedTools: []string{"Bash(git diff:*)", "WebSearch"}, DisallowedTools: []string{"Edit"}}, want: want{own: true,
 			meta: `{"paddock":{"args":["--allowedTools","Bash(git diff:*)","WebSearch","--disallowedTools","Edit",` +
 				`"--settings","{\"disableAllHooks\":true,\"outputStyle\":\"my-style\"}"]}}`}},
@@ -130,21 +119,13 @@ func TestApply(t *testing.T) {
 			env: map[string]string{"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"}}},
 		{name: "claude window too small", program: "claude", s: Settings{Compact: &Compact{Tokens: 5000}}, want: want{
 			skipped: []string{"compact at fewer than 100000 tokens"}}},
-		{name: "claude native, nothing set", program: "claude", driver: "native", want: want{own: true}},
-		{name: "codex adapter", program: "codex", model: "gpt-6.2-sol", effort: "high",
-			s: Settings{Compact: &Compact{Tokens: 150000}, Dirs: []string{"/data"}, Instructions: "Be brief.", Options: map[string]any{"web_search": "live", "fast-mode": true}, Args: []string{"--x"}},
-			want: want{args: []string{"--x"}, prompt: "Be brief.",
-				jsonEnv: `{"CODEX_CONFIG":{"model":"gpt-6.2-sol","model_auto_compact_token_limit":150000,"sandbox_workspace_write":{"writable_roots":["/data"]},"web_search":"live"}}`,
-				options: map[string]any{"fast-mode": true}}},
-		{name: "codex native", program: "codex", driver: "native", model: "gpt-6.2-sol", effort: "high",
+		{name: "claude, nothing set", program: "claude", want: want{own: true}},
+		{name: "codex", program: "codex", model: "gpt-6.2-sol", effort: "high",
 			s: Settings{Compact: &Compact{Tokens: 150000}, Dirs: []string{"/data"}, Instructions: "Be brief.", Options: map[string]any{"web_search": "live"}, Args: []string{"-c", "a=1"}},
 			want: want{own: true,
 				meta: `{"paddock":{"args":["-c","sandbox_workspace_write.writable_roots=[\"/data\"]","-c","a=1"],` +
 					`"config":{"model_auto_compact_token_limit":150000,"web_search":"live"},"effort":"high","instructions":"Be brief.","model":"gpt-6.2-sol"}}`}},
-		{name: "codex extras, adapter", program: "codex",
-			s:    Settings{NetworkAccess: ptr(true), ApprovalsReviewer: "auto_review", Dirs: []string{"/data"}, Options: map[string]any{"web_search": "disabled"}},
-			want: want{dirs: nil, jsonEnv: `{"CODEX_CONFIG":{"approvals_reviewer":"auto_review","sandbox_workspace_write":{"network_access":true,"writable_roots":["/data"]},"web_search":"disabled"}}`}},
-		{name: "codex extras, native", program: "codex", driver: "native", s: Settings{NetworkAccess: ptr(false), ApprovalsReviewer: "user", Options: map[string]any{"web_search": "cached"}},
+		{name: "codex extras", program: "codex", s: Settings{NetworkAccess: ptr(false), ApprovalsReviewer: "user", Options: map[string]any{"web_search": "cached"}},
 			want: want{own: true, meta: `{"paddock":{"args":["-c","sandbox_workspace_write.network_access=false"],"config":{"approvals_reviewer":"user","web_search":"cached"}}}`}},
 		{name: "codex has no output style", program: "codex", s: Settings{OutputStyle: "Concise", HooksOff: true, AllowedTools: []string{"Read"}, Sandbox: true},
 			want: want{skipped: []string{"allowed and disallowed tools", "hooks off", "output style", "sandbox"}}},
@@ -181,8 +162,10 @@ func TestApply(t *testing.T) {
 				skipped: []string{"max turns"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			l := Apply(tc.program, tc.driver, tc.model, tc.mode, tc.effort, tc.s)
+			l := Apply(tc.program, tc.model, tc.mode, tc.effort, tc.s)
 			w := tc.want
+			// Paddock's drivers take the model and effort at launch.
+			w.own = w.own || tc.program == "claude" || tc.program == "codex"
 			if w.env == nil {
 				w.env = map[string]string{}
 			}
@@ -215,41 +198,21 @@ func TestApply(t *testing.T) {
 			}
 		})
 	}
-	// An adapter that does not advertise systemPrompt takes Claude's in _meta.
-	l := Apply("claude", "", "", "", "", Settings{Instructions: "Be brief."})
-	if got := marshal(l.PromptMeta); got != `{"systemPrompt":{"append":"Be brief."}}` {
-		t.Errorf("prompt meta = %s", got)
-	}
-	if !Apply("copilot", "", "", "", "high", Settings{}).OwnEffort {
+	if !Apply("copilot", "", "", "high", Settings{}).OwnEffort {
 		t.Error("copilot's effort is not its own")
 	}
 }
 
-// The adapters take a pool model at launch (the SDK's model option,
-// Codex's config with its effort); their own models are chosen once the
-// session is open, as before.
+// Paddock's drivers take any model at launch, a pool model too, with its
+// effort.
 func TestApplyPoolModel(t *testing.T) {
-	l := Apply("claude", "", "claude/claude-opus-5-5", "", "high", Settings{MaxTurns: 3})
-	if got := marshal(l.Meta); got != `{"claudeCode":{"options":{"maxTurns":3,"model":"claude/claude-opus-5-5"}}}` || !l.LaunchModel || l.OwnModel {
-		t.Errorf("claude: _meta %s launch %v own %v", got, l.LaunchModel, l.OwnModel)
+	l := Apply("claude", "claude/claude-opus-5-5", "", "high", Settings{MaxTurns: 3})
+	if got := marshal(l.Meta); got != `{"paddock":{"args":["--max-turns","3"],"effort":"high","model":"claude/claude-opus-5-5"}}` || !l.OwnModel {
+		t.Errorf("claude: _meta %s own %v", got, l.OwnModel)
 	}
-	l = Apply("codex", "", "group/coding", "", "xhigh", Settings{})
-	if got := marshal(l.JSONEnv); got != `{"CODEX_CONFIG":{"model":"group/coding","model_reasoning_effort":"xhigh"}}` || !l.LaunchModel || !l.OwnEffort {
-		t.Errorf("codex: env %s launch %v effort %v", got, l.LaunchModel, l.OwnEffort)
-	}
-	for _, own := range []struct{ program, model string }{{"claude", "opus"}, {"claude", ""}, {"codex", ""}} {
-		if l := Apply(own.program, "", own.model, "", "", Settings{}); l.LaunchModel || l.Meta != nil || l.JSONEnv != nil {
-			t.Errorf("%s %q went at launch: %+v", own.program, own.model, l)
-		}
-	}
-	// Codex's own models go in its config too, so a resumed thread goes on
-	// with the model it recorded (Codex warned "resuming with" its
-	// default); a Codex model of the pool goes as itself.
-	for _, c := range []struct{ model, want string }{{"gpt-6-luna", "gpt-6-luna"}, {"codex/gpt-6-luna", "gpt-6-luna"}} {
-		l := Apply("codex", "", c.model, "", "high", Settings{})
-		if got := marshal(l.JSONEnv); got != `{"CODEX_CONFIG":{"model":"`+c.want+`"}}` || l.LaunchModel || l.OwnEffort {
-			t.Errorf("codex %s: env %s launch %v effort %v", c.model, got, l.LaunchModel, l.OwnEffort)
-		}
+	l = Apply("codex", "group/coding", "", "xhigh", Settings{})
+	if got := marshal(l.Meta); got != `{"paddock":{"effort":"xhigh","model":"group/coding"}}` || !l.OwnModel || l.JSONEnv != nil {
+		t.Errorf("codex: _meta %s own %v env %v", got, l.OwnModel, l.JSONEnv)
 	}
 	if !TakesPoolModels("claude") || !TakesPoolModels("codex") || TakesPoolModels("opencode") {
 		t.Error("TakesPoolModels")
@@ -266,32 +229,29 @@ func marshal[M ~map[string]V, V any](v M) string {
 }
 
 func TestSupports(t *testing.T) {
-	if c := Supports("claude", ""); c.Compact != "percent" || !c.CompactToggle || !c.MaxTurns || !c.Budget || !c.Dirs || !c.Instructions {
+	if c := Supports("claude"); c.Compact != "percent" || !c.CompactToggle || !c.MaxTurns || !c.Budget || !c.Dirs || !c.Instructions {
 		t.Errorf("claude = %+v", c)
 	}
-	if c := Supports("codex", ""); c.Compact != "tokens" || c.CompactToggle || c.MaxTurns || !c.Instructions || !c.WebSearch || !c.Dirs {
+	if c := Supports("codex"); c.Compact != "tokens" || c.CompactToggle || c.MaxTurns || !c.Instructions || !c.WebSearch || !c.Dirs {
 		t.Errorf("codex = %+v", c)
 	}
-	if !Supports("codex", "native").Instructions {
-		t.Error("the built-in Codex driver takes instructions")
-	}
-	if c := Supports("claude", "native"); !c.OutputStyle || !c.Tools || !c.HooksOff || c.Unverified || c.NetworkAccess {
+	if c := Supports("claude"); !c.OutputStyle || !c.Tools || !c.HooksOff || c.Unverified || c.NetworkAccess {
 		t.Errorf("claude's extras = %+v", c)
 	}
-	if c := Supports("codex", ""); !c.NetworkAccess || !c.ApprovalsReviewer || c.Unverified || c.Tools {
+	if c := Supports("codex"); !c.NetworkAccess || !c.ApprovalsReviewer || c.Unverified || c.Tools {
 		t.Errorf("codex's extras = %+v", c)
 	}
 	// Mapped from documentation only: offered, and said not to be verified.
-	if c := Supports("goose", ""); c.Compact != "fraction" || !c.CompactToggle || !c.MaxTurns || !c.Unverified {
+	if c := Supports("goose"); c.Compact != "fraction" || !c.CompactToggle || !c.MaxTurns || !c.Unverified {
 		t.Errorf("goose = %+v", c)
 	}
-	if c := Supports("antigravity", ""); c.Compact != "tokens_or_percent" || !c.Unverified || !reflect.DeepEqual(c, Supports("agy", "")) {
+	if c := Supports("antigravity"); c.Compact != "tokens_or_percent" || !c.Unverified || !reflect.DeepEqual(c, Supports("agy")) {
 		t.Errorf("antigravity = %+v", c)
 	}
-	if c := Supports("copilot", ""); !c.Tools || !c.Sandbox || !c.MaxAICredits || !c.Unverified || len(c.Efforts) != 5 {
+	if c := Supports("copilot"); !c.Tools || !c.Sandbox || !c.MaxAICredits || !c.Unverified || len(c.Efforts) != 5 {
 		t.Errorf("copilot = %+v", c)
 	}
-	if c := Supports("gemini", ""); !reflect.DeepEqual(c, Caps{}) {
+	if c := Supports("gemini"); !reflect.DeepEqual(c, Caps{}) {
 		t.Errorf("gemini = %+v", c)
 	}
 }
@@ -337,5 +297,23 @@ func TestMergeJSON(t *testing.T) {
 	}
 	if _, err := MergeJSON("not json", map[string]any{"a": 1}); err == nil {
 		t.Error("a value that is no JSON object merged")
+	}
+}
+
+// Claude Code's run mode goes to the native driver in _meta.paddock, and
+// only a known one.
+func TestApplyRunMode(t *testing.T) {
+	l := Apply("claude", "", "", "", Settings{RunMode: "compat"})
+	if p, _ := l.Meta["paddock"].(map[string]any); p["runMode"] != "compat" {
+		t.Fatalf("meta = %v", l.Meta)
+	}
+	if l := Apply("claude", "opus", "", "", Settings{RunMode: "save"}); l.Meta["paddock"].(map[string]any)["runMode"] != "save" || l.Meta["paddock"].(map[string]any)["model"] != "opus" {
+		t.Fatalf("meta = %v", l.Meta)
+	}
+	if l := Apply("claude", "", "", "", Settings{RunMode: "fast"}); l.Meta != nil {
+		t.Fatalf("an unknown run mode went on: %v", l.Meta)
+	}
+	if (Settings{RunMode: "save"}).IsZero() {
+		t.Fatal("a run mode is no setting")
 	}
 }

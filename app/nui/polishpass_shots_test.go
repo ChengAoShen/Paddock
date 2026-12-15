@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -153,7 +154,7 @@ func TestPolishPassShots(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				nui.SetLang(v.lang)
 				client.SetLanguage(v.lang, v.lang != "zh")
-				m := client.NewMock(false)
+				m := sample.New(false)
 				m.SetSecretary(true)
 				pl := nui.Platform{Sample: true, ShellVersion: "test", SystemLanguage: v.lang}
 				if s.phone {

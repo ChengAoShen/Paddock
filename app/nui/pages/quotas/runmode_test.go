@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -16,7 +16,7 @@ import (
 func TestRunModeIsNotShown(t *testing.T) {
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
-	b := nui.NewSourceBackend(printSample{client.NewMock(false)}, nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(printSample{sample.New(false)}, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/quotas", Sync: true})
 	t.Cleanup(a.Close)

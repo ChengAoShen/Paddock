@@ -7,57 +7,33 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"time"
+
+	"paddock/internal/approvalrule"
 )
 
-// Rule is an approval rule: requests matching every field set are
-// answered with Decision ("allow" or "reject") without asking. Scope
-// fields (Agent, Project, Device, Session, Team, Task) say where it
-// applies; match fields (Tool, Kind, Command, Dir, URL) what. Command is a
-// glob over each simple command ("npm install *"), Dir a directory every
-// path must be inside, URL a glob over URLs or a bare host. Empty fields
-// match anything. rules.go has the matching; internal/store keeps them.
-type Rule struct {
-	ID       string    `json:"id"`
-	Decision string    `json:"decision"`
-	Agent    string    `json:"agent,omitempty"`
-	Project  string    `json:"project,omitempty"`
-	Device   string    `json:"device,omitempty"`
-	Session  string    `json:"session,omitempty"`
-	Team     string    `json:"team,omitempty"`
-	Task     string    `json:"task,omitempty"`
-	Tool     string    `json:"tool,omitempty"`
-	Kind     string    `json:"kind,omitempty"`
-	Command  string    `json:"command,omitempty"`
-	Dir      string    `json:"dir,omitempty"`
-	URL      string    `json:"url,omitempty"`
-	Note     string    `json:"note,omitempty"`
-	Source   string    `json:"source,omitempty"`   // always (an "always allow" answer), manual, api
-	Approval string    `json:"approval,omitempty"` // the approval an "always" answer came from
-	Hits     int       `json:"hits"`
-	LastUsed time.Time `json:"last_used,omitempty"`
-	Created  time.Time `json:"created"`
-	Updated  time.Time `json:"updated"`
-}
+// ApprovalRule is an approval rule (approvalrule.Rule, 总是允许): rules.go
+// has the matching, internal/store keeps them. Not an automation rule
+// (workflow.AutoRule) or a review rule (team.ReviewRule).
+type ApprovalRule = approvalrule.Rule
 
-// ErrNotFound is a RuleStore's answer for a rule it does not have
+// ErrNotFound is an ApprovalRuleStore's answer for a rule it does not have
 // (internal/store's ErrNotFound is this error).
-var ErrNotFound = errors.New("not found")
+var ErrNotFound = approvalrule.ErrNotFound
 
-// RuleStore keeps approval rules (internal/store's approval_rules table,
-// installed by the team layer on the Hub). Without one, "always" answers
-// are passed to the agent as they are and nothing is matched here.
-type RuleStore interface {
-	Rules() ([]Rule, error)
-	Rule(id string) (Rule, error)
-	PutRule(Rule) (Rule, error)
-	DeleteRule(id string) error
-	TouchRule(id string) error
+// ApprovalRuleStore keeps approval rules (internal/store's approval_rules
+// table, installed by the team layer on the Hub). Without one, "always"
+// answers are passed to the agent as they are and nothing is matched here.
+type ApprovalRuleStore interface {
+	ApprovalRules() ([]ApprovalRule, error)
+	ApprovalRule(id string) (ApprovalRule, error)
+	PutApprovalRule(ApprovalRule) (ApprovalRule, error)
+	DeleteApprovalRule(id string) error
+	TouchApprovalRule(id string) error
 }
 
-func (svc *approvalSvc) SetRules(rs RuleStore) { svc.rules.Store(&rs) }
+func (svc *approvalSvc) setApprovalRules(rs ApprovalRuleStore) { svc.rules.Store(&rs) }
 
-func (svc *approvalSvc) ruleStore() RuleStore {
+func (svc *approvalSvc) ruleStore() ApprovalRuleStore {
 	if p := svc.rules.Load(); p != nil {
 		return *p
 	}
@@ -91,7 +67,7 @@ func subjectOf(a Approval, meta Meta) ruleSubject {
 
 // matchRules finds the first matching rule: reject rules before allow
 // rules (a "never" wins over an "always").
-func matchRules(rules []Rule, x ruleSubject) (Rule, bool) {
+func matchRules(rules []ApprovalRule, x ruleSubject) (ApprovalRule, bool) {
 	for _, pass := range []string{"reject", "allow"} {
 		for _, r := range rules {
 			d := r.Decision
@@ -103,11 +79,11 @@ func matchRules(rules []Rule, x ruleSubject) (Rule, bool) {
 			}
 		}
 	}
-	return Rule{}, false
+	return ApprovalRule{}, false
 }
 
 // ruleMatches: every field the rule sets matches.
-func ruleMatches(r Rule, x ruleSubject) bool {
+func ruleMatches(r ApprovalRule, x ruleSubject) bool {
 	eq := func(want, have string) bool { return want == "" || want == "*" || strings.EqualFold(want, have) }
 	if !eq(r.Agent, x.Agent) || !eq(r.Device, x.Device) || !eq(r.Session, x.Session) || !eq(r.Team, x.Team) || !eq(r.Task, x.Task) {
 		return false
@@ -219,9 +195,9 @@ func glob(pattern, s string) bool {
 // wide; default: the exact command for commands, the host for fetches,
 // else the tool. The rule applies to the same agent in the same project
 // (any session) unless the scope is the session.
-func ruleFor(a Approval, meta Meta, scope, dir string) (Rule, error) {
+func ruleFor(a Approval, meta Meta, scope, dir string) (ApprovalRule, error) {
 	f := a.Facts
-	r := Rule{Decision: "allow", Agent: a.Agent, Project: a.Project, Source: "always", Approval: a.ID}
+	r := ApprovalRule{Decision: "allow", Agent: a.Agent, Project: a.Project, Source: "always", Approval: a.ID}
 	if r.Project == "" {
 		r.Project = meta.Checkout
 		if r.Project == "" {
@@ -328,9 +304,9 @@ func commonDir(paths []string) string {
 
 func filepathAbs(p string) bool { return filepath.IsAbs(p) }
 
-// SetRules installs the rule store. Rules are evaluated where the store
+// SetApprovalRules installs the rule store. Rules are evaluated where the store
 // is: on the Hub, for its own sessions and (from the relayed permission
 // events) for its nodes' sessions.
-func (m *Manager) SetRules(rs RuleStore) {
-	m.approvalSvc.SetRules(rs)
+func (m *Manager) SetApprovalRules(rs ApprovalRuleStore) {
+	m.approvalSvc.setApprovalRules(rs)
 }

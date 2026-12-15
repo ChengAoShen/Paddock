@@ -76,7 +76,9 @@ func TestReviewRuleHoverShot(t *testing.T) {
 		t.Skip("NUI_SHOTS not set")
 	}
 	defer nui.SetLang("en")
-	const path = "/session/a-lead"
+	// The review rule is in the Codex group of ⋯ (SPEC-界面: only Codex
+	// conversations have it), so a Codex teammate's conversation.
+	const path = "/session/a-backend"
 	for _, lang := range []string{"en", "zh"} {
 		for _, phone := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/phone=%v", lang, phone), func(t *testing.T) {

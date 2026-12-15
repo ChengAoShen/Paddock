@@ -6,9 +6,13 @@
 // session points at its current leaf (head), so forks and rewinds never
 // lose history. It also keeps the team bus (messages and inboxes), team
 // events, deliverables with versions, usage and attachments by hash.
+// A large message is kept compressed, with a stub for SQL to search
+// (pack.go); the free pages of deletes go back to the disk (Reclaim).
 //
 // agentd's per-session events.jsonl stays the raw log; the store is built
 // from it (see internal/team's importer) and can be rebuilt any time.
+// An agentd session's status is agentd's alone and is not kept here
+// (OwnStatus; docs/DESIGN-代码结构.md 六).
 package store
 
 import (
@@ -21,21 +25,27 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite" // database/sql driver "sqlite"
 
-	"paddock/internal/agentd"
+	"paddock/internal/approvalrule"
+	"paddock/internal/changed"
 )
 
 // ErrNotFound is returned when a row does not exist (agentd's, so a
 // rule store's answer means the same there).
-var ErrNotFound = agentd.ErrNotFound
+var ErrNotFound = approvalrule.ErrNotFound
 
 // Store is the database.
 type Store struct {
 	db *sql.DB
 	mu sync.Mutex // serializes read-modify-write sequences (heads, versions)
+
+	// changes and deadlines are notified on writes (changes.go).
+	changes   atomic.Pointer[changed.Signal]
+	deadlines changed.Signal
 }
 
 // Open opens (creating and migrating) the database at path.
@@ -54,7 +64,65 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("store migrate: %w", err)
 	}
+	_ = IncrementalVacuum(db)
 	return s, nil
+}
+
+// IncrementalVacuum turns on auto_vacuum = INCREMENTAL in db, so the pages
+// freed by deletes can be given back to the disk (Reclaim). An existing
+// database needs one full VACUUM for it to take effect: done here once,
+// outside any transaction, then the log it grew is folded and cut. When
+// that fails (no room for the copy, another program has it open) the
+// database stays as it was and the next open tries again.
+func IncrementalVacuum(db *sql.DB) error {
+	var mode int
+	if err := db.QueryRow(`PRAGMA auto_vacuum`).Scan(&mode); err != nil {
+		return err
+	}
+	if mode == 2 {
+		return nil
+	}
+	if _, err := db.Exec(`PRAGMA auto_vacuum = INCREMENTAL`); err != nil {
+		return err
+	}
+	if _, err := db.Exec(`VACUUM`); err != nil {
+		return err
+	}
+	_, err := db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	return err
+}
+
+// FreePages gives db's free pages back to the disk (an incremental
+// vacuum) and says how many bytes went.
+func FreePages(db *sql.DB) (int64, error) {
+	var free, size int64
+	if err := db.QueryRow(`PRAGMA freelist_count`).Scan(&free); err != nil {
+		return 0, err
+	}
+	if err := db.QueryRow(`PRAGMA page_size`).Scan(&size); err != nil {
+		return 0, err
+	}
+	if free == 0 {
+		return 0, nil
+	}
+	if _, err := db.Exec(`PRAGMA incremental_vacuum`); err != nil {
+		return 0, err
+	}
+	var left int64
+	if err := db.QueryRow(`PRAGMA freelist_count`).Scan(&left); err != nil {
+		return 0, err
+	}
+	_, _ = db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	return (free - left) * size, nil
+}
+
+// Reclaim gives the database's free pages back to the disk (the daily
+// housekeeping runs it, after the cleanup deleted what it purges) and
+// says how many bytes went.
+func (s *Store) Reclaim() (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return FreePages(s.db)
 }
 
 // Close closes the database.
@@ -65,8 +133,11 @@ func (s *Store) Close() error { return CloseDB(s.db) }
 // default: folding more often copies the same busy pages more often) and
 // now cuts the file back to 1 MB after a fold (by default it never cuts, so
 // the log stayed as large as its largest burst). NORMAL syncs at the folds
-// only.
-const Pragmas = "_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=wal_autocheckpoint(1000)&_pragma=journal_size_limit(1048576)"
+// only. Each connection's page cache is 1 MB, not SQLite's 2 MB: the
+// operating system caches the file too, and on a real home (150 MB of
+// database) the searches and lists took the same time (a 256 KB cache made
+// a list 3 times slower). docs/CODE.md, "Memory".
+const Pragmas = "_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=wal_autocheckpoint(1000)&_pragma=journal_size_limit(1048576)&_pragma=cache_size(-1024)"
 
 // CloseDB folds the log into the database, empties it and closes db.
 func CloseDB(db *sql.DB) error {
@@ -250,11 +321,96 @@ ALTER TABLE events ADD COLUMN run_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE events ADD COLUMN fired_at TEXT NOT NULL DEFAULT '';
 ALTER TABLE events ADD COLUMN error TEXT NOT NULL DEFAULT '';
 `,
+	// 12: every task given to an agent (delegate) has an id its report
+	// carries back; the report (status, summary, changed files,
+	// deliverables) is kept on it for the report page (delegations.go).
+	`
+CREATE TABLE delegations (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	session_id TEXT NOT NULL,
+	by_id TEXT NOT NULL DEFAULT '',
+	team_id TEXT NOT NULL DEFAULT '',
+	task TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL DEFAULT '',
+	summary TEXT NOT NULL DEFAULT '',
+	files TEXT NOT NULL DEFAULT '[]',
+	deliverables TEXT NOT NULL DEFAULT '[]',
+	branch TEXT NOT NULL DEFAULT '',
+	message_id INTEGER NOT NULL DEFAULT 0,
+	created TEXT NOT NULL,
+	updated TEXT NOT NULL,
+	reported TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX delegations_session ON delegations(session_id, id);
+CREATE INDEX delegations_team ON delegations(team_id, id);
+`,
+	// 13: an agentd session's status is agentd's alone (docs/DESIGN-代码结构.md
+	// 六): the copy stored here went stale whenever agentd ended without
+	// a last event imported (a crash, a kill), and the list said running
+	// for a program long gone. Rows keep only the statuses the team layer
+	// owns (OwnStatus); the rest is read from agentd when shown.
+	`
+UPDATE sessions SET status = '' WHERE kind != 'subagent' AND status NOT IN ('handed_off', 'imported');
+`,
+	// 14: kept for the event fold's move to the Hub (0.0.22, another
+	// workstream); a no-op until it lands. Replace it, never drop it: a
+	// database that ran it counts it.
+	`SELECT 1;`,
+	// 15: seats (位置, seats.go): a place an agent works in, kept across
+	// hand-offs. Every agent and advisor session sits in one; the hand-off
+	// chains, the Graph's rules (kv node/), a once-only delegate's sleep
+	// and the review rules on one agent move onto them (backfillSeats).
+	`
+CREATE TABLE seats (
+	id TEXT PRIMARY KEY,
+	team_id TEXT NOT NULL DEFAULT '',
+	parent TEXT NOT NULL DEFAULT '',
+	current TEXT NOT NULL DEFAULT '',
+	sleep TEXT NOT NULL DEFAULT '',
+	no_delegate INTEGER NOT NULL DEFAULT 0,
+	review TEXT NOT NULL DEFAULT '',
+	created TEXT NOT NULL,
+	updated TEXT NOT NULL
+);
+CREATE INDEX seats_team ON seats(team_id);
+CREATE INDEX seats_current ON seats(current);
+ALTER TABLE sessions ADD COLUMN seat_id TEXT NOT NULL DEFAULT '';
+CREATE INDEX sessions_seat ON sessions(seat_id);
+`,
+	// 16: a task and its team are one record (任务): the task's project,
+	// title, description and branch move onto the team, and the person's
+	// acceptance (kv accepted/<team>) too. The tasks table stays only so
+	// the ids of tasks made before (teams.task_id) keep finding their team;
+	// its status is no longer kept (the state is computed: agents.TaskState).
+	`
+ALTER TABLE teams ADD COLUMN project_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE teams ADD COLUMN title TEXT NOT NULL DEFAULT '';
+ALTER TABLE teams ADD COLUMN description TEXT NOT NULL DEFAULT '';
+ALTER TABLE teams ADD COLUMN branch TEXT NOT NULL DEFAULT '';
+ALTER TABLE teams ADD COLUMN accepted TEXT NOT NULL DEFAULT '';
+UPDATE teams SET
+	project_id = COALESCE((SELECT tk.project_id FROM tasks tk WHERE tk.id = teams.task_id), ''),
+	title = COALESCE((SELECT tk.title FROM tasks tk WHERE tk.id = teams.task_id), ''),
+	description = COALESCE((SELECT tk.description FROM tasks tk WHERE tk.id = teams.task_id), ''),
+	branch = COALESCE((SELECT tk.branch FROM tasks tk WHERE tk.id = teams.task_id), ''),
+	event_id = CASE WHEN event_id != '' THEN event_id
+		ELSE COALESCE((SELECT tk.event_id FROM tasks tk WHERE tk.id = teams.task_id), '') END,
+	accepted = COALESCE((SELECT value FROM kv WHERE key = 'accepted/' || teams.id), '');
+DELETE FROM kv WHERE key LIKE 'accepted/%';
+CREATE INDEX teams_task ON teams(task_id);
+`,
+	// 17: a large message's content is kept compressed in body, with a
+	// stub of it left in content for SQL (pack.go); the rows there are
+	// packed and the search index is built again with tool input cut to
+	// indexInputCap (packMessages).
+	`
+ALTER TABLE messages ADD COLUMN body BLOB;
+`,
 }
 
 // afterMigration runs Go code in the transaction of a migration (by its
 // 1-based number), for what SQL alone cannot do.
-var afterMigration = map[int]func(*sql.Tx) error{5: backfillFTS}
+var afterMigration = map[int]func(*sql.Tx) error{5: backfillFTS, 15: backfillSeats, 17: packMessages}
 
 func (s *Store) migrate() error {
 	var v int

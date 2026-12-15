@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -58,16 +59,24 @@ func TestSeatDecisions(t *testing.T) {
 		t.Errorf("opus again: %+v", ch)
 	}
 
-	// Model only, a new session of the same program: Codex's adapter runs
-	// its own rows in place, a pool model it has no row for in a new one.
+	// Model only: Codex through the pool runs any of the pool's models in
+	// place (Paddock's driver).
 	codex := nui.Seat{Agent: client.Agent{ID: "s2", Program: "codex", Icon: "codex", Model: "gpt-6.2-sol", Status: client.StatusIdle},
 		Own: []client.ModelOption{{Value: "gpt-6.2-sol"}}}
 	m := find(t, nui.SeatModels(w, codex), "claude/claude-opus-5-5")
-	if m.Other || !m.Fresh || m.Program != "codex" {
+	if m.Other || m.Fresh || m.Program != "codex" {
 		t.Errorf("codex's pool row: %+v", m)
 	}
-	if ch := nui.SeatPickModel(codex, m); ch.Action != nui.SeatHandoff || ch.Program != "codex" || ch.How != "full" {
+	if ch := nui.SeatPickModel(codex, m); ch.Action != nui.SeatSet || ch.Program != "codex" {
 		t.Errorf("codex to opus: %+v", ch)
+	}
+	// Model only, a new session of the same program: a Codex held to its
+	// own accounts runs a pool model of another vendor in a new one.
+	held := codex
+	held.Agent.Only = "codex"
+	m = find(t, nui.SeatModels(w, held), "claude/claude-opus-5-5")
+	if ch := nui.SeatPickModel(held, m); ch.Action != nui.SeatHandoff || ch.Program != "codex" || ch.How != "full" {
+		t.Errorf("held codex to opus: %+v (row %+v)", ch, m)
 	}
 
 	// Program only: Codex runs Claude Code's opus by the pool's name.
@@ -97,13 +106,15 @@ func TestSeatDecisions(t *testing.T) {
 		t.Errorf("both: %+v", ch)
 	}
 
-	// A direct session keeps to sign-ins: another program offers what its
-	// own sign-in runs, not the pool's.
+	// A direct Claude Code session offers the pool's models of other
+	// vendors as its own, taken on the same conversation through the
+	// gateway (0.0.22: the model decides the way); another program offers
+	// what its own sign-in runs.
 	direct := claude
 	direct.Agent.Direct = true
 	for _, x := range nui.SeatModels(w, direct) {
-		if strings.Contains(x.ID, "/") {
-			t.Errorf("a direct session offered the pool's %s", x.ID)
+		if strings.Contains(x.ID, "/") && (x.Other || x.Fresh) {
+			t.Errorf("a direct session's pool model %s is a hand-off: %+v", x.ID, x)
 		}
 	}
 	if x := find(t, nui.SeatModels(w, direct), "gpt-6.2-sol"); !x.Other || x.Program != "codex" {
@@ -158,7 +169,7 @@ func TestSeatStep(t *testing.T) {
 func TestSeatWaitsForTheTurn(t *testing.T) {
 	client.SetLanguage("en", true)
 	nui.SetLang("en")
-	src := client.NewMock(false)
+	src := sample.New(false)
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})

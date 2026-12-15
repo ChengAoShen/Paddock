@@ -13,8 +13,10 @@ import (
 // (so its runs, its webhook URL and its watcher state carry on), and ends
 // the runs of the kinds that are gone: a watch's (its rule goes on from
 // what it had seen) and a loop's (the session goal replaced it). It runs
-// on every Open; what it moved is gone from the old places, so a second
-// run changes nothing.
+// once: at the first Open of a workflows.db that still has the old tables
+// (made by any Paddock before 0.0.22: 0.0.7 to 0.0.21 moved the rows at
+// every start but kept the tables), and drops them, so a Paddock from
+// 0.0.1 on still comes up with its schedules and triggers as rules.
 
 // oldSchedule is a schedule as saved before rules.
 type oldSchedule struct {
@@ -100,13 +102,20 @@ func startsOf(workflow string, def *Definition, project, dir, goal string, vars 
 
 const cannotStartWatch = "it started a watch, which a rule cannot start: make it a rule whose WHEN watches the PR, CI or deploy"
 
+// oldTables: the workflows.db still has the tables of before rules.
+func (d *db) oldTables() bool {
+	var n int
+	_ = d.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('schedules', 'triggers')`).Scan(&n)
+	return n > 0
+}
+
 func (e *Engine) migrate() error {
 	tx, err := e.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	put := func(r Rule) error {
+	put := func(r AutoRule) error {
 		disabled, lastErr := r.Disabled, r.LastError
 		_ = r.validate() // its defaults (a watch's interval…)
 		r.Disabled, r.LastError = disabled, lastErr
@@ -143,7 +152,7 @@ func (e *Engine) migrate() error {
 			continue
 		}
 		where, what, ok := startsOf(o.Workflow, o.Definition, o.Project, o.Dir, o.Goal, o.Vars, o.Limits)
-		r := Rule{ID: o.ID, Name: o.Name, When: When{Kind: WhenSchedule, Cron: o.Cron, TZ: o.TZ, Missed: o.Missed, Overlap: o.Overlap},
+		r := AutoRule{ID: o.ID, Name: o.Name, When: When{Kind: WhenSchedule, Cron: o.Cron, TZ: o.TZ, Missed: o.Missed, Overlap: o.Overlap},
 			Where: where, What: what, Disabled: o.Paused, NextRun: o.NextRun, LastRun: o.LastRun, LastRunID: o.LastRunID,
 			LastError: o.LastError, Runs: o.Runs, Skipped: o.Skipped, Created: o.Created, Updated: time.Now().UTC()}
 		if !ok {
@@ -152,9 +161,6 @@ func (e *Engine) migrate() error {
 		if err := put(r); err != nil {
 			return err
 		}
-	}
-	if _, err := tx.Exec(`DELETE FROM schedules`); err != nil {
-		return err
 	}
 
 	// Triggers.
@@ -167,7 +173,7 @@ func (e *Engine) migrate() error {
 			continue
 		}
 		where, what, ok := startsOf(o.Workflow, o.Definition, o.Project, o.Dir, o.Goal, o.Vars, o.Limits)
-		r := Rule{ID: o.ID, Name: o.Name, When: When{Kind: o.Kind, Branch: o.Branch, Repo: o.Repo, Events: o.Events, Interval: o.Interval,
+		r := AutoRule{ID: o.ID, Name: o.Name, When: When{Kind: o.Kind, Branch: o.Branch, Repo: o.Repo, Events: o.Events, Interval: o.Interval,
 			Dirs: o.Watch, Patterns: o.Patterns, Debounce: o.Debounce, Token: o.Token, Overlap: o.Overlap, Cooldown: o.Cooldown},
 			Where: where, What: what, Disabled: o.Paused, LastRun: o.LastFired, LastRunID: o.LastRunID, LastError: o.LastError,
 			Runs: o.Fired, State: o.State, Created: o.Created, Updated: time.Now().UTC()}
@@ -178,7 +184,8 @@ func (e *Engine) migrate() error {
 			return err
 		}
 	}
-	if _, err := tx.Exec(`DELETE FROM triggers`); err != nil {
+	// The old tables go: nothing reads them, and this runs no more.
+	if _, err := tx.Exec(`DROP TABLE schedules; DROP TABLE triggers`); err != nil {
 		return err
 	}
 
@@ -248,7 +255,7 @@ func (e *Engine) migrate() error {
 // watchRule is the rule a watch run becomes: WHEN its PR / CI / deploy
 // changes, a new agent (the helper) in its folder handles the event. It
 // starts from what the watch had seen.
-func watchRule(run *Run) Rule {
+func watchRule(run *Run) AutoRule {
 	w := run.Def.Watch
 	var st watchState
 	_ = json.Unmarshal(run.State, &st)
@@ -265,7 +272,7 @@ func watchRule(run *Run) Rule {
 	if g := strings.TrimSpace(run.Goal); g != "" && !strings.HasPrefix(g, "Watch ") {
 		text += "\n\nOverall goal: " + g
 	}
-	return Rule{ID: "rul_" + strings.TrimPrefix(run.ID, "run_"), Name: run.Name, When: when,
+	return AutoRule{ID: "rul_" + strings.TrimPrefix(run.ID, "run_"), Name: run.Name, When: when,
 		Where: Where{Workflow: KindSingle, Definition: &Definition{Kind: KindSingle, Lead: helper, Mode: run.Def.Mode, AutoApprove: run.Def.AutoApprove, Direct: run.Def.Direct},
 			Project: run.Project, Dir: run.Dir},
 		What: What{Do: DoTask, Text: text}, State: run.State, Created: run.Started, Updated: time.Now().UTC()}

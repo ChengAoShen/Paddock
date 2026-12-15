@@ -31,9 +31,17 @@ import (
 //
 // Every WebSocket message through the relay is a billed request of its
 // Durable Object, so once both ends have said they understand BATCH (CAPS)
-// the frames a channel sends within batchDelay go as one message. Peers
-// from before CAPS and BATCH (0.0.13 and earlier) ignore kinds they do not
+// the frames a channel sends close together go as one message (batchWait),
+// and an acknowledgement waiting to go rides along with data. Peers from
+// before CAPS and BATCH (0.0.13 and earlier) ignore kinds they do not
 // know: they never announce, and so are never sent a batch.
+//
+// A peer that also says LAZY (0.0.22) waits resendAfter (20 s) before it
+// resends, so acknowledgements to it may wait ackDelayLazy (10 s: a reply
+// streaming in at a patch every 2 s is acknowledged once in five), and a stream
+// to it (a reply being written) leaves in batches up to batchBusyMax
+// apart. Peers from 0.0.14 to 0.0.21 resend after 2 s: they are
+// acknowledged within ackDelayBatched as before.
 const (
 	chData  byte = 1
 	chAck   byte = 2
@@ -45,7 +53,10 @@ const (
 )
 
 // CAPS bits.
-const capBatch byte = 1
+const (
+	capBatch byte = 1
+	capLazy  byte = 2
+)
 
 // Channel limits.
 const (
@@ -53,14 +64,22 @@ const (
 	ackEvery   = 16
 	ackDelay   = 100 * time.Millisecond
 
-	// With a peer that takes batches: frames queue this long (or up to
-	// batchMax bytes) and leave together; acknowledgements wait longer,
-	// most riding along with data, and well within resendAfter.
-	batchDelay      = 60 * time.Millisecond
+	// With a peer that takes batches: frames queue a while (or up to
+	// batchMax bytes) and leave together. After a quiet spell (quietGap
+	// since the last batch) they wait batchFirst, for the frames written
+	// with them (a request's, a reply's); while frames keep coming they
+	// wait batchBusy, and to a lazy peer longer and longer, up to
+	// batchBusyMax. Acknowledgements wait longer still, most riding along
+	// with data, and well within the peer's resend time.
+	batchFirst      = 15 * time.Millisecond
+	batchBusy       = 200 * time.Millisecond
+	batchBusyMax    = time.Second
+	quietGap        = time.Second
 	batchMax        = 48 << 10 // under the relay's 70 KiB message limit
 	ackEveryBatched = 64
 	ackBytesBatched = 1 << 20
 	ackDelayBatched = 400 * time.Millisecond
+	ackDelayLazy    = 10 * time.Second
 
 	// reconnectGrace is how long a link that came back waits for the
 	// other end's ACK (buffered by the relay, or answering ours) before
@@ -73,7 +92,10 @@ const (
 // may still be reading it).
 var resendAfterNs atomic.Int64
 
-func init() { resendAfterNs.Store(int64(2 * time.Second)) }
+// Frames are lost only around a link's drop, after which what is not
+// acknowledged is resent at once (reconnected), so the timer is a last
+// resort and may be long.
+func init() { resendAfterNs.Store(int64(20 * time.Second)) }
 
 func resendAfter() time.Duration { return time.Duration(resendAfterNs.Load()) }
 
@@ -162,13 +184,26 @@ type channel struct {
 	// device; the Hub announces when that frame arrives).
 	announceFirst bool
 
-	// batching: the peer sent CAPS with capBatch (and so takes BATCH).
+	// batching: the peer sent CAPS with capBatch (and so takes BATCH);
+	// lazy: with capLazy. caps is what this end announces.
+	// held: the link was let go on purpose (DeviceConn.Park): no resend
+	// and no ACK goes out, so neither makes the link again; reconnected
+	// resends what is due once it is back.
+	held     atomic.Bool
 	batching atomic.Bool
-	qmu      sync.Mutex // the queue below, and the order frames leave in
-	q        [][]byte
-	qN       int
-	qAck     int // index of the queued ACK, -1 none
-	qTimer   *time.Timer
+	lazy     atomic.Bool
+	caps     byte
+	// heard: data came from the peer since the last batch began.
+	heard  atomic.Bool
+	qmu    sync.Mutex // the queue below, and the order frames leave in
+	q      [][]byte
+	qN     int
+	qAck   int // index of the queued ACK, -1 none
+	qTimer *time.Timer
+	// lastFlush is when the last batch left, and streak how many have
+	// left since the last quiet spell (batchWait).
+	lastFlush time.Time
+	streak    int
 
 	inbox     chan []byte
 	done      chan struct{}
@@ -178,7 +213,7 @@ type channel struct {
 }
 
 func newChannel(sess sessionID, send func([]byte) error) *channel {
-	c := &channel{sess: sess, raw: send, nextSeq: 1, space: make(chan struct{}, 1), qAck: -1,
+	c := &channel{sess: sess, raw: send, nextSeq: 1, space: make(chan struct{}, 1), qAck: -1, caps: capBatch | capLazy,
 		inbox: make(chan []byte, 1024), done: make(chan struct{})}
 	c.send = c.out
 	return c
@@ -186,11 +221,11 @@ func newChannel(sess sessionID, send func([]byte) error) *channel {
 
 // announce tells the peer what this end understands.
 func (c *channel) announce() {
-	_ = c.raw(chFrame(c.sess, chCaps, 0, []byte{capBatch}))
+	_ = c.raw(chFrame(c.sess, chCaps, 0, []byte{c.caps}))
 }
 
 // out sends a frame: at once to a peer that does not take batches, else
-// queued for batchDelay with the frames that follow. Frames keep their
+// queued for batchWait with the frames that follow. Frames keep their
 // order; a newer ACK replaces a queued one; CLOSE and big frames flush.
 func (c *channel) out(f []byte) error {
 	if !c.batching.Load() {
@@ -220,9 +255,27 @@ func (c *channel) out(f []byte) error {
 	c.q = append(c.q, f)
 	c.qN += len(f) + 4
 	if c.qTimer == nil {
-		c.qTimer = time.AfterFunc(batchDelay, c.flush)
+		c.qTimer = time.AfterFunc(c.batchWait(), c.flush)
 	}
 	return nil
+}
+
+// batchWait is how long a batch begun now waits for more frames (qmu
+// held): batchFirst after a quiet spell or when the peer sent data since
+// the last batch (requests and their answers: each waits on the other),
+// else batchBusy (frames keep coming unasked: a reply being written), and
+// to a lazy peer twice as long for each batch in a row up to batchBusyMax.
+func (c *channel) batchWait() time.Duration {
+	heard := c.heard.Swap(false)
+	if heard || c.lastFlush.IsZero() || time.Since(c.lastFlush) > quietGap {
+		c.streak = 0
+		return batchFirst
+	}
+	c.streak++
+	if !c.lazy.Load() {
+		return batchBusy
+	}
+	return min(batchBusy<<min(c.streak-1, 8), batchBusyMax)
 }
 
 func (c *channel) flush() {
@@ -237,7 +290,20 @@ func (c *channel) flushLocked() error {
 		c.qTimer = nil
 	}
 	q := c.q
+	if len(q) > 0 && (c.qAck < 0 || len(q) > 1) {
+		// Data leaves: the acknowledgement this end owes goes with it.
+		if ack := c.takeAck(); ack != nil {
+			if c.qAck >= 0 {
+				q[c.qAck] = ack
+			} else {
+				q = append(q, ack)
+			}
+		}
+	}
 	c.q, c.qN, c.qAck = nil, 0, -1
+	if len(q) > 0 {
+		c.lastFlush = time.Now()
+	}
 	switch len(q) {
 	case 0:
 		return nil
@@ -245,6 +311,20 @@ func (c *channel) flushLocked() error {
 		return c.raw(q[0])
 	}
 	return c.raw(batchFrame(c.sess, q))
+}
+
+// takeAck is the ACK this end owes (its timer running), which then need
+// not go on its own; nil when none is owed.
+func (c *channel) takeAck() []byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ackTimer == nil {
+		return nil
+	}
+	c.ackTimer.Stop()
+	c.ackTimer = nil
+	c.sinceAck, c.sinceAckN = 0, 0
+	return chFrame(c.sess, chAck, c.delivered, nil)
 }
 
 // WriteMsg queues p and sends it now if the link is up.
@@ -359,11 +439,15 @@ func (c *channel) handle(kind byte, seq uint64, body []byte) {
 			return
 		}
 		c.delivered = seq
+		c.heard.Store(true)
 		c.sinceAck++
 		c.sinceAckN += len(body)
 		every, delay := ackEvery, ackDelay
 		if c.batching.Load() {
 			every, delay = ackEveryBatched, ackDelayBatched
+			if c.lazy.Load() {
+				delay = ackDelayLazy
+			}
 		}
 		now := c.sinceAck >= every || c.sinceAckN >= ackBytesBatched
 		if !now && c.ackTimer == nil {
@@ -400,7 +484,7 @@ func (c *channel) handle(kind byte, seq uint64, body []byte) {
 		}
 		c.unacked = c.unacked[i:]
 		c.mu.Unlock()
-		if retransmit != nil {
+		if retransmit != nil && !c.held.Load() {
 			_ = c.send(retransmit)
 		}
 		select {
@@ -410,6 +494,9 @@ func (c *channel) handle(kind byte, seq uint64, body []byte) {
 	case chClose:
 		c.finish(io.EOF)
 	case chCaps:
+		if len(body) > 0 && body[0]&capLazy != 0 {
+			c.lazy.Store(true)
+		}
 		if len(body) > 0 && body[0]&capBatch != 0 && !c.batching.Swap(true) {
 			// The first we hear of it: answer, in case our own
 			// announcement was lost.
@@ -448,7 +535,51 @@ func (c *channel) reconnected() {
 	}
 }
 
+// peerBack is called when the relay says the peer is connected again:
+// after reconnectGrace (time for its ACK of what it has), what is still
+// unacknowledged is sent again, rather than waiting for the next resend.
+func (c *channel) peerBack() { c.resendSoon(reconnectGrace) }
+
+// linkRenewed is called when the link under the channel was replaced by
+// a newer one while up (the Hub renewing its token): a frame written to
+// the old one as the relay closed it is lost, so what is unacknowledged
+// once the peer had time to acknowledge it (lazily) is sent again.
+func (c *channel) linkRenewed() { c.resendSoon(ackDelayLazy + time.Second) }
+
+// resendSoon sends again, after wait, what was sent before now and is
+// still unacknowledged then.
+// hold stops (on) or allows again the resends and ACKs, and with on
+// stops the timers that would send them.
+func (c *channel) hold(on bool) {
+	c.held.Store(on)
+	if !on {
+		return
+	}
+	c.mu.Lock()
+	if c.resendWait != nil {
+		c.resendWait.Stop()
+	}
+	if c.ackTimer != nil {
+		c.ackTimer.Stop()
+		c.ackTimer = nil
+	}
+	c.mu.Unlock()
+}
+
+func (c *channel) resendSoon(wait time.Duration) {
+	t0 := time.Now()
+	c.mu.Lock()
+	if c.resendWait != nil {
+		c.resendWait.Stop()
+	}
+	c.resendWait = time.AfterFunc(wait, func() { c.resendBefore(t0) })
+	c.mu.Unlock()
+}
+
 func (c *channel) sendAck() {
+	if c.held.Load() {
+		return // the next ACK, once the link is back, says it all
+	}
 	c.mu.Lock()
 	seq := c.delivered
 	c.sinceAck, c.sinceAckN = 0, 0
@@ -478,6 +609,9 @@ func (c *channel) resend(all bool) {
 // resendBefore sends again the unacknowledged frames last sent at or
 // before t.
 func (c *channel) resendBefore(t time.Time) {
+	if c.held.Load() {
+		return
+	}
 	c.mu.Lock()
 	var frames [][]byte
 	now := time.Now()

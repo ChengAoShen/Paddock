@@ -5,12 +5,14 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
 	"paddock/app/client"
+	"paddock/app/client/sample"
+
+	"github.com/egoist/mygo/ui"
 )
 
 type recordingExternalImporter struct {
-	*client.Mock
+	*sample.Mock
 	scanCount int
 	applied   []string
 }
@@ -26,7 +28,7 @@ func (r *recordingExternalImporter) ApplyExternalConfigs(ctx context.Context, id
 }
 
 func TestExternalImportDialog(t *testing.T) {
-	src := &recordingExternalImporter{Mock: client.NewMock(false)}
+	src := &recordingExternalImporter{Mock: sample.New(false)}
 	_, tt := joinedApp(t, src, "/quotas")
 	click := func(label string) {
 		t.Helper()
@@ -65,7 +67,7 @@ func TestExternalImportDialog(t *testing.T) {
 }
 
 func TestExternalImportRequiresFullPermission(t *testing.T) {
-	_, tt := joinedApp(t, &joinedSample{Mock: client.NewMock(false), perm: "approve"}, "/quotas")
+	_, tt := joinedApp(t, &joinedSample{Mock: sample.New(false), perm: "approve"}, "/quotas")
 	if tt.HasText("Import from tools…") {
 		t.Error("import shown without full permission")
 	}

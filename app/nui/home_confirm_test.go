@@ -7,13 +7,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 func TestHomeBotProposalConfirmationCard(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
-	m := client.NewMock(false)
+	m := sample.New(false)
 	m.SetSecretary(true) // the line to the Bot shows only while it is on
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
@@ -22,7 +23,7 @@ func TestHomeBotProposalConfirmationCard(t *testing.T) {
 	tt := ui.NewTester(a.View, 1440, 1000)
 	tt.Frame()
 
-	beforeEvents, err := m.Events(context.Background(), "")
+	beforeEvents, err := m.Deadlines(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +51,7 @@ func TestHomeBotProposalConfirmationCard(t *testing.T) {
 	if tt.HasText("Confirm before creating") {
 		t.Fatal("Escape did not dismiss confirmation card")
 	}
-	midEvents, _ := m.Events(context.Background(), "")
+	midEvents, _ := m.Deadlines(context.Background(), "")
 	if len(midEvents) != len(beforeEvents) {
 		t.Fatalf("event created before confirm: %d vs %d", len(midEvents), len(beforeEvents))
 	}
@@ -65,7 +66,7 @@ func TestHomeBotProposalConfirmationCard(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	afterEvents, _ := m.Events(context.Background(), "")
+	afterEvents, _ := m.Deadlines(context.Background(), "")
 	if len(afterEvents) != len(beforeEvents)+1 {
 		t.Fatalf("expected 1 new event, got %d vs %d", len(afterEvents), len(beforeEvents))
 	}

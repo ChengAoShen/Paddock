@@ -1,0 +1,41 @@
+{
+"team": [
+  {
+    "name": "Lead",
+    "session": "a1",
+    "role": "lead",
+    "agent": "fake",
+    "status": "exited",
+    "device": "local"
+  },
+  {
+    "name": "后端",
+    "session": "a2",
+    "agent": "fake",
+    "status": "exited",
+    "device": "local",
+    "you": true
+  },
+  {
+    "name": "you",
+    "role": "human (the person supervising)"
+  }
+],
+"other_teams": [
+  {
+    "project": "PROJECT1",
+    "name": "Alone",
+    "program": "fake",
+    "status": "exited",
+    "session": "s1"
+  },
+  {
+    "project": "PROJECT2",
+    "task": "Site",
+    "name": "前端",
+    "program": "fake",
+    "status": "exited",
+    "session": "b1"
+  }
+]
+}

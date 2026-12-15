@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/conversations"
@@ -28,7 +29,7 @@ func shotTo(t *testing.T, tt *ui.Tester, name string) {
 func TestRowRightClickMenu(t *testing.T) {
 	for _, lang := range []string{"en", "zh"} {
 		client.SetLanguage(lang, true)
-		b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+		b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 		a := nui.New(b, nui.Options{Start: "/sessions", Sync: true})
 		a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
 		tt := ui.NewTester(a.View, 1440, 900)

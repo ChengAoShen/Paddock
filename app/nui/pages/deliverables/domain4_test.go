@@ -9,24 +9,25 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 const testPatch = "--- a/sample.go\n+++ b/sample.go\n@@ -7,2 +9,2 @@\n-old\n+new\n context\n"
 
 type reviewSample struct {
-	*client.Mock
+	*sample.Mock
 	prompts []string
-	options client.ShareOptions
+	options client.PublishOptions
 }
 
 func (s *reviewSample) Prompt(ctx context.Context, id string, in client.PromptInput) error {
 	s.prompts = append(s.prompts, id+" "+in.Text)
 	return nil
 }
-func (s *reviewSample) CreateShare(ctx context.Context, id string, opts client.ShareOptions) (*client.ShareLink, error) {
+func (s *reviewSample) Publish(ctx context.Context, id string, opts client.PublishOptions) (*client.Publication, error) {
 	s.options = opts
-	return s.Mock.CreateShare(ctx, id, opts)
+	return s.Mock.Publish(ctx, id, opts)
 }
 func (s *reviewSample) File(ctx context.Context, ref string) (string, []byte, error) {
 	if ref == "dlv:d-review" {
@@ -83,7 +84,7 @@ func domainClick(t *testing.T, tt *ui.Tester, label string) {
 }
 
 func TestDiffAnnotationsBatch(t *testing.T) {
-	source := &reviewSample{Mock: client.NewMock(false)}
+	source := &reviewSample{Mock: sample.New(false)}
 	_, tt, refresh := domain4App(t, "/deliverables/d-review", source)
 	refresh()
 	domainClick(t, tt, "Annotate lines")
@@ -133,7 +134,7 @@ func moreMenu(t *testing.T, tt *ui.Tester, path ...string) {
 }
 
 func TestDeliverableShareLink(t *testing.T) {
-	source := &reviewSample{Mock: client.NewMock(false)}
+	source := &reviewSample{Mock: sample.New(false)}
 	a, tt, refresh := domain4App(t, "/deliverables/d-review", source)
 	moreMenu(t, tt, "Share link…")
 	refresh()
@@ -144,29 +145,29 @@ func TestDeliverableShareLink(t *testing.T) {
 	if source.options.TTLSeconds == nil || *source.options.TTLSeconds != 604800 || source.options.Passcode != "test passcode" {
 		t.Fatal(source.options)
 	}
-	dialog := pageStateOf(a).sharing
-	if dialog.created == nil || dialog.passcode != "" {
-		t.Fatal("missing link or retained passcode")
+	if !tt.HasText("Copy link") || tt.HasText("test passcode") {
+		t.Fatalf("missing link or retained passcode: %q", tt.Texts())
 	}
 	domainClick(t, tt, "Copy link")
-	if tt.Clipboard() != dialog.created.URL {
-		t.Fatalf("clipboard %q", tt.Clipboard())
+	if url := tt.Clipboard(); url == "" || !tt.HasText(url) {
+		t.Fatalf("clipboard %q: %q", url, tt.Texts())
 	}
 	domainClick(t, tt, "Revoke")
 	refresh()
-	if len(dialog.links) != 0 || dialog.created != nil {
+	if tt.HasText("Copy link") {
 		t.Fatal("share still visible")
 	}
 	tt.Key(0, ui.KeyEscape)
 	frames(tt)
-	if dialog.open {
+	if tt.HasText("Create link") {
 		t.Fatal("Escape did not close share dialog")
 	}
+	_ = a
 }
 
 func TestDeliverableAssignEvent(t *testing.T) {
-	source := client.NewMock(false)
-	event, err := source.CreateEvent(context.Background(), client.Event{Title: "Launch review event"})
+	source := sample.New(false)
+	event, err := source.CreateDeadline(context.Background(), client.Deadline{Title: "Launch review event"})
 	if err != nil {
 		t.Fatal(err)
 	}

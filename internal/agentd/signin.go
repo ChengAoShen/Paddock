@@ -8,7 +8,7 @@ import (
 
 	"paddock/internal/acp"
 	"paddock/internal/agentcfg"
-	"paddock/internal/claudebridge"
+	"paddock/internal/claudeauth"
 )
 
 // Who a Claude Code session began on. Claude Code (2.1.333 on) keeps in a
@@ -92,12 +92,26 @@ func (m *Manager) currentSignIn() *SignIn {
 
 // readClaudeSignIn reads the default home's identity (its state file's
 // oauthAccount), as the gateway does for its Claude accounts.
-func readClaudeSignIn() *SignIn {
-	in, err := claudebridge.ReadInfo("")
+func readClaudeSignIn() *SignIn { return readSignIn("") }
+
+// readSignIn is who Claude Code's home is signed in as ("" its default
+// home); nil when not signed in (or unreadable).
+var readSignIn = func(home string) *SignIn {
+	in, err := claudeauth.ReadInfo(home)
 	if err != nil {
 		return nil
 	}
 	return &SignIn{Email: in.Email, Account: in.Account, Org: in.Org, OrgName: in.OrgName}
+}
+
+// signInNow is who the home meta's program runs on is signed in as now:
+// its account's home (a direct session on an account Paddock signed in
+// to), else the default home.
+func (m *Manager) signInNow(meta Meta) *SignIn {
+	if a := meta.Account; a != nil && a.Home != "" && !meta.Gateway {
+		return readSignIn(a.Home)
+	}
+	return m.currentSignIn()
 }
 
 // withSignInNow fills meta.SignInNow when the default home is signed in
@@ -106,7 +120,7 @@ func (m *Manager) withSignInNow(meta Meta) Meta {
 	if meta.SignIn == nil {
 		return meta
 	}
-	if now := m.currentSignIn(); now != nil && !now.Same(meta.SignIn) {
+	if now := m.signInNow(meta); now != nil && !now.Same(meta.SignIn) {
 		meta.SignInNow = now
 	}
 	return meta
@@ -118,7 +132,7 @@ func (m *Manager) adoptSignIn(meta *Meta) {
 	if meta.SignIn == nil {
 		return
 	}
-	if now := m.currentSignIn(); now != nil {
+	if now := m.signInNow(*meta); now != nil {
 		meta.SignIn = now
 	}
 	meta.SignInNow = nil
@@ -134,7 +148,7 @@ func (s *Session) checkSignIn() {
 	if meta.SignIn == nil {
 		return
 	}
-	now := s.m.currentSignIn()
+	now := s.m.signInNow(meta)
 	if now == nil || now.Same(meta.SignIn) {
 		return
 	}
@@ -160,7 +174,7 @@ func (s *Session) refused(p PromptRecord, err error) {
 	meta := s.meta
 	s.publishQueueLocked()
 	s.mu.Unlock()
-	s.publish(EventAccount, AccountEvent{State: "refused", Message: err.Error(), StartedAs: meta.SignIn, Now: s.m.currentSignIn(),
+	s.publish(EventAccount, AccountEvent{State: "refused", Message: err.Error(), StartedAs: meta.SignIn, Now: s.m.signInNow(meta),
 		Held: true, Prompt: p.ID})
 }
 

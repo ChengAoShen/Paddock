@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -285,33 +286,35 @@ func TestReadLevels(t *testing.T) {
 // Records wait in memory: nothing is on disk until the timer, an error or
 // Flush; then all of them go in one write.
 func TestBuffered(t *testing.T) {
-	home := startIn(t)
-	log := slog.New(Handler())
-	read := func() string {
-		var b strings.Builder
-		for _, f := range files(Dir(home)) {
-			x, _ := os.ReadFile(f.path)
-			b.Write(x)
+	synctest.Test(t, func(t *testing.T) {
+		home := startIn(t)
+		log := slog.New(Handler())
+		read := func() string {
+			var b strings.Builder
+			for _, f := range files(Dir(home)) {
+				x, _ := os.ReadFile(f.path)
+				b.Write(x)
+			}
+			return b.String()
 		}
-		return b.String()
-	}
-	log.Info("one")
-	log.Warn("two")
-	if got := read(); strings.Contains(got, "msg=one") || strings.Contains(got, "msg=two") {
-		t.Fatalf("written at once:\n%s", got)
-	}
-	log.Error("three")
-	if got := read(); !strings.Contains(got, "msg=one") || !strings.Contains(got, "msg=three") {
-		t.Fatalf("an error did not write what waited:\n%s", got)
-	}
-	log.Info("four")
-	deadline := time.Now().Add(FlushEvery + 2*time.Second)
-	for !strings.Contains(read(), "msg=four") {
-		if time.Now().After(deadline) {
-			t.Fatal("the timer did not write")
+		log.Info("one")
+		log.Warn("two")
+		if got := read(); strings.Contains(got, "msg=one") || strings.Contains(got, "msg=two") {
+			t.Fatalf("written at once:\n%s", got)
 		}
-		time.Sleep(50 * time.Millisecond)
-	}
+		log.Error("three")
+		if got := read(); !strings.Contains(got, "msg=one") || !strings.Contains(got, "msg=three") {
+			t.Fatalf("an error did not write what waited:\n%s", got)
+		}
+		log.Info("four")
+		deadline := time.Now().Add(FlushEvery + 2*time.Second)
+		for !strings.Contains(read(), "msg=four") {
+			if time.Now().After(deadline) {
+				t.Fatal("the timer did not write")
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	})
 }
 
 // A record that repeats is written once, then counted; its count is said
@@ -341,21 +344,23 @@ func TestRepeatedCounted(t *testing.T) {
 
 // The rate cap drops what comes faster than it and says how much.
 func TestRateCap(t *testing.T) {
-	home := startIn(t)
-	log := slog.New(Handler())
-	n := int(burstNormal) + 300
-	for i := 0; i < n; i++ {
-		log.Info("busy", "i", i)
-	}
-	time.Sleep(time.Second) // tokens for one more
-	log.Info("after")
-	got := logText(t, home)
-	if c := strings.Count(got, "msg=busy"); c > int(burstNormal)+5 || c < int(burstNormal)-5 {
-		t.Fatalf("%d of %d written", c, n)
-	}
-	if !strings.Contains(got, `msg="log records dropped"`) || !strings.Contains(got, "msg=after") {
-		t.Fatalf("no drop marker:\n%s", got[len(got)-500:])
-	}
+	synctest.Test(t, func(t *testing.T) {
+		home := startIn(t)
+		log := slog.New(Handler())
+		n := int(burstNormal) + 300
+		for i := 0; i < n; i++ {
+			log.Info("busy", "i", i)
+		}
+		time.Sleep(time.Second) // tokens for one more
+		log.Info("after")
+		got := logText(t, home)
+		if c := strings.Count(got, "msg=busy"); c > int(burstNormal)+5 || c < int(burstNormal)-5 {
+			t.Fatalf("%d of %d written", c, n)
+		}
+		if !strings.Contains(got, `msg="log records dropped"`) || !strings.Contains(got, "msg=after") {
+			t.Fatalf("no drop marker:\n%s", got[len(got)-500:])
+		}
+	})
 }
 
 // Verbose turns itself back to normal after VerboseFor.
@@ -385,5 +390,25 @@ func TestVerboseExpires(t *testing.T) {
 	std.mu.Unlock()
 	if s := Current(); s.Level != LevelNormal {
 		t.Fatalf("current %+v", s)
+	}
+}
+
+func TestRotateFile(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "agentd.log")
+	RotateFile(p, 10) // missing: nothing
+	os.WriteFile(p, []byte("small"), 0o600)
+	RotateFile(p, 10)
+	if _, err := os.Stat(p + ".1"); err == nil {
+		t.Fatal("a small log was rotated")
+	}
+	os.WriteFile(p+".1", []byte("older"), 0o600)
+	os.WriteFile(p, []byte("a log past the limit"), 0o600)
+	RotateFile(p, 10)
+	if _, err := os.Stat(p); err == nil {
+		t.Fatal("the big log stayed")
+	}
+	if b, _ := os.ReadFile(p + ".1"); string(b) != "a log past the limit" {
+		t.Fatalf(".1 = %q", b)
 	}
 }

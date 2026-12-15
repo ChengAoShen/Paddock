@@ -9,13 +9,14 @@ import (
 )
 
 func init() {
-	register("mcp-browser", "the browser MCP server: Playwright MCP on Paddock's own browser (started by agentd)", func(cfg *config.Config, log *slog.Logger, args []string) {
-		home := os.Getenv(browser.EnvHome)
-		if home == "" {
-			home = config.Home()
-		}
-		if err := browser.MCPMain(home); err != nil {
-			fatal("%v", err)
-		}
-	})
+	register(&command{name: "mcp-browser", usage: "paddock mcp-browser: the browser MCP server, Playwright MCP on Paddock's own browser (agentd starts it)",
+		run: func(cfg *config.Config, log *slog.Logger, args []string) {
+			home := os.Getenv(browser.EnvHome)
+			if home == "" {
+				home = config.Home()
+			}
+			if err := browser.MCPMain(home); err != nil {
+				fatal("%v", err)
+			}
+		}})
 }

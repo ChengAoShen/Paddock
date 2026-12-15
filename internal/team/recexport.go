@@ -89,19 +89,19 @@ func (h *Hub) bundle(items []exportItem) convimport.Bundle {
 var slugRe = regexp.MustCompile(`[^\p{L}\p{N}]+`)
 
 func exportName(it exportItem, ext string) string {
-	s := strings.Trim(slugRe.ReplaceAllString(firstNonEmpty(it.row.Title, it.row.Name, it.row.ID), "-"), "-")
+	s := strings.Trim(slugRe.ReplaceAllString(FirstNonEmpty(it.row.Title, it.row.Name, it.row.ID), "-"), "-")
 	if r := []rune(s); len(r) > 60 {
 		s = string(r[:60])
 	}
-	return firstNonEmpty(s, it.row.ID) + "." + ext
+	return FirstNonEmpty(s, it.row.ID) + "." + ext
 }
 
 func (h *Hub) serveExport(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	format := strings.ToLower(firstNonEmpty(q.Get("format"), "markdown"))
+	format := strings.ToLower(FirstNonEmpty(q.Get("format"), "markdown"))
 	items, err := h.exportItems(r.PathValue("id"), boolParam(q.Get("tree"), false))
 	if err != nil {
-		reply(w, nil, err)
+		Reply(w, nil, err)
 		return
 	}
 	mask := true // always, whatever Settings › Privacy says: an export leaves the machine
@@ -115,12 +115,12 @@ func (h *Hub) serveExport(w http.ResponseWriter, r *http.Request) {
 	case "html", "share":
 		data, mime, ext = []byte(h.exportHTML(items, mask)), "text/html; charset=utf-8", "html"
 	default:
-		reply(w, nil, badRequest(fmt.Errorf("format must be markdown, json or html, not %q", format)))
+		Reply(w, nil, BadRequest(fmt.Errorf("format must be markdown, json or html, not %q", format)))
 		return
 	}
 	name := exportName(items[0], ext)
 	if boolParam(q.Get("envelope"), false) {
-		reply(w, map[string]any{"name": name, "mime": mime, "text": string(data), "masked": mask}, nil)
+		Reply(w, map[string]any{"name": name, "mime": mime, "text": string(data), "masked": mask}, nil)
 		return
 	}
 	w.Header().Set("Content-Type", mime)
@@ -272,7 +272,7 @@ func fence(s string) string {
 
 func headerLines(it exportItem) []string {
 	var l []string
-	agent := firstNonEmpty(it.row.Agent, "?")
+	agent := FirstNonEmpty(it.row.Agent, "?")
 	if it.row.Model != "" {
 		agent += " / " + it.row.Model
 	}
@@ -280,7 +280,7 @@ func headerLines(it exportItem) []string {
 	if it.row.ProjectName != "" {
 		l = append(l, "Project: "+it.row.ProjectName)
 	}
-	l = append(l, "Device: "+firstNonEmpty(it.row.Device, "local"))
+	l = append(l, "Device: "+FirstNonEmpty(it.row.Device, "local"))
 	if it.row.Dir != "" {
 		l = append(l, "Directory: "+it.row.Dir)
 	}
@@ -299,7 +299,7 @@ func (h *Hub) exportMarkdown(items []exportItem, mask bool) string {
 			level = "##"
 			b.WriteString("\n---\n\n")
 		}
-		title := firstNonEmpty(it.row.Title, it.row.Name, it.row.ID)
+		title := FirstNonEmpty(it.row.Title, it.row.Name, it.row.ID)
 		if it.row.Name != "" && it.row.Name != title {
 			title = it.row.Name + ": " + title
 		}
@@ -375,7 +375,7 @@ func (h *Hub) exportHTML(items []exportItem, mask bool) string {
 		return html.EscapeString(s)
 	}
 	var b strings.Builder
-	title := firstNonEmpty(items[0].row.Title, items[0].row.Name, items[0].row.ID)
+	title := FirstNonEmpty(items[0].row.Title, items[0].row.Name, items[0].row.ID)
 	b.WriteString("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">\n")
 	b.WriteString(`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">` + "\n")
 	b.WriteString(`<meta name="viewport" content="width=device-width,initial-scale=1">` + "\n")
@@ -392,7 +392,7 @@ func (h *Hub) exportHTML(items []exportItem, mask bool) string {
 			case "text":
 				fmt.Fprintf(&b, "<div class=\"text\">%s</div>\n", t(strings.TrimSpace(c.Text)))
 			case "thinking", "reasoning":
-				txt := firstNonEmpty(c.Thinking, c.Text)
+				txt := FirstNonEmpty(c.Thinking, c.Text)
 				if strings.TrimSpace(txt) != "" {
 					fmt.Fprintf(&b, "<details><summary>Thinking</summary><div class=\"text\">%s</div></details>\n", t(txt))
 				}
@@ -427,7 +427,7 @@ func (h *Hub) exportHTML(items []exportItem, mask bool) string {
 		if i > 0 {
 			tag = "h2"
 		}
-		name := firstNonEmpty(it.row.Title, it.row.Name, it.row.ID)
+		name := FirstNonEmpty(it.row.Title, it.row.Name, it.row.ID)
 		if it.row.Name != "" && it.row.Name != name {
 			name = it.row.Name + ": " + name
 		}

@@ -12,7 +12,7 @@ import (
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
-	"paddock/app/nui/pages/board/approvals"
+	"paddock/app/nui/kit/approvals"
 )
 
 // The board's widgets on the Overview (SPEC §2.1): what needs you, what
@@ -22,16 +22,18 @@ import (
 // Counts come from one source: a task's column is client.BoardSummary
 // (the snapshot's task State through agents.PhaseOf, as on the board);
 // agents' numbers are Workspace.Counts (agents.Count), as in the tray and
-// the sidebar. "Needs you" lists w.Attention: approvals, questions,
-// blocked, deadline risk and review, so it may count more than the
-// tray's Counts.Waiting (approvals and questions only).
+// the sidebar. "Needs you" lists the items of w.Attention that need the
+// person (client.NeedsYouItems: approvals, questions, blocked, deadline
+// risk), the one number the sidebar, the top bar and the tray show too
+// (client.NeedsYouOf). An approval's row opens the same card that
+// answers it on the board and in the conversation (approvals.Item).
 
 func init() {
 	nui.RegisterWidgetKind(nui.WidgetKind{
 		Kind: "needs", Name: func() string { return nui.T("Needs you") },
-		Icon: "notifications_active", Color: ui.Hex("#e8870b"), Page: "/board?attention=1",
+		Icon: "notifications_active", Color: ui.Hex("#e8870b"), Page: "/reports",
 		Sizes: [][2]int{{1, 1}, {2, 1}, {2, 3}, {4, 2}, {4, 4}},
-		Count: func(w *client.Workspace) int { return len(client.ActionableAttention(w.Attention)) },
+		Count: client.NeedsYouOf,
 		Extra: func(c *ui.Context, _ *nui.Page, _ *client.Workspace, _, _ int) { kit.Faint(c, nui.T("Riskiest first")) },
 		Draw:  needsWidget,
 	})
@@ -90,12 +92,12 @@ func needRoute(it client.AttentionItem) string {
 	case it.SessionID != "":
 		return "/session/" + url.PathEscape(it.SessionID)
 	}
-	return "/board?attention=1"
+	return "/reports" // its 需要你 section
 }
 
 // sortedNeeds are the items, the risky ones first, then the oldest.
 func sortedNeeds(w *client.Workspace) []client.AttentionItem {
-	out := client.ActionableAttention(w.Attention)
+	out := client.NeedsYouItems(w.Attention)
 	slices.SortStableFunc(out, func(a, b client.AttentionItem) int {
 		if a.HighRisk != b.HighRisk {
 			if a.HighRisk {
@@ -106,6 +108,30 @@ func sortedNeeds(w *client.Workspace) []client.AttentionItem {
 		return a.Created.Compare(b.Created)
 	})
 	return out
+}
+
+// needApproval is the waiting approval an item stands for, when it is
+// one the person can answer here.
+func needApproval(w *client.Workspace, it client.AttentionItem) (client.Approval, bool) {
+	if it.Kind != client.AttentionApproval || it.ApprovalID == "" {
+		return client.Approval{}, false
+	}
+	for _, ap := range w.Approvals {
+		if ap.ID == it.ApprovalID {
+			return ap, true
+		}
+	}
+	return client.Approval{}, false
+}
+
+// needPop is the approval card open over the widget's row (one at a time).
+type needPop struct {
+	id   string
+	open bool
+}
+
+func needPopOf(a *nui.App) *needPop {
+	return nui.StateOf(a, "board.needpop", func() *needPop { return &needPop{} })
 }
 
 // needButton is an item's own button: Allow answers it here; the others
@@ -186,8 +212,19 @@ func needsWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 				capacity--
 				shown++
 				row := kit.ListRow(c.Key(it.ID)).PaddingLeft(18).Label(cmp.Or(it.Detail, it.Title))
+				ap, card := needApproval(w, it)
+				pop := needPopOf(p.App)
 				if row.Clicked() {
-					p.Go(needRoute(it))
+					if card {
+						pop.id, pop.open = it.ID, true
+					} else {
+						p.Go(needRoute(it))
+					}
+				}
+				if card && pop.id == it.ID {
+					kit.Popover(c.Key("pop:"+it.ID), row, &pop.open, kit.PopoverOpts{Width: 400}, func() {
+						approvals.Item(c, p, w, ap)
+					})
 				}
 				row.Children(func() {
 					kit.Muted(c, needAction(it)).Shrink(0)
@@ -204,9 +241,15 @@ func needsWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 		}
 	})
 	ui.Spacer(c)
+	// "Allow all" answers plain, low-risk permission requests only: never
+	// a mode request, a question or a workflow limit (Approval.Batchable).
+	batchable := map[string]bool{}
+	for _, ap := range w.Approvals {
+		batchable[ap.ID] = ap.Batchable()
+	}
 	var low []string
 	for _, it := range items {
-		if it.Kind == client.AttentionApproval && it.SubKind != "question" && !it.HighRisk && it.ApprovalID != "" {
+		if it.Kind == client.AttentionApproval && !it.HighRisk && batchable[it.ApprovalID] {
 			low = append(low, it.ApprovalID)
 		}
 	}

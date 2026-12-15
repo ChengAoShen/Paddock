@@ -13,12 +13,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
 
 // linkSample adds a presented link and a tool's screenshot to the sample.
-type linkSample struct{ *client.Mock }
+type linkSample struct{ *sample.Mock }
 
 func (s linkSample) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := s.Mock.Workspace(ctx)
@@ -47,7 +48,7 @@ func zhApp(t *testing.T, start string, w int) (*nui.App, *ui.Tester) {
 		nui.SetLang("en")
 		client.SetLanguage("en", true)
 	})
-	b := nui.NewSourceBackend(linkSample{client.NewMock(false)}, nui.Platform{OS: "darwin", Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(linkSample{sample.New(false)}, nui.Platform{OS: "darwin", Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
 	t.Cleanup(a.Close)
@@ -226,9 +227,10 @@ func TestDeliverablesRenameRemove(t *testing.T) {
 	if !tt.HasText("只改这里显示的名字，不改文件。") {
 		t.Fatalf("rename dialog: %q", tt.Texts())
 	}
-	pageStateOf(a).renaming.value = "认证方案"
+	tt.Key(ui.Cmd, ui.KeyA) // the field is focused
+	tt.Type("认证方案")
 	frames(tt)
-	tt.Key(0, ui.KeyEnter) // the field is focused
+	tt.Key(0, ui.KeyEnter)
 	frames(tt)
 	if !tt.HasText("认证方案") || tt.HasText("设计笔记") {
 		t.Errorf("after rename: %q", tt.Texts())
@@ -317,11 +319,15 @@ func TestDeliverablesShots(t *testing.T) {
 			tt.CloseMenu()
 			tt.Frame()
 		}
-		pageStateOf(a).renaming = renameState{open: true, id: "d-notes", value: "设计笔记"}
-		frames(tt)
-		shot(tt, "rename")
-		pageStateOf(a).renaming.open = false
-		frames(tt)
+		if err := tt.RightClick("设计笔记"); err == nil {
+			tt.Frame()
+			if err := tt.ChooseMenuItem("重命名…"); err == nil {
+				frames(tt)
+				shot(tt, "rename")
+				tt.Key(0, ui.KeyEscape)
+				frames(tt)
+			}
+		}
 		_, tt = zhApp(t, "/deliverables/d-rollout", width)
 		shot(tt, "missing")
 		_, tt = zhApp(t, "/deliverables/d-proto", width)

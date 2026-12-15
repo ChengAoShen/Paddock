@@ -2,6 +2,8 @@ package agentd
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -50,10 +52,18 @@ type Approval struct {
 	Danger   []GuardHit   `json:"danger,omitempty"`
 	Mode     *ModeRequest `json:"mode_request,omitempty"`
 	Question *Question    `json:"question,omitempty"`
-	// RoutedTo is the agent the request waits on (its delegate) while the
-	// person is not asked; Escalated: that agent sent it on to the person.
-	RoutedTo  string `json:"routed_to,omitempty"`
-	Escalated bool   `json:"escalated,omitempty"`
+	// Assignee is who answers it now: AssigneePerson, or AssigneeAgent
+	// (AssigneeID, the agent that delegated the work: a teammate's
+	// request; the person may still answer it). Escalated: that agent
+	// sent it on to the person. Set when the queue is read (Queue).
+	Assignee     string `json:"assignee,omitempty"`
+	AssigneeID   string `json:"assignee_id,omitempty"`
+	AssigneeName string `json:"assignee_name,omitempty"`
+	Escalated    bool   `json:"escalated,omitempty"`
+	// Proposal is the whole proposal of a confirm item (ApprovalConfirm),
+	// as its owner keeps it (internal/team/secretary queue.go): what every
+	// surface shows of it.
+	Proposal json.RawMessage `json:"proposal,omitempty"`
 
 	ch  chan verdict
 	ext ExternalAnswer // set for items AddExternal queued
@@ -125,9 +135,9 @@ type AnswerRequest struct {
 	Reason string `json:"reason,omitempty"`
 	// Scope and Dir say how wide an "always" rule is (command, prefix,
 	// tool, dir, url, session); Rule gives the rule outright instead.
-	Scope string `json:"scope,omitempty"`
-	Dir   string `json:"dir,omitempty"`
-	Rule  *Rule  `json:"rule,omitempty"`
+	Scope string        `json:"scope,omitempty"`
+	Dir   string        `json:"dir,omitempty"`
+	Rule  *ApprovalRule `json:"rule,omitempty"`
 	// Mode and Duration change what a mode request grants.
 	Mode     string `json:"mode,omitempty"`
 	Duration string `json:"duration,omitempty"`
@@ -177,16 +187,15 @@ func (svc *approvalSvc) enrich(a *Approval) {
 	}
 }
 
-// approvalSvc owns the pending queue, rule store, guard and approval feed.
+// approvalSvc owns the pending queue, rule store and guard.
 type approvalSvc struct {
 	m *Manager
 
 	mu       sync.Mutex
 	pending  map[string]*Approval
 	autoSeen map[string]bool // node approvals already checked by the Hub
-	rules    atomic.Pointer[RuleStore]
+	rules    atomic.Pointer[ApprovalRuleStore]
 	guard    *Guard
-	fd       feed
 }
 
 func newApprovalSvc(m *Manager) *approvalSvc {
@@ -202,12 +211,14 @@ func (svc *approvalSvc) addApproval(a *Approval) {
 	svc.mu.Lock()
 	defer svc.mu.Unlock()
 	svc.pending[a.ID] = a
+	svc.m.Changed(ChangeApproval)
 }
 
 func (svc *approvalSvc) removeApproval(id string) {
 	svc.mu.Lock()
 	defer svc.mu.Unlock()
 	delete(svc.pending, id)
+	svc.m.Changed(ChangeApproval)
 }
 
 func (svc *approvalSvc) takeApproval(id string) *Approval {
@@ -215,6 +226,9 @@ func (svc *approvalSvc) takeApproval(id string) *Approval {
 	defer svc.mu.Unlock()
 	a := svc.pending[id]
 	delete(svc.pending, id)
+	if a != nil {
+		svc.m.Changed(ChangeApproval)
+	}
 	return a
 }
 
@@ -247,6 +261,12 @@ func (svc *approvalSvc) approval(id string) (Approval, bool) {
 func (svc *approvalSvc) Answer(ctx context.Context, id, decision string) error {
 	return svc.AnswerWith(ctx, id, AnswerRequest{Decision: decision})
 }
+
+// NormalizeDecision reads an answer in the one set of words every answerer
+// uses: allow / always / reject (deny) and their aliases become ACP's
+// allow_once / allow_always / reject_once / reject_always; anything else
+// (an option id, accept, decline) is kept.
+func NormalizeDecision(d string) string { return normDecision(d) }
 
 func normDecision(d string) string {
 	switch strings.ToLower(strings.TrimSpace(d)) {
@@ -302,49 +322,15 @@ func (svc *approvalSvc) verdictFor(a *Approval, req AnswerRequest) (verdict, err
 	case ApprovalMode:
 		return svc.m.modeVerdict(a, req, v)
 	}
-	d := normDecision(req.Decision)
-	if d == acp.AllowAlways || d == acp.RejectAlways {
-		decision := "allow"
-		if d == acp.RejectAlways {
-			decision = "reject"
-		}
-		switch rs := svc.ruleStore(); {
-		case len(a.Danger) > 0:
-			d = acp.AllowOnce // a dangerous request is never made a rule
-			if decision == "reject" {
-				d = acp.RejectOnce
-			}
-			v.res.Reason = "dangerous: answered once, no rule made"
-		case rs != nil:
-			meta, _ := svc.m.Session(a.Session)
-			var rule Rule
-			if req.Rule != nil {
-				rule = *req.Rule
-				rule.ID, rule.Source, rule.Approval = "", "always", a.ID
-				if rule.Decision == "" {
-					rule.Decision = decision
-				}
-			} else {
-				var err error
-				if rule, err = ruleFor(*a, meta, req.Scope, req.Dir); err != nil {
-					return v, err
-				}
-				rule.Decision = decision
-			}
-			saved, err := rs.PutRule(rule)
-			if err != nil {
-				return v, err
-			}
-			svc.feed(FeedRule, "", saved)
-			v.res.Rule = saved.ID
-			// Paddock keeps the rule; the agent is answered once so the
-			// rule stays the only memory of it (visible, revocable).
-			if decision == "allow" {
-				d = acp.AllowOnce
-			} else {
-				d = acp.RejectOnce
-			}
-		}
+	d, rule, why, err := svc.always(*a, req)
+	if err != nil {
+		return v, err
+	}
+	if rule != "" {
+		v.res.Rule = rule
+	}
+	if why != "" {
+		v.res.Reason = why
 	}
 	o, ok := acp.PickOption(a.Options, d)
 	if !ok {
@@ -355,47 +341,62 @@ func (svc *approvalSvc) verdictFor(a *Approval, req AnswerRequest) (verdict, err
 	return v, nil
 }
 
-// answerRemote answers a node's item: the Hub makes the rule (it has the
-// store) and passes the answer, once, to the node.
+// always is the one place an answer to a permission request is read: an
+// "always" answer becomes a rule Paddock keeps (on the Hub, which has the
+// store) and the request is answered once, so the rule stays the only
+// memory of it (visible, revocable). It returns the decision to pass on
+// (normalized), the rule made and, when no rule could be made, why. A
+// dangerous request is never made a rule.
+func (svc *approvalSvc) always(a Approval, req AnswerRequest) (d, rule, why string, err error) {
+	d = normDecision(req.Decision)
+	if a.Type != ApprovalPermission && a.Type != "" || d != acp.AllowAlways && d != acp.RejectAlways {
+		return d, "", "", nil
+	}
+	decision, once := "allow", acp.AllowOnce
+	if d == acp.RejectAlways {
+		decision, once = "reject", acp.RejectOnce
+	}
+	if len(a.Danger) > 0 {
+		return once, "", "dangerous: answered once, no rule made", nil
+	}
+	rs := svc.ruleStore()
+	if rs == nil {
+		return d, "", "", nil // a node without the store: the agent keeps it
+	}
+	meta, _ := svc.m.Session(a.Session)
+	var x ApprovalRule
+	if req.Rule != nil {
+		x = *req.Rule
+		x.ID, x.Source, x.Approval = "", "always", a.ID
+	} else if x, err = ruleFor(a, meta, req.Scope, req.Dir); err != nil {
+		return d, "", "", err
+	}
+	x.Decision = decision
+	saved, err := rs.PutApprovalRule(x)
+	if err != nil {
+		return d, "", "", err
+	}
+	return once, saved.ID, "", nil
+}
+
+// answerRemote answers a node's item: the Hub makes the rule (always) and
+// passes the answer, once, to the node.
 func (svc *approvalSvc) answerRemote(ctx context.Context, r NodeRouter, id string, req AnswerRequest) error {
 	a, ok := svc.approval(id)
-	d := normDecision(req.Decision)
-	if ok && a.Type == ApprovalPermission && (d == acp.AllowAlways || d == acp.RejectAlways) && len(a.Danger) == 0 {
-		if rs := svc.ruleStore(); rs != nil {
-			meta, _ := svc.m.Session(a.Session)
-			decision := "allow"
-			if d == acp.RejectAlways {
-				decision = "reject"
-			}
-			var rule Rule
-			if req.Rule != nil {
-				rule = *req.Rule
-				rule.ID, rule.Source, rule.Approval = "", "always", a.ID
-			} else {
-				var err error
-				if rule, err = ruleFor(a, meta, req.Scope, req.Dir); err != nil {
-					return err
-				}
-			}
-			rule.Decision = decision
-			saved, err := rs.PutRule(rule)
-			if err != nil {
-				return err
-			}
-			svc.feed(FeedRule, "", saved)
-			req.RuleID = saved.ID
-			req.Decision = acp.AllowOnce
-			if decision == "reject" {
-				req.Decision = acp.RejectOnce
-			}
-			req.Scope, req.Rule = "", nil
+	if !ok {
+		return fmt.Errorf("no pending approval %s", id)
+	}
+	if a.Type == ApprovalPermission {
+		d, rule, _, err := svc.always(a, req)
+		if err != nil {
+			return err
+		}
+		if rule != "" {
+			req.Decision, req.RuleID, req.Scope, req.Rule = d, rule, "", nil
 			if req.By == "" {
 				req.By = "user"
 			}
 		}
-	}
-	if !ok {
-		return fmt.Errorf("no pending approval %s", id)
 	}
 	sess, err := svc.m.Session(a.Session)
 	if err != nil || sess.Node == "" {
@@ -448,6 +449,7 @@ func (svc *approvalSvc) takeElicitation(session, elicitation string) *Approval {
 	for id, a := range svc.pending {
 		if a.Session == session && a.Question != nil && a.Question.ElicitationID == elicitation {
 			delete(svc.pending, id)
+			svc.m.Changed(ChangeApproval)
 			return a
 		}
 	}
@@ -460,39 +462,168 @@ func (svc *approvalSvc) forgetNodeApproval(id string) {
 	delete(svc.autoSeen, id)
 }
 
-func (m *Manager) approvalDelegate(a Approval) string {
-	if router, ok := m.extension().(interface{ ApprovalDelegate(Approval) string }); ok {
-		return router.ApprovalDelegate(a)
-	}
-	return ""
+// Who answers an item (Approval.Assignee).
+const (
+	AssigneePerson = "person"
+	AssigneeAgent  = "agent"
+)
+
+// Assigner is implemented by an Extension that hands some items to an
+// agent first (the team layer: a teammate's request goes to the agent
+// that delegated the work). ApprovalAssignee is that agent's id and
+// name, "" for the person; ApprovalEscalated says an agent sent the item
+// on to the person.
+type Assigner interface {
+	ApprovalAssignee(a Approval) (id, name string)
+	ApprovalEscalated(id string) bool
 }
 
-// HumanApprovals lists items currently assigned to the person. One an
-// agent escalated says so (Escalated).
-func (m *Manager) HumanApprovals() []Approval {
+// Queue is the one approval queue: every pending item, oldest first,
+// each saying who answers it now (Assignee).
+func (m *Manager) Queue() []Approval {
 	all := m.Approvals()
-	human := all[:0]
-	esc, _ := m.extension().(interface{ ApprovalEscalated(string) bool })
-	for _, approval := range all {
-		if m.approvalDelegate(approval) == "" {
-			approval.Escalated = esc != nil && esc.ApprovalEscalated(approval.ID)
-			human = append(human, approval)
+	as, _ := m.extension().(Assigner)
+	for i := range all {
+		a := &all[i]
+		a.Assignee = AssigneePerson
+		if as == nil {
+			continue
+		}
+		if id, name := as.ApprovalAssignee(*a); id != "" {
+			a.Assignee, a.AssigneeID, a.AssigneeName = AssigneeAgent, id, name
+		} else {
+			a.Escalated = as.ApprovalEscalated(a.ID)
 		}
 	}
-	return human
+	return all
 }
 
-// RoutedApprovals lists items waiting on an agent, not the person, each
-// with RoutedTo set.
-func (m *Manager) RoutedApprovals() []Approval {
-	var out []Approval
-	for _, approval := range m.Approvals() {
-		if to := m.approvalDelegate(approval); to != "" {
-			approval.RoutedTo = to
-			out = append(out, approval)
+// HumanApprovals are the items the person answers now: everything that
+// counts as "needs you" counts these only.
+func (m *Manager) HumanApprovals() []Approval {
+	out := []Approval{} // [] when none, as before 0.0.22, never null
+	for _, a := range m.Queue() {
+		if a.Assignee == AssigneePerson {
+			out = append(out, a)
 		}
 	}
 	return out
+}
+
+// Who answers (AnswerRequest.By, besides Paddock's own: rule, bypass…).
+const (
+	ByPerson    = "user"
+	ByBatch     = "batch"
+	ByDelegator = "delegator"
+	// ByGrant: a standing grant the person gave the secretary in Settings
+	// confirms one of its proposals.
+	ByGrant = "grant"
+)
+
+// AnswerPolicy is the one check of who may answer an item, and how:
+//   - the person answers anything, an item an agent handles too (they may
+//     step in);
+//   - the agent that delegated the work (ByDelegator, agent its session
+//     id) answers only what is assigned to it, once: allow or deny, never
+//     a rule; never a dangerous request, a question or an item that is
+//     not a session's;
+//   - the secretary answers, once, only a permission request or a
+//     question that is not dangerous: never a mode request (and only when
+//     the person allows it in Settings, which the team layer checks);
+//   - a standing grant (ByGrant) confirms only a proposal of the
+//     secretary's (a confirm item) whose every step is of a kind its row
+//     of the grants table says may be granted (Grants.Grantable); never
+//     a rule, a plan, an approval, and never dismisses. Which kinds the
+//     person granted, and how many a day, the team layer checks.
+func AnswerPolicy(a Approval, by, agent, decision string) error {
+	d := normDecision(decision)
+	once := d == acp.AllowOnce || d == acp.RejectOnce || d == "accept" || d == "decline" || d == "cancel"
+	switch by {
+	case "", ByPerson, ByBatch:
+		return nil
+	case ByDelegator:
+		switch {
+		case a.Assignee != AssigneeAgent || a.AssigneeID != agent:
+			return errors.New("this approval is not assigned to you")
+		case len(a.Danger) > 0 || a.ext != nil || a.Type == ApprovalQuestion:
+			return errors.New("only the person answers this one")
+		case d != acp.AllowOnce && d != acp.RejectOnce:
+			return fmt.Errorf("answer allow or deny (or escalate), not %q", decision)
+		}
+		return nil
+	case ByGrant:
+		if a.Type != ApprovalConfirm || a.ext == nil {
+			return errors.New("a standing grant confirms only a proposal")
+		}
+		if strings.ToLower(strings.TrimSpace(decision)) != "confirm" {
+			return errors.New("a standing grant only confirms")
+		}
+		by, kinds := ProposalKinds(a)
+		g := GrantsFor(by)
+		if len(g.Grantable) == 0 {
+			return errors.New("a standing grant covers only the secretary's proposals")
+		}
+		if len(kinds) == 0 {
+			return errors.New("no standing grant covers this kind of proposal")
+		}
+		for _, k := range kinds {
+			if !g.Grantable[k] {
+				return fmt.Errorf("no standing grant covers %q: only the person confirms it", k)
+			}
+		}
+		return nil
+	}
+	if g := GrantsFor(by); g.Answers { // a Bot that answers for the person (the secretary)
+		switch {
+		case len(a.Danger) > 0:
+			return errors.New("refused: Paddock's guard flags this as dangerous; only the person answers it (suggest instead)")
+		case a.Type == ApprovalMode || a.Mode != nil:
+			return errors.New("refused: a request for another permission mode is the person's to answer")
+		case a.ext != nil || a.Type != ApprovalPermission && a.Type != ApprovalQuestion:
+			return errors.New("refused: only permission requests and questions are yours to answer")
+		case !once:
+			return errors.New("refused: answer once (allow or reject); rules are the person's")
+		}
+		return nil
+	}
+	return fmt.Errorf("unknown answerer %q", by)
+}
+
+// ProposalKinds reads a confirm item's proposal: who proposed it and the
+// kind of each of its steps (a work proposal's step actions; none for a
+// rule or a plan, which no grant covers).
+func ProposalKinds(a Approval) (by string, kinds []string) {
+	var p struct {
+		Type       string `json:"type"`
+		ProposedBy string `json:"proposed_by"`
+		Work       *struct {
+			Steps []struct {
+				Action string `json:"action"`
+			} `json:"steps"`
+		} `json:"work"`
+	}
+	if json.Unmarshal(a.Proposal, &p) != nil || p.Type != "work" || p.Work == nil {
+		return p.ProposedBy, nil
+	}
+	for _, st := range p.Work.Steps {
+		kinds = append(kinds, st.Action)
+	}
+	return p.ProposedBy, kinds
+}
+
+// AnswerAs answers an item as req.By (an agent: agent is its session id)
+// after AnswerPolicy allows it.
+func (m *Manager) AnswerAs(ctx context.Context, id, agent string, req AnswerRequest) error {
+	for _, a := range m.Queue() {
+		if a.ID != id {
+			continue
+		}
+		if err := AnswerPolicy(a, req.By, agent, req.Decision); err != nil {
+			return err
+		}
+		return m.AnswerWith(ctx, id, req)
+	}
+	return fmt.Errorf("no pending approval %s", id)
 }
 
 // ApprovalPending distinguishes a live request from a logged automatic decision.

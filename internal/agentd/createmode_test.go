@@ -36,7 +36,7 @@ func TestCreateWithPaddockModes(t *testing.T) {
 		{"cc", "acceptEdits", ModeEdit, "default"}, {"cc", "bypassPermissions", ModeBypass, "default"},
 		{"cx", "full-access", ModeBypass, "read-only"}, {"fake", "auto-edit", ModeEdit, ""}, {"fake", "edits", ModeEdit, ""},
 	} {
-		meta, _ := e.start(t, CreateRequest{Agent: c.agent, Mode: c.mode})
+		meta, _ := e.start(t, CreateRequest{Agent: c.agent, Mode: c.mode, Pool: true}) // through the gateway: Paddock enforces edit and bypass
 		if meta.PermissionMode != c.pm || c.own != "" && meta.Mode != c.own {
 			t.Errorf("%s %q: paddock %q, own %q; want %q, %q", c.agent, c.mode, meta.PermissionMode, meta.Mode, c.pm, c.own)
 		}

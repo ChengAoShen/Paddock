@@ -63,7 +63,7 @@ func (r *HubRuntime) Target(ctx context.Context, session string) (string, string
 
 // eventGoal is what an event's agent is told: the event, what to
 // deliver, by when.
-func eventGoal(ev store.Event) string {
+func eventGoal(ev store.Deadline) string {
 	var b strings.Builder
 	b.WriteString(firstNonEmpty(strings.TrimSpace(ev.Description), ev.Title))
 	if s := strings.TrimSpace(ev.DeliverableSpec); s != "" {
@@ -80,7 +80,7 @@ func eventGoal(ev store.Event) string {
 
 // DispatchEvent starts a due event's work (planner.Runner's Dispatch):
 // to the agent in SessionID, else a new agent in the event's project.
-func (e *Engine) DispatchEvent(ctx context.Context, ev store.Event) (planner.Dispatched, error) {
+func (e *Engine) DispatchEvent(ctx context.Context, ev store.Deadline) (planner.Dispatched, error) {
 	evb, _ := json.Marshal(map[string]any{"kind": "event", "event_id": ev.ID, "title": ev.Title,
 		"deadline_at": ev.DeadlineAt, "summary": "scheduled event " + ev.Title})
 	req := StartRequest{Goal: eventGoal(ev), Title: ev.Title, Event: evb, Vars: map[string]string{"event_id": ev.ID}}
@@ -124,10 +124,10 @@ func (w *Where) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// planRules are the engine's rules for the Secretary (team.PlanRules).
-type planRules struct{ e *Engine }
+// autoRules are the engine's rules for the Secretary (secretary.AutoRules).
+type autoRules struct{ e *Engine }
 
-func (p planRules) Rules() ([]json.RawMessage, error) {
+func (p autoRules) Rules() ([]json.RawMessage, error) {
 	list, err := p.e.Rules()
 	out := make([]json.RawMessage, 0, len(list))
 	for _, r := range list {
@@ -137,7 +137,7 @@ func (p planRules) Rules() ([]json.RawMessage, error) {
 	return out, err
 }
 
-func (p planRules) Rule(id string) (json.RawMessage, error) {
+func (p autoRules) Rule(id string) (json.RawMessage, error) {
 	r, err := p.e.RuleByID(id)
 	if err != nil {
 		return nil, err
@@ -145,16 +145,16 @@ func (p planRules) Rule(id string) (json.RawMessage, error) {
 	return json.Marshal(r)
 }
 
-func (p planRules) CheckRule(raw json.RawMessage) error {
-	var r Rule
+func (p autoRules) CheckRule(raw json.RawMessage) error {
+	var r AutoRule
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return err
 	}
 	return r.validate()
 }
 
-func (p planRules) SaveRule(raw json.RawMessage) (json.RawMessage, error) {
-	var r Rule
+func (p autoRules) SaveRule(raw json.RawMessage) (json.RawMessage, error) {
+	var r AutoRule
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return nil, err
 	}
@@ -165,7 +165,7 @@ func (p planRules) SaveRule(raw json.RawMessage) (json.RawMessage, error) {
 	return json.Marshal(r)
 }
 
-func (p planRules) DeleteRule(id string) error { return p.e.DeleteRule(id) }
+func (p autoRules) DeleteRule(id string) error { return p.e.DeleteRule(id) }
 
 // EventRunState is planner.RunState on this engine's runs.
 func (e *Engine) EventRunState(id string) (string, string) {

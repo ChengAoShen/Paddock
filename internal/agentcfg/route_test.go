@@ -8,14 +8,13 @@ import (
 	"testing"
 )
 
-// The overrides go where each driver takes them: Claude Code's env into
-// the one --settings the built-in driver passes (a second would replace
-// the first) or the adapter's SDK settings; Codex's keys as -c or into
-// CODEX_CONFIG, the launch's own keys kept.
+// The overrides go where Paddock's drivers take them: Claude Code's env
+// into the one --settings its driver passes (a second would replace the
+// first); Codex's keys as -c.
 func TestLaunchOver(t *testing.T) {
 	on := true
-	l := Apply("claude", "native", "opus", "", "", Settings{HooksOff: true, Compact: &Compact{Auto: &on}})
-	l.Over("claude", "native", PoolOverrides("claude", map[string]string{"ANTHROPIC_BASE_URL": base}))
+	l := Apply("claude", "opus", "", "", Settings{HooksOff: true, Compact: &Compact{Auto: &on}})
+	l.Over("claude", PoolOverrides("claude", map[string]string{"ANTHROPIC_BASE_URL": base}))
 	args := l.Meta["paddock"].(map[string]any)["args"].([]string)
 	n := 0
 	for i, a := range args {
@@ -35,22 +34,10 @@ func TestLaunchOver(t *testing.T) {
 		t.Errorf("%d --settings in %q", n, args)
 	}
 
-	l = Apply("claude", "", "", "", "", Settings{})
-	l.Over("claude", "", Overrides{ClaudeEnv: map[string]string{"ANTHROPIC_BASE_URL": AnthropicBase}})
-	b, _ := json.Marshal(l.Meta)
-	if string(b) != `{"claudeCode":{"options":{"settings":{"env":{"ANTHROPIC_BASE_URL":"https://api.anthropic.com"}}}}}` {
-		t.Errorf("adapter %s", b)
-	}
-
-	l = Apply("codex", "native", "gpt-6-luna", "", "", Settings{})
-	l.Over("codex", "native", PoolOverrides("codex", nil))
+	l = Apply("codex", "gpt-6-luna", "", "", Settings{})
+	l.Over("codex", PoolOverrides("codex", nil))
 	if args := l.Meta["paddock"].(map[string]any)["args"].([]string); strings.Join(args, " ") != `-c model_provider="openai"` {
 		t.Errorf("codex native %q", args)
-	}
-	l = Apply("codex", "", "gpt-6-luna", "", "", Settings{})
-	l.Over("codex", "", Overrides{Codex: map[string]any{"model_provider": "openai", "model": "x"}})
-	if c := l.JSONEnv["CODEX_CONFIG"]; c["model_provider"] != "openai" || c["model"] != "gpt-6-luna" {
-		t.Errorf("codex adapter %v", c)
 	}
 }
 

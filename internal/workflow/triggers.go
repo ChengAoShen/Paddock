@@ -40,7 +40,7 @@ type watcher struct {
 
 func newTriggerSet(e *Engine) *triggerSet {
 	ts := &triggerSet{e: e, live: map[string]*watcher{}}
-	list, _ := listJSON[Rule](e.db, "rules")
+	list, _ := listJSON[AutoRule](e.db, "rules")
 	for _, r := range list {
 		ts.restart(r)
 	}
@@ -58,12 +58,12 @@ func (ts *triggerSet) stop(id string) {
 	}
 }
 
-func (ts *triggerSet) restart(r Rule) {
+func (ts *triggerSet) restart(r AutoRule) {
 	ts.stop(r.ID)
 	if r.Disabled {
 		return
 	}
-	var run func(ctx context.Context, r Rule) error
+	var run func(ctx context.Context, r AutoRule) error
 	switch r.When.Kind {
 	case WhenGit:
 		run = ts.watchGit
@@ -91,7 +91,7 @@ func (ts *triggerSet) restart(r Rule) {
 		defer close(w.done)
 		if err := run(ctx, r); err != nil && ctx.Err() == nil {
 			ts.e.log.Warn("rule stopped watching", "rule", r.ID, "err", err)
-			ts.e.updateRule(r.ID, func(r *Rule) { r.LastError = err.Error() })
+			ts.e.updateRule(r.ID, func(r *AutoRule) { r.LastError = err.Error() })
 		}
 	}()
 }
@@ -110,7 +110,7 @@ func (ts *triggerSet) close() {
 
 // fire fires the rule for an event a watcher saw; a firing that started
 // nothing is logged.
-func (ts *triggerSet) fire(r Rule, event map[string]any) error {
+func (ts *triggerSet) fire(r AutoRule, event map[string]any) error {
 	_, err := ts.e.fire(r.ID, event, false, nil)
 	if err != nil {
 		ts.e.log.Info("rule did not start a run", "rule", r.ID, "when", r.When.Kind, "err", err)
@@ -120,11 +120,11 @@ func (ts *triggerSet) fire(r Rule, event map[string]any) error {
 
 // setState saves a watcher's state on its rule.
 func (ts *triggerSet) setState(id string, b []byte) {
-	ts.e.updateRule(id, func(r *Rule) { r.State = b })
+	ts.e.updateRule(id, func(r *AutoRule) { r.State = b })
 }
 
 // dirOf is the folder a rule watches: its new team's, or its place's.
-func (ts *triggerSet) dirOf(r Rule) (string, error) {
+func (ts *triggerSet) dirOf(r AutoRule) (string, error) {
 	if r.Where.Dir != "" {
 		return r.Where.Dir, nil
 	}
@@ -155,7 +155,7 @@ func sleep(ctx context.Context, c Clock, d time.Duration) error {
 
 // ---- done: a place finished its work ----
 
-func (ts *triggerSet) watchDone(ctx context.Context, r Rule) error {
+func (ts *triggerSet) watchDone(ctx context.Context, r AutoRule) error {
 	for f := range ts.e.rt.Finishes(ctx, r.When.Place) {
 		if !f.work() {
 			continue // it only took in a Paddock note
@@ -209,7 +209,7 @@ func git(dir string, args ...string) (string, error) {
 // watchGit fires when the branch's ref moves: it watches the loose ref's
 // directory and packed-refs in the repository's common git dir, so it
 // sees commits made in any worktree, pushes received and fetches.
-func (ts *triggerSet) watchGit(ctx context.Context, r Rule) error {
+func (ts *triggerSet) watchGit(ctx context.Context, r AutoRule) error {
 	dir, err := ts.dirOf(r)
 	if err != nil {
 		return err
@@ -340,7 +340,7 @@ func skipDir(name string) bool {
 	return name == "node_modules" || name == "vendor" || (strings.HasPrefix(name, ".") && name != ".")
 }
 
-func (ts *triggerSet) watchFiles(ctx context.Context, r Rule) error {
+func (ts *triggerSet) watchFiles(ctx context.Context, r AutoRule) error {
 	dir, err := ts.dirOf(r)
 	if err != nil {
 		return err
@@ -466,7 +466,7 @@ type ghState struct {
 // longer; doubling up to 30m on errors) with ETags. There is no webhook
 // to the Hub without the relay; a webhook rule (POST /v1/hooks/{id}) lets
 // one push events instead.
-func (ts *triggerSet) pollGitHub(ctx context.Context, r Rule) error {
+func (ts *triggerSet) pollGitHub(ctx context.Context, r AutoRule) error {
 	repo := r.When.Repo
 	if repo == "" {
 		dir, err := ts.dirOf(r)
@@ -502,7 +502,7 @@ func (ts *triggerSet) pollGitHub(ctx context.Context, r Rule) error {
 		if len(errs) > 0 {
 			backoff = min(max(backoff*2, wait), 30*time.Minute)
 			wait = backoff
-			ts.e.updateRule(r.ID, func(x *Rule) { x.State, x.LastError = b, strings.Join(errs, "; ") })
+			ts.e.updateRule(r.ID, func(x *AutoRule) { x.State, x.LastError = b, strings.Join(errs, "; ") })
 		} else {
 			backoff = 0
 			if changed {
@@ -515,7 +515,7 @@ func (ts *triggerSet) pollGitHub(ctx context.Context, r Rule) error {
 	}
 }
 
-func (ts *triggerSet) ghCheck(ctx context.Context, r Rule, repo, ev string, st *ghState) (time.Duration, error) {
+func (ts *triggerSet) ghCheck(ctx context.Context, r AutoRule, repo, ev string, st *ghState) (time.Duration, error) {
 	var p string
 	switch ev {
 	case GHPROpened:
@@ -647,7 +647,7 @@ type idleQuotaState struct {
 	Fired map[string]int64 `json:"fired,omitempty"` // provider/account -> reset unix sec already fired
 }
 
-func (ts *triggerSet) pollIdleQuota(ctx context.Context, r Rule) error {
+func (ts *triggerSet) pollIdleQuota(ctx context.Context, r AutoRule) error {
 	if ts.e.opts.IdleQuotas == nil {
 		return nil
 	}
@@ -710,7 +710,7 @@ type deadlineState struct {
 	Fired bool `json:"fired,omitempty"`
 }
 
-func (ts *triggerSet) watchDeadline(ctx context.Context, r Rule) error {
+func (ts *triggerSet) watchDeadline(ctx context.Context, r AutoRule) error {
 	var st deadlineState
 	_ = json.Unmarshal(r.State, &st)
 	if st.Fired {

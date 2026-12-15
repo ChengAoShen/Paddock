@@ -6,11 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"sync"
 	"time"
 
+	"paddock/internal/claudeauth"
 	"paddock/internal/translate"
 )
 
@@ -94,7 +96,7 @@ type run struct {
 	results       map[string]toolResult
 	reply         string // the last reply's text, for the next turn to find
 	timer         *time.Timer
-	onLimits      func([]Limit)
+	onLimits      func([]claudeauth.Limit)
 	onNotice      func(string)
 	started       time.Time
 	contextTokens int       // latest model request and reply
@@ -472,6 +474,21 @@ func (r *run) stalled() bool {
 		}
 	}
 	return false
+}
+
+// stallInfo says what a stalled run waited on, for the log: the calls no
+// reply told the agent of (name, whether Claude Code named a tool_use id, input
+// size and age), the session, and whether it resumed one or streamed.
+func (r *run) stallInfo() []any {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var calls []string
+	for _, c := range r.calls {
+		if c.id == "" {
+			calls = append(calls, fmt.Sprintf("%s(use=%q args=%dB age=%s)", c.name, c.use, len(c.args), time.Since(c.at).Round(time.Second)))
+		}
+	}
+	return []any{"session", r.session, "resumed", r.resumed, "calls", strings.Join(calls, ", "), "since_start", time.Since(r.started).Round(time.Second)}
 }
 
 const mcpPrefix = "mcp__paddock__"

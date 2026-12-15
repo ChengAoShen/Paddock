@@ -8,7 +8,6 @@ import (
 
 	_ "paddock/app/nui/pages/agents"
 	_ "paddock/app/nui/pages/board"
-	_ "paddock/app/nui/pages/browser"
 	_ "paddock/app/nui/pages/conversations"
 	_ "paddock/app/nui/pages/deliverables"
 	_ "paddock/app/nui/pages/devices"
@@ -18,6 +17,7 @@ import (
 	_ "paddock/app/nui/pages/onboarding"
 	_ "paddock/app/nui/pages/plan"
 	_ "paddock/app/nui/pages/quotas"
+	_ "paddock/app/nui/pages/reports"
 	_ "paddock/app/nui/pages/routing"
 	_ "paddock/app/nui/pages/session"
 	_ "paddock/app/nui/pages/settings"

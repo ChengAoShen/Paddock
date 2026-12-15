@@ -68,7 +68,7 @@ func TestModeSwitchOnlyAllowsWaiting(t *testing.T) {
 	text, res := turn(t, e.m, ch, meta.ID, permStep(bashPerm("make all")), func(a Approval) *AnswerRequest {
 		if !switched {
 			switched = true
-			if _, err := e.m.PutRule(Rule{Tool: "Bash", Command: "make *", Decision: "reject"}); err != nil {
+			if _, err := e.m.PutApprovalRule(ApprovalRule{Tool: "Bash", Command: "make *", Decision: "reject"}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := e.m.SetMode(context.Background(), meta.ID, ModeSetRequest{Mode: "bypass"}); err != nil {

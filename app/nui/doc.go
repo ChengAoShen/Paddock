@@ -45,13 +45,13 @@
 //	package quotas
 //
 //	func init() {
-//		nui.Register(nui.PageDef{Head: "quotas", Title: "Subscriptions", View: view})
+//		nui.Register(nui.PageDef{Head: "quotas", Title: "Quotas", View: view})
 //	}
 //
 //	func view(c *ui.Context, p *nui.Page) {
 //		k := nui.Tok(c)
 //		w := p.Workspace()
-//		nui.PageHead(c, nui.T("Subscriptions"), "", nil)
+//		nui.PageHead(c, nui.T("Quotas"), "", nil)
 //		if w == nil {
 //			nui.Loading(c)
 //			return
@@ -95,7 +95,7 @@
 //     preview): the Backend's nui.WebViews makes the web view (a WebPane,
 //     shown with ui.WebView) for a URL from nui.FileURLs; desktop only,
 //     kept behind the interface so that nui builds for wasm.
-//   - Test with ui.NewTester over nui.NewSourceBackend(client.NewMock(false))
+//   - Test with ui.NewTester over nui.NewSourceBackend(sample.New(false))
 //     and nui.Options{Sync: true} (nui_test.go); NUI_SHOTS=<dir> go test
 //     ./nui -run TestShots renders PNGs.
 package nui

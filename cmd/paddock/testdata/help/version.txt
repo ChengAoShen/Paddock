@@ -1,0 +1,4 @@
+paddock version: print Paddock's version
+
+Usage:
+  paddock version

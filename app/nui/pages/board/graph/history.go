@@ -52,6 +52,26 @@ func Folded(agents []client.Agent) (kept []client.Agent, hist map[string][]clien
 	if len(at) == 0 {
 		return agents, nil
 	}
+	// above is where the agent id, under the history h, goes: the place h
+	// folds into, or, when that is id itself (an older record's successor
+	// sits under the session it took over from), what h itself was under.
+	above := func(id, h string) string {
+		for range 32 {
+			p, ok := at[h]
+			if !ok {
+				return h // not history: "" or a shown agent
+			}
+			if p != id {
+				return p
+			}
+			b := byID[h]
+			if b == nil {
+				return ""
+			}
+			h = b.ParentID
+		}
+		return ""
+	}
 	hist = map[string][]client.Agent{}
 	kept = make([]client.Agent, 0, len(agents)-len(at))
 	for _, a := range agents {
@@ -59,8 +79,8 @@ func Folded(agents []client.Agent) (kept []client.Agent, hist map[string][]clien
 			hist[p] = append(hist[p], a)
 			continue
 		}
-		if p, ok := at[a.ParentID]; ok {
-			a.ParentID = p
+		if _, ok := at[a.ParentID]; ok {
+			a.ParentID = above(a.ID, a.ParentID)
 		}
 		kept = append(kept, a)
 	}

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 // fakeBrowserMain serves two tools the way Playwright MCP does.
@@ -59,9 +58,9 @@ func (f *fakeAgentd) serve(t *testing.T) *httptest.Server {
 	return srv
 }
 
-func dialBus(t *testing.T, url, mode string) *Client {
+func dialBus(t *testing.T, url string) *Client {
 	t.Helper()
-	spec, _ := json.Marshal(BrowserSpec{Mode: mode, Command: []string{os.Args[0], "-test.run=^$"}, Env: []string{"MCPBUS_TEST_BROWSER=1"}})
+	spec, _ := json.Marshal(BrowserSpec{Command: []string{os.Args[0], "-test.run=^$"}, Env: []string{"MCPBUS_TEST_BROWSER=1"}})
 	env := []string{"MCPBUS_TEST_SERVER=1", EnvURL + "=" + url, EnvSession + "=s1", EnvToken + "=tok", EnvBrowser + "=" + string(spec)}
 	c, err := Dial(context.Background(), os.Args[0], []string{"-test.run=^$"}, env)
 	if err != nil {
@@ -79,50 +78,12 @@ func toolNames(ts []Tool) string {
 	return strings.Join(n, ",")
 }
 
-func waitChanged(t *testing.T, c *Client) {
-	t.Helper()
-	select {
-	case <-c.Changed:
-	case <-time.After(20 * time.Second):
-		t.Fatal("no tools/list_changed")
-	}
-}
-
-// A program that asks for its tools again is given browser_open; using
-// it adds the browser's own tools, whose calls go to the browser.
-func TestBrowserOpen(t *testing.T) {
-	ag := &fakeAgentd{}
-	c := dialBus(t, ag.serve(t).URL, BrowserTools)
-	ctx := context.Background()
-	if got := toolNames(c.Tools); !strings.HasSuffix(got, ",browser_open") || strings.Contains(got, "browser_navigate") {
-		t.Fatalf("before: %s", got)
-	}
-	r, err := c.Call(ctx, "browser_open", map[string]any{})
-	if err != nil || r.IsError || !strings.Contains(r.Joined(), "browser_navigate, browser_click") {
-		t.Fatalf("browser_open: %+v %v", r, err)
-	}
-	waitChanged(t, c)
-	if err := c.ListTools(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if got := toolNames(c.Tools); !strings.HasSuffix(got, ",browser_navigate,browser_click") || strings.Contains(got, "browser_open") {
-		t.Fatalf("after: %s", got)
-	}
-	if r, err := c.Call(ctx, "browser_navigate", map[string]any{"url": "https://example.com"}); err != nil || r.Joined() != "browser_navigate https://example.com" {
-		t.Fatalf("navigate: %+v %v", r, err)
-	}
-	ag.mu.Lock()
-	defer ag.mu.Unlock()
-	if !ag.on {
-		t.Error("agentd was not told the browser is on")
-	}
-}
-
-// Any other program is given the one tool browser, which lists the
-// browser's actions and runs them by name; its list never changes.
+// Every program is given the one tool browser, which lists the browser's
+// actions and runs them by name; its list never changes, so the model's
+// prompt cache holds.
 func TestBrowserProxy(t *testing.T) {
 	ag := &fakeAgentd{}
-	c := dialBus(t, ag.serve(t).URL, BrowserProxy)
+	c := dialBus(t, ag.serve(t).URL)
 	ctx := context.Background()
 	if got := toolNames(c.Tools); !strings.HasSuffix(got, ",browser") {
 		t.Fatalf("tools: %s", got)
@@ -145,18 +106,28 @@ func TestBrowserProxy(t *testing.T) {
 	if err := c.ListTools(ctx); err != nil || !strings.HasSuffix(toolNames(c.Tools), ",browser") {
 		t.Fatalf("list changed: %s %v", toolNames(c.Tools), err)
 	}
+	ag.mu.Lock()
+	defer ag.mu.Unlock()
+	if !ag.on {
+		t.Error("agentd was not told the browser is on")
+	}
 }
 
-// A conversation whose browser is on (the Hub restarted, or the person
-// turned it on) has the browser's tools without asking for them.
-func TestBrowserOnAtStart(t *testing.T) {
-	ag := &fakeAgentd{on: true}
-	c := dialBus(t, ag.serve(t).URL, BrowserTools)
-	waitChanged(t, c)
-	if err := c.ListTools(context.Background()); err != nil {
-		t.Fatal(err)
+// A conversation from before 0.0.22 may still call browser_open and the
+// browser's own tools by name: they work, and the list stays the one
+// tool.
+func TestBrowserOldNames(t *testing.T) {
+	ag := &fakeAgentd{}
+	c := dialBus(t, ag.serve(t).URL)
+	ctx := context.Background()
+	r, err := c.Call(ctx, "browser_open", map[string]any{})
+	if err != nil || r.IsError || !strings.Contains(r.Joined(), "- browser_navigate(url: string)") {
+		t.Fatalf("browser_open: %+v %v", r, err)
 	}
-	if got := toolNames(c.Tools); !strings.Contains(got, "browser_navigate") || strings.Contains(got, "browser_open") {
-		t.Fatalf("tools: %s", got)
+	if r, err := c.Call(ctx, "browser_navigate", map[string]any{"url": "https://example.com"}); err != nil || r.Joined() != "browser_navigate https://example.com" {
+		t.Fatalf("navigate: %+v %v", r, err)
+	}
+	if err := c.ListTools(ctx); err != nil || !strings.HasSuffix(toolNames(c.Tools), ",browser") || strings.Contains(toolNames(c.Tools), "browser_") {
+		t.Fatalf("list changed: %s %v", toolNames(c.Tools), err)
 	}
 }

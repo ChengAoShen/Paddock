@@ -271,8 +271,8 @@ var Shapes = map[string]string{
 		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"package main"}]}],"tools":[{"name":"read"},{"name":"edit"},{"name":"bash"}]}`,
 }
 
-// TrySeat is one account the dry run would try, in order.
-type TrySeat struct {
+// TrySlot is one account the dry run would try, in order.
+type TrySlot struct {
 	Provider            string  `json:"provider"`
 	Model               string  `json:"model"`
 	AccountID           string  `json:"account_id"`
@@ -284,9 +284,9 @@ type TrySeat struct {
 	LongWindowProtected bool    `json:"long_window_protected,omitempty"`
 	NativeHarness       bool    `json:"native_harness,omitempty"`
 	// Skip is why plan left a skipped account out (SkipPaused,
-	// SkipSpent, SkipResting, SkipNotListed); "" for a seat it would try.
+	// SkipSpent, SkipResting, SkipNotListed); "" for a slot it would try.
 	Skip string `json:"skip,omitempty"`
-	// Moved is why the group's thresholds put this seat behind the
+	// Moved is why the group's thresholds put this slot behind the
 	// others (MovedLow, MovedErrors); Errors is its errors in a row.
 	Moved  string `json:"moved,omitempty"`
 	Errors int    `json:"errors,omitempty"`
@@ -313,9 +313,9 @@ type TryResult struct {
 	TierFallback string    `json:"tier_fallback,omitempty"`
 	RoutedAs     string    `json:"routed_as"`
 	Strategy     string    `json:"strategy"`
-	Seats        []TrySeat `json:"seats"`
+	Slots        []TrySlot `json:"seats"`
 	// Skipped are the accounts left out now: resting or used up.
-	Skipped  []TrySeat `json:"skipped,omitempty"`
+	Skipped  []TrySlot `json:"skipped,omitempty"`
 	Decision string    `json:"decision,omitempty"`
 	// NoSticky: the dry run has no conversation, so it ignores stickiness;
 	// a conversation already on an account stays there.
@@ -390,17 +390,17 @@ func (g *Gateway) TryAs(ctx context.Context, model, harness, role string, raw []
 	p := g.plan(in, targets, turn)
 	now := pool.Now()
 	if gr := p.rules; gr != nil {
-		res.Rules = &TryRules{Group: gr.ID, SwitchBelow: gr.SwitchBelow, SwitchAfter: gr.SwitchAfter, Listed: len(gr.Seats) > 0}
+		res.Rules = &TryRules{Group: gr.ID, SwitchBelow: gr.SwitchBelow, SwitchAfter: gr.SwitchAfter, Listed: len(gr.Slots) > 0}
 	}
 	cheap := res.Strategy == pool.Cheapest
-	ts := func(s seat) TrySeat {
+	ts := func(s slot) TrySlot {
 		used, _ := s.a.State.UsedFor(s.t.Model)
 		bill := s.billing
 		if bill.Kind == "" {
 			bill = g.billingOf(s.t.Provider)
 		}
 		cost := pool.ClassifyAccount(&s.a.State, bill, s.t.Model, now)
-		out := TrySeat{
+		out := TrySlot{
 			Provider:            s.t.Provider.ID(),
 			Model:               s.t.Model,
 			AccountID:           s.a.ID,
@@ -411,7 +411,7 @@ func (g *Gateway) TryAs(ctx context.Context, model, harness, role string, raw []
 			TierReason:          cost.Reason,
 			LongWindowProtected: cost.LongWindowProtected,
 			NativeHarness:       in.harness != "" && matchesHarness(in.harness, s.t),
-			Moved:               p.moved[seatKey(s.t, s.a)],
+			Moved:               p.moved[slotKey(s.t, s.a)],
 			Errors:              s.a.State.FailStreak(now),
 		}
 		if cheap {
@@ -423,14 +423,14 @@ func (g *Gateway) TryAs(ctx context.Context, model, harness, role string, raw []
 	}
 	kept := map[string]bool{}
 	for _, s := range p.ordered {
-		res.Seats = append(res.Seats, ts(s))
+		res.Slots = append(res.Slots, ts(s))
 		kept[s.t.String()+"|"+s.a.ID] = true
 	}
 	for i, t := range targets {
 		for _, a := range t.Provider.Accounts() {
 			if !kept[t.String()+"|"+a.ID] {
-				s := ts(seat{t: t, a: a, ti: i})
-				s.Skip = p.skips[seatKey(t, a)]
+				s := ts(slot{t: t, a: a, ti: i})
+				s.Skip = p.skips[slotKey(t, a)]
 				res.Skipped = append(res.Skipped, s)
 			}
 		}
@@ -552,16 +552,16 @@ type ImportPreview struct {
 	Dropped []string `json:"dropped,omitempty"`
 	// NoAccount are candidates (model + account) whose account is not on
 	// this machine: left out of their groups, the rest imported.
-	NoAccount  []MissingSeat     `json:"no_account,omitempty"`
+	NoAccount  []MissingSlot     `json:"no_account,omitempty"`
 	Failover   string            `json:"failover,omitempty"` // the new setting, when it changes
 	Strategies map[string]string `json:"strategies,omitempty"`
 	Aliases    map[string]string `json:"aliases,omitempty"`
 	Applied    bool              `json:"applied,omitempty"`
 }
 
-// MissingSeat is a group's candidate held to an account this machine
+// MissingSlot is a group's candidate held to an account this machine
 // lacks.
-type MissingSeat struct {
+type MissingSlot struct {
 	Group   string `json:"group"`
 	Ref     string `json:"ref"`
 	Account string `json:"account"`
@@ -628,17 +628,17 @@ func (g *Gateway) prepare(req importReq) ([]config.Group, ImportPreview, error) 
 			gr.Tiers = &t
 		}
 		gr.Fallback = mapRef(gr.ID, gr.Fallback)
-		if len(gr.Seats) > 0 {
+		if len(gr.Slots) > 0 {
 			// a candidate held to an account not on this machine is
 			// left out with a word, not the whole file refused
-			var keep []config.GroupSeat
-			for _, s := range gr.Seats {
+			var keep []config.GroupSlot
+			for _, s := range gr.Slots {
 				s.Ref, s.Account = mapRef(gr.ID, strings.TrimSpace(s.Ref)), strings.TrimSpace(s.Account)
 				if s.Ref == "" {
 					continue
 				}
 				if pid, _, _ := strings.Cut(s.Ref, "/"); s.Account != "" && !strings.HasPrefix(s.Ref, "group/") && !g.hasAccount(acctKey(pid, s.Account)) {
-					pv.NoAccount = append(pv.NoAccount, MissingSeat{Group: gr.ID, Ref: s.Ref, Account: s.Account})
+					pv.NoAccount = append(pv.NoAccount, MissingSlot{Group: gr.ID, Ref: s.Ref, Account: s.Account})
 					continue
 				}
 				keep = append(keep, s)
@@ -646,7 +646,7 @@ func (g *Gateway) prepare(req importReq) ([]config.Group, ImportPreview, error) 
 			if len(keep) == 0 {
 				gr.Models = nil // every candidate left out: so is the group
 			}
-			gr.Seats = keep
+			gr.Slots = keep
 		}
 		if err := g.checkGroup(&gr, ids); err != nil {
 			if es, ok := err.(errStatus); ok && strings.Contains(es.msg, "at least one model") {

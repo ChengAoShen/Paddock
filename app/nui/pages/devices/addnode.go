@@ -48,7 +48,7 @@ func makeInvite(p *nui.Page, st *state) {
 	a := &st.add
 	name := strings.TrimSpace(a.name)
 	src := p.App.Backend().Source()
-	go func() {
+	nui.Async(func() {
 		var inv *client.NodeInvite
 		err := client.ErrUnsupported
 		if ops, ok := src.(client.NodeAPI); ok {
@@ -62,11 +62,11 @@ func makeInvite(p *nui.Page, st *state) {
 			}
 			a.inv = inv
 		})
-	}()
+	})
 }
 
 func joinCommand(inv *client.NodeInvite) string {
-	s := "paddock node join "
+	s := "paddock hub join "
 	if inv.Listen != "" {
 		s += inv.Listen + " "
 	}
@@ -159,7 +159,7 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 				case a.fingerprint != "" && !a.needPassword:
 					ui.Text(c, nui.T("First time connecting to {0}. Check that the host shows this fingerprint:", a.trustHost)).
 						FontSize(nui.FSSm).TextColor(k.Text)
-					ui.Text(c, a.fingerprint).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).Padding(8).Radius(6).Background(k.Well).Selectable()
+					kit.Well(c, ui.Text(c, a.fingerprint).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).Padding(8), 6).Selectable()
 					kit.HowItWorks(c, nui.T("To see it, run on the host: {0}", "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"))
 				case a.needPassword:
 					ui.Text(c, nui.T("{0} did not accept your SSH keys. Enter its password once to install a key. It is not saved.", strings.TrimSpace(a.host))).
@@ -183,13 +183,13 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 					if !a.hostsLoaded {
 						a.hostsLoaded = true
 						src := p.App.Backend().Source()
-						go func() {
+						nui.Async(func() {
 							var hs []client.SSHHost
 							if l, ok := src.(client.NodeAPI); ok {
 								hs, _ = l.SSHHosts(context.Background())
 							}
 							p.App.Update(func() { a.hosts = hs })
-						}()
+						})
 					}
 					if len(a.hosts) > 0 {
 						ui.Column(c.Key("f:hosts")).Gap(6).Children(func() {
@@ -309,7 +309,7 @@ func addNodeDialogs(c *ui.Context, p *nui.Page, st *state) {
 				if inv := a.inv; inv != nil {
 					// One line in a box that scrolls sideways: the command is
 					// one piece of code, not text to break.
-					ui.Column(c).Radius(6).Background(k.Well).Clip().Children(func() {
+					kit.Well(c, ui.Column(c), 6).Clip().Children(func() {
 						nui.ScrollX(c, nil).PaddingBottom(nui.ScrollGutter).Children(func() {
 							ui.Text(c, joinCommand(inv)).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Padding(10, 10, 0, 10).Selectable()
 						})

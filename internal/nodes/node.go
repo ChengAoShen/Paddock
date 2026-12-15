@@ -21,7 +21,7 @@ import (
 	"paddock/internal/acp"
 	"paddock/internal/agentcfg"
 	"paddock/internal/agentd"
-	"paddock/internal/poolshare"
+	"paddock/internal/signinimport"
 )
 
 // NodeOptions configure the node side of agentd.
@@ -40,8 +40,8 @@ type NodeOptions struct {
 	Dial Dialer
 	Log  *slog.Logger
 	// SignIns finds the machine's agent sign-ins for its Info
-	// (poolshare.Recent); nil reports none.
-	SignIns func() []poolshare.Found
+	// (signinimport.Recent); nil reports none.
+	SignIns func() []signinimport.Found
 	// Release is this Paddock's release version, for its Info ("" or
 	// "dev": a build from source).
 	Release string
@@ -59,8 +59,11 @@ type Node struct {
 	mu     sync.Mutex
 	uplink string          // ssh nodes: the Hub's reverse-forwarded address
 	sconn  *ssh.ServerConn // dial-in nodes: the connection to the Hub
-	agents []AgentInfo     // detected agent programs
-	quit   chan struct{}   // closed by POST /v1/node/shutdown
+	// connCh is closed (and replaced) when sconn comes or goes
+	// (ConnChanged).
+	connCh chan struct{}
+	agents []AgentInfo   // detected agent programs
+	quit   chan struct{} // closed by POST /v1/node/shutdown
 	qonce  sync.Once
 }
 
@@ -359,11 +362,13 @@ func (n *Node) dialInOnce(ctx context.Context, id *identity, cfg JoinConfig, scf
 	n.log.Info("connected to the hub", "hub", cfg.Hub, "name", cfg.Name)
 	n.mu.Lock()
 	n.sconn = sconn
+	n.connChangedLocked()
 	n.mu.Unlock()
 	defer func() {
 		n.mu.Lock()
 		if n.sconn == sconn {
 			n.sconn = nil
+			n.connChangedLocked()
 		}
 		n.mu.Unlock()
 	}()
@@ -473,4 +478,24 @@ func tail(path string, lines int) string {
 		all = all[len(all)-lines:]
 	}
 	return strings.Join(all, "\n") + "\n"
+}
+
+// ConnChanged is closed at the next connection to the Hub or its end
+// (a dial-in node's): a watcher waits on it rather than poll. Take it
+// before reading the state, so no change between the two goes unseen.
+func (n *Node) ConnChanged() <-chan struct{} {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.connCh == nil {
+		n.connCh = make(chan struct{})
+	}
+	return n.connCh
+}
+
+// connChangedLocked wakes ConnChanged's waiters; n.mu is held.
+func (n *Node) connChangedLocked() {
+	if n.connCh != nil {
+		close(n.connCh)
+		n.connCh = nil
+	}
 }

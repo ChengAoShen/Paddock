@@ -47,15 +47,15 @@ func TestFoldOutage(t *testing.T) {
 	f.event("prompt", map[string]any{"id": "p1", "text": "fix it"})
 	f.event("outage", map[string]any{"state": "begun", "kind": OutageExhausted, "reason": "API Error: 429", "account": "a@x", "until": until, "running": true})
 	f.event("outage", map[string]any{"state": "begun", "kind": OutageDisconnected, "reason": "signal: killed"})
-	n0 := len(f.c.items)
+	n0 := len(f.c.Items())
 	f.event("outage", map[string]any{"state": "cleared"})
-	if len(f.c.items) != n0 || n0 != 3 {
-		t.Fatalf("%d items, %d after cleared", n0, len(f.c.items))
+	if len(f.c.Items()) != n0 || n0 != 3 {
+		t.Fatalf("%d items, %d after cleared", n0, len(f.c.Items()))
 	}
-	if n := f.c.items[1].Note; n == nil || n.Kind != "outage" || n.Title != OutageExhausted || n.Agent != "a@x" || n.Detail != until || n.Severity != "warning" {
+	if n := f.c.Items()[1].Note; n == nil || n.Kind != "outage" || n.Title != OutageExhausted || n.Agent != "a@x" || n.Detail != until || n.Severity != "warning" {
 		t.Fatalf("exhausted note %+v", n)
 	}
-	if n := f.c.items[2].Note; n == nil || n.Title != OutageDisconnected || n.Detail != "signal: killed" || n.Severity != "error" {
+	if n := f.c.Items()[2].Note; n == nil || n.Title != OutageDisconnected || n.Detail != "signal: killed" || n.Severity != "error" {
 		t.Fatalf("disconnected note %+v", n)
 	}
 }

@@ -2,43 +2,25 @@ package main
 
 // A conversation's goal, and review (they talk to the running agentd):
 //
-//	paddock goal set SESSION [--check CMD] [--rounds N] "objective"
-//	paddock goal pause | resume | stop | show SESSION
-//	paddock review SESSION [--what uncommitted|branch|commit] [--base B] [--commit C] [--by WHO]
+//	paddock conversations goal set SESSION [--check CMD] [--rounds N] "objective"
+//	paddock conversations goal pause | resume | stop | show SESSION
+//	paddock conversations review SESSION [--what uncommitted|branch|commit] [--base B] [--commit C] [--by WHO]
+//
+// Agents call them by their old names (paddock goal, paddock review),
+// which keep working quietly in an agent session (alias.go).
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"strings"
 
 	"paddock/internal/agentd"
-	"paddock/internal/config"
 	"paddock/internal/mcpbus"
 	"paddock/internal/team"
 )
-
-const goalUsage = `paddock goal: a conversation works on its goal until it is met (needs agentd)
-  paddock goal set SESSION [--check CMD] [--rounds N] "objective"
-        --check   a shell command run in the session's folder when the agent says it is done;
-                  only its exit 0 makes the goal done
-        --rounds  how many rounds (or failed checks) before it pauses (default 10)
-  paddock goal pause | resume | stop | show SESSION
-  Claude Code and Codex run it as their own /goal; other programs in Paddock's rounds.`
-
-const reviewUsage = `paddock review: have a conversation's changes reviewed (needs agentd)
-  paddock review SESSION [--what uncommitted|branch|commit] [--base B] [--commit C] [--by WHO]
-        --what    uncommitted (default), branch (against --base, default main) or commit (--commit)
-        --by      self (default: its program's own review command, else Paddock's brief), advisor,
-                  another agent's SESSION, or agent[:model] for a new reviewer (e.g. codex:gpt-5.5)
-  Another agent's findings come back as a review card in the conversation, with Send back.`
-
-func init() {
-	register("goal", goalUsage, func(cfg *config.Config, log *slog.Logger, args []string) { runGoal(os.Stdout, args) })
-	register("review", reviewUsage, func(cfg *config.Config, log *slog.Logger, args []string) { runReview(os.Stdout, args) })
-}
 
 // reviewBy reads who reviews: self (or ""), advisor, a session id, or
 // agent[:model] for a new reviewer (a built-in program's id alone is the
@@ -87,7 +69,7 @@ func agentdURL() string { return "http://" + agentdAddr() }
 // runReview asks for one review: POST /v1/sessions/{id}/review.
 func runReview(out io.Writer, args []string) {
 	if len(args) < 1 || strings.HasPrefix(args[0], "-") {
-		fatal("usage:\n%s", reviewUsage)
+		usageFail("paddock conversations review SESSION [--what uncommitted|branch|commit] [--base B] [--commit C] [--by WHO]")
 	}
 	id := args[0]
 	fs := flag.NewFlagSet("review", flag.ExitOnError)
@@ -96,6 +78,9 @@ func runReview(out io.Writer, args []string) {
 	commit := fs.String("commit", "", "the commit (what=commit)")
 	by := fs.String("by", "", "self | advisor | SESSION | agent[:model]")
 	_ = fs.Parse(args[1:])
+	if fs.NArg() > 0 {
+		usageFail("paddock conversations review SESSION [flags]: unexpected %q", fs.Arg(0))
+	}
 	if *commit != "" && *what == "" {
 		*what = team.ReviewCommit
 	}
@@ -116,9 +101,14 @@ func runReview(out io.Writer, args []string) {
 
 func runGoal(out io.Writer, args []string) {
 	if len(args) < 2 {
-		fatal("usage:\n%s", goalUsage)
+		usageFail("paddock conversations goal set|pause|resume|stop|show SESSION")
 	}
 	action, id, rest := args[0], args[1], args[2:]
+	asJSON := false
+	if action == "show" {
+		_, flags := parseArgs(rest, nil, "json")
+		asJSON = has(flags, "json")
+	}
 	base := agentdURL() + "/v1/sessions/" + id
 	switch action {
 	case "set":
@@ -128,7 +118,7 @@ func runGoal(out io.Writer, args []string) {
 		_ = fs.Parse(rest)
 		objective := strings.TrimSpace(strings.Join(fs.Args(), " "))
 		if objective == "" {
-			fatal("usage: paddock goal set SESSION [--check CMD] [--rounds N] \"objective\"")
+			usageFail("paddock conversations goal set SESSION [--check CMD] [--rounds N] \"objective\"")
 		}
 		apiDo("POST", base+"/goal", agentd.GoalRequest{Action: "set", Objective: objective, MaxRounds: *rounds, Check: *check}, nil)
 		fmt.Fprintf(out, "goal set on %s\n", id)
@@ -138,9 +128,14 @@ func runGoal(out io.Writer, args []string) {
 	case "show":
 		var meta agentd.Meta
 		apiDo("GET", base, nil, &meta)
+		if asJSON {
+			b, _ := json.MarshalIndent(meta.Goal, "", "  ")
+			fmt.Fprintln(out, string(b))
+			return
+		}
 		printGoal(out, meta.Goal)
 	default:
-		fatal("unknown goal action %q (set, pause, resume, stop, show)", action)
+		unknownSub("conversations goal", action)
 	}
 }
 

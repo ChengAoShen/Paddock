@@ -4,12 +4,28 @@
 //      inside the dedicated "Paddock" tab group (never touches user tabs outside).
 //   2. Clicking Stop (in-page, in popup, or from Paddock) immediately detaches
 //      chrome.debugger on every controlled tab and flips the group to grey.
-//   3. Authenticates to Paddock's loopback bridge using the local pairing token
-//      written to config.json when Paddock materializes the extension.
+//   3. Authenticates to Paddock's loopback bridge using the local pairing token:
+//      the one in config.json when Paddock materializes the extension (an
+//      unpacked copy), else the one a pairing code got (a copy from the Chrome
+//      Web Store: the popup's "Pair with Paddock", kept in storage).
+//   4. Lets the service worker sleep. It never pings. While paired it has one
+//      alarm, every CHECKIN_MINUTES: it asks the bridge one cheap question
+//      (GET /ext/checkin: is there work?) and opens its socket only when the
+//      answer is yes (an agent waits for it, agents drove tabs lately, or a
+//      Resume waits); otherwise it goes back to sleep. A tab event asks too,
+//      at most once a wake. The socket stays only while the Hub sends it
+//      traffic (the Hub pings while agents drive tabs). With the Hub down a
+//      check-in fails at once and nothing retries before the next alarm; the
+//      socket's tries back off to minutes, and start over on a user action.
 
 const GROUP_TITLE_ACTIVE = 'Paddock';
 const GROUP_TITLE_STOPPED = 'Paddock (Stopped)';
-const KEEPALIVE_ALARM = 'paddock-bridge-keepalive';
+const CHECKIN_ALARM = 'paddock-bridge-checkin';
+const CHECKIN_MINUTES = 1; // extwake.go: extCheckinPeriod
+const CHECKIN_TIMEOUT = 5000;
+const OLD_KEEPALIVE_ALARM = 'paddock-bridge-keepalive'; // before 0.0.22: every 30 s
+const RETRY_FIRST = 5000;
+const RETRY_MAX = 5 * 60 * 1000;
 
 let bridgeConfig = { bridgeUrl: 'ws://127.0.0.1:10333/ext/ws', token: '' };
 let ws = null;
@@ -17,11 +33,10 @@ let connected = false;
 let stopped = false;
 let paddockGroupId = chrome.tabGroups.TAB_GROUP_ID_NONE;
 const attachedTabs = new Set();
-let reconnectDelay = 1000;
 let reconnectTimer = null;
-let keepaliveTimer = null;
 let lastActAt = 0;
 let lastActTabId = null;
+let checkinAt = 0; // this wake's last check-in
 
 // The pairing token is for this extension's own pages and worker only: if it
 // is ever kept in storage, content scripts must not be able to read it.
@@ -29,20 +44,23 @@ try {
   chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 } catch (_) {}
 
+// loadConfig reads the bridge's address and token: what a pairing code
+// stored, then config.json over it (an unpacked copy Paddock wrote is
+// always its own Paddock's).
 async function loadConfig() {
-  try {
-    const res = await fetch(chrome.runtime.getURL('config.json'));
-    if (res.ok) {
-      const cfg = await res.json();
-      if (cfg && cfg.bridgeUrl) bridgeConfig = cfg;
-    }
-  } catch (_) {}
   try {
     const stored = await chrome.storage.local.get(['bridgeUrl', 'token', 'paddockGroupId', 'stopped']);
     if (stored.bridgeUrl) bridgeConfig.bridgeUrl = stored.bridgeUrl;
     if (stored.token) bridgeConfig.token = stored.token;
     if (typeof stored.paddockGroupId === 'number') paddockGroupId = stored.paddockGroupId;
     if (typeof stored.stopped === 'boolean') stopped = stored.stopped;
+  } catch (_) {}
+  try {
+    const res = await fetch(chrome.runtime.getURL('config.json'));
+    if (res.ok) {
+      const cfg = await res.json();
+      if (cfg && cfg.bridgeUrl) bridgeConfig = { bridgeUrl: cfg.bridgeUrl, token: cfg.token || '' };
+    }
   } catch (_) {}
 }
 
@@ -327,16 +345,102 @@ async function handleBridgeMessage(msg) {
   }
 }
 
-function scheduleReconnect() {
-  if (reconnectTimer) return;
-  reconnectTimer = setTimeout(() => {
-    reconnectTimer = null;
-    connectBridge();
-  }, reconnectDelay);
-  reconnectDelay = Math.min(reconnectDelay * 2, 10000);
+// The retry state outlives the worker (it sleeps between wakes): when the
+// next try is due and how long the wait after a failure is.
+async function retryState() {
+  try {
+    const st = await chrome.storage.session.get(['retryAt', 'retryDelay']);
+    return { at: st.retryAt || 0, delay: st.retryDelay || 0 };
+  } catch (_) {
+    return { at: 0, delay: 0 };
+  }
 }
 
-async function connectBridge() {
+async function setRetry(at, delay) {
+  try {
+    await chrome.storage.session.set({ retryAt: at, retryDelay: delay });
+  } catch (_) {}
+}
+
+// failed backs off: 5 s, doubled up to 5 minutes. A retry is timed only
+// while the worker would be awake anyway; a longer wait is kept for the
+// next wake.
+async function failed() {
+  const st = await retryState();
+  const delay = st.delay ? Math.min(st.delay * 2, RETRY_MAX) : RETRY_FIRST;
+  await setRetry(Date.now() + delay, delay);
+  if (delay < 25000 && !reconnectTimer) {
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      connectBridge();
+    }, delay);
+  }
+}
+
+// ensureCheckinAlarm keeps the one check-in alarm while paired (a token),
+// and none before. Chrome may drop alarms when it restarts: every wake,
+// install and start makes sure it is there.
+async function ensureCheckinAlarm() {
+  await loadConfig();
+  try {
+    if (!bridgeConfig.token) {
+      await chrome.alarms.clear(CHECKIN_ALARM);
+      return;
+    }
+    const a = await chrome.alarms.get(CHECKIN_ALARM);
+    if (!a || a.periodInMinutes !== CHECKIN_MINUTES) {
+      await chrome.alarms.create(CHECKIN_ALARM, { periodInMinutes: CHECKIN_MINUTES });
+    }
+  } catch (_) {}
+}
+
+// checkinUrl is the bridge's check-in address, from its socket's.
+function checkinUrl() {
+  try {
+    const u = new URL(bridgeConfig.bridgeUrl);
+    u.protocol = u.protocol === 'wss:' ? 'https:' : 'http:';
+    u.pathname = '/ext/checkin';
+    u.search = '?token=' + encodeURIComponent(bridgeConfig.token);
+    return u.toString();
+  } catch (_) {
+    return '';
+  }
+}
+
+// checkin asks the Hub whether there is work, and connects only when there
+// is. One request, at most once in 20 s of a wake; a Hub that is down fails
+// it at once and nothing retries before the next alarm.
+async function checkin() {
+  if (connected || (ws && ws.readyState === WebSocket.CONNECTING)) return;
+  if (Date.now() - checkinAt < 20000) return;
+  checkinAt = Date.now();
+  await loadConfig();
+  if (!bridgeConfig.token) return;
+  const url = checkinUrl();
+  if (!url) return;
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), CHECKIN_TIMEOUT);
+  try {
+    const res = await fetch(url, { cache: 'no-store', signal: ctl.signal });
+    if (!res.ok) return;
+    const ans = await res.json();
+    if (ans && ans.work) connectBridge(true);
+  } catch (_) {
+    // the Hub is not running: ask again at the next alarm
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+// connectBridge connects unless connected; force (a user action, Chrome
+// starting, an install) skips the back-off.
+async function connectBridge(force) {
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  if (force) {
+    await setRetry(0, 0);
+  } else if ((await retryState()).at > Date.now()) {
+    return;
+  }
   await loadConfig();
   if (!bridgeConfig.bridgeUrl) return;
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
@@ -344,17 +448,19 @@ async function connectBridge() {
   const url = bridgeConfig.token
     ? `${bridgeConfig.bridgeUrl}${sep}token=${encodeURIComponent(bridgeConfig.token)}`
     : bridgeConfig.bridgeUrl;
+  let sock;
   try {
-    ws = new WebSocket(url);
+    sock = new WebSocket(url);
   } catch (_) {
-    scheduleReconnect();
+    failed();
     return;
   }
+  ws = sock;
+  let opened = false;
   ws.onopen = () => {
+    opened = true;
     connected = true;
-    reconnectDelay = 1000;
-    if (keepaliveTimer) clearInterval(keepaliveTimer);
-    keepaliveTimer = setInterval(() => sendBridge({ type: 'ping' }), 20000);
+    setRetry(0, 0);
     pushTabsSnapshot();
     notifyAllGroupTabs();
   };
@@ -364,16 +470,16 @@ async function connectBridge() {
     } catch (_) {}
   };
   ws.onclose = () => {
+    if (ws !== sock) return; // an old connection, closed for a new one (pairing)
     connected = false;
     ws = null;
-    if (keepaliveTimer) {
-      clearInterval(keepaliveTimer);
-      keepaliveTimer = null;
-    }
-    scheduleReconnect();
+    // A connection that worked and ended (the Hub stopped, or the worker
+    // is going to sleep) waits for the next wake; one that never opened
+    // backs off.
+    if (!opened) failed();
   };
   ws.onerror = () => {
-    try { ws.close(); } catch (_) {}
+    try { sock.close(); } catch (_) {}
   };
 }
 
@@ -390,6 +496,7 @@ chrome.debugger.onDetach.addListener((source) => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  checkin();
   if (paddockGroupId !== chrome.tabGroups.TAB_GROUP_ID_NONE && tab.groupId === paddockGroupId) {
     if (changeInfo.status === 'complete') {
       ensureContentInjected(tabId).then(() => notifyContentState(tabId, true, stopped));
@@ -410,6 +517,8 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
+    // The popup, side panel or page Stop: a person is here, try now.
+    if (!connected && msg && msg.action !== 'paired') connectBridge(true);
     switch (msg && msg.action) {
       case 'get_status': {
         const tabs = await listGroupTabs();
@@ -448,6 +557,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: true });
         return;
       }
+      case 'paired': {
+        // The popup stored a new address and token: connect with them.
+        if (ws) {
+          try { ws.close(); } catch (_) {}
+          ws = null;
+        }
+        await connectBridge(true);
+        ensureCheckinAlarm();
+        sendResponse({ ok: true });
+        return;
+      }
       case 'stop_control':
         await stopControl(true);
         sendResponse({ ok: true });
@@ -463,57 +583,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true;
 });
 
-function ensureKeepaliveAlarm() {
-  try {
-    chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 0.5 });
-  } catch (_) {}
-}
-
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm && alarm.name === KEEPALIVE_ALARM) {
-    if (!connected) {
-      connectBridge();
-    } else {
-      sendBridge({ type: 'ping' });
-    }
-  }
+  if (alarm && alarm.name === CHECKIN_ALARM) checkin();
 });
 
 chrome.runtime.onInstalled.addListener(() => {
-  ensureKeepaliveAlarm();
-  connectBridge();
+  try { chrome.alarms.clear(OLD_KEEPALIVE_ALARM); } catch (_) {}
+  ensureCheckinAlarm();
+  connectBridge(true);
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  ensureKeepaliveAlarm();
-  connectBridge();
+  ensureCheckinAlarm();
+  checkin();
 });
 
-function ensureKeepaliveAlarm() {
-  try {
-    chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 0.5 });
-  } catch (_) {}
-}
-
-chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm && alarm.name === KEEPALIVE_ALARM) {
-    if (!connected) {
-      connectBridge();
-    } else {
-      sendBridge({ type: 'ping' });
-    }
-  }
-});
-
-chrome.runtime.onInstalled.addListener(() => {
-  ensureKeepaliveAlarm();
-  connectBridge();
-});
-
-chrome.runtime.onStartup.addListener(() => {
-  ensureKeepaliveAlarm();
-  connectBridge();
-});
-
-ensureKeepaliveAlarm();
-connectBridge();
+// Every wake runs this: keep the alarm, and ask whether there is work.
+ensureCheckinAlarm();
+checkin();

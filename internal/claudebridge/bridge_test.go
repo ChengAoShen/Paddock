@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"paddock/internal/claudeauth"
 	"paddock/internal/claudebridge/fakeclaude"
 	"paddock/internal/config/hometest"
 	"paddock/internal/netproxy"
@@ -90,8 +91,8 @@ func TestPlainTurnAndNextTurnInSameRun(t *testing.T) {
 	forModes(t, func(t *testing.T, mode string) {
 		b := newFakeMode(t, 4, mode)
 		var mu sync.Mutex
-		var got []Limit
-		on := func(ls []Limit) { mu.Lock(); got = append(got, ls...); mu.Unlock() }
+		var got []claudeauth.Limit
+		on := func(ls []claudeauth.Limit) { mu.Lock(); got = append(got, ls...); mu.Unlock() }
 		req := translate.MsgRequest{Model: "claude-haiku-5-5", System: translate.SystemPrompt{{Type: "text", Text: "be brief"}},
 			Messages: []translate.Message{{Role: "user", Content: text("hi there")}}}
 		rep := b.Serve(context.Background(), Turn{Model: req.Model, Req: req, OnLimits: on})
@@ -501,7 +502,8 @@ func TestNextTurnPastWhitespaceAndLocalReply(t *testing.T) {
 // A turn asking another effort goes on in its run, told the level first:
 // -p by apply_flag_settings, the interactive mode by its tap's guard file
 // (magpie's setEffort, setTUIEffort). With no tap to tell it, a new run
-// starts at the level. A turn asking none after one asking a level goes on
+// resumes at the level (suspendForEffort), not told the conversation again.
+// A turn asking none after one asking a level goes on
 // only in a run started at none.
 func TestEffortChangeKeepsTheRun(t *testing.T) {
 	forModes(t, func(t *testing.T, mode string) {
@@ -514,14 +516,14 @@ func TestEffortChangeKeepsTheRun(t *testing.T) {
 			t.Fatalf("the turn didn't run at high: %s", body)
 		}
 		kept := strings.Contains(body, "turn=2")
-		if want := mode != modeNoTap; kept != want || kept == (len(told.all()) > 0) {
-			t.Fatalf("kept the run %v, want %v (%q): %s", kept, want, told.all(), body)
+		if !kept || len(told.all()) > 0 {
+			t.Fatalf("the conversation was told again or the session not kept (%q): %s", told.all(), body)
 		}
 		req.Messages = append(req.Messages, translate.Message{Role: "assistant", Content: text(replyOf(body))},
 			translate.Message{Role: "user", Content: text("once more")})
 		body = readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: req, Effort: "", OnResend: told.on}))
 		// back to Claude Code's own: an interactive run started at none goes on
-		if kept := !strings.Contains(body, "turn=1"); kept != (mode == ModeInteractive) || !strings.Contains(body, "effort= ") {
+		if kept := !strings.Contains(body, "turn=1"); kept != (mode != ModePrint) || !strings.Contains(body, "effort= ") {
 			t.Fatalf("back to none (kept %v): %s", kept, body)
 		}
 	})

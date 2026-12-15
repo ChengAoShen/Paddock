@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui/kit"
 )
 
@@ -13,7 +14,7 @@ import (
 // the conversation: the person's attachments and the tools' images of
 // other messages, each picture once.
 func TestViewerSetSpansMessages(t *testing.T) {
-	a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+	a, _ := newAppOn(t, func(m *sample.Mock) client.Source {
 		items := []client.Item{
 			{ID: "u1", Kind: "user", Text: "look", Images: []client.Attachment{{Hash: "one", URL: "att:d-shot"}}},
 			{ID: "g1", Kind: "agent", Text: "Looking."},

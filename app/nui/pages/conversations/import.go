@@ -10,6 +10,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // The import dialog: the conversations in the agents' own local histories
@@ -44,6 +45,12 @@ func openImport(p *nui.Page, quiet bool) {
 func importDialog(c *ui.Context, p *nui.Page) {
 	state := pageStateOf(p.App)
 	if !state.imp.open {
+		if state.imp.quiet {
+			// Opened after setting up: once closed, the person lands on
+			// the start page, the Overview.
+			state.imp.quiet = false
+			p.Replace("/home")
+		}
 		return
 	}
 	k := nui.Tok(c)
@@ -137,7 +144,7 @@ func importDialog(c *ui.Context, p *nui.Page) {
 						if proj == "" {
 							proj = nui.T("New project {0}", path.Base(cand.Dir))
 						}
-						ui.Row(c).Height(20).Padding(0, 7).Gap(4).Radius(nui.RTag).Background(k.Well).Shrink(0).MaxWidth(180).Tooltip(cand.Dir).Children(func() {
+						kit.Well(c, ui.Row(c).Height(20).Padding(0, 7).Gap(4), nui.RTag).Shrink(0).MaxWidth(180).Tooltip(cand.Dir).Children(func() {
 							nui.Icon(c, "folder", 11).TextColor(k.Text3)
 							ui.Text(c, proj).FontSize(nui.FS2xs).TextColor(k.Text2).SingleLine()
 						})

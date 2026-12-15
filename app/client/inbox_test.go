@@ -13,36 +13,6 @@ func inboxByID(items []InboxItem) map[string]InboxItem {
 	return m
 }
 
-// The sample workspace has every reason: an approval, a question, an
-// error, a message and a finish.
-func TestInboxSampleHasEveryReason(t *testing.T) {
-	m := NewMock(true)
-	w, err := m.Workspace(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	items := Inbox(w, InboxMarks{}, time.Now())
-	got := map[InboxReason]bool{}
-	for _, i := range items {
-		got[i.Reason] = true
-	}
-	for _, r := range []InboxReason{InboxApproval, InboxQuestion, InboxError, InboxMessage, InboxFinished} {
-		if !got[r] {
-			t.Errorf("no %s item in the sample inbox: %+v", r, items)
-		}
-	}
-	for i := 1; i < len(items); i++ {
-		if rank(items[i-1]) > rank(items[i]) {
-			t.Errorf("urgent items come first: %+v", items)
-		}
-	}
-	for _, i := range items {
-		if i.SessionID == "a-tests" || i.SessionID == "a-explore" {
-			t.Errorf("a sub-agent is not in the inbox: %+v", i)
-		}
-	}
-}
-
 func inboxFixture(now time.Time) *Workspace {
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
 	return &Workspace{

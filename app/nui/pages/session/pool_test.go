@@ -15,7 +15,7 @@ import (
 // each window of its account the session used.
 func TestPoolTip(t *testing.T) {
 	nui.SetLang("en")
-	uses := []client.PoolUse{{Account: "claude · Claude Max", Requests: 4, Windows: []client.PoolShare{
+	uses := []client.PoolUse{{Account: "claude · Claude Max", Requests: 4, Windows: []client.WindowShare{
 		{Kind: "5h", Used: 81, Share: 23}, {Kind: "week", Scope: "Opus", Used: 54, Share: 4.2}}},
 		{Account: "codex · ChatGPT Pro", Requests: 2, TokensIn: 1500, TokensOut: 100}}
 	got := poolTip(uses)

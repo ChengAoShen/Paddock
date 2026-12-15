@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"paddock/internal/agentd"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/internal/config"
 	"paddock/internal/remote"
@@ -28,8 +30,13 @@ type Paddock struct {
 	// onChange is called (off the main thread) after every change, for
 	// the native shell to redraw its sidebar and badges.
 	onChange func()
-	// cache is the last workspace, for the native shell.
-	cache *client.Workspace
+	// cache is the last workspace, for the native shell; cacheHash is
+	// its client.WatchHash, to tell the pages when a read shows nothing new.
+	cache     *client.Workspace
+	cacheHash [32]byte
+	// hub is the paired Hub the source reads ("" for another source):
+	// its workspace is kept on this device (wscache.go).
+	hub string
 	// soonBusy is set while refreshSoon's reload runs and soonAgain when
 	// another was asked for meanwhile: one more follows it, however many
 	// were asked for.
@@ -48,6 +55,8 @@ func (p *Paddock) use(kind string) {
 	// computer's own agentd among them): never both.
 	thisNodeLeave(kind)
 	var src client.Source
+	var hub string
+	var kept *client.Workspace
 	l := uiLanguage()
 	client.SetLanguage(l, l != "zh")
 	switch kind {
@@ -67,6 +76,8 @@ func (p *Paddock) use(kind string) {
 			o.Paired = localPaired
 			o.RelayLimit = hubRelayLimit
 			ensureLocal()
+			// agentd in this process says what changed (no timed reads)
+			o.Changes = localChanges(agentd.DefaultListen)
 		}
 		src = client.NewLive(o)
 	case "hub":
@@ -75,23 +86,30 @@ func (p *Paddock) use(kind string) {
 			// not paired yet: the sample in development, else nothing
 			// (a release phone offers the sample; it is not a default)
 			if mygo.IsDev() {
-				kind, src = "mock", client.NewMock(true)
+				kind, src = "mock", sample.New(true)
 			} else {
-				src = client.NewEmpty()
+				src = sample.NewEmpty()
 			}
 			break
 		}
-		src = link.source(id)
+		// What this device kept of the Hub is shown at once, marked as
+		// updating, and while the Hub does not answer (wscache.go).
+		hub, kept = id, useWorkspaceCache(id)
+		ls := link.source(id)
+		if l, ok := ls.(interface{ Seed(*client.Workspace) }); ok {
+			l.Seed(kept)
+		}
+		src = ls
 	default:
 		if !sampleAllowed() {
-			src = client.NewEmpty()
+			src = sample.NewEmpty()
 			break
 		}
 		kind = "mock"
 		if o, ok := soakOptions(); ok {
-			src = client.NewSoak(o)
+			src = sample.NewSoak(o)
 		} else {
-			src = client.NewMock(true)
+			src = sample.New(true)
 		}
 	}
 	if !isPhone() {
@@ -99,19 +117,33 @@ func (p *Paddock) use(kind string) {
 		setHubHosting(kind == "live")
 		forwardsFollowSource(kind)
 	}
-	ctx, gen := p.switchSource(src)
+	ctx, gen := p.switchSourceKept(src, hub, kept)
 	go p.watchSource(ctx, src, gen)
-	p.refresh(ctx, src, gen)
+	if hub != "" {
+		// A paired Hub is reached over the network (the relay: seconds):
+		// the app opens on what it kept, or on its loading page, and
+		// shows the Hub's workspace when it answers.
+		go p.refresh(ctx, src, gen)
+	} else {
+		p.refresh(ctx, src, gen)
+	}
 	thisNodeFollowSource(kind)
 }
 
 func (p *Paddock) switchSource(src client.Source) (context.Context, uint64) {
+	return p.switchSourceKept(src, "", nil)
+}
+
+// switchSourceKept switches to src, of the paired Hub hub ("" for another
+// source), showing kept (its workspace as this device kept it) until the
+// source is read.
+func (p *Paddock) switchSourceKept(src client.Source, hub string, kept *client.Workspace) (context.Context, uint64) {
 	ctx, cancel := context.WithCancel(context.Background())
 	p.mu.Lock()
 	old, oldCancel := p.src, p.cancel
 	p.gen++
 	gen := p.gen
-	p.src, p.cancel, p.cache = src, cancel, nil
+	p.src, p.cancel, p.cache, p.cacheHash, p.hub = src, cancel, kept, [32]byte{}, hub
 	if oldCancel != nil {
 		oldCancel()
 	}
@@ -137,7 +169,9 @@ func (p *Paddock) watchSource(ctx context.Context, src client.Source, gen uint64
 			case "session":
 				nativeNotify(nui.Event{Kind: nui.EventSession, SessionID: ch.SessionID})
 			default:
-				p.refresh(ctx, src, gen)
+				// The source's change carries the workspace it read:
+				// shown as it is, not read again.
+				p.refreshWith(ctx, src, gen, ch.Workspace)
 			}
 		}
 	}
@@ -145,23 +179,44 @@ func (p *Paddock) watchSource(ctx context.Context, src client.Source, gen uint64
 
 // refresh reloads the workspace for the shell and tells the native UI.
 func (p *Paddock) refresh(ctx context.Context, src client.Source, gen uint64) {
+	p.refreshWith(ctx, src, gen, nil)
+}
+
+// refreshWith is refresh with the workspace already read (w), or nil to
+// read it. The native UI gets the workspace with the event, so it does not
+// read it a second time, and is told when nothing in it changed.
+func (p *Paddock) refreshWith(ctx context.Context, src client.Source, gen uint64, w *client.Workspace) {
 	if src == nil || ctx.Err() != nil {
 		return
 	}
-	w, err := src.Workspace(ctx)
+	var err error
+	if w == nil {
+		w, err = src.Workspace(ctx)
+	}
+	var h [32]byte
+	if err == nil {
+		h = client.WatchHash(w)
+	}
 	p.mu.Lock()
 	if p.gen != gen {
 		p.mu.Unlock()
 		return
 	}
-	prev := p.cache
+	prev, hub := p.cache, p.hub
+	unchanged := err == nil && prev != nil && h == p.cacheHash
 	if err == nil {
-		p.cache = w
+		p.cache, p.cacheHash = w, h
 	}
 	p.mu.Unlock()
 	if err == nil {
+		if hub != "" {
+			saveWorkspaceCache(hub, w)
+		}
+		if prev != nil && prev.Cached {
+			prev = nil // the first read of the source: no notices for what came while closed
+		}
 		notifyWorkspace(prev, w)
-		nativeNotify(nui.Event{Kind: nui.EventWorkspace})
+		nativeNotify(nui.Event{Kind: nui.EventWorkspace, Workspace: w, Unchanged: unchanged})
 	}
 	if p.onChange != nil {
 		p.onChange()
@@ -221,7 +276,7 @@ func (p *Paddock) SetSource(kind string) error {
 		return errors.New("this build has no sample workspace")
 	}
 	if kind == "hub" && settings.get().Hub == "" && !isPhone() {
-		return errors.New("pair with a Hub first: scan its code (paddock pair)")
+		return errors.New("pair with a Hub first: scan its code (paddock devices pair)")
 	}
 	settings.update(func(s *Settings) { s.Source = kind })
 	p.use(kind)
@@ -253,12 +308,12 @@ func localHubOptions() remote.LocalOptions {
 // soakOptions reads the soak test's settings (app/soak): PADDOCK_SOAK
 // agents streaming PADDOCK_SOAK_RATE events a second each (1 by default)
 // for PADDOCK_SOAK_FOR (forever by default), on the sample workspace.
-func soakOptions() (client.SoakOptions, bool) {
+func soakOptions() (sample.SoakOptions, bool) {
 	n, _ := strconv.Atoi(os.Getenv("PADDOCK_SOAK"))
 	if n <= 0 {
-		return client.SoakOptions{}, false
+		return sample.SoakOptions{}, false
 	}
-	o := client.SoakOptions{Agents: n}
+	o := sample.SoakOptions{Agents: n}
 	o.Rate, _ = strconv.ParseFloat(os.Getenv("PADDOCK_SOAK_RATE"), 64)
 	o.For, _ = time.ParseDuration(os.Getenv("PADDOCK_SOAK_FOR"))
 	return o, true

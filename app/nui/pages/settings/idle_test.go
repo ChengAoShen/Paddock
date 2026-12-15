@@ -9,18 +9,19 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // failing is the sample whose Hub answers the rules and the idle stop
 // with err.
 type failing struct {
-	*client.Mock
+	*sample.Mock
 	err error
 }
 
-func (f failing) Rules(ctx context.Context) ([]client.Rule, error) { return nil, f.err }
-func (f failing) IdleMinutes(ctx context.Context) (int, error)     { return 0, f.err }
+func (f failing) ApprovalRules(ctx context.Context) ([]client.ApprovalRule, error) { return nil, f.err }
+func (f failing) IdleMinutes(ctx context.Context) (int, error)                     { return 0, f.err }
 
 func failingApp(t *testing.T, err error) *ui.Tester {
 	t.Helper()
@@ -28,7 +29,7 @@ func failingApp(t *testing.T, err error) *ui.Tester {
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
-	b := nui.NewSourceBackend(failing{client.NewMock(false), err}, nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(failing{sample.New(false), err}, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(keepSource{b}, nui.Options{Start: "/settings?section=agents", Sync: true})
 	t.Cleanup(a.Close)
@@ -42,7 +43,7 @@ func failingApp(t *testing.T, err error) *ui.Tester {
 // default), and changing it reaches the Hub.
 func TestIdleRow(t *testing.T) {
 	a, tt := settingsAt(t, "/settings?section=agents", "en", 1440, 3000)
-	if !tt.HasText("Sleep a member after it is idle for") || !tt.HasText("30 min") {
+	if !tt.HasText("Sleep an agent after it is idle for") || !tt.HasText("30 min") {
 		t.Fatalf("no idle row: %q", tt.Texts())
 	}
 	is := a.Backend().Source().(client.SettingsAPI)
@@ -61,7 +62,7 @@ func TestSettingsHubErrorsPlain(t *testing.T) {
 	if !tt.HasText("This Hub cannot keep rules yet. “Always allow” is remembered by the agent itself.") {
 		t.Errorf("old Hub's rules: %q", tt.Texts())
 	}
-	if tt.HasText("Sleep a member after it is idle for") {
+	if tt.HasText("Sleep an agent after it is idle for") {
 		t.Error("an idle row on a Hub that has none")
 	}
 	tt = failingApp(t, errors.New(`agentd: Get "http://127.0.0.1:3536/v1/rules": dial tcp: connection refused`))

@@ -38,14 +38,8 @@ func sessionExtras(c *acp.Client, l agentcfg.Launch) (dirs []string, prompt stri
 	if len(l.Dirs) > 0 && c.Has("additionalDirectories") {
 		dirs = l.Dirs
 	}
-	if l.Prompt != "" {
-		if c.Has("systemPrompt") {
-			prompt = l.Prompt
-		} else {
-			for k, v := range l.PromptMeta {
-				m[k] = v
-			}
-		}
+	if l.Prompt != "" && c.Has("systemPrompt") {
+		prompt = l.Prompt
 	}
 	if len(m) > 0 {
 		meta, _ = json.Marshal(m)
@@ -60,7 +54,7 @@ func (s *Session) startOptions(ctx context.Context, c *acp.Client, sid string, l
 	if len(l.Dirs) > 0 && !c.Has("additionalDirectories") {
 		missed = append(missed, "more directories")
 	}
-	if l.Prompt != "" && !c.Has("systemPrompt") && l.PromptMeta == nil {
+	if l.Prompt != "" && !c.Has("systemPrompt") {
 		missed = append(missed, "instructions")
 	}
 	ids := make([]string, 0, len(l.Options))
@@ -123,9 +117,8 @@ type ModelRefusal struct {
 // startModel puts the session's agent on model once its session is open:
 // the row the agent offers by that name, or for one of the pool's models
 // (provider/model) the row that runs it (acp.Client.ModelRowFor: Codex's
-// gpt-6-luna for codex/gpt-6-luna). A model no row runs that went with the
-// launch (a built-in driver's session/new, the adapters' pool models) is
-// left as it is. Anything else the agent cannot run: one notice says what
+// gpt-6-luna for codex/gpt-6-luna). A model that went with the launch
+// (Paddock's drivers' session/new) is left as it is. Anything else the agent cannot run: one notice says what
 // it runs instead, and the session shows that model, not the one asked
 // for.
 func (s *Session) startModel(ctx context.Context, c *acp.Client, sid, model string, l agentcfg.Launch) {
@@ -136,31 +129,15 @@ func (s *Session) startModel(ctx context.Context, c *acp.Client, sid, model stri
 	if cur == model {
 		return
 	}
-	// The agent's own row first, even where it lists the pool model too
-	// (the Codex adapter lists the one it was launched on): it keeps the
-	// agent's own settings for the model, its efforts.
+	// The agent's own row first, even where it lists the pool model too:
+	// it keeps the agent's own settings for the model, its efforts.
 	if row, ok := c.ModelRowFor(sid, model); ok {
 		if row == cur {
 			return
 		}
 		model = row
-	} else if _, offered := c.OfferedModel(sid, model); !offered && l.LaunchModel && cur == "" {
-		return
 	}
-	var err error
-	if _, offered := c.OfferedModel(sid, model); !offered && l.LaunchModel {
-		// Launched on it, yet the agent says it runs another row (the
-		// environment's ANTHROPIC_MODEL, a resumed transcript's model):
-		// put it back by its id, which Claude Code takes unlisted.
-		err = c.SetModelID(ctx, sid, model)
-		if err == nil {
-			if _, now := c.Models(sid); now != model && now != "" {
-				err = fmt.Errorf("the agent stayed on %s", now)
-			}
-		}
-	} else {
-		err = c.SetModel(ctx, sid, model)
-	}
+	err := c.SetModel(ctx, sid, model)
 	if err == nil {
 		return
 	}
@@ -199,9 +176,9 @@ func modelName(model string) string {
 // in place: the row offered by that name, or the row that runs a pool
 // model. Claude Code through the pool takes any pool model in place: its
 // own row of the same model (agentcfg.SameModelRow), else the model by its
-// name. Any other agent's adapter is refused a pool model no row runs
-// rather than handed it to take a row of its own for it or refuse it: only
-// a built-in driver switches to any model. A new session started on it
+// name. Any other agent is refused a pool model no row runs rather than
+// handed it to take a row of its own for it or refuse it: only Paddock's
+// drivers switch to any model. A new session started on it
 // runs it (the composer hands the conversation over).
 func (s *Session) modelRow(c *acp.Client, sid, model string) (string, error) {
 	if v, ok := c.OfferedModel(sid, model); ok {
@@ -215,11 +192,11 @@ func (s *Session) modelRow(c *acp.Client, sid, model string) (string, error) {
 	}
 	meta := s.Meta()
 	if !meta.Gateway && agentcfg.PoolRef(meta.Agent, model) {
-		// A built-in driver would take it, and the program's own sign-in
+		// Paddock's driver would take it, and the program's own sign-in
 		// would then be asked for a model it does not have.
 		return "", errDirectPool(s.agent.Name, model)
 	}
-	if meta.Gateway && meta.Only == "" && agentcfg.SwitchInPlaceBy(meta.Agent, meta.Driver) {
+	if meta.Gateway && meta.Only == "" && agentcfg.SwitchesInPlace(meta.Agent) {
 		// Claude Code switches itself (its /model) to its own row of the
 		// same model (claude/claude-opus-5-5 is its opus row, "Opus 5.5"),
 		// and to any other of the pool's by its name, which the gateway
@@ -234,7 +211,7 @@ func (s *Session) modelRow(c *acp.Client, sid, model string) (string, error) {
 		}
 		return model, nil
 	}
-	if meta.Driver != "native" {
+	if s.agent.Native == "" {
 		return "", badRequest(fmt.Errorf("%s cannot switch to %s in place: start a new session on it", s.agent.Name, model))
 	}
 	return model, nil

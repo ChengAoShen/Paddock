@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -53,6 +54,17 @@ type pipe struct {
 	msgs     atomic.Int64
 	batches  atomic.Int64
 	toLegacy atomic.Int64 // CAPS or BATCH reaching the legacy end
+	queues   []chan []byte
+}
+
+// shut ends both channels and the goroutines carrying their frames.
+func (p *pipe) shut() {
+	p.a.Close()
+	p.b.Close()
+	time.Sleep(batchBusyMax + time.Second) // what was queued leaves
+	for _, q := range p.queues {
+		close(q)
+	}
 }
 
 func newPipe(legacy bool) *pipe {
@@ -60,6 +72,7 @@ func newPipe(legacy bool) *pipe {
 	// One queue per direction, delivered in order, as over the relay.
 	link := func(to **channel, toLegacy bool) func([]byte) error {
 		q := make(chan []byte, 1<<14)
+		p.queues = append(p.queues, q)
 		go func() {
 			for f := range q {
 				_, kind, seq, body, _ := parseChFrame(f)
@@ -127,44 +140,54 @@ func (p *pipe) pump(t *testing.T, n int) {
 }
 
 func TestChannelsNegotiateBatching(t *testing.T) {
-	p := newPipe(false)
-	p.pump(t, 1)
-	waitFor(t, func() bool { return p.a.batching.Load() && p.b.batching.Load() })
-	before := p.msgs.Load()
-	p.pump(t, 300)
-	time.Sleep(ackDelayBatched + batchDelay + 50*time.Millisecond) // the last ACK
-	used := p.msgs.Load() - before
-	if used > 60 {
-		t.Fatalf("300 messages took %d relay messages with batching", used)
-	}
-	if p.batches.Load() == 0 {
-		t.Fatal("no batch was sent")
-	}
-	p.a.mu.Lock()
-	left := len(p.a.unacked)
-	p.a.mu.Unlock()
-	if left != 0 {
-		t.Fatalf("%d frames left unacknowledged", left)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		p := newPipe(false)
+		p.pump(t, 1)
+		synctest.Wait()
+		if !p.a.batching.Load() || !p.b.batching.Load() {
+			t.Fatal("the ends did not agree on batching")
+		}
+		before := p.msgs.Load()
+		p.pump(t, 300)
+		time.Sleep(ackDelayLazy + batchBusyMax + 50*time.Millisecond) // the last ACK
+		synctest.Wait()
+		used := p.msgs.Load() - before
+		if used > 60 {
+			t.Fatalf("300 messages took %d relay messages with batching", used)
+		}
+		if p.batches.Load() == 0 {
+			t.Fatal("no batch was sent")
+		}
+		p.a.mu.Lock()
+		left := len(p.a.unacked)
+		p.a.mu.Unlock()
+		if left != 0 {
+			t.Fatalf("%d frames left unacknowledged", left)
+		}
+		p.shut()
+	})
 }
 
 func TestChannelNeverBatchesToALegacyPeer(t *testing.T) {
-	p := newPipe(true)
-	p.pump(t, 300)
-	time.Sleep(ackDelay + 50*time.Millisecond)
-	p.a.reconnected()
-	p.b.reconnected()
-	p.pump(t, 10)
-	if p.a.batching.Load() {
-		t.Fatal("batching with a peer that never announced")
-	}
-	if p.batches.Load() != 0 {
-		t.Fatal("a batch reached a legacy peer")
-	}
-	// Only CAPS reach it (ignored, as 0.0.13 does): never a BATCH.
-	if p.toLegacy.Load() == 0 {
-		t.Fatal("the new end never announced")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		p := newPipe(true)
+		p.pump(t, 300)
+		time.Sleep(ackDelay + 50*time.Millisecond)
+		p.a.reconnected()
+		p.b.reconnected()
+		p.pump(t, 10)
+		if p.a.batching.Load() {
+			t.Fatal("batching with a peer that never announced")
+		}
+		if p.batches.Load() != 0 {
+			t.Fatal("a batch reached a legacy peer")
+		}
+		// Only CAPS reach it (ignored, as 0.0.13 does): never a BATCH.
+		if p.toLegacy.Load() == 0 {
+			t.Fatal("the new end never announced")
+		}
+		p.shut()
+	})
 }
 
 func TestBatchingKeepsCloseLast(t *testing.T) {
@@ -190,19 +213,23 @@ func TestBatchingKeepsCloseLast(t *testing.T) {
 }
 
 func TestReconnectResendsOnlyWhatIsMissing(t *testing.T) {
-	var sent atomic.Int64
-	c := newChannel(newSessionID(), func([]byte) error { sent.Add(1); return nil })
-	for i := 0; i < 10; i++ {
-		_ = c.WriteMsg([]byte("x"))
-	}
-	sent.Store(0)
-	c.reconnected()
-	// The other end acknowledges 8 of them within the grace period.
-	c.handle(chAck, 8, nil)
-	time.Sleep(reconnectGrace + 100*time.Millisecond)
-	if n := sent.Load(); n != 2 {
-		t.Fatalf("resent %d frames after reconnect, want 2", n)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		var sent atomic.Int64
+		c := newChannel(newSessionID(), func([]byte) error { sent.Add(1); return nil })
+		for i := 0; i < 10; i++ {
+			_ = c.WriteMsg([]byte("x"))
+		}
+		sent.Store(0)
+		c.reconnected()
+		// The other end acknowledges 8 of them within the grace period.
+		c.handle(chAck, 8, nil)
+		time.Sleep(reconnectGrace + 100*time.Millisecond)
+		synctest.Wait()
+		if n := sent.Load(); n != 2 {
+			t.Fatalf("resent %d frames after reconnect, want 2", n)
+		}
+		c.Close()
+	})
 }
 
 // A relay (or a proxy before it) that does not answer protocol pings: the

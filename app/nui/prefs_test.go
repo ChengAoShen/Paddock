@@ -4,13 +4,13 @@ import (
 	"encoding/json"
 	"testing"
 
-	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // Preferences outlive the App, and the sidebar's share the blob with them.
 func TestPrefsPersist(t *testing.T) {
-	b := &memState{SourceBackend: nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})}
+	b := &memState{SourceBackend: nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})}
 	defer b.Close()
 	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
 	a.SavePref("x", map[string]int{"w": 320})

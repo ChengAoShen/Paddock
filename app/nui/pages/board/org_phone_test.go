@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/kit/grid"
 
@@ -20,7 +21,7 @@ import (
 func TestPhoneOrgStageLeavesVerticalToThePage(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
-	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{OS: "ios", Phone: true, Sample: true, NoSampleChip: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{OS: "ios", Phone: true, Sample: true, NoSampleChip: true, ShellVersion: "test"})
 	st := b.Settings()
 	st.Overview = &nui.OverviewLayout{Phone: []grid.Placement{
 		{ID: "org", Kind: "org", W: 2, H: 3}, {ID: "needs", Kind: "needs", Y: 3, W: 2, H: 3},

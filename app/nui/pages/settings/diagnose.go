@@ -8,6 +8,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // diagState is the Diagnostics section's own: the preview being shown.
@@ -138,8 +139,7 @@ func diagDialog(c *ui.Context, p *nui.Page, st *diagState) {
 		if canSave && n > longBundle {
 			nui.Faint(c, nui.T("It is long: exporting it to a file may be easier."))
 		}
-		ui.Text(c, text).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).Padding(8, 10).Radius(nui.RTab).
-			Background(k.Well).Selectable().FillWidth()
+		kit.Well(c, ui.Text(c, text).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).Padding(8, 10), nui.RTab).Selectable().FillWidth()
 	}, func() {
 		ui.Spacer(c)
 		if canSave && nui.Btn(c, nui.T("Export…"), "", nui.BtnDefault, nui.BtnMd).Disabled(st.loading).Clicked() {

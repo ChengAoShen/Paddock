@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// The Hub's housekeeping (internal/team housekeep.go, automerge.go): what
+// The Hub's housekeeping (internal/checkout housekeep.go, internal/team automerge.go): what
 // its things hold on disk, cleaning up at once, and what auto-merge did
 // with a member's branch.
 
@@ -32,6 +32,20 @@ type Storage struct {
 	Sessions      int64 `json:"sessions"`
 	Deliverables  int64 `json:"deliverables"`
 	Temp          int64 `json:"temp"`
+	Database      int64 `json:"database"`
+	Accounts      int64 `json:"accounts"`
+	Browser       int64 `json:"browser"`
+	// The Hub's limits on its logs and attachments (0: none).
+	LogKeepDays      int `json:"log_keep_days"`
+	LogMaxMB         int `json:"log_max_mb"`
+	AttachmentsMaxMB int `json:"attachments_max_mb"`
+}
+
+// StorageLimits are the limits Settings changes; a nil one is left as it was.
+type StorageLimits struct {
+	LogKeepDays      *int `json:"log_keep_days,omitempty"`
+	LogMaxMB         *int `json:"log_max_mb,omitempty"`
+	AttachmentsMaxMB *int `json:"attachments_max_mb,omitempty"`
 }
 
 // CleanupResult is what "Clean up now" removed.
@@ -53,6 +67,14 @@ func (a *Agentd) CleanUp(ctx context.Context) (CleanupResult, error) {
 	return r, err
 }
 
+func (a *Agentd) SetStorageLimits(ctx context.Context, l StorageLimits) error {
+	return a.do(ctx, http.MethodPut, "/v1/reclaim", l, nil)
+}
+
+func (l *Live) SetStorageLimits(ctx context.Context, lim StorageLimits) error {
+	return oldHub(l.agentd.SetStorageLimits(ctx, lim))
+}
+
 func (l *Live) Storage(ctx context.Context) (Storage, error) {
 	s, err := l.agentd.Storage(ctx)
 	return s, oldHub(err)
@@ -65,13 +87,4 @@ func (l *Live) CleanUp(ctx context.Context) (CleanupResult, error) {
 		l.notify(Change{Kind: "workspace"})
 	}
 	return r, err
-}
-
-// The sample's storage: made-up sizes; cleaning removes nothing.
-func (m *Mock) Storage(ctx context.Context) (Storage, error) {
-	return Storage{Worktrees: 820 << 20, WorktreeCount: 4, Sessions: 96 << 20, Deliverables: 14 << 20, Temp: 3 << 20}, nil
-}
-
-func (m *Mock) CleanUp(ctx context.Context) (CleanupResult, error) {
-	return CleanupResult{Worktrees: []MemberWorktree{}}, nil
 }

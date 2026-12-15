@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -30,6 +31,9 @@ type env struct {
 	posts  []string
 	mu     sync.Mutex
 }
+
+// envWatchEvery is the Hub's WatchEvery in newEnv.
+var envWatchEvery = 50 * time.Millisecond
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
@@ -75,7 +79,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.srv = NewServer(ServerOptions{Hub: e.hub, Registry: e.reg, Relay: e.rl.URL(), WatchEvery: 50 * time.Millisecond,
+	e.srv = NewServer(ServerOptions{Hub: e.hub, Registry: e.reg, Relay: e.rl.URL(), WatchEvery: envWatchEvery,
 		Addrs: func() []string { return []string{e.lan.Addr().String()} }})
 	t.Cleanup(func() { e.srv.Close() })
 	e.srv.Proxy(ServiceAgentd, strings.TrimPrefix(e.agentd.URL, "http://"), AgentdPolicy)
@@ -399,6 +403,29 @@ func TestRevokeClosesSessionAndRefusesReconnect(t *testing.T) {
 	r, _ := store.Get("")
 	if _, err := Connect(ctx, ClientOptions{Device: dev, Hub: *r, Only: []relay.Route{relay.RouteLAN}}); err == nil {
 		t.Fatal("revoked device connected over LAN")
+	}
+}
+
+// A revocation written in this process, through any Registry of the
+// file, reaches the Hub at once: its watch has no tick to wait for
+// (WatchEvery an hour), the registry's change signal wakes it.
+func TestRevokeHeardWithoutTick(t *testing.T) {
+	old := envWatchEvery
+	envWatchEvery = time.Hour
+	t.Cleanup(func() { envWatchEvery = old })
+	e := newEnv(t)
+	dev, store, rec := e.pair(t, pairing.PermFull, relay.RouteLAN)
+	c := connect(t, dev, store, rec, relay.RouteLAN, nil)
+	other := pairing.OpenRegistry(filepath.Dir(e.reg.Path())) // the desktop's, say
+	if err := other.Revoke(dev.ID()); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for c.Route() != "" {
+		if time.Now().After(deadline) {
+			t.Fatal("revoked session still open")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

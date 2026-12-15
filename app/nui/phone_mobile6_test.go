@@ -7,11 +7,12 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 type emptyOnlineSource struct {
-	*client.Mock
+	*sample.Mock
 }
 
 func (s *emptyOnlineSource) Workspace(ctx context.Context) (*client.Workspace, error) {
@@ -32,7 +33,7 @@ func (s *emptyOnlineSource) Workspace(ctx context.Context) (*client.Workspace, e
 func TestPhoneOnboardingPasteLinkAndEmptyBoardGuidance(t *testing.T) {
 	nui.SetLang("en")
 	t.Run("phone onboarding paste link", func(t *testing.T) {
-		b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Phone: true, OS: "android", Sample: true})
+		b := nui.NewSourceBackend(sample.New(false), nui.Platform{Phone: true, OS: "android", Sample: true})
 		a := nui.New(b, nui.Options{Start: "/onboarding", Sync: true})
 		t.Cleanup(a.Close)
 		tt := ui.NewTester(a.PhoneView("/onboarding"), 393, 852)
@@ -54,7 +55,7 @@ func TestPhoneOnboardingPasteLinkAndEmptyBoardGuidance(t *testing.T) {
 	})
 
 	t.Run("empty online board guidance", func(t *testing.T) {
-		src := &emptyOnlineSource{Mock: client.NewMock(false)}
+		src := &emptyOnlineSource{Mock: sample.New(false)}
 		b := nui.NewSourceBackend(src, nui.Platform{Phone: true, OS: "android"})
 		a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 		t.Cleanup(a.Close)
@@ -63,7 +64,7 @@ func TestPhoneOnboardingPasteLinkAndEmptyBoardGuidance(t *testing.T) {
 		if !tt.HasText("No tasks yet") || !tt.HasText("Start a team here, or open a conversation on your Hub.") {
 			t.Fatalf("missing empty board guidance: %q", tt.Texts())
 		}
-		if !tt.HasText("New team") || !tt.HasText("Conversations") {
+		if !tt.HasText("New") || !tt.HasText("Conversations") {
 			t.Fatalf("missing empty board actions: %q", tt.Texts())
 		}
 	})

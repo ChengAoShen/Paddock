@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"paddock/internal/convfold"
 	"strconv"
 	"strings"
 	"time"
@@ -49,6 +50,7 @@ type AgentdAgent struct {
 	GatewayOnly bool        `json:"gateway_only,omitempty"`
 	SignIn      string      `json:"sign_in,omitempty"`
 	Can         *ProgramCan `json:"can,omitempty"`
+	MinVersion  string      `json:"min_version,omitempty"`
 }
 
 // AgentdMeta is a session's description.
@@ -68,6 +70,9 @@ type AgentdMeta struct {
 	// bypass); ModeGrant is set while a time-boxed one is on.
 	PermissionMode string           `json:"permission_mode,omitempty"`
 	ModeGrant      *AgentdModeGrant `json:"mode_grant,omitempty"`
+	// WorkMode is the mode beneath the plan switch: where turning plan
+	// off goes back to.
+	WorkMode string `json:"work_mode,omitempty"`
 	// Checkout is the main checkout of the session's repository.
 	Checkout string `json:"checkout,omitempty"`
 	// DirGone: the project folder is no longer on the Hub's machine.
@@ -83,9 +88,11 @@ type AgentdMeta struct {
 	Only    string `json:"only,omitempty"`
 	// SignIn is who a Claude Code session began as, SignInNow who is
 	// signed in now when that is someone else.
-	SignIn      *AgentdSignIn `json:"sign_in,omitempty"`
-	SignInNow   *AgentdSignIn `json:"sign_in_now,omitempty"`
-	AutoApprove bool          `json:"auto_approve,omitempty"`
+	SignIn    *AgentdSignIn `json:"sign_in,omitempty"`
+	SignInNow *AgentdSignIn `json:"sign_in_now,omitempty"`
+	// Account is the account a direct session runs on (agentd accounts.go).
+	Account     *SessionAccount `json:"account,omitempty"`
+	AutoApprove bool            `json:"auto_approve,omitempty"`
 	// Node runs the session (empty: the Hub); Offline while it is
 	// disconnected. Node sessions' ids are "<node>_<id>".
 	Node       string `json:"node,omitempty"`
@@ -139,25 +146,20 @@ func historyOf(h []AgentdStatusMark) []StatusMark {
 // agents' own spans.
 const historyHours = 24
 
-// AgentdSignIn is who a Claude Code home is signed in as (identity only).
-type AgentdSignIn struct {
-	Email   string `json:"email,omitempty"`
-	Account string `json:"account,omitempty"`
-	Org     string `json:"org,omitempty"`
-	OrgName string `json:"org_name,omitempty"`
-}
-
 // Name is the sign-in as people know it: its email, and its organization
 // when it has a name.
-func (s *AgentdSignIn) Name() string {
-	if s == nil {
-		return ""
-	}
-	n := nonEmpty(s.Email, s.Account)
-	if s.OrgName != "" && !strings.Contains(s.OrgName, s.Email) {
-		n += " (" + s.OrgName + ")"
-	}
-	return n
+// SessionAccount is the account a direct session runs on: its vendor
+// (claude, codex, antigravity), its key at the gateway ("provider/account"),
+// who it is, whether it is the program's own login, whether the person
+// pinned it, and the account chosen for the next turn ("auto" back to
+// the automatic choice).
+type SessionAccount struct {
+	Kind   string `json:"kind"`
+	Key    string `json:"key,omitempty"`
+	Label  string `json:"label,omitempty"`
+	Own    bool   `json:"own,omitempty"`
+	Pinned bool   `json:"pinned,omitempty"`
+	Next   string `json:"next,omitempty"`
 }
 
 // AgentdCreate is POST /v1/sessions's body.
@@ -217,56 +219,17 @@ type AgentdUpload struct {
 	Data string `json:"data"`
 }
 
-// AgentdEvent is one event of a session's log.
-type AgentdEvent struct {
-	Seq     int64           `json:"seq"`
-	Time    time.Time       `json:"time"`
-	Session string          `json:"session"`
-	Kind    string          `json:"kind"`
-	Data    json.RawMessage `json:"data,omitempty"`
-}
-
-// AgentdToolCall is an ACP tool call.
-type AgentdToolCall struct {
-	ToolCallID string            `json:"toolCallId"`
-	Title      string            `json:"title,omitempty"`
-	Kind       string            `json:"kind,omitempty"`
-	Status     string            `json:"status,omitempty"`
-	Content    []json.RawMessage `json:"content,omitempty"`
-	Locations  []struct {
-		Path string `json:"path"`
-		Line int    `json:"line,omitempty"`
-	} `json:"locations,omitempty"`
-	RawInput  json.RawMessage `json:"rawInput,omitempty"`
-	RawOutput json.RawMessage `json:"rawOutput,omitempty"`
-	Meta      struct {
-		ClaudeCode struct {
-			ToolName string `json:"toolName"`
-			Parent   string `json:"parentToolUseId"`
-		} `json:"claudeCode"`
-		// Paddock.Append: the update's text is more output, to add to what
-		// came before (the native Codex driver streams a command's).
-		// Paddock.Parent: the tool call of the sub-agent this call is a
-		// step of (the native Codex driver names it; Claude's is above).
-		Paddock struct {
-			Append bool   `json:"append"`
-			Parent string `json:"parentToolCallId"`
-			// Ended: the Hub ended a call that never told its end (see
-			// ToolCall.Ended).
-			Ended string `json:"ended"`
-		} `json:"paddock"`
-	} `json:"_meta"`
-}
-
 // AgentdApproval is a pending permission request.
 type AgentdApproval struct {
-	ID       string         `json:"id"`
-	Session  string         `json:"session"`
-	Type     string         `json:"type,omitempty"` // permission, mode, question, workflow_limit
-	Team     string         `json:"team,omitempty"`
-	Name     string         `json:"name,omitempty"` // workflow_limit: the run's name
-	ToolCall AgentdToolCall `json:"tool_call"`
-	Options  []struct {
+	ID      string `json:"id"`
+	Session string `json:"session"`
+	Type    string `json:"type,omitempty"` // permission, mode, question, workflow_limit, confirm
+	// AgentName: who asks (the secretary, for a confirm item).
+	AgentName string         `json:"agent_name,omitempty"`
+	Team      string         `json:"team,omitempty"`
+	Name      string         `json:"name,omitempty"` // workflow_limit: the run's name
+	ToolCall  AgentdToolCall `json:"tool_call"`
+	Options   []struct {
 		OptionID string `json:"optionId"`
 		Name     string `json:"name"`
 		Kind     string `json:"kind"`
@@ -292,9 +255,20 @@ type AgentdApproval struct {
 	} `json:"danger,omitempty"`
 	ModeRequest *AgentdModeRequest `json:"mode_request,omitempty"`
 	Question    *AgentdQuestion    `json:"question,omitempty"`
-	// Escalated: the agent it was routed to sent it on to the person.
+	// Escalated: the agent it was assigned to sent it on to the person.
 	Escalated bool `json:"escalated,omitempty"`
+	// Proposal: a confirm item's whole proposal (proposals.go).
+	Proposal json.RawMessage `json:"proposal,omitempty"`
+	// Assignee is who answers it now: "person" (also when empty: an older
+	// Hub lists the person's only), or "agent": AssigneeID, the agent that
+	// delegated the work (a teammate's request), named AssigneeName.
+	Assignee     string `json:"assignee,omitempty"`
+	AssigneeID   string `json:"assignee_id,omitempty"`
+	AssigneeName string `json:"assignee_name,omitempty"`
 }
+
+// ForAgent: an agent answers it now, not the person.
+func (a AgentdApproval) ForAgent() bool { return a.Assignee == "agent" && a.AssigneeID != "" }
 
 // AgentdModeGrant is a time-boxed permission mode.
 type AgentdModeGrant struct {
@@ -530,6 +504,14 @@ func (a *Agentd) Approvals(ctx context.Context) ([]AgentdApproval, error) {
 	return list, a.do(ctx, http.MethodGet, "/v1/approvals", nil, &list)
 }
 
+// Queue is the one approval queue: every pending item, each saying who
+// answers it now (Assignee). An older Hub ignores ?all and lists the
+// person's only.
+func (a *Agentd) Queue(ctx context.Context) ([]AgentdApproval, error) {
+	var list []AgentdApproval
+	return list, a.do(ctx, http.MethodGet, "/v1/approvals?all=1", nil, &list)
+}
+
 // Answer answers a permission request.
 func (a *Agentd) Answer(ctx context.Context, id, decision string) error {
 	return a.do(ctx, http.MethodPost, "/v1/approvals/"+id, map[string]string{"decision": decision}, nil)
@@ -639,6 +621,83 @@ func (a *Agentd) EventsFrom(ctx context.Context, id string, since int64) (<-chan
 		})
 	}()
 	return ch, backlog, nil
+}
+
+// ItemsFrom streams a session's conversation as the Hub folds it
+// (GET /v1/sessions/{id}/items, convfold.Serve) in lang, from the mirror's
+// place since; every > 0 asks for a patch at most that often (the relay:
+// convfold.MaxPatchEvery). A Hub from before 0.0.22 has no such stream:
+// ErrOldHub.
+func (a *Agentd) ItemsFrom(ctx context.Context, id string, since int64, lang string, every time.Duration) (<-chan convfold.Patch, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	answered := time.AfterFunc(streamAnswerWait, cancel)
+	q := url.Values{"since": {strconv.FormatInt(since, 10)}, "lang": {lang}}
+	if every > 0 {
+		q.Set("every", strconv.FormatInt(every.Milliseconds(), 10))
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.url("/v1/sessions/"+id+"/items?"+q.Encode()), nil)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	c := *httpClient(a.HTTP)
+	c.Timeout = 0
+	res, err := c.Do(req)
+	if !answered.Stop() && err == nil {
+		res.Body.Close()
+		err = context.DeadlineExceeded
+	}
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	if res.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 4<<10))
+		res.Body.Close()
+		cancel()
+		var e struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(b, &e) == nil && e.Error != "" {
+			return nil, fmt.Errorf("agentd: items: %s", e.Error)
+		}
+		if missingRoute(res.StatusCode) {
+			return nil, ErrOldHub
+		}
+		return nil, fmt.Errorf("agentd: items: %s", res.Status)
+	}
+	ch := make(chan convfold.Patch, 16)
+	go func() {
+		defer cancel()
+		defer close(ch)
+		defer res.Body.Close()
+		_ = ReadSSE(res.Body, func(data []byte) bool {
+			var p convfold.Patch
+			if json.Unmarshal(data, &p) != nil {
+				return true
+			}
+			select {
+			case ch <- p:
+				return true
+			case <-ctx.Done():
+				return false
+			}
+		})
+	}()
+	return ch, nil
+}
+
+// OlderItems are the items before the item before that the Hub's window
+// let go, folded in lang, the last limit of them; ErrOldHub from a Hub
+// before 0.0.22.
+func (a *Agentd) OlderItems(ctx context.Context, id, before string, limit int, lang string) ([]Item, error) {
+	q := url.Values{"before": {before}, "limit": {strconv.Itoa(limit)}, "lang": {lang}}
+	var out struct {
+		Items []Item `json:"items"`
+	}
+	err := a.doNew(ctx, http.MethodGet, "/v1/sessions/"+id+"/items/older?"+q.Encode(), nil, &out)
+	return out.Items, err
 }
 
 // ReadSSE calls fn with the data of each server-sent event until the

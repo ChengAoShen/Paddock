@@ -241,7 +241,7 @@ func (h *Hub) Import(ctx context.Context, req ImportRequest) (ImportPlan, error)
 		if b, err := base64.StdEncoding.DecodeString(req.Data); err == nil && len(b) > 0 && !strings.HasPrefix(strings.TrimSpace(req.Data), "{") {
 			data = b
 		}
-		tmp, err := os.CreateTemp("", "paddock-import-*-"+filepath.Base(firstNonEmpty(req.Name, "upload.json")))
+		tmp, err := os.CreateTemp("", "paddock-import-*-"+filepath.Base(FirstNonEmpty(req.Name, "upload.json")))
 		if err != nil {
 			return plan, err
 		}
@@ -253,7 +253,7 @@ func (h *Hub) Import(ctx context.Context, req ImportRequest) (ImportPlan, error)
 		os.Remove(tmp.Name())
 	}
 	if len(convs) == 0 && len(plan.Problems) == 0 {
-		return plan, badRequest(errors.New("nothing to import: give ids, paths, data or all"))
+		return plan, BadRequest(errors.New("nothing to import: give ids, paths, data or all"))
 	}
 	// Plan; a bundle's parents first so children can link to them.
 	ids := map[string]string{} // Paddock bundle: exported session id -> local id
@@ -333,7 +333,7 @@ func (h *Hub) writeImport(c *convimport.Conversation, it ImportItem, project str
 		Title: c.Title, Status: "imported", Head: c.Head, Origin: "import", Created: c.Created, Updated: c.Updated}
 	if s := c.Session; s != nil {
 		// A Paddock export: keep who it was, not where it lived.
-		x.Kind, x.Role, x.Name, x.NameSource, x.TaskText = firstNonEmpty(s.Kind, store.KindAgent), s.Role, s.Name, s.NameSource, s.TaskText
+		x.Kind, x.Role, x.Name, x.NameSource, x.TaskText = FirstNonEmpty(s.Kind, store.KindAgent), s.Role, s.Name, s.NameSource, s.TaskText
 		x.Repo, x.Worktree, x.ForkedFrom, x.ReportStatus, x.ReportSummary = s.Repo, s.Worktree, s.ForkedFrom, s.ReportStatus, s.ReportSummary
 		x.Device = s.Device
 		if c.Parent != "" {

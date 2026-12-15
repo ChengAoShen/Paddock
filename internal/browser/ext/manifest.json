@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Paddock Browser Bridge",
-  "version": "0.1.0",
-  "description": "Lets Paddock agents work inside a dedicated Paddock tab group in your Chrome with a visual border and instant Stop button.",
+  "version": "0.0.22",
+  "description": "Let your Paddock agents work in a dedicated tab group of your own Chrome, with a glowing border and an instant Stop button.",
   "icons": {
     "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },

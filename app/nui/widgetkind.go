@@ -72,7 +72,7 @@ var widgetKinds []WidgetKind
 
 // widgetOrder is the order the gallery lists kinds in (SPEC §2.1); kinds
 // not in it follow in registration order.
-var widgetOrder = []string{"bot", "needs", "quota", "running", "org", "routes", "timeline", "plan", "deliv", "devices", "boardcols"}
+var widgetOrder = []string{"bot", "reports", "needs", "quota", "running", "org", "routes", "timeline", "plan", "deliv", "devices", "boardcols"}
 
 // RegisterWidgetKind adds a kind of widget (from a page package's init);
 // a kind registered again replaces the first.

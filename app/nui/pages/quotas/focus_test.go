@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -17,7 +18,7 @@ func accountApp(t *testing.T, start string) (*nui.App, *ui.Tester) {
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
 
-	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
 	t.Cleanup(a.Close)
@@ -42,6 +43,17 @@ func cardLooks(tt *ui.Tester, r ui.Rect) (sum [3]uint64) {
 
 // The card is outlined for a moment, then it looks as the others do.
 func TestQuotasAccountHighlight(t *testing.T) {
+	// The moment is ended by the test, not by a clock a loaded machine
+	// can run past before the first look.
+	var end func()
+	highlightTimer = func(d time.Duration, f func()) *time.Timer {
+		if d != highlightFor {
+			t.Errorf("the mark lasts %v, not %v", d, highlightFor)
+		}
+		end = f
+		return time.NewTimer(time.Hour)
+	}
+	t.Cleanup(func() { highlightTimer = time.AfterFunc })
 	_, marked := accountApp(t, "/quotas?account=ollama/local")
 	r, ok := marked.Find("Ollama")
 	if !ok {
@@ -50,7 +62,10 @@ func TestQuotasAccountHighlight(t *testing.T) {
 	// the card's whole box, not its label
 	box := ui.Rect{X: r.X - 30, Y: r.Y - 40, W: r.W + 260, H: 300}
 	before := cardLooks(marked, box)
-	time.Sleep(highlightFor + 300*time.Millisecond)
+	if end == nil {
+		t.Fatal("the mark has no end")
+	}
+	end()
 	for i := 0; i < 40; i++ {
 		marked.Frame()
 	}

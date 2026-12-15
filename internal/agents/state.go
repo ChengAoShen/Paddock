@@ -74,15 +74,8 @@ func StateOf(in Signals) State {
 		return Stopped
 	}
 	if in.Sub {
-		switch strings.TrimSpace(in.SubStatus) {
-		case "completed", "done", "finished":
-			return Done
-		case "failed", ProcError:
-			return Error
-		case "", "in_progress", "pending", ProcRunning, "paused":
-			return Running
-		case ProcStopped, ProcExited:
-			return Stopped
+		if st, ok := SubState(in.SubStatus); ok {
+			return st
 		}
 		// any other value: read as a process status below
 		return StateOf(Signals{Process: in.SubStatus, Approvals: in.Approvals})
@@ -110,6 +103,23 @@ func StateOf(in Signals) State {
 		return Error
 	}
 	return Idle
+}
+
+// SubState is a sub-agent's state by its tool call's result or its
+// background task's state; ok is false for any other word (read it as a
+// process status).
+func SubState(status string) (st State, ok bool) {
+	switch strings.TrimSpace(status) {
+	case "completed", "done", "finished":
+		return Done, true
+	case "failed", ProcError:
+		return Error, true
+	case "", "in_progress", "pending", ProcRunning, "paused":
+		return Running, true
+	case ProcStopped, ProcExited:
+		return Stopped, true
+	}
+	return "", false
 }
 
 // SoloDone: a solo task whose agent is idle after at least one turn is
@@ -261,6 +271,23 @@ func Member(a Agent) bool {
 		return true
 	}
 	return false
+}
+
+// The kinds of the Hub's Needs-You queue (internal/team/attention.go).
+const (
+	AttentionApproval     = "approval"
+	AttentionBlocked      = "blocked"
+	AttentionDeadlineRisk = "deadline_risk"
+	AttentionReview       = "review"
+	AttentionMessage      = "message"
+)
+
+// NeedsYouKind: an item of this kind waits on the person's decision (an
+// approval, a block, a deadline at risk). Finished work to review goes to
+// 待验收 and an unread message is only a message: neither is "needs you",
+// and neither counts in the one needs-you number.
+func NeedsYouKind(kind string) bool {
+	return kind != AttentionReview && kind != AttentionMessage
 }
 
 // Counts are the numbers the sidebar, tray and overview show.

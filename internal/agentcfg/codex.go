@@ -4,12 +4,28 @@ import "path/filepath"
 
 var codexAgent = &Agent{
 	ID: "codex", Name: "Codex CLI", Icon: "codex", Bin: "codex",
-	// Codex 0.172.0 (2026-12-09): the model switches in place on the
-	// built-in driver (the default), not on the ACP adapter; diffs are
+	// Codex 0.172.0 through Paddock's driver (2026-12-09); diffs are
 	// apply_patch's, which the fake model did not call
-	Can:  &Can{Verified: "0.172.0", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true},
-	Docs: "https://developers.openai.com/codex",
-	ACP:  []string{"npx", "-y", "@agentclientprotocol/codex-acp"},
+	Can:     &Can{Verified: "0.172.0", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true},
+	Docs:    "https://developers.openai.com/codex",
+	RunName: "Codex",
+	// Its conversations run through Paddock's own driver of its
+	// app-server (internal/native/codex), the only way (docs/AGENTS.md).
+	// The session id is the Codex thread id: codex resume <id>.
+	Native: "codex",
+	TUI: &TUI{Command: "codex", Resume: []string{"resume", "{session}"}, Model: []string{"-m", "{model}"},
+		// The built-in provider: openai_base_url moves no other.
+		Gateway: []string{"-c", `openai_base_url="{gateway}/s/{paddock}/v1"`, "-c", `model_provider="openai"`}},
+	// The driver's modes: read-only, auto (workspace-write), agent (auto
+	// with Codex's reviewer agent) and full-access. Planning is Codex's
+	// collaboration mode (a config option), on top of read-only. The
+	// other ids are codex-acp's, which sessions made before 0.0.22
+	// recorded: workspace-write, agent-full-access.
+	Modes: &ModeMap{Ask: []string{"read-only"}, Edit: []string{"auto", "workspace-write"}, Plan: []string{"read-only"},
+		Bypass:     []string{"full-access", "agent-full-access"},
+		Auto:       []string{"agent"},
+		PlanOption: &PlanOption{ID: "collaboration_mode", On: "plan", Off: "default"},
+		OwnModes:   true},
 	Install: []Installer{
 		{Via: "npm", Cmd: "npm install -g @openai/codex"},
 		{Via: "brew", OS: unix, Cmd: "brew install --cask codex"},

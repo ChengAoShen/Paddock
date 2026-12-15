@@ -56,10 +56,7 @@ func (l *Live) AskSide(ctx context.Context, id string, in PromptInput) (string, 
 	}
 	var st agentdSide
 	if err := l.agentd.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/side", body, &st); err != nil {
-		if strings.Contains(err.Error(), "405") || strings.Contains(err.Error(), "404 Not Found") {
-			return "", ErrOldHub
-		}
-		return "", err
+		return "", oldHub(err)
 	}
 	l.conv(st.Session) // follow it from now
 	l.notify(Change{Kind: "session", SessionID: st.Session})
@@ -81,8 +78,8 @@ func (l *Live) Side(ctx context.Context, id string) (*SideThread, error) {
 	// not shown as an empty thread until the next change.
 	for i := 0; ; i++ {
 		l.mu.Lock()
-		out.Items = c.window()
-		out.Busy = c.busy || out.Status == StatusRunning || out.Status == StatusWaiting
+		out.Items = c.Window()
+		out.Busy = c.Busy() || out.Status == StatusRunning || out.Status == StatusWaiting
 		l.mu.Unlock()
 		if len(out.Items) > 0 || st.Questions == 0 || i == 20 {
 			return out, nil

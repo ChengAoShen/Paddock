@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -13,7 +14,7 @@ func u7Phone(t *testing.T, path string) (*nui.App, *ui.Tester) {
 	t.Helper()
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
-	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{OS: "ios", Phone: true, Sample: true, NoSampleChip: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{OS: "ios", Phone: true, Sample: true, NoSampleChip: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: path, Sync: true})
 	t.Cleanup(func() { a.Close(); b.Close() })
 	tt := ui.NewTester(a.PhoneView(path), 390, 844)
@@ -27,7 +28,7 @@ func u7Phone(t *testing.T, path string) (*nui.App, *ui.Tester) {
 // deliverables and Settings; each row opens its page with a way back.
 func TestPhoneMeHoldsTheRest(t *testing.T) {
 	_, tt := u7Phone(t, "/me")
-	for _, s := range []string{"Resources", "Quotas", "Routing", "Agent programs", "Devices", "Extensions", "Deliverables", "Settings"} {
+	for _, s := range []string{"Resources", "Quotas", "Agent programs", "Devices", "Extensions", "Reports", "Deliverables", "Settings"} {
 		if !tt.HasText(nui.T(s)) {
 			t.Errorf("no %q on Me: %q", s, tt.Texts())
 		}
@@ -48,7 +49,7 @@ func TestPhoneMeHoldsTheRest(t *testing.T) {
 // the sample workspace is in the filter sheet, not beside the title.
 func TestPhoneBoardHead(t *testing.T) {
 	a, tt := u7Phone(t, "/board")
-	for _, s := range []string{"Board", "Needs you 8", "Graph", "Timeline", "Columns"} {
+	for _, s := range []string{"Board", "Needs you 9", "Graph", "Timeline", "Columns"} {
 		if !tt.HasText(nui.T(s)) && !tt.HasText(s) {
 			t.Errorf("no %q on the phone board: %q", s, tt.Texts())
 		}
@@ -131,9 +132,7 @@ func TestPhonePlanFitsTheWidth(t *testing.T) {
 	}
 }
 
-// A phone always opens on the Overview, its first tab: Settings does not
-// offer "Use Overview as home page" there (it would do nothing), while
-// the computer keeps it.
+// Every device opens on the Overview: Settings offers no start page.
 func TestPhoneSettingsHasNoStartChoice(t *testing.T) {
 	_, tt := u7Phone(t, "/settings?section=general")
 	tt.SetSize(390, 2400)
@@ -143,7 +142,7 @@ func TestPhoneSettingsHasNoStartChoice(t *testing.T) {
 	if !tt.HasText(nui.T("Theme")) {
 		t.Fatalf("not the general settings: %q", tt.Texts())
 	}
-	if tt.HasText(nui.T("Use Overview as home page")) {
-		t.Error("the phone's Settings offers a start page it does not use")
+	if tt.HasText("Use Overview as home page") || tt.HasText("把首页设为总览") {
+		t.Error("Settings offers a start page choice")
 	}
 }

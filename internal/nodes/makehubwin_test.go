@@ -27,6 +27,10 @@ type fakeWindows struct {
 	up    int // bytes uploaded
 	// noStart: the task starts nothing
 	noStart bool
+	// old: the CLI predates `hub --all`
+	old bool
+	// launcher is the last install script
+	launcher string
 }
 
 func (f *fakeWindows) listen() {
@@ -94,8 +98,15 @@ func (f *fakeWindows) exec(cmd string, stdin []byte) (string, int) {
 		rec("stop")
 		f.closeAll()
 		return psOK + "\r\n", 0
+	case cmd == psStdin && strings.Contains(script, " hub --help"):
+		rec("help")
+		if f.old {
+			return "serve paired phones and laptops (LAN + relay)\r\n", 0
+		}
+		return "serve paired phones and laptops (LAN + relay); --all runs the whole Hub\r\n", 0
 	case cmd == psStdin && strings.Contains(script, "Register-ScheduledTask"):
 		rec("install")
+		f.launcher = script
 		out := ""
 		if f.admin {
 			out = fwAdded + "\r\n"
@@ -154,14 +165,17 @@ func TestMakeHubWindows(t *testing.T) {
 				}
 				// the probe differs by shell; the rest is the same
 				wantKinds := map[string]string{
-					"cmd":        "stop exists upload install pair",
-					"powershell": "probe stop exists upload install pair",
+					"cmd":        "stop exists upload help install pair",
+					"powershell": "probe stop exists upload help install pair",
 				}[shell]
 				if f.kinds() != wantKinds {
 					t.Fatalf("commands %q, want %q", f.kinds(), wantKinds)
 				}
 				if f.up == 0 {
 					t.Fatal("nothing uploaded")
+				}
+				if !strings.Contains(f.launcher, "a=''hub --all''") || strings.Contains(f.launcher, "a=''agentd''") {
+					t.Fatalf("the launcher does not run one hub --all: %s", f.launcher)
 				}
 				var fw, logon bool
 				for _, s := range steps {
@@ -193,8 +207,23 @@ func TestMakeHubWindowsAgain(t *testing.T) {
 	}
 	// the second run stops the Hub first, finds the exe there, makes the
 	// task again and asks for a fresh link
-	if want := "stop exists upload install pair stop exists install pair"; f.kinds() != want {
+	if want := "stop exists upload help install pair stop exists help install pair"; f.kinds() != want {
 		t.Fatalf("commands %q, want %q", f.kinds(), want)
+	}
+}
+
+// A CLI older than `hub --all` gets the three services, as before.
+func TestMakeHubWindowsOlderCLI(t *testing.T) {
+	h, f, fp := windowsHub(t, "cmd", "AMD64", false)
+	f.old = true
+	code, _, last := makeHub(t, h, MakeHubRequest{Host: "box", Trust: fp, Name: "A"})
+	if code != 200 || last["link"] != "paddock://pair?o=fake-A" {
+		t.Fatalf("%d %v", code, last)
+	}
+	for _, want := range []string{"a=''gateway''", "a=''agentd''", "a=''hub''"} {
+		if !strings.Contains(f.launcher, want) {
+			t.Fatalf("launcher lacks %s: %s", want, f.launcher)
+		}
 	}
 }
 
@@ -218,7 +247,7 @@ func TestMakeHubWindowsServiceDoesNotStart(t *testing.T) {
 	if code != 200 || !strings.Contains(e, "gateway service did not start") || !strings.Contains(e, "logged on") || last["link"] != nil {
 		t.Fatalf("%d %v", code, last)
 	}
-	if ls := steps[len(steps)-1]; ls.Step != "start" || ls.State != "failed" || f.kinds() != "stop exists upload install log" {
+	if ls := steps[len(steps)-1]; ls.Step != "start" || ls.State != "failed" || f.kinds() != "stop exists upload help install log" {
 		t.Fatalf("steps %+v, commands %q", steps, f.kinds())
 	}
 }
@@ -246,7 +275,8 @@ func TestWindowsCommandBuilders(t *testing.T) {
 		"upload":  winUploadScript("paddock-abc.exe"),
 		"start":   winStartScript(`%USERPROFILE%\.paddock-node\bin\paddock-abc.exe`, "agentd --node --detach --listen 127.0.0.1:1 --gateway-listen 127.0.0.1:2"),
 		"stop":    winStopScript(),
-		"install": winInstallScript("paddock-abc.exe"),
+		"install": winInstallScript("paddock-abc.exe", true),
+		"help":    winHubHelpScript("paddock-abc.exe"),
 		"pair":    winPairScript("paddock-abc.exe", "Bob's PC; rm -rf $x"),
 		"log":     winLogScript("hub"),
 	}
@@ -277,7 +307,10 @@ func TestWindowsCommandBuilders(t *testing.T) {
 	}
 	// the launcher keeps each service up, on the Hub's ports, and an
 	// apostrophe in a line cannot end its string
-	l := strings.Join(hubLauncher("paddock-abc.exe"), "\n")
+	if l := strings.Join(hubLauncher("paddock-abc.exe", true), "\n"); !strings.Contains(l, "a='hub --all'") || strings.Contains(l, "a='gateway'") {
+		t.Errorf("one-process launcher:\n%s", l)
+	}
+	l := strings.Join(hubLauncher("paddock-abc.exe", false), "\n")
 	for _, want := range []string{"paddock-abc.exe", fmt.Sprintf("p=%d", hubPorts.Gateway), fmt.Sprintf("p=%d", hubPorts.Hub), "HasExited", "-RedirectStandardError"} {
 		if !strings.Contains(l, want) {
 			t.Errorf("launcher lacks %q:\n%s", want, l)

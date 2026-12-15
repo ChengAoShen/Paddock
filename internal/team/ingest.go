@@ -1,13 +1,9 @@
 package team
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"paddock/internal/acp"
@@ -40,38 +36,44 @@ func (h *Hub) importAll() {
 		if err == nil {
 			since = row.ImportedSeq
 		}
-		evs := h.readLog(meta.ID)
-		if len(evs) == 0 || evs[len(evs)-1].Seq <= since {
+		// The log's last seq is read from the end of the file: a session
+		// with nothing new is not read, and one with new events is read
+		// from about where the import stopped (the seq index), a line at
+		// a time. Reading every log whole here held hundreds of MB at
+		// start.
+		last, err := h.m.SessionStore().TailSeq(meta.ID)
+		if err != nil || last <= since {
 			continue
 		}
 		h.hold.Lock()
-		for _, e := range evs {
-			if e.Seq > since {
-				h.ingestEvent(e, true)
-			}
+		var end int64
+		_ = h.EachLog(meta.ID, since, func(e agentd.Event) bool {
+			h.ingestEvent(e, true)
+			end = e.Seq
+			return true
+		})
+		if end > 0 {
+			h.flushTurn(meta.ID, "", end)
 		}
-		h.flushTurn(meta.ID, "", evs[len(evs)-1].Seq)
 		h.hold.Unlock()
 	}
 }
 
-// readLog reads a session's raw events.jsonl.
-func (h *Hub) readLog(id string) []agentd.Event {
-	h.m.SessionStore().Flush(id) // a reply's last pieces wait in memory a moment
-	b, err := os.ReadFile(filepath.Join(h.opts.Home, "sessions", id, "events.jsonl"))
-	if err != nil {
-		return nil
-	}
+// ReadLog reads a session's raw events.jsonl, all of it. Prefer EachLog,
+// which holds one event at a time.
+func (h *Hub) ReadLog(id string) []agentd.Event {
 	var out []agentd.Event
-	sc := bufio.NewScanner(bytes.NewReader(b))
-	sc.Buffer(make([]byte, 1<<20), 64<<20)
-	for sc.Scan() {
-		var e agentd.Event
-		if json.Unmarshal(sc.Bytes(), &e) == nil {
-			out = append(out, e)
-		}
-	}
+	_ = h.EachLog(id, 0, func(e agentd.Event) bool {
+		out = append(out, e)
+		return true
+	})
 	return out
+}
+
+// EachLog calls fn with each of a session's logged events after since,
+// in order, until fn returns false, reading the log a line at a time.
+func (h *Hub) EachLog(id string, since int64, fn func(agentd.Event) bool) error {
+	return h.m.SessionStore().EachEvent(id, since, fn)
 }
 
 func (h *Hub) stateOf(id string, row store.Session) *ingestState {
@@ -84,9 +86,10 @@ func (h *Hub) stateOf(id string, row store.Session) *ingestState {
 	st = &ingestState{tools: map[string]int{}, results: map[string]int{}, model: row.Model}
 	if row.ImportedSeq > 0 {
 		// Rebuild what earlier events told us.
-		for _, e := range h.readLog(id) {
+		kinds := []string{agentd.EventCheckpoint, agentd.EventPrompt}
+		_ = h.m.SessionStore().EachEventOf(id, 0, kinds, func(e agentd.Event) bool {
 			if e.Seq > row.ImportedSeq {
-				break
+				return false
 			}
 			switch e.Kind {
 			case agentd.EventCheckpoint:
@@ -100,7 +103,8 @@ func (h *Hub) stateOf(id string, row store.Session) *ingestState {
 					st.turn++
 				}
 			}
-		}
+			return true
+		})
 	}
 	h.mu.Lock()
 	h.state[id] = st
@@ -108,8 +112,8 @@ func (h *Hub) stateOf(id string, row store.Session) *ingestState {
 	return st
 }
 
-// ensureRow makes sure a session has a store row, filled from its Meta.
-func (h *Hub) ensureRow(id string) store.Session {
+// EnsureRow makes sure a session has a store row, filled from its Meta.
+func (h *Hub) EnsureRow(id string) store.Session {
 	row, err := h.db.Session(id)
 	if err == nil {
 		return row
@@ -124,14 +128,13 @@ func (h *Hub) ensureRow(id string) store.Session {
 
 func fromMeta(x *store.Session, meta agentd.Meta) {
 	x.Kind = store.KindAgent
-	if meta.SideOf != "" {
+	switch g := agentd.GrantsOf(meta); g.Kind {
+	case agentd.GrantSide:
 		x.Kind, x.Origin, x.Role = store.KindSide, "side", "side" // in no list, of no team (side.go)
-	}
-	if meta.Role == agentd.RoleSecretary {
-		x.Kind, x.Origin, x.Role, x.Name, x.NameSource = store.KindSecretary, "secretary", "secretary", SecretaryName, store.NameSystem // in no list, of no team (secretary.go)
-	}
-	if meta.Role == agentd.RoleAdvisor {
-		x.Kind, x.Origin, x.Role, x.Name, x.NameSource = store.KindAdvisor, "advisor", "advisor", AdvisorName, store.NameSystem // of its team, never a teammate (advisor.go)
+	case agentd.RoleSecretary:
+		x.Kind, x.Origin, x.Role, x.Name, x.NameSource = store.KindSecretary, "secretary", "secretary", SecretaryName, store.NameSystem // in no list, of no team (internal/team/secretary)
+	case agentd.RoleAdvisor:
+		x.Kind, x.Origin, x.Role, x.Name, x.NameSource = store.KindAdvisor, "advisor", "advisor", AdvisorName, store.NameSystem // of its team, never a teammate (internal/team/advisor)
 	}
 	x.Agent, x.Dir, x.Repo, x.Worktree, x.Branch = meta.Agent, meta.Dir, meta.Repo, meta.Worktree, meta.Branch
 	if meta.Node != "" {
@@ -142,9 +145,6 @@ func fromMeta(x *store.Session, meta agentd.Meta) {
 	}
 	if meta.Title != "" {
 		x.Title = meta.Title
-	}
-	if meta.Status != "" && x.Status != "handed_off" { // a hand-off is for good
-		x.Status = meta.Status
 	}
 	if x.Created.IsZero() {
 		x.Created = meta.Created
@@ -157,7 +157,7 @@ func (h *Hub) ingest(e agentd.Event) {
 }
 
 func (h *Hub) ingestEvent(e agentd.Event, replay bool) {
-	row := h.ensureRow(e.Session)
+	row := h.EnsureRow(e.Session)
 	st := h.stateOf(e.Session, row)
 	switch e.Kind {
 	case agentd.EventPermission:
@@ -165,11 +165,16 @@ func (h *Hub) ingestEvent(e agentd.Event, replay bool) {
 		if !replay && json.Unmarshal(e.Data, &approval) == nil {
 			h.notifyApprovalDelegate(row, approval)
 		}
+	case agentd.EventResolved:
+		var res agentd.Resolution
+		if !replay && json.Unmarshal(e.Data, &res) == nil && res.ID != "" {
+			h.forgetEscalation(res.ID) // escalated or not: nothing to keep once it ended
+		}
 	case agentd.EventSession:
 		var meta agentd.Meta
 		if json.Unmarshal(e.Data, &meta) == nil {
 			row, _ = h.db.UpdateSession(e.Session, func(x *store.Session) { fromMeta(x, meta) })
-			h.recordCheckout(device(row), meta)
+			h.recordCheckout(DeviceOf(row), meta)
 		}
 	case agentd.EventReady:
 		var r struct {
@@ -192,7 +197,7 @@ func (h *Hub) ingestEvent(e agentd.Event, replay bool) {
 			st.model = cf.Model
 			row, _ = h.db.UpdateSession(e.Session, func(x *store.Session) { x.Model = cf.Model })
 			if row.Team != "" {
-				h.teamEvent(row.Team, "member", row)
+				h.TeamEvent(row.Team, "member", row)
 			}
 		}
 	case agentd.EventCheckpoint:
@@ -263,13 +268,10 @@ func (h *Hub) ingestEvent(e agentd.Event, replay bool) {
 			Status string `json:"status"`
 		}
 		if json.Unmarshal(e.Data, &s) == nil && s.Status != "" {
-			row, _ = h.db.UpdateSession(e.Session, func(x *store.Session) {
-				if x.Status != "handed_off" { // its stop comes after the hand-off marked it
-					x.Status = s.Status
-				}
-			})
-			h.teamEvent(row.Team, "status", map[string]string{"session": e.Session, "name": row.Name, "status": s.Status})
-			h.splits.lineLive(e.Session, s.Status)
+			// agentd keeps the status (docs/DESIGN-代码结构.md 六): the
+			// store holds no copy to go stale; this only tells the team.
+			h.TeamEvent(row.Team, "status", map[string]string{"session": e.Session, "name": row.Name, "status": s.Status})
+			h.statusChanged(e.Session, s.Status)
 			switch s.Status {
 			case agentd.StatusIdle:
 				if replay {
@@ -359,7 +361,7 @@ func (h *Hub) ingestUpdate(e agentd.Event, row store.Session, st *ingestState, u
 		b := &m.Content[i]
 		if tc.Title != "" {
 			b.Name = tc.Title
-			stepNow.Store(busKey{h, e.Session}, firstLine(tc.Title, 80)) // the board's current step (accept.go)
+			stepNow.Store(busKey{h, e.Session}, FirstLine(tc.Title, 80)) // the board's current step (accept.go)
 		}
 		if tc.Kind != "" {
 			b.Kind = tc.Kind
@@ -371,11 +373,11 @@ func (h *Hub) ingestUpdate(e agentd.Event, row store.Session, st *ingestState, u
 			b.Input = tc.RawInput
 		}
 		for _, l := range tc.Locations {
-			b.Paths = addUnique(b.Paths, l.Path)
+			b.Paths = AddUnique(b.Paths, l.Path)
 		}
 		for _, c := range tc.Content {
 			if c.Type == "diff" && c.Path != "" {
-				b.Paths = addUnique(b.Paths, c.Path)
+				b.Paths = AddUnique(b.Paths, c.Path)
 				if b.Kind == "" {
 					b.Kind = "edit" // a diff is a file written, whatever the agent called it
 				}
@@ -430,7 +432,7 @@ func (h *Hub) ingestUpdate(e agentd.Event, row store.Session, st *ingestState, u
 					x.Status = "running"
 				}
 			})
-			h.teamEvent(row.Team, "subagent", map[string]string{"session": id, "parent": row.ID, "title": u.Title})
+			h.TeamEvent(row.Team, "subagent", map[string]string{"session": id, "parent": row.ID, "title": u.Title})
 		}
 	case acp.UpdateAsyncTaskSpawned, acp.UpdateAsyncTaskProgress, acp.UpdateAsyncTaskState:
 		h.backgroundSubagent(row, u.Task)
@@ -528,7 +530,7 @@ func appended(meta json.RawMessage) bool {
 	return len(meta) > 0 && json.Unmarshal(meta, &m) == nil && m.Paddock.Append
 }
 
-func addUnique(list []string, s string) []string {
+func AddUnique(list []string, s string) []string {
 	for _, x := range list {
 		if x == s {
 			return list
@@ -575,7 +577,7 @@ func (h *Hub) subagentNode(row store.Session, b store.Block, info subagentInfo, 
 		// (backgroundSubagent)
 		result = ""
 		if b.Status != acp.ToolFailed {
-			status = firstNonEmpty(prev.Status, "running")
+			status = FirstNonEmpty(prev.Status, "running")
 		}
 	}
 	status = settledStatus(prev.Status, status)
@@ -591,17 +593,17 @@ func (h *Hub) subagentNode(row store.Session, b store.Block, info subagentInfo, 
 		}
 		x.DelegatedBy = row.ID
 		if t := info.Prompt; t != "" || !info.Placeholder {
-			x.TaskText = truncate(firstNonEmpty(t, info.Description), 4000)
+			x.TaskText = Truncate(FirstNonEmpty(t, info.Description), 4000)
 		}
 		if result != "" {
-			x.ReportSummary = firstLine(result, 400)
+			x.ReportSummary = FirstLine(result, 400)
 		}
 	})
 	if name != "" && !isNew && prev.Name != name {
-		h.teamEvent(row.Team, "renamed", map[string]string{"session": id, "name": name, "previous": prev.Name, "name_source": source})
+		h.TeamEvent(row.Team, "renamed", map[string]string{"session": id, "name": name, "previous": prev.Name, "name_source": source})
 	}
 	if isNew || prev.Status != x.Status {
-		h.teamEvent(row.Team, "subagent", map[string]string{"session": id, "parent": row.ID, "name": x.Name, "title": info.Description, "status": status})
+		h.TeamEvent(row.Team, "subagent", map[string]string{"session": id, "parent": row.ID, "name": x.Name, "title": info.Description, "status": status})
 	}
 }
 
@@ -645,11 +647,11 @@ func (h *Hub) backgroundSubagent(row store.Session, t *acp.AsyncTask) {
 	x, _ := h.db.UpdateSession(id, func(x *store.Session) {
 		x.Origin, x.Status = "background", status
 		if t.Summary != "" {
-			x.ReportSummary = firstLine(t.Summary, 400)
+			x.ReportSummary = FirstLine(t.Summary, 400)
 		}
 	})
 	if prev.Status != x.Status {
-		h.teamEvent(row.Team, "subagent", map[string]string{"session": id, "parent": row.ID, "name": x.Name, "title": x.Title, "status": status})
+		h.TeamEvent(row.Team, "subagent", map[string]string{"session": id, "parent": row.ID, "name": x.Name, "title": x.Title, "status": status})
 	}
 }
 
@@ -670,7 +672,7 @@ func (h *Hub) backgroundGone(row store.Session, tasks []agentd.BackgroundTask) {
 			continue
 		}
 		_, _ = h.db.UpdateSession(k.ID, func(x *store.Session) { x.Status = "stopped" })
-		h.teamEvent(row.Team, "subagent", map[string]string{"session": k.ID, "parent": row.ID, "name": k.Name, "title": k.Title, "status": "stopped"})
+		h.TeamEvent(row.Team, "subagent", map[string]string{"session": k.ID, "parent": row.ID, "name": k.Name, "title": k.Title, "status": "stopped"})
 	}
 }
 
@@ -699,7 +701,7 @@ func taskLine(task string) string {
 	return t
 }
 
-func firstLine(s string, max int) string {
+func FirstLine(s string, max int) string {
 	s = strings.TrimSpace(s)
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		s = s[:i]

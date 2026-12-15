@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -16,7 +17,7 @@ import (
 func TestInboxPreviewNotPaddockNotes(t *testing.T) {
 	client.SetLanguage("zh", false)
 	t.Cleanup(func() { client.SetLanguage("en", true) })
-	m := client.NewMock(false)
+	m := sample.New(false)
 	m.AgentSays("t-passkey", "a-lead", "汇报（完成）：通行密钥登录已合并，测试全部通过。\n\nCause: …\n(branch paddock/x, worktree /w/x)")
 	m.AgentSays("t-passkey", "a-lead", "[Paddock team] You have a new message.\n\n--- report from 后端 ---\nReport (done): ok\n\nReply with the paddock send_message tool (to: \"后端\") when an answer is needed.")
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"paddock/internal/agentd"
 )
@@ -28,7 +29,7 @@ func TestLocalNode(t *testing.T) {
 	var dials atomic.Int32
 	dial := func(ctx context.Context, addr string) (net.Conn, error) {
 		dials.Add(1)
-		if addr != "hub.invalid:3537" {
+		if addr != "hub.invalid:3538" {
 			t.Errorf("dialled %q", addr)
 		}
 		var d net.Dialer
@@ -48,6 +49,14 @@ func TestLocalNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// ConnChanged tells of the connection (the app's watcher waits on it).
+	for changed := l.ConnChanged(); !l.Connected(); changed = l.ConnChanged() {
+		select {
+		case <-changed:
+		case <-time.After(10 * time.Second):
+			t.Fatal("ConnChanged told of no connection")
+		}
+	}
 	if l.Join.Name != "my-desk" {
 		t.Fatalf("joined as %q", l.Join.Name)
 	}
@@ -56,8 +65,19 @@ func TestLocalNode(t *testing.T) {
 		return n != nil && n.status().Status == StatusOnline
 	}
 	waitFor(t, "the node online", func() bool { return online() && l.Connected() })
+	dropped := l.ConnChanged()
 	l.Close()
 	waitFor(t, "the node offline", func() bool { return !online() })
+	select {
+	case <-dropped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("ConnChanged told of no drop")
+	}
+	select {
+	case <-l.Stopped():
+	default:
+		t.Fatal("not Stopped after Close")
+	}
 
 	// Again at the next launch: node.json, no code.
 	l, err = StartLocal(ctx, LocalOptions{Home: home, Hub: "hub.invalid", Dial: dial, Agentd: set})

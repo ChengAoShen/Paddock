@@ -6,7 +6,7 @@
 |---|---|
 | `site/catalog/v1.json` | 发布在 `https://paddock.ing/catalog/v1.json`，各 Hub 每天最多取一次 |
 | `site/catalog/v1.meta.json` | 生成时间、条目数、字节数和 SHA-256，供人和发布检查对照 |
-| `app/client/sample_catalog.json` | 和 `v1.json` 一模一样，App 的示例数据（官网演示）用它 |
+| `app/client/sample/sample_catalog.json` | 和 `v1.json` 一模一样，App 的示例数据（官网演示）用它 |
 
 三个文件一起提交。只生成，不部署；部署官网时它随 `site/` 一起上去。
 

@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -177,7 +176,7 @@ func TestTieredGroupRoutes(t *testing.T) {
 	cases := []struct{ model, msgs, key, tier string }{
 		{"group/auto", `[{"role":"user","content":"rename foo to bar"}]`, "key-small", TierLight},
 		{"group/auto", `[{"role":"user","content":"` + standardAsk + `"}]`, "key-mid", TierStandard},
-		{"claude-opus-5-5", `[{"role":"user","content":"Refactor the scheduler architecture and explain why it deadlocks. ` + strings.Repeat("Context line. ", 150) + `"}]`, "key-big", TierHeavy},
+		{"claude-opus-5-5", heavyAsk, "key-big", TierHeavy},
 	}
 	for _, c := range cases {
 		if got := ask(t, gw.URL, c.model, nil, c.msgs); got != c.key {
@@ -196,23 +195,11 @@ func TestTieredGroupRoutes(t *testing.T) {
 }
 
 func TestPutTiers(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "gateway.json")
-	os.WriteFile(path, []byte(`{"listen":"127.0.0.1:9","groups":[{"id":"coding","models":["mid/m"]}]}`), 0o600)
-	old := SettingsPath
-	SettingsPath = func() string { return path }
-	defer func() { SettingsPath = old }()
+	path := settingsAt(t, t.TempDir(), `{"listen":"127.0.0.1:9","groups":[{"id":"coding","models":["mid/m"]}]}`)
 	cfg := tierCfg(t)
 	cfg.Groups = cfg.Groups[:1] // no auto group yet
 	g, gw := newGateway(t, cfg)
-	put := func(body string) int {
-		req, _ := http.NewRequest(http.MethodPut, gw.URL+"/paddock/settings", strings.NewReader(body))
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		return resp.StatusCode
-	}
+	put := func(body string) int { c, _ := do(t, "PUT", gw.URL+"/paddock/settings", body); return c }
 	if c := put(`{"group":"auto","tiers":{"light":"small/m","heavy":"big/m"}}`); c != 200 {
 		t.Fatalf("put: %d", c)
 	}
@@ -237,7 +224,7 @@ func TestPutTiers(t *testing.T) {
 	if _, ok := g.configured("auto"); ok {
 		t.Error("cleared tier-only group still there")
 	}
-	if gr, _ := g.group("auto"); gr.Tiers == nil || *gr.Tiers != AutoTiers() {
+	if gr, _ := g.group("auto"); gr.Tiers == nil || *gr.Tiers != autoTiers {
 		t.Errorf("cleared auto is not automatic: %+v", gr)
 	}
 	b, _ = os.ReadFile(path)

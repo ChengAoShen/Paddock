@@ -105,7 +105,7 @@ func TestLaunchDraftTree(t *testing.T) {
 			t.Fatalf("%s was sent something with no task: %+v", id, meta)
 		}
 	}
-	if p := e.prefixOf(l.ID); !strings.Contains(p, "Splits the work") || !strings.Contains(p, "You may merge") {
+	if p := e.prefixOf(l.ID); !strings.Contains(p, "Splits the work") || !strings.Contains(p, "Paddock merges your teammates") {
 		t.Fatalf("lead's note %q", p)
 	}
 	if p := e.prefixOf(m.ID); !strings.Contains(p, "Writes the tests") || !strings.Contains(p, "Do not start teammates") ||
@@ -165,11 +165,16 @@ func TestReclaimPolicyBeforeOrigin(t *testing.T) {
 	e := newEnv(t)
 	once := store.Session{ID: "s-once", Origin: originDelegateOnce}
 	kept := store.Session{ID: "s-kept", Origin: "delegate"}
+	for _, x := range []store.Session{once, kept} {
+		if _, err := e.h.db.UpdateSession(x.ID, func(y *store.Session) { *y = x }); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if !e.h.sleepsWhenDone(once) || e.h.sleepsWhenDone(kept) {
 		t.Fatal("with no policy the origin decides")
 	}
-	e.h.putNodeRules(once.ID, nodeRules{Reclaim: ReclaimIdle})
-	e.h.putNodeRules(kept.ID, nodeRules{Reclaim: ReclaimDone})
+	e.h.putSeatSettings(once.ID, seatSettings{Reclaim: ReclaimIdle})
+	e.h.putSeatSettings(kept.ID, seatSettings{Reclaim: ReclaimDone})
 	if e.h.sleepsWhenDone(once) || !e.h.sleepsWhenDone(kept) {
 		t.Fatal("the policy decides")
 	}

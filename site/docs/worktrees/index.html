@@ -36,10 +36,10 @@
     <a href="../conversations/">Conversations</a>
     <a href="../teams/">Teams</a>
     <a href="../board/">Board and Graph</a>
-    <a href="../rules/">Plan and rules</a>
+    <a href="../plan/">Plan and rules</a>
     <a href="../deliverables/">Deliverables</a>
     <a href="../worktrees/" aria-current="page">Worktrees</a>
-    <a href="../subscriptions/">Quotas and the pool</a>
+    <a href="../quotas/">Quotas and the pool</a>
     <a href="../routing/">Routing and groups</a>
     <a href="../agents/">Agent programs</a>
     <a href="../extensions/">Extensions</a>
@@ -79,26 +79,26 @@
 <tbody>
 <tr><td>Archive worktree</td><td>removed</td><td>kept</td><td>kept</td></tr>
 <tr><td>Delete worktree</td><td>removed</td><td>removed</td><td>kept</td></tr>
-<tr><td>Pin worktree</td><td>kept</td><td>kept</td><td>kept; no auto-clean rule takes it</td></tr>
+<tr><td>Pin worktree</td><td>kept</td><td>kept</td><td>kept; no cleanup condition takes it</td></tr>
 </tbody></table></div>
 <p>Opening or resuming a conversation whose worktree was archived makes the folder again from its branch. Neither is done while the Agent works or one of its terminals is open; an idle Agent is stopped first. When something would be lost (uncommitted files, git-ignored files only it has, and for Delete also commits on no other branch), Paddock says what and asks first.</p>
-<h2 id="rules">Auto-clean rules<a class="hash" href="#rules" aria-hidden="true" tabindex="-1">#</a></h2>
-<p><strong>Settings › Agents &amp; teams › Worktree folders</strong>. <strong>Clean up worktree folders automatically</strong> is the master switch (on), and each rule has its own:</p>
+<h2 id="rules">Cleanup conditions<a class="hash" href="#rules" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><strong>Settings › Agents &amp; teams › Worktree folders</strong>. <strong>Clean up worktree folders automatically</strong> is the master switch (on), and each condition has its own:</p>
 <div class="table"><table>
-<thead><tr><th>Rule</th><th>Default</th><th>Takes a worktree when</th></tr></thead>
+<thead><tr><th>Condition</th><th>Default</th><th>Takes a worktree when</th></tr></thead>
 <tbody>
 <tr><td>A teammate finished and its branch merged cleanly</td><td><strong>on</strong></td><td>a teammate reported done and its branch merged into its lead&#39;s</td></tr>
 <tr><td>All its commits are merged</td><td>off</td><td>every commit of it is on a base branch</td></tr>
 <tr><td>Unchanged for a day</td><td>off</td><td>its branch has no commit of its own and nothing is edited, for 24 hours</td></tr>
 <tr><td>Inactive for 30 days</td><td>off</td><td>nothing happened in it for 30 days</td></tr>
 </tbody></table></div>
-<p>No rule takes a worktree within an hour of its last activity. A worktree a rule takes goes with its branch; a lead&#39;s waits until its team&#39;s other worktrees are gone. The rules run every 5 minutes.</p>
+<p>No condition takes a worktree within an hour of its last activity. A worktree a condition takes goes with its branch; a lead&#39;s waits until its team&#39;s other worktrees are gone. The conditions are checked every 5 minutes.</p>
 <p>A worktree is <strong>never</strong> removed while: its Agent runs, a terminal of it is open, it has uncommitted files or commits on no base, it has git-ignored files only it has (such as <code>.env</code>; copies from <code>.worktreeinclude</code> and build output do not count), another conversation works in it, a deliverable in it changed since Paddock saved it, it is pinned or locked, or git cannot tell its state.</p>
-<figure><img src="../../img/docs/worktrees-en.jpg" alt="Settings › Agents &amp; teams: the worktree rules, the preview and the history" width="1800" height="1125" loading="lazy"><figcaption>Settings › Agents &amp; teams: the worktree rules, the preview and the history</figcaption></figure>
+<figure><img src="../../img/docs/worktrees-en.jpg" alt="Settings › Agents &amp; teams: the cleanup conditions, the preview and the history" width="1800" height="1125" loading="lazy"><figcaption>Settings › Agents &amp; teams: the cleanup conditions, the preview and the history</figcaption></figure>
 <ul>
-<li><strong>Preview</strong> lists what the rules would remove now (and by which rule) and what they keep (and why).</li>
+<li><strong>Preview</strong> lists what the conditions would remove now (and by which one) and what they keep (and why).</li>
 <li><strong>History</strong> lists the last runs: how many removed and kept, and which.</li>
-<li><strong>Clean up now</strong> (in <strong>Settings › Storage &amp; diagnostics</strong>) runs the rules at once.</li>
+<li><strong>Clean up now</strong> (in <strong>Settings › Storage &amp; diagnostics</strong>) checks the conditions at once.</li>
 </ul>
 <h2 id="project">A project&#39;s worktrees<a class="hash" href="#project" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>A project&#39;s menu in the sidebar (its <strong>⋯</strong>, or a right click) › <strong>Worktrees…</strong> opens a sheet:</p>
@@ -108,15 +108,15 @@
 <li>Under it, <strong>All worktrees</strong>: each conversation&#39;s (archived ones too) and Claude Code&#39;s own. Each row has its name, its state (running, asleep, archived, idle), its branch, how far it is ahead and behind its base, uncommitted files and when it last changed. Its buttons: open the conversation, archive, delete, pin.</li>
 </ul>
 <h2 id="claude-code">Claude Code&#39;s own worktrees<a class="hash" href="#claude-code" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Claude Code makes worktrees for its own sub-agents in <code>&lt;repo&gt;/.claude/worktrees/</code>, on <code>worktree-*</code> branches. For the repositories Paddock works in, they are listed too (their button shows the folder in Finder), and they can be pinned. Only the rules that are off by default ever apply to them, and never while git holds a lock on one or a process works inside one.</p>
+<p>Claude Code makes worktrees for its own sub-agents in <code>&lt;repo&gt;/.claude/worktrees/</code>, on <code>worktree-*</code> branches. For the repositories Paddock works in, they are listed too (their button shows the folder in Finder), and they can be pinned. Only the conditions that are off by default ever apply to them, and never while git holds a lock on one or a process works inside one.</p>
 <h2 id="versions">Best of versions<a class="hash" href="#versions" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>A versions team gives one task to several Agents, each in its own worktree, all made from the same snapshot. <strong>Compare versions…</strong> shows them side by side; <strong>Keep this one</strong> merges that version into the lead&#39;s branch and archives the other versions&#39; folders. Their branches and conversations stay. See <a href="../teams/#versions">Teams</a>.</p>
 </article>
-<nav class="dpn"><a class="prev" href="../deliverables/"><small>Previous</small><b>Deliverables</b></a><a class="next" href="../subscriptions/"><small>Next</small><b>Quotas and the pool</b></a></nav>
+<nav class="dpn"><a class="prev" href="../deliverables/"><small>Previous</small><b>Deliverables</b></a><a class="next" href="../quotas/"><small>Next</small><b>Quotas and the pool</b></a></nav>
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/worktrees.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
 </main>
 
-<aside class="dtoc"><p>On this page</p><a href="#branches">Branch names</a><a href="#create">New worktrees</a><a href="#actions">Archive, delete, pin</a><a href="#rules">Auto-clean rules</a><a href="#project">A project&#39;s worktrees</a><a href="#claude-code">Claude Code&#39;s own worktrees</a><a href="#versions">Best of versions</a></aside>
+<aside class="dtoc"><p>On this page</p><a href="#branches">Branch names</a><a href="#create">New worktrees</a><a href="#actions">Archive, delete, pin</a><a href="#rules">Cleanup conditions</a><a href="#project">A project&#39;s worktrees</a><a href="#claude-code">Claude Code&#39;s own worktrees</a><a href="#versions">Best of versions</a></aside>
 </div>
 
 <footer><div class="wrap">

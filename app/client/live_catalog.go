@@ -24,7 +24,7 @@ type wireServed struct {
 }
 
 // catalogDo is agentd's do for the catalog: a failure keeps its code
-// (CatalogError), and a Hub without the route is ErrHubTooOld.
+// (CatalogError), and a Hub without the route is OldHub(OldHubCatalog).
 func (a *Agentd) catalogDo(ctx context.Context, method, path string, body, out any) error {
 	var rd io.Reader
 	if body != nil {
@@ -56,8 +56,8 @@ func (a *Agentd) catalogDo(ctx context.Context, method, path string, body, out a
 			Code  string `json:"code"`
 		}
 		if json.Unmarshal(b, &e) != nil || e.Error == "" {
-			if res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusMethodNotAllowed {
-				return ErrHubTooOld // the mux's own "404 page not found"
+			if missingRoute(res.StatusCode) {
+				return OldHub(OldHubCatalog) // the mux's own "404 page not found"
 			}
 			return fmt.Errorf("agentd: %s %s: %s", method, path, res.Status)
 		}

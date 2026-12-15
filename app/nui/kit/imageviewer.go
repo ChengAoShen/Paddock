@@ -509,12 +509,10 @@ func b2f(b bool) float32 {
 }
 
 // DeliverableFile is a deliverable's file when it is on this machine
-// (the desktop app, its Hub here, the file there and not gone), for Show
-// in Finder; "" otherwise.
+// (the desktop app on the machine that made it, the file there and not
+// gone), for Show in Finder; "" otherwise.
 func DeliverableFile(p *nui.Page, w *client.Workspace, d client.Deliverable) string {
-	pl := p.App.Platform()
-	if w == nil || pl.Phone || pl.Browser || w.Hub.Link != "local" || d.Missing ||
-		(d.Device != "" && d.Device != w.Hub.Name) ||
+	if !nui.FilesHere(p.App, w, d.Device) || d.Missing ||
 		d.Path == "" || d.Kind == "url" || strings.Contains(d.Path, "://") {
 		return ""
 	}

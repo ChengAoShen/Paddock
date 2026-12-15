@@ -12,23 +12,24 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
 
-func boardApp(t *testing.T, lang, view string, w int) (*client.Mock, *ui.Tester) {
+func boardApp(t *testing.T, lang, view string, w int) (*sample.Mock, *ui.Tester) {
 	t.Helper()
 	_, m, tt := boardAppAt(t, lang, "/board?view="+view, w)
 	return m, tt
 }
 
 // boardAppAt is boardApp at any route, with its App.
-func boardAppAt(t *testing.T, lang, start string, w int) (*nui.App, *client.Mock, *ui.Tester) {
+func boardAppAt(t *testing.T, lang, start string, w int) (*nui.App, *sample.Mock, *ui.Tester) {
 	t.Helper()
 	client.SetLanguage(lang, lang == "en")
 	nui.SetLang(lang)
 	t.Cleanup(func() { client.SetLanguage("en", true); nui.SetLang("en") })
-	m := client.NewMock(false)
+	m := sample.New(false)
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
@@ -165,23 +166,31 @@ func TestBoardShotsZh(t *testing.T) {
 	}
 }
 
+// The sidebar's "needs you" badge opens the board with its approvals
+// panel open, on its approvals tab: there is no list page of its own.
 func TestSidebarOpensAttentionQueue(t *testing.T) {
-	m, tt := boardApp(t, "en", "columns", 1440)
+	a, m, tt := boardAppAt(t, "en", "/board?view=columns", 1440)
 	w, err := m.Workspace(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	count := client.NeedsYouCount(w.Attention) // reviews are not needs you
+	st := pageStateOf(a).st
+	st.tab, st.folded = "messages", true
+	count := client.NeedsYouOf(w) // reviews are not needs you
 	if err := tt.Click(nui.T("Needs your attention · {0}", count)); err != nil {
 		t.Fatal(err)
 	}
 	for range 4 {
 		tt.Frame()
 	}
-	for _, item := range w.Attention {
-		if want := nui.AttentionLabel(item) + " · " + item.Title; !hasText(tt, want) {
-			t.Errorf("attention queue is missing %q", want)
-		}
+	if p := a.Router.Path(); p != "/board?view=columns" && p != "/board" {
+		t.Fatalf("path %q", p)
+	}
+	if st.tab != "approvals" || st.folded {
+		t.Fatalf("approvals panel not open: tab %q folded %v", st.tab, st.folded)
+	}
+	if !hasText(tt, "Allow once") {
+		t.Fatalf("no approval card in the panel: %q", tt.Texts())
 	}
 }
 

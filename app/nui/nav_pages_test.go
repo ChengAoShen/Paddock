@@ -14,7 +14,8 @@ func navLayout(a *nui.App) nui.NavSet {
 }
 
 // Every entry shows in two groups under their labels, More is gone,
-// Quotas and Routing are two entries, Settings is at the bottom.
+// Quotas is one entry (Routing is one of its sections since 0.0.22),
+// Devices has a row of its own above Settings at the bottom.
 func TestSidebarPagesGroups(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/settings")
@@ -22,7 +23,7 @@ func TestSidebarPagesGroups(t *testing.T) {
 	tt.Frame()
 	var ys []float32
 	for _, s := range []string{"Work", "Overview", "Team board", "Conversations", "Plan", "Deliverables",
-		"Resources", "Quotas", "Routing", "Agent programs", "Devices", "Extensions", "Settings"} {
+		"Resources", "Quotas", "Agent programs", "Extensions", "Devices", "Settings"} {
 		r, ok := tt.Find(s)
 		if !ok {
 			t.Fatalf("no %q in the sidebar: %q", s, tt.Texts())
@@ -50,12 +51,8 @@ func TestSidebarPagesGroups(t *testing.T) {
 	if a.Router.Path() != "/quotas" {
 		t.Fatalf("Quotas went to %q", a.Router.Path())
 	}
-	if err := tt.Click("Routing"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.Router.Path() != "/routing" {
-		t.Fatalf("Routing went to %q", a.Router.Path())
+	if r, ok := tt.Find("Routing"); ok && r.X <= nui.NavW+nui.InsetPx {
+		t.Fatal("Routing is still an entry of the sidebar")
 	}
 }
 
@@ -148,7 +145,7 @@ func TestSidebarPagesDrag(t *testing.T) {
 	}
 	drag("Deliverables", "Team board")
 	s := navLayout(a)
-	if s.Work[1] != "deliverables" {
+	if s.Work[2] != "deliverables" {
 		t.Fatalf("drop on Team board = %+v", s)
 	}
 	drag("Extensions", "Quotas")

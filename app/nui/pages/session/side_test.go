@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -42,9 +43,13 @@ func TestSlashBtw(t *testing.T) {
 	}
 }
 
+// sideTime is how long the sample takes to answer a side question in
+// these tests (1.5 s by default).
+const sideTime = 50 * time.Millisecond
+
 // sideAnswered waits for the mock's side thread to have n answers, then
 // lets the page show them.
-func sideAnswered(t *testing.T, m *client.Mock, tt *ui.Tester, id string, n int) *client.SideThread {
+func sideAnswered(t *testing.T, m *sample.Mock, tt *ui.Tester, id string, n int) *client.SideThread {
 	t.Helper()
 	for i := 0; i < 400; i++ {
 		st, _ := m.Side(t.Context(), id)
@@ -82,6 +87,7 @@ func agentText(st *client.SideThread) string {
 // (a dot on the button), Continue makes it a fork and opens it.
 func TestBtwPanel(t *testing.T) {
 	a, m := newApp(t, "/session/a-lead", false)
+	m.SetTurnTime(sideTime)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	before := detail(t, m, "a-lead")
@@ -185,6 +191,7 @@ func TestBtwPanel(t *testing.T) {
 // Clear ends the side thread.
 func TestBtwClear(t *testing.T) {
 	a, m := newApp(t, "/session/a-lead", false)
+	m.SetTurnTime(sideTime)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	if err := tt.Click("Side question"); err != nil {
@@ -224,38 +231,10 @@ func TestBtwNarrow(t *testing.T) {
 	}
 }
 
-// On a phone the side question is a sheet.
-func TestBtwPhoneSheet(t *testing.T) {
-	a, m := newApp(t, "/session/a-lead", true)
-	tt := ui.NewTester(a.PhoneView("/session/a-lead"), 402, 874)
-	tt.Frame()
-	if err := tt.Click("Side question"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !pageStateOf(a).states["a-lead"].btw.open || !tt.HasText("Close side question") {
-		t.Fatalf("no sheet: %q", tt.Texts())
-	}
-	if err := tt.Click("Ask a side question"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type("is it stuck?")
-	tt.Frame()
-	if err := tt.Click("Ask"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	side := sideAnswered(t, m, tt, "a-lead", 1)
-	if !tt.HasText("is it stuck?") || !tt.HasText(strings.SplitN(agentText(side), ".", 2)[0]) {
-		t.Errorf("phone sheet: %q", tt.Texts())
-	}
-	_ = nui.T
-}
-
 // coldSide is a Hub whose new side thread's agent is still starting: it
 // took the question, and none of the thread's events are in yet.
 type coldSide struct {
-	*client.Mock
+	*sample.Mock
 	asked bool
 }
 
@@ -276,7 +255,7 @@ func (s *coldSide) Side(ctx context.Context, id string) (*client.SideThread, err
 // comes.
 func TestBtwShowsTheQuestionAtOnce(t *testing.T) {
 	var src *coldSide
-	a, _ := newAppOn(t, func(m *client.Mock) client.Source { src = &coldSide{Mock: m}; return src }, "/session/a-lead", false)
+	a, _ := newAppOn(t, func(m *sample.Mock) client.Source { src = &coldSide{Mock: m}; return src }, "/session/a-lead", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	typeDraft(t, tt, "/btw what is it doing?")
@@ -303,6 +282,7 @@ func TestBtwShowsTheQuestionAtOnce(t *testing.T) {
 // the new one.
 func TestBtwSameQuestionTwice(t *testing.T) {
 	a, m := newApp(t, "/session/a-lead", false)
+	m.SetTurnTime(sideTime)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	typeDraft(t, tt, "/btw how far?")
@@ -333,7 +313,7 @@ func TestBtwSameQuestionTwice(t *testing.T) {
 }
 
 // failSide refuses side questions.
-type failSide struct{ *client.Mock }
+type failSide struct{ *sample.Mock }
 
 func (failSide) AskSide(ctx context.Context, id string, in client.PromptInput) (string, error) {
 	return "", errors.New("the agent could not start")
@@ -341,7 +321,7 @@ func (failSide) AskSide(ctx context.Context, id string, in client.PromptInput) (
 
 // A refused question leaves no echo: it goes back to the input.
 func TestBtwRefusedQuestion(t *testing.T) {
-	a, _ := newAppOn(t, func(m *client.Mock) client.Source { return failSide{m} }, "/session/a-lead", false)
+	a, _ := newAppOn(t, func(m *sample.Mock) client.Source { return failSide{m} }, "/session/a-lead", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	typeDraft(t, tt, "/btw why?")

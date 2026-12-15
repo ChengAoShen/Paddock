@@ -10,13 +10,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
 
 // The groups can advertise models that the standalone catalog omitted.
 type tierPickerSource struct {
-	*client.Mock
+	*sample.Mock
 }
 
 func (s tierPickerSource) Workspace(ctx context.Context) (*client.Workspace, error) {
@@ -27,10 +28,15 @@ func (s tierPickerSource) Workspace(ctx context.Context) (*client.Workspace, err
 	return w, err
 }
 
+// -short walks the flow in Chinese only (the longer labels).
 func TestRoutingTierPicker(t *testing.T) {
-	for _, lang := range []string{"en", "zh"} {
+	langs := []string{"en", "zh"}
+	if testing.Short() {
+		langs = langs[1:]
+	}
+	for _, lang := range langs {
 		t.Run(lang, func(t *testing.T) {
-			src := tierPickerSource{client.NewMock(false)}
+			src := tierPickerSource{sample.New(false)}
 			b := nui.NewSourceBackend(src, nui.Platform{Sample: true})
 			t.Cleanup(func() { b.Close() })
 			a := nui.New(b, nui.Options{Start: "/routing", Sync: true})

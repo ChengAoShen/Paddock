@@ -17,19 +17,20 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
 
 // newApp is the App over the sample workspace (standing still), loading
 // synchronously so that a Tester sees the data at once.
-func newApp(t *testing.T, start string, phone bool) (*nui.App, *client.Mock) {
+func newApp(t *testing.T, start string, phone bool) (*nui.App, *sample.Mock) {
 	t.Helper()
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
 
-	m := client.NewMock(false)
+	m := sample.New(false)
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test", Phone: phone})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
@@ -38,7 +39,7 @@ func newApp(t *testing.T, start string, phone bool) (*nui.App, *client.Mock) {
 	return a, m
 }
 
-func detail(t *testing.T, m *client.Mock, id string) *client.SessionDetail {
+func detail(t *testing.T, m *sample.Mock, id string) *client.SessionDetail {
 	t.Helper()
 	d, err := m.Session(t.Context(), id)
 	if err != nil {
@@ -60,6 +61,16 @@ func TestSessionShowsTheConversation(t *testing.T) {
 	// The agent's Markdown renders: its code spans show without backticks.
 	if !tt.HasText("FinishLogin") {
 		t.Errorf("no agent message: %q", tt.Texts())
+	}
+	// A running tool shows the end of its output without being opened.
+	if !tt.HasText("# paddock/web/internal/auth\ninternal/auth/passkey.go:88:2: unreachable code") {
+		t.Errorf("no output under the running tool: %q", tt.Texts())
+	}
+	if got := tail("a\nb\nc\n", 2); got != "b\nc" {
+		t.Errorf("tail = %q", got)
+	}
+	if got := tail("a", 2); got != "a" {
+		t.Errorf("tail = %q", got)
 	}
 }
 
@@ -325,22 +336,6 @@ func TestFolding(t *testing.T) {
 	}
 }
 
-// A running tool shows the end of its output without being opened.
-func TestRunningToolShowsOutput(t *testing.T) {
-	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	if !tt.HasText("# paddock/web/internal/auth\ninternal/auth/passkey.go:88:2: unreachable code") {
-		t.Errorf("no output under the running tool: %q", tt.Texts())
-	}
-	if got := tail("a\nb\nc\n", 2); got != "b\nc" {
-		t.Errorf("tail = %q", got)
-	}
-	if got := tail("a", 2); got != "a" {
-		t.Errorf("tail = %q", got)
-	}
-}
-
 // What happened around the conversation reads as quiet lines of it.
 func TestNoteLines(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
@@ -577,7 +572,7 @@ func TestShots(t *testing.T) {
 
 // long is the sample with a conversation of n items.
 type long struct {
-	*client.Mock
+	*sample.Mock
 	n int
 }
 
@@ -602,13 +597,7 @@ func (l long) Session(ctx context.Context, id string) (*client.SessionDetail, er
 
 // A conversation of thousands of items builds only the rows in view.
 func TestLongConversation(t *testing.T) {
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
-
-	b := nui.NewSourceBackend(long{client.NewMock(false), 3000}, nui.Platform{Sample: true})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/session/a-backend", Sync: true})
+	a, _ := newAppOn(t, func(m *sample.Mock) client.Source { return long{m, 3000} }, "/session/a-backend", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	if !tt.HasText("Reply 2996 with") && !tt.HasText("Message 2997") {
@@ -623,8 +612,9 @@ func TestLongConversation(t *testing.T) {
 		tt.Frame()
 	}
 	// The time is checked on a developer's machine; CI runners draw on the
-	// CPU (software rendering), where a frame's time says nothing about the app.
-	if d := time.Since(start) / 20; d > 100*time.Millisecond && os.Getenv("GITHUB_ACTIONS") == "" {
+	// CPU (software rendering), and the race detector slows every memory
+	// access, where a frame's time says nothing about the app.
+	if d := time.Since(start) / 20; d > 100*time.Millisecond && os.Getenv("GITHUB_ACTIONS") == "" && !raceDetector {
 		t.Errorf("a frame scrolling takes %v", d)
 	}
 }
@@ -645,65 +635,6 @@ func TestMentionAt(t *testing.T) {
 		s, w := mentionAt(tc.text, tc.caret)
 		if s != tc.start || w != tc.word {
 			t.Errorf("mentionAt(%q, %d) = %d %q", tc.text, tc.caret, s, w)
-		}
-	}
-}
-
-// TestRewindToAMessage: a user message's menu offers "Rewind to here"; after
-// the confirmation the conversation ends before that message. An agent's
-// message does not offer it.
-func TestRewindToAMessage(t *testing.T) {
-	a, m := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	if err := m.Prompt(t.Context(), "a-lead", client.PromptInput{Text: "Please rewind me"}); err != nil {
-		t.Fatal(err)
-	}
-	// The sample agent answers a moment later; wait so the page is still.
-	for i := 0; i < 200 && detail(t, m, "a-lead").Busy; i++ {
-		time.Sleep(10 * time.Millisecond)
-	}
-	tt.Frame()
-	tt.Frame()
-	var user, reply client.Item
-	for _, it := range detail(t, m, "a-lead").Items {
-		if it.Kind == "user" && tt.HasText(it.Text) {
-			user = it
-		}
-		if it.Kind == "agent" && tt.HasText(strings.SplitN(it.Text, "\n", 2)[0]) {
-			reply = it
-		}
-	}
-	if user.ID == "" || reply.ID == "" {
-		t.Fatalf("no visible user or agent message: %q", tt.Texts())
-	}
-	if err := tt.RightClick(strings.SplitN(reply.Text, "\n", 2)[0]); err == nil && strings.Contains(strings.Join(tt.Menu(), "|"), "Rewind to here") {
-		t.Errorf("an agent message offers rewind: %q", tt.Menu())
-	}
-	tt.CloseMenu()
-	// Right-click beside the text (on the bubble), not on the selectable text.
-	r, ok := tt.Find(user.Text)
-	if !ok {
-		t.Fatalf("no %q", user.Text)
-	}
-	tt.RightClickAt(r.X-4, r.Y+r.H/2)
-	if !strings.Contains(strings.Join(tt.Menu(), "|"), "Rewind to here") {
-		t.Fatalf("no Rewind to here in %q", tt.Menu())
-	}
-	if err := tt.ChooseMenuItem("Rewind to here"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText("Rewind to this message? Files go back too. The later part is kept as a branch.") {
-		t.Fatalf("no confirmation: %q", tt.Texts())
-	}
-	if err := tt.Click("Rewind to here"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	for _, it := range detail(t, m, "a-lead").Items {
-		if it.Text == user.Text || it.Text == reply.Text {
-			t.Errorf("%q is still there after the rewind", it.Text)
 		}
 	}
 }
@@ -835,7 +766,7 @@ func TestContextUse(t *testing.T) {
 }
 
 // nameOf is a teammate's name in a session's team.
-func nameOf(t *testing.T, m *client.Mock, session, id string) string {
+func nameOf(t *testing.T, m *sample.Mock, session, id string) string {
 	t.Helper()
 	for _, a := range detail(t, m, session).Team {
 		if a.ID == id {

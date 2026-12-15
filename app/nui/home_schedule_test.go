@@ -8,12 +8,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/kit/grid"
 )
 
 type domainFiveSource struct {
-	*client.Mock
+	*sample.Mock
 	deadline time.Time
 }
 
@@ -30,20 +31,23 @@ func (s domainFiveSource) Workspace(ctx context.Context) (*client.Workspace, err
 	w.Workflows = []client.WorkflowInfo{{ID: "test-workflow", Title: "Weekly briefing", NextRun: s.deadline}}
 	w.Accounts = []client.Account{{Windows: []client.QuotaWindow{{Kind: "5h", UsedPercent: 20}, {Kind: "week", UsedPercent: 40}}}}
 	w.Devices = []client.Device{{ID: "test-device", Online: true}}
+	// as a Hub gives them: states, and which items need the person
+	client.DeriveStates(w)
+	client.MarkNeedsYou(w.Attention)
 	return w, nil
 }
 
 func domainFive(t *testing.T, route string, phone bool) (*nui.App, *nui.SourceBackend, *ui.Tester, domainFiveSource) {
 	t.Helper()
 	now := time.Now()
-	src := domainFiveSource{client.NewMock(false), time.Date(now.Year(), now.Month(), now.Day(), 14, 0, 0, 0, now.Location())}
+	src := domainFiveSource{sample.New(false), time.Date(now.Year(), now.Month(), now.Day(), 14, 0, 0, 0, now.Location())}
 	ctx := context.Background()
-	fixtures, err := src.Events(ctx, "")
+	fixtures, err := src.Deadlines(ctx, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, fixture := range fixtures {
-		if err := src.DeleteEvent(ctx, fixture.ID); err != nil {
+		if err := src.DeleteDeadline(ctx, fixture.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -86,7 +90,7 @@ func TestDomainFiveOverview(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, _, tt, src := domainFive(t, "/home", phone)
 			ctx := context.Background()
-			if _, err := src.CreateEvent(ctx, client.Event{ID: "test-event", ProjectID: "test-project", Title: "Due today", DeadlineAt: src.deadline}); err != nil {
+			if _, err := src.CreateDeadline(ctx, client.Deadline{ID: "test-event", ProjectID: "test-project", Title: "Due today", DeadlineAt: src.deadline}); err != nil {
 				t.Fatal(err)
 			}
 			settle(tt)
@@ -128,17 +132,17 @@ func TestDomainFiveCustomizeAndMemory(t *testing.T) {
 	// Removing a widget stores the computer's side only.
 	domainClick(t, tt, "Edit", "Remove")
 	o := b.Settings().Overview
-	if o == nil || len(o.Desk) != 6 || o.Phone != nil {
+	if o == nil || len(o.Desk) != 7 || o.Phone != nil {
 		t.Fatalf("after Remove: %+v", o)
 	}
 	// Reset puts the default back.
 	domainClick(t, tt, "Reset to default")
-	if o := b.Settings().Overview; o == nil || len(o.Desk) != 7 {
+	if o := b.Settings().Overview; o == nil || len(o.Desk) != 8 {
 		t.Fatalf("after Reset: %+v", o)
 	}
 	// The gallery adds a widget at the first free place.
 	domainClick(t, tt, "Add widget", "Board columns", "Add to Overview")
-	if o := b.Settings().Overview; o == nil || len(o.Desk) != 8 || o.Desk[len(o.Desk)-1].Kind != "boardcols" && !hasKind(o.Desk, "boardcols") {
+	if o := b.Settings().Overview; o == nil || len(o.Desk) != 9 || o.Desk[len(o.Desk)-1].Kind != "boardcols" && !hasKind(o.Desk, "boardcols") {
 		t.Fatalf("after Add: %+v", o)
 	}
 	domainClick(t, tt, "Done")
@@ -179,14 +183,14 @@ func hasKind(l []grid.Placement, kind string) bool {
 	return false
 }
 
-// The old /schedule?new=1 opens the plan's drawer on a new plan; a
-// deadline made there shows on the calendar, opens in the drawer, and is
-// edited, marked done and deleted there.
+// /plan?new=1 opens the plan's drawer on a new plan; a deadline made
+// there shows on the calendar, opens in the drawer, and is edited, marked
+// done and deleted there.
 func TestDomainFiveSchedule(t *testing.T) {
-	a, _, tt, src := domainFive(t, "/schedule?new=1", false)
+	a, _, tt, src := domainFive(t, "/plan?new=1", false)
 	settle(tt)
 	if a.Router.Path() != "/plan" {
-		t.Fatalf("/schedule?new=1 led to %s", a.Router.Path())
+		t.Fatalf("/plan?new=1 led to %s", a.Router.Path())
 	}
 	domainTexts(t, tt, "New plan", "What should it do? Say it in a sentence")
 	domainClick(t, tt, "One deadline", "Save")
@@ -199,7 +203,7 @@ func TestDomainFiveSchedule(t *testing.T) {
 	tt.Type(due.Format("2006-01-02 15:04"))
 	domainClick(t, tt, "Save")
 	ctx := context.Background()
-	events, err := src.Events(ctx, "")
+	events, err := src.Deadlines(ctx, "")
 	if err != nil || len(events) != 1 || events[0].AutoApprove || !events[0].DeadlineAt.Equal(due) || events[0].Title != "Example deadline" {
 		t.Fatalf("events after create = %+v, %v", events, err)
 	}
@@ -214,12 +218,12 @@ func TestDomainFiveSchedule(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("Revised deadline")
 	domainClick(t, tt, "Save", "14:00 Due: Revised deadline", "Mark done")
-	events, err = src.Events(ctx, "")
+	events, err = src.Deadlines(ctx, "")
 	if err != nil || len(events) != 1 || events[0].Title != "Revised deadline" || events[0].Status != "done" {
 		t.Fatalf("events after edit and completion = %+v, %v", events, err)
 	}
 	domainClick(t, tt, "14:00 Due: Revised deadline", "Delete", "Yes, delete")
-	events, err = src.Events(ctx, "")
+	events, err = src.Deadlines(ctx, "")
 	if err != nil || len(events) != 0 || a.Router.Path() != "/plan" {
 		t.Fatalf("events after delete = %+v, %v, path %s", events, err, a.Router.Path())
 	}
@@ -228,20 +232,11 @@ func TestDomainFiveSchedule(t *testing.T) {
 func TestDomainFiveStartAndSidebar(t *testing.T) {
 	_, b, tt, _ := domainFive(t, "/settings", false)
 	settle(tt)
-	if b.Settings().HomeAsStart {
-		t.Fatal("Overview opt-in defaults on")
-	}
-	for _, label := range []string{"Overview", "Plan", "Conversations", "Team board", "Deliverables", "Quotas", "Routing", "Extensions", "Devices", "Agent programs", "Projects"} {
+	for _, label := range []string{"Overview", "Plan", "Conversations", "Team board", "Deliverables", "Quotas", "Extensions", "Devices", "Agent programs", "Projects"} {
 		domainTexts(t, tt, label)
 	}
-	switchNode, ok := tt.AccessByRole(ui.RoleSwitch, "Use Overview as home page")
-	if !ok {
-		t.Fatal("missing Overview opt-in")
-	}
-	tt.ClickAt(switchNode.Bounds.X+switchNode.Bounds.W/2, switchNode.Bounds.Y+switchNode.Bounds.H/2)
-	settle(tt)
-	if !b.Settings().HomeAsStart {
-		t.Fatal("Overview opt-in did not save")
+	if _, ok := tt.AccessByRole(ui.RoleSwitch, "Use Overview as home page"); ok {
+		t.Fatal("Settings still offers the start page choice: the Overview is always the start page")
 	}
 	for _, pair := range [][2]string{{"", "/home"}, {"/board", "/board"}} {
 		a := nui.New(b, nui.Options{Start: pair[0], Sync: true})

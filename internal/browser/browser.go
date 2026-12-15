@@ -8,8 +8,9 @@
 // over CDP, see mcp.go).
 //
 // It starts on demand (an agent's first browser tool call, or Open in the
-// app's Browser page), keeps running after Paddock exits, is reused while
-// it answers on its port, and is started again after the person closes it.
+// app's Browser page), is reused while it answers on its port, and is
+// started again after the person closes it. The Hub stops it after
+// IdleStop unused and when the Hub exits (lifetime.go).
 package browser
 
 import (
@@ -58,6 +59,9 @@ type Settings struct {
 	// Mode selects "dedicated" (Paddock's isolated Chrome profile, default)
 	// or "extension" (user's everyday Chrome via Paddock tab-group extension).
 	Mode string `json:"mode,omitempty"`
+	// IdleMinutes is how long the browser may run unused before the Hub
+	// stops it; 0 is DefaultIdleStop, below 0 never.
+	IdleMinutes int `json:"idle_minutes,omitempty"`
 }
 
 // EffectiveMode returns ModeExtension when configured, else ModeDedicated.
@@ -300,12 +304,20 @@ func (b *Browser) Running(ctx context.Context) *Version {
 // Ensure starts the browser unless it is running, and waits until it
 // answers. In extension mode it checks the connected Chrome extension instead
 // of launching a separate Chrome profile.
-func (b *Browser) Ensure(ctx context.Context) error {
+//
+// Every call counts as a use of the browser (MarkUsed): the Hub stops it
+// only after a while without one.
+func (b *Browser) Ensure(ctx context.Context) error { return b.EnsureWith(ctx, nil) }
+
+// EnsureWith is Ensure that tells waiting, when set, when it waits for
+// the extension to check in (extension mode; up to extWakeWait).
+func (b *Browser) EnsureWith(ctx context.Context, waiting func(string)) error {
+	if b.Settings.EffectiveMode() == ModeExtension {
+		return b.waitExtension(ctx, waiting)
+	}
+	b.MarkUsed()
 	if b.Running(ctx) != nil {
 		return nil
-	}
-	if b.Settings.EffectiveMode() == ModeExtension {
-		return errors.New("Paddock Chrome extension is not connected: open Paddock › Browser to install and connect the extension")
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -319,11 +331,13 @@ func (b *Browser) Ensure(ctx context.Context) error {
 	if err := os.MkdirAll(b.Profile(), 0o700); err != nil {
 		return err
 	}
+	TidyProfile(b.Profile()) // profiletidy.go: caches Chrome makes again
 	cmd := exec.Command(inst.Path, b.launchArgs()...)
 	detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start %s: %w", inst.Name, err)
 	}
+	b.writePID(cmd.Process.Pid)
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
 	deadline := time.NewTimer(30 * time.Second)
@@ -340,6 +354,7 @@ func (b *Browser) Ensure(ctx context.Context) error {
 			// A browser already running on this profile takes the launch
 			// over and the new process exits at once: keep waiting for
 			// the port a little, then give up.
+			b.forgetPID(cmd.Process.Pid)
 			if b.waitUp(ctx, 3*time.Second) {
 				return nil
 			}
@@ -381,12 +396,24 @@ func (b *Browser) launchArgs() []string {
 		// it grows to a share of the free disk).
 		fmt.Sprintf("--disk-cache-size=%d", DiskCacheSize),
 	}
+	// Chrome reads one --disable-features: the browser's own (b.Args)
+	// joins the list rather than replacing it
+	off := slices.Clone(noDownloads)
+	extra := slices.Clone(b.Args)
+	extra = slices.DeleteFunc(extra, func(a string) bool {
+		v, ok := strings.CutPrefix(a, "--disable-features=")
+		if ok {
+			off = append(off, strings.Split(v, ",")...)
+		}
+		return ok
+	})
+	args = append(args, "--disable-features="+strings.Join(off, ","))
 	// A machine with no screen (a server): no window to open. The tabs
 	// are seen and used through the remote viewer (view.go).
 	if NoDisplay() && !slices.ContainsFunc(b.Args, func(a string) bool { return strings.HasPrefix(a, "--headless") }) {
 		args = append(args, "--headless=new", "--window-size=1280,800")
 	}
-	return append(append(args, netproxy.ChromeArgs()...), b.Args...) // this machine's proxy setting
+	return append(append(args, netproxy.ChromeArgs()...), extra...) // this machine's proxy setting
 }
 
 // Tab is an open page of the browser (/json/list).
@@ -413,8 +440,9 @@ func (b *Browser) Tabs(ctx context.Context) ([]Tab, error) {
 	return out, nil
 }
 
-// Activate brings a tab, and its window, to the front.
+// Activate brings a tab, and its window, to the front (a use).
 func (b *Browser) Activate(ctx context.Context, id string) error {
+	b.MarkUsed()
 	return b.get(ctx, "/json/activate/"+url.PathEscape(id), nil)
 }
 

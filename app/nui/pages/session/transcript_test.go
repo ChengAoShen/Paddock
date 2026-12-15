@@ -10,12 +10,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // with is the sample with a session changed on the way out.
 type with struct {
-	*client.Mock
+	*sample.Mock
 	fn func(*client.SessionDetail)
 }
 
@@ -28,13 +29,13 @@ func (w with) Session(ctx context.Context, id string) (*client.SessionDetail, er
 }
 
 // newAppOn is newApp over a source of the test's.
-func newAppOn(t *testing.T, mk func(*client.Mock) client.Source, start string, phone bool) (*nui.App, *client.Mock) {
+func newAppOn(t *testing.T, mk func(*sample.Mock) client.Source, start string, phone bool) (*nui.App, *sample.Mock) {
 	t.Helper()
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
 
-	m := client.NewMock(false)
+	m := sample.New(false)
 	b := nui.NewSourceBackend(mk(m), nui.Platform{Sample: true, ShellVersion: "test", Phone: phone})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
@@ -45,7 +46,7 @@ func newAppOn(t *testing.T, mk func(*client.Mock) client.Source, start string, p
 	return a, m
 }
 
-func idle(m *client.Mock) client.Source {
+func idle(m *sample.Mock) client.Source {
 	return with{m, func(d *client.SessionDetail) { d.Busy = false }}
 }
 
@@ -243,8 +244,8 @@ func longDiff(n int) string {
 	return sb.String()
 }
 
-func withTool(tc *client.ToolCall) func(m *client.Mock) client.Source {
-	return func(m *client.Mock) client.Source {
+func withTool(tc *client.ToolCall) func(m *sample.Mock) client.Source {
+	return func(m *sample.Mock) client.Source {
 		return with{m, func(d *client.SessionDetail) {
 			d.Busy = false
 			d.Items = append(d.Items, client.Item{ID: "big", Kind: "tool", Time: time.Now(), Tool: tc, Duration: 4.5})
@@ -438,7 +439,7 @@ func TestThoughtAndPlanAreMarkdown(t *testing.T) {
 	if !tt.HasText("first") || tt.HasText("## The plan") || tt.HasText("**bold**") {
 		t.Errorf("the plan is not Markdown: %q", tt.Texts())
 	}
-	a, _ = newAppOn(t, func(m *client.Mock) client.Source {
+	a, _ = newAppOn(t, func(m *sample.Mock) client.Source {
 		return with{m, func(d *client.SessionDetail) {
 			for i := range d.Items {
 				if d.Items[i].Kind == "thought" {
@@ -461,7 +462,7 @@ func TestThoughtAndPlanAreMarkdown(t *testing.T) {
 // windowed is the sample with its older items read on demand: the session
 // opens at its last few items.
 type windowed struct {
-	*client.Mock
+	*sample.Mock
 	keep  int
 	older []client.Item
 }
@@ -565,7 +566,7 @@ func TestFindInConversation(t *testing.T) {
 }
 
 func TestFindReadsOlderItems(t *testing.T) {
-	a, _ := newAppOn(t, func(m *client.Mock) client.Source { return &windowed{Mock: m} }, "/session/a-backend", false)
+	a, _ := newAppOn(t, func(m *sample.Mock) client.Source { return &windowed{Mock: m} }, "/session/a-backend", false)
 	tt := ui.NewTester(a.View, 1440, 1000)
 	tt.Frame()
 	if tt.HasText("zebra") {
@@ -588,7 +589,7 @@ func TestFindReadsOlderItems(t *testing.T) {
 }
 
 func TestEscapeStopsTheTurn(t *testing.T) {
-	a, m := newAppOn(t, func(m *client.Mock) client.Source { return m }, "/session/a-backend", false)
+	a, m := newAppOn(t, func(m *sample.Mock) client.Source { return m }, "/session/a-backend", false)
 	tt := ui.NewTester(a.View, 1440, 1000)
 	tt.Frame()
 	status := func() client.Status {
@@ -625,6 +626,19 @@ func TestEscapeStopsTheTurn(t *testing.T) {
 	if status() != running || st.viewer.Open {
 		t.Fatalf("Escape in the image dialog: status %s, image %q", status(), st.viewer.Ref)
 	}
+	// And the side panel.
+	if err := tt.Click("Changes · 3"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !pageStateOf(a).side {
+		t.Fatal("the side panel did not open")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if status() != running || pageStateOf(a).side {
+		t.Fatalf("Escape in the side panel: status %s, open %v", status(), pageStateOf(a).side)
+	}
 	// Nothing else wants it now.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
@@ -636,7 +650,7 @@ func TestEscapeStopsTheTurn(t *testing.T) {
 // Android's Back arrives as Escape: on a phone it goes back and leaves the
 // agent working.
 func TestEscapeDoesNotStopTheTurnOnAPhone(t *testing.T) {
-	a, m := newAppOn(t, func(m *client.Mock) client.Source { return m }, "/session/a-backend", false)
+	a, m := newAppOn(t, func(m *sample.Mock) client.Source { return m }, "/session/a-backend", false)
 	tt := ui.NewTester(a.PhoneView("/session/a-backend"), 402, 874)
 	tt.Frame()
 	if !d0(t, m).Busy {
@@ -649,10 +663,10 @@ func TestEscapeDoesNotStopTheTurnOnAPhone(t *testing.T) {
 	}
 }
 
-func d0(t *testing.T, m *client.Mock) *client.SessionDetail { return detail(t, m, "a-backend") }
+func d0(t *testing.T, m *sample.Mock) *client.SessionDetail { return detail(t, m, "a-backend") }
 
 func TestStopBesideSendWhileTyping(t *testing.T) {
-	a, m := newAppOn(t, func(m *client.Mock) client.Source { return m }, "/session/a-backend", false)
+	a, m := newAppOn(t, func(m *sample.Mock) client.Source { return m }, "/session/a-backend", false)
 	tt := ui.NewTester(a.View, 1440, 1000)
 	tt.Frame()
 	if err := tt.Click("Send a message"); err != nil {

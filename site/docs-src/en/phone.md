@@ -24,7 +24,7 @@ A phone app older than 0.0.8 cannot read it. Under the code, **Older Paddock on 
 
 The phone tries, in order: the local network, the addresses it knows (a private network such as Tailscale), then the **relay**.
 
-The relay (`relay.paddock.ing`, on Cloudflare) passes data between the phone and the Hub when they are not on the same network. Everything is end-to-end encrypted between the two: the relay forwards what it cannot read, and holds it for at most two minutes when the other side is briefly offline. Turn it off with **Settings › Network & privacy › Use the relay when the phone is not on the same network**; the phone then needs the same local or private network.
+The relay (`relay.paddock.ing`, on Cloudflare) passes data between the phone and the Hub when they are not on the same network. Everything is end-to-end encrypted between the two: the relay forwards what it cannot read, and holds it for at most two minutes when the other side is briefly offline. Turn it off with **Devices › Phones › Use the relay when the phone is not on the same network**; the phone then needs the same local or private network.
 
 ## The five tabs {#tabs}
 

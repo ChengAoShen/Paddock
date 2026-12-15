@@ -24,6 +24,11 @@ func TestMigrateOldSchedulesTriggersAndWatches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// the tables a Paddock before 0.0.22 made
+	if _, err := d.Exec(`CREATE TABLE schedules (id TEXT PRIMARY KEY, data TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL);
+CREATE TABLE triggers (id TEXT PRIMARY KEY, data TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL);`); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Now().UTC()
 	put := func(table, id, data string) {
 		if _, err := d.Exec(`INSERT INTO `+table+`(id, data, created, updated) VALUES(?,?,?,?)`, id, data, ts(now), ts(now)); err != nil {
@@ -70,7 +75,7 @@ func TestMigrateOldSchedulesTriggersAndWatches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	byID := map[string]Rule{}
+	byID := map[string]AutoRule{}
 	for _, r := range rules {
 		byID[r.ID] = r
 	}
@@ -124,6 +129,9 @@ func TestMigrateOldSchedulesTriggersAndWatches(t *testing.T) {
 	srv.Close()
 	http.DefaultClient.CloseIdleConnections()
 	before, _ := e.Rules()
+	if e.db.oldTables() {
+		t.Fatal("the old tables are still there")
+	}
 	e.Close()
 
 	// Again: nothing new.
@@ -150,7 +158,7 @@ func TestDoneRuleHandsOff(t *testing.T) {
 	e := openTest(t, rt, nil)
 	a, _ := rt.NewTree(context.Background(), TreeSpec{Lead: team.MemberSpec{Agent: "claude"}})
 	b, _ := rt.NewTree(context.Background(), TreeSpec{Lead: team.MemberSpec{Agent: "codex"}})
-	r, err := e.SaveRule(Rule{When: When{Kind: WhenDone, Place: a.Session}, Where: Where{Place: b.Session}, What: What{Do: DoHandoff, Text: "Review it."}})
+	r, err := e.SaveRule(AutoRule{When: When{Kind: WhenDone, Place: a.Session}, Where: Where{Place: b.Session}, What: What{Do: DoHandoff, Text: "Review it."}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +181,7 @@ func TestDoneRuleHandsOff(t *testing.T) {
 		return len(runs) == 2
 	})
 	// The rule cannot send a place's work back to itself.
-	if _, err := e.SaveRule(Rule{When: When{Kind: WhenDone, Place: a.Session}, Where: Where{Place: a.Session}, What: What{Do: DoHandoff}}); err == nil {
+	if _, err := e.SaveRule(AutoRule{When: When{Kind: WhenDone, Place: a.Session}, Where: Where{Place: a.Session}, What: What{Do: DoHandoff}}); err == nil {
 		t.Fatal("a place handing to itself was saved")
 	}
 	e.Close()
@@ -189,11 +197,11 @@ func TestDoneRulesDoNotLoop(t *testing.T) {
 	defer e.Close()
 	a, _ := rt.NewTree(context.Background(), TreeSpec{Lead: team.MemberSpec{Agent: "claude"}})
 	b, _ := rt.NewTree(context.Background(), TreeSpec{Lead: team.MemberSpec{Agent: "codex"}})
-	ab, err := e.SaveRule(Rule{When: When{Kind: WhenDone, Place: a.Session}, Where: Where{Place: b.Session}, What: What{Do: DoHandoff}})
+	ab, err := e.SaveRule(AutoRule{When: When{Kind: WhenDone, Place: a.Session}, Where: Where{Place: b.Session}, What: What{Do: DoHandoff}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ba, err := e.SaveRule(Rule{When: When{Kind: WhenDone, Place: b.Session}, Where: Where{Place: a.Session}, What: What{Do: DoHandoff}})
+	ba, err := e.SaveRule(AutoRule{When: When{Kind: WhenDone, Place: b.Session}, Where: Where{Place: a.Session}, What: What{Do: DoHandoff}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +252,7 @@ func TestGoalRule(t *testing.T) {
 	rt := newFakeRT()
 	e := openTest(t, rt, nil)
 	defer e.Close()
-	x, err := e.SaveRule(Rule{When: When{Kind: WhenWebhook}, Where: Where{Dir: t.TempDir(), Definition: &Definition{Lead: team.MemberSpec{Agent: "codex"}}},
+	x, err := e.SaveRule(AutoRule{When: When{Kind: WhenWebhook}, Where: Where{Dir: t.TempDir(), Definition: &Definition{Lead: team.MemberSpec{Agent: "codex"}}},
 		What: What{Do: DoGoal, Text: "Keep the build green."}})
 	if err != nil {
 		t.Fatal(err)
@@ -263,7 +271,7 @@ func TestGoalRule(t *testing.T) {
 	}
 	// On a place.
 	p, _ := rt.NewTree(context.Background(), TreeSpec{Lead: team.MemberSpec{Agent: "claude"}})
-	y, err := e.SaveRule(Rule{When: When{Kind: WhenSchedule, Cron: "@daily"}, Where: Where{Place: p.Session}, What: What{Do: DoGoal, Text: "Triage the issues."}})
+	y, err := e.SaveRule(AutoRule{When: When{Kind: WhenSchedule, Cron: "@daily"}, Where: Where{Place: p.Session}, What: What{Do: DoGoal, Text: "Triage the issues."}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +294,7 @@ func TestReviewRule(t *testing.T) {
 	defer e.Close()
 	p, _ := rt.NewTree(context.Background(), TreeSpec{Lead: team.MemberSpec{Agent: "claude"}})
 	// Unset: the uncommitted changes, by the place itself.
-	x, err := e.SaveRule(Rule{When: When{Kind: WhenWebhook}, Where: Where{Place: p.Session}, What: What{Do: DoReview}})
+	x, err := e.SaveRule(AutoRule{When: When{Kind: WhenWebhook}, Where: Where{Place: p.Session}, What: What{Do: DoReview}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +309,7 @@ func TestReviewRule(t *testing.T) {
 		t.Fatalf("rule %+v", x)
 	}
 	// A PR opened → reviewed against main by another agent, with the event.
-	y, err := e.SaveRule(Rule{When: When{Kind: WhenGitHub, Repo: "o/r", Events: []string{GHPROpened}}, Where: Where{Place: p.Session},
+	y, err := e.SaveRule(AutoRule{When: When{Kind: WhenGitHub, Repo: "o/r", Events: []string{GHPROpened}}, Where: Where{Place: p.Session},
 		What: What{Do: DoReview, Text: "Mind the API.", Review: &team.ReviewRequest{What: team.ReviewBranch, Base: "main", By: team.ReviewBy{Agent: "codex", Model: "gpt-5"}}}})
 	if err != nil {
 		t.Fatal(err)
@@ -316,21 +324,21 @@ func TestReviewRule(t *testing.T) {
 		t.Fatalf("review %+v", got)
 	}
 	// The JSON the app sends: by is "self", a session id or {agent, model}.
-	var z Rule
+	var z AutoRule
 	if err := json.Unmarshal([]byte(`{"what":{"do":"review","review":{"what":"commit","commit":"abc","by":"s9"}}}`), &z); err != nil || z.What.Review.By.Session != "s9" {
 		t.Fatalf("json %+v %v", z.What.Review, err)
 	}
 	// Reviewed by another agent when it is done: the place's own finished
 	// work may start that; reviewing itself may not (it would start again).
-	if _, err := e.SaveRule(Rule{When: When{Kind: WhenDone, Place: p.Session}, Where: Where{Place: p.Session},
+	if _, err := e.SaveRule(AutoRule{When: When{Kind: WhenDone, Place: p.Session}, Where: Where{Place: p.Session},
 		What: What{Do: DoReview, Review: &team.ReviewRequest{By: team.ReviewBy{Session: "s9"}}}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.SaveRule(Rule{When: When{Kind: WhenDone, Place: p.Session}, Where: Where{Place: p.Session}, What: What{Do: DoReview}}); err == nil {
+	if _, err := e.SaveRule(AutoRule{When: When{Kind: WhenDone, Place: p.Session}, Where: Where{Place: p.Session}, What: What{Do: DoReview}}); err == nil {
 		t.Fatal("a self review on its own done was taken")
 	}
 	// The place is gone.
-	q, _ := e.SaveRule(Rule{When: When{Kind: WhenWebhook}, Where: Where{Place: "nobody"}, What: What{Do: DoReview}})
+	q, _ := e.SaveRule(AutoRule{When: When{Kind: WhenWebhook}, Where: Where{Place: "nobody"}, What: What{Do: DoReview}})
 	if _, err := e.RunRule(q.ID, nil); err == nil {
 		t.Fatal("a review of nobody")
 	}
@@ -362,14 +370,14 @@ func TestRulesAPI(t *testing.T) {
 		return res.StatusCode
 	}
 	dir := t.TempDir()
-	var r Rule
-	if code := call("POST", "/v1/workflows/rules", Rule{When: When{Kind: WhenSchedule, Cron: "0 9 * * 1-5"}, Where: Where{Dir: dir}, What: What{Text: "standup notes"}}, &r); code != 200 || r.ID == "" || r.NextRun == nil {
+	var r AutoRule
+	if code := call("POST", "/v1/workflows/rules", AutoRule{When: When{Kind: WhenSchedule, Cron: "0 9 * * 1-5"}, Where: Where{Dir: dir}, What: What{Text: "standup notes"}}, &r); code != 200 || r.ID == "" || r.NextRun == nil {
 		t.Fatalf("create: %d %+v", code, r)
 	}
 	if r.Name != "standup notes (0 9 * * 1-5)" || r.Where.Workflow != KindSingle || r.What.Do != DoTask {
 		t.Fatalf("defaults %+v", r)
 	}
-	for _, bad := range []Rule{
+	for _, bad := range []AutoRule{
 		{When: When{Kind: WhenSchedule, Cron: "bad"}, Where: Where{Dir: dir}, What: What{Text: "x"}},
 		{When: When{Kind: "rain"}, Where: Where{Dir: dir}, What: What{Text: "x"}},
 		{When: When{Kind: WhenGit}, What: What{Text: "x"}},
@@ -382,14 +390,14 @@ func TestRulesAPI(t *testing.T) {
 		}
 	}
 	r.What.Text = "standup notes, short"
-	var got Rule
+	var got AutoRule
 	if code := call("PUT", "/v1/workflows/rules/"+r.ID, r, &got); code != 200 || got.What.Text != "standup notes, short" || got.Created != r.Created {
 		t.Fatalf("edit: %d %+v", code, got)
 	}
 	if code := call("POST", "/v1/workflows/rules/"+r.ID+"/disable", nil, &got); code != 200 || !got.Disabled {
 		t.Fatalf("disable: %d %+v", code, got)
 	}
-	got = Rule{}
+	got = AutoRule{}
 	if code := call("POST", "/v1/workflows/rules/"+r.ID+"/enable", nil, &got); code != 200 || got.Disabled {
 		t.Fatalf("enable: %d %+v", code, got)
 	}
@@ -402,7 +410,7 @@ func TestRulesAPI(t *testing.T) {
 	if call("GET", "/v1/workflows/rules/"+r.ID+"/runs", nil, &runs); len(runs) != 1 || runs[0].Vars["manual"] != "true" {
 		t.Fatalf("runs %+v", runs)
 	}
-	var list []Rule
+	var list []AutoRule
 	if call("GET", "/v1/workflows/rules", nil, &list); len(list) != 1 || list[0].Runs != 1 || list[0].LastRunID != run.ID {
 		t.Fatalf("list %+v", list)
 	}

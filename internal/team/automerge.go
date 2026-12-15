@@ -2,16 +2,13 @@ package team
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
 	"paddock/internal/agentd"
 	"paddock/internal/store"
-	"paddock/internal/worktree"
 )
 
 // Auto-merge: when a delegated member reports done, its branch is merged
@@ -53,7 +50,7 @@ const mergeKey = "automerge/" // + session
 // mergeMu serializes merges (two members done at once into one lead).
 var mergeMu sync.Mutex
 
-func (h *Hub) mergeRecord(id string) *MergeRecord {
+func (h *Hub) MergeRecordOf(id string) *MergeRecord {
 	v, err := h.db.GetKV(mergeKey + id)
 	if err != nil {
 		return nil
@@ -67,10 +64,10 @@ func (h *Hub) mergeRecord(id string) *MergeRecord {
 
 // autoMergeOn says whether a team merges its members' branches.
 func (h *Hub) autoMergeOn(team string) bool {
-	if s := h.settings(team); s.AutoMerge != nil {
+	if s := h.Settings(team); s.AutoMerge != nil {
 		return *s.AutoMerge
 	}
-	return h.reclaimSettings().autoMerge()
+	return h.ReclaimSettingsNow().autoMerge()
 }
 
 // mergeTarget is the session a member's branch goes into: whoever gave it
@@ -80,15 +77,15 @@ func (h *Hub) mergeTarget(me store.Session) (store.Session, agentd.Meta, bool) {
 		if id == "" || id == me.ID {
 			return store.Session{}, agentd.Meta{}, false
 		}
-		x, err := h.db.Session(id)
-		if err != nil || x.Team != me.Team || x.Status == "handed_off" {
+		x, err := h.db.Session(h.Current(id))
+		if err != nil || x.ID == me.ID || x.Team != me.Team || x.Status == "handed_off" {
 			return x, agentd.Meta{}, false
 		}
-		m, err := h.m.Session(id)
+		m, err := h.m.Session(x.ID)
 		return x, m, err == nil && m.Worktree != "" && m.Branch != ""
 	}
 	if me.Origin != "fork" {
-		if x, m, ok := try(me.Parent); ok {
+		if x, m, ok := try(h.Above(me)); ok {
 			return x, m, true
 		}
 	}
@@ -98,10 +95,10 @@ func (h *Hub) mergeTarget(me store.Session) (store.Session, agentd.Meta, bool) {
 	return store.Session{}, agentd.Meta{}, false
 }
 
-// autoMerge merges a member that reported done, as the rules above say.
+// AutoMerge merges a member that reported done, as the rules above say.
 // It returns the record (nil when there was nothing to do) and the
 // session told.
-func (h *Hub) autoMerge(me store.Session) (*MergeRecord, string) {
+func (h *Hub) AutoMerge(me store.Session) (*MergeRecord, string) {
 	if me.Team == "" || me.Kind != store.KindAgent || (me.Origin != "delegate" && me.Origin != originDelegateOnce) {
 		return nil, ""
 	}
@@ -109,78 +106,19 @@ func (h *Hub) autoMerge(me store.Session) (*MergeRecord, string) {
 		return nil, ""
 	}
 	meta, err := h.m.Session(me.ID)
-	if err != nil || meta.Branch == "" {
-		return nil, ""
-	}
-	crossNode := meta.Node != ""
-	if !crossNode && (meta.Worktree == "" || meta.Repo == "") {
+	if err != nil {
 		return nil, ""
 	}
 	into, im, ok := h.mergeTarget(me)
-	if !ok || im.Node != "" || im.Repo == "" {
+	if !ok {
 		return nil, ""
 	}
-	mergeMu.Lock()
-	defer mergeMu.Unlock()
-	rec := &MergeRecord{State: MergeWaiting, Branch: meta.Branch, Into: into.ID, IntoBranch: im.Branch, Time: time.Now().UTC()}
-	if !crossNode {
-		if _, err := worktree.Owned(meta.Repo, meta.Worktree, h.m.WorktreeDir()); err != nil {
-			return nil, ""
-		}
-		if _, err := worktree.Owned(meta.Repo, im.Worktree, h.m.WorktreeDir()); err != nil || im.Repo != meta.Repo {
-			return nil, "" // the target works in the person's checkout or another repository: never touched
-		}
-	} else {
-		if _, err := worktree.Owned(im.Repo, im.Worktree, h.m.WorktreeDir()); err != nil {
-			return nil, ""
-		}
-	}
-	if worktree.Protected(im.Repo, im.Branch) {
+	rec, err := h.mergeInto(mergeReq{From: me, FromMeta: meta, Into: into, IntoMeta: im,
+		Msg: fmt.Sprintf("Merge %s's branch %s (by Paddock)", FirstNonEmpty(me.Name, me.ID), meta.Branch)})
+	if err != nil || rec == nil {
 		return nil, ""
 	}
-	if crossNode {
-		if !strings.HasPrefix(meta.Branch, "paddock/") {
-			return nil, ""
-		}
-		if err := worktree.FetchBranch(im.Repo, "origin", meta.Branch); err != nil {
-			rec.Reason = fmt.Sprintf("remote branch on %s could not be fetched: %v", meta.Node, err)
-		}
-	} else {
-		switch n, err := worktree.Changes(meta.Worktree); {
-		case err != nil:
-			rec.Reason = err.Error()
-		case n > 0:
-			// never committed for it: the target is told what is left
-			rec.Reason = fmt.Sprintf("its worktree has %d uncommitted files", n)
-		}
-	}
-	if rec.Reason == "" {
-		if n, err := worktree.Ahead(im.Repo, im.Branch, meta.Branch); err != nil || n == 0 {
-			if err == nil {
-				_ = h.db.DeleteKV(mergeKey + me.ID)
-			}
-			return nil, "" // nothing to merge
-		}
-	}
-	if rec.Reason == "" {
-		msg := fmt.Sprintf("Merge %s's branch %s (by Paddock)", firstNonEmpty(me.Name, me.ID), meta.Branch)
-		conflicts, err := worktree.MergeInto(im.Worktree, im.Branch, meta.Branch, msg)
-		switch {
-		case errors.Is(err, worktree.ErrNotClean):
-			rec.Reason = "your worktree has uncommitted changes"
-		case err != nil:
-			rec.Reason = err.Error()
-		case len(conflicts) > 0:
-			rec.Conflicts, rec.Reason = conflicts, "conflicts in "+strings.Join(clipList(conflicts, 8), ", ")
-		default:
-			rec.State = MergeMerged
-			rec.Commit = worktree.Head(im.Worktree)
-		}
-	}
-	b, _ := json.Marshal(rec)
-	_ = h.db.PutKV(mergeKey+me.ID, string(b))
-	h.log.Info("auto-merge", "session", me.ID, "branch", meta.Branch, "into", im.Branch, "state", rec.State, "reason", rec.Reason)
-	h.teamEvent(me.Team, "merge", map[string]any{"session": me.ID, "name": me.Name, "into": into.ID, "record": rec})
+	h.TeamEvent(me.Team, "merge", map[string]any{"session": me.ID, "name": me.Name, "into": into.ID, "record": rec})
 	return rec, into.ID
 }
 
@@ -189,10 +127,10 @@ func (r *MergeRecord) note(name string) string {
 	if r.State == MergeMerged {
 		return fmt.Sprintf("Paddock merged %s's branch %s into your branch %s.", name, r.Branch, r.IntoBranch)
 	}
-	return fmt.Sprintf("%s's branch %s needs merging into %s (%s): merge it yourself.", name, r.Branch, r.IntoBranch, r.Reason)
+	return fmt.Sprintf("%s's branch %s needs merging into %s (%s): Paddock merges it once that is fixed; resolve it yourself only if the person or the agent you work under asks you to.", name, r.Branch, r.IntoBranch, r.Reason)
 }
 
-func clipList(xs []string, n int) []string {
+func ClipList(xs []string, n int) []string {
 	if len(xs) <= n {
 		return xs
 	}
@@ -207,21 +145,21 @@ func (h *Hub) autoMergeRoutes(mux *http.ServeMux) {
 		var req struct {
 			On *bool `json:"on"`
 		}
-		if !decode(w, r, &req) {
+		if !Decode(w, r, &req) {
 			return
 		}
 		id := r.PathValue("id")
 		if _, err := h.db.Team(id); err != nil {
-			reply(w, nil, notFound(err))
+			Reply(w, nil, NotFound(err))
 			return
 		}
-		err := h.updateSettings(id, func(m map[string]json.RawMessage) {
+		err := h.UpdateSettings(id, func(m map[string]json.RawMessage) {
 			if req.On == nil {
 				delete(m, "auto_merge")
 			} else {
 				m["auto_merge"], _ = json.Marshal(*req.On)
 			}
 		})
-		reply(w, map[string]bool{"on": h.autoMergeOn(id)}, err)
+		Reply(w, map[string]bool{"on": h.autoMergeOn(id)}, err)
 	})
 }

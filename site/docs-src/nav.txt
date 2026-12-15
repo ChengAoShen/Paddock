@@ -13,10 +13,10 @@ overview
 conversations
 teams
 board
-rules
+plan
 deliverables
 worktrees
-subscriptions
+quotas
 routing
 agents
 extensions

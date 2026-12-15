@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Paddock 文档</title>
-<meta name="description" content="Paddock 把编程 Agent 组成团队来用。Claude Code、Codex、Kimi Code、OpenCode 等 Agent 程序在你的项目里一起干活，你在一个窗口里，或者在手机上，看着它们、审批它们、给它们指方向。你所有的订阅和 API Key 放进一个额度池：一个账号用完了，下一个接上。">
+<meta name="description" content="Paddock 让你一眼看懂 Agent 团队在做什么：只看汇报，不翻对话。Claude Code、Codex、Kimi Code、OpenCode 等 Agent 程序在你的项目里组成一个团队，每个 Agent 做完一件活就交一份汇报；你在汇报页或手机上看卡片，接受、退回，或者回答卡住的那一个。当老板，不当监工…">
 <link rel="icon" href="../../img/icon-dark.png">
 <link rel="alternate" hreflang="en" href="../../docs/">
 <link rel="stylesheet" href="../../style.css">
@@ -36,10 +36,10 @@
     <a href="conversations/">对话</a>
     <a href="teams/">团队</a>
     <a href="board/">看板和关系图</a>
-    <a href="rules/">计划和规则</a>
+    <a href="plan/">计划和规则</a>
     <a href="deliverables/">交付物</a>
     <a href="worktrees/">工作目录</a>
-    <a href="subscriptions/">额度和额度池</a>
+    <a href="quotas/">额度和额度池</a>
     <a href="routing/">路由与分组</a>
     <a href="agents/">Agent 程序</a>
     <a href="extensions/">扩展</a>
@@ -63,7 +63,7 @@
 <article class="prose">
 <p class="dgroup">开始使用</p>
 <h1>Paddock 是什么</h1>
-<p>Paddock 把编程 Agent 组成团队来用。Claude Code、Codex、Kimi Code、OpenCode 等 Agent 程序在你的项目里一起干活，你在一个窗口里，或者在手机上，看着它们、审批它们、给它们指方向。你所有的订阅和 API Key 放进一个额度池：一个账号用完了，下一个接上。</p>
+<p>Paddock 让你一眼看懂 Agent 团队在做什么：只看汇报，不翻对话。Claude Code、Codex、Kimi Code、OpenCode 等 Agent 程序在你的项目里组成一个团队，每个 Agent 做完一件活就交一份汇报；你在汇报页或手机上看卡片，接受、退回，或者回答卡住的那一个。当老板，不当监工。账号一个用完，下一个自动接上。</p>
 <p>Paddock 不取代这些程序。程序自己能做的（它自己的目标、审查命令、子 Agent、网页搜索），Paddock 只转达和显示。Paddock 只做跨程序的事：团队、额度池和路由、从一个程序交接到另一个程序，以及你的机器和手机。</p>
 <figure><img src="../../img/docs/overview-zh.jpg" alt="总览：需要你、进行中、额度和计划等小组件" width="1800" height="1125" loading="lazy"><figcaption>总览：需要你、进行中、额度和计划等小组件</figcaption></figure>
 <h2 id="start">从这里开始<a class="hash" href="#start" aria-hidden="true" tabindex="-1">#</a></h2>
@@ -75,7 +75,7 @@
 <h2 id="map">按需查找<a class="hash" href="#map" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>侧栏分两组。<strong>工作</strong>：总览、团队看板、对话、计划、交付物。<strong>资源</strong>：额度、路由、Agent 程序、设备、扩展。下面是项目树，最上面固定着秘书 Bot；最底下是设置。</p>
 <ul>
-<li><strong>日常使用</strong>：<a href="overview/">总览</a>和秘书 Bot、<a href="conversations/">对话</a>、<a href="teams/">团队</a>、<a href="board/">看板和关系图</a>、<a href="rules/">计划和规则</a>、<a href="deliverables/">交付物</a>、<a href="worktrees/">工作目录</a>、<a href="subscriptions/">额度</a>、<a href="routing/">路由</a>、<a href="agents/">Agent 程序</a>和<a href="extensions/">扩展</a>。</li>
+<li><strong>日常使用</strong>：<a href="overview/">总览</a>和秘书 Bot、<a href="conversations/">对话</a>、<a href="teams/">团队</a>、<a href="board/">看板和关系图</a>、<a href="plan/">计划和规则</a>、<a href="deliverables/">交付物</a>、<a href="worktrees/">工作目录</a>、<a href="quotas/">额度</a>、<a href="routing/">路由</a>、<a href="agents/">Agent 程序</a>和<a href="extensions/">扩展</a>。</li>
 <li><strong>机器和手机</strong>：<a href="hub/">Hub 和机器</a>、<a href="phone/">手机</a>、<a href="proxy/">网络代理</a>。</li>
 <li><strong>参考</strong>：<a href="shortcuts/">快捷键</a>、<a href="cli/">命令行</a>、<a href="data/">数据存在哪</a>、<a href="privacy/">隐私与安全</a>、<a href="troubleshooting/">排查问题</a>和<a href="faq/">常见问题</a>。</li>
 </ul>

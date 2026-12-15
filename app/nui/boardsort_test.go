@@ -16,7 +16,11 @@ func TestBoardSortWordWhole(t *testing.T) {
 	for _, lang := range []string{"en", "zh"} {
 		nui.SetLang(lang)
 		client.SetLanguage(lang, true)
-		for _, w := range []int{1100, 1280, 1440, 1600, 1920} {
+		widths := []int{1100, 1280, 1440, 1600, 1920}
+		if testing.Short() {
+			widths = []int{1100, 1440, 1920}
+		}
+		for _, w := range widths {
 			a, _ := newApp(t, "/board")
 			a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
 			tt := ui.NewTester(a.View, w, 900)

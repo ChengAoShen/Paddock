@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"paddock/internal/agentd"
+	"paddock/internal/hubtext"
 	"paddock/internal/store"
 	"paddock/internal/team"
 )
@@ -426,7 +427,9 @@ func (r *HubRuntime) Tag(teamID string, tag Tag, lead string) {
 	if teamID == "" {
 		return
 	}
+	old := ""
 	_, _ = r.H.Store().UpdateTeam(teamID, func(t *store.Team) {
+		old = t.Lead
 		set := map[string]any{}
 		_ = json.Unmarshal(t.Settings, &set)
 		if set == nil {
@@ -438,27 +441,42 @@ func (r *HubRuntime) Tag(teamID string, tag Tag, lead string) {
 			t.Lead = lead
 		}
 	})
+	// the sessions' roles follow the team's lead: the new lead is "lead",
+	// the one it took over from a worker unless it is history
+	if lead != "" && lead != old {
+		db := r.H.Store()
+		if _, err := db.Session(lead); err == nil { // never make a row of a session the Hub doesn't know
+			_, _ = db.UpdateSession(lead, func(x *store.Session) {
+				if x.Role != team.RoleHistory {
+					x.Role = "lead"
+				}
+			})
+		}
+		if _, err := db.Session(old); err == nil && old != "" {
+			_, _ = db.UpdateSession(old, func(x *store.Session) {
+				if x.Role == "lead" {
+					x.Role = "worker"
+				}
+			})
+		}
+	}
 }
 
+// Place is the conversation in session's seat now (it may have been
+// handed off since: team.Hub.Current) and its team.
 func (r *HubRuntime) Place(session string) (string, string) {
-	cur := session
-	for range 32 { // a chain of hand-offs, never a loop
-		x, err := r.H.Store().Session(cur)
-		if err != nil {
-			if _, err := r.M.Session(cur); err == nil {
-				return cur, "" // agentd's only
-			}
-			return "", ""
+	cur := r.H.Current(session)
+	if cur == "" {
+		if _, err := r.M.Session(session); err == nil {
+			return session, "" // agentd's only
 		}
-		// Only history hangs under the session that took its work over
-		// (a hand-off recorded before 0.0.7 kept the old lead as the
-		// parent: following that would go the wrong way).
-		if x.Status != "handed_off" || x.Role != team.RoleHistory || x.Parent == "" {
-			return cur, x.Team
-		}
-		cur = x.Parent // the session that took its work over
+		return "", ""
 	}
-	return cur, ""
+	x, err := r.H.Store().Session(cur)
+	if err != nil {
+		return cur, ""
+	}
+	return cur, x.Team
 }
 
 func (r *HubRuntime) SetGoal(ctx context.Context, session, objective string) error {
@@ -554,7 +572,7 @@ func (r *HubRuntime) Finishes(ctx context.Context, place string) <-chan Finish {
 								} `json:"message"`
 							}
 							_ = json.Unmarshal(e.Data, &b)
-							if b.Direction == "out" && b.Message.Kind == "report" && !strings.HasPrefix(b.Message.Text, "Report (working)") {
+							if b.Direction == "out" && b.Message.Kind == "report" && !hubtext.IsReportOf(b.Message.Text, "working") {
 								reported = true
 							}
 						case agentd.EventTurnEnd:

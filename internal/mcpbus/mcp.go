@@ -65,15 +65,10 @@ type rpcError struct {
 
 // Serve speaks MCP over newline-delimited JSON-RPC on r/w until r ends.
 // Tool calls run concurrently (wait_for_message blocks), and a
-// notifications/cancelled cancels the call it names.
+// notifications/cancelled cancels the call it names. The tool list never
+// changes (no listChanged): a list that changes in the middle of a
+// conversation throws away the model's prompt cache.
 func Serve(ctx context.Context, r io.Reader, w io.Writer, name, version string, tools []Tool, call Caller) error {
-	return ServeDynamic(ctx, r, w, name, version, func() []Tool { return tools }, call, nil)
-}
-
-// ServeDynamic is Serve with a tool list that may change: tools is asked
-// at every tools/list, and each value on changed tells the client to ask
-// again (notifications/tools/list_changed, MCP's listChanged).
-func ServeDynamic(ctx context.Context, r io.Reader, w io.Writer, name, version string, tools func() []Tool, call Caller, changed <-chan struct{}) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var wmu sync.Mutex
@@ -90,21 +85,6 @@ func ServeDynamic(ctx context.Context, r io.Reader, w io.Writer, name, version s
 			m.Result, _ = json.Marshal(v)
 		}
 		send(m)
-	}
-	if changed != nil {
-		go func() {
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case _, ok := <-changed:
-					if !ok {
-						return
-					}
-					send(rpcMsg{Method: "notifications/tools/list_changed"})
-				}
-			}
-		}()
 	}
 	var cmu sync.Mutex
 	calls := map[string]context.CancelFunc{}
@@ -130,14 +110,14 @@ func ServeDynamic(ctx context.Context, r io.Reader, w io.Writer, name, version s
 			}
 			reply(m.ID, map[string]any{
 				"protocolVersion": pv,
-				"capabilities":    map[string]any{"tools": map[string]any{"listChanged": changed != nil}},
+				"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 				"serverInfo":      map[string]any{"name": name, "version": version},
-				"instructions":    instructionsFor(tools()),
+				"instructions":    instructionsFor(tools),
 			}, nil)
 		case "ping":
 			reply(m.ID, map[string]any{}, nil)
 		case "tools/list":
-			reply(m.ID, map[string]any{"tools": tools()}, nil)
+			reply(m.ID, map[string]any{"tools": tools}, nil)
 		case "tools/call":
 			var p struct {
 				Name      string          `json:"name"`

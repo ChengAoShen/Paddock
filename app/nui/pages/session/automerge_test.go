@@ -8,10 +8,11 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 )
 
 // leadAndWorker finds a team of the sample with a lead and a worker.
-func leadAndWorker(t *testing.T, m *client.Mock) (lead, worker client.Agent) {
+func leadAndWorker(t *testing.T, m *sample.Mock) (lead, worker client.Agent) {
 	t.Helper()
 	w, err := m.Workspace(context.Background())
 	if err != nil {

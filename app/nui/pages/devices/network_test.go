@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -64,7 +65,7 @@ func frames(tt *ui.Tester) {
 
 // One list of computers, this one first, and one Hub badge.
 func TestComputersHubBadge(t *testing.T) {
-	_, _, tt := netApp(t, client.NewMock(false), false)
+	_, _, tt := netApp(t, sample.New(false), false)
 	texts := tt.Texts()
 	hubs, first := 0, -1
 	for i, s := range texts {
@@ -90,7 +91,7 @@ func TestComputersHubBadge(t *testing.T) {
 // Set as Hub… from a computer's menu: the steps, the pairing, and
 // the switch only once asked, this computer then running agents for it.
 func TestMakeThisTheHub(t *testing.T) {
-	a, b, tt := netApp(t, client.NewMock(false), false)
+	a, b, tt := netApp(t, sample.New(false), false)
 	if err := tt.RightClick("build-server"); err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +143,7 @@ func TestMakeThisTheHub(t *testing.T) {
 func TestMakeThisTheHubFails(t *testing.T) {
 	for _, step := range []string{"upload", "start", "pair", "join"} {
 		t.Run(step, func(t *testing.T) {
-			a, b, tt := netApp(t, client.NewMock(false), false)
+			a, b, tt := netApp(t, sample.New(false), false)
 			host := "fail-" + step
 			if step == "join" {
 				host = "box"
@@ -177,7 +178,7 @@ func TestMakeThisTheHubFails(t *testing.T) {
 // does there, and Set as Hub makes it the Hub, leaving that network
 // first.
 func TestThisComputerRow(t *testing.T) {
-	src := &hubSample{Mock: client.NewMock(false)}
+	src := &hubSample{Mock: sample.New(false)}
 	_, b, tt := netApp(t, src, true)
 	if !tt.HasText("my-desk") || !tt.HasText("Connected only") || tt.HasText("Set as Hub…") {
 		t.Fatalf("row: %q", tt.Texts())

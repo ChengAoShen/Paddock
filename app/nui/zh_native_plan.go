@@ -10,7 +10,7 @@ func init() {
 		"Today and the next 7 days": "今天 + 接下来 7 天",
 		"Calendar":                  "日历",
 		"What starts it":            "怎么触发",
-		"What happens at a time · the rules' next runs are here too":                  "按时间发生的事 · 规则的下一次运行也在这里",
+		"What happens at a time · the rules' next runs are here too":                  "按时间发生的事 · 自动规则的下一次运行也在这里",
 		"What starts when something happens · each run leaves a mark on the calendar": "按事件触发的事 · 每次运行都在日历上留一个点",
 		// the calendar
 		"Due: {0}":                       "截止：{0}",

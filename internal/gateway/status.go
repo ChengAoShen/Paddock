@@ -12,8 +12,8 @@ import (
 	"paddock/internal/masking"
 	"paddock/internal/modelinfo"
 	"paddock/internal/pool"
-	"paddock/internal/poolshare"
 	"paddock/internal/providers"
+	"paddock/internal/signinimport"
 )
 
 // Listings: the models served and the gateway's state.
@@ -112,6 +112,10 @@ type Status struct {
 	// (accounts.go): who each is, whether it is in the pool, a change of
 	// person there lately.
 	OwnLogins []OwnLogin `json:"own_logins,omitempty"`
+	// Direct is, for each vendor whose programs run direct (Claude Code,
+	// Codex, Antigravity), its accounts in the order a new direct session
+	// takes them (direct.go): who the next conversation uses.
+	Direct []DirectPick `json:"direct,omitempty"`
 }
 
 // ModelStatus is one model's use across accounts.
@@ -143,7 +147,7 @@ type AccountStatus struct {
 	// Codex's home), which the user's own agents and Paddock's direct
 	// sessions use too, beside the pool.
 	Own bool `json:"own,omitempty"`
-	// Key is who the account is, hashed (poolshare.Key): a sign-in found
+	// Key is who the account is, hashed (signinimport.Key): a sign-in found
 	// on another machine with the same key is in the pool already.
 	Key string `json:"key,omitempty"`
 	// Machine is the machine the sign-in was copied from (POST
@@ -234,7 +238,7 @@ func (g *Gateway) Snapshot() Status {
 				}
 			}
 			if id, ok := p.(providers.Identifier); ok {
-				as.Key = poolshare.Key(p.Kind(), id.Identity(a.ID))
+				as.Key = signinimport.Key(p.Kind(), id.Identity(a.ID))
 			}
 			if ol, ok := p.(providers.OwnLoginer); ok {
 				as.Own = ol.OwnLogin(a.ID)
@@ -255,6 +259,7 @@ func (g *Gateway) Snapshot() Status {
 	s.Groups = g.groupStatus()
 	s.Queued = g.queued.list()
 	s.Holds = g.holds.all()
+	s.Direct = g.directPicks()
 	s.Mask = g.maskOn.Load()
 	if m := g.maskM.Load(); m != nil && s.Mask {
 		rec := m.Record()
@@ -317,15 +322,15 @@ const refreshGap = 30 * time.Second
 const forceGap = 5 * time.Second
 
 // usageOld: an account that can tell its usage has none read, or one
-// older than UsageEvery, or its last read failed.
-func (g *Gateway) usageOld(now time.Time) bool {
+// older than old, or its last read failed.
+func (g *Gateway) usageOld(now time.Time, old time.Duration) bool {
 	for _, p := range g.provs() {
 		if _, ok := p.(Usage); !ok {
 			continue
 		}
 		for _, a := range p.Accounts() {
 			s := a.State.Snapshot()
-			if s.Updated.IsZero() || s.QuotaError != "" || now.Sub(s.Updated) > UsageEvery {
+			if s.Updated.IsZero() || s.QuotaError != "" || now.Sub(s.Updated) > old {
 				return true
 			}
 		}
@@ -333,10 +338,14 @@ func (g *Gateway) usageOld(now time.Time) bool {
 	return false
 }
 
-// refreshUsage reads every account's usage now when what the page would
-// show is old (POST /paddock/usage/refresh, sent when the Subscriptions
-// page opens): not while a read runs, nor twice within refreshGap. It
-// answers at once; "reading" says whether a read began.
+// refreshUsage says someone looks at the usage (the Quotas page, a
+// conversation's account chip: POST /paddock/usage/refresh, sent about
+// once a minute while one is on screen), so it is read every UsageEvery
+// for the next watchLease (usagewhen.go). It reads every account's usage
+// now when what the page would show is old: older than watchFresh when
+// the looking starts, than UsageEvery while it goes on; not while a read
+// runs, nor twice within refreshGap. It answers at once; "reading" says
+// whether a read began.
 //
 // ?force=1 is the page's own Refresh button: it reads even when nothing
 // is old (an account that could not be read is tried again), but not
@@ -345,7 +354,11 @@ func (g *Gateway) refreshUsage(w http.ResponseWriter, r *http.Request) {
 	now := pool.Now()
 	reading := false
 	since := now.Sub(time.Unix(0, g.pollAt.Load()))
-	ok := since >= refreshGap && g.usageOld(now)
+	old := UsageEvery
+	if !g.watch(now) {
+		old = watchFresh
+	}
+	ok := since >= refreshGap && g.usageOld(now, old)
 	if r != nil && r.URL.Query().Get("force") != "" {
 		ok = since >= forceGap
 	}

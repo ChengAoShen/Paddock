@@ -12,18 +12,19 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
 
-func newApp(t *testing.T, start string, phone bool) (*nui.App, *client.Mock) {
+func newApp(t *testing.T, start string, phone bool) (*nui.App, *sample.Mock) {
 	t.Helper()
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
 
-	src := client.NewMock(false)
+	src := sample.New(false)
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, Phone: phone, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
@@ -37,7 +38,7 @@ func frames(tt *ui.Tester, n int) {
 	}
 }
 
-func rule(t *testing.T, m *client.Mock, id string) client.AutoRule {
+func rule(t *testing.T, m *sample.Mock, id string) client.AutoRule {
 	t.Helper()
 	list, _ := m.AutoRules(context.Background())
 	for _, r := range list {
@@ -290,7 +291,7 @@ func TestRulesEditorReview(t *testing.T) {
 	}
 }
 
-func sessionItems(t *testing.T, m *client.Mock, id string) []client.Item {
+func sessionItems(t *testing.T, m *sample.Mock, id string) []client.Item {
 	t.Helper()
 	d, err := m.Session(context.Background(), id)
 	if err != nil {
@@ -309,7 +310,7 @@ func editing(a *nui.App, t *testing.T) *editor {
 }
 
 // clear deletes the mock's rules: a first-time page.
-func clear(t *testing.T, m *client.Mock) {
+func clear(t *testing.T, m *sample.Mock) {
 	t.Helper()
 	list, _ := m.AutoRules(context.Background())
 	for _, r := range list {
@@ -603,7 +604,7 @@ func TestShots(t *testing.T) {
 			client.SetLanguage("zh", false)
 			nui.SyncReads = true
 			t.Cleanup(func() { nui.SyncReads = false })
-			m := client.NewMock(false)
+			m := sample.New(false)
 			if s.empty {
 				clear(t, m)
 			} else {

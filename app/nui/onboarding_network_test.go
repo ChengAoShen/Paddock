@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -27,7 +28,7 @@ func onboardingApp(t *testing.T) (*nui.App, *joinBackend, *ui.Tester) {
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
-	b := &joinBackend{SourceBackend: nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})}
+	b := &joinBackend{SourceBackend: nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})}
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/onboarding", Sync: true})
 	t.Cleanup(a.Close)

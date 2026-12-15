@@ -39,7 +39,7 @@ func ValidZone(tz string) error {
 func (h *Hub) SetTimeZone(tz string, ifUnset bool) (string, error) {
 	tz = strings.TrimSpace(tz)
 	if err := ValidZone(tz); err != nil {
-		return h.TimeZone(), badRequest(err)
+		return h.TimeZone(), BadRequest(err)
 	}
 	h.tzMu.Lock()
 	defer h.tzMu.Unlock()
@@ -62,14 +62,14 @@ func (h *Hub) timezoneRoutes(mux *http.ServeMux) {
 		IfUnset bool   `json:"if_unset,omitempty"`
 	}
 	mux.HandleFunc("GET /v1/settings/timezone", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, body{TZ: h.TimeZone()}, nil)
+		Reply(w, body{TZ: h.TimeZone()}, nil)
 	})
 	mux.HandleFunc("PUT /v1/settings/timezone", func(w http.ResponseWriter, r *http.Request) {
 		var b body
-		if !decode(w, r, &b) {
+		if !Decode(w, r, &b) {
 			return
 		}
 		tz, err := h.SetTimeZone(b.TZ, b.IfUnset)
-		reply(w, body{TZ: tz}, err)
+		Reply(w, body{TZ: tz}, err)
 	})
 }

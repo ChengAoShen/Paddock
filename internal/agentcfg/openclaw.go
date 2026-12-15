@@ -7,7 +7,7 @@ import (
 
 var openclawAgent = &Agent{
 	ID: "openclaw", Name: "OpenClaw", Icon: "openclaw", Bin: "openclaw",
-	Docs: "https://docs.openclaw.ai", ACP: []string{"openclaw", "acp"}, ACPNative: true,
+	Docs: "https://docs.openclaw.ai", ACP: []string{"openclaw", "acp"}, ACPBuiltin: true,
 	Install: []Installer{{Via: "npm", Cmd: "npm install -g openclaw"}},
 	Note:    "a personal assistant on chat apps; its ACP server is a bridge to its own gateway, so Paddock wires it to the pool and you use it from its own app",
 	// openclaw acp needs the OpenClaw gateway running and paired

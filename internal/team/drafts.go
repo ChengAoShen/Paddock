@@ -2,7 +2,6 @@ package team
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -30,7 +29,7 @@ import (
 //     the agent it is under (SetReviewRule).
 //
 // A launched draft is gone: its node is the session now. What it may do
-// and when it sleeps stay with the session (nodeRules): the bus refuses
+// and when it sleeps stay with the session (seatSettings): the bus refuses
 // delegate to one that may not delegate, and the idle stop and the sleep
 // after done read its policy (reclaim.go).
 //
@@ -47,9 +46,9 @@ const (
 	DraftReviewer = "reviewer"
 	DraftAdvisor  = "advisor"
 
-	ReclaimDone = "done" // sleeps once it reports done
-	ReclaimIdle = "idle" // sleeps after the idle time (the default)
-	ReclaimKeep = "keep" // never put to sleep by Paddock
+	ReclaimDone = store.SleepDone // sleeps once it reports done
+	ReclaimIdle = store.SleepIdle // sleeps after the idle time (the default)
+	ReclaimKeep = store.SleepKeep // never put to sleep by Paddock
 )
 
 // Drafts lists the drafts.
@@ -59,7 +58,7 @@ func (h *Hub) Drafts() ([]store.Draft, error) { return h.db.Drafts() }
 func (h *Hub) PutDraft(d store.Draft) (store.Draft, error) {
 	if d.ID != "" {
 		if _, err := h.db.Draft(d.ID); err != nil {
-			return d, notFound(fmt.Errorf("no draft %s", d.ID))
+			return d, NotFound(fmt.Errorf("no draft %s", d.ID))
 		}
 	}
 	if err := h.checkDraft(&d); err != nil {
@@ -74,17 +73,17 @@ func (h *Hub) PutDraft(d store.Draft) (store.Draft, error) {
 
 // checkDraft normalises a draft and refuses what cannot be launched.
 func (h *Hub) checkDraft(d *store.Draft) error {
-	d.Name, d.Duty, d.Task = normName(d.Name), strings.TrimSpace(d.Duty), strings.TrimSpace(d.Task)
+	d.Name, d.Duty, d.Task = NormName(d.Name), strings.TrimSpace(d.Duty), strings.TrimSpace(d.Task)
 	d.Dir = strings.TrimSpace(d.Dir)
 	switch d.Role {
 	case "", DraftLead, DraftWorker, DraftReviewer, DraftAdvisor:
 	default:
-		return badRequest(fmt.Errorf("unknown role %q (lead, worker, reviewer, advisor)", d.Role))
+		return BadRequest(fmt.Errorf("unknown role %q (lead, worker, reviewer, advisor)", d.Role))
 	}
 	switch d.Reclaim {
 	case "", ReclaimDone, ReclaimIdle, ReclaimKeep:
 	default:
-		return badRequest(fmt.Errorf("unknown reclaim policy %q (done, idle, keep)", d.Reclaim))
+		return BadRequest(fmt.Errorf("unknown reclaim policy %q (done, idle, keep)", d.Reclaim))
 	}
 	if d.Agent == "" {
 		d.Agent = "claude"
@@ -92,19 +91,19 @@ func (h *Hub) checkDraft(d *store.Draft) error {
 	if d.Team != "" && d.Parent == "" {
 		t, err := h.db.Team(d.Team)
 		if err != nil || t.Lead == "" {
-			return badRequest(fmt.Errorf("no team %s with a lead", d.Team))
+			return BadRequest(fmt.Errorf("no team %s with a lead", d.Team))
 		}
 		d.Parent = t.Lead
 	}
 	if d.Parent != "" {
 		if d.Parent == d.ID {
-			return badRequest(errors.New("a draft cannot be under itself"))
+			return BadRequest(errors.New("a draft cannot be under itself"))
 		}
 		if p, err := h.db.Draft(d.Parent); err == nil {
 			// Not under one of its own drafts: no cycle.
 			for i, cur := 0, p; i < 64; i++ {
 				if cur.ID == d.ID {
-					return badRequest(errors.New("a draft cannot be under one of the drafts under it"))
+					return BadRequest(errors.New("a draft cannot be under one of the drafts under it"))
 				}
 				if cur.Parent == "" {
 					break
@@ -119,17 +118,17 @@ func (h *Hub) checkDraft(d *store.Draft) error {
 		} else {
 			x, err := h.db.Session(d.Parent)
 			if err != nil {
-				return badRequest(fmt.Errorf("no agent or draft %s to put it under", d.Parent))
+				return BadRequest(fmt.Errorf("no agent or draft %s to put it under", d.Parent))
 			}
 			if x.Kind == store.KindSubagent || x.Role == RoleHistory || x.Status == "handed_off" {
-				return badRequest(fmt.Errorf("an agent cannot be added under %s", firstNonEmpty(x.Name, x.ID)))
+				return BadRequest(fmt.Errorf("an agent cannot be added under %s", FirstNonEmpty(x.Name, x.ID)))
 			}
 			d.Team = x.Team
 		}
 	} else {
 		d.Team = ""
 		if d.Role == DraftAdvisor || d.Role == DraftReviewer {
-			return badRequest(errors.New("an advisor or a reviewer works for an agent: put it under one"))
+			return BadRequest(errors.New("an advisor or a reviewer works for an agent: put it under one"))
 		}
 	}
 	d.Repo = ""
@@ -148,7 +147,7 @@ func (h *Hub) checkDraft(d *store.Draft) error {
 func (h *Hub) DeleteDraft(id string) error {
 	d, err := h.db.Draft(id)
 	if err != nil {
-		return notFound(fmt.Errorf("no draft %s", id))
+		return NotFound(fmt.Errorf("no draft %s", id))
 	}
 	all, _ := h.db.Drafts()
 	for _, x := range all {
@@ -171,7 +170,7 @@ func (h *Hub) DeleteDraft(id string) error {
 // of a new tree is in no team: the board reads the drafts with the rest).
 func (h *Hub) draftEvent(d store.Draft, kind string) {
 	if d.Team != "" {
-		h.teamEvent(d.Team, "draft", map[string]string{"kind": kind, "draft": d.ID})
+		h.TeamEvent(d.Team, "draft", map[string]string{"kind": kind, "draft": d.ID})
 	}
 }
 
@@ -203,7 +202,7 @@ func (h *Hub) LaunchDrafts(ctx context.Context, req LaunchRequest) (LaunchResult
 	want := map[string]bool{}
 	for _, id := range req.IDs {
 		if _, ok := byID[id]; !ok {
-			return res, notFound(fmt.Errorf("no draft %s", id))
+			return res, NotFound(fmt.Errorf("no draft %s", id))
 		}
 		for cur, i := id, 0; cur != "" && i < 64; i++ {
 			d, ok := byID[cur]
@@ -253,7 +252,7 @@ func (h *Hub) LaunchDrafts(ctx context.Context, req LaunchRequest) (LaunchResult
 		sid, err := h.launchDraft(ctx, d, parent, byID, req.Lang)
 		if err != nil {
 			failed[d.ID] = true
-			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", firstNonEmpty(d.Name, d.Agent), err))
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", FirstNonEmpty(d.Name, d.Agent), err))
 			continue
 		}
 		res.Sessions[d.ID] = sid
@@ -272,7 +271,7 @@ func (h *Hub) LaunchDrafts(ctx context.Context, req LaunchRequest) (LaunchResult
 		}
 	}
 	if len(res.Sessions) == 0 && len(res.Errors) > 0 {
-		return res, badRequest(errors.New(strings.Join(res.Errors, "; ")))
+		return res, BadRequest(errors.New(strings.Join(res.Errors, "; ")))
 	}
 	return res, nil
 }
@@ -310,7 +309,7 @@ func (h *Hub) launchDraft(ctx context.Context, d store.Draft, parent string, byI
 		if d.MayDelegate {
 			tmpl = TemplateLead
 		}
-		ts, err := h.CreateTeam(ctx, CreateTeamRequest{Title: firstNonEmpty(d.Name, firstLine(d.Task, 80)), Description: d.Task, Dir: d.Dir,
+		ts, err := h.CreateTeam(ctx, CreateTeamRequest{Title: FirstNonEmpty(d.Name, FirstLine(d.Task, 80)), Description: d.Task, Dir: d.Dir,
 			Template: tmpl, Lead: spec, Lang: lang})
 		if err != nil {
 			return "", err
@@ -321,21 +320,21 @@ func (h *Hub) launchDraft(ctx context.Context, d store.Draft, parent string, byI
 		if err != nil {
 			return "", fmt.Errorf("no agent %s", parent)
 		}
-		p = h.ensureTeam(p)
-		if _, ok := h.advisorOf(p.Team); ok {
+		p = h.EnsureTeam(p)
+		if _, ok := h.AdvisorOf(p.Team); ok {
 			return "", errors.New("the team has an advisor already")
 		}
 		if _, err := h.AddAdvisor(ctx, p.Team, AdvisorSpec{Agent: d.Agent, Model: d.Model, Effort: d.Effort}); err != nil {
 			return "", err
 		}
-		c, _ := h.advisorOf(p.Team)
+		c, _ := h.AdvisorOf(p.Team)
 		sid = c.Session
 	default:
 		p, err := h.db.Session(parent)
 		if err != nil {
 			return "", fmt.Errorf("no agent %s", parent)
 		}
-		p = h.ensureTeam(p)
+		p = h.EnsureTeam(p)
 		if p.Team == "" {
 			return "", errors.New("could not make a team of the agent it is under")
 		}
@@ -345,7 +344,7 @@ func (h *Hub) launchDraft(ctx context.Context, d store.Draft, parent string, byI
 		spec.Dir = ""
 		nm := workerName{By: store.ToHuman}
 		if d.Name != "" {
-			nm.Name, nm.Source = h.uniqueName(p.Team, d.Name), store.NameUser
+			nm.Name, nm.Source = h.UniqueName(p.Team, d.Name), store.NameUser
 		} else {
 			nm.Name, nm.Source = fallbackName(h.takenNames(store.Session{Team: p.Team}, ""), lang), store.NameFallback
 		}
@@ -367,7 +366,7 @@ func (h *Hub) launchDraft(ctx context.Context, d store.Draft, parent string, byI
 			}
 		}
 	}
-	h.putNodeRules(sid, nodeRules{Reclaim: firstNonEmpty(d.Reclaim, ReclaimIdle), NoDelegate: !d.MayDelegate && d.Role != DraftAdvisor})
+	h.putSeatSettings(sid, seatSettings{Reclaim: FirstNonEmpty(d.Reclaim, ReclaimIdle), NoDelegate: !d.MayDelegate && d.Role != DraftAdvisor})
 	return sid, nil
 }
 
@@ -388,41 +387,51 @@ func draftBrief(d store.Draft) string {
 		parts = append(parts, "Do not start teammates (the delegate tool is not yours): do the work yourself, or ask the agent you work under.")
 	}
 	if d.MayMerge {
-		parts = append(parts, "You may merge your teammates' branches into yours when their work is done.")
+		parts = append(parts, "Paddock merges your teammates' branches into yours when they report done; resolve a merge it could not do when you are told.")
 	} else {
-		parts = append(parts, "Do not merge other branches into yours: leave that to the agent you work under or the person.")
+		parts = append(parts, "Do not merge other branches into yours: Paddock does, and the agent you work under or the person resolves what it could not.")
 	}
 	return "[Paddock team] The person set up your place on the team. " + strings.Join(parts, " ")
 }
 
-// nodeRules are what the person set on an agent launched from the Graph.
-type nodeRules struct {
+// seatSettings are what the person set on an agent launched from the Graph,
+// kept on its seat (store.Seat): they stay when it is handed off.
+type seatSettings struct {
 	// Reclaim: ReclaimDone, ReclaimIdle or ReclaimKeep ("" for an agent
 	// not launched from a draft: its origin decides, reclaim.go).
 	Reclaim    string `json:"reclaim,omitempty"`
 	NoDelegate bool   `json:"no_delegate,omitempty"`
 }
 
-const nodeRulesPrefix = "node/"
-
-func (h *Hub) putNodeRules(session string, r nodeRules) {
-	b, _ := json.Marshal(r)
-	_ = h.db.PutKV(nodeRulesPrefix+session, string(b))
+func (h *Hub) putSeatSettings(session string, r seatSettings) {
+	st, err := h.db.SeatOf(session)
+	if err != nil {
+		return
+	}
+	_, _ = h.db.UpdateSeat(st.ID, func(st *store.Seat) { st.Sleep, st.NoDelegate = r.Reclaim, r.NoDelegate })
 }
 
-// rulesOf reads an agent's rules (none for most).
-func (h *Hub) rulesOf(session string) nodeRules {
-	var r nodeRules
-	if v, err := h.db.GetKV(nodeRulesPrefix + session); err == nil {
-		_ = json.Unmarshal([]byte(v), &r)
+// setSleep sets the sleep policy of session's seat.
+func (h *Hub) setSleep(session, policy string) {
+	if st, err := h.db.SeatOf(session); err == nil {
+		_, _ = h.db.UpdateSeat(st.ID, func(st *store.Seat) { st.Sleep = policy })
 	}
-	return r
+}
+
+// rulesOf reads an agent's rules, from its seat (none for most).
+func (h *Hub) seatSettingsOf(session string) seatSettings {
+	st, err := h.db.SeatOf(session)
+	if err != nil {
+		return seatSettings{}
+	}
+	return seatSettings{Reclaim: st.Sleep, NoDelegate: st.NoDelegate}
 }
 
 // sleepsWhenDone says whether a member is put to sleep once it reports
-// done: its policy, else a once-only delegate's origin.
+// done: its seat's policy (a once-only delegate's is done), else, for a row
+// from before seats, its origin.
 func (h *Hub) sleepsWhenDone(x store.Session) bool {
-	if p := h.rulesOf(x.ID).Reclaim; p != "" {
+	if p := h.seatSettingsOf(x.ID).Reclaim; p != "" {
 		return p == ReclaimDone
 	}
 	return x.Origin == originDelegateOnce
@@ -431,35 +440,35 @@ func (h *Hub) sleepsWhenDone(x store.Session) bool {
 func (h *Hub) draftRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/drafts", func(w http.ResponseWriter, r *http.Request) {
 		v, err := h.Drafts()
-		reply(w, v, err)
+		Reply(w, v, err)
 	})
 	mux.HandleFunc("POST /v1/drafts", func(w http.ResponseWriter, r *http.Request) {
 		var d store.Draft
-		if !decode(w, r, &d) {
+		if !Decode(w, r, &d) {
 			return
 		}
 		d.ID = ""
 		v, err := h.PutDraft(d)
-		reply(w, v, err)
+		Reply(w, v, err)
 	})
 	mux.HandleFunc("PUT /v1/drafts/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var d store.Draft
-		if !decode(w, r, &d) {
+		if !Decode(w, r, &d) {
 			return
 		}
 		d.ID = r.PathValue("id")
 		v, err := h.PutDraft(d)
-		reply(w, v, err)
+		Reply(w, v, err)
 	})
 	mux.HandleFunc("DELETE /v1/drafts/{id}", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, map[string]bool{"ok": true}, h.DeleteDraft(r.PathValue("id")))
+		Reply(w, map[string]bool{"ok": true}, h.DeleteDraft(r.PathValue("id")))
 	})
 	mux.HandleFunc("POST /v1/drafts/launch", func(w http.ResponseWriter, r *http.Request) {
 		var req LaunchRequest
-		if !decode(w, r, &req) {
+		if !Decode(w, r, &req) {
 			return
 		}
 		v, err := h.LaunchDrafts(context.WithoutCancel(r.Context()), req)
-		reply(w, v, err)
+		Reply(w, v, err)
 	})
 }

@@ -24,11 +24,11 @@ import (
 // hidden/archived/handed-off sessions, ended sub-agents, and already-accepted
 // tasks NEVER enter Attention.
 const (
-	AttentionApproval     = "approval"
-	AttentionBlocked      = "blocked"
-	AttentionDeadlineRisk = "deadline_risk"
-	AttentionReview       = "review"
-	AttentionMessage      = "message"
+	AttentionApproval     = agents.AttentionApproval
+	AttentionBlocked      = agents.AttentionBlocked
+	AttentionDeadlineRisk = agents.AttentionDeadlineRisk
+	AttentionReview       = agents.AttentionReview
+	AttentionMessage      = agents.AttentionMessage
 )
 
 // AttentionItem is one unified item in the Hub's "Needs You" queue.
@@ -48,6 +48,9 @@ type AttentionItem struct {
 	ApprovalID    string    `json:"approval_id,omitempty"`
 	DeliverableID string    `json:"deliverable_id,omitempty"`
 	Created       time.Time `json:"created,omitzero"`
+	// NeedsYou: it waits on the person's decision (agents.NeedsYouKind);
+	// the one needs-you number counts these. Set by Attention (0.0.22).
+	NeedsYou bool `json:"needs_you,omitempty"`
 }
 
 // SetDeadlineRisks registers an optional provider of deadline_risk items
@@ -63,7 +66,7 @@ func (h *Hub) SetDeadlineRisks(fn func() []AttentionItem) {
 
 func (h *Hub) attentionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/attention", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, h.Attention(), nil)
+		Reply(w, h.Attention(), nil)
 	})
 }
 
@@ -126,7 +129,7 @@ func (h *Hub) Attention() []AttentionItem {
 			continue
 		}
 		if ap.Type == agentd.ApprovalPermission || ap.Type == agentd.ApprovalQuestion || ap.Type == agentd.ApprovalMode {
-			if meta := h.meta(ap.Session); meta != nil && exited(*meta) {
+			if meta := h.Meta(ap.Session); meta != nil && Exited(*meta) {
 				continue
 			}
 		}
@@ -172,38 +175,30 @@ func (h *Hub) Attention() []AttentionItem {
 		})
 	}
 
-	// Map unread human-addressed messages by team so we can display the latest message.
-	unreadByTeam := map[string]map[string]store.BusMessage{}
-	if inbox, err := h.db.Inbox(store.ToHuman, true); err == nil {
-		for _, m := range inbox {
-			if !forPerson(m) || hidden[m.From] {
-				continue
-			}
-			if unreadByTeam[m.Team] == nil {
-				unreadByTeam[m.Team] = map[string]store.BusMessage{}
-			}
-			if unreadByTeam[m.Team][m.From].ID < m.ID {
-				unreadByTeam[m.Team][m.From] = m
-			}
-		}
-	}
+	// Where each team's messages belong (its task, project), and the teams
+	// whose messages are no longer news (merged, or hidden).
+	type teamPlace struct{ task, project, projectName, title string }
+	places := map[string]teamPlace{}
+	quiet := map[string]bool{}
 
 	// 2. Blocked / failed / error / conflict sessions & 4. Review (finished unaccepted teams / unread human messages).
 	seenSessions := map[string]bool{}
 	for _, t := range teams {
 		if t.Status == statusMerged || hidden[t.Lead] {
+			quiet[t.ID] = true
 			continue
 		}
 		sessList, _ := h.db.TeamSessions(t.ID)
 		taskTitle := t.Name
 		var projectID string
-		if task, err := h.db.Task(t.Task); err == nil {
+		if task, err := h.db.Task(t.TaskID()); err == nil {
 			if task.Title != "" {
 				taskTitle = task.Title
 			}
 			projectID = task.Project
 		}
 		pName := projName(projectID)
+		places[t.ID] = teamPlace{task: t.TaskID(), project: projectID, projectName: pName, title: taskTitle}
 
 		activeMembers := 0
 		workingMembers := 0
@@ -211,7 +206,7 @@ func (h *Hub) Attention() []AttentionItem {
 		blockedOrWaiting := false
 		var leadSession string
 		var latestUpdate time.Time
-		accepted := !h.acceptedAt(t.ID).IsZero()
+		accepted := !t.Accepted.IsZero()
 
 		for _, x := range sessList {
 			if x.Kind != store.KindAgent || hidden[x.ID] || x.Status == "handed_off" {
@@ -227,7 +222,7 @@ func (h *Hub) Attention() []AttentionItem {
 			}
 			// The program's own state (agents.StateOf without approvals,
 			// report or outage: those are judged below, as before).
-			in := signals(x, h.meta(x.ID), 0)
+			in := signals(x, h.Meta(x.ID), 0)
 			in.Report, in.Outage = "", false
 			st := agents.StateOf(in)
 			isWorking := agents.Working(st, agents.BackgroundOf(in))
@@ -256,7 +251,7 @@ func (h *Hub) Attention() []AttentionItem {
 						SubKind:     x.ReportStatus,
 						SessionID:   x.ID,
 						TeamID:      t.ID,
-						TaskID:      t.Task,
+						TaskID:      t.TaskID(),
 						ProjectID:   projectID,
 						ProjectName: pName,
 						Agent:       x.Name,
@@ -272,18 +267,18 @@ func (h *Hub) Attention() []AttentionItem {
 						SubKind:     "error",
 						SessionID:   x.ID,
 						TeamID:      t.ID,
-						TaskID:      t.Task,
+						TaskID:      t.TaskID(),
 						ProjectID:   projectID,
 						ProjectName: pName,
 						Agent:       x.Name,
 						Title:       compactLine(pickText(taskTitle, x.Name), 120),
-						Detail:      "session stopped with an error",
+						Detail:      compactLine(pickText(metaError(h.Meta(x.ID)), "session stopped with an error"), 160),
 						Created:     x.Updated,
 					})
 				}
 			}
 			// Merge conflict requires human resolution.
-			if mr := h.mergeRecord(x.ID); mr != nil && len(mr.Conflicts) > 0 {
+			if mr := h.MergeRecordOf(x.ID); mr != nil && len(mr.Conflicts) > 0 {
 				blockedOrWaiting = true
 				add(AttentionItem{
 					ID:          "conflict:" + x.ID,
@@ -291,7 +286,7 @@ func (h *Hub) Attention() []AttentionItem {
 					SubKind:     "conflict",
 					SessionID:   x.ID,
 					TeamID:      t.ID,
-					TaskID:      t.Task,
+					TaskID:      t.TaskID(),
 					ProjectID:   projectID,
 					ProjectName: pName,
 					Agent:       x.Name,
@@ -300,27 +295,6 @@ func (h *Hub) Attention() []AttentionItem {
 					Created:     mr.Time,
 				})
 			}
-		}
-
-		// Unread direct messages to the human in this team.
-		for _, last := range unreadByTeam[t.ID] {
-			fromName := last.From
-			if row, err := h.db.Session(last.From); err == nil && row.Name != "" {
-				fromName = row.Name
-			}
-			add(AttentionItem{
-				ID:          fmt.Sprintf("message:%d", last.ID),
-				Kind:        AttentionMessage,
-				SessionID:   pickText(last.From, leadSession),
-				TeamID:      t.ID,
-				TaskID:      t.Task,
-				ProjectID:   projectID,
-				ProjectName: pName,
-				Agent:       fromName,
-				Title:       compactLine(pickText(taskTitle, fromName), 120),
-				Detail:      compactLine(last.Text, 160),
-				Created:     last.Created,
-			})
 		}
 
 		// Finished & unaccepted team (all done or stopped with deliverables, no active work) -> Review.
@@ -339,7 +313,7 @@ func (h *Hub) Attention() []AttentionItem {
 					SubKind:       "accept",
 					SessionID:     leadSession,
 					TeamID:        t.ID,
-					TaskID:        t.Task,
+					TaskID:        t.TaskID(),
 					ProjectID:     projectID,
 					ProjectName:   pName,
 					Agent:         pickText(taskTitle, t.Name),
@@ -352,10 +326,40 @@ func (h *Hub) Attention() []AttentionItem {
 		}
 	}
 
+	// Unread messages to the person, each its own item (the newest
+	// maxAttentionMessages), of a team or of an agent on its own.
+	if inbox, err := h.db.Inbox(store.ToHuman, true); err == nil {
+		if len(inbox) > maxAttentionMessages {
+			inbox = inbox[len(inbox)-maxAttentionMessages:]
+		}
+		for _, m := range inbox {
+			if !ForPerson(m) || hidden[m.From] || quiet[m.Team] {
+				continue
+			}
+			fromName := pickText(m.FromName, m.From)
+			if row, err := h.db.Session(m.From); err == nil && row.Name != "" {
+				fromName = row.Name
+			}
+			pl := places[m.Team]
+			add(AttentionItem{
+				ID:          fmt.Sprintf("message:%d", m.ID),
+				Kind:        AttentionMessage,
+				SessionID:   m.From,
+				TeamID:      m.Team,
+				TaskID:      pl.task,
+				ProjectID:   pl.project,
+				ProjectName: pl.projectName,
+				Agent:       fromName,
+				Title:       compactLine(pickText(pl.title, fromName), 120),
+				Detail:      compactLine(m.Text, 160),
+				Created:     m.Created,
+			})
+		}
+	}
+
 	// Standalone agentd error sessions not belonging to any team.
-	metas, _ := h.m.Sessions()
-	for _, meta := range metas {
-		if seenSessions[meta.ID] || hidden[meta.ID] || meta.SideOf != "" || meta.Role == agentd.RoleSecretary || meta.Role == agentd.RoleAdvisor {
+	for _, meta := range h.metas() {
+		if seenSessions[meta.ID] || hidden[meta.ID] || agentd.GrantsOf(meta).NotInTeamStatus {
 			continue
 		}
 		if row, err := h.db.Session(meta.ID); err == nil && (row.Status == agents.ProcHandedOff || row.Team != "") {
@@ -418,8 +422,36 @@ func (h *Hub) Attention() []AttentionItem {
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
+	for i := range items {
+		items[i].NeedsYou = agents.NeedsYouKind(items[i].Kind)
+	}
 	return items
 }
+
+// NeedsYouCount is the one needs-you number of a queue: its items that
+// wait on the person (the sidebar, top bar, Overview, tray, a phone's
+// badge).
+func NeedsYouCount(items []AttentionItem) int {
+	n := 0
+	for _, it := range items {
+		if it.NeedsYou {
+			n++
+		}
+	}
+	return n
+}
+
+// metaError is a session's last error ("" without one).
+func metaError(meta *agentd.Meta) string {
+	if meta == nil {
+		return ""
+	}
+	return meta.Error
+}
+
+// maxAttentionMessages is how many unread messages to the person the
+// queue lists at most (the newest).
+const maxAttentionMessages = 100
 
 func pickText(ss ...string) string {
 	for _, s := range ss {

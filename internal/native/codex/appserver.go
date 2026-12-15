@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,10 +33,10 @@ type appServer struct {
 
 // startAppServer runs bin with args in dir and initializes it. h serves
 // what the app-server sends (notifications, approval requests).
-func startAppServer(ctx context.Context, opts Options, dir string, args []string, h acp.Handlers) (*appServer, error) {
+func startAppServer(ctx context.Context, opts Options, dir string, args, env []string, h acp.Handlers) (*appServer, error) {
 	cmd := proc.Hide(exec.Command(opts.bin(), args...))
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), opts.Env...)
+	cmd.Env = append(append(os.Environ(), opts.Env...), env...)
 	tail := &tailBuffer{max: 4 << 10}
 	var errOut io.Writer = os.Stderr
 	if opts.Stderr != nil {
@@ -139,37 +140,87 @@ func (t *tailBuffer) String() string {
 
 // appServerArgs is the app-server command line: Paddock's gateway as the
 // OpenAI base URL when set, and the session's MCP servers, both as -c
-// config overrides so Codex's own config files stay untouched.
-func appServerArgs(baseURL string, servers []acp.McpServer) []string {
-	args := []string{"app-server"}
+// config overrides so Codex's own config files stay untouched. The MCP
+// servers' env values and HTTP headers are not on the command line, where
+// any user's ps shows them (the bus token is one): env is the child's
+// environment those values go in, and the overrides only name them (Codex's
+// env_vars and env_http_headers). A value whose name another server gives
+// a different value stays in the overrides.
+func appServerArgs(baseURL string, servers []acp.McpServer) (args, env []string) {
+	args = []string{"app-server"}
 	if baseURL != "" {
 		args = append(args, "-c", "openai_base_url="+tomlString(baseURL))
 	}
-	for _, s := range servers {
+	given := map[string]string{}
+	// byEnv puts vs in the environment, by name; those it can't stay inline.
+	byEnv := func(vs []acp.EnvVariable) (named []string, inline []acp.EnvVariable) {
+		for _, v := range vs {
+			if !envName.MatchString(v.Name) {
+				inline = append(inline, v)
+				continue
+			}
+			if old, ok := given[v.Name]; ok && old != v.Value {
+				inline = append(inline, v)
+				continue
+			}
+			if _, ok := given[v.Name]; !ok {
+				given[v.Name] = v.Value
+				env = append(env, v.Name+"="+v.Value)
+			}
+			named = append(named, v.Name)
+		}
+		return named, inline
+	}
+	for i, s := range servers {
 		key := "mcp_servers." + mcpKey(s.Name)
 		switch {
 		case s.Command != "":
 			args = append(args, "-c", key+".command="+tomlString(s.Command))
 			args = append(args, "-c", key+".args="+tomlArray(s.Args))
-			if len(s.Env) > 0 {
-				args = append(args, "-c", key+".env="+tomlTable(s.Env))
+			named, inline := byEnv(s.Env)
+			if len(named) > 0 {
+				args = append(args, "-c", key+".env_vars="+tomlArray(named))
+			}
+			if len(inline) > 0 {
+				args = append(args, "-c", key+".env="+tomlTable(inline))
+			}
+			if s.Name == "paddock" {
+				// Paddock's own tools can wait longer than Codex's 60 s
+				// default: the browser waits up to 90 s for the Chrome
+				// extension's next check-in (internal/browser/extwake.go).
+				args = append(args, "-c", key+".tool_timeout_sec="+strconv.Itoa(paddockToolTimeout))
 			}
 		case s.URL != "" && s.Type != "sse": // Codex speaks streamable HTTP, not SSE
 			args = append(args, "-c", key+".url="+tomlString(s.URL))
 			if len(s.Headers) > 0 {
-				args = append(args, "-c", key+".http_headers="+tomlTable(s.Headers))
+				// each header's value in a variable of its own: a header's
+				// name is no variable's
+				refs := make([]acp.EnvVariable, len(s.Headers))
+				for j, h := range s.Headers {
+					v := fmt.Sprintf("PADDOCK_MCP_HEADER_%d_%d", i, j)
+					env = append(env, v+"="+h.Value)
+					refs[j] = acp.EnvVariable{Name: h.Name, Value: v}
+				}
+				args = append(args, "-c", key+".env_http_headers="+tomlTable(refs))
 			}
 		default:
 			fmt.Fprintf(os.Stderr, "codex: skipping MCP server %q: unsupported transport %q\n", s.Name, s.Type)
 		}
 	}
-	return args
+	return args, env
 }
+
+// envName is a name an environment variable can have everywhere.
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 var unsafeKey = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 
 // mcpKey makes an MCP server name usable as one segment of a dotted -c
 // key, which Codex splits on dots without TOML quoting.
+// paddockToolTimeout is the tool timeout, in seconds, Codex gets for
+// Paddock's own MCP server.
+const paddockToolTimeout = 180
+
 func mcpKey(name string) string {
 	if k := unsafeKey.ReplaceAllString(name, "_"); k != "" {
 		return k

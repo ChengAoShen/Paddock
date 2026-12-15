@@ -1,10 +1,11 @@
 package client
 
-import "strings"
-
 // What deserves a notification, decided from two workspaces (the one
-// before a refresh and the one after) so that every event notifies once:
-// an agent's turn ending is a status change, which happens once; a
+// before a refresh and the one after) so that every event notifies once.
+// What needs the person (an approval, an agent stopped, a message) is a
+// new item of the Hub's Needs-You queue (Workspace.Attention), the one
+// source the Secretary's brief and the Hub's phone pushes read too; an
+// agent's turn ending is a status change, which happens once; a
 // subscription running out is told once for as long as its window stays
 // over the threshold.
 
@@ -115,6 +116,8 @@ func Notices(prev, next *Workspace, on NotifyKinds, viewing string, sent map[str
 	if prev == nil {
 		return out
 	}
+	// A turn that ended is a status change; it is not in the Needs-You
+	// queue, so it is told from the two workspaces.
 	before := map[string]Agent{}
 	for _, a := range prev.Agents {
 		before[a.ID] = a
@@ -124,38 +127,65 @@ func Notices(prev, next *Workspace, on NotifyKinds, viewing string, sent map[str
 		if !known || was.Status == a.Status || a.Role == RoleSubagent {
 			continue
 		}
-		switch {
-		case a.Status == StatusError:
-			add(agentNotice(a, NoticeErrors, a.Activity))
-		case (a.Status == StatusIdle || a.Status == StatusDone) && Matters(next, a) && (was.Status == StatusRunning || was.Status == StatusStarting):
+		if (a.Status == StatusIdle || a.Status == StatusDone) && Matters(next, a) && (was.Status == StatusRunning || was.Status == StatusStarting) {
 			add(agentNotice(a, NoticeDone, a.Activity))
 		}
 	}
-	seen := map[string]bool{}
-	for _, ap := range prev.Approvals {
-		seen[ap.ID] = true
-	}
-	for _, ap := range next.Approvals {
-		if !seen[ap.ID] {
-			add(Notice{Kind: NoticeApprovals, SessionID: ap.SessionID, Title: ap.Agent, Detail: ap.Title})
+	// What needs the person comes from the Hub's one Needs-You queue
+	// (Workspace.Attention): an item new since prev is told once.
+	for _, it := range NewAttention(prev, next) {
+		if kind := noticeKindOf(it); kind != "" {
+			add(attentionNotice(it, kind))
 		}
-	}
-	said := map[string]bool{}
-	for _, m := range prev.Messages {
-		said[m.ID] = true
-	}
-	names := map[string]Agent{}
-	for _, a := range next.Agents {
-		names[a.ID] = a
-	}
-	for _, m := range next.Messages {
-		a, ok := names[m.From]
-		if said[m.ID] || !IsHuman(m.To) || strings.EqualFold(m.From, "you") || !ok || a.Role == RoleSubagent || Preview(m.Text) == "" {
-			continue
-		}
-		add(agentNotice(a, NoticeMentions, Preview(m.Text)))
 	}
 	return out
+}
+
+// NewAttention are the items of next's Needs-You queue that were not in
+// prev's, in the queue's order.
+func NewAttention(prev, next *Workspace) []AttentionItem {
+	if prev == nil || next == nil {
+		return nil
+	}
+	seen := make(map[string]bool, len(prev.Attention))
+	for _, it := range prev.Attention {
+		seen[it.ID] = true
+	}
+	var out []AttentionItem
+	for _, it := range next.Attention {
+		if !seen[it.ID] {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// noticeKindOf is the notification kind of a Needs-You item: an approval,
+// a stop (blocked, failed, an error, a conflict), a message; "" for the
+// rest (a deadline, work to review), which are not notified.
+func noticeKindOf(it AttentionItem) string {
+	switch it.Kind {
+	case AttentionApproval:
+		return NoticeApprovals
+	case AttentionBlocked:
+		return NoticeErrors
+	case AttentionMessage:
+		return NoticeMentions
+	}
+	return ""
+}
+
+// attentionNotice is a Needs-You item as a notification: an approval
+// says who asks and what (its title), the rest the task and the detail.
+func attentionNotice(it AttentionItem, kind string) Notice {
+	n := Notice{Kind: kind, SessionID: it.SessionID, AgentName: it.Agent, ProjectName: it.ProjectName, Title: it.Title, Detail: it.Detail}
+	if kind == NoticeApprovals {
+		n.Title, n.Detail = it.Agent, it.Title
+	}
+	if n.Title == "" {
+		n.Title = it.Agent
+	}
+	return n
 }
 
 func titleForNotice(a Agent, tasks map[string]Task) string {

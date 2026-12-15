@@ -1,6 +1,8 @@
 package nui
 
 import (
+	"context"
+	"os"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -37,6 +39,88 @@ func IsHere(w *client.Workspace, name string) bool {
 		return true // this machine is the Hub
 	}
 	return w.Here != "" && strings.EqualFold(MachineName(name), MachineName(w.Here))
+}
+
+// SameMachine tells whether two of the Hub's names of machines are one
+// ("" is the Hub's own), whatever their ".local" or case.
+func SameMachine(w *client.Workspace, a, b string) bool {
+	if w != nil {
+		if a == "" {
+			a = w.Hub.Name
+		}
+		if b == "" {
+			b = w.Hub.Name
+		}
+	}
+	return strings.EqualFold(MachineName(a), MachineName(b))
+}
+
+// FilesHere tells whether the files of a machine of the Hub (device, ""
+// for the Hub's own) can be opened by this app: the desktop app, running
+// on that machine. Not only the Hub's own machine: a computer joined to
+// another Hub has the files of the agents it runs itself, and has not
+// those of the Hub.
+func FilesHere(a *App, w *client.Workspace, device string) bool {
+	if a == nil || w == nil {
+		return false
+	}
+	if pl := a.Platform(); pl.Phone || pl.Browser {
+		return false
+	}
+	if device == "" {
+		device = w.Hub.Name
+	}
+	return IsHere(w, device)
+}
+
+// MachineHome is the home folder on a machine of the Hub (device, "" for
+// the Hub's own), to show its paths as ~/…: this device's own when the
+// files are here; else the one the machine reports (its folder list, read
+// once); else, till then or when it may not be read, the one a path of
+// it shows (/Users/<name>, /home/<name>); "" when none is known. Never
+// this device's home for another machine's paths.
+func MachineHome(a *App, w *client.Workspace, device, dir string) string {
+	if FilesHere(a, w, device) {
+		if h, err := os.UserHomeDir(); err == nil && h != "/" {
+			return h
+		}
+		return ""
+	}
+	if a != nil && w != nil && Can(w, "full") {
+		if _, ok := a.Backend().Source().(client.WorkspaceAPI); ok {
+			d := Load(a, "machine-home:"+device, func(ctx context.Context, s client.Source) (string, error) {
+				fl, ok := s.(client.WorkspaceAPI)
+				if !ok {
+					return "", client.ErrUnsupported
+				}
+				l, err := fl.ListDirs(ctx, device, "")
+				if err != nil {
+					return "", err
+				}
+				return l.Home, nil
+			})
+			if d.Ready && d.Err == nil && d.Value != "" && d.Value != "/" {
+				return d.Value
+			}
+		}
+	}
+	return homeIn(dir)
+}
+
+// homeIn is the home folder a path is in, by the usual places of homes
+// on macOS and Linux; "" for none.
+func homeIn(dir string) string {
+	for _, top := range []string{"/Users/", "/home/"} {
+		rest, ok := strings.CutPrefix(dir, top)
+		if !ok {
+			continue
+		}
+		name, _, _ := strings.Cut(rest, "/")
+		if name != "" && name != "Shared" {
+			return top + name
+		}
+	}
+	return ""
 }
 
 // ThisMachineTag is the grey tag beside this machine's name, as the

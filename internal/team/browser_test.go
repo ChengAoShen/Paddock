@@ -18,9 +18,8 @@ import (
 )
 
 // Sessions on this machine may use the browser when the Hub offers it,
-// npx is installed and its setting is on; sessions on nodes never do. A
-// program that asks for its tools again when told is given them that way,
-// any other through the one tool that runs them.
+// npx is installed and its setting is on; sessions on nodes never do.
+// Every program has it through the one tool that runs the browser's tools.
 func TestBrowserServer(t *testing.T) {
 	home, bin := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "npx"), []byte("#!/bin/sh\n"), 0o755); err != nil {
@@ -31,12 +30,9 @@ func TestBrowserServer(t *testing.T) {
 	h := &Hub{opts: Options{Home: home, Browser: true, BrowserCommand: "paddock", BrowserArgs: []string{"mcp-browser"}},
 		log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	s, ok := h.browserSpec(agentd.Meta{ID: "a", Agent: "codex"})
-	if !ok || s.Mode != mcpbus.BrowserProxy || len(s.Command) != 2 || s.Command[0] != "paddock" || s.Command[1] != "mcp-browser" ||
+	if !ok || len(s.Command) != 2 || s.Command[0] != "paddock" || s.Command[1] != "mcp-browser" ||
 		len(s.Env) != 2 || s.Env[0] != browser.EnvHome+"="+home || s.Env[1] != browser.EnvSession+"=a" {
 		t.Fatalf("browser %+v %v", s, ok)
-	}
-	if s, _ := h.browserSpec(agentd.Meta{ID: "c", Agent: "claude"}); s.Mode != mcpbus.BrowserTools {
-		t.Errorf("claude: %q", s.Mode)
 	}
 	if _, ok := h.browserSpec(agentd.Meta{ID: "b", Node: "laptop"}); ok {
 		t.Error("a node's session got this machine's browser")
@@ -109,7 +105,7 @@ func TestBrowserOnFirstUse(t *testing.T) {
 		t.Fatalf("browser %q after use", s)
 	}
 	notes := 0
-	for _, ev := range e.h.readLog(meta.ID) {
+	for _, ev := range e.h.ReadLog(meta.ID) {
 		if ev.Kind == agentd.EventNotice && strings.Contains(string(ev.Data), agentd.BrowserNote) {
 			notes++
 		}

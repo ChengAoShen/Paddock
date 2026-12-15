@@ -39,8 +39,8 @@ func idleLabel(n int) string {
 	return nui.T("{0} min", n)
 }
 
-// teams is the Hub's handling of team members: how long a finished member
-// stays idle before it sleeps (GET/PUT /v1/reclaim). Only on a source
+// teams is the Hub's handling of idle agents: how long an agent stays
+// idle before it sleeps (GET/PUT /v1/reclaim). Only on a source
 // whose Hub does it, and once it has answered.
 func teams(c *ui.Context, p *nui.Page) {
 	if _, ok := p.App.Backend().Source().(client.SettingsAPI); !ok {
@@ -57,7 +57,7 @@ func teams(c *ui.Context, p *nui.Page) {
 		return
 	}
 	group(c, "", func() {
-		tipRow(c, nui.T("Sleep a member after it is idle for"), nui.T("A finished member sleeps and wakes when it gets a message."), func() {
+		tipRow(c, nui.T("Sleep an agent after it is idle for"), nui.T("An idle agent's process stops and its conversation stays; a message wakes it. Never while it works, waits on an answer or has work out. The Secretary Bot stays on."), func() {
 			if d.Err != nil {
 				nui.Faint(c, nui.T("Shown once the Hub answers."))
 				return

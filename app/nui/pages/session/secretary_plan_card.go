@@ -18,9 +18,9 @@ import (
 // Only 确认 writes it; the Hub refuses a plan changed since (the card
 // says so: ask the Bot again). 取消 drops it.
 
-func planProposalCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pp client.PlanProposal) {
+func planProposalCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, item string, pp client.PlanProposal) {
 	k := nui.Tok(c)
-	busy := st.secretaryOutcomes[pp.ID] != ""
+	busy := st.secretaryOutcomes[item] != ""
 	nui.Card(c).Padding(10, 12).Gap(8).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			label, tone := nui.T("Proposed plan"), nui.ToneAccent
@@ -74,7 +74,7 @@ func planProposalCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace
 					b.Height(44).MinWidth(44)
 				}
 				if b.Clicked() {
-					decidePlan(p, st, pp.ID, accept)
+					decidePlan(p, st, item, accept)
 				}
 			}
 			confirm := nui.BtnPrimary
@@ -116,14 +116,20 @@ func planWhen(pp client.PlanProposal) string {
 	return ""
 }
 
+// decidePlan answers the plan's item in the approval queue (id): the Hub
+// writes it on a confirm.
 func decidePlan(p *nui.Page, st *state, id string, accept bool) {
 	setSecretaryOutcome(st, id, "…")
+	decision := client.DecisionDismiss
+	if accept {
+		decision = client.DecisionConfirm
+	}
 	p.App.DoErr(func(ctx context.Context, s client.Source) error {
-		api, ok := s.(client.WorkspaceAPI)
+		api, ok := s.(client.SessionAPI)
 		if !ok {
 			return nil
 		}
-		return api.DecidePlanProposal(ctx, id, accept)
+		return api.AnswerWith(ctx, client.AnswerInput{ID: id, Decision: decision})
 	}, func(err error) {
 		delete(st.secretaryOutcomes, id)
 		p.App.Refresh() // the card goes, or comes back with why

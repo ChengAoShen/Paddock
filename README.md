@@ -4,10 +4,11 @@
 
 # Paddock
 
-### Be the boss, not the supervisor.
+### See what your agent team is doing at a glance.
 
-We have plenty of horses (LLMs) and the harnesses to tame them. What's missing is a paddock.<br>
-<sub>All Plan · All Agent · All Device</sub>
+**Read reports, not transcripts.** Be the boss, not the supervisor.
+
+<sub>Claude Code · Codex · Kimi Code · OpenCode and more, in one team, on all your devices</sub>
 
 <a href="https://github.com/ChengAoShen/Paddock/releases/latest"><img src="https://img.shields.io/github/v/release/ChengAoShen/Paddock?style=flat-square&color=1f6feb&label=release" alt="Release"></a>
 <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20iOS%20%7C%20Android-111111?style=flat-square" alt="Platforms">
@@ -29,16 +30,24 @@ We have plenty of horses (LLMs) and the harnesses to tame them. What's missing i
 
 <br>
 
+## What it looks like
+
+- **Three cards on the reports page.** One agent is done: its summary, the files it changed and a screenshot. One is stuck and asks you for a token. A reviewer found a problem and sent the work back to its author. You read three cards. You open no conversation.
+- **Approve on your phone.** An agent needs a decision, your phone shows the card, and a tap lets it go on. Swipe right to allow, left to deny.
+- **Claude Code and Codex in one team.** A lead hands work to agents of different vendors. A conversation, with its images, tool results and file changes, can move to another vendor's agent in one click.
+- **Save a team as a template.** When a team works well, save it, start it again with one click, or share it. A shared template carries no keys and no bypass mode.
+
 ## Highlights
 
-- **A new way to manage agents**: no longer one chat at a time by hand. A visual interface shows how the agent team works at a glance: the graph shows who does what, the timeline how it went, the board where things stand, and approvals wait in one place.
-- **Many ways to work, one click to start**: a single agent, a lead with workers, best of N, pipelines, work toward a goal, and rules that start work by themselves. Each starts in one click.
-- **Switch agents, keep going**: context moves over directly. Hand a conversation, with its images, tool results and file changes, to another vendor's agent in one click.
-- **A distributed agent network**: agents on different machines work together, all of them in one network. Follow progress and swipe to approve from your phone: an agent team in your pocket.
-- **A Secretary Bot**: a standing secretary with a long memory that watches every team for you and reports only what needs you.
-- **One quota pool, and you can see where requests go**: Claude, ChatGPT, Gemini, Kimi, GLM, OpenCode Go and other subscriptions, plus local models, in one pool. When one account runs out, the next takes over.
-- **Popular skills and MCP servers, one click**: a built-in catalog of popular skills and MCP servers, ready to use in one click. Making videos, writing papers, plotting experiments: it is all there.
-- **Native Go**: the interface is drawn natively, no web view, doing the most with the least memory.
+- **Reports first**: every agent ends a task with a short report: done, failed or stuck, three lines of summary, the files it changed, what it delivered. Accept it, send it back with a note, or open the conversation only when you want to.
+- **See the whole team**: the graph shows who does what, the timeline how it went, the board where things stand. Approvals that are really yours wait in one place; the rest are handled by the agent that gave the task.
+- **Many ways to work, one click to start**: a single agent, a lead with workers, best of N, pipelines, work toward a goal, and rules that start work by themselves.
+- **Every vendor, one team**: Claude Code, Codex, Antigravity, Kimi Code, OpenCode and more, side by side. Each runs on its own subscription by default.
+- **Machines and phone in one network**: agents on different machines work together. Follow progress and approve from your phone.
+- **A Secretary Bot** (off until you turn it on): watches every team and reports only what needs you.
+- **Accounts picked for you**: with several accounts for one vendor, Paddock picks the best one for each new conversation and switches when one runs out. A model from another vendor can borrow its account.
+- **Popular skills and MCP servers, one click**: a built-in catalog, installed to every agent program you use.
+- **Native Go**: the interface is drawn natively, no web view, with a small memory footprint.
 
 ## Quick start
 
@@ -122,7 +131,7 @@ Agents on your own machine, the office machine and a lab server work together: d
 
 The backend, the gateway and the desktop and phone apps are all written in Go, and the interface is drawn natively on the GPU, with no web view: the most features with the least memory.
 
-Privacy: Paddock sends no telemetry. Two switches in **Settings › Privacy**, both off by default, mask secrets before a prompt reaches a vendor and share your pool with your other machines on the local network ([details](https://paddock.ing/docs/privacy/)).
+Privacy: Paddock sends no telemetry. Two switches, both off by default, mask secrets before a prompt reaches a vendor (**Settings › Network & privacy**) and share your pool with your other machines on the local network (**Devices**) ([details](https://paddock.ing/docs/privacy/)).
 
 ## Compared with similar projects
 

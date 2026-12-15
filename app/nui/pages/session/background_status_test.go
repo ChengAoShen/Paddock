@@ -7,11 +7,12 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 )
 
 // bgSource is an idle agent (its turn is over) with a background task.
-func bgSource(status string) func(*client.Mock) client.Source {
-	return func(m *client.Mock) client.Source {
+func bgSource(status string) func(*sample.Mock) client.Source {
+	return func(m *sample.Mock) client.Source {
 		return with{m, func(d *client.SessionDetail) {
 			d.Busy, d.Agent.Status = false, client.StatusIdle
 			d.Tasks = []client.BackgroundTask{{ID: "k1", Title: "npm run dev", Status: status, Started: time.Now()}}

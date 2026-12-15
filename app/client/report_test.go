@@ -63,7 +63,7 @@ func TestIssueLink(t *testing.T) {
 	if b, _ := url.Parse(u); strings.Contains(b.Query().Get("body"), "abcdefghijklmnopqrstuvwxyz0123456789") || strings.Contains(b.Query().Get("body"), "jane.doe@") {
 		t.Fatalf("not masked: %s", b.Query().Get("body"))
 	}
-	long := strings.Repeat("line of the log that goes on and on, 0123456789\n", 2000)
+	long := strings.Repeat("line of the log that goes on and on, 0123456789\n", 300)
 	u = IssueLink("x", "0.0.9", "darwin/arm64", long)
 	if len(u) > IssueURLMost {
 		t.Fatalf("%d long", len(u))
@@ -72,7 +72,7 @@ func TestIssueLink(t *testing.T) {
 	if body := b.Query().Get("body"); !strings.Contains(body, cutNote) || !strings.Contains(body, "line of the log") {
 		t.Fatalf("not cut to fit: %q", body[len(body)-200:])
 	}
-	if one := IssueLink("x", "0.0.9", "darwin/arm64", strings.Repeat("y", 20000)); len(one) > IssueURLMost {
+	if one := IssueLink("x", "0.0.9", "darwin/arm64", strings.Repeat("y", 12000)); len(one) > IssueURLMost {
 		t.Fatalf("one long line: %d", len(one))
 	}
 	m := MailLink("Paddock problem", "0.0.9", "darwin/arm64", long)

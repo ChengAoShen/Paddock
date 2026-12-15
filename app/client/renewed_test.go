@@ -35,6 +35,6 @@ func TestRenewedWindowIsNotRested(t *testing.T) {
 	// read before the renewal, the account rests; after, by the clock alone
 	w := Account{Windows: []QuotaWindow{{Kind: "week", UsedPercent: 100, ResetAt: past}}}
 	if Resting(&w, time.Now()) {
-		t.Fatal("QuotaLeft counted a renewed window")
+		t.Fatal("Resting counted a renewed window")
 	}
 }

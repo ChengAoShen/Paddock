@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/pages/session"
 )
@@ -66,7 +67,7 @@ func TestMaterialShots(t *testing.T) {
 	}
 	shots = append(shots,
 		matShot{name: "phone-board", path: "/board", theme: "dark", w: 402, h: 874, scale: 3, phone: true},
-		matShot{name: "phone-secretary", path: "/session/" + client.MockSecretaryID, theme: "dark", w: 402, h: 874, scale: 3, phone: true},
+		matShot{name: "phone-secretary", path: "/session/" + sample.MockSecretaryID, theme: "dark", w: 402, h: 874, scale: 3, phone: true},
 	)
 	// the README: light (and the graph in dark too, for GitHub's dark mode)
 	for _, s := range []struct{ name, path, theme string }{
@@ -86,7 +87,7 @@ func TestMaterialShots(t *testing.T) {
 			}
 			nui.SetLang(lang)
 			client.SetLanguage(lang, lang != "zh")
-			m := client.NewMock(false)
+			m := sample.New(false)
 			m.SetSecretary(true)
 			m.SetCatalogState(false, false, 0, 0)
 			nui.SyncReads = true

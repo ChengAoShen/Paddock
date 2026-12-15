@@ -19,7 +19,7 @@ var (
 	dirsPath     = regexp.MustCompile(`^/v1/(nodes/.+/)?dirs/?$`)
 	invitePath   = regexp.MustCompile(`^/v1/nodes/invite/?$`)
 	// exportPath hands a machine's sign-in files over: the Hub's agentd
-	// asks a node for one (internal/poolshare); no device may.
+	// asks a node for one (internal/signinimport); no device may.
 	exportPath = regexp.MustCompile(`^/v1/(nodes/.+/)?signins/export`)
 )
 
@@ -65,7 +65,8 @@ func AgentdPolicy(perm pairing.Perm, r *http.Request) bool {
 }
 
 // HubPolicy is for the Hub's own API (service "hub"): every device reads
-// who it is and sets where its own notifications go; the rest (the paired
+// who it is, sets where its own notifications go and asks for bundled
+// reads (each checked as its own request would be); the rest (the paired
 // devices, who is connected, a pairing offer for another device, a
 // device's permission, a revocation) needs full permission. A view or
 // approve device cannot bring another device in, even one with less.
@@ -74,6 +75,8 @@ func HubPolicy(perm pairing.Perm, r *http.Request) bool {
 	case r.URL.Path == "/v1/whoami" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
 		return perm.Allows(pairing.PermView)
 	case r.URL.Path == "/v1/push" && (r.Method == http.MethodPut || r.Method == http.MethodDelete):
+		return perm.Allows(pairing.PermView)
+	case r.URL.Path == "/v1/bundle" && r.Method == http.MethodPost:
 		return perm.Allows(pairing.PermView)
 	}
 	return perm.Allows(pairing.PermFull)
@@ -114,11 +117,14 @@ var gatewayRoutes = []struct {
 	// A usage read when the Hub's is old: what the status shows anyway,
 	// read sooner (no oftener than every 30 seconds).
 	{http.MethodPost, "/paddock/usage/refresh", pairing.PermView},
+	// who a vendor's next direct conversation uses (gateway direct.go)
+	{http.MethodGet, "/paddock/direct", pairing.PermView},
 
 	{http.MethodPut, "/paddock/settings", pairing.PermFull},
 	{http.MethodPost, "/paddock/accounts/rescan", pairing.PermFull},
 	{http.MethodPost, "/paddock/accounts/import", pairing.PermFull},
 	{http.MethodPut, "/paddock/accounts/own", pairing.PermFull},
+	{http.MethodPut, "/paddock/direct/{}/switch", pairing.PermFull},
 	{http.MethodDelete, "/paddock/accounts/{}/{}", pairing.PermFull},
 	{http.MethodPut, "/paddock/groups/{}", pairing.PermFull},
 	{http.MethodDelete, "/paddock/groups/{}", pairing.PermFull},
@@ -134,7 +140,7 @@ var gatewayRoutes = []struct {
 	{http.MethodGet, "/paddock/signin/{}", pairing.PermFull},
 	{http.MethodPost, "/paddock/signin/{}/paste", pairing.PermFull},
 	{http.MethodDelete, "/paddock/signin/{}", pairing.PermFull},
-	// sharing the pool on the local network (gateway/share.go): who may
+	// sharing the pool on the local network (gateway/poollend.go): who may
 	// borrow it is the owner's to see and change
 	{http.MethodGet, "/paddock/share", pairing.PermFull},
 	{http.MethodPut, "/paddock/share", pairing.PermFull},

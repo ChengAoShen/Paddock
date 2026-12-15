@@ -1,6 +1,7 @@
 package home
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -41,7 +42,7 @@ func suggestions(w *client.Workspace) int {
 	if w == nil || w.Secretary == nil || !w.Secretary.Enabled {
 		return 0
 	}
-	return len(w.Secretary.Proposals) + w.Secretary.Unread
+	return len(client.ProposalItems(w)) + w.Secretary.Unread
 }
 
 func botExtra(c *ui.Context, p *nui.Page, w *client.Workspace, _, _ int) {
@@ -120,6 +121,10 @@ func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 		}
 	}
 	ui.Column(c).Gap(9).Grow(1).MinHeight(0).MinWidth(0).Clip().Children(func() {
+		// The goals it drives first (秘书总控), with a way to give one.
+		if on && !p.Phone && hh > 1 {
+			kit.GoalsStrip(c, p, w, max(hh-1, 1))
+		}
 		switch {
 		case !on:
 			botOff(c, p, w, false)
@@ -133,7 +138,7 @@ func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 				kit.SecretaryAvatar(c, 22)
 				lines := botLines(p.Phone, hh)
 				// Its words, not its Markdown: no ** or ` in a widget.
-				said := plainReply(sec.Last)
+				said := plainReply(client.SecretaryPreview(sec.Last))
 				ui.Text(c, said).FontSize(nui.FSSm).LineHeight(1.55).TextColor(k.Text).MaxLines(lines).Shrink(1).MinWidth(0)
 			})
 		}
@@ -145,15 +150,15 @@ func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 		if hh >= 3 {
 			proposalCard(c, p, w, st, session, route)
 		}
-		if hh >= 4 && on && len(sec.Proposals) > 0 {
-			pr := sec.Proposals[0]
+		if items := client.ProposalItems(w); hh >= 4 && on && len(items) > 0 {
+			pr := items[0].Proposal
 			kit.Panel(c, k.AccentSoft).Children(func() {
-				ui.Text(c, nui.T("Suggestion: {0}", pr.Reason)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).MaxLines(2)
-				if pr.Pattern != "" {
-					ui.Text(c, pr.Pattern).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine()
+				ui.Text(c, nui.T("Suggestion: {0}", cmp.Or(pr.Reason(), items[0].Title))).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).MaxLines(2)
+				if pr.Rule != nil && pr.Rule.Pattern != "" {
+					ui.Text(c, pr.Rule.Pattern).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine()
 				}
 				if nui.Btn(c, nui.T("See it"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
-					p.Go(route)
+					p.Go("/reports") // the confirm card is on the report page
 				}
 			})
 		}

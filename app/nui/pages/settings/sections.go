@@ -21,7 +21,7 @@ const (
 	secGeneral section = "general" // appearance, language, home page, messages, notifications
 	secAgents  section = "agents"  // idle sleep, auto-merge, cleanup, remembered approvals
 	secBot     section = "bot"     // the Secretary Bot
-	secNetwork section = "network" // proxy, relay, the pool on the local network, masking
+	secNetwork section = "network" // proxy, masking (the relay and the local network are on Devices)
 	secStorage section = "storage" // storage, cleanup, the log, diagnostics, reporting
 	secAbout   section = "about"   // the version, updates, the data source
 )
@@ -51,12 +51,24 @@ func sectionOf(q string) section {
 		return secAgents
 	case "bot", "secretary":
 		return secBot
-	case "network", "privacy", "proxy", "relay", "remote", "phones", "lan", "share", "mask":
+	case "network", "privacy", "proxy", "mask":
 		return secNetwork
 	case "storage", "cleanup", "diagnostics", "diagnose", "log", "logs", "report", "feedback":
 		return secStorage
 	case "about", "app", "updates", "version", "data", "source":
 		return secAbout
+	}
+	return ""
+}
+
+// devicesLink is where a link to what moved to Devices goes (the relay,
+// phones, the pool on the local network), "" for the rest.
+func devicesLink(q string) string {
+	switch q {
+	case "relay", "remote", "phones":
+		return "/devices?area=phones"
+	case "lan", "share":
+		return "/devices?area=machines"
 	}
 	return ""
 }
@@ -203,10 +215,8 @@ func sectionBody(c *ui.Context, p *nui.Page, st *state, s section) {
 	case secBot:
 		secretary(c, p) // secretary.go
 	case secNetwork:
-		network(c, p, st)       // network.go
-		remoteSection(c, p, st) // the relay
-		lanCard(c, p, st)       // lanshare.go
-		privacy(c, p, st)       // privacy.go
+		network(c, p, st) // network.go
+		privacy(c, p, st) // privacy.go
 	case secStorage:
 		storage(c, p)     // storage.go
 		diagnostics(c, p) // diagnose.go

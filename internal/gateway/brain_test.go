@@ -3,7 +3,6 @@ package gateway
 import (
 	"encoding/json"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -41,8 +40,8 @@ func multiVendorCfg(t *testing.T, down *sync.Map) *config.Config {
 //     NOT flip mid-session when turn 2 grows heavy ("refactor architecture").
 //  2. Stateless housekeeping requests (title, summary, compaction) with the
 //     same session ID route to TierLight WITHOUT overwriting the session's
-//     sticky seat, so turn 3 stays on turn 1's model.
-//  3. Even in group/best, ranking NEVER overrides an active sticky seat once
+//     sticky slot, so turn 3 stays on turn 1's model.
+//  3. Even in group/best, ranking NEVER overrides an active sticky slot once
 //     a previously-down stronger model comes back online.
 //  4. Stickiness still yields when the sticky account is spent or resting.
 func TestPromptCacheStrongStickiness(t *testing.T) {
@@ -58,26 +57,25 @@ func TestPromptCacheStrongStickiness(t *testing.T) {
 		t.Fatalf("turn 1: got %s, want key-mid", got)
 	}
 	// Turn 2: heavy prompt on the SAME session -> MUST stay locked on key-mid!
-	heavyMsgs := `[{"role":"user","content":"Refactor the scheduler architecture and explain why it deadlocks. ` + strings.Repeat("Context line. ", 150) + `"}]`
-	if got := ask(t, gw.URL, "group/auto", sess, heavyMsgs); got != "key-mid" {
+	if got := ask(t, gw.URL, "group/auto", sess, heavyAsk); got != "key-mid" {
 		t.Fatalf("turn 2 heavy must stay sticky on key-mid for prompt cache, got %s", got)
 	}
 	if e := g.Routes()[0]; e.Why != WhySticky || e.Upstream != "claude-sonnet-5" {
 		t.Fatalf("turn 2 route entry: %+v", e)
 	}
 	// Housekeeping request on the SAME session -> MUST split to small/haiku
-	// WITHOUT overwriting the session's sticky seat!
+	// WITHOUT overwriting the session's sticky slot!
 	bgMsgs := `[{"role":"user","content":"Extract a 2-3 word title for this conversation."}]`
 	if got := ask(t, gw.URL, "group/auto", sess, bgMsgs); got != "key-small" {
 		t.Fatalf("background title request: got %s, want key-small", got)
 	}
 	// Turn 3: normal turn on the SAME session -> MUST still hit key-mid!
-	if got := ask(t, gw.URL, "group/auto", sess, heavyMsgs); got != "key-mid" {
+	if got := ask(t, gw.URL, "group/auto", sess, heavyAsk); got != "key-mid" {
 		t.Fatalf("turn 3 after background request must stay on key-mid, got %s", got)
 	}
 	// Exhaust key-mid: stickiness MUST yield cleanly to another account.
 	g.provider("mid").Accounts()[0].State.SetWindow("5h", pool.Window{Kind: pool.Kind5h, UsedPercent: 100, ResetAt: pool.Now().Add(time.Hour)})
-	if got := ask(t, gw.URL, "group/auto", sess, heavyMsgs); got != "key-big" {
+	if got := ask(t, gw.URL, "group/auto", sess, heavyAsk); got != "key-big" {
 		t.Fatalf("after mid exhausted, heavy should move to key-big, got %s", got)
 	}
 
@@ -104,15 +102,13 @@ func TestScarceModelIsolation(t *testing.T) {
 	cfg := multiVendorCfg(t, nil)
 	g, gw := newGateway(t, cfg)
 
-	heavyMsgs := `[{"role":"user","content":"Refactor the scheduler architecture and explain why it deadlocks. ` + strings.Repeat("Context line. ", 150) + `"}]`
-
 	// Claude hitting group/auto heavy: MUST pick claude-opus-5-5, NEVER claude-fable-5-2!
-	ask(t, gw.URL, "group/auto", map[string]string{"x-paddock-agent": "claude"}, heavyMsgs)
+	ask(t, gw.URL, "group/auto", map[string]string{"x-paddock-agent": "claude"}, heavyAsk)
 	if got := g.Routes()[0].Upstream; got != "claude-opus-5-5" {
 		t.Fatalf("claude group/auto heavy: got %q, want claude-opus-5-5 (must not pick fable)", got)
 	}
 	// Codex hitting group/auto heavy: MUST pick native gpt-6.2-sol, NEVER fable or astra!
-	ask(t, gw.URL, "group/auto", map[string]string{"x-paddock-agent": "codex"}, heavyMsgs)
+	ask(t, gw.URL, "group/auto", map[string]string{"x-paddock-agent": "codex"}, heavyAsk)
 	if got := g.Routes()[0].Upstream; got != "gpt-6.2-sol" {
 		t.Fatalf("codex group/auto heavy: got %q, want gpt-6.2-sol (native & non-scarce)", got)
 	}
@@ -227,7 +223,7 @@ func TestPoolSummaryAndLivePreview(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &tr); err != nil {
 		t.Fatal(err)
 	}
-	if len(tr.Seats) == 0 || tr.Seats[0].Model != "gpt-6.2-sol" || !tr.Seats[0].NativeHarness || tr.Seats[0].CostTier != string(pool.CostExpiringSub) {
-		t.Errorf("try preview for codex: %+v", tr.Seats)
+	if len(tr.Slots) == 0 || tr.Slots[0].Model != "gpt-6.2-sol" || !tr.Slots[0].NativeHarness || tr.Slots[0].CostTier != string(pool.CostExpiringSub) {
+		t.Errorf("try preview for codex: %+v", tr.Slots)
 	}
 }

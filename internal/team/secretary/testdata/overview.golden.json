@@ -1,0 +1,25 @@
+{
+  "now": "T",
+  "projects": [
+    "PROJECT (DIR)"
+  ],
+  "agents": [
+    {
+      "session": "SESSION",
+      "title": "Dummy work",
+      "kind": "solo",
+      "agent": "fake",
+      "status": "idle",
+      "state": "idle",
+      "project": "PROJECT",
+      "turns": 0,
+      "updated": "T",
+      "mode": "ask"
+    }
+  ],
+  "teams": 0,
+  "solo_conversations": 1,
+  "attention_items": 0,
+  "approvals_waiting": 0,
+  "unread_messages_to_person": 0
+}

@@ -24,3 +24,6 @@ func TestBusTextZh(t *testing.T) {
 		t.Errorf("English changed: %q", got)
 	}
 }
+
+// setLang sets the pages' language alone.
+func setLang(l string) { lang.Store(l) }

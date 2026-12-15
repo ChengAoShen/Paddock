@@ -7,7 +7,7 @@ import "testing"
 func TestSecretaryNameFollowsLanguage(t *testing.T) {
 	setLang("zh")
 	defer setLang("en")
-	if got := zh("Secretary Bot"); got != "秘书 Bot" {
+	if got := Zh("Secretary Bot"); got != "秘书 Bot" {
 		t.Fatalf("zh name = %q", got)
 	}
 }

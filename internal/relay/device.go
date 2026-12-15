@@ -36,6 +36,10 @@ type DeviceConn struct {
 	up     atomic.Bool
 	mu     sync.Mutex
 	ws     *websocket.Conn
+	// parked: the link to the relay was let go on purpose (Park) and is
+	// made again when there is something to send, or at Unpark.
+	parked atomic.Bool
+	unpark chan struct{}
 }
 
 // DialDevice connects to the Hub's relay room. It fails if the first
@@ -60,7 +64,7 @@ func DialDevice(ctx context.Context, o DeviceOptions) (*DeviceConn, error) {
 		return nil, err
 	}
 	lctx, cancel := context.WithCancel(context.Background())
-	d := &DeviceConn{opts: o, url: u, cancel: cancel}
+	d := &DeviceConn{opts: o, url: u, cancel: cancel, unpark: make(chan struct{}, 1)}
 	d.channel = newChannel(newSessionID(), d.write)
 	d.channel.announceFirst = true
 	d.channel.onClose = cancel
@@ -81,6 +85,9 @@ func (d *DeviceConn) write(f []byte) error {
 	ws := d.ws
 	d.mu.Unlock()
 	if ws == nil {
+		if d.parked.Load() {
+			d.Unpark() // sent once the link is back (the channel resends)
+		}
 		return errors.New("relay: offline")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -105,6 +112,17 @@ func (d *DeviceConn) loop(ctx context.Context, ws *websocket.Conn) {
 		if ctx.Err() != nil {
 			return
 		}
+		now := false
+		if d.parked.Load() {
+			// Let go on purpose: no redialling, and no giving up, until
+			// there is something to send; then at once.
+			select {
+			case <-ctx.Done():
+				return
+			case <-d.unpark:
+			}
+			downSince, attempt, now = time.Time{}, 0, true
+		}
 		if downSince.IsZero() {
 			downSince = time.Now()
 		}
@@ -112,10 +130,12 @@ func (d *DeviceConn) loop(ctx context.Context, ws *websocket.Conn) {
 			d.channel.finish(errors.New("relay: unreachable"))
 			return
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(backoff(attempt)):
+		if !now {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(backoff(attempt)):
+			}
 		}
 		attempt++
 		dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -126,6 +146,10 @@ func (d *DeviceConn) loop(ctx context.Context, ws *websocket.Conn) {
 				d.channel.finish(err)
 				return
 			}
+			continue
+		}
+		if d.parked.Load() {
+			c.Close(websocket.StatusNormalClosure, "away")
 			continue
 		}
 		d.setWS(c)
@@ -169,6 +193,44 @@ func (d *DeviceConn) serve(ctx context.Context, ws *websocket.Conn) {
 			continue
 		}
 		d.channel.handle(kind, seq, body)
+	}
+}
+
+// Park lets the link to the relay go while the session stays: a phone in
+// the background, which wants nothing from the Hub meanwhile. The relay
+// tells the Hub the device left, and the Hub sends it nothing (each
+// message the relay stored for it would be billed). The link is made
+// again at Unpark, or when the session has something to send; what the
+// Hub sent meanwhile is resent then. A link being made is let go once
+// it is up.
+func (d *DeviceConn) Park() {
+	if d.parked.Swap(true) {
+		return
+	}
+	// No resend or ACK while parked: either would make the link again
+	// (write unparks); what is due goes out once it is back.
+	d.channel.hold(true)
+	select {
+	case <-d.unpark: // an old wake
+	default:
+	}
+	d.mu.Lock()
+	ws := d.ws
+	d.mu.Unlock()
+	if ws != nil {
+		ws.Close(websocket.StatusNormalClosure, "away")
+	}
+}
+
+// Unpark makes the link to the relay again after Park.
+func (d *DeviceConn) Unpark() {
+	if !d.parked.Swap(false) {
+		return
+	}
+	d.channel.hold(false)
+	select {
+	case d.unpark <- struct{}{}:
+	default:
 	}
 }
 

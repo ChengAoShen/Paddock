@@ -20,6 +20,13 @@ func (h *Hub) SetMachines(f func() []Machine) {
 	h.mu.Unlock()
 }
 
+// MachinesFunc is what SetMachines gave (nil before it).
+func (h *Hub) MachinesFunc() func() []Machine {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.machinesFn
+}
+
 // machines are the Hub and the machines a team's members run on, with
 // how many of them each runs.
 func (h *Hub) machines(members []MemberState) []Machine {
@@ -29,7 +36,7 @@ func (h *Hub) machines(members []MemberState) []Machine {
 	known := map[string]Machine{}
 	if f != nil {
 		for _, m := range f() {
-			known[normDevice(m.Name)] = m
+			known[NormDevice(m.Name)] = m
 		}
 	}
 	count := map[string]int{"local": 0}
@@ -88,7 +95,7 @@ func (h *Hub) messageViews(msgs []store.BusMessage) []MessageView {
 		}
 		d := ""
 		if x, err := h.db.Session(id); err == nil {
-			d = device(x)
+			d = DeviceOf(x)
 		}
 		devs[id] = d
 		return d
@@ -98,9 +105,9 @@ func (h *Hub) messageViews(msgs []store.BusMessage) []MessageView {
 		v := MessageView{BusMessage: m, FromDevice: dev(m.From), ToDevice: dev(m.To)}
 		switch {
 		case m.To == store.ToAll && v.FromDevice != "":
-			if ms, err := h.members(m.Team); err == nil {
+			if ms, err := h.Members(m.Team); err == nil {
 				for _, x := range ms {
-					if x.ID != m.From && device(x) != v.FromDevice {
+					if x.ID != m.From && DeviceOf(x) != v.FromDevice {
 						v.CrossMachine = true
 					}
 				}

@@ -3,10 +3,13 @@ package planner
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"paddock/internal/agentd"
@@ -23,6 +26,9 @@ type HubPlanner struct {
 	gwBase  string
 	http    *http.Client
 	devices func() map[string]bool
+	// pool is the gateway's pool summary read in-process (SetPool); nil
+	// asks gwBase over HTTP.
+	pool atomic.Pointer[func(ctx context.Context) any]
 
 	mu      sync.Mutex
 	cached  PlanResult
@@ -70,11 +76,15 @@ func (p *HubPlanner) cachedOrEval(now time.Time) PlanResult {
 
 // Evaluate computes a live PlanResult from store Events and gateway PoolSummary.
 func (p *HubPlanner) Evaluate(ctx context.Context, now time.Time) PlanResult {
-	var events []store.Event
+	var events []store.Deadline
 	if p.hub != nil && p.hub.Store() != nil {
-		events, _ = p.hub.Store().ListEvents(store.EventFilter{})
+		events, _ = p.hub.Store().Deadlines(store.DeadlineFilter{})
 	}
-	res := Plan(now, events, nil, p.snapshot(ctx))
+	snap := PoolSnapshot{MaxRemainingPct: -1}
+	if slices.ContainsFunc(events, active) {
+		snap = p.snapshot(ctx) // with no event to plan, the pool is not asked
+	}
+	res := Plan(now, events, nil, snap)
 	p.mu.Lock()
 	p.cached, p.cacheAt = res, now
 	p.mu.Unlock()
@@ -108,21 +118,45 @@ func (p *HubPlanner) StartRunner(dispatch Dispatch, state RunState) func() {
 	return r.Close
 }
 
-func (p *HubPlanner) fetchPoolSnapshot(ctx context.Context) PoolSnapshot {
-	snap := PoolSnapshot{MaxRemainingPct: -1}
+// SetPool has the planner read the gateway's pool summary from fn (the
+// gateway in this process: gateway.PoolSummary, any value that encodes as
+// GET /paddock/pool/summary's answer) instead of over HTTP.
+func (p *HubPlanner) SetPool(fn func(ctx context.Context) any) {
+	if p != nil && fn != nil {
+		p.pool.Store(&fn)
+	}
+}
+
+// poolSummary is the pool summary's JSON: in-process (SetPool) or from
+// the gateway's API.
+func (p *HubPlanner) poolSummary(ctx context.Context) ([]byte, bool) {
+	if fn := p.pool.Load(); fn != nil {
+		b, err := json.Marshal((*fn)(ctx))
+		return b, err == nil
+	}
 	if p.gwBase == "" {
-		return snap
+		return nil, false
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.gwBase+"/paddock/pool/summary", nil)
 	if err != nil {
-		return snap
+		return nil, false
 	}
 	res, err := p.http.Do(req)
 	if err != nil {
-		return snap
+		return nil, false
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
+		return nil, false
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	return b, err == nil
+}
+
+func (p *HubPlanner) fetchPoolSnapshot(ctx context.Context) PoolSnapshot {
+	snap := PoolSnapshot{MaxRemainingPct: -1}
+	b, ok := p.poolSummary(ctx)
+	if !ok {
 		return snap
 	}
 	var sum struct {
@@ -133,7 +167,7 @@ func (p *HubPlanner) fetchPoolSnapshot(ctx context.Context) PoolSnapshot {
 		} `json:"providers"`
 		IdleExpiring []pool.ExpiringQuota `json:"idle_expiring"`
 	}
-	if err := json.NewDecoder(res.Body).Decode(&sum); err != nil {
+	if err := json.Unmarshal(b, &sum); err != nil {
 		return snap
 	}
 	snap.IdleExpiring = sum.IdleExpiring

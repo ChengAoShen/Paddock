@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 	"paddock/app/nui/pages/board/graph"
@@ -28,7 +29,7 @@ func TestGraphSelectedShots(t *testing.T) {
 		for _, sz := range [][2]int{{1440, 900}, {1000, 760}} {
 			client.SetLanguage(lang, lang == "en")
 			nui.SetLang(lang)
-			b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+			b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 			a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 			a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
 			tt := ui.NewTester(a.View, sz[0], sz[1])

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -58,7 +57,7 @@ func TestSnapshotWire(t *testing.T) {
 // /v1/snapshot answers (status code and body).
 func snapHub(t *testing.T, snapshot func() (int, string)) (*Live, *atomic.Int32) {
 	var asked atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	hc := streamClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/agents":
 			w.Write([]byte(`[{"id":"claude","name":"Claude Code","installed":true}]`))
@@ -77,8 +76,8 @@ func snapHub(t *testing.T, snapshot func() (int, string)) (*Live, *atomic.Int32)
 			http.NotFound(w, r)
 		}
 	}))
-	t.Cleanup(srv.Close)
-	l := NewLive(LiveOptions{Kind: "hub", Name: "Studio", Gateway: srv.URL, Agentd: srv.URL, HTTP: &http.Client{Timeout: time.Second}})
+	hc.Timeout = time.Second
+	l := NewLive(LiveOptions{Kind: "hub", Name: "Studio", Gateway: "http://hub", Agentd: "http://hub", HTTP: hc})
 	t.Cleanup(func() { l.Close() })
 	return l, &asked
 }
@@ -158,7 +157,7 @@ func TestSnapshotStatesWin(t *testing.T) {
 // (k_1), led by s1, idle; teamStatus is the team row's status and
 // snapshot what /v1/snapshot answers.
 func teamHub(t *testing.T, teamStatus string, snapshot func() (int, string)) *Live {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	hc := streamClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/agents":
 			w.Write([]byte(`[{"id":"claude","name":"Claude Code","installed":true}]`))
@@ -177,8 +176,8 @@ func teamHub(t *testing.T, teamStatus string, snapshot func() (int, string)) *Li
 			http.NotFound(w, r)
 		}
 	}))
-	t.Cleanup(srv.Close)
-	l := NewLive(LiveOptions{Kind: "hub", Name: "Studio", Gateway: srv.URL, Agentd: srv.URL, HTTP: &http.Client{Timeout: time.Second}})
+	hc.Timeout = time.Second
+	l := NewLive(LiveOptions{Kind: "hub", Name: "Studio", Gateway: "http://hub", Agentd: "http://hub", HTTP: hc})
 	t.Cleanup(func() { l.Close() })
 	return l
 }
@@ -234,10 +233,10 @@ func TestOldHubTeamDone(t *testing.T) {
 	}
 }
 
-// A snapshot kept through failed reads is dropped once it is older than
-// snapMaxAge: the workspace derives states itself rather than show stale
-// ones.
-func TestSnapshotKeptOnlySoLong(t *testing.T) {
+// A snapshot is kept through failed reads, however old: a Hub that has
+// snapshots gets its states from the last one, never worked out here
+// (oldhub.go derives them only for a Hub without any).
+func TestSnapshotKeptThroughFailures(t *testing.T) {
 	var fail atomic.Bool
 	body := `{"version":1,"agents":[{"ID":"s1","Task":"s1","Role":"lead","State":"running","Waiting":3}],
 	  "tasks":[{"ID":"s1","Lead":"s1","State":"running"}]}`
@@ -258,11 +257,11 @@ func TestSnapshotKeptOnlySoLong(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w.Snapshot != nil {
-		t.Fatal("a snapshot older than snapMaxAge was kept")
+	if w.Snapshot == nil {
+		t.Fatal("the last snapshot was dropped on a failed read")
 	}
-	if a := snapAgent(t, w, "s1"); a.State != agents.NeedsYou || a.Waiting != 1 {
-		t.Fatalf("derived s1 state %s waiting %d", a.State, a.Waiting)
+	if a := snapAgent(t, w, "s1"); a.State != agents.Running || a.Waiting != 3 {
+		t.Fatalf("s1 state %s waiting %d, want the snapshot's running 3", a.State, a.Waiting)
 	}
 }
 
@@ -270,38 +269,40 @@ func TestSnapshotKeptOnlySoLong(t *testing.T) {
 // flight across a wake does not revalidate it, and it is never kept past
 // snapMaxAge.
 func TestSnapshotCache(t *testing.T) {
-	body := `{"version":1,"agents":[{"ID":"s1","Task":"s1","Role":"lead","State":"running"}],"tasks":[{"ID":"s1","Lead":"s1","State":"running"}]}`
-	l, asked := snapHub(t, func() (int, string) { return http.StatusOK, body })
-	ctx := context.Background()
-	for i := 0; i < 3; i++ {
-		if _, err := l.Workspace(ctx); err != nil {
-			t.Fatal(err)
+	bubbled(t, func(t *testing.T) {
+		body := `{"version":1,"agents":[{"ID":"s1","Task":"s1","Role":"lead","State":"running"}],"tasks":[{"ID":"s1","Lead":"s1","State":"running"}]}`
+		l, asked := snapHub(t, func() (int, string) { return http.StatusOK, body })
+		ctx := context.Background()
+		for i := 0; i < 3; i++ {
+			if _, err := l.Workspace(ctx); err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
-	if n := asked.Load(); n != 1 {
-		t.Fatalf("fetched %d times within the cache window", n)
-	}
-	// wake kicks the watcher too, which reads the workspace itself: one
-	// or two fetches follow, never none; once it settles, reads reuse.
-	l.wake()
-	l.Workspace(ctx)
-	if n := asked.Load(); n < 2 {
-		t.Fatalf("wake did not invalidate: %d fetches", n)
-	}
-	time.Sleep(300 * time.Millisecond)
-	settled := asked.Load()
-	l.Workspace(ctx)
-	l.Workspace(ctx)
-	if n := asked.Load(); n != settled {
-		t.Fatalf("a fresh snapshot was fetched again: %d -> %d", settled, n)
-	}
-	l.snapMu.Lock()
-	l.snapAt = time.Now().Add(-snapMaxAge - time.Second)
-	l.snapMu.Unlock()
-	l.Workspace(ctx)
-	if n := asked.Load(); n <= settled {
-		t.Fatalf("a stale snapshot was reused: %d fetches", n)
-	}
+		if n := asked.Load(); n != 1 {
+			t.Fatalf("fetched %d times within the cache window", n)
+		}
+		// wake kicks the watcher too, which reads the workspace itself: one
+		// or two fetches follow, never none; once it settles, reads reuse.
+		l.wake()
+		l.Workspace(ctx)
+		if n := asked.Load(); n < 2 {
+			t.Fatalf("wake did not invalidate: %d fetches", n)
+		}
+		time.Sleep(300 * time.Millisecond)
+		settled := asked.Load()
+		l.Workspace(ctx)
+		l.Workspace(ctx)
+		if n := asked.Load(); n != settled {
+			t.Fatalf("a fresh snapshot was fetched again: %d -> %d", settled, n)
+		}
+		l.snapMu.Lock()
+		l.snapAt = time.Now().Add(-snapMaxAge - time.Second)
+		l.snapMu.Unlock()
+		l.Workspace(ctx)
+		if n := asked.Load(); n <= settled {
+			t.Fatalf("a stale snapshot was reused: %d fetches", n)
+		}
+	})
 }
 
 func TestSnapshotInFlightDoesNotRevalidate(t *testing.T) {

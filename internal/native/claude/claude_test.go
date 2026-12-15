@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -17,7 +18,20 @@ import (
 
 func TestMain(m *testing.M) {
 	if os.Getenv(fakeEnv) == "1" {
-		fakeMain()
+		switch {
+		case len(os.Args) == 2 && os.Args[1] == "--version":
+			v := os.Getenv("FAKE_VERSION")
+			if v == "" {
+				v = "9.9.9"
+			}
+			fmt.Println(v + " (Claude Code)")
+		case len(os.Args) == 2 && os.Args[1] == "--help":
+			fmt.Println(os.Getenv("FAKE_HELP"))
+		case !slices.Contains(os.Args, "-p"):
+			fakeTUIMain()
+		default:
+			fakeMain()
+		}
 		return
 	}
 	os.Exit(m.Run())
@@ -37,13 +51,25 @@ type client struct {
 
 func newClient(t *testing.T) *client {
 	t.Helper()
+	return newClientMode(t, RunCompat)
+}
+
+// newClientMode is newClient with every session in run mode mode ("" by
+// its launch and account).
+func newClientMode(t *testing.T, mode string) *client {
+	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("PADDOCK_TEST_VAR", "passed")
 	ar, cw := io.Pipe()
 	cr, aw := io.Pipe()
 	done := make(chan error, 1)
+	state := os.Getenv("PADDOCK_TEST_STATE") // a test's clients sharing Save mode's backoff
+	if state == "" {
+		state = filepath.Join(t.TempDir(), "modes.json")
+	}
 	go func() {
-		done <- Serve(ar, aw, Options{Bin: os.Args[0], Env: []string{fakeEnv + "=1"}, Stderr: io.Discard, Grace: 2 * time.Second})
+		done <- Serve(ar, aw, Options{Bin: os.Args[0], Env: []string{fakeEnv + "=1"}, Stderr: io.Discard, Grace: 2 * time.Second,
+			RunMode: mode, StateFile: state})
 		aw.Close()
 	}()
 	c := &client{t: t}
@@ -393,6 +419,7 @@ func TestRetryRateLimitCompaction(t *testing.T) {
 	}
 	expect(t, c.take(), []string{
 		"notice:warning:Retrying the request:attempt 1 of 10 · in 1.5s · overloaded",
+		"paddock_rate_limits", // the window, for the gateway
 		"notice:warning:Rate limit warning:91% of the 5h limit used · resets " + acp.ResetText(time.Unix(1900000000, 0)),
 		"compaction:started::0",
 		"compaction:completed:auto:167000",
@@ -636,7 +663,8 @@ func TestLoadResumes(t *testing.T) {
 	txt := c.text()
 	// The session's model and effort go on, as at its start.
 	for _, want := range []string{"--resume abc-123", "--model claude/claude-haiku-5-5", "--effort low", "--input-format stream-json", "--permission-prompt-tool stdio",
-		`--mcp-config {"mcpServers":{"bus":{"args":["serve"],"command":"/bin/bus","env":{},"type":"stdio"}}}`,
+		// the servers in a file only this user reads, not on the command line
+		`mcp={"mcpServers":{"bus":{"args":["serve"],"command":"/bin/bus","env":{},"type":"stdio"}}} mode=600`,
 		"home=" + os.Getenv("HOME"), "var=passed"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("args text %q lacks %q", txt, want)
@@ -644,6 +672,9 @@ func TestLoadResumes(t *testing.T) {
 	}
 	if strings.Contains(txt, "--session-id") {
 		t.Fatalf("load passed --session-id: %q", txt)
+	}
+	if strings.Contains(txt, `--mcp-config {`) {
+		t.Fatalf("the MCP config is on the command line: %q", txt)
 	}
 }
 
@@ -754,5 +785,91 @@ func TestSyntheticReplyPreservesContextUsage(t *testing.T) {
 	s.assistant("", json.RawMessage(`{"model":"group/auto","usage":{"input_tokens":0,"output_tokens":0}}`))
 	if !s.haveUsage || s.used != 120007 || s.modelID != "claude-opus-5-5" {
 		t.Fatalf("context usage = %d (%t), model = %s", s.used, s.haveUsage, s.modelID)
+	}
+}
+
+// The MCP config file lives while the session does and goes with it; one
+// a killed driver left a day ago is cleaned away.
+func TestMCPConfigFileRemoved(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	stale := filepath.Join(tmp, mcpDirPrefix+"old")
+	if err := os.MkdirAll(stale, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-48 * time.Hour)
+	_ = os.Chtimes(stale, old, old)
+	t.Cleanup(func() {
+		if m, _ := filepath.Glob(filepath.Join(tmp, mcpDirPrefix+"*")); len(m) > 0 {
+			t.Errorf("left after the session closed: %v", m)
+		}
+	})
+	c := newClient(t)
+	var res acp.NewSessionResponse
+	c.call("session/new", acp.NewSessionRequest{Cwd: t.TempDir(), McpServers: []acp.McpServer{
+		{Name: "bus", Command: "/bin/bus", Env: []acp.EnvVariable{{Name: "PADDOCK_BUS_TOKEN", Value: "secret"}}},
+	}}, &res)
+	if _, err := c.prompt(res.SessionID, acp.TextBlock("args")); err != nil {
+		t.Fatal(err)
+	}
+	if txt := c.text(); strings.Contains(strings.SplitN(txt, " home=", 2)[0], "secret") || !strings.Contains(txt, `"PADDOCK_BUS_TOKEN":"secret"`) {
+		t.Fatalf("args text %q", txt)
+	}
+	m, _ := filepath.Glob(filepath.Join(tmp, mcpDirPrefix+"*"))
+	if len(m) != 1 || m[0] == stale {
+		t.Fatalf("config folders %v", m)
+	}
+}
+
+// An MCP server's request for input is a question in the queue: a link to
+// open and a one-choice form are answered from its options, a longer form
+// is declined with a notice, and a user dialog settles at its default.
+func TestElicitation(t *testing.T) {
+	c := newClient(t)
+	s := c.newSession(t.TempDir())
+	pick := func(name string) {
+		c.mu.Lock()
+		c.answer = func(ctx context.Context, req acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+			for _, o := range req.Options {
+				if o.Name == name {
+					return acp.RequestPermissionResponse{Outcome: acp.Selected(o.OptionID)}, nil
+				}
+			}
+			return acp.RequestPermissionResponse{Outcome: acp.Cancelled()}, nil
+		}
+		c.perms = nil
+		c.mu.Unlock()
+	}
+	for _, tc := range []struct{ word, pick, want, title string }{
+		{"elicit-url", "I've opened it, continue", `answered {"action":"accept"}`, "Sign in to docs"},
+		{"elicit-url", "Decline", `answered {"action":"decline"}`, "Sign in to docs"},
+		{"elicit-choice", "us", `answered {"action":"accept","content":{"region":"us"}}`, "Pick a region"},
+		{"elicit-choice", "nothing", `answered {"action":"cancel"}`, "Pick a region"},
+		{"elicit-form", "", `answered {"action":"decline"}`, ""},
+		{"dialog", "", `answered {}`, ""},
+	} {
+		pick(tc.pick)
+		if _, err := c.prompt(s.SessionID, acp.TextBlock(tc.word)); err != nil {
+			t.Fatal(err)
+		}
+		if got := c.text(); !strings.Contains(got, tc.want) {
+			t.Errorf("%s/%s: %q, want %q", tc.word, tc.pick, got, tc.want)
+		}
+		c.mu.Lock()
+		perms := c.perms
+		c.mu.Unlock()
+		switch {
+		case tc.title == "" && len(perms) > 0:
+			t.Errorf("%s asked %+v", tc.word, perms)
+		case tc.title != "" && (len(perms) != 1 || perms[0].ToolCall.Title != tc.title):
+			t.Errorf("%s asked %+v", tc.word, perms)
+		}
+	}
+	found := false
+	for _, u := range c.take() {
+		found = found || strings.Contains(u, "asked for input Paddock can't show") && strings.Contains(u, "age, name")
+	}
+	if !found {
+		t.Error("no notice for the form that can't be shown")
 	}
 }

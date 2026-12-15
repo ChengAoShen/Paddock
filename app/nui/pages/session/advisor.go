@@ -10,6 +10,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // A team's advisor (client/advisor.go): a strong model in a read-only
@@ -247,7 +248,7 @@ func askAdvisorDialog(c *ui.Context, p *nui.Page, st *state, d *client.SessionDe
 	}
 	nui.GuardDialog(c, &aa.open, []nui.DialogOpt{nui.Busy(strings.TrimSpace(aa.text) != "")}, func(backdrop, panel ui.Element, _ *bool) {
 		backdrop.Background(k.Scrim)
-		panel.Width(460).Padding(20).Gap(12).Radius(nui.RCard).Background(k.SheetBG).Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow).Label(title)
+		kit.DialogPanel(c, panel.Width(460).Padding(20).Gap(12), nui.RCard).Label(title)
 		panel.Children(func() {
 			ui.Text(c, title).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text)
 			nui.Faint(c, nui.T("It reads this conversation's work and answers here."))

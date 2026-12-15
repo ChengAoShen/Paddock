@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"paddock/internal/agents"
 )
 
 // Workflows on agentd's workflow engine (docs/archive/PLAN-旧版.md §11): runs through
@@ -137,21 +139,9 @@ func (a *Agentd) workflowApprovals(ctx context.Context) (map[string]LimitInfo, e
 	return out, nil
 }
 
-func runStatus(s string) Status {
-	switch s {
-	case "running":
-		return StatusRunning
-	case "waiting":
-		return StatusWaiting
-	case "paused":
-		return StatusIdle
-	case "failed":
-		return StatusError
-	case "done":
-		return StatusDone
-	}
-	return StatusStopped
-}
+// runStatus is a workflow run's status in the app's words, by the Hub's
+// own table (agents.RunState).
+func runStatus(s string) Status { return statusOf(agents.RunState(s)) }
 
 // asking is what a run that is running waits on a person for, said as a
 // summary ("" when nothing): its agents' approval items.

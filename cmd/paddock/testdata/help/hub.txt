@@ -1,0 +1,36 @@
+paddock hub: run this machine's Hub, or connect this machine to another Hub
+
+Usage:
+  paddock hub start [--only gateway|agents|devices] [--force] [FLAGS]
+  paddock hub stop
+  paddock hub status [--json]
+  paddock hub join HUB[:PORT] CODE [--name N] [--detach]
+  paddock hub connect 'paddock://pair?o=…' [--name N] [--platform P] [--via lan|direct|relay]
+  paddock hub hubs [--json]
+
+hub start runs the whole Hub in this process: the model gateway (:3535), the
+agent service (:3536, machines dial in on :3538) and the Hub that serves paired
+devices (:3537). A part that already serves is used as it is. It refuses when
+the Paddock app or another Hub already runs on this data folder; --force starts
+anyway. It prints the data folder and the ports, and serves until Ctrl-C or
+paddock hub stop.
+  --only gateway                   the model gateway alone
+  --only agents                    the agent service alone
+      --listen ADDR                its address (default 127.0.0.1:3536)
+      --nodes-listen ADDR|off      where machines dial in (default :3538)
+      --detach                     run in the background and return
+  --only devices                   the Hub for paired devices alone
+  with no --only, or --only devices:
+      --listen ADDR                LAN address for devices (default :3537, remote.json)
+      --relay URL|off              relay for devices away from the LAN (remote.json)
+      --agentd ADDR                the agent service to serve (default 127.0.0.1:3536)
+      --nodes-listen ADDR|off      where machines dial in (default :3538)
+      --no-mdns                    do not advertise on the local network
+"paddock hub --all" is the old spelling of "paddock hub start" and still works.
+
+hub stop stops the Hub services started from this command line (not the app's).
+hub status says who runs the Hub on this data folder, and what serves on its ports.
+hub join, on a machine you add: join a Hub with the code from
+  "paddock devices machines invite" on the Hub, then run its agents for it.
+hub connect pairs this machine with a Hub as a device (the link from
+  "paddock devices pair" on the Hub). hub hubs lists the Hubs it is paired with.

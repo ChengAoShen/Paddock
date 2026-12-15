@@ -151,12 +151,12 @@ func TestTunnelToSSHNode(t *testing.T) {
 	defer srv.Close()
 	dir := sshSetup(t, "Work-Station", srv, priv)
 	hub := startHub(t, dir, node.port())
-	_, err = hub.h.AddSSH(context.Background(), "Work-Station", "", "")
+	_, err = hub.h.AddSSHPassword(context.Background(), "Work-Station", "", "", "")
 	var uh *UnknownHostError
 	if !errors.As(err, &uh) {
 		t.Fatalf("want unknown host first: %v", err)
 	}
-	if _, err := hub.h.AddSSH(context.Background(), "Work-Station", "", uh.Fingerprint); err != nil {
+	if _, err := hub.h.AddSSHPassword(context.Background(), "Work-Station", "", uh.Fingerprint, ""); err != nil {
 		t.Fatal(err)
 	}
 	tunnels(t, hub, "work-station")

@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 	"paddock/internal/hubserve"
@@ -373,7 +374,7 @@ func waitsInApp(stack string) bool {
 // warmUp draws Settings and Devices once on the sample, so that fonts and
 // first layouts are not counted against the frames measured.
 func warmUp(t *testing.T) {
-	b := nui.NewSourceBackend(client.NewMock(true), nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(true), nui.Platform{Sample: true, ShellVersion: "test"})
 	defer b.Close()
 	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
 	defer a.Close()

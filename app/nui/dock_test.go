@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -45,7 +46,7 @@ func (d *dockBackend) NewDockShell() {
 func newDockApp(t *testing.T, start string) (*nui.App, *dockBackend) {
 	t.Helper()
 	client.SetLanguage("en", true)
-	sb := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+	sb := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { sb.Close() })
 	b := &dockBackend{SourceBackend: sb, open: true, tabs: []nui.DockTab{
 		{ID: "a", Title: "Claude Code · Backend", Active: true}, {ID: "b", Title: "Shell · Studio Mac"}}}

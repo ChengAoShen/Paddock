@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -19,7 +20,7 @@ import (
 // neither is "the advisor" nor the secretary's "what newly needs you".
 func TestNoteNamesWhoSentIt(t *testing.T) {
 	now := time.Now()
-	a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+	a, _ := newAppOn(t, func(m *sample.Mock) client.Source {
 		return with{m, func(d *client.SessionDetail) {
 			d.Busy = false
 			d.Items = []client.Item{

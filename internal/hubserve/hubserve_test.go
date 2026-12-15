@@ -27,11 +27,11 @@ func fakeAgentd(t *testing.T, approvals *atomic.Int32) string {
 		switch r.URL.Path {
 		case "/v1/agents":
 			w.Write([]byte(`[{"id":"hubserve-agent"}]`))
-		case "/v1/approvals":
+		case "/v1/attention":
 			n := int(approvals.Load())
 			var rows []string
 			for i := range n {
-				rows = append(rows, `{"id":"`+strconv.Itoa(i)+`","title":"Edit private.go"}`)
+				rows = append(rows, `{"id":"approval:`+strconv.Itoa(i)+`","kind":"approval","sub_kind":"permission","title":"Edit private.go"}`)
 			}
 			w.Write([]byte("[" + strings.Join(rows, ",") + "]"))
 		default:
@@ -431,5 +431,27 @@ func TestHubBrowserOverTheLink(t *testing.T) {
 				t.Errorf("%s: %s %s: %d", perm, p[0], p[1], code)
 			}
 		}
+	}
+}
+
+// What the watcher tells of new Needs-You items: approvals with the
+// waiting count and the Needs-You badge, to devices that may answer;
+// stops and messages with the count of new ones, keeping the badge.
+func TestNeedsYouNotification(t *testing.T) {
+	ap := needsYouNotification(KindApprovals, 1, 3, 4, attentionItem{Kind: "approval", SubKind: "question", Agent: "Lead", Title: "Which port?"})
+	if ap.Body != "3 approvals waiting" || ap.Badge != 4 || ap.Need != pairing.PermApprove || ap.KeepBadge || ap.Preview == nil {
+		t.Fatalf("approvals %+v", ap)
+	}
+	st := needsYouNotification(KindErrors, 2, 3, 4, attentionItem{Kind: "blocked", Agent: "w", Detail: "limit"})
+	if st.Body != "2 agents stopped with an error" || !st.KeepBadge || st.Badge != 0 || st.Need != "" {
+		t.Fatalf("errors %+v", st)
+	}
+	for kind, want := range map[string]string{"approval": KindApprovals, "blocked": KindErrors, "message": KindMentions, "review": "", "deadline_risk": ""} {
+		if got := attentionKind(attentionItem{Kind: kind}); got != want {
+			t.Errorf("%s: %q, want %q", kind, got, want)
+		}
+	}
+	if (attentionItem{Kind: "message"}).needsYou() || (attentionItem{Kind: "review"}).needsYou() || !(attentionItem{Kind: "blocked"}).needsYou() {
+		t.Error("the badge counts what waits on the person only")
 	}
 }

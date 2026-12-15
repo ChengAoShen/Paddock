@@ -226,3 +226,39 @@ func TestPopPlace(t *testing.T) {
 		t.Errorf("bottom: y %v, outside", y)
 	}
 }
+
+// A hand-off of a lead in an older record: the new session sits under the
+// one handed off (Origin handoff, ParentID the old). Folding the old one
+// into the new must leave the new one in its place, not under itself
+// (it was then drawn nowhere), with the old one's teammates under it.
+func TestFoldedKeepsSuccessor(t *testing.T) {
+	agents := []client.Agent{
+		{ID: "old", Role: client.RoleLead, HandedTo: "new"},
+		{ID: "new", Role: client.RoleLead, ParentID: "old"},
+		{ID: "mate", Role: client.RoleWorker, ParentID: "old"},
+		{ID: "top", Role: client.RoleLead},
+		{ID: "h", Role: client.RoleWorker, ParentID: "top", HandedTo: "n2"},
+		{ID: "n2", Role: client.RoleWorker, ParentID: "h"},
+	}
+	kept, hist := Folded(agents)
+	got := map[string]client.Agent{}
+	for _, a := range kept {
+		got[a.ID] = a
+	}
+	n, ok := got["new"]
+	if !ok {
+		t.Fatal("the successor was folded away")
+	}
+	if n.ParentID != "" {
+		t.Errorf("the successor sits under %q, want the top", n.ParentID)
+	}
+	if got["mate"].ParentID != "new" {
+		t.Errorf("mate under %q, want new", got["mate"].ParentID)
+	}
+	if n2 := got["n2"]; n2.ParentID != "top" {
+		t.Errorf("n2 under %q, want top (its predecessor's place)", n2.ParentID)
+	}
+	if len(hist["new"]) != 1 || len(hist["n2"]) != 1 {
+		t.Errorf("history %+v", hist)
+	}
+}

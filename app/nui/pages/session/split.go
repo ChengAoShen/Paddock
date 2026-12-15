@@ -11,6 +11,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // Split (docs/archive/CONCEPTS-愿景-2026-11.md §5.1, split.tsx): a conversation becomes several
@@ -134,7 +135,7 @@ func splitFold(c *ui.Context, p *nui.Page, o client.SplitOut) {
 		p.Go("/session/" + o.Session)
 	}
 	b.Children(func() {
-		ui.Box(c).Size(22, 22).Radius(6).Background(k.AccentSoft).TextColor(k.AccentInk).Center().Shrink(0).Children(func() { nui.Icon(c, "split", 13) })
+		kit.Fill(ui.Box(c).Size(22, 22), k.AccentSoft, 6).TextColor(k.AccentInk).Center().Shrink(0).Children(func() { nui.Icon(c, "split", 13) })
 		nui.Mark(c, o.Icon, o.Program, 24)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			ui.Row(c).Gap(8).MinWidth(0).Children(func() {
@@ -164,8 +165,8 @@ func bar(c *ui.Context, v float64) {
 	} else if v > 1 {
 		v = 1
 	}
-	ui.Box(c).Height(4).Radius(2).Background(k.Track).Clip().Children(func() {
-		ui.Box(c).Height(4).WidthPercent(float32(v * 100)).Radius(2).Background(k.Accent)
+	kit.Fill(ui.Box(c).Height(4), k.Track, 2).Clip().Children(func() {
+		kit.Fill(ui.Box(c).Height(4).WidthPercent(float32(v*100)), k.Accent, 2)
 	})
 }
 
@@ -193,14 +194,14 @@ func splitResult(c *ui.Context, p *nui.Page, st *state, o client.SplitOut) {
 					for _, f := range r.Files {
 						paths = append(paths, f.Path)
 					}
-					ui.Row(c).Height(20).Padding(0, 7).Gap(4).Radius(nui.RTag).Background(k.Well).Tooltip(strings.Join(paths, "\n")).Children(func() {
+					kit.Well(c, ui.Row(c).Height(20).Padding(0, 7).Gap(4), nui.RTag).Tooltip(strings.Join(paths, "\n")).Children(func() {
 						ui.Text(c, nui.T("{0} files", len(r.Files))).Font(nui.Mono).FontSize(nui.FS2xs).TextColor(k.Text2)
 						ui.Text(c, fmt.Sprintf("+%d", add)).Font(nui.Mono).FontSize(nui.FS2xs).TextColor(k.DiffAddFG)
 						ui.Text(c, fmt.Sprintf("−%d", del)).Font(nui.Mono).FontSize(nui.FS2xs).TextColor(k.DiffDelFG)
 					})
 				}
 				for _, d := range r.Deliverables {
-					ui.Row(c.Key(d)).Height(20).Padding(0, 7).Gap(4).Radius(nui.RTag).Background(k.Well).Children(func() {
+					kit.Well(c, ui.Row(c.Key(d)).Height(20).Padding(0, 7).Gap(4), nui.RTag).Children(func() {
 						nui.Icon(c, "image", 11).TextColor(k.Text3)
 						ui.Text(c, d).FontSize(nui.FS2xs).TextColor(k.Text2)
 					})
@@ -224,8 +225,7 @@ func splitResult(c *ui.Context, p *nui.Page, st *state, o client.SplitOut) {
 // dismissible.
 func splitHint(c *ui.Context, p *nui.Page, st *state, h *client.SplitHint) {
 	k := nui.Tok(c)
-	ui.Row(c).Gap(12).AlignItems(ui.Start).Padding(12, 14).Radius(nui.RTile).Border(1, k.Gold.Alpha(.6)).BorderStyle(ui.BorderDashed).
-		Background(k.Gold.Alpha(.07)).Children(func() {
+	kit.Fill(ui.Row(c).Gap(12).AlignItems(ui.Start).Padding(12, 14), k.Gold.Alpha(.07), nui.RTile).Border(1, k.Gold.Alpha(.6)).BorderStyle(ui.BorderDashed).Children(func() {
 		nui.Icon(c, "suggest", 16).TextColor(k.GoldFG).MarginTop(1)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
 			ui.Text(c, h.Text).FontSize(nui.FSSm).LineHeight(1.5).TextColor(k.Text2)
@@ -699,7 +699,7 @@ func packView(c *ui.Context, lc *lineCard, d *client.SessionDetail) {
 		lc.Pack = &client.ContextPack{Goal: lc.Goal, Tokens: 120, Files: lc.Files}
 	}
 	pk := lc.Pack
-	ui.Column(c).Gap(6).Padding(8, 12, 12, 12).Radius(nui.RTile).Background(k.Well).Children(func() {
+	kit.Well(c, ui.Column(c).Gap(6).Padding(8, 12, 12, 12), nui.RTile).Children(func() {
 		sect(c, nui.T("Excerpts"))
 		drop := -1
 		for j, e := range pk.Excerpts {
@@ -847,7 +847,7 @@ func rejoinView(c *ui.Context, p *nui.Page, st *state) {
 	}
 	nui.GuardDialog(c, &rj.open, nil, func(backdrop, panel ui.Element, _ *bool) {
 		backdrop.Background(k.Scrim)
-		panel.Width(500).Radius(nui.RCard).Clip().Background(k.SheetBG).Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow).Label(nui.T("Join lines back"))
+		kit.DialogPanel(c, panel.Width(500), nui.RCard).Clip().Label(nui.T("Join lines back"))
 		panel.Children(func() {
 			ui.Text(c, nui.T("Join lines back")).FontSize(16).FontWeight(600).TextColor(k.Text).Padding(18, 20, 8, 20)
 			ui.Column(c).Padding(0, 20).Gap(6).Children(func() {

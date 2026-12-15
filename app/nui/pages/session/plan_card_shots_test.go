@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -25,13 +26,13 @@ func TestPlanCardShots(t *testing.T) {
 		phone bool
 	}{{"card-1440", 1440, 1000, false}, {"card-1000", 1000, 1000, false}, {"card-phone", 393, 852, true}} {
 		t.Run(s.name, func(t *testing.T) {
-			path := "/session/" + client.MockSecretaryID
+			path := "/session/" + sample.MockSecretaryID
 			// The sample is made in the language set when it is made.
 			nui.SetLang("zh")
 			client.SetLanguage("zh", false)
 			t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
 			nui.SyncReads = true
-			m := client.NewMock(false) // not newApp: it sets English
+			m := sample.New(false) // not newApp: it sets English
 			m.SetSecretary(true)
 			b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test", Phone: s.phone})
 			t.Cleanup(func() { b.Close() })

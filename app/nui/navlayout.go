@@ -7,7 +7,9 @@ import (
 
 // The sidebar's page entries are the person's to arrange (SPEC-界面 §1):
 // two groups, Work and Resources, each in any order, any entry hidden one
-// by one. There is no "More". Settings.NavLayout keeps it, a computer's
+// by one. Devices is no entry of a group: it has a row of its own, always
+// shown (it carries the Hub's offline dot); a stored layout that still
+// names it leaves it out. There is no "More". Settings.NavLayout keeps it, a computer's
 // and a phone's apart; a side never arranged is nil there and follows the
 // default. Ids are route heads ("home", "board", …). Ids this build does
 // not know are kept (a newer build's) and not shown; ids it knows that
@@ -36,14 +38,12 @@ const navLayoutVersion = 2
 // shown.
 func DefaultNav() NavSet {
 	return NavSet{
-		Work: []string{"home", "board", "sessions", "schedule", "deliverables"},
-		Res:  []string{"quotas", "routing", "agents", "devices", "library"},
+		Work: []string{"home", "reports", "board", "sessions", "schedule", "deliverables"},
+		// Routing is a section of Quotas (0.0.22): one entry, "额度".
+		// Devices has a row of its own (nav.go).
+		Res: []string{"quotas", "agents", "library"},
 	}
 }
-
-// navUnhidable are the entries that cannot be hidden: Devices carries the
-// Hub's offline dot.
-var navUnhidable = map[string]bool{"devices": true}
 
 // navKnown says whether this build has a sidebar entry for id.
 func navKnown(id string) bool {
@@ -95,16 +95,17 @@ func ParseNavLayout(stored string) NavLayout {
 // navFromV1 converts a version 1 set: every entry is shown again, in its
 // group, in the order it had (the pinned ones first, then More's). Rules
 // and the browser are no entries now; "routing" was Quotas & Routing and
-// is both quotas and routing now. Ids not known stay (in Work, unshown).
+// is Quotas now (routing is one of its sections). Ids not known stay (in
+// Work, unshown).
 func navFromV1(pinned, more []string) NavSet {
 	s := NavSet{Work: []string{}, Res: []string{}}
 	for _, id := range append(slices.Clone(pinned), more...) {
 		ids := []string{id}
 		switch id {
-		case "rules", "browser":
+		case "rules", "browser", "devices":
 			continue
 		case "routing":
-			ids = []string{"quotas", "routing"}
+			ids = []string{"quotas"}
 		}
 		for _, id := range ids {
 			if navInRes(id) {
@@ -145,7 +146,7 @@ func (s *NavSet) Effective() NavSet {
 	out := NavSet{Work: []string{}, Res: []string{}}
 	seen := map[string]bool{}
 	add := func(id string, res bool) {
-		if seen[id] {
+		if seen[id] || id == "devices" { // a row of its own
 			return
 		}
 		seen[id] = true
@@ -169,7 +170,7 @@ func (s *NavSet) Effective() NavSet {
 		add(id, navInRes(id))
 	}
 	for _, id := range s.Hidden {
-		if !navUnhidable[id] && !slices.Contains(out.Hidden, id) {
+		if id != "devices" && !slices.Contains(out.Hidden, id) {
 			out.Hidden = append(out.Hidden, id)
 		}
 	}
@@ -229,10 +230,10 @@ func (s NavSet) MoveNav(id string, res bool, before string) (out NavSet, ok bool
 	return out, true
 }
 
-// Hide hides id (Devices does not hide).
+// Hide hides id (an entry of a group: Devices does not hide).
 func (s NavSet) Hide(id string) NavSet {
 	out := s.clone()
-	if !navUnhidable[id] && !out.IsHidden(id) {
+	if navKnown(id) && !out.IsHidden(id) {
 		out.Hidden = append(out.Hidden, id)
 	}
 	return out

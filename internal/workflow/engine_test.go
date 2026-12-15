@@ -19,8 +19,8 @@ import (
 )
 
 // schedRule is a schedule rule that starts a single agent in dir.
-func schedRule(cron, tz, dir, text string) Rule {
-	return Rule{When: When{Kind: WhenSchedule, Cron: cron, TZ: tz}, Where: Where{Workflow: KindSingle, Dir: dir}, What: What{Do: DoTask, Text: text}}
+func schedRule(cron, tz, dir, text string) AutoRule {
+	return AutoRule{When: When{Kind: WhenSchedule, Cron: cron, TZ: tz}, Where: Where{Workflow: KindSingle, Dir: dir}, What: What{Do: DoTask, Text: text}}
 }
 
 func TestScheduleRuleTimerAndNextRun(t *testing.T) {
@@ -369,7 +369,7 @@ func TestFilesRuleDebounce(t *testing.T) {
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "src"), 0o755)
 	os.MkdirAll(filepath.Join(dir, "node_modules"), 0o755)
-	r, err := e.SaveRule(Rule{When: When{Kind: WhenFiles, Patterns: []string{"src/**/*.go"}, Debounce: Duration(300 * time.Millisecond), Overlap: "allow"},
+	r, err := e.SaveRule(AutoRule{When: When{Kind: WhenFiles, Patterns: []string{"src/**/*.go"}, Debounce: Duration(300 * time.Millisecond), Overlap: "allow"},
 		Where: Where{Dir: dir}, What: What{Text: "files changed: {{event.summary}}"}})
 	if err != nil {
 		t.Fatal(err)
@@ -418,7 +418,7 @@ func TestGitRuleAndWebhook(t *testing.T) {
 	rt := newFakeRT()
 	e := openTest(t, rt, nil)
 	repo := initRepo(t)
-	r, err := e.SaveRule(Rule{When: When{Kind: WhenGit, Branch: "main"}, Where: Where{Dir: repo}, What: What{Text: "review new commits:\n{{event.commits}}"}})
+	r, err := e.SaveRule(AutoRule{When: When{Kind: WhenGit, Branch: "main"}, Where: Where{Dir: repo}, What: What{Text: "review new commits:\n{{event.commits}}"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,7 +447,7 @@ func TestGitRuleAndWebhook(t *testing.T) {
 	})
 
 	// Webhook.
-	wh, err := e.SaveRule(Rule{When: When{Kind: WhenWebhook, Overlap: "allow"}, Where: Where{Dir: repo}, What: What{Text: "deploy hook: {{event}}"}})
+	wh, err := e.SaveRule(AutoRule{When: When{Kind: WhenWebhook, Overlap: "allow"}, Where: Where{Dir: repo}, What: What{Text: "deploy hook: {{event}}"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -533,7 +533,7 @@ func TestGitHubRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := e.SaveRule(Rule{When: When{Kind: WhenGitHub, Repo: "o/r", Overlap: "allow"}, Where: Where{Dir: t.TempDir()}, What: What{Text: "review {{event.url}}"}})
+	r, err := e.SaveRule(AutoRule{When: When{Kind: WhenGitHub, Repo: "o/r", Overlap: "allow"}, Where: Where{Dir: t.TempDir()}, What: What{Text: "review {{event.url}}"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -575,7 +575,7 @@ func TestWatchRulePR(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e.Close()
-	r, err := e.SaveRule(Rule{When: When{Kind: WhenWatch, Source: WatchPR, Repo: "o/r", PR: 7},
+	r, err := e.SaveRule(AutoRule{When: When{Kind: WhenWatch, Source: WatchPR, Repo: "o/r", PR: 7},
 		Where: Where{Dir: t.TempDir(), Definition: &Definition{Lead: team.MemberSpec{Agent: "codex"}}}, What: What{Text: "fix it"}})
 	if err != nil {
 		t.Fatal(err)

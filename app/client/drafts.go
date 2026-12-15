@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -88,7 +87,7 @@ func DraftOf(w *Workspace, a Agent) *Draft {
 // under an agent or none).
 func DraftRoot(w *Workspace, d Draft) Draft {
 	for range 64 {
-		p := findDraft(w, d.Parent)
+		p := FindDraft(w, d.Parent)
 		if p == nil {
 			return d
 		}
@@ -97,7 +96,7 @@ func DraftRoot(w *Workspace, d Draft) Draft {
 	return d
 }
 
-func findDraft(w *Workspace, id string) *Draft {
+func FindDraft(w *Workspace, id string) *Draft {
 	if id == "" {
 		return nil
 	}
@@ -112,7 +111,7 @@ func findDraft(w *Workspace, id string) *Draft {
 // DraftTree is the drafts of the tree a draft is in (under the same top
 // draft, or of the same running team), launched together.
 func DraftTree(w *Workspace, id string) []string {
-	d := findDraft(w, id)
+	d := FindDraft(w, id)
 	if d == nil {
 		return nil
 	}
@@ -128,13 +127,13 @@ func DraftTree(w *Workspace, id string) []string {
 
 func draftTreeKey(w *Workspace, d Draft) string {
 	r := DraftRoot(w, d)
-	if p := agentIn(w, r.Parent); p != nil {
+	if p := AgentByID(w, r.Parent); p != nil {
 		return p.TaskID
 	}
 	return draftTaskPrefix + r.ID
 }
 
-func agentIn(w *Workspace, id string) *Agent {
+func AgentByID(w *Workspace, id string) *Agent {
 	if id == "" {
 		return nil
 	}
@@ -177,15 +176,15 @@ func DraftAgents(w *Workspace) []Agent {
 			role = RoleAdvisor
 		case d.Role == DraftReviewer:
 			role = RoleReviewer
-		case d.Parent == "" || d.Role == DraftLead && findDraft(w, d.Parent) == nil && agentIn(w, d.Parent) == nil:
+		case d.Parent == "" || d.Role == DraftLead && FindDraft(w, d.Parent) == nil && AgentByID(w, d.Parent) == nil:
 			role = RoleLead
 		}
 		p := prog[d.Program]
-		name := nonEmpty(d.Name, nonEmpty(p.Name, mockProgramName(d.Program), d.Program))
+		name := nonEmpty(d.Name, nonEmpty(p.Name, KnownProgramName(d.Program), d.Program))
 		icon := nonEmpty(p.Icon, IconFor(d.Program))
 		device := d.Device
 		if device == "" {
-			if a := agentIn(w, d.Parent); a != nil {
+			if a := AgentByID(w, d.Parent); a != nil {
 				device = a.Device
 			}
 		}
@@ -194,7 +193,7 @@ func DraftAgents(w *Workspace) []Agent {
 			activity = d.Duty
 		}
 		out = append(out, Agent{ID: d.ID, TaskID: task, ParentID: d.Parent, Name: name, NameSource: "user", Role: role,
-			Program: d.Program, ProgramName: nonEmpty(p.Name, mockProgramName(d.Program), d.Program), Icon: icon,
+			Program: d.Program, ProgramName: nonEmpty(p.Name, KnownProgramName(d.Program), d.Program), Icon: icon,
 			Model: d.Model, ModelIcon: IconFor(d.Model), Effort: d.Effort, Mode: d.Mode, Device: device, Dir: d.Dir,
 			Status: StatusQueued, Activity: activity, TaskDesc: d.Task, Draft: true, Started: d.Created, Updated: d.Updated})
 	}
@@ -215,15 +214,15 @@ func DraftTasks(w *Workspace) []Task {
 		if d.Parent != "" {
 			continue
 		}
-		out = append(out, Task{ID: draftTaskPrefix + d.ID, ProjectID: draftProject(w, d), Title: nonEmpty(d.Name, d.Task),
+		out = append(out, Task{ID: draftTaskPrefix + d.ID, ProjectID: DraftProject(w, d), Title: nonEmpty(d.Name, d.Task),
 			Status: StatusQueued, Lead: d.ID, Created: d.Created, Updated: d.Updated})
 	}
 	return out
 }
 
-// draftProject is the project of a draft's folder: one the workspace has
+// DraftProject is the project of a draft's folder: one the workspace has
 // (by its path), else one of its own ("p:" and the folder's repository).
-func draftProject(w *Workspace, d Draft) string {
+func DraftProject(w *Workspace, d Draft) string {
 	dir := nonEmpty(d.Repo, d.Dir)
 	if dir == "" {
 		return ""
@@ -298,183 +297,3 @@ func (l *Live) LaunchDrafts(ctx context.Context, ids []string) error {
 }
 
 // ── Mock ────────────────────────────────────────────────────
-
-func (m *Mock) PutDraft(ctx context.Context, d Draft) (Draft, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	now := time.Now().UTC().Truncate(time.Second)
-	d.Name, d.Duty, d.Task = strings.TrimSpace(d.Name), strings.TrimSpace(d.Duty), strings.TrimSpace(d.Task)
-	if d.Program == "" {
-		d.Program = "claude"
-	}
-	if d.Parent != "" {
-		if d.Parent == d.ID {
-			return d, errors.New("a draft cannot be under itself")
-		}
-		for p, i := findDraft(&m.st.ws, d.Parent), 0; p != nil && i < 64; i++ {
-			if p.ID == d.ID {
-				return d, errors.New("a draft cannot be under one of the drafts under it")
-			}
-			p = findDraft(&m.st.ws, p.Parent)
-		}
-		if a := agentIn(&m.st.ws, d.Parent); a != nil {
-			d.Team = a.TaskID
-		} else if p := findDraft(&m.st.ws, d.Parent); p != nil {
-			d.Team = p.Team
-		} else {
-			return d, errors.New("no agent or draft " + d.Parent + " to put it under")
-		}
-	} else {
-		d.Team = ""
-		if d.Role == DraftAdvisor || d.Role == DraftReviewer {
-			return d, errors.New("an advisor or a reviewer works for an agent: put it under one")
-		}
-	}
-	d.Repo = ""
-	for _, p := range m.st.ws.Projects {
-		if d.Dir != "" && p.Path != "" && strings.HasPrefix(filepath.Clean(d.Dir)+"/", filepath.Clean(p.Path)+"/") {
-			d.Repo = p.Path
-		}
-	}
-	d.Updated = now
-	if d.ID == "" {
-		n := len(m.st.ws.Drafts) + 1
-		d.ID = "d-" + strconv.Itoa(n)
-		for findDraft(&m.st.ws, d.ID) != nil {
-			n++
-			d.ID = "d-" + strconv.Itoa(n)
-		}
-		d.Created = now
-		m.st.ws.Drafts = append(m.st.ws.Drafts, d)
-	} else {
-		cur := findDraft(&m.st.ws, d.ID)
-		if cur == nil {
-			return d, errors.New("no draft " + d.ID)
-		}
-		d.Created = cur.Created
-		*cur = d
-	}
-	m.notify(Change{Kind: "workspace"})
-	return d, nil
-}
-
-func (m *Mock) DeleteDraft(ctx context.Context, id string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	d := findDraft(&m.st.ws, id)
-	if d == nil {
-		return errors.New("no draft " + id)
-	}
-	gone := *d
-	for i := range m.st.ws.Drafts {
-		if x := &m.st.ws.Drafts[i]; x.Parent == id {
-			x.Parent, x.Team = gone.Parent, gone.Team
-			if x.Parent == "" && (x.Role == DraftAdvisor || x.Role == DraftReviewer) {
-				x.Role = ""
-			}
-		}
-	}
-	m.st.ws.Drafts = slices.DeleteFunc(m.st.ws.Drafts, func(x Draft) bool { return x.ID == id })
-	m.notify(Change{Kind: "workspace"})
-	return nil
-}
-
-// LaunchDrafts on the mock starts each draft as an agent (parents first):
-// a new task for a draft under no one, a member under its parent else; a
-// draft's task, when it has one, is its first message.
-func (m *Mock) LaunchDrafts(ctx context.Context, ids []string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	want := map[string]bool{}
-	for _, id := range ids {
-		for d, i := findDraft(&m.st.ws, id), 0; d != nil && i < 64; i++ {
-			want[d.ID] = true
-			d = findDraft(&m.st.ws, d.Parent)
-		}
-	}
-	if len(want) == 0 {
-		return errors.New("no drafts to launch")
-	}
-	depth := func(d Draft) int {
-		n := 0
-		for p := findDraft(&m.st.ws, d.Parent); p != nil && n < 64; p = findDraft(&m.st.ws, p.Parent) {
-			n++
-		}
-		return n
-	}
-	var order []Draft
-	for _, d := range m.st.ws.Drafts {
-		if want[d.ID] {
-			order = append(order, d)
-		}
-	}
-	slices.SortStableFunc(order, func(a, b Draft) int { return depth(a) - depth(b) })
-	now := time.Now().UTC().Truncate(time.Second)
-	became := map[string]string{}
-	for _, d := range order {
-		parent := d.Parent
-		if s, ok := became[parent]; ok {
-			parent = s
-		}
-		if d.Parent == "" && d.Dir == "" {
-			return errors.New(nonEmpty(d.Name, d.Program) + ": choose its project or folder")
-		}
-		aid := "a-" + d.ID
-		prog := d.Program
-		a := Agent{ID: aid, Name: nonEmpty(d.Name, mockProgramName(prog), prog), NameSource: "user", DelegatedBy: "you", Program: prog,
-			ProgramName: nonEmpty(mockProgramName(prog), prog), Icon: IconFor(prog), Model: d.Model, ModelIcon: IconFor(d.Model),
-			Device: nonEmpty(d.Device, "Studio Mac"), Effort: d.Effort, Mode: d.Mode, Status: StatusIdle, TaskDesc: d.Task, Started: now, Updated: now}
-		if prog == "claude" {
-			a.Icon = "claudecode"
-		}
-		var t *Task
-		if parent == "" {
-			proj := draftProject(&m.st.ws, d)
-			if !slices.ContainsFunc(m.st.ws.Projects, func(p Project) bool { return p.ID == proj }) {
-				path := strings.TrimPrefix(proj, "p:")
-				m.st.ws.Projects = append(m.st.ws.Projects, Project{ID: proj, Name: filepath.Base(path), Path: path})
-			}
-			m.st.ws.Tasks = append(m.st.ws.Tasks, Task{ID: "t-" + d.ID, ProjectID: proj, Title: nonEmpty(d.Name, d.Task, "Draft team"),
-				Status: StatusIdle, Template: "solo", Lead: aid, Created: now, Updated: now})
-			t = &m.st.ws.Tasks[len(m.st.ws.Tasks)-1]
-			a.Role = RoleLead
-		} else {
-			p := m.agentLocked(parent)
-			if p == nil {
-				return errors.New("the agent it is under has not started")
-			}
-			t = m.taskLocked(p.TaskID)
-			if t == nil {
-				return errors.New("no task " + p.TaskID)
-			}
-			if t.Template == "solo" {
-				t.Template = "lead-workers"
-			}
-			a.ParentID = p.ID
-			a.Role = RoleWorker
-			if d.Role == DraftAdvisor {
-				a.Role = RoleAdvisor
-				t.Advisor = &TaskAdvisor{Session: aid, Program: prog, Model: d.Model, Status: StatusIdle, ReviewDone: true, Cap: 5, Rounds: 2}
-			}
-			if d.Role == DraftReviewer {
-				t.Reviews = append(t.Reviews, ReviewRule{Of: p.ID, By: aid, Rounds: DefaultReviewRounds})
-			}
-		}
-		a.TaskID, a.Branch = t.ID, t.Branch
-		m.st.ws.Agents = append(m.st.ws.Agents, a)
-		sd := &SessionDetail{Agent: a, Task: *t, Models: []ModelOption{{Value: a.Model, Name: a.Model}}}
-		m.st.sessions[aid] = sd
-		if d.Task != "" {
-			m.startTurnLocked(aid, sd, PromptInput{Text: d.Task})
-		}
-		became[d.ID] = aid
-		for i := range m.st.ws.Drafts {
-			if x := &m.st.ws.Drafts[i]; x.Parent == d.ID {
-				x.Parent, x.Team = aid, t.ID
-			}
-		}
-		m.st.ws.Drafts = slices.DeleteFunc(m.st.ws.Drafts, func(x Draft) bool { return x.ID == d.ID })
-	}
-	m.notify(Change{Kind: "workspace"})
-	return nil
-}

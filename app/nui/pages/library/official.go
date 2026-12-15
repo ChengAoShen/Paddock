@@ -12,7 +12,7 @@ import (
 
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
-	"paddock/app/nui/pages/browser"
+	"paddock/app/nui/pages/library/browser"
 )
 
 // browserPath is the browser's page inside Extensions.

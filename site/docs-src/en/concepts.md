@@ -32,11 +32,11 @@ One action: "look at these changes". You choose what (uncommitted changes, again
 
 ## Rule {#rule}
 
-Work that starts by itself: **when** (a time, a push, a pull request, a failed CI run, files changing, a webhook, an Agent finishing) → **where** (an Agent that is there, or a new team in a folder) → **what** (a task, a goal, a hand-over, a review). Rules run on the Hub and live on the **Plan** page. See [Plan and rules](rules).
+Work that starts by itself: **when** (a time, a push, a pull request, a failed CI run, files changing, a webhook, an Agent finishing) → **where** (an Agent that is there, or a new team in a folder) → **what** (a task, a goal, a hand-over, a review). Rules run on the Hub and live on the **Plan** page. See [Plan and rules](plan).
 
 ## Pool {#pool}
 
-The accounts Paddock sends model requests through: subscriptions you signed in to through Paddock, API keys, coding plans, local models, and any program's own sign-in you switched on. A gateway on the Hub picks a model and an account for each request and moves to the next account when one runs out. See [Quotas and the pool](subscriptions) and [Routing and groups](routing).
+The accounts Paddock sends model requests through: subscriptions you signed in to through Paddock, API keys, coding plans, local models, and any program's own sign-in you switched on. A gateway on the Hub picks a model and an account for each request and moves to the next account when one runs out. See [Quotas and the pool](quotas) and [Routing and groups](routing).
 
 ## Hub {#hub}
 

@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -134,7 +135,7 @@ func TestHeaderButtons(t *testing.T) {
 			t.Errorf("%q in the header", s)
 		}
 	}
-	a, _ = newAppOn(t, func(m *client.Mock) client.Source {
+	a, _ = newAppOn(t, func(m *sample.Mock) client.Source {
 		return with{m, func(d *client.SessionDetail) { d.Tasks = nil }}
 	}, "/session/a-lead", false)
 	tt = ui.NewTester(a.View, 1440, 900)
@@ -150,7 +151,7 @@ func TestHeaderButtons(t *testing.T) {
 // before.
 func TestCompactThreshold(t *testing.T) {
 	at := func(used int64) bool {
-		a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+		a, _ := newAppOn(t, func(m *sample.Mock) client.Source {
 			return with{m, func(d *client.SessionDetail) {
 				d.Agent.ContextSize, d.Agent.ContextUsed = 1000, used
 				d.Agent.Status = client.StatusRunning
@@ -171,61 +172,47 @@ func TestCompactThreshold(t *testing.T) {
 
 // In a row of columns the headers are the same height whether or not a
 // column has a task line: their ✕ buttons, at the header's middle, line
-// up, and the focused one has no tint.
+// up, and the focused one has no tint. Three columns; two wide enough for
+// the meta line, one at 93% context (Compact now beside its bar); the
+// same pair with one agent's task cleared.
 func TestSplitHeadersSameHeight(t *testing.T) {
-	a, tt := colApp(t, "/session/a-lead")
-	nui.OpenBeside(a, "a-backend")
-	frames(tt, 20)
-	nui.OpenBeside(a, "a-review")
-	frames(tt, 20)
-	var ys []float32
-	for _, x := range tt.AccessAll() {
-		if x.Name == "Close this column" {
-			ys = append(ys, x.Bounds.Y+x.Bounds.H/2)
-		}
-	}
-	if len(ys) < 2 {
-		t.Fatalf("%d column headers", len(ys))
-	}
-	for _, y := range ys[1:] {
-		if d := y - ys[0]; d > .5 || d < -.5 {
-			t.Errorf("headers not the same height: ✕ at %v", ys)
-		}
-	}
-}
-
-// Two columns wide enough for the meta line: one at 93% context (Compact
-// now beside its bar), and the same pair with one agent's task cleared.
-func TestSplitHeadersSameHeightTwo(t *testing.T) {
-	for _, noTask := range []bool{false, true} {
-		mk := idle
-		if noTask {
-			mk = func(m *client.Mock) client.Source {
-				return with{m, func(d *client.SessionDetail) {
-					d.Busy = false
-					if d.Agent.ID == "a-backend" {
-						d.Agent.TaskDesc = ""
-					}
-				}}
+	noTask := func(m *sample.Mock) client.Source {
+		return with{m, func(d *client.SessionDetail) {
+			d.Busy = false
+			if d.Agent.ID == "a-backend" {
+				d.Agent.TaskDesc = ""
 			}
-		}
-		a, _ := newAppOn(t, mk, "/session/a-lead", false)
+		}}
+	}
+	for _, tc := range []struct {
+		name string
+		mk   func(*sample.Mock) client.Source
+		open []string
+	}{
+		{"three", idle, []string{"a-backend", "a-review"}},
+		{"two", idle, []string{"a-backend"}},
+		{"two, no task", noTask, []string{"a-backend"}},
+	} {
+		a, _ := newAppOn(t, tc.mk, "/session/a-lead", false)
 		tt := ui.NewTester(a.View, 1440, 900)
-		tt.Frame()
-		tt.Frame()
-		nui.OpenBeside(a, "a-backend")
-		frames(tt, 20)
+		frames(tt, 2)
+		for _, id := range tc.open {
+			nui.OpenBeside(a, id)
+			frames(tt, 20)
+		}
 		var ys []float32
 		for _, x := range tt.AccessAll() {
 			if x.Name == "Close this column" {
 				ys = append(ys, x.Bounds.Y+x.Bounds.H/2)
 			}
 		}
-		if len(ys) != 2 {
-			t.Fatalf("%d column headers", len(ys))
+		if len(ys) != len(tc.open)+1 {
+			t.Fatalf("%s: %d column headers", tc.name, len(ys))
 		}
-		if d := ys[1] - ys[0]; d > .5 || d < -.5 {
-			t.Errorf("noTask=%v: headers not the same height: ✕ at %v", noTask, ys)
+		for _, y := range ys[1:] {
+			if d := y - ys[0]; d > .5 || d < -.5 {
+				t.Errorf("%s: headers not the same height: ✕ at %v", tc.name, ys)
+			}
 		}
 	}
 }
@@ -250,7 +237,7 @@ func TestBackToConversation(t *testing.T) {
 	if slices.Contains(tt.Menu(), "Back to the conversation view") {
 		t.Error("a way back while in the conversation view")
 	}
-	a, _ = newAppOn(t, func(m *client.Mock) client.Source {
+	a, _ = newAppOn(t, func(m *sample.Mock) client.Source {
 		return with{m, func(d *client.SessionDetail) { d.Agent.View = client.ViewTerminal }}
 	}, "/session/a-lead", false)
 	tt = ui.NewTester(a.View, 1440, 900)

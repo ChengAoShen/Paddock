@@ -105,6 +105,10 @@ func TestEnsureNotInstalled(t *testing.T) {
 // The fake MCP server (the test binary): it answers every request with
 // its method.
 func TestMain(m *testing.M) {
+	if v := os.Getenv("BROWSER_FAKE_CHROME"); v != "" {
+		fakeChromeMain(v) // lifetime_test.go
+		return
+	}
 	if v := os.Getenv("BROWSER_FAKE_MCP"); v != "" {
 		if v == "slow" {
 			time.Sleep(time.Second) // npx still asking a registry that does not answer

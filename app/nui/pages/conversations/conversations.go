@@ -17,6 +17,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 func init() {
@@ -74,10 +75,12 @@ func view(c *ui.Context, p *nui.Page) {
 		openImport(p, q == "first")
 	}
 	f := &pageStateOf(p.App).saved
-	q := strings.TrimSpace(f.q)
+	// searched for when the typing pauses; a newer search cancels an
+	// older one still going on
+	q := p.App.Settle("convs.q", strings.TrimSpace(f.q), nui.SearchDelay)
 	cf := f.convFilter()
 	key := fmt.Sprintf("convs:%+v:%s", cf, q)
-	d := nui.Load(p.App, key, func(ctx context.Context, s client.Source) (rowsResult, error) {
+	d := nui.LoadLatest(p.App, "convs", key, func(ctx context.Context, s client.Source) (rowsResult, error) {
 		if cv, ok := s.(client.WorkspaceAPI); ok {
 			rows, err := cv.List(ctx, cf, q)
 			return rowsResult{rows: rows, fullText: true}, err
@@ -310,7 +313,7 @@ func notice(c *ui.Context, p *nui.Page) {
 		return
 	}
 	k := nui.Tok(c)
-	ui.Row(c).Padding(8, 12).Gap(8).Radius(nui.RTile).Background(k.GreenBG).Children(func() {
+	kit.Fill(ui.Row(c).Padding(8, 12).Gap(8), k.GreenBG, nui.RTile).Children(func() {
 		nui.Icon(c, "check", 13).TextColor(k.GreenFG)
 		s := nui.T("Imported {0} conversations.", len(pageStateOf(p.App).imported))
 		if len(pageStateOf(p.App).imported) == 1 {
@@ -367,7 +370,6 @@ func flat(rows []client.ConversationRow) []entry {
 }
 
 func rows(c *ui.Context, p *nui.Page, w *client.Workspace, rows []client.ConversationRow, q string) {
-	k := nui.Tok(c)
 	items := flat(rows)
 	pageStateOf(p.App).list.Key = func(i int) any {
 		if i >= len(items) {
@@ -404,7 +406,7 @@ func rows(c *ui.Context, p *nui.Page, w *client.Workspace, rows []client.Convers
 		nui.Card(c).Children(func() { build() })
 		return
 	}
-	build().Grow(1).MinHeight(0).Radius(nui.RCard).Background(k.FrostBG).Border(1, k.FrostBorder).Padding(4, nui.ScrollGutter-4, 4, 4)
+	kit.Frost(c, build().Grow(1).MinHeight(0), nui.RCard).Padding(4, nui.ScrollGutter-4, 4, 4)
 }
 
 // The list's widths at which a desktop row gives up room: under
@@ -474,7 +476,7 @@ func rowTip(r client.ConversationRow) string {
 
 func chip(c *ui.Context, icon, label string) ui.Element {
 	k := nui.Tok(c)
-	return ui.Row(c).Height(20).Padding(0, 7).Gap(4).Radius(nui.RTag).Background(k.Well).Shrink(0).Children(func() {
+	return kit.Well(c, ui.Row(c).Height(20).Padding(0, 7).Gap(4), nui.RTag).Shrink(0).Children(func() {
 		if icon != "" {
 			nui.Icon(c, icon, 10).TextColor(k.Text3)
 		}
@@ -484,7 +486,7 @@ func chip(c *ui.Context, icon, label string) ui.Element {
 
 func linkChip(c *ui.Context, p *nui.Page, label, to string) {
 	k := nui.Tok(c)
-	b := ui.ButtonBase(c.Key("l:"+to)).Height(20).Padding(0, 7).Radius(nui.RTag).Background(k.AccentSoft).Shrink(1).MinWidth(0)
+	b := kit.Fill(ui.ButtonBase(c.Key("l:"+to)).Height(20).Padding(0, 7), k.AccentSoft, nui.RTag).Shrink(1).MinWidth(0)
 	b.Children(func() { ui.Text(c, label).FontSize(nui.FS2xs).FontWeight(500).TextColor(k.AccentInk).SingleLine() })
 	if b.Clicked() {
 		p.Go(to)

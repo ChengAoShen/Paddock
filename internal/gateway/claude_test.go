@@ -27,19 +27,13 @@ func TestMain(m *testing.M) {
 	if fakeclaude.Active() {
 		fakeclaude.Main()
 	}
+	// the pauses before a request is asked again are a moment here, not seconds
+	keptPauseDefault, keptPauseMax, unreachedPause = 10*time.Millisecond, 10*time.Millisecond, time.Millisecond
 	os.Exit(hometest.Run(m))
 }
 
 // claudeHome makes a Claude Code config dir signed in as email.
-func claudeHome(t *testing.T, email string) string {
-	t.Helper()
-	dir := t.TempDir()
-	st := `{"oauthAccount":{"emailAddress":"` + email + `","organizationType":"claude_max","organizationUuid":"org1","accountUuid":"acct-` + email + `"}}`
-	if err := os.WriteFile(filepath.Join(dir, ".claude.json"), []byte(st), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return dir
-}
+func claudeHome(t *testing.T, email string) string { return claudeHomePlan(t, email, "max") }
 
 func claudeGW(t *testing.T, homes ...string) (*httptest.Server, *Gateway) {
 	t.Helper()

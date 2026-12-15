@@ -36,10 +36,10 @@
     <a href="../conversations/">对话</a>
     <a href="../teams/">团队</a>
     <a href="../board/">看板和关系图</a>
-    <a href="../rules/">计划和规则</a>
+    <a href="../plan/">计划和规则</a>
     <a href="../deliverables/">交付物</a>
     <a href="../worktrees/">工作目录</a>
-    <a href="../subscriptions/">额度和额度池</a>
+    <a href="../quotas/">额度和额度池</a>
     <a href="../routing/">路由与分组</a>
     <a href="../agents/">Agent 程序</a>
     <a href="../extensions/">扩展</a>
@@ -67,7 +67,7 @@
 <h2 id="leaves">哪些会离开你的机器<a class="hash" href="#leaves" aria-hidden="true" tabindex="-1">#</a></h2>
 <ul>
 <li><strong>发给你所用厂商的请求。</strong> Agent 程序和额度池把你的提示词和代码发给你登录过、或者加了 Key 的模型厂商，遵循这些厂商自己的条款。不会发到别的地方。</li>
-<li><strong>中继（如果开着）。</strong> 手机或笔记本和 Hub 不在同一局域网时，它们之间的数据经过 <code>relay.paddock.ing</code>，端到端加密：中继只转发它读不懂的内容。在 <strong>设置 › 网络与隐私</strong> 里可以关掉。</li>
+<li><strong>中继（如果开着）。</strong> 手机或笔记本和 Hub 不在同一局域网时，它们之间的数据经过 <code>relay.paddock.ing</code>，端到端加密：中继只转发它读不懂的内容。在 <strong>设备 › 手机</strong> 里可以关掉。</li>
 <li><strong>通知（如果你允许）。</strong> 一条简短的提醒（“某个 Agent 等你审批”）从 Hub 经中继发到苹果或谷歌的推送服务。这一段路上，提醒的标题和正文不加密。</li>
 <li><strong>更新。</strong> App 和命令行程序向 Paddock 的下载镜像（<code>dl.paddock.ing</code>）询问有没有新版本，镜像不响应时问 GitHub；每个下载都校验签名。</li>
 <li><strong>你自己设置的。</strong> 规则盯着 PR 或 CI 时会访问 GitHub；你装的 MCP 服务器或程序来自 npm、PyPI 或 Docker 时会访问它们。</li>
@@ -79,7 +79,7 @@
 <li>手机和笔记本经加密通道连接 Hub，只有你配对过的设备能打开。已配对的设备可以在 <strong>设备</strong> 页上立即撤销。</li>
 </ul>
 <h2 id="switches">两个隐私开关<a class="hash" href="#switches" aria-hidden="true" tabindex="-1">#</a></h2>
-<p><strong>设置 › 网络与隐私</strong> 里有两个开关，默认都是关的。</p>
+<p>有两个开关管着什么能离开这台机器，默认都是关的：<strong>设置 › 网络与隐私</strong> 里的 <strong>遮盖密钥</strong>，和 <strong>设备 › 机器 › 局域网</strong> 里的 <strong>在局域网共享订阅</strong>。</p>
 <h3 id="mask">遮盖密钥<a class="hash" href="#mask" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>开着时，Hub 的网关把发往模型厂商的请求里的密钥换成占位符，比如 <code>{{GITHUB_TOKEN_k3v9x2mq}}</code>，厂商的回答回来时再换回真值。Agent 拿到的、它运行的工具拿到的都是真值，厂商看到的只有占位符。</p>
 <ul>
@@ -95,8 +95,8 @@
 <h3 id="share">在局域网共享订阅<a class="hash" href="#share" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>打开后，同一局域网里其他机器上的 Paddock 可以经这台机器使用它的额度池。</p>
 <ul>
-<li>只有在这里加过的机器能用：在 <strong>添加机器</strong> 那一行点 <strong>显示代码</strong>，出一个一次性代码（10 分钟内有效，只能用一次），在另一台机器的 <strong>设置 › 网络与隐私 › 使用另一台机器的额度池</strong> 里粘贴，点 <strong>加入</strong>。配对用的是 Paddock 配对手机的同一套加密握手，之后每个请求都加密并验明是哪台机器。没配对的机器什么也拿不到。</li>
-<li>开着时 Hub 在局域网单独一个端口上监听（网关端口 + 4，默认 3539），设置里写出地址；关掉就停止监听，已连上的机器马上断开。</li>
+<li>只有在这里加过的机器能用：在 <strong>添加机器</strong> 那一行点 <strong>显示代码</strong>，出一个一次性代码（10 分钟内有效，只能用一次），在另一台机器的 <strong>设备 › 机器 › 局域网 › 使用另一台机器的额度池</strong> 里粘贴，点 <strong>加入</strong>。配对用的是 Paddock 配对手机的同一套加密握手，之后每个请求都加密并验明是哪台机器。没配对的机器什么也拿不到。</li>
+<li>开着时 Hub 在局域网单独一个端口上监听（网关端口 + 4，默认 3539），设备页写出地址；关掉就停止监听，已连上的机器马上断开。</li>
 <li>凭证不离开这台机器：别的机器发来的是模型请求，由这台机器的网关选账号、调厂商、把回答传回去。</li>
 <li>每台机器列出今天和累计用了多少，可以设每天的请求数和 token 上限，可以随时移除（下一个请求就会被拒）。</li>
 <li>借用的一方在 <strong>额度</strong> 页面多出一张 <strong>来自 &lt;机器名&gt;</strong> 的卡片，路由先用本机订阅、再用它；打开 <strong>先于本机订阅</strong> 就先用它。</li>
@@ -108,7 +108,7 @@
 <h2 id="log">日志<a class="hash" href="#log" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Paddock 在每台机器上记录它做了什么、哪里出了错，保留 7 天，最多 20 MB（<strong>设置 › 存储与诊断</strong>：开、关、普通或详细）。日志从不包含提示词、回复、文件内容或 diff。每一行写下之前都会去掉密钥、令牌、请求头、代理密码和配对密钥，邮箱只留首字母和域名，你的主目录写成 <code>~</code>。路由记录只记哪个模型、哪个账号服务了每个请求，从不记说了什么。</p>
 <h2 id="diagnostics">诊断信息<a class="hash" href="#diagnostics" aria-hidden="true" tabindex="-1">#</a></h2>
-<p><strong>设置 › 存储与诊断</strong> 里的 <strong>复制诊断信息…</strong>（或者 <code>paddock diagnose</code>）为报告问题收集：</p>
+<p><strong>设置 › 存储与诊断</strong> 里的 <strong>复制诊断信息…</strong>（或者 <code>paddock doctor</code>）为报告问题收集：</p>
 <ul>
 <li>Paddock 的版本和这台机器的情况；</li>
 <li>找到的 Agent 程序和它们的版本，以及运行时的默认值；</li>

@@ -136,8 +136,11 @@ func TestTidyHandoffs(t *testing.T) {
 	}
 	put := func(x store.Session) {
 		t.Helper()
-		x.Team, x.Kind = team.ID, store.KindAgent
-		if err := db.PutSession(x); err != nil {
+		x.Team = team.ID
+		if x.Kind == "" {
+			x.Kind = store.KindAgent
+		}
+		if err := putLive(e.h, x); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(2 * time.Millisecond) // Updated in this order
@@ -151,8 +154,6 @@ func TestTidyHandoffs(t *testing.T) {
 	if _, err := db.UpdateTeam(team.ID, func(x *store.Team) { x.Lead = "new000000001" }); err != nil {
 		t.Fatal(err)
 	}
-	// The subagent row was written as an agent by put; make it one again.
-	_, _ = db.UpdateSession("sub000000001", func(x *store.Session) { x.Kind = store.KindSubagent })
 
 	check := func(run int) {
 		t.Helper()
@@ -163,13 +164,14 @@ func TestTidyHandoffs(t *testing.T) {
 		if got := leads(ts); ts.Lead != "new000000002" || len(got) != 1 || got[0] != "new000000002" {
 			t.Fatalf("run %d: team lead %q, leads %v", run, ts.Lead, got)
 		}
+		// (the store keeps no program status of an agentd session: "")
 		want := map[string]struct{ parent, role, status string }{
-			"new000000002": {"", "lead", "idle"},                        // the most recently active: current
+			"new000000002": {"", "lead", ""},                            // the most recently active: current
 			"old000000001": {"new000000002", RoleHistory, "handed_off"}, // its work goes on in the current one
 			"new000000001": {"new000000002", RoleHistory, "handed_off"}, // a second successor beside it: history
-			"wrk000000001": {"new000000002", "worker", "idle"},          // teammates move to the current lead
+			"wrk000000001": {"new000000002", "worker", ""},              // teammates move to the current lead
 			"sub000000001": {"old000000001", "subagent", "done"},        // its own sub-agent stays
-			"frk000000001": {"old000000001", "fork", "idle"},            // a fork of its conversation stays
+			"frk000000001": {"old000000001", "fork", ""},                // a fork of its conversation stays
 		}
 		for id, w := range want {
 			x, _ := db.Session(id)

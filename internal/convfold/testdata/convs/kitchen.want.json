@@ -1,0 +1,2110 @@
+{
+ "en": [
+  {
+   "seq": 42,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "user",
+     "time": "2026-12-15T09:00:02.1Z",
+     "text": "Fix the login bug",
+     "images": [
+      {
+       "hash": "abc123",
+       "mime": "image/png",
+       "url": "att:abc123"
+      }
+     ],
+     "files": [
+      "login.go"
+     ]
+    },
+    {
+     "id": "i2",
+     "kind": "thought",
+     "time": "2026-12-15T09:00:04.2Z",
+     "text": "Look at the handler first.",
+     "duration": 0.7
+    },
+    {
+     "id": "i3",
+     "kind": "agent",
+     "time": "2026-12-15T09:00:06.3Z",
+     "text": "I will read it."
+    },
+    {
+     "id": "i4",
+     "kind": "user",
+     "time": "2026-12-15T09:00:07Z",
+     "text": "also check logout",
+     "steered": true
+    },
+    {
+     "id": "i5",
+     "kind": "tool",
+     "time": "2026-12-15T09:00:08.4Z",
+     "tool": {
+      "id": "tc1",
+      "title": "Read login.go",
+      "kind": "read",
+      "status": "completed",
+      "input": "{\n  \"file_path\": \"/tmp/rec/a/login.go\"\n}",
+      "output": "package main\nfunc login() {}",
+      "locations": [
+       "/tmp/rec/a/login.go"
+      ]
+     },
+     "duration": 0.7
+    },
+    {
+     "id": "i6",
+     "kind": "tool",
+     "time": "2026-12-15T09:00:09.8Z",
+     "tool": {
+      "id": "tc2",
+      "title": "Edit login.go",
+      "kind": "edit",
+      "status": "completed",
+      "input": "{\n  \"file_path\": \"/tmp/rec/a/login.go\"\n}",
+      "diff": "--- a//tmp/rec/a/login.go\n+++ b//tmp/rec/a/login.go\n@@ -1,1 +1,1 @@\n-func login() {}\n+func login() error { return nil }\n"
+     },
+     "duration": 3.5
+    },
+    {
+     "id": "i7",
+     "kind": "permission",
+     "time": "2026-12-15T09:00:10.5Z",
+     "text": "Edit login.go · allow once (auto)",
+     "quiet": true,
+     "tool": {
+      "id": "tc2",
+      "title": "Edit login.go",
+      "kind": "edit",
+      "status": ""
+     },
+     "answer": "allow_once"
+    },
+    {
+     "id": "i8",
+     "kind": "tool",
+     "time": "2026-12-15T09:00:14Z",
+     "tool": {
+      "id": "tc3",
+      "title": "go test ./...",
+      "kind": "execute",
+      "status": "failed",
+      "input": "go test ./...",
+      "output": "ok  \tlogin\nFAIL\tlogout\n[exit code 1]"
+     },
+     "duration": 2.1
+    },
+    {
+     "id": "i9",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:18.9Z",
+     "text": "Retrying request · attempt 2",
+     "note": {
+      "kind": "notice",
+      "severity": "warning",
+      "title": "Retrying request",
+      "detail": "attempt 2"
+     }
+    },
+    {
+     "id": "i10",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:19.6Z",
+     "text": "Mode: plan",
+     "note": {
+      "kind": "mode",
+      "title": "plan"
+     }
+    },
+    {
+     "id": "i11",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:21Z",
+     "text": "Model: Sonnet",
+     "note": {
+      "kind": "model",
+      "title": "Sonnet"
+     }
+    },
+    {
+     "id": "i12",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:22.4Z",
+     "text": "Title: Login and logout fix",
+     "note": {
+      "kind": "title",
+      "title": "Login and logout fix"
+     }
+    },
+    {
+     "id": "i13",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:23.1Z",
+     "text": "Context compacted",
+     "note": {
+      "kind": "compaction",
+      "detail": "Summary so far.",
+      "before": 150000,
+      "after": 30000
+     }
+    },
+    {
+     "id": "i14",
+     "kind": "deliverable",
+     "time": "2026-12-15T09:00:25.2Z",
+     "text": "Report",
+     "deliverable": "d1"
+    },
+    {
+     "id": "i15",
+     "kind": "agent",
+     "time": "2026-12-15T09:00:26.6Z",
+     "images": [
+      {
+       "hash": "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6",
+       "mime": "image/png",
+       "url": "att:4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6"
+      }
+     ]
+    },
+    {
+     "id": "i16",
+     "kind": "checkpoint",
+     "time": "2026-12-15T09:00:28Z",
+     "text": "Checkpoint 1",
+     "detail": "before turn 1: Fix the login bug"
+    }
+   ],
+   "plan": [
+    {
+     "content": "Read login.go",
+     "status": "in_progress"
+    },
+    {
+     "content": "Fix",
+     "status": "pending"
+    }
+   ],
+   "files": [
+    {
+     "path": "/tmp/rec/a/login.go",
+     "added": 1,
+     "removed": 1,
+     "status": "modified"
+    }
+   ],
+   "commands": [
+    {
+     "name": "compact",
+     "description": "Compact the context"
+    },
+    {
+     "name": "review"
+    }
+   ],
+   "models": [
+    {
+     "value": "claude/opus",
+     "name": "Opus"
+    },
+    {
+     "value": "claude/sonnet",
+     "name": "Sonnet"
+    }
+   ],
+   "options": [
+    {
+     "id": "model",
+     "name": "model",
+     "category": "model",
+     "type": "select",
+     "value": "claude/sonnet",
+     "choices": [
+      {
+       "value": "claude/opus",
+       "name": "Opus"
+      },
+      {
+       "value": "claude/sonnet",
+       "name": "Sonnet"
+      }
+     ]
+    }
+   ],
+   "modes": [
+    {
+     "id": "default",
+     "name": "Default"
+    },
+    {
+     "id": "plan",
+     "name": "Plan"
+    }
+   ],
+   "agent_mode": "plan",
+   "queue": [
+    {
+     "id": "q1",
+     "text": "then deploy",
+     "time": "2026-12-15T09:01:00Z"
+    }
+   ],
+   "paused": false,
+   "steer": true,
+   "tasks": [
+    {
+     "id": "t1",
+     "title": "Start the dev server",
+     "type": "shell",
+     "status": "running",
+     "started": "2026-12-15T09:00:16.8Z",
+     "summary": "listening on :8080",
+     "tool_call": "tc3"
+    }
+   ],
+   "goal": null,
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  },
+  {
+   "seq": 57,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "user",
+     "time": "2026-12-15T09:00:02.1Z",
+     "text": "Fix the login bug",
+     "images": [
+      {
+       "hash": "abc123",
+       "mime": "image/png",
+       "url": "att:abc123"
+      }
+     ],
+     "files": [
+      "login.go"
+     ]
+    },
+    {
+     "id": "i2",
+     "kind": "thought",
+     "time": "2026-12-15T09:00:04.2Z",
+     "text": "Look at the handler first.",
+     "duration": 0.7
+    },
+    {
+     "id": "i3",
+     "kind": "agent",
+     "time": "2026-12-15T09:00:06.3Z",
+     "text": "I will read it."
+    },
+    {
+     "id": "i4",
+     "kind": "user",
+     "time": "2026-12-15T09:00:07Z",
+     "text": "also check logout",
+     "steered": true
+    },
+    {
+     "id": "i5",
+     "kind": "tool",
+     "time": "2026-12-15T09:00:08.4Z",
+     "tool": {
+      "id": "tc1",
+      "title": "Read login.go",
+      "kind": "read",
+      "status": "completed",
+      "input": "{\n  \"file_path\": \"/tmp/rec/a/login.go\"\n}",
+      "output": "package main\nfunc login() {}",
+      "locations": [
+       "/tmp/rec/a/login.go"
+      ]
+     },
+     "duration": 0.7
+    },
+    {
+     "id": "i6",
+     "kind": "tool",
+     "time": "2026-12-15T09:00:09.8Z",
+     "tool": {
+      "id": "tc2",
+      "title": "Edit login.go",
+      "kind": "edit",
+      "status": "completed",
+      "input": "{\n  \"file_path\": \"/tmp/rec/a/login.go\"\n}",
+      "diff": "--- a//tmp/rec/a/login.go\n+++ b//tmp/rec/a/login.go\n@@ -1,1 +1,1 @@\n-func login() {}\n+func login() error { return nil }\n"
+     },
+     "duration": 3.5
+    },
+    {
+     "id": "i7",
+     "kind": "permission",
+     "time": "2026-12-15T09:00:10.5Z",
+     "text": "Edit login.go · allow once (auto)",
+     "quiet": true,
+     "tool": {
+      "id": "tc2",
+      "title": "Edit login.go",
+      "kind": "edit",
+      "status": ""
+     },
+     "answer": "allow_once"
+    },
+    {
+     "id": "i8",
+     "kind": "tool",
+     "time": "2026-12-15T09:00:14Z",
+     "tool": {
+      "id": "tc3",
+      "title": "go test ./...",
+      "kind": "execute",
+      "status": "failed",
+      "input": "go test ./...",
+      "output": "ok  \tlogin\nFAIL\tlogout\n[exit code 1]"
+     },
+     "duration": 2.1
+    },
+    {
+     "id": "i9",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:18.9Z",
+     "text": "Retrying request · attempt 2",
+     "note": {
+      "kind": "notice",
+      "severity": "warning",
+      "title": "Retrying request",
+      "detail": "attempt 2"
+     }
+    },
+    {
+     "id": "i10",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:19.6Z",
+     "text": "Mode: plan",
+     "note": {
+      "kind": "mode",
+      "title": "plan"
+     }
+    },
+    {
+     "id": "i11",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:21Z",
+     "text": "Model: Sonnet",
+     "note": {
+      "kind": "model",
+      "title": "Sonnet"
+     }
+    },
+    {
+     "id": "i12",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:22.4Z",
+     "text": "Title: Login and logout fix",
+     "note": {
+      "kind": "title",
+      "title": "Login and logout fix"
+     }
+    },
+    {
+     "id": "i13",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:23.1Z",
+     "text": "Context compacted",
+     "note": {
+      "kind": "compaction",
+      "detail": "Summary so far.",
+      "before": 150000,
+      "after": 30000
+     }
+    },
+    {
+     "id": "i14",
+     "kind": "deliverable",
+     "time": "2026-12-15T09:00:25.2Z",
+     "text": "Report",
+     "deliverable": "d1"
+    },
+    {
+     "id": "i15",
+     "kind": "agent",
+     "time": "2026-12-15T09:00:26.6Z",
+     "images": [
+      {
+       "hash": "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6",
+       "mime": "image/png",
+       "url": "att:4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6"
+      }
+     ]
+    },
+    {
+     "id": "i16",
+     "kind": "checkpoint",
+     "time": "2026-12-15T09:00:28Z",
+     "text": "Checkpoint 1",
+     "detail": "before turn 1: Fix the login bug"
+    },
+    {
+     "id": "i17",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:30.8Z",
+     "text": "Moved from work to personal",
+     "note": {
+      "kind": "account_switch",
+      "severity": "info",
+      "title": "personal",
+      "detail": "work",
+      "why": "quota",
+      "window": "5h",
+      "until": "2026-12-15T14:00:00Z"
+     }
+    },
+    {
+     "id": "i18",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:31.5Z",
+     "text": "usage limit",
+     "note": {
+      "kind": "outage",
+      "severity": "warning",
+      "title": "exhausted",
+      "detail": "2026-12-15T14:00:00Z",
+      "agent": "work"
+     }
+    },
+    {
+     "id": "i19",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:32.2Z",
+     "text": "Out of allowance until 14:00",
+     "note": {
+      "kind": "allowance",
+      "severity": "warning",
+      "title": "waiting",
+      "detail": "2026-12-15T14:00:00Z"
+     }
+    },
+    {
+     "id": "i20",
+     "kind": "user",
+     "time": "2026-12-15T09:00:32.9Z",
+     "text": "The model's allowance is back. Continue where you left off.",
+     "resumed": true
+    },
+    {
+     "id": "i21",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:34.3Z",
+     "text": "[Paddock review] check it",
+     "note": {
+      "kind": "prompt_review",
+      "title": "Review",
+      "detail": "[Paddock review] check it"
+     }
+    },
+    {
+     "id": "review-rv1",
+     "kind": "review",
+     "time": "2026-12-15T09:00:35.7Z",
+     "text": "Review of current changes",
+     "review": {
+      "target": "current changes",
+      "running": true
+     }
+    },
+    {
+     "id": "i23",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:37.1Z",
+     "text": "Team tools are on",
+     "note": {
+      "kind": "team_tools",
+      "severity": "info",
+      "title": "Team tools are on"
+     }
+    },
+    {
+     "id": "i24",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:37.8Z",
+     "text": "Context compacted",
+     "note": {
+      "kind": "compaction",
+      "percent": 82
+     }
+    },
+    {
+     "id": "i25",
+     "kind": "error",
+     "time": "2026-12-15T09:00:39.2Z",
+     "text": "something failed"
+    },
+    {
+     "id": "i26",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:39.9Z",
+     "text": "Stopped",
+     "note": {
+      "kind": "stopped",
+      "severity": "info",
+      "title": "Stopped"
+     }
+    }
+   ],
+   "plan": [
+    {
+     "content": "Read login.go",
+     "status": "in_progress"
+    },
+    {
+     "content": "Fix",
+     "status": "pending"
+    }
+   ],
+   "files": [
+    {
+     "path": "/tmp/rec/a/login.go",
+     "added": 1,
+     "removed": 1,
+     "status": "modified"
+    }
+   ],
+   "commands": [
+    {
+     "name": "compact",
+     "description": "Compact the context"
+    },
+    {
+     "name": "review"
+    }
+   ],
+   "models": [
+    {
+     "value": "claude/opus",
+     "name": "Opus"
+    },
+    {
+     "value": "claude/sonnet",
+     "name": "Sonnet"
+    }
+   ],
+   "options": [
+    {
+     "id": "model",
+     "name": "model",
+     "category": "model",
+     "type": "select",
+     "value": "claude/sonnet",
+     "choices": [
+      {
+       "value": "claude/opus",
+       "name": "Opus"
+      },
+      {
+       "value": "claude/sonnet",
+       "name": "Sonnet"
+      }
+     ]
+    }
+   ],
+   "modes": [
+    {
+     "id": "default",
+     "name": "Default"
+    },
+    {
+     "id": "plan",
+     "name": "Plan"
+    }
+   ],
+   "agent_mode": "plan",
+   "queue": [
+    {
+     "id": "q1",
+     "text": "then deploy",
+     "time": "2026-12-15T09:01:00Z"
+    }
+   ],
+   "paused": false,
+   "steer": true,
+   "tasks": [
+    {
+     "id": "t1",
+     "title": "Start the dev server",
+     "type": "shell",
+     "status": "running",
+     "started": "2026-12-15T09:00:16.8Z",
+     "summary": "listening on :8080",
+     "tool_call": "tc3"
+    }
+   ],
+   "goal": {
+    "objective": "Ship it",
+    "by": "paddock",
+    "state": "running",
+    "round": 2,
+    "max_rounds": 10,
+    "started": "2026-12-15T09:00:00Z"
+   },
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  },
+  {
+   "seq": 60,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "user",
+     "time": "2026-12-15T09:00:02.1Z",
+     "text": "Fix the login bug",
+     "images": [
+      {
+       "hash": "abc123",
+       "mime": "image/png",
+       "url": "att:abc123"
+      }
+     ],
+     "files": [
+      "login.go"
+     ]
+    },
+    {
+     "id": "i2",
+     "kind": "thought",
+     "time": "2026-12-15T09:00:04.2Z",
+     "text": "Look at the handler first.",
+     "duration": 0.7
+    },
+    {
+     "id": "i3",
+     "kind": "agent",
+     "time": "2026-12-15T09:00:06.3Z",
+     "text": "I will read it."
+    },
+    {
+     "id": "i4",
+     "kind": "user",
+     "time": "2026-12-15T09:00:07Z",
+     "text": "also check logout",
+     "steered": true
+    },
+    {
+     "id": "i5",
+     "kind": "tool",
+     "time": "2026-12-15T09:00:08.4Z",
+     "tool": {
+      "id": "tc1",
+      "title": "Read login.go",
+      "kind": "read",
+      "status": "completed",
+      "input": "{\n  \"file_path\": \"/tmp/rec/a/login.go\"\n}",
+      "output": "package main\nfunc login() {}",
+      "locations": [
+       "/tmp/rec/a/login.go"
+      ]
+     },
+     "duration": 0.7
+    },
+    {
+     "id": "i6",
+     "kind": "tool",
+     "time": "2026-12-15T09:00:09.8Z",
+     "tool": {
+      "id": "tc2",
+      "title": "Edit login.go",
+      "kind": "edit",
+      "status": "completed",
+      "input": "{\n  \"file_path\": \"/tmp/rec/a/login.go\"\n}",
+      "diff": "--- a//tmp/rec/a/login.go\n+++ b//tmp/rec/a/login.go\n@@ -1,1 +1,1 @@\n-func login() {}\n+func login() error { return nil }\n"
+     },
+     "duration": 3.5
+    },
+    {
+     "id": "i7",
+     "kind": "permission",
+     "time": "2026-12-15T09:00:10.5Z",
+     "text": "Edit login.go · allow once (auto)",
+     "quiet": true,
+     "tool": {
+      "id": "tc2",
+      "title": "Edit login.go",
+      "kind": "edit",
+      "status": ""
+     },
+     "answer": "allow_once"
+    },
+    {
+     "id": "i8",
+     "kind": "tool",
+     "time": "2026-12-15T09:00:14Z",
+     "tool": {
+      "id": "tc3",
+      "title": "go test ./...",
+      "kind": "execute",
+      "status": "failed",
+      "input": "go test ./...",
+      "output": "ok  \tlogin\nFAIL\tlogout\n[exit code 1]"
+     },
+     "duration": 2.1
+    },
+    {
+     "id": "i9",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:18.9Z",
+     "text": "Retrying request · attempt 2",
+     "note": {
+      "kind": "notice",
+      "severity": "warning",
+      "title": "Retrying request",
+      "detail": "attempt 2"
+     }
+    },
+    {
+     "id": "i10",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:19.6Z",
+     "text": "Mode: plan",
+     "note": {
+      "kind": "mode",
+      "title": "plan"
+     }
+    },
+    {
+     "id": "i11",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:21Z",
+     "text": "Model: Sonnet",
+     "note": {
+      "kind": "model",
+      "title": "Sonnet"
+     }
+    },
+    {
+     "id": "i12",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:22.4Z",
+     "text": "Title: Login and logout fix",
+     "note": {
+      "kind": "title",
+      "title": "Login and logout fix"
+     }
+    },
+    {
+     "id": "i13",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:23.1Z",
+     "text": "Context compacted",
+     "note": {
+      "kind": "compaction",
+      "detail": "Summary so far.",
+      "before": 150000,
+      "after": 30000
+     }
+    },
+    {
+     "id": "i14",
+     "kind": "deliverable",
+     "time": "2026-12-15T09:00:25.2Z",
+     "text": "Report",
+     "deliverable": "d1"
+    },
+    {
+     "id": "i15",
+     "kind": "agent",
+     "time": "2026-12-15T09:00:26.6Z",
+     "images": [
+      {
+       "hash": "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6",
+       "mime": "image/png",
+       "url": "att:4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6"
+      }
+     ]
+    },
+    {
+     "id": "i16",
+     "kind": "checkpoint",
+     "time": "2026-12-15T09:00:28Z",
+     "text": "Checkpoint 1",
+     "detail": "before turn 1: Fix the login bug"
+    },
+    {
+     "id": "i17",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:30.8Z",
+     "text": "Moved from work to personal",
+     "note": {
+      "kind": "account_switch",
+      "severity": "info",
+      "title": "personal",
+      "detail": "work",
+      "why": "quota",
+      "window": "5h",
+      "until": "2026-12-15T14:00:00Z"
+     }
+    },
+    {
+     "id": "i18",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:31.5Z",
+     "text": "usage limit",
+     "note": {
+      "kind": "outage",
+      "severity": "warning",
+      "title": "exhausted",
+      "detail": "2026-12-15T14:00:00Z",
+      "agent": "work"
+     }
+    },
+    {
+     "id": "i19",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:32.2Z",
+     "text": "Out of allowance until 14:00",
+     "note": {
+      "kind": "allowance",
+      "severity": "warning",
+      "title": "waiting",
+      "detail": "2026-12-15T14:00:00Z"
+     }
+    },
+    {
+     "id": "i20",
+     "kind": "user",
+     "time": "2026-12-15T09:00:32.9Z",
+     "text": "The model's allowance is back. Continue where you left off.",
+     "resumed": true
+    },
+    {
+     "id": "i21",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:34.3Z",
+     "text": "[Paddock review] check it",
+     "note": {
+      "kind": "prompt_review",
+      "title": "Review",
+      "detail": "[Paddock review] check it"
+     }
+    },
+    {
+     "id": "review-rv1",
+     "kind": "review",
+     "time": "2026-12-15T09:00:35.7Z",
+     "text": "Review of current changes",
+     "review": {
+      "target": "current changes",
+      "running": true
+     }
+    },
+    {
+     "id": "i23",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:37.1Z",
+     "text": "Team tools are on",
+     "note": {
+      "kind": "team_tools",
+      "severity": "info",
+      "title": "Team tools are on"
+     }
+    },
+    {
+     "id": "i24",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:37.8Z",
+     "text": "Context compacted",
+     "note": {
+      "kind": "compaction",
+      "percent": 82
+     }
+    },
+    {
+     "id": "i25",
+     "kind": "error",
+     "time": "2026-12-15T09:00:39.2Z",
+     "text": "something failed"
+    },
+    {
+     "id": "i26",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:39.9Z",
+     "text": "Stopped",
+     "note": {
+      "kind": "stopped",
+      "severity": "info",
+      "title": "Stopped"
+     }
+    },
+    {
+     "id": "i27",
+     "kind": "checkpoint",
+     "time": "2026-12-15T09:00:40.6Z",
+     "text": "Restored checkpoint 1"
+    },
+    {
+     "id": "i28",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:41.3Z",
+     "text": "Claude Code sent nothing",
+     "note": {
+      "kind": "account",
+      "severity": "error",
+      "title": "a@example.com",
+      "detail": "b@example.com"
+     }
+    }
+   ],
+   "plan": [
+    {
+     "content": "Read login.go",
+     "status": "in_progress"
+    },
+    {
+     "content": "Fix",
+     "status": "pending"
+    }
+   ],
+   "files": [
+    {
+     "path": "/tmp/rec/a/login.go",
+     "added": 1,
+     "removed": 1,
+     "status": "modified"
+    }
+   ],
+   "commands": [
+    {
+     "name": "compact",
+     "description": "Compact the context"
+    },
+    {
+     "name": "review"
+    }
+   ],
+   "models": [
+    {
+     "value": "claude/opus",
+     "name": "Opus"
+    },
+    {
+     "value": "claude/sonnet",
+     "name": "Sonnet"
+    }
+   ],
+   "options": [
+    {
+     "id": "model",
+     "name": "model",
+     "category": "model",
+     "type": "select",
+     "value": "claude/sonnet",
+     "choices": [
+      {
+       "value": "claude/opus",
+       "name": "Opus"
+      },
+      {
+       "value": "claude/sonnet",
+       "name": "Sonnet"
+      }
+     ]
+    }
+   ],
+   "modes": [
+    {
+     "id": "default",
+     "name": "Default"
+    },
+    {
+     "id": "plan",
+     "name": "Plan"
+    }
+   ],
+   "agent_mode": "plan",
+   "queue": null,
+   "paused": false,
+   "steer": true,
+   "tasks": [
+    {
+     "id": "t1",
+     "title": "Start the dev server",
+     "type": "shell",
+     "status": "stopped",
+     "started": "2026-12-15T09:00:16.8Z",
+     "ended": "2026-12-15T09:00:42Z",
+     "summary": "listening on :8080",
+     "tool_call": "tc3"
+    }
+   ],
+   "goal": {
+    "objective": "Ship it",
+    "by": "paddock",
+    "state": "running",
+    "round": 2,
+    "max_rounds": 10,
+    "started": "2026-12-15T09:00:00Z"
+   },
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  }
+ ],
+ "zh": [
+  {
+   "seq": 42,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "user",
+     "time": "2026-12-15T09:00:02.1Z",
+     "text": "Fix the login bug",
+     "images": [
+      {
+       "hash": "abc123",
+       "mime": "image/png",
+       "url": "att:abc123"
+      }
+     ],
+     "files": [
+      "login.go"
+     ]
+    },
+    {
+     "id": "i2",
+     "kind": "thought",
+     "time": "2026-12-15T09:00:04.2Z",
+     "text": "Look at the handler first.",
+     "duration": 0.7
+    },
+    {
+     "id": "i3",
+     "kind": "agent",
+     "time": "2026-12-15T09:00:06.3Z",
+     "text": "I will read it."
+    },
+    {
+     "id": "i4",
+     "kind": "user",
+     "time": "2026-12-15T09:00:07Z",
+     "text": "also check logout",
+     "steered": true
+    },
+    {
+     "id": "i5",
+     "kind": "tool",
+     "time": "2026-12-15T09:00:08.4Z",
+     "tool": {
+      "id": "tc1",
+      "title": "Read login.go",
+      "kind": "read",
+      "status": "completed",
+      "input": "{\n  \"file_path\": \"/tmp/rec/a/login.go\"\n}",
+      "output": "package main\nfunc login() {}",
+      "locations": [
+       "/tmp/rec/a/login.go"
+      ]
+     },
+     "duration": 0.7
+    },
+    {
+     "id": "i6",
+     "kind": "tool",
+     "time": "2026-12-15T09:00:09.8Z",
+     "tool": {
+      "id": "tc2",
+      "title": "Edit login.go",
+      "kind": "edit",
+      "status": "completed",
+      "input": "{\n  \"file_path\": \"/tmp/rec/a/login.go\"\n}",
+      "diff": "--- a//tmp/rec/a/login.go\n+++ b//tmp/rec/a/login.go\n@@ -1,1 +1,1 @@\n-func login() {}\n+func login() error { return nil }\n"
+     },
+     "duration": 3.5
+    },
+    {
+     "id": "i7",
+     "kind": "permission",
+     "time": "2026-12-15T09:00:10.5Z",
+     "text": "Edit login.go · 允许一次（自动）",
+     "quiet": true,
+     "tool": {
+      "id": "tc2",
+      "title": "Edit login.go",
+      "kind": "edit",
+      "status": ""
+     },
+     "answer": "allow_once"
+    },
+    {
+     "id": "i8",
+     "kind": "tool",
+     "time": "2026-12-15T09:00:14Z",
+     "tool": {
+      "id": "tc3",
+      "title": "go test ./...",
+      "kind": "execute",
+      "status": "failed",
+      "input": "go test ./...",
+      "output": "ok  \tlogin\nFAIL\tlogout\n[exit code 1]"
+     },
+     "duration": 2.1
+    },
+    {
+     "id": "i9",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:18.9Z",
+     "text": "Retrying request · attempt 2",
+     "note": {
+      "kind": "notice",
+      "severity": "warning",
+      "title": "Retrying request",
+      "detail": "attempt 2"
+     }
+    },
+    {
+     "id": "i10",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:19.6Z",
+     "text": "Mode: plan",
+     "note": {
+      "kind": "mode",
+      "title": "plan"
+     }
+    },
+    {
+     "id": "i11",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:21Z",
+     "text": "Model: Sonnet",
+     "note": {
+      "kind": "model",
+      "title": "Sonnet"
+     }
+    },
+    {
+     "id": "i12",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:22.4Z",
+     "text": "Title: Login and logout fix",
+     "note": {
+      "kind": "title",
+      "title": "Login and logout fix"
+     }
+    },
+    {
+     "id": "i13",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:23.1Z",
+     "text": "Context compacted",
+     "note": {
+      "kind": "compaction",
+      "detail": "Summary so far.",
+      "before": 150000,
+      "after": 30000
+     }
+    },
+    {
+     "id": "i14",
+     "kind": "deliverable",
+     "time": "2026-12-15T09:00:25.2Z",
+     "text": "Report",
+     "deliverable": "d1"
+    },
+    {
+     "id": "i15",
+     "kind": "agent",
+     "time": "2026-12-15T09:00:26.6Z",
+     "images": [
+      {
+       "hash": "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6",
+       "mime": "image/png",
+       "url": "att:4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6"
+      }
+     ]
+    },
+    {
+     "id": "i16",
+     "kind": "checkpoint",
+     "time": "2026-12-15T09:00:28Z",
+     "text": "检查点 1",
+     "detail": "第 1 轮之前：Fix the login bug"
+    }
+   ],
+   "plan": [
+    {
+     "content": "Read login.go",
+     "status": "in_progress"
+    },
+    {
+     "content": "Fix",
+     "status": "pending"
+    }
+   ],
+   "files": [
+    {
+     "path": "/tmp/rec/a/login.go",
+     "added": 1,
+     "removed": 1,
+     "status": "modified"
+    }
+   ],
+   "commands": [
+    {
+     "name": "compact",
+     "description": "Compact the context"
+    },
+    {
+     "name": "review"
+    }
+   ],
+   "models": [
+    {
+     "value": "claude/opus",
+     "name": "Opus"
+    },
+    {
+     "value": "claude/sonnet",
+     "name": "Sonnet"
+    }
+   ],
+   "options": [
+    {
+     "id": "model",
+     "name": "model",
+     "category": "model",
+     "type": "select",
+     "value": "claude/sonnet",
+     "choices": [
+      {
+       "value": "claude/opus",
+       "name": "Opus"
+      },
+      {
+       "value": "claude/sonnet",
+       "name": "Sonnet"
+      }
+     ]
+    }
+   ],
+   "modes": [
+    {
+     "id": "default",
+     "name": "Default"
+    },
+    {
+     "id": "plan",
+     "name": "Plan"
+    }
+   ],
+   "agent_mode": "plan",
+   "queue": [
+    {
+     "id": "q1",
+     "text": "then deploy",
+     "time": "2026-12-15T09:01:00Z"
+    }
+   ],
+   "paused": false,
+   "steer": true,
+   "tasks": [
+    {
+     "id": "t1",
+     "title": "Start the dev server",
+     "type": "shell",
+     "status": "running",
+     "started": "2026-12-15T09:00:16.8Z",
+     "summary": "listening on :8080",
+     "tool_call": "tc3"
+    }
+   ],
+   "goal": null,
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  },
+  {
+   "seq": 57,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "user",
+     "time": "2026-12-15T09:00:02.1Z",
+     "text": "Fix the login bug",
+     "images": [
+      {
+       "hash": "abc123",
+       "mime": "image/png",
+       "url": "att:abc123"
+      }
+     ],
+     "files": [
+      "login.go"
+     ]
+    },
+    {
+     "id": "i2",
+     "kind": "thought",
+     "time": "2026-12-15T09:00:04.2Z",
+     "text": "Look at the handler first.",
+     "duration": 0.7
+    },
+    {
+     "id": "i3",
+     "kind": "agent",
+     "time": "2026-12-15T09:00:06.3Z",
+     "text": "I will read it."
+    },
+    {
+     "id": "i4",
+     "kind": "user",
+     "time": "2026-12-15T09:00:07Z",
+     "text": "also check logout",
+     "steered": true
+    },
+    {
+     "id": "i5",
+     "kind": "tool",
+     "time": "2026-12-15T09:00:08.4Z",
+     "tool": {
+      "id": "tc1",
+      "title": "Read login.go",
+      "kind": "read",
+      "status": "completed",
+      "input": "{\n  \"file_path\": \"/tmp/rec/a/login.go\"\n}",
+      "output": "package main\nfunc login() {}",
+      "locations": [
+       "/tmp/rec/a/login.go"
+      ]
+     },
+     "duration": 0.7
+    },
+    {
+     "id": "i6",
+     "kind": "tool",
+     "time": "2026-12-15T09:00:09.8Z",
+     "tool": {
+      "id": "tc2",
+      "title": "Edit login.go",
+      "kind": "edit",
+      "status": "completed",
+      "input": "{\n  \"file_path\": \"/tmp/rec/a/login.go\"\n}",
+      "diff": "--- a//tmp/rec/a/login.go\n+++ b//tmp/rec/a/login.go\n@@ -1,1 +1,1 @@\n-func login() {}\n+func login() error { return nil }\n"
+     },
+     "duration": 3.5
+    },
+    {
+     "id": "i7",
+     "kind": "permission",
+     "time": "2026-12-15T09:00:10.5Z",
+     "text": "Edit login.go · 允许一次（自动）",
+     "quiet": true,
+     "tool": {
+      "id": "tc2",
+      "title": "Edit login.go",
+      "kind": "edit",
+      "status": ""
+     },
+     "answer": "allow_once"
+    },
+    {
+     "id": "i8",
+     "kind": "tool",
+     "time": "2026-12-15T09:00:14Z",
+     "tool": {
+      "id": "tc3",
+      "title": "go test ./...",
+      "kind": "execute",
+      "status": "failed",
+      "input": "go test ./...",
+      "output": "ok  \tlogin\nFAIL\tlogout\n[exit code 1]"
+     },
+     "duration": 2.1
+    },
+    {
+     "id": "i9",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:18.9Z",
+     "text": "Retrying request · attempt 2",
+     "note": {
+      "kind": "notice",
+      "severity": "warning",
+      "title": "Retrying request",
+      "detail": "attempt 2"
+     }
+    },
+    {
+     "id": "i10",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:19.6Z",
+     "text": "Mode: plan",
+     "note": {
+      "kind": "mode",
+      "title": "plan"
+     }
+    },
+    {
+     "id": "i11",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:21Z",
+     "text": "Model: Sonnet",
+     "note": {
+      "kind": "model",
+      "title": "Sonnet"
+     }
+    },
+    {
+     "id": "i12",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:22.4Z",
+     "text": "Title: Login and logout fix",
+     "note": {
+      "kind": "title",
+      "title": "Login and logout fix"
+     }
+    },
+    {
+     "id": "i13",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:23.1Z",
+     "text": "Context compacted",
+     "note": {
+      "kind": "compaction",
+      "detail": "Summary so far.",
+      "before": 150000,
+      "after": 30000
+     }
+    },
+    {
+     "id": "i14",
+     "kind": "deliverable",
+     "time": "2026-12-15T09:00:25.2Z",
+     "text": "Report",
+     "deliverable": "d1"
+    },
+    {
+     "id": "i15",
+     "kind": "agent",
+     "time": "2026-12-15T09:00:26.6Z",
+     "images": [
+      {
+       "hash": "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6",
+       "mime": "image/png",
+       "url": "att:4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6"
+      }
+     ]
+    },
+    {
+     "id": "i16",
+     "kind": "checkpoint",
+     "time": "2026-12-15T09:00:28Z",
+     "text": "检查点 1",
+     "detail": "第 1 轮之前：Fix the login bug"
+    },
+    {
+     "id": "i17",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:30.8Z",
+     "text": "Moved from work to personal",
+     "note": {
+      "kind": "account_switch",
+      "severity": "info",
+      "title": "personal",
+      "detail": "work",
+      "why": "quota",
+      "window": "5h",
+      "until": "2026-12-15T14:00:00Z"
+     }
+    },
+    {
+     "id": "i18",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:31.5Z",
+     "text": "usage limit",
+     "note": {
+      "kind": "outage",
+      "severity": "warning",
+      "title": "exhausted",
+      "detail": "2026-12-15T14:00:00Z",
+      "agent": "work"
+     }
+    },
+    {
+     "id": "i19",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:32.2Z",
+     "text": "Out of allowance until 14:00",
+     "note": {
+      "kind": "allowance",
+      "severity": "warning",
+      "title": "waiting",
+      "detail": "2026-12-15T14:00:00Z"
+     }
+    },
+    {
+     "id": "i20",
+     "kind": "user",
+     "time": "2026-12-15T09:00:32.9Z",
+     "text": "The model's allowance is back. Continue where you left off.",
+     "resumed": true
+    },
+    {
+     "id": "i21",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:34.3Z",
+     "text": "[Paddock review] check it",
+     "note": {
+      "kind": "prompt_review",
+      "title": "Review",
+      "detail": "[Paddock review] check it"
+     }
+    },
+    {
+     "id": "review-rv1",
+     "kind": "review",
+     "time": "2026-12-15T09:00:35.7Z",
+     "text": "Review of current changes",
+     "review": {
+      "target": "current changes",
+      "running": true
+     }
+    },
+    {
+     "id": "i23",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:37.1Z",
+     "text": "Team tools are on",
+     "note": {
+      "kind": "team_tools",
+      "severity": "info",
+      "title": "Team tools are on"
+     }
+    },
+    {
+     "id": "i24",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:37.8Z",
+     "text": "Context compacted",
+     "note": {
+      "kind": "compaction",
+      "percent": 82
+     }
+    },
+    {
+     "id": "i25",
+     "kind": "error",
+     "time": "2026-12-15T09:00:39.2Z",
+     "text": "something failed"
+    },
+    {
+     "id": "i26",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:39.9Z",
+     "text": "已停止",
+     "note": {
+      "kind": "stopped",
+      "severity": "info",
+      "title": "Stopped"
+     }
+    }
+   ],
+   "plan": [
+    {
+     "content": "Read login.go",
+     "status": "in_progress"
+    },
+    {
+     "content": "Fix",
+     "status": "pending"
+    }
+   ],
+   "files": [
+    {
+     "path": "/tmp/rec/a/login.go",
+     "added": 1,
+     "removed": 1,
+     "status": "modified"
+    }
+   ],
+   "commands": [
+    {
+     "name": "compact",
+     "description": "Compact the context"
+    },
+    {
+     "name": "review"
+    }
+   ],
+   "models": [
+    {
+     "value": "claude/opus",
+     "name": "Opus"
+    },
+    {
+     "value": "claude/sonnet",
+     "name": "Sonnet"
+    }
+   ],
+   "options": [
+    {
+     "id": "model",
+     "name": "model",
+     "category": "model",
+     "type": "select",
+     "value": "claude/sonnet",
+     "choices": [
+      {
+       "value": "claude/opus",
+       "name": "Opus"
+      },
+      {
+       "value": "claude/sonnet",
+       "name": "Sonnet"
+      }
+     ]
+    }
+   ],
+   "modes": [
+    {
+     "id": "default",
+     "name": "Default"
+    },
+    {
+     "id": "plan",
+     "name": "Plan"
+    }
+   ],
+   "agent_mode": "plan",
+   "queue": [
+    {
+     "id": "q1",
+     "text": "then deploy",
+     "time": "2026-12-15T09:01:00Z"
+    }
+   ],
+   "paused": false,
+   "steer": true,
+   "tasks": [
+    {
+     "id": "t1",
+     "title": "Start the dev server",
+     "type": "shell",
+     "status": "running",
+     "started": "2026-12-15T09:00:16.8Z",
+     "summary": "listening on :8080",
+     "tool_call": "tc3"
+    }
+   ],
+   "goal": {
+    "objective": "Ship it",
+    "by": "paddock",
+    "state": "running",
+    "round": 2,
+    "max_rounds": 10,
+    "started": "2026-12-15T09:00:00Z"
+   },
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  },
+  {
+   "seq": 60,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "user",
+     "time": "2026-12-15T09:00:02.1Z",
+     "text": "Fix the login bug",
+     "images": [
+      {
+       "hash": "abc123",
+       "mime": "image/png",
+       "url": "att:abc123"
+      }
+     ],
+     "files": [
+      "login.go"
+     ]
+    },
+    {
+     "id": "i2",
+     "kind": "thought",
+     "time": "2026-12-15T09:00:04.2Z",
+     "text": "Look at the handler first.",
+     "duration": 0.7
+    },
+    {
+     "id": "i3",
+     "kind": "agent",
+     "time": "2026-12-15T09:00:06.3Z",
+     "text": "I will read it."
+    },
+    {
+     "id": "i4",
+     "kind": "user",
+     "time": "2026-12-15T09:00:07Z",
+     "text": "also check logout",
+     "steered": true
+    },
+    {
+     "id": "i5",
+     "kind": "tool",
+     "time": "2026-12-15T09:00:08.4Z",
+     "tool": {
+      "id": "tc1",
+      "title": "Read login.go",
+      "kind": "read",
+      "status": "completed",
+      "input": "{\n  \"file_path\": \"/tmp/rec/a/login.go\"\n}",
+      "output": "package main\nfunc login() {}",
+      "locations": [
+       "/tmp/rec/a/login.go"
+      ]
+     },
+     "duration": 0.7
+    },
+    {
+     "id": "i6",
+     "kind": "tool",
+     "time": "2026-12-15T09:00:09.8Z",
+     "tool": {
+      "id": "tc2",
+      "title": "Edit login.go",
+      "kind": "edit",
+      "status": "completed",
+      "input": "{\n  \"file_path\": \"/tmp/rec/a/login.go\"\n}",
+      "diff": "--- a//tmp/rec/a/login.go\n+++ b//tmp/rec/a/login.go\n@@ -1,1 +1,1 @@\n-func login() {}\n+func login() error { return nil }\n"
+     },
+     "duration": 3.5
+    },
+    {
+     "id": "i7",
+     "kind": "permission",
+     "time": "2026-12-15T09:00:10.5Z",
+     "text": "Edit login.go · 允许一次（自动）",
+     "quiet": true,
+     "tool": {
+      "id": "tc2",
+      "title": "Edit login.go",
+      "kind": "edit",
+      "status": ""
+     },
+     "answer": "allow_once"
+    },
+    {
+     "id": "i8",
+     "kind": "tool",
+     "time": "2026-12-15T09:00:14Z",
+     "tool": {
+      "id": "tc3",
+      "title": "go test ./...",
+      "kind": "execute",
+      "status": "failed",
+      "input": "go test ./...",
+      "output": "ok  \tlogin\nFAIL\tlogout\n[exit code 1]"
+     },
+     "duration": 2.1
+    },
+    {
+     "id": "i9",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:18.9Z",
+     "text": "Retrying request · attempt 2",
+     "note": {
+      "kind": "notice",
+      "severity": "warning",
+      "title": "Retrying request",
+      "detail": "attempt 2"
+     }
+    },
+    {
+     "id": "i10",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:19.6Z",
+     "text": "Mode: plan",
+     "note": {
+      "kind": "mode",
+      "title": "plan"
+     }
+    },
+    {
+     "id": "i11",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:21Z",
+     "text": "Model: Sonnet",
+     "note": {
+      "kind": "model",
+      "title": "Sonnet"
+     }
+    },
+    {
+     "id": "i12",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:22.4Z",
+     "text": "Title: Login and logout fix",
+     "note": {
+      "kind": "title",
+      "title": "Login and logout fix"
+     }
+    },
+    {
+     "id": "i13",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:23.1Z",
+     "text": "Context compacted",
+     "note": {
+      "kind": "compaction",
+      "detail": "Summary so far.",
+      "before": 150000,
+      "after": 30000
+     }
+    },
+    {
+     "id": "i14",
+     "kind": "deliverable",
+     "time": "2026-12-15T09:00:25.2Z",
+     "text": "Report",
+     "deliverable": "d1"
+    },
+    {
+     "id": "i15",
+     "kind": "agent",
+     "time": "2026-12-15T09:00:26.6Z",
+     "images": [
+      {
+       "hash": "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6",
+       "mime": "image/png",
+       "url": "att:4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6"
+      }
+     ]
+    },
+    {
+     "id": "i16",
+     "kind": "checkpoint",
+     "time": "2026-12-15T09:00:28Z",
+     "text": "检查点 1",
+     "detail": "第 1 轮之前：Fix the login bug"
+    },
+    {
+     "id": "i17",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:30.8Z",
+     "text": "Moved from work to personal",
+     "note": {
+      "kind": "account_switch",
+      "severity": "info",
+      "title": "personal",
+      "detail": "work",
+      "why": "quota",
+      "window": "5h",
+      "until": "2026-12-15T14:00:00Z"
+     }
+    },
+    {
+     "id": "i18",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:31.5Z",
+     "text": "usage limit",
+     "note": {
+      "kind": "outage",
+      "severity": "warning",
+      "title": "exhausted",
+      "detail": "2026-12-15T14:00:00Z",
+      "agent": "work"
+     }
+    },
+    {
+     "id": "i19",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:32.2Z",
+     "text": "Out of allowance until 14:00",
+     "note": {
+      "kind": "allowance",
+      "severity": "warning",
+      "title": "waiting",
+      "detail": "2026-12-15T14:00:00Z"
+     }
+    },
+    {
+     "id": "i20",
+     "kind": "user",
+     "time": "2026-12-15T09:00:32.9Z",
+     "text": "The model's allowance is back. Continue where you left off.",
+     "resumed": true
+    },
+    {
+     "id": "i21",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:34.3Z",
+     "text": "[Paddock review] check it",
+     "note": {
+      "kind": "prompt_review",
+      "title": "Review",
+      "detail": "[Paddock review] check it"
+     }
+    },
+    {
+     "id": "review-rv1",
+     "kind": "review",
+     "time": "2026-12-15T09:00:35.7Z",
+     "text": "Review of current changes",
+     "review": {
+      "target": "current changes",
+      "running": true
+     }
+    },
+    {
+     "id": "i23",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:37.1Z",
+     "text": "Team tools are on",
+     "note": {
+      "kind": "team_tools",
+      "severity": "info",
+      "title": "Team tools are on"
+     }
+    },
+    {
+     "id": "i24",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:37.8Z",
+     "text": "Context compacted",
+     "note": {
+      "kind": "compaction",
+      "percent": 82
+     }
+    },
+    {
+     "id": "i25",
+     "kind": "error",
+     "time": "2026-12-15T09:00:39.2Z",
+     "text": "something failed"
+    },
+    {
+     "id": "i26",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:39.9Z",
+     "text": "已停止",
+     "note": {
+      "kind": "stopped",
+      "severity": "info",
+      "title": "Stopped"
+     }
+    },
+    {
+     "id": "i27",
+     "kind": "checkpoint",
+     "time": "2026-12-15T09:00:40.6Z",
+     "text": "已恢复到检查点 1"
+    },
+    {
+     "id": "i28",
+     "kind": "notice",
+     "time": "2026-12-15T09:00:41.3Z",
+     "text": "Claude Code sent nothing",
+     "note": {
+      "kind": "account",
+      "severity": "error",
+      "title": "a@example.com",
+      "detail": "b@example.com"
+     }
+    }
+   ],
+   "plan": [
+    {
+     "content": "Read login.go",
+     "status": "in_progress"
+    },
+    {
+     "content": "Fix",
+     "status": "pending"
+    }
+   ],
+   "files": [
+    {
+     "path": "/tmp/rec/a/login.go",
+     "added": 1,
+     "removed": 1,
+     "status": "modified"
+    }
+   ],
+   "commands": [
+    {
+     "name": "compact",
+     "description": "Compact the context"
+    },
+    {
+     "name": "review"
+    }
+   ],
+   "models": [
+    {
+     "value": "claude/opus",
+     "name": "Opus"
+    },
+    {
+     "value": "claude/sonnet",
+     "name": "Sonnet"
+    }
+   ],
+   "options": [
+    {
+     "id": "model",
+     "name": "model",
+     "category": "model",
+     "type": "select",
+     "value": "claude/sonnet",
+     "choices": [
+      {
+       "value": "claude/opus",
+       "name": "Opus"
+      },
+      {
+       "value": "claude/sonnet",
+       "name": "Sonnet"
+      }
+     ]
+    }
+   ],
+   "modes": [
+    {
+     "id": "default",
+     "name": "Default"
+    },
+    {
+     "id": "plan",
+     "name": "Plan"
+    }
+   ],
+   "agent_mode": "plan",
+   "queue": null,
+   "paused": false,
+   "steer": true,
+   "tasks": [
+    {
+     "id": "t1",
+     "title": "Start the dev server",
+     "type": "shell",
+     "status": "stopped",
+     "started": "2026-12-15T09:00:16.8Z",
+     "ended": "2026-12-15T09:00:42Z",
+     "summary": "listening on :8080",
+     "tool_call": "tc3"
+    }
+   ],
+   "goal": {
+    "objective": "Ship it",
+    "by": "paddock",
+    "state": "running",
+    "round": 2,
+    "max_rounds": 10,
+    "started": "2026-12-15T09:00:00Z"
+   },
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  }
+ ]
+}

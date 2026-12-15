@@ -29,22 +29,25 @@ func at(kind string, x, y, w, h int) grid.Placement {
 	return grid.Placement{ID: kind, Kind: kind, X: x, Y: y, W: w, H: h}
 }
 
-// defaultDesk is SPEC §2's computer layout.
+// defaultDesk is SPEC §2's computer layout, with the reports (汇报,
+// PLAN-0.0.22 二.8) the largest widget: four columns wide at the top,
+// beside the Secretary; SPEC §2's other widgets under them.
 func defaultDesk() []grid.Placement {
 	return []grid.Placement{
-		// Rows 2/2/1 high: the Secretary down all three on the left.
 		at("bot", 0, 0, 2, 5),
-		at("needs", 2, 0, 2, 2), at("org", 2, 2, 2, 2), at("running", 2, 4, 2, 1),
-		at("quota", 4, 0, 2, 2), at("routes", 4, 2, 2, 2), at("plan", 4, 4, 2, 1),
+		at("reports", 2, 0, 4, 3),
+		at("needs", 2, 3, 2, 2), at("quota", 4, 3, 2, 2),
+		at("org", 0, 5, 2, 2), at("routes", 2, 5, 2, 2), at("running", 4, 5, 2, 1), at("plan", 4, 6, 2, 1),
 	}
 }
 
 // defaultPhone is the prototype's phone layout (DEFAULT_PHONE).
 func defaultPhone() []grid.Placement {
 	return []grid.Placement{
-		at("needs", 0, 0, 2, 3), at("quota", 0, 3, 1, 1), at("deliv", 1, 3, 1, 1), at("bot", 0, 4, 2, 2),
-		at("running", 0, 6, 2, 3), at("plan", 0, 9, 2, 2), at("routes", 0, 11, 2, 2),
-		at("devices", 0, 13, 1, 1), at("boardcols", 1, 13, 1, 1),
+		at("reports", 0, 0, 2, 4), at("bot", 0, 4, 2, 2),
+		at("needs", 0, 6, 2, 3), at("quota", 0, 9, 1, 1), at("deliv", 1, 9, 1, 1),
+		at("running", 0, 10, 2, 3), at("plan", 0, 13, 2, 2), at("routes", 0, 15, 2, 2),
+		at("devices", 0, 17, 1, 1), at("boardcols", 1, 17, 1, 1),
 	}
 }
 

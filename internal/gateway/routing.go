@@ -3,11 +3,11 @@ package gateway
 // How a request's account is chosen (Gateway.route):
 //
 //  1. The model asked resolves to targets (provider, model), best first;
-//     every account of every target is a seat.
-//  2. Seats are dropped whose account is resting (a cooldown after a
+//     every account of every target is a slot.
+//  2. Slots are dropped whose account is resting (a cooldown after a
 //     refusal: until the vendor's reset for a used-up window, a short
 //     ladder for rate limits and errors; pool.State.Fail) or which a
-//     window that limits the seat's model has used up: the plan's (5h,
+//     window that limits the slot's model has used up: the plan's (5h,
 //     week) or the model family's own ("Week · Opus" keeps Opus off the
 //     account, not Sonnet). Both end by the clock (pool.Now), when the
 //     reset passes, without a restart or a new poll.
@@ -23,10 +23,10 @@ package gateway
 //     started between two readings of the windows spread.
 //  4. Stickiness: a conversation goes back to the account that answered
 //     it last (its prompt cache is there), if that account is still among
-//     the seats (not resting, not spent) and below 98 %. So stickiness
+//     the slots (not resting, not spent) and below 98 %. So stickiness
 //     never wins over a used-up account; it wins over the order only.
-//  5. Seats are tried in turn. A refusal rests the account (step 2) and
-//     the next seat is tried, unless the request itself was wrong or
+//  5. Slots are tried in turn. A refusal rests the account (step 2) and
+//     the next slot is tried, unless the request itself was wrong or
 //     switching is off (Failover); a refusal for a model family's own
 //     window rests nothing, the window does it.
 //
@@ -113,6 +113,15 @@ func (g *Gateway) providerStrategy(id string) string {
 func (g *Gateway) turn(model string) uint64 {
 	v, _ := g.turns.LoadOrStore(model, new(atomic.Uint64))
 	return v.(*atomic.Uint64).Add(1) - 1
+}
+
+// peekTurn is the turn the next turn(model) takes, without taking it.
+func (g *Gateway) peekTurn(model string) uint64 {
+	v, ok := g.turns.Load(model)
+	if !ok {
+		return 0
+	}
+	return v.(*atomic.Uint64).Load()
 }
 
 // ---- session stickiness ----
@@ -231,35 +240,35 @@ func stripCache(m translate.Message) translate.Message {
 	return m
 }
 
-// first moves the seat that last answered key to the front, if routing
+// first moves the slot that last answered key to the front, if routing
 // still offers it (it is neither resting nor used up: routing dropped
 // those) and it is not nearly spent for its model. It reports whether
-// the first seat is the sticky one.
-func (s *stickies) first(key string, seats []seat) ([]seat, bool) {
+// the first slot is the sticky one.
+func (s *stickies) first(key string, slots []slot) ([]slot, bool) {
 	s.mu.Lock()
 	st, ok := s.m[key]
 	s.mu.Unlock()
 	if !ok || pool.Now().Sub(st.at) > stickTTL {
-		return seats, false
+		return slots, false
 	}
-	for i, c := range seats {
+	for i, c := range slots {
 		if c.t.Provider.ID() != st.provider || c.t.Model != st.model || c.a.ID != st.account {
 			continue
 		}
 		if used, _ := c.a.State.UsedFor(c.t.Model); used >= 98 && !c.a.State.OnOverflowCredits(c.t.Model, pool.Now()) {
 			// (an account on its overflow credits serves on past its
 			// window, as stickyHealthy has it)
-			return seats, false
+			return slots, false
 		}
 		if i == 0 {
-			return seats, true
+			return slots, true
 		}
-		out := make([]seat, 0, len(seats))
+		out := make([]slot, 0, len(slots))
 		out = append(out, c)
-		out = append(out, seats[:i]...)
-		return append(out, seats[i+1:]...), true
+		out = append(out, slots[:i]...)
+		return append(out, slots[i+1:]...), true
 	}
-	return seats, false
+	return slots, false
 }
 
 // get returns the live sticky entry for key if it has not expired.

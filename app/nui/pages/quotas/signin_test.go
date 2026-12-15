@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -18,7 +19,7 @@ import (
 // the pool; fail makes the paste fail the sign-in instead.
 type signSample struct {
 	hold chan struct{} // AddProvider waits for it (nil: a short sleep)
-	*client.Mock
+	*sample.Mock
 	mu       sync.Mutex
 	canceled []string
 	done     bool
@@ -134,7 +135,7 @@ func frames(tt *ui.Tester, n int) {
 
 // Nothing chosen yet: the foot is Cancel alone.
 func TestAddPickerOnlyCancel(t *testing.T) {
-	a, tt := joinedApp(t, &signSample{Mock: client.NewMock(false)}, "/quotas?add=1")
+	a, tt := joinedApp(t, &signSample{Mock: sample.New(false)}, "/quotas?add=1")
 	if !tt.HasText("Add a subscription or API key") || !tt.HasText("Cancel") {
 		t.Fatalf("%q", tt.Texts())
 	}
@@ -156,7 +157,7 @@ func TestAddPickerOnlyCancel(t *testing.T) {
 // a click outside does nothing, Escape asks first; Stop the sign-in goes
 // back to before Sign in.
 func TestAddWaitingCannotBeDismissed(t *testing.T) {
-	src := &signSample{Mock: client.NewMock(false)}
+	src := &signSample{Mock: sample.New(false)}
 	a, tt := startClaude(t, src)
 	if shows(tt, "Close") || tt.Click("Close") == nil {
 		t.Fatal("a Close button while waiting")
@@ -203,7 +204,7 @@ func TestAddWaitingCannotBeDismissed(t *testing.T) {
 // Cancel stops the sign-in and the sheet is back before it; Cancel again
 // closes it.
 func TestAddCancelStopsSignIn(t *testing.T) {
-	src := &signSample{Mock: client.NewMock(false)}
+	src := &signSample{Mock: sample.New(false)}
 	a, tt := startClaude(t, src)
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatal(err)
@@ -228,7 +229,7 @@ func TestAddCancelStopsSignIn(t *testing.T) {
 // Done: the sheet closes by itself, the toast says who, and the page
 // marks the new account's card.
 func TestAddSignInDoneShowsCard(t *testing.T) {
-	src := &signSample{Mock: client.NewMock(false)}
+	src := &signSample{Mock: sample.New(false)}
 	a, tt := startClaude(t, src)
 	if err := tt.Click("Code or address"); err != nil {
 		t.Fatal(err)
@@ -248,7 +249,7 @@ func TestAddSignInDoneShowsCard(t *testing.T) {
 
 // Failed: the reason in the sheet, Try again, and Cancel closes.
 func TestAddSignInFailedRetry(t *testing.T) {
-	src := &signSample{Mock: client.NewMock(false), fail: true}
+	src := &signSample{Mock: sample.New(false), fail: true}
 	a, tt := startClaude(t, src)
 	if err := tt.Click("Code or address"); err != nil {
 		t.Fatal(err)
@@ -276,7 +277,7 @@ func TestAddSignInFailedRetry(t *testing.T) {
 // Leaving the sheet by other navigation cancels the sign-in, with one
 // toast.
 func TestAddLeftCancelsSignIn(t *testing.T) {
-	src := &signSample{Mock: client.NewMock(false)}
+	src := &signSample{Mock: sample.New(false)}
 	a, tt := startClaude(t, src, 20*time.Millisecond)
 	a.Router.Push("/board")
 	frameUntil(t, tt, func() bool { return len(src.canceledIDs()) == 1 && !signWaiting(a) })
@@ -289,7 +290,7 @@ func TestAddLeftCancelsSignIn(t *testing.T) {
 // A key: Add stays off until there is one, works with a spinner, then
 // the sheet closes by itself.
 func TestAddKeyFlow(t *testing.T) {
-	src := &signSample{Mock: client.NewMock(false)}
+	src := &signSample{Mock: sample.New(false)}
 	a, tt := joinedApp(t, src, "/quotas?add=1")
 	pageStateOf(a).addForm.vendor = "deepseek"
 	presetsLoaded(a, t, tt)

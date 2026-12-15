@@ -26,14 +26,7 @@ func fakeAs(t *testing.T, id, models string) *Manager {
 func started(t *testing.T, m *Manager, agent, model string) (id string, notices []map[string]any, launch string) {
 	t.Helper()
 	ctx := context.Background()
-	meta, err := m.Create(ctx, CreateRequest{Agent: agent, Dir: t.TempDir(), Model: model, Pool: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, err := m.Events(ctx, meta.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	meta, ch := create(t, m, CreateRequest{Agent: agent, Dir: t.TempDir(), Model: model, Pool: true})
 	nextEvent(t, ch, func(e Event) bool {
 		if e.Kind == EventNotice {
 			var n map[string]any
@@ -57,15 +50,15 @@ func setLine(launch string) string {
 	return ""
 }
 
-// The Claude adapter takes a pool model at launch, as the SDK's model
-// option: no row of its own is chosen for it and nothing is said.
+// Paddock's driver of Claude Code takes a pool model at launch: no row
+// of its own is chosen for it and nothing is said.
 func TestPoolModelAtLaunch(t *testing.T) {
 	m := fakeAs(t, "claude", "")
 	id, notices, launch := started(t, m, "claude", "claude/claude-opus-5-5")
 	if len(notices) > 0 {
 		t.Errorf("notices %v", notices)
 	}
-	if !strings.Contains(launch, `"claudeCode":{"options":{"model":"claude/claude-opus-5-5"}}`) {
+	if !strings.Contains(launch, `"paddock":{"model":"claude/claude-opus-5-5"}`) {
 		t.Errorf("not launched on the pool model:\n%s", launch)
 	}
 	if s := setLine(launch); strings.Contains(s, "model=") {
@@ -177,37 +170,6 @@ func TestResumeKeepsModel(t *testing.T) {
 	}
 }
 
-// An adapter launched on a pool model that says it runs another row (the
-// Claude adapter does when ANTHROPIC_MODEL names one, or a resumed
-// transcript's model) is put back on the session's model by its id; when
-// it refuses, one notice names the model it runs and the session records
-// that one.
-func TestLaunchModelPutBack(t *testing.T) {
-	m := fakeWith(t, map[string]string{acptest.LaunchModelEnv: "fake-large"})
-	a, _ := m.reg.Get("fake")
-	a.ID = "claude"
-	m.reg.Add(a)
-	id, notices, launch := started(t, m, "claude", "claude/claude-haiku-5-5")
-	if len(notices) > 0 || setLine(launch) != "model=claude/claude-haiku-5-5" {
-		t.Errorf("not put back: notices %v, set %q", notices, setLine(launch))
-	}
-	if meta, _ := m.Session(id); meta.Model != "claude/claude-haiku-5-5" {
-		t.Errorf("model %q", meta.Model)
-	}
-
-	m = fakeWith(t, map[string]string{acptest.LaunchModelEnv: "fake-large", acptest.RefuseUnlistedEnv: "1"})
-	a, _ = m.reg.Get("fake")
-	a.ID = "claude"
-	m.reg.Add(a)
-	id, notices, _ = started(t, m, "claude", "claude/claude-haiku-5-5")
-	if len(notices) != 1 || notices[0]["message"] != "Fake could not be set to claude-haiku-5-5; it is running on Fake Large" {
-		t.Errorf("notices %v", notices)
-	}
-	if meta, _ := m.Session(id); meta.Model != "fake-large" {
-		t.Errorf("recorded model %q, want the one it runs", meta.Model)
-	}
-}
-
 // An agent started by a Paddock that runs inside Claude Code is no child
 // of that Claude Code session: none of its marks reach the agent (a child
 // takes the session's model and keeps no transcript), nor the
@@ -260,15 +222,17 @@ func TestSetModelInPlace(t *testing.T) {
 	}
 }
 
-// Claude Code through the pool switches in place to any pool model (F1,
-// F2): its own row of the same model (claude/claude-opus-5-5 is its
-// claude-opus-5-5[1m] row), any other by its name, and back to a row of
-// its own; never "start a new session on it".
-func TestClaudeCodeSwitchesPoolModelsInPlace(t *testing.T) {
+// Claude Code through the pool switches in place to another vendor's model
+// (F1, F2) and back to a row of its own; never "start a new session on
+// it". Its own vendor's model is reached direct (0.0.22, the model decides
+// the way): the program is started again, direct, on the same
+// conversation; and a direct session given another vendor's model goes
+// through the gateway the same way.
+func TestClaudeCodeModelChoosesTheWay(t *testing.T) {
 	m := fakeAs(t, "claude", "claude-opus-5-5[1m]")
 	id, _, _ := started(t, m, "claude", "fake-small")
 	ctx := context.Background()
-	for _, model := range []string{"claude/claude-opus-5-5", "codex/gpt-5.6-luna", "fake-large"} {
+	for _, model := range []string{"codex/gpt-5.6-luna", "fake-large"} {
 		if meta, err := m.SetConfig(ctx, id, ConfigSetRequest{ID: "model", Value: model}); err != nil || meta.Model != model {
 			t.Fatalf("%s: %q %v", model, meta.Model, err)
 		}
@@ -277,16 +241,33 @@ func TestClaudeCodeSwitchesPoolModelsInPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	ch, _ := m.Events(ctx, id, lastSeq(t, m, id))
-	if s := setLine(until(t, m, ch, "", isKind(EventTurnEnd))); s != "model=claude-opus-5-5[1m],model=codex/gpt-5.6-luna,model=fake-large" {
+	if s := setLine(until(t, m, ch, "", isKind(EventTurnEnd))); s != "model=codex/gpt-5.6-luna,model=fake-large" {
 		t.Errorf("set %q", s)
 	}
-	// A direct Claude Code session's own sign-in serves no pool model.
-	d, err := m.Create(ctx, CreateRequest{Agent: "claude", Dir: t.TempDir(), Model: "fake-small", Direct: true})
-	if err != nil {
-		t.Fatal(err)
+	acpID := m.get(id).Meta().ACPSession
+	meta, err := m.SetConfig(ctx, id, ConfigSetRequest{ID: "model", Value: "claude/claude-opus-5-5"})
+	if err != nil || meta.Gateway || meta.Model != "claude-opus-5-5" {
+		t.Fatalf("own model through the pool: %+v %v", meta, err)
 	}
-	waitStatus(t, m, d.ID, StatusIdle)
-	if _, err := m.SetConfig(ctx, d.ID, ConfigSetRequest{ID: "model", Value: "codex/gpt-5.6-luna"}); err == nil {
-		t.Error("a direct session took a pool model in place")
+	waitStatus(t, m, id, StatusIdle)
+	if got := m.get(id).Meta(); got.ACPSession != acpID {
+		t.Fatalf("not the same conversation: %q, was %q", got.ACPSession, acpID)
+	}
+	meta, err = m.SetConfig(ctx, id, ConfigSetRequest{ID: "model", Value: "codex/gpt-5.6-luna"})
+	if err != nil || !meta.Gateway || meta.Model != "codex/gpt-5.6-luna" {
+		t.Fatalf("another vendor's model, direct: %+v %v", meta, err)
+	}
+	waitStatus(t, m, id, StatusIdle)
+	var lines []string
+	all, _ := m.store.ReadEvents(id, 0)
+	for _, e := range all {
+		if e.Kind == EventAccountSwitch {
+			var sw AccountSwitch
+			_ = json.Unmarshal(e.Data, &sw)
+			lines = append(lines, sw.Route+":"+sw.Model)
+		}
+	}
+	if strings.Join(lines, ",") != "direct:claude-opus-5-5,gateway:codex/gpt-5.6-luna" {
+		t.Fatalf("lines %v", lines)
 	}
 }

@@ -12,7 +12,7 @@ func TestHubCloseEndsTeamEventStreams(t *testing.T) {
 	var ts TeamStatus
 	e.post(t, "/v1/teams", CreateTeamRequest{Dir: t.TempDir(), Template: TemplateSingle, Lead: MemberSpec{Agent: "fake"}}, &ts)
 	e.idle(t, ts.Lead, 0)
-	e.h.teamEvent(ts.ID, "test", nil)
+	e.h.TeamEvent(ts.ID, "test", nil)
 	var streams []<-chan store.TeamEvent
 	for _, since := range []int64{0, 1 << 60} {
 		out, err := e.h.TeamEvents(context.Background(), ts.ID, since)

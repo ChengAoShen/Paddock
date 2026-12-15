@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -20,7 +21,7 @@ import (
 func TestAllowanceCardOnce(t *testing.T) {
 	now := time.Now()
 	until := now.Add(5 * time.Minute)
-	a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+	a, _ := newAppOn(t, func(m *sample.Mock) client.Source {
 		return with{m, func(d *client.SessionDetail) {
 			d.Busy, d.Items = false, allowanceItems(now, true)[:4]
 			d.Items[3].Note.Detail = until.Format(time.RFC3339)

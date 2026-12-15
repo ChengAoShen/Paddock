@@ -8,12 +8,14 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
 
 	"paddock/internal/acp"
+	"paddock/internal/claudetui"
 	hideproc "paddock/internal/proc"
 )
 
@@ -26,6 +28,10 @@ const (
 	modeBypass  = "bypassPermissions"
 )
 
+// sessionStateEnv asks Claude Code for its session_state_changed lines
+// (idle, running, requires_action).
+const sessionStateEnv = "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"
+
 // defaultWindow is the context window assumed until a result names one.
 const defaultWindow = 200000
 
@@ -36,6 +42,8 @@ type session struct {
 	id  string
 	cwd string
 	mcp []acp.McpServer
+	// mcpDir holds mcpFile, the --mcp-config file (writeMCPConfig).
+	mcpDir, mcpFile string
 
 	mu       sync.Mutex
 	p        *proc
@@ -48,12 +56,35 @@ type session struct {
 	mode     string
 	model    string // the model option's value
 	modelID  string // the model Claude reports using
+	// runMode is Launch.RunMode; tuiReplied: Save mode gave a reply since
+	// the session started.
+	runMode    string
+	tuiReplied bool
 	// effort is --effort for the next start of the child ("" leaves
 	// Claude Code's own) and extra more arguments for every start.
 	effort string
 	extra  []string
 	// catalog are the models initialize listed, with their efforts.
 	catalog []claudeModel
+	// caps are what the installed Claude Code has (caps.go), read at
+	// each start.
+	caps caps
+	// fork is the conversation a new session copies (Launch.Fork), and
+	// resumeAt the message it, or a loaded one, is cut after
+	// (Launch.ResumeAt). Both hold until the first prompt: Claude Code
+	// writes the new branch only then.
+	fork, resumeAt string
+	// prePlan is the mode the session was in before plan mode: an
+	// approved plan goes back to it.
+	prePlan string
+	// seen is the uuid of the last line of the conversation this driver
+	// handled, kept in seenFile for a catch-up (catchup.go).
+	seen, seenFile string
+	// catchUp are transcript rows written while Paddock was closed, told
+	// after session/load returns (catchup.go).
+	catchUpMu   sync.Mutex
+	catchUp     [][]byte
+	catchUpDone bool
 
 	// What Claude Code's initialize reply says about its commands, by
 	// name; and the list last announced.
@@ -71,6 +102,7 @@ type session struct {
 
 	compacting bool   // Claude said it is compacting, and not yet that it has
 	rateLimit  string // the rate limit state last told
+	rateTold   string // the window last passed on (acp.UpdateRateLimits)
 
 	// Background tasks, by Claude Code's task id (tasks.go), and whether
 	// their output is being read.
@@ -85,6 +117,7 @@ type toolUse struct {
 	parent    string // the Task/Agent call of a sub-agent's tool
 	announced bool   // a tool_call was sent
 	running   bool   // it was reported in progress
+	done      bool   // its result came
 	asking    bool   // a permission request for it is open
 }
 
@@ -96,6 +129,10 @@ type turn struct {
 	said      bool // agent text was sent
 	finished  bool
 	steered   int // messages written into the turn while it ran
+	// unread are the uuids of steered messages Claude Code has not yet
+	// said it took (with --replay-user-messages); sent are the uuids of
+	// every user line of the turn, whose replays are not shown.
+	unread, sent map[string]bool
 	// apiError is Claude Code's own message for a request the API
 	// refused (its assistant line's error: rate_limit, authentication_failed,
 	// billing_error…): the turn's error whatever the result says.
@@ -108,14 +145,25 @@ type turnEnd struct {
 	usage *acp.PromptUsage
 }
 
-// proc is a running claude child.
+// proc is a running claude child: a -p process, or the interactive
+// mode's stand-in (tui).
 type proc struct {
-	cmd    *exec.Cmd
 	stdin  io.WriteCloser
 	wmu    sync.Mutex
 	stderr *tailBuffer
 	exited chan struct{} // closed once the child has exited and err is set
 	err    error
+	wait   func() error
+	kill   func()
+	tui    *tuiChild
+	// temporary: a -p child that runs one turn Save mode couldn't; the
+	// next prompt starts Save mode again
+	temporary bool
+	// replaced: another child takes over its turn (fallBack); swapFailed:
+	// it couldn't start
+	replaced, swapFailed bool
+	// replay: started with --replay-user-messages
+	replay bool
 }
 
 type controlReply struct {
@@ -144,11 +192,22 @@ func (s *session) args() []string {
 	}
 	s.mu.Lock()
 	resume, mode, model, effort := s.prompted, s.mode, s.model, s.effort
+	c, fork, at := s.caps, s.fork, s.resumeAt
 	s.mu.Unlock()
-	if resume {
+	if c.replay {
+		args = append(args, "--replay-user-messages")
+	}
+	switch {
+	case fork != "" && !resume:
+		// A copy of conversation fork under the session's own id.
+		args = append(args, "--resume", fork, "--fork-session", "--session-id", s.id)
+	case resume:
 		args = append(args, "--resume", s.id)
-	} else {
+	default:
 		args = append(args, "--session-id", s.id)
+	}
+	if at != "" && (resume || fork != "") {
+		args = append(args, "--resume-session-at", at)
 	}
 	// Always named: the user's own settings.json may default to another
 	// mode (bypassPermissions), which would replace the one Paddock chose.
@@ -160,10 +219,74 @@ func (s *session) args() []string {
 		args = append(args, "--effort", effort)
 	}
 	args = append(args, s.extra...)
-	if len(s.mcp) > 0 {
-		args = append(args, "--mcp-config", mcpConfig(s.mcp))
+	if s.mcpFile != "" {
+		args = append(args, "--mcp-config", s.mcpFile)
 	}
 	return args
+}
+
+// writeMCPConfig writes the session's MCP servers for --mcp-config to a
+// file only this user can read, in a folder of the session's own, and
+// keeps its path (mcpFile). On the command line, any user's ps showed the
+// servers' env and headers, the bus token among them. It is written again
+// at each start, so a file cleaned away (dropStaleMCP) costs nothing; the
+// session's close removes it.
+func (s *session) writeMCPConfig() error {
+	if len(s.mcp) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	dir := s.mcpDir
+	s.mu.Unlock()
+	if dir == "" {
+		dropStaleMCP()
+		d, err := os.MkdirTemp("", mcpDirPrefix)
+		if err != nil {
+			return err
+		}
+		dir = d
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f := filepath.Join(dir, "mcp.json")
+	if err := os.WriteFile(f, []byte(mcpConfig(s.mcp)), 0o600); err != nil {
+		return err
+	}
+	_ = os.Chmod(f, 0o600) // a file left from before keeps its mode
+	s.mu.Lock()
+	s.mcpDir, s.mcpFile = dir, f
+	s.mu.Unlock()
+	return nil
+}
+
+// dropMCPConfig removes the session's MCP config file and its folder.
+func (s *session) dropMCPConfig() {
+	s.mu.Lock()
+	dir := s.mcpDir
+	s.mcpDir, s.mcpFile = "", ""
+	s.mu.Unlock()
+	if dir != "" {
+		_ = os.RemoveAll(dir)
+	}
+}
+
+const mcpDirPrefix = "paddock-claude-mcp-"
+
+// dropStaleMCP removes MCP config folders a driver that was killed left
+// behind: those not written for a day. A live session's is written again
+// at its next start, the only time Claude Code reads it.
+func dropStaleMCP() {
+	m, _ := filepath.Glob(filepath.Join(os.TempDir(), mcpDirPrefix+"*"))
+	for _, d := range m {
+		fi, err := os.Stat(filepath.Join(d, "mcp.json"))
+		if err != nil {
+			fi, err = os.Stat(d)
+		}
+		if err == nil && time.Since(fi.ModTime()) > 24*time.Hour {
+			_ = os.RemoveAll(d)
+		}
+	}
 }
 
 // mcpConfig is the --mcp-config JSON for the session's MCP servers.
@@ -198,18 +321,97 @@ func mcpConfig(servers []acp.McpServer) string {
 
 // launch starts the child and runs the SDK's initialize handshake.
 func (s *session) launch(ctx context.Context) error {
+	if err := s.writeMCPConfig(); err != nil {
+		return fmt.Errorf("write the MCP config: %w", err)
+	}
+	env := s.env()
+	c := capsOf(s.a.opts.bin(), s.a.opts.Args, env)
+	s.mu.Lock()
+	s.caps = c
+	fork, at := s.fork, s.resumeAt
+	s.mu.Unlock()
+	if fork != "" && !c.fork {
+		return &acp.RPCError{Code: acp.CodeInvalidParams, Message: "this Claude Code can't fork a conversation (no --fork-session)"}
+	}
+	if at != "" && !c.resumeAt {
+		return &acp.RPCError{Code: acp.CodeInvalidParams, Message: "this Claude Code can't rewind a conversation (no --resume-session-at)"}
+	}
+	save, why := s.saveMode(env)
+	if save {
+		err := s.launchTUI(ctx, env)
+		if err == nil {
+			s.ran(claudetui.ModeInteractive, "")
+			return nil
+		}
+		if ctx.Err() != nil {
+			return err
+		}
+		why = whyTUIStart
+		s.tuiFailed(why, err.Error())
+	} else if why != "" {
+		s.compatNotice(why)
+	}
+	if err := s.launchPrint(ctx, env); err != nil {
+		return err
+	}
+	if why == "" {
+		why = claudetui.WhyPrintChosen
+	}
+	s.ran(claudetui.ModePrint, why)
+	return nil
+}
+
+// launchTUI starts the session's Claude Code in Save mode (tui.go).
+func (s *session) launchTUI(ctx context.Context, env []string) error {
+	s.mu.Lock()
+	resume, dir := s.prompted, s.mcpDir
+	s.mu.Unlock()
+	if dir == "" {
+		d, err := os.MkdirTemp("", mcpDirPrefix)
+		if err != nil {
+			return err
+		}
+		s.mu.Lock()
+		s.mcpDir, dir = d, d
+		s.mu.Unlock()
+	}
+	c, err := startTUI(ctx, s, s.a.opts.bin(), s.args(), env, dir, resume)
+	if err != nil {
+		return err
+	}
+	stderr := s.a.opts.Stderr
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+	p := &proc{stdin: c, stderr: &tailBuffer{w: stderr}, exited: make(chan struct{}), wait: c.Wait, kill: c.Kill, tui: c}
+	s.mu.Lock()
+	s.p = p
+	s.mu.Unlock()
+	go s.read(p, c.outR)
+	go s.probeCommands(env)
+	return nil
+}
+
+// launchPrint starts the session's Claude Code as -p (Compatible mode).
+func (s *session) launchPrint(ctx context.Context, env []string) error {
 	cmd := hideproc.Hide(exec.Command(s.a.opts.bin(), s.args()...))
 	cmd.Dir = s.cwd
 	// A sub-agent's text and thinking come with its tool calls when asked
 	// for (documented as --forward-subagent-text; the variable does the
 	// same, and a Claude Code without it ignores it where the flag would
 	// be refused): they are its card's latest message.
-	cmd.Env = append(append(os.Environ(), "CLAUDE_CODE_FORWARD_SUBAGENT_TEXT=1"), s.a.opts.Env...)
+	// Claude Code tells when it goes idle (session_state_changed), which
+	// ends a turn that gets no result.
+	cmd.Env = append(append([]string{}, env...), sessionStateEnv+"=1")
 	stderr := s.a.opts.Stderr
 	if stderr == nil {
 		stderr = os.Stderr
 	}
-	p := &proc{cmd: cmd, stderr: &tailBuffer{w: stderr}, exited: make(chan struct{})}
+	s.mu.Lock()
+	replay := s.caps.replay
+	s.mu.Unlock()
+	p := &proc{stderr: &tailBuffer{w: stderr}, exited: make(chan struct{}), wait: cmd.Wait,
+		kill: func() { _ = cmd.Process.Kill() }, replay: replay}
 	cmd.Stderr = p.stderr
 	var err error
 	if p.stdin, err = cmd.StdinPipe(); err != nil {
@@ -239,11 +441,16 @@ func (s *session) launch(ctx context.Context) error {
 	return nil
 }
 
-// running is the live child, started again (resuming) if it exited.
+// running is the live child, started again (resuming) if it exited. A
+// Save mode child a model or effort change waits on, and a -p child that
+// ran one turn for Save mode, are ended first (no turn runs).
 func (s *session) running(ctx context.Context) (*proc, error) {
 	s.mu.Lock()
-	p := s.p
+	p, idle := s.p, s.turn == nil
 	s.mu.Unlock()
+	if idle && (p.temporary || p.tui != nil && p.tui.stale.Load()) {
+		p.stop()
+	}
 	select {
 	case <-p.exited:
 	default:
@@ -264,15 +471,19 @@ func (s *session) close() {
 	if p != nil {
 		p.stop()
 	}
+	s.dropMCPConfig()
 }
 
 // stop closes the child's stdin, which ends it, and kills it if it lingers.
 func (p *proc) stop() {
 	_ = p.stdin.Close()
+	if p.tui != nil {
+		p.kill() // closing its input doesn't end the interactive mode
+	}
 	select {
 	case <-p.exited:
 	case <-time.After(3 * time.Second):
-		_ = p.cmd.Process.Kill()
+		p.kill()
 		<-p.exited
 	}
 }
@@ -356,6 +567,8 @@ type line struct {
 	Response  json.RawMessage `json:"response"`
 	Message   json.RawMessage `json:"message"`
 	Event     json.RawMessage `json:"event"`
+	UUID      string          `json:"uuid"`
+	IsReplay  bool            `json:"isReplay"` // a user line read from stdin, sent back
 	raw       []byte          // the line as it came
 
 	// system
@@ -369,6 +582,8 @@ type line struct {
 	RetryDelayMS int64           `json:"retry_delay_ms"`
 	ErrorStatus  int             `json:"error_status"`
 	Error        json.RawMessage `json:"error"`
+	// system/session_state_changed: idle, running, requires_action
+	State string `json:"state"`
 	// system/status, system/compact_boundary
 	Status          *string `json:"status"`
 	CompactMetadata struct {
@@ -417,7 +632,7 @@ func (s *session) read(p *proc, out io.Reader) {
 			break
 		}
 	}
-	p.err = p.cmd.Wait()
+	p.err = p.wait()
 	close(p.exited)
 	s.mu.Lock()
 	for _, cancel := range s.perms {
@@ -456,9 +671,15 @@ func (s *session) handle(p *proc, l *line) {
 			Subtype string `json:"subtype"`
 		}
 		_ = json.Unmarshal(l.Request, &head)
-		if head.Subtype == "can_use_tool" {
+		switch head.Subtype {
+		case "can_use_tool":
 			go s.canUseTool(p, l.RequestID, l.Request)
-		} else {
+		case "elicitation":
+			go s.elicit(p, l.RequestID, l.Request)
+		case "request_user_dialog":
+			// settled as the dialog's default (elicit.go)
+			p.reply(l.RequestID, map[string]any{}, nil)
+		default:
 			p.reply(l.RequestID, nil, fmt.Errorf("unsupported control request %q", head.Subtype))
 		}
 	case "control_cancel_request":
@@ -480,7 +701,17 @@ func (s *session) handle(p *proc, l *line) {
 		if l.PermissionMode != "" {
 			s.modeChanged(l.PermissionMode)
 		}
+		if l.Subtype == "session_state_changed" && l.State == "idle" && p.tui == nil {
+			s.idle()
+		}
 		s.system(l)
+	case fallbackLine:
+		var f struct {
+			Why  string          `json:"why"`
+			Line json.RawMessage `json:"line"`
+		}
+		_ = json.Unmarshal(l.raw, &f)
+		go s.fallBack(p, f.Why, f.Line)
 	case "rate_limit_event":
 		info := l.RateLimit
 		if info == nil { // the fields at the top level
@@ -493,15 +724,62 @@ func (s *session) handle(p *proc, l *line) {
 	case "stream_event":
 		s.streamEvent(parent, l.Event)
 	case "assistant":
+		if parent == "" {
+			s.saw(l.UUID)
+		}
 		if parent == "" && s.apiError(l) {
 			break
 		}
 		s.assistant(parent, l.Message)
 	case "user":
+		if parent == "" {
+			s.saw(l.UUID)
+			if s.replayed(l) {
+				break // the person's own message, already in the conversation
+			}
+		}
 		s.user(parent, l.Message)
 	case "result":
-		s.result(l)
+		s.result(p, l)
 	}
+}
+
+// replayed takes a user line Claude Code sent back (--replay-user-messages):
+// a steered message it names is no longer unread. True for a line that is
+// such a replay, which is not shown again.
+func (s *session) replayed(l *line) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	mine := false
+	if t := s.turn; t != nil && l.UUID != "" {
+		mine = t.sent[l.UUID]
+		delete(t.unread, l.UUID)
+	}
+	return l.IsReplay || mine
+}
+
+// idle is Claude Code saying it is idle (session_state_changed): the turn
+// is over, with or without a result. A result that came first already
+// ended it. Steered messages still unread were dropped.
+func (s *session) idle() {
+	s.mu.Lock()
+	t := s.turn
+	if t == nil || t.finished {
+		s.mu.Unlock()
+		return
+	}
+	cancelled, apiErr := t.cancelled, t.apiError
+	s.mu.Unlock()
+	e := turnEnd{stop: acp.StopEndTurn}
+	switch {
+	case cancelled:
+		e.stop = acp.StopCancelled
+	case acp.AccountRefusal(apiErr):
+		e.err = acp.AccountError(apiErr)
+	case apiErr != "":
+		e.err = &acp.RPCError{Code: acp.CodeInternal, Message: apiErr}
+	}
+	s.finish(t, e)
 }
 
 // system maps what Claude tells about itself besides the conversation:
@@ -541,6 +819,12 @@ func (s *session) system(l *line) {
 		case was && !on: // over without a boundary
 			s.a.update(s.id, map[string]any{"sessionUpdate": acp.UpdateCompaction, "status": "completed"})
 		}
+	case fallbackNotice:
+		var f struct {
+			Why string `json:"why"`
+		}
+		_ = json.Unmarshal(l.raw, &f)
+		s.compatNotice(f.Why)
 	case "task_started", "task_updated", "task_progress", "task_notification", "background_tasks_changed":
 		s.taskEvent(l.Subtype, l.raw)
 	case "compact_boundary":
@@ -605,6 +889,7 @@ type rateLimitInfo struct {
 // rateLimited tells a rate limit that is near or reached as a notice,
 // once per state.
 func (s *session) rateLimited(r rateLimitInfo) {
+	s.tellLimit(r)
 	key := fmt.Sprintf("%s %s %.0f", r.Status, r.Type, r.ResetsAt)
 	s.mu.Lock()
 	same := s.rateLimit == key
@@ -631,6 +916,36 @@ func (s *session) rateLimited(r rateLimitInfo) {
 		s.notice("error", "Rate limit reached", strings.Join(parts, " · "))
 	} else {
 		s.notice("warning", "Rate limit warning", strings.Join(parts, " · "))
+	}
+}
+
+// tellLimit passes a window Claude Code told on to Paddock (its fallback
+// when the vendor's usage endpoint tells nothing), when it changed.
+func (s *session) tellLimit(r rateLimitInfo) {
+	if r.Type == "" || (r.Utilization <= 0 && r.Status != "rejected") {
+		return
+	}
+	u := r.Utilization
+	if u <= 1 {
+		u *= 100
+	}
+	x := map[string]any{"name": r.Type, "usedPercent": u, "status": r.Status}
+	switch {
+	case r.Type == "five_hour":
+		x["minutes"] = 300
+	case strings.HasPrefix(r.Type, "seven_day"):
+		x["minutes"] = 7 * 24 * 60
+	}
+	if r.ResetsAt > 0 {
+		x["resetsAt"] = int64(r.ResetsAt)
+	}
+	key := fmt.Sprint(x)
+	s.mu.Lock()
+	same := s.rateTold == key
+	s.rateTold = key
+	s.mu.Unlock()
+	if !same {
+		s.a.update(s.id, map[string]any{"sessionUpdate": acp.UpdateRateLimits, "limits": []any{x}})
 	}
 }
 
@@ -668,10 +983,16 @@ func (s *session) prompt(ctx context.Context, blocks []acp.ContentBlock) (any, e
 		s.mu.Unlock()
 		return nil, &acp.RPCError{Code: acp.CodeInvalidRequest, Message: "a prompt is already running"}
 	}
+	uuid := newUUID()
+	t.sent = map[string]bool{uuid: true}
+	t.unread = map[string]bool{}
 	s.turn = t
 	s.prompted = true
+	// The new branch is written with this message: later starts resume
+	// the session's own conversation.
+	s.fork, s.resumeAt = "", ""
 	s.mu.Unlock()
-	msg := map[string]any{"type": "user", "session_id": s.id, "parent_tool_use_id": nil,
+	msg := map[string]any{"type": "user", "uuid": uuid, "session_id": s.id, "parent_tool_use_id": nil,
 		"message": map[string]any{"role": "user", "content": claudeContent(blocks)}}
 	if err := p.send(msg); err != nil {
 		s.finish(t, turnEnd{err: err})
@@ -682,29 +1003,84 @@ func (s *session) prompt(ctx context.Context, blocks []acp.ContentBlock) (any, e
 		}
 		return acp.PromptResponse{StopReason: e.stop, Usage: e.usage}, nil
 	}
-	select {
-	case e := <-t.done:
-		return end(e)
-	case <-p.exited:
+	for {
 		select {
 		case e := <-t.done:
 			return end(e)
-		default:
+		case <-p.exited:
+			select {
+			case e := <-t.done:
+				return end(e)
+			default:
+			}
+			if next := s.successor(p); next != nil {
+				p = next // the turn goes on in the child that took it over
+				continue
+			}
+			err := p.exitError()
+			s.finish(t, turnEnd{err: err})
+			return nil, err
+		case <-ctx.Done():
+			s.cancel()
+			return acp.PromptResponse{StopReason: acp.StopCancelled}, nil
 		}
-		err := p.exitError()
-		s.finish(t, turnEnd{err: err})
-		return nil, err
-	case <-ctx.Done():
-		s.cancel()
-		return acp.PromptResponse{StopReason: acp.StopCancelled}, nil
 	}
 }
 
-// steer writes a message into the running turn: Claude Code reads a user
+// successor is the child that took over p's turn (fallBack), once it is
+// started; nil when none did, or it couldn't start.
+func (s *session) successor(p *proc) *proc {
+	for by := time.Now().Add(2 * time.Minute); time.Now().Before(by); time.Sleep(50 * time.Millisecond) {
+		s.mu.Lock()
+		next, replaced, failed := s.p, p.replaced, p.swapFailed
+		s.mu.Unlock()
+		switch {
+		case !replaced || failed:
+			return nil
+		case next != p:
+			return next
+		}
+	}
+	return nil
+}
+
+// fallBack runs the turn of user line, which Save mode couldn't take, as
+// -p: the interactive child ends, a -p child resumes the conversation and
+// is sent the line, and the next prompt starts Save mode again.
+func (s *session) fallBack(old *proc, why string, line json.RawMessage) {
+	if why != whyCommand {
+		s.tuiFailed(why, "")
+	} else {
+		s.compatNotice(why)
+	}
+	s.mu.Lock()
+	old.replaced = true
+	s.mu.Unlock()
+	old.stop()
+	err := s.launchPrint(context.Background(), s.env())
+	s.mu.Lock()
+	t, p := s.turn, s.p
+	old.swapFailed = err != nil
+	s.mu.Unlock()
+	if err == nil {
+		p.temporary = true
+		s.ran(claudetui.ModePrint, why)
+		err = p.send(json.RawMessage(line))
+	}
+	if err != nil && t != nil {
+		s.finish(t, turnEnd{err: err})
+	}
+}
+
+// steer writes a message into the running turn. Claude Code reads a user
 // message of priority "next" once the tool calls it is running finish,
-// and answers it in the same turn. Without a turn to steer nothing is
-// written and the client is told to prompt.
-func (s *session) steer(blocks []acp.ContentBlock) acp.SteeringResponse {
+// and answers it in the same turn. Priority "now" (SteerNow) ends the
+// running step at once; Claude Code still waits on work in the
+// foreground, so the main conversation's sub-agents and commands are
+// moved to the background first (as Ctrl+B does). Save mode takes "now"
+// as "next". Without a turn to steer nothing is written and the client
+// is told to prompt.
+func (s *session) steer(blocks []acp.ContentBlock, priority string) acp.SteeringResponse {
 	idle := acp.SteeringResponse{Outcome: acp.SteerPromptRequired, Reason: "noRunningTurn"}
 	s.mu.Lock()
 	t, p := s.turn, s.p
@@ -712,20 +1088,86 @@ func (s *session) steer(blocks []acp.ContentBlock) acp.SteeringResponse {
 		s.mu.Unlock()
 		return idle
 	}
+	s.mu.Unlock()
+	if priority != acp.SteerNow || p.tui != nil {
+		priority = acp.SteerNext
+	}
+	if priority == acp.SteerNow {
+		s.toBackground(p)
+	}
+	uuid := newUUID()
+	s.mu.Lock()
+	if t.cancelled || t.finished {
+		s.mu.Unlock()
+		return idle
+	}
 	t.steered++
+	t.sent[uuid] = true
+	if p.replay {
+		t.unread[uuid] = true
+	}
 	s.mu.Unlock()
 	// The origin says a person typed it: Claude Code then counts it in a
-	// result's queued_turn_count, which is how result knows the turn goes on.
-	msg := map[string]any{"type": "user", "session_id": s.id, "parent_tool_use_id": nil,
-		"priority": "next", "origin": map[string]any{"kind": "human"},
+	// result's queued_turn_count, which is how result knows the turn goes
+	// on when no replay tells it.
+	msg := map[string]any{"type": "user", "uuid": uuid, "session_id": s.id, "parent_tool_use_id": nil,
+		"priority": priority, "origin": map[string]any{"kind": "human"},
 		"message": map[string]any{"role": "user", "content": claudeContent(blocks)}}
 	if err := p.send(msg); err != nil {
 		s.mu.Lock()
 		t.steered--
+		delete(t.unread, uuid)
 		s.mu.Unlock()
 		return idle
 	}
 	return acp.SteeringResponse{Outcome: acp.SteerInjected}
+}
+
+// backgroundWait bounds each background_tasks request of a "now" steer,
+// so an unanswered one still lets the message through.
+const backgroundWait = 5 * time.Second
+
+// toBackground asks Claude Code to move each sub-agent and command of the
+// main conversation still running in the foreground to the background
+// (control request background_tasks with its tool_use_id). A
+// sub-agent's own commands stay with it: they would end with it.
+func (s *session) toBackground(p *proc) {
+	s.mu.Lock()
+	var ids []string
+	for id, t := range s.tools {
+		if t.parent == "" && t.running && !t.done && foregroundTool(t) {
+			ids = append(ids, id)
+		}
+	}
+	s.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, id := range ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), backgroundWait)
+			defer cancel()
+			if _, err := s.control(ctx, map[string]any{"subtype": "background_tasks", "tool_use_id": id}); err != nil {
+				fmt.Fprintf(s.stderr(), "claude: moving %s to the background: %v\n", id, err)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+// foregroundTool: a tool call that can run in the background and was not
+// started there.
+func foregroundTool(t *toolUse) bool {
+	switch t.name {
+	case "Task", "Agent", "Bash", "PowerShell":
+	default:
+		return false
+	}
+	var in struct {
+		Background bool `json:"run_in_background"`
+	}
+	_ = json.Unmarshal(t.input, &in)
+	return !in.Background
 }
 
 // finish ends turn t, if it is still the running one.
@@ -777,7 +1219,7 @@ func (s *session) cancel() {
 }
 
 // result ends the turn with Claude's result message.
-func (s *session) result(l *line) {
+func (s *session) result(p *proc, l *line) {
 	s.mu.Lock()
 	t := s.turn
 	if w := s.windowFor(l); w > 0 {
@@ -801,8 +1243,14 @@ func (s *session) result(l *line) {
 	s.mu.Lock()
 	// A steered message Claude had not read when its turn ended (or was
 	// interrupted) starts another at once: the prompt goes on with it,
-	// and a later Stop interrupts that one.
-	if t.steered > 0 && l.Queued > 0 {
+	// and a later Stop interrupts that one. With replays, a steered
+	// message not yet sent back is one Claude has not read; without, the
+	// result's count of queued messages tells.
+	goesOn := t.steered > 0 && l.Queued > 0
+	if p.replay {
+		goesOn = len(t.unread) > 0
+	}
+	if goesOn {
 		t.cancelled = false
 		s.mu.Unlock()
 		return

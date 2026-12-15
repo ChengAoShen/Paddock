@@ -9,22 +9,34 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
-// subColumnOf is the sub-agent record column open, its parent's id; "" for none.
+// subColumnOf is the parent of the sub-agent whose conversation a column
+// shows; "" for none.
 func subColumnOf(a *nui.App) string {
+	w := a.Workspace()
 	for _, id := range columnsOf(a).ids {
 		if p, _, ok := parseSubColumn(id); ok {
 			return p
+		}
+		if w == nil {
+			continue
+		}
+		for _, x := range w.Agents {
+			if x.ID == id && x.Role == client.RoleSubagent {
+				return x.ParentID
+			}
 		}
 	}
 	return ""
 }
 
 // A program's sub-agent opened from anywhere (nui.OpenAgent: the sidebar,
-// the board, ⌘K) is its read-only record beside its parent, as a click on
-// its card is; a sub-agent with no card falls back to the parent.
+// the board, ⌘K) is its own conversation, read-only, beside its parent's,
+// as its card's "Open its own conversation" is; a sub-agent the workspace does
+// not know falls back to the parent.
 func TestOpenAgentSubAgentRecord(t *testing.T) {
 	a, _ := newApp(t, "/board", false)
 	tt := ui.NewTester(a.View, 1440, 900)
@@ -32,14 +44,14 @@ func TestOpenAgentSubAgentRecord(t *testing.T) {
 	nui.OpenAgentID(a, "a-explore", false)
 	frames(tt, 4)
 	cs := columnsOf(a)
-	if len(cs.ids) != 2 || cs.ids[0] != "a-lead" || subColumnOf(a) != "a-lead" {
-		t.Fatalf("columns %v, want a-lead and the Explore record", cs.ids)
+	if len(cs.ids) != 2 || cs.ids[0] != "a-lead" || cs.ids[1] != "a-explore" {
+		t.Fatalf("columns %v, want a-lead and Explore's conversation", cs.ids)
 	}
 	if !tt.HasText("Opened by Coordinator · read-only") {
-		t.Errorf("no record shown: %q", tt.Texts())
+		t.Errorf("no conversation shown: %q", tt.Texts())
 	}
 
-	// No card for it in the parent: the parent opens, as before.
+	// Not known: the parent opens, as before.
 	b, _ := newApp(t, "/board", false)
 	bt := ui.NewTester(b.View, 1440, 900)
 	frames(bt, 2)
@@ -53,7 +65,7 @@ func TestOpenAgentSubAgentRecord(t *testing.T) {
 // ⌘K finds a sub-agent and opens its record; the ended ones are listed
 // too, eight of the latest.
 func TestPaletteSubAgentsAndEnded(t *testing.T) {
-	ended := func(m *client.Mock) client.Source { return endedSubs{m} }
+	ended := func(m *sample.Mock) client.Source { return endedSubs{m} }
 	a, _ := newAppOn(t, ended, "/board", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	frames(tt, 2)
@@ -66,7 +78,7 @@ func TestPaletteSubAgentsAndEnded(t *testing.T) {
 	}
 	frames(tt, 4)
 	if subColumnOf(a) != "a-lead" {
-		t.Fatalf("⌘K did not open the record: %v", columnsOf(a).ids)
+		t.Fatalf("⌘K did not open its conversation: %v", columnsOf(a).ids)
 	}
 
 	tt.Key(ui.Cmd, ui.KeyK)
@@ -97,7 +109,7 @@ func TestPaletteSubAgentsAndEnded(t *testing.T) {
 
 // endedSubs is the sample with ten ended sub-agents of a-lead, the later
 // numbered the later.
-type endedSubs struct{ *client.Mock }
+type endedSubs struct{ *sample.Mock }
 
 func (e endedSubs) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := e.Mock.Workspace(ctx)

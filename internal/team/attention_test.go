@@ -3,6 +3,7 @@ package team
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -20,15 +21,11 @@ func TestHubAttentionFourClassesAndRedLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task1, err := e.h.db.CreateTask(store.Task{ID: "task1", Project: proj.ID, Title: "Fix auth"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.h.db.CreateTeam(store.Team{ID: "team1", Task: task1.ID, Name: "Fix auth", Lead: "s_lead", Status: "active"}); err != nil {
+	if _, err := e.h.db.CreateTeam(store.Team{ID: "team1", Project: proj.ID, Title: "Fix auth", Name: "Fix auth", Lead: "s_lead", Status: "active"}); err != nil {
 		t.Fatal(err)
 	}
 	// Blocked agent
-	if err := e.h.db.PutSession(store.Session{
+	if err := putLive(e.h, store.Session{
 		ID: "s_blocked", Team: "team1", Kind: store.KindAgent, Name: "Backend",
 		Status: "idle", ReportStatus: "blocked", ReportSummary: "Need production API key",
 		Updated: now.Add(-10 * time.Minute),
@@ -36,7 +33,7 @@ func TestHubAttentionFourClassesAndRedLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Archived/hidden blocked agent MUST NEVER appear in Attention!
-	if err := e.h.db.PutSession(store.Session{
+	if err := putLive(e.h, store.Session{
 		ID: "s_hidden", Team: "team1", Kind: store.KindAgent, Name: "Old",
 		Status: "idle", ReportStatus: "blocked", ReportSummary: "Should stay hidden",
 		Updated: now.Add(-20 * time.Minute),
@@ -47,7 +44,7 @@ func TestHubAttentionFourClassesAndRedLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Ended subagent MUST NEVER appear in Attention!
-	if err := e.h.db.PutSession(store.Session{
+	if err := putLive(e.h, store.Session{
 		ID: "s_sub", Team: "team1", Parent: "s_blocked", Kind: store.KindSubagent, Name: "Sub",
 		Status: "error", ReportStatus: "failed", ReportSummary: "sub failed",
 		Updated: now,
@@ -62,14 +59,10 @@ func TestHubAttentionFourClassesAndRedLines(t *testing.T) {
 	}
 
 	// Second team: finished & unaccepted -> Review!
-	task2, err := e.h.db.CreateTask(store.Task{ID: "task2", Project: proj.ID, Title: "Build report"})
-	if err != nil {
+	if _, err := e.h.db.CreateTeam(store.Team{ID: "team2", Project: proj.ID, Title: "Build report", Name: "Build report", Lead: "s_done", Status: "active"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.h.db.CreateTeam(store.Team{ID: "team2", Task: task2.ID, Name: "Build report", Lead: "s_done", Status: "active"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.h.db.PutSession(store.Session{
+	if err := putLive(e.h, store.Session{
 		ID: "s_done", Team: "team2", Kind: store.KindAgent, Name: "Writer",
 		Status: "idle", ReportStatus: "done", ReportSummary: "Report ready",
 		Updated: now.Add(-5 * time.Minute),
@@ -78,14 +71,10 @@ func TestHubAttentionFourClassesAndRedLines(t *testing.T) {
 	}
 
 	// Third team: finished & ALREADY ACCEPTED -> MUST NOT appear in Attention!
-	task3, err := e.h.db.CreateTask(store.Task{ID: "task3", Project: proj.ID, Title: "Accepted work"})
-	if err != nil {
+	if _, err := e.h.db.CreateTeam(store.Team{ID: "team3", Project: proj.ID, Title: "Accepted work", Name: "Accepted work", Lead: "s_acc", Status: "active"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.h.db.CreateTeam(store.Team{ID: "team3", Task: task3.ID, Name: "Accepted work", Lead: "s_acc", Status: "active"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.h.db.PutSession(store.Session{
+	if err := putLive(e.h, store.Session{
 		ID: "s_acc", Team: "team3", Kind: store.KindAgent, Name: "Done",
 		Status: "idle", ReportStatus: "done", Updated: now.Add(-2 * time.Minute),
 	}); err != nil {
@@ -104,7 +93,7 @@ func TestHubAttentionFourClassesAndRedLines(t *testing.T) {
 		{ID: "advisor-error", Team: "team1", Kind: store.KindAdvisor, Status: "error"},
 		{ID: "secretary-error", Kind: store.KindSecretary, Status: "error"},
 	} {
-		if err := e.h.db.PutSession(row); err != nil {
+		if err := putLive(e.h, row); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -176,6 +165,25 @@ func TestHubAttentionFourClassesAndRedLines(t *testing.T) {
 	if !got[0].HighRisk || got[1].HighRisk {
 		t.Errorf("high risk ordering wrong: [0]=%v [1]=%v", got[0].HighRisk, got[1].HighRisk)
 	}
+	// The Hub says which items wait on the person: all but the review.
+	for _, it := range got {
+		if it.NeedsYou != (it.Kind != AttentionReview) {
+			t.Errorf("%s: needs_you %v", it.ID, it.NeedsYou)
+		}
+	}
+
+	// The snapshot carries the same queue and its one number, so the App
+	// reads them with the states (snapshot version 2).
+	var snap Snapshot
+	e.get(t, "/v1/snapshot", &snap)
+	if snap.Version < 2 || len(snap.Attention) != len(got) || snap.NeedsYou != 4 {
+		t.Fatalf("snapshot v%d: %d items, needs you %d; want %d items, 4", snap.Version, len(snap.Attention), snap.NeedsYou, len(got))
+	}
+	for i := range got {
+		if snap.Attention[i].ID != got[i].ID || snap.Attention[i].NeedsYou != got[i].NeedsYou {
+			t.Errorf("snapshot item %d = %+v, want %+v", i, snap.Attention[i], got[i])
+		}
+	}
 }
 
 func TestHumanMessageAttentionReadAndArchived(t *testing.T) {
@@ -184,7 +192,7 @@ func TestHumanMessageAttentionReadAndArchived(t *testing.T) {
 	if _, err := e.h.db.CreateTeam(store.Team{ID: team, Lead: lead, Status: "active"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.h.db.PutSession(store.Session{ID: lead, Team: team, Role: "lead", Kind: store.KindAgent, Status: "running"}); err != nil {
+	if err := putLive(e.h, store.Session{ID: lead, Team: team, Role: "lead", Kind: store.KindAgent, Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
 	send := func(to string) store.BusMessage {
@@ -201,7 +209,9 @@ func TestHumanMessageAttentionReadAndArchived(t *testing.T) {
 	}
 	send(store.ToHuman)
 	msg := send(store.ToHuman)
-	if items := e.h.Attention(); len(items) != 1 || items[0].Kind != AttentionMessage {
+	// Each unread message is its own item; reading the newest reads the
+	// sender's earlier ones too.
+	if items := e.h.Attention(); len(items) != 2 || items[0].Kind != AttentionMessage || items[1].ID != fmt.Sprintf("message:%d", msg.ID) {
 		t.Fatalf("direct message attention: %+v", items)
 	}
 	ts, err := e.h.TeamStatus(team)

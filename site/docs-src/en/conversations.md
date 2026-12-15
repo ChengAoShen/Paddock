@@ -64,7 +64,7 @@ A request is answered on its own card in the conversation: **Allow once**, the a
 
 ## Goal {#goal}
 
-A goal is one sentence the Agent keeps working on until it says the goal is met. In a Codex conversation, **Set a goal…** is in the **⋯**'s Codex group; a [rule](rules) can set a goal for any program. Add a **check command** and the goal counts as met only when it exits 0 in the conversation's folder; otherwise the last lines of its output go back to the Agent. The goal and its round show over the composer, where it can be paused, resumed or stopped.
+A goal is one sentence the Agent keeps working on until it says the goal is met. In a Codex conversation, **Set a goal…** is in the **⋯**'s Codex group; a [rule](plan) can set a goal for any program. Add a **check command** and the goal counts as met only when it exits 0 in the conversation's folder; otherwise the last lines of its output go back to the Agent. The goal and its round show over the composer, where it can be paused, resumed or stopped.
 
 ## After each turn {#turn}
 

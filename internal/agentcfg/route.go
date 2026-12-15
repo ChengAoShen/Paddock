@@ -114,70 +114,30 @@ func DirectOverrides(e Env, program, base string) Overrides {
 	return Overrides{}
 }
 
-// Over puts o over the launch of a session of program through driver:
-// Claude Code's env as (part of) its --settings, through the built-in
-// driver's arguments or the adapter's SDK options; Codex's keys as -c
-// overrides of the built-in driver's app-server or the adapter's
-// CODEX_CONFIG.
-func (l *Launch) Over(program, driver string, o Overrides) {
+// Over puts o over the launch of a session of program: Claude Code's env
+// as (part of) its --settings, Codex's keys as -c overrides of its
+// app-server, both on the command line Paddock's driver starts them with.
+func (l *Launch) Over(program string, o Overrides) {
 	if o.IsZero() {
 		return
 	}
-	native := driver == "native"
 	switch {
 	case program == "claude" && (len(o.ClaudeEnv) > 0 || len(o.ClaudeSettings) > 0):
-		if native {
-			p := l.paddock()
-			args, _ := p["args"].([]string)
-			p["args"] = WithSettings(args, o.Claude())
-			return
-		}
-		if l.Meta == nil {
-			l.Meta = map[string]any{}
-		}
-		cc, _ := l.Meta["claudeCode"].(map[string]any)
-		if cc == nil {
-			cc = map[string]any{}
-			l.Meta["claudeCode"] = cc
-		}
-		opts, _ := cc["options"].(map[string]any)
-		if opts == nil {
-			opts = map[string]any{}
-			cc["options"] = opts
-		}
-		st, _ := opts["settings"].(map[string]any)
-		if st == nil {
-			st = map[string]any{}
-			opts["settings"] = st
-		}
-		mergeMaps(st, o.Claude())
+		p := l.paddock()
+		args, _ := p["args"].([]string)
+		p["args"] = WithSettings(args, o.Claude())
 	case program == "codex" && len(o.Codex) > 0:
-		if native {
-			p := l.paddock()
-			args, _ := p["args"].([]string)
-			for _, k := range sortedKeys(o.Codex) {
-				b, _ := json.Marshal(o.Codex[k])
-				args = append(args, "-c", k+"="+string(b))
-			}
-			p["args"] = args
-			return
+		p := l.paddock()
+		args, _ := p["args"].([]string)
+		for _, k := range sortedKeys(o.Codex) {
+			b, _ := json.Marshal(o.Codex[k])
+			args = append(args, "-c", k+"="+string(b))
 		}
-		if l.JSONEnv == nil {
-			l.JSONEnv = map[string]map[string]any{}
-		}
-		if l.JSONEnv["CODEX_CONFIG"] == nil {
-			l.JSONEnv["CODEX_CONFIG"] = map[string]any{}
-		}
-		// What the launch itself set (the session's model) stays.
-		for k, v := range o.Codex {
-			if _, set := l.JSONEnv["CODEX_CONFIG"][k]; !set {
-				l.JSONEnv["CODEX_CONFIG"][k] = v
-			}
-		}
+		p["args"] = args
 	}
 }
 
-// paddock is the built-in drivers' _meta.paddock, made when missing.
+// paddock is Paddock's drivers' _meta.paddock, made when missing.
 func (l *Launch) paddock() map[string]any {
 	if l.Meta == nil {
 		l.Meta = map[string]any{}

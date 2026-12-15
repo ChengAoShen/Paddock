@@ -1,0 +1,32 @@
+paddock: run AI agents and teams on your machines, through one Hub
+
+Usage:
+  paddock COMMAND [ARGS]
+  paddock help COMMAND      (or paddock COMMAND --help)
+
+Hub:
+  hub            start, stop and check this machine's Hub; join or connect to another
+  devices        pair phones and laptops; add machines that run agents
+  update         update Paddock to the latest signed release
+  doctor         print diagnostics to paste into a report
+  logs           print or set up Paddock's log on this machine
+
+Work:
+  run            run an agent conversation in this terminal
+  conversations  list conversations; attach, set a goal, review changes
+  team           start and follow agent teams
+  rules          what starts work by itself: schedules, git, GitHub, files, webhooks
+  workflows      start and follow workflows: goals, pipelines
+
+Setup:
+  agents         the agent programs here: install, wire to models, defaults
+  accounts       the accounts in the quota pool, their models and vendors
+  quotas         plan windows, balances, tokens and cost; warm up windows
+  library        instructions, MCP servers and skills given to every agent
+  extensions     the Extensions catalog: skills and servers to install
+
+Other:
+  version        print Paddock's version
+  help           print help for a command
+
+Data: ~/.paddock (PADDOCK_HOME names another)

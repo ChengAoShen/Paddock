@@ -2,13 +2,9 @@ package gateway
 
 import (
 	"encoding/json"
-	"io"
-	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"paddock/internal/config"
@@ -18,27 +14,9 @@ import (
 // A provider's account order is set at run time and kept in gateway.json;
 // a bare model only that provider serves is ordered by it.
 func TestPutProviderStrategy(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "gateway.json")
-	old := SettingsPath
-	SettingsPath = func() string { return path }
-	defer func() { SettingsPath = old }()
-	f := false
-	g, errs := New(&config.Config{Discover: &f, Providers: []config.Provider{{ID: "a", Kind: "anthropic", BaseURL: "http://x", Keys: []string{"k"}, Models: []string{"m"}}}},
-		slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if len(errs) > 0 {
-		t.Fatal(errs)
-	}
-	s := httptest.NewServer(g.Handler())
-	defer s.Close()
-	put := func(body string) int {
-		req, _ := http.NewRequest("PUT", s.URL+"/paddock/settings", strings.NewReader(body))
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		return resp.StatusCode
-	}
+	path := settingsAt(t, t.TempDir(), "")
+	g, s := newGateway(t, &config.Config{Providers: []config.Provider{{ID: "a", Kind: "anthropic", BaseURL: "http://x", Keys: []string{"k"}, Models: []string{"m"}}}})
+	put := func(body string) int { c, _ := do(t, "PUT", s.URL+"/paddock/settings", body); return c }
 	if c := put(`{"provider":"a","strategy":"rotate"}`); c != 200 {
 		t.Fatalf("status %d", c)
 	}

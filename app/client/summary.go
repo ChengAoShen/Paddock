@@ -139,7 +139,7 @@ func Summarize(w *Workspace, t Task, now time.Time) TaskSummary {
 		if a.Updated.After(latest) {
 			latest = a.Updated
 		}
-		member := a.Role != RoleSubagent && a.Role != RoleAdvisor
+		member := !a.NotInTeamStatus()
 		if member {
 			s.Members++
 		}
@@ -223,7 +223,7 @@ func Summarize(w *Workspace, t Task, now time.Time) TaskSummary {
 	// The column: the task's State (the snapshot's, states.go) through
 	// agents.PhaseOf; the board puts a task with attention items under
 	// needs you on top of it (矛盾 13).
-	s.Phase = string(agents.PhaseOf(TaskStateOf(w, t), s.Accepted))
+	s.Phase = string(agents.PhaseOf(t.State, s.Accepted))
 	return s
 }
 
@@ -518,4 +518,16 @@ func TimelineEvents(w *Workspace, from time.Time) []TimelineEvent {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].T.Before(out[j].T) })
 	return out
+}
+
+// firstLine is the first line of s, at most n runes.
+func firstLine(s string, n int) string {
+	return capRunes(strings.TrimSpace(strings.SplitN(s, "\n", 2)[0]), n)
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

@@ -216,9 +216,6 @@ func (h *holds) all() []Hold {
 	return out
 }
 
-// HoldOf is the session's hold, if it waits for allowance.
-func (g *Gateway) HoldOf(session string) (Hold, bool) { return g.holds.get(session) }
-
 // holdsHandler is GET /paddock/holds (every one) and
 // GET /paddock/holds/{session} (404 when the session waits for nothing).
 func (g *Gateway) holdsHandler(w http.ResponseWriter, r *http.Request) {

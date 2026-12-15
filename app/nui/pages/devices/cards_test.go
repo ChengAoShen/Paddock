@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -28,7 +29,7 @@ func cardsApp(t *testing.T, dark ...bool) (*[]string, *ui.Tester) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	asked := &[]string{}
-	b := nui.NewSourceBackend(reconnects{everyState{client.NewMock(false)}, asked}, nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(reconnects{everyState{sample.New(false)}, asked}, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/devices?area=machines", Sync: true})
 	t.Cleanup(a.Close)

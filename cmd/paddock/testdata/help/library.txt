@@ -1,0 +1,16 @@
+paddock library: instructions, MCP servers and skills given to every agent
+
+Usage:
+  paddock library [list] [--json]                what the library has, with where imports came from
+  paddock library init
+  paddock library sync [--dry-run] [--agent ID,…]
+  paddock library import mcp FILE|-|URL [--from AGENT,…|all] [--project DIR] [--name N]
+        [--header "K: V"]… [--transport http|sse] [--no-probe] [--replace] [--env-refs] [--only A,B] [--dry-run]
+  paddock library import skill DIR|ZIP|GIT-URL [--ref R] [--path SUB] [--from AGENT,…|all]
+        [--replace] [--only A,B] [--dry-run]
+  paddock library update [NAME…] [--force] [--dry-run]
+  paddock library remove mcp|skill NAME
+
+sync gives the library to every agent program found here (or --agent's).
+import brings servers or skills in from a file, a URL, or the programs'
+own setup (--from); it shows what it found and what each runs or reaches.

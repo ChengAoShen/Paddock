@@ -37,8 +37,8 @@ func ownOf(st Status, kind string) (OwnLogin, bool) {
 }
 
 // Gemini CLI's and Grok Build's own sign-ins, as discovery finds them, are
-// own logins like Claude Code's: named in the status, out of the pool
-// until put in, a request for their models told so (and sent nowhere),
+// own logins like Claude Code's: named in the status, in the pool unless
+// kept out (one list of accounts since 0.0.22); kept out, a request for their models told so (and sent nowhere),
 // the setting kept, and a change of person there noted.
 func TestOtherProgramsOwnLogins(t *testing.T) {
 	home := t.TempDir()
@@ -55,10 +55,7 @@ func TestOtherProgramsOwnLogins(t *testing.T) {
 	t.Cleanup(func() {
 		providers.GoogleBaseOverride, providers.GoogleTokenURL, providers.AgyManifestURL = oldBase, oldTok, oldMan
 	})
-	settings := filepath.Join(home, "gateway.json")
-	old := SettingsPath
-	SettingsPath = func() string { return settings }
-	t.Cleanup(func() { SettingsPath = old })
+	settings := settingsAt(t, home, "")
 
 	newG := func(own map[string]bool) *Gateway {
 		cfg := &config.Config{Discover: new(bool), OwnLogins: own, Providers: []config.Provider{
@@ -69,7 +66,10 @@ func TestOtherProgramsOwnLogins(t *testing.T) {
 		}
 		return g
 	}
-	g := newG(nil)
+	if g := newG(nil); len(g.provider("gemini-cli").Accounts()) != 1 || len(g.provider("grok").Accounts()) != 1 {
+		t.Fatal("own logins are rows of the one list by default")
+	}
+	g := newG(map[string]bool{"gemini-cli": false, "grok": false})
 	st := g.Snapshot()
 	gem, ok1 := ownOf(st, "gemini-cli")
 	grok, ok2 := ownOf(st, "grok")
@@ -77,7 +77,7 @@ func TestOtherProgramsOwnLogins(t *testing.T) {
 		t.Fatalf("own logins %+v", st.OwnLogins)
 	}
 	if n := len(g.provider("gemini-cli").Accounts()) + len(g.provider("grok").Accounts()); n != 0 {
-		t.Fatalf("%d accounts in the pool, want none by default", n)
+		t.Fatalf("%d accounts in the pool, want none kept out", n)
 	}
 
 	srv := httptest.NewServer(g.Handler())
@@ -132,7 +132,7 @@ func TestOtherProgramsOwnLogins(t *testing.T) {
 		t.Fatalf("pool after a change %+v", as)
 	}
 
-	// Taken out again: out of the pool, and no entry is written.
+	// Taken out again: out of the pool, and that is written down.
 	srv2 := httptest.NewServer(g2.Handler())
 	defer srv2.Close()
 	put(srv2, "gemini-cli", false)

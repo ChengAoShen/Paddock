@@ -208,8 +208,7 @@ func importDialog(c *ui.Context, p *nui.Page, s *importSheet) bool {
 	nui.GuardDialog(c, &open, []nui.DialogOpt{nui.Busy(busy)}, func(backdrop, panel ui.Element, _ *bool) {
 		backdrop.Background(k.Scrim)
 		ww, wh := c.Size()
-		panel.Width(min(720, ww-32)).MaxHeight(min(wh*0.82, 780)).Radius(nui.RCard).Clip().
-			Background(k.FrostBG.Over(k.SheetBG)).Border(1, k.FrostBorder).Shadow(0, 18, 50, 0, ui.RGBA(0, 0, 0, .25))
+		kit.Fill(panel.Width(min(720, ww-32)).MaxHeight(min(wh*0.82, 780)), k.FrostBG.Over(k.SheetBG), nui.RCard).Clip().Border(1, k.FrostBorder).Shadow(0, 18, 50, 0, ui.RGBA(0, 0, 0, .25))
 		imported := 0
 		var importedOne string
 		for _, it := range s.items(s.done) {
@@ -893,7 +892,7 @@ func details(c *ui.Context, it item) {
 	}
 	code := func(s string) func() {
 		return func() {
-			ui.Text(c, s).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text).Padding(5, 8).Radius(6).Background(k.Well).Selectable()
+			kit.Well(c, ui.Text(c, s).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text).Padding(5, 8), 6).Selectable()
 		}
 	}
 	chips := func(xs []string, gold bool) func() {

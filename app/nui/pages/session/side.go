@@ -9,6 +9,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // Side questions ("btw"): a question about the work in progress that does
@@ -182,7 +183,7 @@ func sideButton(c *ui.Context, p *nui.Page, st *state, width float32) {
 	k := nui.Tok(c)
 	has := loadSide(p, st.id, st.btw.sid).Value != nil
 	label := nui.T("Side question")
-	b := ui.ButtonBase(c).Height(28).Padding(0, 10).Gap(6).Radius(nui.RBtn).Shrink(0).Background(k.BtnBG).Border(1, k.BtnBorder).
+	b := kit.Fill(ui.ButtonBase(c).Height(28).Padding(0, 10).Gap(6), k.BtnBG, nui.RBtn).Shrink(0).Border(1, k.BtnBorder).
 		TextColor(k.Text).Label(label).Tooltip(nui.T("Ask about the work without interrupting it · /btw · ⌘⇧B"))
 	if st.btw.open {
 		b.Background(k.AccentSoft)
@@ -196,7 +197,7 @@ func sideButton(c *ui.Context, p *nui.Page, st *state, width float32) {
 		}
 		if has && !st.btw.open {
 			// The session has a side thread: closing the panel kept it.
-			ui.Box(c).Size(6, 6).Radius(3).Background(k.Accent).Label(nui.T("Has a side thread"))
+			kit.Fill(ui.Box(c).Size(6, 6), k.Accent, 3).Label(nui.T("Has a side thread"))
 		}
 	})
 	if b.Clicked() {

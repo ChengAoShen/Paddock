@@ -10,13 +10,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // longConv is a-backend with a long history before what the mock has:
 // turns of a message, tool runs, a thought and a Markdown answer.
 type longConv struct {
-	*client.Mock
+	*sample.Mock
 	history []client.Item
 }
 
@@ -56,18 +57,18 @@ func longHistory(turns int) []client.Item {
 	return items
 }
 
-func longConvApp(tb testing.TB, turns int) (*nui.App, *client.Mock, *ui.Tester) {
+func longConvApp(tb testing.TB, turns int) (*nui.App, *sample.Mock, *ui.Tester) {
 	a, m, tt, _ := longConvAppCounting(tb, turns)
 	return a, m, tt
 }
 
 // longConvAppCounting is longConvApp with the count of the view's builds.
-func longConvAppCounting(tb testing.TB, turns int) (*nui.App, *client.Mock, *ui.Tester, *int) {
+func longConvAppCounting(tb testing.TB, turns int) (*nui.App, *sample.Mock, *ui.Tester, *int) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
 
-	m := client.NewMock(false)
+	m := sample.New(false)
 	m.SetTurnTime(time.Hour)
 	b := nui.NewSourceBackend(longConv{Mock: m, history: longHistory(turns)}, nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: "/session/a-backend", Sync: true})

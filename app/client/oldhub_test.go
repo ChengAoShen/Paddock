@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -64,5 +65,23 @@ func TestJoinedOldHubWindows(t *testing.T) {
 	}
 	if a := w.Accounts[3]; a.Windows[0].UsedPercent != 36 || a.Windows[1].UsedPercent != 40 {
 		t.Fatalf("claude windows %+v", a.Windows)
+	}
+}
+
+// A Hub older than MinHubRelease is said to need updating; one at it, a
+// development build and one that does not say are not.
+func TestHubTooOldNotice(t *testing.T) {
+	SetLanguage("en", false)
+	for _, tc := range []struct {
+		release string
+		old     bool
+	}{{"0.0.15", true}, {"0.0.9", true}, {MinHubRelease, false}, {"0.0.22", false}, {"", false}, {"dev", false}} {
+		n := hubTooOldNotice("Mini", tc.release)
+		if (n != "") != tc.old {
+			t.Errorf("%q: notice %q", tc.release, n)
+		}
+		if tc.old && !strings.Contains(n, MinHubRelease) {
+			t.Errorf("%q: %q does not name the oldest supported release", tc.release, n)
+		}
 	}
 }

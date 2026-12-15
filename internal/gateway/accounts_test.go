@@ -214,10 +214,7 @@ func TestOwnLoginStatusAndSetting(t *testing.T) {
 	// Kept out of the pool by the setting.
 	srv := httptest.NewServer(g2.Handler())
 	defer srv.Close()
-	settings := filepath.Join(home, "gateway.json")
-	old := SettingsPath
-	SettingsPath = func() string { return settings }
-	t.Cleanup(func() { SettingsPath = old })
+	settings := settingsAt(t, home, "")
 	req, _ := http.NewRequest(http.MethodPut, srv.URL+"/paddock/accounts/own", bytes.NewBufferString(`{"kind":"claude","pooled":false}`))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil || resp.StatusCode != 200 {
@@ -254,11 +251,10 @@ func TestOwnLoginStatusAndSetting(t *testing.T) {
 	}
 }
 
-// By default the pool holds only the sign-ins made for it: the own login
-// is named in the status but serves nothing, so a /login in the agent's
-// own program changes nothing in the pool; the same person signed in
-// through Paddock is in the pool all the same.
-func TestOwnLoginOutByDefault(t *testing.T) {
+// By default the own login is a row of the one list of accounts (since
+// 0.0.22): in the pool beside the sign-ins made for it; the same person
+// signed in through Paddock is one account.
+func TestOwnLoginInByDefault(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("PADDOCK_HOME", filepath.Join(home, "paddock"))
@@ -267,12 +263,11 @@ func TestOwnLoginOutByDefault(t *testing.T) {
 	signInAt(t, made, "c@example.com")
 
 	g := accountsGWOwn(t, []string{"", made}, nil)
-	accs := g.provider("claude").Accounts()
-	if len(accs) != 1 || accs[0].Label != "c@example.com" {
-		t.Fatalf("pool %+v, want only the sign-in made for it", accs)
+	if accs := g.provider("claude").Accounts(); len(accs) != 2 {
+		t.Fatalf("pool %+v, want the own login and the sign-in made for it", accs)
 	}
 	st := g.Snapshot()
-	if len(st.OwnLogins) != 1 || st.OwnLogins[0].Label != "a@example.com" || st.OwnLogins[0].Pooled {
+	if len(st.OwnLogins) != 1 || st.OwnLogins[0].Label != "a@example.com" || !st.OwnLogins[0].Pooled {
 		t.Fatalf("own %+v", st.OwnLogins)
 	}
 
@@ -280,7 +275,7 @@ func TestOwnLoginOutByDefault(t *testing.T) {
 	signInAt(t, made2, "a@example.com")
 	g = accountsGWOwn(t, []string{"", made, made2}, nil)
 	if n := len(g.provider("claude").Accounts()); n != 2 {
-		t.Fatalf("%d accounts, want a and c through Paddock's own sign-ins", n)
+		t.Fatalf("%d accounts, want a and c", n)
 	}
 }
 
@@ -291,10 +286,7 @@ func TestOwnLoginJoinPollsUsage(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("PADDOCK_HOME", filepath.Join(home, "paddock"))
 	signInAt(t, home, "a@example.com")
-	settings := filepath.Join(home, "gateway.json")
-	old := SettingsPath
-	SettingsPath = func() string { return settings }
-	t.Cleanup(func() { SettingsPath = old })
+	settingsAt(t, home, "")
 	var polled []string
 	oldPoll := pollJoined
 	pollJoined = func(g *Gateway, ps []providers.Provider) {

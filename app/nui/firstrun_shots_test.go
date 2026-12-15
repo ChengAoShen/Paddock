@@ -9,12 +9,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
 
 // emptySample is the sample with no project and no conversation.
-type emptySample struct{ *client.Mock }
+type emptySample struct{ *sample.Mock }
 
 func (b emptySample) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := b.Mock.Workspace(ctx)
@@ -46,7 +47,7 @@ func TestFirstRunShots(t *testing.T) {
 		newDesk := func(start string) (*nui.App, *ui.Tester) {
 			nui.SetLang("en")
 			client.SetLanguage("en", true)
-			b := nui.NewSourceBackend(emptySample{client.NewMock(false)}, nui.Platform{Sample: true, ShellVersion: "test"})
+			b := nui.NewSourceBackend(emptySample{sample.New(false)}, nui.Platform{Sample: true, ShellVersion: "test"})
 			a := nui.New(b, nui.Options{Start: start, Sync: true})
 			t.Cleanup(func() { a.Close(); b.Close() })
 			tt := ui.NewTester(a.View, v.w, v.h)
@@ -73,7 +74,7 @@ func TestFirstRunShots(t *testing.T) {
 		frames(tt)
 		nuitest.SavePNG(t, filepath.Join(dir, "firstrun-onboarding-"+v.name+".png"), tt.Image())
 	}
-	a, _ := newPhone(t, emptySample{client.NewMock(false)}, true, "/home")
+	a, _ := newPhone(t, emptySample{sample.New(false)}, true, "/home")
 	pt := phoneTester(a, "/home")
 	frames(pt)
 	nuitest.SavePNG(t, filepath.Join(dir, "firstrun-home-phone.png"), pt.Image())

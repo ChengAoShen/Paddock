@@ -36,12 +36,21 @@ func (a *App) PhoneView(path string) func(c *ui.Context) { return a.PhoneViewBar
 // neither, and setBar is told the buttons the page shown puts at the
 // bar's end, each time they change.
 func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Context) {
+	return a.PhoneViewTab(path, setBar, nil)
+}
+
+// PhoneViewTab is PhoneViewBar in a tab of the phone's tab bar: shown
+// says whether the tab is the one chosen (nil: always), for the drawings
+// that move by themselves to stop while it is not (ViewShown).
+func (a *App) PhoneViewTab(path string, setBar func([]BarAction), shown func() bool) func(c *ui.Context) {
 	router := ui.NewRouter(path)
 	router.Transition = ui.TransitionNone
 	router.SystemStack = true
 	root, _ := splitPath(path)
 	sent := ""
 	return func(c *ui.Context) {
+		buildingShown = shown
+		a.tabRouter = router // App.Go opens pages in this tab
 		a.syncEvents()
 		a.applyTheme(c)
 		phoneMenus = true
@@ -95,6 +104,9 @@ func (a *App) PhoneViewBar(path string, setBar func([]BarAction)) func(c *ui.Con
 							if b.Clicked() {
 								router.Back()
 							}
+						}
+						if head != "onboarding" {
+							a.updatingMark(c)
 						}
 						if head != "board" { // the board says it among its notices
 							a.hubNotice(c)

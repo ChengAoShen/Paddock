@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -68,7 +69,9 @@ func TestSteer(t *testing.T) {
 		t.Fatalf("stop = %q", stop)
 	}
 	want := `steered: {"message":{"content":[{"text":"go left","type":"text"}],"role":"user"},"origin":{"kind":"human"},"parent_tool_use_id":null,"priority":"next","session_id":"` + s.SessionID + `","type":"user"}`
-	if got := c.text(); got != "Working"+want {
+	// Each user line carries a uuid of its own, which the replay names.
+	got := regexp.MustCompile(`,"uuid":"[0-9a-f-]{36}"`).ReplaceAllString(c.text(), "")
+	if got != "Working"+want {
 		t.Fatalf("claude read\n  %s\nwant\n  Working%s", got, want)
 	}
 	// A second prompt while one runs is still refused: steering is its own

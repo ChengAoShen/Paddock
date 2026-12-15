@@ -5,7 +5,7 @@ import (
 	"paddock/internal/store"
 )
 
-// Teammate is how list_teammates shows a member: a thin wire view of an
+// Teammate is how list_agents shows a member: a thin wire view of an
 // agents.Agent. Its JSON is what agents read; TestGoldenListTeammates pins it.
 type Teammate struct {
 	Name     string `json:"name"`
@@ -40,9 +40,11 @@ type OverviewAgent struct {
 	Session string `json:"session"`
 	Name    string `json:"name,omitempty"`
 	Title   string `json:"title,omitempty"`
-	Agent   string `json:"agent"`
-	Model   string `json:"model,omitempty"`
-	Status  string `json:"status"`
+	// Kind is solo, team lead or team member.
+	Kind   string `json:"kind,omitempty"`
+	Agent  string `json:"agent"`
+	Model  string `json:"model,omitempty"`
+	Status string `json:"status"`
 	// State is agents.StateOf of the session (internal/agents).
 	State    agents.State `json:"state"`
 	Project  string       `json:"project,omitempty"`

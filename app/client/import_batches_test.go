@@ -22,7 +22,7 @@ func idsOf(n int) []string {
 func TestImportInBatchesTellsProgress(t *testing.T) {
 	var sizes []int
 	var seen [][2]int
-	got, err := importInBatches(context.Background(), idsOf(25), 10, func(done, total int) { seen = append(seen, [2]int{done, total}) },
+	got, err := ImportInBatches(context.Background(), idsOf(25), 10, func(done, total int) { seen = append(seen, [2]int{done, total}) },
 		func(_ context.Context, b []string) ([]string, []string, error) {
 			sizes = append(sizes, len(b))
 			return b, nil, nil
@@ -40,7 +40,7 @@ func TestImportInBatchesTellsProgress(t *testing.T) {
 func TestImportInBatchesKeepsWhatWasImported(t *testing.T) {
 	calls := 0
 	boom := errors.New("Client.Timeout exceeded while awaiting headers")
-	got, err := importInBatches(context.Background(), idsOf(120), 40, nil, func(_ context.Context, b []string) ([]string, []string, error) {
+	got, err := ImportInBatches(context.Background(), idsOf(120), 40, nil, func(_ context.Context, b []string) ([]string, []string, error) {
 		calls++
 		if calls == 2 {
 			return nil, nil, boom
@@ -60,7 +60,7 @@ func TestImportInBatchesKeepsWhatWasImported(t *testing.T) {
 // nothing imported at all the problems are the error.
 func TestImportInBatchesProblems(t *testing.T) {
 	n := 0
-	got, err := importInBatches(context.Background(), idsOf(20), 10, nil, func(_ context.Context, b []string) ([]string, []string, error) {
+	got, err := ImportInBatches(context.Background(), idsOf(20), 10, nil, func(_ context.Context, b []string) ([]string, []string, error) {
 		n++
 		if n == 1 {
 			return nil, []string{"claude:x: not in the agents' histories"}, nil
@@ -70,7 +70,7 @@ func TestImportInBatchesProblems(t *testing.T) {
 	if err != nil || len(got) != 10 {
 		t.Errorf("%d, %v", len(got), err)
 	}
-	_, err = importInBatches(context.Background(), idsOf(5), 10, nil, func(_ context.Context, b []string) ([]string, []string, error) {
+	_, err = ImportInBatches(context.Background(), idsOf(5), 10, nil, func(_ context.Context, b []string) ([]string, []string, error) {
 		return nil, []string{"gone"}, nil
 	})
 	if err == nil || err.Error() != "import: gone" {
@@ -81,7 +81,7 @@ func TestImportInBatchesProblems(t *testing.T) {
 func TestImportInBatchesStopsWhenCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	calls := 0
-	got, err := importInBatches(ctx, idsOf(30), 10, nil, func(_ context.Context, b []string) ([]string, []string, error) {
+	got, err := ImportInBatches(ctx, idsOf(30), 10, nil, func(_ context.Context, b []string) ([]string, []string, error) {
 		calls++
 		cancel()
 		return b, nil, nil

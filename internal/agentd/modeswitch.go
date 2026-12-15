@@ -1,6 +1,7 @@
 package agentd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -38,15 +39,15 @@ func (s *Session) availModes() []acp.SessionMode {
 }
 
 // setMode switches the session to permission mode pm (or, when pm is not
-// one, the agent's own mode id native), sets the agent's ACP mode to
+// one, the agent's own mode id ownMode), sets the agent's ACP mode to
 // match and publishes a "mode" event.
-func (s *Session) setMode(ctx context.Context, pm, native, cause string, grant *ModeGrant) (Meta, error) {
+func (s *Session) setMode(ctx context.Context, pm, ownMode, cause string, grant *ModeGrant) (Meta, error) {
 	avail := s.availModes()
-	agentMode := native
+	agentMode := ownMode
 	if pm != "" {
 		agentMode = agentModeFor(s.agent, pm, avail)
-	} else if native != "" {
-		pm = unifiedFor(s.agent, native, avail)
+	} else if ownMode != "" {
+		pm = unifiedFor(s.agent, ownMode, avail)
 	}
 	s.mu.Lock()
 	c, sid, ready := s.client, s.meta.ACPSession, s.ready
@@ -68,6 +69,7 @@ func (s *Session) setMode(ctx context.Context, pm, native, cause string, grant *
 	if pm != "" {
 		s.meta.PermissionMode = pm
 	}
+	keepWorkMode(&s.meta, prev, pm)
 	if agentMode != "" {
 		s.meta.Mode = agentMode
 		s.wantMode = agentMode
@@ -82,7 +84,16 @@ func (s *Session) setMode(ctx context.Context, pm, native, cause string, grant *
 	s.publish(EventMode, ev)
 	s.save()
 	s.redecidePending()
+	s.bypassChanged() // programquirks.go
 	return s.Meta(), nil
+}
+
+// keepWorkMode remembers, as the plan switch goes on, the mode it goes
+// back to when it goes off (Meta.WorkMode): the mode the session was in.
+func keepWorkMode(meta *Meta, prev, pm string) {
+	if pm == ModePlan && prev != ModePlan && prev != "" {
+		meta.WorkMode = prev
+	}
 }
 
 // redecidePending answers the session's waiting permission requests that
@@ -187,6 +198,7 @@ func (s *Session) agentModeUpdate(id string) {
 	if pm != "" {
 		s.meta.PermissionMode = pm
 	}
+	keepWorkMode(&s.meta, prev, pm)
 	if s.grantTimer != nil {
 		s.grantTimer.Stop()
 		s.grantTimer = nil
@@ -221,6 +233,41 @@ func (s *Session) agentModeUpdate(id string) {
 	}
 }
 
+// planOptionUpdate follows the agent's own planning switch (Codex's
+// collaboration mode, ModeMap.PlanOption) when the agent or its own UI
+// changes it: on, the plan switch goes on over the session's mode; off,
+// the session goes back to that mode. On the read loop: the switch runs
+// apart, as it calls the agent.
+func (s *Session) planOptionUpdate(opts []acp.ConfigOption) {
+	if s.agent.Modes == nil || s.agent.Modes.PlanOption == nil {
+		return
+	}
+	po := s.agent.Modes.PlanOption
+	for _, o := range opts {
+		if o.ID != po.ID {
+			continue
+		}
+		s.mu.Lock()
+		pm := s.meta.PermissionMode
+		s.mu.Unlock()
+		to := ""
+		switch cur := o.Current(); {
+		case cur == po.On && pm != ModePlan:
+			to = ModePlan
+		case cur == po.Off && pm == ModePlan:
+			to = cmp.Or(s.workMode(), ModeEdit)
+		}
+		if to != "" {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				_, _ = s.setMode(ctx, to, "", "agent", nil)
+			}()
+		}
+		return
+	}
+}
+
 // SetMode switches a session's permission mode (see ModeSetRequest). A
 // session that is not running keeps it for when it runs again.
 func (m *Manager) SetMode(ctx context.Context, id string, req ModeSetRequest) (Meta, error) {
@@ -234,6 +281,9 @@ func (m *Manager) SetMode(ctx context.Context, id string, req ModeSetRequest) (M
 			return meta, err
 		}
 		return remoteMeta(id, meta, m), nil
+	}
+	if req.Plan != nil {
+		return m.setPlan(ctx, id, *req.Plan, NormalizeMode(req.Mode))
 	}
 	pm := NormalizeMode(req.Mode)
 	if pm == "" && strings.TrimSpace(req.Mode) == "" {
@@ -275,6 +325,57 @@ func (m *Manager) SetMode(ctx context.Context, id string, req ModeSetRequest) (M
 		return meta, err
 	}
 	return m.Session(id)
+}
+
+// setPlan turns the plan switch on or off. On, it remembers the mode to go
+// back to (base, else the mode the session is in); off, the session goes
+// back to that mode (base, when given, instead) without asking anyone.
+func (m *Manager) setPlan(ctx context.Context, id string, on bool, base string) (Meta, error) {
+	if base == ModePlan {
+		base = ""
+	}
+	if s := m.get(id); s != nil {
+		if on {
+			meta, err := s.setMode(ctx, ModePlan, "", "set", nil)
+			if err != nil || base == "" {
+				return meta, err
+			}
+			s.mu.Lock()
+			s.meta.WorkMode = base
+			s.mu.Unlock()
+			s.save()
+			return s.Meta(), nil
+		}
+		return s.setMode(ctx, cmp.Or(base, s.workMode(), ModeEdit), "", "plan_off", nil)
+	}
+	meta, err := m.store.Load(id)
+	if err != nil {
+		return Meta{}, fmt.Errorf("no session %s", id)
+	}
+	if on {
+		if meta.PermissionMode != ModePlan {
+			meta.WorkMode = cmp.Or(base, meta.PermissionMode)
+		} else if base != "" {
+			meta.WorkMode = base
+		}
+		meta.PermissionMode = ModePlan
+	} else {
+		meta.PermissionMode = cmp.Or(base, workModeOf(meta), ModeEdit)
+	}
+	meta.Mode, meta.ModeGrant = "", nil
+	if err := m.store.Save(meta); err != nil {
+		return meta, err
+	}
+	return m.Session(id)
+}
+
+// workModeOf is the mode meta's plan switch goes back to ("" when none
+// was kept).
+func workModeOf(meta Meta) string {
+	if w := NormalizeMode(meta.WorkMode); w != ModePlan {
+		return w
+	}
+	return ""
 }
 
 // RevokeMode ends a session's mode grant now (back to the mode before).
@@ -417,11 +518,11 @@ func (m *Manager) modeVerdict(a *Approval, req AnswerRequest, v verdict) (verdic
 	} else {
 		// The agent's own request: pick its option for that mode (under
 		// Paddock enforcement the asking one; Paddock applies the rest).
-		native := false
+		ownModes := false
 		if s := m.get(a.Session); s != nil && s.agent.Modes != nil {
-			native = s.agent.Modes.Native
+			ownModes = s.agent.Modes.OwnModes
 		}
-		if (mode == ModeEdit || mode == ModeBypass) && !native || mode == ModeAuto && mr.Options[ModeAuto] == "" {
+		if (mode == ModeEdit || mode == ModeBypass) && !ownModes || mode == ModeAuto && mr.Options[ModeAuto] == "" {
 			optID = mr.Options[ModeAsk] // Paddock is the auto mode of an agent without one
 		}
 		if optID == "" {
@@ -483,7 +584,7 @@ func (s *Session) agentModeRequest(f Facts, tc acp.ToolCall, opts []acp.Permissi
 			pm = ModeBypass
 		case strings.Contains(id, "accept"):
 			pm = ModeEdit
-		case strings.Contains(id, "auto") && len(s.agent.Modes.list(ModeAuto)) > 0:
+		case strings.Contains(id, "auto") && len(s.agent.Modes.List(ModeAuto)) > 0:
 			pm = ModeAuto // Claude Code's exit-plan-auto
 		case strings.Contains(id, "auto"):
 			pm = ModeEdit

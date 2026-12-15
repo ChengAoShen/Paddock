@@ -76,14 +76,7 @@ func (s *session) decide(ctx context.Context, r permRequest) map[string]any {
 	var opts []acp.PermissionOption
 	switch r.ToolName {
 	case "ExitPlanMode":
-		// Option ids are the mode to go on in, which agentd recognises.
-		opts = append(opts, acp.PermissionOption{OptionID: modeEdits, Name: "Yes, and auto-accept edits", Kind: acp.AllowAlways})
-		if canBypass() {
-			opts = append(opts, acp.PermissionOption{OptionID: modeBypass, Name: "Yes, and bypass permissions", Kind: acp.AllowAlways})
-		}
-		opts = append(opts,
-			acp.PermissionOption{OptionID: modeDefault, Name: "Yes, and manually approve edits", Kind: acp.AllowOnce},
-			acp.PermissionOption{OptionID: optReject, Name: "No, keep planning", Kind: acp.RejectOnce})
+		opts = s.planOptions()
 	case "EnterPlanMode":
 		opts = []acp.PermissionOption{
 			{OptionID: optAllow, Name: "Yes, enter plan mode", Kind: acp.AllowOnce},
@@ -123,7 +116,7 @@ func (s *session) decide(ctx context.Context, r permRequest) map[string]any {
 			}
 		}
 		res = allow(r, r.Input, updates)
-	case modeEdits, modeBypass, modeDefault:
+	case modeEdits, modeBypass, modeDefault, modeAuto:
 		u, _ := json.Marshal(map[string]any{"type": "setMode", "mode": id, "destination": "session"})
 		s.modeChanged(id)
 		res = allow(r, r.Input, []json.RawMessage{u})
@@ -143,6 +136,31 @@ func (s *session) decide(ctx context.Context, r permRequest) map[string]any {
 		s.toolUpdate(acp.UpdateToolCallUpdate, acp.ToolCall{ToolCallID: r.ToolUseID, Status: acp.ToolInProgress})
 	}
 	return res
+}
+
+// planOptions are ExitPlanMode's options. Option ids are the mode to go
+// on in, which agentd recognises. The mode the session had before plan
+// mode comes first, so an approved plan goes back to it (as Orca does):
+// Auto, which is no option otherwise, gets one of its own.
+func (s *session) planOptions() []acp.PermissionOption {
+	opts := []acp.PermissionOption{{OptionID: modeEdits, Name: "Yes, and auto-accept edits", Kind: acp.AllowAlways}}
+	if canBypass() {
+		opts = append(opts, acp.PermissionOption{OptionID: modeBypass, Name: "Yes, and bypass permissions", Kind: acp.AllowAlways})
+	}
+	opts = append(opts, acp.PermissionOption{OptionID: modeDefault, Name: "Yes, and manually approve edits", Kind: acp.AllowOnce})
+	s.mu.Lock()
+	before := s.prePlan
+	s.mu.Unlock()
+	if before == modeAuto {
+		opts = append(opts, acp.PermissionOption{OptionID: modeAuto, Name: "Yes, and go back to Auto mode", Kind: acp.AllowAlways})
+	}
+	for i, o := range opts {
+		if o.OptionID == before && i > 0 {
+			opts = append(append([]acp.PermissionOption{o}, opts[:i]...), opts[i+1:]...)
+			break
+		}
+	}
+	return append(opts, acp.PermissionOption{OptionID: optReject, Name: "No, keep planning", Kind: acp.RejectOnce})
 }
 
 // permissionCall is the tool call a permission request is about, sent

@@ -2,242 +2,82 @@ package team
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"paddock/internal/acp/acptest"
 	"paddock/internal/agentd"
 	"paddock/internal/browser"
-	"paddock/internal/config/hometest"
 	"paddock/internal/mcpbus"
 	"paddock/internal/store"
+	"paddock/internal/team/teamtest"
+	"paddock/internal/websearch"
 )
 
-const busEnv = "PADDOCK_TEST_BUS"
+const busEnv = teamtest.BusEnv
 
 func TestMain(m *testing.M) {
 	// The browser's server, started by the MCP server (browser_test.go).
-	if os.Getenv(browser.EnvHome) != "" {
-		fakeBrowserMain()
-		return
-	}
-	// The MCP server is started by the fake agent, whose environment marks
-	// it as the agent: check for the server first.
-	if os.Getenv(busEnv) == "1" {
-		if err := mcpbus.Main(); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+	teamtest.Main(m, func() bool {
+		if os.Getenv(browser.EnvHome) != "" {
+			fakeBrowserMain()
+			return true
 		}
-		return
-	}
-	if acptest.IsAgent() {
-		acptest.Main()
-		return
-	}
-	os.Exit(hometest.Run(m))
+		return false
+	})
 }
 
-// fakeGateway answers like Paddock's gateway: a model list, Messages
-// completions (summaries, ask, vision) and Responses image generation.
-// noSubscription makes fakeGateway's pool have no subscription account
-// (/paddock/pool/summary lists only a pay-as-you-go key); by default it
-// has one, so the Secretary Bot may be turned on.
-var noSubscription atomic.Bool
-
-func fakeGateway(t testing.TB) *httptest.Server {
-	png := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\nfake-image"))
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/v1/models":
-			io.WriteString(w, `{"data":[{"id":"codex/gpt-6-sol","owned_by":"codex"},{"id":"codex/gpt-6-luna","owned_by":"codex"}]}`)
-		case "/paddock/pool/summary":
-			if noSubscription.Load() {
-				io.WriteString(w, `{"providers":[{"id":"openai","kind":"openai","billing_kind":"payg","healthy_accounts":1}]}`)
-			} else {
-				io.WriteString(w, `{"providers":[{"id":"codex","kind":"codex","billing_kind":"plan","healthy_accounts":1}]}`)
-			}
-		case "/v1/messages":
-			var req struct {
-				Model    string `json:"model"`
-				Messages []struct {
-					Content []map[string]any `json:"content"`
-				} `json:"messages"`
-			}
-			json.NewDecoder(r.Body).Decode(&req)
-			text := "SUMMARY-OK model=" + req.Model
-			for _, c := range req.Messages[0].Content {
-				if c["type"] == "image" {
-					text += " saw-image"
-				}
-			}
-			json.NewEncoder(w).Encode(map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}})
-		case "/v1/responses":
-			var req map[string]any
-			json.NewDecoder(r.Body).Decode(&req)
-			tools, _ := req["tools"].([]any)
-			if len(tools) == 0 {
-				http.Error(w, "no tools", 400)
-				return
-			}
-			w.Header().Set("Content-Type", "text/event-stream")
-			fmt.Fprintf(w, "event: response.created\ndata: {\"type\":\"response.created\"}\n\n")
-			fmt.Fprintf(w, "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"image_generation_call\",\"result\":%q,\"revised_prompt\":\"a cat\"}}\n\n", png)
-			fmt.Fprintf(w, "event: response.completed\ndata: {\"type\":\"response.completed\"}\n\n")
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(srv.Close)
-	return srv
-}
+// The bench is internal/team/teamtest's.
+var (
+	noSubscription, keyOnly = &teamtest.NoSubscription, &teamtest.KeyOnly
+	fakeGateway             = teamtest.FakeGateway
+	gitRepo                 = teamtest.GitRepo
+	waitFor                 = teamtest.WaitFor
+	args                    = teamtest.Args
+	turnScript              = teamtest.TurnScript
+)
 
 type env struct {
+	*teamtest.Env
 	m   *agentd.Manager
 	h   *Hub
 	gw  *httptest.Server
 	api *httptest.Server
 }
 
+// newEnv is the core alone (no parts).
 func newEnv(t testing.TB) *env {
 	t.Helper()
-	home := t.TempDir()
-	reg, err := agentd.LoadRegistry(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fakeEnv := map[string]string{}
-	for _, kv := range acptest.Env() {
-		k, v, _ := strings.Cut(kv, "=")
-		fakeEnv[k] = v
-	}
-	// Two "vendors" of the same fake.
-	reg.Add(agentd.Agent{ID: "fake", Name: "Fake", Icon: "fake", Command: acptest.Command(), Args: acptest.Args(), Env: fakeEnv})
-	reg.Add(agentd.Agent{ID: "fake2", Name: "Fake Two", Icon: "fake", Command: acptest.Command(), Args: acptest.Args(), Env: fakeEnv})
-	m, err := agentd.New(agentd.Options{Home: home, Registry: reg})
-	if err != nil {
-		t.Fatal(err)
-	}
-	gw := fakeGateway(t)
-	h, err := Attach(m, Options{Home: home, MCPCommand: os.Args[0], MCPArgs: []string{"-test.run=^$"}, MCPEnv: []string{busEnv + "=1"},
-		Gateway: gw.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	api := httptest.NewServer(m.Handler())
-	t.Cleanup(func() {
-		api.Close()
-		m.Close()
-		h.Close()
+	var h *Hub
+	te := teamtest.New(t, func(m *agentd.Manager, o teamtest.Opts) (teamtest.Hub, error) {
+		var err error
+		h, err = Attach(m, Options{Home: o.Home, MCPCommand: o.MCPCommand, MCPArgs: o.MCPArgs, MCPEnv: o.MCPEnv, Gateway: o.Gateway})
+		return h, err
 	})
-	return &env{m: m, h: h, gw: gw, api: api}
+	return &env{Env: te, m: te.M, h: h, gw: te.GW, api: te.API}
 }
 
-func gitRepo(t *testing.T) string {
-	t.Helper()
-	// Avoid t.TempDir's single-shot RemoveAll racing a background git
-	// worktree/checkpoint child still exiting after m.Close on macOS.
-	dir, err := os.MkdirTemp("", "paddock-team-repo-")
-	if err != nil {
-		t.Fatal(err)
+// bench is the env as teamtest's (an env made by hand has none yet).
+func (e *env) bench() *teamtest.Env {
+	if e.Env == nil {
+		e.Env = &teamtest.Env{M: e.m, GW: e.gw, API: e.api, Hub: e.h}
 	}
-	t.Cleanup(func() {
-		deadline := time.Now().Add(3 * time.Second)
-		for {
-			if err := os.RemoveAll(dir); err == nil || time.Now().After(deadline) {
-				return
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
-	})
-	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"commit", "-q", "--allow-empty", "-m", "init"}} {
-		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
-	}
-	return dir
+	return e.Env
 }
 
-func waitFor(t *testing.T, what string, d time.Duration, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(d)
-	for time.Now().Before(deadline) {
-		if cond() {
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatalf("timed out waiting for %s", what)
-}
-
-func (e *env) idle(t *testing.T, id string, turns int) {
-	t.Helper()
-	waitFor(t, "session "+id+" idle", 30*time.Second, func() bool {
-		meta, err := e.m.Session(id)
-		if err != nil || meta.Status != agentd.StatusIdle {
-			return false
-		}
-		ends := 0
-		for _, ev := range e.h.readLog(id) {
-			if ev.Kind == agentd.EventTurnEnd {
-				ends++
-			}
-		}
-		return ends >= turns
-	})
-	e.h.Flush()
-}
-
-func (e *env) get(t *testing.T, path string, v any) {
-	t.Helper()
-	res, err := http.Get(e.api.URL + path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Body.Close()
-	b, _ := io.ReadAll(res.Body)
-	if res.StatusCode != 200 {
-		t.Fatalf("GET %s: %d %s", path, res.StatusCode, b)
-	}
-	if v != nil {
-		if err := json.Unmarshal(b, v); err != nil {
-			t.Fatalf("GET %s: %v: %s", path, err, b)
-		}
-	}
-}
-
+func (e *env) idle(t *testing.T, id string, turns int) { t.Helper(); e.bench().Idle(t, id, turns) }
+func (e *env) get(t *testing.T, path string, v any)    { t.Helper(); e.bench().Get(t, path, v) }
 func (e *env) post(t *testing.T, path string, body, v any) {
 	t.Helper()
-	b, _ := json.Marshal(body)
-	res, err := http.Post(e.api.URL+path, "application/json", strings.NewReader(string(b)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Body.Close()
-	rb, _ := io.ReadAll(res.Body)
-	if res.StatusCode != 200 {
-		t.Fatalf("POST %s: %d %s", path, res.StatusCode, rb)
-	}
-	if v != nil {
-		if err := json.Unmarshal(rb, v); err != nil {
-			t.Fatalf("POST %s: %v: %s", path, err, rb)
-		}
-	}
+	e.bench().Post(t, path, body, v)
 }
-
-func args(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
 
 // A lead delegates to two workers of different "vendors" who message each
 // other through the bus, share, present, run a sub-agent and report back.
@@ -280,7 +120,7 @@ func TestTeamFlow(t *testing.T) {
 	})
 	e.idle(t, ts.Lead, 1)
 
-	ms, _ := e.h.members(ts.ID)
+	ms, _ := e.h.Members(ts.ID)
 	byName := map[string]store.Session{}
 	for _, x := range ms {
 		byName[x.Name] = x
@@ -451,7 +291,8 @@ func TestTeamFlow(t *testing.T) {
 		return len(hist) > 0 && strings.Contains(hist[len(hist)-1].Text(), "ping from the board")
 	})
 
-	// Merge: the lead is asked to merge both workers' snapshots.
+	// Merge: Paddock merges what it can itself (mergeInto); the lead is
+	// told, and asked to merge by hand only what Paddock could not.
 	var mr OpResult
 	e.post(t, "/v1/teams/"+ts.ID+"/merge", MergeRequest{Sessions: []string{a.ID, b.ID}}, &mr)
 	if mr.Session != ts.Lead {
@@ -461,16 +302,15 @@ func TestTeamFlow(t *testing.T) {
 		e.h.Flush()
 		hist, _ := e.h.db.History(ts.Lead)
 		for _, m := range hist {
-			if m.Role == "user" && strings.Contains(m.Text(), "[Paddock team] Merge the work") && strings.Contains(m.Text(), "commit ") {
+			if m.Role == "user" && strings.Contains(m.Text(), "[Paddock team] Merging work") {
+				if !strings.Contains(m.Text(), "Paddock merged alice's branch") || strings.Contains(m.Text(), "git merge") {
+					t.Errorf("merge prompt %q", m.Text())
+				}
 				return true
 			}
 		}
 		return false
 	})
-}
-
-func turnScript(steps ...acptest.Step) agentd.PromptRequest {
-	return agentd.PromptRequest{Text: acptest.Script(steps...)}
 }
 
 func TestForkRewindHandoff(t *testing.T) {
@@ -521,6 +361,33 @@ func TestForkRewindHandoff(t *testing.T) {
 	fx, _ := e.h.db.Session(fr.Session)
 	if fx.Parent != id || fx.ForkedFrom != a1.ID || fx.Origin != "fork" || fx.Agent != "fake2" {
 		t.Errorf("fork row %+v", fx)
+	}
+
+	// A fork at the start ("Make N more versions") does the session's task
+	// again from the files it started with, in a worktree of its own: no
+	// history before it, none of the files of the turns after.
+	var vr OpResult
+	e.post(t, "/v1/sessions/"+id+"/fork", ForkRequest{Start: true, Role: "version", Name: "Version 2"}, &vr)
+	e.idle(t, vr.Session, 1)
+	if b, _ := os.ReadFile(filepath.Join(vr.Worktree, "a.txt")); string(b) != "one" {
+		t.Errorf("version a.txt = %q: the task was not done again", b)
+	}
+	if _, err := os.Stat(filepath.Join(vr.Worktree, "b.txt")); err == nil {
+		t.Error("the version has b.txt, from a later turn")
+	}
+	if vh, _ := e.h.db.History(vr.Session); len(vh) != 2 || vh[0].Role != "user" {
+		t.Fatalf("version history %+v", vh)
+	}
+	if vx, _ := e.h.db.Session(vr.Session); vx.Parent != id || vx.Role != "version" || vx.Origin != "fork" {
+		t.Errorf("version row %+v", vx)
+	}
+	// A session with no task yet has nothing to do again.
+	empty, err := e.m.Create(ctx, agentd.CreateRequest{Agent: "fake", Dir: repo, Worktree: true, AutoApprove: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.h.Fork(ctx, empty.ID, ForkRequest{Start: true}); err == nil {
+		t.Error("forked a session with no task at its start")
 	}
 
 	// Rewind to before turn 2: b.txt goes, the tree pointer moves back,
@@ -588,20 +455,9 @@ func TestForkRewindHandoff(t *testing.T) {
 		t.Errorf("cross-vendor handoff %+v", xr)
 	}
 
-	// Split: two forks own one item each; the session leads a team.
-	var sp OpResult
-	e.post(t, "/v1/sessions/"+fr.Session+"/split", SplitRequest{Items: []string{"the UI", "the tests"}, Agent: "fake"}, &sp)
-	if len(sp.Sessions) != 2 {
-		t.Fatalf("split %+v", sp)
-	}
-	lead, _ := e.h.db.Session(fr.Session)
-	part, _ := e.h.db.Session(sp.Sessions[0])
-	if lead.Team == "" || part.Team != lead.Team || part.Role != "worker" || part.Origin != "split" || part.Parent != lead.ID {
-		t.Errorf("split rows lead=%+v part=%+v", lead, part)
-	}
 	var tree Node
 	e.get(t, "/v1/sessions/"+id+"/tree", &tree)
-	if len(tree.Children) != 1 || tree.Children[0].Session != fr.Session { // its fork; its successor is above it, not below
+	if len(tree.Children) != 2 || tree.Children[0].Session != fr.Session && tree.Children[1].Session != fr.Session { // its fork and version; its successor is above it, not below
 		t.Errorf("session tree %+v", tree)
 	}
 	e.get(t, "/v1/sessions/"+xr.Session+"/tree", &tree)
@@ -662,7 +518,7 @@ func TestCreateTeamKeepsRoute(t *testing.T) {
 		if err != nil || meta.Gateway != c.gateway || meta.Only != c.only {
 			t.Fatalf("%+v: lead %+v %v", c.req, meta, err)
 		}
-		if set := e.h.settings(ts.ID); set.Only != c.only || set.Pool != c.pool || set.Direct != c.dir {
+		if set := e.h.Settings(ts.ID); set.Only != c.only || set.Pool != c.pool || set.Direct != c.dir {
 			t.Fatalf("%+v: settings %+v", c.req, set)
 		}
 	}
@@ -708,7 +564,7 @@ func TestCapabilityTools(t *testing.T) {
 		t.Errorf("web_fetch kept chrome:\n%s", got)
 	}
 
-	e.h.opts.Search = &DuckDuckGo{HTTP: http.DefaultClient, Base: page.URL + "/html/"}
+	e.h.opts.Search = &websearch.DuckDuckGo{HTTP: http.DefaultClient, Base: page.URL + "/html/"}
 	r = call("web_search", map[string]string{"query": "go docs"})
 	if !strings.Contains(r.Joined(), "The Go docs\n   https://go.dev/doc/\n   Documentation for Go.") {
 		t.Errorf("web_search %q", r.Joined())
@@ -821,16 +677,5 @@ func TestImportAndTranscript(t *testing.T) {
 	short := Transcript(append(hist, hist...), 120)
 	if !strings.HasPrefix(short, "[…earlier turns omitted…]") && !strings.HasPrefix(short, "…") {
 		t.Errorf("long transcript not trimmed: %q", short)
-	}
-}
-
-func TestReadImageResultErrors(t *testing.T) {
-	_, _, err := readImageResult(strings.NewReader("data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"message\":\"no quota\"}}}\n\n"))
-	if err == nil || err.Error() != "no quota" {
-		t.Errorf("err %v", err)
-	}
-	img, _, err := readImageResult(strings.NewReader(`{"output":[{"type":"image_generation_call","result":"QUJD"}]}`))
-	if err != nil || img != "QUJD" {
-		t.Errorf("plain json: %q %v", img, err)
 	}
 }

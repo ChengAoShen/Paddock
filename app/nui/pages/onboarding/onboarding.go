@@ -7,11 +7,10 @@
 package onboarding
 
 import (
-	"strings"
-
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 	"paddock/app/nui/newmenu"
 )
 
@@ -20,14 +19,16 @@ func init() {
 }
 
 type state struct {
-	step     int
-	choice   string
-	err      string
-	busy     bool
-	scanning bool   // waiting for a pairing that switches the source to a Hub
-	code     string // the pairing link pasted to join a network (desktop or phone)
-	paste    bool   // phone: show paste pairing link field instead of scanning
-	first    newmenu.FirstTask
+	// looked: wasOnboarded holds Onboarded as the page first showed.
+	looked, wasOnboarded bool
+	step                 int
+	choice               string
+	err                  string
+	busy                 bool
+	scanning             bool   // waiting for a pairing that switches the source to a Hub
+	code                 string // the pairing link pasted to join a network (desktop or phone)
+	paste                bool   // phone: show paste pairing link field instead of scanning
+	first                newmenu.FirstTask
 }
 
 var vendors = []string{"claudecode", "codex", "antigravity", "opencode", "kimi", "qwen", "githubcopilot"}
@@ -37,6 +38,15 @@ func view(c *ui.Context, p *nui.Page) {
 	root := ui.Column(c).Grow(1).MinHeight(0)
 	st := ui.Local(root, "onboarding", func() state { return state{} })
 	pf := p.App.Platform()
+	// Paired from elsewhere (the Me tab, a scanned link) while the
+	// welcome showed (phoneShell.paired saves Onboarded): nothing is left
+	// to welcome to.
+	if !st.looked {
+		st.looked, st.wasOnboarded = true, p.App.Settings().Onboarded
+	} else if pf.Phone && !st.wasOnboarded && p.App.Settings().Onboarded {
+		p.Replace("/home")
+		return
+	}
 	if st.choice == "" {
 		st.choice = "live"
 		if pf.Phone || pf.Browser {
@@ -73,7 +83,7 @@ func view(c *ui.Context, p *nui.Page) {
 			p.Replace("/sessions?import=first")
 			return
 		}
-		p.Replace("/board")
+		p.Replace("/home")
 	}
 	// A code scanned on the phone pairs and switches the source to the Hub.
 	if st.scanning {
@@ -101,7 +111,7 @@ func view(c *ui.Context, p *nui.Page) {
 					if i <= st.step {
 						col = k.Accent
 					}
-					ui.Box(c.Key(i)).Size(22, 4).Radius(2).Background(col)
+					kit.Fill(ui.Box(c.Key(i)).Size(22, 4), col, 2)
 				}
 			})
 			switch {
@@ -174,7 +184,7 @@ func intro(c *ui.Context, st *state) {
 		FontSize(15).LineHeight(1.55).TextColor(k.Text2).Wrap().Margin(10, 0, 0, 0)
 	ui.Row(c).Gap(10).Wrap().Margin(22, 0, 28, 0).Children(func() {
 		for _, v := range vendors {
-			ui.Box(c.Key(v)).Size(40, 40).Radius(10).Center().Background(k.FrostBG).Border(1, k.FrostBorder).Children(func() {
+			kit.Frost(c, ui.Box(c.Key(v)).Size(40, 40), 10).Center().Children(func() {
 				nui.Logo(c, v, "", 26)
 			})
 		}
@@ -186,7 +196,7 @@ func intro(c *ui.Context, st *state) {
 			{"laptopcomputer.and.iphone", "From your phone", "Pair once, approve from anywhere. End-to-end encrypted."},
 		} {
 			ui.Row(c.Key(f[1])).Gap(12).AlignItems(ui.Start).Children(func() {
-				ui.Box(c).Size(30, 30).Radius(8).Center().Shrink(0).Background(k.Well).Border(1, k.Hairline).TextColor(k.Text).Children(func() {
+				kit.Fill(ui.Box(c).Size(30, 30), k.Well, 8).Center().Shrink(0).Border(1, k.Hairline).TextColor(k.Text).Children(func() {
 					nui.Icon(c, f[0], 16)
 				})
 				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
@@ -220,7 +230,7 @@ func choose(c *ui.Context, p *nui.Page, st *state, finish func()) {
 			choice(c, st, "live", "cpu", nui.T("Use this machine"), sub)
 			choice(c, st, "hub", "link", nui.T("Join a network"), nui.T("Paste the pairing link from another machine's Devices page"))
 			if st.choice == "hub" {
-				nui.TextBox(c, &st.code, nui.T("paddock://pair?o=…")).Font(nui.Mono).AutoFocus()
+				nui.PairLinkRow(c, &st.code, "", st.busy, true)
 			}
 		} else if !pf.Browser {
 			choice(c, st, "hub", "qrcode", nui.T("Pair with a Hub"), nui.T("On the Hub's machine open Devices › Phones"))
@@ -238,7 +248,7 @@ func choose(c *ui.Context, p *nui.Page, st *state, finish func()) {
 					st.err = ""
 				}
 				if st.paste {
-					nui.TextBox(c, &st.code, nui.T("paddock://pair?o=…")).Font(nui.Mono).AutoFocus()
+					nui.PairLinkRow(c, &st.code, "", st.busy, true)
 				}
 			}
 		}
@@ -306,29 +316,21 @@ func choose(c *ui.Context, p *nui.Page, st *state, finish func()) {
 				p.Replace("/devices")
 				return
 			}
-			code := strings.TrimSpace(st.code)
-			if !strings.HasPrefix(code, "paddock://") {
-				st.err = nui.T("Paste the pairing link from the other machine first.")
+			code, why := nui.PairLink(st.code)
+			if why != "" {
+				st.err = why
 				return
 			}
 			// Pairing switches the source to that computer's Hub.
 			st.busy = true
-			work := func() {
-				_, err := pr.PairWith(code)
-				p.App.Update(func() {
-					st.busy = false
-					if err != nil {
-						st.err = nui.ErrText(err)
-						return
-					}
-					finish()
-				})
-			}
-			if nui.SyncReads {
-				work()
-				return
-			}
-			go work()
+			nui.PairWithLink(p.App, pr.PairWith, code, func(err error) {
+				st.busy = false
+				if err != nil {
+					st.err = nui.ErrText(err)
+					return
+				}
+				finish()
+			})
 		default:
 			if p.App.Settings().Source != st.choice {
 				p.App.SetSource(st.choice)

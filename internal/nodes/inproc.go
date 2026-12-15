@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"paddock/internal/agentd"
-	"paddock/internal/poolshare"
+	"paddock/internal/signinimport"
 )
 
 // A node run inside another program: the desktop app that is a device of
@@ -37,7 +37,7 @@ type LocalOptions struct {
 	Agentd func(*agentd.Options)
 	Log    *slog.Logger
 	// SignIns and Release: see NodeOptions.
-	SignIns func() []poolshare.Found
+	SignIns func() []signinimport.Found
 	Release string
 }
 
@@ -107,6 +107,14 @@ func (l *Local) Connected() bool {
 	defer l.n.mu.Unlock()
 	return l.n.sconn != nil
 }
+
+// ConnChanged is closed when the node connects to the Hub or its
+// connection ends (Node.ConnChanged): take it, read Connected, wait.
+func (l *Local) ConnChanged() <-chan struct{} { return l.n.ConnChanged() }
+
+// Stopped is closed once the node stopped running (Close, or the Hub
+// asked it to shut down).
+func (l *Local) Stopped() <-chan struct{} { return l.ran }
 
 // Done is closed when the Hub asks the node to shut down (it was removed
 // with stop).

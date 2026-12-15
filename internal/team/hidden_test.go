@@ -28,8 +28,7 @@ func TestEmptyTeamsGo(t *testing.T) {
 	}
 	var old []string
 	for range 3 { // as 0.0.8 left them
-		task, _ := e.h.db.CreateTask(store.Task{Title: "Textus"})
-		tm, err := e.h.db.CreateTeam(store.Team{Task: task.ID, Name: "Textus"})
+		tm, err := e.h.db.CreateTeam(store.Team{Title: "Textus", Name: "Textus"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -46,6 +45,26 @@ func TestEmptyTeamsGo(t *testing.T) {
 	}
 	if err := e.h.db.DeleteTeam(ok.ID); !errors.Is(err, store.ErrTeamInUse) {
 		t.Fatalf("a team with a conversation: %v", err)
+	}
+}
+
+// A start that fails after its lead began (a version that does not start)
+// takes the whole team back: no team, and no conversation of it, is left.
+func TestFailedVersionLeavesNoHalfTeam(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	beforeTeams, _ := e.h.db.Teams()
+	beforeSessions, _ := e.h.db.AllSessions()
+	_, err := e.h.CreateTeam(ctx, CreateTeamRequest{Template: TemplateVersions, Title: "v", Description: "do it", Dir: t.TempDir(),
+		Lead: MemberSpec{Agent: "fake"}, Workers: []MemberSpec{{Agent: "fake"}, {Agent: "nope"}}})
+	if err == nil {
+		t.Fatal("an unknown agent started")
+	}
+	if after, _ := e.h.db.Teams(); len(after) != len(beforeTeams) {
+		t.Fatalf("the failed start left a team: %+v", after)
+	}
+	if after, _ := e.h.db.AllSessions(); len(after) != len(beforeSessions) {
+		t.Fatalf("the failed start left conversations: %d, was %d", len(after), len(beforeSessions))
 	}
 }
 

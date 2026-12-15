@@ -23,10 +23,7 @@ func (g *gview) fitView(r Rect, maxZ, minZ float32) viewT {
 func (g *gview) fitIn(r Rect, maxZ, minZ, W float32) viewT {
 	s := g.s
 	H, m, bottom, top := s.H, float32(40), float32(64), s.top(g.p.Phone)
-	if s.compact {
-		m, bottom = 8, 8
-	}
-	if g.p.Phone && !s.compact {
+	if g.p.Phone {
 		// A phone fits the width, at a size that reads, from the top: the
 		// rest is a swipe down away, as in a list.
 		k := min(maxZ, max(phoneMinFit, (W-2*12)/max(r.W, 1)))
@@ -50,9 +47,6 @@ func (g *gview) fitIn(r Rect, maxZ, minZ, W float32) viewT {
 func (g *gview) autoFit() viewT {
 	s := g.s
 	W := max(s.W, s.outerW)
-	if s.compact {
-		return g.compactFit(W)
-	}
 	if all := g.fitIn(s.L.Bounds, 1, minK, W); all.k >= fitFloor {
 		return all
 	}
@@ -60,29 +54,6 @@ func (g *gview) autoFit() viewT {
 		return g.fitIn(s.L.Home, 1, fitFloor, W)
 	}
 	return g.fitIn(s.L.Bounds, 1, fitFloor, W)
-}
-
-// compactFit is the overview's copy's view: the whole board when it fits
-// the box; else as wide as the box, from the top (the rest is under the
-// widget's edge, the full board a click away), never below compactFloor,
-// where the cards still name their agents (a whole workspace squeezed
-// into a widget is dots).
-func (g *gview) compactFit(W float32) viewT {
-	s := g.s
-	r := s.L.Bounds
-	// The room over a region for its head: the compact copy draws none.
-	for _, gr := range s.L.Groups {
-		if gr.Level == "region" && gr.Y <= r.Y+.5 {
-			r.Y, r.H = r.Y+compactHeadRoom, max(1, r.H-compactHeadRoom)
-			break
-		}
-	}
-	all := g.fitIn(r, 1, compactFloor, W)
-	kw := min(1, max(compactFloor, (W-16)/max(r.W, 1)))
-	if kw <= all.k {
-		return all
-	}
-	return viewT{k: kw, tx: max(8, (W-r.W*kw)/2) - r.X*kw, ty: s.top(g.p.Phone) - r.Y*kw}
 }
 
 func (g *gview) centerOn(x, y, w, h, k float32) viewT {

@@ -1,5 +1,3 @@
-# GitHub's language stats count the code we write: the built website demo
-# and design mockups are left out.
-site/demo/** linguist-generated
+# GitHub's language stats count the code we write: design mockups are left out.
 design/** linguist-documentation
 site/** linguist-documentation

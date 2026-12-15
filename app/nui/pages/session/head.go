@@ -9,6 +9,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // headState is the header's: renaming, a question waiting for a yes.
@@ -66,6 +67,10 @@ func teamOps(s client.Source) (client.TeamAPI, error) {
 // every header has the same lines (the project's name on top, the task
 // line kept even when empty), so their bodies start at the same height.
 func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
+	if d.Agent.Role == client.RoleSubagent {
+		subHead(c, p, st, d, w) // its own conversation, read-only (subview.go)
+		return
+	}
 	k := nui.Tok(c)
 	a := d.Agent
 	width := float32(1000)
@@ -266,6 +271,9 @@ func meta(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 		if showRoute {
 			budget -= textW(nui.RouteLabel(a)) + 8
 		}
+		if chip := accountChipText(d, w); chip != "" {
+			budget -= min(textW(chip)+24, budget/2) // the account chip shrinks to half the room at most
+		}
 		parts = fitParts(parts, budget, textW)
 		whole = textW(parts[0]) <= budget
 	}
@@ -281,6 +289,7 @@ func meta(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *cli
 				info.Shrink(0) // whole: what does not fit is left out above
 			}
 		}
+		accountChip(c, p, d, w)
 		if showRoute {
 			rt := routeTip(d)
 			if fit && !whole {
@@ -468,7 +477,7 @@ func contextUse(c *ui.Context, p *nui.Page, a client.Agent) {
 	ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
 		ui.Text(c, label).FontSize(nui.FSXs).TextColor(col).SingleLine()
 		if !p.Phone {
-			ui.Box(c).Width(40).Height(3).Radius(2).Background(k.Track).Clip().Children(func() {
+			kit.Fill(ui.Box(c).Width(40).Height(3), k.Track, 2).Clip().Children(func() {
 				ui.Box(c).WidthPercent(max(0, min(100, pct))).FillHeight().Background(bar)
 			})
 		}
@@ -695,6 +704,9 @@ func opsItems(m *ui.Menu, c *ui.Context, p *nui.Page, st *state, d *client.Sessi
 			addAdvisor(p, d, w)
 		}
 	}
+	if p.App.CanMoreVersions(w, a) {
+		p.App.MoreVersionsMenu(m, a) // its task done again by others, each in its own worktree
+	}
 	if !p.Phone && a.Role != client.RoleSubagent && item(nui.T("When done, automatically…"), "bolt", nui.T("Hand its work on, or start other work")).Chosen() {
 		nui.EditRule(p.App, client.AutoRule{When: client.AutoWhen{Kind: client.WhenDone, Place: a.ID}, What: client.AutoWhat{Do: client.DoHandoff}})
 	}
@@ -872,7 +884,7 @@ func confirmView(c *ui.Context, st *state, cf *confirmAsk) {
 	k := nui.Tok(c)
 	nui.GuardDialog(c, &cf.open, nil, func(backdrop, panel ui.Element, _ *bool) {
 		backdrop.Background(k.Scrim)
-		panel.Width(400).Padding(20).Gap(16).Radius(nui.RCard).Background(k.SheetBG).Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow)
+		kit.DialogPanel(c, panel.Width(400).Padding(20).Gap(16), nui.RCard)
 		panel.Children(func() {
 			ui.Text(c, cf.text).TextColor(k.Text)
 			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {

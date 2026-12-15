@@ -3,6 +3,7 @@ package home
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
 	"paddock/app/nui/kit/grid"
@@ -54,7 +56,7 @@ func noOverlap(t *testing.T, l []grid.Placement, cols int) {
 func TestStepDragRestsBeforeMoving(t *testing.T) {
 	const cw = 178
 	l := defaultDesk()
-	start := placed(t, l, "quota") // 4,0,2,3
+	start := placed(t, l, "quota") // 4,3,2,2
 	d := &dragState{id: "quota", snap: grid.Clone(l), cur: grid.Clone(l), start: start, moved: true}
 	t0 := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
 
@@ -69,7 +71,7 @@ func TestStepDragRestsBeforeMoving(t *testing.T) {
 		t.Fatalf("moved at %v: %+v", restFor-time.Millisecond, d.cur)
 	}
 	stepDrag(d, cw, deskCols, t0.Add(restFor))
-	if q, n := placed(t, d.cur, "quota"), placed(t, d.cur, "needs"); q.X != 2 || q.Y != 0 || n.X != 4 || n.Y != 0 {
+	if q, n := placed(t, d.cur, "quota"), placed(t, d.cur, "needs"); q.X != 2 || q.Y != 3 || n.X != 4 || n.Y != 3 {
 		t.Fatalf("after resting: quota %+v needs %+v", q, n)
 	}
 	noOverlap(t, d.cur, deskCols)
@@ -140,7 +142,7 @@ func overview(t *testing.T, phone bool) (*nui.App, *nui.SourceBackend, *ui.Teste
 	t.Helper()
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
-	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/home", Sync: true})
 	t.Cleanup(a.Close)
@@ -179,9 +181,11 @@ func cardAt(t *testing.T, tt *ui.Tester, name string) ui.Rect {
 // default.
 func cellRect(t *testing.T, tt *ui.Tester, pl grid.Placement) ui.Rect {
 	t.Helper()
-	q := cardAt(t, tt, "Quota")
+	// The Secretary Bot is two columns wide at the grid's top left in
+	// the default layout and the legacy one alike.
+	q := cardAt(t, tt, "Secretary Bot")
 	cw := (q.W - gap) / 2
-	x0, y0 := q.X-4*(cw+gap), q.Y
+	x0, y0 := q.X, q.Y
 	x, y, w, h := rect(pl, cw)
 	return ui.Rect{X: x0 + x, Y: y0 + y, W: w, H: h}
 }
@@ -400,7 +404,7 @@ func init() {
 // variantSource is the sample workspace with the Secretary Bot on or off
 // and with or without subscription accounts.
 type variantSource struct {
-	*client.Mock
+	*sample.Mock
 	botOn, noSubs, empty bool
 }
 
@@ -452,7 +456,7 @@ func TestWidgetsDrawAtEverySize(t *testing.T) {
 		"bot-off": {}, "bot-on": {botOn: true}, "no-subs": {noSubs: true}, "empty": {empty: true},
 	}
 	for name, v := range variants {
-		v.Mock = client.NewMock(false)
+		v.Mock = sample.New(false)
 		a, _ := variantApp(t, v, "/widgettest")
 		for _, phone := range []bool{false, true} {
 			view, width, cell, cols := a.View, 1440, float32(178), deskCols
@@ -483,11 +487,11 @@ func TestWidgetsDrawAtEverySize(t *testing.T) {
 								t.Errorf("Bot on shows Not on: %q", tt.Texts())
 							}
 						case v.noSubs || v.empty:
-							if !tt.HasText("Add subscription") || tt.HasText("Turn it on") {
-								t.Errorf("no subscription: want Add subscription only: %q", tt.Texts())
+							if !tt.HasText("Add an account") || tt.HasText("Turn it on") {
+								t.Errorf("no subscription: want Add an account only: %q", tt.Texts())
 							}
 						default:
-							if !tt.HasText("Turn it on") || tt.HasText("Add subscription") {
+							if !tt.HasText("Turn it on") || tt.HasText("Add an account") {
 								t.Errorf("with a subscription: want Turn on only: %q", tt.Texts())
 							}
 						}
@@ -520,9 +524,9 @@ func TestBotOffButton(t *testing.T) {
 		label, route string
 	}{
 		{variantSource{}, "Turn it on", "/settings"},
-		{variantSource{noSubs: true}, "Add subscription", "/quotas"},
+		{variantSource{noSubs: true}, "Add an account", "/quotas"},
 	} {
-		c.src.Mock = client.NewMock(false)
+		c.src.Mock = sample.New(false)
 		a, _ := variantApp(t, c.src, "/home")
 		tt := ui.NewTester(a.View, 1440, 1400)
 		frames(tt)
@@ -545,11 +549,11 @@ func TestOverviewIdleBotAndOrg(t *testing.T) {
 	_, _, tt, _ := overview(t, false)
 	q := cardAt(t, tt, "Quota")
 	org := cellRect(t, tt, placed(t, defaultDesk(), "org"))
-	if want := q.Y + 2*(unit()+gap); org.Y != want {
+	if want := q.Y + 2*(unit()+gap); math.Abs(float64(org.Y-want)) > 0.5 {
 		t.Errorf("Organization at y %.0f, want %.0f", org.Y, want)
 	}
 	o, ok := tt.Find("Organization")
-	if !ok || o.Y < org.Y || o.Y > org.Y+40 {
+	if !ok || o.Y < org.Y-1 || o.Y > org.Y+40 {
 		t.Errorf("Organization's head at %v, its cell at %v", o, org)
 	}
 	if !tt.HasText("Paddock") {

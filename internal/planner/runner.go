@@ -4,16 +4,18 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
+	"paddock/internal/changed"
 	"paddock/internal/store"
 )
 
 // The due-event runner. Before 0.0.21 nothing fired an Event: Evaluate
 // only computed planned starts and risks, so a "one deadline" plan was a
 // record that started no work. The runner, on the Hub, fires each due
-// event once: it claims the event (store.ClaimEvent: one winner), hands
+// event once: it claims the event (store.ClaimDeadline: one winner), hands
 // it to Dispatch (the workflow engine: a new agent, or the agent that is
 // there in SessionID), binds what started to the event and records the
 // outcome. GET /v1/planner/plan stays read-only: only the runner fires.
@@ -26,7 +28,7 @@ type Dispatched struct {
 }
 
 // Dispatch starts an event's work.
-type Dispatch func(ctx context.Context, ev store.Event) (Dispatched, error)
+type Dispatch func(ctx context.Context, ev store.Deadline) (Dispatched, error)
 
 // RunState says how a run is doing: "running", "done" or "failed" (with
 // why); "" when the run is unknown.
@@ -39,8 +41,15 @@ type RunnerOptions struct {
 	RunState RunState // optional: running events follow their run
 	Snapshot func(ctx context.Context) PoolSnapshot
 	Now      func() time.Time
-	Every    time.Duration // default 30s
-	Log      *slog.Logger
+	// Every is how often it looks while an event is waiting or running
+	// (the pool, the machines and the runs it follows change without
+	// telling it); default 30s. An event's planned start is looked at on
+	// time, whatever Every. With no event waiting or running it sets no
+	// timer and looks when the store's events change (Changed).
+	Every time.Duration
+	// Changed wakes the runner; default the store's DeadlinesChanged.
+	Changed *changed.Signal
+	Log     *slog.Logger
 }
 
 // Runner fires due events.
@@ -65,26 +74,55 @@ func NewRunner(o RunnerOptions) *Runner {
 	if o.Snapshot == nil {
 		o.Snapshot = func(context.Context) PoolSnapshot { return PoolSnapshot{MaxRemainingPct: -1} }
 	}
+	if o.Changed == nil && o.Store != nil {
+		o.Changed = o.Store.DeadlinesChanged()
+	}
 	return &Runner{o: o}
 }
 
-// Start ticks until Close.
+// runnerSettle is how long the runner waits after its events change
+// before it looks (a burst of writes is one look).
+const runnerSettle = 300 * time.Millisecond
+
+// Start runs the runner until Close: one look now, then one at the time
+// the last look asked for (the next planned start, or Every while events
+// wait or run; none when nothing does), and one after the store's events
+// change.
 func (r *Runner) Start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel, r.done = cancel, make(chan struct{})
+	wake, stop := r.o.Changed.Subscribe()
 	go func() {
 		defer close(r.done)
-		t := time.NewTicker(r.o.Every)
+		defer stop()
+		t := time.NewTimer(time.Hour)
 		defer t.Stop()
 		for {
-			r.Tick(ctx)
+			if _, next := r.tick(ctx); next > 0 {
+				t.Reset(next)
+			} else {
+				t.Stop()
+			}
 			select {
 			case <-ctx.Done():
 				return
 			case <-t.C:
+			case <-wake:
+				if !changed.Settle(ctx, wake, runnerSettle) {
+					return
+				}
 			}
 		}
 	}()
+}
+
+// active: an event the runner still has to fire or follow.
+func active(ev store.Deadline) bool {
+	switch ev.Status {
+	case store.DeadlinePending, store.DeadlineScheduled, store.DeadlineAtRisk, store.DeadlineRunning:
+		return true
+	}
+	return false
 }
 
 // Close stops the runner and waits for its tick.
@@ -101,15 +139,15 @@ func blocking(c RiskCode) bool {
 }
 
 // Due are the events of res that should fire at now.
-func Due(now time.Time, events []store.Event, res PlanResult) []store.Event {
-	byID := map[string]store.Event{}
+func Due(now time.Time, events []store.Deadline, res PlanResult) []store.Deadline {
+	byID := map[string]store.Deadline{}
 	for _, ev := range events {
 		byID[ev.ID] = ev
 	}
-	var out []store.Event
+	var out []store.Deadline
 	for _, it := range res.Items {
 		ev, ok := byID[it.EventID]
-		if !ok || !(ev.Status == store.EventPending || ev.Status == store.EventScheduled || ev.Status == store.EventAtRisk) {
+		if !ok || !(ev.Status == store.DeadlinePending || ev.Status == store.DeadlineScheduled || ev.Status == store.DeadlineAtRisk) {
 			continue
 		}
 		blocked := false
@@ -119,7 +157,7 @@ func Due(now time.Time, events []store.Event, res PlanResult) []store.Event {
 		if blocked {
 			continue
 		}
-		if it.StartNow || ev.StartPolicy == store.EventStartNow ||
+		if it.StartNow || ev.StartPolicy == store.StartNow ||
 			!it.PlannedStart.IsZero() && !now.Before(it.PlannedStart) {
 			out = append(out, ev)
 		}
@@ -130,21 +168,30 @@ func Due(now time.Time, events []store.Event, res PlanResult) []store.Event {
 // Tick fires what is due and follows what runs. It returns the events
 // it fired.
 func (r *Runner) Tick(ctx context.Context) []string {
+	fired, _ := r.tick(ctx)
+	return fired
+}
+
+// tick is Tick; next is when to look again (0: only when the events
+// change).
+func (r *Runner) tick(ctx context.Context) (fired []string, next time.Duration) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	s := r.o.Store
 	if s == nil || r.o.Dispatch == nil {
-		return nil
+		return nil, 0
 	}
-	events, err := s.ListEvents(store.EventFilter{})
+	events, err := s.Deadlines(store.DeadlineFilter{})
 	if err != nil {
 		r.o.Log.Warn("events runner: list", "err", err)
-		return nil
+		return nil, r.o.Every
 	}
 	now := r.o.Now().UTC()
+	if !slices.ContainsFunc(events, active) {
+		return nil, 0 // nothing to fire or follow: no pool to ask, no timer
+	}
 	r.follow(events)
 	res := Plan(now, events, nil, r.o.Snapshot(ctx))
-	var fired []string
 	for _, ev := range Due(now, events, res) {
 		if ctx.Err() != nil {
 			break
@@ -153,13 +200,19 @@ func (r *Runner) Tick(ctx context.Context) []string {
 			fired = append(fired, ev.ID)
 		}
 	}
-	return fired
+	next = r.o.Every
+	for _, it := range res.Items {
+		if at := it.PlannedStart; at.After(now) && at.Sub(now) < next {
+			next = at.Sub(now)
+		}
+	}
+	return fired, next
 }
 
 // fire claims and dispatches one event.
 func (r *Runner) fire(ctx context.Context, id string, now time.Time) bool {
 	s := r.o.Store
-	ev, ok, err := s.ClaimEvent(id, now)
+	ev, ok, err := s.ClaimDeadline(id, now)
 	if err != nil || !ok {
 		return false
 	}
@@ -169,12 +222,12 @@ func (r *Runner) fire(ctx context.Context, id string, now time.Time) bool {
 		if errors.Is(err, store.ErrTargetGone) {
 			msg = store.ErrTargetGone.Error()
 		}
-		_, _ = s.FinishEvent(id, store.EventFailed, d.RunID, msg)
+		_, _ = s.FinishDeadline(id, store.DeadlineFailed, d.RunID, msg)
 		r.o.Log.Info("event not started", "event", id, "err", msg)
 		return true
 	}
-	_ = s.BindEvent(id, d.TaskID, d.TeamID)
-	_, _ = s.UpdateEvent(id, func(e *store.Event) {
+	_ = s.BindDeadline(id, d.TaskID, d.TeamID)
+	_, _ = s.UpdateDeadline(id, func(e *store.Deadline) {
 		e.RunID, e.Error = d.RunID, ""
 		if d.TeamID != "" {
 			e.TeamID = d.TeamID
@@ -189,19 +242,19 @@ func (r *Runner) fire(ctx context.Context, id string, now time.Time) bool {
 
 // follow moves running events on when their run ends: done → review (the
 // person looks at what was delivered), failed → failed.
-func (r *Runner) follow(events []store.Event) {
+func (r *Runner) follow(events []store.Deadline) {
 	if r.o.RunState == nil {
 		return
 	}
 	for _, ev := range events {
-		if ev.Status != store.EventRunning || ev.RunID == "" {
+		if ev.Status != store.DeadlineRunning || ev.RunID == "" {
 			continue
 		}
 		switch st, why := r.o.RunState(ev.RunID); st {
 		case "done":
-			_, _ = r.o.Store.FinishEvent(ev.ID, store.EventReview, "", "")
+			_, _ = r.o.Store.FinishDeadline(ev.ID, store.DeadlineReview, "", "")
 		case "failed":
-			_, _ = r.o.Store.FinishEvent(ev.ID, store.EventFailed, "", why)
+			_, _ = r.o.Store.FinishDeadline(ev.ID, store.DeadlineFailed, "", why)
 		}
 	}
 }

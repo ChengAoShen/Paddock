@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -313,12 +314,16 @@ func buttonMenu(a *nui.App, c *ui.Context, b ui.Element, name string, build func
 	ui.Box(c.Key(name+"-menu")).Absolute().Left(0).Right(0).Top(inset).Height(1).PopoverMenuButton(build, look)
 }
 
-// modes are the permission modes (approvals.tsx modes).
+// modes are the permission modes that ask (approvals.tsx modes); auto and
+// bypass, which run without asking, follow apart. Plan is a switch over
+// any of them (planItem), not a mode of its own.
 var modes = [][3]string{
 	{"ask", "Ask before changes", "Changes ask"},
 	{"edits", "Auto-allow edits", "Commands still ask"},
-	{"plan", "Read-only plan", "Changes nothing"},
 }
+
+// planLabel is the plan switch's words.
+var planLabel = [3]string{"plan", "Read-only plan", "Changes nothing"}
 
 // autoLine is the auto row's line: it names who decides.
 func autoLine(program string) string {
@@ -380,6 +385,11 @@ func modeMenu(p *nui.Page, a client.Agent) func(m *ui.Menu) {
 			}
 		}
 	}
+	// Under the plan switch the radio marks the mode beneath it.
+	base := cur
+	if cur == "plan" {
+		base = cmp.Or(a.PlanOver, "edits")
+	}
 	return func(m *ui.Menu) {
 		// A program with no ask-first mode says so here: the mode would
 		// otherwise read as a safeguard it is not.
@@ -391,17 +401,17 @@ func modeMenu(p *nui.Page, a client.Agent) func(m *ui.Menu) {
 			m.Separator()
 		}
 		for _, md := range modes {
-			if m.Item(nui.T(md[1])).Radio(cur == md[0]).Subtitle(nui.T(md[2])).Chosen() {
+			if m.Item(nui.T(md[1])).Radio(base == md[0]).Subtitle(nui.T(md[2])).Chosen() {
 				setMode(p, a.ID, md[0], 0)
 			}
 		}
 		// Auto and bypass run without asking: apart, one press away; a
 		// time limit is a choice under bypass, not rows of its own.
 		m.Separator()
-		if m.Item(nui.T("Auto")).Radio(cur == "auto").Subtitle(nui.T(autoLine(a.Program))).Chosen() {
+		if m.Item(nui.T("Auto")).Radio(base == "auto").Subtitle(nui.T(autoLine(a.Program))).Chosen() {
 			setMode(p, a.ID, "auto", 0)
 		}
-		if m.Item(nui.Bypass()).Radio(cur == "bypass").Subtitle(nui.T("Nothing asks")).Chosen() {
+		if m.Item(nui.Bypass()).Radio(base == "bypass").Subtitle(nui.T("Nothing asks")).Chosen() {
 			setMode(p, a.ID, "bypass", 0)
 		}
 		m.Submenu(nui.T("Bypass for a while"), func(sm *ui.Menu) {
@@ -418,6 +428,20 @@ func modeMenu(p *nui.Page, a client.Agent) func(m *ui.Menu) {
 			m.Separator()
 			if m.Item(nui.T("Revoke bypass")).Chosen() {
 				revokeMode(p, a.ID)
+			}
+		}
+		// The plan switch: on, the agent only reads and plans; off, it
+		// goes back to the mode marked above, without asking.
+		m.Separator()
+		sub := nui.T(planLabel[2])
+		if cur == "plan" {
+			sub = nui.T("Turn off to go back to {0}", nui.T(modeName(base)))
+		}
+		if m.Item(nui.T(planLabel[1])).Checked(cur == "plan").Subtitle(sub).Chosen() {
+			if cur == "plan" {
+				setMode(p, a.ID, client.PlanOff+base, 0)
+			} else {
+				setMode(p, a.ID, "plan", 0)
 			}
 		}
 	}
@@ -446,6 +470,10 @@ func modeLook(a client.Agent) (icon, label, tip string) {
 		}
 	}
 	tip = nui.T("Permission mode")
+	if cur == "plan" {
+		label = nui.T(planLabel[1])
+		tip = nui.T("Turn off to go back to {0}", nui.T(modeName(cmp.Or(a.PlanOver, "edits"))))
+	}
 	if cur == "bypass" {
 		// One sign of bypass: the mode's own pill, gold, with the minutes
 		// left; its menu revokes it.
@@ -500,8 +528,30 @@ func withPending(app *nui.App, a client.Agent) client.Agent {
 	return a
 }
 
+// modeName is a mode's words.
+func modeName(mode string) string {
+	switch mode {
+	case "auto":
+		return "Auto"
+	case "bypass":
+		return nui.BypassWord
+	case "plan":
+		return planLabel[1]
+	}
+	for _, m := range modes {
+		if m[0] == mode {
+			return m[1]
+		}
+	}
+	return modes[0][1]
+}
+
 func setMode(p *nui.Page, id, mode string, minutes int) {
-	pm := pendingMode{mode: mode, at: time.Now()}
+	shown := mode
+	if base, ok := strings.CutPrefix(mode, client.PlanOff); ok {
+		shown = base // plan off: the mode beneath shows at once
+	}
+	pm := pendingMode{mode: shown, at: time.Now()}
 	if minutes > 0 {
 		pm.until = pm.at.Add(time.Duration(minutes) * time.Minute)
 	}

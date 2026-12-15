@@ -266,18 +266,23 @@ func TestAutoNotInConversation(t *testing.T) {
 	if _, err := e.h.present(row, "final.png", "", "Final", "present"); err != nil {
 		t.Fatal(err)
 	}
-	cctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	ch, err := e.m.Events(cctx, meta.ID, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The presented one comes after the written one: up to it, the
+	// conversation has every announcement there is.
 	var titles []string
 	for ev := range ch {
 		if ev.Kind == "deliverable" {
 			var d store.Deliverable
 			_ = json.Unmarshal(ev.Data, &d)
 			titles = append(titles, d.Title+"/"+filepath.Base(d.Path))
+			if d.Title == "Final" {
+				break
+			}
 		}
 	}
 	if len(titles) != 1 || titles[0] != "Final/final.png" {

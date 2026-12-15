@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"paddock/internal/applog"
 	"paddock/internal/netproxy"
 	"paddock/internal/proc"
 )
@@ -29,6 +30,7 @@ func Detach(home string, args []string, addr string) (int, error) {
 		return 0, err
 	}
 	logPath := filepath.Join(home, "agentd.log")
+	applog.RotateFile(logPath, applog.PlainLogMost)
 	logf, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return 0, err

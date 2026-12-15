@@ -48,18 +48,14 @@ func TestConceptModel(t *testing.T) {
 	if p2.ID != p.ID {
 		t.Error("project not reused")
 	}
-	task, err := s.CreateTask(Task{Project: p.ID, Title: "do it"})
+	team, err := s.CreateTeam(Team{Project: p.ID, Title: "do it", Template: "lead_workers"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	team, err := s.CreateTeam(Team{Task: task.ID, Template: "lead_workers"})
-	if err != nil {
+	if err := putRow(s, Session{ID: "lead", Team: team.ID, Role: "lead"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PutSession(Session{ID: "lead", Team: team.ID, Role: "lead"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.PutSession(Session{ID: "sub", Team: team.ID, Parent: "lead", Kind: KindSubagent}); err != nil {
+	if err := putRow(s, Session{ID: "sub", Team: team.ID, Parent: "lead", Kind: KindSubagent}); err != nil {
 		t.Fatal(err)
 	}
 	team, _ = s.UpdateTeam(team.ID, func(t *Team) { t.Lead = "lead" })

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 )
 
 func TestSlope(t *testing.T) {
@@ -63,7 +64,7 @@ func TestSourceFlat(t *testing.T) {
 		d = 30 * time.Second
 	}
 	g0 := runtime.NumGoroutine()
-	s := client.NewSoak(client.SoakOptions{Agents: 20, Rate: 1000})
+	s := sample.NewSoak(sample.SoakOptions{Agents: 20, Rate: 1000})
 	ctx, cancel := context.WithCancel(context.Background())
 	ch := s.Changes(ctx)
 	var xs, ys []float64

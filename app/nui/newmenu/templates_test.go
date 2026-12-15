@@ -5,12 +5,13 @@ import (
 	"testing"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 func templatesApp(t *testing.T) (*nui.App, *client.Workspace) {
 	t.Helper()
-	m := client.NewMock(false)
+	m := sample.New(false)
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
@@ -73,5 +74,74 @@ func TestTemplateStoreRoundTrip(t *testing.T) {
 	}
 	if TemplateDrafts(w, Template{Name: "pipe"}) != nil {
 		t.Fatal("a pipeline made drafts")
+	}
+}
+
+// The template area: the four ready-made templates, the saved ones, the
+// shared ones and a way to paste one, in the general "＋ New" menu too
+// (not only the Graph's).
+func TestTemplateArea(t *testing.T) {
+	a, w := templatesApp(t)
+	SaveTemplate(a, "Mine", []TemplateAgent{{Member: client.Member{Program: "codex"}}, {Member: client.Member{Program: "claude"}}}, nil)
+	s := &Menu{open: true}
+	rows := s.rows(pageOf(a), w)
+	keys := map[string]row{}
+	for _, r := range rows {
+		keys[r.key] = r
+	}
+	for _, b := range Builtins {
+		if _, ok := keys["tpl:"+b.Key]; !ok {
+			t.Errorf("no ready-made %q: %v", b.Key, rows)
+		}
+		if len(BuiltinDrafts(b.Key)) == 0 {
+			t.Errorf("%q makes no drafts", b.Key)
+		}
+	}
+	if len(Builtins) != 4 {
+		t.Errorf("%d ready-made templates, want 4", len(Builtins))
+	}
+	if _, ok := keys["tplpaste"]; !ok {
+		t.Error("no way to paste a shared template")
+	}
+	found := false
+	for k := range keys {
+		found = found || len(k) > 5 && k[:5] == "ctpl:"
+	}
+	if !found {
+		t.Error("the saved template is not listed")
+	}
+}
+
+// A template shared and pasted back: the same agents, names and duties,
+// marked shared; never a machine or the bypass mode, whatever was saved.
+func TestTemplateShareRoundTrip(t *testing.T) {
+	a, _ := templatesApp(t)
+	id := SaveTemplate(a, "Crew", []TemplateAgent{
+		{Member: client.Member{Program: "codex", Mode: "bypass", Device: "laptop"}, Name: "Lead", Duty: "Runs it"},
+		{Member: client.Member{Program: "claude", Mode: "edits", Role: client.RoleReviewer}, Name: "Check"},
+	}, &client.AdvisorSpec{Program: "claude", Model: "opus"})
+	saved, _ := TemplateByID(a, id)
+	if saved.Agents[0].Mode != "" {
+		t.Errorf("a saved template keeps bypass: %+v", saved.Agents[0])
+	}
+	code := ShareCode(saved)
+	if _, err := ImportTemplate(a, "look: "+code+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	var got Template
+	for _, x := range Templates(a) {
+		if x.Shared {
+			got = x
+		}
+	}
+	if got.Name != "Crew" || len(got.Agents) != 2 || got.Agents[0].Name != "Lead" || got.Agents[0].Duty != "Runs it" ||
+		got.Agents[1].Role != client.RoleReviewer || got.Advisor == nil || got.Advisor.Model != "opus" {
+		t.Fatalf("pasted %+v", got)
+	}
+	if got.Agents[0].Device != "" || got.Agents[0].Mode != "" || got.Agents[1].Mode != "edits" {
+		t.Errorf("pasted machine or mode %+v", got.Agents)
+	}
+	if _, err := ImportTemplate(a, "hello"); err == nil {
+		t.Error("a paste with no template was taken")
 	}
 }

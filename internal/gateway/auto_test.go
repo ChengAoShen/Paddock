@@ -60,7 +60,7 @@ func TestAutomaticGroupsFromModels(t *testing.T) {
 	check("best", a[BestGroup].Models, []string{"claude/claude-opus-5-5", "claude/claude-opus-4-1", "claude/claude-sonnet-5", "claude/claude-haiku-5"})
 	check("fast", a[FastGroup].Models, []string{"claude/claude-haiku-5", "claude/claude-sonnet-5", "claude/claude-opus-4-1", "claude/claude-opus-5-5"})
 	check("balanced", a[BalancedGroup].Models[:2], []string{"claude/claude-sonnet-5", "claude/claude-opus-5-5"})
-	if tr := a[AutoGroup].Tiers; tr == nil || *tr != AutoTiers() {
+	if tr := a[AutoGroup].Tiers; tr == nil || *tr != autoTiers {
 		t.Errorf("auto tiers: %+v", tr)
 	}
 
@@ -102,7 +102,7 @@ func TestAutoGroupRoutesByTier(t *testing.T) {
 	cases := []struct{ msgs, key, tier, says string }{
 		{`[{"role":"user","content":"rename foo to bar"}]`, "key-small", TierLight, "light: "},
 		{`[{"role":"user","content":"` + standardAsk + `"}]`, "key-mid", TierStandard, "standard: "},
-		{`[{"role":"user","content":"Refactor the scheduler architecture and explain why it deadlocks. ` + strings.Repeat("Context line. ", 150) + `"}]`, "key-big", TierHeavy, "heavy: "},
+		{heavyAsk, "key-big", TierHeavy, "heavy: "},
 	}
 	for _, c := range cases {
 		if got := ask(t, gw.URL, "group/auto", nil, c.msgs); got != c.key {
@@ -177,9 +177,15 @@ func do(t *testing.T, method, url, body string) (int, string) {
 	return resp.StatusCode, string(b)
 }
 
-func settingsFile(t *testing.T, body string) string {
-	path := filepath.Join(t.TempDir(), "gateway.json")
-	os.WriteFile(path, []byte(body), 0o600)
+func settingsFile(t *testing.T, body string) string { return settingsAt(t, t.TempDir(), body) }
+
+// settingsAt points SettingsPath at dir/gateway.json for the test, written
+// with body unless body is empty (then the file does not exist yet).
+func settingsAt(t *testing.T, dir, body string) string {
+	path := filepath.Join(dir, "gateway.json")
+	if body != "" {
+		os.WriteFile(path, []byte(body), 0o600)
+	}
 	old := SettingsPath
 	SettingsPath = func() string { return path }
 	t.Cleanup(func() { SettingsPath = old })
@@ -207,8 +213,7 @@ func TestPinAndResetAutomaticGroups(t *testing.T) {
 	if c, _ := do(t, "PUT", gw.URL+"/paddock/settings", tiers); c != 200 {
 		t.Fatal(c)
 	}
-	heavy := `[{"role":"user","content":"Refactor the scheduler architecture and explain why it deadlocks. ` + strings.Repeat("Context line. ", 150) + `"}]`
-	if got := ask(t, gw.URL, "group/auto", nil, heavy); got != "key-mid" {
+	if got := ask(t, gw.URL, "group/auto", nil, heavyAsk); got != "key-mid" {
 		t.Errorf("pinned heavy: %s", got)
 	}
 	if got := ask(t, gw.URL, "group/auto", nil, `[{"role":"user","content":"rename foo to bar"}]`); got != "key-small" {
@@ -227,7 +232,7 @@ func TestPinAndResetAutomaticGroups(t *testing.T) {
 	if got := ask(t, gw.URL, "group/best", nil, hi); got != "key-big" {
 		t.Errorf("reset best: %s", got)
 	}
-	if got := ask(t, gw.URL, "group/auto", nil, heavy); got != "key-big" {
+	if got := ask(t, gw.URL, "group/auto", nil, heavyAsk); got != "key-big" {
 		t.Errorf("reset auto heavy: %s", got)
 	}
 	b, _ = os.ReadFile(path)
@@ -299,7 +304,7 @@ func TestTryRoutesNothing(t *testing.T) {
 	}
 	var res TryResult
 	json.Unmarshal([]byte(b), &res)
-	if res.Tier != TierHeavy || res.RoutedAs != "group/best" || len(res.Seats) != 3 || res.Seats[0].Provider != "big" ||
+	if res.Tier != TierHeavy || res.RoutedAs != "group/best" || len(res.Slots) != 3 || res.Slots[0].Provider != "big" ||
 		!strings.HasPrefix(res.Decision, "heavy: ") {
 		t.Errorf("heavy: %+v", res)
 	}

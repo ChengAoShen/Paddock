@@ -1,0 +1,1 @@
+{"agentType": "Explore", "isBuiltIn": true, "launchedOnNamedModel": false, "description": "Map the sign-in flow", "toolUseId": "toolu_task1", "spawnDepth": 1, "requestShape": "x", "requestNonInteractive": true, "model": "claude-haiku-5-5", "pickedEffortModel": "", "finished": true}

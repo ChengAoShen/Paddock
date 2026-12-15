@@ -24,14 +24,11 @@ func TestModesAndEffortsFromReported(t *testing.T) {
 	if got := ids(effortsOf(claude)); !reflect.DeepEqual(got, []string{"low", "medium", "high", "xhigh", "max"}) {
 		t.Errorf("claude's efforts before a session = %q", got)
 	}
-	if got := ids(modesOf(claude, "")); !reflect.DeepEqual(got, []string{"default", "acceptEdits", "plan", "auto", "bypassPermissions"}) {
+	if got := ids(modesOf(claude)); !reflect.DeepEqual(got, []string{"default", "acceptEdits", "plan", "auto", "bypassPermissions"}) {
 		t.Errorf("claude's modes before a session = %q", got)
 	}
-	if got := ids(modesOf(client.Program{ID: "codex"}, "native")); !reflect.DeepEqual(got, []string{"read-only", "auto", "full-access"}) {
-		t.Errorf("the built-in Codex driver's modes = %q", got)
-	}
-	if got := ids(modesOf(client.Program{ID: "codex"}, "")); got[1] != "workspace-write" {
-		t.Errorf("the Codex adapter's modes = %q", got)
+	if got := ids(modesOf(client.Program{ID: "codex"})); !reflect.DeepEqual(got, []string{"read-only", "auto", "agent", "full-access"}) {
+		t.Errorf("Codex's modes = %q", got)
 	}
 	reported := client.Program{ID: "x", Reported: &client.AgentReported{
 		Modes: []client.ModeOption{{ID: "safe", Name: "Safe"}, {ID: "yolo"}},
@@ -41,13 +38,13 @@ func TestModesAndEffortsFromReported(t *testing.T) {
 	if got := effortsOf(reported); len(got) != 2 || got[1] != [2]string{"b", "A lot"} {
 		t.Errorf("reported efforts = %q", got)
 	}
-	if got := modesOf(reported, ""); len(got) != 2 || got[0] != [2]string{"safe", "Safe"} || got[1] != [2]string{"yolo", "yolo"} {
+	if got := modesOf(reported); len(got) != 2 || got[0] != [2]string{"safe", "Safe"} || got[1] != [2]string{"yolo", "yolo"} {
 		t.Errorf("reported modes = %q", got)
 	}
 	if got := ids(effortsOf(client.Program{ID: "copilot", Tunable: client.AgentCaps{Efforts: []string{"low", "max"}}})); !reflect.DeepEqual(got, []string{"low", "max"}) {
 		t.Errorf("a launch-time effort list = %q", got)
 	}
-	if len(effortsOf(client.Program{ID: "opencode"})) != 0 || len(modesOf(client.Program{ID: "opencode"}, "")) != 0 {
+	if len(effortsOf(client.Program{ID: "opencode"})) != 0 || len(modesOf(client.Program{ID: "opencode"})) != 0 {
 		t.Error("lists for an agent Paddock knows nothing of")
 	}
 }

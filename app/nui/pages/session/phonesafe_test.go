@@ -5,7 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"paddock/app/client"
+	"paddock/app/client/sample"
 )
 
 // On a phone every input at the foot of a screen or a sheet ends above
@@ -33,49 +33,53 @@ func TestPhoneInputsAboveBottomInset(t *testing.T) {
 		}
 		more("Side question")(t, tt)
 	}
+	type foot struct {
+		role ui.Role
+		name string
+	}
 	cases := []struct {
 		name, path string
 		open       func(*testing.T, *ui.Tester)
-		role       ui.Role
-		last       string // the element at the foot that must clear the inset
+		last       []foot // the elements at the foot that must clear the inset
 	}{
-		{"conversation", "/session/a-lead", nil, ui.RoleTextField, "Send a message"},
-		{"secretary", "/session/" + client.MockSecretaryID, nil, ui.RoleTextField, "Send a message"},
-		{"side question", "/session/a-lead", side, ui.RoleTextField, "Ask a side question"},
-		{"side question's Ask", "/session/a-lead", side, ui.RoleButton, "Ask"}, // the box's foot
-		{"add an agent", "/session/a-lead", more("Add an agent…"), ui.RoleButton, "Start"},
-		{"review", "/session/a-backend", more("Review…"), ui.RoleDialog, "Review the changes"}, // the Codex group
-		{"fork", "/session/a-lead", more("Fork…"), ui.RoleDialog, "Fork the conversation"},
-		{"goal", "/session/a-backend", more("Set a goal…"), ui.RoleDialog, "Set a goal"},
+		{"conversation", "/session/a-lead", nil, []foot{{ui.RoleTextField, "Send a message"}}},
+		{"secretary", "/session/" + sample.MockSecretaryID, nil, []foot{{ui.RoleTextField, "Send a message"}}},
+		{"side question", "/session/a-lead", side, []foot{{ui.RoleTextField, "Ask a side question"}, {ui.RoleButton, "Ask"}}}, // Ask: the box's foot
+		{"add an agent", "/session/a-lead", more("Add an agent…"), []foot{{ui.RoleButton, "Start"}}},
+		{"review", "/session/a-backend", more("Review…"), []foot{{ui.RoleDialog, "Review the changes"}}}, // the Codex group
+		{"fork", "/session/a-lead", more("Fork…"), []foot{{ui.RoleDialog, "Fork the conversation"}}},
+		{"goal", "/session/a-backend", more("Set a goal…"), []foot{{ui.RoleDialog, "Set a goal"}}},
 	}
 	// An iPhone 15's and an iPhone SE's: the top inset, the home indicator,
-	// the keyboard up.
-	for _, sz := range [][4]int{{390, 844, 47, 34}, {390, 844, 47, 336}, {320, 568, 20, 0}, {320, 568, 20, 216}} {
-		{
-			bottom := float32(sz[3])
-			for _, tc := range cases {
-				a, m := newApp(t, tc.path, true)
-				m.SetSecretary(true)
-				tt := ui.NewTester(a.PhoneView(tc.path), sz[0], sz[1])
-				tt.SetInsets(float32(sz[2]), 0, bottom, 0)
+	// the keyboard up. -short keeps the keyboard up, the higher inset.
+	sizes := [][4]int{{390, 844, 47, 34}, {390, 844, 47, 336}, {320, 568, 20, 0}, {320, 568, 20, 216}}
+	if testing.Short() {
+		sizes = [][4]int{{390, 844, 47, 336}, {320, 568, 20, 216}}
+	}
+	for _, sz := range sizes {
+		bottom := float32(sz[3])
+		for _, tc := range cases {
+			a, m := newApp(t, tc.path, true)
+			m.SetSecretary(true)
+			tt := ui.NewTester(a.PhoneView(tc.path), sz[0], sz[1])
+			tt.SetInsets(float32(sz[2]), 0, bottom, 0)
+			frames(tt, 3)
+			if tc.open != nil {
+				tc.open(t, tt)
 				frames(tt, 3)
-				if tc.open != nil {
-					tc.open(t, tt)
-					frames(tt, 3)
-				}
-				n, ok := tt.AccessByRole(tc.role, tc.last)
+			}
+			for _, f := range tc.last {
+				n, ok := tt.AccessByRole(f.role, f.name)
 				if !ok {
-					t.Fatalf("%s %v: no %q in %q", tc.name, sz, tc.last, tt.Texts())
+					t.Fatalf("%s %v: no %q in %q", tc.name, sz, f.name, tt.Texts())
 				}
 				b := n.Bounds
 				if end := b.Y + b.H; end > float32(sz[1])-bottom {
-					t.Errorf("%s %v, bottom inset %v: %q ends at %v, under the inset (from %v)", tc.name, sz, bottom, tc.last, end, float32(sz[1])-bottom)
+					t.Errorf("%s %v, bottom inset %v: %q ends at %v, under the inset (from %v)", tc.name, sz, bottom, f.name, end, float32(sz[1])-bottom)
 				}
 				if b.X < 0 || b.X+b.W > float32(sz[0]) {
-					t.Errorf("%s %v: %q is wider than the window: %v", tc.name, sz, tc.last, b)
+					t.Errorf("%s %v: %q is wider than the window: %v", tc.name, sz, f.name, b)
 				}
-				tt.Key(0, ui.KeyEscape)
-				tt.Frame()
 			}
 		}
 	}

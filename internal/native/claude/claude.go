@@ -2,9 +2,11 @@
 // its own protocol: `claude -p --input-format stream-json --output-format
 // stream-json`, with permission prompts sent back over stdio as
 // control_request can_use_tool, the protocol the Claude Agent SDK speaks.
-// agentd launches it over stdio as the "native" Claude Code agent, in place
-// of the npx ACP adapter (@agentclientprotocol/claude-agent-acp), whose
-// mapping of Claude's messages to ACP it follows where that is sensible.
+// agentd launches it over stdio for every Claude Code session (the only
+// way since 0.0.22, docs/AGENTS.md). It follows the mapping of Claude's
+// messages to ACP of the ACP adapter (@agentclientprotocol/claude-agent-acp)
+// where that is sensible, so a session recorded through the adapter reads
+// the same.
 //
 // Each ACP session runs its own claude child in the session's directory,
 // started on session/new (with --session-id, so the ACP session id is
@@ -55,6 +57,11 @@ type Options struct {
 	// Grace is how long a cancelled turn waits for Claude's result after
 	// the interrupt; default 5s.
 	Grace time.Duration
+	// RunMode, when set, is every session's (RunSave, RunCompat), whatever
+	// its launch says; StateFile is where Save mode's failures are kept
+	// (default BackoffFile).
+	RunMode   string
+	StateFile string
 }
 
 func (o Options) bin() string {
@@ -75,7 +82,15 @@ func (o Options) grace() time.Duration {
 }
 
 // Main serves ACP on stdin/stdout until stdin closes.
-func Main() error { return Serve(os.Stdin, os.Stdout, Options{}) }
+func Main() error {
+	return Serve(os.Stdin, os.Stdout, Options{RunMode: os.Getenv(RunModeEnv)})
+}
+
+// RunModeEnv, set to RunSave or RunCompat in agentd's environment, runs
+// every Claude Code session that way, whatever its settings say: for
+// measuring the two (tools/measure/claude-modes.sh). An API key's session
+// still runs Compatible mode.
+const RunModeEnv = "PADDOCK_CLAUDE_RUN_MODE"
 
 // Serve serves ACP on r/w until r ends, then stops the sessions' children.
 func Serve(r io.Reader, w io.Writer, opts Options) error {
@@ -102,8 +117,11 @@ func Serve(r io.Reader, w io.Writer, opts Options) error {
 }
 
 type agent struct {
-	opts     Options
-	conn     *acp.Conn
+	opts Options
+	conn *acp.Conn
+	// sink takes the session updates in place of conn: a transcript read
+	// (transcript.go) maps its lines with a session of its own.
+	sink     func(u any)
 	ready    chan struct{} // closed once conn is set
 	mu       sync.Mutex
 	sessions map[string]*session
@@ -181,6 +199,7 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		if err != nil {
 			return nil, err
 		}
+		s.flushCatchUp()
 		return s.prompt(ctx, req.Prompt)
 	case acp.SteeringMethod:
 		var req acp.SteeringRequest
@@ -191,7 +210,12 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		if err != nil {
 			return nil, err
 		}
-		return s.steer(req.Prompt), nil
+		priority := ""
+		if req.Meta != nil {
+			priority = req.Meta.Steering.Priority
+		}
+		s.flushCatchUp()
+		return s.steer(req.Prompt, priority), nil
 	case acp.AsyncTaskStopMethod:
 		var req acp.AsyncTaskStopRequest
 		if err := json.Unmarshal(params, &req); err != nil {
@@ -201,6 +225,7 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		if err != nil {
 			return nil, err
 		}
+		s.flushCatchUp()
 		stopped, err := s.stopTask(ctx, req.AsyncTaskID)
 		if err != nil {
 			return nil, err
@@ -215,6 +240,7 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		if err != nil {
 			return nil, err
 		}
+		s.flushCatchUp()
 		return map[string]any{}, s.setMode(ctx, req.ModeID)
 	case "session/set_config_option":
 		var req struct {
@@ -229,6 +255,7 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		if err != nil {
 			return nil, err
 		}
+		s.flushCatchUp()
 		switch req.ConfigID {
 		case "model":
 			if err := s.setModel(ctx, req.Value); err != nil {
@@ -251,6 +278,7 @@ func (a *agent) request(ctx context.Context, method string, params json.RawMessa
 		if err != nil {
 			return nil, err
 		}
+		s.flushCatchUp()
 		return map[string]any{}, s.setModel(ctx, req.ModelID)
 	}
 	return nil, &acp.RPCError{Code: acp.CodeMethodNotFound, Message: "method not found: " + method}
@@ -266,6 +294,18 @@ type Launch struct {
 	Model string `json:"model,omitempty"`
 	// Args are more arguments for claude, as they are.
 	Args []string `json:"args,omitempty"`
+	// RunMode is how Claude Code runs (RunSave, RunCompat); "" decides by
+	// the account (runmode.go).
+	RunMode string `json:"runMode,omitempty"`
+	// Fork, on session/new, is the id of a Claude Code conversation the
+	// new session starts as a copy of (--resume <it> --fork-session
+	// --session-id <new>).
+	Fork string `json:"fork,omitempty"`
+	// ResumeAt rewinds: the conversation (the loaded one, or Fork's) is
+	// resumed cut after the message with this uuid (--resume-session-at).
+	// Later messages stay in the transcript, off the new branch. Fork and
+	// ResumeAt hold until the first prompt, and run in Compatible mode.
+	ResumeAt string `json:"resumeAt,omitempty"`
 }
 
 // launchOf reads _meta.paddock.
@@ -285,6 +325,18 @@ func (a *agent) open(ctx context.Context, id, cwd string, mcp []acp.McpServer, r
 	s := newSession(a, id, cwd, mcp)
 	s.prompted = resume
 	s.extra = l.Args
+	s.runMode = l.RunMode
+	if !resume {
+		s.fork = l.Fork
+	}
+	if resume || l.Fork != "" {
+		s.resumeAt = l.ResumeAt
+	}
+	s.seenFile = s.seenPath()
+	if resume && l.ResumeAt == "" {
+		// read before the child starts, so nothing it writes is in it
+		s.prepareCatchUp()
+	}
 	if validEffort(l.Effort) {
 		s.effort = l.Effort
 	}
@@ -292,16 +344,22 @@ func (a *agent) open(ctx context.Context, id, cwd string, mcp []acp.McpServer, r
 		s.model = l.Model
 	}
 	if err := s.launch(ctx); err != nil {
+		s.dropMCPConfig()
 		return nil, err
 	}
 	a.mu.Lock()
 	a.sessions[id] = s
 	a.mu.Unlock()
+	time.AfterFunc(catchUpDelay, s.flushCatchUp)
 	return s, nil
 }
 
 // update sends a session/update notification.
 func (a *agent) update(sid string, u any) {
+	if a.sink != nil {
+		a.sink(u)
+		return
+	}
 	_ = a.conn.Notify("session/update", map[string]any{"sessionId": sid, "update": u})
 }
 

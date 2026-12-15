@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/quotaview"
 )
@@ -17,7 +18,7 @@ import (
 // ownSample is the sample whose Claude account is this machine's own
 // Claude Code login, lately signed in as another person.
 type ownSample struct {
-	*client.Mock
+	*sample.Mock
 	pooled []bool
 	out    bool
 }
@@ -49,15 +50,15 @@ func (s *ownSample) SetOwnLoginPooled(ctx context.Context, kind string, pooled b
 	return nil
 }
 
-// In the pool, the own login is a card like any other, first in the list,
-// marked as this machine's, with its switch on and the change of person
-// on it; the switch takes it out. Out, its card is dimmed, says who is
-// signed in there, and the switch puts it in.
+// In the pool, the own login is a row like any other ("Own login"),
+// first of its vendor's, with its switch on and the change of person on
+// it; the switch takes it out. Out, its row is dimmed, says who is signed
+// in there, and the switch puts it in.
 func TestOwnLogin(t *testing.T) {
-	src := &ownSample{Mock: client.NewMock(false)}
+	src := &ownSample{Mock: sample.New(false)}
 	a, tt := joinedApp(t, src, "/quotas")
 	openDetail(a, tt, "claude/max") // the switch and the chips are in its popover
-	for _, s := range []string{"Found on this machine", "This machine's Claude Code login", "In the pool", "Added through Paddock",
+	for _, s := range []string{"Own login", "This machine's Claude Code login", "In the pool",
 		"a@example.com left the pool. This machine's Claude Code login is now b@example.com.", "19% left"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
@@ -105,7 +106,7 @@ func TestOwnLogin(t *testing.T) {
 	}
 
 	// Kept out: dimmed, who is there, and the switch puts it in.
-	src = &ownSample{Mock: client.NewMock(false), out: true}
+	src = &ownSample{Mock: sample.New(false), out: true}
 	_, tt = joinedApp(t, src, "/quotas")
 	for _, s := range []string{"b@example.com", "Not in the pool", "This machine's Claude Code login changed from a@example.com to b@example.com."} {
 		if !tt.HasText(s) {
@@ -127,9 +128,9 @@ func TestOwnLogin(t *testing.T) {
 // The sample shows the own logins of every kind found, in the pool and
 // out; one put in joins the pool's accounts.
 func TestOwnLoginsInSample(t *testing.T) {
-	src := client.NewMock(false)
+	src := sample.New(false)
 	_, tt := joinedApp(t, src, "/quotas")
-	for _, s := range []string{"Found on this machine", "Added through Paddock", "me@gmail.com", "me@example.com",
+	for _, s := range []string{"Own login", "me@gmail.com", "me@example.com",
 		"Paddock cannot sign in to Antigravity itself: this login is the way to use it.",
 		"This machine's Codex login changed from work@example.com to me@example.com."} {
 		if !tt.HasText(s) {
@@ -154,14 +155,14 @@ func TestOwnLoginsOnPhone(t *testing.T) {
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
 
-	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, Phone: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, Phone: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/quotas", Sync: true})
 	t.Cleanup(a.Close)
 	tt := ui.NewTester(a.PhoneView("/quotas"), 402, 2400)
 	tt.Frame()
 	tt.Frame()
-	for _, s := range []string{"Found on this machine", "me@gmail.com", "Not in the pool"} {
+	for _, s := range []string{"Own login", "me@gmail.com", "Not in the pool"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
@@ -172,13 +173,13 @@ func TestOwnLoginsOnPhone(t *testing.T) {
 }
 
 // Own logins kept out of the pool are no accounts of the pool: the
-// summary counts the pool's only (the sample's 9, less the one taken out).
+// summary counts the pool's only (the sample's 10, less the one taken out).
 func TestOwnOutNotCounted(t *testing.T) {
-	_, tt := joinedApp(t, &ownSample{Mock: client.NewMock(false), out: true}, "/quotas")
+	_, tt := joinedApp(t, &ownSample{Mock: sample.New(false), out: true}, "/quotas")
 	texts := tt.Texts()
 	i := slices.Index(texts, "Accounts")
-	if i < 0 || texts[i-1] != "8" || texts[i+1] != "7" || texts[i+2] != "Available" {
-		t.Fatalf("8 accounts, 7 of them available: %q", texts[:12])
+	if i < 0 || texts[i-1] != "9" || texts[i+1] != "8" || texts[i+2] != "Available" {
+		t.Fatalf("9 accounts, 8 of them available: %q", texts[:12])
 	}
 }
 
@@ -188,7 +189,7 @@ func TestRefreshOnPhoneIsSmall(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 
-	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, Phone: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, Phone: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/quotas", Sync: true})
 	t.Cleanup(a.Close)

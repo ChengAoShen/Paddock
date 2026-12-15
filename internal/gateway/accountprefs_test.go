@@ -2,12 +2,9 @@ package gateway
 
 import (
 	"encoding/json"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -20,59 +17,41 @@ import (
 // gateway.json; put sends PUT /paddock/settings.
 func prefsGW(t *testing.T) (*Gateway, func(string) int, string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "gateway.json")
-	old := SettingsPath
-	SettingsPath = func() string { return path }
-	t.Cleanup(func() { SettingsPath = old })
-	f := false
-	g, errs := New(&config.Config{Discover: &f,
-		Providers: []config.Provider{
-			{ID: "a", Kind: "anthropic", BaseURL: "http://x", Keys: []string{"k1", "k2", "k3"}, Models: []string{"m"}},
-			{ID: "b", Kind: "anthropic", BaseURL: "http://y", Keys: []string{"k4"}, Models: []string{"n"}},
-		},
+	path := settingsAt(t, t.TempDir(), "")
+	g, s := newGateway(t, &config.Config{Providers: []config.Provider{
+		{ID: "a", Kind: "anthropic", BaseURL: "http://x", Keys: []string{"k1", "k2", "k3"}, Models: []string{"m"}},
+		{ID: "b", Kind: "anthropic", BaseURL: "http://y", Keys: []string{"k4"}, Models: []string{"n"}},
+	},
 		Groups: []config.Group{{ID: "g", Strategy: "order", Models: []string{"a/m", "b/n"}}},
-	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if len(errs) > 0 {
-		t.Fatal(errs)
-	}
-	s := httptest.NewServer(g.Handler())
-	t.Cleanup(s.Close)
-	put := func(body string) int {
-		req, _ := http.NewRequest("PUT", s.URL+"/paddock/settings", strings.NewReader(body))
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		return resp.StatusCode
-	}
+	})
+	put := func(body string) int { c, _ := do(t, "PUT", s.URL+"/paddock/settings", body); return c }
 	return g, put, path
 }
 
-func tryOrder(t *testing.T, g *Gateway) (seats []string, res TryResult) {
+func tryOrder(t *testing.T, g *Gateway) (slots []string, res TryResult) {
 	t.Helper()
 	res, err := g.TryForHarness(t.Context(), "group/g", "", []byte(Shapes["tools"]))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range res.Seats {
-		seats = append(seats, s.Provider+"/"+s.AccountID)
+	for _, s := range res.Slots {
+		slots = append(slots, s.Provider+"/"+s.AccountID)
 	}
-	return seats, res
+	return slots, res
 }
 
 func same(a, b []string) bool { return strings.Join(a, ",") == strings.Join(b, ",") }
 
-// A paused account gets no seat, the dry run says why it was skipped, and
+// A paused account gets no slot, the dry run says why it was skipped, and
 // the setting is kept in gateway.json.
 func TestAccountPaused(t *testing.T) {
 	g, put, path := prefsGW(t)
 	if c := put(`{"account":"a/key1","prefs":{"paused":true}}`); c != 200 {
 		t.Fatalf("status %d", c)
 	}
-	seats, res := tryOrder(t, g)
-	if !same(seats, []string{"a/key2", "a/key3", "b/key1"}) {
-		t.Fatalf("seats %v", seats)
+	slots, res := tryOrder(t, g)
+	if !same(slots, []string{"a/key2", "a/key3", "b/key1"}) {
+		t.Fatalf("seats %v", slots)
 	}
 	var why string
 	for _, s := range res.Skipped {
@@ -90,17 +69,17 @@ func TestAccountPaused(t *testing.T) {
 	if json.Unmarshal(b, &file) != nil || !file.Accounts["a/key1"].Paused {
 		t.Fatalf("gateway.json %s", b)
 	}
-	// Resumed (zero prefs), the entry goes and the seat comes back.
+	// Resumed (zero prefs), the entry goes and the slot comes back.
 	if c := put(`{"account":"a/key1","prefs":{}}`); c != 200 {
 		t.Fatalf("resume %d", c)
 	}
-	if seats, _ := tryOrder(t, g); !same(seats, []string{"a/key1", "a/key2", "a/key3", "b/key1"}) {
-		t.Fatalf("after resume %v", seats)
+	if slots, _ := tryOrder(t, g); !same(slots, []string{"a/key1", "a/key2", "a/key3", "b/key1"}) {
+		t.Fatalf("after resume %v", slots)
 	}
 }
 
 // A conversation stuck to an account leaves it once it is paused:
-// stickiness only picks among the seats plan kept.
+// stickiness only picks among the slots plan kept.
 func TestPausedBreaksStickiness(t *testing.T) {
 	g, put, _ := prefsGW(t)
 	targets := g.Resolve(t.Context(), "group/g")
@@ -125,8 +104,8 @@ func TestAccountPriority(t *testing.T) {
 	put(`{"account":"a/key1","prefs":{"priority":"last"}}`)
 	put(`{"account":"a/key3","prefs":{"priority":"first"}}`)
 	put(`{"account":"b/key1","prefs":{"priority":"first"}}`)
-	if seats, _ := tryOrder(t, g); !same(seats, []string{"a/key3", "a/key2", "a/key1", "b/key1"}) {
-		t.Fatalf("seats %v", seats)
+	if slots, _ := tryOrder(t, g); !same(slots, []string{"a/key3", "a/key2", "a/key1", "b/key1"}) {
+		t.Fatalf("seats %v", slots)
 	}
 }
 
@@ -138,8 +117,8 @@ func TestTimedPause(t *testing.T) {
 	if c := put(`{"account":"a/key1","prefs":{"paused":true,"paused_until":"` + until + `"}}`); c != 200 {
 		t.Fatalf("status %d", c)
 	}
-	if seats, _ := tryOrder(t, g); !same(seats, []string{"a/key2", "a/key3", "b/key1"}) {
-		t.Fatalf("paused for an hour, still served: %v", seats)
+	if slots, _ := tryOrder(t, g); !same(slots, []string{"a/key2", "a/key3", "b/key1"}) {
+		t.Fatalf("paused for an hour, still served: %v", slots)
 	}
 	var st AccountStatus
 	for _, p := range g.Snapshot().Providers {
@@ -163,8 +142,8 @@ func TestTimedPause(t *testing.T) {
 	}
 	past := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
 	put(`{"account":"a/key1","prefs":{"paused":true,"paused_until":"` + past + `"}}`)
-	if seats, _ := tryOrder(t, g); !same(seats, []string{"a/key1"}) {
-		t.Fatalf("a pause whose time passed still holds: %v", seats)
+	if slots, _ := tryOrder(t, g); !same(slots, []string{"a/key1"}) {
+		t.Fatalf("a pause whose time passed still holds: %v", slots)
 	}
 }
 

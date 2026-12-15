@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -32,11 +33,43 @@ type picCache struct {
 	m     map[string]*picture
 	bytes int64
 	max   int64
+	// landed are the pictures read off the main thread, put in place by
+	// the next frame (land): the reading goroutine touches nothing a
+	// frame reads.
+	mu     sync.Mutex
+	landed []landedPic
 }
 
+// landedPic is a picture read, waiting for the frame to take it.
+type landedPic struct {
+	pic  *picture
+	img  ui.ImageSource
+	err  bool
+	size int64
+}
+
+// land puts the pictures read since the last frame in place.
+func (pc *picCache) land(now time.Time) {
+	pc.mu.Lock()
+	ls := pc.landed
+	pc.landed = nil
+	pc.mu.Unlock()
+	for _, l := range ls {
+		l.pic.loading = false
+		l.pic.img, l.pic.err, l.pic.size = l.img, l.err, l.size
+		pc.done(l.pic, now)
+	}
+}
+
+// picMax bounds the decoded pictures: on a desktop about ten images shown
+// in conversations (1120 px, ~3 MB each) and their thumbnails, inside the
+// app's 100 MB; on a phone half that, under the 64 MB its memory limit
+// starts from (app/memlimit.go). It was 96 MB for both. A picture
+// shown in the last picKeep stays whatever the total.
 const (
-	picMax  = 96 << 20
-	picKeep = 2 * time.Second
+	picMax      = 32 << 20
+	picMaxPhone = 16 << 20
+	picKeep     = 2 * time.Second
 	// thumbSide is the most a thumbnail (shown at most 240 points wide)
 	// is decoded to on either side: twice that for a Retina screen.
 	thumbSide = 480
@@ -48,7 +81,11 @@ const (
 // drops stale images cleanly.
 func picturesOf(a *nui.App) *picCache {
 	return nui.StateOf(a, "session.pictures", func() *picCache {
-		return &picCache{m: map[string]*picture{}, max: picMax}
+		limit := int64(picMax)
+		if a.Platform().Phone {
+			limit = picMaxPhone
+		}
+		return &picCache{m: map[string]*picture{}, max: limit}
 	})
 }
 
@@ -122,6 +159,7 @@ func decodePicture(b []byte, side int) (ui.ImageSource, int64, error) {
 func readPicture(p *nui.Page, key, ref string, side int) *picture {
 	pc := picturesOf(p.App)
 	now := time.Now()
+	pc.land(now)
 	if pic := pc.get(key, now); pic != nil {
 		return pic
 	}
@@ -148,11 +186,10 @@ func readPicture(p *nui.Page, key, ref string, side int) *picture {
 		if err == nil {
 			img, size, err = decodePicture(b, side)
 		}
-		p.App.Update(func() {
-			pic.loading = false
-			pic.img, pic.err, pic.size = img, err != nil || img == nil, size
-			pc.done(pic, time.Now())
-		})
+		pc.mu.Lock()
+		pc.landed = append(pc.landed, landedPic{pic: pic, img: img, err: err != nil || img == nil, size: size})
+		pc.mu.Unlock()
+		p.App.Update(func() {}) // a frame, which lands it
 	}()
 	return pic
 }

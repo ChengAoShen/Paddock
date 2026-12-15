@@ -10,7 +10,7 @@ import (
 func TestSessionsLeavesOutHidden(t *testing.T) {
 	s := open(t)
 	for _, id := range []string{"keep", "arch", "del"} {
-		if err := s.PutSession(Session{ID: id, Agent: "fake"}); err != nil {
+		if err := putRow(s, Session{ID: id, Agent: "fake"}); err != nil {
 			t.Fatal(err)
 		}
 	}

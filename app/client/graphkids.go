@@ -10,9 +10,10 @@ import (
 )
 
 // What the board's Graph draws under an agent besides its teammates: its
-// background tasks (a command put in the background, a background
-// sub-agent) while they run and for a short while after, and the
-// sub-agents its program ran that are over (EndedSubs). The sidebar and
+// background tasks (a command put in the background; a background
+// sub-agent only when the Hub has no row of it) while they run and for a
+// short while after, and the sub-agents its program ran that are over
+// (EndedSubs). The sidebar and
 // the lists show neither: these are for the Graph only.
 
 // BgTaskLinger is how long an ended background task stays on the Graph.
@@ -32,6 +33,16 @@ func BackgroundAgents(w *Workspace, now time.Time) []Agent {
 	for i := range w.Agents {
 		byID[w.Agents[i].ID] = &w.Agents[i]
 	}
+	// A background sub-agent's record is its row in the Hub's store (a
+	// sub-agent "<parent>:<call>"): its task is not drawn a second time.
+	subs := map[string]bool{}
+	for _, list := range [][]Agent{w.Agents, w.EndedSubs} {
+		for _, a := range list {
+			if a.Role == RoleSubagent {
+				subs[a.ID] = true
+			}
+		}
+	}
 	var out []Agent
 	for sid, ts := range w.BgTasks {
 		p := byID[sid]
@@ -40,6 +51,9 @@ func BackgroundAgents(w *Workspace, now time.Time) []Agent {
 		}
 		for _, t := range ts {
 			if !t.Running() && (t.Ended.IsZero() || now.Sub(t.Ended) > BgTaskLinger) {
+				continue
+			}
+			if t.ToolCall != "" && subs[sid+":"+t.ToolCall] {
 				continue
 			}
 			st := StatusRunning

@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -15,7 +16,7 @@ import (
 func TestPhoneSampleChipSharesRow(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
-	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, Phone: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, Phone: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 	t.Cleanup(a.Close)

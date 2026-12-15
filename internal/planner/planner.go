@@ -1,6 +1,5 @@
 // Package planner schedules deliver-by-deadline Events against live
-// subscription pool windows and surfaces early risks into team.Attention
-// (docs/PLAN-总览与日程.md §5.2).
+// subscription pool windows and surfaces early risks into team.Attention.
 //
 // Invariant: planner NEVER replaces teams, tasks, or the workflow engine;
 // it computes conservative estimates, planned start windows, opportunistic
@@ -46,8 +45,8 @@ type Estimate struct {
 
 // EstimateEvent computes a conservative work duration and review buffer.
 // When fewer than 3 historical samples exist, a wider 1.5x margin is applied
-// so early estimates err on the safe side (docs/PLAN-总览与日程.md §5.2).
-func EstimateEvent(ev store.Event, history []CompletedSample) Estimate {
+// so early estimates err on the safe side.
+func EstimateEvent(ev store.Deadline, history []CompletedSample) Estimate {
 	workMin := ev.EstimatedMinutes
 	if workMin <= 0 {
 		workMin = 60
@@ -133,10 +132,10 @@ type PlanResult struct {
 
 // Plan evaluates active Events against live pool headroom, machine online
 // status, materials, failure counts, and deadlines.
-func Plan(now time.Time, events []store.Event, history []CompletedSample, snap PoolSnapshot) PlanResult {
+func Plan(now time.Time, events []store.Deadline, history []CompletedSample, snap PoolSnapshot) PlanResult {
 	out := PlanResult{At: now}
 	for _, ev := range events {
-		if ev.Status == store.EventDone || ev.Status == store.EventCanceled {
+		if ev.Status == store.DeadlineDone || ev.Status == store.DeadlineCanceled {
 			continue
 		}
 		est := EstimateEvent(ev, history)
@@ -189,7 +188,7 @@ func Plan(now time.Time, events []store.Event, history []CompletedSample, snap P
 		}
 
 		// 4. Quota availability before deadline
-		if ev.Status != store.EventReview {
+		if ev.Status != store.DeadlineReview {
 			if snap.HealthyAccounts == 0 {
 				if !ev.DeadlineAt.IsZero() && (snap.SoonestResetAt.IsZero() || !snap.SoonestResetAt.Add(est.WorkDuration).Before(ev.DeadlineAt)) {
 					addRisk(RiskInsufficientQuota, "no healthy quota account available before deadline")
@@ -203,7 +202,7 @@ func Plan(now time.Time, events []store.Event, history []CompletedSample, snap P
 		}
 
 		// 5. Past latest safe start buffer (not yet running or in review)
-		if (ev.Status == store.EventPending || ev.Status == store.EventScheduled) && !ev.DeadlineAt.IsZero() {
+		if (ev.Status == store.DeadlinePending || ev.Status == store.DeadlineScheduled) && !ev.DeadlineAt.IsZero() {
 			latestWorkStart := ev.DeadlineAt.Add(-est.WorkDuration)
 			if now.After(latestWorkStart) {
 				addRisk(RiskPastBuffer, fmt.Sprintf("less than estimated %v left before deadline", est.WorkDuration))
@@ -212,7 +211,7 @@ func Plan(now time.Time, events []store.Event, history []CompletedSample, snap P
 
 		// Decide whether an unstarted event should start now (only if not blocked
 		// by missing materials, offline machine, or repeated failures).
-		canLaunch := (ev.Status == store.EventPending || ev.Status == store.EventScheduled) && snap.HealthyAccounts > 0
+		canLaunch := (ev.Status == store.DeadlinePending || ev.Status == store.DeadlineScheduled) && snap.HealthyAccounts > 0
 		for _, r := range item.Risks {
 			if r.Code == RiskMissingMaterials || r.Code == RiskMachineOffline || r.Code == RiskRepeatedFailures {
 				canLaunch = false
@@ -221,9 +220,9 @@ func Plan(now time.Time, events []store.Event, history []CompletedSample, snap P
 		}
 		if canLaunch {
 			switch {
-			case ev.StartPolicy == store.EventStartNow:
+			case ev.StartPolicy == store.StartNow:
 				item.StartNow, item.StartReason = true, "start_policy=now"
-			case len(snap.IdleExpiring) > 0 && (ev.StartPolicy == store.EventStartWhenQuota || ev.StartPolicy == store.EventStartBeforeDeadline):
+			case len(snap.IdleExpiring) > 0 && (ev.StartPolicy == store.StartWhenQuota || ev.StartPolicy == store.StartBeforeDeadline):
 				item.StartNow = true
 				item.StartReason = fmt.Sprintf("opportunistic early start on expiring quota (%s)", snap.IdleExpiring[0].Provider)
 			case !item.PlannedStart.IsZero() && !now.Before(item.PlannedStart):

@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -16,9 +16,8 @@ func TestPhoneColumnOnIPad(t *testing.T) {
 	for _, sz := range []struct{ w, h int }{{393, 852}, {1032, 1376}, {1376, 1032}} {
 		for _, path := range []string{"/board", "/sessions", "/quotas", "/me", "/settings", "/devices"} {
 			t.Run(fmt.Sprintf("%vx%v%s", sz.w, sz.h, path), func(t *testing.T) {
-				a, _ := newPhone(t, client.NewMock(false), true, path)
-				tt := ui.NewTesterWith(a.PhoneView(path), sz.w, sz.h, ui.TesterOptions{})
-				tt.SetScale(2)
+				a, _ := newPhone(t, sample.New(false), true, path)
+				tt := ui.NewTester(a.PhoneView(path), sz.w, sz.h)
 				for range 3 {
 					tt.Frame()
 				}

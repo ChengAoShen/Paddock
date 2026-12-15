@@ -7,7 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
 )
@@ -49,7 +49,7 @@ func TestOneByOneFitsItsCell(t *testing.T) {
 		"bot-off": {}, "bot-on": {botOn: true}, "no-subs": {noSubs: true}, "empty": {empty: true},
 	}
 	for name, v := range variants {
-		v.Mock = client.NewMock(false)
+		v.Mock = sample.New(false)
 		a, _ := variantApp(t, v, "/stattest")
 		for _, lang := range []string{"en", "zh"} {
 			nui.SetLang(lang)

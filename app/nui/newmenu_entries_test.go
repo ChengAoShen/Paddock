@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/newmenu"
 	_ "paddock/app/nui/pages/all"
@@ -20,7 +21,7 @@ func newMenuApp(t *testing.T, start string) (*nui.App, *ui.Tester) {
 	t.Helper()
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
-	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
 	t.Cleanup(func() { a.Close(); b.Close() })
 	tt := ui.NewTester(a.View, 1440, 1300)
@@ -46,7 +47,7 @@ func TestEntriesOpenNewMenu(t *testing.T) {
 		{"palette", func(t *testing.T, a *nui.App, tt *ui.Tester) {
 			tt.Key(ui.Cmd, ui.KeyK)
 			tt.Frame()
-			tt.Type("New task")
+			tt.Type("New…")
 			tt.Frame()
 			tt.Key(0, ui.KeyEnter)
 		}},
@@ -84,33 +85,6 @@ func TestEntriesOpenNewMenu(t *testing.T) {
 				t.Fatalf("no %q: %q", want, tt.Texts())
 			}
 		})
-	}
-}
-
-// An old link to the start page (a deep link, a bookmark) opens the menu
-// over the page it came from, with what it carried.
-func TestLegacyNewLinkOpensMenu(t *testing.T) {
-	a, tt := newMenuApp(t, "/settings")
-	a.Go("/new?prompt=" + "fix%20the%20login")
-	for range 4 {
-		tt.Frame()
-	}
-	if p := a.Router.Path(); p != "/settings" {
-		t.Fatalf("stayed on %q", p)
-	}
-	if !newmenu.IsOpen(a) || !tt.HasText("New conversation") || !hasValue(tt, "fix the login") {
-		t.Fatalf("the menu did not open with the prompt: %q", tt.Texts())
-	}
-
-	b, bt := newMenuApp(t, "/new?parent=a-backend")
-	for range 4 {
-		bt.Frame()
-	}
-	if p := b.Router.Path(); p != "/home" {
-		t.Fatalf("a first page /new stayed on %q", p)
-	}
-	if !newmenu.IsOpen(b) || !bt.HasText("It works under Backend and reports to it") {
-		t.Fatalf("not under the agent: %q", bt.Texts())
 	}
 }
 

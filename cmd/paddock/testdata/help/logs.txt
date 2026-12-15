@@ -1,0 +1,9 @@
+paddock logs: print Paddock's log on this machine, or set it up
+
+Usage:
+  paddock logs [--since 15m] [--level debug|info|warn|error] [--follow]
+  paddock logs setting [on|off|normal|verbose]
+
+The log has operations and errors, redacted: no conversation, file contents
+or keys. logs setting shows or changes whether this machine keeps it, and
+how much.

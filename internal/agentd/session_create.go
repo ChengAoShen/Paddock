@@ -43,12 +43,17 @@ type CreateRequest struct {
 	Direct bool `json:"direct,omitempty"`
 	// Pool sends the session through the quota pool even when the
 	// agent's default is Direct; Only holds it to one vendor's own
-	// accounts through the gateway ("claude", "codex": Direct with
-	// Switch). With none of Pool, Direct and Only the agent's default
-	// decides (fillDefaults), and the request goes on to a node with the
+	// accounts through the gateway ("claude", "codex"; kept for older
+	// clients). With none of Pool, Direct and Only the model decides
+	// (fillDefaults: the program's own vendor's models direct, the rest
+	// through the gateway), and the request goes on to a node with the
 	// one chosen, so the node does not decide again.
 	Pool bool   `json:"pool,omitempty"`
 	Only string `json:"only,omitempty"`
+	// Account pins a direct session to one account of its vendor
+	// ("provider/account" at the gateway); empty lets Paddock choose and
+	// move it when one runs out (accounts.go).
+	Account string `json:"account,omitempty"`
 	// Env adds environment variables for the agent.
 	Env map[string]string `json:"env,omitempty"`
 	// AutoApprove answers every permission request with "allow once".
@@ -56,8 +61,10 @@ type CreateRequest struct {
 	Title       string `json:"title,omitempty"`
 	// Prompt, if set, is queued as the first message.
 	Prompt *PromptRequest `json:"prompt,omitempty"`
-	// Driver: "native" runs the agent through Paddock's built-in driver of
-	// its own protocol instead of the ACP adapter ("" = the default).
+	// Driver is "native" for a program Paddock has a driver of (Claude
+	// Code, Codex), set by the Hub: a node before 0.0.22 would otherwise
+	// start their ACP adapters. A node since then runs them through
+	// Paddock's drivers whatever it says.
 	Driver string `json:"driver,omitempty"`
 	// Base is the commit the worktree branches from (default HEAD), e.g.
 	// a checkpoint when forking.
@@ -144,14 +151,17 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	if req.Settings != nil && !req.Settings.IsZero() {
 		meta.Settings = req.Settings
 	}
-	if req.SideOf != "" || req.Role == RoleSecretary || req.Role == RoleAdvisor {
-		meta.AutoApprove = false // a side thread's requests are Paddock's to answer (decideSide)
+	if GrantsOf(meta).AsksNoOne {
+		meta.AutoApprove = false // a Bot's requests are Paddock's to answer (decideGranted)
 	}
-	if req.Driver == "native" && a.Native != "" {
+	if a.Native != "" {
 		meta.Driver = "native"
 	}
+	if !meta.Gateway {
+		meta.Account = m.accountFor(a.ID, req.Model, req.Account)
+	}
 	if claudeCode(a) {
-		meta.SignIn = m.currentSignIn() // who the conversation will belong to
+		meta.SignIn = m.signInNow(meta) // who the conversation will belong to
 	}
 	meta.WorkMode = NormalizeMode(req.WorkMode)
 	if pm := normalizeFor(a, req.Mode); pm != "" {

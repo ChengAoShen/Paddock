@@ -25,6 +25,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // bubble opens a triage item or the side card when several items wait.
@@ -39,8 +40,7 @@ func (g *gview) bubble(a *client.Agent) {
 		label = nui.T("Needs your attention · {0}", len(items))
 	}
 	fs := g.fz(11, 12, 14)
-	b := ui.ButtonBase(c.Key("need:"+a.ID)).Absolute().Left(12).Top(-fs*.9).Height(fs*1.8).Padding(0, fs*.7).Gap(fs*.3).Radius(999).
-		Background(k.Orange).TextColor(ui.RGB(255, 255, 255)).Shadow(0, 2, 8, 0, k.GlassShadow).ZIndex(4).Label(label)
+	b := kit.Fill(ui.ButtonBase(c.Key("need:"+a.ID)).Absolute().Left(12).Top(-fs*.9).Height(fs*1.8).Padding(0, fs*.7).Gap(fs*.3), k.Orange, 999).TextColor(ui.RGB(255, 255, 255)).Shadow(0, 2, 8, 0, k.GlassShadow).ZIndex(4).Label(label)
 	b.Children(func() {
 		ui.Text(c, label).FontSize(fs).FontWeight(700).SingleLine()
 	})
@@ -123,7 +123,7 @@ func (g *gview) cardBody(a *client.Agent, compact bool) {
 	section := func(key, title string, hot bool, body func()) {
 		col := ui.Column(c.Key("sec:" + key)).Gap(4)
 		if hot {
-			col.Padding(8, 10).Radius(nui.RTile).Background(k.OrangeBG).Border(1, k.Orange.Alpha(.55))
+			kit.Fill(col.Padding(8, 10), k.OrangeBG, nui.RTile).Border(1, k.Orange.Alpha(.55))
 		}
 		col.Children(func() {
 			nui.Faint(c, title)
@@ -275,7 +275,7 @@ func (g *gview) compactBody(a *client.Agent) {
 	}
 	if aps := g.approvalsOf(a.ID); len(aps) > 0 {
 		nui.Scroll(c.Key("pop-aps")).MaxHeight(120).Children(func() {
-			ui.Column(c).Gap(8).Padding(8, 10).Radius(nui.RTile).Background(k.OrangeBG).Children(func() {
+			kit.Fill(ui.Column(c).Gap(8).Padding(8, 10), k.OrangeBG, nui.RTile).Children(func() {
 				for _, ap := range aps {
 					g.approvalRow(ap)
 				}
@@ -367,12 +367,12 @@ func (g *gview) answer(id, decision string) {
 // lineBox is "Send it a line" at the side card's bottom: Enter sends the
 // agent the line (a sleeping agent wakes for it).
 func (g *gview) lineBox(a *client.Agent) {
-	c, k, s := g.c, g.k, g.s
+	c, s := g.c, g.s
 	if !g.canFull || a.Draft || a.Planned || a.BgTask != "" || a.Role == client.RoleSubagent || a.HandedTo != "" {
 		return
 	}
 	ph := nui.T("Send it a line")
-	ui.Row(c.Key("line:"+a.ID)).Height(34).Padding(0, 4, 0, 10).Gap(6).Radius(nui.RBtn).Background(k.FieldBG).Border(1, k.FieldBorder).
+	kit.Field(c, ui.Row(c.Key("line:"+a.ID)).Height(34).Padding(0, 4, 0, 10).Gap(6), nui.RBtn).
 		AlignItems(ui.Center).Shrink(0).Children(func() {
 		in := ui.TextInput(c, &s.line).Placeholder(ph).Grow(1).MinWidth(0).Background(ui.Transparent).Border(0, ui.Transparent).Padding(0).
 			FontSize(nui.FSSm).Label(ph)

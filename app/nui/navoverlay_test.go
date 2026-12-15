@@ -8,7 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -19,7 +19,7 @@ import (
 // NAV_SHOTS=<dir> saves the pictures.
 func TestNavExpandsBesideThePage(t *testing.T) {
 	for _, width := range []int{1100, 800, 650} {
-		b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+		b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 		a := nui.New(b, nui.Options{Start: "/deliverables", Sync: true})
 		tt := ui.NewTester(a.View, width, 800)
 		tt.Frame()

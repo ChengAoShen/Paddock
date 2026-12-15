@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/all"
@@ -18,7 +19,7 @@ import (
 // foldSample is the sample with finished members: three more under the
 // passkey team's lead (asleep or done), and the pricing team's variants
 // done and asleep.
-type foldSample struct{ *client.Mock }
+type foldSample struct{ *sample.Mock }
 
 func (s foldSample) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := s.Mock.Workspace(ctx)
@@ -48,7 +49,7 @@ func (s foldSample) Workspace(ctx context.Context) (*client.Workspace, error) {
 
 func foldApp(t *testing.T, w int) (*nui.App, *ui.Tester) {
 	t.Helper()
-	b := nui.NewSourceBackend(foldSample{client.NewMock(false)}, nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(foldSample{sample.New(false)}, nui.Platform{Sample: true, ShellVersion: "test"})
 	// a page that names no agent: the Graph shows a team open, whose cards
 	// would answer for the sidebar's rows
 	a := nui.New(b, nui.Options{Start: "/quotas", Sync: true})

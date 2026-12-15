@@ -30,7 +30,13 @@ type Step struct {
 	Content  string          `json:"content,omitempty"`
 	Subagent string          `json:"subagent,omitempty"`
 	Result   string          `json:"result,omitempty"`
-	Say      string          `json:"say,omitempty"`
+	// Inner is a tool the sub-agent runs before it ends (its call linked to
+	// the sub-agent's by _meta.claudeCode.parentToolUseId, its end not, as
+	// Claude Code's adapter sends them), and Says what it says then
+	// (subagent_update).
+	Inner string `json:"inner,omitempty"`
+	Says  string `json:"says,omitempty"`
+	Say   string `json:"say,omitempty"`
 	// Tools lists the tools of that MCP server (said as "tools: a,b,…"):
 	// the list the agent was first given, as a program that does not ask
 	// again does; with Relist it asks the server again first.
@@ -208,6 +214,15 @@ func (a *agent) runScript(ctx context.Context, sid, cwd string, steps []Step) (a
 		case st.Subagent != "":
 			a.update(sid, map[string]any{"sessionUpdate": "tool_call", "toolCallId": id, "title": st.Subagent, "kind": "think",
 				"status": "in_progress", "rawInput": map[string]any{"subagent_type": "Explore", "description": st.Subagent, "prompt": st.Subagent}})
+			if st.Inner != "" {
+				a.update(sid, map[string]any{"sessionUpdate": "tool_call", "toolCallId": id + "-in", "title": st.Inner, "kind": "read", "status": "in_progress",
+					"_meta": map[string]any{"claudeCode": map[string]any{"toolName": "Read", "parentToolUseId": id}}})
+				a.update(sid, map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": id + "-in", "status": "completed",
+					"content": []any{map[string]any{"type": "content", "content": acp.TextBlock("inner output")}}})
+			}
+			if st.Says != "" {
+				a.update(sid, map[string]any{"sessionUpdate": acp.UpdateSubagent, "toolCallId": id, "message": st.Says})
+			}
 			a.update(sid, map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed",
 				"content": []any{map[string]any{"type": "content", "content": acp.TextBlock(st.Result)}}})
 			a.say(sid, "subagent: "+st.Result+"\n")

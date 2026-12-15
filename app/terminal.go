@@ -31,6 +31,10 @@ type termSpec struct {
 	Agentd string
 	// Env adds to a local terminal's environment ("KEY=value").
 	Env []string
+	// SignIn and Home: the Hub's machine terminal Agentd runs a program's
+	// own login in Home, a sign-in home made for an account of kind
+	// SignIn (agentd's TermRequest).
+	SignIn, Home string
 }
 
 // termSession is a running terminal.
@@ -114,6 +118,16 @@ func (s *Shell) OpenMachineShell(node, label string) error {
 		return errNoTerminal
 	}
 	desktop.openMachineShell(node, label)
+	return nil
+}
+
+// OpenSignIn opens, in its own window, the terminal that runs a program's
+// own login in a sign-in home on the Hub's machine (kind's account).
+func (s *Shell) OpenSignIn(kind, home, label string) error {
+	if s.onTerminal == nil || desktop == nil || !hubTerminalsAvailable() {
+		return errNoTerminal
+	}
+	desktop.openSignIn(kind, home, label)
 	return nil
 }
 

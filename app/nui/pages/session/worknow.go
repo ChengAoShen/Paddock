@@ -3,6 +3,7 @@ package session
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // While the agent works, the composer's bottom row says so, small and
@@ -60,13 +62,19 @@ func bgText(d *client.SessionDetail) string {
 func composerWork(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 	k := nui.Tok(c)
 	items := d.Items
-	c.After(time.Second)
-	now := time.Now()
-	text := workText(st.dir, items, now)
-	shorter := workShort(items, now)
-	if !turnRuns(d) {
-		text, shorter = bgText(d), []string{nui.T("Running in the background")}
+	now := c.Now()
+	running := turnRuns(d)
+	// forms are the line's forms at a moment, longest first: the line's
+	// time moves as a drawing (nui.TickText), one repaint a second, not
+	// as builds of the whole conversation.
+	forms := func(now time.Time) []string {
+		if !running {
+			return []string{bgText(d), nui.T("Running in the background")}
+		}
+		return append([]string{workText(st.dir, st.home, items, now)}, workShort(items, now)...)
 	}
+	all := forms(now)
+	text := all[0]
 	col := k.Text3
 	if retryText(items, now) != "" {
 		col = k.OrangeFG
@@ -82,15 +90,15 @@ func composerWork(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 	// A narrow row (a column of three) cuts the line to a shorter form
 	// that fits whole, "52 s" at the least, never to "Work…": the line
 	// is the one place that says the agent works (SPEC §4).
-	shown, noDot := text, false
+	form, noDot := 0, false
 	if b := box.LayoutBounds(); b.W > 0 && !p.Phone {
 		wide := func(s string) float32 {
 			w, _ := c.MeasureText(0, ui.Span{Text: s, Size: nui.FSXs})
 			return w
 		}
-		forms := append([]string{text}, shorter...)
-		shown = workFit(forms, b.W-12, wide)
-		if last := forms[len(forms)-1]; shown == last && wide(last) > b.W-12 {
+		shown := workFit(all, b.W-12, wide)
+		form = slices.Index(all, shown)
+		if last := all[len(all)-1]; shown == last && wide(last) > b.W-12 {
 			// Room for the clock alone: the dot gives its place up, the
 			// time is the one thing the line must say.
 			noDot = wide(last) <= b.W
@@ -112,7 +120,10 @@ func composerWork(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 				nui.PulseDot(c, 6, dot, 0.35, 1400*time.Millisecond)
 			}
 			if !p.Phone {
-				ui.Text(c, shown).FontSize(nui.FSXs).TextColor(col).SingleLine().Shrink(1).MinWidth(0)
+				nui.TickText(c, nui.FSXs, col, "", func(now time.Time) (string, time.Duration) {
+					fs := forms(now)
+					return fs[min(form, len(fs)-1)], workTick(items, running, now)
+				})
 			}
 		})
 		if p.Phone {
@@ -124,6 +135,16 @@ func composerWork(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 		// keeps its width (in the line it lay over Queue).
 		smallStop(c, p, st, d)
 	}
+}
+
+// workTick is how long until the working line's time changes: the turn's
+// next second (and a retry's countdown with it); 0 when it shows no time.
+func workTick(items []client.Item, running bool, now time.Time) time.Duration {
+	t := turnStart(items)
+	if !running || t.IsZero() {
+		return 0
+	}
+	return nui.NextSecond(t, now)
 }
 
 // workShort are the working line's shorter forms, longest first:
@@ -197,14 +218,14 @@ func stopBtn(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 // a hand-off's history, nor on a device that only views or approves.
 // Without it the dock keeps the working line and the queue.
 func composerShown(d *client.SessionDetail, w *client.Workspace) bool {
-	return !nui.IsHistory(d.Agent) && nui.Can(w, "full")
+	return !nui.IsHistory(d.Agent) && nui.Can(w, "full") && d.Agent.Role != client.RoleSubagent
 }
 
 // queueOnComposer is the queue tray on the composer's top edge: as wide,
 // its top corners rounded, its bottom the composer's top.
 func queueOnComposer(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 	k := nui.Tok(c)
-	ui.Column(c).FillWidth().MaxWidth(760).Radius(16, 16, 0, 0).Background(k.GlassBG).Border(1, k.GlassBorder).
+	kit.Fill(ui.Column(c).FillWidth().MaxWidth(760), k.GlassBG, 16, 16, 0, 0).Border(1, k.GlassBorder).
 		MarginBottom(-1).Padding(2, 0).Label(nui.T("Queued")).Children(func() { queueLines(c, p, st, d, true) })
 }
 
@@ -213,15 +234,18 @@ func queueOnComposer(c *ui.Context, p *nui.Page, st *state, d *client.SessionDet
 // permission).
 func workFallback(c *ui.Context, st *state, d *client.SessionDetail) {
 	k := nui.Tok(c)
-	c.After(time.Second)
-	text := workText(st.dir, d.Items, time.Now())
-	if !turnRuns(d) {
-		text = bgText(d)
+	running := turnRuns(d)
+	at := func(now time.Time) (string, time.Duration) {
+		if !running {
+			return bgText(d), 0
+		}
+		return workText(st.dir, st.home, d.Items, now), workTick(d.Items, true, now)
 	}
+	text, _ := at(c.Now())
 	stripBox(c).Label(nui.T("Work")).Children(func() {
 		stripRow(c).Children(func() {
 			nui.PulseDot(c, 7, k.Accent, 0.35, 1400*time.Millisecond)
-			ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1).MinWidth(0).Tooltip(text)
+			nui.TickText(c, nui.FSSm, k.Text2, "", at).Tooltip(text)
 		})
 	})
 }

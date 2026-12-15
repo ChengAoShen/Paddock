@@ -1,0 +1,17 @@
+paddock run: run an agent conversation in this terminal
+
+Usage:
+  paddock run [--agent ID] [--dir D] [--worktree] [--model M] [--mode MODE] [--yes] [--image F] "prompt"
+  paddock run --agent ID           an interactive conversation
+
+It runs on the Hub's agent service when one runs here (the conversation
+outlives this terminal), else in this process. paddock agents lists the agents.
+  --agent ID      the agent program (default claude; either name works: agy = antigravity)
+  --dir D         the project folder (default .)
+  --worktree      work in a new git worktree and branch
+  --model M       the model to select in the agent
+  --mode MODE     ask, edit, plan, auto (the agent decides) or bypass (nothing asks)
+  --yes           run unattended: approve every permission request once, without asking
+  --direct        let the agent use its vendor directly instead of Paddock's gateway
+  --image F       attach an image file (repeatable)
+  --local         run in this process even if the agent service runs

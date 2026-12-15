@@ -341,8 +341,19 @@ func TestPanelNew(t *testing.T) {
 		t.Errorf("page block %d bytes, past the bound", n)
 	}
 
+	// No prompt starts too (as the app's New conversation): titled after
+	// the page attached, else by the Hub.
+	body, _ = json.Marshal(PanelNew{Project: "/src/paddock", Program: "claude", Page: &PanelPage{URL: "https://example.com/b", Title: "Page B"}})
+	if code, out := doPanel(t, eb, panelReq{method: "POST", path: "/panel/new", body: string(body), origin: extOrigin, token: tok}); code != http.StatusOK {
+		t.Fatalf("no prompt: %d %s", code, out)
+	}
+	hub.mu.Lock()
+	if hub.team["title"] != "Page B" {
+		t.Errorf("no prompt: title %v", hub.team["title"])
+	}
+	hub.mu.Unlock()
+
 	for name, in := range map[string]PanelNew{
-		"no prompt":       {Project: "/src/paddock", Program: "claude"},
 		"other folder":    {Project: "/etc", Program: "claude", Prompt: "x"},
 		"not installed":   {Project: "/src/paddock", Program: "kimi", Prompt: "x"},
 		"gateway only":    {Project: "/src/paddock", Program: "pool-only", Prompt: "x"},

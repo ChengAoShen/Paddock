@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui/nuitest"
 )
 
@@ -47,7 +48,7 @@ func reported(s0 *state, id string) bool {
 	return n != nil && n.Agent != nil && n.Agent.ReportStatus != ""
 }
 
-func drafts(t *testing.T, m *client.Mock) []client.Draft {
+func drafts(t *testing.T, m *sample.Mock) []client.Draft {
 	t.Helper()
 	return mustWS(t, m).Drafts
 }

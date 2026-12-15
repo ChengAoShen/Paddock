@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 
 	"paddock/internal/agentcfg"
-	"paddock/internal/claudebridge"
+	"paddock/internal/claudeauth"
 )
 
 // claudeCredentialVars are the variables that give Claude Code a
@@ -43,7 +43,7 @@ func (m *Manager) claudeHasCredential(env map[string]string) bool {
 	}
 	settings := agentcfg.Find("claude").Files(agentcfg.System()).Config
 	if dir != "" {
-		if _, err := claudebridge.ReadInfo(dir); err == nil {
+		if _, err := claudeauth.ReadInfo(dir); err == nil {
 			return true
 		}
 		settings = filepath.Join(dir, "settings.json")

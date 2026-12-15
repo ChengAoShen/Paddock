@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -104,7 +105,7 @@ func TestTreeShots(t *testing.T) {
 			}
 			client.SetLanguage("zh", false)
 			nui.SetLang("zh")
-			m := client.NewMock(false)
+			m := sample.New(false)
 			start := s.start
 			if s.crowd { // a worker far down the tree
 				w, _ := m.Workspace(t.Context())

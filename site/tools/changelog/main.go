@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -114,9 +115,26 @@ func page(head string, rs []release) string {
 
 // english is the notes' English part, without the download line: the
 // notes of 0.0.6 and 0.0.7 have a Chinese part after a --- line.
+//
+// Since 0.0.21 the notes have both parts under "## 中文" and "## English"
+// headings, each with ### sections: the English part is taken, its sections
+// made ## as the older notes have them.
 func english(text string) []string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	if i := slices.IndexFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "## English" }); i >= 0 {
+		var out []string
+		for _, line := range lines[i+1:] {
+			if h, ok := strings.CutPrefix(line, "### "); ok {
+				line = "## " + h
+			}
+			if !strings.HasPrefix(line, "**Download") {
+				out = append(out, strings.TrimRight(line, " \t"))
+			}
+		}
+		return trimBlank(out)
+	}
 	var out []string
-	for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
+	for _, line := range lines {
 		if strings.TrimSpace(line) == "---" {
 			break
 		}
@@ -125,6 +143,10 @@ func english(text string) []string {
 		}
 		out = append(out, strings.TrimRight(line, " \t"))
 	}
+	return trimBlank(out)
+}
+
+func trimBlank(out []string) []string {
 	for len(out) > 0 && out[0] == "" {
 		out = out[1:]
 	}

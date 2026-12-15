@@ -1,57 +1,51 @@
 package client
 
 import (
-	"regexp"
 	"strings"
+
+	"paddock/internal/hubtext"
 )
 
-// The words Paddock itself writes into a team's messages (internal/team
-// bus.go: a report's head, its review mark, its branch; a file shared
-// with no note), in the app's language, known by the message's kind.
-// What the agents wrote stays as they wrote it.
-
-var (
-	reportHeadRe = regexp.MustCompile(`^Report \((\w+)\): `)
-	branchLineRe = regexp.MustCompile(`(?m)^\(branch (\S+), worktree (.+)\)$`)
-)
+// The words Paddock itself writes into a team's messages (internal/team,
+// with internal/hubtext: a report's head, its review mark, its branch; a
+// file shared with no note), in the app's language, known by the
+// message's kind. What the agents wrote stays as they wrote it.
 
 var reportStatusZh = map[string]string{"done": "完成", "failed": "失败", "working": "进行中", "blocked": "受阻"}
 
 var busMarkZh = map[string]string{
-	"(reported over the advisor's objection)":  "（顾问反对，仍按完成汇报）",
-	"(reported over the reviewer's objection)": "（审查者反对，仍按完成汇报）",
+	"(" + hubtext.OverruledAdvisor + ")":  "（顾问反对，仍按完成汇报）",
+	"(" + hubtext.OverruledReviewer + ")": "（审查者反对，仍按完成汇报）",
 }
 
-// busText is a team message's text as the app shows it.
 // reportOf is a report's status (done, failed, blocked…), "" for any
 // other message.
 func reportOf(kind, text string) string {
 	if kind != "report" {
 		return ""
 	}
-	if m := reportHeadRe.FindStringSubmatch(text); m != nil {
-		return m[1]
-	}
-	return ""
+	st, _, _ := hubtext.ReportStatus(text)
+	return st
 }
 
+// busText is a team message's text as the app shows it.
 func busText(kind, text string) string {
 	if Lang() != "zh" {
 		return text
 	}
 	switch kind {
 	case "report":
-		if m := reportHeadRe.FindStringSubmatch(text); m != nil {
-			st := reportStatusZh[m[1]]
+		if status, rest, ok := hubtext.ReportStatus(text); ok {
+			st := reportStatusZh[status]
 			if st == "" {
-				st = m[1]
+				st = status
 			}
-			text = "汇报（" + st + "）：" + text[len(m[0]):]
+			text = "汇报（" + st + "）：" + rest
 		}
 		for en, zh := range busMarkZh {
 			text = strings.ReplaceAll(text, en, zh)
 		}
-		text = branchLineRe.ReplaceAllString(text, "（分支 $1，工作区 $2）")
+		text = hubtext.BranchLineRe.ReplaceAllString(text, "（分支 $1，工作区 $2）")
 	case "share":
 		if name, ok := strings.CutPrefix(text, "Shared "); ok && !strings.ContainsAny(name, " \n") {
 			text = "分享了 " + name

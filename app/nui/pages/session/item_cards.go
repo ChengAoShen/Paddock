@@ -5,6 +5,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 	"strings"
 )
 
@@ -69,7 +70,7 @@ func userBubble(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
 func userBubbleBody(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
 	k := nui.Tok(c)
 	ui.Row(c).Justify(ui.End).Children(func() {
-		ui.Column(c).MaxWidthPercent(70).Padding(10, 14).Gap(8).Radius(16, 16, 4, 16).Background(k.Accent).
+		kit.Fill(ui.Column(c).MaxWidthPercent(70).Padding(10, 14).Gap(8), k.Accent, 16, 16, 4, 16).
 			SelectionColor(ui.RGBA(255, 255, 255, .35)).Children(func() {
 			if it.Text != "" {
 				ui.Text(c, it.Text).FontSize(nui.FSSm).LineHeight(1.45).TextColor(k.AccentFG)
@@ -87,8 +88,7 @@ func userBubbleBody(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
 			if len(it.Files) > 0 {
 				ui.Row(c).Gap(6).Wrap().Children(func() {
 					for i, f := range it.Files {
-						ui.Row(c.Key(i)).Height(28).MaxWidth(260).Padding(0, 9).Gap(6).Radius(8).
-							Background(ui.RGBA(255, 255, 255, .16)).Border(1, ui.RGBA(255, 255, 255, .22)).Children(func() {
+						kit.Fill(ui.Row(c.Key(i)).Height(28).MaxWidth(260).Padding(0, 9).Gap(6), ui.RGBA(255, 255, 255, .16), 8).Border(1, ui.RGBA(255, 255, 255, .22)).Children(func() {
 							nui.Icon(c, "doc", 13).TextColor(k.AccentFG)
 							ui.Text(c, f).FontSize(nui.FSSm).TextColor(k.AccentFG).SingleLine().Shrink(1)
 						})
@@ -134,7 +134,7 @@ func deliverable(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it 
 		if dl.Kind == "image" {
 			ui.Box(c).Size(120, 76).Radius(8).Clip().Shrink(0).Children(func() { picView(c, p, "dlv:"+dl.ID, 120, 76) })
 		} else {
-			ui.Box(c).Size(52, 52).Radius(8).Background(k.Well).Center().Shrink(0).TextColor(k.Text2).Children(func() {
+			kit.Well(c, ui.Box(c).Size(52, 52), 8).Center().Shrink(0).TextColor(k.Text2).Children(func() {
 				nui.Icon(c, iconOr(kindIcon, dl.Kind, "doc"), 22)
 			})
 		}

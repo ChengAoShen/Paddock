@@ -1,32 +1,35 @@
 package main
 
-// paddock default                        list every agent's defaults
-// paddock default AGENT                  show one agent's defaults
-// paddock default AGENT MODEL [--mode M] [--effort E] [--direct] [--device D] [--no-wire]
-// paddock default AGENT --clear          forget them
+// paddock agents defaults: the model, mode and effort Paddock starts each
+// agent program with.
 
 import (
 	"fmt"
-	"log/slog"
 
 	"paddock/internal/agentcfg"
 	"paddock/internal/config"
 )
 
-func init() {
-	register("default", "default [AGENT [MODEL] [--mode M] [--effort E] [--direct] [--device D] [--no-wire] | AGENT --clear]", runDefault)
-}
-
-func runDefault(cfg *config.Config, _ *slog.Logger, args []string) {
-	pos, flags := parseArgs(args, "mode", "effort", "device")
+func runDefault(cfg *config.Config, args []string) {
+	pos, flags := parseArgs(args, []string{"mode", "effort", "device"}, "direct", "no-wire", "clear", "json")
+	if len(pos) > 2 {
+		usageFail("paddock agents defaults [AGENT [MODEL] [--mode M] [--effort E] [--direct] [--device D] [--no-wire]] [--json]")
+	}
 	e := agentcfg.System()
 	d, err := agentcfg.LoadDefaults(e)
 	if err != nil {
 		fatal("defaults: %v", err)
 	}
 	if len(pos) == 0 {
+		if has(flags, "json") {
+			if d == nil {
+				d = agentcfg.Defaults{}
+			}
+			printJSON(d)
+			return
+		}
 		if len(d) == 0 {
-			fmt.Println("No agent defaults yet: `paddock default claude opus` sets one.")
+			fmt.Println("No agent defaults yet: `paddock agents defaults claude opus` sets one.")
 		}
 		for _, id := range d.IDs() {
 			printDefault(id, d[id])
@@ -69,6 +72,10 @@ func runDefault(cfg *config.Config, _ *slog.Logger, args []string) {
 		v.Direct = false
 	}
 	if !changed {
+		if has(flags, "json") {
+			printJSON(v)
+			return
+		}
 		printDefault(a.ID, v)
 		return
 	}
@@ -90,7 +97,7 @@ func runDefault(cfg *config.Config, _ *slog.Logger, args []string) {
 			return
 		}
 		if len(ch) > 0 {
-			fmt.Printf("%s's own config now uses %s too; `paddock restore %s` undoes that.\n", a.Name, v.Model, a.ID)
+			fmt.Printf("%s's own config now uses %s too; `paddock agents restore %s` undoes that.\n", a.Name, v.Model, a.ID)
 		}
 	}
 }

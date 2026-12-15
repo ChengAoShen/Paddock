@@ -36,10 +36,10 @@
     <a href="../conversations/">对话</a>
     <a href="../teams/">团队</a>
     <a href="../board/">看板和关系图</a>
-    <a href="../rules/">计划和规则</a>
+    <a href="../plan/">计划和规则</a>
     <a href="../deliverables/">交付物</a>
     <a href="../worktrees/">工作目录</a>
-    <a href="../subscriptions/">额度和额度池</a>
+    <a href="../quotas/">额度和额度池</a>
     <a href="../routing/">路由与分组</a>
     <a href="../agents/" aria-current="page">Agent 程序</a>
     <a href="../extensions/">扩展</a>
@@ -77,8 +77,8 @@
 <div class="table wide"><table class="progs">
 <thead><tr><th>程序</th><th>验证版本</th><th>开对话</th><th>改动前询问</th><th>改动显示为 diff</th><th>本对话内换模型</th><th>团队工具</th><th>资料库 MCP</th><th>资料库技能</th><th>接入额度池</th></tr></thead>
 <tbody>
-<tr><td><b>Claude Code</b> <code>claude</code></td><td>2.1.340</td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td></tr>
-<tr><td><b>Codex CLI</b> <code>codex</code></td><td>0.172.0</td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td></tr>
+<tr><td><b>Claude Code</b> <code>claude</code><small>没有 ACP：只能接入额度池和同步资料库</small></td><td>2.1.340</td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td></tr>
+<tr><td><b>Codex CLI</b> <code>codex</code><small>没有 ACP：只能接入额度池和同步资料库</small></td><td>0.172.0</td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td></tr>
 <tr><td><b>Gemini CLI (legacy)</b> <code>gemini</code></td><td class="none" colspan="8">还没在 Paddock 里跑过</td><td><span class="yes" title="能">✓</span></td></tr>
 <tr><td><b>Antigravity CLI</b> <code>antigravity</code></td><td class="none" colspan="8">还没在 Paddock 里跑过</td><td><span class="yes" title="能">✓</span></td></tr>
 <tr><td><b>OpenCode</b> <code>opencode</code></td><td>2.4.6</td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td><td><span class="yes" title="能">✓</span></td></tr>
@@ -102,6 +102,11 @@
 <tr><td><b>Cursor CLI</b> <code>cursor</code></td><td class="none" colspan="8">还没在 Paddock 里跑过</td><td><span class="no" title="不能">—</span></td></tr>
 <tr><td><b>Kiro CLI</b> <code>kiro</code></td><td class="none" colspan="8">还没在 Paddock 里跑过</td><td><span class="no" title="不能">—</span></td></tr>
 <tr><td><b>Auggie (Augment)</b> <code>auggie</code></td><td class="none" colspan="8">还没在 Paddock 里跑过</td><td><span class="no" title="不能">—</span></td></tr>
+<tr><td><b>Qoder CLI (China)</b> <code>qodercn</code><small>需要它自己的账号登录</small></td><td class="none" colspan="8">还没在 Paddock 里跑过</td><td><span class="no" title="不能">—</span></td></tr>
+<tr><td><b>Devin</b> <code>devin</code><small>需要它自己的账号登录</small></td><td class="none" colspan="8">还没在 Paddock 里跑过</td><td><span class="no" title="不能">—</span></td></tr>
+<tr><td><b>Kilo</b> <code>kilo</code></td><td class="none" colspan="8">还没在 Paddock 里跑过</td><td><span class="no" title="不能">—</span></td></tr>
+<tr><td><b>MiMo Code</b> <code>mimo</code></td><td class="none" colspan="8">还没在 Paddock 里跑过</td><td><span class="no" title="不能">—</span></td></tr>
+<tr><td><b>Oh My Pi</b> <code>omp</code></td><td class="none" colspan="8">还没在 Paddock 里跑过</td><td><span class="no" title="不能">—</span></td></tr>
 </tbody></table></div>
 <p>这张表和仓库自己的文档来自代码里的同一份记录，记录变了它就跟着变。</p>
 <h2 id="any-model">只有 Claude Code 和 Codex 能用任何模型启动<a class="hash" href="#any-model" aria-hidden="true" tabindex="-1">#</a></h2>

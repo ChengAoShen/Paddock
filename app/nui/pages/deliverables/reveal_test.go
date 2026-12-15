@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -23,7 +23,7 @@ func (r revealing) Reveal(path string) { *r.paths = append(*r.paths, path) }
 func TestDeliverablesRevealsFile(t *testing.T) {
 	zhApp(t, "/deliverables", 1440) // the language and the control row, put back after
 	var got []string
-	b := nui.NewSourceBackend(linkSample{client.NewMock(false)}, nui.Platform{OS: "darwin", Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(linkSample{sample.New(false)}, nui.Platform{OS: "darwin", Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(revealing{b, &got}, nui.Options{Start: "/deliverables", Sync: true})
 	t.Cleanup(a.Close)

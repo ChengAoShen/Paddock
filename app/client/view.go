@@ -17,7 +17,7 @@ const (
 	ViewTerminal     = "terminal"
 )
 
-func checkView(view string) error {
+func CheckView(view string) error {
 	if view != ViewConversation && view != ViewTerminal {
 		return fmt.Errorf("unknown view %q (want conversation or terminal)", view)
 	}
@@ -27,7 +27,7 @@ func checkView(view string) error {
 // SetView switches a session: POST /v1/sessions/{id}/view.
 func (a *Agentd) SetView(ctx context.Context, id, view string) (AgentdMeta, error) {
 	var m AgentdMeta
-	if err := checkView(view); err != nil {
+	if err := CheckView(view); err != nil {
 		return m, err
 	}
 	return m, a.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/view", map[string]string{"view": view}, &m)
@@ -40,29 +40,6 @@ func (l *Live) SetView(ctx context.Context, id, view string) error {
 	}
 	l.notify(Change{Kind: "workspace"})
 	l.notify(Change{Kind: "session", SessionID: id})
-	return nil
-}
-
-// SetView records the view (the sample workspace has no terminals).
-func (m *Mock) SetView(ctx context.Context, id, view string) error {
-	if err := checkView(view); err != nil {
-		return err
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	a := m.agentLocked(id)
-	if a == nil {
-		return fmt.Errorf("no session %s", id)
-	}
-	a.View = view
-	if view == ViewConversation {
-		a.View = ""
-	}
-	if d := m.st.sessions[id]; d != nil {
-		m.syncSessionLocked(d)
-	}
-	m.notify(Change{Kind: "workspace"})
-	m.notify(Change{Kind: "session", SessionID: id})
 	return nil
 }
 

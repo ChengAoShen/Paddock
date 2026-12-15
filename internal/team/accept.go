@@ -10,25 +10,22 @@ import (
 )
 
 // Accepted (验收): the person looked at a finished task's work and took
-// it. A light flag per team, kept in the store's kv ("accepted/<team>" →
-// when); the board's "To accept" column empties as tasks are accepted.
-// New work in the team (a prompt to any of its sessions) reopens it.
-
-const acceptKey = "accepted/" // + team
+// it. Kept on the task's record (store.Team.Accepted, when); the board's
+// "To accept" column empties as tasks are accepted. New work in the team
+// (a prompt to any of its sessions) reopens it.
 
 // acceptedAt is when the team's task was accepted; zero when it is not.
 func (h *Hub) acceptedAt(team string) time.Time {
-	v, err := h.db.GetKV(acceptKey + team)
+	t, err := h.db.Team(team)
 	if err != nil {
 		return time.Time{}
 	}
-	t, _ := time.Parse(time.RFC3339, v)
-	return t
+	return t.Accepted
 }
 
 // Accept marks the team's task accepted (on) or not (off).
 func (h *Hub) Accept(id string, on bool) error {
-	team, err := h.teamOfTask(id)
+	team, err := h.TeamOfTask(id)
 	if err != nil {
 		return err
 	}
@@ -37,10 +34,11 @@ func (h *Hub) Accept(id string, on bool) error {
 		return nil
 	}
 	now := time.Now().UTC().Truncate(time.Second)
-	if err := h.db.PutKV(acceptKey+team, now.Format(time.RFC3339)); err != nil {
+	if _, err := h.db.UpdateTeam(team, func(t *store.Team) { t.Accepted = now }); err != nil {
 		return err
 	}
-	h.teamEvent(team, "accepted", map[string]any{"accepted": true, "time": now})
+	h.TeamEvent(team, "accepted", map[string]any{"accepted": true, "time": now})
+	h.finishTeamDeadlines(team, store.DeadlineDone, "") // deadlines.go
 	return nil
 }
 
@@ -49,22 +47,18 @@ func (h *Hub) reopen(team string) {
 	if team == "" || h.acceptedAt(team).IsZero() {
 		return
 	}
-	_ = h.db.DeleteKV(acceptKey + team)
-	h.teamEvent(team, "accepted", map[string]any{"accepted": false})
+	_, _ = h.db.UpdateTeam(team, func(t *store.Team) { t.Accepted = time.Time{} })
+	h.TeamEvent(team, "accepted", map[string]any{"accepted": false})
 }
 
-// teamOfTask takes the board's task id (a team's id) or a store task's.
-func (h *Hub) teamOfTask(id string) (string, error) {
-	if t, err := h.db.Team(id); err == nil {
-		return t.ID, nil
+// TeamOfTask takes the board's task id: a team's id, or the id of the
+// task record a team was made with before 0.0.22.
+func (h *Hub) TeamOfTask(id string) (string, error) {
+	t, err := h.db.TeamOfTask(id)
+	if err != nil {
+		return "", fmt.Errorf("no task %s: %w", id, store.ErrNotFound)
 	}
-	teams, _ := h.db.Teams()
-	for _, t := range teams {
-		if t.Task == id {
-			return t.ID, nil
-		}
-	}
-	return "", fmt.Errorf("no task %s: %w", id, store.ErrNotFound)
+	return t.ID, nil
 }
 
 // acceptRoutes:
@@ -73,10 +67,10 @@ func (h *Hub) teamOfTask(id string) (string, error) {
 //	POST /v1/tasks/{id}/accept/undo   and takes it back
 func (h *Hub) acceptRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/tasks/{id}/accept", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, map[string]bool{"accepted": true}, notFound(h.Accept(r.PathValue("id"), true)))
+		Reply(w, map[string]bool{"accepted": true}, NotFound(h.Accept(r.PathValue("id"), true)))
 	})
 	mux.HandleFunc("POST /v1/tasks/{id}/accept/undo", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, map[string]bool{"accepted": false}, notFound(h.Accept(r.PathValue("id"), false)))
+		Reply(w, map[string]bool{"accepted": false}, NotFound(h.Accept(r.PathValue("id"), false)))
 	})
 }
 

@@ -91,14 +91,14 @@ func retryText(items []client.Item, now time.Time) string {
 
 // nowDoing is what the agent does at the moment, from the end of the
 // running turn: the step that runs, or a thought; "" when none shows.
-func nowDoing(dir string, items []client.Item) string {
+func nowDoing(dir, home string, items []client.Item) string {
 	for i := len(items) - 1; i >= 0; i-- {
 		it := &items[i]
 		switch {
 		case it.Kind == "user" && !it.Steered:
 			return ""
 		case it.Kind == "tool" && it.Tool != nil && (it.Tool.Status == "in_progress" || it.Tool.Status == "pending"):
-			t := toolTitle(dir, it.Tool)
+			t := toolTitle(dir, home, it.Tool)
 			if it.Tool.Kind == "execute" {
 				return nui.T("Running {0}", strings.Trim(t, "`"))
 			}
@@ -113,7 +113,7 @@ func nowDoing(dir string, items []client.Item) string {
 }
 
 // workText is the working line's words.
-func workText(dir string, items []client.Item, now time.Time) string {
+func workText(dir, home string, items []client.Item, now time.Time) string {
 	head := nui.T("Working…")
 	if t := turnStart(items); !t.IsZero() && now.After(t) {
 		head = nui.T("Working for {0}", spanText(now.Sub(t)))
@@ -121,7 +121,7 @@ func workText(dir string, items []client.Item, now time.Time) string {
 	if r := retryText(items, now); r != "" {
 		return head + " · " + r
 	}
-	if s := nowDoing(dir, items); s != "" {
+	if s := nowDoing(dir, home, items); s != "" {
 		return head + " · " + s
 	}
 	return head

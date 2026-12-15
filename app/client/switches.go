@@ -22,7 +22,7 @@ func accountSwitches(routes []gwRoute, id string, items []Item) (string, []Item)
 	}
 	label := func(r gwRoute) string {
 		if r.Own {
-			return zh(ownSignIn)
+			return Zh(ownSignIn)
 		}
 		if r.Account == "" {
 			return r.Provider
@@ -59,7 +59,7 @@ func accountSwitches(routes []gwRoute, id string, items []Item) (string, []Item)
 		if label(prev) == label(cur) {
 			continue
 		}
-		text := fmt.Sprintf(zh("Switched account: %s → %s"), label(prev), label(cur))
+		text := fmt.Sprintf(Zh("Switched account: %s → %s"), label(prev), label(cur))
 		if why := switchWhy(cur); why != "" {
 			text += " (" + why + ")"
 		}
@@ -67,7 +67,7 @@ func accountSwitches(routes []gwRoute, id string, items []Item) (string, []Item)
 	}
 	last := mine[len(mine)-1]
 	if tier := tierLabel[last.Tier]; tier != "" {
-		return label(last) + " · " + zh(tier), items
+		return label(last) + " · " + Zh(tier), items
 	}
 	return label(last), items
 }
@@ -80,7 +80,7 @@ var whyNames = map[string]string{"used_up": "used up", "error": "it failed", "or
 // not say, its routing note.
 func switchWhy(r gwRoute) string {
 	if s := whyNames[r.Why]; s != "" {
-		return zh(s)
+		return Zh(s)
 	}
 	return r.Reason
 }

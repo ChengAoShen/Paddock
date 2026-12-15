@@ -30,22 +30,16 @@ func compactSession(t *testing.T, env map[string]string, agent string, c *agentc
 		t.Fatal(err)
 	}
 	// a real program's id (goose) is not wired here: its session is direct
-	meta, err := m.Create(context.Background(), CreateRequest{Agent: agent, Dir: t.TempDir(), Direct: agent != "fake"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, err := m.Events(context.Background(), meta.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	meta, ch := create(t, m, CreateRequest{Agent: agent, Dir: t.TempDir(), Direct: agent != "fake"})
 	nextEvent(t, ch, isKind(EventReady))
 	s := m.get(meta.ID)
 	if env[acptest.CommandsEnv] != "" {
+		// cmdsSeen is set after the compact command is noted (or not).
 		for i := 0; i < 300; i++ {
 			s.mu.Lock()
-			got := s.compactCmd
+			seen := s.cmdsSeen
 			s.mu.Unlock()
-			if got != "" {
+			if seen {
 				break
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -176,46 +170,33 @@ func TestAutoCompactTokenThreshold(t *testing.T) {
 	}
 }
 
-func TestAutoCompactBelowThresholdNothing(t *testing.T) {
-	m, s, ch := compactSession(t, compactEnv, "fake", &agentcfg.Compact{At: .8})
-	got := marks(run(t, m, s, ch, "usage 79 100"))
-	if count(got, "compacted") != 0 || count(got, "notice:start") != 0 {
-		t.Fatalf("compacted below the threshold: %v", got)
-	}
-}
-
-// A program with a threshold of its own is left to it.
-func TestAutoCompactNativeProgramNothing(t *testing.T) {
-	m, s, ch := compactSession(t, compactEnv, "goose", &agentcfg.Compact{At: .8})
-	if s.Meta().AutoCompact != nil {
-		t.Errorf("a native program is shown as Paddock-side: %+v", s.Meta().AutoCompact)
-	}
-	got := marks(run(t, m, s, ch, "usage 95 100"))
-	if count(got, "compacted") != 0 || count(got, "notice:start") != 0 {
-		t.Fatalf("doubled a native threshold: %v", got)
-	}
-}
-
-func TestAutoCompactNoCommandNothing(t *testing.T) {
-	m, s, ch := compactSession(t, map[string]string{acptest.CommandsEnv: "review"}, "fake", &agentcfg.Compact{At: .8})
-	got := marks(run(t, m, s, ch, "usage 95 100"))
-	if count(got, "notice:start") != 0 {
-		t.Fatalf("compacted with no command: %v", got)
-	}
-	if r, _ := m.Reported("fake", ""); r.Compact != "" {
-		t.Errorf("compact kept as %q", r.Compact)
-	}
-}
-
-func TestAutoCompactOffNothing(t *testing.T) {
+// No compaction: below the threshold, a program with a threshold of its
+// own (left to it), an agent with no compact command, or turned off.
+func TestAutoCompactNothing(t *testing.T) {
 	off := false
-	m, s, ch := compactSession(t, compactEnv, "fake", &agentcfg.Compact{Auto: &off, At: .8})
-	got := marks(run(t, m, s, ch, "usage 95 100"))
-	if count(got, "notice:start") != 0 {
-		t.Fatalf("compacted although it is off: %v", got)
-	}
-	if s.Meta().AutoCompact != nil {
-		t.Error("shown as active while off")
+	for _, tc := range []struct {
+		name, agent, usage string
+		env                map[string]string
+		c                  agentcfg.Compact
+	}{
+		{"below the threshold", "fake", "usage 79 100", compactEnv, agentcfg.Compact{At: .8}},
+		{"native program", "goose", "usage 95 100", compactEnv, agentcfg.Compact{At: .8}},
+		{"no command", "fake", "usage 95 100", map[string]string{acptest.CommandsEnv: "review"}, agentcfg.Compact{At: .8}},
+		{"off", "fake", "usage 95 100", compactEnv, agentcfg.Compact{Auto: &off, At: .8}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, s, ch := compactSession(t, tc.env, tc.agent, &tc.c)
+			if tc.name != "below the threshold" && s.Meta().AutoCompact != nil {
+				t.Errorf("shown as Paddock-side and active: %+v", s.Meta().AutoCompact)
+			}
+			got := marks(run(t, m, s, ch, tc.usage))
+			if count(got, "compacted") != 0 || count(got, "notice:start") != 0 {
+				t.Fatalf("compacted: %v", got)
+			}
+			if r, _ := m.Reported("fake", ""); tc.name == "no command" && r.Compact != "" {
+				t.Errorf("compact kept as %q", r.Compact)
+			}
+		})
 	}
 }
 

@@ -1,7 +1,7 @@
 package main
 
-// paddock term <session> [--shell | --name N] [--readonly] [--hub ID]
-//              [--conversation]
+// paddock conversations attach <session> [--shell | --name N] [--readonly]
+//                               [--hub ID] [--conversation]
 //
 // Attaches this terminal (raw mode) to a session's terminal: the agent's
 // own interface (the session switches to terminal mode, resuming its
@@ -16,7 +16,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"time"
 
@@ -28,15 +27,11 @@ import (
 	"paddock/internal/remote"
 )
 
-func init() {
-	register("term", "attach this terminal to a session's terminal (agent interface or --shell)", runTerm)
-}
-
 // detachKey (Ctrl-]) detaches without stopping the terminal.
 const detachKey = 0x1d
 
-func runTerm(cfg *config.Config, log *slog.Logger, args []string) {
-	fs := flag.NewFlagSet("term", flag.ExitOnError)
+func runTerm(args []string) {
+	fs := flag.NewFlagSet("conversations attach", flag.ExitOnError)
 	shell := fs.Bool("shell", false, "a shell in the session's directory instead of the agent's interface")
 	name := fs.String("name", "", "terminal name (another shell: --name shell-2)")
 	readonly := fs.Bool("readonly", false, "watch without typing")
@@ -51,7 +46,7 @@ func runTerm(cfg *config.Config, log *slog.Logger, args []string) {
 		_ = fs.Parse(fs.Args()[1:]) // flags may follow the session too
 	}
 	if session == "" || fs.NArg() != 0 {
-		fatal("usage: paddock term <session> [--shell | --name N] [--readonly] [--conversation] [--hub ID] [--agentd ADDR]")
+		usageFail("paddock conversations attach SESSION [--shell | --name N] [--readonly] [--conversation] [--hub ID] [--agentd ADDR]")
 	}
 	tname := *name
 	if tname == "" {
@@ -138,7 +133,7 @@ func runTerm(cfg *config.Config, log *slog.Logger, args []string) {
 	select {
 	case <-detached:
 		tc.Close()
-		fmt.Fprintf(os.Stderr, "\r\ndetached; the terminal keeps running (paddock term %s to come back)\r\n", session)
+		fmt.Fprintf(os.Stderr, "\r\ndetached; the terminal keeps running (paddock conversations attach %s to come back)\r\n", session)
 	case <-copied:
 		if code, ok := tc.ExitCode(); ok {
 			fmt.Fprintf(os.Stderr, "\r\n[%s exited with %d]\r\n", info.Command, code)
@@ -159,7 +154,7 @@ func termClient(ctx context.Context, hubID, via, addr string) *remote.Client {
 	rec, err := store.Get(hubID)
 	if err != nil {
 		if hubID == "" {
-			fatal("no agentd on %s and no paired hub (run `paddock agentd`, or `paddock join`)", addr)
+			fatal("no agent service on %s and no paired Hub (run `paddock hub start`, or `paddock hub connect`)", addr)
 		}
 		fatal("%v", err)
 	}

@@ -4,7 +4,7 @@ import "path/filepath"
 
 var mcodeAgent = &Agent{
 	ID: "mcode", Name: "MiniMax Code", Icon: "minimax", Bin: "mcode",
-	Docs: "https://agent.minimax.io/docs/cli/", ACP: []string{"mcode", "acp"}, ACPNative: true,
+	Docs: "https://agent.minimax.io/docs/cli/", ACP: []string{"mcode", "acp"}, ACPBuiltin: true,
 	Install: []Installer{
 		{Via: "script", OS: unix, Cmd: "curl -fsSL https://filecdn.minimax.chat/public/install.sh | bash"},
 		{Via: "script", OS: []string{"windows"}, Cmd: "irm https://filecdn.minimax.chat/public/install.ps1 | iex"},

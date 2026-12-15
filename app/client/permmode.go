@@ -1,27 +1,16 @@
 package client
 
-import "strings"
+import (
+	"strings"
+
+	"paddock/internal/permmode"
+)
 
 // PermMode reads a member's mode as one of Modes (ask, edits, plan, auto,
-// bypass): Paddock's own id, or a program's own id as the Hub reads it
-// (internal/agentd NormalizeMode and ModeMap: Claude Code's default /
-// acceptEdits / plan / auto / bypassPermissions, Codex's read-only /
-// workspace-write / full-access). "" when it is none of them.
-func PermMode(s string) string {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "ask", "default", "manual", "read-only", "readonly":
-		return "ask"
-	case "edit", "edits", "acceptedits", "auto-edit", "workspace-write":
-		return "edits"
-	case "plan", "read-only-plan":
-		return "plan"
-	case "auto", "自动":
-		return "auto"
-	case "bypass", "bypasspermissions", "full-access", "agent-full-access", "full-auto", "yolo":
-		return "bypass"
-	}
-	return ""
-}
+// bypass): Paddock's own id, a program's own id or the app's words, read
+// through the one table the Hub uses too (internal/permmode). "" when it
+// is none of them.
+func PermMode(s string) string { return clientMode(permmode.Normalize(s)) }
 
 // PermModeFor is PermMode for a program's agent: Codex's own "auto" (its
 // older workspace-write) is edits, not Paddock's auto.
@@ -45,3 +34,12 @@ func legacyMode(permission string) string {
 	}
 	return ""
 }
+
+// Modes are the four modes (ask, edits, auto, bypass) and plan, a switch
+// over one of them: SetMode "plan" turns it on over the mode the agent is
+// in, PlanOff+<mode> turns it off, back to that mode.
+var Modes = []string{"ask", "edits", "plan", "auto", "bypass"}
+
+// PlanOff, followed by the mode beneath (Agent.PlanOver), is SetMode's
+// mode that turns the plan switch off.
+const PlanOff = "plan_off:"

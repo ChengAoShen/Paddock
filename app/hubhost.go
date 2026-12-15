@@ -22,9 +22,12 @@ import (
 // and registry under the Paddock home. One process per home hosts it
 // (hub.lock): if a `paddock hub` already does, the app leaves it be and
 // works through it (offers, permissions and revocations go to the shared
-// registry, which it re-reads), and takes over once it exits. The relay
-// setting (remote.json, PADDOCK_RELAY) is re-read every few seconds and at
-// once after Settings changes it; a change restarts the Hub.
+// registry, which it re-reads), and takes over once it exits (it tries
+// again every few seconds, less often as it goes on). The relay setting
+// (remote.json, PADDOCK_RELAY) is read as hosting starts and again when
+// Settings changes it; a change restarts the Hub. A Hub that stops on its
+// own starts again at once. While the Hub runs as configured nothing is
+// checked on a timer.
 
 type hubHost struct {
 	passMu  sync.Mutex // one pass (or stop) at a time
@@ -46,9 +49,13 @@ var hubHosting = &hubHost{kick: make(chan struct{}, 1), changed: make(chan struc
 // hubStart starts the Hub (a test replaces it to stay off the network).
 var hubStart = hubserve.Start
 
-// hubHostEvery is how often the supervisor re-checks the settings and a
-// busy or failed Hub.
-var hubHostEvery = 3 * time.Second
+// hubHostEvery is how soon the supervisor tries again to host a Hub that
+// another process hosts (busy) or that failed to start; each try waits
+// twice as long, up to hubHostRetryMax.
+var (
+	hubHostEvery    = 3 * time.Second
+	hubHostRetryMax = 30 * time.Second
+)
 
 // setHubHosting turns hosting on (source "This machine") or off.
 func setHubHosting(on bool) {
@@ -108,20 +115,29 @@ func stopHubHosting() {
 }
 
 func (h *hubHost) run(ctx context.Context) {
+	retry := hubHostEvery
 	for ctx.Err() == nil {
 		h.pass(ctx)
 		h.mu.Lock()
-		active := h.want || h.cur != nil
+		want, cur := h.want, h.cur
 		h.mu.Unlock()
 		var tick <-chan time.Time
-		if active {
-			tick = time.After(hubHostEvery)
+		var stopped <-chan struct{}
+		switch {
+		case want && cur == nil:
+			// Busy or failed: try again in a while.
+			tick = time.After(retry)
+			retry = min(2*retry, hubHostRetryMax)
+		case cur != nil:
+			stopped = cur.Done() // stopped on its own: start it again
+			retry = hubHostEvery
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-h.kick:
 		case <-tick:
+		case <-stopped:
 		}
 	}
 }
@@ -182,6 +198,8 @@ func (h *hubHost) pass(ctx context.Context) {
 			// a full device may have this app update itself (hubupdate.go)
 			Self:    remote.HubSelf{Release: appRelease(), Build: "app"},
 			Updater: newAppUpdater(),
+			// agentd in this process says what changed (no re-reads on timers)
+			Changes: localChanges(ad),
 		})
 		if !errors.As(err, &busy) && err != nil {
 			slog.Warn("hub unavailable", "err", err)

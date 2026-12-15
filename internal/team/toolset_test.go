@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"paddock/internal/acp/acptest"
 	"paddock/internal/agentd"
@@ -14,8 +13,9 @@ import (
 )
 
 // A conversation on its own gets the solo tools, a team made to have
-// several (lead_workers) the team's, and a lone agent the team's once a
-// teammate joins.
+// several (lead_workers) the team's; a lone agent keeps the solo tools
+// when a teammate joins, also once the Hub forgot what it said (agentd
+// Meta.Bus), and a new conversation in the team gets the team's.
 func TestToolset(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -43,13 +43,33 @@ func TestToolset(t *testing.T) {
 	if got := set(ts.Lead); got != mcpbus.SetSolo {
 		t.Errorf("a single team's lead: %q", got)
 	}
-	// A teammate joins: the lead's set is the team's.
+	// A teammate joins: the lead keeps its set.
 	lead, _ := e.h.db.Session(ts.Lead)
 	if _, err := e.h.db.UpdateSession(meta.ID, func(x *store.Session) { x.Team = lead.Team }); err != nil {
 		t.Fatal(err)
 	}
-	if got := set(ts.Lead); got != mcpbus.SetTeam {
+	if got := set(ts.Lead); got != mcpbus.SetSolo {
 		t.Errorf("with a teammate: %q", got)
+	}
+	busSet.Delete(busKey{e.h, ts.Lead})
+	if m, _ := e.m.Session(ts.Lead); m.Bus != mcpbus.SetSolo {
+		t.Errorf("recorded %q", m.Bus)
+	}
+	if got := set(ts.Lead); got != mcpbus.SetSolo {
+		t.Errorf("with a teammate, after the Hub forgot: %q", got)
+	}
+	// A conversation that starts in the team gets the team's.
+	third, err := e.m.Create(ctx, agentd.CreateRequest{Agent: "fake", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.idle(t, third.ID, 0)
+	e.h.EnsureRow(third.ID)
+	if _, err := e.h.db.UpdateSession(third.ID, func(x *store.Session) { x.Team = lead.Team }); err != nil {
+		t.Fatal(err)
+	}
+	if got := set(third.ID); got != mcpbus.SetTeam {
+		t.Errorf("new in a team: %q", got)
 	}
 	lw, err := e.h.CreateTeam(ctx, CreateTeamRequest{Dir: t.TempDir(), Template: TemplateLead, Description: "PDT:hi", Lead: MemberSpec{Agent: "fake"}})
 	if err != nil {
@@ -63,7 +83,7 @@ func TestToolset(t *testing.T) {
 // saidBy is what the agent of a session has said so far.
 func saidBy(e *env, id string) string {
 	var b strings.Builder
-	for _, ev := range e.h.readLog(id) {
+	for _, ev := range e.h.ReadLog(id) {
 		if ev.Kind != agentd.EventUpdate {
 			continue
 		}
@@ -82,22 +102,11 @@ func saidBy(e *env, id string) string {
 	return b.String()
 }
 
-// A program that keeps the tools it was first given (the fake, like
-// Codex) is started again on its conversation once it is
-// idle after joining a team, and then lists the team's tools.
-func TestRejoinForTeamTools(t *testing.T) {
-	defer func(p time.Duration) { rejoinPoll = p }(rejoinPoll)
-	rejoinPoll = 20 * time.Millisecond
+// A lone agent that joins a team is not started again and keeps the
+// tools it listed at the start (with team); team runs the team tools.
+func TestJoinKeepsTools(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	set := func(id string) string {
-		t.Helper()
-		r, err := e.h.Call(ctx, id, mcpbus.ToolsetCall, args(map[string]any{}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return r.Joined()
-	}
 	ts, err := e.h.CreateTeam(ctx, CreateTeamRequest{Dir: t.TempDir(), Lead: MemberSpec{Agent: "fake"}})
 	if err != nil {
 		t.Fatal(err)
@@ -107,14 +116,10 @@ func TestRejoinForTeamTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.idle(t, ts.Lead, 1)
-	if s := saidBy(e, ts.Lead); !strings.Contains(s, "tools: ") || strings.Contains(s, "list_teammates") {
-		t.Fatalf("alone, the agent listed %q", s)
+	first := saidBy(e, ts.Lead)
+	if !strings.Contains(first, "tools: ") || strings.Contains(first, "list_agents") || !strings.Contains(first, ",team") {
+		t.Fatalf("alone, the agent listed %q", first)
 	}
-	if got := set(ts.Lead); got != mcpbus.SetSolo {
-		t.Fatalf("alone: %q", got)
-	}
-	// A teammate joins: the next answer is the team's, and the lead is
-	// started again for it.
 	other, err := e.m.Create(ctx, agentd.CreateRequest{Agent: "fake2", Dir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -124,45 +129,40 @@ func TestRejoinForTeamTools(t *testing.T) {
 	if _, err := e.h.db.UpdateSession(other.ID, func(x *store.Session) { x.Team = lead.Team }); err != nil {
 		t.Fatal(err)
 	}
-	if got := set(ts.Lead); got != mcpbus.SetTeam {
-		t.Fatalf("with a teammate: %q", got)
+	if err := e.m.Prompt(ctx, ts.Lead, agentd.PromptRequest{Text: acptest.Script(
+		acptest.Step{Tools: "paddock", Relist: true},
+		acptest.Step{Tool: "team", Args: json.RawMessage(`{"action":"list_agents"}`)})}); err != nil {
+		t.Fatal(err)
 	}
-	waitFor(t, "the note that the team's tools are connected", 30*time.Second, func() bool {
-		for _, ev := range e.h.readLog(ts.Lead) {
-			if ev.Kind == agentd.EventNotice && strings.Contains(string(ev.Data), TeamToolsNote) {
-				return true
-			}
-		}
-		return false
-	})
-	e.idle(t, ts.Lead, 1)
+	e.idle(t, ts.Lead, 2)
+	s := saidBy(e, ts.Lead)
+	if rest := strings.TrimPrefix(s, first); strings.Contains(rest, "list_agents,") || !strings.Contains(rest, ",team") {
+		t.Errorf("after joining, the agent listed %q", rest)
+	}
+	if !strings.Contains(s, "fake2") {
+		t.Errorf("team list_agents did not list the teammate: %q", s)
+	}
 	readies := 0
-	for _, ev := range e.h.readLog(ts.Lead) {
+	for _, ev := range e.h.ReadLog(ts.Lead) {
 		if ev.Kind == agentd.EventReady {
 			readies++
 		}
 	}
-	if readies != 2 {
-		t.Errorf("started %d times, want 2", readies)
-	}
-	if err := e.m.Prompt(ctx, ts.Lead, agentd.PromptRequest{Text: acptest.Script(acptest.Step{Tools: "paddock"})}); err != nil {
-		t.Fatal(err)
-	}
-	e.idle(t, ts.Lead, 2)
-	if s := saidBy(e, ts.Lead); strings.Count(s, "list_teammates") != 1 {
-		t.Errorf("after joining, the agent listed %q", s)
+	if readies != 1 {
+		t.Errorf("started %d times, want 1", readies)
 	}
 }
 
-// The programs the Hub knows by their facts (agentcfg): Qwen Code has
-// the team's set from the start; Claude Code, which asks again when told,
-// is not started again.
+// The programs the Hub knows by their facts (agentcfg): Qwen Code, which
+// lists MCP tools by name only, has the team's set from the start; Claude
+// Code keeps the solo set it started with even once delegated to, and a
+// new conversation delegated to has the team's.
 func TestToolsetByProgram(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	add := func(program string) string {
 		x := store.Session{ID: "s-" + program, Kind: store.KindAgent, Agent: program, Status: agentd.StatusIdle}
-		if err := e.h.db.PutSession(x); err != nil {
+		if err := putRow(e.h.db, x); err != nil {
 			t.Fatal(err)
 		}
 		e.h.mu.Lock()
@@ -188,10 +188,14 @@ func TestToolsetByProgram(t *testing.T) {
 	if _, err := e.h.db.UpdateSession(c, func(x *store.Session) { x.DelegatedBy = q }); err != nil {
 		t.Fatal(err)
 	}
-	if got := set(c); got != mcpbus.SetTeam {
-		t.Errorf("claude delegated to: %q", got)
+	if got := set(c); got != mcpbus.SetSolo {
+		t.Errorf("claude delegated to later: %q", got)
 	}
-	if _, busy := rejoining.Load(busKey{e.h, c}); busy {
-		t.Error("claude is started again; it asks for the tools itself")
+	d := add("codex")
+	if _, err := e.h.db.UpdateSession(d, func(x *store.Session) { x.DelegatedBy = q }); err != nil {
+		t.Fatal(err)
+	}
+	if got := set(d); got != mcpbus.SetTeam {
+		t.Errorf("codex delegated to from the start: %q", got)
 	}
 }

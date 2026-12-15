@@ -13,7 +13,7 @@ import (
 
 	"paddock/internal/agentd"
 	"paddock/internal/netproxy"
-	"paddock/internal/poolshare"
+	"paddock/internal/signinimport"
 )
 
 // ImportError is a refusal of ImportSignIn, with the HTTP status to
@@ -48,7 +48,7 @@ func (h *Hub) ImportSignIn(ctx context.Context, name, kind, key string, hdr http
 	if machine == "" {
 		machine = name
 	}
-	var b poolshare.Bundle
+	var b signinimport.Bundle
 	if err := r.Do(ctx, http.MethodPost, "/v1/signins/export", map[string]string{"kind": kind, "key": key}, &b); err != nil {
 		if strings.Contains(err.Error(), "404 Not Found") {
 			return nil, &ImportError{http.StatusConflict, fmt.Sprintf("Update Paddock on %s to add its sign-ins to the pool", machine)}
@@ -60,7 +60,7 @@ func (h *Hub) ImportSignIn(ctx context.Context, name, kind, key string, hdr http
 	}
 	body, _ := json.Marshal(struct {
 		Machine string `json:"machine"`
-		poolshare.Bundle
+		signinimport.Bundle
 	}{machine, b})
 	gw := strings.TrimRight(h.opts.Gateway, "/")
 	if gw == "" {

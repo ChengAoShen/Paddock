@@ -1,10 +1,11 @@
 package hubserve
 
 import (
-	"os"
 	"testing"
 
-	"paddock/internal/config/hometest"
+	"paddock/internal/team/teamtest"
 )
 
-func TestMain(m *testing.M) { os.Exit(hometest.Run(m)) }
+// The test binary is also the fake agent and the `paddock` MCP server
+// (teamtest), for the Needs-You tests on a real team layer.
+func TestMain(m *testing.M) { teamtest.Main(m, nil) }

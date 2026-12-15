@@ -7,13 +7,13 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"paddock/app/client"
+	"paddock/app/client/sample"
 )
 
 // The Secretary Bot's proposed plan waits as a card in its chat; 取消
 // drops it and writes nothing.
 func TestSecretaryPlanCard(t *testing.T) {
-	a, m := newApp(t, "/session/"+client.MockSecretaryID, false)
+	a, m := newApp(t, "/session/"+sample.MockSecretaryID, false)
 	m.SetSecretary(true)
 	tt := ui.NewTester(a.View, 1440, 1000)
 	frames(tt, 4)
@@ -23,7 +23,7 @@ func TestSecretaryPlanCard(t *testing.T) {
 			t.Fatalf("no %q on the card: %q", s, txt[max(0, len(txt)-25):])
 		}
 	}
-	before, _ := m.Events(context.Background(), "")
+	before, _ := m.Deadlines(context.Background(), "")
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatal(err)
 	}
@@ -31,14 +31,14 @@ func TestSecretaryPlanCard(t *testing.T) {
 	if tt.HasText("Morning CI check") {
 		t.Fatal("the card stayed after Cancel")
 	}
-	if after, _ := m.Events(context.Background(), ""); len(after) != len(before) {
+	if after, _ := m.Deadlines(context.Background(), ""); len(after) != len(before) {
 		t.Fatal("Cancel wrote a plan")
 	}
 }
 
 // The card says a repeat in words with its zone and next run, not cron.
 func TestSecretaryPlanCardWhenInWords(t *testing.T) {
-	a, m := newApp(t, "/session/"+client.MockSecretaryID, false)
+	a, m := newApp(t, "/session/"+sample.MockSecretaryID, false)
 	m.SetSecretary(true)
 	tt := ui.NewTester(a.View, 1440, 1000)
 	frames(tt, 4)

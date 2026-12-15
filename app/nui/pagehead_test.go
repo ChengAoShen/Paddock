@@ -21,10 +21,12 @@ import (
 // starts its title, the line under it and its content at one place
 // (nui.PageColumn, nui.PageHead). The board (its graph fills the panel,
 // no title), a conversation (its own bar) and the browser's open tab (the
-// page itself, edge to edge) lay out their own; /me is the phone's.
+// page itself, edge to edge) lay out their own; /me is the phone's. The
+// browser's page is inside Extensions (/library/browser), under its way
+// back: Extensions' head is the one measured.
 // /quotas is /routing opened scrolled to its subscriptions (docs/archive/PLAN-整修
 // 3.6), its head out of view.
-var headPages = []string{"/sessions", "/plan", "/routing", "/deliverables", "/agents", "/library", "/browser", "/devices", "/settings"}
+var headPages = []string{"/sessions", "/plan", "/routing", "/deliverables", "/agents", "/library", "/devices", "/settings"}
 
 // headBox is where a page's head and content start, in the window's DIPs.
 type headBox struct {
@@ -164,9 +166,13 @@ func diff(a, b color.RGBA) int {
 // Every page's title, the line under it and its content start at the same
 // place, in Chinese and in English, in a wide window and a narrow one: the
 // owner saw Rules, Browser and others sit elsewhere than the rest.
+// -short measures Chinese at 1440 and English at 1000.
 func TestPageHeadsLineUp(t *testing.T) {
 	for _, w := range []int{1440, 1000} {
 		for _, lang := range []string{"zh", "en"} {
+			if testing.Short() && (lang == "zh") != (w == 1440) {
+				continue
+			}
 			var first string
 			var want headBox
 			for _, path := range headPages {

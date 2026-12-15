@@ -51,7 +51,7 @@ func TestRealClaudeLeadCodexWorker(t *testing.T) {
 		for _, msg := range msgs {
 			if !seen[msg.ID] {
 				seen[msg.ID] = true
-				t.Logf("bus: %s -> %s [%s] %s", firstNonEmpty(msg.FromName, msg.From), h.nameOf(msg.To), msg.Kind, msg.Text)
+				t.Logf("bus: %s -> %s [%s] %s", FirstNonEmpty(msg.FromName, msg.From), h.NameOf(msg.To), msg.Kind, msg.Text)
 			}
 		}
 		lead, _ := h.db.Session(ts.Lead)
@@ -64,10 +64,10 @@ func TestRealClaudeLeadCodexWorker(t *testing.T) {
 		time.Sleep(2 * time.Second)
 	}
 	h.Flush()
-	members, _ := h.members(ts.ID)
+	members, _ := h.Members(ts.ID)
 	var codex store.Session
 	for _, x := range members {
-		t.Logf("member %s %s/%s status=%s report=%s: %s", x.Name, x.Agent, x.Model, h.liveStatus(x), x.ReportStatus, x.ReportSummary)
+		t.Logf("member %s %s/%s status=%s report=%s: %s", x.Name, x.Agent, x.Model, h.LiveStatus(x), x.ReportStatus, x.ReportSummary)
 		if x.Agent == "codex" {
 			codex = x
 		}
@@ -122,7 +122,7 @@ func TestRealGatewayTools(t *testing.T) {
 	t.Cleanup(func() { m.Close(); h.Close() })
 	me := store.Session{ID: "real", Kind: store.KindAgent, Dir: dir, Agent: "test"}
 	ctx := context.Background()
-	t.Logf("models: cheap=%s vision=%s image=%s", h.model("cheap"), h.model("vision"), h.model("image"))
+	t.Logf("models: cheap=%s vision=%s image=%s", h.Model("cheap"), h.Model("vision"), h.Model("image"))
 	r, err := h.generateImage(ctx, me, "a small flat icon of a paddock fence, minimal", "1024x1024", "fence.png")
 	if err != nil || r.IsError {
 		t.Fatalf("generate_image: %v %s", err, r.Joined())

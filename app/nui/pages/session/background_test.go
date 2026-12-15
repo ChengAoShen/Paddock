@@ -9,11 +9,12 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 )
 
 // nativeCodexSample runs the sample's Codex sessions through Paddock's own
 // driver (the goal's Pause and Clear then go at once).
-type nativeCodexSample struct{ *client.Mock }
+type nativeCodexSample struct{ *sample.Mock }
 
 func (n nativeCodexSample) Session(ctx context.Context, id string) (*client.SessionDetail, error) {
 	d, err := n.Mock.Session(ctx, id)
@@ -25,7 +26,7 @@ func (n nativeCodexSample) Session(ctx context.Context, id string) (*client.Sess
 
 // sent reports whether text went to the session: a message of the
 // conversation, or one waiting in its queue.
-func sent(t *testing.T, m *client.Mock, id, text string) bool {
+func sent(t *testing.T, m *sample.Mock, id, text string) bool {
 	t.Helper()
 	d := detail(t, m, id)
 	for _, it := range d.Items {
@@ -180,7 +181,7 @@ func TestGoalBar(t *testing.T) {
 		}
 	}
 
-	a, m = newAppOn(t, func(m *client.Mock) client.Source { return nativeCodexSample{m} }, "/session/a-flaky", false)
+	a, m = newAppOn(t, func(m *sample.Mock) client.Source { return nativeCodexSample{m} }, "/session/a-flaky", false)
 	tt = ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	for _, s := range []string{"Goal", "The quota polling test passes 200 runs in a row", "Paused"} {

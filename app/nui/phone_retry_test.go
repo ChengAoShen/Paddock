@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -24,7 +24,7 @@ func (b *retryBackend) PairWith(o string) (string, error) {
 
 // A pasted link that could not reach the Hub is tried again with Retry.
 func TestPhonePairPasteRetry(t *testing.T) {
-	_, sb := pairPhone(t, client.NewEmpty(), "/board")
+	_, sb := pairPhone(t, sample.NewEmpty(), "/board")
 	b := &retryBackend{scanBackend: sb}
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 	t.Cleanup(a.Close)
@@ -58,7 +58,7 @@ func TestPhonePairPasteRetry(t *testing.T) {
 // A scanned code that could not reach the Hub: the toast offers Retry;
 // another failure is said without it.
 func TestPairFailedOffersRetry(t *testing.T) {
-	a, _ := pairPhone(t, client.NewEmpty(), "/board")
+	a, _ := pairPhone(t, sample.NewEmpty(), "/board")
 	tt := phoneTester(a, "/board")
 	retried := 0
 	a.PairFailed(errors.New("relay: could not reach the hub: timeout"), "Studio Mac", func() { retried++ })

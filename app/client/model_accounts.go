@@ -167,17 +167,17 @@ func (a *Account) OnCredits() bool { return a != nil && a.Credits != nil && a.Cr
 // PoolUse is what a session used of one pool account (the gateway's
 // estimate: its requests' part of what the account served in each window).
 type PoolUse struct {
-	Account   string      `json:"account"` // provider · label
-	Requests  int         `json:"requests"`
-	TokensIn  int64       `json:"tokens_in"`
-	TokensOut int64       `json:"tokens_out"`
-	CostUSD   float64     `json:"cost_usd,omitempty"`
-	Windows   []PoolShare `json:"windows,omitempty"`
+	Account   string        `json:"account"` // provider · label
+	Requests  int           `json:"requests"`
+	TokensIn  int64         `json:"tokens_in"`
+	TokensOut int64         `json:"tokens_out"`
+	CostUSD   float64       `json:"cost_usd,omitempty"`
+	Windows   []WindowShare `json:"windows,omitempty"`
 }
 
-// PoolShare is a session's share of one window of an account: Share
+// WindowShare is a session's share of one window of an account: Share
 // percent of the whole window, which is Used percent full.
-type PoolShare struct {
+type WindowShare struct {
 	Kind    string    `json:"kind"`            // 5h | day | week | month
 	Scope   string    `json:"scope,omitempty"` // Opus, Sonnet… for a model's own window
 	Used    float64   `json:"used_percent"`
@@ -212,9 +212,9 @@ type Group struct {
 	AllowScarce bool `json:"allow_scarce,omitempty"`
 	// CrossVendor disables Harness Affinity for this group.
 	CrossVendor bool `json:"cross_vendor,omitempty"`
-	// Seats are the candidates as model + account, in order (Account ""
+	// Slots are the candidates as model + account, in order (Account ""
 	// is any account of the model); Models is then their refs.
-	Seats []GroupSeat `json:"seats,omitempty"`
+	Slots []GroupSlot `json:"seats,omitempty"`
 	// SwitchBelow: move on from an account with less than this percent
 	// left; SwitchAfter: after this many errors in a row (0: off).
 	SwitchBelow int `json:"switch_below,omitempty"`
@@ -307,9 +307,9 @@ type DecisionCode struct {
 	Why     ReasonCode `json:"why"`
 }
 
-// GroupSeat is one candidate of a group: a model ref and, optionally, one
+// GroupSlot is one candidate of a group: a model ref and, optionally, one
 // account (its id within the provider) of that model's provider.
-type GroupSeat struct {
+type GroupSlot struct {
 	Ref     string `json:"ref"`
 	Account string `json:"account,omitempty"`
 }

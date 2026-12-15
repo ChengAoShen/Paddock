@@ -26,46 +26,29 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"paddock/internal/agentd"
+	"paddock/internal/changed"
 	"paddock/internal/config"
-	"paddock/internal/lanshare"
 	"paddock/internal/pairing"
+	"paddock/internal/poollend"
 	"paddock/internal/relay"
 	"paddock/internal/remote"
+	"paddock/internal/team"
 )
 
-// SettingsFile is the Hub's remote settings under the Paddock home:
-// {"relay": "wss://…" | "off", "listen": ":3537"}.
-const SettingsFile = "remote.json"
+// SettingsFile is the Hub's remote settings under the Paddock home
+// (relay.SettingsFile).
+const SettingsFile = relay.SettingsFile
 
-// Settings are where the Hub listens and which relay it uses.
-type Settings struct {
-	Relay  string `json:"relay,omitempty"`  // resolved: "" is no relay
-	Listen string `json:"listen,omitempty"` // e.g. ":3537"
-}
+// Settings are where the Hub listens and which relay it uses
+// (relay.Settings: the team layer reads them too).
+type Settings = relay.Settings
 
-// LoadSettings reads remote.json under home; PADDOCK_RELAY overrides its
-// relay, which relay.URL resolves (unset is relay.DefaultURL, "off" is
-// none). A missing file is the defaults.
-func LoadSettings(home string) (Settings, error) {
-	var s Settings
-	var err error
-	if b, rerr := os.ReadFile(filepath.Join(home, SettingsFile)); rerr == nil {
-		if jerr := json.Unmarshal(b, &s); jerr != nil {
-			err = fmt.Errorf("%s: %w", SettingsFile, jerr)
-		}
-	}
-	if v := os.Getenv("PADDOCK_RELAY"); v != "" {
-		s.Relay = v
-	}
-	s.Relay = relay.URL(s.Relay)
-	if s.Listen == "" {
-		s.Listen = ":" + strconv.Itoa(relay.DefaultLANPort)
-	}
-	return s, err
-}
+// LoadSettings reads remote.json under home (relay.LoadSettings).
+func LoadSettings(home string) (Settings, error) { return relay.LoadSettings(home) }
 
 // RelayFlag reads a --relay value: empty, "off" or "none" is no relay.
 func RelayFlag(v string) string {
@@ -123,7 +106,9 @@ type Options struct {
 	// constants: "approvals", "done", "errors", "quota", "mentions"); nil
 	// sends them all.
 	Notify func(kind string) bool
-	// ApprovalsEvery is how often agentd's approvals are polled; 3s.
+	// ApprovalsEvery is how often the Hub's Needs-You queue is polled
+	// (watchAttention) when agentd runs in another process; 3s. In one
+	// process the watcher waits on agentd's change signal instead.
 	ApprovalsEvery time.Duration
 	// Self is what the Hub tells devices of itself: its Paddock release,
 	// "app" or "cli", its system (OS and Arch default to this machine's).
@@ -131,6 +116,12 @@ type Options struct {
 	// Updater updates this Hub's Paddock at a full device's request; nil:
 	// it cannot from there.
 	Updater remote.HubUpdater
+	// Changes subscribes to agentd's change signals when agentd runs in
+	// this process (agentd.Manager.OnChange): what devices watch is then
+	// read again after a signal instead of on a timer. nil: it is polled.
+	// (The Needs-You queue does not need it: watchAttention reads the team
+	// layer of this process directly and waits on its Changes.)
+	Changes func(fn func(what string)) (stop func())
 }
 
 // LockInfo is what hub.lock says about the process holding it.
@@ -286,8 +277,8 @@ func Start(ctx context.Context, o Options) (*Hub, error) {
 	srv.Proxy(remote.ServiceAgentd, o.Agentd, remote.AgentdPolicy)
 	srv.Proxy(remote.ServiceGateway, o.Gateway, remote.GatewayPolicy)
 	// Machines borrowing the pool: their model requests, on the sharing
-	// listener only (share.go).
-	srv.ProxyAs(remote.ServicePool, o.Gateway, pairing.PermPool, lanshare.PoolPolicy)
+	// listener only (poollend.go).
+	srv.ProxyAs(remote.ServicePool, o.Gateway, pairing.PermPool, poollend.PoolPolicy)
 	// Terminals: full devices type, view-only ones watch (TermService).
 	srv.HandleStream(remote.ServiceTerm, pairing.PermView, remote.TermService(o.Agentd))
 	// Port forwards, for full devices: a loopback port of this machine,
@@ -346,7 +337,14 @@ func Start(ctx context.Context, o Options) (*Hub, error) {
 		goWG(func() { _ = srv.ServeOldRelay(octx, ol) })
 		log.Info("hub: still serving the relay it left", "relay", old.URL, "until", old.Until)
 	}
-	goWG(func() { watchApprovals(ctx, srv, o, log) })
+	if o.Changes != nil {
+		srv.UseChanges()
+		stop := o.Changes(func(string) { srv.Changed() })
+		goWG(func() { <-ctx.Done(); stop() })
+	}
+	// The Needs-You watcher finds agentd's team layer in this process
+	// itself (team.Local) and waits on its Changes; see watchAttention.
+	goWG(func() { watchAttention(ctx, srv, o, log) })
 	goWG(func() { sharePool(ctx, srv, o, log) })
 	log.Info("hub serving", "id", hub.ID(), "name", hub.Name, "listen", ln.Addr().String(), "relay", o.Relay, "addrs", h.Addrs())
 	go func() {
@@ -424,8 +422,29 @@ func PushText(kind string, n int) (body, collapse string, ok bool) {
 	return fmt.Sprintf(many, n), kind, true
 }
 
+// PushTextZh is PushText in Chinese, for devices set to Chinese.
+func PushTextZh(kind string, n int) string {
+	n = max(n, 1)
+	switch kind {
+	case KindApprovals:
+		return fmt.Sprintf("%d 项审批等你处理", n)
+	case KindDone:
+		return fmt.Sprintf("%d 个任务已完成", n)
+	case KindErrors:
+		return fmt.Sprintf("%d 个 Agent 因错误停止", n)
+	case KindQuota:
+		if n == 1 {
+			return "有订阅额度即将用尽"
+		}
+		return fmt.Sprintf("%d 个订阅额度即将用尽", n)
+	case KindMentions:
+		return fmt.Sprintf("%d 条给你的新消息", n)
+	}
+	return ""
+}
+
 // Notify tells devices that n events of kind (not approvals, which
-// watchApprovals follows itself) need a look: in-app to connected ones, a
+// watchAttention follows itself) need a look: in-app to connected ones, a
 // push to the others, if the Hub's Notify option wants that kind. The push
 // leaves the icon's badge alone. It returns how many devices were reached.
 func (h *Hub) Notify(ctx context.Context, kind string, n int) (int, error) {
@@ -441,7 +460,7 @@ func (h *Hub) NotifyPreview(ctx context.Context, kind string, n int, preview *re
 	if h.notify != nil && !h.notify(kind) {
 		return 0, nil
 	}
-	return h.Server.Notify(ctx, remote.Notification{Title: "Paddock", Body: body, Collapse: collapse, Kind: kind, KeepBadge: true, Preview: preview})
+	return h.Server.Notify(ctx, remote.Notification{Title: "Paddock", Body: body, BodyZh: PushTextZh(kind, n), Collapse: collapse, Kind: kind, KeepBadge: true, Preview: preview})
 }
 
 // RunningAgents counts the agents running on this machine (agentd at
@@ -467,68 +486,226 @@ func RunningAgents(ctx context.Context, addr string) (int, error) {
 	return n, nil
 }
 
-// watchApprovals notifies devices when approvals start waiting in agentd:
-// in-app to connected ones, a push through the relay to the others.
-func watchApprovals(ctx context.Context, srv *remote.Server, o Options, log *slog.Logger) {
-	c := remote.Local(remote.LocalOptions{Agentd: o.Agentd})
-	previous := map[string]bool{}
-	t := time.NewTicker(o.ApprovalsEvery)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
+// attentionItem is an item of the Hub's one Needs-You queue (GET
+// /v1/attention, internal/team attention.go), as the watcher reads it.
+type attentionItem struct {
+	ID          string    `json:"id"`
+	Kind        string    `json:"kind"`
+	SubKind     string    `json:"sub_kind"`
+	Agent       string    `json:"agent"`
+	ProjectName string    `json:"project_name"`
+	Title       string    `json:"title"`
+	Detail      string    `json:"detail"`
+	Created     time.Time `json:"created"`
+}
+
+// needsYou: the item waits on the person (what the badge counts): not a
+// message, not finished work to review.
+func (it attentionItem) needsYou() bool { return it.Kind != "message" && it.Kind != "review" }
+
+// attentionKind is the notification kind of a Needs-You item ("" for one
+// that is not notified: a deadline, work to review).
+func attentionKind(it attentionItem) string {
+	switch it.Kind {
+	case "approval":
+		return KindApprovals
+	case "blocked":
+		return KindErrors
+	case "message":
+		return KindMentions
+	}
+	return ""
+}
+
+// AttentionSafety is how often the Needs-You watcher looks when nothing
+// told it of a change, while the team layer runs in this process; a look
+// a change starts comes attentionDebounce after it.
+var (
+	AttentionSafety   = time.Minute
+	attentionDebounce = changed.Debounce{Settle: 300 * time.Millisecond, Gap: time.Second}
+)
+
+// notifier sends a notification to devices (remote.Server).
+type notifier interface {
+	Notify(ctx context.Context, n remote.Notification) (int, error)
+}
+
+// attentionSource reads the Needs-You queue: in-process from the team
+// layer when this process serves agentd (team.Local), with its change
+// signal; else over agentd's API, polled (wake is nil).
+type attentionSource struct {
+	agentd string
+	hub    *team.Hub
+	c      *remote.Client
+}
+
+func (a *attentionSource) wake() *changed.Signal {
+	if a.hub == nil {
+		return nil
+	}
+	return a.hub.Manager().Changes()
+}
+
+// attentionReads counts the watcher's reads of the queue (tests: an idle
+// Hub reads none between its safety looks).
+var attentionReads atomic.Int64
+
+func (a *attentionSource) read(ctx context.Context) ([]attentionItem, error) {
+	attentionReads.Add(1)
+	if a.hub != nil {
+		list := a.hub.Attention()
+		out := make([]attentionItem, len(list))
+		for i, it := range list {
+			out[i] = attentionItem{ID: it.ID, Kind: it.Kind, SubKind: it.SubKind, Agent: it.Agent,
+				ProjectName: it.ProjectName, Title: it.Title, Detail: it.Detail, Created: it.Created}
 		}
-		var pending []agentd.Approval
-		rctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		err := c.Get(rctx, "http://agentd/v1/approvals", &pending)
-		cancel()
+		return out, nil
+	}
+	if a.c == nil {
+		a.c = remote.Local(remote.LocalOptions{Agentd: a.agentd})
+	}
+	var items []attentionItem
+	rctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	err := a.c.Get(rctx, "http://agentd/v1/attention", &items)
+	return items, err
+}
+
+// watchAttention notifies devices of what newly needs the person, read
+// from the Hub's one Needs-You queue (the source the App's queue, its
+// desktop notifications and the Secretary's brief read too): an approval,
+// an agent stopped (blocked, failed, an error, a conflict), a message. In
+// app to connected devices, a push through the relay to the others. An
+// approval's push sets the badge to the Needs-You count and goes only to
+// devices that may answer it.
+//
+// When agentd and its team layer run in this process (the desktop app,
+// `paddock hub --all`) it reads the queue in-process and looks only when
+// agentd's Changes says something happened (an approval asked or
+// answered, a session stopped, a message stored), 300 ms after, at most
+// once a second, and once a minute besides. When agentd runs in another
+// process it asks its API every ApprovalsEvery, as before.
+func watchAttention(ctx context.Context, srv notifier, o Options, log *slog.Logger) {
+	safety := AttentionSafety
+	reg, stopReg := team.LocalChanged.Subscribe()
+	defer stopReg()
+	src := &attentionSource{agentd: o.Agentd}
+	var wake <-chan struct{}
+	stopWake := func() {}
+	defer func() { stopWake() }()
+	var previous map[string]bool // nil until the first read: the baseline
+	d := attentionDebounce
+	t := time.NewTimer(time.Hour)
+	defer t.Stop()
+	first := true
+	for {
+		if h := team.Local(o.Agentd); h != src.hub || first {
+			stopWake()
+			src.hub = h
+			wake, stopWake = src.wake().Subscribe()
+		}
+		every := safety
+		if src.hub == nil {
+			every = o.ApprovalsEvery
+		}
+		if !first {
+			t.Reset(every)
+			select {
+			case <-ctx.Done():
+				return
+			case <-reg:
+				continue // the team layer came or went: read from where it is now
+			case <-t.C:
+				d.Looked()
+			case <-wake:
+				if !d.Wait(ctx, wake) {
+					return
+				}
+			}
+		}
+		first = false
+		items, err := src.read(ctx)
 		if err != nil {
 			continue
 		}
-		current := make(map[string]bool, len(pending))
-		var fresh *agentd.Approval
-		for i := range pending {
-			approval := &pending[i]
-			current[approval.ID] = true
-			if !previous[approval.ID] && (fresh == nil || approval.Created.After(fresh.Created)) {
-				fresh = approval
-			}
-		}
-		previous = current
-		if n := len(pending); fresh != nil && (o.Notify == nil || o.Notify("approvals")) {
-			body := "1 approval waiting"
-			if n > 1 {
-				body = fmt.Sprintf("%d approvals waiting", n)
-			}
-			nctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-			reached, err := srv.Notify(nctx, remote.Notification{Title: "Paddock", Body: body, Badge: n, Collapse: "approvals", Kind: KindApprovals, Need: pairing.PermApprove, Preview: approvalPreview(*fresh)})
-			cancel()
-			log.Info("approvals waiting", "count", n, "notified", reached, "err", err)
-		}
+		previous = notifyAttention(ctx, srv, o, log, items, previous)
 	}
 }
 
-func approvalPreview(ap agentd.Approval) *remote.PushPreview {
-	name := ap.Name
-	if name == "" {
-		name = ap.AgentName
-	}
-	if name == "" {
-		name = ap.Agent
-	}
-	title := remote.PreviewTitle(name, ap.ProjectName, ap.TaskTitle)
-	detail := ap.Title
-	if detail == "" {
-		detail = ap.ToolCall.Title
-	}
-	english, chinese := "Waiting for approval", "等待审批"
-	if ap.Question != nil {
-		english, chinese = "Asked you a question", "向你提了问题"
-		if ap.Question.Message != "" {
-			detail = ap.Question.Message
+// notifyAttention notifies devices of the items new since previous (nil:
+// this read is the baseline) and returns what is there now.
+func notifyAttention(ctx context.Context, srv notifier, o Options, log *slog.Logger, items []attentionItem, previous map[string]bool) map[string]bool {
+	current := make(map[string]bool, len(items))
+	fresh := map[string][]attentionItem{}
+	needs, approvals := 0, 0
+	for _, it := range items {
+		current[it.ID] = true
+		if it.needsYou() {
+			needs++
+		}
+		kind := attentionKind(it)
+		if kind == KindApprovals {
+			approvals++
+		}
+		// The first read is the baseline for stops and messages (a
+		// restart does not tell them again); an approval waiting then is
+		// told, as it always was.
+		if !previous[it.ID] && kind != "" && (previous != nil || kind == KindApprovals) {
+			fresh[kind] = append(fresh[kind], it)
 		}
 	}
-	return remote.NewPushPreview(title, english, chinese, detail)
+	for _, kind := range []string{KindApprovals, KindErrors, KindMentions} {
+		list := fresh[kind]
+		if len(list) == 0 || o.Notify != nil && !o.Notify(kind) {
+			continue
+		}
+		latest := list[0]
+		for _, it := range list {
+			if it.Created.After(latest.Created) {
+				latest = it
+			}
+		}
+		n := needsYouNotification(kind, len(list), approvals, needs, latest)
+		nctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		reached, err := srv.Notify(nctx, n)
+		cancel()
+		log.Info("needs you", "kind", kind, "new", len(list), "notified", reached, "err", err)
+	}
+	return current
+}
+
+// needsYouNotification is the notification for fresh new Needs-You items of kind:
+// for approvals the count of all waiting (approvals) and the badge
+// (needs), for the rest the count of new ones; latest is previewed.
+func needsYouNotification(kind string, fresh, approvals, needs int, latest attentionItem) remote.Notification {
+	n := fresh
+	if kind == KindApprovals {
+		n = approvals
+	}
+	body, collapse, _ := PushText(kind, n)
+	out := remote.Notification{Title: "Paddock", Body: body, BodyZh: PushTextZh(kind, n), Collapse: collapse, Kind: kind,
+		Preview: attentionPreview(kind, latest)}
+	if kind == KindApprovals {
+		out.Badge, out.Need = needs, pairing.PermApprove
+	} else {
+		out.KeepBadge = true
+	}
+	return out
+}
+
+// attentionPreview is the sealed preview of a Needs-You item.
+func attentionPreview(kind string, it attentionItem) *remote.PushPreview {
+	switch kind {
+	case KindApprovals:
+		english, chinese := "Waiting for approval", "等待审批"
+		if it.SubKind == "question" {
+			english, chinese = "Asked you a question", "向你提了问题"
+		}
+		return remote.NewPushPreview(remote.PreviewTitle(it.Agent, it.ProjectName), english, chinese, it.Title)
+	case KindErrors:
+		return remote.NewPushPreview(remote.PreviewTitle(it.Agent, it.ProjectName, it.Title), "Stopped", "已停下", it.Detail)
+	case KindMentions:
+		return remote.NewPushPreview(remote.PreviewTitle(it.Agent, it.ProjectName, it.Title), "Messaged you", "给你发了消息", it.Detail)
+	}
+	return nil
 }

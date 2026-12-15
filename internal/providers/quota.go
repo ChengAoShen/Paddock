@@ -64,21 +64,37 @@ func (p *KeyProvider) PollUsage(ctx context.Context) error {
 	}
 	var lastErr error
 	for _, a := range p.accts {
-		ws, err := p.pollOne(ctx, a)
-		if err != nil {
-			a.State.QuotaFailed(err.Error())
+		if err := p.pollAccount(ctx, a); err != nil {
 			lastErr = err
 			if errors.Is(err, errRetired) {
-				p.quota = quotaSource{}
 				return err
 			}
-			continue
-		}
-		for name, w := range ws {
-			a.State.SetWindow(name, w)
 		}
 	}
 	return lastErr
+}
+
+// PollAccountUsage asks the vendor what is left on key id alone.
+func (p *KeyProvider) PollAccountUsage(ctx context.Context, id string) error {
+	if p.quota.url == "" {
+		return nil
+	}
+	return pollOneOf(ctx, p.accts, id, p.pollAccount)
+}
+
+func (p *KeyProvider) pollAccount(ctx context.Context, a *Account) error {
+	ws, err := p.pollOne(ctx, a)
+	if err != nil {
+		a.State.QuotaFailed(err.Error())
+		if errors.Is(err, errRetired) {
+			p.quota = quotaSource{}
+		}
+		return err
+	}
+	for name, w := range ws {
+		a.State.SetWindow(name, w)
+	}
+	return nil
 }
 
 func (p *KeyProvider) pollOne(ctx context.Context, a *Account) (map[string]pool.Window, error) {
@@ -297,6 +313,28 @@ func (p *CopilotProvider) PollUsage(ctx context.Context) error {
 		}
 	}
 	return lastErr
+}
+
+// PollAccountUsage reads account id's monthly allowances alone.
+func (p *CopilotProvider) PollAccountUsage(ctx context.Context, id string) error {
+	return pollOneOf(ctx, p.Accounts(), id, func(ctx context.Context, a *Account) error {
+		err := p.pollOne(ctx, a)
+		if err != nil {
+			a.State.QuotaFailed(err.Error())
+		}
+		return err
+	})
+}
+
+// pollOneOf reads the usage of accts' account id with read; an id not
+// among them is no error (the account left meanwhile).
+func pollOneOf(ctx context.Context, accts []*Account, id string, read func(context.Context, *Account) error) error {
+	for _, a := range accts {
+		if a.ID == id {
+			return read(ctx, a)
+		}
+	}
+	return nil
 }
 
 // copilotNum is a JSON number or a string of one; absent is unknown.

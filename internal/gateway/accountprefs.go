@@ -15,10 +15,10 @@ import (
 //
 //   - Paused: plan() leaves the account out before anything else looks at
 //     it, so it sets no "try again at" time, and a conversation stuck to
-//     it moves on (stickiness only picks among the seats left). Its usage
+//     it moves on (stickiness only picks among the slots left). Its usage
 //     is still read and shown.
 //   - Priority: after the strategy, the ranking and the fallbacks are
-//     ordered, the seats of one target (one provider and model) are
+//     ordered, the slots of one target (one provider and model) are
 //     partitioned stably, "first" ones before the rest and "last" ones
 //     after. Targets keep their places: a group's model order and an
 //     automatic ranking are never changed by it. Stickiness still wins.
@@ -45,31 +45,31 @@ func priorityRank(p string) int {
 	return 1
 }
 
-// byPriority partitions the seats of each target by their accounts'
-// priority, stably, keeping every target's seats where that target's
-// seats were: the positions a target held are refilled with its seats in
+// byPriority partitions the slots of each target by their accounts'
+// priority, stably, keeping every target's slots where that target's
+// slots were: the positions a target held are refilled with its slots in
 // priority order.
-func (g *Gateway) byPriority(seats []seat) []seat {
-	if len(seats) < 2 {
-		return seats
+func (g *Gateway) byPriority(slots []slot) []slot {
+	if len(slots) < 2 {
+		return slots
 	}
 	g.smu.RLock()
 	set := len(g.cfg.Accounts) > 0
 	g.smu.RUnlock()
 	if !set {
-		return seats
+		return slots
 	}
-	pos := map[int][]int{} // target index -> its positions in seats
-	for i, s := range seats {
+	pos := map[int][]int{} // target index -> its positions in slots
+	for i, s := range slots {
 		pos[s.ti] = append(pos[s.ti], i)
 	}
-	out := slices.Clone(seats)
+	out := slices.Clone(slots)
 	for _, at := range pos {
-		mine := make([]seat, len(at))
+		mine := make([]slot, len(at))
 		for j, i := range at {
-			mine[j] = seats[i]
+			mine[j] = slots[i]
 		}
-		slices.SortStableFunc(mine, func(a, b seat) int {
+		slices.SortStableFunc(mine, func(a, b slot) int {
 			return priorityRank(g.prefsOf(a.t.Provider.ID(), a.a.ID).Priority) - priorityRank(g.prefsOf(b.t.Provider.ID(), b.a.ID).Priority)
 		})
 		for j, i := range at {

@@ -4,9 +4,11 @@ import (
 	"context"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // The board's toolbar floats over the top of its section: the columns and
@@ -22,7 +24,7 @@ func TestToolbarCoversNoCards(t *testing.T) {
 			for _, wd := range []int{1000, 1440} {
 				client.SetLanguage(lang, lang != "zh")
 				nui.SetLang(lang)
-				m := client.NewMock(false)
+				m := sample.New(false)
 				backend := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
 				app := nui.New(backend, nui.Options{Start: "/board?view=" + v.view, Sync: true})
 				app.SaveSettings(func(s *nui.Settings) { s.Language = lang })

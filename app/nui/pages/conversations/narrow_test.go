@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -14,7 +15,7 @@ func TestNarrowListShots(t *testing.T) {
 	client.SetLanguage("zh", false)
 	t.Cleanup(func() { client.SetLanguage("en", true) })
 	for _, w := range []int{1440, 520} {
-		b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+		b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 		a := nui.New(b, nui.Options{Start: "/sessions", Sync: true})
 		a.SaveSettings(func(s *nui.Settings) { s.Language = "zh" })
 		tt := ui.NewTester(a.View, w, 900)

@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -204,7 +205,7 @@ func TestPaletteScopes(t *testing.T) {
 	}
 	tt.Type(">new")
 	tt.Frame()
-	if p := paletteTexts(tt); !has(p, "New task") || has(p, "Go to") || has(p, "Conversations") {
+	if p := paletteTexts(tt); !has(p, "New…") || has(p, "Go to") || has(p, "Conversations") {
 		t.Fatalf("> is not the actions: %q", p)
 	}
 	for range len(">new") {
@@ -269,7 +270,7 @@ func TestConvOrgShots(t *testing.T) {
 			tt.Frame()
 		}
 		start := func(path string) (*nui.App, *ui.Tester) {
-			b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+			b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 			a := nui.New(b, nui.Options{Start: path, Sync: true})
 			t.Cleanup(func() { a.Close(); b.Close() })
 			a.SaveSettings(func(s *nui.Settings) { s.Language = "zh" })

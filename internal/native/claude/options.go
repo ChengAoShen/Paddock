@@ -70,6 +70,9 @@ func (s *session) modeChanged(id string) {
 	}
 	s.mu.Lock()
 	same := s.mode == id
+	if id == modePlan && s.mode != modePlan {
+		s.prePlan = s.mode
+	}
 	s.mode = id
 	s.mu.Unlock()
 	if !same {

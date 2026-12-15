@@ -65,18 +65,17 @@ func routeUnset(environ []string, base, gateway, agent string, set map[string]st
 	return out
 }
 
-// holdRoute puts over the launch of a session of agent through driver
-// what keeps it on its way despite the program's own config: the pool's
+// holdRoute puts over the launch of a session of agent what keeps it on its way despite the program's own config: the pool's
 // gateway again over it, or for a direct session whose program is wired
 // to the gateway, the program's own endpoint.
-func (m *Manager) holdRoute(l *agentcfg.Launch, agent, driver, gateway string, env map[string]string) {
+func (m *Manager) holdRoute(l *agentcfg.Launch, agent, gateway string, env map[string]string) {
 	var o agentcfg.Overrides
 	if gateway != "" {
 		o = agentcfg.PoolOverrides(agent, env)
 	} else {
 		o = agentcfg.DirectOverrides(m.defaultsEnv(), agent, m.opts.Gateway)
 	}
-	l.Over(agent, driver, o)
+	l.Over(agent, o)
 }
 
 // withoutVars is env (KEY=value) without the variables names.

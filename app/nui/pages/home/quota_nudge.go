@@ -47,8 +47,8 @@ func quotaNudge(c *ui.Context, p *nui.Page, accounts []client.Account) {
 			}
 		})
 		ui.Row(c).Wrap().Gap(6).Children(func() {
-			link(c, nui.T("Open schedule"), "/plan", p)
-			if nui.Btn(c, nui.T("New task"), "", nui.BtnGhost, nui.BtnSm).MinWidth(0).AlignSelf(ui.Start).MarginLeft(-10).Tooltip(nui.T("New task")).Clicked() {
+			link(c, nui.T("Open the plan"), "/plan", p)
+			if nui.Btn(c, nui.T("New"), "plus", nui.BtnGhost, nui.BtnSm).MinWidth(0).AlignSelf(ui.Start).MarginLeft(-10).Clicked() {
 				p.App.OpenNew(nui.NewAt{})
 			}
 		})

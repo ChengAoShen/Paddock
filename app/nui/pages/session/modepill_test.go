@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 )
 
 // With bypass already on, each choice under it in the mode menu shows at
@@ -51,7 +52,7 @@ func TestBypassChoicesUnderBypass(t *testing.T) {
 // slowHub takes a mode without showing it yet (the Hub answered, the
 // workspace is not read again), or refuses it when fail is set.
 type slowHub struct {
-	*client.Mock
+	*sample.Mock
 	fail bool
 	sets *int
 }
@@ -69,7 +70,7 @@ func (s slowHub) SetMode(ctx context.Context, id, mode string, minutes int) erro
 func TestModePillShowsChoiceAtOnce(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		sets := 0
-		a, m := newAppOn(t, func(m *client.Mock) client.Source { return slowHub{m, fail, &sets} }, "/session/a-lead", false)
+		a, m := newAppOn(t, func(m *sample.Mock) client.Source { return slowHub{m, fail, &sets} }, "/session/a-lead", false)
 		if err := m.SetMode(t.Context(), "a-lead", "bypass", 0); err != nil {
 			t.Fatal(err)
 		}

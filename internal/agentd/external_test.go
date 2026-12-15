@@ -3,10 +3,8 @@ package agentd
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"paddock/internal/acp"
 )
@@ -25,11 +23,6 @@ func TestExternalApprovals(t *testing.T) {
 	m := e.m
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	feed := m.ApprovalFeed(ctx)
-	if ev := <-feed; ev.Kind != FeedSnapshot {
-		t.Fatalf("first feed event %s", ev.Kind)
-	}
-
 	var mu sync.Mutex
 	got := map[string]AnswerRequest{}
 	answer := func(_ context.Context, a Approval, req AnswerRequest) (Resolution, error) {
@@ -49,20 +42,6 @@ func TestExternalApprovals(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	next := func(kind string) FeedEvent {
-		t.Helper()
-		for {
-			select {
-			case ev := <-feed:
-				if ev.Kind == kind {
-					return ev
-				}
-			case <-time.After(5 * time.Second):
-				t.Fatalf("no %s event", kind)
-			}
-		}
-	}
-	next(FeedApproval)
 	if n := len(m.Approvals()); n != 4 {
 		t.Fatalf("queue has %d items", n)
 	}
@@ -85,10 +64,12 @@ func TestExternalApprovals(t *testing.T) {
 	if err := m.AnswerWith(ctx, "a", AnswerRequest{Decision: "always"}); err != nil {
 		t.Fatal(err)
 	}
-	if r := next(FeedResolved); !strings.Contains(string(r.Data), `"option_id":"continue"`) {
-		t.Fatalf("resolved %s", r.Data)
+	mu.Lock()
+	if got["a"].Decision != "continue" {
+		t.Fatalf("answered %+v", got["a"])
 	}
-	if rules, _ := e.db.Rules(); len(rules) != 0 {
+	mu.Unlock()
+	if rules, _ := e.db.ApprovalRules(); len(rules) != 0 {
 		t.Fatalf("rules made: %+v", rules)
 	}
 	res, _ = m.AnswerBatch(ctx, BatchRequest{Select: &Selector{Type: ApprovalWorkflowLimit, Project: "p1"}, AnswerRequest: AnswerRequest{Decision: "stop"}})

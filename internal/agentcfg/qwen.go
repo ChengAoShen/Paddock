@@ -11,7 +11,8 @@ var qwenAgent = &Agent{
 	ID: "qwen", Name: "Qwen Code", Icon: "qwen", Bin: "qwen",
 	// Qwen Code 0.29.7 (2026-12-09)
 	Can:  &Can{Verified: "0.29.7", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true},
-	Docs: "https://qwenlm.github.io/qwen-code-docs/", ACP: []string{"qwen", "--acp"}, ACPNative: true, LazyTools: true,
+	Docs: "https://qwenlm.github.io/qwen-code-docs/", ACP: []string{"qwen", "--acp"}, ACPBuiltin: true, LazyTools: true,
+	TUI: &TUI{Command: "qwen", Resume: []string{"--resume", "{session}"}, Model: []string{"--model", "{model}"}},
 	Install: []Installer{
 		{Via: "npm", Cmd: "npm install -g @qwen-code/qwen-code"},
 		{Via: "brew", OS: unix, Cmd: "brew install qwen-code"},

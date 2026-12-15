@@ -50,9 +50,6 @@ type HubOptions struct {
 	// nodes of this machine's platform may run. The desktop app never
 	// sets it: its executable is the app.
 	SelfCLI bool
-	// BundledCLI is the CLI shipped with the app for this machine's
-	// platform, if any.
-	BundledCLI string
 	// Manual: never upload or start agentd on SSH nodes, only connect to
 	// one that runs already.
 	Manual bool
@@ -108,7 +105,7 @@ func NewHub(m *agentd.Manager, opts HubOptions) (*Hub, error) {
 		opts.SSHDir = filepath.Join(home, ".ssh")
 	}
 	if opts.Binary == nil {
-		opts.Binary = DefaultBinary(BinarySource{Home: opts.Home, Version: opts.Version, Self: opts.SelfCLI, Bundled: opts.BundledCLI})
+		opts.Binary = DefaultBinary(BinarySource{Home: opts.Home, Version: opts.Version, Self: opts.SelfCLI})
 	}
 	if opts.NodePort == 0 {
 		opts.NodePort = DefaultNodePort
@@ -204,16 +201,10 @@ func (h *Hub) loadMirror() {
 
 // ---- adding and removing nodes ----
 
-// AddSSH registers an SSH node: it connects with the user's ssh setup,
+// AddSSHPassword adds an SSH node: it connects (ssh config and keys),
 // deploys and starts agentd there if needed and keeps it connected.
 // trust is a host key fingerprint the user accepted (see
-// UnknownHostError).
-func (h *Hub) AddSSH(ctx context.Context, host, name, trust string) (Status, error) {
-	return h.AddSSHPassword(ctx, host, name, trust, "")
-}
-
-// AddSSHPassword is AddSSH for a host that takes a password: the password
-// is used once to install the Hub's own key there (see AuthError), then
+// UnknownHostError). For a host that takes a password, password is used once to install the Hub's own key there (see AuthError), then
 // forgotten; every later connection uses the key.
 func (h *Hub) AddSSHPassword(ctx context.Context, host, name, trust, password string) (Status, error) {
 	if host == "" {

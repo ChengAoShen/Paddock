@@ -5,31 +5,36 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"paddock/internal/agentd"
+	"paddock/internal/agents"
 	"paddock/internal/mcpbus"
 	"paddock/internal/store"
-	"paddock/internal/worktree"
 )
 
-// Reclaiming what finished team members hold.
+// Reclaiming idle agents and what finished team members hold.
 //
-// A member a lead delegated to is a session of its own: an agent process
-// and, in a repository, a worktree. When it has finished nothing else
-// ends them, so a lead that delegated to ten leaves ten idle processes and
-// ten checkouts. Two things reclaim them:
+// Every conversation is an agent process and, in a repository, often a
+// worktree. When it has nothing to do nothing else ends the process, so a
+// lead that delegated to ten, or a person with ten old conversations,
+// leaves ten idle processes. Two things reclaim them:
 //
-//   - the idle stop: a member (not a lead, not the secretary or an
-//     advisor, not a conversation the person made) that has been idle for
-//     the configured time (ReclaimSettings, default 30 minutes) with
-//     nothing pending is stopped with agentd's reason "idle": its process
-//     ends, its conversation stays, and the next message to it (from its
-//     lead, a teammate, a review or the person) resumes it;
+//   - the idle stop: any agent conversation (a member, a lead, a
+//     conversation the person made, an advisor, a side thread; never the
+//     secretary) that has been idle for the configured time
+//     (ReclaimSettings, default 30 minutes) with nothing pending (keepAwake)
+//     is stopped with agentd's reason "idle": its process ends, its
+//     conversation stays, and the next message to it (from the person, a
+//     teammate over the bus, a review or a report) resumes it. A
+//     conversation the person stopped is never woken by a message: the
+//     sender is told it reads it once restarted (stoppedNote). The
+//     Hub-wide cap on idle agents (MaxIdleAlive) and the person's "Sleep
+//     idle" actions only touch members (reclaimable);
 //   - the clean action (CleanWorktrees): worktrees are never removed on
 //     their own. The person is shown each finished member's worktree with
 //     what removing it would lose, and removes those they tick; only a
@@ -38,7 +43,7 @@ import (
 
 const reclaimKey = "reclaim/settings"
 
-// DefaultIdleStop is how long a finished member stays up idle.
+// DefaultIdleStop is how long an idle agent stays up.
 const DefaultIdleStop = 30 * time.Minute
 
 const defaultMaxIdleAlive = 4
@@ -46,28 +51,37 @@ const defaultMaxIdleAlive = 4
 // ReclaimSettings are the Hub's settings for idle members
 // (GET/PUT /v1/reclaim).
 type ReclaimSettings struct {
-	// IdleMinutes: a member idle this long is stopped; 0 never. Nil (not
-	// set) is the default, 30.
+	// IdleMinutes: an agent idle this long is stopped (idleStoppable,
+	// keepAwake); 0 never. Nil (not set) is the default, 30.
 	IdleMinutes *int `json:"idle_minutes,omitempty"`
-	// MaxIdleAlive caps idle reclaimable agents across the Hub. Nil is 4.
-	// Zero disables the cap.
+	// MaxIdleAlive caps idle team members (reclaimable) across the Hub.
+	// Nil is 4. Zero disables the cap.
 	MaxIdleAlive *int `json:"max_idle_alive,omitempty"`
 	// AutoMerge: a delegated member's branch is merged into its lead's
 	// when it reports done (automerge.go); nil (not set) is on. A team's
 	// own setting wins.
 	AutoMerge *bool `json:"auto_merge,omitempty"`
-	// AutoClean: the worktree auto-clean rules run (housekeep.go,
-	// wtlife.go); nil is on. Off, no rule runs.
+	// AutoClean: the worktree cleanup conditions apply (housekeep.go,
+	// wtlife.go); nil is on. Off, none applies.
 	AutoClean *bool `json:"auto_clean,omitempty"`
-	// Rules are the auto-clean rules (wtlife.go); one not set is its
-	// default (only RuleMemberMerged on).
-	Rules *WorktreeRules `json:"rules,omitempty"`
+	// Cleanup are the cleanup conditions (wtlife.go); one not set is its
+	// default (only CleanupMemberMerged on).
+	Cleanup *CleanupConditions `json:"rules,omitempty"`
+	// LogKeepDays: an archived conversation no agent runs is purged this
+	// many days after it was archived; 0 never. Nil is 90 (cachegc.go).
+	LogKeepDays *int `json:"log_keep_days,omitempty"`
+	// LogMaxMB caps the conversation logs (sessions/) in MB: the oldest
+	// archived ones go past it; 0 no cap. Nil is 20480.
+	LogMaxMB *int `json:"log_max_mb,omitempty"`
+	// AttachmentsMaxMB caps the attachments folder in MB: unnamed files go
+	// past it; 0 no cap. Nil is 4096.
+	AttachmentsMaxMB *int `json:"attachments_max_mb,omitempty"`
 }
 
-func (s ReclaimSettings) autoMerge() bool { return s.AutoMerge == nil || *s.AutoMerge }
-func (s ReclaimSettings) autoClean() bool { return s.AutoClean == nil || *s.AutoClean }
+func (s ReclaimSettings) autoMerge() bool   { return s.AutoMerge == nil || *s.AutoMerge }
+func (s ReclaimSettings) AutoCleanOn() bool { return s.AutoClean == nil || *s.AutoClean }
 
-// idle is the idle time after which a member stops; 0 for never.
+// idle is the idle time after which an agent stops; 0 for never.
 func (s ReclaimSettings) idle() time.Duration {
 	if s.IdleMinutes == nil {
 		return DefaultIdleStop
@@ -82,7 +96,7 @@ func (s ReclaimSettings) maxIdleAlive() int {
 	return *s.MaxIdleAlive
 }
 
-func (h *Hub) reclaimSettings() ReclaimSettings {
+func (h *Hub) ReclaimSettingsNow() ReclaimSettings {
 	var s ReclaimSettings
 	if v, err := h.db.GetKV(reclaimKey); err == nil {
 		_ = json.Unmarshal([]byte(v), &s)
@@ -92,7 +106,7 @@ func (h *Hub) reclaimSettings() ReclaimSettings {
 
 // SetReclaimSettings saves the settings; what s leaves out stays as it was.
 func (h *Hub) SetReclaimSettings(s ReclaimSettings) (ReclaimSettings, error) {
-	old := h.reclaimSettings()
+	old := h.ReclaimSettingsNow()
 	if s.IdleMinutes == nil {
 		s.IdleMinutes = old.IdleMinutes
 	}
@@ -105,12 +119,26 @@ func (h *Hub) SetReclaimSettings(s ReclaimSettings) (ReclaimSettings, error) {
 	if s.AutoClean == nil {
 		s.AutoClean = old.AutoClean
 	}
-	s.Rules = old.Rules.over(s.Rules)
+	s.Cleanup = old.Cleanup.Over(s.Cleanup)
+	if s.LogKeepDays == nil {
+		s.LogKeepDays = old.LogKeepDays
+	}
+	if s.LogMaxMB == nil {
+		s.LogMaxMB = old.LogMaxMB
+	}
+	if s.AttachmentsMaxMB == nil {
+		s.AttachmentsMaxMB = old.AttachmentsMaxMB
+	}
+	for name, v := range map[string]*int{"log_keep_days": s.LogKeepDays, "log_max_mb": s.LogMaxMB, "attachments_max_mb": s.AttachmentsMaxMB} {
+		if v != nil && (*v < 0 || *v > 1<<20) {
+			return s, BadRequest(errors.New(name + " must be 0 (never) or more"))
+		}
+	}
 	if s.IdleMinutes != nil && (*s.IdleMinutes < 0 || *s.IdleMinutes > 7*24*60) {
-		return s, badRequest(errors.New("idle_minutes: 0 (never) to 10080 (a week)"))
+		return s, BadRequest(errors.New("idle_minutes: 0 (never) to 10080 (a week)"))
 	}
 	if s.MaxIdleAlive != nil && (*s.MaxIdleAlive < 0 || *s.MaxIdleAlive > 100) {
-		return s, badRequest(errors.New("max_idle_alive must be between 0 and 100"))
+		return s, BadRequest(errors.New("max_idle_alive must be between 0 and 100"))
 	}
 	b, _ := json.Marshal(s)
 	return s, h.db.PutKV(reclaimKey, string(b))
@@ -119,7 +147,7 @@ func (h *Hub) SetReclaimSettings(s ReclaimSettings) (ReclaimSettings, error) {
 // reclaimable reports whether x is a member the idle stop may end: one a
 // team started for a part of its work.
 func (h *Hub) reclaimable(x store.Session, meta agentd.Meta) bool {
-	if x.Kind != store.KindAgent || x.Team == "" || x.Status == "handed_off" || meta.Role != "" || meta.SideOf != "" {
+	if x.Kind != store.KindAgent || x.Team == "" || x.Status == "handed_off" || agentd.GrantsOf(meta).IsBot() {
 		return false
 	}
 	switch x.Origin {
@@ -133,11 +161,29 @@ func (h *Hub) reclaimable(x store.Session, meta agentd.Meta) bool {
 	return true
 }
 
-// keepAwake is why an idle member is kept running at now ("" when it may
-// be stopped), idle being the configured time.
+// idleStoppable reports whether the timed idle stop may end x: any agent
+// conversation (a member, a lead, one the person made, an advisor, a side
+// thread) but the secretary (agentd's NoSleep: one per Hub, briefed all
+// the time, and the person expects its answer at once), a sub-agent (it
+// is its parent's process) and a seat handed off or kept as history.
+func (h *Hub) idleStoppable(x store.Session, meta agentd.Meta) bool {
+	switch {
+	case x.Kind == store.KindSubagent || x.Kind == store.KindSecretary:
+		return false
+	case x.Status == "handed_off" || x.Role == RoleHistory || agentd.GrantsOf(meta).NoSleep:
+		return false
+	}
+	return true
+}
+
+// keepAwake is why an idle agent is kept running at now ("" when it may
+// be stopped), idle being the configured time. Never stopped: a running
+// turn (its status), a pending approval or question of its own or one it
+// must answer for a teammate, a background task or live sub-agent, a task
+// it delegated that is not reported yet, and the rest below.
 func (h *Hub) keepAwake(ctx context.Context, x store.Session, meta agentd.Meta, now time.Time, idle time.Duration) string {
 	switch {
-	case idle > 0 && h.rulesOf(x.ID).Reclaim == ReclaimKeep:
+	case idle > 0 && h.seatSettingsOf(x.ID).Reclaim == ReclaimKeep:
 		return "kept running"
 	case meta.Status != agentd.StatusIdle:
 		return "status " + meta.Status // running, waiting for an approval or an answer, starting, stopped
@@ -158,6 +204,21 @@ func (h *Hub) keepAwake(ctx context.Context, x store.Session, meta agentd.Meta, 
 		if a.Session == x.ID {
 			return "approval"
 		}
+		if h.approvalDelegator(a) == x.ID {
+			return "a teammate's approval to answer" // delegated_approval.go
+		}
+	}
+	if kids, err := h.db.Children(x.ID); err == nil {
+		for _, k := range kids {
+			if k.Kind == store.KindSubagent && k.Status == "running" {
+				// a sub-agent it opened still works (bgreconcile.go ends
+				// the rows of those whose task is gone)
+				return "sub-agent"
+			}
+		}
+	}
+	if why := h.openDelegation(x.ID); why != "" {
+		return why
 	}
 	h.mu.Lock()
 	waiting := len(h.waiters[x.ID]) > 0
@@ -190,6 +251,30 @@ func (h *Hub) keepAwake(ctx context.Context, x store.Session, meta agentd.Meta, 
 	return ""
 }
 
+// openDelegation says why a session that delegated work is kept up: a
+// task it gave is not reported yet ("" when none). A doer that runs, is
+// asleep (a message wakes it) or is on a machine that is away still
+// counts; one the person stopped, one that ended and one that is gone do
+// not: they report nothing until restarted, and that report wakes this
+// one like any message.
+func (h *Hub) openDelegation(id string) string {
+	ds, err := h.db.Delegations(store.DelegationQuery{By: id, Open: true, Limit: 50})
+	if err != nil {
+		return ""
+	}
+	for _, d := range ds {
+		if d.Session == id {
+			continue
+		}
+		meta, err := h.m.Session(d.Session)
+		asleep := meta.Status == agentd.StatusStopped && meta.StopReason == agentd.StopIdle
+		if err == nil && (meta.Offline || asleep || agents.ProcessAlive(meta.Status)) {
+			return "open delegation"
+		}
+	}
+	return ""
+}
+
 // A distinct origin persists the policy and keeps earlier delegates reusable.
 const originDelegateOnce = "delegate_once"
 
@@ -208,7 +293,7 @@ func (h *Hub) closeCompletedMember(id string) bool {
 	if err := h.m.StopIdleSession(h.ctx, id); err != nil {
 		return false
 	}
-	h.teamEvent(x.Team, "member_idle", map[string]string{"session": id, "name": x.Name})
+	h.TeamEvent(x.Team, "member_idle", map[string]string{"session": id, "name": x.Name})
 	return true
 }
 
@@ -266,7 +351,7 @@ func (h *Hub) dismiss(ctx context.Context, me store.Session, to string, force bo
 		forced := force && to != "idle"
 		var before MemberWorktree
 		if err == nil && forced && meta.Worktree != "" {
-			before = h.inspectWorktree(ctx, x, meta)
+			before = h.InspectWorktree(ctx, x, meta)
 		}
 		if err == nil {
 			err = h.m.StopMember(ctx, x.ID, forced)
@@ -279,9 +364,9 @@ func (h *Hub) dismiss(ctx context.Context, me store.Session, to string, force bo
 			continue
 		}
 		out.Closed = append(out.Closed, x.ID)
-		h.teamEvent(x.Team, "member_idle", map[string]string{"session": x.ID, "name": x.Name})
+		h.TeamEvent(x.Team, "member_idle", map[string]string{"session": x.ID, "name": x.Name})
 		if meta.Worktree != "" {
-			w := h.inspectWorktree(ctx, x, meta)
+			w := h.InspectWorktree(ctx, x, meta)
 			if forced {
 				out.Worktrees = append(out.Worktrees, before)
 			}
@@ -293,13 +378,14 @@ func (h *Hub) dismiss(ctx context.Context, me store.Session, to string, force bo
 			}
 		}
 	}
-	return jsonResult(out), nil
+	return JSONResult(out), nil
 }
 
-// ReclaimIdle sleeps completed one-shot members, long-idle members and
-// the oldest members over the Hub-wide idle cap. It returns their IDs.
+// ReclaimIdle sleeps completed one-shot members, every agent idle for
+// the set time (idleStoppable, keepAwake) and the oldest members over the
+// Hub-wide idle cap. It returns their IDs.
 func (h *Hub) ReclaimIdle(ctx context.Context, now time.Time) []string {
-	settings := h.reclaimSettings()
+	settings := h.ReclaimSettingsNow()
 	idle, idleCap := settings.idle(), settings.maxIdleAlive()
 	teams, err := h.db.Teams()
 	if err != nil {
@@ -310,7 +396,6 @@ func (h *Hub) ReclaimIdle(ctx context.Context, now time.Time) []string {
 		updated time.Time
 	}
 	var stopped []string
-	var candidates []candidate
 	for _, t := range teams {
 		members, _ := h.db.TeamSessions(t.ID)
 		for _, x := range members {
@@ -318,21 +403,39 @@ func (h *Hub) ReclaimIdle(ctx context.Context, now time.Time) []string {
 				stopped = append(stopped, x.ID)
 			}
 		}
+	}
+	if idle > 0 {
+		metas, _ := h.m.Sessions()
+		for _, meta := range metas {
+			if meta.Status != agentd.StatusIdle || meta.Offline {
+				continue
+			}
+			x, err := h.db.Session(meta.ID)
+			if err != nil || !h.idleStoppable(x, meta) {
+				continue
+			}
+			if h.keepAwake(ctx, x, meta, now, idle) == "" && h.stopIdleMember(ctx, x, idle) {
+				stopped = append(stopped, x.ID)
+			}
+		}
+	}
+	if idleCap <= 0 {
+		return stopped
+	}
+	var candidates []candidate
+	for _, t := range teams {
+		members, _ := h.db.TeamSessions(t.ID)
 		for _, x := range members {
 			meta, err := h.m.Session(x.ID)
 			if err != nil || !h.reclaimable(x, meta) {
 				continue
 			}
-			if idle > 0 && h.keepAwake(ctx, x, meta, now, idle) == "" && h.stopIdleMember(ctx, x, idle) {
-				stopped = append(stopped, x.ID)
-				continue
-			}
-			if idleCap > 0 && h.canSleepUnderIdleCap(ctx, x, meta, now) {
+			if h.canSleepUnderIdleCap(ctx, x, meta, now) {
 				candidates = append(candidates, candidate{x.ID, meta.Updated})
 			}
 		}
 	}
-	if excess := len(candidates) - idleCap; idleCap > 0 && excess > 0 {
+	if excess := len(candidates) - idleCap; excess > 0 {
 		slices.SortStableFunc(candidates, func(a, b candidate) int { return a.updated.Compare(b.updated) })
 		for _, c := range candidates[:excess] {
 			x, err := h.db.Session(c.id)
@@ -349,8 +452,22 @@ func (h *Hub) ReclaimIdle(ctx context.Context, now time.Time) []string {
 	return stopped
 }
 
+// capGrace is how recently a member must have been active, or opened, for
+// the Hub-wide cap to leave it be: the cap stops the oldest, never one a
+// person is looking at or that has just worked.
+const capGrace = time.Minute
+
 func (h *Hub) canSleepUnderIdleCap(ctx context.Context, x store.Session, meta agentd.Meta, now time.Time) bool {
-	return h.rulesOf(x.ID).Reclaim != ReclaimKeep && h.keepAwake(ctx, x, meta, now, 0) == ""
+	if h.seatSettingsOf(x.ID).Reclaim == ReclaimKeep || h.keepAwake(ctx, x, meta, now, 0) != "" {
+		return false
+	}
+	if now.Sub(meta.Updated) < capGrace {
+		return false
+	}
+	if open, last := h.m.Viewed(x.ID); open || now.Sub(last) < capGrace {
+		return false
+	}
+	return true
 }
 
 // sleepIdle stops a team's members that may sleep at now, idle being how
@@ -378,8 +495,10 @@ func (h *Hub) stopIdleMember(ctx context.Context, x store.Session, idle time.Dur
 		h.log.Info("idle stop", "session", x.ID, "err", err)
 		return false
 	}
-	h.log.Info("stopped an idle team member", "session", x.ID, "name", x.Name, "idle", idle)
-	h.teamEvent(x.Team, "member_idle", map[string]string{"session": x.ID, "name": x.Name})
+	h.log.Info("stopped an idle agent", "session", x.ID, "name", x.Name, "idle", idle)
+	if x.Team != "" {
+		h.TeamEvent(x.Team, "member_idle", map[string]string{"session": x.ID, "name": x.Name})
+	}
 	return true
 }
 
@@ -389,7 +508,7 @@ func (h *Hub) stopIdleMember(ctx context.Context, x store.Session, idle time.Dur
 // worktree stay, and a message wakes it. dryRun lists them only.
 func (h *Hub) SleepIdleNow(ctx context.Context, team string, dryRun bool) ([]string, error) {
 	if _, err := h.db.Team(team); err != nil {
-		return nil, notFound(err)
+		return nil, NotFound(err)
 	}
 	return h.sleepIdle(ctx, team, time.Now(), 0, dryRun), nil
 }
@@ -411,20 +530,62 @@ func (h *Hub) SleepAllIdleNow(ctx context.Context, dryRun bool) ([]string, error
 	return out, nil
 }
 
-// reclaimLoop runs ReclaimIdle every minute until the Hub closes.
+// backgroundHeld holds the Hub's background sweeps (the bus sweep that
+// hands unread messages over, the minute's ReclaimIdle): a test that
+// calls ReclaimIdle itself, at a time of its own, is then the only one
+// that acts on idle members.
+var backgroundHeld atomic.Bool
+
+// reclaimEvery is how often the idle stop looks while a program runs.
+var reclaimEvery = time.Minute
+
+// reclaimLoop runs ReclaimIdle every minute until the Hub closes, while
+// a session's program runs. Once two looks in a row found none running
+// (the second ends the background sub-agents the first left in their
+// grace), it parks: no timer, until agentd's Changes says something
+// happened and a program runs again.
 func (h *Hub) reclaimLoop() {
 	defer close(h.reclaimed)
-	t := time.NewTicker(time.Minute)
+	every := reclaimEvery
+	t := time.NewTimer(every)
 	defer t.Stop()
+	quiet := 0 // looks in a row with no program running
 	for {
 		select {
 		case <-h.ctx.Done():
 			return
 		case now := <-t.C:
-			h.ReclaimIdle(h.ctx, now)
-			h.reconcileBackground(h.ctx, now) // bgreconcile.go
+			h.reclaimLooks.Add(1)
+			if !backgroundHeld.Load() {
+				h.ReclaimIdle(h.ctx, now)
+				h.reconcileBackground(h.ctx, now) // bgreconcile.go
+			}
+			if h.m.AnyAlive() {
+				quiet = 0
+			} else if quiet++; quiet >= 2 {
+				if !h.parkReclaim() {
+					return
+				}
+				quiet = 0
+			}
+			t.Reset(every)
 		}
 	}
+}
+
+// parkReclaim waits until a session's program runs; false once the Hub
+// closes.
+func (h *Hub) parkReclaim() bool {
+	wake, stop := h.m.Changes().Subscribe()
+	defer stop()
+	for !h.m.AnyAlive() {
+		select {
+		case <-h.ctx.Done():
+			return false
+		case <-wake:
+		}
+	}
+	return true
 }
 
 // resuming holds the members being resumed (one resume each at a time).
@@ -435,10 +596,10 @@ type resumeKey struct {
 	id string
 }
 
-// resumeIdle resumes a member the idle stop ended, for a message that
+// ResumeIdle resumes a session the idle stop ended, for a message that
 // came for it (the sweep hands the message over once it is up). It
 // reports whether it did; a session the person stopped stays stopped.
-func (h *Hub) resumeIdle(id string) bool {
+func (h *Hub) ResumeIdle(id string) bool {
 	meta, err := h.m.Session(id)
 	if err != nil || meta.Status != agentd.StatusStopped || meta.StopReason != agentd.StopIdle {
 		return false
@@ -458,296 +619,60 @@ func (h *Hub) resumeIdle(id string) bool {
 			return
 		}
 		if _, err := h.m.Resume(h.ctx, id); err != nil {
-			h.log.Warn("resume an idle team member", "session", id, "err", err)
+			h.log.Warn("resume an idle agent", "session", id, "err", err)
 		}
 	}()
 	return true
 }
 
-// ---- worktrees ----
-
-// MemberWorktree is one member's worktree in the clean action.
-type MemberWorktree struct {
-	Session string `json:"session"`
-	Name    string `json:"name"`
-	Path    string `json:"path"`
-	Branch  string `json:"branch,omitempty"`
-	// Changes are its files with uncommitted changes and Unmerged its
-	// commits on none of the bases (Bases: the branches compared with).
-	Changes  int      `json:"changes"`
-	Unmerged int      `json:"unmerged"`
-	Bases    []string `json:"bases,omitempty"`
-	// Safe: clean and merged, offered ticked. Blocked says why it cannot
-	// be removed at all now: "running" (its agent is at work), "error"
-	// (it could not be checked: Error).
-	Safe    bool   `json:"safe"`
-	Blocked string `json:"blocked,omitempty"`
-	Error   string `json:"error,omitempty"`
-	// Removed is set in the answer of a clean that removed it.
-	Removed bool `json:"removed,omitempty"`
-}
-
-// CleanRequest is POST /v1/teams/{id}/worktrees/clean's body.
-type CleanRequest struct {
-	// DryRun only lists the worktrees and what removing each would lose.
-	DryRun bool `json:"dry_run,omitempty"`
-	// Remove are the sessions whose worktrees to remove. Not given: the
-	// safe ones. One that is not safe is removed only when named here.
-	Remove []string `json:"remove,omitempty"`
-}
-
-// CleanResult is the clean action's answer.
-type CleanResult struct {
-	Worktrees []MemberWorktree `json:"worktrees"`
-}
-
-// bases are the branches a member's work is merged into when it is
-// finished: the branch of whoever gave it the task, the lead's, and the
-// repository's branch it started from.
-func (h *Hub) bases(x store.Session, meta agentd.Meta) (branches, checkpoints []string) {
-	add := func(b string) {
-		if b != "" && b != meta.Branch && !slices.Contains(branches, b) {
-			branches = append(branches, b)
-		}
-	}
-	if x.Parent != "" && x.Parent != x.ID {
-		if p, err := h.m.Session(x.Parent); err == nil {
-			add(p.Branch)
-			add(p.RepoBranch)
-		}
-		checkpoints = append(checkpoints, x.Parent) // it branched from a snapshot of its parent
-	}
-	if t, err := h.db.Team(x.Team); err == nil && t.Lead != "" && t.Lead != x.ID {
-		if l, err := h.m.Session(t.Lead); err == nil {
-			add(l.Branch)
-			add(l.RepoBranch)
-		}
-	}
-	add(meta.RepoBranch)
-	return branches, checkpoints
-}
-
-// inspectWorktree checks a session's worktree on its machine: that it is
-// one Paddock made, and what removing it would lose.
-func (h *Hub) inspectWorktree(ctx context.Context, x store.Session, meta agentd.Meta) MemberWorktree {
-	w := MemberWorktree{Session: x.ID, Name: firstNonEmpty(x.Name, x.Title, x.ID), Path: meta.Worktree, Branch: meta.Branch}
-	branches, cps := h.bases(x, meta)
-	w.Bases = branches
-	var in worktree.Inspection
-	var err error
-	if meta.Node != "" {
-		in, err = h.m.InspectWorktree(ctx, x.ID, agentd.InspectWorktreeRequest{Bases: branches, Checkpoints: cps})
-	} else if _, err = worktree.Owned(meta.Repo, meta.Worktree, h.m.WorktreeDir()); err == nil {
-		in, err = worktree.Inspect(meta.Worktree, branches, cps)
-	}
-	if err != nil {
-		w.Blocked, w.Error = "error", err.Error()
-		return w
-	}
-	w.Branch = firstNonEmpty(in.Branch, w.Branch)
-	w.Changes, w.Unmerged, w.Safe = in.Changes, in.Unmerged, in.Safe()
-	switch meta.Status {
-	case agentd.StatusRunning, agentd.StatusWaiting, agentd.StatusStarting, agentd.StatusTerminal:
-		w.Blocked = "running"
-	}
-	if w.Blocked != "" {
-		w.Safe = false
-	}
-	return w
-}
-
-// memberWorktrees are the team's members (not its lead) with a worktree
-// on this machine that still exists, with their sessions.
-func (h *Hub) memberWorktrees(team string) ([]store.Session, []agentd.Meta, error) {
-	t, err := h.db.Team(team)
-	if err != nil {
-		return nil, nil, notFound(fmt.Errorf("no team %s", team))
-	}
-	all, err := h.db.TeamSessions(team)
-	if err != nil {
-		return nil, nil, err
-	}
-	var xs []store.Session
-	var metas []agentd.Meta
-	for _, x := range all {
-		if x.Kind != store.KindAgent || x.ID == t.Lead || x.Role == RoleHistory || x.Status == "handed_off" {
-			continue // a handed-off session's worktree is its successor's
-		}
-		meta, err := h.m.Session(x.ID)
-		if err != nil || meta.Node != "" || meta.Worktree == "" || meta.Repo == "" || !worktree.IsRepo(meta.Worktree) {
-			continue // another machine's, none, or already gone
-		}
-		xs, metas = append(xs, x), append(metas, meta)
-	}
-	return xs, metas, nil
-}
-
-// CleanWorktrees lists the team's member worktrees (DryRun) or removes
-// those asked for: the safe ones, and the others only when named. Each is
-// checked again just before it goes; a running member's never goes.
-func (h *Hub) CleanWorktrees(ctx context.Context, team string, req CleanRequest) (CleanResult, error) {
-	xs, metas, err := h.memberWorktrees(team)
-	if err != nil {
-		return CleanResult{}, err
-	}
-	out := CleanResult{Worktrees: []MemberWorktree{}}
-	for i, x := range xs {
-		w := h.inspectWorktree(ctx, x, metas[i])
-		named := slices.Contains(req.Remove, x.ID)
-		if !req.DryRun && w.Blocked == "" && (named || (req.Remove == nil && w.Safe)) {
-			if err := h.removeWorktree(ctx, x, metas[i], w); err != nil {
-				w.Error = err.Error()
-			} else {
-				w.Removed = true
-				h.teamEvent(team, "worktree_removed", map[string]string{"session": x.ID, "path": w.Path})
-			}
-		}
-		out.Worktrees = append(out.Worktrees, w)
-	}
-	return out, nil
-}
-
-// removeWorktree removes a checked worktree: an idle member is stopped
-// first (its agent works in it). The branch goes too only when nothing on
-// it is unmerged, so a removed worktree with commits keeps them.
-func (h *Hub) removeWorktree(ctx context.Context, x store.Session, meta agentd.Meta, w MemberWorktree) error {
-	if _, err := worktree.Owned(meta.Repo, meta.Worktree, h.m.WorktreeDir()); err != nil {
-		return err
-	}
-	if meta.Status == agentd.StatusIdle {
-		if err := h.m.StopIdleSession(ctx, x.ID); err != nil {
-			return err
-		}
-	}
-	return worktree.Remove(meta.Repo, meta.Worktree, w.Unmerged == 0)
-}
-
-// purgeWorktrees removes the worktrees of conversations being purged
-// that are clean and merged; the others are kept and returned (with why).
-// All are checked before any is removed (a member is compared with its
-// parent's branch, which may be in the same purge).
-func (h *Hub) purgeWorktrees(ids []string) []MemberWorktree {
-	type item struct {
-		meta agentd.Meta
-		w    MemberWorktree
-	}
-	var items []item
-	// a worktree a session not purged works in stays (a hand-off's
-	// successor carries on in its predecessor's)
-	inUse := map[string]bool{}
-	if all, err := h.m.Sessions(); err == nil {
-		for _, s := range all {
-			if s.Worktree != "" && !slices.Contains(ids, s.ID) {
-				inUse[s.Worktree] = true
-			}
-		}
-	}
-	for _, id := range ids {
-		meta, err := h.m.Session(id)
-		if err != nil || meta.Node != "" || meta.Worktree == "" || meta.Repo == "" || inUse[meta.Worktree] || !worktree.IsRepo(meta.Worktree) {
+// StoppedNote tells the sender of a message which of its recipients it
+// will not wake: one the person stopped (or that ended) stays stopped, and
+// one on a machine that is away waits for it. The message stays unread
+// and is handed over once it runs again (the sweep). An idle stop is not
+// named: the message wakes it (ResumeIdle). "" when there are none.
+func (h *Hub) StoppedNote(recips []string) string {
+	var out []string
+	for _, r := range recips {
+		if r == store.ToHuman {
 			continue
 		}
-		x, _ := h.db.Session(id)
-		x.ID = id
-		items = append(items, item{meta, h.inspectWorktree(h.ctx, x, meta)})
-	}
-	var kept []MemberWorktree
-	for _, it := range items {
-		w := it.w
-		if w.Safe {
-			if _, err := worktree.Owned(it.meta.Repo, it.meta.Worktree, h.m.WorktreeDir()); err != nil {
-				w.Error = err.Error()
-			} else if err := worktree.Remove(it.meta.Repo, it.meta.Worktree, true); err != nil {
-				w.Error = err.Error()
-			} else {
-				continue
-			}
+		meta, err := h.m.Session(r)
+		switch {
+		case err != nil:
+		case meta.Offline:
+			out = append(out, fmt.Sprintf("%s's machine is offline; it will read this when it is back.", h.NameOf(r)))
+		case meta.Status == agentd.StatusStopped && meta.StopReason == agentd.StopIdle:
+		case meta.Status == agentd.StatusStopped || meta.Status == agentd.StatusExited || meta.Status == agentd.StatusError:
+			out = append(out, fmt.Sprintf("%s is stopped; it will read this when restarted.", h.NameOf(r)))
 		}
-		h.log.Info("kept the worktree of a purged conversation", "session", w.Session, "path", w.Path,
-			"changes", w.Changes, "unmerged", w.Unmerged, "err", w.Error)
-		kept = append(kept, w)
 	}
-	return kept
+	return strings.Join(out, " ")
 }
 
-// reclaimRoutes:
-//
-//	GET  /v1/reclaim                      ReclaimSettings
-//	PUT  /v1/reclaim                      ReclaimSettings: set them
-//	POST /v1/teams/{id}/worktrees/clean   CleanRequest → CleanResult
-//	POST /v1/teams/{id}/sleep-idle        {dry_run} → {sessions}: put idle members to sleep now
-func (h *Hub) reclaimRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/reclaim", func(w http.ResponseWriter, r *http.Request) {
-		s := h.reclaimSettings()
-		if s.IdleMinutes == nil {
-			n := int(DefaultIdleStop / time.Minute)
-			s.IdleMinutes = &n
-		}
-		cap := s.maxIdleAlive()
-		s.MaxIdleAlive = &cap
-		am, ac := s.autoMerge(), s.autoClean()
-		s.AutoMerge, s.AutoClean = &am, &ac
-		s.Rules = s.Rules.resolved()
-		reply(w, s, nil)
-	})
-	mux.HandleFunc("PUT /v1/reclaim", func(w http.ResponseWriter, r *http.Request) {
-		var s ReclaimSettings
-		if !decode(w, r, &s) {
-			return
-		}
-		v, err := h.SetReclaimSettings(s)
-		if err == nil {
-			ac := v.autoClean()
-			v.AutoClean, v.Rules = &ac, v.Rules.resolved()
-		}
-		reply(w, v, err)
-	})
-	mux.HandleFunc("POST /v1/teams/{id}/worktrees/clean", func(w http.ResponseWriter, r *http.Request) {
-		var req CleanRequest
-		if !decode(w, r, &req) {
-			return
-		}
-		v, err := h.CleanWorktrees(context.WithoutCancel(r.Context()), r.PathValue("id"), req)
-		reply(w, v, err)
-	})
-	mux.HandleFunc("POST /v1/teams/{id}/members/{session}/dismiss", func(w http.ResponseWriter, r *http.Request) {
-		t, err := h.db.Team(r.PathValue("id"))
-		if err != nil {
-			reply(w, nil, notFound(err))
-			return
-		}
-		id := r.PathValue("session")
-		x, err := h.db.Session(id)
-		if err != nil || x.Team != t.ID {
-			reply(w, nil, notFound(fmt.Errorf("no member %s in this team", id)))
-			return
-		}
-		res, err := h.dismiss(context.WithoutCancel(r.Context()), store.Session{ID: t.Lead, Team: t.ID}, id, false)
-		if res.IsError {
-			err = badRequest(errors.New(res.Joined()))
-		}
-		reply(w, json.RawMessage(res.Joined()), err)
-	})
-	mux.HandleFunc("POST /v1/teams/{id}/sleep-idle", func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			DryRun bool `json:"dry_run"`
-		}
-		if !decode(w, r, &req) {
-			return
-		}
-		ids, err := h.SleepIdleNow(context.WithoutCancel(r.Context()), r.PathValue("id"), req.DryRun)
-		reply(w, map[string][]string{"sessions": append([]string{}, ids...)}, err)
-	})
-	mux.HandleFunc("POST /v1/reclaim/sleep-all", func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			DryRun bool `json:"dry_run"`
-		}
-		if r.Body != nil && r.ContentLength != 0 {
-			if !decode(w, r, &req) {
-				return
-			}
-		}
-		ids, err := h.SleepAllIdleNow(context.WithoutCancel(r.Context()), req.DryRun)
-		reply(w, map[string][]string{"sessions": append([]string{}, ids...)}, err)
-	})
+// The storage limits' defaults (internal/checkout cachegc.go).
+const (
+	defaultLogKeepDays = 90
+	defaultLogMaxMB    = 20 << 10 // 20 GB
+	defaultAttMaxMB    = 4 << 10  // 4 GB
+)
+
+func (s ReclaimSettings) LogDays() int {
+	if s.LogKeepDays == nil {
+		return defaultLogKeepDays
+	}
+	return *s.LogKeepDays
+}
+
+func (s ReclaimSettings) LogCapMB() int {
+	if s.LogMaxMB == nil {
+		return defaultLogMaxMB
+	}
+	return *s.LogMaxMB
+}
+
+func (s ReclaimSettings) AttachmentsCapMB() int {
+	if s.AttachmentsMaxMB == nil {
+		return defaultAttMaxMB
+	}
+	return *s.AttachmentsMaxMB
 }

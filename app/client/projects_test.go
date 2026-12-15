@@ -79,22 +79,6 @@ func (h *fakeProjectsHub) serve(t *testing.T) *httptest.Server {
 	return srv
 }
 
-func projectNames(w *Workspace) []string {
-	var out []string
-	for _, p := range w.Projects {
-		n := p.Name
-		if p.Gone {
-			n += " (gone)"
-		}
-		if p.Away {
-			n += " (away)"
-		}
-		out = append(out, n)
-	}
-	slices.Sort(out)
-	return out
-}
-
 // Every way a project is deleted takes it off the lists, on a fresh
 // client too (another device, or after the Hub restarts): what is left
 // of it on the Hub brings it back nowhere.
@@ -170,35 +154,6 @@ func TestProjectsGoneEveryWay(t *testing.T) {
 	}
 }
 
-// The sample keeps the same rule: a project whose conversations are all
-// archived leaves the list; a project marked gone says so.
-func TestMockProjectsFollowArchive(t *testing.T) {
-	m := NewMock(false)
-	ctx := context.Background()
-	w, _ := m.Workspace(ctx)
-	if len(w.Projects) < 2 {
-		t.Fatalf("sample projects %v", projectNames(w))
-	}
-	p := w.Projects[0]
-	n := len(w.Projects)
-	if err := RemoveProject(ctx, m, p.ID); err != nil {
-		t.Fatal(err)
-	}
-	w, _ = m.Workspace(ctx)
-	if len(w.Projects) != n-1 || slices.ContainsFunc(w.Projects, func(x Project) bool { return x.ID == p.ID }) {
-		t.Fatalf("after remove: %v", projectNames(w))
-	}
-	rows, err := m.List(ctx, ConvFilter{Archived: "only"}, "")
-	if err != nil || len(rows) == 0 {
-		t.Fatalf("archived rows %d, %v: the archive must keep them", len(rows), err)
-	}
-	m.SetProjectFolder(w.Projects[0].ID, "gone")
-	w, _ = m.Workspace(ctx)
-	if !w.Projects[0].Gone {
-		t.Fatal("gone mark lost")
-	}
-}
-
 // The Hub marks a session's project gone by its repository's folder, not
 // its worktree's: a repository with removed worktrees stays on the lists
 // while idle; one whose folder was deleted leaves them once nothing in it
@@ -224,4 +179,20 @@ func TestGoneIdleByRepository(t *testing.T) {
 	if g := goneIdle(gone); len(g) != 0 {
 		t.Fatalf("repository deleted, one at work: hidden %v", g)
 	}
+}
+
+func projectNames(w *Workspace) []string {
+	var out []string
+	for _, p := range w.Projects {
+		n := p.Name
+		if p.Gone {
+			n += " (gone)"
+		}
+		if p.Away {
+			n += " (away)"
+		}
+		out = append(out, n)
+	}
+	slices.Sort(out)
+	return out
 }

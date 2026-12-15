@@ -58,10 +58,13 @@ func (f *fixture) devToken() string {
 }
 
 // echoSessions runs a Noise responder on every relay session and echoes.
-func (f *fixture) echoSessions(t *testing.T) {
+func (f *fixture) echoSessions(t *testing.T) { f.echoSessionsUntil(context.Background()) }
+
+// echoSessionsUntil is echoSessions until ctx ends.
+func (f *fixture) echoSessionsUntil(ctx context.Context) {
 	go func() {
 		for {
-			pc, err := f.link.Accept(context.Background())
+			pc, err := f.link.Accept(ctx)
 			if err != nil {
 				return
 			}

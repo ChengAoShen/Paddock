@@ -90,14 +90,14 @@ func TestReviewCardFold(t *testing.T) {
 			"session": "s9", "agent": "codex", "target": "the uncommitted changes", "status": status, "text": "1. a bug", "verdict": "revise", "sent": sent}})
 		return AgentdEvent{Kind: "notice", Time: time.Now(), Data: b}
 	}
-	c.apply(ev("running", false), nil)
-	c.apply(ev("done", false), nil)
-	c.apply(ev("done", true), nil)
-	if len(c.items) != 1 {
-		t.Fatalf("items %+v", c.items)
+	c.Apply(ev("running", false), nil)
+	c.Apply(ev("done", false), nil)
+	c.Apply(ev("done", true), nil)
+	if len(c.Items()) != 1 {
+		t.Fatalf("items %+v", c.Items())
 	}
-	r := c.items[0].Review
-	if c.items[0].Kind != "review" || r == nil || r.Running || !r.Sent || r.By != "Reviewer" || r.Program != "codex" || r.Text != "1. a bug" || r.ID != "rv-1" {
+	r := c.Items()[0].Review
+	if c.Items()[0].Kind != "review" || r == nil || r.Running || !r.Sent || r.By != "Reviewer" || r.Program != "codex" || r.Text != "1. a bug" || r.ID != "rv-1" {
 		t.Fatalf("card %+v", r)
 	}
 }

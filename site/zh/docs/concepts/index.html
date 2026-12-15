@@ -36,10 +36,10 @@
     <a href="../conversations/">对话</a>
     <a href="../teams/">团队</a>
     <a href="../board/">看板和关系图</a>
-    <a href="../rules/">计划和规则</a>
+    <a href="../plan/">计划和规则</a>
     <a href="../deliverables/">交付物</a>
     <a href="../worktrees/">工作目录</a>
-    <a href="../subscriptions/">额度和额度池</a>
+    <a href="../quotas/">额度和额度池</a>
     <a href="../routing/">路由与分组</a>
     <a href="../agents/">Agent 程序</a>
     <a href="../extensions/">扩展</a>
@@ -83,9 +83,9 @@
 <h2 id="review">审查<a class="hash" href="#review" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>审查是一个动作：“看看这些改动”。你选审什么（未提交的改动、与某个分支相比的改动、某一个提交）和由谁审（它自己、团队里另一个 Agent，或者新开一个审查者）。别的 Agent 的意见以卡片回来，带 <strong>发回给作者</strong>。团队成员也可以是审查者：它上面的 Agent 报告完成时，先由它来审。</p>
 <h2 id="rule">规则<a class="hash" href="#rule" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>规则让工作自动开始：<strong>何时</strong>（到了时间、有推送、有 PR、CI 失败、文件变化、webhook、某个 Agent 做完）→ <strong>在哪</strong>（一个已有的 Agent，或者在某个文件夹里新开一个团队）→ <strong>做什么</strong>（一个任务、一个目标、交出结果、一次审查）。规则在 Hub 上运行，放在 <strong>计划</strong> 页里。见<a href="../rules/">计划和规则</a>。</p>
+<p>规则让工作自动开始：<strong>何时</strong>（到了时间、有推送、有 PR、CI 失败、文件变化、webhook、某个 Agent 做完）→ <strong>在哪</strong>（一个已有的 Agent，或者在某个文件夹里新开一个团队）→ <strong>做什么</strong>（一个任务、一个目标、交出结果、一次审查）。规则在 Hub 上运行，放在 <strong>计划</strong> 页里。见<a href="../plan/">计划和规则</a>。</p>
 <h2 id="pool">额度池<a class="hash" href="#pool" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>额度池是 Paddock 用来转发模型请求的账号：通过 Paddock 登录的订阅、API Key、Coding Plan、本地模型，以及你打开了开关的程序自己的登录。Hub 上的网关为每个请求挑模型和账号，一个账号用完就换下一个。见<a href="../subscriptions/">额度和额度池</a>和<a href="../routing/">路由与分组</a>。</p>
+<p>额度池是 Paddock 用来转发模型请求的账号：通过 Paddock 登录的订阅、API Key、Coding Plan、本地模型，以及你打开了开关的程序自己的登录。Hub 上的网关为每个请求挑模型和账号，一个账号用完就换下一个。见<a href="../quotas/">额度和额度池</a>和<a href="../routing/">路由与分组</a>。</p>
 <h2 id="hub">Hub<a class="hash" href="#hub" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Hub 是保存 Agent、对话、规则和额度池的那一台机器。只有一台机器时，它就是 Hub。其他机器替它跑 Agent；手机和别的笔记本与它配对，用来查看和审批。见 <a href="../hub/">Hub 和机器</a>。</p>
 </article>

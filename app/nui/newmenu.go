@@ -1,8 +1,6 @@
 package nui
 
 import (
-	"strings"
-
 	"github.com/egoist/mygo/ui"
 )
 
@@ -10,9 +8,7 @@ import (
 // way to start work. The sidebar's ＋, ⌘N, the palette, a project's
 // "Start agents in this project", a row's "Add an agent…" and the
 // overview's links all open it over the page shown; the board's Graph
-// opens the same menu at its own places. There is no start page: a
-// link to the old one (/new, a deep link or an old bookmark) opens the
-// menu over the page it came from (legacyNewLink).
+// opens the same menu at its own places. There is no start page.
 //
 // The menu itself is in package nui/newmenu, which draws on nui: it
 // registers its drawing here (NewMenuLayer), as pages register theirs.
@@ -59,25 +55,4 @@ func (a *App) newMenuLayer(c *ui.Context, router *ui.Router, phone bool) {
 	}
 	head, rest := splitPath(router.Path())
 	NewMenuLayer(c, &Page{App: a, Router: router, Head: head, Rest: rest, Phone: phone})
-}
-
-// legacyNewLink is a link to the start page there was (head "new"): it
-// opens the menu with what the link said and leaves the route for the
-// page it came from (with none, the overview).
-func legacyNewLink(a *App, r *ui.Route, router *ui.Router) {
-	at := NewAt{Project: r.Query("project"), Parent: r.Query("parent"), Prompt: strings.TrimSpace(r.Query("prompt"))}
-	a.Update(func() {
-		// The page can be built more than once before this runs (each
-		// frame, and while it animates out): only the first, still on
-		// the link, leaves it; another Back would leave the page before.
-		if head, _ := splitPath(router.Path()); head != "new" {
-			return
-		}
-		if router.CanGoBack() {
-			router.Back()
-		} else {
-			router.Replace("/home")
-		}
-		a.OpenNew(at)
-	})
 }

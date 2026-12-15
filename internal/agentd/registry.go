@@ -1,8 +1,10 @@
 package agentd
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,11 +34,12 @@ type Agent struct {
 	// Install tells the user how to get the agent when Command is missing.
 	Install string `json:"install,omitempty"`
 	// Needs is the agent's own program when Command is an adapter run
-	// through npx (Claude Code, Codex, Pi): it must be on PATH as well.
+	// through npx (Pi's pi-acp): it must be on PATH as well.
 	Needs string `json:"needs,omitempty"`
-	// Native names Paddock's built-in driver of the agent's own protocol
-	// ("claude", "codex"), when there is one: sessions can use it instead
-	// of Command (CreateRequest.Driver, the agent's default Driver).
+	// Native names Paddock's driver of the agent's own protocol
+	// ("claude", "codex"), when there is one: its sessions run through it
+	// (NativeAgent), and Command is the program itself, looked for on
+	// PATH to say it is installed.
 	Native string `json:"native,omitempty"`
 	// Installed is filled in when listing: Command (and Needs) were found
 	// on PATH.
@@ -75,117 +78,48 @@ type Agent struct {
 	// Can is what the program was seen doing under Paddock (the catalog's
 	// record, with the version it was run at).
 	Can *agentcfg.Can `json:"can,omitempty"`
+	// MinVersion is the oldest version of the program a session runs on
+	// (agentcfg Agent.Min, else MinVersion); a launch on an older one is
+	// refused.
+	MinVersion string `json:"min_version,omitempty"`
 }
 
-// TUI says how to run an agent's own interface in a terminal, continuing
-// a session's conversation. In the argument lists "{session}" becomes the
-// agent's session id (the ACP session id: the adapters use the agent's
-// own conversation id), "{model}" the session's model, "{gateway}"
-// Paddock's gateway URL and "{paddock}" the Paddock session id.
-type TUI struct {
-	Command string   `json:"command"`
-	Args    []string `json:"args,omitempty"`
-	// Resume continues the conversation {session}; empty when the agent
-	// cannot resume one by id.
-	Resume []string `json:"resume,omitempty"`
-	// New starts a new conversation with the id {session} that Paddock
-	// picks (so conversation mode can load it later).
-	New []string `json:"new,omitempty"`
-	// Model picks the model (when the session has one).
-	Model []string `json:"model,omitempty"`
-	// Gateway points the agent at Paddock's gateway when the session goes
-	// through it (on top of the agent's GatewayEnv, which applies too).
-	Gateway []string `json:"gateway,omitempty"`
-	// Env is added to the agent's environment.
-	Env map[string]string `json:"env,omitempty"`
-}
+// TUI says how to run an agent's own interface in a terminal
+// (agentcfg.TUI).
+type TUI = agentcfg.TUI
 
-// Builtins are the agents Paddock knows how to launch. Claude Code and
-// Codex speak ACP through adapters published by the ACP project;
-// Antigravity CLI, Gemini CLI, OpenCode and Qwen Code speak it natively.
-// Any other ACP agent (e.g. a DeepSeek-native one) is added through
+// Builtins are the agents Paddock knows how to launch: every program of
+// agentcfg's catalog with an ACP command or a driver of Paddock's, as its
+// Agent there says (its adapter or own ACP server, or Paddock's driver;
+// modes, terminal interface). Any other ACP agent is added through
 // agents.json with its command, args and icon key.
 func Builtins() []Agent {
-	claude := Agent{
-		ID: "claude", Name: "Claude Code", Icon: "claudecode", Native: "claude",
-		Command: "npx", Args: []string{"-y", "@agentclientprotocol/claude-agent-acp"},
-		GatewayEnv: agentcfg.Cap("claude").GatewayEnv,
-		Install:    "npm i -g @agentclientprotocol/claude-agent-acp (needs Claude Code signed in)",
-		Needs:      "claude",
-		// claude --resume <id> continues the same session id (unless
-		// --fork-session); --session-id starts one with an id we pick.
-		TUI: &TUI{Command: "claude", Resume: []string{"--resume", "{session}"}, New: []string{"--session-id", "{session}"},
-			Model: []string{"--model", "{model}"}},
-		Modes: &ModeMap{Ask: []string{"default"}, Edit: []string{"acceptEdits"}, Plan: []string{"plan"}, Bypass: []string{"bypassPermissions"},
-			// Claude Code's own auto mode (offered for some models and plans).
-			Auto: []string{"auto"}},
-	}
-	// Reuse the installed Claude Code rather than the adapter's bundled copy.
-	if p, err := exec.LookPath("claude"); err == nil {
-		claude.Env = map[string]string{"CLAUDE_CODE_EXECUTABLE": p}
-	}
-	return withCan(withCatalog([]Agent{
-		claude,
-		{
-			ID: "codex", Name: "Codex", Icon: "codex", Native: "codex",
-			Command: "npx", Args: []string{"-y", "@agentclientprotocol/codex-acp"},
-			GatewayEnv: agentcfg.Cap("codex").GatewayEnv,
-			Install:    "npm i -g @agentclientprotocol/codex-acp (needs Codex signed in)",
-			Needs:      "codex",
-			// The adapter's session id is the Codex thread id: codex resume <id>.
-			TUI: &TUI{Command: "codex", Resume: []string{"resume", "{session}"}, Model: []string{"-m", "{model}"},
-				// The built-in provider: openai_base_url moves no other.
-				Gateway: []string{"-c", `openai_base_url="{gateway}/s/{paddock}/v1"`, "-c", `model_provider="openai"`}},
-			// codex-acp 2.x: read-only / workspace-write / agent (auto review) /
-			// agent-full-access; older: read-only / auto / full-access.
-			// Planning is its collaboration mode (a config option), on top
-			// of read-only.
-			Modes: &ModeMap{Ask: []string{"read-only"}, Edit: []string{"workspace-write", "auto"}, Plan: []string{"read-only"},
-				Bypass:     []string{"agent-full-access", "full-access"},
-				PlanOption: &PlanOption{ID: "collaboration_mode", On: "plan", Off: "default"}},
-		},
-		{
-			// Antigravity CLI's native ACP server (v1.5.0+); it reuses the
-			// sign-in from `agy` (or `agy acp --login`).
-			ID: "antigravity", Name: "Antigravity CLI", Icon: "antigravity",
-			Command: "agy", Args: []string{"acp"},
-			// Through the pool it is given the gateway's Gemini entry and
-			// its key (agentcfg's table), and needs no Google sign-in.
-			GatewayEnv: agentcfg.Cap("antigravity").GatewayEnv,
-			Install:    "install Antigravity CLI, then sign in with `agy` (see antigravity.google/docs/cli/acp.md)",
-			TUI: &TUI{Command: "agy", Resume: []string{"--conversation", "{session}"}, Model: []string{"--model", "{model}"},
-				Gateway: agentcfg.Cap("antigravity").GatewayArgs},
-		},
-		{
-			// Legacy: superseded by Antigravity CLI.
-			ID: "gemini", Name: "Gemini CLI (legacy)", Icon: "geminicli",
-			Command: "gemini", Args: []string{"--acp"},
-			Install: "npm i -g @google/gemini-cli",
-			TUI:     &TUI{Command: "gemini", Resume: []string{"--resume", "{session}"}, Model: []string{"--model", "{model}"}},
-		},
-		{
-			ID: "opencode", Name: "OpenCode", Icon: "opencode",
-			Command: "opencode", Args: []string{"acp"},
-			Install: "npm i -g @opencode/cli", // OpenCode 2 (opencode-ai is 1.x)
-			TUI:     &TUI{Command: "opencode", Resume: []string{"--session", "{session}"}},
-		},
-		{
-			ID: "qwen", Name: "Qwen Code", Icon: "qwen",
-			Command: "qwen", Args: []string{"--acp"},
-			Install: "npm i -g @qwen-code/qwen-code",
-			TUI:     &TUI{Command: "qwen", Resume: []string{"--resume", "{session}"}, Model: []string{"--model", "{model}"}},
-		},
-	}))
-}
-
-// withCan gives each agent the catalog's record of what it can do.
-func withCan(list []Agent) []Agent {
-	for i, a := range list {
-		for _, c := range agentcfg.Agents {
-			if RegistryID(c.ID) == a.ID {
-				list[i].Can = c.Can
+	var list []Agent
+	for _, c := range agentcfg.Agents {
+		if !c.Runs() {
+			continue
+		}
+		a := Agent{ID: c.ID, Name: c.Name, Icon: c.Icon,
+			GatewayEnv: agentcfg.Cap(c.ID).GatewayEnv, Install: c.InstallText(), Native: c.Native, TUI: c.TUI, Modes: c.Modes,
+			NoMCP: c.NoMCP, NoAsk: c.NoAsk, GatewayOnly: c.GatewayOnly, SignIn: c.SignIn, Can: c.Can, MinVersion: cmp.Or(c.Min, c.MinVersion),
+			Env: maps.Clone(c.ACPEnv)}
+		if c.Native != "" {
+			a.Command = c.Bin // run through `paddock acp-native` (NativeAgent)
+		} else {
+			a.Command, a.Args = c.ACP[0], append([]string(nil), c.ACP[1:]...)
+		}
+		if c.RunName != "" {
+			a.Name = c.RunName
+		}
+		if c.ACPBin != "" {
+			if p, err := exec.LookPath(c.ACPBin); err == nil {
+				a.Command, a.Args = p, nil
 			}
 		}
+		if !c.ACPBuiltin && c.Bin != "" && c.Bin != a.Command {
+			a.Needs = c.Bin // the program under its adapter: claude, codex, pi under pi-acp
+		}
+		list = append(list, a)
 	}
 	return list
 }
@@ -198,50 +132,6 @@ func RegistryID(id string) string { return agentcfg.CanonicalID(id) }
 // CanonicalID is RegistryID: every place that takes an agent id accepts
 // any name of the program and goes through it.
 func CanonicalID(id string) string { return agentcfg.CanonicalID(id) }
-
-// catalogModes are the modes of catalog agents whose names the guess gets
-// wrong: Goose's are auto (runs everything), approve and smart_approve, so
-// "ask before changes" found none and left it on auto (seen with Goose 1.62).
-var catalogModes = map[string]*ModeMap{
-	"goose": {Ask: []string{"approve"}, Edit: []string{"smart_approve"}, Bypass: []string{"auto"}},
-	// Kimi Code 2.9.1: default (manual) asks, with the ask rules its
-	// wiring writes (agentcfg kimiAsk), before writes and edits too, and
-	// Paddock lets edits inside the workspace through in edit mode; auto
-	// asks nothing (its yolo still asks before risky commands).
-	"kimi": {Ask: []string{"default"}, Edit: []string{"default"}, Plan: []string{"plan"}, Bypass: []string{"auto"}},
-}
-
-// withCatalog adds the catalog's other ACP agents (Kimi Code, Copilot CLI,
-// Droid, DeepSeek Harness, Codewhale, MiniMax Code, Goose…), started with
-// their own ACP command; they reach the gateway through their wiring
-// (agentcfg), not through GatewayEnv.
-func withCatalog(list []Agent) []Agent {
-	have := map[string]bool{}
-	for _, a := range list {
-		have[a.ID] = true
-	}
-	for _, c := range agentcfg.Agents {
-		if have[RegistryID(c.ID)] || len(c.ACP) == 0 {
-			continue
-		}
-		a := Agent{ID: c.ID, Name: c.Name, Icon: c.Icon, Command: c.ACP[0], Args: append([]string(nil), c.ACP[1:]...),
-			NoMCP: c.NoMCP, NoAsk: c.NoAsk, GatewayOnly: c.GatewayOnly, SignIn: c.SignIn}
-		if c.ACPBin != "" {
-			if p, err := exec.LookPath(c.ACPBin); err == nil {
-				a.Command, a.Args = p, nil
-			}
-		}
-		a.Modes = catalogModes[c.ID]
-		if len(c.Install) > 0 {
-			a.Install = c.Install[0].Cmd
-		}
-		if !c.ACPNative && c.Bin != "" && c.Bin != a.Command {
-			a.Needs = c.Bin // e.g. pi under pi-acp
-		}
-		list = append(list, a)
-	}
-	return list
-}
 
 // Registry holds the known agents: the built-ins, overridden or extended
 // by agents.json in Paddock's home (a JSON array of Agent).
@@ -381,17 +271,14 @@ func (a Agent) envMap(session, gateway string, extra map[string]string) map[stri
 	return m
 }
 
-// NativeAgent is how a session runs agent a through Paddock's built-in
-// driver: this executable with "acp-native <driver>", the agent's own CLI
-// reached the same way it would be (PATH, CLAUDE_CODE_EXECUTABLE), the
-// gateway given the way that driver takes it.
+// NativeAgent is how a session runs agent a through Paddock's driver of
+// its own protocol: this executable with "acp-native <driver>", the
+// agent's own CLI reached the same way it would be (PATH,
+// CLAUDE_CODE_EXECUTABLE). An agent without one is a as it is.
 func NativeAgent(a Agent, self string) Agent {
 	if a.Native == "" || self == "" {
 		return a
 	}
 	a.Command, a.Args = self, []string{"acp-native", a.Native}
-	if a.Native == "codex" {
-		a.GatewayEnv = map[string]string{"PADDOCK_CODEX_BASE_URL": "{gateway}/s/{session}/v1"}
-	}
 	return a
 }

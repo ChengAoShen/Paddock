@@ -12,6 +12,7 @@ import (
 
 	"paddock/internal/agentd"
 	"paddock/internal/team"
+	"paddock/internal/team/secretary"
 )
 
 // Install opens the engine on agentd with the team layer and adds its
@@ -49,7 +50,9 @@ func Install(m *agentd.Manager, h *team.Hub, opts Options) (*Engine, error) {
 	}
 	m.AddRoutes(e.Routes)
 	h.SetProgress(e.Progress) // the snapshot's Task.Step/Of
-	h.SetPlans(planRules{e})  // the Secretary's plan tools
+	if sec := secretary.Of(h); sec != nil {
+		sec.SetAutoRules(autoRules{e}) // the Secretary's plan tools
+	}
 	return e, nil
 }
 
@@ -193,7 +196,7 @@ func (e *Engine) Routes(mux *http.ServeMux) {
 		reply(w, list, err)
 	})
 	mux.HandleFunc("POST /v1/workflows/rules", func(w http.ResponseWriter, r *http.Request) {
-		var x Rule
+		var x AutoRule
 		if !decode(w, r, &x) {
 			return
 		}
@@ -206,7 +209,7 @@ func (e *Engine) Routes(mux *http.ServeMux) {
 		reply(w, x, err)
 	})
 	mux.HandleFunc("PUT /v1/workflows/rules/{id}", func(w http.ResponseWriter, r *http.Request) {
-		var x Rule
+		var x AutoRule
 		if !decode(w, r, &x) {
 			return
 		}
@@ -313,7 +316,7 @@ type StepInfo struct {
 // run times, last results).
 type Board struct {
 	Runs      []BoardItem `json:"runs"`
-	Rules     []Rule      `json:"rules"`
+	Rules     []AutoRule  `json:"rules"`
 	Approvals []Pending   `json:"approvals"`
 	NextRun   *time.Time  `json:"next_run,omitempty"`
 }

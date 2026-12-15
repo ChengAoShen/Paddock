@@ -9,8 +9,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"paddock/internal/acp/acptest"
 )
 
 // holdGateway is a gateway that says every session waits for allowance
@@ -35,20 +33,8 @@ func holdGatewayAt(t *testing.T, home string, wait time.Duration, held *atomic.B
 			"message": "Out of allowance for pool/m", "resting": []map[string]any{{"provider": "pool", "account": "a@x", "why": "used_up", "until": now.Add(wait)}}})
 	}))
 	t.Cleanup(gw.Close)
-	reg := &Registry{agents: map[string]Agent{}}
-	env := map[string]string{}
-	for _, kv := range acptest.Env() {
-		k, v, _ := strings.Cut(kv, "=")
-		env[k] = v
-	}
-	reg.Add(Agent{ID: "fake", Name: "Fake", Icon: "fake", Command: acptest.Command(), Args: acptest.Args(), Env: env})
 	start := func() *Manager {
-		m, err := New(Options{Home: home, Registry: reg, Gateway: gw.URL})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(m.Close)
-		return m
+		return managerWith(t, Options{Home: home, Gateway: gw.URL}, fakeAgent("fake", "Fake"))
 	}
 	return start(), start
 }
@@ -62,15 +48,7 @@ func TestAllowanceWaitAfterRestart(t *testing.T) {
 	var held atomic.Bool
 	held.Store(true)
 	m, restart := holdGatewayAt(t, t.TempDir(), 1500*time.Millisecond, &held)
-	ctx := context.Background()
-	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir(), Pool: true, Prompt: &PromptRequest{Text: "hello"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, err := m.Events(ctx, meta.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	meta, ch := create(t, m, CreateRequest{Agent: "fake", Dir: t.TempDir(), Pool: true, Prompt: &PromptRequest{Text: "hello"}})
 	until(t, m, ch, "", isKind(EventAllowance)) // waiting
 	m.Close()
 	held.Store(false)
@@ -112,14 +90,7 @@ func TestAllowanceWaitStoppedAfterRestart(t *testing.T) {
 	held.Store(true)
 	m, restart := holdGatewayAt(t, t.TempDir(), 600*time.Millisecond, &held)
 	ctx := context.Background()
-	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir(), Pool: true, Prompt: &PromptRequest{Text: "hello"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, err := m.Events(ctx, meta.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	meta, ch := create(t, m, CreateRequest{Agent: "fake", Dir: t.TempDir(), Pool: true, Prompt: &PromptRequest{Text: "hello"}})
 	until(t, m, ch, "", isKind(EventAllowance))
 	m.Close()
 	m2 := restart()
@@ -129,7 +100,7 @@ func TestAllowanceWaitStoppedAfterRestart(t *testing.T) {
 	if got, _ := m2.Session(meta.ID); got.Allowance != nil {
 		t.Fatalf("still waits: %+v", got.Allowance)
 	}
-	time.Sleep(1200 * time.Millisecond)
+	time.Sleep(800 * time.Millisecond) // past the 600 ms wait and its margins
 	if m2.get(meta.ID) != nil {
 		t.Fatal("resumed after a Stop")
 	}
@@ -147,15 +118,7 @@ func TestAllowanceWaitThenGoesOn(t *testing.T) {
 	var held atomic.Bool
 	held.Store(true)
 	m := holdGateway(t, 400*time.Millisecond, &held)
-	ctx := context.Background()
-	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir(), Pool: true, Prompt: &PromptRequest{Text: "hello"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, err := m.Events(ctx, meta.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	meta, ch := create(t, m, CreateRequest{Agent: "fake", Dir: t.TempDir(), Pool: true, Prompt: &PromptRequest{Text: "hello"}})
 	var end map[string]any
 	until(t, m, ch, "", func(e Event) bool {
 		if e.Kind == EventTurnEnd {
@@ -200,14 +163,7 @@ func TestAllowanceWaitCancelled(t *testing.T) {
 	held.Store(true)
 	m := holdGateway(t, 300*time.Millisecond, &held)
 	ctx := context.Background()
-	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir(), Pool: true, Prompt: &PromptRequest{Text: "hello"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, err := m.Events(ctx, meta.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	meta, ch := create(t, m, CreateRequest{Agent: "fake", Dir: t.TempDir(), Pool: true, Prompt: &PromptRequest{Text: "hello"}})
 	until(t, m, ch, "", isKind(EventTurnEnd))
 	if err := m.Cancel(ctx, meta.ID); err != nil {
 		t.Fatal(err)
@@ -216,7 +172,7 @@ func TestAllowanceWaitCancelled(t *testing.T) {
 	if got, _ := m.Session(meta.ID); got.Allowance != nil {
 		t.Fatalf("still waits: %+v", got.Allowance)
 	}
-	time.Sleep(600 * time.Millisecond)
+	time.Sleep(400 * time.Millisecond) // past the 300 ms wait and its margin
 	if got, _ := m.Session(meta.ID); got.Turns != 1 {
 		t.Fatalf("went on after a Stop: %d turns", got.Turns)
 	}

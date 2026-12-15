@@ -8,10 +8,11 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 var noteIcon = map[string]string{"compaction": "collapse", "notice": "bell", "mode": "checkmark.shield", "model": "cpu", "model_refused": "cpu", "title": "rename",
-	"account": "person.crop.circle", "outage": "bolt", "task": "terminal", "stopped": "stop", "team_tools": "link", "browser": "globe"}
+	"account": "person.crop.circle", "account_switch": "arrow.triangle.2.circlepath", "outage": "bolt", "task": "terminal", "stopped": "stop", "team_tools": "link", "browser": "globe"}
 
 // noteText words a note (client.Note): what happened around the
 // conversation, in the page's language. A notice is in the agent's words.
@@ -52,6 +53,8 @@ func noteText(n *client.Note) string {
 		return nui.T("Title: {0}", n.Title)
 	case "account":
 		return accountNote(n)
+	case "account_switch":
+		return accountSwitchNote(n)
 	case "allowance":
 		return allowanceNote(n)
 	case "outage":
@@ -76,6 +79,9 @@ var attemptOf = regexp.MustCompile(`^attempt (\d+)(?: of (\d+))?$`)
 
 var inDelay = regexp.MustCompile(`^in (.+)$`)
 
+// becauseOf is a notice's reason ("reason: Save mode didn't start").
+var becauseOf = regexp.MustCompile(`^reason: (.+)$`)
+
 // noticeDetail words a notice's detail in the UI's language: a retry's
 // "attempt 2 of 10 · in 4s · overloaded" is told by the agent's driver in
 // English, so its parts go through the translation table; anything it does
@@ -91,6 +97,8 @@ func noticeDetail(d string) string {
 		default:
 			if m := inDelay.FindStringSubmatch(part); m != nil {
 				parts[i] = nui.T("in {0}", m[1])
+			} else if m := becauseOf.FindStringSubmatch(part); m != nil {
+				parts[i] = nui.T("reason: {0}", nui.T(m[1]))
 			} else {
 				parts[i] = nui.T(part)
 			}
@@ -142,7 +150,7 @@ func quietLine(c *ui.Context, icon, text, tip string) {
 
 func notice(c *ui.Context, fg, bg ui.Color, icon, text string) ui.Element {
 	return ui.Row(c).Justify(ui.Center).Children(func() {
-		ui.Row(c).Gap(4).Padding(4, 10).Radius(999).Background(bg).Shrink(1).MinWidth(0).Children(func() {
+		kit.Fill(ui.Row(c).Gap(4).Padding(4, 10), bg, 999).Shrink(1).MinWidth(0).Children(func() {
 			if icon != "" {
 				nui.Icon(c, icon, 12).TextColor(fg)
 			}
@@ -159,7 +167,7 @@ func originCard(c *ui.Context, it *client.Item) {
 	n := it.Note
 	src := nui.T(client.PromptSource(strings.TrimPrefix(n.Kind, "prompt_")))
 	first, _, more := strings.Cut(strings.TrimSpace(n.Detail), "\n")
-	box := ui.Column(c).Gap(4).Padding(6, 12).Radius(nui.RTile).Background(k.Well).FillWidth()
+	box := kit.Well(c, ui.Column(c).Gap(4).Padding(6, 12), nui.RTile).FillWidth()
 	open := ui.Local(box, "open", func() bool { return false })
 	box.Children(func() {
 		head := ui.ButtonBase(c).Gap(6).Justify(ui.Start).FillWidth().Label(src)

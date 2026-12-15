@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -16,7 +17,7 @@ import (
 func TestGraphShowsPlannedTeammates(t *testing.T) {
 	client.SetLanguage("en", true)
 	nui.SetLang("en")
-	m := client.NewMock(false)
+	m := sample.New(false)
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})

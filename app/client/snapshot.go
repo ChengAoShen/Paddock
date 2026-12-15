@@ -13,9 +13,10 @@ import (
 )
 
 // The Hub's snapshot (GET /v1/snapshot, internal/team/snapshot.go): every
-// project, task and agent with its state from internal/agents. The App
-// reads states and counts from it, so the sidebar, board, Overview and
-// tray agree (docs/DESIGN-代码结构.md, B3).
+// project, task and agent with its state from internal/agents, and the
+// Needs-You queue. The App reads states, counts and the queue from it, so
+// the sidebar, board, Overview and tray agree (docs/DESIGN-代码结构.md,
+// B3), and works none of them out itself (a Hub before it: oldhub.go).
 
 // Counts are the members' states and the items waiting, as the sidebar,
 // tray and Overview show them (agents.Count). Re-exported: pages may not
@@ -45,38 +46,36 @@ type Snapshot struct {
 	Projects []agents.Project `json:"projects"`
 	Tasks    []agents.Task    `json:"tasks"`
 	Agents   []agents.Agent   `json:"agents"`
+	// Attention is the Hub's Needs-You queue and NeedsYou its one number
+	// (version 2, 0.0.22; an older snapshot has neither: oldhub.go).
+	Attention []AttentionItem `json:"attention"`
+	NeedsYou  int             `json:"needs_you"`
 }
 
-// errNoSnapshot: the Hub is older than /v1/snapshot (it answers 404).
-var errNoSnapshot = errors.New("agentd: no /v1/snapshot")
+// hasAttention: the snapshot carries the Needs-You queue (version 2).
+func (s *Snapshot) hasAttention() bool { return s != nil && s.Version >= 2 }
 
-// snapRetry is how long a Hub that said it has no snapshot is not asked
-// again (it may be updated meanwhile).
-const snapRetry = 10 * time.Minute
-
-// snapMaxAge is how long a snapshot is kept through reads that fail:
-// past it the workspace derives states itself rather than showing ones
-// that may be long out of date.
+// snapMaxAge is how long a snapshot is reused without a fetch while
+// nothing happened since it was read.
 var snapMaxAge = time.Minute
 
 // readSnapshot is the Hub's snapshot for this workspace read, within the
-// workspace poll (no loop of its own). nil from a Hub without one (404):
-// the workspace then derives states itself, with the same internal/agents
-// functions. A read that fails otherwise (a timeout, a 500) keeps the last
-// snapshot, so states do not flip between the two ways from poll to poll,
-// for snapMaxAge after it was read.
-func (l *Live) readSnapshot(ctx context.Context) *Snapshot {
+// workspace poll (no loop of its own). old: the Hub has none (it answered
+// 404: older than 0.0.20), and the workspace derives states the old way
+// (oldhub.go). A read that fails otherwise (a timeout, a 500) keeps the
+// last snapshot, so states do not flip from poll to poll.
+func (l *Live) readSnapshot(ctx context.Context) (snap *Snapshot, old bool) {
 	l.snapMu.Lock()
 	if !l.noSnapAt.IsZero() && time.Since(l.noSnapAt) < snapRetry {
 		l.snapMu.Unlock()
-		return nil
+		return nil, true
 	}
 	// Reused without a fetch while nothing happened since it was read
 	// (snapFresh, cleared by invalidateSnapshot) and it is under snapMaxAge.
 	if l.snap != nil && l.snapFresh && time.Since(l.snapAt) < snapMaxAge {
 		s := l.snap
 		l.snapMu.Unlock()
-		return s
+		return s, false
 	}
 	gen := l.snapGen
 	l.snapMu.Unlock()
@@ -86,14 +85,21 @@ func (l *Live) readSnapshot(ctx context.Context) *Snapshot {
 	switch {
 	case errors.Is(err, errNoSnapshot):
 		l.snap, l.snapFresh, l.noSnapAt = nil, false, time.Now()
+		return nil, true
 	case err == nil:
 		// A fetch that began before an invalidation is shown but not
 		// kept as current: the next read fetches again.
 		l.snap, l.snapAt, l.noSnapAt = s, time.Now(), time.Time{}
 		l.snapFresh = gen == l.snapGen
-	case l.snap != nil && time.Since(l.snapAt) > snapMaxAge:
-		l.snap, l.snapFresh = nil, false
 	}
+	return l.snap, false
+}
+
+// lastSnapshot is the snapshot the last read got (nil: none yet, or the
+// Hub has none).
+func (l *Live) lastSnapshot() *Snapshot {
+	l.snapMu.Lock()
+	defer l.snapMu.Unlock()
 	return l.snap
 }
 
@@ -118,8 +124,8 @@ func (a *Agentd) Snapshot(ctx context.Context) (*Snapshot, error) {
 		return nil, err
 	}
 	defer res.Body.Close()
-	if res.StatusCode == http.StatusNotFound {
-		return nil, errNoSnapshot
+	if missingRoute(res.StatusCode) {
+		return nil, errNoSnapshot // oldhub.go
 	}
 	if res.StatusCode >= 300 {
 		return nil, fmt.Errorf("agentd: GET /v1/snapshot: %s", res.Status)

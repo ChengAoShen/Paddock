@@ -16,16 +16,16 @@ const (
 	wtHistoryKey = "worktree-history"
 )
 
-// ruleTitle is an auto-clean rule's name in Settings.
+// ruleTitle is an auto-clean condition's name in Settings.
 func ruleTitle(rule string) string {
 	switch rule {
-	case client.RuleMemberMerged:
+	case client.CleanupMemberMerged:
 		return nui.T("A teammate finished and its branch merged cleanly")
-	case client.RuleMerged:
+	case client.CleanupMerged:
 		return nui.T("All its commits are merged")
-	case client.RuleUnchanged:
+	case client.CleanupUnchanged:
 		return nui.T("Unchanged for a day")
-	case client.RuleInactive:
+	case client.CleanupInactive:
 		return nui.T("Inactive for 30 days")
 	}
 	return rule
@@ -58,7 +58,7 @@ func blockerText(b client.WorktreeBlocker) string {
 	return nui.T("Git state unknown")
 }
 
-// worktreeSection is Settings' "Worktree folders": the auto-clean rules,
+// worktreeSection is Settings' "Worktree folders": the cleanup conditions,
 // what they would remove now and what keeps the rest, and the last runs
 // (GET /v1/housekeeping/worktrees/preview, /history; PUT /v1/reclaim).
 // Only with full permission, on a source whose Hub has them.
@@ -85,7 +85,7 @@ func worktreeSection(c *ui.Context, p *nui.Page) {
 		p.App.Reload(switchesKey)
 	}
 	group(c, nui.T("Worktree folders"), func() {
-		tipRow(c, nui.T("Clean up worktree folders automatically"), nui.T("Off, none of the rules below runs."), func() {
+		tipRow(c, nui.T("Clean up worktree folders automatically"), nui.T("Off, none of the conditions below applies."), func() {
 			on := nui.Chosen(p.App, wtPreviewKey+":auto", pv.Value.AutoClean)
 			if nui.Toggle(c, &on).Label(nui.T("Clean up worktree folders automatically")).Changed() {
 				done := nui.Choose(p.App, wtPreviewKey+":auto", !on, on)
@@ -98,10 +98,10 @@ func worktreeSection(c *ui.Context, p *nui.Page) {
 				}, func(err error) { done(err); reload() })
 			}
 		})
-		for _, rule := range client.WorktreeRuleNames {
+		for _, rule := range client.CleanupOrder {
 			title := ruleTitle(rule)
 			tipRow(c, title, nui.T("Waits an hour after the last activity; anything that would lose work keeps it."), func() {
-				on := nui.Chosen(p.App, wtPreviewKey+":"+rule, pv.Value.Rules[rule])
+				on := nui.Chosen(p.App, wtPreviewKey+":"+rule, pv.Value.Cleanup[rule])
 				if nui.Toggle(c, &on).Label(title).Changed() {
 					done := nui.Choose(p.App, wtPreviewKey+":"+rule, !on, on)
 					p.App.DoErr(func(ctx context.Context, s client.Source) error {
@@ -109,7 +109,7 @@ func worktreeSection(c *ui.Context, p *nui.Page) {
 						if !ok {
 							return client.ErrUnsupported
 						}
-						return w.SetWorktreeRule(ctx, rule, on)
+						return w.SetCleanupCondition(ctx, rule, on)
 					}, func(err error) { done(err); reload() })
 				}
 			})
@@ -120,7 +120,7 @@ func worktreeSection(c *ui.Context, p *nui.Page) {
 		switch {
 		case w.Removable():
 			gone = append(gone, w)
-		case w.Rule != "" || len(w.Blockers) > 0:
+		case w.Condition != "" || len(w.Blockers) > 0:
 			kept = append(kept, w)
 		}
 	}
@@ -129,7 +129,7 @@ func worktreeSection(c *ui.Context, p *nui.Page) {
 			nui.SettingRow(c, nui.T("Nothing to clean up"), "", nil)
 		}
 		for _, w := range gone {
-			nui.SettingRow(c, w.Name, w.Branch, func() { nui.Faint(c, nui.T("Would go: {0}", ruleTitle(w.Rule))) })
+			nui.SettingRow(c, w.Name, w.Branch, func() { nui.Faint(c, nui.T("Would go: {0}", ruleTitle(w.Condition))) })
 		}
 		for _, w := range kept {
 			var why []string

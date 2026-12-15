@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"os"
+	"paddock/internal/claudetui"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"paddock/internal/claudeauth"
 	"paddock/internal/translate"
 )
 
@@ -58,8 +60,8 @@ func TestInteractiveRunIsTheTUI(t *testing.T) {
 	req := translate.MsgRequest{Model: "m", Tools: []translate.Tool{echoTool}, System: translate.SystemPrompt{{Type: "text", Text: "be brief"}},
 		Messages: []translate.Message{{Role: "user", Content: text("/not a command\nsecond line")}}}
 	var mu sync.Mutex
-	var limits []Limit
-	rep := b.Serve(context.Background(), Turn{Model: "m", Req: req, OnLimits: func(ls []Limit) { mu.Lock(); limits = append(limits, ls...); mu.Unlock() }})
+	var limits []claudeauth.Limit
+	rep := b.Serve(context.Background(), Turn{Model: "m", Req: req, OnLimits: func(ls []claudeauth.Limit) { mu.Lock(); limits = append(limits, ls...); mu.Unlock() }})
 	body := readAll(t, rep)
 	if rep.Status != 200 || !strings.Contains(body, "mode=tui") || !strings.Contains(body, `second line`) {
 		t.Fatalf("%d %s", rep.Status, body)
@@ -147,9 +149,9 @@ func TestInteractiveFallsBackToPrint(t *testing.T) {
 func fakeClock(t *testing.T) *time.Time {
 	t.Helper()
 	at := time.Date(2026, 12, 9, 13, 0, 0, 0, time.UTC)
-	old := clock
-	clock = func() time.Time { return at }
-	t.Cleanup(func() { clock = old })
+	old := claudetui.Clock
+	claudetui.Clock = func() time.Time { return at }
+	t.Cleanup(func() { claudetui.Clock = old })
 	return &at
 }
 
@@ -211,10 +213,7 @@ func TestInteractiveTriedAgainAfterBackoff(t *testing.T) {
 	if m, _ := b.RunModeOf(""); m.Mode != ModeInteractive {
 		t.Fatalf("run mode %+v", m)
 	}
-	b.mu.Lock()
-	_, kept := b.tuiDown[""]
-	b.mu.Unlock()
-	if kept {
+	if b.tuiResting("", "2.1.341") != "" {
 		t.Fatal("a reply of the interactive mode didn't clear its failures")
 	}
 	if d := b.tuiFailed("", "2.1.341", whyStalled); d != time.Minute {
@@ -292,9 +291,9 @@ func TestInteractiveImagePasted(t *testing.T) {
 // account's turns with images are -p for a while, its other turns not.
 func TestInteractiveImageNotTakenGoesToPrint(t *testing.T) {
 	needTUI(t)
-	old := pasteWait
-	pasteWait = time.Second
-	t.Cleanup(func() { pasteWait = old })
+	old := claudetui.PasteWait
+	claudetui.PasteWait = time.Second
+	t.Cleanup(func() { claudetui.PasteWait = old })
 	b := newFakeMode(t, 2, ModeInteractive, "FAKE_NO_TAP=1", "FAKE_NO_IMAGE=1")
 	log := logTo(b)
 	body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: pngTurn("m", "what is this")}))
@@ -318,9 +317,9 @@ func TestInteractiveImageNotTakenGoesToPrint(t *testing.T) {
 // Unpastable), and only that turn: the account's next turn is interactive.
 func TestInteractiveUntakenMessageGoesToPrint(t *testing.T) {
 	needTUI(t)
-	old := sentWait
-	sentWait = 200 * time.Millisecond
-	t.Cleanup(func() { sentWait = old })
+	old := claudetui.SentWait
+	claudetui.SentWait = 200 * time.Millisecond
+	t.Cleanup(func() { claudetui.SentWait = old })
 	b := newFakeMode(t, 2, ModeInteractive, "FAKE_NO_TAP=1", "FAKE_IGNORE=stuck")
 	log := logTo(b)
 	req := translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("stuck here")}}}
@@ -366,22 +365,6 @@ func TestInteractiveArgs(t *testing.T) {
 	want := []string{"--model", "haiku", "--tools", "", "--effort", "low", "--permission-mode", "default", "--allowedTools", "mcp__paddock", "--no-chrome", "--session-id", "sid"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("%q", got)
-	}
-}
-
-func TestParts(t *testing.T) {
-	text := strings.Repeat("word ", 400) + "\n\n\nline\nline\nsee a.png now"
-	ps := parts(text)
-	if strings.Join(ps, "") != text {
-		t.Fatal("parts lose text")
-	}
-	for _, p := range ps {
-		if len(p) > partBytes || strings.Count(p, "\n") > partBreaks {
-			t.Fatalf("part too big: %q", p)
-		}
-	}
-	if pasteable("/help") != "\n/help" || pasteable("a\x1b[201~b\r\nc") != "a[201~b\nc" {
-		t.Fatalf("%q %q", pasteable("/help"), pasteable("a\x1b[201~b\r\nc"))
 	}
 }
 

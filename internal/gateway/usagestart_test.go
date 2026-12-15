@@ -189,26 +189,28 @@ func TestFirstReadsStartTogether(t *testing.T) {
 	<-done
 }
 
-// The page asks for a read when it opens: one starts when what it would
-// show is older than UsageEvery, not when it is fresh, not while one runs.
-func TestPageAsksForARead(t *testing.T) {
+// refreshRig is a gateway on one plan whose clock the test moves: ask
+// posts /paddock/usage/refresh (q its query) and says whether a read
+// started; wait waits until n reads are done.
+func refreshRig(t *testing.T) (clock *time.Time, ask func(q string) bool, wait func(n int64)) {
 	plan := &fakePlan{}
 	plan.left.Store(70)
-	clock := time.Now()
-	setClock(t, &clock)
+	now := time.Now()
+	clock = &now
+	setClock(t, clock)
 	g := planGateway(t, planProvider("mm", plan.serve(t).URL))
 	h := g.Handler()
-	ask := func() bool {
+	ask = func(q string) bool {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/paddock/usage/refresh", nil))
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/paddock/usage/refresh"+q, nil))
 		var out struct{ Reading bool }
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); rec.Code != 200 || err != nil {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
 		}
 		return out.Reading
 	}
-	waitHits := func(n int64) {
+	wait = func(n int64) {
 		t.Helper()
 		for deadline := time.Now().Add(3 * time.Second); plan.hits.Load() < n; {
 			if time.Now().After(deadline) {
@@ -219,20 +221,27 @@ func TestPageAsksForARead(t *testing.T) {
 		g.pollMu.Lock() // the read is over
 		g.pollMu.Unlock()
 	}
-	if !ask() {
+	return clock, ask, wait
+}
+
+// The page asks for a read when it opens: one starts when what it would
+// show is older than UsageEvery, not when it is fresh, not while one runs.
+func TestPageAsksForARead(t *testing.T) {
+	clock, ask, wait := refreshRig(t)
+	if !ask("") {
 		t.Fatal("never read, yet no read")
 	}
-	waitHits(1)
-	clock = clock.Add(time.Minute)
-	if ask() {
+	wait(1)
+	*clock = clock.Add(time.Minute)
+	if ask("") {
 		t.Fatal("fresh, yet read again")
 	}
-	clock = clock.Add(UsageEvery)
-	if !ask() {
+	*clock = clock.Add(UsageEvery)
+	if !ask("") {
 		t.Fatal("old, yet no read")
 	}
-	waitHits(2)
-	if ask() {
+	wait(2)
+	if ask("") {
 		t.Fatal("read twice within refreshGap")
 	}
 }
@@ -240,38 +249,12 @@ func TestPageAsksForARead(t *testing.T) {
 // The Refresh button forces a read: fresh data is read again, an account
 // that could not be read is tried again, but not twice within forceGap.
 func TestRefreshButtonForcesARead(t *testing.T) {
-	plan := &fakePlan{}
-	plan.left.Store(70)
-	clock := time.Now()
-	setClock(t, &clock)
-	g := planGateway(t, planProvider("mm", plan.serve(t).URL))
-	h := g.Handler()
-	ask := func(q string) bool {
-		t.Helper()
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/paddock/usage/refresh"+q, nil))
-		var out struct{ Reading bool }
-		if err := json.Unmarshal(rec.Body.Bytes(), &out); rec.Code != 200 || err != nil {
-			t.Fatalf("%d %s", rec.Code, rec.Body)
-		}
-		return out.Reading
-	}
-	wait := func(n int64) {
-		t.Helper()
-		for deadline := time.Now().Add(3 * time.Second); plan.hits.Load() < n; {
-			if time.Now().After(deadline) {
-				t.Fatalf("%d reads, want %d", plan.hits.Load(), n)
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		g.pollMu.Lock()
-		g.pollMu.Unlock()
-	}
+	clock, ask, wait := refreshRig(t)
 	if !ask("") {
 		t.Fatal("no first read")
 	}
 	wait(1)
-	clock = clock.Add(time.Minute) // fresh: the page's own ask reads nothing
+	*clock = clock.Add(time.Minute) // fresh: the page's own ask reads nothing
 	if ask("") {
 		t.Fatal("fresh data was read again without the button")
 	}
@@ -282,7 +265,7 @@ func TestRefreshButtonForcesARead(t *testing.T) {
 	if ask("?force=1") {
 		t.Fatal("two forced reads within forceGap")
 	}
-	clock = clock.Add(forceGap + time.Second)
+	*clock = clock.Add(forceGap + time.Second)
 	if !ask("?force=1") {
 		t.Fatal("no forced read after forceGap")
 	}

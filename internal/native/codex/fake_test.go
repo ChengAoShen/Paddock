@@ -141,7 +141,8 @@ func (f *fakeCodex) request(ctx context.Context, method string, params json.RawM
 		}
 		return map[string]any{"data": []any{
 			map[string]any{"id": "fake", "model": "fake", "displayName": "Fake", "description": "", "hidden": false, "isDefault": true,
-				"defaultReasoningEffort": "medium", "supportedReasoningEfforts": efforts("low", "medium", "high")},
+				"defaultReasoningEffort": "medium", "supportedReasoningEfforts": efforts("low", "medium", "high"),
+				"serviceTiers": []any{map[string]any{"id": "priority", "name": "Fast", "description": "1.5x speed"}}},
 			map[string]any{"id": "fake-mini", "model": "fake-mini", "displayName": "Fake Mini", "description": "", "hidden": false, "isDefault": false,
 				"defaultReasoningEffort": "low", "supportedReasoningEfforts": efforts("low")},
 			map[string]any{"id": "secret", "model": "secret", "displayName": "Secret", "description": "", "hidden": true, "isDefault": false,
@@ -378,7 +379,8 @@ func (f *fakeCodex) run(turn string, p map[string]any, stop chan struct{}) {
 		start := fmt.Sprintf("start=%v/%v", f.start["approvalPolicy"], f.start["sandbox"])
 		f.mu.Unlock()
 		sp, _ := p["sandboxPolicy"].(map[string]any)
-		f.say(turn, "m1", fmt.Sprintf("args=%s\n%s\nturn=%v/%v", strings.Join(os.Args[1:], " "), start, p["approvalPolicy"], sp["type"]))
+		f.say(turn, "m1", fmt.Sprintf("args=%s\nenv TOKEN=%s header=%s\n%s\nturn=%v/%v%s", strings.Join(os.Args[1:], " "),
+			os.Getenv("TOKEN"), os.Getenv("PADDOCK_MCP_HEADER_1_0"), start, p["approvalPolicy"], sp["type"], reviewerOf(p)))
 		f.done(turn, "completed", "")
 	case "retry":
 		// as codex-cli 0.172.0 sends them
@@ -431,4 +433,21 @@ func (f *fakeCodex) run(turn string, p map[string]any, stop chan struct{}) {
 	f.mu.Lock()
 	delete(f.interrupts, turn)
 	f.mu.Unlock()
+}
+
+// reviewerOf is " by <approvalsReviewer>" when the turn names one.
+// and " collab=<mode>/<model>" when it names a collaboration mode.
+func reviewerOf(p map[string]any) string {
+	out := ""
+	if r, ok := p["approvalsReviewer"].(string); ok {
+		out += " by " + r
+	}
+	if v, ok := p["serviceTier"]; ok {
+		out += fmt.Sprintf(" tier=%v", v)
+	}
+	if c, ok := p["collaborationMode"].(map[string]any); ok {
+		st, _ := c["settings"].(map[string]any)
+		out += fmt.Sprintf(" collab=%v/%v", c["mode"], st["model"])
+	}
+	return out
 }

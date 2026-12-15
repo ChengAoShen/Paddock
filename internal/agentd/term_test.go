@@ -19,20 +19,10 @@ import (
 // "fake" agent has a terminal interface (the fake one too).
 func termManager(t *testing.T) (*Manager, *Remote) {
 	t.Helper()
-	reg := &Registry{agents: map[string]Agent{}}
-	env := map[string]string{}
-	for _, kv := range acptest.Env() {
-		k, v, _ := strings.Cut(kv, "=")
-		env[k] = v
-	}
-	reg.Add(Agent{ID: "fake", Name: "Fake", Command: acptest.Command(), Args: acptest.Args(), Env: env,
-		TUI: &TUI{Command: os.Args[0], Args: []string{"-test.run=^$"}, Resume: []string{"--resume", "{session}"}, New: []string{"--session-id", "{session}"},
-			Env: map[string]string{fakeTUIEnv: "1", acptestEnvKey(): ""}}})
-	m, err := New(Options{Home: t.TempDir(), Registry: reg, Shell: "/usr/bin/env", ShellArgs: []string{fakeTUIEnv + "=1", os.Args[0], "-test.run=^$"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(m.Close)
+	a := fakeAgent("fake", "Fake")
+	a.TUI = &TUI{Command: os.Args[0], Args: []string{"-test.run=^$"}, Resume: []string{"--resume", "{session}"}, New: []string{"--session-id", "{session}"},
+		Env: map[string]string{fakeTUIEnv: "1", acptestEnvKey(): ""}}
+	m := managerWith(t, Options{Shell: "/usr/bin/env", ShellArgs: []string{fakeTUIEnv + "=1", os.Args[0], "-test.run=^$"}}, a)
 	srv := httptest.NewServer(m.Handler())
 	t.Cleanup(srv.Close)
 	return m, &Remote{Base: srv.URL, HTTP: srv.Client()}

@@ -114,7 +114,8 @@ func (s *session) endSubagent(id string, failed bool, message *string) {
 
 // subagentNotify routes a notification of a sub-agent's thread into its
 // card: its tool calls become the card's steps, its messages and
-// reasoning its latest message. A thread no spawn call has named (yet) is
+// reasoning its latest message. The same updates are the sub-agent's own
+// conversation (agentd subagent_events.go). A thread no spawn call has named (yet) is
 // left out: its items are not the conversation's.
 func (s *session) subagentNotify(method, thread string, it threadItem) {
 	s.mu.Lock()
@@ -135,7 +136,9 @@ func (s *session) subagentNotify(method, thread string, it threadItem) {
 		}
 	case "reasoning":
 		if method == "item/completed" {
-			says("thought", firstLine(joinParts(it.Summary), 240))
+			// all of it: its card shows the start, its own conversation
+			// (agentd subagent_events.go) the whole
+			says("thought", joinParts(it.Summary))
 		}
 	case "userMessage", "contextCompaction", "collabAgentToolCall":
 	default:

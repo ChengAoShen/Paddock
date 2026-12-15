@@ -7,11 +7,12 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/newmenu"
 )
 
-func taskAgents(t *testing.T, m *client.Mock, task string) []client.Agent {
+func taskAgents(t *testing.T, m *sample.Mock, task string) []client.Agent {
 	t.Helper()
 	w, err := m.Workspace(t.Context())
 	if err != nil {
@@ -42,22 +43,8 @@ func addAgentFromMenu(t *testing.T, tt *ui.Tester) {
 // With full permission the header's ⋯ offers "Add an agent…"; a device
 // that may only view is not offered it.
 func TestAddAgentEntryPoints(t *testing.T) {
-	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	if err := tt.Click("More"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !slices.Contains(tt.Menu(), "Add an agent…") {
-		t.Errorf("no item in the ⋯ menu: %q", tt.Menu())
-	}
-
-	b := nui.NewSourceBackend(viewHub{client.NewMock(false)}, nui.Platform{Sample: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-
-	v := nui.New(b, nui.Options{Start: "/session/a-lead", Sync: true})
-	t.Cleanup(v.Close)
+	// The desktop's ⋯ has it: TestOpsMenuGroups.
+	v, _ := newAppOn(t, func(m *sample.Mock) client.Source { return viewHub{m} }, "/session/a-lead", false)
 	vt := ui.NewTester(v.View, 1440, 900)
 	vt.Frame()
 	if vt.HasText("Add an agent…") {

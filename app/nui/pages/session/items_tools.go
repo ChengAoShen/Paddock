@@ -8,7 +8,8 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/pages/board/approvals"
+	"paddock/app/nui/kit"
+	"paddock/app/nui/kit/approvals"
 )
 
 // toolState is a tool call's state as a dot's: done, error, waiting,
@@ -55,8 +56,7 @@ func tdot(c *ui.Context, state string) ui.Element {
 
 // card is a tool card's material (.toolcard).
 func card(c *ui.Context) ui.Element {
-	k := nui.Tok(c)
-	return ui.Column(c).Radius(nui.RTile).Background(k.FrostBG).Border(1, k.FrostBorder)
+	return kit.Frost(c, ui.Column(c), nui.RTile)
 }
 
 // toolCard is a tool call (.toolcard): its title and target, its time and
@@ -72,7 +72,7 @@ func toolCard(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
 func toolRow(c *ui.Context, p *nui.Page, st *state, key string, tc *client.ToolCall, dur float64, height float32, imagesInRun bool) {
 	k := nui.Tok(c)
 	open := st.open[key]
-	title := toolTitle(st.dir, tc)
+	title := toolTitle(st.dir, st.home, tc)
 	h := ui.ButtonBase(c).Height(height).Padding(0, 12).Gap(8).Justify(ui.Start).MinWidth(0).Expanded(open).Label(tc.Title)
 	if title != tc.Title {
 		h.Tooltip(tc.Title)
@@ -131,7 +131,7 @@ func toolRow(c *ui.Context, p *nui.Page, st *state, key string, tc *client.ToolC
 			case tc.Output == "":
 			case tc.Kind == "switch_mode":
 				// ExitPlanMode's plan is Markdown.
-				ui.Column(c).Padding(8, 10).Radius(nui.RBtn).Background(k.Well).Children(func() { markdown.View(c, tc.Output, &st.mdSoft) })
+				kit.Well(c, ui.Column(c).Padding(8, 10), nui.RBtn).Children(func() { markdown.View(c, tc.Output, &st.mdSoft) })
 			default:
 				pre(c, p, tc.Output, k.Text2)
 			}
@@ -163,9 +163,8 @@ func tail(s string, n int) string {
 // pre is a tool's input or output (.toolcard .body pre): monospaced in a
 // well, 320 high at most.
 func pre(c *ui.Context, p *nui.Page, s string, col ui.Color) {
-	k := nui.Tok(c)
 	ui.Column(c).Gap(2).Children(func() {
-		nui.Scroll(c).MaxHeight(320).Radius(nui.RBtn).Background(k.Well).Children(func() {
+		kit.Well(c, nui.Scroll(c).MaxHeight(320), nui.RBtn).Children(func() {
 			ui.Text(c, strings.TrimRight(s, "\n")).Font(nui.Mono).FontSize(11.5).LineHeight(1.5).TextColor(col).Padding(8, 10).PreserveSpaces()
 		})
 		ui.Row(c).Justify(ui.End).Children(func() { copyBtn(c, p, s) })

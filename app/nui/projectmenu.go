@@ -47,8 +47,11 @@ func (a *App) ProjectMenu(p client.Project) func(m *ui.Menu) {
 		if item("memory", "brain", T("Project memory…"), !a.canMemory(), ".paddock/MEMORY.md").Chosen() {
 			a.OpenProjectMemory(p)
 		}
-		if item("worktrees", "branch", T("Worktrees…"), !a.CanProjectWorktrees(), T("Every worktree of the project, and its setup command")).Chosen() {
+		if item("worktrees", "branch", T("Worktrees…"), !a.CanProjectWorktrees(), T("Every worktree of the project, its setup command, and messages from other teams")).Chosen() {
 			a.OpenProjectWorktrees(p) // projectsheet.go
+		}
+		if OpenGoal != nil && item("goal", "stars_2", T("Give to the Secretary Bot…"), !full || !a.secretaryOn(), a.goalHint()).Chosen() {
+			OpenGoal(a, client.GoalInput{Project: p.ID})
 		}
 		m.Separator()
 		if item("remove", "archive", T("Remove from list…"), !full, T("Archives its conversations; files on disk stay")).Chosen() {

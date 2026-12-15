@@ -11,6 +11,7 @@ import (
 
 	"paddock/internal/acp"
 	"paddock/internal/checkcmd"
+	"paddock/internal/hubtext"
 )
 
 // A session's goal: one sentence the agent works on until it is met. It is
@@ -82,17 +83,13 @@ const OriginGoal = "goal"
 
 // The lines the agent ends its goal's reply with: its verdict.
 const (
-	goalDoneLine    = "GOAL DONE"
-	goalBlockedLine = "GOAL BLOCKED"
+	goalDoneLine    = hubtext.GoalDone
+	goalBlockedLine = hubtext.GoalBlocked
 )
 
-// goalNote goes after a program's objective. The program's goal machinery
-// takes it as part of the goal: Claude Code's checker model judges the
-// objective as its condition, so the note says the blocked line ends the
-// goal too. It is one line that begins with neither verdict, so the
-// program's echo of the objective ("Goal set: …") is never read as one.
-const goalNote = "(Paddock: when the goal is fully met and checked, end your final reply with a line that says only " + goalDoneLine +
-	". If it cannot be met without the person, end it instead with a line \"" + goalBlockedLine + ": <why>\"; that line also ends the goal.)"
+// goalNote goes after a program's objective (hubtext.GoalNote: the App
+// reads it back).
+const goalNote = hubtext.GoalNote
 
 var (
 	// defaultGoalRounds is how many rounds Paddock runs before it pauses
@@ -284,9 +281,9 @@ func (s *Session) beginGoal(started time.Time) {
 		}
 	}
 	s.mu.Lock()
-	// Paddock's built-in drivers (Claude Code, Codex: both have /goal) list
-	// their commands only with the first prompt.
-	program := s.goalCmd || s.meta.Driver == "native"
+	// Paddock's drivers (Claude Code, Codex: both have /goal) list their
+	// commands only with the first prompt.
+	program := s.goalCmd || s.agent.Native != ""
 	g, ok := s.changeGoalLocked(func(g *SessionGoal) bool {
 		if !g.Started.Equal(started) || g.State != GoalRunning {
 			return false // replaced or ended meanwhile
@@ -323,7 +320,7 @@ func (s *Session) beginGoal(started time.Time) {
 func (s *Session) goalPrompt(g SessionGoal, failed string) string {
 	var check string
 	if g.Check != "" {
-		check = "After you say " + goalDoneLine + ", Paddock runs `" + g.Check + "` in this folder: the goal is met only when it exits 0."
+		check = hubtext.GoalCheck(g.Check)
 		if failed != "" {
 			check += "\n" + failed
 		}

@@ -1,13 +1,6 @@
 package main
 
-// Agent runtime commands:
-//
-//	paddock agentd [--listen ADDR]          serve the agent API (default 127.0.0.1:3536)
-//	        [--nodes-listen ADDR]           also accept dial-in nodes (see node.go)
-//	        [--node] [--gateway-listen A]   run as a node of a Hub
-//	        [--detach]                      run in the background
-//	paddock run --agent ID [flags] "prompt" run an agent session in this terminal
-//	paddock sessions                        list sessions
+// paddock run: an agent conversation in this terminal.
 
 import (
 	"bufio"
@@ -20,108 +13,59 @@ import (
 	"io"
 	"log/slog"
 	"mime"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
-	"syscall"
-	"text/tabwriter"
 	"time"
 
 	"paddock/internal/acp"
-	"paddock/internal/agentcfg"
 	"paddock/internal/agentd"
-	"paddock/internal/browser"
 	"paddock/internal/config"
-	"paddock/internal/library"
-	"paddock/internal/nodes"
-	"paddock/internal/team"
+	"paddock/internal/localhost"
 )
 
+const runUsageText = `paddock run: run an agent conversation in this terminal
+
+Usage:
+  paddock run [--agent ID] [--dir D] [--worktree] [--model M] [--mode MODE] [--yes] [--image F] "prompt"
+  paddock run --agent ID           an interactive conversation
+
+It runs on the Hub's agent service when one runs here (the conversation
+outlives this terminal), else in this process. paddock agents lists the agents.
+  --agent ID      the agent program (default claude; either name works: agy = antigravity)
+  --dir D         the project folder (default .)
+  --worktree      work in a new git worktree and branch
+  --model M       the model to select in the agent
+  --mode MODE     ask, edit, plan, auto (the agent decides) or bypass (nothing asks)
+  --yes           run unattended: approve every permission request once, without asking
+  --direct        let the agent use its vendor directly instead of Paddock's gateway
+  --image F       attach an image file (repeatable)
+  --local         run in this process even if the agent service runs`
+
 func init() {
-	register("agentd", "serve the agent API", runAgentd)
-	register("run", "run an agent session", runSession)
-	register("sessions", "list agent sessions", listSessions)
+	register(&command{name: "run", group: groupWork, usage: runUsageText,
+		summary: "run an agent conversation in this terminal", run: runSession})
 }
 
 func manager(cfg *config.Config, log *slog.Logger) *agentd.Manager {
-	m, err := agentd.New(agentd.Options{Home: config.Home(), Gateway: "http://" + cfg.Listen, Log: log})
+	m, err := localhost.NewManager("http://"+cfg.Listen, log)
 	if err != nil {
 		fatal("agentd: %v", err)
 	}
-	m.AddRoutes(library.Routes(agentcfg.System))      // /v1/library: import, update, sync
-	m.OnInstall(library.Installed(agentcfg.System))   // a program installed gets the library
-	m.AddRoutes(browser.NewAPI(config.Home()).Routes) // /v1/browser: the agents' browser, for apps on other machines
 	return m
 }
 
 // teamManager is a Manager with the team layer (store, `paddock` MCP bus,
-// teams, conversation operations) attached. apiURL is where its API is
-// served ("" when only in-process: the team layer serves one itself).
-func teamManager(cfg *config.Config, log *slog.Logger, apiURL string) (*agentd.Manager, func()) {
-	m, _, closeAll := teamHub(cfg, log, apiURL)
+// teams, conversation operations) attached, served only in this process
+// (`paddock run`: the team layer serves its own API).
+func teamManager(cfg *config.Config, log *slog.Logger) (*agentd.Manager, func()) {
+	m, _, closeAll, err := localhost.NewTeamManager("http://"+cfg.Listen, "", log)
+	if err != nil {
+		fatal("agentd: %v", err)
+	}
 	return m, closeAll
-}
-
-// teamHub is teamManager that also returns the team layer (nil when it
-// could not start).
-func teamHub(cfg *config.Config, log *slog.Logger, apiURL string) (*agentd.Manager, *team.Hub, func()) {
-	m := manager(cfg, log)
-	h, err := team.Attach(m, team.Options{Home: config.Home(), URL: apiURL, Browser: true, Gateway: "http://" + cfg.Listen, Log: log})
-	if err != nil {
-		log.Warn("team layer unavailable", "err", err)
-		return m, nil, m.Close
-	}
-	return m, h, func() { m.Close(); h.Close() }
-}
-
-func runAgentd(cfg *config.Config, log *slog.Logger, args []string) {
-	fs := flag.NewFlagSet("agentd", flag.ExitOnError)
-	listen := fs.String("listen", agentd.DefaultListen, "address to serve on (keep it on loopback)")
-	nodeMode := fs.Bool("node", false, "run as a node of a Hub (no team layer; agents reach the Hub's gateway through --gateway-listen)")
-	gwListen := fs.String("gateway-listen", fmt.Sprintf("127.0.0.1:%d", nodes.DefaultGatewayPort), "node: where agents see the Hub's gateway")
-	nodesListen := fs.String("nodes-listen", "", "hub: accept dial-in nodes on this address (e.g. :3537)")
-	detach := fs.Bool("detach", false, "start in the background (survives the terminal or SSH session) and return")
-	_ = fs.Parse(args)
-	if *detach && os.Getenv(nodes.EnvDetached) == "" {
-		detachAgentd(args, *listen)
-		return
-	}
-	if _, joined := nodes.LoadJoin(config.Home()); *nodeMode || joined {
-		runNodeAgentd(log, *listen, *gwListen)
-		return
-	}
-	m, h, closeAll := teamHub(cfg, log, "http://"+*listen)
-	stopNodes := startNodeHub(cfg, log, m, h, *nodesListen)
-	stopWorkflows := startWorkflows(cfg, log, m, h)
-	closeTeam := closeAll
-	closeAll = func() { stopWorkflows(); stopNodes(); closeTeam() }
-	for _, a := range m.Agents() {
-		log.Info("agent", "id", a.ID, "command", a.Command, "installed", a.Installed)
-	}
-	srv := &http.Server{Addr: *listen, Handler: m.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	go func() {
-		<-ctx.Done()
-		sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(sctx)
-	}()
-	ln, err := net.Listen("tcp", *listen)
-	if err != nil {
-		closeAll()
-		fatal("%v", err)
-	}
-	recordService(log, "agentd", *listen)
-	log.Info("agentd listening", "addr", "http://"+*listen, "home", config.Home())
-	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
-		closeAll()
-		fatal("%v", err)
-	}
-	closeAll()
 }
 
 type multiFlag []string
@@ -135,12 +79,7 @@ type runOptions struct {
 	text   string
 	images []string
 	local  bool
-	list   bool
 }
-
-const runUsageText = `usage: paddock run [--agent ID] [--dir D] [--worktree] [--model M] [--mode MODE] [--yes] [--image F] "prompt"
-       paddock run --agent ID     (an interactive session)
-       paddock run --list`
 
 // parseRun reads `paddock run`'s arguments. With neither an agent nor a
 // prompt (nor an image) it is an error: nothing is started on a guess of
@@ -148,7 +87,7 @@ const runUsageText = `usage: paddock run [--agent ID] [--dir D] [--worktree] [--
 func parseRun(args []string, out io.Writer) (runOptions, error) {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(out)
-	agent := fs.String("agent", "claude", "agent id (see `paddock run --list`); either name of an agent works (agy = antigravity)")
+	agent := fs.String("agent", "claude", "agent id (see `paddock agents`); either name of an agent works (agy = antigravity)")
 	dir := fs.String("dir", ".", "project directory")
 	wt := fs.Bool("worktree", false, "work in a new git worktree and branch")
 	model := fs.String("model", "", "model to select in the agent")
@@ -157,7 +96,6 @@ func parseRun(args []string, out io.Writer) (runOptions, error) {
 	direct := fs.Bool("direct", false, "let the agent use its vendor directly instead of Paddock's gateway")
 	yes := fs.Bool("yes", false, "run unattended: approve every permission request once, without asking")
 	local := fs.Bool("local", false, "run in this process even if agentd is running")
-	list := fs.Bool("list", false, "list agents and exit")
 	var images multiFlag
 	fs.Var(&images, "image", "attach an image file (repeatable)")
 	fs.Usage = func() {
@@ -169,9 +107,9 @@ func parseRun(args []string, out io.Writer) (runOptions, error) {
 	}
 	agentGiven := false
 	fs.Visit(func(f *flag.Flag) { agentGiven = agentGiven || f.Name == "agent" })
-	o := runOptions{text: strings.Join(fs.Args(), " "), images: images, local: *local, list: *list}
+	o := runOptions{text: strings.Join(fs.Args(), " "), images: images, local: *local}
 	o.req = agentd.CreateRequest{Agent: *agent, Dir: *dir, Worktree: *wt, Model: *model, Mode: *mode, Direct: *direct, AutoApprove: *yes}
-	if !o.list && !agentGiven && strings.TrimSpace(o.text) == "" && len(images) == 0 {
+	if !agentGiven && strings.TrimSpace(o.text) == "" && len(images) == 0 {
 		fmt.Fprintln(out, "paddock run: give a prompt or --agent ID; nothing was started")
 		fs.Usage()
 		return o, errRunUsage
@@ -190,7 +128,7 @@ func runSession(cfg *config.Config, log *slog.Logger, args []string) {
 		os.Exit(2)
 	}
 	text, images := o.text, o.images
-	local, list := &o.local, &o.list
+	local := &o.local
 	// Use the running agentd when there is one, so the session outlives
 	// this terminal; otherwise run the session in-process.
 	var b agentd.Backend
@@ -200,25 +138,9 @@ func runSession(cfg *config.Config, log *slog.Logger, args []string) {
 		b = remote
 	} else {
 		var closeAll func()
-		m, closeAll = teamManager(cfg, slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})), "")
+		m, closeAll = teamManager(cfg, slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
 		b = m
 		defer closeAll()
-	}
-	if *list {
-		var agents []agentd.Agent
-		if m != nil {
-			agents = m.Agents()
-		} else {
-			agents = manager(cfg, log).Agents()
-		}
-		for _, a := range agents {
-			mark := " "
-			if a.Installed {
-				mark = "*"
-			}
-			fmt.Printf("%s %-12s %-22s %s %s\n", mark, a.ID, a.Name, a.Command, strings.Join(a.Args, " "))
-		}
-		return
 	}
 	req := o.req
 	if text != "" || len(images) > 0 {
@@ -532,23 +454,4 @@ func (u *terminalUI) show(e agentd.Event) {
 		u.newline()
 		fmt.Fprintf(os.Stderr, "[%s] %s\n", e.Kind, r["message"])
 	}
-}
-
-func listSessions(cfg *config.Config, log *slog.Logger, args []string) {
-	var list []agentd.Meta
-	var err error
-	if r := agentd.NewRemote(agentdAddr()); r.Ping(context.Background()) {
-		list, err = r.Sessions(context.Background())
-	} else {
-		list, err = manager(cfg, log).Sessions()
-	}
-	if err != nil {
-		fatal("%v", err)
-	}
-	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tAGENT\tSTATUS\tTURNS\tUPDATED\tDIR\tTITLE")
-	for _, s := range list {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s\t%s\t%s\n", s.ID, s.Agent, s.Status, s.Turns, s.Updated.Local().Format("01-02 15:04"), s.Dir, s.Title)
-	}
-	_ = w.Flush()
 }

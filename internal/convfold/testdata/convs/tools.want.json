@@ -1,0 +1,880 @@
+{
+ "en": [
+  {
+   "seq": 26,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "checkpoint",
+     "time": "2026-12-15T11:58:03.407933Z",
+     "text": "Checkpoint 1",
+     "detail": "before turn 1: work now"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.407989Z",
+     "text": "work now"
+    },
+    {
+     "id": "i3",
+     "kind": "thought",
+     "time": "2026-12-15T11:58:03.40842Z",
+     "text": "thinking..."
+    },
+    {
+     "id": "i4",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.408428Z",
+     "text": "Hello world."
+    },
+    {
+     "id": "i5",
+     "kind": "tool",
+     "time": "2026-12-15T11:58:03.408463Z",
+     "tool": {
+      "id": "t1",
+      "title": "Write hello.txt",
+      "kind": "edit",
+      "status": "completed",
+      "locations": [
+       "/tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt"
+      ],
+      "diff": "--- /dev/null\n+++ b//tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt\n@@ -1,0 +1,2 @@\n+hi\n+there\n"
+     },
+     "duration": 0.003665
+    },
+    {
+     "id": "i6",
+     "kind": "permission",
+     "time": "2026-12-15T11:58:03.408608Z",
+     "text": "Write hello.txt · allow always",
+     "tool": {
+      "id": "t1",
+      "title": "Write hello.txt",
+      "kind": "edit",
+      "status": "pending",
+      "locations": [
+       "/tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt"
+      ]
+     },
+     "answer": "allow_always"
+    },
+    {
+     "id": "i7",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.40911Z",
+     "text": "permission: alwaysread: there\nterminal: exit=3 output=\"out\\nerr\\n\""
+    }
+   ],
+   "plan": [
+    {
+     "content": "write file",
+     "status": "completed"
+    }
+   ],
+   "files": [
+    {
+     "path": "/tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt",
+     "added": 3,
+     "removed": 0,
+     "status": "added"
+    }
+   ],
+   "commands": null,
+   "models": [
+    {
+     "value": "fake-small",
+     "name": "Fake Small"
+    },
+    {
+     "value": "fake-large",
+     "name": "Fake Large"
+    }
+   ],
+   "options": [
+    {
+     "id": "model",
+     "name": "Model",
+     "category": "model",
+     "type": "select",
+     "value": "fake-large",
+     "choices": [
+      {
+       "value": "fake-small",
+       "name": "Fake Small"
+      },
+      {
+       "value": "fake-large",
+       "name": "Fake Large"
+      }
+     ]
+    }
+   ],
+   "modes": [
+    {
+     "id": "default",
+     "name": "Default"
+    },
+    {
+     "id": "plan",
+     "name": "Plan"
+    }
+   ],
+   "agent_mode": "default",
+   "queue": null,
+   "paused": false,
+   "steer": false,
+   "tasks": null,
+   "goal": null,
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  },
+  {
+   "seq": 33,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "checkpoint",
+     "time": "2026-12-15T11:58:03.407933Z",
+     "text": "Checkpoint 1",
+     "detail": "before turn 1: work now"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.407989Z",
+     "text": "work now"
+    },
+    {
+     "id": "i3",
+     "kind": "thought",
+     "time": "2026-12-15T11:58:03.40842Z",
+     "text": "thinking..."
+    },
+    {
+     "id": "i4",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.408428Z",
+     "text": "Hello world."
+    },
+    {
+     "id": "i5",
+     "kind": "tool",
+     "time": "2026-12-15T11:58:03.408463Z",
+     "tool": {
+      "id": "t1",
+      "title": "Write hello.txt",
+      "kind": "edit",
+      "status": "completed",
+      "locations": [
+       "/tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt"
+      ],
+      "diff": "--- /dev/null\n+++ b//tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt\n@@ -1,0 +1,2 @@\n+hi\n+there\n"
+     },
+     "duration": 0.003665
+    },
+    {
+     "id": "i6",
+     "kind": "permission",
+     "time": "2026-12-15T11:58:03.408608Z",
+     "text": "Write hello.txt · allow always",
+     "tool": {
+      "id": "t1",
+      "title": "Write hello.txt",
+      "kind": "edit",
+      "status": "pending",
+      "locations": [
+       "/tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt"
+      ]
+     },
+     "answer": "allow_always"
+    },
+    {
+     "id": "i7",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.40911Z",
+     "text": "permission: alwaysread: there\nterminal: exit=3 output=\"out\\nerr\\n\""
+    },
+    {
+     "id": "i8",
+     "kind": "checkpoint",
+     "time": "2026-12-15T11:58:03.471528Z",
+     "text": "Checkpoint 2",
+     "detail": "before turn 2: hello"
+    },
+    {
+     "id": "i9",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.471546Z",
+     "text": "hello"
+    },
+    {
+     "id": "i10",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.471942Z",
+     "text": "echo: hello"
+    }
+   ],
+   "plan": [
+    {
+     "content": "write file",
+     "status": "completed"
+    }
+   ],
+   "files": [
+    {
+     "path": "/tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt",
+     "added": 3,
+     "removed": 0,
+     "status": "added"
+    }
+   ],
+   "commands": null,
+   "models": [
+    {
+     "value": "fake-small",
+     "name": "Fake Small"
+    },
+    {
+     "value": "fake-large",
+     "name": "Fake Large"
+    }
+   ],
+   "options": [
+    {
+     "id": "model",
+     "name": "Model",
+     "category": "model",
+     "type": "select",
+     "value": "fake-large",
+     "choices": [
+      {
+       "value": "fake-small",
+       "name": "Fake Small"
+      },
+      {
+       "value": "fake-large",
+       "name": "Fake Large"
+      }
+     ]
+    }
+   ],
+   "modes": [
+    {
+     "id": "default",
+     "name": "Default"
+    },
+    {
+     "id": "plan",
+     "name": "Plan"
+    }
+   ],
+   "agent_mode": "default",
+   "queue": null,
+   "paused": false,
+   "steer": false,
+   "tasks": null,
+   "goal": null,
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  },
+  {
+   "seq": 35,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "checkpoint",
+     "time": "2026-12-15T11:58:03.407933Z",
+     "text": "Checkpoint 1",
+     "detail": "before turn 1: work now"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.407989Z",
+     "text": "work now"
+    },
+    {
+     "id": "i3",
+     "kind": "thought",
+     "time": "2026-12-15T11:58:03.40842Z",
+     "text": "thinking..."
+    },
+    {
+     "id": "i4",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.408428Z",
+     "text": "Hello world."
+    },
+    {
+     "id": "i5",
+     "kind": "tool",
+     "time": "2026-12-15T11:58:03.408463Z",
+     "tool": {
+      "id": "t1",
+      "title": "Write hello.txt",
+      "kind": "edit",
+      "status": "completed",
+      "locations": [
+       "/tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt"
+      ],
+      "diff": "--- /dev/null\n+++ b//tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt\n@@ -1,0 +1,2 @@\n+hi\n+there\n"
+     },
+     "duration": 0.003665
+    },
+    {
+     "id": "i6",
+     "kind": "permission",
+     "time": "2026-12-15T11:58:03.408608Z",
+     "text": "Write hello.txt · allow always",
+     "tool": {
+      "id": "t1",
+      "title": "Write hello.txt",
+      "kind": "edit",
+      "status": "pending",
+      "locations": [
+       "/tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt"
+      ]
+     },
+     "answer": "allow_always"
+    },
+    {
+     "id": "i7",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.40911Z",
+     "text": "permission: alwaysread: there\nterminal: exit=3 output=\"out\\nerr\\n\""
+    },
+    {
+     "id": "i8",
+     "kind": "checkpoint",
+     "time": "2026-12-15T11:58:03.471528Z",
+     "text": "Checkpoint 2",
+     "detail": "before turn 2: hello"
+    },
+    {
+     "id": "i9",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.471546Z",
+     "text": "hello"
+    },
+    {
+     "id": "i10",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.471942Z",
+     "text": "echo: hello"
+    },
+    {
+     "id": "i11",
+     "kind": "checkpoint",
+     "time": "2026-12-15T11:58:03.542157Z",
+     "text": "Restored checkpoint 1"
+    }
+   ],
+   "plan": [
+    {
+     "content": "write file",
+     "status": "completed"
+    }
+   ],
+   "files": [
+    {
+     "path": "/tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt",
+     "added": 3,
+     "removed": 0,
+     "status": "added"
+    }
+   ],
+   "commands": null,
+   "models": [
+    {
+     "value": "fake-small",
+     "name": "Fake Small"
+    },
+    {
+     "value": "fake-large",
+     "name": "Fake Large"
+    }
+   ],
+   "options": [
+    {
+     "id": "model",
+     "name": "Model",
+     "category": "model",
+     "type": "select",
+     "value": "fake-large",
+     "choices": [
+      {
+       "value": "fake-small",
+       "name": "Fake Small"
+      },
+      {
+       "value": "fake-large",
+       "name": "Fake Large"
+      }
+     ]
+    }
+   ],
+   "modes": [
+    {
+     "id": "default",
+     "name": "Default"
+    },
+    {
+     "id": "plan",
+     "name": "Plan"
+    }
+   ],
+   "agent_mode": "default",
+   "queue": null,
+   "paused": false,
+   "steer": false,
+   "tasks": null,
+   "goal": null,
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  }
+ ],
+ "zh": [
+  {
+   "seq": 26,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "checkpoint",
+     "time": "2026-12-15T11:58:03.407933Z",
+     "text": "检查点 1",
+     "detail": "第 1 轮之前：work now"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.407989Z",
+     "text": "work now"
+    },
+    {
+     "id": "i3",
+     "kind": "thought",
+     "time": "2026-12-15T11:58:03.40842Z",
+     "text": "thinking..."
+    },
+    {
+     "id": "i4",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.408428Z",
+     "text": "Hello world."
+    },
+    {
+     "id": "i5",
+     "kind": "tool",
+     "time": "2026-12-15T11:58:03.408463Z",
+     "tool": {
+      "id": "t1",
+      "title": "Write hello.txt",
+      "kind": "edit",
+      "status": "completed",
+      "locations": [
+       "/tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt"
+      ],
+      "diff": "--- /dev/null\n+++ b//tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt\n@@ -1,0 +1,2 @@\n+hi\n+there\n"
+     },
+     "duration": 0.003665
+    },
+    {
+     "id": "i6",
+     "kind": "permission",
+     "time": "2026-12-15T11:58:03.408608Z",
+     "text": "Write hello.txt · 始终允许",
+     "tool": {
+      "id": "t1",
+      "title": "Write hello.txt",
+      "kind": "edit",
+      "status": "pending",
+      "locations": [
+       "/tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt"
+      ]
+     },
+     "answer": "allow_always"
+    },
+    {
+     "id": "i7",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.40911Z",
+     "text": "permission: alwaysread: there\nterminal: exit=3 output=\"out\\nerr\\n\""
+    }
+   ],
+   "plan": [
+    {
+     "content": "write file",
+     "status": "completed"
+    }
+   ],
+   "files": [
+    {
+     "path": "/tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt",
+     "added": 3,
+     "removed": 0,
+     "status": "added"
+    }
+   ],
+   "commands": null,
+   "models": [
+    {
+     "value": "fake-small",
+     "name": "Fake Small"
+    },
+    {
+     "value": "fake-large",
+     "name": "Fake Large"
+    }
+   ],
+   "options": [
+    {
+     "id": "model",
+     "name": "Model",
+     "category": "model",
+     "type": "select",
+     "value": "fake-large",
+     "choices": [
+      {
+       "value": "fake-small",
+       "name": "Fake Small"
+      },
+      {
+       "value": "fake-large",
+       "name": "Fake Large"
+      }
+     ]
+    }
+   ],
+   "modes": [
+    {
+     "id": "default",
+     "name": "Default"
+    },
+    {
+     "id": "plan",
+     "name": "Plan"
+    }
+   ],
+   "agent_mode": "default",
+   "queue": null,
+   "paused": false,
+   "steer": false,
+   "tasks": null,
+   "goal": null,
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  },
+  {
+   "seq": 33,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "checkpoint",
+     "time": "2026-12-15T11:58:03.407933Z",
+     "text": "检查点 1",
+     "detail": "第 1 轮之前：work now"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.407989Z",
+     "text": "work now"
+    },
+    {
+     "id": "i3",
+     "kind": "thought",
+     "time": "2026-12-15T11:58:03.40842Z",
+     "text": "thinking..."
+    },
+    {
+     "id": "i4",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.408428Z",
+     "text": "Hello world."
+    },
+    {
+     "id": "i5",
+     "kind": "tool",
+     "time": "2026-12-15T11:58:03.408463Z",
+     "tool": {
+      "id": "t1",
+      "title": "Write hello.txt",
+      "kind": "edit",
+      "status": "completed",
+      "locations": [
+       "/tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt"
+      ],
+      "diff": "--- /dev/null\n+++ b//tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt\n@@ -1,0 +1,2 @@\n+hi\n+there\n"
+     },
+     "duration": 0.003665
+    },
+    {
+     "id": "i6",
+     "kind": "permission",
+     "time": "2026-12-15T11:58:03.408608Z",
+     "text": "Write hello.txt · 始终允许",
+     "tool": {
+      "id": "t1",
+      "title": "Write hello.txt",
+      "kind": "edit",
+      "status": "pending",
+      "locations": [
+       "/tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt"
+      ]
+     },
+     "answer": "allow_always"
+    },
+    {
+     "id": "i7",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.40911Z",
+     "text": "permission: alwaysread: there\nterminal: exit=3 output=\"out\\nerr\\n\""
+    },
+    {
+     "id": "i8",
+     "kind": "checkpoint",
+     "time": "2026-12-15T11:58:03.471528Z",
+     "text": "检查点 2",
+     "detail": "第 2 轮之前：hello"
+    },
+    {
+     "id": "i9",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.471546Z",
+     "text": "hello"
+    },
+    {
+     "id": "i10",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.471942Z",
+     "text": "echo: hello"
+    }
+   ],
+   "plan": [
+    {
+     "content": "write file",
+     "status": "completed"
+    }
+   ],
+   "files": [
+    {
+     "path": "/tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt",
+     "added": 3,
+     "removed": 0,
+     "status": "added"
+    }
+   ],
+   "commands": null,
+   "models": [
+    {
+     "value": "fake-small",
+     "name": "Fake Small"
+    },
+    {
+     "value": "fake-large",
+     "name": "Fake Large"
+    }
+   ],
+   "options": [
+    {
+     "id": "model",
+     "name": "Model",
+     "category": "model",
+     "type": "select",
+     "value": "fake-large",
+     "choices": [
+      {
+       "value": "fake-small",
+       "name": "Fake Small"
+      },
+      {
+       "value": "fake-large",
+       "name": "Fake Large"
+      }
+     ]
+    }
+   ],
+   "modes": [
+    {
+     "id": "default",
+     "name": "Default"
+    },
+    {
+     "id": "plan",
+     "name": "Plan"
+    }
+   ],
+   "agent_mode": "default",
+   "queue": null,
+   "paused": false,
+   "steer": false,
+   "tasks": null,
+   "goal": null,
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  },
+  {
+   "seq": 35,
+   "items": [
+    {
+     "id": "i1",
+     "kind": "checkpoint",
+     "time": "2026-12-15T11:58:03.407933Z",
+     "text": "检查点 1",
+     "detail": "第 1 轮之前：work now"
+    },
+    {
+     "id": "i2",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.407989Z",
+     "text": "work now"
+    },
+    {
+     "id": "i3",
+     "kind": "thought",
+     "time": "2026-12-15T11:58:03.40842Z",
+     "text": "thinking..."
+    },
+    {
+     "id": "i4",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.408428Z",
+     "text": "Hello world."
+    },
+    {
+     "id": "i5",
+     "kind": "tool",
+     "time": "2026-12-15T11:58:03.408463Z",
+     "tool": {
+      "id": "t1",
+      "title": "Write hello.txt",
+      "kind": "edit",
+      "status": "completed",
+      "locations": [
+       "/tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt"
+      ],
+      "diff": "--- /dev/null\n+++ b//tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt\n@@ -1,0 +1,2 @@\n+hi\n+there\n"
+     },
+     "duration": 0.003665
+    },
+    {
+     "id": "i6",
+     "kind": "permission",
+     "time": "2026-12-15T11:58:03.408608Z",
+     "text": "Write hello.txt · 始终允许",
+     "tool": {
+      "id": "t1",
+      "title": "Write hello.txt",
+      "kind": "edit",
+      "status": "pending",
+      "locations": [
+       "/tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt"
+      ]
+     },
+     "answer": "allow_always"
+    },
+    {
+     "id": "i7",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.40911Z",
+     "text": "permission: alwaysread: there\nterminal: exit=3 output=\"out\\nerr\\n\""
+    },
+    {
+     "id": "i8",
+     "kind": "checkpoint",
+     "time": "2026-12-15T11:58:03.471528Z",
+     "text": "检查点 2",
+     "detail": "第 2 轮之前：hello"
+    },
+    {
+     "id": "i9",
+     "kind": "user",
+     "time": "2026-12-15T11:58:03.471546Z",
+     "text": "hello"
+    },
+    {
+     "id": "i10",
+     "kind": "agent",
+     "time": "2026-12-15T11:58:03.471942Z",
+     "text": "echo: hello"
+    },
+    {
+     "id": "i11",
+     "kind": "checkpoint",
+     "time": "2026-12-15T11:58:03.542157Z",
+     "text": "已恢复到检查点 1"
+    }
+   ],
+   "plan": [
+    {
+     "content": "write file",
+     "status": "completed"
+    }
+   ],
+   "files": [
+    {
+     "path": "/tmp/rec/002/.paddock/worktrees/9dd7f493e4a8/hello.txt",
+     "added": 3,
+     "removed": 0,
+     "status": "added"
+    }
+   ],
+   "commands": null,
+   "models": [
+    {
+     "value": "fake-small",
+     "name": "Fake Small"
+    },
+    {
+     "value": "fake-large",
+     "name": "Fake Large"
+    }
+   ],
+   "options": [
+    {
+     "id": "model",
+     "name": "Model",
+     "category": "model",
+     "type": "select",
+     "value": "fake-large",
+     "choices": [
+      {
+       "value": "fake-small",
+       "name": "Fake Small"
+      },
+      {
+       "value": "fake-large",
+       "name": "Fake Large"
+      }
+     ]
+    }
+   ],
+   "modes": [
+    {
+     "id": "default",
+     "name": "Default"
+    },
+    {
+     "id": "plan",
+     "name": "Plan"
+    }
+   ],
+   "agent_mode": "default",
+   "queue": null,
+   "paused": false,
+   "steer": false,
+   "tasks": null,
+   "goal": null,
+   "sign_in": null,
+   "allow": null,
+   "busy": false
+  }
+ ]
+}

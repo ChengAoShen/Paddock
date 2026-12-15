@@ -2,6 +2,116 @@
 
 Paddock 每个版本的变化，最新的在前。更新说明只有英文。下载见 [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases)。
 
+## 0.0.22 {#v0-0-22}
+
+*2026-12-15*
+
+0.0.22 is a big release. A new Reports page tells you what every agent did without opening a conversation. The Secretary Bot can coordinate for you. Conversations go straight to your own accounts by default and move to the next account when one runs out. Teammates' approvals go to the agent that delegated the work. The phone is much faster over the relay. Claude runs in a mode that saves allowance by default. Paddock itself is much lighter: relay messages, memory, CPU and disk all fell sharply. More programs and accounts are supported. And the code underneath had a thorough clean-up.
+
+### Reports page {#v0-0-22-reports-page}
+
+- **A new Reports page**, also the largest widget on the Overview. Every report, newest first: who, which task, the result (done / failed / stuck), a three-line summary, the files changed and what was delivered.
+- Each card has **Accept, Send back (with a note) and Open conversation**. Items in Needs you are the same cards, answered in place.
+- On the phone too.
+
+### The Secretary Bot coordinates {#v0-0-22-the-secretary-bot-coordinates}
+
+- The Secretary always answers in three parts: Handled / For you to confirm / Needs you, as report cards on the Reports page.
+- It can propose a retry, a review, a batch, delegating work and making a team. **You confirm each one.** Dangerous operations and mode changes still need you.
+- Its brief is grouped by project or team, and tells you how the last thing it handled went.
+- **An API key alone turns the Secretary on.** It says roughly what it costs and offers a cheaper model.
+
+### Direct accounts {#v0-0-22-direct-accounts}
+
+- **Conversations go straight to your own accounts by default**, not through the pool. Programs you set to use the pool stay that way.
+- **Automatic account choice** among one vendor's accounts, with Use first / Normal / Use last and Pin one. When an account runs out, the conversation moves to the next at the end of the turn and goes on, with a line saying so. With all used up it waits until one is back and then goes on by itself.
+- This machine's own sign-in is a row in the list. Usage comes from the vendor; when that cannot be read, from what the program reports.
+- The conversation header shows its account. The model picker has two groups, Own (direct) and Other vendors (via gateway); switching to another vendor's model mid-way carries on the same conversation.
+- Quotas and Routing are one page, Quotas: accounts and usage, how accounts are chosen, borrowing across vendors, and where requests go (direct conversations drawn too).
+
+### Approvals and modes {#v0-0-22-approvals-and-modes}
+
+- **Four modes**: Ask every step, Auto-allow edits, Auto, Bypass. Plan is a switch; turning it off goes back to the mode before. Claude Code and Codex use their own modes when direct, and Paddock follows when the program changes mode itself.
+- **A teammate's approval goes to the agent that delegated the work.** It reaches you only when that agent passes it up, is stuck itself, or the request is above its own mode. A new block, "Approvals agents are handling", shows who handles each and where it runs; you can step in.
+- One approval queue. Every count (tray, phone, push, Overview, board) counts only what is yours.
+- Allow all approves ordinary permission requests only, never mode changes, questions or rules.
+- A mode request with no time now reads "until the task ends", not "0 min".
+
+### A faster phone {#v0-0-22-a-faster-phone}
+
+- Over the relay: nothing is sent again when nothing changed, only the difference when something did; data is compressed; the token is renewed before it expires.
+- The phone stops pulling in the background, and opens on what it had.
+- "Today's relay allowance is used up" now says what really happens, and when it resets.
+
+### Board {#v0-0-22-board}
+
+- No project goes missing: sleeping agents show as "N asleep hidden", one click away; agents are placed in their project by their folder, and the rest go under Unsorted.
+- A handoff's history no longer folds away the agent who took over.
+- A new task can have a deadline, shown in the Plan.
+
+### Sub-agent conversations {#v0-0-22-sub-agent-conversations}
+
+- Open a sub-agent to see its own whole conversation, read-only and live, on the desktop and the phone.
+
+### Devices page {#v0-0-22-devices-page}
+
+- Pairing a phone, joining a Hub, the relay and borrowing a pool on the local network are all on the Devices page.
+- A device that is not the Hub shows things right: storage says "on <Hub name>", `~` is the Hub machine's home, and a phone no longer says "This Mac".
+
+### Teams grow with the work {#v0-0-22-teams-grow-with-the-work}
+
+- Teams have no fixed shape. An agent offers Make more versions and Add an advisor; a single agent that delegates for the first time gets a team.
+- **Templates** in the New menu: four built in, your own, and ones shared with you. Save a team as a template (no keys, no Bypass).
+- Agents can **message across teams** (find one by id or project/name; the message says which team it came from; each project can turn it off). Delegating and approving across teams are not allowed.
+
+### Chrome extension {#v0-0-22-chrome-extension}
+
+- The extension is ready for the Chrome Web Store (install it from there once it is listed). A store copy pairs once: in Paddock, Extensions › Browser, click Pair, and enter the code in the extension's popup. Loading the folder still works.
+
+### Storage limits {#v0-0-22-storage-limits}
+
+- Conversation logs, attachments and logs have limits and are cleaned up: a deleted conversation's log goes with it, finished ones by age and size; attachments nothing uses are reclaimed; logs rotate past 5 MB; forgotten Hubs and remote caches older than 30 days are removed.
+- The Storage page in Settings has two parts: On the Hub and On this device.
+
+### Claude: Save mode and Compatible mode {#v0-0-22-claude-save-mode-and-compatible-mode}
+- **Subscription accounts run Claude Code in Save mode by default**: its real interactive mode, in the background. Public measurements show the headless mode (`-p`) can use a plan's allowance 1.5–2.9× faster. Approvals, the four modes and plan, Stop, steering, sub-agents and resuming all work; replies arrive a paragraph at a time.
+- **Compatible mode** streams word by word, and gains rewind and fork, steering that moves running work aside first, and catching up on runs that ended while Paddock was closed. API keys and gateway conversations always use it. If Save mode can't start, that turn runs in Compatible mode and the conversation says why.
+- Choose in Agent programs › Claude Code › Run mode: By account type (default) / Save / Compatible.
+
+### Lighter and cheaper to run {#v0-0-22-lighter-and-cheaper-to-run}
+- **Relay**: changes are pushed only when they happen, live text only for the conversation on screen, the phone hands over to push 30 s after going to the background, and a direct route is used whenever there is one. An idle hour in front: 139 messages → 12; phone in the background 7 → 1; a minute of streaming 97 → about 40. LAN traffic fell more than twentyfold too.
+- **Memory**: the Hub's start on real data peaks at about 50 MB instead of about 400 MB; opening a long conversation no longer spikes.
+- **CPU**: an idle Hub barely wakes; the phone draws only the tab on screen (streaming: 12% → about 2%); animations run slower and stop with Reduce Motion; usage is read often only while someone looks.
+- **Processes**: every idle agent's process stops (the next message resumes it); the Chrome Paddock starts closes after 10 idle minutes.
+- **Disk**: the Mac app 71 MB → 48 MB; finished conversation logs are compressed; account folders no longer keep their own copies; the database is smaller. A 2.1 GB data folder measured about 0.75 GB after.
+- Search is faster and also finds words in tool output.
+
+### More programs and accounts {#v0-0-22-more-programs-and-accounts}
+- New as conversations: Droid, Qoder CLI China, Devin, Kilo, MiMo, Oh My Pi, Grok. Programs whose approvals are untested show "Unverified".
+- 20 programs, including Copilot, Kimi, Gemini and Cursor, can keep several accounts; new conversations take them in turn and move on when one runs out.
+- A program too old to run says which version to update to; questions a program asks go to Needs you.
+
+### Command line {#v0-0-22-command-line}
+- A bare `paddock` prints help and starts nothing. Commands are grouped as Hub / Work / Setup, in the app's words (`quotas`, `conversations`, `devices`, `doctor`…). Old names still work, print their new name, and go in 0.0.24.
+- New: `paddock hub start | stop | status`, and `paddock team send | report | delegate` for programs without MCP.
+
+### Structural clean-up {#v0-0-22-structural-clean-up}
+
+The Hub is put together in one place; Claude Code and Codex run only through Paddock's own drivers; there is one record of a conversation, folded on the Hub and sent to the app ready to show; the app reads the Hub's snapshot only; and one idea has one word. You will not see this directly, but changes come faster and break less.
+
+### Upgrade notes {#v0-0-22-upgrade-notes}
+
+- **Existing Claude Code and Codex conversations move from the ACP adapters to Paddock's own drivers.** They resume the same conversation by themselves; nothing to do. `claude-agent-acp` and `codex-acp` are no longer needed.
+- **Account folders' conversation history is linked to the program's own folder**, so a conversation goes on after a switch. What an account folder held there is kept, renamed `*.before-share`, never deleted.
+- **Teams have no mode any more.** Mode and Auto-approve are gone from team settings, and old values are cleared on upgrade. A mode belongs to a conversation; a new teammate copies its delegator's.
+- **Teammates' approvals go to the delegating agent first**, and no longer appear in your Needs you unless it passes them up.
+- **The new app needs a Hub of 0.0.16 or later.** An older Hub is told to update.
+- **`paddock hub start`** (the old `paddock hub --all` still works) runs the whole Hub in one process (gateway and agentd too).
+- **Nodes now dial in on port 3538** (it was 3537). A node joined by hand with 3537 written in needs 3538.
+- **The first start takes a few seconds longer**: the database upgrade and tidy-up (about 7 s on real data), then normal. Old conversation logs are compressed after a quiet hour.
+- **Command line renames**: scripts using `paddock accounts` need `--json` for the old output; `paddock warmup` (now `quotas warmup`) needs `--yes`; `paddock pair` fails without a running Hub instead of starting one.
+- **Adding a machine of the same kind over SSH** now downloads the CLI once from the release (the app no longer carries a copy).
+
 ## 0.0.21 {#v0-0-21}
 
 *2026-12-14*

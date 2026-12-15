@@ -23,7 +23,7 @@ func init() {
 
 // fame: best known first, the order people look for them in.
 var fame = []string{"claude", "codex", "antigravity", "copilot", "cursor", "gemini", "opencode", "kimi", "qwen", "cline", "grok", "goose",
-	"droid", "kiro", "hermes", "openclaw", "pi", "qoder", "codebuddy", "auggie", "vibe", "crush", "dsh", "mcode", "codewhale"}
+	"droid", "devin", "kiro", "hermes", "openclaw", "pi", "omp", "qoder", "qodercn", "kilo", "mimo", "codebuddy", "auggie", "vibe", "crush", "dsh", "mcode", "codewhale"}
 
 func rank(id string) int {
 	if i := slices.Index(fame, id); i >= 0 {
@@ -208,7 +208,9 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 					v = "—"
 				}
 				ui.Text(c, v).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine()
-				if pr.Latest != "" && pr.Version != "" && pr.Latest != pr.Version {
+				if pr.OutOfDate() {
+					nui.GoldChip(c, nui.T("Update to {0} or later", pr.MinVersion))
+				} else if pr.Latest != "" && pr.Version != "" && pr.Latest != pr.Version {
 					nui.GoldChip(c, nui.T("{0} available", pr.Latest))
 				}
 			})
@@ -229,7 +231,7 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 					ui.Text(c, nui.T("agent's own model")).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Shrink(0)
 				}
 				if d.Mode != "" {
-					nui.Chip(c, "", nui.AgentChoice(d.Mode, modeLabel(pr, d.Driver, d.Mode)))
+					nui.Chip(c, "", nui.AgentChoice(d.Mode, modeLabel(pr, d.Mode)))
 				}
 				if d.Effort != "" {
 					nui.Chip(c, "", nui.T("effort {0}", nui.AgentChoice(d.Effort, effortLabel(d.Effort))))
@@ -240,8 +242,9 @@ func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr c
 		ui.Row(c).Children(func() {
 			switch {
 			case narrow || !pr.Installed || !m.here:
-			case d.Direct && d.Switch && switchable[pr.ID]:
-				ui.Text(c, nui.T("{0} accounts only", nui.VendorName(pr.ID, pr.Name))).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
+			case client.RoutesByModel(pr.ID) && (!d.Pool || d.Direct):
+				ui.Text(c, nui.T("Direct, by model")).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().
+					Tooltip(wayLineFor(pr.ID, wayDirect, nui.VendorName(pr.ID, pr.Name)))
 			case pr.Wiring == "direct" || d.Direct:
 				ui.Text(c, nui.T("Direct to vendor")).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
 			default:
@@ -530,7 +533,7 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 					save(func(d *client.AgentDefault) { d.Model = v })
 				}
 			})
-			if modes := modesOf(pr, cur.Driver); len(modes) > 0 {
+			if modes := modesOf(pr); len(modes) > 0 {
 				tagged(nui.T("Mode"), func() {
 					opts := []nui.Option{{Value: "", Label: nui.T("Agent's default")}}
 					for _, m := range modes {
@@ -566,15 +569,6 @@ func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, 
 					save(func(d *client.AgentDefault) { d.Device = v })
 				}
 			})
-			if pr.Native {
-				field(nui.T("Connection"), func() {
-					v := cur.Driver
-					opts := []nui.Option{{Value: "", Label: nui.T("ACP adapter")}, {Value: "native", Label: nui.T("Native protocol")}}
-					if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Field: p.Phone})).Changed() {
-						save(func(d *client.AgentDefault) { d.Driver = v })
-					}
-				})
-			}
 			field(nui.T("Models through"), func() { routeChoice(c, p, w, id, cur, save) })
 			if e := st.errs[id]; e != "" {
 				nui.ErrorText(c, e)
@@ -591,7 +585,7 @@ type setupSheet struct {
 	id     string
 	loaded bool
 	cur    *client.AgentSetup
-	mode   string // wayPool, wayOnly (direct, switching its own accounts) or wayDirect
+	mode   string // wayPool or wayDirect
 	model  string
 	busy   bool
 	err    string
@@ -642,9 +636,6 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 					if v.Mode != "" {
 						s.mode = v.Mode
 					}
-					if s.mode == wayDirect && v.Switch && v.Switchable {
-						s.mode = wayOnly
-					}
 					s.model = v.Model
 				}
 			})
@@ -661,21 +652,15 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 	launch := id == "claude" || id == "codex"
 	apply := func() {
 		s.busy, s.err = true, ""
-		mode, model, sw := s.mode, "", s.mode == wayOnly
-		switch mode {
-		case wayPool:
+		mode, model := s.mode, ""
+		if mode == wayPool {
 			model = s.model
-		case wayOnly:
-			mode = wayDirect // direct, switching between its own accounts
 		}
-		switchable := s.cur != nil && s.cur.Switchable
 		src := p.App.Backend().Source()
 		go func() {
 			var v *client.AgentSetup
 			var err error
-			if ops, ok := src.(client.LocalAgents); ok && mode == "direct" && switchable {
-				v, err = ops.SetUpDirect(context.Background(), id, sw)
-			} else if ok {
+			if ops, ok := src.(client.LocalAgents); ok {
 				v, err = ops.SetUpAgent(context.Background(), id, mode, model)
 			} else {
 				err = client.ErrUnsupported
@@ -714,8 +699,8 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 			case s.done != nil:
 				d := s.done
 				title := nui.T("Direct sign-in")
-				if d.Switch {
-					title = nui.T("{0} accounts only", vendor)
+				if client.RoutesByModel(id) {
+					title = nui.T("By model")
 				}
 				if d.Mode == "pool" {
 					title = nui.T("Quota pool · {0}", d.Model)
@@ -738,10 +723,11 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 						nui.ModelPicker(c, &s.model, w.Models, "", 320)
 					})
 				}
-				if s.cur != nil && s.cur.Switchable {
-					choice(wayOnly, nui.T("{0} accounts only", vendor), wayLine(wayOnly, vendor)+" "+nui.T("Add more accounts under Subscriptions."))
+				if client.RoutesByModel(id) {
+					choice(wayDirect, nui.T("By model"), wayLineFor(id, wayDirect, vendor))
+				} else {
+					choice(wayDirect, nui.T("Direct sign-in"), wayLine(wayDirect, vendor))
 				}
-				choice(wayDirect, nui.T("Direct sign-in"), wayLine(wayDirect, vendor))
 				if cur := s.cur; cur != nil && !launch {
 					note := cur.Note
 					if cur.Wireable {

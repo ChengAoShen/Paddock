@@ -11,6 +11,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 	"paddock/app/nui/pages/board/graph"
 )
 
@@ -423,7 +424,7 @@ func timelineView(c *ui.Context, p *nui.Page, w *client.Workspace, agents []clie
 							Tooltip(nui.T("{0} with no work, compressed", longElapsed(gap))).
 							Draw(func(pt *ui.Painter, rc ui.Rect) { breakMark(pt, rc, k.Text3) })
 					}
-					ui.Row(c).Attach(ui.AnchorTopLeft, ui.AnchorTop).Left(nowX).Top(6).Height(20).Padding(0, 8).Radius(999).Background(k.Accent).
+					kit.Fill(ui.Row(c).Attach(ui.AnchorTopLeft, ui.AnchorTop).Left(nowX).Top(6).Height(20).Padding(0, 8), k.Accent, 999).
 						ZIndex(2).Children(func() {
 						ui.Text(c, nui.T("now")).FontSize(nui.FSXs).FontWeight(600).TextColor(k.AccentFG).NoWrap()
 					})
@@ -612,6 +613,12 @@ func teamRow(c *ui.Context, p *nui.Page, r tlRowT, total float32, headBG ui.Colo
 		}
 	}
 	parts := []string{nui.T("Worked {0}", elapsed(work))}
+	// Its deadline (a plan event bound to it: the new-task menu's
+	// 截止时间), first: the ruler ends at now, the deadline lies ahead.
+	due, hasDue := client.DeadlineOf(w, r.key)
+	if hasDue {
+		parts = append([]string{nui.T("Due {0}", nui.RunTime(due.DeadlineAt, !sameWeek(due.DeadlineAt, now)))}, parts...)
+	}
 	if wait > 0 {
 		parts = append(parts, nui.T("waited for you {0}", elapsed(wait)))
 	}
@@ -630,13 +637,22 @@ func teamRow(c *ui.Context, p *nui.Page, r tlRowT, total float32, headBG ui.Colo
 		h.Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				ui.Text(c, title).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text2).SingleLine()
-				ui.Text(c, line).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine()
+				lt := ui.Text(c, line).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine()
+				if hasDue && due.DeadlineAt.Before(now.Add(2*time.Hour)) {
+					lt.TextColor(k.OrangeFG) // due soon, or past it
+				}
 			})
 		})
 		if h.Clicked() && r.sum.Lead != "" {
 			nui.OpenAgentID(p.App, r.sum.Lead, nui.CmdClick(h))
 		}
 	})
+}
+
+// sameWeek says whether t is within six days of now (a weekday names it).
+func sameWeek(t, now time.Time) bool {
+	d := t.Sub(now)
+	return d > -24*time.Hour && d < 6*24*time.Hour
 }
 
 // quietRow folds a team's agents with nothing in the range.
@@ -706,7 +722,7 @@ func lane(c *ui.Context, p *nui.Page, r tlRowT, evs []client.TimelineEvent, tota
 				tip += stateWord(s.State) + " · " + nui.Clock(s.Start) + "–" + nui.Clock(s.End) + " (" + elapsed(s.End.Sub(s.Start)) + ")"
 				switch s.State {
 				case client.StateIdle:
-					ui.Box(c.Key(i)).Absolute().Left(l).Top(tlRow/2-1).Size(wpx, 2).Radius(1).Background(k.Text3.Alpha(.35)).Tooltip(tip)
+					kit.Fill(ui.Box(c.Key(i)).Absolute().Left(l).Top(tlRow/2-1).Size(wpx, 2), k.Text3.Alpha(.35), 1).Tooltip(tip)
 					continue
 				case client.StateAsleep:
 					continue
@@ -732,8 +748,7 @@ func lane(c *ui.Context, p *nui.Page, r tlRowT, evs []client.TimelineEvent, tota
 				if e.Text != "" {
 					tip += "\n" + e.Text
 				}
-				m := ui.ButtonBase(c.Key("e"+fmt.Sprint(i))).Absolute().Left(x(ms(e.T))-5).Top(2).Size(10, 10).Radius(5).
-					Background(col).Border(1.5, headBG).ZIndex(2).Label(nui.T(word)).Tooltip(tip)
+				m := kit.Fill(ui.ButtonBase(c.Key("e"+fmt.Sprint(i))).Absolute().Left(x(ms(e.T))-5).Top(2).Size(10, 10), col, 5).Border(1.5, headBG).ZIndex(2).Label(nui.T(word)).Tooltip(tip)
 				if m.Clicked() {
 					nui.OpenAgentID(p.App, e.AgentID, nui.CmdClick(m))
 				}

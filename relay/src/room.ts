@@ -150,8 +150,11 @@ export class Room extends DurableObject<Env> {
     }
   }
 
+  // The Hub's link. A Hub renewing its token connects again before the
+  // old link closes; the one still open is the newer.
   private hub(): WebSocket | undefined {
-    return this.ctx.getWebSockets("hub")[0];
+    const all = this.ctx.getWebSockets("hub");
+    return all.find((ws) => ws.readyState === WebSocket.OPEN) ?? all[0];
   }
 
   private safeSend(ws: WebSocket, data: ArrayBuffer | Uint8Array | string): boolean {

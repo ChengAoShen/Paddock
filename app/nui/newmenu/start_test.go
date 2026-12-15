@@ -5,11 +5,12 @@ import (
 	"testing"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // emptyAdd is a Hub whose AddAgent answers with no id and no error.
-type emptyAdd struct{ *client.Mock }
+type emptyAdd struct{ *sample.Mock }
 
 func (emptyAdd) AddAgent(context.Context, string, client.AddAgentInput) (string, error) {
 	return "", nil
@@ -19,7 +20,7 @@ func (emptyAdd) AddAgent(context.Context, string, client.AddAgentInput) (string,
 // open at "/session/".
 func TestAddUnderEmptyIDIsError(t *testing.T) {
 	nui.SetLang("en")
-	b := nui.NewSourceBackend(emptyAdd{client.NewMock(false)}, nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(emptyAdd{sample.New(false)}, nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
 	t.Cleanup(func() { a.Close(); b.Close() })
 	called := false
@@ -43,7 +44,7 @@ func TestAddUnderEmptyIDIsError(t *testing.T) {
 }
 
 // noLead is a Hub whose CreateTask answers with a task and no lead.
-type noLead struct{ *client.Mock }
+type noLead struct{ *sample.Mock }
 
 func (noLead) CreateTask(context.Context, client.NewTask) (*client.Task, error) {
 	return &client.Task{ID: "t-x"}, nil
@@ -54,7 +55,7 @@ func (noLead) CreateTask(context.Context, client.NewTask) (*client.Task, error) 
 // to "/session/".
 func TestStartConversationNoLeadIsError(t *testing.T) {
 	nui.SetLang("en")
-	b := nui.NewSourceBackend(noLead{client.NewMock(false)}, nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(noLead{sample.New(false)}, nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: "/home", Sync: true})
 	t.Cleanup(func() { a.Close(); b.Close() })
 	called := false

@@ -24,9 +24,9 @@ func openStore(t *testing.T) *store.Store {
 // only the runner fires them.
 func TestPlanHasNoSideEffects(t *testing.T) {
 	s := openStore(t)
-	ev, _ := s.CreateEvent(store.Event{Title: "Due now", StartPolicy: store.EventStartNow, DeadlineAt: time.Now().Add(time.Hour)})
-	before, _ := s.Event(ev.ID)
-	events, _ := s.ListEvents(store.EventFilter{})
+	ev, _ := s.CreateDeadline(store.Deadline{Title: "Due now", StartPolicy: store.StartNow, DeadlineAt: time.Now().Add(time.Hour)})
+	before, _ := s.Deadline(ev.ID)
+	events, _ := s.Deadlines(store.DeadlineFilter{})
 	res := Plan(time.Now(), events, nil, PoolSnapshot{HealthyAccounts: 1, MaxRemainingPct: 90})
 	if len(res.Items) != 1 || !res.Items[0].StartNow {
 		t.Fatalf("plan: %+v", res)
@@ -34,7 +34,7 @@ func TestPlanHasNoSideEffects(t *testing.T) {
 	if due := Due(time.Now(), events, res); len(due) != 1 {
 		t.Fatalf("due = %v", due)
 	}
-	after, _ := s.Event(ev.ID)
+	after, _ := s.Deadline(ev.ID)
 	if after.Status != before.Status || !after.Updated.Equal(before.Updated) || after.RunID != "" {
 		t.Fatalf("planning changed the event: %+v", after)
 	}
@@ -44,9 +44,9 @@ func TestPlanHasNoSideEffects(t *testing.T) {
 // gateway did not answer), and never through a blocking risk.
 func TestDueWithoutPoolAndBlocked(t *testing.T) {
 	now := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
-	reached := store.Event{ID: "a", Title: "a", Status: store.EventPending, DeadlineAt: now.Add(time.Hour), EstimatedMinutes: 60, BufferMinutes: 60}
-	blocked := store.Event{ID: "b", Title: "b", Status: store.EventPending, StartPolicy: store.EventStartNow, Failures: 2}
-	evs := []store.Event{reached, blocked}
+	reached := store.Deadline{ID: "a", Title: "a", Status: store.DeadlinePending, DeadlineAt: now.Add(time.Hour), EstimatedMinutes: 60, BufferMinutes: 60}
+	blocked := store.Deadline{ID: "b", Title: "b", Status: store.DeadlinePending, StartPolicy: store.StartNow, Failures: 2}
+	evs := []store.Deadline{reached, blocked}
 	res := Plan(now, evs, nil, PoolSnapshot{MaxRemainingPct: -1})
 	due := Due(now, evs, res)
 	if len(due) != 1 || due[0].ID != "a" {
@@ -57,16 +57,16 @@ func TestDueWithoutPoolAndBlocked(t *testing.T) {
 // A dispatch error records failed with why; the event does not fire again.
 func TestRunnerRecordsFailure(t *testing.T) {
 	s := openStore(t)
-	ev, _ := s.CreateEvent(store.Event{Title: "x", StartPolicy: store.EventStartNow, SessionID: "gone"})
+	ev, _ := s.CreateDeadline(store.Deadline{Title: "x", StartPolicy: store.StartNow, SessionID: "gone"})
 	calls := 0
-	r := NewRunner(RunnerOptions{Store: s, Dispatch: func(ctx context.Context, e store.Event) (Dispatched, error) {
+	r := NewRunner(RunnerOptions{Store: s, Dispatch: func(ctx context.Context, e store.Deadline) (Dispatched, error) {
 		calls++
 		return Dispatched{}, errors.Join(store.ErrTargetGone)
 	}})
 	r.Tick(context.Background())
 	r.Tick(context.Background())
-	got, _ := s.Event(ev.ID)
-	if calls != 1 || got.Status != store.EventFailed || got.Error != store.ErrTargetGone.Error() {
+	got, _ := s.Deadline(ev.ID)
+	if calls != 1 || got.Status != store.DeadlineFailed || got.Error != store.ErrTargetGone.Error() {
 		t.Fatalf("calls %d, event %+v", calls, got)
 	}
 }

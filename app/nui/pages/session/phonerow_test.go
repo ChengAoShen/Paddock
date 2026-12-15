@@ -19,8 +19,10 @@ import (
 // at any width from 320 to 430 and in a narrow desktop window, with Stop
 // and Queue always in the row and the thumbnail clear of it; for a Claude
 // agent in bypass (the gold mode pill, the effort pill) as for Codex.
-// NUI_SHOTS=dir saves each.
+// NUI_SHOTS=dir saves each. -short runs every 7th of the 160 cases: each
+// look and language, with the agents, modes and drafts in turn.
 func TestComposerRowWithImage(t *testing.T) {
+	n := 0
 	type look struct {
 		phone bool
 		wide  int
@@ -42,6 +44,10 @@ func TestComposerRowWithImage(t *testing.T) {
 							kind = "phone"
 						}
 						name := fmt.Sprintf("%s-%s-%d-%s-%s-draft%v", kind, lang, lk.wide, id, mode, draft != "")
+						n++
+						if testing.Short() && n%7 != 1 {
+							continue
+						}
 						t.Run(name, func(t *testing.T) {
 							composerRowCase(t, name, lang, id, mode, draft, lk.phone, lk.wide)
 						})

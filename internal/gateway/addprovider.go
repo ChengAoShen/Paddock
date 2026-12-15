@@ -229,7 +229,7 @@ func (g *Gateway) removeProvider(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if err := g.dropSeatsOf(id, ""); err != nil {
+	if err := g.dropSlotsOf(id, ""); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -284,7 +284,7 @@ func (g *Gateway) removeAccount(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if err := g.dropSeatsOf(p.ID(), acct); err != nil {
+		if err := g.dropSlotsOf(p.ID(), acct); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}

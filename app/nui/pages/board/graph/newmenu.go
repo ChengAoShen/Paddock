@@ -119,7 +119,9 @@ func (g *gview) openNew(at newWhere, x, y float32) {
 		return
 	}
 	s.nm.x, s.nm.y, s.nm.at, s.nm.was = x, y, at, true
-	s.nm.m.Open()
+	// The same opening as the App's menu (nui.NewAt): in the project
+	// where it opened, so New conversation and New project start there.
+	s.nm.m.OpenAt(g.p, nui.NewAt{Project: g.projectAt(at)})
 	s.lastInput = g.now
 	s.hoverID = ""
 }
@@ -133,14 +135,6 @@ func (g *gview) openNewFromToolbar(r ui.Rect) {
 		x, y = r.X-s.rootB.X, r.Y+r.H+6-s.rootB.Y
 	}
 	g.openNew(newWhere{kind: "toolbar", sx: s.W / 2, sy: (s.H + s.top(false)) / 2}, x, y)
-}
-
-// templates are the menu's templates: their key, words and icon.
-var templates = []struct{ key, label, hint, icon string }{
-	{"single", "Single", "One agent", "person.crop.circle"},
-	{"lead", "Lead + workers", "A lead that hands work to two workers", "circle.hexagongrid"},
-	{"advised", "Executor + advisor", "An agent and an advisor it consults", "suggest"},
-	{"versions", "Versions", "Two agents try the task; a lead keeps the best", "branch"},
 }
 
 // roleWords are the words typed for a role, in both languages.
@@ -225,7 +219,7 @@ func (g *gview) newMenuView() {
 	s.menuLive = true
 	at := nm.at
 	h := newmenu.Hooks{Placeholder: nui.T("Search, or type a program or a role"), NoProjects: at.kind == "node",
-		Typed: func(q string) []newmenu.Row { return g.typedRows(at, q) }, Templates: func() []newmenu.Row { return g.templateRows(at) },
+		Typed: func(q string) []newmenu.Row { return g.typedRows(at, q) },
 		Put: func(ds []client.Draft, own bool) {
 			if own {
 				at.parent, at.project = "", ""
@@ -260,17 +254,6 @@ func (g *gview) typedRows(at newWhere, q string) []newmenu.Row {
 			rows = append(rows, newmenu.Row{Key: "role:" + role, Icon: roleIcon(role), Label: nui.T(r.label), Hint: nui.T("A draft of it, its editor open"),
 				Run: func() { g.addTyped(at, "", role) }})
 		}
-	}
-	return rows
-}
-
-// templateRows are the ready-made teams, under "From template".
-func (g *gview) templateRows(at newWhere) []newmenu.Row {
-	var rows []newmenu.Row
-	for _, t := range templates {
-		key := t.key
-		rows = append(rows, newmenu.Row{Key: "tpl:" + key, Icon: t.icon, Label: nui.T(t.label), Hint: nui.T(t.hint), Group: nui.T("From template"),
-			Words: "template team 模板 团队", Run: func() { g.addTemplate(at, key) }})
 	}
 	return rows
 }
@@ -326,29 +309,6 @@ func (g *gview) addTyped(at newWhere, program, role string) {
 		d = client.Draft{Role: client.DraftLead, MayDelegate: true}
 	}
 	g.putDrafts(at, []client.Draft{d}, program, false)
-}
-
-// addTemplate adds a template's drafts for at, their lines and roles set:
-// the first is the lead of the rest.
-func (g *gview) addTemplate(at newWhere, key string) {
-	var ds []client.Draft
-	switch key {
-	case "single":
-		ds = []client.Draft{{}}
-	case "lead":
-		ds = []client.Draft{{Name: nui.T("Lead"), MayDelegate: true, MayMerge: true, Duty: nui.T("Splits the work, hands it out and merges it.")},
-			{Name: nui.T("Worker 1")}, {Name: nui.T("Worker 2")}}
-	case "advised":
-		ds = []client.Draft{{Name: nui.T("Executor")},
-			{Name: nui.T("Advisor"), Role: client.DraftAdvisor, Mode: "plan", ReadOnly: true, Duty: nui.T("Reads its work and advises; changes nothing.")}}
-	case "versions":
-		ds = []client.Draft{{Name: nui.T("Lead"), MayDelegate: true, MayMerge: true, Duty: nui.T("Compares the versions and keeps the best.")},
-			{Name: nui.T("Version A"), Duty: nui.T("Tries its own version of the task.")},
-			{Name: nui.T("Version B"), Duty: nui.T("Tries its own version of the task.")}}
-	default:
-		return
-	}
-	g.putDrafts(at, ds, "", false)
 }
 
 // putDrafts makes drafts for at: the first where at says, the rest under

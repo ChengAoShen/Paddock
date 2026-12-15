@@ -7,13 +7,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // versionedHub is the sample as another computer's Hub, its machines
 // reporting their releases.
 type versionedHub struct {
-	*client.Mock
+	*sample.Mock
 	perm, hubRel string
 }
 
@@ -71,7 +72,7 @@ func updApp(t *testing.T, src client.Source, info nui.HubUpdateInfo, this string
 // Each machine's version is a small fact on its card; the Hub's says how
 // it compares with this machine's.
 func TestMachinesShowVersions(t *testing.T) {
-	_, tt := updApp(t, versionedHub{Mock: client.NewMock(false), perm: "view", hubRel: "0.0.5"}, nui.HubUpdateInfo{}, "0.0.6")
+	_, tt := updApp(t, versionedHub{Mock: sample.New(false), perm: "view", hubRel: "0.0.5"}, nui.HubUpdateInfo{}, "0.0.6")
 	if !tt.HasText("Older than this machine") {
 		t.Fatalf("no relation: %q", tt.Texts())
 	}
@@ -94,13 +95,13 @@ func TestMachinesShowVersions(t *testing.T) {
 		t.Fatal("a view device is offered to update the Hub")
 	}
 
-	_, tt = updApp(t, versionedHub{Mock: client.NewMock(false), perm: "full", hubRel: "0.0.7"}, nui.HubUpdateInfo{Current: "0.0.7", Latest: "0.0.7"}, "0.0.6")
+	_, tt = updApp(t, versionedHub{Mock: sample.New(false), perm: "full", hubRel: "0.0.7"}, nui.HubUpdateInfo{Current: "0.0.7", Latest: "0.0.7"}, "0.0.6")
 	if !tt.HasText("Newer than this machine") || tt.HasText("Update Studio Mac") {
 		t.Fatalf("newer Hub: %q", tt.Texts())
 	}
 
 	// A development build is shown as one and never compared.
-	_, tt = updApp(t, versionedHub{Mock: client.NewMock(false), perm: "full", hubRel: "dev"}, nui.HubUpdateInfo{}, "0.0.6")
+	_, tt = updApp(t, versionedHub{Mock: sample.New(false), perm: "full", hubRel: "dev"}, nui.HubUpdateInfo{}, "0.0.6")
 	if err := tt.Click("12 in all"); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +109,7 @@ func TestMachinesShowVersions(t *testing.T) {
 	if !tt.HasText("Development build") || tt.HasText("Older than this machine") || tt.HasText("Newer than this machine") {
 		t.Fatalf("dev Hub: %q", tt.Texts())
 	}
-	_, tt = updApp(t, versionedHub{Mock: client.NewMock(false), perm: "full", hubRel: "0.0.5"}, nui.HubUpdateInfo{}, "dev")
+	_, tt = updApp(t, versionedHub{Mock: sample.New(false), perm: "full", hubRel: "0.0.5"}, nui.HubUpdateInfo{}, "dev")
 	if tt.HasText("Older than this machine") {
 		t.Fatalf("compared with a development build here: %q", tt.Texts())
 	}
@@ -118,7 +119,7 @@ func TestMachinesShowVersions(t *testing.T) {
 // and the agents it stops, then the Hub's update followed to its end.
 func TestUpdateTheHub(t *testing.T) {
 	info := nui.HubUpdateInfo{Current: "0.0.5", Latest: "0.0.6", Available: true, CanUpdate: true, Running: 3}
-	b, tt := updApp(t, versionedHub{Mock: client.NewMock(false), perm: "full", hubRel: "0.0.5"}, info, "0.0.6")
+	b, tt := updApp(t, versionedHub{Mock: sample.New(false), perm: "full", hubRel: "0.0.5"}, info, "0.0.6")
 	if !tt.HasText("0.0.6 is available") {
 		t.Fatalf("no offer: %q", tt.Texts())
 	}
@@ -147,7 +148,7 @@ func TestUpdateTheHub(t *testing.T) {
 // The Hub stayed on its version: the reason shows.
 func TestUpdateTheHubFails(t *testing.T) {
 	info := nui.HubUpdateInfo{Current: "0.0.5", Latest: "0.0.6", Available: true, CanUpdate: true}
-	b, tt := updApp(t, versionedHub{Mock: client.NewMock(false), perm: "full", hubRel: "0.0.5"}, info, "0.0.6")
+	b, tt := updApp(t, versionedHub{Mock: sample.New(false), perm: "full", hubRel: "0.0.5"}, info, "0.0.6")
 	b.result, b.err = "", &nui.HubStayed{From: "0.0.5", Reason: "the release's SHA256SUMS is not signed"}
 	tt.Click("Update Studio Mac")
 	tt.Frame()
@@ -167,11 +168,11 @@ func TestUpdateTheHubFails(t *testing.T) {
 // updated from here at all.
 func TestUpdateTheHubManual(t *testing.T) {
 	info := nui.HubUpdateInfo{Current: "0.0.5", Latest: "0.0.6", Available: true, Manual: "Someone at the Hub updates Paddock with the package manager that installed it."}
-	_, tt := updApp(t, versionedHub{Mock: client.NewMock(false), perm: "full", hubRel: "0.0.5"}, info, "0.0.6")
+	_, tt := updApp(t, versionedHub{Mock: sample.New(false), perm: "full", hubRel: "0.0.5"}, info, "0.0.6")
 	if !tt.HasText("package manager") || tt.HasText("Update Studio Mac") {
 		t.Fatalf("manual: %q", tt.Texts())
 	}
-	_, tt = updApp(t, versionedHub{Mock: client.NewMock(false), perm: "full", hubRel: ""}, info, "0.0.6")
+	_, tt = updApp(t, versionedHub{Mock: sample.New(false), perm: "full", hubRel: ""}, info, "0.0.6")
 	if !tt.HasText("Studio Mac is too old to update from here") || !tt.HasText("Older than this machine") || tt.HasText("Update Studio Mac") {
 		t.Fatalf("pre-0.0.6 Hub: %q", tt.Texts())
 	}

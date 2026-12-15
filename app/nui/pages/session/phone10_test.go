@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -67,7 +68,7 @@ func TestPhoneShots(t *testing.T) {
 			}
 			tt.Type("@")
 		}}},
-		{"secretary", "/session/" + client.MockSecretaryID, false, nil},
+		{"secretary", "/session/" + sample.MockSecretaryID, false, nil},
 		{"review", "/session/a-lead", false, []step{menu("审查…")}},
 		{"fork", "/session/a-lead", false, []step{menu("分叉…")}},
 		{"goal", "/session/a-backend", false, []step{menu("设定目标…")}},
@@ -76,11 +77,11 @@ func TestPhoneShots(t *testing.T) {
 		for _, sz := range [][2]int{{390, 844}, {320, 568}} {
 			a, m := newApp(t, tc.path, true)
 			if tc.name == "conv-longname" {
-				a, m = newAppOn(t, func(m *client.Mock) client.Source {
+				a, m = newAppOn(t, func(m *sample.Mock) client.Source {
 					return with{m, func(d *client.SessionDetail) { d.Agent.Name = "负责登录与通行密钥的后端工程师" }}
 				}, tc.path, true)
 			}
-			if tc.path == "/session/"+client.MockSecretaryID {
+			if tc.path == "/session/"+sample.MockSecretaryID {
 				m.SetSecretary(true)
 			}
 			nui.SetLang("zh")

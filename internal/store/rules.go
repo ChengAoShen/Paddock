@@ -4,16 +4,16 @@ import (
 	"database/sql"
 	"errors"
 
-	"paddock/internal/agentd"
+	"paddock/internal/approvalrule"
 )
 
-// Rule is an approval rule (agentd.Rule: agentd matches them).
-type Rule = agentd.Rule
+// ApprovalRule is an approval rule (approvalrule.Rule; agentd matches them).
+type ApprovalRule = approvalrule.Rule
 
 const ruleCols = `id, decision, agent, project, device, session, team, task, tool, kind, command, dir, url, note, source, approval, hits, last_used, created, updated`
 
-func scanRule(r scanner) (Rule, error) {
-	var x Rule
+func scanRule(r scanner) (ApprovalRule, error) {
+	var x ApprovalRule
 	var lu, c, u string
 	err := r.Scan(&x.ID, &x.Decision, &x.Agent, &x.Project, &x.Device, &x.Session, &x.Team, &x.Task, &x.Tool, &x.Kind,
 		&x.Command, &x.Dir, &x.URL, &x.Note, &x.Source, &x.Approval, &x.Hits, &lu, &c, &u)
@@ -28,13 +28,13 @@ func scanRule(r scanner) (Rule, error) {
 }
 
 // Rules lists the approval rules, oldest first.
-func (s *Store) Rules() ([]Rule, error) {
+func (s *Store) ApprovalRules() ([]ApprovalRule, error) {
 	rows, err := s.db.Query(`SELECT ` + ruleCols + ` FROM approval_rules ORDER BY created, id`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []Rule{}
+	out := []ApprovalRule{}
 	for rows.Next() {
 		x, err := scanRule(rows)
 		if err != nil {
@@ -46,13 +46,13 @@ func (s *Store) Rules() ([]Rule, error) {
 }
 
 // Rule is one rule (ErrNotFound if none).
-func (s *Store) Rule(id string) (Rule, error) {
+func (s *Store) ApprovalRule(id string) (ApprovalRule, error) {
 	return scanRule(s.db.QueryRow(`SELECT `+ruleCols+` FROM approval_rules WHERE id=?`, id))
 }
 
 // PutRule inserts or replaces a rule (a new id when empty); hits and
 // last use are kept on replace.
-func (s *Store) PutRule(x Rule) (Rule, error) {
+func (s *Store) PutApprovalRule(x ApprovalRule) (ApprovalRule, error) {
 	if x.ID == "" {
 		x.ID = NewID("r_")
 	}
@@ -73,11 +73,11 @@ func (s *Store) PutRule(x Rule) (Rule, error) {
 	if err != nil {
 		return x, err
 	}
-	return s.Rule(x.ID)
+	return s.ApprovalRule(x.ID)
 }
 
 // DeleteRule removes a rule.
-func (s *Store) DeleteRule(id string) error {
+func (s *Store) DeleteApprovalRule(id string) error {
 	res, err := s.db.Exec(`DELETE FROM approval_rules WHERE id=?`, id)
 	if err != nil {
 		return err
@@ -89,7 +89,7 @@ func (s *Store) DeleteRule(id string) error {
 }
 
 // TouchRule counts a use of a rule.
-func (s *Store) TouchRule(id string) error {
+func (s *Store) TouchApprovalRule(id string) error {
 	_, err := s.db.Exec(`UPDATE approval_rules SET hits=hits+1, last_used=? WHERE id=?`, now(), id)
 	return err
 }

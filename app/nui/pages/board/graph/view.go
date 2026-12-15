@@ -32,6 +32,7 @@ import (
 	"math"
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 	"time"
 )
 
@@ -42,41 +43,35 @@ import (
 func View(c *ui.Context, p *nui.Page, agents []client.Agent) ui.Element {
 	// The canvas, and beside it the selected card's docked panel (panel.go).
 	outer := ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch)
-	outer.Children(func() { canvas(c, p, agents, outer.LayoutBounds().W, false) })
+	outer.Children(func() { canvas(c, p, agents, outer.LayoutBounds().W) })
 	return outer
 }
 
-func canvas(c *ui.Context, p *nui.Page, agents []client.Agent, outerW float32, compact bool) {
+func canvas(c *ui.Context, p *nui.Page, agents []client.Agent, outerW float32) {
 	k := nui.Tok(c)
 	w := p.Workspace()
 	root := ui.Box(c).Grow(1).MinHeight(0).MinWidth(0).Clip().Label(nui.T("Agent graph"))
-	key := "graph"
-	if compact {
-		key = "graph-compact"
-	}
-	s := ui.Local(root, key, newState)
+	s := ui.Local(root, "graph", newState)
 	page := pageStateOf(p.App)
 	if s.epoch != epoch || (s.owner != nil && s.owner != page) {
 		// A state this process didn't make (mygo dev brings a view's state
 		// back across restarts): start afresh, as on opening.
 		*s = newState()
 	}
-	s.owner, s.compact = page, compact
+	s.owner = page
 	if w == nil {
 		root.Children(func() { nui.Loading(c) })
 		return
 	}
-	if !compact {
-		if pageStateOf(p.App).grab != nil {
-			pageStateOf(p.App).grab(s)
-		}
-		pageStateOf(p.App).last, pageStateOf(p.App).menuAt = s, s
-		if id := pageStateOf(p.App).selectNext; id != "" {
-			// a draft the "＋ New" menu made while the Graph was not drawn
-			pageStateOf(p.App).selectNext = ""
-			s.selected, s.ed, s.newDraft = id, draftEd{}, id
-			s.lastInput, s.editAt = c.Now(), c.Now()
-		}
+	if pageStateOf(p.App).grab != nil {
+		pageStateOf(p.App).grab(s)
+	}
+	pageStateOf(p.App).last, pageStateOf(p.App).menuAt = s, s
+	if id := pageStateOf(p.App).selectNext; id != "" {
+		// a draft the "＋ New" menu made while the Graph was not drawn
+		pageStateOf(p.App).selectNext = ""
+		s.selected, s.ed, s.newDraft = id, draftEd{}, id
+		s.lastInput, s.editAt = c.Now(), c.Now()
 	}
 	now := c.Now()
 	// Opening counts from the first frame the person can see with the
@@ -90,8 +85,8 @@ func canvas(c *ui.Context, p *nui.Page, agents []client.Agent, outerW float32, c
 	if outerW > 0 {
 		s.outerW = outerW
 	}
-	g := &gview{c: c, p: p, k: k, w: w, s: s, now: now, fresh: fresh, motion: motion, root: root,
-		docked: !compact && !p.Phone && s.outerW >= dockMin}
+	g := &gview{c: c, p: p, k: k, w: w, s: s, now: now, fresh: fresh, motion: motion, shown: nui.ViewShown(), root: root,
+		docked: !p.Phone && s.outerW >= dockMin}
 	g.canFull = w.Hub.Perm == "" || w.Hub.Perm == "full" // input's keys read it before build
 	if p.Phone && s.selected != "" && s.sheet == "" && s.panelFor != "" {
 		s.sheet = s.selected // the area narrowed under the panel: the sheet instead
@@ -109,12 +104,19 @@ func canvas(c *ui.Context, p *nui.Page, agents []client.Agent, outerW float32, c
 			s.v = g.autoFit()
 		}
 	}
-	if s.W == 0 || c.WindowHidden() {
-		// No size yet, or a window out of sight (one opened in the
-		// background builds once, then draws no frames): build again as
-		// soon as frames run, rather than wait for the person's input.
-		c.Invalidate()
+	switch {
+	case c.WindowHidden():
+		// A window out of sight (one opened in the background builds
+		// once, then draws no frames) builds again as it shows: MyGo
+		// builds a view that asked WindowHidden then.
+	case s.W == 0 && s.sizeTries < sizeTriesMax:
+		// No size yet: build again in a moment, rather than wait for
+		// the person's input; a few times, not for ever (a graph kept
+		// at no width would build ten times a second).
+		s.sizeTries++
 		c.After(100 * time.Millisecond)
+	case s.W > 0:
+		s.sizeTries = 0
 	}
 	// A frame that changes the view's size (the window resized, the
 	// approvals docking beside it) reads the size of the frame before:
@@ -127,11 +129,7 @@ func canvas(c *ui.Context, p *nui.Page, agents []client.Agent, outerW float32, c
 		}
 	})
 	g.layout(agents)
-	if compact {
-		g.compactInput()
-	} else {
-		g.input()
-	}
+	g.input()
 	g.timers()
 	g.build()
 	if s.opened.IsZero() && s.placed && !c.WindowHidden() {
@@ -211,8 +209,7 @@ func (g *gview) build() {
 				continue
 			}
 			r := g.pos("G"+gr.Key, [4]float32{gr.X, gr.Y, gr.W, gr.H})
-			g.place(ui.Box(c.Key("rg:"+gr.Key)), r[0], r[1], r[2], r[3]).Radius(nui.RSection+8).Border(1, k.Hairline).
-				Background(k.Hover.Alpha(0.55)).IgnoreInput(true)
+			kit.Fill(g.place(ui.Box(c.Key("rg:"+gr.Key)), r[0], r[1], r[2], r[3]), k.Hover.Alpha(0.55), nui.RSection+8).Border(1, k.Hairline).IgnoreInput(true)
 		}
 		// Connectors.
 		g.edges(cu)
@@ -241,19 +238,13 @@ func (g *gview) build() {
 				g.treeHead(gr)
 			}
 		}
-		// The compact copy shows no region heads: the widget around it
-		// names the project above it, not over its cards.
 		for _, gr := range cu.Groups {
-			if gr.Level == "region" && !s.compact {
+			if gr.Level == "region" {
 				g.regionHead(gr)
 			}
 		}
 		if len(L.Nodes) == 0 {
 			g.empty()
-		}
-		if s.compact {
-			g.compactCatcher()
-			return
 		}
 		g.corner()
 		g.newMenuView()
@@ -294,7 +285,7 @@ func (g *gview) empty() {
 // NewTaskButton opens the "＋ New" menu from an empty board or graph, in
 // the board's project when exactly one is selected.
 func NewTaskButton(c *ui.Context, p *nui.Page) {
-	b := nui.Btn(c, nui.T("New task"), "plus", nui.BtnDefault, nui.BtnMd)
+	b := nui.Btn(c, nui.T("New"), "plus", nui.BtnDefault, nui.BtnMd)
 	if b.Clicked() {
 		at := nui.NewAt{Anchor: b.Bounds()}
 		if projects := nui.BoardFiltersOf(p).Project; len(projects) == 1 {

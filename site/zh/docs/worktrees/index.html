@@ -36,10 +36,10 @@
     <a href="../conversations/">对话</a>
     <a href="../teams/">团队</a>
     <a href="../board/">看板和关系图</a>
-    <a href="../rules/">计划和规则</a>
+    <a href="../plan/">计划和规则</a>
     <a href="../deliverables/">交付物</a>
     <a href="../worktrees/" aria-current="page">工作目录</a>
-    <a href="../subscriptions/">额度和额度池</a>
+    <a href="../quotas/">额度和额度池</a>
     <a href="../routing/">路由与分组</a>
     <a href="../agents/">Agent 程序</a>
     <a href="../extensions/">扩展</a>
@@ -82,23 +82,23 @@
 <tr><td>钉住</td><td>保留</td><td>保留</td><td>保留；自动清理不会动它</td></tr>
 </tbody></table></div>
 <p>打开或继续一个工作目录已归档的对话时，会从它的分支重新建出目录。Agent 正在干活、或者它的终端还开着时，两者都不做；空闲的 Agent 会先停下。会丢东西时（未提交的文件、只有它有的被 git 忽略的文件；删除时还有不在别的分支上的提交），Paddock 先写明会丢什么，再问你。</p>
-<h2 id="rules">自动清理规则<a class="hash" href="#rules" aria-hidden="true" tabindex="-1">#</a></h2>
-<p><strong>设置 › Agent 与团队 › 工作目录</strong>。<strong>自动清理工作目录</strong> 是总开关（默认开），每条规则有自己的开关：</p>
+<h2 id="rules">清理条件<a class="hash" href="#rules" aria-hidden="true" tabindex="-1">#</a></h2>
+<p><strong>设置 › Agent 与团队 › 工作目录</strong>。<strong>自动清理工作目录</strong> 是总开关（默认开），每个条件有自己的开关：</p>
 <div class="table"><table>
-<thead><tr><th>规则</th><th>默认</th><th>什么时候清理</th></tr></thead>
+<thead><tr><th>条件</th><th>默认</th><th>什么时候清理</th></tr></thead>
 <tbody>
 <tr><td>队友汇报完成，且分支已干净合并</td><td><strong>开</strong></td><td>队友报告完成，它的分支已合并进主控的分支</td></tr>
 <tr><td>提交已全部合并</td><td>关</td><td>它的每个提交都已在某个基础分支上</td></tr>
 <tr><td>1 天没有改动</td><td>关</td><td>它的分支没有自己的提交、也没改任何文件，满 24 小时</td></tr>
 <tr><td>30 天没有活动</td><td>关</td><td>30 天里什么都没发生</td></tr>
 </tbody></table></div>
-<p>最后一次活动后 1 小时内，任何规则都不会动它。被规则清理的工作目录连同它的分支一起删；主控的工作目录要等团队里其他的都删完。规则每 5 分钟运行一次。</p>
+<p>最后一次活动后 1 小时内，任何条件都不会动它。按条件清理的工作目录连同它的分支一起删；主控的工作目录要等团队里其他的都删完。每 5 分钟检查一次条件。</p>
 <p>下面这些情况，工作目录 <strong>绝不</strong> 会被删：它的 Agent 在运行、它的终端开着、有未提交的文件或不在任何基础分支上的提交、有只有它有的被 git 忽略的文件（比如 <code>.env</code>；<code>.worktreeinclude</code> 复制来的和构建产物不算）、别的对话在里面工作、里面有交付物在 Paddock 保存之后又改过、被钉住或被锁定、git 说不清它的状态。</p>
-<figure><img src="../../../img/docs/worktrees-zh.jpg" alt="设置 › Agent 与团队：工作目录的规则、预览和执行记录" width="1800" height="1125" loading="lazy"><figcaption>设置 › Agent 与团队：工作目录的规则、预览和执行记录</figcaption></figure>
+<figure><img src="../../../img/docs/worktrees-zh.jpg" alt="设置 › Agent 与团队：工作目录的清理条件、预览和执行记录" width="1800" height="1125" loading="lazy"><figcaption>设置 › Agent 与团队：工作目录的清理条件、预览和执行记录</figcaption></figure>
 <ul>
-<li><strong>预览</strong>：现在规则会删哪些（按哪条规则）、留下哪些（为什么）。</li>
+<li><strong>预览</strong>：现在按条件会删哪些（按哪个条件）、留下哪些（为什么）。</li>
 <li><strong>执行记录</strong>：最近几次运行，删了几个、留了几个、是哪些。</li>
-<li><strong>立即清理</strong>（在 <strong>设置 › 存储与诊断</strong> 里）马上运行这些规则。</li>
+<li><strong>立即清理</strong>（在 <strong>设置 › 存储与诊断</strong> 里）马上按这些条件清理一次。</li>
 </ul>
 <h2 id="project">一个项目的工作目录<a class="hash" href="#project" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>侧栏项目的菜单（它的 <strong>⋯</strong>，或右键）› <strong>工作目录…</strong> 打开一个面板：</p>
@@ -108,15 +108,15 @@
 <li>下面是 <strong>全部工作目录</strong>：每个对话的（包括已归档的）和 Claude Code 自己的。每一行有名字、状态（运行中、休眠中、已归档、空闲）、分支、比基础分支领先和落后多少、未提交的文件数和最后改动时间。按钮：打开对话、归档、删除、钉住。</li>
 </ul>
 <h2 id="claude-code">Claude Code 自己的工作目录<a class="hash" href="#claude-code" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>Claude Code 会在 <code>&lt;仓库&gt;/.claude/worktrees/</code> 里为它自己的子 Agent 建工作目录，分支名是 <code>worktree-*</code>。Paddock 工作的仓库里，这些也会列出来（按钮是在 Finder 中显示），也可以钉住。只有默认关闭的那几条规则会作用于它们，而且 git 锁着它、或有进程在里面工作时，绝不动它。</p>
+<p>Claude Code 会在 <code>&lt;仓库&gt;/.claude/worktrees/</code> 里为它自己的子 Agent 建工作目录，分支名是 <code>worktree-*</code>。Paddock 工作的仓库里，这些也会列出来（按钮是在 Finder 中显示），也可以钉住。只有默认关闭的那几个条件会作用于它们，而且 git 锁着它、或有进程在里面工作时，绝不动它。</p>
 <h2 id="versions">多版本<a class="hash" href="#versions" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>多版本团队把同一件事交给几个 Agent，每个在自己的工作目录里，都从同一个快照开始。<strong>比较版本…</strong> 把它们并排列出；<strong>保留这个</strong> 把这个版本合并到主控的分支，并归档其他版本的目录。它们的分支和对话都保留。见<a href="../teams/#versions">团队</a>。</p>
 </article>
-<nav class="dpn"><a class="prev" href="../deliverables/"><small>上一页</small><b>交付物</b></a><a class="next" href="../subscriptions/"><small>下一页</small><b>额度和额度池</b></a></nav>
+<nav class="dpn"><a class="prev" href="../deliverables/"><small>上一页</small><b>交付物</b></a><a class="next" href="../quotas/"><small>下一页</small><b>额度和额度池</b></a></nav>
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/worktrees.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
 </main>
 
-<aside class="dtoc"><p>本页内容</p><a href="#branches">分支名</a><a href="#create">新建工作目录时</a><a href="#actions">归档、删除、钉住</a><a href="#rules">自动清理规则</a><a href="#project">一个项目的工作目录</a><a href="#claude-code">Claude Code 自己的工作目录</a><a href="#versions">多版本</a></aside>
+<aside class="dtoc"><p>本页内容</p><a href="#branches">分支名</a><a href="#create">新建工作目录时</a><a href="#actions">归档、删除、钉住</a><a href="#rules">清理条件</a><a href="#project">一个项目的工作目录</a><a href="#claude-code">Claude Code 自己的工作目录</a><a href="#versions">多版本</a></aside>
 </div>
 
 <footer><div class="wrap">

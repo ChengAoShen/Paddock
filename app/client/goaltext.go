@@ -1,9 +1,13 @@
 package client
 
-import "strings"
+import (
+	"strings"
+
+	"paddock/internal/hubtext"
+)
 
 // A goal run by the program itself (Claude Code's /goal) is set with
-// Paddock's note after the objective (agentd goal.go goalNote): the
+// Paddock's note after the objective (hubtext.GoalNote): the
 // program says the whole of it back as a reply ("Goal set: … (Paddock:
 // when the goal is fully met …)"), and the agent ends its last reply with
 // its verdict, "GOAL DONE" or "GOAL BLOCKED: why". Both are Paddock's
@@ -11,11 +15,12 @@ import "strings"
 // goal's prompt is the round's quiet line) and the verdict too (the goal's
 // strip shows the state).
 
+// The note's and the check line's ends, as the Hub writes them.
 const (
-	goalNoteStart = "(Paddock: when the goal is fully met"
-	goalNoteEnd   = "that line also ends the goal.)"
-	goalCheckHead = "After you say GOAL DONE, Paddock runs `"
-	goalCheckEnd  = "exits 0."
+	goalNoteStart = hubtext.GoalNoteStart
+	goalNoteEnd   = hubtext.GoalNoteEnd
+	goalCheckHead = hubtext.GoalCheckHead
+	goalCheckEnd  = hubtext.GoalCheckEnd
 )
 
 // GoalReply splits an agent's message into the program's echo of a goal
@@ -62,7 +67,7 @@ func withoutVerdict(s string) string {
 	i := strings.LastIndexByte(t, '\n')
 	last := strings.TrimSpace(t[i+1:])
 	last = strings.Trim(last, "*`_ ") // the agent may set it in bold or code
-	if last == "GOAL DONE" || last == "GOAL BLOCKED" || strings.HasPrefix(last, "GOAL BLOCKED:") {
+	if last == hubtext.GoalDone || last == hubtext.GoalBlocked || strings.HasPrefix(last, hubtext.GoalBlocked+":") {
 		return strings.TrimRight(t[:max(i, 0)], " \t\r\n")
 	}
 	return s

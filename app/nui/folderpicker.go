@@ -12,7 +12,7 @@ import (
 )
 
 // FolderPicker chooses a folder on the machine the agents run on, the one
-// picker the new-task page and the Graph's "＋ New" menu and drafts share.
+// picker the "＋ New" menus and the Graph's drafts share.
 // That machine is the Hub's or a node's, which this computer's file dialog
 // cannot show: Browse… lists its folders, by name, through the source
 // (client.WorkspaceAPI): its home, mounted disks and recent projects (the

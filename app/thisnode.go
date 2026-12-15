@@ -15,8 +15,8 @@ import (
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/internal/nodes"
-	"paddock/internal/poolshare"
 	"paddock/internal/remote"
+	"paddock/internal/signinimport"
 )
 
 // This computer as a node of the Hub it is connected to (nui.ThisNode):
@@ -180,12 +180,12 @@ func (n *thisNodeState) join(hub string) (*nodes.Local, error) {
 		return nil, err
 	}
 	if port == 0 {
-		return nil, errors.New("the Hub does not take machines by invite (start its agentd with --nodes-listen)")
+		return nil, errors.New("the Hub does not take machines by invite (run it with `paddock hub start`, or start its agentd with --nodes-listen :3538)")
 	}
 	name, _ := os.Hostname()
 	o := nodes.LocalOptions{Home: nodeHome(hub), Hub: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), Name: name,
 		Dial: func(ctx context.Context, addr string) (net.Conn, error) { return dialHubPort(ctx, hub, addr) }, Log: slog.Default(),
-		SignIns: poolshare.Recent, Release: appRelease()}
+		SignIns: signinimport.Recent, Release: appRelease()}
 	if _, joined := nodes.LoadJoin(o.Home); !joined {
 		inv, err := api.InviteNode(ctx, name)
 		if err != nil {
@@ -230,39 +230,60 @@ func dialHubPort(ctx context.Context, hub, addr string) (net.Conn, error) {
 }
 
 // watch redraws when the node connects or drops, and turns it off when
-// the Hub removed it (from another device, or `paddock node remove`).
+// the Hub removed it (from another device, or `paddock node remove`). It
+// waits on the node's changes (nodes.Local.ConnChanged), with no timer.
 func (n *thisNodeState) watch(l *nodes.Local) {
+	n.watchNode(l, l.Done(), l.Stopped(), l.ConnChanged, l.Connected, func() {
+		n.mu.Lock()
+		mine := n.local == l
+		if mine {
+			n.local = nil
+		}
+		n.mu.Unlock()
+		l.Close()
+		if mine {
+			_ = os.Remove(nodes.JoinFile(nodeHome(n.hub)))
+			settings.update(func(s *Settings) { s.NodeOf = "" })
+			nativeNotify(nui.Event{Kind: nui.EventWorkspace})
+		}
+	}, func() {
+		nativeNotify(nui.Event{Kind: nui.EventWorkspace})
+		data.refreshSoon()
+	})
+}
+
+// watchNode is watch's loop: removed (done) ends it with gone; each
+// change of connected (told by changed) calls tell; the node stopping
+// here (stopped: turned off, the source moved) ends it.
+func (n *thisNodeState) watchNode(l *nodes.Local, done, stopped <-chan struct{}, changed func() <-chan struct{}, connected func() bool, gone, tell func()) {
 	was := false
-	t := time.NewTicker(time.Second)
-	defer t.Stop()
 	for {
+		ch := changed() // before reading: no change between goes unseen
+		n.mu.Lock()
+		mine := n.local == l
+		n.mu.Unlock()
+		if !mine {
+			return
+		}
+		if now := connected(); now != was {
+			was = now
+			tell()
+		}
 		select {
-		case <-l.Done():
-			n.mu.Lock()
-			mine := n.local == l
-			if mine {
-				n.local = nil
-			}
-			n.mu.Unlock()
-			l.Close()
-			if mine {
-				_ = os.Remove(nodes.JoinFile(nodeHome(n.hub)))
-				settings.update(func(s *Settings) { s.NodeOf = "" })
-				nativeNotify(nui.Event{Kind: nui.EventWorkspace})
+		case <-done:
+			gone()
+			return
+		case <-stopped:
+			select {
+			case <-done: // stopped as the Hub removed it
+				gone()
+			default:
+				if connected() != was {
+					tell() // offline now
+				}
 			}
 			return
-		case <-t.C:
-			n.mu.Lock()
-			mine := n.local == l
-			n.mu.Unlock()
-			if !mine {
-				return
-			}
-			if now := l.Connected(); now != was {
-				was = now
-				nativeNotify(nui.Event{Kind: nui.EventWorkspace})
-				data.refreshSoon()
-			}
+		case <-ch:
 		}
 	}
 }

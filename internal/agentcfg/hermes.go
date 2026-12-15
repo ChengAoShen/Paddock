@@ -7,7 +7,7 @@ var hermesAgent = &Agent{
 	// Hermes Agent 2026.9.24 (2026-12-09): its ACP takes the MCP
 	// servers but its tool search never finds them
 	Can:  &Can{Verified: "2026.9.24", Sessions: true, Approvals: true, ModelSwitch: true, Skills: true},
-	Docs: "https://hermes-agent.nousresearch.com/docs/", ACP: []string{"hermes", "acp"}, ACPNative: true,
+	Docs: "https://hermes-agent.nousresearch.com/docs/", ACP: []string{"hermes", "acp"}, ACPBuiltin: true,
 	Install: []Installer{{Via: "script", OS: unix, Cmd: "curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash"}},
 	Files: func(e Env) Files {
 		d := e.dirEnv("HERMES_HOME", ".hermes")

@@ -9,13 +9,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // joined is the sample as another machine's Hub, seen with perm; it
 // takes the failover setting. old: a Hub from before the routing routes.
 type joined struct {
-	*client.Mock
+	*sample.Mock
 	perm string
 	old  bool
 	set  []string
@@ -66,7 +67,7 @@ func absent(t *testing.T, tt *ui.Tester, texts ...string) {
 
 // A full device has every button from a joined machine.
 func TestJoinedFailoverFull(t *testing.T) {
-	src := &joined{Mock: client.NewMock(false), perm: "full"}
+	src := &joined{Mock: sample.New(false), perm: "full"}
 	tt := routingApp(t, src)
 	if tt.HasText("Changing routing needs full permission on Mini") {
 		t.Fatalf("%q", tt.Texts())
@@ -80,7 +81,7 @@ func TestJoinedFailoverFull(t *testing.T) {
 
 // This machine as the Hub: everything.
 func TestHubHasAll(t *testing.T) {
-	tt := routingApp(t, client.NewMock(false))
+	tt := routingApp(t, sample.New(false))
 	if tt.HasText("Changing routing needs full permission on") {
 		t.Fatal("the Hub itself told it lacks permission")
 	}
@@ -94,7 +95,7 @@ func TestHubHasAll(t *testing.T) {
 // Less than full: the flow, the groups and the log work; what
 // changes anything is hidden; one line says why.
 func TestJoinedApprove(t *testing.T) {
-	src := &joined{Mock: client.NewMock(false), perm: "approve"}
+	src := &joined{Mock: sample.New(false), perm: "approve"}
 	tt := routingApp(t, src)
 	if !tt.HasText("Changing routing needs full permission on Mini") {
 		t.Fatalf("%q", tt.Texts())
@@ -117,7 +118,7 @@ func TestJoinedApprove(t *testing.T) {
 
 // A Hub from before the routing routes: one line says to update it.
 func TestJoinedOldRouting(t *testing.T) {
-	src := &joined{Mock: client.NewMock(false), perm: "full", old: true}
+	src := &joined{Mock: sample.New(false), perm: "full", old: true}
 	tt := routingApp(t, src)
 	if !tt.HasText("Update Paddock on Mini to manage routing from here") {
 		t.Fatalf("%q", tt.Texts())

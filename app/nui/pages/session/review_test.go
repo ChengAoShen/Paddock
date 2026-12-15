@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -214,7 +215,7 @@ func TestForkDialog(t *testing.T) {
 // failedReview is the sample with a review in a-lead whose reviewer's turn
 // failed; Retry is recorded.
 type failedReview struct {
-	*client.Mock
+	*sample.Mock
 	retried []string
 }
 
@@ -240,7 +241,7 @@ func (f *failedReview) RetryReview(ctx context.Context, id, rid string) error {
 // why, no findings and no Send back; Retry asks again.
 func TestReviewDidNotFinish(t *testing.T) {
 	var src *failedReview
-	a, _ := newAppOn(t, func(m *client.Mock) client.Source { src = &failedReview{Mock: m}; return src }, "/session/a-lead", false)
+	a, _ := newAppOn(t, func(m *sample.Mock) client.Source { src = &failedReview{Mock: m}; return src }, "/session/a-lead", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	frames(tt, 40)
 	if !tt.HasText("The review did not finish: upstream 529: the model is overloaded") || !tt.HasText("Did not finish") {
@@ -266,7 +267,7 @@ func TestReviewDidNotFinishShots(t *testing.T) {
 		t.Skip("REVIEW_SHOTS not set")
 	}
 	for _, w := range []int{1440, 520} {
-		a, _ := newAppOn(t, func(m *client.Mock) client.Source { return &failedReview{Mock: m} }, "/session/a-lead", false)
+		a, _ := newAppOn(t, func(m *sample.Mock) client.Source { return &failedReview{Mock: m} }, "/session/a-lead", false)
 		nui.SetLang("zh")
 		client.SetLanguage("zh", false)
 		a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
@@ -287,7 +288,7 @@ func TestReviewShots(t *testing.T) {
 	if dir == "" {
 		t.Skip("REVIEW_SHOTS not set")
 	}
-	review := func(t *testing.T, a *nui.App, m *client.Mock, id string) {
+	review := func(t *testing.T, a *nui.App, m *sample.Mock, id string) {
 		if err := m.Review(t.Context(), id, client.ReviewInput{By: client.ReviewBy{Session: "a-backend"}}); err != nil {
 			t.Fatal(err)
 		}
@@ -297,27 +298,27 @@ func TestReviewShots(t *testing.T) {
 		name  string
 		start string
 		open  []string
-		do    func(t *testing.T, a *nui.App, m *client.Mock, tt *ui.Tester)
+		do    func(t *testing.T, a *nui.App, m *sample.Mock, tt *ui.Tester)
 	}{
-		{"review-sheet", "a-lead", nil, func(t *testing.T, a *nui.App, m *client.Mock, tt *ui.Tester) {
+		{"review-sheet", "a-lead", nil, func(t *testing.T, a *nui.App, m *sample.Mock, tt *ui.Tester) {
 			openReview(stateOf(a, "a-lead"), detail(t, m, "a-lead"), a.Workspace(), false)
 		}},
-		{"review-sheet-new", "a-lead", nil, func(t *testing.T, a *nui.App, m *client.Mock, tt *ui.Tester) {
+		{"review-sheet-new", "a-lead", nil, func(t *testing.T, a *nui.App, m *sample.Mock, tt *ui.Tester) {
 			openReview(stateOf(a, "a-lead"), detail(t, m, "a-lead"), a.Workspace(), false)
 			stateOf(a, "a-lead").bg.review.who = whoNew
 			stateOf(a, "a-lead").bg.review.what = client.ReviewBranch
 		}},
-		{"review-rule", "a-lead", nil, func(t *testing.T, a *nui.App, m *client.Mock, tt *ui.Tester) {
+		{"review-rule", "a-lead", nil, func(t *testing.T, a *nui.App, m *sample.Mock, tt *ui.Tester) {
 			openReview(stateOf(a, "a-lead"), detail(t, m, "a-lead"), a.Workspace(), true)
 		}},
-		{"review-card", "a-lead", nil, func(t *testing.T, a *nui.App, m *client.Mock, tt *ui.Tester) { review(t, a, m, "a-lead") }},
-		{"review-card-2col", "a-backend", []string{"a-lead"}, func(t *testing.T, a *nui.App, m *client.Mock, tt *ui.Tester) {
+		{"review-card", "a-lead", nil, func(t *testing.T, a *nui.App, m *sample.Mock, tt *ui.Tester) { review(t, a, m, "a-lead") }},
+		{"review-card-2col", "a-backend", []string{"a-lead"}, func(t *testing.T, a *nui.App, m *sample.Mock, tt *ui.Tester) {
 			review(t, a, m, "a-lead")
 		}},
-		{"review-sheet-2col", "a-backend", []string{"a-lead"}, func(t *testing.T, a *nui.App, m *client.Mock, tt *ui.Tester) {
+		{"review-sheet-2col", "a-backend", []string{"a-lead"}, func(t *testing.T, a *nui.App, m *sample.Mock, tt *ui.Tester) {
 			openReview(stateOf(a, "a-lead"), detail(t, m, "a-lead"), a.Workspace(), false)
 		}},
-		{"fork", "a-lead", nil, func(t *testing.T, a *nui.App, m *client.Mock, tt *ui.Tester) {
+		{"fork", "a-lead", nil, func(t *testing.T, a *nui.App, m *sample.Mock, tt *ui.Tester) {
 			openFork(stateOf(a, "a-lead"), detail(t, m, "a-lead"))
 		}},
 	} {

@@ -38,11 +38,13 @@
 package acptest
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -55,6 +57,11 @@ const envKey = "PADDOCK_FAKE_ACP_AGENT"
 // ModesEnv lists the modes the fake agent reports (comma-separated, the
 // first is current); default "default,plan".
 const ModesEnv = "PADDOCK_FAKE_ACP_MODES"
+
+// RefuseHomeEnv names an account home (its last part) on which the fake
+// agent refuses every prompt as Claude Code refuses a conversation begun
+// on another sign-in, unless it was given a gateway (ANTHROPIC_BASE_URL).
+const RefuseHomeEnv = "PADDOCK_FAKE_ACP_REFUSE_HOME"
 
 // SteerEnv, when "1", makes the fake agent take _session/steering: a
 // message for a running turn is said back as "steered: <text>".
@@ -107,13 +114,6 @@ const OptionsEnv = "PADDOCK_FAKE_ACP_OPTIONS"
 // fake-small and fake-large (comma-separated: gpt-6-luna, paddock/x/y).
 const ModelsEnv = "PADDOCK_FAKE_ACP_MODELS"
 
-// LaunchModelEnv, when set, is the model row the fake agent starts on
-// whatever it was launched with (as the Claude adapter does when
-// ANTHROPIC_MODEL names another). Unset, a model it was launched with
-// (_meta.claudeCode.options.model, CODEX_CONFIG's model) is its current
-// one, listed among its rows as the adapters list it.
-const LaunchModelEnv = "PADDOCK_FAKE_ACP_LAUNCH_MODEL"
-
 // RefuseUnlistedEnv, when "1", makes the fake agent refuse a model it
 // does not list.
 const RefuseUnlistedEnv = "PADDOCK_FAKE_ACP_REFUSE_UNLISTED"
@@ -134,29 +134,25 @@ func (a *agent) lists(sid, v string) bool {
 	return false
 }
 
-// launchModel is the model a session/new or session/load launches on.
+// launchModel is the model a session/new or session/load launches on
+// (_meta.paddock.model, as Paddock's drivers of Claude Code and Codex take
+// it), which is then its current one, listed among its rows: a provider's
+// model by the row of its name when it has one (codex/gpt-6-luna as
+// gpt-6-luna), as Paddock's Codex driver does.
 func launchModel(params json.RawMessage) string {
-	if v := os.Getenv(LaunchModelEnv); v != "" {
-		return v
-	}
 	var p struct {
 		Meta struct {
-			ClaudeCode struct {
-				Options struct {
-					Model string `json:"model"`
-				} `json:"options"`
-			} `json:"claudeCode"`
+			Paddock struct {
+				Model string `json:"model"`
+			} `json:"paddock"`
 		} `json:"_meta"`
 	}
 	_ = json.Unmarshal(params, &p)
-	if m := p.Meta.ClaudeCode.Options.Model; m != "" {
-		return m
+	m := p.Meta.Paddock.Model
+	if provider, slug, ok := strings.Cut(m, "/"); ok && provider != "group" && slices.Contains(strings.Split(os.Getenv(ModelsEnv), ","), slug) {
+		return slug
 	}
-	var cfg struct {
-		Model string `json:"model"`
-	}
-	_ = json.Unmarshal([]byte(os.Getenv("CODEX_CONFIG")), &cfg)
-	return cfg.Model
+	return m
 }
 
 // CommandsEnv lists the slash commands the fake agent advertises after a
@@ -503,6 +499,11 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 	if script, ok := findScript(text); ok {
 		return a.runScript(ctx, sid, cwd, script)
 	}
+	if h := os.Getenv(RefuseHomeEnv); h != "" && os.Getenv("ANTHROPIC_BASE_URL") == "" && filepath.Base(os.Getenv("CLAUDE_CONFIG_DIR")) == h {
+		// Claude Code holding the conversation to the sign-in it began on
+		return nil, &acp.RPCError{Code: acp.CodeInternal, Message: "Internal error",
+			Data: json.RawMessage(`"Nothing was sent: this session can't continue on your current sign-in."`)}
+	}
 	word, _, _ := strings.Cut(strings.TrimSpace(text), " ")
 	done := func() (any, error) {
 		return acp.PromptResponse{StopReason: acp.StopEndTurn, Usage: &acp.PromptUsage{TotalTokens: 30, InputTokens: 20, OutputTokens: 10}}, nil
@@ -702,6 +703,16 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 	case "quota":
 		// The turn fails as a vendor out of allowance fails it.
 		return nil, &acp.RPCError{Code: acp.CodeInternal, Message: "API Error: 429 rate_limit_error: usage limit reached, try again in 2h 30m"}
+	case "quota-at":
+		// "quota-at a": out of allowance when run on the account home
+		// named a (CLAUDE_CONFIG_DIR's or CODEX_HOME's last part); else
+		// the turn says which home it ran on.
+		home := cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("CODEX_HOME"))
+		if f := strings.Fields(text); len(f) > 1 && filepath.Base(home) == f[1] {
+			return nil, &acp.RPCError{Code: acp.CodeInternal, Message: "API Error: 429 rate_limit_error: 5-hour usage limit reached, try again in 2h 30m"}
+		}
+		a.say(sid, "home: "+filepath.Base(home))
+		return done()
 	case "subquota":
 		// A subagent's call refused for want of allowance: the turn itself
 		// goes on and ends well.
@@ -726,7 +737,9 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, error) 
 		return acp.PromptResponse{StopReason: acp.StopCancelled}, nil
 	case "cancelusage":
 		// A cancelled turn that reports the whole conversation's usage as
-		// its own (Copilot CLI).
+		// its own (Copilot CLI). It says so once it has the turn, so a
+		// test cancels a turn that is under way, not one still on its way.
+		a.say(sid, "cancelusage: running")
 		<-ctx.Done()
 		return acp.PromptResponse{StopReason: acp.StopCancelled, Usage: &acp.PromptUsage{InputTokens: 900000, OutputTokens: 50000, TotalTokens: 950000}}, nil
 	case "outside":

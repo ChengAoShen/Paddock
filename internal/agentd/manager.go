@@ -21,6 +21,7 @@ import (
 
 	"paddock/internal/acp"
 	"paddock/internal/agentcfg"
+	"paddock/internal/changed"
 )
 
 // DefaultListen is where agentd serves its API.
@@ -96,6 +97,9 @@ type Manager struct {
 	closed   bool
 
 	waitTimers []*time.Timer // allowance waits kept from before a restart (allowance.go)
+
+	changes changes        // OnChange listeners (changes.go)
+	signal  changed.Signal // notified with every change (Changes)
 }
 
 // Extension adds to agentd from outside the package (the team bus in
@@ -113,6 +117,13 @@ type Extension interface {
 	// Routes registers more endpoints on the API (Handler wraps them in
 	// the same loopback-only check).
 	Routes(mux *http.ServeMux)
+}
+
+// SessionEnver is an Extension that also gives each session's agent
+// process environment variables of its own (the team bus's address and
+// the session's token, for `paddock team send` and the like).
+type SessionEnver interface {
+	SessionEnv(meta Meta) map[string]string
 }
 
 // Extend installs x. Call it before creating or resuming sessions.
@@ -147,6 +158,8 @@ func New(opts Options) (*Manager, error) {
 	m := &Manager{opts: opts, store: store, att: NewAttachments(filepath.Join(opts.Home, "attachments")), reg: reg, log: opts.Log,
 		live: map[string]*Session{}, terms: map[string]*Term{}}
 	m.approvalSvc = newApprovalSvc(m)
+	store.saved = func() { m.Changed(ChangeMeta) }
+	m.approvalSvc.guard.changed = func() { m.Changed(ChangeGuard) }
 	m.keepWaits()
 	// What earlier versions wrote into the agents' own files and this one
 	// no longer wants (Kimi's ask rules).
@@ -168,10 +181,10 @@ func (m *Manager) Agents() []Agent {
 		if ok {
 			list[i].Defaults = &v
 		}
-		if r, ok := rep[reportedKey(list[i].ID, v.Driver)]; ok {
+		if r, ok := rep[reportedKey(list[i].ID, driverOf(list[i].ID, ""))]; ok {
 			list[i].Reported = &r
 		}
-		list[i].Tunable = agentcfg.Supports(list[i].ID, v.Driver)
+		list[i].Tunable = agentcfg.Supports(list[i].ID)
 		if claudeCode(list[i]) {
 			list[i].UserDefaultMode = userClaudeDefaultMode()
 		}
@@ -194,7 +207,7 @@ func (m *Manager) mcpServers(meta Meta) []acp.McpServer {
 	if x := m.extension(); x != nil {
 		out = x.MCPServers(meta)
 	}
-	return append(out, requestMCP(meta.MCP)...)
+	return absMCP(meta.Agent, append(out, requestMCP(meta.MCP)...)) // programquirks.go
 }
 
 func newID() string {

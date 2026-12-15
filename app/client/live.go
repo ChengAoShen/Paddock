@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -34,11 +35,14 @@ type Live struct {
 	// FileURL makes the URL a page loads an attachment from.
 	fileURL func(ref string) string
 
-	mu       sync.Mutex
-	convs    map[string]*liveConv
-	older    olderCache // live_session.go
-	subs     map[chan Change]struct{}
-	lastHash [32]byte
+	mu    sync.Mutex
+	convs map[string]*liveConv
+	older olderCache // live_session.go
+	// rawEvents: the Hub has no folded stream (before 0.0.22): the app
+	// folds the raw events itself (oldhub.go).
+	rawEvents bool
+	subs      map[chan Change]struct{}
+	lastHash  [32]byte
 	// seen is the last workspace read while the Hub answered: shown,
 	// marked unreachable, while it does not.
 	seen *Workspace
@@ -61,10 +65,17 @@ type Live struct {
 	selfMu             sync.Mutex
 	selfRel, selfBuild string
 	selfAt             time.Time
+	// selfLimit is whoami's relay_limit when read with a bundle
+	// (selfLimitOK).
+	selfLimit, selfLimitOK bool
 	// shown is the Hub's machine as the device list names it (machine).
 	shown atomic.Value
 	// relayLimit: see LiveOptions.RelayLimit.
 	relayLimit func() bool
+	// away: see LiveOptions.Away.
+	away func(bool)
+	// signalled: this machine's agentd says what changed (LiveOptions.Changes).
+	signalled bool
 	// snap is the Hub's last snapshot (snapshot.go), kept through a read
 	// that failed (until snapMaxAge after snapAt, when it was read);
 	// noSnapAt is when the Hub said it has none (404).
@@ -76,11 +87,50 @@ type Live struct {
 	snapFresh bool
 	snapGen   uint64
 	noSnapAt  time.Time
+	// zonePut is the zone this device last tried to set an unset 我的时区
+	// to (zone.go).
+	zoneMu  sync.Mutex
+	zonePut string
+	// writes counts the requests through this Live that are not reads
+	// (writeTracker); slow is the lists kept a while (slowlists.go).
+	writes atomic.Uint64
+	slow   slowLists
+	// bundleURL is the Hub's own service, which bundles reads (bundle.go):
+	// "" for this machine's; raw is the transport under the Live's.
+	bundleURL string
+	raw       http.RoundTripper
+	bnd       bundles
+	// fullSig is the probe's fingerprint of the last whole read (under
+	// mu, with seen); fullSigOK when all its parts were read.
+	fullSig   [32]byte
+	fullSigOK bool
+	// attn is the Hub's Needs-You queue as last read: kept through a read
+	// that failed, so the queue (and what notifies) does not flicker.
+	attnMu sync.Mutex
+	attn   []AttentionItem
 }
 
 // hubRelease is the Paddock release the Hub runs and what hosts it, asked
-// at most once a minute ("" when unknown).
+// at most once a minute ("" when unknown). A Hub that watches this
+// device's reads is asked with them (GET hub /v1/whoami, bundled and
+// watched): it costs nothing more, and a change is told.
 func (l *Live) hubRelease(ctx context.Context) (release, build string) {
+	if l.bundleURL != "" && l.watched() {
+		var who struct {
+			Hub struct {
+				Release    string `json:"release"`
+				Build      string `json:"build"`
+				RelayLimit bool   `json:"relay_limit"`
+			} `json:"hub"`
+		}
+		if err := getJSON(ctx, l.agentd.HTTP, l.bundleURL+"/v1/whoami", &who); err == nil {
+			l.selfMu.Lock()
+			l.selfRel, l.selfBuild, l.selfAt = who.Hub.Release, who.Hub.Build, time.Now()
+			l.selfLimit, l.selfLimitOK = who.Hub.RelayLimit, true
+			l.selfMu.Unlock()
+			return who.Hub.Release, who.Hub.Build
+		}
+	}
 	if l.hubSelf == nil {
 		return "", ""
 	}
@@ -95,8 +145,20 @@ func (l *Live) hubRelease(ctx context.Context) (release, build string) {
 	if err != nil {
 		return l.selfRel, l.selfBuild // asked again next time
 	}
-	l.selfRel, l.selfBuild, l.selfAt = r, b, time.Now()
+	l.selfRel, l.selfBuild, l.selfAt, l.selfLimitOK = r, b, time.Now(), false
 	return r, b
+}
+
+// hubRelayLimit: see LiveOptions.RelayLimit; as whoami said it when read
+// with the bundle.
+func (l *Live) hubRelayLimit() bool {
+	l.selfMu.Lock()
+	limit, ok := l.selfLimit, l.selfLimitOK
+	l.selfMu.Unlock()
+	if ok {
+		return limit
+	}
+	return l.relayLimit != nil && l.relayLimit()
 }
 
 // LiveOptions configure Live.
@@ -118,7 +180,7 @@ type LiveOptions struct {
 	// Name is the Hub's name; this machine's when empty.
 	Name string
 	// Local is this computer's agent sign-ins, offered to a Hub it is
-	// joined to (poolshare.go).
+	// joined to (signinimport.go).
 	Local *LocalSignIns
 	// HubSelf says the Paddock release the Hub runs and what hosts it
 	// ("app" or "cli"); nil, or "" release, when unknown.
@@ -126,7 +188,28 @@ type LiveOptions struct {
 	// RelayLimit reports whether the Hub's relay room passed its daily
 	// share of messages (HubInfo.RelayLimit); nil when unknown.
 	RelayLimit func() bool
+	// Bundle is the base URL of the Hub's own service ("http://hub"),
+	// which answers bundled reads (bundle.go); "" for this machine.
+	Bundle string
+	// Away is told when a phone's watcher stops for the background
+	// (true) and starts again in front (false): the link lets the Hub
+	// know, and lets the relay go a while after (remote.Client.Away).
+	Away func(away bool)
+	// Changes subscribes to the change signals of this machine's agentd
+	// when it runs in this process (agentd.Manager.OnChange): the
+	// workspace is read after them instead of every few seconds, and not
+	// at all while the window is hidden (localSafety in front).
+	Changes func(fn func(what string)) (stop func())
 }
+
+// With change signals this machine's workspace is read again after them,
+// and else every localSafety in front (what no signal covers: the
+// gateway's quotas from other clients); hidden, only after them, at
+// most every wakeGapHidden.
+const (
+	localSafety   = 5 * time.Minute
+	wakeGapHidden = 30 * time.Second
+)
 
 // NewLive makes a Live source and starts watching for changes.
 func NewLive(o LiveOptions) *Live {
@@ -145,8 +228,40 @@ func NewLive(o LiveOptions) *Live {
 	if o.Kind == "" {
 		o.Kind = "live"
 	}
-	l := &Live{kind: o.Kind, name: o.Name, link: o.Link, paired: o.Paired, local: o.Local, hubSelf: o.HubSelf, relayLimit: o.RelayLimit, gateway: &Gateway{Base: o.Gateway, HTTP: o.HTTP}, agentd: &Agentd{Base: o.Agentd, HTTP: o.HTTP},
+	l := &Live{kind: o.Kind, name: o.Name, link: o.Link, paired: o.Paired, local: o.Local, hubSelf: o.HubSelf, relayLimit: o.RelayLimit, away: o.Away,
 		fileURL: o.FileURL, convs: map[string]*liveConv{}, subs: map[chan Change]struct{}{}, kick: make(chan struct{}, 1), closed: make(chan struct{})}
+	// Every request goes through writeTracker: an action of this device
+	// has the kept lists read again (slowlists.go).
+	hc := *o.HTTP
+	next := hc.Transport
+	if next == nil {
+		next = netproxy.Local.Transport
+	}
+	l.raw, l.bundleURL = next, o.Bundle
+	hc.Transport = writeTracker{next: bundleTransport{next: next}, writes: &l.writes}
+	l.gateway, l.agentd = &Gateway{Base: o.Gateway, HTTP: &hc}, &Agentd{Base: o.Agentd, HTTP: &hc}
+	if o.Changes != nil && o.Link == nil {
+		sig := make(chan struct{}, 1)
+		l.signalled = true
+		stop := o.Changes(func(string) {
+			// agentd may hold its locks here: hand it over, never block
+			select {
+			case sig <- struct{}{}:
+			default:
+			}
+		})
+		go func() {
+			defer stop()
+			for {
+				select {
+				case <-l.closed:
+					return
+				case <-sig:
+					l.wake()
+				}
+			}
+		}()
+	}
 	go l.poll()
 	return l
 }
@@ -232,14 +347,26 @@ func init() { foreground.Store(true) }
 // shown and active, a phone's app open). A remote Hub is read much less
 // often while it is not; coming back reads it at once.
 func SetForeground(fg bool) {
-	if foreground.Swap(fg) == fg || !fg {
+	if foreground.Swap(fg) == fg || !fg && !awayStops.Load() {
 		return
 	}
+	// back in front: read at once; a phone leaving it: stop at once
+	// (and let the relay link go: LiveOptions.Away)
 	fgMu.Lock()
 	close(fgWake)
 	fgWake = make(chan struct{})
 	fgMu.Unlock()
 }
+
+// awayStops: the watchers stop while the app is not in front (a phone:
+// pushes tell of approvals and turns ending meanwhile, and the system
+// soon suspends it anyway); else they read less often.
+var awayStops atomic.Bool
+
+// StopWhenAway makes the watchers of a remote Hub stop reading it while
+// the app is not in front, and stop following conversations; back in
+// front they read it at once. The phone sets it.
+func StopWhenAway(stop bool) { awayStops.Store(stop) }
 
 func foregroundWake() <-chan struct{} {
 	fgMu.Lock()
@@ -274,6 +401,46 @@ func (l *Live) wake() {
 	}
 }
 
+// Wakes are merged: a burst of them (a turn's status events, an approval
+// asked and answered) is one read, wakeSettle after the first, and reads
+// they bring are at least wakeGap apart (wakeGapRelay through the relay,
+// where each is a dozen billed messages).
+const (
+	wakeSettle   = 250 * time.Millisecond
+	wakeGap      = 2 * time.Second
+	wakeGapRelay = 4 * time.Second
+)
+
+// wakeAfter is how long a wake waits, the last read having begun at last.
+func (l *Live) wakeAfter(last time.Time) time.Duration {
+	gap := wakeGap
+	if l.link != nil {
+		if route, _ := l.link(); route == "relay" {
+			gap = wakeGapRelay
+		}
+	}
+	if l.watched() {
+		return wakeSettleWatched
+	}
+	if l.signalled && !foreground.Load() {
+		gap = wakeGapHidden
+	}
+	return max(wakeSettle, time.Until(last.Add(gap)))
+}
+
+// Push, not poll: while the Hub watches this device's reads (notice.go)
+// nothing is read on a timer but a long safety read (watchSafety, which
+// also keeps a quiet relay session from going stale: relayStale is 25
+// minutes); a read happens when the Hub says something changed, when this
+// device acts, when the link is made again and when the app comes back to
+// the front. Its kept answers stand for the rest.
+const (
+	watchSafety = 24 * time.Minute
+	// wakeSettleWatched: a wake while watched reads what the notice
+	// brought, which costs no message.
+	wakeSettleWatched = 20 * time.Millisecond
+)
+
 // poll re-reads the gateway and agentd, on a backing-off timer or when
 // woken, and tells of a change when what they return differs.
 func (l *Live) poll() {
@@ -288,25 +455,101 @@ func (l *Live) poll() {
 			}
 		}
 	}
+	// woken: a wake is waiting for its read (wakeAfter); lastRead is
+	// when the last whole read began.
+	woken := false
+	// gone counts the reads in a row that found the Hub not answering:
+	// it is tried less and less often (goneWait), and at once when the
+	// app comes back to the front.
+	gone := 0
+	var lastRead time.Time
 	for {
 		lo, _, _ := l.watchLimits()
+		kicked := false
 		select {
 		case <-l.closed:
 			return
 		case <-t.C:
+			if !woken && l.signalled && !foreground.Load() {
+				continue // hidden: read after a signal only
+			}
+			if !woken && l.watched() {
+				// The safety read: one small round trip says whether the
+				// Hub still watches (what changed then comes as a notice);
+				// else every answer kept is checked.
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				still := l.stillWatched(ctx)
+				cancel()
+				if still {
+					t.Reset(watchSafety)
+					continue
+				}
+				l.staleAll()
+			}
 		case <-l.kick:
-			stop()
-			wait = lo
+			if !woken {
+				woken = true
+				stop()
+				t.Reset(l.wakeAfter(lastRead))
+			}
+			continue
 		case <-foregroundWake():
 			stop()
+			wait, gone = watchMin, 0
+			if foreground.Load() && l.watched() {
+				l.staleAll()
+			}
+		}
+		if fg := foregroundWake(); awayStops.Load() && l.link != nil && !foreground.Load() {
+			// A phone in the background reads nothing and follows no
+			// conversation, and the Hub tells it nothing; back in front
+			// it reads at once, every answer checked.
+			stop()
+			l.idleConvs(0)
+			if l.away != nil {
+				l.away(true)
+			}
+			select {
+			case <-l.closed:
+				return
+			case <-fg:
+			}
+			if l.away != nil {
+				l.away(false)
+			}
+			l.staleAll()
 			wait = watchMin
 		}
+		if woken {
+			// the read a wake waited for (or one that comes first)
+			kicked, woken, wait = true, false, lo
+		}
+		// A timer, or the app back in front: the Hub is asked whether its
+		// board changed (one round trip) before it is read whole
+		// (slowlists.go). A wake reads it whole. A watched Hub needs no
+		// asking: the read takes only what changed.
+		if !kicked && !l.watched() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			same := l.unchangedSinceFull(ctx)
+			cancel()
+			if same {
+				_, hi, _ := l.watchLimits()
+				wait = min(max(wait*2, lo), hi)
+				t.Reset(wait)
+				continue
+			}
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		lastRead = time.Now()
 		w, err := l.Workspace(ctx)
 		cancel()
 		lo, hi, offline := l.watchLimits()
 		if err != nil {
 			wait = min(max(wait*2, lo), hi)
+			if l.link != nil {
+				gone++
+				wait = max(wait, goneWait(gone, offline))
+			}
 			t.Reset(wait)
 			continue
 		}
@@ -319,20 +562,69 @@ func (l *Live) poll() {
 		l.mu.Unlock()
 		if changed {
 			wait = lo
-			l.notify(Change{Kind: "workspace"})
+			l.notify(Change{Kind: "workspace", Workspace: w})
 		} else {
 			wait = min(max(wait*2, lo), hi)
 		}
-		if !w.Hub.Online {
-			wait = min(wait, offline) // it is noticed soon when it is back
+		if l.watched() {
+			wait = l.safetyIn()
+		}
+		if l.signalled {
+			if !foreground.Load() {
+				continue // hidden: read after a signal only (or back in front)
+			}
+			wait = localSafety
+		}
+		if !w.Hub.Online && l.link == nil {
+			wait = min(wait, offline) // this machine's: its services start soon
+		} else if !w.Hub.Online {
+			gone++
+			wait = goneWait(gone, offline) // soon at first, then rarely
+		} else {
+			gone = 0
 		}
 		t.Reset(wait)
 	}
 }
 
+// goneMax is the longest wait between tries of a Hub that does not
+// answer (a phone's Hub that is gone, or off): two tries at offline, then
+// twice as long each time up to it.
+const goneMax = 10 * time.Minute
+
+func goneWait(gone int, offline time.Duration) time.Duration {
+	if gone <= 2 {
+		return offline
+	}
+	return min(offline<<min(gone-2, 10), goneMax)
+}
+
+// workspaceWatchHash is what the watcher compares to tell a change. Clocks
+// that move on every read are left out (when it was read, the flow's and
+// the snapshot's time, a node's last heartbeat) and a node's load, memory
+// and latency are rounded: with them every idle read was a "change", which
+// kept the watcher at its shortest wait and redrew every page each time.
 func workspaceWatchHash(w *Workspace) [sha256.Size]byte {
 	snapshot := *w
 	snapshot.Updated = time.Time{}
+	if w.Flow != nil {
+		f := *w.Flow
+		f.Now = time.Time{}
+		snapshot.Flow = &f
+	}
+	if w.Snapshot != nil {
+		s := *w.Snapshot
+		s.Built = time.Time{}
+		snapshot.Snapshot = &s
+	}
+	snapshot.Devices = make([]Device, len(w.Devices))
+	for i, d := range w.Devices {
+		d.LastSeen = time.Time{}
+		d.Load = math.Round(d.Load*20) / 20 // 5%
+		d.Mem = math.Round(d.Mem*20) / 20
+		d.Latency = d.Latency / 50 * 50 // 50 ms
+		snapshot.Devices[i] = d
+	}
 	b, _ := json.Marshal(&snapshot)
 	return sha256.Sum256(b)
 }
@@ -359,7 +651,7 @@ var hostname = sync.OnceValue(func() string {
 	h, _ := os.Hostname()
 	h = strings.TrimSuffix(h, ".local")
 	if h == "" {
-		h = "This Mac"
+		h = noHostName()
 	}
 	return h
 })
@@ -404,6 +696,9 @@ func unreachableHub(name string) string {
 }
 
 func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
+	ctx = l.withBundle(ctx, "workspace")
+	defer l.doneBundle(ctx)
+	ctx = context.WithValue(ctx, hubReadKey{}, l) // HubGet
 	l.mu.Lock()
 	gen := l.gen
 	l.mu.Unlock()
@@ -419,9 +714,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		w.Hub.Encrypted = route != "local"
 	}
 	w.Hub.Release, w.Hub.Build = l.hubRelease(ctx)
-	if l.relayLimit != nil {
-		w.Hub.RelayLimit = l.relayLimit()
-	}
+	w.Hub.RelayLimit = l.hubRelayLimit()
 	var (
 		wg       sync.WaitGroup
 		gs       *GatewayStatus
@@ -443,20 +736,43 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		drafts   []Draft
 		attn     []AttentionItem
 		attnErr  error
-		events   []Event
+		events   []Deadline
 		snap     *Snapshot
+		noSnap   bool
 		zone     string
 	)
+	var probe probeParts
 	wg.Add(4)
 	go func() { defer wg.Done(); gs, gerr = l.gateway.Status(ctx) }()
 	go func() { defer wg.Done(); w.RouteLog, w.Flow = l.gateway.Routes(ctx), l.gateway.Flow(ctx) }()
-	go func() { defer wg.Done(); models, _ = l.gateway.Models(ctx) }()
 	go func() {
 		defer wg.Done()
-		if agents, aerr = l.agentd.Agents(ctx); aerr != nil {
+		models, _ = l.slow.models.get(l, slowKeep, func() ([]string, error) { return l.gateway.Models(ctx) })
+	}()
+	go func() {
+		defer wg.Done()
+		// The programs, the sessions and the approvals at once; the rest
+		// needs them to have answered.
+		var serr, perr error
+		var first sync.WaitGroup
+		first.Add(3)
+		go func() {
+			defer first.Done()
+			agents, aerr = l.slow.agents.get(l, slowKeep, func() ([]AgentdAgent, error) { return l.agentd.Agents(ctx) })
+		}()
+		go func() { defer first.Done(); sessions, serr = l.agentd.Sessions(ctx) }()
+		go func() { defer first.Done(); approv, perr = l.agentd.Queue(ctx) }()
+		first.Wait()
+		if aerr == nil {
+			aerr = serr
+		}
+		if aerr == nil {
+			aerr = perr
+		}
+		if aerr != nil {
 			return
 		}
-		sessions, aerr = l.agentd.Sessions(ctx)
+		probe.Sessions, probe.Approvals = slices.Clone(sessions), approv
 		if aerr == nil {
 			// Archived conversations stay searchable but leave the board;
 			// deleted ones (kept 30 days; agentd's session index does not
@@ -473,29 +789,62 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 				sessions = slices.DeleteFunc(sessions, func(s AgentdMeta) bool { return hidden[s.ID] })
 			}
 		}
-		if aerr == nil {
-			approv, aerr = l.agentd.Approvals(ctx)
+		// The rest all at once: through the relay each was a round trip
+		// after the last.
+		var rest sync.WaitGroup
+		run := func(fn func()) {
+			rest.Add(1)
+			go func() { defer rest.Done(); fn() }()
 		}
-		if aerr == nil && slices.ContainsFunc(approv, func(a AgentdApproval) bool { return a.Type == "workflow_limit" }) {
-			limits, _ = l.agentd.workflowApprovals(ctx)
+		if slices.ContainsFunc(approv, func(a AgentdApproval) bool { return a.Type == "workflow_limit" }) {
+			run(func() { limits, _ = l.agentd.workflowApprovals(ctx) })
 		}
-		if aerr == nil {
+		run(func() {
 			tl = l.readTeams(ctx)
 			tl.teams, tl.hidden = withoutHidden(tl.teams, hidden), hidden
-			wfs, _ = l.Workflows(ctx) // nil when this agentd has no workflow engine
-			defs, _ = l.agentd.Defaults(ctx)
-			nodes, nerr = l.agentd.Nodes(ctx)
-			sec, _ = l.agentd.secretary(ctx) // nil when this agentd has no secretary (secretary.go)
-			drafts = l.agentd.drafts(ctx)    // drafts.go: none from a Hub without them
-			lib = l.agentd.Library(ctx)
-			attn, attnErr = l.agentd.Attention(ctx)
-			events, _ = l.Events(ctx, "")
-			zone = l.myZone(ctx) // zone.go: 我的时区, set from this device's when unset
-			snap = l.readSnapshot(ctx)
+		})
+		run(func() { wfs, _ = l.Workflows(ctx) }) // nil when this agentd has no workflow engine
+		run(func() {
+			defs, _ = l.slow.defaults.get(l, slowKeep, func() (map[string]AgentDefault, error) { return l.agentd.Defaults(ctx) })
+		})
+		run(func() {
+			nodes, nerr = l.slow.nodes.get(l, nodesKeep, func() ([]NodeStatus, error) { return l.agentd.Nodes(ctx) })
+		})
+		run(func() { sec, _ = l.agentd.secretary(ctx) }) // nil when this agentd has no secretary (secretary.go)
+		run(func() { drafts = l.agentd.drafts(ctx) })    // drafts.go: none from a Hub without them
+		run(func() {
+			lib, _ = l.slow.library.get(l, slowKeep, func() ([]LibraryItem, error) { return l.agentd.Library(ctx), nil })
+		})
+		if l.attentionApart() {
+			// a Hub whose snapshot does not carry the queue (oldhub.go)
+			run(func() { attn, attnErr = l.agentd.readAttention(ctx) })
 		}
+		run(func() { events, _ = l.Deadlines(ctx, "") })
+		run(func() {
+			// zone.go: 我的时区, set from this device's when unset; "" is not kept
+			zone, _ = l.slow.zone.get(l, slowKeep, func() (string, error) {
+				if z := l.myZone(ctx); z != "" {
+					return z, nil
+				}
+				return "", errNoZone
+			})
+		})
+		run(func() { snap, noSnap = l.readSnapshot(ctx) })
+		rest.Wait()
+		if snap.hasAttention() {
+			// the queue as the snapshot carries it
+			attn, attnErr = snap.Attention, nil
+			probe.Attention = nil
+		} else {
+			probe.Attention = attn
+		}
+		probe.Drafts, probe.Snapshot = drafts, snap
 	}()
 	wg.Wait()
 	w.Snapshot = snap
+	if gerr == nil {
+		probe.Gateway = gs
+	}
 	// A joined machine whose Hub answers but has no flow route is from
 	// before the routing routes (or its policy refuses them).
 	w.Hub.OldRouting = l.link != nil && gerr == nil && w.Flow == nil
@@ -507,6 +856,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		w.Hub.Gateway = true
 		w.Accounts = gs.Accounts()
 		w.OwnLogins = gs.ownLogins()
+		w.Direct = gs.Direct
 		NameAccounts(w)
 		w.Groups = gs.Groups
 		w.CostUSD, w.CostCNY = gs.CostUSD, gs.CostCNY
@@ -518,7 +868,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	if aerr == nil {
 		w.Hub.Agentd = true
 	} else {
-		w.Notices = append(w.Notices, "agentd is not answering at "+l.agentd.Base+": start it with `paddock agentd`.")
+		w.Notices = append(w.Notices, "agentd is not answering at "+l.agentd.Base+": start it with `paddock hub start` or open the app.")
 	}
 	w.Hub.Online = w.Hub.Gateway || w.Hub.Agentd
 	if l.kind == "hub" && !w.Hub.Online {
@@ -538,7 +888,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	if w.Defaults == nil {
 		w.Defaults = map[string]AgentDefault{}
 	}
-	w.Models = modelList(models, w.Groups)
+	w.Models = ModelList(models, w.Groups)
 	// The Hub machine's versions, as it reports them among the nodes.
 	versions := map[string]string{}
 	if nerr == nil {
@@ -565,9 +915,14 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	}
 	// and every page names it so (the Hub's name, the conversations'
 	// machine), not by its host name: one machine, one name
-	if hubMachine != "" && hubMachine != w.Hub.Name {
-		l.shown.Store(hubMachine)
-		if w.Here == w.Hub.Name {
+	if hubMachine != "" {
+		if hubMachine != w.Hub.Name {
+			l.shown.Store(hubMachine)
+		}
+		// This machine named as the Hub's machine: on the first read (its
+		// host name was the Hub's name) and on every read after (the Hub's
+		// name is then the shown one), or here flipped from read to read.
+		if w.Here == w.Hub.Name || w.Here == nonEmpty(l.name, hostname()) {
 			w.Here = hubMachine
 		}
 		w.Hub.Name = hubMachine
@@ -576,18 +931,15 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	for _, a := range agents {
 		byID[a.ID] = a
 		d := w.Defaults[a.ID]
-		p := Program{ID: a.ID, Name: a.Name, Icon: a.Icon, Device: nonEmpty(d.Device, hubMachine), Version: versions[a.ID], Installed: a.Installed, Native: a.Native != "",
+		p := Program{ID: a.ID, Name: a.Name, Icon: a.Icon, Device: nonEmpty(d.Device, hubMachine), Version: versions[a.ID], Installed: a.Installed,
 			ACP: "native", Wiring: ifThen(d.Direct, "direct", "gateway"), Install: a.Install, Model: d.Model}
-		switch a.ID {
-		case "claude", "codex":
-			p.ACP = "adapter"
-		}
 		if !a.Installed {
 			p.Wiring = "unwired"
 		}
 		p.Tunable, p.UserDefaultMode = a.Tunable, a.UserDefaultMode
 		p.NoMCP, p.GatewayOnly, p.SignIn = a.NoMCP, a.GatewayOnly, a.SignIn
 		p.NoAsk, p.Can = a.NoAsk, a.Can
+		p.MinVersion = a.MinVersion
 		if r := a.Reported; r != nil {
 			p.Reported = &AgentReported{Modes: r.Modes, Models: r.Models, Options: configOptions(r.Options), Capabilities: r.Capabilities}
 		}
@@ -641,15 +993,18 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 			activity = "Node " + s.Node + " is offline"
 		}
 		mode, until := modeOf(s)
-		w.Agents = append(w.Agents, Agent{ID: s.ID, TaskID: s.ID, Name: "Lead", Role: RoleLead, Program: s.Agent, Mode: mode, ModeUntil: until,
+		w.Agents = append(w.Agents, Agent{ID: s.ID, TaskID: s.ID, Name: "Lead", Role: RoleLead, Program: s.Agent, Mode: mode, ModeUntil: until, PlanOver: planOver(s),
 			ProgramName: nonEmpty(s.AgentName, byID[s.Agent].Name, s.Agent), Icon: icon, Model: s.Model, ModelIcon: IconFor(s.Model),
-			Device: nonEmpty(s.Node, l.machine()), Offline: s.Offline, Effort: s.Effort, Driver: s.Driver, Direct: !s.Gateway, Only: s.Only, StartedAs: s.SignIn.Name(), SignedInAs: s.SignInNow.Name(), Status: st, Background: st == StatusIdle && s.Background > 0, Activity: activity, Error: endError(s.Status, s.Error), Branch: s.Branch, Dir: s.Dir, Turns: s.Turns,
+			Device: nonEmpty(s.Node, l.machine()), Offline: s.Offline, Effort: s.Effort, Driver: s.Driver, Direct: !s.Gateway, Only: s.Only, Account: s.Account, StartedAs: s.SignIn.Name(), SignedInAs: s.SignInNow.Name(), Status: st, Background: st == StatusIdle && s.Background > 0, Activity: activity, Error: endError(s.Status, s.Error), Branch: s.Branch, Dir: s.Dir, Turns: s.Turns,
 			Started: s.Created, Updated: s.Updated, View: viewOf(s.View), AutoCompact: s.AutoCompact, Asleep: st == StatusStopped && s.StopReason == "idle", Outage: s.Outage, Browser: s.Browser, History: historyOf(s.History)})
+	}
+	if aerr == nil {
+		l.kickConvs(sessions)
 	}
 	if tl.err == nil && aerr == nil {
 		l.applyTeams(w, tl, sessions, byID)
 	}
-	w.Projects = listedProjects(w)
+	w.Projects = ListedProjects(w)
 	agentOf := map[string]Agent{}
 	for _, a := range w.Agents {
 		agentOf[a.ID] = a
@@ -667,16 +1022,18 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		if hidden[a.Session] {
 			continue
 		}
+		// One queue: what an agent answers now is kept apart, so nothing
+		// that counts what waits for the person counts it.
+		if a.ForAgent() {
+			w.Routed = append(w.Routed, approvalOf(a, agentOf[a.Session], limits))
+			continue
+		}
 		w.Approvals = append(w.Approvals, approvalOf(a, agentOf[a.Session], limits))
 	}
 	applySecretary(w, sec)
-	applyStates(w) // states.go: the snapshot's, else internal/agents
+	applyStates(w, snap, noSnap) // states.go: the snapshot's
 	w.Drafts = drafts
-	if aerr == nil && attnErr == nil {
-		w.Attention = attn
-	} else {
-		w.Attention = DeriveAttention(w)
-	}
+	w.Attention = l.keepAttention(attn, attnErr)
 	if aerr == nil {
 		w.BgTasks = l.backgroundTasks(ctx, sessions) // graphkids.go
 	}
@@ -692,7 +1049,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		}
 	} else {
 		w.Devices = []Device{{ID: "this", Name: l.machine(), Kind: "hub", OS: runtime.GOOS, Online: w.Hub.Agentd,
-			Agentd: ifThen(w.Hub.Agentd, "running", ""), Agents: running, Address: "127.0.0.1", This: l.kind != "hub"}}
+			Agentd: ifThen(w.Hub.Agentd, "running", ""), Agents: running, Address: hubAddress(l.kind, l.agentd.Base), This: l.kind != "hub"}}
 	}
 	w.SignIns = l.machineSignIns(nodes)
 	if l.paired != nil {
@@ -703,13 +1060,34 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	if aerr == nil && tl.err != nil {
 		w.Notices = append(w.Notices, "This agentd has no team layer ("+tl.err.Error()+"): each session shows as a task of its own.")
 	}
+	if n := hubTooOldNotice(w.Hub.Name, w.Hub.Release); n != "" && w.Hub.Online {
+		w.Notices = append(w.Notices, n) // oldhub.go
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if w.Hub.Online {
 		l.seen, l.seenAt, l.seenGen = w, time.Now(), gen
+		l.fullSigOK = aerr == nil && attnErr == nil
+		if l.fullSigOK {
+			l.fullSig = probe.sig()
+		}
 		return w, nil
 	}
 	return lastSeen(l.seen, w), nil
+}
+
+// Seed gives the Live the workspace this device kept from its last run
+// (the shell's disk cache): shown, marked offline, while the Hub does not
+// answer, rather than an empty workspace. A read of the Hub replaces it.
+func (l *Live) Seed(w *Workspace) {
+	if w == nil {
+		return
+	}
+	l.mu.Lock()
+	if l.seen == nil {
+		l.seen = w // seenAt zero: never reused as a recent read
+	}
+	l.mu.Unlock()
 }
 
 // lastSeen is what the pages show while the Hub does not answer (now):
@@ -749,10 +1127,9 @@ func ifThen(c bool, a, b string) string {
 	return b
 }
 
-// CreateTask starts the team's agents. agentd has no teams yet, so each
-// member is a session of its own in the same project; the lead gets the
-// prompt and the others an introduction naming their role. A single agent
-// needs none: it starts idle, for the person to talk to.
+// CreateTask starts a task as a team on the Hub (live_team.go): the lead
+// gets the prompt; a single agent needs none and starts idle, for the
+// person to talk to.
 func (l *Live) CreateTask(ctx context.Context, t NewTask) (*Task, error) {
 	if len(t.Members) == 0 {
 		return nil, errors.New("a task needs at least one agent")
@@ -763,47 +1140,7 @@ func (l *Live) CreateTask(ctx context.Context, t NewTask) (*Task, error) {
 	if strings.TrimSpace(t.Prompt) == "" && len(t.Members) != 1 {
 		return nil, errors.New("describe the task")
 	}
-	if task, err := l.createTeam(ctx, t); err == nil || !strings.Contains(err.Error(), "404") {
-		return task, err
-	}
-	var lead AgentdMeta
-	for i, m := range t.Members {
-		// A pool model picked goes through the pool (agentd refuses it to a
-		// direct session): only the agent's own models go direct.
-		req := AgentdCreate{Agent: m.Program, Dir: t.ProjectPath, Worktree: true, Base: strings.TrimSpace(t.Branch), Model: m.Model, Mode: hubMode(m.Mode), Effort: m.Effort,
-			Direct: m.Direct && !PoolRef(m.Program, m.Model), Node: l.nodeName(m.Device),
-			Gateway:     m.Model != "" && !strings.HasPrefix(m.Model, "default"),
-			AutoApprove: t.Permission == "full-auto" || PermMode(m.Mode) == "bypass", Title: t.Title}
-		if strings.TrimSpace(t.Prompt) == "" {
-			req.Title = "" // the first message names it
-		}
-		if req.Mode == "" && t.Permission == "auto-edit" {
-			req.Mode = "acceptEdits"
-		}
-		text := t.Prompt
-		if i > 0 {
-			text = fmt.Sprintf("You are the %s of a team working on: %s\n\n%s", m.Role, t.Title, t.Prompt)
-		}
-		p := &AgentdPrompt{Text: text}
-		if i == 0 {
-			for _, im := range t.Images {
-				p.Images = append(p.Images, AgentdImage{Data: im.Data, MimeType: im.Mime})
-			}
-		}
-		if strings.TrimSpace(text) != "" {
-			req.Prompt = p
-		}
-		meta, err := l.agentd.Create(ctx, req)
-		if err != nil {
-			return nil, err
-		}
-		if i == 0 {
-			lead = meta
-		}
-	}
-	l.notify(Change{Kind: "workspace"})
-	l.wake()
-	return &Task{ID: lead.ID, Title: t.Title, Status: StatusStarting, Lead: lead.ID, Created: lead.Created, Updated: lead.Updated}, nil
+	return l.createTeam(ctx, t)
 }
 
 // checkoutOf is the project checkout a session's directory belongs to: a
@@ -816,4 +1153,19 @@ func checkoutOf(dir string) string {
 		return dir[:i]
 	}
 	return dir
+}
+
+// keepAttention is the Needs-You queue to show: the Hub's, just read, or
+// on an error the last one read (none yet: empty). The client never
+// derives it itself.
+func (l *Live) keepAttention(attn []AttentionItem, err error) []AttentionItem {
+	l.attnMu.Lock()
+	defer l.attnMu.Unlock()
+	if err == nil {
+		l.attn = attn
+	}
+	if l.attn == nil {
+		return []AttentionItem{}
+	}
+	return slices.Clone(l.attn)
 }

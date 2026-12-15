@@ -16,12 +16,13 @@ import (
 // tool call (kind, title, locations, content, rawInput, _meta) so rules
 // and the dangerous-operation guard can match it whatever agent sent it:
 //
-//   - Claude Code (claude-agent-acp): the request carries toolCallId, title
+//   - Claude Code (Paddock's driver, as claude-agent-acp sends it): the
+//     request carries toolCallId, title
 //     and rawInput; kind, locations and _meta.claudeCode.toolName come with
 //     the tool_call update sent just before (merged in by the session).
 //     Bash: rawInput.command; Edit/Write/Read: file_path; WebFetch: url;
 //     ExitPlanMode: plan (kind switch_mode).
-//   - Codex (codex-acp): kind execute with rawInput {command (string or
+//   - Codex (Paddock's driver, as codex-acp sent it): kind execute with rawInput {command (string or
 //     argv, shell prefix stripped or not), cwd, url}; file changes as kind
 //     edit with locations and diff content (and rawInput.changes).
 //   - Others: whatever of the above they send; the title is the last resort

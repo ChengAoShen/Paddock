@@ -2,10 +2,10 @@ package client
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -51,7 +51,11 @@ func convPath(id, rest string) string {
 }
 
 func (l *Live) List(ctx context.Context, f ConvFilter, query string) ([]ConversationRow, error) {
-	q := url.Values{"limit": {"500"}}
+	limit := 500
+	if f.Limit > 0 {
+		limit = min(f.Limit, 500)
+	}
+	q := url.Values{"limit": {strconv.Itoa(limit)}}
 	set := func(k, v string) {
 		if v != "" {
 			q.Set(k, v)
@@ -132,7 +136,6 @@ func (l *Live) List(ctx context.Context, f ConvFilter, query string) ([]Conversa
 // convOp posts one of the record operations and refreshes the board.
 func (l *Live) convOp(ctx context.Context, id, op string, body map[string]any) error {
 	err := l.agentd.do(ctx, http.MethodPost, convPath(id, op), body, nil)
-	l.archived.drop()
 	l.notify(Change{Kind: "workspace"})
 	return err
 }
@@ -156,7 +159,6 @@ func (l *Live) Archive(ctx context.Context, id string, archived bool) error {
 func (l *Live) Delete(ctx context.Context, id string) error {
 	err := l.agentd.do(ctx, http.MethodDelete, convPath(id, ""), nil, nil)
 	l.dropConv(id)
-	l.archived.drop() // the board reads which are deleted again
 	l.notify(Change{Kind: "workspace"})
 	return err
 }
@@ -209,7 +211,7 @@ func (l *Live) Import(ctx context.Context, ids []string) ([]string, error) {
 // ImportBatched imports ids ImportBatchSize at a time (see HistoryOps).
 func (l *Live) ImportBatched(ctx context.Context, ids []string, progress ImportProgress) ([]string, error) {
 	defer l.notify(Change{Kind: "workspace"})
-	return importInBatches(ctx, ids, ImportBatchSize, progress, func(ctx context.Context, batch []string) ([]string, []string, error) {
+	return ImportInBatches(ctx, ids, ImportBatchSize, progress, func(ctx context.Context, batch []string) ([]string, []string, error) {
 		var plan struct {
 			Items []struct {
 				Session string `json:"session"`
@@ -235,20 +237,11 @@ type importError struct{ s string }
 
 func (e *importError) Error() string { return "import: " + e.s }
 
-// archivedSet keeps which sessions are archived, for a Hub without the
-// list of them (GET /v1/conversations/hidden, 0.0.9): read at most every
-// 30 s, and again after an operation.
+// archivedSet keeps which sessions are archived or deleted, as the Hub
+// last said (GET /v1/conversations/hidden).
 type archivedSet struct {
-	mu   sync.Mutex
-	ids  map[string]bool
-	read time.Time
-	old  time.Time // when the Hub last had no list of them
-}
-
-func (a *archivedSet) drop() {
-	a.mu.Lock()
-	a.read = time.Time{}
-	a.mu.Unlock()
+	mu  sync.Mutex
+	ids map[string]bool
 }
 
 // withoutHidden takes the archived and deleted sessions out of the teams'
@@ -268,49 +261,23 @@ func withoutHidden(teams []TeamStatus, hidden map[string]bool) []TeamStatus {
 }
 
 // archivedIDs is the sessions off the board: archived or deleted. The
-// Hub says which on every read, so every device leaves them out at
-// once; an older Hub's are listed page by page and kept a while.
+// Hub says which on every read, so every device leaves them out at once;
+// while it does not answer, the last it said.
 func (l *Live) archivedIDs(ctx context.Context) map[string]bool {
 	a := &l.archived
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if time.Since(a.old) > 10*time.Minute {
-		// An older Hub takes "hidden" for a conversation's id: 404.
-		code, b, err := l.agentd.raw(ctx, http.MethodGet, "/v1/conversations/hidden", nil)
-		var r struct {
-			IDs []string `json:"ids"`
-		}
-		switch {
-		case err == nil && code == http.StatusOK && json.Unmarshal(b, &r) == nil:
-			ids := make(map[string]bool, len(r.IDs))
-			for _, id := range r.IDs {
-				ids[id] = true
-			}
-			a.ids, a.read = ids, time.Now()
-			return ids
-		case err == nil && (code == http.StatusNotFound || code == http.StatusMethodNotAllowed):
-			a.old = time.Now()
-		default:
-			return a.ids // the last known, until it answers
-		}
+	var r struct {
+		IDs []string `json:"ids"`
 	}
-	if a.ids != nil && time.Since(a.read) < 30*time.Second {
+	if err := l.agentd.do(ctx, http.MethodGet, "/v1/conversations/hidden", nil, &r); err != nil {
 		return a.ids
 	}
-	ids := map[string]bool{}
-	for _, status := range []string{"archived", "deleted"} {
-		var pg struct {
-			Conversations []struct {
-				ID string `json:"id"`
-			} `json:"conversations"`
-		}
-		if err := l.agentd.do(ctx, http.MethodGet, "/v1/conversations?status="+status+"&kind=all&limit=500", nil, &pg); err == nil {
-			for _, c := range pg.Conversations {
-				ids[c.ID] = true
-			}
-		}
+	ids := make(map[string]bool, len(r.IDs))
+	for _, id := range r.IDs {
+		ids[id] = true
 	}
-	a.ids, a.read = ids, time.Now()
+	a.ids = ids
 	return ids
 }
 

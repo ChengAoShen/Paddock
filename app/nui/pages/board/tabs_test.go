@@ -3,9 +3,11 @@ package board
 import (
 	"testing"
 
-	"github.com/egoist/mygo/ui"
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // The right panel's tabs keep their words whole ("Team messages" was cut
@@ -21,7 +23,7 @@ func TestAsideTabsKeepTheirWords(t *testing.T) {
 		for _, aw := range []float32{300, 340, 380} {
 			client.SetLanguage(lang, lang != "zh")
 			nui.SetLang(lang)
-			m := client.NewMock(false)
+			m := sample.New(false)
 			m.SetSecretary(true)
 			backend := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
 			app := nui.New(backend, nui.Options{Start: "/board", Sync: true})

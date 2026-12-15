@@ -181,7 +181,7 @@ func makeHubDialog(c *ui.Context, p *nui.Page, st *state) {
 			case !h.started && h.fingerprint != "" && !h.needPassword:
 				ui.Text(c, nui.T("First time connecting to {0}. Check that the host shows this fingerprint:", h.trustHost)).
 					FontSize(nui.FSSm).TextColor(k.Text)
-				ui.Text(c, h.fingerprint).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).Padding(8).Radius(6).Background(k.Well).Selectable()
+				kit.Well(c, ui.Text(c, h.fingerprint).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).Padding(8), 6).Selectable()
 				kit.HowItWorks(c, nui.T("To see it, run on the host: {0}", "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"))
 				return
 			case !h.started && h.needPassword:
@@ -205,7 +205,7 @@ func makeHubDialog(c *ui.Context, p *nui.Page, st *state) {
 				})
 			}
 			if h.made != nil && !h.made.Persistent {
-				nui.Faint(c, nui.T("Its services run until {0} restarts. After that, run {1} and {2} there again.", host, "paddock agentd --detach", "paddock hub"))
+				nui.Faint(c, nui.T("Its services run until {0} restarts. After that, run {1} there again.", host, "paddock hub start"))
 			}
 			if h.err != "" && !anyFailed(h) {
 				nui.ErrorText(c, h.err)

@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 	"paddock/app/nui/pages/board/graph"
@@ -22,7 +23,7 @@ func TestGraphLiveSample(t *testing.T) {
 	}
 	client.SetLanguage("en", true)
 	nui.SetLang("en")
-	b := nui.NewSourceBackend(client.NewMock(true), nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(true), nui.Platform{Sample: true, ShellVersion: "test"})
 	defer b.Close()
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 	defer a.Close()

@@ -57,6 +57,44 @@ func DefaultHome() string {
 	return d
 }
 
+// PeekHome is the home as it is now, for a command that only reads: it
+// moves, creates and writes nothing. It is the folder Home would use,
+// except that a move not done yet leaves the old folder in use (the next
+// start of a service or the app moves it).
+func PeekHome() string {
+	if h := os.Getenv("PADDOCK_HOME"); h != "" {
+		return h
+	}
+	user, _ := os.UserHomeDir()
+	xdg := os.Getenv("XDG_CONFIG_HOME")
+	settled.Lock()
+	d, ok := settled.dirs[user+"\x00"+xdg]
+	settled.Unlock()
+	if ok {
+		return d
+	}
+	switch runtime.GOOS {
+	case "windows", "ios", "android":
+		return (&mover{user: user, xdg: xdg, goos: runtime.GOOS}).settle() // no move there
+	}
+	to := filepath.Join(user, ".paddock")
+	if xdg != "" {
+		if x := filepath.Join(xdg, "paddock"); !lexists(to) && hasEntries(x) {
+			return x
+		}
+	}
+	from := LegacyHome(user)
+	switch {
+	case lexists(to) && isDir(from) && !lexists(filepath.Join(to, "paddock.db")) && hasDB(from):
+		return from // both, and only the old one has the database (as both() picks)
+	case lexists(to):
+		return to
+	case isDir(from):
+		return from
+	}
+	return to
+}
+
 // HomeNote is what settling the home did, in one line, "" when it did
 // nothing worth one: the app and the CLI's services log it once their log
 // is open.

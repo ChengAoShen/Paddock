@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -30,9 +31,10 @@ func scrollTo(t *testing.T, tt *ui.Tester, s string, w, top float32) {
 	t.Fatalf("%q never came into view: %q", s, tt.Texts())
 }
 
-// Settings › Privacy: masking is the Hub's switch (not the app's), and
-// sharing shows where it listens, the machines with their use and limits,
-// and the pools this machine borrows; nothing on it does nothing.
+// Settings › Network & privacy: masking is the Hub's switch (not the
+// app's). Devices › Machines › Local network: sharing shows where it
+// listens, the machines with their use and limits, and the pools this
+// machine borrows; nothing on it does nothing.
 func TestPrivacySection(t *testing.T) {
 	nui.SetLang("en")
 	a, b := newApp(t, "/settings?section=network")
@@ -40,12 +42,8 @@ func TestPrivacySection(t *testing.T) {
 	for range 3 {
 		tt.Frame()
 	}
-	for _, s := range []string{"Mask secrets", "Share subscriptions on the local network", "Listening on 192.168.1.20:3539",
-		"MacBook Air", "Studio PC", "Use another machine's pool", "From Office Mac mini",
-		"Sharing a subscription beyond its owner may be against the provider's terms."} {
-		if !tt.HasText(s) {
-			t.Errorf("no %q: %q", s, tt.Texts())
-		}
+	if tt.HasText("Share subscriptions on the local network") {
+		t.Errorf("sharing is still in Settings: %q", tt.Texts())
 	}
 	sw, ok := tt.AccessByRole(ui.RoleSwitch, "Mask secrets")
 	if !ok {
@@ -58,6 +56,17 @@ func TestPrivacySection(t *testing.T) {
 	w, _ := b.Source().Workspace(t.Context())
 	if w.Mask == nil || *w.Mask {
 		t.Fatalf("the switch did not turn the Hub's masking off: %v", w.Mask)
+	}
+	a.Router.Push("/devices")
+	for range 3 {
+		tt.Frame()
+	}
+	for _, s := range []string{"Local network", "Share subscriptions on the local network", "Listening on 192.168.1.20:3539",
+		"MacBook Air", "Studio PC", "Use another machine's pool", "From Office Mac mini",
+		"Sharing a subscription beyond its owner may be against the provider's terms."} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q: %q", s, tt.Texts())
+		}
 	}
 	if err := tt.Click("Show a code"); err != nil {
 		t.Fatal(err)
@@ -75,8 +84,8 @@ func TestPrivacySection(t *testing.T) {
 // listens.
 func TestPrivacySharePortTaken(t *testing.T) {
 	nui.SetLang("en")
-	a, b := newApp(t, "/settings?section=network")
-	b.Source().(*client.Mock).LANCannotListen(&client.LANProblem{Port: 3539, InUse: true, Error: "listen tcp :3539: bind: address already in use"})
+	a, b := newApp(t, "/devices")
+	b.Source().(*sample.Mock).LANCannotListen(&client.LANProblem{Port: 3539, InUse: true, Error: "listen tcp :3539: bind: address already in use"})
 	tt := ui.NewTester(a.View, 1440, 2600)
 	for range 3 {
 		tt.Frame()
@@ -95,8 +104,8 @@ func TestPrivacySharePortTaken(t *testing.T) {
 			for range 4 {
 				zt.Frame()
 			}
-			scrollTo(t, zt, "隐私", float32(w), 60)
-			shot(t, zt, filepath.Join(dir, "settings-privacy-taken-zh-"+strconv.Itoa(w)+".png"))
+			scrollTo(t, zt, "局域网", float32(w), 60)
+			shot(t, zt, filepath.Join(dir, "devices-lan-taken-zh-"+strconv.Itoa(w)+".png"))
 		}
 	}
 }
@@ -116,7 +125,7 @@ func TestPrivacyShots(t *testing.T) {
 		t.Run(v.name, func(t *testing.T) {
 			var a *nui.App
 			if v.phone {
-				b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{OS: "ios", Phone: true, Sample: true, ShellVersion: "test"})
+				b := nui.NewSourceBackend(sample.New(false), nui.Platform{OS: "ios", Phone: true, Sample: true, ShellVersion: "test"})
 				t.Cleanup(func() { b.Close() })
 				a = nui.New(b, nui.Options{Start: "/settings?section=network", Sync: true})
 				t.Cleanup(a.Close)

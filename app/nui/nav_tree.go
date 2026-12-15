@@ -357,18 +357,18 @@ func (a *App) needsYou() map[string]bool {
 }
 
 // InProgram is a sub-agent the agent's program runs itself (Claude Code's
-// Task, Codex's spawned agents): its steps are in its parent's
-// conversation, it has none of its own to open.
+// Task, Codex's spawned agents): its conversation is read from its
+// parent's program (OpenAgent), read-only.
 func InProgram(ag client.Agent) bool { return ag.Role == client.RoleSubagent && ag.ParentID != "" }
 
 // OpenAgent opens ag's conversation for a click on el (⌘-click: beside the
-// one shown). An in-program sub-agent's is its parent's, shown at its
-// card (TakeSubSeek).
+// one shown). An in-program sub-agent's opens as OpenAgent opens it.
 func (a *App) OpenAgent(el ui.Element, ag client.Agent) {
-	to := ag.ID
 	if InProgram(ag) {
-		to = a.seekSub(ag.ParentID, ag.ID)
+		OpenAgent(a, ag, CmdClick(el))
+		return
 	}
+	to := ag.ID
 	if !Beside(a, el, to) {
 		a.Go("/session/" + to)
 	}

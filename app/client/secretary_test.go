@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 // A Hub with its secretary on: the workspace carries it and its
@@ -96,124 +95,41 @@ func TestLiveSecretary(t *testing.T) {
 	if err := ops.SecretarySeen(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := ops.DecideProposal(ctx, "rp1", true); err != nil {
-		t.Fatal(err)
-	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(got) != 5 {
+	if len(got) != 4 {
 		t.Fatalf("requests %q", got)
 	}
 	var put SecretarySettings
 	if err := json.Unmarshal([]byte(strings.TrimPrefix(got[0], "PUT /v1/secretary/settings ")), &put); err != nil || !put.Enabled || put.Agent != "codex" || put.Act != "answer" || put.HourlyCap != 5 || put.Lang != "zh" {
 		t.Fatalf("settings sent %q", got[0])
 	}
-	if got[4] != `POST /v1/secretary/proposals/rp1 {"accept":true}` {
-		t.Fatalf("proposal %q", got[4])
+}
+
+func TestSecretaryParts(t *testing.T) {
+	parts, ok := SecretaryParts("intro\n已处理\n- told A to start\n- read B's log\n**待你确认**\n- 无\n## Needs you\n- answer C")
+	if !ok || len(parts) != 3 || parts[0].Kind != PartHandled || len(parts[0].Lines) != 2 || len(parts[1].Lines) != 0 ||
+		parts[2].Kind != PartNeeds || parts[2].Lines[0] != "answer C" {
+		t.Fatalf("%+v", parts)
+	}
+	if _, ok := SecretaryParts("just a line"); ok {
+		t.Fatal("parts in a plain answer")
 	}
 }
 
-// The sample's secretary is off unless asked for; on, it has its canned
-// exchange, a suggestion on an approval and a proposal, and it answers.
-func TestMockSecretary(t *testing.T) {
-	m := NewMock(false)
-	defer m.Close()
-	m.SetTurnTime(10 * time.Millisecond)
-	ctx := context.Background()
-	w, _ := m.Workspace(ctx)
-	if w.Secretary == nil || w.Secretary.Enabled || w.Secretary.Session != "" {
-		t.Fatalf("off by default: %+v", w.Secretary)
+// The standing grants go to the Hub as its list, and come back the same.
+func TestGrantSetWire(t *testing.T) {
+	g := GrantSet{}.With("start", 3).With("accept", 5)
+	g.AcceptReviewers = true
+	b, err := json.Marshal(SecretarySettings{Grants: g})
+	if err != nil || !strings.Contains(string(b), `"grants":[{"kind":"start","per_day":3},{"kind":"accept","per_day":5,"scope":"reviewers"}]`) {
+		t.Fatalf("wire: %s %v", b, err)
 	}
-	for _, a := range w.Approvals {
-		if a.Suggestion != nil {
-			t.Fatal("a suggestion while off")
-		}
+	var back SecretarySettings
+	if err := json.Unmarshal(b, &back); err != nil || back.Grants != g || back.Grants.Of("retry") != 0 || !back.Grants.Any() {
+		t.Fatalf("back: %+v %v", back.Grants, err)
 	}
-	if _, err := m.OpenSecretary(ctx); err == nil {
-		t.Fatal("opened while off")
-	}
-	if _, err := m.SaveSecretary(ctx, SecretarySettings{Enabled: true, Agent: "claude", Brief: true}); err != nil {
-		t.Fatal(err)
-	}
-	w, _ = m.Workspace(ctx)
-	s := w.Secretary
-	if !s.Enabled || s.Session != MockSecretaryID || s.Unread != 2 || !strings.Contains(s.Last, "Two agents are blocked") || !strings.Contains(s.NotesPreview, "admins") || len(s.Proposals) != 1 {
-		t.Fatalf("on: %+v", s)
-	}
-	sugg := 0
-	for _, a := range w.Approvals {
-		if a.Suggestion != nil {
-			sugg++
-			if !(a.ID == "ap-1" && a.Suggestion.Decision == "allow" || a.ID == "ap-6" && a.Suggestion.Decision == "reject") {
-				t.Fatalf("suggestion %+v", a)
-			}
-		}
-	}
-	if sugg != 2 {
-		t.Fatalf("suggestions %d", sugg)
-	}
-	d, err := m.Session(ctx, MockSecretaryID)
-	if err != nil || d.Agent.Role != RoleSecretary || len(d.Items) < 4 {
-		t.Fatalf("its conversation %+v %v", d, err)
-	}
-	if err := m.SecretarySeen(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Prompt(ctx, MockSecretaryID, PromptInput{Text: "What's going on?"}); err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		w, _ = m.Workspace(ctx)
-		if w.Secretary.Unread == 1 && strings.Contains(w.Secretary.Last, "passkey team is halfway") {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no answer: %+v", w.Secretary)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if err := m.DecideProposal(ctx, "rp-1", true); err != nil {
-		t.Fatal(err)
-	}
-	rules, _ := m.Rules(ctx)
-	if rules[len(rules)-1].Pattern != "go test ./..." {
-		t.Fatalf("rules %+v", rules)
-	}
-	if _, err := m.SaveSecretary(ctx, SecretarySettings{Enabled: false}); err != nil {
-		t.Fatal(err)
-	}
-	if w, _ = m.Workspace(ctx); w.Secretary.Enabled || w.Secretary.Running() {
-		t.Fatalf("off: %+v", w.Secretary)
-	}
-}
-
-// The sample Secretary Bot answers by what is asked: what is blocked, the
-// approvals, or what it sees counted from the sample.
-func TestMockSecretaryReplies(t *testing.T) {
-	m := NewMock(false)
-	defer m.Close()
-	m.SetTurnTime(5 * time.Millisecond)
-	m.SetSecretary(true)
-	ctx := context.Background()
-	for _, c := range []struct{ ask, want string }{
-		{"anything blocked?", "Two agents are blocked"},
-		{"which approvals?", "Approvals waiting: "},
-		{"hello", "Here is what I see: "},
-	} {
-		if err := m.Prompt(ctx, MockSecretaryID, PromptInput{Text: c.ask}); err != nil {
-			t.Fatal(err)
-		}
-		deadline := time.Now().Add(5 * time.Second)
-		for {
-			w, _ := m.Workspace(ctx)
-			if strings.HasPrefix(w.Secretary.Last, c.want) {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("%q: %q", c.ask, w.Secretary.Last)
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
+	if b, _ := json.Marshal(GrantSet{}); string(b) != "[]" {
+		t.Fatalf("none: %s", b)
 	}
 }

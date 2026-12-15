@@ -94,10 +94,23 @@ func (a *App) ToggleNav() {
 }
 
 // Go goes to a page in the desktop window (menus, deep links).
-func (a *App) Go(path string) { a.Router.Push(path) }
+func (a *App) Go(path string) { a.router().Push(path) }
+
+// router is where Go shows a page: the desktop window's router, or on a
+// phone the router of the tab that built last (the one the person acts
+// in: only the tab shown builds), since each tab keeps its own history
+// and the App's router is not on screen there.
+func (a *App) router() *ui.Router {
+	if r := a.tabRouter; r != nil && a.platform.Phone {
+		return r
+	}
+	return a.Router
+}
 
 // View is the desktop window's content.
 func (a *App) View(c *ui.Context) {
+	buildingShown = nil
+	a.builds++
 	a.syncEvents()
 	a.applyTheme(c)
 	// Right-click menus draw in the window, as the app's menu buttons' do
@@ -202,6 +215,7 @@ func (a *App) stage(c *ui.Context, left float32) {
 			Panel(c).Grow(1).Children(func() { a.failed(c) })
 			return
 		}
+		a.updatingMark(c)
 		if head, _ := splitPath(a.Router.Path()); head != "board" { // the board says it among its notices
 			a.hubNotice(c)
 		}
@@ -623,6 +637,25 @@ func MidTrunc(s string, max int) string {
 	return string(rs[:head]) + "…" + string(rs[len(rs)-(max-1-head):])
 }
 
+// needsYouIn counts the items that need the person (client.NeedsYou) of
+// the agents in scope, or of their tasks.
+func needsYouIn(w *client.Workspace, scope []client.Agent) int {
+	ids, tasks := map[string]bool{}, map[string]bool{}
+	for _, x := range scope {
+		ids[x.ID] = true
+		if x.TaskID != "" {
+			tasks[x.TaskID] = true
+		}
+	}
+	n := 0
+	for _, it := range w.Attention {
+		if it.NeedsYou() && (it.SessionID != "" && ids[it.SessionID] || it.SessionID == "" && tasks[it.TaskID]) {
+			n++
+		}
+	}
+	return n
+}
+
 func (a *App) topCounts(c *ui.Context, k *Tokens, w *client.Workspace, head, rest string, bp BP) {
 	scope := w.Agents
 	machine, here := "", false
@@ -649,9 +682,15 @@ func (a *App) topCounts(c *ui.Context, k *Tokens, w *client.Workspace, head, res
 			}
 		}
 	}
-	// the same counts as the tray's (client.CountsOf: members, starting busy)
+	// running: the same count as the tray's (client.CountsOf: members,
+	// starting busy); waiting: the one "needs you" number
+	// (client.NeedsYouOf), of the items in scope.
 	n := client.CountsOf(scope)
-	running, waiting := n.Busy(), n.NeedsYou
+	running := n.Busy()
+	waiting := client.NeedsYouOf(w)
+	if len(scope) != len(w.Agents) {
+		waiting = needsYouIn(w, scope)
+	}
 	if running == 0 && waiting == 0 && machine == "" {
 		return
 	}
@@ -670,7 +709,7 @@ func (a *App) topCounts(c *ui.Context, k *Tokens, w *client.Workspace, head, res
 			pill(k.Green, running, "{0} running")
 		}
 		if waiting > 0 {
-			pill(k.Orange, waiting, "{0} waiting")
+			pill(k.Orange, waiting, "{0} need you")
 		}
 		if machine != "" && bp == BPW {
 			ui.Row(c).Gap(4).Children(func() {
@@ -720,6 +759,9 @@ func (a *App) overlays(c *ui.Context, top bool) {
 	a.paletteView(c)
 	a.listOverlays(c)
 	a.cleanOverlay(c)
+	if GoalOverlay != nil {
+		GoalOverlay(c, a)
+	}
 	if a.toast.msg == "" {
 		return
 	}

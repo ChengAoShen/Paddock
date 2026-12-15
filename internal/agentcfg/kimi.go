@@ -15,7 +15,14 @@ var kimiAgent = &Agent{
 	// Kimi Code 2.9.1 (2026-12-09): Paddock asks before its writes and
 	// edits (WritesUnasked)
 	Can:  &Can{Verified: "2.9.1", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true},
-	Docs: "https://www.kimi.com/code/docs/en/kimi-code-cli/", ACP: []string{"kimi", "acp"}, ACPNative: true,
+	Docs: "https://www.kimi.com/code/docs/en/kimi-code-cli/", ACP: []string{"kimi", "acp"}, ACPBuiltin: true,
+	// Orca (2026-12): auto update off
+	MinVersion: "2.5.0", ACPEnv: map[string]string{"KIMI_CODE_NO_AUTO_UPDATE": "1"},
+	// Kimi Code 2.9.1: default (manual) asks, with the ask rules its
+	// wiring writes (kimiAsk), before writes and edits too, and Paddock
+	// lets edits inside the workspace through in edit mode; auto asks
+	// nothing (its yolo still asks before risky commands).
+	Modes: &ModeMap{Ask: []string{"default"}, Edit: []string{"default"}, Plan: []string{"plan"}, Bypass: []string{"auto"}},
 	// Told the tools changed, it names the new ones to the model
 	// (<tools_added>) but sends their definitions only to a model it knows
 	// can load tools (capabilities dynamically_loaded_tools), and a

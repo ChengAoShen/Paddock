@@ -299,7 +299,7 @@ func (g *Gateway) tieredGroup(model string) (config.Group, bool) {
 // isBackgroundRequest reports whether the request is an agent's stateless
 // housekeeping task (title, topic check, summary, or explicit
 // background model). Such requests route to the light tier without reading
-// or overwriting the main conversation's sticky prompt-cache seat.
+// or overwriting the main conversation's sticky prompt-cache slot.
 func isBackgroundRequest(m translate.MsgRequest, model string, compact bool) bool {
 	if isCompaction(m, compact) {
 		return false // the conversation's own request (compactMarks)
@@ -319,9 +319,9 @@ func isBackgroundRequest(m translate.MsgRequest, model string, compact bool) boo
 	return false
 }
 
-// stickySeatAvailable checks whether st's (provider, model, account) is
+// stickySlotAvailable checks whether st's (provider, model, account) is
 // still present in targets and healthy (not resting, not spent, < 98% used).
-func (g *Gateway) stickySeatAvailable(targets []Target, st stick) bool {
+func (g *Gateway) stickySlotAvailable(targets []Target, st stick) bool {
 	now := pool.Now()
 	for _, t := range targets {
 		if t.Provider.ID() != st.provider || t.Model != st.model {
@@ -351,8 +351,8 @@ func (g *Gateway) stickySeatAvailable(targets []Target, st stick) bool {
 //
 // Prompt Cache Invariant:
 //   - Stateless background/housekeeping requests route to TierLight without
-//     touching the session's sticky seat.
-//   - Normal conversation turns with an active, healthy sticky seat keep
+//     touching the session's sticky slot.
+//   - Normal conversation turns with an active, healthy sticky slot keep
 //     that turn-1 tier/model/account locked instead of re-classifying and
 //     flipping models mid-session.
 func (g *Gateway) pickTier(ctx context.Context, in *inbound) {
@@ -363,7 +363,7 @@ func (g *Gateway) pickTier(ctx context.Context, in *inbound) {
 	if !in.background && in.stick != "" {
 		if st, ok := g.sticky.get(in.stick); ok && st.via != "" {
 			prevTargets := g.Resolve(ctx, st.via)
-			if g.stickySeatAvailable(prevTargets, st) {
+			if g.stickySlotAvailable(prevTargets, st) {
 				in.via = st.via
 				in.tier = st.tier
 				in.tierGroup = gr.ID

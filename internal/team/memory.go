@@ -12,7 +12,7 @@ import (
 )
 
 // Project memory lives in <project-repo>/.paddock/MEMORY.md and is kept out
-// of git by default via .git/info/exclude (docs/PLAN-总览与日程.md §7).
+// of git by default via .git/info/exclude.
 
 const projectMemoryRel = ".paddock/MEMORY.md"
 const maxProjectMemoryBytes = 256 << 10 // 256 KB
@@ -28,7 +28,7 @@ type ProjectMemoryResult struct {
 func (h *Hub) projectMemoryPath(projectID string) (repo, memPath string, err error) {
 	p, err := h.db.ProjectByID(projectID)
 	if err != nil {
-		return "", "", notFound(err)
+		return "", "", NotFound(err)
 	}
 	repo = strings.TrimSpace(p.Repo)
 	if repo == "" {
@@ -110,24 +110,24 @@ func ensureGitExclude(repo, entry string) {
 func (h *Hub) memoryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/projects/{id}/memory", func(w http.ResponseWriter, r *http.Request) {
 		res, err := h.ProjectMemory(r.PathValue("id"))
-		reply(w, res, err)
+		Reply(w, res, err)
 	})
 	mux.HandleFunc("PUT /v1/projects/{id}/memory", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Content string `json:"content"`
 		}
-		if !decode(w, r, &req) {
+		if !Decode(w, r, &req) {
 			return
 		}
 		res, err := h.SaveProjectMemory(r.PathValue("id"), req.Content)
-		reply(w, res, err)
+		Reply(w, res, err)
 	})
 }
 
 func (h *Hub) eventRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		var f store.EventFilter
+		var f store.DeadlineFilter
 		f.ProjectID = q.Get("project")
 		f.Status = q.Get("status")
 		if from := q.Get("from"); from != "" {
@@ -136,16 +136,16 @@ func (h *Hub) eventRoutes(mux *http.ServeMux) {
 		if to := q.Get("to"); to != "" {
 			f.To, _ = time.Parse(time.RFC3339, to)
 		}
-		list, err := h.db.ListEvents(f)
-		reply(w, list, err)
+		list, err := h.db.Deadlines(f)
+		Reply(w, list, err)
 	})
 	mux.HandleFunc("POST /v1/events", func(w http.ResponseWriter, r *http.Request) {
-		var ev store.Event
-		if !decode(w, r, &ev) {
+		var ev store.Deadline
+		if !Decode(w, r, &ev) {
 			return
 		}
-		created, err := h.db.CreateEvent(ev)
-		reply(w, created, err)
+		created, err := h.db.CreateDeadline(ev)
+		Reply(w, created, err)
 	})
 	mux.HandleFunc("PATCH /v1/events/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var patch struct {
@@ -163,10 +163,10 @@ func (h *Hub) eventRoutes(mux *http.ServeMux) {
 			ProjectID       *string    `json:"project_id"`
 			SessionID       *string    `json:"session_id"`
 		}
-		if !decode(w, r, &patch) {
+		if !Decode(w, r, &patch) {
 			return
 		}
-		ev, err := h.db.UpdateEvent(r.PathValue("id"), func(e *store.Event) {
+		ev, err := h.db.UpdateDeadline(r.PathValue("id"), func(e *store.Deadline) {
 			if patch.ProjectID != nil {
 				e.ProjectID = *patch.ProjectID
 			}
@@ -174,8 +174,8 @@ func (h *Hub) eventRoutes(mux *http.ServeMux) {
 				e.SessionID = *patch.SessionID
 			}
 			// A failed event given a new time or target waits to fire again.
-			if e.Status == store.EventFailed && patch.Status == nil && (patch.DeadlineAt != nil || patch.SessionID != nil || patch.StartPolicy != nil) {
-				e.Status, e.Error = store.EventPending, ""
+			if e.Status == store.DeadlineFailed && patch.Status == nil && (patch.DeadlineAt != nil || patch.SessionID != nil || patch.StartPolicy != nil) {
+				e.Status, e.Error = store.DeadlinePending, ""
 			}
 			if patch.Title != nil {
 				e.Title = *patch.Title
@@ -211,12 +211,12 @@ func (h *Hub) eventRoutes(mux *http.ServeMux) {
 				e.TargetDevice = *patch.TargetDevice
 			}
 		})
-		reply(w, ev, notFound(err))
+		Reply(w, ev, NotFound(err))
 	})
 	mux.HandleFunc("DELETE /v1/events/{id}", func(w http.ResponseWriter, r *http.Request) {
-		err := h.db.DeleteEvent(r.PathValue("id"))
+		err := h.db.DeleteDeadline(r.PathValue("id"))
 		if err != nil {
-			reply(w, nil, notFound(err))
+			Reply(w, nil, NotFound(err))
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -225,10 +225,10 @@ func (h *Hub) eventRoutes(mux *http.ServeMux) {
 		var req struct {
 			EventID string `json:"event_id"`
 		}
-		if !decode(w, r, &req) {
+		if !Decode(w, r, &req) {
 			return
 		}
-		err := h.db.SetDeliverableEvent(r.PathValue("id"), req.EventID)
-		reply(w, map[string]string{"id": r.PathValue("id"), "event_id": req.EventID}, notFound(err))
+		err := h.db.SetDeliverableDeadline(r.PathValue("id"), req.EventID)
+		Reply(w, map[string]string{"id": r.PathValue("id"), "event_id": req.EventID}, NotFound(err))
 	})
 }

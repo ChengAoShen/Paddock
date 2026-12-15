@@ -10,12 +10,11 @@ import (
 // the board's graph, timeline and columns, ⌘K, the overview's widgets.
 // A conversation opens in place, or beside the one shown when beside is
 // set (never on a phone, where there is one column). An in-program
-// sub-agent (InProgram) has no conversation of its own: its parent's
-// opens, at its card. A later phase puts a read-only view of the
-// sub-agent behind this same function.
+// sub-agent (InProgram) opens its own conversation, read-only: on the
+// desktop beside its parent's, on a phone as a page.
 func OpenAgent(a *App, ag client.Agent, beside bool) {
 	if InProgram(ag) && OpenSubAgent != nil && !a.platform.Phone && OpenSubAgent(a, ag, beside) {
-		return // its read-only record beside its parent (the session page)
+		return // its conversation beside its parent (the session page)
 	}
 	to := OpenTarget(a, ag)
 	if beside && OpenBeside != nil && !a.platform.Phone {
@@ -28,10 +27,10 @@ func OpenAgent(a *App, ag client.Agent, beside bool) {
 	a.Go("/session/" + to)
 }
 
-// OpenSubAgent opens an in-program sub-agent's read-only record in a
-// column beside its parent's conversation (the session page sets it);
-// false when its card is not at hand, and OpenAgent opens
-// the parent at the card instead.
+// OpenSubAgent opens an in-program sub-agent's own conversation in a
+// column beside its parent's (the session page sets it); false for one
+// the workspace does not know, and OpenAgent opens the parent at its card
+// instead.
 var OpenSubAgent func(a *App, ag client.Agent, beside bool) bool
 
 // OpenAgentID is OpenAgent for an agent known by its id (an event's, a
@@ -48,11 +47,12 @@ func OpenAgentID(a *App, id string, beside bool) {
 	OpenAgent(a, client.Agent{ID: id}, beside)
 }
 
-// OpenTarget is the conversation OpenAgent opens for ag: its own, or for
-// an in-program sub-agent its parent's (asked to show the sub-agent's
-// card).
+// OpenTarget is the conversation OpenAgent opens for ag: its own (an
+// in-program sub-agent's too, on a phone), or on the desktop for an
+// in-program sub-agent not known its parent's (asked to show the
+// sub-agent's card).
 func OpenTarget(a *App, ag client.Agent) string {
-	if InProgram(ag) {
+	if InProgram(ag) && !a.platform.Phone {
 		return a.seekSub(ag.ParentID, ag.ID)
 	}
 	return ag.ID

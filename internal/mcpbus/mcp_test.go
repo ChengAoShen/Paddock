@@ -36,7 +36,7 @@ func TestToolSets(t *testing.T) {
 		return m
 	}
 	all, own := names(ToolsOf(SetTeam, false)), names(ToolsOf(SetTeam, true))
-	for _, keep := range []string{"list_teammates", "send_message", "read_inbox", "wait_for_message", "delegate", "consult", "report",
+	for _, keep := range []string{"list_agents", "send_message", "read_inbox", "wait_for_message", "delegate", "consult", "report",
 		"share", "present", "request_mode", "generate_image", "vision"} {
 		if !all[keep] || !own[keep] {
 			t.Errorf("%s missing", keep)

@@ -6,7 +6,11 @@ var gooseAgent = &Agent{
 	ID: "goose", Name: "Goose", Icon: "goose", Bin: "goose",
 	// Goose 1.62.0 (2026-12-09): its ACP sends no diff content
 	Can:  &Can{Verified: "1.62.0", Sessions: true, Approvals: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true},
-	Docs: "https://goose-docs.ai/docs/", ACP: []string{"goose", "acp"}, ACPNative: true, ToolsChanged: true,
+	Docs: "https://goose-docs.ai/docs/", ACP: []string{"goose", "acp"}, ACPBuiltin: true, ToolsChanged: true,
+	// Its modes are auto (runs everything), approve and smart_approve: the
+	// guess found none for "ask before changes" and left it on auto
+	// (Goose 1.62).
+	Modes: &ModeMap{Ask: []string{"approve"}, Edit: []string{"smart_approve"}, Bypass: []string{"auto"}},
 	Install: []Installer{
 		{Via: "brew", OS: unix, Cmd: "brew install block-goose-cli"},
 		{Via: "script", OS: unix, Cmd: "curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash"},

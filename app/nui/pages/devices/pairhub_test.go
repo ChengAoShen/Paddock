@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -45,7 +46,7 @@ type pairBackend struct {
 
 func (b *pairBackend) CreatePairingOffer(perm string) (*nui.PairingOffer, error) {
 	if b.tooOld {
-		return nil, client.ErrOldHubPairing
+		return nil, client.OldHub(client.OldHubPairing)
 	}
 	b.offers = append(b.offers, perm)
 	return &nui.PairingOffer{URL: "paddock://pair?o=EXAMPLE", Expires: time.Now().Add(10 * time.Minute), Perm: perm, Relay: "wss://relay.example"}, nil
@@ -95,7 +96,7 @@ func waitFor(t *testing.T, tt *ui.Tester, s string) {
 // Hub's network; the list is the Hub's, with who paired each device and
 // this computer's own record, which it cannot change from here.
 func TestPairThroughJoinedHub(t *testing.T) {
-	b, tt := pairApp(t, joinedSample{hubSample{Mock: client.NewMock(false)}})
+	b, tt := pairApp(t, joinedSample{hubSample{Mock: sample.New(false)}})
 	for _, s := range []string{"Scan to pair with Studio Mac", "iPhone", "MacBook Air", "This machine", "Mac · Online · local network"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
@@ -139,7 +140,7 @@ func TestPairThroughJoinedHub(t *testing.T) {
 // With less than full permission on the Hub: no button, and a line says
 // why and what to do.
 func TestPairThroughJoinedHubNeedsFull(t *testing.T) {
-	_, tt := pairApp(t, joinedSample{hubSample{Mock: client.NewMock(false), perm: "approve"}})
+	_, tt := pairApp(t, joinedSample{hubSample{Mock: sample.New(false), perm: "approve"}})
 	if tt.HasText("How to pair") {
 		t.Errorf("a pairing code without full permission: %q", tt.Texts())
 	}
@@ -153,7 +154,7 @@ func TestPairThroughJoinedHubNeedsFull(t *testing.T) {
 
 // A Hub too old to make the code says so.
 func TestPairThroughJoinedHubTooOld(t *testing.T) {
-	b, tt := pairApp(t, joinedSample{hubSample{Mock: client.NewMock(false)}})
+	b, tt := pairApp(t, joinedSample{hubSample{Mock: sample.New(false)}})
 	b.tooOld = true
 	if err := tt.Click("New code"); err != nil {
 		t.Fatal(err)
@@ -161,9 +162,9 @@ func TestPairThroughJoinedHubTooOld(t *testing.T) {
 	waitFor(t, tt, "This Hub's Paddock is too old to pair from here; pair on the Hub itself or update it.")
 }
 
-// A fresh Devices page with no phone ever paired opens on Phones, the
-// code there without a click; with a phone paired, on Machines.
-func TestPhonesFirstUntilPaired(t *testing.T) {
+// "Pair your phone" opens Devices › Phones, the code there without a
+// click; Devices itself opens on Machines, a phone paired or not.
+func TestDevicesOpenOnMachines(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
@@ -178,7 +179,7 @@ func TestPhonesFirstUntilPaired(t *testing.T) {
 		tt.Frame()
 		return b, a, tt
 	}
-	b, a, tt := open(noPhones{client.NewMock(false)})
+	b, a, tt := open(noPhones{sample.New(false)})
 	// The top bar's phone button goes there.
 	if err := tt.Click("Pair your phone"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
@@ -190,10 +191,11 @@ func TestPhonesFirstUntilPaired(t *testing.T) {
 	}
 	a.Router.Push("/devices")
 	tt.Frame()
-	if !tt.HasText("How to pair") {
-		t.Fatalf("no phone paired, not on Phones: %q", tt.Texts())
+	tt.Frame()
+	if tt.HasText("How to pair") || !tt.HasText("build-server") {
+		t.Fatalf("no phone paired, not on Machines: %q", tt.Texts())
 	}
-	_, a, tt = open(client.NewMock(false))
+	_, a, tt = open(sample.New(false))
 	a.Router.Push("/devices")
 	tt.Frame()
 	tt.Frame()
@@ -203,7 +205,7 @@ func TestPhonesFirstUntilPaired(t *testing.T) {
 }
 
 // noPhones is the sample with no device paired.
-type noPhones struct{ *client.Mock }
+type noPhones struct{ *sample.Mock }
 
 func (n noPhones) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := n.Mock.Workspace(ctx)
@@ -221,7 +223,7 @@ func (n noPhones) Workspace(ctx context.Context) (*client.Workspace, error) {
 }
 
 // alsoNode is the sample with a paired computer that runs agents too.
-type alsoNode struct{ *client.Mock }
+type alsoNode struct{ *sample.Mock }
 
 func (a alsoNode) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := a.Mock.Workspace(ctx)
@@ -237,7 +239,7 @@ func (a alsoNode) Workspace(ctx context.Context) (*client.Workspace, error) {
 // A computer that runs agents and follows along is listed once, under
 // Machines, with its permission as a client there.
 func TestComputerListedOnce(t *testing.T) {
-	_, tt := pairApp(t, alsoNode{client.NewMock(false)})
+	_, tt := pairApp(t, alsoNode{sample.New(false)})
 	if tt.HasText("build-server.local") || tt.HasText("Linux · Offline") {
 		t.Fatalf("listed under Phones too: %q", tt.Texts())
 	}

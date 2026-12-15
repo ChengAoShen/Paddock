@@ -127,7 +127,7 @@ func TestStopResumeAndInPageStopBlocksMCP(t *testing.T) {
 	clickReq := []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"browser_click","arguments":{"x":120,"y":80}}}`)
 
 	// Normal call injects overlay and ripple and passes through (nil reply).
-	if reply := b.intercept(ctx, clickReq); reply != nil {
+	if reply := b.intercept(ctx, clickReq, nil); reply != nil {
 		t.Fatalf("expected normal call to pass through, got %s", reply)
 	}
 	mu.Lock()
@@ -144,7 +144,7 @@ func TestStopResumeAndInPageStopBlocksMCP(t *testing.T) {
 	mu.Lock()
 	pageStopped = true
 	mu.Unlock()
-	reply := b.intercept(ctx, clickReq)
+	reply := b.intercept(ctx, clickReq, nil)
 	if reply == nil || !strings.Contains(string(reply), "stopped by the user") {
 		t.Fatalf("expected in-page Stop to block tool call, got %s", reply)
 	}
@@ -162,7 +162,7 @@ func TestStopResumeAndInPageStopBlocksMCP(t *testing.T) {
 	if b.Stopped() {
 		t.Fatal("expected Resume to clear stopped state")
 	}
-	if reply := b.intercept(ctx, clickReq); reply != nil {
+	if reply := b.intercept(ctx, clickReq, nil); reply != nil {
 		t.Fatalf("expected call after Resume to pass through, got %s", reply)
 	}
 }
@@ -186,7 +186,7 @@ func TestHumanLikePacingInteractiveOnly(t *testing.T) {
 
 	// Read-only snapshot must NOT sleep.
 	snapReq := []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"browser_snapshot","arguments":{}}}`)
-	if reply := b.intercept(ctx, snapReq); reply != nil {
+	if reply := b.intercept(ctx, snapReq, nil); reply != nil {
 		t.Fatalf("snapshot blocked: %s", reply)
 	}
 	if len(slept) != 0 {
@@ -195,7 +195,7 @@ func TestHumanLikePacingInteractiveOnly(t *testing.T) {
 
 	// Interactive click MUST sleep within 180-480ms.
 	clickReq := []byte(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"browser_click","arguments":{"ref":"e1"}}}`)
-	if reply := b.intercept(ctx, clickReq); reply != nil {
+	if reply := b.intercept(ctx, clickReq, nil); reply != nil {
 		t.Fatalf("click blocked: %s", reply)
 	}
 	if len(slept) != 1 || slept[0] < 180*time.Millisecond || slept[0] > 480*time.Millisecond {

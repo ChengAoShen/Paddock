@@ -17,7 +17,8 @@ import (
 )
 
 // The engine keeps its own small database, Home/workflows.db (WAL, one
-// connection, written only when something changes), so its schema evolves
+// connection, written only when something changes; auto_vacuum incremental,
+// its free pages given back at open), so its schema evolves
 // without touching internal/store's migrations. Runs point at the store's
 // teams and sessions by id.
 
@@ -25,7 +26,9 @@ import (
 var ErrNotFound = errors.New("not found")
 
 var migrations = []string{
-	// 1
+	// 1 (a Paddock before 0.0.22 also made the tables schedules and
+	// triggers here; Engine.migrate moves their rows to rules once and
+	// drops them)
 	`
 CREATE TABLE workflows (id TEXT PRIMARY KEY, def TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL);
 CREATE TABLE runs (
@@ -36,8 +39,6 @@ CREATE INDEX runs_status ON runs(status);
 CREATE INDEX runs_schedule ON runs(schedule, started);
 CREATE INDEX runs_trigger ON runs(trigger_id, started);
 CREATE INDEX runs_team ON runs(team);
-CREATE TABLE schedules (id TEXT PRIMARY KEY, data TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL);
-CREATE TABLE triggers (id TEXT PRIMARY KEY, data TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL);
 CREATE TABLE approvals (id TEXT PRIMARY KEY, run TEXT NOT NULL, data TEXT NOT NULL, created TEXT NOT NULL);
 `,
 	// 2: rules (schedules and triggers become rules in Engine.migrate,
@@ -87,6 +88,9 @@ func openDB(path string) (*db, error) {
 			return nil, err
 		}
 	}
+	// Small, so its free pages go back to the disk at every open.
+	_ = store.IncrementalVacuum(d)
+	_, _ = store.FreePages(d)
 	return &db{d}, nil
 }
 

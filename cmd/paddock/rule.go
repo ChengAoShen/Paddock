@@ -1,11 +1,7 @@
 package main
 
-// Rules: what starts work by itself (they talk to the running agentd).
-//
-//	paddock rule list
-//	paddock rule add --when KIND [when flags] [--to SESSION | --dir D --shape S] [--do task|goal|handoff|review] "text"
-//	paddock rule rm | run | enable | disable ID
-//	paddock rule runs ID
+// paddock rules: what starts work by itself (they talk to the running
+// agentd).
 
 import (
 	"flag"
@@ -21,11 +17,15 @@ import (
 	"paddock/internal/workflow"
 )
 
-const ruleUsage = `paddock rule: what starts work by itself: WHEN → WHERE → WHAT (needs agentd)
-  paddock rule list
-  paddock rule add --when KIND [flags] "text"     the text is the task, the goal or the hand-off's note
-  paddock rule rm | run | enable | disable ID     run: now, as if its time or event had come
-  paddock rule runs ID                            its runs, newest first
+const ruleUsage = `paddock rules: what starts work by itself: WHEN → WHERE → WHAT
+
+Usage:
+  paddock rules [list] [--json]
+  paddock rules add --when KIND [FLAGS] "text"     the text is the task, the goal or the hand-off's note
+  paddock rules remove|run|enable|disable ID       run: now, as if its time or event had come
+  paddock rules runs ID [--json]                   its runs, newest first
+
+They need the Hub's agent service (paddock hub start).
 WHEN (--when):
   schedule  --cron "0 9 * * 1-5" [--tz Zone] [--missed skip|once|all]
   git       [--branch main]                       new commits on a branch
@@ -40,30 +40,43 @@ WHERE: --to SESSION (a place: whoever has it now), or a new team each time:
 WHAT (--do): task (default) | goal | handoff (to --to, with the finished place's result) |
   review (--to's changes: [--review-what uncommitted|branch|commit] [--review-base B] [--review-commit C]
           [--review-by self|advisor|SESSION|agent[:model]]; the text is a note to the reviewer)
-  e.g. paddock rule add --when schedule --cron "0 9 * * 1-5" --do goal "keep the build green"
-       paddock rule add --when github --events pr_opened --to SESSION --do review --review-what branch --review-by codex
-       paddock rule add --when done --place s_writer --to s_reviewer --do handoff "check it"`
+Examples:
+  paddock rules add --when schedule --cron "0 9 * * 1-5" --do goal "keep the build green"
+  paddock rules add --when github --events pr_opened --to SESSION --do review --review-what branch --review-by codex
+  paddock rules add --when done --place s_writer --to s_reviewer --do handoff "check it"`
 
 func init() {
-	register("rule", ruleUsage, runRuleCmd)
+	register(&command{name: "rules", group: groupWork, usage: ruleUsage,
+		summary: "what starts work by itself: schedules, git, GitHub, files, webhooks", run: runRuleCmd})
 }
 
 func runRuleCmd(cfg *config.Config, log *slog.Logger, args []string) {
-	if len(args) == 0 {
-		fmt.Println(ruleUsage)
-		os.Exit(2)
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		args = append([]string{"list"}, args...)
+	}
+	sub := args[0]
+	var flags map[string]string
+	if sub != "add" {
+		args, flags = parseArgs(args, nil, "json")
 	}
 	base := agentdBase() + "/v1/workflows/rules"
 	need := func() string {
 		if len(args) < 2 {
-			fatal("usage: paddock rule %s ID", args[0])
+			usageFail("paddock rules %s ID", args[0])
 		}
 		return url.PathEscape(args[1])
 	}
-	switch args[0] {
+	switch sub {
 	case "list", "ls":
-		var list []workflow.Rule
+		var list []workflow.AutoRule
 		apiDo("GET", base, nil, &list)
+		if has(flags, "json") {
+			if list == nil {
+				list = []workflow.AutoRule{}
+			}
+			printJSON(list)
+			return
+		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 		for _, r := range list {
 			state := "on"
@@ -95,7 +108,7 @@ func runRuleCmd(cfg *config.Config, log *slog.Logger, args []string) {
 		if r.When.Kind == workflow.WhenWebhook {
 			fmt.Printf("POST %s/v1/hooks/%s with header \"Authorization: Bearer %s\"\n", agentdBase(), r.ID, r.When.Token)
 		}
-	case "rm", "remove", "delete":
+	case "remove", "rm", "delete":
 		apiDo("DELETE", base+"/"+need(), nil, nil)
 		fmt.Println("removed", args[1])
 	case "run":
@@ -105,14 +118,21 @@ func runRuleCmd(cfg *config.Config, log *slog.Logger, args []string) {
 			fmt.Println("done")
 			return
 		}
-		fmt.Printf("run %s started\nfollow: paddock workflow show %s\n", run.ID, run.ID)
+		fmt.Printf("run %s started\nfollow: paddock workflows show %s\n", run.ID, run.ID)
 	case "enable", "disable":
-		var r workflow.Rule
+		var r workflow.AutoRule
 		apiDo("POST", base+"/"+need()+"/"+args[0], map[string]any{}, &r)
 		fmt.Printf("rule %s: %sd\n", r.ID, args[0])
 	case "runs":
 		var list []workflow.Run
 		apiDo("GET", base+"/"+need()+"/runs?limit=30", nil, &list)
+		if has(flags, "json") {
+			if list == nil {
+				list = []workflow.Run{}
+			}
+			printJSON(list)
+			return
+		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 		for _, r := range list {
 			sess := r.Root
@@ -123,18 +143,18 @@ func runRuleCmd(cfg *config.Config, log *slog.Logger, args []string) {
 		}
 		tw.Flush()
 	default:
-		fatal("unknown rule command %q (list | add | rm | run | enable | disable | runs)", args[0])
+		unknownSub("rules", sub)
 	}
 }
 
 // ruleFlags reads rule add's flags into a rule.
-func ruleFlags(args []string) workflow.Rule {
-	fs := flag.NewFlagSet("rule add", flag.ExitOnError)
+func ruleFlags(args []string) workflow.AutoRule {
+	fs := flag.NewFlagSet("rules add", flag.ExitOnError)
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr, ruleUsage)
 		fs.PrintDefaults()
 	}
-	var r workflow.Rule
+	var r workflow.AutoRule
 	w := &r.When
 	fs.StringVar(&r.Name, "name", "", "name (default: from the text and WHEN)")
 	fs.StringVar(&w.Kind, "when", "", "schedule | git | github | files | webhook | watch | done")

@@ -42,15 +42,15 @@ func catalogView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 		})
 		for r := range 2 {
 			ui.Column(c.Key(r)).Margin(0, 0, 18, 0).Children(func() {
-				ui.Box(c).Size(96, 14).Radius(4).Background(k.Well).Margin(0, 2, 12, 2)
+				kit.Well(c, ui.Box(c).Size(96, 14), 4).Margin(0, 2, 12, 2)
 				ui.Row(c).Gap(12).ClipX().Children(func() {
 					for i := range 5 {
 						kit.Card(c.Key(i)).Width(tileW).Height(tileH).Shrink(0).Padding(12).Gap(8).Children(func() {
 							ui.Row(c).Gap(12).Children(func() {
-								ui.Box(c).Size(40, 40).Radius(11).Background(k.Well)
+								kit.Well(c, ui.Box(c).Size(40, 40), 11)
 								ui.Column(c).Gap(6).Grow(1).Children(func() {
-									ui.Box(c).Size(120, 12).Radius(4).Background(k.Well)
-									ui.Box(c).Height(10).Radius(4).Background(k.Well)
+									kit.Well(c, ui.Box(c).Size(120, 12), 4)
+									kit.Well(c, ui.Box(c).Height(10), 4)
 								})
 							})
 						})
@@ -61,7 +61,7 @@ func catalogView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 		return
 	}
 	cat := d.Value
-	if errors.Is(d.Err, client.ErrHubTooOld) {
+	if errors.Is(d.Err, client.ErrOldHub) {
 		nui.Empty(c, nui.T("This Hub needs updating to show the catalog"), func() {
 			ui.Text(c, nui.T("Update Paddock on the Hub to browse and install skills and MCP servers here. What is installed shows under Installed.")).TextAlign(ui.Center)
 		})
@@ -499,7 +499,7 @@ func remove(p *nui.Page, st *state, it client.CatalogItem) {
 func errWords(err error, it client.CatalogItem) string {
 	var ce *client.CatalogError
 	if !errors.As(err, &ce) {
-		if errors.Is(err, client.ErrHubTooOld) {
+		if errors.Is(err, client.ErrOldHub) {
 			return nui.T("This Hub needs updating to install from the catalog.")
 		}
 		return nui.ErrText(err)

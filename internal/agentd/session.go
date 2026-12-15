@@ -124,6 +124,10 @@ type Session struct {
 	agent    Agent
 	envExtra map[string]string // from the create request; not persisted (may hold secrets)
 	started  time.Time         // when the agent's program was started
+	// bypassRun: the program runs with its bypass arguments (agentcfg's
+	// BypassArgs); bypassFix: it is to start again without them, or with,
+	// once the turn ends (programquirks.go).
+	bypassRun, bypassFix bool
 
 	mu      sync.Mutex
 	saveMu  sync.Mutex
@@ -150,6 +154,16 @@ type Session struct {
 	// (signin.go); adopt: when the user lets it go on, the next turn that
 	// goes through makes the current sign-in the session's.
 	signInHold, adopt bool
+	// moving: the session is about to be started again on another account
+	// or way to its model (accounts.go): nothing queued starts meanwhile.
+	moving bool
+	// retired: stopped and its last state saved (shutdown); save does
+	// nothing after.
+	retired bool
+	// routeModel is a model of another way chosen while a turn ran (a
+	// model of another vendor for a direct session, the program's own for
+	// one through the gateway): the session moves to it when the turn ends.
+	routeModel string
 	// allow: the session waits for allowance (allowance.go) until the
 	// timer sends the agent on.
 	allow      *AllowanceWait
@@ -208,6 +222,7 @@ func newSession(m *Manager, a Agent, meta Meta) (*Session, error) {
 		return nil, err
 	}
 	m.dropGrant(&meta) // grants do not survive a restart
+	a = withModeEnforcement(a, meta)
 	goalRestarted(&meta)
 	meta.markStatus(meta.Status, meta.Updated) // started or resumed (history.go)
 	return &Session{m: m, agent: a, meta: meta, log: f, seq: last, subs: map[chan Event]struct{}{},
@@ -274,10 +289,7 @@ func (s *Session) publishLocked(kind string, raw json.RawMessage) {
 			s.m.log.Warn("session log write failed", "session", s.meta.ID, "err", err)
 		}
 	}
-	if x := s.m.extension(); x != nil {
-		x.Event(e)
-	}
-	s.m.approvalSvc.feedEvent(e)
+	s.m.eventSeen(e)
 	for ch := range s.subs {
 		select {
 		case ch <- e:
@@ -361,6 +373,10 @@ func (s *Session) save() {
 		return // agentd stopped; the session's last state was saved then
 	}
 	s.mu.Lock()
+	if s.retired {
+		s.mu.Unlock()
+		return // stopped and saved: the record may be another session's now
+	}
 	s.meta.Updated = time.Now().UTC()
 	meta := s.meta
 	s.mu.Unlock()
@@ -383,11 +399,21 @@ func (s *Session) fail(err error) {
 	s.shutdown()
 }
 
+// checkAgentVersion fails a launch early when the program installed is older
+// than the minimum Paddock needs (agentcfg Agent.Min); a test swaps it.
+var checkAgentVersion = func(id string) error {
+	return agentcfg.CheckVersion(agentcfg.System(), agentcfg.Find(id))
+}
+
 // start launches the agent and opens (or, when resuming, loads) the ACP
 // session, then processes queued prompts.
 func (s *Session) start(resume bool) {
 	meta := s.Meta()
 	if err := CheckSessionDir(meta); err != nil {
+		s.fail(err)
+		return
+	}
+	if err := checkAgentVersion(meta.Agent); err != nil {
 		s.fail(err)
 		return
 	}
@@ -397,6 +423,9 @@ func (s *Session) start(resume bool) {
 		return
 	}
 	sl := s.m.SessionLaunch(s.agent, meta, s.envExtra)
+	s.mu.Lock()
+	s.bypassRun = hasBypassArgs(s.agent, meta)
+	s.mu.Unlock()
 	launch := sl.Launch
 	poolList := sl.PoolList
 	client, err := acp.Start(acp.Options{
@@ -407,7 +436,7 @@ func (s *Session) start(resume bool) {
 		Handler:  s,
 		Stderr:   logf,
 		Log:      s.m.log,
-		ReadOnly: meta.SideOf != "" || meta.Role == RoleAdvisor, // a side thread or an advisor writes nothing, asked or not
+		ReadOnly: GrantsOf(meta).ReadOnly, // a side thread or an advisor writes nothing, asked or not
 	})
 	if err != nil {
 		logf.Close()
@@ -443,7 +472,15 @@ func (s *Session) start(resume bool) {
 		}
 		return
 	}
-	if resume && meta.ACPSession != "" && client.CanLoad() {
+	if resume && meta.ACPSession != "" && resumesFirst(s.agent, client) {
+		// session/resume: no replay of what the log already has
+		load := acp.LoadSessionRequest{SessionID: meta.ACPSession, Cwd: meta.Dir, McpServers: s.m.mcpServers(meta)}
+		load.AdditionalDirectories, _, load.Meta = sessionExtras(client, launch)
+		_, err = client.ResumeSession(ctx, load)
+		if err != nil {
+			s.publish(EventNotice, map[string]string{"message": "could not resume the agent's session, starting a new one: " + err.Error()})
+		}
+	} else if resume && meta.ACPSession != "" && client.CanLoad() {
 		s.loading.Store(true)
 		load := acp.LoadSessionRequest{SessionID: meta.ACPSession, Cwd: meta.Dir, McpServers: s.m.mcpServers(meta)}
 		load.AdditionalDirectories, _, load.Meta = sessionExtras(client, launch)
@@ -467,6 +504,7 @@ func (s *Session) start(resume bool) {
 		s.mu.Unlock()
 	}
 	sid := s.Meta().ACPSession
+	s.m.listModels(s.agent, client, sid) // programquirks.go
 	s.startMode(ctx, client, sid)
 	s.startModel(ctx, client, sid, meta.Model, launch)
 	if meta.Effort != "" && !launch.OwnModel {
@@ -539,6 +577,9 @@ func (s *Session) newACPSession(ctx context.Context, c *acp.Client, info *acp.In
 				method = auth
 			}
 		}
+	}
+	if method == "" {
+		method = preferredAuth(s.agent, info.AuthMethods)
 	}
 	var terminal []string
 	for _, m := range info.AuthMethods {
@@ -613,8 +654,7 @@ func (s *Session) shutdown() {
 		s.allowTimer.Stop()
 		s.allowTimer, s.allow = nil, nil
 	}
-	dropped := s.meta.ModeGrant != nil
-	s.m.dropGrant(&s.meta)
+	s.m.dropGrant(&s.meta) // saved below
 	for ch := range s.subs {
 		delete(s.subs, ch)
 		close(ch)
@@ -625,9 +665,15 @@ func (s *Session) shutdown() {
 	}
 	c, started := s.client, s.started
 	s.mu.Unlock()
-	if dropped {
-		s.save()
-	}
+	// Its last state is saved here, whichever goroutine set it (a save
+	// another one still waits to make is skipped below: this one has its
+	// change). What its goroutines save after (a turn ending after the
+	// stop) is stale, and a move that loads the record next (moveSession)
+	// must not be written over.
+	s.save()
+	s.mu.Lock()
+	s.retired = true
+	s.mu.Unlock()
 	s.m.forget(s)
 	hermes := s.agent.ID == "hermes" && !started.IsZero()
 	if c != nil || hermes {

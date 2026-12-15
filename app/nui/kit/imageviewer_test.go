@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
 )
@@ -25,7 +26,7 @@ func newViewerRig(t *testing.T, n int, phone bool, w, h int) *viewerRig {
 	t.Helper()
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
-	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{OS: "darwin", Sample: true, ShellVersion: "test", Phone: phone})
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{OS: "darwin", Sample: true, ShellVersion: "test", Phone: phone})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/", Sync: true})
 	t.Cleanup(a.Close)

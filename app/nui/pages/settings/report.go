@@ -9,6 +9,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // Report a problem (Settings › Diagnostics › Feedback, ⌘K, the Help
@@ -79,8 +80,8 @@ func reportSheet(c *ui.Context, p *nui.Page, st *reportState) {
 			nui.CheckBox(c, &st.withLog, nui.T("Attach the recent log"))
 			ui.Text(c, nui.T("Attach the recent log")).FontSize(nui.FSSm).TextColor(k.Text)
 		})
-		ui.Text(c, reportBody(version, system, st.diag, st.withLog)).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).
-			Padding(8, 10).Radius(nui.RTab).Background(k.Well).Selectable().FillWidth()
+		kit.Well(c, ui.Text(c, reportBody(version, system, st.diag, st.withLog)).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).
+			Padding(8, 10), nui.RTab).Selectable().FillWidth()
 	}, func() {
 		if client.SupportEmail != "" && nui.Btn(c, nui.T("Email"), "", nui.BtnDefault, nui.BtnMd).Disabled(st.loading).Clicked() {
 			c.OpenURL(client.MailLink(nui.T("Paddock problem"), version, system, client.ReportSummary(st.diag, st.withLog)))

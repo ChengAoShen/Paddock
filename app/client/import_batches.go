@@ -27,12 +27,12 @@ type ImportStopped struct {
 func (e *ImportStopped) Error() string { return e.Err.Error() }
 func (e *ImportStopped) Unwrap() error { return e.Err }
 
-// importInBatches runs one over ids in batches of size, telling progress
+// ImportInBatches runs one over ids in batches of size, telling progress
 // after each. A batch that fails stops the import, keeping what the batches
 // before it made; one that only had problems (a history no longer there) is
 // noted and the rest go on. If nothing was imported and there were
 // problems, they are the error.
-func importInBatches(ctx context.Context, ids []string, size int, progress ImportProgress,
+func ImportInBatches(ctx context.Context, ids []string, size int, progress ImportProgress,
 	one func(ctx context.Context, batch []string) (sessions []string, problems []string, err error)) ([]string, error) {
 	if size <= 0 {
 		size = ImportBatchSize

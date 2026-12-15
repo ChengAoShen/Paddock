@@ -31,10 +31,9 @@ var fetchModels = modelinfo.Fetch
 //   - Claude Code: the window it takes a model it does not know for, and
 //     each model's own auto-compact window (agentcfg.ClaudeFacts).
 //
-// It reports whether the agent's model list is now the pool's: Codex's
-// built-in driver lists the app-server's models, which the catalog
-// replaces (the adapter's app-server keeps Codex's own; the catalog goes
-// to its thread alone). Such a list is not Codex's own to remember
+// It reports whether the agent's model list is now the pool's: Paddock's
+// Codex driver lists the app-server's models, which the catalog replaces.
+// Such a list is not Codex's own to remember
 // (noteReported): a direct session would offer group/auto.
 func (m *Manager) poolFacts(l *agentcfg.Launch, meta Meta, gateway string, env map[string]string) bool {
 	if gateway == "" || (meta.Agent != "codex" && meta.Agent != "claude") {
@@ -45,15 +44,15 @@ func (m *Manager) poolFacts(l *agentcfg.Launch, meta Meta, gateway string, env m
 		return false
 	}
 	if meta.Agent == "claude" {
-		l.Over(meta.Agent, meta.Driver, agentcfg.ClaudeFacts(models, meta.Model))
+		l.Over(meta.Agent, agentcfg.ClaudeFacts(models, meta.Model))
 		return false
 	}
 	path, ok := m.codexCatalog(models, meta, l.Env, env)
 	if !ok {
 		return false
 	}
-	l.Over(meta.Agent, meta.Driver, agentcfg.Overrides{Codex: map[string]any{"model_catalog_json": path}})
-	return meta.Driver == "native"
+	l.Over(meta.Agent, agentcfg.Overrides{Codex: map[string]any{"model_catalog_json": path}})
+	return true
 }
 
 // codexCatalog writes the catalog of models for a session of Codex in its
@@ -71,10 +70,7 @@ func (m *Manager) codexCatalog(models []modelinfo.Listed, meta Meta, envs ...map
 		}
 		return os.Getenv(k)
 	}
-	bin := look("PADDOCK_CODEX_BIN") // the built-in driver's
-	if bin == "" {
-		bin = look("CODEX_PATH") // the adapter's
-	}
+	bin := look("PADDOCK_CODEX_BIN") // Paddock's Codex driver's
 	home := look("CODEX_HOME")
 	if home == "" {
 		home = programHome("codex", "CODEX_HOME", nil)

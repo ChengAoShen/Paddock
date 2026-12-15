@@ -104,7 +104,7 @@ func (d *externalImportDialog) candidate(c *ui.Context, candidate client.Externa
 			nui.Faint(c, candidate.Source+" · "+candidate.KeyHint).Wrap()
 		})
 		if candidate.Status == "new" {
-			nui.Pill(c, nui.T("New"), nui.ToneOK)
+			nui.Pill(c, nui.T("Not in Paddock yet"), nui.ToneOK)
 		} else {
 			nui.Pill(c, nui.T("Already in Paddock"), nui.ToneGray)
 		}

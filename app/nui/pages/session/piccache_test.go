@@ -104,3 +104,42 @@ func TestIdleStateTrimmed(t *testing.T) {
 		t.Error("trimming lost the draft or the options")
 	}
 }
+
+// Past stateKeep conversations, those that showed least recently let go
+// of their drawing caches at once, not 10 minutes later; one still
+// loading older items, or shown a moment ago (a column), keeps them.
+func TestStatesBeyondKeepTrimmed(t *testing.T) {
+	a := &nui.App{}
+	now := time.Now()
+	var sts []*state
+	for i := range stateKeep + 3 {
+		sts = append(sts, stateOf(a, fmt.Sprintf("s%d", i)))
+	}
+	for i, st := range sts {
+		st.earlier = make([]client.Item, 10)
+		st.usedAt = now.Add(-time.Duration(stateKeep+3-i) * time.Minute) // s0 the oldest
+	}
+	sts[1].loadingOlder = true
+	pageStateOf(a).statesTrimmed = time.Time{}
+	trimStates(a, now)
+	for i, st := range sts {
+		kept := i >= 3 || i == 1
+		if (st.earlier != nil) != kept {
+			t.Errorf("s%d: kept %v, want %v", i, st.earlier != nil, kept)
+		}
+	}
+	// shown a moment ago: kept whatever its rank
+	for i := range stateKeep + 2 {
+		stateOf(a, fmt.Sprintf("c%d", i))
+	}
+	for i := range stateKeep + 2 {
+		pageStateOf(a).states[fmt.Sprintf("c%d", i)].earlier = make([]client.Item, 10)
+	}
+	pageStateOf(a).statesTrimmed = time.Time{}
+	trimStates(a, time.Now())
+	for i := range stateKeep + 2 {
+		if pageStateOf(a).states[fmt.Sprintf("c%d", i)].earlier == nil {
+			t.Errorf("c%d, shown just now, was trimmed", i)
+		}
+	}
+}

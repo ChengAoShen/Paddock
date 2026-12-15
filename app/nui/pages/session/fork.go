@@ -7,6 +7,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // "Fork…" in the header's ⋯: a new conversation with its own copy of the
@@ -47,7 +48,7 @@ func forkDialog(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) 
 	title := nui.T("Fork the conversation")
 	nui.GuardDialog(c, &fa.open, nil, func(backdrop, panel ui.Element, _ *bool) {
 		backdrop.Background(k.Scrim)
-		panel.Width(440).Padding(20).Gap(14).Radius(nui.RCard).Background(k.SheetBG).Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow).Label(title)
+		kit.DialogPanel(c, panel.Width(440).Padding(20).Gap(14), nui.RCard).Label(title)
 		panel.Children(func() {
 			ui.Text(c, title).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text)
 			nui.Faint(c, nui.T("A new conversation with its own copy of the files"))

@@ -16,7 +16,7 @@ var allowed = map[string]string{
 	"internal/browser/browser.go":         "the user's visible browser window: HideWindow would hide it",
 	"internal/selfupdate/proc_windows.go": "startDetached sets its own SysProcAttr (HideWindow + DETACHED_PROCESS)",
 	"internal/agentd/pty_unix.go":         "unix PTY the user sees (never built on Windows)",
-	"internal/claudebridge/term_unix.go":  "unix PTY the user sees (never built on Windows)",
+	"internal/claudetui/term_unix.go":     "unix PTY the user sees (never built on Windows)",
 }
 
 // TestEveryChildIsHidden fails when non-test code calls exec.Command or

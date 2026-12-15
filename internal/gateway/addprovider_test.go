@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -17,11 +16,7 @@ import (
 
 // A preset with a key joins the running gateway and gateway.json.
 func TestAddProvider(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "gateway.json")
-	os.WriteFile(path, []byte(`{"listen":"127.0.0.1:1","providers":[{"id":"x","kind":"anthropic","base_url":"http://x","keys":["k"],"models":["m"]}]}`), 0o600)
-	old := SettingsPath
-	SettingsPath = func() string { return path }
-	defer func() { SettingsPath = old }()
+	path := settingsAt(t, t.TempDir(), `{"listen":"127.0.0.1:1","providers":[{"id":"x","kind":"anthropic","base_url":"http://x","keys":["k"],"models":["m"]}]}`)
 	f := false
 	g, errs := New(&config.Config{Discover: &f}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if len(errs) > 0 {
@@ -115,10 +110,7 @@ func TestAddProvider(t *testing.T) {
 // Who added, re-keyed or removed a provider is in the log, by device
 // when a paired one asked; the key is in no answer and no log line.
 func TestProviderChangesLoggedKeyNeverShown(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "gateway.json")
-	old := SettingsPath
-	SettingsPath = func() string { return path }
-	defer func() { SettingsPath = old }()
+	settingsAt(t, t.TempDir(), "")
 	f := false
 	var logs strings.Builder
 	g, errs := New(&config.Config{Discover: &f}, slog.New(slog.NewTextHandler(&logs, nil)))

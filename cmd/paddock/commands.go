@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"runtime"
@@ -11,118 +12,135 @@ import (
 	"paddock/internal/config"
 )
 
-// command is a subcommand registered from its own file with register, so
-// features can add commands without editing main.go.
+// command is a top-level command, registered from its own file with
+// register, so features add commands without editing main.go.
 type command struct {
-	usage string
-	run   func(cfg *config.Config, log *slog.Logger, args []string)
-	// hidden: left out of the help list (an old name that only says
-	// where its work went).
-	hidden bool
+	name    string
+	group   string // groupHub, groupWork, groupSetup or groupOther; "" is hidden
+	summary string // one line in the top-level help
+	usage   string // `paddock help NAME`
+	run     func(cfg *config.Config, log *slog.Logger, args []string)
 }
 
-var commands = map[string]command{}
+// The groups of the top-level help, in order.
+const (
+	groupHub   = "Hub"
+	groupWork  = "Work"
+	groupSetup = "Setup"
+	groupOther = "Other"
+)
 
-func register(name, usage string, run func(cfg *config.Config, log *slog.Logger, args []string)) {
-	commands[name] = command{usage: usage, run: run}
+var groups = []string{groupHub, groupWork, groupSetup, groupOther}
+
+// groupOrder is the order of the commands in their group.
+var groupOrder = map[string][]string{
+	groupHub:   {"hub", "devices", "update", "doctor", "logs"},
+	groupWork:  {"run", "conversations", "team", "rules", "workflows"},
+	groupSetup: {"agents", "accounts", "quotas", "library", "extensions"},
+	groupOther: {"version", "help"},
 }
 
-// registerHidden registers a command the help list leaves out.
-func registerHidden(name, usage string, run func(cfg *config.Config, log *slog.Logger, args []string)) {
-	commands[name] = command{usage: usage, run: run, hidden: true}
-}
+var commands = map[string]*command{}
 
-func extraNames() string {
-	var names []string
-	for n, c := range commands {
-		if !c.hidden {
-			names = append(names, n)
-		}
+func register(c *command) {
+	if _, dup := commands[c.name]; dup {
+		panic("paddock: command registered twice: " + c.name)
 	}
-	sort.Strings(names)
-	if len(names) == 0 {
-		return ""
-	}
-	return " | " + strings.Join(names, " | ")
+	commands[c.name] = c
 }
 
-// builtinUsage is the usage of the commands main.go runs itself.
-var builtinUsage = map[string]string{
-	"gateway":  "paddock gateway: serve the model gateway (alias: serve)",
-	"serve":    "paddock serve: serve the model gateway (alias of gateway)",
-	"models":   "paddock models: list the models every provider serves",
-	"accounts": "paddock accounts: list the accounts found and their state",
-	"env":      "paddock env AGENT [MODEL]: print the env or config that points the agent at the gateway",
-	"presets":  "paddock presets: list the built-in vendors and their plans",
-	"version":  "paddock version: print Paddock's version",
+func init() {
+	register(&command{name: "version", group: groupOther, summary: "print Paddock's version",
+		usage: "paddock version: print Paddock's version\n\nUsage:\n  paddock version",
+		run:   func(*config.Config, *slog.Logger, []string) { fmt.Println("paddock", version) }})
+	register(&command{name: "help", group: groupOther, summary: "print help for a command",
+		usage: "paddock help: print help for a command\n\nUsage:\n  paddock help [COMMAND]\n  paddock COMMAND --help",
+		run:   func(*config.Config, *slog.Logger, []string) {}})
 }
 
-// workCommands are the commands of Paddock's nouns (team, place,
-// conversation, goal, review, rule), in that order; run starts a
-// conversation.
-var workCommands = []string{"team", "run", "goal", "review", "rule"}
+// isHelpFlag: -h, -help or --help.
+func isHelpFlag(s string) bool { return s == "-h" || s == "--help" || s == "-help" }
 
-// wantsHelp reports a request for help: `help [command]`, -h or --help
-// alone, or either flag right after the command (or its subcommand).
+// wantsHelp reports a request for help: `help [COMMAND]`, or -h/--help in
+// any position before a lone "--". The topic is the command named first.
 // Nothing is started for it.
 func wantsHelp(args []string) (topic string, ok bool) {
 	if len(args) == 0 {
 		return "", false
 	}
-	isHelp := func(s string) bool { return s == "-h" || s == "--help" || s == "-help" }
-	switch {
-	case args[0] == "help":
+	if args[0] == "help" {
 		if len(args) > 1 {
 			return args[1], true
 		}
 		return "", true
-	case isHelp(args[0]):
-		return "", true
-	case len(args) > 1 && isHelp(args[1]), len(args) > 2 && isHelp(args[2]):
-		return args[0], true
+	}
+	for i, a := range args {
+		if a == "--" {
+			break
+		}
+		if isHelpFlag(a) {
+			if i == 0 {
+				return "", true
+			}
+			return args[0], true
+		}
 	}
 	return "", false
 }
 
-// printHelp writes the usage of one command, or of all.
-func printHelp(topic string) {
+// helpTopic is the command whose help a topic shows: old names show
+// their new command's.
+func helpTopic(topic string) (*command, bool) {
+	if c, ok := commands[topic]; ok {
+		return c, true
+	}
+	if r := resolve([]string{topic}); r.now != "" {
+		if c, ok := commands[r.args[0]]; ok {
+			return c, true
+		}
+	}
+	return nil, false
+}
+
+// printHelp writes the help of one command, or the top-level help. An
+// unknown topic is a usage error (exit 2).
+func printHelp(w io.Writer, topic, data string) int {
 	if topic != "" {
-		if u, ok := builtinUsage[topic]; ok {
-			fmt.Println(u)
-			return
+		c, ok := helpTopic(topic)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "paddock: unknown command %q (paddock help lists them)\n", topic)
+			return 2
 		}
-		if c, ok := commands[topic]; ok {
-			fmt.Println(c.usage)
-			return
+		fmt.Fprintln(w, c.usage)
+		return 0
+	}
+	fmt.Fprintln(w, "paddock: run AI agents and teams on your machines, through one Hub")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Usage:")
+	fmt.Fprintln(w, "  paddock COMMAND [ARGS]")
+	fmt.Fprintln(w, "  paddock help COMMAND      (or paddock COMMAND --help)")
+	for _, g := range groups {
+		fmt.Fprintf(w, "\n%s:\n", g)
+		for _, n := range groupOrder[g] {
+			if c, ok := commands[n]; ok {
+				fmt.Fprintf(w, "  %-14s %s\n", n, c.summary)
+			}
 		}
 	}
-	fmt.Println("usage: paddock <command> [args]   (paddock help <command> for one command)")
-	fmt.Println("Work: a team has places, each place a conversation; a conversation can have a goal; a review looks at changes; a rule starts work by itself.")
-	var work []string
-	for _, n := range workCommands {
-		if _, ok := commands[n]; ok {
-			work = append(work, "paddock "+n)
-		}
-	}
-	fmt.Println("  " + strings.Join(work, " · "))
-	var names []string
-	for n := range builtinUsage {
-		names = append(names, n)
-	}
+	fmt.Fprintf(w, "\nData: %s (PADDOCK_HOME names another)\n", data)
+	return 0
+}
+
+// visibleCommands are the commands the top-level help lists, sorted.
+func visibleCommands() []string {
+	var out []string
 	for n, c := range commands {
-		if _, dup := builtinUsage[n]; !dup && !c.hidden {
-			names = append(names, n)
+		if c.group != "" {
+			out = append(out, n)
 		}
 	}
-	sort.Strings(names)
-	for _, n := range names {
-		if u, ok := builtinUsage[n]; ok {
-			fmt.Println("  " + u)
-		} else {
-			fmt.Println("  " + strings.SplitN(commands[n].usage, "\n", 2)[0])
-		}
-	}
-	fmt.Println("Data: " + dataFolder() + " (PADDOCK_HOME names another)")
+	sort.Strings(out)
+	return out
 }
 
 // dataFolder is where Paddock keeps its data, as people write it.
@@ -134,4 +152,21 @@ func dataFolder() string {
 		return `%USERPROFILE%\.config\paddock`
 	}
 	return "~/.paddock"
+}
+
+// usageFail is a usage error: the message on stderr, exit 2. A message
+// that is a command line ("paddock …") is said as its usage.
+func usageFail(f string, a ...any) {
+	msg := fmt.Sprintf(f, a...)
+	if strings.HasPrefix(msg, "paddock ") {
+		msg = "usage: " + msg
+	}
+	fmt.Fprintln(os.Stderr, "paddock: "+msg)
+	exit(2)
+}
+
+// unknownSub is the usage error for a subcommand cmd does not have.
+func unknownSub(cmd, sub string) {
+	fmt.Fprintf(os.Stderr, "paddock: unknown command %q for %q (paddock help %s)\n", sub, cmd, strings.Fields(cmd)[0])
+	exit(2)
 }

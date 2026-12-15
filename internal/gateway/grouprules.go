@@ -3,7 +3,7 @@ package gateway
 // A group's own rules beyond its strategy (the Routing page's drawer,
 // SPEC §7):
 //
-//   - Seats: candidates as model + account. A model listed with accounts
+//   - Slots: candidates as model + account. A model listed with accounts
 //     is served, in this group, by those accounts only; candidates are
 //     tried in the order listed where the strategy keeps an order
 //     (order, rotate) and break ties otherwise.
@@ -27,8 +27,8 @@ import (
 	"paddock/internal/pricing"
 )
 
-// Why a group's rules moved an account (TrySeat.Moved), or left it out
-// (TrySeat.Skip).
+// Why a group's rules moved an account (TrySlot.Moved), or left it out
+// (TrySlot.Skip).
 const (
 	SkipNotListed = "not_listed" // the group lists other accounts of the model
 	MovedLow      = "low"        // less allowance left than SwitchBelow
@@ -53,16 +53,16 @@ func (g *Gateway) checkGroupRules(gr *config.Group) error {
 		}
 	}
 	gr.DefaultFor = roles
-	if len(gr.Seats) == 0 {
-		gr.Seats = nil
+	if len(gr.Slots) == 0 {
+		gr.Slots = nil
 		return nil
 	}
 	if gr.Tiers != nil || gr.Auto || IsAutomatic(gr.ID) {
 		return bad("only a group of members lists candidates with accounts")
 	}
-	var seats []config.GroupSeat
+	var slots []config.GroupSlot
 	var refs []string
-	for _, s := range gr.Seats {
+	for _, s := range gr.Slots {
 		s.Ref, s.Account = strings.TrimSpace(s.Ref), strings.TrimSpace(s.Account)
 		if s.Ref == "" {
 			continue
@@ -76,13 +76,13 @@ func (g *Gateway) checkGroupRules(gr *config.Group) error {
 				return bad("no account %s of %s", s.Account, pid)
 			}
 		}
-		if slices.Contains(seats, s) {
+		if slices.Contains(slots, s) {
 			continue
 		}
-		seats = append(seats, s)
+		slots = append(slots, s)
 		refs = append(refs, s.Ref)
 	}
-	gr.Seats = seats
+	gr.Slots = slots
 	gr.Models = dedupe(refs)
 	return nil
 }
@@ -95,18 +95,18 @@ func (g *Gateway) rulesGroup(in *inbound) (config.Group, bool) {
 		return config.Group{}, false
 	}
 	gr, ok := g.configured(id)
-	if !ok || (len(gr.Seats) == 0 && gr.SwitchBelow == 0 && gr.SwitchAfter == 0) {
+	if !ok || (len(gr.Slots) == 0 && gr.SwitchBelow == 0 && gr.SwitchAfter == 0) {
 		return config.Group{}, false
 	}
 	return gr, true
 }
 
-// seatRank is where gr's candidates put an account of target t: the
-// first seat naming it (its account, or the model with no account), and
+// slotRank is where gr's candidates put an account of target t: the
+// first slot naming it (its account, or the model with no account), and
 // whether the group lets the account serve at all.
-func seatRank(gr config.Group, t Target, account string) (int, bool) {
+func slotRank(gr config.Group, t Target, account string) (int, bool) {
 	ref, listed := t.String(), false
-	for i, s := range gr.Seats {
+	for i, s := range gr.Slots {
 		if s.Ref != ref {
 			continue
 		}
@@ -121,21 +121,21 @@ func seatRank(gr config.Group, t Target, account string) (int, bool) {
 	return -1, true // reached through a group the candidates name
 }
 
-// pickSeats keeps the seats gr's candidates allow, in the candidates'
-// order (stable: seats a nested group brought stay after the seat
+// pickSlots keeps the slots gr's candidates allow, in the candidates'
+// order (stable: slots a nested group brought stay after the slot
 // before them), and marks the others SkipNotListed.
-func pickSeats(gr config.Group, seats []seat, skip func(seat, string)) []seat {
-	if len(gr.Seats) == 0 {
-		return seats
+func pickSlots(gr config.Group, slots []slot, skip func(slot, string)) []slot {
+	if len(gr.Slots) == 0 {
+		return slots
 	}
 	type ranked struct {
-		s seat
+		s slot
 		r int
 	}
 	var rs []ranked
 	last := 0
-	for _, s := range seats {
-		r, ok := seatRank(gr, s.t, s.a.ID)
+	for _, s := range slots {
+		r, ok := slotRank(gr, s.t, s.a.ID)
 		if !ok {
 			skip(s, SkipNotListed)
 			continue
@@ -147,15 +147,15 @@ func pickSeats(gr config.Group, seats []seat, skip func(seat, string)) []seat {
 		rs = append(rs, ranked{s, r})
 	}
 	slices.SortStableFunc(rs, func(a, b ranked) int { return a.r - b.r })
-	out := make([]seat, len(rs))
+	out := make([]slot, len(rs))
 	for i, r := range rs {
 		out[i] = r.s
 	}
 	return out
 }
 
-// movedBy is why gr's thresholds move seat s back, or "".
-func movedBy(gr config.Group, s seat) string {
+// movedBy is why gr's thresholds move slot s back, or "".
+func movedBy(gr config.Group, s slot) string {
 	if gr.SwitchBelow > 0 {
 		if used, _ := s.a.State.UsedFor(s.t.Model); used >= 0 && 100-used < float64(gr.SwitchBelow) {
 			return MovedLow
@@ -167,37 +167,37 @@ func movedBy(gr config.Group, s seat) string {
 	return ""
 }
 
-// moveBack puts the seats gr's thresholds move back behind the group's
+// moveBack puts the slots gr's thresholds move back behind the group's
 // other members, before its fallbacks, keeping each part's order. It
-// returns why each moved, by seatKey.
-func moveBack(gr config.Group, seats []seat) ([]seat, map[string]string) {
+// returns why each moved, by slotKey.
+func moveBack(gr config.Group, slots []slot) ([]slot, map[string]string) {
 	if gr.SwitchBelow == 0 && gr.SwitchAfter == 0 {
-		return seats, nil
+		return slots, nil
 	}
 	why := map[string]string{}
-	var ok, back, fb []seat
-	for _, s := range seats {
+	var ok, back, fb []slot
+	for _, s := range slots {
 		switch m := movedBy(gr, s); {
 		case s.t.fallback:
 			fb = append(fb, s)
 		case m != "":
-			why[seatKey(s.t, s.a)] = m
+			why[slotKey(s.t, s.a)] = m
 			back = append(back, s)
 		default:
 			ok = append(ok, s)
 		}
 	}
 	if len(back) == 0 {
-		return seats, nil
+		return slots, nil
 	}
 	return append(append(ok, back...), fb...), why
 }
 
-// ListPrice is the seat's model's list price, USD per million tokens in
+// ListPrice is the slot's model's list price, USD per million tokens in
 // and out (pool.Priced); -1 when unpriced.
-func (s seat) ListPrice() float64 { return s.price }
+func (s slot) ListPrice() float64 { return s.price }
 
-// listPrice is model's list price for seat.price.
+// listPrice is model's list price for slot.price.
 func listPrice(t *pricing.Table, model string) float64 {
 	if t == nil {
 		return -1
@@ -295,7 +295,7 @@ func onlyDefault(gs []config.Group, keep config.Group) []config.Group {
 	return out
 }
 
-// dropSeatsOf removes account (every account of provider when "") from
+// dropSlotsOf removes account (every account of provider when "") from
 // the groups' candidates, in gateway.json and in force: a removed account
 // leaves no entry behind. A candidate held to a removed account goes with
 // it, and so does its model when no other candidate names it: the group
@@ -303,35 +303,35 @@ func onlyDefault(gs []config.Group, keep config.Group) []config.Group {
 // model may be one they keep off this group, a paid key say). A group left
 // with no account named keeps its remaining models, any account of them.
 // The caller holds settingsFileMu.
-func (g *Gateway) dropSeatsOf(provider, account string) error {
-	gone := func(s config.GroupSeat) bool {
+func (g *Gateway) dropSlotsOf(provider, account string) error {
+	gone := func(s config.GroupSlot) bool {
 		pid, _, _ := strings.Cut(s.Ref, "/")
 		return s.Account != "" && pid == provider && (account == "" || s.Account == account)
 	}
-	if !slices.ContainsFunc(g.groupList(), func(gr config.Group) bool { return slices.ContainsFunc(gr.Seats, gone) }) {
+	if !slices.ContainsFunc(g.groupList(), func(gr config.Group) bool { return slices.ContainsFunc(gr.Slots, gone) }) {
 		return nil // nothing names it: gateway.json is left as it is
 	}
 	return g.saveGroupsLocked(func(gs []config.Group) ([]config.Group, error) {
 		out := slices.Clone(gs)
 		for i, gr := range out {
-			if !slices.ContainsFunc(gr.Seats, gone) {
+			if !slices.ContainsFunc(gr.Slots, gone) {
 				continue
 			}
-			var seats []config.GroupSeat
+			var slots []config.GroupSlot
 			var refs []string
-			for _, s := range gr.Seats {
-				if gone(s) || slices.Contains(seats, s) {
+			for _, s := range gr.Slots {
+				if gone(s) || slices.Contains(slots, s) {
 					continue
 				}
-				seats = append(seats, s)
+				slots = append(slots, s)
 				refs = append(refs, s.Ref)
 			}
-			gr.Seats, gr.Models = seats, dedupe(refs)
+			gr.Slots, gr.Models = slots, dedupe(refs)
 			if gr.Models == nil {
 				gr.Models = []string{}
 			}
-			if !slices.ContainsFunc(seats, func(x config.GroupSeat) bool { return x.Account != "" }) {
-				gr.Seats = nil // nothing left to say which accounts: its models, any account
+			if !slices.ContainsFunc(slots, func(x config.GroupSlot) bool { return x.Account != "" }) {
+				gr.Slots = nil // nothing left to say which accounts: its models, any account
 			}
 			out[i] = gr
 		}
@@ -350,7 +350,7 @@ func (g *Gateway) dropGoneLocked(provider string) error {
 		}
 	}
 	for _, gr := range g.groupList() {
-		for _, s := range gr.Seats {
+		for _, s := range gr.Slots {
 			if pid, _, _ := strings.Cut(s.Ref, "/"); pid == provider && s.Account != "" && !g.hasAccount(acctKey(pid, s.Account)) && !slices.Contains(gone, s.Account) {
 				gone = append(gone, s.Account)
 			}
@@ -360,7 +360,7 @@ func (g *Gateway) dropGoneLocked(provider string) error {
 		if err := g.dropAccountPrefsLocked(provider, acct); err != nil {
 			return err
 		}
-		if err := g.dropSeatsOf(provider, acct); err != nil {
+		if err := g.dropSlotsOf(provider, acct); err != nil {
 			return err
 		}
 	}

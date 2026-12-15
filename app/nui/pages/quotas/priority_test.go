@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/quotaview"
 )
@@ -16,7 +17,7 @@ import (
 // prioSource is the sample whose SetAccountPrefs answers fail and counts
 // its calls.
 type prioSource struct {
-	*client.Mock
+	*sample.Mock
 	fail  error
 	mu    sync.Mutex
 	calls int
@@ -35,7 +36,7 @@ func prioApp(t *testing.T, fail error) (*prioSource, *ui.Tester) {
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
-	src := &prioSource{Mock: client.NewMock(false), fail: fail}
+	src := &prioSource{Mock: sample.New(false), fail: fail}
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/quotas", Sync: true})

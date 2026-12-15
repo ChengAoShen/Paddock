@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"paddock/internal/poolshare"
+	"paddock/internal/signinimport"
 )
 
 // Distributed nodes (docs/archive/PLAN-旧版.md §10): machines that run agents for the
@@ -45,7 +45,7 @@ type NodeInfo struct {
 	Sessions int         `json:"sessions"`
 	Agents   []NodeAgent `json:"agents"`
 	// SignIns are the machine's agent sign-ins (newer machines).
-	SignIns []poolshare.Found `json:"signins,omitempty"`
+	SignIns []signinimport.Found `json:"signins,omitempty"`
 }
 
 // NodeAgent is an agent program as a node reports it.
@@ -183,10 +183,6 @@ func (l *Live) NodeJoinPort(ctx context.Context) (int, error) {
 		Port int `json:"port"`
 	}
 	err := l.agentd.doNew(ctx, http.MethodGet, "/v1/nodes/invite", nil, &out)
-	if err != nil && strings.Contains(err.Error(), "no node invite") {
-		// An older Hub takes the path for a node named "invite".
-		err = ErrOldHub
-	}
 	return out.Port, err
 }
 
@@ -205,12 +201,6 @@ type SSHHost struct {
 func (l *Live) SSHHosts(ctx context.Context) ([]SSHHost, error) {
 	var out []SSHHost
 	return out, l.agentd.do(ctx, http.MethodGet, "/v1/nodes/ssh-hosts", nil, &out)
-}
-
-func (m *Mock) SSHHosts(ctx context.Context) ([]SSHHost, error) {
-	return []SSHHost{{Alias: "gpu-box", HostName: "10.0.0.7", User: "me"}, {Alias: "lab-server", HostName: "lab.example.edu"},
-		{Alias: "studio", HostName: "studio.local", User: "kelvin"}, {Alias: "studio-2", HostName: "192.168.1.31"}, {Alias: "mac-mini", HostName: "mini.local"},
-		{Alias: "nas", HostName: "192.168.1.5", User: "admin"}, {Alias: "pi", HostName: "raspberrypi.local", User: "pi"}}, nil
 }
 
 func (l *Live) RenameNode(ctx context.Context, name, label string) error {
@@ -270,55 +260,6 @@ func nodeDevices(ns []NodeStatus) []Device {
 	return out
 }
 
-func (m *Mock) RenameNode(ctx context.Context, name, label string) error {
-	m.mu.Lock()
-	for i, d := range m.st.ws.Devices {
-		if d.ID == "node:"+name || d.ID == name || (name == "local" && d.Kind == "hub") {
-			if label != "" {
-				m.st.ws.Devices[i].Name = label
-			}
-		}
-	}
-	m.mu.Unlock()
-	m.notify(Change{Kind: "workspace"})
-	return nil
-}
-
-func (m *Mock) AddNode(ctx context.Context, host, name, trust, password string) error {
-	if name == "" {
-		name = host
-	}
-	m.mu.Lock()
-	m.st.ws.Devices = append(m.st.ws.Devices, Device{ID: "node:" + name, Name: name, Kind: "ssh", OS: "linux/amd64", Address: host, Status: "connecting"})
-	m.mu.Unlock()
-	m.notify(Change{Kind: "workspace"})
-	return nil
-}
-
-func (m *Mock) InviteNode(ctx context.Context, name string) (*NodeInvite, error) {
-	return &NodeInvite{Code: "7Q4K-M2XD-9PRT-LC6H-W3NB-F8ZA", Expires: time.Now().Add(10 * time.Minute), Listen: "studio.local:3537"}, nil
-}
-
-func (m *Mock) RemoveNode(ctx context.Context, name string) error {
-	m.mu.Lock()
-	var keep []Device
-	for _, d := range m.st.ws.Devices {
-		if d.Name != name || d.Perm != "" {
-			keep = append(keep, d)
-		}
-	}
-	m.st.ws.Devices = keep
-	m.mu.Unlock()
-	m.notify(Change{Kind: "workspace"})
-	return nil
-}
-
-func (m *Mock) ReconnectNode(ctx context.Context, name string) error { return nil }
-
-func (m *Mock) NodeLogs(ctx context.Context, name string) (string, error) {
-	return "12:01:04 agentd: node mode, hub uplink 127.0.0.1:41873\n12:01:05 agentd: 3 agents installed (claude, codex, opencode)\n", nil
-}
-
 // nodeName is the node a member runs on: empty for the Hub itself.
 func (l *Live) nodeName(device string) string {
 	if device == l.machine() || device == hostname() {
@@ -354,29 +295,4 @@ func (l *Live) nodeName(device string) string {
 func (l *Live) machine() string {
 	shown, _ := l.shown.Load().(string)
 	return nonEmpty(shown, l.name, hostname())
-}
-
-// doNew is do for an endpoint that newer Hubs have: a Hub without it
-// answers 404 with no JSON error, which is ErrOldHub.
-func (a *Agentd) doNew(ctx context.Context, method, path string, body, out any) error {
-	code, b, err := a.raw(ctx, method, path, body)
-	if err != nil {
-		return err
-	}
-	if code >= 300 {
-		var e struct {
-			Error string `json:"error"`
-		}
-		if json.Unmarshal(b, &e) == nil && e.Error != "" {
-			return fmt.Errorf("agentd: %s", e.Error)
-		}
-		if code == http.StatusNotFound || code == http.StatusMethodNotAllowed {
-			return ErrOldHub
-		}
-		return fmt.Errorf("agentd: %s %s: %s", method, path, http.StatusText(code))
-	}
-	if out == nil {
-		return nil
-	}
-	return json.Unmarshal(b, out)
 }

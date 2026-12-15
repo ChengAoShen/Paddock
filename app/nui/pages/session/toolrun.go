@@ -1,7 +1,6 @@
 package session
 
 import (
-	"os"
 	"regexp"
 	"strings"
 
@@ -166,7 +165,7 @@ var cdRe = regexp.MustCompile(`^\s*cd\s+("[^"]*"|'[^']*'|\S+)\s*(&&|;)\s*`)
 // toolTitle is a call's title as the card shows it: a command without its
 // leading cd's, on one line, with the session's folder and the home folder
 // left out of its paths. The card's tooltip keeps the whole title.
-func toolTitle(dir string, tc *client.ToolCall) string {
+func toolTitle(dir, home string, tc *client.ToolCall) string {
 	t := strings.TrimSpace(tc.Title)
 	if tc.Kind != "execute" {
 		return t
@@ -189,7 +188,7 @@ func toolTitle(dir string, tc *client.ToolCall) string {
 		t = strings.ReplaceAll(t, d+"/", "")
 		t = strings.ReplaceAll(t, d, ".")
 	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" && home != "/" {
+	if home = strings.TrimRight(home, "/"); home != "" {
 		t = strings.ReplaceAll(t, home, "~")
 	}
 	if quoted {

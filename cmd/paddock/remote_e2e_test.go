@@ -59,7 +59,7 @@ func TestRemoteE2E(t *testing.T) {
 	listen := fmt.Sprintf("127.0.0.1:%d", port)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	hub := exec.CommandContext(ctx, bin, "hub", "--listen", listen, "--relay", relayURL, "--no-mdns", "--agentd", agentdLn.Addr().String())
+	hub := exec.CommandContext(ctx, bin, "hub", "start", "--only", "devices", "--listen", listen, "--relay", relayURL, "--no-mdns", "--agentd", agentdLn.Addr().String())
 	hub.Env = append(os.Environ(), "PADDOCK_HOME="+hubHome)
 	hubLog := &syncBuffer{}
 	hub.Stdout, hub.Stderr = hubLog, hubLog
@@ -87,37 +87,37 @@ func TestRemoteE2E(t *testing.T) {
 	}
 	offer := func(perm string) string {
 		var o struct{ URL string }
-		json.Unmarshal([]byte(run(hubHome, "pair", "--json", "--perm", perm, "--listen", listen, "--relay", relayURL)), &o)
+		json.Unmarshal([]byte(run(hubHome, "devices", "pair", "--json", "--perm", perm, "--listen", listen, "--relay", relayURL)), &o)
 		return o.URL
 	}
 
 	// Pair through the relay, then use the Hub through the relay.
-	out := run(devHome, "join", "--via", "relay", "--name", "e2e-phone", offer("full"))
+	out := run(devHome, "hub", "connect", "--via", "relay", "--name", "e2e-phone", offer("full"))
 	if !strings.Contains(out, "(full)") {
 		t.Fatalf("join: %s", out)
 	}
-	out = run(devHome, "remote", "--via", "relay", "http://agentd/v1/agents")
+	out = run(devHome, "hub", "call", "--via", "relay", "http://agentd/v1/agents")
 	if !strings.Contains(out, "via relay") || !strings.Contains(out, "e2e-agent") {
 		t.Fatalf("remote via relay: %s", out)
 	}
-	out = run(devHome, "remote", "--via", "relay", "http://hub/v1/whoami")
+	out = run(devHome, "hub", "call", "--via", "relay", "http://hub/v1/whoami")
 	if !strings.Contains(out, "e2e-phone") {
 		t.Fatalf("whoami: %s", out)
 	}
 	// The same device over the LAN (direct TCP, no relay).
-	out = run(devHome, "remote", "--via", "direct", "http://agentd/v1/agents")
+	out = run(devHome, "hub", "call", "--via", "direct", "http://agentd/v1/agents")
 	if !strings.Contains(out, "e2e-agent") {
 		t.Fatalf("remote via LAN: %s", out)
 	}
-	out = run(devHome, "remote", "--via", "relay", "ping")
+	out = run(devHome, "hub", "call", "--via", "relay", "ping")
 	if !strings.Contains(out, "pong") {
 		t.Fatalf("ping: %s", out)
 	}
 
 	// A second device pairs over the LAN with view-only permission.
 	dev2 := filepath.Join(dir, "dev2")
-	run(dev2, "join", "--via", "direct", "--name", "viewer", offer("view"))
-	cmd := exec.Command(bin, "remote", "--via", "relay", "-X", "POST", "-d", "{}", "http://agentd/v1/sessions")
+	run(dev2, "hub", "connect", "--via", "direct", "--name", "viewer", offer("view"))
+	cmd := exec.Command(bin, "hub", "call", "--via", "relay", "-X", "POST", "-d", "{}", "http://agentd/v1/sessions")
 	cmd.Env = append(os.Environ(), "PADDOCK_HOME="+dev2)
 	if b, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(b), "403") {
 		t.Fatalf("view-only device started a session: %v %s", err, b)
@@ -126,16 +126,16 @@ func TestRemoteE2E(t *testing.T) {
 	// A third pairs through the relay with the short code (the Hub opens
 	// its rendezvous within a Watch round), and then uses the Hub.
 	var short struct{ Short string }
-	json.Unmarshal([]byte(run(hubHome, "pair", "--json", "--perm", "approve", "--listen", listen, "--relay", relayURL)), &short)
+	json.Unmarshal([]byte(run(hubHome, "devices", "pair", "--json", "--perm", "approve", "--listen", listen, "--relay", relayURL)), &short)
 	if !strings.HasPrefix(short.Short, "paddock://p/1") {
 		t.Fatalf("no short code: %+v", short)
 	}
 	time.Sleep(3 * time.Second)
 	dev3 := filepath.Join(dir, "dev3")
-	if out := run(dev3, "join", "--via", "relay", "--name", "short", short.Short); !strings.Contains(out, "(approve)") {
+	if out := run(dev3, "hub", "connect", "--via", "relay", "--name", "short", short.Short); !strings.Contains(out, "(approve)") {
 		t.Fatalf("join with the short code: %s", out)
 	}
-	if out := run(dev3, "remote", "--via", "relay", "http://hub/v1/whoami"); !strings.Contains(out, "short") {
+	if out := run(dev3, "hub", "call", "--via", "relay", "http://hub/v1/whoami"); !strings.Contains(out, "short") {
 		t.Fatalf("whoami after the short code: %s", out)
 	}
 
@@ -143,12 +143,12 @@ func TestRemoteE2E(t *testing.T) {
 	id := strings.Fields(strings.Split(run(hubHome, "devices"), "\n")[3])[0] // newest first: short, viewer, then e2e-phone
 	run(hubHome, "devices", "revoke", id)
 	time.Sleep(3 * time.Second)
-	cmd = exec.Command(bin, "remote", "--via", "relay", "ping")
+	cmd = exec.Command(bin, "hub", "call", "--via", "relay", "ping")
 	cmd.Env = append(os.Environ(), "PADDOCK_HOME="+devHome)
 	if b, err := cmd.CombinedOutput(); err == nil {
 		t.Fatalf("revoked device still reaches the hub: %s", b)
 	}
-	cmd = exec.Command(bin, "remote", "--via", "direct", "ping")
+	cmd = exec.Command(bin, "hub", "call", "--via", "direct", "ping")
 	cmd.Env = append(os.Environ(), "PADDOCK_HOME="+devHome)
 	if b, err := cmd.CombinedOutput(); err == nil {
 		t.Fatalf("revoked device still reaches the hub over the LAN: %s", b)

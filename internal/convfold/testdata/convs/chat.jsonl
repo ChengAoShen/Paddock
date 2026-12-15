@@ -1,0 +1,23 @@
+{"seq":1,"time":"2026-12-15T11:58:03.576884Z","session":"6d0d0cda1251","kind":"session","data":{"id":"6d0d0cda1251","agent":"fake","agent_name":"Fake","icon":"fake","dir":"/var/folders/7m/2kjt41bd14z01d4q5d0sy5pm0000gn/T/TestRecordConversations2606269492/006","status":"starting","turns":0,"created":"2026-12-15T11:58:03.571433Z","updated":"2026-12-15T11:58:03.571433Z"}}
+{"seq":2,"time":"2026-12-15T11:58:03.576896Z","session":"6d0d0cda1251","kind":"queue","data":{"queue":[{"id":"0c8e8ac5b242","text":"hi there","time":"2026-12-15T11:58:03.576893Z"}]}}
+{"seq":3,"time":"2026-12-15T11:58:03.587495Z","session":"6d0d0cda1251","kind":"mode","data":{"permission_mode":"ask","agent_mode":"default","cause":"start"}}
+{"seq":4,"time":"2026-12-15T11:58:03.59213Z","session":"6d0d0cda1251","kind":"ready","data":{"acp_session":"fake-1","agent":{"name":"fake-agent","version":"0.0.1"},"capabilities":{"loadSession":true,"promptCapabilities":{"image":true,"audio":false,"embeddedContext":true},"mcpCapabilities":{"http":false,"sse":false}},"configOptions":[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"fake-small","options":[{"value":"fake-small","name":"Fake Small"},{"value":"fake-large","name":"Fake Large"}]}],"mode":"default","model":"fake-small","models":[{"value":"fake-small","name":"Fake Small"},{"value":"fake-large","name":"Fake Large"}],"modes":{"currentModeId":"default","availableModes":[{"id":"default","name":"Default"},{"id":"plan","name":"Plan"}]},"permission_mode":"ask","steer":false}}
+{"seq":5,"time":"2026-12-15T11:58:03.592463Z","session":"6d0d0cda1251","kind":"status","data":{"error":"","status":"idle"}}
+{"seq":6,"time":"2026-12-15T11:58:03.592673Z","session":"6d0d0cda1251","kind":"queue","data":{"queue":null}}
+{"seq":7,"time":"2026-12-15T11:58:03.598493Z","session":"6d0d0cda1251","kind":"prompt","data":{"id":"0c8e8ac5b242","queued":"2026-12-15T11:58:03.576893Z","text":"hi there"}}
+{"seq":8,"time":"2026-12-15T11:58:03.598509Z","session":"6d0d0cda1251","kind":"status","data":{"error":"","status":"running"}}
+{"seq":9,"time":"2026-12-15T11:58:03.598839Z","session":"6d0d0cda1251","kind":"update","data":{"sessionId":"fake-1","update":{"content":{"type":"text","text":"echo: hi there"},"sessionUpdate":"agent_message_chunk"}}}
+{"seq":10,"time":"2026-12-15T11:58:03.59885Z","session":"6d0d0cda1251","kind":"status","data":{"error":"","status":"idle"}}
+{"seq":11,"time":"2026-12-15T11:58:03.599081Z","session":"6d0d0cda1251","kind":"turn_end","data":{"stop_reason":"end_turn","usage":{"totalTokens":30,"inputTokens":20,"outputTokens":10}}}
+{"seq":12,"time":"2026-12-15T11:58:03.599284Z","session":"6d0d0cda1251","kind":"queue","data":{"queue":null}}
+{"seq":13,"time":"2026-12-15T11:58:03.604902Z","session":"6d0d0cda1251","kind":"prompt","data":{"id":"d359e0f2c960","queued":"2026-12-15T11:58:03.599104Z","text":"what next?"}}
+{"seq":14,"time":"2026-12-15T11:58:03.604917Z","session":"6d0d0cda1251","kind":"status","data":{"error":"","status":"running"}}
+{"seq":15,"time":"2026-12-15T11:58:03.605219Z","session":"6d0d0cda1251","kind":"update","data":{"sessionId":"fake-1","update":{"content":{"type":"text","text":"echo: what next?"},"sessionUpdate":"agent_message_chunk"}}}
+{"seq":16,"time":"2026-12-15T11:58:03.605227Z","session":"6d0d0cda1251","kind":"status","data":{"error":"","status":"idle"}}
+{"seq":17,"time":"2026-12-15T11:58:03.60543Z","session":"6d0d0cda1251","kind":"turn_end","data":{"stop_reason":"end_turn","usage":{"totalTokens":30,"inputTokens":20,"outputTokens":10}}}
+{"seq":18,"time":"2026-12-15T11:58:03.605633Z","session":"6d0d0cda1251","kind":"queue","data":{"queue":null}}
+{"seq":19,"time":"2026-12-15T11:58:03.611118Z","session":"6d0d0cda1251","kind":"prompt","data":{"id":"9534a7cd0e9e","queued":"2026-12-15T11:58:03.605442Z","text":"and then?"}}
+{"seq":20,"time":"2026-12-15T11:58:03.611135Z","session":"6d0d0cda1251","kind":"status","data":{"error":"","status":"running"}}
+{"seq":21,"time":"2026-12-15T11:58:03.611423Z","session":"6d0d0cda1251","kind":"update","data":{"sessionId":"fake-1","update":{"content":{"type":"text","text":"echo: and then?"},"sessionUpdate":"agent_message_chunk"}}}
+{"seq":22,"time":"2026-12-15T11:58:03.61143Z","session":"6d0d0cda1251","kind":"status","data":{"error":"","status":"idle"}}
+{"seq":23,"time":"2026-12-15T11:58:03.611628Z","session":"6d0d0cda1251","kind":"turn_end","data":{"stop_reason":"end_turn","usage":{"totalTokens":30,"inputTokens":20,"outputTokens":10}}}

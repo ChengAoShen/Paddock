@@ -1,0 +1,14 @@
+paddock accounts: the accounts in the quota pool, their models and vendors
+
+Usage:
+  paddock accounts [list] [--json]              the accounts found and their state
+  paddock accounts models [--json]              the models every provider serves
+  paddock accounts vendors [--json]             the built-in vendors and their plans
+  paddock accounts routing export [FILE]
+  paddock accounts routing import FILE [--apply] [--map OLD=NEW]…
+  paddock accounts routing undo
+
+They read the running gateway when there is one, else the saved state.
+routing exports or imports the gateway's routing setup (groups, failover,
+account order, aliases; no accounts or keys); import shows what changes and
+applies it with --apply. paddock quotas shows the windows and cost.

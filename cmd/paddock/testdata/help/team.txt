@@ -1,0 +1,30 @@
+paddock team: start and follow agent teams
+
+Usage:
+  paddock team start [--template single|lead_workers|versions] [--lead AGENT] [--worker AGENT[:MODEL]]… "task"
+  paddock team list [--json]
+  paddock team show ID
+  paddock team messages ID
+  paddock team watch ID
+
+team start flags:
+  --dir D            the project folder (default .)
+  --lead AGENT       the lead's program (default claude); --lead-model, --lead-mode
+  --worker A[:M]     a worker (repeatable)
+  --yes              approve every permission request
+  --direct           let the agents use their vendors directly, not Paddock's gateway
+  --quotas           send the agents through the quota pool even where a program's default is direct
+  --only VENDOR      hold the agents to one vendor's own accounts through the gateway (claude, codex)
+  --title T          the task's title
+They need the Hub's agent service (paddock hub start).
+
+For Agents without MCP:
+  An agent in a Paddock conversation whose program cannot use MCP servers
+  does the same as the paddock MCP tools with these (they read the
+  conversation's PADDOCK_AGENTD, PADDOCK_SESSION and PADDOCK_BUS_TOKEN):
+  paddock team send [--attach FILE]… TO "text"      a message to a teammate (name or session id),
+                                                    everyone ("*") or the person ("you")
+  paddock team report --status done|failed|stuck|working [--task ID]
+        [--file F]… [--deliverable F]… "summary"    report on a task to whoever gave it
+  paddock team delegate [--to NAME] [--agent A] [--model M] [--name ROLE] "task"
+                                                    give a task to a teammate or a new agent

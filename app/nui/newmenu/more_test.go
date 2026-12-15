@@ -7,12 +7,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // recorder is a Hub that keeps what the menu sent it.
 type recorder struct {
-	*client.Mock
+	*sample.Mock
 	task   *client.NewTask
 	flow   *client.WorkflowSpec
 	goal   string
@@ -42,7 +43,7 @@ func (r *recorder) Prompt(ctx context.Context, id string, in client.PromptInput)
 func recApp(t *testing.T) (*nui.App, *recorder) {
 	t.Helper()
 	nui.SetLang("en")
-	r := &recorder{Mock: client.NewMock(false)}
+	r := &recorder{Mock: sample.New(false)}
 	b := nui.NewSourceBackend(r, nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
 	t.Cleanup(func() { a.Close(); b.Close() })
@@ -50,8 +51,9 @@ func recApp(t *testing.T) (*nui.App, *recorder) {
 }
 
 // What the old start page started, the More options start again: a
-// branch, a goal, a reviewer and an advisor, a lead with workers, a
-// pipeline, a saved template; folded, one agent as before.
+// branch, a goal, a reviewer and an advisor, a pipeline, a saved
+// template; folded, one agent as before. There is no team shape to
+// choose: a team grows from one agent (or starts from a template).
 func TestMoreOptionsPlan(t *testing.T) {
 	a, r := recApp(t)
 	w := a.Workspace()
@@ -63,14 +65,14 @@ func TestMoreOptionsPlan(t *testing.T) {
 		t.Fatalf("folded: %+v %v", l.task, err)
 	}
 
-	x := &more{branch: " feature ", shape: kLeadWorkers, workers: 3, review: true, advisor: true}
+	x := &more{branch: " feature ", review: true, advisor: true}
 	l, err = plan(a, w, dir, prog, "build it", x)
 	if err != nil {
 		t.Fatal(err)
 	}
 	nt := l.task
-	if nt.Branch != "feature" || nt.Template != kLeadWorkers || len(nt.Members) != 4 || nt.Members[0].Role != client.RoleLead || nt.Members[1].Role != client.RoleWorker {
-		t.Fatalf("lead + workers: %+v", nt)
+	if nt.Branch != "feature" || nt.Template != kSolo || len(nt.Members) != 1 || nt.Members[0].Role != client.RoleLead {
+		t.Fatalf("one agent: %+v", nt)
 	}
 	if nt.Advisor == nil || nt.Review == nil || nt.Review.By.Session != client.ReviewByAdvisor || !nt.Advisor.ReviewDone {
 		t.Fatalf("advisor %+v review %+v", nt.Advisor, nt.Review)
@@ -209,7 +211,9 @@ func TestMoreOptionsTeamFilesZh(t *testing.T) {
 	nui.SetLang("zh")
 	t.Cleanup(func() { nui.SetLang("en") })
 	w := a.Workspace()
-	x := &more{shape: kLeadWorkers, workers: 1}
+	prog := DefaultMember(w, "").Program
+	id := SaveTemplate(a, "Pair", []TemplateAgent{{Member: client.Member{Program: prog}}, {Member: client.Member{Program: prog}}}, nil)
+	x := &more{tpl: id}
 	x.ats.Add(nui.NewAttachment("notes.txt", []byte("hello")))
 	l, err := plan(a, w, DefaultProject(w), DefaultMember(w, "").Program, "做吧", x)
 	if err != nil || l.first == nil || len(l.first.Files) != 1 {
@@ -242,12 +246,12 @@ func TestMoreOptionsHiddenCleared(t *testing.T) {
 		t.Fatalf("pipeline plan %+v %v", l, err)
 	}
 
-	// A lead + workers shape, then a template: the shape and the workers
-	// go (the template says who works).
+	// A pipeline, then a template: the pipeline goes (the template says
+	// who works).
 	id := SaveTemplate(a, "Pair", []TemplateAgent{{Member: client.Member{Program: prog}}, {Member: client.Member{Program: prog}}}, nil)
-	x = &more{shape: kLeadWorkers, workers: 4, goal: true}
+	x = &more{shape: kPipeline, goal: true}
 	x.tpl = id
-	if n := x.count(a); n != 1 || x.shape != "" || x.workers != 0 || x.goal {
+	if n := x.count(a); n != 1 || x.shape != "" || x.goal {
 		t.Fatalf("template kept hidden options: %d %+v", n, x)
 	}
 	// A template since deleted is none.
@@ -280,7 +284,7 @@ func (g *goalFails) ControlGoal(ctx context.Context, id, action, objective strin
 // a second: through the menu's own Start, as its button does.
 func TestStartRetryAfterGoalFailure(t *testing.T) {
 	nui.SetLang("en")
-	g := &goalFails{recorder: &recorder{Mock: client.NewMock(false)}}
+	g := &goalFails{recorder: &recorder{Mock: sample.New(false)}}
 	b := nui.NewSourceBackend(g, nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
 	t.Cleanup(func() { a.Close(); b.Close() })

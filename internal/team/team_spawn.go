@@ -13,56 +13,56 @@ import (
 // spawn creates an agentd session and links it in the store before any
 // of its events are imported; then queues its first prompt (so context
 // set here is in place for it).
-type spawnReq struct {
-	create   agentd.CreateRequest
-	row      store.Session // team, parent, role, name, origin, forked_from
-	prefix   string        // context sent before the first prompt
-	prompt   string        // first prompt ("" for none)
-	copyFrom string        // message whose chain becomes the session's history
-	strip    bool          // strip vendor-bound reasoning from that history
+type SpawnRequest struct {
+	Create   agentd.CreateRequest
+	Row      store.Session // team, parent, role, name, origin, forked_from
+	Prefix   string        // context sent before the first prompt
+	Prompt   string        // first prompt ("" for none)
+	CopyFrom string        // message whose chain becomes the session's history
+	Strip    bool          // strip vendor-bound reasoning from that history
 }
 
-func (h *Hub) spawn(ctx context.Context, r spawnReq) (store.Session, agentd.Meta, error) {
+func (h *Hub) Spawn(ctx context.Context, r SpawnRequest) (store.Session, agentd.Meta, error) {
 	h.hold.Lock()
-	r.create.Prompt = nil
-	meta, err := h.m.Create(ctx, r.create)
+	r.Create.Prompt = nil
+	meta, err := h.m.Create(ctx, r.Create)
 	if err != nil {
 		h.hold.Unlock()
 		return store.Session{}, meta, err
 	}
 	row, err := h.db.UpdateSession(meta.ID, func(x *store.Session) {
 		fromMeta(x, meta)
-		x.Team, x.Parent, x.Role, x.Name, x.Origin, x.ForkedFrom = r.row.Team, r.row.Parent, r.row.Role, r.row.Name, r.row.Origin, r.row.ForkedFrom
-		x.NameSource, x.DelegatedBy, x.TaskText = r.row.NameSource, r.row.DelegatedBy, r.row.TaskText
-		if r.row.Title != "" {
-			x.Title = r.row.Title
+		x.Team, x.Parent, x.Role, x.Name, x.Origin, x.ForkedFrom = r.Row.Team, r.Row.Parent, r.Row.Role, r.Row.Name, r.Row.Origin, r.Row.ForkedFrom
+		x.NameSource, x.DelegatedBy, x.TaskText = r.Row.NameSource, r.Row.DelegatedBy, r.Row.TaskText
+		if r.Row.Title != "" {
+			x.Title = r.Row.Title
 		}
 		if x.Model == "" {
-			x.Model = r.create.Model
+			x.Model = r.Create.Model
 		}
 	})
-	if err == nil && r.copyFrom != "" {
-		if _, err = h.db.CopyChain(r.copyFrom, meta.ID, r.strip); err == nil {
+	if err == nil && r.CopyFrom != "" {
+		if _, err = h.db.CopyChain(r.CopyFrom, meta.ID, r.Strip); err == nil {
 			row, err = h.db.Session(meta.ID)
 		}
 	}
-	if r.prefix != "" {
-		h.addPrefix(meta.ID, r.prefix)
+	if r.Prefix != "" {
+		h.AddPrefix(meta.ID, r.Prefix)
 	}
 	h.hold.Unlock()
 	if err != nil {
 		return row, meta, err
 	}
-	h.teamEvent(row.Team, "member", row)
-	if r.prompt != "" {
-		if err := h.m.Prompt(ctx, meta.ID, agentd.PromptRequest{Origin: agentd.OriginTeam, Text: r.prompt}); err != nil {
+	h.TeamEvent(row.Team, "member", row)
+	if r.Prompt != "" {
+		if err := h.m.Prompt(ctx, meta.ID, agentd.PromptRequest{Origin: agentd.OriginTeam, Text: r.Prompt}); err != nil {
 			return row, meta, err
 		}
 	}
 	return row, meta, nil
 }
 
-func findAgent(list []agentd.Agent, id string) (agentd.Agent, bool) {
+func FindAgent(list []agentd.Agent, id string) (agentd.Agent, bool) {
 	for _, a := range list {
 		if a.ID == id {
 			return a, true
@@ -75,9 +75,9 @@ func findAgent(list []agentd.Agent, id string) (agentd.Agent, bool) {
 // from parent's current files.
 func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string, spec MemberSpec, nm workerName, role, task, origin string) (store.Session, agentd.Meta, error) {
 	name := nm.Name
-	set := h.settings(team)
+	set := h.Settings(team)
 	// Worktrees go under the main repository, not inside the parent's.
-	dir, wt, base := firstNonEmpty(parent.Repo, parent.Dir), false, ""
+	dir, wt, base := FirstNonEmpty(parent.Repo, parent.Dir), false, ""
 	if spec.Device == "" && !remote(parent) {
 		spec.Device = h.m.DefaultDevice(spec.Agent)
 	}
@@ -86,10 +86,10 @@ func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string
 	}
 	// Every member gets its own worktree, a read-only one too: never the
 	// main checkout. A failed creation fails the delegation (agentd).
-	mode, _ := readOnlyMode(role, firstNonEmpty(spec.Mode, h.modeOf(parent.ID), set.Mode))
+	mode, work := h.teammateMode(parent, role, spec.Mode)
 	if dir != "" && worktree.IsRepo(dir) {
 		wt = true
-		if cp, err := h.snapshot(parent, "delegate to "+name); err == nil {
+		if cp, err := h.SnapshotNow(parent, "delegate to "+name); err == nil {
 			base = cp.Commit
 		}
 	}
@@ -97,14 +97,14 @@ func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string
 		return store.Session{}, agentd.Meta{}, errors.New("the delegating session has no directory")
 	}
 	create := agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: wt, Base: base, Model: spec.Model, Effort: spec.Effort, Node: "local",
-		Mode: mode, WorkMode: h.workModeFor(parent, mode), AutoApprove: set.AutoApprove,
-		Title: name + ": " + firstLine(taskLine(task), 60)}
+		Mode: mode, WorkMode: work,
+		Title: name + ": " + FirstLine(taskLine(task), 60)}
 	set.route(&create)
-	row, meta, err := h.spawn(ctx, spawnReq{
-		create: create,
-		row: store.Session{Team: team, Parent: parent.ID, Role: role, Name: name, Origin: origin, NameSource: nm.Source,
+	row, meta, err := h.Spawn(ctx, SpawnRequest{
+		Create: create,
+		Row: store.Session{Team: team, Parent: parent.ID, Role: role, Name: name, Origin: origin, NameSource: nm.Source,
 			DelegatedBy: nm.By, TaskText: task},
-		prefix: spec.Brief,
+		Prefix: spec.Brief,
 	})
 	if err != nil {
 		return row, meta, err
@@ -117,10 +117,11 @@ func (h *Hub) spawnWorker(ctx context.Context, parent store.Session, team string
 // first message it gets.
 func (h *Hub) firstPrompt(ctx context.Context, x, parent store.Session, team, task string) error {
 	if strings.TrimSpace(task) == "" {
-		h.addPrefix(x.ID, "[Paddock team] "+h.withAdvisorNote(team, idleWorkerNote(x, parent)))
+		h.AddPrefix(x.ID, "[Paddock team] "+h.withAdvisorNote(team, idleWorkerNote(x, parent)))
 		return nil
 	}
-	return h.m.Prompt(ctx, x.ID, agentd.PromptRequest{Origin: agentd.OriginTeam, Text: h.withAdvisorNote(team, workerPrompt(x, parent, task))})
+	ref := h.GiveTask(FirstNonEmpty(x.DelegatedBy, parent.ID), x, task)
+	return h.m.Prompt(ctx, x.ID, agentd.PromptRequest{Origin: agentd.OriginTeam, Text: h.withAdvisorNote(team, workerPrompt(x, parent, task, ref))})
 }
 
 // spawnElsewhere starts a teammate when it or its parent runs on another
@@ -148,28 +149,28 @@ func (h *Hub) spawnElsewhere(ctx context.Context, parent store.Session, team str
 	if dir == "" {
 		// The project's checkout on that machine (cloned there if it has
 		// none), else the delegator's own path when it is the same machine.
-		if path, remoteURL, err := h.repoOf(ctx, parent.ID); err == nil {
-			if dir, err = h.checkoutOn(ctx, device(parent), path, remoteURL, node); err != nil {
+		if path, remoteURL, err := h.RepoOf(ctx, parent.ID); err == nil {
+			if dir, err = h.CheckoutOn(ctx, DeviceOf(parent), path, remoteURL, node); err != nil {
 				return store.Session{}, agentd.Meta{}, err
 			}
-		} else if normDevice(node) == device(parent) {
-			dir = firstNonEmpty(parent.Repo, parent.Dir)
+		} else if NormDevice(node) == DeviceOf(parent) {
+			dir = FirstNonEmpty(parent.Repo, parent.Dir)
 		}
 	}
 	if dir == "" {
 		return store.Session{}, agentd.Meta{}, errors.New("give the project's directory on that device (dir)")
 	}
-	mode, _ := readOnlyMode(role, firstNonEmpty(spec.Mode, h.modeOf(parent.ID), set.Mode))
+	mode, work := h.teammateMode(parent, role, spec.Mode)
 	create := agentd.CreateRequest{Agent: spec.Agent, Dir: dir, Worktree: true, Model: spec.Model, Effort: spec.Effort, Node: node,
-		Mode: mode, WorkMode: h.workModeFor(parent, mode), AutoApprove: set.AutoApprove,
-		Title: name + ": " + firstLine(taskLine(task), 60)}
+		Mode: mode, WorkMode: work,
+		Title: name + ": " + FirstLine(taskLine(task), 60)}
 	set.route(&create) // the node is told the way, not left to its own defaults
 	row := store.Session{Team: team, Parent: parent.ID, Role: role, Name: name, Origin: origin, NameSource: nm.Source,
 		DelegatedBy: nm.By, TaskText: task}
-	x, meta, err := h.spawn(ctx, spawnReq{create: create, row: row, prefix: spec.Brief})
+	x, meta, err := h.Spawn(ctx, SpawnRequest{Create: create, Row: row, Prefix: spec.Brief})
 	if err != nil && strings.Contains(err.Error(), "not in a git repository") {
 		create.Worktree = false
-		x, meta, err = h.spawn(ctx, spawnReq{create: create, row: row, prefix: spec.Brief})
+		x, meta, err = h.Spawn(ctx, SpawnRequest{Create: create, Row: row, Prefix: spec.Brief})
 	}
 	if err != nil {
 		return x, meta, err
@@ -177,16 +178,16 @@ func (h *Hub) spawnElsewhere(ctx context.Context, parent store.Session, team str
 	return x, meta, h.firstPrompt(ctx, x, parent, team, task)
 }
 
-// snapshot checkpoints a session's working tree now, on the machine that
+// SnapshotNow checkpoints a session's working tree now, on the machine that
 // runs it (announced like the checkpoints agentd takes before turns).
-func (h *Hub) snapshot(x store.Session, msg string) (worktree.Checkpoint, error) {
+func (h *Hub) SnapshotNow(x store.Session, msg string) (worktree.Checkpoint, error) {
 	res, err := h.m.Snapshot(context.Background(), x.ID, msg)
 	return res.Checkpoint, err
 }
 
-// inRepo reports whether a session works in a git repository, on the
+// InRepo reports whether a session works in a git repository, on the
 // machine that runs it.
-func (h *Hub) inRepo(id string, meta agentd.Meta) bool {
+func (h *Hub) InRepo(id string, meta agentd.Meta) bool {
 	if meta.Node == "" {
 		return worktree.IsRepo(meta.Dir)
 	}

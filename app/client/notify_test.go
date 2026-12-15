@@ -51,12 +51,16 @@ func TestNoticesTurnsAndErrors(t *testing.T) {
 	if got := Notices(next, cloneWS(next), allKinds, "", nil); len(got) != 0 {
 		t.Fatalf("one notification per event: %+v", got)
 	}
-	// An error, from a worker too.
+	// An error, from a worker too: a new item of the Hub's queue.
 	e := cloneWS(next)
 	e.Agents[1].Status = StatusError
-	e.Agents[1].Activity = "limit"
+	e.Attention = []AttentionItem{{ID: "blocked:worker", Kind: AttentionBlocked, SubKind: "error", SessionID: "worker", Agent: "Worker", Title: "Task one", Detail: "limit"}}
 	if got := Notices(next, e, allKinds, "", nil); len(got) != 1 || got[0].Kind != NoticeErrors || got[0].SessionID != "worker" || got[0].Detail != "limit" {
 		t.Fatalf("%+v", got)
+	}
+	// Still in the queue: not again.
+	if got := Notices(e, cloneWS(e), allKinds, "", nil); len(got) != 0 {
+		t.Fatalf("once per item: %+v", got)
 	}
 	// Running to waiting is no finish; a new agent is no transition.
 	w := cloneWS(prev)
@@ -123,21 +127,30 @@ func TestNoticesQuotaOncePerWindow(t *testing.T) {
 
 func TestNoticesApprovalsAndMessages(t *testing.T) {
 	prev := notifyFixture()
-	prev.Approvals = []Approval{{ID: "a1", SessionID: "lead", Agent: "Lead", Title: "Old"}}
-	prev.Messages = []TeamMessage{{ID: "m1", From: "lead", To: "you", Text: "old"}}
+	prev.Attention = []AttentionItem{
+		{ID: "approval:a1", Kind: AttentionApproval, SessionID: "lead", Agent: "Lead", Title: "Old"},
+		{ID: "message:1", Kind: AttentionMessage, SessionID: "lead", Agent: "Lead", Detail: "old"},
+	}
 	next := cloneWS(prev)
-	next.Approvals = append(next.Approvals, Approval{ID: "a2", SessionID: "worker", Agent: "Worker", Title: "Run it"})
-	next.Messages = append(next.Messages,
-		TeamMessage{ID: "m2", From: "lead", To: "you", Text: "need you"},
-		TeamMessage{ID: "m3", From: "you", To: "lead", Text: "mine"},
-		TeamMessage{ID: "m4", From: "lead", To: "worker", Text: "between agents"},
-		TeamMessage{ID: "m5", From: "sub", To: "you", Text: "a sub-agent"})
-	got := noticeKinds(Notices(prev, next, allKinds, "", nil))
+	next.Attention = append(append([]AttentionItem(nil), prev.Attention...),
+		AttentionItem{ID: "approval:a2", Kind: AttentionApproval, SessionID: "worker", Agent: "Worker", Title: "Run it"},
+		AttentionItem{ID: "message:2", Kind: AttentionMessage, SessionID: "lead", Agent: "Lead", Detail: "need you"},
+		AttentionItem{ID: "review:team:t1", Kind: AttentionReview, SessionID: "lead"},
+		AttentionItem{ID: "deadline:e1", Kind: AttentionDeadlineRisk})
+	got := Notices(prev, next, allKinds, "", nil)
+	kinds := noticeKinds(got)
 	want := []string{"approvals:worker", "mentions:lead"}
-	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
-		t.Fatalf("got %v, want %v", got, want)
+	if len(kinds) != 2 || kinds[0] != want[0] || kinds[1] != want[1] {
+		t.Fatalf("got %v, want %v", kinds, want)
+	}
+	if got[0].Title != "Worker" || got[0].Detail != "Run it" || got[1].Detail != "need you" {
+		t.Fatalf("texts: %+v", got)
 	}
 	if got := Notices(prev, next, NotifyKinds{}, "", nil); len(got) != 0 {
 		t.Fatalf("all off: %+v", got)
+	}
+	// The session being looked at is never told.
+	if got := Notices(prev, next, allKinds, "worker", nil); len(got) != 1 || got[0].Kind != NoticeMentions {
+		t.Fatalf("viewing: %+v", got)
 	}
 }

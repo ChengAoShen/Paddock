@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -54,7 +55,7 @@ func TestGoalCheck(t *testing.T) {
 		{client.Goal{Checks: 2}, "The check failed 2 times; the agent goes on"},
 	} {
 		g := c.g
-		a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+		a, _ := newAppOn(t, func(m *sample.Mock) client.Source {
 			return with{m, func(d *client.SessionDetail) {
 				g.Objective, g.Status, g.By, g.Check = "Ship passkeys", client.GoalRunning, client.GoalByPaddock, "go test ./..."
 				d.Goal = &g
@@ -88,7 +89,7 @@ func TestGoalCheckShots(t *testing.T) {
 	} {
 		t.Run(s.name, func(t *testing.T) {
 			g := s.g
-			a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+			a, _ := newAppOn(t, func(m *sample.Mock) client.Source {
 				return with{m, func(d *client.SessionDetail) {
 					if g != nil {
 						x := *g

@@ -13,7 +13,7 @@ func TestRunWithNothingGivenStartsNothing(t *testing.T) {
 		if err != errRunUsage {
 			t.Errorf("%q: err = %v, want the usage error", args, err)
 		}
-		if !strings.Contains(out.String(), "usage: paddock run") {
+		if !strings.Contains(out.String(), "paddock run [--agent") {
 			t.Errorf("%q: no usage printed: %s", args, out.String())
 		}
 	}
@@ -28,7 +28,6 @@ func TestRunWithAnAgentOrPromptStarts(t *testing.T) {
 		{[]string{"fix", "the", "bug"}, "claude", "fix the bug"},
 		{[]string{"--agent", "codex"}, "codex", ""},
 		{[]string{"-agent=agy"}, "agy", ""},
-		{[]string{"--list"}, "claude", ""},
 	} {
 		o, err := parseRun(c.args, &bytes.Buffer{})
 		if err != nil || o.req.Agent != c.agent || o.text != c.text {

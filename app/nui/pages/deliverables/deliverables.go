@@ -12,7 +12,6 @@
 package deliverables
 
 import (
-	"context"
 	"path"
 	"sort"
 	"strings"
@@ -21,6 +20,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/deliverview"
 	"paddock/app/nui/kit"
 )
 
@@ -76,16 +76,6 @@ func kindLabel(d client.Deliverable) string {
 	return nui.T("File")
 }
 
-// title is a deliverable's title; the Hub's own English names for a tool's
-// screenshot are translated.
-func title(d client.Deliverable) string {
-	switch d.Title {
-	case "Screenshot":
-		return nui.T(d.Title)
-	}
-	return d.Title
-}
-
 func view(c *ui.Context, p *nui.Page) {
 	w := p.Workspace()
 	if w == nil {
@@ -114,12 +104,11 @@ func view(c *ui.Context, p *nui.Page) {
 			sel = &w.Deliverables[i]
 		}
 	}
-	renameDialog(c, p)
-	shareDialog(c, p, "")
-	kit.ImageViewer(c, p, &pageStateOf(p.App).viewer, imageSet(p, w, shown(p.App, w)), kit.ViewerOpts{Load: imageLoader(p, w), InDeliverables: true})
+	deliverview.Dialogs(c, p, "")
+	kit.ImageViewer(c, p, deliverview.ImageViewer(p.App), deliverview.ImageSet(p, w, shown(p.App, w)), kit.ViewerOpts{Load: deliverview.ImageLoader(p, w), InDeliverables: true})
 	if p.Phone {
 		if sel != nil {
-			viewer(c, p, *sel, false)
+			deliverview.Viewer(c, p, *sel, false)
 			return
 		}
 		list(c, p, w, nil)
@@ -140,9 +129,8 @@ func view(c *ui.Context, p *nui.Page) {
 				// The file in an inset pane whose corners sit inside the
 				// panel's (.dsplit .dview).
 				k := nui.Tok(c)
-				ui.Column(c.Key("view:"+sel.ID)).Grow(1).MinWidth(0).MinHeight(0).Margin(10, 10, 10, 0).
-					Radius(nui.RPanel-8).Clip().Border(1, k.Hairline).Background(k.FrostBG).Children(func() {
-					viewer(c, p, *sel, true)
+				kit.Fill(ui.Column(c.Key("view:"+sel.ID)).Grow(1).MinWidth(0).MinHeight(0).Margin(10, 10, 10, 0), k.FrostBG, nui.RPanel-8).Clip().Border(1, k.Hairline).Children(func() {
+					deliverview.Viewer(c, p, *sel, true)
 				})
 			}
 		})
@@ -171,7 +159,7 @@ func shown(app *nui.App, w *client.Workspace) []client.Deliverable {
 			pageStateOf(app).projectF != "all" && projectOf(w, d) != pageStateOf(app).projectF,
 			pageStateOf(app).convF != "all" && d.SessionID != pageStateOf(app).convF,
 			pageStateOf(app).taskF != "" && d.TaskID != pageStateOf(app).taskF,
-			q != "" && !strings.Contains(strings.ToLower(title(d)+"\n"+d.AgentTitle+"\n"+path.Base(d.Path)), q):
+			q != "" && !strings.Contains(strings.ToLower(deliverview.Title(d)+"\n"+d.AgentTitle+"\n"+path.Base(d.Path)), q):
 			continue
 		}
 		items = append(items, d)
@@ -184,7 +172,7 @@ func shown(app *nui.App, w *client.Workspace) []client.Deliverable {
 				return ra < rb
 			}
 		case "name":
-			if na, nb := strings.ToLower(title(a)), strings.ToLower(title(b)); na != nb {
+			if na, nb := strings.ToLower(deliverview.Title(a)), strings.ToLower(deliverview.Title(b)); na != nb {
 				return na < nb
 			}
 		}
@@ -324,32 +312,32 @@ func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverab
 	card := func(i int) {
 		d := items[i]
 		on := sel != nil && sel.ID == d.ID
-		b := kit.CardButton(c.Key(d.ID)).Padding(0).Gap(0).Grow(1).Height(206).Label(title(d))
+		b := kit.CardButton(c.Key(d.ID)).Padding(0).Gap(0).Grow(1).Height(206).Label(deliverview.Title(d))
 		if on {
 			b.BorderColor(k.Accent).Shadow(0, 0, 0, 1, k.Accent)
 		} else if b.Hovered() {
 			b.Shadow(0, 4, 16, 0, k.GlassShadow)
 		}
-		b.PopoverMenu(menu(c, p, w, d), nui.ContextLook(c)) // right-click: the "⋯" menu
+		b.PopoverMenu(deliverview.Menu(c, p, w, d), nui.ContextLook(c)) // right-click: the "⋯" menu
 		b.Children(func() {
 			ui.Box(c).Height(128).Shrink(0).Background(k.Well).Center().Clip().BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Children(func() {
 				thumb(c, p, d)
 			})
 			ui.Column(c).Padding(7, 6, 9, 11).Gap(3).Children(func() {
 				ui.Row(c).Gap(4).Children(func() {
-					ui.Text(c, title(d)).FontWeight(600).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(title(d))
+					ui.Text(c, deliverview.Title(d)).FontWeight(600).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(deliverview.Title(d))
 					more := ui.ButtonBase(c).Size(22, 22).Radius(nui.RBtn - 2).Center().Shrink(0).TextColor(k.Text3).
 						Label(nui.T("More")).Tooltip(nui.T("More"))
 					if more.Hovered() {
 						more.Background(k.Hover).TextColor(k.Text)
 					}
 					more.Children(func() { nui.Icon(c, "more", 15) })
-					more.PopoverMenuButton(menu(c, p, w, d), nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}))
+					more.PopoverMenuButton(deliverview.Menu(c, p, w, d), nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}))
 				})
 				ui.Row(c).Gap(6).PaddingRight(5).Children(func() {
 					nui.Logo(c, d.Icon, d.Agent, 12)
 					nui.Faint(c, d.Agent+" · "+titles[d.TaskID]).SingleLine().Shrink(1)
-					eventTag(c, w, d)
+					deliverview.EventTag(c, w, d)
 				})
 				ui.Row(c).Gap(6).PaddingRight(5).Children(func() {
 					if d.Missing {
@@ -367,7 +355,7 @@ func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverab
 			})
 		})
 		if b.Clicked() {
-			open(c, p, w, d, sel != nil)
+			deliverview.Open(c, p, w, d, sel != nil)
 		}
 	}
 	if p.Phone {
@@ -398,56 +386,10 @@ func list(c *ui.Context, p *nui.Page, w *client.Workspace, sel *client.Deliverab
 	})
 }
 
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b []byte
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	for n > 0 {
-		b = append([]byte{byte('0' + n%10)}, b...)
-		n /= 10
-	}
-	if neg {
-		b = append([]byte{'-'}, b...)
-	}
-	return string(b)
-}
-
-// file reads a deliverable's bytes.
-func file(p *nui.Page, d client.Deliverable) nui.Data[fileData] {
-	ref := "dlv:" + d.ID
-	return nui.Load(p.App, "file:"+ref+":"+itoa(d.Version), func(ctx context.Context, s client.Source) (fileData, error) {
-		mime, b, err := s.File(ctx, ref)
-		return fileData{mime: mime, data: b}, err
-	})
-}
-
-type fileData struct {
-	mime string
-	data []byte
-}
-
-// image decodes an image deliverable, off the main thread.
-func image(p *nui.Page, d client.Deliverable) nui.Data[ui.ImageSource] {
-	ref := "dlv:" + d.ID
-	return nui.Load(p.App, "image:"+ref+":"+itoa(d.Version), func(ctx context.Context, s client.Source) (ui.ImageSource, error) {
-		_, b, err := s.File(ctx, ref)
-		if err != nil {
-			return nil, err
-		}
-		img, _, err := nui.DecodePicture(b, 0)
-		return img, err
-	})
-}
-
 func thumb(c *ui.Context, p *nui.Page, d client.Deliverable) {
 	k := nui.Tok(c)
 	if d.Kind == "image" {
-		if img := image(p, d); img.Ready && img.Err == nil && img.Value != nil {
+		if img := deliverview.Thumb(p, d, deliverview.CardSide); img.Ready && img.Err == nil && img.Value != nil {
 			ui.Image(c, img.Value).Fit(ui.Cover).Grow(1).AlignSelf(ui.Stretch)
 			return
 		}
@@ -465,14 +407,6 @@ func thumb(c *ui.Context, p *nui.Page, d client.Deliverable) {
 	nui.Icon(c, icon, 34).TextColor(k.Text3)
 }
 
-// saveName is the file name a deliverable saves as.
-func saveName(d client.Deliverable) string {
-	if d.Path != "" && !strings.Contains(d.Path, "://") {
-		return path.Base(d.Path)
-	}
-	return d.Title
-}
-
 // taskChip is the ?task= filter: the task's title and a × that clears it.
 func taskChip(c *ui.Context, p *nui.Page, w *client.Workspace, id string) {
 	k := nui.Tok(c)
@@ -482,7 +416,7 @@ func taskChip(c *ui.Context, p *nui.Page, w *client.Workspace, id string) {
 			title = t.Title
 		}
 	}
-	ui.Row(c).Height(32).Padding(0, 4, 0, 12).Gap(6).Radius(nui.RBtn).Background(k.Well).Shrink(0).MaxWidth(260).Children(func() {
+	kit.Well(c, ui.Row(c).Height(32).Padding(0, 4, 0, 12).Gap(6), nui.RBtn).Shrink(0).MaxWidth(260).Children(func() {
 		ui.Text(c, title).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0).Tooltip(nui.T("Task") + " · " + title)
 		if nui.IconBtn(c, "xmark", nui.T("Show all tasks"), 12).Clicked() {
 			pageStateOf(p.App).taskF = ""

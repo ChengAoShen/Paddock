@@ -32,6 +32,10 @@ import (
 //	                                       picture is the one tagged have
 //	POST /v1/browser/tabs/{id}/input       {"events": [InputEvent]}: the viewer's clicks, wheel and keys
 //
+// Open, activate, the viewer's pictures and its input count as uses of
+// the browser; the status and the small pictures, which the Browser page
+// reads every few seconds while it shows, do not (lifetime.go).
+//
 // The remote layer lets devices with view permission read the status and
 // the small pictures, and only devices with full permission do the rest,
 // the viewer's pictures included (remote.AgentdPolicy). Only pictures and
@@ -44,19 +48,22 @@ type Status struct {
 	Missing bool   `json:"missing,omitempty"` // no browser installed
 	// NoDisplay: the machine has no screen, so the browser runs without a
 	// window and is used through the viewer.
-	NoDisplay          bool      `json:"no_display,omitempty"`
-	Running            bool      `json:"running"`
-	Version            string    `json:"version,omitempty"`
-	Agents             bool      `json:"agents"` // agents get the browser tools
-	ControlOverlay     bool      `json:"control_overlay"`
-	HumanLike          bool      `json:"human_like"`
-	Stopped            bool      `json:"stopped"`
-	Mode               string    `json:"mode"`
-	ExtensionConnected bool      `json:"extension_connected,omitempty"`
-	ExtensionDir       string    `json:"extension_dir,omitempty"`
-	ExtensionTabs      int       `json:"extension_tabs,omitempty"`
-	Profile            string    `json:"profile"`
-	Tabs               []TabInfo `json:"tabs"`
+	NoDisplay          bool   `json:"no_display,omitempty"`
+	Running            bool   `json:"running"`
+	Version            string `json:"version,omitempty"`
+	Agents             bool   `json:"agents"` // agents get the browser tools
+	ControlOverlay     bool   `json:"control_overlay"`
+	HumanLike          bool   `json:"human_like"`
+	Stopped            bool   `json:"stopped"`
+	Mode               string `json:"mode"`
+	ExtensionConnected bool   `json:"extension_connected,omitempty"`
+	// ExtensionPaired: the extension has connected before; not connected
+	// now, its worker sleeps until Chrome is used or an agent needs it.
+	ExtensionPaired bool      `json:"extension_paired,omitempty"`
+	ExtensionDir    string    `json:"extension_dir,omitempty"`
+	ExtensionTabs   int       `json:"extension_tabs,omitempty"`
+	Profile         string    `json:"profile"`
+	Tabs            []TabInfo `json:"tabs"`
 }
 
 // TabInfo is an open page of the browser.
@@ -105,6 +112,27 @@ func (a *API) ensureExtBridge(b *Browser) *ExtBridge {
 	return eb
 }
 
+// Start starts, with the Hub, what the browser needs before anyone opens
+// the Browser page: the extension's bridge when the mode is the extension,
+// so it can check in and connect at once after a restart. In the other
+// mode it starts nothing. Idle, the bridge is a listener: no timers.
+func (a *API) Start() {
+	if b := a.Browser(); b.Settings.EffectiveMode() == ModeExtension {
+		a.ensureExtBridge(b)
+	}
+}
+
+// stopExtBridge closes the bridge (the mode is no longer the extension).
+func (a *API) stopExtBridge() {
+	a.mu.Lock()
+	ext := a.ext
+	a.ext = nil
+	a.mu.Unlock()
+	if ext != nil {
+		ext.Close()
+	}
+}
+
 // NewAPI is the API of the browser under home.
 func NewAPI(home string) *API {
 	return &API{Browser: func() *Browser { return New(home) }}
@@ -113,6 +141,7 @@ func NewAPI(home string) *API {
 // viewing is a tab's viewer while someone looks at it.
 type viewing struct {
 	mu    sync.Mutex // one picture at a time
+	b     *Browser   // whose tab: its use is recorded (MarkUsed)
 	v     *Viewer
 	timer *time.Timer
 	at    time.Time // when frame was taken
@@ -138,15 +167,16 @@ func (a *API) every() time.Duration {
 func (a *API) Status(ctx context.Context) Status {
 	b := a.Browser()
 	st := Status{
-		Agents:         b.Settings.AgentsOn(),
-		ControlOverlay: b.Settings.OverlayOn(),
-		HumanLike:      b.Settings.HumanLikeOn(),
-		Stopped:        b.Stopped(),
-		Mode:           b.Settings.EffectiveMode(),
-		ExtensionDir:   b.ExtensionDir(),
-		Profile:        b.Profile(),
-		NoDisplay:      NoDisplay(),
-		Tabs:           []TabInfo{},
+		Agents:          b.Settings.AgentsOn(),
+		ControlOverlay:  b.Settings.OverlayOn(),
+		HumanLike:       b.Settings.HumanLikeOn(),
+		Stopped:         b.Stopped(),
+		Mode:            b.Settings.EffectiveMode(),
+		ExtensionDir:    b.ExtensionDir(),
+		ExtensionPaired: b.ExtPaired(),
+		Profile:         b.Profile(),
+		NoDisplay:       NoDisplay(),
+		Tabs:            []TabInfo{},
 	}
 	if st.Mode == ModeExtension {
 		if eb := a.ensureExtBridge(b); eb != nil {
@@ -181,19 +211,24 @@ func (a *API) Status(ctx context.Context) Status {
 	return st
 }
 
-// viewer is the viewer of tab id, attached now if it was not.
+// viewer is the viewer of tab id, attached now if it was not. A viewer
+// on screen asks for pictures all the time: each counts as a use of the
+// browser, so the Hub does not stop it while someone looks (lifetime.go).
 func (a *API) viewer(ctx context.Context, id string) (*viewing, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if vw := a.viewers[id]; vw != nil {
 		vw.timer.Reset(a.idle())
+		vw.b.MarkUsed()
 		return vw, nil
 	}
-	v, err := a.Browser().View(ctx, id)
+	b := a.Browser()
+	v, err := b.View(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	vw := &viewing{v: v}
+	b.MarkUsed()
+	vw := &viewing{b: b, v: v}
 	vw.timer = time.AfterFunc(a.idle(), func() { a.drop(id, vw) })
 	if a.viewers == nil {
 		a.viewers = map[string]*viewing{}
@@ -355,6 +390,8 @@ func (a *API) Routes(mux *http.ServeMux) {
 		if s.EffectiveMode() == ModeExtension {
 			_, _ = b.EnsureExtension()
 			a.ensureExtBridge(b)
+		} else {
+			a.stopExtBridge()
 		}
 		reply(w, a.Status(r.Context()), nil)
 	})
@@ -368,7 +405,8 @@ func (a *API) Routes(mux *http.ServeMux) {
 		reply(w, a.Status(r.Context()), nil)
 	})
 	mux.HandleFunc("POST /v1/browser/stop", func(w http.ResponseWriter, r *http.Request) {
-		if err := a.Browser().Stop(r.Context()); err != nil {
+		b := a.Browser()
+		if err := b.Stop(r.Context()); err != nil {
 			reply(w, nil, err)
 			return
 		}
@@ -377,11 +415,14 @@ func (a *API) Routes(mux *http.ServeMux) {
 		a.mu.Unlock()
 		if ext != nil {
 			ext.NotifyStop()
+		} else {
+			b.setResumePending(false)
 		}
 		reply(w, a.Status(r.Context()), nil)
 	})
 	mux.HandleFunc("POST /v1/browser/resume", func(w http.ResponseWriter, r *http.Request) {
-		if err := a.Browser().Resume(r.Context()); err != nil {
+		b := a.Browser()
+		if err := b.Resume(r.Context()); err != nil {
 			reply(w, nil, err)
 			return
 		}
@@ -389,7 +430,9 @@ func (a *API) Routes(mux *http.ServeMux) {
 		ext := a.ext
 		a.mu.Unlock()
 		if ext != nil {
-			ext.NotifyResume()
+			ext.NotifyResume() // kept for its next connection when it sleeps
+		} else if b.Settings.EffectiveMode() == ModeExtension {
+			b.setResumePending(true)
 		}
 		reply(w, a.Status(r.Context()), nil)
 	})

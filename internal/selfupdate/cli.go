@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"paddock/internal/applog"
 	"paddock/internal/nodes"
 	"paddock/internal/proc"
 	"paddock/internal/relver"
@@ -301,6 +302,7 @@ func (c *CLI) Install(ctx context.Context, p Plan, staged, by string) (restartin
 	cmd := proc.Hide(exec.Command(c.Exe, "update", "--finish"))
 	cmd.Dir = c.Home
 	cmd.Env = append(os.Environ(), EnvFinish+"="+planPath(c.Home))
+	applog.RotateFile(filepath.Join(c.Home, "update.log"), applog.PlainLogMost)
 	if lf, err := os.OpenFile(filepath.Join(c.Home, "update.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
 		defer lf.Close()
 		cmd.Stdout, cmd.Stderr = lf, lf
@@ -434,6 +436,7 @@ func restart(fp finishPlan, log *slog.Logger, first bool) {
 		cmd.Dir = s.Dir
 		// `agentd --detach` would detach again: it is detached here
 		cmd.Env = append(os.Environ(), nodes.EnvDetached+"=1", EnvFinish+"=")
+		applog.RotateFile(logFor(fp.Home, s), applog.PlainLogMost)
 		if lf, err := os.OpenFile(logFor(fp.Home, s), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
 			cmd.Stdout, cmd.Stderr = lf, lf
 			defer lf.Close()

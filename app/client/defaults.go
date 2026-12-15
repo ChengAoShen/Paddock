@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"paddock/internal/agentcfg"
-	"paddock/internal/claudebridge"
+	"paddock/internal/claudeauth"
 )
 
 // AgentDefault is an agent program's defaults (internal/agentcfg
@@ -21,17 +21,16 @@ type AgentDefault struct {
 	Model  string `json:"model,omitempty"`  // model id, provider/model or group/NAME
 	Mode   string `json:"mode,omitempty"`   // permission or session mode
 	Effort string `json:"effort,omitempty"` // reasoning effort
-	// Direct runs the agent on its own sign-in, not through the gateway
-	// (with Switch: its vendor's own accounts through the gateway).
+	// Direct runs the agent on its own sign-in, not through the gateway;
+	// Pool through the gateway for its own vendor's models too. Neither:
+	// the model decides (0.0.22: its own vendor's direct, the rest through
+	// the gateway).
 	Direct bool `json:"direct,omitempty"`
-	// Switch, with Direct: the agent stays on its vendor's own accounts,
-	// through the gateway, which moves to the next one when one runs out
-	// (Claude Code, Codex). Kept here so saving the defaults keeps it.
+	Pool   bool `json:"pool,omitempty"`
+	// Switch is no longer used (0.0.22); kept so saving the defaults
+	// keeps what an older Hub wrote.
 	Switch bool   `json:"switch,omitempty"`
 	Device string `json:"device,omitempty"` // node; empty is the Hub
-	// Driver: "native" talks to the agent in its own protocol through
-	// Paddock's built-in driver; "" uses the ACP adapter.
-	Driver string `json:"driver,omitempty"`
 
 	// The working settings (agentcfg.Settings): where auto-compaction
 	// starts, limits, more directories, instructions, the agent's own
@@ -57,6 +56,9 @@ type AgentDefault struct {
 	ApprovalsReviewer string   `json:"approvals_reviewer,omitempty"`
 	Sandbox           bool     `json:"sandbox,omitempty"`
 	MaxAICredits      float64  `json:"max_ai_credits,omitempty"`
+	// RunMode is Claude Code's 运行方式: "save", "compat", or "" by the
+	// account.
+	RunMode string `json:"run_mode,omitempty"`
 }
 
 // CompactDefault says when the agent compacts its conversation by itself:
@@ -93,6 +95,7 @@ type AgentCaps struct {
 	ApprovalsReviewer bool `json:"approvals_reviewer,omitempty"`
 	Sandbox           bool `json:"sandbox,omitempty"`
 	MaxAICredits      bool `json:"max_ai_credits,omitempty"`
+	RunMode           bool `json:"run_mode,omitempty"`
 	// Unverified: set from the program's documentation; Paddock has not
 	// run it to confirm. The editor tags the program's fields.
 	Unverified bool `json:"unverified,omitempty"`
@@ -170,8 +173,8 @@ func (g *Gateway) Models(ctx context.Context) ([]string, error) {
 	return ids, nil
 }
 
-// modelList merges model ids and group names into the picker's list.
-func modelList(ids []string, groups []Group) []ModelInfo {
+// ModelList merges model ids and group names into the picker's list.
+func ModelList(ids []string, groups []Group) []ModelInfo {
 	seen := map[string]bool{}
 	var out []ModelInfo
 	// The automatic groups first, then the others.
@@ -223,16 +226,40 @@ func PoolModelsFor(w *Workspace, program string, pooled bool) []ModelInfo {
 }
 
 // PoolModelInPlace reports whether session a, running, switches to any of
-// the pool's models in place: through a built-in driver, which takes any
-// model mid-session, or Claude Code through the pool, which its own /model
-// puts on its row of the same model or on the model by name (agentd's
-// modelRow). Codex's adapter runs only its own rows, so there a pool model
-// no row runs hands the conversation to a new session started on it.
+// the pool's models in place: Claude Code and Codex through the pool
+// (Paddock's drivers of them take any model mid-session; agentd's
+// modelRow).
 func PoolModelInPlace(a Agent) bool {
 	if a.Direct || a.Only != "" {
 		return false
 	}
-	return agentcfg.SwitchInPlaceBy(a.Program, a.Driver)
+	return agentcfg.SwitchesInPlace(a.Program)
+}
+
+// RoutesByModel reports whether program's sessions go direct on its own
+// vendor's models and through the gateway on any other (0.0.22: the model
+// decides the way), moving between the two on the same conversation:
+// Claude Code, Codex, Antigravity.
+func RoutesByModel(program string) bool {
+	return agentcfg.Vendor(program) != "" && agentcfg.LaunchWired(program)
+}
+
+// Borrowed reports whether model, asked of program, is reached through the
+// gateway: another vendor's model or a group (agentcfg.Borrowed).
+func Borrowed(program, model string) bool { return agentcfg.Borrowed(program, model) }
+
+// RouteMoves reports whether choosing model moves session a between direct
+// and the gateway, the conversation kept (agentd's routeChange): a direct
+// session given another vendor's model, one through the gateway given its
+// program's own.
+func RouteMoves(a Agent, model string) bool {
+	if !RoutesByModel(a.Program) || a.Device != "" && a.Offline {
+		return false
+	}
+	if a.Direct {
+		return agentcfg.Borrowed(a.Program, model)
+	}
+	return agentcfg.OwnRef(a.Program, model)
 }
 
 // PoolRef reports whether model, asked of program, is one only the quota
@@ -339,7 +366,7 @@ func OwnModels(w *Workspace, program string) []ModelInfo {
 			}
 		}
 		if len(out) == 0 && program == "claude" {
-			for _, id := range claudebridge.DefaultModels {
+			for _, id := range claudeauth.DefaultModels {
 				out = append(out, ModelInfo{ID: id, Icon: p.Icon})
 			}
 		}
@@ -359,28 +386,6 @@ func (l *Live) SetDefault(ctx context.Context, agent string, d AgentDefault) err
 		l.notify(Change{Kind: "workspace"})
 	}
 	return err
-}
-
-func (m *Mock) SetDefault(ctx context.Context, agent string, d AgentDefault) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.st.ws.Defaults == nil {
-		m.st.ws.Defaults = map[string]AgentDefault{}
-	}
-	m.st.ws.Defaults[agent] = d
-	for i := range m.st.ws.Programs {
-		p := &m.st.ws.Programs[i]
-		if p.ID == agent {
-			p.Tunable = mockCaps(agent, d.Driver)
-			p.Model = d.Model
-			p.Wiring = "gateway"
-			if d.Direct {
-				p.Wiring = "direct"
-			}
-		}
-	}
-	m.notify(Change{Kind: "workspace"})
-	return nil
 }
 
 func getJSON(ctx context.Context, c *http.Client, u string, out any) error {

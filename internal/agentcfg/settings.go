@@ -57,6 +57,10 @@ type Settings struct {
 	// (--max-ai-credits); 0 is none.
 	Sandbox      bool    `json:"sandbox,omitempty"`
 	MaxAICredits float64 `json:"max_ai_credits,omitempty"`
+	// RunMode is how Claude Code runs: "save" (省额度, its interactive
+	// mode), "compat" (兼容, -p), or "" by the account (a subscription's
+	// sign-in Save mode, an API key Compatible mode).
+	RunMode string `json:"run_mode,omitempty"`
 }
 
 // Compact says when the agent compacts its conversation by itself.
@@ -79,7 +83,7 @@ func (c *Compact) IsZero() bool {
 func (s Settings) IsZero() bool {
 	return s.Compact.IsZero() && s.MaxTurns == 0 && s.BudgetUSD == 0 && len(s.Dirs) == 0 && s.Instructions == "" &&
 		len(s.Options) == 0 && len(s.Env) == 0 && len(s.Args) == 0 && s.OutputStyle == "" && len(s.AllowedTools) == 0 &&
-		len(s.DisallowedTools) == 0 && !s.HooksOff && s.NetworkAccess == nil && s.ApprovalsReviewer == "" && !s.Sandbox && s.MaxAICredits == 0
+		len(s.DisallowedTools) == 0 && !s.HooksOff && s.NetworkAccess == nil && s.ApprovalsReviewer == "" && !s.Sandbox && s.MaxAICredits == 0 && s.RunMode == ""
 }
 
 // Launch is what a program's settings come to when a session of it
@@ -89,31 +93,23 @@ type Launch struct {
 	Env  map[string]string
 	Args []string
 	// JSONEnv are environment variables holding a JSON object, to merge
-	// into the value the variable already has (Codex's CODEX_CONFIG also
-	// carries the gateway's address).
+	// into the value the variable already has (OpenCode's
+	// OPENCODE_CONFIG_CONTENT).
 	JSONEnv map[string]map[string]any
 	// Dirs go as session/new's additionalDirectories and Prompt as its
 	// systemPrompt (appended), to agents that advertise the capability.
-	// PromptMeta is the _meta to send instead to an agent that does not
-	// advertise systemPrompt but takes the prompt there.
-	Dirs       []string
-	Prompt     string
-	PromptMeta map[string]any
+	Dirs   []string
+	Prompt string
 	// Meta is session/new's (and session/load's) _meta.
 	Meta map[string]any
 	// Options are config options to set after the session opens.
 	Options map[string]any
-	// OwnModel: Meta carries the model and the effort (a built-in
-	// driver), so they are not set again once the session is open.
+	// OwnModel: Meta carries the model and the effort (Paddock's
+	// drivers), so they are not set again once the session is open.
 	// OwnEffort: the effort went on the command line (Copilot), so an
 	// agent without an effort option is no failure.
 	OwnModel  bool
 	OwnEffort bool
-	// LaunchModel: the model went with the launch (the Claude adapter's
-	// SDK option, Codex's config): one of the quota pool's, which the
-	// agent's own model rows do not list. It is not chosen again among
-	// them once the session is open.
-	LaunchModel bool
 	// RouteModel: the model is in the gateway URL the program was
 	// started with (RoutePath): the program goes on naming a model of its
 	// own, and none of its rows is chosen for it.
@@ -160,6 +156,8 @@ type Caps struct {
 	ApprovalsReviewer bool `json:"approvals_reviewer,omitempty"`
 	Sandbox           bool `json:"sandbox,omitempty"`
 	MaxAICredits      bool `json:"max_ai_credits,omitempty"`
+	// RunMode: Claude Code's 运行方式 (Settings.RunMode).
+	RunMode bool `json:"run_mode,omitempty"`
 	// Unverified: the mappings come from the program's documentation;
 	// Paddock has not run the program to see them work. The editor says so
 	// beside each of its fields.
@@ -196,26 +194,24 @@ func CompactCommand(names []string) string {
 	return ""
 }
 
-// Supports says which settings program takes through driver ("" its ACP
-// command, "native" Paddock's built-in driver). program is agentd's id.
-// Claude Code and Codex were seen to work against the program itself, both
-// ways. Goose, Antigravity and Copilot are mapped from their documentation
-// only (Unverified): the editor offers their settings with that said.
-func Supports(program, driver string) Caps {
+// Supports says which settings program takes. program is agentd's id.
+// Claude Code and Codex were seen to work against the program itself
+// through Paddock's drivers. Goose, Antigravity and Copilot are mapped
+// from their documentation only (Unverified): the editor offers their
+// settings with that said.
+func Supports(program string) Caps {
 	switch CanonicalID(program) {
 	case "claude":
 		// Env vars, the autoCompactEnabled, outputStyle and
 		// disableAllHooks settings, --max-turns, --max-budget-usd,
 		// --add-dir, --append-system-prompt, --allowedTools and
-		// --disallowedTools; the adapter takes the same as SDK options.
+		// --disallowedTools.
 		return Caps{Compact: "percent", CompactToggle: true, MaxTurns: true, Budget: true, Dirs: true, Instructions: true,
-			OutputStyle: true, Tools: true, HooksOff: true}
+			OutputStyle: true, Tools: true, HooksOff: true, RunMode: true}
 	case "codex":
 		// model_auto_compact_token_limit, web_search, approvals_reviewer,
 		// sandbox_workspace_write.network_access and .writable_roots are
-		// config keys; the developer instructions go with thread/start
-		// (the built-in driver) or as session/new's systemPrompt (the
-		// adapter).
+		// config keys; the developer instructions go with thread/start.
 		return Caps{Compact: "tokens", Dirs: true, Instructions: true, WebSearch: true, NetworkAccess: true, ApprovalsReviewer: true}
 	case "goose":
 		return Caps{Compact: "fraction", CompactToggle: true, MaxTurns: true, Unverified: true}
@@ -228,18 +224,17 @@ func Supports(program, driver string) Caps {
 }
 
 // Apply turns settings into what a session of program starts with.
-// model, mode and effort are the session's ("" when unset): a built-in
-// driver takes the model and effort at launch, Copilot its effort, and
+// model, mode and effort are the session's ("" when unset): Paddock's
+// drivers (Claude Code, Codex) take the model and effort at launch, Copilot its effort, and
 // Goose and Antigravity the mode they name themselves (mode is the
 // program's own id, which the session keeps only when it is no
 // permission mode of Paddock's).
-func Apply(program, driver, model, mode, effort string, s Settings) Launch {
+func Apply(program, model, mode, effort string, s Settings) Launch {
 	program = CanonicalID(program)
 	l := Launch{Env: map[string]string{}, Options: map[string]any{}}
 	for k, v := range s.Options {
 		l.Options[k] = v
 	}
-	native := driver == "native"
 	skip := func(what string) { l.Skipped = append(l.Skipped, what) }
 	c := s.Compact
 	if c == nil {
@@ -271,69 +266,39 @@ func Apply(program, driver, model, mode, effort string, s Settings) Launch {
 			settings["disableAllHooks"] = true
 		}
 		allow, deny := cleanList(s.AllowedTools), cleanList(s.DisallowedTools)
-		if native {
-			var args []string
-			// Variadic flags: their values end at the next flag.
-			if len(allow) > 0 {
-				args = append(args, append([]string{"--allowedTools"}, allow...)...)
-			}
-			if len(deny) > 0 {
-				args = append(args, append([]string{"--disallowedTools"}, deny...)...)
-			}
-			if len(settings) > 0 {
-				b, _ := json.Marshal(settings)
-				args = append(args, "--settings", string(b))
-			}
-			if s.MaxTurns > 0 {
-				args = append(args, "--max-turns", strconv.Itoa(s.MaxTurns))
-			}
-			if s.BudgetUSD > 0 {
-				args = append(args, "--max-budget-usd", formatFloat(s.BudgetUSD))
-			}
-			for _, d := range dirs {
-				args = append(args, "--add-dir", d)
-			}
-			if s.Instructions != "" {
-				args = append(args, "--append-system-prompt", s.Instructions)
-			}
-			args = append(args, s.Args...)
-			l.Meta = paddockMeta(model, effort, args, nil, "")
-			l.OwnModel = true
-			break
-		}
-		// The adapter passes _meta.claudeCode.options to the Agent SDK.
-		opts := map[string]any{}
-		if len(settings) > 0 {
-			opts["settings"] = settings
-		}
+		var args []string
+		// Variadic flags: their values end at the next flag.
 		if len(allow) > 0 {
-			opts["allowedTools"] = allow
+			args = append(args, append([]string{"--allowedTools"}, allow...)...)
 		}
 		if len(deny) > 0 {
-			opts["disallowedTools"] = deny
+			args = append(args, append([]string{"--disallowedTools"}, deny...)...)
+		}
+		if len(settings) > 0 {
+			b, _ := json.Marshal(settings)
+			args = append(args, "--settings", string(b))
 		}
 		if s.MaxTurns > 0 {
-			opts["maxTurns"] = s.MaxTurns
+			args = append(args, "--max-turns", strconv.Itoa(s.MaxTurns))
 		}
 		if s.BudgetUSD > 0 {
-			opts["maxBudgetUsd"] = s.BudgetUSD
+			args = append(args, "--max-budget-usd", formatFloat(s.BudgetUSD))
 		}
-		// A pool model goes as the SDK's model option (claude --model):
-		// the adapter's own rows list Claude's models alone and would
-		// match claude/claude-opus-5-5 to its opus row, which is not the
-		// pool's. Its environment's ANTHROPIC_MODEL it would match too.
-		if PoolModel(model) {
-			opts["model"] = model
-			l.LaunchModel = true
+		for _, d := range dirs {
+			args = append(args, "--add-dir", d)
 		}
-		if len(opts) > 0 {
-			l.Meta = map[string]any{"claudeCode": map[string]any{"options": opts}}
-		}
-		l.Dirs, l.Prompt = dirs, s.Instructions
 		if s.Instructions != "" {
-			l.PromptMeta = map[string]any{"systemPrompt": map[string]any{"append": s.Instructions}}
+			args = append(args, "--append-system-prompt", s.Instructions)
 		}
-		l.Args = append(l.Args, s.Args...)
+		args = append(args, s.Args...)
+		l.Meta = paddockMeta(model, effort, args, nil, "")
+		if m := strings.TrimSpace(s.RunMode); m == "save" || m == "compat" {
+			if l.Meta == nil {
+				l.Meta = map[string]any{"paddock": map[string]any{}}
+			}
+			l.Meta["paddock"].(map[string]any)["runMode"] = m
+		}
+		l.OwnModel = true
 	case "codex":
 		// https://developers.openai.com/codex/config-reference
 		cfg := map[string]any{}
@@ -361,56 +326,17 @@ func Apply(program, driver, model, mode, effort string, s Settings) Launch {
 		if s.BudgetUSD > 0 {
 			skip("budget")
 		}
-		if native {
-			var args []string
-			if len(dirs) > 0 {
-				b, _ := json.Marshal(dirs) // a JSON array of strings is a TOML one
-				args = append(args, "-c", "sandbox_workspace_write.writable_roots="+string(b))
-			}
-			if s.NetworkAccess != nil {
-				args = append(args, "-c", "sandbox_workspace_write.network_access="+strconv.FormatBool(*s.NetworkAccess))
-			}
-			args = append(args, s.Args...)
-			l.Meta = paddockMeta(model, effort, args, cfg, s.Instructions)
-			l.OwnModel = true
-			break
-		}
-		sw := map[string]any{}
+		var args []string
 		if len(dirs) > 0 {
-			sw["writable_roots"] = dirs
+			b, _ := json.Marshal(dirs) // a JSON array of strings is a TOML one
+			args = append(args, "-c", "sandbox_workspace_write.writable_roots="+string(b))
 		}
 		if s.NetworkAccess != nil {
-			sw["network_access"] = *s.NetworkAccess
+			args = append(args, "-c", "sandbox_workspace_write.network_access="+strconv.FormatBool(*s.NetworkAccess))
 		}
-		if len(sw) > 0 {
-			cfg["sandbox_workspace_write"] = sw
-		}
-		// The model goes as the config's model: what thread/start and
-		// thread/resume are given, so a resumed thread goes on with the
-		// model it recorded rather than Codex's default (which Codex warns
-		// of). A Codex model of the pool (codex/gpt-6-luna) goes as itself,
-		// as the row the session then runs (the gateway serves it from the
-		// pool); any other pool model as the ref, with its effort, since
-		// the adapter's model option takes only the models Codex lists.
-		if model != "" && model != "default" {
-			if id, ok := strings.CutPrefix(model, "codex/"); ok && id != "" {
-				cfg["model"] = id
-			} else {
-				cfg["model"] = model
-			}
-		}
-		if PoolModel(model) && cfg["model"] == model {
-			if effort != "" {
-				cfg["model_reasoning_effort"] = effort
-				l.OwnEffort = true
-			}
-			l.LaunchModel = true
-		}
-		if len(cfg) > 0 {
-			l.JSONEnv = map[string]map[string]any{"CODEX_CONFIG": cfg}
-		}
-		l.Prompt = s.Instructions
-		l.Args = append(l.Args, s.Args...)
+		args = append(args, s.Args...)
+		l.Meta = paddockMeta(model, effort, args, cfg, s.Instructions)
+		l.OwnModel = true
 	case "goose":
 		// GOOSE_AUTO_COMPACT_THRESHOLD: a float between 0.0 and 1.0,
 		// disabled at 0.0; GOOSE_MAX_TURNS: an integer.
@@ -506,7 +432,7 @@ func Apply(program, driver, model, mode, effort string, s Settings) Launch {
 		general(&l, s, dirs, skip) // so is this program's
 	}
 	// What a program has no field for is said, not dropped silently.
-	caps := Supports(program, driver)
+	caps := Supports(program)
 	for _, x := range []struct {
 		set  bool
 		has  bool

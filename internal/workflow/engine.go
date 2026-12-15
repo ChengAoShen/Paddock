@@ -228,9 +228,12 @@ func Open(opts Options) (*Engine, error) {
 		runs: map[string]*runCtl{}, pending: map[string]Pending{}}
 	e.ctx, e.cancel = context.WithCancel(context.Background())
 	// Schedules, triggers and watches saved by an older Paddock become
-	// rules; loops still going end (the session goal replaced them).
-	if err := e.migrate(); err != nil {
-		e.log.Warn("workflow: moving schedules, triggers and watches to rules", "err", err)
+	// rules; loops still going end (the session goal replaced them). Once:
+	// the old tables go with it.
+	if d.oldTables() {
+		if err := e.migrate(); err != nil {
+			e.log.Warn("workflow: moving schedules, triggers and watches to rules", "err", err)
+		}
 	}
 	if ps, err := listJSON[Pending](d, "approvals"); err == nil {
 		for _, p := range ps {

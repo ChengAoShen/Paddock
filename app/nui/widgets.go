@@ -432,7 +432,7 @@ type DropdownOpts struct {
 	Icon        string // an icon before the choice
 	Width       float32
 	// Field gives it the field's material and the width of its cell, the
-	// chevron at the end (.dd.nt-dd: the start page's member rows).
+	// chevron at the end (.dd.nt-dd: the member rows of a draft).
 	Field bool
 	// Text is shown in the button instead of the choice's label (a short
 	// name in a narrow toolbar); IconOnly shows Icon and the chevron alone.
@@ -629,11 +629,73 @@ var pulseEpoch = time.Now()
 // Element.Loop keeps the window building its whole view at each of the
 // display's refreshes for as long as the dot shows, which made typing in
 // a working conversation wait on those builds.
+//
+// It steps at pulseFPS, plenty for a slow pulse, rather than at the
+// display's rate. While the system asks for less motion (Reduce Motion),
+// or its window is not shown (a phone's tab out of sight), the dot stays
+// still and asks for no frames.
 func PulseDot(c *ui.Context, size float32, col ui.Color, lo float32, period time.Duration) ui.Element {
 	ease := ui.Bounce(ui.EaseInOut)
+	shown := ViewShown()
 	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+		if p.Preferences().ReduceMotion || !shown() {
+			p.Fill(r, col, r.W/2)
+			return
+		}
 		t := float32(p.Now().Sub(pulseEpoch)%period) / float32(period)
 		p.Fill(r, col.Alpha(lo+(1-lo)*ease(t)), r.W/2)
-		p.AnimationFrameRate(30)
+		p.AnimationFrameRate(pulseFPS)
 	})
+}
+
+// pulseFPS is how many times a second a working dot steps.
+const pulseFPS = 12
+
+// TickText is a line of text that changes with time, as "Working for
+// 4 min 42 s" or a code's 9:59: the drawing changes it, not the view. at
+// gives the text at a moment and how long until it changes (0: it does
+// not). The view builds the line once, at the text's width then; each
+// change repaints it alone. A text that grows wider than the line builds
+// the view again, so the line takes its new width. Out of view, or in a
+// window out of sight, it asks for nothing; it draws the current text
+// when it shows again.
+//
+// The text is the element's label, as of the build.
+func TickText(c *ui.Context, size float32, col ui.Color, font string, at func(now time.Time) (string, time.Duration)) ui.Element {
+	s, _ := at(c.Now())
+	w, h := c.MeasureText(0, ui.Span{Text: s, Size: size, Font: font})
+	shown := ViewShown()
+	return ui.Box(c).Width(w).Height(h).MinWidth(0).Shrink(1).Label(s).Draw(func(p *ui.Painter, r ui.Rect) {
+		now := p.Now()
+		s, next := at(now)
+		f := ui.Font{Family: font, Size: size}
+		if f.Family == "" {
+			f.Family = p.Theme().Font
+		}
+		gs := ui.Shape(s, f)
+		gw := float32(0)
+		for _, g := range gs {
+			gw = max(gw, g.X+g.Advance)
+		}
+		if gw > w+0.5 {
+			c.Invalidate() // wider than the line: lay it out again
+		}
+		m := f.Metrics()
+		y := r.Y + (r.H-(m.Ascent+m.Descent))/2 + m.Ascent
+		p.Clip(r, 0, func() { p.Glyphs(gs, r.X, y, col) })
+		if next > 0 && shown() {
+			p.After(next)
+		}
+	})
+}
+
+// NextSecond is how long from now until a span counted from start
+// rounds to its next whole second: when a "12 s" made of now.Sub(start),
+// rounded, turns "13 s".
+func NextSecond(start, now time.Time) time.Duration {
+	d := now.Sub(start) + time.Second/2
+	if d < 0 {
+		return -d%time.Second + time.Millisecond
+	}
+	return time.Second - d%time.Second + time.Millisecond
 }

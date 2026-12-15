@@ -256,8 +256,9 @@ var unreadRetries = []time.Duration{15 * time.Second, 60 * time.Second}
 // SaveEvery is how often Run saves the accounts' state (when it changed).
 var SaveEvery = 30 * time.Second
 
-// UsageEvery is how often Run reads every account's usage. The first read
-// is at start, and the Subscriptions page asks for one when what it shows
+// UsageEvery is how often Run reads every account's usage while someone
+// looks at it (usagewhen.go; IdleUsageEvery when nobody does). The first
+// read is at start, and the Quotas page asks for one when what it shows
 // is older than this (POST /paddock/usage/refresh).
 var UsageEvery = 5 * time.Minute
 
@@ -284,6 +285,16 @@ const renewLag = 5 * time.Second
 // untilRenewal is how long until the next account's rest ends or used-up
 // window renews (pool.State.Renews), plus renewLag; an hour when none.
 func (g *Gateway) untilRenewal(now time.Time) time.Duration {
+	next := g.nextRenewal(now)
+	if next.IsZero() {
+		return time.Hour
+	}
+	return next.Sub(now) + renewLag
+}
+
+// nextRenewal is when the next account's rest ends or used-up window
+// renews; zero when none does.
+func (g *Gateway) nextRenewal(now time.Time) time.Time {
 	var next time.Time
 	for _, p := range g.provs() {
 		for _, a := range p.Accounts() {
@@ -292,10 +303,7 @@ func (g *Gateway) untilRenewal(now time.Time) time.Duration {
 			}
 		}
 	}
-	if next.IsZero() {
-		return time.Hour
-	}
-	return next.Sub(now) + renewLag
+	return next
 }
 
 // Usage is implemented by providers that can ask how much of a plan is left.
@@ -316,8 +324,8 @@ func (g *Gateway) Close() {
 // Run keeps state saved and plan usage fresh until ctx ends, then saves once more.
 func (g *Gateway) Run(ctx context.Context, statePath string) {
 	defer func() {
-		if g.share.store != nil {
-			_ = g.share.store.Flush() // what borrowing machines used, not yet written
+		if g.lend.store != nil {
+			_ = g.lend.store.Flush() // what borrowing machines used, not yet written
 		}
 	}()
 	if statePath != "" {
@@ -331,6 +339,7 @@ func (g *Gateway) Run(ctx context.Context, statePath string) {
 	// minutes later with the pages showing no usage meanwhile.
 	retries := slices.Clone(unreadRetries)
 	retry := time.NewTimer(time.Hour)
+	retry.Stop() // set only for a retry (it fired an extra read at the hour)
 	defer retry.Stop()
 	next := func() {
 		if len(retries) > 0 && g.unread() {
@@ -340,8 +349,8 @@ func (g *Gateway) Run(ctx context.Context, statePath string) {
 	}
 	next()
 	save := time.NewTicker(SaveEvery)
-	usage := time.NewTicker(UsageEvery)
-	warm := time.NewTicker(time.Minute)
+	usage := time.NewTimer(g.untilUsage(pool.Now()))
+	warm := time.NewTimer(g.untilWarm(pool.Now(), time.Minute)) // warmup.go
 	defer save.Stop()
 	defer usage.Stop()
 	defer warm.Stop()
@@ -350,15 +359,20 @@ func (g *Gateway) Run(ctx context.Context, statePath string) {
 	renew := time.NewTimer(time.Hour)
 	defer renew.Stop()
 	for {
+		renewing := !g.nextRenewal(pool.Now()).IsZero()
 		renew.Reset(g.untilRenewal(pool.Now()))
+		usage.Reset(g.untilUsage(pool.Now()))
 		select {
 		case <-retry.C:
 			poll()
 			next()
 		case <-renew.C:
-			poll()
+			if renewing { // not the hourly look when nothing waits
+				poll()
+			}
 		case now := <-warm.C:
 			g.WarmUp(ctx, now)
+			warm.Reset(g.untilWarm(pool.Now(), warmRetry))
 		case <-ctx.Done():
 			if err := g.SaveState(statePath); err != nil {
 				g.log.Warn("saving state failed", "err", err)
@@ -371,7 +385,11 @@ func (g *Gateway) Run(ctx context.Context, statePath string) {
 				g.log.Warn("saving state failed", "err", err)
 			}
 		case <-usage.C:
-			poll()
+			if g.untilUsage(pool.Now()) == 0 {
+				poll()
+			}
+		case <-g.uw.wakeC():
+			// someone started looking: the timer is set again above
 		}
 	}
 }

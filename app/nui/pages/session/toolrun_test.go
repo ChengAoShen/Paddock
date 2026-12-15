@@ -16,12 +16,12 @@ func TestToolTitleDropsCd(t *testing.T) {
 		"cd /tmp":                             "cd /tmp",
 		"npm test\nnpm run build":             "npm test …",
 	} {
-		got := toolTitle(dir, &client.ToolCall{Kind: "execute", Title: in})
+		got := toolTitle(dir, "", &client.ToolCall{Kind: "execute", Title: in})
 		if got != want {
 			t.Errorf("toolTitle(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if got := toolTitle(dir, &client.ToolCall{Kind: "read", Title: "cd x && y"}); got != "cd x && y" {
+	if got := toolTitle(dir, "", &client.ToolCall{Kind: "read", Title: "cd x && y"}); got != "cd x && y" {
 		t.Errorf("a read's title changed: %q", got)
 	}
 }
@@ -84,5 +84,17 @@ func TestStepRunTakesThoughts(t *testing.T) {
 	live := []client.Item{step("a"), step("b"), step("c"), thought("now")}
 	if j, _ := stepRunAt(live, 0, nil, true); j != 3 {
 		t.Errorf("a running thought joined the run: %d", j)
+	}
+}
+
+// The home folder left out of a command's paths is the one of the machine
+// the conversation runs on, not this device's.
+func TestToolTitleMachineHome(t *testing.T) {
+	tc := &client.ToolCall{Kind: "execute", Title: "ls /Users/hub/notes"}
+	if got := toolTitle("/w", "/Users/hub", tc); got != "ls ~/notes" {
+		t.Errorf("with the Hub's home: %q", got)
+	}
+	if got := toolTitle("/w", "", tc); got != "ls /Users/hub/notes" {
+		t.Errorf("with no home known: %q", got)
 	}
 }

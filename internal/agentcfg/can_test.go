@@ -21,7 +21,7 @@ func TestCanRecords(t *testing.T) {
 		if a.NoMCP && c.TeamTools {
 			t.Errorf("%s: NoMCP but team tools", a.ID)
 		}
-		if (a.GatewayOnly || len(a.ACP) == 0) && c.Sessions {
+		if (a.GatewayOnly || !a.Runs()) && c.Sessions {
 			t.Errorf("%s: sessions it cannot have", a.ID)
 		}
 	}

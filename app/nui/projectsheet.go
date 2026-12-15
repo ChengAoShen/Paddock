@@ -15,7 +15,8 @@ import (
 // repository's workspaces): every worktree of the project, Paddock's and
 // Claude Code's, with its branch, conversation, state, ahead/behind and
 // uncommitted files, and the actions of docs/WORKTREES.md (open, archive,
-// delete, pin). Above them, the project's setup command and its last run.
+// delete, pin). Above them, the project's setup command and its last run,
+// and whether agents of other teams may message its agents.
 
 // projSheet is the open sheet of one project.
 type projSheet struct {
@@ -26,8 +27,11 @@ type projSheet struct {
 	cmd, cmdFrom string
 	cmdRead      bool
 	saving       bool
-	err          string
-	ask          *sheetAsk
+	// others is whether other teams may message its agents, as shown
+	// (othersRead once the Hub's answer is in).
+	others, othersRead bool
+	err                string
+	ask                *sheetAsk
 }
 
 // sheetAsk is an action that asks first: archive or delete would lose work.
@@ -49,10 +53,14 @@ func (a *App) OpenProjectWorktrees(p client.Project) {
 	a.projSheet = projSheet{open: true, project: p}
 	a.Reload(projWTKey(p.ID))
 	a.Reload(projSetupKey(p.ID))
+	a.Reload(projSettingsKey(p.ID))
 }
 
 func projWTKey(id string) string    { return "projwt:" + id }
 func projSetupKey(id string) string { return "projsetup:" + id }
+func projSettingsKey(id string) string {
+	return "projsettings:" + id
+}
 
 // WorktreeStateText is a worktree's state in words.
 func WorktreeStateText(state string) string {
@@ -120,12 +128,25 @@ func (a *App) projSheetOverlay(c *ui.Context) {
 		}
 		return api.ProjectSetup(ctx, p.ID)
 	})
+	set := Load(a, projSettingsKey(p.ID), func(ctx context.Context, src client.Source) (client.ProjectSettings, error) {
+		api, ok := src.(client.ProjectSettingsAPI)
+		if !ok {
+			return client.ProjectSettings{}, client.ErrUnsupported
+		}
+		return api.ProjectSettings(ctx, p.ID)
+	})
+	if set.Ready && set.Err == nil && !s.othersRead {
+		s.others, s.othersRead = set.Value.AllowOtherTeams, true
+	}
 	if setup.Ready && setup.Err == nil && !s.cmdRead {
 		s.cmd, s.cmdFrom, s.cmdRead = setup.Value.Command, setup.Value.Command, true
 	}
 	SheetDialog(c, &s.open, T("Project worktrees")+" · "+p.Name, 640, func() {
 		ui.Column(c).Gap(14).Children(func() {
 			a.setupSection(c, k, s, setup)
+			if s.othersRead {
+				a.othersSection(c, k, s)
+			}
 			a.worktreeSection(c, k, s, wts)
 			if s.err != "" {
 				ErrorText(c, s.err)
@@ -163,6 +184,42 @@ func (a *App) setupSection(c *ui.Context, k *Tokens, s *projSheet, setup Data[cl
 		if setup.Ready && setup.Err == nil && setup.Value.Last != nil {
 			lastRun(c, k, *setup.Value.Last)
 		}
+	})
+}
+
+// othersSection is the switch for messages between this project's agents
+// and agents of other teams.
+func (a *App) othersSection(c *ui.Context, k *Tokens, s *projSheet) {
+	ui.Column(c.Key("others")).Gap(6).Children(func() {
+		sectionHead(c, k, T("Other teams"),
+			T("Agents of other teams and projects can send messages to this project's agents, and its agents to them. Only messages: they cannot give each other tasks or answer each other's approvals."), 0)
+		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+			label := T("Messages between this project's agents and other teams")
+			if Toggle(c, &s.others).Label(label).Changed() {
+				a.saveOthers(s)
+			}
+			ui.Text(c, label).FontSize(FSSm).TextColor(k.Text).Wrap().Grow(1).MinWidth(0)
+		})
+	})
+}
+
+func (a *App) saveOthers(s *projSheet) {
+	s.err = ""
+	id, on := s.project.ID, s.others
+	a.DoErr(func(ctx context.Context, src client.Source) error {
+		api, ok := src.(client.ProjectSettingsAPI)
+		if !ok {
+			return client.ErrUnsupported
+		}
+		_, err := api.SetProjectSettings(ctx, id, client.ProjectSettings{AllowOtherTeams: on})
+		return err
+	}, func(err error) {
+		if err != nil {
+			s.others = !on
+			s.err = ErrText(err)
+			return
+		}
+		a.Reload(projSettingsKey(id))
 	})
 }
 

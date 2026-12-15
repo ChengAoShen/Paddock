@@ -11,12 +11,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // longAll gives every session the long history.
 type longAll struct {
-	*client.Mock
+	*sample.Mock
 	history []client.Item
 }
 
@@ -48,7 +49,7 @@ func TestHeapPerConversation(t *testing.T) {
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
 
-	m := client.NewMock(false)
+	m := sample.New(false)
 	src := longAll{Mock: m, history: longHistory(25)} // ~300 items, as the Hub's window
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: "/", Sync: true})

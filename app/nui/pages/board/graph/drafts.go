@@ -7,7 +7,7 @@ package graph
 // is a dashed card, as a planned teammate is, kept by the Hub so every
 // device shows it, running nothing until it is launched. Selecting it
 // opens its editor in the side panel (or the floating card): name,
-// program, model, mode, effort and machine (the start page's row),
+// program, model, mode, effort and machine (one member row),
 // folder, duty, what it may do, first task, role and when it sleeps. Its
 // menu launches it, sets its role, adds an advisor for it or deletes it;
 // a tree with drafts has "Launch" in its head. A phone only shows them.
@@ -21,6 +21,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 	"paddock/app/nui/newmenu"
 )
 
@@ -29,8 +30,7 @@ const draftSave = nui.FormSyncDelay
 
 // draftEd is the draft being edited: its fields as the person has them
 // (Local) and as the Hub last confirmed them (Base), kept by the form
-// rule every saving form goes by (nui.FormSync), and the start page's
-// member row (m).
+// rule every saving form goes by (nui.FormSync), and its member row (m).
 type draftEd struct {
 	nui.FormSync[client.Draft]
 	m client.Member
@@ -603,7 +603,7 @@ func (g *gview) draftBody(a *client.Agent) {
 	})
 	if parent := g.findAgent(d.Parent); parent != nil {
 		field(nui.T("Works under"), func() {
-			ui.Row(c).Gap(8).Padding(0, 12).MinHeight(32).Radius(nui.RBtn).Background(k.Well).AlignItems(ui.Center).Children(func() {
+			kit.Well(c, ui.Row(c).Gap(8).Padding(0, 12).MinHeight(32), nui.RBtn).AlignItems(ui.Center).Children(func() {
 				nui.Logo(c, parent.Icon, parent.ProgramName, 14)
 				ui.Text(c, nui.RoleName(*parent)).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1)
 			})

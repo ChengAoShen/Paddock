@@ -27,6 +27,8 @@ import (
 //	GET  /v1/sessions/{id}                        one session's Meta
 //	POST /v1/sessions/{id}/prompt                 send a message (PromptRequest)
 //	GET  /v1/sessions/{id}/events?since=N         event stream (SSE; Last-Event-ID works)
+//	GET  /v1/sessions/{id}/items?since=N&lang=zh  the conversation folded (SSE of convfold.Patch; items.go)
+//	GET  /v1/sessions/{id}/items/older?before=i42&limit=N&lang=zh  the items a window let go
 //	DELETE /v1/sessions/{id}/queue/{qid}          take a waiting message back
 //	POST /v1/sessions/{id}/queue/{qid}/send       send a waiting message now (QueueSendRequest)
 //	POST /v1/sessions/{id}/queue/{qid}/move       reorder the waiting messages (QueueMoveRequest)
@@ -76,14 +78,13 @@ func (m *Manager) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /v1/sessions", func(w http.ResponseWriter, r *http.Request) {
 		list, err := m.Sessions()
-		if r.URL.Query().Get("side") == "" {
-			// A side thread is its parent's business, not the board's.
-			list = slices.DeleteFunc(list, func(x Meta) bool { return x.SideOf != "" })
-		}
-		if r.URL.Query().Get("secretary") == "" {
-			// The secretary is the Hub's own conversation, in no list.
-			list = slices.DeleteFunc(list, func(x Meta) bool { return x.Role == RoleSecretary })
-		}
+		// A Hidden Bot (a side thread, the secretary) is in no list unless
+		// its kind is asked for (?side=1, ?secretary=1).
+		q := r.URL.Query()
+		list = slices.DeleteFunc(list, func(x Meta) bool {
+			g := GrantsOf(x)
+			return g.Hidden && q.Get(g.ListParam) == ""
+		})
 		if list == nil {
 			list = []Meta{}
 		}
@@ -143,6 +144,18 @@ func (m *Manager) Handler() http.Handler {
 		meta, err := m.SetConfig(r.Context(), r.PathValue("id"), req)
 		reply(w, meta, err)
 	})
+	mux.HandleFunc("POST /v1/sessions/{id}/account", func(w http.ResponseWriter, r *http.Request) {
+		// {"account": "provider/account" | "auto"}: a direct session's
+		// account from the next turn on (accounts.go)
+		var req struct {
+			Account string `json:"account"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		meta, err := m.SetAccount(r.Context(), r.PathValue("id"), strings.TrimSpace(req.Account))
+		reply(w, meta, err)
+	})
 	mux.HandleFunc("POST /v1/sessions/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
 		// No body, or an empty one, is the cancel there always was: the
 		// queue goes with the turn.
@@ -181,6 +194,9 @@ func (m *Manager) Handler() http.Handler {
 		reply(w, ok, m.Goal(r.Context(), r.PathValue("id"), req))
 	})
 	mux.HandleFunc("GET /v1/sessions/{id}/events", m.serveEvents)
+	mux.HandleFunc("GET /v1/changes", m.serveChanges)
+	mux.HandleFunc("GET /v1/sessions/{id}/items", m.serveItems)
+	mux.HandleFunc("GET /v1/sessions/{id}/items/older", m.serveOlderItems)
 	mux.HandleFunc("GET /v1/sessions/{id}/checkpoints", func(w http.ResponseWriter, r *http.Request) {
 		list, err := m.Checkpoints(r.PathValue("id"))
 		reply(w, list, err)
@@ -266,7 +282,7 @@ func (m *Manager) Handler() http.Handler {
 	for _, f := range routes {
 		f(mux)
 	}
-	return localOnly(mux)
+	return localOnly(m.signalWrites(mux))
 }
 
 var ok = map[string]bool{"ok": true}

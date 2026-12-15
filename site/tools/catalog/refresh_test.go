@@ -579,8 +579,8 @@ func TestListsMakeThePublishedCatalog(t *testing.T) {
 	if !bytes.Equal(made, pub) {
 		t.Fatal("data/ does not make site/catalog/v1.json: run go run ./site/tools/catalog")
 	}
-	sample, _ := os.ReadFile("../../../app/client/sample_catalog.json")
+	sample, _ := os.ReadFile("../../../app/client/sample/sample_catalog.json")
 	if !bytes.Equal(sample, pub) {
-		t.Fatal("app/client/sample_catalog.json differs from site/catalog/v1.json")
+		t.Fatal("app/client/sample/sample_catalog.json differs from site/catalog/v1.json")
 	}
 }

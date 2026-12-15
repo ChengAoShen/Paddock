@@ -21,7 +21,7 @@ Its actions (**Rename…**, **Set as Hub…**, **Terminal**, **Reconnect**, **Lo
 
 ## Invite a machine with a code {#invite}
 
-For a machine the Hub cannot reach (behind a firewall, a cloud VM): **Add a machine › Invite it with a code**. Install Paddock there and run the command the page shows (`paddock node join …`). The machine then reaches the Hub by itself and runs Agents for it.
+For a machine the Hub cannot reach (behind a firewall, a cloud VM): **Add a machine › Invite it with a code**. Install Paddock there and run the command the page shows (`paddock hub join …`). The machine then reaches the Hub by itself and runs Agents for it.
 
 ## A second computer {#second}
 
@@ -40,10 +40,8 @@ On Linux and macOS the services run until that machine restarts. On Windows, Pad
 With the [command-line program](install#cli):
 
 ```
-./paddock gateway &          # the model gateway (keep it running: nohup, tmux, a service)
-./paddock agentd --detach    # the agent service, in the background
-./paddock hub &              # serves paired devices (local network + encrypted relay)
-./paddock pair --perm full   # prints a pairing link for the app
+./paddock hub start &        # the whole Hub in one process: gateway, agent service, devices (keep it running: nohup, tmux, a service)
+./paddock devices pair --perm full   # prints a pairing link for the app
 ```
 
 Paste the link into the app (**Join a network** when it first opens, or on the Devices page).

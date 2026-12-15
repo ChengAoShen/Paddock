@@ -57,7 +57,7 @@ type drawer struct {
 
 func newDrawer(w *client.Workspace, p *nui.Page) *drawer {
 	d := &drawer{mode: drNew, open: true, when: whenTime, at: timeRepeat, wasRule: true,
-		rule: newEditor(w, client.AutoRule{}), ev: newEventEditor(client.Event{StartPolicy: "when_quota", DeadlineAt: time.Now().Add(4 * time.Hour)})}
+		rule: newEditor(w, client.AutoRule{}), ev: newEventEditor(client.Deadline{StartPolicy: "when_quota", DeadlineAt: time.Now().Add(4 * time.Hour)})}
 	return d
 }
 
@@ -66,7 +66,7 @@ func ruleDrawer(w *client.Workspace, r client.AutoRule) *drawer {
 	return &drawer{mode: drRule, open: true, rule: e}
 }
 
-func eventDrawer(e client.Event) *drawer {
+func eventDrawer(e client.Deadline) *drawer {
 	return &drawer{mode: drEvent, open: true, ev: newEventEditor(e)}
 }
 
@@ -366,7 +366,7 @@ func drawerFoot(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d *d
 			if e.Status != "done" && nui.Btn(c, nui.T("Mark done"), "", nui.BtnDefault, nui.BtnSm).Disabled(d.ev.busy).Clicked() {
 				id := e.ID
 				runEvent(p, &d.ev.busy, func(ctx context.Context, api client.WorkspaceAPI) error {
-					_, err := api.UpdateEvent(ctx, id, map[string]any{"status": "done"})
+					_, err := api.UpdateDeadline(ctx, id, map[string]any{"status": "done"})
 					return err
 				}, func() { d.open = false })
 			}
@@ -437,7 +437,7 @@ func deleteIt(p *nui.Page, st *state, d *drawer) {
 		do(p, st, func(ctx context.Context, x client.WorkspaceAPI) error { return x.DeleteAutoRule(ctx, id) }, func() { d.open = false })
 	case drEvent:
 		id := d.ev.event.ID
-		runEvent(p, &d.ev.busy, func(ctx context.Context, api client.WorkspaceAPI) error { return api.DeleteEvent(ctx, id) },
+		runEvent(p, &d.ev.busy, func(ctx context.Context, api client.WorkspaceAPI) error { return api.DeleteDeadline(ctx, id) },
 			func() { d.open = false })
 	}
 }
@@ -474,7 +474,7 @@ func otherRunsOf(rules []client.AutoRule, runs []client.AutoRuleRun) []client.Au
 const eventDT = "2006-01-02 15:04"
 
 type eventEditor struct {
-	event            client.Event
+	event            client.Deadline
 	deadline, buffer string
 	// zone is what the deadline is typed in: 我的时区 (set on the first
 	// frame, when the workspace is known); who is 交给谁.
@@ -484,7 +484,7 @@ type eventEditor struct {
 	err  string
 }
 
-func newEventEditor(e client.Event) *eventEditor {
+func newEventEditor(e client.Deadline) *eventEditor {
 	return &eventEditor{event: e, deadline: e.DeadlineAt.Local().Format(eventDT), buffer: strconv.Itoa(e.BufferMinutes)} // retyped in 我的时区 on its first frame
 }
 
@@ -571,7 +571,7 @@ func friday(now time.Time) time.Time {
 }
 
 // eventStatus is an existing event's state and what it links to.
-func eventStatus(c *ui.Context, p *nui.Page, w *client.Workspace, e client.Event) {
+func eventStatus(c *ui.Context, p *nui.Page, w *client.Workspace, e client.Deadline) {
 	ui.Row(c).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
 		kit.Pill(c, statusWord(e.Status), statusState(e.Status))
 		if e.TaskID != "" && nui.Btn(c, nui.T("Open task"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
@@ -593,7 +593,7 @@ func eventStatus(c *ui.Context, p *nui.Page, w *client.Workspace, e client.Event
 }
 
 // eventRead is an event for a device that may not change it.
-func eventRead(c *ui.Context, w *client.Workspace, e client.Event) {
+func eventRead(c *ui.Context, w *client.Workspace, e client.Deadline) {
 	field := func(label, text string) {
 		if text == "" {
 			return
@@ -669,10 +669,10 @@ func saveEvent(p *nui.Page, edit *eventEditor, done func()) {
 	edit.err = ""
 	runEvent(p, &edit.busy, func(ctx context.Context, api client.WorkspaceAPI) error {
 		if e.ID == "" {
-			_, err := api.CreateEvent(ctx, e)
+			_, err := api.CreateDeadline(ctx, e)
 			return err
 		}
-		_, err := api.UpdateEvent(ctx, e.ID, map[string]any{
+		_, err := api.UpdateDeadline(ctx, e.ID, map[string]any{
 			"title": e.Title, "project_id": e.ProjectID, "description": e.Description,
 			"deliverable_spec": e.DeliverableSpec, "deadline_at": e.DeadlineAt,
 			"start_policy": e.StartPolicy, "buffer_minutes": e.BufferMinutes, "auto_approve": e.AutoApprove,

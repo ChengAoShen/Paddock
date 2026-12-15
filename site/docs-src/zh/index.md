@@ -1,6 +1,6 @@
 # Paddock 是什么
 
-Paddock 把编程 Agent 组成团队来用。Claude Code、Codex、Kimi Code、OpenCode 等 Agent 程序在你的项目里一起干活，你在一个窗口里，或者在手机上，看着它们、审批它们、给它们指方向。你所有的订阅和 API Key 放进一个额度池：一个账号用完了，下一个接上。
+Paddock 让你一眼看懂 Agent 团队在做什么：只看汇报，不翻对话。Claude Code、Codex、Kimi Code、OpenCode 等 Agent 程序在你的项目里组成一个团队，每个 Agent 做完一件活就交一份汇报；你在汇报页或手机上看卡片，接受、退回，或者回答卡住的那一个。当老板，不当监工。账号一个用完，下一个自动接上。
 
 Paddock 不取代这些程序。程序自己能做的（它自己的目标、审查命令、子 Agent、网页搜索），Paddock 只转达和显示。Paddock 只做跨程序的事：团队、额度池和路由、从一个程序交接到另一个程序，以及你的机器和手机。
 
@@ -16,7 +16,7 @@ Paddock 不取代这些程序。程序自己能做的（它自己的目标、审
 
 侧栏分两组。**工作**：总览、团队看板、对话、计划、交付物。**资源**：额度、路由、Agent 程序、设备、扩展。下面是项目树，最上面固定着秘书 Bot；最底下是设置。
 
-- **日常使用**：[总览](overview)和秘书 Bot、[对话](conversations)、[团队](teams)、[看板和关系图](board)、[计划和规则](rules)、[交付物](deliverables)、[工作目录](worktrees)、[额度](subscriptions)、[路由](routing)、[Agent 程序](agents)和[扩展](extensions)。
+- **日常使用**：[总览](overview)和秘书 Bot、[对话](conversations)、[团队](teams)、[看板和关系图](board)、[计划和规则](plan)、[交付物](deliverables)、[工作目录](worktrees)、[额度](quotas)、[路由](routing)、[Agent 程序](agents)和[扩展](extensions)。
 - **机器和手机**：[Hub 和机器](hub)、[手机](phone)、[网络代理](proxy)。
 - **参考**：[快捷键](shortcuts)、[命令行](cli)、[数据存在哪](data)、[隐私与安全](privacy)、[排查问题](troubleshooting)和[常见问题](faq)。
 

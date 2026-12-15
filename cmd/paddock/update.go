@@ -16,8 +16,18 @@ import (
 	"paddock/internal/selfupdate"
 )
 
+const updateUsage = `paddock update: update this Paddock CLI to the latest release
+
+Usage:
+  paddock update [--check]
+
+The release is checked with Paddock's release key before it replaces this
+file; the Hub services started from it restart on the new release.
+  --check    only say whether a newer release is available`
+
 func init() {
-	register("update", "paddock update [--check]: update this Paddock CLI to the latest release, checked with Paddock's release key, and restart its services", runUpdate)
+	register(&command{name: "update", group: groupHub, usage: updateUsage,
+		summary: "update Paddock to the latest signed release", run: runUpdate})
 }
 
 // checkText is what `paddock update` says before it updates, and whether
@@ -44,6 +54,10 @@ func cliUpdater(log *slog.Logger) *selfupdate.CLI {
 }
 
 func runUpdate(cfg *config.Config, log *slog.Logger, args []string) {
+	fs := flag.NewFlagSet("update", flag.ExitOnError)
+	check := fs.Bool("check", false, "only say whether a newer release is available")
+	finish := fs.Bool("finish", false, "") // the update's own helper (selfupdate), never typed
+	_ = fs.Parse(args)
 	if plan := os.Getenv(selfupdate.EnvFinish); plan != "" {
 		// the helper the old release started: the new release takes over
 		if err := selfupdate.Finish(plan, log); err != nil {
@@ -51,9 +65,12 @@ func runUpdate(cfg *config.Config, log *slog.Logger, args []string) {
 		}
 		return
 	}
-	fs := flag.NewFlagSet("update", flag.ExitOnError)
-	check := fs.Bool("check", false, "only say whether a newer release is available")
-	_ = fs.Parse(args)
+	if *finish {
+		fatal("update --finish is the update's own helper; run paddock update")
+	}
+	if fs.NArg() > 0 {
+		usageFail("paddock update [--check]")
+	}
 	c := cliUpdater(log)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
@@ -104,7 +121,11 @@ func runUpdate(cfg *config.Config, log *slog.Logger, args []string) {
 func recordService(log *slog.Logger, name, listen string) {
 	_, p, _ := net.SplitHostPort(listen)
 	port, _ := strconv.Atoi(p)
-	if err := selfupdate.RecordService(config.Home(), name, port, nodes.ReleaseName(version)); err != nil {
+	args := canonArgs
+	if len(args) == 0 {
+		args = os.Args[1:]
+	}
+	if err := selfupdate.RecordServiceArgs(config.Home(), name, port, nodes.ReleaseName(version), args); err != nil {
 		log.Warn("could not note this service for updates", "service", name, "err", err)
 	}
 }

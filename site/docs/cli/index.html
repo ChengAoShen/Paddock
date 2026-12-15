@@ -36,10 +36,10 @@
     <a href="../conversations/">Conversations</a>
     <a href="../teams/">Teams</a>
     <a href="../board/">Board and Graph</a>
-    <a href="../rules/">Plan and rules</a>
+    <a href="../plan/">Plan and rules</a>
     <a href="../deliverables/">Deliverables</a>
     <a href="../worktrees/">Worktrees</a>
-    <a href="../subscriptions/">Quotas and the pool</a>
+    <a href="../quotas/">Quotas and the pool</a>
     <a href="../routing/">Routing and groups</a>
     <a href="../agents/">Agent programs</a>
     <a href="../extensions/">Extensions</a>
@@ -63,75 +63,116 @@
 <article class="prose">
 <p class="dgroup">Reference</p>
 <h1>Command line</h1>
-<p>The <code>paddock</code> program does everything the app does, from a terminal: it is what runs on a server without a screen, and what a Hub puts on the machines it adds. Get it from <a href="../install/#cli">Install</a>. <code>paddock help</code> lists the commands, <code>paddock help &lt;command&gt;</code> shows one.</p>
-<div class="note"><p><code>paddock</code> with no command starts a model gateway. On a computer where the app already runs, use the commands below instead.</p></div>
-<h2 id="work">Work<a class="hash" href="#work" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The <code>paddock</code> program does everything the app does, from a terminal: it is what runs on a server without a screen, and what a Hub puts on the machines it adds. Get it from <a href="../install/#cli">Install</a>. <code>paddock help</code> lists the commands, <code>paddock help &lt;command&gt;</code> (or <code>paddock &lt;command&gt; --help</code>) shows one. <code>paddock</code> with no command only prints the help; it starts nothing.</p>
+<p>The commands come in four groups: Hub, Work, Setup and Other.</p>
+<h2 id="hub">Hub<a class="hash" href="#hub" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Run this machine&#39;s Hub, pair devices, add machines.</p>
 <div class="table"><table>
 <thead><tr><th>Command</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><td><code>paddock team start|list|show|messages|watch</code></td><td>Start and follow teams: <code>start --template single|lead_workers|versions --lead claude --worker codex:MODEL &#34;task&#34;</code></td></tr>
-<tr><td><code>paddock run --agent ID &#34;prompt&#34;</code></td><td>Run one Agent session (<code>--dir</code>, <code>--worktree</code>, <code>--model</code>, <code>--image</code>)</td></tr>
-<tr><td><code>paddock sessions</code></td><td>List the conversations</td></tr>
-<tr><td><code>paddock goal set SESSION [--check CMD] [--rounds N] &#34;goal&#34;</code></td><td>Give a conversation a goal; <code>pause</code>, <code>resume</code>, <code>stop</code>, <code>show</code></td></tr>
-<tr><td><code>paddock review SESSION [--what uncommitted|branch|commit] [--by WHO]</code></td><td>Have its changes reviewed: by itself, the advisor, another conversation, or <code>agent:model</code></td></tr>
-<tr><td><code>paddock rule list|add|rm|run|enable|disable|runs</code></td><td>Rules: <code>add --when schedule|git|github|files|webhook|watch|done …</code></td></tr>
-<tr><td><code>paddock term SESSION</code></td><td>Attach this terminal to a conversation&#39;s terminal (<code>--shell</code> for a shell)</td></tr>
+<tr><td><code>paddock hub start [--only gateway|agents|devices] [--force]</code></td><td>Run the whole Hub in this process: the model gateway (:3535), the agent service (:3536, machines dial in on :3538) and the Hub for paired devices (:3537). <code>--only</code> runs one part (<code>agents</code> also takes <code>--detach</code>). It prints the data folder and the ports. It refuses when the app or another Hub already runs on this data folder; <code>--force</code> starts anyway</td></tr>
+<tr><td><code>paddock hub stop</code></td><td>Stop the Hub services started from the command line (not the app&#39;s)</td></tr>
+<tr><td><code>paddock hub status [--json]</code></td><td>Who runs the Hub on this data folder, and what serves on its ports</td></tr>
+<tr><td><code>paddock hub join HUB[:PORT] CODE [--name N] [--detach]</code></td><td>On a machine you add: join a Hub with an invite code and run its Agents</td></tr>
+<tr><td><code>paddock hub connect &#39;paddock://pair?o=…&#39;</code></td><td>Pair this machine with a Hub as a device (<code>--name</code>, <code>--platform</code>, <code>--via lan|direct|relay</code>)</td></tr>
+<tr><td><code>paddock hub hubs [--json]</code></td><td>The Hubs this machine is paired with</td></tr>
+<tr><td><code>paddock devices [--json]</code></td><td>Phones, laptops and machines</td></tr>
+<tr><td><code>paddock devices pair [--perm view|approve|full] [--name N] [--ttl 10m]</code></td><td>Show a code to pair a phone or laptop. It needs a running Hub (<code>paddock hub start</code>, or the app). <code>--remote [--hub ID]</code> pairs from a machine that is paired with a Hub</td></tr>
+<tr><td><code>paddock devices phones [list|revoke|remove ID|perm ID LEVEL|rename ID NAME]</code></td><td>List or change the paired phones and laptops</td></tr>
+<tr><td><code>paddock devices machines [list|show NAME|add ssh HOST|invite [NAME]|remove NAME|logs NAME|reconnect NAME]</code></td><td>The machines that run Agents for this Hub. <code>invite</code> gives a one-time code for <code>paddock hub join</code></td></tr>
+<tr><td><code>paddock update [--check]</code></td><td>Update this program, checked with Paddock&#39;s release key, and restart its services</td></tr>
+<tr><td><code>paddock doctor [--session ID]</code></td><td>Print this machine&#39;s diagnostics for a problem report: see <a href="../troubleshooting/#diagnostics">Troubleshooting</a></td></tr>
+<tr><td><code>paddock logs [--since 15m] [--level …] [--follow]</code></td><td>Print Paddock&#39;s log on this machine; <code>logs setting on|off|normal|verbose</code></td></tr>
+</tbody></table></div>
+<p>A Hub on a server without a screen:</p>
+<pre><code>paddock hub start &amp;
+paddock devices pair --perm full</code></pre>
+<h2 id="work">Work<a class="hash" href="#work" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Most of these talk to the agent service, so it must be running (the app runs it, or <code>paddock hub start</code>).</p>
+<div class="table"><table>
+<thead><tr><th>Command</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>paddock run [--agent ID] [--dir D] [--worktree] [--model M] [--mode MODE] [--image F] &#34;prompt&#34;</code></td><td>Run an Agent conversation in this terminal; with no prompt, an interactive one. It runs on the agent service when there is one, so the conversation outlives the terminal</td></tr>
+<tr><td><code>paddock conversations [list]</code></td><td>List the conversations</td></tr>
+<tr><td><code>paddock conversations attach SESSION [--shell] [--readonly] [--hub ID]</code></td><td>Attach this terminal to a conversation&#39;s terminal (<code>--shell</code> for a shell in its folder). Ctrl-] detaches</td></tr>
+<tr><td><code>paddock conversations goal set SESSION [--check CMD] [--rounds N] &#34;goal&#34;</code></td><td>Give a conversation a goal; also <code>pause</code>, <code>resume</code>, <code>stop</code>, <code>show</code></td></tr>
+<tr><td><code>paddock conversations review SESSION [--what uncommitted|branch|commit] [--by WHO]</code></td><td>Have its changes reviewed: by itself, the advisor, another conversation, or <code>agent:model</code></td></tr>
+<tr><td><code>paddock team start|list|show|messages|watch</code></td><td>Start and follow teams: <code>start --template single|lead_workers|versions --lead claude --worker codex:MODEL &#34;task&#34;</code>. <code>--quotas</code> sends the Agents through the quota pool</td></tr>
+<tr><td><code>paddock rules [list|add|remove|run|enable|disable|runs]</code></td><td>Rules: <code>add --when schedule|git|github|files|webhook|watch|done …</code></td></tr>
+<tr><td><code>paddock workflows [list|start|runs|show|stop|pause|resume]</code></td><td>Start and follow workflows: goals and pipelines</td></tr>
 </tbody></table></div>
 <p>An example rule:</p>
-<pre><code>paddock rule add --when schedule --cron &#34;0 9 * * 1-5&#34; &#34;Run the tests and fix what fails.&#34;</code></pre>
-<h2 id="setup">Agent programs and the library<a class="hash" href="#setup" aria-hidden="true" tabindex="-1">#</a></h2>
+<pre><code>paddock rules add --when schedule --cron &#34;0 9 * * 1-5&#34; &#34;Run the tests and fix what fails.&#34;</code></pre>
+<h3 id="no-mcp">For Agents without MCP<a class="hash" href="#no-mcp" aria-hidden="true" tabindex="-1">#</a></h3>
+<p>A program in a Paddock conversation that cannot use MCP servers does what the <code>paddock</code> MCP tools do with three commands:</p>
 <div class="table"><table>
 <thead><tr><th>Command</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><td><code>paddock agents</code></td><td>The agent programs found; <code>agents install AGENT [--via npm|brew|script|winget]</code></td></tr>
-<tr><td><code>paddock use AGENT MODEL|group/NAME</code></td><td>Point a program at the pool (<code>--direct</code> for its own sign-in)</td></tr>
-<tr><td><code>paddock restore AGENT</code></td><td>Put a program&#39;s own settings back</td></tr>
-<tr><td><code>paddock default AGENT [MODEL] [--mode M] [--effort E]</code></td><td>A program&#39;s defaults for new conversations</td></tr>
-<tr><td><code>paddock library</code></td><td><code>list</code>, <code>sync</code>, <code>import mcp …</code>, <code>import skill …</code>, <code>update</code>, <code>remove</code></td></tr>
+<tr><td><code>paddock team send [--attach FILE]… TO &#34;text&#34;</code></td><td>A message to a teammate (name or session id), everyone (<code>&#34;*&#34;</code>) or the person (<code>&#34;you&#34;</code>)</td></tr>
+<tr><td><code>paddock team report --status done|failed|stuck|working [--task ID] [--file F]… [--deliverable F]… &#34;summary&#34;</code></td><td>Report on a task to whoever gave it</td></tr>
+<tr><td><code>paddock team delegate [--to NAME] [--agent A] [--model M] [--name ROLE] &#34;task&#34;</code></td><td>Give a task to a teammate or a new Agent</td></tr>
+</tbody></table></div>
+<p>They read <code>PADDOCK_AGENTD</code>, <code>PADDOCK_SESSION</code> and <code>PADDOCK_BUS_TOKEN</code> from the conversation&#39;s environment. The Hub puts them there for every Agent (not for side questions, advisors or Bots), and <code>paddock</code> must be on the Agent&#39;s PATH. Conversations on other machines do not get them yet.</p>
+<h2 id="setup">Setup<a class="hash" href="#setup" aria-hidden="true" tabindex="-1">#</a></h2>
+<div class="table"><table>
+<thead><tr><th>Command</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>paddock agents [list]</code></td><td>The agent programs found, their versions and wiring; <code>agents install AGENT [--via npm|brew|script|winget]</code></td></tr>
+<tr><td><code>paddock agents use AGENT MODEL|group/NAME</code></td><td>Point a program at the pool (<code>--direct</code> for its own sign-in)</td></tr>
+<tr><td><code>paddock agents restore AGENT</code></td><td>Put a program&#39;s own settings back</td></tr>
+<tr><td><code>paddock agents defaults [AGENT [MODEL] [--mode M] [--effort E]]</code></td><td>A program&#39;s defaults for new conversations; <code>AGENT --clear</code> removes them</td></tr>
+<tr><td><code>paddock agents profiles [list|save|use|show|remove]</code></td><td>Named sets of program and model choices</td></tr>
+<tr><td><code>paddock agents env AGENT [MODEL]</code></td><td>Print the settings that point that program at the gateway</td></tr>
+<tr><td><code>paddock accounts [list]</code></td><td>The accounts found and their state</td></tr>
+<tr><td><code>paddock accounts models</code></td><td>The models every provider serves</td></tr>
+<tr><td><code>paddock accounts vendors</code></td><td>The built-in vendors and their plans</td></tr>
+<tr><td><code>paddock accounts routing export|import|undo</code></td><td>Groups, failover, account order and aliases (no accounts or keys)</td></tr>
+<tr><td><code>paddock quotas [--refresh]</code></td><td>Plan windows, balances, tokens and cost at list prices</td></tr>
+<tr><td><code>paddock quotas warmup [--yes]</code></td><td>Start every subscription&#39;s window now (Claude, Codex). It spends a little of each, so it asks first</td></tr>
+<tr><td><code>paddock library</code></td><td><code>list</code>, <code>init</code>, <code>sync</code>, <code>import mcp …</code>, <code>import skill …</code>, <code>update</code>, <code>remove</code></td></tr>
 <tr><td><code>paddock extensions</code></td><td>The catalog: <code>list</code>, <code>search WORDS</code>, <code>install ID [--skill a,b] [--secret K=V] [--param k=v]</code>, <code>update ID</code>, <code>remove ID</code>, <code>source [URL|default]</code></td></tr>
-<tr><td><code>paddock profile list|save|use|show|delete</code></td><td>Named sets of program and model choices</td></tr>
 </tbody></table></div>
-<h2 id="pool">The pool<a class="hash" href="#pool" aria-hidden="true" tabindex="-1">#</a></h2>
-<div class="table"><table>
-<thead><tr><th>Command</th><th>What it does</th></tr></thead>
-<tbody>
-<tr><td><code>paddock accounts</code></td><td>The accounts found and their state</td></tr>
-<tr><td><code>paddock usage [--refresh]</code></td><td>Plan windows, balances, tokens and cost at list prices</td></tr>
-<tr><td><code>paddock models</code></td><td>The models every provider serves</td></tr>
-<tr><td><code>paddock presets</code></td><td>The built-in vendors and their plans</td></tr>
-<tr><td><code>paddock routing export|import|undo</code></td><td>Groups, failover, account order and aliases (no accounts or keys)</td></tr>
-<tr><td><code>paddock env claude [MODEL]</code> or <code>env codex</code></td><td>Print the settings that point that program at the gateway</td></tr>
-<tr><td><code>paddock warmup</code></td><td>Start every subscription&#39;s window now (Claude, Codex)</td></tr>
-</tbody></table></div>
-<h2 id="network">Machines and devices<a class="hash" href="#network" aria-hidden="true" tabindex="-1">#</a></h2>
-<div class="table"><table>
-<thead><tr><th>Command</th><th>What it does</th></tr></thead>
-<tbody>
-<tr><td><code>paddock gateway</code></td><td>Serve the model gateway</td></tr>
-<tr><td><code>paddock agentd [--detach]</code></td><td>Serve the agent service</td></tr>
-<tr><td><code>paddock hub</code></td><td>Serve paired phones and laptops (local network and relay)</td></tr>
-<tr><td><code>paddock pair [--perm view|approve|full]</code></td><td>Show a code to pair a phone or laptop</td></tr>
-<tr><td><code>paddock devices [revoke|rm|perm|rename]</code></td><td>List or change paired devices</td></tr>
-<tr><td><code>paddock join &#39;paddock://…&#39;</code></td><td>Pair this machine with a Hub</td></tr>
-<tr><td><code>paddock node add ssh HOST|invite|join HUB CODE|list|status|remove|logs|reconnect</code></td><td>Machines that run Agents for this Hub</td></tr>
-<tr><td><code>paddock remote URL</code></td><td>Call a paired Hub&#39;s API</td></tr>
-</tbody></table></div>
-<h2 id="upkeep">Upkeep<a class="hash" href="#upkeep" aria-hidden="true" tabindex="-1">#</a></h2>
+<h2 id="other">Other<a class="hash" href="#other" aria-hidden="true" tabindex="-1">#</a></h2>
 <div class="table"><table>
 <thead><tr><th>Command</th><th>What it does</th></tr></thead>
 <tbody>
 <tr><td><code>paddock version</code></td><td>Print the version</td></tr>
-<tr><td><code>paddock update [--check]</code></td><td>Update this program, checked with Paddock&#39;s release key, and restart its services</td></tr>
-<tr><td><code>paddock logs [--since 15m] [--level …] [--follow]</code></td><td>Print Paddock&#39;s log on this machine; <code>logs setting on|off|normal|verbose</code></td></tr>
-<tr><td><code>paddock diagnose [--session ID]</code></td><td>Print this machine&#39;s diagnostics for a problem report: see <a href="../troubleshooting/#diagnostics">Troubleshooting</a></td></tr>
+<tr><td><code>paddock help [COMMAND]</code></td><td>Print help for a command</td></tr>
 </tbody></table></div>
-<p>Most work commands talk to the agent service, so it must be running (the app runs it for you).</p>
+<h2 id="scripts">For scripts<a class="hash" href="#scripts" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Every command that lists or shows something takes <code>--json</code>. Exit codes: 0 when it worked, 1 when it failed, 2 for a usage error. Only <code>hub start</code> and <code>hub join</code> write the log file or move the data folder; the other commands only read. <code>PADDOCK_HOME</code> names another data folder (default <code>~/.paddock</code>).</p>
+<h2 id="old-names">Old names<a class="hash" href="#old-names" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The old names still work. The service names (<code>gateway</code>, <code>serve</code>, <code>agentd</code>, bare <code>hub</code>, <code>hub --all</code>) are kept for good and only note the new name in the log. The others print one line on stderr and go in 0.0.24. <code>rm</code>, <code>delete</code> and <code>ls</code> are still accepted for <code>remove</code> and <code>list</code>.</p>
+<div class="table"><table>
+<thead><tr><th>Old</th><th>Now</th></tr></thead>
+<tbody>
+<tr><td><code>paddock</code> (no command)</td><td>prints the help</td></tr>
+<tr><td><code>hub --all</code></td><td><code>hub start</code></td></tr>
+<tr><td><code>gateway</code>, <code>serve</code></td><td><code>hub start --only gateway</code></td></tr>
+<tr><td><code>agentd [--detach]</code></td><td><code>hub start --only agents [--detach]</code></td></tr>
+<tr><td><code>hub</code></td><td><code>hub start --only devices</code></td></tr>
+<tr><td><code>join URL</code></td><td><code>hub connect URL</code></td></tr>
+<tr><td><code>node join HUB CODE</code></td><td><code>hub join HUB CODE</code></td></tr>
+<tr><td><code>remote hubs</code></td><td><code>hub hubs</code></td></tr>
+<tr><td><code>pair</code></td><td><code>devices pair</code></td></tr>
+<tr><td><code>devices list|revoke|rm|perm|rename</code></td><td><code>devices phones …</code></td></tr>
+<tr><td><code>node add|invite|list|status|remove|logs|reconnect</code></td><td><code>devices machines add|invite|list|show|remove|logs|reconnect</code></td></tr>
+<tr><td><code>models</code>, <code>presets</code>, <code>routing</code></td><td><code>accounts models</code>, <code>accounts vendors</code>, <code>accounts routing</code></td></tr>
+<tr><td><code>usage</code>, <code>warmup</code></td><td><code>quotas</code>, <code>quotas warmup</code></td></tr>
+<tr><td><code>use</code>, <code>restore</code>, <code>default</code>, <code>profile</code>, <code>env</code></td><td><code>agents use</code>, <code>agents restore</code>, <code>agents defaults</code>, <code>agents profiles</code>, <code>agents env</code></td></tr>
+<tr><td><code>run --list</code></td><td><code>agents</code></td></tr>
+<tr><td><code>sessions</code></td><td><code>conversations</code></td></tr>
+<tr><td><code>term</code>, <code>goal</code>, <code>review</code></td><td><code>conversations attach</code>, <code>conversations goal</code>, <code>conversations review</code></td></tr>
+<tr><td><code>rule</code>, <code>workflow</code></td><td><code>rules</code>, <code>workflows</code></td></tr>
+<tr><td><code>team start --pool</code></td><td><code>team start --quotas</code></td></tr>
+<tr><td><code>diagnose</code></td><td><code>doctor</code></td></tr>
+</tbody></table></div>
 </article>
 <nav class="dpn"><a class="prev" href="../shortcuts/"><small>Previous</small><b>Keyboard shortcuts</b></a><a class="next" href="../data/"><small>Next</small><b>Where data lives</b></a></nav>
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/cli.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
 </main>
 
-<aside class="dtoc"><p>On this page</p><a href="#work">Work</a><a href="#setup">Agent programs and the library</a><a href="#pool">The pool</a><a href="#network">Machines and devices</a><a href="#upkeep">Upkeep</a></aside>
+<aside class="dtoc"><p>On this page</p><a href="#hub">Hub</a><a href="#work">Work</a><a href="#no-mcp" class="h3">For Agents without MCP</a><a href="#setup">Setup</a><a href="#other">Other</a><a href="#scripts">For scripts</a><a href="#old-names">Old names</a></aside>
 </div>
 
 <footer><div class="wrap">

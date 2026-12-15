@@ -85,8 +85,12 @@ type Meta struct {
 	// worktree was made (what the project is on; Branch is the session's).
 	RepoBranch string `json:"repo_branch,omitempty"`
 	Model      string `json:"model,omitempty"`
-	// Driver is "native" when the session runs through Paddock's built-in
-	// driver of the agent's own protocol (kept so a resume uses the same).
+	// Driver is "native" when the session runs through Paddock's driver
+	// of the agent's own protocol: every Claude Code and Codex session
+	// since 0.0.22. One recorded before with their ACP adapters ("") reads
+	// as "native" (driverOf) and resumes the same conversation through
+	// Paddock's driver: the adapters' session id is the program's own
+	// (Claude Code's session id, Codex's thread id), as the driver's is.
 	Driver string `json:"driver,omitempty"`
 	// Mode is the agent's own ACP mode id (as it last reported it) and
 	// PermissionMode Paddock's mode: ask, edit, plan or bypass. ModeGrant
@@ -107,11 +111,15 @@ type Meta struct {
 	// Code session began (identity only), which Claude Code holds the
 	// conversation to; SignInNow, filled when the session is read, is who
 	// it is signed in as now when that is someone else (signin.go).
-	SignIn      *SignIn `json:"sign_in,omitempty"`
-	SignInNow   *SignIn `json:"sign_in_now,omitempty"`
-	AutoApprove bool    `json:"auto_approve,omitempty"`
-	ACPSession  string  `json:"acp_session,omitempty"`
-	Title       string  `json:"title,omitempty"`
+	SignIn *SignIn `json:"sign_in,omitempty"`
+	// Account is the account a direct session runs on (accounts.go): its
+	// sign-in home, chosen when the session starts and moved from when
+	// it runs out.
+	Account     *SessionAccount `json:"account,omitempty"`
+	SignInNow   *SignIn         `json:"sign_in_now,omitempty"`
+	AutoApprove bool            `json:"auto_approve,omitempty"`
+	ACPSession  string          `json:"acp_session,omitempty"`
+	Title       string          `json:"title,omitempty"`
 	// TitleKept: the title was given (by whoever made the session, as a
 	// team names its agents after their tasks, or by the person): the
 	// agent's own titles (session_info_update) do not replace it.
@@ -129,6 +137,11 @@ type Meta struct {
 	// (browser.go): "" when it has none, BrowserReady until it is first
 	// used or turned on by hand, BrowserOn from then on.
 	Browser string `json:"browser,omitempty"`
+	// Bus is the set of `paddock` tools the conversation was first given
+	// (mcpbus SetSolo or SetTeam): it keeps that set for its whole life,
+	// so its tool list, and the model's prompt cache, never change
+	// (internal/team toolset.go). Empty until its server first asks.
+	Bus string `json:"bus,omitempty"`
 	// Node is the machine the session runs on (a node's name; empty for
 	// this one) and Offline is set while that node is disconnected.
 	Node    string `json:"node,omitempty"`
@@ -179,13 +192,9 @@ type Meta struct {
 	// rest refused, no one asked), is left out of the session list (GET
 	// /v1/sessions without side=1) and gets no team tools.
 	SideOf string `json:"side_of,omitempty"`
-	// Role is set on a session Paddock keeps for a purpose of its own:
-	// RoleSecretary is the Hub's secretary (internal/team secretary.go),
-	// one long-lived conversation that oversees the Hub for the person. It
-	// is left out of the session list (GET /v1/sessions without
-	// secretary=1), and its own requests ask no one (decideSecretary).
-	// RoleAdvisor is a team's advisor: its requests ask no one either
-	// (decideAdvisor).
+	// Role is set on a session Paddock keeps for a purpose of its own (a
+	// Bot: RoleSecretary, RoleAdvisor). What each role may do is its row
+	// of the grants table (grants.go); the rest is the team layer's.
 	Role string `json:"role,omitempty"`
 	// Goal is the session's goal (goal.go): at most one, run by the
 	// program's own goal where it has one, else by Paddock's rounds.
@@ -200,22 +209,20 @@ type Meta struct {
 	History []StatusMark `json:"history,omitempty"`
 }
 
-// RoleSecretary is Meta.Role of the Hub's secretary.
-const RoleSecretary = "secretary"
-
-// RoleAdvisor is Meta.Role of a team's advisor (internal/team advisor.go):
-// a standing conversation that reads and advises the team's working
-// agents and never changes anything. Its requests ask no one
-// (decideAdvisor): reads inside its workspace go ahead, the rest is
-// refused.
-const RoleAdvisor = "advisor"
-
 // Store keeps sessions on disk under root (config.Home()/sessions):
 //
 //	index.json          every session's Meta
 //	<id>/meta.json      the session's Meta
-//	<id>/events.jsonl   every event, one JSON object per line
-//	<id>/agent.log      the agent's stderr
+//	<id>/events.jsonl   the live tail of the log: one JSON event per line
+//	<id>/events.jsonl.zst          the sealed history: zstd frames of
+//	                               whole lines (logarchive.go)
+//	<id>/events.jsonl.sealing      a seal in progress or cut short
+//	<id>/events.lock    the lock between the processes writing the log
+//	                    and a seal (loglock.go)
+//	<id>/agent.log      the agent's stderr (agent.log.1 the one before)
+//
+// A session's events are the archive's, then a .sealing file's, then the
+// tail's, in seq order (logarchive.go).
 type Store struct {
 	root string
 	mu   sync.Mutex // index.json and the cache of it below
@@ -229,12 +236,19 @@ type Store struct {
 	// which the stat notices.
 	index     []Meta
 	indexStat os.FileInfo
+	// saved, when set, is called after each Save (Manager.OnChange).
+	saved func()
 
 	logMu sync.Mutex
 	logs  map[string]*eventLog // the sessions' logs open for appending
+	open  map[string]int       // how many eventLogs of each session are open
+	locks map[string]*sync.Mutex
 
 	seqMu sync.Mutex
-	seqs  map[string]*seqIndex // where in each events.jsonl a seq begins (seqindex.go)
+	seqs  map[string]*seqIndex     // where in each events.jsonl a seq begins (seqindex.go)
+	arcs  map[string]*archiveIndex // each events.jsonl.zst's frames (logarchive.go)
+
+	sealPass sync.Mutex // one seal pass at a time (SealIdle)
 }
 
 // NewStore uses root, creating it.
@@ -285,6 +299,9 @@ func (s *Store) readIndex() ([]Meta, error) {
 		s.index, s.indexStat = nil, nil
 		return nil, err
 	}
+	for i := range list {
+		list[i].Driver = driverOf(list[i].Agent, list[i].Driver)
+	}
 	// The stat was taken before the read: if the file was replaced in
 	// between, the next call sees a different file and reads it again.
 	s.index, s.indexStat = list, st
@@ -325,6 +342,14 @@ func sameIndexFile(a, b os.FileInfo) bool {
 // is re-read each time, so several processes (agentd and `paddock run`)
 // can share it.
 func (s *Store) Save(m Meta) error {
+	err := s.save(m)
+	if s.saved != nil {
+		s.saved()
+	}
+	return err
+}
+
+func (s *Store) save(m Meta) error {
 	if err := os.MkdirAll(s.Dir(m.ID), 0o700); err != nil {
 		return err
 	}
@@ -361,7 +386,19 @@ func (s *Store) Load(id string) (Meta, error) {
 	if err != nil {
 		return m, err
 	}
-	return m, json.Unmarshal(b, &m)
+	err = json.Unmarshal(b, &m)
+	m.Driver = driverOf(m.Agent, m.Driver)
+	return m, err
+}
+
+// driverOf is the driver a session of agent runs through, recorded as
+// driver: "native" for a program Paddock has a driver of (Claude Code,
+// Codex), whatever an older session recorded (their ACP adapters, "").
+func driverOf(agent, driver string) string {
+	if a := agentcfg.Find(agent); a != nil && a.Native != "" {
+		return "native"
+	}
+	return driver
 }
 
 // ReadEvents returns a session's events with Seq > since.
@@ -370,13 +407,55 @@ func (s *Store) Load(id string) (Meta, error) {
 // one seen reads the end of the log, not the whole of it.
 func (s *Store) ReadEvents(id string, since int64) ([]Event, error) {
 	var out []Event
-	_, err := s.scanEvents(id, since, func(line []byte) {
-		var e Event
-		if json.Unmarshal(line, &e) == nil && e.Seq > since {
-			out = append(out, e)
-		}
+	err := s.EachEvent(id, since, func(e Event) bool {
+		out = append(out, e)
+		return true
 	})
 	return out, err
+}
+
+// EachEvent calls fn with each of a session's events with Seq > since, in
+// order, until fn returns false. It reads the log a line at a time: a
+// log of tens of megabytes is never held whole (ReadEvents holds what it
+// returns).
+func (s *Store) EachEvent(id string, since int64, fn func(Event) bool) error {
+	return s.EachEventOf(id, since, nil, fn)
+}
+
+// EachEventOf is EachEvent for the events of the given kinds only (all,
+// when kinds is empty): the lines of other kinds are not decoded.
+func (s *Store) EachEventOf(id string, since int64, kinds []string, fn func(Event) bool) error {
+	var marks [][]byte
+	for _, k := range kinds {
+		marks = append(marks, []byte(`"kind":"`+k+`"`))
+	}
+	stopped := false // fn said stop: the rest is read, not decoded
+	_, err := s.scanEvents(id, since, func(line []byte) {
+		if stopped || len(marks) > 0 && !containsAny(line, marks) {
+			return
+		}
+		var e Event
+		if json.Unmarshal(line, &e) != nil || e.Seq <= since {
+			return
+		}
+		if len(kinds) > 0 && !slices.Contains(kinds, e.Kind) {
+			return
+		}
+		stopped = !fn(e)
+	})
+	return err
+}
+
+// containsAny reports whether line holds one of marks. The Store writes
+// its lines compact (json.Marshal), so an event of kind k holds
+// "kind":"k"; a mark inside an event's data only costs a decode.
+func containsAny(line []byte, marks [][]byte) bool {
+	for _, m := range marks {
+		if bytes.Contains(line, m) {
+			return true
+		}
+	}
+	return false
 }
 
 // Append adds events to a session's log as they are (the Hub keeps
@@ -386,7 +465,15 @@ func (s *Store) Append(id string, evs ...Event) error {
 	if err := os.MkdirAll(s.Dir(id), 0o700); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(filepath.Join(s.Dir(id), "events.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	mu := s.sessLock(id) // not while a seal moves the tail away
+	mu.Lock()
+	defer mu.Unlock()
+	lk, err := lockLog(s.Dir(id), false, false) // nor another process's seal (loglock.go)
+	if err != nil {
+		return err
+	}
+	defer lk.release()
+	f, err := os.OpenFile(filepath.Join(s.Dir(id), logTail), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
@@ -414,7 +501,11 @@ func (s *Store) openLog(id string) (*eventLog, int64, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	f, err := os.OpenFile(filepath.Join(s.Dir(id), "events.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	// A seal does not take a log that is open (seal).
+	mu := s.sessLock(id)
+	mu.Lock()
+	defer mu.Unlock()
+	f, err := os.OpenFile(filepath.Join(s.Dir(id), logTail), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -422,10 +513,12 @@ func (s *Store) openLog(id string) (*eventLog, int64, error) {
 	s.logMu.Lock()
 	if s.logs == nil {
 		s.logs = map[string]*eventLog{}
+		s.open = map[string]int{}
 	}
 	if s.logs[id] == nil {
 		s.logs[id] = l
 	}
+	s.open[id]++
 	s.logMu.Unlock()
 	return l, last, nil
 }
@@ -492,7 +585,24 @@ func (l *eventLog) flushLocked() error {
 	if len(l.buf) == 0 || l.f == nil {
 		return nil
 	}
-	_, err := l.f.Write(l.buf)
+	// Under the log's shared lock, to the file that is the tail now: a
+	// seal (in another process too) may have moved the one held open
+	// away (loglock.go).
+	dir := l.s.Dir(l.id)
+	lk, err := lockLog(dir, false, false)
+	if err != nil {
+		return err
+	}
+	defer lk.release()
+	if path := filepath.Join(dir, logTail); !sameFile(l.f, path) {
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			return err
+		}
+		l.f.Close()
+		l.f = f
+	}
+	_, err = l.f.Write(l.buf)
 	logWrites.Add(1)
 	l.buf = l.buf[:0]
 	return err
@@ -505,17 +615,23 @@ var logWrites atomic.Int64
 func (l *eventLog) Close() error {
 	l.mu.Lock()
 	var err error
+	closed := false
 	if l.f != nil {
 		err = l.flushLocked()
 		if cerr := l.f.Close(); err == nil {
 			err = cerr
 		}
-		l.f = nil
+		l.f, closed = nil, true
 	}
 	l.mu.Unlock()
 	l.s.logMu.Lock()
 	if l.s.logs[l.id] == l {
 		delete(l.s.logs, l.id)
+	}
+	if closed {
+		if l.s.open[l.id]--; l.s.open[l.id] <= 0 {
+			delete(l.s.open, l.id)
+		}
 	}
 	l.s.logMu.Unlock()
 	return err

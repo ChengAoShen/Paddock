@@ -10,7 +10,7 @@ func TestSettingsDeepLinks(t *testing.T) {
 		{"/settings?section=secretary", "Agent program", "Network proxy"},
 		{"/settings?section=rules", "Remembered approvals", "Network proxy"},
 		{"/settings?section=privacy", "Mask secrets", "Remembered approvals"},
-		{"/settings?section=privacy", "Share subscriptions on the local network", "Theme"},
+		{"/settings?section=privacy", "Network proxy", "Share subscriptions on the local network"},
 		{"/settings?report=1", "Feedback", "Theme"},
 		{"/settings", "Theme", "Mask secrets"},
 	} {
@@ -49,7 +49,8 @@ func TestSettingsRemembersCategory(t *testing.T) {
 }
 
 // The renames: no "Approval rules" (nor the short-lived "General Bot") is shown, in either
-// language.
+// language; in Chinese the remembered answers are 「总是允许」 (one word per
+// idea: 规则 is only 自动规则).
 func TestSettingsRenames(t *testing.T) {
 	for _, path := range []string{"/settings?section=agents", "/settings?section=bot", "/settings"} {
 		_, tt := settingsAt(t, path, "en", 1440, 3000)
@@ -60,11 +61,11 @@ func TestSettingsRenames(t *testing.T) {
 			t.Errorf("%s: no Remembered approvals", path)
 		}
 		_, zt := settingsAt(t, path, "zh", 1440, 3000)
-		if zt.HasText("审批规则") || zt.HasText("综合 Bot") {
+		if zt.HasText("审批规则") || zt.HasText("记住的审批") || zt.HasText("综合 Bot") {
 			t.Errorf("%s zh: an old name: %q", path, zt.Texts())
 		}
-		if !zt.HasText("秘书 Bot") || (!zt.HasText("记住的审批") && path == "/settings?section=agents") {
-			t.Errorf("%s zh: no 秘书 Bot or 记住的审批 in the directory: %q", path, zt.Texts())
+		if !zt.HasText("秘书 Bot") || (!zt.HasText("总是允许") && path == "/settings?section=agents") {
+			t.Errorf("%s zh: no 秘书 Bot or 总是允许 in the directory: %q", path, zt.Texts())
 		}
 	}
 }
@@ -93,5 +94,19 @@ func TestSettingsSameLinkTwice(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("Open on GitHub") {
 		t.Fatalf("no report sheet: %q", tt.Texts())
+	}
+}
+
+// The relay and the pool on the local network are on Devices now: their
+// old links go there.
+func TestSettingsLinksToDevices(t *testing.T) {
+	for path, want := range map[string]string{
+		"/settings?section=relay": "/devices?area=phones",
+		"/settings?section=lan":   "/devices?area=machines",
+	} {
+		a, _ := settingsAt(t, path, "en", 1440, 1200)
+		if got := a.Router.Location(); got != want {
+			t.Errorf("%s went to %s, want %s", path, got, want)
+		}
 	}
 }

@@ -7,17 +7,18 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // phoneSample opens path, in lang, in the phone's view of the sample (the Secretary
 // on), 402 × 874.
-func phoneSample(t *testing.T, path, lang string, setup ...func(*client.Mock)) *ui.Tester {
+func phoneSample(t *testing.T, path, lang string, setup ...func(*sample.Mock)) *ui.Tester {
 	t.Helper()
 	nui.SetLang(lang)
 	client.SetLanguage(lang, lang != "zh")
 	t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
-	m := client.NewMock(false)
+	m := sample.New(false)
 	m.SetSecretary(true)
 	for _, fn := range setup {
 		fn(m)
@@ -38,8 +39,8 @@ func phoneSample(t *testing.T, path, lang string, setup ...func(*client.Mock)) *
 func TestPhoneConversationStartsAtTheTop(t *testing.T) {
 	// The brief is shorter than the screen in Chinese, without the
 	// sample's proposed plan card (which makes it longer).
-	tt := phoneSample(t, "/session/"+client.MockSecretaryID, "zh", func(m *client.Mock) {
-		if err := m.DecidePlanProposal(context.Background(), "pp-1", false); err != nil {
+	tt := phoneSample(t, "/session/"+sample.MockSecretaryID, "zh", func(m *sample.Mock) {
+		if err := m.AnswerWith(context.Background(), client.AnswerInput{ID: "proposal-plan-pp-1", Decision: client.DecisionDismiss}); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -79,7 +80,7 @@ func TestPhoneApprovalsFoldWhole(t *testing.T) {
 	if n != 3 {
 		t.Errorf("%d cards folded, want 3", n)
 	}
-	if !tt.HasText(nui.T("Show all {0}", 8)) {
+	if !tt.HasText(nui.T("Show all {0}", 12)) { // 8 requests and the Secretary's 4 proposals (a team among them), as a Hub lists them
 		t.Errorf("no Show all: %q", tt.Texts())
 	}
 }

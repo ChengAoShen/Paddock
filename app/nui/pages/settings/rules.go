@@ -9,6 +9,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // Approval rules (approvals.tsx RulesSection): standing answers, read
@@ -20,7 +21,7 @@ var ruleFields = []struct{ key, label string }{
 	{"agent", "Agent"}, {"project", "Project"}, {"device", "Machine"}, {"tool", "Tool"}, {"pattern", "Command pattern"}, {"dir", "Directory"},
 }
 
-func field(r *client.Rule, key string) *string {
+func field(r *client.ApprovalRule, key string) *string {
 	switch key {
 	case "agent":
 		return &r.Agent
@@ -40,17 +41,17 @@ func field(r *client.Rule, key string) *string {
 
 // ruleForm is a rule being added or edited.
 type ruleForm struct {
-	r client.Rule
+	r client.ApprovalRule
 }
 
 const rulesKey = "approval-rules"
 
-func loadRules(ctx context.Context, s client.Source) ([]client.Rule, error) {
+func loadRules(ctx context.Context, s client.Source) ([]client.ApprovalRule, error) {
 	ap, ok := s.(client.SessionAPI)
 	if !ok {
 		return nil, client.ErrUnsupported
 	}
-	return ap.Rules(ctx)
+	return ap.ApprovalRules(ctx)
 }
 
 func rules(c *ui.Context, p *nui.Page, st *state) {
@@ -89,13 +90,13 @@ func rules(c *ui.Context, p *nui.Page, st *state) {
 			nui.Faint(c, nui.T("Dangerous operations always ask")).
 				Tooltip(nui.T("Like deleting files, force pushing or touching secrets, whatever the rules"))
 			if nui.Btn(c, "＋ "+nui.T("Add a rule"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-				st.rule = &ruleForm{r: client.Rule{Decision: "allow"}}
+				st.rule = &ruleForm{r: client.ApprovalRule{Decision: "allow"}}
 			}
 		})
 		if st.rule != nil {
 			ruleEditor(c, p, st, w)
 		}
-		var shown []client.Rule
+		var shown []client.ApprovalRule
 		for _, r := range d.Value {
 			if st.by == "" || *field(&r, st.by) != "" {
 				shown = append(shown, r)
@@ -133,7 +134,7 @@ func projectName(w *client.Workspace, v string) string {
 	return v
 }
 
-func ruleRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r client.Rule) {
+func ruleRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r client.ApprovalRule) {
 	k := nui.Tok(c)
 	ui.Row(c.Key(r.ID)).Gap(10).Padding(8, 2).Children(func() {
 		if r.Decision == "allow" {
@@ -155,7 +156,7 @@ func ruleRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r clien
 					if !ok {
 						return client.ErrUnsupported
 					}
-					return ap.DeleteRule(ctx, id)
+					return ap.DeleteApprovalRule(ctx, id)
 				}, func() { p.App.Reload(rulesKey) })
 			}
 		}
@@ -214,7 +215,7 @@ func ruleEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 		ui.Grid(c).Columns(3).Gap(8).Children(func() {
 			for _, fd := range ruleFields {
 				v := field(&f.r, fd.key)
-				ui.Row(c.Key(fd.key)).MinHeight(38).Padding(0, 12).Gap(8).Radius(nui.RTile).Background(k.FieldBG).Border(1, k.FieldBorder).
+				kit.Field(c, ui.Row(c.Key(fd.key)).MinHeight(38).Padding(0, 12).Gap(8), nui.RTile).
 					Children(func() {
 						ui.Text(c, nui.T(fd.label)).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
 						switch fd.key {
@@ -241,7 +242,7 @@ func ruleEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 					})
 			}
 		})
-		ui.Row(c).MinHeight(38).Padding(0, 12).Gap(8).Radius(nui.RTile).Background(k.FieldBG).Border(1, k.FieldBorder).Children(func() {
+		kit.Field(c, ui.Row(c).MinHeight(38).Padding(0, 12).Gap(8), nui.RTile).Children(func() {
 			ui.Text(c, nui.T("Note")).FontSize(nui.FSSm).TextColor(k.Text2)
 			ui.TextInput(c, &f.r.Note).Grow(1).FontSize(nui.FSSm).Background(ui.Color{}).Border(0, ui.Color{}).Padding(0)
 		})
@@ -257,7 +258,7 @@ func ruleEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 					if !ok {
 						return client.ErrUnsupported
 					}
-					if _, err := ap.SaveRule(ctx, r); err != nil {
+					if _, err := ap.SaveApprovalRule(ctx, r); err != nil {
 						return fmt.Errorf("%s: %w", nui.T("Save"), err)
 					}
 					return nil

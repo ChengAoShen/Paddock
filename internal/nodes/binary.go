@@ -56,8 +56,10 @@ type BinarySource struct {
 	// which is the app, not the CLI, and which macOS kills once taken out
 	// of its signed bundle.
 	Self bool
-	// Bundled is the CLI shipped with the app for this machine's platform
-	// (bin/paddock among its resources); "" or missing when none.
+	// Bundled is a CLI for this machine's platform the Hub was given; ""
+	// or missing when none. The desktop app no longer ships one (it was a
+	// third of the app's size): a node of a release gets its CLI
+	// downloaded (5. below).
 	Bundled string
 	// Mirror and Releases replace DefaultMirror and DefaultReleases
 	// (tests).
@@ -100,7 +102,7 @@ var buildMu sync.Mutex
 //     or fetched or built for this version (its sidecar says so);
 //  2. this executable, when it is the CLI (Self) and the node's platform
 //     is this machine's, and it needs no dynamic loader (see needsLoader);
-//  3. the CLI shipped with the app (Bundled), for this machine's platform,
+//  3. the CLI the Hub was given (Bundled), for this machine's platform,
 //     and needing no dynamic loader;
 //  4. built from Paddock's source (PADDOCK_SRC, or, in a development
 //     build, the module around the working directory) with GOOS/GOARCH

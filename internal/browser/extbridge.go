@@ -45,7 +45,15 @@ type ExtBridge struct {
 	subs       map[string]map[chan extMsg]struct{} // tabID (or "*" for browser) -> subscribers
 	reqSeq     atomic.Int64
 	closed     bool
-	panel      panelState // the side panel's Hub and who drives which tab (extpanel.go)
+	panel      panelState    // the side panel's Hub and who drives which tab (extpanel.go)
+	lastDemand time.Time     // the agents' last command (extwake.go)
+	wantUntil  time.Time     // an agent's tool call waits for the extension until then
+	connCh     chan struct{} // closed when the extension connects (GET /ext/want waits on it)
+	checkins   atomic.Int64  // GET /ext/checkin answered
+	now        func() time.Time
+	demand     chan struct{} // wakes keepAlive
+	pingEvery  time.Duration // extPingEvery and extKeepFor when started
+	keepFor    time.Duration
 }
 
 type extMsg struct {
@@ -77,17 +85,24 @@ func StartExtBridge(b *Browser, port int) (*ExtBridge, error) {
 	}
 	bctx, bcancel := context.WithCancel(context.Background())
 	eb := &ExtBridge{
-		b:       b,
-		ln:      ln,
-		addr:    ln.Addr().String(),
-		tok:     tok,
-		ctx:     bctx,
-		cancel:  bcancel,
-		pending: map[string]chan extMsg{},
-		subs:    map[string]map[chan extMsg]struct{}{},
+		b:         b,
+		ln:        ln,
+		addr:      ln.Addr().String(),
+		tok:       tok,
+		ctx:       bctx,
+		cancel:    bcancel,
+		pending:   map[string]chan extMsg{},
+		subs:      map[string]map[chan extMsg]struct{}{},
+		demand:    make(chan struct{}, 1),
+		connCh:    make(chan struct{}),
+		pingEvery: extPingEvery,
+		keepFor:   extKeepFor,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ext/ws", eb.handleExtWS)
+	mux.HandleFunc("POST /ext/pair", eb.handlePair)      // a store install's pairing (extpair.go)
+	mux.HandleFunc("GET /ext/checkin", eb.handleCheckin) // the extension's alarm (extwake.go)
+	mux.HandleFunc("GET /ext/want", eb.handleWant)       // an agent's tool call waits for it
 	mux.HandleFunc("GET /json/version", eb.handleVersion)
 	mux.HandleFunc("GET /json/list", eb.handleList)
 	mux.HandleFunc("GET /json/version/{$}", eb.handleVersion)
@@ -148,14 +163,22 @@ func (eb *ExtBridge) Close() {
 }
 
 // NotifyStop informs the connected extension to detach debuggers and turn the
-// Paddock tab group grey.
+// Paddock tab group grey. Asleep, it is told when it connects (the Hub's
+// Stop is on disk: Browser.Stopped).
 func (eb *ExtBridge) NotifyStop() {
+	eb.b.setResumePending(false)
 	_ = eb.sendExt(context.Background(), extMsg{Type: "stop"})
 }
 
 // NotifyResume informs the connected extension that control has resumed.
+// Asleep, it is told when it connects next: its check-in says there is
+// work until then.
 func (eb *ExtBridge) NotifyResume() {
-	_ = eb.sendExt(context.Background(), extMsg{Type: "resume"})
+	if eb.sendExt(context.Background(), extMsg{Type: "resume"}) != nil {
+		eb.b.setResumePending(true)
+		return
+	}
+	eb.b.setResumePending(false)
 }
 
 // NotifyRipple asks the extension to render a click ripple on tabID.
@@ -186,16 +209,29 @@ func (eb *ExtBridge) handleExtWS(w http.ResponseWriter, r *http.Request) {
 	}
 	conn.SetReadLimit(32 << 20)
 
+	// Recorded before the connection shows as up: whoever sees it
+	// connected finds it paired.
+	eb.b.markExtSeen()
 	eb.mu.Lock()
 	prev := eb.extConn
 	eb.extConn = conn
+	close(eb.connCh)
+	eb.connCh = make(chan struct{})
+	eb.wantUntil = time.Time{} // the agent that waited has it now
 	eb.mu.Unlock()
 	if prev != nil {
 		_ = prev.CloseNow()
 	}
-	if eb.b.Stopped() {
+	// What the Hub wants of it, said while it slept: a Stop, or a Resume.
+	switch {
+	case eb.b.Stopped():
 		eb.NotifyStop()
+	case eb.b.resumePending():
+		eb.NotifyResume()
 	}
+	// Pings only while agents drive it: otherwise its worker sleeps
+	// (extwake.go).
+	go eb.keepAlive(r.Context())
 
 	defer func() {
 		eb.mu.Lock()
@@ -290,6 +326,9 @@ func (eb *ExtBridge) callExt(ctx context.Context, msg extMsg) (extMsg, error) {
 	}
 	eb.pending[id] = ch
 	eb.mu.Unlock()
+	if isDemand(msg.Type) {
+		eb.noteDemand()
+	}
 
 	if err := eb.sendExt(ctx, msg); err != nil {
 		eb.mu.Lock()

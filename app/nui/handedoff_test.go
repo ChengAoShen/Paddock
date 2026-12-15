@@ -9,15 +9,16 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // handedOffApp is the sample with a-docs (Codex) handed off to Claude
 // Code; nid is the conversation that took it over.
-func handedOffApp(t *testing.T, start string) (a *nui.App, m *client.Mock, nid string) {
+func handedOffApp(t *testing.T, start string) (a *nui.App, m *sample.Mock, nid string) {
 	t.Helper()
 	nui.SetLang("en")
-	m = client.NewMock(false)
+	m = sample.New(false)
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a = nui.New(b, nui.Options{Start: start, Sync: true})

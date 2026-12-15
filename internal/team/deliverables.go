@@ -87,9 +87,9 @@ func noise(dir, p string) bool {
 	return false
 }
 
-// inside reports whether p is dir or a path under it (links resolved on
+// Inside reports whether p is dir or a path under it (links resolved on
 // either side when they can be).
-func inside(dir, p string) bool {
+func Inside(dir, p string) bool {
 	if dir == "" {
 		return false
 	}
@@ -123,7 +123,7 @@ func inTemp(p string) bool {
 		return false
 	}
 	for _, d := range tempDirs() {
-		if d != "" && inside(d, p) {
+		if d != "" && Inside(d, p) {
 			return true
 		}
 	}
@@ -140,7 +140,7 @@ func autoPick(dir, p string) bool {
 	if !ok || k == "markdown" {
 		return false
 	}
-	return inside(dir, p) && !noise(dir, p) && (inTemp(dir) || !inTemp(p))
+	return Inside(dir, p) && !noise(dir, p) && (inTemp(dir) || !inTemp(p))
 }
 
 // workingFile reports whether a deliverable is a working file a tool
@@ -158,8 +158,8 @@ func workingFile(d store.Deliverable) bool {
 	return d.Kind == "markdown" || inTemp(d.Path)
 }
 
-// withoutWorkingFiles drops workingFile ones from a list.
-func withoutWorkingFiles(list []store.Deliverable) []store.Deliverable {
+// WithoutWorkingFiles drops workingFile ones from a list.
+func WithoutWorkingFiles(list []store.Deliverable) []store.Deliverable {
 	out := list[:0]
 	for _, d := range list {
 		if !workingFile(d) {

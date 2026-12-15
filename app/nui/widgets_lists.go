@@ -220,6 +220,15 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 				a.OpenCleanWorktrees(n.TaskID, NodeLabel(n)) // cleanwt.go
 			}
 		}
+		if OpenGoal != nil && !n.Archived && Can(a.Workspace(), "full") {
+			if item("goal", "stars_2", T("Give to the Secretary Bot…"), !a.secretaryOn(), a.goalHint()).Chosen() {
+				in := client.GoalInput{Session: n.ID, Title: NodeLabel(n)}
+				if n.Role == client.RoleLead && n.TaskID != "" {
+					in = client.GoalInput{Task: n.TaskID}
+				}
+				OpenGoal(a, in)
+			}
+		}
 		m.Separator()
 		if item("export", "export", T("Export…"), false, "").Chosen() {
 			a.OpenNodeDialog(n, "export")

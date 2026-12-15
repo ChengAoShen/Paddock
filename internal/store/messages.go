@@ -111,14 +111,20 @@ func (m Message) Text() string {
 	return b.String()
 }
 
-const msgCols = `id, session_id, parent_id, role, content, agent, model, stop_reason, checkpoint, turn, seq_from, seq_to, origin, input_tokens, output_tokens, created`
+// msgCols are the columns a message is read and written with; body is
+// its content compressed when content holds only a stub (pack.go).
+const msgCols = `id, session_id, parent_id, role, content, agent, model, stop_reason, checkpoint, turn, seq_from, seq_to, origin, input_tokens, output_tokens, created, body`
 
 func scanMessage(r scanner) (Message, error) {
 	var m Message
 	var content, c string
+	var body []byte
 	err := r.Scan(&m.ID, &m.Session, &m.Parent, &m.Role, &content, &m.Agent, &m.Model, &m.StopReason, &m.Checkpoint,
-		&m.Turn, &m.SeqFrom, &m.SeqTo, &m.Origin, &m.InputTokens, &m.OutputTokens, &c)
+		&m.Turn, &m.SeqFrom, &m.SeqTo, &m.Origin, &m.InputTokens, &m.OutputTokens, &c, &body)
 	if err == nil {
+		if content, err = unpackContent(content, body); err != nil {
+			return m, fmt.Errorf("message %s: %w", m.ID, err)
+		}
 		_ = json.Unmarshal([]byte(content), &m.Content)
 		m.Created = parseTime(c)
 	}
@@ -173,11 +179,17 @@ func (s *Store) appendLocked(m Message, root bool) (Message, error) {
 	return m, s.putSession(x)
 }
 
-// insertMessage writes m, its attachments and its search index entry.
+// insertMessage writes m (packed when large, pack.go), its attachments
+// and its search index entry.
 func insertMessage(tx *sql.Tx, m Message) error {
-	res, err := tx.Exec(`INSERT INTO messages(`+msgCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		m.ID, m.Session, m.Parent, m.Role, mustJSON(m.Content), m.Agent, m.Model, m.StopReason, m.Checkpoint, m.Turn,
-		m.SeqFrom, m.SeqTo, m.Origin, m.InputTokens, m.OutputTokens, ts(m.Created))
+	content, packed := packContent(m.Content, mustJSON(m.Content))
+	var body any // NULL when content is whole
+	if packed != nil {
+		body = packed
+	}
+	res, err := tx.Exec(`INSERT INTO messages(`+msgCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		m.ID, m.Session, m.Parent, m.Role, content, m.Agent, m.Model, m.StopReason, m.Checkpoint, m.Turn,
+		m.SeqFrom, m.SeqTo, m.Origin, m.InputTokens, m.OutputTokens, ts(m.Created), body)
 	if err != nil {
 		return err
 	}

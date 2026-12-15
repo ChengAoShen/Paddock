@@ -79,6 +79,10 @@ type Config struct {
 	Backlog   int           // un-accepted streams held; default 64
 	// OnMessage receives MSG frames on the read loop; it must not block.
 	OnMessage func(p []byte)
+	// Quiet sends no keepalive pings (through the relay every frame is a
+	// billed message): the session ends when nothing arrived for Idle,
+	// or never with Idle 0. Pings from the peer are still answered.
+	Quiet bool
 }
 
 // Header is the OPEN payload.
@@ -110,6 +114,7 @@ type Session struct {
 	done     chan struct{}
 	err      error
 	lastRecv atomic.Int64
+	lastSent atomic.Int64
 }
 
 // New starts a session over t.
@@ -120,7 +125,7 @@ func New(t Transport, cfg Config) *Session {
 	if cfg.KeepAlive == 0 {
 		cfg.KeepAlive = DefaultKeepAlive
 	}
-	if cfg.Idle <= 0 {
+	if cfg.Idle <= 0 && !cfg.Quiet {
 		cfg.Idle = DefaultIdle
 	}
 	if cfg.Backlog <= 0 {
@@ -135,8 +140,12 @@ func New(t Transport, cfg Config) *Session {
 		s.nextID = 1
 	}
 	s.lastRecv.Store(time.Now().UnixNano())
+	s.lastSent.Store(time.Now().UnixNano())
 	go s.readLoop()
-	if cfg.KeepAlive > 0 {
+	switch {
+	case cfg.Quiet && cfg.Idle > 0:
+		go s.watchIdle()
+	case !cfg.Quiet && cfg.KeepAlive > 0:
 		go s.keepAlive()
 	}
 	return s
@@ -158,7 +167,30 @@ func (s *Session) send(typ byte, id uint32, payload []byte) error {
 		s.shutdown(err)
 		return err
 	}
+	s.lastSent.Store(time.Now().UnixNano())
 	return nil
+}
+
+// SinceSent is how long ago this end last sent a frame.
+func (s *Session) SinceSent() time.Duration {
+	return time.Since(time.Unix(0, s.lastSent.Load()))
+}
+
+// watchIdle ends a quiet session once nothing arrived for Idle.
+func (s *Session) watchIdle() {
+	t := time.NewTicker(min(s.cfg.Idle/3, time.Minute))
+	defer t.Stop()
+	for {
+		select {
+		case <-s.done:
+			return
+		case <-t.C:
+			if time.Since(time.Unix(0, s.lastRecv.Load())) > s.cfg.Idle {
+				s.shutdown(ErrTimeout)
+				return
+			}
+		}
+	}
 }
 
 func (s *Session) readLoop() {
@@ -520,7 +552,10 @@ func (st *Stream) Read(p []byte) (int, error) {
 			}
 			st.unacked += uint32(n)
 			var grant uint32
-			if st.unacked >= InitialWindow/2 || (len(st.rbuf) == 0 && st.unacked >= 16<<10) {
+			// Credit goes back at half the window, or at a quarter once
+			// the reader caught up: through the relay each WINDOW is a
+			// billed message (a reply streaming in sent one every 16 KiB).
+			if st.unacked >= InitialWindow/2 || (len(st.rbuf) == 0 && st.unacked >= InitialWindow/4) {
 				grant, st.unacked = st.unacked, 0
 				st.recvRoom += int64(grant)
 			}

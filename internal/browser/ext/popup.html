@@ -18,6 +18,14 @@
       <button id="toggleTab" class="btn primary" type="button"></button>
       <button id="toggleStop" class="btn secondary" type="button"></button>
     </div>
+    <form class="pair hidden" id="pair">
+      <label class="pair-label" for="pairCode" id="pairLabel"></label>
+      <div class="pair-row">
+        <input id="pairCode" class="field" autocomplete="off" spellcheck="false" placeholder="10333-K7QF-2M9D" />
+        <button id="pairGo" class="btn primary" type="submit"></button>
+      </div>
+      <p class="pair-msg" id="pairMsg"></p>
+    </form>
   </main>
   <script src="popup.js"></script>
 </body>

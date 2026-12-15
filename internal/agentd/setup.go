@@ -34,11 +34,13 @@ func (req *CreateRequest) Follow(gateway bool, only string) {
 		return
 	}
 	switch {
-	case gateway && only == "", agentcfg.PoolRef(req.Agent, req.Model):
+	case gateway && only == "", agentcfg.Borrowed(req.Agent, req.Model):
 		req.Pool = true
-	case only != "" && agentcfg.SwitchKind(req.Agent) != "":
-		req.Only = agentcfg.SwitchKind(req.Agent)
+	case agentcfg.OwnRef(req.Agent, req.Model):
+		req.Direct, req.Model = true, agentcfg.OwnModel(req.Agent, req.Model)
 	default:
+		// direct, or held to the vendor's accounts through the gateway
+		// (before 0.0.22): direct now, on an account of its own choosing
 		req.Direct = true
 	}
 }
@@ -72,9 +74,9 @@ type AgentSetup struct {
 	// Mode is "pool" (through the gateway) or "direct" (its own sign-in).
 	Mode  string `json:"mode"`
 	Model string `json:"model,omitempty"` // the default model
-	// Switch: direct, but moving to the next signed-in account of the
-	// vendor when one runs out; Switchable: the agent can (Claude Code,
-	// Codex).
+	// Switch is no longer used (0.0.22: a direct session moves between
+	// its vendor's accounts by itself); Switchable: the agent's direct
+	// sessions do (Claude Code, Codex).
 	Switch     bool `json:"switch,omitempty"`
 	Switchable bool `json:"switchable,omitempty"`
 	// Wireable: Paddock can point the agent's own config at the gateway;
@@ -139,9 +141,8 @@ func (m *Manager) Setup(id string) (AgentSetup, error) {
 	}
 	v := d[id]
 	s := AgentSetup{Agent: id, Mode: "pool", Model: v.Model, Switchable: agentcfg.SwitchKind(id) != ""}
-	if v.Direct {
-		s.Mode = "direct"
-		s.Switch = v.Switch
+	if v.Direct || (!v.Pool && !agentcfg.Borrowed(id, v.Model) && agentcfg.LaunchWired(id)) {
+		s.Mode = "direct" // a program given the gateway at launch goes direct unless set on the pool
 	}
 	if a := agentcfg.Find(id); a != nil && !agentcfg.LaunchWired(id) {
 		st := agentcfg.StatusOf(m.defaultsEnv(), a, m.opts.Gateway)
@@ -156,12 +157,6 @@ func (m *Manager) Setup(id string) (AgentSetup, error) {
 // SetUp sets agent id up for mode with model (pool: required unless the
 // default already names one).
 func (m *Manager) SetUp(id, mode, model string) (AgentSetup, error) {
-	return m.SetUpSwitch(id, mode, model, nil)
-}
-
-// SetUpSwitch is SetUp that also sets Switch (direct only) when sw is
-// not nil.
-func (m *Manager) SetUpSwitch(id, mode, model string, sw *bool) (AgentSetup, error) {
 	if mode != "pool" && mode != "direct" {
 		return AgentSetup{}, badRequest(errors.New(`mode is "pool" or "direct"`))
 	}
@@ -173,13 +168,9 @@ func (m *Manager) SetUpSwitch(id, mode, model string, sw *bool) (AgentSetup, err
 	if model != "" {
 		v.Model = model
 	}
-	v.Direct = mode == "direct"
-	if sw != nil {
-		v.Switch = *sw && agentcfg.SwitchKind(id) != ""
-	}
-	if !v.Direct {
-		v.Switch = false
-	} else if agentcfg.PoolRef(id, v.Model) {
+	v.Direct, v.Pool = mode == "direct", mode == "pool"
+	v.Switch = false // not used since 0.0.22 (a request's "switch" is ignored)
+	if v.Direct && agentcfg.PoolRef(id, v.Model) {
 		// Left from the pool: the agent's own sign-in cannot run it.
 		v.Model = agentcfg.OwnModel(id, v.Model)
 	}
@@ -219,14 +210,15 @@ func (m *Manager) setupRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /v1/agents/{id}/setup", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Mode   string `json:"mode"`
-			Model  string `json:"model"`
-			Switch *bool  `json:"switch"`
+			Mode  string `json:"mode"`
+			Model string `json:"model"`
+			// Switch is still sent by apps before 0.0.22; ignored.
+			Switch *bool `json:"switch"`
 		}
 		if !decode(w, r, &req) {
 			return
 		}
-		s, err := m.SetUpSwitch(r.PathValue("id"), strings.TrimSpace(req.Mode), strings.TrimSpace(req.Model), req.Switch)
+		s, err := m.SetUp(r.PathValue("id"), strings.TrimSpace(req.Mode), strings.TrimSpace(req.Model))
 		reply(w, s, err)
 	})
 }

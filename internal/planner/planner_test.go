@@ -13,16 +13,16 @@ func TestPlannerEarlyStartAndRisks(t *testing.T) {
 	now := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
 
 	// 1. Opportunistic early start when verified expiring quota is available.
-	evEarly := store.Event{
+	evEarly := store.Deadline{
 		ID:               "ev_early",
 		Title:            "Prepare Wednesday slides",
-		StartPolicy:      store.EventStartBeforeDeadline,
+		StartPolicy:      store.StartBeforeDeadline,
 		DeadlineAt:       now.Add(24 * time.Hour),
 		EstimatedMinutes: 60,
 		BufferMinutes:    60,
-		Status:           store.EventPending,
+		Status:           store.DeadlinePending,
 	}
-	res := Plan(now, []store.Event{evEarly}, nil, PoolSnapshot{
+	res := Plan(now, []store.Deadline{evEarly}, nil, PoolSnapshot{
 		HealthyAccounts: 2,
 		MaxRemainingPct: 80,
 		IdleExpiring: []pool.ExpiringQuota{{
@@ -42,20 +42,20 @@ func TestPlannerEarlyStartAndRisks(t *testing.T) {
 
 	// 2. Early risk detection: missing materials, offline machine, repeated
 	//    failures, insufficient quota, and past buffer.
-	evRisky := store.Event{
+	evRisky := store.Deadline{
 		ID:                "ev_risky",
 		Title:             "Urgent release notes",
 		Materials:         []string{"/missing/spec.md"},
 		TargetDevice:      "linux-box",
 		Failures:          2,
-		StartPolicy:       store.EventStartBeforeDeadline,
+		StartPolicy:       store.StartBeforeDeadline,
 		DeadlineAt:        now.Add(30 * time.Minute),
 		EstimatedMinutes:  60,
 		EstimatedQuotaPct: 40,
 		BufferMinutes:     60,
-		Status:            store.EventPending,
+		Status:            store.DeadlinePending,
 	}
-	res2 := Plan(now, []store.Event{evRisky}, nil, PoolSnapshot{
+	res2 := Plan(now, []store.Deadline{evRisky}, nil, PoolSnapshot{
 		HealthyAccounts: 1,
 		MaxRemainingPct: 10,
 		SoonestResetAt:  now.Add(4 * time.Hour),

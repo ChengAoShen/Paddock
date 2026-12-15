@@ -160,24 +160,10 @@ jobs:
           ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
         run: mkdir -p .signing && echo "$ANDROID_KEYSTORE" | base64 --decode > .signing/paddock-upload.jks
 
-      - name: The CLI inside the app, which it puts on the machines it adds over SSH
-        if: matrix.name != 'Android'
-        working-directory: .
-        run: |
-          # resources/<os>-<arch>/bin/paddock ships in that platform's app
-          # (bin/paddock among its resources); mygo signs it with the app
-          v="${GITHUB_REF_NAME#v}"
-          case "${{ matrix.name }}" in
-            macOS*) targets="darwin/arm64 darwin/amd64" ;;
-            Windows) targets="windows/amd64 windows/arm64" ;;
-            Linux) targets="linux/amd64 linux/arm64" ;;
-          esac
-          for t in $targets; do
-            os="${t%/*}"; arch="${t#*/}"; exe=""
-            if [ "$os" = windows ]; then exe=".exe"; fi
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags "-s -w -X main.version=$v" \
-              -o "app/resources/$os-$arch/bin/paddock$exe" ./cmd/paddock
-          done
+      # The app ships no copy of the CLI (it was 23 MB of a 71 MB Mac app):
+      # a Hub adding a machine over SSH downloads the CLI for that machine
+      # from this release (the cli job below), checked against its
+      # SHA256SUMS, and keeps it (internal/nodes/binary.go).
 
       # Not mygo build -upload: it uploads to GitHub only with
       # updates.github, and the updates are at updates.url (the mirror).

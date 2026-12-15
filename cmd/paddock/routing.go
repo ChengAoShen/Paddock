@@ -5,26 +5,19 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
-	"paddock/internal/config"
 	"paddock/internal/gateway"
 )
-
-func init() {
-	register("routing", "paddock routing export [FILE] | import FILE [--apply] [--map OLD=NEW]… | undo: the routing setup (groups, failover, account order, aliases; no accounts or keys) of the running gateway",
-		func(cfg *config.Config, _ *slog.Logger, args []string) { routingCmd(gatewayBase(cfg), args, os.Stdout) })
-}
 
 // routingCmd exports or imports the running gateway's routing setup, by
 // the same endpoints the app uses.
 func routingCmd(base string, args []string, out io.Writer) {
 	if len(args) == 0 {
-		fatal("usage: paddock routing export [FILE] | import FILE [--apply] [--map OLD=NEW]… | undo")
+		usageFail("paddock accounts routing export [FILE] | import FILE [--apply] [--map OLD=NEW]… | undo")
 	}
 	c := &http.Client{Timeout: 10 * time.Second}
 	switch args[0] {
@@ -48,7 +41,7 @@ func routingCmd(base string, args []string, out io.Writer) {
 		out.Write(b)
 	case "import":
 		if len(args) < 2 {
-			fatal("usage: paddock routing import FILE [--apply] [--map OLD=NEW]…")
+			usageFail("paddock accounts routing import FILE [--apply] [--map OLD=NEW]…")
 		}
 		b, err := os.ReadFile(args[1])
 		if err != nil {
@@ -68,7 +61,7 @@ func routingCmd(base string, args []string, out io.Writer) {
 				req["map"].(map[string]string)[old] = nw
 				i++
 			default:
-				fatal("unknown argument %q", args[i])
+				usageFail("unknown argument %q", args[i])
 			}
 		}
 		body, _ := json.Marshal(req)
@@ -95,7 +88,7 @@ func routingCmd(base string, args []string, out io.Writer) {
 		}
 		fmt.Fprintln(out, "the routing setup is back as it was before the import")
 	default:
-		fatal("unknown routing command %q (export | import | undo)", args[0])
+		unknownSub("accounts routing", args[0])
 	}
 }
 
@@ -115,7 +108,7 @@ func printPreview(out io.Writer, pv gateway.ImportPreview) {
 		fmt.Fprintln(out, "failover:", pv.Failover)
 	}
 	if pv.Applied {
-		fmt.Fprintln(out, "applied; `paddock routing undo` puts it back")
+		fmt.Fprintln(out, "applied; `paddock accounts routing undo` puts it back")
 	} else {
 		fmt.Fprintln(out, "nothing changed yet: add --apply")
 	}

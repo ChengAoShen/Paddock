@@ -30,15 +30,7 @@ func newSteerManager(t *testing.T) *Manager {
 // permission request, so what is sent next finds a turn running.
 func working(t *testing.T, m *Manager, agent string) (Meta, <-chan Event) {
 	t.Helper()
-	ctx := context.Background()
-	meta, err := m.Create(ctx, CreateRequest{Agent: agent, Dir: t.TempDir(), Prompt: &PromptRequest{Text: "work"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, err := m.Events(ctx, meta.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	meta, ch := create(t, m, CreateRequest{Agent: agent, Dir: t.TempDir(), Prompt: &PromptRequest{Text: "work"}})
 	until(t, m, ch, "", isKind(EventPermission))
 	return meta, ch
 }

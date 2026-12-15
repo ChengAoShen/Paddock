@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/all"
@@ -29,7 +30,7 @@ func TestAgentsLibraryShots(t *testing.T) {
 		for _, w := range []int{1440, 1000} {
 			client.SetLanguage("zh", false)
 			nui.SetLang("zh")
-			b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+			b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 			a := nui.New(b, nui.Options{Start: "/" + page, Sync: true})
 			a.SaveSettings(func(s *nui.Settings) { s.Language = "zh" })
 			tt := ui.NewTester(a.View, w, 1000)

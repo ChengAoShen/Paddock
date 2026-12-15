@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -31,7 +32,7 @@ func TestProjectNamedOnce(t *testing.T) {
 				nui.SetLang(lang)
 				client.SetLanguage(lang, lang == "en")
 				t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
-				m := client.NewMock(false)
+				m := sample.New(false)
 				task, err := m.CreateTask(t.Context(), client.NewTask{Title: "Paddock", Prompt: "Do x", ProjectPath: "web",
 					Members: []client.Member{{Role: client.RoleLead, Program: "claude"}, {Program: "claude"}}})
 				if err != nil {

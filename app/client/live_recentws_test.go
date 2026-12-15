@@ -7,11 +7,13 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
-// A session's detail reuses the workspace read a moment ago instead of
-// reading the gateway's and agentd's lists again for every change of an
-// open conversation; an action (wake) makes the next one read anew.
+// A session's detail reuses the workspace last read instead of reading
+// the gateway's and agentd's lists again for every change of an open
+// conversation; an action (wake) has the watcher read it anew, and the
+// detail then shows that.
 func TestSessionReusesRecentWorkspace(t *testing.T) {
 	var lists atomic.Int32
 	mux := http.NewServeMux()
@@ -44,12 +46,13 @@ func TestSessionReusesRecentWorkspace(t *testing.T) {
 	if n := lists.Load() - base; n > 1 {
 		t.Errorf("20 session reads listed the sessions %d times; want the recent workspace reused", n)
 	}
-	l.wake() // an action: the next read is fresh
 	before := lists.Load()
-	if _, err := l.Session(ctx, "s1"); err != nil {
-		t.Fatal(err)
-	}
-	if lists.Load() == before {
-		t.Error("after a wake the session's read reused the old workspace")
+	l.wake() // an action: the watcher reads anew
+	deadline := time.Now().Add(10 * time.Second)
+	for lists.Load() == before {
+		if time.Now().After(deadline) {
+			t.Fatal("a wake did not have the workspace read again")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

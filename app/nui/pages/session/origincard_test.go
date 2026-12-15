@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -15,7 +16,7 @@ import (
 func TestOriginCardsNameTheirSource(t *testing.T) {
 	origins := []string{"advisor", "review", "team", "task", "approval", "allowance", "goal", "secretary", "other"}
 	now := time.Now()
-	a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+	a, _ := newAppOn(t, func(m *sample.Mock) client.Source {
 		return with{m, func(d *client.SessionDetail) {
 			d.Busy = false
 			d.Items = nil

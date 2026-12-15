@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 var updateGolden = flag.Bool("update-golden", false, "rewrite testdata/*.golden.json")
@@ -50,33 +51,6 @@ func TestGoldenListTeammates(t *testing.T) {
 	golden(t, "list_teammates", r.Content[0].Text, map[string]string{w.ID: "SESSION", w.Dir: "DIR"})
 }
 
-func TestGoldenOverview(t *testing.T) {
-	e := newEnv(t)
-	w := e.worker(t)
-	sec := e.enableSecretary(t, SecretarySettings{}).Session
-	r := e.call(t, sec, "overview", nil)
-	got := blankTimes(r.Content[0].Text)
-	golden(t, "overview", got, map[string]string{w.ID: "SESSION", w.Dir: "DIR", filepath.Base(w.Dir): "PROJECT"})
-}
-
-// blankTimes replaces the times in an overview, which change every run.
-func blankTimes(s string) string {
-	out := []string{}
-	for _, l := range strings.Split(s, "\n") {
-		trim := strings.TrimSpace(l)
-		for _, k := range []string{`"now":`, `"updated":`} {
-			if strings.HasPrefix(trim, k) {
-				l = l[:len(l)-len(strings.TrimLeft(l, " "))] + k + ` "T"`
-				if strings.HasSuffix(trim, ",") {
-					l += ","
-				}
-			}
-		}
-		out = append(out, l)
-	}
-	return strings.Join(out, "\n")
-}
-
 // The tree view's JSON (children always an array, empties omitted) is what
 // the App and /v1/team readers get.
 func TestGoldenSessionTree(t *testing.T) {
@@ -87,4 +61,40 @@ func TestGoldenSessionTree(t *testing.T) {
 	var buf bytes.Buffer
 	json.Indent(&buf, raw, "", "  ")
 	golden(t, "session_tree", buf.String(), map[string]string{w.ID: "SESSION"})
+}
+
+// list_agents with all: the team, then the other teams' agents an agent
+// may write to.
+func TestGoldenListAgentsAll(t *testing.T) {
+	e := newEnv(t)
+	w := e.xteamWorld(t)
+	r := e.call(t, "a2", "list_agents", map[string]any{"all": true})
+	golden(t, "list_agents_all", r.Content[0].Text, map[string]string{w.p1.Name: "PROJECT1", w.p2.Name: "PROJECT2"})
+}
+
+// A report as the report page reads it (GET /v1/reports).
+func TestGoldenReport(t *testing.T) {
+	e := newEnv(t)
+	w := e.xteamWorld(t)
+	ref := e.h.GiveTask("a1", w.a2, "Add the login form")
+	r := e.call(t, "a2", "report", map[string]any{"task_id": ref, "status": "done", "summary": "Login form added.\nTests pass.\nNo styling yet.",
+		"files": []string{"web/login.go", "web/login_test.go"}, "deliverables": []string{"https://example.com/preview"}})
+	if r.IsError {
+		t.Fatal(r.Joined())
+	}
+	var list struct{ Reports []Report }
+	e.get(t, "/v1/reports", &list)
+	if len(list.Reports) != 1 {
+		t.Fatalf("%+v", list)
+	}
+	rep := list.Reports[0]
+	if rep.Created.IsZero() || rep.Reported.IsZero() {
+		t.Fatalf("no times: %+v", rep)
+	}
+	b, _ := json.MarshalIndent(rep, "", "  ")
+	got := string(b)
+	for _, ts := range []string{rep.Created.Format(time.RFC3339Nano), rep.Reported.Format(time.RFC3339Nano)} {
+		got = strings.ReplaceAll(got, ts, "T")
+	}
+	golden(t, "report", got, map[string]string{w.p1.ID: "PROJECT_ID", w.p1.Name: "PROJECT", w.a2.Team: "TEAM", ref: "TASK"})
 }

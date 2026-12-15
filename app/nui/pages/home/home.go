@@ -135,7 +135,7 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, d *cli
 		if nui.Btn(c, nui.T("New project"), "folder", nui.BtnDefault, nui.BtnXs).Clicked() {
 			p.App.OpenNew(nui.NewAt{Pane: "folder"})
 		}
-		if nui.Btn(c, nui.T("New task"), "plus", nui.BtnDefault, nui.BtnXs).Clicked() {
+		if nui.Btn(c, nui.T("New"), "plus", nui.BtnDefault, nui.BtnXs).Clicked() {
 			p.App.OpenNew(nui.NewAt{})
 		}
 	}

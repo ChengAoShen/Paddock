@@ -71,7 +71,7 @@ func (h *Hub) reconcileBackground(ctx context.Context, now time.Time) []string {
 				status = "error"
 			}
 			if t.Summary != "" && status != "" {
-				summary := firstLine(t.Summary, 400)
+				summary := FirstLine(t.Summary, 400)
 				_, _ = h.db.UpdateSession(k.ID, func(x *store.Session) {
 					if x.ReportSummary == "" {
 						x.ReportSummary = summary
@@ -90,7 +90,7 @@ func (h *Hub) reconcileBackground(ctx context.Context, now time.Time) []string {
 		if err != nil || x.Status != status {
 			continue
 		}
-		h.teamEvent(k.Team, "subagent", map[string]string{"session": k.ID, "parent": k.Parent, "name": k.Name, "title": k.Title, "status": status})
+		h.TeamEvent(k.Team, "subagent", map[string]string{"session": k.ID, "parent": k.Parent, "name": k.Name, "title": k.Title, "status": status})
 		ended = append(ended, k.ID)
 	}
 	return ended

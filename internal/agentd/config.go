@@ -93,6 +93,13 @@ func (s *Session) setConfig(ctx context.Context, id string, value any) (Meta, er
 			opt = &opts[i]
 		}
 	}
+	if opt == nil && id == "model" || opt != nil && opt.Category == "model" {
+		if v, _ := value.(string); v != "" {
+			if meta, handled, err := s.routeByModel(v); handled {
+				return meta, err
+			}
+		}
+	}
 	ev := ConfigEvent{}
 	switch {
 	case opt == nil && id == "model":
@@ -191,7 +198,9 @@ type Reported struct {
 var reportedMu sync.Mutex
 
 // reportedPath is reported.json in Paddock's folder, beside defaults.json:
-// by agent id, and "<id>:native" for the built-in driver.
+// by agent id, and "<id>:native" for Paddock's driver of it (the only way
+// Claude Code and Codex run since 0.0.22: what their ACP adapters
+// reported before, under "<id>", is no longer read).
 func (m *Manager) reportedPath() string { return filepath.Join(m.opts.Home, "reported.json") }
 
 func reportedKey(agent, driver string) string {

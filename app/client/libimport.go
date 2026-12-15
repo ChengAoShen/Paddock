@@ -182,7 +182,7 @@ type SyncChange struct {
 
 // ---- agentd's shapes (internal/library) ----
 
-type wireServer struct {
+type WireServer struct {
 	Command   string            `json:"command"`
 	Args      []string          `json:"args"`
 	Env       map[string]string `json:"env"`
@@ -191,12 +191,12 @@ type wireServer struct {
 	Headers   map[string]string `json:"headers"`
 }
 
-type wireMCP struct {
+type WireMCP struct {
 	Name      string       `json:"name"`
 	Action    string       `json:"action"`
 	Reason    string       `json:"reason"`
-	Server    wireServer   `json:"server"`
-	Current   *wireServer  `json:"current"`
+	Server    WireServer   `json:"server"`
+	Current   *WireServer  `json:"current"`
 	From      string       `json:"from"`
 	Runs      string       `json:"runs"`
 	Binary    string       `json:"binary"`
@@ -210,9 +210,9 @@ type wireMCP struct {
 	CheckErr  string       `json:"check_error"`
 }
 
-type wirePlan struct {
+type WirePlan struct {
 	DryRun   bool          `json:"dry_run"`
-	MCP      []wireMCP     `json:"mcp"`
+	MCP      []WireMCP     `json:"mcp"`
 	Skills   []ImportSkill `json:"skills"`
 	Problems []string      `json:"problems"`
 	Sync     *wireReport   `json:"sync"`
@@ -287,8 +287,8 @@ func wireSource(src ImportSource) (any, error) {
 	return s, nil
 }
 
-// cleanPlan is the plan without values.
-func cleanPlan(w wirePlan) *ImportPlan {
+// CleanPlan is the plan without values.
+func CleanPlan(w WirePlan) *ImportPlan {
 	p := &ImportPlan{DryRun: w.DryRun, Problems: w.Problems, Skills: w.Skills}
 	if w.Sync != nil {
 		p.Sync = w.Sync.report()
@@ -305,7 +305,7 @@ func cleanPlan(w wirePlan) *ImportPlan {
 	return p
 }
 
-func cleanMCP(m wireMCP) ImportMCP {
+func cleanMCP(m WireMCP) ImportMCP {
 	s := m.Server
 	it := ImportMCP{Name: m.Name, Action: m.Action, Reason: m.Reason, From: m.From, Binary: m.Binary,
 		Network: maskURLs(m.Network), Secrets: m.Secrets, EnvNeeded: m.EnvNeeded, OAuth: m.OAuth, Notes: m.Notes, Tools: m.Tools, CheckError: m.CheckErr,
@@ -351,7 +351,7 @@ func maskText(s string) string {
 	s = tokenAnyRe.ReplaceAllString(s, masked)
 	return assignRe.ReplaceAllStringFunc(s, func(m string) string {
 		k, _, _ := strings.Cut(m, "=")
-		if isSecretName(k) {
+		if IsSecretName(k) {
 			return k + "=" + masked
 		}
 		return m
@@ -384,11 +384,7 @@ var (
 	flagValRe = regexp.MustCompile(`^(--?[A-Za-z0-9][A-Za-z0-9_.-]*)=(.+)$`)
 )
 
-func isSecretName(n string) bool { return secretRe.MatchString(n) }
-
-// isReference is a value that points elsewhere ($VAR, ${input:x}, a
-// placeholder) rather than holding the secret.
-func isReference(v string) bool { return v == "" || envRefRe.MatchString(strings.TrimSpace(v)) }
+func IsSecretName(n string) bool { return secretRe.MatchString(n) }
 
 const masked = "•••"
 
@@ -407,7 +403,7 @@ func maskURL(raw string) string {
 	}
 	q := u.Query()
 	for k := range q {
-		if isSecretName(k) || strings.EqualFold(k, "key") {
+		if IsSecretName(k) || strings.EqualFold(k, "key") {
 			q.Set(k, "x")
 			changed = true
 		}
@@ -431,12 +427,12 @@ func maskArgs(args []string) []string {
 		case hideNext && !strings.HasPrefix(a, "-"):
 			out[i], hideNext = masked, false
 			continue
-		case strings.HasPrefix(a, "-") && !strings.Contains(a, "=") && isSecretName(a):
+		case strings.HasPrefix(a, "-") && !strings.Contains(a, "=") && IsSecretName(a):
 			hideNext = true
 		default:
 			hideNext = false
 		}
-		if m := flagValRe.FindStringSubmatch(a); m != nil && isSecretName(m[1]) {
+		if m := flagValRe.FindStringSubmatch(a); m != nil && IsSecretName(m[1]) {
 			out[i] = m[1] + "=" + masked
 			continue
 		}
@@ -448,7 +444,7 @@ func maskArgs(args []string) []string {
 			out[i] = masked
 			continue
 		}
-		if k, _, ok := strings.Cut(a, "="); ok && !strings.HasPrefix(a, "-") && isSecretName(k) && envNameRe.MatchString(k) {
+		if k, _, ok := strings.Cut(a, "="); ok && !strings.HasPrefix(a, "-") && IsSecretName(k) && envNameRe.MatchString(k) {
 			out[i] = k + "=" + masked // KEY=value passed to env or docker -e
 			continue
 		}
@@ -462,42 +458,6 @@ var envNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 var tokenPrefixRe = regexp.MustCompile(`^(sk-|sk_|ghp_|gho_|github_pat_|xox[abpr]-|glpat-|AKIA|AIza|ya29\.|eyJ)[A-Za-z0-9._\-]{8,}`)
 
 func looksLikeToken(s string) bool { return tokenPrefixRe.MatchString(s) }
-
-// hostOf is a URL's scheme and host, for the endpoints list.
-func hostOf(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		return ""
-	}
-	return u.Scheme + "://" + u.Host
-}
-
-func remoteHTTP(raw string) bool {
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "http" {
-		return false
-	}
-	h := u.Hostname()
-	return h != "localhost" && h != "127.0.0.1" && h != "::1" && !strings.HasSuffix(h, ".local")
-}
-
-var registries = map[string]string{
-	"npx": "https://registry.npmjs.org", "bunx": "https://registry.npmjs.org", "pnpm": "https://registry.npmjs.org", "yarn": "https://registry.npmjs.org",
-	"uvx": "https://pypi.org", "uv": "https://pypi.org", "pipx": "https://pypi.org",
-	"docker": "https://registry-1.docker.io", "podman": "https://registry-1.docker.io",
-}
-
-func uniq(a []string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, s := range a {
-		if s != "" && !seen[s] {
-			seen[s] = true
-			out = append(out, s)
-		}
-	}
-	return out
-}
 
 // ---- Live: agentd's Library API ----
 
@@ -525,11 +485,11 @@ func (l *Live) plan(ctx context.Context, src ImportSource, o ImportOptions, dry 
 	if dry {
 		verb = "preview"
 	}
-	var w wirePlan
+	var w WirePlan
 	if err := l.agentd.do(ctx, "POST", "/v1/library/"+kind+"/"+verb, map[string]any{"source": ws, "options": o}, &w); err != nil {
 		return nil, err
 	}
-	return cleanPlan(w), nil
+	return CleanPlan(w), nil
 }
 
 func (l *Live) PreviewImport(ctx context.Context, src ImportSource, o ImportOptions) (*ImportPlan, error) {

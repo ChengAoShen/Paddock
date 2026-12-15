@@ -195,7 +195,16 @@ func main() {
 			dir = filepath.Join(os.TempDir(), "paddock")
 		}
 		startLog(dir)
+		// The workspaces kept of paired Hubs (wscache.go): the app's cache
+		// folder (on iOS, Library/Caches: in no backup); a data directory
+		// of its own keeps them there instead.
+		if os.Getenv("PADDOCK_HOME") != "" {
+			wsCacheDir = filepath.Join(dir, "cache")
+		} else if c, err := mygo.App.Path(mygo.PathCache); err == nil {
+			wsCacheDir = c
+		}
 		link.dir = dir // before settings: whether a Hub is paired decides the sample
+		go startupHousekeeping()
 		settings.load(dir)
 		applyTheme(settings.get().Theme)
 		data.use(settings.get().Source)

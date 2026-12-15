@@ -2,13 +2,12 @@ package client
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
 )
 
 // Auto-merge of a member's branch into its lead's, and the daily removal
-// of merged worktrees (internal/team automerge.go, housekeep.go): the
+// of merged worktrees (internal/team automerge.go, internal/checkout housekeep.go): the
 // Hub's two switches (GET/PUT /v1/reclaim) and a team's own for the first.
 
 // HubSwitches are the Hub-wide switches; both are on until changed.
@@ -66,53 +65,4 @@ func (l *Live) SetTeamAutoMerge(ctx context.Context, team string, on *bool) erro
 		}
 	}
 	return err
-}
-
-func (m *Mock) HubSwitches(ctx context.Context) (HubSwitches, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return HubSwitches{AutoMerge: m.autoMerge == nil || *m.autoMerge, AutoClean: m.autoClean == nil || *m.autoClean}, nil
-}
-
-func (m *Mock) SetHubSwitches(ctx context.Context, merge, clean *bool) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if merge != nil {
-		v := *merge
-		m.autoMerge = &v
-	}
-	if clean != nil {
-		v := *clean
-		m.autoClean = &v
-	}
-	return nil
-}
-
-func (m *Mock) SetTeamAutoMerge(ctx context.Context, team string, on *bool) error {
-	m.mu.Lock()
-	found, lead := false, ""
-	set := func(t *Task) {
-		if t.ID != team {
-			return
-		}
-		found, lead = true, t.Lead
-		t.AutoMerge = nil
-		if on != nil {
-			v := *on
-			t.AutoMerge = &v
-		}
-	}
-	for i := range m.st.ws.Tasks {
-		set(&m.st.ws.Tasks[i])
-	}
-	for _, d := range m.st.sessions { // each conversation holds its own copy of the task
-		set(&d.Task)
-	}
-	m.mu.Unlock()
-	if !found {
-		return fmt.Errorf("no such team: %s", team)
-	}
-	m.notify(Change{Kind: "workspace"})
-	m.notify(Change{Kind: "session", SessionID: lead})
-	return nil
 }

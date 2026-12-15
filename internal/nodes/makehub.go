@@ -15,7 +15,8 @@ import (
 
 // Making a machine reached over SSH the Hub (the desktop app's Devices ›
 // Use this machine as the Hub…): this Hub puts the CLI there as it does
-// for a node, starts the Hub's services there (gateway, agentd, hub) as
+// for a node, starts the Hub's services there (gateway, agentd, hub: one
+// `paddock hub --all` process, or three from a CLI older than 0.0.22) as
 // that user's own Paddock (its own home, not the node's), and asks it
 // for a pairing link, which the app then pairs with. Nothing moves: what
 // is on this Hub stays here.
@@ -118,26 +119,42 @@ func (h *Hub) setUpHub(ctx context.Context, client *ssh.Client, name string, ste
 		}
 		return fmt.Errorf("start %s: %w", what, err)
 	}
-	if !serving(hubPorts.Gateway) {
-		if out, err := runQuiet(client, bg("gateway", "hub-gateway.log")); err != nil {
-			return fail(cliErr("the gateway", out, err))
-		}
-	}
-	if !serving(hubPorts.Agentd) {
-		if out, err := runQuiet(client, `cd "$HOME" && "`+remoteBin+`" agentd --detach </dev/null`); err != nil {
-			return fail(cliErr("the agent service", out, err))
-		}
-	}
-	if !serving(hubPorts.Hub) {
-		if out, err := runQuiet(client, bg("hub", "hub.log")); err != nil {
-			return fail(cliErr("the Hub", out, err))
-		}
-	}
-	for _, s := range []struct {
+	// A CLI that knows `hub --all` runs the whole Hub in one process
+	// (what serves already is used as it is); an older one runs the
+	// three services.
+	type svc struct {
 		what string
 		port int
 		log  string
-	}{{"the gateway", hubPorts.Gateway, "hub-gateway.log"}, {"the agent service", hubPorts.Agentd, ""}, {"the Hub", hubPorts.Hub, "hub.log"}} {
+	}
+	services := []svc{{"the gateway", hubPorts.Gateway, "hub-gateway.log"}, {"the agent service", hubPorts.Agentd, ""}, {"the Hub", hubPorts.Hub, "hub.log"}}
+	if hubAllKnown(runQuiet(client, `cd "$HOME" && "`+remoteBin+`" hub --help </dev/null`)) {
+		for i := range services {
+			services[i].what, services[i].log = "the Hub", "hub.log" // one process, one log
+		}
+		if !serving(hubPorts.Gateway) || !serving(hubPorts.Agentd) || !serving(hubPorts.Hub) {
+			if out, err := runQuiet(client, bg("hub --all", "hub.log")); err != nil {
+				return fail(cliErr("the Hub", out, err))
+			}
+		}
+	} else {
+		if !serving(hubPorts.Gateway) {
+			if out, err := runQuiet(client, bg("gateway", "hub-gateway.log")); err != nil {
+				return fail(cliErr("the gateway", out, err))
+			}
+		}
+		if !serving(hubPorts.Agentd) {
+			if out, err := runQuiet(client, `cd "$HOME" && "`+remoteBin+`" agentd --detach </dev/null`); err != nil {
+				return fail(cliErr("the agent service", out, err))
+			}
+		}
+		if !serving(hubPorts.Hub) {
+			if out, err := runQuiet(client, bg("hub", "hub.log")); err != nil {
+				return fail(cliErr("the Hub", out, err))
+			}
+		}
+	}
+	for _, s := range services {
 		deadline := time.Now().Add(hubStartWait)
 		for !serving(s.port) {
 			if time.Now().After(deadline) || ctx.Err() != nil {
@@ -170,6 +187,12 @@ func (h *Hub) setUpHub(ctx context.Context, client *ssh.Client, name string, ste
 	}
 	done()
 	return HubSetup{Link: offer.URL, Platform: p.OS + "/" + p.Arch}, nil
+}
+
+// hubAllKnown: the CLI's `hub --help` (out, err) names --all, so it runs
+// the whole Hub in one process (0.0.22 on).
+func hubAllKnown(out string, err error) bool {
+	return err == nil && strings.Contains(out, "--all")
 }
 
 // hubServing: something listens on the host's loopback port (asked

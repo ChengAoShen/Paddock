@@ -73,7 +73,7 @@ func TestBusNoticeStaysOutOfThePersonsQueue(t *testing.T) {
 // notices counts the team notices the agent was prompted with.
 func notices(e *env, id string) int {
 	n := 0
-	for _, ev := range e.h.readLog(id) {
+	for _, ev := range e.h.ReadLog(id) {
 		var p agentd.PromptRecord
 		if ev.Kind == agentd.EventPrompt && json.Unmarshal(ev.Data, &p) == nil && strings.HasPrefix(p.Text, "[Paddock team]") {
 			n++

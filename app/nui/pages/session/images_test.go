@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
 	"paddock/app/nui/nuitest"
@@ -65,7 +66,7 @@ func TestImageRunSingularTitle(t *testing.T) {
 
 func imageConversation(t *testing.T, phone bool) *nui.App {
 	t.Helper()
-	a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+	a, _ := newAppOn(t, func(m *sample.Mock) client.Source {
 		var items []client.Item
 		for i, id := range []string{"d-shot", "mock-design", "d-pricing", "d-shot", "mock-design", "d-pricing", "d-shot", "d-shot"} {
 			mime, data, err := m.File(context.Background(), "att:"+id)
@@ -190,7 +191,11 @@ func TestImageConversationShots(t *testing.T) {
 			if x, _ := st.viewer.Pan(); x == before {
 				t.Fatal("drag did not pan the zoomed image")
 			}
-			for _, label := range []string{"100%", "Fit image", "Close"} {
+			labels := []string{"100%", "Fit image", "Close"}
+			if v.phone {
+				labels = []string{"Close"} // a phone zooms by pinching: no 100% or Fit buttons
+			}
+			for _, label := range labels {
 				if err := tt.Click(nui.T(label)); err != nil {
 					t.Fatal(err)
 				}
@@ -203,10 +208,21 @@ func TestImageConversationShots(t *testing.T) {
 				t.Fatal(err)
 			}
 			frames(tt, 2)
-			tt.ClickAt(5, 5)
+			if v.phone {
+				// a phone closes it with a swipe down
+				x, y := r.X+r.W/2, r.Y+r.H/2
+				tt.Press(x, y)
+				for dy := float32(30); dy <= 180; dy += 30 {
+					tt.Move(x, y+dy)
+				}
+				tt.Release(x, y+180)
+			} else {
+				// a click beside the image (the viewer's backdrop): its corner
+				tt.ClickAt(r.X+3, r.Y+3)
+			}
 			frames(tt, 2)
 			if st.viewer.Open {
-				t.Fatal("backdrop click did not close the viewer")
+				t.Fatal("backdrop click (swipe down on a phone) did not close the viewer")
 			}
 		})
 	}

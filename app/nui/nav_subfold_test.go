@@ -10,13 +10,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	_ "paddock/app/nui/pages/all"
 )
 
 // subSample is the sample with three "Explore" sub-agents the lead's
 // program spawned (the sample's one and two more).
-type subSample struct{ *client.Mock }
+type subSample struct{ *sample.Mock }
 
 func (s subSample) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := s.Mock.Workspace(ctx)
@@ -36,7 +37,7 @@ func (s subSample) Workspace(ctx context.Context) (*client.Workspace, error) {
 	return w, err
 }
 
-func subApp(t *testing.T, m *client.Mock, start string) (*nui.App, *ui.Tester) {
+func subApp(t *testing.T, m *sample.Mock, start string) (*nui.App, *ui.Tester) {
 	t.Helper()
 	client.SetLanguage("en", true)
 	nui.SetLang("en")
@@ -51,9 +52,10 @@ func subApp(t *testing.T, m *client.Mock, start string) (*nui.App, *ui.Tester) {
 }
 
 // Same-named sub-agents a member's program spawned fold into one
-// "Explore ×3" row; clicking it opens the member's conversation.
+// "Explore ×3" row; clicking it opens the member's conversation with the
+// most pressing one's beside it (its own, read-only).
 func TestSidebarFoldsProgramSubagents(t *testing.T) {
-	a, tt := subApp(t, client.NewMock(false), "/session/a-lead")
+	a, tt := subApp(t, sample.New(false), "/session/a-lead")
 	if !tt.HasText("Explore ×3") {
 		t.Fatalf("no folded row: %q", tt.Texts())
 	}
@@ -69,15 +71,15 @@ func TestSidebarFoldsProgramSubagents(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if p := a.Router.Path(); !strings.HasPrefix(p, "/session/") || !strings.Contains(p, "a-lead") {
-		t.Fatalf("the fold opened %q, not its member's conversation", p)
+	if p := a.Router.Path(); !strings.HasPrefix(p, "/session/a-explore") {
+		t.Fatalf("the fold opened %q, not one of its sub-agents' conversations", p)
 	}
 }
 
 // The Secretary Bot is the tree's first row, above the projects, and
 // opens its conversation; it is not also a row under a project.
 func TestSidebarSecretaryRow(t *testing.T) {
-	m := client.NewMock(false)
+	m := sample.New(false)
 	m.SetSecretary(true)
 	a, tt := subApp(t, m, "/quotas") // a page that does not name it
 	texts := tt.Texts()
@@ -100,7 +102,7 @@ func TestSidebarSecretaryRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if p := a.Router.Path(); p != "/session/"+client.MockSecretaryID {
+	if p := a.Router.Path(); p != "/session/"+sample.MockSecretaryID {
 		t.Fatalf("the secretary row opened %q", p)
 	}
 }

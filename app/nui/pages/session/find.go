@@ -8,6 +8,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // findState is the find bar's (⌘F): what is looked for, the items that
@@ -152,8 +153,7 @@ func findBar(c *ui.Context, p *nui.Page, st *state, searching bool) {
 	}
 	ui.Row(c).Gap(8).Padding(6, 12).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Label(nui.T("Find in conversation")).Children(func() {
 		nui.Icon(c, "search", 14).TextColor(k.Text3)
-		in := ui.TextInput(c.Key(f.gen), &f.q).AutoFocus().FontSize(nui.FSSm).Grow(1).MinWidth(0).Height(30).Padding(0, 8).Radius(nui.RBtn).
-			Background(k.FieldBG).Border(1, k.BtnBorder).Placeholder(nui.T("Find in conversation")).PlaceholderColor(k.Placeholder).
+		in := kit.Fill(ui.TextInput(c.Key(f.gen), &f.q).AutoFocus().FontSize(nui.FSSm).Grow(1).MinWidth(0).Height(30).Padding(0, 8), k.FieldBG, nui.RBtn).Border(1, k.BtnBorder).Placeholder(nui.T("Find in conversation")).PlaceholderColor(k.Placeholder).
 			Label(nui.T("Find in conversation"))
 		in.OnTextKey(func(tk ui.TextKey) bool {
 			switch {

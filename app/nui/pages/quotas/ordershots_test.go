@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -21,7 +22,7 @@ import (
 // the Hub has read their windows; else it has not yet, or (failed) it
 // could not.
 type orderSample struct {
-	*client.Mock
+	*sample.Mock
 	provs         int
 	usage, failed bool
 }
@@ -81,7 +82,7 @@ func TestOrderShots(t *testing.T) {
 				nui.SyncReads = true
 				t.Cleanup(func() { nui.SyncReads = false })
 
-				src := &orderSample{Mock: client.NewMock(false), provs: s.provs, usage: s.usage, failed: s.failed}
+				src := &orderSample{Mock: sample.New(false), provs: s.provs, usage: s.usage, failed: s.failed}
 				b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 				t.Cleanup(func() { b.Close() })
 				a := nui.New(b, nui.Options{Start: "/quotas", Sync: true})

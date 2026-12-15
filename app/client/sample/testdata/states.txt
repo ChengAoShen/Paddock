@@ -1,0 +1,49 @@
+counts {Starting:1 Running:2 NeedsYou:3 Idle:8 Done:0 Error:1 Stopped:1 Waiting:8} needs-you 9
+agent a-lead status=running state=running waiting=0 background=false shown=running
+agent a-explore status=done state=done waiting=0 background=false shown=done
+agent a-tests status=running state=running waiting=0 background=false shown=running
+agent a-backend status=waiting state=needs_you waiting=3 background=false shown=waiting
+agent a-frontend status=waiting state=needs_you waiting=3 background=false shown=waiting
+agent a-review status=idle state=idle waiting=0 background=false shown=idle
+agent a-pv-claude status=running state=needs_you waiting=2 background=false shown=waiting
+agent a-pv-agy status=done state=idle waiting=0 background=false shown=done
+agent a-pv-kimi status=error state=error waiting=0 background=false shown=error
+agent a-flaky status=done state=idle waiting=0 background=false shown=done
+agent a-docs status=stopped state=stopped waiting=0 background=false shown=stopped
+agent a-ci status=queued state=starting waiting=0 background=false shown=queued
+agent a-lead-solo status=idle state=idle waiting=0 background=false shown=idle
+agent a-watch-pr status=idle state=idle waiting=0 background=false shown=idle
+agent a-loop-1 status=done state=idle waiting=0 background=false shown=done
+agent a-loop-2 status=done state=idle waiting=0 background=false shown=done
+agent a-loop-3 status=running state=running waiting=0 background=false shown=running
+agent a-retry status=done state=idle waiting=0 background=false shown=done
+agent a-retry-adv status=idle state=idle waiting=0 background=false shown=idle
+task t-passkey status=waiting state=needs_you progress=0.5
+task t-pricing status=waiting state=needs_you progress=0.5
+task t-flaky status=done state=done progress=1
+task t-docs status=stopped state=stopped progress=0
+task t-ci status=running state=running progress=0.5
+task t-watch-pr status=idle state=idle progress=0
+task t-loop status=running state=running progress=0.5
+task t-retry status=idle state=idle progress=0
+approval ap-1 a-frontend
+approval ap-4 a-frontend
+approval ap-2 a-backend
+approval ap-5 a-backend
+approval ap-6 a-backend
+approval ap-8 a-frontend
+approval ap-3 a-pv-claude
+approval ap-7 a-pv-claude
+routed ap-r1 a-review
+attention approval:ap-6 approval needs-you=true
+attention approval:ap-7 approval needs-you=true
+attention approval:ap-3 approval needs-you=true
+attention approval:ap-5 approval needs-you=true
+attention approval:ap-2 approval needs-you=true
+attention approval:ap-8 approval needs-you=true
+attention approval:ap-4 approval needs-you=true
+attention approval:ap-1 approval needs-you=true
+attention blocked:a-pv-kimi blocked needs-you=true
+attention review:team:t-watch-pr review needs-you=false
+attention review:team:t-flaky review needs-you=false
+attention review:team:t-retry review needs-you=false

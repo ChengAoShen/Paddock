@@ -9,29 +9,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"paddock/internal/acp/acptest"
 )
 
 // outageManagerAt is an agentd with the fake agent in home, and a
 // function that starts another one there (agentd after a restart).
 func outageManagerAt(t *testing.T, home string) (*Manager, func() *Manager) {
 	t.Helper()
-	reg := &Registry{agents: map[string]Agent{}}
-	env := map[string]string{}
-	for _, kv := range acptest.Env() {
-		k, v, _ := strings.Cut(kv, "=")
-		env[k] = v
-	}
-	reg.Add(Agent{ID: "fake", Name: "Fake", Icon: "fake", Command: acptest.Command(), Args: acptest.Args(), Env: env})
-	start := func() *Manager {
-		m, err := New(Options{Home: home, Registry: reg})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(m.Close)
-		return m
-	}
+	start := func() *Manager { return managerWith(t, Options{Home: home}, fakeAgent("fake", "Fake")) }
 	return start(), start
 }
 
@@ -41,16 +25,7 @@ func idleSession(t *testing.T, m *Manager, req CreateRequest) (Meta, <-chan Even
 	if req.Dir == "" {
 		req.Dir = t.TempDir()
 	}
-	meta, err := m.Create(context.Background(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	ch, err := m.Events(ctx, meta.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	meta, ch := create(t, m, req)
 	nextEvent(t, ch, func(ev Event) bool { return ev.Kind == EventStatus && strings.Contains(string(ev.Data), `"idle"`) })
 	return m.get(meta.ID).Meta(), ch
 }

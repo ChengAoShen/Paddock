@@ -16,29 +16,10 @@ import (
 // a write refused is not made, one allowed is; a write Kimi asked for
 // itself is not asked again. Another program's writes are not asked.
 func TestAskBeforeUnaskedWrites(t *testing.T) {
-	reg := &Registry{agents: map[string]Agent{}}
-	env := map[string]string{}
-	for _, kv := range acptest.Env() {
-		k, v, _ := strings.Cut(kv, "=")
-		env[k] = v
-	}
-	reg.Add(Agent{ID: "kimi", Name: "Kimi Code", Command: acptest.Command(), Args: acptest.Args(), Env: env})
-	reg.Add(Agent{ID: "fake", Name: "Fake", Command: acptest.Command(), Args: acptest.Args(), Env: env})
-	m, err := New(Options{Home: t.TempDir(), Registry: reg})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(m.Close)
+	m := managerWith(t, Options{}, fakeAgent("kimi", "Kimi Code"), fakeAgent("fake", "Fake"))
 	ctx := context.Background()
 	dir := t.TempDir()
-	meta, err := m.Create(ctx, CreateRequest{Agent: "kimi", Dir: dir, Mode: ModeAsk, Direct: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, err := m.Events(ctx, meta.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	meta, ch := create(t, m, CreateRequest{Agent: "kimi", Dir: dir, Mode: ModeAsk, Direct: true})
 	until(t, m, ch, "", isKind(EventReady))
 	turn := func(decision string, steps ...acptest.Step) (string, []Approval) {
 		t.Helper()

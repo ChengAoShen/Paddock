@@ -9,7 +9,9 @@ import (
 // What the phone says about pairing with a Hub: the card on the Board and
 // Me while no Hub is paired, and the rows of Me once one is. Scanning,
 // and the pasted link as the other way, live here so every place that
-// offers them runs the same action.
+// offers them runs the same action. The pasted link is one component
+// (PairLinkRow, PairLink, PairWithLink): here, in the first run's "Join
+// a network" and in Devices' "Hubs this device can reach".
 var (
 	pairMsg   string // what the last attempt said
 	pairPaste bool   // the link field is open
@@ -41,40 +43,67 @@ func ScanPairing(p *Page, pr Pairing) {
 	}()
 }
 
+// PairLink is a pasted pairing link (paddock://pair?o=…), trimmed; when
+// it is not one, why, in words to show.
+func PairLink(s string) (link, why string) {
+	link = strings.TrimSpace(s)
+	if !strings.HasPrefix(link, "paddock://") {
+		return "", T("Paste the pairing link from the other machine first.")
+	}
+	return link, ""
+}
+
+// PairLinkRow is the field a pairing link is pasted into and, at its
+// right, button ("" for none: the form's own button sends it); focus
+// puts the cursor in it (a field just opened). It reports the button
+// pressed, or ⏎ in the field, while not busy.
+func PairLinkRow(c *ui.Context, code *string, button string, busy, focus bool) bool {
+	sent := false
+	ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
+		in := TextBox(c.Key("pair-link"), code, T("paddock://pair?o=…")).Font(Mono).Grow(1).MinWidth(0)
+		if focus {
+			in.AutoFocus()
+		}
+		if in.Submitted() && !busy {
+			sent = true
+		}
+		if button != "" && Btn(c, button, "", BtnPrimary, BtnMd).Disabled(busy || strings.TrimSpace(*code) == "").Clicked() && !busy {
+			sent = true
+		}
+	})
+	return sent
+}
+
+// PairWithLink pairs with link off the main thread (on the caller's with
+// SyncReads), then calls done with the outcome on the main thread.
+func PairWithLink(a *App, pair func(string) (string, error), link string, done func(err error)) {
+	Async(func() {
+		_, err := pair(link)
+		a.Update(func() { done(err) })
+	})
+}
+
 func pairWithLink(p *Page, pr Pairing) {
-	code := strings.TrimSpace(pairCode)
-	if !strings.HasPrefix(code, "paddock://") {
-		pairMsg = T("Paste the pairing link from the other machine first.")
+	code, why := PairLink(pairCode)
+	if why != "" {
+		pairMsg = why
 		return
 	}
 	pairMsg, pairBusy, pairRetry = "", true, false
-	work := func() {
-		_, err := pr.PairWith(code)
-		p.App.Update(func() {
-			pairBusy = false
-			if err != nil {
-				pairMsg, pairRetry = PairErrText(err, ""), PairUnreachable(err)
-				return
-			}
-			pairCode, pairPaste = "", false
-		})
-	}
-	if SyncReads {
-		work()
-		return
-	}
-	go work()
+	PairWithLink(p.App, pr.PairWith, code, func(err error) {
+		pairBusy = false
+		if err != nil {
+			pairMsg, pairRetry = PairErrText(err, ""), PairUnreachable(err)
+			return
+		}
+		pairCode, pairPaste = "", false
+	})
 }
 
 // pairTail is the link field when open and what the last attempt said.
 func pairTail(c *ui.Context, p *Page, pr Pairing) {
-	if pairPaste {
-		ui.Row(c).Gap(8).Children(func() {
-			TextBox(c, &pairCode, T("paddock://pair?o=…")).Font(Mono).Grow(1).MinWidth(0)
-			if Btn(c, T("Pair"), "", BtnPrimary, BtnMd).Disabled(pairBusy).Clicked() {
-				pairWithLink(p, pr)
-			}
-		})
+	if pairPaste && PairLinkRow(c, &pairCode, T("Pair"), pairBusy, true) {
+		pairWithLink(p, pr)
 	}
 	if pairMsg != "" {
 		ErrorText(c, pairMsg)

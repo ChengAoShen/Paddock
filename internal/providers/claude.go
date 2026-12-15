@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -13,10 +12,12 @@ import (
 	"strings"
 	"sync"
 
+	"paddock/internal/claudeauth"
 	"paddock/internal/claudebridge"
 	"paddock/internal/config"
 	"paddock/internal/netproxy"
 	"paddock/internal/pool"
+	"paddock/internal/tempfiles"
 	"paddock/internal/translate"
 )
 
@@ -35,7 +36,7 @@ type ClaudeProvider struct {
 	id     string
 	mu     sync.RWMutex // r, infos: AddHomes and Reread change them
 	r      roster
-	infos  map[string]claudebridge.Info // config dir -> who is signed in there
+	infos  map[string]claudeauth.Info // config dir -> who is signed in there
 	bridge *claudebridge.Bridge
 	client *http.Client // to the bridge
 	usage  *http.Client // to Anthropic's usage endpoint
@@ -48,7 +49,7 @@ func NewClaudeProvider(c config.Provider) (*ClaudeProvider, error) {
 	bin := c.Binary
 	if bin == "" {
 		var err error
-		if bin, err = claudebridge.Find(); err != nil {
+		if bin, err = claudeauth.Find(); err != nil {
 			return nil, fmt.Errorf("provider %s: %w", c.ID, err)
 		}
 	}
@@ -67,7 +68,7 @@ func NewClaudeProvider(c config.Provider) (*ClaudeProvider, error) {
 	if c.Proxy != "" {
 		env = netproxy.EnvFor(c.Proxy)
 	}
-	p := &ClaudeProvider{id: c.ID, infos: map[string]claudebridge.Info{},
+	p := &ClaudeProvider{id: c.ID, infos: map[string]claudeauth.Info{},
 		r:      newRoster("claude", "", claudeLegacyID, nil),
 		bridge: claudebridge.New(claudebridge.Options{Binary: bin, MaxRuns: c.MaxRuns, Env: env, Mode: c.Mode}), usage: usage}
 	p.client = &http.Client{Transport: claudeTransport{p}}
@@ -80,7 +81,7 @@ func NewClaudeProvider(c config.Provider) (*ClaudeProvider, error) {
 	if len(p.r.accts) == 0 {
 		return nil, fmt.Errorf("provider %s: no Claude sign-in found in %v", c.ID, homes)
 	}
-	go claudebridge.Sweep() // what a gateway that was killed left in the temporary folder
+	go tempfiles.SweepClaude() // what a gateway that was killed left in the temporary folder
 	return p, nil
 }
 
@@ -109,9 +110,9 @@ func (p *ClaudeProvider) AddHomes(homes []string) int {
 
 // readHome is roster's homeRead for a config dir. p.mu is held.
 func (p *ClaudeProvider) readHome(dir string) (person, bool, error) {
-	info, err := claudebridge.ReadInfo(dir)
+	info, err := claudeauth.ReadInfo(dir)
 	if err != nil {
-		if claudebridge.SignedOut(err) {
+		if claudeauth.SignedOut(err) {
 			delete(p.infos, dir)
 			return person{}, false, nil
 		}
@@ -127,11 +128,11 @@ func (p *ClaudeProvider) readHome(dir string) (person, bool, error) {
 // accounts were told apart by who they are.
 func claudeLegacyID(dir string) string { return shortHash("claude:" + dir) }
 
-func claudeLabel(dir string, info claudebridge.Info) string {
+func claudeLabel(dir string, info claudeauth.Info) string {
 	if info.Email != "" {
 		return info.Email
 	}
-	return filepath.Base(claudebridge.HomeDir(dir))
+	return filepath.Base(claudeauth.HomeDir(dir))
 }
 
 // Reread reads again who each home is signed in as. A /login in a home
@@ -159,7 +160,7 @@ func (p *ClaudeProvider) dir(id string) string {
 }
 
 // info is who account id is, as its preferred home says. p.mu is held.
-func (p *ClaudeProvider) info(id string) (claudebridge.Info, string) {
+func (p *ClaudeProvider) info(id string) (claudeauth.Info, string) {
 	_, dir, _ := p.r.person(id)
 	return p.infos[dir], dir
 }
@@ -186,7 +187,7 @@ func (p *ClaudeProvider) RestoreOwn(saved OwnHome) {
 // claudeDir is a configured home as a config dir; "" is the default home.
 func claudeDir(h string) string {
 	h = expandHome(strings.TrimSpace(h))
-	if h == claudebridge.HomeDir("") {
+	if h == claudeauth.HomeDir("") {
 		return ""
 	}
 	return h
@@ -217,7 +218,7 @@ func (p *ClaudeProvider) Models(context.Context) []string {
 	defer p.mu.RUnlock()
 	for _, a := range p.r.accts {
 		info, dir := p.info(a.ID)
-		for _, m := range claudebridge.Models(dir, info) {
+		for _, m := range claudeauth.Models(dir, info) {
 			if !seen[m] {
 				seen[m] = true
 				out = append(out, m)
@@ -251,7 +252,7 @@ func (p *ClaudeProvider) Caps(a *Account) Caps {
 	p.mu.RLock()
 	info, dir := p.info(a.ID)
 	p.mu.RUnlock()
-	models := claudebridge.Models(dir, info)
+	models := claudeauth.Models(dir, info)
 	return claudeCaps(models, a.Plan())
 }
 
@@ -318,14 +319,14 @@ func (t claudeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	rep := p.bridge.Serve(ctx, claudebridge.Turn{ConfigDir: p.dir(id), Model: model, Req: m, Effort: ClaudeEffort(effort),
 		Long: long, Fast: fast,
-		OnLimits: func(ls []claudebridge.Limit) { SetClaudeWindows(acct, ls) },
+		OnLimits: func(ls []claudeauth.Limit) { SetClaudeWindows(acct, ls) },
 		OnNotice: func(n string) { Note(ctx, acct.Label+": "+n) }})
 	return &http.Response{StatusCode: rep.Status, Status: http.StatusText(rep.Status), Header: rep.Header,
 		Body: rep.Body, Request: req, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1}, nil
 }
 
 // SetClaudeWindows records Claude's plan windows on an account.
-func SetClaudeWindows(a *Account, ls []claudebridge.Limit) {
+func SetClaudeWindows(a *Account, ls []claudeauth.Limit) {
 	for _, l := range ls {
 		w := pool.Window{UsedPercent: l.Used, ResetAt: l.ResetsAt}
 		switch {
@@ -364,23 +365,30 @@ func (p *ClaudeProvider) PollUsage(ctx context.Context) error {
 	p.Reread()
 	var last error
 	for _, a := range p.Accounts() {
-		ls, err := claudebridge.Usage(ctx, p.usage, p.dir(a.ID))
-		if errors.Is(err, claudebridge.ErrExpired) && p.bridge != nil {
-			// an account left unused: Claude Code renews its sign-in
-			// when it runs, so it runs (asking no model), then it is
-			// read again
-			if rerr := p.bridge.Renew(ctx, p.dir(a.ID)); rerr == nil {
-				ls, err = claudebridge.Usage(ctx, p.usage, p.dir(a.ID))
-			}
-		}
-		if err != nil {
-			a.State.QuotaFailed(err.Error())
+		if err := p.pollAccount(ctx, a); err != nil {
 			last = err
-			continue
 		}
-		SetClaudeWindows(a, ls)
 	}
 	return last
+}
+
+// PollAccountUsage reads account id's windows alone.
+func (p *ClaudeProvider) PollAccountUsage(ctx context.Context, id string) error {
+	return pollOneOf(ctx, p.Accounts(), id, p.pollAccount)
+}
+
+// pollAccount reads a's windows. An expired sign-in is said, not renewed:
+// starting Claude Code only to read a number cost a process start every
+// few minutes for an account nobody used. Claude Code renews the sign-in
+// itself on the account's next real run, and the next read sees it.
+func (p *ClaudeProvider) pollAccount(ctx context.Context, a *Account) error {
+	ls, err := claudeauth.Usage(ctx, p.usage, p.dir(a.ID))
+	if err != nil {
+		a.State.QuotaFailed(err.Error())
+		return err
+	}
+	SetClaudeWindows(a, ls)
+	return nil
 }
 
 // Warm starts the account's 5-hour window with one tiny turn.
@@ -399,5 +407,5 @@ func (claudeAuth) Apply(context.Context, http.Header) error { return nil }
 // Refresh: Claude Code renews its own sign-in; a refusal it reports means
 // the account must sign in again.
 func (a claudeAuth) Refresh(context.Context) error {
-	return fmt.Errorf("the Claude sign-in in %s was refused; run claude /login there", claudebridge.HomeDir(a.p.dir(a.id)))
+	return fmt.Errorf("the Claude sign-in in %s was refused; run claude /login there", claudeauth.HomeDir(a.p.dir(a.id)))
 }

@@ -29,19 +29,17 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // The Hub's refusals reach the pages as RefusedError, never in its own
-// words; an older Hub refusing a full device a gateway write says to
-// update it; a 403 of agentd's own stays agentd's.
+// words; a 403 of agentd's or the gateway's own stays theirs.
 func TestHubRefusals(t *testing.T) {
 	var mode string
 	l := hubOver(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch mode {
-		case "new":
+		case "full":
 			w.Header().Set("X-Paddock-Refusal", "needs_full")
 			http.Error(w, "refused: PUT /paddock/settings needs full permission on this Hub, and this device has approve", 403)
-		case "old-full":
-			http.Error(w, `forbidden: device permission is "full"`, 403)
-		case "old-view":
-			http.Error(w, `forbidden: device permission is "view"`, 403)
+		case "hub":
+			w.Header().Set("X-Paddock-Refusal", "hub_only")
+			http.Error(w, "refused: only the Hub itself may POST /v1/sessions", 403)
 		case "own":
 			http.Error(w, "local only", 403)
 		}
@@ -50,18 +48,12 @@ func TestHubRefusals(t *testing.T) {
 	for _, tc := range []struct {
 		mode   string
 		call   func() error
-		old    bool
 		refuse bool
 	}{
-		{"new", func() error { return l.SetFailover(ctx, "off") }, false, true},
-		{"old-full", func() error { return l.SetFailover(ctx, "off") }, true, true},
-		{"old-full", func() error { _, err := l.AddProvider(ctx, "deepseek", "api", "sk-test-123"); return err }, true, true},
-		{"old-full", func() error { _, _, err := l.RescanAccounts(ctx); return err }, true, true},
-		{"old-full", func() error { _, err := l.StartSignIn(ctx, "copilot"); return err }, true, true},
-		{"old-view", func() error { return l.RemoveProvider(ctx, "x") }, false, true},
-		// agentd: an old Hub's refusal of a full device is no sign of age there
-		{"old-full", func() error { return l.agentd.do(ctx, http.MethodPost, "/v1/sessions", map[string]any{}, nil) }, false, true},
-		{"own", func() error { return l.SetFailover(ctx, "off") }, false, false},
+		{"full", func() error { return l.SetFailover(ctx, "off") }, true},
+		{"full", func() error { _, err := l.AddProvider(ctx, "deepseek", "api", "sk-test-123"); return err }, true},
+		{"hub", func() error { return l.agentd.do(ctx, http.MethodPost, "/v1/sessions", map[string]any{}, nil) }, true},
+		{"own", func() error { return l.SetFailover(ctx, "off") }, false},
 	} {
 		mode = tc.mode
 		err := tc.call()
@@ -75,7 +67,7 @@ func TestHubRefusals(t *testing.T) {
 			}
 			continue
 		}
-		if re.OldHub != tc.old || re.Hub != "Mini" || re.Raw == "" {
+		if re.Code != "needs_full" && re.Code != "hub_only" || re.Hub != "Mini" || re.Raw == "" {
 			t.Fatalf("%s: %+v", tc.mode, re)
 		}
 	}

@@ -25,7 +25,7 @@ type OwnLogin struct {
 	// Label who it is.
 	Account string `json:"account,omitempty"`
 	Label   string `json:"label,omitempty"`
-	// Pooled: in the pool; off (the default), the pool does not use it.
+	// Pooled: in the pool (the default); off, the pool does not use it.
 	Pooled bool `json:"pooled"`
 	// Was is who was signed in there before Changed ("" signed out), told
 	// for a day after the change: a /login elsewhere changes the pool.
@@ -84,11 +84,12 @@ func (g *Gateway) putOwnLogin(w http.ResponseWriter, r *http.Request) {
 	if all == nil {
 		all = map[string]bool{}
 	}
-	// Out is the default, so out is no entry; in must be written down.
+	// In is the default (one list of accounts), so in is no entry; out
+	// must be written down.
 	if *req.Pooled {
-		all[req.Kind] = true
-	} else {
 		delete(all, req.Kind)
+	} else {
+		all[req.Kind] = false
 	}
 	g.cfg.OwnLogins = all
 	g.smu.Unlock()
@@ -120,7 +121,7 @@ var pollJoined = func(g *Gateway, ps []providers.Provider) {
 
 // OwnLoginOut is said when no account in the pool serves a request but a
 // program's own login on this machine that could is kept out of it.
-const OwnLoginOut = "This machine's own login for it is kept out of the pool: add it on the Subscriptions page."
+const OwnLoginOut = "This machine's own login for it is kept out of the pool: add it on the Quotas page."
 
 // ownLoginOut: no account of targets is in the pool, and one of their
 // providers has an own login, signed in, kept out.

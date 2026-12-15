@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"paddock/internal/changed"
 )
 
 // Perm is what a device may do. Each level includes the ones before it.
@@ -23,7 +25,7 @@ const (
 	PermFull    Perm = "full"    // everything: start tasks, send messages, terminals
 	// PermPool is another machine's Paddock that may send model requests
 	// to this Hub's pool while it shares it on the local network
-	// (internal/lanshare), and nothing else: no level includes it, and it
+	// (internal/poollend), and nothing else: no level includes it, and it
 	// includes none.
 	PermPool Perm = "pool"
 )
@@ -144,8 +146,25 @@ func (r *Registry) update(fn func(f *registryFile) error) error {
 			}
 		}
 		f.Offers = keep
-		return writeJSON(r.path, &f)
+		if err := writeJSON(r.path, &f); err != nil {
+			return err
+		}
+		r.Changes().Notify()
+		return nil
 	})
+}
+
+// registryChanges are the registries' change signals, by file.
+var registryChanges sync.Map // cleaned path -> *changed.Signal
+
+// Changes is notified after every write of the registry file made in
+// this process, through any Registry of it (the Hub's, the desktop's, the
+// gateway's): the Hub's watch re-reads it then rather than every two
+// seconds. A write by another process (`paddock pair`) is seen at the
+// watch's next safety look.
+func (r *Registry) Changes() *changed.Signal {
+	v, _ := registryChanges.LoadOrStore(filepath.Clean(r.path), &changed.Signal{})
+	return v.(*changed.Signal)
 }
 
 func (r *Registry) read() (*registryFile, error) {

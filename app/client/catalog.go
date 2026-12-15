@@ -2,7 +2,6 @@ package client
 
 import (
 	"encoding/json"
-	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -13,7 +12,7 @@ import (
 // file on the project's own site (https://paddock.ing/catalog/v1.json, made
 // by site/tools/catalog); the Hub fetches and caches it and installs from
 // it (internal/library, catalog*.go). Live asks the Hub (live_catalog.go);
-// the sample serves the same file (sample_catalog.json, mock_catalog.go).
+// the sample serves the same file (client/sample: sample_catalog.json, catalog.go).
 
 // CatalogInstallOptions are an install's values: a server's secrets and
 // parameters by name, of a collection the skills to install (all when
@@ -61,9 +60,6 @@ type CatalogError struct {
 }
 
 func (e *CatalogError) Error() string { return e.Msg }
-
-// ErrHubTooOld: the Hub has no catalog (an older one).
-var ErrHubTooOld = errors.New("this Hub has no catalog: it needs updating")
 
 // Catalog is the published catalog (v1.json) as the Hub serves it.
 type Catalog struct {

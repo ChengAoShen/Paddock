@@ -9,6 +9,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"paddock/internal/hubserve"
+	"paddock/internal/poollend"
+	"paddock/internal/team"
 )
 
 func freeAddr(t *testing.T) string {
@@ -82,4 +86,72 @@ func TestAppHostedRoutes(t *testing.T) {
 			t.Errorf("%s %s: the app-hosted Hub does not serve it (%d %s)", r.method, r.path, res.StatusCode, strings.TrimSpace(string(b)))
 		}
 	}
+}
+
+// `paddock hub --all`: the whole Hub in one process, the devices' Hub
+// on the agentd and gateway started beside it. A second start uses what
+// serves (and starts nothing); one part alone, Strict, says its port is
+// taken.
+func TestWholeHubInOneProcess(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("PADDOCK_HOME", home)
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	gw, ad, dev := freeAddr(t), freeAddr(t), freeAddr(t)
+	cfg := `{"listen": "` + gw + `", "discover": false, "providers": [{"id":"antigravity","kind":"antigravity","disabled":true},{"id":"gemini-cli","kind":"gemini-cli","disabled":true}]}`
+	if err := os.WriteFile(filepath.Join(home, "gateway.json"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var served []Part
+	s, err := Start(Options{Parts: All, Agentd: ad, HubOptions: hubserve.Options{Listen: dev},
+		Serving: func(p Part, addr string) { served = append(served, p) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := false
+	defer func() {
+		if !closed {
+			s.Close()
+		}
+	}()
+	if !s.Gateway || !s.Agentd || s.Hub == nil || s.Manager == nil {
+		t.Fatalf("started gateway %v agentd %v hub %v", s.Gateway, s.Agentd, s.Hub != nil)
+	}
+	if len(served) != 3 || served[2] != Hub {
+		t.Fatalf("served %v, want gateway, agentd, hub", served)
+	}
+	// The parts reach each other in-process: the devices' Hub reads the
+	// team layer (Needs-You) and hears the sharing switch without loopback.
+	if team.Local(ad) == nil || !poollend.SwitchedHere() {
+		t.Fatalf("in-process: team %v, switch here %v", team.Local(ad) != nil, poollend.SwitchedHere())
+	}
+	defer func() {
+		if team.Local(ad) != nil {
+			t.Error("the team layer is still registered after Close")
+		}
+	}()
+	for _, a := range []string{gw, ad, dev} {
+		c, err := net.DialTimeout("tcp", a, time.Second)
+		if err != nil {
+			t.Fatalf("%s: %v", a, err)
+		}
+		c.Close()
+	}
+	// a development copy on other ports takes no dial-in port
+	if (Options{Agentd: ad}).nodesListen() != "" || (Options{Agentd: "127.0.0.1:3536"}).nodesListen() != ":3538" ||
+		(Options{Agentd: "127.0.0.1:3536", NodesListen: "off"}).nodesListen() != "" {
+		t.Fatal("dial-in address")
+	}
+	again, err := Start(Options{Parts: All, Agentd: ad, HubOptions: hubserve.Options{Listen: freeAddr(t)}})
+	if err != nil {
+		t.Fatalf("again: %v", err)
+	}
+	if again.Gateway || again.Agentd || again.Hub != nil {
+		t.Fatalf("again started gateway %v agentd %v hub %v", again.Gateway, again.Agentd, again.Hub != nil)
+	}
+	if _, err := Start(Options{Parts: Gateway, Strict: true}); err == nil || !strings.Contains(err.Error(), "in use") {
+		t.Fatalf("strict gateway: %v", err)
+	}
+	s.Close()
+	closed = true
 }

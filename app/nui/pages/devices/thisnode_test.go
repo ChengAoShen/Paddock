@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -38,7 +39,7 @@ func (b *nodeBackend) SetThisNode(on bool) error {
 // hubSample is the sample as another computer's Hub, with conversations
 // running on this computer (as the Hub calls it) when busy.
 type hubSample struct {
-	*client.Mock
+	*sample.Mock
 	busy bool
 	perm string
 }
@@ -80,7 +81,7 @@ func nodeApp(t *testing.T, src client.Source, offered bool) (*nui.App, *nodeBack
 
 // On, its state, and off after the conversations running here are named.
 func TestThisComputerSwitch(t *testing.T) {
-	src := &hubSample{Mock: client.NewMock(false)}
+	src := &hubSample{Mock: sample.New(false)}
 	a, b, tt := nodeApp(t, src, true)
 	if !tt.HasText("Also run agents on this machine") {
 		t.Fatalf("no switch: %q", tt.Texts())
@@ -133,17 +134,17 @@ func TestThisComputerSwitch(t *testing.T) {
 // Not offered (an older Hub, one that takes no machines, a device short
 // of full permission): no switch.
 func TestThisComputerSwitchHidden(t *testing.T) {
-	_, _, tt := nodeApp(t, &hubSample{Mock: client.NewMock(false)}, false)
+	_, _, tt := nodeApp(t, &hubSample{Mock: sample.New(false)}, false)
 	if tt.HasText("Also run agents on this machine") {
 		t.Fatalf("a switch the Hub cannot take: %q", tt.Texts())
 	}
 	// Nor for a device that may only approve.
-	_, _, tt = nodeApp(t, &hubSample{Mock: client.NewMock(false), perm: "approve"}, true)
+	_, _, tt = nodeApp(t, &hubSample{Mock: sample.New(false), perm: "approve"}, true)
 	if tt.HasText("Also run agents on this machine") {
 		t.Fatalf("a switch without full permission: %q", tt.Texts())
 	}
 	// Nor with this computer as the source.
-	_, _, tt = nodeApp(t, client.NewMock(false), true)
+	_, _, tt = nodeApp(t, sample.New(false), true)
 	if tt.HasText("Also run agents on this machine") {
 		t.Fatalf("a switch without a remote Hub: %q", tt.Texts())
 	}
@@ -165,7 +166,7 @@ func (h linkDown) Workspace(ctx context.Context) (*client.Workspace, error) {
 // "This machine" tag; its light is lit while it reaches the Hub, and not
 // once it does not.
 func TestJoinedCardLight(t *testing.T) {
-	_, _, tt := nodeApp(t, &hubSample{Mock: client.NewMock(false)}, false)
+	_, _, tt := nodeApp(t, &hubSample{Mock: sample.New(false)}, false)
 	for _, s := range []string{"my-desk", "This machine", "Connected only", "Connected"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
@@ -178,7 +179,7 @@ func TestJoinedCardLight(t *testing.T) {
 	if s, _ := joinedStatus(w, nui.NodeState{}); s != client.StatusRunning {
 		t.Fatalf("reaching the Hub, unlit: %v", s)
 	}
-	_, _, tt = nodeApp(t, linkDown{hubSample{Mock: client.NewMock(false)}}, false)
+	_, _, tt = nodeApp(t, linkDown{hubSample{Mock: sample.New(false)}}, false)
 	if !tt.HasText("Not connected") {
 		t.Fatalf("link down: %q", tt.Texts())
 	}
@@ -191,7 +192,7 @@ func TestJoinedCardLight(t *testing.T) {
 // This machine's card's Set as Hub asks first (the one place for it:
 // Settings › Data no longer has it).
 func TestSetAsHubAsks(t *testing.T) {
-	_, _, tt := nodeApp(t, &hubSample{Mock: client.NewMock(false)}, false)
+	_, _, tt := nodeApp(t, &hubSample{Mock: sample.New(false)}, false)
 	if !tt.HasText("Set as Hub") || tt.HasText("Make this machine the Hub again") {
 		t.Fatalf("%q", tt.Texts())
 	}
@@ -207,7 +208,7 @@ func TestSetAsHubAsks(t *testing.T) {
 
 // This machine as the Hub: one card, its name with both tags.
 func TestHubCardBothTags(t *testing.T) {
-	_, _, tt := nodeApp(t, client.NewMock(false), false)
+	_, _, tt := nodeApp(t, sample.New(false), false)
 	texts := tt.Texts()
 	for i, s := range texts {
 		if s == "Studio Mac" && i+2 < len(texts) && texts[i+1] == "Hub" && texts[i+2] == "This machine" {

@@ -33,8 +33,6 @@ type Settings struct {
 	// WorkingEnter is what Enter does with a message while the agent
 	// works: "steer", or empty to queue it.
 	WorkingEnter string `json:"working_enter,omitempty"`
-	// HomeAsStart opens /home (Overview) as the start page instead of /board.
-	HomeAsStart bool `json:"home_as_start,omitempty"`
 	// HomeGrid is the Overview's arranged grid (nui.GridLayout as JSON).
 	HomeGrid string `json:"home_grid,omitempty"`
 	// Overview is the Overview's widget grid (nui.OverviewLayout).

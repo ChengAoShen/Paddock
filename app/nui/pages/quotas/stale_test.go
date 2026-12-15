@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 	"paddock/app/nui/quotaview"
@@ -21,7 +22,7 @@ import (
 // kept from before (read 3 minutes ago), Claude's unreadable, Copilot's
 // not read yet. It counts the page's requests for a read.
 type staleSample struct {
-	*client.Mock
+	*sample.Mock
 	asked *atomic.Int32
 }
 
@@ -95,7 +96,7 @@ func TestStaleCards(t *testing.T) {
 			nui.SyncReads = true
 			t.Cleanup(func() { nui.SyncReads = false })
 			var asked atomic.Int32
-			b := nui.NewSourceBackend(staleSample{client.NewMock(false), &asked}, nui.Platform{Sample: true, Phone: s.phone, ShellVersion: "test"})
+			b := nui.NewSourceBackend(staleSample{sample.New(false), &asked}, nui.Platform{Sample: true, Phone: s.phone, ShellVersion: "test"})
 			t.Cleanup(func() { b.Close() })
 			a := nui.New(b, nui.Options{Start: "/quotas", Sync: true})
 			t.Cleanup(a.Close)

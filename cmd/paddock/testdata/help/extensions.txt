@@ -1,0 +1,11 @@
+paddock extensions: the Extensions catalog: skills and servers to install
+
+Usage:
+  paddock extensions [list] [--installed] [--json]   the catalog, what is installed marked
+  paddock extensions search WORDS… [--json]
+  paddock extensions install ID [--skill A,B] [--secret K=V]… [--param K=V]…
+  paddock extensions update ID                       what changes, then the update
+  paddock extensions remove ID
+  paddock extensions source [URL|default]            the catalog's address (self-hosting)
+
+They need the Hub's agent service (paddock hub start).

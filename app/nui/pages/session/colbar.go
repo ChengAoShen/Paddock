@@ -7,6 +7,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // colBarH is the scroll bar's track height.
@@ -45,7 +46,7 @@ func colBar(c *ui.Context, p *nui.Page, cs *colState, w *client.Workspace, area 
 		}
 		track.Children(func() {
 			for i, id := range cs.ids {
-				seg := ui.Row(c.Key(id)).Grow(1).Height(8).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Background(k.Hairline)
+				seg := kit.Fill(ui.Row(c.Key(id)).Grow(1).Height(8), k.Hairline, 4).Justify(ui.Center).AlignItems(ui.Center)
 				if i == cs.focus {
 					seg.Background(k.Accent.Alpha(.55))
 				}

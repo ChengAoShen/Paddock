@@ -20,6 +20,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // linkState is a line being drawn from an agent's handle.
@@ -91,8 +92,7 @@ func (g *gview) linkHandle(n *Node, a *client.Agent) {
 	c, k, s := g.c, g.k, g.s
 	// Inside the card's edge: the pointer stays over the card on its way.
 	sz := handleSize(g.kq)
-	h := ui.ButtonBase(c.Key("link:"+a.ID)).Absolute().Right(sz/4).Top((n.H-sz)/2).Size(sz, sz).Radius(sz/2).Center().ZIndex(4).
-		Background(k.SegOn).Border(max(1, 1.5/g.kq), k.Accent).TextColor(k.Accent).
+	h := kit.Fill(ui.ButtonBase(c.Key("link:"+a.ID)).Absolute().Right(sz/4).Top((n.H-sz)/2).Size(sz, sz), k.SegOn, sz/2).Center().ZIndex(4).Border(max(1, 1.5/g.kq), k.Accent).TextColor(k.Accent).
 		Label(nui.T("Put under another agent")).Tooltip(nui.T("Drag onto another agent to put it under that one"))
 	if h.Hovered() || s.link.from == a.ID {
 		h.Background(k.Accent).TextColor(k.AccentInk).Shadow(0, 0, 0, 3, k.AccentGlow)

@@ -103,6 +103,9 @@ type Guard struct {
 	re   map[string]*regexp.Regexp
 	home string // Paddock's home
 	path string // guard.json
+	// changed, when set, is called after SetConfig (Manager.Changed: the
+	// Hub gives it to its nodes).
+	changed func()
 }
 
 // NewGuard loads guard.json from home (none: the defaults).
@@ -137,7 +140,11 @@ func (g *Guard) SetConfig(c GuardConfig) error {
 	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, g.path)
+	err := os.Rename(tmp, g.path)
+	if g.changed != nil {
+		g.changed()
+	}
+	return err
 }
 
 func (g *Guard) set(c GuardConfig) error {

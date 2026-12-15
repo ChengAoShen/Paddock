@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -36,7 +37,7 @@ func waitForSourceTest(t *testing.T, done <-chan struct{}) {
 func TestSourceSwitchStopsWatcherWithOpenChanges(t *testing.T) {
 	subscribed, done := make(chan struct{}), make(chan struct{})
 	changes := make(chan client.Change)
-	old := shellTestSource{Source: client.NewMock(false), changes: func(context.Context) <-chan client.Change {
+	old := shellTestSource{Source: sample.New(false), changes: func(context.Context) <-chan client.Change {
 		close(subscribed)
 		return changes
 	}}
@@ -54,13 +55,13 @@ func TestSourceSwitchStopsWatcherWithOpenChanges(t *testing.T) {
 
 func TestSourceSwitchDiscardsStaleRefresh(t *testing.T) {
 	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	old := shellTestSource{Source: client.NewMock(false), read: func(context.Context) (*client.Workspace, error) {
+	old := shellTestSource{Source: sample.New(false), read: func(context.Context) (*client.Workspace, error) {
 		close(started)
 		<-release
 		return &client.Workspace{Source: "old"}, nil
 	}}
 	current := &client.Workspace{Source: "current"}
-	next := shellTestSource{Source: client.NewMock(false), read: func(context.Context) (*client.Workspace, error) {
+	next := shellTestSource{Source: sample.New(false), read: func(context.Context) (*client.Workspace, error) {
 		return current, nil
 	}}
 	defer next.Close()
@@ -89,13 +90,61 @@ func TestSourceSwitchDiscardsStaleRefresh(t *testing.T) {
 	}
 }
 
+// A change the source tells with the workspace it read is passed on to the
+// pages as it is: no read here, and the pages are told when it shows
+// nothing new (they keep what they loaded).
+func TestChangeWithWorkspaceIsNotReadAgain(t *testing.T) {
+	var reads atomic.Int32
+	changes := make(chan client.Change, 2)
+	src := shellTestSource{Source: sample.New(false),
+		changes: func(context.Context) <-chan client.Change { return changes },
+		read: func(context.Context) (*client.Workspace, error) {
+			reads.Add(1)
+			return &client.Workspace{Source: "read"}, nil
+		}}
+	events := make(chan nui.Event, 4)
+	unsubscribe := (nuiBackend{}).Subscribe(func(e nui.Event) {
+		if e.Kind == nui.EventWorkspace {
+			events <- e
+		}
+	})
+	defer unsubscribe()
+	var p Paddock
+	ctx, gen := p.switchSource(src)
+	defer p.cancel()
+	go p.watchSource(ctx, src, gen)
+	w1 := &client.Workspace{Source: "hub", Here: "a"}
+	w2 := &client.Workspace{Source: "hub", Here: "a", Updated: time.Now()} // only its clock moved
+	changes <- client.Change{Kind: "workspace", Workspace: w1}
+	changes <- client.Change{Kind: "workspace", Workspace: w2}
+	for i, want := range []struct {
+		w         *client.Workspace
+		unchanged bool
+	}{{w1, false}, {w2, true}} {
+		select {
+		case e := <-events:
+			if e.Workspace != want.w || e.Unchanged != want.unchanged {
+				t.Fatalf("event %d: workspace %p (want %p), unchanged %v (want %v)", i, e.Workspace, want.w, e.Unchanged, want.unchanged)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("event %d did not come", i)
+		}
+	}
+	if n := reads.Load(); n != 0 {
+		t.Fatalf("changes with their workspace read it %d times", n)
+	}
+	if p.cached() != w2 {
+		t.Fatal("the shell's cache is not the last workspace")
+	}
+}
+
 // Every Hub notification asks for a reload: while one runs, the rest are
 // folded into a single one after it instead of each reading the whole
 // workspace from the Hub at once (the Hub spent its time in GC).
 func TestRefreshSoonFoldsBurst(t *testing.T) {
 	var reads atomic.Int32
 	started, release := make(chan struct{}, 1), make(chan struct{})
-	src := shellTestSource{Source: client.NewMock(false), read: func(context.Context) (*client.Workspace, error) {
+	src := shellTestSource{Source: sample.New(false), read: func(context.Context) (*client.Workspace, error) {
 		if reads.Add(1) == 1 {
 			started <- struct{}{}
 			<-release

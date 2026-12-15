@@ -46,6 +46,9 @@ func Source(w *client.Workspace, a client.Account) string {
 		return nui.T("Another machine's pool, on the local network")
 	}
 	s := cmp.Or(nui.VendorName(a.Kind, ""), a.Provider)
+	if ps, ok := client.ProgramSignInOf(a.Kind); ok {
+		s = ps.Name // a program's own sign-in ("home-kimi")
+	}
 	if m := SignedOn(w, a); m != "" {
 		s += " · " + nui.T("Signed in on {0}", m)
 	}
@@ -343,9 +346,9 @@ func KeyEditDialog(c *ui.Context, p *nui.Page) {
 	}, nui.Busy(strings.TrimSpace(keyEdit.key) != ""))
 }
 
-// signInExpired: a Claude account's sign-in ran out and the Hub could not
-// renew it (claudebridge.ErrExpired after Renew): it has to be signed in
-// again.
+// SignInExpired: a Claude account's sign-in ran out (claudeauth.ErrExpired).
+// The Hub does not start Claude Code only to renew it for a usage read:
+// it renews on the account's next run, or the person signs in again.
 func SignInExpired(a client.Account) bool {
 	return (a.Kind == "claude" || a.Provider == "claude") && strings.Contains(a.Error, "Claude sign-in expired")
 }

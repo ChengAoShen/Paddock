@@ -44,7 +44,7 @@ func (w When) watch() *Watch {
 // once per new event. An event whose firing started nothing (the last run
 // is still going) is tried again on the next check, so the runs take the
 // events one after another.
-func (ts *triggerSet) pollWatch(ctx context.Context, r Rule) error {
+func (ts *triggerSet) pollWatch(ctx context.Context, r AutoRule) error {
 	w := r.When.watch()
 	var st watchState
 	_ = json.Unmarshal(r.State, &st)
@@ -105,7 +105,7 @@ func (ts *triggerSet) pollWatch(ctx context.Context, r Rule) error {
 			ts.setState(r.ID, b)
 		}
 		if terminal != "" {
-			ts.e.updateRule(r.ID, func(x *Rule) { x.Disabled, x.Ended = true, terminal })
+			ts.e.updateRule(r.ID, func(x *AutoRule) { x.Disabled, x.Ended = true, terminal })
 			return nil
 		}
 		if err := sleep(ctx, ts.e.clock, max(w.Interval.D(), 30*time.Second)); err != nil {

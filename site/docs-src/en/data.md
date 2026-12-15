@@ -32,7 +32,7 @@ Each Agent of a team works in its own git worktree under `.paddock/worktrees/` i
 
 ## The agent programs' own folders {#programs}
 
-Claude Code, Codex and the others keep their own data where they always do (`~/.claude`, `~/.codex`…). Paddock changes their files only when you set a program up for the pool or sync the library, and keeps a copy first (see the table). **Revert** on **Agent programs**, or `paddock restore AGENT`, puts a program's settings back.
+Claude Code, Codex and the others keep their own data where they always do (`~/.claude`, `~/.codex`…). Paddock changes their files only when you set a program up for the pool or sync the library, and keeps a copy first (see the table). **Revert** on **Agent programs**, or `paddock agents restore AGENT`, puts a program's settings back.
 
 ## Back up {#backup}
 
@@ -40,6 +40,6 @@ Quit Paddock (<kbd>⌘Q</kbd>) and copy the data folder. It holds API keys and s
 
 ## Remove everything {#remove}
 
-1. On **Agent programs**, **Revert** each program you set up (or `paddock restore AGENT`).
+1. On **Agent programs**, **Revert** each program you set up (or `paddock agents restore AGENT`).
 2. Archive or delete the worktrees you no longer need, from a project's **Worktrees…** sheet (see [Worktrees](worktrees#project)).
 3. Quit Paddock and delete the data folder and the app.

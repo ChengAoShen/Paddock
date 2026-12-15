@@ -12,12 +12,12 @@ import (
 	"unicode"
 
 	"paddock/internal/config"
-	"paddock/internal/poolshare"
 	"paddock/internal/providers"
+	"paddock/internal/signinimport"
 )
 
 // Adding a sign-in made on another machine of the network to the pool
-// (internal/poolshare): the files that hold it arrive over the encrypted
+// (internal/signinimport): the files that hold it arrive over the encrypted
 // link (a joined desktop's device link, or the nodes link through the
 // Hub's agentd), and are kept as a sign-in home of the Hub's own, as a
 // sign-in made here would be, with the machine they came from noted in
@@ -29,11 +29,11 @@ import (
 // ImportRequest is POST /paddock/accounts/import's body.
 type ImportRequest struct {
 	Machine string `json:"machine"`
-	poolshare.Bundle
+	signinimport.Bundle
 }
 
 // maxImport bounds the request: a sign-in is a few KB.
-const maxImport = 4 * poolshare.MaxFile
+const maxImport = 4 * signinimport.MaxFile
 
 func (g *Gateway) importAccount(w http.ResponseWriter, r *http.Request) {
 	var req ImportRequest
@@ -53,7 +53,7 @@ func (g *Gateway) importAccount(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "say which machine the sign-in is from", http.StatusBadRequest)
 		return
 	}
-	account, err := poolshare.Check(&req.Bundle)
+	account, err := signinimport.Check(&req.Bundle)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -66,7 +66,7 @@ func (g *Gateway) importAccount(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, account+" is in the pool already", http.StatusConflict)
 		return
 	}
-	home, err := poolshare.WriteHome(config.Home(), &req.Bundle, poolshare.Source{
+	home, err := signinimport.WriteHome(config.Home(), &req.Bundle, signinimport.Source{
 		Machine: machine, Account: account, By: requester(r), Imported: time.Now().UTC()})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -98,7 +98,7 @@ func goodMachineName(s string) bool {
 }
 
 // pooled says whether the pool has the account of kind whose
-// poolshare.Key is key.
+// signinimport.Key is key.
 func (g *Gateway) pooled(kind, key string) bool {
 	for _, p := range g.provs() {
 		id, ok := p.(providers.Identifier)
@@ -106,7 +106,7 @@ func (g *Gateway) pooled(kind, key string) bool {
 			continue
 		}
 		for _, a := range p.Accounts() {
-			if poolshare.Key(kind, id.Identity(a.ID)) == key {
+			if signinimport.Key(kind, id.Identity(a.ID)) == key {
 				return true
 			}
 		}
@@ -127,7 +127,7 @@ func sourceOf(home string) string {
 	if v, ok := homeSources.Load(home); ok {
 		return v.(string)
 	}
-	src, _ := poolshare.ReadSource(home)
+	src, _ := signinimport.ReadSource(home)
 	homeSources.Store(home, src.Machine)
 	return src.Machine
 }

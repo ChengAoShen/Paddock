@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -19,16 +20,19 @@ func TestWebPhoneDemoRow(t *testing.T) {
 	dir := os.Getenv("NUI_SHOTS")
 	for _, lang := range []string{"en", "zh"} {
 		for _, noChip := range []bool{false, true} {
+			if !noChip && dir == "" {
+				continue // with the chip there is only the picture to take
+			}
 			nui.SetLang(lang)
 			client.SetLanguage(lang, lang != "zh")
-			mock := client.NewMock(true)
+			mock := sample.New(true)
 			mock.SetSecretary(true)
 			b := nui.NewSourceBackend(mock, nui.Platform{Browser: true, Phone: true, Sample: true, ShellVersion: "web", SystemLanguage: lang, NoSampleChip: noChip})
 			st := b.Settings()
 			st.Theme = "dark"
 			b.SaveSettings(st)
 			a := nui.New(b, nui.Options{Start: "/board", Sync: true})
-			for _, tab := range []struct{ path, button string }{{"/board", "New team"}, {"/sessions", ""}, {"/quotas", "Add subscription"}, {"/me", ""}} {
+			for _, tab := range []struct{ path, button string }{{"/board", "New"}, {"/sessions", ""}, {"/quotas", "Add subscription"}, {"/me", ""}} {
 				tt := ui.NewTesterWith(a.PhoneView(tab.path), 375, 708, ui.TesterOptions{})
 				tt.SetScale(2)
 				for range 4 {

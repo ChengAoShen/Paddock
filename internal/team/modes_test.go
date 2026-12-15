@@ -24,7 +24,7 @@ func TestRequestModeAlreadyInIt(t *testing.T) {
 		Lead: MemberSpec{Agent: "fake", Mode: "edit"}}, &ts)
 	e.idle(t, ts.Lead, 1)
 	var text strings.Builder
-	for _, ev := range e.h.readLog(ts.Lead) {
+	for _, ev := range e.h.ReadLog(ts.Lead) {
 		var n acp.SessionNotification
 		if ev.Kind == agentd.EventUpdate && json.Unmarshal(ev.Data, &n) == nil && n.Update.Kind == acp.UpdateAgentMessage && n.Update.Content != nil {
 			text.WriteString(n.Update.Content.Text)
@@ -73,7 +73,7 @@ func TestRequestModeTool(t *testing.T) {
 	e.idle(t, id, 1)
 	var text strings.Builder
 	sawBypass := false
-	for _, ev := range e.h.readLog(id) {
+	for _, ev := range e.h.ReadLog(id) {
 		switch ev.Kind {
 		case agentd.EventUpdate:
 			var n acp.SessionNotification
@@ -97,9 +97,9 @@ func TestRequestModeTool(t *testing.T) {
 	})
 
 	// Rules over the API, matched for this team's project.
-	var rule store.Rule
-	e.post(t, "/v1/rules", store.Rule{Tool: "Bash", Command: "make *", Project: a.Project}, &rule)
-	var rules []store.Rule
+	var rule store.ApprovalRule
+	e.post(t, "/v1/rules", store.ApprovalRule{Tool: "Bash", Command: "make *", Project: a.Project}, &rule)
+	var rules []store.ApprovalRule
 	e.get(t, "/v1/rules", &rules)
 	if len(rules) != 1 || rules[0].ID != rule.ID {
 		t.Fatalf("rules %+v", rules)
@@ -108,7 +108,7 @@ func TestRequestModeTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.idle(t, id, 2)
-	got, _ := e.h.db.Rule(rule.ID)
+	got, _ := e.h.db.ApprovalRule(rule.ID)
 	if got.Hits != 1 {
 		t.Errorf("rule hits %d", got.Hits)
 	}

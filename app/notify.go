@@ -20,8 +20,9 @@ import (
 // notification for an approval, a finished turn, an error, a subscription
 // nearly used up and a message from an agent, each when its setting in
 // Settings is on. Clicking one opens its session (or the page of its
-// kind). The same events go to paired phones as pushes through the Hub
-// hosted here. Approvals reach phones from the Hub's own watcher.
+// kind). Finished turns and quotas go to paired phones as pushes through
+// the Hub hosted here; what needs the person (approvals, stops, messages)
+// reaches phones from the Hub's own watcher, from the same queue.
 //
 // client.Notices decides, from the workspace before a refresh and the one
 // after, so an event notifies once. Nothing is told for the session open
@@ -118,12 +119,14 @@ func deliverNotices(notices []client.Notice) {
 	}
 }
 
-// pushCounts is how many events of each kind phones are told of. Approvals
-// are not among them: the Hub's own watcher tells phones of those.
+// pushCounts is how many events of each kind phones are told of: finished
+// turns and quotas. What needs the person (approvals, stops, messages) is
+// not among them: the Hub's own watcher tells phones of those, from the
+// same Needs-You queue (hubserve watchAttention).
 func pushCounts(notices []client.Notice) map[string]int {
 	out := map[string]int{}
 	for _, n := range notices {
-		if n.Kind != client.NoticeApprovals {
+		if n.Kind == client.NoticeDone || n.Kind == client.NoticeQuota {
 			out[n.Kind]++
 		}
 	}

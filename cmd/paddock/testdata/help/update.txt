@@ -1,0 +1,8 @@
+paddock update: update this Paddock CLI to the latest release
+
+Usage:
+  paddock update [--check]
+
+The release is checked with Paddock's release key before it replaces this
+file; the Hub services started from it restart on the new release.
+  --check    only say whether a newer release is available

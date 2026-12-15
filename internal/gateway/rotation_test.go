@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -73,14 +72,8 @@ func keyedGW(t *testing.T, strategy string, keys ...string) (*httptest.Server, *
 	k := &keyed{how: map[string]string{}, reset: pool.Now().Add(2 * time.Hour)}
 	up := httptest.NewServer(k.handler(t))
 	t.Cleanup(up.Close)
-	f := false
-	g, errs := New(&config.Config{Discover: &f, Providers: []config.Provider{{ID: "a", Kind: "anthropic", BaseURL: up.URL,
-		Keys: keys, Models: []string{"m"}, Strategy: strategy}}}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	for _, e := range errs {
-		t.Fatal(e)
-	}
-	s := httptest.NewServer(g.Handler())
-	t.Cleanup(s.Close)
+	g, s := newGateway(t, &config.Config{Providers: []config.Provider{{ID: "a", Kind: "anthropic", BaseURL: up.URL,
+		Keys: keys, Models: []string{"m"}, Strategy: strategy}}})
 	return s, g, k
 }
 
@@ -302,10 +295,7 @@ func TestLongContextBetaForwarded(t *testing.T) {
 		b, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(b, &m)
 		model.Store(m.Model)
-		sse(w, `event: message_start`+"\n"+`data: {"type":"message_start","message":{"id":"m","type":"message","role":"assistant","model":"x","content":[],"usage":{"input_tokens":1,"output_tokens":0}}}`,
-			`event: content_block_start`+"\n"+`data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
-			`event: content_block_delta`+"\n"+`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}`,
-			`event: message_stop`+"\n"+`data: {"type":"message_stop"}`)
+		anthropicText(w, "ok")
 	}))
 	defer up.Close()
 	gw := newGW(t, &config.Config{Providers: []config.Provider{{ID: "a", Kind: "anthropic", BaseURL: up.URL, Keys: []string{"k"}, Models: []string{"claude-opus-4-6"}}}})

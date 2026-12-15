@@ -233,6 +233,25 @@ func ApprovalsOf(w *client.Workspace) map[string]int {
 // statusNames are the status regions' titles.
 var statusNames = [][2]string{{"waiting", "Waiting for approval"}, {"error", "Error"}, {"running", "Running"}, {"idle", "Idle"}, {"stopped", "Stopped"}, {"done", "Done"}}
 
+// boardTasks are the workspace's tasks, each in its project as the
+// board's filters find it (nui.BoardProjects): a task whose project is not
+// listed goes to its lead's folder's project, else to Unsorted, a region
+// of its own (it was a region named by the project's raw id, or none).
+func boardTasks(w *client.Workspace) ([]client.Task, []client.Project) {
+	po := nui.NewBoardProjects(w)
+	tasks := slices.Clone(w.Tasks)
+	projects := slices.Clone(w.Projects)
+	unsorted := false
+	for i := range tasks {
+		tasks[i].ProjectID = po.Task(tasks[i])
+		unsorted = unsorted || tasks[i].ProjectID == nui.NoProject
+	}
+	if unsorted {
+		projects = append(projects, client.Project{ID: nui.NoProject, Name: nui.T("Unsorted")})
+	}
+	return tasks, projects
+}
+
 // InputFrom makes the layout's input from a workspace and the preferences.
 // keep is what the filters keep (nil: no filter).
 func InputFrom(w *client.Workspace, pr Prefs, keep map[string]bool, order map[string]int, offsets map[string]Offset, vw, vh float32) *Input {
@@ -265,10 +284,10 @@ func InputFrom(w *client.Workspace, pr Prefs, keep map[string]bool, order map[st
 	all = append(all, w.EndedSubs...)
 	all = append(all, client.BackgroundAgents(w, time.Now())...)
 	agents, _ := Folded(all)
-	tasks, projects := w.Tasks, w.Projects
+	tasks, projects := boardTasks(w)
 	if len(w.Drafts) > 0 {
-		tasks = append(slices.Clone(w.Tasks), client.DraftTasks(w)...)
-		projects = append(slices.Clone(w.Projects), client.DraftProjects(w)...)
+		tasks = append(tasks, client.DraftTasks(w)...)
+		projects = append(projects, client.DraftProjects(w)...)
 		for _, t := range client.DraftTasks(w) {
 			names["t:"+t.ID] = nonEmptyStr(t.Title, nui.T("New team"))
 		}

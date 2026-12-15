@@ -287,7 +287,7 @@ func (d *Definition) Validate() error {
 	case KindReview:
 		return fmt.Errorf("implement + review is a review rule now: Review when done… on the agent (it reviews each done report, at most N rounds)")
 	case KindWatch:
-		return fmt.Errorf("a watch is a rule now (WHEN a PR, CI or deploy changes): paddock rule add --when watch …")
+		return fmt.Errorf("a watch is a rule now (WHEN a PR, CI or deploy changes): paddock rules add --when watch …")
 	default:
 		return fmt.Errorf("unknown workflow kind %q (%s)", d.Kind, strings.Join(Kinds, ", "))
 	}

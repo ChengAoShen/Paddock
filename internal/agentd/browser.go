@@ -5,14 +5,13 @@ import (
 	"fmt"
 )
 
-// A conversation starts without the browser's tools: its agent is given
-// one small tool that adds them, on the team bus (internal/mcpbus,
-// browser.go). Meta.Browser records where that stands, so that a
-// conversation that has used the browser has its tools again after the
-// Hub restarts, and the page shows it.
+// A conversation that may use the browser has one small tool for it from
+// the start, on the team bus (internal/mcpbus, browser.go); its tool list
+// never changes. Meta.Browser records whether it has used the browser,
+// for the page.
 const (
 	BrowserReady = "ready" // it can have the browser; not used yet
-	BrowserOn    = "on"    // its tools are added
+	BrowserOn    = "on"    // it used the browser (or the person turned it on)
 )
 
 // BrowserNote is the line the conversation shows when the browser's tools
@@ -47,8 +46,8 @@ func (m *Manager) SetBrowser(id, state string) error {
 	return m.store.Save(meta)
 }
 
-// AttachBrowser adds the browser's tools to a conversation by the
-// person's hand (POST /v1/sessions/{id}/browser).
+// AttachBrowser turns the browser on for a conversation by the person's
+// hand (POST /v1/sessions/{id}/browser); its tools stay the same.
 func (m *Manager) AttachBrowser(id string) error {
 	meta, err := m.Session(id)
 	if err != nil {

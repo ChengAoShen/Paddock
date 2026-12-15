@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -373,4 +374,57 @@ func (a *grokAuth) Refresh(ctx context.Context) error {
 		return errors.New("no Grok sign-in")
 	}
 	return nil
+}
+
+// Grok Build's saved accounts: the GROK_HOMEs Paddock signs in at
+// (<Paddock home>/accounts/grok/…) besides the CLI's own, so a direct
+// conversation of Grok Build runs on one of them (programhomes.go), as
+// Claude Code's do on CLAUDE_CONFIG_DIRs.
+
+func (p *GrokProvider) AddHomes(homes []string) int {
+	var hs []string
+	for _, h := range homes {
+		hs = append(hs, expandHome(h))
+	}
+	p.rmu.Lock()
+	defer p.rmu.Unlock()
+	fresh := p.r.add(hs)
+	if len(fresh) == 0 {
+		return 0
+	}
+	p.r.read(fresh, p.readHome)
+	_, added := p.r.rebuild()
+	return added
+}
+
+func (p *GrokProvider) OwnLogin(id string) bool {
+	p.rmu.RLock()
+	defer p.rmu.RUnlock()
+	return p.r.isOwn(id)
+}
+
+func (p *GrokProvider) AccountHome(id string) string {
+	p.rmu.RLock()
+	defer p.rmu.RUnlock()
+	_, home, _ := p.r.person(id)
+	return home
+}
+
+func (p *GrokProvider) AccountHomes(id string) []string {
+	p.rmu.RLock()
+	defer p.rmu.RUnlock()
+	return slices.Clone(p.r.homesOf[id])
+}
+
+func (p *GrokProvider) RemoveAccount(id string) (string, bool) {
+	p.rmu.Lock()
+	defer p.rmu.Unlock()
+	gone, ok := p.r.remove(id)
+	for _, h := range gone {
+		delete(p.auths, h)
+	}
+	if !ok || len(gone) == 0 {
+		return "", ok
+	}
+	return gone[0], true
 }

@@ -2,6 +2,8 @@ package agentd
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -19,39 +21,44 @@ func route(r CreateRequest) string {
 	return "undecided"
 }
 
-func TestSwitchAccounts(t *testing.T) {
+// The model decides the way (0.0.22): the program's own models go direct,
+// another vendor's models and groups through the gateway; an agent set
+// up on the pool keeps the pool; Switch is not used any more.
+func TestModelDecidesTheWay(t *testing.T) {
 	m := newManager(t)
-	on := true
-	s, err := m.SetUpSwitch("claude", "direct", "", &on)
-	if err != nil || !s.Switch || !s.Switchable || s.Mode != "direct" {
-		t.Fatalf("setup %+v %v", s, err)
-	}
 	fill := func(agent, model string) string {
 		return route(m.fillDefaults(CreateRequest{Agent: agent, Model: model}))
 	}
-	if r := fill("claude", ""); r != "only:claude" {
-		t.Fatalf("own model: %s", r)
+	for _, c := range []struct{ agent, model, want string }{
+		{"claude", "", "direct"},
+		{"claude", "claude-opus-5-5", "direct"},
+		{"claude", "claude/claude-opus-5-5", "direct"},
+		{"claude", "codex/gpt-6-sol", "pool"},
+		{"claude", "group/coding", "pool"},
+		{"codex", "", "direct"},
+		{"codex", "claude/claude-opus-5-5", "pool"},
+		{"fake", "", "direct"},
+	} {
+		if r := fill(c.agent, c.model); r != c.want {
+			t.Errorf("%s on %q: %s, want %s", c.agent, c.model, r, c.want)
+		}
 	}
-	if r := fill("claude", "claude-opus-5-5"); r != "only:claude" {
-		t.Fatalf("bare model: %s", r)
+	if got := m.fillDefaults(CreateRequest{Agent: "claude", Model: "claude/claude-opus-5-5"}); got.Model != "claude-opus-5-5" {
+		t.Errorf("its own vendor's pool ref runs as its own model: %q", got.Model)
 	}
-	// A pool model picked for an agent whose default is direct goes
-	// through the pool, as the pickers that offer it say.
-	if r := fill("claude", "group/coding"); r != "pool" {
-		t.Fatalf("a pool ref: %s", r)
+	s, err := m.SetUp("claude", "direct", "")
+	if err != nil || s.Switch || !s.Switchable || s.Mode != "direct" {
+		t.Fatalf("setup %+v %v", s, err)
 	}
-	// Back to the pool clears Switch.
-	if s, _ := m.SetUp("claude", "pool", "group/coding"); s.Switch {
-		t.Fatal("pool mode kept switch")
+	// Set up on the pool: kept so, for its own models too.
+	if _, err := m.SetUp("claude", "pool", "group/coding"); err != nil {
+		t.Fatal(err)
 	}
 	if r := fill("claude", ""); r != "pool" {
 		t.Fatalf("pool mode: %s", r)
 	}
-	if _, err := m.SetUpSwitch("fake", "direct", "", &on); err != nil {
-		t.Fatal(err)
-	}
-	if r := fill("fake", ""); r != "direct" {
-		t.Fatalf("an agent without subscriptions to switch: %s", r)
+	if r := fill("claude", "claude-opus-5-5"); r != "pool" {
+		t.Fatalf("pool mode, own model: %s", r)
 	}
 	// A request that names its way keeps it, whatever the defaults say:
 	// what a Hub settled is not decided again on a node.
@@ -77,6 +84,21 @@ func TestSwitchAccounts(t *testing.T) {
 	}
 }
 
+// A default saved before 0.0.22 on its own vendor's pool model, not
+// direct, was set up on the pool: it stays there.
+func TestOldPoolDefaultKept(t *testing.T) {
+	m := newManager(t)
+	if err := os.WriteFile(filepath.Join(m.opts.Home, "defaults.json"), []byte(`{"claude":{"model":"claude/claude-opus-5-5"},"codex":{"effort":"high"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := route(m.fillDefaults(CreateRequest{Agent: "claude"})); r != "pool" {
+		t.Fatalf("claude: %s", r)
+	}
+	if r := route(m.fillDefaults(CreateRequest{Agent: "codex"})); r != "direct" {
+		t.Fatalf("codex: %s", r)
+	}
+}
+
 // A session made from another one reaches its models the same way,
 // unless it names another way or a model only the pool has.
 func TestFollowRoute(t *testing.T) {
@@ -88,8 +110,9 @@ func TestFollowRoute(t *testing.T) {
 	}{
 		{Meta{Gateway: true}, CreateRequest{Agent: "claude"}, "pool", "pool"},
 		{Meta{}, CreateRequest{Agent: "claude"}, "direct", "direct"},
-		{Meta{Gateway: true, Only: "claude"}, CreateRequest{Agent: "claude"}, "only:claude", "switch"},
-		{Meta{Gateway: true, Only: "claude"}, CreateRequest{Agent: "codex"}, "only:codex", "switch, to another vendor's agent"},
+		{Meta{Gateway: true, Only: "claude"}, CreateRequest{Agent: "claude"}, "direct", "switch (before 0.0.22)"},
+		{Meta{Gateway: true, Only: "claude"}, CreateRequest{Agent: "codex"}, "direct", "switch, to another vendor's agent"},
+		{Meta{}, CreateRequest{Agent: "claude", Model: "claude/claude-opus-5-5"}, "direct", "its own vendor's pool model"},
 		{Meta{Gateway: true, Only: "claude"}, CreateRequest{Agent: "opencode"}, "direct", "switch, to an agent with no accounts to switch"},
 		{Meta{}, CreateRequest{Agent: "claude", Model: "group/coding"}, "pool", "a pool model chosen"},
 		{Meta{}, CreateRequest{Agent: "claude", Pool: true}, "pool", "another way chosen"},

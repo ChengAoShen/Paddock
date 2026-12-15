@@ -51,19 +51,16 @@ func TestReviewCommand(t *testing.T) {
 	}
 }
 
-// The old names schedule and trigger still answer, but the help list
-// leaves them out.
-func TestHelpHidesOldNames(t *testing.T) {
+// The old names schedule and trigger are gone (rules replaced them in
+// 0.0.7); rules is listed.
+func TestHelpListsRules(t *testing.T) {
 	for _, n := range []string{"schedule", "trigger"} {
-		if c, ok := commands[n]; !ok || !c.hidden {
-			t.Errorf("%s: registered %v, hidden %v", n, ok, c.hidden)
-		}
-		if strings.Contains(extraNames()+" ", " "+n+" ") {
-			t.Errorf("%s in %q", n, extraNames())
+		if _, ok := commands[n]; ok {
+			t.Errorf("%s is still a command", n)
 		}
 	}
-	if !strings.Contains(extraNames(), "rule") {
-		t.Errorf("no rule in %q", extraNames())
+	if c := commands["rules"]; c == nil || c.group == "" {
+		t.Errorf("rules is not listed")
 	}
 }
 

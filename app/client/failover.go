@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 )
 
@@ -145,24 +144,6 @@ func (l *Live) AddProvider(ctx context.Context, preset, plan, key string) (strin
 	return out.ID, nil
 }
 
-// Presets in the sample workspace: a few, as the gateway lists them.
-func (m *Mock) Presets(ctx context.Context) ([]Preset, error) {
-	return []Preset{
-		{ID: "anthropic", Name: "Anthropic API", Icon: "claude", KeysURL: "https://console.anthropic.com/settings/keys",
-			Plans: []PresetPlan{{ID: "api", Name: "Pay as you go", Kind: "payg"}}},
-		{ID: "openai", Name: "OpenAI API", Icon: "openai", KeysURL: "https://platform.openai.com/api-keys",
-			Plans: []PresetPlan{{ID: "api", Name: "Pay as you go", Kind: "payg"}}},
-		{ID: "zhipu", Name: "Zhipu GLM", NameZH: "智谱 GLM", Icon: "zhipu", KeysURL: "https://open.bigmodel.cn/usercenter/apikeys",
-			Plans: []PresetPlan{{ID: "coding", Name: "Coding Plan", Kind: "plan"}, {ID: "api", Name: "API", Kind: "payg"}}},
-		{ID: "kimi", Name: "Kimi", Icon: "kimi", Plans: []PresetPlan{{ID: "coding", Name: "Kimi Code", Kind: "plan"}}},
-		{ID: "deepseek", Name: "DeepSeek", Icon: "deepseek", Plans: []PresetPlan{{ID: "api", Name: "API", Kind: "payg"}}},
-	}, nil
-}
-
-func (m *Mock) AddProvider(ctx context.Context, preset, plan, key string) (string, error) {
-	return preset, nil
-}
-
 func (l *Live) gw(ctx context.Context, method, path string, body any) error {
 	var rd io.Reader
 	if body != nil {
@@ -197,20 +178,4 @@ func (l *Live) RemoveProvider(ctx context.Context, provider string) error {
 
 func (l *Live) RemoveAccount(ctx context.Context, provider, account string) error {
 	return l.gw(ctx, http.MethodDelete, "/paddock/accounts/"+url.PathEscape(provider)+"/"+url.PathEscape(account), nil)
-}
-
-func (m *Mock) SetProviderKey(ctx context.Context, provider, key string) error { return nil }
-func (m *Mock) RemoveProvider(ctx context.Context, provider string) error {
-	m.mu.Lock()
-	m.st.ws.Accounts = slices.DeleteFunc(m.st.ws.Accounts, func(a Account) bool { return a.Provider == provider })
-	m.mu.Unlock()
-	m.notify(Change{Kind: "workspace"})
-	return nil
-}
-func (m *Mock) RemoveAccount(ctx context.Context, provider, account string) error {
-	m.mu.Lock()
-	m.st.ws.Accounts = slices.DeleteFunc(m.st.ws.Accounts, func(a Account) bool { return a.ID == provider+"/"+account })
-	m.mu.Unlock()
-	m.notify(Change{Kind: "workspace"})
-	return nil
 }

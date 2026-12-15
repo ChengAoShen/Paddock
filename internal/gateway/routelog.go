@@ -152,7 +152,7 @@ func (g *Gateway) routesHandler(w http.ResponseWriter, r *http.Request) {
 // the lists and groups at once (providers.Rechecker), not when the list
 // kept is next read, and the routing log has a row saying so; the
 // request goes on to the next model meanwhile.
-func (g *Gateway) dropModel(ctx context.Context, in *inbound, s seat) {
+func (g *Gateway) dropModel(ctx context.Context, in *inbound, s slot) {
 	rc, ok := s.t.Provider.(providers.Rechecker)
 	if !ok || !rc.Recheck(ctx, s.t.Model) {
 		return

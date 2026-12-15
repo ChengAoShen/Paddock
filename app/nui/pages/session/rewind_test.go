@@ -9,11 +9,12 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 type rewindSample struct {
-	*client.Mock
+	*sample.Mock
 	restores chan int
 	previews chan struct{}
 }
@@ -32,7 +33,7 @@ func (m rewindSample) Restore(ctx context.Context, id string, n int) error {
 }
 func TestCheckpointRewindPreview(t *testing.T) {
 	restores, previews := make(chan int, 2), make(chan struct{}, 2)
-	a, _ := newAppOn(t, func(m *client.Mock) client.Source { return rewindSample{m, restores, previews} }, "/session/a-backend", false)
+	a, _ := newAppOn(t, func(m *sample.Mock) client.Source { return rewindSample{m, restores, previews} }, "/session/a-backend", false)
 	updates := make(chan func(), 256)
 	a.Attach(func(f func()) { updates <- f })
 	d := &client.SessionDetail{Agent: client.Agent{ID: "a-backend"}}
@@ -98,7 +99,7 @@ func TestCheckpointRewindPreview(t *testing.T) {
 func TestFreshRewindCompletionKeepsCurrentPage(t *testing.T) {
 	for _, action := range []string{"dismiss", "navigate", "follow"} {
 		t.Run(action, func(t *testing.T) {
-			a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+			a, _ := newAppOn(t, func(m *sample.Mock) client.Source {
 				return rewindSample{Mock: m, restores: make(chan int, 1)}
 			}, "/session/a-backend", false)
 			updates := make(chan func(), 256)

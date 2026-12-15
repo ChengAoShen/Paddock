@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -66,11 +67,11 @@ func TestLayoutAdvisorBesideLead(t *testing.T) {
 	}
 }
 
-func newAdvisorApp(t *testing.T) (*nui.App, *client.Mock, *ui.Tester, *state) {
+func newAdvisorApp(t *testing.T) (*nui.App, *sample.Mock, *ui.Tester, *state) {
 	t.Helper()
 	client.SetLanguage("en", true)
 	nui.SetLang("en")
-	m := client.NewMock(false)
+	m := sample.New(false)
 	m.SetTurnTime(5 * time.Millisecond)
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })

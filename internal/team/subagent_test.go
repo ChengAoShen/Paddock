@@ -43,7 +43,7 @@ func TestSubagentFixtures(t *testing.T) {
 func TestSubagentReplayKeepsEnded(t *testing.T) {
 	e := newEnv(t)
 	row := store.Session{ID: "parent000001", Agent: "fake", Status: "running"}
-	e.h.db.PutSession(row)
+	putRow(e.h.db, row)
 	info := subagentInfo{Type: "Explore", Description: "Explore the code", Prompt: "look around"}
 	m := &store.Message{}
 	play := func() {
@@ -84,7 +84,7 @@ func TestSubagentReplayKeepsEnded(t *testing.T) {
 	// a background one that was stopped is not running again by a late
 	// word of its task, yet its task's real end still reaches it
 	bg := row.ID + ":tc4"
-	e.h.db.PutSession(store.Session{ID: bg, Parent: row.ID, Kind: store.KindSubagent, Origin: "background", Status: "stopped", ToolCall: "tc4", Agent: "fake"})
+	putRow(e.h.db, store.Session{ID: bg, Parent: row.ID, Kind: store.KindSubagent, Origin: "background", Status: "stopped", ToolCall: "tc4", Agent: "fake"})
 	e.h.backgroundSubagent(row, &acp.AsyncTask{ToolCallID: "tc4", State: acp.TaskRunning})
 	if s, _ := e.h.db.Session(bg); s.Status != "stopped" {
 		t.Errorf("stopped background sub-agent running again: %q", s.Status)
@@ -102,8 +102,8 @@ func TestSubagentReplayKeepsEnded(t *testing.T) {
 func TestIdleParentSettlesUntrackedSubagent(t *testing.T) {
 	e := newEnv(t)
 	row := store.Session{ID: "parent000001", Agent: "fake", Status: "running"}
-	e.h.db.PutSession(row)
-	e.h.db.PutSession(store.Session{ID: row.ID + ":tc1", Parent: row.ID, Kind: store.KindSubagent, Origin: "subagent", ToolCall: "tc1", Status: "running"})
+	putRow(e.h.db, row)
+	putRow(e.h.db, store.Session{ID: row.ID + ":tc1", Parent: row.ID, Kind: store.KindSubagent, Origin: "subagent", ToolCall: "tc1", Status: "running"})
 	e.h.ingest(agentd.Event{Session: row.ID, Kind: agentd.EventStatus, Data: json.RawMessage(`{"status":"idle"}`)})
 	if child, _ := e.h.db.Session(row.ID + ":tc1"); child.Status != "stopped" {
 		t.Fatalf("untracked child of idle parent: %q", child.Status)

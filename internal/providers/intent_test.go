@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"paddock/internal/claudebridge"
+	"paddock/internal/claudeauth"
 )
 
 // Which Claude models reach 1M through [1m], on which plans, as Claude
@@ -117,7 +117,7 @@ func TestCodexIntent(t *testing.T) {
 // A Claude window of one model family counts for that family alone.
 func TestClaudeWindowModel(t *testing.T) {
 	a := &Account{}
-	SetClaudeWindows(a, []claudebridge.Limit{{Kind: "seven_day_opus", Used: 100, Status: "rejected"}, {Kind: "five_hour", Used: 10}, {Kind: "seven_day_oauth_apps", Used: 5}})
+	SetClaudeWindows(a, []claudeauth.Limit{{Kind: "seven_day_opus", Used: 100, Status: "rejected"}, {Kind: "five_hour", Used: 10}, {Kind: "seven_day_oauth_apps", Used: 5}})
 	w := a.State.Snapshot().Windows
 	if w["seven_day_opus"].Model != "opus" || w["five_hour"].Model != "" || w["seven_day_oauth_apps"].Model != "" {
 		t.Fatalf("%+v", w)

@@ -109,19 +109,19 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 			inTeam[m.ID] = true
 		}
 		took := handedTo(t.Members)
+		if m, repo := teamRepo(t, meta); repo != "" {
+			sm := meta[m.ID]
+			pid = "p:" + repo
+			found := false
+			for _, p := range w.Projects {
+				found = found || p.ID == pid
+			}
+			if !found {
+				w.Projects = append(w.Projects, Project{ID: pid, Name: filepath.Base(repo), Path: repo, Branch: m.Branch, Gone: sm.DirGone, Away: sm.DiskAway})
+			}
+		}
 		for _, m := range t.Members {
 			sm := meta[m.ID]
-			repo := nonEmpty(m.Repo, sm.Repo, m.Dir, sm.Dir)
-			if pid == "" && repo != "" {
-				pid = "p:" + repo
-				found := false
-				for _, p := range w.Projects {
-					found = found || p.ID == pid
-				}
-				if !found {
-					w.Projects = append(w.Projects, Project{ID: pid, Name: filepath.Base(repo), Path: repo, Branch: m.Branch, Gone: sm.DirGone, Away: sm.DiskAway})
-				}
-			}
 			st := mapStatus(nonEmpty(m.Live, m.Status))
 			role := Role(nonEmpty(m.Role, "worker"))
 			if m.ID == t.Lead {
@@ -160,10 +160,10 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 			}
 			names[m.ID] = name
 			mode, until := modeOf(sm)
-			agents = append(agents, Agent{ID: m.ID, TaskID: t.ID, ParentID: parent, Name: name, Role: role, Mode: mode, ModeUntil: until,
+			agents = append(agents, Agent{ID: m.ID, TaskID: t.ID, ParentID: parent, Name: name, Role: role, Mode: mode, ModeUntil: until, PlanOver: planOver(sm),
 				Program: m.Agent, ProgramName: progName(m.Agent), Icon: nonEmpty(sm.Icon, icon(m.Agent)),
 				Model: nonEmpty(sm.Model, m.Model), ModelIcon: IconFor(nonEmpty(sm.Model, m.Model)), Device: l.machineName(nonEmpty(m.Machine, m.Device, sm.Node, "local")),
-				Offline: sm.Offline || m.Offline, Effort: sm.Effort, Direct: sm.ID != "" && !sm.Gateway, Only: sm.Only,
+				Offline: sm.Offline || m.Offline, Effort: sm.Effort, Direct: sm.ID != "" && !sm.Gateway, Only: sm.Only, Account: sm.Account,
 				StartedAs: sm.SignIn.Name(), SignedInAs: sm.SignInNow.Name(), Status: st, Background: st == StatusIdle && sm.Background > 0, Activity: activity, Error: endError(nonEmpty(sm.Status, m.Live, m.Status), sm.Error), Branch: m.Branch, Dir: nonEmpty(m.Worktree, m.Dir), Worktree: m.Worktree != "", Turns: sm.Turns,
 				TokensIn: m.Usage.InputTokens, TokensOut: m.Usage.OutputTokens, TokensCached: m.Usage.CachedTokens, TokensCacheWrite: m.Usage.CacheWriteTokens, CostUSD: m.Usage.USD(),
 				ContextUsed: m.Usage.Used, ContextSize: m.Usage.Size, AutoCompact: sm.AutoCompact, View: viewOf(sm.View), Started: m.Created, Updated: m.Updated,
@@ -284,6 +284,34 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 	}
 }
 
+// teamRepo is the folder of a team's project and the member it is read
+// from: its lead's first, else the first member's with one. A member's
+// folder in one of Paddock's worktrees is its repository's (checkoutOf),
+// as a conversation's own is: read as it was, each worktree made a
+// project of its own, and the team was missing from its real project.
+func teamRepo(t TeamStatus, meta map[string]AgentdMeta) (TeamMember, string) {
+	of := func(m TeamMember) string {
+		sm := meta[m.ID]
+		if r := nonEmpty(m.Repo, sm.Repo); r != "" {
+			return r
+		}
+		return checkoutOf(nonEmpty(m.Dir, sm.Dir))
+	}
+	for _, m := range t.Members {
+		if m.ID == t.Lead {
+			if r := of(m); r != "" {
+				return m, r
+			}
+		}
+	}
+	for _, m := range t.Members {
+		if r := of(m); r != "" {
+			return m, r
+		}
+	}
+	return TeamMember{}, ""
+}
+
 // subEnded: a sub-agent that is not running goes to EndedSubs, as before;
 // one waiting for the person stays among the team's agents (矛盾 9,
 // decided 2026-12-12).
@@ -292,14 +320,11 @@ func subEnded(status string) bool {
 	return st != agents.Running && st != agents.NeedsYou
 }
 
+// mapSubStatus is a sub-agent's status in the app's words, by the Hub's
+// own table (agents.SubState).
 func mapSubStatus(s string) Status {
-	switch s {
-	case "completed", "done", "finished":
-		return StatusDone
-	case "failed":
-		return StatusError
-	case "", "in_progress", "pending":
-		return StatusRunning
+	if st, ok := agents.SubState(s); ok {
+		return statusOf(st)
 	}
 	return mapStatus(s)
 }
@@ -368,6 +393,12 @@ func (l *Live) Fork(ctx context.Context, id string, in ForkInput) (string, error
 	if !in.At.IsZero() {
 		body["at"] = in.At
 	}
+	if in.Start {
+		body["start"] = true
+	}
+	if in.Role != "" {
+		body["role"] = in.Role
+	}
 	r, err := l.agentd.Op(ctx, id, "fork", body)
 	l.notify(Change{Kind: "workspace"})
 	return r.Session, err
@@ -431,7 +462,7 @@ func (l *Live) SendTeam(ctx context.Context, taskID, to, text string, files ...F
 		if err != nil {
 			return fmt.Errorf("%s: %v", f.Name, err)
 		}
-		at, err := l.agentd.Upload(ctx, b, fileMime(f.Name, b))
+		at, err := l.agentd.Upload(ctx, b, FileMime(f.Name, b))
 		if err != nil {
 			return fmt.Errorf("%s: %v", f.Name, err)
 		}
@@ -493,10 +524,10 @@ func (l *Live) teamMachines(ms []Machine) []Machine {
 // language.
 func roleWord(n string) string {
 	if strings.EqualFold(n, "lead") {
-		return zh("Lead")
+		return Zh("Lead")
 	}
 	if n == "Advisor" { // the advisor's system name (internal/team advisor.go)
-		return zh("Advisor")
+		return Zh("Advisor")
 	}
 	return n
 }

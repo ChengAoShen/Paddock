@@ -21,6 +21,18 @@ const (
 	freshFor     = 1200 * time.Millisecond
 	glide        = 450 * time.Millisecond
 	hoverDelay   = 550 * time.Millisecond
+	// sizeTriesMax is how many builds in a row wait for the graph's size
+	// (view.go): 5 s of 100 ms.
+	sizeTriesMax = 50
+)
+
+// How many times a second the moving drawings step: a running card's
+// slow glow (6.4 s), a waiting card's ring (1.6 s) and the dots moving
+// along a line. They need no more; the display's rate is 60–120.
+const (
+	glowFPS = 10
+	ringFPS = 15
+	flowFPS = 20
 )
 
 func clampK(k float32) float32 { return min(maxK, max(minK, k)) }
@@ -47,12 +59,6 @@ const (
 	// "Fit" goes below it): the board opens with the cards' lines showing,
 	// and a board too large for it is panned instead.
 	fitFloor = 0.6
-	// compactFloor is the smallest zoom the overview's compact graph
-	// fits at (midBelow: the cards keep their names and state).
-	compactFloor = midBelow
-	// compactHeadRoom is the band over a region kept for its head (heads.go
-	// places it at the region's top + 40), which the compact copy skips.
-	compactHeadRoom = 32
 	// lodFade is how long a card's content takes to show at a new level.
 	lodFade = 160 * time.Millisecond
 )
@@ -118,6 +124,10 @@ type dragState struct {
 }
 
 type state struct {
+	// sizeTries counts the builds in a row that found the graph with no
+	// size yet (view.go): each asks for another a moment later, up to
+	// sizeTriesMax.
+	sizeTries        int
 	owner            *graphState
 	epoch            int64
 	v                viewT
@@ -163,7 +173,6 @@ type state struct {
 	renaming         string
 	renameText       string
 	pendingOpen      string
-	compact          bool // the overview's read-only copy (Compact)
 	host             bool // NewMenuHost's: the "＋ New" menu alone, no Graph
 	openAt           time.Time
 	searchVer        int
@@ -241,9 +250,6 @@ func Debug(a *nui.App) DebugInfo {
 func (s *state) markUser(string) { s.userView = true }
 
 func (s *state) top(phone bool) float32 {
-	if s.compact {
-		return 8 // no toolbar over it
-	}
 	if phone {
 		return 64
 	}

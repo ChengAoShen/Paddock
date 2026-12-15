@@ -13,8 +13,8 @@ import (
 
 // The saved team templates, kept between launches through the App's
 // SavePref: the "＋ New" menus make their drafts, a Graph card's "Save as
-// template" adds one. Their key and form are the start page's there was
-// (its pipelines kept as they were saved).
+// template" adds one. Their key and form are kept as they were first
+// saved (pipelines included).
 
 // The shapes a template was saved with.
 const (
@@ -41,6 +41,8 @@ type preset struct {
 	Advisor  *client.AdvisorSpec `json:",omitempty"`
 	Names    []string            `json:",omitempty"`
 	Duties   []string            `json:",omitempty"`
+	// Shared: pasted from someone else's (builtin.go), not made here.
+	Shared bool `json:",omitempty"`
 }
 
 type store struct {
@@ -91,7 +93,7 @@ func findPreset(a *nui.App, id string) *preset {
 }
 
 // TemplateAgent is one agent of a template: how it runs, and its name and
-// duty (the Graph's drafts have them; the start page's members do not).
+// duty (the Graph's drafts have them; a menu's members do not).
 type TemplateAgent struct {
 	client.Member
 	Name, Duty string
@@ -105,10 +107,11 @@ type Template struct {
 	Team    bool
 	Agents  []TemplateAgent
 	Advisor *client.AdvisorSpec
+	Shared  bool // pasted from someone else's
 }
 
 func (p *preset) template() Template {
-	t := Template{ID: p.ID, Name: p.Name, Team: isTeam(p.Shape), Advisor: p.Advisor}
+	t := Template{ID: p.ID, Name: p.Name, Team: isTeam(p.Shape), Advisor: p.Advisor, Shared: p.Shared}
 	for i, m := range p.Members {
 		ta := TemplateAgent{Member: m}
 		if i < len(p.Names) {
@@ -135,13 +138,16 @@ func Templates(a *nui.App) []Template {
 	return out
 }
 
-// SaveTemplate saves a team as a new template; its id.
+// SaveTemplate saves a team as a new template ("Save as template…" on a
+// team); its id. A template keeps how its agents run, never where (the
+// machine) nor the bypass mode: whoever starts it sets those.
 func SaveTemplate(a *nui.App, name string, agents []TemplateAgent, advisor *client.AdvisorSpec) string {
 	loadPresets(a)
 	pr := preset{ID: newPresetID(), Name: strings.TrimSpace(name), Shape: kSolo, Advisor: advisor}
 	named := false
 	for i, ag := range agents {
 		m := ag.Member
+		m.Mode = safeMode(m.Mode)
 		switch {
 		case i == 0:
 			m.Role = client.RoleLead
@@ -165,6 +171,15 @@ func SaveTemplate(a *nui.App, name string, agents []TemplateAgent, advisor *clie
 	storeOf(a).presets = append(storeOf(a).presets, pr)
 	a.SavePref(templatesPref, storeOf(a).presets)
 	return pr.ID
+}
+
+// TemplateByID is a saved template by its id.
+func TemplateByID(a *nui.App, id string) (Template, bool) {
+	loadPresets(a)
+	if p := findPreset(a, id); p != nil {
+		return p.template(), true
+	}
+	return Template{}, false
 }
 
 // RenameTemplate renames a saved template.

@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -14,7 +15,7 @@ import (
 func phoneMenu(t *testing.T) (*nui.App, *ui.Tester, string) {
 	t.Helper()
 	nui.SetLang("en")
-	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{OS: "ios", Phone: true, Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{OS: "ios", Phone: true, Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 	t.Cleanup(func() { a.Close(); b.Close() })
 	id := SaveTemplate(a, "Pair", []TemplateAgent{{Member: client.Member{Program: "claude"}}, {Member: client.Member{Program: "claude"}}}, nil)

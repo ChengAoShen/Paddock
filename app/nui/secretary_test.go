@@ -11,12 +11,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
-func mockOf(t *testing.T, b *nui.SourceBackend) *client.Mock {
+func mockOf(t *testing.T, b *nui.SourceBackend) *sample.Mock {
 	t.Helper()
-	m, ok := b.Source().(*client.Mock)
+	m, ok := b.Source().(*sample.Mock)
 	if !ok {
 		t.Fatal("not the sample")
 	}
@@ -77,8 +78,8 @@ func TestSecretaryTab(t *testing.T) {
 	}
 }
 
-// On a phone, Conversations starts with one Secretary row: off, "Not set up",
-// opening Settings › Secretary; on, its last line and an unread dot,
+// On a phone, Conversations starts with one Secretary row: off, "Not on",
+// opening Settings › Secretary Bot; on, its last line and an unread dot,
 // opening its conversation.
 func TestPhoneSecretaryRow(t *testing.T) {
 	nui.SetLang("en")
@@ -88,7 +89,7 @@ func TestPhoneSecretaryRow(t *testing.T) {
 	tt := ui.NewTester(a.PhoneView("/sessions"), 402, 874)
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("Not set up") {
+	if !tt.HasText("Not on") {
 		t.Fatalf("no row: %q", tt.Texts())
 	}
 	row, _ := tt.Find("Secretary Bot")
@@ -110,7 +111,7 @@ func TestPhoneSecretaryRow(t *testing.T) {
 	tt = ui.NewTester(a2.PhoneView("/sessions"), 402, 874)
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("Two agents are blocked") || tt.HasText("Not set up") {
+	if !tt.HasText("Two agents are blocked") || tt.HasText("Not on") {
 		t.Fatalf("on: %q", tt.Texts())
 	}
 	if _, ok := tt.Find("Unread"); !ok {
@@ -142,7 +143,7 @@ func TestSecretaryQuietCalls(t *testing.T) {
 	m.SetSecretary(true)
 	tt := ui.NewTester(a.View, 1440, 2600)
 	tt.Frame()
-	a.Go("/session/" + client.MockSecretaryID)
+	a.Go("/session/" + sample.MockSecretaryID)
 	tt.Frame()
 	tt.Frame()
 	for _, want := range []string{"Checked the overview and approvals · Left a suggestion", "Checked the overview and messages · Sent a message to Security review"} {
@@ -175,7 +176,7 @@ func TestSecretaryConversationApproval(t *testing.T) {
 	nui.SetLang("en")
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
-	a, b := newApp(t, "/session/"+client.MockSecretaryID)
+	a, b := newApp(t, "/session/"+sample.MockSecretaryID)
 	m := mockOf(t, b)
 	m.SetSecretary(true)
 	m.SetSecretaryActionSample()
@@ -207,7 +208,7 @@ func TestSecretaryConversationApprovalAnsweredElsewhere(t *testing.T) {
 	nui.SetLang("en")
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
-	a, b := newApp(t, "/session/"+client.MockSecretaryID)
+	a, b := newApp(t, "/session/"+sample.MockSecretaryID)
 	m := mockOf(t, b)
 	m.SetSecretary(true)
 	m.SetSecretaryActionSample()
@@ -224,11 +225,49 @@ func TestSecretaryConversationApprovalAnsweredElsewhere(t *testing.T) {
 }
 
 func TestSecretaryConversationApprovalPhoneTargets(t *testing.T) {
-	tt := phoneSample(t, "/session/"+client.MockSecretaryID, "zh", (*client.Mock).SetSecretaryActionSample)
+	tt := phoneSample(t, "/session/"+sample.MockSecretaryID, "zh", (*sample.Mock).SetSecretaryActionSample)
 	for _, label := range []string{"Approve once", "Deny"} {
 		el, ok := tt.AccessByRole(ui.RoleButton, nui.T(label))
 		if !ok || el.Bounds.H < 44 || el.Bounds.W < 44 {
 			t.Errorf("%q needs a 44 × 44 touch target: %+v, found %v", label, el.Bounds, ok)
 		}
+	}
+}
+
+// approveOnly is the sample as a phone paired with approve rights sees it.
+type approveOnly struct{ *sample.Mock }
+
+func (s approveOnly) Workspace(ctx context.Context) (*client.Workspace, error) {
+	w, err := s.Mock.Workspace(ctx)
+	if w != nil {
+		w.Hub.Perm = "approve"
+	}
+	return w, err
+}
+
+// A phone that may only approve cannot turn the Bot on: its row says the
+// Hub's computer does, and a tap stays put (it used to land on Settings'
+// General, as if the row did nothing).
+func TestPhoneSecretaryRowApproveOnly(t *testing.T) {
+	nui.SetLang("en")
+	nui.SyncReads = true
+	t.Cleanup(func() { nui.SyncReads = false })
+	client.SetLanguage("en", true)
+	b := nui.NewSourceBackend(approveOnly{sample.New(false)}, nui.Platform{OS: "ios", Phone: true, Sample: true, ShellVersion: "test"})
+	a := nui.New(b, nui.Options{Start: "/sessions", Sync: true})
+	t.Cleanup(func() { a.Close(); b.Close() })
+	tt := ui.NewTester(a.PhoneView("/sessions"), 402, 874)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("Not on · turned on from the Hub's computer") {
+		t.Fatalf("no row: %q", tt.Texts())
+	}
+	if err := tt.Click("Secretary Bot"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if tt.HasText("Turn Secretary Bot on") || tt.HasText("Appearance") {
+		t.Fatalf("went to Settings: %q", tt.Texts())
 	}
 }

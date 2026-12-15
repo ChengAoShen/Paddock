@@ -135,7 +135,7 @@ func (s *Store) ListDeliverables(f DeliverableFilter) ([]Deliverable, error) {
 		return nil, fmt.Errorf("show %q: want presented, other or all", f.Show)
 	}
 	q := `SELECT d.id` + delivFrom + ` WHERE ` + strings.Join(where, " AND ")
-	rows, err := s.db.Query(q+` ORDER BY d.updated DESC`, args...)
+	rows, err := s.db.Query(q+` ORDER BY d.updated DESC, d.rowid DESC`, args...) // the later of two in the same instant first
 	if err != nil {
 		return nil, err
 	}

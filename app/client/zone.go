@@ -19,15 +19,15 @@ import (
 // the toolkit sets time.Local to the phone's zone; Windows: windowsZone),
 // a fixed Etc/GMT±N from the offset, else UTC.
 func DeviceZone() string {
-	if tz := os.Getenv("TZ"); tz != "" && !strings.HasPrefix(tz, ":") && validZone(tz) {
+	if tz := os.Getenv("TZ"); tz != "" && !strings.HasPrefix(tz, ":") && ValidZone(tz) {
 		return tz
 	}
 	if l, err := os.Readlink("/etc/localtime"); err == nil {
-		if i := strings.Index(l, "zoneinfo/"); i >= 0 && validZone(l[i+len("zoneinfo/"):]) {
+		if i := strings.Index(l, "zoneinfo/"); i >= 0 && ValidZone(l[i+len("zoneinfo/"):]) {
 			return l[i+len("zoneinfo/"):]
 		}
 	}
-	if n := time.Local.String(); n != "" && n != "Local" && n != "UTC" && validZone(n) {
+	if n := time.Local.String(); n != "" && n != "Local" && n != "UTC" && ValidZone(n) {
 		return n
 	}
 	if n := windowsZone(); n != "" {
@@ -36,7 +36,7 @@ func DeviceZone() string {
 	return offsetZone(time.Now())
 }
 
-func validZone(n string) bool {
+func ValidZone(n string) bool {
 	if n == "" || n == "Local" {
 		return false
 	}
@@ -53,7 +53,7 @@ func offsetZone(t time.Time) string {
 	}
 	h := off / 3600
 	n := fmt.Sprintf("Etc/GMT%+d", -h)
-	if validZone(n) {
+	if ValidZone(n) {
 		return n
 	}
 	return "UTC"
@@ -61,10 +61,10 @@ func offsetZone(t time.Time) string {
 
 // ZoneOr is tz when it is a zone, else 我的时区 in w, else this device's.
 func ZoneOr(w *Workspace, tz string) string {
-	if validZone(tz) {
+	if ValidZone(tz) {
 		return tz
 	}
-	if w != nil && validZone(w.MyZone) {
+	if w != nil && ValidZone(w.MyZone) {
 		return w.MyZone
 	}
 	return DeviceZone()
@@ -86,7 +86,11 @@ func (l *Live) SetTimeZone(ctx context.Context, tz string) (string, error) {
 }
 
 // myZone reads 我的时区, setting it from this device's zone when the Hub
-// has none yet (the first device wins; a Hub without the setting: "").
+// has none yet (the first device wins; a Hub without the setting: ""). A
+// device sets it once for each zone it is in: again only when its own
+// zone changed (each try is a request, and a write that has every kept
+// list read again; a Hub that refuses it, to a device with view
+// permission, was asked on every read).
 func (l *Live) myZone(ctx context.Context) string {
 	var out timezoneWire
 	if err := l.agentd.jsonReq(ctx, "GET", "/v1/settings/timezone", nil, &out); err != nil {
@@ -95,29 +99,18 @@ func (l *Live) myZone(ctx context.Context) string {
 	if out.TZ != "" {
 		return out.TZ
 	}
-	if err := l.agentd.jsonReq(ctx, "PUT", "/v1/settings/timezone", timezoneWire{TZ: DeviceZone(), IfUnset: true}, &out); err != nil {
+	mine := DeviceZone()
+	l.zoneMu.Lock()
+	tried := l.zonePut == mine
+	l.zonePut = mine
+	l.zoneMu.Unlock()
+	if tried {
+		return ""
+	}
+	if err := l.agentd.jsonReq(ctx, "PUT", "/v1/settings/timezone", timezoneWire{TZ: mine, IfUnset: true}, &out); err != nil {
 		return ""
 	}
 	return out.TZ
-}
-
-func (m *Mock) SetTimeZone(ctx context.Context, tz string) (string, error) {
-	if !validZone(tz) {
-		return "", fmt.Errorf("unknown time zone %q", tz)
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.st.zone = tz
-	m.notify(Change{Kind: "workspace"})
-	return tz, nil
-}
-
-// mockZone is the mock Hub's 我的时区, set from the first device's zone.
-func (m *Mock) mockZone() string {
-	if m.st.zone == "" {
-		m.st.zone = DeviceZone()
-	}
-	return m.st.zone
 }
 
 // zoneLabels are the zones' names in a sentence (上海时间); others by

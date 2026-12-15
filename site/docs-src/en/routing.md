@@ -1,6 +1,6 @@
 # Routing and groups
 
-Every model request of an Agent that uses the pool goes through the gateway on the Hub. The gateway picks a model and an account for it, sends it, and records where it went and why. **Routing** in the sidebar shows those decisions and lets you shape them. The accounts themselves are on [Quotas](subscriptions).
+Every model request of an Agent that uses the pool goes through the gateway on the Hub. The gateway picks a model and an account for it, sends it, and records where it went and why. **Routing** in the sidebar shows those decisions and lets you shape them. The accounts themselves are on [Quotas](quotas).
 
 ![Routing: where requests go, the groups, the recent requests](/img/docs/routing-en.jpg)
 

@@ -17,10 +17,11 @@ import (
 // Making a Windows computer the Hub over SSH.
 //
 // Windows OpenSSH ends the whole process tree of a session (a job object)
-// when it closes, so the three services are not started from the session:
+// when it closes, so the Hub (one `paddock hub --all`, or the three
+// services of a CLI older than 0.0.22) is not started from the session:
 // a per-user Scheduled Task ("Paddock Hub", at logon, limited rights, no
-// time limit) runs a small PowerShell launcher that starts them hidden and
-// keeps them up. The task starts them now and again at each logon of that
+// time limit) runs a small PowerShell launcher that starts it hidden and
+// keeps it up. The task starts them now and again at each logon of that
 // user; it needs no administrator and stores no password, so it does not
 // run while that user is logged off.
 //
@@ -115,15 +116,33 @@ func winStartScript(bin, args string) string {
 		`if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`)
 }
 
+// hubService is one service of a Hub: its name (and log's), port and the
+// CLI's arguments that start it.
+type hubService struct {
+	Name, Args string
+	Port       int
+}
+
 // hubServices are the three services of a Hub in the order they start.
-func hubServices() []struct {
-	Name string
-	Port int
-} {
-	return []struct {
-		Name string
-		Port int
-	}{{"gateway", hubPorts.Gateway}, {"agentd", hubPorts.Agentd}, {"hub", hubPorts.Hub}}
+func hubServices() []hubService {
+	return []hubService{{"gateway", "gateway", hubPorts.Gateway}, {"agentd", "agentd", hubPorts.Agentd}, {"hub", "hub", hubPorts.Hub}}
+}
+
+// hubProcesses are the processes the launcher keeps up: one `hub --all`
+// when the CLI knows it (0.0.22 on), else the three services.
+func hubProcesses(all bool) []hubService {
+	if all {
+		return []hubService{{"hub", "hub --all", hubPorts.Hub}}
+	}
+	return hubServices()
+}
+
+// winHubHelpScript prints the CLI's `hub --help` (hubAllKnown reads it).
+func winHubHelpScript(exe string) string {
+	return psTry(
+		`Set-Location -LiteralPath $env:USERPROFILE`,
+		`& (Join-Path $env:USERPROFILE `+psq(NodeDir+`\bin\`+exe)+`) hub --help`,
+		`if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`)
 }
 
 // hubLogName is a service's log in NodeDir (its stderr, where the log
@@ -135,14 +154,15 @@ func hubLogName(service string, stderr bool) string {
 	return "hub-" + service + ".log"
 }
 
-// hubLauncher is hub-start.ps1: it starts each service that does not
-// serve (hidden, logging into NodeDir) and every 10 seconds starts again
-// one that exited. It keeps running, so the task does (stopping the task
-// stops the three). ASCII only: paths come from the environment.
-func hubLauncher(exe string) []string {
+// hubLauncher is hub-start.ps1: it starts each process (hubProcesses)
+// whose port does not serve (hidden, logging into NodeDir) and every 10
+// seconds starts again one that exited. It keeps running, so the task
+// does (stopping the task stops them). ASCII only: paths come from the
+// environment.
+func hubLauncher(exe string, all bool) []string {
 	var svc []string
-	for _, s := range hubServices() {
-		svc = append(svc, fmt.Sprintf("@{n='%s';p=%d}", s.Name, s.Port))
+	for _, s := range hubProcesses(all) {
+		svc = append(svc, fmt.Sprintf("@{n='%s';a='%s';p=%d}", s.Name, s.Args, s.Port))
 	}
 	return []string{
 		`$dir = Join-Path $env:USERPROFILE ` + psq(NodeDir),
@@ -155,7 +175,7 @@ func hubLauncher(exe string) []string {
 		`    $pr = $procs[$s.n]`,
 		`    if ((-not (Up $s.p)) -and ((-not $pr) -or $pr.HasExited)) {`,
 		`      $o = Join-Path $dir ('hub-' + $s.n + '.log'); $e = Join-Path $dir ('hub-' + $s.n + '.err.log')`,
-		`      $procs[$s.n] = Start-Process -FilePath $exe -ArgumentList $s.n -WorkingDirectory $env:USERPROFILE -WindowStyle Hidden -RedirectStandardOutput $o -RedirectStandardError $e -PassThru`,
+		`      $procs[$s.n] = Start-Process -FilePath $exe -ArgumentList $s.a -WorkingDirectory $env:USERPROFILE -WindowStyle Hidden -RedirectStandardOutput $o -RedirectStandardError $e -PassThru`,
 		`    }`,
 		`  }`,
 		`  Start-Sleep -Seconds 10`,
@@ -164,14 +184,14 @@ func hubLauncher(exe string) []string {
 }
 
 // winStopScript ends the task (which ends its processes) and any of the
-// three services of a Hub still running from this user's NodeDir (not a
+// services of a Hub (`hub --all` or the three) still running from this user's NodeDir (not a
 // node's agentd, which has --node).
 func winStopScript() string {
 	return psTry(
 		`$n = `+psq(hubTask),
 		`if (Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue }`,
 		`$bin = Join-Path $env:USERPROFILE `+psq(NodeDir+`\bin\*`),
-		`Get-CimInstance Win32_Process -Filter "Name LIKE 'paddock-%'" | Where-Object { $_.ExecutablePath -like $bin -and $_.CommandLine -match '\s(gateway|agentd|hub)\s*$' -and $_.CommandLine -notmatch '--node' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
+		`Get-CimInstance Win32_Process -Filter "Name LIKE 'paddock-%'" | Where-Object { $_.ExecutablePath -like $bin -and $_.CommandLine -match '\s(gateway|agentd|hub|hub --all)\s*$' -and $_.CommandLine -notmatch '--node' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
 		`Start-Sleep -Milliseconds 700`,
 		`Write-Output `+psq(psOK))
 }
@@ -187,14 +207,14 @@ const (
 // Firewall if the user is an administrator, registers the task (at that
 // user's logon, limited rights, no time limit, not stopped on battery) and
 // starts it now.
-func winInstallScript(exe string) string {
+func winInstallScript(exe string, all bool) string {
 	rule := "name=" + hubTask
 	return psTry(
 		nodeDirStmt,
 		`New-Item -ItemType Directory -Force -Path $d | Out-Null`,
 		`$exe = Join-Path $d `+psq(`bin\`+exe),
 		`$f = Join-Path $d `+psq(hubLauncherName),
-		`$lines = @(`+joinQuoted(hubLauncher(exe))+`)`,
+		`$lines = @(`+joinQuoted(hubLauncher(exe, all))+`)`,
 		`Set-Content -LiteralPath $f -Value $lines -Encoding ASCII`,
 		`$adm = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)`,
 		`if ($adm) { & netsh advfirewall firewall delete rule `+psq(rule)+` | Out-Null; `+
@@ -268,7 +288,8 @@ func (h *Hub) setUpWindowsHub(ctx context.Context, client *ssh.Client, p platfor
 	done()
 
 	begin("start")
-	out, err := psRunQuiet(client, winInstallScript(exe))
+	all := hubAllKnown(psRunQuiet(client, winHubHelpScript(exe)))
+	out, err := psRunQuiet(client, winInstallScript(exe, all))
 	if err != nil || !strings.Contains(out, psOK) {
 		return fail(fmt.Errorf("start the Hub: %v: %s", err, strings.TrimSpace(strings.ReplaceAll(out, psOK, ""))))
 	}
@@ -283,7 +304,11 @@ func (h *Hub) setUpWindowsHub(ctx context.Context, client *ssh.Client, p platfor
 		for !hubServing(ctx, client, s.Port) {
 			if time.Now().After(deadline) || ctx.Err() != nil {
 				msg := fmt.Sprintf("the %s service did not start on %s (port %d)", s.Name, p.OS+"/"+p.Arch, s.Port)
-				if out, _ := psRunQuiet(client, winLogScript(s.Name)); out != "" {
+				logOf := s.Name
+				if all {
+					logOf = "hub" // one process
+				}
+				if out, _ := psRunQuiet(client, winLogScript(logOf)); out != "" {
 					msg += ": " + out
 				} else {
 					msg += ". The task runs while that user is logged on to Windows: sign in there, or look at " + hubTask + " in Task Scheduler"

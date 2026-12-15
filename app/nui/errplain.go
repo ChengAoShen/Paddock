@@ -55,11 +55,11 @@ var errRules = []errRule{
 
 	// sign-ins
 	rule(`Claude sign-in expired`,
-		"The Claude sign-in has expired and could not be renewed. Sign in again to keep using this account."),
+		"The Claude sign-in has expired. It renews on this account's next run; if it does not, sign in again."),
 	rule(`no Claude sign-in found|Claude sign-in unreadable|not signed in to a Claude account`,
-		"No Claude sign-in was found. Run claude /login, or sign in from Subscriptions."),
+		"No Claude sign-in was found. Run claude /login, or sign in from the Quotas page."),
 	rule(`ChatGPT sign-in refresh failed|no ChatGPT sign-in`,
-		"The ChatGPT sign-in needs renewing. Run codex login, or sign in again from Subscriptions."),
+		"The ChatGPT sign-in needs renewing. Run codex login, or sign in again from the Quotas page."),
 	rule(`Grok sign-in expired|no Grok sign-in`,
 		"The Grok sign-in has expired. Run grok login again."),
 

@@ -8,11 +8,12 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 type emptyBoardSource struct {
-	*client.Mock
+	*sample.Mock
 	withProject bool
 }
 
@@ -27,7 +28,7 @@ func (s emptyBoardSource) Workspace(ctx context.Context) (*client.Workspace, err
 
 // asleepBoardSource is a board whose agents are all asleep: the Graph
 // hides them (the owner's default), so it draws no graph.
-type asleepBoardSource struct{ *client.Mock }
+type asleepBoardSource struct{ *sample.Mock }
 
 func (s asleepBoardSource) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := s.Mock.Workspace(ctx)
@@ -53,7 +54,7 @@ func newBoardApp(t *testing.T, src client.Source, start string) (*nui.App, *ui.T
 	return a, tt
 }
 
-// The empty board's "New task" opens the "＋ New" menu over the board (no
+// The empty board's "New" opens the "＋ New" menu over the board (no
 // page of its own), in the board's project.
 func TestEmptyBoardNewTaskNavigates(t *testing.T) {
 	for _, tc := range []struct {
@@ -64,8 +65,8 @@ func TestEmptyBoardNewTaskNavigates(t *testing.T) {
 		{"project without tasks", "/board?project=web", "/board?project=web", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a, tt := newBoardApp(t, emptyBoardSource{client.NewMock(false), tc.withProject}, tc.start)
-			if err := tt.Click("New task"); err != nil {
+			a, tt := newBoardApp(t, emptyBoardSource{sample.New(false), tc.withProject}, tc.start)
+			if err := tt.Click("New"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Frame()
@@ -88,11 +89,11 @@ func TestBoardNewOpensMenuEverywhere(t *testing.T) {
 		name, start string
 		src         func() client.Source
 	}{
-		{"empty board", "/board", func() client.Source { return emptyBoardSource{client.NewMock(false), true} }},
-		{"all asleep", "/board", func() client.Source { return asleepBoardSource{client.NewMock(false)} }},
-		{"timeline", "/board?view=timeline", func() client.Source { return client.NewMock(false) }},
-		{"columns", "/board?view=columns", func() client.Source { return client.NewMock(false) }},
-		{"graph", "/board", func() client.Source { return client.NewMock(false) }},
+		{"empty board", "/board", func() client.Source { return emptyBoardSource{sample.New(false), true} }},
+		{"all asleep", "/board", func() client.Source { return asleepBoardSource{sample.New(false)} }},
+		{"timeline", "/board?view=timeline", func() client.Source { return sample.New(false) }},
+		{"columns", "/board?view=columns", func() client.Source { return sample.New(false) }},
+		{"graph", "/board", func() client.Source { return sample.New(false) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, tt := newBoardApp(t, tc.src(), tc.start)
@@ -123,9 +124,9 @@ func TestBoardNewDraftShowsWithoutGraph(t *testing.T) {
 		name, start string
 		src         func() client.Source
 	}{
-		{"empty board", "/board", func() client.Source { return emptyBoardSource{client.NewMock(false), true} }},
-		{"all asleep", "/board", func() client.Source { return asleepBoardSource{client.NewMock(false)} }},
-		{"timeline, all asleep", "/board?view=timeline", func() client.Source { return asleepBoardSource{client.NewMock(false)} }},
+		{"empty board", "/board", func() client.Source { return emptyBoardSource{sample.New(false), true} }},
+		{"all asleep", "/board", func() client.Source { return asleepBoardSource{sample.New(false)} }},
+		{"timeline, all asleep", "/board?view=timeline", func() client.Source { return asleepBoardSource{sample.New(false)} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, tt := newBoardApp(t, tc.src(), tc.start)

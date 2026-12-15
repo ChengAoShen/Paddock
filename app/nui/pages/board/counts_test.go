@@ -9,14 +9,15 @@ import (
 	"paddock/app/client"
 )
 
-// One fixture (the sample): the top bar's pills say Workspace.Counts (the
-// tray's numbers, tray_counts_test.go), and the Overview's column counts
+// One fixture (the sample): the top bar's pills say the tray's numbers
+// (tray_counts_test.go): running from Workspace.Counts, "need you" the
+// one number (client.NeedsYouOf); and the Overview's column counts
 // (boardColsWidget) are the board's own columns.
 func TestBoardCountsAgree(t *testing.T) {
 	m, tt := boardApp(t, "en", "columns", 1440)
 	w, _ := m.Workspace(context.Background())
 	c := w.Counts
-	for _, want := range []string{fmt.Sprintf("%d running", c.Busy()), fmt.Sprintf("%d waiting", c.NeedsYou)} {
+	for _, want := range []string{fmt.Sprintf("%d running", c.Busy()), fmt.Sprintf("%d need you", client.NeedsYouOf(w))} {
 		if !hasText(tt, want) {
 			t.Errorf("top bar: no %q (counts %+v) in %q", want, c, tt.Texts())
 		}

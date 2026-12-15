@@ -4,7 +4,11 @@ import "path/filepath"
 
 var geminiAgent = &Agent{
 	ID: "gemini", Name: "Gemini CLI (legacy)", Icon: "geminicli", Bin: "gemini",
-	Docs: "https://geminicli.com/docs/", ACP: []string{"gemini", "--acp"}, ACPNative: true,
+	Docs: "https://geminicli.com/docs/", ACP: []string{"gemini", "--acp", "--approval-mode", "default"}, ACPBuiltin: true,
+	// Orca (2026-12): asks before changes (default approval mode), never
+	// opens a browser to sign in from a conversation
+	MinVersion: "0.68.0", ACPEnv: map[string]string{"NO_BROWSER": "true"},
+	TUI: &TUI{Command: "gemini", Resume: []string{"--resume", "{session}"}, Model: []string{"--model", "{model}"}},
 	Install: []Installer{
 		{Via: "npm", Cmd: "npm install -g @google/gemini-cli"},
 		{Via: "brew", OS: unix, Cmd: "brew install gemini-cli"},

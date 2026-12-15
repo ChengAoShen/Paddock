@@ -57,7 +57,7 @@ func setAppMenu(d *desktopShell) {
 	// ⌘N and ⌘K: the frame takes them itself (nui's App.shortcuts), so
 	// they are no window shortcut of their own here. ⌘J is the menu's, as
 	// ⌘T is: the main window takes it where there is no menu bar.
-	start := item(tr("Start Agents…", "启动 Agent…"), "CmdOrCtrl+N", 0, ui.KeyUnknown, func() { d.openNew() })
+	start := item(tr("New…", "新建…"), "CmdOrCtrl+N", 0, ui.KeyUnknown, func() { d.openNew() })
 	palette := item(tr("Command Palette", "命令面板"), "CmdOrCtrl+K", 0, ui.KeyUnknown, d.openPalette)
 	nextItem := item(tr("Next Conversation Needing Attention", "下一个需要处理的对话"), "CmdOrCtrl+J", ui.Cmd, ui.KeyJ, d.nextAttention)
 	shellItem := item(tr("Open Shell", "打开终端"), "CmdOrCtrl+T", ui.Cmd, ui.KeyT, func() { d.openTerminal("") })
@@ -65,6 +65,11 @@ func setAppMenu(d *desktopShell) {
 	settingsItem := item(tr("Settings…", "设置…"), "CmdOrCtrl+,", ui.Cmd, ui.KeyComma, func() { d.go_("/settings") })
 	var pages []*mygo.MenuItem
 	for _, v := range viewPages {
+		if v.n < 0 { // no digit left for it
+			path := v.path
+			pages = append(pages, &mygo.MenuItem{Label: tr(v.en, v.zh), Click: func(*mygo.MenuItem, *mygo.Window) { d.go_(path) }})
+			continue
+		}
 		pages = append(pages, nav(tr(v.en, v.zh), v.n, ui.Key0+ui.Key(v.n), v.path))
 	}
 	view := &mygo.MenuItem{Label: tr("View", "显示"), Submenu: append(pages, []*mygo.MenuItem{
@@ -125,6 +130,7 @@ type viewPage struct {
 // them; Routing, new as an entry of its own, takes Rules' former 8.
 var viewPages = []viewPage{
 	{"Overview", "总览", 1, "/home"},
+	{"Reports", "汇报", -1, "/reports"}, // the ten digits are taken
 	{"Team Board", "团队看板", 2, "/board"},
 	{"Conversations", "对话", 3, "/sessions"},
 	{"Plan", "计划", 4, "/plan"},

@@ -2,16 +2,18 @@ package newmenu
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // bare is the sample with no project and no conversation: a first run.
-type bare struct{ *client.Mock }
+type bare struct{ *sample.Mock }
 
 func (b bare) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := b.Mock.Workspace(ctx)
@@ -26,9 +28,9 @@ func firstRunApp(t *testing.T, empty bool) (*nui.App, *ui.Tester) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
-	var src client.Source = client.NewMock(false)
+	var src client.Source = sample.New(false)
 	if empty {
-		src = bare{client.NewMock(false)}
+		src = bare{sample.New(false)}
 	}
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
@@ -153,27 +155,43 @@ func TestBlankAgentNoProjectOpensPicker(t *testing.T) {
 	}
 }
 
-// The shape row is in view and is x.shape.
-func TestShapeRowIsVisible(t *testing.T) {
+// There is no fixed team shape left: New conversation starts one agent
+// (a team grows from it); the Pipeline row names its form.
+func TestNoShapeChoice(t *testing.T) {
 	a, tt := firstRunApp(t, false)
 	a.OpenNew(nui.NewAt{Prompt: "x"})
 	frames(tt)
+	for _, s := range []string{"Solo", "Lead + team", "Team"} {
+		if slices.Contains(tt.Texts(), s) {
+			t.Errorf("a shape choice %q is still in New conversation: %q", s, tt.Texts())
+		}
+	}
+}
+
+// 打开文件夹: choosing a folder in the browser makes the project at once
+// (a draft lead in it, on the board); there is no Add to press after it.
+func TestOpenFolderMakesTheProject(t *testing.T) {
+	a, tt := firstRunApp(t, false)
+	before := len(client.DraftAgents(a.Workspace()))
+	a.OpenNew(nui.NewAt{Pane: "folder"})
+	frames(tt)
 	s := menuOf(a)
-	if !tt.HasText("Solo") || !tt.HasText("Lead + team") || !tt.HasText("Pipeline") {
-		t.Fatalf("shape row not shown: %q", tt.Texts())
+	if !s.fp.IsOpen() {
+		t.Fatalf("the folder browser did not open: %q", tt.Texts())
 	}
-	if err := tt.Click("Pipeline"); err != nil {
-		t.Fatal(err)
-	}
-	frames(tt)
-	if s.x.shape != kPipeline {
-		t.Fatalf("shape %q", s.x.shape)
-	}
-	if err := tt.Click("Solo"); err != nil {
-		t.Fatal(err)
+	if err := tt.Click("Choose this folder"); err != nil {
+		t.Fatalf("%v: %q", err, tt.Texts())
 	}
 	frames(tt)
-	if s.x.shape != kSolo {
-		t.Fatalf("shape %q", s.x.shape)
+	a.Refresh()
+	frames(tt)
+	if s.open {
+		t.Fatalf("the menu stayed open on its form: %q", tt.Texts())
+	}
+	if n := len(client.DraftAgents(a.Workspace())); n != before+1 {
+		t.Fatalf("drafts %d → %d", before, n)
+	}
+	if p := a.Router.Path(); p != "/board" {
+		t.Fatalf("went to %q", p)
 	}
 }

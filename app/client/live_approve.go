@@ -45,6 +45,17 @@ func modeOf(s AgentdMeta) (string, time.Time) {
 	return mode, until
 }
 
+// planOver is, under the plan switch, the mode it goes back to.
+func planOver(s AgentdMeta) string {
+	if s.PermissionMode != "plan" {
+		return ""
+	}
+	if m := PermMode(s.WorkMode); m != "" && m != "plan" {
+		return m
+	}
+	return ""
+}
+
 // grantMinutes reads a mode request's duration ("30m", "2h", minutes).
 func grantMinutes(s string) int {
 	s = strings.TrimSpace(strings.ToLower(s))
@@ -72,6 +83,9 @@ func approvalOf(a AgentdApproval, ag Agent, limits map[string]LimitInfo) Approva
 	if a.Command != "" {
 		ap.Command = a.Command
 	}
+	if a.ForAgent() {
+		ap.RoutedTo, ap.RoutedToName = a.AssigneeID, a.AssigneeName
+	}
 	ap.Diff = tc.Diff
 	ap.Tool, ap.ReadOnly, ap.Danger = a.Tool, a.ReadOnly, len(a.Danger) > 0
 	switch {
@@ -91,6 +105,12 @@ func approvalOf(a AgentdApproval, ag Agent, limits map[string]LimitInfo) Approva
 			li = x
 		}
 		ap.Limit = &li
+	case "confirm": // a proposal (a rule, a plan, work) the person confirms (proposals.go)
+		ap.Kind, ap.Agent, ap.Reason = "confirm", nonEmpty(a.AgentName, ap.Agent), a.Title
+		if ap.Reason == ap.Title {
+			ap.Reason = ""
+		}
+		ap.Proposal = proposalOf(a.Proposal)
 	case "mode":
 		ap.Kind = "mode"
 		if mr := a.ModeRequest; mr != nil {
@@ -233,7 +253,7 @@ type agentdAnswer struct {
 func (l *Live) AnswerWith(ctx context.Context, in AnswerInput) error {
 	req := agentdAnswer{Decision: in.Decision, Reason: strings.TrimSpace(in.Reason)}
 	var raw *AgentdApproval
-	if list, err := l.agentd.Approvals(ctx); err == nil {
+	if list, err := l.agentd.Queue(ctx); err == nil {
 		if i := slices.IndexFunc(list, func(a AgentdApproval) bool { return a.ID == in.ID }); i >= 0 {
 			raw = &list[i]
 		}
@@ -348,18 +368,18 @@ type agentdRule struct {
 
 // ruleOf is agentd's rule as the pages show it: reject is deny, the
 // command glob the pattern, hits the uses, the Hub's "local" its name.
-func (l *Live) ruleOf(r agentdRule) Rule {
+func (l *Live) ruleOf(r agentdRule) ApprovalRule {
 	d := r.Decision
 	if d == "reject" {
 		d = "deny"
 	}
-	return Rule{ID: r.ID, Decision: d, Agent: r.Agent, Project: r.Project, Device: l.machineName(r.Device), Session: r.Session,
+	return ApprovalRule{ID: r.ID, Decision: d, Agent: r.Agent, Project: r.Project, Device: l.machineName(r.Device), Session: r.Session,
 		Tool: r.Tool, Pattern: r.Command, Dir: r.Dir, Note: r.Note, Uses: r.Hits, Created: r.Created,
 		Team: r.Team, Task: r.Task, Kind: r.Kind, URL: r.URL, Source: r.Source, Approval: r.Approval, LastUsed: r.LastUsed, Updated: r.Updated}
 }
 
 // agentdRuleOf is the reverse of ruleOf.
-func (l *Live) agentdRuleOf(r Rule) agentdRule {
+func (l *Live) agentdRuleOf(r ApprovalRule) agentdRule {
 	d := r.Decision
 	if d == "deny" {
 		d = "reject"
@@ -373,20 +393,20 @@ func (l *Live) agentdRuleOf(r Rule) agentdRule {
 		Source: r.Source, Approval: r.Approval}
 }
 
-func (l *Live) Rules(ctx context.Context) ([]Rule, error) {
+func (l *Live) ApprovalRules(ctx context.Context) ([]ApprovalRule, error) {
 	var list []agentdRule
 	if err := l.agentd.do(ctx, http.MethodGet, "/v1/rules", nil, &list); err != nil {
 		return nil, err
 	}
-	out := make([]Rule, 0, len(list))
+	out := make([]ApprovalRule, 0, len(list))
 	for _, r := range list {
 		out = append(out, l.ruleOf(r))
 	}
 	return out, nil
 }
 
-// SaveRule adds a rule (no ID) or replaces one.
-func (l *Live) SaveRule(ctx context.Context, r Rule) (*Rule, error) {
+// SaveApprovalRule adds a rule (no ID) or replaces one.
+func (l *Live) SaveApprovalRule(ctx context.Context, r ApprovalRule) (*ApprovalRule, error) {
 	method, path := http.MethodPost, "/v1/rules"
 	if r.ID != "" {
 		method, path = http.MethodPut, "/v1/rules/"+r.ID
@@ -400,7 +420,7 @@ func (l *Live) SaveRule(ctx context.Context, r Rule) (*Rule, error) {
 	return &out, nil
 }
 
-func (l *Live) DeleteRule(ctx context.Context, id string) error {
+func (l *Live) DeleteApprovalRule(ctx context.Context, id string) error {
 	if err := l.agentd.do(ctx, http.MethodDelete, "/v1/rules/"+id, nil, nil); err != nil {
 		return err
 	}
@@ -411,12 +431,25 @@ func (l *Live) DeleteRule(ctx context.Context, id string) error {
 // SetMode switches a session's permission mode; minutes > 0 makes it a
 // grant that ends by itself (back to the mode before).
 func (l *Live) SetMode(ctx context.Context, sessionID, mode string, minutes int) error {
+	if base, ok := strings.CutPrefix(mode, PlanOff); ok {
+		// Plan off: back to the mode beneath, which an older Hub is given
+		// as the mode to switch to.
+		req := map[string]any{"plan": false, "mode": agentdMode(nonEmpty(base, "edits"))}
+		if err := l.agentd.do(ctx, http.MethodPost, "/v1/sessions/"+sessionID+"/mode", req, nil); err != nil {
+			return err
+		}
+		l.changed(sessionID)
+		return nil
+	}
 	if !slices.Contains(Modes, mode) {
 		return fmt.Errorf("unknown permission mode %q", mode)
 	}
-	req := map[string]string{"mode": agentdMode(mode)}
+	req := map[string]any{"mode": agentdMode(mode)}
 	if minutes > 0 {
 		req["duration"] = fmt.Sprintf("%dm", minutes)
+	}
+	if mode == "plan" {
+		req["plan"] = true // a switch over the mode it is in (a Hub before 0.0.22: the plan mode)
 	}
 	if err := l.agentd.do(ctx, http.MethodPost, "/v1/sessions/"+sessionID+"/mode", req, nil); err != nil {
 		return err

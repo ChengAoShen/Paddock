@@ -10,17 +10,30 @@ import (
 )
 
 // PhoneSecretaryRow is the Secretary Bot's row pinned at the top of the
-// phone's Conversations (SPEC §9, as the computer's tree pins it): on, its last line and an unread dot, opening its conversation;
-// off, "Not set up", opening Settings › Secretary.
+// phone's Conversations (SPEC §9, as the computer's tree pins it): on, its
+// last line and an unread dot, opening its conversation. Off, "Not on",
+// and what turns it on as the computer's row says it
+// (SecretaryOffAction): Settings › Secretary Bot, or the quotas page with
+// no account to pay for it. A phone that may not change the Hub (view or
+// approve only) says the Hub's computer turns it on, and goes nowhere.
 func PhoneSecretaryRow(c *ui.Context, p *Page, w *client.Workspace) {
 	if w == nil || w.Secretary == nil {
 		return
 	}
 	k := Tok(c)
 	s := w.Secretary
-	sub := T("Not set up")
+	full := Can(w, "full")
+	sub := T("Not on")
+	offLabel, offRoute := SecretaryOffAction(w)
+	switch {
+	case s.Enabled:
+	case !full:
+		sub = T("Not on · turned on from the Hub's computer")
+	case s.NeedsSubscription():
+		sub = T("Not on") + " · " + offLabel
+	}
 	if s.Enabled {
-		sub = secFirstLine(s.Last)
+		sub = secFirstLine(client.SecretaryPreview(s.Last))
 		if sub == "" {
 			sub = T("Ask it what is going on")
 		}
@@ -42,7 +55,11 @@ func PhoneSecretaryRow(c *ui.Context, p *Page, w *client.Workspace) {
 	})
 	if b.Clicked() {
 		if !s.Enabled {
-			p.Go("/settings?section=secretary")
+			if full {
+				p.Go(offRoute)
+			} else {
+				p.App.Toast(T("This device may not change the Hub's settings: turn the Secretary Bot on from the Hub's computer."))
+			}
 			return
 		}
 		if s.Session != "" && s.Running() {

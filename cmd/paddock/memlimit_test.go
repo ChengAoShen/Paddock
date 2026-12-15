@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"runtime/debug"
+	"strings"
 	"testing"
 )
 
@@ -12,7 +13,7 @@ func TestDaemonMemoryDefaults(t *testing.T) {
 	defer debug.SetGCPercent(debug.SetGCPercent(initialGC))
 	defer debug.SetMemoryLimit(debug.SetMemoryLimit(initialLimit))
 
-	for _, command := range []string{"hub", "agentd", "gateway", "serve", "models"} {
+	for _, command := range []string{"hub", "agentd", "gateway", "serve", "hub start", "accounts models"} {
 		t.Run(command, func(t *testing.T) {
 			t.Setenv("GOGC", "")
 			t.Setenv("GOMEMLIMIT", "")
@@ -36,9 +37,11 @@ func TestDaemonMemoryDefaults(t *testing.T) {
 					}
 					set("GOGC", "123", test.overrideGC)
 					set("GOMEMLIMIT", "2GiB", test.overrideLimit)
-					applyDaemonMemoryDefaults(command)
+					if isService(resolve(strings.Fields(command)).args) {
+						applyDaemonMemoryDefaults()
+					}
 					wantGC, wantLimit := initialGC, int64(initialLimit)
-					if command != "models" {
+					if command != "accounts models" {
 						if !test.overrideGC {
 							wantGC = 50
 						}

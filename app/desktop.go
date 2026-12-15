@@ -6,6 +6,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -52,10 +53,7 @@ func startDesktop() {
 	d := &desktopShell{terms: map[string]*termWindow{}}
 	desktop = d
 	st := settings.get()
-	path := "/board"
-	if st.HomeAsStart {
-		path = "/home"
-	}
+	path := "/home" // the Overview is the start page
 	if !st.Onboarded {
 		path = "/onboarding"
 	}
@@ -97,6 +95,7 @@ func startDesktop() {
 			return
 		}
 		e.PreventDefault()
+		client.SetForeground(false) // closed is hidden: read only after a change
 		hideWindow(d.win)
 	})
 	a.Attach(d.win.Update)
@@ -213,6 +212,25 @@ func (d *desktopShell) openMachineShell(node, label string) {
 		return // another machine's shell needs the Hub's terminals
 	}
 	d.present(key, tr("Shell", "终端")+" · "+label, &termWindow{}, spec, nil)
+}
+
+// openSignIn shows the terminal that signs a program in at home (Shell's
+// OpenSignIn): agentd's machine terminal, named for the home.
+func (d *desktopShell) openSignIn(kind, home, label string) {
+	name := "signin-" + filepath.Base(home)
+	if len(name) > 32 {
+		name = name[:32]
+	}
+	key := "machine/" + name
+	d.mu.Lock()
+	if tw := d.terms[key]; tw != nil {
+		d.mu.Unlock()
+		d.show(tw)
+		return
+	}
+	d.mu.Unlock()
+	spec := termSpec{Session: "machine", Agentd: name, SignIn: kind, Home: home}
+	d.present(key, tr("Sign in", "登录")+" · "+label, &termWindow{}, spec, nil)
 }
 
 // openSessionTerminal shows a session's terminal name ("agent" or

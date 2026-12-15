@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/newmenu"
 )
@@ -62,17 +63,17 @@ func TestPolishPhoneShots(t *testing.T) {
 		{name: "home", path: "/home"},
 		{name: "home-2", path: "/home", act: scroll(700)},
 		{name: "board", path: "/board"},
-		{name: "board-new", path: "/board", act: click("New team")},
-		{name: "board-new-conv", path: "/board", act: click("New team", "New conversation")},
-		{name: "board-new-more", path: "/board", act: click("New team", "New conversation", "More options")},
+		{name: "board-new", path: "/board", act: click("New")},
+		{name: "board-new-conv", path: "/board", act: click("New", "New conversation")},
+		{name: "board-new-more", path: "/board", act: click("New", "New conversation", "More options")},
 		{name: "board-new-more-2", path: "/board", act: func(tt *ui.Tester) {
-			click("New team", "New conversation", "More options")(tt)
+			click("New", "New conversation", "More options")(tt)
 			scroll(600)(tt)
 		}},
-		{name: "board-new-more-info", path: "/board", act: click("New team", "New conversation", "More options", "About {0}|Team")},
+		{name: "board-new-more-info", path: "/board", act: click("New", "New conversation", "More options", "About {0}|Team")},
 		{name: "board-new-tpl", path: "/board", setup: func(a *nui.App) {
 			newmenu.SaveTemplate(a, "前后端结对", []newmenu.TemplateAgent{{Member: client.Member{Program: "claude"}}, {Member: client.Member{Program: "codex"}}}, nil)
-		}, act: click("New team", "New conversation", "More options", "No template", "前后端结对", "更多: 前后端结对")},
+		}, act: click("New", "New conversation", "More options", "No template", "前后端结对", "更多: 前后端结对")},
 		{name: "settings-info", path: "/settings?section=agents", act: func(tt *ui.Tester) {
 			scroll(250)(tt)
 			click("About {0}|A teammate finished and its branch merged cleanly")(tt)
@@ -128,7 +129,7 @@ func TestPolishPhoneShots(t *testing.T) {
 				nui.SetLang("zh")
 				client.SetLanguage("zh", false)
 				t.Cleanup(func() { client.SetLanguage("en", true); nui.SetLang("en") })
-				m := client.NewMock(false)
+				m := sample.New(false)
 				m.SetSecretary(true)
 				pl := nui.Platform{OS: "ios", Phone: true, Sample: true, NoSampleChip: true, ShellVersion: "test", SystemLanguage: "zh"}
 				b := nui.NewSourceBackend(m, pl)

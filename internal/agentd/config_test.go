@@ -42,14 +42,7 @@ func TestConfigOptions(t *testing.T) {
 	api := NewRemote(strings.TrimPrefix(srv.URL, "http://"))
 	ctx := context.Background()
 
-	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir(), Effort: "high"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, err := m.Events(ctx, meta.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	meta, ch := create(t, m, CreateRequest{Agent: "fake", Dir: t.TempDir(), Effort: "high"})
 	var rd readyData
 	e := nextEvent(t, ch, isKind(EventReady))
 	if err := json.Unmarshal(e.Data, &rd); err != nil {
@@ -131,14 +124,7 @@ func TestPlanOption(t *testing.T) {
 		PlanOption: &PlanOption{ID: "collaboration_mode", On: "plan", Off: "default"}}
 	m.reg.Add(a)
 	ctx := context.Background()
-	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir(), Mode: "plan"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, err := m.Events(ctx, meta.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	meta, ch := create(t, m, CreateRequest{Agent: "fake", Dir: t.TempDir(), Mode: "plan"})
 	var rd readyData
 	_ = json.Unmarshal(nextEvent(t, ch, isKind(EventReady)).Data, &rd)
 	if len(rd.ConfigOptions) != 2 || rd.ConfigOptions[1].Current() != "plan" {

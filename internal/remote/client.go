@@ -51,6 +51,11 @@ type Client struct {
 	// probing: probe is running; reprobe wakes it.
 	probing bool
 	reprobe chan struct{}
+	// relayConns are the relay links of the sessions on the relay (Away);
+	// park is the pending Park, away whether the app is away.
+	relayConns sync.Map // *mux.Session → *relay.DeviceConn
+	park       *time.Timer
+	away       bool
 }
 
 // ConnectTimeout bounds one try to reach the Hub (every route, each
@@ -84,6 +89,8 @@ func Connect(ctx context.Context, o ClientOptions) (*Client, error) {
 	c := &Client{opts: o, reprobe: make(chan struct{}, 1)}
 	c.dial = c.dialRemote
 	c.http = newHTTPClient(c.dial)
+	// compressed on every route (compress.go): a remote client is never this machine
+	c.http.Transport = gzipTransport{next: c.http.Transport, compress: func() bool { return true }}
 	if _, err := c.session(ctx); err != nil {
 		return nil, err
 	}
@@ -150,10 +157,77 @@ func newHTTPClient(dial func(ctx context.Context, svc string) (net.Conn, error))
 			}
 			return dial(ctx, host)
 		},
-		MaxIdleConnsPerHost: 4,
-		IdleConnTimeout:     60 * time.Second,
+		// An idle request stream costs nothing, and closing one is a
+		// relayed message each way: keep enough for a whole workspace
+		// read, as long as the session lasts (its streams end with it).
+		MaxIdleConnsPerHost: 16,
 		DisableCompression:  true,
 	}}
+}
+
+// ParkAfter is how long after the app left the front its relay link is
+// let go (Away).
+var ParkAfter = 30 * time.Second
+
+// Away says the app left the front (away) or came back. ParkAfter after
+// it left, the link to the relay is let go (relay.DeviceConn.Park): the
+// relay tells the Hub, which then tells this device nothing (watch.go),
+// so nothing crosses the relay while the app is away, pushes aside. Back
+// in front the link is made again and the session goes on where it was.
+// Saying so costs no relay message. Off the relay (LAN, direct) nothing
+// tells the Hub, so the device says it (BundleRequest.Away): the Hub then
+// tells it nothing and pushes to it instead; its next bundle says it is
+// back.
+func (c *Client) Away(away bool) {
+	c.mu.Lock()
+	if c.away == away {
+		c.mu.Unlock()
+		return
+	}
+	c.away = away
+	ms := c.sess
+	if c.park != nil {
+		c.park.Stop()
+		c.park = nil
+	}
+	tell := away && ms != nil && !c.local && c.route != relay.RouteRelay
+	if away && ms != nil {
+		c.park = time.AfterFunc(ParkAfter, func() {
+			if dc, ok := c.relayConns.Load(ms); ok {
+				dc.(*relay.DeviceConn).Park()
+			}
+		})
+	}
+	c.mu.Unlock()
+	if tell {
+		go c.tellAway(ms)
+	}
+	if away {
+		return
+	}
+	c.relayConns.Range(func(_, v any) bool {
+		v.(*relay.DeviceConn).Unpark()
+		return true
+	})
+}
+
+// tellAway tells the Hub over ms that the app left the front (Away), if
+// ms is still the session: it makes no new one for it.
+func (c *Client) tellAway(ms *mux.Session) {
+	if c.live() != ms {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+ServiceHub+"/v1/bundle", strings.NewReader(`{"get":[],"away":true}`))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if resp, err := c.http.Do(req); err == nil {
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
 }
 
 // live is the session while it is up.
@@ -165,6 +239,18 @@ func (c *Client) live() *mux.Session {
 		case <-c.sess.Done():
 			c.sess = nil
 		default:
+			// A quiet relay session this device sent nothing on for a long
+			// while (a phone back from the background): the Hub may have
+			// ended it (RelayIdle), so a new one is made rather than a
+			// request lost on it.
+			if c.route == relay.RouteRelay && c.sess.SinceSent() > relayStale {
+				old := c.sess
+				c.sess = nil
+				go func() {
+					old.Close()
+					c.http.CloseIdleConnections() // its streams, closed with it: not reused
+				}()
+			}
 		}
 	}
 	return c.sess
@@ -213,15 +299,22 @@ func (c *Client) session(ctx context.Context) (*mux.Session, error) {
 func (c *Client) handshake(ctx context.Context, hub pairing.HubRecord, only []relay.Route) (*mux.Session, relay.Route, pairing.Perm, error) {
 	var ms *mux.Session
 	var w welcome
+	// Reconnecting after the relay was the way (a phone back from the
+	// background, away from home): it is dialled alongside the direct
+	// routes, not after they all failed; a direct one that answers is
+	// still taken.
+	c.mu.Lock()
+	wasRelay := c.route == relay.RouteRelay
+	c.mu.Unlock()
 	route, err := relay.Connect(ctx, relay.Target{
-		HubID: hub.ID, Addrs: hub.Addrs, Relay: hub.Relay, Only: only,
+		HubID: hub.ID, Addrs: hub.Addrs, Relay: hub.Relay, Only: only, RaceRelay: wasRelay,
 		Token: func() string { c.mu.Lock(); defer c.mu.Unlock(); return c.opts.Hub.RelayToken },
 	}, func(ctx context.Context, conn secure.MsgConn, route relay.Route) error {
 		hctx, cancel := context.WithTimeout(ctx, c.opts.HandshakeTimeout)
 		defer cancel()
 		s, err := secure.Client(hctx, conn, secure.ClientConfig{
 			Static: secure.Key(c.opts.Device.Noise), PeerStatic: hub.KeyBytes(),
-			Prologue: Prologue(hub.ID), Payload: mustJSON(hello{V: 1}),
+			Prologue: Prologue(hub.ID), Payload: mustJSON(hello{V: 1, Quiet: true}),
 		})
 		if err != nil {
 			return err
@@ -230,7 +323,19 @@ func (c *Client) handshake(ctx context.Context, hub pairing.HubRecord, only []re
 			s.Close()
 			return fmt.Errorf("bad welcome: %w", err)
 		}
-		ms = mux.New(sessionTransport{s}, mux.Config{Client: true, OnMessage: c.onMessage})
+		// Through the relay every frame is a billed message: no keepalive
+		// pings (a Hub from before 0.0.22 still sends its own, which are
+		// answered). A session that went quiet too long is replaced when
+		// next used (live).
+		cfg := mux.Config{Client: true, OnMessage: c.onMessage}
+		if route == relay.RouteRelay {
+			cfg.Quiet = true
+		}
+		ms = mux.New(sessionTransport{s}, cfg)
+		if dc, ok := conn.(*relay.DeviceConn); ok {
+			c.relayConns.Store(ms, dc)
+			go func(ms *mux.Session) { <-ms.Done(); c.relayConns.Delete(ms) }(ms)
+		}
 		return nil
 	})
 	if err != nil {

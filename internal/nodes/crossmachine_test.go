@@ -666,7 +666,7 @@ func crossSSHTest(t *testing.T) *crossEnv {
 	}
 	t.Cleanup(srv.Close)
 	hub := startHub(t, sshSetup(t, "gpu-server", srv, priv), node.port())
-	if _, err := hub.h.AddSSH(context.Background(), "gpu-server", "", ssh.FingerprintSHA256(srv.HostKey.PublicKey())); err != nil {
+	if _, err := hub.h.AddSSHPassword(context.Background(), "gpu-server", "", ssh.FingerprintSHA256(srv.HostKey.PublicKey()), ""); err != nil {
 		t.Fatal(err)
 	}
 	hub.team.SetMachines(hub.h.Machines)

@@ -20,26 +20,17 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-)
 
-// Status is the state of a task or an agent, always shown with a label.
-type Status string
-
-const (
-	StatusQueued   Status = "queued"
-	StatusStarting Status = "starting"
-	StatusRunning  Status = "running"
-	StatusWaiting  Status = "waiting" // for an approval
-	StatusIdle     Status = "idle"
-	StatusDone     Status = "done"
-	StatusError    Status = "error"
-	StatusStopped  Status = "stopped"
+	"paddock/internal/agentcfg"
 )
 
 // Workspace is everything the board and the resource pages show.
 type Workspace struct {
 	Source string  `json:"source"` // mock | live | hub
 	Hub    HubInfo `json:"hub"`
+	// Cached: the workspace as this device last kept it (on opening, until
+	// the Hub answers); Updated is when it was read.
+	Cached bool `json:"cached,omitempty"`
 	// Here is the name of the machine the app runs on, without ".local":
 	// the Hub's own with this machine as the source, another one's when
 	// this machine joined another machine's Hub.
@@ -48,6 +39,11 @@ type Workspace struct {
 	Tasks     []Task     `json:"tasks"`
 	Agents    []Agent    `json:"agents"`
 	Approvals []Approval `json:"approvals"`
+	// Routed are the requests an agent handles, not the person: a
+	// teammate's, answered by the agent that delegated to it (RoutedTo),
+	// from the Hub's one queue. Kept apart, so nothing counting what waits
+	// for the person counts them; the person may still answer them.
+	Routed []Approval `json:"routed,omitempty"`
 	// Attention is the Hub's unified "Needs You" triage queue (ONLY the four
 	// boss-decision classes: approval, blocked, deadline_risk, review).
 	Attention []AttentionItem `json:"attention,omitempty"`
@@ -56,9 +52,13 @@ type Workspace struct {
 	// OwnLogins are the agents' own default sign-ins the pool reads (the
 	// user's own Claude Code and Codex logins): who each is, whether it
 	// is in the pool, a change of person there lately.
-	OwnLogins []OwnLogin   `json:"own_logins,omitempty"`
-	Groups    []Group      `json:"groups"`
-	RouteLog  []RouteEntry `json:"route_log"`
+	OwnLogins []OwnLogin `json:"own_logins,omitempty"`
+	// Direct is, for each vendor whose programs run direct (Claude Code,
+	// Codex, Antigravity), its accounts in the order a new direct
+	// conversation takes them, and whether one that runs out moves on.
+	Direct   []DirectPick `json:"direct,omitempty"`
+	Groups   []Group      `json:"groups"`
+	RouteLog []RouteEntry `json:"route_log"`
 	// Flow is the requests routed lately, counted by path, for the
 	// Routing page's flow (nil from a gateway that does not count them).
 	Flow *Flow `json:"flow,omitempty"`
@@ -85,7 +85,7 @@ type Workspace struct {
 	// Workflows are the schedules, triggers, watches and loops (workflows.go).
 	Workflows []WorkflowInfo `json:"workflows,omitempty"`
 	// Events are the deadline-backed scheduled events (domain45.go).
-	Events []Event `json:"events,omitempty"`
+	Events []Deadline `json:"events,omitempty"`
 	// MyZone is 我的时区, the person's time zone on the Hub (zone.go): new
 	// rules and events default to it; "" from a Hub without it.
 	MyZone string `json:"my_zone,omitempty"`
@@ -215,6 +215,16 @@ const (
 	RoleHistory Role = "history"
 )
 
+// IsBot: the role is a Bot's (the secretary, an advisor): a session with
+// its own grants on the Hub (agentd grants.go). A Bot never asks the
+// person, is never stopped for being idle, owns no worktree to clean up,
+// and is never counted as a teammate.
+func (r Role) IsBot() bool { return r == RoleSecretary || r == RoleAdvisor }
+
+// NotInTeamStatus: the agent is never counted as a member of its team
+// (a Bot, a program's own sub-agent).
+func (a Agent) NotInTeamStatus() bool { return a.Role.IsBot() || a.Role == RoleSubagent }
+
 // Agent is an agent session: a program with a model on a device, maybe a
 // sub-agent of another.
 type Agent struct {
@@ -259,7 +269,7 @@ type Agent struct {
 	BgCanStop bool   `json:"bg_can_stop,omitempty"`
 	Ended     bool   `json:"ended,omitempty"`
 	Effort    string `json:"effort,omitempty"`
-	Driver    string `json:"driver,omitempty"` // "native": Paddock's built-in driver for Program, else its ACP adapter
+	Driver    string `json:"driver,omitempty"` // "native": Paddock's driver of Program (Claude Code, Codex); "" an ACP command (an older Hub's Claude Code or Codex adapter too)
 	Direct    bool   `json:"direct,omitempty"` // straight to the vendor, not the gateway
 	// Only: through the gateway, but on that vendor's own accounts alone
 	// ("claude", "codex"): the agent's own sign-ins, switching between
@@ -270,11 +280,17 @@ type Agent struct {
 	// signed in now, when that is another.
 	StartedAs  string `json:"started_as,omitempty"`
 	SignedInAs string `json:"signed_in_as,omitempty"`
+	// Account is the account a direct session runs on (nil through the
+	// gateway, or from a Hub before 0.0.22).
+	Account *SessionAccount `json:"account,omitempty"`
 	// Mode is the permission mode: ask (every step), edits (edits allowed),
 	// plan (read only) or bypass; ModeUntil ends a time-boxed bypass.
 	Mode      string    `json:"mode,omitempty"`
 	ModeUntil time.Time `json:"mode_until,omitzero"`
-	Status    Status    `json:"status"`
+	// PlanOver is, under the plan switch (Mode "plan"), the mode it goes
+	// back to when it is turned off.
+	PlanOver string `json:"plan_over,omitempty"`
+	Status   Status `json:"status"`
 	// State is what the person sees (agents.StateOf), Waiting the items it
 	// has waiting for the person (agents.ItemsOf): the Hub's snapshot's,
 	// else derived the same way (states.go). Dots, badges and counts read
@@ -397,6 +413,24 @@ type Approval struct {
 	Suggestion *SecretarySuggestion `json:"suggestion,omitempty"`
 	// Escalated: an agent it was routed to left it to the person.
 	Escalated bool `json:"escalated,omitempty"`
+	// RoutedTo is the agent (session id, named RoutedToName) that
+	// answers it instead of the person (Workspace.Routed).
+	RoutedTo     string `json:"routed_to,omitempty"`
+	RoutedToName string `json:"routed_to_name,omitempty"`
+	// Proposal is a confirm item's proposal (Kind "confirm"): what it
+	// does, who proposed it, why (proposals.go).
+	Proposal *Proposal `json:"proposal,omitempty"`
+}
+
+// Batchable: "Allow all" may answer it. Only a plain permission request
+// that is not dangerous; never a mode request, a question or a workflow
+// limit (the Hub checks the same for a list of ids).
+func (a Approval) Batchable() bool {
+	switch a.Kind {
+	case "mode", "switch_mode", "question", "continue", "workflow_limit", "confirm":
+		return false
+	}
+	return !a.Danger && a.Limit == nil && len(a.Questions) == 0
 }
 
 // Question is one question an agent asks: choose one or several options,
@@ -430,9 +464,9 @@ type AnswerInput struct {
 	Answers map[string][]string `json:"answers,omitempty"`
 }
 
-// Rule is a standing answer: approvals matching it are answered without
+// ApprovalRule is a standing answer: approvals matching it are answered without
 // asking. Empty fields match anything. Dangerous operations always ask.
-type Rule struct {
+type ApprovalRule struct {
 	ID       string    `json:"id"`
 	Decision string    `json:"decision"`          // allow | deny
 	Agent    string    `json:"agent,omitempty"`   // program id
@@ -496,14 +530,10 @@ type Program struct {
 	Version   string `json:"version,omitempty"`
 	Latest    string `json:"latest,omitempty"`
 	Installed bool   `json:"installed"`
-	ACP       string `json:"acp"`    // native | adapter | none
+	ACP       string `json:"acp"`    // native (its own ACP, or Paddock's driver) | adapter | none
 	Wiring    string `json:"wiring"` // direct | gateway | unwired
 	Model     string `json:"model,omitempty"`
 	Install   string `json:"install,omitempty"` // the command it takes
-	// Native: Paddock has a driver of the agent's own protocol (Claude
-	// Code's stream-json, Codex's app-server), chosen per agent instead
-	// of the ACP adapter (AgentDefault.Driver).
-	Native bool `json:"native,omitempty"`
 	// Tunable says which working settings Paddock can give it; Reported
 	// what it offered when a session of it last ran (nil until one has).
 	Tunable  AgentCaps      `json:"tunable,omitzero"`
@@ -521,6 +551,19 @@ type Program struct {
 	SignIn      string `json:"sign_in,omitempty"`
 	// Can is what it was seen doing under Paddock; nil when never run.
 	Can *ProgramCan `json:"can,omitempty"`
+	// MinVersion is the oldest version sessions run on, "" when none is
+	// known; OutOfDate says whether the installed Version is older.
+	MinVersion string `json:"min_version,omitempty"`
+}
+
+// OutOfDate says whether the installed version is older than the minimum
+// sessions run on (an unknown version never is).
+func (p Program) OutOfDate() bool {
+	if !p.Installed || p.MinVersion == "" || p.Version == "" {
+		return false
+	}
+	c, ok := agentcfg.CompareVersions(p.Version, p.MinVersion)
+	return ok && c < 0
 }
 
 // ProgramCan is what a program does under Paddock, with the version it
@@ -628,7 +671,8 @@ type FileInput struct {
 	Data string `json:"data"`
 }
 
-// NewTask is what the new-task page submits.
+// NewTask is a new task as the "＋ New" menu and the Graph's drafts
+// submit it.
 type NewTask struct {
 	Title       string       `json:"title"`
 	Prompt      string       `json:"prompt"`
@@ -660,18 +704,17 @@ type Member struct {
 type Change struct {
 	Kind      string `json:"kind"` // workspace | session
 	SessionID string `json:"session_id,omitempty"`
+	// Workspace is the workspace just read that showed the change, when
+	// the source has one: the listener uses it rather than read again.
+	Workspace *Workspace `json:"-"`
 }
+
+// WatchHash is what tells two workspace reads apart: equal when nothing
+// the pages show changed (clocks and heartbeats aside).
+func WatchHash(w *Workspace) [32]byte { return workspaceWatchHash(w) }
 
 // ErrUnsupported is returned for actions a source cannot take.
 var ErrUnsupported = errors.New("not supported by this data source")
-
-// ErrOldHub is returned for what a newer Hub can do and this one cannot
-// yet: its Paddock is older than this app's.
-var ErrOldHub = errors.New("this Hub's Paddock is older than this app and cannot do this yet: update Paddock on the Hub")
-
-// ErrOldHubPairing: the Hub this computer joined cannot make a pairing
-// code (or manage its devices) for it: its Paddock predates that.
-var ErrOldHubPairing = errors.New("this Hub's Paddock is too old to pair from here: pair on the Hub itself or update it")
 
 // Source is where the workspace comes from and where actions go.
 type Source interface {
@@ -707,6 +750,11 @@ type ForkInput struct {
 	// At forks at the conversation as it was then (an item's time); zero
 	// forks at its end.
 	At time.Time `json:"at,omitzero"`
+	// Start forks at its first message, its task: a version of its work
+	// (the task again, from the files it started with). Role names it
+	// ("version").
+	Start bool   `json:"start,omitempty"`
+	Role  string `json:"role,omitempty"`
 }
 
 // HandoffInput hands a session over to another agent.
@@ -717,8 +765,8 @@ type HandoffInput struct {
 	Note  string `json:"note,omitempty"`
 }
 
-// fileMime is a file's type by its name, else by its bytes.
-func fileMime(name string, b []byte) string {
+// FileMime is a file's type by its name, else by its bytes.
+func FileMime(name string, b []byte) string {
 	if m := mime.TypeByExtension(strings.ToLower(filepath.Ext(name))); m != "" {
 		m, _, _ = strings.Cut(m, ";")
 		return m

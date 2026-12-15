@@ -40,7 +40,7 @@ type Gateway struct {
 	maskMu   sync.Mutex
 	maskOpts masking.Options
 	masked   maskedSessions
-	share    shareState      // the pool shared on the local network (share.go)
+	lend     lendState       // the pool shared on the local network (poollend.go)
 	smu      sync.RWMutex    // strategy: PUT /paddock/settings changes it
 	pmu      sync.RWMutex    // providers, byID: POST /paddock/providers adds to them
 	keyed    map[string]bool // providers from gateway.json's keys and presets: the app may edit them
@@ -70,7 +70,7 @@ type Gateway struct {
 	// when no provider serves the model.
 	AnthropicBase string
 	// ShareHome is where the files of the pool shared on the local network
-	// are (share.go); "" is the Paddock home. Tests run two Hubs in one
+	// are (poollend.go); "" is the Paddock home. Tests run two Hubs in one
 	// process with it.
 	ShareHome string
 	warmOnce  sync.Once
@@ -83,6 +83,9 @@ type Gateway struct {
 	// pollAt is when such a read last began (pool.Now, unix nanoseconds).
 	pollMu sync.Mutex
 	pollAt atomic.Int64
+	// uw is who looks at the usage, and the reads of single accounts
+	// (usagewhen.go).
+	uw usageWatch
 }
 
 // New builds the gateway from config, discovering sign-ins when allowed.
@@ -197,8 +200,20 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 			}
 		}
 		if !configured["grok"] {
-			if p, err := providers.NewGrokProvider(config.Provider{ID: "grok", Kind: "grok"}); err == nil {
+			homes := append([]string{providers.GrokHome()}, providers.ManagedHomes(config.Home(), "grok")...)
+			if p, err := providers.NewGrokProvider(config.Provider{ID: "grok", Kind: "grok", Homes: homes}); err == nil {
 				add(p, nil)
+			}
+		}
+		// The programs' saved accounts (providers.ProgramHomes): listed,
+		// picked for direct conversations and shown; they serve no request.
+		// One with no account yet is added at its first sign-in
+		// (programHomeProvider).
+		for i, h := range providers.ProgramHomes {
+			if !h.Pool && !configured[h.Kind] {
+				if p := providers.NewHomeProvider(&providers.ProgramHomes[i], providers.ManagedHomes(config.Home(), h.Kind)); len(p.Accounts()) > 0 {
+					add(p, nil)
+				}
 			}
 		}
 	}
@@ -284,12 +299,17 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("DELETE /paddock/providers/{id}", g.removeProvider)
 	mux.HandleFunc("DELETE /paddock/accounts/{provider}/{account}", g.removeAccount)
 	mux.HandleFunc("PUT /paddock/accounts/own", g.putOwnLogin)
+	mux.HandleFunc("GET /paddock/direct", g.directHandler)
+	mux.HandleFunc("POST /paddock/direct/spent", g.directSpent)
+	mux.HandleFunc("POST /paddock/direct/turned", g.directTurned)
+	mux.HandleFunc("POST /paddock/direct/observed", g.directObserved)
+	mux.HandleFunc("PUT /paddock/direct/{kind}/switch", g.putDirectSwitch)
 	g.signins.Routes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	// Codex's web search (search.go)
 	mux.HandleFunc("POST /v1/alpha/search", g.alphaSearch)
 	mux.HandleFunc("POST /alpha/search", g.alphaSearch)
-	g.shareRoutes(mux)
+	g.lendRoutes(mux)
 	return g.withPeers(withOnly(withSession(withAs(mux))))
 }
 

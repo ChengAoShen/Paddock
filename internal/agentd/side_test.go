@@ -32,7 +32,7 @@ func TestDecideSide(t *testing.T) {
 		{"mode", Approval{Type: ApprovalMode, Options: opts, Mode: &ModeRequest{Mode: ModeEdit}}, "no"},
 		{"question", Approval{Type: ApprovalQuestion, Options: []acp.PermissionOption{{OptionID: "a", Kind: acp.AllowOnce}}}, "cancelled"},
 	} {
-		v := decideSide(&c.a)
+		v := decideGranted(Meta{SideOf: "p"}, GrantsOf(Meta{SideOf: "p"}), &c.a)
 		got := v.outcome.OptionID
 		if v.outcome.Outcome != "selected" {
 			got = v.outcome.Outcome
@@ -87,7 +87,7 @@ func TestDecideSecretary(t *testing.T) {
 		{"flagged tool", Approval{Type: ApprovalPermission, Options: opts, Facts: tool, Danger: []GuardHit{{Check: "x"}}}, "no"},
 		{"mode", Approval{Type: ApprovalMode, Options: opts, Mode: &ModeRequest{Mode: ModeBypass}}, "no"},
 	} {
-		v := decideSecretary(meta, &c.a)
+		v := decideGranted(meta, GrantsOf(meta), &c.a)
 		got := v.outcome.OptionID
 		if v.outcome.Outcome != "selected" {
 			got = v.outcome.Outcome
@@ -128,7 +128,7 @@ func TestDecideAdvisor(t *testing.T) {
 		{"mode", Approval{Type: ApprovalMode, Options: opts, Mode: &ModeRequest{Mode: ModeBypass}}, "no"},
 		{"question", Approval{Type: ApprovalQuestion, Options: []acp.PermissionOption{{OptionID: "a", Kind: acp.AllowOnce}}}, "cancelled"},
 	} {
-		v := decideAdvisor(meta, &c.a)
+		v := decideGranted(meta, GrantsOf(meta), &c.a)
 		got := v.outcome.OptionID
 		if v.outcome.Outcome != "selected" {
 			got = v.outcome.Outcome

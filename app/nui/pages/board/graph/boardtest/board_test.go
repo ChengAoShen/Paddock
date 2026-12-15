@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/all"
@@ -22,7 +23,7 @@ func run(t *testing.T, w, h int, lang string, dark, animate bool, more func(tt *
 	t.Helper()
 	client.SetLanguage(lang, lang == "en")
 	nui.SetLang(lang)
-	b := nui.NewSourceBackend(client.NewMock(animate), nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(animate), nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 	t.Cleanup(a.Close)
@@ -55,6 +56,9 @@ func TestGraphInBoard(t *testing.T) {
 			for _, pan := range []bool{false, true} {
 				name := fmt.Sprintf("%dx%d-%s-pan%v", sz[0], sz[1], lang, pan)
 				t.Run(name, func(t *testing.T) {
+					if testing.Short() && !(sz[0] == 1440 && lang == "en" && !pan) && !(sz[0] == 1080 && lang == "zh" && pan) {
+						t.Skip("short: the widest fit and the narrowest pan stand for the rest")
+					}
 					var more func(tt *ui.Tester)
 					if pan {
 						more = func(tt *ui.Tester) {

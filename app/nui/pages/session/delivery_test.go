@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -23,7 +24,7 @@ func typeDraft(t *testing.T, tt *ui.Tester, s string) {
 
 // working opens the session and sends a first message, so that the
 // mock's agent has a turn running.
-func working(t *testing.T, id string, phone bool) (*nui.App, *client.Mock, *ui.Tester) {
+func working(t *testing.T, id string, phone bool) (*nui.App, *sample.Mock, *ui.Tester) {
 	t.Helper()
 	a, m := newApp(t, "/session/"+id, phone)
 	m.SetTurnTime(time.Minute) // the turn runs for as long as the test acts on it

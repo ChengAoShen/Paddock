@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,11 +15,10 @@ func TestConversationSearchAndFilters(t *testing.T) {
 	s := open(t)
 	p, _ := s.ProjectFor("/repo/alpha")
 	q, _ := s.ProjectFor("/repo/beta")
-	task, _ := s.CreateTask(Task{Project: p.ID, Title: "ship the parser"})
-	team, _ := s.CreateTeam(Team{Task: task.ID})
-	s.PutSession(Session{ID: "a", Team: team.ID, Agent: "claude", Model: "opus", Title: "lead work"})
-	s.PutSession(Session{ID: "b", Agent: "codex", Repo: "/repo/beta", Device: "box", Title: "other"})
-	s.PutSession(Session{ID: "sub", Parent: "a", Kind: KindSubagent, Agent: "claude"})
+	team, _ := s.CreateTeam(Team{Project: p.ID, Title: "ship the parser"})
+	putRow(s, Session{ID: "a", Team: team.ID, Agent: "claude", Model: "opus", Title: "lead work"})
+	putRow(s, Session{ID: "b", Agent: "codex", Repo: "/repo/beta", Device: "box", Title: "other"})
+	putRow(s, Session{ID: "sub", Parent: "a", Kind: KindSubagent, Agent: "claude"})
 	s.Append(Message{Session: "a", Role: "user", Content: text("现在软件已经被收录了，帮我宣传一下")})
 	s.Append(Message{Session: "a", Role: "assistant", Content: []Block{{Type: "tool_use", Name: "Bash", Input: []byte(`{"command":"grep -rn needle ."}`)}}})
 	s.Append(Message{Session: "b", Role: "user", Content: text("Fix the Login bug in auth.go")})
@@ -51,7 +51,9 @@ func TestConversationSearchAndFilters(t *testing.T) {
 	eq(list(ConvFilter{Projects: []string{q.ID}}), "b")
 	eq(list(ConvFilter{Agents: []string{"codex"}}), "b")
 	eq(list(ConvFilter{Devices: []string{"box"}}), "b")
-	eq(list(ConvFilter{Kind: "all", Agents: []string{"claude"}}), "a", "sub")
+	claude := list(ConvFilter{Kind: "all", Agents: []string{"claude"}})
+	slices.Sort(claude) // rows put in the same instant have no order between them
+	eq(claude, "a", "sub")
 	eq(list(ConvFilter{Since: time.Now().Add(time.Hour)}))
 
 	pg, _ := s.ListConversations(ConvFilter{Query: "收录"})
@@ -143,11 +145,10 @@ func TestDetachAttachProject(t *testing.T) {
 	s := open(t)
 	p, _ := s.ProjectFor("/repo/alpha")
 	q, _ := s.ProjectFor("/repo/beta")
-	task, _ := s.CreateTask(Task{Project: p.ID, Title: "t"})
-	team, _ := s.CreateTeam(Team{Task: task.ID})
-	s.PutSession(Session{ID: "lead", Team: team.ID})
-	s.PutSession(Session{ID: "w", Team: team.ID, Parent: "lead"})
-	s.PutSession(Session{ID: "w2", Team: team.ID, Parent: "w"})
+	team, _ := s.CreateTeam(Team{Project: p.ID, Title: "t"})
+	putRow(s, Session{ID: "lead", Team: team.ID})
+	putRow(s, Session{ID: "w", Team: team.ID, Parent: "lead"})
+	putRow(s, Session{ID: "w2", Team: team.ID, Parent: "w"})
 	if err := s.Detach("w", ""); err != nil {
 		t.Fatal(err)
 	}

@@ -8,8 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
-	"sync/atomic"
 )
 
 // SignIn is an account sign-in the gateway runs (internal/signin): open
@@ -25,6 +23,15 @@ type SignIn struct {
 	Paste   bool   `json:"paste,omitempty"`   // a pasted code or address finishes it
 	Restart bool   `json:"restart,omitempty"` // Paddock must restart to use the account
 	Again   bool   `json:"again,omitempty"`   // the account was in the pool already
+	// Terminal: the program signs in with its own login command (Login,
+	// with Var set to Home), run in a terminal on the Hub's machine; Slash
+	// is what to type in it, when it opens the program's own screen.
+	Terminal bool     `json:"terminal,omitempty"`
+	Program  string   `json:"program,omitempty"`
+	Login    []string `json:"login,omitempty"`
+	Slash    string   `json:"slash,omitempty"`
+	Var      string   `json:"var,omitempty"`
+	Home     string   `json:"home,omitempty"`
 }
 
 type gatewayError struct{ s string }
@@ -91,55 +98,4 @@ func (l *Live) CancelSignIn(ctx context.Context, id string) error {
 	return l.signin(ctx, http.MethodDelete, "/"+url.PathEscape(id), nil, nil)
 }
 
-// The sample's sign-ins: they wait until something is pasted, which
-// signs in to you@example.com. Nothing leaves the app.
-var mockSignIns sync.Map // id -> *SignIn
-
-var mockSignInSeq atomic.Int64
-
-func (m *Mock) StartSignIn(ctx context.Context, kind string) (*SignIn, error) {
-	// each its own id: a late cancel of an earlier one must not end this
-	s := &SignIn{ID: fmt.Sprintf("sample-%s-%d", kind, mockSignInSeq.Add(1)), Kind: kind, State: "waiting", Paste: true}
-	switch kind {
-	case "codex":
-		s.URL = "https://auth.openai.com/oauth/authorize?client_id=app_EMoamEEZ73f0CkXaXp7hrann&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback"
-	case "claude":
-		s.URL = "https://claude.ai/oauth/authorize?code=true&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback"
-	case "copilot":
-		s.URL, s.Code, s.Paste = "https://github.com/login/device", "WDJB-MJHT", false
-	default:
-		return nil, &gatewayError{"Paddock can't sign in to " + kind + " accounts"}
-	}
-	mockSignIns.Store(s.ID, s)
-	c := *s
-	return &c, nil
-}
-
-func (m *Mock) SignInStatus(ctx context.Context, id string) (*SignIn, error) {
-	v, ok := mockSignIns.Load(id)
-	if !ok {
-		return nil, &gatewayError{"no such sign-in"}
-	}
-	c := *v.(*SignIn)
-	return &c, nil
-}
-
-func (m *Mock) PasteSignIn(ctx context.Context, id, text string) (*SignIn, error) {
-	v, ok := mockSignIns.Load(id)
-	if !ok {
-		return nil, &gatewayError{"no such sign-in"}
-	}
-	c := *v.(*SignIn)
-	c.State, c.User = "done", "you@example.com"
-	mockSignIns.Store(id, &c)
-	return &c, nil
-}
-
-func (m *Mock) CancelSignIn(ctx context.Context, id string) error {
-	if v, ok := mockSignIns.Load(id); ok {
-		c := *v.(*SignIn)
-		c.State = "canceled"
-		mockSignIns.Store(id, &c)
-	}
-	return nil
-}
+// id -> *SignIn

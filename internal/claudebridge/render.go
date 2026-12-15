@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"paddock/internal/claudeauth"
 	"paddock/internal/translate"
 )
 
@@ -402,7 +403,7 @@ func objectSchema(raw json.RawMessage) map[string]any {
 
 // ParseLimits reads a rate_limit_event's info: each of its unifiedWindows,
 // and the window it is about (magpie's claudeLimits). Used is a percent.
-func ParseLimits(raw json.RawMessage) []Limit {
+func ParseLimits(raw json.RawMessage) []claudeauth.Limit {
 	type window struct {
 		Utilization float64 `json:"utilization"`
 		ResetsAt    int64   `json:"resetsAt"`
@@ -424,20 +425,20 @@ func ParseLimits(raw json.RawMessage) []Limit {
 		}
 		return time.Unix(n, 0)
 	}
-	var out []Limit
+	var out []claudeauth.Limit
 	for kind, w := range info.UnifiedWindows {
 		st := w.Status
 		if st == "" && kind == info.RateLimitType {
 			st = info.Status
 		}
-		out = append(out, Limit{Kind: kind, Used: w.Utilization * 100, ResetsAt: at(w.ResetsAt), Status: st})
+		out = append(out, claudeauth.Limit{Kind: kind, Used: w.Utilization * 100, ResetsAt: at(w.ResetsAt), Status: st})
 	}
 	if _, told := info.UnifiedWindows[info.RateLimitType]; !told && info.RateLimitType != "" {
 		switch {
 		case info.Utilization != nil:
-			out = append(out, Limit{Kind: info.RateLimitType, Used: *info.Utilization * 100, ResetsAt: at(info.ResetsAt), Status: info.Status})
+			out = append(out, claudeauth.Limit{Kind: info.RateLimitType, Used: *info.Utilization * 100, ResetsAt: at(info.ResetsAt), Status: info.Status})
 		case info.Status == "rejected":
-			out = append(out, Limit{Kind: info.RateLimitType, Used: 100, ResetsAt: at(info.ResetsAt), Status: info.Status})
+			out = append(out, claudeauth.Limit{Kind: info.RateLimitType, Used: 100, ResetsAt: at(info.ResetsAt), Status: info.Status})
 		}
 	}
 	return out

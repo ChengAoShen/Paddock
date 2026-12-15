@@ -9,11 +9,12 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // bare is the sample with no project and no conversation: a first run.
-type bare struct{ *client.Mock }
+type bare struct{ *sample.Mock }
 
 func (b bare) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := b.Mock.Workspace(ctx)
@@ -28,9 +29,9 @@ func firstRunHome(t *testing.T, empty bool, w, h int) (*nui.App, *ui.Tester) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
-	var src client.Source = client.NewMock(false)
+	var src client.Source = sample.New(false)
 	if empty {
-		src = bare{client.NewMock(false)}
+		src = bare{sample.New(false)}
 	}
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: "/home", Sync: true})

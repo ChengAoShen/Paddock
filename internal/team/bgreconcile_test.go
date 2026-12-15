@@ -19,9 +19,9 @@ func TestReconcileBackgroundSubagents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.h.db.PutSession(store.Session{ID: meta.ID + ":tc1", Parent: meta.ID, Kind: store.KindSubagent, Origin: "background", Status: "running", ToolCall: "tc1", Agent: "fake"})
-	e.h.db.PutSession(store.Session{ID: "gone:tc2", Parent: "gone", Kind: store.KindSubagent, Origin: "background", Status: "running", Agent: "fake"})
-	e.h.db.PutSession(store.Session{ID: meta.ID + ":tc3", Parent: meta.ID, Kind: store.KindSubagent, Status: "running", Agent: "fake"}) // a foreground one: its turn's
+	putRow(e.h.db, store.Session{ID: meta.ID + ":tc1", Parent: meta.ID, Kind: store.KindSubagent, Origin: "background", Status: "running", ToolCall: "tc1", Agent: "fake"})
+	putRow(e.h.db, store.Session{ID: "gone:tc2", Parent: "gone", Kind: store.KindSubagent, Origin: "background", Status: "running", Agent: "fake"})
+	putRow(e.h.db, store.Session{ID: meta.ID + ":tc3", Parent: meta.ID, Kind: store.KindSubagent, Status: "running", Agent: "fake"}) // a foreground one: its turn's
 
 	if got := e.h.reconcileBackground(ctx, time.Now()); len(got) != 0 {
 		t.Fatalf("within the grace period: ended %v", got)

@@ -1,7 +1,8 @@
 // Package native holds Paddock's built-in drivers of agents' own
 // protocols, each served as ACP so agentd runs them like any agent:
 // Claude Code's stream-json (the Claude Agent SDK's protocol) and Codex's
-// app-server. A session uses one when its agent's driver is "native".
+// app-server. Every session of those two programs runs through its driver
+// (agentcfg.Agent.Native; docs/AGENTS.md says why there is no other way).
 package native
 
 import (

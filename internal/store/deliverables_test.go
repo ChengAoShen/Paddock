@@ -14,8 +14,8 @@ func TestListDeliverables(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.PutSession(Session{ID: "a", Agent: "claude", Repo: "/r/web"})
-	s.PutSession(Session{ID: "b", Agent: "codex", Device: "studio"})
+	putRow(s, Session{ID: "a", Agent: "claude", Repo: "/r/web"})
+	putRow(s, Session{ID: "b", Agent: "codex", Device: "studio"})
 	add := func(sess, path, title, kind, src string) {
 		if _, _, err := s.AddDeliverable(Deliverable{Team: "t", Session: sess, Path: path, Title: title, Kind: kind}, Version{Hash: path, Source: src}); err != nil {
 			t.Fatal(err)
@@ -191,7 +191,7 @@ func TestDeliverableUpgrade(t *testing.T) {
 func TestDeliverablesHiddenConversations(t *testing.T) {
 	s := open(t)
 	for _, id := range []string{"live", "old", "gone"} {
-		if err := s.PutSession(Session{ID: id, Agent: "claude"}); err != nil {
+		if err := putRow(s, Session{ID: id, Agent: "claude"}); err != nil {
 			t.Fatal(err)
 		}
 		s.AddDeliverable(Deliverable{Team: "t", Session: id, Path: "/w/" + id + ".md"}, Version{Hash: id})

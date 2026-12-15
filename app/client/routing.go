@@ -5,11 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 )
@@ -85,8 +83,8 @@ type TryResult struct {
 	TierReason string    `json:"tier_reason,omitempty"`
 	RoutedAs   string    `json:"routed_as"`
 	Strategy   string    `json:"strategy"`
-	Seats      []TrySeat `json:"seats"`
-	Skipped    []TrySeat `json:"skipped,omitempty"`
+	Slots      []TrySlot `json:"seats"`
+	Skipped    []TrySlot `json:"skipped,omitempty"`
 	Decision   string    `json:"decision,omitempty"`
 	// NoSticky: the dry run ignores which account a conversation is on.
 	NoSticky bool   `json:"no_sticky,omitempty"`
@@ -110,8 +108,8 @@ type TryRules struct {
 	Listed      bool   `json:"listed,omitempty"`
 }
 
-// TrySeat is one account the dry run would try.
-type TrySeat struct {
+// TrySlot is one account the dry run would try.
+type TrySlot struct {
 	Provider            string  `json:"provider"`
 	Model               string  `json:"model"`
 	AccountID           string  `json:"account_id"`
@@ -139,16 +137,16 @@ type ImportPreview struct {
 	Same       []string          `json:"same,omitempty"`
 	Missing    []MissingRef      `json:"missing,omitempty"`
 	Dropped    []string          `json:"dropped,omitempty"`
-	NoAccount  []MissingSeat     `json:"no_account,omitempty"`
+	NoAccount  []MissingSlot     `json:"no_account,omitempty"`
 	Failover   string            `json:"failover,omitempty"`
 	Strategies map[string]string `json:"strategies,omitempty"`
 	Aliases    map[string]string `json:"aliases,omitempty"`
 	Applied    bool              `json:"applied,omitempty"`
 }
 
-// MissingSeat is a group's candidate held to an account this machine
+// MissingSlot is a group's candidate held to an account this machine
 // lacks: the import leaves it out.
-type MissingSeat struct {
+type MissingSlot struct {
 	Group   string `json:"group"`
 	Ref     string `json:"ref"`
 	Account string `json:"account"`
@@ -196,8 +194,8 @@ func (l *Live) call(ctx context.Context, method, path string, body any, out any)
 	return res.StatusCode, nil
 }
 
-// groupBody is what PUT /paddock/groups/{id} takes.
-func groupBody(g Group) map[string]any {
+// GroupBody is what PUT /paddock/groups/{id} takes.
+func GroupBody(g Group) map[string]any {
 	m := map[string]any{"models": g.Models, "strategy": g.Strategy}
 	if g.Models == nil {
 		m["models"] = []string{}
@@ -214,8 +212,8 @@ func groupBody(g Group) map[string]any {
 	if g.AllowScarce {
 		m["allow_scarce"] = true
 	}
-	if len(g.Seats) > 0 {
-		m["seats"] = g.Seats
+	if len(g.Slots) > 0 {
+		m["seats"] = g.Slots
 	}
 	if g.SwitchBelow > 0 {
 		m["switch_below"] = g.SwitchBelow
@@ -237,7 +235,7 @@ func (l *Live) PutGroup(ctx context.Context, g Group, create bool) error {
 	if create {
 		path += "?new=1"
 	}
-	if _, err := l.call(ctx, http.MethodPut, path, groupBody(g), nil); err != nil {
+	if _, err := l.call(ctx, http.MethodPut, path, GroupBody(g), nil); err != nil {
 		return err
 	}
 	l.notify(Change{Kind: "workspace"})
@@ -312,8 +310,8 @@ func (l *Live) ExportRouting(ctx context.Context) ([]byte, error) {
 // ErrNotRouting is a file that is not a Paddock routing export.
 var ErrNotRouting = errors.New("this is not a Paddock routing file")
 
-// checkRoutingFile reads file as an export, before anything is sent.
-func checkRoutingFile(file []byte) error {
+// CheckRoutingFile reads file as an export, before anything is sent.
+func CheckRoutingFile(file []byte) error {
 	var f struct {
 		Version int `json:"paddock_routing"`
 	}
@@ -324,7 +322,7 @@ func checkRoutingFile(file []byte) error {
 }
 
 func (l *Live) ImportRouting(ctx context.Context, file []byte, mapping map[string]string, apply bool) (*ImportPreview, error) {
-	if err := checkRoutingFile(file); err != nil {
+	if err := CheckRoutingFile(file); err != nil {
 		return nil, err
 	}
 	var out ImportPreview
@@ -345,417 +343,6 @@ func (l *Live) UndoImport(ctx context.Context) error {
 }
 
 // ---- the sample workspace ----
-
-// groupUsers is where a group is named among groups.
-func groupUsers(gs []Group, id string) []string {
-	ref := "group/" + id
-	var out []string
-	for _, g := range gs {
-		if g.ID == id {
-			continue
-		}
-		uses := slices.Contains(g.Models, ref) || g.Fallback == ref
-		if t := g.Tiers; t != nil && (t.Light == ref || t.Standard == ref || t.Heavy == ref) {
-			uses = true
-		}
-		if uses {
-			out = append(out, "group/"+g.ID)
-		}
-	}
-	return out
-}
-
-// mockAutomatic is the sample's automatic groups, as the gateway computes them.
-func mockAutomatic(id string) (Group, bool) {
-	for _, g := range mockGroups() {
-		if g.ID == id && g.Automatic {
-			return g, true
-		}
-	}
-	return Group{}, false
-}
-
-func (m *Mock) PutGroup(ctx context.Context, g Group, create bool) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	defer m.notify(Change{Kind: "workspace"})
-	gs := m.st.ws.Groups
-	i := slices.IndexFunc(gs, func(x Group) bool { return x.ID == g.ID })
-	if create && (i >= 0 || IsAutomaticGroup("group/"+g.ID)) {
-		return &gwError{g.ID + " is taken"}
-	}
-	if len(g.Models) == 0 && g.Tiers == nil {
-		return &gwError{"a group needs at least one model"}
-	}
-	if i >= 0 && gs[i].Automatic {
-		cur := gs[i]
-		cur.Customised = true
-		if g.Tiers != nil {
-			t := *g.Tiers
-			cur.Tiers = &t
-			for _, tier := range []string{"light", "standard", "heavy"} {
-				if r := t.Ref(tier); r != "" && !strings.HasPrefix(r, "group/") {
-					cur.Picks[tier] = r
-				}
-			}
-		}
-		if g.Auto && len(g.Models) > 0 {
-			cur.Models = append(slices.Clone(g.Models), slices.DeleteFunc(slices.Clone(cur.Models), func(r string) bool { return slices.Contains(g.Models, r) })...)
-			cur.Picks = map[string]string{"": g.Models[0]}
-		}
-		gs[i] = cur
-		return nil
-	}
-	if i >= 0 {
-		gs[i] = g
-	} else {
-		m.st.ws.Groups = append(gs, g)
-	}
-	m.st.ws.Models = modelList(mockModelIDs, m.st.ws.Groups)
-	return nil
-}
-
-func (m *Mock) DeleteGroup(ctx context.Context, id string, force bool) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	gs := m.st.ws.Groups
-	i := slices.IndexFunc(gs, func(x Group) bool { return x.ID == id })
-	if i < 0 {
-		return &gwError{"no group " + id}
-	}
-	if gs[i].Automatic {
-		if a, ok := mockAutomatic(id); ok {
-			gs[i] = a
-		}
-	} else {
-		if used := groupUsers(gs, id); len(used) > 0 && !force {
-			return &InUse{used}
-		}
-		m.st.ws.Groups = slices.Delete(gs, i, i+1)
-		m.st.ws.Models = modelList(mockModelIDs, m.st.ws.Groups)
-	}
-	m.notify(Change{Kind: "workspace"})
-	return nil
-}
-
-// SetTiers in the sample: the group's tiers, made when missing.
-func (m *Mock) SetTiers(ctx context.Context, group string, tiers *Tiers) error {
-	if tiers == nil {
-		return m.DeleteGroup(ctx, group, true)
-	}
-	m.mu.Lock()
-	i := slices.IndexFunc(m.st.ws.Groups, func(x Group) bool { return x.ID == group })
-	m.mu.Unlock()
-	return m.PutGroup(ctx, Group{ID: group, Models: []string{}, Tiers: tiers}, i < 0)
-}
-
-// TryRoute in the sample: the tier a shape scores, and the group's first models.
-func (m *Mock) TryRoute(ctx context.Context, model, shape string) (*TryResult, error) {
-	return m.TryRouteForHarness(ctx, model, "", shape)
-}
-
-func (m *Mock) TryRouteForHarness(ctx context.Context, model, harness, shape string) (*TryResult, error) {
-	return m.TryRouteAs(ctx, model, harness, "", shape)
-}
-
-// TryRouteAs in the sample: the gateway's group rules, roughly: the
-// default for role, the listed accounts, the switch threshold.
-func (m *Mock) TryRouteAs(ctx context.Context, model, harness, role, shape string) (*TryResult, error) {
-	m.mu.Lock()
-	gs := slices.Clone(m.st.ws.Groups)
-	accts := slices.Clone(m.st.ws.Accounts)
-	m.mu.Unlock()
-	res := &TryResult{Model: model, RoutedAs: model, Strategy: "smart", Role: role}
-	find := func(ref string) (Group, bool) {
-		i := slices.IndexFunc(gs, func(g Group) bool { return "group/"+g.ID == ref })
-		if i < 0 {
-			return Group{}, false
-		}
-		return gs[i], true
-	}
-	if model == "group/auto" && role != "" {
-		for _, g := range gs {
-			if slices.Contains(g.DefaultFor, role) {
-				res.Defaulted, res.DefaultGroup, res.RoutedAs = role, g.ID, "group/"+g.ID
-				model = res.RoutedAs
-				break
-			}
-		}
-	}
-	g, ok := find(model)
-	if ok && g.Tiers != nil {
-		tier := map[string][2]string{
-			"short": {"light", `short prompt, "rename"`},
-			"heavy": {"heavy", `effort high, long prompt, "refactor"`},
-			"tools": {"standard", "no strong signal"},
-		}[shape]
-		res.Tier, res.TierReason = tier[0], tier[1]
-		res.RoutedAs = g.Tiers.Ref(res.Tier)
-		g, ok = find(res.RoutedAs)
-	}
-	refs := []string{res.RoutedAs}
-	var moved []TrySeat
-	if ok {
-		refs = g.Models
-		if g.Strategy != "" {
-			res.Strategy = g.Strategy
-		}
-		if len(g.Seats) > 0 || g.SwitchBelow > 0 || g.SwitchAfter > 0 {
-			res.Rules = &TryRules{Group: g.ID, SwitchBelow: g.SwitchBelow, SwitchAfter: g.SwitchAfter, Listed: len(g.Seats) > 0}
-		}
-	}
-	listed := func(ref, acct string) bool {
-		if !ok || len(g.Seats) == 0 {
-			return true
-		}
-		named := false
-		for _, s := range g.Seats {
-			if s.Ref == ref {
-				named = true
-				if s.Account == "" || s.Account == acct {
-					return true
-				}
-			}
-		}
-		return !named
-	}
-	allPaused := true
-	for _, r := range refs {
-		pid, model, _ := strings.Cut(r, "/")
-		for _, a := range accts {
-			if a.Provider != pid {
-				continue
-			}
-			used := -1.0
-			for _, w := range a.Windows {
-				used = max(used, w.UsedPercent)
-			}
-			s := TrySeat{
-				Provider:            pid,
-				Model:               model,
-				AccountID:           strings.TrimPrefix(a.ID, pid+"/"),
-				Account:             a.Label,
-				Used:                used,
-				CostTier:            a.CostTier,
-				TierReason:          a.TierReason,
-				LongWindowProtected: a.LongWindowProtected,
-				NativeHarness:       harness != "" && strings.EqualFold(pid, harness),
-			}
-			switch {
-			case !listed(r, s.AccountID):
-				s.Skip = "not_listed"
-				res.Skipped = append(res.Skipped, s)
-				continue
-			case a.Paused:
-				s.Skip = "paused"
-				res.Skipped = append(res.Skipped, s)
-				res.Paused = append(res.Paused, pid+"/"+s.AccountID)
-				continue
-			}
-			allPaused = false
-			switch {
-			case used >= 100:
-				s.Skip = "spent"
-				res.Skipped = append(res.Skipped, s)
-			case a.RestUntil.After(time.Now()):
-				s.Skip = "resting"
-				res.Skipped = append(res.Skipped, s)
-			case ok && g.SwitchBelow > 0 && used >= 0 && 100-used < float64(g.SwitchBelow):
-				s.Moved = "low"
-				moved = append(moved, s)
-			default:
-				res.Seats = append(res.Seats, s)
-			}
-		}
-	}
-	res.Seats = append(res.Seats, moved...)
-	if len(res.Seats) == 0 {
-		if allPaused && len(res.Paused) > 0 {
-			res.Nothing = "every account for it is paused"
-			return res, nil
-		}
-		res.Paused = nil
-		res.Nothing = "every account for it is resting or used up"
-		return res, nil
-	}
-	res.Paused = nil
-	res.NoSticky = true
-	s := res.Seats[0]
-	head := res.Tier
-	if head != "" {
-		head += ": " + res.TierReason
-	} else {
-		head = map[string]string{"group/best": "strongest available", "group/fast": "fastest available", "group/balanced": "mid-strength"}[model]
-		if head == "" {
-			head = model
-		}
-	}
-	res.Decision = fmt.Sprintf("%s → %s on %s, its quota renews soonest", head, s.Model, s.Account)
-	return res, nil
-}
-
-// mockExport is the sample's routing setup, as the gateway exports it.
-func (m *Mock) mockExport() map[string]any {
-	var gs []map[string]any
-	for _, g := range m.st.ws.Groups {
-		if g.Automatic && !g.Customised {
-			continue
-		}
-		b := groupBody(g)
-		b["id"] = g.ID
-		gs = append(gs, b)
-	}
-	return map[string]any{"paddock_routing": 1, "groups": gs, "failover": m.st.ws.Failover}
-}
-
-func (m *Mock) ExportRouting(ctx context.Context) ([]byte, error) {
-	m.mu.Lock()
-	f := m.mockExport()
-	m.mu.Unlock()
-	return json.MarshalIndent(f, "", "  ")
-}
-
-func (m *Mock) ImportRouting(ctx context.Context, file []byte, mapping map[string]string, apply bool) (*ImportPreview, error) {
-	if err := checkRoutingFile(file); err != nil {
-		return nil, err
-	}
-	var f struct {
-		Groups   []Group `json:"groups"`
-		Failover string  `json:"failover"`
-	}
-	if err := json.Unmarshal(file, &f); err != nil {
-		return nil, ErrNotRouting
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	providers := map[string]bool{}
-	for _, a := range m.st.ws.Accounts {
-		providers[a.Provider] = true
-	}
-	has := func(ref string) bool {
-		if id, ok := strings.CutPrefix(ref, "group/"); ok {
-			return slices.ContainsFunc(m.st.ws.Groups, func(g Group) bool { return g.ID == id }) ||
-				slices.ContainsFunc(f.Groups, func(g Group) bool { return g.ID == id })
-		}
-		pid, _, _ := strings.Cut(ref, "/")
-		return providers[pid]
-	}
-	pv := &ImportPreview{}
-	missing := map[string][]string{}
-	var out []Group
-	for _, g := range f.Groups {
-		var models []string
-		for _, r := range g.Models {
-			if has(r) {
-				models = append(models, r)
-				continue
-			}
-			missing[r] = append(missing[r], g.ID)
-			if to := mapping[r]; to != "" && has(to) {
-				models = append(models, to)
-			}
-		}
-		g.Models = models
-		if len(models) == 0 && g.Tiers == nil {
-			pv.Dropped = append(pv.Dropped, g.ID)
-			continue
-		}
-		if slices.ContainsFunc(m.st.ws.Groups, func(x Group) bool { return x.ID == g.ID }) {
-			pv.Replaced = append(pv.Replaced, g.ID)
-		} else {
-			pv.Added = append(pv.Added, g.ID)
-		}
-		out = append(out, g)
-	}
-	for r, gs := range missing {
-		pv.Missing = append(pv.Missing, MissingRef{Ref: r, Groups: gs})
-	}
-	slices.SortFunc(pv.Missing, func(a, b MissingRef) int { return strings.Compare(a.Ref, b.Ref) })
-	if f.Failover != "" && f.Failover != m.st.ws.Failover {
-		pv.Failover = f.Failover
-	}
-	if !apply {
-		return pv, nil
-	}
-	was := slices.Clone(m.st.ws.Groups)
-	m.undo = &mockUndo{groups: was, failover: m.st.ws.Failover}
-	for _, g := range out {
-		if i := slices.IndexFunc(m.st.ws.Groups, func(x Group) bool { return x.ID == g.ID }); i >= 0 {
-			auto := m.st.ws.Groups[i].Automatic
-			g.Automatic, g.Customised = auto, auto
-			m.st.ws.Groups[i] = g
-		} else {
-			m.st.ws.Groups = append(m.st.ws.Groups, g)
-		}
-	}
-	if f.Failover != "" {
-		m.st.ws.Failover = f.Failover
-	}
-	m.st.ws.Models = modelList(mockModelIDs, m.st.ws.Groups)
-	pv.Applied = true
-	m.notify(Change{Kind: "workspace"})
-	return pv, nil
-}
-
-// mockUndo is the sample's setup before its last import.
-type mockUndo struct {
-	groups   []Group
-	failover string
-}
-
-func (m *Mock) UndoImport(ctx context.Context) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.undo == nil {
-		return &gwError{"no import to undo"}
-	}
-	m.st.ws.Groups, m.st.ws.Failover = m.undo.groups, m.undo.failover
-	m.st.ws.Models = modelList(mockModelIDs, m.st.ws.Groups)
-	m.undo = nil
-	m.notify(Change{Kind: "workspace"})
-	return nil
-}
-
-func (m *Mock) PoolSummary(ctx context.Context) (*PoolSummary, error) {
-	m.mu.Lock()
-	accts := slices.Clone(m.st.ws.Accounts)
-	m.mu.Unlock()
-	now := time.Now().UTC()
-	out := &PoolSummary{At: now, Harnesses: map[string]HarnessRecommendation{}}
-	byProv := map[string]*ProviderSummary{}
-	for _, a := range accts {
-		ps := byProv[a.Provider]
-		if ps == nil {
-			ps = &ProviderSummary{ID: a.Provider, Kind: a.Kind, BillingKind: a.Category, BestRemainingPct: -1, CostTier: a.CostTier}
-			byProv[a.Provider] = ps
-		}
-		if a.RestUntil.After(now) {
-			ps.RestingAccounts++
-			continue
-		}
-		ps.HealthyAccounts++
-		if a.LongWindowProtected {
-			ps.ProtectedAccounts++
-		}
-		if a.OffPeak {
-			ps.OffPeak = true
-		}
-		for _, w := range a.Windows {
-			rem := max(100-w.UsedPercent, 0)
-			if ps.BestRemainingPct < 0 || rem > ps.BestRemainingPct {
-				ps.BestRemainingPct = rem
-			}
-			if !w.ResetAt.IsZero() && (ps.SoonestResetAt.IsZero() || w.ResetAt.Before(ps.SoonestResetAt)) {
-				ps.SoonestResetAt = w.ResetAt
-			}
-		}
-	}
-	for _, ps := range byProv {
-		out.Providers = append(out.Providers, *ps)
-	}
-	slices.SortFunc(out.Providers, func(a, b ProviderSummary) int { return strings.Compare(a.ID, b.ID) })
-	return out, nil
-}
 
 // Ref is the ref for tier "light", "standard" or "heavy".
 func (t *Tiers) Ref(tier string) string {

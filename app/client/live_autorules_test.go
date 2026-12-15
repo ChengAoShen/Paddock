@@ -93,16 +93,9 @@ func TestLiveAutoRules(t *testing.T) {
 	}
 }
 
-// A Hub from before rules (0.0.6, the owner's) takes "rules" for a
-// workflow's id and answers 404 {"error":"not found"}: that is an older
-// Hub, not "agentd: not found" on the page; so is one without the route.
+// A Hub without the rules' routes is an older Hub, not "404" on the page.
 func TestLiveAutoRulesOldHub(t *testing.T) {
 	for name, h := range map[string]http.HandlerFunc{
-		"0.0.6": func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusNotFound)
-			io.WriteString(w, `{"error":"not found"}`)
-		},
 		"no route": http.NotFound,
 	} {
 		mux := http.NewServeMux()

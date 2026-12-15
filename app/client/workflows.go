@@ -22,7 +22,7 @@ const (
 	WorkflowWatch       = "watch"    // a long-lived node watching a PR, CI run or deploy
 )
 
-// WorkflowSpec is what the start page submits.
+// WorkflowSpec is a workflow as a rule or the sample data starts it.
 type WorkflowSpec struct {
 	Kind        string       `json:"kind"` // Workflow* constants
 	Title       string       `json:"title"`
@@ -35,8 +35,8 @@ type WorkflowSpec struct {
 	Members []Member        `json:"members"`
 	Limits  *WorkflowLimits `json:"limits,omitempty"`
 	Stages  []StageSpec     `json:"stages,omitempty"` // pipeline
-	// Starts and Cron describe the sample's schedules and triggers (the
-	// start page makes none: automatic rules replaced them): Starts is
+	// Starts and Cron describe the sample's schedules and triggers
+	// (automatic rules make the real ones): Starts is
 	// the workflow each run starts with Members (single, lead_workers,
 	// versions…; "" single), Cron a schedule's five fields.
 	Starts string `json:"starts,omitempty"`

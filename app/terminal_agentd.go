@@ -49,7 +49,7 @@ func (c *sizedConn) Resize(cols, rows int) error {
 func (agentdTerminals) Open(s termSpec) (termSession, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	tc, err := attachTerminal(ctx, agentd.TermOpen{Session: s.Session, Name: s.Agentd})
+	tc, err := attachTerminal(ctx, agentd.TermOpen{Session: s.Session, Name: s.Agentd, SignIn: s.SignIn, Home: s.Home})
 	if err != nil {
 		return nil, err
 	}

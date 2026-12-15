@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -53,7 +54,7 @@ func newApp(t *testing.T, agents string) *nui.App {
 	}
 	client.SetLanguage("en", true)
 	nui.SetLang("en")
-	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 	t.Cleanup(a.Close)
@@ -450,7 +451,7 @@ func TestGraphFitBuildsEverything(t *testing.T) {
 		t.Run(fmt.Sprint("animate=", animate), func(t *testing.T) {
 			client.SetLanguage("en", true)
 			nui.SetLang("en")
-			mock := client.NewMock(animate)
+			mock := sample.New(animate)
 			b := nui.NewSourceBackend(mock, nui.Platform{Sample: true, ShellVersion: "test"})
 			defer b.Close()
 			a := nui.New(b, nui.Options{Start: "/board", Sync: true})

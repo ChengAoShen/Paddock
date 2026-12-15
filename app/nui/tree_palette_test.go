@@ -2,7 +2,6 @@ package nui_test
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -50,9 +49,10 @@ func TestPaletteRecentProjectsSubAgents(t *testing.T) {
 	for range 4 {
 		tt.Frame()
 	}
-	// Its read-only record, beside its parent (the session page's
-	// nui.OpenSubAgent), or its parent when that page is not linked in.
-	if got := a.Router.Path(); got != "/session/a-lead" && !strings.HasPrefix(got, "/session/sub~a-lead~") {
+	// Its own conversation, read-only, beside its parent (the session
+	// page's nui.OpenSubAgent), or its parent when that page is not
+	// linked in.
+	if got := a.Router.Path(); got != "/session/a-lead" && got != "/session/a-explore" {
 		t.Fatalf("went to %q", got)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/all"
@@ -20,7 +21,7 @@ import (
 // (archive refused once for uncommitted work) and Claude Code's own. It
 // records what the sheet asked.
 type wtSample struct {
-	*client.Mock
+	*sample.Mock
 	calls    []string
 	pinned   map[string]bool
 	archived bool
@@ -86,7 +87,7 @@ func (s *wtSample) KeepVersion(ctx context.Context, team, session string) (clien
 
 func wtApp(t *testing.T, w int) (*wtSample, *nui.App, *ui.Tester) {
 	t.Helper()
-	src := &wtSample{Mock: client.NewMock(false), pinned: map[string]bool{}, setup: "npm install"}
+	src := &wtSample{Mock: sample.New(false), pinned: map[string]bool{}, setup: "npm install"}
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 	tt := ui.NewTester(a.View, w, 900)
@@ -143,6 +144,39 @@ func TestProjectWorktreesSheet(t *testing.T) {
 	tt.Frame()
 	if len(src.calls) != 1 || src.calls[0] != "delete:false" {
 		t.Fatalf("delete: %v", src.calls)
+	}
+}
+
+// The sheet's switch turns messages between the project's agents and
+// other teams off and on again.
+func TestProjectSheetOtherTeams(t *testing.T) {
+	src, _, tt := wtApp(t, 1200)
+	if !tt.HasText("Other teams") {
+		t.Fatalf("no section: %q", tt.Texts())
+	}
+	get := func() bool {
+		s, _ := src.ProjectSettings(context.Background(), "p-web")
+		return s.AllowOtherTeams
+	}
+	if !get() {
+		t.Fatal("off before the switch was touched")
+	}
+	label := "Messages between this project's agents and other teams"
+	if err := tt.Click(label); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if get() {
+		t.Fatal("still on after the switch")
+	}
+	if err := tt.Click(label); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !get() {
+		t.Fatal("still off after the second click")
 	}
 }
 

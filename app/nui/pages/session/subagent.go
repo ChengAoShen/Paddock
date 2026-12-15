@@ -10,6 +10,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // rowHeight is a row's height: the desktop's, or a finger's on a phone.
@@ -40,8 +41,9 @@ func subAgentState(k *nui.Tokens, s client.Status) (string, ui.Color) {
 // subAgent is a sub-agent: one inside this session (Claude Code's Task
 // tool, Codex's spawned agents, any agent's spawn tool) is a card that
 // shows its latest step or message in one line and opens to its steps,
-// each as a tool card, and its final message; one with a session of its own
-// (Paddock's delegate) opens that session.
+// each as a tool card, its final message and a way to its own
+// conversation (subview.go); one with a session of its own (Paddock's
+// delegate) opens that session.
 func subAgent(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *client.Item) {
 	k := nui.Tok(c)
 	sub := it.Sub
@@ -78,12 +80,25 @@ func subAgent(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 		return
 	}
 	open := st.open[it.ID]
+	// its own conversation (subview.go): not from a side question's copy
+	// of the conversation, nor from a sub-agent's (a nested one's is its
+	// card's business)
+	own := ""
+	if !strings.HasPrefix(st.id, "side:") && !strings.HasPrefix(st.id, subColPrefix) && st.colID == "" {
+		own = client.SubAgentID(w, st.id, sub)
+	}
+	openOwn := func() {
+		if p.Phone {
+			p.Go("/session/" + own)
+		} else {
+			openBeside(p.App, own)
+		}
+	}
 	card(c).Children(func() {
 		h := ui.ButtonBase(c).Height(rowHeight(p, 36)).Padding(0, 12).Gap(8).Justify(ui.Start).MinWidth(0).Expanded(open).Label(title)
-		beside := !p.Phone && !strings.HasPrefix(st.id, "side:") && !strings.HasPrefix(st.id, subColPrefix)
 		if h.Clicked() {
-			if beside && h.ClickModifiers()&ui.Cmd != 0 {
-				openBeside(p.App, subColumnID(st.id, it.ID)) // its record, read-only (subview.go)
+			if own != "" && !p.Phone && h.ClickModifiers()&ui.Cmd != 0 {
+				openOwn() // its conversation, read-only, beside
 			} else {
 				toggle(st, it.ID) // a quick look, in place
 			}
@@ -108,10 +123,14 @@ func subAgent(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 			return
 		}
 		ui.Column(c).Padding(0, 0, 8, 0).Gap(2).Children(func() {
-			if beside {
+			if own != "" {
 				ui.Row(c).Padding(0, 12, 4, 12).Children(func() {
-					if nui.Btn(c, nui.T("Open its record beside"), "sidebar.right", nui.BtnDefault, nui.BtnXs).Tooltip(nui.T("In a column of its own · ⌘-click")).Clicked() {
-						openBeside(p.App, subColumnID(st.id, it.ID))
+					b := nui.Btn(c, nui.T("Open its own conversation"), "bubble", nui.BtnDefault, nui.BtnXs)
+					if !p.Phone {
+						b.Tooltip(nui.T("Everything it did and said, in a column of its own · ⌘-click"))
+					}
+					if b.Clicked() {
+						openOwn()
 					}
 				})
 			}
@@ -131,7 +150,7 @@ func subAgent(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 			}
 			ui.Column(c).Padding(6, 12, 4, 12).Gap(4).Children(func() {
 				nui.Faint(c, nui.T(label))
-				ui.Column(c).Padding(8, 10).Radius(nui.RBtn).Background(k.Well).Children(func() { markdown.View(c, text, &st.mdSoft) })
+				kit.Well(c, ui.Column(c).Padding(8, 10), nui.RBtn).Children(func() { markdown.View(c, text, &st.mdSoft) })
 			})
 		})
 	})

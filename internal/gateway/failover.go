@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -145,7 +146,7 @@ func (g *Gateway) putStrategy(w http.ResponseWriter, id, s string) {
 func (g *Gateway) rescanAccounts(w http.ResponseWriter, r *http.Request) {
 	g.rereadAccounts()
 	added, restart := 0, false
-	for _, kind := range signin.Kinds {
+	for _, kind := range append(slices.Clone(signin.Kinds), providers.HomeKinds()...) {
 		homes := providers.ManagedHomes(config.Home(), kind)
 		if len(homes) == 0 {
 			continue
@@ -173,6 +174,9 @@ func (g *Gateway) rereadAccounts() {
 // addHomes adds sign-in homes to the running providers of kind; found
 // is false when none runs.
 func (g *Gateway) addHomes(kind string, homes []string) (added int, found bool) {
+	if n, made := g.programHomeProvider(kind, homes); made {
+		return n, true
+	}
 	for _, p := range g.provs() {
 		if ha, ok := p.(providers.HomeAdder); ok && p.Kind() == kind {
 			found = true
@@ -184,6 +188,11 @@ func (g *Gateway) addHomes(kind string, homes []string) (added int, found bool) 
 
 // addHome hands a home a sign-in just made to the pool (signin.Added).
 func (g *Gateway) addHome(kind, home string) (added, restart bool) {
+	// Its conversations are kept with the program's own (shared history):
+	// a direct session that moves to it resumes the same conversation.
+	if err := providers.ShareHistory(kind, home, providers.DefaultHome(kind)); err != nil {
+		g.log.Warn("sharing an account's history", "kind", kind, "home", home, "err", err)
+	}
 	n, found := g.addHomes(kind, []string{home})
 	if found {
 		g.log.Info("account signed in", "kind", kind, "home", home, "added", n)
@@ -326,4 +335,31 @@ func quotaError(e *attemptErr) bool {
 		}
 	}
 	return false
+}
+
+// programHomeProvider adds the provider of a program's saved accounts
+// (providers.HomeProvider) at their first sign-in, when none runs yet;
+// made reports whether it did, and added how many accounts it has.
+func (g *Gateway) programHomeProvider(kind string, homes []string) (added int, made bool) {
+	h := providers.ProgramHomeKind(kind)
+	if h == nil || h.Pool || !g.cfg.DiscoverOn() {
+		return 0, false
+	}
+	g.pmu.Lock()
+	defer g.pmu.Unlock()
+	for _, p := range g.providers {
+		if p.Kind() == kind {
+			return 0, false
+		}
+	}
+	if _, dup := g.byID[kind]; dup {
+		return 0, false
+	}
+	p := providers.NewHomeProvider(h, homes)
+	if len(p.Accounts()) == 0 {
+		return 0, false
+	}
+	g.providers = append(slices.Clip(g.providers), p)
+	g.byID[kind] = p
+	return len(p.Accounts()), true
 }

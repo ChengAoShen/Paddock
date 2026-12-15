@@ -42,11 +42,7 @@ func TestCodexPoolCatalog(t *testing.T) {
 		if direct {
 			model = ""
 		}
-		meta, err := m.Create(ctx, CreateRequest{Agent: "codex", Dir: t.TempDir(), Model: model, Direct: direct, Pool: !direct})
-		if err != nil {
-			t.Fatal(err)
-		}
-		ch, _ := m.Events(ctx, meta.ID, 0)
+		meta, ch := create(t, m, CreateRequest{Agent: "codex", Dir: t.TempDir(), Model: model, Direct: direct, Pool: !direct})
 		nextEvent(t, ch, isKind(EventReady))
 		if err := m.Prompt(ctx, meta.ID, PromptRequest{Text: "launch CODEX_CONFIG"}); err != nil {
 			t.Fatal(err)
@@ -56,7 +52,7 @@ func TestCodexPoolCatalog(t *testing.T) {
 
 	id, pool := run(false)
 	path := filepath.Join(m.store.Dir(id), codexCatalogFile)
-	if !strings.Contains(pool, `"model_catalog_json":"`+path+`"`) {
+	if !strings.Contains(pool, `"model_catalog_json=\"`+path+`\""`) {
 		t.Fatalf("pool session launched without the catalog:\n%s", pool)
 	}
 	b, err := os.ReadFile(path)

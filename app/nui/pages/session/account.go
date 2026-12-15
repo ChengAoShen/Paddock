@@ -7,6 +7,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // A Claude Code conversation belongs to the account it began on: Claude
@@ -31,6 +32,47 @@ func accountNote(n *client.Note) string {
 		now = nui.T("another account")
 	}
 	return nui.T("Signed in as {0}, but this conversation began as {1}", now, began)
+}
+
+// accountName is an account in a line: its name, or "Own login" for the
+// program's own (agentd names it "own").
+func accountName(s string) string {
+	if s == "" || s == "own" {
+		return nui.T("Own login")
+	}
+	return s
+}
+
+// accountSwitchNote words a direct conversation's move to another account,
+// or between direct and the gateway (client.Note, Kind "account_switch"):
+// "Moved from A to B (A's 5-hour allowance is used up, back at 16:00)".
+func accountSwitchNote(n *client.Note) string {
+	from, to := accountName(n.Detail), accountName(n.Title)
+	switch n.Why {
+	case "quota":
+		window := nui.T("allowance")
+		switch n.Window {
+		case "5h":
+			window = nui.T("5-hour allowance")
+		case "week":
+			window = nui.T("weekly allowance")
+		}
+		if n.Until.IsZero() {
+			return nui.T("Moved from {0} to {1} ({0}'s {2} is used up)", from, to, window)
+		}
+		return nui.T("Moved from {0} to {1} ({0}'s {2} is used up, back at {3})", from, to, window, allowanceClock(n.Until))
+	case "back":
+		return nui.T("Allowance is back: moved to {0}", to)
+	case "refused":
+		return nui.T("{0} could not go on with this conversation: going on through the gateway, on the same vendor's accounts", from)
+	case "model":
+		model := nui.ProgramModelName(n.Model)
+		if n.Route == "gateway" {
+			return nui.T("Moved to {0} (via gateway)", model)
+		}
+		return nui.T("Moved to {0} (direct, on {1})", model, to)
+	}
+	return nui.T("Moved from {0} to {1}", from, to)
 }
 
 // signInTip adds who a Claude Code session began as, and who is signed in
@@ -74,7 +116,7 @@ func signInPanel(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.
 	if !h.Refused {
 		body = nui.T("It began as {0}, but you are signed in as {1}. Nothing is sent until you choose.", began, now)
 	}
-	ui.Column(c).Gap(8).Padding(12, 14).Radius(nui.RCard).Background(k.FrostBG).Border(1, k.OrangeFG).MaxWidth(640).
+	kit.Fill(ui.Column(c).Gap(8).Padding(12, 14), k.FrostBG, nui.RCard).Border(1, k.OrangeFG).MaxWidth(640).
 		Label(title).Children(func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			nui.Icon(c, "person.crop.circle", 14).TextColor(k.OrangeFG)

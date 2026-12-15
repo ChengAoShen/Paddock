@@ -9,8 +9,8 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/pages/board/approvals"
-	"paddock/app/nui/pages/deliverables"
+	"paddock/app/nui/deliverview"
+	"paddock/app/nui/kit/approvals"
 )
 
 // changesState is the changes panel's: the checkpoint whose diff shows,
@@ -56,9 +56,9 @@ func sideBody(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w 
 				continue
 			}
 			ui.Column(c.Key("dlv:" + dl.ID)).Grow(1).MinHeight(0).Children(func() {
-				deliverables.Panel(c, p, dl, func() { closeSide(p.App) }, func() {
-					if deliverables.InBrowserKind(dl) && nui.IconBtn(c, "globe", nui.T("Open in browser"), 12).Clicked() {
-						deliverables.OpenInBrowser(c, p, w, dl)
+				deliverview.Panel(c, p, dl, func() { closeSide(p.App) }, func() {
+					if deliverview.InBrowserKind(dl) && nui.IconBtn(c, "globe", nui.T("Open in browser"), 12).Clicked() {
+						deliverview.OpenInBrowser(c, p, w, dl)
 					}
 					if nui.IconBtn(c, "photo.on.rectangle", nui.T("Open in Deliverables"), 12).Clicked() {
 						closeSide(p.App)
@@ -98,7 +98,7 @@ func changes(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 			}
 		})
 		contextCard(c.Key("context-cache").Key(d.Agent.ID), d)
-		deliverables.AnnotationBar(c, p, "session:"+d.Agent.ID, d.Agent.ID, false)
+		deliverview.AnnotationBar(c, p, "session:"+d.Agent.ID, d.Agent.ID, false)
 		if len(d.Files) == 0 {
 			ui.Text(c, nui.T("No changes yet.")).FontSize(nui.FSSm).TextColor(k.Text3)
 		} else {
@@ -200,7 +200,7 @@ func checkpoint(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, 
 			case diff.Value == "":
 				nui.Faint(c, nui.T("No changes yet."))
 			default:
-				deliverables.AnnotationPanel(c.Key("checkpoint-annotations"), p, "session:"+id, diff.Value, "")
+				deliverview.AnnotationPanel(c.Key("checkpoint-annotations"), p, "session:"+id, diff.Value, "")
 				approvals.Diff(c, diff.Value, 200)
 			}
 		})
@@ -237,7 +237,7 @@ func fileDiff(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, pa
 		nui.Faint(c, nui.T("No diff for this file."))
 		return
 	}
-	deliverables.AnnotationPanel(c.Key("file-annotations:"+path), p, "session:"+id, text, path)
+	deliverview.AnnotationPanel(c.Key("file-annotations:"+path), p, "session:"+id, text, path)
 	diffBlock(c, p, st, "file\x00"+path, text, path)
 }
 

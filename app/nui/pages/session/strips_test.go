@@ -9,12 +9,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // refusing is the sample whose Prompt fails while fail is set.
 type refusing struct {
-	*client.Mock
+	*sample.Mock
 	fail  *bool
 	tries *int
 }
@@ -31,7 +32,7 @@ func (r refusing) Prompt(ctx context.Context, id string, in client.PromptInput) 
 // why and Retry; sent again, it goes.
 func TestNotSentRetry(t *testing.T) {
 	fail, tries := true, 0
-	a, _ := newAppOn(t, func(m *client.Mock) client.Source { return refusing{m, &fail, &tries} }, "/session/a-backend", false)
+	a, _ := newAppOn(t, func(m *sample.Mock) client.Source { return refusing{m, &fail, &tries} }, "/session/a-backend", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	if err := tt.Click("Send a message"); err != nil {
@@ -64,15 +65,15 @@ func TestWorkText(t *testing.T) {
 		{Kind: "user", Time: now.Add(-72 * time.Second), Text: "run the tests"},
 		{Kind: "tool", Tool: &client.ToolCall{Kind: "execute", Status: "in_progress", Title: "cd /w && go test ./..."}},
 	}
-	if got := workText("/w", items, now); got != "Working for 1 min 12 s · Running go test ./..." {
+	if got := workText("/w", "", items, now); got != "Working for 1 min 12 s · Running go test ./..." {
 		t.Errorf("workText = %q", got)
 	}
 	items = append(items, client.Item{Kind: "notice", Time: now.Add(-3 * time.Second),
 		Note: &client.Note{Kind: "notice", Title: "Retrying the request", Detail: "attempt 2 of 10 · in 15s · rate limited"}})
-	if got := workText("/w", items, now); got != "Working for 1 min 12 s · rate limited · retrying in 12 s (2/10)" {
+	if got := workText("/w", "", items, now); got != "Working for 1 min 12 s · rate limited · retrying in 12 s (2/10)" {
 		t.Errorf("retrying: %q", got)
 	}
-	if got := workText("", nil, now); got != "Working…" {
+	if got := workText("", "", nil, now); got != "Working…" {
 		t.Errorf("no turn: %q", got)
 	}
 	if got := spanText(4*time.Minute + 3*time.Second); got != "4 min 3 s" {

@@ -1,0 +1,5 @@
+paddock help: print help for a command
+
+Usage:
+  paddock help [COMMAND]
+  paddock COMMAND --help

@@ -1,12 +1,14 @@
 package graph
 
 import (
+	"context"
 	"fmt"
 	"github.com/egoist/mygo/ui"
 	"math"
 	"net/url"
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // cardInput handles a card's clicks and drags.
@@ -121,6 +123,16 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 	if _, ok := g.p.App.Backend().(nui.Terminals); ok && !sub && m.Item(nui.T("Open in terminal")).Chosen() {
 		g.act("terminal", id)
 	}
+	if t, ok := subTask(g.w, a); ok && g.canFull && m.Item(nui.T("Stop")).Chosen() {
+		// a sub-agent in the background: its task stops it (bgtasks.go)
+		g.p.App.Do(func(ctx context.Context, src client.Source) error {
+			ops, ok := src.(client.SessionAPI)
+			if !ok {
+				return errUnsupported
+			}
+			return ops.StopBackground(ctx, a.ParentID, t.ID)
+		}, nil)
+	}
 	if g.subCount[id] > 0 && m.Item(nui.T("Show sub-agents")).Chosen() {
 		setFold(g.p.App, "a:"+id, true)
 	}
@@ -135,6 +147,9 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 	}
 	if !sub && g.canAddAdvisor(a) && m.Item(nui.T("Add an advisor…")).Chosen() {
 		g.act("addadvisor", id)
+	}
+	if !sub && g.p.App.CanMoreVersions(g.w, *a) {
+		g.p.App.MoreVersionsMenu(m, *a)
 	}
 	if g.canLink(n, a) {
 		m.Separator()
@@ -184,8 +199,7 @@ func (g *gview) addUnderButton(n *Node, a *client.Agent) {
 	c, k := g.c, g.k
 	sz := handleSize(g.kq)
 	label := nui.T("Add under {0}", CardName(*a))
-	b := ui.ButtonBase(c.Key("addunder:"+a.ID)).Absolute().Right(-sz/2).Bottom(-sz/2).Size(sz, sz).Radius(sz/2).Center().ZIndex(4).
-		Background(k.SegOn).Border(max(1, 1.5/g.kq), k.Hairline).TextColor(k.Text2).Label(label).Tooltip(label)
+	b := kit.Fill(ui.ButtonBase(c.Key("addunder:"+a.ID)).Absolute().Right(-sz/2).Bottom(-sz/2).Size(sz, sz), k.SegOn, sz/2).Center().ZIndex(4).Border(max(1, 1.5/g.kq), k.Hairline).TextColor(k.Text2).Label(label).Tooltip(label)
 	if b.Hovered() {
 		b.Background(k.Accent).TextColor(k.AccentInk)
 	}

@@ -29,6 +29,7 @@ import (
 	"paddock/internal/nodes/sshtest"
 	"paddock/internal/store"
 	"paddock/internal/team"
+	"paddock/internal/team/parts"
 )
 
 const busEnv = "PADDOCK_TEST_BUS"
@@ -111,6 +112,21 @@ type fakeNode struct {
 	api  string
 	gw   string
 	srv  *http.Server
+	// reqs counts the requests its API served, by path.
+	reqs *requestCount
+}
+
+type requestCount struct {
+	mu sync.Mutex
+	n  map[string]int
+}
+
+func (c *requestCount) take() map[string]int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := c.n
+	c.n = map[string]int{}
+	return out
 }
 
 func startNode(t *testing.T) *fakeNode { return startNodeWith(t, nil) }
@@ -136,9 +152,16 @@ func startNodeWith(t *testing.T, set func(*agentd.Options)) *fakeNode {
 		t.Fatal(err)
 	}
 	n := NewNode(m, gwLn, NodeOptions{Home: home, API: apiLn.Addr().String(), Retry: 200 * time.Millisecond})
-	srv := &http.Server{Handler: m.Handler()}
+	reqs := &requestCount{n: map[string]int{}}
+	api := m.Handler()
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reqs.mu.Lock()
+		reqs.n[r.Method+" "+r.URL.Path]++
+		reqs.mu.Unlock()
+		api.ServeHTTP(w, r)
+	})}
 	go srv.Serve(apiLn)
-	fn := &fakeNode{m: m, n: n, home: home, api: apiLn.Addr().String(), gw: gwLn.Addr().String(), srv: srv}
+	fn := &fakeNode{m: m, n: n, home: home, api: apiLn.Addr().String(), gw: gwLn.Addr().String(), srv: srv, reqs: reqs}
 	t.Cleanup(func() { srv.Close(); m.Close(); gwLn.Close() })
 	return fn
 }
@@ -173,7 +196,7 @@ func startHubWith(t *testing.T, sshDir string, nodePort int, set func(*agentd.Op
 		t.Fatal(err)
 	}
 	gw := newGateway(t)
-	th, err := team.Attach(m, team.Options{Home: home, MCPCommand: os.Args[0], MCPArgs: []string{"-test.run=^$"}, MCPEnv: []string{busEnv + "=1"}, Gateway: gw.URL})
+	th, err := team.Attach(m, team.Options{Home: home, MCPCommand: os.Args[0], MCPArgs: []string{"-test.run=^$"}, MCPEnv: []string{busEnv + "=1"}, Gateway: gw.URL, Parts: parts.All()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,12 +390,12 @@ func TestSSHNode(t *testing.T) {
 	hub := startHub(t, dir, node.port())
 	ctx := context.Background()
 
-	_, err = hub.h.AddSSH(ctx, "Work-Station", "", "")
+	_, err = hub.h.AddSSHPassword(ctx, "Work-Station", "", "", "")
 	var uh *UnknownHostError
 	if !errors.As(err, &uh) {
 		t.Fatalf("want unknown host key first, got %v", err)
 	}
-	st, err := hub.h.AddSSH(ctx, "Work-Station", "", uh.Fingerprint)
+	st, err := hub.h.AddSSHPassword(ctx, "Work-Station", "", uh.Fingerprint, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +413,7 @@ func TestSSHNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(meta.ID, "work-station_") || meta.Node != "work-station" || !meta.Gateway {
+	if !strings.HasPrefix(meta.ID, "work-station_") || meta.Node != "work-station" || meta.Gateway { // direct by default (0.0.22)
 		t.Fatalf("meta %+v", meta)
 	}
 	if _, err := node.m.Session(strings.TrimPrefix(meta.ID, "work-station_")); err != nil {

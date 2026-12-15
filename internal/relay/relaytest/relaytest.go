@@ -39,17 +39,68 @@ type Server struct {
 	// request of the real relay's Durable Object, before Cloudflare's
 	// 20:1 ratio): binary, and text other than "ping".
 	received atomic.Int64
+	fromHub  atomic.Int64
+	// bytes counts what those messages carried.
+	bytes atomic.Int64
+	// Trace, if set, sees each message counted (tests).
+	Trace func(fromHub bool, p []byte)
+	// Expired counts the links closed for a token that ran out (4001),
+	// as the real relay closes them at their first message after it.
+	expired atomic.Int64
+	// mem: the in-memory relay (NewMem).
+	mem    *memListener
+	memSrv *http.Server
+}
+
+// Expired is how many links the relay closed because their token ran
+// out ("token expired", 4001).
+func (s *Server) Expired() int64 { return s.expired.Load() }
+
+// expiredNow closes ws, as the real relay does, if its token ran out.
+func (s *Server) expiredNow(ws *websocket.Conn, exp int64) bool {
+	if exp == 0 || time.Now().Unix() < exp {
+		return false
+	}
+	s.expired.Add(1)
+	ws.Close(4001, "token expired")
+	return true
 }
 
 // Received is how many messages the relay received from the Hub and the
 // devices, protocol pings and text "ping" left out.
 func (s *Server) Received() int64 { return s.received.Load() }
 
+// FromHub is how many of them came from the Hub.
+func (s *Server) FromHub() int64 { return s.fromHub.Load() }
+
+func (s *Server) trace(fromHub bool, p []byte) {
+	if s.Trace != nil {
+		s.Trace(fromHub, p)
+	}
+}
+
+// Bytes is how many bytes the messages Received counts carried.
+func (s *Server) Bytes() int64 { return s.bytes.Load() }
+
 // New starts a fake relay.
 func New() *Server {
-	s := &Server{devices: map[string]*websocket.Conn{}, buf: map[string][][]byte{}, revoked: map[string]bool{}, offers: map[string]time.Time{}}
+	s := newServer()
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	return s
+}
+
+func newServer() *Server {
+	return &Server{devices: map[string]*websocket.Conn{}, buf: map[string][][]byte{}, revoked: map[string]bool{}, offers: map[string]time.Time{}}
+}
+
+// Close stops the relay.
+func (s *Server) Close() {
+	if s.mem != nil {
+		s.memSrv.Close()
+		s.mem.Close()
+		return
+	}
+	s.Server.Close()
 }
 
 // PushLog is a copy of the pushes received so far (race-free).
@@ -60,7 +111,12 @@ func (s *Server) PushLog() []json.RawMessage {
 }
 
 // URL is the relay base URL (ws://…).
-func (s *Server) URL() string { return "ws" + strings.TrimPrefix(s.Server.URL, "http") }
+func (s *Server) URL() string {
+	if s.mem != nil {
+		return "ws://relay.mem"
+	}
+	return "ws" + strings.TrimPrefix(s.Server.URL, "http")
+}
 
 // DropAll closes every WebSocket, as a network change would.
 func (s *Server) DropAll() {
@@ -115,9 +171,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.hubID = hubID
 		s.mu.Unlock()
-		s.runHub(ctx, ws)
+		s.runHub(ctx, ws, c.Exp)
 	} else {
-		s.runDevice(ctx, ws, c.Sub)
+		s.runDevice(ctx, ws, c.Sub, c.Exp)
 	}
 }
 
@@ -138,7 +194,7 @@ func (s *Server) servePair(w http.ResponseWriter, r *http.Request, pin string) {
 		return
 	}
 	ws.SetReadLimit(1 << 17)
-	s.runDevice(context.Background(), ws, pairing.PairingSubject(offer))
+	s.runDevice(context.Background(), ws, pairing.PairingSubject(offer), 0)
 }
 
 func frame(op byte, peer string, p []byte) []byte {
@@ -146,7 +202,7 @@ func frame(op byte, peer string, p []byte) []byte {
 	return append(b, p...)
 }
 
-func (s *Server) runHub(ctx context.Context, ws *websocket.Conn) {
+func (s *Server) runHub(ctx context.Context, ws *websocket.Conn, exp int64) {
 	s.mu.Lock()
 	if s.hub != nil {
 		s.hub.Close(4000, "replaced")
@@ -176,11 +232,23 @@ func (s *Server) runHub(ctx context.Context, ws *websocket.Conn) {
 		if typ == websocket.MessageText {
 			if string(p) != "ping" {
 				s.received.Add(1)
+				s.fromHub.Add(1)
+				s.bytes.Add(int64(len(p)))
+				s.trace(true, p)
+				if s.expiredNow(ws, exp) {
+					return
+				}
 			}
 			s.hubText(ctx, ws, p)
 			continue
 		}
 		s.received.Add(1)
+		s.fromHub.Add(1)
+		s.bytes.Add(int64(len(p)))
+		s.trace(true, p)
+		if s.expiredNow(ws, exp) {
+			return
+		}
 		if len(p) < 2 || p[0] != 1 || len(p) < 2+int(p[1]) {
 			continue
 		}
@@ -243,7 +311,7 @@ func (s *Server) hubText(ctx context.Context, ws *websocket.Conn, p []byte) {
 	}
 }
 
-func (s *Server) runDevice(ctx context.Context, ws *websocket.Conn, peer string) {
+func (s *Server) runDevice(ctx context.Context, ws *websocket.Conn, peer string, exp int64) {
 	s.mu.Lock()
 	if old := s.devices[peer]; old != nil {
 		old.Close(4000, "replaced")
@@ -279,6 +347,11 @@ func (s *Server) runDevice(ctx context.Context, ws *websocket.Conn, peer string)
 			continue
 		}
 		s.received.Add(1)
+		s.bytes.Add(int64(len(p)))
+		s.trace(false, p)
+		if s.expiredNow(ws, exp) {
+			return
+		}
 		if s.DropFrames != nil && s.DropFrames(true, p) {
 			continue
 		}

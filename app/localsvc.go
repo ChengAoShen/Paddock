@@ -2,9 +2,6 @@ package main
 
 import (
 	"log/slog"
-	"os"
-	"path/filepath"
-	"runtime"
 	"sync"
 	"time"
 
@@ -27,17 +24,26 @@ var (
 
 func ensureLocal() {
 	localOnce.Do(func() {
-		s, err := localhost.Start(localhost.Options{Log: slog.Default(), Version: mygo.App.Version(), BundledCLI: bundledCLI()})
+		s, err := localhost.Start(localhost.Options{Log: slog.Default(), Version: mygo.App.Version()})
 		if err != nil {
 			slog.Warn("local services", "err", err)
 		}
+		localMu.Lock()
 		localSvc = s
 		if s != nil {
-			localMu.Lock()
 			localStop = s.Close
-			localMu.Unlock()
 		}
+		localMu.Unlock()
 	})
+}
+
+// localChanges is the change signals of the agentd at addr when this app
+// serves it (hubhost.go); nil else.
+func localChanges(addr string) func(fn func(what string)) (stop func()) {
+	localMu.Lock()
+	s := localSvc
+	localMu.Unlock()
+	return s.ChangesOf(addr)
 }
 
 // localCloseWait bounds closeLocal at quit: agentd's server gives the
@@ -63,24 +69,4 @@ func closeLocal(wait time.Duration) {
 	case <-time.After(wait):
 		slog.Warn("local services still closing at quit", "waited", wait)
 	}
-}
-
-// bundledCLI is the `paddock` CLI the release ships among the app's
-// resources (bin/paddock), which the Hub puts on machines of this
-// platform it adds over SSH; "" when it has none (a build from source).
-// Never the app's own executable: that is the app, not the CLI.
-func bundledCLI() string {
-	dir, err := mygo.App.Path(mygo.PathResources)
-	if err != nil || dir == "" {
-		return ""
-	}
-	name := "paddock"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	p := filepath.Join(dir, "bin", name)
-	if _, err := os.Stat(p); err != nil {
-		return ""
-	}
-	return p
 }

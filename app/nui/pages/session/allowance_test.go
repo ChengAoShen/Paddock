@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -50,7 +51,7 @@ func allowanceItems(now time.Time, running bool) []client.Item {
 // turn before worked seconds, the one after counts from the continue.
 func TestAllowanceContinueIsQuiet(t *testing.T) {
 	now := time.Now()
-	a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+	a, _ := newAppOn(t, func(m *sample.Mock) client.Source {
 		return with{m, func(d *client.SessionDetail) {
 			d.Busy, d.Items = false, allowanceItems(now, false)
 		}}
@@ -73,7 +74,7 @@ func TestAllowanceContinueIsQuiet(t *testing.T) {
 		t.Fatalf("turn lengths: %q", tt.Texts())
 	}
 	// While the work after the wait runs, its clock starts at the continue.
-	if got := workText("", allowanceItems(now, true), now); !strings.HasPrefix(got, "Working for 2 min") {
+	if got := workText("", "", allowanceItems(now, true), now); !strings.HasPrefix(got, "Working for 2 min") {
 		t.Fatalf("working line %q", got)
 	}
 }
@@ -83,7 +84,7 @@ func TestAllowanceContinueIsQuiet(t *testing.T) {
 func TestGoalEchoAndVerdictAreQuiet(t *testing.T) {
 	now := time.Now()
 	note := "(Paddock: when the goal is fully met and checked, end your final reply with a line that says only GOAL DONE. If it cannot be met without the person, end it instead with a line \"GOAL BLOCKED: <why>\"; that line also ends the goal.)"
-	a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+	a, _ := newAppOn(t, func(m *sample.Mock) client.Source {
 		return with{m, func(d *client.SessionDetail) {
 			d.Busy = false
 			d.Items = []client.Item{
@@ -119,7 +120,7 @@ func TestGoalEchoAndVerdictAreQuiet(t *testing.T) {
 // in "Ask before changes": the mode menu says so. Its built-in driver asks.
 func TestCodexModeMenuSaysItMayNotAsk(t *testing.T) {
 	for _, driver := range []string{"", "native"} {
-		a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+		a, _ := newAppOn(t, func(m *sample.Mock) client.Source {
 			return with{m, func(d *client.SessionDetail) { d.Busy, d.Agent.Driver = false, driver }}
 		}, "/session/a-docs", false)
 		tt := ui.NewTester(a.View, 1440, 900)

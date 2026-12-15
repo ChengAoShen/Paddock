@@ -10,9 +10,9 @@ import (
 
 // Who an account is, the same way wherever its sign-in is read: the
 // pool's own accounts (Identifier) and the sign-ins found on other
-// machines (internal/poolshare) compare by it, so one account is never
+// machines (internal/signinimport) compare by it, so one account is never
 // pooled twice. An identity is no secret, but it is hashed before it
-// leaves the machine (poolshare.Key).
+// leaves the machine (signinimport.Key).
 //
 //   - codex: the ChatGPT account id and email (CodexProvider's seen key);
 //   - claude: the account's uuid (ClaudeProvider's seen key);

@@ -10,22 +10,23 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
 
 // The editor makes candidates as model + account: a model held to an
-// account is a seat with it, the rest any account; with no account named
+// account is a slot with it, the rest any account; with no account named
 // the group is models alone. Moving a candidate moves its account.
-func TestEditorSeats(t *testing.T) {
+func TestEditorSlots(t *testing.T) {
 	e := newEditor()
 	e.name = "mix"
 	e.members = []string{"claude/claude-sonnet-5-5", "codex/gpt-6.2-sol", "group/cheap"}
 	e.accts = []string{"", "pro", "x"}
 	e.switchBelow, e.switchAfter, e.defaultFor = 20, 3, []string{"titles"}
 	g := e.group(nil)
-	want := []client.GroupSeat{{Ref: "claude/claude-sonnet-5-5"}, {Ref: "codex/gpt-6.2-sol", Account: "pro"}, {Ref: "group/cheap"}}
-	if !slices.Equal(g.Seats, want) || g.SwitchBelow != 20 || g.SwitchAfter != 3 || !slices.Equal(g.DefaultFor, []string{"titles"}) {
+	want := []client.GroupSlot{{Ref: "claude/claude-sonnet-5-5"}, {Ref: "codex/gpt-6.2-sol", Account: "pro"}, {Ref: "group/cheap"}}
+	if !slices.Equal(g.Slots, want) || g.SwitchBelow != 20 || g.SwitchAfter != 3 || !slices.Equal(g.DefaultFor, []string{"titles"}) {
 		t.Fatalf("group %+v", g)
 	}
 	e.move(1, 0)
@@ -33,10 +34,10 @@ func TestEditorSeats(t *testing.T) {
 		t.Fatalf("after move %v %v", e.members, e.accts)
 	}
 	e.accts = []string{"", "", ""}
-	if g := e.group(nil); g.Seats != nil || len(g.Models) != 3 {
+	if g := e.group(nil); g.Slots != nil || len(g.Models) != 3 {
 		t.Fatalf("no account named: %+v", g)
 	}
-	back := editorFor(client.Group{ID: "x", Models: []string{"codex/gpt-6.2-sol"}, Seats: []client.GroupSeat{{Ref: "codex/gpt-6.2-sol", Account: "pro"}}, DefaultFor: []string{"lead"}}, "copy")
+	back := editorFor(client.Group{ID: "x", Models: []string{"codex/gpt-6.2-sol"}, Slots: []client.GroupSlot{{Ref: "codex/gpt-6.2-sol", Account: "pro"}}, DefaultFor: []string{"lead"}}, "copy")
 	if back.accts[0] != "pro" || back.defaultFor != nil {
 		t.Fatalf("copy %+v", back)
 	}
@@ -48,7 +49,7 @@ func openCoding(t *testing.T, w, h int, phone bool) *ui.Tester {
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
-	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, Phone: phone, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, Phone: phone, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/routing", Sync: true})
 	t.Cleanup(a.Close)

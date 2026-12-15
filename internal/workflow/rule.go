@@ -115,7 +115,7 @@ type When struct {
 	MinRemaining float64 `json:"min_remaining,omitempty"` // default 35 (%)
 	MaxHours     float64 `json:"max_hours,omitempty"`     // default 4 (hours)
 
-	// deadline: deliver-by-deadline commitment (docs/PLAN-总览与日程.md §6).
+	// deadline: deliver-by-deadline commitment.
 	Deadline      time.Time `json:"deadline_at,omitzero"`
 	BufferMinutes int       `json:"buffer_minutes,omitempty"` // default 60
 	EventID       string    `json:"event_id,omitempty"`
@@ -158,8 +158,9 @@ type What struct {
 	Review *team.ReviewRequest `json:"review,omitempty"`
 }
 
-// Rule is WHEN → WHERE → WHAT, with what it has done.
-type Rule struct {
+// AutoRule is an automation rule (自动规则): WHEN → WHERE → WHAT, with
+// what it has done. Not an approval rule (internal/approvalrule).
+type AutoRule struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	When  When   `json:"when"`
@@ -184,10 +185,10 @@ type Rule struct {
 	Updated time.Time       `json:"updated"`
 }
 
-func (r *Rule) cron() (*Cron, error) { return ParseCron(r.When.Cron, r.When.TZ) }
+func (r *AutoRule) cron() (*Cron, error) { return ParseCron(r.When.Cron, r.When.TZ) }
 
 // badge is the board badge of the runs it starts.
-func (r *Rule) badge() string {
+func (r *AutoRule) badge() string {
 	switch r.When.Kind {
 	case WhenSchedule:
 		return BadgeSchedule
@@ -198,7 +199,7 @@ func (r *Rule) badge() string {
 }
 
 // validate checks a rule and fills defaults.
-func (r *Rule) validate() error {
+func (r *AutoRule) validate() error {
 	w := &r.When
 	switch w.Kind {
 	case WhenSchedule:
@@ -375,7 +376,7 @@ func (w When) describe() string {
 // ---- firing ----
 
 // start makes the start request of a firing for event.
-func (r *Rule) start(event map[string]any, now time.Time) StartRequest {
+func (r *AutoRule) start(event map[string]any, now time.Time) StartRequest {
 	vars := map[string]string{}
 	if r.When.Kind == WhenSchedule {
 		vars["scheduled_for"] = now.UTC().Format(time.RFC3339)
@@ -461,7 +462,7 @@ func (e errOverlap) Error() string { return fmt.Sprintf("its last run %s is stil
 // event (a done rule's: the rules whose runs gave the place its work); a
 // rule already in a chain of maxChain does not fire again (two rules
 // handing work to each other stop).
-func (e *Engine) fireLocked(r *Rule, event map[string]any, manual bool, chain []string) (*Run, error) {
+func (e *Engine) fireLocked(r *AutoRule, event map[string]any, manual bool, chain []string) (*Run, error) {
 	now := e.clock.Now()
 	if slices.Contains(chain, r.ID) && len(chain) >= maxChain {
 		r.Skipped++
@@ -544,10 +545,10 @@ func (e *Engine) fire(id string, event map[string]any, manual bool, chain []stri
 }
 
 // update changes a stored rule.
-func (e *Engine) updateRule(id string, fn func(r *Rule)) (Rule, error) {
+func (e *Engine) updateRule(id string, fn func(r *AutoRule)) (AutoRule, error) {
 	e.rulesMu.Lock()
 	defer e.rulesMu.Unlock()
-	var r Rule
+	var r AutoRule
 	if err := e.db.getJSON("rules", id, &r); err != nil {
 		return r, err
 	}
@@ -563,7 +564,7 @@ func (e *Engine) updateRule(id string, fn func(r *Rule)) (Rule, error) {
 // ---- the review action ----
 
 // reviewBy is who reviews: the rule's choice, else the place itself.
-func (r *Rule) reviewBy() team.ReviewBy {
+func (r *AutoRule) reviewBy() team.ReviewBy {
 	if rv := r.What.Review; rv != nil && rv.By != (team.ReviewBy{}) {
 		return rv.By
 	}
@@ -572,7 +573,7 @@ func (r *Rule) reviewBy() team.ReviewBy {
 
 // review is the review a firing asks for: the rule's WHAT and WHO, with
 // its text and what fired it as the note to the reviewer.
-func (r *Rule) review(event map[string]any) team.ReviewRequest {
+func (r *AutoRule) review(event map[string]any) team.ReviewRequest {
 	var req team.ReviewRequest
 	if r.What.Review != nil {
 		req = *r.What.Review
@@ -592,17 +593,17 @@ func (r *Rule) review(event map[string]any) team.ReviewRequest {
 // ---- the rules API ----
 
 // Rules lists the rules, oldest first.
-func (e *Engine) Rules() ([]Rule, error) { return listJSON[Rule](e.db, "rules") }
+func (e *Engine) Rules() ([]AutoRule, error) { return listJSON[AutoRule](e.db, "rules") }
 
 // RuleByID finds a rule.
-func (e *Engine) RuleByID(id string) (Rule, error) {
-	var r Rule
+func (e *Engine) RuleByID(id string) (AutoRule, error) {
+	var r AutoRule
 	return r, e.db.getJSON("rules", id, &r)
 }
 
 // SaveRule creates (no id) or replaces a rule and (re)starts what fires
 // it.
-func (e *Engine) SaveRule(r Rule) (Rule, error) {
+func (e *Engine) SaveRule(r AutoRule) (AutoRule, error) {
 	if err := r.validate(); err != nil {
 		return r, err
 	}
@@ -649,7 +650,7 @@ func (e *Engine) SaveRule(r Rule) (Rule, error) {
 
 // SetRuleEnabled turns a rule on or off. Turning a rule that ended (its
 // PR merged) on again starts it over.
-func (e *Engine) SetRuleEnabled(id string, on bool) (Rule, error) {
+func (e *Engine) SetRuleEnabled(id string, on bool) (AutoRule, error) {
 	r, err := e.RuleByID(id)
 	if err != nil {
 		return r, err

@@ -13,14 +13,7 @@ func TestCloseLeavesSessionsResumable(t *testing.T) {
 	var held atomic.Bool
 	m, restart := holdGatewayAt(t, t.TempDir(), 0, &held)
 	ctx := context.Background()
-	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir(), Prompt: &PromptRequest{Text: "hello"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, err := m.Events(ctx, meta.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	meta, ch := create(t, m, CreateRequest{Agent: "fake", Dir: t.TempDir(), Prompt: &PromptRequest{Text: "hello"}})
 	until(t, m, ch, "", isKind(EventTurnEnd))
 	m.Close()
 

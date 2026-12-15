@@ -36,10 +36,10 @@
     <a href="../conversations/">Conversations</a>
     <a href="../teams/">Teams</a>
     <a href="../board/">Board and Graph</a>
-    <a href="../rules/">Plan and rules</a>
+    <a href="../plan/">Plan and rules</a>
     <a href="../deliverables/">Deliverables</a>
     <a href="../worktrees/">Worktrees</a>
-    <a href="../subscriptions/">Quotas and the pool</a>
+    <a href="../quotas/">Quotas and the pool</a>
     <a href="../routing/">Routing and groups</a>
     <a href="../agents/">Agent programs</a>
     <a href="../extensions/">Extensions</a>
@@ -77,7 +77,7 @@
 <p>Each machine on <strong>Devices › Machines</strong> has a card in three lines: its name, tags and status; its system and how the Hub reaches it; what it does now (idle, or how many conversations run, and its CPU load). Under them, its agent programs are one row of marks; <strong>Show details</strong> unfolds their names and versions with the machine&#39;s address and its background service. A machine older than the Hub shows <strong>Update available</strong>.</p>
 <p>Its actions (<strong>Rename…</strong>, <strong>Set as Hub…</strong>, <strong>Terminal</strong>, <strong>Reconnect</strong>, <strong>Logs</strong>, <strong>Remove…</strong>) are in one menu: the <strong>⋯</strong> at the top right, or a right click on the card. An offline machine shows <strong>Reconnect</strong> on the card itself. Errors say in plain words what happened and what to do; the original text is in the tooltip and the log.</p>
 <h2 id="invite">Invite a machine with a code<a class="hash" href="#invite" aria-hidden="true" tabindex="-1">#</a></h2>
-<p>For a machine the Hub cannot reach (behind a firewall, a cloud VM): <strong>Add a machine › Invite it with a code</strong>. Install Paddock there and run the command the page shows (<code>paddock node join …</code>). The machine then reaches the Hub by itself and runs Agents for it.</p>
+<p>For a machine the Hub cannot reach (behind a firewall, a cloud VM): <strong>Add a machine › Invite it with a code</strong>. Install Paddock there and run the command the page shows (<code>paddock hub join …</code>). The machine then reaches the Hub by itself and runs Agents for it.</p>
 <h2 id="second">A second computer<a class="hash" href="#second" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>To work from another laptop with the same Agents: on that laptop choose <strong>Join a network</strong> when Paddock first opens, and paste the pairing link from the Hub&#39;s <strong>Devices › Phones</strong> (<strong>Copy the link</strong>). The laptop then shows the Hub&#39;s work. Its <strong>Also run agents on this machine</strong> switch lets the Hub run Agents on it too.</p>
 <p>When an Agent on another machine starts a web server, a link to <code>localhost</code> in its conversation opens through the Hub on your computer.</p>
@@ -86,10 +86,8 @@
 <p>On Linux and macOS the services run until that machine restarts. On Windows, Paddock registers a per-user scheduled task named &#34;Paddock Hub&#34; that starts them at logon; no administrator rights or password needed.</p>
 <h2 id="headless">A Hub without a screen<a class="hash" href="#headless" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>With the <a href="../install/#cli">command-line program</a>:</p>
-<pre><code>./paddock gateway &amp;          # the model gateway (keep it running: nohup, tmux, a service)
-./paddock agentd --detach    # the agent service, in the background
-./paddock hub &amp;              # serves paired devices (local network + encrypted relay)
-./paddock pair --perm full   # prints a pairing link for the app</code></pre>
+<pre><code>./paddock hub start &amp;        # the whole Hub in one process: gateway, agent service, devices (keep it running: nohup, tmux, a service)
+./paddock devices pair --perm full   # prints a pairing link for the app</code></pre>
 <p>Paste the link into the app (<strong>Join a network</strong> when it first opens, or on the Devices page).</p>
 <p>If the Hub stops, Agents on other machines that use its pool stop until it is back.</p>
 </article>

@@ -24,7 +24,7 @@ import (
 //     each later question (a short note, not the whole again);
 //   - works in the main session's directory, in read-only planning mode,
 //     and every request of it is answered by Paddock (agentd's
-//     decideSide): what only reads goes ahead, the rest is refused, no one
+//     decideGranted, the side row of its Grants): what only reads goes ahead, the rest is refused, no one
 //     is asked;
 //   - is in no list (agentd leaves it out of GET /v1/sessions, the store
 //     keeps it as kind "side"), has no team and no team tools, so it
@@ -108,12 +108,12 @@ func (h *Hub) putSideRec(parent string, r sideRec) error {
 func (h *Hub) Side(parent string) (SideThread, error) {
 	r, ok := h.sideRec(parent)
 	if !ok {
-		return SideThread{}, notFound(errNoSide)
+		return SideThread{}, NotFound(errNoSide)
 	}
 	meta, err := h.m.Session(r.Session)
 	if err != nil {
 		_ = h.db.DeleteKV(sideKey + parent) // gone from under us
-		return SideThread{}, notFound(errNoSide)
+		return SideThread{}, NotFound(errNoSide)
 	}
 	return sideThread(parent, r, meta), nil
 }
@@ -128,19 +128,19 @@ func sideThread(parent string, r sideRec, meta agentd.Meta) SideThread {
 // when there is none (or it is gone). The main session is not touched.
 func (h *Hub) AskSide(ctx context.Context, parent string, req SideRequest) (SideThread, error) {
 	if strings.TrimSpace(req.Text) == "" && len(req.Images) == 0 {
-		return SideThread{}, badRequest(errors.New("ask a question"))
+		return SideThread{}, BadRequest(errors.New("ask a question"))
 	}
 	h.sideMu.Lock()
 	defer h.sideMu.Unlock()
-	src, meta, err := h.source(parent)
+	src, meta, err := h.Source(parent)
 	if err != nil {
-		return SideThread{}, notFound(err)
+		return SideThread{}, NotFound(err)
 	}
 	if meta.SideOf != "" {
-		return SideThread{}, badRequest(errors.New("a side thread has no side thread of its own"))
+		return SideThread{}, BadRequest(errors.New("a side thread has no side thread of its own"))
 	}
 	prompt := agentd.PromptRequest{Text: req.Text, Images: req.Images, Files: req.Files}
-	hist, working := h.mainSoFar(parent)
+	hist, working := h.MainSoFar(parent)
 	if r, ok := h.sideRec(parent); ok {
 		sm, err := h.m.Session(r.Session)
 		if err == nil && !agents.ProcessAlive(sm.Status) {
@@ -148,7 +148,7 @@ func (h *Hub) AskSide(ctx context.Context, parent string, req SideRequest) (Side
 		}
 		if err == nil {
 			if note, mark := sinceNote(hist, r.Mark, working); note != "" {
-				h.addPrefix(r.Session, note)
+				h.AddPrefix(r.Session, note)
 				r.Mark = mark
 			}
 			if err := h.m.Prompt(ctx, r.Session, prompt); err != nil {
@@ -162,18 +162,18 @@ func (h *Hub) AskSide(ctx context.Context, parent string, req SideRequest) (Side
 		}
 		h.dropSide(ctx, parent) // it cannot go on: a new one
 	}
-	agent := firstNonEmpty(req.Agent, meta.Agent)
+	agent := FirstNonEmpty(req.Agent, meta.Agent)
 	model := req.Model
 	if model == "" && agent == meta.Agent {
 		model = meta.Model
 	}
 	prefix, truncated := sidePreface(src, meta, hist, working)
-	title := firstNonEmpty(meta.Title, src.Title)
-	_, nm, err := h.spawn(ctx, spawnReq{
-		create: agentd.CreateRequest{Agent: agent, Dir: meta.Dir, Model: model, Node: firstNonEmpty(meta.Node, "local"),
-			Mode: agentd.ModePlan, Direct: !meta.Gateway, Pool: meta.Gateway && meta.Only == "", Only: meta.Only, Driver: meta.Driver, Title: strings.TrimSpace("Side question · " + title), SideOf: parent},
-		row:    store.Session{Role: "side", Origin: "side"},
-		prefix: prefix,
+	title := FirstNonEmpty(meta.Title, src.Title)
+	_, nm, err := h.Spawn(ctx, SpawnRequest{
+		Create: agentd.CreateRequest{Agent: agent, Dir: meta.Dir, Model: model, Node: FirstNonEmpty(meta.Node, "local"),
+			Mode: agentd.ModePlan, Direct: !meta.Gateway, Pool: meta.Gateway && meta.Only == "", Only: meta.Only, Title: strings.TrimSpace("Side question · " + title), SideOf: parent},
+		Row:    store.Session{Role: "side", Origin: "side"},
+		Prefix: prefix,
 	})
 	if err != nil {
 		return SideThread{}, err
@@ -191,9 +191,9 @@ func (h *Hub) AskSide(ctx context.Context, parent string, req SideRequest) (Side
 	return sideThread(parent, r, nm), nil
 }
 
-// mainSoFar is the main conversation: what the store has, and the turn
+// MainSoFar is the main conversation: what the store has, and the turn
 // the agent is in the middle of (working), which it has not yet.
-func (h *Hub) mainSoFar(id string) (hist []store.Message, working bool) {
+func (h *Hub) MainSoFar(id string) (hist []store.Message, working bool) {
 	hist, _ = h.db.History(id)
 	h.hold.Lock() // the importer is not inside an event
 	h.mu.Lock()
@@ -227,7 +227,7 @@ func sidePreface(src store.Session, meta agentd.Meta, hist []store.Message, work
 		"You are not that conversation's agent and it keeps working without you: only answer the question. "+
 		"Do not change anything: no edits, and no commands that write, install, commit, push or otherwise change files, the repository or the system. "+
 		"You may read files and run read-only commands in the working directory, which is that conversation's; anything else is refused. "+
-		"Answer briefly and to the point.", describe(src), meta.Dir)
+		"Answer briefly and to the point.", Describe(src), meta.Dir)
 	truncated := false
 	if len(hist) > 0 {
 		full := Transcript(hist, 1<<30)
@@ -284,7 +284,7 @@ func (h *Hub) EndSide(ctx context.Context, parent string) error {
 	h.sideMu.Lock()
 	defer h.sideMu.Unlock()
 	if _, ok := h.sideRec(parent); !ok {
-		return notFound(errNoSide)
+		return NotFound(errNoSide)
 	}
 	h.dropSide(ctx, parent)
 	return nil
@@ -301,7 +301,7 @@ func (h *Hub) dropSide(ctx context.Context, parent string) {
 		_ = h.m.Stop(ctx, r.Session)
 	}
 	h.Flush()
-	if err := h.purge(ctx, []string{r.Session}); err != nil {
+	if err := h.Purge(ctx, []string{r.Session}); err != nil {
 		h.log.Warn("remove side thread", "session", r.Session, "err", err)
 	}
 }
@@ -323,7 +323,7 @@ func (h *Hub) ContinueSide(ctx context.Context, parent string) (OpResult, error)
 	defer h.sideMu.Unlock()
 	r, ok := h.sideRec(parent)
 	if !ok {
-		return OpResult{}, notFound(errNoSide)
+		return OpResult{}, NotFound(errNoSide)
 	}
 	h.Flush()
 	side, _ := h.db.History(r.Session)
@@ -393,21 +393,21 @@ func (h *Hub) reapSides() {
 func (h *Hub) sideRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/sessions/{id}/side", func(w http.ResponseWriter, r *http.Request) {
 		v, err := h.Side(r.PathValue("id"))
-		reply(w, v, err)
+		Reply(w, v, err)
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/side", func(w http.ResponseWriter, r *http.Request) {
 		var req SideRequest
-		if !decode(w, r, &req) {
+		if !Decode(w, r, &req) {
 			return
 		}
 		v, err := h.AskSide(context.WithoutCancel(r.Context()), r.PathValue("id"), req)
-		reply(w, v, err)
+		Reply(w, v, err)
 	})
 	mux.HandleFunc("DELETE /v1/sessions/{id}/side", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, map[string]bool{"ok": true}, h.EndSide(context.WithoutCancel(r.Context()), r.PathValue("id")))
+		Reply(w, map[string]bool{"ok": true}, h.EndSide(context.WithoutCancel(r.Context()), r.PathValue("id")))
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/side/continue", func(w http.ResponseWriter, r *http.Request) {
 		v, err := h.ContinueSide(context.WithoutCancel(r.Context()), r.PathValue("id"))
-		reply(w, v, err)
+		Reply(w, v, err)
 	})
 }

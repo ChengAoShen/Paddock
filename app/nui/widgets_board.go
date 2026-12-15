@@ -89,22 +89,15 @@ func (f BoardFilters) Keep(w *client.Workspace) func(client.Agent) bool {
 	if !f.Any() {
 		return nil
 	}
-	proj := map[string]string{}
-	for _, t := range w.Tasks {
-		proj[t.ID] = t.ProjectID
-	}
+	proj := NewBoardProjects(w)
 	return func(a client.Agent) bool {
-		if len(f.Project) > 0 && !slices.Contains(f.Project, proj[a.TaskID]) {
+		if len(f.Project) > 0 && !slices.Contains(f.Project, proj.Agent(a)) {
 			return false
 		}
 		if len(f.Agent) > 0 && !slices.Contains(f.Agent, a.Program) {
 			return false
 		}
-		dev := a.Device
-		if dev == "" {
-			dev = w.Hub.Name
-		}
-		if len(f.Device) > 0 && !slices.Contains(f.Device, dev) {
+		if len(f.Device) > 0 && !slices.ContainsFunc(f.Device, func(d string) bool { return SameMachine(w, d, a.Device) }) {
 			return false
 		}
 		if len(f.Status) > 0 {
@@ -127,6 +120,127 @@ func (f BoardFilters) Keep(w *client.Workspace) func(client.Agent) bool {
 		}
 		return true
 	}
+}
+
+// NoProject is the project filter's value for what belongs to no listed
+// project: shown as "Unsorted", so nothing at work drops off the board
+// when a project is chosen.
+const NoProject = "-"
+
+// BoardProjects finds the project of the board's agents and tasks. An agent
+// belongs to its task's project when that project is listed; else to the
+// listed project whose folder holds its own (a worktree under
+// .paddock/worktrees/ counts as its repository, the deepest folder wins);
+// else to its parent's; else to none (NoProject). A task belongs to its
+// project, else to its lead's, else to its first agent's.
+type BoardProjects struct {
+	listed map[string]bool
+	paths  []client.Project // longest path first
+	task   map[string]*client.Task
+	agent  map[string]*client.Agent
+	byTask map[string][]*client.Agent
+	memo   map[string]string
+}
+
+// NewBoardProjects indexes a workspace's projects, tasks and agents.
+func NewBoardProjects(w *client.Workspace) *BoardProjects {
+	po := &BoardProjects{listed: map[string]bool{}, task: map[string]*client.Task{}, agent: map[string]*client.Agent{},
+		byTask: map[string][]*client.Agent{}, memo: map[string]string{}}
+	if w == nil {
+		return po
+	}
+	for _, p := range w.Projects {
+		po.listed[p.ID] = true
+		if p.Path != "" {
+			po.paths = append(po.paths, p)
+		}
+	}
+	sort.SliceStable(po.paths, func(i, j int) bool { return len(po.paths[i].Path) > len(po.paths[j].Path) })
+	for i := range w.Tasks {
+		po.task[w.Tasks[i].ID] = &w.Tasks[i]
+	}
+	for i := range w.Agents {
+		a := &w.Agents[i]
+		po.agent[a.ID] = a
+		po.byTask[a.TaskID] = append(po.byTask[a.TaskID], a)
+	}
+	return po
+}
+
+// Agent is the project of an agent: a listed project's id, or NoProject.
+func (po *BoardProjects) Agent(a client.Agent) string {
+	if id, ok := po.memo[a.ID]; ok && a.ID != "" {
+		return id
+	}
+	id := po.agentOnce(a, 0)
+	if a.ID != "" {
+		po.memo[a.ID] = id
+	}
+	return id
+}
+
+func (po *BoardProjects) agentOnce(a client.Agent, depth int) string {
+	if t := po.task[a.TaskID]; t != nil && po.listed[t.ProjectID] {
+		return t.ProjectID
+	}
+	if id := po.Dir(a.Dir); id != NoProject {
+		return id
+	}
+	if p := po.agent[a.ParentID]; p != nil && p.ID != a.ID && depth < 32 {
+		if id, ok := po.memo[p.ID]; ok {
+			return id
+		}
+		return po.agentOnce(*p, depth+1)
+	}
+	return NoProject
+}
+
+// Dir is the listed project whose folder holds dir, or NoProject.
+func (po *BoardProjects) Dir(dir string) string {
+	if dir == "" {
+		return NoProject
+	}
+	root := client.CheckoutOf(dir)
+	for _, p := range po.paths {
+		if root == p.Path || strings.HasPrefix(root, strings.TrimSuffix(p.Path, "/")+"/") {
+			return p.ID
+		}
+	}
+	return NoProject
+}
+
+// Task is the project of a task: a listed project's id, or NoProject.
+func (po *BoardProjects) Task(t client.Task) string {
+	if po.listed[t.ProjectID] {
+		return t.ProjectID
+	}
+	if a := po.agent[t.Lead]; a != nil {
+		if id := po.Agent(*a); id != NoProject {
+			return id
+		}
+	}
+	for _, a := range po.byTask[t.ID] {
+		if id := po.Agent(*a); id != NoProject {
+			return id
+		}
+	}
+	return NoProject
+}
+
+// ProjectName is a project's name for the board's lists: "Unsorted" for
+// NoProject, the id itself for one not listed.
+func ProjectName(w *client.Workspace, id string) string {
+	if id == NoProject || id == "" {
+		return T("Unsorted")
+	}
+	if w != nil {
+		for _, p := range w.Projects {
+			if p.ID == id {
+				return p.Name
+			}
+		}
+	}
+	return id
 }
 
 // ApprovalsOf counts the approvals waiting for each session.

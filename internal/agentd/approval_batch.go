@@ -39,7 +39,7 @@ func (s Selector) match(a Approval) bool {
 }
 
 // BatchRequest answers many items at once: by IDs, or by Select. Items
-// picked by a selector are skipped when the answer would let something
+// picked either way are skipped when the answer would let something
 // dangerous run (guard hits), or would answer a question or a mode
 // request with anything but a rejection (unless Select.Type names them).
 // External items (AddExternal: workflow limits) are picked by a selector
@@ -73,6 +73,7 @@ func (svc *approvalSvc) AnswerBatch(ctx context.Context, b BatchRequest) (BatchR
 	}
 	var picked []Approval
 	all := svc.m.HumanApprovals()
+	reject := isReject(b.Decision) || strings.EqualFold(b.Decision, "decline") || strings.EqualFold(b.Decision, "cancel")
 	if len(b.IDs) > 0 {
 		byID := map[string]Approval{}
 		for _, a := range all {
@@ -84,27 +85,21 @@ func (svc *approvalSvc) AnswerBatch(ctx context.Context, b BatchRequest) (BatchR
 				res.Failed = append(res.Failed, BatchItem{id, "no pending approval"})
 				continue
 			}
+			// Ids are checked as a selector's picks are: a list sent by a
+			// client must not allow what "Allow all" never may.
+			if why := batchSkip(a, reject, ""); why != "" {
+				res.Skipped = append(res.Skipped, BatchItem{a.ID, why})
+				continue
+			}
 			picked = append(picked, a)
 		}
 	} else {
-		reject := isReject(b.Decision) || strings.EqualFold(b.Decision, "decline") || strings.EqualFold(b.Decision, "cancel")
 		for _, a := range all {
 			if !b.Select.match(a) {
 				continue
 			}
-			typ := a.Type
-			if typ == "" {
-				typ = ApprovalPermission
-			}
-			switch {
-			case !reject && len(a.Danger) > 0:
-				res.Skipped = append(res.Skipped, BatchItem{a.ID, "dangerous: answer it on its own"})
-				continue
-			case a.ext != nil && !strings.EqualFold(b.Select.Type, typ):
-				res.Skipped = append(res.Skipped, BatchItem{a.ID, typ + ": answer it on its own"})
-				continue
-			case !reject && typ != ApprovalPermission && !strings.EqualFold(b.Select.Type, typ):
-				res.Skipped = append(res.Skipped, BatchItem{a.ID, typ + ": answer it on its own"})
+			if why := batchSkip(a, reject, b.Select.Type); why != "" {
+				res.Skipped = append(res.Skipped, BatchItem{a.ID, why})
 				continue
 			}
 			picked = append(picked, a)
@@ -122,6 +117,27 @@ func (svc *approvalSvc) AnswerBatch(ctx context.Context, b BatchRequest) (BatchR
 		res.Answered = append(res.Answered, a.ID)
 	}
 	return res, nil
+}
+
+// batchSkip says why a batch answer leaves a alone ("" when it may answer
+// it): an allow never covers a dangerous request, a mode request, a
+// question or a workflow limit, whether picked by id or by a selector; a
+// workflow limit is never answered in a batch unless named (named: the
+// selector's Type).
+func batchSkip(a Approval, reject bool, named string) string {
+	typ := a.Type
+	if typ == "" {
+		typ = ApprovalPermission
+	}
+	switch {
+	case !reject && len(a.Danger) > 0:
+		return "dangerous: answer it on its own"
+	case a.ext != nil && !strings.EqualFold(named, typ):
+		return typ + ": answer it on its own"
+	case !reject && typ != ApprovalPermission && !strings.EqualFold(named, typ):
+		return typ + ": answer it on its own"
+	}
+	return ""
 }
 
 // AnswerBatch answers many pending items.

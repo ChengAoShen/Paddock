@@ -12,6 +12,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // denseGlass is the controls' glass over cards: denser, so text under
@@ -214,7 +215,7 @@ func (g *gview) hoverCard() {
 		c.Invalidate()
 	}
 	hov.Children(func() {
-		hc := ui.Column(c).Padding(12, 14).Gap(6).Radius(nui.RTile).Background(k.FrostBG.Over(k.SheetBG)).Border(1, k.FrostBorder).
+		hc := kit.Fill(ui.Column(c).Padding(12, 14).Gap(6), k.FrostBG.Over(k.SheetBG), nui.RTile).Border(1, k.FrostBorder).
 			Shadow(0, 8, 32, 0, k.GlassShadow)
 		hc.Children(func() {
 			ui.Row(c).Gap(10).AlignItems(ui.Center).MarginBottom(2).Children(func() {
@@ -268,7 +269,7 @@ func (g *gview) hoverCard() {
 			}
 			box.Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(8, 8).Radius(2).Background(machineColor(k, m.slot))
+					kit.Fill(ui.Box(c).Size(8, 8), machineColor(k, m.slot), 2)
 					ui.Text(c, m.name).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0)
 					if m.online && m.dev != nil && m.dev.Latency > 0 {
 						nui.Faint(c, nui.T("{0} ms", m.dev.Latency))

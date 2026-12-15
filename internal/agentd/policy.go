@@ -33,9 +33,9 @@ func (svc *approvalSvc) decide(meta Meta, a *Approval, agent Agent, avail []acp.
 	}
 	// Reject rules apply even to dangerous requests.
 	if rs := svc.ruleStore(); rs != nil {
-		if rules, err := rs.Rules(); err == nil {
+		if rules, err := rs.ApprovalRules(); err == nil {
 			if r, ok := matchRules(rules, subjectOf(*a, meta)); ok && r.Decision == "reject" {
-				_ = rs.TouchRule(r.ID)
+				_ = rs.TouchApprovalRule(r.ID)
 				return auto(acp.RejectOnce, "rule", "rule "+r.ID, r.ID)
 			}
 		}
@@ -82,9 +82,9 @@ func (svc *approvalSvc) decide(meta Meta, a *Approval, agent Agent, avail []acp.
 		return auto(acp.AllowOnce, "read_only", "read-only inside the workspace", "")
 	}
 	if rs := svc.ruleStore(); rs != nil {
-		if rules, err := rs.Rules(); err == nil {
+		if rules, err := rs.ApprovalRules(); err == nil {
 			if r, ok := matchRules(rules, subjectOf(*a, meta)); ok {
-				_ = rs.TouchRule(r.ID)
+				_ = rs.TouchApprovalRule(r.ID)
 				kind := acp.AllowOnce
 				if r.Decision == "reject" {
 					kind = acp.RejectOnce
@@ -122,7 +122,7 @@ var asksPerson = map[string]bool{"request_mode": true, "propose_rule": true}
 // the inbox, the Hub), which go ahead in plan mode too. delegate,
 // send_message, report, present and the rest are refused there as any
 // other change is (or asked, for an agent with a plan mode of its own).
-var busReads = map[string]bool{"list_teammates": true, "read_inbox": true, "wait_for_message": true, "consult": true,
+var busReads = map[string]bool{"list_agents": true, "list_teammates": true, "read_inbox": true, "wait_for_message": true, "consult": true,
 	"overview": true, "list_approvals": true, "read_messages": true, "session_summary": true}
 
 // paddockTool says whether a permission request is a call of one of
@@ -156,79 +156,9 @@ func paddockTool(a *Approval) (string, bool) {
 	return "", false
 }
 
-// decideSide answers every request of a side thread (Meta.SideOf): no one
-// is asked, since a side question must not ask for the person's attention.
-// What only reads goes ahead (unless the guard flags it); everything else
-// (an edit, a command that is not read-only, a mode or a question) is
-// refused, so that a side thread never changes anything.
-func decideSide(a *Approval) verdict {
-	kind, reason := acp.RejectOnce, "a side question only reads: it must not change anything"
-	if a.Type == ApprovalPermission && a.ReadOnly && len(a.Danger) == 0 {
-		kind, reason = acp.AllowOnce, "side question: read-only"
-	}
-	res := Resolution{ID: a.ID, Type: a.Type, Auto: true, By: "side", Reason: reason}
-	if o, ok := acp.PickOption(a.Options, kind); ok {
-		res.Outcome, res.OptionID, res.Kind = "selected", o.OptionID, o.Kind
-		return verdict{outcome: acp.Selected(o.OptionID), res: res}
-	}
-	res.Outcome = "cancelled"
-	return verdict{outcome: acp.Cancelled(), res: res}
-}
-
-// decideSecretary answers every request of the Hub's secretary (Meta.Role
-// RoleSecretary): no one is asked, since the secretary is there to spare
-// the person questions. Its own `paddock` tools go ahead (they check what
-// the secretary may do themselves), so do reads, read-only commands and
-// edits of the files in its own folder (NOTES.md, its memory), unless the
-// guard flags them; everything else is refused, and so is any mode
-// request or question: the secretary never changes its own permissions.
-func decideSecretary(meta Meta, a *Approval) verdict {
-	kind, reason := acp.RejectOnce, "the secretary may only read, keep its notes and use its paddock tools"
-	tool, title := strings.ToLower(a.Tool), strings.ToLower(a.Title)
-	switch {
-	case a.Type != ApprovalPermission || len(a.Danger) > 0:
-	case strings.HasPrefix(tool, "mcp__paddock__") || strings.HasPrefix(title, "mcp__paddock__") ||
-		(a.Kind == "" || a.Kind == "other") && a.Command == "" && strings.HasPrefix(title, "paddock"),
-		codexPaddockCall(a):
-		kind, reason = acp.AllowOnce, "secretary: its own tools"
-	case a.ReadOnly:
-		kind, reason = acp.AllowOnce, "secretary: read-only"
-	case editKinds[a.Kind] && a.Kind != "delete" && len(a.Paths) > 0 && allWithin(a.Paths, workspace(meta)):
-		kind, reason = acp.AllowOnce, "secretary: its notes"
-	}
-	res := Resolution{ID: a.ID, Type: a.Type, Auto: true, By: RoleSecretary, Reason: reason}
-	if o, ok := acp.PickOption(a.Options, kind); ok {
-		res.Outcome, res.OptionID, res.Kind = "selected", o.OptionID, o.Kind
-		return verdict{outcome: acp.Selected(o.OptionID), res: res}
-	}
-	res.Outcome = "cancelled"
-	return verdict{outcome: acp.Cancelled(), res: res}
-}
-
-// decideAdvisor answers every request of a team's advisor (Meta.Role
-// RoleAdvisor): no one is asked, since an advisor must never wait on the
-// person, and it never changes anything. Reads and read-only commands
-// inside its workspace (the team's project folder) go ahead, unless the
-// guard flags them; every edit, every command that is not read-only,
-// anything outside, any fetch, any mode request or question is refused.
-// It has no `paddock` tools to call.
-func decideAdvisor(meta Meta, a *Approval) verdict {
-	kind, reason := acp.RejectOnce, "the advisor only reads: it must not change anything"
-	if a.Type == ApprovalPermission && len(a.Danger) == 0 && readsInside(a, workspace(meta)) {
-		kind, reason = acp.AllowOnce, "advisor: read-only inside the workspace"
-	}
-	res := Resolution{ID: a.ID, Type: a.Type, Auto: true, By: RoleAdvisor, Reason: reason}
-	if o, ok := acp.PickOption(a.Options, kind); ok {
-		res.Outcome, res.OptionID, res.Kind = "selected", o.OptionID, o.Kind
-		return verdict{outcome: acp.Selected(o.OptionID), res: res}
-	}
-	res.Outcome = "cancelled"
-	return verdict{outcome: acp.Cancelled(), res: res}
-}
-
 // codexPaddockCall: Codex (through ACP) asks permission for an MCP tool
 // call as kind "execute", titled "<server>: <tool>", with _meta
-// is_mcp_tool_call true. It is the secretary's own paddock tool only when
+// is_mcp_tool_call true. It is a Bot's own paddock tool (ownPaddockCall) only when
 // the meta says it is an MCP call, the server (the meta's, when it names
 // one, else the title's) is `paddock`, and nothing in it is a command: a
 // shell command merely titled "paddock: ..." is not.
@@ -455,7 +385,7 @@ func (svc *approvalSvc) NodeApproval(a Approval) {
 	}
 	svc.enrich(&a)
 	hits := svc.guard.Check(a.Facts, guardScope(meta))
-	rules, err := rs.Rules()
+	rules, err := rs.ApprovalRules()
 	if err != nil {
 		return
 	}
@@ -463,7 +393,7 @@ func (svc *approvalSvc) NodeApproval(a Approval) {
 	if !ok || r.Decision != "reject" && len(hits) > 0 {
 		return
 	}
-	_ = rs.TouchRule(r.ID)
+	_ = rs.TouchApprovalRule(r.ID)
 	d := acp.AllowOnce
 	if r.Decision == "reject" {
 		d = acp.RejectOnce

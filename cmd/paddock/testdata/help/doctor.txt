@@ -1,0 +1,8 @@
+paddock doctor: print this machine's diagnostics to paste into a report
+
+Usage:
+  paddock doctor [--session ID]
+
+Versions, agent programs, the pool's accounts by state, settings, the log's
+recent errors and records, the last routes (all redacted).
+  --session ID   add one conversation's events by kind and time

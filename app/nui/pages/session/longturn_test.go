@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -20,7 +21,7 @@ import (
 // searches, three delegates that started teammates), about 20 of them
 // answered approvals, one failed; busy, the last call still runs.
 type longTurn struct {
-	*client.Mock
+	*sample.Mock
 	busy bool
 }
 
@@ -84,7 +85,7 @@ func longTurnItems(now time.Time, busy bool) []client.Item {
 func TestLongTurnOneScreen(t *testing.T) {
 	for _, busy := range []bool{false, true} {
 		t.Run(fmt.Sprint("busy=", busy), func(t *testing.T) {
-			a := convApp(t, longTurn{Mock: client.NewMock(false), busy: busy}, "en")
+			a := convApp(t, longTurn{Mock: sample.New(false), busy: busy}, "en")
 			a.SaveSettings(func(s *nui.Settings) { s.TurnsOpen = false }) // as by default
 			tt := ui.NewTester(a.View, 1440, 900)
 			frames(tt, 3)
@@ -131,11 +132,11 @@ func TestLongTurnShots(t *testing.T) {
 	}{{"wide-done", false, false}, {"wide-running", false, true}, {"phone-done", true, false}, {"phone-running", true, true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			client.SetLanguage("zh", false)
-			src := longTurn{Mock: client.NewMock(false), busy: tc.busy}
+			src := longTurn{Mock: sample.New(false), busy: tc.busy}
 			var a *nui.App
 			w, h := 1440, 900
 			if tc.phone {
-				a, _ = newAppOn(t, func(*client.Mock) client.Source { return src }, "/session/a-backend", true)
+				a, _ = newAppOn(t, func(*sample.Mock) client.Source { return src }, "/session/a-backend", true)
 				nui.SetLang("zh")
 				t.Cleanup(func() { nui.SetLang("en") })
 				w, h = 360, 780

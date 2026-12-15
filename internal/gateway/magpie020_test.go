@@ -3,32 +3,15 @@ package gateway
 import (
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"paddock/internal/config"
 	"paddock/internal/pool"
 )
-
-// gwOf is a gateway on cfg and its server, for tests that look at the
-// accounts' state after a request.
-func gwOf(t *testing.T, cfg *config.Config) (*Gateway, *httptest.Server) {
-	t.Helper()
-	f := false
-	cfg.Discover = &f
-	g, errs := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	for _, e := range errs {
-		t.Fatal(e)
-	}
-	s := httptest.NewServer(g.Handler())
-	t.Cleanup(s.Close)
-	return g, s
-}
 
 // A compaction goes where its conversation goes: the lead's group, not
 // the titles group a title request goes to.
@@ -63,22 +46,22 @@ func TestCompactionGoesWithItsConversation(t *testing.T) {
 func TestImportDropsCandidatesOfAbsentAccounts(t *testing.T) {
 	g, _, _ := rulesGW(t, config.Group{ID: "g", Models: []string{"a/m"}})
 	file := RoutingFile{Version: RoutingVersion, Groups: []config.Group{
-		{ID: "x", Models: []string{"a/m", "b/n"}, Seats: []config.GroupSeat{
+		{ID: "x", Models: []string{"a/m", "b/n"}, Slots: []config.GroupSlot{
 			{Ref: "a/m", Account: "key1"}, {Ref: "a/m", Account: "elsewhere"}, {Ref: "b/n", Account: "gone"}}},
-		{ID: "y", Models: []string{"a/m"}, Seats: []config.GroupSeat{{Ref: "a/m", Account: "nobody"}}},
+		{ID: "y", Models: []string{"a/m"}, Slots: []config.GroupSlot{{Ref: "a/m", Account: "nobody"}}},
 	}}
 	pv, err := g.Import(importReq{File: file, Apply: true})
 	if err != nil {
 		t.Fatalf("import refused: %v", err)
 	}
-	if len(pv.NoAccount) != 3 || pv.NoAccount[0] != (MissingSeat{Group: "x", Ref: "a/m", Account: "elsewhere"}) {
+	if len(pv.NoAccount) != 3 || pv.NoAccount[0] != (MissingSlot{Group: "x", Ref: "a/m", Account: "elsewhere"}) {
 		t.Fatalf("left out %+v", pv.NoAccount)
 	}
 	if !same(pv.Dropped, []string{"y"}) || !pv.Applied {
 		t.Fatalf("preview %+v", pv)
 	}
 	x, ok := g.configured("x")
-	if !ok || len(x.Seats) != 1 || x.Seats[0] != (config.GroupSeat{Ref: "a/m", Account: "key1"}) || !same(x.Models, []string{"a/m"}) {
+	if !ok || len(x.Slots) != 1 || x.Slots[0] != (config.GroupSlot{Ref: "a/m", Account: "key1"}) || !same(x.Models, []string{"a/m"}) {
 		t.Fatalf("x %+v", x)
 	}
 }
@@ -98,10 +81,7 @@ func TestUnreachedRestsNobody(t *testing.T) {
 		good(w, r)
 	}))
 	defer up.Close()
-	old := unreachedPause
-	unreachedPause = time.Millisecond
-	t.Cleanup(func() { unreachedPause = old })
-	g, s := gwOf(t, &config.Config{Providers: []config.Provider{{ID: "a", Kind: "anthropic", BaseURL: up.URL, Keys: []string{"k1"}, Models: []string{"m"}}}})
+	g, s := newGateway(t, &config.Config{Providers: []config.Provider{{ID: "a", Kind: "anthropic", BaseURL: up.URL, Keys: []string{"k1"}, Models: []string{"m"}}}})
 	code, body := post(t, s.URL+"/v1/messages", `{"model":"a/m","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`)
 	if code != 200 || !strings.Contains(body, "Hello") || hits.Load() != 2 {
 		t.Fatalf("status %d, %d hits: %s", code, hits.Load(), body)
@@ -128,7 +108,7 @@ func TestOverloadRestsTheModelOnly(t *testing.T) {
 		good(w, r)
 	}))
 	defer up.Close()
-	g, s := gwOf(t, &config.Config{Providers: []config.Provider{{ID: "a", Kind: "anthropic", BaseURL: up.URL, Keys: []string{"k1"}, Models: []string{"busy", "calm"}}}})
+	g, s := newGateway(t, &config.Config{Providers: []config.Provider{{ID: "a", Kind: "anthropic", BaseURL: up.URL, Keys: []string{"k1"}, Models: []string{"busy", "calm"}}}})
 	if code, _ := post(t, s.URL+"/v1/messages", `{"model":"a/busy","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`); code != 529 {
 		t.Fatalf("busy: %d", code)
 	}
@@ -152,7 +132,7 @@ func TestRelayedCutIsTold(t *testing.T) {
 		)
 	}))
 	defer up.Close()
-	_, s := gwOf(t, &config.Config{Providers: []config.Provider{{ID: "a", Kind: "anthropic", BaseURL: up.URL, Keys: []string{"k1"}, Models: []string{"m"}}}})
+	_, s := newGateway(t, &config.Config{Providers: []config.Provider{{ID: "a", Kind: "anthropic", BaseURL: up.URL, Keys: []string{"k1"}, Models: []string{"m"}}}})
 	_, body := post(t, s.URL+"/v1/messages", `{"model":"a/m","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`)
 	if !strings.Contains(body, "Hel") || !strings.Contains(body, "event: error") {
 		t.Fatalf("no error at the cut: %s", body)

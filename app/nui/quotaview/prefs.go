@@ -219,3 +219,40 @@ func PausedText(a client.Account) string {
 	}
 	return nui.T("Paused: Paddock routes nothing to it until it is resumed.")
 }
+
+// PriorityNames are the priorities' names, English: 先用 / 正常 / 最后用.
+var PriorityNames = map[string]string{"first": "Use first", "": "Normal priority", "last": "Use last"}
+
+// PriorityMenu is a's priority as a small menu button (an account's row
+// on the Quotas page): it shows the choice and changes it.
+func PriorityMenu(c *ui.Context, p *nui.Page, w *client.Workspace, a client.Account) ui.Element {
+	k := nui.Tok(c)
+	v := Priority(p.App, a)
+	b := ui.ButtonBase(c.Key("prio:"+a.ID)).Height(24).Padding(0, 8).Gap(4).Radius(6).Background(k.Well).Shrink(0).
+		Label(nui.T("Priority")).Tooltip(nui.T("Among {0}'s accounts; a group's model order stays as it is", a.Provider))
+	if v != "" {
+		b.Background(k.AccentSoft)
+	}
+	b.Children(func() {
+		col := k.Text2
+		if v != "" {
+			col = k.AccentInk
+		}
+		ui.Text(c, nui.T(PriorityNames[v])).FontSize(nui.FS2xs).FontWeight(600).TextColor(col).SingleLine()
+		if canSetPrefs(p, w, a) {
+			nui.Icon(c, "chevron.down", 9).TextColor(k.Text3)
+		}
+	})
+	if !canSetPrefs(p, w, a) || prioBusy[a.ID] {
+		b.Disabled(true)
+		return b
+	}
+	b.PopoverMenuButton(func(m *ui.Menu) {
+		for _, pr := range []string{"first", "", "last"} {
+			if m.Item(nui.T(PriorityNames[pr])).Checked(pr == v).Chosen() && pr != v {
+				setPriority(p, a, pr)
+			}
+		}
+	}, MenuLook(c))
+	return b
+}

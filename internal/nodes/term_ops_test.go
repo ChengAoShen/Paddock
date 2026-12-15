@@ -146,12 +146,12 @@ func TestNodeTerminalsAndOps(t *testing.T) {
 	dir := sshSetup(t, "Work-Station", srv, priv)
 	hub := startHubWith(t, dir, node.port(), func(o *agentd.Options) { o.CheckoutDir = hubCheckouts })
 	ctx := context.Background()
-	_, err = hub.h.AddSSH(ctx, "Work-Station", "", "")
+	_, err = hub.h.AddSSHPassword(ctx, "Work-Station", "", "", "")
 	var uh *UnknownHostError
 	if !errors.As(err, &uh) {
 		t.Fatalf("want unknown host first: %v", err)
 	}
-	if _, err := hub.h.AddSSH(ctx, "Work-Station", "", uh.Fingerprint); err != nil {
+	if _, err := hub.h.AddSSHPassword(ctx, "Work-Station", "", uh.Fingerprint, ""); err != nil {
 		t.Fatal(err)
 	}
 	api := httptest.NewServer(hub.m.Handler())

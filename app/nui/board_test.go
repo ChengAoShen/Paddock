@@ -80,13 +80,18 @@ func TestShortPaths(t *testing.T) {
 }
 
 // TestBoardToolbarFits: at every width from 1080 to 1920, in English and
-// Chinese, nothing in the board's toolbar overlaps.
+// Chinese, nothing in the board's toolbar overlaps. -short looks every
+// 120 DIPs, the ends included.
 func TestBoardToolbarFits(t *testing.T) {
+	step := 40
+	if testing.Short() {
+		step = 120
+	}
 	for _, lang := range []string{"en", "zh"} {
 		for _, view := range []string{"graph", "columns", "timeline"} {
 			a, _ := newApp(t, "/board?view="+view)
 			a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
-			for w := 1080; w <= 1920; w += 40 {
+			for w := 1080; w <= 1920; w += step {
 				tt := ui.NewTester(a.View, w, 900)
 				tt.Frame()
 				tt.Frame()

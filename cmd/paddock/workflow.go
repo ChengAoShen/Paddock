@@ -1,16 +1,7 @@
 package main
 
-// Workflow commands (they talk to the running agentd):
-//
-//	paddock workflow list                         built-in and saved workflows
-//	paddock workflow start [flags] WORKFLOW "goal" start one (a kind or a saved id)
-//	paddock workflow runs [--status S] [--workflow W] [--rule R]
-//	paddock workflow show RUN
-//	paddock workflow stop|pause|resume RUN
-//	paddock workflow continue|end APPROVAL        answer a limit approval
-//
-// What starts work by itself is a rule (rule.go); schedule and trigger
-// are their old names and only say so.
+// paddock workflows: start and follow workflows (they talk to the
+// running agentd). What starts work by itself is a rule (rule.go).
 
 import (
 	"context"
@@ -25,41 +16,32 @@ import (
 
 	"paddock/internal/agentd"
 	"paddock/internal/config"
-	"paddock/internal/planner"
 	"paddock/internal/team"
 	"paddock/internal/workflow"
 )
 
+const workflowUsage = `paddock workflows: start and follow workflows: goals, pipelines
+
+Usage:
+  paddock workflows [list] [--json]                 built-in and saved workflows
+  paddock workflows start [FLAGS] WORKFLOW "goal"   start one (a kind or a saved id)
+  paddock workflows runs [--status S] [--workflow W] [--rule R] [-n N] [--json]
+  paddock workflows show RUN [--json]
+  paddock workflows stop|pause|resume RUN
+  paddock workflows continue|end APPROVAL           answer a limit approval
+
+workflows start flags:
+  --dir D | --project P      where (default .)
+  --agent A [--model M]      the lead, or the goal's agent
+  --stage name=agent[:model]=prompt   a pipeline stage (repeatable, in order)
+  --max-iterations N, --max-cost USD, --max-time 2h   limits
+  --yes                      approve every permission request of the agents
+  --title T
+They need the Hub's agent service (paddock hub start).`
+
 func init() {
-	register("workflow", "start and follow workflows: goals, pipelines (needs agentd)", runWorkflowCmd)
-	// The old names of `paddock rule`.
-	registerHidden("schedule", "schedule: an old name; use paddock rule", movedToRule)
-	registerHidden("trigger", "trigger: an old name; use paddock rule", movedToRule)
-}
-
-func movedToRule(cfg *config.Config, log *slog.Logger, args []string) {
-	fmt.Fprintln(os.Stderr, "schedules and triggers are rules now: paddock rule list | add | rm | run | enable | disable (paddock help rule)")
-	os.Exit(2)
-}
-
-// startWorkflows opens the workflow engine on agentd (routes, scheduler,
-// triggers); the returned func closes it.
-func startWorkflows(cfg *config.Config, log *slog.Logger, m *agentd.Manager, h *team.Hub) func() {
-	if h == nil {
-		return func() {}
-	}
-	p := planner.Install(m, h, "http://"+cfg.Listen, nil)
-	e, err := workflow.Install(m, h, workflow.Options{
-		Home:       config.Home(),
-		Log:        log,
-		IdleQuotas: workflow.GatewayIdleQuotas("http://" + cfg.Listen),
-	})
-	if err != nil {
-		log.Warn("workflow engine unavailable", "err", err)
-		return func() {}
-	}
-	stopEvents := p.StartRunner(e.DispatchEvent, e.EventRunState)
-	return func() { stopEvents(); _ = e.Close() }
+	register(&command{name: "workflows", group: groupWork, usage: workflowUsage,
+		summary: "start and follow workflows: goals, pipelines", run: runWorkflowCmd})
 }
 
 // agentdBase is the running agentd's API: PADDOCK_AGENTD (as paddock goal
@@ -67,7 +49,7 @@ func startWorkflows(cfg *config.Config, log *slog.Logger, m *agentd.Manager, h *
 func agentdBase() string {
 	addr := agentdAddr()
 	if !agentd.NewRemote(addr).Ping(context.Background()) {
-		fatal("agentd is not running at %s (start it with `paddock agentd`, or set PADDOCK_AGENTD)", addr)
+		fatal("the Hub's agent service is not running at %s (start it with `paddock hub start`, or set PADDOCK_AGENTD)", addr)
 	}
 	return agentdURL()
 }
@@ -135,14 +117,22 @@ func (s *startFlags) where() (project, dir string) {
 }
 
 func runWorkflowCmd(cfg *config.Config, log *slog.Logger, args []string) {
-	if len(args) == 0 {
-		fatal("usage: paddock workflow list | start | runs | show | stop | pause | resume | continue | end")
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		args = append([]string{"list"}, args...)
 	}
 	base := agentdBase()
 	switch args[0] {
-	case "list":
+	case "list", "ls":
+		_, flags := parseArgs(args[1:], nil, "json")
 		var list []workflow.Definition
 		apiDo("GET", base+"/v1/workflows", nil, &list)
+		if has(flags, "json") {
+			if list == nil {
+				list = []workflow.Definition{}
+			}
+			printJSON(list)
+			return
+		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 		for _, d := range list {
 			src := "saved"
@@ -153,13 +143,13 @@ func runWorkflowCmd(cfg *config.Config, log *slog.Logger, args []string) {
 		}
 		tw.Flush()
 	case "start":
-		fs := flag.NewFlagSet("workflow start", flag.ExitOnError)
+		fs := flag.NewFlagSet("workflows start", flag.ExitOnError)
 		var sf startFlags
 		sf.add(fs)
 		fs.Usage = func() {
-			fmt.Fprintln(os.Stderr, `usage: paddock workflow start [flags] WORKFLOW "goal"
-  e.g. paddock workflow start goal "make the tests pass"
-       paddock workflow start pipeline "add a settings page"`)
+			fmt.Fprintln(os.Stderr, `usage: paddock workflows start [FLAGS] WORKFLOW "goal"
+  e.g. paddock workflows start goal "make the tests pass"
+       paddock workflows start pipeline "add a settings page"`)
 			fs.PrintDefaults()
 		}
 		_ = fs.Parse(args[1:])
@@ -180,28 +170,41 @@ func runWorkflowCmd(cfg *config.Config, log *slog.Logger, args []string) {
 		var r workflow.Run
 		apiDo("POST", base+"/v1/workflows/start", req, &r)
 		fmt.Printf("run %s (%s) started\n", r.ID, r.Kind)
-		fmt.Printf("follow: paddock workflow show %s\n", r.ID)
+		fmt.Printf("follow: paddock workflows show %s\n", r.ID)
 	case "runs":
-		fs := flag.NewFlagSet("workflow runs", flag.ExitOnError)
+		fs := flag.NewFlagSet("workflows runs", flag.ExitOnError)
 		status := fs.String("status", "", "only runs with this status")
 		wf := fs.String("workflow", "", "only runs of this workflow")
 		rule := fs.String("rule", "", "only runs of this rule")
 		n := fs.Int("n", 30, "how many")
+		asJSON := fs.Bool("json", false, "print JSON")
 		_ = fs.Parse(args[1:])
 		q := url.Values{"status": {*status}, "workflow": {*wf}, "rule": {*rule}, "limit": {fmt.Sprint(*n)}}
 		var list []workflow.Run
 		apiDo("GET", base+"/v1/workflows/runs?"+q.Encode(), nil, &list)
+		if *asJSON {
+			if list == nil {
+				list = []workflow.Run{}
+			}
+			printJSON(list)
+			return
+		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 		for _, r := range list {
 			fmt.Fprintf(tw, "%s\t%s%s\t%s\t%d\t$%.2f\t%s\t%s\n", r.ID, r.Kind, badgeText(r.Badges), r.Status, r.Iteration, r.Cost, r.Started.Local().Format("01-02 15:04"), r.Name)
 		}
 		tw.Flush()
 	case "show":
-		if len(args) < 2 {
-			fatal("usage: paddock workflow show RUN")
+		pos, flags := parseArgs(args[1:], nil, "json")
+		if len(pos) != 1 {
+			usageFail("paddock workflows show RUN [--json]")
 		}
 		var r workflow.Run
-		apiDo("GET", base+"/v1/workflows/runs/"+args[1], nil, &r)
+		apiDo("GET", base+"/v1/workflows/runs/"+pos[0], nil, &r)
+		if has(flags, "json") {
+			printJSON(r)
+			return
+		}
 		fmt.Printf("%s  %s%s  %s", r.ID, r.Kind, badgeText(r.Badges), r.Status)
 		if r.Reason != "" {
 			fmt.Printf(" (%s)", r.Reason)
@@ -211,18 +214,18 @@ func runWorkflowCmd(cfg *config.Config, log *slog.Logger, args []string) {
 			fmt.Printf("  %2d %-9s %-8s %-9s %s %s\n", s.N, s.Kind, s.Status, s.Verdict, s.Session, firstLineOf(s.Summary, 80))
 		}
 		if r.Approval != "" {
-			fmt.Printf("waiting: paddock workflow continue %s   (or: paddock workflow end %s)\n", r.Approval, r.Approval)
+			fmt.Printf("waiting: paddock workflows continue %s   (or: paddock workflows end %s)\n", r.Approval, r.Approval)
 		}
 	case "stop", "pause", "resume":
 		if len(args) < 2 {
-			fatal("usage: paddock workflow %s RUN", args[0])
+			usageFail("paddock workflows %s RUN", args[0])
 		}
 		var r workflow.Run
 		apiDo("POST", base+"/v1/workflows/runs/"+args[1]+"/"+args[0], map[string]any{}, &r)
 		fmt.Printf("run %s: %s\n", r.ID, r.Status)
 	case "continue", "end":
 		if len(args) < 2 {
-			fatal("usage: paddock workflow %s APPROVAL", args[0])
+			usageFail("paddock workflows %s APPROVAL", args[0])
 		}
 		d := "continue"
 		if args[0] == "end" {
@@ -232,7 +235,7 @@ func runWorkflowCmd(cfg *config.Config, log *slog.Logger, args []string) {
 		apiDo("POST", base+"/v1/workflows/approvals/"+args[1]+"/answer", workflow.AnswerRequest{Decision: d}, &r)
 		fmt.Printf("run %s: %s\n", r.ID, r.Status)
 	default:
-		fatal("unknown workflow command %q", args[0])
+		unknownSub("workflows", args[0])
 	}
 }
 

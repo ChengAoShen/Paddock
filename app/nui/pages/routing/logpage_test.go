@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -18,7 +19,7 @@ func TestRecentRequestsPaged(t *testing.T) {
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
 	t.Cleanup(func() { nui.SyncReads = false })
-	m := client.NewMock(false)
+	m := sample.New(false)
 	b := nui.NewSourceBackend(logSource{m}, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/routing", Sync: true})
@@ -53,7 +54,7 @@ func TestRecentRequestsPaged(t *testing.T) {
 	}
 }
 
-type logSource struct{ *client.Mock }
+type logSource struct{ *sample.Mock }
 
 func (s logSource) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := s.Mock.Workspace(ctx)

@@ -12,19 +12,22 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/kit/grid"
 )
 
-// The new default computer layout (0.0.21): the Secretary down the left
-// (cols 1–2, all three rows); cols 3–4 Needs you, Organization, Running;
-// cols 5–6 Quota, Request routes, Plan. Rows are 2/2/1 high. A stored
-// layout is left alone; only nothing stored, and Reset, give the default.
+// The default computer layout (0.0.22): the Secretary down the left
+// (cols 1–2, five rows), the reports beside it (cols 3–6, three rows,
+// the largest widget), Needs you and Quota under them; Organization,
+// Request routes, Running and Plan below. A stored layout is left alone;
+// only nothing stored, and Reset, give the default.
 func TestDefaultDeskLayout(t *testing.T) {
 	want := []grid.Placement{
 		at("bot", 0, 0, 2, 5),
-		at("needs", 2, 0, 2, 2), at("org", 2, 2, 2, 2), at("running", 2, 4, 2, 1),
-		at("quota", 4, 0, 2, 2), at("routes", 4, 2, 2, 2), at("plan", 4, 4, 2, 1),
+		at("reports", 2, 0, 4, 3),
+		at("needs", 2, 3, 2, 2), at("quota", 4, 3, 2, 2),
+		at("org", 0, 5, 2, 2), at("routes", 2, 5, 2, 2), at("running", 4, 5, 2, 1), at("plan", 4, 6, 2, 1),
 	}
 	if got := defaultDesk(); !slices.Equal(got, want) {
 		t.Fatalf("default: %+v", got)
@@ -40,18 +43,18 @@ func TestDefaultDeskLayout(t *testing.T) {
 	if l := layoutOf(s, false); !slices.Equal(l, grid.Fit(defaultDesk(), deskCols)) {
 		t.Fatalf("reset: %+v", l)
 	}
-	// The phone's default is as it was.
-	if got := defaultPhone(); got[0].Kind != "needs" || len(got) != 9 {
+	// The phone's default starts with the reports.
+	if got := defaultPhone(); got[0].Kind != "reports" || len(got) != 10 {
 		t.Fatalf("phone default changed: %+v", got)
 	}
 }
 
-func botOnHome(t *testing.T) (*nui.App, *client.Mock, *ui.Tester) {
+func botOnHome(t *testing.T) (*nui.App, *sample.Mock, *ui.Tester) {
 	t.Helper()
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
-	m := client.NewMock(false)
+	m := sample.New(false)
 	m.SetSecretary(true)
 	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: "/home", Sync: true})
@@ -66,7 +69,7 @@ func botOnHome(t *testing.T) (*nui.App, *client.Mock, *ui.Tester) {
 	return a, m, tt
 }
 
-func userItems(t *testing.T, m *client.Mock, session string) []client.Item {
+func userItems(t *testing.T, m *sample.Mock, session string) []client.Item {
 	t.Helper()
 	d, err := m.Session(context.Background(), session)
 	if err != nil {
@@ -151,7 +154,7 @@ func TestBotWidgetComposerOnlyWhenOn(t *testing.T) {
 		nui.SetLang("en")
 		client.SetLanguage("en", true)
 		nui.SyncReads = true
-		m := client.NewMock(false)
+		m := sample.New(false)
 		m.SetSecretary(on)
 		b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
 		a := nui.New(b, nui.Options{Start: "/home", Sync: true})
@@ -159,10 +162,10 @@ func TestBotWidgetComposerOnlyWhenOn(t *testing.T) {
 		for range 4 {
 			tt.Frame()
 		}
-		has := tt.HasText("New task")
+		has := tt.HasText("New project")
 		says := tt.HasText("It watches every team once it is on; it uses quota only then.")
 		if has != on || says == on {
-			t.Errorf("Secretary on=%v: New task shown %v, explanation shown %v", on, has, says)
+			t.Errorf("Secretary on=%v: New project shown %v, explanation shown %v", on, has, says)
 		}
 		a.Close()
 		b.Close()

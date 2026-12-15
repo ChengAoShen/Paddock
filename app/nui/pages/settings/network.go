@@ -4,11 +4,13 @@ import (
 	"context"
 	"net/url"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // netForm is the Network section's own state: the proxy being edited.
@@ -19,6 +21,7 @@ type netForm struct {
 	saved   string // the saved address, with its password
 	noProxy string
 	msg     string
+	mu      sync.Mutex // the probe's goroutine writes testing and results
 	testing bool
 	results []client.ProxyResult
 }
@@ -68,13 +71,13 @@ func network(c *ui.Context, p *nui.Page, st *state) {
 			customProxy(c, p, f)
 		}
 		nui.SettingRow(c, nui.T("Test the connection"), "", func() {
-			if nui.Btn(c, nui.T("Test"), "", nui.BtnDefault, nui.BtnSm).Disabled(f.testing).Clicked() {
+			if nui.Btn(c, nui.T("Test"), "", nui.BtnDefault, nui.BtnSm).Disabled(f.isTesting()).Clicked() {
 				testProxy(p, f)
 			}
 		})
-		if len(f.results) > 0 {
+		if res := f.getResults(); len(res) > 0 {
 			ui.Column(c).Padding(8, 14, 10, 14).Gap(2).Children(func() {
-				for _, r := range f.results {
+				for _, r := range res {
 					proxyResult(c, r)
 				}
 			})
@@ -94,7 +97,7 @@ func customProxy(c *ui.Context, p *nui.Page, f *netForm) {
 	k := nui.Tok(c)
 	ui.Column(c).Padding(10, 14).Gap(8).Children(func() {
 		field := func(label string, v *string, hint string) {
-			ui.Row(c.Key(label)).MinHeight(36).Padding(0, 12).Gap(8).Radius(nui.RTile).Background(k.FieldBG).Border(1, k.FieldBorder).Children(func() {
+			kit.Field(c, ui.Row(c.Key(label)).MinHeight(36).Padding(0, 12).Gap(8), nui.RTile).Children(func() {
 				ui.Text(c, label).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
 				ui.TextInput(c, v).Placeholder(hint).Grow(1).MinWidth(0).FontSize(nui.FSSm).Font(nui.Mono).
 					Background(ui.Color{}).Border(0, ui.Color{}).Padding(0)
@@ -126,7 +129,10 @@ func saveProxy(p *nui.Page, f *netForm) {
 		return
 	}
 	s = client.CurrentProxy()
-	f.msg, f.saved, f.url, f.results = "", s.URL, client.RedactProxy(s.URL), nil
+	f.msg, f.saved, f.url = "", s.URL, client.RedactProxy(s.URL)
+	f.mu.Lock()
+	f.results = nil
+	f.mu.Unlock()
 	p.App.Reload(proxyKey)
 }
 
@@ -153,14 +159,32 @@ func proxyStatus(d nui.Data[client.ProxyStatus]) string {
 	return out
 }
 
+func (f *netForm) setResults(testing bool, rs []client.ProxyResult) {
+	f.mu.Lock()
+	f.testing, f.results = testing, rs
+	f.mu.Unlock()
+}
+
+func (f *netForm) isTesting() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.testing
+}
+
+func (f *netForm) getResults() []client.ProxyResult {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.results
+}
+
 // testProxy asks a neutral address and a vendor's API through the
 // setting in effect.
 func testProxy(p *nui.Page, f *netForm) {
-	f.testing, f.results = true, nil
-	go func() {
+	f.setResults(true, nil)
+	p.App.Background(func() {
 		rs := client.ProbeProxy(context.Background())
-		p.App.Update(func() { f.testing, f.results = false, rs })
-	}()
+		p.App.Update(func() { f.setResults(false, rs) })
+	})
 }
 
 func proxyResult(c *ui.Context, r client.ProxyResult) {

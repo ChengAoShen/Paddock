@@ -3,7 +3,6 @@ package gateway
 import (
 	"context"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,14 +25,7 @@ func TestCanceledRequestCharged(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer up.Close()
-	f := false
-	g, errs := New(&config.Config{Discover: &f, Providers: []config.Provider{{ID: "an", Kind: "anthropic", BaseURL: up.URL, Keys: []string{"k"}, Models: []string{"claude-sonnet-4"}}}},
-		slog.New(slog.NewTextHandler(io.Discard, nil)))
-	for _, e := range errs {
-		t.Fatal(e)
-	}
-	gw := httptest.NewServer(g.Handler())
-	defer gw.Close()
+	g, gw := newGateway(t, &config.Config{Providers: []config.Provider{{ID: "an", Kind: "anthropic", BaseURL: up.URL, Keys: []string{"k"}, Models: []string{"claude-sonnet-4"}}}})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	req, _ := http.NewRequestWithContext(ctx, "POST", gw.URL+"/v1/messages",

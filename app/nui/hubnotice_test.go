@@ -12,13 +12,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // awayHub is the sample as a paired Hub that stops answering while down
 // is set; Retry counts the Try again presses.
 type awayHub struct {
-	*client.Mock
+	*sample.Mock
 	down atomic.Bool
 	// poolDown: the Hub answers, its pool (gateway) does not.
 	poolDown atomic.Bool
@@ -27,7 +28,7 @@ type awayHub struct {
 }
 
 func newAwayHub() *awayHub {
-	return &awayHub{Mock: client.NewMock(false), ch: make(chan client.Change, 8)}
+	return &awayHub{Mock: sample.New(false), ch: make(chan client.Change, 8)}
 }
 
 func (h *awayHub) Changes(ctx context.Context) <-chan client.Change { return h.ch }

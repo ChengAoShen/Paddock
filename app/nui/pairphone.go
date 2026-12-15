@@ -34,6 +34,9 @@ type pairState struct {
 	compat    bool            // the long code shows, for phones before 0.0.8
 	resetting bool            // a new code comes after Paired with
 	pairedAt  time.Time       // when Paired with showed: its check draws from then
+	// seenBuild is the desktop window's frame (App.builds) that last built
+	// the code: one not built in the frame before was opened again.
+	seenBuild int
 }
 
 // PairedPhones counts the phones paired with the Hub.
@@ -48,20 +51,6 @@ func PairedPhones(w *client.Workspace) int {
 		}
 	}
 	return n
-}
-
-// EverPairedPhone: a phone has been paired with the Hub, revoked since or
-// not.
-func EverPairedPhone(w *client.Workspace) bool {
-	if w == nil {
-		return false
-	}
-	for _, d := range w.Devices {
-		if d.Perm != "" && d.Kind == "phone" {
-			return true
-		}
-	}
-	return false
 }
 
 // CanPairPhone: this app may show a pairing code (a computer, a backend
@@ -108,7 +97,6 @@ func (a *App) newPairingCode() {
 				return
 			}
 			a.pair.offer, a.pair.known = off, known
-			a.tick(off)
 		})
 	}
 	if a.opts.Sync || SyncReads {
@@ -178,22 +166,16 @@ func countdown(d time.Duration) string {
 	return fmt.Sprintf("%d:%02d", s/60, s%60)
 }
 
-// tick redraws each second while off is the code shown and unexpired, so
-// its countdown moves.
-func (a *App) tick(off *PairingOffer) {
-	if a.opts.Sync || SyncReads || off == nil {
-		return
-	}
-	go func() {
-		for time.Now().Before(off.Expires.Add(time.Second)) {
-			time.Sleep(time.Second)
-			gone := make(chan bool, 1)
-			a.Update(func() { gone <- a.pair.offer != off })
-			if <-gone {
-				return
-			}
+// countdownAt is the code's countdown at now, and how long until it
+// changes (TickText): it moves only while the code is drawn.
+func countdownAt(expires time.Time) func(now time.Time) (string, time.Duration) {
+	return func(now time.Time) (string, time.Duration) {
+		left := expires.Sub(now)
+		if left <= 0 {
+			return countdown(0), 0
 		}
-	}()
+		return countdown(left), left%time.Second + time.Millisecond
+	}
 }
 
 // PairBlock is Pair a phone, kept minimal: the code, large, with one line,
@@ -201,6 +183,11 @@ func (a *App) tick(off *PairingOffer) {
 // steps and where it works behind How to pair. Shown unasked only: why
 // it will not work from away (the relay is off). Once a phone pairs with
 // it, a check and who for a moment, then a new code.
+//
+// A code is asked for when the block shows with none. One that runs out
+// on screen shows Refresh: nothing asks the Hub for codes while the page
+// sits open. One that ran out while the block was away (another page) is
+// renewed as the block shows again: the person came back for a code.
 func (a *App) PairBlock(c *ui.Context) {
 	k := Tok(c)
 	w := a.Workspace()
@@ -220,7 +207,10 @@ func (a *App) PairBlock(c *ui.Context) {
 			return
 		}
 		paired := a.newlyPaired(w)
-		if paired == nil && !st.busy && st.err == "" && (st.offer == nil || time.Now().After(st.offer.Expires)) {
+		back := st.seenBuild != a.builds-1
+		st.seenBuild = a.builds
+		expired := st.offer != nil && !time.Now().Before(st.offer.Expires)
+		if paired == nil && !st.busy && st.err == "" && (st.offer == nil || expired && back) {
 			a.newPairingCode()
 		}
 		look := PairWaiting
@@ -232,6 +222,9 @@ func (a *App) PairBlock(c *ui.Context) {
 			}
 		case st.offer != nil && time.Now().Before(st.offer.Expires):
 			look = PairLive
+			// One frame as it runs out, for Refresh; the countdown till
+			// then moves as a drawing (TickText), not as frames.
+			c.After(time.Until(st.offer.Expires) + 10*time.Millisecond)
 		case st.offer != nil && !st.busy:
 			look = PairExpired
 		}
@@ -298,7 +291,7 @@ func (a *App) PairBlock(c *ui.Context) {
 				a.Toast(T("Copied"))
 			}
 			if off := st.offer; off != nil {
-				ui.Text(c, countdown(time.Until(off.Expires))).FontSize(FSXs).TextColor(k.Text3).Font(Mono)
+				TickText(c, FSXs, k.Text3, Mono, countdownAt(off.Expires))
 			}
 			if IconBtn(c, "arrow.uturn.backward", T("New code"), 12).Clicked() && !st.busy {
 				a.newPairingCode()

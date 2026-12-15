@@ -77,7 +77,7 @@ func view(c *ui.Context, p *nui.Page) {
 							parts = append(parts, nui.T("end-to-end encrypted"))
 						}
 						if w.Hub.RelayLimit {
-							parts = append(parts, nui.T("relay limit reached today"))
+							parts = append(parts, nui.RelayBusy())
 						}
 						if pn, ok := permName[w.Hub.Perm]; ok {
 							parts = append(parts, nui.T(pn))
@@ -98,21 +98,33 @@ func view(c *ui.Context, p *nui.Page) {
 			nui.PairRows(c, p)
 		})
 	}
-	// Resources, as the computer's sidebar groups them (SPEC §9): the
-	// phone's tabs are the work; everything else is here.
+	// The pages the tabs do not show, from the sidebar's table (names,
+	// icons, order): the rest of Work, the Resources, then Devices and
+	// Settings (SPEC §9).
+	work, res, end := nui.PhoneMeRows()
+	navRow := func(id string) {
+		n := nui.NavPageOf(id)
+		var trail func()
+		if id == "deliverables" {
+			trail = func() { nui.Faint(c, itoa(len(w.Deliverables))) }
+		}
+		row(n.Icon, n.Title(false), trail, n.Path)
+	}
+	nui.CardList(c, func() {
+		for _, id := range work {
+			navRow(id)
+		}
+	})
 	nui.GroupHead(c, nui.T("Resources"))
 	nui.CardList(c, func() {
-		row("gauge.with.dots.needle.50percent", nui.T("Quotas"), nil, "/quotas")
-		row("arrow.triangle.branch", nui.T("Routing"), nil, "/routing")
-		row("cpu", nui.T("Agent programs"), nil, "/agents")
-		row("laptopcomputer.and.iphone", nui.T("Devices"), nil, "/devices")
-		row("books.vertical", nui.T("Extensions"), nil, "/library")
+		for _, id := range res {
+			navRow(id)
+		}
 	})
 	nui.CardList(c, func() {
-		row("photo.on.rectangle", nui.T("Deliverables"), func() { nui.Faint(c, itoa(len(w.Deliverables))) }, "/deliverables")
-		// One row: its own name is its head (a "Settings" head over a
-		// "Settings" row said it twice).
-		row("gearshape", nui.T("Settings"), nil, "/settings")
+		for _, id := range end {
+			navRow(id)
+		}
 	}).MarginTop(8)
 	sample(c, p, w.Source)
 }

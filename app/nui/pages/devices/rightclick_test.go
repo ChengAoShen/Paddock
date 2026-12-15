@@ -3,12 +3,12 @@ package devices
 import (
 	"testing"
 
-	"paddock/app/client"
+	"paddock/app/client/sample"
 )
 
 // A paired device's row gives its "⋯" menu on a right click too.
 func TestPairedRowRightClick(t *testing.T) {
-	_, tt := pairApp(t, joinedSample{hubSample{Mock: client.NewMock(false)}})
+	_, tt := pairApp(t, joinedSample{hubSample{Mock: sample.New(false)}})
 	if err := tt.RightClick("iPhone"); err != nil {
 		t.Fatal(err)
 	}

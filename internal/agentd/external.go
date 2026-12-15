@@ -16,6 +16,10 @@ import (
 // stop (reject_once).
 const ApprovalWorkflowLimit = "workflow_limit"
 
+// ApprovalConfirm is a proposal the person confirms or dismisses (the
+// secretary's proposed rules and plan changes): "需要主人确认".
+const ApprovalConfirm = "confirm"
+
 // ExternalAnswer is called when a person answers an external item (one
 // or a batch, from any client: desktop, CLI, phone). req.Decision is the
 // picked option's id. It returns how the item ended (Outcome, OptionID,
@@ -36,7 +40,6 @@ func (svc *approvalSvc) AddExternal(a Approval, answer ExternalAnswer) error {
 	}
 	a.ext, a.ch = answer, nil
 	svc.addApproval(&a)
-	svc.feed(FeedApproval, a.Session, a)
 	return nil
 }
 
@@ -49,11 +52,11 @@ func (svc *approvalSvc) RemoveExternal(id string, res Resolution) bool {
 	}
 	delete(svc.pending, id)
 	svc.mu.Unlock()
+	svc.m.Changed(ChangeApproval)
 	res.ID, res.Type = a.ID, a.Type
 	if res.Outcome == "" {
 		res.Outcome = "cancelled"
 	}
-	svc.feed(FeedResolved, a.Session, res)
 	return true
 }
 
@@ -64,7 +67,14 @@ func (svc *approvalSvc) answerExternal(ctx context.Context, a *Approval, req Ans
 	if by == "" {
 		by = "user"
 	}
-	if by != "user" && by != "batch" {
+	switch {
+	case by == ByGrant:
+		// a standing grant of the person's: only what AnswerPolicy allows
+		if err := AnswerPolicy(*a, by, "", req.Decision); err != nil {
+			svc.addApproval(a)
+			return err
+		}
+	case by != "user" && by != "batch":
 		svc.addApproval(a)
 		return fmt.Errorf("%s items are answered by a person only", a.Type)
 	}
@@ -83,7 +93,9 @@ func (svc *approvalSvc) answerExternal(ctx context.Context, a *Approval, req Ans
 	req.Decision, req.By, req.Scope, req.Rule, req.RuleID = o.OptionID, by, "", nil, ""
 	res, err := a.ext(ctx, *a, req)
 	if err != nil {
-		svc.addApproval(a)
+		// It stays; unless its owner put it back already, changed (a
+		// proposal found stale says why).
+		svc.restoreApproval(a)
 		return err
 	}
 	res.ID, res.Type, res.By, res.Auto = a.ID, a.Type, by, false
@@ -93,7 +105,6 @@ func (svc *approvalSvc) answerExternal(ctx context.Context, a *Approval, req Ans
 	if strings.HasPrefix(o.Kind, "reject") && res.Reason == "" {
 		res.Reason = strings.TrimSpace(req.Reason)
 	}
-	svc.feed(FeedResolved, a.Session, res)
 	return nil
 }
 
@@ -115,4 +126,15 @@ func (m *Manager) AddExternal(a Approval, answer ExternalAnswer) error {
 // cancelled). It reports whether the item was pending.
 func (m *Manager) RemoveExternal(id string, res Resolution) bool {
 	return m.approvalSvc.RemoveExternal(id, res)
+}
+
+// restoreApproval puts a back on the queue, unless an item with its id is
+// there already.
+func (svc *approvalSvc) restoreApproval(a *Approval) {
+	svc.mu.Lock()
+	defer svc.mu.Unlock()
+	if svc.pending[a.ID] == nil {
+		svc.pending[a.ID] = a
+		svc.m.Changed(ChangeApproval)
+	}
 }

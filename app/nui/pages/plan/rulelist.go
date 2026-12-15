@@ -249,7 +249,7 @@ func moreMenu(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r clie
 type template struct {
 	label, desc string
 	rule        *client.AutoRule
-	event       *client.Event
+	event       *client.Deadline
 }
 
 // templates are the three of SPEC §5, in the page's language.
@@ -262,7 +262,7 @@ func templateList(w *client.Workspace, now time.Time) []template {
 	quota := client.AutoRule{When: client.AutoWhen{Kind: client.WhenIdleQuota},
 		What: client.AutoWhat{Do: client.DoTask, Text: nui.T("Quota that would go unused is about to reset. Take the next unfinished item from the project's plan or TODO and work on it.")}}
 	fri := friday(now)
-	ev := client.Event{Title: nui.T("Deliver by Friday"), StartPolicy: "before_deadline", DeadlineAt: fri, BufferMinutes: 24 * 60}
+	ev := client.Deadline{Title: nui.T("Deliver by Friday"), StartPolicy: "before_deadline", DeadlineAt: fri, BufferMinutes: 24 * 60}
 	if w != nil && len(w.Projects) > 0 {
 		ev.ProjectID = w.Projects[0].ID
 	}

@@ -31,12 +31,12 @@ func TestNodeApprovalsAndModes(t *testing.T) {
 	dir := sshSetup(t, "Work-Station", srv, priv)
 	hub := startHub(t, dir, node.port())
 	ctx := context.Background()
-	_, err = hub.h.AddSSH(ctx, "Work-Station", "", "")
+	_, err = hub.h.AddSSHPassword(ctx, "Work-Station", "", "", "")
 	var uh *UnknownHostError
 	if !errors.As(err, &uh) {
 		t.Fatalf("want unknown host first: %v", err)
 	}
-	if _, err := hub.h.AddSSH(ctx, "Work-Station", "", uh.Fingerprint); err != nil {
+	if _, err := hub.h.AddSSHPassword(ctx, "Work-Station", "", uh.Fingerprint, ""); err != nil {
 		t.Fatal(err)
 	}
 	// A guard pattern set on the Hub reaches the node.
@@ -75,7 +75,7 @@ func TestNodeApprovalsAndModes(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	rules, _ := hub.team.Store().Rules()
+	rules, _ := hub.team.Store().ApprovalRules()
 	if !strings.Contains(text, "perm: yes") || len(rules) != 1 || rules[0].Command != "go test *" {
 		t.Fatalf("always: %q %+v", text, rules)
 	}
@@ -168,7 +168,7 @@ func TestNodeApprovalsAndModes(t *testing.T) {
 		return m.PermissionMode == agentd.ModeAsk && m.ModeGrant == nil
 	})
 	_ = m3
-	var _ store.Rule
+	var _ store.ApprovalRule
 }
 
 func find(list []agentd.Approval, id string) (agentd.Approval, bool) {

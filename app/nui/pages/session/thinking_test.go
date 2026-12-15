@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -70,7 +71,7 @@ func TestSentGoesWhenQueued(t *testing.T) {
 // On a desktop the working state shows once, in the composer's row: the
 // list has no "Thinking…" line under the person's message (SPEC §4).
 func TestWorkingShownOnce(t *testing.T) {
-	a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+	a, _ := newAppOn(t, func(m *sample.Mock) client.Source {
 		return with{m, func(d *client.SessionDetail) {
 			d.Busy = true
 			d.Agent.Status = client.StatusRunning
@@ -98,7 +99,7 @@ func TestWorkingShownOnce(t *testing.T) {
 // line takes a shorter form that fits whole ("Working for 52 s", "52 s"),
 // not the long one cut to "Working f…", the one place saying it works.
 func TestWorkingLineFitsColumn(t *testing.T) {
-	a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+	a, _ := newAppOn(t, func(m *sample.Mock) client.Source {
 		return with{m, func(d *client.SessionDetail) {
 			d.Busy = true
 			d.Agent.Status = client.StatusRunning

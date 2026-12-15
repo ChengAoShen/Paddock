@@ -19,6 +19,7 @@ package session
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,8 +39,16 @@ func init() {
 // by session id), so a draft and the folds opened survive going elsewhere
 // and coming back, as the web keeps them in the page.
 type state struct {
+	// followSig, followAt, followBusy: what the conversation's end last
+	// showed and when, for followGlide (follow.go).
+	followSig         int
+	followAt          time.Time
+	followBusy        bool
 	secretaryOutcomes map[string]string
 	id                string
+	// colID is the column a sub-agent's conversation shows in when that
+	// is not its own id (a column opened before 0.0.22: subview.go).
+	colID string
 	// dir is the session's directory: paths under it show without it.
 	dir string
 	// marks are the answered approvals on their calls' rows, by item id
@@ -105,7 +114,10 @@ type state struct {
 	// filesHere says the conversation's files are on this machine: a
 	// path its text names can be shown in Finder (filelinks.go).
 	filesHere bool
-	forward   *forwardAsk
+	// home is the home folder of the machine the conversation runs on
+	// ("" when unknown): its tool calls' paths show it as ~ (toolrun.go).
+	home    string
+	forward *forwardAsk
 
 	// The message menu (right-click on an item, or its bar's button, or a
 	// phone's long press): the item it is open on.
@@ -126,32 +138,50 @@ type state struct {
 // stateOf is a session's page state.
 func stateOf(a *nui.App, id string) *state {
 	now := time.Now()
-	trimStates(a, now)
 	st := pageStateOf(a).states[id]
 	if st == nil {
 		st = &state{id: id, open: map[string]bool{}, phoneTab: "chat"}
 		st.md.ShareSelection = true
 		st.mdSoft.ShareSelection = true
 		pageStateOf(a).states[id] = st
+		pageStateOf(a).statesTrimmed = time.Time{} // one more: trim now
 	}
 	st.usedAt = now
+	trimStates(a, now)
 	return st
 }
 
 // States outlive their pages for the draft and the folds opened, but what
 // they cache for drawing (the Markdown views' images and layouts, the
 // older messages read from the Hub) was kept for every conversation ever
-// opened, for the life of the process. A state not shown for stateIdle
-// lets that go; it is made again when the conversation shows.
-const stateIdle = 10 * time.Minute
+// opened, for the life of the process. A state lets that go once it has
+// not shown for stateIdle, or once stateKeep others showed after it (a
+// person going through many conversations in a few minutes held 1.5–3 MB
+// for each); it is made again when the conversation shows. One shown now
+// (in a column) is used every frame and so is never let go.
+const (
+	stateIdle  = 10 * time.Minute
+	stateKeep  = 4
+	stateShown = 5 * time.Second
+)
 
 func trimStates(a *nui.App, now time.Time) {
-	if now.Sub(pageStateOf(a).statesTrimmed) < time.Minute {
+	ps := pageStateOf(a)
+	if now.Sub(ps.statesTrimmed) < time.Minute {
 		return
 	}
-	pageStateOf(a).statesTrimmed = now
-	for _, st := range pageStateOf(a).states {
-		if now.Sub(st.usedAt) >= stateIdle {
+	ps.statesTrimmed = now
+	byUse := make([]*state, 0, len(ps.states))
+	for _, st := range ps.states {
+		byUse = append(byUse, st)
+	}
+	slices.SortFunc(byUse, func(x, y *state) int { return y.usedAt.Compare(x.usedAt) })
+	for i, st := range byUse {
+		idle := now.Sub(st.usedAt)
+		if st.loadingOlder {
+			continue // older items on the way join what it holds
+		}
+		if idle >= stateIdle || (i >= stateKeep && idle >= stateShown) {
 			st.trim()
 		}
 	}
@@ -289,15 +319,17 @@ func shown(c *ui.Context, p *nui.Page, st *state, det *client.SessionDetail, w *
 		}
 	}
 	st.dir = det.Agent.Dir
+	// the home folder of the machine it runs on: its paths show as ~/…
+	st.home = nui.MachineHome(p.App, w, det.Agent.Device, det.Agent.Dir)
 	p.App.SessionShown(det.Agent.ID)
 	if sub := p.App.TakeSubSeek(det.Agent.ID); sub != "" {
-		// A sub-agent opened from anywhere (the sidebar, the board, ⌘K:
-		// nui.OpenAgent asks for its card): on the desktop its record,
-		// read-only, beside this conversation (subview.go); else, or when
-		// it has a conversation of its own, its card here.
+		// A sub-agent the workspace did not know yet, opened from
+		// anywhere (nui.OpenAgent asks for its card): on the desktop its
+		// own conversation, read-only, beside this one (subview.go); else
+		// its card here.
 		if id := subCardOf(det, w, sub); id != "" {
-			if !p.Phone && inProgramCard(det, id) {
-				openBeside(p.App, subColumnID(det.Agent.ID, id))
+			if own := subOf(det, w, id); !p.Phone && own != "" {
+				openBeside(p.App, own)
 			} else {
 				st.find.show = id // items.go opens it and scrolls to it
 			}
@@ -333,7 +365,7 @@ func shown(c *ui.Context, p *nui.Page, st *state, det *client.SessionDetail, w *
 
 func stopOnEscape(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
 	a := d.Agent
-	if !(d.Busy || a.Status == client.StatusRunning) || !escapeFree(p, st, d) {
+	if !(d.Busy || a.Status == client.StatusRunning) || a.Role == client.RoleSubagent || !escapeFree(p, st, d) {
 		return
 	}
 	if c.Shortcut(0, ui.KeyEscape) {
@@ -510,8 +542,7 @@ func drawer(c *ui.Context, open *bool, width float32, label string, body func())
 	k := nui.Tok(c)
 	nui.GuardDialog(c, open, nil, func(backdrop, panel ui.Element, _ *bool) {
 		backdrop.Background(k.ScrimSoft).Padding(nui.BarH+nui.InsetPx, nui.InsetPx, nui.InsetPx, nui.InsetPx).AlignItems(ui.End)
-		panel.Width(width).FillHeight().Radius(nui.RPanel).Clip().Background(k.SheetBG).Border(1, k.GlassBorder).
-			Shadow(0, 8, 32, 0, k.GlassShadow).Label(label)
+		kit.DialogPanel(c, panel.Width(width).FillHeight(), nui.RPanel).Clip().Label(label)
 		panel.Children(body)
 	})
 }

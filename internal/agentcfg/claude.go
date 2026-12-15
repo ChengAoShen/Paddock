@@ -11,10 +11,21 @@ import (
 
 var claudeAgent = &Agent{
 	ID: "claude", Name: "Claude Code", Icon: "claudecode", Bin: "claude",
-	// Claude Code 2.1.340, ACP adapter and built-in driver (2026-12-09)
+	// Claude Code 2.1.340 through Paddock's driver (2026-12-09)
 	Can:  &Can{Verified: "2.1.340", Sessions: true, Approvals: true, Diffs: true, ModelSwitch: true, TeamTools: true, LibraryMCP: true, Skills: true},
 	Docs: "https://code.claude.com/docs/en/setup", ToolsChanged: true,
-	ACP: []string{"npx", "-y", "@agentclientprotocol/claude-agent-acp"},
+	// Its conversations run through Paddock's own driver of its
+	// stream-json (internal/native/claude), the only way (docs/AGENTS.md).
+	Native: "claude",
+	// claude --resume <id> continues the same session id (unless
+	// --fork-session); --session-id starts one with an id we pick.
+	TUI: &TUI{Command: "claude", Resume: []string{"--resume", "{session}"}, New: []string{"--session-id", "{session}"},
+		Model: []string{"--model", "{model}"}},
+	Modes: &ModeMap{Ask: []string{"default"}, Edit: []string{"acceptEdits"}, Plan: []string{"plan"}, Bypass: []string{"bypassPermissions"},
+		// Claude Code's own auto mode (offered for some models and plans).
+		Auto: []string{"auto"},
+		// Direct, the program runs its own modes (docs/权限与通讯.md).
+		OwnModes: true},
 	Install: []Installer{
 		{Via: "script", OS: unix, Cmd: "curl -fsSL https://claude.ai/install.sh | bash"},
 		{Via: "script", OS: []string{"windows"}, Cmd: "irm https://claude.ai/install.ps1 | iex"},

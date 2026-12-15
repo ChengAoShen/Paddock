@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // legendButton is the "?" in the corner's row (overlays.go corner).
@@ -44,7 +45,7 @@ func (g *gview) legendBody() {
 	icon := func(name string, col ui.Color) func() { return func() { nui.Icon(c, name, 14).TextColor(col) } }
 	box := func(dashed bool, border ui.Color) func() {
 		return func() {
-			b := ui.Box(c).Size(24, 14).Radius(4).Border(1.5, border).Background(k.FrostBG)
+			b := kit.Fill(ui.Box(c).Size(24, 14), k.FrostBG, 4).Border(1.5, border)
 			if dashed {
 				b.BorderStyle(ui.BorderDashed)
 			}

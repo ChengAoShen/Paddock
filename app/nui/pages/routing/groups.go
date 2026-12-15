@@ -98,9 +98,9 @@ func (e *editor) move(i, j int) {
 func editorFor(g client.Group, mode string) *editor {
 	e := &editor{mode: mode, id: g.ID, name: g.ID, kind: "members", members: slices.Clone(g.Models), strategy: g.Strategy, fallback: g.Fallback, allowScarce: g.AllowScarce, crossVendor: g.CrossVendor,
 		switchBelow: g.SwitchBelow, switchAfter: g.SwitchAfter, defaultFor: slices.Clone(g.DefaultFor)}
-	if len(g.Seats) > 0 {
+	if len(g.Slots) > 0 {
 		e.members = nil
-		for _, st := range g.Seats {
+		for _, st := range g.Slots {
 			e.members, e.accts = append(e.members, st.Ref), append(e.accts, st.Account)
 		}
 	}
@@ -451,17 +451,17 @@ func (e *editor) group(g0 *client.Group) client.Group {
 		if !slices.Contains(g.Models, m) {
 			g.Models = append(g.Models, m)
 		}
-		st := client.GroupSeat{Ref: m, Account: e.accts[i]}
+		st := client.GroupSlot{Ref: m, Account: e.accts[i]}
 		if strings.HasPrefix(m, "group/") {
 			st.Account = ""
 		}
-		if !slices.Contains(g.Seats, st) {
-			g.Seats = append(g.Seats, st)
+		if !slices.Contains(g.Slots, st) {
+			g.Slots = append(g.Slots, st)
 		}
 		withAcct = withAcct || st.Account != ""
 	}
 	if !withAcct {
-		g.Seats = nil // models alone: Models says it all
+		g.Slots = nil // models alone: Models says it all
 	}
 	g.SwitchBelow, g.SwitchAfter = e.switchBelow, e.switchAfter
 	g.DefaultFor = slices.Clone(e.defaultFor)
@@ -892,9 +892,9 @@ func tryOut(c *ui.Context, r *client.TryResult) {
 		for _, l := range tryHead(r) {
 			ui.Text(c.Key("h"+l), l).FontSize(nui.FSXs).TextColor(k.Text2)
 		}
-		for i, s := range r.Seats {
+		for i, s := range r.Slots {
 			if i == 0 {
-				ui.Text(c, "✓ "+nui.T("{0} · {1}: {2}, picked", s.Model, s.Account, seatWhy(r, s))).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
+				ui.Text(c, "✓ "+nui.T("{0} · {1}: {2}, picked", s.Model, s.Account, slotWhy(r, s))).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
 				continue
 			}
 			line := nui.T("{0} · {1}: after it, standby", s.Model, s.Account)
@@ -912,7 +912,7 @@ func tryOut(c *ui.Context, r *client.TryResult) {
 				ui.Text(c, nui.T("Paused: {0}. A request now is refused; resume one on the Quotas page", strings.Join(r.Paused, ", "))).FontSize(nui.FSXs).TextColor(k.RedFG)
 			}
 		}
-		if len(r.Seats)+len(r.Skipped) == 0 && r.Nothing == "" {
+		if len(r.Slots)+len(r.Skipped) == 0 && r.Nothing == "" {
 			nui.Faint(c, nui.T("No candidates yet"))
 		}
 		if r.NoSticky {
@@ -951,43 +951,43 @@ func tryHead(r *client.TryResult) []string {
 	return out
 }
 
-// seatWhy is why the first candidate was picked: what it has left, and
+// slotWhy is why the first candidate was picked: what it has left, and
 // its price when the group picks the cheapest.
-func seatWhy(r *client.TryResult, s client.TrySeat) string {
+func slotWhy(r *client.TryResult, s client.TrySlot) string {
 	if r.Strategy == "cheap" && s.Price > 0 {
-		return nui.T("{0}, ${1} per million tokens", seatLeft(s), fmt.Sprintf("%.2f", s.Price))
+		return nui.T("{0}, ${1} per million tokens", slotLeft(s), fmt.Sprintf("%.2f", s.Price))
 	}
 	if m := movedWhy(r, s); m != "" {
 		return nui.T("{0}; every other is worse off", m)
 	}
-	return seatLeft(s)
+	return slotLeft(s)
 }
 
 // movedWhy says which of the group's thresholds moved s, or "".
-func movedWhy(r *client.TryResult, s client.TrySeat) string {
+func movedWhy(r *client.TryResult, s client.TrySlot) string {
 	switch s.Moved {
 	case "low":
 		below := 0
 		if r.Rules != nil {
 			below = r.Rules.SwitchBelow
 		}
-		return nui.T("{0}, under {1}%", seatLeft(s), below)
+		return nui.T("{0}, under {1}%", slotLeft(s), below)
 	case "errors":
 		return nui.T("{0} errors in a row", s.Errors)
 	}
 	return ""
 }
 
-// seatLeft is what a candidate has left, in words.
-func seatLeft(s client.TrySeat) string {
+// slotLeft is what a candidate has left, in words.
+func slotLeft(s client.TrySlot) string {
 	if s.Used < 0 {
 		return nui.T("no quota reading")
 	}
 	return nui.T("{0}% left", max(0, 100-int(s.Used+0.5)))
 }
 
-// skipWhy is why the router skipped a candidate (TrySeat.Skip).
-func skipWhy(s client.TrySeat) string {
+// skipWhy is why the router skipped a candidate (TrySlot.Skip).
+func skipWhy(s client.TrySlot) string {
 	switch s.Skip {
 	case "paused":
 		return nui.T("paused")

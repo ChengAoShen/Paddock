@@ -9,6 +9,7 @@ import (
 	"paddock/app/nui"
 )
 
+// -short measures each page in one language, alternating.
 func TestMainPageButtonGeometry(t *testing.T) {
 	defer nui.SetLang("en")
 	*nui.InspectMissingIconForTest = func(name, variant string) {
@@ -22,7 +23,10 @@ func TestMainPageButtonGeometry(t *testing.T) {
 			name  string
 			pages []string
 		}{{"desktop", desktop}, {"phone", phone}} {
-			for _, path := range layout.pages {
+			for i, path := range layout.pages {
+				if testing.Short() && (i%2 == 0) != (lang == "en") {
+					continue
+				}
 				t.Run(fmt.Sprintf("%s/%s%s", lang, layout.name, path), func(t *testing.T) {
 					a, _ := newApp(t, path)
 					a.SaveSettings(func(s *nui.Settings) { s.Language = lang })

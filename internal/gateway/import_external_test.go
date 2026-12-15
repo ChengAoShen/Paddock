@@ -35,13 +35,7 @@ func TestExternalImport(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	oldPath := SettingsPath
-	path := filepath.Join(home, "gateway.json")
-	SettingsPath = func() string { return path }
-	t.Cleanup(func() { SettingsPath = oldPath })
-	if err := os.WriteFile(path, []byte(`{"listen":"gateway.example:3535","providers":[{"id":"claude","base_url":"https://claude.example/v1","kind":"anthropic","keys":["other-secret"]},{"id":"codex","kind":"openai-responses","keys":["codex-secret-9101"],"unknown":true}]}`), 0600); err != nil {
-		t.Fatal(err)
-	}
+	path := settingsAt(t, home, `{"listen":"gateway.example:3535","providers":[{"id":"claude","base_url":"https://claude.example/v1","kind":"anthropic","keys":["other-secret"]},{"id":"codex","kind":"openai-responses","keys":["codex-secret-9101"],"unknown":true}]}`)
 	g, errs := New(&config.Config{Listen: "gateway.example:3535"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if len(errs) != 0 {
 		t.Fatal(errs)
@@ -147,10 +141,7 @@ func TestConcurrentExternalImportProviderAndSettings(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"env":{"ANTHROPIC_BASE_URL":"https://claude.example","ANTHROPIC_AUTH_TOKEN":"fake-import-key"}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(home, "gateway.json")
-	oldPath := SettingsPath
-	SettingsPath = func() string { return path }
-	t.Cleanup(func() { SettingsPath = oldPath })
+	path := settingsAt(t, home, "")
 	g, errs := New(&config.Config{Listen: "127.0.0.1:3535"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if len(errs) != 0 {
 		t.Fatal(errs)

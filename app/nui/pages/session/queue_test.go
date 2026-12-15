@@ -3,6 +3,7 @@ package session
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -13,6 +14,7 @@ import (
 // back, or taken back into the composer.
 func TestQueuedMessage(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
+	m.SetTurnTime(time.Hour) // the first turn runs all through: what follows waits
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	send := func(s string) {

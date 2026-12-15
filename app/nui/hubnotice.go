@@ -15,7 +15,10 @@ import (
 
 func init() {
 	workspaceWatchers = append(workspaceWatchers, func(a *App, w *client.Workspace) {
-		if w.Hub.Online {
+		switch {
+		case w.Cached:
+			a.hubSeen = w.Updated // kept on this device: when it was read
+		case w.Hub.Online:
 			a.hubSeen = time.Now() // when what the pages show was last read
 		}
 	})
@@ -68,5 +71,25 @@ func (a *App) hubNotice(c *ui.Context) {
 			}
 			a.reloadWorkspace()
 		}
+	})
+}
+
+// updatingMark is a quiet line over the page while it shows the workspace
+// this device kept from its last run and the Hub is being read: no banner,
+// the pages are usable as they are. The Hub not answering says so instead
+// (hubNotice).
+func (a *App) updatingMark(c *ui.Context) {
+	w := a.ws
+	if w == nil || !w.Cached || a.HubUnreachable() {
+		return
+	}
+	k := Tok(c)
+	text := T("Updating…")
+	if !w.Updated.IsZero() {
+		text = T("Updating · from {0}", w.Updated.Local().Format("15:04"))
+	}
+	ui.Row(c.Key("updating")).Gap(6).AlignItems(ui.Center).Padding(0, 4).Shrink(0).Label(text).Children(func() {
+		ui.Spinner(c).Size(10, 10)
+		ui.Text(c, text).FontSize(FSXs).TextColor(k.Text2).SingleLine()
 	})
 }

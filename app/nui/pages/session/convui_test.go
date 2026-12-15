@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -20,7 +21,7 @@ import (
 // turns and one running: what the conversation looks like while an agent
 // works (a running step, an approval waiting, messages queued, a goal).
 type convSample struct {
-	*client.Mock
+	*sample.Mock
 	retry bool // the running turn waits to retry after a rate limit
 	idle  bool // no turn running: the conversation ends at turn 2
 }
@@ -163,7 +164,7 @@ func TestConvShots(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client.SetLanguage("zh", false) // the sample's own words in Chinese too
-			a := convApp(t, convSample{Mock: client.NewMock(false), retry: tc.retry, idle: tc.name == "wide-idle" || tc.name == "narrow-idle"}, "zh")
+			a := convApp(t, convSample{Mock: sample.New(false), retry: tc.retry, idle: tc.name == "wide-idle" || tc.name == "narrow-idle"}, "zh")
 			tt := ui.NewTesterWith(a.View, tc.w, tc.h, ui.TesterOptions{})
 			tt.SetScale(2)
 			tt.Frame()

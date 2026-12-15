@@ -121,6 +121,13 @@ func (h *Hub) tidyHandoffs() {
 				}
 			}
 		}
+		ids := make([]string, 0, len(family))
+		for _, m := range family {
+			ids = append(ids, m.ID)
+		}
+		if err := h.db.JoinSeat(cur.ID, ids); err != nil {
+			h.log.Warn("hand-off seat", "current", cur.ID, "err", err)
+		}
 		if root.Team != "" && in[lead] && lead != cur.ID {
 			_, _ = h.db.UpdateTeam(root.Team, func(t *store.Team) { t.Lead = cur.ID })
 		}

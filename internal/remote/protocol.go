@@ -10,6 +10,7 @@ package remote
 
 import (
 	"encoding/json"
+	"time"
 
 	"paddock/internal/pairing"
 )
@@ -22,7 +23,20 @@ func Prologue(hubID string) []byte { return []byte("paddock-remote/1 " + hubID) 
 type hello struct {
 	V     int    `json:"v"`
 	Offer string `json:"offer,omitempty"` // pairing: which offer's secret is the PSK
+	// Quiet: through the relay the device sends no keepalive pings and
+	// needs none (0.0.22); a Hub then ends the session only after
+	// RelayIdle without a word from it. Earlier devices ping every 15 s.
+	Quiet bool `json:"quiet,omitempty"`
 }
+
+// RelayIdle is how long a Hub keeps a quiet device's relay session with
+// nothing from it (a phone in the background, or gone); the device itself
+// drops a session it sent nothing on for relayStale, a while before, and
+// connects anew.
+var (
+	RelayIdle  = 30 * time.Minute
+	relayStale = 25 * time.Minute
+)
 
 // welcome is the Hub's handshake message 2 payload for a paired device.
 type welcome struct {
@@ -55,6 +69,9 @@ type pairResult struct {
 //
 //	{"t":"token","token":"…"}                    fresh relay token for this device
 //	{"t":"notify","title":"…","body":"…"}        in-app notification
+//	{"t":"notify","watch":"…","parts":[…],"changed":["…"]}
+//	                                             watched reads that changed
+//	                                             (watch.go; no title)
 //	{"t":"addrs","addrs":["…"],"relay":"…"}      the Hub's current addresses
 //	                                             and relay ("off": none)
 type Message struct {
@@ -66,6 +83,10 @@ type Message struct {
 	Kind  string   `json:"kind,omitempty"` // what a notify is about (see Notification.Kind)
 	Addrs []string `json:"addrs,omitempty"`
 	Relay string   `json:"relay,omitempty"`
+	// Watch, Parts and Changed: the watched reads that changed (watch.go).
+	Watch   string      `json:"watch,omitempty"`
+	Parts   []WatchPart `json:"parts,omitempty"`
+	Changed []string    `json:"changed,omitempty"`
 }
 
 func mustJSON(v any) []byte {
@@ -80,5 +101,5 @@ const (
 	ServiceGateway = "gateway" // the pool: its state, and managing it (not model traffic)
 	ServiceTerm    = "term"    // session terminals (raw stream; see TermService)
 	ServiceForward = "forward" // a TCP connection to a loopback port of the Hub or a node (raw stream; see ForwardService)
-	ServicePool    = "pool"    // model requests of another machine's Paddock borrowing the pool (internal/lanshare; ServePool only)
+	ServicePool    = "pool"    // model requests of another machine's Paddock borrowing the pool (internal/poollend; ServePool only)
 )

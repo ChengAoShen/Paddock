@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"paddock/internal/claudetui"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -287,12 +288,19 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 		os.RemoveAll(tmp)
 		return nil, err
 	}
+	// the MCP server's address holds the run's token: in a file only this
+	// user reads, not on the command line any user's ps shows
 	mcp, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
 		"paddock": map[string]any{"type": "http", "url": "http://" + addr + "/mcp/" + r.token},
 	}})
+	mcpPath := filepath.Join(tmp, "mcp.json")
+	if err := os.WriteFile(mcpPath, mcp, 0o600); err != nil {
+		os.RemoveAll(tmp)
+		return nil, err
+	}
 	args := []string{"-p", "--output-format", "stream-json", "--input-format", "stream-json",
 		"--include-partial-messages", "--verbose", "--model", r.model,
-		"--strict-mcp-config", "--mcp-config", string(mcp),
+		"--strict-mcp-config", "--mcp-config", mcpPath,
 		"--setting-sources", "", "--settings", runSettings(t.Fast),
 		"--system-prompt-file", sysPath}
 	args = append(args, toolArgs(r.web != "")...)
@@ -407,8 +415,10 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 		r.stopTimer()
 		r.mu.Unlock()
 		close(r.dead)
-		unregister()
+		// the folder goes before the run leaves the bridge's list: Close
+		// (which lists the runs) must not return with one still there
 		os.RemoveAll(tmp)
+		unregister()
 		release()
 	}()
 	mode := ModePrint
@@ -461,7 +471,7 @@ func (b *Bridge) imagesPrint(configDir, version string, blocks []map[string]any)
 		}
 		src, _ := blk["source"].(map[string]any)
 		mt, _ := src["media_type"].(string)
-		if blk["type"] != "image" || src["type"] != "base64" || imageTypes[mt] == "" {
+		if blk["type"] != "image" || src["type"] != "base64" || claudetui.ImageTypes[mt] == "" {
 			return true
 		}
 	}

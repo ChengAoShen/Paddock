@@ -81,7 +81,7 @@ func ParseOffer(s string) (*Offer, error) {
 		return nil, errors.New("offer: no address or relay to reach the hub")
 	}
 	if time.Now().Unix() >= o.Expires {
-		return nil, errors.New("offer: expired; show a new code with `paddock pair`")
+		return nil, errors.New("offer: expired; show a new code with `paddock devices pair`")
 	}
 	return &o, nil
 }

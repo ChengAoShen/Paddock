@@ -34,30 +34,49 @@ func fakeCLI() bool {
 	}
 	var g, a, h int
 	fmt.Sscanf(ports, "%d,%d,%d", &g, &a, &h)
-	serve := func(port int) {
-		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		go func() {
-			for {
-				c, err := ln.Accept()
-				if err != nil {
-					return
-				}
-				c.Close()
+	serve := func(ports ...int) {
+		for _, port := range ports {
+			ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
 			}
-		}()
+			go func() {
+				for {
+					c, err := ln.Accept()
+					if err != nil {
+						return
+					}
+					c.Close()
+				}
+			}()
+		}
 		time.Sleep(30 * time.Second) // outlives the test
 	}
+	old := os.Getenv("PADDOCK_TEST_FAKE_OLD") == "1" // a CLI before `hub --all`
 	switch os.Args[1] {
 	case "gateway":
 		serve(g)
 	case "hub":
+		rest := strings.Join(os.Args[2:], " ")
+		if rest == "--help" {
+			if old {
+				fmt.Println("serve paired phones and laptops (LAN + relay)")
+			} else {
+				fmt.Println("serve paired phones and laptops (LAN + relay); --all runs the whole Hub")
+			}
+			return true
+		}
 		if os.Getenv("PADDOCK_TEST_FAKE_FAIL") == "hub" {
 			fmt.Fprintln(os.Stderr, "hub: listen :3537: address already in use")
 			os.Exit(1)
+		}
+		if rest == "--all" {
+			if old {
+				fmt.Fprintln(os.Stderr, "flag provided but not defined: -all")
+				os.Exit(2)
+			}
+			serve(g, a, h)
 		}
 		serve(h)
 	case "agentd-serve":
@@ -102,6 +121,11 @@ func freePort(t *testing.T) int {
 // makeHubEnv is an SSH host (in process) with this test binary as its
 // CLI, and a Hub that reaches it as "box".
 func makeHubEnv(t *testing.T, fail string) (*Hub, *sshtest.Server) {
+	return makeHubEnvOf(t, fail, false)
+}
+
+// makeHubEnvOf is makeHubEnv with a CLI older than `hub --all` (old).
+func makeHubEnvOf(t *testing.T, fail string, old bool) (*Hub, *sshtest.Server) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the test SSH server runs /bin/sh")
@@ -112,12 +136,12 @@ func makeHubEnv(t *testing.T, fail string) (*Hub, *sshtest.Server) {
 		t.Fatal(err)
 	}
 	t.Cleanup(srv.Close)
-	old, oldWait := hubPorts, hubStartWait
+	oldPorts, oldWait := hubPorts, hubStartWait
 	hubPorts.Gateway, hubPorts.Agentd, hubPorts.Hub = freePort(t), freePort(t), freePort(t)
 	hubStartWait = 3 * time.Second
-	t.Cleanup(func() { hubPorts, hubStartWait = old, oldWait })
+	t.Cleanup(func() { hubPorts, hubStartWait = oldPorts, oldWait })
 	srv.Env = []string{"HOME=" + t.TempDir(), fmt.Sprintf("%s=%d,%d,%d", fakeCLIEnv, hubPorts.Gateway, hubPorts.Agentd, hubPorts.Hub),
-		"PADDOCK_TEST_FAKE_FAIL=" + fail}
+		"PADDOCK_TEST_FAKE_FAIL=" + fail, fmt.Sprintf("PADDOCK_TEST_FAKE_OLD=%d", map[bool]int{false: 0, true: 1}[old])}
 	exe, _ := os.Executable()
 	h := &Hub{opts: HubOptions{Home: t.TempDir(), SSHDir: sshSetup(t, "box", srv, priv),
 		Binary: func(goos, goarch string, progress func(string)) (string, error) {
@@ -154,7 +178,13 @@ func makeHub(t *testing.T, h *Hub, req MakeHubRequest) (int, []HubStep, map[stri
 }
 
 func TestMakeHubOverSSH(t *testing.T) {
-	h, srv := makeHubEnv(t, "")
+	for _, old := range []bool{false, true} {
+		t.Run(map[bool]string{false: "one process", true: "older CLI"}[old], func(t *testing.T) { testMakeHubOverSSH(t, old) })
+	}
+}
+
+func testMakeHubOverSSH(t *testing.T, old bool) {
+	h, srv := makeHubEnvOf(t, "", old)
 	// an unknown host key is asked about first, as when adding a node
 	code, _, last := makeHub(t, h, MakeHubRequest{Host: "box", Name: "Studio Mac"})
 	if code != http.StatusConflict || last["fingerprint"] == "" {

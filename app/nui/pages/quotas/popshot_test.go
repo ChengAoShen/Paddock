@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -28,7 +29,7 @@ func TestPopoverShots(t *testing.T) {
 			client.SetLanguage("zh", false)
 			nui.SyncReads = true
 			t.Cleanup(func() { nui.SyncReads = false })
-			b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, Phone: s.phone, ShellVersion: "test"})
+			b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, Phone: s.phone, ShellVersion: "test"})
 			t.Cleanup(func() { b.Close() })
 			a := nui.New(b, nui.Options{Start: "/quotas", Sync: true})
 			t.Cleanup(a.Close)

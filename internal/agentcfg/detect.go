@@ -37,17 +37,7 @@ func Detect(e Env, a *Agent) Detection {
 		return Detection{}
 	}
 	d := Detection{Installed: true, Path: p}
-	args := a.VersionArgs
-	if len(args) == 0 {
-		args = []string{"--version"}
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	cmd := proc.Hide(exec.CommandContext(ctx, p, args...))
-	cmd.Stdin = nil
-	if out, err := cmd.Output(); err == nil {
-		d.Version = semver.FindString(string(out))
-	}
+	d.Version = e.version(p, a)
 	return d
 }
 
@@ -104,4 +94,30 @@ func Install(e Env, in Installer, stdout, stderr io.Writer) error {
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
 	return cmd.Run()
+}
+
+// run is a program's stdout, with a time limit; a fake Env.Output stands
+// in for it in tests.
+func (e Env) run(path string, args ...string) ([]byte, error) {
+	if e.Output != nil {
+		return e.Output(path, args...)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := proc.Hide(exec.CommandContext(ctx, path, args...))
+	cmd.Stdin = nil
+	return cmd.Output()
+}
+
+// version asks the program at path for its version; "" when it cannot say.
+func (e Env) version(path string, a *Agent) string {
+	args := a.VersionArgs
+	if len(args) == 0 {
+		args = []string{"--version"}
+	}
+	out, err := e.run(path, args...)
+	if err != nil {
+		return ""
+	}
+	return semver.FindString(string(out))
 }

@@ -71,6 +71,10 @@ type state struct {
 	asked string // the ?add= query already acted on
 
 	upd hubUpdState // the joined Hub's update (hubupdate.go)
+
+	lan       lanForm // the pool on the local network (poollend.go)
+	relayBusy bool    // the relay's switch is being saved (relay.go)
+	relayErr  string
 }
 
 // askState is a confirmation asked (revoke, remove, forget).
@@ -132,7 +136,7 @@ func view(c *ui.Context, p *nui.Page) {
 					}
 					ui.Text(c, line).TextColor(k.Text2)
 					if w.Hub.RelayLimit {
-						ui.Text(c, " · "+nui.T("relay limit reached today")).TextColor(k.OrangeFG)
+						ui.Text(c, " · "+nui.RelayBusy()).TextColor(k.OrangeFG)
 					}
 				})
 			}, nil)
@@ -152,7 +156,7 @@ func view(c *ui.Context, p *nui.Page) {
 		// phones and other clients paired to follow along.
 		area := "machines"
 		if !p.Phone {
-			area = devicesArea(p, w)
+			area = devicesArea(p)
 			// The areas' switch, and the area's main action at its right.
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Margin(0, 0, 14, 0).Children(func() {
 				v := area
@@ -206,6 +210,7 @@ func view(c *ui.Context, p *nui.Page) {
 			if hl, ok := p.App.Backend().(nui.HubLinks); ok && inShell {
 				hubsSection(c, p, st, hl)
 			}
+			lanSection(c, p, st) // poollend.go
 		}
 
 		switch ui.AlertDialog(c, &st.ask.open, st.ask.title, st.ask.msg, nui.T("Cancel"), st.ask.confirm) {
@@ -220,14 +225,9 @@ func view(c *ui.Context, p *nui.Page) {
 	})
 }
 
-// devicesArea is the area shown: as asked (?area=), else Phones while no
-// phone was ever paired and this app may pair one, else Machines.
-func devicesArea(p *nui.Page, w *client.Workspace) string {
-	switch q := p.Query("area"); q {
-	case "machines", "phones":
-		return q
-	}
-	if ok, _ := p.App.CanPairPhone(); ok && !nui.EverPairedPhone(w) {
+// devicesArea is the area shown: as asked (?area=), else Machines.
+func devicesArea(p *nui.Page) string {
+	if p.Query("area") == "phones" {
 		return "phones"
 	}
 	return "machines"
@@ -278,6 +278,7 @@ func phonesArea(c *ui.Context, p *nui.Page, st *state, paired []client.Device, m
 			p.App.HidePairButton(c)
 		})
 	})
+	relaySection(c, p, st) // relay.go
 }
 
 // nodeNamed is the machine of the Hub (not a paired device) named name,
@@ -502,24 +503,28 @@ func hubsSection(c *ui.Context, p *nui.Page, st *state, hl nui.HubLinks) {
 					}
 					return
 				}
-				nui.TextBox(c, &st.code, nui.T("paddock://pair?o=…")).Font(nui.Mono).Grow(1).MinWidth(0)
-				ok := canJoin && strings.HasPrefix(st.code, "paddock://") && !st.joining
-				if nui.Btn(c, nui.T("Join"), "", nui.BtnDefault, nui.BtnMd).Disabled(!ok).Clicked() && ok {
-					st.joining, st.hubErr = true, ""
-					code := st.code
-					go func() {
-						_, err := pw.PairWith(code)
-						p.App.Update(func() {
-							st.joining = false
-							if err != nil {
-								st.hubErr = nui.ErrText(err)
-								return
-							}
-							st.code = ""
-							load()
-						})
-					}()
+				sent := false
+				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+					sent = nui.PairLinkRow(c, &st.code, nui.T("Join"), st.joining || !canJoin, false)
+				})
+				if !sent {
+					return
 				}
+				code, why := nui.PairLink(st.code)
+				if why != "" {
+					st.hubErr = why
+					return
+				}
+				st.joining, st.hubErr = true, ""
+				nui.PairWithLink(p.App, pw.PairWith, code, func(err error) {
+					st.joining = false
+					if err != nil {
+						st.hubErr = nui.ErrText(err)
+						return
+					}
+					st.code = ""
+					load()
+				})
 			})
 		})
 		if st.hubErr != "" {

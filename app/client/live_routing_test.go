@@ -56,7 +56,7 @@ func TestLiveRoutingOps(t *testing.T) {
 	if len(st.Groups) != 4 || !st.Groups[0].Automatic || st.Groups[0].ID != "auto" || st.Groups[0].Picks["heavy"] != "big/claude-opus-5-5" {
 		t.Fatalf("groups %+v", st.Groups)
 	}
-	if ms := modelList(nil, st.Groups); !ms[0].Automatic || ms[0].Hint == "" {
+	if ms := ModelList(nil, st.Groups); !ms[0].Automatic || ms[0].Hint == "" {
 		t.Errorf("models %+v", ms)
 	}
 	// Create, refuse a second, use it from another, refuse deleting it.
@@ -75,7 +75,7 @@ func TestLiveRoutingOps(t *testing.T) {
 	}
 	// The dry run.
 	res, err := l.TryRoute(ctx, "group/auto", "heavy")
-	if err != nil || res.Tier != "heavy" || res.Seats[0].Model != "claude-opus-5-5" || !strings.HasPrefix(res.Decision, "heavy: ") {
+	if err != nil || res.Tier != "heavy" || res.Slots[0].Model != "claude-opus-5-5" || !strings.HasPrefix(res.Decision, "heavy: ") {
 		t.Errorf("try %+v %v", res, err)
 	}
 	// A request, then the flow counts it.
@@ -117,49 +117,6 @@ func TestLiveRoutingOps(t *testing.T) {
 	}
 	if _, err := l.ImportRouting(ctx, []byte(`{"groups":[]}`), nil, false); !errors.Is(err, ErrNotRouting) {
 		t.Errorf("not a routing file: %v", err)
-	}
-}
-
-func TestMockRoutingOps(t *testing.T) {
-	m := NewMock(false)
-	defer m.Close()
-	ctx := context.Background()
-	if err := m.PutGroup(ctx, Group{ID: "docs", Models: []string{"claude/claude-sonnet-5-5"}}, true); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.PutGroup(ctx, Group{ID: "best"}, true); err == nil {
-		t.Error("created an automatic name")
-	}
-	// Pin best, then reset it.
-	if err := m.PutGroup(ctx, Group{ID: "best", Models: []string{"codex/gpt-6.2-sol"}, Auto: true}, false); err != nil {
-		t.Fatal(err)
-	}
-	w, _ := m.Workspace(ctx)
-	if g := findGroup(w, "best"); !g.Customised || g.Picks[""] != "codex/gpt-6.2-sol" {
-		t.Errorf("pinned %+v", g)
-	}
-	if err := m.DeleteGroup(ctx, "best", false); err != nil {
-		t.Fatal(err)
-	}
-	w, _ = m.Workspace(ctx)
-	if g := findGroup(w, "best"); g.Customised || g.Picks[""] != "claude/claude-opus-5-5" {
-		t.Errorf("reset %+v", g)
-	}
-	var inUse *InUse
-	if err := m.DeleteGroup(ctx, "cheap", false); !errors.As(err, &inUse) {
-		t.Errorf("cheap is long-context's fallback: %v", err)
-	}
-	file, _ := m.ExportRouting(ctx)
-	pv, err := m.ImportRouting(ctx, []byte(`{"paddock_routing":1,"groups":[{"id":"x","models":["nowhere/m","claude/claude-opus-5-5"]}]}`), nil, false)
-	if err != nil || len(pv.Missing) != 1 || pv.Added[0] != "x" {
-		t.Errorf("preview %+v %v", pv, err)
-	}
-	if !strings.Contains(string(file), `"docs"`) {
-		t.Errorf("export %s", file)
-	}
-	res, _ := m.TryRoute(ctx, "group/auto", "short")
-	if res.Tier != "light" || res.Decision == "" {
-		t.Errorf("try %+v", res)
 	}
 }
 

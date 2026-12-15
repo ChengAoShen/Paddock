@@ -4,8 +4,8 @@
 // library and the save dialog make (paddock-skill-zip-*, paddock-skill-git-*,
 // paddock-catalog-*, paddock-save-*). Only these names are touched, only
 // when older than MaxAge, and a link is never followed nor removed. The
-// Claude bridge's own folders are swept by claudebridge.Sweep, which also
-// checks that the process that made them is gone.
+// Claude bridge's own folders (ClaudePrefix) go after a day, once the
+// process that made them is gone (SweepClaude).
 package tempfiles
 
 import (
@@ -33,8 +33,13 @@ type Result struct {
 	Bytes   int64 `json:"bytes"`
 }
 
-// Sweep removes the leftovers in os.TempDir() older than MaxAge at now.
-func Sweep(now time.Time) Result { return SweepDir(os.TempDir(), now) }
+// Sweep removes the leftovers in os.TempDir() older than MaxAge at now,
+// and the Claude bridge's left by a process that is gone (SweepClaude).
+func Sweep(now time.Time) Result {
+	r := SweepDir(os.TempDir(), now)
+	r.Removed += sweepClaude(os.TempDir(), now)
+	return r
+}
 
 // SweepDir is Sweep in dir.
 func SweepDir(dir string, now time.Time) Result {

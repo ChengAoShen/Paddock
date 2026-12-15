@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
@@ -32,12 +33,12 @@ func (b *fwdBackend) PortForwards() []nui.PortForward  { return nil }
 func (b *fwdBackend) ClosePortForward(local int) error { return nil }
 
 // remoteHub is the sample as a remote Hub's workspace.
-type remoteHub struct{ *client.Mock }
+type remoteHub struct{ *sample.Mock }
 
 func (r remoteHub) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := r.Mock.Workspace(ctx)
 	if w != nil {
-		w.Source = "hub"
+		w.Source, w.Here = "hub", "Laptop"
 	}
 	return w, err
 }
@@ -48,7 +49,7 @@ func newForwardApp(t *testing.T, start string, remote, phone bool) (*nui.App, *f
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
 
-	m := client.NewMock(false)
+	m := sample.New(false)
 	var src client.Source = m
 	if remote {
 		src = remoteHub{m}
@@ -209,26 +210,27 @@ func TestLocalhostLinkOnAPhone(t *testing.T) {
 }
 
 // viewHub is the sample as a remote Hub's that this device may only view.
-type viewHub struct{ *client.Mock }
+type viewHub struct{ *sample.Mock }
 
 func (r viewHub) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w, err := r.Mock.Workspace(ctx)
 	if w != nil {
 		cp := *w
-		cp.Source, cp.Hub.Perm = "hub", "view"
+		cp.Source, cp.Hub.Perm, cp.Here = "hub", "view", "Laptop"
 		w = &cp
 	}
 	return w, err
 }
 
 // A device with less than full permission is not offered a forward the
-// Hub would refuse: the link opens as it is.
+// Hub would refuse: it is told why the link is dead here, and may open it
+// anyway.
 func TestLocalhostLinkWithoutFullPermission(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
 
-	b := &fwdBackend{SourceBackend: nui.NewSourceBackend(viewHub{client.NewMock(false)}, nui.Platform{Sample: true, ShellVersion: "test"})}
+	b := &fwdBackend{SourceBackend: nui.NewSourceBackend(viewHub{sample.New(false)}, nui.Platform{Sample: true, ShellVersion: "test"})}
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/session/a-lead", Sync: true})
 	t.Cleanup(a.Close)
@@ -240,7 +242,17 @@ func TestLocalhostLinkWithoutFullPermission(t *testing.T) {
 	}
 	st.md.OnLink("http://localhost:3000/")
 	tt.Frame()
-	if st.forward != nil || len(b.asked) != 0 || len(tt.OpenedURLs()) != 1 {
+	if st.forward != nil || len(b.asked) != 0 || len(tt.OpenedURLs()) != 0 {
 		t.Fatalf("asked %v, opened %v", b.asked, tt.OpenedURLs())
+	}
+	if !tt.HasText("needs full permission") {
+		t.Fatalf("no word of full permission: %q", tt.Texts())
+	}
+	if err := tt.Click("Open here anyway"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := tt.OpenedURLs(); len(got) != 1 || got[0] != "http://localhost:3000/" {
+		t.Fatalf("opened %v", got)
 	}
 }

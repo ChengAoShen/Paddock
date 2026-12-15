@@ -51,11 +51,11 @@ var errCases = []struct{ raw, want string }{
 
 	// sign-ins and usage reads (internal/claudebridge, internal/providers)
 	{"Claude sign-in expired (Claude Code renews it on its next run)",
-		"The Claude sign-in has expired and could not be renewed. Sign in again to keep using this account."},
+		"The Claude sign-in has expired. It renews on this account's next run; if it does not, sign in again."},
 	{"no Claude sign-in found: open /Users/x/.claude/.credentials.json: no such file or directory",
-		"No Claude sign-in was found. Run claude /login, or sign in from Subscriptions."},
+		"No Claude sign-in was found. Run claude /login, or sign in from the Quotas page."},
 	{"ChatGPT sign-in refresh failed (401); run `codex login` again",
-		"The ChatGPT sign-in needs renewing. Run codex login, or sign in again from Subscriptions."},
+		"The ChatGPT sign-in needs renewing. Run codex login, or sign in again from the Quotas page."},
 	{"Grok sign-in expired: run grok login", "The Grok sign-in has expired. Run grok login again."},
 	{`usage: HTTP 429: {"type":"error","error":{"type":"rate_limit_error","message":"Rate limited. Please try again later."}}`,
 		"The provider is limiting requests right now. Paddock tries again shortly."},

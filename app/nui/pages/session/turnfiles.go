@@ -9,6 +9,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // Under a finished turn's answer, one line of the files the turn changed,
@@ -114,7 +115,7 @@ func turnFilesLine(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetai
 				break
 			}
 			path := f.path
-			b := ui.ButtonBase(c.Key(path)).Height(22).Padding(0, 7).Gap(5).Radius(6).Background(k.Well).MinWidth(0).
+			b := kit.Well(c, ui.ButtonBase(c.Key(path)).Height(22).Padding(0, 7).Gap(5), 6).MinWidth(0).
 				Label(nui.T("Changes in {0}", path)).Tooltip(nui.T("Show in Changes") + " · " + relPath(st.dir, []string{path}))
 			if b.Hovered() {
 				b.Background(k.Hover)

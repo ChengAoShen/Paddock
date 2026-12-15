@@ -172,7 +172,7 @@ func splitPath(path string) (head, rest string) {
 	}
 	head, rest, _ = strings.Cut(path, "/")
 	if head == "" {
-		head = "board"
+		head = "home"
 	}
 	return head, rest
 }
@@ -180,9 +180,9 @@ func splitPath(path string) (head, rest string) {
 // pageTitles are the top bar's names of the pages (frame.tsx pageTitles),
 // for heads with no page registered yet too.
 var pageTitles = map[string]string{
-	"board": "Team board", "sessions": "Conversations", "quotas": "Quotas", "routing": "Routing",
+	"board": "Team board", "reports": "Reports", "sessions": "Conversations", "quotas": "Quotas", "routing": "Routing",
 	"deliverables": "Deliverables", "agents": "Agent programs", "library": "Extensions", "devices": "Devices", "settings": "Settings",
-	"terminal": "Terminal", "onboarding": "Welcome", "session": "Conversation", "me": "Me",
+	"onboarding": "Welcome", "session": "Conversation", "me": "Me",
 }
 
 // TitleOf is a head's page title, translated.
@@ -224,27 +224,6 @@ func (a *App) buildPageBarTitle(c *ui.Context, r *ui.Route, router *ui.Router, p
 		ww, _ := c.Size()
 		setRoom(head+":phone", ww, ww-2*PageSide)
 	}
-	switch head {
-	case "task":
-		// A task opens its lead's session.
-		if w := a.Workspace(); w != nil {
-			for _, t := range w.Tasks {
-				if t.ID == rest && t.Lead != "" {
-					lead := t.Lead
-					a.Update(func() { router.Replace("/session/" + lead) })
-				}
-			}
-		}
-		return
-	case "new":
-		// The start page there was: its link opens the "＋ New" menu.
-		legacyNewLink(a, r, router)
-		return
-	case "approvals":
-		// Approvals live in the board's panel.
-		a.Update(func() { router.Replace("/board") })
-		return
-	}
 	r.Title(TitleOf(head))
 	if t, ok := phoneTitles[head]; ok && phone {
 		r.Title(T(t))
@@ -270,7 +249,7 @@ func noSuchPage(c *ui.Context, p *Page) {
 				if p.Router.CanGoBack() {
 					p.Back()
 				} else {
-					p.Replace("/board")
+					p.Replace("/home")
 				}
 			}
 		})

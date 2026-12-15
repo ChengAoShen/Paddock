@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -41,7 +42,7 @@ func wideConv(t *testing.T) (*nui.App, *ui.Tester) { return wideConvAt(t, 1440, 
 
 func wideConvAt(t *testing.T, width int, lang string) (*nui.App, *ui.Tester) {
 	t.Helper()
-	a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+	a, _ := newAppOn(t, func(m *sample.Mock) client.Source {
 		return with{m, func(d *client.SessionDetail) {
 			d.Busy = false
 			at := d.Items[len(d.Items)-1].Time

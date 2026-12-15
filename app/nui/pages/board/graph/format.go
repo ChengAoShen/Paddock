@@ -119,7 +119,8 @@ func stateWord(s string) string {
 
 // modelLine is a card's model row: the model, how the session reaches it
 // (the quota pool, its vendor's accounts, direct), and the machine when it
-// isn't the Hub (unless noDevice).
+// isn't this one (unless noDevice): from a phone or another computer the
+// Hub's agents run elsewhere too.
 func modelLine(a *client.Agent, w *client.Workspace, noDevice bool) string {
 	var parts []string
 	if a.Model != "" {
@@ -130,8 +131,8 @@ func modelLine(a *client.Agent, w *client.Workspace, noDevice bool) string {
 	if a.Role != client.RoleSubagent {
 		parts = append(parts, nui.RouteLabel(*a))
 	}
-	if !noDevice && a.Device != "" && a.Device != w.Hub.Name {
-		parts = append(parts, a.Device)
+	if !noDevice && a.Device != "" && !nui.IsHere(w, a.Device) {
+		parts = append(parts, nui.MachineName(a.Device))
 	}
 	return strings.Join(parts, " · ")
 }

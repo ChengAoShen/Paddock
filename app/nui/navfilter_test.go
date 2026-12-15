@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -19,9 +20,9 @@ func TestProjectFilterInHeadRow(t *testing.T) {
 	client.SetLanguage("zh", false)
 	nui.SetLang("zh")
 	t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
-	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	defer b.Close()
-	a := nui.New(b, nui.Options{Start: "/browser", Sync: true})
+	a := nui.New(b, nui.Options{Start: "/library/browser", Sync: true})
 	defer a.Close()
 	a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
 	tt := ui.NewTester(a.View, 1440, 900)
@@ -71,9 +72,9 @@ func TestProjectFilterInHeadRow(t *testing.T) {
 // The filter is a magnifying glass beside the ＋ until clicked; it opens
 // into a box, and Escape folds it back.
 func TestProjectFilterFolds(t *testing.T) {
-	b := nui.NewSourceBackend(client.NewMock(false), nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	defer b.Close()
-	a := nui.New(b, nui.Options{Start: "/browser", Sync: true})
+	a := nui.New(b, nui.Options{Start: "/library/browser", Sync: true})
 	defer a.Close()
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()

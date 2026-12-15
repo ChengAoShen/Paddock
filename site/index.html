@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Paddock — Be the boss, not the supervisor</title>
-<meta name="description" content="Paddock: a new way to manage a team of agents. See everything in a graph, timeline or board, launch any workflow in one click, link your machines and phone into one network, a Secretary Bot that briefs you, pool every subscription into one quota, see where requests go, and install popular skills and MCP servers in one click.">
+<title>Paddock — See what your agent team is doing at a glance</title>
+<meta name="description" content="Paddock: see what your agent team is doing at a glance. Read reports, not transcripts. Claude Code, Codex and other agents work as one team on your projects; approve from your phone; save a team as a template to share. Free and open source.">
 <link rel="icon" href="img/icon-dark.png">
 <link rel="alternate" hreflang="zh-CN" href="zh/">
 <link rel="stylesheet" href="style.css">
@@ -13,7 +13,7 @@
 
 <nav class="top"><div class="wrap">
   <a class="brand" href="./"><img src="img/mark-white.png" alt="">Paddock</a>
-  <div class="links"><a href="#manage">Manage</a><a href="#launch">Workflows</a><a href="#network">Devices</a><a href="#pool">Quota pool</a><a href="#extensions">Extensions</a><a href="docs/">Docs</a></div>
+  <div class="links"><a href="#reports">Reports</a><a href="#manage">Manage</a><a href="#launch">Workflows</a><a href="#network">Devices</a><a href="#pool">Quota pool</a><a href="#extensions">Extensions</a><a href="docs/">Docs</a></div>
   <span class="spacer"></span>
   
   <div class="lang-pick"><button type="button" class="lang" aria-haspopup="menu" aria-expanded="false" aria-label="Language" title="Language"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9"/></svg><b>EN</b></button><div class="lang-menu" role="menu" hidden><a role="menuitemradio" aria-checked="true" href="./" hreflang="en" lang="en">English<svg class="ck" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></a><a role="menuitemradio" aria-checked="false" href="zh/" hreflang="zh-CN" lang="zh-CN">简体中文</a></div></div>
@@ -24,8 +24,8 @@
 
 <header class="hero"><div class="wrap">
   <div class="eyebrow rv"><b>Native Go</b> · no Electron · light on memory</div>
-  <h1 class="rv">Be the boss,<br>not the supervisor.</h1>
-  <p class="lead rv d2">We have plenty of horses (LLMs) and the harnesses to tame them.<br>What's missing is a paddock.</p>
+  <h1 class="rv">See what your agent team is doing at a glance.</h1>
+  <p class="lead rv d2">Read reports, not transcripts.<br>Be the boss, not the supervisor.</p>
   <div class="ctas rv d3">
     <div class="dl-split"><a class="btn white dl-main" href="https://github.com/ChengAoShen/Paddock/releases/latest" data-os-label='{"mac":"Download for macOS","windows":"Download for Windows","linux":"Download for Linux","ios":"Download for iOS","android":"Download for Android"}'><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14"/></svg><span>Download</span></a><button type="button" class="btn white dl-more" aria-haspopup="menu" aria-expanded="false" aria-label="Other platforms"><svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg></button><div class="dl-menu" role="menu" hidden><a role="menuitem" class="dl-item" href="https://github.com/ChengAoShen/Paddock/releases/latest" data-asset="-arm64\.dmg$ || ^paddock-[0-9.]+\.dmg$"><span>macOS · Apple silicon</span><small>.dmg</small></a><a role="menuitem" class="dl-item" href="https://github.com/ChengAoShen/Paddock/releases/latest" data-asset="-amd64\.dmg$ || ^paddock-[0-9.]+\.dmg$"><span>macOS · Intel</span><small>.dmg</small></a><a role="menuitem" class="dl-item" href="https://github.com/ChengAoShen/Paddock/releases/latest" data-asset="^paddock-setup-.*-amd64\.exe$"><span>Windows · Installer</span><small>x64 · .exe</small></a><a role="menuitem" class="dl-item" href="https://github.com/ChengAoShen/Paddock/releases/latest" data-asset="-windows-amd64-portable\.zip$"><span>Windows · Portable</span><small>x64 · .zip, nothing to install</small></a><a role="menuitem" class="dl-item" href="https://github.com/ChengAoShen/Paddock/releases/latest" data-asset="_amd64\.deb$"><span>Linux</span><small>x64 · .deb (ARM, .rpm, .tar.gz on the release page)</small></a><a role="menuitem" class="dl-item" href="https://github.com/ChengAoShen/Paddock/releases/latest" data-asset="-android\.apk$"><span>Android</span><small>.apk</small></a><a role="menuitem" class="dl-item" href="https://apps.apple.com/app/id6844312808"><span>iOS</span><small>App Store</small></a><a role="menuitem" class="dl-item dl-all" href="https://github.com/ChengAoShen/Paddock/releases">All versions</a></div></div><a class="btn btn-star" href="https://github.com/ChengAoShen/Paddock" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
   </div>
@@ -46,8 +46,17 @@
   </div>
 </div></header>
 
+<section class="s" id="reports"><div class="wrap">
+  <div class="head rv"><h2>Read the reports. Skip the transcripts.</h2><p>Every agent ends a task with a short report. You read the card, then accept it, send it back, or answer.</p></div>
+  <div class="flows rep rv">
+    <div class="flow"><i class="tag ok">Done</i><b>Codex · login page</b><p>Added the sign-in form and its tests. All 14 pass.</p><span class="files">3 files changed · screenshot attached</span></div>
+    <div class="flow"><i class="tag ask">Stuck</i><b>Claude Code · deploy script</b><p>Needs the staging token to go on. Tell it where to find it, or give it one.</p><span class="files">Waiting for you · one tap to answer</span></div>
+    <div class="flow"><i class="tag">Sent back</i><b>Reviewer · payments change</b><p>Found a missing refund check. The author has the notes and is fixing it, round 1 of 2.</p><span class="files">Agents are handling it · nothing for you</span></div>
+  </div>
+</div></section>
+
 <section class="s" id="launch"><div class="wrap">
-  <div class="head rv"><h2>Many workflows, one click</h2><p>Pick how they work together. The team runs itself.</p></div>
+  <div class="head rv"><h2>Many workflows, one click</h2><p>Pick how they work together. The team runs itself. When a team works well, save it as a template and share it.</p></div>
   <div class="flows rv">
     <div class="flow"><svg viewBox="0 0 120 54"><circle class="h" cx="60" cy="27" r="7"/></svg><b>Solo agent</b><span>Works in its own worktree</span></div>
     <div class="flow"><svg viewBox="0 0 120 54"><path class="e" d="M60 14 L28 40 M60 14 L60 40 M60 14 L92 40"/><path class="a" d="M60 14 L92 40"/><circle class="h" cx="60" cy="12" r="6"/><circle class="n" cx="28" cy="42" r="5"/><circle class="n" cx="60" cy="42" r="5"/><circle class="n" cx="92" cy="42" r="5"/></svg><b>Lead + workers</b><span>Lead splits, vendors run in parallel</span></div>
@@ -61,12 +70,12 @@
 </div></section>
 
 <section class="s" id="handoff"><div class="wrap">
-  <div class="head rv"><h2>Switch agents, keep going</h2><p>Context moves over directly: a conversation, with its images, tool results and file changes, goes to another vendor's agent in one click.</p></div>
+  <div class="head rv"><h2>Claude Code and Codex, one team</h2><p>Switch agents, keep going. Context moves over directly: a conversation, with its images, tool results and file changes, goes to another vendor's agent in one click.</p></div>
   <div class="handoff rv"><div class="ho-agent"><img src="img/logos/claudecode.svg" alt=""><b>Claude Code</b><span>lead</span></div><div class="ho-link"></div><div class="ho-seat"><div class="ho-who"><div class="ho-a ho-out"><img src="img/logos/codex.svg" alt=""><b>Codex</b><span>steps out</span></div><div class="ho-a ho-in"><img src="img/logos/deepseek.svg" alt=""><b>DeepSeek</b><span>takes over</span></div></div><div class="ho-cards"><span>24 messages</span><span>2 images</span><span>npm test: 12 passed</span><span>3 files +86 −12</span></div><em>Same seat, same context</em></div><div class="ho-link"></div><div class="ho-agent"><img src="img/logos/qwen.svg" alt=""><b>Qwen Code</b><span>writes docs</span></div></div>
 </div></section>
 
 <section class="s" id="network"><div class="wrap">
-  <div class="head rv"><h2>An agent network in your pocket</h2><p>Link every machine. Take over from your phone.</p></div>
+  <div class="head rv"><h2>Approve with one tap on your phone</h2><p>Swipe right to allow, left to deny. Every machine joins one network, and your phone can take over.</p></div>
   <div class="net">
     <div class="panel map rv">
 <svg class="wires" viewBox="0 0 560 420" preserveAspectRatio="none" aria-hidden="true">
@@ -110,7 +119,7 @@
 </div></section>
 
 <section class="s" id="pool"><div class="wrap">
-  <div class="head rv"><h2>Every subscription, one quota pool</h2><p>Out of quota? It switches accounts. Nothing goes unused.</p></div>
+  <div class="head rv"><h2>The right account, picked for you</h2><p>When one account runs out, the next takes over, and a model from another vendor can borrow its account.</p></div>
   <div class="pool">
     <div class="logos rv">
       <div><img src="img/logos/claude.svg" alt="">Claude</div><div><img class="mono" src="img/logos/openai.svg" alt="">ChatGPT</div>

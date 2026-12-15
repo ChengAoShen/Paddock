@@ -63,16 +63,24 @@ type Config struct {
 	// OwnLogins says, by kind ("claude", "codex", "antigravity",
 	// "gemini-cli", "grok", "copilot"), whether the program's own sign-in
 	// on this machine (the user's own Claude Code login, agy's, an
-	// editor's Copilot...) is in the pool; a kind not named is not: the
-	// pool holds the sign-ins made for it, so a /login in the program
-	// itself changes nothing here (direct sessions still use the own
-	// sign-in).
+	// editor's Copilot...) is in the pool; a kind not named is (one list
+	// of accounts since 0.0.22: the own login is its "本机登录" row), one
+	// set false is kept out.
 	OwnLogins map[string]bool `json:"own_logins,omitempty"`
+	// DirectStay names the vendors ("claude", "codex") whose direct
+	// sessions stay on their account when it runs out, and wait for it,
+	// rather than move to the next one (the Quotas page's 用完自动换下一个,
+	// on unless named here).
+	DirectStay map[string]bool `json:"direct_stay,omitempty"`
 }
 
 // OwnLoginPooled: the agent kind's own default sign-in is in the pool.
+// It is, unless kept out: since 0.0.22 there is one list of accounts, and
+// the own login is a row of it ("本机登录"), used by direct sessions and
+// the gateway alike.
 func (c *Config) OwnLoginPooled(kind string) bool {
-	return c.OwnLogins[kind]
+	v, set := c.OwnLogins[kind]
+	return !set || v
 }
 
 // Claude configures how the Claude subscription bridge runs Claude Code.
@@ -264,11 +272,11 @@ type Group struct {
 	// CrossVendor turns off Harness Affinity for this group, letting
 	// cross-vendor models rank equally with the calling agent's native family.
 	CrossVendor bool `json:"cross_vendor,omitempty"`
-	// Seats, when set, are the group's candidates as model + account, in
-	// order (the Routing page's drawer): a seat with an Account limits its
+	// Slots, when set, are the group's candidates as model + account, in
+	// order (the Routing page's drawer): a slot with an Account limits its
 	// model to that account in this group; one without takes every
-	// account of the model. Models is then the seats' refs, in order.
-	Seats []GroupSeat `json:"seats,omitempty"`
+	// account of the model. Models is then the slots' refs, in order.
+	Slots []GroupSlot `json:"seats,omitempty"`
 	// SwitchBelow moves an account to the back of the group once less
 	// than this percent of its allowance is left (0: only when used up).
 	SwitchBelow int `json:"switch_below,omitempty"`
@@ -281,9 +289,9 @@ type Group struct {
 	DefaultFor []string `json:"default_for,omitempty"`
 }
 
-// GroupSeat is one candidate of a group: a model ref ("provider/model")
+// GroupSlot is one candidate of a group: a model ref ("provider/model")
 // and, optionally, one account of that provider.
-type GroupSeat struct {
+type GroupSlot struct {
 	Ref     string `json:"ref"`
 	Account string `json:"account,omitempty"`
 }

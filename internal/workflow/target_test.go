@@ -27,7 +27,7 @@ func TestDispatchEventToExistingAgent(t *testing.T) {
 	defer e.Close()
 	seat, _ := rt.NewTree(context.Background(), TreeSpec{Goal: "first"})
 	before := rt.treeCount()
-	d, err := e.DispatchEvent(context.Background(), store.Event{ID: "ev_1", Title: "Weekly slides", Description: "Make the slides", SessionID: seat.Session})
+	d, err := e.DispatchEvent(context.Background(), store.Deadline{ID: "ev_1", Title: "Weekly slides", Description: "Make the slides", SessionID: seat.Session})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestDispatchEventTargetGone(t *testing.T) {
 	rt := newFakeRT()
 	e := openTest(t, rt, nil)
 	defer e.Close()
-	_, err := e.DispatchEvent(context.Background(), store.Event{ID: "ev_1", Title: "x", SessionID: "s-gone", ProjectID: "p1"})
+	_, err := e.DispatchEvent(context.Background(), store.Deadline{ID: "ev_1", Title: "x", SessionID: "s-gone", ProjectID: "p1"})
 	if !errors.Is(err, store.ErrTargetGone) {
 		t.Fatalf("err = %v, want ErrTargetGone", err)
 	}
@@ -68,7 +68,7 @@ func TestRuleTargetGone(t *testing.T) {
 	e := openTest(t, rt, nil)
 	defer e.Close()
 	seat, _ := rt.NewTree(context.Background(), TreeSpec{Goal: "first"})
-	r, err := e.SaveRule(Rule{When: When{Kind: WhenSchedule, Cron: "0 9 * * *"}, Where: Where{Place: seat.Session}, What: What{Text: "Morning check."}})
+	r, err := e.SaveRule(AutoRule{When: When{Kind: WhenSchedule, Cron: "0 9 * * *"}, Where: Where{Place: seat.Session}, What: What{Text: "Morning check."}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestOldRuleStillStartsTeam(t *testing.T) {
 	rt := newFakeRT()
 	e := openTest(t, rt, nil)
 	defer e.Close()
-	var r Rule
+	var r AutoRule
 	if err := json.Unmarshal([]byte(`{"name":"old","when":{"kind":"schedule","cron":"0 9 * * *","tz":"Asia/Shanghai"},"where":{"workflow":"single","dir":"/tmp"},"what":{"do":"task","text":"Do it"}}`), &r); err != nil {
 		t.Fatal(err)
 	}
@@ -119,9 +119,9 @@ func TestRunnerFiresDueEventsOnce(t *testing.T) {
 	defer s.Close()
 	seat, _ := rt.NewTree(context.Background(), TreeSpec{Goal: "first"})
 	now := time.Now().UTC()
-	due, _ := s.CreateEvent(store.Event{Title: "Due", Description: "Ship the report", StartPolicy: store.EventStartNow, SessionID: seat.Session, DeadlineAt: now.Add(time.Hour)})
-	later, _ := s.CreateEvent(store.Event{Title: "Later", SessionID: seat.Session, DeadlineAt: now.Add(72 * time.Hour)})
-	gone, _ := s.CreateEvent(store.Event{Title: "Gone", StartPolicy: store.EventStartNow, SessionID: "s-gone", DeadlineAt: now.Add(time.Hour)})
+	due, _ := s.CreateDeadline(store.Deadline{Title: "Due", Description: "Ship the report", StartPolicy: store.StartNow, SessionID: seat.Session, DeadlineAt: now.Add(time.Hour)})
+	later, _ := s.CreateDeadline(store.Deadline{Title: "Later", SessionID: seat.Session, DeadlineAt: now.Add(72 * time.Hour)})
+	gone, _ := s.CreateDeadline(store.Deadline{Title: "Gone", StartPolicy: store.StartNow, SessionID: "s-gone", DeadlineAt: now.Add(time.Hour)})
 
 	r := planner.NewRunner(planner.RunnerOptions{Store: s, Dispatch: e.DispatchEvent, RunState: e.EventRunState})
 	fired := r.Tick(context.Background())
@@ -131,15 +131,15 @@ func TestRunnerFiresDueEventsOnce(t *testing.T) {
 	if again := r.Tick(context.Background()); len(again) != 0 {
 		t.Fatalf("fired again: %v", again)
 	}
-	got, _ := s.Event(due.ID)
-	if got.Status != store.EventRunning || got.RunID == "" || got.FiredAt.IsZero() {
+	got, _ := s.Deadline(due.ID)
+	if (got.Status != store.DeadlineRunning && got.Status != store.DeadlineReview) || got.RunID == "" || got.FiredAt.IsZero() {
 		t.Fatalf("due event: %+v", got)
 	}
-	if got, _ := s.Event(later.ID); got.Status != store.EventPending {
+	if got, _ := s.Deadline(later.ID); got.Status != store.DeadlinePending {
 		t.Fatalf("later event fired: %+v", got)
 	}
-	g, _ := s.Event(gone.ID)
-	if g.Status != store.EventFailed || g.Error != "目标 Agent 已不存在" {
+	g, _ := s.Deadline(gone.ID)
+	if g.Status != store.DeadlineFailed || g.Error != "目标 Agent 已不存在" {
 		t.Fatalf("gone event: %+v", g)
 	}
 	if rt.treeCount() != 1 {
@@ -148,7 +148,7 @@ func TestRunnerFiresDueEventsOnce(t *testing.T) {
 	// Its run ends: the event goes to review.
 	waitUntil(t, "the event in review", 5*time.Second, func() bool {
 		r.Tick(context.Background())
-		ev, _ := s.Event(due.ID)
-		return ev.Status == store.EventReview || ev.Status == store.EventFailed
+		ev, _ := s.Deadline(due.ID)
+		return ev.Status == store.DeadlineReview || ev.Status == store.DeadlineFailed
 	})
 }

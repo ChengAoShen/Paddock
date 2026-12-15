@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 )
 
 // On a phone Chat | Changes is in the header's row, on the centre line of
@@ -15,7 +16,7 @@ import (
 func TestPhoneSwitchInHeadRow(t *testing.T) {
 	long := "A very long agent name that cannot fit in the row"
 	for _, w := range []int{390, 375, 320} {
-		a, _ := newAppOn(t, func(m *client.Mock) client.Source {
+		a, _ := newAppOn(t, func(m *sample.Mock) client.Source {
 			return with{m, func(d *client.SessionDetail) { d.Agent.Name = long }}
 		}, "/session/a-lead", true)
 		tt := ui.NewTester(a.PhoneView("/session/a-lead"), w, 844)

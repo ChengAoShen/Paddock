@@ -5,6 +5,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 	"paddock/app/nui/pages/board/graph"
 )
 
@@ -35,6 +36,9 @@ func filterDefs(w *client.Workspace) []filterDef {
 	var projects, programs, devices []nui.Option
 	for _, pr := range w.Projects {
 		projects = append(projects, nui.Option{Value: pr.ID, Label: pr.Name})
+	}
+	if hasUnsorted(w) {
+		projects = append(projects, nui.Option{Value: nui.NoProject, Label: nui.T("Unsorted")})
 	}
 	seen := map[string]bool{}
 	for _, a := range w.Agents {
@@ -70,6 +74,18 @@ func filterDefs(w *client.Workspace) []filterDef {
 		{"project", nui.T("Project"), projects}, {"status", nui.T("Status"), sts},
 		{"agent", nui.T("Agent type"), programs}, {"device", nui.T("Machine"), devices},
 	}
+}
+
+// hasUnsorted tells whether any agent belongs to no listed project: the
+// project filter then offers Unsorted for them.
+func hasUnsorted(w *client.Workspace) bool {
+	po := nui.NewBoardProjects(w)
+	for _, a := range w.Agents {
+		if po.Agent(a) == nui.NoProject {
+			return true
+		}
+	}
+	return false
 }
 
 // foldSlack is the room kept in hand when a fold is chosen.
@@ -227,7 +243,7 @@ func chooseFold(a *nui.App, c *ui.Context, defs []filterDef, f nui.BoardFilters,
 		case lv >= foldIcons:
 			item(32)
 		default:
-			item(14 + 14 + 6 + tw(nui.T("New team"), nui.FSSm, 600) + 14)
+			item(14 + 14 + 6 + tw(nui.T("New"), nui.FSSm, 600) + 14)
 		}
 		if drawerBtn {
 			item(30)
@@ -363,7 +379,7 @@ func join(vals []string) string {
 
 func clearBtn(c *ui.Context, p *nui.Page) {
 	k := nui.Tok(c)
-	b := ui.ButtonBase(c).Size(24, 24).Radius(12).Background(k.Well).TextColor(k.Text2).Center().Shrink(0).
+	b := kit.Well(c, ui.ButtonBase(c).Size(24, 24), 12).TextColor(k.Text2).Center().Shrink(0).
 		Label(nui.T("Clear filters")).Tooltip(nui.T("Clear filters"))
 	if b.Hovered() {
 		b.TextColor(k.Text)
@@ -470,7 +486,7 @@ func moreMenu(c *ui.Context, p *nui.Page, f nui.BoardFilters, defs []filterDef, 
 }
 
 func newTeam(c *ui.Context, p *nui.Page, f nui.BoardFilters, iconOnly bool) {
-	label := nui.T("New team")
+	label := nui.T("New")
 	var b ui.Element
 	if iconOnly {
 		b = nui.Btn(c, "", "plus", nui.BtnPrimary, nui.BtnMd).Width(32).Padding(0).Justify(ui.Center).Label(label).Tooltip(label)

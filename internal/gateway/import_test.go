@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"paddock/internal/config"
-	"paddock/internal/poolshare"
+	"paddock/internal/signinimport"
 )
 
 func fakeJWT(claims map[string]any) string {
@@ -73,14 +73,14 @@ func TestImportAccount(t *testing.T) {
 		answers.Write(b)
 		return res.StatusCode
 	}
-	key := poolshare.Key("codex", "acct-2dev@example.com")
+	key := signinimport.Key("codex", "acct-2dev@example.com")
 	auth := fakeCodexAuth("dev@example.com", "acct-2")
 	req := map[string]any{"machine": "studio", "kind": "codex", "key": key, "account": "dev@example.com",
 		"files": map[string][]byte{"auth.json": auth}}
 
 	// what is refused first: another account than offered, a path, no machine
 	for name, bad := range map[string]map[string]any{
-		"another key":  {"machine": "studio", "kind": "codex", "key": poolshare.Key("codex", "x"), "files": map[string][]byte{"auth.json": auth}},
+		"another key":  {"machine": "studio", "kind": "codex", "key": signinimport.Key("codex", "x"), "files": map[string][]byte{"auth.json": auth}},
 		"another name": {"machine": "studio", "kind": "codex", "key": key, "account": "eve@example.com", "files": map[string][]byte{"auth.json": auth}},
 		"a path":       {"machine": "studio", "kind": "codex", "key": key, "files": map[string][]byte{"../auth.json": auth}},
 		"no machine":   {"kind": "codex", "key": key, "files": map[string][]byte{"auth.json": auth}},
@@ -94,7 +94,7 @@ func TestImportAccount(t *testing.T) {
 		t.Fatalf("a refused import left %v", ents)
 	}
 	// the Hub's own account is in the pool already
-	own := map[string]any{"machine": "studio", "kind": "codex", "key": poolshare.Key("codex", "acct-hubhub@example.com"),
+	own := map[string]any{"machine": "studio", "kind": "codex", "key": signinimport.Key("codex", "acct-hubhub@example.com"),
 		"files": map[string][]byte{"auth.json": fakeCodexAuth("hub@example.com", "acct-hub")}}
 	if code := post(own); code != http.StatusConflict {
 		t.Fatalf("the pool's own account: %d", code)
@@ -112,7 +112,7 @@ func TestImportAccount(t *testing.T) {
 		for i, a := range p.Accounts {
 			if a.Label == "dev@example.com" {
 				found = &p.Accounts[i]
-			} else if a.Machine != "" || a.Key != poolshare.Key("codex", "acct-hubhub@example.com") {
+			} else if a.Machine != "" || a.Key != signinimport.Key("codex", "acct-hubhub@example.com") {
 				t.Errorf("the Hub's own account: %+v", a)
 			}
 		}

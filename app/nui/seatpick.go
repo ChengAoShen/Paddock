@@ -97,8 +97,9 @@ func (s Seat) runnable(w *client.Workspace, program string) []client.ModelInfo {
 
 // SeatInPlace reports whether running session a switches to model in
 // place: a row of its own, the row that runs one of the pool's models
-// (client.ModelRowFor), or any pool model through a built-in driver or
-// Claude Code (client.PoolModelInPlace). Any other model is a hand-off.
+// (client.ModelRowFor), or any pool model for Claude Code and Codex
+// through the pool (client.PoolModelInPlace). Any other model is a
+// hand-off.
 func SeatInPlace(a client.Agent, own []client.ModelOption, model string) bool {
 	if !seatRuns(a.Status) {
 		return false
@@ -113,6 +114,9 @@ func SeatInPlace(a client.Agent, own []client.ModelOption, model string) bool {
 	}
 	if _, ok := client.SameModelRow(own, model); ok && client.PoolModelInPlace(a) {
 		return true
+	}
+	if client.RouteMoves(a, model) {
+		return true // started again the other way, the conversation kept
 	}
 	return client.PoolRef(a.Program, model) && client.PoolModelInPlace(a)
 }
@@ -168,7 +172,7 @@ func SeatPrograms(w *client.Workspace, s Seat) []client.Program {
 // name, marked when its approvals are not yet tested through the pool.
 func SeatProgramLabel(p client.Program) string {
 	if client.Experimental(p.ID) {
-		return p.Name + " · " + T("Experimental")
+		return p.Name + " · " + T("Unverified")
 	}
 	return p.Name
 }
@@ -244,7 +248,7 @@ func (s Seat) mine(w *client.Workspace) []SeatModel {
 		}
 		add(SeatModel{ID: m.Value, Name: name, Icon: icon, Hint: client.AutomaticHints[m.Value], Pool: pool})
 	}
-	for _, m := range client.PoolModelsFor(w, a.Program, s.pooled()) {
+	for _, m := range client.PoolModelsFor(w, a.Program, s.pooled() || client.RoutesByModel(a.Program)) {
 		if _, same := client.SameModelRow(s.Own, m.ID); same {
 			continue // its own row of that model is the one choice (F1)
 		}
@@ -809,6 +813,15 @@ func SeatMenu(c *ui.Context, w *client.Workspace, s Seat, query *string) (SeatMo
 		return 1
 	}
 	sort.SliceStable(groups, func(i, j int) bool { return rank(groups[i]) < rank(groups[j]) })
+	// Two parts (0.0.22): the program's own models, direct on its own
+	// accounts, and the other vendors' and the groups, through the gateway.
+	split := client.RoutesByModel(a.Program)
+	viaGateway := func(g *group) bool {
+		return split && len(g.items) > 0 && (g.items[0].Pool || client.Borrowed(a.Program, g.items[0].ID))
+	}
+	if split {
+		sort.SliceStable(groups, func(i, j int) bool { return !viaGateway(groups[i]) && viaGateway(groups[j]) })
+	}
 	row := func(key string, m SeatModel) {
 		on := !m.Other && SeatIsCurrent(a, s.Own, m.ID)
 		b := ui.ButtonBase(c.Key(key)).MinHeight(32).Padding(0, 10, 0, 6).Gap(8).Radius(RBtn).Justify(ui.Start).Label(m.Name)
@@ -852,7 +865,12 @@ func SeatMenu(c *ui.Context, w *client.Workspace, s Seat, query *string) (SeatMo
 				t.FontWeight(600)
 			}
 			src, fg, bg := T("Subscription"), k.Text3, k.Well
-			if m.Pool || client.PoolRef(m.Program, m.ID) {
+			switch {
+			case split && !m.Other && (m.Pool || client.Borrowed(m.Program, m.ID)):
+				src, fg, bg = T("Via gateway"), k.AccentInk, k.AccentSoft
+			case split && !m.Other:
+				src = T("Direct")
+			case m.Pool || client.PoolRef(m.Program, m.ID):
 				src, fg, bg = T("Pool"), k.AccentInk, k.AccentSoft
 			}
 			ui.Text(c, src).FontSize(FS2xs).TextColor(fg).Padding(1, 6).Radius(6).Background(bg).Shrink(0)
@@ -866,8 +884,22 @@ func SeatMenu(c *ui.Context, w *client.Workspace, s Seat, query *string) (SeatMo
 			}
 		})
 	}
+	section := func(key, label string) {
+		ui.Row(c.Key("s:"+key)).Padding(10, 10, 2, 10).Children(func() {
+			ui.Text(c, label).FontSize(FS2xs).FontWeight(700).TextColor(k.Text2)
+		})
+	}
 	Scroll(c).Shrink(1).Children(func() {
+		ownShown, gwShown := false, false
 		for _, g := range groups {
+			if split && !viaGateway(g) && !ownShown {
+				ownShown = true
+				section("own", T("Own (direct)"))
+			}
+			if split && viaGateway(g) && !gwShown {
+				gwShown = true
+				section("gateway", T("Other vendors (via gateway)"))
+			}
 			right := ""
 			if g.key != "group" && g.key != "automatic" {
 				right = seatQuota(w, g.key)

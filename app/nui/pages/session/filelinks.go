@@ -62,14 +62,10 @@ func linkedFile(dir, link string) string {
 	return path.Join(dir, link)
 }
 
-// filesHere says a conversation's files are on this machine: a desktop
-// app of the Hub on it, the conversation on the Hub's own machine.
+// filesHere says a conversation's files are on this machine: the desktop
+// app on the machine the conversation runs on (nui.FilesHere).
 func filesHere(p *nui.Page, w *client.Workspace, device string) bool {
-	pl := p.App.Platform()
-	if pl.Phone || pl.Browser || w == nil || w.Hub.Link != "local" {
-		return false
-	}
-	return device == "" || device == w.Hub.Name
+	return nui.FilesHere(p.App, w, device)
 }
 
 // openFile answers a click on a file that is no deliverable: on this

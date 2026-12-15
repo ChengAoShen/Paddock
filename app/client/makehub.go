@@ -8,8 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
-	"time"
 )
 
 // HubStep is how one step of setting a machine up as the Hub goes
@@ -63,7 +61,8 @@ func (l *Live) MakeHub(ctx context.Context, host, trust, password, name string, 
 			if json.Unmarshal(body, &uh) == nil && uh.Fingerprint != "" {
 				return nil, &uh
 			}
-		case http.StatusNotFound, http.StatusMethodNotAllowed:
+		}
+		if missingRoute(res.StatusCode) {
 			return nil, ErrOldHub
 		}
 		var e struct {
@@ -99,35 +98,4 @@ func (l *Live) MakeHub(ctx context.Context, host, trust, password, name string, 
 		return nil, err
 	}
 	return nil, errors.New("agentd: the setup ended without a result")
-}
-
-// MakeHub in the sample walks through the steps; a host whose name has
-// "fail-<step>" in it (fail-upload, fail-start, fail-pair) fails there.
-func (m *Mock) MakeHub(ctx context.Context, host, trust, password, name string, step func(HubStep)) (*HubMade, error) {
-	if step == nil {
-		step = func(HubStep) {}
-	}
-	pause := func() error {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(30 * time.Millisecond):
-			return nil
-		}
-	}
-	for _, s := range []string{"upload", "start", "pair"} {
-		step(HubStep{Step: s, State: "running"})
-		if err := pause(); err != nil {
-			return nil, err
-		}
-		if strings.Contains(host, "fail-"+s) {
-			msg := map[string]string{"upload": "upload Paddock: mkdir: Permission denied",
-				"start": "the Hub did not start on linux/amd64 (port 3537): listen :3537: address already in use",
-				"pair":  "paddock pair gave no pairing link"}[s]
-			step(HubStep{Step: s, State: "failed", Error: msg})
-			return nil, errors.New(msg)
-		}
-		step(HubStep{Step: s, State: "done"})
-	}
-	return &HubMade{Link: "paddock://pair?o=SAMPLE-" + strings.ReplaceAll(host, "@", "-"), Platform: "linux/amd64"}, nil
 }

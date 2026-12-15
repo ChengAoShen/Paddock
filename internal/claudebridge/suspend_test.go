@@ -147,17 +147,26 @@ func TestSuspensionExpires(t *testing.T) {
 	needTUI(t)
 	b := newFakeMode(t, 2, ModeInteractive)
 	b.opt.IdleKeep = 100 * time.Millisecond
-	b.opt.SuspendKeep = 300 * time.Millisecond
 	first(t, b, translate.MsgRequest{Model: "m", Messages: []translate.Message{{Role: "user", Content: text("hi")}}}, "again")
+	// Suspended, and kept (SuspendKeep is the default, hours) while the
+	// run it came from ends, however long a busy machine takes over that.
 	s := b.onlySuspended(t)
+	// Then its time is up: suspended longer ago than SuspendKeep, as one
+	// taken up again at a start (persist.go), it is let go at the
+	// shortest wait.
+	b.mu.Lock()
+	s.at = time.Now().Add(-b.opt.SuspendKeep)
+	b.mu.Unlock()
+	b.addSuspended(s)
 	waitFor(t, "the suspension to expire", func() bool {
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		return len(b.suspended) == 0
 	})
-	if sessionFile(s.projects, s.sid) != "" {
-		t.Fatal("an expired suspension's transcript was kept")
-	}
+	// expire leaves the map first and drops the transcript after it
+	waitFor(t, "the expired suspension's transcript to go", func() bool {
+		return sessionFile(s.projects, s.sid) == ""
+	})
 }
 
 func TestSuspendedMatchesItsConversationOnly(t *testing.T) {

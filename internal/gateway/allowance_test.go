@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -77,7 +76,7 @@ func TestOutOfAllowanceEndsTheTurn(t *testing.T) {
 			t.Fatalf("messages: %s", b)
 		}
 	}
-	h, ok := g.HoldOf("s1")
+	h, ok := g.holds.get("s1")
 	if !ok || !h.Until.Equal(k.reset.Truncate(time.Second)) || len(h.Resting) != 2 || h.Resting[0].Why != RestUsedUp {
 		t.Fatalf("hold %+v %v (reset %v)", h, ok, k.reset)
 	}
@@ -98,7 +97,7 @@ func TestOutOfAllowanceEndsTheTurn(t *testing.T) {
 		t.Fatalf("status holds %+v", st.Holds)
 	}
 	_, _ = io.ReadAll(resp0(t, gw.URL))
-	if _, ok := g.HoldOf("s1"); ok {
+	if _, ok := g.holds.get("s1"); ok {
 		t.Fatal("hold kept after the session was served")
 	}
 }
@@ -122,7 +121,7 @@ func TestOutOfAllowanceMovesToAnotherAccount(t *testing.T) {
 	if resp.StatusCode != 200 || k.last() != "key-two" {
 		t.Fatalf("%d by %s", resp.StatusCode, k.last())
 	}
-	if _, ok := g.HoldOf("s2"); ok {
+	if _, ok := g.holds.get("s2"); ok {
 		t.Fatal("a session that was served waits")
 	}
 }
@@ -139,7 +138,7 @@ func TestShortRateLimitIsRetried(t *testing.T) {
 	if resp.StatusCode != 429 || resp.Header.Get("X-Should-Retry") != "" {
 		t.Fatalf("%d %v", resp.StatusCode, resp.Header)
 	}
-	if _, ok := g.HoldOf("s3"); ok {
+	if _, ok := g.holds.get("s3"); ok {
 		t.Fatal("a minute's wait held the session")
 	}
 }
@@ -150,14 +149,8 @@ func slowGW(t *testing.T, answer http.HandlerFunc) (*httptest.Server, *Gateway) 
 	t.Helper()
 	up := httptest.NewServer(answer)
 	t.Cleanup(up.Close)
-	f := false
-	g, errs := New(&config.Config{Discover: &f, Providers: []config.Provider{{ID: "a", Kind: "anthropic", BaseURL: up.URL,
-		Keys: []string{"key-one", "key-two"}, Models: []string{"m"}}}}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	for _, e := range errs {
-		t.Fatal(e)
-	}
-	s := httptest.NewServer(g.Handler())
-	t.Cleanup(s.Close)
+	g, s := newGateway(t, &config.Config{Providers: []config.Provider{{ID: "a", Kind: "anthropic", BaseURL: up.URL,
+		Keys: []string{"key-one", "key-two"}, Models: []string{"m"}}}})
 	return s, g
 }
 

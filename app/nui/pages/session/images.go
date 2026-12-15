@@ -7,6 +7,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // imageRunEnd returns the end of consecutive finished, image-focused calls.
@@ -104,7 +105,7 @@ func thumbs(c *ui.Context, p *nui.Page, st *state, key string, refs []string) {
 			b.Children(func() { picView(c, p, ref, size, size) })
 		}
 		if n < len(refs) {
-			b := ui.ButtonBase(c).Size(size, size).Shrink(0).Radius(8).Background(k.Well).
+			b := kit.Fill(ui.ButtonBase(c).Size(size, size).Shrink(0), k.Well, 8).
 				Border(1, k.Hairline).Center().Label(nui.T("Show {0} more images", len(refs)-n))
 			if b.Clicked() {
 				toggle(st, moreKey)

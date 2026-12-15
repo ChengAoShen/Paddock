@@ -13,56 +13,61 @@ import (
 
 	"paddock/internal/acp"
 	"paddock/internal/agentd"
+	"paddock/internal/hubtext"
 	"paddock/internal/mcpbus"
 	"paddock/internal/store"
 )
 
 // Call runs a `paddock` MCP tool for session.
 func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessage) (mcpbus.Result, error) {
-	me := h.ensureRow(session)
-	if me.Kind == store.KindSecretary {
-		return h.sec.secretaryCall(ctx, me, tool, args)
+	me := h.EnsureRow(session)
+	if fn := h.hooks.calls[me.Kind]; fn != nil {
+		return fn(ctx, me, tool, args) // a part's own tools (parts.go)
 	}
 	if me.Kind != store.KindAgent {
 		return mcpbus.Result{}, fmt.Errorf("no agent session %s", session)
 	}
 	var a struct {
-		ID          string          `json:"id"`
-		Decision    string          `json:"decision"`
-		To          string          `json:"to"`
-		Text        string          `json:"text"`
-		Attachments []string        `json:"attachments"`
-		All         bool            `json:"all"`
-		Timeout     int             `json:"timeout_seconds"`
-		From        string          `json:"from"`
-		Task        string          `json:"task"`
-		Agent       string          `json:"agent"`
-		Model       string          `json:"model"`
-		Device      string          `json:"device"`
-		Dir         string          `json:"dir"`
-		Name        string          `json:"name"`
-		Role        string          `json:"role"`
-		Question    string          `json:"question"`
-		Context     string          `json:"context"`
-		Image       string          `json:"image"`
-		Status      string          `json:"status"`
-		Summary     string          `json:"summary"`
-		Path        string          `json:"path"`
-		Snippet     string          `json:"snippet"`
-		Note        string          `json:"note"`
-		URL         string          `json:"url"`
-		Title       string          `json:"title"`
-		Query       string          `json:"query"`
-		Count       int             `json:"count"`
-		MaxChars    int             `json:"max_chars"`
-		Prompt      string          `json:"prompt"`
-		Size        string          `json:"size"`
-		Mode        string          `json:"mode"`
-		Reason      string          `json:"reason"`
-		Duration    json.RawMessage `json:"duration"`
-		Keep        bool            `json:"keep"`
-		Force       bool            `json:"force"`
-		On          bool            `json:"on"`
+		ID           string          `json:"id"`
+		Decision     string          `json:"decision"`
+		To           string          `json:"to"`
+		Text         string          `json:"text"`
+		Attachments  []string        `json:"attachments"`
+		All          bool            `json:"all"`
+		Timeout      int             `json:"timeout_seconds"`
+		From         string          `json:"from"`
+		Task         string          `json:"task"`
+		Agent        string          `json:"agent"`
+		Model        string          `json:"model"`
+		Device       string          `json:"device"`
+		Dir          string          `json:"dir"`
+		Name         string          `json:"name"`
+		Role         string          `json:"role"`
+		Question     string          `json:"question"`
+		Context      string          `json:"context"`
+		Image        string          `json:"image"`
+		Status       string          `json:"status"`
+		Summary      string          `json:"summary"`
+		Path         string          `json:"path"`
+		Snippet      string          `json:"snippet"`
+		Note         string          `json:"note"`
+		URL          string          `json:"url"`
+		Title        string          `json:"title"`
+		Query        string          `json:"query"`
+		Count        int             `json:"count"`
+		MaxChars     int             `json:"max_chars"`
+		Prompt       string          `json:"prompt"`
+		Size         string          `json:"size"`
+		Mode         string          `json:"mode"`
+		Reason       string          `json:"reason"`
+		Duration     json.RawMessage `json:"duration"`
+		Keep         bool            `json:"keep"`
+		Force        bool            `json:"force"`
+		On           bool            `json:"on"`
+		Project      string          `json:"project"`
+		TaskID       string          `json:"task_id"`
+		Files        []string        `json:"files"`
+		Deliverables []string        `json:"deliverables"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return mcpbus.Errorf("bad arguments: %v", err), nil
@@ -72,16 +77,16 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 		return h.toolset(session), nil
 	case mcpbus.BrowserCall:
 		return h.browserState(session, a.On), nil
-	case "list_teammates":
-		return h.listTeammates(me)
+	case "list_agents", "list_teammates": // list_teammates: its old name
+		return h.listAgents(me, a.All, a.Project)
 	case "send_message":
-		return h.sendFromAgent(me, a.To, a.Text, a.Attachments, "message")
+		return h.SendFromAgent(me, a.To, a.Text, a.Attachments, "message")
 	case "read_inbox":
 		return h.readInbox(me, a.All)
 	case "wait_for_message":
 		return h.waitForMessage(ctx, me, a.Timeout, a.From)
 	case "delegate":
-		if a.To == "" && h.rulesOf(me.ID).NoDelegate {
+		if a.To == "" && h.seatSettingsOf(me.ID).NoDelegate {
 			return mcpbus.Errorf("the person did not let you start teammates: do the work yourself, give work to a teammate you have (delegate with to=), or ask the agent you work under"), nil
 		}
 		return h.delegate(ctx, me, DelegateRequest{Task: a.Task, To: a.To, Agent: a.Agent, Model: a.Model, Device: a.Device, Dir: a.Dir, Name: a.Name, Role: a.Role, Keep: a.Keep, Mode: a.Mode})
@@ -91,7 +96,7 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 		// Gone (an agent resumed from before may still call them).
 		return mcpbus.Errorf("%s is no longer a paddock tool: use delegate or send_message for a teammate, consult for the advisor, vision for an image, present for a file", tool), nil
 	case "report":
-		return h.report(me, a.Status, a.Summary)
+		return h.report(me, ReportIn{TaskID: a.TaskID, Status: a.Status, Summary: a.Summary, Files: a.Files, Deliverables: a.Deliverables})
 	case "consult":
 		return h.consult(me, a.Question, a.Context)
 	case "share":
@@ -114,32 +119,32 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 	return mcpbus.Errorf("unknown tool %q", tool), nil
 }
 
-func jsonResult(v any) mcpbus.Result {
+func JSONResult(v any) mcpbus.Result {
 	b, _ := json.MarshalIndent(v, "", "  ")
 	return mcpbus.Text(string(b))
 }
 
 // ---- teammates ----
 
-// liveStatus is a session's program status (snapshot.go process).
-func (h *Hub) liveStatus(x store.Session) string { return process(x, h.meta(x.ID)) }
+// LiveStatus is a session's program status (snapshot.go process).
+func (h *Hub) LiveStatus(x store.Session) string { return process(x, h.Meta(x.ID)) }
 
 func (h *Hub) listTeammates(me store.Session) (mcpbus.Result, error) {
 	out := []Teammate{}
 	src := h.sources()
 	members := []store.Session{me}
 	if me.Team != "" {
-		members, _ = h.members(me.Team)
+		members, _ = h.Members(me.Team)
 	}
 	for _, x := range members {
-		out = append(out, teammateOf(src.agentOf(x, "", ""), x, h.liveStatus(x), x.ID == me.ID))
+		out = append(out, teammateOf(src.agentOf(x, "", ""), x, h.LiveStatus(x), x.ID == me.ID))
 	}
 	out = append(out, Teammate{Name: store.ToHuman, Role: "human (the person supervising)"})
-	return jsonResult(out), nil
+	return JSONResult(out), nil
 }
 
-// members are a team's agent sessions (not sub-agents, not handed-off).
-func (h *Hub) members(team string) ([]store.Session, error) {
+// Members are a team's agent sessions (not sub-agents, not handed-off).
+func (h *Hub) Members(team string) ([]store.Session, error) {
 	all, err := h.db.TeamSessions(team)
 	if err != nil {
 		return nil, err
@@ -160,12 +165,12 @@ func (h *Hub) resolve(me store.Session, to string) ([]string, string, error) {
 	switch strings.ToLower(t) {
 	case "you", "human", "user", "me", "secretary", "secretary bot", "秘书", "秘书 bot":
 		// The secretary is the person's: an answer to it reaches the person,
-		// whose messages it reads (secretary.go).
+		// whose messages it reads (internal/team/secretary).
 		return []string{store.ToHuman}, store.ToHuman, nil
 	case "*", "all", "everyone", "team":
 		var out []string
 		if me.Team != "" {
-			ms, _ := h.members(me.Team)
+			ms, _ := h.Members(me.Team)
 			for _, x := range ms {
 				if x.ID != me.ID {
 					out = append(out, x.ID)
@@ -177,7 +182,7 @@ func (h *Hub) resolve(me store.Session, to string) ([]string, string, error) {
 		return nil, "", errors.New("say who the message is for (a teammate's name, \"*\" or \"you\")")
 	}
 	if me.Team != "" {
-		ms, _ := h.members(me.Team)
+		ms, _ := h.Members(me.Team)
 		for _, pass := range []func(store.Session) bool{
 			func(x store.Session) bool { return x.ID == t || strings.EqualFold(x.Name, t) },
 			func(x store.Session) bool { return strings.EqualFold(x.Role, t) },
@@ -193,17 +198,17 @@ func (h *Hub) resolve(me store.Session, to string) ([]string, string, error) {
 				return hits, hits[0], nil
 			}
 			if len(hits) > 1 {
-				return nil, "", fmt.Errorf("%q matches several teammates; use a name from list_teammates", t)
+				return nil, "", fmt.Errorf("%q matches several teammates; use a name from list_agents", t)
 			}
 		}
 	}
-	if x, err := h.db.Session(t); err == nil && x.Kind == store.KindAgent && (x.Team == me.Team || me.Team == "") {
+	if x, err := h.db.Session(t); err == nil && x.Kind == store.KindAgent && me.Team != "" && x.Team == me.Team {
 		return []string{x.ID}, x.ID, nil
 	}
-	return nil, "", fmt.Errorf("no teammate %q (see list_teammates)", t)
+	return nil, "", fmt.Errorf("no teammate %q (see list_agents)", t)
 }
 
-func (h *Hub) nameOf(id string) string {
+func (h *Hub) NameOf(id string) string {
 	if id == store.ToHuman {
 		return store.ToHuman
 	}
@@ -231,33 +236,57 @@ func (h *Hub) attach(me store.Session, paths []string) ([]store.AttachmentRef, e
 	return out, nil
 }
 
-func (h *Hub) sendFromAgent(me store.Session, to, text string, files []string, kind string) (mcpbus.Result, error) {
+func (h *Hub) SendFromAgent(me store.Session, to, text string, files []string, kind string) (mcpbus.Result, error) {
 	if strings.TrimSpace(text) == "" && len(files) == 0 {
 		return mcpbus.Errorf("empty message"), nil
 	}
-	if me.Team == "" && !isHuman(to) {
-		me = h.ensureTeam(me)
+	if me.Team == "" && isEveryone(to) {
+		me = h.EnsureTeam(me)
 	}
-	recips, target, err := h.resolve(me, to)
+	// xteam.go: a teammate first, then an agent of another team (a solo
+	// sender stays solo: it is given no team for that).
+	recips, target, cross, err := h.resolveAgent(me, to)
 	if err != nil {
 		return mcpbus.Errorf("%v", err), nil
+	}
+	m := store.BusMessage{Team: me.Team, From: me.ID, FromName: me.Name, To: target, Kind: kind}
+	if cross != nil {
+		// It goes on the recipient's team's record and reads as from
+		// "<task>·<name>" (or "<project>·<name>").
+		m.Team = cross.Team
+		if l, ok := h.locate(me.ID); ok {
+			m.FromName = l.label()
+		}
 	}
 	att, err := h.attach(me, files)
 	if err != nil {
 		return mcpbus.Errorf("attachment: %v", err), nil
 	}
-	msg, err := h.Send(store.BusMessage{Team: me.Team, From: me.ID, FromName: me.Name, To: target, Kind: kind, Text: text, Attachments: att}, recips)
+	m.Text, m.Attachments = text, att
+	msg, err := h.Send(m, recips)
 	if err != nil {
 		return mcpbus.Result{}, err
 	}
 	names := make([]string, len(recips))
 	for i, r := range recips {
-		names[i] = h.nameOf(r)
+		names[i] = h.NameOf(r)
 	}
-	return mcpbus.Text(fmt.Sprintf("sent (message %d) to %s", msg.ID, strings.Join(names, ", "))), nil
+	out := fmt.Sprintf("sent (message %d) to %s", msg.ID, strings.Join(names, ", "))
+	if note := h.StoppedNote(recips); note != "" {
+		out += ". " + note
+	}
+	return mcpbus.Text(out), nil
 }
 
-func isHuman(to string) bool {
+func isEveryone(to string) bool {
+	switch strings.ToLower(strings.TrimSpace(strings.TrimPrefix(to, "@"))) {
+	case "*", "all", "everyone", "team":
+		return true
+	}
+	return false
+}
+
+func IsHuman(to string) bool {
 	switch strings.ToLower(strings.TrimSpace(to)) {
 	case "you", "human", "user", "me":
 		return true
@@ -273,8 +302,13 @@ func (h *Hub) Send(m store.BusMessage, recipients []string) (store.BusMessage, e
 	if err != nil {
 		return m, err
 	}
-	h.teamEvent(m.Team, "message", h.messageViews([]store.BusMessage{m})[0])
+	view := h.messageViews([]store.BusMessage{m})[0]
+	h.TeamEvent(m.Team, "message", view)
 	if m.From != store.ToHuman {
+		// across teams (xteam.go): the sender's team sees it too
+		if x, err := h.db.Session(m.From); err == nil && x.Kind == store.KindAgent && x.Team != "" && x.Team != m.Team {
+			h.TeamEvent(x.Team, "message", view)
+		}
 		h.m.Publish(m.From, agentd.EventBus, map[string]any{"direction": "out", "message": m})
 	}
 	for _, r := range recipients {
@@ -306,7 +340,7 @@ func (h *Hub) wake(id string) {
 	if meta, err := h.m.Session(id); err == nil && meta.Status == agentd.StatusIdle {
 		h.nudge(id)
 	} else {
-		h.resumeIdle(id) // reclaim.go: the sweep hands the message over once it is up
+		h.ResumeIdle(id) // reclaim.go: the sweep hands the message over once it is up
 	}
 }
 
@@ -345,6 +379,12 @@ func (h *Hub) nudge(id string) bool {
 		_ = h.db.MarkUnread(id, taken)
 		if errors.Is(err, agentd.ErrNotIdle) {
 			h.log.Debug("bus nudge: busy", "session", id)
+		} else if strings.Contains(err.Error(), "is not running") {
+			// stopped between the check and the prompt: an idle stop is
+			// resumed and the sweep hands the messages over; the person's
+			// stop leaves them unread
+			h.ResumeIdle(id)
+			h.log.Debug("bus nudge: not running", "session", id)
 		} else {
 			h.log.Warn("bus nudge", "session", id, "err", err)
 		}
@@ -383,10 +423,17 @@ func (h *Hub) render(recipient string, msgs []store.BusMessage) string {
 	for _, m := range msgs {
 		from := m.FromName
 		if from == "" {
-			from = h.nameOf(m.From)
+			from = h.NameOf(m.From)
 		}
 		lastFrom = from
+		cross := h.crossFrom(recipient, m)
+		if cross {
+			lastFrom = m.From // another team's agent: its session id cannot be mistaken
+		}
 		fmt.Fprintf(&b, "\n--- %s from %s", m.Kind, from)
+		if cross {
+			b.WriteString(" (another team)")
+		}
 		if m.To == store.ToAll {
 			b.WriteString(" (to everyone)")
 		}
@@ -468,7 +515,7 @@ func (h *Hub) waitForMessage(ctx context.Context, me store.Session, timeout int,
 	}
 	var fromID string
 	if from != "" {
-		if _, id, err := h.resolve(me, from); err == nil {
+		if _, id, _, err := h.resolveAgent(me, from); err == nil {
 			fromID = id
 		}
 	}
@@ -490,7 +537,7 @@ func (h *Hub) waitForMessage(ctx context.Context, me store.Session, timeout int,
 		}
 		h.mu.Unlock()
 	}()
-	h.teamEvent(me.Team, "waiting", map[string]string{"session": me.ID, "name": me.Name, "from": from})
+	h.TeamEvent(me.Team, "waiting", map[string]string{"session": me.ID, "name": me.Name, "from": from})
 	deadline := time.NewTimer(time.Duration(timeout) * time.Second)
 	defer deadline.Stop()
 	for {
@@ -523,111 +570,16 @@ func (h *Hub) waitForMessage(ctx context.Context, me store.Session, timeout int,
 	}
 }
 
-func (h *Hub) report(me store.Session, status, summary string) (mcpbus.Result, error) {
-	status = strings.ToLower(strings.TrimSpace(status))
-	switch status {
-	case "working", "blocked", "done", "failed":
-	case "":
-		status = "working"
-	default:
-		return mcpbus.Errorf("status must be working, blocked, done or failed"), nil
-	}
-	if status == "done" {
-		// A team with an advisor may review a done report first (advisor.go).
-		note, held, mark := h.reviewGate(me, summary)
-		if held {
-			return note, nil
-		}
-		res, err := h.doReport(me, status, summary, mark)
-		if n := note.Joined(); n != "" && err == nil && !res.IsError {
-			res = mcpbus.Text(res.Joined() + " " + n)
-		}
-		return res, err
-	}
-	return h.doReport(me, status, summary, "")
-}
-
-// doReport records and sends a report; mark says how it went through
-// (over the advisor's objection).
-func (h *Hub) doReport(me store.Session, status, summary, mark string) (mcpbus.Result, error) {
-	me, _ = h.db.UpdateSession(me.ID, func(x *store.Session) { x.ReportStatus, x.ReportSummary = status, summary })
-	ev := map[string]string{"session": me.ID, "name": me.Name, "status": status, "summary": summary}
-	if mark != "" {
-		ev["advisor"] = mark
-	}
-	h.teamEvent(me.Team, "report", ev)
-	h.splits.lineReported(me, status, summary) // a split line: card status, result back in the original conversation
-	// Tell whoever gave the task: the delegating session, else the lead,
-	// else the human.
-	to := store.ToHuman
-	if me.Team != "" {
-		if t, err := h.db.Team(me.Team); err == nil {
-			if me.Parent != "" && me.Origin != "fork" && me.Parent != me.ID {
-				if p, err := h.db.Session(me.Parent); err == nil && p.Team == me.Team && p.Status != "handed_off" {
-					to = p.ID
-				}
-			}
-			if to == store.ToHuman && t.Lead != "" && t.Lead != me.ID {
-				to = t.Lead
-			}
-			if status == "done" || status == "failed" {
-				// The task is over: a temporary mode (e.g. bypass) ends.
-				go h.m.EndTask(context.Background(), me.ID)
-			}
-			if t.Lead == me.ID && (status == "done" || status == "failed") {
-				_, _ = h.db.UpdateTeam(t.ID, func(t *store.Team) { t.Status = status })
-				if t.Task != "" {
-					_ = h.db.UpdateTask(t.Task, status, "")
-				}
-				h.teamEvent(t.ID, "team", map[string]string{"status": status})
-			}
-		}
-	}
-	recips := []string{to}
-	if to != store.ToHuman {
-		recips = append(recips, store.ToHuman) // the board's inbox sees reports too
-	}
-	text := reportHead(status) + summary
-	if mark != "" {
-		text += "\n(" + mark + ")"
-	}
-	if me.Branch != "" {
-		text += fmt.Sprintf("\n(branch %s, worktree %s)", me.Branch, me.Worktree)
-	}
-	if status == "done" {
-		// automerge.go: its branch into the target's, or why not
-		if rec, into := h.autoMerge(me); rec != nil {
-			if into == to {
-				text += "\n" + rec.note(firstNonEmpty(me.Name, me.ID))
-			} else {
-				_, _ = h.Send(store.BusMessage{Team: me.Team, From: me.ID, FromName: me.Name, To: into, Kind: "message",
-					Text: rec.note(firstNonEmpty(me.Name, me.ID))}, []string{into})
-			}
-		}
-	}
-	msg, err := h.Send(store.BusMessage{Team: me.Team, From: me.ID, FromName: me.Name, To: to, Kind: "report", Text: text}, recips)
-	if err != nil {
-		return mcpbus.Result{}, err
-	}
-	if to != store.ToHuman && !forPerson(msg) {
-		_ = h.db.MarkRead(store.ToHuman, []int64{msg.ID}) // the record's copy: the lead answers for it
-	}
-	return mcpbus.Text(fmt.Sprintf("Reported %s to %s.", status, h.nameOf(to))), nil
-}
-
-// forPerson says whether a message in the person's inbox is addressed to
+// ForPerson says whether a message in the person's inbox is addressed to
 // them, not a copy of a member's report to whoever gave it its task
 // (doReport puts every report there for the record). A copy's blocked or
 // failed report still is: the person may be the one to unblock it.
-func forPerson(m store.BusMessage) bool {
+func ForPerson(m store.BusMessage) bool {
 	if m.To == store.ToHuman || m.To == "" {
 		return true
 	}
-	return m.Kind == "report" && (strings.HasPrefix(m.Text, reportHead("blocked")) || strings.HasPrefix(m.Text, reportHead("failed")))
+	return m.Kind == "report" && hubtext.IsReportOf(m.Text, "blocked", "failed")
 }
-
-// reportHead begins a report's text; forPerson reads the status back.
-func reportHead(status string) string { return "Report (" + status + "): " }
 
 func (h *Hub) share(me store.Session, to, path, snippet, note string) (mcpbus.Result, error) {
 	if path == "" && snippet == "" {
@@ -647,7 +599,7 @@ func (h *Hub) share(me store.Session, to, path, snippet, note string) (mcpbus.Re
 		}
 		text += "```\n" + snippet + "\n```"
 	}
-	return h.sendFromAgent(me, to, text, files, "share")
+	return h.SendFromAgent(me, to, text, files, "share")
 }
 
 func (h *Hub) present(me store.Session, path, url, title, source string) (mcpbus.Result, error) {
@@ -674,7 +626,7 @@ func (h *Hub) present(me store.Session, path, url, title, source string) (mcpbus
 	default:
 		return mcpbus.Errorf("give a path or a url"), nil
 	}
-	return jsonResult(map[string]any{"deliverable": d.ID, "version": d.Latest, "title": d.Title, "kind": d.Kind,
+	return JSONResult(map[string]any{"deliverable": d.ID, "version": d.Latest, "title": d.Title, "kind": d.Kind,
 		"view": h.dlv.url(d.ID)}), nil
 }
 
@@ -775,9 +727,9 @@ func (h *Hub) ApprovalContext(session string) agentd.ApprovalContext {
 	}
 	c.Team, c.Name = x.Team, x.Name
 	if x.Team != "" {
-		if t, err := h.db.Team(x.Team); err == nil && t.Task != "" {
-			c.Task = t.Task
-			if task, err := h.db.Task(t.Task); err == nil {
+		if t, err := h.db.Team(x.Team); err == nil {
+			c.Task = t.TaskID()
+			if task, err := h.db.Task(t.TaskID()); err == nil {
 				c.TaskTitle, c.Project = task.Title, task.Project
 			}
 		}

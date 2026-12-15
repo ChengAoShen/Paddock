@@ -2,10 +2,12 @@ package relay
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -37,7 +39,9 @@ type HubLink struct {
 
 	accept chan *PeerConn
 	up     atomic.Bool
-	seq    atomic.Uint64
+	// back is called when the relay says a peer came back (OnPeerBack).
+	back atomic.Pointer[func(peer string)]
+	seq  atomic.Uint64
 
 	// limitDay is the UTC day ("2006-01-02") the relay said this room
 	// passed its daily share of messages ({"t":"limit"}).
@@ -96,13 +100,11 @@ func (h *HubLink) Accept(ctx context.Context) (*PeerConn, error) {
 // Run keeps the link up until ctx ends, reconnecting with backoff.
 func (h *HubLink) Run(ctx context.Context) error {
 	for attempt := 0; ; attempt++ {
-		dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		ws, err := dialWS(dctx, h.url, h.opts.Token())
-		cancel()
+		ws, exp, err := h.dial(ctx)
 		if err == nil {
 			attempt = 0
 			h.log.Info("relay connected", "url", h.url)
-			h.serve(ctx, ws)
+			h.serve(ctx, ws, exp)
 			h.log.Info("relay disconnected")
 		} else if ctx.Err() == nil {
 			h.log.Warn("relay connect failed", "err", err)
@@ -118,6 +120,55 @@ func (h *HubLink) Run(ctx context.Context) error {
 		case <-time.After(backoff(attempt)):
 		}
 	}
+}
+
+// dial connects to the room with a fresh token, and says when that token
+// runs out (zero when it does not say).
+func (h *HubLink) dial(ctx context.Context) (*websocket.Conn, time.Time, error) {
+	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	tok := h.opts.Token()
+	ws, err := dialWS(dctx, h.url, tok)
+	return ws, tokenExpiry(tok), err
+}
+
+// tokenExpiry is when a relay token runs out (its claims' exp), zero when
+// it cannot be read.
+func tokenExpiry(tok string) time.Time {
+	p, _, ok := strings.Cut(tok, ".")
+	if !ok {
+		return time.Time{}
+	}
+	b, err := base64.RawURLEncoding.DecodeString(p)
+	if err != nil {
+		return time.Time{}
+	}
+	var c struct {
+		Exp int64 `json:"exp"`
+	}
+	if json.Unmarshal(b, &c) != nil || c.Exp == 0 {
+		return time.Time{}
+	}
+	return time.Unix(c.Exp, 0)
+}
+
+// renewBefore is how long before its token runs out the link connects
+// again: the relay closes a link at its first message after that (4001
+// "token expired"), which cut every device's session short. The new link
+// is up before the old one goes: the relay closes the older Hub link
+// itself ("replaced by a newer connection") and what is under way goes on.
+const renewBefore = 2 * time.Minute
+
+// renewAt is when a link whose token runs out at exp connects again.
+func renewAt(exp time.Time) time.Time {
+	if exp.IsZero() {
+		return time.Time{}
+	}
+	lead := renewBefore
+	if ttl := time.Until(exp); ttl < 4*lead {
+		lead = ttl / 4
+	}
+	return exp.Add(-lead)
 }
 
 func (h *HubLink) closeAll() {
@@ -173,18 +224,20 @@ func peerFrame(op byte, peer string, payload []byte) []byte {
 	return b
 }
 
-func (h *HubLink) serve(ctx context.Context, ws *websocket.Conn) {
+func (h *HubLink) serve(ctx context.Context, ws *websocket.Conn, exp time.Time) {
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	defer ws.CloseNow()
 	h.setWS(ws)
 	defer h.setWS(nil)
-	var last atomic.Int64
-	last.Store(time.Now().UnixNano())
-	go pinger(sctx, ws, func() time.Time { return time.Unix(0, last.Load()) })
+	// The relay says again which devices are connected (UP).
+	h.mu.Lock()
+	clear(h.online)
+	h.mu.Unlock()
 	// Resend what may have been lost while we were away (what the
 	// devices did not acknowledge by then), then keep resending anything
-	// left unacknowledged.
+	// left unacknowledged to the devices connected: the relay keeps what
+	// is sent to one that is not, and each frame is a billed message;
+	// one that comes back is sent what it lacks then (peerBack).
 	h.eachChan(func(c *PeerConn) { c.reconnected() })
 	go func() {
 		t := time.NewTicker(resendAfter())
@@ -194,34 +247,116 @@ func (h *HubLink) serve(ctx context.Context, ws *websocket.Conn) {
 			case <-sctx.Done():
 				return
 			case <-t.C:
-				h.eachChan(func(c *PeerConn) { c.resend(false) })
+				h.eachChan(func(c *PeerConn) {
+					if h.PeerOnline(c.Peer) {
+						c.resend(false)
+					}
+				})
 			}
 		}
 	}()
+	cur := ws
+	ended := h.readLink(sctx, cur)
+	at := renewAt(exp)
 	for {
-		typ, p, err := ws.Read(sctx)
-		if err != nil {
+		var renew <-chan time.Time
+		if !at.IsZero() {
+			t := time.NewTimer(time.Until(at))
+			renew = t.C
+			defer t.Stop()
+		}
+		select {
+		case err := <-ended:
 			if permanent(err) {
 				h.log.Error("relay refused the hub", "err", err)
 			}
+			cur.CloseNow()
 			return
+		case <-renew:
 		}
+		next, nexp, err := h.dial(sctx)
+		if err != nil {
+			if sctx.Err() != nil {
+				return
+			}
+			// The link goes on while its token lasts: try again soon,
+			// and if that never works the relay ends it (Run reconnects).
+			h.log.Warn("relay: renewing the link failed", "err", err)
+			at = time.Now().Add(20 * time.Second)
+			if !at.Before(exp) {
+				at = time.Time{}
+			}
+			continue
+		}
+		// Writes take the new link at once; the old one is read until the
+		// relay closes it (frames already on their way), or a moment.
+		h.setWS(next)
+		h.eachChan(func(c *PeerConn) { c.linkRenewed() })
+		old, oldEnded := cur, ended
+		go func() {
+			select {
+			case <-oldEnded:
+			case <-time.After(10 * time.Second):
+			case <-sctx.Done():
+			}
+			old.CloseNow()
+		}()
+		cur, exp = next, nexp
+		at = renewAt(exp)
+		ended = h.readLink(sctx, cur)
+		h.log.Debug("relay link renewed")
+	}
+}
+
+// readLink reads a link's messages until it fails, keeping it alive with
+// pings; the error comes on the channel returned.
+func (h *HubLink) readLink(ctx context.Context, ws *websocket.Conn) <-chan error {
+	ended := make(chan error, 1)
+	go func() {
+		rctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		var last atomic.Int64
 		last.Store(time.Now().UnixNano())
-		if typ == websocket.MessageText {
-			h.handleText(p)
-			continue
+		go pinger(rctx, ws, func() time.Time { return time.Unix(0, last.Load()) })
+		for {
+			typ, p, err := ws.Read(rctx)
+			if err != nil {
+				ended <- err
+				return
+			}
+			last.Store(time.Now().UnixNano())
+			h.handleMessage(typ, p)
 		}
-		if len(p) < 2 || len(p) < 2+int(p[1]) {
-			continue
-		}
-		op, peer, payload := p[0], string(p[2:2+int(p[1])]), p[2+int(p[1]):]
-		switch op {
-		case opFrom:
-			h.handleFrame(peer, payload)
-		case opUp, opDown:
-			h.mu.Lock()
-			h.online[peer] = op == opUp
-			h.mu.Unlock()
+	}()
+	return ended
+}
+
+func (h *HubLink) handleMessage(typ websocket.MessageType, p []byte) {
+	if typ == websocket.MessageText {
+		h.handleText(p)
+		return
+	}
+	if len(p) < 2 || len(p) < 2+int(p[1]) {
+		return
+	}
+	op, peer, payload := p[0], string(p[2:2+int(p[1])]), p[2+int(p[1]):]
+	switch op {
+	case opFrom:
+		h.handleFrame(peer, payload)
+	case opUp, opDown:
+		h.mu.Lock()
+		was := h.online[peer]
+		h.online[peer] = op == opUp
+		h.mu.Unlock()
+		if op == opUp && !was {
+			h.eachChan(func(c *PeerConn) {
+				if c.Peer == peer {
+					c.peerBack()
+				}
+			})
+			if fn := h.back.Load(); fn != nil {
+				(*fn)(peer)
+			}
 		}
 	}
 }
@@ -317,6 +452,10 @@ func (h *HubLink) handleText(p []byte) {
 		}
 	}
 }
+
+// OnPeerBack calls fn each time the relay says a peer that was away is
+// connected again (it must not block).
+func (h *HubLink) OnPeerBack(fn func(peer string)) { h.back.Store(&fn) }
 
 // PeerOnline reports whether the relay last said this peer was connected.
 func (h *HubLink) PeerOnline(peer string) bool {

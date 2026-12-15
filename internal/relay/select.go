@@ -34,6 +34,10 @@ type Target struct {
 	// Steps' time limits; zero means the defaults.
 	BrowseTimeout time.Duration // mDNS, default 800ms
 	DialTimeout   time.Duration // each direct TCP dial, default 2s
+	// RaceRelay dials the relay alongside the direct routes (the device
+	// last reached the Hub through it): used when none of them answers,
+	// without the wait for them first.
+	RaceRelay bool
 }
 
 // Handshake runs the secure handshake on a candidate connection; an error
@@ -79,10 +83,13 @@ func (e *ConnectError) Error() string {
 	return "relay: could not reach the hub: " + strings.Join(e.Errs, "; ")
 }
 
-// Connect tries, in order: the Hub found on the LAN by mDNS, the known
-// addresses (dialled in parallel, tried in the order given), then the
-// relay. It returns the route of the first connection whose handshake
-// succeeds, or a *ConnectError.
+// Connect reaches the Hub by the first route whose handshake succeeds and
+// returns it, or a *ConnectError. The known addresses are dialled at once
+// and the Hub is looked for on the LAN by mDNS meanwhile (its addresses
+// dialled as they are found): a known address that answers does not wait
+// for the browse. The relay comes after them all, or, with RaceRelay, is
+// dialled alongside and used when none of them answers. Handshakes run
+// one at a time.
 func Connect(ctx context.Context, t Target, hs Handshake) (Route, error) {
 	if t.BrowseTimeout <= 0 {
 		t.BrowseTimeout = 800 * time.Millisecond
@@ -90,55 +97,114 @@ func Connect(ctx context.Context, t Target, hs Handshake) (Route, error) {
 	if t.DialTimeout <= 0 {
 		t.DialTimeout = 2 * time.Second
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	var errs []string
-	var cands []candidate
 	seen := map[string]bool{}
-	if t.allows(RouteLAN) && (t.HubID != "" || t.Pin != nil) {
-		bctx, cancel := context.WithTimeout(ctx, t.BrowseTimeout)
-		var found []string
-		var err error
-		if t.HubID != "" {
-			found, err = Browse(bctx, t.HubID)
-		} else {
-			found, err = BrowsePin(bctx, t.Pin)
-		}
-		cancel()
-		if err != nil {
-			errs = append(errs, "mdns: "+err.Error())
-		}
-		for _, a := range found {
-			if !seen[a] {
-				seen[a] = true
-				cands = append(cands, candidate{a, RouteLAN})
-			}
-		}
+	type dialed struct {
+		c    candidate
+		conn secure.MsgConn
+		err  error
 	}
+	results := make(chan dialed, 16)
+	pending := 0 // dials and the browse still under way
+	dial := func(c candidate) {
+		pending++
+		go func() {
+			dctx, cancel := context.WithTimeout(ctx, t.DialTimeout)
+			defer cancel()
+			conn, err := DialDirect(dctx, c.addr)
+			results <- dialed{c, conn, err}
+		}()
+	}
+	// Whatever answers after Connect returned is closed.
+	defer func() {
+		go func(left int) {
+			for ; left > 0; left-- {
+				if r := <-results; r.conn != nil {
+					r.conn.Close()
+				}
+			}
+		}(pending)
+	}()
 	for _, a := range t.Addrs {
 		r := RouteFor(a)
 		if !seen[a] && t.allows(r) {
 			seen[a] = true
-			cands = append(cands, candidate{a, r})
+			dial(candidate{a, r})
 		}
 	}
-	if len(cands) > 0 {
-		// Dial every candidate at once and handshake on whichever answers
-		// first: the fastest working path wins (the LAN, normally).
-		type dialed struct {
-			c    candidate
-			conn secure.MsgConn
-			err  error
+	var browsed chan []string
+	var browseErr error
+	if t.allows(RouteLAN) && (t.HubID != "" || t.Pin != nil) {
+		browsed = make(chan []string, 1)
+		pending++
+		go func() {
+			bctx, cancel := context.WithTimeout(ctx, t.BrowseTimeout)
+			defer cancel()
+			var found []string
+			if t.HubID != "" {
+				found, browseErr = Browse(bctx, t.HubID)
+			} else {
+				found, browseErr = BrowsePin(bctx, t.Pin)
+			}
+			browsed <- found
+		}()
+	}
+	relayOK := t.Relay != "" && t.allows(RouteRelay) && (t.Token != nil || t.PairOffer != "")
+	type relayDialed struct {
+		conn *DeviceConn
+		err  error
+	}
+	var relayCh chan relayDialed
+	dialRelay := func() {
+		relayCh = make(chan relayDialed, 1)
+		go func() {
+			conn, err := DialDevice(ctx, DeviceOptions{Relay: t.Relay, HubID: t.HubID, Token: t.Token, Pin: t.Pin, Offer: t.PairOffer})
+			relayCh <- relayDialed{conn, err}
+		}()
+	}
+	if relayOK && t.RaceRelay {
+		dialRelay()
+	}
+	var relayHeld *relayDialed // the relay dialled while direct routes were still tried
+	relayGot := false          // relayCh's answer was taken
+	defer func() {
+		if relayHeld != nil && relayHeld.conn != nil {
+			relayHeld.conn.Close()
 		}
-		results := make(chan dialed, len(cands))
-		for _, c := range cands {
-			go func() {
-				dctx, cancel := context.WithTimeout(ctx, t.DialTimeout)
-				defer cancel()
-				conn, err := DialDirect(dctx, c.addr)
-				results <- dialed{c, conn, err}
-			}()
+		if relayCh != nil && !relayGot {
+			go func(ch chan relayDialed) { // a raced dial still under way
+				if r := <-ch; r.conn != nil {
+					r.conn.Close()
+				}
+			}(relayCh)
 		}
-		for received := 1; received <= len(cands); received++ {
-			d := <-results
+	}()
+	for pending > 0 {
+		var rc chan relayDialed
+		if relayHeld == nil {
+			rc = relayCh // nil (never ready) unless raced
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case found := <-browsed:
+			pending--
+			browsed = nil
+			if browseErr != nil {
+				errs = append(errs, "mdns: "+browseErr.Error())
+			}
+			for _, a := range found {
+				if !seen[a] {
+					seen[a] = true
+					dial(candidate{a, RouteLAN})
+				}
+			}
+		case r := <-rc:
+			relayHeld, relayGot = &r, true // used once no direct route answers
+		case d := <-results:
+			pending--
 			if d.err != nil {
 				errs = append(errs, d.c.addr+": unreachable")
 				continue
@@ -148,14 +214,6 @@ func Connect(ctx context.Context, t Target, hs Handshake) (Route, error) {
 				errs = append(errs, fmt.Sprintf("%s: %v", d.c.addr, err))
 				continue
 			}
-			// Do not wait for slower dials; close them as they finish.
-			go func(left int) {
-				for ; left > 0; left-- {
-					if r := <-results; r.conn != nil {
-						r.conn.Close()
-					}
-				}
-			}(len(cands) - received)
 			return d.c.route, nil
 		}
 	}
@@ -163,13 +221,25 @@ func Connect(ctx context.Context, t Target, hs Handshake) (Route, error) {
 		return "", ctx.Err()
 	}
 	ce := &ConnectError{}
-	if t.Relay != "" && t.allows(RouteRelay) && (t.Token != nil || t.PairOffer != "") {
-		conn, err := DialDevice(ctx, DeviceOptions{Relay: t.Relay, HubID: t.HubID, Token: t.Token, Pin: t.Pin, Offer: t.PairOffer})
-		if err != nil {
-			ce.RelayRefused = permanent(err)
-			errs = append(errs, "relay: "+err.Error())
-		} else if err := hs(ctx, conn, RouteRelay); err != nil {
-			conn.Close()
+	if relayOK {
+		if relayHeld == nil {
+			if relayCh == nil {
+				dialRelay()
+			}
+			select {
+			case r := <-relayCh:
+				relayHeld, relayGot = &r, true
+			case <-ctx.Done():
+				return "", ctx.Err() // the deferred drain closes what it brings
+			}
+		}
+		r := *relayHeld
+		relayHeld = nil
+		if r.err != nil {
+			ce.RelayRefused = permanent(r.err)
+			errs = append(errs, "relay: "+r.err.Error())
+		} else if err := hs(ctx, r.conn, RouteRelay); err != nil {
+			r.conn.Close()
 			ce.RelayNoHub = true
 			errs = append(errs, "relay: "+err.Error())
 		} else {

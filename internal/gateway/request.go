@@ -75,7 +75,7 @@ type inbound struct {
 	nativeCompact []byte
 	// agent is Claude Code's subagent id (x-claude-code-agent-id)
 	agent string
-	// keptAgain: the attempt is on the seat the conversation is kept on
+	// keptAgain: the attempt is on the slot the conversation is kept on
 	// (sticky, first), which a passing failure asks again once (attempt)
 	keptAgain bool
 }

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -548,5 +549,32 @@ func TestDefaultHomeOnce(t *testing.T) {
 	u.moved()
 	if !IsDefaultHome(u.old) || !IsDefaultHome(u.new) || IsDefaultHome(t.TempDir()) {
 		t.Fatal("IsDefaultHome")
+	}
+}
+
+// PeekHome names the home as it is and moves nothing: the old folder
+// while the move is not done, ~/.paddock (not created) on a first start.
+func TestPeekHomeMovesNothing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no move on Windows")
+	}
+	u := newUser(t)
+	t.Setenv("PADDOCK_HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("HOME", u.dir)
+	if got := PeekHome(); got != u.old {
+		t.Fatalf("before the move: %s, want %s", got, u.old)
+	}
+	if lexists(u.new) || !isDir(u.old) {
+		t.Fatal("PeekHome moved the folder")
+	}
+	empty := t.TempDir()
+	t.Setenv("HOME", empty)
+	if got := PeekHome(); got != filepath.Join(empty, ".paddock") || lexists(got) {
+		t.Fatalf("first start: %s (exists %v)", got, lexists(got))
+	}
+	t.Setenv("PADDOCK_HOME", "/somewhere")
+	if PeekHome() != "/somewhere" {
+		t.Fatal("PADDOCK_HOME")
 	}
 }

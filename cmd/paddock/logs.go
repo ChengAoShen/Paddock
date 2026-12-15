@@ -16,29 +16,38 @@ import (
 	"paddock/internal/nodes"
 )
 
-const logsUsage = `paddock logs [--since 15m] [--level debug|info|warn|error] [--follow]
-    print Paddock's log on this machine (internal/applog: operations and errors, redacted;
-    no conversation, file contents or keys)
-paddock logs setting [on|off|normal|verbose]
-    show or change whether this machine keeps the log, and how much`
+const logsUsage = `paddock logs: print Paddock's log on this machine, or set it up
 
-const diagnoseUsage = `paddock diagnose [--session ID]
-    print this machine's diagnostics to paste into a report: versions, agent programs,
-    the pool's accounts by state, settings, the log's recent errors and records, the last
-    routes (redacted); with --session, one conversation's events by kind and time`
+Usage:
+  paddock logs [--since 15m] [--level debug|info|warn|error] [--follow]
+  paddock logs setting [on|off|normal|verbose]
+
+The log has operations and errors, redacted: no conversation, file contents
+or keys. logs setting shows or changes whether this machine keeps it, and
+how much.`
+
+const doctorUsage = `paddock doctor: print this machine's diagnostics to paste into a report
+
+Usage:
+  paddock doctor [--session ID]
+
+Versions, agent programs, the pool's accounts by state, settings, the log's
+recent errors and records, the last routes (all redacted).
+  --session ID   add one conversation's events by kind and time`
 
 func init() {
-	register("logs", logsUsage, runLogs)
-	register("diagnose", diagnoseUsage, runDiagnose)
+	register(&command{name: "logs", group: groupHub, usage: logsUsage,
+		summary: "print or set up Paddock's log on this machine", run: runLogs})
+	register(&command{name: "doctor", group: groupHub, usage: doctorUsage,
+		summary: "print diagnostics to paste into a report", run: runDoctor})
 }
 
-// cliLog is the CLI's logger: stderr, and Paddock's log on disk for the
-// commands that do work (not those that read the log, nor the protocol
-// servers agentd starts by the dozen).
-func cliLog(cmd string) *slog.Logger {
+// cliLog is the CLI's logger: stderr, and for the services (hub start,
+// hub join) Paddock's log on disk too. Every other command leaves the
+// data folder's log alone.
+func cliLog(service bool) *slog.Logger {
 	stderr := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})
-	switch cmd {
-	case "logs", "diagnose", "mcp-bus", "acp-native", "mcp-browser", "version", "help":
+	if !service {
 		return slog.New(stderr)
 	}
 	applog.Start(config.Home())
@@ -62,7 +71,7 @@ func runLogs(cfg *config.Config, log *slog.Logger, args []string) {
 			case applog.LevelNormal, applog.LevelVerbose:
 				s.Off, s.Level = false, args[1]
 			default:
-				fatal("logs setting: on, off, normal or verbose")
+				usageFail("paddock logs setting [on|off|normal|verbose]")
 			}
 			if err := applog.SaveSetting(home, s); err != nil {
 				fatal("logs setting: %v", err)
@@ -77,9 +86,12 @@ func runLogs(cfg *config.Config, log *slog.Logger, args []string) {
 	level := fs.String("level", "debug", "the lowest level shown: debug, info, warn, error")
 	follow := fs.Bool("follow", false, "keep printing what is written")
 	fs.Parse(args)
+	if fs.NArg() > 0 {
+		usageFail("paddock logs [--since 15m] [--level L] [--follow] | logs setting [on|off|normal|verbose]")
+	}
 	min, ok := applog.ParseLevel(*level)
 	if !ok {
-		fatal("logs: --level is debug, info, warn or error")
+		usageFail("--level is debug, info, warn or error")
 	}
 	for _, l := range applog.Read(home, time.Now().Add(-*since), min) {
 		fmt.Println(l.Text)
@@ -94,10 +106,13 @@ func runLogs(cfg *config.Config, log *slog.Logger, args []string) {
 	}
 }
 
-func runDiagnose(cfg *config.Config, log *slog.Logger, args []string) {
-	fs := flag.NewFlagSet("diagnose", flag.ExitOnError)
+func runDoctor(cfg *config.Config, log *slog.Logger, args []string) {
+	fs := flag.NewFlagSet("doctor", flag.ExitOnError)
 	session := fs.String("session", "", "a conversation to add")
 	fs.Parse(args)
+	if fs.NArg() > 0 {
+		usageFail("paddock doctor [--session ID]")
+	}
 	home := config.Home()
 	role := "Role: this machine's own services"
 	if j, joined := nodes.LoadJoin(home); joined {

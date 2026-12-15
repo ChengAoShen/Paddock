@@ -8,17 +8,17 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
 
 // joinedSample is the sample as another machine's Hub, seen with perm;
-// adding a key answers as a Hub from before devices could manage its
-// pool, when old.
+// adding a key is refused, when refuse.
 type joinedSample struct {
-	*client.Mock
-	perm  string
-	old   bool
-	added []string
+	*sample.Mock
+	perm   string
+	refuse bool
+	added  []string
 }
 
 func (h *joinedSample) Workspace(ctx context.Context) (*client.Workspace, error) {
@@ -32,8 +32,8 @@ func (h *joinedSample) Workspace(ctx context.Context) (*client.Workspace, error)
 }
 
 func (h *joinedSample) AddProvider(ctx context.Context, preset, plan, key string) (string, error) {
-	if h.old {
-		return "", &client.RefusedError{Hub: "Mini", Raw: `forbidden: device permission is "full"`, OldHub: true}
+	if h.refuse {
+		return "", &client.RefusedError{Hub: "Mini", Code: "hub_only", Raw: "refused: only the Hub itself may PUT /paddock/providers"}
 	}
 	h.added = append(h.added, preset)
 	return preset, nil
@@ -59,7 +59,7 @@ func joinedApp(t *testing.T, src client.Source, start string) (*nui.App, *ui.Tes
 // With full permission on the Hub, a joined machine sees the Hub's
 // subscriptions as the Hub's and adds a key to them.
 func TestJoinedFull(t *testing.T) {
-	src := &joinedSample{Mock: client.NewMock(false), perm: "full"}
+	src := &joinedSample{Mock: sample.New(false), perm: "full"}
 	a, tt := joinedApp(t, src, "/quotas")
 	if !tt.HasText("Mini's pool, shared by every machine") || !tt.HasText("Add subscription") {
 		t.Fatalf("%q", tt.Texts())
@@ -92,9 +92,9 @@ func TestJoinedFull(t *testing.T) {
 	}
 }
 
-// An older Hub refuses: the sheet says to update it, not the Hub's words.
-func TestJoinedOldHub(t *testing.T) {
-	src := &joinedSample{Mock: client.NewMock(false), perm: "full", old: true}
+// The Hub refuses: the sheet says so in plain words, not the Hub's.
+func TestJoinedRefused(t *testing.T) {
+	src := &joinedSample{Mock: sample.New(false), perm: "full", refuse: true}
 	a, tt := joinedApp(t, src, "/quotas?add=1")
 	pageStateOf(a).addForm.vendor = "deepseek"
 	pageStateOf(a).addForm.key = "sk-test-123"
@@ -102,9 +102,9 @@ func TestJoinedOldHub(t *testing.T) {
 	if err := tt.Click("Add"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}
-	want := "Update Paddock on Mini to manage subscriptions from here; until then add them on that machine"
+	want := "Mini does not allow this from another machine"
 	frameUntil(t, tt, func() bool { return tt.HasText(want) })
-	if !tt.HasText(want) || tt.HasText(`forbidden: device permission is "full"`) {
+	if !tt.HasText(want) || tt.HasText("refused: only the Hub itself") {
 		t.Fatalf("%q", tt.Texts())
 	}
 }
@@ -121,7 +121,7 @@ func frameUntil(t *testing.T, tt *ui.Tester, ok func() bool) {
 // With less than full, the Hub's subscriptions show, with no way to
 // change them and one line saying why.
 func TestJoinedApprove(t *testing.T) {
-	src := &joinedSample{Mock: client.NewMock(false), perm: "approve"}
+	src := &joinedSample{Mock: sample.New(false), perm: "approve"}
 	_, tt := joinedApp(t, src, "/quotas?add=1")
 	if !tt.HasText("Mini's pool, shared by every machine") || !tt.HasText("Managing subscriptions needs full permission on Mini") {
 		t.Fatalf("%q", tt.Texts())

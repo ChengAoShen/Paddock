@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -31,7 +32,7 @@ func TestTargetShots(t *testing.T) {
 			t.Cleanup(func() { nui.SetLang("en") })
 			nui.SyncReads = true
 			t.Cleanup(func() { nui.SyncReads = false })
-			m := client.NewMock(false)
+			m := sample.New(false)
 			b := nui.NewSourceBackend(m, nui.Platform{Sample: true, Phone: s.phone, ShellVersion: "test"})
 			t.Cleanup(func() { b.Close() })
 			path := "/plan?new=1&target=a-backend"

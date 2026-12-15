@@ -1,14 +1,19 @@
 #!/bin/sh
 # build.sh: the website's live demo (site/demo): Paddock's native UI on the
 # sample workspace, compiled to WebAssembly by `mygo build -platform web`,
-# loaded by web/index.html. The WebAssembly is named by its content, so
+# loaded by web/index.html; run it before a site deploy (site/demo is not in
+# git). The WebAssembly is named by its content, so
 # site/_headers caches it for good; index.html is served fresh.
 set -e
 cd "$(dirname "$0")/../.."            # app/
 OUT=../site/demo
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-go tool mygo build -platform web -o "$TMP" ./cmd/paddock-web >/dev/null 2>&1
+# Quiet when it works; the compiler's output when it does not.
+if ! go tool mygo build -platform web -o "$TMP" ./cmd/paddock-web >"$TMP.log" 2>&1; then
+	cat "$TMP.log" >&2; rm -f "$TMP.log"; echo "build.sh: the web build failed" >&2; exit 1
+fi
+rm -f "$TMP.log"
 WASM=$(cd "$TMP/web" && ls *.wasm)
 rm -rf "$OUT" && mkdir -p "$OUT"
 cp "$TMP/web/wasm_exec.js" "$OUT/"

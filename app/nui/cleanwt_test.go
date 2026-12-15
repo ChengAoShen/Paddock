@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/all"
@@ -20,7 +21,7 @@ import (
 // and merged, one with uncommitted changes, one with commits not merged,
 // one still working.
 type cleanSample struct {
-	*client.Mock
+	*sample.Mock
 	removed [][]string
 }
 
@@ -42,7 +43,7 @@ func (s *cleanSample) CleanWorktrees(ctx context.Context, task string, dry bool,
 
 func cleanApp(t *testing.T, w int) (*cleanSample, *nui.App, *ui.Tester) {
 	t.Helper()
-	src := &cleanSample{Mock: client.NewMock(false)}
+	src := &cleanSample{Mock: sample.New(false)}
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: "/session/a-lead", Sync: true})
 	tt := ui.NewTester(a.View, w, 900)

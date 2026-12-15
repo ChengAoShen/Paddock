@@ -403,6 +403,17 @@ func (p *CodexProvider) PollUsage(ctx context.Context) error {
 	return lastErr
 }
 
+// PollAccountUsage reads account id's plan usage alone.
+func (p *CodexProvider) PollAccountUsage(ctx context.Context, id string) error {
+	return pollOneOf(ctx, p.Accounts(), id, func(ctx context.Context, a *Account) error {
+		err := p.pollOne(ctx, a)
+		if err != nil {
+			a.State.QuotaFailed(err.Error())
+		}
+		return err
+	})
+}
+
 func (p *CodexProvider) pollOne(ctx context.Context, a *Account) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, codexUsageURL, nil)
 	if err != nil {

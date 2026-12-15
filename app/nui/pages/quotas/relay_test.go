@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 )
 
 // relayHub is the joined sample whose Codex sign-in sends the browser
@@ -60,10 +61,7 @@ func startCodex(t *testing.T, h *relayHub) (*nui.App, *ui.Tester) {
 	if err := tt.Click("Sign in"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}
-	for i := 0; i < 50 && !tt.HasText("Waiting for the sign-in…"); i++ {
-		tt.Frame()
-		time.Sleep(10 * time.Millisecond)
-	}
+	tt.Frame() // the sign-in started on the click (Options.Sync)
 	if !tt.HasText("Waiting for the sign-in…") {
 		t.Fatalf("not waiting: %q", tt.Texts())
 	}
@@ -83,7 +81,7 @@ func portFree(port string) bool {
 // its address to the Hub: the sign-in finishes with nothing pasted by
 // hand, and the port is let go.
 func TestJoinedSignInRelays(t *testing.T) {
-	h := &relayHub{joinedSample: joinedSample{Mock: client.NewMock(false), perm: "full"}, port: loopbackPort(t)}
+	h := &relayHub{joinedSample: joinedSample{Mock: sample.New(false), perm: "full"}, port: loopbackPort(t)}
 	a, tt := startCodex(t, h)
 	if pageStateOf(a).addForm.relay == nil || tt.HasText("The last page will not load: copy its address here") {
 		t.Fatalf("no relay: %q", tt.Texts())
@@ -127,7 +125,7 @@ func TestJoinedSignInPortTaken(t *testing.T) {
 	}
 	defer ln.Close()
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
-	h := &relayHub{joinedSample: joinedSample{Mock: client.NewMock(false), perm: "full"}, port: port}
+	h := &relayHub{joinedSample: joinedSample{Mock: sample.New(false), perm: "full"}, port: port}
 	a, tt := startCodex(t, h)
 	if pageStateOf(a).addForm.relay != nil || !tt.HasText("The last page will not load: copy its address here") {
 		t.Fatalf("%q", tt.Texts())
@@ -136,7 +134,7 @@ func TestJoinedSignInPortTaken(t *testing.T) {
 
 // Canceling the sign-in lets the port go.
 func TestJoinedSignInCancel(t *testing.T) {
-	h := &relayHub{joinedSample: joinedSample{Mock: client.NewMock(false), perm: "full"}, port: loopbackPort(t)}
+	h := &relayHub{joinedSample: joinedSample{Mock: sample.New(false), perm: "full"}, port: loopbackPort(t)}
 	a, tt := startCodex(t, h)
 	if pageStateOf(a).addForm.relay == nil {
 		t.Fatal("no relay")
@@ -164,9 +162,9 @@ func TestHubSignInNoRelay(t *testing.T) {
 	if err := tt.Click("Sign in"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}
-	for i := 0; i < 50 && !tt.HasText("Waiting for the sign-in…"); i++ {
-		tt.Frame()
-		time.Sleep(10 * time.Millisecond)
+	tt.Frame()
+	if !tt.HasText("Waiting for the sign-in…") {
+		t.Fatalf("not waiting: %q", tt.Texts())
 	}
 	if called || pageStateOf(a).addForm.relay != nil {
 		t.Fatal("the app listened on the Hub")
@@ -175,7 +173,7 @@ func TestHubSignInNoRelay(t *testing.T) {
 
 // A device with only view permission is told it may not sign in.
 func TestViewDeviceMayNotSignIn(t *testing.T) {
-	src := &joinedSample{Mock: client.NewMock(false), perm: "view"}
+	src := &joinedSample{Mock: sample.New(false), perm: "view"}
 	a, tt := joinedApp(t, src, "/quotas")
 	if !tt.HasText("Managing subscriptions needs full permission on Mini") || tt.HasText("Add subscription") {
 		t.Fatalf("%q", tt.Texts())

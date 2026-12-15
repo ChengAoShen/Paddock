@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"flag"
@@ -19,14 +20,46 @@ import (
 	"paddock/internal/team"
 )
 
+const quotasUsage = `paddock quotas: plan windows, balances, tokens and list-price cost
+
+Usage:
+  paddock quotas [--refresh] [--json]
+  paddock quotas warmup [--yes]
+
+quotas asks the running gateway, else reads the saved state; --refresh then
+asks the vendors' quota and balance APIs too. warmup starts every
+subscription's window now (Claude, Codex) with a small request each: it
+spends a little of each, so it asks first unless --yes. The daily schedule is
+gateway.json's "warmup".`
+
 func init() {
-	register("usage", "paddock usage [--refresh] [--json]   plan windows, balances, tokens and list-price cost", runUsage)
-	register("warmup", "paddock warmup                     start every subscription's window now (claude, codex)", runWarmup)
+	register(&command{name: "quotas", group: groupSetup, usage: quotasUsage,
+		summary: "plan windows, balances, tokens and cost; warm up windows", run: runQuotas})
 }
 
-// runWarmup sends each warm-capable account its warm-up now; the daily
-// schedule is gateway.json's "warmup".
-func runWarmup(cfg *config.Config, log *slog.Logger, _ []string) {
+func runQuotas(cfg *config.Config, log *slog.Logger, args []string) {
+	if len(args) > 0 && args[0] == "warmup" {
+		runWarmup(cfg, log, args[1:])
+		return
+	}
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		unknownSub("quotas", args[0])
+	}
+	runUsage(cfg, log, args)
+}
+
+// runWarmup sends each warm-capable account its warm-up now, once the
+// person says yes (or --yes); the daily schedule is gateway.json's
+// "warmup".
+func runWarmup(cfg *config.Config, log *slog.Logger, args []string) {
+	pos, flags := parseArgs(args, nil, "yes")
+	if len(pos) > 0 {
+		usageFail("paddock quotas warmup [--yes]")
+	}
+	if !has(flags, "yes") && !confirm("Send each Claude and Codex subscription a small request now, to start its window?") {
+		fmt.Println("Nothing sent.")
+		return
+	}
 	g := build(cfg, log)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -49,17 +82,22 @@ func runWarmup(cfg *config.Config, log *slog.Logger, _ []string) {
 // the running gateway first; with none running it reads the saved state,
 // and with --refresh asks the vendors' quota APIs too.
 func runUsage(cfg *config.Config, log *slog.Logger, args []string) {
-	fs := flag.NewFlagSet("usage", flag.ExitOnError)
+	fs := flag.NewFlagSet("quotas", flag.ExitOnError)
 	refresh := fs.Bool("refresh", false, "ask the vendors' quota and balance APIs now (when no gateway is running)")
 	asJSON := fs.Bool("json", false, "print the status as JSON")
 	_ = fs.Parse(args)
+	if fs.NArg() > 0 {
+		usageFail("paddock quotas [--refresh] [--json]")
+	}
 
 	st, err := liveStatus(cfg)
 	if err != nil {
 		quiet := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 		g := build(cfg, quiet)
-		if err := g.LoadState(filepath.Join(config.Home(), "state.json")); err != nil {
-			log.Warn("saved state unreadable", "err", err)
+		if p := filepath.Join(config.Home(), "state.json"); fileExists(p) {
+			if err := g.LoadState(p); err != nil {
+				log.Warn("saved state unreadable", "err", err)
+			}
 		}
 		if *refresh {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -218,4 +256,16 @@ func short(n int64) string {
 		return fmt.Sprintf("%.1fk", float64(n)/1e3)
 	}
 	return fmt.Sprint(n)
+}
+
+// confirm asks a yes/no question on the terminal; not on a terminal, it
+// fails, saying to pass --yes.
+func confirm(q string) bool {
+	if fi, err := os.Stdin.Stat(); err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+		fatal("not a terminal: pass --yes to go ahead")
+	}
+	fmt.Print(q + " [y/N] ")
+	ans, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	a := strings.ToLower(strings.TrimSpace(ans))
+	return a == "y" || a == "yes"
 }

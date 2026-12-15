@@ -1,55 +1,86 @@
 package nui
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 )
 
 // The sidebar's page entries (navlayout.go keeps their arrangement): two
-// groups under small labels, Work and Resources (SPEC-界面 §1). Every
-// entry drags within its group to reorder; a drop on the other group is
-// not taken. The right-click menu hides an entry, brings hidden ones back
-// and restores the default. Devices carries the Hub's offline dot.
+// groups under small labels, Work and Resources (SPEC-界面 §1), and
+// Devices on a row of its own above Settings. Every grouped entry drags
+// within its group to reorder; a drop on the other group is not taken.
+// The right-click menu hides an entry, brings hidden ones back and
+// restores the default. Devices carries the Hub's offline dot and does
+// not hide.
+//
+// navPages is the one table of the pages' names and icons: the sidebar,
+// the phone's tabs (app/phone.go) and the phone's Me rows read it.
 
-// navPage is a sidebar entry: its route, icon and label.
-type navPage struct {
-	path, icon string
-	label      func() string
+// NavPage is a page entry: its id, route, icon and English label (T
+// translates it). Short is the phone tab's shorter name, when it has one.
+// A tab's icon is an SF Symbol's name too (iOS draws the tab's own),
+// which iconNames maps to the same Material symbol.
+type NavPage struct {
+	ID, Path, Icon, Label, Short string
 }
 
-func navPageOf(id string) navPage {
-	switch id {
-	case "home":
-		return navPage{"/home", "grid_view", func() string { return T("Overview") }}
-	case "board":
-		return navPage{"/board", "board", func() string { return T("Team board") }}
-	case "sessions":
-		return navPage{"/sessions", "bubble", func() string { return T("Conversations") }}
-	case "schedule":
-		// The plan (SPEC §5): the id stays "schedule", as stored
-		// layouts name it; the page is /plan.
-		return navPage{"/plan", "schedule", func() string { return T("Plan") }}
-	case "deliverables":
-		return navPage{"/deliverables", "photo.on.rectangle", func() string { return T("Deliverables") }}
-	case "quotas":
-		return navPage{"/quotas", "gauge", func() string { return T("Quotas") }}
-	case "routing":
-		return navPage{"/routing", "routes", func() string { return T("Routing") }}
-	case "library":
-		return navPage{"/library", "books.vertical", func() string { return T("Extensions") }}
-	case "rules":
-		return navPage{"/plan?tab=rules", "bolt", func() string { return T("Rules") }}
-	case "devices":
-		return navPage{"/devices", "laptopcomputer.and.iphone", func() string { return T("Devices") }}
-	case "agents":
-		return navPage{"/agents", "terminal", func() string { return T("Agent programs") }}
-	case "browser":
-		// The browser's page is inside Extensions (/library/browser);
-		// /browser is only the old address.
-		return navPage{"/library/browser", "globe", func() string { return T("Browser") }}
+// Title is the entry's name, translated; on a phone tab its short one.
+func (n NavPage) Title(tab bool) string {
+	if tab && n.Short != "" {
+		return T(n.Short)
 	}
-	return navPage{}
+	return T(n.Label)
+}
+
+var navPages = []NavPage{
+	{ID: "home", Path: "/home", Icon: "square.grid.2x2", Label: "Overview"},
+	// The report page (汇报): what the agents did, without opening a
+	// conversation (pages/reports).
+	{ID: "reports", Path: "/reports", Icon: "task_alt", Label: "Reports"},
+	{ID: "board", Path: "/board", Icon: "point.3.connected.trianglepath.dotted", Label: "Team board", Short: "Board"},
+	{ID: "sessions", Path: "/sessions", Icon: "bubble.left.and.bubble.right", Label: "Conversations"},
+	// The plan (SPEC §5): the id stays "schedule", as stored layouts name
+	// it; the page is /plan.
+	{ID: "schedule", Path: "/plan", Icon: "calendar", Label: "Plan"},
+	{ID: "deliverables", Path: "/deliverables", Icon: "photo.on.rectangle", Label: "Deliverables"},
+	{ID: "quotas", Path: "/quotas", Icon: "gauge", Label: "Quotas"},
+	{ID: "agents", Path: "/agents", Icon: "terminal", Label: "Agent programs"},
+	{ID: "library", Path: "/library", Icon: "books.vertical", Label: "Extensions"},
+	{ID: "devices", Path: "/devices", Icon: "laptopcomputer.and.iphone", Label: "Devices"},
+	{ID: "settings", Path: "/settings", Icon: "gearshape", Label: "Settings"},
+	{ID: "me", Path: "/me", Icon: "person.crop.circle", Label: "Me"},
+	// No entry of its own, kept for the links that name it: routing is a
+	// section of Quotas.
+	{ID: "routing", Path: "/routing", Icon: "routes", Label: "Routing"},
+}
+
+// NavPageOf is the entry id names (the zero NavPage for none).
+func NavPageOf(id string) NavPage {
+	for _, n := range navPages {
+		if n.ID == id {
+			return n
+		}
+	}
+	return NavPage{}
+}
+
+// PhoneTabs are the phone's five tabs (SPEC §9), in order.
+var PhoneTabs = []string{"home", "board", "sessions", "schedule", "me"}
+
+// PhoneMeRows are the Me tab's rows: the sidebar's entries the tabs do not
+// show, in the sidebar's default order, in two groups (the rest of Work,
+// then Resources), then Devices and Settings.
+func PhoneMeRows() (work, res, end []string) {
+	d := DefaultNav()
+	for _, id := range d.Work {
+		if !slices.Contains(PhoneTabs, id) {
+			work = append(work, id)
+		}
+	}
+	return work, d.Res, []string{"devices", "settings"}
 }
 
 // navDrag is the value a sidebar entry drags (its id): typed apart from
@@ -71,7 +102,7 @@ func (a *App) navCountsOf(w *client.Workspace) navCounts {
 	if w == nil {
 		return n
 	}
-	n.attention = client.NeedsYouCount(w.Attention)
+	n.attention = client.NeedsYouOf(w)
 	for _, ag := range w.Agents {
 		if ag.Role != client.RoleSubagent && !IsHistory(ag) {
 			n.sessions++
@@ -141,7 +172,7 @@ func (a *App) navPlaces(c *ui.Context, k *Tokens, rail bool, head string, w *cli
 		}
 	}
 	entry := func(id string, res bool) {
-		pg := navPageOf(id)
+		pg := NavPageOf(id)
 		var row ui.Element
 		prep := func(b ui.Element) {
 			row = b
@@ -150,7 +181,7 @@ func (a *App) navPlaces(c *ui.Context, k *Tokens, rail bool, head string, w *cli
 				b.Drag(navDrag(id))
 			}
 		}
-		a.navItem(c.Key("nav:"+id), k, rail, head, pg.path, pg.icon, pg.label(), a.navTrail(c, k, id, n), n.badge(id), prep)
+		a.navItem(c.Key("nav:"+id), k, rail, head, pg.Path, pg.Icon, pg.Title(false), a.navTrail(c, k, id, n), n.badge(id), prep)
 		if rail {
 			return
 		}
@@ -226,7 +257,7 @@ func (a *App) navTrail(c *ui.Context, k *Tokens, id string, n navCounts) func() 
 				badge := ui.ButtonBase(c.Key("board-attention")).Label(T("Needs your attention · {0}", n.attention))
 				badge.Children(func() { Badge(c, n.attention, 18) })
 				if badge.Clicked() {
-					a.Go("/board?attention=1")
+					a.OpenNeedsYou()
 				}
 			}
 		}
@@ -248,7 +279,7 @@ func (a *App) navTrail(c *ui.Context, k *Tokens, id string, n navCounts) func() 
 // navMenu is the right-click menu of an entry (id) or of a group's label
 // (id ""): hide the entry, bring hidden ones back, restore the default.
 func (a *App) navMenu(m *ui.Menu, set NavSet, id string) {
-	if id != "" && !navUnhidable[id] {
+	if id != "" {
 		if m.Item(T("Hide from sidebar")).Chosen() {
 			next := set.Hide(id)
 			a.saveNavSide(&next)
@@ -257,7 +288,7 @@ func (a *App) navMenu(m *ui.Menu, set NavSet, id string) {
 	if hidden := set.HiddenShown(); len(hidden) > 0 {
 		m.Submenu(T("Show hidden ({0})", len(hidden)), func(m *ui.Menu) {
 			for _, h := range hidden {
-				if m.Item(navPageOf(h).label()).Chosen() {
+				if m.Item(NavPageOf(h).Title(false)).Chosen() {
 					next := set.Unhide(h)
 					a.saveNavSide(&next)
 				}

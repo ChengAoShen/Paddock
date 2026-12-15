@@ -3,12 +3,10 @@ package client
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
-	"time"
 )
 
 // The advisor (internal/team advisor.go): a strong model that reads a
@@ -135,134 +133,6 @@ func (l *Live) AskAdvisor(ctx context.Context, taskID, sessionID, question strin
 }
 
 // ── Mock ────────────────────────────────────────────────────
-
-// addAdvisorLocked puts an advisor beside the task's lead.
-func (m *Mock) addAdvisorLocked(t *Task, spec AdvisorSpec, now time.Time) *Agent {
-	prog := nonEmpty(spec.Program, "claude")
-	model := nonEmpty(spec.Model, map[string]string{"claude": "claude-opus-5-5", "codex": "gpt-6.2-sol"}[prog])
-	def := DefaultAdvisorSpec()
-	if spec.Cap <= 0 {
-		spec.Cap = def.Cap
-	}
-	if spec.Rounds <= 0 {
-		spec.Rounds = def.Rounds
-	}
-	id := t.ID + "-adv"
-	a := Agent{ID: id, TaskID: t.ID, ParentID: t.Lead, Name: zh("Advisor"), NameSource: "system", Role: RoleAdvisor, Program: prog,
-		ProgramName: nonEmpty(mockProgramName(prog), prog), Icon: IconFor(prog), Model: model, ModelIcon: IconFor(model), Device: "Studio Mac",
-		Mode: "plan", Status: StatusIdle, Started: now, Updated: now}
-	if prog == "claude" {
-		a.Icon = "claudecode"
-	}
-	m.st.ws.Agents = append(m.st.ws.Agents, a)
-	m.st.sessions[id] = &SessionDetail{Agent: a, Task: *t, Models: []ModelOption{{Value: model, Name: model}}}
-	t.Advisor = &TaskAdvisor{Session: id, Program: prog, Model: model, Status: StatusIdle, ReviewPlan: spec.ReviewPlan, ReviewDone: spec.ReviewDone,
-		Cap: spec.Cap, Rounds: spec.Rounds}
-	return &m.st.ws.Agents[len(m.st.ws.Agents)-1]
-}
-
-func (m *Mock) AddAdvisor(ctx context.Context, taskID string, spec AdvisorSpec) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	t := m.taskLocked(taskID)
-	if t == nil {
-		return fmt.Errorf("no task %s", taskID)
-	}
-	if t.Advisor != nil {
-		return errors.New("the team has an advisor")
-	}
-	m.addAdvisorLocked(t, spec, time.Now().UTC().Truncate(time.Second))
-	m.notify(Change{Kind: "workspace"})
-	return nil
-}
-
-func (m *Mock) SetAdvisor(ctx context.Context, taskID string, spec AdvisorSpec) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	t := m.taskLocked(taskID)
-	if t == nil || t.Advisor == nil {
-		return errors.New("the team has no advisor")
-	}
-	a := t.Advisor
-	a.ReviewPlan, a.ReviewDone = spec.ReviewPlan, spec.ReviewDone
-	if spec.Cap > 0 {
-		a.Cap = spec.Cap
-	}
-	if spec.Rounds > 0 {
-		a.Rounds = spec.Rounds
-	}
-	if spec.Model != "" {
-		a.Model = spec.Model
-		if ag := m.agentLocked(a.Session); ag != nil {
-			ag.Model, ag.ModelIcon = spec.Model, IconFor(spec.Model)
-		}
-	}
-	m.notify(Change{Kind: "workspace"})
-	return nil
-}
-
-func (m *Mock) RemoveAdvisor(ctx context.Context, taskID string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	t := m.taskLocked(taskID)
-	if t == nil || t.Advisor == nil {
-		return errors.New("the team has no advisor")
-	}
-	id := t.Advisor.Session
-	t.Advisor = nil
-	for i, a := range m.st.ws.Agents {
-		if a.ID == id {
-			m.st.ws.Agents = append(m.st.ws.Agents[:i], m.st.ws.Agents[i+1:]...)
-			break
-		}
-	}
-	delete(m.st.sessions, id)
-	m.notify(Change{Kind: "workspace"})
-	return nil
-}
-
-// AskAdvisor on the mock answers after the usual delay with a canned line,
-// as a notice in the conversation asked from.
-func (m *Mock) AskAdvisor(ctx context.Context, taskID, sessionID, question string) error {
-	if strings.TrimSpace(question) == "" {
-		return errors.New("ask a question")
-	}
-	m.mu.Lock()
-	t := m.taskLocked(taskID)
-	if t == nil || t.Advisor == nil {
-		m.mu.Unlock()
-		return errors.New("the team has no advisor")
-	}
-	model := t.Advisor.Model
-	if sessionID == "" {
-		sessionID = t.Lead
-	}
-	m.mu.Unlock()
-	go func() {
-		select {
-		case <-time.After(m.delay):
-		case <-m.closed:
-			return
-		}
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		answer := zh(mockAdvisorAnswer)
-		m.addItemLocked(sessionID, Item{Kind: "notice", Text: "The advisor answered",
-			Note: &Note{Kind: NoteAdvisorAnswer, Severity: "info", Title: question, Detail: answer, Agent: model}})
-		m.advisorLocked(taskID).Consults++
-		m.notify(Change{Kind: "session", SessionID: sessionID})
-		m.notify(Change{Kind: "workspace"})
-	}()
-	return nil
-}
-
-// advisorLocked is the advisor of a task the caller knows has one.
-func (m *Mock) advisorLocked(taskID string) *TaskAdvisor {
-	if t := m.taskLocked(taskID); t != nil && t.Advisor != nil {
-		return t.Advisor
-	}
-	return &TaskAdvisor{}
-}
 
 // Advisor notes (Note.Kind) in a conversation: the advisor objected to a
 // consultation's question, held a done report, saw it go through over

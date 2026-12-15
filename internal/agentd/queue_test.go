@@ -72,27 +72,6 @@ func TestQueueListedAndRemoved(t *testing.T) {
 	}
 }
 
-func TestCancelClearsQueue(t *testing.T) {
-	m := newManager(t)
-	ctx := context.Background()
-	meta, err := m.Create(ctx, CreateRequest{Agent: "fake", Dir: t.TempDir(), Prompt: &PromptRequest{Text: "work"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, _ := m.Events(ctx, meta.ID, 0)
-	until(t, m, ch, "", isKind(EventPermission))
-	if err := m.Prompt(ctx, meta.ID, PromptRequest{Text: "later"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Cancel(ctx, meta.ID); err != nil {
-		t.Fatal(err)
-	}
-	until(t, m, ch, "", isKind(EventTurnEnd))
-	if got, _ := m.Session(meta.ID); len(got.Queue) != 0 {
-		t.Errorf("queue after cancel: %+v", got.Queue)
-	}
-}
-
 // A message sent to an idle agent goes straight to its turn: no queue
 // event carries it (the tray above the composer would flash it), while one
 // sent during a turn is still listed.

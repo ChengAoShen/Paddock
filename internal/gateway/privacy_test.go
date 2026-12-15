@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync/atomic"
@@ -120,17 +119,11 @@ func TestMaskingRoundTripEveryProtocol(t *testing.T) {
 // once and kept in gateway.json; on again, masked again.
 func TestMaskingSwitch(t *testing.T) {
 	g, gw, seen := privacyGW(t, &config.Mask{Enabled: true})
-	settings := filepath.Join(t.TempDir(), "gateway.json")
-	old := SettingsPath
-	SettingsPath = func() string { return settings }
-	t.Cleanup(func() { SettingsPath = old })
+	settings := settingsAt(t, t.TempDir(), "")
 	put := func(on bool) {
-		req, _ := http.NewRequest("PUT", gw.URL+"/paddock/settings", strings.NewReader(fmt.Sprintf(`{"mask":%v}`, on)))
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil || resp.StatusCode != 200 {
-			t.Fatalf("put mask %v: %v %v", on, err, resp)
+		if c, b := do(t, "PUT", gw.URL+"/paddock/settings", fmt.Sprintf(`{"mask":%v}`, on)); c != 200 {
+			t.Fatalf("put mask %v: %d %s", on, c, b)
 		}
-		resp.Body.Close()
 	}
 	body := `{"model":"a/m","max_tokens":50,"stream":true,"messages":[{"role":"user","content":"` + ghSecret + `"}]}`
 

@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -18,16 +19,23 @@ type mode struct {
 	approval   string
 	sandbox    string
 	policy     string // SandboxPolicy type
+	// reviewer is who answers what Codex asks (approvalsReviewer):
+	// "auto_review" for its own reviewer agent, "" for the session's
+	// approvals_reviewer (the person unless the settings say otherwise).
+	reviewer string
 }
 
 const defaultMode = "auto"
 
-var modeOrder = []string{"read-only", "auto", "full-access"}
+var modeOrder = []string{"read-only", "auto", "agent", "full-access"}
 
 var modes = map[string]mode{
-	"read-only":   {"Read only", "Codex can read files; edits and commands ask first", "untrusted", "read-only", "readOnly"},
-	"auto":        {"Auto", "Codex edits and runs commands in the workspace; asks to go beyond it", "on-request", "workspace-write", "workspaceWrite"},
-	"full-access": {"Full access", "Codex runs anything without asking, outside any sandbox", "never", "danger-full-access", "dangerFullAccess"},
+	"read-only": {"Read only", "Codex can read files; edits and commands ask first", "untrusted", "read-only", "readOnly", ""},
+	"auto":      {"Auto", "Codex edits and runs commands in the workspace; asks to go beyond it", "on-request", "workspace-write", "workspaceWrite", ""},
+	// Codex's auto review: a reviewer agent of Codex's own decides what
+	// goes beyond the workspace (Paddock's Auto; codex-acp's "agent").
+	"agent":       {"Auto review", "Codex edits and runs commands in the workspace; its reviewer agent decides what goes beyond it", "on-request", "workspace-write", "workspaceWrite", "auto_review"},
+	"full-access": {"Full access", "Codex runs anything without asking, outside any sandbox", "never", "danger-full-access", "dangerFullAccess", ""},
 }
 
 // session is one ACP session: a Codex thread in its own app-server.
@@ -39,7 +47,16 @@ type session struct {
 
 	mu        sync.Mutex
 	mode      string
-	modeDirty bool // send the mode with the next turn/start
+	modeDirty bool   // send the mode with the next turn/start
+	reviewer  string // the session's approvals_reviewer (its config), for the modes without their own
+	// collabKind is the collaboration mode ("default" or "plan"); collabDirty:
+	// send it with the next turn/start.
+	collabKind  string
+	collabDirty bool
+	// tier is the service tier chosen (fast mode: the model's faster
+	// tier, "" standard); tierSet once fast mode was chosen.
+	tier    string
+	tierSet bool
 	// models are the app-server's (model/list); model and effort the
 	// thread's, sent with turn/start once Paddock has chosen them.
 	models    []modelInfo
@@ -51,6 +68,7 @@ type session struct {
 	turn      *turn                    // the running prompt, if any
 	items     map[string]*acp.ToolCall // tool calls shown, by item id
 	limits    map[string]string        // rate limit windows' state last told, by name
+	told      string                   // the windows last passed on (acp.UpdateRateLimits)
 	total     *tokenBreakdown          // the thread's tokens as last told
 	threads   map[string]string        // a sub-agent's thread id: the spawn call (item id) it belongs to
 
@@ -177,12 +195,20 @@ func (s *session) prompt(ctx context.Context, blocks []acp.ContentBlock) (any, e
 		m := modes[sent]
 		params["approvalPolicy"] = m.approval
 		params["sandboxPolicy"] = map[string]any{"type": m.policy}
+		params["approvalsReviewer"] = cmp.Or(m.reviewer, s.reviewer, "user")
 	}
 	if s.modelSet && s.model != "" {
 		params["model"] = s.model
 	}
 	if s.effortSet && s.effort != "" {
 		params["effort"] = s.effort
+	}
+	if tier, ok := s.serviceTier(); ok {
+		params["serviceTier"] = tier
+	}
+	collab := s.collabMode()
+	if collab != nil {
+		params["collaborationMode"] = collab
 	}
 	announce := !s.announced
 	s.announced = true
@@ -218,6 +244,9 @@ func (s *session) prompt(ctx context.Context, blocks []acp.ContentBlock) (any, e
 	s.mu.Lock()
 	if dirty && s.mode == sent {
 		s.modeDirty = false // the override sticks for later turns
+	}
+	if collab != nil && !hasCmd && collab["mode"] == cmp.Or(s.collabKind, "default") {
+		s.collabDirty = false
 	}
 	if t.id == "" {
 		t.id = res.Turn.ID
@@ -378,7 +407,7 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 			default:
 			}
 		}
-	case "item/agentMessage/delta":
+	case "item/agentMessage/delta", "item/plan/delta":
 		s.markStreamed(p.ItemID)
 		s.text(acp.UpdateAgentMessage, p.Delta)
 	case "item/reasoning/summaryTextDelta":
@@ -424,6 +453,11 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 			if !s.streamed(p.Item.ID) && !s.reviewEcho(p.Item.Text) {
 				s.text(acp.UpdateAgentMessage, p.Item.Text)
 			}
+		case "plan":
+			// the plan Codex proposes in its plan collaboration mode
+			if !s.streamed(p.Item.ID) {
+				s.text(acp.UpdateAgentMessage, p.Item.Text)
+			}
 		case "reasoning":
 			if !s.streamed(p.Item.ID) {
 				s.text(acp.UpdateAgentThought, joinParts(p.Item.Summary))
@@ -454,6 +488,7 @@ func (s *session) serverNotify(method string, params json.RawMessage) {
 		if p.Limits != nil {
 			s.rateLimited("primary", p.Limits.Primary)
 			s.rateLimited("secondary", p.Limits.Secondary)
+			s.tellLimits(p.Limits)
 		}
 	case "warning":
 		// Codex's word about the session (a model it has no metadata for,
@@ -523,6 +558,42 @@ func (s *session) notice(severity, title, description string) {
 		u["description"] = description
 	}
 	s.update(u)
+}
+
+// tellLimits passes the account's windows on to Paddock (its fallback when
+// the vendor's usage endpoint tells nothing), when they changed.
+func (s *session) tellLimits(l *rateLimits) {
+	var out []map[string]any
+	for _, w := range []struct {
+		name string
+		w    *rateLimitWindow
+	}{{"primary", l.Primary}, {"secondary", l.Secondary}} {
+		if w.w == nil {
+			continue
+		}
+		x := map[string]any{"name": w.name, "usedPercent": w.w.UsedPercent}
+		if w.w.WindowMins != nil {
+			x["minutes"] = *w.w.WindowMins
+		}
+		if w.w.ResetsAt != nil {
+			x["resetsAt"] = *w.w.ResetsAt
+		}
+		if w.w.UsedPercent >= 100 {
+			x["status"] = "rejected"
+		}
+		out = append(out, x)
+	}
+	if len(out) == 0 {
+		return
+	}
+	key := fmt.Sprint(out)
+	s.mu.Lock()
+	same := s.told == key
+	s.told = key
+	s.mu.Unlock()
+	if !same {
+		s.update(map[string]any{"sessionUpdate": acp.UpdateRateLimits, "limits": out})
+	}
 }
 
 // limitWarn is how full a rate limit window is when it is worth telling.

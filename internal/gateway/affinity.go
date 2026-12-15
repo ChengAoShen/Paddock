@@ -196,24 +196,24 @@ func (g *Gateway) shouldApplyAffinity(in *inbound) bool {
 	return true
 }
 
-// prioritizeHarness partitions seats into native-harness first and
+// prioritizeHarness partitions slots into native-harness first and
 // cross-vendor behind (while keeping explicit fallback targets last),
 // preserving strategy and cost-tier ordering within each partition.
-func prioritizeHarness(seats []seat, harness string) []seat {
-	if harness == "" || len(seats) < 2 {
-		return seats
+func prioritizeHarness(slots []slot, harness string) []slot {
+	if harness == "" || len(slots) < 2 {
+		return slots
 	}
 	hasNative := false
-	for _, s := range seats {
+	for _, s := range slots {
 		if !s.t.fallback && matchesHarness(harness, s.t) {
 			hasNative = true
 			break
 		}
 	}
 	if !hasNative {
-		return seats
+		return slots
 	}
-	bucket := func(s seat) int {
+	bucket := func(s slot) int {
 		native := matchesHarness(harness, s.t)
 		switch {
 		case !s.t.fallback && native:
@@ -226,8 +226,8 @@ func prioritizeHarness(seats []seat, harness string) []seat {
 			return 3
 		}
 	}
-	out := slices.Clone(seats)
-	slices.SortStableFunc(out, func(a, b seat) int { return bucket(a) - bucket(b) })
+	out := slices.Clone(slots)
+	slices.SortStableFunc(out, func(a, b slot) int { return bucket(a) - bucket(b) })
 	return out
 }
 

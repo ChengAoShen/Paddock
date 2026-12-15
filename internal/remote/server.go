@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"paddock/internal/mux"
@@ -33,7 +34,9 @@ type ServerOptions struct {
 	// HandshakeTimeout bounds each handshake; default 15s.
 	HandshakeTimeout time.Duration
 	// WatchEvery is how often the registry is re-read to drop revoked
-	// devices; default 2s.
+	// devices when no write of it was heard (a write by another process:
+	// `paddock pair`, `paddock devices`); default 30s. A write in this
+	// process is heard at once (pairing.Registry.Changes).
 	WatchEvery time.Duration
 	// Self is what the Hub says of itself to devices (whoami).
 	Self HubSelf
@@ -66,6 +69,7 @@ type Server struct {
 	done    chan struct{}
 	touches sync.WaitGroup // sessions' last_seen writers, waited for by Close
 	upd     updates
+	watching
 }
 
 type httpService struct {
@@ -85,6 +89,14 @@ type liveSession struct {
 	route   relay.Route
 	since   time.Time
 	session *mux.Session
+	// peer is the device's name on the relay ("" off it); watch is what
+	// it asked to be told of (watch.go), under Server.watchMu.
+	peer  string
+	watch *watchSet
+	// away: the device said it went to the background (BundleRequest.Away),
+	// on a link the relay does not tell of (LAN, direct); its next bundle
+	// says it is back.
+	away atomic.Bool
 }
 
 // NewServer prepares a Hub server. Add services with Proxy, Handle and
@@ -98,10 +110,11 @@ func NewServer(o ServerOptions) *Server {
 		o.HandshakeTimeout = 15 * time.Second
 	}
 	if o.WatchEvery <= 0 {
-		o.WatchEvery = 2 * time.Second
+		o.WatchEvery = 30 * time.Second
 	}
 	s := &Server{opts: o, log: o.Log, relay: o.Relay, http: map[string]httpService{}, streams: map[string]streamService{},
 		sessions: map[*liveSession]struct{}{}, conns: make(chan net.Conn, 16), kick: make(chan struct{}, 1), done: make(chan struct{})}
+	s.watchKick = make(chan struct{}, 1)
 	s.httpSrv = &http.Server{
 		Handler:           http.HandlerFunc(s.serveHTTP),
 		ReadHeaderTimeout: 30 * time.Second,
@@ -190,7 +203,15 @@ func (s *Server) DevicesNow() ([]pairing.PairedDevice, error) {
 		return nil, err
 	}
 	live := map[string]relay.Route{}
+	s.mu.Lock()
+	link := s.link
+	s.mu.Unlock()
 	for _, si := range s.Sessions() {
+		// A quiet session through the relay outlives the phone's link
+		// there (it comes back to it): online is what the relay says.
+		if si.Route == relay.RouteRelay && link != nil && !link.PeerOnline(pairing.DeviceSubject(si.Device.ID)) {
+			continue
+		}
 		live[si.Device.ID] = si.Route
 	}
 	now := time.Now().UTC()
@@ -238,7 +259,7 @@ func (s *Server) ServeLAN(ctx context.Context, ln *relay.LANListener) error {
 }
 
 // ServePool accepts, from the listener the Hub opens while it shares its
-// pool on the local network (internal/lanshare), the machines paired to
+// pool on the local network (internal/poollend), the machines paired to
 // borrow it (pairing.PermPool) and their pairing, and nobody else; the
 // Hub's other routes refuse them. It returns when ctx ends or ln closes.
 func (s *Server) ServePool(ctx context.Context, ln *relay.LANListener) error {
@@ -271,6 +292,7 @@ func (s *Server) ServeRelay(ctx context.Context, link *relay.HubLink) error {
 	s.mu.Lock()
 	s.link = link
 	s.mu.Unlock()
+	link.OnPeerBack(s.watchPeerBack)
 	for {
 		pc, err := link.Accept(ctx)
 		if err != nil {
@@ -293,6 +315,7 @@ func (s *Server) ServeConn(ctx context.Context, conn secure.MsgConn, route relay
 func (s *Server) serveConn(ctx context.Context, conn secure.MsgConn, route relay.Route, relayPeer string, pool bool) {
 	var dev *pairing.PairedDevice
 	var offer string
+	var quiet bool
 	hctx, cancel := context.WithTimeout(ctx, s.opts.HandshakeTimeout)
 	sess, err := secure.Server(hctx, conn, secure.ServerConfig{
 		Static:   secure.Key(s.opts.Hub.Noise),
@@ -326,7 +349,7 @@ func (s *Server) serveConn(ctx context.Context, conn secure.MsgConn, route relay
 				if relayPeer != "" && relayPeer != pairing.DeviceSubject(d.ID) {
 					return nil, nil, errors.New("relay subject does not match the device")
 				}
-				dev = d
+				dev, quiet = d, hi.Quiet
 				return nil, mustJSON(welcome{Device: d.ID, Perm: d.Perm, HubName: s.opts.Hub.Name}), nil
 			}
 			return nil, nil, errors.New("unknown mode")
@@ -341,7 +364,7 @@ func (s *Server) serveConn(ctx context.Context, conn secure.MsgConn, route relay
 		s.completePairing(ctx, sess, offer, route, pool)
 		return
 	}
-	s.serveSession(ctx, sess, dev, route)
+	s.serveSession(ctx, sess, dev, route, quiet, relayPeer)
 }
 
 func (s *Server) addrs() []string {
@@ -405,10 +428,23 @@ func (s *Server) completePairing(ctx context.Context, sess *secure.Session, offe
 // sessionTransport adapts a secure.Session to mux.Transport.
 type sessionTransport struct{ *secure.Session }
 
-func (s *Server) serveSession(ctx context.Context, sess *secure.Session, dev *pairing.PairedDevice, route relay.Route) {
-	ms := mux.New(sessionTransport{sess}, mux.Config{})
-	ls := &liveSession{dev: *dev, route: route, since: time.Now(), session: ms}
+func (s *Server) serveSession(ctx context.Context, sess *secure.Session, dev *pairing.PairedDevice, route relay.Route, quiet bool, relayPeer string) {
+	// Through the relay every frame is a billed message: the Hub sends no
+	// pings there. A device from before 0.0.22 pings every 15 s, so its
+	// session ends as before when those stop; a quiet one is kept a long
+	// while (a phone in the background comes back to it).
+	ls := &liveSession{dev: *dev, route: route, since: time.Now(), peer: relayPeer}
+	var cfg mux.Config
+	if route == relay.RouteRelay {
+		cfg.Quiet = true
+		cfg.Idle = mux.DefaultIdle
+		if quiet {
+			cfg.Idle = RelayIdle
+		}
+	}
+	ms := mux.New(sessionTransport{sess}, cfg)
 	s.mu.Lock()
+	ls.session = ms
 	s.sessions[ls] = struct{}{}
 	s.mu.Unlock()
 	defer func() {
@@ -489,6 +525,16 @@ func (s *Server) dispatch(ls *liveSession, st *mux.Stream) {
 type deviceConn struct {
 	*mux.Stream
 	dev pairing.PairedDevice
+	// ms is the session of a conn with no stream (the watcher's reads).
+	ms *mux.Session
+}
+
+// sess is the device's session.
+func (c *deviceConn) sess() *mux.Session {
+	if c.Stream == nil {
+		return c.ms
+	}
+	return c.Stream.Session()
 }
 
 type connKey struct{}
@@ -523,12 +569,18 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no device", http.StatusInternalServerError)
 		return
 	}
+	s.serveService(c.Header.Service, c, w, r)
+}
+
+// serveService serves a device's request of service name (its stream's,
+// or one of a bundle's: bundle.go) as the device may.
+func (s *Server) serveService(name string, c *deviceConn, w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
-	svc, ok := s.http[c.Header.Service]
+	svc, ok := s.http[name]
 	perm := c.dev.Perm
 	// The live permission may have changed since the stream opened.
 	for ls := range s.sessions {
-		if ls.session == c.Session() {
+		if ls.session == c.sess() {
 			perm = ls.dev.Perm
 		}
 	}
@@ -544,7 +596,10 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Header.Set("X-Paddock-Device", c.dev.ID)
 	r.Header.Set("X-Paddock-Device-Name", url.QueryEscape(c.dev.Name))
-	svc.h.ServeHTTP(w, r)
+	serveGzip(svc.h, w, r)
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && !(name == ServiceHub && r.URL.Path == "/v1/bundle") {
+		s.watchWrote() // something may have changed: every watched read is checked (watch.go)
+	}
 }
 
 // RefusalHeader carries why the Hub refused a device's request, as a
@@ -591,10 +646,12 @@ func permName(p pairing.Perm) string {
 //	PUT  /v1/devices/{id}/perm    another device's permission (PermRequest; full)
 //	POST /v1/devices/{id}/revoke  revoke another device (full)
 //	GET|POST /v1/update, GET /v1/update/status  the Hub updating itself (full; update.go)
+//	POST /v1/bundle        several reads of the Hub's services in one round trip (bundle.go)
 //
 // A Hub from before the last three answers them 404 (ErrHubTooOld).
 func (s *Server) hubAPI() http.Handler {
 	m := http.NewServeMux()
+	m.HandleFunc("POST /v1/bundle", s.serveBundle)
 	m.HandleFunc("GET /v1/whoami", func(w http.ResponseWriter, r *http.Request) {
 		d, _ := DeviceFrom(r)
 		s.mu.Lock()
@@ -800,14 +857,23 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// watchRetry is how soon Watch looks again while the relay has yet to
+// hear something (a revocation, an open offer): it may be offline.
+var watchRetry = 2 * time.Second
+
 // Watch re-reads the registry until ctx ends: sessions of revoked or
 // removed devices are closed (and the relay told to refuse them),
 // permission changes take effect on open sessions, and open pairing
 // offers, wherever they were made (`paddock pair`, the desktop), get their
-// short code's rendezvous at the relay.
+// short code's rendezvous at the relay. It looks after every write of the
+// registry in this process (pairing.Registry.Changes) and on Refresh, and
+// else every WatchEvery; while the relay has yet to hear something, every
+// watchRetry.
 func (s *Server) Watch(ctx context.Context) {
-	t := time.NewTicker(s.opts.WatchEvery)
+	t := time.NewTimer(s.opts.WatchEvery)
 	defer t.Stop()
+	written, stop := s.opts.Registry.Changes().Subscribe()
+	defer stop()
 	told := map[string]bool{}
 	offered := map[string]bool{}
 	for {
@@ -816,43 +882,66 @@ func (s *Server) Watch(ctx context.Context) {
 			return
 		case <-t.C:
 		case <-s.kick:
+		case <-written:
 		}
-		list, err := s.opts.Registry.Devices()
-		if err != nil {
+		if s.registryLook(ctx, told, offered) {
+			t.Reset(watchRetry)
+		} else {
+			t.Reset(s.opts.WatchEvery)
+		}
+	}
+}
+
+// registryLook is one look of Watch; it reports whether the relay has yet
+// to hear something.
+func (s *Server) registryLook(ctx context.Context, told, offered map[string]bool) (pending bool) {
+	list, err := s.opts.Registry.Devices()
+	if err != nil {
+		return false
+	}
+	byID := map[string]pairing.PairedDevice{}
+	for _, d := range list {
+		byID[d.ID] = d
+	}
+	var kill []*mux.Session
+	s.mu.Lock()
+	link := s.link
+	for ls := range s.sessions {
+		d, ok := byID[ls.dev.ID]
+		if !ok || d.Revoked {
+			kill = append(kill, ls.session)
 			continue
 		}
-		byID := map[string]pairing.PairedDevice{}
-		for _, d := range list {
-			byID[d.ID] = d
-		}
-		var kill []*mux.Session
-		s.mu.Lock()
-		link := s.link
-		for ls := range s.sessions {
-			d, ok := byID[ls.dev.ID]
-			if !ok || d.Revoked {
-				kill = append(kill, ls.session)
-				continue
-			}
-			ls.dev.Perm = d.Perm
-		}
-		s.mu.Unlock()
-		for _, ms := range kill {
-			ms.Close()
-		}
-		for _, d := range list {
-			if d.Revoked && !told[d.ID] && link != nil && link.Online() {
+		ls.dev.Perm = d.Perm
+	}
+	s.mu.Unlock()
+	for _, ms := range kill {
+		ms.Close()
+	}
+	if link == nil {
+		return false
+	}
+	for _, d := range list {
+		if d.Revoked && !told[d.ID] {
+			if link.Online() {
 				rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 				if link.Revoke(rctx, pairing.DeviceSubject(d.ID), time.Now().Add(pairing.DeviceTokenTTL)) == nil {
 					told[d.ID] = true
 				}
 				cancel()
 			}
-		}
-		if link != nil && link.Online() {
-			s.openRendezvous(ctx, link, offered)
+			pending = pending || !told[d.ID]
 		}
 	}
+	if link.Online() {
+		s.openRendezvous(ctx, link, offered)
+	}
+	if offers, err := s.opts.Registry.OpenOffers(); err == nil {
+		for _, o := range offers {
+			pending = pending || !offered[o.ID]
+		}
+	}
+	return pending
 }
 
 // openRendezvous tells the relay about open offers it has not heard of
@@ -898,6 +987,7 @@ type Notification struct {
 	Preview  *PushPreview
 	Title    string
 	Body     string // a summary only, e.g. "3 approvals waiting"
+	BodyZh   string // Body in Chinese, for devices set to Chinese ("" is Body)
 	Badge    int
 	Collapse string       // push collapse key, e.g. "approvals"
 	Need     pairing.Perm // only devices with at least this permission
@@ -918,7 +1008,22 @@ func (s *Server) Notify(ctx context.Context, n Notification) (int, error) {
 	connected := map[string]bool{}
 	for _, si := range s.Sessions() {
 		if si.Device.Perm.Allows(n.Need) {
-			if si.session.SendMessage(mustJSON(Message{T: "notify", Title: n.Title, Body: n.Body, Badge: n.Badge, Kind: n.Kind})) == nil {
+			body := n.Body
+			if n.BodyZh != "" && si.Device.Push != nil && si.Device.Push.Language == "zh" {
+				body = n.BodyZh
+			}
+			if watching, here := s.watches(si.session); watching {
+				// It hears of the change itself (watch.go), and shows its
+				// own notices from it: the message would only cost one.
+				// One that let its relay link go (a phone in the
+				// background) is pushed to instead.
+				if here {
+					connected[si.Device.ID] = true
+					reached++
+				}
+				continue
+			}
+			if si.session.SendMessage(mustJSON(Message{T: "notify", Title: n.Title, Body: body, Badge: n.Badge, Kind: n.Kind})) == nil {
 				connected[si.Device.ID] = true
 				reached++
 			}

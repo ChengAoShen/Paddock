@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"paddock/internal/claudetui"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,12 +66,12 @@ func (b *Bridge) stream(ctx context.Context, r *run, t Turn) *Reply {
 				early = append(early, ev)
 				continue
 			case "result":
-				if ev.err && r.tui && strings.HasPrefix(ev.text, imageNotTaken) {
+				if ev.err && r.tui && strings.HasPrefix(ev.text, claudetui.ImageNotTaken) {
 					r.kill()
 					r.retry = whyImages
 					return nil
 				}
-				if ev.err && r.tui && strings.HasPrefix(ev.text, messageNotTaken) {
+				if ev.err && r.tui && strings.HasPrefix(ev.text, claudetui.MessageNotTaken) {
 					r.kill()
 					r.retry = whyUntaken
 					return nil

@@ -5,7 +5,9 @@
 //
 //   - codex: ChatGPT's OAuth with PKCE, as `codex login` does it;
 //   - claude: Claude Code's own `claude auth login`, run in the background;
-//   - copilot: GitHub's device code, as Copilot's editors sign in.
+//   - copilot: GitHub's device code, as Copilot's editors sign in;
+//   - a program of providers.ProgramHomes (home-kimi, grok…): its own
+//     login command, in a terminal, in the new home (terminal.go).
 //
 // Ported from yetone/magpie (MIT): internal/provider/signin.go,
 // claude_signin.go and copilot_signin.go.
@@ -23,6 +25,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"paddock/internal/providers"
 )
 
 // Timeout is how long a sign-in waits for the user; a var for tests.
@@ -44,6 +48,15 @@ type State struct {
 	Restart bool `json:"restart,omitempty"`
 	// Again: the account was in the pool already.
 	Again bool `json:"again,omitempty"`
+	// Terminal: the program signs in with its own login command, run in a
+	// terminal (Login, with Var set to Home); Slash is what to type in it
+	// when it opens the program's own interface (terminal.go).
+	Terminal bool     `json:"terminal,omitempty"`
+	Program  string   `json:"program,omitempty"`
+	Login    []string `json:"login,omitempty"`
+	Slash    string   `json:"slash,omitempty"`
+	Var      string   `json:"var,omitempty"`
+	Home     string   `json:"home,omitempty"`
 }
 
 // Added is what the pool made of a new home: added, the account joined;
@@ -102,7 +115,10 @@ func (m *Manager) Start(kind string) (State, error) {
 	case "copilot":
 		begin = (*flow).beginCopilot
 	default:
-		return State{}, fmt.Errorf("Paddock can't sign in to %q accounts", kind)
+		if providers.ProgramHomeKind(kind) == nil {
+			return State{}, fmt.Errorf("Paddock can't sign in to %q accounts", kind)
+		}
+		begin = (*flow).beginTerminal
 	}
 	home, err := m.newHome(kind)
 	if err != nil {
@@ -299,6 +315,7 @@ func (f *flow) finish(out State) {
 func (f *flow) record(out State) {
 	f.mu.Lock()
 	out.ID, out.Kind, out.URL, out.Code, out.Paste = f.st.ID, f.st.Kind, f.st.URL, f.st.Code, f.st.Paste
+	out.Terminal, out.Program, out.Login, out.Slash, out.Var, out.Home = f.st.Terminal, f.st.Program, f.st.Login, f.st.Slash, f.st.Var, f.st.Home
 	f.st, f.end = out, time.Now()
 	stop, srv := f.stop, f.srv
 	f.mu.Unlock()

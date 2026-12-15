@@ -21,7 +21,7 @@ func TestAgentNoteBackground(t *testing.T) {
 		t.Fatalf("background: %q", got)
 	}
 	nui.SetLang("zh")
-	if got := nui.AgentNote(ag); got != "后台运行中" {
+	if got := nui.AgentNote(ag); got != "后台进行中" {
 		t.Fatalf("zh: %q", got)
 	}
 }

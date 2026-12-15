@@ -865,18 +865,29 @@ func googleSession(body map[string]any, session string) string {
 func (p *GoogleProvider) PollUsage(ctx context.Context) error {
 	var last error
 	for _, a := range p.Accounts() {
-		var err error
-		if p.app.kind == "antigravity" {
-			err = p.pollAntigravity(ctx, a)
-		} else {
-			err = p.pollGeminiCLI(ctx, a)
-		}
-		if err != nil {
-			a.State.QuotaFailed(err.Error())
+		if err := p.pollAccount(ctx, a); err != nil {
 			last = err
 		}
 	}
 	return last
+}
+
+// PollAccountUsage reads account id's quota alone.
+func (p *GoogleProvider) PollAccountUsage(ctx context.Context, id string) error {
+	return pollOneOf(ctx, p.Accounts(), id, p.pollAccount)
+}
+
+func (p *GoogleProvider) pollAccount(ctx context.Context, a *Account) error {
+	var err error
+	if p.app.kind == "antigravity" {
+		err = p.pollAntigravity(ctx, a)
+	} else {
+		err = p.pollGeminiCLI(ctx, a)
+	}
+	if err != nil {
+		a.State.QuotaFailed(err.Error())
+	}
+	return err
 }
 
 func usedOf(remaining *float64) float64 {

@@ -114,9 +114,9 @@ func TestLiveAdvisorAPI(t *testing.T) {
 // advisor's model and answer.
 func TestAdvisorFold(t *testing.T) {
 	c := newConversation()
-	c.apply(AgentdEvent{Seq: 1, Kind: "notice", Time: time.Now(), Data: json.RawMessage(
+	c.Apply(AgentdEvent{Seq: 1, Kind: "notice", Time: time.Now(), Data: json.RawMessage(
 		`{"message":"The advisor asked for changes","advisor":{"kind":"held","model":"claude-opus-5-5","answer":"Retry only on 5xx.","verdict":"revise"}}`)}, nil)
-	items := c.window()
+	items := c.Window()
 	if len(items) != 1 || items[0].Note == nil {
 		t.Fatalf("items %+v", items)
 	}
@@ -128,82 +128,5 @@ func TestAdvisorFold(t *testing.T) {
 	}
 	if m, _ := ConsultAnswer("Your team has no advisor."); m != "" {
 		t.Fatal("not an answer")
-	}
-}
-
-// The sample has a team with an advisor, a consultation and a held
-// report in its executor's conversation; its advisor can be asked,
-// changed, removed and added again; a new team of the template has one.
-func TestMockAdvisor(t *testing.T) {
-	m := NewMock(false)
-	m.SetTurnTime(10 * time.Millisecond)
-	defer m.Close()
-	ctx := context.Background()
-	w, _ := m.Workspace(ctx)
-	var task *Task
-	for i := range w.Tasks {
-		if w.Tasks[i].Advisor != nil {
-			task = &w.Tasks[i]
-		}
-	}
-	if task == nil || task.Template != TemplateAdvised || task.Advisor.Program != "claude" {
-		t.Fatalf("no team with an advisor: %+v", task)
-	}
-	d, err := m.Session(ctx, task.Lead)
-	if err != nil {
-		t.Fatal(err)
-	}
-	consults, held := 0, 0
-	for _, it := range d.Items {
-		if it.Tool != nil && strings.HasSuffix(it.Tool.Title, "consult") {
-			if model, _ := ConsultAnswer(it.Tool.Output); model == "claude-opus-5-5" {
-				consults++
-			}
-		}
-		if it.Note != nil && it.Note.Kind == NoteAdvisorHeld {
-			held++
-		}
-	}
-	if consults != 1 || held != 1 {
-		t.Fatalf("consults %d held %d", consults, held)
-	}
-	if err := m.AskAdvisor(ctx, task.ID, task.Lead, "Anything else?"); err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		d, _ = m.Session(ctx, task.Lead)
-		if n := d.Items[len(d.Items)-1].Note; n != nil && n.Kind == NoteAdvisorAnswer && n.Title == "Anything else?" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("no answer")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if err := m.SetAdvisor(ctx, task.ID, AdvisorSpec{ReviewPlan: true, Cap: 2}); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.RemoveAdvisor(ctx, task.ID); err != nil {
-		t.Fatal(err)
-	}
-	w, _ = m.Workspace(ctx)
-	for _, a := range w.Agents {
-		if a.Role == RoleAdvisor && a.TaskID == task.ID {
-			t.Fatal("removed advisor still there")
-		}
-	}
-	if err := m.AddAdvisor(ctx, task.ID, AdvisorSpec{Program: "codex", ReviewDone: true}); err != nil {
-		t.Fatal(err)
-	}
-	nt, err := m.CreateTask(ctx, NewTask{Title: "Add", Prompt: "Write add.go", ProjectPath: "web", Template: TemplateAdvised, Members: []Member{{Program: "codex", Model: "gpt-6-luna"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	w, _ = m.Workspace(ctx)
-	for _, x := range w.Tasks {
-		if x.ID == nt.ID && (x.Advisor == nil || !x.Advisor.ReviewDone || x.Advisor.Model != "claude-opus-5-5") {
-			t.Fatalf("new team's advisor %+v", x.Advisor)
-		}
 	}
 }

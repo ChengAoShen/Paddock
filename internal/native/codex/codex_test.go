@@ -311,7 +311,10 @@ func TestRetryRateLimitCompaction(t *testing.T) {
 		"notice warning  Model metadata for `group/auto` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.",
 		`notice warning  Unknown key foo in config.toml`,
 		`notice warning  Retrying the request stream disconnected; retrying 1/5`,
+		`paddock_rate_limits`, // the windows, for the gateway, when they change
 		`notice warning  Rate limit warning 93% of the 5h limit used · resets ` + acp.ResetText(time.Unix(1900000000, 0)),
+		`paddock_rate_limits`,
+		`paddock_rate_limits`,
 		`compaction_update  started`,
 		`compaction_update  completed`,
 		`agent_message_chunk recovered`,
@@ -382,7 +385,7 @@ func TestLoadResumesThread(t *testing.T) {
 	c := newClient(t)
 	var res acp.LoadSessionResponse
 	c.call("session/load", acp.LoadSessionRequest{SessionID: "thr-old", Cwd: t.TempDir()}, &res)
-	if res.Modes == nil || res.Modes.CurrentModeID != "auto" || len(res.Modes.AvailableModes) != 3 {
+	if res.Modes == nil || res.Modes.CurrentModeID != "auto" || len(res.Modes.AvailableModes) != 4 {
 		t.Fatalf("modes = %+v", res.Modes)
 	}
 	want := []string{
@@ -460,16 +463,24 @@ func TestCommandLineOverrides(t *testing.T) {
 	c := newClient(t)
 	sid := c.newSession([]acp.McpServer{
 		{Name: "paddock bus", Command: "/bin/bus", Args: []string{"--x"}, Env: []acp.EnvVariable{{Name: "TOKEN", Value: "s3"}}},
-		{Type: "http", Name: "web", URL: "https://mcp.example/x"},
+		{Type: "http", Name: "web", URL: "https://mcp.example/x", Headers: []acp.EnvVariable{{Name: "Authorization", Value: "Bearer h4"}}},
+		{Name: "paddock", Command: "/bin/paddock", Args: []string{"mcp-bus"}},
 	})
 	if _, err := c.prompt(sid, "args"); err != nil {
 		t.Fatal(err)
 	}
 	got := messages(c.take())
+	if args, _, _ := strings.Cut(got, "\n"); strings.Contains(args, "s3") || strings.Contains(args, "h4") {
+		t.Errorf("a secret is on the command line: %s", args)
+	}
 	for _, want := range []string{
 		`app-server -c openai_base_url="http://127.0.0.1:9/v1"`,
-		`-c mcp_servers.paddock_bus.command="/bin/bus" -c mcp_servers.paddock_bus.args=["--x"] -c mcp_servers.paddock_bus.env={"TOKEN" = "s3"}`,
-		`-c mcp_servers.web.url="https://mcp.example/x"`,
+		`-c mcp_servers.paddock_bus.command="/bin/bus" -c mcp_servers.paddock_bus.args=["--x"] -c mcp_servers.paddock_bus.env_vars=["TOKEN"]`,
+		`-c mcp_servers.web.url="https://mcp.example/x" -c mcp_servers.web.env_http_headers={"Authorization" = "PADDOCK_MCP_HEADER_1_0"}`,
+		// the values reach the child in its environment, not on its command line
+		// Paddock's own tools may wait for the extension's check-in
+		`-c mcp_servers.paddock.tool_timeout_sec=180`,
+		"env TOKEN=s3 header=Bearer h4",
 		`start=on-request/workspace-write`,
 		`turn=<nil>/<nil>`, // no override until the mode changes
 	} {
@@ -502,7 +513,7 @@ func TestSetModeOverridesTurn(t *testing.T) {
 	if _, err := c.prompt(sid, "args"); err != nil {
 		t.Fatal(err)
 	}
-	if got := messages(c.take()); !strings.HasSuffix(got, "turn=never/dangerFullAccess") {
+	if got := messages(c.take()); !strings.HasSuffix(got, "turn=never/dangerFullAccess by user") {
 		t.Errorf("first turn = %q", got)
 	}
 	if _, err := c.prompt(sid, "args"); err != nil {
@@ -529,8 +540,95 @@ func TestReadOnlyAsksFirst(t *testing.T) {
 	if _, err := c.prompt(sid, "args"); err != nil {
 		t.Fatal(err)
 	}
-	if got := messages(c.take()); !strings.HasSuffix(got, "turn=untrusted/readOnly") {
+	if got := messages(c.take()); !strings.HasSuffix(got, "turn=untrusted/readOnly by user") {
 		t.Errorf("turn = %q", got)
+	}
+}
+
+// Auto review (Paddock's Auto) is Codex's own reviewer agent answering
+// what it asks; going back to another mode gives the person the answers
+// again, or whoever the session's approvals_reviewer names.
+func TestAutoReviewMode(t *testing.T) {
+	setup(t)
+	c := newClient(t)
+	sid := c.newSession(nil)
+	c.call("session/set_mode", acp.SetModeRequest{SessionID: sid, ModeID: "agent"}, nil)
+	c.take()
+	if _, err := c.prompt(sid, "args"); err != nil {
+		t.Fatal(err)
+	}
+	if got := messages(c.take()); !strings.HasSuffix(got, "turn=on-request/workspaceWrite by auto_review") {
+		t.Errorf("auto review turn = %q", got)
+	}
+	c.call("session/set_mode", acp.SetModeRequest{SessionID: sid, ModeID: "auto"}, nil)
+	c.take()
+	if _, err := c.prompt(sid, "args"); err != nil {
+		t.Fatal(err)
+	}
+	if got := messages(c.take()); !strings.HasSuffix(got, "turn=on-request/workspaceWrite by user") {
+		t.Errorf("back to auto = %q", got)
+	}
+}
+
+// Codex's plan collaboration mode is a config option: plan goes with
+// every turn while it is on (its settings take the place of the model),
+// default once to turn it off.
+func TestCollaborationMode(t *testing.T) {
+	setup(t)
+	c := newClient(t)
+	sid := c.newSession(nil)
+	c.call("session/set_config_option", acp.SetConfigOptionRequest{SessionID: sid, ConfigID: "collaboration_mode", Value: "plan"}, nil)
+	c.take()
+	for i := 0; i < 2; i++ {
+		if _, err := c.prompt(sid, "args"); err != nil {
+			t.Fatal(err)
+		}
+		if got := messages(c.take()); !strings.HasSuffix(got, " collab=plan/fake") {
+			t.Errorf("turn %d in plan = %q", i, got)
+		}
+	}
+	c.call("session/set_config_option", acp.SetConfigOptionRequest{SessionID: sid, ConfigID: "collaboration_mode", Value: "default"}, nil)
+	c.take()
+	for i, want := range []string{" collab=default/fake", "turn=<nil>/<nil>"} {
+		if _, err := c.prompt(sid, "args"); err != nil {
+			t.Fatal(err)
+		}
+		if got := messages(c.take()); !strings.HasSuffix(got, want) {
+			t.Errorf("turn %d after plan = %q, want %q", i, got, want)
+		}
+	}
+	if err := c.callErr("session/set_config_option", acp.SetConfigOptionRequest{SessionID: sid, ConfigID: "collaboration_mode", Value: "pair"}, nil); err == nil {
+		t.Error("an unknown collaboration mode was taken")
+	}
+}
+
+// Codex's fast mode is the model's faster service tier, a boolean option
+// (codex-acp's id): on, every turn runs on it; off, back to standard.
+func TestFastMode(t *testing.T) {
+	setup(t)
+	c := newClient(t)
+	sid := c.newSession(nil)
+	c.call("session/set_config_option", acp.SetConfigOptionRequest{SessionID: sid, ConfigID: "fast-mode", Type: "boolean", Value: true}, nil)
+	c.take()
+	if _, err := c.prompt(sid, "args"); err != nil {
+		t.Fatal(err)
+	}
+	if got := messages(c.take()); !strings.HasSuffix(got, " tier=priority") {
+		t.Errorf("fast turn = %q", got)
+	}
+	var res struct {
+		ConfigOptions []acp.ConfigOption `json:"configOptions"`
+	}
+	c.call("session/set_config_option", acp.SetConfigOptionRequest{SessionID: sid, ConfigID: "fast-mode", Type: "boolean", Value: false}, &res)
+	c.take()
+	if o := optionsByID(res.ConfigOptions); o["fast-mode"].On() {
+		t.Errorf("still on: %+v", res.ConfigOptions)
+	}
+	if _, err := c.prompt(sid, "args"); err != nil {
+		t.Fatal(err)
+	}
+	if got := messages(c.take()); !strings.HasSuffix(got, " tier=<nil>") {
+		t.Errorf("standard turn = %q", got)
 	}
 }
 
@@ -662,7 +760,7 @@ func TestModelAndEffortOptions(t *testing.T) {
 	var res acp.NewSessionResponse
 	c.call("session/new", acp.NewSessionRequest{Cwd: t.TempDir(), McpServers: []acp.McpServer{}}, &res)
 	o := optionsByID(res.ConfigOptions)
-	if len(o) != 2 || o["model"].Category != "model" || o["model"].Current() != "fake" || len(o["model"].Options) != 2 ||
+	if len(o) != 4 || o["collaboration_mode"].Current() != "default" || o["fast-mode"].On() || o["model"].Category != "model" || o["model"].Current() != "fake" || len(o["model"].Options) != 2 ||
 		o["reasoning_effort"].Category != "thought_level" || o["reasoning_effort"].Current() != "medium" || len(o["reasoning_effort"].Options) != 3 {
 		t.Fatalf("config options = %+v", res.ConfigOptions)
 	}
@@ -775,14 +873,15 @@ func TestPoolModelListed(t *testing.T) {
 	}
 }
 
-// An app-server without model/list gives a session without options.
+// An app-server without model/list gives a session without a model or
+// effort option, only the collaboration mode.
 func TestNoModelList(t *testing.T) {
 	setup(t)
 	t.Setenv("PADDOCK_FAKE_CODEX_NO_MODELS", "1")
 	c := newClient(t)
 	var res acp.NewSessionResponse
 	c.call("session/new", acp.NewSessionRequest{Cwd: t.TempDir(), McpServers: []acp.McpServer{}}, &res)
-	if len(res.ConfigOptions) != 0 {
+	if len(res.ConfigOptions) != 1 || res.ConfigOptions[0].ID != "collaboration_mode" {
 		t.Fatalf("config options = %+v", res.ConfigOptions)
 	}
 }

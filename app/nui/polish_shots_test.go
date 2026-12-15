@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/pages/session"
 )
@@ -47,7 +48,7 @@ func TestPolishShots(t *testing.T) {
 		pshot{name: "library-1280", path: "/library", w: 1280, h: 900},
 		pshot{name: "routing-650-nav-tall", path: "/routing", w: 650, h: 2600, nav: true},
 		pshot{name: "sessions-650-nav-tall", path: "/sessions", w: 650, h: 2000, nav: true},
-		pshot{name: "phone-secretary", path: "/session/" + client.MockSecretaryID, w: 402, h: 874, phone: true},
+		pshot{name: "phone-secretary", path: "/session/" + sample.MockSecretaryID, w: 402, h: 874, phone: true},
 		pshot{name: "phone-board", path: "/board", w: 402, h: 874, phone: true},
 		pshot{name: "phone-ext-detail", path: "/library", w: 390, h: 844, phone: true, act: func(tt *ui.Tester) { tt.Click("Playwright") }},
 		pshot{name: "phone-ext-detail-superpowers", path: "/library", w: 390, h: 844, phone: true, act: func(tt *ui.Tester) { tt.Click("superpowers") }},
@@ -59,7 +60,7 @@ func TestPolishShots(t *testing.T) {
 		}
 		nui.SetLang("zh")
 		client.SetLanguage("zh", false)
-		m := client.NewMock(false)
+		m := sample.New(false)
 		m.SetSecretary(true)
 		m.SetCatalogState(false, false, 0, 0)
 		pl := nui.Platform{Sample: true, ShellVersion: "test", SystemLanguage: "zh"}

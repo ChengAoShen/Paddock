@@ -2,10 +2,7 @@ package gateway
 
 import (
 	"encoding/json"
-	"io"
-	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,14 +18,7 @@ func TestSignInHomes(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("PADDOCK_HOME", home)
 	t.Setenv("HOME", t.TempDir())
-	f := false
-	g, errs := New(&config.Config{Discover: &f, Providers: []config.Provider{{ID: "copilot", Kind: "copilot", Keys: []string{"gho_first"}}}},
-		slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if len(errs) > 0 {
-		t.Fatal(errs)
-	}
-	s := httptest.NewServer(g.Handler())
-	defer s.Close()
+	g, s := newGateway(t, &config.Config{Providers: []config.Provider{{ID: "copilot", Kind: "copilot", Keys: []string{"gho_first"}}}})
 	res, err := http.Post(s.URL+"/paddock/signin", "application/json", strings.NewReader(`{"kind":"antigravity"}`))
 	if err != nil {
 		t.Fatal(err)

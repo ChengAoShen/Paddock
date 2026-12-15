@@ -20,7 +20,7 @@ Open **Quotas** in the sidebar.
 - Under **Found on this machine** you see the sign-ins of the agent programs on this computer (your Claude Code login, your Codex login…). Turn on **Add to the pool** for the ones Paddock may use.
 - Or click **Add subscription**: sign in to an account through Paddock, or paste an API key or a coding plan's key.
 
-You can also skip the pool: an Agent set to use its own sign-in talks to its vendor directly. More in [Quotas and the pool](subscriptions).
+You can also skip the pool: an Agent set to use its own sign-in talks to its vendor directly. More in [Quotas and the pool](quotas).
 
 ## 3. Start one Agent {#start}
 
@@ -47,5 +47,5 @@ Open **Team board**. The **Graph** shows your team: the Agent, what it is doing,
 ## Next {#next}
 
 - Add a second Agent under the first, or build a team on the Graph: [Teams](teams).
-- Let work start by itself: [Plan and rules](rules).
+- Let work start by itself: [Plan and rules](plan).
 - Approve from your phone: [Phone](phone).

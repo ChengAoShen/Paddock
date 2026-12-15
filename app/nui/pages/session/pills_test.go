@@ -52,6 +52,10 @@ func TestComposerPillsWhole(t *testing.T) {
 			{1600, []string{"a-backend"}},
 			{1200, []string{"a-backend"}},
 		} {
+			// -short: TestComposerPillsSweep checks the widths between.
+			if testing.Short() && (s.win == 660 || s.win == 770 || s.win == 1200 || s.win == 1600) {
+				continue
+			}
 			t.Run(fmt.Sprintf("%s-%d-%d", lang, s.win, len(s.open)+1), func(t *testing.T) {
 				pillLang(t, lang)
 				a, _ := newAppOn(t, idle, "/session/a-lead", false)

@@ -123,22 +123,16 @@ func TestClaudeFacts(t *testing.T) {
 		t.Errorf("Claude models alone: %+v", o)
 	}
 
-	// The built-in driver takes them in its one --settings, beside the
-	// gateway's env; the adapter in its SDK options' settings.
+	// Paddock's driver takes them in its one --settings, beside the
+	// gateway's env.
 	var l Launch
 	l.Meta = map[string]any{"paddock": map[string]any{"args": []string{"--settings", `{"outputStyle":"Concise"}`}}}
-	l.Over("claude", "native", PoolOverrides("claude", map[string]string{"ANTHROPIC_BASE_URL": "http://gw"}))
-	l.Over("claude", "native", o)
+	l.Over("claude", PoolOverrides("claude", map[string]string{"ANTHROPIC_BASE_URL": "http://gw"}))
+	l.Over("claude", o)
 	args := l.Meta["paddock"].(map[string]any)["args"].([]string)
 	if len(args) != 2 || !strings.Contains(args[1], `"outputStyle":"Concise"`) || !strings.Contains(args[1], `"ANTHROPIC_BASE_URL":"http://gw"`) ||
 		!strings.Contains(args[1], `"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000"`) || !strings.Contains(args[1], `"modelSettings"`) {
 		t.Errorf("native args %q", args)
-	}
-	var a Launch
-	a.Over("claude", "", o)
-	st := a.Meta["claudeCode"].(map[string]any)["options"].(map[string]any)["settings"].(map[string]any)
-	if st["modelSettings"] == nil || st["env"].(map[string]any)[claudeContextEnv] != "1000000" {
-		t.Errorf("adapter settings %v", st)
 	}
 }
 
