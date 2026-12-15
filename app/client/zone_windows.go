@@ -16,7 +16,7 @@ func windowsZone() string {
 	if err != nil {
 		return ""
 	}
-	if n := windowsIANA[name]; validZone(n) {
+	if n := windowsIANA[name]; ValidZone(n) {
 		return n
 	}
 	return ""

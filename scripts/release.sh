@@ -221,6 +221,11 @@ APPPKGS=$(tracked_pkgs app)
 run go vet $ROOTPKGS
 run go test -short $ROOTPKGS
 run sh -c "cd app && go vet $(echo $APPPKGS) && go test -short $(echo $APPPKGS)"
+# Every desktop platform the release builds must compile (0.0.22's first
+# release run failed on Windows only: a file behind a build tag).
+for t in windows/amd64 linux/amd64; do
+	run sh -c "GOOS=${t%/*} GOARCH=${t#*/} go build $(echo $ROOTPKGS) && cd app && GOOS=${t%/*} GOARCH=${t#*/} go build $(echo $APPPKGS)"
+done
 
 say "6. One commit on main"
 run git add -A -- app/mygo.json site/docs-src/en/changelog.md site/docs-src/zh/changelog.md site/docs site/zh/docs
