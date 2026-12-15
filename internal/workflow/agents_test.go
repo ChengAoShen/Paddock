@@ -125,8 +125,10 @@ func exists(dir, name string) bool {
 // goal: the fake agent has no /goal, so Paddock's rounds); the run ends
 // when the agent says the goal is met.
 func TestGoalWithAgents(t *testing.T) {
-	env := newAgentEnv(t)
+	// the repo first: its folder is removed after the env has stopped
+	// the agents (cleanups run last-first), not while one still writes .git
 	repo := initRepo(t)
+	env := newAgentEnv(t)
 	goal := "Make the file.\n" + script(acptest.Step{Write: "goal.txt", Content: "x"}, acptest.Step{Say: "Made it.\nGOAL DONE"})
 	r, err := env.e.Start(StartRequest{Workflow: KindGoal, Dir: repo, Goal: goal, Definition: &Definition{Lead: team.MemberSpec{Agent: "fake"}}})
 	if err != nil {
@@ -146,8 +148,10 @@ func TestGoalWithAgents(t *testing.T) {
 // turn ends, B is told A's result and the rule's note; Run now on a task
 // for a place prompts the place itself and leaves it running.
 func TestPlaceRulesWithAgents(t *testing.T) {
-	env := newAgentEnv(t)
+	// the repo first: its folder is removed after the env has stopped
+	// the agents (cleanups run last-first), not while one still writes .git
 	repo := initRepo(t)
+	env := newAgentEnv(t)
 	ctx := context.Background()
 	a, err := env.h.CreateTeam(ctx, team.CreateTeamRequest{Title: "A", Dir: repo, Lead: team.MemberSpec{Agent: "fake"}})
 	if err != nil {
@@ -206,8 +210,10 @@ func TestPipelineWithAgents(t *testing.T) {
 	// Everything (agents, team layer, engine) stops: goroutines return
 	// to the baseline. The check runs after the env's cleanup.
 	t.Cleanup(goroutineBaseline(t))
-	env := newAgentEnv(t)
+	// the repo first: its folder is removed after the env has stopped
+	// the agents (cleanups run last-first), not while one still writes .git
 	repo := initRepo(t)
+	env := newAgentEnv(t)
 	stage := func(name, agent string) Stage {
 		return Stage{Name: name, MemberSpec: team.MemberSpec{Agent: agent}, Prompt: "Do the " + name + ".\n" + script(acptest.Step{Write: name + ".txt", Content: name})}
 	}
@@ -245,8 +251,10 @@ func TestPipelineWithAgents(t *testing.T) {
 }
 
 func TestTeamTemplatesWithAgents(t *testing.T) {
-	env := newAgentEnv(t)
+	// the repo first: its folder is removed after the env has stopped
+	// the agents (cleanups run last-first), not while one still writes .git
 	repo := initRepo(t)
+	env := newAgentEnv(t)
 	// single: the run ends when the lead reports done.
 	goal := "Do it.\n" + script(acptest.Step{Write: "out.txt", Content: "x"},
 		acptest.Step{Tool: "report", Args: json.RawMessage(`{"status":"done","summary":"single done"}`)})
