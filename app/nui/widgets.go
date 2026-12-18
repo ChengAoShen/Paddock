@@ -607,7 +607,7 @@ func Empty(c *ui.Context, title string, more func()) ui.Element {
 	return ui.Column(c).Padding(40, 20).Gap(4).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, title).FontWeight(600).TextColor(k.Text).TextAlign(ui.Center)
 		if more != nil {
-			ui.Column(c).AlignItems(ui.Center).Gap(8).TextColor(k.Text2).Children(more)
+			ui.Column(c).AlignItems(ui.Center).Gap(8).TextColor(k.Text2).TextAlign(ui.Center).Children(more)
 		}
 	})
 }

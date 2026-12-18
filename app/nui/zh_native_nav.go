@@ -10,7 +10,7 @@ func init() {
 		"Restore default":                 "恢复默认",
 		"Hide from sidebar":               "从侧栏隐藏",
 		"Show hidden ({0})":               "显示隐藏的项（{0}）",
-		"{0} machines offline or failing": "{0} 台机器离线或出错",
+		"{0} machines offline or failing": "{0} 台机器离线或有问题",
 		"Pinned to the top":               "固定在最上面",
 		"{0} ×{1}":                        "{0} ×{1}",
 	} {

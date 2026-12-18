@@ -17,18 +17,29 @@ import "paddock/internal/permmode"
 // dangerous-operation guard in force). With OwnModes, edit and bypass switch
 // the agent to its own modes (acceptEdits / bypassPermissions,
 // workspace-write / full-access): the agent then approves by itself and
-// the guard only sees what it still asks about. Auto is always the
-// agent's own when it offers it (Claude Code decides what is risky);
-// otherwise the agent stays in Ask and Paddock's guard decides.
+// the guard only sees what it still asks about. Auto is the agent's own
+// when it offers it (Claude Code decides what is risky), except under
+// PaddockAuto; otherwise the agent stays in Ask and Paddock's guard
+// decides.
 type ModeMap struct {
 	Ask    []string `json:"ask,omitempty"`
 	Edit   []string `json:"edit,omitempty"`
 	Plan   []string `json:"plan,omitempty"`
 	Bypass []string `json:"bypass,omitempty"`
 	Auto   []string `json:"auto,omitempty"`
-	// OwnModes: the program runs its own modes when it reaches its vendor
-	// directly (docs/权限与通讯.md).
+	// OwnModes: the program runs its own edit and bypass modes
+	// (docs/权限与通讯.md): direct, and for Claude Code and Codex through
+	// the pool too (0.0.23).
 	OwnModes bool `json:"native,omitempty"`
+	// PaddockAuto: Paddock's auto is not the program's own auto mode
+	// (agentd sets it for Claude Code and Codex through the pool: their
+	// own auto asks a model, which spends quota); the program stays in Ask
+	// and Paddock's rule check and dangerous-operation guard decide.
+	PaddockAuto bool `json:"-"`
+	// AskReadOnly: the program's asking mode is read-only, not one that
+	// asks before each step (Devin). Paddock can't enforce its edit and
+	// bypass modes from it, so a reject rule can't hold there.
+	AskReadOnly bool `json:"ask_read_only,omitempty"`
 	// PlanOption is a config option of the agent that is its planning
 	// switch, where planning is not one of its modes (Codex's
 	// collaboration mode): set to On in plan, to Off in any other mode.

@@ -24,33 +24,38 @@ func claudeFake(t *testing.T) *Manager {
 	return m
 }
 
-// launchOf starts a session of claude (direct or through the pool) and
-// answers what the agent was started with, and the variables vars.
-func launchOf(t *testing.T, m *Manager, direct bool, vars string) (string, string) {
+// launchOf starts a session of claude through the pool and answers what
+// the agent was started with, and the variables vars.
+func launchOf(t *testing.T, m *Manager, vars string) (string, string) {
 	t.Helper()
 	ctx := context.Background()
-	meta, err := m.Create(ctx, CreateRequest{Agent: "claude", Dir: t.TempDir(), Direct: direct, Pool: !direct})
+	meta, err := m.Create(ctx, CreateRequest{Agent: "claude", Dir: t.TempDir(), Pool: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if meta.Gateway == direct {
-		t.Fatalf("direct %v, gateway %v", direct, meta.Gateway)
+	if !meta.Gateway {
+		t.Fatalf("not through the pool: %+v", meta)
 	}
 	ch, _ := m.Events(ctx, meta.ID, 0)
 	nextEvent(t, ch, isKind(EventReady))
-	if err := m.Prompt(ctx, meta.ID, PromptRequest{Text: "launch " + vars}); err != nil {
+	return meta.ID, launchVars(t, m, meta.ID, ch, vars)
+}
+
+// launchVars asks the running session id what its agent was started
+// with, and the variables vars.
+func launchVars(t *testing.T, m *Manager, id string, ch <-chan Event, vars string) string {
+	t.Helper()
+	if err := m.Prompt(context.Background(), id, PromptRequest{Text: "launch " + vars}); err != nil {
 		t.Fatal(err)
 	}
 	// Paddock's driver of Claude Code takes the overrides as the JSON of
 	// its --settings argument: read here unquoted.
-	return meta.ID, strings.ReplaceAll(until(t, m, ch, "", isKind(EventTurnEnd)), `\"`, `"`) + "\n"
+	return strings.ReplaceAll(until(t, m, ch, "", isKind(EventTurnEnd)), `\"`, `"`) + "\n"
 }
 
-// A direct session sees none of the gateway's variables the Hub's own
-// environment carries (a Hub started from a shell that ran `paddock env`),
-// the user's own kept; a pool session of Claude Code no cloud switch, which
-// would take it past the gateway, and its gateway again over Claude Code's
-// own settings.json (as --settings).
+// A pool session of Claude Code gets no cloud switch the Hub's own
+// environment carries, which would take it past the gateway, and its
+// gateway again over Claude Code's own settings.json (as --settings).
 func TestSessionKeepsItsWay(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
@@ -62,19 +67,7 @@ func TestSessionKeepsItsWay(t *testing.T) {
 	}
 	vars := "ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_CUSTOM_HEADERS OPENAI_BASE_URL PADDOCK_CODEX_BASE_URL CLAUDE_CODE_USE_BEDROCK"
 	m := claudeFake(t)
-
-	_, direct := launchOf(t, m, true, vars)
-	for _, want := range []string{"env ANTHROPIC_BASE_URL=\n", "env ANTHROPIC_AUTH_TOKEN=\n", "env ANTHROPIC_CUSTOM_HEADERS=\n",
-		"env OPENAI_BASE_URL=https://proxy.example/v1", "env PADDOCK_CODEX_BASE_URL=\n", "env CLAUDE_CODE_USE_BEDROCK=1"} {
-		if !strings.Contains(direct, want) {
-			t.Errorf("direct: no %q in:\n%s", want, direct)
-		}
-	}
-	if strings.Contains(direct, `"env"`) {
-		t.Errorf("direct with its own settings: overrides given:\n%s", direct)
-	}
-
-	id, pool := launchOf(t, m, false, vars)
+	id, pool := launchOf(t, m, vars)
 	for _, want := range []string{"env ANTHROPIC_BASE_URL=" + testGateway + "\n", "env ANTHROPIC_CUSTOM_HEADERS=x-paddock-session: " + id,
 		"env CLAUDE_CODE_USE_BEDROCK=\n", `"ANTHROPIC_BASE_URL":"` + testGateway + `"`, `"CLAUDE_CODE_USE_BEDROCK":""`} {
 		if !strings.Contains(pool, want) {
@@ -83,77 +76,78 @@ func TestSessionKeepsItsWay(t *testing.T) {
 	}
 }
 
-// A direct session of a Claude Code whose own settings.json points at
-// Paddock's gateway (`paddock use`) is put back on Claude's own endpoint
-// and sign-in over it: the file is read, never written.
-func TestDirectOverWiredSettings(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	path := filepath.Join(home, ".claude", "settings.json")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	wired := `{"env":{"ANTHROPIC_BASE_URL":"` + testGateway + `","ANTHROPIC_AUTH_TOKEN":"paddock","ANTHROPIC_MODEL":"group/coding"}}`
-	if err := os.WriteFile(path, []byte(wired), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	m := claudeFake(t)
-	_, launch := launchOf(t, m, true, "")
-	for _, want := range []string{`"ANTHROPIC_BASE_URL":"` + agentcfg.AnthropicBase + `"`, `"ANTHROPIC_AUTH_TOKEN":""`, `"ANTHROPIC_MODEL":""`} {
-		if !strings.Contains(launch, want) {
-			t.Errorf("no %q in:\n%s", want, launch)
-		}
-	}
-	if b, _ := os.ReadFile(path); string(b) != wired {
-		t.Errorf("settings.json changed: %s", b)
-	}
-}
-
-// A running direct session given a model only the pool has goes through
-// the gateway for it (its own sign-in could not run it), on the same
-// conversation, rather than set it in place.
-func TestDirectSessionGoesThroughThePoolForAPoolModel(t *testing.T) {
+// A direct Claude Code session of 0.0.22 (its meta without gateway, on an
+// account home of Paddock's) is listed as through the pool, and resumed
+// there: the same conversation, the gateway given, the account's home
+// not. Its record is read without error, the account read past.
+func TestOldDirectSessionGoesOnThroughThePool(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	m := claudeFake(t)
-	id, _ := launchOf(t, m, true, "")
-	meta, err := m.SetConfig(context.Background(), id, ConfigSetRequest{ID: "model", Value: "group/coding"})
-	if err != nil || !meta.Gateway || meta.Model != "group/coding" {
-		t.Fatalf("%+v %v", meta, err)
+	ctx := context.Background()
+	id, _ := launchOf(t, m, "")
+	conv := m.get(id).Meta().ACPSession
+	if err := m.Stop(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	// as 0.0.22 wrote it
+	meta, err := m.store.Load(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta.Gateway = false
+	if err := m.store.Save(meta); err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(t.TempDir(), "accounts", "claude", "max")
+	path := filepath.Join(m.store.Dir(id), "meta.json")
+	b, _ := os.ReadFile(path)
+	old := strings.Replace(string(b), "{", `{"account":{"kind":"claude","key":"claude/max","label":"Max","home":"`+home+`","pinned":true},`, 1)
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := m.Session(id); err != nil || !got.Gateway {
+		t.Fatalf("listed as %+v %v", got, err)
+	}
+	if _, err := m.Resume(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	ch, _ := m.Events(ctx, id, lastSeq(t, m, id))
+	waitStatus(t, m, id, StatusIdle)
+	launch := launchVars(t, m, id, ch, "ANTHROPIC_BASE_URL CLAUDE_CONFIG_DIR")
+	if !strings.Contains(launch, "env ANTHROPIC_BASE_URL="+testGateway+"\n") || strings.Contains(launch, home) {
+		t.Errorf("resumed with:\n%s", launch)
+	}
+	if got := m.get(id).Meta(); !got.Gateway || got.ACPSession != conv {
+		t.Fatalf("resumed as %+v, conversation was %q", got, conv)
+	}
+	if saved, _ := m.store.Load(id); !saved.Gateway {
+		t.Fatal("the move to the pool was not kept")
 	}
 }
 
-// A default made direct while its model was the pool's: new sessions stay
-// direct, on the program's own name for the model or its own default,
-// rather than going through the pool unasked; a model asked for by name
-// still decides.
+// A default made direct in 0.0.22 (its model the pool's or its own):
+// new sessions of Claude Code and Codex go through the pool on that model
+// as it is (0.0.23); a set-up to direct from an older app changes nothing.
 func TestDirectDefaultWithPoolModel(t *testing.T) {
 	m := newManager(t)
-	for _, c := range []struct{ model, want string }{
-		{"claude/claude-opus-5-5", "claude-opus-5-5"},
-		{"group/coding", ""},
-		{"deepseek/deepseek-v4", ""},
-		{"opus", "opus"},
-	} {
-		if _, err := m.SetDefault("claude", agentcfg.Default{Model: c.model, Direct: true}); err != nil {
+	for _, model := range []string{"claude/claude-opus-5-5", "group/coding", "deepseek/deepseek-v4", "opus"} {
+		if _, err := m.SetDefault("claude", agentcfg.Default{Model: model, Direct: true}); err != nil {
 			t.Fatal(err)
 		}
 		req := m.fillDefaults(CreateRequest{Agent: "claude"})
-		if route(req) != "direct" || req.Model != c.want {
-			t.Errorf("%s: %s %q, want direct %q", c.model, route(req), req.Model, c.want)
+		if route(req) != "pool" || req.Model != model {
+			t.Errorf("%s: %s %q, want pool", model, route(req), req.Model)
 		}
 	}
-	if r := route(m.fillDefaults(CreateRequest{Agent: "claude", Model: "group/coding"})); r != "pool" {
-		t.Errorf("a pool model asked for: %s", r)
-	}
-	// Set up direct from the pool: the default's model becomes its own.
 	if _, err := m.SetUp("codex", "pool", "codex/gpt-6-luna"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.SetUp("codex", "direct", ""); err != nil {
 		t.Fatal(err)
 	}
-	if d, _ := m.Defaults(); d["codex"].Model != "gpt-6-luna" || !d["codex"].Direct {
+	if d, _ := m.Defaults(); d["codex"].Model != "codex/gpt-6-luna" || d["codex"].Direct {
 		t.Errorf("codex default %+v", d["codex"])
 	}
 }

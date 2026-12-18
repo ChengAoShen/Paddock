@@ -135,7 +135,7 @@ func advisorNoteText(n *client.Note) string {
 // advisorNote is an advisor's note: a line (in the warning's color when it
 // held or objected) that opens to its review, or to the question and its
 // answer; the card asks it again (the ⋯ has no "Ask the advisor…":
-// docs/archive/PLAN-整修.md 3.1).
+// PLAN-整修 (git history) 3.1).
 func advisorNote(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *client.Item) {
 	k := nui.Tok(c)
 	n := it.Note

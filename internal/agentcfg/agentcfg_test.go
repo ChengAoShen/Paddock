@@ -249,3 +249,57 @@ func TestKimiRewireDropsOldModel(t *testing.T) {
 		t.Fatalf("restored:\n%s", got)
 	}
 }
+
+// Paddock puts a wiring back by itself only when that is safe (0.0.23,
+// A5): a complete record and every file as Paddock left it. A file
+// changed since, or a record without its copy, is left alone and its
+// state reported.
+func TestRestoreOnlyWhenSafe(t *testing.T) {
+	e := sandbox(t)
+	a := Find("opencode")
+	path := a.Files(e).Config
+	orig := `{"model":"anthropic/claude-x"}` + "\n"
+	use := func() {
+		t.Helper()
+		write(t, path, orig)
+		if _, err := Use(e, a, Target{Model: "group/coding", Gateway: true, Base: base, Key: "paddock"}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st := UndoStateOf(e, a); st != "" {
+		t.Fatalf("not wired: %q", st)
+	}
+	use()
+	if st := UndoStateOf(e, a); st != UndoSafe {
+		t.Fatalf("as Paddock left it: %q", st)
+	}
+	if _, st, err := RestoreIfSafe(e, a, false); err != nil || st != UndoSafe || readFile(t, path) != orig {
+		t.Fatalf("safe: %q %v\n%s", st, err, readFile(t, path))
+	}
+	if m, _ := LoadManifest(e, a.ID); m != nil {
+		t.Fatal("record left")
+	}
+
+	use()
+	changed := readFile(t, path) + "\n"
+	write(t, path, changed)
+	if ch, st, err := RestoreIfSafe(e, a, false); err != nil || st != UndoChanged || ch != nil || readFile(t, path) != changed {
+		t.Fatalf("changed: %q %v %v", st, ch, err)
+	}
+	if m, _ := LoadManifest(e, a.ID); m == nil {
+		t.Fatal("record dropped")
+	}
+	if _, err := Restore(e, a, false, false); err != nil { // the person's 恢复
+		t.Fatal(err)
+	}
+
+	use()
+	m, _ := LoadManifest(e, a.ID)
+	wired := readFile(t, path)
+	if err := os.Remove(filepath.Join(e.dir(a.ID), "backup", m.Files[0].Backup)); err != nil {
+		t.Fatal(err)
+	}
+	if _, st, err := RestoreIfSafe(e, a, false); err != nil || st != UndoIncomplete || readFile(t, path) != wired {
+		t.Fatalf("incomplete: %q %v", st, err)
+	}
+}

@@ -112,14 +112,12 @@ type Meta struct {
 	// conversation to; SignInNow, filled when the session is read, is who
 	// it is signed in as now when that is someone else (signin.go).
 	SignIn *SignIn `json:"sign_in,omitempty"`
-	// Account is the account a direct session runs on (accounts.go): its
-	// sign-in home, chosen when the session starts and moved from when
-	// it runs out.
-	Account     *SessionAccount `json:"account,omitempty"`
-	SignInNow   *SignIn         `json:"sign_in_now,omitempty"`
-	AutoApprove bool            `json:"auto_approve,omitempty"`
-	ACPSession  string          `json:"acp_session,omitempty"`
-	Title       string          `json:"title,omitempty"`
+	// account (0.0.22: the account a direct session ran on) is read
+	// past: no session runs on one of Paddock's account homes now.
+	SignInNow   *SignIn `json:"sign_in_now,omitempty"`
+	AutoApprove bool    `json:"auto_approve,omitempty"`
+	ACPSession  string  `json:"acp_session,omitempty"`
+	Title       string  `json:"title,omitempty"`
 	// TitleKept: the title was given (by whoever made the session, as a
 	// team names its agents after their tasks, or by the person): the
 	// agent's own titles (session_info_update) do not replace it.

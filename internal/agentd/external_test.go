@@ -92,3 +92,28 @@ func TestExternalApprovals(t *testing.T) {
 		t.Fatal("queue not empty")
 	}
 }
+
+// "Allow all" by ids never confirms a proposal or continues a workflow
+// past its limit (docs/权限与通讯.md §5); a reject by ids leaves them too.
+func TestAllowAllByIDsSkipsConfirmAndLimits(t *testing.T) {
+	m := newPolicyEnv(t).m
+	ctx := context.Background()
+	answered := 0
+	answer := func(context.Context, Approval, AnswerRequest) (Resolution, error) {
+		answered++
+		return Resolution{}, nil
+	}
+	confirm := Approval{ID: "prop", Type: ApprovalConfirm, ToolCall: acp.ToolCall{Title: "Always allow go test"},
+		Options: []acp.PermissionOption{{OptionID: "confirm", Name: "Confirm", Kind: acp.AllowOnce}, {OptionID: "dismiss", Name: "Dismiss", Kind: acp.RejectOnce}}}
+	for _, a := range []Approval{confirm, limitItem("lim")} {
+		if err := m.AddExternal(a, answer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, d := range []string{"allow", "reject"} {
+		res, err := m.AnswerBatch(ctx, BatchRequest{IDs: []string{"prop", "lim"}, AnswerRequest: AnswerRequest{Decision: d}})
+		if err != nil || len(res.Answered) != 0 || len(res.Skipped) != 2 || answered != 0 {
+			t.Fatalf("%s by ids: %+v %v (answered %d)", d, res, err, answered)
+		}
+	}
+}

@@ -112,10 +112,6 @@ type Status struct {
 	// (accounts.go): who each is, whether it is in the pool, a change of
 	// person there lately.
 	OwnLogins []OwnLogin `json:"own_logins,omitempty"`
-	// Direct is, for each vendor whose programs run direct (Claude Code,
-	// Codex, Antigravity), its accounts in the order a new direct session
-	// takes them (direct.go): who the next conversation uses.
-	Direct []DirectPick `json:"direct,omitempty"`
 }
 
 // ModelStatus is one model's use across accounts.
@@ -158,8 +154,6 @@ type AccountStatus struct {
 	// Caps is what the plan offers beyond its models (the 1M context,
 	// fast mode), where the provider can say.
 	Caps *providers.Caps `json:"caps,omitempty"`
-	// Run is how a Claude account's runs actually go (claude_mode.go).
-	Run *RunStatus `json:"run,omitempty"`
 	// Sessions are the Paddock sessions on this account now: it answered
 	// their last request, within the last half hour.
 	Sessions []string `json:"sessions,omitempty"`
@@ -217,7 +211,7 @@ func (g *Gateway) Snapshot() Status {
 			}
 			cost := pool.ClassifyAccount(&a.State, bill, "", now)
 			as := AccountStatus{ID: a.ID, Label: a.Label, Plan: a.Plan(), Snapshot: snap, CostCNY: g.prices.CNY(snap.CostUSD),
-				Sessions: on[sessionAcct{Provider: p.ID(), Account: a.ID}.key()], Run: runStatus(p, a), Stale: g.stale(p, snap, now),
+				Sessions: on[sessionAcct{Provider: p.ID(), Account: a.ID}.key()], Stale: g.stale(p, snap, now),
 				CostTier: string(cost.Tier), TierLabel: cost.Label, TierReason: cost.Reason,
 				LongWindowProtected: cost.LongWindowProtected, OffPeak: cost.OffPeak, IdleExpiring: cost.IdleExpiring}
 			pr := g.prefsOf(p.ID(), a.ID)
@@ -259,7 +253,6 @@ func (g *Gateway) Snapshot() Status {
 	s.Groups = g.groupStatus()
 	s.Queued = g.queued.list()
 	s.Holds = g.holds.all()
-	s.Direct = g.directPicks()
 	s.Mask = g.maskOn.Load()
 	if m := g.maskM.Load(); m != nil && s.Mask {
 		rec := m.Record()

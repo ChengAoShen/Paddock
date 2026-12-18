@@ -15,8 +15,8 @@ func TestMockAttentionAndFilters(t *testing.T) {
 		Projects: []client.Project{{ID: "p1", Name: "Paddock"}},
 		Tasks: []client.Task{
 			{ID: "t1", ProjectID: "p1", Title: "Ship feature", Lead: "a1"},
-			{ID: "t2", ProjectID: "p1", Title: "Ready for review", Lead: "a2"},
-			{ID: "t3", ProjectID: "p1", Title: "Already accepted", Lead: "a3", Accepted: now},
+			{ID: "t2", ProjectID: "p1", Title: "Done, with a deliverable", Lead: "a2"},
+			{ID: "t3", ProjectID: "p1", Title: "Done", Lead: "a3"},
 		},
 		Agents: []client.Agent{
 			{ID: "a1", TaskID: "t1", Name: "Backend", Role: client.RoleLead, Status: client.StatusIdle, ReportStatus: "blocked", ReportSummary: "Waiting on key", Updated: now.Add(-5 * time.Minute)},
@@ -36,21 +36,21 @@ func TestMockAttentionAndFilters(t *testing.T) {
 
 	client.DeriveStates(w) // as the sample fills its states before its queue
 	items := mockAttention(w)
-	total, approvals, blocked, deadline, review := client.AttentionCounts(items)
-	if total != 4 || approvals != 2 || blocked != 1 || deadline != 0 || review != 1 {
-		t.Fatalf("counts = (%d,%d,%d,%d,%d), items=%+v", total, approvals, blocked, deadline, review, items)
+	// Finished work is not in the queue (no acceptance, 0.0.23).
+	if len(items) != 3 {
+		t.Fatalf("items=%+v", items)
 	}
 	if items[0].ID != "approval:ap1" || !items[0].HighRisk {
 		t.Errorf("expected high-risk approval first, got %+v", items[0])
 	}
-	if items[1].ID != "approval:ap2" || items[2].ID != "blocked:a1" || items[3].ID != "review:team:t2" {
+	if items[1].ID != "approval:ap2" || items[2].ID != "blocked:a1" {
 		t.Errorf("unexpected order: %+v", items)
 	}
 	w.Attention = items
 	if got := client.AttentionForSession(w, "a1"); len(got) != 2 {
 		t.Errorf("AttentionForSession(a1) = %d, want 2", len(got))
 	}
-	if got := client.AttentionForTask(w, "t2"); len(got) != 1 || got[0].DeliverableID != "d1" {
+	if got := client.AttentionForTask(w, "t2"); len(got) != 0 {
 		t.Errorf("AttentionForTask(t2) = %+v", got)
 	}
 }

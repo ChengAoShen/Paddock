@@ -8,6 +8,7 @@ import (
 	"paddock/internal/team"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"paddock/internal/agentd"
@@ -18,11 +19,15 @@ import (
 // What Paddock keeps on the Hub's disk has limits (the daily housekeeping
 // and "Clean up now" apply them; Settings › Storage sets them):
 //
-//   - Conversation logs (sessions/<id>): an archived conversation that no
-//     agent runs is purged (its record, its folder) once it has been
-//     archived LogKeepDays, and the oldest such ones go while the folder is
-//     over LogMaxMB. A conversation that is not archived is never taken for
-//     its age or size, and a deleted one is purged by its own timer.
+//   - Conversation logs (sessions/<id>, sealed as events.jsonl.zst): an
+//     archived conversation that no agent runs is purged (its record, its
+//     folder) once it has been archived LogKeepDays. While the folder is
+//     over LogMaxMB the oldest archived ones go first, then the oldest
+//     finished ones that are not archived (a team's together, once none
+//     of it runs). One an agent runs, one on another machine, or one used
+//     in the last hour is never taken; a deleted one is purged by its own
+//     timer. Their rows leave the database too, and its freed pages go
+//     back to the disk (below).
 //   - Attachments: a file no message, bus message, deliverable or event log
 //     names is removed after attachmentGrace; and the oldest of those go
 //     while the folder is over AttachmentsMaxMB. Files something names stay.
@@ -94,6 +99,22 @@ func (svc *Svc) cleanConversationLogs(ctx context.Context, now time.Time, set te
 				}
 			}
 		}
+		// Still over: the oldest finished conversations that are not
+		// archived, a team's all together once none of it runs. One that
+		// runs, or works on another machine, is never taken.
+		if used > max {
+			for _, group := range svc.oldestFinished(now) {
+				if used <= max {
+					break
+				}
+				for _, id := range group {
+					if !slices.Contains(ids, id) {
+						used -= tempfiles.Size(filepath.Join(dir, id))
+						ids = append(ids, id)
+					}
+				}
+			}
+		}
 	}
 	if len(ids) == 0 {
 		return 0, 0
@@ -108,6 +129,58 @@ func (svc *Svc) cleanConversationLogs(ctx context.Context, now time.Time, set te
 	}
 	h.Log().Info("housekeeping: purged archived conversations", "count", len(ids), "bytes", freed)
 	return len(ids), freed
+}
+
+// oldestFinished are the conversations not archived whose agents are all
+// over (finished), oldest first: a solo conversation alone, a team's
+// conversations together (by the newest of them). Residents (the
+// secretary, an advisor) and side threads are not taken; a side thread
+// goes with its conversation (Purge).
+func (svc *Svc) oldestFinished(now time.Time) [][]string {
+	rows, err := svc.h.Store().Sessions()
+	if err != nil {
+		return nil
+	}
+	type unit struct {
+		ids  []string
+		last time.Time
+		live bool
+	}
+	units := map[string]*unit{}
+	var order []string
+	for _, x := range rows {
+		key := x.Team
+		if key == "" {
+			if x.Kind != store.KindAgent || x.Parent != "" {
+				continue
+			}
+			key = "s:" + x.ID
+		}
+		u := units[key]
+		if u == nil {
+			u = &unit{}
+			units[key] = u
+			order = append(order, key)
+		}
+		if x.Updated.After(u.last) {
+			u.last = x.Updated
+		}
+		if x.Kind != store.KindAgent {
+			continue // a team's sub-agent rows and the like have no log of their own to weigh
+		}
+		if len(svc.finished([]string{x.ID})) == 0 || now.Sub(x.Updated) < time.Hour {
+			u.live = true // it runs, is another machine's, or was just used
+		}
+		u.ids = append(u.ids, x.ID)
+	}
+	slices.SortStableFunc(order, func(a, b string) int { return units[a].last.Compare(units[b].last) })
+	var out [][]string
+	for _, k := range order {
+		if u := units[k]; !u.live && len(u.ids) > 0 {
+			out = append(out, u.ids)
+		}
+	}
+	return out
 }
 
 // finished keeps the ids no agent runs (a node's sessions are left to it).
@@ -186,6 +259,19 @@ func (svc *Svc) cleanAttachments(now time.Time, set team.ReclaimSettings) (int, 
 			n++
 			freed += f.size
 			total -= f.size
+		}
+	}
+	// the scaled copies of attachments gone (agentd.Attachments.Scaled)
+	scaled := filepath.Join(dir, "scaled")
+	if ents, err := os.ReadDir(scaled); err == nil {
+		for _, e := range ents {
+			hash, _, _ := strings.Cut(e.Name(), "-")
+			if m, _ := filepath.Glob(filepath.Join(dir, hash+".*")); len(m) > 0 {
+				continue
+			}
+			if fi, err := e.Info(); err == nil && os.Remove(filepath.Join(scaled, e.Name())) == nil {
+				freed += fi.Size()
+			}
 		}
 	}
 	if n > 0 {

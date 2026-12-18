@@ -12,8 +12,8 @@ func init() {
 		"Fit image":                "适应",
 		"100%":                     "100%",
 		"Open in Deliverables":     "在交付物中打开",
-		"Could not copy the image": "无法复制这张图片",
-		"Could not load the image": "无法加载这张图片",
+		"Could not copy the image": "没能复制这张图片",
+		"Could not load the image": "这张图片没加载出来",
 	} {
 		zhNative[en] = zh
 	}

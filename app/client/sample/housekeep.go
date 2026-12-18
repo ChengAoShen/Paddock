@@ -12,7 +12,7 @@ func (m *Mock) SetStorageLimits(ctx context.Context, l client.StorageLimits) err
 func (m *Mock) Storage(ctx context.Context) (client.Storage, error) {
 	return client.Storage{Worktrees: 820 << 20, WorktreeCount: 4, Sessions: 96 << 20, Deliverables: 14 << 20, Temp: 3 << 20,
 		Database: 31 << 20, Accounts: 26 << 20, Browser: 180 << 20,
-		LogKeepDays: 90, LogMaxMB: 20 << 10, AttachmentsMaxMB: 4 << 10}, nil
+		LogKeepDays: 90, LogMaxMB: 2 << 10, AttachmentsMaxMB: 4 << 10}, nil
 }
 
 func (m *Mock) CleanUp(ctx context.Context) (client.CleanupResult, error) {

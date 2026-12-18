@@ -57,10 +57,8 @@ type Settings struct {
 	// (--max-ai-credits); 0 is none.
 	Sandbox      bool    `json:"sandbox,omitempty"`
 	MaxAICredits float64 `json:"max_ai_credits,omitempty"`
-	// RunMode is how Claude Code runs: "save" (省额度, its interactive
-	// mode), "compat" (兼容, -p), or "" by the account (a subscription's
-	// sign-in Save mode, an API key Compatible mode).
-	RunMode string `json:"run_mode,omitempty"`
+	// run_mode (0.0.22's 运行方式 of Claude Code) is gone: a stored one is
+	// read past and does nothing.
 }
 
 // Compact says when the agent compacts its conversation by itself.
@@ -83,7 +81,7 @@ func (c *Compact) IsZero() bool {
 func (s Settings) IsZero() bool {
 	return s.Compact.IsZero() && s.MaxTurns == 0 && s.BudgetUSD == 0 && len(s.Dirs) == 0 && s.Instructions == "" &&
 		len(s.Options) == 0 && len(s.Env) == 0 && len(s.Args) == 0 && s.OutputStyle == "" && len(s.AllowedTools) == 0 &&
-		len(s.DisallowedTools) == 0 && !s.HooksOff && s.NetworkAccess == nil && s.ApprovalsReviewer == "" && !s.Sandbox && s.MaxAICredits == 0 && s.RunMode == ""
+		len(s.DisallowedTools) == 0 && !s.HooksOff && s.NetworkAccess == nil && s.ApprovalsReviewer == "" && !s.Sandbox && s.MaxAICredits == 0
 }
 
 // Launch is what a program's settings come to when a session of it
@@ -156,8 +154,6 @@ type Caps struct {
 	ApprovalsReviewer bool `json:"approvals_reviewer,omitempty"`
 	Sandbox           bool `json:"sandbox,omitempty"`
 	MaxAICredits      bool `json:"max_ai_credits,omitempty"`
-	// RunMode: Claude Code's 运行方式 (Settings.RunMode).
-	RunMode bool `json:"run_mode,omitempty"`
 	// Unverified: the mappings come from the program's documentation;
 	// Paddock has not run the program to see them work. The editor says so
 	// beside each of its fields.
@@ -207,7 +203,7 @@ func Supports(program string) Caps {
 		// --add-dir, --append-system-prompt, --allowedTools and
 		// --disallowedTools.
 		return Caps{Compact: "percent", CompactToggle: true, MaxTurns: true, Budget: true, Dirs: true, Instructions: true,
-			OutputStyle: true, Tools: true, HooksOff: true, RunMode: true}
+			OutputStyle: true, Tools: true, HooksOff: true}
 	case "codex":
 		// model_auto_compact_token_limit, web_search, approvals_reviewer,
 		// sandbox_workspace_write.network_access and .writable_roots are
@@ -292,12 +288,6 @@ func Apply(program, model, mode, effort string, s Settings) Launch {
 		}
 		args = append(args, s.Args...)
 		l.Meta = paddockMeta(model, effort, args, nil, "")
-		if m := strings.TrimSpace(s.RunMode); m == "save" || m == "compat" {
-			if l.Meta == nil {
-				l.Meta = map[string]any{"paddock": map[string]any{}}
-			}
-			l.Meta["paddock"].(map[string]any)["runMode"] = m
-		}
 		l.OwnModel = true
 	case "codex":
 		// https://developers.openai.com/codex/config-reference

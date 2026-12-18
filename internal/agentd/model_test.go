@@ -3,6 +3,7 @@ package agentd
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -224,10 +225,10 @@ func TestSetModelInPlace(t *testing.T) {
 
 // Claude Code through the pool switches in place to another vendor's model
 // (F1, F2) and back to a row of its own; never "start a new session on
-// it". Its own vendor's model is reached direct (0.0.22, the model decides
-// the way): the program is started again, direct, on the same
-// conversation; and a direct session given another vendor's model goes
-// through the gateway the same way.
+// it". Its own vendor's model stays in the pool too (0.0.23: no direct
+// way), set in place. A direct session (recorded before 0.0.23) given
+// another vendor's model goes through the gateway on the same
+// conversation.
 func TestClaudeCodeModelChoosesTheWay(t *testing.T) {
 	m := fakeAs(t, "claude", "claude-opus-5-5[1m]")
 	id, _, _ := started(t, m, "claude", "fake-small")
@@ -244,30 +245,12 @@ func TestClaudeCodeModelChoosesTheWay(t *testing.T) {
 	if s := setLine(until(t, m, ch, "", isKind(EventTurnEnd))); s != "model=codex/gpt-5.6-luna,model=fake-large" {
 		t.Errorf("set %q", s)
 	}
-	acpID := m.get(id).Meta().ACPSession
 	meta, err := m.SetConfig(ctx, id, ConfigSetRequest{ID: "model", Value: "claude/claude-opus-5-5"})
-	if err != nil || meta.Gateway || meta.Model != "claude-opus-5-5" {
+	if err != nil || !meta.Gateway || meta.Model != "claude/claude-opus-5-5" {
 		t.Fatalf("own model through the pool: %+v %v", meta, err)
 	}
-	waitStatus(t, m, id, StatusIdle)
-	if got := m.get(id).Meta(); got.ACPSession != acpID {
-		t.Fatalf("not the same conversation: %q, was %q", got.ACPSession, acpID)
+	if all, _ := m.store.ReadEvents(id, 0); slices.ContainsFunc(all, func(e Event) bool { return e.Kind == EventAccountSwitch }) {
+		t.Fatal("moved for its own model")
 	}
-	meta, err = m.SetConfig(ctx, id, ConfigSetRequest{ID: "model", Value: "codex/gpt-5.6-luna"})
-	if err != nil || !meta.Gateway || meta.Model != "codex/gpt-5.6-luna" {
-		t.Fatalf("another vendor's model, direct: %+v %v", meta, err)
-	}
-	waitStatus(t, m, id, StatusIdle)
-	var lines []string
-	all, _ := m.store.ReadEvents(id, 0)
-	for _, e := range all {
-		if e.Kind == EventAccountSwitch {
-			var sw AccountSwitch
-			_ = json.Unmarshal(e.Data, &sw)
-			lines = append(lines, sw.Route+":"+sw.Model)
-		}
-	}
-	if strings.Join(lines, ",") != "direct:claude-opus-5-5,gateway:codex/gpt-5.6-luna" {
-		t.Fatalf("lines %v", lines)
-	}
+
 }

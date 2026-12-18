@@ -45,20 +45,20 @@ type SecretarySettings struct {
 
 // Standing grant kinds, in Settings' order: start covers starting a team
 // and giving an agent a task.
-var GrantKinds = []string{"start", "goal", "accept", "retry", "review", "merge"}
-
-// GrantScopeReviewers narrows an accept grant to reviewers' reports.
-const GrantScopeReviewers = "reviewers"
+// A kind not here (0.0.22's "accept") is left out when read.
+var GrantKinds = []string{"start", "goal", "retry", "review", "merge"}
 
 // GrantSet is the standing grants (secretary.StandingGrant, a list on the
 // wire) as one comparable value: each kind's daily allowance (0: not
-// granted), and whether accept covers only reviewers' reports.
+// granted, GrantUnlimited: no cap).
 type GrantSet struct {
-	PerDay          [6]int // by GrantKinds
-	AcceptReviewers bool
+	PerDay [5]int // by GrantKinds
 }
 
-// Of is kind's daily allowance (0: not granted).
+// GrantUnlimited is an allowance with no daily cap: 允许.
+const GrantUnlimited = -1
+
+// Of is kind's daily allowance (0: not granted, GrantUnlimited: no cap).
 func (g GrantSet) Of(kind string) int {
 	if i := slices.Index(GrantKinds, kind); i >= 0 {
 		return g.PerDay[i]
@@ -69,29 +69,24 @@ func (g GrantSet) Of(kind string) int {
 // With is g with kind's allowance n.
 func (g GrantSet) With(kind string, n int) GrantSet {
 	if i := slices.Index(GrantKinds, kind); i >= 0 {
-		g.PerDay[i] = max(n, 0)
+		g.PerDay[i] = max(n, GrantUnlimited)
 	}
 	return g
 }
 
 // Any: some kind is granted.
-func (g GrantSet) Any() bool { return g.PerDay != [6]int{} }
+func (g GrantSet) Any() bool { return g.PerDay != [5]int{} }
 
 type grantWire struct {
 	Kind   string `json:"kind"`
 	PerDay int    `json:"per_day"`
-	Scope  string `json:"scope,omitempty"`
 }
 
 func (g GrantSet) MarshalJSON() ([]byte, error) {
 	out := []grantWire{}
 	for i, k := range GrantKinds {
-		if n := g.PerDay[i]; n > 0 {
-			w := grantWire{Kind: k, PerDay: n}
-			if k == "accept" && g.AcceptReviewers {
-				w.Scope = GrantScopeReviewers
-			}
-			out = append(out, w)
+		if n := g.PerDay[i]; n != 0 {
+			out = append(out, grantWire{Kind: k, PerDay: n})
 		}
 	}
 	return json.Marshal(out)
@@ -105,9 +100,6 @@ func (g *GrantSet) UnmarshalJSON(b []byte) error {
 	*g = GrantSet{}
 	for _, w := range in {
 		*g = g.With(w.Kind, w.PerDay)
-		if w.Kind == "accept" && w.Scope == GrantScopeReviewers {
-			g.AcceptReviewers = true
-		}
 	}
 	return nil
 }
@@ -283,12 +275,11 @@ type WorkStep struct {
 	ApprovalIDs []string `json:"approval_ids,omitempty"`
 	Decision    string   `json:"decision,omitempty"`
 	// The central control's steps: a team, a goal (Text, Check, Clear),
-	// a report to accept, the work merged (Names into Target).
-	Team   *TeamPlan `json:"team,omitempty"`
-	Check  string    `json:"check,omitempty"`
-	Clear  bool      `json:"clear,omitempty"`
-	Report string    `json:"report,omitempty"`
-	Names  []string  `json:"names,omitempty"`
+	// the work merged (Names into Target).
+	Team  *TeamPlan `json:"team,omitempty"`
+	Check string    `json:"check,omitempty"`
+	Clear bool      `json:"clear,omitempty"`
+	Names []string  `json:"names,omitempty"`
 }
 
 // QueueMark is the secretary's mark on a Needs-You item (its id):

@@ -17,17 +17,17 @@ import (
 	"paddock/app/nui/kit/grid"
 )
 
-// The default computer layout (0.0.22): the Secretary down the left
-// (cols 1–2, five rows), the reports beside it (cols 3–6, three rows,
-// the largest widget), Needs you and Quota under them; Organization,
-// Request routes, Running and Plan below. A stored layout is left alone;
-// only nothing stored, and Reset, give the default.
+// The default computer layout (0.0.23, draft A): the Secretary down the
+// left (cols 1–2, five rows), the reports at the top right (cols 3–6, two
+// rows), Needs you and Quota under them; Organization, Request routes,
+// Running and Plan one row of tiles at the bottom. A stored layout is
+// left alone; only nothing stored, and Reset, give the default.
 func TestDefaultDeskLayout(t *testing.T) {
 	want := []grid.Placement{
 		at("bot", 0, 0, 2, 5),
-		at("reports", 2, 0, 4, 3),
-		at("needs", 2, 3, 2, 2), at("quota", 4, 3, 2, 2),
-		at("org", 0, 5, 2, 2), at("routes", 2, 5, 2, 2), at("running", 4, 5, 2, 1), at("plan", 4, 6, 2, 1),
+		at("reports", 2, 0, 4, 2),
+		at("needs", 2, 2, 2, 2), at("quota", 4, 2, 2, 2),
+		at("org", 2, 4, 1, 1), at("routes", 3, 4, 1, 1), at("running", 4, 4, 1, 1), at("plan", 5, 4, 1, 1),
 	}
 	if got := defaultDesk(); !slices.Equal(got, want) {
 		t.Fatalf("default: %+v", got)
@@ -43,8 +43,9 @@ func TestDefaultDeskLayout(t *testing.T) {
 	if l := layoutOf(s, false); !slices.Equal(l, grid.Fit(defaultDesk(), deskCols)) {
 		t.Fatalf("reset: %+v", l)
 	}
-	// The phone's default starts with the reports.
-	if got := defaultPhone(); got[0].Kind != "reports" || len(got) != 10 {
+	// The phone's default is draft D (0.0.23): needs-you and quotas,
+	// running, plan; no Secretary, no reports.
+	if got := defaultPhone(); got[0].Kind != "needs" || len(got) != 4 || grid.Rows(got) != 6 {
 		t.Fatalf("phone default changed: %+v", got)
 	}
 }
@@ -147,8 +148,9 @@ func TestBotWidgetAttachedImageSent(t *testing.T) {
 	}
 }
 
-// The line to the Bot and the New project / New task buttons show only
-// while it is on; off, the widget says what turning it on means.
+// The line to the Bot shows only while it is on; off, the widget says
+// what turning it on means. New is the Overview's own button either way
+// (0.0.23, E4), never in the widget.
 func TestBotWidgetComposerOnlyWhenOn(t *testing.T) {
 	for _, on := range []bool{false, true} {
 		nui.SetLang("en")
@@ -162,10 +164,13 @@ func TestBotWidgetComposerOnlyWhenOn(t *testing.T) {
 		for range 4 {
 			tt.Frame()
 		}
-		has := tt.HasText("New project")
+		has := tt.HasText("Say something, or assign a task…")
 		says := tt.HasText("It watches every team once it is on; it uses quota only then.")
 		if has != on || says == on {
-			t.Errorf("Secretary on=%v: New project shown %v, explanation shown %v", on, has, says)
+			t.Errorf("Secretary on=%v: line shown %v, explanation shown %v", on, has, says)
+		}
+		if tt.HasText("New project") || !tt.HasText("New") {
+			t.Errorf("Secretary on=%v: New project in the widget, or no New in the head: %q", on, tt.Texts())
 		}
 		a.Close()
 		b.Close()

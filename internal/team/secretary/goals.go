@@ -575,7 +575,7 @@ func (svc *Svc) goalItems(now time.Time) []briefItem {
 			h := sha256.Sum256([]byte(w.Summary))
 			hint := hintFor(team.AttentionItem{SubKind: w.Report})
 			if w.Report == "done" {
-				hint = "→ check it against the goal; propose_accept if it meets it, else propose what is still to do."
+				hint = "→ check it against the goal; if it meets it, mark the goal done (track_goal), else propose what is still to do."
 			} else if w.Report == "blocked" {
 				hint = hintBlocked
 			}

@@ -14,10 +14,11 @@ func TestGlobalSleepAllIdleAndGraphHidesAsleep(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 
-	// 1. Overview status bar shows "Sleep N idle" when idle background members exist
-	// and clicking it sleeps them cleanly.
-	t.Run("overview sleep all idle", func(t *testing.T) {
-		a, _ := newApp(t, "/home")
+	// 1. Settings › Agents shows "Sleep N idle" when idle background members
+	// exist and clicking it sleeps them cleanly. (The Overview's Running is
+	// a number tile in the default layout since 0.0.23: no button there.)
+	t.Run("settings sleep all idle", func(t *testing.T) {
+		a, _ := newApp(t, "/settings?section=agents")
 		tt := ui.NewTester(a.View, 1440, 1400)
 		settle(tt)
 		before := nui.IdleSleepableCount(a.Workspace())
@@ -25,7 +26,7 @@ func TestGlobalSleepAllIdleAndGraphHidesAsleep(t *testing.T) {
 			t.Fatal("expected at least 1 idle sleepable member in sample workspace")
 		}
 		if err := tt.Click(nui.T("Sleep {0} idle", before)); err != nil {
-			t.Fatalf("missing overview sleep-all button: %v (texts: %q)", err, tt.Texts())
+			t.Fatalf("missing sleep-all button: %v (texts: %q)", err, tt.Texts())
 		}
 		settle(tt)
 		if after := nui.IdleSleepableCount(a.Workspace()); after != 0 {

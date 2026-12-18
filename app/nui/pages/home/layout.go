@@ -29,25 +29,30 @@ func at(kind string, x, y, w, h int) grid.Placement {
 	return grid.Placement{ID: kind, Kind: kind, X: x, Y: y, W: w, H: h}
 }
 
-// defaultDesk is SPEC §2's computer layout, with the reports (汇报,
-// PLAN-0.0.22 二.8) the largest widget: four columns wide at the top,
-// beside the Secretary; SPEC §2's other widgets under them.
+// defaultDesk is SPEC §2's computer layout, the owner's draft A
+// (PLAN-0.0.23 E2): the Secretary a whole column at the left; the reports
+// at the top right; needs-you and quotas under them; the org chart,
+// routes, running and plan as one row of four number tiles at the bottom.
+// Five rows: it fits one screen at 1440×900 and 1280×720 (fitRows).
 func defaultDesk() []grid.Placement {
 	return []grid.Placement{
 		at("bot", 0, 0, 2, 5),
-		at("reports", 2, 0, 4, 3),
-		at("needs", 2, 3, 2, 2), at("quota", 4, 3, 2, 2),
-		at("org", 0, 5, 2, 2), at("routes", 2, 5, 2, 2), at("running", 4, 5, 2, 1), at("plan", 4, 6, 2, 1),
+		at("reports", 2, 0, 4, 2),
+		at("needs", 2, 2, 2, 2), at("quota", 4, 2, 2, 2),
+		at("org", 2, 4, 1, 1), at("routes", 3, 4, 1, 1), at("running", 4, 4, 1, 1), at("plan", 5, 4, 1, 1),
 	}
 }
 
-// defaultPhone is the prototype's phone layout (DEFAULT_PHONE).
+// defaultPhone is the owner's draft D (PLAN-0.0.23 E3): a phone is for a
+// quick look at the progress and the plan. Needs-you and quotas as two
+// tiles at the top, Running (each task's progress) the largest, Plan
+// under it; no Secretary or reports by default (Edit adds them back).
+// Six rows: one screen between the status bar and the tab bar.
 func defaultPhone() []grid.Placement {
 	return []grid.Placement{
-		at("reports", 0, 0, 2, 4), at("bot", 0, 4, 2, 2),
-		at("needs", 0, 6, 2, 3), at("quota", 0, 9, 1, 1), at("deliv", 1, 9, 1, 1),
-		at("running", 0, 10, 2, 3), at("plan", 0, 13, 2, 2), at("routes", 0, 15, 2, 2),
-		at("devices", 0, 17, 1, 1), at("boardcols", 1, 17, 1, 1),
+		at("needs", 0, 0, 1, 1), at("quota", 1, 0, 1, 1),
+		at("running", 0, 1, 2, 3),
+		at("plan", 0, 4, 2, 2),
 	}
 }
 

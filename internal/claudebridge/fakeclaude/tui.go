@@ -23,6 +23,11 @@ import (
 // FAKE_TUI_FAIL=1 ends it at once; FAKE_NO_TAP=1 loads no tap (replies only in the transcript); FAKE_TRUST=1
 // asks to trust the folder first (No chosen; Down then Enter says yes). A
 // pasted path of an image file shows as "[Image #n]", unless FAKE_NO_IMAGE=1.
+// FAKE_ASK=before draws a question in place of its prompt as it starts
+// (FAKE_ASK=between: after its first turn), until one of its options is
+// picked by number, which is kept in <config>/asked (and the question not
+// asked again); FAKE_ASK_PLAIN=1 asks one without numbered rows;
+// FAKE_ASK_FLIP=1 draws another question a moment after.
 
 type tuiFake struct {
 	sid     string
@@ -90,6 +95,10 @@ func interactive(args []string, mcpURL string) {
 	}()
 	rule := strings.Repeat("─", 80)
 	prompt := func(typed string) { fmt.Print("\x1b[2J\x1b[H" + rule + "\r\n❯ " + typed + "\r\n" + rule + "\r\n") }
+	asked := filepath.Join(home, "asked")
+	if os.Getenv("FAKE_ASK") == "before" {
+		ask(r, asked)
+	}
 	prompt("")
 	var typed, paste strings.Builder
 	pasting := false
@@ -126,6 +135,9 @@ func interactive(args []string, mcpURL string) {
 			line := typed.String()
 			typed.Reset()
 			f.answer(line)
+			if os.Getenv("FAKE_ASK") == "between" {
+				ask(r, asked)
+			}
 			prompt("")
 		default:
 			typed.WriteByte(c)
@@ -143,6 +155,45 @@ func imagePath(s string) bool {
 	}
 	_, err := os.Stat(s)
 	return err == nil
+}
+
+// ask draws a question in place of the prompt, unless one was answered
+// (kept in the file asked), and waits for an option's number: anything
+// else typed goes to the question and is lost.
+func ask(r *bufio.Reader, asked string) {
+	if _, err := os.Stat(asked); err == nil {
+		return
+	}
+	rule := strings.Repeat("─", 80)
+	draw := func(q string) {
+		if os.Getenv("FAKE_ASK_PLAIN") == "1" {
+			fmt.Print("\x1b[2J\x1b[H" + rule + "\r\n " + q + "\r\n\r\n Esc to cancel\r\n")
+			return
+		}
+		fmt.Print("\x1b[2J\x1b[H" + rule + "\r\n " + q + "\r\n\r\n ❯ 1. Yes, move it\r\n   2. No, keep it here\r\n\r\n Enter to confirm · Esc to cancel\r\n")
+	}
+	draw("Your organization changed. Move your history to the new organization?")
+	if os.Getenv("FAKE_ASK_FLIP") == "1" {
+		go func() {
+			time.Sleep(1500 * time.Millisecond)
+			draw("Use the new organization for this folder?")
+		}()
+	}
+	for {
+		c, err := r.ReadByte()
+		if err != nil {
+			os.Exit(0)
+		}
+		if c >= '1' && c <= '2' && os.Getenv("FAKE_ASK_PLAIN") != "1" {
+			_ = os.WriteFile(asked, []byte{c}, 0o600)
+			return
+		}
+		// any other key, Esc and Enter among them, is kept as typed into
+		// the question: the test reads it
+		k, _ := os.OpenFile(asked+".keys", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		k.Write([]byte{c})
+		k.Close()
+	}
 }
 
 // trust asks whether to trust the folder as Claude Code does: "No, exit"

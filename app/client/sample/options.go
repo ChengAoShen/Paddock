@@ -89,7 +89,7 @@ func mockCaps(program string) client.AgentCaps {
 	switch program {
 	case "claude":
 		return client.AgentCaps{Compact: "percent", CompactToggle: true, MaxTurns: true, Budget: true, Dirs: true, Instructions: true,
-			OutputStyle: true, Tools: true, HooksOff: true, RunMode: true}
+			OutputStyle: true, Tools: true, HooksOff: true}
 	case "codex":
 		return client.AgentCaps{Compact: "tokens", Dirs: true, Instructions: true, WebSearch: true, NetworkAccess: true, ApprovalsReviewer: true}
 	case "goose":

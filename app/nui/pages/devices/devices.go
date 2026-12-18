@@ -275,6 +275,9 @@ func phonesArea(c *ui.Context, p *nui.Page, st *state, paired []client.Device, m
 			}
 			list(nui.T("Paired phones"), phones)
 			list(nui.T("Other clients"), others)
+			if manage {
+				nui.Faint(c, nui.T("Revoking signs a device out. It must pair again to come back."))
+			}
 			p.App.HidePairButton(c)
 		})
 	})
@@ -420,7 +423,7 @@ func revokeMenuFor(p *nui.Page, st *state, d client.Device, dp nui.DevicePairing
 	return func(m *ui.Menu) {
 		if m.Item(nui.T("Revoke…")).Chosen() {
 			id := d.ID
-			st.confirm(nui.T("Revoke"), nui.T("Revoke {0}? It is disconnected at once and cannot reconnect.", d.Name), nui.T("Revoke"), func() {
+			st.confirm(nui.T("Revoke"), nui.T("Revoke {0}? It is signed out at once and must pair again to come back.", d.Name), nui.T("Revoke"), func() {
 				go func() {
 					err := dp.RevokeDevice(id)
 					p.App.Update(func() {

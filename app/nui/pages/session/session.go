@@ -73,14 +73,13 @@ type state struct {
 	sideFly  bool   // the changes over the conversation
 	btwFly   bool   // the side question over the conversation (no room beside it)
 
-	comp   composer
-	head   headState
-	chg    changesState
-	accept acceptState
-	find   findState
-	btw    btwState    // the side question panel (side.go)
-	sel    selectState // a reply opened to select from (selecttext.go)
-	bg     bgState     // the background tasks, the review and goal dialogs (background.go)
+	comp composer
+	head headState
+	chg  changesState
+	find findState
+	btw  btwState    // the side question panel (side.go)
+	sel  selectState // a reply opened to select from (selecttext.go)
+	bg   bgState     // the background tasks, the review and goal dialogs (background.go)
 
 	advisor *advisorAsk // "Ask the advisor…", while open (advisor.go)
 
@@ -258,11 +257,12 @@ func view(c *ui.Context, p *nui.Page) {
 		return
 	}
 	if d.Value == nil && secretaryOff(w, id) {
-		// /session/secretary with the Bot off: not an error, the same
-		// "Not on" the sidebar row and the Overview widget say.
+		// /session/secretary with the Bot off: not an error, what it does
+		// once on and what turns it on, as the Overview widget says it
+		// (not "Not on" over a button 打开).
 		p.SetTitle(nui.T("Secretary Bot"))
 		frame(c, p, func() {
-			nui.Empty(c, nui.T("Not on"), func() {
+			nui.Empty(c, nui.T("It watches every team once it is on; it uses quota only then."), func() {
 				if nui.Can(w, "full") {
 					label, route := nui.SecretaryOffAction(w)
 					if nui.Btn(c, label, "", nui.BtnDefault, nui.BtnSm).Clicked() {

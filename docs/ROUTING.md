@@ -20,24 +20,19 @@
 
 本机上程序自己的登录（种类 `claude`、`codex`、`antigravity`、`gemini-cli`、`grok`、`copilot`）是账号列表里的一行「本机登录」（0.0.22 起账号只有一份；`config.OwnLogins` 里写了 `false` 的才不用）。
 
-## 直连的对话和换号（0.0.22）
+## 直连的对话和换号（0.0.22，0.0.23 删掉）
 
-**选的模型决定怎么走**（`agentcfg.OwnRef` / `Borrowed`，agentd `fillDefaults`）：Claude Code、Codex、Antigravity 选自家的模型时直连，不经网关；选别家的模型或自动分组（auto、best……）时经网关。0.0.22 之前设过额度池的程序（defaults 里模型是自家的池模型、又没设直连）保持经网关（`Default.Pool`）。
+0.0.22 里 Claude Code、Codex 选自家的模型时直连厂商，Paddock 替对话挑这一家的账号，用完了在这一轮结束后换下一个账号接着做；对话头上的账号标签能手动换，额度页每家有「用完自动换下一个」开关。0.0.23 整个删掉了：
 
-**直连时自动挑账号**：建对话时，agentd 问网关 `GET /paddock/direct?kind=claude&model=…`（`internal/gateway/direct.go`）。网关用额度池同一套排法（`pool.OrderWithOptions`，额度页第②块选的策略），候选只限这一家的账号，再按「先用 / 正常 / 最后用」分组，暂停的不用。对话记下用哪个账号（`Meta.Account`），程序在那个账号的登录目录里启动（`CLAUDE_CONFIG_DIR`、`CODEX_HOME`；本机登录不用设）。
-- **对话记录共用**：每个账号目录里放对话记录的子目录，都是指向本机登录目录同名子目录的链接（Windows 上是目录联接），建账号时就做好，启动时再检查一次（`providers.ShareHistory`）。Claude 是 `projects`、`todos`、`plans`、`session-env`、`file-history`、`shell-snapshots`、`tasks`、`transcripts`、`paste-cache` 和 `history.jsonl`；Codex 是 `sessions`、`archived_sessions`、`history.jsonl`。账号目录原来的这些（网关自己跑出来的）改名成 `<名字>.before-share` 留着。没有自己设置的账号目录，链接用户的 `skills`、`agents`、`commands`、`plugins` 和 `settings.json`，`CLAUDE.md` 引用用户的那份；Codex 复制一份 `config.toml`。
-- **用完了换号**：一轮因为额度被拒结束后，agentd 告诉网关这个账号用完了（`POST /paddock/direct/spent`），再问下一个；有就在这一轮结束后用新账号的目录重启程序、resume 同一个对话，对话里多一行「已从 A 换到 B（A 的 5 小时额度用完，16:00 恢复）」，然后自动发一句「继续」（`agentd/accounts.go`）。全部用完就等到最早恢复的时间，到点自动继续（和经网关的等待是同一套，`allowance.go`），恢复时先挑当时最合适的账号。
-- **手动**：对话头部的账号标签可以选「下一轮换到 B」（之后固定用它）或「自动」；`POST /v1/sessions/{id}/account`。额度页每家有「用完自动换下一个」开关（`PUT /paddock/direct/{kind}/switch`，`config.DirectStay`）。
-- **Claude 接不上时**：Claude Code 会把对话记在开始时的登录上，可能不让另一个登录接着发（`agentd/signin.go`）。换号后第一轮如果被这样拒绝，对话改成经网关、只用 Claude 的账号接着做（`/only/claude`），被拒的那句重新发出，对话里写一行说明。
-- **Antigravity**：一台机器只有一个登录，直连只用本机登录，不换号；用完了就等。
-- **中途换模型**：同一家的模型在对话里直接换；直连的对话换到别家的模型（或反过来）时，这一轮结束后用新的方式重启同一个程序并 resume，对话里写「已换到 sol（经网关）」。
+- Claude Code 和 Codex 的对话都走额度池，换号是额度池自己的事（下面的成本阶梯和保护阀）。0.0.22 记成直连的对话，接着用时改走额度池，同一个对话接着做（`agentd.poolNow`）。直连对话头上的账号标签和换号菜单去掉了，经网关的那行（模型 · 经网关 · 上次用的账号）照旧。
+- 网关的 `/paddock/direct`、`/paddock/direct/spent`、`/turned`、`/observed`、`/{kind}/switch` 和 agentd 的 `POST /v1/sessions/{id}/account` 都去掉了。配置里的 `direct_stay` 留着，不再读。
+- 其他程序（Antigravity、Copilot CLI、Kimi Code……）用自己默认的登录直接跑，Paddock 不替它们挑账号、不换号。Antigravity 的对话选了只有额度池才有的模型（别家的模型、自动分组）时，这一轮结束后改走网关，同一个对话接着做，对话里写「已换到 …（经网关）」（`agentd/reroute.go`）。
+- 账号目录的对话记录仍然共用（`providers.ShareHistory`）：每个 Claude、Codex 账号目录里放对话记录的子目录，都是指向本机登录目录同名子目录的链接（Windows 上是目录联接）。Claude 是 `projects`、`todos`、`plans`、`session-env`、`file-history`、`shell-snapshots`、`tasks`、`transcripts`、`paste-cache` 和 `history.jsonl`；Codex 是 `sessions`、`archived_sessions`、`history.jsonl`。账号目录原来的这些改名成 `<名字>.before-share` 留着。所以网关的 Claude 桥在哪个账号目录里跑过的对话，都在你自己的登录下看得到。
 
-**用量**：网关照旧用每个账号自己的登录去读厂商的用量接口（Claude `api/oauth/usage`、Codex `wham/usage`、Antigravity 的额度接口），直连的对话也看得到。读不到（接口出错、两次没读到新数）时，用程序自己报的数：Paddock 的内置驱动把 Claude Code 的 `rate_limit_event`、Codex 的 `account/rateLimits/updated` 转成 `paddock_rate_limits` 更新，agentd 交给网关（`POST /paddock/direct/observed`）。
+**用量**：网关用每个账号自己的登录去读厂商的用量接口（Claude `api/oauth/usage`、Codex `wham/usage`、Antigravity 的额度接口）。
 
 **什么时候读用量**（`internal/gateway/usagewhen.go`，0.0.22）：每读一次，每个账号就要问一次厂商。
-- 有人在看时每 5 分钟一次：额度页、总览的额度小组件、对话头上的账号标签在某台设备上显示着。客户端每分钟发一次 `POST /paddock/usage/refresh`（租约 150 秒，窗口隐藏或手机在后台就不再发）；刚开始看时，数字超过 1 分钟就马上读。
-- 一个直连对话的一轮结束：agentd 发 `POST /paddock/direct/turned`，网关 5 秒后只读这个账号，同一个账号 3 分钟内最多一次。
-- 直连对话用完了要换号：`/paddock/direct/spent` 先读这家其他超过 5 分钟没读的账号，最多等 2 秒，再挑下一个；新对话挑账号时也在后台读一遍旧的。
+- 有人在看时每 5 分钟一次：额度页、总览的额度小组件在某台设备上显示着。客户端每分钟发一次 `POST /paddock/usage/refresh`（租约 150 秒，窗口隐藏或手机在后台就不再发）；刚开始看时，数字超过 1 分钟就马上读。
 - 窗口重置、休息结束时读一次；其他时候每 30 分钟一次（5 小时窗口的十分之一）。
 - 额度页的「刷新」照旧马上读。
 - 读用量时从不为续登录而启动 Claude Code 或别的程序：登录过期就显示出来，等这个账号下次真正运行时由 Claude Code 自己续期。Codex、Google 的令牌刷新是普通的 HTTP 请求，和真正使用时一样。

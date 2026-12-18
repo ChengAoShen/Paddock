@@ -22,7 +22,7 @@ import (
 	"paddock/internal/store"
 )
 
-// Smart split suggestions (docs/archive/CONCEPTS-愿景-2026-11.md §5.1 "智能拆分建议"): a cheap model
+// Smart split suggestions (CONCEPTS-愿景-2026-11 (git history) §5.1 "智能拆分建议"): a cheap model
 // (through the gateway) reads the conversation and proposes the lines of
 // work tangled in it, each with a recommended agent / model / machine
 // from the installed agents, the online machines and the quotas left.
@@ -757,7 +757,7 @@ func (e splitEnv) machine(name string) (envMachine, bool) {
 	return envMachine{}, false
 }
 
-// preferred agents per kind of work (docs/archive/CONCEPTS-愿景-2026-11.md §5.1: UI → Antigravity,
+// preferred agents per kind of work (CONCEPTS-愿景-2026-11 (git history) §5.1: UI → Antigravity,
 // backend → Codex, research → Claude, experiments → a GPU server).
 var preferred = map[string][]string{
 	"ui":         {"antigravity", "gemini", "claude", "codex"},

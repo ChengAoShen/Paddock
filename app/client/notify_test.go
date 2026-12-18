@@ -135,7 +135,6 @@ func TestNoticesApprovalsAndMessages(t *testing.T) {
 	next.Attention = append(append([]AttentionItem(nil), prev.Attention...),
 		AttentionItem{ID: "approval:a2", Kind: AttentionApproval, SessionID: "worker", Agent: "Worker", Title: "Run it"},
 		AttentionItem{ID: "message:2", Kind: AttentionMessage, SessionID: "lead", Agent: "Lead", Detail: "need you"},
-		AttentionItem{ID: "review:team:t1", Kind: AttentionReview, SessionID: "lead"},
 		AttentionItem{ID: "deadline:e1", Kind: AttentionDeadlineRisk})
 	got := Notices(prev, next, allKinds, "", nil)
 	kinds := noticeKinds(got)

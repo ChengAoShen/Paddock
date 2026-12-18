@@ -24,7 +24,7 @@ import (
 // page itself, edge to edge) lay out their own; /me is the phone's. The
 // browser's page is inside Extensions (/library/browser), under its way
 // back: Extensions' head is the one measured.
-// /quotas is /routing opened scrolled to its subscriptions (docs/archive/PLAN-整修
+// /quotas is /routing opened scrolled to its subscriptions (PLAN-整修 (git history)
 // 3.6), its head out of view.
 var headPages = []string{"/sessions", "/plan", "/routing", "/deliverables", "/agents", "/library", "/devices", "/settings"}
 

@@ -3,7 +3,6 @@ package team
 import (
 	"errors"
 	"fmt"
-	"time"
 
 	"paddock/internal/agents"
 	"paddock/internal/store"
@@ -26,9 +25,6 @@ type TeamStatus struct {
 	Advisor *AdvisorStatus `json:"advisor,omitempty"`
 	// Reviews are its review rules (advising.go, internal/team/advisor).
 	Reviews []ReviewRule `json:"reviews,omitempty"`
-	// Accepted is when the person accepted the finished task (accept.go);
-	// absent while it is not.
-	Accepted *time.Time `json:"accepted,omitempty"`
 }
 
 // MemberState is one member on the board.
@@ -118,9 +114,6 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 			waiting = true
 		}
 	}
-	if at := t.Accepted; !at.IsZero() {
-		ts.Accepted = &at
-	}
 	ts.State = teamState(t, counted, waiting)
 	if msgs, err := h.db.TeamMessages(id, 0); err == nil {
 		ts.Messages = len(msgs)
@@ -142,15 +135,15 @@ func (h *Hub) TeamStatus(id string) (TeamStatus, error) {
 // teamState is TeamStatus.State, in the words the board has always read
 // (working, waiting, attention, done, idle), from agents.TaskState over
 // the team's members (not sub-agents: 矛盾 19; not the advisor, not
-// handed-off members). done: the lead reported done. Acceptance also counts as done.
+// handed-off members). done: the lead reported done.
 // waiting: some member has an approval pending or its program waits
 // ("waiting"); a member needing you for a blocked or failed report is
 // "attention".
 // taskState is a task's state: computed (agents.TaskState) from its
-// agents, its lead's done report (store.TeamDone) and the person's
-// acceptance, all on its record; never stored.
+// agents and its lead's done report (store.TeamDone), on its record;
+// never stored.
 func taskState(t store.Team, members []agents.Agent) agents.State {
-	return agents.TaskState(members, !t.Accepted.IsZero(), t.Status == store.TeamDone)
+	return agents.TaskState(members, t.Status == store.TeamDone)
 }
 
 // teamState is taskState in the words of a team's status on the wire.

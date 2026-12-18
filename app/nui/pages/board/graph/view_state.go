@@ -114,6 +114,7 @@ type layoutSig struct {
 	lang     string
 	selected string
 	peek     string
+	stopped  uint64 // the agents in the Stopped region (hashSet)
 }
 
 type dragState struct {

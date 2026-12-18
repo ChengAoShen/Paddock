@@ -51,8 +51,12 @@ func TestSidebarPagesGroups(t *testing.T) {
 	if a.Router.Path() != "/quotas" {
 		t.Fatalf("Quotas went to %q", a.Router.Path())
 	}
-	if r, ok := tt.Find("Routing"); ok && r.X <= nui.NavW+nui.InsetPx {
-		t.Fatal("Routing is still an entry of the sidebar")
+	if err := tt.Click("Routing"); err != nil { // its own entry again (0.0.23)
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.Router.Path() != "/routing" {
+		t.Fatalf("Routing went to %q", a.Router.Path())
 	}
 }
 

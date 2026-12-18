@@ -218,7 +218,17 @@ type Input struct {
 	Names     map[string]string // group-key titles (vendors, statuses), from the caller
 	Workflows []WorkflowRef
 	Peek      map[string]bool // sub-agents shown whatever their parent's fold (not saved)
+	// Stopped are agents of teams all asleep (FilterAsleep): grouped by
+	// project, they go to the one Stopped region, last, folded until the
+	// person opens it.
+	Stopped map[string]bool
 }
+
+// StoppedRegion is the Stopped region's group key (By project).
+const StoppedRegion = "z:stopped"
+
+// stoppedKey is its key among the project regions' keys.
+const stoppedKey = "\x00stopped"
 
 // Size of each kind of card.
 var Size = map[NodeKind][2]float32{
@@ -556,6 +566,9 @@ func Compute(inp *Input, prevIDs map[string]bool) *Layout {
 		case ByStatus:
 			return rankNames[Rank(a, approvals)]
 		}
+		if inp.Stopped[a.ID] {
+			return stoppedKey
+		}
 		if t := taskByID[a.TaskID]; t != nil {
 			return t.ProjectID
 		}
@@ -599,6 +612,12 @@ func Compute(inp *Input, prevIDs map[string]bool) *Layout {
 			return t
 		}
 		if groupBy == ByProject {
+			if k == stoppedKey {
+				if t := inp.Names[StoppedRegion]; t != "" {
+					return t // translated by the caller
+				}
+				return "Stopped"
+			}
 			if n, ok := projName[k]; ok {
 				return n
 			}
@@ -619,6 +638,9 @@ func Compute(inp *Input, prevIDs map[string]bool) *Layout {
 		regionKeys = arrange(members.keys, func(k string) keyed {
 			return keyedGroup(prefix+k, titleOf(k), members.m[k], approvals)
 		}, inp.Sort, inp.Order, pin, &desired, false)
+		if i := slices.Index(regionKeys, stoppedKey); i >= 0 {
+			regionKeys = append(slices.Delete(regionKeys, i, i+1), stoppedKey) // last
+		}
 	}
 
 	var regions []*block
@@ -626,9 +648,12 @@ func Compute(inp *Input, prevIDs map[string]bool) *Layout {
 	for _, rkey := range regionKeys {
 		list := members.m[rkey]
 		gk := prefix + rkey
+		if rkey == stoppedKey {
+			gk = StoppedRegion
+		}
 		open, ok := inp.Fold["g:"+gk]
 		if !ok {
-			open = true
+			open = rkey != stoppedKey // the Stopped region starts folded
 		}
 		region := &Group{Key: gk, Level: "region", Title: titleOf(rkey), Status: statusOf(list, approvals), Collapsed: !open,
 			Agents: list, Pinned: slices.Contains(pin, gk)}

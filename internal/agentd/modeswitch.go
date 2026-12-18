@@ -45,7 +45,7 @@ func (s *Session) setMode(ctx context.Context, pm, ownMode, cause string, grant 
 	avail := s.availModes()
 	agentMode := ownMode
 	if pm != "" {
-		agentMode = agentModeFor(s.agent, pm, avail)
+		agentMode = agentModeFor(s.modeAgent(), pm, avail)
 	} else if ownMode != "" {
 		pm = unifiedFor(s.agent, ownMode, avail)
 	}
@@ -109,7 +109,7 @@ func (s *Session) redecidePending() {
 	avail := s.availModes()
 	list := s.m.approvalSvc.pendingPermissions(meta.ID)
 	for _, a := range list {
-		v := s.m.approvalSvc.decide(meta, a, s.agent, avail)
+		v := s.m.approvalSvc.decide(meta, a, s.modeAgent(), avail)
 		if v == nil || !strings.HasPrefix(v.res.Kind, "allow") || s.m.approvalSvc.takeApproval(a.ID) == nil {
 			continue
 		}
@@ -206,7 +206,7 @@ func (s *Session) agentModeUpdate(id string) {
 	s.meta.ModeGrant = nil
 	want := ""
 	if pm != "" {
-		want = agentModeFor(s.agent, pm, avail)
+		want = agentModeFor(s.modeAgent(), pm, avail)
 	}
 	if want == "" {
 		want = id
@@ -460,8 +460,16 @@ func (m *Manager) RequestMode(ctx context.Context, id string, req ModeAskRequest
 		ch:       make(chan verdict, 1)}
 	a.Facts.Kind, a.Facts.Title = "switch_mode", a.ToolCall.Title
 	m.approvalSvc.enrich(a)
-	v, err := s.wait(ctx, a)
-	if err != nil {
+	var v verdict
+	if lowersMode(cur, pm) {
+		// A lower mode under auto or bypass asks nobody: it is switched to
+		// at once, as an approval would (a grant, back when it ends).
+		d, _ := ParseGrant(req.Duration)
+		v = verdict{outcome: acp.Selected("approve"), mode: pm, dur: d,
+			res: Resolution{ID: a.ID, Type: a.Type, Outcome: "selected", OptionID: "approve", Kind: acp.AllowOnce, Auto: true, By: "lower_mode", Reason: "a lower mode asks nobody", Mode: pm}}
+		s.publish(EventPermission, a)
+		s.publish(EventResolved, v.res)
+	} else if v, err = s.wait(ctx, a); err != nil {
 		return ModeResult{Approval: a.ID}, err
 	}
 	out := ModeResult{Approval: a.ID, Mode: cur}
@@ -518,12 +526,19 @@ func (m *Manager) modeVerdict(a *Approval, req AnswerRequest, v verdict) (verdic
 	} else {
 		// The agent's own request: pick its option for that mode (under
 		// Paddock enforcement the asking one; Paddock applies the rest).
-		ownModes := false
-		if s := m.get(a.Session); s != nil && s.agent.Modes != nil {
-			ownModes = s.agent.Modes.OwnModes
+		// Edit and bypass are the program's own unless Paddock enforces
+		// them (a config-wired program through the gateway, a Codex
+		// session a reject rule could reach); auto is Paddock's for a
+		// program without one, and for Claude Code and Codex through the
+		// pool (PaddockAuto: their own asks a model).
+		ownModes, paddockAuto := false, false
+		if s := m.get(a.Session); s != nil {
+			if ma := s.modeAgent(); ma.Modes != nil {
+				ownModes, paddockAuto = ma.Modes.OwnModes, ma.Modes.PaddockAuto
+			}
 		}
-		if (mode == ModeEdit || mode == ModeBypass) && !ownModes || mode == ModeAuto && mr.Options[ModeAuto] == "" {
-			optID = mr.Options[ModeAsk] // Paddock is the auto mode of an agent without one
+		if (mode == ModeEdit || mode == ModeBypass) && !ownModes || mode == ModeAuto && (mr.Options[ModeAuto] == "" || paddockAuto) {
+			optID = mr.Options[ModeAsk] // Paddock is the auto mode
 		}
 		if optID == "" {
 			optID = mr.Options[mode]

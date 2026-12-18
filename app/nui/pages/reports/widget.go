@@ -11,9 +11,9 @@ import (
 )
 
 // The report page on the Overview (SPEC §2, PLAN-0.0.22 二.8): its
-// largest widget. In one cell, how many reports wait; wider, the newest
-// reports as short cards (who, the outcome, the first line), the ones
-// waiting first, with Accept on a done one.
+// largest widget. In one cell, how many reports wait for an answer;
+// wider, the newest reports as short cards (who, the outcome, the first
+// line), the ones waiting first.
 
 func init() {
 	nui.RegisterWidgetKind(nui.WidgetKind{
@@ -47,11 +47,11 @@ func widget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 		if len(open) > 0 {
 			col = k.Green
 		}
-		kit.Stat(c, fmt.Sprint(len(open)), col, nui.T("to read"))
+		kit.Stat(c, fmt.Sprint(len(open)), col, nui.T("Needs you"))
 		return
 	}
 	if len(rs) == 0 {
-		nui.Note(c, nui.T("No reports yet"))
+		kit.WidgetEmpty(c, p.Phone, nui.T("No reports yet"))
 		return
 	}
 	list := append(open, rest...)
@@ -76,14 +76,6 @@ func widget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 					}
 					ui.Spacer(c)
 					outcomePill(c, r)
-					if r.State == client.ReportAccepted {
-						nui.Icon(c, "check", 13).TextColor(nui.ToneFG(c, nui.ToneOK))
-					}
-					if r.Acceptable() && nui.Can(w, "full") && ww >= 2 && !p.Phone {
-						if nui.Btn(c, nui.T("Accept"), "", nui.BtnDefault, nui.BtnXs).Disabled(stateOf(p.App).busy[r.ID]).Clicked() {
-							acceptFromWidget(p, r)
-						}
-					}
 				})
 				if lines := r.ShownLines(); len(lines) > 0 {
 					kit.Muted(c, lines[0])

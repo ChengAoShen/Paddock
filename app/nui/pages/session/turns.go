@@ -108,7 +108,8 @@ func startsTurn(it *client.Item) bool {
 
 // kept marks in keep the items of a turn that show when it is folded: its
 // last reply, its errors, its steps that failed or still run, its
-// deliverables and the approvals still waiting. keep is as long as items;
+// deliverables and the approvals still waiting (the person's or an
+// agent's). keep is as long as items;
 // only the turn's part is written.
 func kept(items []client.Item, t *turn, w *client.Workspace, keep []bool) {
 	clear(keep[t.head:t.end])
@@ -126,9 +127,13 @@ func kept(items []client.Item, t *turn, w *client.Workspace, keep []bool) {
 		case it.Kind == "tool" && it.Tool != nil && it.Tool.Status != "completed":
 			keep[i] = true // failed, or still running
 		case it.Approval != "" && w != nil:
-			for _, ap := range w.Approvals {
-				if ap.ID == it.Approval {
-					keep[i] = true
+			// the person's, or one the agent that delegated the work
+			// handles (the person may step in)
+			for _, l := range [][]client.Approval{w.Approvals, w.Routed} {
+				for _, ap := range l {
+					if ap.ID == it.Approval {
+						keep[i] = true
+					}
 				}
 			}
 		}

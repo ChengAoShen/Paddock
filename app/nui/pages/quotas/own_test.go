@@ -58,7 +58,7 @@ func TestOwnLogin(t *testing.T) {
 	src := &ownSample{Mock: sample.New(false)}
 	a, tt := joinedApp(t, src, "/quotas")
 	openDetail(a, tt, "claude/max") // the switch and the chips are in its popover
-	for _, s := range []string{"Own login", "This machine's Claude Code login", "In the pool",
+	for _, s := range []string{"Found on this machine", "This machine's Claude Code login", "In the pool",
 		"a@example.com left the pool. This machine's Claude Code login is now b@example.com.", "19% left"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
@@ -108,7 +108,7 @@ func TestOwnLogin(t *testing.T) {
 	// Kept out: dimmed, who is there, and the switch puts it in.
 	src = &ownSample{Mock: sample.New(false), out: true}
 	_, tt = joinedApp(t, src, "/quotas")
-	for _, s := range []string{"b@example.com", "Not in the pool", "This machine's Claude Code login changed from a@example.com to b@example.com."} {
+	for _, s := range []string{"b@example.com", "This machine's Claude Code login changed from a@example.com to b@example.com."} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
@@ -130,7 +130,7 @@ func TestOwnLogin(t *testing.T) {
 func TestOwnLoginsInSample(t *testing.T) {
 	src := sample.New(false)
 	_, tt := joinedApp(t, src, "/quotas")
-	for _, s := range []string{"Own login", "me@gmail.com", "me@example.com",
+	for _, s := range []string{"Found on this machine", "me@gmail.com", "me@example.com",
 		"Paddock cannot sign in to Antigravity itself: this login is the way to use it.",
 		"This machine's Codex login changed from work@example.com to me@example.com."} {
 		if !tt.HasText(s) {
@@ -162,7 +162,7 @@ func TestOwnLoginsOnPhone(t *testing.T) {
 	tt := ui.NewTester(a.PhoneView("/quotas"), 402, 2400)
 	tt.Frame()
 	tt.Frame()
-	for _, s := range []string{"Own login", "me@gmail.com", "Not in the pool"} {
+	for _, s := range []string{"Found on this machine", "me@gmail.com"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}

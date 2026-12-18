@@ -56,7 +56,7 @@ type Grants struct {
 	Answers bool
 	Who     string
 	// Grantable are the kinds of its proposals (a work proposal's steps:
-	// team, delegate, goal, accept, merge, retry, review) the person may
+	// team, delegate, goal, merge, retry, review) the person may
 	// let it carry out on a standing grant (ByGrant), in Settings. What is
 	// not here is never run without the person's own yes, whatever the
 	// settings: a rule, a plan, an approval, a stop or resume, a message.
@@ -88,7 +88,7 @@ var grantsTable = map[string]Grants{
 		noQuestion: "a side question asks no one; answer with what you can read"},
 	RoleSecretary: {Kind: RoleSecretary, AsksNoOne: true, OwnTools: true, NotesDir: true, NoQuestions: true, NoModeChange: true,
 		Hidden: true, ListParam: "secretary", NoSleep: true, NotInTeamStatus: true, Answers: true, Who: "The secretary",
-		Grantable:  map[string]bool{"team": true, "delegate": true, "goal": true, "accept": true, "merge": true, "retry": true, "review": true},
+		Grantable:  map[string]bool{"team": true, "delegate": true, "goal": true, "merge": true, "retry": true, "review": true},
 		refuse:     "the secretary may only read, keep its notes and use its paddock tools",
 		readOK:     "secretary: read-only",
 		toolsOK:    "secretary: its own tools",

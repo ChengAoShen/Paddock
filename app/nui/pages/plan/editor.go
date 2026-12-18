@@ -798,7 +798,7 @@ func agentPicker(c *ui.Context, w *client.Workspace, v *string) ui.Element {
 func zoneRow(c *ui.Context, w *client.Workspace, zone *string, isNew bool) {
 	my := client.ZoneOr(w, "")
 	nui.FieldRow(c, nui.T("Time zone"), func() {
-		nui.Dropdown(c.Key("zone"), zone, nui.ZoneOptions(*zone, my, client.DeviceZone()), nui.DropdownOpts{})
+		nui.ZonePicker(c.Key("zone"), zone, nui.AllZoneOptions(*zone, my, client.DeviceZone()), 240)
 		if *zone == my && isNew {
 			nui.Faint(c, nui.T("My time zone"))
 		}

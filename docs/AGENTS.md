@@ -47,6 +47,16 @@ Paddock 驱动的是别家的编程 Agent。本页写：哪个程序在 Paddock 
 
 Claude Code 和 Codex 的对话只经 Paddock 自己的驱动跑：`internal/native/claude` 驱动 Claude Code 的 stream-json，`internal/native/codex` 驱动 Codex 的 app-server（原因见下一节）。只有这两个程序能用额度池里的任何模型启动，Claude 的或别家的都行（`agentcfg.TakesPoolModels`）。其他程序只能跑接入时写进它配置的那些模型。
 
+## Claude Code 和 Codex 都走额度池（0.0.23）
+
+0.0.22 是「模型决定走法」：程序自家的模型直连，别家的走网关。0.0.23 改回：Claude Code、Codex（`agentcfg.LaunchWired`）的新对话都走额度池，模型照原样交给网关（`claude/claude-opus-5-5` 仍是额度池的模型），除非对话固定在这家的账号上（`Only`）。
+
+- 旧 `defaults.json` 里的 `direct`、旧 App 或旧请求带的 `direct`，对这两个程序读到就丢（`agentd.fillDefaults`、`CreateRequest.Follow`）；「设置 › 直连」（旧 App 装完程序后会发）也不再改走法。文件里的字段留着，装回 0.0.22 还能读。
+- 从直连对话分出来的（分叉、交接、拆分、队友）也走额度池。
+- 0.0.22 记成直连的旧对话，列出来时就显示为走额度池，接着用时改走额度池，同一个对话接着做（Claude Code 用 `--resume`，Codex 用 `thread/resume`；`agentd.poolNow`）。记录里的账号（`account`）读过就不管，不再用那个账号的目录。
+- 本机的 Claude / Codex 登录只在你在额度页打开后才算进额度池（`SetOwnPooled`、`config.OwnLoginPooled`）。新对话开始前，agentd 问一下网关（`/paddock/route/try`，什么都不发、不计数）：这个模型在池里没有任何账号能用（没有这家的账号，本机登录又没打开或没登录），对话就开不了，提示「去额度页添加账号，或者打开本机登录」，不会悄悄改用程序自己的登录。不是池里写法的模型（0.0.22 的默认值、旧手机发来的 `opus`、`sonnet[1m]`、`default`，或不带前缀的 Codex 模型名）先换成程序实际会发的完整模型名再问（`opus`→`claude-opus-5-5`，`default` 按 opus 算），池里没人列出这个名字时再按这家的 `claude/…`、`codex/…` 问一次，只有这家在池里一个账号都没有才拒绝。网关问不到、只是账号都在冷却时照常开始。对话中途才发现没有账号时，网关的回复也写明同样的话（`gateway.NoAccount`）。
+- 其他程序（经配置文件接入的：Copilot、Kimi……）不变：用它自己的登录直接跑，除非你在 Agent 程序页把它接入额度池。
+
 ## Claude Code 和 Codex 各只用一种驱动（0.0.22）
 
 以前 Claude Code 有四种跑法：ACP 适配器 `claude-agent-acp`、Paddock 自己的驱动、终端界面、网关里的 Claude 桥（`internal/claudebridge`）。Codex 有三种：ACP 适配器 `codex-acp`、Paddock 自己的驱动、终端界面。0.0.22 起，对话只用 Paddock 自己的驱动，两个适配器都去掉了。
@@ -55,11 +65,10 @@ Claude Code 和 Codex 的对话只经 Paddock 自己的驱动跑：`internal/nat
 
 | 功能 | Paddock 的驱动 | 适配器 |
 |---|---|---|
-| 直连时用程序自己的模式（`ModeMap.OwnModes`） | 能 | 能 |
+| 用程序自己的模式（`ModeMap.OwnModes`；0.0.23 起走额度池也用，见 `权限与通讯.md`） | 能 | 能 |
 | Codex 的「自动审查」（Paddock 的自动模式） | 能（0.0.22 补上：模式 `agent`，Codex 自己的审查 Agent 回答） | codex-acp 能 |
 | 计划开关：Claude Code 的 ExitPlanMode | 能 | 能 |
 | 计划开关：Codex 的计划协作模式 | 能（0.0.22 补上：设置项 `collaboration_mode`） | codex-acp 能 |
-| 换账号：同一个对话在另一个账号的目录里接着跑 | 能（`--resume`、`thread/resume`） | 能 |
 | 子 Agent 的完整记录：Claude Code 的子 Agent（读它自己的文件） | 能 | 能 |
 | 子 Agent 的完整记录：Codex 派出的子 Agent | 能（从它的线程里发出，`native/codex/subagent.go`） | 不能 |
 | 改推理强度 | 能（Claude Code 的 `apply_flag_settings` 马上生效，Codex 下一轮 `turn/start`） | 能 |
@@ -71,24 +80,16 @@ Claude Code 和 Codex 的对话只经 Paddock 自己的驱动跑：`internal/nat
 
 **MCP 服务器要人填信息（elicitation）。** Claude Code 把 MCP 服务器的提问转成 `control_request` 的 `elicitation`（2.1.347）。驱动把它作为一个问题放进 Paddock 的待处理队列：要人打开链接的，选项是「已打开，继续」和「拒绝」；表单没有字段的，选项是「继续」和「拒绝」；只有一个选择项的（枚举或是/否），每个值一个选项。更长的表单做不成选项，驱动直接拒绝，并告诉人哪个服务器要了哪些字段。`request_user_dialog` 只发给在 initialize 里说明能显示哪些对话框的客户端，Paddock 不说明，所以收不到；万一收到，回一个空结果，Claude Code 按默认处理（`internal/native/claude/elicit.go`）。
 
-**Claude Code 的两种运行方式：省额度和兼容（0.0.22）。** 设置在「Agent 程序 › Claude Code › 运行方式」，三个选项：按账号类型（默认）、省额度、兼容。
+**Claude Code 只跑 `-p`（0.0.23）。** 0.0.22 的「运行方式」（省额度 / 兼容 / 按账号类型）和直连时在伪终端里跑交互模式的驱动删掉了。Paddock 的驱动只跑 `-p` 的 stream-json，就是额度池一直用的那条。网关里 Claude 桥的交互界面（`internal/claudetui`）不变，见下面「兼容模式的提示和『重试』」。程序设置里存着的 `run_mode` 读过就不管；`claude-run-modes.json` 留在数据目录里，不再读写。
 
-- **省额度**：在伪终端里跑 Claude Code 真正的交互模式（`internal/native/claude/tui.go`，终端和输入框的驱动在 `internal/claudetui`，网关的 Claude 桥也用它）。请求和你在终端里用的一样，`entrypoint` 是 `cli`。Paddock 不改任何标识，不设 `CLAUDE_CODE_ENTRYPOINT`。
-  - 回复从 Claude Code 的会话文件（`projects/<文件夹>/<会话>.jsonl`）读，所以一段一段出现，不是逐字。
-  - 审批经 hooks 回到 Paddock 的待处理队列：每个对话一个只有本用户能读的设置文件，经 `--settings` 交给 Claude Code，里面是 `PermissionRequest`、`PreToolUse`、`Elicitation`、`Stop` 四个 HTTP hook，地址是驱动在 127.0.0.1 上开的一个随机路径，令牌只在环境变量 `PADDOCK_HOOK_TOKEN` 里。不碰用户自己的 `~/.claude/settings.json`。允许和拒绝都在 2.1.347 上实测过。
-  - 四种模式和计划开关用 Shift+Tab 切换，看底栏的字确认到了。停止是 Esc。干活时发的消息排进输入框，Claude Code 在这一轮里读到。子 Agent 的记录从它自己的文件读。
-  - 做不到的：逐字流式输出、后台任务的事件和单独停止、速率提醒（`rate_limit_event`，只有到了上限的那条会报）、每轮的费用。`/compact` 这类命令、换模型和推理强度后的那一轮用兼容跑。
-- **兼容**：跑 `-p` 的 stream-json，就是以前的驱动。逐字出现，什么都能做，但 `-p` 的请求可能多用套餐额度（anthropics/claude-code#97074）。
-- **按账号类型**：订阅登录（OAuth）用省额度；API Key、经 Paddock 网关（环境里有 `ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN` 或 `ANTHROPIC_BASE_URL`）总是用兼容，因为按 token 计费，两种方式一样贵。设成省额度也一样。
-- **自动退回**：省额度起不来、输入框不收消息、图片贴不进去时，这一轮用兼容跑，对话里写一行「这次用了兼容模式 · 原因：…」。起不来的，这个账号在一段时间里直接用兼容（1、2、5、10 分钟，`claudetui.Backoff`，记在 Paddock 家目录的 `claude-run-modes.json`），再试成功就清掉。程序设置里关了 hooks 的，也用兼容，因为省额度的审批靠 hooks。
-- 量两种方式的用量：`tools/measure/claude-modes.sh`（它花你的额度，见脚本开头）。
+- 「总是拒绝」规则：`-p` 带一个只含 `PreToolUse` 的设置文件（`settings-p.json`，0600，放在这个对话自己的临时文件夹里，和对话原有的 `--settings` 合并），只用来查规则，这样 acceptEdits、bypassPermissions 下规则照样拦（`native/claude/rulehook.go`，见 `权限与通讯.md`）。令牌只在环境变量 `PADDOCK_HOOK_TOKEN` 里，不碰用户自己的 `~/.claude/settings.json`。
 
-**兼容模式从 Orca 学来的几样（0.0.22，`internal/native/claude`）。** 下面这些只用在兼容模式（`-p` stream-json）。省额度模式的行为不变。参考的是 Orca 的 Claude Code 集成。
+**驱动从 Orca 学来的几样（0.0.22，`internal/native/claude`，`-p` stream-json）。** 参考的是 Orca 的 Claude Code 集成。
 
 - **看版本再加参数**（`caps.go`）。启动前看一下装的 Claude Code：2.1.347 及以后（逐项在程序里核对过）全部都有，不再多问；更早的，或读不出版本的，每个版本问一次 `claude --help`，帮助里有哪个参数就用哪个。`--resume-session-at` 不在帮助里，它和 `--fork-session` 一起进的 Agent SDK，所以跟着 `--fork-session` 走。旧版本照样能跑，只是少了下面这些。
 - **空闲就算这一轮结束。** 启动时带上 `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1`，Claude Code 会发 `session_state_changed`。收到 `idle` 时，还开着的这一轮就结束，没有 `result` 也一样；先到的 `result` 照旧结束这一轮。插话还没被读到就空闲了，那条插话算作丢了（Orca 也这样）。
 - **回显确认插话被读到。** 带 `--replay-user-messages`，每条发进去的用户消息都带一个 uuid；Claude Code 把它收进某一轮时，会把这条原样发回来。驱动用它判断插话读到没有：`result` 到了，还有插话没回显，这一轮就接着等。不支持回显的旧版本，还是看 `result` 的 `queued_turn_count`。回显的消息不再显示一遍。
-- **立刻插话（`now`）。** `_session/steering` 的 `_meta.steering.priority` 可以是 `next`（默认，等正在跑的工具跑完）或 `now`（马上打断当前这一步）。`now` 之前，先把主对话里还在前台跑的子 Agent 和命令放到后台（`control_request` 的 `background_tasks`，带它的 `tool_use_id`，每个最多等 5 秒），然后再发。子 Agent 自己的命令不动，不然会跟着它一起结束。省额度模式把 `now` 当 `next`。界面现在还没有发 `now` 的地方，驱动这边已经接好。
+- **立刻插话（`now`）。** `_session/steering` 的 `_meta.steering.priority` 可以是 `next`（默认，等正在跑的工具跑完）或 `now`（马上打断当前这一步）。`now` 之前，先把主对话里还在前台跑的子 Agent 和命令放到后台（`control_request` 的 `background_tasks`，带它的 `tool_use_id`，每个最多等 5 秒），然后再发。子 Agent 自己的命令不动，不然会跟着它一起结束。界面现在还没有发 `now` 的地方，驱动这边已经接好。
 - **倒回和分叉。** `session/new` 的 `_meta.paddock.fork` 是另一个 Claude Code 对话的 id：新对话从它复制一份，用自己的 id（`--resume <它> --fork-session --session-id <新的>`）。`resumeAt` 是一条消息的 uuid：接着跑的对话（加载的那个，或 `fork` 的那个）从这条消息之后截断（`--resume-session-at`）。这两个参数一直留到第一条消息发出，因为 Claude Code 那时才写新的分支；在那之前用兼容模式，因为 Claude Code 只在 `-p` 里截断。版本不支持就直接报错。界面还没有入口。
 - **批准计划后回到原来的模式。** 进入计划模式时记下之前的模式。ExitPlanMode 的选项里，之前那个模式排第一；之前是 Auto 的，加一个「Yes, and go back to Auto mode」。agentd 本来就会回到计划下面的模式（`planOff`），这样不用再多切一次。
 - **补上 Paddock 关着时跑完的内容**（`catchup.go`）。驱动把主对话里最后处理的那一行的 uuid 记在 Paddock 主目录的 `claude-seen/<会话 id>` 里。`session/load` 时，从对话记录的末尾往前读到这一行，把后面的助手消息和工具结果按正常方式发出去。用户自己打的消息不发，Paddock 自己留着它发过的那些。最多往前读 16 MB、5000 行；超出或者找不到那一行就不补。agentd 会丢掉 `session/load` 期间的更新，所以这些更新等加载返回后再发：赶在这个对话的下一个请求之前，或者 1 秒后。补的内容里只有开始、没有结果的工具调用，标成失败。指定了 `resumeAt` 的加载不补。
@@ -112,6 +113,20 @@ Claude Code 和 Codex 的对话只经 Paddock 自己的驱动跑：`internal/nat
 - **终端界面**留着：它是对话 ⋯ 菜单里的「打开终端」，接着同一个对话，不是对话的驱动。
 - **Claude 桥**（`internal/claudebridge`）只给经网关的请求用，把 Claude 订阅当成模型来源。只有 `gateway` 和 `providers` 能引用它（`internal/layers_test.go` 检查）。读 Claude 的登录（哪个账号、哪个目录、有哪些模型、套餐用量）在 `internal/claudeauth`，谁都可以用。
 
+**走额度池时，后台 Claude Code 的提问交给你（0.0.23）。** 桥在交互界面里跑的 Claude Code 有时会在输入框的位置弹出提问：换组织、「要不要把历史记录迁过来」、「要不要把自动模式设成默认」等。Paddock 不替你回答，也不往里面按任何键（以前对「自动模式」这类提问按 Esc 拒绝，现在不按了）。
+
+- 桥发现提问（画面底部是「Enter to confirm」「Esc to cancel」这类提示，并且停留 1 秒）后，把那个 Claude Code 进程原样留着，记下这条提问：原文，以及能认出的选项。只有画面上一行行写着 1. 2. … 连续编号的才算选项（最多 9 个，一个数字键一个）；认不出的只显示原文，只能「跳过」。
+- 这一轮马上结束，不让外面的请求等几分钟（等久了外层会超时重发）。网关回一个 400 错误，`X-Should-Retry: false`，`type` 是 `invalid_request_error`，`message` 以 `paddock_claude_question <id>:` 开头（`claudetui.AskedMark`）。前面的 Claude Code 不重试 400；网关不换账号，也不让这个账号休息。
+- 提问没回答之前，这个账号不再起新的 Claude Code，也不改用 `-p` 绕过去（`-p` 不会弹提问，等于替你默认了），别的对话用到这个账号也同样停下、拿到同一条提问；已经在跑的进程（下一轮、工具结果）照常。
+- 网关的接口：`GET /paddock/claude/questions?session=…` 列出提问；`POST /paddock/claude/questions/{id}`，`{"option": n}` 按下第 n 个选项的数字键（从不数上下键），`{"dismiss": true}` 什么都不按，直接结束那个进程。按之前先核对画面还是不是那条提问，不是就什么都不按，回 409。回答或跳过之后那个进程结束，答案已经写进 Claude Code 自己的设置，下一轮起新进程。没人回答的提问一小时后结束进程。
+- agentd 在每一轮结束时问网关这一轮有没有提问。有的话，对话里写一行「Claude Code 在问你一件事，回答后接着跑」，提问放进待处理队列，就是现有的「问题」卡片（对话里、「需要你」、手机上都有）：每个选项一个按钮，「跳过」就是不回答。只有你能回答：规则、模式、免审批、秘书都不代答。你选了以后，答案交给网关，然后自动发一句「Claude Code's question was answered. Continue where you left off.」接着跑一次，上一轮不重发。画面变了（没按键）或提问已经没了，也同样接着跑一次，还在的话会再问你；跳过的不接着跑。同一条提问在别的对话里的卡片，一起清掉并接着跑。
+- Hub 重启或那个进程自己退出：提问没了，卡片也没了（重启时），账号不会卡住，下一轮会重新问。
+- 测试用假的交互界面（`fakeclaude` 的 `FAKE_ASK`）：提问出现、按数字、画面变了不按、只能跳过、重启后清掉。
+
+**兼容模式的提示和「重试」（0.0.23）。** 桥本来要用交互界面、这一轮却用了 `-p` 时（交互界面起不来或刚失败过、图片没贴进去、消息没收下、图片是链接或不支持的格式），桥按对话记下这一轮和原因。agentd 在这一轮结束时问网关（`GET /paddock/claude/sessions/{id}/printed`），对话里写一行「这一轮跑在兼容模式 · 原因：…」，旁边有「重试」。点「重试」：网关清掉这个账号交互界面的退避（1、2、5、10 分钟那个），结束这个对话留着的 `-p` 进程（`POST /paddock/claude/sessions/{id}/retry`），然后把这一轮的消息再发一次（对话里不再多显示一遍）。代价：新起的交互进程要把整段对话一次性告诉它，和之前 `-p` 进程的请求前缀不一样，提示缓存要重新写一次整段对话；之后几轮照常命中缓存。设成「只用 `-p`」的不提示。
+
+**图片走额度池（0.0.23）。** 以前一张图没贴进交互界面，这个账号 12 小时内所有带图的轮次都走 `-p`。现在不这样：只有没贴进去的那一轮用 `-p`，下一张图照样先贴。图片是链接或格式不支持时，那一轮用 `-p`；这类为了一轮才用的 `-p` 进程不留着接下一轮：下一轮不带这类图片就回到交互界面（把整段对话告诉新进程一次）。截图先缩到最长边 2000 像素再发。
+
 ## 各程序做不到的，和原因
 
 - **Goose**：改动不显示为 diff。它的 ACP 不发 diff 内容。
@@ -121,7 +136,8 @@ Claude Code 和 Codex 的对话只经 Paddock 自己的驱动跑：`internal/nat
 - **Crush**：没有 ACP。Paddock 把它接入额度池、给它同步资料库，在它自己的窗口里用。
 - **Factory Droid**、**Qoder CLI**、**Qoder CLI（国内版）**、**Devin**：不管接没接入额度池，都要先用它们自己的账号登录。
 - **Qoder CLI（国际版，`qodercli`）**：留在它自己的窗口里用。它的 ACP 只在登录 Qoder 账号后跑 Qoder 自己的模型，Paddock 没见它跑通过。国内版 `qoderclicn` 作为对话运行（下一节）。
-- **Devin**：它不载入 Paddock 给对话的工具（Orca 也这么记），所以没有团队工具。它的"询问"模式是只读的，这是它最接近"改动前询问"的模式。
+- **Devin**：它不载入 Paddock 给对话的工具（Orca 也这么记），所以没有团队工具。它的"询问"模式是只读的，这是它最接近"改动前询问"的模式。所以在它自己的"自动允许编辑""免审批"下，「总是拒绝」规则管不到它：Paddock 没法代管这两个模式（代管就只能停在只读）。Droid 可以，有可能管到它的拒绝规则时由 Paddock 代管（`docs/权限与通讯.md`）。
+- **网关的提问接口没有鉴权**：`POST /paddock/claude/questions/{id}`（替你回答后台 Claude Code 弹出的提问）和网关其他管理接口一样，本机上谁都能调，包括拿着网关 key 的 Agent（key 是固定的 `paddock`）。网关目前没有只给 Hub / agentd 用的密钥；要加得整组管理接口一起加。
 - **OpenClaw**：它的 ACP 服务器只是通往它自己网关的桥，所以 Paddock 只把它接入额度池，不把它作为对话运行。
 - **Kimi Code**：它的默认模式下，git 工作区里的写文件和改文件不问就做；它也没有只对某次运行生效的配置路径、参数或变量（`KIMI_CODE_HOME` 会连登录和会话一起换掉）。它的写入经过 Paddock（`fs/write_text_file`），所以 Paddock 在写入前自己询问，按对话的模式回答（`agentcfg` 的 `WritesUnasked`，`agentd/askwrite.go`）；Kimi 自己问过的不再问第二次。在终端里直接用 Kimi 不受影响。0.0.7 和 0.0.8 在 Kimi 自己的 `config.toml` 里写过 Write、Edit 的询问规则，升级后 agentd 启动时把它们拿掉（只拿掉 Paddock 写的那一条列表，放回原来的内容，先把文件留一份副本 `agents/kimi/config.toml.before-0.0.9`）。
 - **OpenCode**：它的 ACP 只有 build 和 plan 两种模式；Paddock 只给这一个对话设置"询问"。
@@ -142,37 +158,11 @@ Claude Code 和 Codex 的对话只经 Paddock 自己的驱动跑：`internal/nat
 
 已有程序按 Orca 改的：Cursor 加 `--disable-auto-update`（最低 2.0.13，旧的日期版本最低 2026.10.21）；Gemini CLI 加 `--approval-mode default` 和 `NO_BROWSER=true`（最低 0.68.0）；Cline 加 `CLINE_SESSION_BACKEND_MODE=local`（最低 3.0.66）；Kimi 加 `KIMI_CODE_NO_AUTO_UPDATE=1`（最低 2.5.0）；DeepSeek Harness 的 MCP 命令换成绝对路径（最低 0.2.0）；CodeBuddy 的模式表 `default`/`acceptEdits`/`auto`/`fullAccess`（最低 2.121.0）；Kiro 最低 3.1.0，Auggie 最低 1.2.0，Copilot CLI 最低 1.0.88。
 
-## 各程序的账号
+## 各程序的账号（0.0.23 删掉）
 
-Claude Code 和 Codex 之外，下面这些程序也能存多个账号。每个账号一个目录，在 `<Paddock 数据目录>/accounts/<种类>/` 下；程序直连的对话用某个账号时，把程序认的变量设成那个目录。表在 `internal/providers/programhomes.go`。
+0.0.22 让 Claude Code、Codex 之外的 20 个程序也能存多个账号：每个账号一个目录，在终端里跑程序自己的登录命令，新对话按额度页的顺序挑账号。0.0.23 整个删掉了（`providers/programhomes.go`、终端登录、网关列出的 `home-*` 账号）。这些程序都用自己默认的登录跑，和 0.0.22 之前一样；要用额度池，就在 Agent 程序页把它接入额度池。
 
-添加账号：额度页"添加账号"选这个程序，Paddock 建一个新目录，在终端里用这个目录跑程序自己的登录命令（有的要在程序里输入 `/login`、`/auth`）。程序把登录写进目录后，账号就出现在列表里。程序自己默认的目录（没设变量时用的那个）也算一个账号，列在第一行。
-
-| 程序 | 变量 | 登录命令 | 共享对话记录 | 读额度 |
-|---|---|---|---|---|
-| GitHub Copilot CLI | `COPILOT_HOME` | `copilot login` | `session-state` | 读它自己存的用量（`copilot-user-cache.json`），不用令牌、不联网 |
-| Kimi Code | `KIMI_CODE_HOME` | `kimi login` | `sessions` | 用它自己的令牌问 `api.kimi.com/coding/v1/usages`；令牌过期不刷新，提示先跑一次 kimi |
-| Gemini CLI | `GEMINI_CLI_HOME` | `gemini`，再输入 `/auth` | 不共享 | 用它自己的登录问 Code Assist 的 `retrieveUserQuota` |
-| Cursor CLI | `CURSOR_CONFIG_DIR` | `cursor-agent login` | 不共享 | 不读：令牌在系统钥匙串里，用量在网页后台 |
-| Factory Droid | `FACTORY_HOME_OVERRIDE` | `droid`，再输入 `/login` | `.factory/sessions` | 不读 |
-| Qoder CLI（国内版） | `QODERCN_CONFIG_DIR` | `qoderclicn`，再输入 `/login` | 不共享 | 不读 |
-| Grok Build | `GROK_HOME` | `grok login` | 不共享 | 已有的读法（网关的 Grok 账号） |
-| Pi、Oh My Pi | `PI_CODING_AGENT_DIR` | `pi` / `omp`，再输入 `/login` | `sessions` | 不读 |
-| Kiro CLI | `KIRO_HOME` | `kiro-cli login` | 不共享 | 不读 |
-| Qwen Code | `QWEN_HOME` | `qwen`，再输入 `/auth` | 不共享 | 不读 |
-| Cline CLI | `CLINE_DIR` | `cline auth` | 不共享 | 不读 |
-| DeepSeek Harness | `DSH_HOME` | `dsh web` | `sessions` | 不读 |
-| Auggie | `AUGMENT_CACHE_DIR` | `auggie auth login --headless` | 不共享 | 不读 |
-| Hermes Agent | `HERMES_HOME` | `hermes model` | 不共享 | 不读 |
-| Goose | `GOOSE_PATH_ROOT` | `goose configure` | 不共享 | 不读 |
-| CodeBuddy Code | `CODEBUDDY_CONFIG_DIR` | `codebuddy`，再输入 `/login` | 不共享 | 不读 |
-| Kilo、MiMo Code、Devin | `XDG_DATA_HOME`（Windows 上 `APPDATA`） | `kilo auth login` / `mimo auth login` / `devin auth login` | 不共享 | 不读 |
-
-共享对话记录：只共享程序把对话单独放在一个文件夹、和登录分开的那些。新账号目录里的这个文件夹链接到默认目录的同名文件夹，所以每个账号都看得到所有对话。其他程序的对话和登录放在一起（或者放法没弄清），不共享，免得把登录一起带过去。
-
-自动切换：新对话按额度页的顺序（先用 / 正常 / 最后用、暂停）挑账号，对话可以固定一个账号。已经开始的对话不换账号：这些程序要在另一个目录里接着同一个对话，得那个目录里也有这段对话，而共享记录只覆盖上表的一部分，接上后程序还可能用新目录的设置重放。Orca 也是这样做的（"新对话换到下一个能用的账号，用完额度的对话留在自己的账号上"）。所以一个对话用完额度时，Paddock 把这个账号记为用完，对话等这个账号恢复，提示里写明新对话会用下一个账号。手动换账号也会被拒绝，提示开一个新对话。
-
-程序自己的配置经 `paddock agents use` 指向网关时，它的对话只用默认目录（别的目录里没有这份配置）。
+0.0.22 加的账号目录（`<Paddock 数据目录>/accounts/<种类>/`）留在磁盘上不动，只是不再用。Grok Build 在额度池里也只读它自己的登录（`~/.grok`，或 `GROK_HOME`），不再读 `accounts/grok/` 下加的。
 
 ## 怎么告诉程序额度池里的模型
 
@@ -185,6 +175,13 @@ Claude Code 和 Codex 之外，下面这些程序也能存多个账号。每个�
 不知道上下文长度的模型，告诉程序一个对额度池里任何模型都够小的长度（`modelinfo.Unknown`）。
 
 接入会改程序自己的文件。第一次改之前 Paddock 留一份原样的副本；还原时放回副本，如果文件之后又被别的改过，只还原 Paddock 改过的那些键（`agentcfg/wire.go`）。
+
+**只在安全时自动撤回（0.0.23）。** 记录完整（改过的每个文件都有记录，原来就有的文件都有副本）、而且每个文件都还是 Paddock 最后写的样子，才算「安全」（`agentcfg.UndoSafe`），这时放回去就是原样。Paddock 自己撤回只在这种情况下做（`agentcfg.RestoreIfSafe`）：
+
+- Agent 程序页把程序改回「用自己的登录」时（setup `direct`）。
+- agentd 启动时：默认已经是「直连」（你选过）、配置却还指着网关的程序。
+
+其余情况（文件后来被改过 `changed`、记录缺副本 `incomplete`）不动文件，setup 的状态里写明（`AgentSetup.Restore`），程序页据此显示「恢复」，点了发 setup `restore`：改过的文件只放回 Paddock 的那些键。查过 `wire.go`、`setup.go` 的历史：以前每一次接入都是你在「设置」里点了接入额度池，或者用了 `paddock default` / `paddock agents use`，没有哪个版本不经你选择就接入过，所以没有程序只因为 0.0.23 改了默认而被撤回。
 
 ## Paddock 给的工具，什么时候挂上
 

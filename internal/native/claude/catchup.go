@@ -6,10 +6,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"paddock/internal/acp"
 	"paddock/internal/claudetui"
+	"paddock/internal/config"
 )
 
 // Catching up on a run that went on while Paddock was closed (as Orca's
@@ -32,17 +34,29 @@ const (
 	catchUpDelay = time.Second
 )
 
-// seenPath is the file that keeps session sid's last seen uuid, beside
-// Save mode's state file; "" for a session with no ACP connection.
+// seenPath is the file that keeps session sid's last seen uuid, in
+// Options.SeenDir; "" for a session with no ACP connection.
 func (s *session) seenPath() string {
 	if s.a.sink != nil || s.a.conn == nil {
 		return ""
 	}
-	state := s.a.opts.StateFile
-	if state == "" {
-		state = BackoffFile()
+	dir := s.a.opts.SeenDir
+	if dir == "" {
+		dir = filepath.Join(config.Home(), "claude-seen")
 	}
-	return filepath.Join(filepath.Dir(state), "claude-seen", s.id)
+	return filepath.Join(dir, s.id)
+}
+
+// account is the Claude config folder the session runs under ("" the
+// default).
+func account(env []string) string {
+	dir := ""
+	for _, e := range env {
+		if v, ok := strings.CutPrefix(e, "CLAUDE_CONFIG_DIR="); ok {
+			dir = v
+		}
+	}
+	return dir
 }
 
 // saw keeps uuid as the last line of the conversation handled.

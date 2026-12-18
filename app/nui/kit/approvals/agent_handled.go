@@ -51,6 +51,12 @@ func AgentHandled(c *ui.Context, p *nui.Page, w *client.Workspace, filter func(c
 	})
 }
 
+// HandledItem is one request an agent handles, as the area shows it:
+// in the asker's conversation, where it waits.
+func HandledItem(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval) {
+	handledRow(c.Key(ap.ID), p, w, ap, nui.Can(w, "approve"), false)
+}
+
 func handledRow(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, may, phone bool) {
 	k := nui.Tok(c)
 	asker := nui.AgentName(w, ap.SessionID, ap.Agent)

@@ -49,8 +49,15 @@ func view(c *ui.Context, p *nui.Page) {
 // reset to the default, done.
 func head(c *ui.Context, p *nui.Page, gs *gridState) {
 	st := homeState(p.App)
-	nui.PageHead(c, nui.T("Overview"), "", func() {
+	buttons := func() {
 		if !gs.editing {
+			// New: the one "＋ New" menu, under this button (0.0.23, E4);
+			// a computer's only (a phone's Overview is for a look).
+			if !p.Phone {
+				if b := nui.Btn(c, nui.T("New"), "plus", nui.BtnDefault, nui.BtnSm); b.Clicked() {
+					p.App.OpenNew(nui.NewAt{Anchor: b.Bounds()})
+				}
+			}
 			if nui.Btn(c, nui.T("Edit"), "edit", nui.BtnDefault, nui.BtnSm).Clicked() {
 				gs.editing = true
 			}
@@ -71,7 +78,23 @@ func head(c *ui.Context, p *nui.Page, gs *gridState) {
 		if nui.Btn(c, nui.T("Done"), "", nui.BtnPrimary, nui.BtnSm).Clicked() {
 			gs.editing, gs.drag = false, nil
 		}
-	})
+	}
+	if p.Phone {
+		// The system's bar shows the title (the tab's name): the page does
+		// not draw it again. Edit is the bar's button; the editing buttons
+		// stay in the page.
+		if !gs.editing && p.BarAction(nui.T("Edit"), "edit", func() { gs.editing = true }) {
+			nui.PhoneTitle(c, p, nui.T("Overview"))
+			return
+		}
+		ui.Row(c).Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
+			nui.PhoneTitle(c, p, nui.T("Overview"))
+			ui.Spacer(c)
+			buttons()
+		})
+		return
+	}
+	nui.PageHead(c, nui.T("Overview"), "", buttons)
 }
 
 // homeState is the Overview's state, which its widgets share.
@@ -124,33 +147,9 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, st *state, d *cli
 		p.App.Do(func(ctx context.Context, s client.Source) error { return s.Control(ctx, session, "cancel") },
 			func() { p.App.Reload("session:" + session) })
 	}
-	// Beside the line when the widget is wide enough for both; under it
-	// (the two buttons in a row) when it is not: the line keeps its width.
-	outer := ui.Box(c).MinWidth(0).Shrink(0).FillWidth()
-	narrow := nui.Room(outer, "home.botline", 0) < 420
-	line := func() {
+	// The line alone: New is the Overview's own button (0.0.23, E4).
+	ui.Box(c).MinWidth(0).Shrink(0).FillWidth().Children(func() {
 		st.comp.Draw(c, p, "home-bot-line", nui.T("Say something, or assign a task…"), working, st.sending, send, stop)
-	}
-	buttons := func() {
-		if nui.Btn(c, nui.T("New project"), "folder", nui.BtnDefault, nui.BtnXs).Clicked() {
-			p.App.OpenNew(nui.NewAt{Pane: "folder"})
-		}
-		if nui.Btn(c, nui.T("New"), "plus", nui.BtnDefault, nui.BtnXs).Clicked() {
-			p.App.OpenNew(nui.NewAt{})
-		}
-	}
-	outer.Children(func() {
-		if narrow {
-			ui.Column(c).Gap(6).MinWidth(0).Children(func() {
-				line()
-				ui.Row(c).Gap(8).MinWidth(0).Children(buttons)
-			})
-			return
-		}
-		ui.Row(c).Gap(8).AlignItems(ui.End).MinWidth(0).Children(func() {
-			ui.Box(c).Grow(1).MinWidth(0).Children(line)
-			ui.Column(c).Gap(6).Shrink(0).Children(buttons)
-		})
 	})
 }
 

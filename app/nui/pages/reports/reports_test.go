@@ -14,8 +14,9 @@ import (
 	_ "paddock/app/nui/pages/all"
 )
 
-// The report page shows every report with its buttons; Accept takes a
-// done one, and the Secretary's proposals are there to confirm.
+// The report page shows the person's reports (one a task, from its lead)
+// with Reply on a stuck one and no acceptance; the Secretary's proposals
+// are there to confirm.
 func TestReportPage(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
@@ -29,37 +30,74 @@ func TestReportPage(t *testing.T) {
 	for range 4 {
 		tt.Frame()
 	}
-	for _, s := range []string{"Reports", "Needs you", "Send back…", "Reply…", "Open conversation", "Handled", "For you to confirm", "Proposed retry", "Proposed rule"} {
+	for _, s := range []string{"Reports", "Needs you", "Reply…", "Open conversation", "Handled", "For you to confirm", "Proposed retry", "Proposed rule"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q on the page", s)
 		}
 	}
+	for _, s := range []string{"Accept", "Send back…", "To handle"} {
+		if tt.HasText(s) {
+			t.Errorf("%q is still on the page", s)
+		}
+	}
 	// the page's "need you" is the one number the sidebar shows
-	if want := fmt.Sprintf("Needs your attention · %d", client.NeedsYouOf(a.Workspace())); !tt.HasText(want) || !strings.Contains(strings.Join(tt.Texts(), "\n"), fmt.Sprintf("· %d need you", client.NeedsYouOf(a.Workspace()))) {
+	if want := fmt.Sprintf("Needs your attention · %d", client.NeedsYouOf(a.Workspace())); !tt.HasText(want) || !tt.HasText(fmt.Sprintf("Needs you · %d", client.NeedsYouOf(a.Workspace()))) || strings.Contains(strings.Join(tt.Texts(), "\n"), "need you\n") {
 		t.Errorf("the counts differ: want %q and the same in the head: %q", want, tt.Texts())
 	}
 	// Needs you first, then the agents' reports, then the Secretary's
 	// parts: the page is for reading the team's reports.
-	need, _ := tt.Find("Needs you")
+	need, _ := tt.Find(fmt.Sprintf("Needs you · %d", client.NeedsYouOf(a.Workspace())))
+	report, _ := tt.Find("Fix the flaky quota polling test")
 	handled, _ := tt.Find("Handled")
-	accept, _ := tt.Find("Accept")
-	if !(need.Y < accept.Y && accept.Y < handled.Y) {
-		t.Errorf("order: needs you %v, a report %v, the Secretary %v", need.Y, accept.Y, handled.Y)
+	if !(need.Y < report.Y && report.Y < handled.Y) {
+		t.Errorf("order: needs you %v, a report %v, the Secretary %v", need.Y, report.Y, handled.Y)
 	}
-	if err := tt.Click("Accept"); err != nil {
-		t.Fatal(err)
+}
+
+// quiet is the sample with nothing that needs the person: no attention
+// item and no stuck report.
+type quiet struct{ *sample.Mock }
+
+func (q quiet) Workspace(ctx context.Context) (*client.Workspace, error) {
+	w, err := q.Mock.Workspace(ctx)
+	if w != nil {
+		w.Attention, w.Approvals = nil, nil
 	}
-	for range 3 {
-		tt.Frame()
-	}
-	rs, _ := m.Reports(context.Background(), 0)
-	accepted := 0
+	return w, err
+}
+
+func (q quiet) Reports(ctx context.Context, limit int) ([]client.Report, error) {
+	rs, err := q.Mock.Reports(ctx, limit)
+	var out []client.Report
 	for _, r := range rs {
-		if r.State == client.ReportAccepted {
-			accepted++
+		if !r.Open() {
+			out = append(out, r)
 		}
 	}
-	if accepted != 2 { // the sample's one, and the one just accepted
-		t.Fatalf("accepted %d", accepted)
+	return out, err
+}
+
+// With nothing above them the reports have no head of their own: it said
+// the page's title a second time (the owner, 0.0.23).
+func TestReportsTitleOnce(t *testing.T) {
+	nui.SetLang("en")
+	client.SetLanguage("en", true)
+	b := nui.NewSourceBackend(quiet{sample.New(false)}, nui.Platform{Sample: true})
+	defer b.Close()
+	a := nui.New(b, nui.Options{Start: "/reports", Sync: true})
+	defer a.Close()
+	tt := ui.NewTester(a.View, 1440, 2000)
+	for range 4 {
+		tt.Frame()
+	}
+	n := 0
+	for _, s := range tt.Texts() {
+		if s == "Reports" {
+			n++
+		}
+	}
+	// the page's title and the sidebar's row, each a text and its label
+	if n != 4 || !tt.HasText("Fix the flaky quota polling test") {
+		t.Errorf("%d \"Reports\" on the page: %q", n, tt.Texts())
 	}
 }

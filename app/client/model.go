@@ -52,13 +52,9 @@ type Workspace struct {
 	// OwnLogins are the agents' own default sign-ins the pool reads (the
 	// user's own Claude Code and Codex logins): who each is, whether it
 	// is in the pool, a change of person there lately.
-	OwnLogins []OwnLogin `json:"own_logins,omitempty"`
-	// Direct is, for each vendor whose programs run direct (Claude Code,
-	// Codex, Antigravity), its accounts in the order a new direct
-	// conversation takes them, and whether one that runs out moves on.
-	Direct   []DirectPick `json:"direct,omitempty"`
-	Groups   []Group      `json:"groups"`
-	RouteLog []RouteEntry `json:"route_log"`
+	OwnLogins []OwnLogin   `json:"own_logins,omitempty"`
+	Groups    []Group      `json:"groups"`
+	RouteLog  []RouteEntry `json:"route_log"`
 	// Flow is the requests routed lately, counted by path, for the
 	// Routing page's flow (nil from a gateway that does not count them).
 	Flow *Flow `json:"flow,omitempty"`
@@ -186,9 +182,6 @@ type Task struct {
 	Reviews []ReviewRule `json:"reviews,omitempty"`
 	// AutoMerge is the team's own auto-merge setting; nil follows the Hub's.
 	AutoMerge *bool `json:"auto_merge,omitempty"`
-	// Accepted is when the person accepted the finished task (验收); zero
-	// while it is not. New work in it reopens it (summary.go).
-	Accepted time.Time `json:"accepted,omitzero"`
 	// snapID is the task's id in the Hub's snapshot (a team's store task,
 	// not the team id this Task carries; states.go), teamDone the team's
 	// status says done (TaskState's done, as the Hub reads it).
@@ -235,14 +228,14 @@ type Agent struct {
 	// item OriginItem: the conversation is a tree that branches there.
 	Origin     string `json:"origin,omitempty"`
 	OriginItem string `json:"origin_item,omitempty"`
-	SplitFrom  string `json:"split_from,omitempty"` // the node its tree was split out of (docs/archive/CONCEPTS-愿景-2026-11.md §5.4)
+	SplitFrom  string `json:"split_from,omitempty"` // the node its tree was split out of (CONCEPTS-愿景-2026-11 (git history) §5.4)
 	// HandedTo is the session that took this one's work over when it was
 	// handed off to another agent (HandedToName that agent's name): this one
 	// is over, and Resume is not offered for it.
 	HandedTo     string `json:"handed_to,omitempty"`
 	HandedToName string `json:"handed_to_name,omitempty"`
-	SplitAt      string `json:"split_at,omitempty"`     // split off its parent at this item (docs/archive/CONCEPTS-愿景-2026-11.md §5.1): a split edge
-	Name         string `json:"name"`                   // its role name: 后端, 测试, 代码审查 (docs/archive/CONCEPTS-愿景-2026-11.md §3)
+	SplitAt      string `json:"split_at,omitempty"`     // split off its parent at this item (CONCEPTS-愿景-2026-11 (git history) §5.1): a split edge
+	Name         string `json:"name"`                   // its role name: 后端, 测试, 代码审查 (CONCEPTS-愿景-2026-11 (git history) §3)
 	NameSource   string `json:"name_source,omitempty"`  // user | delegate | auto | fallback
 	DelegatedBy  string `json:"delegated_by,omitempty"` // the agent that delegated it
 	TaskDesc     string `json:"task_desc,omitempty"`    // what it was asked to do
@@ -280,9 +273,6 @@ type Agent struct {
 	// signed in now, when that is another.
 	StartedAs  string `json:"started_as,omitempty"`
 	SignedInAs string `json:"signed_in_as,omitempty"`
-	// Account is the account a direct session runs on (nil through the
-	// gateway, or from a Hub before 0.0.22).
-	Account *SessionAccount `json:"account,omitempty"`
 	// Mode is the permission mode: ask (every step), edits (edits allowed),
 	// plan (read only) or bypass; ModeUntil ends a time-boxed bypass.
 	Mode      string    `json:"mode,omitempty"`
@@ -442,6 +432,10 @@ type Question struct {
 	Options []QuestionOption `json:"options,omitempty"`
 	Multi   bool             `json:"multi,omitempty"`
 	Free    bool             `json:"free,omitempty"`
+	// Closed: only its options answer it, never words of one's own (a
+	// permission request's choices); with none it can only be skipped
+	// (a question of Claude Code's the bridge couldn't read options in).
+	Closed bool `json:"closed,omitempty"`
 }
 
 // QuestionOption is one choice of a question.
@@ -738,6 +732,14 @@ type Source interface {
 	// Changes delivers changes until ctx ends.
 	Changes(ctx context.Context) <-chan Change
 	Close() error
+}
+
+// ScaledFiles is a Source that can read an image attachment scaled down
+// to side pixels on its longer edge (a thumbnail): over the relay a
+// screenshot shown small is then read small, not whole. The result is
+// still scaled on decode: an older Hub sends the original.
+type ScaledFiles interface {
+	ScaledFile(ctx context.Context, ref string, side int) (mime string, data []byte, err error)
 }
 
 // ForkInput is a fork of a session: a new session from its history, in a

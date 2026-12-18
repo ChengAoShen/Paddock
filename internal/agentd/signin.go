@@ -105,14 +105,8 @@ var readSignIn = func(home string) *SignIn {
 }
 
 // signInNow is who the home meta's program runs on is signed in as now:
-// its account's home (a direct session on an account Paddock signed in
-// to), else the default home.
-func (m *Manager) signInNow(meta Meta) *SignIn {
-	if a := meta.Account; a != nil && a.Home != "" && !meta.Gateway {
-		return readSignIn(a.Home)
-	}
-	return m.currentSignIn()
-}
+// the default home.
+func (m *Manager) signInNow(Meta) *SignIn { return m.currentSignIn() }
 
 // withSignInNow fills meta.SignInNow when the default home is signed in
 // as someone else than the session began as.

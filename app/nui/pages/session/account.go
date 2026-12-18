@@ -64,13 +64,13 @@ func accountSwitchNote(n *client.Note) string {
 	case "back":
 		return nui.T("Allowance is back: moved to {0}", to)
 	case "refused":
-		return nui.T("{0} could not go on with this conversation: going on through the gateway, on the same vendor's accounts", from)
+		return nui.T("{0} could not go on with this conversation: going on through the quota pool, on the same vendor's accounts", from)
 	case "model":
 		model := nui.ProgramModelName(n.Model)
 		if n.Route == "gateway" {
-			return nui.T("Moved to {0} (via gateway)", model)
+			return nui.T("Moved to {0} (quota pool)", model)
 		}
-		return nui.T("Moved to {0} (direct, on {1})", model, to)
+		return nui.T("Moved to {0} (on {1})", model, to)
 	}
 	return nui.T("Moved from {0} to {1}", from, to)
 }

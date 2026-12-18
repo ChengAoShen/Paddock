@@ -283,6 +283,14 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 					return
 				}
 			}
+			// Waiting on the agent that delegated the work: who handles
+			// it, and Allow / Deny to step in (not "Answered").
+			for _, ap := range w.Routed {
+				if ap.ID == it.Approval && !approvals.Leaving(p.App, ap.ID) {
+					approvals.HandledItem(c, p, w, ap)
+					return
+				}
+			}
 		}
 		if it.Approval == "" {
 			// Answered, with no call of its own to mark (approvalmarks.go):
@@ -311,6 +319,10 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 		}
 		if it.Note != nil && strings.HasPrefix(it.Note.Kind, "prompt_") {
 			originCard(c, it) // items_notes.go: a message from elsewhere, folded
+			return
+		}
+		if it.Note != nil && it.Note.Kind == "compat" {
+			compatLine(c, p, st, it) // items_notes.go: with Retry
 			return
 		}
 		if it.Note != nil {

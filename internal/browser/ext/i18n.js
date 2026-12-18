@@ -39,7 +39,7 @@
     stopped: '已停止',
     turnEnded: '这一轮结束',
     turnCancelled: '已停止',
-    turnError: '出错：',
+    turnError: '出了问题：',
     answered: '已处理',
     answering: '正在回答…',
     apAsks: '请求',
@@ -59,7 +59,7 @@
     apAllowMin: '允许 {0} 分钟',
     apModeAskMin: '申请 {0} {1} 分钟',
     apOffers: 'Agent 提供的选项：',
-    modeAsk: '改动前询问',
+    modeAsk: '每步询问',
     modeEdits: '自动允许编辑',
     modeAuto: '自动',
     modeBypass: '免审批',
@@ -84,7 +84,7 @@
     showMore: '展开',
     showLess: '收起',
     empty: '这个对话还没有消息。',
-    failed: '失败：',
+    failed: '没成功：',
     loadingHistory: '正在载入记录…',
   };
   const EN = {

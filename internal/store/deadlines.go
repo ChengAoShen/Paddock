@@ -23,7 +23,7 @@ const (
 	DeadlinePending   = "pending"
 	DeadlineScheduled = "scheduled"
 	DeadlineRunning   = "running"
-	DeadlineReview    = "review"
+	DeadlineReview    = "review" // 0.0.22's done, waiting for the person's look: read as done
 	DeadlineDone      = "done"
 	DeadlineAtRisk    = "at_risk"
 	DeadlineCanceled  = "canceled"

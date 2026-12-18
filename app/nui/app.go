@@ -26,8 +26,9 @@ import (
 // Everything on App is used on the main thread (in views, or inside the
 // update function), except Attach, which may be called from anywhere.
 type App struct {
-	b    Backend
-	opts Options
+	onLang func(string)
+	b      Backend
+	opts   Options
 
 	// leadChip is what a phone's frame leaves for the first row of a
 	// PhoneLeadRow page (LeadChip), for one frame.
@@ -685,9 +686,17 @@ func (a *App) Language() string {
 	return "en"
 }
 
+// OnLanguage is told, on the thread that changed it, when the views'
+// language changes (the phone renames its tabs).
+func (a *App) OnLanguage(fn func(lang string)) { a.onLang = fn }
+
 func (a *App) applyLang() {
 	l := a.Language()
+	changed := Lang() != l
 	SetLang(l)
+	if changed && a.onLang != nil {
+		a.onLang(l)
+	}
 	// The sample workspace is made in the views' language, its role names
 	// too (client.SetLanguage, as app/service.go sets them for the web
 	// pages): when the language changes, make it again.

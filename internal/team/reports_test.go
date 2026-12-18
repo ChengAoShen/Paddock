@@ -84,7 +84,11 @@ func TestTaskIDsAndReports(t *testing.T) {
 	}
 
 	var list struct{ Reports []Report }
-	e.get(t, "/v1/reports", &list)
+	e.get(t, "/v1/reports", &list) // a teammate's reports are its lead's, not the person's
+	if len(list.Reports) != 0 {
+		t.Fatalf("the person's reports: %+v", list.Reports)
+	}
+	e.get(t, "/v1/reports?session="+w, &list)
 	if len(list.Reports) != 2 || list.Reports[0].ID != t2 || list.Reports[1].ID != t1 {
 		t.Fatalf("reports: %+v", list.Reports)
 	}

@@ -71,6 +71,25 @@ func (b *Bridge) stream(ctx context.Context, r *run, t Turn) *Reply {
 					r.retry = whyImages
 					return nil
 				}
+				if p, ok := r.proc.(*tuiProc); ok && ev.err && strings.HasPrefix(ev.text, claudetui.QuestionShown) && p.asked.Load() != nil {
+					// the person's to answer: the run ends with its process,
+					// which is kept for the question (question.go)
+					r.mu.Lock()
+					r.state = stDead
+					r.stopTimer()
+					r.mu.Unlock()
+					// off the room's list, as a startup question's run is
+					// (start.go): an ended run there stops letGo from making
+					// room for the hour the question may wait. Its place
+					// comes free when the process ends (answered, dismissed
+					// or let go after questionKeep).
+					b.mu.Lock()
+					delete(b.runs, r)
+					delete(b.byToken, r.token)
+					b.mu.Unlock()
+					q := b.hold(r.dir, callerOf(ctx).Session, p.Driver, p.asked.Load().Text, func() {})
+					return questionReply(q)
+				}
 				if ev.err && r.tui && strings.HasPrefix(ev.text, claudetui.MessageNotTaken) {
 					r.kill()
 					r.retry = whyUntaken

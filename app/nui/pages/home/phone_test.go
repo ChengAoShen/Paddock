@@ -33,11 +33,15 @@ func phoneHome(t *testing.T, secretary bool, layout []grid.Placement) (*nui.App,
 	return a, tt
 }
 
+// botLayout is a phone layout with the Secretary Bot in it (not in the
+// default since 0.0.23: Edit adds it back).
+var botLayout = []grid.Placement{{ID: "bot", Kind: "bot", X: 0, Y: 0, W: 2, H: 2}}
+
 // A phone's Overview only shows (SPEC §11.2): no line to type in, the
 // Secretary Bot's widget is what it said last, and a tap opens its
 // conversation.
 func TestPhoneOverviewHasNoComposer(t *testing.T) {
-	a, tt := phoneHome(t, true, nil)
+	a, tt := phoneHome(t, true, botLayout)
 	if tt.HasText(nui.T("Say something, or assign a task…")) || tt.HasText(nui.T("Send")) {
 		t.Errorf("the phone's Overview has a line to type in: %q", tt.Texts())
 	}
@@ -47,9 +51,10 @@ func TestPhoneOverviewHasNoComposer(t *testing.T) {
 	if botLines(true, 4) != 3 || botLines(true, 2) != 3 {
 		t.Error("a phone shows at most three lines of what the Bot said")
 	}
-	l := defaultPhone()
-	if b := placed(t, l, "bot"); b.W != 2 || b.H != 2 {
-		t.Errorf("the phone's Bot is %d×%d, want 2×2", b.W, b.H)
+	for _, pl := range defaultPhone() {
+		if pl.Kind == "bot" {
+			t.Errorf("the phone's default has the Bot: %+v", pl)
+		}
 	}
 	if err := tt.Click(nui.T("Secretary Bot")); err != nil {
 		t.Fatal(err)
@@ -60,13 +65,13 @@ func TestPhoneOverviewHasNoComposer(t *testing.T) {
 	_ = a
 }
 
-// Off, the phone's Bot widget says so once ("Not on", SPEC §11.3) with
-// the way to turn it on, and, as a phone has no hover for the button's
-// tip, says in plain words what turning it on does (SPEC §11.2).
+// Off, the phone's Bot widget says in plain words what turning it on
+// does (SPEC §11.2) over the way to turn it on; no "Not on" by the button
+// that turns it on (没打开 by 打开).
 func TestPhoneOverviewBotOff(t *testing.T) {
-	_, tt := phoneHome(t, false, nil)
-	if !tt.HasText(nui.T("Not on")) {
-		t.Errorf("no off state: %q", tt.Texts())
+	_, tt := phoneHome(t, false, botLayout)
+	if tt.HasText(nui.T("Not on")) {
+		t.Errorf("Not on by its button: %q", tt.Texts())
 	}
 	if !tt.HasText(nui.T("It watches every team once it is on; it uses quota only then.")) {
 		t.Errorf("the phone's off Bot does not say what turning it on does: %q", tt.Texts())
@@ -76,18 +81,14 @@ func TestPhoneOverviewBotOff(t *testing.T) {
 	}
 }
 
-// 1×1 widgets say their line whole (「件等你验收」, not 「件等你」 over
-// 「验收」), the quota's window reads right, and a long number is drawn
-// smaller so it stays in its cell.
+// 1×1 widgets say their line whole, the quota's window reads right, and
+// a long number is drawn smaller so it stays in its cell.
 func TestPhoneOneByOneWording(t *testing.T) {
 	_, tt := phoneHome(t, true, nil)
 	nui.SetLang("zh")
 	t.Cleanup(func() { nui.SetLang("en") })
 	for range 3 {
 		tt.Frame()
-	}
-	if !tt.HasText("件等你验收") {
-		t.Errorf("no 「件等你验收」 in %q", tt.Texts())
 	}
 	for _, bad := range []string{"剩 周窗口 · 最紧", "剩 5 小时窗口 · 最紧"} {
 		if tt.HasText(bad) {

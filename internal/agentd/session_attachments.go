@@ -3,8 +3,10 @@ package agentd
 import (
 	"encoding/base64"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"paddock/internal/worktree"
@@ -64,4 +66,36 @@ func saveUpload(dir string, u FileUpload) (string, error) {
 		}
 		return rel, err
 	}
+}
+
+// serveAttachment sends a stored file as it is on disk, without reading
+// it whole. ?side=N asks for an image no larger than N pixels on either
+// edge (a thumbnail; Attachments.Scaled); a Hub before 0.0.23 ignores it
+// and sends the original, which the app scales itself. A file named by
+// its content never changes: the app may keep it for good.
+func (m *Manager) serveAttachment(w http.ResponseWriter, r *http.Request) {
+	hash := r.PathValue("hash")
+	a, f, err := m.att.Open(hash)
+	if side, _ := strconv.Atoi(r.URL.Query().Get("side")); err == nil && side > 0 {
+		f.Close()
+		if a, err = m.att.Scaled(hash, side); err == nil {
+			f, err = os.Open(a.Path)
+		}
+	}
+	if err != nil {
+		reply(w, nil, notFound(err))
+		return
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		reply(w, nil, notFound(err))
+		return
+	}
+	if a.Mime != "" {
+		w.Header().Set("Content-Type", a.Mime)
+	}
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	w.Header().Set("ETag", `"`+filepath.Base(a.Path)+`"`)
+	http.ServeContent(w, r, "", fi.ModTime(), f)
 }

@@ -143,8 +143,10 @@ func card(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, a
 	case "mode":
 		shell(p.App, c, ap, sel, phone).Children(func() {
 			ui.Row(c).Gap(6).Children(func() {
-				nui.Pill(c, modeLabel(ap.Mode), nui.ToneGold).Tooltip(nui.T("Dangerous operations still ask. Ends when time is up or you revoke it."))
-				ui.Text(c, modeAsk(ap)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
+				// The line says the mode: no chip of it beside (免审批 by
+				// 申请 免审批 30 分钟 said it twice).
+				ui.Text(c, modeAsk(ap)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).
+					Tooltip(nui.T("Dangerous operations still ask. Ends when time is up or you revoke it."))
 				ui.Spacer(c)
 				nui.Faint(c, nui.Ago(ap.Created))
 			})
@@ -270,7 +272,8 @@ func card(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, a
 			ui.Row(c).Gap(6).Wrap().GapY(6).Children(func() {
 				nui.Faint(c, nui.T("The agent offers:"))
 				for _, o := range own {
-					if nui.Btn(c.Key(o.ID), o.Name, "", nui.BtnDefault, nui.BtnXs).Clicked() {
+					// the program's own words, in the app's language when known
+					if nui.Btn(c.Key(o.ID), nui.T(o.Name), "", nui.BtnDefault, nui.BtnXs).Clicked() {
 						AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: o.ID})
 					}
 				}

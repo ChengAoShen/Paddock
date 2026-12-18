@@ -36,7 +36,7 @@ func TestLongTip(t *testing.T) {
 func TestRestReason(t *testing.T) {
 	nui.SetLang("zh")
 	defer nui.SetLang("en")
-	for in, want := range map[string]string{"weekly limit reached": "额度已用尽", "quota": "额度已用尽", "something new": "something new"} {
+	for in, want := range map[string]string{"weekly limit reached": "额度已用完", "quota": "额度已用完", "something new": "something new"} {
 		if got := quotaview.RestReason(in); got != want {
 			t.Fatalf("%q: %q want %q", in, got, want)
 		}

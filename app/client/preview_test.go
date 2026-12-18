@@ -16,8 +16,8 @@ func TestPreview(t *testing.T) {
 		"[Paddock brief] New since the last brief:\n- 5 reports":                             "",
 		"[Paddock review] The advisor's answer":                                              "",
 		"Report (done): Fixed the queue.\n\nCause: nudge…":                                   "汇报：已完成 · Fixed the queue.",
-		"汇报（受阻）：need a key":                                                                  "汇报：受阻 · need a key",
-		"Report (failed): ":                                                                  "汇报：失败",
+		"汇报（受阻）：need a key":                                                                  "汇报：卡住 · need a key",
+		"Report (failed): ":                                                                  "汇报：没做成",
 		"\nI looked at it.\nMore.":                                                           "I looked at it.",
 	} {
 		if got := Preview(in); got != want {

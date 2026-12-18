@@ -38,7 +38,7 @@ var colNames = [4]string{"Who asks", "Asked for", "Model", "Account"}
 
 // nodeH is a node's height: its name and a second line (the program,
 // "Automatic"). An account's box is acctH tall: its name over its 5-hour
-// and weekly windows, two thin bars (docs/archive/PLAN-整修 3.6: both at once). Every
+// and weekly windows, two thin bars (PLAN-整修 (git history) 3.6: both at once). Every
 // column starts right under its heading; the shorter ones end early.
 const (
 	nodeH = 54
@@ -59,8 +59,6 @@ const (
 	maxThick  = 30
 	minThick  = 2
 	faintLine = 1.2
-	// directLine is a direct conversation's line (no counts to size it).
-	directLine = 2.5
 )
 
 // placed is a node with its box in the stage.
@@ -120,9 +118,6 @@ func ribbons(g *client.FlowGraph, at map[string]*placed) []ribbon {
 	thick := func(l client.FlowLink) float32 {
 		if l.Faint {
 			return faintLine
-		}
-		if l.Direct {
-			return directLine
 		}
 		t := float32(l.Requests) / float32(busiest) * maxThick
 		return max(minThick, t)
@@ -357,12 +352,6 @@ func flowStage(c *ui.Context, p *nui.Page, w *client.Workspace, g *client.FlowGr
 					a = .15
 				}
 				pt.StrokePath(r.center().Dash(0, 5, 4), max(1.5, r.th*.6), k.Red.Alpha(a))
-			case r.l.Direct:
-				a := float32(.8)
-				if dim {
-					a = .2
-				}
-				pt.StrokePath(r.center().Dash(0, 2, 3), directLine, col.Alpha(a))
 			default:
 				a := float32(.38)
 				if dim {
@@ -728,9 +717,6 @@ func linkDetails(c *ui.Context, w *client.Workspace, g *client.FlowGraph, l clie
 			ui.Text(c, nui.T("Nothing routed here yet")).FontSize(nui.FSSm).TextColor(k.Text3)
 		case l.Refused:
 			ui.Text(c, nui.T("{0} requests passed on: {1}", l.Requests, translateReasons(l.Reasons))).FontSize(nui.FSSm).TextColor(k.RedFG)
-		case l.Direct:
-			ui.Text(c, nui.T("Direct: the conversation talks to the vendor itself on this account, not through the gateway. Its usage shows on the account.")).
-				FontSize(nui.FSSm).TextColor(k.Text2)
 		default:
 			numbers(c, l.Requests, l.Tokens, l.CostUSD)
 		}
@@ -743,7 +729,7 @@ func linkDetails(c *ui.Context, w *client.Workspace, g *client.FlowGraph, l clie
 			}
 			ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSXs).TextColor(k.Text2)
 		}
-		if !l.Faint && !l.Direct {
+		if !l.Faint {
 			lastDecisions(c, client.LinkDecisions(w, l, 3))
 		}
 	})

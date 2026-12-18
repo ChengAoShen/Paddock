@@ -14,16 +14,17 @@ import (
 	"paddock/internal/permmode"
 )
 
-// Paddock's permission modes (docs/archive/CONCEPTS-愿景-2026-11.md §5.5).
+// Paddock's permission modes (CONCEPTS-愿景-2026-11 (git history) §5.5).
 const (
 	ModeAsk    = "ask"    // 每步询问: every request goes to the person (unless a rule answers it)
 	ModeEdit   = "edit"   // 自动允许编辑: edits and reads inside the workspace are allowed
 	ModePlan   = "plan"   // 只读规划: the agent plans; anything that is not read-only is refused
 	ModeBypass = "bypass" // bypass: everything runs; the guard asks nothing, reject rules still refuse
 	// 自动: the agent runs and only risky steps ask. An agent with an auto
-	// mode of its own (Claude Code's, ModeMap.Auto) decides itself and asks
-	// what it finds risky; for any other Paddock allows everything but what
-	// the dangerous-operation guard flags.
+	// mode of its own (ModeMap.Auto) decides itself and asks what it finds
+	// risky, except Claude Code and Codex through the pool (PaddockAuto:
+	// theirs asks a model); for any other Paddock allows everything but
+	// what a rule refuses or the dangerous-operation guard flags.
 	ModeAuto = "auto"
 )
 
@@ -53,11 +54,37 @@ func normalizeFor(a Agent, s string) string {
 // (agentcfg.ModeMap, set in each program's file there).
 type ModeMap = agentcfg.ModeMap
 
-// withModeEnforcement is a for a session with meta: a program that runs
-// its own modes (Native) does so only when the session reaches its
-// vendor directly; through Paddock's gateway Paddock enforces them.
+// withModeEnforcement is a for a session with meta. A program that runs
+// its own modes (OwnModes) does so direct; through the gateway:
+//   - Claude Code and Codex (launch-wired, 0.0.23) keep their own edit and
+//     bypass modes, but auto is Paddock's (PaddockAuto): their own auto
+//     asks a model on every risky step, which spends quota;
+//   - any other program (wired through its own config) is enforced by
+//     Paddock, as before.
+//
+// Reject rules hold in every mode: Claude Code asks Paddock from a
+// PreToolUse hook (native/claude rulehook.go); a Codex session that a
+// reject rule could reach is enforced by Paddock (Session.enforce).
 func withModeEnforcement(a Agent, meta Meta) Agent {
-	if a.Modes != nil && a.Modes.OwnModes && meta.Gateway {
+	if a.Modes == nil || !a.Modes.OwnModes || !meta.Gateway {
+		return a
+	}
+	mm := *a.Modes
+	if agentcfg.LaunchWired(a.ID) {
+		mm.PaddockAuto = true
+	} else {
+		mm.OwnModes = false
+	}
+	a.Modes = &mm
+	return a
+}
+
+// modeAgent is the session's agent as its modes are run now: its own
+// edit and bypass modes off while Paddock enforces them so reject rules
+// hold (enforce: a Codex session a reject rule could reach).
+func (s *Session) modeAgent() Agent {
+	a := s.agent
+	if s.enforce.Load() && a.Modes != nil && a.Modes.OwnModes {
 		mm := *a.Modes
 		mm.OwnModes = false
 		a.Modes = &mm
@@ -174,7 +201,7 @@ func agentModeFor(a Agent, pm string, avail []acp.SessionMode) string {
 // Code offers it only for some models and plans: only a mode the agent
 // lists counts, never a guess).
 func nativeAuto(a Agent, avail []acp.SessionMode) string {
-	if len(avail) == 0 {
+	if len(avail) == 0 || a.Modes != nil && a.Modes.PaddockAuto {
 		return ""
 	}
 	return pick(a.Modes.List(ModeAuto), avail)

@@ -23,7 +23,7 @@ func TestDrawerTargetPicker(t *testing.T) {
 	}
 	frames(tt, 2)
 	for _, step := range [][2]string{{"Choose a project", "Paddock"}, {"Choose a task", "Passkey sign-in for the web app"},
-		{"Choose a member", "Backend · Passkey sign-in for the web app"}} {
+		{"Choose an agent", "Backend · Passkey sign-in for the web app"}} {
 		if err := tt.Click(step[0]); err != nil {
 			t.Fatalf("%s: %v (%q)", step[0], err, tt.Texts())
 		}

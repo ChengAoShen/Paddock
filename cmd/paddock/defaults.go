@@ -5,6 +5,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 
 	"paddock/internal/agentcfg"
 	"paddock/internal/config"
@@ -64,11 +65,11 @@ func runDefault(cfg *config.Config, args []string) {
 		}
 	}
 	if has(flags, "direct") {
-		if !agentcfg.Cap(a.ID).WireDirect {
-			fatal("--direct is only for Claude Code; every other agent goes through the gateway")
-		}
-		v.Direct, changed = true, true
-	} else if len(pos) > 1 {
+		// 0.0.23: no direct sessions of Claude Code or Codex, and other
+		// programs run on their own sign-in unless put on the pool
+		fmt.Fprintf(os.Stderr, "--direct does nothing now: Claude Code and Codex always go through the quota pool, other programs run on their own sign-in\n")
+	}
+	if len(pos) > 1 {
 		v.Direct = false
 	}
 	if !changed {

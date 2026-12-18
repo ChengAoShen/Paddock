@@ -83,8 +83,7 @@ type Gateway struct {
 	// pollAt is when such a read last began (pool.Now, unix nanoseconds).
 	pollMu sync.Mutex
 	pollAt atomic.Int64
-	// uw is who looks at the usage, and the reads of single accounts
-	// (usagewhen.go).
+	// uw is who looks at the usage (usagewhen.go).
 	uw usageWatch
 }
 
@@ -200,20 +199,9 @@ func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 			}
 		}
 		if !configured["grok"] {
-			homes := append([]string{providers.GrokHome()}, providers.ManagedHomes(config.Home(), "grok")...)
+			homes := []string{providers.GrokHome()}
 			if p, err := providers.NewGrokProvider(config.Provider{ID: "grok", Kind: "grok", Homes: homes}); err == nil {
 				add(p, nil)
-			}
-		}
-		// The programs' saved accounts (providers.ProgramHomes): listed,
-		// picked for direct conversations and shown; they serve no request.
-		// One with no account yet is added at its first sign-in
-		// (programHomeProvider).
-		for i, h := range providers.ProgramHomes {
-			if !h.Pool && !configured[h.Kind] {
-				if p := providers.NewHomeProvider(&providers.ProgramHomes[i], providers.ManagedHomes(config.Home(), h.Kind)); len(p.Accounts()) > 0 {
-					add(p, nil)
-				}
 			}
 		}
 	}
@@ -280,6 +268,10 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("GET /paddock/holds", g.holdsHandler)
 	mux.HandleFunc("GET /paddock/holds/{session}", g.holdsHandler)
 	mux.HandleFunc("POST /paddock/sessions/{session}/drop", g.dropSession)
+	mux.HandleFunc("GET /paddock/claude/questions", g.claudeQuestions)
+	mux.HandleFunc("POST /paddock/claude/questions/{id}", g.answerClaudeQuestion)
+	mux.HandleFunc("GET /paddock/claude/sessions/{session}/printed", g.claudePrinted)
+	mux.HandleFunc("POST /paddock/claude/sessions/{session}/retry", g.claudeRetry)
 	mux.HandleFunc("POST /paddock/route/try", g.tryRoute)
 	mux.HandleFunc("PUT /paddock/groups/{id}", g.putGroup)
 	mux.HandleFunc("DELETE /paddock/groups/{id}", g.deleteGroup)
@@ -299,11 +291,6 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("DELETE /paddock/providers/{id}", g.removeProvider)
 	mux.HandleFunc("DELETE /paddock/accounts/{provider}/{account}", g.removeAccount)
 	mux.HandleFunc("PUT /paddock/accounts/own", g.putOwnLogin)
-	mux.HandleFunc("GET /paddock/direct", g.directHandler)
-	mux.HandleFunc("POST /paddock/direct/spent", g.directSpent)
-	mux.HandleFunc("POST /paddock/direct/turned", g.directTurned)
-	mux.HandleFunc("POST /paddock/direct/observed", g.directObserved)
-	mux.HandleFunc("PUT /paddock/direct/{kind}/switch", g.putDirectSwitch)
 	g.signins.Routes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	// Codex's web search (search.go)

@@ -102,7 +102,7 @@ func TestAutoSwitches(t *testing.T) {
 // The switches show in Chinese.
 func TestAutoSwitchesZh(t *testing.T) {
 	_, tt := settingsAt(t, "/settings?section=agents", "zh", 1440, 3000)
-	if !tt.HasText("成员完成后合并到主控的分支") || !tt.HasText("自动清理工作目录") {
+	if !tt.HasText("队友完成后合并到负责人的分支") || !tt.HasText("自动清理工作目录") {
 		t.Errorf("no zh switches: %q", tt.Texts())
 	}
 }

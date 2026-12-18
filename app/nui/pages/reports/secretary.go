@@ -203,8 +203,6 @@ func workLabel(wp client.WorkProposal) string {
 		return nui.T("Proposed task")
 	case "goal":
 		return nui.T("Proposed goal")
-	case "accept":
-		return nui.T("Proposed acceptance")
 	case "merge":
 		return nui.T("Proposed merge")
 	}
@@ -251,8 +249,6 @@ func workLines(wp client.WorkProposal) []string {
 			if st.Check != "" {
 				l += " (" + nui.T("Met when: {0}", st.Check) + ")"
 			}
-		case "accept":
-			l = nui.T("Accept {0}'s report {1}", who, st.Report)
 		case "merge":
 			l = nui.T("Merge the work of {0}", strings.Join(st.Names, ", "))
 			if st.Target != "" {

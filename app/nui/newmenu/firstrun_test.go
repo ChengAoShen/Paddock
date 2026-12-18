@@ -195,3 +195,44 @@ func TestOpenFolderMakesTheProject(t *testing.T) {
 		t.Fatalf("went to %q", p)
 	}
 }
+
+// The Overview's New project opens the menu under its button with New
+// project's rows only; Open a folder is the folder browser, and closing
+// the browser goes back to the menu (no typed-path form is left behind).
+func TestNewProjectFromOverview(t *testing.T) {
+	a, tt := firstRunApp(t, false)
+	a.OpenNew(nui.NewAt{Pane: "projects", Anchor: ui.Rect{X: 300, Y: 200, W: 80, H: 24}})
+	frames(tt)
+	s := menuOf(a)
+	if !s.open || s.pane != "" || s.fp.IsOpen() {
+		t.Fatalf("open %v pane %q picker %v: %q", s.open, s.pane, s.fp.IsOpen(), tt.Texts())
+	}
+	for _, want := range []string{"Open a folder…", "New empty folder…", "Clone a git URL…"} {
+		if !tt.HasText(want) {
+			t.Errorf("no %q: %q", want, tt.Texts())
+		}
+	}
+	for _, not := range []string{"New conversation", "Blank Agent", "Pipeline (plan → build → review)"} {
+		if tt.HasText(not) {
+			t.Errorf("%q is in New project's menu", not)
+		}
+	}
+	if err := tt.Click("Open a folder…"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt)
+	if !s.fp.IsOpen() {
+		t.Fatalf("the folder browser did not open: %q", tt.Texts())
+	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatalf("%v: %q", err, tt.Texts())
+	}
+	frames(tt)
+	// Cancelled: back to the New menu's list (0.0.23, C10), no form.
+	if !s.open || s.pane != "" || s.fp.IsOpen() || !tt.HasText("Open a folder…") {
+		t.Fatalf("closing the browser: open %v pane %q: %q", s.open, s.pane, tt.Texts())
+	}
+	if tt.HasText("Repository URL") || tt.HasText("~/Projects/my-app") {
+		t.Fatalf("the typed-path form is showing: %q", tt.Texts())
+	}
+}

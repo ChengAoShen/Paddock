@@ -65,7 +65,7 @@ func TestRedact(t *testing.T) {
 	}
 	// what is kept: the kind of a key, an email's first letter and
 	// domain, counts, hashes, ids, the home as ~
-	h, _ := os.UserHomeDir()
+	h := homeDir // the home Redact took when the package loaded
 	for in, want := range map[string]string{
 		"Authorization: Bearer abcDEF123456ghiJKL":                             "Authorization: …",
 		"account chengao.shen@example.com limited":                             "account c…@example.com limited",

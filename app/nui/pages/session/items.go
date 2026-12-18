@@ -416,8 +416,7 @@ func conversation(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			}
 		}
 	})
-	dock(c, p, st, d, w)      // dock.go: approvals, plan, queue, goal
-	acceptBar(c, p, st, d, w) // acceptbar.go: 待验收
+	dock(c, p, st, d, w) // dock.go: approvals, plan, queue, goal
 	composerView(c, p, st, d, w)
 }
 

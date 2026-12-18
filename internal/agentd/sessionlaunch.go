@@ -42,7 +42,6 @@ func (m *Manager) SessionLaunch(agent Agent, meta Meta, extra map[string]string)
 	}
 	sl.Launch = agentcfg.Apply(meta.Agent, meta.Model, meta.Mode, meta.Effort, st)
 	env := agent.routed(meta.Model).envMap(meta.ID, sl.Gateway, nil)
-	m.accountEnv(meta, env) // a direct session's account: its sign-in home
 	// The per-session overrides that hold the route against the program's
 	// own config (a --settings object, -c keys): never a write to it.
 	m.holdRoute(&sl.Launch, meta.Agent, sl.Gateway, env)

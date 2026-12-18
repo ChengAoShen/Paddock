@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -57,8 +58,8 @@ func hubStorage(c *ui.Context, p *nui.Page) {
 			u.LogKeepDays, []int{30, 90, 180, 365, 0}, dayLabel,
 			func(n int) client.StorageLimits { return client.StorageLimits{LogKeepDays: &n} })
 		limitRow(c, p, "log-max", nui.T("Conversation logs at most"),
-			nui.T("Past this size the oldest archived conversations are removed first."),
-			u.LogMaxMB, []int{5 << 10, 10 << 10, 20 << 10, 50 << 10, 0}, sizeLabel,
+			nui.T("Past this size the oldest archived conversations are removed first, then the oldest finished ones. A conversation an agent runs is never removed."),
+			u.LogMaxMB, []int{1 << 10, 2 << 10, 5 << 10, 10 << 10, 20 << 10, 0}, sizeLabel,
 			func(n int) client.StorageLimits { return client.StorageLimits{LogMaxMB: &n} })
 		limitRow(c, p, "att-max", nui.T("Attachments at most"),
 			nui.T("Files no conversation names are removed after a week, and the oldest first past this size."),
@@ -67,18 +68,60 @@ func hubStorage(c *ui.Context, p *nui.Page) {
 		tipRow(c, nui.T("Clean up now"),
 			nui.T("Checks the worktree folders' cleanup conditions now, removes temporary files older than a week and applies the limits above. Paddock also does this by itself."),
 			func() {
-				if nui.Btn(c, nui.T("Clean up now"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-					p.App.Do(func(ctx context.Context, s client.Source) error {
+				label := nui.T("Clean up now")
+				if cleaning {
+					label = nui.T("Cleaning up…")
+				}
+				if nui.Btn(c, label, "", nui.BtnDefault, nui.BtnSm).Disabled(cleaning).Clicked() {
+					cleaning = true
+					var res client.CleanupResult
+					p.App.DoErr(func(ctx context.Context, s client.Source) error {
 						hk, ok := s.(client.SettingsAPI)
 						if !ok {
 							return client.ErrUnsupported
 						}
-						_, err := hk.CleanUp(ctx)
+						var err error
+						res, err = hk.CleanUp(ctx)
 						return err
-					}, func() { p.App.Reload(storageKey) })
+					}, func(err error) {
+						cleaning = false
+						if err == nil {
+							p.App.Toast(cleanupSummary(res))
+						}
+						p.App.Reload(storageKey)
+					})
 				}
 			})
 	})
+}
+
+// cleaning: a "Clean up now" is under way (the button waits for it).
+var cleaning bool
+
+// cleanupSummary says what "Clean up now" freed, in one line.
+func cleanupSummary(r client.CleanupResult) string {
+	var parts []string
+	if n := r.Caches.Conversations; n > 0 {
+		parts = append(parts, nui.T("{0} old conversations", n))
+	}
+	if n := r.Caches.Attachments; n > 0 {
+		parts = append(parts, nui.T("{0} attachments", n))
+	}
+	if n := len(r.Worktrees) + len(r.Orphans); n > 0 {
+		parts = append(parts, nui.T("{0} worktrees", n))
+	}
+	if n := r.TempFiles; n > 0 {
+		parts = append(parts, nui.T("{0} temporary files", n))
+	}
+	freed := r.Freed()
+	if freed <= 0 && len(parts) == 0 {
+		return nui.T("Nothing to clean up: everything is within the limits.")
+	}
+	line := nui.T("Cleaned up: {0} freed.", nui.Bytes(freed))
+	if len(parts) > 0 {
+		line += " " + nui.T("Removed {0}.", strings.Join(parts, nui.T(", ")))
+	}
+	return line
 }
 
 // deviceStorage is what this device keeps for itself: the Hubs' workspaces

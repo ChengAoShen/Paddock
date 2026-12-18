@@ -12,7 +12,7 @@ team start flags:
   --lead AGENT       the lead's program (default claude); --lead-model, --lead-mode
   --worker A[:M]     a worker (repeatable)
   --yes              approve every permission request
-  --direct           let the agents use their vendors directly, not Paddock's gateway
+  --direct           programs other than Claude Code and Codex: their own sign-in, not the quota pool
   --quotas           send the agents through the quota pool even where a program's default is direct
   --only VENDOR      hold the agents to one vendor's own accounts through the gateway (claude, codex)
   --title T          the task's title

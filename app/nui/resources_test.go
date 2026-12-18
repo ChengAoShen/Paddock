@@ -32,8 +32,7 @@ func TestQuotasPage(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	for _, s := range []string{"Quotas", "Accounts", "Available", "Tokens today", "ChatGPT Pro", "Claude Max",
-		"① Accounts and usage", "② How accounts are chosen", "③ Borrowing across vendors", "④ Where requests go",
-		"Own login"} {
+		"Found on this machine", "Added through Paddock"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
@@ -172,6 +171,9 @@ func (s *resSource) AgentSetup(ctx context.Context, agent string) (*client.Agent
 	v, ok := s.setups[agent]
 	if !ok {
 		v = client.AgentSetup{Agent: agent, Mode: "pool", Wireable: agent != "claude" && agent != "codex"}
+		if agent == "claude" {
+			v.Model = "claude/claude-opus-5-5" // its default model, as the Hub says
+		}
 	}
 	return &v, nil
 }
@@ -183,10 +185,6 @@ func (s *resSource) SetUpAgent(ctx context.Context, agent, mode, model string) (
 	}
 	s.setups[agent] = v
 	return &v, nil
-}
-
-func (s *resSource) SetUpDirect(ctx context.Context, agent string, switchAccounts bool) (*client.AgentSetup, error) {
-	return s.SetUpAgent(ctx, agent, "direct", "")
 }
 
 func (s *resSource) InstallAgent(ctx context.Context, agent string) (*client.AgentInstall, error) {
@@ -378,44 +376,48 @@ func TestAgentsPage(t *testing.T) {
 	nui.SetLang("en")
 	a, src := newResApp(t, "/agents", nui.Platform{})
 	tt := ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	tt.Frame()
-	for _, s := range []string{"Agent programs", "Claude Code", "Codex", "Quota pool", "Set up", "Defaults"} {
+	settle(tt)
+	// The list, and the first program's panel beside it: Claude Code on
+	// the pool only (0.0.23), with no Set up and no direct way.
+	for _, s := range []string{"Agent programs", "Claude Code", "Codex", "Qwen Code", "Not installed", "Quota pool", "Install", "Model", "For new conversations", "Reasoning effort"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
 	}
-	// Defaults open under the row.
-	if err := tt.Click("Defaults"); err != nil {
+	for _, s := range []string{"Set up", "Defaults", "Own sign-in", "By model", "Save settings"} {
+		if tt.HasText(s) {
+			t.Errorf("%q shown for Claude Code: %q", s, tt.Texts())
+		}
+	}
+	if p := a.Router.Location(); p != "/agents" {
+		t.Errorf("at %s", p)
+	}
+	// Another program: its way, and Set up through the existing sheet.
+	if err := tt.Click("OpenCode"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
-	if !tt.HasText("Default model") || !tt.HasText("Reasoning effort") {
-		t.Errorf("no defaults editor: %q", tt.Texts())
+	settle(tt)
+	if p := a.Router.Location(); p != "/agents?program=opencode" {
+		t.Errorf("choosing OpenCode went to %s", p)
 	}
-	// Set up through the pool.
+	if !tt.HasText("Own sign-in") || !tt.HasText("Set up") {
+		t.Fatalf("no way or Set up for OpenCode: %q", tt.Texts())
+	}
 	if err := tt.Click("Set up"); err != nil {
 		t.Fatal(err)
 	}
 	for range 20 {
 		tt.Frame()
-		if tt.HasText("Set up Claude Code") && tt.HasText("Apply") {
+		if tt.HasText("Set up OpenCode") && tt.HasText("Apply") {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	// The sheet offers the defaults' ways by their names (the editor
-	// behind it does too: Click takes the one on top).
-	// Claude Code's direct way is "By model" (0.0.22: its own models
-	// direct, the rest through the gateway).
-	if !tt.HasText("Set up Claude Code") || !tt.HasText("Apply") || !tt.HasText("Quota pool") || !tt.HasText("By model") {
+	if !tt.HasText("Set up OpenCode") || !tt.HasText("Apply") {
 		t.Fatalf("no setup sheet: %q", tt.Texts())
 	}
-	if err := tt.Click("Quota pool"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.Click("By model"); err != nil {
+	// The sheet's Direct sign-in (Click takes the one on top).
+	if err := tt.Click("Own sign-in"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -424,13 +426,37 @@ func TestAgentsPage(t *testing.T) {
 	}
 	for range 50 {
 		tt.Frame()
-		if _, ok := src.setups["claude"]; ok && tt.HasText("Done") {
+		if _, ok := src.setups["opencode"]; ok && tt.HasText("Done") {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if got := src.setups["claude"].Mode; got != "direct" {
-		t.Errorf("claude set up %q", got)
+	if got := src.setups["opencode"].Mode; got != "direct" {
+		t.Errorf("opencode set up %q", got)
+	}
+}
+
+// A program on its own sign-in whose settings Paddock wired to the pool
+// says so, with what putting them back does, and 恢复 puts them back.
+func TestAgentsPutBack(t *testing.T) {
+	nui.SetLang("en")
+	a, src := newResApp(t, "/agents?program=opencode", nui.Platform{})
+	if err := src.SetDefault(t.Context(), "opencode", client.AgentDefault{Direct: true}); err != nil {
+		t.Fatal(err)
+	}
+	src.setups["opencode"] = client.AgentSetup{Agent: "opencode", Mode: "direct", Wireable: true, Wired: true, Gateway: true, Restore: "changed"}
+	a.Refresh()
+	tt := ui.NewTester(a.View, 1440, 900)
+	settle(tt)
+	if !tt.HasText("Its settings still point at the pool and were changed since; only Paddock's part goes back") {
+		t.Fatalf("no state of the wiring: %q", tt.Texts())
+	}
+	if err := tt.Click("Put back"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if got := src.setups["opencode"].Mode; got != "restore" {
+		t.Errorf("put back as %q", got)
 	}
 }
 
@@ -517,9 +543,9 @@ var extraShots = []shotCase{
 	// every program's line of what it does, Pi's among them
 	{name: "agents-all-zh-1440", path: "/agents", lang: "zh", w: 1440, h: 1700},
 	{name: "agents-all-zh-1000", path: "/agents", lang: "zh", w: 1000, h: 1900},
-	{name: "agents-defaults-light", path: "/agents", lang: "en", w: 1440, h: 900, do: click("Defaults")},
-	{name: "agents-setup-dark", path: "/agents", lang: "en", dark: true, w: 1440, h: 900, do: click("Set up")},
-	{name: "agents-setup-done-zh", path: "/agents", lang: "zh", w: 1080, h: 800, do: click("设置|应用")},
+	{name: "agents-more-light", path: "/agents", lang: "en", w: 1440, h: 1400, do: click("More")},
+	{name: "agents-setup-dark", path: "/agents?program=opencode", lang: "en", dark: true, w: 1440, h: 900, do: click("Set up")},
+	{name: "agents-program-phone-zh", path: "/agents?program=claude", lang: "zh", phone: true, w: 390, h: 844},
 	{name: "agents-machine-light", path: "/agents", lang: "en", w: 1440, h: 900, do: click("Studio Mac")},
 	{name: "agents-machine-phone-zh", path: "/agents", lang: "zh", dark: true, phone: true, w: 402, h: 874},
 	{name: "devices-pair-light", path: "/devices?area=phones", lang: "en", w: 1440, h: 1000},

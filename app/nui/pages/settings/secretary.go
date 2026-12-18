@@ -231,8 +231,6 @@ func grantLabel(kind string) (string, string) {
 		return nui.T("Start agents"), nui.T("Start a team, or give an agent that is there a task")
 	case "goal":
 		return nui.T("Set agents' goals"), nui.T("Set or clear an agent's own goal")
-	case "accept":
-		return nui.T("Accept reports"), nui.T("Take a done report's work")
 	case "retry":
 		return nui.T("Retry agents"), nui.T("Have an agent that stopped try again")
 	case "review":
@@ -251,12 +249,14 @@ func grants(c *ui.Context, s client.Secretary, cur client.SecretarySettings, sav
 		for _, kind := range client.GrantKinds {
 			title, tip := grantLabel(kind)
 			n := cur.Grants.Of(kind)
-			if used := s.GrantsUsed[kind]; n > 0 {
+			if used := s.GrantsUsed[kind]; n == client.GrantUnlimited {
+				tip = nui.T("{0} · {1} used in the last 24 hours", tip, used)
+			} else if n > 0 {
 				tip = nui.T("{0} · {1} of {2} used in the last 24 hours", tip, used, n)
 			}
 			tipRow(c.Key("grant:"+kind), title, tip, func() {
 				v := strconv.Itoa(n)
-				opts := []nui.Option{{Value: "0", Label: nui.T("Ask me")}}
+				opts := []nui.Option{{Value: "0", Label: nui.T("Ask me")}, {Value: strconv.Itoa(client.GrantUnlimited), Label: nui.T("Allow")}}
 				for _, x := range []int{1, 3, 5, 10, 20} {
 					opts = append(opts, nui.Option{Value: strconv.Itoa(x), Label: nui.T("Up to {0} a day", x)})
 				}
@@ -265,14 +265,6 @@ func grants(c *ui.Context, s client.Secretary, cur client.SecretarySettings, sav
 					save(func(st *client.SecretarySettings) { st.Grants = st.Grants.With(kind, x) })
 				}
 			})
-			if kind == "accept" && n > 0 {
-				nui.SettingRow(c.Key("grant:accept:scope"), nui.T("Only reviewers' reports"), "", func() {
-					on := cur.Grants.AcceptReviewers
-					if nui.Toggle(c, &on).Label(nui.T("Only reviewers' reports")).Changed() {
-						save(func(st *client.SecretarySettings) { st.Grants.AcceptReviewers = on })
-					}
-				})
-			}
 		}
 	})
 }

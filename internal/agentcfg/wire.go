@@ -362,6 +362,73 @@ func Restore(e Env, a *Agent, force, dry bool) ([]Change, error) {
 	return out, os.RemoveAll(e.dir(a.ID))
 }
 
+// What putting a wiring back would do (0.0.23, docs/PLAN-0.0.23.md A5):
+// Paddock undoes a wiring by itself only when that is UndoSafe; in any
+// other state it leaves the files alone, and the person decides (the
+// Agent programs page's 恢复, agentd's setup "restore").
+const (
+	// UndoSafe: Paddock's record is complete (every file it changed, with
+	// a copy of each one that was there before) and every file is still
+	// exactly what Paddock last wrote: putting it back gives the originals.
+	UndoSafe = "safe"
+	// UndoChanged: a file changed since Paddock wrote it; putting it back
+	// would put back only Paddock's keys.
+	UndoChanged = "changed"
+	// UndoIncomplete: the record is missing a file's copy or what Paddock
+	// wrote, or a file can't be read: Paddock can't tell what is its own.
+	UndoIncomplete = "incomplete"
+)
+
+// UndoStateOf says whether Paddock's wiring of a can be put back safely:
+// "" when Paddock has no record of wiring it, else UndoSafe, UndoChanged
+// or UndoIncomplete. Nothing is written.
+func UndoStateOf(e Env, a *Agent) string {
+	man, err := LoadManifest(e, a.ID)
+	if err != nil {
+		return UndoIncomplete
+	}
+	if man == nil {
+		return ""
+	}
+	if man.Agent != a.ID && !slices.Contains(Cap(a.ID).Aliases, man.Agent) || len(man.Files) == 0 {
+		return UndoIncomplete
+	}
+	changed := false
+	for _, f := range man.Files {
+		if f.Path == "" || f.Wrote == "" || f.Existed && f.Backup == "" {
+			return UndoIncomplete
+		}
+		if f.Existed {
+			if _, err := os.Stat(filepath.Join(e.dir(a.ID), "backup", f.Backup)); err != nil {
+				return UndoIncomplete
+			}
+		}
+		cur, err := edit.Read(f.Path)
+		if err != nil {
+			return UndoIncomplete
+		}
+		if f.Drift || sum(cur) != f.Wrote {
+			changed = true
+		}
+	}
+	if changed {
+		return UndoChanged
+	}
+	return UndoSafe
+}
+
+// RestoreIfSafe puts Paddock's wiring of a back only when that is safe
+// (UndoSafe): the files get their original bytes. In any other state
+// nothing is written; the state says why.
+func RestoreIfSafe(e Env, a *Agent, dry bool) ([]Change, string, error) {
+	st := UndoStateOf(e, a)
+	if st != UndoSafe {
+		return nil, st, nil
+	}
+	ch, err := Restore(e, a, false, dry)
+	return ch, st, err
+}
+
 // revertKeys puts each recorded key back in cur; nil means the file was
 // Paddock's alone and is empty again, so it goes.
 func revertKeys(f FileRecord, cur []byte) ([]byte, error) {

@@ -178,8 +178,7 @@ func RunState(s string) State {
 }
 
 // TaskState is a task's state from its agents. done: the lead reported
-// done, or SoloDone for a solo task; accepted: the person accepted the
-// result. Decided 2026-12-12 (docs/DESIGN-代码结构.md 矛盾 3, 8, 19):
+// done, or SoloDone for a solo task. Decided 2026-12-12 (docs/DESIGN-代码结构.md 矛盾 3, 8, 19):
 //
 //   - Only members (lead, worker, reviewer: Member) make a task busy,
 //     failed or alive. Sub-agents, residents and side threads never do:
@@ -190,12 +189,12 @@ func RunState(s string) State {
 //     even before the lead's done (矛盾 8).
 //   - Without items, a member needing you (a blocked or failed report, a
 //     program waiting) or one that failed comes next, but not once the
-//     task is done or accepted: a finished team does not show attention
+//     task is done: a finished team does not show attention
 //     because a member crashed or stopped with an outage (矛盾 8).
 //   - Then busy (Working: starting, running, or idle with background
 //     tasks, counted only while the program runs: BackgroundOf, 矛盾 3);
-//     then done or accepted; nobody alive → stopped; else idle.
-func TaskState(members []Agent, accepted, done bool) State {
+//     then done; nobody alive → stopped; else idle.
+func TaskState(members []Agent, done bool) State {
 	var items, needs, failed, busy, alive bool
 	for _, a := range members {
 		if a.Role == RoleHistory {
@@ -219,17 +218,16 @@ func TaskState(members []Agent, accepted, done bool) State {
 			alive = true
 		}
 	}
-	finished := done || accepted
 	switch {
 	case items:
 		return NeedsYou
-	case needs && !finished:
+	case needs && !done:
 		return NeedsYou
-	case failed && !finished:
+	case failed && !done:
 		return Error
 	case busy:
 		return Running
-	case finished:
+	case done:
 		return Done
 	case !alive:
 		return Stopped
@@ -237,29 +235,26 @@ func TaskState(members []Agent, accepted, done bool) State {
 	return Idle
 }
 
-// Phase is the board column a task goes in.
+// Phase is the board column a task goes in: three columns since 0.0.23
+// (需要你 / 进行中 / 已结束; there is no acceptance).
 type Phase string
 
 const (
 	PhaseNeeds    Phase = "needs"
 	PhaseWorking  Phase = "working"
-	PhaseAccept   Phase = "accept"
 	PhaseFinished Phase = "finished"
 )
 
-// PhaseOf: needs you or failed → needs; busy → working; accepted, or
-// nobody left (stopped) → finished; else waiting for acceptance
-// (app/client/summary.go:228-236).
-func PhaseOf(task State, accepted bool) Phase {
+// PhaseOf: needs you or failed → needs; busy → working; else (done, idle,
+// stopped) → finished.
+func PhaseOf(task State) Phase {
 	switch {
 	case task == NeedsYou || task == Error:
 		return PhaseNeeds
 	case Busy(task):
 		return PhaseWorking
-	case accepted || task == Stopped:
-		return PhaseFinished
 	}
-	return PhaseAccept
+	return PhaseFinished
 }
 
 // Member: one of a task's seats (lead, worker, reviewer). Helpers
@@ -283,9 +278,10 @@ const (
 )
 
 // NeedsYouKind: an item of this kind waits on the person's decision (an
-// approval, a block, a deadline at risk). Finished work to review goes to
-// 待验收 and an unread message is only a message: neither is "needs you",
-// and neither counts in the one needs-you number.
+// approval, a block, a deadline at risk). An unread message is only a
+// message: it is not "needs you" and does not count in the one needs-you
+// number. (review: an older Hub's finished work to accept; none since
+// 0.0.23.)
 func NeedsYouKind(kind string) bool {
 	return kind != AttentionReview && kind != AttentionMessage
 }

@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"paddock/internal/config/hometest"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -27,14 +27,12 @@ func TestMain(m *testing.M) {
 			fmt.Println(v + " (Claude Code)")
 		case len(os.Args) == 2 && os.Args[1] == "--help":
 			fmt.Println(os.Getenv("FAKE_HELP"))
-		case !slices.Contains(os.Args, "-p"):
-			fakeTUIMain()
 		default:
 			fakeMain()
 		}
 		return
 	}
-	os.Exit(m.Run())
+	os.Exit(hometest.Run(m))
 }
 
 // client is an in-memory ACP client of Serve, with the fake claude.
@@ -47,34 +45,37 @@ type client struct {
 	perms   []acp.RequestPermissionRequest
 	usage   *acp.PromptUsage // of the last prompt
 	answer  func(ctx context.Context, req acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error)
+	// rules answers acp.RuleCheckMethod; nil: the method is not found
+	rules func(req acp.RuleCheckRequest) acp.RuleCheckResponse
 }
 
 func newClient(t *testing.T) *client {
-	t.Helper()
-	return newClientMode(t, RunCompat)
-}
-
-// newClientMode is newClient with every session in run mode mode ("" by
-// its launch and account).
-func newClientMode(t *testing.T, mode string) *client {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("PADDOCK_TEST_VAR", "passed")
 	ar, cw := io.Pipe()
 	cr, aw := io.Pipe()
 	done := make(chan error, 1)
-	state := os.Getenv("PADDOCK_TEST_STATE") // a test's clients sharing Save mode's backoff
-	if state == "" {
-		state = filepath.Join(t.TempDir(), "modes.json")
+	seen := os.Getenv("PADDOCK_TEST_SEEN") // a test's clients sharing the seen files
+	if seen == "" {
+		seen = filepath.Join(t.TempDir(), "claude-seen")
 	}
 	go func() {
 		done <- Serve(ar, aw, Options{Bin: os.Args[0], Env: []string{fakeEnv + "=1"}, Stderr: io.Discard, Grace: 2 * time.Second,
-			RunMode: mode, StateFile: state})
+			SeenDir: seen})
 		aw.Close()
 	}()
 	c := &client{t: t}
 	c.conn = acp.NewConn(cr, cw, acp.Handlers{
 		Request: func(ctx context.Context, method string, params json.RawMessage) (any, error) {
+			c.mu.Lock()
+			rules := c.rules
+			c.mu.Unlock()
+			if method == acp.RuleCheckMethod && rules != nil {
+				var req acp.RuleCheckRequest
+				_ = json.Unmarshal(params, &req)
+				return rules(req), nil
+			}
 			if method != "session/request_permission" {
 				return nil, &acp.RPCError{Code: acp.CodeMethodNotFound, Message: method}
 			}

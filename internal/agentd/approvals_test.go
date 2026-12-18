@@ -485,9 +485,17 @@ func TestPermissionModes(t *testing.T) {
 		agentModeFor(codex, ModeAuto, cavail) != "agent" || hasNativePlan(codex, cavail) {
 		t.Error("codex mapping")
 	}
+	// Through the pool (0.0.23) Codex keeps its own edit and bypass, but
+	// auto is Paddock's: its own auto review asks a model.
 	viaGateway := withModeEnforcement(codex, Meta{Gateway: true})
-	if agentModeFor(viaGateway, ModeBypass, cavail) != "read-only" || !codex.Modes.OwnModes {
+	if agentModeFor(viaGateway, ModeBypass, cavail) != "agent-full-access" || agentModeFor(viaGateway, ModeAuto, cavail) != "read-only" ||
+		!codex.Modes.OwnModes || codex.Modes.PaddockAuto {
 		t.Error("codex through the gateway")
+	}
+	// A program wired through its own config is enforced by Paddock there.
+	droid := Agent{ID: "droid", Modes: &ModeMap{Ask: []string{"normal"}, Bypass: []string{"auto-high"}, OwnModes: true}}
+	if agentModeFor(withModeEnforcement(droid, Meta{Gateway: true}), ModeBypass, []acp.SessionMode{{ID: "normal"}, {ID: "auto-high"}}) != "normal" {
+		t.Error("droid through the gateway")
 	}
 	other := Agent{ID: "x"}
 	oavail := []acp.SessionMode{{ID: "code", Name: "Code"}, {ID: "architect", Name: "Architect"}, {ID: "yolo", Name: "YOLO"}}

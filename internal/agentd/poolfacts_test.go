@@ -45,21 +45,17 @@ func fakeModels(t *testing.T) string {
 }
 
 // A pool session of Claude Code is told the window it takes the pool's
-// other models for, and each one's own, over its own settings; a direct
-// one is not.
+// other models for, and each one's own, over its own settings.
 func TestClaudePoolFacts(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	m := claudeFake(t)
 	m.opts.Gateway = fakeModels(t)
-	_, pool := launchOf(t, m, false, "ARGS")
+	_, pool := launchOf(t, m, "ARGS")
 	for _, want := range []string{`CLAUDE_CODE_MAX_CONTEXT_TOKENS`, `"group/auto":{"autoCompactWindow":131072}`, `"key/small":{"autoCompactWindow":131072}`} {
 		if !strings.Contains(pool, want) {
 			t.Errorf("pool session without %s:\n%s", want, pool)
 		}
-	}
-	if _, direct := launchOf(t, m, true, "ARGS"); strings.Contains(direct, "CLAUDE_CODE_MAX_CONTEXT_TOKENS") {
-		t.Errorf("direct session told the pool's windows:\n%s", direct)
 	}
 }
 

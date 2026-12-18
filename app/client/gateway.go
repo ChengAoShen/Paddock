@@ -32,7 +32,6 @@ type GatewayStatus struct {
 	Masking   *GatewayMasking         `json:"masking,omitempty"`
 	Failover  string                  `json:"failover,omitempty"`
 	OwnLogins []gwOwnLogin            `json:"own_logins,omitempty"`
-	Direct    []DirectPick            `json:"direct,omitempty"`
 }
 
 // GatewayProvider is one provider of the gateway.
@@ -69,7 +68,6 @@ type GatewayAccount struct {
 	Models              map[string]GatewayModelUsage `json:"models,omitempty"`
 	QuotaError          string                       `json:"quota_error,omitempty"`
 	Caps                *GatewayCaps                 `json:"caps,omitempty"`
-	Run                 *GatewayRun                  `json:"run,omitempty"`
 	Sessions            []string                     `json:"sessions,omitempty"`
 	Stale               bool                         `json:"stale,omitempty"`
 	Credits             *Credits                     `json:"credits,omitempty"`
@@ -94,16 +92,6 @@ type GatewayModelUsage struct {
 	TokensOut  int64 `json:"tokens_out"`
 	CacheRead  int64 `json:"cache_read,omitempty"`
 	CacheWrite int64 `json:"cache_write,omitempty"`
-}
-
-// GatewayRun is gateway.RunStatus: how a Claude account's latest run
-// actually ran (interactive or -p), why, and a line for the page.
-type GatewayRun struct {
-	Mode      string `json:"mode"`
-	Streaming bool   `json:"streaming,omitempty"`
-	Why       string `json:"why,omitempty"`
-	Version   string `json:"version,omitempty"`
-	Note      string `json:"note,omitempty"`
 }
 
 // GatewayCaps is providers.Caps: what an account's plan offers beyond its
@@ -407,8 +395,6 @@ func categoryOf(id, kind string, a GatewayAccount) string {
 	// without usage windows read yet (a Claude Team login has none at first).
 	case kind == KindLAN: // another machine's pool: its subscriptions
 		return "subscription"
-	case strings.HasPrefix(kind, "home-"): // a program's own sign-in (providers.ProgramHomes)
-		return "subscription"
 	case kind == "codex" || kind == "copilot" || kind == "claude" || kind == "antigravity" ||
 		kind == "gemini-cli" || kind == "grok" || strings.Contains(s, "claude-sub") || strings.Contains(s, "subscription"):
 		return "subscription"
@@ -445,9 +431,6 @@ func (s *GatewayStatus) Accounts() []Account {
 			}
 			if c := a.Caps; c != nil {
 				acc.Long, acc.LongCredits, acc.Fast, acc.FastNote = c.Long, c.LongCredits, c.Fast, c.FastNote
-			}
-			if r := a.Run; r != nil {
-				acc.RunMode, acc.RunWhy, acc.RunVersion, acc.RunNote = r.Mode, r.Why, r.Version, r.Note
 			}
 			if acc.Label == "" {
 				acc.Label = a.ID

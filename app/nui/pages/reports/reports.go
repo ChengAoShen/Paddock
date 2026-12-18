@@ -1,11 +1,13 @@
-// Package reports is the report page (汇报, docs/PLAN-0.0.22.md 二.8):
-// read the agent team's reports, without opening a conversation. At the
-// top, what needs the person, each answered in place: an approval or a
-// question in the card that answers it (kit/approvals.Item), a blocked or
-// failed report with a reply, anything else with a way to it. Under it
-// every report, newest first, one card each: who, which task, the
-// outcome, three lines, the files the work changed and what it
-// presented, with Accept, Send back (with a comment) and Open
+// Package reports is the report page (汇报, PLAN-0.0.22 (git history) 二.8):
+// read the reports that come to the person, without opening a
+// conversation: one a task, from its lead (a teammate reports to whoever
+// gave it the task, 0.0.23). At the top, what needs the person, each
+// answered in place: an approval or a question in the card that answers
+// it (kit/approvals.Item), a blocked or failed report with a reply,
+// anything else with a way to it. Under it every report, newest first,
+// one card each: who, which task, the outcome, three lines, the files the
+// work changed and what it presented, and Open conversation. There is no
+// acceptance: a person not happy with a result replies in the
 // conversation. When the Secretary Bot is on, its last word comes after
 // them in its three parts (已处理 / 待你确认 / 需要你), with the
 // proposals that wait for the person's yes (secretary.go).
@@ -19,6 +21,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -32,41 +35,29 @@ func init() {
 	nui.Register(nui.PageDef{Head: "reports", Title: "Reports", MaxWidth: 860, View: view})
 }
 
-// The filter's choices.
-const (
-	showAll  = "all"
-	showOpen = "open"
-)
-
 // state is the page's, kept while the app runs.
 type state struct {
-	show string
 	// last is the last list read: shown while a newer one loads.
 	last []client.Report
-	// back is the report whose Send back is open, text what is written.
+	// back is the report whose Reply is open, text what is written.
 	back, text string
 	open       bool
-	// busy are the reports being accepted or sent back.
+	// busy are the reports being answered.
 	busy map[string]bool
 }
 
 func stateOf(a *nui.App) *state {
-	return nui.StateOf[state](a, "pages.reports", func() *state { return &state{show: showAll, busy: map[string]bool{}} })
+	return nui.StateOf[state](a, "pages.reports", func() *state { return &state{busy: map[string]bool{}} })
 }
 
 // key names the list to load: it changes when a report may have come or
-// changed (an agent's report, a task accepted, a message on the bus) and
-// every two minutes, so a workspace change alone does not read it again.
+// changed (an agent's report, a message on the bus) and every two
+// minutes, so a workspace change alone does not read it again.
 func key(w *client.Workspace) string {
 	h := fnv.New64a()
 	for _, a := range w.Agents {
 		if a.ReportStatus != "" {
 			fmt.Fprintf(h, "%s|%s|%s\n", a.ID, a.ReportStatus, a.ReportSummary)
-		}
-	}
-	for _, t := range w.Tasks {
-		if !t.Accepted.IsZero() {
-			fmt.Fprintf(h, "%s|%d\n", t.ID, t.Accepted.Unix())
 		}
 	}
 	n := 0
@@ -96,17 +87,6 @@ func Load(p *nui.Page, w *client.Workspace) ([]client.Report, bool) {
 	return st.last, st.last != nil
 }
 
-// openCount is how many reports wait for the person.
-func openCount(rs []client.Report) int {
-	n := 0
-	for _, r := range rs {
-		if r.Open() {
-			n++
-		}
-	}
-	return n
-}
-
 // needs are the items that wait on the person: the approvals and
 // questions, the blocked and the deadlines at risk; in the Secretary
 // Bot's order (now, today, later: its triage) and else the riskiest
@@ -115,7 +95,7 @@ func openCount(rs []client.Report) int {
 func needs(w *client.Workspace, rs []client.Report) (out, snoozed []client.AttentionItem) {
 	reported := map[string]bool{}
 	for _, r := range rs {
-		if r.Open() && r.Outcome != client.ReportDone {
+		if r.Open() {
 			reported[r.SessionID] = true
 		}
 	}
@@ -165,44 +145,38 @@ func view(c *ui.Context, p *nui.Page) {
 		nui.Loading(c)
 		return
 	}
-	st := stateOf(p.App)
 	rs, ok := Load(p, w)
 	items, snoozed := needs(w, rs)
 	var stuck, rest []client.Report
 	for _, r := range rs {
-		switch {
-		case r.Open() && r.Outcome != client.ReportDone:
+		if r.Open() {
 			stuck = append(stuck, r)
-		case st.show == showOpen && !r.Open():
-		default:
+		} else {
 			rest = append(rest, r)
 		}
 	}
 	ui.Column(c).Gap(nui.PageGap).MinWidth(0).Children(func() {
-		head := func() {
-			kit.Segmented(c, &st.show, []nui.Option{{Value: showAll, Label: nui.T("All")}, {Value: showOpen, Label: nui.T("To handle")}})
-		}
 		if p.Phone {
 			nui.PhoneTitle(c, p, nui.T("Reports"))
-			head()
 		} else {
-			sub := ""
-			// the one "needs you" number (client.NeedsYouOf), as the
-			// sidebar, the top bar and the Overview show it
-			if n, need := openCount(rs), client.NeedsYouOf(w); n > 0 || need > 0 {
-				sub = nui.T("{0} to read · {1} need you", n, need)
-			}
-			nui.PageHeadTip(c, nui.T("Reports"), nui.T("What your agents did, newest first. Accept the work or send it back without opening a conversation."), head)
-			if sub != "" {
-				nui.Muted(c, sub).MarginTop(-8)
-			}
+			nui.PageHeadTip(c, nui.T("Reports"), nui.T("What your agents did, newest first: one report a task, from its lead. Not happy with a result? Reply in its conversation."), nil)
 		}
 		// The order says what the page is for, reading the agent team's
 		// reports: what needs the person first, then the agents' reports,
 		// then the Secretary Bot's three parts (0.0.22).
 		goalsSection(c, p, w) // goals.go: the goals the Secretary Bot drives come first
+		// The reports' own head only under another group: alone it said
+		// the page's title again.
+		grouped := w.Secretary != nil && w.Secretary.Enabled
 		if len(items) > 0 || len(stuck) > 0 {
-			nui.GroupHead(c, nui.T("Needs you"))
+			grouped = true
+			// its count once, on its own head (no "N need you" line above
+			// it saying it again): the one number the sidebar shows
+			head := nui.T("Needs you")
+			if need := client.NeedsYouOf(w); need > 0 {
+				head += " · " + strconv.Itoa(need)
+			}
+			nui.GroupHead(c, head)
 			ui.Column(c).Gap(10).MinWidth(0).Children(func() {
 				for _, r := range stuck {
 					Card(c.Key("r:"+r.ID), p, w, r)
@@ -215,7 +189,9 @@ func view(c *ui.Context, p *nui.Page) {
 		for _, it := range snoozed {
 			snoozedRow(c.Key("z:"+it.ID), p, w, it)
 		}
-		nui.GroupHead(c, nui.T("Reports"))
+		if grouped {
+			nui.GroupHead(c, nui.T("Reports"))
+		}
 		switch {
 		case !ok:
 			nui.Loading(c)

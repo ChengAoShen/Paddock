@@ -4,52 +4,14 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
-	"time"
 
 	"paddock/internal/store"
 )
 
-// Accepted (验收): the person looked at a finished task's work and took
-// it. Kept on the task's record (store.Team.Accepted, when); the board's
-// "To accept" column empties as tasks are accepted. New work in the team
-// (a prompt to any of its sessions) reopens it.
-
-// acceptedAt is when the team's task was accepted; zero when it is not.
-func (h *Hub) acceptedAt(team string) time.Time {
-	t, err := h.db.Team(team)
-	if err != nil {
-		return time.Time{}
-	}
-	return t.Accepted
-}
-
-// Accept marks the team's task accepted (on) or not (off).
-func (h *Hub) Accept(id string, on bool) error {
-	team, err := h.TeamOfTask(id)
-	if err != nil {
-		return err
-	}
-	if !on {
-		h.reopen(team)
-		return nil
-	}
-	now := time.Now().UTC().Truncate(time.Second)
-	if _, err := h.db.UpdateTeam(team, func(t *store.Team) { t.Accepted = now }); err != nil {
-		return err
-	}
-	h.TeamEvent(team, "accepted", map[string]any{"accepted": true, "time": now})
-	h.finishTeamDeadlines(team, store.DeadlineDone, "") // deadlines.go
-	return nil
-}
-
-// reopen clears the flag (new work, or the person's undo).
-func (h *Hub) reopen(team string) {
-	if team == "" || h.acceptedAt(team).IsZero() {
-		return
-	}
-	_, _ = h.db.UpdateTeam(team, func(t *store.Team) { t.Accepted = time.Time{} })
-	h.TeamEvent(team, "accepted", map[string]any{"accepted": false})
-}
+// There is no acceptance (验收) since 0.0.23: a person not happy with a
+// result says so in the conversation. The team's accepted column
+// (store.Team.Accepted) stays as 0.0.22 left it, unread, so 0.0.22 still
+// reads it after a downgrade.
 
 // TeamOfTask takes the board's task id: a team's id, or the id of the
 // task record a team was made with before 0.0.22.
@@ -61,16 +23,17 @@ func (h *Hub) TeamOfTask(id string) (string, error) {
 	return t.ID, nil
 }
 
-// acceptRoutes:
+// acceptRoutes: a 0.0.22 phone App still sends these. They answer as
+// before and change nothing.
 //
-//	POST /v1/tasks/{id}/accept        the person accepts the finished task
-//	POST /v1/tasks/{id}/accept/undo   and takes it back
+//	POST /v1/tasks/{id}/accept        (was: the person accepts the finished task)
+//	POST /v1/tasks/{id}/accept/undo   (was: and takes it back)
 func (h *Hub) acceptRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/tasks/{id}/accept", func(w http.ResponseWriter, r *http.Request) {
-		Reply(w, map[string]bool{"accepted": true}, NotFound(h.Accept(r.PathValue("id"), true)))
+		Reply(w, map[string]bool{"accepted": true}, nil)
 	})
 	mux.HandleFunc("POST /v1/tasks/{id}/accept/undo", func(w http.ResponseWriter, r *http.Request) {
-		Reply(w, map[string]bool{"accepted": false}, NotFound(h.Accept(r.PathValue("id"), false)))
+		Reply(w, map[string]bool{"accepted": false}, nil)
 	})
 }
 

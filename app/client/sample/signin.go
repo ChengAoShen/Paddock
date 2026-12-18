@@ -3,7 +3,6 @@ package sample
 import (
 	"context"
 	"fmt"
-	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -49,13 +48,7 @@ func (m *Mock) StartSignIn(ctx context.Context, kind string) (*client.SignIn, er
 	case "copilot":
 		s.URL, s.Code, s.Paste = "https://github.com/login/device", "WDJB-MJHT", false
 	default:
-		ps, ok := client.ProgramSignInOf(kind)
-		if !ok {
-			return nil, &gatewayError{"Paddock can't sign in to " + kind + " accounts"}
-		}
-		// a program's own login, in a terminal (nothing runs here)
-		s.Paste, s.Terminal, s.Login, s.Slash = false, true, strings.Fields(ps.Login), ps.Slash
-		s.Var, s.Home = "HOME_VAR", "/Users/you/.config/paddock/accounts/"+kind+"/20261215T080000Z"
+		return nil, &gatewayError{"Paddock can't sign in to " + kind + " accounts"}
 	}
 	mockSignIns.Store(s.ID, s)
 	c := *s

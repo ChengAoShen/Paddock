@@ -7,16 +7,10 @@ import (
 	"paddock/app/nui"
 )
 
-// switchable are the agents whose direct conversations move between
-// their vendor's accounts (agentd accounts.go): Claude Code and Codex.
-var switchable = map[string]bool{"claude": true, "codex": true}
-
 // Ways a new session of an agent reaches its models (the defaults' Pool
-// and Direct). Since 0.0.22 there are two: direct, where for Claude Code,
-// Codex and Antigravity the model decides (their own vendor's models
-// direct, the rest through the gateway), and the quota pool for every
-// model. "only" (the vendor's accounts through the gateway) is no more:
-// a direct conversation moves between them by itself.
+// and Direct). Claude Code and Codex always go through the quota pool
+// (0.0.23); any other program runs on its own sign-in (direct) unless
+// the person wired it to the pool.
 const (
 	wayPool   = "pool"
 	wayDirect = "direct"
@@ -24,9 +18,11 @@ const (
 
 func wayOf(d client.AgentDefault, id string) string {
 	switch {
+	case client.RoutesByModel(id): // Claude Code and Codex: always the pool (0.0.23)
+		return wayPool
 	case d.Pool && !d.Direct:
 		return wayPool
-	case d.Direct, client.RoutesByModel(id):
+	case d.Direct:
 		return wayDirect
 	}
 	return wayPool
@@ -52,11 +48,11 @@ func defaultModels(w *client.Workspace, id string, d client.AgentDefault) []clie
 	return client.OwnModels(w, id)
 }
 
-// routeChoice is the three ways a new session of agent id can reach its
-// models, with one honest line under the one chosen: the quota pool, the
-// vendor's own accounts through the gateway (Claude Code and Codex), or
-// direct on the agent's own sign-in. On a phone it is one 44pt field, like
-// the editor's others.
+// routeChoice is the two ways a new session of agent id (not Claude Code
+// or Codex: they always go through the pool) can reach its models, with
+// one honest line under the one chosen: the quota pool, or direct on the
+// agent's own sign-in. On a phone it is one 44pt field, like the editor's
+// others.
 func routeChoice(c *ui.Context, p *nui.Page, w *client.Workspace, id string, cur client.AgentDefault, save func(func(*client.AgentDefault))) {
 	name := id
 	for _, pr := range w.Programs {
@@ -65,11 +61,7 @@ func routeChoice(c *ui.Context, p *nui.Page, w *client.Workspace, id string, cur
 		}
 	}
 	vendor := nui.VendorName(id, name)
-	direct := nui.T("Direct sign-in")
-	if client.RoutesByModel(id) {
-		direct = nui.T("By model")
-	}
-	opts := []nui.Option{{Value: wayDirect, Label: direct}, {Value: wayPool, Label: nui.T("Quota pool")}}
+	opts := []nui.Option{{Value: wayDirect, Label: nui.T("Own sign-in")}, {Value: wayPool, Label: nui.T("Quota pool")}}
 	way := wayOf(cur, id)
 	col := ui.Column(c).Gap(4).MaxWidth(420)
 	if p.Phone {
@@ -85,19 +77,8 @@ func routeChoice(c *ui.Context, p *nui.Page, w *client.Workspace, id string, cur
 		if changed {
 			save(func(d *client.AgentDefault) { setWay(d, id, way) })
 		}
-		nui.Faint(c, wayLineFor(id, way, vendor))
+		nui.Faint(c, wayLine(way, vendor))
 	})
-}
-
-// wayLineFor is wayLine for agent id: a program the model routes says so.
-func wayLineFor(id, way, vendor string) string {
-	if way == wayDirect && client.RoutesByModel(id) {
-		if switchable[id] {
-			return nui.T("Its own models direct, on your {0} accounts, the next when one runs out; other vendors' models through the gateway", vendor)
-		}
-		return nui.T("Its own models direct, on this machine's sign-in; other vendors' models through the gateway")
-	}
-	return wayLine(way, vendor)
 }
 
 // wayLine says what a way means, honestly.

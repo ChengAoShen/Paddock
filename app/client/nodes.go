@@ -15,7 +15,7 @@ import (
 	"paddock/internal/signinimport"
 )
 
-// Distributed nodes (docs/archive/PLAN-旧版.md §10): machines that run agents for the
+// Distributed nodes (PLAN-旧版 (git history) §10): machines that run agents for the
 // Hub, over SSH or dialled in from behind NAT.
 
 // NodeStatus is GET /v1/nodes's item; the first is the Hub itself.

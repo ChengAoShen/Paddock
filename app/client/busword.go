@@ -11,7 +11,7 @@ import (
 // file shared with no note), in the app's language, known by the
 // message's kind. What the agents wrote stays as they wrote it.
 
-var reportStatusZh = map[string]string{"done": "完成", "failed": "失败", "working": "进行中", "blocked": "受阻"}
+var reportStatusZh = map[string]string{"done": "完成", "failed": "没做成", "working": "进行中", "blocked": "卡住"}
 
 var busMarkZh = map[string]string{
 	"(" + hubtext.OverruledAdvisor + ")":  "（顾问反对，仍按完成汇报）",

@@ -29,7 +29,7 @@ import (
 //	go test ./internal/claudebridge -run TestCacheHitLongSession -v
 //
 // PADDOCK_CACHEHIT_OUT=<file> also appends the numbers as JSON lines, to
-// compare one commit with another (docs/REPORT-用量-magpie-0.0.21.md).
+// compare one commit with another (REPORT-用量-magpie-0.0.21 (git history)).
 func TestCacheHitLongSession(t *testing.T) {
 	for _, mode := range testModes() {
 		if mode == modeNoTap {

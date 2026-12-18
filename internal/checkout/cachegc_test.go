@@ -103,6 +103,51 @@ func TestCleanConversationLogs(t *testing.T) {
 	}
 }
 
+// Over the cap, past the archived ones, the oldest finished conversation
+// goes (its sealed log weighs what it weighs on disk); one an agent runs
+// stays whatever its size.
+func TestCleanConversationLogsCapTakesFinished(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	done, err := e.m.Create(ctx, agentd.CreateRequest{Agent: "fake", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	running, err := e.m.Create(ctx, agentd.CreateRequest{Agent: "fake", Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.h.Flush()
+	for _, id := range []string{done.ID, running.ID} {
+		if _, err := e.h.Store().Session(id); err != nil {
+			e.h.EnsureRow(id)
+		}
+	}
+	if err := e.m.Stop(ctx, done.ID); err != nil {
+		t.Fatal(err)
+	}
+	home := e.h.Options().Home
+	for _, id := range []string{done.ID, running.ID} {
+		if err := os.WriteFile(filepath.Join(home, "sessions", id, "events.jsonl.zst"), make([]byte, 2<<20), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	one := 1
+	n, freed := e.co.cleanConversationLogs(ctx, time.Now().Add(2*time.Hour), team.ReclaimSettings{LogMaxMB: &one})
+	if n != 1 || freed < 2<<20 {
+		t.Fatalf("purged %d (%d bytes), want the finished one", n, freed)
+	}
+	if _, err := os.Stat(filepath.Join(home, "sessions", done.ID)); err == nil {
+		t.Error("the finished conversation stayed over the cap")
+	}
+	if _, err := os.Stat(filepath.Join(home, "sessions", running.ID)); err != nil {
+		t.Errorf("the cap took a conversation an agent runs: %v", err)
+	}
+	if _, err := e.h.Store().Session(done.ID); err == nil {
+		t.Error("the purged conversation's row is still in the database")
+	}
+}
+
 // A hash named only in a sealed log (its compressed archive) keeps its
 // attachment.
 func TestNamedInSealedLog(t *testing.T) {

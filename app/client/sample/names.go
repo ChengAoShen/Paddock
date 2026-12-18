@@ -14,7 +14,7 @@ import (
 
 // mockNames are the sample's role names: name, source, task description.
 var mockNames = map[string][3]string{
-	"a-lead":      {"主控", "fallback", "Add passkey sign-in next to the password form. Keep the password path working."},
+	"a-lead":      {"负责人", "fallback", "Add passkey sign-in next to the password form. Keep the password path working."},
 	"a-explore":   {"探索代码", "auto", "Map the sign-in flow: routes, handlers and the session store."},
 	"a-tests":     {"跑测试", "auto", "Run go test ./internal/auth/... and report failures."},
 	"a-backend":   {"后端", "delegate", "Add BeginLogin/FinishLogin in internal/auth with discoverable credentials. Contract in docs/auth.md §4."},
@@ -59,7 +59,7 @@ func roleNameOf(a client.Agent, n int) (name, source string) {
 	}
 	switch {
 	case a.ParentID == "" && a.Origin == "":
-		return "主控", "fallback"
+		return "负责人", "fallback"
 	case a.Role == client.RoleReviewer:
 		return "审查", "fallback"
 	}
@@ -240,7 +240,7 @@ func subtreeRoots(agents []client.Agent, id string) []string {
 
 // enRoles are the sample's role names in English, for pages in English.
 var enRoles = map[string]string{
-	"主控": "Coordinator", "探索代码": "Explore", "跑测试": "Test runner", "后端": "Backend", "前端": "Frontend", "登录页": "Sign-in page",
+	"负责人": "Coordinator", "探索代码": "Explore", "跑测试": "Test runner", "后端": "Backend", "前端": "Frontend", "登录页": "Sign-in page",
 	"安全审查": "Security review", "定价页择优": "Pricing pick", "定价页 B": "Pricing B", "定价页 C": "Pricing C", "修复测试": "Fix the test",
 	"迁移 CI": "Move CI", "单人对照": "Solo baseline", "代码检查": "Lint", "文档": "Docs", "规划": "Plan", "子任务": "Subtask",
 	"代码审查": "Code review", "审查": "Review", "导入对话": "Imported", "盯 PR #218": "Watch PR #218", "测试": "Tests",

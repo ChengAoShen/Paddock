@@ -158,72 +158,67 @@ func TestRunState(t *testing.T) {
 func TestTaskState(t *testing.T) {
 	ag := func(r Role, s State) Agent { return Agent{Role: r, State: s} }
 	cases := []struct {
-		src            string
-		members        []Agent
-		accepted, done bool
-		want           State
+		src     string
+		members []Agent
+		done    bool
+		want    State
 	}{
 		// app/client/summary.go:229 needs first. 矛盾 8: team_status.go:119 puts
 		// the lead's "done" first; the board (summary.go) puts needs first.
 		// 矛盾 8, decided 2026-12-12: a member's real items (approvals,
 		// questions, reviews) outrank the lead's done; a member that
 		// failed, stopped with an outage or reported blocked does not.
-		{"矛盾8 items before done", []Agent{ag(RoleLead, Idle), {Role: RoleWorker, State: NeedsYou, Waiting: 1}}, false, true, NeedsYou},
-		{"矛盾8 items before accepted", []Agent{ag(RoleLead, Idle), {Role: RoleWorker, State: Stopped, Waiting: 2}}, true, false, NeedsYou},
-		{"矛盾8 error after done", []Agent{ag(RoleLead, Idle), ag(RoleWorker, Error)}, false, true, Done},
-		{"矛盾8 blocked report after done", []Agent{ag(RoleLead, Idle), ag(RoleWorker, NeedsYou)}, false, true, Done},
-		{"矛盾8 error after accepted", []Agent{ag(RoleLead, Stopped), ag(RoleWorker, Error)}, true, false, Done},
-		{"blocked report, not done", []Agent{ag(RoleLead, Idle), ag(RoleWorker, NeedsYou)}, false, false, NeedsYou},
-		{"error, not done", []Agent{ag(RoleLead, Idle), ag(RoleWorker, Error)}, false, false, Error},
-		{"live_team.go:138 waiting count", []Agent{{Role: RoleLead, State: Running, Waiting: 1}}, false, false, NeedsYou},
+		{"矛盾8 items before done", []Agent{ag(RoleLead, Idle), {Role: RoleWorker, State: NeedsYou, Waiting: 1}}, true, NeedsYou},
+		{"矛盾8 error after done", []Agent{ag(RoleLead, Idle), ag(RoleWorker, Error)}, true, Done},
+		{"矛盾8 blocked report after done", []Agent{ag(RoleLead, Idle), ag(RoleWorker, NeedsYou)}, true, Done},
+		{"blocked report, not done", []Agent{ag(RoleLead, Idle), ag(RoleWorker, NeedsYou)}, false, NeedsYou},
+		{"error, not done", []Agent{ag(RoleLead, Idle), ag(RoleWorker, Error)}, false, Error},
+		{"live_team.go:138 waiting count", []Agent{{Role: RoleLead, State: Running, Waiting: 1}}, false, NeedsYou},
 		// summary.go:168 an error is a need, before working
-		{"summary.go:168 error before running", []Agent{ag(RoleLead, Running), ag(RoleWorker, Error)}, false, false, Error},
-		{"team_status.go:126 running", []Agent{ag(RoleLead, Idle), ag(RoleWorker, Running)}, false, false, Running},
-		{"summary.go:173 starting is working", []Agent{ag(RoleLead, Starting)}, false, false, Running},
-		{"summary.go:173 background is working", []Agent{{Role: RoleLead, State: Idle, Background: 1}}, false, false, Running},
-		{"team_status.go:119 lead reported done", []Agent{ag(RoleLead, Idle)}, false, true, Done},
-		{"live.go:609 solo done (SoloDone)", []Agent{ag(RoleLead, Idle)}, false, true, Done},
-		{"accepted", []Agent{ag(RoleLead, Idle)}, true, false, Done},
-		{"team_status.go:128 idle", []Agent{ag(RoleLead, Idle)}, false, false, Idle},
-		{"summary.go:180 nobody alive", []Agent{ag(RoleLead, Stopped)}, false, false, Stopped},
-		{"empty team", nil, false, false, Stopped},
-		{"live_team.go:145 history left out", []Agent{ag(RoleHistory, Error), ag(RoleLead, Idle)}, false, false, Idle},
+		{"summary.go:168 error before running", []Agent{ag(RoleLead, Running), ag(RoleWorker, Error)}, false, Error},
+		{"team_status.go:126 running", []Agent{ag(RoleLead, Idle), ag(RoleWorker, Running)}, false, Running},
+		{"summary.go:173 starting is working", []Agent{ag(RoleLead, Starting)}, false, Running},
+		{"summary.go:173 background is working", []Agent{{Role: RoleLead, State: Idle, Background: 1}}, false, Running},
+		{"team_status.go:119 lead reported done", []Agent{ag(RoleLead, Idle)}, true, Done},
+		{"live.go:609 solo done (SoloDone)", []Agent{ag(RoleLead, Idle)}, true, Done},
+		{"team_status.go:128 idle", []Agent{ag(RoleLead, Idle)}, false, Idle},
+		{"summary.go:180 nobody alive", []Agent{ag(RoleLead, Stopped)}, false, Stopped},
+		{"empty team", nil, false, Stopped},
+		{"live_team.go:145 history left out", []Agent{ag(RoleHistory, Error), ag(RoleLead, Idle)}, false, Idle},
 		// 矛盾 19, decided 2026-12-12: sub-agents (and residents, side
 		// threads) never make a task busy or failed.
-		{"矛盾19 running helper", []Agent{ag(RoleLead, Idle), ag(RoleHelper, Running)}, false, false, Idle},
-		{"矛盾19 failed helper", []Agent{ag(RoleLead, Idle), ag(RoleHelper, Error)}, false, false, Idle},
-		{"矛盾19 failed helper, lead done", []Agent{ag(RoleLead, Idle), ag(RoleHelper, Error)}, false, true, Done},
-		{"矛盾19 helper alone keeps nobody alive", []Agent{ag(RoleLead, Stopped), ag(RoleHelper, Running)}, false, false, Stopped},
-		{"resident not counted", []Agent{ag(RoleLead, Idle), ag(RoleResident, Running)}, false, false, Idle},
-		{"side not counted", []Agent{ag(RoleLead, Idle), ag(RoleSide, Error)}, false, false, Idle},
+		{"矛盾19 running helper", []Agent{ag(RoleLead, Idle), ag(RoleHelper, Running)}, false, Idle},
+		{"矛盾19 failed helper", []Agent{ag(RoleLead, Idle), ag(RoleHelper, Error)}, false, Idle},
+		{"矛盾19 failed helper, lead done", []Agent{ag(RoleLead, Idle), ag(RoleHelper, Error)}, true, Done},
+		{"矛盾19 helper alone keeps nobody alive", []Agent{ag(RoleLead, Stopped), ag(RoleHelper, Running)}, false, Stopped},
+		{"resident not counted", []Agent{ag(RoleLead, Idle), ag(RoleResident, Running)}, false, Idle},
+		{"side not counted", []Agent{ag(RoleLead, Idle), ag(RoleSide, Error)}, false, Idle},
 	}
 	for _, c := range cases {
-		if got := TaskState(c.members, c.accepted, c.done); got != c.want {
+		if got := TaskState(c.members, c.done); got != c.want {
 			t.Errorf("%s: TaskState = %s, want %s", c.src, got, c.want)
 		}
 	}
 }
 
-// app/client/summary.go:228-239
+// Three columns since 0.0.23 (no acceptance): a task that is over (done,
+// idle or stopped) goes straight to 已结束.
 func TestPhaseOf(t *testing.T) {
 	cases := []struct {
-		task     State
-		accepted bool
-		want     Phase
+		task State
+		want Phase
 	}{
-		{NeedsYou, false, PhaseNeeds},
-		{Error, true, PhaseNeeds},
-		{Running, false, PhaseWorking},
-		{Running, true, PhaseWorking},
-		{Idle, true, PhaseFinished},
-		{Done, true, PhaseFinished},
-		{Stopped, false, PhaseFinished},
-		{Idle, false, PhaseAccept},
-		{Done, false, PhaseAccept},
+		{NeedsYou, PhaseNeeds},
+		{Error, PhaseNeeds},
+		{Running, PhaseWorking},
+		{Starting, PhaseWorking},
+		{Done, PhaseFinished},
+		{Idle, PhaseFinished},
+		{Stopped, PhaseFinished},
 	}
 	for _, c := range cases {
-		if got := PhaseOf(c.task, c.accepted); got != c.want {
-			t.Errorf("PhaseOf(%s, %v) = %s, want %s", c.task, c.accepted, got, c.want)
+		if got := PhaseOf(c.task); got != c.want {
+			t.Errorf("PhaseOf(%s) = %s, want %s", c.task, got, c.want)
 		}
 	}
 }
@@ -269,7 +264,7 @@ func TestBackgroundOf(t *testing.T) {
 	// an exited lead with a stale task: its task is not working
 	in := Signals{Process: ProcExited, Background: 1}
 	a := Agent{Role: RoleLead, State: StateOf(in), Background: BackgroundOf(in)}
-	if got := TaskState([]Agent{a}, false, false); got == Running {
+	if got := TaskState([]Agent{a}, false); got == Running {
 		t.Errorf("exited lead with a stale background task: task %s", got)
 	}
 }
@@ -301,7 +296,7 @@ func TestItemsOf(t *testing.T) {
 		if c.want > 0 {
 			want = NeedsYou
 		}
-		if got := TaskState([]Agent{{Role: RoleLead, State: Idle}, m}, false, true); got != want {
+		if got := TaskState([]Agent{{Role: RoleLead, State: Idle}, m}, true); got != want {
 			t.Errorf("%s: done task = %s, want %s", c.name, got, want)
 		}
 	}

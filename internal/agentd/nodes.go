@@ -56,7 +56,7 @@ type NodeRouter interface {
 }
 
 // Machine is a computer a team's agents run on, as the board shows it
-// (docs/archive/CONCEPTS-愿景-2026-11.md §3 "多机器的可视化"): the Hub itself ("local") or a node.
+// (CONCEPTS-愿景-2026-11 (git history) §3 "多机器的可视化"): the Hub itself ("local") or a node.
 // internal/nodes lists them and the team layer counts its agents on each
 // (team.Machine is this type).
 type Machine struct {

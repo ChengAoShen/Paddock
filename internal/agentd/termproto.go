@@ -80,10 +80,6 @@ type TermOpen struct {
 	NoCreate bool `json:"no_create,omitempty"`
 	// Readonly watches without typing or resizing.
 	Readonly bool `json:"readonly,omitempty"`
-	// SignIn and Home start a machine terminal that signs a program in
-	// (TermRequest's).
-	SignIn string `json:"signin,omitempty"`
-	Home   string `json:"home,omitempty"`
 }
 
 // Query is the WebSocket URL query for o.
@@ -99,10 +95,6 @@ func (o TermOpen) Query() url.Values {
 	if o.Readonly {
 		q.Set("readonly", "1")
 	}
-	if o.SignIn != "" {
-		q.Set("signin", o.SignIn)
-		q.Set("home", o.Home)
-	}
 	return q
 }
 
@@ -113,7 +105,6 @@ func termOpenFrom(r *http.Request) TermOpen {
 	o.Rows, _ = strconv.Atoi(q.Get("rows"))
 	o.NoCreate = q.Get("create") == "0" || q.Get("create") == "false"
 	o.Readonly = q.Get("readonly") == "1" || q.Get("readonly") == "true"
-	o.SignIn, o.Home = q.Get("signin"), q.Get("home")
 	return o
 }
 

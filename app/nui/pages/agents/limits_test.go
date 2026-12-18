@@ -17,7 +17,7 @@ func TestLimitLine(t *testing.T) {
 		pr        client.Program
 		want, tip string
 	}{
-		{client.Program{ID: "goose"}, "", ""},
+		{client.Program{ID: "goose"}, "未验证：还没在 Paddock 里跑过对话", ""}, // never run here (0.0.23: said)
 		{client.Program{ID: "openclaw", GatewayOnly: true}, "已接入额度池；请在它自己的应用里用，这里不能开对话", ""},
 		{client.Program{ID: "droid", SignIn: "a Factory account (run droid once and sign in)"}, "需要 Factory 账号（先运行一次 droid 并登录）", ""},
 		{client.Program{ID: "codewhale", NoMCP: true}, "没有团队工具：它不接受 MCP 服务器", ""},

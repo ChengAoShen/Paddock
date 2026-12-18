@@ -36,13 +36,9 @@ func TestCodexPoolCatalog(t *testing.T) {
 	m := fakeAs(t, "codex", "")
 	m.opts.Gateway = gw.URL
 
-	run := func(direct bool) (string, string) {
+	run := func() (string, string) {
 		ctx := context.Background()
-		model := "group/auto"
-		if direct {
-			model = ""
-		}
-		meta, ch := create(t, m, CreateRequest{Agent: "codex", Dir: t.TempDir(), Model: model, Direct: direct, Pool: !direct})
+		meta, ch := create(t, m, CreateRequest{Agent: "codex", Dir: t.TempDir(), Model: "group/auto", Pool: true})
 		nextEvent(t, ch, isKind(EventReady))
 		if err := m.Prompt(ctx, meta.ID, PromptRequest{Text: "launch CODEX_CONFIG"}); err != nil {
 			t.Fatal(err)
@@ -50,7 +46,7 @@ func TestCodexPoolCatalog(t *testing.T) {
 		return meta.ID, until(t, m, ch, "", isKind(EventTurnEnd))
 	}
 
-	id, pool := run(false)
+	id, pool := run()
 	path := filepath.Join(m.store.Dir(id), codexCatalogFile)
 	if !strings.Contains(pool, `"model_catalog_json=\"`+path+`\""`) {
 		t.Fatalf("pool session launched without the catalog:\n%s", pool)
@@ -71,9 +67,5 @@ func TestCodexPoolCatalog(t *testing.T) {
 	}
 	if got["group/auto"] != 272000 || got["gpt-6-luna"] != 272000 || got["claude/claude-opus-5-5"] != 1000000 || len(got) != 3 {
 		t.Errorf("catalog windows %v", got)
-	}
-
-	if _, direct := run(true); strings.Contains(direct, "model_catalog_json") {
-		t.Errorf("direct session given a catalog:\n%s", direct)
 	}
 }

@@ -364,11 +364,11 @@ func TestNoteLines(t *testing.T) {
 	}
 	nui.SetLang("zh")
 	defer nui.SetLang("en")
-	if got := noteText(&client.Note{Kind: "model_refused", Agent: "Codex", Title: "gpt-9"}); got != "Codex 无法切换到 gpt-9，仍在用 它自己的默认模型" {
+	if got := noteText(&client.Note{Kind: "model_refused", Agent: "Codex", Title: "gpt-9"}); got != "Codex 没能切换到 gpt-9，仍在用 它自己的默认模型" {
 		t.Errorf("zh: %q", got)
 	}
 	// Claude Code's own model words in the page's language, not its English.
-	if got := noteText(&client.Note{Kind: "model_refused", Agent: "Claude Code", Title: "fake-1", Detail: "Default (recommended)"}); got != "Claude Code 无法切换到 fake-1，仍在用 默认（推荐）" {
+	if got := noteText(&client.Note{Kind: "model_refused", Agent: "Claude Code", Title: "fake-1", Detail: "Default (recommended)"}); got != "Claude Code 没能切换到 fake-1，仍在用 默认（推荐）" {
 		t.Errorf("zh: %q", got)
 	}
 	if got := noteText(&client.Note{Kind: "model", Title: "Default (recommended)"}); got != "模型：默认（推荐）" {

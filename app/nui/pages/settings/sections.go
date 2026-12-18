@@ -7,7 +7,7 @@ import (
 	"paddock/app/nui"
 )
 
-// Settings is a directory of categories (docs/archive/PLAN-整修.md 2.4): on a
+// Settings is a directory of categories (PLAN-整修 (git history) 2.4): on a
 // desktop the directory at the left and the chosen category at the right,
 // each about one screen; on a phone one list, in the same order, each
 // category under its header. A category of fewer than 3 rows joins its

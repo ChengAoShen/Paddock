@@ -39,15 +39,16 @@ import (
 // View builds the graph of the workspace's agents; agents are those the
 // board's filters keep (all the workspace's when none filter; the
 // ancestors of those kept show as ghosts, for context). It returns its
-// root, which grows in its parent.
-func View(c *ui.Context, p *nui.Page, agents []client.Agent) ui.Element {
+// root, which grows in its parent. stopped are the agents of teams all
+// asleep (FilterAsleep), drawn in the folded Stopped region; nil for none.
+func View(c *ui.Context, p *nui.Page, agents []client.Agent, stopped map[string]bool) ui.Element {
 	// The canvas, and beside it the selected card's docked panel (panel.go).
 	outer := ui.Row(c).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch)
-	outer.Children(func() { canvas(c, p, agents, outer.LayoutBounds().W) })
+	outer.Children(func() { canvas(c, p, agents, stopped, outer.LayoutBounds().W) })
 	return outer
 }
 
-func canvas(c *ui.Context, p *nui.Page, agents []client.Agent, outerW float32) {
+func canvas(c *ui.Context, p *nui.Page, agents []client.Agent, stopped map[string]bool, outerW float32) {
 	k := nui.Tok(c)
 	w := p.Workspace()
 	root := ui.Box(c).Grow(1).MinHeight(0).MinWidth(0).Clip().Label(nui.T("Agent graph"))
@@ -128,7 +129,7 @@ func canvas(c *ui.Context, p *nui.Page, agents []client.Agent, outerW float32) {
 			go app.Update(func() {})
 		}
 	})
-	g.layout(agents)
+	g.layout(agents, stopped)
 	g.input()
 	g.timers()
 	g.build()

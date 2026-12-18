@@ -176,19 +176,3 @@ func TestPreferredAuth(t *testing.T) {
 		t.Errorf("kimi %q", got)
 	}
 }
-
-func TestSignInHomeOf(t *testing.T) {
-	p := t.TempDir()
-	home := filepath.Join(p, "accounts", "home-kimi", "20261215T000000Z")
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if !signInHomeOf(p, "home-kimi", home) {
-		t.Error("a managed home refused")
-	}
-	for _, bad := range []string{filepath.Join(p, "accounts", "home-kimi"), filepath.Join(p, "accounts", "claude", "x"), "/tmp", filepath.Join(home, "sub")} {
-		if signInHomeOf(p, "home-kimi", bad) {
-			t.Errorf("%s taken", bad)
-		}
-	}
-}

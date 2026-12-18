@@ -4,7 +4,7 @@ import "paddock/internal/store"
 
 // A deadline (store.Deadline) bound to a team's task (one given in New
 // conversation, or one the plan fired) follows the task: when the lead
-// reports the task done, or the person accepts it, the deadline is done;
+// reports the task done, the deadline is done;
 // when the lead reports it failed, it has failed. A deadline
 // already over (done, failed, canceled) stays as it is.
 

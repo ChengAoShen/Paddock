@@ -47,12 +47,14 @@ type Menu struct {
 	err     string
 	fp      nui.FolderPicker
 	browsed bool   // 打开文件夹 opened the folder browser once
+	asking  bool   // 打开文件夹 waits on this computer's folder dialog
 	x       more   // New conversation's More options (more.go)
 	made    made   // what a failed Start got done (a retry reuses it)
 	rename  string // a template's id while its name is edited in the list
 	name    string // and the name
 	paste   bool   // "Paste a shared template…" was chosen: read the clipboard
 	hooks   Hooks
+	only    string // "projects": the list shows only New project's rows
 }
 
 // Hooks are what a page's own menu adds to the shared one: the Graph's
@@ -107,9 +109,24 @@ func (s *Menu) SetHooks(h Hooks) { s.hooks = h }
 // Picker draws the folder picker New project opened, and says whether it
 // is open (the menu waits under it).
 func (s *Menu) Picker(c *ui.Context, p *nui.Page, w *client.Workspace) bool {
+	return s.picker(c, p, w)
+}
+
+// picker draws the folder picker over the menu. Open a folder is the
+// picker itself: closed without a folder, the New menu shows again
+// (0.0.23, C10). The typed-path form is only for a Hub whose folders can
+// be neither listed nor chosen with this computer's dialog.
+func (s *Menu) picker(c *ui.Context, p *nui.Page, w *client.Workspace) bool {
+	was := s.fp.IsOpen()
 	s.fp.Dialog(c, p, w)
+	if was && !s.fp.IsOpen() && s.pane == "folder" && strings.TrimSpace(s.path) == "" && !s.busy {
+		s.backToMenu()
+	}
 	return s.fp.IsOpen()
 }
+
+// backToMenu leaves a pane for the menu's list (a folder not chosen).
+func (s *Menu) backToMenu() { s.pane, s.err, s.busy, s.browsed, s.asking = "", "", false, false, false }
 
 // Body draws the menu's list or form, in the panel the page gives it.
 func (s *Menu) Body(c *ui.Context, p *nui.Page, w *client.Workspace) {
@@ -144,8 +161,7 @@ func layer(c *ui.Context, p *nui.Page) {
 	if w == nil {
 		return
 	}
-	s.fp.Dialog(c, p, w)
-	if s.fp.IsOpen() {
+	if s.picker(c, p, w) || !s.open {
 		return // the menu waits under the folder picker
 	}
 	body := func() { s.Body(c, p, w) }
@@ -204,6 +220,10 @@ func (s *Menu) reset(p *nui.Page, at nui.NewAt) {
 		s.setPane(w, "under")
 	case at.Prompt != "":
 		s.setPane(w, "conv")
+	case at.Pane == "projects" && s.canDraft(p):
+		s.only = "projects" // the list, New project's rows only
+	case at.Pane == "projects":
+		s.setPane(w, "folder") // the phone: no list of drafts to pick from
 	case at.Pane != "":
 		s.setPane(w, at.Pane)
 	}
@@ -326,12 +346,15 @@ func (s *Menu) rows(p *nui.Page, w *client.Workspace) []row {
 			rows = append(added, rows[:n]...)
 		}
 	}
+	if s.only == "projects" {
+		rows = slices.DeleteFunc(rows, func(r row) bool { return r.key != "folder" && r.key != "empty" && r.key != "clone" })
+	}
 	q := strings.ToLower(strings.TrimSpace(s.q))
 	if q == "" {
 		return rows
 	}
 	var out []row
-	if s.hooks.Typed != nil && s.canDraft(p) {
+	if s.hooks.Typed != nil && s.canDraft(p) && s.only == "" {
 		out = rowsOf(s.hooks.Typed(q))
 	}
 	for _, r := range rows {
@@ -599,20 +622,23 @@ func (s *Menu) projectPane(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	title := map[string]string{"folder": nui.T("Open a folder…"), "empty": nui.T("New empty folder…"), "clone": nui.T("Clone a git URL…")}[s.pane]
 	s.head(c, strings.TrimSuffix(title, "…"))
 	// 打开文件夹: a folder picked is the project, made at once (no Add to
-	// press after it). The menu opens straight on the folder browser; the
-	// typed path below stays for where the browser is no help (cancel to
-	// it). A new empty folder and a clone still need their name or URL.
+	// press after it). It asks for the folder straight away, with this
+	// computer's own dialog or the Hub's folder browser; no folder, and the
+	// New menu shows again (C10). The typed path below is only for where
+	// neither can ask. A new empty folder and a clone still need their name
+	// or URL.
 	picked := func(dir string) {
-		s.path, s.open = dir, true
+		s.path, s.open, s.asking = dir, true, false
 		if s.pane == "folder" && strings.TrimSpace(dir) != "" {
 			s.makeProject(p, w)
 		}
 	}
 	if s.pane == "folder" && !s.browsed {
 		s.browsed = true
-		if _, ok := nui.FolderLister(p, w); ok && !s.fp.NoList {
-			s.fp.Open(p, w, "", s.path, picked)
-		}
+		s.asking = s.fp.Choose(p, w, "", s.path, picked, s.backToMenu)
+	}
+	if s.pane == "folder" && (s.asking || s.fp.IsOpen()) {
+		return // the dialog or the browser asks; nothing typed under it
 	}
 	pathRow := func(field func()) {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {

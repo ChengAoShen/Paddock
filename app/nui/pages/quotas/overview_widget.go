@@ -16,9 +16,7 @@ import (
 // The quota widget on the Overview (SPEC §2.1): at 1×1 the tightest
 // account's percent left, its name and which window; narrow, each account
 // on three lines (name; the 5-hour bar; the weekly bar); three columns
-// and three rows wide and up, the pool's averages on top. Drawn as the
-// Quotas page's ① is (0.0.22): by vendor, the own login named 本机登录,
-// and under each vendor who its next conversation uses.
+// and three rows wide and up, the pool's averages on top.
 
 func init() {
 	nui.RegisterWidgetKind(nui.WidgetKind{
@@ -81,23 +79,7 @@ func tightLine(o ovAcc) string {
 	return nui.T("This week left · tightest")
 }
 
-func ovName(a client.Account) string {
-	if a.Own {
-		return nui.T("Own login")
-	}
-	return cmp.Or(a.Label, a.Provider, a.ID)
-}
-
-// ovKindRank orders the widget's vendors as the Quotas page's ①: those
-// run direct first.
-func ovKindRank(kind string) int {
-	for i, d := range directKinds {
-		if d.kind == kind {
-			return i
-		}
-	}
-	return len(directKinds)
-}
+func ovName(a client.Account) string { return cmp.Or(a.Label, a.Provider, a.ID) }
 
 func ovReset(at, now time.Time) string {
 	if at.IsZero() {
@@ -118,7 +100,7 @@ func ovQuotaWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) 
 	accs := ovAccounts(w, now)
 	k := nui.Tok(c)
 	if len(accs) == 0 {
-		nui.Note(c, nui.T("No accounts with a quota yet."))
+		kit.WidgetEmpty(c, p.Phone, nui.T("No accounts with a quota yet."))
 		return
 	}
 	t := accs[0]
@@ -192,32 +174,7 @@ func ovQuotaWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) 
 		})
 	}
 	capN := max(1, int(room/72))
-	list := slices.Clone(accs[:min(capN, len(accs))])
-	slices.SortStableFunc(list, func(x, y ovAcc) int { return ovKindRank(x.a.Kind) - ovKindRank(y.a.Kind) })
-	kind := ""
-	for _, a := range list {
-		if a.a.Kind != kind && ww >= 2 && len(list) > 1 {
-			kind = a.a.Kind
-			name, _ := vendorOf(kind)
-			for _, d := range directKinds {
-				if d.kind == kind {
-					name = d.program
-				}
-			}
-			next := ""
-			if pick, ok := client.DirectFor(w, kind); ok {
-				if n, ok := pick.NextAccount(); ok {
-					next = nui.T("Next: {0}", cmp.Or(map[bool]string{true: nui.T("Own login")}[n.Own], n.Label))
-				}
-			}
-			kit.Row(c.Key("k:" + kind)).Gap(6).Children(func() {
-				ui.Text(c, cmp.Or(name, kind)).FontSize(nui.FS2xs).FontWeight(600).TextColor(k.Text3).SingleLine()
-				if next != "" {
-					ui.Spacer(c)
-					kit.Faint(c, next).MaxWidth(160)
-				}
-			})
-		}
+	for _, a := range accs[:min(capN, len(accs))] {
 		row := kit.ListRow(c.Key(a.a.ID)).Column().AlignItems(ui.Stretch).Gap(4).Padding(4, 6).Label(ovName(a.a))
 		if row.Clicked() {
 			open(a.a)

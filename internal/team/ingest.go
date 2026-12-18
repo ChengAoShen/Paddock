@@ -169,6 +169,7 @@ func (h *Hub) ingestEvent(e agentd.Event, replay bool) {
 		var res agentd.Resolution
 		if !replay && json.Unmarshal(e.Data, &res) == nil && res.ID != "" {
 			h.forgetEscalation(res.ID) // escalated or not: nothing to keep once it ended
+			h.forgetTold(res.ID)
 		}
 	case agentd.EventSession:
 		var meta agentd.Meta
@@ -211,9 +212,6 @@ func (h *Hub) ingestEvent(e agentd.Event, replay bool) {
 		_ = json.Unmarshal(e.Data, &p)
 		if !p.Steered { // a steered prompt belongs to the turn that runs
 			st.turn++
-		}
-		if at := h.acceptedAt(row.Team); !at.IsZero() && e.Time.After(at) {
-			h.reopen(row.Team) // new work: no longer accepted (accept.go)
 		}
 		msg := store.Message{Session: e.Session, Role: "user", Agent: row.Agent, Model: st.model, Checkpoint: st.checkpoint,
 			Turn: st.turn, SeqFrom: e.Seq, SeqTo: e.Seq, Created: e.Time}
@@ -272,6 +270,9 @@ func (h *Hub) ingestEvent(e agentd.Event, replay bool) {
 			// store holds no copy to go stale; this only tells the team.
 			h.TeamEvent(row.Team, "status", map[string]string{"session": e.Session, "name": row.Name, "status": s.Status})
 			h.statusChanged(e.Session, s.Status)
+			if !replay {
+				h.tellDelegates() // a delegator free again answers what waited on the person meanwhile
+			}
 			switch s.Status {
 			case agentd.StatusIdle:
 				if replay {

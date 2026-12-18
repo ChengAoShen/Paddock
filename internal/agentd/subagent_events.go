@@ -52,14 +52,10 @@ const subagentFileWait = 10 * time.Second
 var subagentPoll = time.Second
 
 // claudeHomes are the Claude Code homes a session's sub-agents' files may
-// be in: the account's it runs on, and the default one, which every
-// account's shares its projects with (providers.ShareHistory).
+// be in: the default one, which every account's home shares its projects
+// with (providers.ShareHistory).
 var claudeHomes = func(meta Meta) []string {
-	var homes []string
-	if a := meta.Account; a != nil && a.Home != "" {
-		homes = append(homes, a.Home)
-	}
-	return append(homes, providers.DefaultHome("claude"))
+	return []string{providers.DefaultHome("claude")}
 }
 
 // SubagentID is the id the Hub gives the sub-agent that tool call call of

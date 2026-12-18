@@ -115,10 +115,13 @@ type Hub struct {
 	// escalated: approvals an answerer sent on to the person.
 	escMu     sync.Mutex
 	escalated map[string]bool
-	qcond     *sync.Cond
-	queue     []agentd.Event
-	closed    bool
-	done      chan struct{}
+	// told: the delegator each assigned item was told about (id → its
+	// session), so an item that becomes an agent's later is told then.
+	told   map[string]string
+	qcond  *sync.Cond
+	queue  []agentd.Event
+	closed bool
+	done   chan struct{}
 
 	mu          sync.Mutex
 	state       map[string]*ingestState

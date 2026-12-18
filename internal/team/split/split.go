@@ -17,7 +17,7 @@ import (
 	"paddock/internal/store"
 )
 
-// Split (docs/archive/CONCEPTS-愿景-2026-11.md §5.1): a conversation is cut into lines of
+// Split (CONCEPTS-愿景-2026-11 (git history) §5.1): a conversation is cut into lines of
 // work, each handed to the agent that suits it, with only the context it
 // needs (a context pack) instead of the whole history; the lines fold
 // back into the original conversation as cards and can be rejoined.

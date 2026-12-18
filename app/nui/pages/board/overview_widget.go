@@ -75,8 +75,6 @@ func needAction(it client.AttentionItem) string {
 		return nui.T("Wants to")
 	case client.AttentionMessage:
 		return nui.T("New message")
-	case client.AttentionReview:
-		return nui.T("To accept")
 	case client.AttentionDeadlineRisk:
 		return nui.T("Deadline")
 	}
@@ -86,10 +84,7 @@ func needAction(it client.AttentionItem) string {
 // needRoute is where an item's own button goes when it is not answered
 // here.
 func needRoute(it client.AttentionItem) string {
-	switch {
-	case it.Kind == client.AttentionReview && it.DeliverableID != "":
-		return "/deliverables/" + url.PathEscape(it.DeliverableID)
-	case it.SessionID != "":
+	if it.SessionID != "" {
 		return "/session/" + url.PathEscape(it.SessionID)
 	}
 	return "/reports" // its 需要你 section
@@ -134,25 +129,37 @@ func needPopOf(a *nui.App) *needPop {
 	return nui.StateOf(a, "board.needpop", func() *needPop { return &needPop{} })
 }
 
-// needButton is an item's own button: Allow answers it here; the others
-// go to it.
+// needButton is an item's own button: Allow answers a plain request here
+// (what "Allow all" may answer, Approval.Batchable); a dangerous one, a
+// mode request, a confirm item or a workflow limit opens its card, to be
+// answered there; the others go to it.
 func needButton(c *ui.Context, p *nui.Page, w *client.Workspace, it client.AttentionItem) {
-	if it.Kind == client.AttentionApproval && it.SubKind != "question" && it.ApprovalID != "" && nui.Can(w, "approve") {
+	_, card := needApproval(w, it)
+	if quickAllow(w, it) && nui.Can(w, "approve") {
 		if nui.Btn(c, nui.T("Allow"), "", nui.BtnPrimary, nui.BtnXs).Clicked() {
 			approvals.AnswerWith(p, client.AnswerInput{ID: it.ApprovalID, Decision: "allow_once"})
 		}
 		return
 	}
 	label := nui.T("Open")
-	switch {
-	case it.SubKind == "question":
+	if it.SubKind == "question" {
 		label = nui.T("Answer")
-	case it.Kind == client.AttentionReview:
-		label = nui.T("Accept")
 	}
 	if nui.Btn(c, label, "", nui.BtnDefault, nui.BtnXs).Clicked() {
+		if card {
+			pop := needPopOf(p.App)
+			pop.id, pop.open = it.ID, true
+			return
+		}
 		p.Go(needRoute(it))
 	}
+}
+
+// quickAllow: the item is a plain request "Allow all" may answer, so
+// its row's Allow answers it at once.
+func quickAllow(w *client.Workspace, it client.AttentionItem) bool {
+	ap, ok := needApproval(w, it)
+	return ok && ap.Batchable() && !it.HighRisk
 }
 
 func needsWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
@@ -163,7 +170,7 @@ func needsWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 			kit.Stat(c, "0", ui.Color{}, nui.T("All clear"))
 			return
 		}
-		nui.Note(c, nui.T("All clear"))
+		kit.WidgetEmpty(c, p.Phone, nui.T("All clear"))
 		return
 	}
 	if ww == 1 && hh == 1 {
@@ -312,7 +319,7 @@ func runningWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) 
 			kit.Stat(c, "0", ui.Color{}, nui.T("No agents running"))
 			return
 		}
-		nui.Note(c, nui.T("No agents running"))
+		kit.WidgetEmpty(c, p.Phone, nui.T("No agents running"))
 		return
 	}
 	if ww == 1 && hh == 1 {
@@ -338,9 +345,11 @@ func runningWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) 
 		avatars = 10
 	}
 	for i, t := range tasks {
-		cost := float32(96)
+		// a task's block as drawn (about 70, and 92 with a needs line),
+		// with a little room to spare: the phone's draft D shows two
+		cost := float32(84)
 		if len(t.Needs) > 0 {
-			cost = 118
+			cost = 104
 		}
 		if budget < cost && i > 0 {
 			break
@@ -441,7 +450,6 @@ func boardColsWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int
 	}{
 		{nui.T("Needs you"), counts[client.PhaseNeeds], k.Orange},
 		{nui.T("In progress"), counts[client.PhaseWorking], k.Green},
-		{nui.T("To accept"), counts[client.PhaseAccept], k.Accent},
 		{nui.T("Finished"), counts[client.PhaseFinished], k.Text3},
 	}
 	if ww == 1 {

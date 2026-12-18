@@ -13,7 +13,6 @@ import (
 
 	"paddock/internal/acp"
 	"paddock/internal/agentd"
-	"paddock/internal/hubtext"
 	"paddock/internal/mcpbus"
 	"paddock/internal/store"
 )
@@ -572,13 +571,11 @@ func (h *Hub) waitForMessage(ctx context.Context, me store.Session, timeout int,
 
 // ForPerson says whether a message in the person's inbox is addressed to
 // them, not a copy of a member's report to whoever gave it its task
-// (doReport puts every report there for the record). A copy's blocked or
-// failed report still is: the person may be the one to unblock it.
+// (doReport puts every report there for the record). A copy is never for
+// the person, a blocked or failed one included: a teammate's report and
+// its requests go to whoever gave it the task first (0.0.23).
 func ForPerson(m store.BusMessage) bool {
-	if m.To == store.ToHuman || m.To == "" {
-		return true
-	}
-	return m.Kind == "report" && hubtext.IsReportOf(m.Text, "blocked", "failed")
+	return m.To == store.ToHuman || m.To == ""
 }
 
 func (h *Hub) share(me store.Session, to, path, snippet, note string) (mcpbus.Result, error) {

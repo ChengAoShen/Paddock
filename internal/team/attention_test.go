@@ -58,7 +58,8 @@ func TestHubAttentionFourClassesAndRedLines(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Second team: finished & unaccepted -> Review!
+	// Second team: finished work. There is no acceptance (0.0.23): it is
+	// not in Attention.
 	if _, err := e.h.db.CreateTeam(store.Team{ID: "team2", Project: proj.ID, Title: "Build report", Name: "Build report", Lead: "s_done", Status: "active"}); err != nil {
 		t.Fatal(err)
 	}
@@ -70,8 +71,9 @@ func TestHubAttentionFourClassesAndRedLines(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Third team: finished & ALREADY ACCEPTED -> MUST NOT appear in Attention!
-	if _, err := e.h.db.CreateTeam(store.Team{ID: "team3", Project: proj.ID, Title: "Accepted work", Name: "Accepted work", Lead: "s_acc", Status: "active"}); err != nil {
+	// Third team: its lead reported done; a late failed report MUST NOT
+	// appear in Attention!
+	if _, err := e.h.db.CreateTeam(store.Team{ID: "team3", Project: proj.ID, Title: "Done work", Name: "Done work", Lead: "s_acc", Status: store.TeamDone}); err != nil {
 		t.Fatal(err)
 	}
 	if err := putLive(e.h, store.Session{
@@ -80,12 +82,8 @@ func TestHubAttentionFourClassesAndRedLines(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.h.Accept("team3", true); err != nil {
-		t.Fatal(err)
-	}
-
 	if _, err := e.h.db.UpdateSession("s_acc", func(row *store.Session) {
-		row.ReportStatus, row.ReportSummary = "failed", "late report after acceptance"
+		row.ReportStatus, row.ReportSummary = "failed", "late report after done"
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +150,6 @@ func TestHubAttentionFourClassesAndRedLines(t *testing.T) {
 		"approval:ap_routine",
 		"blocked:s_blocked",
 		"deadline:ev1",
-		"review:team:team2",
 	}
 	if len(got) != len(wantIDs) {
 		t.Fatalf("got %d attention items (%+v), want %d (%v)", len(got), got, len(wantIDs), wantIDs)
@@ -165,9 +162,9 @@ func TestHubAttentionFourClassesAndRedLines(t *testing.T) {
 	if !got[0].HighRisk || got[1].HighRisk {
 		t.Errorf("high risk ordering wrong: [0]=%v [1]=%v", got[0].HighRisk, got[1].HighRisk)
 	}
-	// The Hub says which items wait on the person: all but the review.
+	// The Hub says which items wait on the person: all of these.
 	for _, it := range got {
-		if it.NeedsYou != (it.Kind != AttentionReview) {
+		if !it.NeedsYou {
 			t.Errorf("%s: needs_you %v", it.ID, it.NeedsYou)
 		}
 	}

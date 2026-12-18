@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"regexp"
 	"strings"
 
@@ -127,6 +128,31 @@ func noteLine(c *ui.Context, it *client.Item) {
 		row.Children(func() {
 			nui.Icon(c, iconOr(noteIcon, n.Kind, "bell"), 12).TextColor(col)
 			ui.Text(c, noteText(n)).FontSize(nui.FSXs).TextColor(col).Shrink(1)
+		})
+	})
+}
+
+// compatLine is "This turn ran in Compatible mode · reason: …" (the pool's
+// Claude Code ran the turn as -p) with Retry: the interactive mode is
+// tried again and the turn sent again.
+func compatLine(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
+	k := nui.Tok(c)
+	ui.Row(c).Justify(ui.Center).Children(func() {
+		ui.Row(c).Gap(5).Padding(2, 10).Shrink(1).MinWidth(0).Children(func() {
+			nui.Icon(c, "bell", 12).TextColor(k.Text3)
+			ui.Text(c, noteText(it.Note)).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(1)
+			if nui.Btn(c, nui.T("Retry"), "restore", nui.BtnGhost, nui.BtnSm).Tooltip(nui.T("Try Save mode again and send this turn again")).Clicked() {
+				id := st.id
+				p.App.Do(func(ctx context.Context, s client.Source) error {
+					r, ok := s.(interface {
+						RetryInteractive(ctx context.Context, sessionID string) error
+					})
+					if !ok {
+						return client.ErrUnsupported
+					}
+					return r.RetryInteractive(ctx, id)
+				}, func() { p.App.Reload("session:" + id) })
+			}
 		})
 	})
 }

@@ -16,7 +16,7 @@ var devinAgent = &Agent{
 	MinVersion: "3000.14.30821",
 	// Devin enforces its own modes; its ask is read-only, the nearest it
 	// has to asking before edits.
-	Modes: &ModeMap{Ask: []string{"ask"}, Edit: []string{"accept-edits"}, Auto: []string{"smart"}, Bypass: []string{"bypass"}, OwnModes: true},
+	Modes: &ModeMap{Ask: []string{"ask"}, Edit: []string{"accept-edits"}, Auto: []string{"smart"}, Bypass: []string{"bypass"}, OwnModes: true, AskReadOnly: true},
 	Install: []Installer{
 		{Via: "script", OS: unix, Cmd: "curl -fsSL https://cli.devin.ai/install.sh | bash"},
 		{Via: "script", OS: []string{"windows"}, Cmd: "irm https://cli.devin.ai/install.ps1 | iex"},

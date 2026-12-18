@@ -115,6 +115,11 @@ func (g *gview) statusTag(a *client.Agent, fs float32) {
 		return
 	}
 	if n := g.approvals[a.ID]; n > 0 {
+		if g.lod != LodFar && len(client.AttentionForSession(g.w, a.ID)) > 0 {
+			// The orange bubble over the card says it (bubble): not its
+			// count again in here (需要你处理 · 3 over a 3).
+			return
+		}
 		words := nui.T("Awaiting approval · {0}", n)
 		if g.tight {
 			// The count alone (the card's orange ring says what it

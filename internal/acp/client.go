@@ -56,6 +56,13 @@ type WriteAsker interface {
 	AskWrite(ctx context.Context, req WriteTextFileRequest) error
 }
 
+// RuleChecker is a Handler that answers RuleCheckMethod: whether a rule
+// of the client's refuses a tool call the agent is about to run without
+// asking (its own mode allows it).
+type RuleChecker interface {
+	RuleCheck(ctx context.Context, req RuleCheckRequest) (RuleCheckResponse, error)
+}
+
 // TerminalWatcher is a Handler that also wants the output of the commands
 // the agent runs in terminals (terminal/create) as it comes: out is what
 // came since the last call, exit is set with the last one. Calls for one
@@ -694,6 +701,16 @@ func (c *Client) serve(ctx context.Context, method string, params json.RawMessag
 			return nil, err
 		}
 		return c.elicit(ctx, req)
+	case RuleCheckMethod:
+		var req RuleCheckRequest
+		if err := decode(&req); err != nil {
+			return nil, err
+		}
+		rc, ok := c.opts.Handler.(RuleChecker)
+		if !ok {
+			return nil, &RPCError{Code: CodeMethodNotFound, Message: "method not found: " + method}
+		}
+		return rc.RuleCheck(ctx, req)
 	case "fs/read_text_file":
 		var req ReadTextFileRequest
 		if err := decode(&req); err != nil {

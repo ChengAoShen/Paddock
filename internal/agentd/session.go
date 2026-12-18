@@ -154,15 +154,15 @@ type Session struct {
 	// (signin.go); adopt: when the user lets it go on, the next turn that
 	// goes through makes the current sign-in the session's.
 	signInHold, adopt bool
-	// moving: the session is about to be started again on another account
-	// or way to its model (accounts.go): nothing queued starts meanwhile.
+	// moving: the session is about to be started again on another way to
+	// its model (reroute.go): nothing queued starts meanwhile.
 	moving bool
 	// retired: stopped and its last state saved (shutdown); save does
 	// nothing after.
 	retired bool
-	// routeModel is a model of another way chosen while a turn ran (a
-	// model of another vendor for a direct session, the program's own for
-	// one through the gateway): the session moves to it when the turn ends.
+	// routeModel is a model of another way chosen while a turn ran (one
+	// only the pool serves, for a session on its program's own sign-in):
+	// the session moves to it when the turn ends.
 	routeModel string
 	// allow: the session waits for allowance (allowance.go) until the
 	// timer sends the agent on.
@@ -209,11 +209,18 @@ type Session struct {
 	turnBreak bool
 	// goalImages go with the prompt that starts the goal set last.
 	goalImages []Attachment
+	// compatPrompt is the prompt of the latest turn the pool's Claude Code
+	// ran in Compatible mode, for Retry (claudeask.go).
+	compatPrompt *PromptRecord
 
 	wake       chan struct{}
 	quit       chan struct{}
 	memberStop chan struct{} // non-nil while a reclaim stop is in progress
 	loading    atomic.Bool   // session/load is replaying history
+	// enforce: Paddock runs the session's edit and bypass modes, not the
+	// program, so that a reject rule that could reach it holds
+	// (modeAgent, rulecheck.go).
+	enforce atomic.Bool
 }
 
 func newSession(m *Manager, a Agent, meta Meta) (*Session, error) {
@@ -225,8 +232,10 @@ func newSession(m *Manager, a Agent, meta Meta) (*Session, error) {
 	a = withModeEnforcement(a, meta)
 	goalRestarted(&meta)
 	meta.markStatus(meta.Status, meta.Updated) // started or resumed (history.go)
-	return &Session{m: m, agent: a, meta: meta, log: f, seq: last, subs: map[chan Event]struct{}{},
-		wake: make(chan struct{}, 1), quit: make(chan struct{}), calls: map[string]acp.ToolCall{}}, nil
+	s := &Session{m: m, agent: a, meta: meta, log: f, seq: last, subs: map[chan Event]struct{}{},
+		wake: make(chan struct{}, 1), quit: make(chan struct{}), calls: map[string]acp.ToolCall{}}
+	s.enforce.Store(m.mustEnforce(a, meta))
+	return s, nil
 }
 
 // Meta is a copy of the session's description.
@@ -427,6 +436,9 @@ func (s *Session) start(resume bool) {
 	s.bypassRun = hasBypassArgs(s.agent, meta)
 	s.mu.Unlock()
 	launch := sl.Launch
+	if s.agent.Native == "claude" && s.m.rejectCouldReach(meta) {
+		launch.SetRulesReach() // its hook refuses while agentd can't be asked
+	}
 	poolList := sl.PoolList
 	client, err := acp.Start(acp.Options{
 		Command: sl.Command, Args: sl.Args,

@@ -90,8 +90,21 @@ func (s *Session) turn(p PromptRecord) {
 	// Out of allowance: the gateway ended the turn (whatever the agent
 	// made of it) and the session waits until the allowance is back.
 	var wait *AllowanceWait
+	// A question the pool's Claude Code asks: the gateway ended the turn,
+	// and the person answers it (claudeask.go).
+	var asked *gatewayClaudeQuestion
 	if cancelled := err == nil && res.StopReason == acp.StopCancelled; !cancelled {
 		wait = s.allowanceAfter(started)
+		if wait == nil {
+			asked = s.claudeQuestionTurn(started)
+		}
+		if asked == nil {
+			s.compatAfter(started, p)
+		}
+	}
+	if asked != nil {
+		end["error_kind"] = ErrorKindClaudeQuestion
+		end["question"] = asked.ID
 	}
 	if wait != nil {
 		end["error_kind"] = ErrorKindAllowance
@@ -100,42 +113,24 @@ func (s *Session) turn(p PromptRecord) {
 			end["error"] = wait.Message
 		}
 	}
-	// A direct session on an account that ran out moves to the next one
-	// once the turn has ended (moveTo), or waits for the first one back.
-	var moveTo *directAcct
-	var ranOut *Outage
-	if err != nil {
+	if err != nil && asked != nil {
+		end["error"] = err.Error() // said by the question's line, not shown
+	} else if err != nil {
 		end["error"] = err.Error()
 		if refusal(err) {
 			end["error_kind"] = acp.ErrorKindAccount
-			if !s.refusedAfterMove(p) {
-				s.refused(p, err)
-			}
+			s.refused(p, err)
 		} else if wait == nil && quotaError(err.Error()) {
+			// Refused for want of allowance, and nothing holds the
+			// session until it is back (the vendor's own limit on the
+			// program's own sign-in): it says so and waits for the person.
 			o := s.exhausted(err.Error(), "turn")
-			if to, w := s.directRanOut(o); to != nil {
-				moveTo, ranOut = to, o
-				s.mu.Lock()
-				s.moving = true // held until it is started again there
-				s.mu.Unlock()
-				end["error_kind"] = ErrorKindAllowance
-			} else if w != nil {
-				wait = w
-				end["error_kind"] = ErrorKindAllowance
-				end["allowance"] = w
-			} else {
-				// Refused for want of allowance, and nothing holds the
-				// session until it is back (the vendor's own limit, an
-				// account the person keeps): it says so and waits for the
-				// person.
-				o.Running = true
-				end["error_kind"] = ErrorKindQuota
-				end["outage"] = o
-				s.setOutage(o)
-			}
+			o.Running = true
+			end["error_kind"] = ErrorKindQuota
+			end["outage"] = o
+			s.setOutage(o)
 		}
 	} else {
-		s.turnWent()
 		if wait == nil && res.StopReason != acp.StopCancelled {
 			s.clearOutage(started)
 		}
@@ -170,11 +165,11 @@ func (s *Session) turn(p PromptRecord) {
 	s.endTurnCalls() // what the turn left open ends with it (opencalls.go)
 	s.publish(EventTurnEnd, end)
 	s.save()
-	if moveTo == nil {
-		s.directTurned() // its account's usage is read (a move read it already)
+	if asked != nil && !stopped {
+		s.claudeAsks(*asked)
 	}
 	if !stopped {
-		s.afterTurn(moveTo, ranOut) // another account, now the turn is over
+		s.afterTurn() // another way to its model, now the turn is over
 	}
 	if !stopped {
 		var reason string

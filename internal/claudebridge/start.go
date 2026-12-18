@@ -236,6 +236,11 @@ func toolArgs(web bool) []string {
 // (r.resumed); when it can't, the run starts fresh, and the session is
 // dropped.
 func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []map[string]any, reason string) (*run, error) {
+	if q, ok := b.askingFor(t.ConfigDir, callerOf(ctx).Session); ok && b.interactive() {
+		// the account's Claude Code waits on the person (question.go): no
+		// other process asks it again, and no -p run goes round it
+		return nil, &questionErr{q}
+	}
 	bin, err := b.binary()
 	if err != nil {
 		return nil, err
@@ -332,6 +337,21 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 	}
 	if why == "" {
 		tp, err := startTUI(ctx, bin, args, env, t.ConfigDir, tmp, r.listed, r.stderr, resumeID)
+		if qe := claudetui.AsQuestion(err); qe != nil && tp != nil {
+			// the person's to answer: the process is kept for it, with
+			// its place and folder, until it ends (question.go)
+			unregister()
+			if resumeID != "" {
+				b.addSuspended(resume) // the next turn may resume it yet
+			}
+			ok = true
+			q := b.hold(t.ConfigDir, callerOf(ctx).Session, tp.Driver, qe.Text, func() {
+				tp.askedDone()
+				os.RemoveAll(tmp)
+				release()
+			})
+			return nil, &questionErr{q}
+		}
 		if err != nil && resumeID != "" && ctx.Err() == nil {
 			b.opt.Log.Info("claude bridge: the suspended session couldn't be resumed; a new run is told the conversation", "account",
 				accountName(t.ConfigDir), "err", firstLine(err.Error()))
@@ -367,7 +387,7 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 		resumeID = ""
 	}
 	dropResume()
-	if p == nil && why != whyImages && why != whyUntaken {
+	if p == nil && why != whyImages && why != whyImageKind && why != whyUntaken {
 		// a turn with images, or whose message wasn't taken, says nothing
 		// of how the account's runs go
 		b.setMode(t.ConfigDir, RunMode{Mode: ModePrint, Why: why, Version: version})
@@ -401,7 +421,8 @@ func (b *Bridge) start(ctx context.Context, t Turn, resume *suspended, prompt []
 			}
 			return nil, err
 		}
-		p, r.resumed = pp, resumeID != ""
+		p, r.resumed, r.printWhy = pp, resumeID != "", why
+		r.printOnce = why == whyImages || why == whyImageKind || why == whyUntaken
 	}
 	ok = true
 	r.mu.Lock()
@@ -449,19 +470,19 @@ func (b *Bridge) printWhy(t Turn, version string, prompt []map[string]any) strin
 	if why := b.tuiResting(t.ConfigDir, version); why != "" {
 		return why
 	}
-	if b.imagesPrint(t.ConfigDir, version, prompt) {
-		return whyImages
+	if imagesPrint(prompt) {
+		return whyImageKind
 	}
 	return ""
 }
 
 // imagesPrint says a message with these blocks goes to -p: it has an image
 // the interactive mode can't be pasted (one by URL, or of a type its
-// prompt doesn't take), or any image while the account's interactive mode
-// didn't take one a while ago (imagesOff). Such a turn's run is -p, and
-// goes on as -p with its conversation (magpie's keepsPrint); the
-// account's other runs aren't.
-func (b *Bridge) imagesPrint(configDir, version string, blocks []map[string]any) bool {
+// prompt doesn't take). Such a turn's run is -p; the conversation's next
+// turn that has none goes back to the interactive mode (findIdle). An
+// image that could be pasted and wasn't sends only its own turn to -p
+// (Serve): the account's next image is pasted again.
+func imagesPrint(blocks []map[string]any) bool {
 	if !hasImage(blocks) {
 		return false
 	}
@@ -475,7 +496,7 @@ func (b *Bridge) imagesPrint(configDir, version string, blocks []map[string]any)
 			return true
 		}
 	}
-	return b.imagesOff(configDir, version)
+	return false
 }
 
 // cwdNote is what a run's instructions add when the folder it runs in

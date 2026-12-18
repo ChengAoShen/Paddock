@@ -158,16 +158,6 @@ func TestForkAndRewind(t *testing.T) {
 	}
 }
 
-// A rewind starts in Compatible mode: Claude Code cuts a conversation
-// only in print mode.
-func TestRewindRunsCompatible(t *testing.T) {
-	s := newSession(&agent{opts: Options{StateFile: filepath.Join(t.TempDir(), "m.json")}}, "id", t.TempDir(), nil)
-	s.runMode, s.resumeAt, s.prompted = RunSave, "msg-1", true
-	if save, why := s.saveMode(nil); save || why != whyRewind {
-		t.Fatalf("saveMode = %v %q", save, why)
-	}
-}
-
 // An older Claude Code without the flags still runs: no
 // --replay-user-messages, and the steered message's queued count decides
 // as before. A fork it can't do is refused.
@@ -250,8 +240,8 @@ func TestPlanRestoresMode(t *testing.T) {
 // transcript rows after the last line the driver saw are told, after the
 // load returns; prompts, sub-agent rows, and rows before it are not.
 func TestCatchUp(t *testing.T) {
-	state := filepath.Join(t.TempDir(), "modes.json")
-	t.Setenv("PADDOCK_TEST_STATE", state)
+	seenDir := filepath.Join(t.TempDir(), "claude-seen")
+	t.Setenv("PADDOCK_TEST_SEEN", seenDir)
 	c := newClient(t)
 	sid := "abc-123"
 	dir := t.TempDir()
@@ -286,7 +276,7 @@ func TestCatchUp(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(proj, sid+".jsonl"), []byte(tr.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	seen := filepath.Join(filepath.Dir(state), "claude-seen", sid)
+	seen := filepath.Join(seenDir, sid)
 	if err := os.MkdirAll(filepath.Dir(seen), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -325,8 +315,8 @@ func TestCatchUp(t *testing.T) {
 
 // With no request after the load, the rows are told after catchUpDelay.
 func TestCatchUpWithoutRequest(t *testing.T) {
-	state := filepath.Join(t.TempDir(), "modes.json")
-	t.Setenv("PADDOCK_TEST_STATE", state)
+	seenDir := filepath.Join(t.TempDir(), "claude-seen")
+	t.Setenv("PADDOCK_TEST_SEEN", seenDir)
 	c := newClient(t)
 	dir := t.TempDir()
 	proj := filepath.Join(os.Getenv("HOME"), ".claude", "projects", projectDir(dir))
@@ -334,8 +324,8 @@ func TestCatchUpWithoutRequest(t *testing.T) {
 	rows := `{"type":"assistant","uuid":"a1","message":{"role":"assistant","content":[{"type":"text","text":"old"}]}}` + "\n" +
 		`{"type":"assistant","uuid":"a2","message":{"role":"assistant","content":[{"type":"text","text":"new"}]}}` + "\n"
 	_ = os.WriteFile(filepath.Join(proj, "s-1.jsonl"), []byte(rows), 0o600)
-	_ = os.MkdirAll(filepath.Join(filepath.Dir(state), "claude-seen"), 0o700)
-	_ = os.WriteFile(filepath.Join(filepath.Dir(state), "claude-seen", "s-1"), []byte("a1"), 0o600)
+	_ = os.MkdirAll(seenDir, 0o700)
+	_ = os.WriteFile(filepath.Join(seenDir, "s-1"), []byte("a1"), 0o600)
 	c.call("session/load", acp.LoadSessionRequest{SessionID: "s-1", Cwd: dir, McpServers: []acp.McpServer{}}, &acp.LoadSessionResponse{})
 	for by := time.Now().Add(5 * time.Second); c.text() != "new"; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(by) {
@@ -373,5 +363,50 @@ func TestRowsAfter(t *testing.T) {
 	}
 	if _, ok := rowsAfter(f, "nope", 16<<20, 5000); ok {
 		t.Fatal("found a row that is not there")
+	}
+}
+
+// A reject rule holds under bypassPermissions, where Claude Code asks
+// nothing: the -p child is given a PreToolUse hook (its own settings
+// file), the driver asks the client (acp.RuleCheckMethod) and denies what
+// a rule refuses. A client without the check refuses nothing.
+func TestRejectRuleUnderBypass(t *testing.T) {
+	c := newClient(t)
+	var asked []acp.RuleCheckRequest
+	c.rules = func(req acp.RuleCheckRequest) acp.RuleCheckResponse {
+		c.mu.Lock()
+		asked = append(asked, req)
+		c.mu.Unlock()
+		if strings.Contains(string(req.ToolCall.RawInput), "rm -rf") {
+			return acp.RuleCheckResponse{Reject: true, Rule: "r1", Message: "rule r1 refuses this"}
+		}
+		return acp.RuleCheckResponse{}
+	}
+	s := c.newSession(t.TempDir())
+	c.call("session/set_mode", acp.SetModeRequest{SessionID: s.SessionID, ModeID: "bypassPermissions"}, nil)
+	if _, err := c.prompt(s.SessionID, acp.TextBlock("guarded")); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.text(); !strings.Contains(got, "hook: deny rule r1 refuses this") {
+		t.Fatalf("text %q", got)
+	}
+	c.mu.Lock()
+	n, perms := len(asked), len(c.perms)
+	var title string
+	if n > 0 {
+		title = asked[0].ToolCall.Title
+	}
+	c.mu.Unlock()
+	if n != 1 || perms != 0 || !strings.Contains(title, "rm -rf build") {
+		t.Fatalf("checks %d %q, permission requests %d", n, title, perms)
+	}
+
+	c2 := newClient(t) // no rule check: nothing refused
+	s2 := c2.newSession(t.TempDir())
+	if _, err := c2.prompt(s2.SessionID, acp.TextBlock("guarded")); err != nil {
+		t.Fatal(err)
+	}
+	if got := c2.text(); !strings.Contains(got, "hook:  ") {
+		t.Fatalf("without a check: %q", got)
 	}
 }

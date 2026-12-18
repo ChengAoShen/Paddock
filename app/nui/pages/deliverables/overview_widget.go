@@ -14,50 +14,28 @@ import (
 )
 
 // The deliverables widget on the Overview (SPEC §2.1): at 1×1 how many
-// wait to be accepted; wider, the latest as tiles (two across, four from
-// four columns); one row high, the first to accept with its button. A
-// tile opens that deliverable.
+// there are; wider, the latest as tiles (two across, four from four
+// columns); one row high, the latest with its button. A tile opens that
+// deliverable.
 
 func init() {
 	nui.RegisterWidgetKind(nui.WidgetKind{
 		Kind: "deliv", Name: func() string { return nui.T("Deliverables") },
 		Icon: "photo_library", Color: ui.Hex("#ff9f0a"), Page: "/deliverables",
 		Sizes: [][2]int{{1, 1}, {2, 1}, {2, 2}, {4, 2}},
-		Count: func(w *client.Workspace) int { return len(ovToAccept(w)) },
 		Draw:  ovDelivWidget,
 	})
 }
 
-// ovToAccept are the deliverables the Needs-you queue asks the person to
-// accept.
-func ovToAccept(w *client.Workspace) map[string]bool {
-	out := map[string]bool{}
-	for _, it := range w.Attention {
-		if it.Kind == client.AttentionReview && it.DeliverableID != "" {
-			out[it.DeliverableID] = true
-		}
-	}
-	return out
-}
-
-// ovLatest are the presented deliverables, those to accept first, then
-// the newest.
-func ovLatest(w *client.Workspace, wait map[string]bool) []client.Deliverable {
+// ovLatest are the presented deliverables, newest first.
+func ovLatest(w *client.Workspace) []client.Deliverable {
 	var out []client.Deliverable
 	for _, d := range w.Deliverables {
 		if d.Presented && !d.Hidden {
 			out = append(out, d)
 		}
 	}
-	slices.SortStableFunc(out, func(a, b client.Deliverable) int {
-		if wait[a.ID] != wait[b.ID] {
-			if wait[a.ID] {
-				return -1
-			}
-			return 1
-		}
-		return b.Created.Compare(a.Created)
-	})
+	slices.SortStableFunc(out, func(a, b client.Deliverable) int { return b.Created.Compare(a.Created) })
 	return out
 }
 
@@ -78,14 +56,13 @@ func ovTint(k *nui.Tokens, d client.Deliverable) ui.Color {
 
 func ovDelivWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 	k := nui.Tok(c)
-	wait := ovToAccept(w)
-	items := ovLatest(w, wait)
+	items := ovLatest(w)
 	if ww == 1 && hh == 1 {
-		kit.Stat(c, fmt.Sprint(len(wait)), ui.Color{}, nui.T("waiting for your review"))
+		kit.Stat(c, fmt.Sprint(len(items)), ui.Color{}, nui.T("Deliverables"))
 		return
 	}
 	if len(items) == 0 {
-		nui.Note(c, nui.T("No deliverables yet"))
+		kit.WidgetEmpty(c, p.Phone, nui.T("No deliverables yet"))
 		return
 	}
 	ov := deliverview.OverviewViewer(p.App)
@@ -101,11 +78,7 @@ func ovDelivWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) 
 		d := items[0]
 		kit.Row(c).Children(func() {
 			kit.Muted(c, d.Title).Grow(1)
-			label := nui.T("Open")
-			if wait[d.ID] {
-				label = nui.T("Accept")
-			}
-			if nui.Btn(c, label, "", nui.BtnDefault, nui.BtnXs).Clicked() {
+			if nui.Btn(c, nui.T("Open"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
 				open(d)
 			}
 		})
@@ -135,11 +108,7 @@ func ovDelivWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) 
 					}
 					t.Children(func() {
 						ui.Text(c, d.Title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0)
-						sub := d.Agent
-						if wait[d.ID] {
-							sub += " · " + nui.T("To accept")
-						}
-						kit.Faint(c, sub)
+						kit.Faint(c, d.Agent)
 					})
 				}
 			})

@@ -123,6 +123,21 @@ var pollJoined = func(g *Gateway, ps []providers.Provider) {
 // program's own login on this machine that could is kept out of it.
 const OwnLoginOut = "This machine's own login for it is kept out of the pool: add it on the Quotas page."
 
+// NoAccount is said when no account in the pool serves a request and no
+// login on this machine that could is kept out of it either: nothing goes
+// to the program's own sign-in instead (0.0.23: no silent direct way).
+const NoAccount = "No account in the pool serves it: add one on the Quotas page, or put this machine's own login in the pool there."
+
+// noAccount: no provider of targets has an account in the pool.
+func noAccount(targets []Target) bool {
+	for _, t := range targets {
+		if len(t.Provider.Accounts()) > 0 {
+			return false
+		}
+	}
+	return len(targets) > 0
+}
+
 // ownLoginOut: no account of targets is in the pool, and one of their
 // providers has an own login, signed in, kept out.
 func ownLoginOut(targets []Target) bool {

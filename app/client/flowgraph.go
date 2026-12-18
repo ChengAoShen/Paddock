@@ -54,10 +54,6 @@ type FlowLink struct {
 	Tiers map[string]int
 	Icon  string // the vendor that served the most of it: its colour
 	Faint bool
-	// Direct: a direct conversation on the account (0.0.22), past the
-	// gateway: Paddock knows which account it started on, not each of its
-	// requests, so the link has no numbers.
-	Direct bool
 }
 
 // FlowGraph is the flow of one window.
@@ -113,39 +109,7 @@ func accountFor(w *Workspace, provider, id string) *Account {
 const NoAccountLabel = "No account took them"
 
 func FoldFlow(w *Workspace, window string) FlowGraph {
-	g := foldFlow(w, window)
-	addDirect(w, &g)
-	return g
-}
-
-// addDirect draws w's direct conversations on g: each from its asker
-// straight to the account it runs on, past the routes and models of the
-// gateway (Direct links).
-func addDirect(w *Workspace, g *FlowGraph) {
-	for _, a := range w.Agents {
-		if !a.Direct || a.Account == nil || a.Account.Key == "" || !liveStatus(a.Status) {
-			continue
-		}
-		aid := "a:" + a.ID
-		if g.Node(aid) == nil {
-			g.Cols[ColAsk] = append(g.Cols[ColAsk], FlowNode{ID: aid, Col: ColAsk, Label: a.Name, Sub: a.ProgramName, Icon: a.Icon,
-				Session: a.ID, Program: a.Program})
-		}
-		cid := "c:" + a.Account.Key
-		icon := a.Icon
-		if n := g.Node(cid); n != nil {
-			n.Faint = false // in use, though the gateway counted nothing
-			icon = nonEmpty(n.Icon, icon)
-		} else {
-			n := FlowNode{ID: cid, Col: ColAccount, Label: nonEmpty(a.Account.Label, a.Account.Key), Icon: icon, Sub: a.Account.Kind}
-			if acct := accountByID(w, a.Account.Key); acct != nil {
-				ac := *acct
-				n.Account, n.Label, n.Icon = &ac, ac.Label, ac.Icon
-			}
-			g.Cols[ColAccount] = append(g.Cols[ColAccount], n)
-		}
-		g.Links = append(g.Links, FlowLink{From: aid, To: cid, Direct: true, Icon: icon})
-	}
+	return foldFlow(w, window)
 }
 
 // liveStatus: a conversation of status has its program running.

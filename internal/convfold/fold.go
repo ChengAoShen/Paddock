@@ -290,6 +290,7 @@ func (c *Conv) apply(e AgentdEvent, attachmentURL func(hash string) string) {
 		switch {
 		case t.ErrorKind == "account_mismatch": // the account event told it, with the ways out
 		case t.ErrorKind == "allowance": // the allowance event told it, with when it goes on
+		case t.ErrorKind == "claude_question": // a notice told it, and the question's card asks it
 		case t.Error != "":
 			c.add(Item{Kind: "error", Time: e.Time, Text: t.Error})
 		case t.StopReason == "cancelled":
@@ -489,12 +490,20 @@ func (c *Conv) apply(e AgentdEvent, attachmentURL func(hash string) string) {
 				Answer   string `json:"answer"`
 			} `json:"advisor"`
 			// Note names a quiet line of Paddock's own (internal/team:
-			// "team_tools", "browser"): the message is its words.
-			Note string `json:"note"`
+			// "team_tools", "browser"; agentd claudeask.go: "compat",
+			// "claude_question"): the message is its words, Detail more.
+			Note   string `json:"note"`
+			Detail string `json:"detail"`
 		}
 		_ = json.Unmarshal(e.Data, &m)
 		if e.Kind == "notice" && m.Note != "" {
-			c.note(e.Time, m.Message, Note{Kind: m.Note, Severity: "info", Title: m.Message})
+			text := c.zh(m.Message)
+			if why, ok := strings.CutPrefix(m.Detail, "reason: "); ok {
+				text += " · " + c.zh("reason: ") + c.zh(why)
+			} else if m.Detail != "" {
+				text += " · " + m.Detail
+			}
+			c.note(e.Time, text, Note{Kind: m.Note, Severity: "info", Title: m.Message, Detail: m.Detail})
 			break
 		}
 		if e.Kind == "notice" && c.agentReview(e.Time, e.Data) { // review.go

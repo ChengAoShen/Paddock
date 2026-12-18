@@ -117,14 +117,11 @@ var gatewayRoutes = []struct {
 	// A usage read when the Hub's is old: what the status shows anyway,
 	// read sooner (no oftener than every 30 seconds).
 	{http.MethodPost, "/paddock/usage/refresh", pairing.PermView},
-	// who a vendor's next direct conversation uses (gateway direct.go)
-	{http.MethodGet, "/paddock/direct", pairing.PermView},
 
 	{http.MethodPut, "/paddock/settings", pairing.PermFull},
 	{http.MethodPost, "/paddock/accounts/rescan", pairing.PermFull},
 	{http.MethodPost, "/paddock/accounts/import", pairing.PermFull},
 	{http.MethodPut, "/paddock/accounts/own", pairing.PermFull},
-	{http.MethodPut, "/paddock/direct/{}/switch", pairing.PermFull},
 	{http.MethodDelete, "/paddock/accounts/{}/{}", pairing.PermFull},
 	{http.MethodPut, "/paddock/groups/{}", pairing.PermFull},
 	{http.MethodDelete, "/paddock/groups/{}", pairing.PermFull},

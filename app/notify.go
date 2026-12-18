@@ -165,9 +165,9 @@ func noticeText(n client.Notice) (title, body string) {
 	case client.NoticeDone:
 		return title, tr("Finished its turn and waits for you", "已完成，等待你的下一步")
 	case client.NoticeErrors:
-		return title, with("Stopped with an error:", "因错误停止：")
+		return title, with("Stopped with an error:", "出了问题，已停下：")
 	case client.NoticeQuota:
-		return title, fmt.Sprintf(tr("Its %s limit is nearly used up", "%s 额度即将用尽"), n.Detail)
+		return title, fmt.Sprintf(tr("Its %s limit is nearly used up", "%s 额度即将用完"), n.Detail)
 	case client.NoticeMentions:
 		return title, with("Messaged you:", "给你发了消息：")
 	}
@@ -223,11 +223,11 @@ func phonePreview(n client.Notice) *remote.PushPreview {
 	case client.NoticeDone:
 		return remote.NewPushPreview(title, "Finished", "已完成", n.Detail)
 	case client.NoticeErrors:
-		return remote.NewPushPreview(title, "Stopped with an error", "因错误停止", n.Detail)
+		return remote.NewPushPreview(title, "Stopped with an error", "出了问题，已停下", n.Detail)
 	case client.NoticeMentions:
 		return remote.NewPushPreview(title, "Messaged you", "给你发了消息", n.Detail)
 	case client.NoticeQuota:
-		return remote.NewPushPreview(title, "Subscription nearly used up", "订阅额度即将用尽", n.Detail)
+		return remote.NewPushPreview(title, "Subscription nearly used up", "订阅额度即将用完", n.Detail)
 	}
 	return nil
 }

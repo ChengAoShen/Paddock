@@ -31,11 +31,19 @@ func WidgetTile(c *ui.Context, icon string, color ui.Color, size float32) ui.Ele
 
 // WidgetHead is a widget's head (.wh): its tile, its name and, wider than
 // one cell, its count and whatever extra builds at the right end.
-func WidgetHead(c *ui.Context, icon string, color ui.Color, name string, n int, wide bool, extra func()) ui.Element {
+func WidgetHead(c *ui.Context, icon string, color ui.Color, name string, n int, wide bool, extra func()) (title ui.Element) {
 	k := nui.Tok(c)
-	return ui.Row(c).Gap(7).AlignItems(ui.Center).MinWidth(0).Shrink(0).Height(22).Children(func() {
-		WidgetTile(c, icon, color, 20)
-		ui.Text(c, name).FontSize(nui.FSSm + 1).FontWeight(650).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
+	ui.Row(c).Gap(7).AlignItems(ui.Center).MinWidth(0).Shrink(0).Height(22).Children(func() {
+		// The icon and the name are the widget's link to its page (0.0.23,
+		// C11): only they open it; the rest of the widget works in place.
+		title = ui.ButtonBase(c.Key("title")).Row().Gap(7).AlignItems(ui.Center).MinWidth(0).Shrink(1).Label(name)
+		if title.Hovered() {
+			title.Cursor(ui.CursorPointer)
+		}
+		title.Children(func() {
+			WidgetTile(c, icon, color, 20)
+			ui.Text(c, name).FontSize(nui.FSSm + 1).FontWeight(650).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
+		})
 		if !wide {
 			return
 		}
@@ -47,6 +55,7 @@ func WidgetHead(c *ui.Context, icon string, color ui.Color, name string, n int, 
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(1).MinWidth(0).TextColor(k.Text3).FontSize(nui.FSXs).Children(extra)
 		}
 	})
+	return title
 }
 
 // Muted is a line in the second text color, one line, cut with "…".
@@ -186,5 +195,21 @@ func Stat(c *ui.Context, num string, col ui.Color, lines ...string) ui.Element {
 				}
 			}
 		})
+	})
+}
+
+// WidgetEmpty is a widget's empty state ("No reports yet"): one small
+// line in the middle of the cell, as the Secretary's off card has its line
+// (0.0.23). On a phone it stays at the start, as that card's does.
+func WidgetEmpty(c *ui.Context, phone bool, s string) ui.Element {
+	col := ui.Column(c).Grow(1).MinHeight(0).MinWidth(0).Justify(ui.Center)
+	if !phone {
+		col = col.AlignItems(ui.Center)
+	}
+	return col.Children(func() {
+		t := nui.Note(c, s).MinWidth(0)
+		if !phone {
+			t.TextAlign(ui.Center)
+		}
 	})
 }

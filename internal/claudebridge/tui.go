@@ -64,7 +64,10 @@ type tuiProc struct {
 	// run ends; skip: how much of its transcript an earlier run wrote
 	keep atomic.Bool
 	skip int64
-	tap  *tap
+	// asked: the question Claude Code showed in place of its prompt as a
+	// message was to be typed (take)
+	asked atomic.Pointer[claudetui.QuestionError]
+	tap   *tap
 	// streaming: the tap is on, and replies stream as Anthropic sends
 	// them; without it each is told whole from the transcript (whole.go)
 	streaming bool
@@ -158,7 +161,10 @@ func workDir() (string, error) {
 // a -p run itself: an error is the caller's to fall back on. With resume,
 // it resumes that session (suspend.go), its transcript read from where
 // the earlier run left it; it then keeps the session's files when it
-// fails to start, for the caller to drop.
+// fails to start, for the caller to drop. A question Claude Code asks
+// before its prompt (a *claudetui.QuestionError) is returned with the
+// process, which is kept as it is for the person (question.go): the
+// caller holds it, and drops it (askedDone) once it has ended.
 func startTUI(ctx context.Context, bin string, pargs, env []string, configDir, images string, listed <-chan struct{}, errs io.Writer, resume string) (*tuiProc, error) {
 	dir, err := workDir()
 	if err != nil {
@@ -191,6 +197,9 @@ func startTUI(ctx context.Context, bin string, pargs, env []string, configDir, i
 	}
 	p.Driver = claudetui.NewDriver(t, listed, images)
 	if err := p.Ready(ctx); err != nil {
+		if claudetui.AsQuestion(err) != nil && ctx.Err() == nil {
+			return p, err
+		}
 		t.Stop()
 		tp.drop()
 		p.dropSession()
@@ -210,6 +219,13 @@ func startTUI(ctx context.Context, bin string, pargs, env []string, configDir, i
 		close(p.done)
 	}()
 	return p, nil
+}
+
+// askedDone drops what a process returned for a question (startTUI)
+// leaves, once it has ended.
+func (p *tuiProc) askedDone() {
+	p.tap.drop()
+	p.dropSession()
 }
 
 // dropSession removes what Claude Code kept of the run's session, unless
@@ -278,6 +294,14 @@ func (p *tuiProc) take() {
 			err = p.Send(pieces)
 		}
 		p.DropImages()
+		if q := claudetui.AsQuestion(err); q != nil {
+			// the person's: the process is kept as it is, for the bridge
+			// to hold (stream); what else is sent goes nowhere
+			p.asked.Store(q)
+			p.fail(err.Error())
+			p.inR.Close()
+			return
+		}
 		if err != nil {
 			p.fail(err.Error())
 			p.T.Stop()

@@ -56,9 +56,6 @@ type AgentDefault struct {
 	ApprovalsReviewer string   `json:"approvals_reviewer,omitempty"`
 	Sandbox           bool     `json:"sandbox,omitempty"`
 	MaxAICredits      float64  `json:"max_ai_credits,omitempty"`
-	// RunMode is Claude Code's 运行方式: "save", "compat", or "" by the
-	// account.
-	RunMode string `json:"run_mode,omitempty"`
 }
 
 // CompactDefault says when the agent compacts its conversation by itself:
@@ -95,7 +92,6 @@ type AgentCaps struct {
 	ApprovalsReviewer bool `json:"approvals_reviewer,omitempty"`
 	Sandbox           bool `json:"sandbox,omitempty"`
 	MaxAICredits      bool `json:"max_ai_credits,omitempty"`
-	RunMode           bool `json:"run_mode,omitempty"`
 	// Unverified: set from the program's documentation; Paddock has not
 	// run it to confirm. The editor tags the program's fields.
 	Unverified bool `json:"unverified,omitempty"`
@@ -236,12 +232,11 @@ func PoolModelInPlace(a Agent) bool {
 	return agentcfg.SwitchesInPlace(a.Program)
 }
 
-// RoutesByModel reports whether program's sessions go direct on its own
-// vendor's models and through the gateway on any other (0.0.22: the model
-// decides the way), moving between the two on the same conversation:
-// Claude Code, Codex, Antigravity.
+// RoutesByModel reports whether program's sessions always go through the
+// quota pool, whatever model they pick (0.0.23): Claude Code and Codex.
+// (The name is 0.0.22's, when the model decided the way.)
 func RoutesByModel(program string) bool {
-	return agentcfg.Vendor(program) != "" && agentcfg.LaunchWired(program)
+	return agentcfg.AlwaysPool(program) // Claude Code and Codex (0.0.23)
 }
 
 // Borrowed reports whether model, asked of program, is reached through the

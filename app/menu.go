@@ -3,10 +3,14 @@ package main
 import (
 	"os"
 	"runtime"
+	"slices"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
+
+	"paddock/app/nui"
 )
 
 // useDesktopPlugins adds the app's update window (Sparkle-style, signed
@@ -35,7 +39,7 @@ func checkShellUpdate() error {
 // File, Edit, View and Window. On Windows and Linux the window draws its
 // own top bar, so there is no menu bar at all (no strip above it, and none
 // on the terminal windows, whose Ctrl keys belong to the terminal): the
-// top bar's menu button pops the same menu up, with the conventions of
+// top bar's ☰ draws the same menu in the window, with the conventions of
 // those platforms (no app-named menu: Settings and Exit in File, Exit
 // last, About and Check for Updates in Help, accelerators read Ctrl), and
 // the main window takes the items' shortcuts itself (mainShortcuts).
@@ -110,11 +114,77 @@ func setAppMenu(d *desktopShell) {
 			{Label: tr("&Help", "帮助(&H)"), Submenu: []*mygo.MenuItem{report, mygo.Separator(), updater.MenuItem(), mygo.Separator(), {Role: mygo.RoleAbout, Label: tr("About Paddock", "关于 Paddock")}}},
 		}
 	}
-	appMenu = mygo.NewMenu(items)
 	if mac {
+		appMenu = mygo.NewMenu(items)
 		mygo.App.SetMenu(appMenu)
+		return
 	}
-	shell.onAppMenu = func(x, y int) { appMenu.PopupAt(d.win, x, y) }
+	// The top bar's ☰ draws these items in the window (nui.AppMenu), not
+	// as a system popup: that looked of another app, and on Linux a GTK
+	// popup's nested loop held the main thread.
+	appMenuItems = drawnMenu(d, items)
+}
+
+// drawnMenu is a menu's items as the window draws them: the same labels
+// (without their &-mnemonics), shortcuts and actions; hidden items and
+// the system's roles it does not run (About on Windows and Linux) left
+// out, as the system's menu leaves them out.
+func drawnMenu(d *desktopShell, items []*mygo.MenuItem) []nui.AppMenuItem {
+	var out []nui.AppMenuItem
+	for _, it := range items {
+		switch {
+		case it.Hidden:
+		case it.Type == mygo.MenuItemSeparator:
+			if len(out) > 0 && !out[len(out)-1].Sep {
+				out = append(out, nui.AppMenuItem{Sep: true})
+			}
+		case it.Submenu != nil:
+			out = append(out, nui.AppMenuItem{Label: plainLabel(it.Label), Sub: drawnMenu(d, it.Submenu)})
+		case it.Role == mygo.RoleQuit:
+			keys := ""
+			if runtime.GOOS == "linux" {
+				keys = "Ctrl+Q"
+			}
+			out = append(out, nui.AppMenuItem{Label: plainLabel(it.Label), Keys: keys, Run: mygo.App.Quit})
+		case it.Role != "" || it.Click == nil:
+		default:
+			click := it.Click
+			x := it
+			out = append(out, nui.AppMenuItem{Label: plainLabel(it.Label), Keys: accelText(it.Accelerator), Run: func() { click(x, d.win) }})
+		}
+	}
+	if n := len(out); n > 0 && out[n-1].Sep {
+		out = out[:n-1]
+	}
+	return out
+}
+
+// plainLabel is a label without its &-mnemonic: "&File" is File,
+// "文件(&F)" is 文件.
+func plainLabel(s string) string {
+	if i := strings.Index(s, "(&"); i >= 0 && strings.HasSuffix(s, ")") {
+		return s[:i]
+	}
+	return strings.Replace(s, "&", "", 1)
+}
+
+// accelText is an accelerator as Windows and Linux write it:
+// "Alt+CmdOrCtrl+1" is Ctrl+Alt+1.
+func accelText(a string) string {
+	if a == "" {
+		return ""
+	}
+	parts := strings.Split(a, "+")
+	key := parts[len(parts)-1]
+	var mods []string
+	for _, m := range []struct{ in, out string }{{"CmdOrCtrl", "Ctrl"}, {"Ctrl", "Ctrl"}, {"Alt", "Alt"}, {"Shift", "Shift"}} {
+		for _, p := range parts[:len(parts)-1] {
+			if p == m.in && !slices.Contains(mods, m.out) {
+				mods = append(mods, m.out)
+			}
+		}
+	}
+	return strings.Join(append(mods, key), "+")
 }
 
 // viewPage is a View menu entry: a page and its ⌥⌘ digit.
@@ -165,9 +235,12 @@ func withShortcuts(view func(*ui.Context)) func(*ui.Context) {
 	}
 }
 
-// appMenu is the app's menu: the menu bar on macOS, the top bar's menu
-// button's popup on Windows and Linux.
-var appMenu *mygo.Menu
+// appMenu is the app's menu bar on macOS; appMenuItems the same menu as
+// the top bar's ☰ draws it on Windows and Linux.
+var (
+	appMenu      *mygo.Menu
+	appMenuItems []nui.AppMenuItem
+)
 
 // shellVersion is the app's version from mygo.json, or the fallback for
 // a plain go build.

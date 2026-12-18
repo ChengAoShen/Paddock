@@ -9,10 +9,9 @@ func TestMessageDoesNotRequireTaskAttention(t *testing.T) {
 	if HasTaskAttention(w, "work") || len(AttentionForSession(w, "lead")) != 1 {
 		t.Fatalf("unread message must appear only as a message: %+v", w.Attention)
 	}
-	w.Attention = append(w.Attention, AttentionItem{Kind: AttentionReview, TaskID: "work"})
-	MarkNeedsYou(w.Attention) // as the Hub says of each
-	if HasTaskAttention(w, "work") || NeedsYouCount(w.Attention) != 0 {
-		t.Fatal("finished work awaiting review is 待验收, not needs you")
+	// A 0.0.22 Hub's finished work to accept is dropped: no acceptance.
+	if got := withoutAcceptance(append(w.Attention, AttentionItem{Kind: "review", SubKind: "accept", TaskID: "work"})); len(got) != 1 {
+		t.Fatalf("an older Hub's acceptance item kept: %+v", got)
 	}
 	w.Attention = append(w.Attention, AttentionItem{Kind: AttentionApproval, TaskID: "work"})
 	MarkNeedsYou(w.Attention)

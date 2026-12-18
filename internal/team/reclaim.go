@@ -71,7 +71,7 @@ type ReclaimSettings struct {
 	// many days after it was archived; 0 never. Nil is 90 (cachegc.go).
 	LogKeepDays *int `json:"log_keep_days,omitempty"`
 	// LogMaxMB caps the conversation logs (sessions/) in MB: the oldest
-	// archived ones go past it; 0 no cap. Nil is 20480.
+	// archived ones, then the oldest finished ones, go past it; 0 no cap. Nil is 2048.
 	LogMaxMB *int `json:"log_max_mb,omitempty"`
 	// AttachmentsMaxMB caps the attachments folder in MB: unnamed files go
 	// past it; 0 no cap. Nil is 4096.
@@ -652,8 +652,8 @@ func (h *Hub) StoppedNote(recips []string) string {
 // The storage limits' defaults (internal/checkout cachegc.go).
 const (
 	defaultLogKeepDays = 90
-	defaultLogMaxMB    = 20 << 10 // 20 GB
-	defaultAttMaxMB    = 4 << 10  // 4 GB
+	defaultLogMaxMB    = 2 << 10 // 2 GB: a home with 167 conversations held 205 MB (2026-12)
+	defaultAttMaxMB    = 4 << 10 // 4 GB
 )
 
 func (s ReclaimSettings) LogDays() int {

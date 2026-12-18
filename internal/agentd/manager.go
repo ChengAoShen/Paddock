@@ -166,6 +166,7 @@ func New(opts Options) (*Manager, error) {
 	if err := agentcfg.Upgrade(m.defaultsEnv()); err != nil {
 		m.log.Warn("tidying the agents' files", "err", err)
 	}
+	m.undoUnchosenWiring()
 	return m, nil
 }
 

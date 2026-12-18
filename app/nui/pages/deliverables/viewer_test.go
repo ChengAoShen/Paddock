@@ -66,7 +66,7 @@ func binApp(t *testing.T, start string, phone bool) (*ui.Tester, *atomic.Int32) 
 // can't be previewed, with its size.
 func TestViewerBinaryNotText(t *testing.T) {
 	tt, _ := binApp(t, "/deliverables/d-bin", false)
-	if !tt.HasText("这个文件无法预览") {
+	if !tt.HasText("这个文件不能预览") {
 		t.Fatalf("no cannot-preview card in %q", tt.Texts())
 	}
 	for _, s := range tt.Texts() {

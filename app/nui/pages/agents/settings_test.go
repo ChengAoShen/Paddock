@@ -60,7 +60,7 @@ func TestDraftApply(t *testing.T) {
 	}
 	d.compact, d.custom, d.share = "off", true, 72
 	d.turns, d.budget = " 40 ", "$2.5"
-	d.dirs, d.dir = []string{"/data"}, "/more"
+	d.dirs, d.dir = []string{"/data", "/more"}, "/still-typed" // not added: not saved
 	d.instructions = "  Be brief.\n"
 	d.env, d.args = "A=1\n\nB = two words ", "--x\n  --y=1  \n"
 	got, err := d.apply(cur, claude, true, true)
@@ -113,7 +113,7 @@ func TestDraftApply(t *testing.T) {
 	// What cannot be read is said, not saved.
 	for name, edit := range map[string]func(d *draft){
 		"tokens": func(d *draft) { d.tokens = "lots" },
-		"dir":    func(d *draft) { d.dir = "relative/path" },
+		"dir":    func(d *draft) { d.dirs = []string{"relative/path"} },
 		"env":    func(d *draft) { d.env = "NOEQUALS" },
 	} {
 		d := newDraft(client.AgentDefault{}, codex)

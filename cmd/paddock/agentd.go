@@ -40,7 +40,8 @@ outlives this terminal), else in this process. paddock agents lists the agents.
   --model M       the model to select in the agent
   --mode MODE     ask, edit, plan, auto (the agent decides) or bypass (nothing asks)
   --yes           run unattended: approve every permission request once, without asking
-  --direct        let the agent use its vendor directly instead of Paddock's gateway
+  --direct        a program other than Claude Code or Codex: its own sign-in, not the quota pool
+                  (Claude Code and Codex always go through the quota pool)
   --image F       attach an image file (repeatable)
   --local         run in this process even if the agent service runs`
 
@@ -93,7 +94,7 @@ func parseRun(args []string, out io.Writer) (runOptions, error) {
 	model := fs.String("model", "", "model to select in the agent")
 	mode := fs.String("mode", "", "permission mode: ask, edit, plan, auto (the agent decides) or bypass (nothing asks), or the agent's own mode id")
 	_ = fs.Bool("gateway", true, "route the agent through Paddock's gateway (the default; see --direct)")
-	direct := fs.Bool("direct", false, "let the agent use its vendor directly instead of Paddock's gateway")
+	direct := fs.Bool("direct", false, "a program other than Claude Code or Codex: its own sign-in, not the quota pool")
 	yes := fs.Bool("yes", false, "run unattended: approve every permission request once, without asking")
 	local := fs.Bool("local", false, "run in this process even if agentd is running")
 	var images multiFlag

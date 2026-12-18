@@ -233,7 +233,7 @@ func (s *Session) startMode(ctx context.Context, c *acp.Client, sid string) {
 		pm = ModeAsk
 	}
 	if pm != "" {
-		want = agentModeFor(s.agent, pm, avail)
+		want = agentModeFor(s.modeAgent(), pm, avail)
 	} else if want != "" {
 		pm = unifiedFor(s.agent, want, avail)
 	}

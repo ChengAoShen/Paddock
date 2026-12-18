@@ -73,25 +73,19 @@ func (l *Live) AgentInstallStatusOn(ctx context.Context, device, agent string) (
 // AgentSetup is how an agent program is set up (agentd's AgentSetup):
 // through the pool or direct to its own subscription.
 type AgentSetup struct {
-	Agent    string   `json:"agent"`
-	Mode     string   `json:"mode"` // pool | direct
-	Model    string   `json:"model,omitempty"`
-	Wireable bool     `json:"wireable"` // Paddock can point its own config at the gateway
-	Wired    bool     `json:"wired"`    // it has
-	Gateway  bool     `json:"gateway"`  // its own config points at the gateway now
-	Note     string   `json:"note,omitempty"`
-	Changes  []string `json:"changes,omitempty"` // files the last setup changed
-	// Switch: direct, but moving to its next signed-in account when one
-	// runs out; Switchable: the agent can (Claude Code, Codex).
-	Switch     bool `json:"switch,omitempty"`
-	Switchable bool `json:"switchable,omitempty"`
-}
-
-func (l *Live) SetUpDirect(ctx context.Context, agent string, switchAccounts bool) (*AgentSetup, error) {
-	var s AgentSetup
-	err := l.agentd.do(ctx, http.MethodPost, "/v1/agents/"+url.PathEscape(agent)+"/setup", map[string]any{"mode": "direct", "switch": switchAccounts}, &s)
-	l.notify(Change{Kind: "workspace"})
-	return &s, err
+	Agent    string `json:"agent"`
+	Mode     string `json:"mode"` // pool | direct
+	Model    string `json:"model,omitempty"`
+	Wireable bool   `json:"wireable"` // Paddock can point its own config at the gateway
+	Wired    bool   `json:"wired"`    // it has
+	Gateway  bool   `json:"gateway"`  // its own config points at the gateway now
+	// Restore is whether Paddock's wiring can be put back (mode
+	// "restore", 恢复), set while it is wired: "safe" (the files as
+	// Paddock left them), "changed" (one changed since: only Paddock's
+	// keys go back) or "incomplete" (Paddock's record lacks a copy).
+	Restore string   `json:"restore,omitempty"`
+	Note    string   `json:"note,omitempty"`
+	Changes []string `json:"changes,omitempty"` // files the last setup changed
 }
 
 func (l *Live) AgentSetup(ctx context.Context, agent string) (*AgentSetup, error) {

@@ -22,7 +22,7 @@ func TestGoalReasonText(t *testing.T) {
 	if got := GoalReasonText(unconfirmed); got != "Agent 停下了，但没有说目标已达成" {
 		t.Errorf("unconfirmed in zh = %q", got)
 	}
-	if got := GoalReasonText(blocked); got != "Agent 说无法继续：no key" {
+	if got := GoalReasonText(blocked); got != "Agent 说没法继续：no key" {
 		t.Errorf("blocked in zh = %q", got)
 	}
 	check := &client.Goal{Status: client.GoalPaused, Reason: client.GoalReasonCheck, Note: "FAIL: TestQuota"}

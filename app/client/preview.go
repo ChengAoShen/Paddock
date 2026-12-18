@@ -26,8 +26,8 @@ var (
 
 var reportStatusLong = map[string][2]string{ // en, zh
 	"done": {"done", "已完成"}, "完成": {"done", "已完成"},
-	"failed": {"failed", "失败"}, "失败": {"failed", "失败"},
-	"blocked": {"blocked", "受阻"}, "受阻": {"blocked", "受阻"},
+	"failed": {"failed", "没做成"}, "没做成": {"failed", "没做成"}, "失败": {"failed", "没做成"},
+	"blocked": {"blocked", "卡住"}, "卡住": {"blocked", "卡住"}, "受阻": {"blocked", "卡住"},
 	"working": {"in progress", "进行中"}, "进行中": {"in progress", "进行中"},
 }
 

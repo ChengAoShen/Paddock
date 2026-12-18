@@ -2,6 +2,7 @@ package nui_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +22,7 @@ func TestAgentsMachinePicker(t *testing.T) {
 	tt.Frame()
 	settle(tt)
 	// This machine, the Hub, with its tags; no old Machines switch.
-	for _, s := range []string{"Studio Mac", "This machine", "Hub", "Set up", "Defaults", "Also on:", "build-server"} {
+	for _, s := range []string{"Studio Mac", "This machine", "Hub", "For new conversations", "Also on:", "build-server"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
@@ -29,18 +30,18 @@ func TestAgentsMachinePicker(t *testing.T) {
 	if tt.HasText("Unknown") {
 		t.Errorf("the old Machines mode shows: %q", tt.Texts())
 	}
-	// Also on switches the picker to build-server.
+	// Also on (in Claude Code's panel) switches the picker to build-server.
 	if err := tt.Click("build-server"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
-	for _, s := range []string{"0.61.2", "1.0.92", "Install", "Qwen Code"} {
+	for _, s := range []string{"0.61.2", "1.0.92", "Not installed", "Qwen Code"} {
 		if !tt.HasText(s) {
 			t.Errorf("build-server: no %q in %q", s, tt.Texts())
 		}
 	}
-	if tt.HasText("Set up") || tt.HasText("Quota pool") || tt.HasText("Defaults") {
-		t.Errorf("the Hub's setup shows for another machine: %q", tt.Texts())
+	if tt.HasText("For new conversations") || tt.HasText("Quota pool") || tt.HasText("Set up") {
+		t.Errorf("the Hub's settings show for another machine: %q", tt.Texts())
 	}
 	has := func(dev, id string) bool {
 		w, _ := src.Workspace(context.Background())
@@ -58,8 +59,12 @@ func TestAgentsMachinePicker(t *testing.T) {
 	if has("build", "antigravity") {
 		t.Fatal("the sample's build server has Antigravity already")
 	}
-	// The first Install is Antigravity: on the build server.
-	if err := tt.Click("Install"); err != nil {
+	// Antigravity's Install: on the build server.
+	if err := tt.Click("Antigravity CLI"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := clickButton(tt, "Install"); err != nil {
 		t.Fatal(err)
 	}
 	for range 400 {
@@ -76,7 +81,7 @@ func TestAgentsMachinePicker(t *testing.T) {
 	if !tt.HasText("1.0.0") {
 		t.Errorf("the new version does not show: %q", tt.Texts())
 	}
-	if tt.HasText("Through the quota pool") {
+	if tt.HasText("Apply") {
 		t.Error("an install on a node opens the Hub's setup")
 	}
 	// The dropdown lists every machine, the offline one marked.
@@ -94,7 +99,7 @@ func TestAgentsMachinePicker(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if !tt.HasText("Set up") {
+	if !tt.HasText("For new conversations") {
 		t.Errorf("this machine's programs: %q", tt.Texts())
 	}
 }
@@ -115,4 +120,17 @@ func TestAgentsMachinePhone(t *testing.T) {
 	if strings.Index(texts, "Studio Mac") > strings.Index(texts, "Claude Code") {
 		t.Errorf("the picker is not the first row: %q", texts)
 	}
+}
+
+// clickButton clicks the button named name (not a text that says it).
+func clickButton(tt *ui.Tester, name string) error {
+	for _, e := range tt.AccessAll() {
+		if e.Role == ui.RoleButton && e.Name == name {
+			b := e.Bounds
+			tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+			tt.Frame()
+			return nil
+		}
+	}
+	return fmt.Errorf("no button %q in %q", name, tt.Texts())
 }

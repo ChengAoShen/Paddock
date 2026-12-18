@@ -399,6 +399,37 @@ func (r *Registry) Devices() ([]PairedDevice, error) {
 	return out, nil
 }
 
+// Listed is the devices a person should see: revoked ones are left out
+// (the record stays, so a revoked key stays refused), and one phone paired
+// again, which has a new key and so a new ID each time, shows once: of the
+// devices with the same name and platform, the newest pairing. A device
+// that is online now is kept whatever its name, since it is a different
+// one. The older records are not revoked: they may be another device with
+// the same name, and a person can still revoke what is listed.
+func Listed(ds []PairedDevice) []PairedDevice {
+	newest := map[string]int{} // name+platform -> index of the newest
+	for i, d := range ds {
+		if d.Revoked || d.Perm == PermPool {
+			continue
+		}
+		k := d.Name + "\x00" + d.Platform
+		if j, ok := newest[k]; !ok || d.PairedAt.After(ds[j].PairedAt) {
+			newest[k] = i
+		}
+	}
+	out := make([]PairedDevice, 0, len(ds))
+	for i, d := range ds {
+		if d.Revoked {
+			continue
+		}
+		if d.Perm != PermPool && newest[d.Name+"\x00"+d.Platform] != i && !d.Online {
+			continue
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
 // OpenOffer is an offer not used yet, as the Hub's relay link needs it.
 type OpenOffer struct {
 	ID      string

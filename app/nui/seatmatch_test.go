@@ -4,7 +4,7 @@ import "testing"
 
 // The model search matches word by word, the separators of model ids
 // aside: what the menu shows ("Sonnet 4.6") finds the pool's refs and a
-// program's own rows alike (docs/TODO-整修.md: the search found only
+// program's own rows alike (TODO-整修 (git history): the search found only
 // Antigravity's own Sonnet).
 func TestSeatMatch(t *testing.T) {
 	for _, c := range []struct {

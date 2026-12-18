@@ -100,7 +100,8 @@ func TestAskModeReadsInsideGoAhead(t *testing.T) {
 		}
 	}
 
-	// A reject rule still wins; plan mode keeps its rule; edit mode has it too.
+	// A reject rule still wins; plan mode and edit mode have the rule too
+	// (plan: the owner's decision, 2026-12-18).
 	if _, err := e.m.PutApprovalRule(ApprovalRule{Decision: "reject", Command: "ls*"}); err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +111,7 @@ func TestAskModeReadsInsideGoAhead(t *testing.T) {
 	}
 	a = bash("cat a.go")
 	meta.PermissionMode = ModePlan
-	if v := e.m.approvalSvc.decide(meta, a, agent, nil); v != nil && v.res.By == "read_only" {
+	if v := e.m.approvalSvc.decide(meta, a, agent, nil); v == nil || v.res.By != "read_only" {
 		t.Errorf("plan mode: %+v", v)
 	}
 	meta.PermissionMode = ModeEdit

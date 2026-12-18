@@ -299,21 +299,3 @@ func TestMergeJSON(t *testing.T) {
 		t.Error("a value that is no JSON object merged")
 	}
 }
-
-// Claude Code's run mode goes to the native driver in _meta.paddock, and
-// only a known one.
-func TestApplyRunMode(t *testing.T) {
-	l := Apply("claude", "", "", "", Settings{RunMode: "compat"})
-	if p, _ := l.Meta["paddock"].(map[string]any); p["runMode"] != "compat" {
-		t.Fatalf("meta = %v", l.Meta)
-	}
-	if l := Apply("claude", "opus", "", "", Settings{RunMode: "save"}); l.Meta["paddock"].(map[string]any)["runMode"] != "save" || l.Meta["paddock"].(map[string]any)["model"] != "opus" {
-		t.Fatalf("meta = %v", l.Meta)
-	}
-	if l := Apply("claude", "", "", "", Settings{RunMode: "fast"}); l.Meta != nil {
-		t.Fatalf("an unknown run mode went on: %v", l.Meta)
-	}
-	if (Settings{RunMode: "save"}).IsZero() {
-		t.Fatal("a run mode is no setting")
-	}
-}

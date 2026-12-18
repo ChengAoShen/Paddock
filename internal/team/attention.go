@@ -12,22 +12,22 @@ import (
 	"paddock/internal/store"
 )
 
-// AttentionKind classifies the ONLY four classes of boss-decision items
-// allowed into the unified "Needs You" (Attention) triage queue:
+// AttentionKind classifies the items allowed into the unified "Needs You"
+// (Attention) triage queue:
 //
 //   - approval:      pending approvals, questions, mode/limit asks awaiting the human
 //   - blocked:       agent blocked/failed, errored session, or unresolved merge conflict
 //   - deadline_risk: upcoming deadline at risk (plugged in by planner / schedule)
-//   - review:        completed work ready for acceptance/review, or unread message to human
+//   - message:       an unread message to the person
 //
+// There is no finished work to accept (0.0.23: no acceptance).
 // Invariant: routine running/idle agents, internal agent-to-agent chatter,
-// hidden/archived/handed-off sessions, ended sub-agents, and already-accepted
-// tasks NEVER enter Attention.
+// hidden/archived/handed-off sessions and ended sub-agents NEVER enter
+// Attention.
 const (
 	AttentionApproval     = agents.AttentionApproval
 	AttentionBlocked      = agents.AttentionBlocked
 	AttentionDeadlineRisk = agents.AttentionDeadlineRisk
-	AttentionReview       = agents.AttentionReview
 	AttentionMessage      = agents.AttentionMessage
 )
 
@@ -78,7 +78,7 @@ func attentionPriority(kind string) int {
 		return 2
 	case AttentionDeadlineRisk:
 		return 3
-	case AttentionReview:
+	case AttentionMessage:
 		return 4
 	default:
 		return 5
@@ -86,8 +86,8 @@ func attentionPriority(kind string) int {
 }
 
 // Attention builds the single unified "Needs You" queue across the Hub:
-// approvals, blocked/conflict/error sessions, deadline risks, and finished
-// review/inbox items — deduplicated and deterministically sorted.
+// approvals, blocked/conflict/error sessions, deadline risks and unread
+// messages — deduplicated and deterministically sorted.
 func (h *Hub) Attention() []AttentionItem {
 	hiddenList, _ := h.db.Hidden()
 	hidden := make(map[string]bool, len(hiddenList))
@@ -181,7 +181,7 @@ func (h *Hub) Attention() []AttentionItem {
 	places := map[string]teamPlace{}
 	quiet := map[string]bool{}
 
-	// 2. Blocked / failed / error / conflict sessions & 4. Review (finished unaccepted teams / unread human messages).
+	// 2. Blocked / failed / error / conflict sessions.
 	seenSessions := map[string]bool{}
 	for _, t := range teams {
 		if t.Status == statusMerged || hidden[t.Lead] {
@@ -200,47 +200,22 @@ func (h *Hub) Attention() []AttentionItem {
 		pName := projName(projectID)
 		places[t.ID] = teamPlace{task: t.TaskID(), project: projectID, projectName: pName, title: taskTitle}
 
-		activeMembers := 0
-		workingMembers := 0
-		doneMembers := 0
-		blockedOrWaiting := false
-		var leadSession string
-		var latestUpdate time.Time
-		accepted := !t.Accepted.IsZero()
-
 		for _, x := range sessList {
 			if x.Kind != store.KindAgent || hidden[x.ID] || x.Status == "handed_off" {
 				continue
 			}
 			seenSessions[x.ID] = true
-			activeMembers++
-			if x.ID == t.Lead || leadSession == "" {
-				leadSession = x.ID
-			}
-			if x.Updated.After(latestUpdate) {
-				latestUpdate = x.Updated
-			}
 			// The program's own state (agents.StateOf without approvals,
 			// report or outage: those are judged below, as before).
 			in := signals(x, h.Meta(x.ID), 0)
 			in.Report, in.Outage = "", false
 			st := agents.StateOf(in)
 			isWorking := agents.Working(st, agents.BackgroundOf(in))
-			if isWorking {
-				workingMembers++
-			}
-			if st == agents.NeedsYou { // its program waits on an approval
-				blockedOrWaiting = true
-			}
-			if x.ReportStatus == "done" {
-				doneMembers++
-			}
 
 			// Blocked / Failed / Error
-			if !isWorking && t.Status != "done" && !accepted {
+			if !isWorking && t.Status != "done" {
 				switch {
 				case x.ReportStatus == "blocked" || x.ReportStatus == "failed":
-					blockedOrWaiting = true
 					detail := strings.TrimSpace(x.ReportSummary)
 					if detail == "" {
 						detail = fmt.Sprintf("%s reported %s", x.Name, x.ReportStatus)
@@ -260,7 +235,6 @@ func (h *Hub) Attention() []AttentionItem {
 						Created:     x.Updated,
 					})
 				case st == agents.Error:
-					blockedOrWaiting = true
 					add(AttentionItem{
 						ID:          "blocked:" + x.ID,
 						Kind:        AttentionBlocked,
@@ -279,7 +253,6 @@ func (h *Hub) Attention() []AttentionItem {
 			}
 			// Merge conflict requires human resolution.
 			if mr := h.MergeRecordOf(x.ID); mr != nil && len(mr.Conflicts) > 0 {
-				blockedOrWaiting = true
 				add(AttentionItem{
 					ID:          "conflict:" + x.ID,
 					Kind:        AttentionBlocked,
@@ -297,33 +270,6 @@ func (h *Hub) Attention() []AttentionItem {
 			}
 		}
 
-		// Finished & unaccepted team (all done or stopped with deliverables, no active work) -> Review.
-		if activeMembers > 0 && workingMembers == 0 && !blockedOrWaiting && !accepted {
-			dlvs, _ := h.db.ListDeliverables(store.DeliverableFilter{Team: t.ID, Show: "presented"})
-			if doneMembers > 0 || len(dlvs) > 0 {
-				detail := "ready for review"
-				var dlvID string
-				if len(dlvs) > 0 {
-					dlvID = dlvs[0].ID
-					detail = fmt.Sprintf("%d deliverable(s): %s", len(dlvs), pickText(dlvs[0].Label, dlvs[0].Title))
-				}
-				add(AttentionItem{
-					ID:            "review:team:" + t.ID,
-					Kind:          AttentionReview,
-					SubKind:       "accept",
-					SessionID:     leadSession,
-					TeamID:        t.ID,
-					TaskID:        t.TaskID(),
-					ProjectID:     projectID,
-					ProjectName:   pName,
-					Agent:         pickText(taskTitle, t.Name),
-					Title:         compactLine(pickText(taskTitle, t.Name), 120),
-					Detail:        compactLine(detail, 160),
-					DeliverableID: dlvID,
-					Created:       latestUpdate,
-				})
-			}
-		}
 	}
 
 	// Unread messages to the person, each its own item (the newest
@@ -401,23 +347,13 @@ func (h *Hub) Attention() []AttentionItem {
 			}
 			return 1
 		}
-		if a.Kind == AttentionReview {
-			// Newest review items first.
-			if a.Created.After(b.Created) {
+		// Oldest approvals / blocked / deadline items first so nothing starves.
+		if !a.Created.IsZero() && !b.Created.IsZero() {
+			if a.Created.Before(b.Created) {
 				return -1
 			}
-			if b.Created.After(a.Created) {
+			if b.Created.Before(a.Created) {
 				return 1
-			}
-		} else {
-			// Oldest approvals / blocked / deadline items first so nothing starves.
-			if !a.Created.IsZero() && !b.Created.IsZero() {
-				if a.Created.Before(b.Created) {
-					return -1
-				}
-				if b.Created.Before(a.Created) {
-					return 1
-				}
 			}
 		}
 		return strings.Compare(a.ID, b.ID)

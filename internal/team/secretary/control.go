@@ -11,7 +11,6 @@ package secretary
 //	propose_team      start a team in a project (a template, or members with program and model) on a task
 //	propose_delegate  give a task to an agent that is there
 //	propose_goal      set or clear an agent's own goal
-//	propose_accept    accept a done report
 //	propose_merge     merge agents' work into one branch
 //
 // Each step keeps what it acts on as it was (its fingerprint); a confirm
@@ -32,7 +31,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"paddock/internal/team"
 	"slices"
 	"strings"
@@ -45,7 +43,7 @@ import (
 )
 
 // controlSteps are the central control's step actions.
-var controlSteps = map[string]bool{StepTeam: true, StepDelegate: true, StepGoal: true, StepAccept: true, StepMerge: true}
+var controlSteps = map[string]bool{StepTeam: true, StepDelegate: true, StepGoal: true, StepMerge: true}
 
 // TeamPlan is a team the Secretary proposes: where, how it is made, who
 // is on it (each with its program and model), and the task.
@@ -78,7 +76,6 @@ type controlArgs struct {
 	Task     string     `json:"task"`
 	Check    string     `json:"check"`
 	Clear    bool       `json:"clear"`
-	Report   string     `json:"report"`
 	Sessions []string   `json:"sessions"`
 	Into     string     `json:"into"`
 }
@@ -111,15 +108,6 @@ func (svc *Svc) controlStep(self string, st WorkStep, in workStepInput) (WorkSte
 		} else if st.Text == "" || len(st.Text) > 8000 {
 			return st, errors.New("a task of 1 to 8000 bytes is needed")
 		}
-	case StepAccept:
-		d, x, err := svc.h.ReportTask(strings.TrimSpace(a.Report))
-		if err != nil {
-			return st, fmt.Errorf("%v (see list_reports)", err)
-		}
-		if d.Status != "done" {
-			return st, fmt.Errorf("report %s is %s: only a done report is accepted", team.TaskRef(d.ID), team.FirstNonEmpty(d.Status, "not in"))
-		}
-		st.Report, st.Session, st.Target = team.TaskRef(d.ID), x.ID, team.FirstNonEmpty(x.Name, x.Title, x.ID)
 	case StepMerge:
 		if len(a.Sessions) == 0 || len(a.Sessions) > 8 {
 			return st, errors.New("give 1 to 8 agents whose work is merged (sessions)")
@@ -229,13 +217,6 @@ func (svc *Svc) controlPrint(st WorkStep) string {
 		if meta, err := svc.h.Manager().Session(st.Session); err == nil && meta.Goal != nil {
 			parts = append(parts, meta.Goal.Objective, meta.Goal.State)
 		}
-	case StepAccept:
-		if d, _, err := svc.h.ReportTask(st.Report); err == nil {
-			r := svc.h.ReportViews([]store.Delegation{d})[0]
-			parts = append(parts, d.Status, d.Reported.String(), r.State)
-		} else {
-			parts = append(parts, "gone")
-		}
 	case StepMerge:
 		for _, s := range append([]string{st.Session}, st.Sessions...) {
 			if s != "" {
@@ -306,12 +287,6 @@ func (svc *Svc) applyControl(ctx context.Context, st WorkStep) (GoalWork, error)
 		}
 		x, _ := h.Store().Session(st.Session)
 		return GoalWork{Session: st.Session, Team: x.Team, Name: st.Target}, nil
-	case StepAccept:
-		if err := h.AcceptReport(st.Report); err != nil {
-			return GoalWork{}, err
-		}
-		x, _ := h.Store().Session(st.Session)
-		return GoalWork{Session: st.Session, Team: x.Team, Name: st.Target, TaskID: st.Report}, nil
 	case StepMerge:
 		res, err := h.Merge(ctx, team.MergeRequest{Sessions: st.Sessions, Into: st.Session})
 		if err != nil {
@@ -330,8 +305,6 @@ func stepWho(st WorkStep) string {
 		if st.Team != nil {
 			return team.FirstNonEmpty(st.Team.Title, st.Team.ProjectName, st.Team.Project)
 		}
-	case StepAccept:
-		return st.Report + " of " + st.Target
 	case StepMerge:
 		s := strings.Join(st.Names, ", ")
 		if st.Target != "" {
@@ -349,19 +322,20 @@ func stepWho(st WorkStep) string {
 // step's own name.
 const GrantStart = "start"
 
-// grantKinds are the kinds a person may grant, in Settings' order.
-var grantKinds = []string{GrantStart, StepGoal, StepAccept, StepRetry, StepReview, StepMerge}
+// GrantUnlimited is a PerDay with no daily cap.
+const GrantUnlimited = -1
 
-// GrantScopeReviewers limits an accept grant to reviewers' reports.
-const GrantScopeReviewers = "reviewers"
+// grantKinds are the kinds a person may grant, in Settings' order.
+// A stored grant of another kind (0.0.22's "accept": there is no
+// acceptance since 0.0.23) is read and left out (cleanGrants).
+var grantKinds = []string{GrantStart, StepGoal, StepRetry, StepReview, StepMerge}
 
 // StandingGrant lets the Secretary carry out one kind of its proposals
 // itself, at most PerDay in 24 hours (Settings › 秘书; none by default).
+// PerDay is -1 (GrantUnlimited) for 允许: no daily cap.
 type StandingGrant struct {
 	Kind   string `json:"kind"`
 	PerDay int    `json:"per_day"`
-	// Scope narrows it: GrantScopeReviewers for accept.
-	Scope string `json:"scope,omitempty"`
 }
 
 // GrantedAction is one proposal a standing grant carried out.
@@ -381,7 +355,7 @@ func grantKindOf(action string) string {
 	switch action {
 	case StepTeam, StepDelegate:
 		return GrantStart
-	case StepGoal, StepAccept, StepRetry, StepReview, StepMerge:
+	case StepGoal, StepRetry, StepReview, StepMerge:
 		return action
 	}
 	return ""
@@ -397,17 +371,17 @@ func stepUnits(st WorkStep) int {
 }
 
 // cleanGrants keeps the known kinds, once each, with an allowance of 1
-// to 50.
+// to 50 a day, or none (GrantUnlimited). 0 is not a grant.
 func cleanGrants(in []StandingGrant) []StandingGrant {
 	var out []StandingGrant
 	for _, g := range in {
-		if !slices.Contains(grantKinds, g.Kind) || g.PerDay <= 0 || slices.ContainsFunc(out, func(x StandingGrant) bool { return x.Kind == g.Kind }) {
+		if !slices.Contains(grantKinds, g.Kind) || g.PerDay == 0 || slices.ContainsFunc(out, func(x StandingGrant) bool { return x.Kind == g.Kind }) {
 			continue
 		}
-		g.PerDay = min(g.PerDay, 50)
-		if g.Kind != StepAccept || g.Scope != GrantScopeReviewers {
-			g.Scope = ""
+		if g.PerDay < 0 {
+			g.PerDay = GrantUnlimited
 		}
+		g.PerDay = min(g.PerDay, 50)
 		out = append(out, g)
 	}
 	return out
@@ -480,20 +454,14 @@ func (svc *Svc) grantCovers(p WorkProposal, now time.Time) (bool, string) {
 	need := map[string]int{}
 	for _, st := range p.Steps {
 		k := grantKindOf(st.Action)
-		g, ok := grants[k]
-		if !ok {
+		if _, ok := grants[k]; !ok {
 			return false, ""
-		}
-		if k == StepAccept && g.Scope == GrantScopeReviewers {
-			if x, err := svc.h.Store().Session(st.Session); err != nil || x.Origin != "review" {
-				return false, "your grant to accept covers only reviewers' reports"
-			}
 		}
 		need[k] += stepUnits(st)
 	}
 	used := svc.usedToday(now)
 	for k, n := range need {
-		if used[k]+n > grants[k].PerDay {
+		if grants[k].PerDay != GrantUnlimited && used[k]+n > grants[k].PerDay {
 			return false, fmt.Sprintf("today's allowance for %s is used (%d of %d)", k, used[k], grants[k].PerDay)
 		}
 	}
@@ -556,7 +524,6 @@ func programVendor(id string) string {
 
 func (svc *Svc) secControlRead(me store.Session, tool string, args json.RawMessage) (mcpbus.Result, error) {
 	var a struct {
-		All   bool   `json:"all"`
 		Limit int    `json:"limit"`
 		Team  string `json:"team"`
 	}
@@ -576,7 +543,7 @@ func (svc *Svc) secControlRead(me store.Session, tool string, args json.RawMessa
 			progs = append(progs, p)
 		}
 		out := map[string]any{"programs": progs,
-			"rule": "Usually run a model on the program of its vendor (claude on Claude Code, gpt on Codex): that goes direct, on the vendor's own accounts. Prefer the vendor whose accounts have quota left now (accounts)."}
+			"rule": "Usually run a model on the program of its vendor (claude on Claude Code, gpt on Codex); both go through the quota pool. Prefer the vendor whose accounts have quota left now (accounts)."}
 		var models struct {
 			Data []struct {
 				ID string `json:"id"`
@@ -594,25 +561,14 @@ func (svc *Svc) secControlRead(me store.Session, tool string, args json.RawMessa
 		}
 		return team.JSONResult(out), nil
 	case "accounts":
-		out := map[string]any{"direct_usage": svc.h.DirectUsage()}
+		out := map[string]any{}
 		var pool any
 		if err := svc.gatewayJSON("/paddock/pool/summary", &pool); err == nil {
 			out["pool"] = pool
 		} else {
 			out["pool_error"] = err.Error()
 		}
-		direct := map[string]any{}
-		for _, ag := range svc.h.Manager().Agents() {
-			if !ag.Installed || ag.Native == "" {
-				continue
-			}
-			var pick map[string]any
-			if err := svc.gatewayJSON("/paddock/direct?"+url.Values{"kind": {ag.Native}, "peek": {"1"}}.Encode(), &pick); err == nil {
-				direct[ag.ID] = pick
-			}
-		}
-		out["direct"] = direct
-		out["how_to_read"] = "direct: each program's own vendor accounts, in the order a new session takes them (next), with how full each is (used, 0-100; -1 unknown), when it resets and whether it is usable now. pool: the quota pool's providers. Use quota where there is quota: pick the program whose accounts are usable and least used; avoid one that waits for a reset."
+		out["how_to_read"] = "pool: the quota pool's providers and accounts, with how full each is and when it resets. Claude Code and Codex always go through the pool; other programs run on their own sign-in. Use quota where there is quota; avoid a model whose accounts wait for a reset."
 		return team.JSONResult(out), nil
 	case "list_reports":
 		ds, err := svc.h.Store().Delegations(store.DelegationQuery{Team: a.Team, Reported: true, Limit: clampLimit(a.Limit, 30, 100)})
@@ -624,7 +580,6 @@ func (svc *Svc) secControlRead(me store.Session, tool string, args json.RawMessa
 			Agent   string   `json:"agent"`
 			Session string   `json:"session"`
 			Status  string   `json:"status"`
-			State   string   `json:"state,omitempty"`
 			Lines   []string `json:"lines"`
 			Task    string   `json:"task"`
 			Project string   `json:"project,omitempty"`
@@ -632,10 +587,7 @@ func (svc *Svc) secControlRead(me store.Session, tool string, args json.RawMessa
 		}
 		var out []row
 		for _, r := range svc.h.ReportViews(ds) {
-			if !a.All && r.State == team.ReportAccepted {
-				continue
-			}
-			out = append(out, row{ID: r.ID, Agent: r.Name, Session: r.Session, Status: r.Status, State: r.State, Lines: r.Lines,
+			out = append(out, row{ID: r.ID, Agent: r.Name, Session: r.Session, Status: r.Status, Lines: r.Lines,
 				Task: team.Clip(team.FirstLine(r.Task, 200), 200), Project: r.ProjectName, By: r.ByName})
 		}
 		return team.JSONResult(map[string]any{"reports": out}), nil

@@ -36,7 +36,7 @@ func TestInboxPreviewNotPaddockNotes(t *testing.T) {
 			t.Errorf("the page shows Paddock's stream %q", bad)
 		}
 	}
-	if !strings.Contains(all, "主控 汇报：已完成 · 通行密钥登录已合并，测试全部通过。") {
+	if !strings.Contains(all, "负责人 汇报：已完成 · 通行密钥登录已合并，测试全部通过。") {
 		t.Errorf("the lead's report is not said short: %q", tt.Texts())
 	}
 }

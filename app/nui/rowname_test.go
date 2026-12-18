@@ -13,10 +13,10 @@ func TestRowNameLead(t *testing.T) {
 	nui.SetLang("zh")
 	defer nui.SetLang("en")
 	lead := client.ConversationRow{ID: "s1", Name: "lead", Role: client.RoleLead, Origin: "handoff"}
-	if got := nui.RowName(lead); got != "主控" {
+	if got := nui.RowName(lead); got != "负责人" {
 		t.Fatalf("row %q", got)
 	}
-	if got := nui.NodeOfRow(lead).Name; got != "主控" {
+	if got := nui.NodeOfRow(lead).Name; got != "负责人" {
 		t.Fatalf("menu %q", got)
 	}
 	if got := nui.RowName(client.ConversationRow{ID: "s2", Name: "计算", Role: client.RoleWorker}); got != "计算" {

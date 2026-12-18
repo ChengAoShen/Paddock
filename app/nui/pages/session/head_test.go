@@ -12,7 +12,7 @@ import (
 	"paddock/app/nui"
 )
 
-// The header (docs/archive/PLAN-整修.md 3.1): its task under the name, the role
+// The header (PLAN-整修 (git history) 3.1): its task under the name, the role
 // as a chip, no Conversation | Terminal switch and no Split button; the
 // branch and the tokens are in the meta line's tooltip.
 func TestHeaderTaskAndRole(t *testing.T) {

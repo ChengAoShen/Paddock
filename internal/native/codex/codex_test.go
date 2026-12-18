@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"paddock/internal/config/hometest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -21,7 +23,7 @@ func TestMain(m *testing.M) {
 		fakeMain()
 		return
 	}
-	os.Exit(m.Run())
+	os.Exit(hometest.Run(m))
 }
 
 // client is an in-memory ACP client driving Serve.
@@ -909,5 +911,42 @@ func TestCompact(t *testing.T) {
 	}
 	if got := messages(c.take()); got != "echo: hello" {
 		t.Errorf("after compacting: %q", got)
+	}
+}
+
+// Through the gateway (openai_base_url pointing at it) Codex gets the same
+// approval policy, sandbox and reviewer for each mode as direct: only
+// where its requests go changes, so its own edit and bypass modes run the
+// same in the pool (0.0.23, docs/权限与通讯.md).
+func TestGatewaySameApprovals(t *testing.T) {
+	policies := func(base string) []string {
+		setup(t)
+		if base != "" {
+			t.Setenv(BaseURLEnv, base)
+		}
+		c := newClient(t)
+		sid := c.newSession(nil)
+		var out []string
+		for _, mode := range modeOrder {
+			c.call("session/set_mode", acp.SetModeRequest{SessionID: sid, ModeID: mode}, nil)
+			c.take()
+			if _, err := c.prompt(sid, "args"); err != nil {
+				t.Fatal(err)
+			}
+			got := messages(c.take())
+			i := strings.Index(got, "start=")
+			if i < 0 {
+				t.Fatalf("%s: %q", mode, got)
+			}
+			out = append(out, mode+": "+got[i:])
+		}
+		return out
+	}
+	direct, gateway := policies(""), policies("http://127.0.0.1:9/s/x/v1")
+	if !slices.Equal(direct, gateway) {
+		t.Fatalf("direct:\n%s\nthrough the gateway:\n%s", strings.Join(direct, "\n"), strings.Join(gateway, "\n"))
+	}
+	if !strings.HasSuffix(direct[3], "turn=never/dangerFullAccess by user") || !strings.HasSuffix(direct[1], "turn=on-request/workspaceWrite by user") {
+		t.Fatalf("policies:\n%s", strings.Join(direct, "\n"))
 	}
 }

@@ -44,7 +44,7 @@ func ovOnline(w *client.Workspace) (int, *client.Device) {
 func ovDevicesWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 	k := nui.Tok(c)
 	if len(w.Devices) == 0 {
-		nui.Note(c, nui.T("No devices yet."))
+		kit.WidgetEmpty(c, p.Phone, nui.T("No devices yet."))
 		return
 	}
 	on, off := ovOnline(w)

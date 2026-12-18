@@ -2,6 +2,58 @@
 
 What changed in each release of Paddock, newest first. Downloads are on [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases).
 
+## 0.0.23 {#v0-0-23}
+
+*2026-12-18*
+
+0.0.23 is a repair release: what 0.0.22 broke is fixed, and what it added that got in the way is gone. Most things work as in 0.0.21, with the quota pool kept.
+
+### Back as before {#v0-0-23-back-as-before}
+
+- **Claude Code and Codex go through the quota pool again**; the pool handles accounts, switching and routing. No direct route and no "Run mode" setting. Claude Code runs in its own interactive mode in the background, which saves quota; a turn that can't use it runs in Compatible mode, and the conversation says why, with Retry.
+- Direct conversations from 0.0.22 move to the pool when opened and go on in the same conversation.
+- **Quotas and Routing are two pages again.**
+- Other programs (Copilot, Cursor, Antigravity, Gemini, Kimi, Droid…) run on the account you signed in with in them; no multiple accounts or rotation.
+- Paddock doesn't change a program's settings on its own. Earlier wiring that can be undone safely is undone; anything else is shown on the Agent programs page with Restore.
+
+### No more acceptance {#v0-0-23-no-more-acceptance}
+
+- The acceptance bar, Accept / Send back on reports and the board's "To accept" are gone. Not happy with a result? Reply in the conversation.
+- The board has three columns: Needs you / Working / Finished.
+- **Reports go up one level at a time**: a teammate reports to whoever delegated to it; you get one report per task, from its lead.
+- Needs you has two kinds only: approve, and answer.
+
+### Permissions {#v0-0-23-permissions}
+
+- Through the pool, Auto-allow edits and Bypass use Claude Code's and Codex's own modes; Auto is Paddock's local check (no quota), asking only about dangerous steps.
+- Your "always reject" rules block in every mode, Bypass included (refused without asking).
+- When the background Claude Code asks something itself (switch organization, move history…), Paddock never answers for you: the question and its options show as something to answer, on the computer and the phone.
+
+### Fixed {#v0-0-23-fixed}
+
+- Messages with images, including in the first message; screenshots are sent smaller and shown as thumbnails.
+- Clean up now says what it freed; conversation logs are capped at 2 GB by default.
+- The phone's tab bar in English under Chinese, and the Overview title shown twice.
+- The board sometimes drawn wrong; stopped projects go to a Stopped group instead of vanishing.
+- Devices: one phone no longer listed several times; revoked devices leave the list.
+- Settings: the QR button can be shown again; time zones can be searched; Secretary grants have Allow.
+- The first Claude Code or Codex account signed in through Paddock works at once, without a restart.
+
+### Interface {#v0-0-23-interface}
+
+- The computer's Overview fits one screen; the phone's home shows Needs you, Quota, Running and Plan.
+- One New button on the Overview; a widget opens its page only from its title row.
+- No "Start your first task" card on the Overview (onboarding has it); with no account yet, the Overview asks for one first. Empty widgets say so in the middle.
+- On Windows and Linux the ☰ menu matches Paddock's look; the top bar no longer repeats the page name.
+- New › Open a folder asks for the folder at once.
+- Agent programs: the list on the left, one panel on the right; changes save as you make them.
+- Plainer wording, e.g. "Reconnecting…" when the connection drops.
+
+### Upgrade notes {#v0-0-23-upgrade-notes}
+
+- No database change. 0.0.22's data stays as it was, so 0.0.22 can be installed again if needed.
+- The 0.0.22 phone app still shows acceptance buttons; they do nothing and cause no error until the 0.0.23 phone app is out.
+
 ## 0.0.22 {#v0-0-22}
 
 *2026-12-15*

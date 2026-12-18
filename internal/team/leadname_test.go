@@ -3,7 +3,7 @@ package team
 import "testing"
 
 func TestDefaultLeadName(t *testing.T) {
-	if got := defaultLeadName("zh"); got != "主控" {
+	if got := defaultLeadName("zh"); got != "负责人" {
 		t.Errorf("zh = %q", got)
 	}
 	if got := defaultLeadName("en"); got != "lead" {
@@ -12,7 +12,7 @@ func TestDefaultLeadName(t *testing.T) {
 	if got := defaultLeadName(""); got != "lead" {
 		t.Errorf("unset = %q", got)
 	}
-	for _, n := range []string{"lead", "Lead", "主控"} {
+	for _, n := range []string{"lead", "Lead", "负责人", "主控"} {
 		if !systemLeadName(n) {
 			t.Errorf("%q not a system lead name", n)
 		}

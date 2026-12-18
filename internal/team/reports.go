@@ -13,7 +13,7 @@ import (
 	"paddock/internal/store"
 )
 
-// Tasks and reports (0.0.22, docs/DESIGN-权限通讯额度-0.0.22.md §三).
+// Tasks and reports (0.0.22, docs/权限与通讯.md §三).
 // Every task given with delegate gets an id ("t12", a store.Delegation);
 // the agent's report carries it back. A report on a task that is not
 // the agent's newest open one (it was given another since) is kept on
@@ -26,6 +26,11 @@ import (
 // the files the task changed (from the agent's checkpoints, else as it
 // named them) and what it delivered (what it presented since the task
 // began, and what it named), for the report page.
+//
+// The person's report page lists only the reports that go to the person
+// (0.0.23): one a task, from its lead or from an agent the person started
+// on its own. A teammate's report goes to whoever gave it the task
+// (reportTo) and is not listed, unless session= asks for that agent's.
 //
 //	GET /v1/reports?team=&session=&before=&limit=&all=1   {"reports": [Report]}
 //	GET /v1/reports/{id}                                   Report
@@ -276,8 +281,8 @@ func (h *Hub) DoReport(me store.Session, in ReportIn, mark string) (mcpbus.Resul
 	if err != nil {
 		return mcpbus.Result{}, err
 	}
-	if to != store.ToHuman && !ForPerson(msg) {
-		_ = h.db.MarkRead(store.ToHuman, []int64{msg.ID}) // the record's copy: the lead answers for it
+	if to != store.ToHuman {
+		_ = h.db.MarkRead(store.ToHuman, []int64{msg.ID}) // the record's copy: whoever gave the task answers for it
 	}
 	if rec != nil {
 		_, _ = h.db.UpdateDelegation(rec.ID, func(d *store.Delegation) {
@@ -412,9 +417,9 @@ type Report struct {
 	Message  int64     `json:"message,omitempty"`
 	Created  time.Time `json:"created"`
 	Reported time.Time `json:"reported,omitzero"`
-	// Latest: the agent's newest task (report_actions.go). State is what
-	// the person did with the report ("" nothing yet, accepted,
-	// sent_back), at StateAt, with Comment when sent back.
+	// Latest: the agent's newest task (report_actions.go). State is
+	// sent_back when a 0.0.22 App sent it back ("" otherwise), at
+	// StateAt, with Comment.
 	Latest  bool      `json:"latest,omitempty"`
 	State   string    `json:"state,omitempty"`
 	StateAt time.Time `json:"state_at,omitzero"`
@@ -466,6 +471,19 @@ func (h *Hub) ReportViews(ds []store.Delegation) []Report {
 	return out
 }
 
+// forPerson keeps the tasks whose reports go to the person (reportTo):
+// not a teammate's, which goes to whoever gave it the task.
+func (h *Hub) forPerson(ds []store.Delegation) []store.Delegation {
+	out := ds[:0:0]
+	for i := range ds {
+		x, err := h.db.Session(ds[i].Session)
+		if err != nil || h.reportTo(x, &ds[i]) == store.ToHuman {
+			out = append(out, ds[i])
+		}
+	}
+	return out
+}
+
 func (h *Hub) reportRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/reports", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -478,6 +496,9 @@ func (h *Hub) reportRoutes(mux *http.ServeMux) {
 		if err != nil {
 			Reply(w, nil, err)
 			return
+		}
+		if dq.Session == "" {
+			ds = h.forPerson(ds)
 		}
 		Reply(w, map[string]any{"reports": h.ReportViews(ds)}, nil)
 	})

@@ -110,13 +110,22 @@ func ruleMatches(r ApprovalRule, x ruleSubject) bool {
 		if len(x.Commands) == 0 {
 			return false
 		}
-		// The whole line exactly, or every simple command by the pattern
-		// (so "npm install *" never covers "npm install x && rm -rf y").
+		// The whole line exactly, or by the pattern: an allow rule only
+		// when every simple command matches (so "npm install *" never
+		// covers "npm install x && rm -rf y"); a reject rule when any one
+		// does (so "touch secret*" refuses "cd d; touch secret.txt; ls").
 		if strings.TrimSpace(x.Command) != strings.TrimSpace(r.Command) {
+			reject := r.Decision == "reject"
+			hit := false
 			for _, c := range x.Commands {
-				if !glob(r.Command, c) {
+				m := glob(r.Command, c)
+				if !reject && !m {
 					return false
 				}
+				hit = hit || m
+			}
+			if reject && !hit {
+				return false
 			}
 		}
 	}

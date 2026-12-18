@@ -124,7 +124,7 @@ func TestPairThroughJoinedHub(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Advance(time.Second)
-	if !tt.HasText("Revoke iPhone? It is disconnected at once and cannot reconnect.") {
+	if !tt.HasText("Revoke iPhone? It is signed out at once and must pair again to come back.") {
 		t.Fatalf("no confirmation: %q", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEnter) // the confirmation's Revoke (its title says it too)
@@ -242,5 +242,28 @@ func TestComputerListedOnce(t *testing.T) {
 	_, tt := pairApp(t, alsoNode{sample.New(false)})
 	if tt.HasText("build-server.local") || tt.HasText("Linux · Offline") {
 		t.Fatalf("listed under Phones too: %q", tt.Texts())
+	}
+}
+
+// The top bar's phone button can be hidden once a phone is paired, and
+// shown again from the same place; hiding says where it went.
+func TestPhoneButtonHideAndShow(t *testing.T) {
+	_, tt := pairApp(t, joinedSample{hubSample{Mock: sample.New(false)}})
+	if !tt.HasText("Pair your phone") {
+		t.Fatalf("no phone button to start with: %q", tt.Texts())
+	}
+	if err := tt.Click("Hide the phone button in the top bar"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, tt, "Hidden. Show it again in Devices › Phones.")
+	if tt.HasText("Pair your phone") {
+		t.Errorf("button still in the top bar: %q", tt.Texts())
+	}
+	if err := tt.Click("Show the phone button in the top bar"); err != nil {
+		t.Fatalf("no way back: %v: %q", err, tt.Texts())
+	}
+	waitFor(t, tt, "Pair your phone")
+	if !tt.HasText("Hide the phone button in the top bar") {
+		t.Errorf("no Hide line after showing: %q", tt.Texts())
 	}
 }

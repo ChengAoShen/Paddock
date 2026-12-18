@@ -348,7 +348,7 @@ func roleChip(c *ui.Context, a client.Agent) {
 func roleInfo(r client.Role) (string, string) {
 	switch r {
 	case client.RoleLead:
-		return nui.T("Lead"), nui.T("Understands the task, splits it, gives the parts to teammates, merges the results and reports to you. You can talk with it, add to the task and accept its work.")
+		return nui.T("Lead"), nui.T("Understands the task, splits it, gives the parts to teammates, merges the results and reports to you. You can talk with it and add to the task.")
 	case client.RoleWorker:
 		return nui.T("Teammate"), nui.T("Does one part in its own branch and reports to the lead when done. You can talk with it, stop it or move it.")
 	case client.RoleReviewer:
@@ -603,7 +603,7 @@ func setView(p *nui.Page, id, view, was string, term nui.Terminals) {
 	}, nil)
 }
 
-// opsMenu is the header's ⋯ (SPEC §4, docs/archive/PLAN-整修.md 3.1), in groups:
+// opsMenu is the header's ⋯ (SPEC §4, PLAN-整修 (git history) 3.1), in groups:
 // View (a narrow column's header buttons), Conversation (find, rename,
 // export, deliverables, undo), Team (add an agent or an advisor, what to
 // do when it finishes), Codex (review and goal, a Codex conversation's

@@ -100,15 +100,6 @@ func (nuiBackend) OpenMachineShell(node, label string) error {
 	return nil
 }
 
-// OpenSignIn opens the terminal of a program's own login (nui.SignInTerminal).
-func (nuiBackend) OpenSignIn(kind, home, label string) error {
-	if shell.onTerminal == nil || desktop == nil || !hubTerminalsAvailable() {
-		return errNoTerminal
-	}
-	mygo.RunOnMain(func() { _ = shell.OpenSignIn(kind, home, label) })
-	return nil
-}
-
 // OpenShell opens a shell in the session's worktree.
 func (nuiBackend) OpenShell(sessionID string) error {
 	if shell.onTerminal == nil || desktop == nil {
@@ -120,7 +111,7 @@ func (nuiBackend) OpenShell(sessionID string) error {
 
 func (nuiBackend) CheckShellUpdate() error { return shell.CheckShellUpdate() }
 
-func (nuiBackend) ShowAppMenu(x, y int) { shell.ShowAppMenu(x, y) }
+func (nuiBackend) AppMenuItems() []nui.AppMenuItem { return appMenuItems }
 
 // DeviceStorage: what this device keeps (wscache.go).
 func (nuiBackend) DeviceUse() nui.DeviceUse {

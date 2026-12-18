@@ -368,7 +368,7 @@ func (m *Mock) Export(ctx context.Context, id, format string, tree bool) (*clien
 		return &client.ExportResult{Name: base + ".json", Mime: "application/json", Text: string(b) + "\n"}, nil
 	case "link":
 		// A share link goes through the relay and is private until shared
-		// (docs/archive/CONCEPTS-愿景-2026-11.md §5.4); the mock makes one up.
+		// (CONCEPTS-愿景-2026-11 (git history) §5.4); the mock makes one up.
 		return &client.ExportResult{Name: title, Mime: "text/uri-list", Link: fmt.Sprintf("paddock://share/%s-%x", base, time.Now().UnixNano()&0xffffff)}, nil
 	}
 	return nil, fmt.Errorf("unknown export format %q", format)

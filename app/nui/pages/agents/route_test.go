@@ -7,12 +7,13 @@ import (
 )
 
 // The two ways round-trip through the defaults; Switch is cleared (not
-// used since 0.0.22); Claude Code with nothing set goes by model (direct).
+// used since 0.0.22); Claude Code is on the pool whatever its defaults say
+// (0.0.23).
 func TestWays(t *testing.T) {
 	for _, way := range []string{wayPool, wayDirect} {
 		d := client.AgentDefault{Direct: true, Switch: true, Model: "m"}
-		setWay(&d, "claude", way)
-		if got := wayOf(d, "claude"); got != way || d.Model != "m" || d.Switch {
+		setWay(&d, "opencode", way)
+		if got := wayOf(d, "opencode"); got != way || d.Switch {
 			t.Errorf("%s: read back %s (%+v)", way, got, d)
 		}
 	}
@@ -21,8 +22,10 @@ func TestWays(t *testing.T) {
 	if d.Direct || d.Switch || !d.Pool {
 		t.Fatalf("pool kept %+v", d)
 	}
-	if got := wayOf(client.AgentDefault{}, "claude"); got != wayDirect {
-		t.Fatalf("claude by default: %s", got)
+	for _, d := range []client.AgentDefault{{}, {Direct: true}} {
+		if got := wayOf(d, "claude"); got != wayPool {
+			t.Fatalf("claude %+v: %s", d, got)
+		}
 	}
 	if got := wayOf(client.AgentDefault{}, "opencode"); got != wayPool {
 		t.Fatalf("opencode by default: %s", got)
@@ -63,5 +66,26 @@ func TestDirectDefaultModel(t *testing.T) {
 	}
 	if got := ids(defaultModels(w, "claude", client.AgentDefault{Pool: true})); len(got) != 3 {
 		t.Errorf("pool offers %v", got)
+	}
+}
+
+// The panel shows the program the address names (?program=), else the
+// first one listed; a phone opens a program's own page only when named.
+func TestSelected(t *testing.T) {
+	progs := sorted([]client.Program{{ID: "qwen"}, {ID: "codex", Installed: true}, {ID: "claude", Installed: true}})
+	if progs[0].ID != "claude" || progs[2].ID != "qwen" {
+		t.Fatalf("order %+v", progs)
+	}
+	for _, c := range []struct {
+		id, want string
+		named    bool
+	}{
+		{"", "claude", false},
+		{"qwen", "qwen", true},
+		{"nosuch", "claude", false},
+	} {
+		if got, named := selected(c.id, progs); got.ID != c.want || named != c.named {
+			t.Errorf("%q: %s %v", c.id, got.ID, named)
+		}
 	}
 }

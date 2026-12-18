@@ -72,8 +72,8 @@ func TestUsageNote(t *testing.T) {
 		{client.Account{Category: "subscription", Windows: []client.QuotaWindow{{Kind: "5h"}}, Read: read}, "", ""},
 		{client.Account{Category: "subscription"}, "mini 正在读取这个账号的用量。", ""},
 		{client.Account{Category: "payg"}, "", ""},
-		{client.Account{Category: "subscription", Error: "Claude sign-in expired (Claude Code renews it on its next run)"},
-			"mini 读不到这个账号的用量：", "Claude sign-in expired (Claude Code renews it on its next run)"},
+		{client.Account{Provider: "claude", Category: "subscription", Error: "Claude sign-in expired (Claude Code renews it on its next run)"},
+			"暂时读不到用量 · 下次用它时会自动续上", "Claude sign-in expired (Claude Code renews it on its next run)"},
 	} {
 		line, tip := quotaview.UsageNote(w, c.a)
 		if !strings.HasPrefix(line, c.line) || (c.line == "" && line != "") || tip != c.tip {

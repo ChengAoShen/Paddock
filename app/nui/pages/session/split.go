@@ -14,7 +14,7 @@ import (
 	"paddock/app/nui/kit"
 )
 
-// Split (docs/archive/CONCEPTS-愿景-2026-11.md §5.1, split.tsx): a conversation becomes several
+// Split (CONCEPTS-愿景-2026-11 (git history) §5.1, split.tsx): a conversation becomes several
 // lines, each with only the context it needs (a context pack), each handed
 // to the agent that suits it; finished lines report back and can be
 // joined back. It opens from the header's Split, ⌘⇧S, the floating Split

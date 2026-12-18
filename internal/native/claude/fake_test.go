@@ -2,8 +2,10 @@ package claude
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,6 +24,9 @@ const fakeEnv = "PADDOCK_FAKE_CLAUDE"
 //	work   Bash (streamed, asks permission), TodoWrite, Edit (asks
 //	       permission), reporting each permission reply as text
 //	run    Bash (streamed) that needs no permission
+//	guarded  Bash `rm -rf build` that asks nothing (as in bypass), after
+//	       the PreToolUse hooks of its --settings file: run unless one
+//	       denies it; says "hook: <decision> <reason>"
 //	retry  a retried request, a rate limit warning and a compaction
 //	wait   ask permission for a tool and block until interrupted
 //	mode   report the permission mode
@@ -356,6 +361,17 @@ func (f *fake) turn(u map[string]any) {
 		f.stream(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "Done."}})
 		f.assistant("m6", map[string]any{"type": "text", "text": "Done."})
 		f.result("success", "end_turn")
+	case "guarded":
+		in := map[string]any{"command": "rm -rf build"}
+		f.assistant("m1", map[string]any{"type": "tool_use", "id": "tu1", "name": "Bash", "input": in})
+		dec, why := f.preToolUse("Bash", "tu1", in)
+		if dec == "deny" {
+			f.toolResult("tu1", why, true)
+		} else {
+			f.toolResult("tu1", "removed", false)
+		}
+		f.say("m2", "hook: "+dec+" "+why)
+		f.result("success", "end_turn")
 	case "run":
 		in := map[string]any{"command": "pwd"}
 		f.stream(map[string]any{"type": "message_start", "message": map[string]any{"id": "m1"}})
@@ -590,4 +606,53 @@ func (f *fake) turn(u map[string]any) {
 		f.say("m1", "echo: "+text)
 		f.result("success", "end_turn")
 	}
+}
+
+// preToolUse calls the PreToolUse hooks of the --settings file as Claude
+// Code does (HTTP, the header's $VAR from the environment) and returns the
+// decision ("" when none) and its reason.
+func (f *fake) preToolUse(tool, id string, input any) (string, string) {
+	var settings struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Type    string            `json:"type"`
+				URL     string            `json:"url"`
+				Headers map[string]string `json:"headers"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	for i, a := range os.Args {
+		if a == "--settings" && i+1 < len(os.Args) {
+			b, _ := os.ReadFile(os.Args[i+1])
+			_ = json.Unmarshal(b, &settings)
+		}
+	}
+	body, _ := json.Marshal(map[string]any{"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": input, "tool_use_id": id, "session_id": f.sid})
+	for _, m := range settings.Hooks["PreToolUse"] {
+		for _, h := range m.Hooks {
+			if h.Type != "http" {
+				continue
+			}
+			req, _ := http.NewRequest(http.MethodPost, h.URL, bytes.NewReader(body))
+			for k, v := range h.Headers {
+				req.Header.Set(k, os.ExpandEnv(v))
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				continue
+			}
+			var out struct {
+				Specific struct {
+					Decision string `json:"permissionDecision"`
+					Reason   string `json:"permissionDecisionReason"`
+				} `json:"hookSpecificOutput"`
+			}
+			_ = json.NewDecoder(resp.Body).Decode(&out)
+			resp.Body.Close()
+			if out.Specific.Decision != "" {
+				return out.Specific.Decision, out.Specific.Reason
+			}
+		}
+	}
+	return "", ""
 }

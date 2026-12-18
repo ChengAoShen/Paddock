@@ -9,8 +9,8 @@ import (
 	"paddock/app/nui"
 )
 
-// FirstTask is the form of a first task, shared by the onboarding step
-// "Start your first task" and the empty Overview's start card: the
+// FirstTask is the form of a first task, onboarding's step "Start your
+// first task": the
 // programs that can run (a way to add one when none can), a project (open
 // or make a folder right there when there is none), a first prompt, Start.
 // The state is the page's; Draw each frame.

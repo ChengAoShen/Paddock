@@ -38,7 +38,7 @@ func testBoard(c *ui.Context, p *nui.Page) {
 				}
 			}
 		}
-		View(c, p, agents)
+		View(c, p, agents, nil)
 		nui.Glass(c, ui.Row(c).Absolute().Left(12).Right(12).Top(12).Height(48).Padding(0, 8).Gap(8).Radius(nui.RBtn+8).AlignItems(ui.Center)).
 			Background(k.GlassBG.Over(k.WindowTint)).Children(func() {
 			ui.Text(c, "toolbar (the board's)").TextColor(k.Text3)

@@ -144,6 +144,12 @@ func startPhone() {
 	}
 	p.tabs = tabs
 	if tabs != nil {
+		// The bar's names follow the language when it changes.
+		a.OnLanguage(func(string) {
+			for i, tab := range phoneTabList() {
+				tabs.SetTitle(i, tab.title)
+			}
+		})
 		// A tab shown again builds anew: what changed while it was
 		// hidden (an approval that came in) was not built.
 		tabs.OnSelect(p.tw.show)

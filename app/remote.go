@@ -272,7 +272,7 @@ func (h *hubLink) source(id string) client.Source {
 			if err != nil {
 				return nil, err
 			}
-			out := pairedDevices(ds)
+			out := pairedDevices(pairing.Listed(ds))
 			// This computer is one of them, connected: it is asking.
 			if me, err := h.device(); err == nil {
 				markThis(out, me.ID(), string(cl.Route()))
@@ -468,8 +468,13 @@ func localPaired(ctx context.Context) ([]client.Device, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := pairedDevices(ds)
 	live := liveSessions()
+	for i := range ds {
+		if _, ok := live[ds[i].ID]; ok {
+			ds[i].Online = true
+		}
+	}
+	out := pairedDevices(pairing.Listed(ds))
 	for i := range out {
 		if r, ok := live[strings.TrimPrefix(out[i].ID, "dev:")]; ok && !out[i].Revoked {
 			out[i].Online, out[i].Route = true, r

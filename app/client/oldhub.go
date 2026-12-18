@@ -173,7 +173,7 @@ func DeriveStates(w *Workspace) {
 	}
 	for i := range w.Tasks {
 		t := &w.Tasks[i]
-		t.State = agents.TaskState(byTask[t.ID], !t.Accepted.IsZero(), taskDone(w, *t))
+		t.State = agents.TaskState(byTask[t.ID], taskDone(w, *t))
 		t.Status, t.Progress = statusOf(t.State), progressOf(t.State)
 	}
 	w.Counts = CountsOf(w.Agents)

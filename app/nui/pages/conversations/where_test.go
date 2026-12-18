@@ -17,4 +17,8 @@ func TestWhereOriginKind(t *testing.T) {
 	if got := where(client.ConversationRow{ID: "a3", Origin: "a1"}, w); got != "Forked from walk team" {
 		t.Errorf("fork: %q", got)
 	}
+	// under the task the row names beside it: not said again
+	if got := where(client.ConversationRow{ID: "a2", ParentID: "a1", Title: "walk team"}, w); got != "" {
+		t.Errorf("under its own task: %q", got)
+	}
 }

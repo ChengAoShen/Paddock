@@ -122,6 +122,17 @@ func questionsReady(qs []client.Question, ans map[string][]string, text map[stri
 	return any
 }
 
+// answerable says some question of the card takes an answer: a choice, or
+// words of one's own.
+func answerable(qs []client.Question) bool {
+	for _, q := range qs {
+		if len(q.Options) > 0 || !q.Closed {
+			return true
+		}
+	}
+	return false
+}
+
 // questionCard: the agent asks; choose, or write, and send.
 func questionCard(c *ui.Context, p *nui.Page, ap client.Approval, st *cardState, may, sel, phone bool) {
 	k := nui.Tok(c)
@@ -190,7 +201,7 @@ func questionCard(c *ui.Context, p *nui.Page, ap client.Approval, st *cardState,
 						}
 					}
 				})
-				if q.Free || len(q.Options) == 0 {
+				if (q.Free || len(q.Options) == 0) && !q.Closed {
 					ph := nui.T("Your answer")
 					if len(q.Options) > 0 {
 						ph = nui.T("Or write your own answer")
@@ -208,6 +219,9 @@ func questionCard(c *ui.Context, p *nui.Page, ap client.Approval, st *cardState,
 					AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "reject_once"})
 				}
 				ui.Spacer(c)
+				if !answerable(qs) {
+					return // only Skip: nothing of it can be picked
+				}
 				if nui.Btn(c, nui.T("Send answers"), "", nui.BtnPrimary, nui.BtnMd).Disabled(!ready).Clicked() && ready {
 					final := map[string][]string{}
 					for _, q := range qs {

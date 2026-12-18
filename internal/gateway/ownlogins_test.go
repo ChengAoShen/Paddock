@@ -143,3 +143,29 @@ func TestOtherProgramsOwnLogins(t *testing.T) {
 		t.Fatalf("setting %v", c.OwnLogins)
 	}
 }
+
+// No account of the model's vendor in the pool (no Claude login at all
+// here, so no Claude provider): the request is told to add one, nothing
+// falls back to the program's own sign-in, and a dry run says nothing
+// serves it, which agentd reads to refuse a new session (0.0.23).
+func TestNoAccountSaysAddOne(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PADDOCK_HOME", filepath.Join(home, "paddock"))
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	cfg := &config.Config{Discover: new(bool), Providers: []config.Provider{{ID: "claude", Kind: "claude"}}}
+	g, _ := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil))) // "no Claude sign-in found"
+	if g.provider("claude") != nil {
+		t.Fatal("a Claude provider with no sign-in")
+	}
+	res, err := g.Try(t.Context(), "claude/claude-opus-5-5", []byte(Shapes["short"]))
+	if err != nil || !strings.HasPrefix(res.Nothing, "nothing in the pool serves") {
+		t.Fatalf("try: %+v %v", res, err)
+	}
+	srv := httptest.NewServer(g.Handler())
+	defer srv.Close()
+	code, body := post(t, srv.URL+"/v1/messages", `{"model":"claude/claude-opus-5-5","max_tokens":8,"messages":[{"role":"user","content":"hi"}]}`)
+	if code != http.StatusNotFound || !strings.Contains(body, NoAccount) {
+		t.Fatalf("%d %s", code, body)
+	}
+}

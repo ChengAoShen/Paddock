@@ -23,7 +23,7 @@ func TestRelayBusyText(t *testing.T) {
 		for range 4 {
 			tt.Frame()
 		}
-		want := map[string]string{"zh": "仍在转发", "en": "still working"}[lang]
+		want := map[string]string{"zh": "仍能用", "en": "still working"}[lang]
 		if !strings.Contains(strings.Join(tt.Texts(), "\n"), want) {
 			t.Fatalf("%s: the devices page does not say the relay still works", lang)
 		}

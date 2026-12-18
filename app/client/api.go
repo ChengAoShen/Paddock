@@ -238,8 +238,6 @@ type TeamAPI interface {
 	SendTeam(ctx context.Context, taskID, to, text string, files ...FileInput) error
 	// StopTask stops every member of a task.
 	StopTask(ctx context.Context, taskID string) error
-	// AcceptTask marks a task's work accepted (or not again).
-	AcceptTask(ctx context.Context, taskID string, on bool) error
 	// SetTeamAutoMerge is a team's own auto-merge: true, false, or nil to
 	// follow the Hub's.
 	SetTeamAutoMerge(ctx context.Context, team string, on *bool) error
@@ -459,7 +457,6 @@ type LocalAgents interface {
 	AgentInstallStatus(ctx context.Context, agent string) (*AgentInstall, error)
 	AgentSetup(ctx context.Context, agent string) (*AgentSetup, error)
 	SetUpAgent(ctx context.Context, agent, mode, model string) (*AgentSetup, error)
-	SetUpDirect(ctx context.Context, agent string, switchAccounts bool) (*AgentSetup, error)
 }
 
 // HubBrowser is the browser on the Hub's machine.

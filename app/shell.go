@@ -5,20 +5,10 @@ import (
 )
 
 // Shell is what the platform shells (desktop.go, phone.go) do for the
-// native UI: terminals, the app's menu, settings, pairing, dialogs.
+// native UI: terminals, settings, pairing, dialogs.
 type Shell struct {
 	// hooks the platform shells set.
 	onTerminal func(sessionID string)
-	onAppMenu  func(x, y int)
-}
-
-// ShowAppMenu pops the app's menu up at a point of the window: the top
-// bar's menu button on Windows and Linux, whose hidden title bar has no
-// menu bar.
-func (s *Shell) ShowAppMenu(x, y int) {
-	if s.onAppMenu != nil {
-		s.onAppMenu(x, y)
-	}
 }
 
 // OpenTerminal shows a session's agent in its native terminal (its own

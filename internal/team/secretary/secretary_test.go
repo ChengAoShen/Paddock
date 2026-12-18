@@ -427,7 +427,7 @@ func TestSecretarySuggestAction(t *testing.T) {
 }
 
 // A member's report goes to whoever gave it the task; the copy kept in the
-// person's inbox is not news for the person, unless it is blocked or failed.
+// person's inbox is not news for the person, a blocked or failed one too.
 func TestReportCopyNotForPerson(t *testing.T) {
 	e := newEnv(t)
 	w := e.worker(t)
@@ -447,23 +447,24 @@ func TestReportCopyNotForPerson(t *testing.T) {
 	copyOf("Report (working): halfway")
 	copyOf("Report (blocked): need a token")
 	e.h.Send(store.BusMessage{From: w.ID, FromName: "w", To: store.ToHuman, Kind: "report", Text: "Report (done): the whole task"}, []string{store.ToHuman})
-	if has("merged the parser") || has("halfway") {
+	// A teammate's report goes to its lead, a blocked one too (0.0.23).
+	if has("merged the parser") || has("halfway") || has("need a token") {
 		t.Fatal("a report to the lead reached the person's brief")
 	}
-	if !has("need a token") || !has("the whole task") {
-		t.Fatal("a blocked report or a report to the person is missing from the brief")
+	if !has("the whole task") {
+		t.Fatal("a report to the person is missing from the brief")
 	}
-	if ov := e.sec.overview(sec); ov.Unread != 2 {
-		t.Fatalf("unread for the person: %d, want 2", ov.Unread)
+	if ov := e.sec.overview(sec); ov.Unread != 1 {
+		t.Fatalf("unread for the person: %d, want 1", ov.Unread)
 	}
 	rm := e.call(t, sec, "read_messages", nil).Content[0].Text
-	if strings.Contains(rm, "merged the parser") || !strings.Contains(rm, "need a token") {
+	if strings.Contains(rm, "merged the parser") || strings.Contains(rm, "need a token") || !strings.Contains(rm, "the whole task") {
 		t.Fatalf("read_messages: %s", rm)
 	}
 	var unread []store.BusMessage
 	e.get(t, "/v1/inbox?unread=1", &unread)
-	if len(unread) != 2 {
-		t.Fatalf("GET /v1/inbox?unread=1: %d messages, want 2: %+v", len(unread), unread)
+	if len(unread) != 1 {
+		t.Fatalf("GET /v1/inbox?unread=1: %d messages, want 1: %+v", len(unread), unread)
 	}
 }
 

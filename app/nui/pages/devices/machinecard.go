@@ -76,6 +76,8 @@ func connectionLine(w *client.Workspace, d client.Device) string {
 	switch {
 	case d.Kind != "hub":
 		parts = append(parts, tr(kindName, d.Kind))
+	case w.Hub.Link == "local" && nui.IsThisDevice(w, d):
+		// its "This machine" tag says it (本机 by Mac · 本机 said it twice)
 	case w.Hub.Link != "":
 		parts = append(parts, tr(routeName, w.Hub.Link))
 	}

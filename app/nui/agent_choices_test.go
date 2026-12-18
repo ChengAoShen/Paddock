@@ -12,9 +12,9 @@ func TestAgentChoice(t *testing.T) {
 	for _, c := range []struct{ value, name, want string }{
 		{"xhigh", "Xhigh", "超高"},
 		{"high", "High", "高"},
-		{"acceptEdits", "Accept Edits", "自动接受编辑"},
+		{"acceptEdits", "Accept Edits", "自动允许编辑"},
 		{"bypassPermissions", "bypassPermissions", "免审批"},
-		{"some-id", "Accept Edits", "自动接受编辑"},
+		{"some-id", "Accept Edits", "自动允许编辑"},
 		{"x-custom", "Custom mode", "Custom mode"},
 		{"x-custom", "", "x-custom"},
 	} {

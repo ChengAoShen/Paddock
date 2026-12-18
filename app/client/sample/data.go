@@ -67,7 +67,6 @@ func seed(now time.Time) *mockState {
 			Turns: 2, TokensIn: 31_000, TokensOut: 2_200, CostUSD: 0.04, Started: ago(9 * m), Updated: ago(1 * m),
 			Timeline: []client.Span{span(9*m, 0, "tool", "Run tests")}},
 		{ID: "a-backend", TaskID: "t-passkey", ParentID: "a-lead", Name: "Backend", Role: client.RoleWorker, Program: "codex", ProgramName: "Codex", Icon: "codex",
-			Direct: true, Account: &client.SessionAccount{Kind: "codex", Key: "codex/pro", Label: "ChatGPT Pro"},
 			Model: "gpt-6.2-sol", ModelIcon: "openai", Device: "Studio Mac", Status: client.StatusWaiting, Activity: "Wants to edit internal/auth/passkey.go",
 			Branch: "paddock/passkey-signin/backend", Turns: 6, TokensIn: 288_000, TokensOut: 41_900, ContextUsed: 372_000, ContextSize: 400_000, CostUSD: 0, Started: ago(40 * m), Updated: ago(2 * m),
 			Timeline: []client.Span{span(40*m, 33*m, "think", "Design"), span(33*m, 14*m, "edit", "Handlers"), span(14*m, 6*m, "tool", "Tests"), span(6*m, 2*m, "edit", "Credential store"), span(2*m, 0, "wait", "Approval")}},
@@ -278,15 +277,6 @@ func seed(now time.Time) *mockState {
 		w.CostUSD += a.CostUSD
 		w.CostCNY += a.CostCNY
 	}
-	// Who the next direct conversation of each vendor uses (0.0.22).
-	w.Direct = []client.DirectPick{
-		{Kind: "claude", AutoSwitch: true, Next: "claude/max", Accounts: []client.DirectAccount{
-			{Provider: "claude", ID: "max", Label: "Claude Max", Own: true, Used: 81, Reset: in(41 * m), Usable: true},
-			{Provider: "claude", ID: "team", Label: "dev@studio.dev", Used: 86, Reset: in(3*time.Hour + 20*m), Usable: true}}},
-		{Kind: "codex", AutoSwitch: true, Next: "codex/pro", Accounts: []client.DirectAccount{
-			{Provider: "codex", ID: "pro", Label: "ChatGPT Pro", Used: 62, Reset: in(97 * m), Usable: true}}},
-	}
-
 	w.Groups = mockGroups()
 	w.RouteLog = mockRouteLog(now)
 	w.Flow = mockFlow(now)
@@ -564,6 +554,13 @@ func (s *mockState) buildSession(a client.Agent, now time.Time, passkeyDiff stri
 		}
 		if a.Status == client.StatusDone {
 			d.Checkpoints = []client.Checkpoint{{N: 1, Time: a.Started, Message: "before turn 1"}, {N: 2, Time: a.Updated, Message: "done"}}
+		}
+		if a.ID == "a-review" {
+			// Its request the lead handles (Workspace.Routed): the
+			// conversation says so, and the person may step in.
+			add(client.Item{Kind: "permission", Time: a.Updated.Add(time.Minute), Text: "Run the auth tests", Approval: "ap-r1",
+				Tool: &client.ToolCall{ID: "r-ap1", Title: "Run the auth tests", Kind: "execute", Status: "pending", Input: "go test ./internal/auth/..."}})
+			d.Busy = true
 		}
 		if a.ID == "a-flaky" {
 			// Codex reviewed its fix, and keeps a goal (paused, the fix done).

@@ -48,7 +48,7 @@ func TestCountsAgree(t *testing.T) {
 	}
 	for _, tk := range w.Tasks {
 		s := client.Summarize(w, tk, time.Now())
-		if want := string(agents.PhaseOf(tk.State, !tk.Accepted.IsZero())); s.Phase != want {
+		if want := string(agents.PhaseOf(tk.State)); s.Phase != want {
 			t.Errorf("%s: phase %s, its State %s says %s", tk.ID, s.Phase, tk.State, want)
 		}
 	}

@@ -89,7 +89,7 @@ func TestAskTheAdvisor(t *testing.T) {
 	m.SetTurnTime(5 * time.Millisecond)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	// Asked from the advisor's card, not the ⋯ (docs/archive/PLAN-整修.md 3.1).
+	// Asked from the advisor's card, not the ⋯ (PLAN-整修 (git history) 3.1).
 	if err := tt.Click("The advisor asked for changes"); err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestAskTheAdvisor(t *testing.T) {
 	}
 	bt.Frame()
 	// With an advisor now, the ⋯ adds no second one (it is asked from its
-	// card, not the ⋯: docs/archive/PLAN-整修.md 3.1).
+	// card, not the ⋯: PLAN-整修 (git history) 3.1).
 	for range 3 {
 		bt.Frame()
 	}

@@ -33,6 +33,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"paddock/internal/acp"
@@ -57,11 +58,9 @@ type Options struct {
 	// Grace is how long a cancelled turn waits for Claude's result after
 	// the interrupt; default 5s.
 	Grace time.Duration
-	// RunMode, when set, is every session's (RunSave, RunCompat), whatever
-	// its launch says; StateFile is where Save mode's failures are kept
-	// (default BackoffFile).
-	RunMode   string
-	StateFile string
+	// SeenDir keeps each session's last line handled (catchup.go);
+	// default <Paddock home>/claude-seen.
+	SeenDir string
 }
 
 func (o Options) bin() string {
@@ -83,14 +82,8 @@ func (o Options) grace() time.Duration {
 
 // Main serves ACP on stdin/stdout until stdin closes.
 func Main() error {
-	return Serve(os.Stdin, os.Stdout, Options{RunMode: os.Getenv(RunModeEnv)})
+	return Serve(os.Stdin, os.Stdout, Options{})
 }
-
-// RunModeEnv, set to RunSave or RunCompat in agentd's environment, runs
-// every Claude Code session that way, whatever its settings say: for
-// measuring the two (tools/measure/claude-modes.sh). An API key's session
-// still runs Compatible mode.
-const RunModeEnv = "PADDOCK_CLAUDE_RUN_MODE"
 
 // Serve serves ACP on r/w until r ends, then stops the sessions' children.
 func Serve(r io.Reader, w io.Writer, opts Options) error {
@@ -125,6 +118,9 @@ type agent struct {
 	ready    chan struct{} // closed once conn is set
 	mu       sync.Mutex
 	sessions map[string]*session
+	// noRuleCheck: the client has no rule check (an older agentd,
+	// rulehook.go): it is not asked again.
+	noRuleCheck atomic.Bool
 }
 
 func (a *agent) session(id string) (*session, error) {
@@ -294,9 +290,6 @@ type Launch struct {
 	Model string `json:"model,omitempty"`
 	// Args are more arguments for claude, as they are.
 	Args []string `json:"args,omitempty"`
-	// RunMode is how Claude Code runs (RunSave, RunCompat); "" decides by
-	// the account (runmode.go).
-	RunMode string `json:"runMode,omitempty"`
 	// Fork, on session/new, is the id of a Claude Code conversation the
 	// new session starts as a copy of (--resume <it> --fork-session
 	// --session-id <new>).
@@ -304,8 +297,11 @@ type Launch struct {
 	// ResumeAt rewinds: the conversation (the loaded one, or Fork's) is
 	// resumed cut after the message with this uuid (--resume-session-at).
 	// Later messages stay in the transcript, off the new branch. Fork and
-	// ResumeAt hold until the first prompt, and run in Compatible mode.
+	// ResumeAt hold until the first prompt.
 	ResumeAt string `json:"resumeAt,omitempty"`
+	// RulesReach: a reject rule of the client's could reach the session as
+	// it starts (each rule check's answer says so again afterwards).
+	RulesReach bool `json:"rulesReach,omitempty"`
 }
 
 // launchOf reads _meta.paddock.
@@ -325,7 +321,7 @@ func (a *agent) open(ctx context.Context, id, cwd string, mcp []acp.McpServer, r
 	s := newSession(a, id, cwd, mcp)
 	s.prompted = resume
 	s.extra = l.Args
-	s.runMode = l.RunMode
+	s.rulesReach.Store(l.RulesReach)
 	if !resume {
 		s.fork = l.Fork
 	}

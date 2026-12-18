@@ -223,8 +223,15 @@ run go test -short $ROOTPKGS
 run sh -c "cd app && go vet $(echo $APPPKGS) && go test -short $(echo $APPPKGS)"
 # Every desktop platform the release builds must compile (0.0.22's first
 # release run failed on Windows only: a file behind a build tag).
+# go build refuses a folder with only tests in it, so only the packages
+# with code for that platform are built.
+built() { # $1 GOOS/GOARCH, then packages
+	t=$1; shift
+	GOOS=${t%/*} GOARCH=${t#*/} go list -e -f '{{if .GoFiles}}{{.ImportPath}}{{end}}' "$@"
+}
 for t in windows/amd64 linux/amd64; do
-	run sh -c "GOOS=${t%/*} GOARCH=${t#*/} go build $(echo $ROOTPKGS) && cd app && GOOS=${t%/*} GOARCH=${t#*/} go build $(echo $APPPKGS)"
+	run sh -c "GOOS=${t%/*} GOARCH=${t#*/} go build $(echo $(built $t $ROOTPKGS))"
+	run sh -c "cd app && GOOS=${t%/*} GOARCH=${t#*/} go build $(echo $(cd app && built $t $APPPKGS))"
 done
 
 say "6. One commit on main"

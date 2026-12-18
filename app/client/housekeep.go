@@ -48,11 +48,32 @@ type StorageLimits struct {
 	AttachmentsMaxMB *int `json:"attachments_max_mb,omitempty"`
 }
 
-// CleanupResult is what "Clean up now" removed.
+// CleanupResult is what "Clean up now" removed (the Hub's
+// HousekeepResult, internal/checkout housekeep.go).
 type CleanupResult struct {
 	Worktrees []MemberWorktree `json:"worktrees"`
+	Orphans   []string         `json:"orphans,omitempty"`
 	TempFiles int              `json:"temp_files"`
 	TempBytes int64            `json:"temp_bytes"`
+	// Caches: what the limits on logs and attachments took, and the
+	// database's freed pages (all counted in Bytes).
+	Caches struct {
+		Conversations int   `json:"conversations,omitempty"`
+		Attachments   int   `json:"attachments,omitempty"`
+		Bytes         int64 `json:"bytes,omitempty"`
+	} `json:"caches"`
+	// Homes.Freed: the accounts' sign-in homes tidied; Browser: the
+	// browser's caches emptied.
+	Homes struct {
+		Freed int64 `json:"freed,omitempty"`
+	} `json:"homes"`
+	Browser int64 `json:"browser,omitempty"`
+}
+
+// Freed is the bytes the cleanup gave back (worktrees not counted: the
+// Hub does not weigh them as it removes them).
+func (r CleanupResult) Freed() int64 {
+	return r.TempBytes + r.Caches.Bytes + r.Homes.Freed + r.Browser
 }
 
 func (a *Agentd) Storage(ctx context.Context) (Storage, error) {

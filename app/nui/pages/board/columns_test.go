@@ -66,72 +66,40 @@ func shot(t *testing.T, tt *ui.Tester, name string) {
 	tt.Frame()
 }
 
-// Each task with a triage item appears in Needs you and can still be accepted.
+// Three columns (0.0.23, no acceptance): a task with a triage item is
+// under Needs you; a done task goes straight to Finished, with its report.
 func TestColumnsByTask(t *testing.T) {
 	m, tt := boardApp(t, "en", "columns", 1440)
-	for _, want := range []string{"Needs you", "In progress", "To accept", "Finished",
-		"Approval · Remove the old login fixtures", "Blocked · Pricing page: three variants, pick the best", "Reported done",
-		"Passkey sign-in for the web app", "Fix the flaky quota polling test", "Today "} {
+	for _, want := range []string{"Needs you", "In progress", "Finished",
+		"Approval · Remove the old login fixtures", "Blocked · Pricing page: three variants, pick the best",
+		"Passkey sign-in for the web app", "Today "} {
 		if !hasText(tt, want) {
 			t.Fatalf("no %q in %q", want, tt.Texts())
 		}
 	}
-	if hasText(tt, "Queued & idle") {
-		t.Fatal("the old per-agent columns are still there")
-	}
-	// Finished work to review is To accept, not needs you (B3 review).
-	if hasText(tt, "Review requested · Fix the flaky quota polling test") {
-		t.Fatal("a review shows under Needs you")
-	}
-	if err := tt.Click("Accept"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	for range 3 {
-		tt.Frame()
-	}
-	// Accepting a completed task moves it to Finished.
-	w, _ := m.Workspace(context.Background())
-	accepted := ""
-	for _, task := range w.Tasks {
-		if !task.Accepted.IsZero() {
-			accepted = task.Title
-			if s := client.Summarize(w, task, time.Now()); s.Phase != client.PhaseFinished {
-				t.Fatalf("accepted task in %q", s.Phase)
-			}
+	for _, gone := range []string{"Queued & idle", "To accept", "Send back to its lead", "Undo accept"} {
+		if hasText(tt, gone) {
+			t.Fatalf("%q is still there", gone)
 		}
 	}
-	if accepted == "" {
-		t.Fatal("Accept did not accept a task")
+	w, _ := m.Workspace(context.Background())
+	finished := 0
+	for _, task := range w.Tasks {
+		s := client.BoardSummary(w, task, time.Now())
+		if task.ID == "t-flaky" && s.Phase != client.PhaseFinished {
+			t.Fatalf("the done task is in %q", s.Phase)
+		}
+		if s.Phase == client.PhaseFinished {
+			finished++
+		}
 	}
 	// The header counts every finished task; the fold line says the same.
-	if err := tt.Click("Show 2 finished"); err != nil {
-		t.Fatalf("Finished did not count the two teams: %v %q", err, tt.Texts())
+	if err := tt.Click(fmt.Sprintf("Show %d finished", finished)); err != nil {
+		t.Fatalf("%v %q", err, tt.Texts())
 	}
 	tt.Frame()
-	if !hasText(tt, accepted) {
-		t.Fatalf("Finished does not show %q", accepted)
-	}
-}
-
-// Send back opens one line to the lead; what is sent goes on the bus.
-func TestColumnsSendBack(t *testing.T) {
-	m, tt := boardApp(t, "en", "columns", 1440)
-	if err := tt.Click("Send back to its lead"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	tt.Frame()
-	if err := tt.Click("Send back to the lead"); err != nil { // the line's field
-		t.Fatalf("%v", err)
-	}
-	tt.Type("Cover the retry path too")
-	tt.TypeKey(0, ui.KeyEnter, "")
-	for range 3 {
-		tt.Frame()
-	}
-	w, _ := m.Workspace(context.Background())
-	last := w.Messages[len(w.Messages)-1]
-	if last.From != "you" || last.Text != "Cover the retry path too" || last.To == "" {
-		t.Fatalf("last message %+v", last)
+	if !hasText(tt, "Fix the flaky quota polling test") || !hasText(tt, "mutex") {
+		t.Fatalf("Finished does not show the done task with its report: %q", tt.Texts())
 	}
 }
 
@@ -246,7 +214,13 @@ func TestFinishedCountsAllAndToday(t *testing.T) {
 func TestColumnCardsTaskLineAndDeliverables(t *testing.T) {
 	a, m, tt := boardAppAt(t, "en", "/board?view=columns", 1440)
 	w, _ := m.Workspace(context.Background())
-	_ = tt.Click("Show 1 finished")
+	fin := 0
+	for _, task := range w.Tasks {
+		if client.BoardSummary(w, task, time.Now()).Phase == client.PhaseFinished {
+			fin++
+		}
+	}
+	_ = tt.Click(fmt.Sprintf("Show %d finished", fin))
 	tt.Frame()
 	cards := 0
 	for _, task := range w.Tasks {

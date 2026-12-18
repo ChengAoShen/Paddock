@@ -50,10 +50,6 @@ type CreateRequest struct {
 	// one chosen, so the node does not decide again.
 	Pool bool   `json:"pool,omitempty"`
 	Only string `json:"only,omitempty"`
-	// Account pins a direct session to one account of its vendor
-	// ("provider/account" at the gateway); empty lets Paddock choose and
-	// move it when one runs out (accounts.go).
-	Account string `json:"account,omitempty"`
 	// Env adds environment variables for the agent.
 	Env map[string]string `json:"env,omitempty"`
 	// AutoApprove answers every permission request with "allow once".
@@ -135,6 +131,11 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	if wired := m.wiredPoolModel(a, !req.Direct && req.Only == ""); wired != "" {
 		req.Model = wired
 	}
+	if agentcfg.AlwaysPool(a.ID) && !req.Direct && req.Only == "" {
+		if err := poolServes(ctx, m.opts.Gateway, a.ID, a.Name, req.Model); err != nil {
+			return Meta{}, err
+		}
+	}
 	dir, err := acp.AbsDir(req.Dir)
 	if err != nil {
 		return Meta{}, err
@@ -156,9 +157,6 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 	}
 	if a.Native != "" {
 		meta.Driver = "native"
-	}
-	if !meta.Gateway {
-		meta.Account = m.accountFor(a.ID, req.Model, req.Account)
 	}
 	if claudeCode(a) {
 		meta.SignIn = m.signInNow(meta) // who the conversation will belong to

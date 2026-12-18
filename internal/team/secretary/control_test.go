@@ -3,6 +3,7 @@ package secretary
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"paddock/internal/team"
 	"strings"
@@ -152,9 +153,9 @@ func TestSecretaryProposeTeam(t *testing.T) {
 }
 
 // propose_delegate gives the task as the person's (its report comes to
-// them); propose_goal sets the agent's own goal; propose_accept takes only
-// a done report; propose_merge checks what it merges.
-func TestSecretaryProposeDelegateGoalAcceptMerge(t *testing.T) {
+// them); propose_goal sets the agent's own goal; propose_merge checks what
+// it merges.
+func TestSecretaryProposeDelegateGoalMerge(t *testing.T) {
 	e := newEnv(t)
 	w := e.worker(t)
 	sec := e.enableSecretary(t, SecretarySettings{}).Session
@@ -203,21 +204,6 @@ func TestSecretaryProposeDelegateGoalAcceptMerge(t *testing.T) {
 	}
 	_ = e.m.Goal(ctx, w.ID, agentd.GoalRequest{Action: "stop"})
 
-	// Accept: only a done report, and stale once the person took it.
-	d, _ := e.h.Store().CreateDelegation(store.Delegation{Session: w.ID, By: store.ToHuman, Task: "docs"})
-	if r := e.call(t, sec, "propose_accept", map[string]any{"report": team.TaskRef(d.ID), "reason": "y"}); !r.IsError {
-		t.Fatal("accepted a report not done")
-	}
-	e.h.Store().UpdateDelegation(d.ID, func(x *store.Delegation) { x.Status, x.Summary, x.Reported = "done", "docs written", time.Now() })
-	e.call(t, sec, "propose_accept", map[string]any{"report": team.TaskRef(d.ID), "reason": "meets the check"})
-	wp = onlyProposal(t, e)
-	if _, err := e.sec.DecideWorkProposal(ctx, wp.ID, true); err != nil {
-		t.Fatal(err)
-	}
-	if r := e.h.ReportViews([]store.Delegation{d})[0]; r.State != team.ReportAccepted {
-		t.Fatalf("the report: %q", r.State)
-	}
-
 	if r := e.call(t, sec, "propose_merge", map[string]any{"sessions": []string{}, "reason": "y"}); !r.IsError {
 		t.Fatal("a merge of nothing")
 	}
@@ -235,14 +221,14 @@ func TestSecretaryProposeDelegateGoalAcceptMerge(t *testing.T) {
 
 // Standing grants: none by default; one covers its kind up to its daily
 // allowance, through the queue (logged, the 已处理 lines); past it, or
-// out of its scope, the proposal waits; unknown kinds are not kept.
+// the proposal waits; unknown kinds are not kept.
 func TestSecretaryStandingGrants(t *testing.T) {
 	e := newEnv(t)
 	w := e.worker(t)
 	st := e.enableSecretary(t, SecretarySettings{Grants: []StandingGrant{{Kind: GrantStart, PerDay: 1}, {Kind: "approval", PerDay: 9},
-		{Kind: StepAccept, PerDay: 5, Scope: GrantScopeReviewers}}})
+		{Kind: "accept", PerDay: 5}}})
 	sec := st.Session
-	if len(st.Grants) != 2 {
+	if len(st.Grants) != 1 {
 		t.Fatalf("kept grants: %+v", st.Grants)
 	}
 	r := e.call(t, sec, "propose_delegate", map[string]any{"session": w.ID, "task": "lint it", "reason": "small"})
@@ -264,26 +250,39 @@ func TestSecretaryStandingGrants(t *testing.T) {
 	onlyProposal(t, e)
 	e.sec.DecideWorkProposal(context.Background(), onlyProposal(t, e).ID, false)
 
-	// accept only for reviewers: an ordinary agent's report waits.
-	d, _ := e.h.Store().CreateDelegation(store.Delegation{Session: w.ID, By: store.ToHuman, Task: "docs"})
-	e.h.Store().UpdateDelegation(d.ID, func(x *store.Delegation) { x.Status, x.Reported = "done", time.Now() })
-	r = e.call(t, sec, "propose_accept", map[string]any{"report": team.TaskRef(d.ID), "reason": "ok"})
-	if !strings.Contains(r.Content[0].Text, "reviewers") {
-		t.Fatalf("out of the grant's scope: %+v", r)
-	}
-	onlyProposal(t, e)
-	// A reviewer's report: the grant takes it.
-	e.h.Store().UpdateSession(w.ID, func(x *store.Session) { x.Origin = "review" })
-	e.sec.DecideWorkProposal(context.Background(), onlyProposal(t, e).ID, false)
-	r = e.call(t, sec, "propose_accept", map[string]any{"report": team.TaskRef(d.ID), "reason": "ok"})
-	if !strings.Contains(r.Content[0].Text, "standing grant") {
-		t.Fatalf("a reviewer's report under the grant: %+v", r)
-	}
 	// A retry has no grant: it waits, and says nothing of grants.
 	e.call(t, sec, "session_summary", map[string]string{"session": w.ID})
 	r = e.call(t, sec, "propose_retry", map[string]any{"session": w.ID, "reason": "quota"})
 	if strings.Contains(r.Content[0].Text, "grant") {
 		t.Fatalf("a retry with no grant: %+v", r)
+	}
+}
+
+// A grant with no cap (PerDay -1) is kept as it is, and never runs out;
+// 0 is no grant, and a cap is held to 50.
+func TestSecretaryUnlimitedGrant(t *testing.T) {
+	got := cleanGrants([]StandingGrant{{Kind: GrantStart, PerDay: GrantUnlimited}, {Kind: StepGoal, PerDay: -7},
+		{Kind: StepRetry, PerDay: 0}, {Kind: StepMerge, PerDay: 99}})
+	if len(got) != 3 || got[0].PerDay != GrantUnlimited || got[1].PerDay != GrantUnlimited || got[2].PerDay != 50 {
+		t.Fatalf("cleaned: %+v", got)
+	}
+	e := newEnv(t)
+	w := e.worker(t)
+	st := e.enableSecretary(t, SecretarySettings{Grants: []StandingGrant{{Kind: GrantStart, PerDay: GrantUnlimited}}})
+	if len(st.Grants) != 1 || st.Grants[0].PerDay != GrantUnlimited {
+		t.Fatalf("kept: %+v", st.Grants)
+	}
+	for i := range 3 { // past any small cap: each runs by the grant
+		r := e.call(t, st.Session, "propose_delegate", map[string]any{"session": w.ID, "task": fmt.Sprintf("job %d", i), "reason": "small"})
+		if r.IsError || !strings.Contains(r.Content[0].Text, "standing grant") || strings.Contains(r.Content[0].Text, "allowance") {
+			t.Fatalf("run %d: %+v", i, r)
+		}
+	}
+	if s := e.sec.Secretary(); len(s.WorkProposals) != 0 || s.GrantsUsed[GrantStart] != 3 {
+		t.Fatalf("after: %+v %+v", s.WorkProposals, s.GrantsUsed)
+	}
+	if w := grantsWords([]StandingGrant{{Kind: GrantStart, PerDay: GrantUnlimited}}); !strings.Contains(w, "no daily cap") {
+		t.Fatalf("words: %s", w)
 	}
 }
 
@@ -295,10 +294,29 @@ func TestSecretaryControlReads(t *testing.T) {
 	if r.IsError || !strings.Contains(r.Content[0].Text, `"fake"`) || !strings.Contains(r.Content[0].Text, "vendor") {
 		t.Fatalf("models: %+v", r)
 	}
-	if r := e.call(t, sec, "accounts", map[string]any{}); r.IsError || !strings.Contains(r.Content[0].Text, "direct_usage") {
+	if r := e.call(t, sec, "accounts", map[string]any{}); r.IsError || !strings.Contains(r.Content[0].Text, "how_to_read") {
 		t.Fatalf("accounts: %+v", r)
 	}
 	if r := e.call(t, sec, "list_reports", map[string]any{}); r.IsError || !strings.Contains(r.Content[0].Text, "reports") {
 		t.Fatalf("list_reports: %+v", r)
+	}
+}
+
+// 0.0.22 stored a grant to accept reports. 0.0.23 has no acceptance: the
+// stored grant reads without error, is not shown, and stays stored (a
+// downgrade to 0.0.22 finds it).
+func TestSecretaryStoredAcceptGrant(t *testing.T) {
+	e := newEnv(t)
+	raw := `{"brief":true,"hourly_cap":20,"grants":[{"kind":"accept","per_day":5,"scope":"reviewers"},{"kind":"start","per_day":2}]}`
+	if err := e.h.Store().PutKV(secretaryKey, raw); err != nil {
+		t.Fatal(err)
+	}
+	var st SecretaryState
+	e.get(t, "/v1/secretary", &st)
+	if len(st.Grants) != 1 || st.Grants[0].Kind != GrantStart || st.Grants[0].PerDay != 2 {
+		t.Fatalf("grants shown: %+v", st.Grants)
+	}
+	if v, _ := e.h.Store().GetKV(secretaryKey); !strings.Contains(v, `"accept"`) {
+		t.Fatalf("the stored grant is gone: %s", v)
 	}
 }

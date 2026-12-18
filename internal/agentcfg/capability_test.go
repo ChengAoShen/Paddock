@@ -62,9 +62,6 @@ func TestCapabilityAnswers(t *testing.T) {
 	if !LaunchWired("claude") || !LaunchWired("codex") || LaunchWired("kimi") {
 		t.Error("LaunchWired: Claude Code and Codex are given the gateway at launch, Kimi through its config")
 	}
-	if SwitchKind("claude") != "claude" || SwitchKind("codex") != "codex" || SwitchKind("qwen") != "" {
-		t.Error("SwitchKind")
-	}
 	env := GatewayEnvFor("claude", "http://gw", "s1", "")
 	if env["ANTHROPIC_BASE_URL"] != "http://gw" || env["ANTHROPIC_CUSTOM_HEADERS"] != "x-paddock-session: s1" {
 		t.Errorf("claude gateway env: %v", env)
@@ -157,5 +154,13 @@ func TestLegacyAgentDir(t *testing.T) {
 	m, err := LoadManifest(e, Find("agy").ID)
 	if err != nil || m == nil || m.Agent != "agy" {
 		t.Fatalf("manifest under the older id: %+v %v", m, err)
+	}
+}
+
+// Claude Code and Codex always go through the pool; Antigravity, started
+// the same way, runs on its own sign-in unless put on the pool (0.0.23).
+func TestAlwaysPool(t *testing.T) {
+	if !AlwaysPool("claude") || !AlwaysPool("codex") || AlwaysPool("antigravity") || AlwaysPool("agy") || AlwaysPool("kimi") {
+		t.Fatal("AlwaysPool: claude and codex only")
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"paddock/app/client"
 )
@@ -17,8 +16,6 @@ func attentionOrder(k client.AttentionKind) int {
 		return 2
 	case client.AttentionDeadlineRisk:
 		return 3
-	case client.AttentionReview:
-		return 4
 	default:
 		return 5
 	}
@@ -142,45 +139,6 @@ func mockAttention(w *client.Workspace) []client.AttentionItem {
 		}
 	}
 
-	// 4. Review (finished & unaccepted tasks)
-	now := w.Updated
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
-	for _, t := range w.Tasks {
-		if !t.Accepted.IsZero() {
-			continue
-		}
-		sum := client.Summarize(w, t, now)
-		if sum.Phase != client.PhaseAccept {
-			continue
-		}
-		var dlvID string
-		detail := "ready for review"
-		for _, d := range w.Deliverables {
-			if d.TaskID == t.ID && d.Presented {
-				dlvID = d.ID
-				detail = nonEmpty(d.Title, d.Path)
-				break
-			}
-		}
-		add(client.AttentionItem{
-			ID:            "review:team:" + t.ID,
-			Kind:          client.AttentionReview,
-			SubKind:       "accept",
-			SessionID:     sum.Lead,
-			TeamID:        t.ID,
-			TaskID:        t.ID,
-			ProjectID:     t.ProjectID,
-			ProjectName:   projByID[t.ProjectID],
-			Agent:         nonEmpty(t.Title, sum.Lead),
-			Title:         oneLine(t.Title, 120),
-			Detail:        oneLine(detail, 160),
-			DeliverableID: dlvID,
-			Created:       sum.Ended,
-		})
-	}
-
 	slices.SortStableFunc(items, func(a, b client.AttentionItem) int {
 		pa, pb := attentionOrder(a.Kind), attentionOrder(b.Kind)
 		if pa != pb {
@@ -192,21 +150,12 @@ func mockAttention(w *client.Workspace) []client.AttentionItem {
 			}
 			return 1
 		}
-		if a.Kind == client.AttentionReview {
-			if a.Created.After(b.Created) {
+		if !a.Created.IsZero() && !b.Created.IsZero() {
+			if a.Created.Before(b.Created) {
 				return -1
 			}
-			if b.Created.After(a.Created) {
+			if b.Created.Before(a.Created) {
 				return 1
-			}
-		} else {
-			if !a.Created.IsZero() && !b.Created.IsZero() {
-				if a.Created.Before(b.Created) {
-					return -1
-				}
-				if b.Created.Before(a.Created) {
-					return 1
-				}
 			}
 		}
 		return strings.Compare(a.ID, b.ID)

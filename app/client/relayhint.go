@@ -14,9 +14,9 @@ func unreachableNotice(name string, err error) string {
 	switch h.RelayHint() {
 	case "offline":
 		if zh {
-			return "连不上 " + name + "，中继也没有回应：本设备可能没联网。Paddock 会一直重试。"
+			return "连不上 " + name + "，中继也没有回应：本设备可能没联网。正在重新连接…"
 		}
-		return "Cannot reach " + name + ", nor its relay: this device may be offline. Paddock keeps trying."
+		return "Cannot reach " + name + ", nor its relay: this device may be offline. Reconnecting…"
 	case "hub-away":
 		if zh {
 			return "中继在，但 " + name + " 没有接入：它可能关机或休眠了，也可能换了中继。回到它所在的网络即可自动找到它并更新中继；否则请重新配对。"

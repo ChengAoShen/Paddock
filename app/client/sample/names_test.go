@@ -64,7 +64,7 @@ func TestNameSourcesAndHoverFields(t *testing.T) {
 			names = append(names, a.Name+"/"+a.NameSource)
 		}
 	}
-	if strings.Join(names, ",") != "主控/fallback,工作 Agent 1/fallback,工作 Agent 2/fallback" {
+	if strings.Join(names, ",") != "负责人/fallback,工作 Agent 1/fallback,工作 Agent 2/fallback" {
 		t.Errorf("new team names: %v", names)
 	}
 	// A fork is named after its origin, not "(fork)".

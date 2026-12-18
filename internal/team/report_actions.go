@@ -1,11 +1,14 @@
 package team
 
-// What the person does with a report on the report page (汇报页,
-// docs/PLAN-0.0.22.md 二.8): accept the work, or send it back with a
-// comment. Kept per task (kv "report/<t12>"); a report sent back goes to
-// its agent as the same task again, with the person's words.
+// What the person did with a report. 0.0.22's report page could accept
+// the work or send it back with a comment; 0.0.23 has no acceptance (a
+// person not happy with a result replies in the conversation), and the
+// desktop no longer offers either. A 0.0.22 phone App still sends both:
+// accept answers and changes nothing; send-back still gives the person's
+// words to the agent as the same task again. Kept per task
+// (kv "report/<t12>"; an "accepted" mark 0.0.22 left is not read).
 //
-//	POST /v1/reports/{id}/accept       the person takes the work (a done report)
+//	POST /v1/reports/{id}/accept       (0.0.22 Apps) does nothing
 //	POST /v1/reports/{id}/send-back    {comment}: back to the agent on the same task
 
 import (
@@ -19,10 +22,7 @@ import (
 )
 
 // What the person did with a report (Report.State).
-const (
-	ReportAccepted = "accepted"
-	ReportSentBack = "sent_back"
-)
+const ReportSentBack = "sent_back"
 
 const reportStateKey = "report/" // + task id ("t12"): reportMark
 
@@ -52,10 +52,10 @@ func (h *Hub) reportState(r *Report, d store.Delegation, newest map[string]int64
 		return
 	}
 	var m reportMark
-	if json.Unmarshal([]byte(v), &m) != nil || m.State == "" {
-		return
+	if json.Unmarshal([]byte(v), &m) != nil || m.State != ReportSentBack {
+		return // none, or 0.0.22's "accepted": not read
 	}
-	if m.State == ReportSentBack && d.Reported.After(m.Reported) {
+	if d.Reported.After(m.Reported) {
 		return // reported again since it was sent back: to read anew
 	}
 	r.State, r.StateAt, r.Comment = m.State, m.At, m.Comment
@@ -77,31 +77,9 @@ func (h *Hub) ReportTask(id string) (store.Delegation, store.Session, error) {
 	return d, x, nil
 }
 
-// AcceptReport: the person takes a done report's work. A team lead's
-// accepts the team's task too (accept.go), as the board's Accept does.
-func (h *Hub) AcceptReport(id string) error {
-	d, x, err := h.ReportTask(id)
-	if err != nil {
-		return err
-	}
-	if d.Status != "done" {
-		return Conflict(errors.New("only a done report is accepted; send it back instead"))
-	}
-	if err := h.putReportMark(TaskRef(d.ID), reportMark{State: ReportAccepted, At: time.Now().UTC(), Reported: d.Reported}); err != nil {
-		return err
-	}
-	if x.Team != "" {
-		if t, err := h.db.Team(x.Team); err == nil && t.Lead == x.ID {
-			return h.Accept(t.ID, true)
-		}
-	}
-	h.TeamEvent(x.Team, "report_state", map[string]string{"task_id": TaskRef(d.ID), "state": ReportAccepted})
-	return nil
-}
-
 // SendBackReport gives a report back to its agent as the same task, with
 // the person's comment (a done one's "what to change", a blocked or
-// failed one's answer); an accepted team task opens again.
+// failed one's answer).
 func (h *Hub) SendBackReport(id, comment string) error {
 	comment = strings.TrimSpace(comment)
 	if comment == "" {
@@ -130,9 +108,6 @@ func (h *Hub) SendBackReport(id, comment string) error {
 	if err := h.putReportMark(ref, reportMark{State: ReportSentBack, At: time.Now().UTC(), Comment: Clip(comment, 2000), Reported: d.Reported}); err != nil {
 		return err
 	}
-	if x.Team != "" {
-		h.reopen(x.Team)
-	}
 	h.TeamEvent(x.Team, "report_state", map[string]string{"task_id": ref, "state": ReportSentBack})
 	return nil
 }
@@ -144,7 +119,7 @@ func (h *Hub) putReportMark(ref string, m reportMark) error {
 
 func (h *Hub) reportActionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/reports/{id}/accept", func(w http.ResponseWriter, r *http.Request) {
-		Reply(w, struct{}{}, h.AcceptReport(r.PathValue("id")))
+		Reply(w, struct{}{}, nil) // a 0.0.22 App's accept: nothing to do
 	})
 	mux.HandleFunc("POST /v1/reports/{id}/send-back", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

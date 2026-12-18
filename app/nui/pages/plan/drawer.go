@@ -616,11 +616,9 @@ func statusState(s string) kit.State {
 	switch s {
 	case "running":
 		return kit.Run
-	case "review":
-		return kit.Wait
 	case "at_risk":
 		return kit.Err
-	case "done":
+	case "done", "review": // review: 0.0.22's done, waiting for a look
 		return kit.Done
 	case "failed":
 		return kit.Err
@@ -632,11 +630,9 @@ func statusWord(s string) string {
 	switch s {
 	case "running":
 		return nui.T("Running")
-	case "review":
-		return nui.T("In review")
 	case "at_risk":
 		return nui.T("At risk")
-	case "done":
+	case "done", "review":
 		return nui.T("Done")
 	case "failed":
 		return nui.T("Failed")

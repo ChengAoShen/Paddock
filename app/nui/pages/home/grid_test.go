@@ -56,7 +56,7 @@ func noOverlap(t *testing.T, l []grid.Placement, cols int) {
 func TestStepDragRestsBeforeMoving(t *testing.T) {
 	const cw = 178
 	l := defaultDesk()
-	start := placed(t, l, "quota") // 4,3,2,2
+	start := placed(t, l, "quota") // 4,2,2,2
 	d := &dragState{id: "quota", snap: grid.Clone(l), cur: grid.Clone(l), start: start, moved: true}
 	t0 := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
 
@@ -71,7 +71,7 @@ func TestStepDragRestsBeforeMoving(t *testing.T) {
 		t.Fatalf("moved at %v: %+v", restFor-time.Millisecond, d.cur)
 	}
 	stepDrag(d, cw, deskCols, t0.Add(restFor))
-	if q, n := placed(t, d.cur, "quota"), placed(t, d.cur, "needs"); q.X != 2 || q.Y != 3 || n.X != 4 || n.Y != 3 {
+	if q, n := placed(t, d.cur, "quota"), placed(t, d.cur, "needs"); q.X != 2 || q.Y != 2 || n.X != 4 || n.Y != 2 {
 		t.Fatalf("after resting: quota %+v needs %+v", q, n)
 	}
 	noOverlap(t, d.cur, deskCols)
@@ -347,16 +347,20 @@ func TestOverviewEditResizeRemoveAdd(t *testing.T) {
 	}
 }
 
-// A click on a widget outside edit mode goes to its page.
+// Outside edit mode only a widget's title row goes to its page (0.0.23,
+// C11): a click elsewhere on the card stays on the Overview.
 func TestOverviewClickGoesToPage(t *testing.T) {
 	a, _, tt, _ := overview(t, false)
 	r := cellRect(t, tt, placed(t, defaultDesk(), "plan"))
-	// The card's corner: its middle is a row of its own (it may go to
-	// the thing it names).
-	tt.ClickAt(r.X+r.W-6, r.Y+6)
+	tt.ClickAt(r.X+r.W-6, r.Y+r.H-6) // the card's bottom corner
+	frames(tt)
+	if got := a.Router.Path(); got != "/home" {
+		t.Fatalf("a click on Plan's card went to %q", got)
+	}
+	tt.ClickAt(r.X+30, r.Y+22) // its title: the icon and the name
 	frames(tt)
 	if got := a.Router.Path(); !strings.HasPrefix(got, "/plan") {
-		t.Fatalf("a click on Plan went to %q", got)
+		t.Fatalf("a click on Plan's title went to %q", got)
 	}
 }
 
@@ -479,8 +483,8 @@ func TestWidgetsDrawAtEverySize(t *testing.T) {
 						if kind.Kind != "bot" {
 							return
 						}
-						// The Bot off (SPEC §8): "Not on" and the button
-						// that leads to turning it on.
+						// The Bot off (SPEC §8): the button that leads to
+						// turning it on.
 						switch {
 						case v.botOn:
 							if tt.HasText("Not on") {
@@ -496,16 +500,13 @@ func TestWidgetsDrawAtEverySize(t *testing.T) {
 							}
 						}
 						if !v.botOn {
-							// Said once, not in the head and again in a
-							// line under it (SPEC §11.3).
-							n := 0
+							// Not said beside the button that turns it on
+							// (没打开 by 打开).
 							for _, x := range tt.AccessAll() {
 								if strings.HasPrefix(x.Name, "Not on") && (phone || x.Bounds.X > nui.NavW) {
-									n++ // the sidebar's pinned row says it too
+									t.Errorf("Not on in the widget: %q", tt.Texts())
+									break
 								}
-							}
-							if n != 1 {
-								t.Errorf("Not on %d times: %q", n, tt.Texts())
 							}
 						}
 					})
@@ -530,7 +531,7 @@ func TestBotOffButton(t *testing.T) {
 		a, _ := variantApp(t, c.src, "/home")
 		tt := ui.NewTester(a.View, 1440, 1400)
 		frames(tt)
-		if !tt.HasText("Not on") || tt.HasText("Say something, or assign a task…") {
+		if tt.HasText("Say something, or assign a task…") {
 			t.Errorf("off Bot: %q", tt.Texts())
 		}
 		if err := tt.Click(c.label); err != nil {

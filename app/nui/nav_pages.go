@@ -47,14 +47,12 @@ var navPages = []NavPage{
 	{ID: "schedule", Path: "/plan", Icon: "calendar", Label: "Plan"},
 	{ID: "deliverables", Path: "/deliverables", Icon: "photo.on.rectangle", Label: "Deliverables"},
 	{ID: "quotas", Path: "/quotas", Icon: "gauge", Label: "Quotas"},
+	{ID: "routing", Path: "/routing", Icon: "routes", Label: "Routing"},
 	{ID: "agents", Path: "/agents", Icon: "terminal", Label: "Agent programs"},
 	{ID: "library", Path: "/library", Icon: "books.vertical", Label: "Extensions"},
 	{ID: "devices", Path: "/devices", Icon: "laptopcomputer.and.iphone", Label: "Devices"},
 	{ID: "settings", Path: "/settings", Icon: "gearshape", Label: "Settings"},
 	{ID: "me", Path: "/me", Icon: "person.crop.circle", Label: "Me"},
-	// No entry of its own, kept for the links that name it: routing is a
-	// section of Quotas.
-	{ID: "routing", Path: "/routing", Icon: "routes", Label: "Routing"},
 }
 
 // NavPageOf is the entry id names (the zero NavPage for none).

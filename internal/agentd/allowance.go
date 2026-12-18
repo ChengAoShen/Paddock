@@ -89,8 +89,7 @@ type gatewayHoldReply struct {
 
 // allowanceAfter reports whether the turn that started at start ended
 // for want of allowance, and the wait if so. Only a session through the
-// gateway can be held; the gateway must have held it during the turn. A
-// direct session's wait is accounts.go's (directRanOut).
+// gateway can be held; the gateway must have held it during the turn.
 func (s *Session) allowanceAfter(start time.Time) *AllowanceWait {
 	meta := s.Meta()
 	if !meta.Gateway {
@@ -225,9 +224,6 @@ func (s *Session) allowanceBack(gen int) {
 	s.mu.Unlock()
 	s.save()
 	s.publish(EventAllowance, AllowanceEvent{State: "resumed", AllowanceWait: w})
-	if s.backOnAllowance() {
-		return // a direct session goes on on the best account now (accounts.go)
-	}
 	_ = s.enqueue(PromptRecord{Text: AllowanceContinue, Origin: OriginAllowance}, true)
 }
 

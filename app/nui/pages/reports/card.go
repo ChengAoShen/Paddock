@@ -32,7 +32,7 @@ func outcomePill(c *ui.Context, r client.Report) {
 const filesMax = 6
 
 // Card is one report: who and which task, the outcome, its lines, the
-// files and deliverables, what the person did with it, and its buttons.
+// files and deliverables, the person's answer, and its buttons.
 func Card(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Report) {
 	k := nui.Tok(c)
 	kit.Card(c).Gap(8).Children(func() {
@@ -99,13 +99,7 @@ func Card(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Report) {
 			})
 		}
 		// What the person did with it.
-		switch r.State {
-		case client.ReportAccepted:
-			kit.Row(c).Children(func() {
-				nui.Icon(c, "check", 14).TextColor(nui.ToneFG(c, nui.ToneOK)).Shrink(0)
-				kit.Muted(c, nui.T("Accepted {0}", nui.AgoText(r.StateAt)))
-			})
-		case client.ReportSentBack:
+		if r.State == client.ReportSentBack {
 			kit.Row(c).AlignItems(ui.Start).Children(func() {
 				nui.Icon(c, "undo", 14).TextColor(k.Text3).Shrink(0)
 				ui.Text(c, nui.T("You answered {0}: {1}", nui.AgoText(r.StateAt), r.Comment)).FontSize(nui.FSSm).TextColor(k.Text2).MaxLines(3).Wrap().Grow(1).MinWidth(0)
@@ -118,8 +112,8 @@ func Card(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Report) {
 	})
 }
 
-// buttons are a report's: Accept a done one, Send back (a done one) or
-// Reply (a blocked or failed one) with a comment, Open the conversation.
+// buttons are a report's: Reply (a blocked or failed one) with a
+// comment, Open the conversation.
 func buttons(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Report) {
 	st := stateOf(p.App)
 	busy := st.busy[r.ID]
@@ -131,22 +125,13 @@ func buttons(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Report) {
 			}
 			return b
 		}
-		if may && r.Acceptable() {
-			if size(nui.Btn(c, nui.T("Accept"), "check", nui.BtnPrimary, nui.BtnSm)).Disabled(busy).Clicked() {
-				act(p, r.ID, func(ctx context.Context, a client.ReportsAPI) error { return a.AcceptReport(ctx, r.ID) })
-			}
-		}
 		if may && r.Open() {
-			label := nui.T("Send back…")
-			if r.Outcome != client.ReportDone {
-				label = nui.T("Reply…")
-			}
-			anchor := size(nui.Btn(c, label, "undo", nui.BtnDefault, nui.BtnSm)).Disabled(busy)
+			anchor := size(nui.Btn(c, nui.T("Reply…"), "undo", nui.BtnDefault, nui.BtnSm)).Disabled(busy)
 			if anchor.Clicked() {
 				st.back, st.text, st.open = r.ID, "", true
 			}
 			if st.back == r.ID {
-				kit.Popover(c, anchor, &st.open, kit.PopoverOpts{Width: 340}, func() { sendBack(c, p, r) })
+				kit.Popover(c, anchor, &st.open, kit.PopoverOpts{Width: 340}, func() { reply(c, p, r) })
 			}
 		}
 		if size(nui.Btn(c, nui.T("Open conversation"), "forum", nui.BtnGhost, nui.BtnSm)).Clicked() {
@@ -158,13 +143,10 @@ func buttons(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Report) {
 	})
 }
 
-// sendBack is Send back's popover: what to change, and Send.
-func sendBack(c *ui.Context, p *nui.Page, r client.Report) {
+// reply is Reply's popover: the answer, and Send.
+func reply(c *ui.Context, p *nui.Page, r client.Report) {
 	st := stateOf(p.App)
-	ph := nui.T("What should change?")
-	if r.Outcome != client.ReportDone {
-		ph = nui.T("Your answer, or what to do instead")
-	}
+	ph := nui.T("Your answer, or what to do instead")
 	ui.Column(c).Gap(8).MinWidth(0).Children(func() {
 		nui.TextAreaBox(c, &st.text, ph).Lines(3, 8).AutoFocus()
 		kit.Row(c).Children(func() {
@@ -175,7 +157,7 @@ func sendBack(c *ui.Context, p *nui.Page, r client.Report) {
 			text := strings.TrimSpace(st.text)
 			if nui.Btn(c, nui.T("Send"), "arrow.up", nui.BtnPrimary, nui.BtnSm).Disabled(text == "").Clicked() && text != "" {
 				st.open = false
-				act(p, r.ID, func(ctx context.Context, a client.ReportsAPI) error { return a.SendBackReport(ctx, r.ID, text) })
+				act(p, r.ID, func(ctx context.Context, a client.ReportsAPI) error { return a.AnswerReport(ctx, r.ID, text) })
 			}
 		})
 	})
@@ -268,10 +250,6 @@ func NeedCard(c *ui.Context, p *nui.Page, w *client.Workspace, it client.Attenti
 			}
 		})
 	})
-}
-
-func acceptFromWidget(p *nui.Page, r client.Report) {
-	act(p, r.ID, func(ctx context.Context, a client.ReportsAPI) error { return a.AcceptReport(ctx, r.ID) })
 }
 
 // firstLine is the first line of s with something in it.

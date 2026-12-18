@@ -40,7 +40,7 @@ func TestSecretaryCentralReportPage(t *testing.T) {
 			for range 4 {
 				tt.Frame()
 			}
-			for _, want := range []string{"目标", "网页版上线通行密钥登录", "有风险", "提议建团队", "主控: Claude Code · claude-sonnet-5-5", "按你的长期授权自己做了：review 后端"} {
+			for _, want := range []string{"目标", "网页版上线通行密钥登录", "有风险", "提议建团队", "负责人: Claude Code · claude-sonnet-5-5", "按你的长期授权自己做了：review 后端"} {
 				if !tt.HasText(want) {
 					t.Errorf("no %q", want)
 				}
@@ -94,6 +94,55 @@ func TestSecretaryGrantSettings(t *testing.T) {
 	}
 	if dir := os.Getenv("NUI_SHOTS"); dir != "" {
 		shot(t, tt, filepath.Join(dir, "central-grants-zh-1440.png"))
+	}
+}
+
+// The grant choice has three: 先问我, 允许 (no cap), 每天最多 N 次. Choosing
+// 允许 is saved with no cap and shown after, and the cap stays an option.
+func TestSecretaryGrantAllow(t *testing.T) {
+	client.SetLanguage("zh", false)
+	t.Cleanup(func() { client.SetLanguage("en", true) })
+	a, b := newApp(t, "/settings?section=secretary")
+	a.SaveSettings(func(s *nui.Settings) { s.Language = "zh" })
+	m := mockOf(t, b)
+	m.SetSecretary(true)
+	tt := ui.NewTesterWith(a.View, 1440, 900, ui.TesterOptions{})
+	for range 4 {
+		tt.Frame()
+	}
+	for range 10 {
+		if r, ok := tt.Find("它可以自己做的事"); ok && r.Y < 300 {
+			break
+		}
+		tt.Scroll(900, 500, 0, 300)
+		tt.Frame()
+		tt.Frame()
+	}
+	// The review row has a cap (5): open it, the three kinds are there.
+	if err := tt.Click("每天最多 5 次"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{"先问我", "允许", "每天最多 1 次", "每天最多 20 次"} {
+		if !tt.HasText(want) {
+			t.Errorf("no %q in %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("允许"); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		tt.Frame()
+	}
+	w, err := m.Workspace(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := w.Secretary.Grants.Of("review"); got != client.GrantUnlimited {
+		t.Fatalf("saved review grant %d, want no cap", got)
+	}
+	if tt.HasText("每天最多 5 次") || !tt.HasText("允许") {
+		t.Errorf("the row does not show 允许 in %q", tt.Texts())
 	}
 }
 

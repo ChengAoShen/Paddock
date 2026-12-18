@@ -31,7 +31,7 @@ func TestBoardCountsAgree(t *testing.T) {
 	for _, tk := range w.Tasks {
 		overview[client.BoardSummary(w, tk, now).Phase]++
 	}
-	for _, ph := range []string{client.PhaseNeeds, client.PhaseWorking, client.PhaseAccept, client.PhaseFinished} {
+	for _, ph := range []string{client.PhaseNeeds, client.PhaseWorking, client.PhaseFinished} {
 		if board[ph] != overview[ph] {
 			t.Errorf("%s: board %d, Overview %d", ph, board[ph], overview[ph])
 		}

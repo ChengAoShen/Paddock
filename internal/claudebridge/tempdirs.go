@@ -22,6 +22,7 @@ func tempDir(kind string) (string, error) {
 // stops leaves none behind. Its idle runs are suspended first, and every
 // suspension is kept for the next start (persist.go).
 func (b *Bridge) Close() {
+	b.dropQuestions()
 	kept := b.keepSuspended()
 	b.mu.Lock()
 	runs := make([]*run, 0, len(b.runs))

@@ -233,6 +233,11 @@ func (g *Gateway) unservedText(ctx context.Context, model string) string {
 	case kind != "":
 		return fmt.Sprintf("no %s account serves model %q, and this session is held to its own %s accounts", kind, model, kind)
 	}
+	if pid, _, ok := strings.Cut(model, "/"); ok && g.provider(pid) == nil {
+		// a vendor with no account here (Claude's, with no login in the
+		// pool): nothing goes to the program's own sign-in instead
+		return fmt.Sprintf("no provider serves model %q. %s", model, NoAccount)
+	}
 	return fmt.Sprintf("no provider serves model %q", model)
 }
 

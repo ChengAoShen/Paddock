@@ -46,12 +46,12 @@ func (a *App) hubNotice(c *ui.Context) {
 	}
 	k := Tok(c)
 	w := a.ws
-	small := T("Is it on, and on the same network or relay as this device? Paddock keeps trying.")
+	small := T("Is it on, and on the same network or relay as this device? Reconnecting…")
 	if w.Source != "hub" {
-		small = T("Paddock's services on this machine are not answering. Paddock keeps trying.")
+		small = T("Paddock's services on this machine are not answering. Reconnecting…")
 	}
 	if !a.hubSeen.IsZero() {
-		small = T("What you see is from {0}. Paddock keeps trying.", a.hubSeen.Local().Format("15:04"))
+		small = T("What you see is from {0}. Reconnecting…", a.hubSeen.Local().Format("15:04"))
 	}
 	ui.Row(c).Gap(10).AlignItems(ui.Center).Padding(8, 10, 8, 14).Radius(RTile).Background(k.RedBG).Shrink(0).Label(T("Cannot reach {0}", hubName(w))).Children(func() {
 		Icon(c, "bolt", 14).TextColor(k.RedFG)

@@ -78,14 +78,6 @@ func (l *Live) SetIdleMinutes(ctx context.Context, n int) error {
 	return oldHub(l.agentd.SetIdleMinutes(ctx, n))
 }
 
-func (l *Live) AcceptTask(ctx context.Context, taskID string, on bool) error {
-	err := oldHub(l.agentd.AcceptTask(ctx, taskID, on))
-	if err == nil {
-		l.notify(Change{Kind: "workspace"})
-	}
-	return err
-}
-
 func (a *Agentd) CloseIdleMembers(ctx context.Context, team string) error {
 	_, err := a.CloseIdle(ctx, team)
 	return err

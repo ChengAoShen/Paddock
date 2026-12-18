@@ -703,6 +703,11 @@ func (l *Live) MoveQueued(ctx context.Context, id, qid string, to int) error {
 	return l.agentd.MoveQueued(ctx, id, qid, to)
 }
 
+// RetryInteractive is Retry on "this turn ran in Compatible mode".
+func (l *Live) RetryInteractive(ctx context.Context, id string) error {
+	return l.agentd.RetryInteractive(ctx, id)
+}
+
 func (l *Live) ResumeQueue(ctx context.Context, id string) error {
 	return l.agentd.ResumeQueue(ctx, id)
 }
@@ -712,6 +717,15 @@ func (l *Live) Restore(ctx context.Context, id string, n int) error {
 }
 
 // File serves "att:<hash>" from agentd's attachments.
+// ScaledFile reads an image attachment no larger than side pixels on
+// either edge (ScaledFiles); other refs are read whole.
+func (l *Live) ScaledFile(ctx context.Context, ref string, side int) (string, []byte, error) {
+	if h, ok := strings.CutPrefix(ref, "att:"); ok && side > 0 {
+		return l.agentd.AttachmentScaled(ctx, h, side)
+	}
+	return l.File(ctx, ref)
+}
+
 func (l *Live) File(ctx context.Context, ref string) (string, []byte, error) {
 	if h, ok := strings.CutPrefix(ref, "att:"); ok {
 		return l.agentd.Attachment(ctx, h)

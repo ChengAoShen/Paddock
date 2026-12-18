@@ -17,7 +17,7 @@ import (
 )
 
 // The team layer on the live source: agentd's teams, trees, bus messages
-// and deliverables (docs/archive/PLAN-旧版.md §9) become the board's tasks, agents,
+// and deliverables (PLAN-旧版 (git history) §9) become the board's tasks, agents,
 // sub-agents, team messages and deliverables.
 
 type teamLayer struct {
@@ -163,7 +163,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 			agents = append(agents, Agent{ID: m.ID, TaskID: t.ID, ParentID: parent, Name: name, Role: role, Mode: mode, ModeUntil: until, PlanOver: planOver(sm),
 				Program: m.Agent, ProgramName: progName(m.Agent), Icon: nonEmpty(sm.Icon, icon(m.Agent)),
 				Model: nonEmpty(sm.Model, m.Model), ModelIcon: IconFor(nonEmpty(sm.Model, m.Model)), Device: l.machineName(nonEmpty(m.Machine, m.Device, sm.Node, "local")),
-				Offline: sm.Offline || m.Offline, Effort: sm.Effort, Direct: sm.ID != "" && !sm.Gateway, Only: sm.Only, Account: sm.Account,
+				Offline: sm.Offline || m.Offline, Effort: sm.Effort, Direct: sm.ID != "" && !sm.Gateway, Only: sm.Only,
 				StartedAs: sm.SignIn.Name(), SignedInAs: sm.SignInNow.Name(), Status: st, Background: st == StatusIdle && sm.Background > 0, Activity: activity, Error: endError(nonEmpty(sm.Status, m.Live, m.Status), sm.Error), Branch: m.Branch, Dir: nonEmpty(m.Worktree, m.Dir), Worktree: m.Worktree != "", Turns: sm.Turns,
 				TokensIn: m.Usage.InputTokens, TokensOut: m.Usage.OutputTokens, TokensCached: m.Usage.CachedTokens, TokensCacheWrite: m.Usage.CacheWriteTokens, CostUSD: m.Usage.USD(),
 				ContextUsed: m.Usage.Used, ContextSize: m.Usage.Size, AutoCompact: sm.AutoCompact, View: viewOf(sm.View), Started: m.Created, Updated: m.Updated,
@@ -234,9 +234,6 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 		}
 		task.Advisor = t.Advisor.task()
 		task.Reviews = t.Reviews
-		if t.Accepted != nil {
-			task.Accepted = *t.Accepted
-		}
 		teamTasks = append(teamTasks, task)
 
 		for _, m := range tl.messages[t.ID] {

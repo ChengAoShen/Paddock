@@ -240,8 +240,8 @@ func (r *Runner) fire(ctx context.Context, id string, now time.Time) bool {
 	return true
 }
 
-// follow moves running events on when their run ends: done → review (the
-// person looks at what was delivered), failed → failed.
+// follow moves running events on when their run ends: done → done (no
+// review stage since 0.0.23: there is no acceptance), failed → failed.
 func (r *Runner) follow(events []store.Deadline) {
 	if r.o.RunState == nil {
 		return
@@ -252,7 +252,7 @@ func (r *Runner) follow(events []store.Deadline) {
 		}
 		switch st, why := r.o.RunState(ev.RunID); st {
 		case "done":
-			_, _ = r.o.Store.FinishDeadline(ev.ID, store.DeadlineReview, "", "")
+			_, _ = r.o.Store.FinishDeadline(ev.ID, store.DeadlineDone, "", "")
 		case "failed":
 			_, _ = r.o.Store.FinishDeadline(ev.ID, store.DeadlineFailed, "", why)
 		}

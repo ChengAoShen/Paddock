@@ -83,7 +83,7 @@ func TestGoldenReport(t *testing.T) {
 		t.Fatal(r.Joined())
 	}
 	var list struct{ Reports []Report }
-	e.get(t, "/v1/reports", &list)
+	e.get(t, "/v1/reports?session=a2", &list) // a teammate's: asked by session
 	if len(list.Reports) != 1 {
 		t.Fatalf("%+v", list)
 	}

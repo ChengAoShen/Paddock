@@ -124,10 +124,14 @@ func SearchQuery(a *nui.App) string { return pageStateOf(a).searchQ }
 
 // FilterAsleep hides sleeping agents on the Graph when showAsleep is false,
 // while preserving any sleeping agent that has pending Attention or an active
-// (non-sleeping) descendant so no live child is ever orphaned.
-func FilterAsleep(all []client.Agent, attn []client.AttentionItem, showAsleep bool) ([]client.Agent, int) {
+// (non-sleeping) descendant so no live child is ever orphaned. A team whose
+// agents are all asleep is not hidden: it is kept whole and named in
+// stopped (agent ids), which the Graph draws in one Stopped region, folded
+// until opened (StoppedRegion). hidden counts the sleeping agents left out
+// of teams that still work.
+func FilterAsleep(all []client.Agent, attn []client.AttentionItem, showAsleep bool) (kept []client.Agent, stopped map[string]bool, hidden int) {
 	if showAsleep || len(all) == 0 {
-		return all, 0
+		return all, nil, 0
 	}
 	byID := make(map[string]client.Agent, len(all))
 	for _, a := range all {
@@ -156,16 +160,35 @@ func FilterAsleep(all []client.Agent, attn []client.AttentionItem, showAsleep bo
 			}
 		}
 	}
-	kept := make([]client.Agent, 0, len(keep))
-	hidden := 0
+	// A team is its task; an agent in none is a team of its own.
+	team := func(a client.Agent) string {
+		if a.TaskID != "" {
+			return "t:" + a.TaskID
+		}
+		return "a:" + a.ID
+	}
+	working := map[string]bool{}
 	for _, a := range all {
 		if keep[a.ID] {
+			working[team(a)] = true
+		}
+	}
+	kept = make([]client.Agent, 0, len(all))
+	for _, a := range all {
+		switch {
+		case keep[a.ID]:
 			kept = append(kept, a)
-		} else {
+		case !working[team(a)]:
+			if stopped == nil {
+				stopped = map[string]bool{}
+			}
+			stopped[a.ID] = true
+			kept = append(kept, a)
+		default:
 			hidden++
 		}
 	}
-	return kept, hidden
+	return kept, stopped, hidden
 }
 
 type hitRef struct{ id, group string }

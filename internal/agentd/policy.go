@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"paddock/internal/acp"
+	"paddock/internal/permmode"
 )
 
 // The policy: which requests Paddock answers without the person (the
@@ -69,6 +70,11 @@ func (svc *approvalSvc) decide(meta Meta, a *Approval, agent Agent, avail []acp.
 	if isPaddock && tool == "request_mode" && meta.ModeGrant == nil && NormalizeMode(requestedMode(a)) == cmp.Or(pm, ModeAsk) {
 		return auto(acp.AllowOnce, ByPaddock, "Paddock's own tool", "")
 	}
+	// Under auto (and bypass, above) asking for a lower mode asks nobody
+	// (the owner's decision, 2026-12-18): RequestMode then switches at once.
+	if isPaddock && tool == "request_mode" && lowersMode(pm, NormalizeMode(requestedMode(a))) {
+		return auto(acp.AllowOnce, ByPaddock, "a lower mode", "")
+	}
 	switch {
 	case pm == ModePlan && !a.ReadOnly && !hasNativePlan(agent, avail):
 		return auto(acp.RejectOnce, "plan", "the session is in read-only planning mode", "")
@@ -78,12 +84,12 @@ func (svc *approvalSvc) decide(meta Meta, a *Approval, agent Agent, avail []acp.
 		return auto(acp.AllowOnce, "auto_edit", "edit mode: inside the workspace", "")
 	case pm == ModeEdit && a.ReadOnly && a.Kind != "execute" && len(a.Paths) == 0 && a.Kind != "fetch":
 		return auto(acp.AllowOnce, "auto_edit", "edit mode: read-only", "")
-	case (pm == ModeAsk || pm == "" || pm == ModeEdit || pm == ModeAuto) && readsInside(a, readRoots(meta, a)):
+	case (pm == ModeAsk || pm == "" || pm == ModeEdit || pm == ModeAuto || pm == ModePlan) && readsInside(a, readRoots(meta, a)):
 		return auto(acp.AllowOnce, "read_only", "read-only inside the workspace", "")
 	}
 	if rs := svc.ruleStore(); rs != nil {
 		if rules, err := rs.ApprovalRules(); err == nil {
-			if r, ok := matchRules(rules, subjectOf(*a, meta)); ok {
+			if r, ok := matchRules(rules, subjectOf(*a, meta)); ok && !planHoldsBack(pm, r, a) {
 				_ = rs.TouchApprovalRule(r.ID)
 				kind := acp.AllowOnce
 				if r.Decision == "reject" {
@@ -94,6 +100,27 @@ func (svc *approvalSvc) decide(meta Meta, a *Approval, agent Agent, avail []acp.
 		}
 	}
 	return nil
+}
+
+// planHoldsBack: with plan on, an allow rule lets only reads go ahead (the
+// owner's decision, 2026-12-18): an edit, a write or a command that may
+// change things stays refused or asked, as plan has it. Reject rules
+// refuse in every mode.
+func planHoldsBack(pm string, r ApprovalRule, a *Approval) bool {
+	return NormalizeMode(pm) == ModePlan && r.Decision != "reject" && !a.ReadOnly
+}
+
+// lowersMode: in auto or bypass, to is a lower mode than from (Paddock's
+// order, permmode.Order: plan, ask, edit, auto, bypass). An agent's own
+// request for one is allowed at once, without asking the person or its
+// delegator (the owner's decision, 2026-12-18); a request to go higher
+// is asked as before.
+func lowersMode(from, to string) bool {
+	from = NormalizeMode(from)
+	if (from != ModeAuto && from != ModeBypass) || to == "" {
+		return false
+	}
+	return permmode.Rank(to) >= 0 && permmode.Rank(to) < permmode.Rank(from)
 }
 
 // requestedMode is the mode a request_mode call asks for: its arguments
@@ -390,7 +417,7 @@ func (svc *approvalSvc) NodeApproval(a Approval) {
 		return
 	}
 	r, ok := matchRules(rules, subjectOf(a, meta))
-	if !ok || r.Decision != "reject" && len(hits) > 0 {
+	if !ok || r.Decision != "reject" && len(hits) > 0 || planHoldsBack(meta.PermissionMode, r, &a) {
 		return
 	}
 	_ = rs.TouchApprovalRule(r.ID)

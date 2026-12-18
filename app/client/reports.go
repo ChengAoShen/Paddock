@@ -8,13 +8,16 @@ import (
 	"time"
 )
 
-// The report page (汇报页): every task an agent was given and reported
-// on, newest first, as a card: who, which task, the outcome (done,
-// failed, blocked), three lines, the files the task changed and what it
-// delivered, and what the person did with it. The Hub keeps the record
-// (internal/team reports.go: GET /v1/reports, one per task with its id,
-// "t12", the one the report carried back; report_actions.go: accept and
-// send back). Report is all the page reads of it.
+// The report page (汇报页): the reports that go to the person, newest
+// first: one a task, from its lead or from an agent the person started
+// (a teammate's report goes to whoever gave it the task, 0.0.23). Each
+// is a card: who, which task, the outcome (done, failed, blocked), three
+// lines, the files the task changed and what it delivered. There is no
+// acceptance: a person not happy with a result replies in the
+// conversation; a blocked or failed one can be answered from its card.
+// The Hub keeps the record (internal/team reports.go: GET /v1/reports,
+// one per task with its id, "t12", the one the report carried back;
+// report_actions.go: the answer). Report is all the page reads of it.
 
 // Report outcomes.
 const (
@@ -23,11 +26,8 @@ const (
 	ReportBlocked = "blocked"
 )
 
-// What the person did with a report (Report.State).
-const (
-	ReportAccepted = "accepted"
-	ReportSentBack = "sent_back"
-)
+// What the person did with a report (Report.State): answered it.
+const ReportSentBack = "sent_back"
 
 // Report is one task's report on the report page (team.Report).
 type Report struct {
@@ -64,8 +64,8 @@ type Report struct {
 	Time time.Time `json:"reported,omitzero"`
 	// Latest: the agent's newest task.
 	Latest bool `json:"latest,omitempty"`
-	// State is what the person did ("" nothing yet), at StateAt; Comment
-	// what they said when they sent it back.
+	// State is ReportSentBack once the person answered it ("" before),
+	// at StateAt; Comment what they said.
 	State   string    `json:"state,omitempty"`
 	StateAt time.Time `json:"state_at,omitzero"`
 	Comment string    `json:"comment,omitempty"`
@@ -93,12 +93,9 @@ func (r Report) Reported() bool {
 	return r.Outcome == ReportDone || r.Outcome == ReportFailed || r.Outcome == ReportBlocked
 }
 
-// Open says whether the report still waits for the person: the agent's
-// newest, not accepted or sent back.
-func (r Report) Open() bool { return r.Latest && r.State == "" }
-
-// Acceptable: a done report the person has not taken or sent back.
-func (r Report) Acceptable() bool { return r.Open() && r.Outcome == ReportDone }
+// Open says whether the report waits for the person's answer: the
+// agent's newest, blocked or failed, not answered yet.
+func (r Report) Open() bool { return r.Latest && r.State == "" && r.Outcome != ReportDone }
 
 // ShownLines are its three lines, or its summary's first.
 func (r Report) ShownLines() []string {
@@ -117,17 +114,15 @@ func (r Report) ShownLines() []string {
 	return out
 }
 
-// ReportsAPI is the report page's: the record and what the person does
-// with a report. Live and Mock implement it.
+// ReportsAPI is the report page's: the record and the answer to a
+// blocked or failed report. Live and Mock implement it.
 type ReportsAPI interface {
 	// Reports lists the reports, newest first, at most limit (0: the
 	// Hub's default).
 	Reports(ctx context.Context, limit int) ([]Report, error)
-	// AcceptReport takes a done report's work (a lead's accepts its
-	// task, as the board's Accept does).
-	AcceptReport(ctx context.Context, id string) error
-	// SendBackReport gives the report back to its agent with comment.
-	SendBackReport(ctx context.Context, id, comment string) error
+	// AnswerReport gives a blocked or failed report's agent the person's
+	// answer, on the same task.
+	AnswerReport(ctx context.Context, id, comment string) error
 }
 
 var (
@@ -166,13 +161,7 @@ func (l *Live) Reports(ctx context.Context, limit int) ([]Report, error) {
 	return list, nil
 }
 
-func (l *Live) AcceptReport(ctx context.Context, id string) error {
-	err := l.agentd.do(ctx, "POST", "/v1/reports/"+url.PathEscape(id)+"/accept", nil, nil)
-	l.wake()
-	return err
-}
-
-func (l *Live) SendBackReport(ctx context.Context, id, comment string) error {
+func (l *Live) AnswerReport(ctx context.Context, id, comment string) error {
 	err := l.agentd.do(ctx, "POST", "/v1/reports/"+url.PathEscape(id)+"/send-back", map[string]string{"comment": comment}, nil)
 	l.wake()
 	return err

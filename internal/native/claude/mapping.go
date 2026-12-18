@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"paddock/internal/acp"
+	"paddock/internal/claudetui"
 )
 
 // maxOutput caps the tool output text sent in one update.
@@ -122,6 +123,12 @@ func (s *session) assistant(parent string, raw json.RawMessage) {
 	for _, b := range m.Content {
 		switch b.Type {
 		case "text":
+			if m.Model == "<synthetic>" && strings.Contains(b.Text, claudetui.AskedMark) {
+				// the pool's Claude Code asks the person something: Paddock
+				// says so beside the conversation and queues the question
+				// (agentd claudeask.go); the error's words are no reply
+				continue
+			}
 			if parent != "" {
 				s.subagentSays(parent, "message", b.Text)
 			} else if !streamed {

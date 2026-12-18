@@ -38,6 +38,9 @@ var (
 	firstRun  = regexp.MustCompile(`Security notes:.*Press Enter to continue`)
 	termSetup = regexp.MustCompile(`terminal setup\?.*Esc to skip`)
 	promptRow = regexp.MustCompile(`^\s*─{20,}\s*$`)
+	// the footer of a question Claude Code draws in place of its prompt
+	// (question.go): the person answers it, never Paddock
+	askFoot = regexp.MustCompile(`(?i)enter to (?:confirm|select)|esc to (?:decline|cancel)|↑/↓ to (?:choose|select)|not answered yet`)
 )
 
 const (
@@ -108,6 +111,25 @@ func (d *Driver) Prompt() string {
 	return ""
 }
 
+// Asking is whether the screen as it stands ends on a question Claude Code
+// asks instead of its prompt, its footer under the screen's last rule (the
+// prompt's footer is its mode and hints): "Make auto mode your default
+// permission mode?", drawn once per config folder when its first message
+// is typed or a moment after the prompt shows (2.1.348), which
+// organization to use, whether to move the history. A message pasted
+// meanwhile goes to the question, not the prompt; nothing is.
+func (d *Driver) Asking() bool {
+	rows := strings.Split(strings.TrimRight(d.T.Now(), " \n"), "\n")
+	from := max(0, len(rows)-12)
+	for i := len(rows) - 1; i >= from; i-- {
+		if promptRow.MatchString(rows[i]) {
+			from = i + 1
+			break
+		}
+	}
+	return askFoot.MatchString(strings.Join(rows[from:], " "))
+}
+
 func (d *Driver) toolsListed() bool {
 	if d.Listed == nil {
 		return true
@@ -124,9 +146,11 @@ func (d *Driver) toolsListed() bool {
 // run's tools (magpie's ready): a message sent before is answered without
 // them. The trust question is about Paddock's own work folder and is
 // answered yes; the first-run screens are gone through as a person would.
+// Any other question Claude Code shows is the person's: it is left on the
+// screen and returned (a *QuestionError) once it has stayed QuestionSettle.
 func (d *Driver) Ready(ctx context.Context) error {
 	deadline := time.After(ReadyWait)
-	var yesAt, downAt time.Time
+	var yesAt, downAt, promptAt, askAt time.Time
 	shownAt := map[string]time.Time{}
 	pressed := map[string]int{}
 	answered := 0
@@ -149,7 +173,11 @@ func (d *Driver) Ready(ctx context.Context) error {
 	for {
 		seen := d.T.Seen()
 		words := strings.Join(strings.Fields(seen), " ")
-		atPrompt := strings.HasPrefix(d.Prompt(), "❯")
+		asking := d.Asking()
+		atPrompt := strings.HasPrefix(d.Prompt(), "❯") && !asking
+		if !asking {
+			askAt = time.Time{}
+		}
 		switch {
 		case atPrompt:
 		case signIn.MatchString(seen) && lastMatchNear(signIn, words, dialogBody):
@@ -192,20 +220,38 @@ func (d *Driver) Ready(ctx context.Context) error {
 			if err := onboard("theme", "\r"); err != nil {
 				return err
 			}
-		case strings.Contains(seen, "❯ ") && !strings.Contains(words, "No, exit"):
+		case asking:
+			// the person's to answer: nothing is pressed
+			if askAt.IsZero() {
+				askAt = time.Now()
+			} else if time.Since(askAt) >= QuestionSettle {
+				return &QuestionError{Text: d.QuestionText()}
+			}
+		case strings.Contains(seen, "❯ ") && !strings.Contains(words, "No, exit") && !asking:
 			atPrompt = true
 		}
-		if atPrompt {
-			if d.toolsListed() {
-				// a moment for its input to be listened to
-				time.Sleep(2 * KeySettle)
+		if !atPrompt {
+			promptAt = time.Time{}
+		} else if d.toolsListed() {
+			// a moment for its input to be listened to, and the prompt
+			// still drawn after it: a question can open over it just
+			// after it shows (an offer, 20ms later on 2.1.348)
+			if promptAt.IsZero() {
+				promptAt = time.Now()
+			}
+			if time.Since(promptAt) >= 2*KeySettle {
 				return nil
 			}
+		} else {
 			prompted = true
+		}
+		wait := 200 * time.Millisecond
+		if !promptAt.IsZero() {
+			wait = 2*KeySettle - time.Since(promptAt)
 		}
 		select {
 		case <-d.T.Changed():
-		case <-time.After(200 * time.Millisecond):
+		case <-time.After(wait):
 		case <-d.T.Exited():
 			return fmt.Errorf("Claude Code's interactive mode ended as it started (%v): %s", d.T.Exit(), d.T.LastScreen())
 		case <-ctx.Done():
@@ -213,6 +259,9 @@ func (d *Driver) Ready(ctx context.Context) error {
 		case <-deadline:
 			if prompted {
 				return fmt.Errorf("Claude Code showed its prompt but hadn't listed Paddock's tools in %s", ReadyWait)
+			}
+			if d.Asking() {
+				return &QuestionError{Text: d.QuestionText()}
 			}
 			return fmt.Errorf("Claude Code showed no prompt in %s: %s", ReadyWait, d.T.LastScreen())
 		}
@@ -292,6 +341,10 @@ func (d *Driver) writeImage(source, mediaType, data string) (string, error) {
 	if d.Images == "" {
 		return "", errors.New("the run has no folder for images")
 	}
+	// made again if gone (a sweep of day-old run folders can take it)
+	if err := os.MkdirAll(d.Images, 0o700); err != nil {
+		return "", err
+	}
 	d.nimages++
 	path := filepath.Join(d.Images, fmt.Sprintf("image-%d%s", d.nimages, ext))
 	d.pasted = append(d.pasted, path)
@@ -313,6 +366,9 @@ func (d *Driver) DropImages() {
 // lands while the paste is still being taken in is part of it (magpie's
 // send).
 func (d *Driver) Send(pieces []Piece) error {
+	if err := d.toPrompt(); err != nil {
+		return err
+	}
 	before := d.Sent.N()
 	marker, size := 0, 0
 	for _, pc := range pieces {
@@ -354,6 +410,30 @@ func (d *Driver) Send(pieces []Piece) error {
 		}
 	}
 	return fmt.Errorf("%s: %s", MessageNotTaken, d.T.LastScreen())
+}
+
+// toPrompt waits while Claude Code shows a question in place of its
+// prompt (Asking): one that stays QuestionSettle is the person's, and
+// returned (a *QuestionError) with nothing pressed. A message typed into a
+// question would be lost, and an Enter would answer it.
+func (d *Driver) toPrompt() error {
+	var askAt time.Time
+	for {
+		if !d.Asking() {
+			return nil
+		}
+		if askAt.IsZero() {
+			askAt = time.Now()
+		} else if time.Since(askAt) >= QuestionSettle {
+			return &QuestionError{Text: d.QuestionText()}
+		}
+		select {
+		case <-d.T.Changed():
+		case <-time.After(100 * time.Millisecond):
+		case <-d.T.Exited():
+			return fmt.Errorf("Claude Code ended (%v): %s", d.T.Exit(), d.T.LastScreen())
+		}
+	}
 }
 
 // sentTries is how many Enters send presses, SentWait apart, before a

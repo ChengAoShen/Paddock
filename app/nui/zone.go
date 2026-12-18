@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"paddock/app/client"
 )
 
@@ -137,6 +139,105 @@ func ZoneOptions(extra ...string) []Option {
 		add(tz)
 	}
 	return out
+}
+
+// AllZoneOptions is ZoneOptions with every zone the picker can search
+// after the common ones.
+func AllZoneOptions(extra ...string) []Option {
+	out := ZoneOptions(extra...)
+	seen := map[string]bool{}
+	for _, o := range out {
+		seen[o.Value] = true
+	}
+	for _, tz := range client.AllZones {
+		if seen[tz] {
+			continue
+		}
+		if loc, err := time.LoadLocation(tz); err == nil {
+			seen[tz] = true
+			out = append(out, Option{Value: tz, Label: client.ZoneLabel(tz, Lang() == "zh"), Hint: tz + " · " + time.Now().In(loc).Format("UTC-07:00")})
+		}
+	}
+	return out
+}
+
+// FilterZones keeps the options that fit what was typed (client.ZoneMatch:
+// city, region or UTC offset).
+func FilterZones(opts []Option, q string, now time.Time) []Option {
+	var out []Option
+	for _, o := range opts {
+		if client.ZoneMatch(q, o.Value, now) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// ZonePicker chooses a time zone: a field showing the choice, opening a
+// list with a search box that takes a city, a region or a UTC offset
+// ("shang", "Asia", "+8", "UTC+08", "GMT-5"). Changed reports a choice.
+func ZonePicker(c *ui.Context, value *string, options []Option, width float32) ui.Element {
+	k := Tok(c)
+	trig := ui.ButtonBase(c).Height(32).Padding(0, 10).Gap(6).Radius(RBtn).Background(k.FieldBG).
+		Border(1, k.FieldBorder).Width(width).Shrink(0).Justify(ui.Start).Label(T("My time zone"))
+	type pick struct {
+		open bool
+		q    string
+	}
+	st := ui.Local(trig, "zonepicker", func() pick { return pick{} })
+	if st.open {
+		trig.BorderColor(k.Accent).Shadow(0, 0, 0, 3, k.AccentSoft)
+	}
+	label := *value
+	for _, o := range options {
+		if o.Value == *value {
+			label = o.Label
+		}
+	}
+	trig.Children(func() {
+		ui.Text(c, label).FontSize(FSSm).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0)
+		Icon(c, "chevron.down", 11).TextColor(k.Text3)
+	})
+	if trig.Clicked() {
+		st.open, st.q = !st.open, ""
+	}
+	chosen, changed := *value, false
+	ui.PopoverBase(c, trig, &st.open, func(panel ui.Element) {
+		panel.Margin(4, 0, 0, 0).Padding(4).Gap(4).Width(max(width, 280))
+		MenuGlass(c, panel)
+		TextBox(c, &st.q, T("Search city, region or UTC offset")).AutoFocus()
+		hits := FilterZones(options, st.q, time.Now())
+		Scroll(c).MaxHeight(260).Children(func() {
+			ui.Column(c).Gap(1).Children(func() {
+				if len(hits) == 0 {
+					ui.Text(c.Key("none"), T("No time zone fits")).FontSize(FSSm).TextColor(k.Text3).Padding(6, 8)
+				}
+				for _, o := range hits {
+					b := ui.ButtonBase(c.Key("z:"+o.Value)).MinHeight(28).Padding(0, 8).Gap(6).Radius(6).Justify(ui.Start)
+					if o.Value == *value {
+						b.Background(k.AccentSoft)
+					} else if b.Hovered() {
+						b.Background(k.Hover)
+					}
+					b.Children(func() {
+						ui.Text(c, o.Label).FontSize(FSSm).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0)
+						ui.Text(c, o.Hint).FontSize(FS2xs).TextColor(k.Text3).SingleLine().Shrink(0)
+					})
+					if b.Clicked() {
+						chosen, changed = o.Value, true
+					}
+				}
+			})
+		})
+	})
+	if changed {
+		st.open, st.q = false, ""
+		if chosen != *value {
+			*value = chosen
+			trig.SetChanged()
+		}
+	}
+	return trig
 }
 
 // ZoneRunTime is RunTime (with the date) read in tz, with the zone's name

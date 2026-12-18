@@ -22,7 +22,7 @@ import (
 // program's own default home: the folders a program keeps them in are
 // links to the default home's (directory junctions on Windows), made when
 // the home is set up, never copied when the account changes. The same
-// way Orca shares them (docs/audit-0.0.22/orca.md §4).
+// way Orca shares them (docs/REFERENCE-orca.md §4).
 //
 // The user's own tools stay the same on every account too: their skills,
 // agents, commands and plugins folders are linked, and their settings and
@@ -84,9 +84,6 @@ func ShareHistory(kind, home, own string) error {
 	case "codex":
 		dirs, tools = CodexHistory, codexTools
 	default:
-		if h := ProgramHomeKind(kind); h != nil {
-			return h.ShareHistory(home, own) // programhomes.go
-		}
 		return nil
 	}
 	if err := os.MkdirAll(home, 0o700); err != nil {
@@ -441,9 +438,6 @@ func DefaultHome(kind string) string {
 	case "codex":
 		env, dir = "CODEX_HOME", ".codex"
 	default:
-		if h := ProgramHomeKind(kind); h != nil {
-			return h.Own() // programhomes.go
-		}
 		return ""
 	}
 	if v := os.Getenv(env); v != "" {

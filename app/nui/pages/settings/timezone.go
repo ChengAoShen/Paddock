@@ -20,7 +20,7 @@ func timeZone(c *ui.Context, p *nui.Page) {
 	group(c, nui.T("Time"), func() {
 		nui.SettingRowTip(c, nui.T("My time zone"), "", nui.T("Used for new plans on every device. Plans already made keep their own time zone."), func() {
 			tz := w.MyZone
-			el := nui.Dropdown(c, &tz, nui.ZoneOptions(w.MyZone, client.DeviceZone()), nui.DropdownOpts{}).Disabled(!nui.Can(w, "full"))
+			el := nui.ZonePicker(c, &tz, nui.AllZoneOptions(w.MyZone, client.DeviceZone()), 240).Disabled(!nui.Can(w, "full"))
 			if el.Changed() && tz != w.MyZone && tz != "" {
 				p.App.DoErr(func(ctx context.Context, s client.Source) error {
 					api, ok := s.(client.WorkspaceAPI)

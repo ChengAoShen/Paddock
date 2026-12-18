@@ -319,20 +319,22 @@ func (a *App) topBar(c *ui.Context, bp BP, navHidden bool) {
 	row := ui.Row(c).Absolute().Top(0).Left(0).Right(0).Height(BarH).Gap(16).Padding(0, bar.Right+20, 0, padLeft).DragWindow()
 	row.Background(k.GlassBG).BorderWidth(0, 0, 1, 0).BorderColor(k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow.Alpha(.5))
 	row.Children(func() {
-		if m, ok := a.b.(AppMenu); ok && (runtime.GOOS == "windows" || runtime.GOOS == "linux") {
-			mb := IconBtn(c, "line.3.horizontal", T("Menu"), 16).MarginRight(-8)
-			if mb.Clicked() {
-				b := mb.Bounds()
-				m.ShowAppMenu(int(b.X), int(b.Y+b.H+4))
-			}
+		if m, ok := a.b.(AppMenu); ok && (appMenuOS == "windows" || appMenuOS == "linux") {
+			IconBtn(c, "line.3.horizontal", T("Menu"), 16).MarginRight(-8).
+				PopoverMenuButton(func(mn *ui.Menu) { appMenu(mn, m.AppMenuItems()) }, MenuLook(c))
 		}
 		a.navToggle(c, k, !navHidden)
 		a.navButtons(c, k)
-		crumbs := a.crumbs(w, head, rest)
-		if bp == BPN {
-			crumbs = crumbs[len(crumbs)-1:]
+		// Only a conversation has a path here (项目 › 任务 › Agent, its
+		// parts list who is around): every other page says its own
+		// title, and the bar saying it again was a second title.
+		if head == "session" {
+			crumbs := a.crumbs(w, rest)
+			if bp == BPN {
+				crumbs = crumbs[len(crumbs)-1:]
+			}
+			a.crumbRow(c, k, crumbs)
 		}
-		a.crumbRow(c, k, crumbs)
 		if w != nil && w.Source == "mock" && head != "onboarding" {
 			pill := ui.ButtonBase(c).Height(24).Padding(0, 10).Radius(12).Background(k.AccentSoft).MarginLeft(12).Shrink(0).
 				Tooltip(T("Sample workspace, nothing runs. Switch to This machine in Settings."))
@@ -407,9 +409,10 @@ func RoleName(ag client.Agent) string {
 		// the Hub names it in English: the pages say it in their language
 		return T("Secretary Bot")
 	}
-	// The Hub names a lead in the app's language (主控) and the pages show
-	// it as it is; only an old team's English "lead" is still said here.
-	if ag.Role == client.RoleHistory && ag.Name == "主控" {
+	// The Hub names a lead in the app's language (负责人; 主控 before
+	// 0.0.23) and the pages show it as it is; only an old team's English
+	// "lead" is still said here.
+	if ag.Role == client.RoleHistory && (ag.Name == "负责人" || ag.Name == "主控") {
 		return T("Earlier lead")
 	}
 	if ag.Name == "" || strings.EqualFold(ag.Name, "lead") {
@@ -454,61 +457,36 @@ func WhoName(w *client.Workspace, id string) string {
 	return id
 }
 
-func (a *App) crumbs(w *client.Workspace, head, rest string) []crumb {
-	cs := []crumb{{label: TitleOf(head), to: "/" + head}}
+// crumbs is a conversation's path: its project, its task, its agent.
+func (a *App) crumbs(w *client.Workspace, rest string) []crumb {
 	if w == nil {
-		return cs
+		return []crumb{{label: TitleOf("session")}}
 	}
-	switch head {
-	case "session":
-		ag, task, proj := findAgent(w, rest)
-		if ag == nil {
-			// one the workspace does not have (its page says so)
-			return []crumb{{label: T("Conversations"), to: "/sessions"}}
-		}
-		cs = cs[:0]
-		if proj != nil {
-			cs = append(cs, crumb{label: proj.Name, to: "/board?project=" + proj.ID, list: "project", id: proj.ID})
-		} else {
-			cs = append(cs, crumb{label: T("Team board"), to: "/board"})
-		}
-		// A task named after its project (one made from a folder alone) is
-		// not said twice: "Downloads › Downloads › Lead".
-		if task != nil && (proj == nil || task.Title != proj.Name) {
-			to := "/board?task=" + task.ID
-			if task.Lead != "" && (ag == nil || task.Lead != ag.ID) {
-				to = "/session/" + task.Lead
-			}
-			cs = append(cs, crumb{label: task.Title, to: to, list: "team", id: ag.ID})
-		}
-		if ag != nil {
-			name := RoleName(*ag)
-			if name == "" {
-				name = ag.ProgramName
-			}
-			cs = append(cs, crumb{label: name, icon: ag.Icon, name: ag.ProgramName, list: "agent", id: ag.ID})
-		}
-	case "board":
-		ids := projectFilter(a.Router.Query("project"))
-		if len(ids) == 1 {
-			name := ids[0]
-			for _, p := range w.Projects {
-				if p.ID == ids[0] {
-					name = p.Name
-				}
-			}
-			cs = append(cs, crumb{label: name})
-		} else if len(ids) > 1 {
-			cs = append(cs, crumb{label: T("{0} projects", len(ids))})
-		}
-	case "deliverables":
-		for _, d := range w.Deliverables {
-			if rest != "" && d.ID == rest {
-				cs = append(cs, crumb{label: d.Title})
-			}
-		}
+	ag, task, proj := findAgent(w, rest)
+	if ag == nil {
+		// one the workspace does not have (its page says so)
+		return []crumb{{label: T("Conversations"), to: "/sessions"}}
 	}
-	return cs
+	var cs []crumb
+	if proj != nil {
+		cs = append(cs, crumb{label: proj.Name, to: "/board?project=" + proj.ID, list: "project", id: proj.ID})
+	} else {
+		cs = append(cs, crumb{label: T("Team board"), to: "/board"})
+	}
+	// A task named after its project (one made from a folder alone) is
+	// not said twice: "Downloads › Downloads › Lead".
+	if task != nil && (proj == nil || task.Title != proj.Name) {
+		to := "/board?task=" + task.ID
+		if task.Lead != "" && task.Lead != ag.ID {
+			to = "/session/" + task.Lead
+		}
+		cs = append(cs, crumb{label: task.Title, to: to, list: "team", id: ag.ID})
+	}
+	name := RoleName(*ag)
+	if name == "" {
+		name = ag.ProgramName
+	}
+	return append(cs, crumb{label: name, icon: ag.Icon, name: ag.ProgramName, list: "agent", id: ag.ID})
 }
 
 func projectFilter(q string) []string {
@@ -814,4 +792,30 @@ func trafficLights(c *ui.Context) {
 			ui.Box(c.Key(i)).Size(12, 12).Radius(6).Background(col).Border(.5, ui.RGBA(0, 0, 0, .25))
 		}
 	})
+}
+
+// appMenuOS is the system whose top bar has the ☰ (a test sets it).
+var appMenuOS = runtime.GOOS
+
+// appMenu draws the app's menu (AppMenu) as a drawn menu: its items with
+// their shortcuts at their end, its submenus, its lines.
+func appMenu(m *ui.Menu, items []AppMenuItem) {
+	for i, it := range items {
+		id := fmt.Sprint("app-menu-", i, "-", it.Label)
+		switch {
+		case it.Sep:
+			m.Separator()
+		case it.Sub != nil:
+			sub := it.Sub
+			m.Submenu(it.Label, func(m *ui.Menu) { appMenu(m, sub) }).ID(id)
+		default:
+			x := m.Item(it.Label).ID(id)
+			if it.Keys != "" {
+				x.Trailing(it.Keys)
+			}
+			if x.Chosen() && it.Run != nil {
+				it.Run()
+			}
+		}
+	}
 }

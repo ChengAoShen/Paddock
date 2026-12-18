@@ -1,7 +1,6 @@
 package quotas
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,25 +13,6 @@ import (
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
-
-// printSample is the sample whose Claude account ran in -p mode.
-type printSample struct{ *sample.Mock }
-
-func (s printSample) Workspace(ctx context.Context) (*client.Workspace, error) {
-	w, err := s.Mock.Workspace(ctx)
-	if w == nil {
-		return w, err
-	}
-	cp := *w
-	cp.Accounts = append([]client.Account(nil), w.Accounts...)
-	for i := range cp.Accounts {
-		if cp.Accounts[i].ID == "claude/max" {
-			cp.Accounts[i].RunMode = "print"
-			cp.Accounts[i].RunNote = "Running in -p mode, which uses more of the plan"
-		}
-	}
-	return &cp, err
-}
 
 // TestSubsShots renders the page to PNGs: SUBS_SHOTS=<dir>.
 func TestSubsShots(t *testing.T) {
@@ -60,7 +40,7 @@ func TestSubsShots(t *testing.T) {
 			nui.SyncReads = true
 			t.Cleanup(func() { nui.SyncReads = false })
 
-			b := nui.NewSourceBackend(printSample{sample.New(false)}, nui.Platform{Sample: true, Phone: s.phone, ShellVersion: "test"})
+			b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, Phone: s.phone, ShellVersion: "test"})
 			t.Cleanup(func() { b.Close() })
 			a := nui.New(b, nui.Options{Start: s.path, Sync: true})
 			t.Cleanup(a.Close)
@@ -112,12 +92,6 @@ func TestAddShots(t *testing.T) {
 		{"waiting", sign("codex", "", false)},
 		{"waiting-code", sign("copilot", "WDJB-MJHT", false)},
 		{"waiting-paste", sign("claude", "", true)},
-		{"program", func(a *nui.App) { pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.way = "home-kimi", "signin" }},
-		{"waiting-terminal", func(a *nui.App) {
-			pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.way = "home-droid", "signin"
-			pageStateOf(a).addForm.sign = &client.SignIn{ID: "s1", Kind: "home-droid", State: "waiting", Terminal: true,
-				Login: []string{"droid"}, Slash: "/login", Var: "FACTORY_HOME_OVERRIDE", Home: "/Users/you/.config/paddock/accounts/home-droid/20261215T080000Z"}
-		}},
 		{"failed", func(a *nui.App) {
 			pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.way = "claude", "signin"
 			pageStateOf(a).addForm.sign = &client.SignIn{ID: "s1", Kind: "claude", State: "failed", Message: "The sign-in took too long. Start again."}

@@ -17,8 +17,7 @@ func (s *Session) SessionUpdate(n acp.SessionNotification) {
 		return // history the agent replays is already in our log
 	}
 	if n.Update.Kind == acp.UpdateRateLimits {
-		s.observeLimits(n.Update.Raw) // for the gateway, not the conversation
-		return
+		return // the account's windows: the gateway reads its own
 	}
 	switch n.Update.Kind {
 	case acp.UpdateSessionInfo:
@@ -198,7 +197,13 @@ func (s *Session) requestPermission(ctx context.Context, req acp.RequestPermissi
 		s.agentGrant(a, v)
 		return v.outcome, nil
 	}
-	if v := s.m.approvalSvc.decide(meta, a, s.agent, s.availModes()); v != nil {
+	if v, ok := s.lowerMode(meta, a); ok {
+		s.publish(EventPermission, a)
+		s.publish(EventResolved, v.res)
+		s.agentGrant(a, v)
+		return v.outcome, nil
+	}
+	if v := s.m.approvalSvc.decide(meta, a, s.modeAgent(), s.availModes()); v != nil {
 		s.publish(EventPermission, a)
 		s.publish(EventResolved, v.res)
 		return v.outcome, nil
@@ -255,7 +260,7 @@ func (s *Session) signInAsked(asked string) {
 // itself to the option's mode, which Paddock then expects.
 func (s *Session) agentGrant(a *Approval, v verdict) {
 	avail := s.availModes()
-	target := agentModeFor(s.agent, v.mode, avail) // where the agent should end up
+	target := agentModeFor(s.modeAgent(), v.mode, avail) // where the agent should end up
 	// Where the option takes the agent: its own switch, which Paddock
 	// expects (else it would read it as the agent changing its mode).
 	goes := ""
@@ -426,6 +431,22 @@ func (s *Session) planOff(meta Meta, a *Approval) (verdict, bool) {
 		v.res.Outcome, v.res.OptionID, v.res.Kind, v.res.Mode = "selected", o.OptionID, o.Kind, base
 	}
 	v.mode = base
+	return v, true
+}
+
+// lowerMode handles the agent's own request (Claude Code's EnterPlanMode,
+// a program's switch_mode) for a lower mode than auto or bypass, the one
+// it is in: allowed at once, asking neither the person nor its delegator
+// (lowersMode). A request to go higher is answered as any request.
+func (s *Session) lowerMode(meta Meta, a *Approval) (verdict, bool) {
+	if a.Type != ApprovalMode || a.Mode == nil || a.Mode.Source != "agent" || !lowersMode(meta.PermissionMode, a.Mode.Mode) {
+		return verdict{}, false
+	}
+	v := verdict{res: Resolution{ID: a.ID, Type: a.Type, By: "lower_mode", Auto: true, Reason: "a lower mode asks nobody"}}
+	v, err := s.m.modeVerdict(a, AnswerRequest{Decision: acp.AllowOnce, By: "lower_mode"}, v)
+	if err != nil {
+		return verdict{}, false
+	}
 	return v, true
 }
 

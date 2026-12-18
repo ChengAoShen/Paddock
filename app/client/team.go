@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// The team layer's wire types (docs/archive/PLAN-旧版.md §9, internal/team/api.go),
+// The team layer's wire types (PLAN-旧版 (git history) §9, internal/team/api.go),
 // mirrored rather than imported so a Hub across the relay speaks the same
 // JSON without the client linking the server.
 
@@ -41,12 +41,10 @@ type TeamStatus struct {
 	Advisor *advisorWire `json:"advisor,omitempty"`
 	// Reviews are its review rules (review.go).
 	Reviews []ReviewRule `json:"reviews,omitempty"`
-	// Accepted is when the person accepted the finished task.
-	Accepted *time.Time `json:"accepted,omitempty"`
 }
 
 // Machine is a computer a team's agents run on, as the board shows it
-// (internal/team Machine, docs/archive/CONCEPTS-愿景-2026-11.md §3 多机器的可视化). Name is "local"
+// (internal/team Machine, CONCEPTS-愿景-2026-11 (git history) §3 多机器的可视化). Name is "local"
 // for the Hub on the wire; the client names it after the host.
 type Machine struct {
 	Name      string    `json:"name"`
@@ -294,15 +292,6 @@ func (a *Agentd) SendTeam(ctx context.Context, id, to, text string, attachments 
 func (a *Agentd) CreateTeam(ctx context.Context, req TeamCreate) (TeamStatus, error) {
 	var out TeamStatus
 	return out, a.do(ctx, http.MethodPost, "/v1/teams", req, &out)
-}
-
-// AcceptTask marks a team's finished task accepted, or takes that back.
-func (a *Agentd) AcceptTask(ctx context.Context, id string, on bool) error {
-	path := "/v1/tasks/" + url.PathEscape(id) + "/accept"
-	if !on {
-		path += "/undo"
-	}
-	return a.do(ctx, http.MethodPost, path, struct{}{}, nil)
 }
 
 func (a *Agentd) StopTeam(ctx context.Context, id string) error {

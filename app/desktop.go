@@ -6,7 +6,6 @@ import (
 	"log"
 	"net"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -214,25 +213,6 @@ func (d *desktopShell) openMachineShell(node, label string) {
 	d.present(key, tr("Shell", "终端")+" · "+label, &termWindow{}, spec, nil)
 }
 
-// openSignIn shows the terminal that signs a program in at home (Shell's
-// OpenSignIn): agentd's machine terminal, named for the home.
-func (d *desktopShell) openSignIn(kind, home, label string) {
-	name := "signin-" + filepath.Base(home)
-	if len(name) > 32 {
-		name = name[:32]
-	}
-	key := "machine/" + name
-	d.mu.Lock()
-	if tw := d.terms[key]; tw != nil {
-		d.mu.Unlock()
-		d.show(tw)
-		return
-	}
-	d.mu.Unlock()
-	spec := termSpec{Session: "machine", Agentd: name, SignIn: kind, Home: home}
-	d.present(key, tr("Sign in", "登录")+" · "+label, &termWindow{}, spec, nil)
-}
-
 // openSessionTerminal shows a session's terminal name ("agent" or
 // "shell"). With this machine's agentd or a paired Hub, the terminal is
 // agentd's (the agent's TUI resumes the session's conversation, in
@@ -309,7 +289,7 @@ func (tw *termWindow) run(spec termSpec, local []string) {
 		return
 	}
 	if err != nil {
-		tw.status = tr("The terminal could not start: ", "终端无法启动：") + err.Error()
+		tw.status = tr("The terminal could not start: ", "终端没能启动：") + err.Error()
 	} else {
 		tw.term, tw.status = term, ""
 		if term.Readonly() {

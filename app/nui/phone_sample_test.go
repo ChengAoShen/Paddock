@@ -76,6 +76,8 @@ func TestPhoneUnpairedOffersSample(t *testing.T) {
 			if dir != "" {
 				shot(t, me, filepath.Join(dir, "phone-me-sample-offer.png"))
 			}
+			me.SetSize(402, 1200) // the Me page scrolls; the offer is below its rows
+			me.Frame()
 			if err := me.Click("Try the sample"); err != nil {
 				t.Fatal(err)
 			}

@@ -99,7 +99,10 @@ func TestDomainFiveOverview(t *testing.T) {
 			// click on a widget goes to its page). The phone's quota is 1×1:
 			// only the tightest window (the week's 60% left); the computer's
 			// shows the 5 hours' 80% too.
-			domainTexts(t, tt, "Secretary Bot", "Needs you", "Review this request", "Running", "Running helper", "Quota", "60%", "Plan", "Edit")
+			domainTexts(t, tt, "Needs you", "Review this request", "Running", "Running helper", "Quota", "60%", "Plan", "Edit")
+			if !phone {
+				domainTexts(t, tt, "Secretary Bot") // not in a phone's default since 0.0.23
+			}
 			if phone {
 				// The computer's Plan is one row high: its next item only.
 				domainTexts(t, tt, "Due today")

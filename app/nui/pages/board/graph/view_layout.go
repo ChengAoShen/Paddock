@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/egoist/mygo/ui"
 	"hash/fnv"
+	"maps"
 	"math"
 	"paddock/app/client"
 	"paddock/app/nui"
@@ -55,10 +56,21 @@ func hashIDs(w *client.Workspace, agents []client.Agent) (map[string]bool, uint6
 	return keep, h.Sum64() | 1
 }
 
+// hashSet is a set's signature (0 for none), whatever its order.
+func hashSet(set map[string]bool) uint64 {
+	var sum uint64
+	for id := range set {
+		h := fnv.New64a()
+		h.Write([]byte(id))
+		sum += h.Sum64()
+	}
+	return sum
+}
+
 func q100(v float32) float32 { return float32(math.Round(float64(v)/100) * 100) }
 
 // layout lays the graph out again when what it shows changed.
-func (g *gview) layout(agents []client.Agent) {
+func (g *gview) layout(agents []client.Agent, stopped map[string]bool) {
 	s, w := g.s, g.w
 	pr := CurrentPrefs(g.p.App)
 	keep, keepSig := hashIDs(w, agents)
@@ -112,7 +124,8 @@ func (g *gview) layout(agents []client.Agent) {
 	if s.peek != "" && s.peek != s.selected {
 		s.peek = ""
 	}
-	sig := layoutSig{w: w, prefs: prefsVersion(g.p.App), order: s.orderVer, vw: q100(lw), vh: q100(s.H), keep: keepSig, lang: nui.Lang(), peek: s.peek}
+	sig := layoutSig{w: w, prefs: prefsVersion(g.p.App), order: s.orderVer, vw: q100(lw), vh: q100(s.H), keep: keepSig, lang: nui.Lang(), peek: s.peek,
+		stopped: hashSet(stopped)}
 	if s.drag.moved && !s.drag.panning {
 		sig.dragID, sig.dragX, sig.dragY = s.drag.id, s.drag.dx, s.drag.dy
 	}
@@ -131,6 +144,14 @@ func (g *gview) layout(agents []client.Agent) {
 	inp := InputFrom(w, pr, keep, s.order, offsets, sig.vw, sig.vh)
 	if s.peek != "" {
 		inp.Peek = map[string]bool{s.peek: true}
+	}
+	inp.Stopped = stopped
+	if len(stopped) > 0 {
+		inp.Names = maps.Clone(inp.Names)
+		if inp.Names == nil {
+			inp.Names = map[string]string{}
+		}
+		inp.Names[StoppedRegion] = nui.T("Stopped")
 	}
 	L := Compute(inp, prev)
 	animate := !g.fresh && g.motion && !(s.drag.moved && !s.drag.panning) && s.L != nil && s.placed

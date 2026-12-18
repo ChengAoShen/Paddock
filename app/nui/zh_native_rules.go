@@ -23,7 +23,7 @@ func init() {
 		"Before a deadline":                   "截止时间前",
 		"Before the deadline {0}":             "截止时间 {0} 前",
 		"New commits":                         "有新提交",
-		"A deploy check fails":                "部署检查失败",
+		"A deploy check fails":                "部署检查没通过",
 		"An agent finishes":                   "某个 Agent 做完",
 		"Quota is about to expire":            "额度快过期",
 		"Quota is about to expire unused":     "额度快过期且没用完",

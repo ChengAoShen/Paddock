@@ -9,7 +9,7 @@ import (
 	"paddock/internal/worktree"
 )
 
-// Project checkouts per device (docs/archive/PLAN-旧版.md §10): the store maps each
+// Project checkouts per device (PLAN-旧版 (git history) §10): the store maps each
 // project to its path on each machine. Sessions fill it in as they run;
 // placing a task on a machine without a checkout clones the repository's
 // origin there.

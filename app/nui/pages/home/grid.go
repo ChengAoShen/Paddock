@@ -15,7 +15,7 @@ import (
 )
 
 // The Overview's grid (SPEC §2): widgets placed on cells, six columns on
-// a computer and two on a phone. A click on a widget goes to its page; in
+// a computer and two on a phone. A click on a widget's title row goes to its page; in
 // edit mode widgets jiggle, a − removes one, the corner resizes, and a
 // drag moves one, the others making room after the pointer rests 120 ms
 // on a new cell (the placement is kit/grid's).
@@ -170,8 +170,6 @@ func widgetBox(c *ui.Context, p *nui.Page, w *client.Workspace, st *gridState, k
 	card.Label(kind.Name())
 	if st.editing {
 		editInput(c, p, st, card, pl, l, cw, cols)
-	} else if card.Clicked() {
-		p.Go(kind.RouteOf(w))
 	}
 	card.Children(func() {
 		n := 0
@@ -182,7 +180,11 @@ func widgetBox(c *ui.Context, p *nui.Page, w *client.Workspace, st *gridState, k
 		if kind.Extra != nil {
 			extra = func() { kind.Extra(c, p, w, pl.W, pl.H) }
 		}
-		kit.WidgetHead(c, kind.Icon, kind.Color, kind.Name(), n, pl.W > 1, extra)
+		// Only the title row opens the widget's page (C11); a click
+		// anywhere else in it stays on the Overview.
+		if title := kit.WidgetHead(c, kind.Icon, kind.Color, kind.Name(), n, pl.W > 1, extra); !st.editing && title.Clicked() {
+			p.Go(kind.RouteOf(w))
+		}
 		body := ui.Column(c).Gap(6).Grow(1).MinHeight(0).MinWidth(0)
 		if st.editing {
 			// Nothing in it takes a press while arranging: a press anywhere
@@ -190,7 +192,13 @@ func widgetBox(c *ui.Context, p *nui.Page, w *client.Workspace, st *gridState, k
 			// PassThrough would only let the body itself through).
 			body.IgnoreInput(true)
 		}
-		body.Children(func() { kind.Draw(c, p, w, pl.W, pl.H) })
+		// It lays out for as many cells of rowH as its height holds, so
+		// rows stretched to the window show more of it (0.0.23, E2).
+		fit := pl.H
+		if pl.H > 1 {
+			fit = max(pl.H, int((hh+gap)/(rowH+gap)+.5))
+		}
+		body.Children(func() { kind.Draw(c, p, w, pl.W, fit) })
 		if st.editing {
 			editControls(c, p, st, card, pl, l, cw, cols)
 		}

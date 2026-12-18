@@ -146,7 +146,7 @@ func (g *Gateway) putStrategy(w http.ResponseWriter, id, s string) {
 func (g *Gateway) rescanAccounts(w http.ResponseWriter, r *http.Request) {
 	g.rereadAccounts()
 	added, restart := 0, false
-	for _, kind := range append(slices.Clone(signin.Kinds), providers.HomeKinds()...) {
+	for _, kind := range signin.Kinds {
 		homes := providers.ManagedHomes(config.Home(), kind)
 		if len(homes) == 0 {
 			continue
@@ -174,9 +174,6 @@ func (g *Gateway) rereadAccounts() {
 // addHomes adds sign-in homes to the running providers of kind; found
 // is false when none runs.
 func (g *Gateway) addHomes(kind string, homes []string) (added int, found bool) {
-	if n, made := g.programHomeProvider(kind, homes); made {
-		return n, true
-	}
 	for _, p := range g.provs() {
 		if ha, ok := p.(providers.HomeAdder); ok && p.Kind() == kind {
 			found = true
@@ -189,11 +186,28 @@ func (g *Gateway) addHomes(kind string, homes []string) (added int, found bool) 
 // addHome hands a home a sign-in just made to the pool (signin.Added).
 func (g *Gateway) addHome(kind, home string) (added, restart bool) {
 	// Its conversations are kept with the program's own (shared history):
-	// a direct session that moves to it resumes the same conversation.
+	// the bridge's runs in it show with the person's own.
 	if err := providers.ShareHistory(kind, home, providers.DefaultHome(kind)); err != nil {
 		g.log.Warn("sharing an account's history", "kind", kind, "home", home, "err", err)
 	}
 	n, found := g.addHomes(kind, []string{home})
+	if !found {
+		// The first account of its kind (a new install): no provider of
+		// it ran at start, as discovery found no sign-in. Make one now
+		// rather than ask for a restart.
+		if p := newSignedInProvider(kind, home); p != nil {
+			g.pmu.Lock()
+			if g.byID[p.ID()] == nil { // not g.provider: it takes pmu too
+				g.providers = append(slices.Clip(g.providers), p)
+				g.byID[p.ID()] = p
+			}
+			g.pmu.Unlock()
+			n, found = g.addHomes(kind, []string{home})
+			if n == 0 && found {
+				n = 1 // its home was its first, made with it
+			}
+		}
+	}
 	if found {
 		g.log.Info("account signed in", "kind", kind, "home", home, "added", n)
 	}
@@ -337,29 +351,30 @@ func quotaError(e *attemptErr) bool {
 	return false
 }
 
-// programHomeProvider adds the provider of a program's saved accounts
-// (providers.HomeProvider) at their first sign-in, when none runs yet;
-// made reports whether it did, and added how many accounts it has.
-func (g *Gateway) programHomeProvider(kind string, homes []string) (added int, made bool) {
-	h := providers.ProgramHomeKind(kind)
-	if h == nil || h.Pool || !g.cfg.DiscoverOn() {
-		return 0, false
+// newSignedInProvider is the provider of a subscription kind made for its
+// first account, home (Claude Code, Codex, Copilot: those Paddock signs in
+// to); nil for any other kind or when it can't be made.
+func newSignedInProvider(kind, home string) providers.Provider {
+	homes := providers.ManagedHomes(config.Home(), kind)
+	if !slices.Contains(homes, home) {
+		homes = append(homes, home)
 	}
-	g.pmu.Lock()
-	defer g.pmu.Unlock()
-	for _, p := range g.providers {
-		if p.Kind() == kind {
-			return 0, false
-		}
+	var (
+		p   providers.Provider
+		err error
+	)
+	switch kind {
+	case "claude":
+		p, err = providers.NewClaudeProvider(config.Provider{ID: "claude", Kind: "claude", Homes: append([]string{""}, homes...)})
+	case "codex":
+		p, err = providers.NewCodexProvider(config.Provider{ID: "codex", Kind: "codex", Homes: append([]string{providers.CodexHome()}, homes...)})
+	case "copilot":
+		p, err = providers.NewCopilotProvider(config.Provider{ID: "copilot", Kind: "copilot", Homes: homes})
+	default:
+		return nil
 	}
-	if _, dup := g.byID[kind]; dup {
-		return 0, false
+	if err != nil {
+		return nil
 	}
-	p := providers.NewHomeProvider(h, homes)
-	if len(p.Accounts()) == 0 {
-		return 0, false
-	}
-	g.providers = append(slices.Clip(g.providers), p)
-	g.byID[kind] = p
-	return len(p.Accounts()), true
+	return p
 }

@@ -35,14 +35,27 @@ type Attachment struct {
 
 func (a Attachment) Image() bool { return strings.HasPrefix(a.Mime, "image/") }
 
-// NewAttachment makes an attachment of bytes.
+// NewAttachment makes an attachment of bytes. An image larger than the
+// model looks at is scaled down to SendSide first; its thumbnail is
+// decoded at the size shown (64 by 48 points), not whole.
 func NewAttachment(name string, b []byte) Attachment {
-	at := Attachment{Name: name, Mime: mimeOf(name, b), Size: int64(len(b)), Data: base64.StdEncoding.EncodeToString(b)}
+	m := mimeOf(name, b)
+	if strings.HasPrefix(m, "image/") {
+		b, _ = shrinkForSend(m, b)
+	}
+	at := Attachment{Name: name, Mime: m, Size: int64(len(b)), Data: base64.StdEncoding.EncodeToString(b)}
 	if at.Image() {
-		at.Bmp, _ = ui.DecodeBitmap(b)
+		at.Bmp, _ = ui.DecodeBitmapScaled(b, composerThumb)
+		if at.Bmp == nil {
+			at.Bmp, _ = ui.DecodeBitmap(b)
+		}
 	}
 	return at
 }
+
+// composerThumb is the side a composer's image thumbnail (64 by 48
+// points) is decoded to: enough for a 3x screen.
+const composerThumb = 192
 
 // mimeOf is a file's type by its name, else by its bytes.
 func mimeOf(name string, b []byte) string {
@@ -153,7 +166,17 @@ func (l *Attachments) Paste(c *ui.Context, a *App) func(text string) bool {
 			return true
 		}
 		if b, err := data.Read(transfer.PNG); err == nil && len(b) > 0 {
-			l.Add(NewAttachment(fmt.Sprintf("pasted-%d.png", time.Now().Unix()), b))
+			// read off the main thread, as files are: a screenshot is
+			// decoded (and scaled down) before it shows
+			name := fmt.Sprintf("pasted-%d.png", time.Now().Unix())
+			if SyncReads {
+				l.Add(NewAttachment(name, b))
+				return true
+			}
+			go func() {
+				at := NewAttachment(name, b)
+				a.Update(func() { l.Add(at) })
+			}()
 			return true
 		}
 		return false

@@ -225,8 +225,8 @@ func (h *Hub) step(t *agents.Task, runs map[string][2]int, team string) {
 // Snapshot builds every project, task and agent once. Archived and deleted
 // sessions and merged teams are left out, as on the board. It reads the
 // store with a fixed number of queries whatever the number of teams
-// (projects, teams, tasks, sessions, their projects, hidden ids, accepted
-// marks): BenchmarkSnapshot.
+// (projects, teams, tasks, sessions, their projects, hidden ids):
+// BenchmarkSnapshot.
 func (h *Hub) Snapshot() Snapshot {
 	s := h.buildSnapshot(h.db)
 	s.Attention = h.Attention()
@@ -303,7 +303,7 @@ func (h *Hub) buildSnapshot(db snapStore) Snapshot {
 			a.Task = x.ID
 			in := signals(x, src.metas[x.ID], src.approvals[x.ID])
 			task := agents.Task{ID: x.ID, Project: a.Project, Lead: x.ID, Title: FirstNonEmpty(x.Title, x.Name),
-				Since: x.Updated, State: agents.TaskState([]agents.Agent{a}, false, agents.SoloDone(in))}
+				Since: x.Updated, State: agents.TaskState([]agents.Agent{a}, agents.SoloDone(in))}
 			h.step(&task, runs, "")
 			snap.Tasks = append(snap.Tasks, task)
 		}

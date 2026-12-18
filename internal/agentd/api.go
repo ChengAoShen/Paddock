@@ -33,6 +33,8 @@ import (
 //	POST /v1/sessions/{id}/queue/{qid}/send       send a waiting message now (QueueSendRequest)
 //	POST /v1/sessions/{id}/queue/{qid}/move       reorder the waiting messages (QueueMoveRequest)
 //	POST /v1/sessions/{id}/queue/resume           let a paused queue go on
+//	POST /v1/sessions/{id}/retry-interactive      Retry on "this turn ran in Compatible mode": the pool's
+//	                                              Claude Code tries its interactive mode again, the turn is sent again
 //	POST /v1/sessions/{id}/config                 set one of the agent's config options (ConfigSetRequest) -> Meta
 //	POST /v1/sessions/{id}/cancel                 cancel the current turn (CancelRequest: drop or keep the queue)
 //	POST /v1/sessions/{id}/stop                   stop the agent
@@ -47,7 +49,7 @@ import (
 //	GET  /v1/defaults                             per-agent defaults (model, mode, effort, direct, device, working settings)
 //	PUT  /v1/defaults/{agent}                     replace one agent's defaults
 //	POST /v1/attachments                          upload (raw body, Content-Type)
-//	GET  /v1/attachments/{hash}                   download
+//	GET  /v1/attachments/{hash}[?side=N]          download; an image no larger than N px
 //	GET  /v1/dirs?path=                           folders in a folder under home (names)
 //	POST /v1/dirs                                 MakeFolderRequest → {path}: a new project's folder (mkdir, git init or clone)
 //
@@ -133,6 +135,10 @@ func (m *Manager) Handler() http.Handler {
 		}
 		reply(w, ok, m.MoveQueued(r.Context(), r.PathValue("id"), r.PathValue("qid"), req.To))
 	})
+	mux.HandleFunc("POST /v1/sessions/{id}/retry-interactive", func(w http.ResponseWriter, r *http.Request) {
+		// Retry on "this turn ran in Compatible mode" (claudeask.go)
+		reply(w, ok, m.RetryInteractive(r.Context(), r.PathValue("id")))
+	})
 	mux.HandleFunc("POST /v1/sessions/{id}/queue/resume", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, ok, m.ResumeQueue(r.Context(), r.PathValue("id")))
 	})
@@ -142,18 +148,6 @@ func (m *Manager) Handler() http.Handler {
 			return
 		}
 		meta, err := m.SetConfig(r.Context(), r.PathValue("id"), req)
-		reply(w, meta, err)
-	})
-	mux.HandleFunc("POST /v1/sessions/{id}/account", func(w http.ResponseWriter, r *http.Request) {
-		// {"account": "provider/account" | "auto"}: a direct session's
-		// account from the next turn on (accounts.go)
-		var req struct {
-			Account string `json:"account"`
-		}
-		if !decode(w, r, &req) {
-			return
-		}
-		meta, err := m.SetAccount(r.Context(), r.PathValue("id"), strings.TrimSpace(req.Account))
 		reply(w, meta, err)
 	})
 	mux.HandleFunc("POST /v1/sessions/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
@@ -260,15 +254,7 @@ func (m *Manager) Handler() http.Handler {
 		a, err := m.SaveAttachment(data, r.Header.Get("Content-Type"))
 		reply(w, a, err)
 	})
-	mux.HandleFunc("GET /v1/attachments/{hash}", func(w http.ResponseWriter, r *http.Request) {
-		a, data, err := m.Attachment(r.PathValue("hash"))
-		if err != nil {
-			reply(w, nil, notFound(err))
-			return
-		}
-		w.Header().Set("Content-Type", a.Mime)
-		_, _ = w.Write(data)
-	})
+	mux.HandleFunc("GET /v1/attachments/{hash}", m.serveAttachment)
 	m.termRoutes(mux)
 	m.diagnoseRoutes(mux) // GET /v1/diagnose (diagnose.go)
 	m.dirRoutes(mux)

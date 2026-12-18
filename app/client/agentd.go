@@ -18,7 +18,7 @@ import (
 // DefaultAgentd is where agentd serves its API (agentd.DefaultListen).
 const DefaultAgentd = "http://127.0.0.1:3536"
 
-// The types below mirror agentd's API (internal/agentd/api.go, docs/archive/PLAN-旧版.md
+// The types below mirror agentd's API (internal/agentd/api.go, PLAN-旧版 (git history)
 // §8). They are copied rather than imported so the app builds against the
 // wire format, which is what a remote Hub speaks too.
 
@@ -88,11 +88,9 @@ type AgentdMeta struct {
 	Only    string `json:"only,omitempty"`
 	// SignIn is who a Claude Code session began as, SignInNow who is
 	// signed in now when that is someone else.
-	SignIn    *AgentdSignIn `json:"sign_in,omitempty"`
-	SignInNow *AgentdSignIn `json:"sign_in_now,omitempty"`
-	// Account is the account a direct session runs on (agentd accounts.go).
-	Account     *SessionAccount `json:"account,omitempty"`
-	AutoApprove bool            `json:"auto_approve,omitempty"`
+	SignIn      *AgentdSignIn `json:"sign_in,omitempty"`
+	SignInNow   *AgentdSignIn `json:"sign_in_now,omitempty"`
+	AutoApprove bool          `json:"auto_approve,omitempty"`
 	// Node runs the session (empty: the Hub); Offline while it is
 	// disconnected. Node sessions' ids are "<node>_<id>".
 	Node       string `json:"node,omitempty"`
@@ -148,20 +146,6 @@ const historyHours = 24
 
 // Name is the sign-in as people know it: its email, and its organization
 // when it has a name.
-// SessionAccount is the account a direct session runs on: its vendor
-// (claude, codex, antigravity), its key at the gateway ("provider/account"),
-// who it is, whether it is the program's own login, whether the person
-// pinned it, and the account chosen for the next turn ("auto" back to
-// the automatic choice).
-type SessionAccount struct {
-	Kind   string `json:"kind"`
-	Key    string `json:"key,omitempty"`
-	Label  string `json:"label,omitempty"`
-	Own    bool   `json:"own,omitempty"`
-	Pinned bool   `json:"pinned,omitempty"`
-	Next   string `json:"next,omitempty"`
-}
-
 // AgentdCreate is POST /v1/sessions's body.
 type AgentdCreate struct {
 	Agent       string            `json:"agent"`
@@ -470,6 +454,13 @@ func (a *Agentd) ResumeQueue(ctx context.Context, id string) error {
 	return a.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/queue/resume", struct{}{}, nil)
 }
 
+// RetryInteractive is Retry on "this turn ran in Compatible mode": the
+// pool's Claude Code tries its interactive mode again and the turn is sent
+// again.
+func (a *Agentd) RetryInteractive(ctx context.Context, id string) error {
+	return a.do(ctx, http.MethodPost, "/v1/sessions/"+id+"/retry-interactive", struct{}{}, nil)
+}
+
 // Unqueue takes back a queued message.
 func (a *Agentd) Unqueue(ctx context.Context, id, qid string) error {
 	return a.do(ctx, http.MethodDelete, "/v1/sessions/"+id+"/queue/"+qid, nil, nil)
@@ -538,7 +529,17 @@ func (a *Agentd) Upload(ctx context.Context, data []byte, mime string) (AgentdAt
 
 // Attachment downloads an attachment.
 func (a *Agentd) Attachment(ctx context.Context, hash string) (string, []byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.url("/v1/attachments/"+hash), nil)
+	return a.AttachmentScaled(ctx, hash, 0)
+}
+
+// AttachmentScaled is Attachment, an image no larger than side pixels on
+// either edge when side > 0 (a Hub before 0.0.23 sends the original).
+func (a *Agentd) AttachmentScaled(ctx context.Context, hash string, side int) (string, []byte, error) {
+	path := "/v1/attachments/" + url.PathEscape(hash)
+	if side > 0 {
+		path += "?side=" + strconv.Itoa(side)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.url(path), nil)
 	if err != nil {
 		return "", nil, err
 	}

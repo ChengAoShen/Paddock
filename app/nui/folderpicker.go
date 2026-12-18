@@ -136,6 +136,38 @@ func (fp *FolderPicker) Buttons(c *ui.Context, p *Page, w *client.Workspace, dev
 	}
 }
 
+// Choose asks for a folder at once (0.0.23, C10): this computer's own
+// dialog when the machine is this computer, else the listing of the
+// machine's folders. use gets the folder; cancel runs when none was
+// chosen in the system dialog (the listing's own close says so through
+// IsOpen). It says false when neither is there to ask with.
+func (fp *FolderPicker) Choose(p *Page, w *client.Workspace, device, start string, use func(path string), cancel func()) bool {
+	if nf, ok := nativeFolders(p, w, device); ok {
+		title := T("Choose a project folder")
+		run := func() {
+			d, err := nf.ChooseFolder(title)
+			p.App.Update(func() {
+				if err != nil || d == "" {
+					cancel()
+					return
+				}
+				use(d)
+			})
+		}
+		if SyncReads {
+			run()
+		} else {
+			go run()
+		}
+		return true
+	}
+	if _, ok := FolderLister(p, w); ok && !fp.NoList {
+		fp.Open(p, w, device, start, use)
+		return true
+	}
+	return false
+}
+
 // Open opens the listing of device's folders at start.
 func (fp *FolderPicker) Open(p *Page, w *client.Workspace, device, start string, use func(path string)) {
 	fp.open, fp.device, fp.machine = true, device, FolderMachine(w, device)

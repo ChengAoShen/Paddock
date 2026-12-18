@@ -48,8 +48,7 @@ func suggestions(w *client.Workspace) int {
 func botExtra(c *ui.Context, p *nui.Page, w *client.Workspace, _, _ int) {
 	sec := w.Secretary
 	if sec == nil || !sec.Enabled {
-		kit.Faint(c, nui.T("Not on"))
-		return
+		return // the button that turns it on says it (botOff)
 	}
 	nui.Dot(c, nui.ToneDot(c, nui.ToneOK), 7)
 	kit.Faint(c, nui.T("Watching {0} projects", len(w.Projects)))
@@ -62,22 +61,16 @@ func botOn(w *client.Workspace) bool { return w != nil && w.Secretary != nil && 
 func botOffAction(w *client.Workspace) (label, route string) { return nui.SecretaryOffAction(w) }
 
 // botOff is the widget while the Bot is off: the button that leads to
-// turning it on ("Not on" beside it in a small widget, else in the head).
+// turning it on, alone: "Not on" beside it said 没打开 by 打开.
 func botOff(c *ui.Context, p *nui.Page, w *client.Workspace, small bool) {
 	label, route := botOffAction(w)
 	if small {
-		// No room for a button under the line: the button is beside it.
-		ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-			kit.Muted(c, nui.T("Not on")).Shrink(1)
-			if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnXs).Shrink(1).MinWidth(0).Clicked() {
-				p.Go(route)
-			}
-		})
+		if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnXs).Shrink(1).MinWidth(0).AlignSelf(ui.Start).Clicked() {
+			p.Go(route)
+		}
 		return
 	}
-	// "Not on" is the head's (botExtra); what turning it on means is the
-	// button's hover tip, not a line saying "Not on" again (SPEC §11.3).
-	// A phone has no hover: there it is one plain line over the button.
+	// What turning it on means is one plain line over the button.
 	what := nui.T("It watches every team once it is on; it uses quota only then.")
 	// Desktop and phone say the same: the line, then the button. On the
 	// desktop both sit in the middle of the empty area.
@@ -133,6 +126,15 @@ func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 			chatList(c, p, st, session, detail)
 		case sec.Last == "":
 			nui.Note(c, nui.T("Tell it what you want done, such as \"finish the login page by Friday\"."))
+		case !p.Phone:
+			// Its latest reply whole (0.0.23, C11), scrolling when long:
+			// read here, not by opening its conversation.
+			nui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Start).MinWidth(0).Children(func() {
+					kit.SecretaryAvatar(c, 22)
+					ui.Text(c, plainReply(sec.Last)).FontSize(nui.FSSm).LineHeight(1.55).TextColor(k.Text).Shrink(1).MinWidth(0)
+				})
+			})
 		default:
 			ui.Row(c).Gap(8).AlignItems(ui.Start).MinWidth(0).Children(func() {
 				kit.SecretaryAvatar(c, 22)

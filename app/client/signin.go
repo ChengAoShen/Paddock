@@ -23,15 +23,6 @@ type SignIn struct {
 	Paste   bool   `json:"paste,omitempty"`   // a pasted code or address finishes it
 	Restart bool   `json:"restart,omitempty"` // Paddock must restart to use the account
 	Again   bool   `json:"again,omitempty"`   // the account was in the pool already
-	// Terminal: the program signs in with its own login command (Login,
-	// with Var set to Home), run in a terminal on the Hub's machine; Slash
-	// is what to type in it, when it opens the program's own screen.
-	Terminal bool     `json:"terminal,omitempty"`
-	Program  string   `json:"program,omitempty"`
-	Login    []string `json:"login,omitempty"`
-	Slash    string   `json:"slash,omitempty"`
-	Var      string   `json:"var,omitempty"`
-	Home     string   `json:"home,omitempty"`
 }
 
 type gatewayError struct{ s string }

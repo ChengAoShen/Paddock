@@ -47,3 +47,28 @@ func TestAgentHandledShots(t *testing.T) {
 		})
 	}
 }
+
+// A teammate's request its lead handles shows in the teammate's
+// conversation as such, with Allow and Deny to step in: not "Answered".
+func TestRoutedRequestInConversation(t *testing.T) {
+	nui.SetLang("en")
+	a, _ := newApp(t, "/session/a-review")
+	tt := ui.NewTester(a.View, 1440, 2400)
+	for range 3 {
+		tt.Frame()
+	}
+	if !tt.HasText("Coordinator is handling it") { // the lead, by its name
+		t.Fatalf("no handling line in %q", tt.Texts())
+	}
+	if tt.HasText("Answered") {
+		t.Fatal("a request the lead still handles reads as answered")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Allow"); !ok {
+		t.Fatal("no Allow to step in")
+	}
+	if dir := os.Getenv("NUI_SHOTS"); dir != "" {
+		tt.SetScale(2)
+		tt.Frame()
+		nuitest.SavePNG(t, filepath.Join(dir, "routed-in-conversation-en.png"), tt.Image())
+	}
+}

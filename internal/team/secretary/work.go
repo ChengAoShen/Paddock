@@ -1,7 +1,7 @@
 package secretary
 
 // The Secretary's work proposals and its marks on the Needs-You queue
-// (秘书范围 0.0.22, docs/REPORT-秘书范围-0.0.22.md):
+// (秘书范围 0.0.22, REPORT-秘书范围-0.0.22 (git history)):
 //
 //   - propose_retry, propose_review and propose_batch only store a
 //     proposal. The person sees each as a card (on the report page and at
@@ -62,7 +62,6 @@ const (
 	StepTeam     = "team"
 	StepDelegate = "delegate"
 	StepGoal     = "goal"
-	StepAccept   = "accept"
 	StepMerge    = "merge"
 )
 
@@ -109,8 +108,6 @@ type WorkStep struct {
 	// stops the agent's goal instead.
 	Check string `json:"check,omitempty"`
 	Clear bool   `json:"clear,omitempty"`
-	// An accept step: the report's id ("t12").
-	Report string `json:"report,omitempty"`
 	// A merge step: the agents whose work is merged (Names their names)
 	// into Session (empty: their team's lead).
 	Sessions []string `json:"sessions,omitempty"`
@@ -179,7 +176,7 @@ type workStepInput struct {
 
 // secWorkTools are the tools secWorkCall answers.
 var secWorkTools = map[string]bool{"propose_retry": true, "propose_review": true, "propose_batch": true, "triage": true, "snooze": true,
-	"propose_team": true, "propose_delegate": true, "propose_goal": true, "propose_accept": true, "propose_merge": true}
+	"propose_team": true, "propose_delegate": true, "propose_goal": true, "propose_merge": true}
 
 func (svc *Svc) secWorkCall(me store.Session, tool string, args json.RawMessage) (mcpbus.Result, error) {
 	var a workArgs
@@ -218,7 +215,7 @@ func (svc *Svc) secWorkCall(me store.Session, tool string, args json.RawMessage)
 		if len(inputs) < 2 || len(inputs) > 10 {
 			return mcpbus.Errorf("a batch has 2 to 10 steps (one thing: propose_retry, propose_review or suggest_action)"), nil
 		}
-	case "propose_team", "propose_delegate", "propose_goal", "propose_accept", "propose_merge":
+	case "propose_team", "propose_delegate", "propose_goal", "propose_merge":
 		p.Kind = strings.TrimPrefix(tool, "propose_")
 		in := workStepInput{Action: p.Kind, Session: a.Session, Text: a.Text, controlArgs: a.controlArgs}
 		if p.Kind == StepMerge {

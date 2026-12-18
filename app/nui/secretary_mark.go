@@ -62,8 +62,9 @@ func (a *App) secretaryRow(c *ui.Context, k *Tokens, w *client.Workspace, cur, q
 	if id == "" && !Can(w, "full") {
 		return false
 	}
-	// Off, on a device that may turn it on: "Not on" and what turns it on,
-	// as the Overview's Bot widget says it (SecretaryOffAction).
+	// Off, on a device that may turn it on: what turns it on, as the
+	// Overview's Bot widget says it (SecretaryOffAction). Not "Not on"
+	// beside it too: 没打开 by 打开 said it twice.
 	off := !w.Secretary.Enabled && Can(w, "full")
 	on := id != "" && cur == id
 	row := ui.ButtonBase(c.Key("secretary")).Height(30).MinWidth(0).Padding(0, 8, 0, 2).Gap(6).Radius(RItem).Justify(ui.Start).Label(name)
@@ -80,7 +81,6 @@ func (a *App) secretaryRow(c *ui.Context, k *Tokens, w *client.Workspace, cur, q
 			t.FontWeight(600)
 		}
 		if off {
-			ui.Text(c, T("Not on")).FontSize(FSXs).TextColor(k.Text3).SingleLine().Shrink(0)
 			label, route := SecretaryOffAction(w)
 			if Btn(c, label, "", BtnDefault, BtnXs).Shrink(0).Clicked() {
 				a.Go(route)

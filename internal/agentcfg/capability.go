@@ -47,13 +47,6 @@ type Capability struct {
 	// sign-in does not know. Without it the program names its own models
 	// and reaches the pool on the one model its config is wired to.
 	PoolModels bool
-	// SwitchKind is the kind of provider whose signed-in accounts a
-	// direct session of the program moves between (each account its own
-	// sign-in home, the program started again on the next one); "" when
-	// it cannot. Also the gateway's /only/<kind>, which an old session,
-	// and a Claude Code session another sign-in would not let go on,
-	// still use.
-	SwitchKind string
 	// Vendor is the kind of provider of the program's own subscription
 	// (claude, codex, antigravity): its own models are that provider's in
 	// the pool (claude/claude-opus-5-5), and run direct. "" for a program
@@ -127,7 +120,7 @@ const GatewayKey = "paddock"
 var Capabilities = []Capability{
 	{
 		ID: "claude", Names: []string{"claude-code", "cc"},
-		PoolModels: true, SwitchKind: "claude", Vendor: "claude", Via: ViaLaunch,
+		PoolModels: true, Vendor: "claude", Via: ViaLaunch,
 		GatewayEnv: map[string]string{
 			"ANTHROPIC_BASE_URL":       "{gateway}",
 			"ANTHROPIC_CUSTOM_HEADERS": "x-paddock-session: {session}",
@@ -140,7 +133,7 @@ var Capabilities = []Capability{
 	},
 	{
 		ID:         "codex",
-		PoolModels: true, SwitchKind: "codex", Vendor: "codex", Via: ViaLaunch,
+		PoolModels: true, Vendor: "codex", Via: ViaLaunch,
 		// Codex takes no extra header: the base URL carries the session.
 		// Paddock's driver of it gives the URL to Codex's built-in
 		// provider (internal/native/codex).
@@ -277,10 +270,6 @@ func PoolRef(program, model string) bool {
 // isRef: model has the shape of a pool ref. The one place that looks.
 func isRef(model string) bool { return strings.Contains(model, "/") }
 
-// SwitchKind is the kind of provider whose accounts the gateway can move
-// a direct session of program between; "" when it cannot.
-func SwitchKind(program string) string { return Cap(program).SwitchKind }
-
 // Vendor is the kind of provider of program's own subscription; "" for
 // none.
 func Vendor(program string) string { return Cap(program).Vendor }
@@ -304,6 +293,15 @@ func Borrowed(program, model string) bool {
 // LaunchWired reports whether Paddock gives program the gateway when it
 // starts a session: its config files need no change.
 func LaunchWired(program string) bool { return Cap(program).Via == ViaLaunch }
+
+// AlwaysPool reports whether every session of program goes through the
+// quota pool (0.0.23): Claude Code and Codex. Antigravity, launch-wired
+// too, runs on its own sign-in like any other program unless the person
+// puts it on the pool (PLAN-0.0.23 一.1, owner 2026-12-17).
+func AlwaysPool(program string) bool {
+	v := Vendor(program)
+	return LaunchWired(program) && (v == "claude" || v == "codex")
+}
 
 // SwitchesInPlace reports whether a pool session of program takes
 // another of the pool's models in place; otherwise the conversation is

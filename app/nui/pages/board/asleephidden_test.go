@@ -9,8 +9,9 @@ import (
 	"paddock/app/nui/pages/board/graph"
 )
 
-// someAsleepSource puts one team's agents to sleep: the graph leaves them
-// out and says how many, with Show beside it.
+// someAsleepSource puts one team's agents to sleep: a team all asleep is
+// not hidden, it goes to the folded Stopped region (0.0.23, C5: a stopped
+// project never vanishes).
 type someAsleepSource struct{ *sample.Mock }
 
 func (s someAsleepSource) Workspace(ctx context.Context) (*client.Workspace, error) {
@@ -28,25 +29,16 @@ func (s someAsleepSource) Workspace(ctx context.Context) (*client.Workspace, err
 	return w, err
 }
 
-func TestGraphSaysAsleepHidden(t *testing.T) {
+func TestGraphKeepsStoppedTeam(t *testing.T) {
 	a, tt := newBoardApp(t, someAsleepSource{sample.New(false)}, "/board")
 	graph.SetPrefs(a, func(p *graph.Prefs) { p.ShowAsleep = false })
 	for range 3 {
 		tt.Frame()
 	}
-	if !tt.HasText("asleep hidden") {
-		t.Fatal("the graph does not say that agents asleep are hidden")
-	}
-	if err := tt.Click("Show"); err != nil {
-		t.Fatal(err)
-	}
-	for range 3 {
-		tt.Frame()
-	}
-	if !graph.CurrentPrefs(a).ShowAsleep {
-		t.Error("Show did not show the agents asleep")
+	if !tt.HasText("Stopped") {
+		t.Fatal("a team all asleep is not in the Stopped region")
 	}
 	if tt.HasText("asleep hidden") {
-		t.Error("the note stays once they show")
+		t.Error("a team all asleep is counted as hidden")
 	}
 }

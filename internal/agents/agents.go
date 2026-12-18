@@ -53,7 +53,7 @@ type Agent struct {
 	Device                    string
 	Dir, Worktree, Branch     string
 	State                     State
-	Waiting                   int    // items waiting for the person: approvals, questions, acceptance
+	Waiting                   int    // items waiting for the person: approvals and questions
 	Background                int    // background tasks still running (State stays idle; see Working)
 	Doing                     string // one line: what it is doing
 	Since                     time.Time

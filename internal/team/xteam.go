@@ -10,7 +10,7 @@ import (
 	"paddock/internal/store"
 )
 
-// Cross-team messaging (0.0.22, docs/DESIGN-权限通讯额度-0.0.22.md §三):
+// Cross-team messaging (0.0.22, docs/权限与通讯.md §三):
 // an agent may write with send_message to an agent of another team or
 // project, given by its session id or as "project/name" (or
 // "task/name"); a bare name means a teammate only. list_agents with all

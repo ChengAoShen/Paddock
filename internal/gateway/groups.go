@@ -439,6 +439,10 @@ func (g *Gateway) TryAs(ctx context.Context, model, harness, role string, raw []
 		res.Nothing = OwnLoginOut
 		return res, nil
 	}
+	if len(p.ordered) == 0 && noAccount(targets) {
+		res.Nothing = NoAccount
+		return res, nil
+	}
 	if paused := p.allPaused(); len(paused) > 0 {
 		res.Nothing, res.Paused = "every account for it is paused", paused
 		return res, nil

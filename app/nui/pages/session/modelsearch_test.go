@@ -8,7 +8,7 @@ import (
 
 // The model menu's search finds a model by the words the menu shows it
 // with: "Sonnet 5.5" finds claude-sonnet-5-5, "GPT 6.2" gpt-6.2-sol
-// (docs/TODO-整修.md: the search found only one program's Sonnet).
+// (TODO-整修 (git history): the search found only one program's Sonnet).
 func TestModelSearchByWords(t *testing.T) {
 	for _, c := range []struct{ q, want string }{{"Sonnet 5.5", "claude-sonnet-5-5"}, {"GPT 6.2", "gpt-6.2-sol"}} {
 		a, _ := newApp(t, "/session/a-backend", false)

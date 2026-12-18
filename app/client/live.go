@@ -312,7 +312,7 @@ func (l *Live) Changes(ctx context.Context) <-chan Change {
 
 // Watch intervals: agentd has no workspace-wide event stream yet, so the
 // workspace is re-read on a timer that backs off while nothing changes
-// (docs/archive/CONCEPTS-愿景-2026-11.md §13.5: no busy polling, only timers with backoff) and is
+// (CONCEPTS-愿景-2026-11 (git history) §13.5: no busy polling, only timers with backoff) and is
 // woken early by the session streams and by actions.
 //
 // Through the relay every request and answer is billed to its Durable
@@ -690,9 +690,9 @@ func endError(status, err string) string {
 // language; the workspace watcher keeps trying.
 func unreachableHub(name string) string {
 	if Lang() == "zh" {
-		return "连不上 " + name + "。它开着吗？本设备和它在同一网络吗，或者它的中继开了吗？Paddock 会一直重试。"
+		return "连不上 " + name + "。它开着吗？本设备和它在同一网络吗，或者它的中继开了吗？正在重新连接…"
 	}
-	return "Cannot reach " + name + ". Is it on, and is this device on its network or its relay on? Paddock keeps trying."
+	return "Cannot reach " + name + ". Is it on, and is this device on its network or its relay on? Reconnecting…"
 }
 
 func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
@@ -856,7 +856,6 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		w.Hub.Gateway = true
 		w.Accounts = gs.Accounts()
 		w.OwnLogins = gs.ownLogins()
-		w.Direct = gs.Direct
 		NameAccounts(w)
 		w.Groups = gs.Groups
 		w.CostUSD, w.CostCNY = gs.CostUSD, gs.CostCNY
@@ -995,7 +994,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 		mode, until := modeOf(s)
 		w.Agents = append(w.Agents, Agent{ID: s.ID, TaskID: s.ID, Name: "Lead", Role: RoleLead, Program: s.Agent, Mode: mode, ModeUntil: until, PlanOver: planOver(s),
 			ProgramName: nonEmpty(s.AgentName, byID[s.Agent].Name, s.Agent), Icon: icon, Model: s.Model, ModelIcon: IconFor(s.Model),
-			Device: nonEmpty(s.Node, l.machine()), Offline: s.Offline, Effort: s.Effort, Driver: s.Driver, Direct: !s.Gateway, Only: s.Only, Account: s.Account, StartedAs: s.SignIn.Name(), SignedInAs: s.SignInNow.Name(), Status: st, Background: st == StatusIdle && s.Background > 0, Activity: activity, Error: endError(s.Status, s.Error), Branch: s.Branch, Dir: s.Dir, Turns: s.Turns,
+			Device: nonEmpty(s.Node, l.machine()), Offline: s.Offline, Effort: s.Effort, Driver: s.Driver, Direct: !s.Gateway, Only: s.Only, StartedAs: s.SignIn.Name(), SignedInAs: s.SignInNow.Name(), Status: st, Background: st == StatusIdle && s.Background > 0, Activity: activity, Error: endError(s.Status, s.Error), Branch: s.Branch, Dir: s.Dir, Turns: s.Turns,
 			Started: s.Created, Updated: s.Updated, View: viewOf(s.View), AutoCompact: s.AutoCompact, Asleep: st == StatusStopped && s.StopReason == "idle", Outage: s.Outage, Browser: s.Browser, History: historyOf(s.History)})
 	}
 	if aerr == nil {
@@ -1167,5 +1166,5 @@ func (l *Live) keepAttention(attn []AttentionItem, err error) []AttentionItem {
 	if l.attn == nil {
 		return []AttentionItem{}
 	}
-	return slices.Clone(l.attn)
+	return withoutAcceptance(slices.Clone(l.attn))
 }

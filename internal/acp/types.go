@@ -127,6 +127,31 @@ type SteeringCapability struct {
 	Supported bool `json:"supported"`
 }
 
+// RuleCheckMethod is Paddock's extension request, agent to client: before
+// a tool call runs that the agent's own mode lets run without asking (its
+// accept-edits or bypass mode), does a rule of the client's refuse it?
+// Paddock's driver of Claude Code sends it from Claude Code's PreToolUse
+// hook. A client without it answers "method not found": nothing refused.
+const RuleCheckMethod = "_paddock/rule_check"
+
+// RuleCheckRequest is RuleCheckMethod's params: the tool call as a
+// permission request would describe it.
+type RuleCheckRequest struct {
+	SessionID string   `json:"sessionId"`
+	ToolCall  ToolCall `json:"toolCall"`
+}
+
+// RuleCheckResponse: Reject when a rule refuses the call, Message the
+// words for the agent. Reach says whether a reject rule could reach the
+// session at all: the agent keeps it, and refuses its calls while the
+// client can't be asked only when one could.
+type RuleCheckResponse struct {
+	Reject  bool   `json:"reject,omitempty"`
+	Rule    string `json:"rule,omitempty"`
+	Message string `json:"message,omitempty"`
+	Reach   bool   `json:"reach,omitempty"`
+}
+
 // SteeringMethod is the extension request that steers a running turn.
 const SteeringMethod = "_session/steering"
 

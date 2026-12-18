@@ -98,7 +98,7 @@ func zhValue(v reflect.Value) {
 var zhText = map[string]string{
 	// Names and words the client writes into the workspace and
 	// conversations (the sample adds its prose: client/sample/zh.go).
-	"Lead":          "主控",
+	"Lead":          "负责人",
 	"Advisor":       "顾问",
 	"Secretary Bot": "秘书 Bot",
 	"Fallback":      "备用",
@@ -110,6 +110,6 @@ var zhText = map[string]string{
 
 	// Account switches (switches.go)
 	"Switched account: %s → %s": "已切换账号：%s → %s",
-	"used up":                   "已用完", "it failed": "它出错了", "your account order": "按你的账号顺序", "kept for the prompt cache": "为提示缓存保留",
+	"used up":                   "已用完", "it failed": "它出了问题", "your account order": "按你的账号顺序", "kept for the prompt cache": "为提示缓存保留",
 	"Light tier": "轻量档", "Standard tier": "标准档", "Heavy tier": "重度档", "Your own sign-in": "你自己的登录",
 }

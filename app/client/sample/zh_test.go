@@ -35,7 +35,7 @@ func TestMockChinese(t *testing.T) {
 		}
 	}
 	for _, a := range ws.Agents {
-		if a.ID == "a-lead" && a.Name != "主控" {
+		if a.ID == "a-lead" && a.Name != "负责人" {
 			t.Fatalf("lead is named %q", a.Name)
 		}
 		if a.ID == "a-lead" && a.ProgramName != "Claude Code" {

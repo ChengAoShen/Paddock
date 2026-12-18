@@ -137,6 +137,11 @@ func (l *Launch) Over(program string, o Overrides) {
 	}
 }
 
+// SetRulesReach tells Paddock's Claude Code driver (_meta.paddock
+// rulesReach) that a reject rule could reach the session as it starts:
+// its PreToolUse hook refuses a call while Paddock can't be asked.
+func (l *Launch) SetRulesReach() { l.paddock()["rulesReach"] = true }
+
 // paddock is Paddock's drivers' _meta.paddock, made when missing.
 func (l *Launch) paddock() map[string]any {
 	if l.Meta == nil {

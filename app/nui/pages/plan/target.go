@@ -116,8 +116,8 @@ func whoFields(c *ui.Context, p *nui.Page, w *client.Workspace, t *target, sessi
 		}
 		members = append(members, nui.Option{Value: a.ID, Label: agentLabel(w, a), Logo: a.Icon, Hint: a.ProgramName})
 	}
-	nui.FieldRow(c, nui.T("Member"), func() {
-		ph := nui.T("Choose a member")
+	nui.FieldRow(c, nui.T("Agent"), func() {
+		ph := nui.T("Choose an agent")
 		if *session != "" && agentByID(w, *session) == nil {
 			ph = nui.T("The target agent no longer exists")
 		}

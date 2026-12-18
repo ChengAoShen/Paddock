@@ -287,8 +287,9 @@ func TestInteractiveImagePasted(t *testing.T) {
 	}
 }
 
-// An image the prompt doesn't take runs that turn again as -p; the
-// account's turns with images are -p for a while, its other turns not.
+// An image the prompt doesn't take runs that turn again as -p, and only
+// that turn: the account's next image is pasted again (no account-wide
+// downgrade), and its turns without images stay interactive.
 func TestInteractiveImageNotTakenGoesToPrint(t *testing.T) {
 	needTUI(t)
 	old := claudetui.PasteWait
@@ -296,20 +297,60 @@ func TestInteractiveImageNotTakenGoesToPrint(t *testing.T) {
 	t.Cleanup(func() { claudetui.PasteWait = old })
 	b := newFakeMode(t, 2, ModeInteractive, "FAKE_NO_TAP=1", "FAKE_NO_IMAGE=1")
 	log := logTo(b)
-	body := readAll(t, b.Serve(context.Background(), Turn{Model: "m", Req: pngTurn("m", "what is this")}))
+	ctx := WithCaller(context.Background(), Caller{Session: "s1"})
+	body := readAll(t, b.Serve(ctx, Turn{Model: "m", Req: pngTurn("m", "what is this")}))
 	if strings.Contains(body, "mode=tui") || !strings.Contains(body, "turn=1") {
 		t.Fatalf("%s", body)
 	}
 	if !strings.Contains(log.String(), "didn't take an image") {
 		t.Fatalf("not logged: %s", log.String())
 	}
+	if p, ok := b.PrintedFor("s1"); !ok || p.Why != "Claude Code's prompt didn't take the image" {
+		t.Fatalf("printed %+v %v", p, ok)
+	}
 	body = readAll(t, b.Serve(context.Background(), Turn{Model: "m2", Req: pngTurn("m2", "another")}))
-	if strings.Contains(body, "mode=tui") || strings.Count(log.String(), "didn't take an image") != 1 {
-		t.Fatalf("tried pasting again: %s", body)
+	if strings.Contains(body, "mode=tui") || strings.Count(log.String(), "didn't take an image;") != 2 {
+		t.Fatalf("the next image wasn't pasted again: %s", body)
 	}
 	plain := translate.MsgRequest{Model: "m3", Messages: []translate.Message{{Role: "user", Content: text("words only")}}}
 	if body = readAll(t, b.Serve(context.Background(), Turn{Model: "m3", Req: plain})); !strings.Contains(body, "mode=tui") {
 		t.Fatalf("a turn without images went to -p: %s", body)
+	}
+	if _, ok := b.PrintedFor(""); ok {
+		t.Fatal("a turn without a session kept")
+	}
+}
+
+// After a turn whose image went to -p, the conversation's next turn
+// without an image goes back to the interactive mode; Retry (the person
+// asking the interactive mode again) forgets the account's backoff.
+func TestPrintTurnThenBackToInteractive(t *testing.T) {
+	needTUI(t)
+	old := claudetui.PasteWait
+	claudetui.PasteWait = time.Second
+	t.Cleanup(func() { claudetui.PasteWait = old })
+	b := newFakeMode(t, 2, ModeInteractive, "FAKE_NO_TAP=1", "FAKE_NO_IMAGE=1")
+	ctx := WithCaller(context.Background(), Caller{Session: "s1"})
+	first := pngTurn("m", "what is this")
+	first.Tools = []translate.Tool{echoTool}
+	body := readAll(t, b.Serve(ctx, Turn{Model: "m", Req: first}))
+	if strings.Contains(body, "mode=tui") {
+		t.Fatalf("%s", body)
+	}
+	// the prompt takes images again (a terminal that passes a paste)
+	b.opt.Env = slices.DeleteFunc(slices.Clone(b.opt.Env), func(e string) bool { return e == "FAKE_NO_IMAGE=1" })
+	next := first
+	next.Messages = append(slices.Clone(first.Messages), translate.Message{Role: "assistant", Content: text(replyOf(body))},
+		translate.Message{Role: "user", Content: text("and now words")})
+	body = readAll(t, b.Serve(ctx, Turn{Model: "m", Req: next}))
+	if !strings.Contains(body, "mode=tui") {
+		t.Fatalf("the next turn stayed -p: %s", body)
+	}
+	if !b.RetryInteractive("s1") {
+		t.Fatal("no -p turn to retry")
+	}
+	if b.RetryInteractive("s1") {
+		t.Fatal("retried twice")
 	}
 }
 

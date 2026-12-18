@@ -72,7 +72,7 @@ func ovPlanWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 	items, _ := Items(w, rules, now, Days)
 	k := nui.Tok(c)
 	if len(items) == 0 {
-		nui.Note(c, nui.T("Nothing planned yet."))
+		kit.WidgetEmpty(c, p.Phone, nui.T("Nothing planned yet."))
 		return
 	}
 	if ww == 1 && hh == 1 {

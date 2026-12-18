@@ -16,7 +16,7 @@ import (
 )
 
 // Routes adds the team endpoints to agentd's API (documented in
-// docs/archive/PLAN-旧版.md "agentd API"):
+// PLAN-旧版 (git history) "agentd API"):
 //
 //	GET  /v1/snapshot                      Snapshot: every project, task and agent (internal/agents)
 //	GET  /v1/teams · POST /v1/teams (CreateTeamRequest)
@@ -36,7 +36,6 @@ import (
 //	PATCH /v1/sessions/{id}                {name}: the person renames an agent (team event "renamed")
 //	GET  /v1/sessions/{id}/tree            the session and everything below it
 //	GET  /v1/sessions/{id}/usage
-//	GET  /v1/usage/direct                  what the --direct sessions used (their own sign-in, not the gateway)
 //	POST /v1/sessions/{id}/fork · /split · /handoff · /rewind
 //	POST /v1/sessions/{id}/attach {parent} · /detach   move an agent under another, or out of its team (attach.go)
 //	POST /v1/sessions/{id}/split/suggest · /split/preview · /rejoin · GET /v1/sessions/{id}/splits
@@ -46,7 +45,7 @@ import (
 //	GET  /v1/deliverables/{id} · /v1/deliverables/{id}/content?version=N
 //	PATCH /v1/deliverables/{id}            {label, hidden}: the name shown, removed from the list (the file is never touched)
 //	GET|POST /v1/drafts · PUT|DELETE /v1/drafts/{id} · POST /v1/drafts/launch   draft agents (drafts.go)
-//	POST /v1/tasks/{id}/accept · /accept/undo   the person accepts a finished task (accept.go)
+//	POST /v1/tasks/{id}/accept · /accept/undo   0.0.22 Apps' acceptance: answers, does nothing (accept.go)
 //	POST /v1/bus/call                      the `paddock` MCP server's tool calls (session token)
 func (h *Hub) Routes(mux *http.ServeMux) {
 	h.publishRoutes(mux)
@@ -56,10 +55,10 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 	h.autoMergeRoutes(mux)       // automerge.go: a team's auto-merge setting
 	h.versionsRoutes(mux)        // versions.go: compare a versions team's versions, keep one
 	h.reportRoutes(mux)          // reports.go: tasks and their reports
-	h.reportActionRoutes(mux)    // report_actions.go: accept, send back
+	h.reportActionRoutes(mux)    // report_actions.go: send back (0.0.22 Apps)
 	h.draftRoutes(mux)           // drafts.go: agents set up on the Graph, not started
 	h.seatRoutes(mux)            // seats.go: places on a team, kept across hand-offs
-	h.acceptRoutes(mux)          // accept.go: the person accepts a finished task
+	h.acceptRoutes(mux)          // accept.go: 0.0.22 Apps' accept, a no-op
 	h.attentionRoutes(mux)       // attention.go: unified "Needs You" triage queue
 	h.memoryRoutes(mux)          // memory.go: project .paddock/MEMORY.md
 	h.eventRoutes(mux)           // memory.go: scheduled /v1/events CRUD
@@ -290,9 +289,6 @@ func (h *Hub) Routes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /v1/sessions/{id}/usage", func(w http.ResponseWriter, r *http.Request) {
 		Reply(w, h.SessionUsage(r.PathValue("id")), nil)
-	})
-	mux.HandleFunc("GET /v1/usage/direct", func(w http.ResponseWriter, r *http.Request) {
-		Reply(w, h.DirectUsage(), nil)
 	})
 	op := func(name string, fn func(ctx context.Context, id string, body []byte) (OpResult, error)) {
 		mux.HandleFunc("POST /v1/sessions/{id}/"+name, func(w http.ResponseWriter, r *http.Request) {

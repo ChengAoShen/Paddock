@@ -132,7 +132,7 @@ func approvalOf(a AgentdApproval, ag Agent, limits map[string]LimitInfo) Approva
 // questionsOf is a question's form as the question card asks it.
 func questionsOf(a AgentdApproval, q *AgentdQuestion) []Question {
 	if q.Choices {
-		x := Question{ID: "choice", Text: nonEmpty(q.Message, a.ToolCall.Title)}
+		x := Question{ID: "choice", Text: nonEmpty(q.Message, a.ToolCall.Title), Closed: true}
 		for _, o := range a.Options {
 			if !strings.HasPrefix(o.Kind, "reject") {
 				x.Options = append(x.Options, QuestionOption{Label: o.Name})

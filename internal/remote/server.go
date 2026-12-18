@@ -706,6 +706,7 @@ func (s *Server) hubAPI() http.Handler {
 		}
 		// machines borrowing the pool are listed in Settings › Privacy
 		list = slices.DeleteFunc(list, func(d pairing.PairedDevice) bool { return d.Perm == pairing.PermPool })
+		list = pairing.Listed(list)
 		for i := range list {
 			if list[i].Push != nil {
 				list[i].Push = &pairing.PushTarget{Platform: list[i].Push.Platform}

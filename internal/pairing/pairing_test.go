@@ -197,3 +197,21 @@ func TestHubsStore(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestListedFoldsRepeatPairingsAndHidesRevoked(t *testing.T) {
+	t0 := time.Now()
+	ds := []PairedDevice{
+		{ID: "a", Name: "iPhone", Platform: "ios", PairedAt: t0},
+		{ID: "b", Name: "iPhone", Platform: "ios", PairedAt: t0.Add(time.Hour)},
+		{ID: "c", Name: "iPhone", Platform: "ios", PairedAt: t0.Add(-time.Hour), Online: true},
+		{ID: "d", Name: "iPhone", Platform: "ios", PairedAt: t0.Add(2 * time.Hour), Revoked: true},
+		{ID: "e", Name: "Mac", Platform: "macos", PairedAt: t0},
+	}
+	var got []string
+	for _, d := range Listed(ds) {
+		got = append(got, d.ID)
+	}
+	if strings.Join(got, "") != "bce" {
+		t.Fatalf("listed %v, want b c e", got)
+	}
+}

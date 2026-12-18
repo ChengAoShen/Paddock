@@ -43,54 +43,48 @@ func firstRunHome(t *testing.T, empty bool, w, h int) (*nui.App, *ui.Tester) {
 	return a, tt
 }
 
-// The start card shows while there is no conversation, and not once one
-// exists.
-func TestHomeStartCardOnlyWithoutConversations(t *testing.T) {
+// The Overview has no start card: the first task is onboarding's step
+// (0.0.23). With accounts and no conversation it shows only the widgets.
+func TestHomeHasNoStartCard(t *testing.T) {
 	_, tt := firstRunHome(t, true, 1440, 1000)
-	for _, s := range []string{"Start your first task", "Open a project"} {
-		if !tt.HasText(s) {
-			t.Errorf("no %q on the empty Overview: %q", s, tt.Texts())
-		}
-	}
-	_, tt = firstRunHome(t, false, 1440, 1000)
-	if tt.HasText("Start your first task") {
-		t.Errorf("the start card shows with conversations: %q", tt.Texts())
+	if tt.HasText("Start your first task") || tt.HasText("Add an account first") {
+		t.Errorf("a start card on the empty Overview: %q", tt.Texts())
 	}
 }
 
-// With no project the card's field offers a folder; picking one in the
-// browser and pressing Start makes the first conversation and opens it.
-func TestHomeStartCardStartsFirstTask(t *testing.T) {
-	a, tt := firstRunHome(t, true, 1440, 1000)
-	if err := tt.Click("Choose a project"); err != nil {
+// noPool is bare with no account in the pool either.
+type noPool struct{ bare }
+
+func (b noPool) Workspace(ctx context.Context) (*client.Workspace, error) {
+	w, err := b.bare.Workspace(ctx)
+	if w != nil {
+		w.Accounts, w.OwnLogins = nil, nil
+	}
+	return w, err
+}
+
+// With no account in the pool the Overview asks for one first, and its
+// button opens Quotas' add sheet.
+func TestHomeStartCardAsksForAnAccount(t *testing.T) {
+	nui.SetLang("en")
+	client.SetLanguage("en", true)
+	nui.SyncReads = true
+	b := nui.NewSourceBackend(noPool{bare{sample.New(false)}}, nui.Platform{Sample: true, ShellVersion: "test"})
+	a := nui.New(b, nui.Options{Start: "/home", Sync: true})
+	t.Cleanup(func() { a.Close(); b.Close() })
+	tt := ui.NewTester(a.View, 1440, 1000)
+	for range 5 {
+		tt.Frame()
+	}
+	if !tt.HasText("Add an account first") || tt.HasText("Start your first task") {
+		t.Fatalf("no account card: %q", tt.Texts())
+	}
+	if err := tt.Click("Add an account"); err != nil {
 		t.Fatal(err)
 	}
-	for range 3 {
-		tt.Frame()
-	}
-	if !tt.HasText("Open a folder…") || !tt.HasText("New empty folder…") {
-		t.Fatalf("no folder entries: %q", tt.Texts())
-	}
-	if err := tt.Click("Open a folder…"); err != nil {
-		t.Fatal(err)
-	}
-	for range 3 {
-		tt.Frame()
-	}
-	if err := tt.Click("Choose this folder"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	for range 3 {
-		tt.Frame()
-	}
-	if err := tt.Click("Start"); err != nil {
-		t.Fatal(err)
-	}
-	for range 6 {
-		tt.Frame()
-	}
-	if p := a.Router.Path(); !strings.HasPrefix(p, "/session/") || p == "/session/" {
-		t.Fatalf("went to %q, want the new conversation", p)
+	tt.Frame()
+	if got := a.Router.Path(); got != "/quotas" || a.Router.Query("add") == "" {
+		t.Errorf("Add an account went to %q", got)
 	}
 }
 

@@ -419,7 +419,9 @@ const (
 	rowTight  = 500
 )
 
-// where says where a conversation sits in its tree.
+// where says where a conversation sits in its tree; "" for under the
+// task its row already names beside it (登录页 Passkey… · 在 Passkey… 下面
+// said the task twice).
 func where(r client.ConversationRow, w *client.Workspace) string {
 	name := func(id string) string {
 		for _, a := range w.Agents {
@@ -449,6 +451,8 @@ func where(r client.ConversationRow, w *client.Workspace) string {
 	switch {
 	case forked:
 		return nui.T("Forked from {0}", name(r.Origin))
+	case r.ParentID != "" && r.Title != "" && name(r.ParentID) == r.Title:
+		return ""
 	case r.ParentID != "" && r.Role == client.RoleSubagent:
 		return nui.T("Sub-agent of {0}", name(r.ParentID))
 	case r.ParentID != "":
@@ -604,7 +608,9 @@ func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conver
 				// program and model (at their end): in a narrow column they
 				// would otherwise run under the project chip.
 				ui.Text(c, who).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1).MinWidth(0)
-				ui.Text(c, "· "+where(r, w)).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(2).MinWidth(0)
+				if s := where(r, w); s != "" {
+					ui.Text(c, "· "+s).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(2).MinWidth(0)
+				}
 				if r.Snippet != "" {
 					nui.Highlight(c, "· "+r.Snippet, q, ui.Span{Size: nui.FSSm, Color: k.Text2}).SingleLine().Shrink(4).MinWidth(0)
 				} else if r.Activity != "" {
@@ -670,7 +676,10 @@ func phoneRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conversa
 			if r.Snippet != "" {
 				nui.Highlight(c, r.Snippet, q, ui.Span{Size: nui.FSSm, Color: k.Text2}).SingleLine()
 			} else {
-				parts := []string{r.ProgramName, where(r, w)}
+				parts := []string{r.ProgramName}
+				if s := where(r, w); s != "" {
+					parts = append(parts, s)
+				}
 				if r.Activity != "" {
 					parts = append(parts, r.Activity)
 				}

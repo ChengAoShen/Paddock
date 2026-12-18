@@ -21,20 +21,12 @@ import (
 // signVendor is a vendor Paddock signs in to; preset is its API key's.
 type signVendor struct{ id, name, logo, preset string }
 
-var signVendors = append([]signVendor{
+// Other programs (Kimi Code, Copilot CLI, Cursor…) run on their own
+// login and are not added here (0.0.23: no accounts of theirs to rotate).
+var signVendors = []signVendor{
 	{"codex", "ChatGPT / OpenAI", "openai", "openai"},
 	{"claude", "Claude / Anthropic", "claude", "anthropic"},
 	{"copilot", "GitHub Copilot", "githubcopilot", ""},
-}, programVendors()...)
-
-// programVendors are the programs that sign in with their own login
-// command, in a terminal (providers.ProgramHomes): one account a home.
-func programVendors() []signVendor {
-	var out []signVendor
-	for _, ps := range client.ProgramSignIns() {
-		out = append(out, signVendor{id: ps.Kind, name: ps.Name, logo: ps.Icon})
-	}
-	return out
 }
 
 // addForm is the add dialog's state, the app's it was made in.
@@ -281,12 +273,7 @@ func addBody(c *ui.Context, p *nui.Page, si client.QuotaRoutingAPI, pa client.Qu
 	var opts []nui.Option
 	if si != nil {
 		for _, v := range signVendors {
-			label := v.name
-			if _, ok := client.ProgramSignInOf(v.id); ok {
-				// apart from the same vendor's API key (Kimi Code's)
-				label = nui.T("{0}, the program's own sign-in", v.name)
-			}
-			opts = append(opts, nui.Option{Value: v.id, Label: label, Logo: v.logo})
+			opts = append(opts, nui.Option{Value: v.id, Label: v.name, Logo: v.logo})
 		}
 	}
 	for _, pr := range f.presets {
@@ -372,12 +359,7 @@ func signInPanel(c *ui.Context, p *nui.Page, si client.QuotaRoutingAPI, kind str
 		return primary{}
 	}
 	if s == nil || s.State != "waiting" {
-		ps, program := client.ProgramSignInOf(kind)
-		if program {
-			ui.Text(c, nui.T("Paddock makes a new folder for this account and runs {0} in a terminal with it. Sign in there.", ps.Login)).
-				FontSize(nui.FSSm).TextColor(k.Text2)
-		}
-		if p.Phone && !program {
+		if p.Phone {
 			ui.Text(c, nui.T("Sign in opens the sign-in page in your browser")).FontSize(nui.FSSm).TextColor(k.Text2)
 			if w := p.Workspace(); w != nil && w.Source == "hub" {
 				ui.Text(c, nui.T("You sign in here and the account is kept on {0}", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text2)
@@ -402,9 +384,6 @@ func signInPanel(c *ui.Context, p *nui.Page, si client.QuotaRoutingAPI, kind str
 			nui.ErrorText(c, f.err)
 		}
 		return main
-	}
-	if s.Terminal {
-		return terminalSignIn(c, p, s)
 	}
 	if f.openPage {
 		f.openPage = false
@@ -683,62 +662,4 @@ func showAdded(p *nui.Page, w *client.Workspace) {
 			return
 		}
 	}
-}
-
-// terminalSignIn follows a program's own login, run in a terminal on the
-// Hub's machine with the program's variable set to the new account's
-// folder: it opens the terminal (once by itself), says what to type, and
-// waits for the program to write its sign-in there.
-func terminalSignIn(c *ui.Context, p *nui.Page, s *client.SignIn) primary {
-	k := nui.Tok(c)
-	f := &pageStateOf(p.App).addForm
-	term, canOpen := p.App.Backend().(nui.SignInTerminal)
-	canOpen = canOpen && !p.Phone
-	name, _ := vendorOf(s.Kind)
-	open := func() {
-		if err := term.OpenSignIn(s.Kind, s.Home, name); err != nil {
-			f.err = nui.ErrText(err)
-		}
-	}
-	if f.openPage {
-		f.openPage = false
-		if canOpen {
-			open()
-		}
-	}
-	cmd := strings.Join(s.Login, " ")
-	ui.Column(c).Gap(6).Children(func() {
-		if canOpen {
-			ui.Text(c, nui.T("Sign in in the terminal that opened")).FontSize(nui.FSSm).TextColor(k.Text2)
-			if nui.Btn(c, nui.T("Open the terminal again"), "terminal", nui.BtnDefault, nui.BtnMd).Clicked() {
-				open()
-			}
-		} else {
-			ui.Text(c, nui.T("On the Hub's computer, run this in a terminal and sign in:")).FontSize(nui.FSSm).TextColor(k.Text2)
-			line := s.Var + "=" + shellQuote(s.Home) + " " + cmd
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, line).Font(nui.Mono).FontSize(nui.FS2xs).TextColor(k.Text).MaxLines(3).Selectable().Grow(1).MinWidth(0)
-				if nui.Btn(c, nui.T("Copy"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-					c.Services().WriteClipboard(line)
-					p.App.Toast(nui.T("Copied"))
-				}
-			})
-		}
-		if s.Slash != "" {
-			ui.Text(c, nui.T("When {0} opens, type {1}", cmd, s.Slash)).FontSize(nui.FSSm).TextColor(k.Text2)
-		}
-		ui.Text(c, nui.T("This closes by itself once the program has saved the sign-in")).FontSize(nui.FSSm).TextColor(k.Text3)
-	})
-	if f.err != "" {
-		nui.ErrorText(c, f.err)
-	}
-	return primary{label: nui.T("Waiting for the sign-in…"), spin: true}
-}
-
-// shellQuote quotes s for a POSIX shell when it needs it.
-func shellQuote(s string) string {
-	if s != "" && !strings.ContainsAny(s, " '\"$`\\!*?[]{}()<>|&;#~") {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

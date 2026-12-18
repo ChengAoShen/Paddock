@@ -168,13 +168,6 @@ type Terminals interface {
 	OpenMachineShell(node, label string) error
 }
 
-// SignInTerminal opens a terminal on the Hub's machine that runs a
-// program's own login in a sign-in home (an account of kind), for the
-// programs that sign in only so (providers.ProgramHomes).
-type SignInTerminal interface {
-	OpenSignIn(kind, home, label string) error
-}
-
 // DeviceStorage is what this device keeps for itself, apart from the Hub's
 // disk: the workspaces it kept of paired Hubs (shown at once as the app
 // opens) and Paddock's leftovers in the temporary folder.
@@ -224,10 +217,22 @@ type ShellUpdates interface {
 	CheckShellUpdate() error
 }
 
-// AppMenu pops the app's menu up (Windows and Linux, which have no menu
-// bar: the window draws its own top bar): the top bar's menu button.
+// AppMenu is the app's menu where there is no menu bar (Windows and
+// Linux: the window draws its own top bar): the top bar's ☰ draws it in
+// the window, as the app's other menus are (a system popup looked of
+// another app, and a GTK popup's own loop held the main thread).
 type AppMenu interface {
-	ShowAppMenu(x, y int)
+	AppMenuItems() []AppMenuItem
+}
+
+// AppMenuItem is an item of the app's menu: a label, its shortcut as text
+// ("Ctrl+N", "" for none) and what it does; or a submenu (Sub); or a line
+// between groups (Sep).
+type AppMenuItem struct {
+	Label, Keys string
+	Run         func()
+	Sub         []AppMenuItem
+	Sep         bool
 }
 
 // FileURLs turns a deliverable or attachment ref ("dlv:<id>", "att:<hash>")

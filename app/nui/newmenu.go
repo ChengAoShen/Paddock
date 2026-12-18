@@ -18,7 +18,8 @@ import (
 // window rect: it opens under it; zero, at the top of the window).
 type NewAt struct {
 	Project, Parent, Prompt string
-	// Pane opens the menu at one of its panes ("folder": open a folder).
+	// Pane opens the menu at one of its panes ("folder": open a folder;
+	// "projects": the list with New project's rows only).
 	Pane   string
 	Anchor ui.Rect
 }

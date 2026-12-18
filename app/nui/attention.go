@@ -26,8 +26,6 @@ func AttentionLabel(item client.AttentionItem) string {
 		return T("Deadline risk")
 	case client.AttentionMessage:
 		return T("New message")
-	case client.AttentionReview:
-		return T("Review requested")
 	}
 	return T("Needs you")
 }

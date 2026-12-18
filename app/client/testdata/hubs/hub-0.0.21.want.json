@@ -534,16 +534,6 @@
       "needs_you": true
     },
     {
-      "id": "review:task-1:s-w2",
-      "kind": "review",
-      "session_id": "s-w2",
-      "team_id": "team-1",
-      "task_id": "task-1",
-      "agent": "Form",
-      "title": "The form is done.",
-      "created": "2026-12-01T09:39:00Z"
-    },
-    {
       "id": "message:team-1:2",
       "kind": "message",
       "team_id": "team-1",

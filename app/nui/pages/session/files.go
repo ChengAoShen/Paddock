@@ -179,7 +179,13 @@ func readPicture(p *nui.Page, key, ref string, side int) *picture {
 	src := p.App.Backend().Source()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		_, b, err := src.File(ctx, ref)
+		var b []byte
+		var err error
+		if sf, ok := src.(client.ScaledFiles); ok && side > 0 {
+			_, b, err = sf.ScaledFile(ctx, ref, side)
+		} else {
+			_, b, err = src.File(ctx, ref)
+		}
 		cancel()
 		var img ui.ImageSource
 		var size int64

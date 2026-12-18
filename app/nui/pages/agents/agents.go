@@ -1,7 +1,8 @@
-// Package agents is the native Agent programs page (frontend/src/pages/
-// resources.tsx, Agents): the coding agents on each device, how Paddock
-// talks to them, what each starts with, installing one and setting it up
-// through the quota pool or direct to its own subscription.
+// Package agents is the native Agent programs page: the coding agents on
+// each machine, listed, and the one chosen in one panel: installing it,
+// the model it starts with, its defaults for new conversations, its tools,
+// and the rest under More. Claude Code and Codex go through the quota
+// pool; any other program on its own sign-in or wired to the pool.
 package agents
 
 import (
@@ -33,13 +34,22 @@ func rank(id string) int {
 }
 
 type state struct {
-	open   string // the program whose defaults show
-	setup  string // the program being set up
 	jobs   map[string]*job
-	errs   map[string]string // DefaultsEditor's errors, by program
-	drafts map[string]*draft // the working settings being edited, by program
-	groups map[string]bool   // the editor's folds, as left (kept between launches)
+	errs   map[string]string  // the panel's errors, by program
+	drafts map[string]*draft  // the settings being edited, by program
+	groups map[string]bool    // the panel's folds, as left (kept between launches)
+	edit   map[string]bool    // the tool lines open for editing ("claude/allow")
+	wiring map[string]*wiring // how each program is set up (AgentSetup), loaded when its panel shows
+	setup  string             // the program being set up
 	sheet  setupSheet
+}
+
+// stateOf is the page's state, kept for the app's run: an install or a
+// save goes on while another page shows.
+func stateOf(a *nui.App) *state {
+	return nui.StateOf(a, "agents.page", func() *state {
+		return &state{jobs: map[string]*job{}, errs: map[string]string{}, drafts: map[string]*draft{}, edit: map[string]bool{}, wiring: map[string]*wiring{}}
+	})
 }
 
 // installPoll is how often a running install is asked how it goes.
@@ -51,19 +61,39 @@ type job struct {
 	log, err    string
 }
 
+// The page (PLAN-0.0.23 E1, layout A): the programs of one machine listed
+// on the left, every one of them, installed or not; the one chosen
+// (?program=) has its one panel on the right. A phone lists them, and a
+// program opens its own page (/agents?program=id) with the panel.
 func view(c *ui.Context, p *nui.Page) {
-	root := ui.Column(c)
-	st := ui.Local(root, "agents", func() state {
-		return state{jobs: map[string]*job{}, errs: map[string]string{}, drafts: map[string]*draft{}}
-	})
+	st := stateOf(p.App)
 	w := p.Workspace()
-	root.Children(func() {
+	ui.Column(c).Children(func() {
 		// The programs of one machine, chosen at the top right.
 		var ms []client.Device
 		if w != nil {
 			ms = machines(w)
 		}
 		cur, haveMachine := shownMachine(p.App, ms)
+		// Without a list of machines these are the Hub's.
+		here := onHub(cur) || !haveMachine
+		var progs []client.Program
+		if w != nil {
+			progs = sorted(w.Programs)
+			if haveMachine {
+				progs = sorted(programsOn(w, cur))
+			}
+		}
+		m := onMachine{ms: ms, cur: cur, here: here}
+		sel, chosen := selected(p.Query("program"), progs)
+		if p.Phone && chosen {
+			// A program's own page: the panel from top to bottom.
+			nui.PhoneTitle(c, p, sel.Name)
+			panel(c, p, st, w, sel, m)
+			setupDialog(c, p, st, w)
+			saveOthers(c, p, st, w, sel.ID)
+			return
+		}
 		picker := func() {
 			if haveMachine {
 				machinePicker(c, p.App, ms, cur)
@@ -82,12 +112,6 @@ func view(c *ui.Context, p *nui.Page) {
 			nui.Loading(c)
 			return
 		}
-		// Without a list of machines these are the Hub's.
-		here := onHub(cur) || !haveMachine
-		progs := w.Programs
-		if haveMachine {
-			progs = programsOn(w, cur)
-		}
 		if !here && len(cur.Installs)+len(cur.Programs) == 0 {
 			nui.Empty(c, nui.T("It has not reported its programs yet"), nil)
 			return
@@ -98,39 +122,78 @@ func view(c *ui.Context, p *nui.Page) {
 			})
 			return
 		}
-		progs = slices.Clone(progs)
-		// Installed first, then the rest; each in the usual order.
-		slices.SortStableFunc(progs, func(a, b client.Program) int {
-			if a.Installed != b.Installed {
-				if a.Installed {
-					return -1
+		list := func(width float32) {
+			l := kit.Card(c).Padding(0).Gap(0).Dividers(1, nui.Tok(c).Hairline).Shrink(0)
+			if width > 0 {
+				l.Width(width)
+			}
+			l.Children(func() {
+				for _, pr := range progs {
+					listRow(c.Key(pr.ID+"@"+pr.Device), p, w, pr, m, !p.Phone && pr.ID == sel.ID)
 				}
-				return 1
+			})
+		}
+		if p.Phone {
+			list(0)
+			saveOthers(c, p, st, w, "")
+			return
+		}
+		// Side by side; one under the other where the page is narrow.
+		both := ui.Row(c).Gap(14).AlignItems(ui.Start).MinWidth(0)
+		r := nui.Room(both, "programs", 0)
+		narrow := r > 0 && r <= 760
+		if narrow {
+			both.Column().AlignItems(ui.Stretch)
+		}
+		both.Children(func() {
+			if narrow {
+				list(0)
+			} else {
+				list(300)
 			}
-			if d := rank(a.ID) - rank(b.ID); d != 0 {
-				return d
-			}
-			return strings.Compare(a.ID, b.ID)
-		})
-		list := kit.Card(c).Padding(0).Gap(0).Dividers(1, nui.Tok(c).Hairline)
-		lw := nui.Room(list, "programs", 0)
-		narrow := p.Phone || (lw > 0 && lw <= 720)
-		list.Children(func() {
-			for _, pr := range progs {
-				ui.Column(c.Key(pr.ID + "@" + pr.Device)).Children(func() {
-					programRow(c, p, st, w, pr, narrow, onMachine{ms: ms, cur: cur, here: here})
-					if here && st.open == pr.ID {
-						defaultsEditor(c, p, st, w, pr)
-					}
-				})
-			}
+			kit.Card(c.Key("panel")).Grow(1).MinWidth(0).Padding(4, 18).Gap(0).Children(func() {
+				panel(c, p, st, w, sel, m)
+			})
 		})
 		setupDialog(c, p, st, w)
+		saveOthers(c, p, st, w, sel.ID)
 	})
 }
 
+// sorted is progs installed first, then the rest; each in the usual order.
+func sorted(progs []client.Program) []client.Program {
+	progs = slices.Clone(progs)
+	slices.SortStableFunc(progs, func(a, b client.Program) int {
+		if a.Installed != b.Installed {
+			if a.Installed {
+				return -1
+			}
+			return 1
+		}
+		if d := rank(a.ID) - rank(b.ID); d != 0 {
+			return d
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return progs
+}
+
+// selected is the program whose panel shows: the one the page's address
+// names (?program=id), else the first. chosen says the address named it.
+func selected(id string, progs []client.Program) (client.Program, bool) {
+	if id != "" {
+		if i := slices.IndexFunc(progs, func(pr client.Program) bool { return pr.ID == id }); i >= 0 {
+			return progs[i], true
+		}
+	}
+	if len(progs) == 0 {
+		return client.Program{}, false
+	}
+	return progs[0], false
+}
+
 // onMachine is the machine a row is shown for: the machines, the one
-// shown, and whether it is the Hub (whose rows have defaults and setup).
+// shown, and whether it is the Hub (whose programs have settings).
 type onMachine struct {
 	ms   []client.Device
 	cur  client.Device
@@ -145,170 +208,47 @@ func (m onMachine) dev() string {
 	return m.cur.ID
 }
 
-// actionsW is the width of a row's buttons at their most: Update, Set up
-// and Defaults (wider in English than in Chinese).
-func actionsW() float32 {
-	if nui.Lang() == "zh" {
-		return 190
-	}
-	return 230
-}
-
-func programRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr client.Program, narrow bool, m onMachine) {
+// listRow is one program in the list: its logo and name, its version (or
+// Not installed, a dot when there is a newer one) and, for Claude Code and
+// Codex, the quota pool they always go through. It chooses the program.
+func listRow(c *ui.Context, p *nui.Page, w *client.Workspace, pr client.Program, m onMachine, on bool) {
 	k := nui.Tok(c)
-	d := w.Defaults[pr.ID]
-	full := can(w, "full")
-	// Each row is a grid of its own: the actions keep one width in every
-	// row (Update, Set up, Defaults), so the Quota pool chips and the
-	// buttons stand in one column whether a row has Update or not.
-	tracks := []ui.Track{ui.Fixed(20), ui.Fixed(200), ui.Fixed(180), ui.Fr(1).Min(0), ui.FitContent(), ui.Fixed(actionsW())}
-	if narrow {
-		tracks = []ui.Track{ui.Fixed(20), ui.Fr(1).Min(0), ui.FitContent(), ui.FitContent()}
+	r := ui.ButtonBase(c).Padding(0, 12).Gap(10).MinHeight(46).Justify(ui.Start).AlignItems(ui.Center).Label(pr.Name).AccessSelected(on)
+	if on {
+		r.Background(k.AccentSoft)
+	} else if r.Hovered() {
+		r.Background(k.Hover)
 	}
-	// Room above and below a row of three lines (a program also on
-	// other machines): its name and last line touched the hairlines.
-	padY := float32(6)
-	if p.Phone {
-		padY = 0
+	if r.Clicked() {
+		if p.Phone {
+			p.Go("/agents?program=" + pr.ID)
+		} else {
+			p.Replace("/agents?program=" + pr.ID)
+		}
 	}
-	ui.Grid(c).ColumnTracks(tracks...).GapX(10).AlignItems(ui.Center).MinHeight(46).Padding(padY, 12).Children(func() {
+	r.Children(func() {
 		nui.Logo(c, pr.Icon, pr.Name, 20)
-		ui.Column(c).MinWidth(0).Children(func() {
-			name := ui.Text(c, pr.Name).FontWeight(600).TextColor(k.Text).SingleLine()
-			// What it does under Paddock, found by running it: what it
-			// misses under its name, the rest in the tooltip.
-			if l, tip := limitLine(pr); pr.Installed && (l != "" || tip != "") {
-				if l != "" {
-					nui.Faint(c, l).SingleLine().Tooltip(tip)
-				} else {
-					name.Tooltip(tip)
-				}
-			}
-			// The other machines that have it: one click shows them.
-			if others := alsoOn(m.ms, m.cur, pr.ID); len(others) > 0 {
-				ui.Row(c.Key("also")).Gap(2).AlignItems(ui.Center).MinWidth(0).Clip().Children(func() {
-					nui.Faint(c, nui.T("Also on:")).SingleLine().Shrink(0)
-					for _, o := range others {
-						if nui.Btn(c.Key(o.ID), o.Name, "", nui.BtnGhost, nui.BtnXs).Clicked() {
-							machineChoiceOf(p.App).id = o.ID
-						}
-					}
-				})
-			}
-		})
-		if !narrow {
-			// The version.
-			ui.Row(c).Gap(4).MinWidth(0).Children(func() {
-				if !pr.Installed {
-					ui.Text(c, nui.T("Not installed")).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine()
-					return
-				}
-				v := pr.Version
-				if v == "" {
-					v = "—"
-				}
-				ui.Text(c, v).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine()
-				if pr.OutOfDate() {
-					nui.GoldChip(c, nui.T("Update to {0} or later", pr.MinVersion))
-				} else if pr.Latest != "" && pr.Version != "" && pr.Latest != pr.Version {
-					nui.GoldChip(c, nui.T("{0} available", pr.Latest))
-				}
-			})
-			// The defaults: the chips go under the model where the column
-			// is narrow (cut, they showed half a character: "推").
-			ui.Row(c).Gap(4).MinWidth(0).Wrap().AlignItems(ui.Center).Clip().Children(func() {
-				if !pr.Installed || !m.here {
-					return
-				}
-				if d.Model != "" {
-					if strings.HasPrefix(d.Model, "group/") {
-						nui.Icon(c, "arrow.triangle.branch", 13).TextColor(k.Text2)
-					} else {
-						nui.Logo(c, modelIcon(w, d.Model), "", 13)
-					}
-					ui.Text(c, d.Model).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Shrink(0)
-				} else {
-					ui.Text(c, nui.T("agent's own model")).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Shrink(0)
-				}
-				if d.Mode != "" {
-					nui.Chip(c, "", nui.AgentChoice(d.Mode, modeLabel(pr, d.Mode)))
-				}
-				if d.Effort != "" {
-					nui.Chip(c, "", nui.T("effort {0}", nui.AgentChoice(d.Effort, effortLabel(d.Effort))))
-				}
-			})
+		ui.Text(c, pr.Name).FontWeight(600).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		if pr.Installed && m.here && client.RoutesByModel(pr.ID) {
+			nui.Chip(c, "", nui.T("Quota pool")).Shrink(0) // Claude Code and Codex always (0.0.23)
 		}
-		// The wiring.
-		ui.Row(c).Children(func() {
-			switch {
-			case narrow || !pr.Installed || !m.here:
-			case client.RoutesByModel(pr.ID) && (!d.Pool || d.Direct):
-				ui.Text(c, nui.T("Direct, by model")).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().
-					Tooltip(wayLineFor(pr.ID, wayDirect, nui.VendorName(pr.ID, pr.Name)))
-			case pr.Wiring == "direct" || d.Direct:
-				ui.Text(c, nui.T("Direct to vendor")).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
-			default:
-				nui.Chip(c, "", nui.T("Quota pool"))
+		switch {
+		case !pr.Installed:
+			ui.Text(c, nui.T("Not installed")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(0)
+		default:
+			v := pr.Version
+			if v == "" {
+				v = "—"
 			}
-		})
-		// The actions.
-		ui.Row(c).Gap(4).Justify(ui.End).MinWidth(0).Children(func() {
-			// A newer version than this machine has, and an installer.
-			update := pr.Installed && pr.Latest != "" && pr.Version != "" && pr.Latest != pr.Version && pr.Install != ""
-			if (!pr.Installed || update) && pr.Install != "" {
-				installButton(c, p, st, pr, m.dev(), update, !full)
+			ui.Text(c, v).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(0)
+			if pr.OutOfDate() || pr.Latest != "" && pr.Version != "" && pr.Latest != pr.Version {
+				nui.Dot(c, k.Orange, 6).Tooltip(nui.T("{0} available", pr.Latest))
 			}
-			if pr.Installed && m.here && p.Phone {
-				// A phone: Set up and Defaults behind one ⋯ of a finger's
-				// size, leaving the name its room (two small buttons cut
-				// it to "Claude Co…" at 360 wide).
-				phoneActions(c, st, pr, full)
-				return
-			}
-			if pr.Installed && m.here {
-				if nui.Btn(c, nui.T("Set up"), "", nui.BtnDefault, nui.BtnSm).Disabled(!full).Clicked() && full {
-					openSetup(st, pr.ID)
-				}
-				label := nui.T("Defaults")
-				if st.open == pr.ID {
-					label = nui.T("Done")
-				}
-				if nui.Btn(c, label, "", nui.BtnDefault, nui.BtnSm).Disabled(!full).Clicked() && full {
-					if st.open == pr.ID {
-						st.open = ""
-					} else {
-						st.open = pr.ID
-					}
-				}
-			}
-		})
+		}
+		if p.Phone {
+			nui.Icon(c, "chevron.right", 13).TextColor(k.Text3)
+		}
 	})
-}
-
-// phoneActions is a phone row's ⋯: Set up, and Defaults (or Done while
-// they are open).
-func phoneActions(c *ui.Context, st *state, pr client.Program, full bool) {
-	if st.open == pr.ID {
-		if nui.Btn(c, nui.T("Done"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-			st.open = ""
-		}
-		return
-	}
-	b := nui.IconBtn(c.Key("more"), "more", nui.T("More")+": "+pr.Name, 16).Size(44, 44).Margin(-6, -8, -6, 0)
-	if !full {
-		// Set up and Defaults need the full app (the desktop buttons are
-		// Disabled): a dimmed ⋯ rather than one that does nothing.
-		b.Disabled(true)
-		return
-	}
-	b.PopoverMenuButton(func(m *ui.Menu) {
-		if nui.MenuLine(m.Item(nui.T("Set up")).ID("setup"), "settings", nui.T("Set up"), "").Chosen() {
-			openSetup(st, pr.ID)
-		}
-		if nui.MenuLine(m.Item(nui.T("Defaults")).ID("defaults"), "wrench", nui.T("Defaults"), "").Chosen() {
-			st.open = pr.ID
-		}
-	}, nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}))
 }
 
 // limitLine says in one line what a program does under Paddock: one
@@ -332,6 +272,9 @@ func limitLine(pr client.Program) (line, tip string) {
 			l = nui.T("No team tools: it refuses MCP servers")
 		case pr.NoAsk:
 			l = nui.T("Changes files without asking: it has no ask-first mode")
+		default:
+			// never run as a conversation here (docs/AGENTS.md "未验证")
+			l = nui.T("Unverified: not yet run in Paddock")
 		}
 		return l, l
 	}
@@ -368,15 +311,6 @@ func limitLine(pr client.Program) (line, tip string) {
 		}
 	}
 	return line, nui.T("{0} (checked with {1})", full, cn.Verified)
-}
-
-func modelIcon(w *client.Workspace, id string) string {
-	for _, m := range w.Models {
-		if m.ID == id {
-			return m.Icon
-		}
-	}
-	return ""
 }
 
 // can is lib.ts's can: what this device may do on the Hub.
@@ -445,8 +379,8 @@ func installButton(c *ui.Context, p *nui.Page, st *state, pr client.Program, dev
 				}
 				if nj.ok {
 					p.App.Refresh()
-					if dev == "" && !update {
-						openSetup(st, id) // set up on the Hub, where the pool is
+					if dev == "" && !update && !client.RoutesByModel(id) {
+						openSetup(st, id) // set up on the Hub, where the pool is (Claude Code and Codex need none)
 					}
 				}
 			})
@@ -476,106 +410,6 @@ func installButton(c *ui.Context, p *nui.Page, st *state, pr client.Program, dev
 			start()
 		}
 	}
-}
-
-// defaultsEditor sets what a new session of the agent starts with: its
-// model, mode and effort (from the lists the agent last reported), where
-// it runs, and its working settings (settingsEditor).
-func defaultsEditor(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr client.Program) {
-	id := pr.ID
-	cur := w.Defaults[id]
-	saveThen := func(change func(d *client.AgentDefault), done func()) {
-		d := cur
-		change(&d)
-		delete(st.errs, id)
-		p.App.Do(func(ctx context.Context, s client.Source) error {
-			ops, ok := s.(client.SettingsAPI)
-			if !ok {
-				return client.ErrUnsupported
-			}
-			err := ops.SetDefault(ctx, id, d)
-			if err != nil {
-				p.App.Update(func() { st.errs[id] = nui.ErrText(err) })
-			}
-			return err
-		}, done)
-	}
-	save := func(change func(d *client.AgentDefault)) { saveThen(change, nil) }
-	field := func(label string, build func()) { editorField(c, p, label, "", build) }
-	// Mode and effort are the program's own: said when only its
-	// documentation vouches for them.
-	tagged := func(label string, build func()) {
-		note := ""
-		if pr.Tunable.Unverified {
-			note = pr.Name
-		}
-		editorField(c, p, label, note, build)
-	}
-	top := func() {
-		if pr.UserDefaultMode == "bypassPermissions" && cur.Mode == "" {
-			// Not inherited: offered once; either answer is kept as the
-			// default mode, which hides this.
-			k := nui.Tok(c)
-			ui.Row(c).Gap(8).Wrap().Children(func() {
-				ui.Text(c, nui.T("Your Claude Code defaults to bypass. Paddock asks before changes.")).FontSize(nui.FSSm).TextColor(k.Text2)
-				if nui.Btn(c, nui.T("Use bypass here too"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-					save(func(d *client.AgentDefault) { d.Mode = "bypassPermissions" })
-				}
-				if nui.Btn(c, nui.T("Dismiss"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-					save(func(d *client.AgentDefault) { d.Mode = "default" })
-				}
-			})
-		}
-		editorRow(c, p, "defaults", 4, func() {
-			field(nui.T("Default model"), func() {
-				v := cur.Model
-				if fit(p, nui.ModelPicker(c, &v, defaultModels(w, pr.ID, cur), "", 240)).Changed() {
-					save(func(d *client.AgentDefault) { d.Model = v })
-				}
-			})
-			if modes := modesOf(pr); len(modes) > 0 {
-				tagged(nui.T("Mode"), func() {
-					opts := []nui.Option{{Value: "", Label: nui.T("Agent's default")}}
-					for _, m := range modes {
-						opts = append(opts, nui.Option{Value: m[0], Label: nui.AgentChoice(m[0], m[1])})
-					}
-					v := cur.Mode
-					if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v, Field: p.Phone})).Changed() {
-						save(func(d *client.AgentDefault) { d.Mode = v })
-					}
-				})
-			}
-			if efforts := effortsOf(pr); len(efforts) > 0 {
-				tagged(nui.T("Reasoning effort"), func() {
-					opts := []nui.Option{{Value: "", Label: nui.T("Default")}}
-					for _, e := range efforts {
-						opts = append(opts, nui.Option{Value: e[0], Label: nui.AgentChoice(e[0], e[1])})
-					}
-					v := cur.Effort
-					if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v, Field: p.Phone})).Changed() {
-						save(func(d *client.AgentDefault) { d.Effort = v })
-					}
-				})
-			}
-			field(nui.T("Machine"), func() {
-				opts := []nui.Option{{Value: "", Label: nui.T("The Hub")}}
-				for _, d := range w.Devices {
-					if d.Perm == "" && d.Kind != "phone" {
-						opts = append(opts, nui.MachineOption(w, d.Name))
-					}
-				}
-				v := cur.Device
-				if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v, Field: p.Phone})).Changed() {
-					save(func(d *client.AgentDefault) { d.Device = v })
-				}
-			})
-			field(nui.T("Models through"), func() { routeChoice(c, p, w, id, cur, save) })
-			if e := st.errs[id]; e != "" {
-				nui.ErrorText(c, e)
-			}
-		})
-	}
-	settingsEditor(c, p, st, pr, cur, top, saveThen)
 }
 
 // ── Set up ──────────────────────────────────────────────────
@@ -672,6 +506,7 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 					return
 				}
 				s.done = v
+				delete(st.wiring, id) // read again
 				p.App.Refresh()
 			})
 		}()
@@ -698,11 +533,8 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 				ui.Spinner(c).Size(16, 16)
 			case s.done != nil:
 				d := s.done
-				title := nui.T("Direct sign-in")
-				if client.RoutesByModel(id) {
-					title = nui.T("By model")
-				}
-				if d.Mode == "pool" {
+				title := nui.T("Own sign-in")
+				if d.Mode == "pool" || client.RoutesByModel(id) {
 					title = nui.T("Quota pool · {0}", d.Model)
 				}
 				ui.Text(c, title).FontWeight(600).TextColor(k.Text)
@@ -723,10 +555,8 @@ func setupDialog(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
 						nui.ModelPicker(c, &s.model, w.Models, "", 320)
 					})
 				}
-				if client.RoutesByModel(id) {
-					choice(wayDirect, nui.T("By model"), wayLineFor(id, wayDirect, vendor))
-				} else {
-					choice(wayDirect, nui.T("Direct sign-in"), wayLine(wayDirect, vendor))
+				if !client.RoutesByModel(id) { // Claude Code and Codex: the pool only (0.0.23)
+					choice(wayDirect, nui.T("Own sign-in"), wayLine(wayDirect, vendor))
 				}
 				if cur := s.cur; cur != nil && !launch {
 					note := cur.Note

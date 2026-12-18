@@ -267,6 +267,10 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 		if resp.StatusCode == http.StatusServiceUnavailable && claudebridge.IsBusy(eb) {
 			return false, &attemptErr{status: resp.StatusCode, msg: msg, busy: true}
 		}
+		if resp.StatusCode == http.StatusBadRequest && resp.Header.Get(claudebridge.QuestionHeader) != "" && claudebridge.IsQuestion(eb) {
+			g.log.Info("Claude Code asks the person a question", "target", t, "account", a.Label, "question", resp.Header.Get(claudebridge.QuestionHeader))
+			return false, &attemptErr{status: resp.StatusCode, msg: questionMessage(eb), question: true}
+		}
 		kind, reset := pool.Classify(resp.StatusCode, resp.Header, eb)
 		if kind == pool.FailClient {
 			g.log.Info("upstream refused request", "target", t, "status", resp.StatusCode, "body", truncate(eb, 300))

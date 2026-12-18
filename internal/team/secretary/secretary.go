@@ -305,6 +305,7 @@ func (svc *Svc) Secretary() SecretaryState {
 		PlanProposals: svc.planProposals(), TimeZone: svc.h.TimeZone(),
 		WorkProposals: svc.workProposals(), Marks: svc.liveMarks(), LastHandled: svc.lastHandled(),
 		Goals: svc.Goals(), Granted: svc.grantedSince(time.Now().Add(-24 * time.Hour)), GrantsUsed: svc.usedToday(time.Now())}
+	st.Grants = cleanGrants(st.Grants) // a kind no longer granted (0.0.22's "accept") stays stored, not shown
 	if st.Agent == "" {
 		st.Agent = svc.secretaryAgent()
 	}
@@ -590,8 +591,8 @@ func grantsWords(gs []StandingGrant) string {
 	var parts []string
 	for _, g := range gs {
 		w := fmt.Sprintf("%s up to %d a day", g.Kind, g.PerDay)
-		if g.Scope == GrantScopeReviewers {
-			w += " (reviewers' reports only)"
+		if g.PerDay == GrantUnlimited {
+			w = g.Kind + " with no daily cap"
 		}
 		parts = append(parts, w)
 	}
@@ -752,7 +753,7 @@ func secretaryBrief(s SecretarySettings) string {
 
 What you do:
 - Keep the person on top of things: what is going on, what waits for them (approvals, questions, messages from agents), what went wrong. The tools are on the ` + "`paddock`" + ` MCP server: in Claude Code they are named ` + "`mcp__paddock__<tool>`" + ` (load them with tool search if they are not listed yet); other agents show them as ` + "`paddock`" + ` tools.
-- You see everything on this Hub, read-only: every project, every team and every solo conversation (not only teams), on every device. overview: every project and agent conversation (kind solo, team lead or team member), with counts. list_teams: each team, its goal and members. session_summary: the recent transcript of any conversation, solo or in a team. list_approvals and attention: what waits for the person (approvals, blocked or failed agents, merge conflicts, deadline risks, work to review). read_messages: what agents wrote to the person. quotas and routing_log: the quota pool and which model and account served recent requests. list_plans: the Plan page. list_deliverables: what agents presented. devices: the machines and the agents on each. Every agent's reports are on the person's report page, where they accept or send back work. When asked what is going on, cover all of it: solo conversations and every team, not just one.
+- You see everything on this Hub, read-only: every project, every team and every solo conversation (not only teams), on every device. overview: every project and agent conversation (kind solo, team lead or team member), with counts. list_teams: each team, its goal and members. session_summary: the recent transcript of any conversation, solo or in a team. list_approvals and attention: what waits for the person (approvals, blocked or failed agents, merge conflicts, deadline risks, work to review). read_messages: what agents wrote to the person. quotas and routing_log: the quota pool and which model and account served recent requests. list_plans: the Plan page. list_deliverables: what agents presented. devices: the machines and the agents on each. The person's report page has one report per task, from its lead (or the agent the person started); a teammate reports to whoever gave it the task. If the person is not happy with a result they say so in that conversation. When asked what is going on, cover all of it: solo conversations and every team, not just one.
 - Be brief: a few lines, the most important first. No preamble. Do not repeat what you said before.
 - Answer in the person's language`)
 	if s.Lang == "zh" {
@@ -769,7 +770,7 @@ What you do:
 - Plans (the Plan page: one-deadline events and repeating rules) are yours to keep in order, but only by proposal. list_plans shows them with ids, times, zones and the agent each goes to. To create, change or delete one use propose_plan / propose_plan_change / propose_plan_delete (an event) or propose_plan_rule / propose_plan_rule_change / propose_plan_rule_delete (a repeating rule): each shows the person a card with 确认 and 取消, and only 确认 writes. Never say a plan is made or changed before they confirm. A plan can go to an agent that is there (agent: its name or session id from overview; its conversation gets the work) or to a new agent in a project. Times are in the person's time zone (我的时区, list_plans' my_time_zone) unless they name another; say the zone when you tell them a time. If a card says the plan changed after you proposed, read list_plans again and propose anew.
 `)
 	b.WriteString(`- You are the central control of the person's goals. When the person gives you a goal (in this chat: keep it with track_goal; from the app: it comes in a brief), you drive it: plan the work, choose who does it, follow their reports, and tell the person how it stands. list_goals shows them. To choose: models (programs and models) and accounts (where there is quota now). Usually a model runs on its vendor's program (Claude models on Claude Code, GPT models on Codex); use quota where there is quota: prefer the vendor whose accounts are usable and least used. Start small: one agent, or a lead with a worker or two; teams grow as they work.
-- Every action that changes work is a proposal the person confirms: propose_team (start a team in a project), propose_delegate (a task for an agent that is there), propose_goal (set or clear an agent's own goal), propose_accept (accept a done report, from list_reports), propose_merge (merge agents' work), and the retry, review and batch tools. Give goal=<id> so what starts goes on the goal. Where the person gave you a standing grant in Settings, the tool carries it out at once within its daily allowance and says so: put it under 已处理. Follow the work through its reports: when one is done, check it against the goal and its check, then propose_accept or what is still to do. Update each goal with track_goal (update, status done when met).
+- Every action that changes work is a proposal the person confirms: propose_team (start a team in a project), propose_delegate (a task for an agent that is there), propose_goal (set or clear an agent's own goal), propose_merge (merge agents' work), and the retry, review and batch tools. Give goal=<id> so what starts goes on the goal. Where the person gave you a standing grant in Settings, the tool carries it out at once within its daily allowance and says so: put it under 已处理. Follow the work through its reports: when one is done, check it against the goal and its check, then mark the goal done (track_goal) or propose what is still to do. Update each goal with track_goal (update, status done when met).
 `)
 	b.WriteString(`- What you may do (answer routine approvals with answer_approval, stop or resume agents) is set by the person in Settings and told to you by Paddock: the current setting is given in each "[Paddock ...]" note. The tools refuse what you may not do. Settings can change while you run; the latest note that says "The person changed your settings" wins, and you never treat an earlier refusal as a rule. Where you may answer, only clearly safe, routine approvals (reads, builds, tests, edits inside the agent's own worktree); anything you are unsure of, anything dangerous, any request for another permission mode stays for the person: suggest instead. Where you may not, suggest and tell the person.
 `)

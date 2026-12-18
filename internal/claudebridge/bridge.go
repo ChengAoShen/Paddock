@@ -123,10 +123,13 @@ type Bridge struct {
 	// account -> its interactive mode failing to start, or stalling, and how
 	// its latest run ran
 	tui *claudetui.Backoff
-	// account -> its interactive mode not taking an image
-	imagesDown map[string]tuiFailure
-	suspended  map[string]*suspended // session -> an ended run's, to resume
-	ended      map[string]*suspended // session -> a waiting run's that ended, to branch (ended.go)
+	// account -> the question its Claude Code waits on (question.go)
+	asking map[string]*asked
+	// session -> its latest turn that ran -p where the interactive mode
+	// was to run (question.go: PrintedFor)
+	printed   map[string]Printed
+	suspended map[string]*suspended // session -> an ended run's, to resume
+	ended     map[string]*suspended // session -> a waiting run's that ended, to branch (ended.go)
 
 	loadOnce sync.Once // the suspensions of the last start taken up (persist.go)
 	srvOnce  sync.Once
@@ -158,7 +161,7 @@ func New(opt Options) *Bridge {
 		opt.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	return &Bridge{opt: opt, slots: make(chan struct{}, opt.MaxRuns), freed: make(chan struct{}),
-		runs: map[*run]bool{}, byToken: map[string]*run{}, tui: claudetui.NewBackoff(""), imagesDown: map[string]tuiFailure{},
+		runs: map[*run]bool{}, byToken: map[string]*run{}, tui: claudetui.NewBackoff(""), asking: map[string]*asked{}, printed: map[string]Printed{},
 		suspended: map[string]*suspended{}, ended: map[string]*suspended{}}
 }
 
@@ -237,12 +240,15 @@ type Reply struct {
 // Serve answers one turn. A turn whose interactive run stalls on a call
 // of the agent's tool (run.stalled) is run again, once, as -p, told the
 // conversation so far; the account runs -p for a while (tuiFailed). So is
-// a turn whose image the interactive mode didn't take; the account's
-// turns with images are then -p for a while (imagesFailed); and a turn
-// whose message the interactive mode didn't take, alone.
+// a turn whose image the interactive mode didn't take, or whose message it
+// didn't take: that turn alone (its conversation goes on in the -p run;
+// the account's next turns are interactive). A turn that meets a question
+// Claude Code asks fails at once (question.go). A turn served by -p where
+// the interactive mode was to run is kept for PrintedFor.
 func (b *Bridge) Serve(ctx context.Context, t Turn) *Reply {
 	rep, r := b.serve(ctx, t)
 	if rep != nil {
+		b.notePrinted(callerOf(ctx).Session, r, rep)
 		return rep
 	}
 	r.kill()
@@ -250,10 +256,10 @@ func (b *Bridge) Serve(ctx context.Context, t Turn) *Reply {
 	version := b.version(bin)
 	switch r.retry {
 	case whyImages:
-		// its other turns go on: only those with images are -p for a while
-		b.imagesFailed(t.ConfigDir, version)
+		// this turn only: the account's next turns with images paste them
+		t.print = whyImages
 		b.opt.Log.Warn("claude bridge: the interactive mode didn't take an image; the turn runs again as claude -p", "account", accountName(t.ConfigDir),
-			"version", version, "images for", imagesOffFor)
+			"version", version)
 	case whyUntaken:
 		// this turn only: its conversation goes on in the -p run
 		t.print = whyUntaken
@@ -268,13 +274,14 @@ func (b *Bridge) Serve(ctx context.Context, t Turn) *Reply {
 	why := "interactive retry: " + r.retry
 	r, err := b.start(ctx, t, nil, prompt, why)
 	if err != nil {
-		return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{})
+		return replyFor(err)
 	}
 	if err := r.send(prompt); err != nil {
 		r.kill()
 		return errorReply(502, "claude: "+err.Error(), time.Time{})
 	}
 	if rep := b.stream(ctx, r, t); rep != nil {
+		b.notePrinted(callerOf(ctx).Session, r, rep)
 		return b.resent(t, rep, "the turn runs again as claude -p ("+retryWhy(r.retry)+")")
 	}
 	r.kill()
@@ -300,7 +307,7 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 			switch {
 			case err != nil:
 				b.addSuspended(s) // the copy is dropped
-				return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{}), nil
+				return replyFor(err), nil
 			case r.resumed:
 				b.opt.Log.Debug("claude bridge: tool results go on in the session of the run that waited on them")
 				if err := r.send(blocks); err == nil {
@@ -342,7 +349,7 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 		switch {
 		case err != nil:
 			b.addSuspended(s) // for a turn that finds room
-			return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{}), nil
+			return replyFor(err), nil
 		case r.resumed:
 			b.opt.Log.Debug("claude bridge: next turn resumes its suspended session")
 			if err := r.send(blocks); err == nil {
@@ -367,7 +374,7 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 	}
 	r, err := b.start(ctx, t, nil, firstPrompt(t.Req), why)
 	if err != nil {
-		return errorReply(statusOf(err.Error(), 502), err.Error(), time.Time{}), nil
+		return replyFor(err), nil
 	}
 	r.mu.Lock()
 	r.oneOff = isOneOff(t)
@@ -507,8 +514,7 @@ func (b *Bridge) newImages(t Turn, after []translate.Message) bool {
 	if !hasImage(blocks) {
 		return false
 	}
-	bin, _ := b.binary()
-	return b.imagesPrint(t.ConfigDir, b.version(bin), blocks)
+	return imagesPrint(blocks)
 }
 
 // findSuspended takes the suspended session t's conversation goes on in,
@@ -598,12 +604,31 @@ func (b *Bridge) findIdle(t Turn) (*run, []translate.Message) {
 	}
 	sys, tools := hashOf(systemText(t.Req)), toolsKey(t.Req.Tools)
 	img := b.newImages(t, after)
+	// a -p run started for one turn's sake (an image, a message the
+	// interactive mode didn't take) doesn't keep the conversation: a turn
+	// that needs no -p ends it and goes to the interactive mode (told the
+	// conversation so far once, rather than every turn costing -p's rate)
+	back := b.interactive() && t.print == "" && !img
+	var gone *run
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	defer func() {
+		b.mu.Unlock()
+		if gone != nil {
+			gone.proc.Kill()
+		}
+	}()
 	for r := range b.runs {
 		r.mu.Lock()
 		ok := r.state == stIdle && r.dir == t.ConfigDir && r.model == t.runModel() && r.takesEffort(t.effort()) && r.thinkOff == t.thinkOff() && r.fast == t.Fast && r.sysHash == sys &&
 			r.toolsHash == tools && r.web == webSearchTool(t.Req.Tools) && said != "" && r.reply == said && !(r.tui && img)
+		if ok && !r.tui && r.printOnce && back {
+			r.state = stDead
+			r.stopTimer()
+			b.recordStopLocked(r.session, "back to the interactive mode after a -p turn")
+			gone = r
+			r.mu.Unlock()
+			return nil, nil
+		}
 		if ok {
 			r.state = stBusy
 			r.stopTimer()

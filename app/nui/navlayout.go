@@ -39,9 +39,9 @@ const navLayoutVersion = 2
 func DefaultNav() NavSet {
 	return NavSet{
 		Work: []string{"home", "reports", "board", "sessions", "schedule", "deliverables"},
-		// Routing is a section of Quotas (0.0.22): one entry, "额度".
+		// Quotas and Routing are two pages again (0.0.23).
 		// Devices has a row of its own (nav.go).
-		Res: []string{"quotas", "agents", "library"},
+		Res: []string{"quotas", "routing", "agents", "library"},
 	}
 }
 
@@ -95,8 +95,7 @@ func ParseNavLayout(stored string) NavLayout {
 // navFromV1 converts a version 1 set: every entry is shown again, in its
 // group, in the order it had (the pinned ones first, then More's). Rules
 // and the browser are no entries now; "routing" was Quotas & Routing and
-// is Quotas now (routing is one of its sections). Ids not known stay (in
-// Work, unshown).
+// is both Quotas and Routing now. Ids not known stay (in Work, unshown).
 func navFromV1(pinned, more []string) NavSet {
 	s := NavSet{Work: []string{}, Res: []string{}}
 	for _, id := range append(slices.Clone(pinned), more...) {
@@ -105,7 +104,7 @@ func navFromV1(pinned, more []string) NavSet {
 		case "rules", "browser", "devices":
 			continue
 		case "routing":
-			ids = []string{"quotas"}
+			ids = []string{"quotas", "routing"}
 		}
 		for _, id := range ids {
 			if navInRes(id) {

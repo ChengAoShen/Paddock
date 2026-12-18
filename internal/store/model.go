@@ -65,8 +65,9 @@ type Team struct {
 	Title       string `json:"title,omitempty"`
 	Description string `json:"description,omitempty"`
 	Branch      string `json:"branch,omitempty"`
-	// Accepted is when the person accepted the finished work (zero: not);
-	// the wire's accepted is the team status's.
+	// Accepted is when the person accepted the finished work in 0.0.22
+	// (zero: not). 0.0.23 has no acceptance: kept as it was, never read
+	// for behavior, so a downgrade to 0.0.22 still finds it.
 	Accepted time.Time `json:"-"`
 	Created  time.Time `json:"created"`
 	Updated  time.Time `json:"updated"`

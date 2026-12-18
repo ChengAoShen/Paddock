@@ -1,6 +1,7 @@
 package client
 
 import (
+	"slices"
 	"time"
 
 	"paddock/internal/agents"
@@ -14,7 +15,6 @@ const (
 	AttentionApproval     AttentionKind = agents.AttentionApproval
 	AttentionBlocked      AttentionKind = agents.AttentionBlocked
 	AttentionDeadlineRisk AttentionKind = agents.AttentionDeadlineRisk
-	AttentionReview       AttentionKind = agents.AttentionReview
 	AttentionMessage      AttentionKind = agents.AttentionMessage
 )
 
@@ -36,27 +36,15 @@ type AttentionItem struct {
 	DeliverableID string        `json:"deliverable_id,omitempty"`
 	Created       time.Time     `json:"created,omitzero"`
 	// NeedsPerson: the Hub says it waits on the person's decision (an
-	// approval, a block, a deadline at risk; not work to review, not a
-	// message). Read it with NeedsYou.
+	// approval, a block, a deadline at risk; not a message). Read it with
+	// NeedsYou.
 	NeedsPerson bool `json:"needs_you,omitempty"`
 }
 
-// AttentionCounts breaks down the unified queue by the four classes.
-func AttentionCounts(items []AttentionItem) (total, approvals, blocked, deadline, review int) {
-	total = len(items)
-	for _, it := range items {
-		switch it.Kind {
-		case AttentionApproval:
-			approvals++
-		case AttentionBlocked:
-			blocked++
-		case AttentionDeadlineRisk:
-			deadline++
-		case AttentionReview:
-			review++
-		}
-	}
-	return
+// withoutAcceptance drops an older Hub's (0.0.22) finished work to accept
+// (kind review) from its queue: there is no acceptance since 0.0.23.
+func withoutAcceptance(items []AttentionItem) []AttentionItem {
+	return slices.DeleteFunc(items, func(it AttentionItem) bool { return it.Kind == agents.AttentionReview })
 }
 
 // AttentionForSession returns the Attention items pointing at sessionID.
@@ -110,8 +98,8 @@ func HasTaskAttention(w *Workspace, taskID string) bool {
 }
 
 // NeedsYou: the item waits on the person's decision, as the Hub says
-// (agents.NeedsYouKind). Finished work to review goes to 待验收 and an
-// unread message is only a message: neither is "needs you".
+// (agents.NeedsYouKind). An unread message is only a message: it is not
+// "needs you".
 func (it AttentionItem) NeedsYou() bool { return it.NeedsPerson }
 
 // NeedsYouItems are the items that need the person (NeedsYou), in the

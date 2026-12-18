@@ -1,6 +1,6 @@
 # 概念
 
-Paddock 让你一眼看懂 Agent 团队在做什么：只看汇报，不翻对话。Claude Code、Codex、Kimi Code、OpenCode 等程序在你的机器上组成团队，每个 Agent 做完一件活就交一份汇报，你在汇报页或手机上读卡片，接受、退回，或者回答卡住的那一个。本页说明你用到的几样东西。路由见 [ROUTING.md](ROUTING.md)，程序见 [AGENTS.md](AGENTS.md)，界面见 [INTERFACE.md](INTERFACE.md)，代码见 [CODE.md](CODE.md)，机器和手机见 [DISTRIBUTED.md](DISTRIBUTED.md) 和 [HUB.md](HUB.md)。早先的愿景文档留在 [archive/](archive/)。
+Paddock 让你一眼看懂 Agent 团队在做什么：只看汇报，不翻对话。Claude Code、Codex、Kimi Code、OpenCode 等程序在你的机器上组成团队，每个 Agent 做完一件活就交一份汇报，你在汇报页或手机上读卡片：一件事一份，来自负责人；卡住的可以直接回答。对结果不满意，就在对话里回复（0.0.23 起没有验收）。本页说明你用到的几样东西。路由见 [ROUTING.md](ROUTING.md)，程序见 [AGENTS.md](AGENTS.md)，界面见 [INTERFACE.md](INTERFACE.md)，代码见 [CODE.md](CODE.md)，机器和手机见 [DISTRIBUTED.md](DISTRIBUTED.md) 和 [HUB.md](HUB.md)。早先的愿景文档留在 archive/（已删除，见 git 历史）。
 
 总的规矩：程序自己能做的（它自己的目标、审查命令、子 Agent、网页搜索），Paddock 只转达和显示，不另做一套。Paddock 只做跨程序的事：团队和汇报、交接、账号和路由、多设备。权限和通讯的细则见 [权限与通讯.md](权限与通讯.md)。
 
@@ -23,7 +23,7 @@ Paddock 的队友之间只靠三个动作（`internal/team`，给 Agent 的说�
 - **发消息** `send_message`：发给队友（名字）、你（"you"），或者别的团队的 Agent（"项目/名字"或它的会话 id；只写名字只找队友）。别的团队发来的消息标着来源，比如"网站·前端（另一个团队）"。对方空闲就马上送到，忙的话这一轮结束后送到。每个项目可以关掉和其他团队的消息往来（项目菜单"工作目录…"里的"其他团队"）；关掉后，这个项目的 Agent 既收不到、也发不出。跨团队只能发消息，不能派活，也不能审批。
 - **汇报** `report`：带上派活的编号。意思固定：做完 = 结束了（结果不好也算）、失败 = 没法完成、卡住 = 需要帮助。汇报带三行以内的摘要、改了哪些文件、交付了什么。迟到的汇报（说的是更早的一件活）只记在那件活上，不会把现在这件标成做完。
 
-每件活和它最后一次汇报都存在 Hub 上，汇报页从 `GET /v1/reports` 读（`internal/team/reports.go`）。
+每件活和它最后一次汇报都存在 Hub 上，汇报页从 `GET /v1/reports` 读（`internal/team/reports.go`）。汇报一级一级往上交：队友的汇报只给派活给它的上级，不进你的汇报页，也不发通知；你只收到负责人（或你自己开的 Agent）的那一份。
 
 ## 子 Agent
 
@@ -55,7 +55,7 @@ Paddock 的队友之间只靠三个动作（`internal/team`，给 Agent 的说�
 
 ## 任务
 
-任务就是团队：一条记录（`teams` 表），带项目、标题、说明、分支，主控报告的结果（做完 / 失败），以及你验收的时间。任务的状态从来不存，只在一处算（`agents.TaskState`：成员的状态、主控的结果、验收）。0.0.22 以前建的任务另有一个 id（`k_…`），老的 App 用它也能找到同一个任务；新建的任务就用团队的 id。
+任务就是团队：一条记录（`teams` 表），带项目、标题、说明、分支，主控报告的结果（做完 / 失败）。任务的状态从来不存，只在一处算（`agents.TaskState`：成员的状态、主控的结果）。看板三列（`agents.PhaseOf`）：需要你 / 进行中 / 已结束，做完的任务直接进「已结束」。0.0.22 存的验收时间（`teams.accepted`）留着不读，装回 0.0.22 还在。0.0.22 以前建的任务另有一个 id（`k_…`），老的 App 用它也能找到同一个任务；新建的任务就用团队的 id。
 
 ## 合并
 
@@ -105,15 +105,15 @@ Paddock 的队友之间只靠三个动作（`internal/team`，给 Agent 的说�
 
 旧版本的定时、事件触发和盯守都已转成规则。
 
-## 账号：默认直连，自动挑账号
+## 账号：Claude Code 和 Codex 走额度池，其他程序用自己的登录
 
-**默认直连**：每个程序用自家订阅直接连厂商，不经过网关。Claude Code 用 Claude 订阅，Codex 用 ChatGPT 订阅。一家有几个账号时，每次开新对话，Paddock 自动挑现在最合适的那个，一个账号用完后，这一轮结束时换到下一个，对话接着做。你可以手动指定"先用 / 正常 / 最后用"。
+**额度池**：网关转发请求用的账号，包括通过 Paddock 登录的订阅、API Key、Coding Plan、本地模型。Claude Code 和 Codex 的对话总是走额度池（0.0.23），选自家的模型也一样；一个账号用完了，额度池换下一个，对话接着做。你可以在额度页给账号指定「先用 / 正常 / 最后用」。见 [ROUTING.md](ROUTING.md)。
 
-**跨厂商借用**：选了别家的模型（Claude Code 选 sol），或者选了自动分组（auto、best 等）时，请求经过网关，用那一家的账号。网关转发请求的账号叫**额度池**：通过 Paddock 登录的订阅、API Key、Coding Plan、本地模型。见 [ROUTING.md](ROUTING.md)。
+程序在某台机器上**自己的登录**（你自己的 Claude Code 或 Codex 登录，Antigravity、Copilot 的登录）是账号列表里的一行「本机登录」。Claude Code、Codex 的本机登录要你在额度页打开才算进额度池；池里没有这一家能用的账号时，对话开不了，提示去添加账号或打开本机登录。
 
-程序在某台机器上**自己的登录**（你自己的 Claude Code 或 Codex 登录，Antigravity、Copilot 的登录）是账号列表里的一行「本机登录」，和 Paddock 登录的账号在同一份列表里（0.0.22）。**直连**的对话（程序选自家的模型时，默认就是）不经网关，Paddock 替它挑这一家最合适的账号，用完了自动换下一个、接着做；选了别家的模型才经网关。详见 `docs/ROUTING.md`「直连的对话和换号」。
+**其他程序**（Antigravity、Kimi Code、Copilot CLI……）用自己默认的登录直接跑，不经网关，Paddock 不替它们挑账号、不换号；你可以在 Agent 程序页把它接入额度池。0.0.22 的「直连」、对话头上的换号菜单、各程序的多个账号都在 0.0.23 删掉了（见 `docs/ROUTING.md`「直连的对话和换号」）。
 
-规则细节见 [DESIGN-权限通讯额度-0.0.22.md](DESIGN-权限通讯额度-0.0.22.md) 第一节。
+规则细节见 [权限与通讯.md](权限与通讯.md) 第一节。
 
 ## 休眠的 Agent 和 worktree 清理
 

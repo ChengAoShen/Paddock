@@ -7,7 +7,7 @@ import (
 
 var (
 	navWork = []string{"home", "reports", "board", "sessions", "schedule", "deliverables"}
-	navRes  = []string{"quotas", "agents", "library"}
+	navRes  = []string{"quotas", "routing", "agents", "library"}
 )
 
 // An empty field (older settings), one that does not read or a newer
@@ -37,7 +37,7 @@ func TestNavLayoutDefault(t *testing.T) {
 
 // A version 1 layout converts once when read: More's pages are shown
 // again in their group, the stored order kept (pinned first, then More's),
-// rules and the browser gone, Quotas & Routing one entry, Quotas (0.0.22).
+// rules and the browser gone, Quotas & Routing both Quotas and Routing.
 func TestNavLayoutFromV1(t *testing.T) {
 	old := ParseNavLayout(`{"v":1,"desktop":{"pinned":["library","board","home","routing","browser"],"more":["agents","sessions","rules","devices","future"],"more_open":true}}`)
 	if old.Phone != nil {
@@ -47,7 +47,7 @@ func TestNavLayoutFromV1(t *testing.T) {
 	if want := []string{"board", "home", "sessions", "future", "reports", "schedule", "deliverables"}; !reflect.DeepEqual(e.Work, want) {
 		t.Fatalf("work = %v, want %v", e.Work, want)
 	}
-	if want := []string{"library", "quotas", "agents"}; !reflect.DeepEqual(e.Res, want) {
+	if want := []string{"library", "quotas", "routing", "agents"}; !reflect.DeepEqual(e.Res, want) {
 		t.Fatalf("res = %v, want %v", e.Res, want)
 	}
 	if len(e.Hidden) != 0 {
@@ -102,8 +102,6 @@ func TestNavLayoutParse(t *testing.T) {
 	if !reflect.DeepEqual(e.Work, []string{"future", "board", "home", "reports", "sessions", "schedule", "deliverables"}) {
 		t.Fatalf("work = %v", e.Work)
 	}
-	// "routing" is no entry since 0.0.22 (a section of Quotas): it stays
-	// stored where it was, unshown, like any id this build does not know.
 	// Devices is a row of its own since 0.0.22: a layout naming it
 	// leaves it out.
 	if !reflect.DeepEqual(e.Res, []string{"routing", "quotas", "agents", "library"}) {
@@ -112,7 +110,7 @@ func TestNavLayoutParse(t *testing.T) {
 	if !reflect.DeepEqual(e.Hidden, []string{"agents"}) {
 		t.Fatalf("hidden = %v (devices does not hide)", e.Hidden)
 	}
-	if got := e.Visible(e.Res); !reflect.DeepEqual(got, []string{"quotas", "library"}) {
+	if got := e.Visible(e.Res); !reflect.DeepEqual(got, []string{"routing", "quotas", "library"}) {
 		t.Fatalf("res shown = %v", got)
 	}
 }

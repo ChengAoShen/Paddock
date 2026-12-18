@@ -78,14 +78,19 @@ type run struct {
 	names     map[string]string // bridged name -> the agent's
 	defs      map[string]string // bridged name -> its definition's hash
 
-	proc    process
-	tui     bool          // the interactive mode, not -p
-	resumed bool          // it resumed a suspended session (suspend.go)
-	listed  chan struct{} // closed once Claude Code has listed the tools
-	lonce   sync.Once
-	events  chan event
-	dead    chan struct{}
-	stderr  *tail
+	proc process
+	tui  bool // the interactive mode, not -p
+	// printWhy: why a -p run is -p (printWhy, or the interactive mode not
+	// starting); printOnce: for one turn's sake (an image or a message the
+	// interactive mode didn't take), the conversation's next turn not
+	printWhy  string
+	printOnce bool
+	resumed   bool          // it resumed a suspended session (suspend.go)
+	listed    chan struct{} // closed once Claude Code has listed the tools
+	lonce     sync.Once
+	events    chan event
+	dead      chan struct{}
+	stderr    *tail
 
 	mu            sync.Mutex
 	state         int

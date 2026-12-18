@@ -43,6 +43,7 @@ func (m *Manager) Resume(ctx context.Context, id string) (Meta, error) {
 	if err := CheckSessionDir(meta); err != nil {
 		return Meta{}, err
 	}
+	poolNow(&meta) // a direct Claude Code or Codex session of 0.0.22: on through the pool
 	a, ok := m.reg.Get(meta.Agent)
 	if !ok {
 		return Meta{}, fmt.Errorf("unknown agent %q", meta.Agent)
@@ -123,6 +124,7 @@ func (m *Manager) Sessions() ([]Meta, error) {
 				meta.Outage = lostOutage(meta)
 			}
 		}
+		poolNow(&meta) // shown as it goes on when resumed (not saved here)
 		list = append(list, m.withSignInNow(m.termStatus(meta)))
 	}
 	if r != nil {
@@ -158,6 +160,7 @@ func (m *Manager) Session(id string) (Meta, error) {
 			meta.Outage = lostOutage(meta)
 		}
 	}
+	poolNow(&meta)
 	return m.withSignInNow(m.termStatus(meta)), nil
 }
 

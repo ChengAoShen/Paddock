@@ -376,6 +376,9 @@ func (svc *approvalSvc) always(a Approval, req AnswerRequest) (d, rule, why stri
 	if err != nil {
 		return d, "", "", err
 	}
+	if decision == "reject" {
+		svc.m.rulesChanged() // rulecheck.go
+	}
 	return once, saved.ID, "", nil
 }
 
@@ -581,6 +584,8 @@ func AnswerPolicy(a Approval, by, agent, decision string) error {
 			return errors.New("refused: a request for another permission mode is the person's to answer")
 		case a.ext != nil || a.Type != ApprovalPermission && a.Type != ApprovalQuestion:
 			return errors.New("refused: only permission requests and questions are yours to answer")
+		case a.Question != nil && a.Question.Source == SourceClaudeCode:
+			return errors.New("refused: Claude Code's own question is the person's to answer")
 		case !once:
 			return errors.New("refused: answer once (allow or reject); rules are the person's")
 		}

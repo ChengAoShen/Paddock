@@ -109,22 +109,32 @@ func waitUntil(t *testing.T, what string, d time.Duration, ok func() bool) {
 
 func pairedState(t *testing.T, id string) (online bool, route string) {
 	t.Helper()
+	online, route, listed := pairedListed(t, id)
+	if !listed {
+		t.Fatalf("device %s not listed", id)
+	}
+	return online, route
+}
+
+// pairedListed is pairedState that says whether the device is listed at
+// all (a revoked one leaves the list, 0.0.23).
+func pairedListed(t *testing.T, id string) (online bool, route string, listed bool) {
+	t.Helper()
 	ds, err := localPaired(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, d := range ds {
 		if d.ID == "dev:"+id {
-			return d.Online, d.Route
+			return d.Online, d.Route, true
 		}
 	}
-	t.Fatalf("device %s not listed", id)
-	return false, ""
+	return false, "", false
 }
 
 // The app hosts the Hub on "This machine": Devices › Pair a device makes
 // a code that pairs over the LAN at once, the list shows the device
-// online, revoking disconnects it, and switching the source away stops
+// online, revoking takes it off the list, and switching the source away stops
 // the Hub (releasing hub.lock).
 func TestAppHubLAN(t *testing.T) {
 	home := appTestHome(t)
@@ -150,7 +160,7 @@ func TestAppHubLAN(t *testing.T) {
 	if err := sh.RevokeDevice("dev:" + rec.DeviceID); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "revoked device offline", time.Second, func() bool { on, _ := pairedState(t, rec.DeviceID); return !on })
+	waitUntil(t, "revoked device off the list", time.Second, func() bool { _, _, listed := pairedListed(t, rec.DeviceID); return !listed })
 
 	setHubHosting(false) // the source switched away from This computer
 	waitUntil(t, "hub to stop", 5*time.Second, func() bool { _, held := hubserve.Holder(home); return !held })

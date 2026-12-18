@@ -149,7 +149,7 @@ func (m *Manager) openTerm(ctx context.Context, o TermOpen) (*Term, error) {
 		}
 		return nil, notFound(fmt.Errorf("no terminal %s in session %s", o.Name, o.Session))
 	}
-	if _, err := m.StartTerminal(ctx, o.Session, TermRequest{Name: o.Name, Cols: o.Cols, Rows: o.Rows, SignIn: o.SignIn, Home: o.Home}); err != nil {
+	if _, err := m.StartTerminal(ctx, o.Session, TermRequest{Name: o.Name, Cols: o.Cols, Rows: o.Rows}); err != nil {
 		return nil, err
 	}
 	if t = m.term(o.Session, o.Name); t == nil {

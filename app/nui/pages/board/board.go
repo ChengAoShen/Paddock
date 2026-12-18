@@ -56,10 +56,10 @@ func asleepHidden(c *ui.Context, p *nui.Page, n int) {
 	})
 }
 
-func graphView(c *ui.Context, p *nui.Page, agents []client.Agent, onClose func()) {
+func graphView(c *ui.Context, p *nui.Page, agents []client.Agent, stopped map[string]bool, onClose func()) {
 	k := nui.Tok(c)
 	ui.Box(c).Grow(1).MinHeight(0).Children(func() {
-		graph.View(c, p, agents)
+		graph.View(c, p, agents, stopped)
 		if onClose != nil {
 			b := nui.Glass(c, ui.ButtonBase(c).Absolute().Top(12).Right(12).Size(44, 44).Radius(22).Center()).
 				Background(over(k.GlassBG, k.WindowTint)).TextColor(k.Text).Label(nui.T("Close")).ZIndex(20)
@@ -211,22 +211,11 @@ func view(c *ui.Context, p *nui.Page) {
 					showAsleep := graph.CurrentPrefs(p.App).ShowAsleep ||
 						containsStr(f.Status, "stopped") ||
 						graph.SearchQuery(p.App) != ""
-					graphAgents, hiddenAsleep := graph.FilterAsleep(all, w.Attention, showAsleep)
-					// drafts are the Graph's alone (graph/prefs.go): with any, it
-					// draws, so one the "＋ New" menu made here shows
-					if len(graphAgents) == 0 && hiddenAsleep > 0 && len(w.Drafts) == 0 {
-						ui.Column(c).Grow(1).PaddingTop(64).Children(func() {
-							nui.Empty(c, nui.T("All agents are asleep"), func() {
-								if nui.Btn(c, nui.T("Show {0} asleep", hiddenAsleep), "moon", nui.BtnDefault, nui.BtnSm).Clicked() {
-									graph.SetPrefs(p.App, func(pr *graph.Prefs) { pr.ShowAsleep = true })
-								}
-							})
-						})
-						graph.NewMenuHost(c, p)
-					} else {
-						graphView(c, p, graphAgents, nil)
-						asleepHidden(c, p, hiddenAsleep)
-					}
+					// Teams all asleep stay, in the folded Stopped region
+					// (graph.FilterAsleep): a stopped project never vanishes.
+					graphAgents, stopped, hiddenAsleep := graph.FilterAsleep(all, w.Attention, showAsleep)
+					graphView(c, p, graphAgents, stopped, nil)
+					asleepHidden(c, p, hiddenAsleep)
 					toolbar(c, p, w, f, viewName, !docked, hiddenAsleep)
 					return
 				}
@@ -711,7 +700,7 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 					in = append(in, a)
 				}
 			}
-			in, hidden := graph.FilterAsleep(in, w.Attention, graph.CurrentPrefs(p.App).ShowAsleep)
+			in, stopped, hidden := graph.FilterAsleep(in, w.Attention, graph.CurrentPrefs(p.App).ShowAsleep)
 			// The bar's back button closes it; without that bar, a button does.
 			var onClose func()
 			if !p.SystemBar {
@@ -723,7 +712,7 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 					}
 				}
 			}
-			graphView(c, p, in, onClose)
+			graphView(c, p, in, stopped, onClose)
 			asleepHidden(c, p, hidden)
 		})
 		return

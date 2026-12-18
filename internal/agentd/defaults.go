@@ -47,11 +47,13 @@ func (m *Manager) SetDefault(agent string, v agentcfg.Default) (agentcfg.Default
 //
 // The way the session reaches its models is settled here too, once, so a
 // node given the request keeps it rather than deciding again from its own
-// defaults: a request naming one (Pool, Direct, Only) keeps it; otherwise
-// the model decides (0.0.22, direct by default): another vendor's model or
-// a group goes through the gateway, the program's own models go direct
-// (its own vendor's pool ref is run as its own model), unless the agent
-// was set up on the pool before (Default.Pool: kept as it was).
+// defaults: Claude Code and Codex (launch-wired) always go through the
+// pool unless held to their vendor's accounts (Only); a Direct in the
+// defaults or the request is read and dropped (0.0.23: no direct way for
+// them). Any other program keeps a request's way (Pool, Direct, Only);
+// otherwise it goes direct on its own sign-in unless set up on the pool
+// (Default.Pool, or its own config wired to the gateway), and a model only
+// the pool serves goes through the pool.
 func (m *Manager) fillDefaults(req CreateRequest) CreateRequest {
 	req.Agent = CanonicalID(req.Agent)
 	d, err := m.Defaults()
@@ -67,6 +69,12 @@ func (m *Manager) fillDefaults(req CreateRequest) CreateRequest {
 	asked := req.Model
 	req.Model, req.Mode, req.Effort = d.Fill(req.Agent, req.Model, req.Mode, req.Effort)
 	v := d[req.Agent]
+	if agentcfg.AlwaysPool(req.Agent) {
+		v.Direct, req.Direct = false, false
+		if req.Only == "" {
+			req.Pool = true
+		}
+	}
 	if asked == "" && agentcfg.PoolRef(req.Agent, req.Model) && (req.Direct || req.Only != "" || (!req.Pool && v.Direct)) {
 		// The default's model is the pool's, but the session does not go
 		// through the pool (a default left from before it was set direct):
@@ -80,8 +88,6 @@ func (m *Manager) fillDefaults(req CreateRequest) CreateRequest {
 			req.Pool = true
 		case v.Pool && !v.Direct, !v.Direct && m.configWired(req.Agent):
 			req.Pool = true
-		case agentcfg.OwnRef(req.Agent, req.Model):
-			req.Direct, req.Model = true, agentcfg.OwnModel(req.Agent, req.Model)
 		default:
 			req.Direct = true
 		}

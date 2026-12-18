@@ -146,7 +146,7 @@ func TestSnapshotBackgroundNeedsLiveProgram(t *testing.T) {
 		if got := teamState(store.Team{}, []agents.Agent{a}, false); got != c.want {
 			t.Errorf("%s with %d background: team %q, want %q", c.status, c.bg, got, c.want)
 		}
-		task := agents.TaskState([]agents.Agent{a}, false, false)
+		task := agents.TaskState([]agents.Agent{a}, false)
 		if (task == agents.Running) != (c.want == "working") {
 			t.Errorf("%s with %d background: task %s", c.status, c.bg, task)
 		}

@@ -132,7 +132,7 @@ func TestRunnerFiresDueEventsOnce(t *testing.T) {
 		t.Fatalf("fired again: %v", again)
 	}
 	got, _ := s.Deadline(due.ID)
-	if (got.Status != store.DeadlineRunning && got.Status != store.DeadlineReview) || got.RunID == "" || got.FiredAt.IsZero() {
+	if (got.Status != store.DeadlineRunning && got.Status != store.DeadlineDone) || got.RunID == "" || got.FiredAt.IsZero() {
 		t.Fatalf("due event: %+v", got)
 	}
 	if got, _ := s.Deadline(later.ID); got.Status != store.DeadlinePending {
@@ -145,10 +145,10 @@ func TestRunnerFiresDueEventsOnce(t *testing.T) {
 	if rt.treeCount() != 1 {
 		t.Fatalf("trees = %d: an event started a new team", rt.treeCount())
 	}
-	// Its run ends: the event goes to review.
-	waitUntil(t, "the event in review", 5*time.Second, func() bool {
+	// Its run ends: the event is done (no review stage since 0.0.23).
+	waitUntil(t, "the event done", 5*time.Second, func() bool {
 		r.Tick(context.Background())
 		ev, _ := s.Deadline(due.ID)
-		return ev.Status == store.DeadlineReview || ev.Status == store.DeadlineFailed
+		return ev.Status == store.DeadlineDone || ev.Status == store.DeadlineFailed
 	})
 }

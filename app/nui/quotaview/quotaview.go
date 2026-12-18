@@ -46,9 +46,6 @@ func Source(w *client.Workspace, a client.Account) string {
 		return nui.T("Another machine's pool, on the local network")
 	}
 	s := cmp.Or(nui.VendorName(a.Kind, ""), a.Provider)
-	if ps, ok := client.ProgramSignInOf(a.Kind); ok {
-		s = ps.Name // a program's own sign-in ("home-kimi")
-	}
 	if m := SignedOn(w, a); m != "" {
 		s += " · " + nui.T("Signed in on {0}", m)
 	}
@@ -147,7 +144,7 @@ func detail(c *ui.Context, p *nui.Page, w *client.Workspace, a client.Account, o
 		}
 		if line, raw := UsageNote(w, a); line != "" {
 			col := k.Text3
-			if a.Error != "" {
+			if a.Error != "" && !SignInExpired(a) {
 				col = k.RedFG
 			}
 			note := ui.Text(c, line).FontSize(nui.FSXs).TextColor(col)
@@ -370,6 +367,9 @@ func UsageNote(w *client.Workspace, a client.Account) (line, raw string) {
 		hub = w.Hub.Name
 	}
 	switch {
+	case SignInExpired(a):
+		// the account still serves: its sign-in renews on its next run
+		return nui.T("Usage can't be read for now · it picks up again the next time the account is used"), a.Error
 	case a.Error != "":
 		plain, raw := nui.PlainError(a.Error)
 		if raw == "" {

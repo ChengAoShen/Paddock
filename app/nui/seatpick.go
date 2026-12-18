@@ -813,9 +813,9 @@ func SeatMenu(c *ui.Context, w *client.Workspace, s Seat, query *string) (SeatMo
 		return 1
 	}
 	sort.SliceStable(groups, func(i, j int) bool { return rank(groups[i]) < rank(groups[j]) })
-	// Two parts (0.0.22): the program's own models, direct on its own
-	// accounts, and the other vendors' and the groups, through the gateway.
-	split := client.RoutesByModel(a.Program)
+	// One list: Claude Code and Codex reach every model through the pool
+	// (0.0.23); the 0.0.22 split into own (direct) and via gateway is gone.
+	split := false
 	viaGateway := func(g *group) bool {
 		return split && len(g.items) > 0 && (g.items[0].Pool || client.Borrowed(a.Program, g.items[0].ID))
 	}
@@ -867,9 +867,9 @@ func SeatMenu(c *ui.Context, w *client.Workspace, s Seat, query *string) (SeatMo
 			src, fg, bg := T("Subscription"), k.Text3, k.Well
 			switch {
 			case split && !m.Other && (m.Pool || client.Borrowed(m.Program, m.ID)):
-				src, fg, bg = T("Via gateway"), k.AccentInk, k.AccentSoft
+				src, fg, bg = T("Quota pool"), k.AccentInk, k.AccentSoft
 			case split && !m.Other:
-				src = T("Direct")
+				src = T("Own sign-in")
 			case m.Pool || client.PoolRef(m.Program, m.ID):
 				src, fg, bg = T("Pool"), k.AccentInk, k.AccentSoft
 			}
@@ -894,11 +894,11 @@ func SeatMenu(c *ui.Context, w *client.Workspace, s Seat, query *string) (SeatMo
 		for _, g := range groups {
 			if split && !viaGateway(g) && !ownShown {
 				ownShown = true
-				section("own", T("Own (direct)"))
+				section("own", T("Its own models"))
 			}
 			if split && viaGateway(g) && !gwShown {
 				gwShown = true
-				section("gateway", T("Other vendors (via gateway)"))
+				section("gateway", T("Other vendors' models (quota pool)"))
 			}
 			right := ""
 			if g.key != "group" && g.key != "automatic" {

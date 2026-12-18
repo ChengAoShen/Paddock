@@ -1,7 +1,6 @@
 package board
 
 import (
-	"context"
 	"fmt"
 	"net/url"
 	"strings"
@@ -16,18 +15,15 @@ import (
 
 // ── Columns ────────────────────────────────────────────────
 //
-// One card per task (its team), in four columns by what it needs:
-// Needs you (what exactly, with Approve and Reject for approvals), In
-// progress (the current step, how long, how many work), To accept (done
-// and not yet accepted: the report, deliverables, merges, Accept and Send
-// back), Finished (accepted, asleep, stopped: folded to one line). Built
-// on client.Summarize.
+// One card per task (its team), in three columns by what it needs
+// (0.0.23: no acceptance): Needs you (what exactly, with Approve and
+// Reject for approvals), In progress (the current step, how long, how
+// many work), Finished (done, its turn over, asleep, stopped: folded to
+// one line; a done one with its report). Built on client.Summarize.
 
 // columnsState is the columns' own, kept while the app runs.
 type columnsState struct {
-	finOpen  bool   // the Finished column unfolded
-	backFor  string // the task whose "Send back" line is open
-	backText string // and its text
+	finOpen bool // the Finished column unfolded
 }
 
 // boardTasks are the tasks of the agents in view (the filters' choice),
@@ -49,7 +45,7 @@ func boardTasks(w *client.Workspace, inView []client.Agent, now time.Time) []cli
 // colsOpts shape the board's columns.
 type colsOpts struct {
 	// colW, when set, is each column's width, the row scrolling sideways
-	// (a phone: four columns do not fit across its width).
+	// (a phone: the columns do not fit across its width).
 	colW float32
 }
 
@@ -61,19 +57,18 @@ func columns(c *ui.Context, p *nui.Page, w *client.Workspace, inView []client.Ag
 	columnsView(c, p, w, inView, o)
 }
 
-// colDef is one of the four columns.
+// colDef is one of the three columns.
 type colDef struct {
 	phase, label string
 	st           client.Status
 }
 
-// colDefs are the four columns, in order (a func: the pages hold few
+// colDefs are the three columns, in order (a func: the pages hold few
 // package-level vars, TestPagesPackageVarCap).
 func colDefs() []colDef {
 	return []colDef{
 		{client.PhaseNeeds, "Needs you", client.StatusWaiting},
 		{client.PhaseWorking, "In progress", client.StatusRunning},
-		{client.PhaseAccept, "To accept", client.StatusDone},
 		{client.PhaseFinished, "Finished", client.StatusStopped},
 	}
 }
@@ -134,7 +129,6 @@ func columnsView(c *ui.Context, p *nui.Page, w *client.Workspace, inView []clien
 var emptyWords = map[string]string{
 	client.PhaseNeeds:   "Nothing waits for you",
 	client.PhaseWorking: "No team at work",
-	client.PhaseAccept:  "Nothing to accept",
 }
 
 // finishedToday counts the finished tasks that ended today.
@@ -212,10 +206,11 @@ func taskCard(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSumm
 			needsBody(c, p, w, s)
 		case client.PhaseWorking:
 			workingBody(c, s)
-		case client.PhaseAccept:
-			acceptBody(c, p, w, s)
 		default:
 			ui.Text(c, finishedWord(w, s)).FontSize(nui.FSXs).TextColor(k.Text2)
+			if s.Report != "" {
+				ui.Text(c, s.Report).FontSize(nui.FSXs).LineHeight(1.4).TextColor(k.Text2).MaxLines(3).Tooltip(s.Report)
+			}
 			resumeRow(c, p, w, s)
 		}
 		memberRow(c, p, w, s)
@@ -239,7 +234,7 @@ func cardTime(s client.TaskSummary, now time.Time) string {
 	switch {
 	case s.Phase == client.PhaseWorking && !s.Since.IsZero():
 		return elapsed(now.Sub(s.Since))
-	case s.Phase == client.PhaseAccept || s.Phase == client.PhaseFinished:
+	case s.Phase == client.PhaseFinished:
 		return nui.Ago(s.Ended)
 	}
 	return ""
@@ -281,13 +276,8 @@ func NeedText(n client.NeedItem) string {
 }
 
 func needsBody(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSummary) {
-	items := client.AttentionForTask(w, s.Task.ID)
-	_, _, _, _, reviews := client.AttentionCounts(items)
-	for _, item := range items {
+	for _, item := range client.AttentionForTask(w, s.Task.ID) {
 		nui.AttentionRow(c, p, item)
-	}
-	if reviews > 0 && s.ReportStatus == "done" {
-		acceptBody(c, p, w, s)
 	}
 }
 
@@ -318,77 +308,10 @@ func workingBody(c *ui.Context, s client.TaskSummary) {
 	}
 }
 
-func acceptBody(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSummary) {
-	k := nui.Tok(c)
-	if s.Report != "" {
-		ui.Text(c, s.Report).FontSize(nui.FSXs).LineHeight(1.4).TextColor(k.Text2).MaxLines(3).Tooltip(s.Report)
-	} else {
-		nui.Faint(c, nui.T("Its turn is over; no report"))
-	}
-	ui.Row(c).Gap(6).Wrap().Children(func() {
-		if s.ReportStatus == "done" {
-			nui.Pill(c, nui.T("Reported done"), nui.ToneOK)
-		}
-		if s.Merged > 0 {
-			nui.Pill(c, nui.T("{0} merged", s.Merged), nui.ToneAccent)
-		}
-	})
-	if !nui.Can(w, "approve") {
-		return
-	}
-	id := s.Task.ID
-	// Wraps: in English "Send back to its lead" is wider than a column
-	// leaves beside Accept (it was cut to "Send back to i").
-	ui.Row(c).Gap(6).Wrap().Children(func() {
-		if nui.Btn(c.Key("acc"+id), nui.T("Accept"), "checkmark", nui.BtnPrimary, nui.BtnXs).Clicked() {
-			acceptTask(p, id, true)
-		}
-		if nui.Can(w, "full") && nui.Btn(c.Key("back"+id), nui.T("Send back to its lead"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
-			if pageStateOf(p.App).st.cols.backFor == id {
-				pageStateOf(p.App).st.cols.backFor = ""
-			} else {
-				pageStateOf(p.App).st.cols.backFor, pageStateOf(p.App).st.cols.backText = id, ""
-			}
-		}
-	})
-	if pageStateOf(p.App).st.cols.backFor != id {
-		return
-	}
-	// Send back: one line to the lead, which takes the task up again.
-	kit.Field(c, ui.Row(c).Height(30).Gap(4).Padding(0, 4, 0, 10), nui.RTile).Children(func() {
-		in := ui.TextInput(c, &pageStateOf(p.App).st.cols.backText).Placeholder(nui.T("What should the lead change?")).Label(nui.T("Send back to the lead")).
-			FontSize(nui.FSXs).Grow(1).MinWidth(0).Background(ui.Transparent).Border(0, ui.Transparent)
-		send := in.Submitted()
-		if nui.IconBtn(c, "arrow.up", nui.T("Send back to the lead"), 12).Clicked() {
-			send = true
-		}
-		if text := strings.TrimSpace(pageStateOf(p.App).st.cols.backText); send && text != "" {
-			p.App.Do(func(ctx context.Context, src client.Source) error {
-				ops, ok := src.(client.TeamAPI)
-				if !ok {
-					return client.ErrUnsupported
-				}
-				return ops.SendTeam(ctx, id, "", text)
-			}, func() { pageStateOf(p.App).st.cols.backFor, pageStateOf(p.App).st.cols.backText = "", "" })
-		}
-	})
-}
-
-// acceptTask marks a task accepted (验收) on the Hub, or takes it back.
-func acceptTask(p *nui.Page, id string, on bool) {
-	p.App.Do(func(ctx context.Context, s client.Source) error {
-		a, ok := s.(client.TeamAPI)
-		if !ok {
-			return client.ErrUnsupported
-		}
-		return a.AcceptTask(ctx, id, on)
-	}, nil)
-}
-
 // resumeRow: a stopped lead (not asleep) waits to be resumed: Resume, or
 // for a conversation handed off, the one that took over.
 func resumeRow(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSummary) {
-	if s.Accepted || !nui.Can(w, "full") {
+	if !nui.Can(w, "full") {
 		return
 	}
 	for _, a := range client.TeamOf(w, s.Task.ID) {
@@ -408,22 +331,27 @@ func resumeRow(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSum
 	}
 }
 
+// finishedWord says how a finished task ended: done (its lead reported
+// so), asleep, stopped, or its turn over with no report.
 func finishedWord(w *client.Workspace, s client.TaskSummary) string {
-	if s.Accepted {
-		return nui.T("Accepted")
+	if s.ReportStatus == "done" {
+		return nui.T("Done")
 	}
 	asleep := false
 	for _, a := range client.TeamOf(w, s.Task.ID) {
 		asleep = asleep || a.Asleep
 	}
-	if asleep {
+	switch {
+	case asleep:
 		return nui.T("Asleep")
+	case s.Task.State == client.StStopped:
+		return nui.T("Stopped")
 	}
-	return nui.T("Stopped")
+	return nui.T("Its turn is over; no report")
 }
 
 // memberRow: the team's members as small marks with their status dots;
-// a click opens that member's conversation. Accepted tasks get an Undo.
+// a click opens that member's conversation.
 func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSummary) {
 	k := nui.Tok(c)
 	ui.Row(c).Gap(4).Wrap().MarginTop(2).Children(func() {
@@ -463,11 +391,6 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSum
 		}
 		ui.Spacer(c)
 		deliverablesPill(c, p, s)
-		if s.Accepted && nui.Can(w, "approve") {
-			if nui.Btn(c.Key("undo"+s.Task.ID), nui.T("Undo accept"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
-				acceptTask(p, s.Task.ID, false)
-			}
-		}
 	})
 }
 

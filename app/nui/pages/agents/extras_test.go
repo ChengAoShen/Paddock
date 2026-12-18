@@ -14,7 +14,8 @@ func TestDraftApplyExtras(t *testing.T) {
 	nui.SetLang("en")
 	claude := client.AgentCaps{OutputStyle: true, Tools: true, HooksOff: true}
 	d := newDraft(client.AgentDefault{}, claude)
-	d.style, d.allow, d.allowIn, d.deny, d.hooksOff = "Concise", []string{"WebSearch"}, " Bash(git diff:*) ", []string{"Edit"}, true
+	// A rule still in its box is not one yet (Add makes it one): not saved.
+	d.style, d.allow, d.allowIn, d.deny, d.hooksOff = "Concise", []string{"WebSearch", "Bash(git diff:*)"}, "Read", []string{"Edit"}, true
 	got, err := d.apply(client.AgentDefault{}, claude, false, false)
 	if err != nil || got.OutputStyle != "Concise" || !reflect.DeepEqual(got.AllowedTools, []string{"WebSearch", "Bash(git diff:*)"}) ||
 		!reflect.DeepEqual(got.DisallowedTools, []string{"Edit"}) || !got.HooksOff {

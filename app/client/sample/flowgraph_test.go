@@ -91,23 +91,13 @@ func TestFoldFlowFromConfiguration(t *testing.T) {
 	if !g.Configured || g.Requests != 0 || len(g.Links) == 0 {
 		t.Fatalf("configured %v, %d requests, %d links", g.Configured, g.Requests, len(g.Links))
 	}
-	// A direct conversation is drawn as it is (it runs): its asker and
-	// its account are not faint; the rest is the setup's.
-	direct := map[string]bool{}
-	for _, l := range g.Links {
-		if l.Direct {
-			direct[l.From], direct[l.To] = true, true
-		}
-	}
-	if !direct["a:a-backend"] || !direct["c:codex/pro"] {
-		t.Errorf("the direct conversation is not drawn: %v", g.Links)
-	}
+	// Nothing routed: all of it is the setup's, faint.
 	for c := range g.Cols {
 		if len(g.Cols[c]) == 0 {
 			t.Errorf("column %d empty", c)
 		}
 		for _, n := range g.Cols[c] {
-			if !n.Faint && !direct[n.ID] {
+			if !n.Faint {
 				t.Errorf("%s not faint", n.ID)
 			}
 		}

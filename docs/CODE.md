@@ -40,7 +40,7 @@
 ## 每个程序的代码在哪
 
 - **目录和接入**：`internal/agentcfg` 里一个程序一个文件，以它的 id 命名（`claude.go`、`codex.go`、`kimi.go`、`opencode.go`……）：怎么找到和安装它、配置在哪、怎么说 ACP、怎么把它的配置指向网关、只告诉它的那些话、它的能力记录（`Can`），以及 agentd 怎么把它当对话跑（启动命令、权限模式对照 `Modes`、终端界面 `TUI`、自带驱动 `Native`（有它就只经它跑）、启动环境；类型在 `launch.go`）。`catalog.go` 放类型和列表，`wirings.go` 放接入的总表和共用部分。`version.go` 放版本比较和各程序的最低版本检查（`Agent.Min`，开对话前由 `agentd` 调用，见 AGENTS.md）。程序清单只有这一份：`agentd.Builtins` 是从它读出来的，agentd 自己不再列程序。见 [AGENTS.md](AGENTS.md)。
-- **Paddock 自己的驱动**（对外是 ACP）：`internal/native/claude`（Claude Code：订阅账号默认「省额度」，在伪终端里跑它真正的交互模式，审批经 hooks 回到 Paddock，`tui.go`；「兼容」跑 `-p` stream-json；`caps.go` 按版本决定用哪些新参数，`catchup.go` 补上 Paddock 关着时跑完的内容；选哪种、退回和退避在 `runmode.go`；量两种的用量用 `tools/measure/claude-modes.sh`）和 `internal/native/codex`（Codex 的 app-server）。这两个程序的对话只经它们跑，没有适配器（原因见 [AGENTS.md](AGENTS.md)）。
+- **Paddock 自己的驱动**（对外是 ACP）：`internal/native/claude`（Claude Code：跑 `-p` stream-json；`caps.go` 按版本决定用哪些新参数，`catchup.go` 补上 Paddock 关着时跑完的内容，`rulehook.go` 用 `PreToolUse` 查「总是拒绝」规则；0.0.22 的「省额度」伪终端驱动 0.0.23 删掉了）和 `internal/native/codex`（Codex 的 app-server）。这两个程序的对话只经它们跑，没有适配器（原因见 [AGENTS.md](AGENTS.md)）。
 - **Codex 的模型目录**：`internal/codexcat`。**Claude 订阅**：`internal/claudebridge`（把 Claude Code 当成模型来源，只给经网关的请求用，只有 `gateway` 和 `providers` 能引用它，`layers_test.go` 检查）和 `internal/providers/claude*.go`。读 Claude 的登录在 `internal/claudeauth`。
 - **厂商**：`internal/providers` 里一个订阅厂商一个文件（`claude.go`、`codex.go`、`copilot.go`、`google.go`、`grok.go`），API Key 的预设在 `presets.go`。
 

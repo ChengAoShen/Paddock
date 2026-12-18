@@ -44,6 +44,3 @@ attention approval:ap-8 approval needs-you=true
 attention approval:ap-4 approval needs-you=true
 attention approval:ap-1 approval needs-you=true
 attention blocked:a-pv-kimi blocked needs-you=true
-attention review:team:t-watch-pr review needs-you=false
-attention review:team:t-flaky review needs-you=false
-attention review:team:t-retry review needs-you=false

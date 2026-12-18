@@ -13,7 +13,7 @@ import (
 	"paddock/internal/store"
 )
 
-// Agent names (docs/archive/CONCEPTS-愿景-2026-11.md §3): every agent, sub-agents included, has a
+// Agent names (CONCEPTS-愿景-2026-11 (git history) §3): every agent, sub-agents included, has a
 // name a person recognizes, like 后端, 测试 or 代码审查 — never a vendor
 // or an id. Where a name comes from, in order: the person (NameUser), the
 // delegating agent (delegate's name, NameDelegate), generated once from
@@ -367,11 +367,12 @@ func (h *Hub) subagentNaming(row store.Session, id string, prev store.Session, w
 func isASCIILetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
 
 // defaultLeadName is a team lead's name when the person gives none, in
-// the app's language: 主控 in Chinese, lead otherwise. The Hub keeps it as
+// the app's language: 负责人 in Chinese (主控 before 0.0.23), lead
+// otherwise. The Hub keeps it as
 // it is shown; the pages do not translate names.
 func defaultLeadName(lang string) string {
 	if lang == "zh" {
-		return "主控"
+		return "负责人"
 	}
 	return "lead"
 }
@@ -379,7 +380,7 @@ func defaultLeadName(lang string) string {
 // systemLeadName is a lead name the Hub gave (defaultLeadName), in any
 // language.
 func systemLeadName(name string) bool {
-	return strings.EqualFold(name, "lead") || name == "主控"
+	return strings.EqualFold(name, "lead") || name == "负责人" || name == "主控"
 }
 
 // sessionLang is the language the person writes to session id in ("zh",

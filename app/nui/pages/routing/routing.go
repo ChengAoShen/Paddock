@@ -131,9 +131,10 @@ func sectHead(c *ui.Context, label string) ui.Element {
 func recentRequests(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 	k := nui.Tok(c)
 	card := kit.Card(c).Gap(4)
-	if !p.Phone {
+	if !p.Phone && len(w.RouteLog) > 0 {
 		// A bounded card that scrolls inside, so the page is no longer than
-		// the flow and the groups with 200 rows under them.
+		// the flow and the groups with 200 rows under them. Empty, it is
+		// as tall as its note.
 		_, wh := c.Size()
 		card.Height(min(720, max(420, wh*0.7)))
 	}
@@ -145,9 +146,7 @@ func recentRequests(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) 
 			}
 		})
 		if len(w.RouteLog) == 0 {
-			nui.Empty(c, nui.T("No routing log"), func() {
-				ui.Text(c, nui.T("Requests show here as agents work")).TextAlign(ui.Center)
-			})
+			nui.Faint(c, nui.T("Requests show here as agents work"))
 			return
 		}
 		if p.Phone {

@@ -167,7 +167,11 @@ func (svc *approvalSvc) putApprovalRule(x ApprovalRule) (ApprovalRule, error) {
 		x.Tool == "" && x.Kind == "" && x.Command == "" && x.Dir == "" && x.URL == "" {
 		return x, badRequest(errors.New("a rule must say something (agent, project, device, session, team, task, tool, kind, command, dir or url)"))
 	}
-	return rs.PutApprovalRule(x)
+	saved, err := rs.PutApprovalRule(x)
+	if err == nil {
+		svc.m.rulesChanged() // rulecheck.go
+	}
+	return saved, err
 }
 
 // ruleFields are the names a rule body may carry.
@@ -201,6 +205,7 @@ func (svc *approvalSvc) deleteApprovalRule(id string) error {
 		}
 		return err
 	}
+	svc.m.rulesChanged() // rulecheck.go
 	return nil
 }
 

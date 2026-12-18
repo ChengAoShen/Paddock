@@ -55,7 +55,7 @@ func mockMachines(s *mockState, now time.Time) {
 		w.Agents = append(w.Agents, a)
 		s.sessions[a.ID] = s.buildSession(a, now, "")
 	}
-	add(client.Agent{ID: "a-rk-lead", Name: "主控", Role: client.RoleLead, Program: "claude", ProgramName: "Claude Code", Icon: "claudecode", Model: "claude-opus-5-5", ModelIcon: "claude",
+	add(client.Agent{ID: "a-rk-lead", Name: "负责人", Role: client.RoleLead, Program: "claude", ProgramName: "Claude Code", Icon: "claudecode", Model: "claude-opus-5-5", ModelIcon: "claude",
 		Device: mac, Status: client.StatusRunning, Activity: "Reading the round 2 metrics", Turns: 7, TokensIn: 182_000, TokensOut: 14_000, CostUSD: 2.31})
 	add(client.Agent{ID: "a-rk-train", ParentID: "a-rk-lead", Name: "训练实验", Role: client.RoleWorker, Program: "codex", ProgramName: "Codex", Icon: "codex", Model: "gpt-6.2-sol", ModelIcon: "openai",
 		Device: gpu, Status: client.StatusRunning, Activity: "Epoch 3/8 · loss 0.214", Turns: 12, TokensIn: 96_000, TokensOut: 8_000, CostUSD: 1.12})

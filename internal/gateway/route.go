@@ -29,6 +29,10 @@ type attemptErr struct {
 	// and the provider's other accounts, which go the same way, are not
 	// asked: magpie's unreached).
 	busy, canceled, unreached bool
+	// question: the account's Claude Code asks the person something
+	// (claudebridge question.go): the turn ends, told so; no account rests
+	// and no other is tried
+	question bool
 }
 
 // slot is one account of one target: the unit routing orders.
@@ -328,6 +332,13 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 			writeError(w, in.format, http.StatusServiceUnavailable, "overloaded_error", "every Claude Code process on the Hub is busy; try again shortly")
 			return
 		}
+		if aerr != nil && aerr.question {
+			entry.at(s)
+			entry.Status, entry.Reason = http.StatusBadRequest, "Claude Code asks the person a question"
+			w.Header().Set("X-Should-Retry", "false")
+			writeError(w, in.format, http.StatusBadRequest, "invalid_request_error", aerr.msg)
+			return
+		}
 		if aerr != nil && aerr.canceled {
 			// The agent went away: nobody failed (no rest, no refusal).
 			entry.at(s)
@@ -463,6 +474,14 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 		entry.Status, entry.Reason = http.StatusServiceUnavailable, OwnLoginOut
 		w.Header().Set("X-Should-Retry", "false")
 		writeError(w, in.format, http.StatusServiceUnavailable, "api_error", msg)
+		return
+	}
+	if last == nil && noAccount(targets) {
+		// No account at all, and no own login kept out: retrying will
+		// not help, adding one will.
+		entry.Status, entry.Reason = http.StatusServiceUnavailable, NoAccount
+		w.Header().Set("X-Should-Retry", "false")
+		writeError(w, in.format, http.StatusServiceUnavailable, "api_error", NoAccount)
 		return
 	}
 	if last == nil {

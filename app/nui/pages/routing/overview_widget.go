@@ -206,7 +206,7 @@ func routesWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 	if ww >= 4 && hh >= 2 {
 		paths := topPaths(w, g, widgetWindow, 3*hh)
 		if len(paths) == 0 {
-			nui.Note(c, nui.T("No requests routed today."))
+			kit.WidgetEmpty(c, p.Phone, nui.T("No requests routed today."))
 			return
 		}
 		cg := compactGraph(g, paths)
@@ -236,7 +236,7 @@ func routesWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 	// The list, grouped by account, busiest first.
 	paths := topPaths(w, g, widgetWindow, 50)
 	if len(paths) == 0 {
-		nui.Note(c, nui.T("No requests routed today."))
+		kit.WidgetEmpty(c, p.Phone, nui.T("No requests routed today."))
 		return
 	}
 	type group struct {

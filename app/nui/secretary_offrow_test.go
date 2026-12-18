@@ -49,8 +49,9 @@ func TestSidebarSecretaryOffRow(t *testing.T) {
 				tt := ui.NewTester(a.View, 1440, 900)
 				tt.Frame()
 				tt.Frame()
-				if !tt.HasText(nui.T("Not on")) || !tt.HasText(nui.T(c.label)) {
-					t.Fatalf("%s: the off row lacks %q and %q: %q", lang, nui.T("Not on"), nui.T(c.label), tt.Texts())
+				// the button alone: 没打开 by 打开 said it twice
+				if tt.HasText(nui.T("Not on")) || !tt.HasText(nui.T(c.label)) {
+					t.Fatalf("%s: the off row: want %q and no %q: %q", lang, nui.T(c.label), nui.T("Not on"), tt.Texts())
 				}
 				if err := tt.Click(nui.T(c.label)); err != nil {
 					t.Fatal(err)

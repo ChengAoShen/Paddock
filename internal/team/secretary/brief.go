@@ -121,7 +121,6 @@ const (
 	hintFailed   = "→ read session_summary before saying it failed, and say why. Quota, network or a crash: propose_retry. Broken code or tests: propose_review, or a message with what to fix."
 	hintConflict = "→ a merge conflict: say which files and whose branches; the person or the lead resolves it."
 	hintDeadline = "→ say how late it will be and propose a plan change (propose_plan_change) or a retry."
-	hintReview   = "→ finished work: say what was done in a line; the person accepts it on the report page; propose_review if you doubt it."
 )
 
 // hintFor is how to handle a Needs-You item.
@@ -135,8 +134,6 @@ func hintFor(it team.AttentionItem) string {
 		return hintBlocked
 	case it.Kind == team.AttentionDeadlineRisk:
 		return hintDeadline
-	case it.Kind == team.AttentionReview:
-		return hintReview
 	}
 	return ""
 }

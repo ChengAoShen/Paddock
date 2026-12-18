@@ -38,7 +38,7 @@ func TestNoteNamesWhoSentIt(t *testing.T) {
 		frames(tt, 3)
 		want := []string{"Review by Lead", "Rule · w8 接力", "Paddock: what newly needs you"}
 		if lang == "zh" {
-			want = []string{"主控 的审查", "规则 · w8 接力", "Paddock：新的待你处理事项"}
+			want = []string{"负责人 的审查", "规则 · w8 接力", "Paddock：新的待你处理事项"}
 		}
 		for _, s := range want {
 			if !tt.HasText(s) {

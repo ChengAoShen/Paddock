@@ -11,7 +11,7 @@ import (
 
 // What a task's team is doing now, for the board's columns and timeline:
 // what waits for the person, the current step, who works, how long, the
-// last report, what was delivered, merged and accepted. Built from the
+// last report, what was delivered and merged. Built from the
 // workspace the client already has.
 
 // NeedKind is what a task needs from the person.
@@ -41,12 +41,11 @@ type NeedItem struct {
 	Approval *Approval `json:"approval,omitempty"`
 }
 
-// Task phases: the board's columns.
+// Task phases: the board's three columns (0.0.23: no acceptance).
 const (
 	PhaseNeeds    = "needs"    // something waits for the person
 	PhaseWorking  = "working"  // someone works (or is queued)
-	PhaseAccept   = "accept"   // the work is over and not yet accepted
-	PhaseFinished = "finished" // accepted, or asleep or stopped
+	PhaseFinished = "finished" // the work is over: done, idle, asleep or stopped
 )
 
 // TaskSummary is what a task's team is doing now.
@@ -77,7 +76,6 @@ type TaskSummary struct {
 	Deliverables int    `json:"deliverables"`
 	Merged       int    `json:"merged"`        // members' branches merged
 	MergeWaiting int    `json:"merge_waiting"` // and waiting to be merged
-	Accepted     bool   `json:"accepted"`
 	CostUSD      float64
 	// Ended is when the work stopped (the latest update), for "finished
 	// today".
@@ -98,7 +96,7 @@ func TeamOf(w *Workspace, taskID string) []Agent {
 
 // Summarize says what a task's team is doing now.
 func Summarize(w *Workspace, t Task, now time.Time) TaskSummary {
-	s := TaskSummary{Task: t, Lead: t.Lead, Accepted: !t.Accepted.IsZero()}
+	s := TaskSummary{Task: t, Lead: t.Lead}
 	team := TeamOf(w, t.ID)
 	in := map[string]Agent{}
 	for _, a := range team {
@@ -223,7 +221,7 @@ func Summarize(w *Workspace, t Task, now time.Time) TaskSummary {
 	// The column: the task's State (the snapshot's, states.go) through
 	// agents.PhaseOf; the board puts a task with attention items under
 	// needs you on top of it (矛盾 13).
-	s.Phase = string(agents.PhaseOf(t.State, s.Accepted))
+	s.Phase = string(agents.PhaseOf(t.State))
 	return s
 }
 
@@ -236,13 +234,9 @@ func BoardSummary(w *Workspace, t Task, now time.Time) TaskSummary {
 	if HasTaskAttention(w, t.ID) { // an unread message alone is not "needs you"
 		s.Phase = PhaseNeeds
 	} else if s.Phase == PhaseNeeds {
-		switch {
-		case s.Working > 0:
+		s.Phase = PhaseFinished
+		if s.Working > 0 {
 			s.Phase = PhaseWorking
-		case s.Accepted:
-			s.Phase = PhaseFinished
-		default:
-			s.Phase = PhaseAccept
 		}
 	}
 	return s

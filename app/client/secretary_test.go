@@ -119,17 +119,31 @@ func TestSecretaryParts(t *testing.T) {
 
 // The standing grants go to the Hub as its list, and come back the same.
 func TestGrantSetWire(t *testing.T) {
-	g := GrantSet{}.With("start", 3).With("accept", 5)
-	g.AcceptReviewers = true
+	g := GrantSet{}.With("start", 3).With("review", 5)
 	b, err := json.Marshal(SecretarySettings{Grants: g})
-	if err != nil || !strings.Contains(string(b), `"grants":[{"kind":"start","per_day":3},{"kind":"accept","per_day":5,"scope":"reviewers"}]`) {
+	if err != nil || !strings.Contains(string(b), `"grants":[{"kind":"start","per_day":3},{"kind":"review","per_day":5}]`) {
 		t.Fatalf("wire: %s %v", b, err)
 	}
 	var back SecretarySettings
 	if err := json.Unmarshal(b, &back); err != nil || back.Grants != g || back.Grants.Of("retry") != 0 || !back.Grants.Any() {
 		t.Fatalf("back: %+v %v", back.Grants, err)
 	}
+	// No cap (允许) goes out as -1 and comes back as it was; 0 is not sent.
+	u := GrantSet{}.With("merge", GrantUnlimited).With("retry", 0)
+	b, err = json.Marshal(u)
+	if err != nil || string(b) != `[{"kind":"merge","per_day":-1}]` {
+		t.Fatalf("unlimited wire: %s %v", b, err)
+	}
+	var ub GrantSet
+	if err := json.Unmarshal(b, &ub); err != nil || ub != u || ub.Of("merge") != GrantUnlimited || !ub.Any() {
+		t.Fatalf("unlimited back: %+v %v", ub, err)
+	}
 	if b, _ := json.Marshal(GrantSet{}); string(b) != "[]" {
 		t.Fatalf("none: %s", b)
+	}
+	// A 0.0.22 Hub's grant to accept reports reads without error, left out.
+	var old GrantSet
+	if err := json.Unmarshal([]byte(`[{"kind":"accept","per_day":5,"scope":"reviewers"},{"kind":"goal","per_day":1}]`), &old); err != nil || old != (GrantSet{}).With("goal", 1) {
+		t.Fatalf("an old accept grant: %+v %v", old, err)
 	}
 }

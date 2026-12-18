@@ -372,12 +372,19 @@ func (a *App) pairPhoneButton(c *ui.Context, k *Tokens, w *client.Workspace) {
 }
 
 // HidePairButton is the line under the paired phones that takes the top
-// bar's button away, once one is paired.
+// bar's button away, once one is paired, and brings it back.
 func (a *App) HidePairButton(c *ui.Context) {
-	if a.settings.PairButtonOff || PairedPhones(a.Workspace()) == 0 {
+	if PairedPhones(a.Workspace()) == 0 {
+		return
+	}
+	if a.settings.PairButtonOff {
+		if Btn(c, T("Show the phone button in the top bar"), "", BtnGhost, BtnSm).Clicked() {
+			a.SaveSettings(func(s *Settings) { s.PairButtonOff = false })
+		}
 		return
 	}
 	if Btn(c, T("Hide the phone button in the top bar"), "", BtnGhost, BtnSm).Clicked() {
 		a.SaveSettings(func(s *Settings) { s.PairButtonOff = true })
+		a.Toast(T("Hidden. Show it again in Devices › Phones."))
 	}
 }

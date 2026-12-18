@@ -15,6 +15,18 @@ var ZhText = map[string]string{
 	"allow once":          "允许一次", "allow always": "始终允许", "reject once": "拒绝", "reject always": "始终拒绝",
 	"cancelled": "已取消", " (auto)": "（自动）", "Checkpoint %d": "检查点 %d", "Restored checkpoint %d": "已恢复到检查点 %d",
 	"before turn %d": "第 %d 轮之前", ": ": "：",
+	// the pool's Claude Code (agentd claudeask.go)
+	"This turn ran in Compatible mode":                    "这一轮跑在兼容模式",
+	"Claude Code is asking something: answer it to go on": "Claude Code 在问你一件事，回答后接着跑",
+	"Claude Code's question was dismissed":                "已忽略 Claude Code 的提问",
+	"Claude Code's question changed; nothing was pressed": "Claude Code 的提问变了，没有按任何键",
+	"The answer couldn't reach Claude Code":               "回答没能送到 Claude Code",
+	"reason: ":                                            "原因：",
+	"Claude Code's prompt didn't take the image":          "Claude Code 的输入框没有收下图片",
+	"Claude Code's prompt didn't take the message":        "Claude Code 的输入框没有收下这条消息",
+	"Save mode didn't start":                              "省额度没有启动",
+	"the interactive mode stalled waiting on a tool call": "交互界面等工具调用时卡住了",
+	"the image can't be pasted into Claude Code's prompt": "这张图片贴不进 Claude Code 的输入框",
 }
 
 // Translator is the fold's words in a language: "zh" Chinese, any other

@@ -99,7 +99,7 @@ func TestModePillShowsChoiceAtOnce(t *testing.T) {
 }
 
 // On a narrow desktop the bypass pill stays in the composer's row with its
-// words, never folded into the "…" with the effort (docs/TODO-整修.md U6).
+// words, never folded into the "…" with the effort (TODO-整修 (git history) U6).
 func TestBypassPillNeverFolds(t *testing.T) {
 	for _, w := range []int{360, 420, 480, 560} {
 		a, m := newApp(t, "/session/a-backend", false)

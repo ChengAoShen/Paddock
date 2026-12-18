@@ -61,21 +61,9 @@ func TestSummarizeSample(t *testing.T) {
 	}
 
 	fl := sampleSummary(t, m, "t-flaky")
-	if fl.Phase != client.PhaseAccept || fl.ReportStatus != "done" || !strings.Contains(fl.Report, "mutex") || fl.Deliverables != 1 {
+	// A done task goes straight to 已结束 (no acceptance, 0.0.23).
+	if fl.Phase != client.PhaseFinished || fl.ReportStatus != "done" || !strings.Contains(fl.Report, "mutex") || fl.Deliverables != 1 {
 		t.Fatalf("flaky %+v", fl)
-	}
-	if err := m.AcceptTask(context.Background(), "t-flaky", true); err != nil {
-		t.Fatal(err)
-	}
-	if fl = sampleSummary(t, m, "t-flaky"); fl.Phase != client.PhaseFinished || !fl.Accepted {
-		t.Fatalf("accepted flaky %+v", fl)
-	}
-	// New work reopens it.
-	if err := m.SendTeam(context.Background(), "t-flaky", "", "Also cover the retry path"); err != nil {
-		t.Fatal(err)
-	}
-	if fl = sampleSummary(t, m, "t-flaky"); fl.Accepted {
-		t.Fatal("still accepted after new work")
 	}
 
 	if d := sampleSummary(t, m, "t-docs"); d.Phase != client.PhaseFinished {

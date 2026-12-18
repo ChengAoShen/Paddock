@@ -35,7 +35,7 @@ team start flags:
   --lead AGENT       the lead's program (default claude); --lead-model, --lead-mode
   --worker A[:M]     a worker (repeatable)
   --yes              approve every permission request
-  --direct           let the agents use their vendors directly, not Paddock's gateway
+  --direct           programs other than Claude Code and Codex: their own sign-in, not the quota pool
   --quotas           send the agents through the quota pool even where a program's default is direct
   --only VENDOR      hold the agents to one vendor's own accounts through the gateway (claude, codex)
   --title T          the task's title
@@ -86,7 +86,7 @@ func runTeam(cfg *config.Config, log *slog.Logger, args []string) {
 		fs.Var(&workers, "worker", "worker agent[:model] (repeatable)")
 		yes := fs.Bool("yes", false, "approve every permission request")
 		_ = fs.Bool("gateway", true, "route the agents through Paddock's gateway (the default; see --direct)")
-		direct := fs.Bool("direct", false, "let the agents use their vendors directly instead of Paddock's gateway")
+		direct := fs.Bool("direct", false, "programs other than Claude Code and Codex: their own sign-in, not the quota pool")
 		pool := fs.Bool("quotas", false, "send the agents through the quota pool even where an agent's default is direct")
 		only := fs.String("only", "", "hold the agents to one vendor's own accounts through the gateway (claude, codex)")
 		title := fs.String("title", "", "task title")

@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -25,6 +26,11 @@ func init() {
 
 // wide is .page.wide: no bound but the panel's.
 const wide = 100000
+
+// filters are the Type dropdown's choices, English.
+var filters = [][2]string{
+	{"all", "All"}, {"subscription", "Subscriptions"}, {"coding-plan", "Coding plans"}, {"payg", "Pay-as-you-go API"}, {"local", "Local models"},
+}
 
 type state struct {
 	filter string
@@ -113,13 +119,27 @@ func view(c *ui.Context, p *nui.Page) {
 				})
 			})
 		}
+		var list []client.Account
+		for _, a := range w.Accounts {
+			if st.filter == "all" || a.Category == st.filter {
+				list = append(list, a)
+			}
+		}
+		// By shape, so the cards of a row are about as tall as each other.
+		sort.SliceStable(list, func(i, j int) bool {
+			ri, rj := quotaview.PriorityRank(quotaview.Priority(p.App, list[i])), quotaview.PriorityRank(quotaview.Priority(p.App, list[j]))
+			if ri != rj {
+				return ri < rj // 先用 first, 最后用 last, as just chosen
+			}
+			return shape(list[i]) < shape(list[j])
+		})
 		// On a joined machine the pool is the Hub's; changing it needs
 		// full permission there.
 		hub := w.Source == "hub"
 		full := quotaview.CanManage(w)
 		signs := w.Source == "live" || hub
 		whose := func() {
-			// One list, on the Hub, whichever machine shows it.
+			// One pool, on the Hub, whichever machine shows it.
 			if w.Hub.Name != "" {
 				ui.Text(c, nui.T("{0}'s pool, shared by every machine", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text2)
 			}
@@ -127,30 +147,59 @@ func view(c *ui.Context, p *nui.Page) {
 				ui.Text(c, nui.T("Managing subscriptions needs full permission on {0}", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text3)
 			}
 		}
-		// The four sections, all open (0.0.22): the accounts and their
-		// usage, how one is chosen, borrowing another vendor's model
-		// through the gateway, and where requests go.
-		sections := func() {
-			section(c, p, "① "+nui.T("Accounts and usage"), "", func() {
-				poolStats(c, w, !p.Phone)
-				ui.Spacer(c)
-				if !p.Phone {
-					refreshBtn(c, p, st)
-				}
-			})
-			accountsSection(c, p, w, st, full)
-			otherMachines(c, p, w, full)
-			section(c, p, "② "+nui.T("How accounts are chosen"), nui.T("For your own conversations, direct, and for those through the gateway alike"), nil)
-			strategySection(c, p, w, full)
-			section(c, p, "③ "+nui.T("Borrowing across vendors"),
-				nui.T("A conversation that picks another vendor's model, or an automatic group, goes through the gateway, on the same accounts"),
-				func() {
-					ui.Spacer(c)
-					nui.Part(c, p, w, "routing.borrowing.menu")
+		// One list: this machine's own logins first (in the pool or not),
+		// then the accounts signed in through Paddock and the keys.
+		var owns []client.OwnLogin
+		if st.filter == "all" || st.filter == "subscription" {
+			owns = quotaview.OwnShown(w)
+		}
+		mine := map[string]bool{}
+		for _, o := range owns {
+			if a := quotaview.OwnAccount(list, o); a != nil {
+				mine[a.ID] = true
+			}
+		}
+		card := func(a client.Account, o *client.OwnLogin) {
+			hl := st.focus == a.ID
+			scroll := st.focused == a.ID && st.scrolled != a.ID
+			if scroll {
+				st.scrolled = a.ID
+			}
+			accountCard(c.Key(a.ID), p, a, o, full, hl, scroll)
+		}
+		grid := func(fill func()) {
+			g := nui.CardGrid(c, 264, 5, 12)
+			if p.Phone {
+				g.Columns(1)
+			}
+			g.Children(fill)
+		}
+		cards := func() {
+			others := len(list) - len(mine)
+			if len(owns) > 0 {
+				groupLabel(c, nui.T("Found on this machine"))
+				grid(func() {
+					for _, o := range owns {
+						if a := quotaview.OwnAccount(list, o); a != nil {
+							card(*a, &o)
+						} else {
+							ownOutCard(c.Key("own-"+o.Provider), p, w, o, full)
+						}
+					}
 				})
-			nui.Part(c, p, w, "routing.borrowing")
-			section(c, p, "④ "+nui.T("Where requests go"), nui.T("Conversation → model → account; direct conversations go straight to their account"), nil)
-			nui.Part(c, p, w, "routing.flow")
+				if others > 0 {
+					groupLabel(c, nui.T("Added through Paddock"))
+				}
+			}
+			if others > 0 {
+				grid(func() {
+					for _, a := range list {
+						if !mine[a.ID] {
+							card(a, nil)
+						}
+					}
+				})
+			}
 		}
 		if p.Phone {
 			// Adding is a button of the page's first row, beside its own title
@@ -162,30 +211,34 @@ func view(c *ui.Context, p *nui.Page) {
 			if full {
 				showAdded(p, w)
 			}
-			sections()
+			poolStats(c, w, false)
+			cards()
+			otherMachines(c, p, w, full)
 			if full {
 				addDialog(c, p, signs)
 				quotaview.KeyEditDialog(c, p)
 			}
 			return
 		}
-		// The head (SPEC §6): the title, how many accounts and whose;
-		// Import… and Add subscription at its end.
+		// The page's head; under it its one row of the filter, the figures
+		// and the actions.
+		// The head (SPEC §6): the title and whose pool; Import… and Add
+		// subscription at its end. How many accounts is the figures' row's
+		// (10 个订阅账号 over 10 账号 said it twice).
 		sub := func() {
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, nui.T("{0} subscription accounts", len(w.Accounts))).TextColor(k.Text2)
-				whose()
-			})
+			ui.Column(c).Gap(2).Children(whose)
 		}
 		nui.PageHeadBy(c, nui.T("Quotas"), sub, func() {
 			st.external.button(c, p, w)
 			if full && nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnMd).Shrink(0).Clicked() {
 				p.Go(p.Route.Path() + "?add=1")
 			}
-		}).Shrink(0).MarginBottom(0).Tooltip(nui.T("Every account in one list: your own conversations use them direct, and the gateway borrows them for other vendors' models"))
+		}).Shrink(0).MarginBottom(0).Tooltip(nui.T("All your subscriptions and keys in one pool. When one runs out, the next takes over."))
 		if full {
 			showAdded(p, w)
 		}
+		controlRow(c, p, w, st)
+		summaryCard(c, w)
 		var notes []string
 		for _, n := range w.Notices {
 			if strings.Contains(strings.ToLower(n), "gateway") {
@@ -199,30 +252,27 @@ func view(c *ui.Context, p *nui.Page) {
 				}
 			})
 		}
-		sections()
+		if len(w.Accounts) == 0 && len(owns) == 0 {
+			nui.Empty(c, nui.T("No accounts"), func() {
+				ui.Text(c, nui.T("Signed-in subscriptions show up here on their own")).TextAlign(ui.Center)
+			})
+		} else {
+			if full {
+				// How the accounts take turns: one tidy block under the control row.
+				ui.Column(c).Gap(8).Shrink(0).Children(func() {
+					failoverNote(c, p, w)
+					orderRow(c, p, w)
+				})
+			}
+			cards()
+		}
+		otherMachines(c, p, w, full)
 		if full {
 			addDialog(c, p, signs)
 			quotaview.KeyEditDialog(c, p)
 		}
 		if nui.Can(w, "full") {
 			st.external.view(c, p)
-		}
-	})
-}
-
-// section is one of the page's four sections' heading: its title, a
-// line under it, and what goes at its end (right).
-func section(c *ui.Context, p *nui.Page, title, line string, right func()) {
-	k := nui.Tok(c)
-	ui.Column(c).Gap(2).Shrink(0).Margin(10, 0, 0, 0).Children(func() {
-		ui.Row(c).Gap(12).Wrap().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, title).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text).SingleLine()
-			if right != nil {
-				right()
-			}
-		})
-		if line != "" {
-			ui.Text(c, line).FontSize(nui.FSXs).TextColor(k.Text3)
 		}
 	})
 }
@@ -246,6 +296,27 @@ func phoneHead(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 		if quotaview.CanManage(w) && nui.Btn(c, nui.T("Add"), "plus", nui.BtnPrimary, nui.BtnSm).Label(nui.T("Add subscription")).Clicked() {
 			p.Replace(p.Route.Path() + "?add=1")
 		}
+	})
+}
+
+// controlRow is the line under the head: the pool's figures at the left
+// (SPEC §6: accounts · available · resting · tokens today · at API
+// prices), the type filter and Refresh at the right end; they wrap when
+// narrow.
+func controlRow(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
+	ui.Row(c).Shrink(0).Wrap().AlignItems(ui.Center).Gap(12).Children(func() {
+		poolStats(c, w, true)
+		ui.Spacer(c)
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
+			var opts []nui.Option
+			for _, f := range filters {
+				if f[0] == "all" || hasCategory(w, f[0]) {
+					opts = append(opts, nui.Option{Value: f[0], Label: nui.T(f[1])})
+				}
+			}
+			nui.Dropdown(c, &st.filter, opts, nui.DropdownOpts{Label: nui.T("Type")})
+			refreshBtn(c, p, st)
+		})
 	})
 }
 
@@ -274,6 +345,15 @@ func poolStats(c *ui.Context, w *client.Workspace, pay bool) {
 			stat(c, quotaview.Money(w.CostUSD, w.CostCNY), nui.T("At API prices"), ui.Color{})
 		}
 	})
+}
+
+func hasCategory(w *client.Workspace, cat string) bool {
+	for _, a := range w.Accounts {
+		if a.Category == cat {
+			return true
+		}
+	}
+	return false
 }
 
 // stat is one of the pool's figures: the value and its label, in a line.
@@ -428,6 +508,95 @@ func cardWindows(a client.Account, now time.Time) []client.QuotaWindow {
 		}
 	}
 	return out[:min(2, len(out))]
+}
+
+// shape orders the cards: two windows or more, one window, a balance or
+// none, then the local ones. A resting account keeps its place.
+func shape(a client.Account) int {
+	switch {
+	case a.Category == "local":
+		return 3
+	case len(a.Windows) >= 2:
+		return 0
+	case len(a.Windows) == 1 && a.Windows[0].Kind != "balance":
+		return 1
+	}
+	return 2
+}
+
+// strategies are how a subscription's accounts take turns.
+var strategies = [][2]string{
+	{"", "Smart: the one that resets soonest first"},
+	{"order", "In order: the next only when one runs out"},
+	{"rotate", "Take turns"},
+	{"pace", "Even pace: each lasts until it renews"},
+}
+
+// orderW is the width of each account-order control: the longest name
+// and choice in Chinese, so the controls line up in columns.
+const orderW = 260
+
+// orderRow picks, for each subscription with several accounts, how they
+// take turns: one quiet line, "Account order" and a control per
+// subscription with its name in it. The controls are one width, so when
+// they wrap the second line lines up under the first.
+func orderRow(c *ui.Context, p *nui.Page, w *client.Workspace) {
+	type prov struct {
+		id, label, strategy string
+		n                   int
+	}
+	var list []*prov
+	byID := map[string]*prov{}
+	for _, a := range w.Accounts {
+		pr := byID[a.Provider]
+		if pr == nil {
+			pr = &prov{id: a.Provider, label: a.Provider, strategy: a.Strategy}
+			switch a.Kind {
+			case "codex":
+				pr.label = "ChatGPT"
+			case "claude":
+				pr.label = "Claude"
+			case "copilot":
+				pr.label = "Copilot"
+			case "antigravity":
+				pr.label = "Antigravity"
+			}
+			byID[a.Provider] = pr
+			list = append(list, pr)
+		}
+		pr.n++
+	}
+	list = slices.DeleteFunc(list, func(pr *prov) bool { return pr.n < 2 })
+	set, ok := p.App.Backend().Source().(client.StrategySetter)
+	if !ok || len(list) == 0 {
+		return
+	}
+	var opts []nui.Option
+	for _, s := range strategies {
+		opts = append(opts, nui.Option{Value: s[0], Label: nui.T(s[1])})
+	}
+	k := nui.Tok(c)
+	ui.Row(c).Gap(12).AlignItems(ui.Start).Shrink(0).Children(func() {
+		ui.Row(c).Height(28).AlignItems(ui.Center).Shrink(0).Children(func() {
+			ui.Text(c, nui.T("Account order")).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text3).SingleLine()
+		})
+		ui.Row(c).Wrap().Gap(8).Grow(1).MinWidth(0).Children(func() {
+			for _, pr := range list {
+				v := pr.strategy
+				if v == "smart" {
+					v = ""
+				}
+				dd := nui.Dropdown(c.Key("order:"+pr.id), &v, opts, nui.DropdownOpts{Label: pr.label, Placeholder: nui.T("Least used first"), Small: true, Width: orderW})
+				dd.MaxWidth(orderW).Justify(ui.Start).Tooltip(nui.T("{0}: {1} accounts take turns", pr.label, pr.n))
+				if dd.Changed() {
+					id := pr.id
+					p.App.Do(func(ctx context.Context, s client.Source) error {
+						return set.SetStrategy(ctx, id, v)
+					}, nil)
+				}
+			}
+		})
+	})
 }
 
 // failoverNote shows only when switching to the next account on a failure

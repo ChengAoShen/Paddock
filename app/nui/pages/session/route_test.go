@@ -14,7 +14,7 @@ func TestHeaderRouteAndDirectModels(t *testing.T) {
 	a, m := newApp(t, "/session/a-lead", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	if tip := metaTip(detail(t, m, "a-lead"), "Studio Mac", true, true); !strings.Contains(tip, "Via gateway") {
+	if tip := metaTip(detail(t, m, "a-lead"), "Studio Mac", true, true); !strings.Contains(tip, "Quota pool") {
 		t.Errorf("pooled session: no route in the meta line's tooltip %q", tip)
 	}
 	if err := clickButton(tt, "Claude Code · Claude Opus 5.5"); err != nil { // the model by its button's name
@@ -28,7 +28,7 @@ func TestHeaderRouteAndDirectModels(t *testing.T) {
 	a, m = newApp(t, "/session/a-review", false)
 	tt = ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	if tip := metaTip(detail(t, m, "a-review"), "build-server", false, true); !strings.Contains(tip, "Direct (OpenCode sign-in)") {
+	if tip := metaTip(detail(t, m, "a-review"), "build-server", false, true); !strings.Contains(tip, "Own OpenCode sign-in") {
 		t.Errorf("direct session: no route in the meta line's tooltip %q", tip)
 	}
 	if err := clickButton(tt, "OpenCode · glm-5.3"); err != nil {
