@@ -46,6 +46,8 @@ func TestFilterZones(t *testing.T) {
 // narrows it, and a choice reaches the Hub.
 func TestZonePickerSearch(t *testing.T) {
 	nui.SetLang("en")
+	// The sample Hub's zone is this device's: fixed, as CI runs in UTC.
+	t.Setenv("TZ", "America/Chicago")
 	a, b := newApp(t, "/settings")
 	tt := ui.NewTester(a.View, 1440, 900)
 	if os.Getenv("NUI_SHOTS") != "" {
