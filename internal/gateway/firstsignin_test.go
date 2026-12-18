@@ -16,6 +16,12 @@ func TestFirstClaudeSignInNeedsNoRestart(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("PADDOCK_HOME", home)
 	t.Setenv("HOME", t.TempDir())
+	// A sign-in through Paddock means Claude Code is installed; CI has none.
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	oldPoll := pollJoined
 	pollJoined = func(*Gateway, []providers.Provider) {} // no usage endpoint here
 	t.Cleanup(func() { pollJoined = oldPoll })
