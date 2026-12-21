@@ -226,11 +226,6 @@ func (g *gview) cardBody(a *client.Agent, compact bool) {
 		if nui.Btn(c, nui.T("Open conversation"), "", nui.BtnPrimary, nui.BtnSm).Tooltip(nui.T("Double click · Enter")).Clicked() {
 			g.act("open", a.ID)
 		}
-		if g.canFull && nui.Sleeping(*a) {
-			if nui.Btn(c, nui.T("Wake"), "play", nui.BtnDefault, nui.BtnSm).Clicked() {
-				g.act("resume", a.ID)
-			}
-		}
 		if n := s.L.ByID[a.ID]; n != nil {
 			more := nui.Btn(c, nui.T("More"), "more", nui.BtnDefault, nui.BtnSm)
 			more.PopoverMenuButton(func(m *ui.Menu) { g.menuItems(m, n, a) }, nui.MenuLook(c, ui.PopoverMenuButtonOptions{}))
@@ -312,9 +307,6 @@ func (g *gview) compactBody(a *client.Agent) {
 		if nui.Btn(c, nui.T("Open conversation"), "", nui.BtnPrimary, nui.BtnSm).Clicked() {
 			g.act("open", a.ID)
 		}
-		if g.canFull && nui.Sleeping(*a) && nui.Btn(c, nui.T("Wake"), "play", nui.BtnDefault, nui.BtnSm).Clicked() {
-			g.act("resume", a.ID)
-		}
 		ui.Box(c).Grow(1)
 		if n := s.L.ByID[a.ID]; n != nil {
 			more := nui.IconBtn(c, "more", nui.T("More"), 14)
@@ -392,49 +384,13 @@ func (g *gview) sendLine(id, text string) {
 	}, func() { p.App.Toast(nui.T("Sent")) })
 }
 
-// ── Put to sleep, asked first (Delete on an agent) ──
-
-// sleepAsk is "Put X to sleep?".
-type sleepAsk struct {
-	open bool
-	id   string
-}
-
-func (g *gview) sleepDialog() {
-	c, s := g.c, g.s
-	d := &s.sleep
-	if !d.open {
-		return
-	}
-	a := agentByID(g.w, d.id)
-	if a == nil {
-		*d = sleepAsk{}
-		return
-	}
-	nui.Modal(c, &d.open, nui.T("Put {0} to sleep?", nui.RoleName(*a)), 420, func() {
-		ui.Text(c, nui.SleepTip()).FontSize(nui.FSSm).TextColor(g.k.Text)
-	}, func() {
-		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-			*d = sleepAsk{}
-		}
-		ui.Spacer(c)
-		if nui.Btn(c, nui.SleepText(), "moon", nui.BtnPrimary, nui.BtnMd).Clicked() {
-			g.p.App.SleepAgent(d.id)
-			*d = sleepAsk{}
-		}
-	})
-	if !d.open {
-		*d = sleepAsk{}
-	}
-}
-
 // ── Keys ──
 
 // keys are the Graph's keys while no field takes text (and no dialog of
 // its own shows).
 func (g *gview) keys() {
 	c, s := g.c, g.s
-	if g.p.Phone || c.FocusTakesText() || s.renaming != "" || s.sleep.open || s.role.open || s.dlg.open || s.ask.open {
+	if g.p.Phone || c.FocusTakesText() || s.renaming != "" || s.role.open || s.dlg.open || s.ask.open {
 		return
 	}
 	if g.canNew() && !s.nm.m.IsOpen() {
@@ -460,8 +416,6 @@ func (g *gview) keys() {
 		switch {
 		case a.Draft && g.canDraft():
 			g.deleteDraft(a.ID)
-		case g.canFull && !a.Planned && a.BgTask == "" && a.Role != client.RoleSubagent && !nui.Sleeping(*a) && a.HandedTo == "":
-			s.sleep = sleepAsk{open: true, id: a.ID}
 		}
 	}
 	if s.selected != "" {
@@ -477,5 +431,5 @@ func (g *gview) keys() {
 // it, or it was changed a moment ago.
 func (g *gview) held(now time.Time) bool {
 	s := g.s
-	return s.nm.m.IsOpen() || s.selected != "" || s.legend || s.sleep.open || now.Sub(s.editAt) < editHold
+	return s.nm.m.IsOpen() || s.selected != "" || s.legend || now.Sub(s.editAt) < editHold
 }

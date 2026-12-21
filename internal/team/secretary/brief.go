@@ -31,10 +31,9 @@ func (s *Svc) briefsWithin(now time.Time, d time.Duration) int {
 // waiting approvals, unread messages to them, blocked or failed agents,
 // merge conflicts, deadline risks, work to review, agents ended in error.
 // Each line ends with how to handle its kind (hint), and is grouped by its
-// project and team. What it snoozed is left out (until the snooze ends).
+// project and team.
 func (svc *Svc) attention(self string) []briefItem {
 	var out []briefItem
-	snoozed := svc.snoozed()
 	groups := map[string]string{}
 	group := func(session string) string {
 		if session == "" {
@@ -58,7 +57,6 @@ func (svc *Svc) attention(self string) []briefItem {
 		}
 		switch {
 		case it.Kind == team.AttentionApproval:
-			// An approval is never snoozed: an agent waits on it.
 			a, ok := approvals[it.ApprovalID]
 			if !ok {
 				continue
@@ -78,7 +76,6 @@ func (svc *Svc) attention(self string) []briefItem {
 				line, hint = line+" (flagged dangerous)", hintDanger
 			}
 			out = append(out, briefItem{key: "a:" + a.ID, line: line + " " + hint, group: g})
-		case snoozed[it.ID]:
 		case it.Kind == team.AttentionMessage:
 			n := strings.TrimPrefix(it.ID, "message:")
 			out = append(out, briefItem{key: "m:" + n, line: fmt.Sprintf("message %s to the person from %s: %s %s", n,
@@ -117,10 +114,10 @@ const (
 	hintMode     = "→ only the person answers a mode request: say what the agent wants it for; never answer it."
 	hintQuestion = "→ read session_summary to see what it needs, then suggest an answer or put it under 需要你."
 	hintMessage  = "→ pass on what matters in a line; answer it with send_message only if the person told you how."
-	hintBlocked  = "→ read session_summary first. If only the person can decide, put it under 需要你 with the question; if you can unblock it, propose a message (suggest_action message)."
-	hintFailed   = "→ read session_summary before saying it failed, and say why. Quota, network or a crash: propose_retry. Broken code or tests: propose_review, or a message with what to fix."
+	hintBlocked  = "→ read session_summary first. If only the person can decide, put it under 需要你 with the question; if you can unblock it, suggest a message (suggest, action message)."
+	hintFailed   = "→ read session_summary before saying it failed, and say why. Quota, network or a crash: propose_work with a retry step. Broken code or tests: a review step, or a message with what to fix."
 	hintConflict = "→ a merge conflict: say which files and whose branches; the person or the lead resolves it."
-	hintDeadline = "→ say how late it will be and propose a plan change (propose_plan_change) or a retry."
+	hintDeadline = "→ say how late it will be and propose a plan change (propose_plan, op change) or a retry."
 )
 
 // hintFor is how to handle a Needs-You item.

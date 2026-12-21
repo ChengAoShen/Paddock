@@ -33,13 +33,16 @@ func TestStoppedIsNotDone(t *testing.T) {
 	}
 }
 
-// A member the Hub put to sleep reads as the sidebar and the
-// conversation's head say (休眠中), not as stopped by the person.
+// A member the Hub put to sleep reads as idle (or done), not as stopped
+// by the person: sleep is the Hub's housekeeping, a message wakes it.
 func TestAsleepWord(t *testing.T) {
 	nui.SetLang("zh")
 	defer nui.SetLang("en")
-	if w := nui.AsleepText(client.Agent{Asleep: true, Status: client.StatusStopped}); w != "休眠中" {
+	if w := nui.AsleepText(client.Agent{Asleep: true, Status: client.StatusStopped}); w != "空闲" {
 		t.Fatalf("zh %q", w)
+	}
+	if w := nui.AsleepText(client.Agent{Asleep: true, Status: client.StatusStopped, ReportStatus: "done"}); w != "完成" {
+		t.Fatalf("zh done %q", w)
 	}
 }
 

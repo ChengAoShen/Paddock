@@ -139,7 +139,7 @@ func TestSecretaryPlanProposals(t *testing.T) {
 	}
 
 	// A proposal writes nothing; its time is in 我的时区.
-	mustCall("propose_plan", map[string]any{"title": "Weekly slides", "deadline": "2026-12-20 18:00", "agent": w.ID, "reason": "asked"})
+	mustCall("propose_plan", map[string]any{"op": "create", "kind": "event", "title": "Weekly slides", "deadline": "2026-12-20 18:00", "agent": w.ID, "reason": "asked"})
 	e.get(t, "/v1/secretary", &st)
 	if len(st.PlanProposals) != 1 || len(events()) != 0 {
 		t.Fatalf("proposals %+v, events %+v", st.PlanProposals, events())
@@ -158,7 +158,7 @@ func TestSecretaryPlanProposals(t *testing.T) {
 	}
 
 	// Confirm writes it, with the target agent.
-	mustCall("propose_plan", map[string]any{"title": "Weekly slides", "deadline": "2026-12-20 18:00", "agent": w.ID, "reason": "asked"})
+	mustCall("propose_plan", map[string]any{"op": "create", "kind": "event", "title": "Weekly slides", "deadline": "2026-12-20 18:00", "agent": w.ID, "reason": "asked"})
 	e.get(t, "/v1/secretary", &st)
 	if code := decide(st.PlanProposals[0].ID, true); code != 200 {
 		t.Fatalf("confirm: %d", code)
@@ -171,7 +171,7 @@ func TestSecretaryPlanProposals(t *testing.T) {
 
 	// A change proposed, then the plan edited by the person: the confirm
 	// is refused and the card stays, marked stale.
-	mustCall("propose_plan_change", map[string]any{"id": ev.ID, "title": "Monthly slides", "reason": "monthly now"})
+	mustCall("propose_plan", map[string]any{"op": "change", "kind": "event", "id": ev.ID, "title": "Monthly slides", "reason": "monthly now"})
 	e.get(t, "/v1/secretary", &st)
 	if len(st.PlanProposals) != 1 || len(st.PlanProposals[0].Changes) == 0 {
 		t.Fatalf("change card: %+v", st.PlanProposals)
@@ -189,7 +189,7 @@ func TestSecretaryPlanProposals(t *testing.T) {
 	decide(st.PlanProposals[0].ID, false)
 
 	// Delete only on confirm.
-	mustCall("propose_plan_delete", map[string]any{"id": ev.ID, "reason": "done"})
+	mustCall("propose_plan", map[string]any{"op": "delete", "kind": "event", "id": ev.ID, "reason": "done"})
 	if len(events()) != 1 {
 		t.Fatal("deleted before the confirm")
 	}
@@ -200,7 +200,7 @@ func TestSecretaryPlanProposals(t *testing.T) {
 	}
 
 	// A rule: 我的时区 by default, written only on confirm.
-	mustCall("propose_plan_rule", map[string]any{"text": "Check CI", "cron": "0 9 * * 1-5", "agent": w.ID, "reason": "daily"})
+	mustCall("propose_plan", map[string]any{"op": "create", "kind": "rule", "text": "Check CI", "cron": "0 9 * * 1-5", "agent": w.ID, "reason": "daily"})
 	e.get(t, "/v1/secretary", &st)
 	if rules.count() != 0 || st.PlanProposals[0].TZ != "Asia/Shanghai" || st.PlanProposals[0].Cron != "0 9 * * 1-5" {
 		t.Fatalf("rule card %+v, rules %d", st.PlanProposals, rules.count())
@@ -219,7 +219,7 @@ func TestSecretaryPlanProposals(t *testing.T) {
 	}
 
 	// The target agent deleted after the proposal: the confirm is refused.
-	mustCall("propose_plan", map[string]any{"title": "Late", "deadline": "2026-12-21 18:00", "agent": w.ID, "reason": "x"})
+	mustCall("propose_plan", map[string]any{"op": "create", "kind": "event", "title": "Late", "deadline": "2026-12-21 18:00", "agent": w.ID, "reason": "x"})
 	if _, err := e.h.Delete(context.Background(), w.ID, false); err != nil {
 		t.Fatal(err)
 	}

@@ -124,6 +124,7 @@ var zhStrings = map[string]string{
 	"Clear":                                                   "清除",
 	"Clear filters":                                           "清除筛选",
 	"Close":                                                   "关闭",
+	"Drag down to close":                                      "下滑关闭",
 	"Coding agents on each machine and how each starts": "各机器上的编程 Agent 及其启动设置",
 	"Coding plan":         "Coding Plan",
 	"Collapse":            "折叠",

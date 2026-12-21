@@ -1,6 +1,7 @@
 package nui_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,7 +20,8 @@ func statusOf(a interface{ Workspace() *client.Workspace }, id string) client.St
 }
 
 // A conversation whose agent is not running shows in the Conversations
-// page by default, says Stopped, and has Resume on its row.
+// page by default and says Stopped; it has no Resume (a message brings it
+// back).
 func TestStoppedConversationResumesFromItsRow(t *testing.T) {
 	a, _ := newApp(t, "/sessions")
 	tt := ui.NewTester(a.View, 1440, 900)
@@ -48,24 +50,19 @@ func TestStoppedConversationResumesFromItsRow(t *testing.T) {
 	if statusOf(a, "a-docs") != client.StatusStopped {
 		t.Fatal("the sample's a-docs is not stopped")
 	}
-	if err := tt.Click("Resume"); err != nil {
-		t.Fatalf("no Resume on the row: %v; %q", err, tt.Texts())
+	if tt.HasText("Resume") {
+		t.Errorf("a Resume on the row: %q", tt.Texts())
 	}
-	tt.Frame()
-	tt.Frame()
-	tt.Frame()
-	if got := statusOf(a, "a-docs"); got == client.StatusStopped {
-		t.Errorf("still %s after Resume", got)
-	}
-	// Nothing is stopped now; the filter is the page's own memory, so
-	// clear it for the tests after this.
+	// The filter is the page's own memory: clear it for the tests after
+	// this.
 	tt.Frame()
 	if err := tt.Click("Clear filters"); err != nil {
 		t.Errorf("filters left on: %v", err)
 	}
 }
 
-// The sidebar's row menu and the board's Stopped column resume too.
+// Neither the sidebar's row menu nor the board's Stopped card has Wake or
+// Resume.
 func TestStoppedConversationInSidebarAndBoard(t *testing.T) {
 	a, _ := newApp(t, "/settings")
 	tt := ui.NewTester(a.View, 1440, 1000) // the sidebar row is below the nav items
@@ -81,14 +78,10 @@ func TestStoppedConversationInSidebarAndBoard(t *testing.T) {
 		t.Fatalf("not in the sidebar: %v", err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Wake"); err != nil { // the close items' (closeitems.go)
-		t.Fatalf("%v; menu %q", err, tt.Menu())
+	if slices.Contains(tt.Menu(), "Wake") { // a message brings it back (client.Live.Prompt)
+		t.Errorf("the sidebar's menu has Wake: %q", tt.Menu())
 	}
-	tt.Frame()
-	tt.Frame()
-	if got := statusOf(a, "a-docs"); got == client.StatusStopped {
-		t.Errorf("still %s after the menu's Wake", got)
-	}
+	tt.CloseMenu()
 
 	b, _ := newApp(t, "/board")
 	bt := ui.NewTester(b.View, 1440, 900)
@@ -111,12 +104,7 @@ func TestStoppedConversationInSidebarAndBoard(t *testing.T) {
 	if !bt.HasText("Stopped") {
 		t.Fatalf("no stopped card: %q", bt.Texts())
 	}
-	if err := bt.Click("Resume"); err != nil {
-		t.Fatalf("no Resume on the card: %v", err)
-	}
-	bt.Frame()
-	bt.Frame()
-	if got := statusOf(b, "a-docs"); got == client.StatusStopped {
-		t.Errorf("still %s after the card's Resume", got)
+	if bt.HasText("Resume") {
+		t.Errorf("a Resume on the card: %q", bt.Texts())
 	}
 }

@@ -20,7 +20,7 @@ func secretaryCardsByReply(items []client.Item, cards []client.SecretaryAction) 
 			if item.Tool == nil || !strings.Contains(item.Tool.Output, card.ID) {
 				continue
 			}
-			if name, ok := paddockTool(item.Tool.Title); ok && name == "suggest_action" {
+			if name, ok := paddockTool(item.Tool.Title); ok && (name == "suggest" || name == "suggest_action") {
 				created = item.Time
 				break
 			}

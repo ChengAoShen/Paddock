@@ -37,15 +37,15 @@ func TestClassify(t *testing.T) {
 		// housekeeping (compactMarks)
 		{"codex compaction", req("group/auto", tools, user("You are performing a CONTEXT CHECKPOINT COMPACTION. Summarize...")), TierStandard, ""},
 		{"rename, no tools", req("group/auto", "", user("rename foo to bar")), TierLight, `"rename"`},
-		{"typo with tools", req("group/auto", tools, user("fix the typo in README")), TierLight, `"typo"`},
+		{"typo with tools", req("group/auto", tools, user("fix the typo in README")), TierStandard, "starts at standard"},
 		{"plain task", req("group/auto", tools, user("add a --verbose flag to the CLI that prints each step")), TierStandard, ""},
 		{"why question", req("group/auto", tools, user("why does the server drop connections after an hour?")), TierStandard, `"why"`},
 		{"high effort alone", req("group/auto", tools+`,"output_config":{"effort":"high"}`, user(standardAsk)), TierStandard, ""},
-		{"high effort, trivial", req("group/auto", tools+`,"output_config":{"effort":"high"}`, user("add a flag")), TierLight, "very short prompt"},
+		{"high effort, trivial", req("group/auto", tools+`,"output_config":{"effort":"high"}`, user("add a flag")), TierStandard, "starts at standard"},
 		{"high effort and a heavy word", req("group/auto", tools+`,"output_config":{"effort":"high"}`, user("why does the server drop connections after an hour?")), TierHeavy, `effort high, short prompt, "why"`},
 		{"responses xhigh and a long prompt", req("group/auto", tools+`,"reasoning":{"effort":"xhigh"}`, user(strings.Repeat("add a flag that prints each step. ", 60))), TierHeavy, "effort xhigh"},
 		{"thinking budget and a long code block", req("group/auto", tools+`,"thinking":{"type":"enabled","budget_tokens":32000}`, user("tidy this:\n"+code)), TierHeavy, "effort high"},
-		{"low effort", req("group/auto", tools+`,"reasoning_effort":"low"`, user("add a flag")), TierLight, "effort low"},
+		{"low effort", req("group/auto", tools+`,"reasoning_effort":"low"`, user("add a flag")), TierStandard, "starts at standard"},
 		{"huge context", req("group/auto", tools, user(big), `{"role":"assistant","content":"ok"}`, user("go on")), TierHeavy, "k-token context"},
 		{"architecture + long code", req("group/auto", tools, user("Redesign the architecture of this module:\n"+code)), TierHeavy, "long code block"},
 		{"tool loop keeps the task", req("group/auto", tools, toolLoop...), TierStandard, `"refactor"`},
@@ -88,7 +88,7 @@ func TestClassifyAgentTurn(t *testing.T) {
 			{"role":"user","content":[` + reminder + `,{"type":"text","text":"Refactor the scheduler architecture and explain why it deadlocks"}]},
 			{"role":"system","content":[{"type":"text","text":"# Environment\nYou have been invoked in the following environment"}]}]}`, TierStandard, `"refactor"`},
 		{"claude code, typo", `{"model":"group/auto","tools":[{"name":"Bash"}],"messages":[
-			{"role":"user","content":[` + reminder + `,{"type":"text","text":"fix the typo in README"}]}]}`, TierLight, `"typo"`},
+			{"role":"user","content":[` + reminder + `,{"type":"text","text":"fix the typo in README"}]}]}`, TierStandard, "starts at standard"},
 		{"codex environment", `{"model":"group/auto","tools":[{"name":"shell"}],"messages":[
 			{"role":"user","content":[{"type":"text","text":"<environment_context>\n  <cwd>/tmp</cwd>\n</environment_context>"},{"type":"text","text":"why does the server deadlock under load?"}]}]}`, TierStandard, `"why", "deadlock"`},
 	}
@@ -108,14 +108,14 @@ func TestClassifyAgentTurn(t *testing.T) {
 // 2.1.340 and Codex 0.172.0 sent them at their default effort. Claude Code
 // asks effort high on every request; when that alone made a request heavy
 // (+4), "what is 2+2?" went to the strongest model and 5 of its 7 default
-// requests did. Now: a trivial question is light for both, a real
-// refactor or debug heavy, the in-between standard.
+// requests did. Now: a real refactor or debug is heavy, the rest standard:
+// an agent's turn never starts light (it has tools: SigAgentFloor).
 func TestClassifyAgentDefaults(t *testing.T) {
 	long := "Refactor the scheduler architecture and explain why it deadlocks under concurrent load; propose a migration plan. " +
 		strings.Repeat("The worker pool takes lock A then lock B while the reaper takes B then A. ", 120)
 	prompts := []struct{ id, text, tier string }{
-		{"P1", "what is 2+2?", TierLight},
-		{"P2", "fix the typo in README: teh -> the", TierLight},
+		{"P1", "what is 2+2?", TierStandard},
+		{"P2", "fix the typo in README: teh -> the", TierStandard},
 		{"P3", "add a --verbose flag to the CLI that prints each step", TierStandard},
 		{"P4", long, TierHeavy},
 		{"P5", "USE_TOOL: run echo hi and tell me the output", TierStandard},

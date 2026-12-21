@@ -663,17 +663,6 @@ func (g *gview) draftBody(a *client.Agent) {
 			}
 		})
 	}
-	field(nui.T("When it is done"), func() {
-		rc := nonEmptyStr(e.Local.Reclaim, client.ReclaimIdle)
-		opts := []nui.Option{{Value: client.ReclaimIdle, Label: nui.T("Sleep when idle")}, {Value: client.ReclaimDone, Label: nui.T("Sleep when done")},
-			{Value: client.ReclaimKeep, Label: nui.T("Keep running")}}
-		if nui.Dropdown(c.Key("drec"), &rc, opts, nui.DropdownOpts{Field: true}).Changed() {
-			e.Local.Reclaim = rc
-			if rc == client.ReclaimIdle {
-				e.Local.Reclaim = ""
-			}
-		}
-	})
 	ui.Row(c).Gap(8).Wrap().MarginTop(2).Children(func() {
 		if nui.Btn(c, nui.T("Launch"), "", nui.BtnPrimary, nui.BtnSm).Clicked() {
 			g.launchDrafts([]string{a.ID})

@@ -664,9 +664,11 @@ func (s *session) handle(p *proc, l *line) {
 		s.mu.Unlock()
 	case "system":
 		if l.Subtype == "init" && l.Model != "" {
+			before := s.defaultModel()
 			s.mu.Lock()
 			s.modelID = l.Model
 			s.mu.Unlock()
+			s.modelSeen(before)
 		}
 		if l.Subtype == "init" {
 			s.commandsChanged(append(l.SlashCommands, l.Skills...))

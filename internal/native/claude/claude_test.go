@@ -32,6 +32,7 @@ func TestMain(m *testing.M) {
 		}
 		return
 	}
+	os.Unsetenv("ANTHROPIC_MODEL") // the "default" model's name reads it (settingsModel)
 	os.Exit(hometest.Run(m))
 }
 
@@ -156,6 +157,9 @@ func (c *client) take() []string {
 	defer c.mu.Unlock()
 	var out []string
 	for _, u := range c.updates {
+		if u.Kind == acp.UpdateConfigOption { // the model's name (TestDefaultNamesItsModel)
+			continue
+		}
 		out = append(out, summary(u))
 	}
 	c.updates = nil

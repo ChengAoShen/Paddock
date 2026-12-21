@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"paddock/internal/team"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -27,7 +28,7 @@ func (svc *Svc) secretaryCall(ctx context.Context, me store.Session, tool string
 		Limit       int             `json:"limit"`
 		To          string          `json:"to"`
 		Text        string          `json:"text"`
-		Approval    string          `json:"approval_id"`
+		Approval    string          `json:"approval_id"` // answer_approval; suggest takes it too (0.0.23's suggest)
 		Decision    string          `json:"decision"`
 		Reason      string          `json:"reason"`
 		Answers     map[string]any  `json:"answers"`
@@ -43,8 +44,8 @@ func (svc *Svc) secretaryCall(ctx context.Context, me store.Session, tool string
 	if secReadTools[tool] {
 		return svc.secReadCall(me, tool, args) // read_tools.go
 	}
-	if secWorkTools[tool] {
-		return svc.secWorkCall(me, tool, args) // work.go
+	if tool == "propose_work" {
+		return svc.secWorkCall(me, args) // work.go
 	}
 	if secGoalTools[tool] {
 		return svc.secGoalCall(me, tool, args) // goals.go
@@ -56,18 +57,12 @@ func (svc *Svc) secretaryCall(ctx context.Context, me store.Session, tool string
 	switch tool {
 	case "overview":
 		return team.JSONResult(svc.overview(me.ID)), nil
-	case "list_approvals":
-		return team.JSONResult(svc.secApprovals(me.ID)), nil
-	case "read_messages":
-		return svc.secMessages(a.Limit)
 	case "session_summary":
 		return svc.secSummary(me.ID, a.Session, a.Limit)
 	case "send_message":
 		return svc.secSend(me, a.To, a.Text)
 	case "suggest":
-		return svc.secSuggest(me.ID, a.Approval, a.Decision, a.Reason)
-	case "suggest_action":
-		return svc.secSuggestAction(me.ID, a.Action, a.ApprovalIDs, a.Decision, a.Session, a.Text, a.Reason)
+		return svc.secSuggestCall(me.ID, a.Action, append(a.ApprovalIDs, a.Approval), a.Decision, a.Session, a.Text, a.Reason)
 	case "answer_approval":
 		if cfg.Act != SecretaryAnswer {
 			return mcpbus.Errorf("refused: the person lets you advise only (Settings › Secretary); use suggest"), nil
@@ -96,8 +91,7 @@ func (svc *Svc) secretaryCall(ctx context.Context, me store.Session, tool string
 		return mcpbus.Text(fmt.Sprintf("%s %s", verb, nameOr(x))), nil
 	case "propose_rule":
 		return svc.secPropose(a.Decision, a.Tool, a.Pattern, a.Project, a.Agent, a.Reason)
-	case "list_plans", "propose_plan", "propose_plan_change", "propose_plan_delete",
-		"propose_plan_rule", "propose_plan_rule_change", "propose_plan_rule_delete":
+	case "list_plans", "propose_plan":
 		return svc.secPlanCall(me, tool, args) // plan_tools.go
 	}
 	return mcpbus.Errorf("unknown tool %q", tool), nil
@@ -259,7 +253,7 @@ func (svc *Svc) overview(self string) Overview {
 	return ov
 }
 
-// SecApproval is one waiting approval as list_approvals shows it.
+// SecApproval is one waiting approval as attention shows it.
 type SecApproval struct {
 	ID                  string               `json:"id"`
 	Session             string               `json:"session"`
@@ -313,14 +307,25 @@ func (svc *Svc) secApprovals(self string) []SecApproval {
 	return out
 }
 
-func (svc *Svc) secMessages(limit int) (mcpbus.Result, error) {
+// SecMessage is one message to the person as attention shows it.
+type SecMessage struct {
+	ID     int64  `json:"id"`
+	From   string `json:"from"`
+	Name   string `json:"from_name,omitempty"`
+	Text   string `json:"text"`
+	Unread bool   `json:"unread_by_person,omitempty"`
+	Time   string `json:"time"`
+}
+
+// secMessages are the messages agents sent the person, the unread first.
+func (svc *Svc) secMessages(limit int) ([]SecMessage, error) {
 	if limit <= 0 {
 		limit = 20
 	}
 	limit = min(limit, 100)
 	msgs, err := svc.h.Store().Inbox(store.ToHuman, false)
 	if err != nil {
-		return mcpbus.Result{}, err
+		return nil, err
 	}
 	sort.SliceStable(msgs, func(i, j int) bool {
 		if msgs[i].Read != msgs[j].Read {
@@ -328,15 +333,7 @@ func (svc *Svc) secMessages(limit int) (mcpbus.Result, error) {
 		}
 		return msgs[i].ID > msgs[j].ID
 	})
-	type view struct {
-		ID     int64  `json:"id"`
-		From   string `json:"from"`
-		Name   string `json:"from_name,omitempty"`
-		Text   string `json:"text"`
-		Unread bool   `json:"unread_by_person,omitempty"`
-		Time   string `json:"time"`
-	}
-	out := []view{}
+	out := []SecMessage{}
 	for _, m := range msgs {
 		if len(out) >= limit {
 			break
@@ -344,10 +341,10 @@ func (svc *Svc) secMessages(limit int) (mcpbus.Result, error) {
 		if !team.ForPerson(m) {
 			continue // a member's report to its lead: the lead answers for it
 		}
-		out = append(out, view{ID: m.ID, From: m.From, Name: team.FirstNonEmpty(m.FromName, svc.h.NameOf(m.From)), Text: team.Clip(m.Text, 2000),
+		out = append(out, SecMessage{ID: m.ID, From: m.From, Name: team.FirstNonEmpty(m.FromName, svc.h.NameOf(m.From)), Text: team.Clip(m.Text, 2000),
 			Unread: !m.Read, Time: m.Created.Format(time.RFC3339)})
 	}
-	return team.JSONResult(out), nil
+	return out, nil
 }
 
 // secTarget finds an agent the secretary names: a session id, a name or a
@@ -459,7 +456,7 @@ func (svc *Svc) secFind(self, id string) (agentd.Approval, error) {
 			return a, nil
 		}
 	}
-	return agentd.Approval{}, fmt.Errorf("no waiting approval %q (see list_approvals)", id)
+	return agentd.Approval{}, fmt.Errorf("no waiting approval %q (see attention)", id)
 }
 
 func normAllow(d string) (string, bool) {
@@ -472,19 +469,57 @@ func normAllow(d string) (string, bool) {
 	return "", false
 }
 
-func (svc *Svc) secSuggest(self, id, decision, reason string) (mcpbus.Result, error) {
-	a, err := svc.secFind(self, id)
-	if err != nil {
-		return mcpbus.Errorf("%v", err), nil
+// secSuggestCall is suggest: advice beside approvals (and, for ordinary
+// permission requests, buttons under the reply), or a button to message,
+// stop, resume or open a session (actions.go). 0.0.23's suggest and
+// suggest_action, in one.
+func (svc *Svc) secSuggestCall(self, action string, ids []string, decision, session, text, reason string) (mcpbus.Result, error) {
+	switch strings.TrimSpace(action) {
+	case "", "approval":
+		return svc.secSuggestApprovals(self, ids, decision, reason)
+	}
+	return svc.secSuggestAction(self, action, nil, "", session, text, reason)
+}
+
+// secSuggestApprovals records the advice beside each approval; when all
+// are ordinary permission requests, the reply also gets buttons.
+func (svc *Svc) secSuggestApprovals(self string, ids []string, decision, reason string) (mcpbus.Result, error) {
+	ids = slices.DeleteFunc(ids, func(id string) bool { return strings.TrimSpace(id) == "" })
+	if len(ids) == 0 || len(ids) > 20 {
+		return mcpbus.Errorf("give 1 to 20 approval_ids (see attention)"), nil
 	}
 	d, ok := normAllow(decision)
 	if !ok {
 		return mcpbus.Errorf("decision is allow or reject"), nil
 	}
+	if strings.TrimSpace(reason) == "" {
+		return mcpbus.Errorf("give a short reason"), nil
+	}
+	var found []agentd.Approval
+	buttons := true
+	for _, id := range ids {
+		a, err := svc.secFind(self, id)
+		if err != nil {
+			return mcpbus.Errorf("%v", err), nil
+		}
+		found = append(found, a)
+		buttons = buttons && a.Type == agentd.ApprovalPermission && len(a.Danger) == 0
+	}
+	now := time.Now().UTC()
 	svc.mu.Lock()
-	svc.sugg[a.ID] = SecretarySuggestion{Approval: a.ID, Decision: d, Reason: team.Clip(reason, 300), Created: time.Now().UTC()}
+	for _, a := range found {
+		svc.sugg[a.ID] = SecretarySuggestion{Approval: a.ID, Decision: d, Reason: team.Clip(reason, 300), Created: now}
+	}
 	svc.mu.Unlock()
-	return mcpbus.Text("noted: the person sees your suggestion beside the approval"), nil
+	out := "noted: the person sees your suggestion beside the approval"
+	if !buttons {
+		return mcpbus.Text(out + " (no buttons under your reply: a question or a flagged request is answered where it is)"), nil
+	}
+	r, err := svc.secSuggestAction(self, "approval", ids, d, "", "", reason)
+	if err != nil || r.IsError {
+		return r, err
+	}
+	return mcpbus.Text(out + ", and buttons under your reply (" + r.Content[0].Text + ")"), nil
 }
 
 // secretaryMayAnswer is the hard limit on what the secretary answers,

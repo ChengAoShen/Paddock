@@ -67,8 +67,6 @@ func WorktreeStateText(state string) string {
 	switch state {
 	case client.WTRunning:
 		return T("Running")
-	case client.WTAsleep:
-		return T("Asleep")
 	case client.WTArchived:
 		return T("Archived")
 	case client.WTGone:

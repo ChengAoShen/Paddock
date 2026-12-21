@@ -5,6 +5,9 @@ package nui
 
 // iconNames maps the icons' names to Material Symbols (symbols/).
 var iconNames = map[string]string{
+	"pencil":                                "edit",
+	"lock.open":                             "lock_open",
+	"hand.raised":                           "front_hand",
 	"approve":                               "verified_user",
 	"archive":                               "archive",
 	"arrow.down.circle":                     "download_for_offline",

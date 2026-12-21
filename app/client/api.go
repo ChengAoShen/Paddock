@@ -110,8 +110,6 @@ type WorkspaceAPI interface {
 	CompleteSecretaryAction(ctx context.Context, id, outcome string) error
 	// A proposal (a rule, a plan, work) is answered as any item of the
 	// queue: AnswerWith, DecisionConfirm or DecisionDismiss (proposals.go).
-	// Unsnooze brings back a Needs-You item the secretary snoozed.
-	Unsnooze(ctx context.Context, item string) error
 	// AddGoal gives the Secretary a goal it drives (it must be on);
 	// PatchGoal marks one done, dropped or active again.
 	AddGoal(ctx context.Context, in GoalInput) (*SecretaryGoal, error)

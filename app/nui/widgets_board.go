@@ -411,7 +411,7 @@ func StatePill(c *ui.Context, a client.Agent, w *client.Workspace) ui.Element {
 		}
 	}
 	if a.Asleep {
-		return Pill(c, AsleepText(a), ToneGray).Tooltip(T(asleepTip))
+		return Pill(c, AsleepText(a), ToneGray)
 	}
 	if a.Background {
 		return Pill(c, T("Running in the background"), ToneOK)

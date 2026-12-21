@@ -106,7 +106,7 @@ func wtApp(t *testing.T, w int) (*wtSample, *nui.App, *ui.Tester) {
 // sends it confirmed; pin goes by session or, for Claude Code's, by path.
 func TestProjectWorktreesSheet(t *testing.T) {
 	src, _, tt := wtApp(t, 1200)
-	for _, s := range []string{"Project worktrees · web", "Fix login", "paddock/fix-login-s1abcd", "Asleep", "↑3 ↓1 · 2 uncommitted",
+	for _, s := range []string{"Project worktrees · web", "Fix login", "paddock/fix-login-s1abcd", "Idle", "↑3 ↓1 · 2 uncommitted",
 		"worktree-agent-1", "Claude Code", "Setup command", "Failed", "npm ERR! missing script"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())

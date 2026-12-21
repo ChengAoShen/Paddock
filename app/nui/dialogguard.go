@@ -78,7 +78,14 @@ func GuardDialog(c *ui.Context, open *bool, opts []DialogOpt, fn func(backdrop, 
 	o, closed := true, false
 	p := ui.DialogBase(c, &o, func(backdrop, panel ui.Element) {
 		phoneFit(c, backdrop, panel)
+		prevCloser := sheetCloser
+		sheetCloser = nil
+		if !g.busy && !g.locked {
+			// A swipe down closes it as a click outside does.
+			sheetCloser = func() { closed = true }
+		}
 		fn(backdrop, panel, &closed)
+		sheetCloser = prevCloser
 	})
 	switch {
 	case closed:
@@ -121,4 +128,7 @@ func PhoneSheet(c *ui.Context, backdrop, panel ui.Element) {
 	_, r, b, l := c.SafeArea()
 	backdrop.Justify(ui.End).AlignItems(ui.Stretch).PaddingBottom(0)
 	panel.Width(ww-r-l).MaxWidth(ww-r-l).Radius(18, 18, 0, 0).PaddingBottom(b)
+	// A swipe down from its top edge closes it (sheetgrip.go): under what
+	// the sheet holds, so a button at its top still takes its taps.
+	SheetGrip(c, panel, sheetCloser)
 }

@@ -146,7 +146,7 @@ func TestSecretaryQuietCalls(t *testing.T) {
 	a.Go("/session/" + sample.MockSecretaryID)
 	tt.Frame()
 	tt.Frame()
-	for _, want := range []string{"Checked the overview and approvals · Left a suggestion", "Checked the overview and messages · Sent a message to Security review"} {
+	for _, want := range []string{"Checked the overview and what needs you · Left a suggestion", "Checked the overview and quotas · Sent a message to Security review"} {
 		if !tt.HasText(want) {
 			t.Fatalf("no %q: %q", want, tt.Texts())
 		}
@@ -156,17 +156,17 @@ func TestSecretaryQuietCalls(t *testing.T) {
 			t.Errorf("a card %q is shown", gone)
 		}
 	}
-	if err := tt.Click("Checked the overview and messages · Sent a message to Security review"); err != nil {
+	if err := tt.Click("Checked the overview and quotas · Sent a message to Security review"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("paddock · read_messages") || !tt.HasText("paddock · send_message") {
+	if !tt.HasText("paddock · quotas") || !tt.HasText("paddock · send_message") {
 		t.Errorf("the steps are not shown: %q", tt.Texts())
 	}
 	nui.SetLang("zh")
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("查看了总览和审批 · 留下了建议") {
+	if !tt.HasText("查看了总览和需要你的事 · 留下了建议") {
 		t.Errorf("zh: %q", tt.Texts())
 	}
 	nui.SetLang("en")

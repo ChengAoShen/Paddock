@@ -78,7 +78,7 @@ func TestWorkProposalInQueue(t *testing.T) {
 	w := e.worker(t)
 	sec := e.enableSecretary(t, SecretarySettings{}).Session
 	e.call(t, sec, "session_summary", map[string]string{"session": w.ID})
-	if r := e.call(t, sec, "propose_retry", map[string]string{"session": w.ID, "reason": "quota", "text": "go on"}); r.IsError {
+	if r := e.call(t, sec, "propose_work", work("quota", map[string]any{"action": "retry", "session": w.ID, "text": "go on"})); r.IsError {
 		t.Fatal(r.Content[0].Text)
 	}
 	p := e.sec.Secretary().WorkProposals[0]
@@ -99,6 +99,32 @@ func TestWorkProposalInQueue(t *testing.T) {
 	}
 	if _, ok := confirmItems(e)[id]; ok || len(e.sec.Secretary().WorkProposals) != 0 {
 		t.Fatal("dismissed but still waiting")
+	}
+}
+
+// A proposal 0.0.23 stored, one of its propose_delegate tool, still
+// waits in the queue and confirms: propose_work writes the same kinds.
+func TestOldWorkProposalConfirms(t *testing.T) {
+	e := newEnv(t)
+	w := e.worker(t)
+	e.enableSecretary(t, SecretarySettings{})
+	step := WorkStep{Action: StepDelegate, Session: w.ID, Target: "w", Text: "add the tests"}
+	step.Print = e.sec.controlPrint(step)
+	old, _ := json.Marshal([]map[string]any{{"id": "wp_old", "type": ProposalWork, "proposed_by": ProposedBySecretary, "who_approves": WhoApprovesPerson,
+		"created": time.Now().UTC(), "work": map[string]any{"id": "wp_old", "kind": "delegate", "steps": []WorkStep{step}, "reason": "it knows the code", "created": time.Now().UTC()}}})
+	if err := e.h.Store().PutKV(proposalsKey, string(old)); err != nil {
+		t.Fatal(err)
+	}
+	e.sec.syncProposals()
+	id := (QueuedProposal{ID: "wp_old", Type: ProposalWork}).ItemID()
+	if q, ok := confirmItems(e)[id]; !ok || q.Work == nil || q.Work.Kind != StepDelegate {
+		t.Fatalf("the old proposal in the queue: %+v", confirmItems(e))
+	}
+	if err := e.m.AnswerWith(context.Background(), id, agentd.AnswerRequest{Decision: "confirm"}); err != nil {
+		t.Fatal(err)
+	}
+	if l := e.sec.lastHandled(); l == nil || !strings.Contains(l.Outcome, "done: delegate") {
+		t.Fatalf("confirmed: %+v", l)
 	}
 }
 

@@ -88,17 +88,16 @@ func Load(p *nui.Page, w *client.Workspace) ([]client.Report, bool) {
 }
 
 // needs are the items that wait on the person: the approvals and
-// questions, the blocked and the deadlines at risk; in the Secretary
-// Bot's order (now, today, later: its triage) and else the riskiest
-// first. A blocked or failed report is not among them: its report card
-// is. snoozed are the ones the Bot folded away for now.
-func needs(w *client.Workspace, rs []client.Report) (out, snoozed []client.AttentionItem) {
+// questions, the blocked and the deadlines at risk, the riskiest first. A
+// blocked or failed report is not among them: its report card is.
+func needs(w *client.Workspace, rs []client.Report) []client.AttentionItem {
 	reported := map[string]bool{}
 	for _, r := range rs {
 		if r.Open() {
 			reported[r.SessionID] = true
 		}
 	}
+	var out []client.AttentionItem
 	for _, it := range w.Attention {
 		if !it.NeedsYou() {
 			continue
@@ -106,28 +105,9 @@ func needs(w *client.Workspace, rs []client.Report) (out, snoozed []client.Atten
 		if it.Kind == client.AttentionBlocked && (it.SubKind == "blocked" || it.SubKind == "failed") && reported[it.SessionID] {
 			continue
 		}
-		if m, ok := w.Secretary.MarkOf(it.ID); ok && m.SnoozedNow() && it.Kind != client.AttentionApproval {
-			snoozed = append(snoozed, it)
-			continue
-		}
 		out = append(out, it)
 	}
-	rank := func(it client.AttentionItem) int {
-		m, _ := w.Secretary.MarkOf(it.ID)
-		switch m.Level {
-		case "now":
-			return 0
-		case "today":
-			return 2
-		case "later":
-			return 3
-		}
-		return 1
-	}
 	slices.SortStableFunc(out, func(a, b client.AttentionItem) int {
-		if ra, rb := rank(a), rank(b); ra != rb {
-			return ra - rb
-		}
 		if a.HighRisk != b.HighRisk {
 			if a.HighRisk {
 				return -1
@@ -136,7 +116,7 @@ func needs(w *client.Workspace, rs []client.Report) (out, snoozed []client.Atten
 		}
 		return a.Created.Compare(b.Created)
 	})
-	return out, snoozed
+	return out
 }
 
 func view(c *ui.Context, p *nui.Page) {
@@ -146,7 +126,7 @@ func view(c *ui.Context, p *nui.Page) {
 		return
 	}
 	rs, ok := Load(p, w)
-	items, snoozed := needs(w, rs)
+	items := needs(w, rs)
 	var stuck, rest []client.Report
 	for _, r := range rs {
 		if r.Open() {
@@ -185,9 +165,6 @@ func view(c *ui.Context, p *nui.Page) {
 					NeedCard(c.Key("n:"+it.ID), p, w, it)
 				}
 			})
-		}
-		for _, it := range snoozed {
-			snoozedRow(c.Key("z:"+it.ID), p, w, it)
 		}
 		if grouped {
 			nui.GroupHead(c, nui.T("Reports"))

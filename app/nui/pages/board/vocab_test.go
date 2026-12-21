@@ -17,8 +17,6 @@ func TestBoardMenusUseTheVocabulary(t *testing.T) {
 		"Split out as its own tree…": "移出为新任务…",
 		"Automate after…":            "做完后自动…",
 		"Add an agent under it…":     "添加 Agent…",
-		"Close all idle":             "休眠所有空闲",
-		"Put all idle to sleep":      "休眠所有空闲",
 		"Open in terminal":           "打开终端",
 		"Fork…":                      "分叉…",
 	} {

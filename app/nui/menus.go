@@ -57,6 +57,7 @@ func phoneMenuSheet(c *ui.Context, panel ui.Element) {
 		Padding(4, 10, b+14, 10).
 		NoShadow().Shadow(0, 0, 0, 2*max(ww, wh), k.Scrim)
 	ui.Box(c).Size(36, 5).Radius(3).Background(k.Track).AlignSelf(ui.Center).Margin(2, 0, 8, 0).Shrink(0)
+	SheetGrip(c, panel, func() { menuClose = true }) // a swipe down closes it
 }
 
 // MenuGlass styles the panel of a popover (the model picker, a dropdown) as

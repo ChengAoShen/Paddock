@@ -185,17 +185,13 @@ func (g *gview) agentCard(n *Node, isHit, lifted bool) {
 			op *= .5
 		}
 		asleep := nui.Sleeping(*a)
-		if asleep { // asleep: grey, with its moon (card.go)
+		if asleep { // asleep: grey
 			op *= .6
 		}
 		if op < 1 {
 			layer.Opacity(op)
 		}
 		layer.Children(func() { g.layer(n, a, pend, off) })
-		if asleep && g.lod != LodFar {
-			fs := g.fz(11, 13, 16)
-			nui.Icon(c, "moon", fs).TextColor(k.Text3).Absolute().Right(fs * .8).Bottom(fs * .6).Tooltip(nui.AsleepText(*a))
-		}
 		g.bubble(a) // card.go: "Approve?", "Blocked", "Conflict"
 		if !plan && !sub && (hovered || selected) && g.lod != LodFar && !s.drag.moved && s.link.from == "" && g.canDraft() && !IsAdvisor(a) && a.BgTask == "" {
 			g.addUnderButton(n, a)

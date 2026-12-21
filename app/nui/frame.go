@@ -734,6 +734,7 @@ func (a *App) searchBox(c *ui.Context, k *Tokens, bp BP) {
 // desktop (top) the toast shows under the top bar, where the page's head
 // is, not over the last rows of a long page; on a phone over the bottom.
 func (a *App) overlays(c *ui.Context, top bool) {
+	menuCloser(c) // sheetgrip.go
 	a.paletteView(c)
 	a.listOverlays(c)
 	a.cleanOverlay(c)

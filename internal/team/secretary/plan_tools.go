@@ -15,13 +15,12 @@ import (
 )
 
 // The Secretary's plan tools: list_plans reads the plans (events and
-// rules); propose_plan / propose_plan_change / propose_plan_delete (an
-// event: one deadline) and propose_plan_rule / _change / _delete (a
-// repeating rule) only store a proposal. The person sees each as a card
-// in the Secretary chat (title, time and zone, project, target agent,
-// what changes) with 确认 / 取消; only 确认 writes, and only if the plan
-// is as it was when proposed (else the card says so and the Secretary
-// proposes again). propose_rule stays the approval rules' tool.
+// rules); propose_plan (op create, change or delete; kind event, one
+// deadline, or rule, repeating) only stores a proposal. The person sees
+// each as a card in the Secretary chat (title, time and zone, project,
+// target agent, what changes) with 确认 / 取消; only 确认 writes, and only
+// if the plan is as it was when proposed (else the card says so and the
+// Secretary proposes again). propose_rule stays the approval rules' tool.
 
 // AutoRules is the workflow engine's automation rules, as JSON (internal/workflow
 // imports this package, so it sets them: Svc.SetAutoRules).
@@ -91,6 +90,8 @@ type PlanProposal struct {
 
 // planArgs are the plan tools' arguments.
 type planArgs struct {
+	Op          string  `json:"op"`   // create | change | delete
+	Kind        string  `json:"kind"` // event | rule
 	ID          string  `json:"id"`
 	Title       *string `json:"title"`
 	Description *string `json:"description"`
@@ -116,23 +117,27 @@ func (svc *Svc) secPlanCall(me store.Session, tool string, args json.RawMessage)
 	}
 	var p PlanProposal
 	var err error
-	switch tool {
-	case "list_plans":
+	if tool == "list_plans" {
 		return team.JSONResult(svc.listPlans()), nil
-	case "propose_plan":
-		p, err = svc.proposeEvent(me.ID, "", a)
-	case "propose_plan_change":
-		p, err = svc.proposeEvent(me.ID, a.ID, a)
-	case "propose_plan_delete":
-		p, err = svc.proposeDelete(PlanEvent, a.ID)
-	case "propose_plan_rule":
-		p, err = svc.proposeRule(me.ID, "", a)
-	case "propose_plan_rule_change":
-		p, err = svc.proposeRule(me.ID, a.ID, a)
-	case "propose_plan_rule_delete":
-		p, err = svc.proposeDelete(PlanRule, a.ID)
+	}
+	op, kind, id := strings.TrimSpace(a.Op), strings.TrimSpace(a.Kind), strings.TrimSpace(a.ID)
+	if kind != PlanEvent && kind != PlanRule {
+		return mcpbus.Errorf("kind is event (one deadline) or rule (repeating)"), nil
+	}
+	if op != PlanCreate && id == "" {
+		return mcpbus.Errorf("say which plan (id from list_plans)"), nil
+	}
+	switch {
+	case op == PlanCreate && id != "":
+		return mcpbus.Errorf("create takes no id: to change a plan use op change"), nil
+	case op == PlanDelete:
+		p, err = svc.proposeDelete(kind, id)
+	case op != PlanCreate && op != PlanChange:
+		return mcpbus.Errorf("op is create, change or delete"), nil
+	case kind == PlanEvent:
+		p, err = svc.proposeEvent(me.ID, id, a)
 	default:
-		return mcpbus.Errorf("unknown tool %q", tool), nil
+		p, err = svc.proposeRule(me.ID, id, a)
 	}
 	if err != nil {
 		return mcpbus.Errorf("%v", err), nil

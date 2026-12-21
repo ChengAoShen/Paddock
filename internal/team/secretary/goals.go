@@ -3,8 +3,8 @@ package secretary
 // The Secretary's goals (秘书总控, 0.0.22). The person hands the Secretary
 // Bot a goal (from its chat, the Overview's Secretary widget, or 交给秘书 on
 // a project or a task); the Secretary keeps it as a record and drives it:
-// it plans the work, proposes the teams and agents for it (propose_team,
-// propose_delegate: control.go), follows their reports and
+// it plans the work, proposes the teams and agents for it (propose_work's
+// team and delegate steps: control.go), follows their reports and
 // tells the person how the goal stands. A goal is a record only: keeping
 // it changes no work, so the Secretary keeps its own (track_goal) without
 // a confirm; every action on the work is a proposal the person confirms,
@@ -461,7 +461,7 @@ func (svc *Svc) trackGoal(self string, a goalArgs) (mcpbus.Result, error) {
 		if err := svc.updateGoals(func(list []SecretaryGoal) ([]SecretaryGoal, error) { return append(list, g), nil }); err != nil {
 			return mcpbus.Result{}, err
 		}
-		return mcpbus.Text(fmt.Sprintf("goal %s kept: the person sees it on the report page and the Overview. Plan the work and propose it (propose_team or propose_delegate, with goal=%q).", g.ID, g.ID)), nil
+		return mcpbus.Text(fmt.Sprintf("goal %s kept: the person sees it on the report page and the Overview. Plan the work and propose it (propose_work with a team or delegate step, and goal=%q).", g.ID, g.ID)), nil
 	}
 	err := svc.updateGoals(func(list []SecretaryGoal) ([]SecretaryGoal, error) {
 		i := slices.IndexFunc(list, func(g SecretaryGoal) bool { return g.ID == strings.TrimSpace(a.ID) })
@@ -566,7 +566,7 @@ func (svc *Svc) goalItems(now time.Time) []briefItem {
 		}
 		if len(g.Work) == 0 {
 			out = append(out, briefItem{key: "g:" + g.ID + ":new", goal: true, urgent: g.By == GoalByPerson,
-				line: fmt.Sprintf("the person gave you goal %s %q: plan it; pick programs and models (models, accounts); propose the work (propose_team or propose_delegate with goal=%s).", g.ID, g.Title, g.ID)})
+				line: fmt.Sprintf("the person gave you goal %s %q: plan it; pick programs and models (quotas); propose the work (propose_work with a team or delegate step, and goal=%s).", g.ID, g.Title, g.ID)})
 		}
 		for _, w := range g.Work {
 			if w.Report == "" || w.Report == "working" {

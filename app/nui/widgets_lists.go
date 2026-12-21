@@ -1,7 +1,6 @@
 package nui
 
 import (
-	"context"
 	"github.com/egoist/mygo/ui"
 	"paddock/app/client"
 	"strings"
@@ -205,11 +204,6 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 		if item("attach", "attach", T("Attach under…"), n.Archived, restore).Chosen() {
 			a.OpenNodeDialog(n, "attach")
 		}
-		if n.TaskID != "" && !n.Archived && a.CanReclaimMembers() {
-			if n.Role == client.RoleLead && n.Children > 0 && item("close-idle", "moon", T("Put all idle to sleep"), false, "").Chosen() {
-				a.ReclaimMembers(n.TaskID, "")
-			}
-		}
 		if n.Role == client.RoleLead && !n.Archived && a.CanCompareVersions() && IsVersionsTask(a.Workspace(), n.TaskID) {
 			if item("versions", "split", T("Compare versions…"), false, T("Keep one: it is merged, the others are archived")).Chosen() {
 				a.OpenVersions(n.TaskID, NodeLabel(n)) // versionsheet.go
@@ -244,12 +238,6 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 func (a *App) canAddUnder(n TreeNode) bool {
 	return n.Role != client.RoleSubagent && n.Role != client.RoleHistory && n.HandedTo == "" &&
 		!n.Archived && Can(a.Workspace(), "full")
-}
-
-// ResumeNode starts a stopped conversation's agent again; a failure is
-// toasted.
-func (a *App) ResumeNode(id string) {
-	a.Do(func(ctx context.Context, s client.Source) error { return s.Control(ctx, id, "resume") }, nil)
 }
 
 // NodeMenuButton is a node's "…" button opening its menu; size is its

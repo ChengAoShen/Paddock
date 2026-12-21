@@ -139,9 +139,6 @@ func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
 	if a.HandedTo != "" && m.Item(nui.HandedOffText(a.HandedToName)).Chosen() {
 		g.p.Go("/session/" + a.HandedTo)
 	}
-	if g.canFull && a.State == client.StError && !nui.Sleeping(*a) && m.Item(nui.T("Resume")).Chosen() {
-		g.act("resume", id) // one that failed: Resume (Wake is for one asleep)
-	}
 	if g.canFull && !sub && m.Item(nui.T("Add an agent…")).Chosen() {
 		g.act("addagent", id)
 	}

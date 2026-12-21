@@ -73,7 +73,7 @@ func TestOpsMenuGroups(t *testing.T) {
 	tt.Frame()
 	menu := tt.Menu()
 	for _, s := range []string{"Conversation", "Find in conversation", "Rename…", "Export…", "Deliverables", "Undo last turn",
-		"Team", "Add an agent…", "When done, automatically…", "End", "Stop this turn", "Put to sleep", "Archive", "Delete…", "Stop the whole team",
+		"Team", "Add an agent…", "When done, automatically…", "End", "Stop this turn", "Archive", "Delete…", "Stop the whole team",
 		"More", "Fork…", "Split into lines…", "Merge into lead"} {
 		if !slices.Contains(menu, s) {
 			t.Errorf("no %q in %q", s, menu)

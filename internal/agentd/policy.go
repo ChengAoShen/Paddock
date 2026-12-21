@@ -150,7 +150,7 @@ var asksPerson = map[string]bool{"request_mode": true, "propose_rule": true}
 // send_message, report, present and the rest are refused there as any
 // other change is (or asked, for an agent with a plan mode of its own).
 var busReads = map[string]bool{"list_agents": true, "list_teammates": true, "read_inbox": true, "wait_for_message": true, "consult": true,
-	"overview": true, "list_approvals": true, "read_messages": true, "session_summary": true}
+	"overview": true, "attention": true, "session_summary": true}
 
 // paddockTool says whether a permission request is a call of one of
 // Paddock's own `paddock` MCP tools, and which. Claude Code (its adapter

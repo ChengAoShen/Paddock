@@ -72,7 +72,8 @@ func runningTasks(d *client.SessionDetail) int {
 }
 
 // bgChip is the header's Background chip, while the session has tasks:
-// how many, a dot that pulses while one runs. It opens the panel (below
+// "Background 2" (a terminal's icon and 2 on a phone), the number running
+// (all of them, greyed, once ended). It opens the panel (below
 // it; a sheet on a phone).
 func bgChip(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, width float32) {
 	if len(d.Tasks) == 0 {
@@ -96,16 +97,20 @@ func bgChip(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, widt
 	} else if b.Hovered() {
 		b.Opacity(0.92)
 	}
+	// "Background 2", grey once all have ended; a phone's head has no room
+	// for the word, so there a terminal's icon says it (a dot and a number
+	// alone read as an unread count).
 	b.Children(func() {
-		if running > 0 {
-			nui.PulseDot(c, 7, k.Green, 0.35, 1400*time.Millisecond).Shrink(1)
-		} else {
-			kit.Fill(ui.Box(c).Size(7, 7), k.Text3, 4)
+		col := k.Text
+		if running == 0 {
+			col = k.Text3
 		}
-		if width >= 1100 && !p.Phone {
-			ui.Text(c, label).FontSize(nui.FSSm).FontWeight(500).SingleLine()
+		text := label + " " + count
+		if p.Phone || width < 760 {
+			nui.Icon(c, "terminal", 13).TextColor(col)
+			text = count
 		}
-		ui.Text(c, count).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
+		ui.Text(c, text).FontSize(nui.FSSm).FontWeight(500).TextColor(col).SingleLine()
 	})
 	if b.Clicked() {
 		st.bg.open, st.bg.err = !st.bg.open, ""

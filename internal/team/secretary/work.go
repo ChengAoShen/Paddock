@@ -1,17 +1,21 @@
 package secretary
 
-// The Secretary's work proposals and its marks on the Needs-You queue
-// (秘书范围 0.0.22, REPORT-秘书范围-0.0.22 (git history)):
+// The Secretary's work proposals (秘书范围 0.0.22, REPORT-秘书范围-0.0.22
+// (git history)): propose_work only stores a proposal of 1 to 10 steps (a
+// retry, a review, a message, a stop or resume, routine approvals, and
+// the central control's team, delegate, goal and merge: control.go). The
+// person sees it as a card (on the report page and at the end of the
+// Secretary's chat) with 确认 and 取消; only 确认 does it, here on the
+// Hub, and only if what each step acts on is as it was when proposed
+// (each step keeps a fingerprint, as propose_plan does): else the card
+// says so and the Secretary proposes again. The stored kinds (retry,
+// review, batch, team, delegate, goal, merge) are those 0.0.22 and 0.0.23
+// wrote with a tool each, so their proposals still show and confirm.
 //
-//   - propose_retry, propose_review and propose_batch only store a
-//     proposal. The person sees each as a card (on the report page and at
-//     the end of the Secretary's chat) with 确认 and 取消; only 确认 does
-//     it, here on the Hub, and only if what it acts on is as it was when
-//     proposed (each step keeps a fingerprint, as propose_plan does):
-//     else the card says so and the Secretary proposes again.
-//   - triage and snooze need no yes: they only order and fold what the
-//     person sees, and the person can undo a snooze. An approval is never
-//     snoozed (an agent waits on it).
+// There is no triage or snooze after 0.0.23: what needs the person is
+// approvals and questions, and an approval is never snoozed. 0.0.23's
+// marks stay stored (secretary/marks), unread, so a downgrade still has
+// them.
 //
 // Dangerous approvals and mode requests are never in a proposal: they
 // stay the person's, answered where they are.
@@ -37,12 +41,11 @@ import (
 )
 
 const (
-	marksKey       = "secretary/marks"
 	lastHandledKey = "secretary/last_handled"
 	// proposalCap is how many proposals of one kind wait at most: a new
 	// one past it drops the oldest (it does not dead-end the Secretary).
 	proposalCap = 20
-	// readFresh is how recent a session_summary must be for propose_retry.
+	// readFresh is how recent a session_summary must be for a retry.
 	readFresh = 30 * time.Minute
 )
 
@@ -72,7 +75,7 @@ var ErrWorkStale = errors.New("情况在提议后变了，请让秘书重新提�
 // a batch of steps; nothing is done until the person confirms it.
 type WorkProposal struct {
 	ID      string     `json:"id"`
-	Kind    string     `json:"kind"` // retry | review | batch
+	Kind    string     `json:"kind"` // retry | review | team | delegate | goal | merge (one step) | batch
 	Title   string     `json:"title,omitempty"`
 	Steps   []WorkStep `json:"steps"`
 	Reason  string     `json:"reason,omitempty"`
@@ -87,7 +90,7 @@ type WorkProposal struct {
 
 // WorkStep is one thing a proposal does.
 type WorkStep struct {
-	Action string `json:"action"` // retry | review | message | stop | resume | approval
+	Action string `json:"action"` // retry | review | message | stop | resume | approval | team | delegate | goal | merge
 	// Session is the agent it acts on, Target its name.
 	Session string `json:"session,omitempty"`
 	Target  string `json:"target,omitempty"`
@@ -116,20 +119,6 @@ type WorkStep struct {
 	Print string `json:"print,omitempty"`
 }
 
-// QueueMark is the Secretary's mark on one Needs-You item: its triage
-// (now, today, later, with a note) and how long it is snoozed.
-type QueueMark struct {
-	Item    string    `json:"item"` // an AttentionItem's id
-	Level   string    `json:"level,omitempty"`
-	Note    string    `json:"note,omitempty"`
-	Snoozed time.Time `json:"snoozed_until,omitzero"`
-	Reason  string    `json:"snooze_reason,omitempty"`
-	At      time.Time `json:"at"`
-}
-
-// Triage levels.
-var triageLevels = map[string]bool{"now": true, "today": true, "later": true}
-
 // LastHandled is the last thing done with what the Secretary proposed:
 // what it was, how it went, when, and the agent it acted on.
 type LastHandled struct {
@@ -139,26 +128,12 @@ type LastHandled struct {
 	At      time.Time `json:"at"`
 }
 
-// workArgs are the work tools' arguments.
+// workArgs are propose_work's arguments.
 type workArgs struct {
-	Session  string          `json:"session"`
-	Text     string          `json:"text"`
-	What     string          `json:"what"`
-	Base     string          `json:"base"`
-	By       string          `json:"by"`
-	Commit   string          `json:"commit"`
-	Steps    []workStepInput `json:"steps"`
-	Title    string          `json:"title"`
-	Reason   string          `json:"reason"`
-	Item     string          `json:"item"`
-	Level    string          `json:"level"`
-	Note     string          `json:"note"`
-	Until    string          `json:"until"`
-	Minutes  int             `json:"minutes"`
-	Approval []string        `json:"approval_ids"`
-	Decision string          `json:"decision"`
-	Goal     string          `json:"goal"`
-	controlArgs
+	Steps  []workStepInput `json:"steps"`
+	Title  string          `json:"title"`
+	Reason string          `json:"reason"`
+	Goal   string          `json:"goal"`
 }
 
 type workStepInput struct {
@@ -174,24 +149,19 @@ type workStepInput struct {
 	controlArgs
 }
 
-// secWorkTools are the tools secWorkCall answers.
-var secWorkTools = map[string]bool{"propose_retry": true, "propose_review": true, "propose_batch": true, "triage": true, "snooze": true,
-	"propose_team": true, "propose_delegate": true, "propose_goal": true, "propose_merge": true}
+// singleKinds are the kinds a proposal of one step is stored as (as 0.0.23
+// stored its propose_<kind> tools'); any other is a batch.
+var singleKinds = map[string]bool{WorkRetry: true, WorkReview: true, StepTeam: true, StepDelegate: true, StepGoal: true, StepMerge: true}
 
-func (svc *Svc) secWorkCall(me store.Session, tool string, args json.RawMessage) (mcpbus.Result, error) {
+// secWorkCall is propose_work.
+func (svc *Svc) secWorkCall(me store.Session, args json.RawMessage) (mcpbus.Result, error) {
 	var a workArgs
 	if len(args) > 0 {
 		if err := json.Unmarshal(args, &a); err != nil {
 			return mcpbus.Errorf("bad arguments: %v", err), nil
 		}
 	}
-	switch tool {
-	case "triage":
-		return svc.secTriage(me.ID, a)
-	case "snooze":
-		return svc.secSnooze(me.ID, a)
-	}
-	p := WorkProposal{ID: store.NewID("wp_"), Reason: team.Clip(a.Reason, 300), Created: time.Now().UTC()}
+	p := WorkProposal{ID: store.NewID("wp_"), Kind: WorkBatch, Title: team.Clip(strings.TrimSpace(a.Title), 120), Reason: team.Clip(a.Reason, 300), Created: time.Now().UTC()}
 	if p.Reason == "" {
 		return mcpbus.Errorf("give a short reason"), nil
 	}
@@ -201,31 +171,16 @@ func (svc *Svc) secWorkCall(me store.Session, tool string, args json.RawMessage)
 		}
 		p.Goal = g
 	}
-	var inputs []workStepInput
-	switch tool {
-	case "propose_retry":
-		p.Kind = WorkRetry
-		inputs = []workStepInput{{Action: StepRetry, Session: a.Session, Text: a.Text}}
-	case "propose_review":
-		p.Kind = WorkReview
-		inputs = []workStepInput{{Action: StepReview, Session: a.Session, What: a.What, Base: a.Base, By: a.By, Commit: a.Commit}}
-	case "propose_batch":
-		p.Kind, p.Title = WorkBatch, team.Clip(a.Title, 120)
-		inputs = a.Steps
-		if len(inputs) < 2 || len(inputs) > 10 {
-			return mcpbus.Errorf("a batch has 2 to 10 steps (one thing: propose_retry, propose_review or suggest_action)"), nil
-		}
-	case "propose_team", "propose_delegate", "propose_goal", "propose_merge":
-		p.Kind = strings.TrimPrefix(tool, "propose_")
-		in := workStepInput{Action: p.Kind, Session: a.Session, Text: a.Text, controlArgs: a.controlArgs}
-		if p.Kind == StepMerge {
-			in.Session = a.Into
-		}
-		inputs = []workStepInput{in}
-	default:
-		return mcpbus.Errorf("unknown tool %q", tool), nil
+	if len(a.Steps) < 1 || len(a.Steps) > 10 {
+		return mcpbus.Errorf("give 1 to 10 steps"), nil
 	}
-	for _, in := range inputs {
+	if len(a.Steps) == 1 && singleKinds[strings.TrimSpace(a.Steps[0].Action)] {
+		p.Kind, p.Title = strings.TrimSpace(a.Steps[0].Action), ""
+	}
+	for _, in := range a.Steps {
+		if strings.TrimSpace(in.Action) == StepMerge && strings.TrimSpace(in.Into) != "" {
+			in.Session = in.Into // a merge goes into Session
+		}
 		st, err := svc.workStep(me.ID, in)
 		if err != nil {
 			return mcpbus.Errorf("%v", err), nil
@@ -604,148 +559,9 @@ func (svc *Svc) lastHandledLine() string {
 	return line
 }
 
-// ---- triage and snooze ----
-
-func (svc *Svc) marks() map[string]QueueMark {
-	out := map[string]QueueMark{}
-	if v, err := svc.h.Store().GetKV(marksKey); err == nil {
-		_ = json.Unmarshal([]byte(v), &out)
-	}
-	return out
-}
-
-// liveMarks are the marks on items still in the queue (the others are
-// dropped as they are read).
-func (svc *Svc) liveMarks() []QueueMark {
-	cur := map[string]bool{}
-	for _, it := range svc.h.Attention() {
-		cur[it.ID] = true
-	}
-	ms := svc.marks()
-	out := []QueueMark{}
-	for id, m := range ms {
-		if !cur[id] {
-			continue
-		}
-		if !m.Snoozed.IsZero() && time.Now().After(m.Snoozed) {
-			m.Snoozed, m.Reason = time.Time{}, ""
-		}
-		if m.Level == "" && m.Snoozed.IsZero() {
-			continue
-		}
-		out = append(out, m)
-	}
-	slices.SortFunc(out, func(a, b QueueMark) int { return strings.Compare(a.Item, b.Item) })
-	return out
-}
-
-func (svc *Svc) putMark(item string, f func(m *QueueMark)) error {
-	svc.open.Lock()
-	defer svc.open.Unlock()
-	cur := map[string]bool{}
-	for _, it := range svc.h.Attention() {
-		cur[it.ID] = true
-	}
-	ms := svc.marks()
-	for id := range ms {
-		if !cur[id] {
-			delete(ms, id)
-		}
-	}
-	m := ms[item]
-	m.Item, m.At = item, time.Now().UTC()
-	f(&m)
-	if m.Level == "" && m.Snoozed.IsZero() {
-		delete(ms, item)
-	} else {
-		ms[item] = m
-	}
-	b, _ := json.Marshal(ms)
-	return svc.h.Store().PutKV(marksKey, string(b))
-}
-
-// queueItem finds a Needs-You item by its id (not the Secretary's own).
-func (svc *Svc) queueItem(self, id string) (team.AttentionItem, error) {
-	id = strings.TrimSpace(id)
-	for _, it := range svc.secAttention(self) {
-		if it.ID == id {
-			return it, nil
-		}
-	}
-	return team.AttentionItem{}, fmt.Errorf("no item %q in the queue (see attention)", id)
-}
-
-func (svc *Svc) secTriage(self string, a workArgs) (mcpbus.Result, error) {
-	it, err := svc.queueItem(self, a.Item)
-	if err != nil {
-		return mcpbus.Errorf("%v", err), nil
-	}
-	level := strings.ToLower(strings.TrimSpace(a.Level))
-	if !triageLevels[level] {
-		return mcpbus.Errorf("level is now, today or later"), nil
-	}
-	if err := svc.putMark(it.ID, func(m *QueueMark) { m.Level, m.Note = level, team.Clip(a.Note, 200) }); err != nil {
-		return mcpbus.Result{}, err
-	}
-	return mcpbus.Text(fmt.Sprintf("marked %s as %s: the person sees it in that order with your note", it.ID, level)), nil
-}
-
-func (svc *Svc) secSnooze(self string, a workArgs) (mcpbus.Result, error) {
-	it, err := svc.queueItem(self, a.Item)
-	if err != nil {
-		return mcpbus.Errorf("%v", err), nil
-	}
-	if it.Kind == team.AttentionApproval {
-		return mcpbus.Errorf("refused: an approval is never snoozed (an agent waits on it); suggest or triage it instead"), nil
-	}
-	var until time.Time
-	switch {
-	case a.Minutes > 0:
-		until = time.Now().Add(time.Duration(a.Minutes) * time.Minute)
-	case strings.TrimSpace(a.Until) != "":
-		loc := time.Local
-		if tz := svc.h.TimeZone(); tz != "" {
-			if l, err := time.LoadLocation(tz); err == nil {
-				loc = l
-			}
-		}
-		until, err = time.ParseInLocation("2006-01-02 15:04", strings.TrimSpace(a.Until), loc)
-		if err != nil {
-			return mcpbus.Errorf("until is YYYY-MM-DD HH:MM in the person's time zone"), nil
-		}
-	default:
-		return mcpbus.Errorf("say how long: minutes, or until"), nil
-	}
-	if !until.After(time.Now()) || until.After(time.Now().Add(7*24*time.Hour)) {
-		return mcpbus.Errorf("snooze for a time between now and 7 days from now"), nil
-	}
-	if err := svc.putMark(it.ID, func(m *QueueMark) { m.Snoozed, m.Reason = until.UTC(), team.Clip(a.Reason, 200) }); err != nil {
-		return mcpbus.Result{}, err
-	}
-	return mcpbus.Text(fmt.Sprintf("snoozed %s until %s: it is folded on the report page and left out of your briefs until then; the person can bring it back", it.ID, until.Format("2006-01-02 15:04 MST"))), nil
-}
-
-// Unsnooze brings a snoozed item back (the person's undo).
-func (svc *Svc) Unsnooze(item string) (SecretaryState, error) {
-	err := svc.putMark(item, func(m *QueueMark) { m.Snoozed, m.Reason = time.Time{}, "" })
-	return svc.Secretary(), err
-}
-
-// snoozed is the set of items snoozed now.
-func (svc *Svc) snoozed() map[string]bool {
-	out := map[string]bool{}
-	for id, m := range svc.marks() {
-		if !m.Snoozed.IsZero() && time.Now().Before(m.Snoozed) {
-			out[id] = true
-		}
-	}
-	return out
-}
-
 // ---- API ----
 
-// POST   /v1/secretary/work-proposals/{id}   {accept}: confirm (do) or cancel
-// DELETE /v1/secretary/snooze/{item}         bring a snoozed item back
+// POST /v1/secretary/work-proposals/{id}   {accept}: confirm (do) or cancel
 func (svc *Svc) workRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/secretary/work-proposals/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -755,10 +571,6 @@ func (svc *Svc) workRoutes(mux *http.ServeMux) {
 			return
 		}
 		st, err := svc.DecideWorkProposal(context.WithoutCancel(r.Context()), r.PathValue("id"), req.Accept)
-		team.Reply(w, st, err)
-	})
-	mux.HandleFunc("DELETE /v1/secretary/snooze/{item}", func(w http.ResponseWriter, r *http.Request) {
-		st, err := svc.Unsnooze(r.PathValue("item"))
 		team.Reply(w, st, err)
 	})
 }

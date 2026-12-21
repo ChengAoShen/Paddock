@@ -2,7 +2,6 @@ package nui
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -17,16 +16,15 @@ import (
 // removing it would lose. Only a clean, merged one is ticked; the others
 // say why and are removed only when the person ticks them.
 
-// asleepTip says what an asleep member is.
-const asleepTip = "Its program was stopped after it sat idle, to free the machine. Its conversation stays; a message wakes it."
-
-// AsleepText is an asleep member's state: done and asleep when its last
-// report finished it, else asleep.
+// AsleepText is the state of an agent the Hub put to sleep (its program
+// stopped after it sat idle, to free the machine): idle, or done when its
+// last report finished it. Sleep is the Hub's housekeeping, not a state
+// the person acts on: a message brings it back, so it reads as idle.
 func AsleepText(ag client.Agent) string {
 	if ag.ReportStatus == "done" || ag.ReportStatus == "failed" {
-		return T("Done · asleep")
+		return T("Done")
 	}
-	return T("Asleep")
+	return T("Idle")
 }
 
 // mergeWord follows an asleep member's state with what became of its
@@ -60,7 +58,7 @@ func MergeText(ag client.Agent) string {
 // filled dot of finished work, not the ring of a stopped one.
 func AgentDot(c *ui.Context, ag client.Agent, size float32) ui.Element {
 	if ag.Asleep {
-		return Dot(c, Tok(c).Gray, size).Tooltip(AsleepText(ag) + ". " + T(asleepTip))
+		return Dot(c, Tok(c).Gray, size).Tooltip(AsleepText(ag))
 	}
 	if ag.Background {
 		return StatusDot(c, client.StatusRunning, size).Tooltip(T("Running in the background"))
@@ -262,115 +260,4 @@ func (a *App) cleanRow(c *ui.Context, k *Tokens, d *cleanState, i int) {
 			}
 		})
 	})
-}
-
-func (a *App) CanReclaimMembers() bool {
-	_, ok := a.Backend().Source().(client.TeamAPI)
-	return ok
-}
-
-// ReclaimMembers closes a team's idle members (session ""), or one of
-// them. Closing the idle ones always answers: how many it closed, that
-// there were none to close, or why it failed (DoErr's toast) — a button
-// that did its work in silence looked dead, most of all with no idle
-// member to close.
-func (a *App) ReclaimMembers(team, session string) {
-	closed := -1 // unknown: a Hub that does not say
-	a.DoErr(func(ctx context.Context, s client.Source) error {
-		reclaimer, ok := s.(client.TeamAPI)
-		if !ok {
-			return client.ErrUnsupported
-		}
-		if session != "" {
-			return reclaimer.DismissMember(ctx, team, session)
-		}
-		if counter, ok := s.(client.TeamAPI); ok {
-			n, err := counter.CloseIdle(ctx, team)
-			closed = n
-			return err
-		}
-		return reclaimer.CloseIdleMembers(ctx, team)
-	}, func(err error) {
-		if err != nil || session != "" {
-			return
-		}
-		a.Toast(ClosedIdleText(closed))
-	})
-}
-
-// SleepAllIdle puts all idle reclaimable team members across every project to
-// sleep at once, falling back to per-team CloseIdle on older Hubs.
-func (a *App) SleepAllIdle() {
-	closed := -1
-	var teamIDs []string
-	if w := a.Workspace(); w != nil {
-		for _, t := range w.Tasks {
-			if t.Lead != "" && !slices.Contains(teamIDs, t.ID) {
-				teamIDs = append(teamIDs, t.ID)
-			}
-		}
-	}
-	a.DoErr(func(ctx context.Context, s client.Source) error {
-		if all, ok := s.(client.AllIdleCloser); ok {
-			n, err := all.CloseAllIdle(ctx)
-			if !errors.Is(err, client.ErrOldHub) && !errors.Is(err, client.ErrUnsupported) {
-				closed = n
-				return err
-			}
-		}
-		reclaimer, ok := s.(client.TeamAPI)
-		if !ok {
-			return client.ErrUnsupported
-		}
-		total := 0
-		for _, tid := range teamIDs {
-			n, err := reclaimer.CloseIdle(ctx, tid)
-			if err != nil {
-				return err
-			}
-			total += n
-		}
-		closed = total
-		return nil
-	}, func(err error) {
-		if err != nil {
-			return
-		}
-		a.Toast(ClosedIdleText(closed))
-	})
-}
-
-// IdleSleepableCount counts idle team members that SleepAllIdle can put to
-// sleep right now (non-lead, non-subagent, non-advisor, idle, online).
-func IdleSleepableCount(w *client.Workspace) int {
-	if w == nil {
-		return 0
-	}
-	n := 0
-	for _, ag := range w.Agents {
-		if ag.TaskID == "" || ag.ParentID == "" || ag.Offline || ag.Background {
-			continue
-		}
-		if ag.Role == client.RoleLead || ag.Role == client.RoleSubagent || ag.Role == client.RoleAdvisor || ag.Role == client.RoleSecretary || ag.Role == client.RoleHistory {
-			continue
-		}
-		if ag.Status == client.StatusIdle {
-			n++
-		}
-	}
-	return n
-}
-
-// ClosedIdleText is the answer to "Close all idle": n members closed (0:
-// none to close; under 0: the Hub did not say how many).
-func ClosedIdleText(n int) string {
-	switch {
-	case n == 0:
-		return T("No idle members to close")
-	case n == 1:
-		return T("Closed 1 idle member")
-	case n > 1:
-		return T("Closed {0} idle members", n)
-	}
-	return T("Closed the idle members")
 }

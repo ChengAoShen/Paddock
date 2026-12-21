@@ -12,8 +12,8 @@ import (
 
 // itemRow is an item, then what split off after it and the branches that
 // fork there. A message shows its actions while the pointer is on it; a
-// right-click (a long press on a phone) opens them as a menu, with
-// splitting from it.
+// right-click opens them as a menu, with splitting from it. On a phone a
+// long press selects its text, and Copy is under it.
 // mdListIndent is the room of a list's markers, in ems: the library
 // measures a number without the tabular figures it draws it with, and at
 // its own 1.6 the point of "44." fell to a line of its own.
@@ -50,14 +50,16 @@ func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 				m.Separator()
 				m.EditItems()
 			}
-			col.PopoverMenu(menu, nui.ContextLook(c))
-			if p.Phone && col.LongPressed() {
-				if msg {
-					st.menuOpen, st.menuItem = true, it.ID
-				} else {
-					openSplit(st, client.SplitSelection{Items: []string{it.ID}}, "")
-				}
+			// On a phone a long press selects text, as in most apps: the
+			// message has no menu there (its Copy is under it, phoneCopy).
+			if !p.Phone {
+				col.PopoverMenu(menu, nui.ContextLook(c))
 			}
+		}
+		if p.Phone && msg {
+			// Its own selection: Select All in the system's menu takes this
+			// message, not the whole conversation.
+			col.Selectable()
 		}
 		// What a search found: the current match in the accent, the others
 		// tinted.
@@ -89,6 +91,11 @@ func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 						}
 					})
 				})
+			} else if msg && p.Phone {
+				ui.Column(c).Gap(4).Children(func() {
+					itemView(c, p, st, w, it, streaming)
+					phoneCopy(c, p, it)
+				})
 			} else if imageDetail {
 				card(c).Children(func() { toolRow(c, p, st, it.ID, it.Tool, it.Duration, 36, true) })
 			} else {
@@ -96,9 +103,6 @@ func itemRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *
 			}
 			for _, card := range cards {
 				secretaryActionCard(c.Key(card.ID), p, st, w, card)
-			}
-			if p.Phone && menuOpen {
-				msgAnchor(c, st, menu)
 			}
 			if ss != nil {
 				splitInline(c, p, st, ss, it.ID, nil)

@@ -8,14 +8,15 @@ import (
 	"paddock/app/client"
 )
 
-// A stopped conversation's composer takes a message (sending resumes it) and keeps the Resume button.
+// A stopped conversation's composer takes a message, which resumes it:
+// there is no Resume button.
 func TestStoppedComposerTakesAMessage(t *testing.T) {
 	a, m := newApp(t, "/session/a-docs", false)
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("Resume") {
-		t.Errorf("no Resume button: %q", tt.Texts())
+	if tt.HasText("Resume") {
+		t.Errorf("a Resume button: %q", tt.Texts())
 	}
 	typeDraft(t, tt, "carry on")
 	tt.Key(0, ui.KeyEnter)

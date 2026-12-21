@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -33,54 +32,6 @@ func selectSheetHolds(t *testing.T, tt *ui.Tester, st *state, want string) {
 	}
 	if n.Value != want {
 		t.Errorf("input holds %q, want %q", n.Value, want)
-	}
-}
-
-// On a phone a long press on a reply offers Select text, which opens the
-// reply in an input a finger can drag a selection in; what is typed there
-// does not stick.
-func TestSelectTextFromReplyOnPhone(t *testing.T) {
-	a, m := newAppOn(t, idle, "/session/a-backend", true)
-	tt := ui.NewTester(a.PhoneView("/session/a-backend"), 402, 874)
-	tt.Frame()
-	r, ok := tt.Find(replyMsg)
-	if !ok {
-		t.Fatalf("no reply: %q", tt.Texts())
-	}
-	tt.FingerDown(r.X+r.W/2, r.Y+r.H/2)
-	tt.Advance(700 * time.Millisecond)
-	tt.Frame()
-	tt.FingerUp(r.X+r.W/2, r.Y+r.H/2)
-	frames(tt, 2)
-	if err := tt.Click("Select text"); err != nil {
-		t.Fatalf("%v; %q", err, tt.Texts())
-	}
-	frames(tt, 2)
-	var full string
-	for _, it := range detail(t, m, "a-backend").Items {
-		if it.Kind == "agent" && len(it.Text) >= len(replyMsg) && it.Text[:len(replyMsg)] == replyMsg {
-			full = it.Text
-		}
-	}
-	st := pageStateOf(a).states["a-backend"]
-	selectSheetHolds(t, tt, st, full)
-	selectShot(t, tt, "select-text-reply-"+nui.Lang())
-
-	// Typing changes nothing.
-	if err := tt.Click("Reply text"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type("xyz")
-	tt.Key(0, ui.KeyBackspace)
-	frames(tt, 2)
-	selectSheetHolds(t, tt, st, full)
-
-	if err := tt.Click("Close"); err != nil {
-		t.Fatal(err)
-	}
-	frames(tt, 2)
-	if st.sel.open {
-		t.Error("Close left the sheet open")
 	}
 }
 

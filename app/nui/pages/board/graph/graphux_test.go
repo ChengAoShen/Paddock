@@ -255,9 +255,9 @@ func TestGraphNewProject(t *testing.T) {
 	}
 }
 
-// 2. Every agent menu ends with the four close items, in their order: Stop
-// this turn, Put to sleep (Wake when asleep), Archive, Delete…. Put to
-// sleep keeps the conversation; Wake brings the agent back.
+// 2. Every agent menu ends with the close items, in their order: Stop this
+// turn, Archive, Delete…. No Put to sleep or Wake: the Hub puts idle agents
+// to sleep, and a message brings them back.
 func TestGraphCloseItems(t *testing.T) {
 	_, m, tt, s0 := newAdvisorApp(t)
 	order := func(menu []string, want ...string) {
@@ -280,31 +280,18 @@ func TestGraphCloseItems(t *testing.T) {
 		}
 	}
 	rightClickCard(t, tt, s0, "a-lead-solo")
-	order(tt.Menu(), "Stop this turn", "Put to sleep", "Archive", "Delete…")
-	shot(t, tt, "graph-close-items.png")
-	if err := tt.ChooseMenuItem("Put to sleep"); err != nil {
-		t.Fatal(err)
-	}
-	frames(tt, 4, 16*time.Millisecond)
-	if a := agentOf(t, m, "a-lead-solo"); !a.Asleep || a.Status != client.StatusStopped {
-		t.Fatalf("not asleep: %+v", a)
-	}
-	rightClickCard(t, tt, s0, "a-lead-solo")
 	menu := tt.Menu()
-	order(menu, "Stop this turn", "Wake", "Archive", "Delete…")
-	if slices.Contains(menu, "Put to sleep") {
-		t.Errorf("an asleep agent has Put to sleep: %q", menu)
+	order(menu, "Stop this turn", "Archive", "Delete…")
+	shot(t, tt, "graph-close-items.png")
+	for _, gone := range []string{"Put to sleep", "Wake"} {
+		if slices.Contains(menu, gone) {
+			t.Errorf("%q is back: the Hub sleeps idle agents, a message wakes them: %q", gone, menu)
+		}
 	}
-	if err := tt.ChooseMenuItem("Wake"); err != nil {
-		t.Fatal(err)
-	}
-	frames(tt, 4, 16*time.Millisecond)
-	if a := agentOf(t, m, "a-lead-solo"); a.Asleep || a.Status != client.StatusRunning {
-		t.Fatalf("not awake: %+v", a)
-	}
+	tt.CloseMenu()
 	// A turn at work stops; its program goes on.
 	rightClickCard(t, tt, s0, "a-pv-claude")
-	order(tt.Menu(), "Stop this turn", "Put to sleep", "Archive", "Delete…")
+	order(tt.Menu(), "Stop this turn", "Archive", "Delete…")
 	if err := tt.ChooseMenuItem("Stop this turn"); err != nil {
 		t.Fatal(err)
 	}
@@ -410,7 +397,7 @@ func TestGraphLegend(t *testing.T) {
 		t.Fatal("no legend")
 	}
 	for _, s := range []string{"Working", "Needs you: an approval, a question, a block", "Error", "Idle",
-		"Asleep: its program is stopped; a message or Wake brings it back", "Draft: set up, not launched",
+		"Draft: set up, not launched",
 		"Lead: hands out the work", "Advisor: reads and advises", "Reviewer: reviews before the work is done",
 		"A command running in the background", "A sub-agent its program runs", "Finished ones, folded",
 		"Works under: reports to the card it comes from", "Its last report: done, or blocked and failed", "Deliverables",
@@ -468,20 +455,14 @@ func TestGraphKeys(t *testing.T) {
 		t.Fatalf("⌘Z brought back %+v", ds)
 	}
 
-	// Delete on an agent asks, then puts it to sleep.
+	// Delete on an agent does nothing: the Hub puts idle agents to sleep
+	// on its own, and a message brings them back.
 	s0.selected = "a-lead-solo"
 	frames(tt, 3, 16*time.Millisecond)
 	tt.Key(0, ui.KeyDelete)
 	frames(tt, 3, 16*time.Millisecond)
-	if !s0.sleep.open || agentOf(t, m, "a-lead-solo").Asleep {
-		t.Fatalf("Delete did not ask first (open %v)", s0.sleep.open)
-	}
-	if err := tt.Click("Put to sleep"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	frames(tt, 4, 16*time.Millisecond)
-	if !agentOf(t, m, "a-lead-solo").Asleep {
-		t.Fatal("not asleep")
+	if agentOf(t, m, "a-lead-solo").Asleep {
+		t.Fatal("Delete put it to sleep")
 	}
 
 	// Nothing reorders while the side card is open, nor just after an edit.

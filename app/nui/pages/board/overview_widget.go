@@ -297,16 +297,8 @@ func agentByID(w *client.Workspace, id string) (client.Agent, bool) {
 	return w.Agents[i], true
 }
 
-// runningExtra is the Running head's right end: a button that puts the
-// idle background members to sleep when there are any (the line under
-// the old grid had it), else how the list is sorted.
+// runningExtra is the Running head's right end: how the list is sorted.
 func runningExtra(c *ui.Context, p *nui.Page, w *client.Workspace, _, _ int) {
-	if n := nui.IdleSleepableCount(w); n > 0 && p.App.CanReclaimMembers() && nui.Can(w, "full") {
-		if nui.Btn(c, nui.T("Sleep {0} idle", n), "moon", nui.BtnDefault, nui.BtnSm).Clicked() {
-			p.App.SleepAllIdle()
-		}
-		return
-	}
 	kit.Faint(c, nui.T("Stuck ones first"))
 }
 

@@ -260,7 +260,6 @@ func (g *gview) build() {
 		g.attachDialog()
 		g.askDialog()
 		g.roleDialog()
-		g.sleepDialog()
 		g.saveTemplateView()
 	})
 }

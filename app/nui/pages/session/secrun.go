@@ -50,7 +50,9 @@ func quietTool(it *client.Item) bool {
 // secLooks are the calls that read: "Checked the overview, approvals…".
 var secLooks = map[string]string{
 	"overview":        "the overview",
-	"list_approvals":  "approvals",
+	"attention":       "what needs you",
+	"quotas":          "quotas",
+	"list_approvals":  "approvals", // the tools before 0.0.24, in older conversations
 	"read_messages":   "messages",
 	"session_summary": "a conversation",
 }
@@ -121,6 +123,10 @@ func runWords(run []*client.Item) string {
 			seg = nui.T("Resumed an agent")
 		case "propose_rule":
 			seg = nui.T("Proposed a rule")
+		case "propose_work":
+			seg = nui.T("Proposed work for you to confirm")
+		case "propose_plan":
+			seg = nui.T("Proposed a change to the plan")
 		default:
 			seg = name
 		}

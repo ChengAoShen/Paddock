@@ -160,6 +160,13 @@ func classify(m translate.MsgRequest, raw []byte, model string, heavyTokens int)
 	switch {
 	case score >= 3:
 		tier = TierHeavy
+	case score <= -2 && len(m.Tools) > 0:
+		// An agent's turn (it brings tools) never starts light: its first
+		// words are often short ("fix the login bug", 修一下登录), and the
+		// whole conversation stays on the model its first turn got.
+		// Light is for the housekeeping above and for plain chat, as
+		// Claude Code keeps Haiku for its own background work.
+		why = append([]Code{code(SigAgentFloor)}, why...)
 	case score <= -2:
 		tier = TierLight
 	}

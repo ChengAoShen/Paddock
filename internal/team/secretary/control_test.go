@@ -96,7 +96,7 @@ func TestSecretaryGoals(t *testing.T) {
 	}
 }
 
-// propose_team keeps a card that starts nothing; its confirm starts the
+// A team step keeps a card that starts nothing; its confirm starts the
 // team on the goal; a goal dropped since makes it stale.
 func TestSecretaryProposeTeam(t *testing.T) {
 	e := newEnv(t)
@@ -105,14 +105,14 @@ func TestSecretaryProposeTeam(t *testing.T) {
 	var g SecretaryGoal
 	e.post(t, "/v1/secretary/goals", GoalInput{Title: "a README", Project: p.ID}, &g)
 
-	if r := e.call(t, sec, "propose_team", map[string]any{"project": p.ID, "lead": map[string]string{"program": "nope"}, "task": "x", "reason": "y"}); !r.IsError {
+	if r := e.call(t, sec, "propose_work", one("team", map[string]any{"project": p.ID, "lead": map[string]string{"program": "nope"}, "task": "x", "reason": "y"})); !r.IsError {
 		t.Fatal("a program that is not installed")
 	}
-	if r := e.call(t, sec, "propose_team", map[string]any{"project": "nowhere", "lead": map[string]string{"program": "fake"}, "task": "x", "reason": "y"}); !r.IsError {
+	if r := e.call(t, sec, "propose_work", one("team", map[string]any{"project": "nowhere", "lead": map[string]string{"program": "fake"}, "task": "x", "reason": "y"})); !r.IsError {
 		t.Fatal("a project that is not there")
 	}
-	r := e.call(t, sec, "propose_team", map[string]any{"project": p.Name, "lead": map[string]string{"program": "fake", "model": "m1"},
-		"task": "write a README", "goal": g.ID, "reason": "the goal needs one agent"})
+	r := e.call(t, sec, "propose_work", one("team", map[string]any{"project": p.Name, "lead": map[string]string{"program": "fake", "model": "m1"},
+		"task": "write a README", "goal": g.ID, "reason": "the goal needs one agent"}))
 	if r.IsError {
 		t.Fatal(r.Content[0].Text)
 	}
@@ -144,7 +144,7 @@ func TestSecretaryProposeTeam(t *testing.T) {
 	}
 
 	// A goal no longer active: its proposals are stale.
-	e.call(t, sec, "propose_team", map[string]any{"project": p.ID, "lead": map[string]string{"program": "fake"}, "task": "more", "goal": g.ID, "reason": "y"})
+	e.call(t, sec, "propose_work", one("team", map[string]any{"project": p.ID, "lead": map[string]string{"program": "fake"}, "task": "more", "goal": g.ID, "reason": "y"}))
 	wp = onlyProposal(t, e)
 	e.sec.PatchGoal(g.ID, GoalPatch{Status: GoalDropped})
 	if _, err := e.sec.DecideWorkProposal(context.Background(), wp.ID, true); err == nil || !strings.Contains(err.Error(), "goal") {
@@ -152,8 +152,8 @@ func TestSecretaryProposeTeam(t *testing.T) {
 	}
 }
 
-// propose_delegate gives the task as the person's (its report comes to
-// them); propose_goal sets the agent's own goal; propose_merge checks what
+// A delegate step gives the task as the person's (its report comes to
+// them); a goal step sets the agent's own goal; a merge step checks what
 // it merges.
 func TestSecretaryProposeDelegateGoalMerge(t *testing.T) {
 	e := newEnv(t)
@@ -161,10 +161,10 @@ func TestSecretaryProposeDelegateGoalMerge(t *testing.T) {
 	sec := e.enableSecretary(t, SecretarySettings{}).Session
 	ctx := context.Background()
 
-	if r := e.call(t, sec, "propose_delegate", map[string]any{"session": w.ID, "reason": "y"}); !r.IsError {
+	if r := e.call(t, sec, "propose_work", one("delegate", map[string]any{"session": w.ID, "reason": "y"})); !r.IsError {
 		t.Fatal("a delegate with no task")
 	}
-	e.call(t, sec, "propose_delegate", map[string]any{"session": w.ID, "task": "add the tests", "reason": "it knows the code"})
+	e.call(t, sec, "propose_work", one("delegate", map[string]any{"session": w.ID, "task": "add the tests", "reason": "it knows the code"}))
 	wp := onlyProposal(t, e)
 	before, _ := e.m.Session(w.ID)
 	if _, err := e.sec.DecideWorkProposal(ctx, wp.ID, true); err != nil {
@@ -191,7 +191,7 @@ func TestSecretaryProposeDelegateGoalMerge(t *testing.T) {
 		m, _ := e.m.Session(w.ID)
 		return m.Status == agentd.StatusIdle && m.Turns > before.Turns
 	})
-	e.call(t, sec, "propose_goal", map[string]any{"session": w.ID, "text": "all tests pass", "reason": "keep it going"})
+	e.call(t, sec, "propose_work", one("goal", map[string]any{"session": w.ID, "text": "all tests pass", "reason": "keep it going"}))
 	wp = onlyProposal(t, e)
 	if wp.Steps[0].Action != StepGoal || wp.Steps[0].Text != "all tests pass" {
 		t.Fatalf("goal step: %+v", wp.Steps[0])
@@ -204,10 +204,10 @@ func TestSecretaryProposeDelegateGoalMerge(t *testing.T) {
 	}
 	_ = e.m.Goal(ctx, w.ID, agentd.GoalRequest{Action: "stop"})
 
-	if r := e.call(t, sec, "propose_merge", map[string]any{"sessions": []string{}, "reason": "y"}); !r.IsError {
+	if r := e.call(t, sec, "propose_work", one("merge", map[string]any{"sessions": []string{}, "reason": "y"})); !r.IsError {
 		t.Fatal("a merge of nothing")
 	}
-	e.call(t, sec, "propose_merge", map[string]any{"sessions": []string{w.ID}, "reason": "one branch"})
+	e.call(t, sec, "propose_work", one("merge", map[string]any{"sessions": []string{w.ID}, "reason": "one branch"}))
 	wp = onlyProposal(t, e)
 	if wp.Steps[0].Names[0] == "" || wp.Steps[0].Print == "" {
 		t.Fatalf("merge step: %+v", wp.Steps[0])
@@ -231,7 +231,7 @@ func TestSecretaryStandingGrants(t *testing.T) {
 	if len(st.Grants) != 1 {
 		t.Fatalf("kept grants: %+v", st.Grants)
 	}
-	r := e.call(t, sec, "propose_delegate", map[string]any{"session": w.ID, "task": "lint it", "reason": "small"})
+	r := e.call(t, sec, "propose_work", one("delegate", map[string]any{"session": w.ID, "task": "lint it", "reason": "small"}))
 	if r.IsError || !strings.Contains(r.Content[0].Text, "standing grant") {
 		t.Fatalf("under the grant: %+v", r)
 	}
@@ -243,7 +243,7 @@ func TestSecretaryStandingGrants(t *testing.T) {
 		t.Fatalf("the task given: %+v", ds)
 	}
 	// Past the allowance: it waits for the person.
-	r = e.call(t, sec, "propose_delegate", map[string]any{"session": w.ID, "task": "and format it", "reason": "small"})
+	r = e.call(t, sec, "propose_work", one("delegate", map[string]any{"session": w.ID, "task": "and format it", "reason": "small"}))
 	if r.IsError || !strings.Contains(r.Content[0].Text, "allowance") {
 		t.Fatalf("past the allowance: %+v", r)
 	}
@@ -252,7 +252,7 @@ func TestSecretaryStandingGrants(t *testing.T) {
 
 	// A retry has no grant: it waits, and says nothing of grants.
 	e.call(t, sec, "session_summary", map[string]string{"session": w.ID})
-	r = e.call(t, sec, "propose_retry", map[string]any{"session": w.ID, "reason": "quota"})
+	r = e.call(t, sec, "propose_work", one("retry", map[string]any{"session": w.ID, "reason": "quota"}))
 	if strings.Contains(r.Content[0].Text, "grant") {
 		t.Fatalf("a retry with no grant: %+v", r)
 	}
@@ -273,7 +273,7 @@ func TestSecretaryUnlimitedGrant(t *testing.T) {
 		t.Fatalf("kept: %+v", st.Grants)
 	}
 	for i := range 3 { // past any small cap: each runs by the grant
-		r := e.call(t, st.Session, "propose_delegate", map[string]any{"session": w.ID, "task": fmt.Sprintf("job %d", i), "reason": "small"})
+		r := e.call(t, st.Session, "propose_work", one("delegate", map[string]any{"session": w.ID, "task": fmt.Sprintf("job %d", i), "reason": "small"}))
 		if r.IsError || !strings.Contains(r.Content[0].Text, "standing grant") || strings.Contains(r.Content[0].Text, "allowance") {
 			t.Fatalf("run %d: %+v", i, r)
 		}
@@ -290,12 +290,13 @@ func TestSecretaryUnlimitedGrant(t *testing.T) {
 func TestSecretaryControlReads(t *testing.T) {
 	e := newEnv(t)
 	sec := e.enableSecretary(t, SecretarySettings{}).Session
-	r := e.call(t, sec, "models", map[string]any{})
-	if r.IsError || !strings.Contains(r.Content[0].Text, `"fake"`) || !strings.Contains(r.Content[0].Text, "vendor") {
-		t.Fatalf("models: %+v", r)
+	r := e.call(t, sec, "quotas", map[string]any{})
+	if r.IsError || !strings.Contains(r.Content[0].Text, `"fake"`) || !strings.Contains(r.Content[0].Text, "vendor") || !strings.Contains(r.Content[0].Text, "how_to_read") {
+		t.Fatalf("quotas: %+v", r)
 	}
-	if r := e.call(t, sec, "accounts", map[string]any{}); r.IsError || !strings.Contains(r.Content[0].Text, "how_to_read") {
-		t.Fatalf("accounts: %+v", r)
+	// 0.0.23: no direct sessions, no rotation outside the pool.
+	if txt := r.Content[0].Text; strings.Contains(txt, "direct") || !strings.Contains(txt, "through the quota pool") {
+		t.Fatalf("quotas speaks of 0.0.22: %s", txt)
 	}
 	if r := e.call(t, sec, "list_reports", map[string]any{}); r.IsError || !strings.Contains(r.Content[0].Text, "reports") {
 		t.Fatalf("list_reports: %+v", r)

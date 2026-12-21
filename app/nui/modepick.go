@@ -19,10 +19,10 @@ type PermMode struct{ ID, Label, Hint, Icon string }
 // modes and BypassWord), then plan: a switch over a mode in a running
 // conversation, here a start in read-only planning.
 var PermModes = []PermMode{
-	{"ask", "Ask before changes", "Changes ask", "checkmark.shield"},
-	{"edits", "Auto-allow edits", "Commands still ask", "code"},
+	{"ask", "Ask before changes", "Changes ask", "hand.raised"},
+	{"edits", "Auto-allow edits", "Commands still ask", "pencil"},
 	{"auto", "Auto", "Only risky steps ask", "brain"},
-	{"bypass", BypassWord, "Nothing asks", "bolt"},
+	{"bypass", BypassWord, "Nothing asks", "lock.open"},
 	{"plan", "Read-only plan", "Changes nothing", "eye"},
 }
 

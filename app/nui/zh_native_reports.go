@@ -29,9 +29,6 @@ func init() {
 		"Allow {0}":                          "允许 {0}",
 		"Reject {0}":                         "拒绝 {0}",
 		"Always reject":                      "总是拒绝",
-		"Secretary Bot: {0} · {1}":           "秘书 Bot：{0} · {1}",
-		"Snoozed until {0}: {1}":             "暂缓到 {0}：{1}",
-		"Bring back":                         "恢复显示",
 	} {
 		zhNative[en] = zh
 	}

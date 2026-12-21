@@ -213,10 +213,13 @@ func TestMessageMenuOnPhone(t *testing.T) {
 	tt.FingerUp(r.X+r.W/2, r.Y+r.H/2)
 	tt.Frame()
 	tt.Frame()
-	for _, s := range []string{"Copy", "Edit & resend", "Rewind to here", "Fork from here"} {
-		if !tt.HasText(s) {
-			t.Errorf("no %q in the long press menu: %q", s, tt.Texts())
-		}
+	// A long press selects text, as in most apps: no menu of Paddock's.
+	// The message's one action on a phone is Copy, under it.
+	if tt.Menu() != nil || tt.HasText("Edit & resend") || tt.HasText("Fork from here") {
+		t.Errorf("a long press opened a menu: %q %q", tt.Menu(), tt.Texts())
+	}
+	if !tt.HasText("Copy message") {
+		t.Errorf("no Copy under the message: %q", tt.Texts())
 	}
 }
 

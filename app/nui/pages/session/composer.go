@@ -337,11 +337,8 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 					if nui.Btn(c, nui.HandedOffText(a.HandedToName), "", nui.BtnGhost, nui.BtnSm).Clicked() {
 						p.Go("/session/" + a.HandedTo)
 					}
-				} else if stopped {
-					if nui.Btn(c, nui.T("Resume"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-						control(p, a.ID, "resume")
-					}
 				}
+				// No Resume: a message brings a stopped conversation back.
 				switch {
 				default:
 					// While a turn runs the button is Stop; with a draft, Send

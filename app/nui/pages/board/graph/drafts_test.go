@@ -75,7 +75,7 @@ func TestGraphAddDraftAndLaunch(t *testing.T) {
 	if s0.selected != id {
 		t.Fatalf("the new draft is not selected (%q)", s0.selected)
 	}
-	for _, s := range []string{"Duty", "What it may do", "First task (optional)", "When it is done", "Launch"} {
+	for _, s := range []string{"Duty", "What it may do", "First task (optional)", "Launch"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q in the editor: %q", s, tt.Texts())
 		}

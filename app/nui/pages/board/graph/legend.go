@@ -57,7 +57,6 @@ func (g *gview) legendBody() {
 	row("orange", dot(k.Orange), nui.T("Needs you: an approval, a question, a block"))
 	row("red", dot(k.Red), nui.T("Error"))
 	row("grey", dot(k.Gray), nui.T("Idle"))
-	row("moon", icon("moon", k.Text2), nui.T("Asleep: its program is stopped; a message or Wake brings it back"))
 	row("draft", box(true, k.Dash), nui.T("Draft: set up, not launched"))
 	head(nui.T("Roles"))
 	row("lead", box(false, accentLine(k)), nui.T("Lead: hands out the work"))

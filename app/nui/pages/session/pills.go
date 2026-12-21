@@ -170,8 +170,6 @@ func pillsFor(c *ui.Context, p *nui.Page, d *client.SessionDetail, width float32
 	}
 	if stopped && a.HandedTo != "" {
 		rest += tw(nui.HandedOffText(a.HandedToName)) + 24 + 8
-	} else if stopped {
-		rest += tw(nui.T("Resume")) + 24 + 8
 	}
 	for level := 0; level < 4; level++ {
 		need := rest + 6 // the program and the model, 6 apart
@@ -453,16 +451,12 @@ func modeLook(a client.Agent) (icon, label, tip string) {
 	if cur == "" {
 		cur = "ask"
 	}
-	icon, label = "checkmark.shield", nui.T("Ask before changes")
-	switch cur {
-	case "plan":
-		icon = "eye"
-	case "edits":
-		icon = "code"
-	case "auto":
-		icon, label = "brain", nui.T("Auto")
-	case "bypass":
-		icon = "bolt"
+	// The start pickers' icons (nui.PermModes): a raised hand for ask, an
+	// open lock for bypass (not a bolt, which reads as a fast mode).
+	pm := nui.PermModeOf(cur)
+	icon, label = pm.Icon, nui.T("Ask before changes")
+	if cur == "auto" {
+		label = nui.T("Auto")
 	}
 	for _, m := range modes {
 		if m[0] == cur {

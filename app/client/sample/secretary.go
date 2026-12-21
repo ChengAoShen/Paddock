@@ -65,8 +65,7 @@ var mockSecretaryZh = map[string]string{
 	"Docs":                "文档",
 	mockTeamTask:          "根据代码写出认证和计费接口的 API 参考，每个接口一个例子。",
 	mockTeamWhy:           "文档目标 3 小时后到期，还没人做。Claude Max 余量最多；第二位写手用 Codex。",
-	"Go on with the FAQ section; the slider is done.": "接着做常见问题部分；滑块已经做好。",
-	"Blocks the passkey work":                         "挡着通行密钥的工作",
+	"Go on with the FAQ section; the slider is done.":                                                                                                                       "接着做常见问题部分；滑块已经做好。",
 	"Here is what I see: {0} agents working, {1} waiting on you, {2} approvals pending, {3} stopped with an error.":                                                         "我看到的情况：{0} 个 Agent 在工作，{1} 个在等你，{2} 项审批待处理，{3} 个因错误停止。",
 	"Approvals waiting: {0}. The routine ones carry my suggestion; take it with one click. The dangerous ones stay yours.":                                                  "待处理审批 {0} 项。例行的我都附上了建议，一键照办即可；危险的仍由你决定。",
 	"Status: the passkey team is halfway (Backend's endpoints done, Frontend wiring the button), the pricing variants are in and B is the pick, CI waits for build-server.": "进展：通行密钥团队过半（后端接口完成，前端在接按钮），定价页方案都已交付、选 B，CI 迁移在等 build-server 空出来。",
@@ -96,16 +95,16 @@ func mockSecretary(on bool, now time.Time) (*client.Secretary, *client.SessionDe
 	items := []client.Item{
 		{ID: "sec-1", Kind: "user", Time: ago(9 * time.Minute), Text: client.Zh(mockBrief)},
 		tool("sec-2", "paddock · overview", 9*time.Minute),
-		tool("sec-3", "paddock · list_approvals", 9*time.Minute),
+		tool("sec-3", "paddock · attention", 9*time.Minute),
 		tool("sec-4", "paddock · suggest", 8*time.Minute),
 		{ID: "sec-5", Kind: "agent", Time: ago(8 * time.Minute), Text: client.Zh(mockSecBrief)},
 		{ID: "sec-6", Kind: "user", Time: ago(3 * time.Minute), Text: client.Zh(mockSecAsk)},
 		tool("sec-7", "paddock · overview", 3*time.Minute),
-		tool("sec-8", "paddock · read_messages", 3*time.Minute),
+		tool("sec-8", "paddock · quotas", 3*time.Minute),
 		withInput(tool("sec-9", "paddock · send_message", 2*time.Minute), `{"to":"`+client.Zh("Security review")+`"}`),
 		{ID: "sec-10", Kind: "agent", Time: ago(2 * time.Minute), Text: client.Zh(mockSecBlocked) + "\n\n> " + client.Zh(mockSecSent)},
 		tool("sec-11", "paddock · propose_rule", 1*time.Minute),
-		tool("sec-12", "paddock · propose_retry", 1*time.Minute),
+		tool("sec-12", "paddock · propose_work", 1*time.Minute),
 		{ID: "sec-13", Kind: "agent", Time: ago(1 * time.Minute), Text: client.Zh(mockSecParts)},
 	}
 	d := &client.SessionDetail{Agent: a, Task: client.Task{ID: MockSecretaryID, Title: client.Zh("Secretary Bot"), Status: client.StatusIdle, Created: a.Started, Updated: a.Updated},
@@ -142,7 +141,6 @@ func mockSecretary(on bool, now time.Time) (*client.Secretary, *client.SessionDe
 	s.Granted = []client.GrantedAction{{At: ago(12 * time.Minute), Proposal: "wp-0", Kinds: []string{"review"}, Units: 1,
 		What: "review " + client.Zh("Backend"), Outcome: "under a standing grant; confirmed; done: review " + client.Zh("Backend")}}
 	s.GrantsUsed = map[string]int{"review": 1}
-	s.Marks = []client.QueueMark{{Item: "approval:ap-1", Level: "now", Note: client.Zh("Blocks the passkey work")}}
 	s.LastHandled = &client.LastHandled{What: "message " + client.Zh("Security review"), Outcome: "the person did it (message)", At: ago(20 * time.Minute)}
 	return s, d
 }
@@ -216,7 +214,6 @@ func (m *Mock) secretaryCopyLocked() *client.Secretary {
 	s.Proposals = append([]client.ApprovalRuleProposal(nil), s.Proposals...)
 	s.PlanProposals = append([]client.PlanProposal(nil), s.PlanProposals...)
 	s.WorkProposals = append([]client.WorkProposal(nil), s.WorkProposals...)
-	s.Marks = append([]client.QueueMark(nil), s.Marks...)
 	s.Goals = append([]client.SecretaryGoal(nil), s.Goals...)
 	return &s
 }
@@ -487,21 +484,6 @@ func (m *Mock) PatchGoal(ctx context.Context, id string, p client.GoalPatch) err
 		}
 	}
 	return fmt.Errorf("no goal %s", id)
-}
-
-// Unsnooze drops the sample's snooze on item.
-func (m *Mock) Unsnooze(ctx context.Context, item string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if s := m.st.ws.Secretary; s != nil {
-		for i := range s.Marks {
-			if s.Marks[i].Item == item {
-				s.Marks[i].Snoozed = time.Time{}
-			}
-		}
-	}
-	m.notify(client.Change{Kind: "workspace"})
-	return nil
 }
 
 var mockConfirmOptions = []client.ApprovalOption{{ID: "confirm", Name: "Confirm", Kind: "allow_once"}, {ID: "dismiss", Name: "Dismiss", Kind: "reject_once"}}

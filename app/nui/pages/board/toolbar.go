@@ -553,11 +553,11 @@ func layoutMenu(a *nui.App, c *ui.Context, hiddenAsleep int) {
 			if nui.Seg(c.Key("dir"), &dir, nui.Opts("lr", nui.T("Left to right"), "tb", nui.T("Top down"))).Changed() {
 				graph.SetPrefs(a, func(p *graph.Prefs) { p.Dir = graph.Dir(dir) })
 			}
-			label(nui.T("Asleep"))
+			label(nui.T("Idle"))
 			showAsleep := pr.ShowAsleep
-			asleepLabel := nui.T("Show asleep")
+			asleepLabel := nui.T("Show idle members")
 			if !showAsleep && hiddenAsleep > 0 {
-				asleepLabel = nui.T("Show {0} asleep", hiddenAsleep)
+				asleepLabel = nui.T("Show {0} idle members", hiddenAsleep)
 			}
 			if nui.CheckBox(c.Key("show-asleep"), &showAsleep, asleepLabel).Changed() {
 				graph.SetPrefs(a, func(p *graph.Prefs) { p.ShowAsleep = showAsleep })

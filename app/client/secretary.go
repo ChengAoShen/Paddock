@@ -218,8 +218,6 @@ type Secretary struct {
 	// WorkProposals are the retries, reviews and batches it proposed:
 	// cards with 确认 / 取消; only 确认 does them, on the Hub.
 	WorkProposals []WorkProposal `json:"work_proposals,omitempty"`
-	// Marks are its triage and snoozes on the Needs-You queue, by item.
-	Marks []QueueMark `json:"marks,omitempty"`
 	// LastHandled is the last of its proposals the person decided.
 	LastHandled *LastHandled `json:"last_handled,omitempty"`
 	// Goals are the goals it drives, the active first; Granted what its
@@ -282,16 +280,6 @@ type WorkStep struct {
 	Names []string  `json:"names,omitempty"`
 }
 
-// QueueMark is the secretary's mark on a Needs-You item (its id):
-// a triage level (now, today, later) with a note, and a snooze.
-type QueueMark struct {
-	Item    string    `json:"item"`
-	Level   string    `json:"level,omitempty"`
-	Note    string    `json:"note,omitempty"`
-	Snoozed time.Time `json:"snoozed_until,omitzero"`
-	Reason  string    `json:"snooze_reason,omitempty"`
-}
-
 // LastHandled is the last thing done with what the secretary proposed.
 type LastHandled struct {
 	What    string    `json:"what"`
@@ -299,22 +287,6 @@ type LastHandled struct {
 	Session string    `json:"session,omitempty"`
 	At      time.Time `json:"at"`
 }
-
-// MarkOf is the secretary's mark on a Needs-You item, if any.
-func (s *Secretary) MarkOf(item string) (QueueMark, bool) {
-	if s == nil {
-		return QueueMark{}, false
-	}
-	for _, m := range s.Marks {
-		if m.Item == item {
-			return m, true
-		}
-	}
-	return QueueMark{}, false
-}
-
-// Snoozed: the secretary folded the item away until a time still to come.
-func (m QueueMark) SnoozedNow() bool { return !m.Snoozed.IsZero() && time.Now().Before(m.Snoozed) }
 
 // The three parts of the secretary's answer (its brief, docs/REPORT-
 // 秘书范围-0.0.22.md): what it handled, what waits for the person's yes,
@@ -533,11 +505,6 @@ func (l *Live) AddGoal(ctx context.Context, in GoalInput) (*SecretaryGoal, error
 func (l *Live) PatchGoal(ctx context.Context, id string, p GoalPatch) error {
 	err := l.agentd.do(ctx, "PATCH", "/v1/secretary/goals/"+url.PathEscape(id), p, nil)
 	l.wake()
-	return err
-}
-
-func (l *Live) Unsnooze(ctx context.Context, item string) error {
-	_, err := l.secretaryCall(ctx, "DELETE", "/v1/secretary/snooze/"+url.PathEscape(item), nil)
 	return err
 }
 

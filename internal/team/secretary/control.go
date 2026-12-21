@@ -1,17 +1,16 @@
 package secretary
 
 // The Secretary as central control (秘书总控, 0.0.22): it drives the
-// person's goals (goals.go). To choose the work it reads what
-// there is to run it on: the agent programs and models (models), the
-// accounts and what is left on each (accounts: the quota pool, and each
-// vendor's own accounts as direct sessions take them), and the reports
-// (list_reports). Everything it would change is a proposal in the one
-// queue (queue.go), a step of a work proposal like a retry:
+// person's goals (goals.go). To choose the work it reads what there is to
+// run it on (quotas: the agent programs, the quota pool's models and its
+// accounts, with what is left on each) and the reports (list_reports).
+// Everything it would change is a proposal in the one queue (queue.go):
+// propose_work, whose steps besides a retry or a review are
 //
-//	propose_team      start a team in a project (a template, or members with program and model) on a task
-//	propose_delegate  give a task to an agent that is there
-//	propose_goal      set or clear an agent's own goal
-//	propose_merge     merge agents' work into one branch
+//	team      start a team in a project (a template, or members with program and model) on a task
+//	delegate  give a task to an agent that is there
+//	goal      set or clear an agent's own goal
+//	merge     merge agents' work into one branch
 //
 // Each step keeps what it acts on as it was (its fingerprint); a confirm
 // of one that moved on does nothing and says why. The person confirms
@@ -493,20 +492,18 @@ func (svc *Svc) runGranted(p WorkProposal) string {
 	return fmt.Sprintf("done under the person's standing grant (%s): %s. Say it under 已处理.", p.ID, outcome)
 }
 
-// ---- read tools: models, accounts, reports ----
+// ---- read tools: quotas, reports ----
 
-var secControlReadTools = map[string]bool{"models": true, "accounts": true, "list_reports": true}
+var secControlReadTools = map[string]bool{"quotas": true, "list_reports": true}
 
-// SecProgram is an agent program as models shows it.
+// SecProgram is an agent program as quotas shows it.
 type SecProgram struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Installed bool   `json:"installed"`
-	// Vendor is whose models it runs best: its own vendor's (direct, on
-	// that vendor's accounts); other models go through the quota pool.
+	// Vendor is whose models it runs best.
 	Vendor       string `json:"vendor,omitempty"`
 	DefaultModel string `json:"default_model,omitempty"`
-	Direct       bool   `json:"direct_by_default,omitempty"`
 }
 
 // programVendor is the vendor of a program's own models.
@@ -522,6 +519,10 @@ func programVendor(id string) string {
 	return ""
 }
 
+// quotasHowToRead is how the Secretary reads quotas (0.0.23: Claude Code
+// and Codex through the pool; no direct sessions, no rotation elsewhere).
+const quotasHowToRead = "Claude Code and Codex run through the quota pool (Paddock's gateway; Claude Code through its bridge): each request goes to a usable account in the pool, and the program's own login on this machine is one of them unless the person turned it off on the Quotas page. Other programs run on their own login, one account, no rotation. pool: each provider's accounts, how full each is and when it resets. Usually run a model on its vendor's program (claude on Claude Code, gpt on Codex); prefer one whose accounts have quota left now, and avoid one whose accounts all wait for a reset."
+
 func (svc *Svc) secControlRead(me store.Session, tool string, args json.RawMessage) (mcpbus.Result, error) {
 	var a struct {
 		Limit int    `json:"limit"`
@@ -533,17 +534,22 @@ func (svc *Svc) secControlRead(me store.Session, tool string, args json.RawMessa
 		}
 	}
 	switch tool {
-	case "models":
-		var progs []SecProgram
+	case "quotas": // 0.0.23's models, accounts and quotas, in one
+		progs := []SecProgram{}
 		for _, ag := range svc.h.Manager().Agents() {
 			p := SecProgram{ID: ag.ID, Name: ag.Name, Installed: ag.Installed, Vendor: programVendor(ag.ID)}
 			if ag.Defaults != nil {
-				p.DefaultModel, p.Direct = ag.Defaults.Model, ag.Defaults.Direct
+				p.DefaultModel = ag.Defaults.Model
 			}
 			progs = append(progs, p)
 		}
-		out := map[string]any{"programs": progs,
-			"rule": "Usually run a model on the program of its vendor (claude on Claude Code, gpt on Codex); both go through the quota pool. Prefer the vendor whose accounts have quota left now (accounts)."}
+		out := map[string]any{"programs": progs, "how_to_read": quotasHowToRead}
+		var pool any
+		if err := svc.gatewayJSON("/paddock/pool/summary", &pool); err == nil {
+			out["pool"] = pool
+		} else {
+			out["pool_error"] = err.Error()
+		}
 		var models struct {
 			Data []struct {
 				ID string `json:"id"`
@@ -559,16 +565,6 @@ func (svc *Svc) secControlRead(me store.Session, tool string, args json.RawMessa
 			}
 			out["pool_models"] = by
 		}
-		return team.JSONResult(out), nil
-	case "accounts":
-		out := map[string]any{}
-		var pool any
-		if err := svc.gatewayJSON("/paddock/pool/summary", &pool); err == nil {
-			out["pool"] = pool
-		} else {
-			out["pool_error"] = err.Error()
-		}
-		out["how_to_read"] = "pool: the quota pool's providers and accounts, with how full each is and when it resets. Claude Code and Codex always go through the pool; other programs run on their own sign-in. Use quota where there is quota; avoid a model whose accounts wait for a reset."
 		return team.JSONResult(out), nil
 	case "list_reports":
 		ds, err := svc.h.Store().Delegations(store.DelegationQuery{Team: a.Team, Reported: true, Limit: clampLimit(a.Limit, 30, 100)})

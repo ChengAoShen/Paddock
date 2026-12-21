@@ -189,10 +189,7 @@ func NeedCard(c *ui.Context, p *nui.Page, w *client.Workspace, it client.Attenti
 	if it.Kind == client.AttentionApproval && it.ApprovalID != "" {
 		for _, ap := range w.Approvals {
 			if ap.ID == it.ApprovalID {
-				ui.Column(c).Gap(4).MinWidth(0).Children(func() {
-					triageNote(c, w, it)
-					approvals.Item(c, p, w, ap)
-				})
+				approvals.Item(c, p, w, ap)
 				return
 			}
 		}
@@ -237,7 +234,6 @@ func NeedCard(c *ui.Context, p *nui.Page, w *client.Workspace, it client.Attenti
 		if it.Detail != "" {
 			ui.Text(c, it.Detail).FontSize(nui.FSSm).LineHeight(1.45).TextColor(k.Text).MaxLines(3).Wrap()
 		}
-		triageNote(c, w, it)
 		ui.Row(c).Wrap().Gap(8).Children(func() {
 			if it.SessionID != "" {
 				b := nui.Btn(c, nui.T("Open conversation"), "forum", nui.BtnDefault, nui.BtnSm)
@@ -260,36 +256,4 @@ func firstLine(s string) string {
 		}
 	}
 	return ""
-}
-
-// triageNote is the Secretary Bot's mark on an item: how soon, and why.
-func triageNote(c *ui.Context, w *client.Workspace, it client.AttentionItem) {
-	m, ok := w.Secretary.MarkOf(it.ID)
-	if !ok || m.Level == "" {
-		return
-	}
-	level := map[string]string{"now": nui.T("Now"), "today": nui.T("Today"), "later": nui.T("Later")}[m.Level]
-	kit.Row(c).Children(func() {
-		kit.SecretaryAvatar(c, 16)
-		kit.Muted(c, strings.TrimSuffix(nui.T("Secretary Bot: {0} · {1}", level, m.Note), " · ")).Grow(1)
-	})
-}
-
-// snoozedRow is an item the Secretary Bot folded away for now: one line,
-// and a way to bring it back.
-func snoozedRow(c *ui.Context, p *nui.Page, w *client.Workspace, it client.AttentionItem) {
-	m, _ := w.Secretary.MarkOf(it.ID)
-	kit.Row(c).Padding(2, 4).Children(func() {
-		kit.SecretaryAvatar(c, 16)
-		kit.Muted(c, nui.T("Snoozed until {0}: {1}", nui.Clock(m.Snoozed), cmp.Or(it.Agent, it.Title)+" · "+cmp.Or(m.Reason, it.Detail))).Grow(1)
-		if nui.Can(w, "full") && nui.Btn(c, nui.T("Bring back"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
-			p.App.Do(func(ctx context.Context, s client.Source) error {
-				a, ok := s.(client.WorkspaceAPI)
-				if !ok {
-					return client.ErrUnsupported
-				}
-				return a.Unsnooze(ctx, it.ID)
-			}, nil)
-		}
-	})
 }

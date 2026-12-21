@@ -195,7 +195,6 @@ type state struct {
 	lastSel          string           // the card selected last (Space shows its side card again)
 	line             string           // the side card's "Send it a line"
 	legend           bool             // the legend's popover is open (legend.go)
-	sleep            sleepAsk         // "Put X to sleep?" before Delete puts an agent to sleep (card.go)
 	newDraft         string           // a draft just made and selected, until the workspace has it
 	headW            map[string]float32
 	built            map[string]bool    // the cards built in the last frame (tests)

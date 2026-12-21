@@ -1,7 +1,7 @@
 package secretary
 
 // The secretary's read-only tools beyond overview (秘书范围 0.0.22): teams,
-// the Needs-You queue, quotas, routing, deliverables and devices. None of
+// what waits for the person (attention), routing, deliverables and devices. None of
 // them changes anything; what the secretary may change stays in
 // tools.go behind the person's settings and confirm cards.
 
@@ -43,9 +43,7 @@ func (svc *Svc) secReadCall(me store.Session, tool string, args json.RawMessage)
 	case "list_teams":
 		return team.JSONResult(svc.secTeams(me.ID, a.Team)), nil
 	case "attention":
-		return team.JSONResult(svc.secAttention(me.ID)), nil
-	case "quotas":
-		return svc.secGateway("/paddock/pool/summary", 0)
+		return svc.secWaiting(me.ID, a.Limit)
 	case "routing_log":
 		q := url.Values{}
 		if a.Session != "" {
@@ -69,7 +67,7 @@ func (svc *Svc) secReadCall(me store.Session, tool string, args json.RawMessage)
 }
 
 // secReadTools are the tools secReadCall answers.
-var secReadTools = map[string]bool{"list_teams": true, "attention": true, "quotas": true, "routing_log": true,
+var secReadTools = map[string]bool{"list_teams": true, "attention": true, "routing_log": true,
 	"list_deliverables": true, "devices": true}
 
 func clampLimit(n, def, most int) int {
@@ -187,8 +185,8 @@ func (svc *Svc) secTeams(self, only string) []SecTeam {
 // ---- attention ----
 
 // secAttention is the Hub's Needs-You queue (approvals, blocked or failed
-// agents, merge conflicts, deadline risks, work to review, messages)
-// without the secretary's own items.
+// agents, merge conflicts, deadline risks, messages) without the
+// secretary's own items.
 func (svc *Svc) secAttention(self string) []team.AttentionItem {
 	out := []team.AttentionItem{}
 	for _, it := range svc.h.Attention() {
@@ -198,6 +196,29 @@ func (svc *Svc) secAttention(self string) []team.AttentionItem {
 		out = append(out, it)
 	}
 	return out
+}
+
+// Waiting is the attention tool's answer: the approvals and questions in
+// full, the messages to the person, and the rest of the Needs-You queue
+// (0.0.23's attention, list_approvals and read_messages, in one).
+type Waiting struct {
+	Approvals []SecApproval        `json:"approvals"`
+	Messages  []SecMessage         `json:"messages"`
+	Other     []team.AttentionItem `json:"other_items"`
+}
+
+func (svc *Svc) secWaiting(self string, limit int) (mcpbus.Result, error) {
+	msgs, err := svc.secMessages(limit)
+	if err != nil {
+		return mcpbus.Result{}, err
+	}
+	out := Waiting{Approvals: svc.secApprovals(self), Messages: msgs, Other: []team.AttentionItem{}}
+	for _, it := range svc.secAttention(self) {
+		if it.Kind != team.AttentionApproval && it.Kind != team.AttentionMessage {
+			out.Other = append(out.Other, it) // the approvals and messages are above, in full
+		}
+	}
+	return team.JSONResult(out), nil
 }
 
 // ---- quotas and routing ----

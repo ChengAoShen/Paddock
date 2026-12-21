@@ -529,6 +529,7 @@ func init() {
 		"no tools":                                      "没有工具",
 		"{0} turns deep":                                "已有 {0} 条消息",
 		"says {0}":                                      "提到{0}",
+		"an agent's turn starts at standard":            "Agent 对话从标准档起步",
 		"no strong signal":                              "没有明显信号",
 		"strongest available":                           "可用的最强模型",
 		"fastest available":                             "可用的最快模型",

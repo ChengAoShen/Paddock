@@ -137,6 +137,8 @@ func signalText(c client.ReasonCode) string {
 		return nui.T("says {0}", "“"+strings.Join(c.Args, sep)+"”")
 	case "no_signal":
 		return nui.T("no strong signal")
+	case "agent_floor":
+		return nui.T("an agent's turn starts at standard")
 	}
 	return c.Code
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -183,7 +185,7 @@ func (s *session) configOptions() []acp.ConfigOption {
 	}
 	cur, _ := json.Marshal(model)
 	eff, _ := json.Marshal(effort)
-	list, levels := models, efforts
+	list, levels := slices.Clone(models), efforts
 	if len(catalog) > 0 {
 		list = nil
 		for _, m := range catalog {
@@ -216,6 +218,15 @@ func (s *session) configOptions() []acp.ConfigOption {
 	}
 	if !known {
 		list = append(append([]acp.ConfigValue(nil), list...), acp.ConfigValue{Value: model, Name: model})
+	}
+	// "Default" names the model it runs on: Claude Code's own settings
+	// (a /model once chosen there) may make it the dearest one.
+	if real := s.defaultModel(); real != "" {
+		for i := range list {
+			if list[i].Value == "default" {
+				list[i].Name += " · " + modelName(catalog, real)
+			}
+		}
 	}
 	out := []acp.ConfigOption{{ID: "model", Name: "Model", Category: "model", Type: "select", CurrentValue: cur, Options: list}}
 	if len(levels) > 1 {
@@ -272,4 +283,102 @@ func (s *session) setModel(ctx context.Context, model string) error {
 	s.model = model
 	s.mu.Unlock()
 	return nil
+}
+
+// defaultModel is the model the "default" option runs on: the one Claude
+// Code reported using when the session is on it, else what its settings
+// name (settingsModel), else the catalog's default; "" not known.
+func (s *session) defaultModel() string {
+	s.mu.Lock()
+	model, id, catalog := s.model, s.modelID, s.catalog
+	s.mu.Unlock()
+	if model == "default" && id != "" {
+		return id
+	}
+	if m := settingsModel(s.env(), s.cwd); m != "" {
+		return m
+	}
+	for _, m := range catalog {
+		if m.Value == "default" {
+			return m.Resolved
+		}
+	}
+	return ""
+}
+
+// settingsModel is the model Claude Code takes when given no --model:
+// ANTHROPIC_MODEL, else the "model" of the project's local settings, the
+// project's, then the user's (its config folder's settings.json).
+func settingsModel(env []string, cwd string) string {
+	model := ""
+	for _, e := range env {
+		if v, ok := strings.CutPrefix(e, "ANTHROPIC_MODEL="); ok {
+			model = strings.TrimSpace(v)
+		}
+	}
+	if model != "" {
+		return model
+	}
+	dir := account(env)
+	if dir == "" {
+		if h, err := os.UserHomeDir(); err == nil {
+			dir = filepath.Join(h, ".claude")
+		}
+	}
+	var files []string
+	if cwd != "" {
+		files = append(files, filepath.Join(cwd, ".claude", "settings.local.json"), filepath.Join(cwd, ".claude", "settings.json"))
+	}
+	if dir != "" {
+		files = append(files, filepath.Join(dir, "settings.json"))
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		var v struct {
+			Model string `json:"model"`
+		}
+		if json.Unmarshal(b, &v) == nil && strings.TrimSpace(v.Model) != "" && v.Model != "default" {
+			return strings.TrimSpace(v.Model)
+		}
+	}
+	return ""
+}
+
+// modelName is a model id or alias by the name the catalog gives it, else
+// as it is.
+func modelName(catalog []claudeModel, id string) string {
+	for _, m := range catalog {
+		if m.Value != "default" && m.Name != "" && (m.Value == id || m.Resolved == id) {
+			return m.Name
+		}
+	}
+	// claude-mythos-5-2 -> Mythos 5.2; an alias (opus) -> Opus.
+	parts := strings.Split(strings.TrimPrefix(id, "claude-"), "-")
+	if len(parts) == 0 || parts[0] == "" || strings.Contains(id, "[") {
+		return id
+	}
+	name := strings.ToUpper(parts[0][:1]) + parts[0][1:]
+	var ver []string
+	for _, p := range parts[1:] {
+		if len(p) > 2 { // a date
+			break
+		}
+		ver = append(ver, p)
+	}
+	if len(ver) > 0 {
+		name += " " + strings.Join(ver, ".")
+	}
+	return name
+}
+
+// modelSeen announces the options again when the model Claude Code runs
+// on changes the "default" option's name.
+func (s *session) modelSeen(before string) {
+	if s.defaultModel() == before {
+		return
+	}
+	s.a.update(s.id, map[string]any{"sessionUpdate": acp.UpdateConfigOption, "configOptions": s.configOptions()})
 }

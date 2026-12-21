@@ -17,7 +17,7 @@ type Tool struct {
 const Instructions = `This is Paddock's team bus: you may be one of several AI coding agents (possibly from different vendors), each in its own git worktree. Three actions: delegate gives a task to a teammate or a new agent (each task gets an id); send_message talks to a teammate by name, to the person ("you"), or to an agent of another team ("project/name" or its session id); report tells whoever gave you a task how it ended, with its task_id: done = over, even if the result is poor; failed = it could not be done; stuck = you need help.`
 
 // SecretaryInstructions is what the server tells the Hub's secretary.
-const SecretaryInstructions = `This is Paddock's secretary bus: you oversee every team and agent on this Hub for the person. overview shows what is going on; list_approvals what waits for the person; read_messages what agents wrote to them; session_summary one conversation's recent turns. send_message writes to an agent (it sees the message as from the secretary). suggest records your advice on an approval, shown to the person beside it. answer_approval, stop_session and resume_session work only when the person allowed them in Settings; propose_rule shows a standing rule for the person to confirm. list_plans shows the plans (events and repeating rules); propose_plan* and propose_plan_rule* show a create, change or delete of one as a card the person confirms: nothing changes until they do.`
+const SecretaryInstructions = `This is Paddock's secretary bus: you oversee every team and agent on this Hub for the person. overview shows what is going on; attention what waits for the person (approvals, questions, messages, stuck work); session_summary one conversation's recent turns. send_message writes to an agent (it sees the message as from the secretary). suggest gives your advice on approvals, or buttons under your reply. answer_approval, stop_session and resume_session work only when the person allowed them in Settings. propose_rule, propose_work and propose_plan show a card the person confirms: nothing changes until they do.`
 
 // instructionsFor is the instructions that go with a tool set.
 func instructionsFor(tools []Tool) string {
@@ -42,28 +42,24 @@ func SecretaryTools() []Tool {
 			InputSchema: schema(``)},
 		{Name: "list_teams", Description: "Every team: name, status, task and goal, project, lead, and each member (role, agent, model, status, device, branch, task, last report). Give team (an id or name) for one.",
 			InputSchema: schema(`"team":{"type":"string"}`)},
-		{Name: "attention", Description: "The Hub's Needs-You queue as the person sees it: approvals, blocked, failed or errored agents, merge conflicts, deadline risks, finished work to review and messages, each with its session, team and project.",
-			InputSchema: schema(``)},
-		{Name: "quotas", Description: "The quota pool: each provider's billing kind, healthy and resting accounts, best remaining percent, soonest reset and recommended model; the recommended account per agent program; quota that expires unused.",
+		{Name: "attention", Description: "What waits for the person: approvals and questions (id, agent, what it asks, whether the guard flags it dangerous, your suggestion), messages agents sent them (unread first), and stuck work (blocked or failed agents, merge conflicts, deadline risks).",
+			InputSchema: schema(`"limit":{"type":"integer","description":"messages, default 20, at most 100"}`)},
+		{Name: "session_summary", Description: "The recent turns of one conversation (a session id or an agent's name from overview): what was asked, what the agent said, the tools it used.",
+			InputSchema: schema(`"session":{"type":"string"},"limit":{"type":"integer","description":"messages, default 12, at most 40"}`, "session")},
+		{Name: "quotas", Description: "What work can run on: the agent programs here (installed, vendor, default model), the quota pool's models by provider, and its providers and accounts (how full, when each resets, recommended model). Read it before you choose programs and models.",
 			InputSchema: schema(``)},
 		{Name: "routing_log", Description: "The latest model requests the quota gateway routed, newest first: model asked, group, provider and upstream model, account, reason, status, latency and tokens. Give session (an id or name from overview) for one conversation's.",
 			InputSchema: schema(`"session":{"type":"string"},"limit":{"type":"integer","description":"default 30, at most 100"}`)},
+		{Name: "list_reports", Description: "The agents' reports, newest first: id (the task id), agent, status (done, failed, blocked, working), three lines, who gave the task.",
+			InputSchema: schema(`"team":{"type":"string"},"limit":{"type":"integer","description":"default 30, at most 100"}`)},
 		{Name: "list_deliverables", Description: "What agents presented as deliverables (reports, pages, images, documents), newest first: title, type, path or URL, agent, team, project, device. Filter by project, team, session or a word in the name.",
 			InputSchema: schema(`"project":{"type":"string","description":"project id, name or path"},"team":{"type":"string"},"session":{"type":"string"},"query":{"type":"string"},"limit":{"type":"integer","description":"default 30, at most 100"}`)},
 		{Name: "devices", Description: "The machines agents run on (this Hub and paired devices): online or not, load, and the agents on each.",
 			InputSchema: schema(``)},
-		{Name: "list_approvals", Description: "The approvals and questions waiting for the person: id, agent, what it asks (tool, command, paths), whether the guard flags it as dangerous, and any suggestion already made.",
-			InputSchema: schema(``)},
-		{Name: "read_messages", Description: "Messages agents sent to the person (\"you\"), the ones the person has not read first.",
-			InputSchema: schema(`"limit":{"type":"integer","description":"default 20, at most 100"}`)},
-		{Name: "session_summary", Description: "The recent turns of one conversation (a session id or an agent's name from overview): what was asked, what the agent said, the tools it used.",
-			InputSchema: schema(`"session":{"type":"string"},"limit":{"type":"integer","description":"messages, default 12, at most 40"}`, "session")},
 		{Name: "send_message", Description: "Send a message to an agent (a session id or its name from overview). It reaches the agent as a message from the secretary, not from the person.",
 			InputSchema: schema(`"to":{"type":"string"},"text":{"type":"string"}`, "to", "text")},
-		{Name: "suggest", Description: "Record your advice on a waiting approval: it shows beside it as \"Secretary suggests: allow — reason\", for the person to take with one click.",
-			InputSchema: schema(`"approval_id":{"type":"string"},"decision":{"type":"string","enum":["allow","reject"]},"reason":{"type":"string"}`, "approval_id", "decision", "reason")},
-		{Name: "suggest_action", Description: "Add a card to your next reply for the person to act on. Use approval with approval_ids (ordinary permission requests) and decision allow or reject. Use message, stop, resume or open with a session from overview. For message, include the exact text to send.",
-			InputSchema: schema(`"action":{"type":"string","enum":["approval","message","stop","resume","open"]},"approval_ids":{"type":"array","items":{"type":"string"},"maxItems":20},"decision":{"type":"string","enum":["allow","reject"]},"session":{"type":"string"},"text":{"type":"string"},"reason":{"type":"string"}`, "action", "reason")},
+		{Name: "suggest", Description: "Your advice for the person to take with one click. approval (default): approval_ids and allow or reject; it shows beside each approval, and ordinary permission requests also get buttons under your reply. message (with text), stop, resume or open: a button for a session from overview.",
+			InputSchema: schema(`"action":{"type":"string","enum":["approval","message","stop","resume","open"]},"approval_ids":{"type":"array","items":{"type":"string"},"maxItems":20},"decision":{"type":"string","enum":["allow","reject"]},"session":{"type":"string"},"text":{"type":"string"},"reason":{"type":"string"}`, "reason")},
 		{Name: "answer_approval", Description: "Answer a routine approval or question yourself (only when the person allows it in Settings; never a dangerous one or a mode request). Decision allow or reject; for a question give text (or answers by field).",
 			InputSchema: schema(`"approval_id":{"type":"string"},"decision":{"type":"string","enum":["allow","reject"]},"reason":{"type":"string"},"text":{"type":"string"},"answers":{"type":"object"}`, "approval_id", "decision", "reason")},
 		{Name: "stop_session", Description: "Stop an agent (only when the person allows it in Settings).",
@@ -72,56 +68,31 @@ func SecretaryTools() []Tool {
 			InputSchema: schema(`"session":{"type":"string"},"reason":{"type":"string"}`, "session", "reason")},
 		{Name: "propose_rule", Description: "Propose a standing approval rule (e.g. allow `go test *` in a project). It shows as a card the person confirms; you cannot add rules yourself.",
 			InputSchema: schema(`"decision":{"type":"string","enum":["allow","reject"]},"tool":{"type":"string"},"pattern":{"type":"string","description":"command glob, e.g. \"go test *\""},"project":{"type":"string","description":"repository path; omit for every project"},"agent":{"type":"string"},"reason":{"type":"string"}`, "decision", "reason")},
-		{Name: "propose_retry", Description: "Propose that an agent try again (one that failed or stopped for a passing reason: quota, network, a crash). Read its session_summary first. It shows as a card; nothing happens until the person presses 确认, and only if the agent has not moved on since.",
-			InputSchema: schema(`"session":{"type":"string"},"text":{"type":"string","description":"what to tell it, e.g. what to do differently; default: try again from where you stopped"},"reason":{"type":"string"}`, "session", "reason")},
-		{Name: "propose_review", Description: "Propose a review of an agent's changes: by itself (self), by another agent (a session id or name), or by a new reviewer (program:model). It shows as a card the person confirms.",
-			InputSchema: schema(`"session":{"type":"string"},"what":{"type":"string","enum":["uncommitted","branch","commit"]},"base":{"type":"string","description":"what=branch: the branch to compare with (default main)"},"commit":{"type":"string"},"by":{"type":"string","description":"self (default), an agent, or program:model"},"reason":{"type":"string"}`, "session", "reason")},
-		{Name: "propose_batch", Description: "Propose 2 to 10 steps the person confirms at once: retry, review, message (text), stop, resume, delegate (task), goal (text or clear) (each with session), or approval (approval_ids of ordinary permission requests and decision allow or reject; never dangerous ones or mode requests). Nothing happens until 确认.",
-			InputSchema: schema(`"title":{"type":"string"},"steps":{"type":"array","maxItems":10,"items":{"type":"object","properties":{"action":{"type":"string","enum":["retry","review","message","stop","resume","approval","delegate","goal"]},"session":{"type":"string"},"task":{"type":"string"},"check":{"type":"string"},"clear":{"type":"boolean"},"text":{"type":"string"},"what":{"type":"string"},"base":{"type":"string"},"commit":{"type":"string"},"by":{"type":"string"},"approval_ids":{"type":"array","items":{"type":"string"}},"decision":{"type":"string","enum":["allow","reject"]}},"required":["action"]}},"reason":{"type":"string"}`, "steps", "reason")},
-		{Name: "triage", Description: "Mark an item of the Needs-You queue (its id from attention) now, today or later, with a short note: the person sees the queue in that order with your note. No confirmation needed.",
-			InputSchema: schema(`"item":{"type":"string"},"level":{"type":"string","enum":["now","today","later"]},"note":{"type":"string"}`, "item", "level")},
-		{Name: "snooze", Description: "Fold an item of the Needs-You queue (its id from attention) away until a time: minutes, or until (YYYY-MM-DD HH:MM in the person's time zone), at most 7 days. It is left out of your briefs until then; the person can bring it back. Never an approval.",
-			InputSchema: schema(`"item":{"type":"string"},"minutes":{"type":"integer"},"until":{"type":"string"},"reason":{"type":"string"}`, "item")},
+		{Name: "propose_work", Description: "Propose 1 to 10 steps the person confirms at once (a card; nothing happens until 确认, and only if what a step acts on has not moved on). Steps: retry (read its session_summary first), review, message, stop, resume, delegate (task), goal (text or clear), merge (sessions into), each with session; team (project, lead, members, task: see quotas); approval (approval_ids of ordinary permission requests, decision). Give goal to put it on one of your goals.",
+			InputSchema: schema(`"title":{"type":"string"},"steps":{"type":"array","minItems":1,"maxItems":10,"items":{"type":"object","properties":{`+workStepProps+`},"required":["action"]}},"goal":{"type":"string","description":"your goal it serves (list_goals)"},"reason":{"type":"string"}`, "steps", "reason")},
 		{Name: "list_goals", Description: "The goals you drive for the person: title, success check, deadline, status, risk (soon, late), the teams and agents on each with their last report, and your last update. all=true includes the done and dropped ones.",
 			InputSchema: schema(`"all":{"type":"boolean"}`)},
 		{Name: "track_goal", Description: "Keep a goal the person gave you in the chat (no id: title, check, deadline, project), or your word on one (id: update, status active or done, work: agents now on it). A goal is a record: keeping it changes no work. Only the person drops a goal.",
 			InputSchema: schema(`"id":{"type":"string"},"title":{"type":"string"},"check":{"type":"string","description":"how to tell it is met: words or a command"},"deadline":{"type":"string","description":"YYYY-MM-DD HH:MM in tz"},"tz":{"type":"string"},"project":{"type":"string"},"status":{"type":"string","enum":["active","done"]},"update":{"type":"string","description":"how it stands, one or two lines"},"work":{"type":"array","items":{"type":"string"},"description":"agents (names or session ids) now working on it"}`)},
-		{Name: "models", Description: "The agent programs on this Hub (installed or not, their vendor, default model, direct by default) and the models of the quota pool by provider. Usually a model runs on its vendor's program.",
-			InputSchema: schema(``)},
-		{Name: "accounts", Description: "Where there is quota now: each program's own vendor accounts as direct sessions take them (order, next, used %, reset, usable), the quota pool's providers, and what direct sessions used. Read it before you choose programs and models.",
-			InputSchema: schema(``)},
-		{Name: "list_reports", Description: "The agents' reports, newest first: id (the task id), agent, status (done, failed, blocked, working), three lines, who gave the task.",
-			InputSchema: schema(`"team":{"type":"string"},"limit":{"type":"integer","description":"default 30, at most 100"}`)},
-		{Name: "propose_team", Description: "Propose starting a team in a project on a task: a template (single, lead_workers, versions, executor_advisor) and its members, the lead first, each with program and model (see models and accounts). It shows as a card the person confirms (or runs at once under their standing grant to start agents). Give goal to put it on one of your goals.",
-			InputSchema: schema(`"project":{"type":"string","description":"project id or name"},"title_of_team":{"type":"string"},"template":{"type":"string","enum":["single","lead_workers","versions","executor_advisor"]},"lead":{"type":"object","properties":{"program":{"type":"string"},"model":{"type":"string"},"name":{"type":"string"}},"required":["program"]},"members":{"type":"array","maxItems":7,"items":{"type":"object","properties":{"program":{"type":"string"},"model":{"type":"string"},"name":{"type":"string"},"role":{"type":"string"}},"required":["program"]}},"task":{"type":"string"},"goal":{"type":"string"},"reason":{"type":"string"}`, "project", "lead", "task", "reason")},
-		{Name: "propose_delegate", Description: "Propose giving a task to an agent that is there (a session id or name from overview). Its report comes to the person's report page with the task id. A card the person confirms; give goal to put it on one of your goals.",
-			InputSchema: schema(`"session":{"type":"string"},"task":{"type":"string"},"goal":{"type":"string"},"reason":{"type":"string"}`, "session", "task", "reason")},
-		{Name: "propose_goal", Description: "Propose setting an agent's own goal (text: one sentence it works on until met; check: a command that must pass) or clearing it (clear: true). A card the person confirms.",
-			InputSchema: schema(`"session":{"type":"string"},"text":{"type":"string"},"check":{"type":"string"},"clear":{"type":"boolean"},"goal":{"type":"string","description":"your goal it serves"},"reason":{"type":"string"}`, "session", "reason")},
-		{Name: "propose_merge", Description: "Propose merging agents' work (sessions) into one branch: into an agent (default their team's lead), which merges it. A card the person confirms.",
-			InputSchema: schema(`"sessions":{"type":"array","items":{"type":"string"},"maxItems":8},"into":{"type":"string"},"goal":{"type":"string"},"reason":{"type":"string"}`, "sessions", "reason")},
 		{Name: "list_plans", Description: "The plans on the Plan page: one-deadline events and repeating rules, with id, title, time, time zone, next run, project, the agent each goes to, status and last error; and the person's time zone (my_time_zone).",
 			InputSchema: schema(``)},
-		{Name: "propose_plan", Description: "Propose a new one-deadline plan (an event). It shows as a card the person confirms; nothing is created until they press 确认.",
-			InputSchema: schema(planEventProps, "title", "deadline", "reason")},
-		{Name: "propose_plan_change", Description: "Propose a change to an event from list_plans (only the fields given change). The person confirms it; a plan changed after you proposed is not overwritten.",
-			InputSchema: schema(`"id":{"type":"string"},`+planEventProps, "id", "reason")},
-		{Name: "propose_plan_delete", Description: "Propose deleting an event from list_plans. The person confirms it.",
-			InputSchema: schema(`"id":{"type":"string"},"reason":{"type":"string"}`, "id", "reason")},
-		{Name: "propose_plan_rule", Description: "Propose a new repeating plan (a schedule rule: a cron in a time zone). It shows as a card the person confirms; nothing is created until they press 确认.",
-			InputSchema: schema(planRuleProps, "text", "cron", "reason")},
-		{Name: "propose_plan_rule_change", Description: "Propose a change to a rule from list_plans (only the fields given change). The person confirms it.",
-			InputSchema: schema(`"id":{"type":"string"},`+planRuleProps, "id", "reason")},
-		{Name: "propose_plan_rule_delete", Description: "Propose deleting a rule from list_plans. The person confirms it.",
-			InputSchema: schema(`"id":{"type":"string"},"reason":{"type":"string"}`, "id", "reason")},
+		{Name: "propose_plan", Description: "Propose to create, change (only the fields given) or delete a plan: an event (one deadline) or a rule (repeating, a cron in a time zone). A card the person confirms; nothing is written until 确认, and a plan changed since is not overwritten.",
+			InputSchema: schema(planProps, "op", "kind", "reason")},
 	}
 }
 
-// The plan tools' fields.
+// The fields of propose_plan and of a propose_work step.
 const (
-	planTarget     = `"agent":{"type":"string","description":"the agent that is there it goes to (a name or session id from overview; its conversation gets the work), or \"new\" for a new agent"},"project":{"type":"string","description":"project id or name a new agent works in"},"tz":{"type":"string","description":"IANA time zone, e.g. Asia/Shanghai; default the person's (list_plans' my_time_zone)"},"reason":{"type":"string"}`
-	planEventProps = `"title":{"type":"string"},"description":{"type":"string","description":"what the agent should do and deliver"},"deadline":{"type":"string","description":"YYYY-MM-DD HH:MM in tz"},"start_policy":{"type":"string","enum":["now","when_quota","before_deadline"]},` + planTarget
-	planRuleProps  = `"title":{"type":"string","description":"a short name"},"text":{"type":"string","description":"what the agent does each time"},"do":{"type":"string","enum":["task","goal"]},"cron":{"type":"string","description":"five-field cron, e.g. \"0 9 * * 1-5\" (weekdays 9:00 in tz)"},"enabled":{"type":"boolean"},` + planTarget
+	planProps = `"op":{"type":"string","enum":["create","change","delete"]},"kind":{"type":"string","enum":["event","rule"],"description":"event: one deadline; rule: repeating"},"id":{"type":"string","description":"change, delete: its id from list_plans"},` +
+		`"title":{"type":"string"},"description":{"type":"string","description":"event: what the agent should do and deliver"},"deadline":{"type":"string","description":"event: YYYY-MM-DD HH:MM in tz"},"start_policy":{"type":"string","enum":["now","when_quota","before_deadline"]},` +
+		`"text":{"type":"string","description":"rule: what the agent does each time"},"do":{"type":"string","enum":["task","goal"]},"cron":{"type":"string","description":"rule: five-field cron, e.g. \"0 9 * * 1-5\" (weekdays 9:00 in tz)"},"enabled":{"type":"boolean"},` +
+		`"agent":{"type":"string","description":"the agent that is there it goes to (a name or session id from overview), or \"new\" for a new agent"},"project":{"type":"string","description":"project id or name a new agent works in"},"tz":{"type":"string","description":"IANA time zone; default the person's (list_plans' my_time_zone)"},"reason":{"type":"string"}`
+	member        = `{"type":"object","properties":{"program":{"type":"string"},"model":{"type":"string"},"name":{"type":"string"},"role":{"type":"string"}},"required":["program"]}`
+	workStepProps = `"action":{"type":"string","enum":["retry","review","message","stop","resume","delegate","goal","merge","team","approval"]},"session":{"type":"string"},"text":{"type":"string","description":"retry: what to tell it; message: the words; goal: the goal"},"task":{"type":"string"},` +
+		`"what":{"type":"string","enum":["uncommitted","branch","commit"]},"base":{"type":"string"},"commit":{"type":"string"},"by":{"type":"string","description":"review: self (default), an agent, or program:model"},` +
+		`"check":{"type":"string"},"clear":{"type":"boolean"},"sessions":{"type":"array","items":{"type":"string"},"maxItems":8},"into":{"type":"string","description":"merge: default their team's lead"},` +
+		`"project":{"type":"string"},"title_of_team":{"type":"string"},"template":{"type":"string","enum":["single","lead_workers","versions","executor_advisor"]},"lead":` + member + `,"members":{"type":"array","maxItems":7,"items":` + member + `},` +
+		`"approval_ids":{"type":"array","items":{"type":"string"}},"decision":{"type":"string","enum":["allow","reject"]}`
 )
 
 func schema(props string, required ...string) json.RawMessage {

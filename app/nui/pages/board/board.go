@@ -48,8 +48,7 @@ func asleepHidden(c *ui.Context, p *nui.Page, n int) {
 	}
 	nui.Glass(c, ui.Row(c.Key("asleep-hidden")).Absolute().Left(16).Bottom(16).Height(h).Padding(0, 4, 0, 12).Gap(6).
 		Radius(nui.RBtn).AlignItems(ui.Center)).Background(over(k.GlassBG, k.WindowTint)).ZIndex(11).Children(func() {
-		nui.Icon(c, "moon", 13).TextColor(k.Text3)
-		ui.Text(c, nui.T("{0} asleep hidden", n)).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
+		ui.Text(c, nui.T("{0} idle members hidden", n)).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
 		if nui.Btn(c, nui.T("Show"), "", nui.BtnGhost, nui.BtnSm).Clicked() {
 			graph.SetPrefs(p.App, func(pr *graph.Prefs) { pr.ShowAsleep = true })
 		}
@@ -459,11 +458,6 @@ func asideBody(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Tas
 			}
 		}
 	})
-	if task != nil && task.Lead != "" && nui.Can(w, "full") && p.App.CanReclaimMembers() {
-		if nui.Btn(c, nui.T("Close all idle"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-			p.App.ReclaimMembers(task.ID, "")
-		}
-	}
 	asideTab(c, p, w, task, panel, cur)
 }
 
@@ -964,14 +958,6 @@ func phoneTasks(c *ui.Context, p *nui.Page, w *client.Workspace, tasks []client.
 					}
 					if !open {
 						return
-					}
-					// A row of its own, a finger high: as a small button under
-					// the head it was easy to miss, and its tap opened or
-					// closed the card.
-					if t.Lead != "" && nui.Can(w, "full") && p.App.CanReclaimMembers() &&
-						nui.Btn(c.Key("close-idle"), nui.T("Close all idle"), "", nui.BtnDefault, nui.BtnMd).
-							Height(44).FillWidth().Clicked() {
-						p.App.ReclaimMembers(t.ID, "")
 					}
 					for _, item := range items {
 						nui.AttentionRow(c, p, item)

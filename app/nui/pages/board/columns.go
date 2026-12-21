@@ -308,14 +308,14 @@ func workingBody(c *ui.Context, s client.TaskSummary) {
 	}
 }
 
-// resumeRow: a stopped lead (not asleep) waits to be resumed: Resume, or
-// for a conversation handed off, the one that took over.
+// resumeRow: a stopped lead handed off links to the one that took over.
+// One stopped otherwise has no Resume: a message brings it back.
 func resumeRow(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSummary) {
 	if !nui.Can(w, "full") {
 		return
 	}
 	for _, a := range client.TeamOf(w, s.Task.ID) {
-		if a.ID != s.Lead || a.Status != client.StatusStopped || a.Asleep {
+		if a.ID != s.Lead || a.Status != client.StatusStopped || a.Asleep || a.HandedTo == "" {
 			continue
 		}
 		a := a
@@ -324,8 +324,6 @@ func resumeRow(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSum
 				if nui.Btn(c.Key("handed:"+a.ID), nui.HandedOffText(a.HandedToName), "", nui.BtnGhost, nui.BtnXs).Padding(0, 4).Clicked() {
 					p.Go("/session/" + a.HandedTo)
 				}
-			} else if nui.Btn(c.Key("resume:"+a.ID), nui.T("Resume"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
-				p.App.ResumeNode(a.ID)
 			}
 		})
 	}
@@ -343,7 +341,7 @@ func finishedWord(w *client.Workspace, s client.TaskSummary) string {
 	}
 	switch {
 	case asleep:
-		return nui.T("Asleep")
+		return nui.T("Idle")
 	case s.Task.State == client.StStopped:
 		return nui.T("Stopped")
 	}

@@ -113,6 +113,26 @@ func messageItems(m *ui.Menu, c *ui.Context, p *nui.Page, st *state, d *client.S
 	}
 }
 
+// phoneCopy is a message's one action on a phone, under it: Copy, the
+// whole message (a long press selects part of it).
+func phoneCopy(c *ui.Context, p *nui.Page, it *client.Item) {
+	if strings.TrimSpace(it.Text) == "" || it.Time.IsZero() {
+		return
+	}
+	k := nui.Tok(c)
+	row := ui.Row(c).Height(barH).Margin(0, -5)
+	if it.Kind == "user" {
+		row.Justify(ui.End)
+	}
+	row.Children(func() {
+		b := ui.ButtonBase(c).Size(32, 28).Radius(6).Center().TextColor(k.Text3).Label(nui.T("Copy message"))
+		b.Children(func() { nui.Icon(c, "content_copy", 14) })
+		if b.Clicked() {
+			copyText(c, p, it.Text)
+		}
+	})
+}
+
 // barH is the height of a message's line of actions.
 const barH = 28
 
@@ -176,15 +196,4 @@ func msgBar(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, it *
 			clock()
 		}
 	})
-}
-
-// msgAnchor is where a phone's long press opens a message's menu: nothing
-// to see, over the message's top right.
-func msgAnchor(c *ui.Context, st *state, menu func(*ui.Menu)) {
-	open := true
-	ui.ButtonBase(c).Absolute().Right(0).Top(0).Size(28, 28).
-		PopoverMenuButton(menu, nui.PlainLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Open: &open}))
-	if !open {
-		st.menuOpen, st.menuItem = false, ""
-	}
 }

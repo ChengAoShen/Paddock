@@ -174,9 +174,9 @@ func TestSecretaryTools(t *testing.T) {
 	if r, _ := e.h.SendFromAgent(row, "Secretary Bot", "all good", nil, "message"); r.IsError {
 		t.Fatal(r.Content[0].Text)
 	}
-	rm := e.call(t, sec, "read_messages", nil)
+	rm := e.call(t, sec, "attention", nil)
 	if !strings.Contains(rm.Content[0].Text, "all good") || !strings.Contains(rm.Content[0].Text, "unread_by_person") {
-		t.Fatalf("read_messages: %s", rm.Content[0].Text)
+		t.Fatalf("attention's messages: %s", rm.Content[0].Text)
 	}
 	if inbox, _ := e.h.Store().Inbox(store.ToHuman, true); len(inbox) != 1 {
 		t.Fatalf("reading marked the person's messages read: %d", len(inbox))
@@ -192,9 +192,9 @@ func TestSecretaryTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	ap := e.pending(t, w.ID)
-	la := e.call(t, sec, "list_approvals", nil)
+	la := e.call(t, sec, "attention", nil)
 	if !strings.Contains(la.Content[0].Text, ap.ID) {
-		t.Fatalf("list_approvals: %s", la.Content[0].Text)
+		t.Fatalf("attention's approvals: %s", la.Content[0].Text)
 	}
 	if r := e.call(t, sec, "suggest", map[string]string{"approval_id": ap.ID, "decision": "allow", "reason": "routine"}); r.IsError {
 		t.Fatal(r.Content[0].Text)
@@ -403,13 +403,17 @@ func TestSecretarySuggestAction(t *testing.T) {
 	}
 	ap := e.pending(t, worker.ID)
 	args := map[string]any{"action": "approval", "approval_ids": []string{ap.ID, ap.ID}, "decision": "allow", "reason": "Routine permission"}
-	if r := e.call(t, sec, "suggest_action", args); r.IsError {
+	if r := e.call(t, sec, "suggest", args); r.IsError {
 		t.Fatal(r.Content[0].Text)
 	}
 	var st SecretaryState
 	e.get(t, "/v1/secretary", &st)
 	if len(st.Actions) != 1 || len(st.Actions[0].ApprovalIDs) != 1 || st.Actions[0].ApprovalIDs[0] != ap.ID {
 		t.Fatalf("actions: %+v", st.Actions)
+	}
+	// One call: the buttons under the reply, and the advice beside it.
+	if len(st.Suggestions) != 1 || st.Suggestions[0].Approval != ap.ID {
+		t.Fatalf("suggestions: %+v", st.Suggestions)
 	}
 	path := "/v1/secretary/actions/" + st.Actions[0].ID + "/complete"
 	e.post(t, path, map[string]string{"outcome": "allow"}, nil)
@@ -421,8 +425,11 @@ func TestSecretarySuggestAction(t *testing.T) {
 	if got := e.pending(t, worker.ID); got.ID != ap.ID {
 		t.Fatalf("approval changed: %+v", got)
 	}
-	if r := e.call(t, sec, "suggest_action", map[string]string{"action": "message", "session": worker.ID, "reason": "Retry"}); !r.IsError {
+	if r := e.call(t, sec, "suggest", map[string]string{"action": "message", "session": worker.ID, "reason": "Retry"}); !r.IsError {
 		t.Fatal("accepted a message without text")
+	}
+	if r := e.call(t, sec, "suggest", map[string]string{"action": "open", "session": worker.ID, "reason": "Look"}); r.IsError {
+		t.Fatal(r.Content[0].Text)
 	}
 }
 
@@ -457,9 +464,9 @@ func TestReportCopyNotForPerson(t *testing.T) {
 	if ov := e.sec.overview(sec); ov.Unread != 1 {
 		t.Fatalf("unread for the person: %d, want 1", ov.Unread)
 	}
-	rm := e.call(t, sec, "read_messages", nil).Content[0].Text
+	rm := e.call(t, sec, "attention", nil).Content[0].Text
 	if strings.Contains(rm, "merged the parser") || strings.Contains(rm, "need a token") || !strings.Contains(rm, "the whole task") {
-		t.Fatalf("read_messages: %s", rm)
+		t.Fatalf("attention's messages: %s", rm)
 	}
 	var unread []store.BusMessage
 	e.get(t, "/v1/inbox?unread=1", &unread)

@@ -2,6 +2,52 @@
 
 What changed in each release of Paddock, newest first. Downloads are on [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases).
 
+## 0.0.24 {#v0-0-24}
+
+*2026-12-21*
+
+0.0.24 is mostly about using Paddock on the phone, and removes buttons nobody needs to press.
+
+### Selecting and copying on the phone {#v0-0-24-selecting-and-copying-on-the-phone}
+
+- **A long press on a reply selects text**, as in most apps: it chooses a word, the same finger moved on extends the selection, and handles at both ends adjust it before you tap the system's Copy. The conversation scrolls when you reach its edge.
+- Select All in the system's menu takes that reply, not the whole conversation.
+- Each message has a Copy icon under it, for the whole message.
+- A long press no longer opens Paddock's menu on the phone. Edit & resend, Rewind, Fork and Split are on the computer (the hover icons and the right-click menu).
+
+### Swipe down to close {#v0-0-24-swipe-down-to-close}
+
+- On the phone, sheets and menus that come up from the bottom (mode, model, effort, ⋯, New conversation, Settings' dialogs…) close with a swipe down from their top; a short swipe springs back. A dialog with unsaved work stays.
+
+### Fewer buttons {#v0-0-24-fewer-buttons}
+
+- **Sleep happens in the background**: an idle conversation's program is stopped to save memory, and the conversation stays. It reads Idle or Done, no longer Asleep.
+- Wake, Put to sleep, Sleep all idle and Close all idle are gone.
+- **Every Resume button is gone too**: a stopped, failed or sleeping conversation goes on when you send it a message.
+- How long before an idle agent sleeps is still in Settings.
+
+### Clearer {#v0-0-24-clearer}
+
+- New icons for the permission modes: a raised hand for Ask before changes, a pencil for Auto-allow edits, an open lock for Bypass (still gold). The bolt read as a fast mode.
+- Claude Code's Default (recommended) names the model it runs on, e.g. "Default (recommended) · Mythos 5.2", taken from your own Claude Code settings, so the dearest model is never used unnoticed.
+- A conversation's background tasks read "Background 2" (a terminal icon and the number on the phone) instead of a dot and a number that looked like an unread count.
+
+### Routing {#v0-0-24-routing}
+
+- In group/auto, an agent's turn (one with tools) starts at the standard tier at least. A short first message ("fix the login bug") no longer keeps the whole conversation on a small model. The light tier is for housekeeping such as titles and compaction. The routing log says "an agent's turn starts at standard".
+
+### Secretary {#v0-0-24-secretary}
+
+- The Secretary's 38 tools are merged into 20. It can do the same things, and the Hub still checks every limit. The tool descriptions sent with each turn are about 40% shorter.
+- Triage and snooze are gone: since 0.0.23, Needs you holds only approvals and questions.
+- Its quota tool describes 0.0.23's routes: Claude Code and Codex through the pool, other programs on their own login.
+- A Secretary conversation already open keeps its old opening instructions until it is reset.
+
+### Upgrading {#v0-0-24-upgrading}
+
+- No data changes. Secretary proposals saved earlier still confirm; old triage marks are no longer read but are kept, so going back to 0.0.23 works.
+- Paddock now uses our own patched build of the mygo UI library (text selection, handles, dragging); we will offer these fixes to mygo upstream.
+
 ## 0.0.23 {#v0-0-23}
 
 *2026-12-18*

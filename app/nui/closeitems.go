@@ -23,7 +23,7 @@ import (
 // CloseState is what an agent's close items offer.
 type CloseState struct {
 	Working bool // a turn runs: "Stop this turn"
-	Asleep  bool // its program is stopped: "Wake"
+	Asleep  bool // its program is stopped (asleep or stopped)
 	CanStop bool // its program can be stopped from here (not a sub-agent, history or handed off)
 }
 
@@ -66,44 +66,13 @@ func Sleeping(a client.Agent) bool {
 	return a.Asleep || a.Status == client.StatusStopped
 }
 
-// SleepText is "Put to sleep", the second of the close items.
-func SleepText() string { return T("Put to sleep") }
-
-// SleepTip says what Put to sleep does.
-func SleepTip() string {
-	return T("Its program stops; the conversation and branch stay. A message wakes it.")
-}
-
 // StopTurn ends an agent's turn; its program keeps running.
 func (a *App) StopTurn(id string) {
 	a.Do(func(ctx context.Context, s client.Source) error { return s.Control(ctx, id, "cancel") }, nil)
 }
 
-// SleepAgent puts an agent to sleep: a team member resting idle is
-// dismissed as its lead would (the Hub tells the lead what it leaves
-// unmerged); any other agent's program is stopped. Both keep the
-// conversation and the branch.
-func (a *App) SleepAgent(id string) {
-	w := a.Workspace()
-	var ag *client.Agent
-	if w != nil {
-		for i := range w.Agents {
-			if w.Agents[i].ID == id {
-				ag = &w.Agents[i]
-			}
-		}
-	}
-	member := ag != nil && ag.TaskID != "" && ag.ParentID != "" && ag.Role != client.RoleLead && ag.Role != client.RoleSubagent &&
-		ag.Role != client.RoleAdvisor && ag.Status == client.StatusIdle && a.CanReclaimMembers()
-	if member {
-		a.ReclaimMembers(ag.TaskID, id)
-		return
-	}
-	a.Do(func(ctx context.Context, s client.Source) error { return s.Control(ctx, id, "stop") }, nil)
-}
-
-// CloseItems adds the four close items to a menu, in their order; icons
-// draws them as the sidebar's rows (MenuLine). Stop and sleep need full
+// CloseItems adds the close items to a menu, in their order; icons
+// draws them as the sidebar's rows (MenuLine). Stop needs full
 // permission; Archive and Delete ask first (the node dialogs).
 func (a *App) CloseItems(m *ui.Menu, n TreeNode, icons bool) {
 	w := a.Workspace()
@@ -122,13 +91,8 @@ func (a *App) CloseItems(m *ui.Menu, n TreeNode, icons bool) {
 	if item("stop-turn", "stop", T("Stop this turn"), T("The turn ends; its program keeps running"), !full || !st.Working).Chosen() {
 		a.StopTurn(n.ID)
 	}
-	if st.Asleep {
-		if item("wake", "play", T("Wake"), T("Start its program again where it left off"), !full || n.Archived || n.HandedTo != "").Chosen() {
-			a.ResumeNode(n.ID)
-		}
-	} else if item("sleep", "moon", SleepText(), SleepTip(), !full || !st.CanStop).Chosen() {
-		a.SleepAgent(n.ID)
-	}
+	// No Wake or Put to sleep: the Hub stops an idle agent's program on
+	// its own, and a message brings the conversation back.
 	if n.Archived {
 		if item("unarchive", "unarchive", T("Restore from archive"), "", false).Chosen() {
 			id := n.ID

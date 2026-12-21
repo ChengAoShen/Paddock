@@ -42,6 +42,7 @@ const (
 	SigHeavyWords      = "heavy_words"    // the words
 	SigLightWord       = "light_word"     // the word
 	SigStickySession   = "sticky_session" // locked to turn-1 model for prompt cache
+	SigAgentFloor      = "agent_floor"    // an agent's turn (it has tools) starts at standard
 	SigNone            = "no_signal"
 )
 
@@ -80,6 +81,8 @@ func signalText(c Code) string {
 		return `"` + a + `"`
 	case SigStickySession:
 		return "session sticky (prompt cache)"
+	case SigAgentFloor:
+		return "an agent's turn starts at standard"
 	case SigNone:
 		return "no strong signal"
 	}

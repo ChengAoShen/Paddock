@@ -631,11 +631,7 @@ func desktopRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conver
 		if !narrow {
 			st.Width(84) // the statuses line up in a wide list
 		}
-		if r.Resumable && !r.Archived {
-			if nui.Btn(c.Key("resume:"+r.ID), nui.T("Resume"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-				p.App.ResumeNode(r.ID)
-			}
-		} else if r.HandedTo != "" {
+		if r.HandedTo != "" {
 			if nui.Btn(c.Key("handed:"+r.ID), nui.HandedOffText(r.HandedToName), "", nui.BtnGhost, nui.BtnSm).Clicked() {
 				p.Go("/session/" + r.HandedTo)
 			}
@@ -687,11 +683,7 @@ func phoneRow(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Conversa
 			}
 			ui.Row(c).Gap(6).Children(func() {
 				nui.Status(c, r.Status, "")
-				if r.Resumable && !r.Archived {
-					if nui.Btn(c.Key("resume:"+r.ID), nui.T("Resume"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
-						p.App.ResumeNode(r.ID)
-					}
-				} else if r.HandedTo != "" {
+				if r.HandedTo != "" {
 					if nui.Btn(c.Key("handed:"+r.ID), nui.HandedOffText(r.HandedToName), "", nui.BtnGhost, nui.BtnXs).Clicked() {
 						p.Go("/session/" + r.HandedTo)
 					}
