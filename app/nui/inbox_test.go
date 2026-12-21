@@ -60,7 +60,7 @@ func TestInboxShowsOnTheConversationsPage(t *testing.T) {
 	a, _ := newApp(t, "/sessions")
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	if !tt.HasText("Inbox") || !tt.HasText("Mark as read") || !tt.HasText("Waiting for 3 approvals") || !tt.HasText("Asked you a question") ||
+	if !tt.HasText("Inbox") || tt.HasText("Mark as read") || !tt.HasText("Waiting for 3 approvals") || !tt.HasText("Asked you a question") ||
 		!tt.HasText("Stopped with an error") || !tt.HasText("Messaged you") {
 		t.Fatalf("the inbox is not at the top of the page: %q", tt.Texts())
 	}
@@ -132,28 +132,15 @@ func TestInboxMarkAsReadHidesAndNewEventBringsItBack(t *testing.T) {
 	}
 }
 
-// The buttons of a row do it: the first row's Mark as read is the most
-// urgent item, which goes.
-func TestInboxRowButtons(t *testing.T) {
+// A row has nothing to mark: it opens its conversation, and leaves once
+// that is dealt with.
+func TestInboxRowsOnlyOpen(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/sessions")
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
-	first := a.Inbox()[0]
-	n := a.InboxCount()
-	if err := tt.Click("Mark as read"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.InboxCount() != n-1 || inboxHas(a, first.SessionID) {
-		t.Fatalf("the row's button did not mark %s as read: %d of %d", first.SessionID, a.InboxCount(), n)
-	}
-	if err := tt.Click("Snooze until something new happens"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.InboxCount() != n-2 {
-		t.Fatalf("snooze: %d of %d", a.InboxCount(), n)
+	if tt.HasText("Mark as read") || tt.HasText("Snooze until something new happens") {
+		t.Fatalf("a row has mark or snooze: %q", tt.Texts())
 	}
 }
 
@@ -234,8 +221,9 @@ type badged struct {
 
 func (b *badged) SetInboxBadge(n int) { b.n = n }
 
-// The Conversations tab of a phone has the inbox at its top, its actions
-// buttons, and tells the shell the count for the tab's badge.
+// The Conversations tab of a phone has the inbox at its top, rows that
+// only open, and tells the shell the count for the tab's badge; the count
+// follows what is dealt with.
 func TestInboxOnThePhone(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
@@ -245,16 +233,14 @@ func TestInboxOnThePhone(t *testing.T) {
 	a := nui.New(b, nui.Options{Start: "/sessions", Sync: true})
 	t.Cleanup(a.Close)
 	tt := phoneTester(a, "/sessions")
-	if !tt.HasText("Inbox") || !tt.HasText("Waiting for 3 approvals") || !tt.HasText("Mark as read") || !tt.HasText("Snooze until something new happens") {
+	if !tt.HasText("Inbox") || !tt.HasText("Approvals") || tt.HasText("Mark as read") || tt.HasText("Snooze until something new happens") {
 		t.Fatalf("no inbox: %q", tt.Texts())
 	}
 	n := a.InboxCount()
 	if b.n != n || n == 0 {
 		t.Fatalf("the shell was told %d, the inbox has %d", b.n, n)
 	}
-	if err := tt.Click("Mark as read"); err != nil {
-		t.Fatal(err)
-	}
+	a.InboxRead(a.Inbox()[0])
 	tt.Frame()
 	if b.n != n-1 {
 		t.Fatalf("badge %d after marking one of %d", b.n, n)

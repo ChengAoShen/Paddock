@@ -84,14 +84,23 @@ func noteFrom(n client.PaddockNote) string {
 var sysIcon = map[string]string{"merge": "rejoin", "rejoin": "rejoin", "split": "split", "fork": "fork", "team bus": "bubble", "team": "people"}
 
 // busMsgRe is one message of a team-bus delivery (internal/team bus.go
-// render): "--- report from 后端 ---", "--- message from you (to everyone) ---".
-var busMsgRe = regexp.MustCompile(`(?m)^--- (\w+) from (.+?)( \(to everyone\))? ---\n`)
+// render): "--- report from 后端 ---", "--- message from you (to everyone) ---",
+// "--- message from 修复登录·alice (another team) ---".
+// With several senders each names whom to answer: ` (reply to: "…")`.
+var busMsgRe = regexp.MustCompile(`(?m)^--- (\w+) from (.+?)( \(another team\))?( \(to everyone\))?(?: \(reply to: "[^"\n]*"\))? ---\n`)
+
+// replyHintRe is the line that tells the agent how to answer: for the
+// agent, not the person.
+var replyHintRe = regexp.MustCompile(`(?m)^Reply with the paddock send_message tool.*$\n?`)
 
 // busReportRe is a report's first line: "Report (done): …".
 var busReportRe = regexp.MustCompile(`^Report \((\w+)\)`)
 
 // busMsg is one message of a team-bus delivery.
-type busMsg struct{ kind, from, text string }
+type busMsg struct {
+	kind, from, text string
+	other            bool // from an agent of another team
+}
 
 // busMessages reads a team-bus delivery's messages (body: after the
 // "[Paddock team bus]" line).
@@ -104,10 +113,8 @@ func busMessages(body string) []busMsg {
 			end = locs[i+1][0]
 		}
 		text := body[l[1]:end]
-		if j := strings.LastIndex(text, "\nReply with the paddock send_message tool"); j >= 0 {
-			text = text[:j]
-		}
-		out = append(out, busMsg{kind: body[l[2]:l[3]], from: body[l[4]:l[5]], text: strings.TrimSpace(text)})
+		text = replyHintRe.ReplaceAllString(text, "")
+		out = append(out, busMsg{kind: body[l[2]:l[3]], from: body[l[4]:l[5]], text: strings.TrimSpace(text), other: l[6] >= 0})
 	}
 	return out
 }
@@ -118,7 +125,7 @@ func busLabel(msgs []busMsg) string {
 	if len(msgs) == 0 {
 		return nui.T("Paddock: team messages")
 	}
-	who := func(n string) string {
+	whoOf := func(n string) string {
 		if n == "you" {
 			return nui.T("you")
 		}
@@ -127,10 +134,16 @@ func busLabel(msgs []busMsg) string {
 		}
 		return n
 	}
+	who := func(m busMsg) string {
+		if m.other {
+			return nui.T("{0} (another team)", whoOf(m.from))
+		}
+		return whoOf(m.from)
+	}
 	if len(msgs) > 1 {
 		var names []string
 		for _, m := range msgs {
-			if n := who(m.from); !slices.Contains(names, n) {
+			if n := who(m); !slices.Contains(names, n) {
 				names = append(names, n)
 			}
 		}
@@ -148,15 +161,15 @@ func busLabel(msgs []busMsg) string {
 		if word == "" {
 			word = st
 		}
-		return nui.T("{0} reported: {1}", who(m.from), strings.TrimSuffix(word, " (report)"))
+		return nui.T("{0} reported: {1}", who(m), strings.TrimSuffix(word, " (report)"))
 	case "task":
-		return nui.T("Task from {0}", who(m.from))
+		return nui.T("Task from {0}", who(m))
 	case "question":
-		return nui.T("Question from {0}", who(m.from))
+		return nui.T("Question from {0}", who(m))
 	case "share":
-		return nui.T("{0} shared something", who(m.from))
+		return nui.T("{0} shared something", who(m))
 	}
-	return nui.T("Message from {0}", who(m.from))
+	return nui.T("Message from {0}", who(m))
 }
 
 // fromPerson: every message of the delivery is the person's own (an

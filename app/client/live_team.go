@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,8 +42,8 @@ func (l *Live) readTeams(ctx context.Context) teamLayer {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for i, t := range tl.teams {
-		if i >= 24 {
-			break // the board shows the recent ones; older stay in the store
+		if i >= 24 && (t.State == "done" || t.State == "idle" || t.State == "") {
+			continue // the board shows the recent ones and every one at work; older stay in the store
 		}
 		wg.Add(1)
 		go func() {
@@ -247,6 +248,9 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 	}
 	w.Tasks = append(teamTasks, tasks...)
 	w.Agents = agents
+	// The teams come newest first, each its messages in order: the feed
+	// reads one timeline.
+	sort.SliceStable(w.Messages, func(i, j int) bool { return w.Messages[i].Time.Before(w.Messages[j].Time) })
 
 	agentByID := map[string]Agent{}
 	for _, a := range agents {

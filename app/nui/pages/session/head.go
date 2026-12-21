@@ -100,12 +100,13 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 			}
 			ui.Row(c).Gap(8).MinWidth(0).Children(func() {
 				nameView(c, p, st, a, full)
+				if p.Phone {
+					return // the state goes under the name: beside the switch the name had no room
+				}
 				if w != nil {
 					nui.StatePill(c, a, w)
 				}
-				if !p.Phone {
-					roleChip(c, a)
-				}
+				roleChip(c, a)
 				if a.Browser == client.BrowserOn {
 					nui.Pill(c, nui.T("Browser"), nui.ToneGray).Tooltip(nui.T("The browser's tools are added to this conversation"))
 				}
@@ -121,7 +122,14 @@ func header(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *c
 			} else if inCols {
 				ui.Box(c).Height(colTaskH) // no task: its line kept, as the other columns have one
 			}
-			if width >= 560 || p.Phone { // two columns of a 1440 window (592) keep it
+			if p.Phone {
+				ui.Row(c).Gap(6).MinWidth(0).Children(func() {
+					if w != nil {
+						nui.StatePill(c, a, w).Shrink(0)
+					}
+					meta(c, p, st, d, w, width)
+				})
+			} else if width >= 560 { // two columns of a 1440 window (592) keep it
 				meta(c, p, st, d, w, width)
 			}
 		})

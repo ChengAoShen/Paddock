@@ -56,7 +56,7 @@ func secretarySection(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		if !ok && s.Last != "" {
 			kit.Card(c).Children(func() {
 				head(c, p, s, nui.T("Secretary Bot"), "", true)
-				ui.Text(c, s.Last).FontSize(nui.FSSm).LineHeight(1.5).TextColor(k.Text).MaxLines(8).Wrap()
+				ui.Text(c, client.ScrubIDs(s.Last)).FontSize(nui.FSSm).LineHeight(1.5).TextColor(k.Text).MaxLines(8).Wrap()
 			})
 		}
 		confirmShown := false
@@ -134,7 +134,7 @@ func head(c *ui.Context, p *nui.Page, s *client.Secretary, title, icon string, f
 
 // plain is a line without Markdown's marks.
 func plain(s string) string {
-	return strings.NewReplacer("**", "", "`", "", "__", "").Replace(s)
+	return client.ScrubIDs(strings.NewReplacer("**", "", "`", "", "__", "").Replace(s))
 }
 
 // proposals are the cards that wait for the person's yes: the approval

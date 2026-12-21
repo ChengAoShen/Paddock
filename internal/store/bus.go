@@ -25,8 +25,12 @@ type AttachmentRef struct {
 
 // BusMessage is a message on the team bus.
 type BusMessage struct {
-	ID          int64           `json:"id"`
-	Team        string          `json:"team,omitempty"`
+	ID   int64  `json:"id"`
+	Team string `json:"team,omitempty"`
+	// FromTeam is the sender's team when it is not Team (a message to an
+	// agent of another team, or to an agent on its own): the message is in
+	// both teams' feeds (TeamMessages).
+	FromTeam    string          `json:"from_team,omitempty"`
 	From        string          `json:"from"` // session id or "you"
 	FromName    string          `json:"from_name,omitempty"`
 	To          string          `json:"to"`   // session id, "you" or "*"
@@ -46,14 +50,17 @@ func (s *Store) Send(m BusMessage, recipients []string) (BusMessage, error) {
 	if m.Attachments == nil {
 		m.Attachments = []AttachmentRef{}
 	}
+	if m.FromTeam == m.Team {
+		m.FromTeam = ""
+	}
 	m.Created = time.Now().UTC()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return m, err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`INSERT INTO bus_messages(team_id, from_id, from_name, to_id, kind, text, attachments, created) VALUES(?,?,?,?,?,?,?,?)`,
-		m.Team, m.From, m.FromName, m.To, m.Kind, m.Text, mustJSON(m.Attachments), ts(m.Created))
+	res, err := tx.Exec(`INSERT INTO bus_messages(team_id, from_team, from_id, from_name, to_id, kind, text, attachments, created) VALUES(?,?,?,?,?,?,?,?,?)`,
+		m.Team, m.FromTeam, m.From, m.FromName, m.To, m.Kind, m.Text, mustJSON(m.Attachments), ts(m.Created))
 	if err != nil {
 		return m, err
 	}
@@ -70,12 +77,12 @@ func (s *Store) Send(m BusMessage, recipients []string) (BusMessage, error) {
 	return m, nil
 }
 
-const busCols = `b.id, b.team_id, b.from_id, b.from_name, b.to_id, b.kind, b.text, b.attachments, b.created`
+const busCols = `b.id, b.team_id, b.from_team, b.from_id, b.from_name, b.to_id, b.kind, b.text, b.attachments, b.created`
 
 func scanBus(r scanner, extra ...any) (BusMessage, error) {
 	var m BusMessage
 	var att, c string
-	err := r.Scan(append([]any{&m.ID, &m.Team, &m.From, &m.FromName, &m.To, &m.Kind, &m.Text, &att, &c}, extra...)...)
+	err := r.Scan(append([]any{&m.ID, &m.Team, &m.FromTeam, &m.From, &m.FromName, &m.To, &m.Kind, &m.Text, &att, &c}, extra...)...)
 	if err == nil {
 		_ = json.Unmarshal([]byte(att), &m.Attachments)
 		m.Created = parseTime(c)
@@ -146,9 +153,10 @@ func (s *Store) UnreadRecipients() ([]string, error) {
 	return out, rows.Err()
 }
 
-// TeamMessages lists a team's bus messages after id since, oldest first.
+// TeamMessages lists a team's bus messages after id since, oldest first:
+// those under the team and those its agents sent to another team.
 func (s *Store) TeamMessages(team string, since int64) ([]BusMessage, error) {
-	rows, err := s.db.Query(`SELECT `+busCols+` FROM bus_messages b WHERE b.team_id=? AND b.id>? ORDER BY b.id`, team, since)
+	rows, err := s.db.Query(`SELECT `+busCols+` FROM bus_messages b WHERE (b.team_id=? OR b.from_team=?) AND b.id>? ORDER BY b.id`, team, team, since)
 	if err != nil {
 		return nil, err
 	}
@@ -175,10 +183,15 @@ func (s *Store) MoveTeamRecords(from, to string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, q := range []string{`UPDATE bus_messages SET team_id=? WHERE team_id=?`, `UPDATE deliverables SET team_id=? WHERE team_id=?`} {
+	for _, q := range []string{`UPDATE bus_messages SET team_id=? WHERE team_id=?`, `UPDATE bus_messages SET from_team=? WHERE from_team=?`,
+		`UPDATE deliverables SET team_id=? WHERE team_id=?`} {
 		if _, err := tx.Exec(q, to, from); err != nil {
 			return err
 		}
+	}
+	// A message between the two teams is now inside one.
+	if _, err := tx.Exec(`UPDATE bus_messages SET from_team='' WHERE from_team=? AND team_id=?`, to, to); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

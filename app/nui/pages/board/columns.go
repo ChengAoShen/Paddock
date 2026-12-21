@@ -355,15 +355,15 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSum
 	ui.Row(c).Gap(4).Wrap().MarginTop(2).Children(func() {
 		n := 0
 		for _, a := range client.TeamOf(w, s.Task.ID) {
-			if a.Role == client.RoleSubagent {
-				continue
+			if a.NotInTeamStatus() {
+				continue // a subagent or the advisor: not one of "n of m"
 			}
 			if n++; n > 8 {
 				continue
 			}
 			a := a
 			name := nui.RoleName(a)
-			tip := name + " · " + nui.StatusText(a.Status)
+			tip := name + " · " + nui.StatusText(a.Shown()) // asleep: Idle or Done, as on the card
 			if st := client.StepOf(a); st != "" && a.Status == client.StatusRunning {
 				tip += " · " + st
 			}
@@ -373,7 +373,7 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSum
 				if a.Asleep || a.Status == client.StatusStopped {
 					m.Opacity(.55)
 				}
-				col := nui.StatusColor(c, a.Status)
+				col := nui.StatusColor(c, a.Shown())
 				if len(client.AttentionForSession(w, a.ID)) > 0 {
 					col = k.Orange
 				}

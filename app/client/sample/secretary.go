@@ -30,7 +30,7 @@ const (
 	mockProposalWhy  = "Backend runs the tests after every edit; asking each time adds nothing."
 	mockNotes        = "# Notes\n\n- Prefers short answers, the most important first.\n- Passkeys: optional for users, required for admins (decided Dec 3).\n- Never allow deletions under testdata without asking."
 	mockSecNoted     = "Noted. I'll keep an eye on it and tell you when something needs you."
-	mockSecParts     = "已处理\n- Security review was only waiting for Backend's handlers, which are in: I told it to start.\n- Variant C stopped on the pricing page: I read its log, Kimi Code's weekly limit ran out.\n\n待你确认\n- Retry Variant C on another account: the slider works, the FAQ is left.\n- A rule: allow `go test ./...` in ~/code/web.\n\n需要你\n- Two agents are blocked on you: Frontend's `npm install` (I suggest allowing it) and Backend's deletion of test data (flagged dangerous: yours alone)."
+	mockSecParts     = "需要你\n- Two agents are blocked on you: Frontend's `npm install` (I suggest allowing it) and Backend's deletion of test data (flagged dangerous: yours alone).\n\n待你确认\n- Retry Variant C on another account: the slider works, the FAQ is left.\n- A rule: allow `go test ./...` in ~/code/web.\n\n已处理\n- Security review was only waiting for Backend's handlers, which are in: I told it to start.\n- Variant C stopped on the pricing page: I read its log, Kimi Code's weekly limit ran out."
 	mockRetryWhy     = "It stopped on Kimi Code's weekly limit, not on its work; Claude Max has room."
 	// The central control's sample: goals, and a team it proposes.
 	mockGoalPasskey       = "Passkey sign-in ships on web"
@@ -55,7 +55,7 @@ var mockSecretaryZh = map[string]string{
 	mockProposalWhy:       "后端每次改动后都跑测试，每次都问你没有意义。",
 	mockNotes:             "# 笔记\n\n- 喜欢简短的回答，最重要的放前面。\n- 通行密钥：普通用户可选，管理员必须（12 月 3 日定）。\n- testdata 下的删除一律先问。",
 	mockSecNoted:          "好的。我会盯着，有需要你的事再告诉你。",
-	mockSecParts:          "已处理\n- 安全审查只是在等后端的处理函数，现在已合入：我已通知它开始。\n- 方案 C 在定价页停了：我看了记录，是 Kimi Code 的周额度用完了。\n\n待你确认\n- 换个账号重试方案 C：滑块能用，常见问题还没做。\n- 一条规则：在 ~/code/web 里允许 `go test ./...`。\n\n需要你\n- 有两个 Agent 在等你：前端的 `npm install`（我建议允许），后端删除测试数据（标为危险，只能你定）。",
+	mockSecParts:          "需要你\n- 有两个 Agent 在等你：前端的 `npm install`（我建议允许），后端删除测试数据（标为危险，只能你定）。\n\n待你确认\n- 换个账号重试方案 C：滑块能用，常见问题还没做。\n- 一条规则：在 ~/code/web 里允许 `go test ./...`。\n\n已处理\n- 安全审查只是在等后端的处理函数，现在已合入：我已通知它开始。\n- 方案 C 在定价页停了：我看了记录，是 Kimi Code 的周额度用完了。",
 	mockRetryWhy:          "它停在 Kimi Code 的周额度上，不是工作本身的问题；Claude Max 还有余量。",
 	mockGoalPasskey:       "网页版上线通行密钥登录",
 	mockGoalPasskeyCheck:  "go test ./auth/... 通过，Safari 里按钮能用",

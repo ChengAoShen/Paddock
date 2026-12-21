@@ -406,6 +406,18 @@ CREATE INDEX teams_task ON teams(task_id);
 	`
 ALTER TABLE messages ADD COLUMN body BLOB;
 `,
+	// 18: a bus message between teams keeps the sender's team as well
+	// (from_team), so it stays in both teams' feeds. An older message from
+	// an agent to an agent of another team gets its sender's team.
+	`
+ALTER TABLE bus_messages ADD COLUMN from_team TEXT NOT NULL DEFAULT '';
+UPDATE bus_messages SET from_team = (SELECT f.team_id FROM sessions f WHERE f.id = bus_messages.from_id)
+	WHERE EXISTS (SELECT 1 FROM sessions f, sessions t
+		WHERE f.id = bus_messages.from_id AND f.kind = 'agent' AND f.team_id != ''
+		AND t.id = bus_messages.to_id AND t.kind = 'agent' AND t.team_id != f.team_id
+		AND f.team_id != bus_messages.team_id);
+CREATE INDEX bus_from_team ON bus_messages(from_team, id);
+`,
 }
 
 // afterMigration runs Go code in the transaction of a migration (by its

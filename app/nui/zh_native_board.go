@@ -364,8 +364,6 @@ func init() {
 		"Stopped with an error":               "出了问题，已停下",
 		"Messaged you":                        "给你发了消息",
 		"Finished, unread":                    "已完成，未读",
-		"Mark as read":                        "标为已读",
-		"Snooze until something new happens":  "有新动态再提醒",
 		"Show all":                            "显示全部",
 		"Show fewer":                          "收起",
 		// newtask

@@ -9,13 +9,14 @@ import (
 	"time"
 )
 
-// pre16 makes a store as it was before migration 16 (and 17): a task record per
-// team (tasks), the acceptance in kv.
+// pre16 makes a store as it was before migration 16 (and 17, 18): a task
+// record per team (tasks), the acceptance in kv.
 func pre16(t *testing.T, s *Store) {
 	t.Helper()
 	if _, err := s.db.Exec(`DROP INDEX teams_task; ALTER TABLE teams DROP COLUMN project_id; ALTER TABLE teams DROP COLUMN title;
 		ALTER TABLE teams DROP COLUMN description; ALTER TABLE teams DROP COLUMN branch; ALTER TABLE teams DROP COLUMN accepted;
-		ALTER TABLE messages DROP COLUMN body; PRAGMA user_version = 15`); err != nil {
+		ALTER TABLE messages DROP COLUMN body; DROP INDEX bus_from_team; ALTER TABLE bus_messages DROP COLUMN from_team;
+		PRAGMA user_version = 15`); err != nil {
 		t.Fatal(err)
 	}
 }

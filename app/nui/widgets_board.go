@@ -108,10 +108,10 @@ func (f BoardFilters) Keep(w *client.Workspace) func(client.Agent) bool {
 					ok = ok || client.Busy(a.State)
 				case "waiting":
 					ok = ok || a.Shown() == client.StatusWaiting
-				case "done":
-					ok = ok || a.Status == client.StatusDone
 				default:
-					ok = ok || string(a.Status) == st
+					// The word on its card, not the status under it: an
+					// agent asleep is Idle or Done there.
+					ok = ok || string(a.Shown()) == st
 				}
 			}
 			if !ok {

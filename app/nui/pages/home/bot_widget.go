@@ -132,7 +132,7 @@ func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 			nui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Start).MinWidth(0).Children(func() {
 					kit.SecretaryAvatar(c, 22)
-					ui.Text(c, plainReply(sec.Last)).FontSize(nui.FSSm).LineHeight(1.55).TextColor(k.Text).Shrink(1).MinWidth(0)
+					secReply(c, sec.Last)
 				})
 			})
 		default:
@@ -140,7 +140,7 @@ func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 				kit.SecretaryAvatar(c, 22)
 				lines := botLines(p.Phone, hh)
 				// Its words, not its Markdown: no ** or ` in a widget.
-				said := plainReply(client.SecretaryPreview(sec.Last))
+				said := plainReply(client.ScrubIDs(client.SecretaryPreview(sec.Last)))
 				ui.Text(c, said).FontSize(nui.FSSm).LineHeight(1.55).TextColor(k.Text).MaxLines(lines).Shrink(1).MinWidth(0)
 			})
 		}
@@ -207,10 +207,64 @@ func chatList(c *ui.Context, p *nui.Page, st *state, session string, d *client.S
 					return
 				}
 				kit.SecretaryAvatar(c, 22)
-				ui.Text(c, plainReply(it.Text)).FontSize(nui.FSSm).LineHeight(1.5).TextColor(k.Text).Shrink(1).MinWidth(0)
+				secReply(c, it.Text)
 			})
 		})
 	})
+}
+
+// secReply is what the Bot said, as it is laid out: under each heading
+// it wrote (需要你, 待你确认, 已处理) its lines, one a row; any other answer
+// line by line. No Markdown marks, no ids.
+func secReply(c *ui.Context, text string) {
+	k := nui.Tok(c)
+	text = client.ScrubIDs(text)
+	parts, ok := client.SecretaryParts(text)
+	ui.Column(c).Gap(6).Shrink(1).MinWidth(0).Children(func() {
+		if !ok {
+			for i, l := range strings.Split(text, "\n") {
+				if l = mdPlain(l); l != "" {
+					ui.Text(c.Key(fmt.Sprint(i)), l).FontSize(nui.FSSm).LineHeight(1.5).TextColor(k.Text).MinWidth(0)
+				}
+			}
+			return
+		}
+		for _, part := range parts {
+			if len(part.Lines) == 0 {
+				continue
+			}
+			ui.Column(c.Key(part.Kind)).Gap(3).MinWidth(0).Children(func() {
+				col := k.Text3
+				if part.Kind == client.PartNeeds {
+					col = k.Accent
+				}
+				ui.Text(c, partName(part.Kind)).FontSize(nui.FSXs).FontWeight(650).TextColor(col).SingleLine()
+				for i, l := range part.Lines {
+					ui.Row(c.Key(fmt.Sprint(i))).Gap(6).AlignItems(ui.Start).MinWidth(0).Children(func() {
+						ui.Text(c, "·").FontSize(nui.FSSm).LineHeight(1.5).TextColor(k.Text3).Shrink(0)
+						ui.Text(c, mdPlain(l)).FontSize(nui.FSSm).LineHeight(1.5).TextColor(k.Text).Grow(1).MinWidth(0)
+					})
+				}
+			})
+		}
+	})
+}
+
+// partName is a heading of the Bot's answer.
+func partName(kind string) string {
+	switch kind {
+	case client.PartHandled:
+		return nui.T("Handled")
+	case client.PartConfirm:
+		return nui.T("For you to confirm")
+	}
+	return nui.T("Needs you")
+}
+
+// mdPlain is a line without Markdown's marks and bullets.
+func mdPlain(l string) string {
+	l = strings.TrimSpace(strings.NewReplacer("**", "", "__", "", "`", "").Replace(l))
+	return strings.TrimSpace(strings.TrimLeft(l, "#>-*• "))
 }
 
 // botLines is how many lines of what the Bot said last its widget shows:
@@ -233,9 +287,7 @@ func botLines(phone bool, hh int) int {
 func plainReply(s string) string {
 	var out []string
 	for _, l := range strings.Split(s, "\n") {
-		l = strings.TrimSpace(strings.NewReplacer("**", "", "__", "", "`", "").Replace(l))
-		l = strings.TrimLeft(l, "#>-*• ")
-		if l = strings.TrimSpace(l); l != "" {
+		if l = mdPlain(l); l != "" {
 			out = append(out, l)
 		}
 	}

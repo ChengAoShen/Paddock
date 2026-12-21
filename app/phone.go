@@ -280,21 +280,13 @@ func (p *phoneShell) refreshScannerPermission() {
 	}()
 }
 
-// updateBadge shows the one "needs you" number (client.NeedsYouOf) on
-// the Board tab, whose 需要你 segment lists them.
+// updateBadge: the Board tab has no number; what waits for the person
+// is counted once, on Conversations, where the Inbox is (setInboxBadge).
 func (p *phoneShell) updateBadge() {
 	if p.tabs == nil {
 		return
 	}
-	n := 0
-	if w := data.cached(); w != nil {
-		n = client.NeedsYouOf(w)
-	}
-	label := ""
-	if n > 0 {
-		label = itoa(n)
-	}
-	p.tabs.SetBadge(tabBoard, label)
+	p.tabs.SetBadge(tabBoard, "")
 }
 
 // setInboxBadge shows how many sessions need the person on the

@@ -115,12 +115,12 @@ func TestEventsMigrationFromV9(t *testing.T) {
 	if _, err := s.db.Exec(`DROP TABLE delegations`); err != nil {
 		t.Fatal(err)
 	}
-	// and 15 (seats), 16 (a task and its team one record) and 17 (packed
-	// messages)
+	// and 15 (seats), 16 (a task and its team one record), 17 (packed
+	// messages) and 18 (a bus message's sender's team)
 	if _, err := s.db.Exec(`DROP TABLE seats; DROP INDEX sessions_seat; ALTER TABLE sessions DROP COLUMN seat_id;
 		DROP INDEX teams_task; ALTER TABLE teams DROP COLUMN project_id; ALTER TABLE teams DROP COLUMN title;
 		ALTER TABLE teams DROP COLUMN description; ALTER TABLE teams DROP COLUMN branch; ALTER TABLE teams DROP COLUMN accepted;
-		ALTER TABLE messages DROP COLUMN body`); err != nil {
+		ALTER TABLE messages DROP COLUMN body; DROP INDEX bus_from_team; ALTER TABLE bus_messages DROP COLUMN from_team`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.db.Exec(`PRAGMA user_version = 9`); err != nil {

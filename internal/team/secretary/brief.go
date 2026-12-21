@@ -79,7 +79,7 @@ func (svc *Svc) attention(self string) []briefItem {
 		case it.Kind == team.AttentionMessage:
 			n := strings.TrimPrefix(it.ID, "message:")
 			out = append(out, briefItem{key: "m:" + n, line: fmt.Sprintf("message %s to the person from %s: %s %s", n,
-				team.FirstNonEmpty(it.Agent, svc.h.NameOf(it.SessionID)), it.Detail, hintMessage), group: g})
+				team.FirstNonEmpty(it.Agent, svc.h.NameOf(it.SessionID)), team.Clip(it.Detail, 300), hintMessage), group: g, progress: true})
 		case it.SubKind == "error":
 			// Keyed by when it ended: an agent that errs again is news again.
 			out = append(out, briefItem{key: "e:" + it.SessionID + "@" + it.Created.Format(time.RFC3339Nano),
@@ -113,7 +113,7 @@ const (
 	hintDanger   = "→ only the person answers this: say in a line what it would do and why it is risky; never answer it."
 	hintMode     = "→ only the person answers a mode request: say what the agent wants it for; never answer it."
 	hintQuestion = "→ read session_summary to see what it needs, then suggest an answer or put it under 需要你."
-	hintMessage  = "→ pass on what matters in a line; answer it with send_message only if the person told you how."
+	hintMessage  = "→ progress: together with the other messages, one line under 已处理 naming the teams; if it asks the person something, put the question under 需要你 instead. Answer it with send_message only if the person told you how."
 	hintBlocked  = "→ read session_summary first. If only the person can decide, put it under 需要你 with the question; if you can unblock it, suggest a message (suggest, action message)."
 	hintFailed   = "→ read session_summary before saying it failed, and say why. Quota, network or a crash: propose_work with a retry step. Broken code or tests: a review step, or a message with what to fix."
 	hintConflict = "→ a merge conflict: say which files and whose branches; the person or the lead resolves it."
@@ -217,12 +217,12 @@ func (svc *Svc) briefText(items []briefItem) string {
 	if l := svc.lastHandledLine(); l != "" {
 		b.WriteString("\n" + l + "\n")
 	}
-	b.WriteString("\nAnswer the person in the three parts (" + briefParts + ").")
+	b.WriteString("\nAnswer the person under the headings (" + briefParts + "), leaving out an empty one; no ids.")
 	return b.String()
 }
 
-// briefParts are the three parts of every answer to a brief.
-const briefParts = "已处理 / 待你确认 / 需要你"
+// briefParts are the headings of an answer to a brief, in order.
+const briefParts = "需要你 / 待你确认 / 已处理"
 
 // briefing says whether the secretary is briefed: it is on, briefs, and
 // has its conversation.
@@ -307,7 +307,11 @@ func (svc *Svc) briefOnce(now time.Time) bool {
 		svc.queued = svc.queued[len(svc.queued)-30:]
 	}
 	urgent := slices.ContainsFunc(svc.queued, func(it briefItem) bool { return it.urgent })
-	if len(svc.queued) == 0 || now.Sub(svc.last) < svc.debounce && !urgent || svc.briefsWithin(now, time.Hour) >= r.HourlyCap {
+	// Progress alone is not worth a brief (the Inbox lists the messages):
+	// it waits for something the person must act on, or a goal's news, and
+	// goes with it in one line.
+	acts := slices.ContainsFunc(svc.queued, func(it briefItem) bool { return !it.progress || progressBriefs })
+	if !acts || now.Sub(svc.last) < svc.debounce && !urgent || svc.briefsWithin(now, time.Hour) >= r.HourlyCap {
 		return false
 	}
 	meta, err := svc.h.Manager().Session(r.Session)

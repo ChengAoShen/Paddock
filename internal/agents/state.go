@@ -278,9 +278,9 @@ const (
 )
 
 // NeedsYouKind: an item of this kind waits on the person's decision (an
-// approval, a block, a deadline at risk). An unread message is only a
-// message: it is not "needs you" and does not count in the one needs-you
-// number. (review: an older Hub's finished work to accept; none since
+// approval, a block, a deadline at risk). A message is decided by the
+// Hub per message (team askedYou: an agent's message, not a report).
+// (review: an older Hub's finished work to accept; none since
 // 0.0.23.)
 func NeedsYouKind(kind string) bool {
 	return kind != AttentionReview && kind != AttentionMessage

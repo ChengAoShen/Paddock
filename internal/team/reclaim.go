@@ -600,8 +600,30 @@ type resumeKey struct {
 // came for it (the sweep hands the message over once it is up). It
 // reports whether it did; a session the person stopped stays stopped.
 func (h *Hub) ResumeIdle(id string) bool {
+	return h.resumeStopped(id, func(meta agentd.Meta) bool {
+		return meta.Status == agentd.StatusStopped && meta.StopReason == agentd.StopIdle
+	})
+}
+
+// ResumeForPerson resumes a session for a message from the person, as a
+// message typed in a stopped conversation brings it back: whatever ended
+// it (the person's stop, an error, idleness or the program exiting). It
+// reports whether it did; a session whose machine is away is left alone.
+func (h *Hub) ResumeForPerson(id string) bool {
+	return h.resumeStopped(id, func(meta agentd.Meta) bool {
+		switch meta.Status {
+		case agentd.StatusStopped, agentd.StatusExited, agentd.StatusError:
+			return !meta.Offline
+		}
+		return false
+	})
+}
+
+// resumeStopped resumes id in the background when its state passes may
+// (checked again under memberMu); the sweep then hands its messages over.
+func (h *Hub) resumeStopped(id string, may func(agentd.Meta) bool) bool {
 	meta, err := h.m.Session(id)
-	if err != nil || meta.Status != agentd.StatusStopped || meta.StopReason != agentd.StopIdle {
+	if err != nil || !may(meta) {
 		return false
 	}
 	key := resumeKey{h, id}
@@ -615,11 +637,11 @@ func (h *Hub) ResumeIdle(id string) bool {
 		h.memberMu.Lock()
 		defer h.memberMu.Unlock()
 		meta, err := h.m.Session(id)
-		if err != nil || meta.Status != agentd.StatusStopped || meta.StopReason != agentd.StopIdle {
+		if err != nil || !may(meta) {
 			return
 		}
 		if _, err := h.m.Resume(h.ctx, id); err != nil {
-			h.log.Warn("resume an idle agent", "session", id, "err", err)
+			h.log.Warn("resume an agent for its messages", "session", id, "err", err)
 		}
 	}()
 	return true

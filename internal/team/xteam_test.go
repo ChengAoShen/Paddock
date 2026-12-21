@@ -116,3 +116,88 @@ func TestCrossTeamOffSwitch(t *testing.T) {
 		t.Errorf("list_teammates: %s", l)
 	}
 }
+
+// A message to another team's agent, or to an agent on its own, is in the
+// sender's team's feed as well as the recipient's, read again from the Hub
+// (GET /v1/teams/{id}/messages, what the board reads).
+func TestCrossTeamMessageInBothFeeds(t *testing.T) {
+	e := newEnv(t)
+	w := e.xteamWorld(t)
+	if r := e.call(t, "a2", "send_message", map[string]any{"to": "b1", "text": "to the other team"}); r.IsError {
+		t.Fatal(r.Joined())
+	}
+	if r := e.call(t, "a2", "send_message", map[string]any{"to": "s1", "text": "to the one alone"}); r.IsError {
+		t.Fatal(r.Joined())
+	}
+	feed := func(team string) string {
+		var ms []store.BusMessage
+		e.get(t, "/v1/teams/"+team+"/messages", &ms)
+		var texts []string
+		for _, m := range ms {
+			texts = append(texts, m.Text)
+		}
+		return strings.Join(texts, " | ")
+	}
+	if got := feed(w.a2.Team); !strings.Contains(got, "to the other team") || !strings.Contains(got, "to the one alone") {
+		t.Errorf("sender's team feed %q, want both messages", got)
+	}
+	if got := feed(w.b1.Team); !strings.Contains(got, "to the other team") || strings.Contains(got, "to the one alone") {
+		t.Errorf("recipient's team feed %q, want only its message", got)
+	}
+}
+
+// "place/name" is split at whichever "/" or "·" finds the agent: a task's
+// title may hold one itself.
+func TestCrossTeamAddressWithSlashInPlace(t *testing.T) {
+	e := newEnv(t)
+	e.xteamWorld(t)
+	tc, err := e.h.db.CreateTeam(store.Team{Title: "A/B tests", Template: TemplateSingle, Lead: "c1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.put(t, store.Session{ID: "c1", Kind: store.KindAgent, Name: "评审", Role: "lead", Team: tc.ID})
+	if r := e.call(t, "a2", "send_message", map[string]any{"to": "A/B tests/评审", "text": "ab?"}); r.IsError {
+		t.Fatalf("task with a slash: %s", r.Joined())
+	}
+	if got := e.h.takeUnread("c1"); !strings.Contains(got, "ab?") {
+		t.Errorf("c1 read %q", got)
+	}
+}
+
+// wait_for_message from someone it cannot find is an error naming whom it
+// can wait for, not a wait for anyone.
+func TestWaitForUnknownSender(t *testing.T) {
+	e := newEnv(t)
+	e.xteamWorld(t)
+	r := e.call(t, "a2", "wait_for_message", map[string]any{"from": "nobody", "timeout_seconds": 1})
+	if !r.IsError {
+		t.Fatalf("waited: %s", r.Joined())
+	}
+	for _, want := range []string{`"nobody"`, `"Lead"`, `"you"`} {
+		if !strings.Contains(r.Joined(), want) {
+			t.Errorf("error %q, missing %s", r.Joined(), want)
+		}
+	}
+}
+
+// One delivery from several senders names each message's reply target;
+// from one sender, the hint at the end names it.
+func TestReplyTargetPerMessage(t *testing.T) {
+	e := newEnv(t)
+	w := e.xteamWorld(t)
+	if r := e.call(t, "a1", "send_message", map[string]any{"to": "后端", "text": "from the lead"}); r.IsError {
+		t.Fatal(r.Joined())
+	}
+	if r := e.call(t, "b1", "send_message", map[string]any{"to": "a2", "text": "from the other team"}); r.IsError {
+		t.Fatal(r.Joined())
+	}
+	got := e.h.takeUnread(w.a2.ID)
+	for _, want := range []string{`from Lead (reply to: "Lead")`, `(another team) (reply to: "b1")`, "to the sender each message names"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("a2 read %q, missing %q", got, want)
+		}
+	}
+	if strings.Contains(got, `(to: "b1")`) {
+		t.Errorf("one reply target for both: %q", got)
+	}
+}

@@ -147,3 +147,16 @@ func TestGrantSetWire(t *testing.T) {
 		t.Fatalf("an old accept grant: %+v %v", old, err)
 	}
 }
+
+func TestScrubIDs(t *testing.T) {
+	for in, want := range map[string]string{
+		"主控（4e208b796522）仍在等你":                    "主控仍在等你",
+		"agent (6094ee45618e) 请求审批（bce7e4b46b13）": "agent 请求审批",
+		"session (session a1b2c3d4e5) ended":      "session ended",
+		"消息 864 和（2025）年":                         "消息 864 和（2025）年",
+	} {
+		if got := ScrubIDs(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}

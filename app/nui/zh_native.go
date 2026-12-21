@@ -60,8 +60,9 @@ var zhNative = map[string]string{
 	"Works once, expires {0}":                                                                      "只能用一次，{0} 过期",
 	"Not supported by this data source":                                                            "当前数据源不支持",
 	// The board's team messages.
-	"Message the team, @ to mention an agent": "给团队发消息，@ 提及 Agent",
-	"Image": "图片",
+	"Message {0}, @ to mention an agent": "发给「{0}」，@ 提及 Agent",
+	"No agent named {0} in {1}":          "「{1}」里没有叫 {0} 的 Agent",
+	"Image":                              "图片",
 	// Settings › Phones & remote: the relay.
 	"Phones & remote": "手机与远程",
 	"Use the relay when the phone is not on the same network":                "手机不在同一局域网时使用中继",

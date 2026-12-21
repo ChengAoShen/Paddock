@@ -124,7 +124,7 @@ func (h *Hub) resolveAgent(me store.Session, to string) (recips []string, target
 	}
 	l, ferr := h.findOther(me, t)
 	if ferr != nil {
-		if _, _, addr := splitAddr(t); addr || h.isAgentID(t) {
+		if len(splitAddr(t)) > 0 || h.isAgentID(t) {
 			return nil, "", nil, ferr
 		}
 		return nil, "", nil, err // a bare name: no teammate by it
@@ -152,28 +152,23 @@ func (h *Hub) findOther(me store.Session, t string) (located, error) {
 			return l, nil
 		}
 	}
-	left, right, ok := splitAddr(t)
-	if !ok {
+	splits := splitAddr(t)
+	if len(splits) == 0 {
 		return located{}, fmt.Errorf("no agent %q: an agent of another team is written to by its session id or \"project/name\" (list_agents with all)", t)
 	}
-	nameIs := func(l located) bool {
-		return strings.EqualFold(l.Name, right) || l.Name == "" && strings.EqualFold(strings.TrimSpace(l.Title), right) ||
-			strings.EqualFold(l.display(), right) || strings.EqualFold(l.Role, right)
-	}
-	placeIs := func(l located) bool {
-		return strings.EqualFold(l.Project, left) || strings.EqualFold(l.ProjectName, left) ||
-			strings.EqualFold(l.Task, left) || strings.EqualFold(strings.TrimSpace(l.TaskTitle), left) || strings.EqualFold(l.where(), left)
-	}
+	// A project, task or name may itself hold a "/" or "·": every split
+	// is tried, and one that finds a single agent wins over the others.
 	var hits []located
-	for _, l := range all {
-		if l.ID != me.ID && placeIs(l) && nameIs(l) {
-			hits = append(hits, l)
+	for _, s := range splits {
+		got := s.matches(all, me.ID)
+		if len(got) == 1 {
+			return got[0], nil
+		}
+		if hits == nil && len(got) > 1 {
+			hits = got
 		}
 	}
-	switch len(hits) {
-	case 1:
-		return hits[0], nil
-	case 0:
+	if len(hits) == 0 {
 		return located{}, fmt.Errorf("no agent %q: use a session id or \"project/name\" from list_agents (all: true)", t)
 	}
 	var b strings.Builder
@@ -184,17 +179,43 @@ func (h *Hub) findOther(me store.Session, t string) (located, error) {
 	return located{}, fmt.Errorf("%s", b.String())
 }
 
-// splitAddr splits "project/name" or "task·name".
-func splitAddr(t string) (left, right string, ok bool) {
-	for _, sep := range []string{"/", "·"} {
-		if l, r, found := strings.Cut(t, sep); found {
-			l, r = strings.TrimSpace(l), strings.TrimSpace(r)
-			if l != "" && r != "" {
-				return l, r, true
-			}
+// addr is one way to read an address: a place (a project's or task's name
+// or id) and an agent's name in it.
+type addr struct{ place, name string }
+
+// matches are the agents of all but me that addr names.
+func (a addr) matches(all []located, me string) []located {
+	nameIs := func(l located) bool {
+		return strings.EqualFold(l.Name, a.name) || l.Name == "" && strings.EqualFold(strings.TrimSpace(l.Title), a.name) ||
+			strings.EqualFold(l.display(), a.name) || strings.EqualFold(l.Role, a.name)
+	}
+	placeIs := func(l located) bool {
+		return strings.EqualFold(l.Project, a.place) || strings.EqualFold(l.ProjectName, a.place) ||
+			strings.EqualFold(l.Task, a.place) || strings.EqualFold(strings.TrimSpace(l.TaskTitle), a.place) || strings.EqualFold(l.where(), a.place)
+	}
+	var out []located
+	for _, l := range all {
+		if l.ID != me && placeIs(l) && nameIs(l) {
+			out = append(out, l)
 		}
 	}
-	return "", "", false
+	return out
+}
+
+// splitAddr lists the ways to split "project/name" or "task·name": at
+// each "/" or "·", from the first on, with both sides non-empty.
+func splitAddr(t string) []addr {
+	var out []addr
+	for i, r := range t {
+		if r != '/' && r != '·' {
+			continue
+		}
+		l, rest := strings.TrimSpace(t[:i]), strings.TrimSpace(t[i+len(string(r)):])
+		if l != "" && rest != "" {
+			out = append(out, addr{l, rest})
+		}
+	}
+	return out
 }
 
 // workProject is the project a session works in ("" for none), as locate finds it.

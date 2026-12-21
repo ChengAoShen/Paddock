@@ -109,9 +109,9 @@ func Dot(c *ui.Context, color ui.Color, size float32) ui.Element {
 func StatusDot(c *ui.Context, s client.Status, size float32) ui.Element {
 	if s == client.StatusStopped {
 		// A ring, not a filled dot: it is not finished work (Done and Idle
-		// are filled gray), it is waiting to be resumed.
+		// are filled gray), a message brings it back.
 		k := Tok(c)
-		return ui.Box(c).Size(size, size).Radius(size/2).Border(1.5, k.Text3).Shrink(0).Tooltip(T("Stopped. Resume or send a message to go on."))
+		return ui.Box(c).Size(size, size).Radius(size/2).Border(1.5, k.Text3).Shrink(0).Tooltip(T("Stopped. Send a message to go on."))
 	}
 	return Dot(c, StatusColor(c, s), size)
 }

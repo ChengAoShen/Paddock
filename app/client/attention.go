@@ -98,8 +98,8 @@ func HasTaskAttention(w *Workspace, taskID string) bool {
 }
 
 // NeedsYou: the item waits on the person's decision, as the Hub says
-// (agents.NeedsYouKind). An unread message is only a message: it is not
-// "needs you".
+// (agents.NeedsYouKind; an agent's unread message to the person too, a
+// report not).
 func (it AttentionItem) NeedsYou() bool { return it.NeedsPerson }
 
 // NeedsYouItems are the items that need the person (NeedsYou), in the

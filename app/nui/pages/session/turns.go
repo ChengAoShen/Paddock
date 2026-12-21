@@ -3,6 +3,7 @@ package session
 import (
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -11,7 +12,8 @@ import (
 )
 
 // A finished turn folds to what it came to: the person's message, one
-// line "Worked for 4 min · 32 steps ›", and the agent's last reply (with
+// line "Worked for 4 min · 32 steps ›", the agent's last reply and what
+// else it wrote at length (with
 // an error, a step that failed or still runs, an approval still waiting, a
 // deliverable). The line opens the work again. The turn running never
 // folds. Turns fold unless the setting "Fold finished turns" (Settings ›
@@ -96,6 +98,13 @@ func turnsOf(items []client.Item, st *state, w *client.Workspace, busy bool) (ma
 	return heads, hidden
 }
 
+// substantial is an agent's text that is more than a line on the way
+// ("Let me look at the tests."): several paragraphs or lines, or long.
+func substantial(text string) bool {
+	text = strings.TrimSpace(text)
+	return utf8.RuneCountInString(text) >= 240 || strings.Count(text, "\n") >= 3
+}
+
 // startsTurn: the person's message, or a message Paddock or the team
 // handed the agent (a note of where a prompt came from), begins a turn of
 // its own; a steered message belongs to the turn running.
@@ -122,6 +131,11 @@ func kept(items []client.Item, t *turn, w *client.Workspace, keep []bool) {
 	for i := t.head + 1; i < t.end; i++ {
 		it := &items[i]
 		switch {
+		case it.Kind == "agent" && substantial(it.Text):
+			// What it wrote at length on the way (findings, a report
+			// before it waited for more) is said to the person: folding it
+			// away left "the report is above" over nothing.
+			keep[i] = true
 		case it.Kind == "error", it.Kind == "deliverable":
 			keep[i] = true
 		case it.Kind == "tool" && it.Tool != nil && it.Tool.Status != "completed":

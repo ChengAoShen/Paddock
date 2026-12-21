@@ -192,3 +192,26 @@ func TestMessageToStoppedMemberWaits(t *testing.T) {
 		return promptLogged(e, w.ID, "wake for this")
 	})
 }
+
+// The person's message to a member the person stopped brings it back, as
+// typing in its conversation does, and is handed over; a teammate's
+// message to it leaves it stopped (TestMessageToStoppedMemberWaits).
+func TestPersonsMessageResumesStoppedMember(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	ts, w := delegatedTeam(t, e, gitRepo(t), true)
+	if err := e.m.Stop(ctx, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := e.m.Session(w.ID); m.Status != agentd.StatusStopped || m.StopReason == agentd.StopIdle {
+		t.Fatalf("not stopped by the person: %s %q", m.Status, m.StopReason)
+	}
+	if _, err := e.h.HumanSend(ts.ID, w.Name, "come back for this", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the stopped member resumed and given the message", 30*time.Second, func() bool {
+		in, _ := e.h.db.Inbox(w.ID, true)
+		m, _ := e.m.Session(w.ID)
+		return len(in) == 0 && m.Status != agentd.StatusStopped && promptLogged(e, w.ID, "come back for this")
+	})
+}

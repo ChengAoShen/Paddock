@@ -446,7 +446,17 @@ func (h *Hub) HumanSend(team, to, text string, hashes []string) (store.BusMessag
 			keep = append(keep, r)
 		}
 	}
-	return h.Send(store.BusMessage{Team: team, From: store.ToHuman, FromName: store.ToHuman, To: target, Text: text, Attachments: att}, keep)
+	m, err := h.Send(store.BusMessage{Team: team, From: store.ToHuman, FromName: store.ToHuman, To: target, Text: text, Attachments: att}, keep)
+	if err != nil {
+		return m, err
+	}
+	// The person's message brings a stopped recipient back, whoever or
+	// whatever stopped it, as typing in its conversation does (a message
+	// between agents leaves one the person stopped stopped: StoppedNote).
+	for _, r := range keep {
+		h.ResumeForPerson(r)
+	}
+	return m, nil
 }
 
 func (h *Hub) serveTeamEvents(w http.ResponseWriter, r *http.Request) {

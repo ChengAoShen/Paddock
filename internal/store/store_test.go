@@ -164,3 +164,46 @@ func TestBusAndDeliverables(t *testing.T) {
 		t.Errorf("list %d", len(list))
 	}
 }
+
+// Migration 18 gives an older message to another team's agent its
+// sender's team, so both teams list it; a message inside a team, or to
+// the person, is left as it was.
+func TestBusFromTeamMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "p.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`DROP INDEX bus_from_team`, `ALTER TABLE bus_messages DROP COLUMN from_team`, `PRAGMA user_version = 17`,
+		`INSERT INTO sessions(id, team_id, kind, created, updated) VALUES('a', 't_a', 'agent', 'x', 'x'), ('a2', 't_a', 'agent', 'x', 'x'), ('b', 't_b', 'agent', 'x', 'x')`,
+		`INSERT INTO bus_messages(team_id, from_id, to_id, text, created) VALUES('t_b', 'a', 'b', 'across', '2026-12-01T00:00:00Z'),
+			('t_a', 'a', 'a2', 'inside', '2026-12-01T00:00:00Z'), ('t_a', 'a', 'you', 'to you', '2026-12-01T00:00:00Z')`,
+	} {
+		if _, err := s.db.Exec(q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	s.Close()
+	if s, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	texts := func(team string) []string {
+		ms, err := s.TeamMessages(team, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, m := range ms {
+			out = append(out, m.Text)
+		}
+		return out
+	}
+	if got := texts("t_a"); len(got) != 3 {
+		t.Errorf("sender's team lists %q, want all three", got)
+	}
+	if got := texts("t_b"); len(got) != 1 || got[0] != "across" {
+		t.Errorf("recipient's team lists %q, want the one across", got)
+	}
+}

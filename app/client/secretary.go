@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -535,6 +536,13 @@ func (l *Live) secretaryAgent(ctx context.Context, w *Workspace, id string) (Age
 func (l *Live) CompleteSecretaryAction(ctx context.Context, id, outcome string) error {
 	return l.agentd.do(ctx, "POST", "/v1/secretary/actions/"+id+"/complete", map[string]string{"outcome": outcome}, nil)
 }
+
+// idRun is an id in brackets as agents write them ("主控（4e208b796522）",
+// "(session a1b2c3d4e5)"): a person reads names, not ids.
+var idRun = regexp.MustCompile(`\s?[（(](?:(?:session|message|approval|item|消息|会话|审批)\s*)?[0-9a-f]{8,40}[)）]`)
+
+// ScrubIDs takes the bracketed ids out of what the Secretary Bot said.
+func ScrubIDs(s string) string { return idRun.ReplaceAllString(s, "") }
 
 // SecretaryPreview is what a one-line view shows of its answer: in three
 // parts, what needs the person first, else what waits for a yes, else

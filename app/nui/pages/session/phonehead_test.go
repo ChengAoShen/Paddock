@@ -53,8 +53,10 @@ func TestPhoneSwitchInHeadRow(t *testing.T) {
 		if pill.X+pill.W > chat.X {
 			t.Errorf("%d: the name and its state (%v) run under the switch %v", w, pill, chat)
 		}
-		if mid(pill) > mid(chat) || mid(chat)-mid(pill) > 24 {
-			t.Errorf("%d: the switch (%v) is not in the name's row (%v)", w, mid(chat), mid(pill))
+		// The state is under the name (beside the switch the name had no
+		// room), the name whole above it.
+		if mid(pill) <= mid(chat) || mid(pill)-mid(chat) > 24 {
+			t.Errorf("%d: the state (%v) is not on the line under the name, beside the switch (%v)", w, mid(pill), mid(chat))
 		}
 	}
 }

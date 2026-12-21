@@ -67,10 +67,10 @@ func TestPhoneConversationStartsAtTheTop(t *testing.T) {
 	}
 }
 
-// Folded, the phone board's approvals show three cards whole, none cut
+// Folded, the phone Inbox's approvals show three cards whole, none cut
 // under "Show all".
 func TestPhoneApprovalsFoldWhole(t *testing.T) {
-	tt := phoneSample(t, "/board", "en")
+	tt := phoneSample(t, "/sessions", "en")
 	n := 0
 	for _, e := range tt.AccessAll() {
 		if e.Role == ui.RoleButton && e.Name == nui.T("Deny") {

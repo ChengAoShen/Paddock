@@ -365,6 +365,7 @@ func (s *Store) DeleteTeam(id string) error {
 		for _, q := range []string{
 			`DELETE FROM inbox WHERE message_id IN (SELECT id FROM bus_messages WHERE team_id=?)`,
 			`DELETE FROM bus_messages WHERE team_id=?`,
+			`UPDATE bus_messages SET from_team='' WHERE from_team=?`, // its messages to other teams stay with them
 			`DELETE FROM delegations WHERE team_id=?`,
 			`DELETE FROM team_events WHERE team_id=?`,
 			`DELETE FROM deliverable_versions WHERE deliverable_id IN (SELECT id FROM deliverables WHERE team_id=?)`,

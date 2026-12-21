@@ -2,6 +2,49 @@
 
 What changed in each release of Paddock, newest first. Downloads are on [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases).
 
+## 0.0.25 {#v0-0-25}
+
+*2026-12-21*
+
+0.0.25 makes the Secretary say less and more plainly, fixes reports that were said but could not be seen, and puts everything that waits for you on the phone into one Inbox.
+
+### Secretary {#v0-0-25-secretary}
+
+- **It speaks only when you are needed**: an approval, a question, an error, or news on a goal. Agents' progress messages no longer get a reply each; they go in one line the next time it speaks ("3 teams moved on: …").
+- Its answer has only the parts with something in them, in the order Needs you → For you to confirm → Handled; no "none".
+- No ids (and the app takes bracketed ids out of older answers); buttons instead of "click it in the app"; a tip about its settings only once.
+- The Overview shows its answer as headed lines, not one run of words.
+
+### Reports no longer folded away {#v0-0-25-reports-no-longer-folded-away}
+
+- What an agent wrote at length in the middle of a turn (a report, findings, a list) stays visible when the turn folds; "the report is above" now points at something you can see.
+- "[Paddock] Your background task … has ended" reads as "Background task "…" finished".
+
+### Inbox {#v0-0-25-inbox}
+
+- On the phone, Needs you and the Inbox are one **Inbox**, at the top of Conversations: approvals and the Secretary's proposals are answered in place (Allow all included), then agents' messages to you and conversations that stopped with an error.
+- No Mark as read or Snooze: a row leaves once it is dealt with or its conversation is opened.
+- The phone board has no Needs you view; its first view is Teams, and only Conversations carries a number.
+- **An agent's message to you is in the Inbox**: until you read it, its team is under Needs you, not folded under Finished. Reports are not.
+
+### Messages between teams {#v0-0-25-messages-between-teams}
+
+- The team feed is one timeline of every working team; a message between teams shows in both, once.
+- A message from another team is tagged (another team), without the reply hints and ids.
+- A message you send to a stopped agent brings it back.
+- Waiting for a message from an unknown name is an error; with several senders each message says whom to reply to; project names with "/" resolve.
+- The team composer names its team, and an unknown @name is refused instead of going to the lead.
+
+### Other {#v0-0-25-other}
+
+- The board's status filter uses the words on the cards, with Idle added.
+- On the phone the conversation header puts the state under the name, so the name shows.
+- Member marks leave out the advisor; their tips match the cards.
+
+### Upgrading {#v0-0-25-upgrading}
+
+- One new column (a team message records its sender's team), filled in for old messages. Going back to 0.0.24 works.
+
 ## 0.0.24 {#v0-0-24}
 
 *2026-12-21*

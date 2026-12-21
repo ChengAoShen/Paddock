@@ -5,14 +5,15 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit/approvals"
 )
 
 // The Inbox at the top of the page: the sessions that need the person
 // (an approval or a question waits, an agent stopped with an error or
 // wrote to them, a turn finished since they last opened the session),
-// derived from the workspace (client.Inbox). Each row opens its session,
-// and can be marked as read or snoozed until its session has new
-// activity; a new event of the session brings it back.
+// derived from the workspace (client.Inbox). Each row opens its session;
+// a row leaves once it is dealt with (answered, or its session opened),
+// nothing to mark. A phone's one list of what waits: its Board has none.
 
 // inboxShown is how many rows show before "Show all".
 const inboxShown = 5
@@ -49,16 +50,16 @@ func reasonTone(i client.InboxItem) nui.Tone {
 
 func inbox(c *ui.Context, p *nui.Page) {
 	items := p.App.Inbox()
+	if p.Phone {
+		phoneInbox(c, p, items)
+		return
+	}
 	if len(items) == 0 {
 		return
 	}
 	k := nui.Tok(c)
 	shown := items
-	// A phone shows three: the list of conversations stays in sight under them.
 	most := inboxShown
-	if p.Phone {
-		most = 3
-	}
 	if !pageStateOf(p.App).inboxAll && len(shown) > most {
 		shown = shown[:most]
 	}
@@ -78,19 +79,61 @@ func inbox(c *ui.Context, p *nui.Page) {
 			}
 		})
 		card := nui.Card(c).Label(nui.T("Inbox"))
-		if p.Phone {
-			card.Children(func() {
-				for _, it := range shown {
-					phoneInboxRow(c, p, it)
-				}
-			})
-			return
-		}
 		card.Background(k.FrostBG).Padding(4).Children(func() {
 			for _, it := range shown {
 				desktopInboxRow(c, p, it)
 			}
 		})
+	})
+}
+
+// phoneInbox is a phone's one list of what waits for the person (its
+// Board has none): the approvals and the Secretary's proposals as cards
+// to answer in place (Allow all among them), then the other rows: a
+// message, an error, a turn finished unread. A row for a conversation
+// whose approvals are in the cards above is not repeated.
+func phoneInbox(c *ui.Context, p *nui.Page, items []client.InboxItem) {
+	w := p.App.Workspace()
+	var rows []client.InboxItem
+	for _, it := range items {
+		if !it.Urgent() {
+			rows = append(rows, it)
+		}
+	}
+	asks := w != nil && len(approvals.Waiting(p.App, w, nil)) > 0
+	if !asks && len(rows) == 0 {
+		return
+	}
+	most := 3 // the list of conversations stays in sight under them
+	shown := rows
+	if !pageStateOf(p.App).inboxAll && len(shown) > most {
+		shown = shown[:most]
+	}
+	ui.Column(c).Gap(10).Children(func() {
+		ui.Row(c).Gap(8).Padding(0, 4).Children(func() {
+			nui.SectLabel(c, nui.T("Inbox"))
+			nui.Badge(c, len(items), 16)
+			ui.Spacer(c)
+			if len(rows) > most {
+				label := nui.T("Show all")
+				if pageStateOf(p.App).inboxAll {
+					label = nui.T("Show fewer")
+				}
+				if nui.Btn(c, label, "", nui.BtnGhost, nui.BtnXs).Clicked() {
+					pageStateOf(p.App).inboxAll = !pageStateOf(p.App).inboxAll
+				}
+			}
+		})
+		if asks {
+			approvals.Phone(c, p, w)
+		}
+		if len(shown) > 0 {
+			nui.Card(c).Label(nui.T("Inbox")).Children(func() {
+				for _, it := range shown {
+					phoneInboxRow(c, p, it)
+				}
+			})
+		}
 	})
 }
 
@@ -143,17 +186,10 @@ func desktopInboxRow(c *ui.Context, p *nui.Page, it client.InboxItem) {
 		if open.Clicked() && !nui.Beside(p.App, open, it.SessionID) {
 			p.Go("/session/" + it.SessionID)
 		}
-		if nui.IconBtn(c.Key("read"), "check", nui.T("Mark as read"), 13).Clicked() {
-			p.App.InboxRead(it)
-		}
-		if nui.IconBtn(c.Key("snooze"), "clock", nui.T("Snooze until something new happens"), 13).Clicked() {
-			p.App.InboxSnooze(it)
-		}
 	})
 }
 
-// phoneInboxRow is a row at least 44 high: the row opens the session, and
-// its two actions are icons at its end, each 44 across (no swipes).
+// phoneInboxRow is a row at least 44 high that opens the session.
 func phoneInboxRow(c *ui.Context, p *nui.Page, it client.InboxItem) {
 	k := nui.Tok(c)
 	c = inboxKey(c, it)
@@ -175,12 +211,6 @@ func phoneInboxRow(c *ui.Context, p *nui.Page, it client.InboxItem) {
 		})
 		if open.Clicked() && !nui.Beside(p.App, open, it.SessionID) {
 			p.Go("/session/" + it.SessionID)
-		}
-		if nui.IconBtn(c.Key("read"), "check", nui.T("Mark as read"), 18).Size(44, 44).Clicked() {
-			p.App.InboxRead(it)
-		}
-		if nui.IconBtn(c.Key("snooze"), "clock", nui.T("Snooze until something new happens"), 18).Size(44, 44).Clicked() {
-			p.App.InboxSnooze(it)
 		}
 	})
 }

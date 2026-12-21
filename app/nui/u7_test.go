@@ -49,7 +49,7 @@ func TestPhoneMeHoldsTheRest(t *testing.T) {
 // the sample workspace is in the filter sheet, not beside the title.
 func TestPhoneBoardHead(t *testing.T) {
 	a, tt := u7Phone(t, "/board")
-	for _, s := range []string{"Board", "Needs you 9", "Graph", "Timeline", "Columns"} {
+	for _, s := range []string{"Board", "Teams", "Graph", "Timeline", "Columns"} {
 		if !tt.HasText(nui.T(s)) && !tt.HasText(s) {
 			t.Errorf("no %q on the phone board: %q", s, tt.Texts())
 		}
@@ -88,7 +88,13 @@ func TestPhoneConversationsTree(t *testing.T) {
 		}
 	}
 	proj, _ := tt.Find("Research")
-	task, _ := tt.Find("Make the quota tests pass")
+	// The task's row in the tree (the Inbox above may name it too).
+	var task ui.Rect
+	for _, e := range tt.AccessAll() {
+		if e.Name == "Make the quota tests pass" && e.Bounds.Y > proj.Y && (task.H == 0 || e.Bounds.Y < task.Y) {
+			task = e.Bounds
+		}
+	}
 	member, ok := tt.Find("Round 2")
 	if !ok || !(proj.Y < task.Y && task.Y < member.Y) {
 		t.Errorf("not project → task → member: %v %v %v", proj, task, member)

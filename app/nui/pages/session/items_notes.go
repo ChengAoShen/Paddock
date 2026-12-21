@@ -185,6 +185,26 @@ func notice(c *ui.Context, fg, bg ui.Color, icon, text string) ui.Element {
 	})
 }
 
+// taskEndedRe is the line Paddock tells an agent one of its background
+// tasks ended with (agentd wakeAfterTaskLocked).
+var taskEndedRe = regexp.MustCompile(`^\[Paddock\] Your background task "(.*)" has ended \((\w+)\)\.$`)
+
+// taskEnded says that line in the person's words: "Background task
+// "Sidebar CSS" finished".
+func taskEnded(line string) (string, bool) {
+	m := taskEndedRe.FindStringSubmatch(line)
+	if m == nil {
+		return "", false
+	}
+	switch m[2] {
+	case "done":
+		return nui.T("Background task \"{0}\" finished", m[1]), true
+	case "failed":
+		return nui.T("Background task \"{0}\" failed", m[1]), true
+	}
+	return nui.T("Background task \"{0}\" stopped", m[1]), true
+}
+
 // originCard is a message the person did not type (an advisor's answer, a
 // review, a teammate's message…): its source and first line, folded; a
 // click shows all of it. It never sits in the send queue.
@@ -193,6 +213,9 @@ func originCard(c *ui.Context, it *client.Item) {
 	n := it.Note
 	src := nui.T(client.PromptSource(strings.TrimPrefix(n.Kind, "prompt_")))
 	first, _, more := strings.Cut(strings.TrimSpace(n.Detail), "\n")
+	if l, ok := taskEnded(first); ok {
+		first, more = l, true // what Paddock told the agent, in a line
+	}
 	box := kit.Well(c, ui.Column(c).Gap(4).Padding(6, 12), nui.RTile).FillWidth()
 	open := ui.Local(box, "open", func() bool { return false })
 	box.Children(func() {

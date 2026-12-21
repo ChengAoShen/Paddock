@@ -33,7 +33,7 @@ func PhoneSecretaryRow(c *ui.Context, p *Page, w *client.Workspace) {
 		sub = T("Not on") + " · " + offLabel
 	}
 	if s.Enabled {
-		sub = secFirstLine(client.SecretaryPreview(s.Last))
+		sub = secFirstLine(client.ScrubIDs(client.SecretaryPreview(s.Last)))
 		if sub == "" {
 			sub = T("Ask it what is going on")
 		}

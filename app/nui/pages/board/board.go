@@ -153,7 +153,7 @@ func view(c *ui.Context, p *nui.Page) {
 	if len(f.Project) > 0 {
 		tasks = tasksIn(w, tasks, f.Project)
 	}
-	// The composer talks to the busiest team in view.
+	// The composer talks to the busiest team in view; its line names it.
 	var cur *client.Task
 	for i := range tasks {
 		for _, a := range agents {
@@ -548,7 +548,15 @@ func nameOf(w *client.Workspace, id string) string {
 
 func feed(c *ui.Context, w *client.Workspace) {
 	k := nui.Tok(c)
-	list := w.Messages
+	// One row a message: one between two teams is in both teams' lists.
+	var list []client.TeamMessage
+	seen := map[string]bool{}
+	for _, m := range w.Messages {
+		if !seen[m.ID] {
+			seen[m.ID] = true
+			list = append(list, m)
+		}
+	}
 	if len(list) > 12 {
 		list = list[len(list)-12:]
 	}
@@ -634,6 +642,11 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task
 						to, body = a.ID, strings.TrimSpace(rest)
 					}
 				}
+				if to == "" {
+					// Not to the lead in its place: the person meant someone.
+					p.App.Toast(nui.T("No agent named {0} in {1}", name, task.Title))
+					return
+				}
 			}
 		}
 		files := pageStateOf(p.App).st.msgAts.Files()
@@ -656,7 +669,7 @@ func composer(c *ui.Context, p *nui.Page, w *client.Workspace, task *client.Task
 			ui.Column(c).Gap(6).Padding(6, 0, 2, 0).Children(func() { nui.AttachmentsView(c, &pageStateOf(p.App).st.msgAts) })
 		}
 		ui.Row(c).Height(36).Gap(4).Children(func() {
-			in := ui.TextInput(c, &pageStateOf(p.App).st.msg).Placeholder(nui.T("Message the team, @ to mention an agent")).Label(nui.T("Message the team")).
+			in := ui.TextInput(c, &pageStateOf(p.App).st.msg).Placeholder(nui.T("Message {0}, @ to mention an agent", task.Title)).Label(nui.T("Message the team")).
 				FontSize(nui.FSSm).Grow(1).MinWidth(0).Background(ui.Transparent).Border(0, ui.Transparent)
 			in.OnPaste(pageStateOf(p.App).st.msgAts.Paste(c, p.App))
 			if in.Submitted() {
@@ -738,23 +751,20 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		return
 	}
 	phoneFilterSheet(c, p, w, ps)
-	waiting := client.NeedsYouOf(w) // the one number (the tab's badge too)
-	needs := nui.T("Needs you")
-	if waiting > 0 {
-		needs += " " + fmt.Sprint(waiting)
-	}
+	// What waits for the person is the Inbox's (Conversations): the board
+	// shows the work.
 	view := p.Query("view")
 	if view != "timeline" && view != "columns" {
-		view = "needs"
+		view = "teams"
 	}
 	chosen := view
-	if nui.SegFull(c.Key("phone-views"), &chosen, []nui.Option{{Value: "needs", Label: needs}, {Value: "graph", Label: nui.T("Graph")},
+	if nui.SegFull(c.Key("phone-views"), &chosen, []nui.Option{{Value: "teams", Label: nui.T("Teams")}, {Value: "graph", Label: nui.T("Graph")},
 		{Value: "timeline", Label: nui.T("Timeline")}, {Value: "columns", Label: nui.T("Columns")}}).Changed() {
 		switch chosen {
 		case "graph":
 			// The graph has the screen (a page of its own, above).
 			p.Go(nui.BoardQuery(p, map[string]string{"view": "graph"}))
-		case "needs":
+		case "teams":
 			p.Replace(nui.BoardQuery(p, map[string]string{"view": ""}))
 		default:
 			p.Replace(nui.BoardQuery(p, map[string]string{"view": chosen}))
@@ -782,7 +792,6 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 			ui.Column(c).Height(560).Children(func() { timeline(c, p, w, agents) })
 			return
 		}
-		approvals.Phone(c, p, w)
 		if len(w.Notices) > 0 {
 			Notices(c, w.Notices)
 		}

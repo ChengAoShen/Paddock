@@ -211,6 +211,13 @@ func TestHumanMessageAttentionReadAndArchived(t *testing.T) {
 	if items := e.h.Attention(); len(items) != 2 || items[0].Kind != AttentionMessage || items[1].ID != fmt.Sprintf("message:%d", msg.ID) {
 		t.Fatalf("direct message attention: %+v", items)
 	}
+	// An agent's message waits on the person until read; a report does not.
+	if items := e.h.Attention(); !items[0].NeedsYou || NeedsYouCount(items) != 2 {
+		t.Fatalf("a message to the person does not need them: %+v", items)
+	}
+	if askedYou(AttentionItem{Kind: AttentionMessage, SubKind: "report"}) {
+		t.Fatal("a report needs the person")
+	}
 	ts, err := e.h.TeamStatus(team)
 	if err != nil || ts.State != "working" || ts.UnreadForYou != 2 {
 		t.Fatalf("message changed team state: %+v, %v", ts, err)

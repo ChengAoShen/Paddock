@@ -328,11 +328,19 @@ func TestSecretaryBrief(t *testing.T) {
 	if e.sec.briefOnce(now.Add(time.Minute)) {
 		t.Fatal("briefed on its own message")
 	}
-	// A new message to the person: one brief.
+	// A new message to the person is progress: it never briefs alone
+	// (the Inbox lists it); it goes with the next thing to act on.
 	row := e.h.EnsureRow(w.ID)
 	e.h.SendFromAgent(row, "you", "need a decision on the API", nil, "message")
-	if !e.sec.briefOnce(now.Add(2 * time.Minute)) {
-		t.Fatal("no brief")
+	if e.sec.briefOnce(now.Add(2*time.Minute)) || e.sec.briefOnce(now.Add(5*time.Hour)) {
+		t.Fatal("briefed on progress alone")
+	}
+	// From here progress briefs, to see the debounce and the cap.
+	progressBriefs = true
+	defer func() { progressBriefs = false }()
+	now = now.Add(5 * time.Hour)
+	if !e.sec.briefOnce(now) {
+		t.Fatal("the waiting message was not briefed")
 	}
 	e.idle(t, sec, 1)
 	if briefs() != 1 {
@@ -340,10 +348,10 @@ func TestSecretaryBrief(t *testing.T) {
 	}
 	// Debounced: within a minute of the last, it waits.
 	e.h.SendFromAgent(row, "you", "second", nil, "message")
-	if e.sec.briefOnce(now.Add(2*time.Minute + 10*time.Second)) {
+	if e.sec.briefOnce(now.Add(10 * time.Second)) {
 		t.Fatal("not debounced")
 	}
-	if !e.sec.briefOnce(now.Add(3*time.Minute + 10*time.Second)) {
+	if !e.sec.briefOnce(now.Add(time.Minute + 10*time.Second)) {
 		t.Fatal("the waiting news was not briefed")
 	}
 	e.idle(t, sec, 2)

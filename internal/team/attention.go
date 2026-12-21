@@ -290,6 +290,7 @@ func (h *Hub) Attention() []AttentionItem {
 			add(AttentionItem{
 				ID:          fmt.Sprintf("message:%d", m.ID),
 				Kind:        AttentionMessage,
+				SubKind:     m.Kind,
 				SessionID:   m.From,
 				TeamID:      m.Team,
 				TaskID:      pl.task,
@@ -359,9 +360,16 @@ func (h *Hub) Attention() []AttentionItem {
 		return strings.Compare(a.ID, b.ID)
 	})
 	for i := range items {
-		items[i].NeedsYou = agents.NeedsYouKind(items[i].Kind)
+		items[i].NeedsYou = agents.NeedsYouKind(items[i].Kind) || askedYou(items[i])
 	}
 	return items
+}
+
+// askedYou: an unread message an agent wrote to the person (a question,
+// a choice to make) waits on them until they read it (its conversation
+// opened); a report does not (it is on the report page).
+func askedYou(it AttentionItem) bool {
+	return it.Kind == AttentionMessage && it.SubKind != "report"
 }
 
 // NeedsYouCount is the one needs-you number of a queue: its items that

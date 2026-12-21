@@ -250,9 +250,10 @@ func (h *Hub) SendFromAgent(me store.Session, to, text string, files []string, k
 	}
 	m := store.BusMessage{Team: me.Team, From: me.ID, FromName: me.Name, To: target, Kind: kind}
 	if cross != nil {
-		// It goes on the recipient's team's record and reads as from
-		// "<task>·<name>" (or "<project>·<name>").
-		m.Team = cross.Team
+		// It goes on the recipient's team's record, keeps the sender's team
+		// (both feeds show it, also when the recipient is in no team) and
+		// reads as from "<task>·<name>" (or "<project>·<name>").
+		m.Team, m.FromTeam = cross.Team, me.Team
 		if l, ok := h.locate(me.ID); ok {
 			m.FromName = l.label()
 		}
@@ -418,23 +419,39 @@ func (h *Hub) render(recipient string, msgs []store.BusMessage) string {
 	} else {
 		fmt.Fprintf(&b, "[Paddock team] You have %d new messages.\n", len(msgs))
 	}
-	var lastFrom string
-	for _, m := range msgs {
-		from := m.FromName
-		if from == "" {
-			from = h.NameOf(m.From)
+	// Each message's reply target: its sender's name, or the session id of
+	// another team's agent (which cannot be mistaken). With one sender the
+	// hint at the end names it; with several, each message names its own.
+	type line struct {
+		m             store.BusMessage
+		from, replyTo string
+		cross         bool
+	}
+	lines := make([]line, len(msgs))
+	mixed := false
+	for i, m := range msgs {
+		l := line{m: m, from: m.FromName}
+		if l.from == "" {
+			l.from = h.NameOf(m.From)
 		}
-		lastFrom = from
-		cross := h.crossFrom(recipient, m)
-		if cross {
-			lastFrom = m.From // another team's agent: its session id cannot be mistaken
+		l.replyTo, l.cross = l.from, h.crossFrom(recipient, m)
+		if l.cross {
+			l.replyTo = m.From
 		}
-		fmt.Fprintf(&b, "\n--- %s from %s", m.Kind, from)
-		if cross {
+		lines[i] = l
+		mixed = mixed || l.replyTo != lines[0].replyTo
+	}
+	for _, l := range lines {
+		m := l.m
+		fmt.Fprintf(&b, "\n--- %s from %s", m.Kind, l.from)
+		if l.cross {
 			b.WriteString(" (another team)")
 		}
 		if m.To == store.ToAll {
 			b.WriteString(" (to everyone)")
+		}
+		if mixed {
+			fmt.Fprintf(&b, " (reply to: %q)", l.replyTo)
 		}
 		fmt.Fprintf(&b, " ---\n%s\n", m.Text)
 		for _, a := range m.Attachments {
@@ -443,7 +460,11 @@ func (h *Hub) render(recipient string, msgs []store.BusMessage) string {
 			}
 		}
 	}
-	fmt.Fprintf(&b, "\nReply with the paddock send_message tool (to: %q) when an answer is needed.", lastFrom)
+	if mixed {
+		b.WriteString("\nReply with the paddock send_message tool, to the sender each message names (reply to), when an answer is needed.")
+	} else {
+		fmt.Fprintf(&b, "\nReply with the paddock send_message tool (to: %q) when an answer is needed.", lines[0].replyTo)
+	}
 	return b.String()
 }
 
@@ -512,9 +533,15 @@ func (h *Hub) waitForMessage(ctx context.Context, me store.Session, timeout int,
 	if timeout > 600 {
 		timeout = 600
 	}
+	// from names whose message to wait for; one that names no one is an
+	// error with whom it may name, not a wait for anyone.
 	var fromID string
-	if from != "" {
-		if _, id, _, err := h.resolveAgent(me, from); err == nil {
+	if strings.TrimSpace(from) != "" {
+		_, id, _, err := h.resolveAgent(me, from)
+		if err != nil {
+			return mcpbus.Errorf("wait_for_message from %q: %v. %s", from, err, h.waitCandidates(me)), nil
+		}
+		if id != store.ToAll {
 			fromID = id
 		}
 	}
@@ -567,6 +594,23 @@ func (h *Hub) waitForMessage(ctx context.Context, me store.Session, timeout int,
 			return mcpbus.Result{}, ctx.Err()
 		}
 	}
+}
+
+// waitCandidates says whom wait_for_message's from may name: the
+// teammates by name, the person ("you"), another team's agent by session
+// id, or nothing for anyone.
+func (h *Hub) waitCandidates(me store.Session) string {
+	var names []string
+	if me.Team != "" {
+		ms, _ := h.Members(me.Team)
+		for _, x := range ms {
+			if x.ID != me.ID {
+				names = append(names, fmt.Sprintf("%q", FirstNonEmpty(x.Name, x.ID)))
+			}
+		}
+	}
+	names = append(names, `"you"`)
+	return "Wait for one of " + strings.Join(names, ", ") + ", an agent of another team by its session id, or leave from out to wait for anyone."
 }
 
 // ForPerson says whether a message in the person's inbox is addressed to
