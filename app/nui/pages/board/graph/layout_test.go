@@ -103,7 +103,7 @@ func TestTreeHeadClearOfMovedCards(t *testing.T) {
 			L := Compute(InputFrom(w, pr, nil, nil, offsets, 1200, 800), nil)
 			trees := 0
 			for _, gr := range L.Groups {
-				if gr.Level != "tree" || gr.Collapsed {
+				if gr.Level != "tree" || gr.Collapsed || gr.Solo { // a one-agent tree has no head
 					continue
 				}
 				trees++
@@ -289,7 +289,7 @@ func TestLayoutKeepsFirstTeamOpen(t *testing.T) {
 	open := func(L *Layout) []string {
 		var keys []string
 		for _, g := range L.Groups {
-			if g.Level == "tree" && !g.Collapsed {
+			if g.Level == "tree" && !g.Collapsed && !g.Solo { // a one-agent tree is its card, never folded
 				keys = append(keys, g.Key)
 			}
 		}
@@ -324,5 +324,26 @@ func TestLayoutKeepsFirstTeamOpen(t *testing.T) {
 	L3 := Compute(InputFrom(w, defaultPrefs(), nil, nil, nil, 1200, 800), nil)
 	if L3.Kept != "" || L3.Home != L3.Bounds {
 		t.Errorf("wide: kept %q, home %v (bounds %v)", L3.Kept, L3.Home, L3.Bounds)
+	}
+}
+
+// A tree of one agent is its card: open, with no head of its own.
+func TestSoloTreeHasNoHead(t *testing.T) {
+	w := mockWorkspace(t, "")
+	pr := defaultPrefs()
+	pr.Base = "closed"
+	L := Compute(InputFrom(w, pr, nil, nil, nil, 1200, 800), nil)
+	solo := 0
+	for _, gr := range L.Groups {
+		if gr.Level != "tree" || !gr.Solo {
+			continue
+		}
+		solo++
+		if gr.Collapsed || L.ByID["sum:"+gr.Key] != nil {
+			t.Errorf("one-agent tree %q folded", gr.Title)
+		}
+	}
+	if solo == 0 {
+		t.Fatal("the sample has no one-agent tree")
 	}
 }

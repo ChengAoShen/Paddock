@@ -46,45 +46,44 @@ func TestAsleepWord(t *testing.T) {
 	}
 }
 
-func TestFilterAsleepHidesSleepingAndKeepsActiveAncestors(t *testing.T) {
+// Idle members are left out by default; every team's lead stays (so a
+// project with nobody at work keeps its place), and so does an idle
+// member with a working one under it; nothing goes to a region of its own.
+func TestFilterAsleepHidesIdleMembersKeepsLeads(t *testing.T) {
 	agents := []client.Agent{
 		{ID: "lead-sleeping-with-kid", TaskID: "t1", Status: client.StatusStopped, Asleep: true},
-		{ID: "active-kid", TaskID: "t1", ParentID: "lead-sleeping-with-kid", Status: client.StatusRunning},
-		{ID: "asleep-in-working-team", TaskID: "t1", ParentID: "lead-sleeping-with-kid", Status: client.StatusStopped, Asleep: true},
+		{ID: "mid-idle", TaskID: "t1", ParentID: "lead-sleeping-with-kid", Status: client.StatusIdle},
+		{ID: "active-kid", TaskID: "t1", ParentID: "mid-idle", Status: client.StatusRunning, State: "running"},
+		{ID: "idle-member", TaskID: "t1", ParentID: "lead-sleeping-with-kid", Status: client.StatusIdle},
+		{ID: "asleep-member", TaskID: "t1", ParentID: "lead-sleeping-with-kid", Status: client.StatusStopped, Asleep: true},
 		{ID: "solo-asleep", Status: client.StatusStopped, Asleep: true},
 		{ID: "stopped-lead", TaskID: "t2", Status: client.StatusStopped},
 		{ID: "stopped-kid", TaskID: "t2", ParentID: "stopped-lead", Status: client.StatusStopped},
-		{ID: "asleep-with-attention", Status: client.StatusStopped, Asleep: true},
+		{ID: "idle-with-attention", TaskID: "t2", ParentID: "stopped-lead", Status: client.StatusIdle},
+		{ID: "error-kid", TaskID: "t2", ParentID: "stopped-lead", Status: client.StatusError},
 	}
-	attn := []client.AttentionItem{{ID: "att1", SessionID: "asleep-with-attention", Kind: client.AttentionMessage}}
-
+	attn := []client.AttentionItem{{ID: "att1", SessionID: "idle-with-attention", Kind: client.AttentionMessage}}
 	kept, stopped, hidden := FilterAsleep(agents, attn, false)
-	if hidden != 1 {
-		t.Fatalf("expected 1 hidden sleeping agent (in a team that works), got %d (kept=%+v)", hidden, kept)
-	}
-	gotIDs := map[string]bool{}
+	got := map[string]bool{}
 	for _, a := range kept {
-		gotIDs[a.ID] = true
+		got[a.ID] = true
 	}
-	for _, want := range []string{"lead-sleeping-with-kid", "active-kid", "asleep-with-attention", "solo-asleep", "stopped-lead", "stopped-kid"} {
-		if !gotIDs[want] {
-			t.Fatalf("expected %q to remain visible, kept=%v", want, gotIDs)
+	for _, id := range []string{"lead-sleeping-with-kid", "mid-idle", "active-kid", "solo-asleep", "stopped-lead", "idle-with-attention", "error-kid"} {
+		if !got[id] {
+			t.Errorf("%s hidden", id)
 		}
 	}
-	if gotIDs["asleep-in-working-team"] {
-		t.Fatalf("a sleeping agent of a team that works should be hidden, kept=%v", gotIDs)
-	}
-	// Teams all asleep stay whole, marked for the Stopped region.
-	for id, want := range map[string]bool{"solo-asleep": true, "stopped-lead": true, "stopped-kid": true,
-		"lead-sleeping-with-kid": false, "active-kid": false, "asleep-with-attention": false} {
-		if stopped[id] != want {
-			t.Errorf("%s stopped %v, want %v", id, stopped[id], want)
+	for _, id := range []string{"idle-member", "asleep-member", "stopped-kid"} {
+		if got[id] {
+			t.Errorf("%s shown", id)
 		}
 	}
-
-	all, none, hiddenAll := FilterAsleep(agents, attn, true)
-	if hiddenAll != 0 || len(all) != len(agents) || none != nil {
-		t.Fatalf("ShowAsleep=true should keep all agents in place: len=%d hidden=%d stopped=%v", len(all), hiddenAll, none)
+	if hidden != 3 || stopped != nil {
+		t.Fatalf("hidden %d, stopped %v", hidden, stopped)
+	}
+	all, none, n := FilterAsleep(agents, attn, true)
+	if n != 0 || len(all) != len(agents) || none != nil {
+		t.Fatalf("shown all: %d %d %v", len(all), n, none)
 	}
 }
 

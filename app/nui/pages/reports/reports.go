@@ -26,6 +26,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/egoist/mygo/ui/markdown"
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
@@ -44,10 +45,15 @@ type state struct {
 	open       bool
 	// busy are the reports being answered.
 	busy map[string]bool
+	// whole are the reports shown in full (md draws them, mdTok the tokens
+	// its theme was made for).
+	whole map[string]bool
+	md    markdown.Options
+	mdTok *nui.Tokens
 }
 
 func stateOf(a *nui.App) *state {
-	return nui.StateOf[state](a, "pages.reports", func() *state { return &state{busy: map[string]bool{}} })
+	return nui.StateOf[state](a, "pages.reports", func() *state { return &state{busy: map[string]bool{}, whole: map[string]bool{}} })
 }
 
 // key names the list to load: it changes when a report may have come or
@@ -58,6 +64,12 @@ func key(w *client.Workspace) string {
 	for _, a := range w.Agents {
 		if a.ReportStatus != "" {
 			fmt.Fprintf(h, "%s|%s|%s\n", a.ID, a.ReportStatus, a.ReportSummary)
+		}
+	}
+	for _, a := range w.Agents {
+		// A turn's end may keep the agent's reply as its report.
+		if client.Matters(w, a) {
+			fmt.Fprintf(h, "%s|%d|%s\n", a.ID, a.Turns, a.Status)
 		}
 	}
 	n := 0
@@ -139,7 +151,7 @@ func view(c *ui.Context, p *nui.Page) {
 		if p.Phone {
 			nui.PhoneTitle(c, p, nui.T("Reports"))
 		} else {
-			nui.PageHeadTip(c, nui.T("Reports"), nui.T("What your agents did, newest first: one report a task, from its lead. Not happy with a result? Reply in its conversation."), nil)
+			nui.PageHeadTip(c, nui.T("Reports"), nui.T("How each piece of work went, newest first, from the agent that answers to you. A blue dot is one you have not read. Reply on the card and the agent goes on."), nil)
 		}
 		// The order says what the page is for, reading the agent team's
 		// reports: what needs the person first, then the agents' reports,

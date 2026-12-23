@@ -105,15 +105,9 @@ func Dot(c *ui.Context, color ui.Color, size float32) ui.Element {
 	return ui.Box(c).Size(size, size).Radius(size / 2).Background(color).Shrink(0)
 }
 
-// StatusDot is a status's dot.
+// StatusDot is a status's mark (statemark.go), nothing for an idle one.
 func StatusDot(c *ui.Context, s client.Status, size float32) ui.Element {
-	if s == client.StatusStopped {
-		// A ring, not a filled dot: it is not finished work (Done and Idle
-		// are filled gray), a message brings it back.
-		k := Tok(c)
-		return ui.Box(c).Size(size, size).Radius(size/2).Border(1.5, k.Text3).Shrink(0).Tooltip(T("Stopped. Send a message to go on."))
-	}
-	return Dot(c, StatusColor(c, s), size)
+	return StateMark(c, MarkOfStatus(s), size)
 }
 
 // Status is a dot and its word, never color alone (ui.tsx's Status).
@@ -129,9 +123,8 @@ func Status(c *ui.Context, s client.Status, label string) ui.Element {
 		fg = ToneFG(c, t)
 	}
 	return ui.Row(c).Gap(5).Shrink(0).Children(func() {
-		d := StatusDot(c, s, 7)
-		if StatusTone(s) == ToneOK {
-			d.Shadow(0, 0, 0, 3, k.Green.Alpha(.18))
+		if m := MarkOfStatus(s); m != MarkNone {
+			StateMark(c, m, 7)
 		}
 		ui.Text(c, label).FontSize(11.5).FontWeight(550).TextColor(fg).SingleLine()
 	})

@@ -115,12 +115,13 @@ func openLocal(p *nui.Page, d client.Deliverable) {
 		return
 	}
 	id, key, name := d.ID, d.ID+"-v"+itoa(d.Version), saveName(d)
+	ref := client.DeliverableRef(d)
 	st := pageStateOf(p.App)
 	st.opening[id] = nui.T("Downloading…")
 	src := p.App.Backend().Source()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), streamTimeout)
-		path, err := client.FetchToTemp(ctx, src, "dlv:"+id, key, name)
+		path, err := client.FetchToTemp(ctx, src, ref, key, name)
 		cancel()
 		if err == nil {
 			err = lf.OpenPath(path)

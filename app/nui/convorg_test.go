@@ -235,9 +235,12 @@ func TestSidebarCountsAreTheInbox(t *testing.T) {
 		}
 	}
 	s := sideTexts(tt)
-	if i := slices.Index(s, "Conversations"); i < 0 || !slices.Contains(s[i:i+4], strconv.Itoa(len(items))) {
-		t.Fatalf("the Conversations badge is not the inbox's %d: %q", len(items), s)
+	// No Conversations entry since 0.0.26 (the tree is the conversations);
+	// its head opens the page of them all.
+	if slices.Contains(s, "Conversations") || !slices.Contains(s, "All conversations") {
+		t.Fatalf("the sidebar has a Conversations entry, or no way to all of them: %q", s)
 	}
+	_ = len(items)
 	if err := tt.Click("Projects"); err != nil {
 		t.Fatal(err)
 	}

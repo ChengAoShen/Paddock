@@ -236,6 +236,7 @@ var zhText = map[string]string{
 	"Wants to edit internal/auth/passkey.go":                       "想修改 internal/auth/passkey.go",
 	"Watch · PR #218":                                              "盯 · PR #218",
 	"When the browser has no WebAuthn, what should /signin offer?": "浏览器不支持 WebAuthn 时，/signin 应该提供什么？",
+	"poll() now retries three times with backoff.\n\n- The whole loop shares one deadline.\n- `go test ./internal/quota` passes.\n\nShould a 401 be retried too?": "poll() 现在会带退避重试三次。\n\n- 整个循环共用一个截止时间。\n- `go test ./internal/quota` 通过。\n\n遇到 401 也要重试吗？",
 	"Round %d":                                     "第 %d 轮",
 	"Round %d done: tests still failing":           "第 %d 轮结束：测试仍未通过",
 	"Round %d. Go on from where round %d stopped.": "第 %d 轮。从第 %d 轮停下的地方继续。",

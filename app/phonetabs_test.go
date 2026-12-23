@@ -11,7 +11,7 @@ import (
 // Plan · Me, with the sidebar's names and icons (one table), in English
 // and in Chinese.
 func TestPhoneTabs(t *testing.T) {
-	want := []string{"/home", "/board", "/sessions", "/plan", "/me"}
+	want := []string{"/home", "/board", "/plan", "/me"}
 	for _, lang := range []string{"en", "zh"} {
 		nui.SetLang(lang)
 		tabs := phoneTabList()
@@ -29,7 +29,7 @@ func TestPhoneTabs(t *testing.T) {
 				t.Errorf("tab %d has no name", i)
 			}
 		}
-		if tabs[tabMe].route != "/me" || tabs[tabBoard].route != "/board" || tabs[tabConversations].route != "/sessions" {
+		if tabs[tabMe].route != "/me" || tabs[tabBoard].route != "/board" || tabs[tabPlan].route != "/plan" {
 			t.Error("the tab constants point at the wrong tabs")
 		}
 	}

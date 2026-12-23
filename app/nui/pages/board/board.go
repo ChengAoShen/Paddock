@@ -34,11 +34,13 @@ func init() {
 // graphView draws the graph view in the board's section, filling it
 // below the toolbar (package board/graph); on a phone, full screen, with
 // a button to close it.
-// asleepHidden says, at the graph's bottom left, how many agents asleep
-// it leaves out, with Show beside it: hidden only in the Layout menu, a
-// project whose agents were all asleep was simply missing.
+// asleepHidden is the graph's idle-members filter, at its bottom left:
+// idle members are hidden by default (graph.FilterAsleep), and the line
+// says how many with Show; shown, it says so with Hide. A team's lead
+// always shows, so no project goes missing.
 func asleepHidden(c *ui.Context, p *nui.Page, n int) {
-	if n <= 0 {
+	shown := graph.CurrentPrefs(p.App).ShowAsleep
+	if n <= 0 && !shown {
 		return
 	}
 	k := nui.Tok(c)
@@ -48,9 +50,13 @@ func asleepHidden(c *ui.Context, p *nui.Page, n int) {
 	}
 	nui.Glass(c, ui.Row(c.Key("asleep-hidden")).Absolute().Left(16).Bottom(16).Height(h).Padding(0, 4, 0, 12).Gap(6).
 		Radius(nui.RBtn).AlignItems(ui.Center)).Background(over(k.GlassBG, k.WindowTint)).ZIndex(11).Children(func() {
-		ui.Text(c, nui.T("{0} idle members hidden", n)).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
-		if nui.Btn(c, nui.T("Show"), "", nui.BtnGhost, nui.BtnSm).Clicked() {
-			graph.SetPrefs(p.App, func(pr *graph.Prefs) { pr.ShowAsleep = true })
+		text, verb := nui.T("{0} idle members hidden", n), nui.T("Show")
+		if shown {
+			text, verb = nui.T("Idle members shown"), nui.T("Hide")
+		}
+		ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
+		if nui.Btn(c, verb, "", nui.BtnGhost, nui.BtnSm).Clicked() {
+			graph.SetPrefs(p.App, func(pr *graph.Prefs) { pr.ShowAsleep = !shown })
 		}
 	})
 }
@@ -210,8 +216,8 @@ func view(c *ui.Context, p *nui.Page) {
 					showAsleep := graph.CurrentPrefs(p.App).ShowAsleep ||
 						containsStr(f.Status, "stopped") ||
 						graph.SearchQuery(p.App) != ""
-					// Teams all asleep stay, in the folded Stopped region
-					// (graph.FilterAsleep): a stopped project never vanishes.
+					// Idle members are left out; every team's lead stays in
+					// its project (graph.FilterAsleep).
 					graphAgents, stopped, hiddenAsleep := graph.FilterAsleep(all, w.Attention, showAsleep)
 					graphView(c, p, graphAgents, stopped, nil)
 					asleepHidden(c, p, hiddenAsleep)
@@ -751,8 +757,7 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		return
 	}
 	phoneFilterSheet(c, p, w, ps)
-	// What waits for the person is the Inbox's (Conversations): the board
-	// shows the work.
+	// Teams first: the Inbox and every conversation, by project and team.
 	view := p.Query("view")
 	if view != "timeline" && view != "columns" {
 		view = "teams"
@@ -795,21 +800,10 @@ func phoneBoard(c *ui.Context, p *nui.Page, w *client.Workspace) {
 		if len(w.Notices) > 0 {
 			Notices(c, w.Notices)
 		}
-		if len(tasks) == 0 {
-			if w.Hub.Online || w.Source == "mock" { // an unreachable Hub's tasks are unknown, not none
-				nui.Empty(c, nui.T("No tasks yet"), func() {
-					ui.Text(c, nui.T("Start a team here, or open a conversation on your Hub.")).
-						FontSize(nui.FSSm).TextColor(nui.Tok(c).Text2).TextAlign(ui.Center).Wrap().MaxWidth(320)
-					ui.Row(c).Gap(8).MarginTop(6).Children(func() {
-						if can && nui.Btn(c, nui.T("New"), "plus", nui.BtnPrimary, nui.BtnSm).Clicked() {
-							p.App.OpenNew(nui.NewAt{})
-						}
-						if nui.Btn(c, nui.T("Conversations"), "bubble", nui.BtnDefault, nui.BtnSm).Clicked() {
-							p.Go("/sessions")
-						}
-					})
-				})
-			}
+		// Teams: the conversations, by project and team, each member with
+		// its state, under the Inbox (the phone has no Conversations tab).
+		if nui.PhoneConversations != nil {
+			nui.PhoneConversations(c, p)
 			return
 		}
 		phoneTasks(c, p, w, tasks)

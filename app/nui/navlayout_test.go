@@ -6,7 +6,7 @@ import (
 )
 
 var (
-	navWork = []string{"home", "reports", "board", "sessions", "schedule", "deliverables"}
+	navWork = []string{"home", "reports", "board", "schedule", "deliverables"}
 	navRes  = []string{"quotas", "routing", "agents", "library"}
 )
 
@@ -53,7 +53,7 @@ func TestNavLayoutFromV1(t *testing.T) {
 	if len(e.Hidden) != 0 {
 		t.Fatalf("More's pages came back hidden: %v", e.Hidden)
 	}
-	if got := e.Visible(e.Work); got[3] != "reports" {
+	if got := e.Visible(e.Work); got[2] != "reports" { // sessions (gone since 0.0.26) and future are unknown
 		t.Fatalf("an unknown id shows: %v", got)
 	}
 	// Stored again it is version 2, and reads the same.
@@ -99,7 +99,7 @@ func TestNavLayoutParse(t *testing.T) {
 	}
 	v2 := ParseNavLayout(`{"v":2,"desktop":{"work":["future","board","home","board","devices"],"res":["routing"],"hidden":["agents","devices"]}}`)
 	e := v2.Desktop.Effective()
-	if !reflect.DeepEqual(e.Work, []string{"future", "board", "home", "reports", "sessions", "schedule", "deliverables"}) {
+	if !reflect.DeepEqual(e.Work, []string{"future", "board", "home", "reports", "schedule", "deliverables"}) {
 		t.Fatalf("work = %v", e.Work)
 	}
 	// Devices is a row of its own since 0.0.22: a layout naming it
@@ -161,7 +161,7 @@ func TestNavLayoutHide(t *testing.T) {
 	if !reflect.DeepEqual(h.Hidden, []string{"schedule", "agents"}) {
 		t.Fatalf("hidden = %v", h.Hidden)
 	}
-	if got := h.Visible(h.Work); !reflect.DeepEqual(got, []string{"home", "reports", "board", "sessions", "deliverables"}) {
+	if got := h.Visible(h.Work); !reflect.DeepEqual(got, []string{"home", "reports", "board", "deliverables"}) {
 		t.Fatalf("work shown = %v", got)
 	}
 	if got := h.HiddenShown(); !reflect.DeepEqual(got, []string{"schedule", "agents"}) {

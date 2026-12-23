@@ -41,7 +41,7 @@ func (g *gview) legendBody() {
 			ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.Text).Grow(1).MinWidth(0).Wrap()
 		})
 	}
-	dot := func(col ui.Color) func() { return func() { nui.Dot(c, col, 9) } }
+	mark := func(m nui.StateKind) func() { return func() { nui.StateMark(c, m, 9) } }
 	icon := func(name string, col ui.Color) func() { return func() { nui.Icon(c, name, 14).TextColor(col) } }
 	box := func(dashed bool, border ui.Color) func() {
 		return func() {
@@ -53,10 +53,12 @@ func (g *gview) legendBody() {
 	}
 	head(nui.T("Cards"))
 	row("program", func() { nui.Mark(c, "claudecode", "Claude Code", 16) }, nui.T("The agent's program"))
-	row("green", dot(k.Green), nui.T("Working"))
-	row("orange", dot(k.Orange), nui.T("Needs you: an approval, a question, a block"))
-	row("red", dot(k.Red), nui.T("Error"))
-	row("grey", dot(k.Gray), nui.T("Idle"))
+	row("working", mark(nui.MarkWorking), nui.T("Working"))
+	row("waiting", mark(nui.MarkWaiting), nui.T("Needs you: an approval, a question, a block"))
+	row("unread", mark(nui.MarkUnread), nui.T("New, not read yet"))
+	row("error", mark(nui.MarkError), nui.T("Stopped with an error"))
+	row("stopped", mark(nui.MarkStopped), nui.T("Stopped half way: send a message to go on"))
+	row("idle", mark(nui.MarkNone), nui.T("No mark: idle, its work is done"))
 	row("draft", box(true, k.Dash), nui.T("Draft: set up, not launched"))
 	head(nui.T("Roles"))
 	row("lead", box(false, accentLine(k)), nui.T("Lead: hands out the work"))

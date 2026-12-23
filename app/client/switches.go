@@ -48,8 +48,17 @@ func accountSwitches(routes []gwRoute, id string, items []Item) (string, []Item)
 		// Nor is a request for another model than before: the person
 		// switched the model (fakeq/fake-1 after claude-opus-5-5 was said
 		// as "Switched account … (your account order)").
+		// Nor are two streams of one session: the main conversation and a
+		// sub-agent (AgentSession) each stay on their own account for their
+		// prompt cache, and took turns, which read as a switch at every
+		// request. A gateway that says why (Why) names a real switch
+		// (SwitchedFrom); a request kept on its account is none.
+		if cur.Why != "" && cur.SwitchedFrom == "" {
+			continue
+		}
 		j := i - 1
-		for j >= 0 && (mine[j].Model != cur.Model || cur.Tier != "" && mine[j].Tier != "" && mine[j].Tier != cur.Tier) {
+		for j >= 0 && (mine[j].Model != cur.Model || mine[j].AgentSession != cur.AgentSession ||
+			cur.Tier != "" && mine[j].Tier != "" && mine[j].Tier != cur.Tier) {
 			j--
 		}
 		if j < 0 {

@@ -494,8 +494,16 @@ func (c *Conv) apply(e AgentdEvent, attachmentURL func(hash string) string) {
 			// "claude_question"): the message is its words, Detail more.
 			Note   string `json:"note"`
 			Detail string `json:"detail"`
+			// MCP: the program started again on MCP servers that changed
+			// (agentd mcpreload.go).
+			MCP *mcpChange `json:"mcp"`
 		}
 		_ = json.Unmarshal(e.Data, &m)
+		if e.Kind == "notice" && m.MCP != nil {
+			text := c.mcpText(*m.MCP)
+			c.note(e.Time, text, Note{Kind: "mcp", Severity: "info", Title: text})
+			break
+		}
 		if e.Kind == "notice" && m.Note != "" {
 			text := c.zh(m.Message)
 			if why, ok := strings.CutPrefix(m.Detail, "reason: "); ok {

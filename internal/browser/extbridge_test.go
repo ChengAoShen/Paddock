@@ -366,6 +366,10 @@ func TestExtBridgePlaywrightHandshakeAndConcurrency(t *testing.T) {
 	if sid == "" {
 		t.Fatalf("expected sessionId in Target.attachedToTarget: %+v", ev)
 	}
+	// Playwright detaches from a target with no browser context.
+	if ti, _ := params["targetInfo"].(map[string]any); ti["browserContextId"] == nil || ti["browserContextId"] == "" {
+		t.Fatalf("expected a browserContextId in the attached target's info: %+v", ev)
+	}
 	_ = readUntil(func(m map[string]any) bool { return m["id"] == float64(2) })
 
 	// 3. Runtime.runIfWaitingForDebugger + Runtime.evaluate via flattened sessionId
@@ -403,5 +407,141 @@ func TestExtBridgePlaywrightHandshakeAndConcurrency(t *testing.T) {
 	r8 := readUntil(func(m map[string]any) bool { return m["id"] == float64(8) })
 	if r8["error"] == nil {
 		t.Fatalf("expected stopped error on Target.activateTarget: %+v", r8)
+	}
+}
+
+// Playwright knows a page by its CDP target id, so the bridge names tabs to
+// it by the one the extension reports and asks the extension by Chrome's
+// tab id; a child session of the tab's debugger passes through both ways;
+// and the tab's debugger is let go when the client's connection ends.
+func TestExtBridgeTargetIDsChildSessionsAndRelease(t *testing.T) {
+	b := New(t.TempDir())
+	eb, err := StartExtBridge(b, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eb.Close()
+	tok, err := b.ExtToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	extConn, _, err := websocket.Dial(ctx, eb.ExtWSURL()+"?token="+tok, &websocket.DialOptions{
+		HTTPHeader: http.Header{"Origin": []string{"chrome-extension://abcdefghijklmnop"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer extConn.CloseNow()
+	extSend := func(m extMsg) {
+		raw, _ := json.Marshal(m)
+		_ = extConn.Write(ctx, websocket.MessageText, raw)
+	}
+	got := make(chan extMsg, 16) // what the extension was asked, but list_tabs
+	go func() {
+		for {
+			_, raw, err := extConn.Read(ctx)
+			if err != nil {
+				return
+			}
+			var msg extMsg
+			if json.Unmarshal(raw, &msg) != nil {
+				continue
+			}
+			switch msg.Type {
+			case "list_tabs":
+				extSend(extMsg{Type: "list_tabs_result", ReqID: msg.ReqID,
+					Tabs: []TabInfo{{ID: "77", Title: "App", URL: "https://example.com", Target: "T77"}}})
+				continue
+			case "cdp":
+				res, _ := json.Marshal(map[string]string{"session": msg.Session})
+				extSend(extMsg{Type: "cdp_result", ReqID: msg.ReqID, Result: res})
+			case "close_tab":
+				extSend(extMsg{Type: "close_result", ReqID: msg.ReqID, OK: true})
+			}
+			got <- msg
+		}
+	}()
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline) && !eb.Connected(); {
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	bw, _, err := websocket.Dial(ctx, "ws://"+eb.Addr()+"/devtools/browser/ext", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(msg map[string]any) {
+		t.Helper()
+		raw, _ := json.Marshal(msg)
+		if err := bw.Write(ctx, websocket.MessageText, raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readUntil := func(match func(map[string]any) bool) map[string]any {
+		t.Helper()
+		for {
+			_, raw, err := bw.Read(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var m map[string]any
+			if json.Unmarshal(raw, &m) == nil && match(m) {
+				return m
+			}
+		}
+	}
+	asked := func(typ string) extMsg {
+		t.Helper()
+		for {
+			select {
+			case m := <-got:
+				if m.Type == typ {
+					return m
+				}
+			case <-ctx.Done():
+				t.Fatalf("the extension was not asked %s", typ)
+			}
+		}
+	}
+
+	send(map[string]any{"id": 1, "method": "Target.setAutoAttach", "params": map[string]any{"autoAttach": true, "flatten": true}})
+	ev := readUntil(func(m map[string]any) bool { return m["method"] == "Target.attachedToTarget" })
+	params, _ := ev["params"].(map[string]any)
+	sid, _ := params["sessionId"].(string)
+	if ti, _ := params["targetInfo"].(map[string]any); ti["targetId"] != "T77" {
+		t.Fatalf("the tab is not named by its target id: %+v", ev)
+	}
+
+	// A child session (an out-of-process iframe) attaches on the tab's
+	// session, then its commands and events go by its own id.
+	extSend(extMsg{Type: "cdp_event", TabID: "77", Method: "Target.attachedToTarget",
+		Params: json.RawMessage(`{"sessionId":"child1","targetInfo":{"targetId":"F1","type":"iframe"},"waitingForDebugger":true}`)})
+	if m := readUntil(func(m map[string]any) bool { return m["method"] == "Target.attachedToTarget" }); m["sessionId"] != sid {
+		t.Fatalf("the child's attach did not come on the tab's session: %+v", m)
+	}
+	send(map[string]any{"id": 2, "sessionId": "child1", "method": "Runtime.runIfWaitingForDebugger"})
+	if m := asked("cdp"); m.TabID != "77" || m.Session != "child1" {
+		t.Fatalf("a child's command reached the extension as %+v", m)
+	}
+	if m := readUntil(func(m map[string]any) bool { return m["id"] == float64(2) }); m["sessionId"] != "child1" || m["error"] != nil {
+		t.Fatalf("a child's answer: %+v", m)
+	}
+	extSend(extMsg{Type: "cdp_event", TabID: "77", Session: "child1", Method: "Runtime.consoleAPICalled", Params: json.RawMessage(`{}`)})
+	if m := readUntil(func(m map[string]any) bool { return m["method"] == "Runtime.consoleAPICalled" }); m["sessionId"] != "child1" {
+		t.Fatalf("a child's event came as %+v", m)
+	}
+
+	// The target id is taken back to the tab id.
+	send(map[string]any{"id": 3, "method": "Target.closeTarget", "params": map[string]any{"targetId": "T77"}})
+	if m := asked("close_tab"); m.TabID != "77" {
+		t.Fatalf("closeTarget asked the extension for tab %q", m.TabID)
+	}
+	_ = readUntil(func(m map[string]any) bool { return m["id"] == float64(3) })
+
+	// The client goes: the tab's debugger is let go.
+	_ = bw.Close(websocket.StatusNormalClosure, "")
+	if m := asked("detach"); m.TabID != "77" {
+		t.Fatalf("detach asked for tab %q", m.TabID)
 	}
 }

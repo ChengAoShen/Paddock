@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -404,7 +405,7 @@ type Report struct {
 	// Task is the task as it was given.
 	Task string `json:"task"`
 	// Status is "" (no report yet), working, done, failed or blocked
-	// (卡住).
+	// (卡住); replied for one taken from the agent's reply (autoreport.go).
 	Status string `json:"status"`
 	// Lines are the summary's first three lines (the card); Summary all
 	// of it.
@@ -484,6 +485,12 @@ func (h *Hub) forPerson(ds []store.Delegation) []store.Delegation {
 	return out
 }
 
+// newestReports sorts reports, the last one made first.
+func newestReports(rs []Report) []Report {
+	slices.SortStableFunc(rs, func(a, b Report) int { return b.Reported.Compare(a.Reported) })
+	return rs
+}
+
 func (h *Hub) reportRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/reports", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -500,7 +507,11 @@ func (h *Hub) reportRoutes(mux *http.ServeMux) {
 		if dq.Session == "" {
 			ds = h.forPerson(ds)
 		}
-		Reply(w, map[string]any{"reports": h.ReportViews(ds)}, nil)
+		list := h.ReportViews(ds)
+		if dq.Reported && dq.Before == 0 {
+			list = newestReports(append(list, h.autoReports(dq.Team, dq.Session)...)) // autoreport.go
+		}
+		Reply(w, map[string]any{"reports": list}, nil)
 	})
 	mux.HandleFunc("GET /v1/reports/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := ParseTaskRef(r.PathValue("id"))

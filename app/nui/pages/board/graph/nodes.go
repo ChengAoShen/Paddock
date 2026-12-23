@@ -218,10 +218,7 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 	if pend > 0 {
 		st = "waiting"
 	}
-	stCol := statusColor(k, st)
-	if off {
-		stCol = k.Gray
-	}
+	mark := g.markOf(a, st, off)
 	tName, tSm, tBody, tXs := g.fz(11, 14, 17), g.fz(11, 12, 14), g.fz(11, 13, 15), g.fz(11, 11, 13)
 	tLogo := min(80, g.fz(14, 24, 24))
 	px, py, gap := min(14, 14/g.kq), min(12, 12/g.kq), min(6, 6/g.kq)
@@ -246,7 +243,7 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 		ui.Box(c).Fill().Center().Padding(6).Children(func() {
 			if sub {
 				d := g.fz(6, 12, 10)
-				nui.Dot(c, stCol, d)
+				nui.StateMark(c, mark, d)
 			} else {
 				g.markDot(a, tLogo, st, off)
 			}
@@ -259,7 +256,7 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 	case LodMid:
 		ui.Row(c).Fill().Padding(py, px).Gap(tName * .55).AlignItems(ui.Center).Children(func() {
 			if sub {
-				nui.Dot(c, stCol, tSm*.55)
+				nui.StateMark(c, mark, tSm*.55)
 				g.name(a, true, tSm, true)
 				return
 			}
@@ -307,7 +304,7 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 	col.Children(func() {
 		if sub {
 			ui.Row(c).Gap(tSm * .5).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				nui.Dot(c, stCol, tSm*.55)
+				nui.StateMark(c, mark, tSm*.55)
 				g.name(a, true, tSm, true)
 				if near {
 					g.statusTag(a, tSm)
@@ -326,6 +323,9 @@ func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
 			nui.Mark(c, a.Icon, a.ProgramName, tLogo)
 			g.name(a, false, tName, true)
 			g.histCount(a, tXs)
+			if g.p.App.Unread(a.ID) {
+				nui.StateMark(c, nui.MarkUnread, tSm*.6)
+			}
 			g.statusTag(a, tSm)
 		})
 		ui.Row(c).Gap(tSm * .5).AlignItems(ui.Center).MinWidth(0).Children(func() {

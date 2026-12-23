@@ -1,6 +1,7 @@
 package deliverview
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -50,6 +51,10 @@ func InBrowserKind(d client.Deliverable) bool { return isURL(d) || d.Kind == "ht
 
 func view1(c *ui.Context, p *nui.Page, d client.Deliverable, onClose, more func()) {
 	k := nui.Tok(c)
+	st := pageStateOf(p.App)
+	if v := st.version[d.ID]; v > 0 && v < d.Latest {
+		d.Version = v // an older version, chosen in the head
+	}
 	ui.Row(c).Padding(10, 10, 10, 14).Gap(10).Shrink(0).Children(func() {
 		nui.Logo(c, d.Icon, d.Agent, 18)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
@@ -59,6 +64,7 @@ func view1(c *ui.Context, p *nui.Page, d client.Deliverable, onClose, more func(
 				line = d.Path + " · " + line
 			}
 			nui.Faint(c, line).Font(nui.Mono).SingleLine().Tooltip(d.Path)
+			versionPick(c, p, d)
 			ui.Row(c).Children(func() { deadlineTag(c, p.Workspace(), d) })
 		})
 		if more != nil {
@@ -300,4 +306,43 @@ func (p *pane) Close() error {
 		return p.v.Close()
 	}
 	return nil
+}
+
+// versionPick chooses which version of d shows, when it has more than one:
+// the Hub keeps a copy of each, the newest first in the list. An older one
+// is said so, with a way back to the latest.
+func versionPick(c *ui.Context, p *nui.Page, d client.Deliverable) {
+	if len(d.Versions) < 2 || d.Latest == 0 {
+		return
+	}
+	st := pageStateOf(p.App)
+	var opts []nui.Option
+	for i := len(d.Versions) - 1; i >= 0; i-- {
+		v := d.Versions[i]
+		label := "v" + itoa(v.N)
+		if v.N == d.Latest {
+			label += " · " + nui.T("latest")
+		}
+		if !v.Time.IsZero() {
+			label += " · " + nui.AgoText(v.Time)
+		}
+		opts = append(opts, nui.Option{Value: itoa(v.N), Label: label})
+	}
+	cur := itoa(d.Version)
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		if nui.Dropdown(c.Key("dlv-version"), &cur, opts, nui.DropdownOpts{}).Tooltip(nui.T("Earlier versions")).Changed() {
+			n, _ := strconv.Atoi(cur)
+			if n >= d.Latest {
+				delete(st.version, d.ID)
+			} else {
+				st.version[d.ID] = n
+			}
+		}
+		if d.Version < d.Latest {
+			nui.Faint(c, nui.T("An earlier version"))
+			if nui.Btn(c, nui.T("Back to the latest"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
+				delete(st.version, d.ID)
+			}
+		}
+	})
 }

@@ -93,6 +93,11 @@ type Hub struct {
 	progress atomic.Pointer[func() map[string][2]int]
 	// tzMu guards 我的时区.
 	tzMu sync.Mutex
+	// launchMu guards launching: the drafts a launch is starting, so a
+	// second launch of one (a double click while the first starts its
+	// program, which takes seconds) starts nothing.
+	launchMu  sync.Mutex
+	launching map[string]bool
 
 	m  *agentd.Manager
 	db *store.Store

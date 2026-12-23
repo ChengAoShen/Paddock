@@ -145,7 +145,7 @@ func TestOpenCloseBoardPanels(t *testing.T) {
 			t.Fatal(err)
 		}
 		frames(tt, 2)
-		if !tt.HasText(nui.T("Show the graph")) {
+		if !tt.HasText(nui.T("Teams")) || !tt.HasText(nui.T("Search the text of every conversation")) {
 			t.Fatal("phone graph did not return to the board")
 		}
 	})

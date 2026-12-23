@@ -61,10 +61,11 @@ func TestPhoneOnboardingPasteLinkAndEmptyBoardGuidance(t *testing.T) {
 		t.Cleanup(a.Close)
 		tt := ui.NewTester(a.PhoneView("/board"), 393, 852)
 		settle(tt)
-		if !tt.HasText("No tasks yet") || !tt.HasText("Start a team here, or open a conversation on your Hub.") {
+		// The Teams view is the conversations: their empty state.
+		if !tt.HasText("No conversations yet") || !tt.HasText("Start agents in a project, or import past conversations") {
 			t.Fatalf("missing empty board guidance: %q", tt.Texts())
 		}
-		if !tt.HasText("New") || !tt.HasText("Conversations") {
+		if !tt.HasText("New") || !tt.HasText("Import external conversations") {
 			t.Fatalf("missing empty board actions: %q", tt.Texts())
 		}
 	})

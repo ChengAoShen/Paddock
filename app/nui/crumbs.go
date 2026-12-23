@@ -77,12 +77,13 @@ func (a *App) listAgent(c *ui.Context, k *Tokens, w *client.Workspace, ag client
 		// A row with agents under it speaks for them too, as a folded row
 		// of the sidebar does: how many, their approvals, the most urgent
 		// state.
-		n, worst := pendingFor(w, ag.ID), ag.Shown()
+		n, worst, mark := pendingFor(w, ag.ID), ag.Shown(), a.MarkOf(ag)
 		for _, x := range below {
 			n += pendingFor(w, x.ID)
 			if urgency(x.Shown()) > urgency(worst) {
 				worst = x.Shown()
 			}
+			mark = max(mark, a.MarkOf(x))
 		}
 		if len(below) > 0 {
 			Count(c, len(below)).Tooltip(T("{0} under it", len(below)))
@@ -92,11 +93,7 @@ func (a *App) listAgent(c *ui.Context, k *Tokens, w *client.Workspace, ag client
 			return
 		}
 		ui.Text(c, StatusText(worst)).FontSize(FSXs).TextColor(k.Text3).SingleLine().Shrink(0)
-		if worst != ag.Shown() {
-			StatusDot(c, worst, 7)
-			return
-		}
-		AgentDot(c, ag, 7)
+		StateMark(c, mark, 7)
 	})
 	if row.Clicked() {
 		a.nav.crumb = ""

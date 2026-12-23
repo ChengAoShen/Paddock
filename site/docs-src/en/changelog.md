@@ -2,6 +2,55 @@
 
 What changed in each release of Paddock, newest first. Downloads are on [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases).
 
+## 0.0.26 {#v0-0-26}
+
+*2026-12-23*
+
+0.0.26 is about knowing what happened, and what needs you, without opening a conversation.
+
+### States at a glance {#v0-0-26-states-at-a-glance}
+
+- One set of marks in the sidebar, the board, the graph and the phone, each its own shape as well as color: a turning green ring works; an orange number waits for you; a blue dot is new and unread, and goes once you look; a red "!" stopped with an error; a grey ring was stopped half way; no mark is idle and read.
+- **Idle and Stopped now mean different things**: idle has finished and waits for you, stopped was cut off in the middle. A message continues either.
+- A conversation no longer stays "Running" after its reply has ended.
+
+### Reports and the Secretary {#v0-0-26-reports-and-the-secretary}
+
+- **Work that stops for you always has a report**: when the agent made none, its closing words are kept as one, marked Replied, never Done.
+- Read a report in full and answer it on its card. Unread ones have a blue dot, and the Overview's widget shows only those.
+- The Secretary no longer retells reports; it says what needs you now.
+
+### Board {#v0-0-26-board}
+
+- Graph: every team stays in its project, with no Stopped region; a project with nobody at work is greyed. Idle members are hidden by default (switch at the bottom left), and lines to idle agents are faint. A team of one agent is one card, open in one step.
+- Timeline: a row has only its title and deadline, in one font size.
+- A draft can no longer start two identical agents.
+
+### Sidebar and Overview {#v0-0-26-sidebar-and-overview}
+
+- The Conversations entry is gone: the project tree is the conversations. A button beside Projects opens all of them (full-text search, archived, import).
+- Rows stay open or folded as you left them; member counts are gone.
+- The Overview fits one screen, and the Secretary's tables and lists are drawn as such.
+
+### Phone {#v0-0-26-phone}
+
+- Four tabs: Overview, Board, Plan, Me. The Board's first view, Teams, has the Inbox and every conversation.
+- Selecting text with a long press no longer brings up the keyboard.
+- The composer's + has Camera, Photos (videos too) and Files. A video is sent as a file; agents can't watch it.
+
+### Conversations, deliverables and extensions {#v0-0-26-conversations-deliverables-and-extensions}
+
+- Earlier versions of a deliverable can be viewed, and pictures in a conversation follow the latest version.
+- Click a thumbnail in the message box to see the picture large.
+- A newly installed MCP server reaches Claude Code and Codex conversations already open, with your next message.
+- No more false "Switched account" lines when a conversation and its sub-agent use different accounts.
+- The browser extension works again: agents can control the tabs you add to the Paddock group.
+- Messages between teams: a project's agents are found by its name, without the hints meant for agents.
+
+### Updates {#v0-0-26-updates}
+
+- The desktop app looks for a new version every hour. Skipping a version still updates by a small delta (in full from 0.0.27).
+
 ## 0.0.25 {#v0-0-25}
 
 *2026-12-21*

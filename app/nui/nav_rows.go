@@ -54,9 +54,9 @@ func (a *App) projectRow(c *ui.Context, k *Tokens, v *treeView, p client.Project
 				if add.Clicked() {
 					a.OpenNew(NewAt{Project: p.ID, Anchor: add.Bounds()})
 				}
-			case !row.Hovered() || p.ID == "":
-				Count(c, len(all))
 			}
+			// No count of members: a number on every row said nothing the
+			// person acts on; only what waits for them is counted.
 			if p.ID != "" {
 				if mb := a.ProjectMenuButton(c, p, 18); !row.Hovered() && !mb.Hovered() && !mb.Focused() {
 					mb.Opacity(0).Width(0).Margin(0, 0, 0, -6)
@@ -109,20 +109,26 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, v *treeView, ag client.Agent, d
 	}
 	ch := kids[ag.ID]
 	key := "a:" + ag.ID
+	// Open or folded stays as it was: a row opens by itself only on the
+	// way to the conversation shown (it and the rows above it) or when
+	// something under it waits for the person, and then it stays open
+	// until the person folds it. It used to fold again as the
+	// person moved on or the wait ended, so the same row was open one time
+	// and folded the next.
 	open := a.nav.opened[key]
-	if !open && !a.nav.closed[key] && path[ag.ID] {
-		open = true
-	}
 	if v.keep != nil {
 		// Filtered: open where a row it keeps is under it.
 		open = slices.ContainsFunc(ch, func(x client.Agent) bool { return v.keep[x.ID] })
 	} else if !open && !a.nav.closed[key] && len(ch) > 0 {
-		// A team opens by itself when something under it waits for the
-		// person; otherwise it stays folded (its row speaks for it).
+		auto := path[ag.ID]
 		for _, x := range descendants(ag.ID, kids) {
-			if x.Shown() == client.StatusWaiting {
-				open = true
+			if x.Shown() == client.StatusWaiting || path[x.ID] {
+				auto = true
 			}
+		}
+		if auto {
+			open = true
+			a.nav.opened[key] = true
 		}
 	}
 	n := pendingFor(w, ag.ID)
@@ -168,18 +174,14 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, v *treeView, ag client.Agent, d
 			// No mark for the permission mode here: beside the state's dot
 			// a gold diamond on most rows read as noise (the mode shows on
 			// the conversation's composer).
-			// Folded, a row speaks for those under it too: how many, and
-			// the most urgent state among them.
+			// Folded, a row speaks for those under it too: the approvals,
+			// and the most urgent state among them.
 			folded := !open && len(ch) > 0
-			all, worst := n, ag.Shown()
-			var below []client.Agent
+			all, worst := n, a.MarkOf(ag)
 			if folded {
-				below = descendants(ag.ID, kids)
-				for _, x := range below {
+				for _, x := range descendants(ag.ID, kids) {
 					all += pendingFor(w, x.ID)
-					if urgency(x.Shown()) > urgency(worst) {
-						worst = x.Shown()
-					}
+					worst = max(worst, a.MarkOf(x))
 				}
 			}
 			// "＋" (add an agent under it) and the "…" show on hover (the
@@ -199,18 +201,13 @@ func (a *App) agentRow(c *ui.Context, k *Tokens, v *treeView, ag client.Agent, d
 			if mb := a.NodeMenuButton(c, node, 18); !row.Hovered() && !mb.Hovered() && !mb.Focused() {
 				mb.Opacity(0).Width(0).Margin(0, 0, 0, -6)
 			}
-			if folded && !row.Hovered() {
-				Count(c, len(below)).Tooltip(T("{0} under it", len(below)))
-			}
 			switch {
 			case all > 0:
 				Badge(c, all, 16).Tooltip(T("Awaiting approval · {0}", all))
 			case ag.Offline && !folded:
 				Dot(c, k.Orange, 7) // its machine is away
-			case folded:
-				StatusDot(c, worst, 7)
 			default:
-				AgentDot(c, ag, 7) // an asleep member's quiet dot (cleanwt.go)
+				StateMark(c, worst, 7)
 			}
 		})
 		// The conversation shown is in view whenever the route changes.

@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
@@ -20,12 +21,19 @@ func useDesktopPlugins() {
 		return
 	}
 	useUpdateMirror() // dl.paddock.ing, else GitHub (updatemirror.go)
-	mygo.Use(updater.Plugin)
+	// Hourly, not the plugin's daily: a release is fixed and followed
+	// within hours, and a day's wait left people a version behind (and so
+	// on the whole archive, with no delta from theirs). The feed is a
+	// small JSON on the mirror's CDN.
+	mygo.Use(updater.New(updater.Options{Interval: updateEvery}))
 	if runtime.GOOS != "darwin" {
 		// No menu bar, not even MyGo's default one (see setAppMenu).
 		mygo.App.SetMenu(nil)
 	}
 }
+
+// updateEvery is how often the app looks for a new release.
+const updateEvery = time.Hour
 
 func checkShellUpdate() error {
 	if isPhone() {

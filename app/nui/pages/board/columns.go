@@ -373,12 +373,15 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSum
 				if a.Asleep || a.Status == client.StatusStopped {
 					m.Opacity(.55)
 				}
-				col := nui.StatusColor(c, a.Shown())
+				mark := p.App.MarkOf(a)
 				if len(client.AttentionForSession(w, a.ID)) > 0 {
-					col = k.Orange
+					mark = nui.MarkWaiting
+				}
+				if mark == nui.MarkNone {
+					return
 				}
 				kit.Fill(ui.Box(c).Absolute().Right(-2).Bottom(-2).Size(9, 9), over(k.FrostBG, k.WindowTint.Alpha(1)), 4.5).Center().
-					Children(func() { nui.Dot(c, col, 6) })
+					Children(func() { nui.StateMark(c, mark, 6) })
 			})
 			if b.Clicked() {
 				nui.OpenAgent(p.App, a, nui.CmdClick(b))

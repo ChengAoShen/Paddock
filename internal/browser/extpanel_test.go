@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -207,6 +208,8 @@ func TestPanelHubAllowlist(t *testing.T) {
 		{method: "PUT", path: "/panel/hub/browser/settings", body: `{"agents":true}`},
 		{path: "/panel/hub/sessions/s1/files"},
 		{method: "DELETE", path: "/panel/hub/conversations/s1"},
+		{method: "POST", path: "/panel/hub/sessions/s1/resume"},
+		{method: "POST", path: "/panel/hub/sessions/s1/view", body: `{"view":"terminal"}`},
 		{method: "POST", path: "/panel/hub/snapshot"},
 		{path: "/panel/hub/sessions/s1/../../teams"},
 		{path: "/panel/hub/sessions%2Fs1%2F..%2F..%2Fteams"},
@@ -221,6 +224,57 @@ func TestPanelHubAllowlist(t *testing.T) {
 		if hub.called(c) {
 			t.Errorf("refused route %s reached the Hub", c)
 		}
+	}
+}
+
+// A message to a stopped conversation resumes it first, and one in
+// terminal mode comes back to the conversation, as in the app (there is no
+// Resume: a message resumes).
+func TestPanelPromptResumes(t *testing.T) {
+	eb, _, tok := startPanel(t)
+	var mu sync.Mutex
+	state := map[string]string{"s-stopped": "stopped", "s-term": "terminal"}
+	var got []string
+	fake := http.NewServeMux()
+	fake.HandleFunc("POST /v1/sessions/{id}/prompt", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		switch state[id] {
+		case "terminal":
+			writeErr(w, http.StatusBadRequest, errors.New("session "+id+" is in terminal mode; switch it back to conversation mode first"))
+		case "stopped":
+			writeErr(w, http.StatusBadRequest, errors.New("session "+id+" is not running; resume it first"))
+		default:
+			got = append(got, id+" "+string(b))
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": "q1"})
+		}
+	})
+	fake.HandleFunc("POST /v1/sessions/{id}/view", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		state[r.PathValue("id")] = "stopped" // out of terminal mode, the agent is not running yet
+		mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{})
+	})
+	fake.HandleFunc("POST /v1/sessions/{id}/resume", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		state[r.PathValue("id")] = "idle"
+		mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{})
+	})
+	eb.SetHub(func() http.Handler { return fake }, "")
+	for _, id := range []string{"s-stopped", "s-term"} {
+		code, body := doPanel(t, eb, panelReq{method: "POST", path: "/panel/hub/sessions/" + id + "/prompt",
+			body: `{"text":"hi"}`, origin: extOrigin, token: tok})
+		if code != http.StatusOK || !strings.Contains(body, `"ok":true`) {
+			t.Errorf("%s: %d %s", id, code, body)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{`s-stopped {"text":"hi"}`, `s-term {"text":"hi"}`}; !slices.Equal(got, want) {
+		t.Errorf("prompts the Hub took: %q, want %q", got, want)
 	}
 }
 

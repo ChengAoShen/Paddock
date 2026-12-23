@@ -266,6 +266,22 @@ func (g *gview) saveDraft() {
 // first.
 func (g *gview) launchDrafts(ids []string) {
 	s := g.s
+	// A launch under way is not asked for again (a second click while the
+	// program starts made a second agent; the Hub refuses it too).
+	if s.launching == nil {
+		s.launching = map[string]bool{}
+	}
+	var fresh []string
+	for _, id := range ids {
+		if !s.launching[id] {
+			s.launching[id] = true
+			fresh = append(fresh, id)
+		}
+	}
+	if len(fresh) == 0 {
+		return
+	}
+	ids = fresh
 	var pending *client.Draft
 	if e := &s.ed; e.Dirty() {
 		cp := e.Local
@@ -277,7 +293,13 @@ func (g *gview) launchDrafts(ids []string) {
 				return err
 			}
 		}
-		return ops.LaunchDrafts(ctx, ids)
+		err := ops.LaunchDrafts(ctx, ids)
+		g.p.App.Update(func() {
+			for _, id := range ids {
+				delete(s.launching, id)
+			}
+		})
+		return err
 	}, func() {
 		for _, id := range ids {
 			if s.selected == id {

@@ -92,7 +92,7 @@ func (m *InboxMarks) Open(id string, t time.Time) {
 	if m.Opened == nil {
 		m.Opened = map[string]int64{}
 	}
-	m.Opened[id] = t.UnixMilli()
+	m.Opened[id] = max(m.Opened[id], t.UnixMilli())
 }
 
 // Prune forgets the marks of sessions the workspace no longer has, and
@@ -210,9 +210,10 @@ func Inbox(w *Workspace, m InboxMarks, now time.Time) []InboxItem {
 			it.Reason, it.Detail, it.Time = InboxMessage, Preview(said.Text), said.Time
 			events = append(events, it)
 		}
-		if (a.Status == StatusIdle || a.Status == StatusDone) && a.Turns > 0 && Matters(w, a) && now.Sub(a.Updated) < inboxRecent {
+		over := TurnOver(a)
+		if (a.Status == StatusIdle || a.Status == StatusDone || a.Asleep) && !a.Background && a.Turns > 0 && Matters(w, a) && now.Sub(over) < inboxRecent {
 			it := base
-			it.Reason, it.Detail, it.Time = InboxFinished, a.Activity, a.Updated
+			it.Reason, it.Detail, it.Time = InboxFinished, a.Activity, over
 			events = append(events, it)
 		}
 		for _, it := range events {

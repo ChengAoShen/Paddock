@@ -22,7 +22,7 @@ func TestSidebarPagesGroups(t *testing.T) {
 	tt := ui.NewTester(a.View, 1440, 900)
 	tt.Frame()
 	var ys []float32
-	for _, s := range []string{"Work", "Overview", "Team board", "Conversations", "Plan", "Deliverables",
+	for _, s := range []string{"Work", "Overview", "Team board", "Plan", "Deliverables",
 		"Resources", "Quotas", "Agent programs", "Extensions", "Devices", "Settings"} {
 		r, ok := tt.Find(s)
 		if !ok {

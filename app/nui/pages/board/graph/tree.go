@@ -48,9 +48,16 @@ func treeBlock(inp *Input, tid string, list []*client.Agent, rk string, show map
 	default:
 		dflt = anyLively
 	}
+	members := 0
+	for _, a := range list {
+		if a.Role != client.RoleSubagent && a.BgTask == "" {
+			members++
+		}
+	}
+	solo := members <= 1 && !drafting // a draft's tree keeps its head, with Launch
 	open, ok := inp.Fold["g:"+base]
-	if !ok {
-		open = dflt
+	if !ok || solo {
+		open = dflt || solo
 	}
 	title := tid
 	if task != nil {
@@ -60,7 +67,7 @@ func treeBlock(inp *Input, tid string, list []*client.Agent, rk string, show map
 		title = n
 	}
 	tree := &Group{Key: tk, Level: "tree", Title: title, Status: statusOf(list, approvals), Collapsed: !open,
-		Agents: list, TaskID: tid, Pinned: slices.Contains(inp.PinTop, base)}
+		Agents: list, TaskID: tid, Pinned: slices.Contains(inp.PinTop, base), Solo: solo}
 	for _, a := range list {
 		tree.Approvals += approvals[a.ID]
 		tree.Cost += a.CostUSD
@@ -537,8 +544,12 @@ func treeBlock(inp *Input, tid string, list []*client.Agent, rk string, show map
 	// The head's room is over the topmost card wherever it is: a card
 	// put above its own place (a new draft, where the person clicked; a
 	// drag) took the tree's top with it, and the head sat on the card.
-	B.minY = min(B.minY-treeHead, 0)
-	if lr {
+	if solo {
+		B.minY = min(B.minY, treeHead) // no head: the card is the top
+	} else {
+		B.minY = min(B.minY-treeHead, 0)
+	}
+	if lr && !solo {
 		B.maxX += 64 // room for the message arcs on the right
 	}
 	tree.X, tree.Y, tree.W, tree.H = B.minX, B.minY, B.maxX-B.minX, B.maxY-B.minY

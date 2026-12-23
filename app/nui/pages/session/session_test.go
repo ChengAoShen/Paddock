@@ -449,7 +449,7 @@ func TestPhoneLayout(t *testing.T) {
 	a, _ := newApp(t, "/session/a-backend", true)
 	tt := ui.NewTester(a.PhoneView("/session/a-backend"), 402, 874)
 	tt.Frame()
-	for _, s := range []string{"Back", "Chat", "Changes", "Add photos", "Attach files"} {
+	for _, s := range []string{"Back", "Chat", "Changes", "Attach"} {
 		if !tt.HasText(s) {
 			if _, ok := tt.Find(s); !ok {
 				t.Errorf("no %q on the phone: %q", s, tt.Texts())
@@ -473,6 +473,78 @@ func TestPhoneLayout(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("Checkpoints") {
 		t.Errorf("no changes tab: %q", tt.Texts())
+	}
+}
+
+// A phone attaches by one "+": its sheet has Camera, Photos and Files, and
+// no picture or paperclip buttons are left. Camera takes a photo, Photos
+// opens the library; a video attached says the agents cannot watch it.
+func TestPhoneAttachMenu(t *testing.T) {
+	picked, captured := make(chan bool, 1), make(chan bool, 1)
+	pick, capture := nui.PickFiles, nui.CapturePhoto
+	t.Cleanup(func() { nui.PickFiles, nui.CapturePhoto = pick, capture })
+	nui.PickFiles = func(images bool) ([]string, error) { picked <- images; return nil, nil }
+	nui.CapturePhoto = func() (string, error) { captured <- true; return "", nil }
+
+	a, _ := newApp(t, "/session/a-backend", true)
+	tt := ui.NewTester(a.PhoneView("/session/a-backend"), 402, 874)
+	tt.Frame()
+	for _, s := range []string{"Add photos", "Attach files", "Attach images or files"} {
+		if _, ok := tt.Find(s); ok {
+			t.Errorf("%q is still on the phone", s)
+		}
+	}
+	open := func() {
+		t.Helper()
+		if err := tt.Click("Attach"); err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			tt.Frame()
+		}
+	}
+	open()
+	for _, s := range []string{"Camera", "Photos", "Files"} {
+		r, ok := tt.Find(s)
+		if !ok {
+			t.Fatalf("no %q in the attach menu: %q", s, tt.Texts())
+		}
+		if r.Y < 874-260 {
+			t.Errorf("%q is at y=%v, not in a sheet at the bottom", s, r.Y)
+		}
+	}
+	wait := func(ch chan bool, what string) bool {
+		t.Helper()
+		select {
+		case v := <-ch:
+			return v
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s was not asked for", what)
+			return false
+		}
+	}
+	if err := tt.Click("Camera"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	wait(captured, "the camera")
+	open()
+	if err := tt.Click("Photos"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !wait(picked, "the photo library") {
+		t.Error("Photos opened the files, not the photo library")
+	}
+
+	ats := &pageStateOf(a).states["a-backend"].comp.ats
+	ats.Add(nui.NewAttachment("IMG_0001.MOV", []byte("\x00\x00\x00\x14ftypqt  ")))
+	tt.Frame()
+	if ats.List[0].Image() {
+		t.Error("a video was attached as an image")
+	}
+	if !tt.HasText("Video: sent as a file; agents can't watch it") {
+		t.Errorf("no line under the video: %q", tt.Texts())
 	}
 }
 

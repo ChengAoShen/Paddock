@@ -122,13 +122,15 @@ func searchNow(a *nui.App) (string, int, int) {
 // SearchQuery reports the active Graph search string ("" when none).
 func SearchQuery(a *nui.App) string { return pageStateOf(a).searchQ }
 
-// FilterAsleep hides sleeping agents on the Graph when showAsleep is false,
-// while preserving any sleeping agent that has pending Attention or an active
-// (non-sleeping) descendant so no live child is ever orphaned. A team whose
-// agents are all asleep is not hidden: it is kept whole and named in
-// stopped (agent ids), which the Graph draws in one Stopped region, folded
-// until opened (StoppedRegion). hidden counts the sleeping agents left out
-// of teams that still work.
+// FilterAsleep leaves idle members off the Graph unless showAsleep (the
+// Layout menu's "Show idle members", off by default). Idle is quiet: no
+// turn going, nothing waiting for the person, no error, no background
+// task. A team's lead (an agent under no other) always stays, so every
+// project and team keeps its place even when nobody in it works (its
+// region reads idle, regionHead); an idle member with a working one under
+// it stays too. Nothing goes to a region of its own: stopped is always
+// nil (the Stopped region is gone, 0.0.26). hidden counts who was left
+// out.
 func FilterAsleep(all []client.Agent, attn []client.AttentionItem, showAsleep bool) (kept []client.Agent, stopped map[string]bool, hidden int) {
 	if showAsleep || len(all) == 0 {
 		return all, nil, 0
@@ -145,7 +147,8 @@ func FilterAsleep(all []client.Agent, attn []client.AttentionItem, showAsleep bo
 	}
 	keep := make(map[string]bool, len(all))
 	for _, a := range all {
-		if !nui.Sleeping(a) || attnIDs[a.ID] {
+		_, under := byID[a.ParentID]
+		if !under || !IdleMember(a) || attnIDs[a.ID] {
 			keep[a.ID] = true
 			for pid, guard := a.ParentID, len(all); pid != "" && guard > 0; guard-- {
 				if keep[pid] {
@@ -160,35 +163,33 @@ func FilterAsleep(all []client.Agent, attn []client.AttentionItem, showAsleep bo
 			}
 		}
 	}
-	// A team is its task; an agent in none is a team of its own.
-	team := func(a client.Agent) string {
-		if a.TaskID != "" {
-			return "t:" + a.TaskID
-		}
-		return "a:" + a.ID
-	}
-	working := map[string]bool{}
-	for _, a := range all {
-		if keep[a.ID] {
-			working[team(a)] = true
-		}
-	}
 	kept = make([]client.Agent, 0, len(all))
 	for _, a := range all {
-		switch {
-		case keep[a.ID]:
+		if keep[a.ID] {
 			kept = append(kept, a)
-		case !working[team(a)]:
-			if stopped == nil {
-				stopped = map[string]bool{}
-			}
-			stopped[a.ID] = true
-			kept = append(kept, a)
-		default:
+		} else {
 			hidden++
 		}
 	}
-	return kept, stopped, hidden
+	return kept, nil, hidden
+}
+
+// IdleMember: an agent that does nothing now and wants nothing of the
+// person (idle, done, asleep or stopped, no items waiting, no background
+// task). Drafts, planned members, background tasks and finished
+// sub-agents (their "+n done" chip) are never idle members.
+func IdleMember(a client.Agent) bool {
+	if a.Draft || a.Planned || a.BgTask != "" || a.Ended || a.HandedTo != "" {
+		return false
+	}
+	if a.Waiting > 0 || a.Background || client.Busy(a.State) {
+		return false
+	}
+	switch a.Shown() {
+	case client.StatusRunning, client.StatusStarting, client.StatusWaiting, client.StatusError, client.StatusQueued:
+		return false
+	}
+	return true
 }
 
 type hitRef struct{ id, group string }

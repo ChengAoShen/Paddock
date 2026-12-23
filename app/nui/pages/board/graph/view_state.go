@@ -125,6 +125,8 @@ type dragState struct {
 }
 
 type state struct {
+	// launching are the drafts whose launch is under way (launchDrafts).
+	launching map[string]bool
 	// sizeTries counts the builds in a row that found the graph with no
 	// size yet (view.go): each asks for another a moment later, up to
 	// sizeTriesMax.

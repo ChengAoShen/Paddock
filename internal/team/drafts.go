@@ -224,6 +224,41 @@ func (h *Hub) LaunchDrafts(ctx context.Context, req LaunchRequest) (LaunchResult
 		}
 		return n
 	}
+	// A draft another launch is starting is left to it: claimed here, so
+	// it is never started twice.
+	h.launchMu.Lock()
+	if h.launching == nil {
+		h.launching = map[string]bool{}
+	}
+	var mine []string
+	for id := range want {
+		if h.launching[id] {
+			delete(want, id)
+			continue
+		}
+		h.launching[id] = true
+		mine = append(mine, id)
+	}
+	h.launchMu.Unlock()
+	// One a launch that ended meanwhile started is a draft no more.
+	if now, err := h.db.Drafts(); err == nil {
+		still := map[string]bool{}
+		for _, d := range now {
+			still[d.ID] = true
+		}
+		for id := range want {
+			if !still[id] {
+				delete(want, id)
+			}
+		}
+	}
+	defer func() {
+		h.launchMu.Lock()
+		for _, id := range mine {
+			delete(h.launching, id)
+		}
+		h.launchMu.Unlock()
+	}()
 	var order []store.Draft
 	for _, d := range all {
 		if want[d.ID] {

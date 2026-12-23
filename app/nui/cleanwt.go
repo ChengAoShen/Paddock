@@ -54,18 +54,6 @@ func MergeText(ag client.Agent) string {
 	return T("Waiting to merge")
 }
 
-// AgentDot is an agent's status dot: an asleep member's is the quiet
-// filled dot of finished work, not the ring of a stopped one.
-func AgentDot(c *ui.Context, ag client.Agent, size float32) ui.Element {
-	if ag.Asleep {
-		return Dot(c, Tok(c).Gray, size).Tooltip(AsleepText(ag))
-	}
-	if ag.Background {
-		return StatusDot(c, client.StatusRunning, size).Tooltip(T("Running in the background"))
-	}
-	return StatusDot(c, ag.Shown(), size)
-}
-
 // cleanState is the App's state of the clean dialog.
 type cleanState struct {
 	open    bool

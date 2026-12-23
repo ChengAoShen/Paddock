@@ -235,7 +235,7 @@ func TestDomainFiveSchedule(t *testing.T) {
 func TestDomainFiveStartAndSidebar(t *testing.T) {
 	_, b, tt, _ := domainFive(t, "/settings", false)
 	settle(tt)
-	for _, label := range []string{"Overview", "Plan", "Conversations", "Team board", "Deliverables", "Quotas", "Extensions", "Devices", "Agent programs", "Projects"} {
+	for _, label := range []string{"Overview", "Plan", "Team board", "Deliverables", "Quotas", "Extensions", "Devices", "Agent programs", "Projects"} {
 		domainTexts(t, tt, label)
 	}
 	if _, ok := tt.AccessByRole(ui.RoleSwitch, "Use Overview as home page"); ok {

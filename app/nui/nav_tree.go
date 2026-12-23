@@ -131,6 +131,21 @@ func (a *App) projectHead(c *ui.Context, k *Tokens) {
 	a.sectionHead(c, k, "s:projects", T("Projects"), len(need), func() {
 		if !a.nav.closed["s:projects"] {
 			a.treeFilterBox(c, k) // in the head's own row, before the ＋
+			// Every conversation (search in their text, the archived ones,
+			// importing): the page the sidebar's "Conversations" entry
+			// was, now that the tree below is the conversations. The
+			// filter box, open, has the row.
+			if !a.nav.searching && a.nav.filter == "" {
+				all := ui.ButtonBase(c).Size(16, 16).Radius(4).Center().Shrink(0).TextColor(k.Text3).
+					Label(T("All conversations")).Tooltip(T("All conversations: search their text, archived, import"))
+				if all.Hovered() {
+					all.Background(k.Hover).TextColor(k.Text)
+				}
+				all.Children(func() { Icon(c, "bubble.left.and.bubble.right", 11) })
+				if all.Clicked() {
+					a.Router.Push("/sessions")
+				}
+			}
 		}
 		b := ui.ButtonBase(c).Size(16, 16).Radius(4).Center().TextColor(k.Text3).Label(T("Start agents in a project")).Tooltip(T("Start agents in a project"))
 		if b.Hovered() {

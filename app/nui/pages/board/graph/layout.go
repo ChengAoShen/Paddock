@@ -161,6 +161,10 @@ type Group struct {
 	Trees      int
 	Pinned     bool
 	Big        bool
+	// Solo: a tree of one agent (with its sub-agents): its card is the
+	// tree, always open, with no title of its own over it (it said the
+	// same name twice, and opened in two steps).
+	Solo bool
 }
 
 // Rect is a rectangle in world coordinates.

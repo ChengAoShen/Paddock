@@ -1,6 +1,7 @@
 package nui_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -22,22 +23,30 @@ func TestGraphHidesIdleMembers(t *testing.T) {
 		if graph.CurrentPrefs(a).ShowAsleep {
 			t.Fatal("ShowAsleep should default to false")
 		}
-		// Open Layout popover and verify Show asleep option is present with count.
-		if err := tt.Click("Layout"); err != nil {
-			t.Fatalf("open layout menu: %v", err)
-		}
-		settle(tt)
-		if !tt.HasText("Show 1 idle members") && !tt.HasText("Show idle members") {
-			t.Fatalf("expected Show asleep toggle in Layout menu, got %q", tt.Texts())
-		}
-		if err := tt.Click("Show 1 idle members"); err != nil {
-			if err2 := tt.Click("Show idle members"); err2 != nil {
-				t.Fatalf("click show asleep failed: %v / %v", err, err2)
+		// The line at the graph's foot says how many and shows them;
+		// shown, it hides them again. Every team's lead stays either way.
+		hiddenLine := false
+		for _, x := range tt.Texts() {
+			if strings.HasSuffix(x, " idle members hidden") {
+				hiddenLine = true
 			}
 		}
+		if !hiddenLine {
+			t.Fatalf("no idle members line: %q", tt.Texts())
+		}
+		if err := tt.Click("Show"); err != nil {
+			t.Fatal(err)
+		}
 		settle(tt)
-		if !graph.CurrentPrefs(a).ShowAsleep {
-			t.Fatal("expected ShowAsleep to become true after toggling")
+		if !graph.CurrentPrefs(a).ShowAsleep || !tt.HasText("Idle members shown") {
+			t.Fatal("Show did not show the idle members")
+		}
+		if err := tt.Click("Hide"); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		if graph.CurrentPrefs(a).ShowAsleep {
+			t.Fatal("Hide did not hide them")
 		}
 	})
 }

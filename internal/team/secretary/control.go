@@ -567,7 +567,8 @@ func (svc *Svc) secControlRead(me store.Session, tool string, args json.RawMessa
 		}
 		return team.JSONResult(out), nil
 	case "list_reports":
-		ds, err := svc.h.Store().Delegations(store.DelegationQuery{Team: a.Team, Reported: true, Limit: clampLimit(a.Limit, 30, 100)})
+		// The person's own reports: a teammate's went to its lead.
+		rs, err := svc.h.PersonReports(a.Team, clampLimit(a.Limit, 30, 100))
 		if err != nil {
 			return mcpbus.Result{}, err
 		}
@@ -582,7 +583,7 @@ func (svc *Svc) secControlRead(me store.Session, tool string, args json.RawMessa
 			By      string   `json:"by,omitempty"`
 		}
 		var out []row
-		for _, r := range svc.h.ReportViews(ds) {
+		for _, r := range rs {
 			out = append(out, row{ID: r.ID, Agent: r.Name, Session: r.Session, Status: r.Status, Lines: r.Lines,
 				Task: team.Clip(team.FirstLine(r.Task, 200), 200), Project: r.ProjectName, By: r.ByName})
 		}

@@ -25,6 +25,7 @@ type treeTask struct {
 type treeProject struct {
 	id, name string
 	tasks    []treeTask
+	mark     string // the folder is gone or away (nui.ProjectMark)
 }
 
 // phoneTree groups the workspace's live conversations by project and task:
@@ -50,7 +51,7 @@ func phoneTree(w *client.Workspace) []treeProject {
 		return len(out) - 1
 	}
 	for _, pr := range w.Projects {
-		add(pr.ID, pr.Name)
+		out[add(pr.ID, pr.Name)].mark = nui.ProjectMark(pr)
 	}
 	for _, t := range nui.SortTasks(w) {
 		agents := byTask[t.ID]
@@ -98,7 +99,10 @@ func phoneTreeView(c *ui.Context, p *nui.Page, w *client.Workspace) {
 	for _, pr := range tree {
 		ui.Row(c.Key("proj:"+pr.id)).Gap(6).AlignItems(ui.Center).Padding(10, 4, 0, 4).Children(func() {
 			nui.Icon(c, "folder", 15).TextColor(k.Text3)
-			ui.Text(c, pr.name).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text3).SingleLine()
+			ui.Text(c, pr.name).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text3).SingleLine().Shrink(1)
+			if pr.mark != "" {
+				nui.Pill(c, pr.mark, nui.ToneWarn)
+			}
 		})
 		nui.Card(c.Key("card:" + pr.id)).Children(func() {
 			for _, t := range pr.tasks {
@@ -130,7 +134,7 @@ func taskRow(c *ui.Context, p *nui.Page, w *client.Workspace, t treeTask) {
 			}
 			ui.Text(c, sub).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
 		})
-		treeTrail(c, w, lead)
+		treeTrail(c, p, w, lead)
 	})
 	if b.Clicked() && !nui.Beside(p.App, b, lead.ID) {
 		p.Go("/session/" + lead.ID)
@@ -147,18 +151,18 @@ func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, a client.Agent) 
 	b.Children(func() {
 		nui.Mark(c, a.Icon, a.ProgramName, 20)
 		ui.Text(c, name).FontSize(14).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0)
-		treeTrail(c, w, a)
+		treeTrail(c, p, w, a)
 	})
 	if b.Clicked() && !nui.Beside(p.App, b, a.ID) {
 		p.Go("/session/" + a.ID)
 	}
 }
 
-// treeTrail is a row's end: how many wait for the person, else its dot.
-func treeTrail(c *ui.Context, w *client.Workspace, a client.Agent) {
+// treeTrail is a row's end: how many wait for the person, else its mark.
+func treeTrail(c *ui.Context, p *nui.Page, w *client.Workspace, a client.Agent) {
 	if n := len(client.AttentionForSession(w, a.ID)); n > 0 {
 		nui.Badge(c, n, 20).Tooltip(nui.T("Needs your attention · {0}", n))
 		return
 	}
-	nui.StatusDot(c, a.Status, 8)
+	p.App.AgentMark(c, a, 8)
 }

@@ -71,6 +71,10 @@ type TabInfo struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	URL   string `json:"url"`
+	// Target is the tab's CDP target id, which the extension reports next
+	// to Chrome's tab id (ID): Playwright takes a page's target id for its
+	// main frame's id, so the bridge names tabs to it by this one.
+	Target string `json:"targetId,omitempty"`
 }
 
 // API serves the browser of a Paddock home over HTTP.

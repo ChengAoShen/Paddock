@@ -4,6 +4,7 @@ package home
 import (
 	"cmp"
 	"context"
+	"github.com/egoist/mygo/ui/markdown"
 	"strings"
 	"time"
 
@@ -21,9 +22,13 @@ func init() {
 type state struct {
 	// comp is the line to the Secretary Bot (the shared compact composer):
 	// its Text is the draft.
-	comp     nui.MiniComposer
-	sending  bool
-	chat     ui.ListState // the Bot widget's messages
+	comp    nui.MiniComposer
+	sending bool
+	chat    ui.ListState // the Bot widget's messages
+	// md draws what the Bot said as Markdown (tables, lists, code); mdTok
+	// is the tokens its theme was made for.
+	md       markdown.Options
+	mdTok    *nui.Tokens
 	proposal *botProposal
 	// gallery is the add-widget dialog (sheet on a phone) while open.
 	gallery galleryState

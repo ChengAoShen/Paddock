@@ -172,8 +172,8 @@ func (b *Browser) ShowClickRipple(ctx context.Context, x, y float64) {
 // (window.__paddockStopped). If set on any tab, Stop() is persisted so all
 // sessions immediately observe the stop.
 func (b *Browser) CheckPageStopped(ctx context.Context) bool {
-	if b.Stopped() {
-		return true
+	if b.Stopped() || b.Settings.EffectiveMode() == ModeExtension {
+		return b.Stopped() // the extension reports its Stop to the Hub, which keeps the flag
 	}
 	tabs, err := b.Tabs(ctx)
 	if err != nil || len(tabs) == 0 {
@@ -193,7 +193,14 @@ func (b *Browser) CheckPageStopped(ctx context.Context) bool {
 	return false
 }
 
+// evalOnTabs runs expr in every tab of Paddock's own browser. In the
+// extension mode it runs nothing: the extension draws the overlay itself
+// (content.js) and owns Stop and Resume, and evaluating here would attach
+// its debugger to every tab of the group and redraw its pill.
 func (b *Browser) evalOnTabs(ctx context.Context, expr string) {
+	if b.Settings.EffectiveMode() == ModeExtension {
+		return
+	}
 	tabs, err := b.Tabs(ctx)
 	if err != nil || len(tabs) == 0 {
 		return

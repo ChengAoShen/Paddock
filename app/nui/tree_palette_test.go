@@ -57,8 +57,8 @@ func TestPaletteRecentProjectsSubAgents(t *testing.T) {
 	}
 }
 
-// A folded agent row says how many are under it and the most urgent state
-// among them: the approvals waiting under it.
+// A folded agent row says the most urgent state among those under it, the
+// approvals waiting under it; not how many there are.
 func TestFoldedRowShowsBelow(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
@@ -93,7 +93,7 @@ func TestFoldedRowShowsBelow(t *testing.T) {
 			n++
 		}
 	}
-	if n != 2 { // six under it; six approvals waiting under it
+	if n != 1 { // six approvals waiting under it, no count of members
 		t.Fatalf("folded row %q", row)
 	}
 }

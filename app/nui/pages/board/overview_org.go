@@ -237,7 +237,7 @@ func orgWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 					if waiting > 0 {
 						nui.Badge(c, waiting, 16)
 					} else {
-						nui.AgentDot(c, lead, 7)
+						p.App.AgentMark(c, lead, 7)
 					}
 				},
 				click: open(lead)})
@@ -292,7 +292,7 @@ func orgWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 							mini(c, lead)
 							ui.Text(c, cmp.Or(lead.Name, nui.T("Lead"))).FontSize(nui.FSSm).FontWeight(650).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
 							ui.Spacer(c)
-							nui.AgentDot(c, lead, 7)
+							p.App.AgentMark(c, lead, 7)
 						})
 						kit.Faint(c, cmp.Or(client.StepOf(lead), lead.Activity, lead.TaskDesc))
 					})
@@ -315,7 +315,7 @@ func orgWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 						if n := aps[a.ID]; n > 0 {
 							nui.Badge(c, n, 16)
 						} else {
-							nui.AgentDot(c, a, 7)
+							p.App.AgentMark(c, a, 7)
 						}
 					},
 					click: open(a)})

@@ -385,6 +385,14 @@ func StateSpans(a Agent, from, now time.Time) []StateSpan {
 		spans = []Span{sp}
 	}
 	for i, sp := range spans {
+		if sp.Start.IsZero() {
+			// No start known (a sub-agent the program reports without
+			// one): from the agent's own start, else nothing; never a bar
+			// from the range's far edge.
+			if sp.Start = a.Started; sp.Start.IsZero() {
+				continue
+			}
+		}
 		end := sp.End
 		if end.IsZero() {
 			end = now

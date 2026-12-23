@@ -612,6 +612,9 @@ func teamRow(c *ui.Context, p *nui.Page, r tlRowT, total float32, headBG ui.Colo
 			}
 		}
 	}
+	// The row says the title (and a deadline); the time worked, waited
+	// and the cost are in its tooltip: a line of them under every team
+	// made the column hard to read.
 	parts := []string{nui.T("Worked {0}", elapsed(work))}
 	// Its deadline (a plan event bound to it: the new-task menu's
 	// 截止时间), first: the ruler ends at now, the deadline lies ahead.
@@ -627,6 +630,10 @@ func teamRow(c *ui.Context, p *nui.Page, r tlRowT, total float32, headBG ui.Colo
 	}
 	line := strings.Join(parts, " · ")
 	title := r.sum.Task.Title
+	dueText := ""
+	if hasDue {
+		dueText = nui.T("Due {0}", nui.RunTime(due.DeadlineAt, !sameWeek(due.DeadlineAt, now)))
+	}
 	ui.Row(c.Key("t" + r.key)).Reverse().Height(tlRow).Children(func() {
 		ui.Box(c).Width(total).Height(tlRow).Shrink(0).ZIndex(-1).BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline.Alpha(float32(k.Hairline.A) / 255 * .6))
 		h := ui.ButtonBase(c).Width(tlHead).Height(tlRow).Shrink(0).Padding(0, 12, 0, 16).Gap(6).Justify(ui.Start).Sticky().Left(0).ZIndex(3).
@@ -635,13 +642,13 @@ func teamRow(c *ui.Context, p *nui.Page, r tlRowT, total float32, headBG ui.Colo
 			h.Background(over(k.Hover, headBG))
 		}
 		h.Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, title).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text2).SingleLine()
-				lt := ui.Text(c, line).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine()
-				if hasDue && due.DeadlineAt.Before(now.Add(2*time.Hour)) {
-					lt.TextColor(k.OrangeFG) // due soon, or past it
+			ui.Text(c, title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text2).SingleLine().Shrink(1).MinWidth(0)
+			if dueText != "" {
+				dt := ui.Text(c, dueText).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Shrink(0)
+				if due.DeadlineAt.Before(now.Add(2 * time.Hour)) {
+					dt.TextColor(k.OrangeFG) // due soon, or past it
 				}
-			})
+			}
 		})
 		if h.Clicked() && r.sum.Lead != "" {
 			nui.OpenAgentID(p.App, r.sum.Lead, nui.CmdClick(h))
@@ -676,7 +683,7 @@ func quietRow(a *nui.App, c *ui.Context, r tlRowT, total float32, headBG ui.Colo
 				icon = "chevron.down"
 			}
 			nui.Icon(c, icon, 10).TextColor(k.Text3)
-			ui.Text(c, label).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine().Shrink(1)
+			ui.Text(c, label).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Shrink(1)
 		})
 		if h.Clicked() {
 			pageStateOf(a).tlFold["quiet:"+r.key] = !open
@@ -774,22 +781,20 @@ func lane(c *ui.Context, p *nui.Page, r tlRowT, evs []client.TimelineEvent, tota
 				m.Opacity(.6)
 			}
 			t := ui.Text(c, nui.ClipName(name)).SingleLine().Grow(1).MinWidth(0)
-			switch d {
-			case 0:
-				t.FontSize(nui.FS).FontWeight(600).TextColor(k.Text)
-			case 1:
-				t.FontSize(nui.FS).TextColor(k.Text)
-			default:
-				t.FontSize(nui.FSSm).TextColor(k.Text2)
+			// One size for every row; the lead a little bolder, the
+			// indent says the rest.
+			t.FontSize(nui.FSSm).TextColor(k.Text)
+			if d == 0 {
+				t.FontWeight(600)
 			}
 			if r.ended > 0 {
 				nui.Faint(c, fmt.Sprintf("+%d", r.ended)).Tooltip(nui.SubAgents(r.ended))
 			}
-			col := nui.StatusColor(c, a.Status)
 			if a.Offline {
-				col = k.Gray
+				nui.Dot(c, k.Gray, 7)
+			} else {
+				p.App.AgentMark(c, a, 7)
 			}
-			nui.Dot(c, col, 7)
 		})
 		if h.Clicked() {
 			nui.OpenAgent(p.App, a, nui.CmdClick(h))

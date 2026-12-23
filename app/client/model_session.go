@@ -1,6 +1,7 @@
 package client
 
 import (
+	"strconv"
 	"strings"
 	"time"
 )
@@ -36,6 +37,43 @@ type Deliverable struct {
 	Hidden bool `json:"hidden,omitempty"`
 	// EventID links this deliverable to a scheduled Event when assigned.
 	EventID string `json:"event_id,omitempty"`
+	// Versions are all it had, the oldest first (the Hub keeps a copy of
+	// each). Latest is the newest's number; Version is the one this copy
+	// shows, Latest unless an older one was chosen (DeliverableRef).
+	Versions []DeliverableVersion `json:"versions,omitempty"`
+	Latest   int                  `json:"latest,omitempty"`
+}
+
+// DeliverableVersion is one version of a deliverable.
+type DeliverableVersion struct {
+	N      int       `json:"n"`
+	Time   time.Time `json:"time"`
+	Size   int64     `json:"size,omitempty"`
+	Mime   string    `json:"mime,omitempty"`
+	Source string    `json:"source,omitempty"` // present | auto | image | message | publish
+}
+
+// DeliverableRef is where d's bytes are read from: "dlv:<id>" for its
+// latest version, "dlv:<id>@<n>" for an older one.
+func DeliverableRef(d Deliverable) string {
+	if d.Latest > 0 && d.Version > 0 && d.Version < d.Latest {
+		return "dlv:" + d.ID + "@" + strconv.Itoa(d.Version)
+	}
+	return "dlv:" + d.ID
+}
+
+// dlvRef reads a "dlv:" ref: the id and the version (0, the latest).
+func dlvRef(ref string) (id string, version int, ok bool) {
+	id, ok = strings.CutPrefix(ref, "dlv:")
+	if !ok {
+		return "", 0, false
+	}
+	if i := strings.LastIndexByte(id, '@'); i > 0 {
+		if n, err := strconv.Atoi(id[i+1:]); err == nil {
+			return id[:i], n, true
+		}
+	}
+	return id, 0, true
 }
 
 // SessionDetail is one agent session in full.

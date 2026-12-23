@@ -188,14 +188,14 @@ func expandHome(p string) string {
 // download saves the Hub's copy of a deliverable where the person
 // chooses.
 func download(p *nui.Page, saver nui.FileSaver, d client.Deliverable) {
-	id, name := d.ID, saveName(d)
+	id, name, ref := d.ID, saveName(d), client.DeliverableRef(d)
 	if lf, ok := p.App.Backend().(nui.LocalFiles); ok {
 		// streamed to a temporary file, then copied where the person
 		// chooses: a large video is never read whole into memory
 		key, src := d.ID+"-v"+itoa(d.Version), p.App.Backend().Source()
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), streamTimeout)
-			path, err := client.FetchToTemp(ctx, src, "dlv:"+id, key, name)
+			path, err := client.FetchToTemp(ctx, src, ref, key, name)
 			cancel()
 			to := ""
 			if err == nil {

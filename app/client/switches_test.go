@@ -103,3 +103,25 @@ func TestModelChangeIsNoAccountSwitch(t *testing.T) {
 		t.Fatalf("notices %+v, want only the change within fakeq/fake-1", out)
 	}
 }
+
+// A session whose main conversation and a sub-agent each stay on their
+// own account (for their prompt caches) has no switches; a real one,
+// which the gateway names, still shows.
+func TestNoSwitchBetweenStreams(t *testing.T) {
+	now := time.Now()
+	var routes []gwRoute
+	for i := 0; i < 6; i++ {
+		a, as := "a@x", ""
+		if i%2 == 1 {
+			a, as = "b@x", "sub"
+		}
+		routes = append([]gwRoute{{Time: now.Add(time.Duration(i) * time.Second), Session: "s", AgentSession: as, Model: "opus", Provider: "claude", Account: a, Status: 200, Why: "sticky"}}, routes...)
+	}
+	if _, out := accountSwitches(routes, "s", nil); len(out) != 0 {
+		t.Fatalf("switches between streams: %+v", out)
+	}
+	routes = append([]gwRoute{{Time: now.Add(10 * time.Second), Session: "s", Model: "opus", Provider: "claude", Account: "c@x", Status: 200, Why: "used_up", SwitchedFrom: "a@x"}}, routes...)
+	if _, out := accountSwitches(routes, "s", nil); len(out) != 1 {
+		t.Fatalf("the real switch: %+v", out)
+	}
+}

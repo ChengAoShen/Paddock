@@ -3,6 +3,7 @@ package team
 import (
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -58,10 +59,9 @@ func (h *Hub) agents() []located {
 	}
 	projOf, _ := h.db.SessionProjects()
 	pname := map[string]string{}
-	if ps, err := h.db.Projects(); err == nil {
-		for _, p := range ps {
-			pname[p.ID] = p.Name
-		}
+	ps, _ := h.db.Projects()
+	for _, p := range ps {
+		pname[p.ID] = p.Name
 	}
 	type tt struct{ id, title, project string }
 	tasks := map[string]tt{}
@@ -91,6 +91,9 @@ func (h *Hub) agents() []located {
 			if l.Project == "" {
 				l.Project = t.project
 			}
+		}
+		if l.Project == "" {
+			l.Project = projectByFolder(ps, x.Repo, x.Dir)
 		}
 		l.ProjectName = pname[l.Project]
 		out = append(out, l)
@@ -348,4 +351,28 @@ func (h *Hub) projectSettingsRoutes(mux *http.ServeMux) {
 		v, err := h.SetProjectSettings(r.PathValue("id"), s)
 		Reply(w, v, err)
 	})
+}
+
+// projectByFolder is the project whose folder holds an agent's repository
+// or folder, the deepest one ("" for none), as the board places it: an
+// agent started in a project's subfolder, or recorded with no project, is
+// still that project's (list_agents' project filter found none such).
+func projectByFolder(ps []store.Project, repo, dir string) string {
+	best, depth := "", -1
+	for _, p := range ps {
+		root := filepath.Clean(p.Repo)
+		if p.Repo == "" || root == "/" {
+			continue
+		}
+		for _, f := range []string{repo, dir} {
+			if f == "" {
+				continue
+			}
+			f = filepath.Clean(f)
+			if (f == root || strings.HasPrefix(f, root+string(filepath.Separator))) && len(root) > depth {
+				best, depth = p.ID, len(root)
+			}
+		}
+	}
+	return best
 }

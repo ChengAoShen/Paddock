@@ -81,8 +81,24 @@ func (g *gview) regionHead(gr *Group) {
 			if g.headButton("chevron.down", nui.T("Collapse the region"), fs*.8, false).Clicked() {
 				setFold(g.p.App, "g:"+gr.Key, false)
 			}
+			// A project with nobody at work stays where it is, greyed:
+			// its agents are its own, never moved to a region apart.
+			quiet := len(gr.Agents) > 0
+			for _, a := range gr.Agents {
+				if !IdleMember(*a) || g.approvals[a.ID] > 0 {
+					quiet = false
+					break
+				}
+			}
+			title := k.Text
+			if quiet {
+				title = k.Text3
+			}
 			nui.Icon(c, regionIcon(g.p.App), fs*.95).TextColor(k.Text3)
-			ui.Text(c, gr.Title).FontSize(fs).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1)
+			ui.Text(c, gr.Title).FontSize(fs).FontWeight(600).TextColor(title).SingleLine().MinWidth(0).Shrink(1)
+			if quiet && g.lod != LodFar {
+				ui.Text(c, nui.T("Nobody at work")).FontSize(fs * .85).TextColor(k.Text3).SingleLine().Shrink(0)
+			}
 			if pid := strings.TrimPrefix(baseKey(gr.Key), "p:"); strings.HasPrefix(gr.Key, "p:") && g.canNew() && g.lod != LodFar {
 				// the "＋ New" menu, making things in this project (newmenu.go)
 				label := nui.T("New in {0}", gr.Title)
@@ -177,7 +193,7 @@ func (g *gview) treeHead(gr *Group) {
 			inner.DrawOver(func(p *ui.Painter, rr ui.Rect) { ring(p, rr, 0, nui.RBtn, 2, k.Accent) })
 		}
 		inner.Children(func() {
-			nui.Dot(c, statusColor(k, gr.Status), fs*.5)
+			nui.StateMark(c, g.groupMark(gr), fs*.5)
 			ui.Text(c, gr.Title).FontSize(fs).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1).Tooltip(gr.Title)
 			if g.lod >= LodNormal {
 				g.wfBadge(gr.TaskID, fs*.8)

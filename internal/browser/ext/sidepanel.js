@@ -77,6 +77,14 @@
   }
 
   async function call(path, opts = {}) {
+    // Not paired yet: no Paddock would take the request, so none is sent.
+    if (!conn.token) {
+      await loadConfig();
+      if (!conn.token) {
+        setConn('unauthorized');
+        throw new HTTPError(401, t('unauthorized'));
+      }
+    }
     const init = { method: opts.method || 'GET', headers: { 'X-Paddock-Token': conn.token }, signal: opts.signal };
     if (opts.body !== undefined) {
       init.headers['Content-Type'] = 'application/json';
@@ -91,6 +99,8 @@
       throw new HTTPError(0, t('disconnected'));
     }
     if (res.status === 401 || res.status === 403) {
+      // A new pairing may have stored another token: the next call uses it.
+      await loadConfig();
       setConn('unauthorized');
       throw new HTTPError(res.status, t('unauthorized'));
     }
@@ -225,7 +235,7 @@
 
   function statusBanner() {
     if (conn.state === 'unauthorized') {
-      return el('div', { class: 'card banner' }, el('b', { text: t('unauthorized') }), t('unauthorizedHint'));
+      return el('div', { class: 'card banner' }, el('b', { text: conn.token ? t('unauthorized') : t('notPaired') }), t('unauthorizedHint'));
     }
     return el('div', { class: 'card banner' }, el('b', { text: t('disconnected') }), t('disconnectedHint'),
       el('div', null, el('button', { class: 'btn sm', type: 'button', text: t('retry'), onclick: () => refreshTree() })));

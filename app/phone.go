@@ -67,8 +67,7 @@ func phoneTabList() []phoneTab {
 // The tabs a push or a pairing opens.
 const (
 	tabOverview = iota
-	tabBoard
-	tabConversations
+	tabBoard    // its Teams view has the Inbox and the conversations
 	tabPlan
 	tabMe
 )
@@ -157,6 +156,7 @@ func startPhone() {
 	data.onChange = func() { p.updateBadge() }
 	shell.onTerminal = nil
 	nui.PickFiles = phonePick
+	nui.CapturePhoto = phoneCapture
 	// iOS 26: only the left edge goes back, not a swipe anywhere.
 	navgesture.Apply()
 	// Notifications are asked for once there is a Hub to notify about,
@@ -170,14 +170,19 @@ func startPhone() {
 	}
 }
 
-// phonePick is the composer's pickers on a phone: Add photos opens the
-// photo library (the system's picker, which asks for no permission), not
-// the Files app; Attach files opens Files.
+// phonePick is the composer's pickers on a phone: Photos opens the photo
+// library (the system's picker, which asks for no permission), photos and
+// videos, not the Files app; Files opens Files.
 func phonePick(images bool) ([]string, error) {
 	if images {
-		return imagepicker.Pick(context.Background(), imagepicker.Options{Kind: imagepicker.Images, Limit: -1})
+		return imagepicker.Pick(context.Background(), imagepicker.Options{Kind: imagepicker.Any, Limit: -1})
 	}
 	return mygo.Dialog.Open(mygo.OpenDialogOptions{Multiple: true})
+}
+
+// phoneCapture is the composer's Camera on a phone: a photo taken.
+func phoneCapture() (string, error) {
+	return imagepicker.Capture(context.Background())
 }
 
 // tabWindows are the phone's tab windows as the App's changes build
@@ -280,17 +285,11 @@ func (p *phoneShell) refreshScannerPermission() {
 	}()
 }
 
-// updateBadge: the Board tab has no number; what waits for the person
-// is counted once, on Conversations, where the Inbox is (setInboxBadge).
-func (p *phoneShell) updateBadge() {
-	if p.tabs == nil {
-		return
-	}
-	p.tabs.SetBadge(tabBoard, "")
-}
+// updateBadge: the Board's number is the Inbox's (setInboxBadge).
+func (p *phoneShell) updateBadge() {}
 
-// setInboxBadge shows how many sessions need the person on the
-// Conversations tab, where the inbox is.
+// setInboxBadge shows how many sessions need the person on the Board
+// tab, whose Teams view has the Inbox.
 func (p *phoneShell) setInboxBadge(n int) {
 	if p.tabs == nil {
 		return
@@ -299,7 +298,7 @@ func (p *phoneShell) setInboxBadge(n int) {
 	if n > 0 {
 		label = itoa(n)
 	}
-	p.tabs.SetBadge(tabConversations, label)
+	p.tabs.SetBadge(tabBoard, label)
 }
 
 func itoa(n int) string {
@@ -367,7 +366,7 @@ func pushTab(data []byte) int {
 	case "approvals":
 		return tabBoard
 	case "done", "errors", "mentions":
-		return tabConversations
+		return tabBoard
 	case "quota":
 		// Quotas live under Me (SPEC §9).
 		return tabMe

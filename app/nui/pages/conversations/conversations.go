@@ -64,7 +64,15 @@ type rowsResult struct {
 	fullText bool
 }
 
-func view(c *ui.Context, p *nui.Page) {
+func init() {
+	nui.PhoneConversations = func(c *ui.Context, p *nui.Page) { page(c, p, false) }
+}
+
+func view(c *ui.Context, p *nui.Page) { page(c, p, true) }
+
+// page is the Conversations page; on a phone untitled it is the Board's
+// Teams view (nui.PhoneConversations).
+func page(c *ui.Context, p *nui.Page, titled bool) {
 	k := nui.Tok(c)
 	w := p.Workspace()
 	// /sessions?import=1 (the palette) or ?import=first (after setting up)
@@ -119,7 +127,9 @@ func view(c *ui.Context, p *nui.Page) {
 		placeholder = nui.T("Search the text of every conversation")
 	}
 	if p.Phone {
-		nui.PhoneTitle(c, p, nui.T("Conversations"))
+		if titled {
+			nui.PhoneTitle(c, p, nui.T("Conversations"))
+		}
 		// The Secretary Bot pinned at the top, as the computer's tree pins it.
 		if w != nil {
 			nui.PhoneSecretaryRow(c, p, w)

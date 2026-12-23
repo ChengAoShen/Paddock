@@ -18,7 +18,7 @@ func TestPhoneScreensChineseNoEnglishLeft(t *testing.T) {
 	client.SetLanguage("zh", false)
 	t.Cleanup(func() { client.SetLanguage("en", true); nui.SetLang("en") })
 	brand := map[string]bool{"Paddock": true, "Hub": true, "Team": true, "Agent": true}
-	paths := []string{"/home", "/board", "/sessions", "/plan", "/me"}
+	paths := []string{"/home", "/board", "/plan", "/me"}
 	work, res, end := nui.PhoneMeRows()
 	for _, id := range append(append(work, res...), end...) {
 		paths = append(paths, nui.NavPageOf(id).Path)

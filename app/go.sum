@@ -1,5 +1,5 @@
-github.com/ChengAoShen/mygo v0.11.2-0.20261221070850-58349d5042a4 h1:dF+l2DPqqkY6JG+37VeuflKMHhSMbh96UcyAdl2qyOk=
-github.com/ChengAoShen/mygo v0.11.2-0.20261221070850-58349d5042a4/go.mod h1:iAc9i/Bl2Xfjb76Xia5pMHmUC/rbtmjrYuN666m7ueQ=
+github.com/ChengAoShen/mygo v0.11.2-0.20261223202245-4f3089aef2f1 h1:5km8Ya3iTdhO4jLWeJyk3qIgqZOYRGev19I/8tUCs10=
+github.com/ChengAoShen/mygo v0.11.2-0.20261223202245-4f3089aef2f1/go.mod h1:iAc9i/Bl2Xfjb76Xia5pMHmUC/rbtmjrYuN666m7ueQ=
 github.com/ProtonMail/go-crypto v1.4.1 h1:9RfcZHqEQUvP8RzecWEUafnZVtEvrBVL9BiF67IQOfM=
 github.com/ProtonMail/go-crypto v1.4.1/go.mod h1:e1OaTyu5SYVrO9gKOEhTc+5UcXtTUa+P3uLudwcgPqo=
 github.com/aymanbagabas/go-pty v0.2.3 h1:hsqcTIUV8I4iTSh3HQl61CR2wh0YPS6gHOYLhAfWu/E=

@@ -222,7 +222,9 @@ main { flex: 1; min-height: 0; position: relative; }
 .composer-actions { display: flex; justify-content: flex-end; gap: 6px; }
 
 /* ── new ── */
-.form { display: grid; gap: 12px; }
+/* One column as wide as the panel: a long option or page title never widens it. */
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.form > * { min-width: 0; }
 .form label.lbl { display: block; font-size: 12px; font-weight: 600; color: var(--text-2); margin-bottom: 4px; }
 select.field { appearance: none; padding-right: 28px; background-image: linear-gradient(45deg, transparent 50%, var(--text-3) 50%), linear-gradient(135deg, var(--text-3) 50%, transparent 50%); background-position: calc(100% - 15px) 52%, calc(100% - 10px) 52%; background-size: 5px 5px; background-repeat: no-repeat; }
 textarea.field { min-height: 84px; }

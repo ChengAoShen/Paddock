@@ -890,6 +890,9 @@ func (m *Mock) Restore(ctx context.Context, id string, n int) error {
 
 func (m *Mock) File(ctx context.Context, ref string) (string, []byte, error) {
 	id := strings.TrimPrefix(strings.TrimPrefix(ref, "dlv:"), "att:")
+	if i := strings.LastIndexByte(id, '@'); i > 0 {
+		id = id[:i] // an older version: the sample keeps one picture
+	}
 	b := mockFile(id)
 	if b == nil {
 		return "", nil, fmt.Errorf("no file %s", ref)

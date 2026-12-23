@@ -167,6 +167,40 @@ func TestStopResumeAndInPageStopBlocksMCP(t *testing.T) {
 	}
 }
 
+// In the extension mode the extension draws the overlay and owns Stop: a
+// tool call, a Stop and a Resume evaluate nothing in the group's tabs.
+func TestExtensionModeLeavesTabsAlone(t *testing.T) {
+	ctx := context.Background()
+	b, exprs, mu := startFakeBrowserCDP(t, nil)
+	port := b.Settings.Port
+	if port <= 1000 || port > 65000 {
+		t.Skip("the fake browser's port cannot be the bridge's")
+	}
+	// The bridge listens 1000 above the browser's port: make it the fake's.
+	if err := b.SaveSettings(Settings{Port: port - 1000, Mode: ModeExtension}); err != nil {
+		t.Fatal(err)
+	}
+	b.reloadSettings()
+	clickReq := []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"browser_click","arguments":{"x":120,"y":80}}}`)
+	if reply := b.intercept(ctx, clickReq, nil); reply != nil {
+		t.Fatalf("expected the call to pass through, got %s", reply)
+	}
+	if err := b.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if reply := b.intercept(ctx, clickReq, nil); reply == nil || !strings.Contains(string(reply), "stopped by the user") {
+		t.Fatalf("expected Stop to block the call, got %s", reply)
+	}
+	if err := b.Resume(ctx); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(*exprs) > 0 {
+		t.Fatalf("evaluated in the extension's tabs: %q", *exprs)
+	}
+}
+
 func TestHumanLikePacingInteractiveOnly(t *testing.T) {
 	ctx := context.Background()
 	b, _, _ := startFakeBrowserCDP(t, nil)

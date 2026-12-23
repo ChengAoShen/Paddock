@@ -24,6 +24,9 @@ const (
 	ReportDone    = "done"
 	ReportFailed  = "failed"
 	ReportBlocked = "blocked"
+	// ReportReplied is no report of the agent's own: it worked, stopped
+	// and wrote this last (the Hub keeps it, internal/team autoreport.go).
+	ReportReplied = "replied"
 )
 
 // What the person did with a report (Report.State): answered it.
@@ -88,14 +91,16 @@ type ReportDeliverable struct {
 	ID    string `json:"deliverable,omitempty"`
 }
 
-// Reported: done, failed or blocked (a report to read).
+// Reported: done, failed, blocked or replied (a report to read).
 func (r Report) Reported() bool {
-	return r.Outcome == ReportDone || r.Outcome == ReportFailed || r.Outcome == ReportBlocked
+	return r.Outcome == ReportDone || r.Outcome == ReportFailed || r.Outcome == ReportBlocked || r.Outcome == ReportReplied
 }
 
 // Open says whether the report waits for the person's answer: the
 // agent's newest, blocked or failed, not answered yet.
-func (r Report) Open() bool { return r.Latest && r.State == "" && r.Outcome != ReportDone }
+func (r Report) Open() bool {
+	return r.Latest && r.State == "" && (r.Outcome == ReportBlocked || r.Outcome == ReportFailed)
+}
 
 // ShownLines are its three lines, or its summary's first.
 func (r Report) ShownLines() []string {

@@ -61,11 +61,15 @@ func cellW(room float32, cols int) float32 {
 }
 
 // rowUnit is a row's height as the grid last laid it out (0 until then:
-// rowH). On a computer the rows stretch to fill the window's height, never
-// below rowH nor beyond rowStretch times it.
+// rowH). On a computer the rows fit the window's height (the Overview is
+// one screen, no scrolling): stretched up to rowStretch times rowH, shrunk
+// down to rowMin in a short window.
 var rowUnit float32
 
 const rowStretch = 1.6
+
+// rowMin is how short a row gets before the Overview scrolls after all.
+const rowMin = 44
 
 func unit() float32 {
 	if rowUnit <= 0 {
@@ -84,7 +88,7 @@ func fitRows(rows int) float32 {
 	}
 	avail := h - gridTop - nui.InsetPx - 12
 	u := (avail+gap-4)/float32(rows) - gap
-	return min(max(u, rowH), rowH*rowStretch)
+	return min(max(u, rowMin), rowH*rowStretch)
 }
 
 // rect is a placement's box in DIPs.

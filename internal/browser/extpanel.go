@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -27,7 +28,7 @@ import (
 //	GET  /panel/hub/secretary                the secretary (GET /v1/secretary)
 //	GET  /panel/hub/sessions/{id}            a conversation's meta
 //	GET  /panel/hub/sessions/{id}/events     its events (SSE, ?since=&lean=1)
-//	POST /panel/hub/sessions/{id}/prompt     the person's message
+//	POST /panel/hub/sessions/{id}/prompt     the person's message (a stopped conversation is resumed first, as the app does)
 //	POST /panel/hub/sessions/{id}/cancel     stop its turn
 //	POST /panel/hub/approvals/{id}           answer an approval
 //	GET  /panel/options                      what ＋新建 offers: projects, programs, their models
@@ -148,12 +149,12 @@ func (eb *ExtBridge) panelRoutes(mux *http.ServeMux) {
 		"GET /v1/secretary",
 		"GET /v1/sessions/{id}",
 		"GET /v1/sessions/{id}/events",
-		"POST /v1/sessions/{id}/prompt",
 		"POST /v1/sessions/{id}/cancel",
 		"POST /v1/approvals/{id}",
 	} {
 		allow.Handle(p, fwd)
 	}
+	allow.HandleFunc("POST /v1/sessions/{id}/prompt", eb.panelPrompt)
 	mux.HandleFunc("/panel/hub/{path...}", eb.panelAuth(func(w http.ResponseWriter, r *http.Request) {
 		r2 := r.Clone(r.Context())
 		r2.URL.Path = "/v1/" + r.PathValue("path")
@@ -279,6 +280,67 @@ func (eb *ExtBridge) forwardHub(w http.ResponseWriter, r *http.Request) {
 	r.Host = "127.0.0.1"
 	r.RequestURI = ""
 	hub.ServeHTTP(w, r)
+}
+
+// hubDo asks the Hub's API in process and keeps its whole answer.
+func (eb *ExtBridge) hubDo(ctx context.Context, method, path string, body []byte) (*httptest.ResponseRecorder, error) {
+	hub, _ := eb.hubHandler()
+	if hub == nil {
+		return nil, errors.New("the Paddock Hub is not attached to this bridge")
+	}
+	req := httptest.NewRequestWithContext(ctx, method, "http://127.0.0.1"+path, bytes.NewReader(body))
+	req.RemoteAddr = "127.0.0.1:1"
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	hub.ServeHTTP(rec, req)
+	return rec, nil
+}
+
+// panelPrompt sends the person's message as the app does: a conversation
+// in terminal mode is switched back to the conversation, a stopped one is
+// resumed (there is no Resume button: a message resumes it), then the
+// message goes. The Hub's answer to the last try is the panel's.
+func (eb *ExtBridge) panelPrompt(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 8<<20))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	base := "/v1/sessions/" + url.PathEscape(r.PathValue("id"))
+	rec, err := eb.hubDo(ctx, http.MethodPost, base+"/prompt", body)
+	if err != nil {
+		writeErr(w, http.StatusServiceUnavailable, err)
+		return
+	}
+	for range 2 { // terminal mode, then stopped: each is fixed once
+		if rec.Code/100 == 2 {
+			break
+		}
+		var fix *httptest.ResponseRecorder
+		switch msg := rec.Body.String(); {
+		case strings.Contains(msg, "is in terminal mode"):
+			fix, err = eb.hubDo(ctx, http.MethodPost, base+"/view", []byte(`{"view":"conversation"}`))
+		case strings.Contains(msg, "is not running; resume it first"):
+			fix, err = eb.hubDo(ctx, http.MethodPost, base+"/resume", nil)
+		}
+		if fix == nil || err != nil {
+			break
+		}
+		if fix.Code/100 != 2 {
+			rec = fix // why it could not come back
+			break
+		}
+		if rec, err = eb.hubDo(ctx, http.MethodPost, base+"/prompt", body); err != nil {
+			writeErr(w, http.StatusServiceUnavailable, err)
+			return
+		}
+	}
+	for k, v := range rec.Header() {
+		w.Header()[k] = v
+	}
+	w.WriteHeader(rec.Code)
+	_, _ = w.Write(rec.Body.Bytes())
 }
 
 // hubCall asks the Hub's API in process; out decodes a 2xx answer.

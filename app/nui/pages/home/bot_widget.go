@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"github.com/egoist/mygo/ui/markdown"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -132,7 +133,7 @@ func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 			nui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Start).MinWidth(0).Children(func() {
 					kit.SecretaryAvatar(c, 22)
-					secReply(c, sec.Last)
+					secReply(c, st, sec.Last)
 				})
 			})
 		default:
@@ -207,7 +208,7 @@ func chatList(c *ui.Context, p *nui.Page, st *state, session string, d *client.S
 					return
 				}
 				kit.SecretaryAvatar(c, 22)
-				secReply(c, it.Text)
+				secReply(c, st, it.Text)
 			})
 		})
 	})
@@ -216,17 +217,21 @@ func chatList(c *ui.Context, p *nui.Page, st *state, session string, d *client.S
 // secReply is what the Bot said, as it is laid out: under each heading
 // it wrote (需要你, 待你确认, 已处理) its lines, one a row; any other answer
 // line by line. No Markdown marks, no ids.
-func secReply(c *ui.Context, text string) {
+func secReply(c *ui.Context, st *state, text string) {
 	k := nui.Tok(c)
 	text = client.ScrubIDs(text)
 	parts, ok := client.SecretaryParts(text)
 	ui.Column(c).Gap(6).Shrink(1).MinWidth(0).Children(func() {
 		if !ok {
-			for i, l := range strings.Split(text, "\n") {
-				if l = mdPlain(l); l != "" {
-					ui.Text(c.Key(fmt.Sprint(i)), l).FontSize(nui.FSSm).LineHeight(1.5).TextColor(k.Text).MinWidth(0)
-				}
+			// Any other answer is Markdown, drawn as such: a table is a
+			// table, not its pipes.
+			if st.mdTok != k {
+				st.mdTok = k
+				st.md.Theme = &markdown.Theme{FontSize: nui.FSSm, CodeFont: nui.Mono, LineHeight: 1.5, Text: k.Text, Muted: k.Text3,
+					Link: k.AccentInk, Code: k.Text, CodeBackground: k.Well, BlockSpacing: 0.5}
+				nui.SidewaysCode(&st.md)
 			}
+			markdown.View(c, text, &st.md)
 			return
 		}
 		for _, part := range parts {

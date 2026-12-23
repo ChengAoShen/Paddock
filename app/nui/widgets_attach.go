@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,7 +20,8 @@ import (
 
 // The attachments of a composer (the session's, the team messages'):
 // images shown as thumbnails, other files as chips, each removable; added
-// by the paperclip, a drop or a paste, 32 MB each at most.
+// by the paperclip (a phone's "+"), a drop or a paste, 32 MB each at
+// most. A video goes as a file.
 
 // MaxFile is the largest file a message takes (32 MB), as the web's.
 const MaxFile = 32 << 20
@@ -69,6 +71,9 @@ func mimeOf(name string, b []byte) string {
 // Attachments are a composer's: six images and ten files at most.
 type Attachments struct {
 	List []Attachment
+	// viewing is the image shown large (its index + 1; 0 none): a click
+	// on a thumbnail opens it.
+	viewing int
 }
 
 // Add attaches an image (six at most) or a file (ten at most).
@@ -218,8 +223,8 @@ func DropFiles(e ui.Element) (files []string, over bool) {
 	return files, over
 }
 
-// PickFiles opens the system's file dialog; images: photos only (the
-// phone's photo library). Tests replace it.
+// PickFiles opens the system's file dialog; images: the phone's photo
+// library, photos and videos. Tests replace it.
 var PickFiles = func(images bool) ([]string, error) {
 	o := mygo.OpenDialogOptions{Multiple: true}
 	if images {
@@ -242,8 +247,45 @@ func (l *Attachments) Pick(a *App, images bool) {
 	}()
 }
 
+// CapturePhoto has the person take a photo with the camera and returns
+// the path of its JPEG, "" when they went back. A phone sets it; nil
+// where there is no camera to ask.
+var CapturePhoto func() (string, error)
+
+// Capture attaches a photo the person takes with the camera.
+func (l *Attachments) Capture(a *App) {
+	capture := CapturePhoto
+	if capture == nil {
+		return
+	}
+	go func() {
+		path, err := capture()
+		a.Update(func() {
+			if err != nil {
+				a.Toast(ErrText(err))
+				return
+			}
+			if path != "" {
+				l.ReadFiles(a, []string{path})
+			}
+		})
+	}()
+}
+
+// Video is whether the attachment is a video, which goes as a file: no
+// agent watches one. Its name tells too: a phone has no table of types,
+// and a QuickTime movie's bytes do not say video.
+func (a Attachment) Video() bool {
+	switch strings.ToLower(filepath.Ext(a.Name)) {
+	case ".mov", ".mp4", ".m4v", ".webm", ".mkv", ".avi", ".3gp", ".hevc":
+		return true
+	}
+	return strings.HasPrefix(a.Mime, "video/")
+}
+
 // AttachmentsView shows the attachments: the images as thumbnails, the
-// files as chips with their sizes, each with its remove button.
+// files as chips with their sizes, each with its remove button. Under a
+// video's chip a line says the agents cannot watch it.
 func AttachmentsView(c *ui.Context, l *Attachments) {
 	k := Tok(c)
 	var imgs, files []int
@@ -261,7 +303,11 @@ func AttachmentsView(c *ui.Context, l *Attachments) {
 				at := l.List[i]
 				ui.Box(c.Key(i)).Size(64, 48).Children(func() {
 					if at.Bmp != nil {
-						ui.Image(c, at.Bmp).Size(64, 48).Fit(ui.Cover).Radius(8).Border(1, k.Hairline)
+						th := ui.ButtonBase(c.Key("view")).Size(64, 48).Label(T("View image")).Tooltip(T("View image"))
+						th.Children(func() { ui.Image(c, at.Bmp).Size(64, 48).Fit(ui.Cover).Radius(8).Border(1, k.Hairline) })
+						if th.Clicked() {
+							l.viewing = i + 1
+						}
 					} else {
 						ui.Box(c).Size(64, 48).Radius(8).Background(k.Well)
 					}
@@ -284,9 +330,50 @@ func AttachmentsView(c *ui.Context, l *Attachments) {
 				}
 			}
 		})
+		if slices.ContainsFunc(files, func(i int) bool { return l.List[i].Video() }) {
+			ui.Text(c, T("Video: sent as a file; agents can't watch it")).FontSize(FSXs).TextColor(k.Text3)
+		}
 	}
 	if remove >= 0 {
 		l.List = append(l.List[:remove:remove], l.List[remove+1:]...)
+		l.viewing = 0
+	}
+	attachmentLarge(c, l)
+}
+
+// attachmentLarge shows the attached image being viewed over the window,
+// fitted, on black; Close, Escape or a click on it closes it.
+func attachmentLarge(c *ui.Context, l *Attachments) {
+	if l.viewing <= 0 || l.viewing > len(l.List) || l.List[l.viewing-1].Bmp == nil {
+		l.viewing = 0
+		return
+	}
+	at := l.List[l.viewing-1]
+	open := true
+	GuardDialog(c, &open, nil, func(backdrop, panel ui.Element, closed *bool) {
+		ww, wh := c.Size()
+		backdrop.Background(ui.RGBA(14, 14, 16, 1)).Padding(0)
+		t, r, b, lft := c.SafeArea()
+		panel.Size(ww-lft-r, wh-t-b).MaxWidth(ww - lft - r).MaxHeight(wh - t - b).Background(ui.RGBA(14, 14, 16, 1)).Label(T("View image"))
+		panel.Children(func() {
+			ui.Row(c).Height(48).Padding(0, 10, 0, 16).AlignItems(ui.Center).Shrink(0).Children(func() {
+				ui.Text(c, at.Name).FontSize(FSSm).TextColor(ui.RGBA(255, 255, 255, .8)).SingleLine().Shrink(1)
+				ui.Spacer(c)
+				x := ui.ButtonBase(c).Size(36, 36).Radius(18).Center().TextColor(ui.RGBA(255, 255, 255, .9)).Label(T("Close"))
+				x.Children(func() { Icon(c, "xmark", 16) })
+				if x.Clicked() {
+					*closed = true
+				}
+			})
+			img := ui.ButtonBase(c.Key("large")).Grow(1).MinHeight(0).Padding(8, 16, 16, 16).Center().Label(T("Close"))
+			img.Children(func() { ui.Image(c, at.Bmp).Grow(1).MinHeight(0).FillWidth().Fit(ui.Contain) })
+			if img.Clicked() || c.Shortcut(0, ui.KeyEscape) {
+				*closed = true
+			}
+		})
+	})
+	if !open {
+		l.viewing = 0
 	}
 }
 

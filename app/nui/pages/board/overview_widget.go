@@ -385,7 +385,7 @@ func runningWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) 
 				for _, a := range team[:min(avatars, len(team))] {
 					ui.Box(c.Key(a.ID)).Size(20, 20).Shrink(0).Tooltip(a.Name).Children(func() {
 						kit.Avatar(c, a.Icon, a.Name, 20)
-						ui.Box(c).Absolute().Right(-2).Bottom(-2).Children(func() { nui.AgentDot(c, a, 7) })
+						ui.Box(c).Absolute().Right(-2).Bottom(-2).Children(func() { p.App.AgentMark(c, a, 7) })
 					})
 				}
 				ui.Spacer(c)

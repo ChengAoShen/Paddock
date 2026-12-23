@@ -242,6 +242,10 @@ type gwRoute struct {
 	Status   int       `json:"status"`
 	Latency  int       `json:"latency_ms"`
 	Session  string    `json:"session"`
+	// AgentSession is the agent's own conversation beside Paddock's: a
+	// sub-agent of Claude Code asks under its own, kept on an account of
+	// its own for its prompt cache.
+	AgentSession string `json:"agent_session"`
 	// Own: the agent's own sign-in answered (passed through), not the pool.
 	Own bool `json:"own"`
 	// Tier is a difficulty-routed group's choice: light, standard, heavy.

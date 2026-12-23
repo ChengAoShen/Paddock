@@ -103,13 +103,19 @@ func TestColumnsByTask(t *testing.T) {
 	}
 }
 
-// The timeline: teams under summary rows, the last 2 hours by default,
-// marks for delegations and reports, Today and This week to switch.
+// The timeline: teams under summary rows (the title and a deadline; the
+// time worked and the cost only in the tooltip), the last 2 hours by
+// default, marks for delegations and reports, Today and This week.
 func TestTimelineStates(t *testing.T) {
 	_, tt := boardApp(t, "en", "timeline", 1440)
-	for _, want := range []string{"Last 2 hours", "Worked ", "waited for you", "Today", "This week"} {
+	for _, want := range []string{"Last 2 hours", "Due ", "Today", "This week"} {
 		if !hasText(tt, want) {
 			t.Fatalf("no %q in %q", want, tt.Texts())
+		}
+	}
+	for _, not := range []string{"Worked ", "waited for you"} {
+		if hasText(tt, not) {
+			t.Fatalf("%q in the rows: %q", not, tt.Texts())
 		}
 	}
 	if err := tt.Click("This week"); err != nil {

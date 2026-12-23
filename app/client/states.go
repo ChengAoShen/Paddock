@@ -140,6 +140,12 @@ func Working(a Agent) bool {
 // waiting. Its Status before states are filled (a placeholder).
 func (a Agent) Shown() Status {
 	switch {
+	case a.Asleep && a.Waiting == 0:
+		// Resting, its program stopped: idle, or done once it reported.
+		if a.ReportStatus == "done" {
+			return StatusDone
+		}
+		return StatusIdle
 	case a.State == "", a.Status == StatusQueued:
 		return a.Status
 	case a.State == agents.Idle && a.Status == StatusDone:

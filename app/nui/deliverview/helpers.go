@@ -42,7 +42,7 @@ func itoa(n int) string {
 
 // file reads a deliverable's bytes.
 func file(p *nui.Page, d client.Deliverable) nui.Data[fileData] {
-	ref := "dlv:" + d.ID
+	ref := client.DeliverableRef(d)
 	// the version is in the key: a workspace change alone reads nothing
 	return nui.Load(p.App, nui.KeepPrefix+"file:"+ref+":"+itoa(d.Version), func(ctx context.Context, s client.Source) (fileData, error) {
 		mime, b, err := s.File(ctx, ref)
@@ -57,7 +57,7 @@ type fileData struct {
 
 // image decodes an image deliverable, off the main thread.
 func image(p *nui.Page, d client.Deliverable) nui.Data[ui.ImageSource] {
-	ref := "dlv:" + d.ID
+	ref := client.DeliverableRef(d)
 	return nui.Load(p.App, nui.KeepPrefix+"image:"+ref+":"+itoa(d.Version), func(ctx context.Context, s client.Source) (ui.ImageSource, error) {
 		_, b, err := s.File(ctx, ref)
 		if err != nil {
@@ -74,7 +74,7 @@ func image(p *nui.Page, d client.Deliverable) nui.Data[ui.ImageSource] {
 // in the key, so a workspace change alone neither reads nor decodes it
 // again; a card off screen for 5 minutes lets it go (nui.App.markStale).
 func thumbOf(p *nui.Page, d client.Deliverable, side int) nui.Data[ui.ImageSource] {
-	ref := "dlv:" + d.ID
+	ref := client.DeliverableRef(d)
 	return nui.Load(p.App, nui.KeepPrefix+"thumb:"+itoa(side)+":"+ref+":"+itoa(d.Version), func(ctx context.Context, s client.Source) (ui.ImageSource, error) {
 		_, b, err := s.File(ctx, ref)
 		if err != nil {

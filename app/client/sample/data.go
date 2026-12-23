@@ -355,7 +355,8 @@ func seed(now time.Time) *mockState {
 	// What agents presented, then a file gone from disk (the Hub's copy
 	// shows), then what tools wrote by themselves (the page's 其他文件).
 	w.Deliverables = []client.Deliverable{
-		{ID: "d-shot", TaskID: "t-passkey", SessionID: "a-frontend", Agent: "Frontend", Icon: "antigravity", Title: "Sign-in with passkey (screenshot)", Kind: "image", Path: "screenshots/signin.png", Mime: "image/png", Version: 2, Created: ago(11 * m), Presented: true},
+		{ID: "d-shot", TaskID: "t-passkey", SessionID: "a-frontend", Agent: "Frontend", Icon: "antigravity", Title: "Sign-in with passkey (screenshot)", Kind: "image", Path: "screenshots/signin.png", Mime: "image/png", Version: 2, Created: ago(11 * m), Presented: true,
+			Latest: 2, Versions: []client.DeliverableVersion{{N: 1, Time: ago(25 * m), Mime: "image/png", Source: "present"}, {N: 2, Time: ago(11 * m), Mime: "image/png", Source: "present"}}},
 		{ID: "d-proto", TaskID: "t-passkey", SessionID: "a-frontend", Agent: "Frontend", Icon: "antigravity", Title: "Sign-in prototype", Kind: "html", Path: "prototype/signin.html", Mime: "text/html", Version: 1, Created: ago(10 * m), Presented: true},
 		{ID: "d-threat", TaskID: "t-passkey", SessionID: "a-review", Agent: "Security review", Icon: "opencode", Title: "Passkey threat model", Kind: "pdf", Path: "docs/threat-model.pdf", Mime: "application/pdf", Version: 1, Created: ago(25 * m), Presented: true, Device: "build-server"},
 		{ID: "d-notes", TaskID: "t-passkey", SessionID: "a-lead", Agent: "Lead", Icon: "claudecode", Title: "Design notes", Kind: "markdown", Path: "docs/passkey-design.md", Mime: "text/markdown", Version: 3, Created: ago(18 * m), Presented: true},

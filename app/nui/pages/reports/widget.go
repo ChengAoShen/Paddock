@@ -38,8 +38,8 @@ func widget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 	for _, r := range rs {
 		if r.Open() {
 			open = append(open, r)
-		} else {
-			rest = append(rest, r)
+		} else if p.App.ReportUnread(r) {
+			rest = append(rest, r) // read ones are on the page
 		}
 	}
 	if ww == 1 && hh == 1 {
@@ -55,6 +55,10 @@ func widget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 		return
 	}
 	list := append(open, rest...)
+	if len(list) == 0 {
+		kit.WidgetEmpty(c, p.Phone, nui.T("No new reports"))
+		return
+	}
 	budget := bodyH(hh)
 	ui.Column(c).Gap(6).MinWidth(0).Clip().Children(func() {
 		for i, r := range list {
@@ -70,6 +74,9 @@ func widget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 			row.Children(func() {
 				kit.Row(c).Children(func() {
 					kit.Avatar(c, r.Icon, r.Agent, 18)
+					if p.App.ReportUnread(r) {
+						nui.StateMark(c, nui.MarkUnread, 7)
+					}
 					ui.Text(c, r.Agent).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(0).MaxWidth(140)
 					if ww >= 3 && r.Task != "" {
 						kit.Faint(c, r.Task).Shrink(1)

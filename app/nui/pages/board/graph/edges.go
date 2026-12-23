@@ -21,7 +21,15 @@ type edgeGeo struct {
 	kind       string
 	flow       int
 	net, cross bool
+	quiet      bool // an end does nothing now: a faint line
 	time       time.Time
+}
+
+// quietEdge: the agent at the line's end does nothing now, so the line is
+// only who works under whom; the strong lines are where work goes on.
+func (g *gview) quietEdge(e *Edge) bool {
+	n := g.s.L.ByID[e.To]
+	return n != nil && n.Agent != nil && IdleMember(*n.Agent) && g.approvals[e.To] == 0
 }
 
 func edgePath(e edgeGeo) *ui.Path {
@@ -93,7 +101,7 @@ func (g *gview) edges(cu Culled) {
 	far := g.lod == LodFar
 	geo := make([]edgeGeo, 0, len(cu.Edges)+len(cu.Lines))
 	for _, e := range cu.Edges {
-		geo = append(geo, edgeGeo{pts: g.pos("E"+e.ID, [4]float32{e.X1, e.Y1, e.X2, e.Y2}), h: e.H, kind: e.Kind, flow: e.Flow, net: e.Net, cross: e.Cross, time: e.Time})
+		geo = append(geo, edgeGeo{pts: g.pos("E"+e.ID, [4]float32{e.X1, e.Y1, e.X2, e.Y2}), h: e.H, kind: e.Kind, flow: e.Flow, net: e.Net, cross: e.Cross, time: e.Time, quiet: g.quietEdge(e)})
 	}
 	if !far {
 		for _, l := range cu.Lines {
@@ -148,6 +156,9 @@ func (g *gview) edges(cu Culled) {
 				}
 				if e.flow != 0 && e.kind != "msg" {
 					w = 2 * px
+				}
+				if e.quiet {
+					w, col = 1*px, k.Dash.Alpha(float32(k.Dash.A)/255*.7)
 				}
 				if e.net {
 					path.Dash(0, 6*px, 5*px)

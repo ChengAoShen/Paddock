@@ -242,6 +242,39 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, f
 		}
 		return send("message_stop", map[string]any{"type": "message_stop"})
 	}
+	delta := false // the open message's message_delta went out
+	// endOpen ends the reply on the turn's end (ev) that came with its
+	// message still open: as the message would have ended (its
+	// message_delta, unless it went out, then its message_stop), or with
+	// the turn's error. The run is then idle, as after any reply that ends.
+	endOpen := func(ev event) {
+		if ev.err {
+			_ = send("error", map[string]any{"type": "error", "error": map[string]string{"type": "api_error", "message": "claude: " + ev.text}})
+			pw.Close()
+			r.kill()
+			return
+		}
+		var err error
+		if !delta {
+			usage := summed(priorOutput, start, searches)
+			body.setUsage(usage)
+			err = send("message_delta", map[string]any{"type": "message_delta",
+				"delta": map[string]any{"stop_reason": translate.StopEndTurn, "stop_sequence": nil}, "usage": usage})
+		}
+		if err == nil {
+			err = send("message_stop", map[string]any{"type": "message_stop"})
+		}
+		if err != nil {
+			r.kill()
+			return
+		}
+		b.opt.Log.Warn("claude bridge: the turn ended with its reply's message still open; the reply was ended", "account", accountName(r.dir))
+		r.mu.Lock()
+		r.reply = replyWords(said.String())
+		r.mu.Unlock()
+		r.park(stIdle, b.opt.IdleKeep)
+		endReply(pw)
+	}
 	if err := write(first); err != nil {
 		r.kill()
 		return
@@ -317,7 +350,12 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, f
 			continue
 		case "result":
 			if !inside {
-				continue
+				// Claude Code ended the turn with this message still open: its
+				// stream lost its last events. Nothing more comes for it, and
+				// skipping the turn's end left the reply open for ever, the
+				// agent's turn "replying" long after its words were all in.
+				endOpen(ev)
+				return
 			}
 			// Claude Code ended the turn after its own call, before another
 			// message: the reply ends here
@@ -346,7 +384,7 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, f
 		case "message_start":
 			if inside {
 				// the message after Claude Code's own call: the same reply
-				inside, idx, own, ownIDs, client = false, map[int]int{}, map[int]*strings.Builder{}, map[int]string{}, false
+				inside, idx, own, ownIDs, client, delta = false, map[int]int{}, map[int]*strings.Builder{}, map[int]string{}, false, false
 				body.addInput(tokenUsage(previousSearch))
 				output, _ := previousSearch["output_tokens"].(float64)
 				priorOutput += output
@@ -411,6 +449,7 @@ func (b *Bridge) pump(ctx context.Context, r *run, first event, early []event, f
 			if d.Delta.StopReason != "" {
 				stop = d.Delta.StopReason
 			}
+			delta = true
 			if forced && !searched {
 				// the agent asked a search and none could be made (the
 				// account's Claude Code offered no WebSearch): say so, as

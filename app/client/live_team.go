@@ -169,7 +169,7 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 				TokensIn: m.Usage.InputTokens, TokensOut: m.Usage.OutputTokens, TokensCached: m.Usage.CachedTokens, TokensCacheWrite: m.Usage.CacheWriteTokens, CostUSD: m.Usage.USD(),
 				ContextUsed: m.Usage.Used, ContextSize: m.Usage.Size, AutoCompact: sm.AutoCompact, View: viewOf(sm.View), Started: m.Created, Updated: m.Updated,
 				HandedTo: to.ID, HandedToName: progName(to.Agent),
-				Asleep: st == StatusStopped && nonEmpty(m.StopReason, sm.StopReason) == "idle", ReportStatus: m.ReportStatus, Merge: m.Merge, Outage: sm.Outage, Browser: sm.Browser, DelegatedBy: m.DelegatedBy,
+				Asleep: restingStop(st, nonEmpty(m.StopReason, sm.StopReason), historyOf(sm.History)), ReportStatus: m.ReportStatus, Merge: m.Merge, Outage: sm.Outage, Browser: sm.Browser, DelegatedBy: m.DelegatedBy,
 				History: historyOf(sm.History), ReportSummary: m.ReportSummary, Step: m.Step})
 		}
 		// Sub-agents come from the tree.
@@ -273,10 +273,12 @@ func (l *Live) applyTeams(w *Workspace, tl teamLayer, sessions []AgentdMeta, pro
 		if d.Device != "" && d.Device != "local" {
 			dl.Device = nonEmpty(a.Device, d.Device)
 		}
+		dl.Latest = d.Latest
 		for _, v := range d.Versions {
 			if v.N == d.Latest {
 				dl.Mime, dl.Size = v.Mime, v.Size
 			}
+			dl.Versions = append(dl.Versions, DeliverableVersion{N: v.N, Time: v.Created, Size: v.Size, Mime: v.Mime, Source: v.Source})
 		}
 		if d.Kind == "url" {
 			dl.Path = d.URL

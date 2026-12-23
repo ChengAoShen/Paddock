@@ -45,11 +45,11 @@ func (a *Agentd) DeliverableStream(ctx context.Context, id string, version int, 
 
 // StreamFile streams a deliverable's content from the Hub.
 func (l *Live) StreamFile(ctx context.Context, ref, rng string) (*http.Response, error) {
-	id, ok := strings.CutPrefix(ref, "dlv:")
+	id, version, ok := dlvRef(ref)
 	if !ok {
 		return nil, ErrUnsupported
 	}
-	return l.agentd.DeliverableStream(ctx, id, 0, rng)
+	return l.agentd.DeliverableStream(ctx, id, version, rng)
 }
 
 // FetchToTemp writes a deliverable's content to a file of its own under

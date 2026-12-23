@@ -13,7 +13,7 @@ func TestSwitchesAcrossTiers(t *testing.T) {
 	t0 := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
 	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
 	routes := []gwRoute{ // newest first
-		{Time: at(5), Session: "s1", Provider: "claude", Account: "b@x", Status: 200, Tier: "standard", Why: "used_up"},
+		{Time: at(5), Session: "s1", Provider: "claude", Account: "b@x", Status: 200, Tier: "standard", Why: "used_up", SwitchedFrom: "a@x"},
 		{Time: at(4), Session: "s1", Provider: "codex", Account: "t@x", Status: 200, Tier: "light", Why: "order"},
 		{Time: at(3), Session: "s1", Provider: "claude", Account: "a@x", Status: 200, Tier: "standard", Why: "order"},
 		{Time: at(2), Session: "s1", Provider: "codex", Account: "t@x", Status: 200, Tier: "light", Why: "order"},

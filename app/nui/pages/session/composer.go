@@ -263,40 +263,26 @@ func composerView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail
 			row := ui.Row(c).Gap(8).MinWidth(0)
 			if p.Phone {
 				pageStateOf(p.App).pillsCut[a.ID] = row.Truncated()
-				row.Gap(4) // two attach buttons and three pills in a phone's width
+				row.Gap(4) // the attach button and three pills in a phone's width
 			}
 			row.Children(func() {
-				// A phone's row with Stop, Queue and its chevron in it (the
-				// agent works and a draft waits) has room for one attach
-				// button: the two are its menu.
-				one := p.Phone && working && !cp.empty()
-				if one {
+				// A phone attaches by one "+": its menu, a sheet from the
+				// bottom, takes a photo, picks photos and videos, or files.
+				if p.Phone {
 					nui.IconBtn(c, "plus", nui.T("Attach"), 16).PopoverMenuButton(func(m *ui.Menu) {
-						if m.Item(nui.T("Add photos")).Chosen() {
+						if nui.MenuLine(m.Item(nui.T("Camera")).ID("camera"), "photo_camera", nui.T("Camera"), "").Chosen() {
+							cp.ats.Capture(p.App)
+						}
+						if nui.MenuLine(m.Item(nui.T("Photos")).ID("photos"), "photo_library", nui.T("Photos"), "").Chosen() {
 							cp.ats.Pick(p.App, true)
 						}
-						if m.Item(nui.T("Attach files")).Chosen() {
+						if nui.MenuLine(m.Item(nui.T("Files")).ID("files"), "folder", nui.T("Files"), "").Chosen() {
 							cp.ats.Pick(p.App, false)
 						}
 					}, nui.MenuLook(c))
-				} else if p.Phone {
-					if nui.IconBtn(c, "picture", nui.T("Add photos"), 16).Clicked() {
-						cp.ats.Pick(p.App, true)
-					}
-				}
-				attachLabel := nui.T("Attach images or files")
-				if p.Phone {
-					attachLabel = nui.T("Attach files")
-				}
-				if !one {
-					// On a phone the two buttons' 44 pt touch areas must not overlap
-					// (a finger on the picture attached files): 44 pt between centres.
-					clip := nui.IconBtn(c, "paperclip", attachLabel, 16)
-					if p.Phone {
-						clip.MarginLeft(10)
-					} else {
-						clip.MarginLeft(-6)
-					}
+				} else {
+					clip := nui.IconBtn(c, "paperclip", nui.T("Attach images or files"), 16)
+					clip.MarginLeft(-6)
 					if clip.Clicked() {
 						cp.ats.Pick(p.App, false)
 					}

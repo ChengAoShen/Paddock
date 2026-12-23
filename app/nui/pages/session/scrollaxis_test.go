@@ -75,9 +75,17 @@ func find(t *testing.T, tt *ui.Tester, s string) ui.Rect {
 	return r
 }
 
+// testGestures counts the gestures sent, to keep them apart (gesture).
+var testGestures int
+
 // gesture sends a touchpad's gesture with the pointer at (x, y): n events
 // of dx, dy 16 ms apart, a frame after each, then a pause that ends it.
 func gesture(tt *ui.Tester, x, y, dx, dy float32, n int) {
+	// Every tester's clock starts at the same time: a gesture of a test
+	// before could end where this one starts, and read as one with it.
+	testGestures++
+	tt.Advance(time.Duration(testGestures) * time.Second)
+	tt.Frame()
 	for range n {
 		tt.Advance(16 * time.Millisecond)
 		tt.Scroll(x, y, dx, dy)

@@ -2,7 +2,7 @@
   "name": "Paddock",
   "slug": "paddock",
   "identifier": "ing.paddock.app",
-  "version": "0.0.25",
+  "version": "0.0.26",
   "copyright": "© 2026 ChengAo Shen",
   "license": "MIT",
   "urlSchemes": [
@@ -11,7 +11,7 @@
   "updates": {
     "publicKey": "yGYtU+C42DHd/efb2hWdKS8iyXiE+XzP8L+TkiovEuM=",
     "url": "https://dl.paddock.ing/f",
-    "deltas": 1
+    "deltas": 2
   },
   "macos": {
     "minimumSystemVersion": "13.0",
@@ -33,7 +33,7 @@
   "ios": {
     "minimumSystemVersion": "17.0",
     "infoPlist": {
-      "NSCameraUsageDescription": "Paddock scans your Hub's QR code to pair this phone.",
+      "NSCameraUsageDescription": "Paddock scans your Hub's QR code to pair this phone, and takes photos you send to your agents.",
       "NSLocalNetworkUsageDescription": "Paddock connects to your Hub on the local network.",
       "NSBonjourServices": [
         "_paddock._tcp"

@@ -26,6 +26,15 @@ func statusColor(k *nui.Tokens, st string) ui.Color {
 	return k.Gray
 }
 
+// groupMark is a team's mark: the most urgent among its agents.
+func (g *gview) groupMark(gr *Group) nui.StateKind {
+	m := nui.MarkOfStatus(client.Status(gr.Status))
+	for _, a := range gr.Agents {
+		m = max(m, g.p.App.MarkOf(*a))
+	}
+	return m
+}
+
 // pill is a card's pill: one size from the small text, 1.8em high.
 func pill(c *ui.Context, text string, tone nui.Tone, fs float32) ui.Element {
 	k := nui.Tok(c)
@@ -158,17 +167,33 @@ func (g *gview) bypass(a *client.Agent, fs float32) {
 	})
 }
 
-// markDot is the vendor's mark with its status dot at the corner.
+// markOf is a card's state mark; st is its status word (layer).
+func (g *gview) markOf(a *client.Agent, st string, off bool) nui.StateKind {
+	if off {
+		return nui.MarkNone
+	}
+	if a.Asleep && st == string(client.StatusStopped) {
+		st = string(client.StatusIdle)
+	}
+	m := nui.MarkOfStatus(client.Status(st))
+	if g.p.App.Unread(a.ID) {
+		m = max(m, nui.MarkUnread)
+	}
+	return m
+}
+
+// markDot is the vendor's mark with its state's mark at the corner.
 func (g *gview) markDot(a *client.Agent, size float32, st string, off bool) {
 	c, k := g.c, g.k
 	ui.Box(c).Size(size, size).Shrink(0).Children(func() {
 		nui.Mark(c, a.Icon, a.ProgramName, size)
-		col := statusColor(k, st)
-		if off {
-			col = k.Gray
+		m := g.markOf(a, st, off)
+		if m == nui.MarkNone {
+			return
 		}
-		d := size * .38
-		nui.Dot(c, col, d).Absolute().Right(-size*.12).Bottom(-size*.12).Border(2/g.kq, k.SegOn)
+		d, rim := size*.34, 2/g.kq
+		kit.Fill(ui.Box(c).Absolute().Right(-size*.14).Bottom(-size*.14).Size(d+2*rim, d+2*rim), k.SegOn, d/2+rim).Center().
+			Children(func() { nui.StateMark(c, m, d) })
 	})
 }
 
@@ -225,6 +250,9 @@ func (g *gview) name(a *client.Agent, sub bool, fs float32, grow bool) {
 	name := CardName(*a)
 	if sub {
 		name = clipName(a.Name)
+	} else if gr := g.s.L.GroupByKey["t:"+a.TaskID]; gr != nil && gr.Solo && gr.Title != "" && a.Role != client.RoleAdvisor {
+		// The card is the tree: it carries the task's title, not "Lead".
+		name = gr.Title
 	}
 	t := ui.Text(c, name).FontSize(fs).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1)
 	if grow {
@@ -275,7 +303,7 @@ func (g *gview) summary(n *Node, isHit bool) {
 				pad = px
 			}
 			ui.Row(c).Fill().Padding(py, pad).Gap(tName * .55).AlignItems(ui.Center).Opacity(g.lodIn).Children(func() {
-				nui.Dot(c, statusColor(k, gr.Status), tName*.55)
+				nui.StateMark(c, g.groupMark(gr), tName*.55)
 				ui.Text(c, gr.Title).FontSize(tName).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1).Grow(1)
 				if g.lod == LodMid {
 					g.counts(gr, tSm)
@@ -285,7 +313,7 @@ func (g *gview) summary(n *Node, isHit bool) {
 		}
 		ui.Column(c).Fill().Padding(py, px).Gap(gap).Opacity(g.lodIn).Children(func() {
 			ui.Row(c).Gap(tName * .55).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				nui.Dot(c, statusColor(k, gr.Status), tName*.55)
+				nui.StateMark(c, g.groupMark(gr), tName*.55)
 				ui.Text(c, gr.Title).FontSize(tName).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Grow(1).Shrink(1)
 				g.wfBadge(gr.TaskID, tSm)
 			})

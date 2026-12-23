@@ -13,6 +13,10 @@ func init() {
 		"Collaboration mode":               "协作模式",
 		"1.5x speed, increased usage":      "1.5 倍速度，用量更多",
 		"Faster output, at a higher price": "输出更快，价格更高",
+		// The phone composer's "+" menu, and the line under a video attached.
+		"Camera": "相机",
+		"Photos": "照片",
+		"Video: sent as a file; agents can't watch it": "视频：作为文件发送，Agent 无法直接观看",
 		// The conversation's header and ⋯ (PLAN-整修 (git history) 3.1, 3.2, 3.3).
 		"Its task":                  "它的任务",
 		"Ended sub-agents":          "已结束的子 Agent",
@@ -179,6 +183,7 @@ func init() {
 		"Background task \"{0}\" failed":   "后台任务「{0}」失败了",
 		"Background task \"{0}\" stopped":  "后台任务「{0}」已停止",
 		"{0} (another team)":               "{0}（其他团队）",
+		"View image":                       "查看大图",
 		"Worked for {0}":                   "工作了 {0}",
 		"Show the work":                    "查看过程",
 		"Approval: {0}":                    "审批：{0}",

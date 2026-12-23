@@ -92,16 +92,31 @@ async function resolveGroupId() {
   return chrome.tabGroups.TAB_GROUP_ID_NONE;
 }
 
+// targetIds maps tab ids to their CDP target ids: Playwright knows a page
+// by its target id (the bridge says it for the tab), the extension asks
+// Chrome by the tab id. Reading them attaches nothing.
+async function targetIds() {
+  const ids = new Map();
+  try {
+    for (const t of await chrome.debugger.getTargets()) {
+      if (t.type === 'page' && typeof t.tabId === 'number') ids.set(t.tabId, t.id);
+    }
+  } catch (_) {}
+  return ids;
+}
+
+function tabInfo(t, ids, url) {
+  const info = { id: String(t.id), title: t.title || '', url: t.url || url || '', active: Boolean(t.active) };
+  const target = ids && ids.get(t.id);
+  if (target) info.targetId = target;
+  return info;
+}
+
 async function listGroupTabs() {
   const gid = await resolveGroupId();
   if (gid === chrome.tabGroups.TAB_GROUP_ID_NONE) return [];
-  const tabs = await chrome.tabs.query({ groupId: gid });
-  return tabs.map((t) => ({
-    id: String(t.id),
-    title: t.title || '',
-    url: t.url || '',
-    active: Boolean(t.active),
-  }));
+  const [tabs, ids] = await Promise.all([chrome.tabs.query({ groupId: gid }), targetIds()]);
+  return tabs.map((t) => tabInfo(t, ids));
 }
 
 async function isTabInGroup(tabId) {
@@ -149,12 +164,7 @@ async function addTabToGroup(tabId) {
   notifyContentState(tabId, true, stopped);
   try {
     const t = await chrome.tabs.get(tabId);
-    if (t) {
-      sendBridge({
-        type: 'tab_created',
-        tab: { id: String(t.id), title: t.title || '', url: t.url || '', active: Boolean(t.active) },
-      });
-    }
+    if (t) sendBridge({ type: 'tab_created', tab: tabInfo(t, await targetIds()) });
   } catch (_) {}
   pushTabsSnapshot();
   return gid;
@@ -263,7 +273,7 @@ async function handleBridgeMessage(msg) {
         sendBridge({
           type: 'new_tab_result',
           reqId: msg.reqId,
-          tab: { id: String(tab.id), title: tab.title || '', url: tab.url || msg.url || 'about:blank', active: true },
+          tab: { ...tabInfo(tab, await targetIds(), msg.url || 'about:blank'), active: true },
         });
       } catch (err) {
         sendBridge({ type: 'new_tab_result', reqId: msg.reqId, error: String(err) });
@@ -322,13 +332,21 @@ async function handleBridgeMessage(msg) {
       }
       try {
         await ensureAttached(tabId);
-        const result = await chrome.debugger.sendCommand({ tabId }, msg.method, msg.params || {});
+        // A child session (an out-of-process iframe) is the tab's
+        // debugger's too: Chrome takes it next to the tab id.
+        const target = msg.sessionId ? { tabId, sessionId: msg.sessionId } : { tabId };
+        const result = await chrome.debugger.sendCommand(target, msg.method, msg.params || {});
         sendBridge({ type: 'cdp_result', reqId: msg.reqId, result: result || {} });
       } catch (err) {
         sendBridge({ type: 'cdp_result', reqId: msg.reqId, error: err && err.message ? err.message : String(err) });
       }
       return;
     }
+    case 'detach':
+      // The last agent on this tab went: the next one starts it afresh
+      // (its Runtime.enable reports the page's contexts again).
+      await detachTab(Number(msg.tabId));
+      return;
     case 'stop':
       await stopControl(false);
       return;
@@ -442,12 +460,12 @@ async function connectBridge(force) {
     return;
   }
   await loadConfig();
-  if (!bridgeConfig.bridgeUrl) return;
+  // Not paired yet (a copy from the store before its code): the bridge
+  // refuses a socket without the token, so there is nothing to try.
+  if (!bridgeConfig.bridgeUrl || !bridgeConfig.token) return;
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
   const sep = bridgeConfig.bridgeUrl.includes('?') ? '&' : '?';
-  const url = bridgeConfig.token
-    ? `${bridgeConfig.bridgeUrl}${sep}token=${encodeURIComponent(bridgeConfig.token)}`
-    : bridgeConfig.bridgeUrl;
+  const url = `${bridgeConfig.bridgeUrl}${sep}token=${encodeURIComponent(bridgeConfig.token)}`;
   let sock;
   try {
     sock = new WebSocket(url);
@@ -485,7 +503,9 @@ async function connectBridge(force) {
 
 chrome.debugger.onEvent.addListener((source, method, params) => {
   if (source && typeof source.tabId === 'number') {
-    sendBridge({ type: 'cdp_event', tabId: String(source.tabId), method, params: params || {} });
+    const ev = { type: 'cdp_event', tabId: String(source.tabId), method, params: params || {} };
+    if (source.sessionId) ev.sessionId = source.sessionId; // from a child session
+    sendBridge(ev);
   }
 });
 

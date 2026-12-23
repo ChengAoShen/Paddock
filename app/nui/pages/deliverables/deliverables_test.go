@@ -394,3 +394,26 @@ func TestDeliverablesFromBoardTask(t *testing.T) {
 		t.Errorf("the chip's × did not clear the task filter")
 	}
 }
+
+// A deliverable written several times keeps each version: the viewer's
+// head picks one, says it is an earlier one, and goes back to the latest.
+func TestDeliverableEarlierVersion(t *testing.T) {
+	a, tt := zhApp(t, "/deliverables/d-shot", 1440)
+	_ = a
+	for range 3 {
+		tt.Frame()
+	}
+	found := false
+	for _, s := range tt.Texts() {
+		if strings.HasPrefix(s, "v2 · 最新") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no version choice: %q", tt.Texts())
+	}
+	if !strings.Contains(client.DeliverableRef(client.Deliverable{ID: "x", Version: 1, Latest: 2}), "@1") ||
+		client.DeliverableRef(client.Deliverable{ID: "x", Version: 2, Latest: 2}) != "dlv:x" {
+		t.Fatal("refs do not name the version")
+	}
+}

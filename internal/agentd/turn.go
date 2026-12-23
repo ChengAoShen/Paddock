@@ -25,6 +25,9 @@ func (s *Session) loop() {
 		}
 		for {
 			s.autoCompact() // between turns, before the next prompt
+			if s.mcpReload() {
+				break // started again for its MCP servers: the new program takes the prompt
+			}
 			p, ok := s.next()
 			if !ok {
 				break

@@ -597,13 +597,21 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 		a.ContextUsed, a.ContextSize = u.Used, u.Size
 	}
 	l.mu.Lock()
-	if !c.Busy() && d.Agent.Status != StatusRunning && d.Agent.Status != StatusWaiting {
+	// The events say a turn runs, but agentd said idle after it began: the
+	// turn is over and its end never reached this fold. The sidebar's dot
+	// (the snapshot's state, from agentd's status) then said idle while
+	// the conversation stayed "replying", a message to it only queued.
+	over := c.Busy() && idleSince(d.Agent, c.Items())
+	if (!c.Busy() || over) && d.Agent.Status != StatusRunning && d.Agent.Status != StatusWaiting {
 		// An old record whose calls never told their end: the agent is
 		// not working, so none of them is still going.
 		c.EndTurnTools()
 	}
 	d.setView(c.View())
 	l.mu.Unlock()
+	if over {
+		d.Busy = false
+	}
 	d.Busy = d.Busy || d.Agent.Status == StatusRunning || d.Agent.Status == StatusWaiting
 	d.Account, d.Items = accountSwitches(x.routes, id, d.Items)
 	// what it used of the pool, and what masking kept from the vendors
@@ -614,6 +622,31 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 		d.Checkpoints = append(d.Checkpoints, Checkpoint{N: cp.N, Time: cp.Time, Message: checkpointText(cp.Message), Commit: cp.Commit})
 	}
 	return d, nil
+}
+
+// idleSince says whether agentd told the agent's program idle (or ended)
+// after the last turn began: its status is read with the time it last
+// changed (Agent.Updated, agentd's meta), and agentd sets a turn running
+// as it tells its prompt and idle only once it is over. A prompt newer
+// than the status (sent since the workspace was read) keeps the turn.
+func idleSince(a Agent, items []Item) bool {
+	switch a.Status {
+	case StatusIdle, StatusStopped, StatusError:
+	default:
+		return false
+	}
+	if a.Updated.IsZero() {
+		return false
+	}
+	var began time.Time
+	for i := len(items) - 1; i >= 0; i-- {
+		it := &items[i]
+		if it.Kind == "user" && !it.Steered || it.Kind == "notice" && it.Note != nil && strings.HasPrefix(it.Note.Kind, "prompt_") {
+			began = it.Time
+			break
+		}
+	}
+	return !began.IsZero() && a.Updated.After(began)
 }
 
 // CompletionText returns the last agent reply in the current turn.
@@ -730,8 +763,8 @@ func (l *Live) File(ctx context.Context, ref string) (string, []byte, error) {
 	if h, ok := strings.CutPrefix(ref, "att:"); ok {
 		return l.agentd.Attachment(ctx, h)
 	}
-	if id, ok := strings.CutPrefix(ref, "dlv:"); ok {
-		return l.agentd.DeliverableContent(ctx, id, 0)
+	if id, version, ok := dlvRef(ref); ok {
+		return l.agentd.DeliverableContent(ctx, id, version)
 	}
 	return "", nil, fmt.Errorf("no file %s", ref)
 }

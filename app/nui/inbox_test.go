@@ -41,6 +41,7 @@ func (f *finishing) Workspace(ctx context.Context) (*client.Workspace, error) {
 	for i := range c.Agents {
 		if c.Agents[i].ID == f.id && !f.at.IsZero() {
 			c.Agents[i].Updated = f.at
+			c.Agents[i].History = nil // its last change is the turn's end
 		}
 	}
 	return &c, nil

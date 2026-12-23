@@ -12,7 +12,7 @@ func TestMockReports(t *testing.T) {
 	ctx := context.Background()
 	m := New(false)
 	rs, err := m.Reports(ctx, 0)
-	if err != nil || len(rs) != 3 {
+	if err != nil || len(rs) != 4 {
 		t.Fatalf("%d reports, %v", len(rs), err)
 	}
 	tasks := map[string]bool{}

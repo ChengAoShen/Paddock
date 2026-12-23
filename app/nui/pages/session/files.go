@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/base64"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -157,6 +158,19 @@ func decodePicture(b []byte, side int) (ui.ImageSource, int64, error) {
 }
 
 func readPicture(p *nui.Page, key, ref string, side int) *picture {
+	// A deliverable keeps its id as the agent writes it again: its
+	// version is in the key, or the conversation kept showing the first
+	// picture while the Deliverables page showed the latest.
+	if id, ok := strings.CutPrefix(ref, "dlv:"); ok {
+		if w := p.App.Workspace(); w != nil {
+			for _, d := range w.Deliverables {
+				if d.ID == id {
+					key += "@v" + strconv.Itoa(d.Version)
+					break
+				}
+			}
+		}
+	}
 	pc := picturesOf(p.App)
 	now := time.Now()
 	pc.land(now)

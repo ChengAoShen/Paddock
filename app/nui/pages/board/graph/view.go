@@ -235,7 +235,7 @@ func (g *gview) build() {
 		}
 		// Heads over the cards (a stuck region head floats over them).
 		for _, gr := range cu.Groups {
-			if gr.Level == "tree" && g.lod != LodFar {
+			if gr.Level == "tree" && !gr.Solo && g.lod != LodFar {
 				g.treeHead(gr)
 			}
 		}

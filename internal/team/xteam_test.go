@@ -201,3 +201,18 @@ func TestReplyTargetPerMessage(t *testing.T) {
 		t.Errorf("one reply target for both: %q", got)
 	}
 }
+
+func TestProjectByFolder(t *testing.T) {
+	ps := []store.Project{{ID: "p1", Repo: "/code/textus"}, {ID: "p2", Repo: "/code/textus/app"}, {ID: "p3", Repo: "/code/other"}}
+	for _, c := range []struct{ repo, dir, want string }{
+		{"/code/textus", "", "p1"},
+		{"", "/code/textus/app/src", "p2"},
+		{"/code/textus/.paddock/worktrees/x", "", "p1"},
+		{"/code/textusx", "", ""},
+		{"", "", ""},
+	} {
+		if got := projectByFolder(ps, c.repo, c.dir); got != c.want {
+			t.Errorf("%q %q: %q, want %q", c.repo, c.dir, got, c.want)
+		}
+	}
+}

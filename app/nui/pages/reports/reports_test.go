@@ -101,3 +101,43 @@ func TestReportsTitleOnce(t *testing.T) {
 		t.Errorf("%d \"Reports\" on the page: %q", n, tt.Texts())
 	}
 }
+
+// A reply kept as a report says Replied, not Done; reading it whole on its
+// card reads it (its conversation's blue dot goes), and the card takes an
+// answer, which goes to the conversation.
+func TestReplyReportReadAndAnswered(t *testing.T) {
+	nui.SetLang("en")
+	client.SetLanguage("en", true)
+	m := sample.New(false)
+	b := nui.NewSourceBackend(quiet{m}, nui.Platform{Sample: true})
+	defer b.Close()
+	a := nui.New(b, nui.Options{Start: "/reports", Sync: true})
+	defer a.Close()
+	tt := ui.NewTester(a.View, 1440, 3000)
+	frames := func() {
+		for range 4 {
+			tt.Frame()
+		}
+	}
+	frames()
+	var r client.Report
+	rs, _ := m.Reports(t.Context(), 0)
+	for _, x := range rs {
+		if x.Outcome == client.ReportReplied {
+			r = x
+		}
+	}
+	if !tt.HasText("Replied") || !a.ReportUnread(r) || !a.Unread(r.SessionID) {
+		t.Fatalf("no unread reply: %v %v %q", a.ReportUnread(r), a.Unread(r.SessionID), tt.Texts())
+	}
+	if err := tt.Click("Read it all"); err != nil {
+		t.Fatal(err)
+	}
+	frames()
+	if !tt.HasText("Should a 401 be retried too?") || !tt.HasText("Show less") {
+		t.Fatalf("not whole: %q", tt.Texts())
+	}
+	if a.ReportUnread(r) || a.Unread(r.SessionID) {
+		t.Error("read on its card, it is still unread")
+	}
+}

@@ -124,6 +124,9 @@ type Session struct {
 	agent    Agent
 	envExtra map[string]string // from the create request; not persisted (may hold secrets)
 	started  time.Time         // when the agent's program was started
+	// mcp: the MCP servers the program started on (mcpreload.go); nil when
+	// they are not followed.
+	mcp *mcpView
 	// bypassRun: the program runs with its bypass arguments (agentcfg's
 	// BypassArgs); bypassFix: it is to start again without them, or with,
 	// once the turn ends (programquirks.go).
@@ -432,8 +435,10 @@ func (s *Session) start(resume bool) {
 		return
 	}
 	sl := s.m.SessionLaunch(s.agent, meta, s.envExtra)
+	mcp := mcpViewFor(meta, sl) // read before the program reads them
 	s.mu.Lock()
 	s.bypassRun = hasBypassArgs(s.agent, meta)
+	s.mcp = mcp
 	s.mu.Unlock()
 	launch := sl.Launch
 	if s.agent.Native == "claude" && s.m.rejectCouldReach(meta) {

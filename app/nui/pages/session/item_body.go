@@ -1,6 +1,7 @@
 package session
 
 import (
+	"fmt"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"paddock/app/client"
@@ -170,9 +171,10 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 				label = l // a review sent back, a rule's message: whose
 			}
 			icon := n.Mark
+			var msgs []busMsg
 			if n.Messages {
 				icon = "team bus"
-				msgs := busMessages(n.Body)
+				msgs = busMessages(n.Body)
 				if fromPerson(msgs) {
 					// The person's own message to this agent: theirs, as
 					// they wrote it, marked as come through the team.
@@ -194,7 +196,20 @@ func itemView(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *cl
 				nui.Icon(c, iconOr(sysIcon, icon, "suggest"), 13).TextColor(k.Text2)
 				ui.Text(c, label).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(1)
 			}, func() {
-				ui.Text(c, n.Body).FontSize(nui.FSSm).TextColor(k.Text2)
+				if len(msgs) == 0 {
+					ui.Text(c, n.Body).FontSize(nui.FSSm).TextColor(k.Text2)
+					return
+				}
+				// Each message under its sender, without what Paddock
+				// tells the agent about answering (the reply hints).
+				ui.Column(c).Gap(8).Children(func() {
+					for i, m := range msgs {
+						ui.Column(c.Key(fmt.Sprint(i))).Gap(2).Children(func() {
+							ui.Text(c, busLabel([]busMsg{m})).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text2)
+							ui.Text(c, m.text).FontSize(nui.FSSm).TextColor(k.Text2).Selectable()
+						})
+					}
+				})
 			})
 			return
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -177,5 +178,33 @@ func TestReclaimPolicyBeforeOrigin(t *testing.T) {
 	e.h.putSeatSettings(kept.ID, seatSettings{Reclaim: ReclaimDone})
 	if e.h.sleepsWhenDone(once) || !e.h.sleepsWhenDone(kept) {
 		t.Fatal("the policy decides")
+	}
+}
+
+// A draft launched twice at once (a double click while its program
+// starts) starts one agent.
+func TestLaunchDraftTwiceStartsOne(t *testing.T) {
+	e := newEnv(t)
+	d, err := e.h.PutDraft(store.Draft{Name: "Forev", Agent: "fake", Dir: gitRepo(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	sessions := make([]int, 4)
+	for i := range sessions {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res, _ := e.h.LaunchDrafts(context.Background(), LaunchRequest{IDs: []string{d.ID}, Lang: "en"})
+			sessions[i] = len(res.Sessions)
+		}()
+	}
+	wg.Wait()
+	n := 0
+	for _, s := range sessions {
+		n += s
+	}
+	if n != 1 {
+		t.Fatalf("%d agents started from one draft (%v)", n, sessions)
 	}
 }

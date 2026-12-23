@@ -13,9 +13,12 @@ type state struct {
 	sharing     *publishDialogState
 	annotations map[string]*annotationDraft
 	opening     map[string]string
-	renaming    renameState
-	codes       map[string]*editor.State
-	diffs       map[string][]*editor.DiffState
+	// version is the version chosen to view, by deliverable (none: the
+	// latest).
+	version  map[string]int
+	renaming renameState
+	codes    map[string]*editor.State
+	diffs    map[string][]*editor.DiffState
 	// viewer is the Deliverables page's image viewer; ovViewer the
 	// Overview widget's (imageset.go).
 	viewer   kit.Viewer
@@ -27,6 +30,7 @@ func pageStateOf(a *nui.App) *state {
 		return &state{
 			annotations: map[string]*annotationDraft{},
 			opening:     map[string]string{},
+			version:     map[string]int{},
 			codes:       map[string]*editor.State{},
 			diffs:       map[string][]*editor.DiffState{},
 		}

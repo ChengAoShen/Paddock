@@ -65,8 +65,9 @@ func NavPageOf(id string) NavPage {
 	return NavPage{}
 }
 
-// PhoneTabs are the phone's five tabs (SPEC §9), in order.
-var PhoneTabs = []string{"home", "board", "sessions", "schedule", "me"}
+// PhoneTabs are the phone's four tabs, in order. Conversations are the
+// Board's first view (Teams), not a tab of their own.
+var PhoneTabs = []string{"home", "board", "schedule", "me"}
 
 // PhoneMeRows are the Me tab's rows: the sidebar's entries the tabs do not
 // show, in the sidebar's default order, in two groups (the rest of Work,
@@ -74,7 +75,7 @@ var PhoneTabs = []string{"home", "board", "sessions", "schedule", "me"}
 func PhoneMeRows() (work, res, end []string) {
 	d := DefaultNav()
 	for _, id := range d.Work {
-		if !slices.Contains(PhoneTabs, id) {
+		if !slices.Contains(PhoneTabs, id) && id != "sessions" { // sessions: the Board's Teams
 			work = append(work, id)
 		}
 	}
@@ -304,3 +305,9 @@ func (a *App) navMenu(m *ui.Menu, set NavSet, id string) {
 		a.saveNavSide(nil)
 	}
 }
+
+// PhoneConversations draws the phone's conversations (the Secretary Bot,
+// the Inbox, search and the tree of projects, teams and members) without
+// a title of their own: the Board's Teams view. Set by the conversations
+// page.
+var PhoneConversations func(c *ui.Context, p *Page)

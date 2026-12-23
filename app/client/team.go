@@ -204,11 +204,12 @@ type TeamDeliverable struct {
 	EventID   string `json:"event_id,omitempty"`
 	Latest    int    `json:"latest"`
 	Versions  []struct {
-		N      int    `json:"n"`
-		Hash   string `json:"hash,omitempty"`
-		Mime   string `json:"mime,omitempty"`
-		Size   int64  `json:"size,omitempty"`
-		Source string `json:"source,omitempty"`
+		N       int       `json:"n"`
+		Hash    string    `json:"hash,omitempty"`
+		Mime    string    `json:"mime,omitempty"`
+		Size    int64     `json:"size,omitempty"`
+		Source  string    `json:"source,omitempty"`
+		Created time.Time `json:"created"`
 	} `json:"versions,omitempty"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`

@@ -96,6 +96,33 @@ func (a *App) InboxRead(i client.InboxItem) {
 	a.saveInbox()
 }
 
+// ReportUnread: a report newer than the person's last look at its
+// conversation or at the report itself. The same mark as the blue dot.
+func (a *App) ReportUnread(r client.Report) bool {
+	at := r.Time.UnixMilli()
+	m := a.inboxMarks()
+	return r.Latest && time.Since(r.Time) < 3*24*time.Hour && at > m.Opened[r.SessionID] && at > m.Read[r.SessionID]
+}
+
+// ReportRead records that the person read a report where it stands, which
+// says what its conversation came to: both are read.
+func (a *App) ReportRead(r client.Report) {
+	if !a.ReportUnread(r) {
+		return
+	}
+	at := r.Time
+	if w := a.ws; w != nil {
+		for _, ag := range w.Agents {
+			// The turn's end is told a moment after the report is kept.
+			if over := client.TurnOver(ag); ag.ID == r.SessionID && over.After(at) && over.Sub(at) < 30*time.Second {
+				at = over
+			}
+		}
+	}
+	a.inboxMarks().Open(r.SessionID, at)
+	a.saveInbox()
+}
+
 // InboxSnooze puts the item away until its session has new activity.
 func (a *App) InboxSnooze(i client.InboxItem) {
 	a.inboxMarks().Snooze(i)

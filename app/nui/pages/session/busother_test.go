@@ -1,6 +1,9 @@
 package session
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // A message from another team's agent says so in a tag of its own, not
 // in its name, and the reply hints for the agent are left out.
@@ -15,6 +18,11 @@ func TestBusMessageFromAnotherTeam(t *testing.T) {
 	}
 	if m := msgs[1]; m.from != "Backend" || m.other || m.text != "Report (done): handlers in" {
 		t.Errorf("second: %+v", m)
+	}
+	for _, m := range msgs {
+		if strings.Contains(m.text, "Reply with") || strings.Contains(m.text, "---") {
+			t.Errorf("a message keeps Paddock's lines: %q", m.text)
+		}
 	}
 	if got := busLabel(msgs[:1]); got != "Message from 修复登录·alice (another team)" {
 		t.Errorf("label %q", got)

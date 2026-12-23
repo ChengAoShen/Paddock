@@ -38,7 +38,9 @@ const navLayoutVersion = 2
 // shown.
 func DefaultNav() NavSet {
 	return NavSet{
-		Work: []string{"home", "reports", "board", "sessions", "schedule", "deliverables"},
+		// No "sessions": the Projects tree is the conversations; its head
+		// opens the page of them all (0.0.26).
+		Work: []string{"home", "reports", "board", "schedule", "deliverables"},
 		// Quotas and Routing are two pages again (0.0.23).
 		// Devices has a row of its own (nav.go).
 		Res: []string{"quotas", "routing", "agents", "library"},

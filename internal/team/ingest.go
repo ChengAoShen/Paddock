@@ -259,7 +259,11 @@ func (h *Hub) ingestEvent(e agentd.Event, replay bool) {
 		if end.Error != "" {
 			reason = "error: " + end.Error
 		}
+		turn := st.cur
 		h.flushTurn(e.Session, reason, e.Seq)
+		if !replay {
+			h.autoReportOf(e.Session, turn, reason) // autoreport.go
+		}
 		go h.afterTurn(e.Session)
 	case agentd.EventStatus:
 		var s struct {

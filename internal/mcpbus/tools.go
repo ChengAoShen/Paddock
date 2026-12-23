@@ -50,7 +50,7 @@ func SecretaryTools() []Tool {
 			InputSchema: schema(``)},
 		{Name: "routing_log", Description: "The latest model requests the quota gateway routed, newest first: model asked, group, provider and upstream model, account, reason, status, latency and tokens. Give session (an id or name from overview) for one conversation's.",
 			InputSchema: schema(`"session":{"type":"string"},"limit":{"type":"integer","description":"default 30, at most 100"}`)},
-		{Name: "list_reports", Description: "The agents' reports, newest first: id (the task id), agent, status (done, failed, blocked, working), three lines, who gave the task.",
+		{Name: "list_reports", Description: "The agents' reports, newest first: id (the task id), agent, status (done, failed, blocked; replied: no report made, its last reply), three lines, who gave the task. Only those that come to the person: a teammate reports to its lead.",
 			InputSchema: schema(`"team":{"type":"string"},"limit":{"type":"integer","description":"default 30, at most 100"}`)},
 		{Name: "list_deliverables", Description: "What agents presented as deliverables (reports, pages, images, documents), newest first: title, type, path or URL, agent, team, project, device. Filter by project, team, session or a word in the name.",
 			InputSchema: schema(`"project":{"type":"string","description":"project id, name or path"},"team":{"type":"string"},"session":{"type":"string"},"query":{"type":"string"},"limit":{"type":"integer","description":"default 30, at most 100"}`)},

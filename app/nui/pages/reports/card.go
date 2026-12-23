@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/egoist/mygo/ui/markdown"
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
@@ -23,6 +24,9 @@ func outcomePill(c *ui.Context, r client.Report) {
 		kit.Pill(c, nui.T("Done"), kit.Done)
 	case client.ReportFailed:
 		kit.Pill(c, nui.T("Failed"), kit.Err)
+	case client.ReportReplied:
+		// Not Done: the agent only stopped here with this reply.
+		kit.Pill(c, nui.T("Replied"), kit.Idle).Tooltip(nui.T("The agent stopped with this reply; it did not say the task is done"))
 	default:
 		kit.Pill(c, nui.T("Stuck"), kit.Wait)
 	}
@@ -39,6 +43,9 @@ func Card(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Report) {
 		// Who, to whom, the outcome and when.
 		kit.Row(c).Children(func() {
 			kit.Avatar(c, r.Icon, r.Agent, 22)
+			if p.App.ReportUnread(r) {
+				nui.StateMark(c, nui.MarkUnread, 8)
+			}
 			ui.Text(c, r.Agent).FontSize(nui.FSSm).FontWeight(650).TextColor(k.Text).SingleLine().Shrink(0).MaxWidth(200)
 			if r.ByName != "" && r.By != "you" {
 				kit.Faint(c, nui.T("to {0}", r.ByName)).Shrink(1)
@@ -52,7 +59,9 @@ func Card(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Report) {
 			kit.Row(c).Children(func() {
 				nui.Icon(c, "task_alt", 13).TextColor(k.Text3).Shrink(0)
 				kit.Muted(c, cmp.Or(r.Task, firstLine(r.Assignment))).Grow(1).Tooltip(r.Assignment)
-				kit.Faint(c, r.ID).Shrink(0)
+				if r.Outcome != client.ReportReplied {
+					kit.Faint(c, r.ID).Shrink(0)
+				}
 				if r.Project != "" {
 					kit.Chip(c, r.Project)
 				}
@@ -62,12 +71,7 @@ func Card(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Report) {
 		if a := firstLine(r.Assignment); a != "" && r.Task != "" && a != r.Task {
 			ui.Text(c, a).FontSize(nui.FSSm).TextColor(k.Text2).MaxLines(2).Wrap().Tooltip(r.Assignment)
 		}
-		// Its three lines.
-		ui.Column(c).Gap(3).MinWidth(0).Children(func() {
-			for i, l := range r.ShownLines() {
-				ui.Text(c.Key(fmt.Sprint(i)), l).FontSize(nui.FSSm).LineHeight(1.45).TextColor(k.Text).MaxLines(2).Wrap()
-			}
-		})
+		words(c, p, r)
 		// What the work changed and presented.
 		if len(r.Files) > 0 {
 			ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
@@ -112,8 +116,51 @@ func Card(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Report) {
 	})
 }
 
-// buttons are a report's: Reply (a blocked or failed one) with a
-// comment, Open the conversation.
+// words are what a report says: its three lines, or all of it as the agent
+// wrote it. Opening all of it reads the report: the person need not open
+// the conversation.
+func words(c *ui.Context, p *nui.Page, r client.Report) {
+	k, st := nui.Tok(c), stateOf(p.App)
+	lines := r.ShownLines()
+	long := strings.TrimSpace(r.Summary) != "" && len(strings.TrimSpace(r.Summary)) > len(strings.Join(lines, "\n"))+2
+	if long && st.whole[r.ID] {
+		if st.mdTok != k {
+			st.mdTok = k
+			st.md.Theme = &markdown.Theme{FontSize: nui.FSSm, CodeFont: nui.Mono, LineHeight: 1.5, Text: k.Text, Muted: k.Text3,
+				Link: k.AccentInk, Code: k.Text, CodeBackground: k.Well, BlockSpacing: 0.5}
+			nui.SidewaysCode(&st.md)
+		}
+		ui.Column(c).MinWidth(0).Children(func() { markdown.View(c, r.Summary, &st.md) })
+	} else {
+		ui.Column(c).Gap(3).MinWidth(0).Children(func() {
+			for i, l := range lines {
+				l = strings.NewReplacer("**", "", "`", "").Replace(l)
+				ui.Text(c.Key(fmt.Sprint(i)), l).FontSize(nui.FSSm).LineHeight(1.45).TextColor(k.Text).MaxLines(2).Wrap()
+			}
+		})
+	}
+	unread := p.App.ReportUnread(r) && !r.Open() // a stuck one is answered, not noted
+	if !long && !unread {
+		return
+	}
+	ui.Row(c).Children(func() {
+		label := nui.T("Read it all")
+		switch {
+		case !long:
+			label = nui.T("Got it")
+		case st.whole[r.ID]:
+			label = nui.T("Show less")
+		}
+		if nui.Btn(c.Key("whole"), label, "", nui.BtnGhost, nui.BtnXs).Clicked() {
+			if long {
+				st.whole[r.ID] = !st.whole[r.ID]
+			}
+			p.App.ReportRead(r)
+		}
+	})
+}
+
+// buttons are a report's: Reply with a comment, Open the conversation.
 func buttons(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Report) {
 	st := stateOf(p.App)
 	busy := st.busy[r.ID]
@@ -125,7 +172,7 @@ func buttons(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Report) {
 			}
 			return b
 		}
-		if may && r.Open() {
+		if may && r.Latest {
 			anchor := size(nui.Btn(c, nui.T("Reply…"), "undo", nui.BtnDefault, nui.BtnSm)).Disabled(busy)
 			if anchor.Clicked() {
 				st.back, st.text, st.open = r.ID, "", true
@@ -157,7 +204,16 @@ func reply(c *ui.Context, p *nui.Page, r client.Report) {
 			text := strings.TrimSpace(st.text)
 			if nui.Btn(c, nui.T("Send"), "arrow.up", nui.BtnPrimary, nui.BtnSm).Disabled(text == "").Clicked() && text != "" {
 				st.open = false
-				act(p, r.ID, func(ctx context.Context, a client.ReportsAPI) error { return a.AnswerReport(ctx, r.ID, text) })
+				p.App.ReportRead(r)
+				if r.Open() {
+					act(p, r.ID, func(ctx context.Context, a client.ReportsAPI) error { return a.AnswerReport(ctx, r.ID, text) })
+				} else {
+					// Its work is over: the answer is the conversation's
+					// next message, which the agent goes on from.
+					p.App.Do(func(ctx context.Context, s client.Source) error {
+						return s.Prompt(ctx, r.SessionID, client.PromptInput{Text: text})
+					}, func() { p.App.Toast(nui.T("Sent")) })
+				}
 			}
 		})
 	})
