@@ -29,15 +29,17 @@ type mockState struct {
 // Mock is a sample workspace that moves: agents' activity changes, quotas
 // fill, answers and messages take effect, new tasks start.
 type Mock struct {
-	mu     sync.Mutex
-	st     *mockState
-	undo   *mockUndo        // the routing setup before the last import (routing.go)
-	lan    *client.PoolLend // the sample's pool shared on the local network (poollend.go)
-	subsMu sync.Mutex       // independent of workspace mutations that notify subscribers
-	subs   map[chan client.Change]struct{}
-	closed chan struct{}
-	once   sync.Once
-	tick   int
+	mu       sync.Mutex
+	st       *mockState
+	undo     *mockUndo        // the routing setup before the last import (routing.go)
+	lan      *client.PoolLend // the sample's pool shared on the local network (poollend.go)
+	subsMu   sync.Mutex       // independent of workspace mutations that notify subscribers
+	subs     map[chan client.Change]struct{}
+	tell     map[int]func(client.Change) // TellChanges
+	nextTell int
+	closed   chan struct{}
+	once     sync.Once
+	tick     int
 	// turns are the sessions with a turn of the mock's own running; a
 	// message sent to one waits in its queue (queued holds what to send).
 	turns  map[string]bool
@@ -139,6 +141,28 @@ func (m *Mock) notify(c client.Change) {
 		case s <- c:
 		default:
 		}
+	}
+	for _, fn := range m.tell {
+		fn(c)
+	}
+}
+
+// TellChanges has fn told of each change as it is made (client.ChangeTeller):
+// by way of a channel and a goroutine, a view test on a busy machine saw a
+// change a frame or two late and failed now and then.
+func (m *Mock) TellChanges(fn func(client.Change)) (stop func()) {
+	m.subsMu.Lock()
+	defer m.subsMu.Unlock()
+	m.nextTell++
+	id := m.nextTell
+	if m.tell == nil {
+		m.tell = map[int]func(client.Change){}
+	}
+	m.tell[id] = fn
+	return func() {
+		m.subsMu.Lock()
+		defer m.subsMu.Unlock()
+		delete(m.tell, id)
 	}
 }
 

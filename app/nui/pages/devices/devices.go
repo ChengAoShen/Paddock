@@ -27,7 +27,7 @@ func confirm(p *nui.Page, title, msg, button string, do func()) {
 
 // run does work off the main thread; then, on it, gets its error.
 func run(p *nui.Page, work func() error, then func(error)) {
-	nui.Async(func() {
+	p.App.Background(func() {
 		err := work()
 		p.App.Update(func() { then(err) })
 	})

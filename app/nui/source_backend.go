@@ -39,6 +39,18 @@ func NewSourceBackend(src client.Source, p Platform) *SourceBackend {
 	b.cancel = cancel
 	// Register before returning so the first workspace read cannot race
 	// past subscription setup and miss a subsequent change.
+	tell := func(ch client.Change) {
+		e := Event{Kind: EventWorkspace, Workspace: ch.Workspace}
+		if ch.Kind == "session" {
+			e = Event{Kind: EventSession, SessionID: ch.SessionID}
+		}
+		b.emit(e)
+	}
+	if t, ok := src.(client.ChangeTeller); ok {
+		stop := t.TellChanges(tell)
+		b.cancel = func() { stop(); cancel() }
+		return b
+	}
 	changes := src.Changes(ctx)
 	go func() {
 		for {
@@ -49,11 +61,7 @@ func NewSourceBackend(src client.Source, p Platform) *SourceBackend {
 				if !ok {
 					return
 				}
-				e := Event{Kind: EventWorkspace, Workspace: ch.Workspace}
-				if ch.Kind == "session" {
-					e = Event{Kind: EventSession, SessionID: ch.SessionID}
-				}
-				b.emit(e)
+				tell(ch)
 			}
 		}
 	}()

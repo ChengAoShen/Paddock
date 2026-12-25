@@ -474,3 +474,10 @@ type HubBrowser interface {
 	BrowserFrame(ctx context.Context, tab, have string) (*BrowserFrame, error)
 	BrowserInput(ctx context.Context, tab string, events []BrowserInput) error
 }
+
+// ChangeTeller is a source that tells of a change while it is made, on the
+// goroutine that makes it and maybe under its locks: fn must not call the
+// source back.
+type ChangeTeller interface {
+	TellChanges(fn func(Change)) (stop func())
+}

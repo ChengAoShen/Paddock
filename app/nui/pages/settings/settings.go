@@ -34,7 +34,7 @@ type page struct {
 func (p *page) run(what string, fn func() error, done func(error)) {
 	p.busy.Set(what)
 	p.msg.Set("")
-	nui.Async(func() {
+	p.App.Background(func() {
 		err := fn()
 		p.App.Update(func() {
 			p.busy.Set("")
