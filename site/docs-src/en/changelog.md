@@ -2,6 +2,16 @@
 
 What changed in each release of Paddock, newest first. Downloads are on [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases).
 
+## 0.0.28 {#v0-0-28}
+
+*2026-12-24*
+
+0.0.28 is a small update after 0.0.27.
+
+### Attachments {#v0-0-28-attachments}
+
+- A video you attach shows only its name and size, without an extra line under it. Videos are still sent to agents as files.
+
 ## 0.0.27 {#v0-0-27}
 
 *2026-12-24*

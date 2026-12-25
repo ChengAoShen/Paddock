@@ -16,7 +16,6 @@ func init() {
 		// The phone composer's "+" menu, and the line under a video attached.
 		"Camera": "相机",
 		"Photos": "照片",
-		"Video: sent as a file; agents can't watch it": "视频：作为文件发送，Agent 无法直接观看",
 		// The conversation's header and ⋯ (PLAN-整修 (git history) 3.1, 3.2, 3.3).
 		"Its task":                  "它的任务",
 		"Ended sub-agents":          "已结束的子 Agent",

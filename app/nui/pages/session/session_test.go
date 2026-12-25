@@ -517,8 +517,8 @@ func TestPhoneAttachMenu(t *testing.T) {
 	if ats.List.Peek()[0].Image() {
 		t.Error("a video was attached as an image")
 	}
-	if !tt.HasText("Video: sent as a file; agents can't watch it") {
-		t.Errorf("no line under the video: %q", tt.Texts())
+	if !tt.HasText("IMG_0001.MOV") {
+		t.Errorf("no chip for the video: %q", tt.Texts())
 	}
 }
 

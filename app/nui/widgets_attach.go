@@ -293,20 +293,8 @@ func (l *Attachments) Capture(a *App) {
 	}()
 }
 
-// Video is whether the attachment is a video, which goes as a file: no
-// agent watches one. Its name tells too: a phone has no table of types,
-// and a QuickTime movie's bytes do not say video.
-func (a Attachment) Video() bool {
-	switch strings.ToLower(filepath.Ext(a.Name)) {
-	case ".mov", ".mp4", ".m4v", ".webm", ".mkv", ".avi", ".3gp", ".hevc":
-		return true
-	}
-	return strings.HasPrefix(a.Mime, "video/")
-}
-
 // AttachmentsView shows the attachments: the images as thumbnails, the
-// files as chips with their sizes, each with its remove button. Under a
-// video's chip a line says the agents cannot watch it.
+// files as chips with their sizes, each with its remove button.
 func AttachmentsView(l *Attachments) {
 	k := Tok()
 	some := func(image bool) func() []Attachment {
@@ -339,9 +327,6 @@ func AttachmentsView(l *Attachments) {
 	ui.Show(func() bool { return len(files()) > 0 }, func() {
 		ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
 			ui.For(files, key, func(at Attachment) { FileChip(at.Name, SizeText(at.Size), func() { l.remove(at.id) }) })
-		})
-		ui.Show(func() bool { return slices.ContainsFunc(files(), Attachment.Video) }, func() {
-			Faint(T("Video: sent as a file; agents can't watch it"))
 		})
 	})
 }
