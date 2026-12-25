@@ -347,6 +347,8 @@ func (d *Driver) writeImage(source, mediaType, data string) (string, error) {
 	if err := os.MkdirAll(d.Images, 0o700); err != nil {
 		return "", err
 	}
+	d.imgMu.Lock()
+	defer d.imgMu.Unlock()
 	d.nimages++
 	path := filepath.Join(d.Images, fmt.Sprintf("image-%d%s", d.nimages, ext))
 	d.pasted = append(d.pasted, path)
@@ -356,6 +358,8 @@ func (d *Driver) writeImage(source, mediaType, data string) (string, error) {
 // dropImages removes the images pasted: once their message is in the
 // transcript Claude Code has them.
 func (d *Driver) DropImages() {
+	d.imgMu.Lock()
+	defer d.imgMu.Unlock()
 	for _, f := range d.pasted {
 		_ = os.Remove(f)
 	}

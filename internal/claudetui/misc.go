@@ -24,6 +24,9 @@ type Driver struct {
 	// caller adds one for each it reads there (IsPrompt).
 	Sent *Counter
 
+	// imgMu guards the pasted images: the message sent and one sent while
+	// it works end their own.
+	imgMu   sync.Mutex
 	nimages int
 	pasted  []string
 }
