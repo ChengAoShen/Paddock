@@ -1,6 +1,7 @@
 package reports_test
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -27,7 +28,7 @@ func TestReportPage(t *testing.T) {
 	m.SetSecretary(true)
 	a, _ := nuitest.App(t, m, "en", "/reports")
 	tt := nuitest.Window(t, a.View, 1440, 6000)
-	nuitest.Want(t, tt, "Reports", "Needs you", "Reply…", "Open conversation", "Handled", "For you to confirm", "Proposed retry", "Proposed rule", "Goals")
+	nuitest.Want(t, tt, "Reports", "Needs you", "Reply…", "Open conversation", "Goals", "Secretary Bot", "For you: Decide what browsers without WebAuthn get.")
 	nuitest.Gone(t, tt, "Accept", "Send back…", "To handle")
 	// the page's "need you" is the one number the sidebar shows
 	needs := fmt.Sprintf("Needs you · %d", client.NeedsYouOf(a.Workspace()))
@@ -35,13 +36,11 @@ func TestReportPage(t *testing.T) {
 	if strings.Contains(strings.Join(tt.Texts(), "\n"), "need you\n") {
 		t.Errorf("the count is said twice: %q", tt.Texts())
 	}
-	// Needs you first, then the agents' reports, then the Secretary's
-	// parts: the page is for reading the team's reports.
+	// Needs you first, then the agents' reports.
 	need, _ := tt.Find(needs)
 	report, _ := tt.Find("Fix the flaky quota polling test")
-	handled, _ := tt.Find("Handled")
-	if !(need.Y < report.Y && report.Y < handled.Y) {
-		t.Errorf("order: needs you %v, a report %v, the Secretary %v", need.Y, report.Y, handled.Y)
+	if need.Y >= report.Y {
+		t.Errorf("order: needs you %v, a report %v", need.Y, report.Y)
 	}
 	was := tt.Stats().Made
 	a.Refresh()
@@ -49,7 +48,9 @@ func TestReportPage(t *testing.T) {
 	if n := tt.Stats().Made - was; n != 0 {
 		t.Errorf("a read with nothing new made %d elements", n)
 	}
-	// A proposal answered goes.
+	// The Secretary Bot's row shows its parts; a proposal answered goes.
+	choose(t, tt, "Secretary Bot")
+	nuitest.Want(t, tt, "Handled", "For you to confirm", "Proposed retry", "Proposed rule")
 	n := len(client.ProposalItems(a.Workspace()))
 	nuitest.Click(t, tt, "Confirm")
 	a.Refresh()
@@ -57,6 +58,19 @@ func TestReportPage(t *testing.T) {
 	if left := len(client.ProposalItems(a.Workspace())); left != n-1 {
 		t.Errorf("%d proposals of %d left after one was confirmed", left, n)
 	}
+}
+
+// choose presses a row of the page's list.
+func choose(t *testing.T, tt *ui.Tester, title string) {
+	t.Helper()
+	for _, x := range tt.AccessAll() {
+		if x.Role == ui.RoleButton && x.Name == title && x.Bounds.X > 200 && x.Bounds.X < 400 && x.Bounds.W > 250 {
+			tt.ClickAt(ui.Point{X: x.Bounds.X + x.Bounds.W/2, Y: x.Bounds.Y + x.Bounds.H/2})
+			nuitest.Settle(tt)
+			return
+		}
+	}
+	t.Fatalf("no row %q in %q", title, tt.Texts())
 }
 
 // quiet is the sample with nothing that needs the person: no attention
@@ -110,8 +124,8 @@ func (x *answered) Prompt(ctx context.Context, id string, in client.PromptInput)
 	return x.quiet.Prompt(ctx, id, in)
 }
 
-// A reply kept as a report says Replied, not Done; reading it whole on its
-// card reads it (its conversation's blue dot goes), and the card takes an
+// A reply kept as a report says Replied, not Done; choosing it
+// reads it (its conversation's blue dot goes), and the card takes an
 // answer, which goes to the conversation.
 func TestReplyReportReadAndAnswered(t *testing.T) {
 	m := &answered{quiet: quiet{sample.New(false)}}
@@ -124,11 +138,11 @@ func TestReplyReportReadAndAnswered(t *testing.T) {
 			r = x
 		}
 	}
-	if !tt.HasText("Replied") || !a.ReportUnread(r) || !a.Unread(r.SessionID) {
+	if !a.ReportUnread(r) || !a.Unread(r.SessionID) {
 		t.Fatalf("no unread reply: %v %v %q", a.ReportUnread(r), a.Unread(r.SessionID), tt.Texts())
 	}
-	nuitest.Click(t, tt, "Read it all")
-	nuitest.Want(t, tt, "Should a 401 be retried too?", "Show less")
+	choose(t, tt, r.Title())
+	nuitest.Want(t, tt, "Replied", "Should a 401 be retried too?", "Result", r.Brief.How, "For you", r.Brief.Next)
 	if a.ReportUnread(r) || a.Unread(r.SessionID) {
 		t.Error("read on its card, it is still unread")
 	}
@@ -164,12 +178,23 @@ func TestReportWidgetAndShots(t *testing.T) {
 	nuitest.Want(t, tt, nui.T("Needs you"), nui.T("Stuck"))
 	nuitest.Shot(t, tt, dir, "reports-widget")
 	a.Go("/reports")
-	tt.Resize(1440, 3600)
+	tt.Resize(1440, 1000)
 	nuitest.Settle(tt)
 	nuitest.Shot(t, tt, dir, "reports")
+	tt.Resize(1440, 1900)
+	nuitest.Settle(tt)
+	choose(t, tt, "额度查询失败时自动重试")
+	nuitest.Shot(t, tt, dir, "reports-reply")
+	tt.Resize(860, 900)
+	nuitest.Settle(tt)
+	nuitest.Shot(t, tt, dir, "reports-narrow")
 	ph, _ := nuitest.App(t, m, "zh", "/reports", nui.Platform{OS: "ios", Phone: true, Sample: true, ShellVersion: "test"})
 	pt := nuitest.Window(t, ph.PhoneView("/reports"), 402, 3600)
+	nuitest.Want(t, pt, "新目标")
 	nuitest.Shot(t, pt, dir, "reports-phone")
+	po := nuitest.Window(t, ph.PhoneView("/reports/r-s-a-retry"), 402, 900)
+	nuitest.Want(t, po, "poll() 现在会重试三次，间隔逐次加长。")
+	nuitest.Shot(t, po, dir, "reports-phone-one")
 }
 
 // An approval on the report page says who asks and for which task (B11);
@@ -182,6 +207,7 @@ func TestNeedSaysWho(t *testing.T) {
 		if ap.Command == "" || ap.RoutedTo != "" {
 			continue
 		}
+		choose(t, tt, cmp.Or(ap.Title, ap.Command))
 		cmd, ok := tt.Find(ap.Command)
 		if !ok {
 			continue

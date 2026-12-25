@@ -40,7 +40,7 @@ No condition takes a worktree within an hour of its last activity. A worktree a 
 
 A worktree is **never** removed while: its Agent runs, a terminal of it is open, it has uncommitted files or commits on no base, it has git-ignored files only it has (such as `.env`; copies from `.worktreeinclude` and build output do not count), another conversation works in it, a deliverable in it changed since Paddock saved it, it is pinned or locked, or git cannot tell its state.
 
-![Settings › Agents & teams: the cleanup conditions, the preview and the history](/img/docs/worktrees-en.jpg)
+![Settings › Storage & diagnostics: the cleanup conditions, the preview and the history](/img/docs/worktrees-en.jpg)
 
 - **Preview** lists what the conditions would remove now (and by which one) and what they keep (and why).
 - **History** lists the last runs: how many removed and kept, and which.

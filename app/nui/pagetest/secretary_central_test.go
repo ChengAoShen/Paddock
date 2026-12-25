@@ -14,10 +14,10 @@ import (
 	"paddock/app/nui"
 )
 
-// The Secretary Bot as central control on the report page: its goals
-// first, and a team it proposes as a card that says where, who (each
-// program and model) and the task, with 确认 and 取消; and a line for
-// what a standing grant let it do. The same on a phone.
+// The Secretary Bot as central control on the report page: its goals,
+// each opening its card, and its own row, which opens the team it proposes
+// (where, who with program and model, the task; 确认 and 取消) and what a
+// standing grant let it do. The same on a phone.
 func TestSecretaryCentralReportPage(t *testing.T) {
 	client.SetLanguage("zh", false)
 	t.Cleanup(func() { client.SetLanguage("en", true) })
@@ -30,38 +30,38 @@ func TestSecretaryCentralReportPage(t *testing.T) {
 			a, b := newApp(t, "/reports")
 			a.SaveSettings(func(s *nui.Settings) { s.Language = "zh" })
 			mockOf(t, b).SetSecretary(true)
-			view := a.View
-			if v.phone {
-				view = a.PhoneView("/reports")
-			}
-			tt := ui.NewTesterWith(view, float32(v.w), float32(v.h), ui.TesterOptions{})
 			dir := os.Getenv("NUI_SHOTS")
-			if dir != "" {
-				tt.SetScale(2)
-			}
-			for range 4 {
-				tt.Frame()
-			}
-			for _, want := range []string{"目标", "网页版上线通行密钥登录", "有风险", "提议建团队", "负责人: Claude Code · claude-sonnet-5-5", "按你的长期授权自己做了：review 后端"} {
-				if !tt.HasText(want) {
-					t.Errorf("no %q", want)
+			page := func(path, name string, wants ...string) {
+				a.Go(path)
+				view := a.View
+				if v.phone {
+					view = a.PhoneView(path)
+				}
+				tt := ui.NewTesterWith(view, float32(v.w), float32(v.h), ui.TesterOptions{})
+				if dir != "" {
+					tt.SetScale(2)
+				}
+				for range 4 {
+					tt.Frame()
+				}
+				for _, want := range wants {
+					if !tt.HasText(want) {
+						t.Errorf("%s: no %q in %q", path, want, tt.Texts())
+					}
+				}
+				if dir != "" {
+					shot(t, tt, name+"-"+v.name)
 				}
 			}
-			if dir == "" {
-				return
-			}
-			shot(t, tt, filepath.Join(dir, "central-goals-"+v.name+".png"))
-			// Down to the team it proposes.
-			for range 40 {
-				r, ok := tt.Find("提议建团队")
-				if ok && r.Y > 80 && r.Y < float32(v.h)/3 {
-					break
+			page("/reports", "central-reports", "目标", "网页版上线通行密钥登录", "有风险", "秘书 Bot")
+			goal := ""
+			for _, g := range a.Workspace().Secretary.Goals {
+				if g.Title == "网页版上线通行密钥登录" {
+					goal = g.ID
 				}
-				tt.Scroll(ui.Point{X: float32(v.w) / 2, Y: float32(v.h) / 2}, 0, 250)
-				tt.Frame()
-				tt.Frame()
 			}
-			shot(t, tt, filepath.Join(dir, "central-team-proposal-"+v.name+".png"))
+			page("/reports/g-"+goal, "central-goal", "网页版上线通行密钥登录", "达成标准：go test ./auth/... 通过，Safari 里按钮能用")
+			page("/reports/secretary", "central-secretary", "提议建团队", "负责人: Claude Code · claude-sonnet-5-5", "按你的长期授权自己做了：review 后端")
 		})
 	}
 }

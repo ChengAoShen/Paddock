@@ -99,7 +99,7 @@ func TestRealClaudeFakeAPI(t *testing.T) {
 			if strings.Contains(scenario, "IMAGE") {
 				// an 8x8 red PNG, pasted into the interactive mode as its file's path
 				req.Messages[0].Content = append(req.Messages[0].Content, translate.Block{Type: "image", Source: &translate.ImageSource{Type: "base64", MediaType: "image/png",
-					Data: "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC"}})
+					Data: redPNG}})
 			}
 			for round := 1; round <= 6; round++ {
 				ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
@@ -125,6 +125,9 @@ func TestRealClaudeFakeAPI(t *testing.T) {
 					if !strings.Contains(body, "all done") {
 						t.Fatalf("round %d ended without the last answer: %s", round, body)
 					}
+					if strings.Contains(scenario, "STEER") {
+						api.checkSteered(t, strings.Contains(scenario, "PICTURE"))
+					}
 					return
 				}
 				if len(results) == 0 {
@@ -133,11 +136,67 @@ func TestRealClaudeFakeAPI(t *testing.T) {
 				if d, _ := time.ParseDuration(os.Getenv("PADDOCK_SMOKE_ANSWER")); d > 0 {
 					time.Sleep(d) // the agent runs its tools a while, as a real one does
 				}
+				if strings.Contains(scenario, "STEER") {
+					// two messages sent while the agent worked, as Claude Code tells them
+					for _, words := range []string{"STEERED one: 官网的也需要更新", "STEERED two\n\nof two paragraphs"} {
+						results = append(results, translate.Block{Type: "text", Text: "The user sent a new message while you were working:\n" + words +
+							"\n\nThis is how Claude Code surfaces messages the user sends mid-turn — within the running turn."})
+					}
+					if strings.Contains(scenario, "PICTURE") {
+						results = append(results, translate.Block{Type: "image", Source: &translate.ImageSource{Type: "base64", MediaType: "image/png", Data: redPNG}})
+					}
+				}
 				req.Messages = append(req.Messages, translate.Message{Role: "assistant", Content: blocks},
 					translate.Message{Role: "user", Content: results})
 			}
 			t.Fatal("too many rounds")
 		})
+	}
+}
+
+// redPNG is an 8x8 red PNG.
+const redPNG = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC"
+
+// checkSteered checks how the last request told the model what the user
+// said while the agent worked: as the user's words, in no tool's result.
+func (a *fakeAPI) checkSteered(t *testing.T, picture bool) {
+	a.mu.Lock()
+	raw := a.last
+	a.mu.Unlock()
+	var req struct {
+		Messages []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+	}
+	_ = json.Unmarshal(raw, &req)
+	said, inResult, images := 0, 0, 0
+	for _, m := range req.Messages {
+		var blocks []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		var each []json.RawMessage
+		if json.Unmarshal(m.Content, &blocks) != nil || json.Unmarshal(m.Content, &each) != nil {
+			blocks, each = append(blocks[:0], struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			}{"text", string(m.Content)}), []json.RawMessage{m.Content}
+		}
+		for i, blk := range blocks {
+			switch {
+			case blk.Type == "tool_result":
+				inResult += strings.Count(string(each[i]), "STEERED")
+			case blk.Type == "image" && m.Role != "assistant":
+				images++
+			case m.Role != "assistant" && strings.Contains(blk.Text, "STEERED"):
+				said += strings.Count(blk.Text, "STEERED")
+				t.Logf("%s: %q", m.Role, blk.Text)
+			}
+		}
+	}
+	if said != 2 || inResult != 0 || picture && images != 1 {
+		t.Errorf("the user's words: %d as the user's, %d in a tool's result, %d images", said, inResult, images)
 	}
 }
 
@@ -302,6 +361,7 @@ type fakeAPI struct {
 	t     *testing.T
 	start time.Time
 	n     int
+	last  []byte // the last request offering the agent's tools
 }
 
 func (a *fakeAPI) logf(format string, args ...any) {
@@ -339,6 +399,9 @@ func (a *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	a.n++
 	n := a.n
+	if strings.Contains(string(raw), "case ") {
+		a.last = raw
+	}
 	a.mu.Unlock()
 	if dir := os.Getenv("PADDOCK_SMOKE_DUMP"); dir != "" {
 		_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("api-%d.json", n)), raw, 0o600)

@@ -71,39 +71,50 @@ func unreadMark(p *nui.Page, r client.Report, size float32) {
 // filesMax is how many changed files a card names; the rest are counted.
 const filesMax = 6
 
-// card is one report: who and which task, the outcome, its lines, the
-// files and deliverables, the person's answer, and its buttons.
+// card is one report: where it is from, what was asked, its four lines,
+// the files and deliverables, the person's answer, its buttons, and the
+// whole of it as the agent wrote it.
 func card(p *nui.Page, r client.Report) {
 	k := nui.Tok()
-	kit.Card().Style(s.Gap(8)).Children(func() {
-		// Who, to whom, the outcome and when.
-		kit.Row().Children(func() {
+	b := r.Lines4()
+	kit.Card().Style(s.Gap(12), s.Padding(18, 20)).Children(func() {
+		// Where: the project and its task; the outcome and when.
+		kit.Row().Style(s.Wrap(true)).Children(func() {
 			kit.Avatar(r.Icon, r.Agent, 22)
-			unreadMark(p, r, 8)
 			ui.Text(r.Agent).Style(name, s.NoShrink(true), s.MaxWidth(200))
+			where := nui.PickList(p, func(w *client.Workspace) string {
+				_, project := projectOf(w, r)
+				if r.Task != "" && r.Task != project && r.Task != r.Agent {
+					project += " › " + r.Task
+				}
+				return project
+			})
+			kit.Muted(where).Style(s.SingleLine(true), s.Shrink(1), s.Grow(1), s.MinWidth(0)).Tooltip(where)
 			if r.ByName != "" && r.By != "you" {
-				kit.Faint(nui.T("to {0}", r.ByName)).Style(s.Shrink(1))
+				kit.Faint(nui.T("to {0}", r.ByName)).Style(s.NoShrink(true))
 			}
-			ui.Spacer()
 			outcomePill(r)
 			kit.Faint(p.Ago(r.Time)).Style(s.NoShrink(true)).Tooltip(nui.FullTime(r.Time))
 		})
-		// Which task.
-		if r.Task != "" || r.Project != "" {
-			kit.Row().Children(func() {
-				small("task_alt")
-				kit.Muted(cmp.Or(r.Task, nui.FirstLine(r.Assignment))).Style(s.Shrink(1), s.MinWidth(0)).Tooltip(r.Assignment)
-				ui.Spacer()
-				if r.Project != "" {
-					kit.Chip(r.Project)
-				}
+		ui.Text(r.Title()).Style(s.FontSize(nui.FSH2), s.FontWeight(650), s.LineHeight(1.35), s.TextColor(k.Text), s.MaxLines(3), s.MaxWidth(readW), s.MinWidth(0)).Selectable()
+		result := b.Result
+		if result == r.Title() {
+			result = ""
+		}
+		how := b.How
+		if how == "" && len(r.Files) > 0 {
+			how = nui.T("Changed {0} files", len(r.Files))
+			if len(r.Files) == 1 {
+				how = nui.T("Changed 1 file")
+			}
+		}
+		if result+how+b.Next != "" {
+			kit.Well(ui.Column(), nui.RTile).Style(s.Padding(12, 14), s.Gap(8), s.MinWidth(0)).Children(func() {
+				line(nui.T("Result"), result, k.Text)
+				line(nui.T("How it was done"), how, k.Text)
+				line(nui.T("For you"), b.Next, k.OrangeFG)
 			})
 		}
-		// The task it was given, when the team's title does not say it.
-		if a := nui.FirstLine(r.Assignment); a != "" && r.Task != "" && a != r.Task {
-			ui.Text(a).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text2), s.MaxLines(2), s.AlignSelf(s.Start)).Tooltip(r.Assignment)
-		}
-		words(p, r)
 		// What the work changed and presented.
 		if len(r.Files) > 0 {
 			ui.Row().Style(tags).Children(func() {
@@ -144,45 +155,22 @@ func card(p *nui.Page, r client.Report) {
 			kit.Faint(nui.T("An earlier report: {0} reported again since", r.Agent))
 		}
 		buttons(p, r)
+		// All of it, when it says more than the lines above.
+		if all := strings.TrimSpace(cmp.Or(r.Summary, strings.Join(r.Lines, "\n\n"))); all != "" && all != b.Result {
+			ui.Box().Style(s.Height(1), s.Background(k.Hairline))
+			ui.Column().Style(s.MinWidth(0), s.MaxWidth(readW)).Children(func() { markdown.View(all, &mdOpts) })
+		}
 	})
 }
 
-// words are what a report says: its three lines, or all of it as the agent
-// wrote it. Opening all of it reads the report: the person need not open
-// the conversation.
-func words(p *nui.Page, r client.Report) {
-	st := stateOf(p.App)
-	lines := r.ShownLines()
-	all := strings.TrimSpace(r.Summary)
-	long := all != "" && len(all) > len(strings.Join(lines, "\n"))+2
-	whole := func() bool { return long && st.whole.has(r.ID) }
-	ui.Show(whole, func() {
-		ui.Column().Style(s.MinWidth(0)).Children(func() { markdown.View(r.Summary, &mdOpts) })
-	}, func() {
-		ui.Column().Style(s.Gap(3), s.MinWidth(0)).Children(func() {
-			for _, l := range lines {
-				ui.Text(strings.NewReplacer("**", "", "`", "").Replace(l)).Style(body, s.MaxLines(2))
-			}
-		})
-	})
-	unread := func() bool { return p.App.ReportUnread(r) && !r.Open() } // a stuck one is answered, not noted
-	ui.Show(func() bool { return long || unread() }, func() {
-		ui.Row().Children(func() {
-			nui.Btn(func() string {
-				switch {
-				case !long:
-					return nui.T("Got it")
-				case whole():
-					return nui.T("Show less")
-				}
-				return nui.T("Read it all")
-			}, "", nui.BtnGhost, nui.BtnXs).OnClick(func() {
-				if long {
-					st.whole.set(r.ID, !st.whole.has(r.ID))
-				}
-				p.App.ReportRead(r)
-			})
-		})
+// line is one of a report's lines after its name; none for "".
+func line(label, text string, col s.Color) {
+	if text == "" {
+		return
+	}
+	ui.Row().Style(s.Gap(10), s.Align(s.Start), s.MinWidth(0)).Children(func() {
+		ui.Text(label).Style(s.FontSize(nui.FSSm), s.LineHeight(1.45), s.TextColor(nui.Tok().Text3), s.Width(56), s.NoShrink(true))
+		ui.Text(text).Style(body, s.TextColor(col), s.Grow(1), s.Basis(0), s.MaxWidth(readW)).Selectable()
 	})
 }
 

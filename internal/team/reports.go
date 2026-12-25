@@ -404,6 +404,10 @@ type Report struct {
 	ByName string `json:"by_name,omitempty"`
 	// Task is the task as it was given.
 	Task string `json:"task"`
+	// Asked is what the person said last before a reply kept as a report;
+	// Brief the four lines the agent wrote on the turn (brief.go).
+	Asked string `json:"asked,omitempty"`
+	Brief *Brief `json:"brief,omitempty"`
 	// Status is "" (no report yet), working, done, failed or blocked
 	// (卡住); replied for one taken from the agent's reply (autoreport.go).
 	Status string `json:"status"`
@@ -467,6 +471,9 @@ func (h *Hub) ReportViews(ds []store.Delegation) []Report {
 			r.ByName = h.NameOf(d.By)
 		}
 		h.reportState(&r, d, newest) // report_actions.go
+		if r.Latest && d.Status != "" {
+			r.Brief = h.briefSince(d.Session, d.Created)
+		}
 		out = append(out, r)
 	}
 	return out

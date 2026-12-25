@@ -4,8 +4,10 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -28,6 +30,7 @@ type adConvRow struct {
 	Agent       string    `json:"agent"`
 	Model       string    `json:"model"`
 	Device      string    `json:"device"`
+	Dir         string    `json:"dir"`
 	Status      string    `json:"status"`
 	Parent      string    `json:"parent"`
 	Origin      string    `json:"origin"`
@@ -62,9 +65,7 @@ func (l *Live) List(ctx context.Context, f ConvFilter, query string) ([]Conversa
 		}
 	}
 	set("q", query)
-	set("project", f.Project)
 	set("agent", f.Program)
-	set("device", f.Device)
 	if f.Status == string(StatusStopped) {
 		// "Stopped" is every way a conversation is not running: stopped by
 		// the person, its agent ended. Not handed off: that work goes on
@@ -82,12 +83,33 @@ func (l *Live) List(ctx context.Context, f ConvFilter, query string) ([]Conversa
 	case "all":
 		q.Set("status", "all")
 	}
+	// The project and the machine are matched here: the workspace names a
+	// project by its folder and the Hub's machine by its name, the Hub's
+	// records by ids of their own ("p_…", "local"), and a folder that is no
+	// repository has no project there at all. Asked by either, the Hub
+	// found nothing.
+	here := f.Project != "" || f.Device != ""
+	if here {
+		q.Set("limit", "500")
+	}
 	var pg struct {
 		Conversations []adConvRow `json:"conversations"`
 	}
-	if err := l.agentd.do(ctx, http.MethodGet, "/v1/conversations?"+q.Encode(), nil, &pg); err != nil {
-		return nil, err
+	for page := 0; ; page++ {
+		var one struct {
+			Conversations []adConvRow `json:"conversations"`
+			Next          string      `json:"next"`
+		}
+		if err := l.agentd.do(ctx, http.MethodGet, "/v1/conversations?"+q.Encode(), nil, &one); err != nil {
+			return nil, err
+		}
+		pg.Conversations = append(pg.Conversations, one.Conversations...)
+		if !here || one.Next == "" || page >= 9 {
+			break
+		}
+		q.Set("cursor", one.Next)
 	}
+	projects := l.convProjects()
 	parent := map[string]string{}
 	for _, x := range pg.Conversations {
 		parent[x.ID] = nonEmpty(x.Parent, x.Origin)
@@ -110,12 +132,18 @@ func (l *Live) List(ctx context.Context, f ConvFilter, query string) ([]Conversa
 		if x.Status == "exited" || x.Status == "handed_off" {
 			status = StatusStopped
 		}
+		pid, pname := projects.of(x)
+		device := l.machineName(x.Device)
+		if !anyOf(f.Project, pid) || !anyOf(f.Device, device) {
+			continue
+		}
 		// A row's TaskID is its team's id, as the workspace's tasks and
 		// agents have it: the Hub's task id (k_…) named no team, and
 		// "Clean up finished members' copies" answered "no team k_…".
+		program, icon := projects.program(x)
 		rows = append(rows, ConversationRow{ID: x.ID, Name: nonEmpty(x.Name, x.Agent), Title: nonEmpty(x.TaskTitle, convTitle(x.Title)), TaskID: nonEmpty(x.Team, x.TaskID),
-			Project: x.Project, ProjectName: x.ProjectName, Role: Role(x.Role), Program: x.Agent, ProgramName: x.Agent, Icon: IconFor(x.Agent, x.Model),
-			Model: x.Model, ModelIcon: IconFor(x.Model), Device: x.Device, Status: status, Resumable: x.Status == "stopped" || x.Status == "exited", Snippet: SnippetText(x.Snippet), Started: x.Created, Updated: x.Updated,
+			Project: pid, ProjectName: pname, Role: Role(x.Role), Program: x.Agent, ProgramName: program, Icon: icon,
+			Model: x.Model, ModelIcon: IconFor(x.Model), Device: device, Status: status, Resumable: x.Status == "stopped" || x.Status == "exited", Snippet: SnippetText(x.Snippet), Started: x.Created, Updated: x.Updated,
 			Messages: x.Messages, Archived: x.Archived, ParentID: x.Parent, Origin: x.Origin, RootID: root, Children: x.Children,
 			SplitFrom: x.Detached, SplitTo: x.DetachedTo, Imported: x.Imported})
 		if x.Status == "handed_off" {
@@ -130,7 +158,65 @@ func (l *Live) List(ctx context.Context, f ConvFilter, query string) ([]Conversa
 			}
 		}
 	}
-	return FoldHistory(rows), nil
+	rows = FoldHistory(rows)
+	return rows[:min(len(rows), limit)], nil
+}
+
+// convProjects tells a record's project as the workspace has it.
+type convProjects struct {
+	agent map[string]string  // a conversation's project, by its id
+	name  map[string]string  // a project's name, by its id
+	progs map[string]Program // the agent programs, by id
+}
+
+// program is the name and logo of the program of record x, as the sidebar
+// has them.
+func (c convProjects) program(x adConvRow) (name, icon string) {
+	p := c.progs[x.Agent]
+	return nonEmpty(p.Name, x.Agent), nonEmpty(p.Icon, IconFor(x.Agent, x.Model))
+}
+
+func (l *Live) convProjects() convProjects {
+	l.mu.Lock()
+	w := l.seen
+	l.mu.Unlock()
+	c := convProjects{map[string]string{}, map[string]string{}, map[string]Program{}}
+	if w == nil {
+		return c
+	}
+	task := map[string]string{}
+	for _, t := range w.Tasks {
+		task[t.ID] = t.ProjectID
+	}
+	for _, a := range w.Agents {
+		if p := task[a.TaskID]; p != "" {
+			c.agent[a.ID] = p
+		}
+	}
+	for _, p := range w.Projects {
+		c.name[p.ID] = p.Name
+	}
+	for _, p := range w.Programs {
+		c.progs[p.ID] = p
+	}
+	return c
+}
+
+// of is record x's project id and name: its conversation's in the
+// workspace, else (an archived one) its folder's.
+func (c convProjects) of(x adConvRow) (id, name string) {
+	id = c.agent[x.ID]
+	if id == "" && x.Dir != "" {
+		id = "p:" + checkoutOf(x.Dir)
+	}
+	if id == "" {
+		return x.Project, x.ProjectName
+	}
+	name = nonEmpty(c.name[id], x.ProjectName)
+	if name == "" && strings.HasPrefix(id, "p:") {
+		name = filepath.Base(strings.TrimPrefix(id, "p:"))
+	}
+	return id, name
 }
 
 // convOp posts one of the record operations and refreshes the board.

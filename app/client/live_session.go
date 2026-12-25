@@ -21,6 +21,7 @@ type folded interface {
 	Window() []Item
 	Items() []Item
 	Busy() bool
+	EndedAt() time.Time
 	EndTurnTools()
 }
 
@@ -628,12 +629,22 @@ func (l *Live) Session(ctx context.Context, id string) (*SessionDetail, error) {
 		// not working, so none of them is still going.
 		c.EndTurnTools()
 	}
+	ended := c.EndedAt()
 	d.setView(c.View())
 	l.mu.Unlock()
 	if over {
 		d.Busy = false
 	}
-	d.Busy = d.Busy || d.Agent.Status == StatusRunning || d.Agent.Status == StatusWaiting
+	working := d.Agent.Status == StatusRunning || d.Agent.Status == StatusWaiting
+	if working && !ended.IsZero() && !d.Agent.Updated.After(ended) {
+		// The other way round: the events told the turn's end, and the
+		// workspace's status is still the one from before it. The reply
+		// was all there and the page went on saying "replying" until the
+		// workspace was read again.
+		working = false
+		d.Agent.Status = StatusIdle
+	}
+	d.Busy = d.Busy || working
 	d.Account, d.Items = accountSwitches(x.routes, id, d.Items)
 	// what it used of the pool, and what masking kept from the vendors
 	if d.Account != "" {

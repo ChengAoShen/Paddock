@@ -93,7 +93,7 @@ func startsTurn(it *client.Item) bool {
 }
 
 // kept marks in the turn's keep the items that show when it is folded: its
-// last reply, its errors, its steps that failed or still run, its
+// last reply, what the person sent meanwhile, its errors, its steps that failed or still run, its
 // deliverables and the approvals still waiting (the person's or an
 // agent's).
 func kept(items []client.Item, t *turn, waiting map[string]bool) {
@@ -110,6 +110,10 @@ func kept(items []client.Item, t *turn, waiting map[string]bool) {
 			// What it wrote at length on the way (findings, a report before
 			// it waited for more) is said to the person: folding it away left
 			// "the report is above" over nothing.
+			t.keep[i] = true
+		case it.Kind == "user":
+			// What the person said while it worked is part of the
+			// conversation, not of the work: folded away it looked lost.
 			t.keep[i] = true
 		case it.Kind == "error", it.Kind == "deliverable":
 			t.keep[i] = true

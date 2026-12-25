@@ -2,6 +2,7 @@ package reports
 
 import (
 	"fmt"
+	"net/url"
 	"reflect"
 	"slices"
 
@@ -84,20 +85,37 @@ func widget(p *nui.Page, w, h int) {
 	})
 }
 
+// rowLine is the line under a report's title in a row.
+func rowLine(r client.Report) (string, bool) {
+	_, text, todo := rowText(entry{report: &r})
+	return text, todo
+}
+
 func widgetRow(p *nui.Page, r client.Report, wide bool) {
-	kit.ListRow().Style(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(4), s.Padding(7, 10)).Label(r.Agent).Children(func() {
+	kit.ListRow().Style(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(4), s.Padding(7, 10)).Label(r.Title()).Children(func() {
 		kit.Row().Children(func() {
 			kit.Avatar(r.Icon, r.Agent, 18)
 			unreadMark(p, r, 7)
-			ui.Text(r.Agent).Style(name, s.FontWeight(600), s.NoShrink(true), s.MaxWidth(140))
-			if wide && r.Task != "" {
-				kit.Faint(r.Task).Style(s.Shrink(1))
-			}
+			ui.Text(r.Title()).Style(name, s.FontWeight(600), s.Shrink(1), s.MinWidth(0))
 			ui.Spacer()
+			if wide {
+				kit.Faint(nui.Pick(p, func(w *client.Workspace) string { _, name := projectOf(w, r); return name })).Style(s.NoShrink(true), s.MaxWidth(120), s.SingleLine(true))
+			}
 			outcomePill(r)
 		})
-		if lines := r.ShownLines(); len(lines) > 0 {
-			kit.Muted(lines[0])
+		if text, todo := rowLine(r); text != "" {
+			t := kit.Muted(text)
+			if todo {
+				t.Style(s.TextColor(nui.Tok().OrangeFG))
+			}
 		}
-	}).OnClick(func() { p.Go("/reports") })
+	}).OnClick(func() {
+		p.App.ReportRead(r)
+		stateOf(p.App).sel.Set("r-" + r.ID)
+		if p.Phone {
+			p.Go("/reports/" + url.PathEscape("r-"+r.ID))
+			return
+		}
+		p.Go("/reports")
+	})
 }

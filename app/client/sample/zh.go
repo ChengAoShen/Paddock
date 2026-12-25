@@ -283,6 +283,13 @@ var zhText = map[string]string{
 	"Stopped halfway: the Kimi Code account reached its weekly limit.":                                         "做到一半停了：Kimi Code 账号到了本周上限。",
 	"The slider works; the FAQ section is not done.":                                                           "滑块能用；常见问题部分还没做。",
 	"Variant B: a three-column table with yearly pricing first.":                                               "方案 B：三列表格，年付价格在前。",
+	"Add passkey sign-in to the web app":                                                                       "给网页版加上通行密钥登录",
+	"One new module and the sign-in page; checked in Safari and Chrome.":                                       "新加一个模块，改了登录页；在 Safari 和 Chrome 里都试过。",
+	"Decide what browsers without WebAuthn get.":                                                               "决定不支持 WebAuthn 的浏览器显示什么。",
+	"Retry the quota poll when it fails":                                                                       "额度查询失败时自动重试",
+	"poll() now retries three times with backoff.":                                                             "poll() 现在会重试三次，间隔逐次加长。",
+	"The whole loop shares one deadline; its tests pass.":                                                      "整个循环共用一个截止时间；相关测试通过。",
+	"Say whether a 401 should be retried too.":                                                                 "告诉它遇到 401 要不要也重试。",
 	"Variant B is in screenshots/pricing-b.png; table and FAQ on one page.":                                    "方案 B 在 screenshots/pricing-b.png；表格和常见问题在同一页。",
 	"The quota poll test raced two polls on one map; a mutex guards it now and go test -race passes 200 runs.": "额度轮询测试里两次轮询同时写一个 map；现在加了锁，go test -race 连跑 200 次都通过。",
 }

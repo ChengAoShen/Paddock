@@ -20,8 +20,8 @@ import (
 // the Overview's Secretary widget; GoalDialog is where the person gives
 // one (the widget's 新目标, 交给秘书 on a task).
 
-// goalPill is how a goal stands: its risk, else its status.
-func goalPill(g client.SecretaryGoal) {
+// GoalPill is how a goal stands: its risk, else its status.
+func GoalPill(g client.SecretaryGoal) {
 	switch {
 	case g.Status == client.GoalDone:
 		Pill(nui.T("Met"), Done)
@@ -119,7 +119,7 @@ func GoalCard(p *nui.Page, g client.SecretaryGoal, compact bool) {
 		Row().Children(func() {
 			nui.Icon("stars_2", 15).Style(style.TextColor(k.Text2), style.NoShrink(true))
 			ui.Text(g.Title).Style(style.FontSize(nui.FSSm), style.FontWeight(650), style.TextColor(k.Text), style.MaxLines(2), style.Grow(1), style.MinWidth(0))
-			goalPill(g)
+			GoalPill(g)
 		})
 		meta := []string{}
 		if d := goalDue(g); d != "" {
@@ -268,7 +268,7 @@ func GoalRow(p *nui.Page, g client.SecretaryGoal) {
 		if left := time.Until(g.Deadline); !g.Deadline.IsZero() && left > 0 {
 			Faint(nui.T("{0} left", leftText(left))).Style(style.SingleLine(true), style.NoShrink(true))
 		}
-		goalPill(g)
+		GoalPill(g)
 	}).Tooltip(cmp.Or(g.Update, goalDue(g)))
 }
 

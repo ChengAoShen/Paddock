@@ -33,7 +33,7 @@
 
   <div class="showcase" id="manage">
     <div class="tabs" role="tablist">
-      <button role="tab" aria-selected="true" data-note="谁是主控、派了谁、谁在等你审批，一张图看清。">关系图<i></i></button>
+      <button role="tab" aria-selected="true" data-note="谁是负责人、派了谁、谁在等你审批，一张图看清。">关系图<i></i></button>
       <button role="tab" aria-selected="false" data-note="每个 Agent 什么时候做了什么、卡在哪里。">时间线<i></i></button>
       <button role="tab" aria-selected="false" data-note="运行中、等待审批、出错、完成，像管工单一样管 Agent。">看板列<i></i></button>
     </div>
@@ -42,24 +42,25 @@
       <img src="../img/timeline-hd.jpg" alt="时间线" width="2880" height="1800">
       <img src="../img/columns-hd.jpg" alt="看板列" width="2880" height="1800">
     </div></div>
-    <p class="tabnote">谁是主控、派了谁、谁在等你审批，一张图看清。</p>
+    <p class="tabnote">谁是负责人、派了谁、谁在等你审批，一张图看清。</p>
   </div>
 </div></header>
 
 <section class="s" id="reports"><div class="wrap">
-  <div class="head rv"><h2>只看汇报，不翻对话。</h2><p>每个 Agent 做完一件活，都会交一份短汇报。你看卡片，接受、退回，或者回答它。</p></div>
+  <div class="head rv"><h2>只看汇报，不翻对话。</h2><p>每个 Agent 做完一件活，都会交一份短汇报：你要的是什么、结果怎样、怎么做的、还要你做什么。直接回复，它就接着做。</p></div>
   <div class="flows rep rv">
     <div class="flow"><i class="tag ok">做完</i><b>Codex · 登录页</b><p>加了登录表单和测试，14 个测试全过。</p><span class="files">改了 3 个文件 · 附截图</span></div>
     <div class="flow"><i class="tag ask">卡住</i><b>Claude Code · 部署脚本</b><p>要有预发布环境的令牌才能继续。告诉它去哪找，或者直接给它一个。</p><span class="files">等你回答 · 点一下就能回</span></div>
-    <div class="flow"><i class="tag">被退回</i><b>审查员 · 支付改动</b><p>发现少了退款检查。意见已经交给作者，正在改，第 1 轮，共 2 轮。</p><span class="files">Agent 自己处理 · 不用你管</span></div>
+    <div class="flow"><i class="tag">审查中</i><b>审查员 · 支付改动</b><p>发现少了退款检查。意见已经交给作者，正在改，第 1 轮，共 2 轮。</p><span class="files">Agent 自己处理 · 不用你管</span></div>
   </div>
+  <div class="window rv" style="margin-top:28px"><div class="shots"><img class="on" src="../img/reports-hd.jpg" alt="汇报：需要你处理的在最前，其余按项目分组；右边是选中的那条，写着结果、做法和要你做的事" width="2880" height="1800" loading="lazy"></div></div>
 </div></section>
 
 <section class="s" id="launch"><div class="wrap">
   <div class="head rv"><h2>多种用法，一键启动</h2><p>选一种协作方式，团队自己运转。跑顺了的团队，可以存成模板，分享给别人。</p></div>
   <div class="flows rv">
     <div class="flow"><svg viewBox="0 0 120 54"><circle class="h" cx="60" cy="27" r="7"/></svg><b>单个 Agent</b><span>独立 worktree 里完成任务</span></div>
-    <div class="flow"><svg viewBox="0 0 120 54"><path class="e" d="M60 14 L28 40 M60 14 L60 40 M60 14 L92 40"/><path class="a" d="M60 14 L92 40"/><circle class="h" cx="60" cy="12" r="6"/><circle class="n" cx="28" cy="42" r="5"/><circle class="n" cx="60" cy="42" r="5"/><circle class="n" cx="92" cy="42" r="5"/></svg><b>主控 + 工作 Agent</b><span>主控拆解，跨厂商并行</span></div>
+    <div class="flow"><svg viewBox="0 0 120 54"><path class="e" d="M60 14 L28 40 M60 14 L60 40 M60 14 L92 40"/><path class="a" d="M60 14 L92 40"/><circle class="h" cx="60" cy="12" r="6"/><circle class="n" cx="28" cy="42" r="5"/><circle class="n" cx="60" cy="42" r="5"/><circle class="n" cx="92" cy="42" r="5"/></svg><b>负责人 + 工作 Agent</b><span>负责人拆解，跨厂商并行</span></div>
     <div class="flow"><svg viewBox="0 0 120 54"><path class="e" d="M60 10 L30 28 L60 46 M60 10 L60 46 M60 10 L90 28 L60 46"/><circle class="h" cx="60" cy="9" r="5"/><circle class="n" cx="30" cy="28" r="5"/><circle class="n" cx="60" cy="28" r="5"/><circle class="n" cx="90" cy="28" r="5"/><rect class="h" x="55" y="41" width="10" height="10" rx="2" transform="rotate(45 60 46)"/></svg><b>多版本择优</b><span>各做一版，比完选最好</span></div>
     <div class="flow"><svg viewBox="0 0 120 54"><path class="e" d="M34 27 H86"/><path class="a" d="M40 20 Q60 4 80 20"/><path class="a" d="M80 34 Q60 50 40 34"/><circle class="h" cx="30" cy="27" r="7"/><circle class="n" cx="90" cy="27" r="7"/></svg><b>做完再审</b><span>另一个 Agent 审，不过就发回</span></div>
     <div class="flow"><svg viewBox="0 0 120 54"><path class="a" d="M30 27 A30 16 0 1 1 30 28"/><circle class="h" cx="30" cy="27" r="6"/></svg><b>朝目标做</b><span>一直做到检查通过</span></div>
@@ -71,7 +72,7 @@
 
 <section class="s" id="handoff"><div class="wrap">
   <div class="head rv"><h2>Claude Code 和 Codex，一个团队</h2><p>换个 Agent，接着做。上下文直接移交：对话连同图片、工具结果和文件改动，一键交给另一家的 Agent。</p></div>
-  <div class="handoff rv"><div class="ho-agent"><img src="../img/logos/claudecode.svg" alt=""><b>Claude Code</b><span>主控</span></div><div class="ho-link"></div><div class="ho-seat"><div class="ho-who"><div class="ho-a ho-out"><img src="../img/logos/codex.svg" alt=""><b>Codex</b><span>退出</span></div><div class="ho-a ho-in"><img src="../img/logos/deepseek.svg" alt=""><b>DeepSeek</b><span>接替，接着做</span></div></div><div class="ho-cards"><span>对话 24 条</span><span>图片 2 张</span><span>npm test 12 通过</span><span>3 个文件 +86 −12</span></div><em>同一个位置，上下文都在</em></div><div class="ho-link"></div><div class="ho-agent"><img src="../img/logos/qwen.svg" alt=""><b>Qwen Code</b><span>写文档</span></div></div>
+  <div class="handoff rv"><div class="ho-agent"><img src="../img/logos/claudecode.svg" alt=""><b>Claude Code</b><span>负责人</span></div><div class="ho-link"></div><div class="ho-seat"><div class="ho-who"><div class="ho-a ho-out"><img src="../img/logos/codex.svg" alt=""><b>Codex</b><span>退出</span></div><div class="ho-a ho-in"><img src="../img/logos/deepseek.svg" alt=""><b>DeepSeek</b><span>接替，接着做</span></div></div><div class="ho-cards"><span>对话 24 条</span><span>图片 2 张</span><span>npm test 12 通过</span><span>3 个文件 +86 −12</span></div><em>同一个位置，上下文都在</em></div><div class="ho-link"></div><div class="ho-agent"><img src="../img/logos/qwen.svg" alt=""><b>Qwen Code</b><span>写文档</span></div></div>
 </div></section>
 
 <section class="s" id="network"><div class="wrap">

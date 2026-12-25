@@ -21,6 +21,7 @@ type ingestState struct {
 	checkpoint int            // latest checkpoint seen
 	turn       int
 	model      string
+	asked      string // what the person said last
 }
 
 // importAll brings sessions logged by agentd (now or by an earlier run)
@@ -213,6 +214,9 @@ func (h *Hub) ingestEvent(e agentd.Event, replay bool) {
 		if !p.Steered { // a steered prompt belongs to the turn that runs
 			st.turn++
 		}
+		if p.Origin == "" && strings.TrimSpace(p.Text) != "" && !strings.HasPrefix(p.Text, "[Paddock ") {
+			st.asked = p.Text
+		}
 		msg := store.Message{Session: e.Session, Role: "user", Agent: row.Agent, Model: st.model, Checkpoint: st.checkpoint,
 			Turn: st.turn, SeqFrom: e.Seq, SeqTo: e.Seq, Created: e.Time}
 		if p.Context != "" {
@@ -262,7 +266,7 @@ func (h *Hub) ingestEvent(e agentd.Event, replay bool) {
 		turn := st.cur
 		h.flushTurn(e.Session, reason, e.Seq)
 		if !replay {
-			h.autoReportOf(e.Session, turn, reason) // autoreport.go
+			h.autoReportOf(e.Session, st.asked, turn, reason) // autoreport.go
 		}
 		go h.afterTurn(e.Session)
 	case agentd.EventStatus:

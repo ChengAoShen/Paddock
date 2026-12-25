@@ -1,5 +1,7 @@
 package convfold
 
+import "time"
+
 // View is everything a session's page reads of its folded conversation:
 // the items in the window (OlderNotice first for those it let go) and
 // what stands beside them. It is also the Hub's folded stream's state
@@ -35,6 +37,14 @@ func (c *Conv) Seq() int64 { return c.lastSeq }
 
 // Busy: a turn runs, as the events tell.
 func (c *Conv) Busy() bool { return c.busy }
+
+// EndedAt is when the last turn ended, zero while one runs (or none did).
+func (c *Conv) EndedAt() time.Time {
+	if c.busy {
+		return time.Time{}
+	}
+	return c.endedAt
+}
 
 // NextID is the number the next item's id takes ("i<n>").
 func (c *Conv) NextID() int { return c.nextID }

@@ -753,23 +753,60 @@ func (d *Driver) shown(text string, after int, wait time.Duration) (int, error) 
 }
 
 // Queue types a message into the prompt while Claude Code works and
-// presses Enter once: Claude Code holds it and reads it at its next chance
+// presses Enter: Claude Code holds it and reads it at its next chance
 // (between tool calls, or as the next turn), so it reaches the transcript
-// only then, and Send's wait would not end. Only text can be queued.
-func (d *Driver) Queue(pieces []Piece) error {
+// only then, and Send's wait would not end. held says Claude Code took it
+// (Held); an Enter that landed in the paste is pressed again, only while
+// the words still stand in the prompt.
+func (d *Driver) Queue(ctx context.Context, pieces []Piece, held func() bool) error {
+	if err := d.toPrompt(); err != nil {
+		return err
+	}
 	marker := 0
-	for _, pc := range pieces {
-		if pc.Image != "" {
-			return errors.New("an image can't be queued while Claude Code works")
+	texts := make([]string, len(pieces))
+	for i, pc := range pieces {
+		if pc.Image == "" {
+			texts[i] = pasteable(pc.Text)
 		}
+	}
+	splits := splitTexts(texts)
+	for i, pc := range pieces {
 		var err error
-		if marker, err = d.typeText(splitTexts([]string{pasteable(pc.Text)})[0], marker); err != nil {
+		if pc.Image != "" {
+			marker, err = d.pasteImage(pc.Image, marker)
+		} else {
+			marker, err = d.typeText(splits[i], marker)
+		}
+		if err != nil {
 			return err
 		}
 	}
 	time.Sleep(KeySettle)
-	return d.T.Keys("\r")
+	for try := 0; try < queueTries; try++ {
+		if try == 0 || strings.TrimSpace(d.Prompt()) != "" {
+			if err := d.T.Keys("\r"); err != nil {
+				return err
+			}
+		}
+		for end := time.Now().Add(SentWait); time.Now().Before(end); {
+			if held() {
+				return nil
+			}
+			select {
+			case <-time.After(20 * time.Millisecond):
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-d.T.Exited():
+				return fmt.Errorf("Claude Code ended (%v): %s", d.T.Exit(), d.T.LastScreen())
+			}
+		}
+	}
+	return errors.New(MessageNotTaken)
 }
+
+// queueTries is how many times Queue waits, SentWait each, for Claude Code
+// to hold a message.
+const queueTries = 3
 
 // Command types a slash command as keys, not as a paste (a paste opening
 // with "/" is sent as words), and presses Enter.

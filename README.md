@@ -32,14 +32,14 @@
 
 ## What it looks like
 
-- **Three cards on the reports page.** One agent is done: its summary, the files it changed and a screenshot. One is stuck and asks you for a token. A reviewer found a problem and sent the work back to its author. You read three cards. You open no conversation.
+- **Three cards on the reports page.** One agent is done: its summary, the files it changed and a screenshot. One is stuck and asks you for a token. A third has fixed the login and needs nothing from you. You read three cards. You open no conversation.
 - **Approve on your phone.** An agent needs a decision, your phone shows the card, and a tap lets it go on. Swipe right to allow, left to deny.
 - **Claude Code and Codex in one team.** A lead hands work to agents of different vendors. A conversation, with its images, tool results and file changes, can move to another vendor's agent in one click.
 - **Save a team as a template.** When a team works well, save it, start it again with one click, or share it. A shared template carries no keys and no bypass mode.
 
 ## Highlights
 
-- **Reports first**: every agent ends a task with a short report: done, failed or stuck, three lines of summary, the files it changed, what it delivered. Accept it, send it back with a note, or open the conversation only when you want to.
+- **Reports first**: every agent ends its work with a short report: what you asked for, what came of it, how, and what is left for you. Reply on the spot, or open the conversation only when you want to.
 - **See the whole team**: the graph shows who does what, the timeline how it went, the board where things stand. Approvals that are really yours wait in one place; the rest are handled by the agent that gave the task.
 - **Many ways to work, one click to start**: a single agent, a lead with workers, best of N, pipelines, work toward a goal, and rules that start work by themselves.
 - **Every vendor, one team**: Claude Code, Codex, Antigravity, Kimi Code, OpenCode and more, side by side. Each runs on its own subscription by default.

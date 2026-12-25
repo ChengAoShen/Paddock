@@ -1,6 +1,6 @@
 # Conversations
 
-A conversation is one Agent's work: its messages, the steps it took, the files it changed and the approvals it asked for. Conversations live in the sidebar's project tree (project → task → member); open one there, from **Conversations**, from the Overview or from the Team board.
+A conversation is one Agent's work: its messages, the steps it took, the files it changed and the approvals it asked for. Conversations live in the sidebar's project tree (project → task → member); open one there, from **All conversations**, from the Overview or from the Team board.
 
 ![A conversation waiting for approval](/img/docs/conversation-en.jpg)
 
@@ -76,11 +76,17 @@ When no account in the pool can serve the model, the turn ends with "Out of allo
 
 <kbd>⌘F</kbd> finds text in the conversation.
 
+## All conversations {#all}
+
+**All conversations**, under the sidebar's tree, lists every one, archived ones too. They stand under their projects, and one started by another stands a step in under it, as in the sidebar; projects and conversations fold. Search the text of all of them, or filter by project, agent, machine, time and status: the grouping stays.
+
+![All conversations, by project](/img/docs/conversations-en.jpg)
+
 ## Projects {#projects}
 
 The sidebar's tree groups conversations by project, the folder they work in. A project is listed only while it has a conversation or a team on the lists. A project's **⋯** (or a right click) has:
 
 - **Worktrees…**: every worktree of the project, and its setup command. See [Worktrees](worktrees#project).
-- **Remove from list…** archives its conversations. The files on disk stay; the conversations can be restored from **Conversations**.
+- **Remove from list…** archives its conversations. The files on disk stay; the conversations can be restored from **All conversations**.
 
 A project whose folder was deleted stays only while something in it is at work. It is marked **Folder no longer exists**, and nothing new can be started in it. A folder on a disk that is not connected is not a deleted one: the project stays, marked **Disk not connected**, with nothing new started in it until the disk is back.

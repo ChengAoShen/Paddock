@@ -30,7 +30,7 @@ const (
 	mockProposalWhy  = "Backend runs the tests after every edit; asking each time adds nothing."
 	mockNotes        = "# Notes\n\n- Prefers short answers, the most important first.\n- Passkeys: optional for users, required for admins (decided Dec 3).\n- Never allow deletions under testdata without asking."
 	mockSecNoted     = "Noted. I'll keep an eye on it and tell you when something needs you."
-	mockSecParts     = "需要你\n- Two agents are blocked on you: Frontend's `npm install` (I suggest allowing it) and Backend's deletion of test data (flagged dangerous: yours alone).\n\n待你确认\n- Retry Variant C on another account: the slider works, the FAQ is left.\n- A rule: allow `go test ./...` in ~/code/web.\n\n已处理\n- Security review was only waiting for Backend's handlers, which are in: I told it to start.\n- Variant C stopped on the pricing page: I read its log, Kimi Code's weekly limit ran out."
+	mockSecParts     = "Needs you\n- Two agents are blocked on you: Frontend's `npm install` (I suggest allowing it) and Backend's deletion of test data (flagged dangerous: yours alone).\n\nFor you to confirm\n- Retry Variant C on another account: the slider works, the FAQ is left.\n- A rule: allow `go test ./...` in ~/code/web.\n\nHandled\n- Security review was only waiting for Backend's handlers, which are in: I told it to start.\n- Variant C stopped on the pricing page: I read its log, Kimi Code's weekly limit ran out."
 	mockRetryWhy     = "It stopped on Kimi Code's weekly limit, not on its work; Claude Max has room."
 	// The central control's sample: goals, and a team it proposes.
 	mockGoalPasskey       = "Passkey sign-in ships on web"

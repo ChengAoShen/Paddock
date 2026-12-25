@@ -24,8 +24,25 @@ const browserPath = "/library/browser"
 // cardPad is how much narrower than the page a card's content is.
 const cardPad = 34
 
+// officialMin is the least width of an official extension's card: two
+// stand side by side where they fit.
+const officialMin = 440
+
+// partMin is the least height of a part: the two cards' parts, side by
+// side, are of one height (the everyday Chrome's, with its state).
+const partMin = 100
+
+// inCard is the width inside one of the cards, for its grid's first frame.
+func (p *page) inCard() float32 {
+	w := p.Width()
+	if w >= 2*officialMin+12 {
+		w = (w - 12) / 2
+	}
+	return w - cardPad
+}
+
 func (p *page) official() {
-	ui.Column().Style(s.Gap(12)).Children(func() {
+	nui.CardGrid(officialMin, 2, 12, p.Width).Children(func() {
 		p.browserCard()
 		p.teamTools()
 	})
@@ -44,7 +61,7 @@ func cardHead(icon string, color s.Color, name string, end func()) {
 // end (nil: none) builds how it is doing.
 func part(icon, name, text string, end func()) {
 	k := nui.Tok()
-	kit.Well(ui.Row(), nui.RTile).Style(s.Gap(10), s.Padding(10, 12), s.Align(s.Start)).Children(func() {
+	kit.Well(ui.Row(), nui.RTile).Style(s.Gap(10), s.Padding(10, 12), s.Align(s.Start), s.MinHeight(partMin)).Children(func() {
 		nui.Icon(icon, 16).Style(s.TextColor(k.Text2), s.AlignSelf(s.Start), s.NoShrink(true))
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text(name).Style(s.FontSize(nui.FSSm), s.FontWeight(600), s.TextColor(k.Text))
@@ -78,13 +95,12 @@ func (p *page) browserCard() {
 			}
 		})
 	}
-	inCard := func() float32 { return p.Width() - cardPad }
 	kit.Card().Style(lift, s.Gap(12), s.Cursor(s.CursorPointer)).Label(nui.T("Browser")).OnClick(open).Children(func() {
 		cardHead("globe", k.Accent, nui.T("Browser"), func() {
 			say(func(g browser.Glance) state { return state{g.Text, g.Tone} })
 			nui.Btn(nui.T("Open"), "", nui.BtnDefault, nui.BtnSm).Label(nui.T("Open") + ": " + nui.T("Browser")).OnClick(open)
 		})
-		nui.CardGrid(300, 2, 12, inCard).Children(func() {
+		nui.CardGrid(260, 2, 12, p.inCard).Children(func() {
 			part("globe", nui.T("Dedicated Chrome"), nui.T("A Chrome your agents use; sign in once and they reuse it"), nil)
 			part("link", nui.T("Everyday Chrome"), nui.T("Lets agents work in your everyday Chrome with your sign-ins, only in tabs of the Paddock group"), func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Margin(6, 0, 0, 0)).Children(func() {
@@ -115,16 +131,13 @@ func (p *page) teamTools() {
 		return out
 	})
 	any := func() bool { return len(get.Get()) > 0 }
-	inCard := func() float32 { return p.Width() - cardPad }
 	kit.Card().Style(s.Gap(12)).Children(func() {
 		cardHead("group", k.Orange, nui.T("Team tools"), func() {
 			ui.Show(any, func() { nui.Pill(nui.T("Built in"), nui.ToneOK).Style(s.NoShrink(true)) }, func() {
 				nui.Pill(nui.T("No program here takes them"), nui.ToneGray).Style(s.NoShrink(true))
 			})
 		})
-		ui.Text(nui.T("What lets your agents work as a team. Nothing to install: Paddock gives them to each conversation it starts.")).
-			Style(s.FontSize(nui.FSSm), s.TextColor(k.Text2))
-		nui.CardGrid(240, 3, 12, inCard).Children(func() {
+		nui.CardGrid(165, 3, 12, p.inCard).Children(func() {
 			part("arrow.triangle.branch", nui.T("Delegate"), nui.T("An agent hands part of its work to another agent and gets the result back."), nil)
 			part("bubble", nui.T("Messages"), nui.T("Agents ask and answer one another without going through you."), nil)
 			part("description", nui.T("Reports"), nui.T("An agent tells you what it did and what it needs, so you need not read the conversation."), nil)

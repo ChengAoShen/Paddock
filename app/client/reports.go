@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -53,6 +54,12 @@ type Report struct {
 	Assignment string `json:"task"`
 	By         string `json:"by"`
 	ByName     string `json:"by_name,omitempty"`
+	// Asked is what the person said in the turn of a reply kept as a
+	// report ("" from a Hub before 0.0.29).
+	Asked string `json:"asked,omitempty"`
+	// Brief is what the agent says of its turn in four lines (nil: it
+	// wrote none).
+	Brief *ReportBrief `json:"brief,omitempty"`
 	// Outcome is ReportDone, ReportFailed or ReportBlocked ("working" or
 	// "" for a task with no report yet: not on the page).
 	Outcome      string              `json:"status"`
@@ -73,6 +80,63 @@ type Report struct {
 	StateAt time.Time `json:"state_at,omitzero"`
 	Comment string    `json:"comment,omitempty"`
 }
+
+// ReportBrief is an agent's own four lines on its turn (team.Brief).
+type ReportBrief struct {
+	Asked  string `json:"asked,omitempty"`
+	Result string `json:"result,omitempty"`
+	How    string `json:"how,omitempty"`
+	Next   string `json:"next,omitempty"` // what the person has to do; "" for nothing
+}
+
+// Lines4 is the report in four lines: the agent's own, else what the
+// record tells. A reply whose question is not known leaves Asked empty:
+// the conversation's first message is not what this reply answers.
+func (r Report) Lines4() ReportBrief {
+	var b ReportBrief
+	if r.Brief != nil {
+		b = *r.Brief
+	}
+	if b.Asked == "" {
+		b.Asked = plainLine(r.Asked)
+	}
+	if b.Asked == "" && r.Outcome != ReportReplied {
+		b.Asked = nonEmpty(plainLine(r.Assignment), r.Task)
+	}
+	if b.Result == "" {
+		b.Result = plainLine(nonEmpty(r.Summary, strings.Join(r.Lines, "\n")))
+	}
+	return b
+}
+
+// Title names a report in a list: what was asked, else what came of it.
+func (r Report) Title() string {
+	b := r.Lines4()
+	return nonEmpty(b.Asked, b.Result, r.Task, r.Agent)
+}
+
+// plainLine is the first line of Markdown that says something, without
+// its marks: not a heading, a table's row, a rule or a code fence, unless
+// there is nothing else.
+func plainLine(md string) string {
+	first := ""
+	for _, l := range strings.Split(md, "\n") {
+		l = strings.TrimSpace(l)
+		mark := l == "" || strings.HasPrefix(l, "#") || strings.HasPrefix(l, "|") || strings.HasPrefix(l, "```") || strings.Trim(l, "-*_= ") == ""
+		l = strings.TrimSpace(strings.TrimLeft(l, "#>|-*• "))
+		l = strings.TrimSpace(mdLink.ReplaceAllString(strings.NewReplacer("**", "", "__", "", "`", "").Replace(l), "$1"))
+		switch {
+		case l == "":
+		case !mark:
+			return l
+		case first == "":
+			first = strings.TrimSpace(strings.TrimRight(l, "| "))
+		}
+	}
+	return first
+}
+
+var mdLink = regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`)
 
 // ReportFile is a file a task changed, with the lines added and removed
 // (0 and 0 when the agent only named it).
@@ -100,23 +164,6 @@ func (r Report) Reported() bool {
 // agent's newest, blocked or failed, not answered yet.
 func (r Report) Open() bool {
 	return r.Latest && r.State == "" && (r.Outcome == ReportBlocked || r.Outcome == ReportFailed)
-}
-
-// ShownLines are its three lines, or its summary's first.
-func (r Report) ShownLines() []string {
-	if len(r.Lines) > 0 {
-		return r.Lines
-	}
-	var out []string
-	for _, l := range strings.Split(r.Summary, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			out = append(out, l)
-			if len(out) == 3 {
-				break
-			}
-		}
-	}
-	return out
 }
 
 // ReportsAPI is the report page's: the record and the answer to a

@@ -86,3 +86,19 @@ func TestFinishedTurnsFold(t *testing.T) {
 		t.Errorf("the setting off still folds: %q", tt.Texts())
 	}
 }
+
+// What the person sent while the agent worked stays in view once the turn
+// is over and folded, also when it was stopped without a reply.
+func TestFoldedTurnKeepsSteeredMessages(t *testing.T) {
+	step := func(id string) client.Item {
+		return client.Item{ID: id, Kind: "tool", Tool: &client.ToolCall{Kind: "execute", Status: "completed"}}
+	}
+	items := []client.Item{{ID: "u1", Kind: "user"}, step("t1"), {ID: "s1", Kind: "user", Steered: true}, step("t2"),
+		{ID: "s2", Kind: "user", Steered: true}, {ID: "u2", Kind: "user"}}
+	_, hidden := turnsOf(items, func(string) bool { return false }, nil, true)
+	for i, want := range []bool{false, true, false, true, false, false} {
+		if hidden.has(i) != want {
+			t.Errorf("%s hidden %v, want %v", items[i].ID, hidden.has(i), want)
+		}
+	}
+}

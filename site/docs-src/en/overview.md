@@ -9,18 +9,31 @@
 | Widget | What it shows |
 |---|---|
 | Secretary Bot | What it said last, its suggestions, and a line to write to it |
-| Needs you | Waiting approvals, questions and work to accept, grouped by Agent, with **Allow all (low risk)** |
+| Needs you | Waiting approvals and questions, grouped by Agent, with **Allow all (low risk)** |
+| Reports | The reports you have not read: what you asked for, what came of it, what is left for you |
 | Quota | Each account's 5-hour and weekly windows, with when they reset |
 | Running | Each task at work: its step, what the lead does, who waits for you |
 | Organization | Projects and tasks, or one project's lead and members; drag to pan, scroll to zoom |
 | Where requests go | Today's requests by account; wide enough, the flow from agent to account |
 | Timeline | Each Agent's lane today, with a line for now |
 | Plan | The next 7 days: deadlines, quota resets, the rules' next runs |
-| Deliverables | What waits to be accepted |
+| Deliverables | The files, pages and images agents handed you |
 | Devices | Machines online out of all |
 | Board columns | How many Agents are in each column |
 
 A widget shows more as it grows: at 1×1 a number and one line, wider and taller the full list.
+
+## Reports {#reports}
+
+**Reports** in the sidebar says what each piece of work came to, so you need not read the conversation.
+
+![Reports: a list by project, and the report chosen beside it](/img/docs/reports-en.jpg)
+
+- **The list**: what needs you first, then every report under its project, newest first. A blue dot is one you have not read.
+- **A report**: its title is what you asked for. Under it are the **Result**, **How it was done** and what is left **For you**, then the files it changed, what it delivered, and the Agent's whole reply.
+- The Agent writes these lines itself as it finishes, which uses a little allowance. When it wrote none, as for work from before 0.0.29, they are taken from its reply.
+- **Reply…** answers it where it stands and the Agent goes on. **Open conversation** shows everything.
+- In a narrow window and on the phone the list comes first; a report opens as a page of its own.
 
 ## Edit the layout {#edit}
 

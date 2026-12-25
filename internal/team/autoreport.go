@@ -33,6 +33,8 @@ const autoReportKey = "autoreport/" // + session id: autoReport
 func autoReportID(session string) string { return "s-" + session }
 
 type autoReport struct {
+	Asked        string             `json:"asked,omitempty"` // what the person said
+	Brief        *Brief             `json:"brief,omitempty"`
 	Summary      string             `json:"summary"`
 	Files        []store.ReportFile `json:"files,omitempty"`
 	Deliverables []store.ReportItem `json:"deliverables,omitempty"`
@@ -61,7 +63,7 @@ func finalText(m *store.Message) (text string, worked bool) {
 			cur += b.Text
 		case "tool_use":
 			// One without a name is a late result of a turn before.
-			worked = worked || b.Name != ""
+			worked = worked || b.Name != "" && !isBrief(b.Name)
 			flush()
 		}
 	}
@@ -89,7 +91,7 @@ func longText(s string) bool {
 // autoReportOf keeps the turn that just ended as session id's report, when
 // it is one (above). It runs before the session's idle status goes out, so
 // an app that hears of that reads it; the files, which take a diff, follow.
-func (h *Hub) autoReportOf(id string, turn *store.Message, stop string) {
+func (h *Hub) autoReportOf(id, asked string, turn *store.Message, stop string) {
 	text, worked := finalText(turn)
 	if stop != "end_turn" && stop != "" || !worked || text == "" {
 		return
@@ -108,7 +110,7 @@ func (h *Hub) autoReportOf(id string, turn *store.Message, stop string) {
 		_ = h.db.DeleteKV(autoReportKey + id)
 		return
 	}
-	r := autoReport{Summary: Truncate(text, 8000), Began: turn.Created, At: time.Now().UTC()}
+	r := autoReport{Asked: Truncate(strings.TrimSpace(asked), 2000), Brief: h.briefSince(id, turn.Created), Summary: Truncate(text, 8000), Began: turn.Created, At: time.Now().UTC()}
 	h.putAutoReport(id, r)
 	go func() {
 		since := &store.Delegation{Created: turn.Created}
@@ -183,7 +185,7 @@ func (h *Hub) autoReports(team, session string) []Report {
 			ds[0].Status != "working" && ds[0].Reported.After(r.At) {
 			continue
 		}
-		out = append(out, Report{ID: autoReportID(id), Session: id, Name: l.display(), Agent: l.Agent, Model: l.Model, Team: l.Team,
+		out = append(out, Report{Asked: r.Asked, Brief: r.Brief, ID: autoReportID(id), Session: id, Name: l.display(), Agent: l.Agent, Model: l.Model, Team: l.Team,
 			Project: l.Project, ProjectName: l.ProjectName, TaskTitle: l.TaskTitle, By: store.ToHuman, Task: l.TaskText,
 			Status: StatusReplied, Lines: summaryLines(r.Summary), Summary: r.Summary, Files: r.Files, Deliverables: r.Deliverables,
 			Branch: l.Branch, Created: r.Began, Reported: r.At, Latest: true})

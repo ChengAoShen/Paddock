@@ -424,12 +424,12 @@ func (r *run) call(ctx context.Context, name string, args json.RawMessage, use s
 	}
 }
 
-// resume hands the agent's tool results to the waiting run.
+// resume hands the agent's tool results to the waiting run. What the client
+// said beside them goes with the last of them; the user's own words are
+// not in extra: they are queued first (queueWords).
 func (r *run) resume(results map[string]toolResult, extra []translate.Block) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	// the user's words sent beside the results go with the last of them,
-	// marked as the user's (magpie: "The user's words beside tool results")
 	if len(extra) > 0 {
 		var lastID string
 		for _, u := range r.uses {
@@ -439,18 +439,7 @@ func (r *run) resume(results map[string]toolResult, extra []translate.Block) {
 		}
 		if res, ok := results[lastID]; ok {
 			for _, blk := range extra {
-				switch blk.Type {
-				case "text":
-					text := blk.Text
-					if !strings.HasPrefix(text, "<system-reminder>\n") {
-						text = "[user message]\n" + text
-					}
-					res.content = append(res.content, map[string]any{"type": "text", "text": text})
-				case "image":
-					if im := mcpImage(blk.Source); im != nil {
-						res.content = append(res.content, im)
-					}
-				}
+				res.content = append(res.content, map[string]any{"type": "text", "text": blk.Text})
 			}
 			results[lastID] = res
 		}

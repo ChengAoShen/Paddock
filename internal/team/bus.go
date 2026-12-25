@@ -47,6 +47,10 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 		Image        string          `json:"image"`
 		Status       string          `json:"status"`
 		Summary      string          `json:"summary"`
+		Asked        string          `json:"asked"`
+		Result       string          `json:"result"`
+		How          string          `json:"how"`
+		Next         string          `json:"next"`
 		Path         string          `json:"path"`
 		Snippet      string          `json:"snippet"`
 		Note         string          `json:"note"`
@@ -96,6 +100,8 @@ func (h *Hub) Call(ctx context.Context, session, tool string, args json.RawMessa
 		return mcpbus.Errorf("%s is no longer a paddock tool: use delegate or send_message for a teammate, consult for the advisor, vision for an image, present for a file", tool), nil
 	case "report":
 		return h.report(me, ReportIn{TaskID: a.TaskID, Status: a.Status, Summary: a.Summary, Files: a.Files, Deliverables: a.Deliverables})
+	case "brief":
+		return h.takeBrief(me, Brief{Asked: a.Asked, Result: a.Result, How: a.How, Next: a.Next})
 	case "consult":
 		return h.consult(me, a.Question, a.Context)
 	case "share":

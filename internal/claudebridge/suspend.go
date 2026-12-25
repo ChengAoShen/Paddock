@@ -31,6 +31,7 @@ const (
 	resendNoWaiting  = "no run waits on the tool results"
 	resendUnresumed  = "the suspended session couldn't be resumed"
 	resendRunGone    = "the run that kept the conversation is gone"
+	resendUnqueued   = "the run didn't take a message sent while it worked"
 	maxSuspended     = 64
 	defaultSuspended = 24 * time.Hour
 )

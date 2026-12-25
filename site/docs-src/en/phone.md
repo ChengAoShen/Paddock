@@ -26,21 +26,20 @@ The phone tries, in order: the local network, the addresses it knows (a private 
 
 The relay (`relay.paddock.ing`, on Cloudflare) passes data between the phone and the Hub when they are not on the same network. Everything is end-to-end encrypted between the two: the relay forwards what it cannot read, and holds it for at most two minutes when the other side is briefly offline. Turn it off with **Devices › Phones › Use the relay when the phone is not on the same network**; the phone then needs the same local or private network.
 
-## The five tabs {#tabs}
+## The four tabs {#tabs}
 
 | Tab | What it has |
 |---|---|
 | Overview | The widgets, two columns wide, only to look at: the Secretary Bot's widget shows its last reply, and a tap opens its conversation |
-| Board | **Needs you**, **Graph**, **Timeline** and **Columns**, with a filter and **New team** |
-| Conversations | Every conversation, grouped by project → task → member, as in the computer's sidebar |
-| Plan | The calendar and the rules, each date a small heading |
-| Me | Quotas, Routing, Agent programs, Devices, Extensions, Deliverables and Settings |
+| Board | **Teams** (what needs you first, then every conversation by project), **Timeline**, **Graph** and **Columns** |
+| Reports | What each piece of work came to; a tap opens a report. See [Reports](overview#reports) |
+| Me | The plan, Quotas, Routing, Agent programs, Devices, Extensions, Deliverables and Settings |
 
 Dialogs come up from the bottom of the screen. Where a page shows ⓘ, a tap on it shows the explanation.
 
 ## Approving from the phone {#approve}
 
-**Board › Needs you** lists the waiting approvals with **Allow** and **Deny** on each card, and **Allow all** or **Deny all** per Agent. Notifications say which Agent needs you; turn them off in Paddock's **Settings › General** or in the phone's settings.
+**Board › Needs you** lists what waits for you. Tap one to answer it in a sheet from the bottom, and go on to the next. Notifications say which Agent needs you; turn them off in Paddock's **Settings › General** or in the phone's settings.
 
 ## Just looking {#sample}
 

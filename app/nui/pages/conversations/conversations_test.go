@@ -55,7 +55,7 @@ func TestList(t *testing.T) {
 	if u := tt.Untracked(); len(u) != 0 {
 		t.Errorf("read once: %v", u)
 	}
-	nuitest.Want(t, tt, "Not archived", "Archived", "Today", "Backend", "· 6 conversations under it")
+	nuitest.Want(t, tt, "Not archived", "Archived", "Paddock", "Backend", "· 6 conversations under it")
 	nuitest.Gone(t, tt, "Inbox", "Active")
 	was := tt.Stats().Made
 	a.Refresh()
@@ -164,33 +164,76 @@ func TestPhoneTargets(t *testing.T) {
 	check("list")
 }
 
-// A team called after its project: its rows name the project once, in the
-// title, not again after it, wide and narrow.
-func TestProjectNamedOnce(t *testing.T) {
-	for _, w := range []float32{1440, 700, 520} {
-		m := sample.New(false)
-		if _, err := m.CreateTask(t.Context(), client.NewTask{Title: "Paddock", Prompt: "Do x", ProjectPath: "web",
-			Members: []client.Member{{Role: client.RoleLead, Program: "claude"}, {Program: "claude"}}}); err != nil {
-			t.Fatal(err)
+// The conversations stand under their projects, each named once by its
+// head; a press on it folds its own and leaves the others, searched or not.
+func TestByProject(t *testing.T) {
+	a, tt := open(t, sample.New(false), "/sessions")
+	count := map[string]int{}
+	for _, r := range client.RowsFromWorkspace(a.Workspace(), client.ConvFilter{}, "") {
+		count[r.ProjectName]++
+	}
+	if len(count) < 2 {
+		t.Fatal("the sample has one project")
+	}
+	es := entries(a.Workspace(), client.RowsFromWorkspace(a.Workspace(), client.ConvFilter{}, ""), nil)
+	seen := map[string]bool{}
+	for _, e := range es {
+		if e.head == "" {
+			continue
 		}
-		a, _ := nuitest.App(t, m, "en", "/sessions")
-		tt := nuitest.Window(t, a.View, w, 1400)
-		rows := 0
-		for _, x := range tt.AccessAll() {
-			// the lead's, titled Paddock
-			if x.Role == ui.RoleButton && strings.HasPrefix(x.Name, "Claude Code Paddock ") {
-				rows++
-				if n := strings.Count(x.Name, "Paddock"); n != 1 {
-					t.Errorf("at %v %q names the project %d times", w, x.Name, n)
-				}
-			}
+		if seen[e.head] || e.n != count[e.head] {
+			t.Errorf("%s: %d of %d, seen %v", e.head, e.n, count[e.head], seen[e.head])
 		}
-		if rows == 0 {
-			t.Errorf("at %v no row of the new team", w)
+		seen[e.head] = true
+	}
+	first := es[0].head
+	b := row(t, tt, first).Bounds
+	was := row(t, tt, es[1].row.ProgramName).Bounds.Y
+	tt.ClickAt(ui.Point{X: b.X + 60, Y: b.Y + b.H/2})
+	nuitest.Settle(tt)
+	if !stateOf(a).folded.Peek()[es[0].group] {
+		t.Fatalf("%s did not fold", first)
+	}
+	next := ""
+	for _, e := range es[1:] {
+		if e.head != "" {
+			next = e.head
+			break
 		}
 	}
-	if got := projectTag(client.ConversationRow{Title: "Paddock", ProjectName: "Paddock"}); got != "" {
-		t.Errorf("tag %q", got)
+	if y := row(t, tt, next).Bounds.Y; y > was+20 {
+		t.Errorf("%s is at %v, the folded rows' room is still there (%v)", next, y, was)
+	}
+	stateOf(a).f.Set(filters{arch: "all"})
+	nuitest.Settle(tt)
+	row(t, tt, next)
+}
+
+// In a project a conversation stands under its parent, or the one it was
+// forked from, a step in; one whose parent is not in the list (a search)
+// stands by itself, none is lost, and a folded one hides all under it.
+func TestNested(t *testing.T) {
+	rows := []client.ConversationRow{{ID: "leaf", ParentID: "mid"}, {ID: "alone"}, {ID: "fork", Origin: "root"}, {ID: "mid", ParentID: "root", Origin: "delegate"},
+		{ID: "root"}, {ID: "stray", ParentID: "elsewhere"}, {ID: "x", ParentID: "y"}, {ID: "y", ParentID: "x"}}
+	show := func(folded map[string]bool) string {
+		out := ""
+		for _, e := range entries(&client.Workspace{}, rows, folded)[1:] {
+			out += fmt.Sprintf("%s%d ", e.row.ID, e.depth)
+		}
+		return out
+	}
+	if got := show(nil); !strings.HasPrefix(got, "root0 fork1 mid1 leaf2 alone0 stray0 ") || !strings.Contains(got, "x") || !strings.Contains(got, "y") {
+		t.Errorf("tree %q", got)
+	}
+	if got := show(map[string]bool{"root": true}); !strings.HasPrefix(got, "root0 alone0 stray0 ") {
+		t.Errorf("folded %q", got)
+	}
+}
+
+// A team's lead is its task: the title says it first, not the lead's name.
+func TestLeadIsItsTask(t *testing.T) {
+	if text, nested := title(client.ConversationRow{Name: "Lead", Title: "Fix add", Origin: "team"}); text != "Fix add" || nested {
+		t.Errorf("%q, nested %v", text, nested)
 	}
 }
 

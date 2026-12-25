@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -38,7 +39,9 @@ type tuiFake struct {
 	turn    int
 	flags   string // what it was started as (flagsOf)
 	args    []string
-	images  int // images pasted, numbered as Claude Code numbers them
+	images  int        // images pasted, numbered as Claude Code numbers them
+	mu      sync.Mutex // rows are written whole
+	queue   queue
 }
 
 func interactive(args []string, mcpURL string) {
@@ -47,6 +50,7 @@ func interactive(args []string, mcpURL string) {
 		os.Exit(3)
 	}
 	f := &tuiFake{mcpURL: mcpURL, flags: flagsOf(args), args: args}
+	f.queue.row = f.row
 	resume := false
 	for i := 0; i < len(args)-1; i++ {
 		switch args[i] {
@@ -134,9 +138,16 @@ func interactive(args []string, mcpURL string) {
 			}
 			line := typed.String()
 			typed.Reset()
-			f.answer(line)
+			if f.queue.hold(line) {
+				prompt("")
+				continue
+			}
+			f.queue.turn(true)
 			if os.Getenv("FAKE_ASK") == "between" {
+				f.answer(line)
 				ask(r, asked)
+			} else {
+				go f.answer(line) // the prompt takes messages meanwhile
 			}
 			prompt("")
 		default:
@@ -229,6 +240,8 @@ func trust(r *bufio.Reader) {
 }
 
 func (f *tuiFake) row(v any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	b, _ := json.Marshal(v)
 	w, _ := os.OpenFile(f.rows, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	w.Write(append(b, '\n'))
@@ -312,7 +325,7 @@ func (f *tuiFake) lateCalls(n int, t string) {
 		r := <-res
 		f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",
 			"content": []any{map[string]any{"type": "tool_result", "tool_use_id": calls[0].id, "content": r}}}})
-		f.stream(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", r}, nil, "end_turn")
+		f.stream(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", r + f.queue.said()}, nil, "end_turn")
 		return
 	}
 	var res []string
@@ -329,7 +342,7 @@ func (f *tuiFake) lateCalls(n int, t string) {
 		f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",
 			"content": []any{map[string]any{"type": "tool_result", "tool_use_id": c.id, "content": res[i]}}}})
 	}
-	f.stream(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", strings.Join(res, " ")}, nil, "end_turn")
+	f.stream(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", strings.Join(res, " ") + f.queue.said()}, nil, "end_turn")
 }
 
 // writtenCalls answers "use tools written" as Claude Code 2.1.340 and
@@ -353,7 +366,7 @@ func (f *tuiFake) writtenCalls(n int, calls []toolCall, row func(any)) {
 		f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",
 			"content": []any{map[string]any{"type": "tool_result", "tool_use_id": c.id, "content": r}}}})
 	}
-	f.stream(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", strings.Join(res, " ")}, nil, "end_turn")
+	f.stream(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", strings.Join(res, " ") + f.queue.said()}, nil, "end_turn")
 }
 
 // answer takes a message sent from the prompt, as -p's fake answers one.
@@ -387,7 +400,7 @@ func (f *tuiFake) answer(t string) {
 		res := callTool(f.mcpURL, "echo", `{"text":"ping"}`, id)
 		f.row(map[string]any{"type": "user", "message": map[string]any{"role": "user",
 			"content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "content": res}}}})
-		f.stream(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", res}, nil, "end_turn")
+		f.stream(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", res + f.queue.said()}, nil, "end_turn")
 	default:
 		short := t
 		if len(short) > 40 {
@@ -401,5 +414,6 @@ func (f *tuiFake) answer(t string) {
 		f.stream(fmt.Sprintf("msg_%d", n), []string{"hello ", fmt.Sprintf("turn=%d dir=%s said=%q mode=tui %s images=%d", n, os.Getenv("CLAUDE_CONFIG_DIR"), short, flags,
 			strings.Count(t, "[Image #"))}, nil, "end_turn")
 	}
+	f.queue.turn(false)
 	f.row(map[string]any{"type": "system", "subtype": "turn_duration", "durationMs": 5})
 }

@@ -2,6 +2,30 @@
 
 What changed in each release of Paddock, newest first. Downloads are on [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases).
 
+## 0.0.29 {#v0-0-29}
+
+*2026-12-25*
+
+0.0.29 redesigns the Reports page, groups conversations by project, and fixes several problems in conversations.
+
+### Reports {#v0-0-29-reports}
+
+- A list at the left: what needs you first, then every report under its project. At the right, the one you chose: what you asked for, the result, how it was done and what is left for you, then the whole text.
+- The agent writes these lines itself as it finishes, which uses a little allowance. For earlier reports they are taken from the text.
+- On a phone the list comes first, and a tap opens a report.
+
+### Conversations {#v0-0-29-conversations}
+
+- All conversations are grouped by project, and one started by another stands a step in under it. Both fold, and the grouping stays while you search and filter.
+- Filtering by project or by machine no longer finds nothing.
+- A message you send while an agent works reaches it as your own, and is no longer taken for a forged one.
+- After you stop an agent and write again, your earlier messages stay in view.
+- A conversation whose reply is finished no longer goes on showing that it is replying.
+
+### Extensions {#v0-0-29-extensions}
+
+- The two official extensions stand side by side.
+
 ## 0.0.28 {#v0-0-28}
 
 *2026-12-24*

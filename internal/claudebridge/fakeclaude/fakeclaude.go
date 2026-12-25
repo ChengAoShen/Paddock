@@ -76,9 +76,34 @@ func Main() {
 	}
 	n := printSession(args)
 	emit(map[string]any{"type": "system", "subtype": "init", "model": model})
-	in := bufio.NewScanner(os.Stdin)
-	in.Buffer(make([]byte, 1<<20), 64<<20)
-	for in.Scan() {
+	q := &queue{row: printRow}
+	lines := make(chan []byte, 16)
+	go func() {
+		defer close(lines)
+		in := bufio.NewScanner(os.Stdin)
+		in.Buffer(make([]byte, 1<<20), 64<<20)
+		for in.Scan() {
+			var m struct {
+				Type    string `json:"type"`
+				Message struct {
+					Content []struct {
+						Text string `json:"text"`
+					} `json:"content"`
+				} `json:"message"`
+			}
+			if json.Unmarshal(in.Bytes(), &m) == nil && m.Type == "user" {
+				said := ""
+				for _, c := range m.Message.Content {
+					said += c.Text
+				}
+				if q.hold(said) {
+					continue
+				}
+			}
+			lines <- bytes.Clone(in.Bytes())
+		}
+	}()
+	for line := range lines {
 		var m struct {
 			Type    string `json:"type"`
 			ID      string `json:"request_id"`
@@ -95,7 +120,7 @@ func Main() {
 				} `json:"content"`
 			} `json:"message"`
 		}
-		if json.Unmarshal(in.Bytes(), &m) != nil {
+		if json.Unmarshal(line, &m) != nil {
 			continue
 		}
 		if m.Type == "control_request" {
@@ -152,10 +177,12 @@ func Main() {
 			emit(map[string]any{"type": "result", "is_error": false, "result": "done"})
 		case strings.Contains(current(t), "use tool"):
 			message(fmt.Sprintf("msg_%d_a", n), nil, &toolCall{useID(t), "mcp__paddock__echo", `{"text":"ping"}`}, "tool_use")
+			q.turn(true)
 			res := callTool(mcpURL, "echo", `{"text":"ping"}`, useID(t))
+			q.turn(false)
 			printRow(map[string]any{"type": "user", "message": map[string]any{"role": "user",
 				"content": []any{map[string]any{"type": "tool_result", "tool_use_id": useID(t), "content": res}}}})
-			message(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", res}, nil, "end_turn")
+			message(fmt.Sprintf("msg_%d_b", n), []string{"tool said: ", res + q.said()}, nil, "end_turn")
 			limits()
 			emit(map[string]any{"type": "result", "is_error": false, "result": "done"})
 		default:

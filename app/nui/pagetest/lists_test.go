@@ -26,15 +26,15 @@ func TestConversationsListAndFilter(t *testing.T) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
 	}
-	// The sample's newest conversation moved a minute ago: in the first
-	// minutes after midnight that was yesterday.
-	y, m, d := time.Now().Date()
-	if time.Since(time.Date(y, m, d, 0, 0, 0, 0, time.Local)) < 10*time.Minute {
-		if !tt.HasText("Today") && !tt.HasText("Yesterday") {
-			t.Errorf("no day group in %q", tt.Texts())
+	// under their projects, each with its head
+	for _, project := range []string{"Paddock", "Research"} {
+		found := false
+		for _, e := range tt.AccessAll() {
+			found = found || e.Role == ui.RoleButton && e.Name == project && e.Bounds.X > 240
 		}
-	} else if !tt.HasText("Today") {
-		t.Errorf("no %q in %q", "Today", tt.Texts())
+		if !found {
+			t.Errorf("no head for %s in %q", project, tt.Texts())
+		}
 	}
 	if !strings.Contains(strings.Join(tt.Texts(), "|"), "conversations") {
 		t.Errorf("no count: %q", tt.Texts())

@@ -109,13 +109,14 @@ type State struct {
 	SignIn    *SignInHold      `json:"sign_in"`
 	Allow     *AllowanceWait   `json:"allow"`
 	Busy      bool             `json:"busy"`
+	EndedAt   time.Time        `json:"ended_at,omitzero"`
 }
 
 func (c *Conv) state() State {
 	v := c.View()
 	return State{Plan: v.Plan, Files: v.Files, Commands: v.Commands, Models: v.Models, Options: v.Options, Modes: v.Modes,
 		AgentMode: v.AgentMode, Queue: v.Queue, Paused: v.Paused, Steer: v.Steer, Tasks: v.Tasks, Goal: v.Goal, SignIn: v.SignIn,
-		Allow: v.Allow, Busy: v.Busy}
+		Allow: v.Allow, Busy: v.Busy, EndedAt: c.EndedAt()}
 }
 
 // Differ remembers what a stream sent of a conversation, to send only

@@ -79,19 +79,18 @@
 <h2 id="relay">同一局域网，和不在同一局域网<a class="hash" href="#relay" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>手机按顺序尝试：局域网、它知道的地址（比如 Tailscale 这样的私有网络），最后是 <strong>中继</strong>。</p>
 <p>手机和 Hub 不在同一局域网时，由中继（<code>relay.paddock.ing</code>，运行在 Cloudflare 上）在两者之间转发。两端之间全部端到端加密：中继只转发它读不懂的内容，对方短暂离线时最多暂存两分钟。在 <strong>设备 › 手机 › 手机不在同一局域网时使用中继</strong> 里可以关掉；关掉后手机必须在同一局域网或私有网络里。</p>
-<h2 id="tabs">五个标签<a class="hash" href="#tabs" aria-hidden="true" tabindex="-1">#</a></h2>
+<h2 id="tabs">四个标签<a class="hash" href="#tabs" aria-hidden="true" tabindex="-1">#</a></h2>
 <div class="table"><table>
 <thead><tr><th>标签</th><th>里面有什么</th></tr></thead>
 <tbody>
 <tr><td>总览</td><td>两列宽的小组件，只做展示：秘书 Bot 的小组件显示它最近的回复，点一下进入它的对话</td></tr>
-<tr><td>看板</td><td><strong>需要你</strong>、<strong>关系图</strong>、<strong>时间线</strong> 和 <strong>看板列</strong>，带筛选和 <strong>新建</strong></td></tr>
-<tr><td>对话</td><td>所有对话，按 项目 → 任务 → 成员 分组，和电脑侧栏一样</td></tr>
-<tr><td>计划</td><td>日历和规则，每个日期一个小标题</td></tr>
-<tr><td>我的</td><td>额度、路由、Agent 程序、设备、扩展、交付物和设置</td></tr>
+<tr><td>看板</td><td><strong>团队</strong>（最需要你处理的在最上面，下面是按项目分组的所有对话）、<strong>时间线</strong>、<strong>关系图</strong> 和 <strong>看板列</strong></td></tr>
+<tr><td>汇报</td><td>每件事做成了什么，点开看详情，见<a href="../overview/#reports">汇报</a></td></tr>
+<tr><td>我的</td><td>计划、额度、路由、Agent 程序、设备、扩展、交付物和设置</td></tr>
 </tbody></table></div>
 <p>弹窗一律从屏幕底部滑上来。页面上有 ⓘ 的地方，点一下就显示说明。</p>
 <h2 id="approve">在手机上审批<a class="hash" href="#approve" aria-hidden="true" tabindex="-1">#</a></h2>
-<p><strong>看板 › 需要你</strong> 列出等待中的审批，每张卡片上有 <strong>允许</strong> 和 <strong>拒绝</strong>，每个 Agent 还有 <strong>全部允许</strong> 和 <strong>全部拒绝</strong>。通知会告诉你哪个 Agent 需要你；在 Paddock 的 <strong>设置 › 通用</strong> 或手机的系统设置里可以关掉。</p>
+<p><strong>看板 › 需要你</strong> 列出等你处理的事。点一件，从底部弹出来直接批，批完接着下一件。通知会告诉你哪个 Agent 需要你；在 Paddock 的 <strong>设置 › 通用</strong> 或手机的系统设置里可以关掉。</p>
 <h2 id="sample">先看看<a class="hash" href="#sample" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>还没有 Hub 时，<strong>先随便看看</strong> 会在手机上打开一个示例工作区，什么都不会真的运行。</p>
 </article>
@@ -99,7 +98,7 @@
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/phone.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
 </main>
 
-<aside class="dtoc"><p>本页内容</p><a href="#pair">配对</a><a href="#codes">新配对码和兼容码</a><a href="#relay">同一局域网，和不在同一局域网</a><a href="#tabs">五个标签</a><a href="#approve">在手机上审批</a><a href="#sample">先看看</a></aside>
+<aside class="dtoc"><p>本页内容</p><a href="#pair">配对</a><a href="#codes">新配对码和兼容码</a><a href="#relay">同一局域网，和不在同一局域网</a><a href="#tabs">四个标签</a><a href="#approve">在手机上审批</a><a href="#sample">先看看</a></aside>
 </div>
 
 <footer><div class="wrap">

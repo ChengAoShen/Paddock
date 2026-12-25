@@ -14,7 +14,7 @@ type Tool struct {
 }
 
 // Instructions is what the server tells the agent about itself.
-const Instructions = `This is Paddock's team bus: you may be one of several AI coding agents (possibly from different vendors), each in its own git worktree. Three actions: delegate gives a task to a teammate or a new agent (each task gets an id); send_message talks to a teammate by name, to the person ("you"), or to an agent of another team ("project/name" or its session id); report tells whoever gave you a task how it ended, with its task_id: done = over, even if the result is poor; failed = it could not be done; stuck = you need help.`
+const Instructions = `Before the final reply of a turn of work for the person, call brief. This is Paddock's team bus: you may be one of several AI coding agents (possibly from different vendors), each in its own git worktree. Three actions: delegate gives a task to a teammate or a new agent (each task gets an id); send_message talks to a teammate by name, to the person ("you"), or to an agent of another team ("project/name" or its session id); report tells whoever gave you a task how it ended, with its task_id: done = over, even if the result is poor; failed = it could not be done; stuck = you need help.`
 
 // SecretaryInstructions is what the server tells the Hub's secretary.
 const SecretaryInstructions = `This is Paddock's secretary bus: you oversee every team and agent on this Hub for the person. overview shows what is going on; attention what waits for the person (approvals, questions, messages, stuck work); session_summary one conversation's recent turns. send_message writes to an agent (it sees the message as from the secretary). suggest gives your advice on approvals, or buttons under your reply. answer_approval, stop_session and resume_session work only when the person allowed them in Settings. propose_rule, propose_work and propose_plan show a card the person confirms: nothing changes until they do.`
@@ -104,7 +104,9 @@ func schema(props string, required ...string) json.RawMessage {
 }
 
 // SoloInstructions is what the server tells an agent working on its own.
-const SoloInstructions = `This is Paddock's bus. delegate gives a task to a new agent (it works beside you and reports back); send_message talks to the person ("you") or to an agent elsewhere ("project/name" or its session id).`
+// What it must do comes first: Codex shows its model only the first 250
+// or so characters of a server's instructions.
+const SoloInstructions = `Before the final reply of a turn of work, call brief. This is Paddock's bus. delegate gives a task to a new agent (it works beside you and reports back); send_message talks to the person ("you") or to an agent elsewhere ("project/name" or its session id).`
 
 // The tool sets (ToolsetCall's answer), fixed for a conversation's whole
 // life so its tool list never changes (internal/team toolset.go): a
@@ -226,6 +228,8 @@ func allTools() []Tool {
 			InputSchema: schema(`"question":{"type":"string","description":"what you want advice on, concretely"},"context":{"type":"string","description":"optional: your plan, an error, the options you weigh"}`, "question")},
 		{Name: "report", Description: "Report on a task you were given, to whoever gave it (and the board). Give its task_id. status: done = the task is over, even if the result is poor; failed = it could not be done; stuck = you need help; working = progress. summary: at most three short lines. files: what you changed; deliverables: files or URLs you made. With an advisor or a review rule, a done report may be held until it is reviewed.",
 			InputSchema: schema(`"task_id":{"type":"string"},"status":{"type":"string","enum":["done","failed","stuck","working"]},"summary":{"type":"string"},"files":{"type":"array","items":{"type":"string"}},"deliverables":{"type":"array","items":{"type":"string"}}`, "status", "summary")},
+		{Name: "brief", Description: "Four short lines on your turn for the person's Reports page. Call it once, just before the final reply of a turn in which you did work for the person (not for a teammate, and not for a mere answer). Plain words in the person's language, no Markdown: they may read nothing else.",
+			InputSchema: schema(`"asked":{"type":"string","description":"what the person asked for this time, as a short title"},"result":{"type":"string","description":"what came of it, one sentence"},"how":{"type":"string","description":"how you did it and checked it, one sentence"},"next":{"type":"string","description":"what the person must do or decide; empty if nothing"}`, "asked", "result")},
 		{Name: "share", Description: "Share a file (path in your working directory) or a snippet of text with a teammate (or \"*\" / \"you\"). Use this, not present, to pass working files, drafts and notes between teammates.",
 			InputSchema: schema(`"path":{"type":"string"},"snippet":{"type":"string"},"to":{"type":"string"},"note":{"type":"string"}`, "to")},
 		{Name: "present", Description: "Present a finished deliverable to the human: a final file (report, page, screenshot, PDF, document, image, video) or a URL. Only final products: never plans, briefs, notes, memory, scratch or intermediate files, and never to hand a file to a teammate (use share for that). Files you merely write are not announced; Markdown is shown only when presented. It appears in the conversation and on the Deliverables page; presenting the same path again adds a version.",

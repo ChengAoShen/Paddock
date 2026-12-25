@@ -293,8 +293,20 @@ func (b *Bridge) serve(ctx context.Context, t Turn) (*Reply, *run) {
 	b.loadSuspended()
 	if r, results, extra := b.findWaiting(t); r != nil {
 		b.opt.Log.Debug("claude bridge: tool results go on in their run", "results", len(results))
-		r.resume(results, extra)
-		return b.stream(ctx, r, t), r
+		words, notes := userWords(extra)
+		err := r.queueWords(ctx, words)
+		if err == nil {
+			r.resume(results, notes)
+			return b.stream(ctx, r, t), r
+		}
+		// a new run is told the conversation, the user's words in it
+		b.opt.Log.Warn("claude bridge: the run didn't take a message sent while it worked; a new run is told the conversation", "account", accountName(r.dir), "err", err)
+		r.kill()
+		nr, err := b.start(ctx, t, nil, firstPrompt(t.Req), resendUnqueued)
+		if err != nil {
+			return replyFor(err), nil
+		}
+		return b.told(ctx, t, nr, resendUnqueued)
 	}
 	why, retired := resendNoRun, ""
 	if lastResults(t) {

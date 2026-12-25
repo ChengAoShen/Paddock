@@ -1,5 +1,7 @@
 package convfold
 
+import "time"
+
 // Mirror is the app's copy of a conversation the Hub folds (Serve), kept
 // by the patches it sends. It reads like a Conv.
 type Mirror struct {
@@ -83,6 +85,10 @@ func (m *Mirror) Seq() int64 { return m.seq }
 
 // Busy: a turn runs, as the events tell.
 func (m *Mirror) Busy() bool { return m.state.Busy }
+
+// EndedAt is Conv.EndedAt; zero from a Hub before 0.0.29, which does not
+// tell it.
+func (m *Mirror) EndedAt() time.Time { return m.state.EndedAt }
 
 // Items are its items, hidden ones included: the caller must not change
 // them.

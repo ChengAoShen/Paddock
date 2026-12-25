@@ -1,8 +1,8 @@
 # Extensions
 
-![Extensions: the Popular row of skills, and the tabs Skills, MCP and Installed](/img/docs/extensions-en.jpg)
+![Extensions: the Popular row of skills, and the tabs Official extensions, Skills, MCP and Installed](/img/docs/extensions-en.jpg)
 
-The **Extensions** page adds skills and MCP servers to every agent program. Its three tabs: **Skills** and **MCP** are the catalog, **Installed** is what the library already has. Install something once and every program on the Hub that can use it gets it.
+The **Extensions** page adds skills and MCP servers to every agent program. Its four tabs: **Official extensions** are the browser and the team tools Paddock brings, **Skills** and **MCP** are the catalog, **Installed** is what the library already has. Install something once and every program on the Hub that can use it gets it.
 
 ## Where the catalog comes from {#catalog}
 

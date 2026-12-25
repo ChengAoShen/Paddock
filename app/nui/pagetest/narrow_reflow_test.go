@@ -53,9 +53,8 @@ func TestNarrowWithSidebarReflows(t *testing.T) {
 		}
 	}
 
-	// Conversations: a row gives its title the room of the project chip
-	// (the project goes in the line under the title) and of the status's
-	// word (its dot stays).
+	// Conversations: a row gives its title the room of the status's word
+	// (its dot stays); the project is its group's head.
 	tt = open("/sessions")
 	rows := 0
 	for _, e := range tt.AccessAll() {
@@ -63,9 +62,6 @@ func TestNarrowWithSidebarReflows(t *testing.T) {
 			continue
 		}
 		rows++
-		if !strings.Contains(e.Name, "Paddock · ") && !strings.Contains(e.Name, "Research · ") && !strings.Contains(e.Name, "Platform · ") {
-			t.Errorf("conversations: no project in the line under the title: %q", e.Name)
-		}
 		for _, s := range []client.Status{client.StatusRunning, client.StatusWaiting} {
 			if strings.Contains(e.Name, nui.StatusText(s)) {
 				t.Errorf("conversations: the status's word in a narrow row: %q", e.Name)

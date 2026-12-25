@@ -57,7 +57,8 @@ type Conv struct {
 	tasks   []BackgroundTask
 	goal    *Goal
 	busy    bool
-	ended   bool // a turn ended and no prompt has come since
+	ended   bool      // a turn ended and no prompt has come since
+	endedAt time.Time // when it did
 	status  string
 	// model, agentMode and title are the session's as last told, for a
 	// line when one changes; modeAt is the line of the last mode change.
@@ -188,7 +189,7 @@ func (c *Conv) apply(e AgentdEvent, attachmentURL func(hash string) string) {
 		if c.ended {
 			p.Steered = false
 		}
-		c.ended = false
+		c.ended, c.endedAt = false, time.Time{}
 		it := Item{Kind: "user", Time: e.Time, Text: p.Text, Steered: p.Steered, Goal: p.Origin == "goal", Resumed: p.Origin == "allowance"}
 		if it.Goal {
 			// A round of Paddock's goal: its mark is said by the goal's line.
@@ -279,7 +280,7 @@ func (c *Conv) apply(e AgentdEvent, attachmentURL func(hash string) string) {
 		}
 	case "turn_end":
 		c.busy = false
-		c.ended = true
+		c.ended, c.endedAt = true, e.Time
 		c.endTurnTools() // workflow.go
 		var t struct {
 			StopReason string `json:"stop_reason"`

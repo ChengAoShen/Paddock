@@ -48,7 +48,7 @@ func TestSoloToolsStay(t *testing.T) {
 	for _, x := range c.Tools {
 		got[x.Name] = true
 	}
-	for _, want := range []string{"present", "request_mode", "generate_image", "vision", "web_search", "web_fetch", "delegate", "send_message", "team"} {
+	for _, want := range []string{"present", "brief", "request_mode", "generate_image", "vision", "web_search", "web_fetch", "delegate", "send_message", "team"} {
 		if !got[want] {
 			t.Errorf("solo: %s missing", want)
 		}
@@ -125,6 +125,16 @@ func TestServeFixedList(t *testing.T) {
 	inW.Close()
 }
 
+// Codex cuts a server's instructions after some 250 characters: a real run
+// lost the line about brief at their end and wrote none.
+func TestBriefSaidFirst(t *testing.T) {
+	for _, x := range []string{SoloInstructions, Instructions} {
+		if i := strings.Index(x, "call brief."); i < 0 || i > 150 {
+			t.Errorf("brief is said at %d of %q", i, x)
+		}
+	}
+}
+
 // TestToolBudget measures what the bus tools cost each request: their
 // JSON as tools/list sends it (each program wraps them a little more;
 // docs/AGENTS.md has the numbers). A conversation that starts on its own
@@ -144,9 +154,9 @@ func TestToolBudget(t *testing.T) {
 	}{
 		{"team tool", tt, 600},
 		{"browser tool", br, 450},
-		{"solo set", solo, 4500},
-		{"team set", team, 8200},
-		{"solo instructions", len(SoloInstructions), 250},
+		{"solo set", solo, 5300},
+		{"team set", team, 9000},
+		{"solo instructions", len(SoloInstructions), 310},
 	} {
 		if c.got > c.max {
 			t.Errorf("%s is %d bytes, budget %d", c.name, c.got, c.max)
