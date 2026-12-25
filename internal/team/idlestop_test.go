@@ -128,13 +128,17 @@ func TestIdleStopKeepsApprovals(t *testing.T) {
 		return false
 	})
 	later := time.Now().Add(DefaultIdleStop + time.Minute)
-	lm, _ := e.m.Session(lead.ID)
-	if got := e.h.keepAwake(ctx, lead, lm, later, DefaultIdleStop); got != "a teammate's approval to answer" {
-		t.Errorf("delegator: keepAwake %q", got)
-	}
+	// The request is told to the delegator, which works on that for a
+	// moment: what keeps it up once it is idle again is what is asked.
+	got := ""
+	waitFor(t, "the delegator idle again, kept up by the request", 30*time.Second, func() bool {
+		lm, _ := e.m.Session(lead.ID)
+		got = e.h.keepAwake(ctx, lead, lm, later, DefaultIdleStop)
+		return got == "a teammate's approval to answer"
+	})
 	wx, _ := e.h.db.Session(worker.ID)
 	wm, _ := e.m.Session(worker.ID)
-	if got := e.h.keepAwake(ctx, wx, wm, later, DefaultIdleStop); got == "" {
+	if got = e.h.keepAwake(ctx, wx, wm, later, DefaultIdleStop); got == "" {
 		t.Error("the asking worker would be stopped")
 	}
 	wm.Status = agentd.StatusIdle // its own request, whatever its status says
