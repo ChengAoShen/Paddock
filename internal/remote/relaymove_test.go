@@ -103,12 +103,22 @@ func TestDeviceAwayFollowsHubThroughOldRelay(t *testing.T) {
 	if got := storedRelay(t, store, rec.ID); got != rl2.URL() {
 		t.Fatalf("stored relay %q", got)
 	}
+	// the old connection's last messages (its closing) may still be on
+	// their way: count from when the old relay is quiet
 	before := e.rl.Received()
-	down(e.rl)
+	quiet := time.Now()
+	waitUntil(t, "the old relay to be quiet", func() bool {
+		if n := e.rl.Received(); n != before {
+			before, quiet = n, time.Now()
+		}
+		return time.Since(quiet) > 300*time.Millisecond
+	})
 	exercise(t, e, c)
 	if n := e.rl.Received() - before; n > 0 {
 		t.Fatalf("the old relay carried %d messages after the move", n)
 	}
+	down(e.rl)
+	exercise(t, e, c)
 	// later, with the old relay long gone, it connects through the new one
 	rec2, _ := store.Get(rec.ID)
 	c2 := connect(t, dev, store, rec2, relay.RouteRelay, nil)

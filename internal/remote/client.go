@@ -48,6 +48,8 @@ type Client struct {
 	failedAt time.Time
 	failErr  error
 	saves    sync.WaitGroup
+	saveMu   sync.Mutex
+	toSave   []func(h *pairing.HubRecord) // waiting to be saved, the first being saved
 	// probing: probe is running; reprobe wakes it.
 	probing bool
 	reprobe chan struct{}
@@ -541,15 +543,13 @@ func (c *Client) onMessage(p []byte) {
 	}
 	switch m.T {
 	case "token":
-		c.saves.Add(1)
-		go c.saveHub(func(h *pairing.HubRecord) { h.RelayToken = m.Token })
+		c.save(func(h *pairing.HubRecord) { h.RelayToken = m.Token })
 	case "addrs":
 		to := m.Relay
 		if to == RelayOff {
 			to = ""
 		}
-		c.saves.Add(1)
-		go c.saveHub(func(h *pairing.HubRecord) {
+		c.save(func(h *pairing.HubRecord) {
 			if len(m.Addrs) > 0 {
 				h.Addrs = m.Addrs
 			}
@@ -572,6 +572,35 @@ func (c *Client) onMessage(p []byte) {
 	if c.opts.OnMessage != nil {
 		c.opts.OnMessage(m)
 	}
+}
+
+// save has fn applied to the Hub's record, off the connection's reader, in
+// the order the Hub's messages came: of two on its relay, the later one
+// stands. (A goroutine each, the older was at times written last, and the
+// device went on remembering a relay the Hub had left.)
+func (c *Client) save(fn func(h *pairing.HubRecord)) {
+	c.saves.Add(1)
+	c.saveMu.Lock()
+	defer c.saveMu.Unlock()
+	c.toSave = append(c.toSave, fn)
+	if len(c.toSave) > 1 {
+		return // the one saving takes it next
+	}
+	go func() {
+		for {
+			c.saveMu.Lock()
+			fn := c.toSave[0]
+			c.saveMu.Unlock()
+			c.saveHub(fn)
+			c.saveMu.Lock()
+			c.toSave = c.toSave[1:]
+			more := len(c.toSave) > 0
+			c.saveMu.Unlock()
+			if !more {
+				return
+			}
+		}
+	}()
 }
 
 func (c *Client) saveHub(fn func(h *pairing.HubRecord)) {
