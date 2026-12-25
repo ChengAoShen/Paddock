@@ -339,7 +339,10 @@ func printSession(args []string) int {
 		fmt.Fprintln(os.Stderr, "No conversation found with session ID: "+sid)
 		os.Exit(1)
 	}
-	return strings.Count(string(old), `"turn_duration"`)
+	// By the replies that ended a turn, not by the "turn_duration" rows:
+	// those are written after the turn's result, and a run let go in
+	// between (a busy CI machine) ended without its last one.
+	return strings.Count(string(old), `"stop_reason":"end_turn"`)
 }
 
 func printRow(v any) {
