@@ -360,3 +360,19 @@ func TestOneOffsAtMost(t *testing.T) {
 		t.Fatalf("%d one-offs of %d", ones, len(b.suspended))
 	}
 }
+
+// Its words of why come after its output closed: they are waited for.
+func TestEndedRunsLastWordsAreHeard(t *testing.T) {
+	b := newFake(t, 1)
+	r := &run{b: b, events: make(chan event), dead: make(chan struct{}), stderr: &tail{}}
+	close(r.events)
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		_, _ = r.stderr.Write([]byte("No conversation found with session ID: x"))
+		close(r.dead)
+	}()
+	rep := b.stream(context.Background(), r, Turn{Model: "m"})
+	if body := readAll(t, rep); !strings.Contains(body, "No conversation found") {
+		t.Fatalf("%s", body)
+	}
+}

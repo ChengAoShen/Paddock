@@ -18,6 +18,9 @@ import (
 
 // A run's message relayed as the reply, and the bridge's error replies.
 
+// endedSays bounds the wait for an ended run's last words.
+const endedSays = 2 * time.Second
+
 // stream relays the run's next message as the reply; nil when the run, an
 // interactive one, stalled before it began (stalled) or didn't take an
 // image pasted into it: the caller runs the turn again as -p (r.retry says
@@ -52,6 +55,14 @@ func (b *Bridge) stream(ctx context.Context, r *run, t Turn) *Reply {
 			continue
 		case ev, ok := <-r.events:
 			if !ok {
+				// Its output is over; what it said of why comes by another
+				// pipe, whole only once the process is waited for. Read too
+				// early, a session not found (unresumed) was given to the
+				// person as an error rather than told anew.
+				select {
+				case <-r.dead:
+				case <-time.After(endedSays):
+				}
 				msg := "Claude Code ended without a reply"
 				if s := strings.TrimSpace(r.stderr.String()); s != "" {
 					msg += ": " + s
