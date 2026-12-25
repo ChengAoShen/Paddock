@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 
 	"paddock/internal/agentcfg"
+	"paddock/internal/claudeauth"
 )
 
 const extOrigin = "chrome-extension://abcdefghijklmnop"
@@ -336,7 +337,7 @@ func TestPanelOptions(t *testing.T) {
 			}
 		case "claude":
 			got := strings.Join(ids(p), " ")
-			if !strings.HasPrefix(got, "claude-opus-5-5 ") {
+			if !strings.HasPrefix(got, claudeauth.DefaultModels[0]+" ") {
 				t.Errorf("claude own models %v", got)
 			}
 			if agentcfg.TakesPoolModels("claude") && !strings.HasSuffix(got, " group/coding codex/gpt-6.2-sol zz/model-b") {

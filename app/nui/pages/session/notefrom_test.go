@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
@@ -34,7 +32,7 @@ func TestNoteNamesWhoSentIt(t *testing.T) {
 		nui.SetLang(lang)
 		client.SetLanguage(lang, true)
 		a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
-		tt := ui.NewTester(a.View, 1440, 900)
+		tt := window(t, a.View, 1440, 900)
 		frames(tt, 3)
 		want := []string{"Review by Lead", "Rule · w8 接力", "Paddock: what newly needs you"}
 		if lang == "zh" {
@@ -52,7 +50,7 @@ func TestNoteNamesWhoSentIt(t *testing.T) {
 		}
 		if dir := os.Getenv("NUI_SHOTS"); dir != "" {
 			for _, w := range []int{1440, 1000} {
-				tt := ui.NewTester(a.View, w, 900)
+				tt := window(t, a.View, float32(w), 900)
 				tt.SetScale(2)
 				frames(tt, 3)
 				nuitest.SavePNG(t, filepath.Join(dir, "notes-"+lang+"-"+strconv.Itoa(w)+".png"), tt.Image())

@@ -9,7 +9,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"paddock/app/client"
 	"paddock/app/nui"
 )
 
@@ -62,16 +61,10 @@ func linkedFile(dir, link string) string {
 	return path.Join(dir, link)
 }
 
-// filesHere says a conversation's files are on this machine: the desktop
-// app on the machine the conversation runs on (nui.FilesHere).
-func filesHere(p *nui.Page, w *client.Workspace, device string) bool {
-	return nui.FilesHere(p.App, w, device)
-}
-
 // openFile answers a click on a file that is no deliverable: on this
 // machine it is shown in Finder or opened; elsewhere (another machine, a
 // phone) a toast says so, with its path to copy.
-func openFile(p *nui.Page, svc ui.Services, fp string, here bool) {
+func openFile(p *nui.Page, c *ui.Context, fp string, here bool) {
 	full := fp
 	if rest, ok := strings.CutPrefix(fp, "~/"); ok {
 		if home, err := os.UserHomeDir(); err == nil {
@@ -79,7 +72,7 @@ func openFile(p *nui.Page, svc ui.Services, fp string, here bool) {
 		}
 	}
 	copyPath := func() {
-		svc.WriteClipboard(fp)
+		c.WriteClipboard(fp)
 		p.App.Toast(nui.T("Copied"))
 	}
 	if !here {
@@ -94,13 +87,53 @@ func openFile(p *nui.Page, svc ui.Services, fp string, here bool) {
 	if p.App.Platform().OS == "darwin" {
 		reveal = nui.T("Show in Finder")
 	}
+	open := func(path string) { c.OpenURL((&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String()) }
 	p.App.ToastChoice(filepath.Base(full), reveal, func() {
 		if r, ok := p.App.Backend().(nui.Revealer); ok {
 			r.Reveal(full)
 		} else {
-			svc.OpenURL((&url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Dir(full))}).String())
+			open(filepath.Dir(full))
 		}
-	}, nui.T("Open"), func() {
-		svc.OpenURL((&url.URL{Scheme: "file", Path: filepath.ToSlash(full)}).String())
-	})
+	}, nui.T("Open"), func() { open(full) })
+}
+
+// followLink follows a link of the agent's text: a localhost link of a
+// conversation that runs elsewhere asks first (forward.go); a page of the
+// app, a deliverable the message names, a file; any other in the browser.
+func (cv *convo) followLink(c *ui.Context, link string) {
+	p := cv.p
+	if host, port, ok := localTarget(link); ok {
+		switch at := cv.runs(); {
+		case at.ok:
+			cv.askForward(c, link, at, host, port)
+			return
+		case at.needFull:
+			p.App.ToastAction(nui.T("This address is on {0}. Opening it from here needs full permission on the Hub.", at.machine),
+				nui.T("Open here anyway"), func() { openURL(c, link) })
+			return
+		}
+	}
+	if to, ok := pagePath(link); ok {
+		p.Go(to)
+		return
+	}
+	if d, ok := linkedDeliverable(cv.w(), cv.dir(), link); ok { // a deliverable the message names
+		if d.Kind == "image" {
+			cv.st.viewer.Show("dlv:" + d.ID)
+		} else {
+			p.Go("/deliverables/" + d.ID)
+		}
+		return
+	}
+	if fp := linkedFile(cv.dir(), link); fp != "" {
+		openFile(p, c, fp, cv.filesHere())
+		return
+	}
+	openURL(c, link)
+}
+
+func openURL(c *ui.Context, link string) {
+	if ui.SafeToOpen(link) {
+		c.OpenURL(link)
+	}
 }

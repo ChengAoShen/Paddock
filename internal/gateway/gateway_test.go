@@ -415,21 +415,12 @@ func TestResponsesWebSocketRefused(t *testing.T) {
 	}
 }
 
-func TestClaudePassthrough(t *testing.T) {
-	var auth atomic.Value
-	var seen atomic.Value
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		auth.Store(r.Header.Get("Authorization") + "|" + r.URL.Path)
-		r.Header.Set("x-api-key", "x") // satisfy anthropicUp's check
-		anthropicUp(t, &seen)(w, r)
-	}))
-	defer up.Close()
-	f := false
-	g, _ := New(&config.Config{Discover: &f}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	g.AnthropicBase = up.URL
-	gw := httptest.NewServer(g.Handler())
-	defer gw.Close()
-	req, _ := http.NewRequest("POST", gw.URL+"/v1/messages?beta=true", strings.NewReader(`{"model":"claude-opus-5-5","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}]}`))
+// A model no account of the pool offers is refused, in words Claude Code
+// shows, and never sent on the program's own sign-in (0.0.23: no silent
+// direct way).
+func TestNoSilentDirectWay(t *testing.T) {
+	g, gw := newGateway(t, &config.Config{})
+	req, _ := http.NewRequest("POST", gw.URL+"/v1/messages?beta=true", strings.NewReader(`{"model":"claude-opus-5-6","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`))
 	req.Header.Set("Authorization", "Bearer sk-ant-oat01-abc")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -437,11 +428,11 @@ func TestClaudePassthrough(t *testing.T) {
 	}
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != 200 || !strings.Contains(string(b), "Hello") {
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(b), NoAccount) {
 		t.Fatalf("status %d: %s", resp.StatusCode, b)
 	}
-	if auth.Load() != "Bearer sk-ant-oat01-abc|/v1/messages" {
-		t.Fatalf("upstream saw %v", auth.Load())
+	if l := g.Routes(); len(l) != 1 || l[0].Own || l[0].Status != http.StatusBadRequest {
+		t.Fatalf("routes %+v", l)
 	}
 }
 

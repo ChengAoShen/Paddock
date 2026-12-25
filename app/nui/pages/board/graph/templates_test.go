@@ -2,34 +2,27 @@ package graph
 
 import (
 	"testing"
-	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui/newmenu"
+	"paddock/app/nui/nuitest"
 )
 
-// The toolbar has one New button, the Graph's; a card's menu saves its
-// team as a template, which "＋ New" then makes drafts of.
+// A card's menu saves its team as a template, which the Graph's "＋ New"
+// then makes drafts of.
 func TestGraphSaveTemplateAndNew(t *testing.T) {
-	a, m, tt, s0 := newAdvisorApp(t)
-	if !tt.HasText("New") || tt.HasText("New team") {
-		t.Fatalf("toolbar %q", tt.Texts())
+	a, m, tt, g := newAdvisorApp(t)
+	rightClickCard(t, tt, g, "a-retry")
+	choose(t, tt, "Save as template…")
+	field, ok := tt.AccessNamed("Template name")
+	if !ok || field.Value == "" {
+		t.Fatalf("no dialog: %+v %q", field, tt.Texts())
 	}
-
-	rightClickCard(t, tt, s0, "a-retry")
-	if err := tt.ChooseMenuItem("Save as template…"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Menu())
-	}
-	frames(tt, 3, 16*time.Millisecond)
-	if !s0.ts.open || s0.ts.root != "a-retry" || !tt.HasText("Template name") {
-		t.Fatalf("no dialog: %+v %q", s0.ts, tt.Texts())
-	}
-	s0.ts.name = "Retry crew"
-	frames(tt, 2, 16*time.Millisecond)
-	if err := tt.Click("Save"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	frames(tt, 3, 16*time.Millisecond)
+	tt.Key(ui.Cmd, ui.KeyA) // all of the name proposed
+	tt.Type("Retry crew")
+	nuitest.Click(t, tt, "Save")
 	var got *newmenu.Template
 	for _, x := range newmenu.Templates(a) {
 		if x.Name == "Retry crew" {
@@ -37,7 +30,7 @@ func TestGraphSaveTemplateAndNew(t *testing.T) {
 			got = &x
 		}
 	}
-	if got == nil || s0.ts.open {
+	if got == nil || g.s.dialogs != 0 {
 		t.Fatalf("not saved: %+v", newmenu.Templates(a))
 	}
 	t.Cleanup(func() { newmenu.DeleteTemplate(a, got.ID) })
@@ -46,15 +39,10 @@ func TestGraphSaveTemplateAndNew(t *testing.T) {
 	}
 
 	// "＋ New" lists it under "From template"; chosen, it makes its drafts.
-	pageStateOf(a).newAsk.on = true
-	frames(tt, 3, 16*time.Millisecond)
-	if !s0.nm.m.IsOpen() || !tt.HasText("From template") {
-		t.Fatalf("no menu: %q", tt.Texts())
-	}
-	if err := tt.Click("Retry crew"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	frames(tt, 6, 16*time.Millisecond)
+	tt.Key(0, ui.KeyN)
+	nuitest.Settle(tt)
+	nuitest.Want(t, tt, "From template")
+	nuitest.Click(t, tt, "Retry crew")
 	w, _ := m.Workspace(t.Context())
 	if len(w.Drafts) != 2 || w.Drafts[1].Parent != w.Drafts[0].ID || w.Drafts[1].Role != client.DraftAdvisor || w.Drafts[0].Program != "codex" {
 		t.Fatalf("drafts %+v", w.Drafts)

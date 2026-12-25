@@ -10,7 +10,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/client/sample"
-	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // failing is the sample whose Hub answers the rules and the idle stop
@@ -25,17 +25,7 @@ func (f failing) IdleMinutes(ctx context.Context) (int, error)                  
 
 func failingApp(t *testing.T, err error) *ui.Tester {
 	t.Helper()
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
-	t.Cleanup(func() { nui.SyncReads = false })
-	b := nui.NewSourceBackend(failing{sample.New(false), err}, nui.Platform{Sample: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(keepSource{b}, nui.Options{Start: "/settings?section=agents", Sync: true})
-	t.Cleanup(a.Close)
-	tt := ui.NewTester(a.View, 1440, 3000)
-	tt.Frame()
-	tt.Frame()
+	_, tt := settingsOn(t, failing{sample.New(false), err}, "/settings?section=agents", "en", 1440, 3000)
 	return tt
 }
 
@@ -47,9 +37,7 @@ func TestIdleRow(t *testing.T) {
 		t.Fatalf("no idle row: %q", tt.Texts())
 	}
 	is := a.Backend().Source().(client.SettingsAPI)
-	if err := is.SetIdleMinutes(context.Background(), 0); err != nil {
-		t.Fatal(err)
-	}
+	nuitest.Click(t, tt, "30 min", "Never")
 	if n, _ := is.IdleMinutes(context.Background()); n != 0 {
 		t.Fatalf("idle %d after setting never", n)
 	}
@@ -76,33 +64,27 @@ func TestSettingsHubErrorsPlain(t *testing.T) {
 	}
 }
 
-// Settings has the Hub's auto-merge switch and the worktree folders' card
-// (both switches on until changed); changing one leaves the other alone.
+// Settings has the Hub's auto-merge switch, on until changed; changing it
+// leaves the auto-clean alone.
 func TestAutoSwitches(t *testing.T) {
 	a, tt := settingsAt(t, "/settings?section=agents", "en", 1440, 3000)
-	for _, s := range []string{"Merge members' branches into their lead's when done", "Clean up worktree folders automatically"} {
-		if !tt.HasText(s) {
-			t.Fatalf("no %q: %q", s, tt.Texts())
-		}
-	}
+	nuitest.Want(t, tt, "Merge members' branches into their lead's when done")
+	nuitest.Gone(t, tt, "Clean up worktree folders automatically") // in Storage & diagnostics
 	am := a.Backend().Source().(client.SettingsAPI)
 	ctx := context.Background()
 	if s, _ := am.HubSwitches(ctx); !s.AutoMerge || !s.AutoClean {
 		t.Fatalf("not on by default: %+v", s)
 	}
-	off := false
-	if err := am.SetHubSwitches(ctx, &off, nil); err != nil {
-		t.Fatal(err)
-	}
+	clickSwitch(t, tt, "Merge members' branches into their lead's when done")
 	if s, _ := am.HubSwitches(ctx); s.AutoMerge || !s.AutoClean {
 		t.Fatalf("after merge off: %+v", s)
 	}
 }
 
-// The switches show in Chinese.
+// The switch shows in Chinese.
 func TestAutoSwitchesZh(t *testing.T) {
 	_, tt := settingsAt(t, "/settings?section=agents", "zh", 1440, 3000)
-	if !tt.HasText("队友完成后合并到负责人的分支") || !tt.HasText("自动清理工作目录") {
+	if !tt.HasText("队友完成后合并到负责人的分支") {
 		t.Errorf("no zh switches: %q", tt.Texts())
 	}
 }

@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
@@ -19,7 +17,7 @@ import (
 // is checked and off.
 func TestBrowserItem(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	frames(tt, 3)
 	if strings.Contains(strings.Join(tt.Texts(), "\n"), nui.T("The browser's tools are added to this conversation")) {
 		t.Fatal("the browser shows as added before it is")
@@ -28,7 +26,7 @@ func TestBrowserItem(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
-	if err := tt.ChooseMenuItem("Use the browser"); err != nil {
+	if err := clickAll(tt, "More", "Use the browser"); err != nil {
 		t.Fatal(err)
 	}
 	frames(tt, 8)
@@ -55,20 +53,20 @@ func TestBrowserShots(t *testing.T) {
 	for _, w := range []int{1440, 1000, 520} {
 		a, _ := newApp(t, "/session/a-frontend", false)
 		a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
-		tt := ui.NewTester(a.View, w, 900)
+		tt := window(t, a.View, float32(w), 900)
 		tt.SetScale(2)
 		frames(tt, 8)
 		nuitest.SavePNG(t, filepath.Join(dir, "browser-on-"+strconv.Itoa(w)+".png"), tt.Image())
 	}
 	a, _ := newApp(t, "/session/a-lead", false)
 	a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	frames(tt, 3)
 	if err := tt.Click(nui.T("More")); err != nil {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
-	if err := os.WriteFile(filepath.Join(dir, "browser-menu.txt"), []byte(strings.Join(tt.Menu(), "\n")+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "browser-menu.txt"), []byte(strings.Join(tt.Texts(), "\n")+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

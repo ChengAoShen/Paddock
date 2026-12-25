@@ -19,10 +19,11 @@ func TestOpenAgentOneWay(t *testing.T) {
 	if got := a.Router.Path(); got != "/session/w1" {
 		t.Errorf("sub-agent opened %q, want its parent", got)
 	}
-	if got := a.TakeSubSeek("w1"); got != "s1" {
+	if got := a.SubSeek("w1"); got != "s1" {
 		t.Errorf("parent was not asked to show the sub-agent's card: %q", got)
 	}
-	if got := a.TakeSubSeek("w1"); got != "" {
+	a.SubSeekDone("w1")
+	if got := a.SubSeek("w1"); got != "" {
 		t.Errorf("the card seek is once: %q", got)
 	}
 	// A sub-agent with no parent known is a conversation of its own.

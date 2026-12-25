@@ -1,7 +1,7 @@
 package graph
 
 import (
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 
 	"paddock/app/client"
 	"paddock/app/nui"
@@ -60,15 +60,17 @@ func (m machinesT) of(a *client.Agent) machine {
 	return machine{name: name, slot: m.slot[name], dev: d, online: !a.Offline && (d == nil || d.Online)}
 }
 
-// machineColor is a machine's color slot, mixed from the theme's own.
-func machineColor(k *nui.Tokens, slot int) ui.Color {
+// machineColor is a machine's color slot, mixed from the theme's own (the
+// design's blue in the mixes: the person's accent has no color to mix here).
+func machineColor(k *nui.Tokens, slot int) s.Color {
+	blue := s.Hex(nui.DefaultAccent)
 	switch slot % 6 {
 	case 1:
 		return k.Gold
 	case 2:
-		return k.Accent.Mix(k.Red, .55)
+		return blue.Mix(k.Red, .55)
 	case 3:
-		return k.Green.Mix(k.Accent, .3)
+		return k.Green.Mix(blue, .3)
 	case 4:
 		return k.BlueFG
 	case 5:
@@ -77,4 +79,7 @@ func machineColor(k *nui.Tokens, slot int) ui.Color {
 	return k.Accent
 }
 
-func (g *gview) multi() bool { return g.machines.multi && CurrentPrefs(g.p.App).GroupBy != ByDevice }
+// multi: cards say which machine they run on.
+func (g *gview) multi() bool {
+	return g.f().machines.multi && CurrentPrefs(g.p.App).GroupBy != ByDevice
+}

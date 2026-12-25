@@ -4,8 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/nui"
 )
 
@@ -14,7 +12,7 @@ import (
 // none (it was the team's line on every column).
 func TestApprovalStripPerColumn(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1800, 900)
+	tt := window(t, a.View, 1800, 900)
 	tt.Frame()
 	for _, id := range []string{"a-backend", "a-tests"} {
 		nui.OpenBeside(a, id)
@@ -26,9 +24,10 @@ func TestApprovalStripPerColumn(t *testing.T) {
 			lines = append(lines, s)
 		}
 	}
-	// The lead's (the team's six) and Backend's (its three); none on the
+	// The lead's (the team's six) and Backend's (its three, less the one
+	// whose card is in view); none on the
 	// test runner's, which waits for nothing.
-	if len(lines) != 2 || !strings.HasSuffix(lines[0]+lines[1], "· 2 more") {
+	if len(lines) != 2 || !strings.HasSuffix(lines[0], "· 5 more") || !strings.HasSuffix(lines[1], "· 1 more") {
 		t.Fatalf("approval lines %q", lines)
 	}
 }

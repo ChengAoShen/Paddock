@@ -12,25 +12,26 @@ import (
 // timeZone is 我的时区: the person's one zone, on the Hub, that new plans
 // on every device default to. Changing it moves no plan already made
 // (each keeps its own zone); the calendar stays in this device's time.
-func timeZone(c *ui.Context, p *nui.Page) {
-	w := p.Workspace()
-	if w == nil || w.MyZone == "" {
-		return // a Hub without the setting
-	}
-	group(c, nui.T("Time"), func() {
-		nui.SettingRowTip(c, nui.T("My time zone"), "", nui.T("Used for new plans on every device. Plans already made keep their own time zone."), func() {
-			tz := w.MyZone
-			el := nui.ZonePicker(c, &tz, nui.AllZoneOptions(w.MyZone, client.DeviceZone()), 240).Disabled(!nui.Can(w, "full"))
-			if el.Changed() && tz != w.MyZone && tz != "" {
-				p.App.DoErr(func(ctx context.Context, s client.Source) error {
-					api, ok := s.(client.WorkspaceAPI)
-					if !ok {
-						return nil
+func (p *page) timeZone() {
+	mine := nui.Pick(p.Page, func(w *client.Workspace) string { return w.MyZone })
+	// none on a Hub without the setting
+	ui.Show(func() bool { return mine.Get() != "" }, func() {
+		group(nui.T("Time"), func() {
+			tipRow(nui.T("My time zone"), nui.T("Used for new plans on every device. Plans already made keep their own time zone."), func() {
+				nui.ZonePicker(mine, nui.AllZoneOptions(mine.Peek(), client.DeviceZone()), 240, func(tz string) {
+					if tz == "" || tz == mine.Peek() {
+						return
 					}
-					_, err := api.SetTimeZone(ctx, tz)
-					return err
-				}, func(error) { p.App.Refresh() })
-			}
+					p.App.DoErr(func(ctx context.Context, src client.Source) error {
+						api, ok := src.(client.WorkspaceAPI)
+						if !ok {
+							return nil
+						}
+						_, err := api.SetTimeZone(ctx, tz)
+						return err
+					}, func(error) { p.App.Refresh() })
+				}).Disabled(func() bool { return !nui.Can(p.Workspace(), "full") })
+			})
 		})
 	})
 }

@@ -73,7 +73,9 @@ func ProbeProxy(ctx context.Context) []ProxyResult {
 // This computer's browser, the one the agents drive here.
 type (
 	LocalBrowser = browser.Browser
-	LocalTab     = browser.Tab
+	// BrowserSettings are its settings.
+	BrowserSettings = browser.Settings
+	LocalTab        = browser.Tab
 )
 
 // NewLocalBrowser is this computer's browser, under Paddock's home.

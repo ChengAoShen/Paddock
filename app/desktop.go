@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -30,6 +31,8 @@ const titleBarHeight = 52
 
 type desktopShell struct {
 	win *mygo.Window
+	// update is the main window's Update, nil until it is made.
+	update func(func())
 
 	mu    sync.Mutex
 	terms map[string]*termWindow // by session/name ("/<n>" = a plain shell)
@@ -40,6 +43,9 @@ type desktopShell struct {
 	dockOpen   bool
 	popped     []string // keys of terminals in windows of their own
 	shells     int
+	// rev is set anew as the terminals change: what draws the panel reads
+	// it (changed), the fields themselves being shared between goroutines.
+	rev *ui.Signal[int]
 }
 
 var desktop *desktopShell
@@ -49,7 +55,7 @@ var desktop *desktopShell
 var quitAsked atomic.Bool
 
 func startDesktop() {
-	d := &desktopShell{terms: map[string]*termWindow{}}
+	d := &desktopShell{terms: map[string]*termWindow{}, rev: ui.NewSignal(0)}
 	desktop = d
 	st := settings.get()
 	path := "/home" // the Overview is the start page
@@ -72,6 +78,7 @@ func startDesktop() {
 		Content:        ui.View(withShortcuts(a.View)),
 		Hidden:         startsInBackground(), // opened at login: the menu bar icon shows it
 	})
+	d.update = d.win.Update
 	configureFullScreenTitleBar(d.win)
 	// A Hub this computer joined is read much less often while the window
 	// is hidden or minimized (client.SetForeground): through the relay,
@@ -81,7 +88,11 @@ func startDesktop() {
 	d.win.OnMinimize(func() { client.SetForeground(false) })
 	d.win.OnShow(func() { client.SetForeground(true) })
 	d.win.OnRestore(func() { client.SetForeground(true) })
+	// Asleep, the notices of the Hub it joined were lost; a window left
+	// open never went away.
+	mygo.Power.OnResume(client.Woke)
 	askBeforeQuit(d)
+	watchInstalls()
 	// The red close button hides the window, as ⌘W does: this app is the
 	// Hub, and closing its window quit it (the owner's Hub went down that
 	// way, and every device lost it). Quit is ⌘Q or the menu bar icon. A
@@ -180,6 +191,13 @@ type termWindow struct {
 	term   termSession
 	status string // shown under the terminal, or instead of it
 	closed bool
+	shown  *ui.Signal[termShown] // term and status as the views show them (tell)
+}
+
+// termShown is what a terminal's view shows.
+type termShown struct {
+	term   termSession
+	status string
 }
 
 // openTerminal shows a session's terminal, opening it the first time:
@@ -297,7 +315,7 @@ func (tw *termWindow) run(spec termSpec, local []string) {
 		}
 	}
 	tw.mu.Unlock()
-	tw.invalidate()
+	tw.tell()
 	if term == nil {
 		return
 	}
@@ -323,50 +341,50 @@ func (tw *termWindow) run(spec termSpec, local []string) {
 		mygo.RunOnMain(func() { desktop.closeTerm(tw) })
 		return
 	}
-	tw.invalidate()
+	tw.tell()
 }
 
-func (tw *termWindow) view(c *ui.Context) {
-	if tw.win != nil && desktop != nil {
-		// Popped out: a slim bar to put it back into the panel.
-		ui.Column(c).Fill().Children(func() {
-			ui.Row(c).Height(30).Padding(0, 8, 0, 12).AlignItems(ui.Center).Shrink(0).Background(ui.Hex("#18181b")).Children(func() {
-				ui.Text(c, tw.title).FontSize(12).TextColor(ui.DarkTheme().TextMuted).SingleLine().Grow(1).MinWidth(0)
-				b := ui.ButtonBase(c).Height(22).Padding(0, 8).Radius(5).Label(tr("Back to the panel", "放回面板"))
-				if b.Hovered() {
-					b.Background(ui.Hex("#2a2a2e"))
-				}
-				b.Children(func() {
-					ui.Text(c, tr("Back to the panel", "放回面板")).FontSize(12).TextColor(ui.DarkTheme().Text)
-				})
-				if b.Clicked() {
-					d := desktop
-					mygo.RunOnMain(func() { d.dockBack(tw) })
-				}
-			})
-			ui.Column(c).Grow(1).MinHeight(0).Children(func() { tw.body(c) })
+// tell shows the terminal and its status as they are now, wherever the
+// terminal shows.
+func (tw *termWindow) tell() {
+	desktop.update(func() {
+		tw.mu.Lock()
+		v := termShown{tw.term, tw.status}
+		tw.mu.Unlock()
+		tw.shown.Set(v)
+	})
+}
+
+// windowView is a popped-out terminal's window: a slim bar to put it back
+// into the panel, over the terminal.
+func (tw *termWindow) windowView() {
+	dark := ui.DarkTheme()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Row().Style(s.Height(30), s.Padding(0, 8, 0, 12), s.Align(s.Center), s.NoShrink(true), s.Background(s.Hex("#18181b"))).Children(func() {
+			ui.Text(tw.title).Style(s.FontSize(12), s.TextColor(dark.TextMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+			back := tr("Back to the panel", "放回面板")
+			ui.ButtonBase().Style(s.Height(22), s.Padding(0, 8), s.Radius(5), s.Hover(s.Background(s.Hex("#2a2a2e")))).Label(back).
+				Children(func() { ui.Text(back).Style(s.FontSize(12), s.TextColor(dark.Text)) }).
+				OnClick(func() { mygo.RunOnMain(func() { desktop.dockBack(tw) }) })
 		})
-		return
-	}
-	tw.body(c)
+		ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(tw.body)
+	})
 }
 
 // body is the terminal, with its status under it or instead of it.
-func (tw *termWindow) body(c *ui.Context) {
-	tw.mu.Lock()
-	term, status := tw.term, tw.status
-	tw.mu.Unlock()
-	switch {
-	case term == nil:
-		ui.Text(c, status).Padding(24).TextColor(ui.DarkTheme().TextMuted)
-	case status == "":
-		term.View(c).Fill().AutoFocus()
-	default:
-		ui.Column(c).Fill().Children(func() {
-			term.View(c).Grow(1).AutoFocus()
-			ui.Text(c, status).Padding(6).FontSize(12).TextColor(ui.DarkTheme().TextMuted)
+func (tw *termWindow) body() {
+	muted := s.TextColor(ui.DarkTheme().TextMuted)
+	status := func() string { return tw.shown.Get().status }
+	ui.DynamicOn(func() termSession { return tw.shown.Get().term }, func(term termSession) {
+		if term == nil {
+			ui.Text(status).Style(s.Padding(24), muted)
+			return
+		}
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			term.View().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).AutoFocus()
+			ui.Show(func() bool { return status() != "" }, func() { ui.Text(status).Style(s.Padding(6), s.FontSize(12), muted) })
 		})
-	}
+	})
 }
 
 func hostnameOf(w *client.Workspace) string {

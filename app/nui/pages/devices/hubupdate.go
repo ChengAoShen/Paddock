@@ -3,6 +3,7 @@ package devices
 import (
 	"errors"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -13,16 +14,6 @@ import (
 // with this machine's, and, with full permission there, updating it. The
 // Hub updates itself from its own update feed and restarts; this machine
 // follows it until it is back on the new version.
-
-// hubUpdState is the Hub's update as this page follows it.
-type hubUpdState struct {
-	asked   bool
-	info    *nui.HubUpdateInfo
-	running bool
-	step    nui.HubUpdateStep
-	done    string // the version it came back on
-	fail    string
-}
 
 // hubRelation is the Hub's card's word on its version: older or newer
 // than this machine's, "" when the same or not comparable.
@@ -69,96 +60,126 @@ func confirmText(hub string, info nui.HubUpdateInfo) string {
 	return msg
 }
 
-// hubUpdateArea is the update part of the Hub's card.
-func hubUpdateArea(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, hub string) {
+// hubUpdate is the Hub's update as its card follows it.
+type hubUpdate struct {
+	p       *nui.Page
+	hu      nui.HubUpdates
+	hub     func() string // its name
+	info    *ui.Signal[*nui.HubUpdateInfo]
+	running *ui.Signal[bool]
+	step    *ui.Signal[nui.HubUpdateStep]
+	done    *ui.Signal[string] // the version it came back on
+	fail    *ui.Signal[string]
+}
+
+// hubUpdateArea is the update part of the Hub's card. A view or approve
+// device sees the versions only; a Hub away is asked nothing.
+func hubUpdateArea(p *nui.Page, hub func() string) {
 	hu, ok := p.App.Backend().(nui.HubUpdates)
-	if !ok || w.Source != "hub" || !can(w, "full") || p.App.HubUnreachable() {
-		return // a view or approve device sees the versions only; nothing to ask a Hub away
+	if !ok {
+		return
 	}
-	k := nui.Tok(c)
-	u := &st.upd
-	older := nui.HubOlder(w, p.App.Platform().Release) < 0
-	if nui.HubRelease(w) == "" {
+	ui.Show(func() bool { return p.Workspace().Source == "hub" && full(p) && !p.App.HubUnreachable() }, func() {
+		older := func() bool { return nui.HubOlder(p.Workspace(), p.App.Platform().Release) < 0 }
 		// before 0.0.6 a Hub cannot be updated from another machine
-		if older {
-			nui.Faint(c, nui.T("{0} is too old to update from here; update Paddock on it directly", hub))
-		}
-		return
-	}
-	load := func() {
-		run := func() {
-			info, err := hu.HubUpdateInfo()
-			p.App.Update(func() {
-				if err == nil {
-					u.info = &info
+		ui.Show(func() bool { return nui.HubRelease(p.Workspace()) == "" }, func() {
+			ui.Show(older, func() {
+				nui.Faint(func() string {
+					return nui.T("{0} is too old to update from here; update Paddock on it directly", hub())
+				})
+			})
+		}, func() {
+			u := &hubUpdate{p: p, hu: hu, hub: hub, info: ui.NewSignal[*nui.HubUpdateInfo](nil), running: ui.NewSignal(false),
+				step: ui.NewSignal(nui.HubUpdateStep{}), done: ui.NewSignal(""), fail: ui.NewSignal("")}
+			ui.Watch(func() bool { return u.running.Get() }, func(running, _ bool) {
+				if !running {
+					u.ask()
 				}
 			})
-		}
-		if nui.SyncReads {
-			run()
-			return
-		}
-		go run()
-	}
-	if !u.asked {
-		u.asked = true
-		load()
-	}
-	start := func() {
-		u.running, u.fail, u.done, u.step = true, "", "", nui.HubUpdateStep{Step: "checking"}
-		run := func() {
-			v, err := hu.UpdateHub(func(s nui.HubUpdateStep) { p.App.Update(func() { u.step = s }) })
-			p.App.Update(func() {
-				u.running = false
-				var stayed *nui.HubStayed
-				switch {
-				case errors.As(err, &stayed):
-					u.fail = nui.T("{0} stayed on {1}: {2}", hub, nui.ShownRelease(stayed.From), stayed.Reason)
-				case err != nil:
-					u.fail = nui.ErrText(err)
-				default:
-					u.done = v
-				}
-				u.info, u.asked = nil, false
-				p.App.Refresh()
-			})
-		}
-		if nui.SyncReads {
-			run()
-			return
-		}
-		go run()
-	}
-	switch {
-	case u.running:
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Spinner(c).Size(14, 14)
-			ui.Text(c, stepText(u.step, hub)).FontSize(nui.FSSm).TextColor(k.Text2)
+			u.view(older)
 		})
-		return
-	case u.done != "":
-		ui.Text(c, nui.T("{0} now runs {1}", hub, nui.ShownRelease(u.done))).FontSize(nui.FSSm).TextColor(k.Green)
-	}
-	if u.fail != "" {
-		nui.ErrorText(c, u.fail)
-	}
-	info := u.info
-	if info == nil {
-		return
-	}
-	switch {
-	case info.Available && info.CanUpdate:
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			if nui.Btn(c, nui.T("Update {0}", hub), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-				st.confirm(nui.T("Update {0}", hub), confirmText(hub, *info), nui.T("Update"), start)
+	})
+}
+
+// ask asks the Hub what there is to update to.
+func (u *hubUpdate) ask() {
+	var info nui.HubUpdateInfo
+	run(u.p, func() (err error) { info, err = u.hu.HubUpdateInfo(); return err }, func(err error) {
+		if err == nil {
+			u.info.Set(&info)
+		}
+	})
+}
+
+func (u *hubUpdate) start() {
+	u.running.Set(true)
+	u.fail.Set("")
+	u.done.Set("")
+	u.step.Set(nui.HubUpdateStep{Step: "checking"})
+	var version string
+	run(u.p, func() (err error) {
+		version, err = u.hu.UpdateHub(func(s nui.HubUpdateStep) { u.p.App.Update(func() { u.step.Set(s) }) })
+		return err
+	}, func(err error) {
+		var stayed *nui.HubStayed
+		switch {
+		case errors.As(err, &stayed):
+			u.fail.Set(nui.T("{0} stayed on {1}: {2}", u.hub(), nui.ShownRelease(stayed.From), stayed.Reason))
+		case err != nil:
+			u.fail.Set(nui.ErrText(err))
+		default:
+			u.done.Set(version)
+		}
+		u.info.Set(nil)
+		u.running.Set(false)
+		u.p.App.Refresh()
+	})
+}
+
+func (u *hubUpdate) view(older func() bool) {
+	k := nui.Tok()
+	small := s.FontSize(nui.FSSm)
+	ui.Show(u.running, func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Spinner().Style(s.Width(14), s.Height(14))
+			ui.Text(func() string { return stepText(u.step.Get(), u.hub()) }).Style(small, s.TextColor(k.Text2))
+		})
+	}, func() {
+		nui.ShownLine(func() string {
+			if u.done.Get() == "" {
+				return ""
 			}
-			nui.Faint(c, nui.T("{0} is available", nui.ShownRelease(info.Latest)))
+			return nui.T("{0} now runs {1}", u.hub(), nui.ShownRelease(u.done.Get()))
+		}, nil, small, s.TextColor(k.Green))
+		ui.Show(func() bool { return u.fail.Get() != "" }, func() { nui.ErrorText(u.fail) })
+		ui.Show(func() bool { i := u.info.Get(); return i != nil && i.Available && i.CanUpdate }, func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				update := func() string { return nui.T("Update {0}", u.hub()) }
+				nui.Btn(update, "", nui.BtnDefault, nui.BtnSm).OnClick(func() {
+					u.p.App.Confirm(nui.Question{Title: update(), Text: confirmText(u.hub(), *u.info.Get()), OK: nui.T("Update"), Safe: true, Do: u.start})
+				})
+				nui.Faint(func() string {
+					if i := u.info.Get(); i != nil {
+						return nui.T("{0} is available", nui.ShownRelease(i.Latest))
+					}
+					return ""
+				})
+			})
+		}, func() {
+			nui.ShownLine(func() string {
+				i := u.info.Get()
+				switch {
+				case i == nil:
+					return ""
+				case i.Available && i.Manual != "":
+					return i.Manual
+				case !older():
+					return ""
+				case i.Error == "":
+					return nui.T("No newer release is available to {0} yet", u.hub())
+				}
+				return nui.T("{0} cannot check for updates now", u.hub())
+			}, nil, s.FontSize(nui.FSXs), s.TextColor(k.Text3))
 		})
-	case info.Available && info.Manual != "":
-		nui.Faint(c, info.Manual)
-	case older && info.Error == "":
-		nui.Faint(c, nui.T("No newer release is available to {0} yet", hub))
-	case older:
-		nui.Faint(c, nui.T("{0} cannot check for updates now", hub))
-	}
+	})
 }

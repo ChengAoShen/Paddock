@@ -170,8 +170,9 @@ func (g *Gateway) serve(f providers.Format) http.HandlerFunc {
 	}
 }
 
-// dispatch routes a parsed request, passing Claude sign-ins through when
-// no provider serves the model.
+// dispatch routes a parsed request. One no account of the pool serves is
+// refused and says so, never sent on the program's own sign-in (the
+// owner's rule of 0.0.23: no silent direct way).
 func (g *Gateway) dispatch(w http.ResponseWriter, r *http.Request, in *inbound) {
 	in.background = isBackgroundRequest(in.hub, in.model, in.compact)
 	if g.unalias(in.model) == "group/"+AutoGroup {
@@ -184,32 +185,30 @@ func (g *Gateway) dispatch(w http.ResponseWriter, r *http.Request, in *inbound) 
 	}
 	g.pickTier(r.Context(), in)
 	targets := g.Resolve(r.Context(), in.routeAs())
+	if len(targets) == 0 && g.followSignIns() {
+		targets = g.Resolve(r.Context(), in.routeAs()) // signed in to another account just now
+	}
 	if g.shouldFilterScarce(in) {
 		targets = filterScarceTargets(targets)
 	}
 	if len(targets) == 0 {
-		if in.format == providers.Anthropic && hasAnthropicCredential(r) {
-			start := time.Now()
-			status, u := g.passthrough(w, r, in.raw, in.logSession())
-			e := RouteEntry{Time: start, Model: in.model, Provider: "anthropic", Upstream: in.model, Account: OwnSignIn, Own: true,
-				Session: in.logSession(), AgentSession: in.agentSession(), Reason: "the agent's own Claude sign-in, passed through",
-				Status: status, InputTokens: u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens, OutputTokens: u.OutputTokens,
-				Latency: int(time.Since(start).Milliseconds())}
-			g.routes.add(e)
-			g.flow.add(e, nil)
-			return
+		status, typ := http.StatusNotFound, "not_found_error"
+		if in.format == providers.Anthropic {
+			// Claude Code words a 404 itself ("There's an issue with the
+			// selected model…") and drops what is said here; a 400 it shows.
+			status, typ = http.StatusBadRequest, "invalid_request_error"
 		}
 		// nothing serves it: a row like any other request's
 		e := RouteEntry{Time: time.Now(), Model: in.model, Session: in.logSession(), AgentSession: in.agentSession(),
 			Group: in.tierGroup, Tier: in.tier, TierReason: in.tierWhy, TierFallback: in.tierFallback,
-			TierCodes: in.tierCodes, TierFallbackCode: in.tierFallbackCode, Status: http.StatusNotFound}
+			TierCodes: in.tierCodes, TierFallbackCode: in.tierFallbackCode, Status: status}
 		e.because(code(ReasonNoProvider, in.routeAs()))
 		if e.Group == "" && strings.HasPrefix(in.model, "group/") {
 			e.Group = strings.TrimPrefix(in.model, "group/")
 		}
 		g.routes.add(e)
 		g.flow.add(e, nil)
-		writeError(w, in.format, http.StatusNotFound, "not_found_error", g.unservedText(r.Context(), in.routeAs()))
+		writeError(w, in.format, status, typ, g.unservedText(r.Context(), in.routeAs()))
 		return
 	}
 	g.route(w, r, in, targets)
@@ -236,6 +235,9 @@ func (g *Gateway) unservedText(ctx context.Context, model string) string {
 	if pid, _, ok := strings.Cut(model, "/"); ok && g.provider(pid) == nil {
 		// a vendor with no account here (Claude's, with no login in the
 		// pool): nothing goes to the program's own sign-in instead
+		return fmt.Sprintf("no provider serves model %q. %s", model, NoAccount)
+	}
+	if strings.HasPrefix(model, "claude") && !strings.Contains(model, "/") {
 		return fmt.Sprintf("no provider serves model %q. %s", model, NoAccount)
 	}
 	return fmt.Sprintf("no provider serves model %q", model)
@@ -273,11 +275,6 @@ func hasImages(m translate.MsgRequest) bool {
 		}
 	}
 	return false
-}
-
-func hasAnthropicCredential(r *http.Request) bool {
-	auth := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	return strings.HasPrefix(auth, "sk-ant-") || strings.HasPrefix(r.Header.Get("x-api-key"), "sk-ant-")
 }
 
 func truncate(b []byte, n int) string {

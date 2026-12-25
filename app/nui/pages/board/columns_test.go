@@ -1,88 +1,26 @@
 package board
 
 import (
-	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
-	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
 
-func boardApp(t *testing.T, lang, view string, w int) (*sample.Mock, *ui.Tester) {
-	t.Helper()
-	_, m, tt := boardAppAt(t, lang, "/board?view="+view, w)
-	return m, tt
-}
-
-// boardAppAt is boardApp at any route, with its App.
-func boardAppAt(t *testing.T, lang, start string, w int) (*nui.App, *sample.Mock, *ui.Tester) {
-	t.Helper()
-	client.SetLanguage(lang, lang == "en")
-	nui.SetLang(lang)
-	t.Cleanup(func() { client.SetLanguage("en", true); nui.SetLang("en") })
-	m := sample.New(false)
-	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: start, Sync: true})
-	t.Cleanup(a.Close)
-	if lang != "en" {
-		a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
-	}
-	tt := ui.NewTester(a.View, w, 1600)
-	for range 5 {
-		tt.Frame()
-	}
-	return a, m, tt
-}
-
-func hasText(tt *ui.Tester, sub string) bool {
-	for _, s := range tt.Texts() {
-		if strings.Contains(s, sub) {
-			return true
-		}
-	}
-	return false
-}
-
-// shot saves a picture when BOARD_SHOTS names a folder.
-func shot(t *testing.T, tt *ui.Tester, name string) {
-	dir := os.Getenv("BOARD_SHOTS")
-	if dir == "" {
-		return
-	}
-	tt.SetScale(2)
-	tt.Frame()
-	nuitest.SavePNG(t, filepath.Join(dir, name), tt.Image())
-	tt.SetScale(1)
-	tt.Frame()
-}
-
 // Three columns (0.0.23, no acceptance): a task with a triage item is
 // under Needs you; a done task goes straight to Finished, with its report.
 func TestColumnsByTask(t *testing.T) {
-	m, tt := boardApp(t, "en", "columns", 1440)
-	for _, want := range []string{"Needs you", "In progress", "Finished",
+	_, m, tt := boardAppAt(t, "en", "/board?view=columns", 1440)
+	nuitest.Want(t, tt, "Needs you", "In progress", "Finished",
 		"Approval · Remove the old login fixtures", "Blocked · Pricing page: three variants, pick the best",
-		"Passkey sign-in for the web app", "Today "} {
-		if !hasText(tt, want) {
-			t.Fatalf("no %q in %q", want, tt.Texts())
-		}
-	}
-	for _, gone := range []string{"Queued & idle", "To accept", "Send back to its lead", "Undo accept"} {
-		if hasText(tt, gone) {
-			t.Fatalf("%q is still there", gone)
-		}
-	}
-	w, _ := m.Workspace(context.Background())
+		"Passkey sign-in for the web app", "Today ")
+	nuitest.Gone(t, tt, "Queued & idle", "To accept", "Send back to its lead", "Undo accept")
+	w := workspace(t, m)
 	finished := 0
 	for _, task := range w.Tasks {
 		s := client.BoardSummary(w, task, time.Now())
@@ -94,48 +32,46 @@ func TestColumnsByTask(t *testing.T) {
 		}
 	}
 	// The header counts every finished task; the fold line says the same.
-	if err := tt.Click(fmt.Sprintf("Show %d finished", finished)); err != nil {
-		t.Fatalf("%v %q", err, tt.Texts())
-	}
-	tt.Frame()
-	if !hasText(tt, "Fix the flaky quota polling test") || !hasText(tt, "mutex") {
-		t.Fatalf("Finished does not show the done task with its report: %q", tt.Texts())
-	}
+	nuitest.Click(t, tt, fmt.Sprintf("Show %d finished", finished))
+	nuitest.Want(t, tt, "Fix the flaky quota polling test", "mutex")
 }
 
 // The timeline: teams under summary rows (the title and a deadline; the
-// time worked and the cost only in the tooltip), the last 2 hours by
-// default, marks for delegations and reports, Today and This week.
+// time worked and the cost only in the tooltip), marks for delegations and
+// reports, the jumps in the toolbar.
 func TestTimelineStates(t *testing.T) {
-	_, tt := boardApp(t, "en", "timeline", 1440)
-	for _, want := range []string{"Last 2 hours", "Due ", "Today", "This week"} {
-		if !hasText(tt, want) {
-			t.Fatalf("no %q in %q", want, tt.Texts())
-		}
-	}
-	for _, not := range []string{"Worked ", "waited for you"} {
-		if hasText(tt, not) {
-			t.Fatalf("%q in the rows: %q", not, tt.Texts())
-		}
-	}
-	if err := tt.Click("This week"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !hasText(tt, "This week") {
-		t.Fatal("range did not switch")
+	a, _, tt := boardAppAt(t, "en", "/board?view=timeline", 1440)
+	nuitest.Want(t, tt, "Last 2 hours", "Due ", "Today", "This week", "Delegated")
+	nuitest.Gone(t, tt, "Worked ", "waited for you")
+	nuitest.Click(t, tt, "This week")
+	if r := stateOf(a).tl.rng.Peek(); r != "week" {
+		t.Fatalf("range %q", r)
 	}
 }
 
+// Pictures of the three views, to compare with the last version's.
 func TestBoardShotsZh(t *testing.T) {
-	for _, width := range []int{1440, 1000} {
+	dir := os.Getenv("BOARD_SHOTS")
+	if dir == "" {
+		t.Skip("BOARD_SHOTS not set")
+	}
+	for _, width := range []float32{1440, 1000} {
 		for _, v := range []string{"graph", "columns", "timeline"} {
-			_, tt := boardApp(t, "zh", v, width)
+			_, _, tt := boardAppAt(t, "zh", "/board?view="+v, width)
 			if v == "columns" {
-				_ = tt.Click(nui.T("Show {0} finished", 1))
-				tt.Frame()
+				_ = tt.Click(nui.T("Show {0} finished", 2))
 			}
-			shot(t, tt, fmt.Sprintf("board-%s-zh-%d.png", v, width))
+			steps(tt, 100)
+			nuitest.Shot(t, tt, dir, fmt.Sprintf("board-%s-zh-%.0f", v, width))
+			if v == "graph" && width == 1440 {
+				nuitest.Click(t, tt, nui.T("Layout"))
+				nuitest.Shot(t, tt, dir, "board-layout-zh")
+			}
+			if v == "graph" && width == 1000 {
+				nuitest.Click(t, tt, nui.T("Approvals and team messages"), nui.T("Team messages"))
+				steps(tt, 30)
+				nuitest.Shot(t, tt, dir, "board-drawer-zh")
+			}
 		}
 	}
 }
@@ -144,50 +80,18 @@ func TestBoardShotsZh(t *testing.T) {
 // panel open, on its approvals tab: there is no list page of its own.
 func TestSidebarOpensAttentionQueue(t *testing.T) {
 	a, m, tt := boardAppAt(t, "en", "/board?view=columns", 1440)
-	w, err := m.Workspace(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	st := pageStateOf(a).st
-	st.tab, st.folded = "messages", true
-	count := client.NeedsYouOf(w) // reviews are not needs you
-	if err := tt.Click(nui.T("Needs your attention · {0}", count)); err != nil {
-		t.Fatal(err)
-	}
-	for range 4 {
-		tt.Frame()
-	}
-	if p := a.Router.Path(); p != "/board?view=columns" && p != "/board" {
+	st := stateOf(a)
+	st.tab.Set("messages")
+	st.folded.Set(true)
+	nuitest.Settle(tt)
+	nuitest.Click(t, tt, nui.T("Needs your attention · {0}", client.NeedsYouOf(workspace(t, m)))) // reviews are not needs you
+	if p := a.Router.Path(); p != "/board" {
 		t.Fatalf("path %q", p)
 	}
-	if st.tab != "approvals" || st.folded {
-		t.Fatalf("approvals panel not open: tab %q folded %v", st.tab, st.folded)
+	if st.tab.Peek() != "approvals" || st.folded.Peek() {
+		t.Fatalf("approvals panel not open: tab %q folded %v", st.tab.Peek(), st.folded.Peek())
 	}
-	if !hasText(tt, "Allow once") {
-		t.Fatalf("no approval card in the panel: %q", tt.Texts())
-	}
-}
-
-func TestTimelineRangeLabelsAgree(t *testing.T) {
-	for _, lang := range []string{"en", "zh"} {
-		t.Run(lang, func(t *testing.T) {
-			_, tt := boardApp(t, lang, "timeline", 1000)
-			// 自动 by default: the toolbar's choice and the ruler's corner agree.
-			label, oldLabel := nui.T("Auto"), nui.T("2 hours")
-			count := 0
-			for _, word := range tt.Texts() {
-				if word == oldLabel {
-					t.Fatalf("found the old range label %q", word)
-				}
-				if word == label {
-					count++
-				}
-			}
-			if count < 2 {
-				t.Fatalf("want %q on the button and ruler, got %d occurrences", label, count)
-			}
-		})
-	}
+	nuitest.Want(t, tt, "Allow once")
 }
 
 // A timeline row names a team's lead after the team, and keeps a named agent's name.
@@ -219,49 +123,54 @@ func TestFinishedCountsAllAndToday(t *testing.T) {
 // in any column, opens the deliverables page at that task's.
 func TestColumnCardsTaskLineAndDeliverables(t *testing.T) {
 	a, m, tt := boardAppAt(t, "en", "/board?view=columns", 1440)
-	w, _ := m.Workspace(context.Background())
+	w := workspace(t, m)
 	fin := 0
 	for _, task := range w.Tasks {
 		if client.BoardSummary(w, task, time.Now()).Phase == client.PhaseFinished {
 			fin++
 		}
 	}
-	_ = tt.Click(fmt.Sprintf("Show %d finished", fin))
-	tt.Frame()
+	nuitest.Click(t, tt, fmt.Sprintf("Show %d finished", fin))
 	cards := 0
 	for _, task := range w.Tasks {
 		s := client.Summarize(w, task, time.Now())
-		if hasText(tt, task.Title) {
+		if tt.HasText(task.Title) {
 			cards++
 		}
-		if s.Deliverables > 0 && !hasText(tt, nui.T("{0} deliverables", s.Deliverables)) {
-			t.Errorf("%s: no count of its %d deliverables", task.Title, s.Deliverables)
+		if s.Deliverables > 0 {
+			nuitest.Want(t, tt, nui.T("{0} deliverables", s.Deliverables))
 		}
 	}
-	n := 0
-	for _, s := range tt.Texts() {
-		if strings.HasPrefix(s, "Its task") {
-			n++
-		}
-	}
-	if n == 0 || n < cards-1 {
+	if n := count(tt, func(s string) bool { return strings.HasPrefix(s, "Its task") }); n == 0 || n < cards-1 {
 		t.Errorf("%d cards, %d Its task lines", cards, n)
 	}
-	var pill string
-	for _, s := range tt.Texts() {
+	pill := ""
+	count(tt, func(s string) bool {
 		if strings.HasSuffix(s, " deliverables") && s != "Open its deliverables" {
 			pill = s
-			break
 		}
-	}
-	if pill == "" {
-		t.Fatalf("no deliverables count on any card: %q", tt.Texts())
-	}
-	if err := tt.Click(pill); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+		return false
+	})
+	nuitest.Click(t, tt, pill)
 	if got := a.Router.Path() + "?task=" + a.Router.Query("task"); !strings.HasPrefix(got, "/deliverables?task=t") {
 		t.Errorf("the count opened %q", got)
+	}
+}
+
+// A refresh keeps a card, its open menu and the scroll of the columns, and
+// makes nothing anew.
+func TestColumnsKeepOverRefresh(t *testing.T) {
+	a, _, tt := boardAppAt(t, "en", "/board?view=columns", 1440)
+	if err := tt.RightClick("Passkey sign-in for the web app"); err != nil {
+		t.Fatal(err)
+	}
+	nuitest.Settle(tt)
+	nuitest.Want(t, tt, "Rename…")
+	made := tt.Stats().Made
+	a.Refresh()
+	nuitest.Settle(tt)
+	nuitest.Want(t, tt, "Rename…")
+	if n := tt.Stats().Made - made; n != 0 {
+		t.Errorf("a refresh that changes nothing made %d nodes", n)
 	}
 }

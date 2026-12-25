@@ -3,7 +3,7 @@ package nui
 import (
 	"slices"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 
 	"paddock/app/client"
 )
@@ -25,11 +25,13 @@ type WidgetKind struct {
 	// Icon is a symbol's name (nui/symbols), or WidgetSecretaryIcon; Color
 	// is its tile's color.
 	Icon  string
-	Color ui.Color
+	Color s.Color
 	// Page is the route a click on the widget goes to; Route, when set,
 	// says it from the workspace instead.
 	Page  string
 	Route func(ws *client.Workspace) string
+	// Phone is the route on a phone, where that is another page.
+	Phone string
 	// Sizes are the sizes the gallery offers ({w, h} in cells); the first
 	// is what it is added at by default.
 	Sizes [][2]int
@@ -40,18 +42,21 @@ type WidgetKind struct {
 	// draws the card and the head). A row or button in it acts on that
 	// item itself (and takes the press); a press anywhere else goes to
 	// Page.
-	Draw func(c *ui.Context, p *Page, ws *client.Workspace, w, h int)
+	Draw func(p *Page, ws *client.Workspace, w, h int)
 	// Extra, when set, builds the right end of its head (wider than one
 	// cell): a short note, a filter.
-	Extra func(c *ui.Context, p *Page, ws *client.Workspace, w, h int)
+	Extra func(p *Page, ws *client.Workspace, w, h int)
 }
 
 // GallerySizes are the sizes the gallery offers when a kind names none
 // (SPEC §2: 1×1, 2×1, 2×2, 4×2, 4×4).
 var GallerySizes = [][2]int{{1, 1}, {2, 1}, {2, 2}, {4, 2}, {4, 4}}
 
-// RouteOf is where a click on the widget goes.
-func (k WidgetKind) RouteOf(ws *client.Workspace) string {
+// RouteOf is where a click on the widget goes, on a phone or not.
+func (k WidgetKind) RouteOf(ws *client.Workspace, phone bool) string {
+	if phone && k.Phone != "" {
+		return k.Phone
+	}
 	if k.Route != nil {
 		if r := k.Route(ws); r != "" {
 			return r

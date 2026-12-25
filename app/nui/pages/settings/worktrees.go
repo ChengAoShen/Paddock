@@ -2,8 +2,9 @@ package settings
 
 import (
 	"context"
-	"fmt"
+	"reflect"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -58,114 +59,88 @@ func blockerText(b client.WorktreeBlocker) string {
 	return nui.T("Git state unknown")
 }
 
-// worktreeSection is Settings' "Worktree folders": the cleanup conditions,
-// what they would remove now and what keeps the rest, and the last runs
-// (GET /v1/housekeeping/worktrees/preview, /history; PUT /v1/reclaim).
-// Only with full permission, on a source whose Hub has them.
-func worktreeSection(c *ui.Context, p *nui.Page) {
-	if !nui.Can(p.Workspace(), "full") {
+// worktrees is "Worktree folders": the cleanup conditions, what they would
+// remove now and what keeps the rest, and the last runs (GET
+// /v1/housekeeping/worktrees/preview, /history; PUT /v1/reclaim). Only
+// with full permission, on a source whose Hub has them.
+func (p *page) worktrees() {
+	if !has[client.WorktreeAPI](p) {
 		return
 	}
-	if _, ok := p.App.Backend().Source().(client.WorktreeAPI); !ok {
-		return
-	}
-	pv := nui.Load(p.App, wtPreviewKey, func(ctx context.Context, s client.Source) (client.WorktreePreview, error) {
-		w, ok := s.(client.WorktreeAPI)
-		if !ok {
-			return client.WorktreePreview{}, client.ErrUnsupported
-		}
-		return w.WorktreePreview(ctx)
+	d := load(p, wtPreviewKey, func(ctx context.Context, api client.WorktreeAPI) (client.WorktreePreview, error) {
+		return api.WorktreePreview(ctx)
 	})
-	if !pv.Ready || pv.Err != nil {
-		return
-	}
-	reload := func() {
-		p.App.Reload(wtPreviewKey)
-		p.App.Reload(wtHistoryKey)
-		p.App.Reload(switchesKey)
-	}
-	group(c, nui.T("Worktree folders"), func() {
-		tipRow(c, nui.T("Clean up worktree folders automatically"), nui.T("Off, none of the conditions below applies."), func() {
-			on := nui.Chosen(p.App, wtPreviewKey+":auto", pv.Value.AutoClean)
-			if nui.Toggle(c, &on).Label(nui.T("Clean up worktree folders automatically")).Changed() {
-				done := nui.Choose(p.App, wtPreviewKey+":auto", !on, on)
-				p.App.DoErr(func(ctx context.Context, s client.Source) error {
-					am, ok := s.(client.SettingsAPI)
-					if !ok {
-						return client.ErrUnsupported
-					}
-					return am.SetHubSwitches(ctx, nil, &on)
-				}, func(err error) { done(err); reload() })
+	runs := load(p, wtHistoryKey, func(ctx context.Context, api client.WorktreeAPI) ([]client.WorktreeRun, error) {
+		return api.WorktreeHistory(ctx)
+	})
+	ui.Show(func() bool { return nui.Can(p.Workspace(), "full") && good(d)() }, func() {
+		group(nui.T("Worktree folders"), func() {
+			auto := choice[bool]{p, wtPreviewKey + ":auto", func() bool { return d.Value().AutoClean }}
+			label := nui.T("Clean up worktree folders automatically")
+			tipRow(label, nui.T("Off, none of the conditions below applies."), func() {
+				nui.Toggle(auto.get, func(on bool) {
+					put(auto, on, func(ctx context.Context, api client.SettingsAPI) error { return api.SetHubSwitches(ctx, nil, &on) }, wtPreviewKey, wtHistoryKey, switchesKey)
+				}).Label(label)
+			})
+			for _, rule := range client.CleanupOrder {
+				at := choice[bool]{p, wtPreviewKey + ":" + rule, func() bool { return d.Value().Cleanup[rule] }}
+				tipRow(ruleTitle(rule), nui.T("Waits an hour after the last activity; anything that would lose work keeps it."), func() {
+					nui.Toggle(at.get, func(on bool) {
+						put(at, on, func(ctx context.Context, api client.WorktreeAPI) error { return api.SetCleanupCondition(ctx, rule, on) }, wtPreviewKey, wtHistoryKey, switchesKey)
+					}).Label(ruleTitle(rule))
+				})
 			}
 		})
-		for _, rule := range client.CleanupOrder {
-			title := ruleTitle(rule)
-			tipRow(c, title, nui.T("Waits an hour after the last activity; anything that would lose work keeps it."), func() {
-				on := nui.Chosen(p.App, wtPreviewKey+":"+rule, pv.Value.Cleanup[rule])
-				if nui.Toggle(c, &on).Label(title).Changed() {
-					done := nui.Choose(p.App, wtPreviewKey+":"+rule, !on, on)
-					p.App.DoErr(func(ctx context.Context, s client.Source) error {
-						w, ok := s.(client.WorktreeAPI)
-						if !ok {
-							return client.ErrUnsupported
-						}
-						return w.SetCleanupCondition(ctx, rule, on)
-					}, func(err error) { done(err); reload() })
-				}
-			})
-		}
+		folders := func() []line { return folderLines(d.Value().Worktrees) }
+		group(nui.T("Preview"), func() {
+			ui.Show(func() bool { return len(folders()) == 0 }, func() { nui.SettingRow(nui.T("Nothing to clean up"), "", nil) })
+			lines(folders)
+		})
+		// The last auto-clean runs that did or kept something.
+		history := func() []line { return p.runLines(runs.Value()) }
+		ui.Show(func() bool { return len(history()) > 0 }, func() { group(nui.T("History"), func() { lines(history) }) })
 	})
-	var gone, kept []client.WorktreeCheck
-	for _, w := range pv.Value.Worktrees {
+}
+
+// line is a row that only says something.
+type line struct{ key, title, sub, end string }
+
+func lines(list func() []line) {
+	rows := ui.NewMemoFunc(list, func(x, y []line) bool { return reflect.DeepEqual(x, y) })
+	ui.For(rows, func(l line) string { return l.key }, func(l line) {
+		nui.SettingRow(l.title, l.sub, func() { nui.Faint(l.end) })
+	})
+}
+
+// folderLines are the worktree folders: those that would go, then those
+// kept and why.
+func folderLines(list []client.WorktreeCheck) []line {
+	var gone, kept []line
+	for _, w := range list {
 		switch {
 		case w.Removable():
-			gone = append(gone, w)
+			gone = append(gone, line{w.Path, w.Name, w.Branch, nui.T("Would go: {0}", ruleTitle(w.Condition))})
 		case w.Condition != "" || len(w.Blockers) > 0:
-			kept = append(kept, w)
-		}
-	}
-	group(c, nui.T("Preview"), func() {
-		if len(gone) == 0 && len(kept) == 0 {
-			nui.SettingRow(c, nui.T("Nothing to clean up"), "", nil)
-		}
-		for _, w := range gone {
-			nui.SettingRow(c, w.Name, w.Branch, func() { nui.Faint(c, nui.T("Would go: {0}", ruleTitle(w.Condition))) })
-		}
-		for _, w := range kept {
 			var why []string
 			for _, b := range w.Blockers {
 				why = append(why, blockerText(b))
 			}
-			nui.SettingRow(c, w.Name, strings.Join(why, " · "), func() { nui.Faint(c, nui.T("Kept")) })
+			kept = append(kept, line{w.Path, w.Name, strings.Join(why, " · "), nui.T("Kept")})
 		}
-	})
-	history(c, p)
+	}
+	return append(gone, kept...)
 }
 
-// history is the last auto-clean runs that did or kept something.
-func history(c *ui.Context, p *nui.Page) {
-	d := nui.Load(p.App, wtHistoryKey, func(ctx context.Context, s client.Source) ([]client.WorktreeRun, error) {
-		w, ok := s.(client.WorktreeAPI)
-		if !ok {
-			return nil, client.ErrUnsupported
+// runLines are the newest runs, ten at most.
+func (p *page) runLines(runs []client.WorktreeRun) []line {
+	p.Workspace() // their times move on with it
+	var out []line
+	for _, r := range runs[:min(len(runs), 10)] {
+		var names []string
+		for _, w := range r.Removed {
+			names = append(names, w.Name)
 		}
-		return w.WorktreeHistory(ctx)
-	})
-	if !d.Ready || d.Err != nil || len(d.Value) == 0 {
-		return
+		out = append(out, line{r.Time.Format(time.RFC3339Nano), nui.T("Removed {0}, kept {1}", len(r.Removed), len(r.Blocked)), strings.Join(names, ", "), nui.AgoText(r.Time)})
 	}
-	runs := d.Value
-	if len(runs) > 10 {
-		runs = runs[:10]
-	}
-	group(c, nui.T("History"), func() {
-		for _, r := range runs {
-			var names []string
-			for _, w := range r.Removed {
-				names = append(names, w.Name)
-			}
-			title := nui.T("Removed {0}, kept {1}", fmt.Sprint(len(r.Removed)), fmt.Sprint(len(r.Blocked)))
-			nui.SettingRow(c, title, strings.Join(names, ", "), func() { nui.Faint(c, nui.AgoText(r.Time)) })
-		}
-	})
+	return out
 }

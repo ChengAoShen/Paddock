@@ -97,6 +97,7 @@ type GatewayModelUsage struct {
 // GatewayCaps is providers.Caps: what an account's plan offers beyond its
 // models.
 type GatewayCaps struct {
+	Models      []string `json:"models,omitempty"`
 	Long        []string `json:"long,omitempty"`
 	LongCredits []string `json:"long_credits,omitempty"`
 	Fast        []string `json:"fast,omitempty"`
@@ -434,7 +435,7 @@ func (s *GatewayStatus) Accounts() []Account {
 				acc.CacheWrite += m.CacheWrite
 			}
 			if c := a.Caps; c != nil {
-				acc.Long, acc.LongCredits, acc.Fast, acc.FastNote = c.Long, c.LongCredits, c.Fast, c.FastNote
+				acc.Offers, acc.Long, acc.LongCredits, acc.Fast, acc.FastNote = c.Models, c.Long, c.LongCredits, c.Fast, c.FastNote
 			}
 			if acc.Label == "" {
 				acc.Label = a.ID

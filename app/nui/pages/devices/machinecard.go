@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -18,7 +19,8 @@ import (
 // versions with the machine's address and versions in a popover by the row
 // (a sheet on a phone). Its actions are in one menu, the "⋯" at the top
 // right and a right click alike; its log opens in a drawer. An offline
-// machine shows Reconnect itself.
+// machine shows Reconnect itself. What a card says has one left edge, its
+// name's, beside the icon.
 
 // shownPrograms is how many program marks the folded row shows before
 // "+N".
@@ -66,6 +68,17 @@ func machineOlder(w *client.Workspace, d client.Device) bool {
 	return ok && c < 0
 }
 
+// kindName is how a machine of the Hub came to it.
+func kindName(kind string) string {
+	switch kind {
+	case "ssh":
+		return nui.T("Over SSH")
+	case "node":
+		return nui.T("Joined with an invite")
+	}
+	return kind
+}
+
 // connectionLine is a card's second line: the system and how the Hub
 // reaches the machine, short.
 func connectionLine(w *client.Workspace, d client.Device) string {
@@ -75,11 +88,11 @@ func connectionLine(w *client.Workspace, d client.Device) string {
 	}
 	switch {
 	case d.Kind != "hub":
-		parts = append(parts, tr(kindName, d.Kind))
+		parts = append(parts, kindName(d.Kind))
 	case w.Hub.Link == "local" && nui.IsThisDevice(w, d):
 		// its "This machine" tag says it (本机 by Mac · 本机 said it twice)
 	case w.Hub.Link != "":
-		parts = append(parts, tr(routeName, w.Hub.Link))
+		parts = append(parts, nui.LinkName(w.Hub.Link))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -92,342 +105,414 @@ func machineAddress(d client.Device) string {
 	return nui.MachineName(d.Address)
 }
 
-// nodeCard is a machine that runs agents (NodeCard).
-func nodeCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, d client.Device, manage bool) {
-	k := nui.Tok(c)
-	name := d.Name
-	if strings.HasPrefix(d.ID, "node:") {
-		name = strings.TrimPrefix(d.ID, "node:")
-	}
-	isNode := strings.HasPrefix(d.ID, "node:") && d.Kind != "hub"
-	busy := st.busy[d.ID]
-	release := d.Release
-	if d.Kind == "hub" {
-		release = nui.HubRelease(w)
-	}
-	act := func(fn func(ctx context.Context, ops client.NodeAPI) error) {
-		st.busy[d.ID] = true
-		p.App.Do(func(ctx context.Context, s client.Source) error {
-			defer p.App.Update(func() { delete(st.busy, d.ID) })
-			ops, ok := s.(client.NodeAPI)
-			if !ok {
-				return client.ErrUnsupported
-			}
-			return fn(ctx, ops)
-		}, nil)
-	}
-	reconnect := func() {
-		if !busy {
-			act(func(ctx context.Context, ops client.NodeAPI) error { return ops.ReconnectNode(ctx, name) })
-		}
-	}
-	menu, hasMenu := machineMenu(p, st, w, d, name, manage, isNode, busy, act, reconnect)
-
-	card := nui.Card(c).Padding(14, 16).Gap(8).MinWidth(0)
-	if hasMenu {
-		card.PopoverMenu(menu, nui.ContextLook(c))
-	}
-	progs := machinePrograms(w, d)
-	more := st.more[d.ID]
-	card.Children(func() {
-		ui.Row(c).Gap(10).AlignItems(ui.Start).Children(func() {
-			nui.Icon(c, "cpu", 18).TextColor(k.Text2).Margin(1, 0, 0, 0)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				// 1: the name, its tags, the status at the right.
-				ui.Row(c).Gap(6).MinWidth(0).Height(20).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, nui.MachineName(d.Name)).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0).Tooltip(nui.MachineName(d.Name))
-					nui.MachineTags(c, w, d)
-					if cp := clientPerm(w, d); cp != "" {
-						nui.Chip(c, "", tr(permName, cp)).Tooltip(nui.T("It also follows the Hub as a paired client"))
-					}
-					if machineOlder(w, d) {
-						updateTag(c, w, d, manage && isNode && d.Outdated && !busy, reconnect)
-					}
-					if d.Kind == "hub" {
-						if rel := hubRelation(w, p.App.Platform().Release); rel != "" {
-							nui.Chip(c, "", rel)
-						}
-					}
-					ui.Box(c).Grow(1)
-					s, label := nodeStatus(d)
-					nui.Status(c, s, label)
-				})
-				// 2: the system and how it is reached; the address and the
-				// version on hover.
-				line := nui.Faint(c, connectionLine(w, d)).SingleLine()
-				var tip []string
-				if d.Address != "" {
-					tip = append(tip, machineAddress(d))
-				}
-				if v := nui.ReleaseText(release); v != "" && d.Online {
-					tip = append(tip, v)
-				}
-				if len(tip) > 0 {
-					line.Tooltip(strings.Join(tip, " · "))
-				}
-			})
-			if hasMenu {
-				nui.IconBtn(c, "more", nui.T("More"), 14).Margin(-3, -6, 0, 0).PopoverMenuButton(menu, nui.MenuLook(c))
-			}
+// machineCard is a card of Devices › Machines: the icon, then its lines.
+func machineCard(icon string, lines func()) ui.Element {
+	return nui.Card().Style(s.Padding(14, 16), s.MinWidth(0)).Children(func() {
+		ui.Row().Style(s.Gap(10), s.Align(s.Start)).Children(func() {
+			nui.Icon(icon, 18).Style(s.TextColor(nui.Tok().Text2), s.Margin(1, 0, 0, 0), s.NoShrink(true), s.AlignSelf(s.Start))
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(8)).Children(lines)
 		})
-		// 3: what it does now.
-		nowLine(c, d, manage && isNode, busy, reconnect)
-		if len(progs) > 0 {
-			row := programRow(c, st, d, progs, more)
-			if more {
-				detailsFloat(c, p, st, d, row, release, progs)
-			}
-		}
-		if d.Kind == "hub" {
-			hubUpdateArea(c, p, st, w, nui.MachineName(d.Name))
-		}
-		if st.logs[d.ID] != nil {
-			logsDrawer(c, st, d)
-		}
 	})
 }
 
-// detailsFloat shows the card's details by its programs row, which opened
-// them: in a popover, on a phone in a sheet. Closing them folds the row.
-func detailsFloat(c *ui.Context, p *nui.Page, st *state, d client.Device, row ui.Element, release string, progs []cardProgram) {
-	open := true
-	body := func() { cardDetails(c, d, release, progs) }
-	if p.Phone {
-		kit.Sheet(c, &open, nui.MachineName(d.Name), body, nil)
-	} else {
-		kit.Popover(c, row, &open, kit.PopoverOpts{Width: 360}, body)
-	}
-	if !open {
-		delete(st.more, d.ID)
-	}
+// cardName is a card's first line: the name, its tags, and at the right
+// what end draws.
+func cardName(name string, tags, end func()) {
+	ui.Row().Style(s.Gap(6), s.MinWidth(0), s.Height(20), s.Align(s.Center)).Children(func() {
+		if name != "" {
+			ui.Text(name).Style(s.FontWeight(600), s.TextColor(nui.Tok().Text), s.SingleLine(true), s.Shrink(1), s.MinWidth(0)).Tooltip(name)
+		}
+		tags()
+		ui.Spacer()
+		end()
+	})
 }
 
-// logsDrawer shows a node's log in a drawer; closing it forgets the log.
-func logsDrawer(c *ui.Context, st *state, d client.Device) {
-	k := nui.Tok(c)
-	text := *st.logs[d.ID]
-	if text == "" {
-		text = nui.T("The log is empty.")
+// node is a machine that runs agents, and what can be done to it from
+// here.
+type node struct {
+	p    *nui.Page
+	id   string
+	name string // as the Hub names the node
+	hub  bool
+	node bool // reached by the Hub, not the Hub itself
+	kind string
+	d    *ui.Memo[client.Device]
+	busy *ui.Signal[bool]
+}
+
+// manage: it can be changed from here now.
+func (n *node) manage() bool { return manageNodes(n.p) && !n.p.App.HubUnreachable() }
+
+func (n *node) release() string {
+	if n.hub {
+		return nui.HubRelease(n.p.Workspace())
 	}
-	open := true
-	kit.Drawer(c, &open, nui.MachineName(d.Name)+" · "+nui.T("Logs"), func() {
-		ui.Text(c, text).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).Selectable()
-	}, nil)
-	if !open {
-		delete(st.logs, d.ID)
+	return n.d.Get().Release
+}
+
+// act does something to the machine, one at a time.
+func (n *node) act(fn func(ctx context.Context, ops client.NodeAPI) error) {
+	if n.busy.Peek() {
+		return
 	}
+	n.busy.Set(true)
+	n.p.App.DoErr(func(ctx context.Context, src client.Source) error {
+		ops, ok := src.(client.NodeAPI)
+		if !ok {
+			return client.ErrUnsupported
+		}
+		return fn(ctx, ops)
+	}, func(error) { n.busy.Set(false) })
+}
+
+func (n *node) reconnect() {
+	n.act(func(ctx context.Context, ops client.NodeAPI) error { return ops.ReconnectNode(ctx, n.name) })
+}
+
+// nodeCard is a machine that runs agents (NodeCard).
+func nodeCard(p *nui.Page, id string) {
+	n := &node{p: p, id: id, d: device(p, id), busy: ui.NewSignal(false)}
+	first := n.d.Peek()
+	n.kind, n.hub = first.Kind, first.Kind == "hub"
+	n.name = first.Name
+	if after, ok := strings.CutPrefix(id, "node:"); ok {
+		n.name, n.node = after, !n.hub
+	}
+	progs := nui.PickList(p, func(w *client.Workspace) []cardProgram { return machinePrograms(w, n.d.Get()) })
+	card := machineCard("cpu", func() {
+		n.head()
+		n.nowLine()
+		ui.Show(func() bool { return len(progs.Get()) > 0 }, func() { n.programRow(progs) })
+		if n.hub {
+			hubUpdateArea(p, func() string { return nui.MachineName(n.d.Get().Name) })
+		}
+	})
+	ui.Show(n.hasMenu, func() { nui.ContextMenu(card, n.menu) })
+}
+
+// face is what a card's first two lines say.
+type face struct {
+	name, line, tip string
+	client          string // its permission as a paired client too
+	relation        string // the Hub's version against this machine's
+	older, outdated bool
+	canUpdate, menu bool
+	this            bool
+	tone            nui.Tone
+	status          string
+}
+
+func (n *node) head() {
+	p := n.p
+	at := nui.Pick(p, func(w *client.Workspace) face {
+		d := n.d.Get()
+		f := face{name: nui.MachineName(d.Name), line: connectionLine(w, d), older: machineOlder(w, d), outdated: d.Outdated,
+			canUpdate: n.manage() && n.node && d.Outdated && !n.busy.Get(), menu: n.hasMenu(), this: nui.IsThisDevice(w, d)}
+		// The address and the version on hover.
+		var tip []string
+		if d.Address != "" {
+			tip = append(tip, machineAddress(d))
+		}
+		if v := nui.ReleaseText(n.release()); v != "" && d.Online {
+			tip = append(tip, v)
+		}
+		f.tip = strings.Join(tip, " · ")
+		if cp := clientPerm(w, d); cp != "" {
+			f.client = nui.PermName(cp)
+		}
+		if n.hub {
+			f.relation = hubRelation(w, p.App.Platform().Release)
+		}
+		f.tone, f.status = nodeStatus(d)
+		return f
+	})
+	ui.DynamicOn(at.Get, func(f face) {
+		ui.Column().Style(s.Gap(3), s.MinWidth(0)).Children(func() {
+			cardName(f.name, func() {
+				if n.hub {
+					nui.Chip("", nui.T("Hub"))
+				}
+				if f.this {
+					nui.ThisMachineTag()
+				}
+				if f.client != "" {
+					nui.Chip("", f.client).Tooltip(nui.T("It also follows the Hub as a paired client"))
+				}
+				if f.older {
+					n.updateTag(f)
+				}
+				if f.relation != "" {
+					nui.Chip("", f.relation)
+				}
+			}, func() {
+				nui.Presence(f.tone, f.status)
+				if f.menu {
+					nui.MenuButton(nui.IconBtn("more", nui.T("More"), 14).Style(s.Margin(-3, -6, -3, 4)), n.menu, nui.MenuEnd)
+				}
+			})
+			nui.Faint(f.line).Style(s.SingleLine(true)).Tooltip(f.tip)
+		})
+	})
+}
+
+// nodeStatus is a node's dot and word.
+func nodeStatus(d client.Device) (nui.Tone, string) {
+	switch {
+	case d.Status == "connecting":
+		return nui.ToneWarn, nui.T("Connecting")
+	case d.Online:
+		return nui.ToneOK, nui.T("Online")
+	case d.Error != "":
+		return nui.ToneError, nui.T("Offline")
+	}
+	return nui.ToneGray, nui.T("Offline")
 }
 
 // updateTag is the "Update available" tag of a machine older than the
 // Hub: a click reconnects it (which updates it) when that is possible
 // from here; else its tooltip says what to do.
-func updateTag(c *ui.Context, w *client.Workspace, d client.Device, canReconnect bool, reconnect func()) {
-	tip := nui.T("Older than the Hub. Reconnect to update it.")
-	if !d.Outdated {
-		tip = nui.T("It runs {0}; the Hub runs {1}. Update Paddock on it.", nui.ReleaseText(d.Release), nui.ReleaseText(nui.HubRelease(w)))
+func (n *node) updateTag(f face) {
+	label, tip := nui.T("Update available"), nui.T("Older than the Hub. Reconnect to update it.")
+	if !f.outdated {
+		tip = nui.T("It runs {0}; the Hub runs {1}. Update Paddock on it.", nui.ReleaseText(n.d.Peek().Release), nui.ReleaseText(ui.Untrack(func() string { return nui.HubRelease(n.p.Workspace()) })))
 	}
-	if !canReconnect {
-		nui.GoldChip(c, nui.T("Update available")).Tooltip(tip)
+	if !f.canUpdate {
+		nui.GoldChip(label).Tooltip(tip)
 		return
 	}
-	k := nui.Tok(c)
-	b := kit.Fill(ui.ButtonBase(c).Height(20).Padding(0, 7), k.Gold.Alpha(.09), nui.RTag).
-		Border(1, k.Gold.Alpha(.45)).Shrink(0).Tooltip(tip).Label(nui.T("Update available"))
-	if b.Hovered() {
-		b.Background(k.Gold.Alpha(.18))
+	k := nui.Tok()
+	kit.Fill(ui.ButtonBase(), k.Gold.Alpha(.09), nui.RTag).Style(s.Height(20), s.Padding(0, 7), s.BorderWidth(1), s.BorderColor(k.Gold.Alpha(.45)), s.NoShrink(true),
+		s.Hover(s.Background(k.Gold.Alpha(.18)))).Tooltip(tip).Label(label).Children(func() {
+		ui.Text(label).Style(s.FontSize(nui.FS2xs), s.FontWeight(500), s.TextColor(k.GoldFG), s.SingleLine(true))
+	}).OnClick(n.reconnect)
+}
+
+// now is what a machine does now, or why it does nothing.
+type now struct {
+	online    bool
+	say, tip  string
+	failed    bool
+	load      int // CPU, 0…100
+	reconnect bool
+}
+
+func (n *node) now() now {
+	d := n.d.Get()
+	if d.Online {
+		out := now{online: true, say: nui.T("Idle")}
+		switch {
+		case d.Agents == 1:
+			out.say = nui.T("{0} conversation running", d.Agents)
+		case d.Agents > 1:
+			out.say = nui.T("{0} conversations running", d.Agents)
+		}
+		if d.Load > 0 {
+			// The 1-minute load per CPU: full when every CPU is busy.
+			out.load = min(100, int(d.Load*100+.5))
+		}
+		return out
 	}
-	b.Children(func() {
-		ui.Text(c, nui.T("Update available")).FontSize(nui.FS2xs).FontWeight(500).TextColor(k.GoldFG).SingleLine()
-	})
-	if b.Clicked() {
-		reconnect()
+	out := now{say: nui.T("Not connected yet"), reconnect: n.manage() && n.node}
+	switch {
+	case d.Error != "":
+		out.say, _ = nui.PlainError(d.Error)
+		out.tip, out.failed = d.Error, true
+	case !d.LastSeen.IsZero():
+		out.say = nui.T("Last seen {0}", nui.AgoText(d.LastSeen))
 	}
+	return out
 }
 
 // nowLine is a card's third line: the conversations running and the CPU
 // load while online; when last seen and Reconnect while offline; the
-// reason a connection failed, on one line.
-func nowLine(c *ui.Context, d client.Device, canReconnect, busy bool, reconnect func()) {
-	k := nui.Tok(c)
-	ui.Row(c).Gap(10).AlignItems(ui.Center).MinHeight(20).Children(func() {
-		if d.Online {
-			n := nui.T("Idle")
-			switch {
-			case d.Agents == 1:
-				n = nui.T("{0} conversation running", d.Agents)
-			case d.Agents > 1:
-				n = nui.T("{0} conversations running", d.Agents)
-			}
-			ui.Text(c, n).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Shrink(0)
-			ui.Box(c).Grow(1)
-			if d.Load > 0 {
-				// The 1-minute load per CPU: full when every CPU is busy.
-				pct := min(100, int(d.Load*100+.5))
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Tooltip(nui.T("CPU load {0}%", pct)).Children(func() {
-					ui.Text(c, "CPU").FontSize(nui.FS2xs).TextColor(k.Text3)
-					ui.Box(c).Width(56).Children(func() { nui.LoadBar(c, float32(pct)) })
-				})
-			}
-			return
-		}
-		msg := nui.T("Not connected yet")
-		switch {
-		case d.Error != "":
-			msg, _ = nui.PlainError(d.Error)
-		case !d.LastSeen.IsZero():
-			msg = nui.T("Last seen {0}", nui.AgoText(d.LastSeen))
-		}
-		t := ui.Text(c, msg).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-		if d.Error != "" {
-			t.TextColor(k.RedFG).Tooltip(d.Error)
-		}
-		if canReconnect {
-			if nui.Btn(c, nui.T("Reconnect"), "", nui.BtnDefault, nui.BtnSm).Disabled(busy).Clicked() {
-				reconnect()
-			}
-		}
+// reason a connection failed, on one line. The line is as high with the
+// button as without, so that the words of cards side by side line up.
+func (n *node) nowLine() {
+	k := nui.Tok()
+	at := nui.Pick(n.p, func(*client.Workspace) now { return n.now() })
+	load := func() float64 { return float64(at.Get().load) }
+	ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Height(20)).Children(func() {
+		ui.Text(func() string { return at.Get().say }).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text2), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0),
+			s.When(func() bool { return at.Get().failed }, s.TextColor(k.RedFG))).Tooltip(func() string { return at.Get().tip })
+		ui.Show(func() bool { return at.Get().load > 0 }, func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Tooltip(func() string { return nui.T("CPU load {0}%", at.Get().load) }).Children(func() {
+				ui.Text("CPU").Style(s.FontSize(nui.FS2xs), s.TextColor(k.Text3))
+				ui.Box().Style(s.Width(56)).Children(func() { nui.LoadBar(load) })
+			})
+		})
+		ui.Show(func() bool { return at.Get().reconnect }, func() {
+			nui.Btn(nui.T("Reconnect"), "", nui.BtnDefault, nui.BtnSm).Style(s.Margin(-4, 0)).Disabled(n.busy).OnClick(n.reconnect)
+		})
 	})
 }
 
 // programRow is the machine's programs, folded: their marks, "+N" past
-// shownPrograms, how many in all; a click shows the card's details by it
-// (detailsFloat), which are attached to the row it returns.
-func programRow(c *ui.Context, st *state, d client.Device, progs []cardProgram, more bool) ui.Element {
-	k := nui.Tok(c)
-	label := nui.T("Show details")
-	chevron := "chevron.down"
-	if more {
-		label, chevron = nui.T("Hide details"), "chevron.up"
+// shownPrograms, how many in all; a click shows the card's details by it.
+func (n *node) programRow(progs *ui.Memo[[]cardProgram]) {
+	k := nui.Tok()
+	open := ui.NewSignal(false)
+	label := func() string {
+		if open.Get() {
+			return nui.T("Hide details")
+		}
+		return nui.T("Show details")
 	}
-	b := ui.ButtonBase(c).Gap(6).Padding(4, 6).Margin(0, -6, 0, -6).Radius(nui.RBtn).AlignItems(ui.Center).Label(label).Tooltip(label)
-	if b.Hovered() {
-		b.Background(k.Hover)
+	chevron := func() string {
+		if open.Get() {
+			return "chevron.up"
+		}
+		return "chevron.down"
 	}
+	b := ui.ButtonBase().Style(s.Gap(6), s.Padding(4, 6), s.Margin(0, -6), s.Radius(nui.RBtn), s.Align(s.Center), s.Hover(s.Background(k.Hover))).Label(label).Tooltip(label)
 	b.Children(func() {
-		for i, pr := range progs {
-			if i == shownPrograms {
-				break
-			}
-			ui.Box(c.Key(pr.id)).Tooltip(pr.name).Children(func() { nui.Logo(c, pr.icon, pr.name, 14) })
-		}
-		if n := len(progs) - shownPrograms; n > 0 {
-			ui.Text(c, "+"+strconv.Itoa(n)).FontSize(nui.FSXs).FontWeight(500).TextColor(k.Text2)
-		}
-		ui.Text(c, nui.T("{0} in all", len(progs))).FontSize(nui.FSXs).TextColor(k.Text3).Margin(0, 0, 0, 2)
-		ui.Box(c).Grow(1)
-		nui.Icon(c, chevron, 14).TextColor(k.Text3)
-	})
-	if b.Clicked() {
-		if more {
-			delete(st.more, d.ID)
-		} else {
-			st.more[d.ID] = true
-		}
-	}
-	return b
+		ui.For(func() []cardProgram { l := progs.Get(); return l[:min(len(l), shownPrograms)] }, func(pr cardProgram) string { return pr.id }, func(pr cardProgram) {
+			ui.Box().Tooltip(pr.name).Children(func() { nui.Logo(pr.icon, pr.name, 14) })
+		})
+		ui.Show(func() bool { return len(progs.Get()) > shownPrograms }, func() {
+			ui.Text(func() string { return "+" + strconv.Itoa(len(progs.Get())-shownPrograms) }).Style(s.FontSize(nui.FSXs), s.FontWeight(500), s.TextColor(k.Text2))
+		})
+		ui.Text(func() string { return nui.T("{0} in all", len(progs.Get())) }).Style(s.FontSize(nui.FSXs), s.TextColor(k.Text3), s.Margin(0, 0, 0, 2))
+		ui.Spacer()
+		nui.Icon(chevron, 14).Style(s.TextColor(k.Text3))
+	}).OnClick(func() { open.Set(!open.Peek()) })
+	kit.Popover(b, open, kit.PopoverOpts{Width: 360, Title: nui.MachineName(n.d.Peek().Name)}, func(func()) { n.details(progs) })
 }
 
-// cardDetails are the card's details: each program with its version, then
-// the machine's address and versions in words.
-func cardDetails(c *ui.Context, d client.Device, release string, progs []cardProgram) {
-	k := nui.Tok(c)
-	ui.Column(c).Gap(4).Children(func() {
-		for _, pr := range progs {
-			ui.Row(c.Key(pr.id)).Gap(8).AlignItems(ui.Center).Children(func() {
-				nui.Logo(c, pr.icon, pr.name, 13)
-				ui.Text(c, pr.name).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
-				ui.Box(c).Grow(1)
+// details are the card's details: each program with its version, then the
+// machine's address and versions in words.
+func (n *node) details(progs *ui.Memo[[]cardProgram]) {
+	k := nui.Tok()
+	ui.Column().Style(s.Gap(4)).Children(func() {
+		ui.For(progs, func(pr cardProgram) string { return pr.id }, func(pr cardProgram) {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				nui.Logo(pr.icon, pr.name, 13)
+				ui.Text(pr.name).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
+				ui.Spacer()
 				if pr.version != "" {
-					ui.Text(c, pr.version).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(0)
+					ui.Text(pr.version).Style(s.FontSize(nui.FSXs), s.TextColor(k.Text3), s.SingleLine(true), s.NoShrink(true))
 				}
 			})
-		}
-		var facts []string
-		if d.Address != "" {
-			facts = append(facts, nui.T("Address")+" "+machineAddress(d))
-		}
-		if v := nui.ReleaseText(release); v != "" {
-			facts = append(facts, v)
-		}
-		if d.Agentd != "" {
-			facts = append(facts, nui.T("Background service {0}", d.Agentd))
-		}
-		if len(facts) > 0 {
-			nui.Faint(c, strings.Join(facts, " · ")).Margin(4, 0, 0, 0)
-		}
+		})
+		nui.ShownLine(func() string {
+			d := n.d.Get()
+			var facts []string
+			if d.Address != "" {
+				facts = append(facts, nui.T("Address")+" "+machineAddress(d))
+			}
+			if v := nui.ReleaseText(n.release()); v != "" {
+				facts = append(facts, v)
+			}
+			if d.Agentd != "" {
+				facts = append(facts, nui.T("Background service {0}", d.Agentd))
+			}
+			return strings.Join(facts, " · ")
+		}, nil, s.FontSize(nui.FSXs), s.TextColor(k.Text3), s.Margin(4, 0, 0, 0))
 	})
 }
 
-// machineMenu is a machine's menu, the "⋯" and a right click alike; ok
-// is false when it would have no item.
-func machineMenu(p *nui.Page, st *state, w *client.Workspace, d client.Device, name string, manage, isNode, busy bool,
-	act func(func(context.Context, client.NodeAPI) error), reconnect func()) (func(m *ui.Menu), bool) {
-	// Machines (not paired phones or computers) rename; the Hub itself is
-	// "local".
-	rename := manage && d.Kind != "phone" && d.Kind != "desktop"
-	// A computer reached over SSH can become the Hub; the Hub itself has
-	// nothing to become.
-	makeHub := rename && d.Kind == "ssh" && d.Address != "" && canMakeHub(p)
-	term, hasTerm := p.App.Backend().(nui.Terminals)
-	shell := hasTerm && !p.Phone && d.Online && d.Kind != "phone" && can(w, "full")
-	nodeOps := manage && isNode
-	if !rename && !shell && !nodeOps {
-		return nil, false
-	}
-	return func(m *ui.Menu) {
-		if rename && m.Item(nui.T("Rename…")).Chosen() {
-			id := strings.TrimPrefix(d.ID, "node:")
-			if d.Kind == "hub" {
-				id = "local"
-			}
-			st.rename, st.renameTo = id, d.Name
-		}
-		if makeHub && m.Item(nui.T("Set as Hub…")).Chosen() {
-			openMakeHub(st, d.Address)
-		}
-		if shell && m.Item(nui.T("Terminal")).Chosen() {
-			node := name
-			if d.This {
-				node = ""
-			}
-			if err := term.OpenMachineShell(node, d.Name); err != nil {
-				p.App.Toast(nui.ErrText(err))
-			}
-		}
-		if !nodeOps {
-			return
-		}
-		if m.Item(nui.T("Reconnect")).Disabled(busy).Chosen() {
-			reconnect()
-		}
-		if m.Item(nui.T("Logs")).Chosen() {
-			openLogs(p, st, d.ID, name)
-		}
-		m.Separator()
-		if m.Item(nui.T("Remove…")).Disabled(busy).Chosen() {
-			st.confirm(nui.T("Remove"), nui.T("Remove {0}? Conversations running on it end.", d.Name), nui.T("Remove"), func() {
-				act(func(ctx context.Context, ops client.NodeAPI) error { return ops.RemoveNode(ctx, name) })
-			})
-		}
-	}, true
+// shell: a terminal of the machine can be opened here.
+func (n *node) shell() bool {
+	_, ok := n.p.App.Backend().(nui.Terminals)
+	return ok && !n.p.Phone && n.d.Get().Online && full(n.p)
 }
 
-// openLogs fetches a node's log; its card then shows it in a drawer
-// (logsDrawer).
-func openLogs(p *nui.Page, st *state, id, name string) {
-	src := p.App.Backend().Source()
-	go func() {
-		var s string
-		err := client.ErrUnsupported
-		if ops, ok := src.(client.NodeAPI); ok {
-			s, err = ops.NodeLogs(context.Background(), name)
-		}
-		p.App.Update(func() {
-			if err != nil {
-				p.App.Toast(nui.ErrText(err))
-				return
+func (n *node) hasMenu() bool { return n.manage() || n.shell() }
+
+// menu is a machine's menu, the "⋯" and a right click alike.
+func (n *node) menu(m *nui.Menu) {
+	p, d := n.p, n.d.Get()
+	manage := n.manage()
+	if manage {
+		m.Item(nui.T("Rename…")).OnClick(func() { renameDialog(p, d) })
+	}
+	// A computer reached over SSH can become the Hub; the Hub itself has
+	// nothing to become.
+	if manage && n.kind == "ssh" && d.Address != "" && canMakeHub(p) {
+		m.Item(nui.T("Set as Hub…")).OnClick(func() { openMakeHub(p, d.Address) })
+	}
+	if n.shell() {
+		m.Item(nui.T("Terminal")).OnClick(func() {
+			name := n.name
+			if d.This {
+				name = ""
 			}
-			st.logs[id] = &s
+			if err := p.App.Backend().(nui.Terminals).OpenMachineShell(name, d.Name); err != nil {
+				p.App.Toast(nui.ErrText(err))
+			}
 		})
-	}()
+	}
+	if !manage || !n.node {
+		return
+	}
+	m.Item(nui.T("Reconnect")).Disabled(n.busy.Get()).OnClick(n.reconnect)
+	m.Item(nui.T("Logs")).OnClick(n.openLogs)
+	m.Separator()
+	m.Item(nui.T("Remove…")).Disabled(n.busy.Get()).OnClick(func() {
+		confirm(p, nui.T("Remove"), nui.T("Remove {0}? Conversations running on it end.", d.Name), nui.T("Remove"), func() {
+			n.act(func(ctx context.Context, ops client.NodeAPI) error { return ops.RemoveNode(ctx, n.name) })
+		})
+	})
+}
+
+// openLogs reads the node's log and shows it in a drawer.
+func (n *node) openLogs() {
+	src, title := n.p.App.Backend().Source(), nui.MachineName(n.d.Peek().Name)+" · "+nui.T("Logs")
+	var text string
+	run(n.p, func() (err error) {
+		ops, ok := src.(client.NodeAPI)
+		if !ok {
+			return client.ErrUnsupported
+		}
+		text, err = ops.NodeLogs(context.Background(), n.name)
+		return err
+	}, func(err error) {
+		if err != nil {
+			n.p.App.Toast(nui.ErrText(err))
+			return
+		}
+		if text == "" {
+			text = nui.T("The log is empty.")
+		}
+		n.p.OpenDialog(func(open *ui.Signal[bool]) {
+			kit.Drawer(open, title, func(func()) {
+				ui.Text(text).Style(s.Font(nui.Mono), s.FontSize(nui.FSXs), s.TextColor(nui.Tok().Text2)).Selectable()
+			}, nil)
+		})
+	})
+}
+
+// renameID is what a machine is renamed by: its node id, "local" for the
+// Hub.
+func renameID(d client.Device) string {
+	if d.Kind == "hub" {
+		return "local"
+	}
+	return strings.TrimPrefix(d.ID, "node:")
+}
+
+// renameDialog renames a machine as shown.
+func renameDialog(p *nui.Page, d client.Device) {
+	p.OpenDialog(func(open *ui.Signal[bool]) {
+		name := ui.NewSignal(d.Name)
+		save := func() {
+			open.Set(false)
+			p.App.Do(func(ctx context.Context, src client.Source) error {
+				ops, ok := src.(client.NodeAPI)
+				if !ok {
+					return client.ErrUnsupported
+				}
+				return ops.RenameNode(ctx, renameID(d), strings.TrimSpace(name.Peek()))
+			}, nil)
+		}
+		nui.Modal(open, nui.T("Rename machine"), 400, func(func()) {
+			ui.Column().Style(s.Gap(6)).Children(func() {
+				nui.TextBox(name, "").OnSubmit(save).AutoFocus()
+				ui.Text(nui.T("Only the name shown in Paddock. Empty for the default.")).Style(s.FontSize(nui.FSSm), s.TextColor(nui.Tok().Text2))
+			})
+		}, func(done func()) {
+			nui.Btn(nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).OnClick(done)
+			nui.Btn(nui.T("Save"), "", nui.BtnPrimary, nui.BtnMd).OnClick(save)
+		})
+	})
 }

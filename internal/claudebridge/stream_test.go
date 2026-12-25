@@ -92,3 +92,16 @@ func TestTurnErrorEndsAnOpenReply(t *testing.T) {
 		t.Fatalf("run state %d, want dead", r.state)
 	}
 }
+
+// The words of a sign-in that ended are a refused sign-in (401), not a
+// failing vendor: the account rests and the Quotas page says why.
+func TestStatusOfEndedSignIn(t *testing.T) {
+	for _, s := range []string{
+		"Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again",
+		"Not logged in · Please run /login",
+	} {
+		if got := statusOf(s, 500); got != 401 {
+			t.Errorf("%q: %d", s, got)
+		}
+	}
+}

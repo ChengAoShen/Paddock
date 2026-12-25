@@ -10,8 +10,7 @@
 package kit
 
 import (
-	"fmt"
-
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/nui"
@@ -22,46 +21,22 @@ import (
 // Card is a card (.card): frost, a hairline rim, rounded 14, padded 14×16,
 // its children a column 10 apart. Change the padding or gap where a page
 // needs to; never its background or corners.
-func Card(c *ui.Context) ui.Element {
-	return nui.Card(c).Padding(14, 16).Gap(10).MinWidth(0)
+func Card() ui.Element {
+	return nui.Card().Style(style.Padding(14, 16), style.Gap(10), style.MinWidth(0))
 }
 
 // CardButton is a card that is one button: the whole card clicks (a
 // quota account opening its details). Its texts name it.
-func CardButton(c *ui.Context) ui.Element {
-	k := nui.Tok(c)
-	b := nui.Frost(c, ui.ButtonBase(c).Radius(nui.RCard).Clip()).Padding(14, 16).Gap(10).MinWidth(0).
-		Column().Justify(ui.Start).AlignItems(ui.Stretch)
-	if b.Hovered() {
-		b.BorderColor(k.AccentLine)
-	}
-	return b
-}
-
-// CardHead is a card's head row (.wh): an icon (a symbol name; "" for
-// none), the name, a count (shown when n > 0) and, at the right end,
-// whatever extra builds (nil for nothing).
-func CardHead(c *ui.Context, icon, name string, n int, extra func()) ui.Element {
-	k := nui.Tok(c)
-	return ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-		if icon != "" {
-			nui.Icon(c, icon, 15).TextColor(k.Text2).Shrink(0)
-		}
-		ui.Text(c, name).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
-		if n > 0 {
-			ui.Text(c, fmt.Sprint(n)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text3).Shrink(0)
-		}
-		if extra != nil {
-			ui.Spacer(c)
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(extra)
-		}
-	})
+func CardButton() ui.Element {
+	k := nui.Tok()
+	return nui.Frost(ui.ButtonBase().Style(style.Radius(nui.RCard), style.Overflow(style.Clip))).
+		Style(style.Padding(14, 16), style.Gap(10), style.MinWidth(0), style.Direction(style.Vertical), style.Justify(style.Start), style.Align(style.Stretch), style.Hover(style.BorderColor(k.AccentLine)))
 }
 
 // Row is a row of a card or list (.row): its children in a line, 8
 // apart, centered across.
-func Row(c *ui.Context) ui.Element {
-	return ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0)
+func Row() ui.Element {
+	return ui.Row().Style(style.Gap(8), style.Align(style.Center), style.MinWidth(0))
 }
 
 // ── Pills and chips ─────────────────────────────────────────
@@ -93,60 +68,44 @@ func (s State) Tone() nui.Tone {
 }
 
 // Pill says a state in its color (.pill): 19 high, rounded 6, bold 11.
-func Pill(c *ui.Context, text string, s State) ui.Element {
-	fg, bg := nui.ToneFG(c, s.Tone()), nui.ToneBG(c, s.Tone())
-	return ui.Row(c).Height(19).Padding(0, 7).Gap(4).Radius(6).Background(bg).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Text(c, text).FontSize(nui.FS2xs).FontWeight(600).TextColor(fg).SingleLine()
+func Pill[V ui.StringValue](text V, s State) ui.Element {
+	fg, bg := nui.ToneFG(s.Tone()), nui.ToneBG(s.Tone())
+	return ui.Row().Style(style.Height(19), style.Padding(0, 7), style.Gap(4), style.Radius(6), style.Background(bg), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+		ui.Text(text).Style(style.FontSize(nui.FS2xs), style.FontWeight(600), style.TextColor(fg), style.SingleLine(true))
 	})
 }
 
 // Chip is a small gray tag (.chip): a plan, a role, an attribute.
-func Chip(c *ui.Context, text string) ui.Element {
-	return nui.Chip(c, "", text)
+func Chip[V ui.StringValue](text V) ui.Element {
+	return nui.Chip("", text)
 }
 
 // ── Quota bars ──────────────────────────────────────────────
 
-// QuotaLevel is how much of a window is left, as its bar's color says:
-// at least 50% green, 25–50 orange, under 25 red. The one place these
-// bounds are set.
-func QuotaLevel(left int) nui.Tone {
-	switch {
-	case left >= 50:
-		return nui.ToneOK
-	case left >= 25:
-		return nui.ToneWarn
-	}
-	return nui.ToneError
-}
+// QuotaLevel is how much of a window is left, as its bar's color says
+// (nui.QuotaLevel, the one place its bounds are set).
+func QuotaLevel(left int) nui.Tone { return nui.QuotaLevel(left) }
 
-// QuotaColor is the bar color of what is left (QuotaLevel).
-func QuotaColor(c *ui.Context, left int) ui.Color { return nui.ToneDot(c, QuotaLevel(left)) }
-
-// QuotaBar is a thin bar of what is left of a window (.bar): 5 high,
-// percent left 0…100, colored by QuotaLevel.
-func QuotaBar(c *ui.Context, left int) ui.Element {
-	left = max(0, min(100, left))
-	return nui.FillBar(c, float32(left)/100, QuotaColor(c, left), 5).Grow(1).MinWidth(24)
-}
+// QuotaBar is the one bar of what is left of a window (nui.QuotaBar).
+func QuotaBar(left int) ui.Element { return nui.QuotaBar(left) }
 
 // QuotaLine is one window on a line: its name, the bar, the percent
 // left (red under 25) and, when reset is not "", when it resets.
-func QuotaLine(c *ui.Context, name string, left int, reset string) ui.Element {
-	k := nui.Tok(c)
-	return ui.Column(c).Gap(4).MinWidth(0).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, name).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text).SingleLine()
-			ui.Spacer(c)
+func QuotaLine(name string, left int, reset string) ui.Element {
+	k := nui.Tok()
+	return ui.Column().Style(style.Gap(4), style.MinWidth(0)).Children(func() {
+		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			ui.Text(name).Style(style.FontSize(nui.FSXs), style.FontWeight(600), style.TextColor(k.Text), style.SingleLine(true))
+			ui.Spacer()
 			col := k.Text
 			if QuotaLevel(left) == nui.ToneError {
-				col = nui.ToneFG(c, nui.ToneError)
+				col = nui.ToneFG(nui.ToneError)
 			}
-			ui.Text(c, fmt.Sprintf("%d%%", left)).FontSize(nui.FSXs).FontWeight(600).TextColor(col).SingleLine()
+			ui.Textf("%d%%", left).Style(style.NoShrink(true), style.FontSize(nui.FSXs), style.FontWeight(600), style.TextColor(col), style.SingleLine(true))
 		})
-		QuotaBar(c, left)
+		QuotaBar(left)
 		if reset != "" {
-			ui.Text(c, reset).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine()
+			ui.Text(reset).Style(style.FontSize(nui.FS2xs), style.TextColor(k.Text3), style.SingleLine(true))
 		}
 	})
 }
@@ -155,33 +114,54 @@ func QuotaLine(c *ui.Context, name string, left int, reset string) ui.Element {
 
 // Avatar is a program's or vendor's logo on a white square (.av): size
 // is the tile's (22 in lists).
-func Avatar(c *ui.Context, icon, name string, size float32) ui.Element {
-	return nui.Mark(c, icon, name, size)
+func Avatar(icon, name string, size float32) ui.Element {
+	return nui.Mark(icon, name, size)
 }
 
 // SecretaryAvatar is the Secretary Bot's avatar (.av.bot): the white
-// Paddock mark on a near-black square (nui.SecretaryMark). It has no
+// Paddock mark on a near-black square (nui.SecretaryAvatar). It has no
 // other look.
-func SecretaryAvatar(c *ui.Context, size float32) ui.Element { return nui.SecretaryMark(c, size) }
+func SecretaryAvatar(size float32) ui.Element { return nui.SecretaryAvatar(size) }
 
 // SecretaryColor is the Secretary Bot's tile color (#1d1d1f), for where a
 // color stands for it (a widget kind's).
-var SecretaryColor = ui.Hex("#1d1d1f")
+var SecretaryColor = style.Hex("#1d1d1f")
 
 // ── States and choices ──────────────────────────────────────
 
 // Empty says there is nothing here and what to do: more builds what goes
 // under the title, or nil.
-func Empty(c *ui.Context, title string, more func()) ui.Element { return nui.Empty(c, title, more) }
+func Empty[V ui.StringValue](title V, more func()) ui.Element { return nui.Empty(title, more) }
 
-// Segmented is a segmented control (.seg) choosing one of options into
-// *value; Changed reports a choice.
-func Segmented(c *ui.Context, value *string, options []nui.Option) ui.Element {
-	return nui.Seg(c, value, options)
+// Segmented is a segmented control (.seg) choosing one of options: value is
+// the one on, set runs with the one chosen (nil: value is a
+// *ui.Signal[string], which it sets).
+func Segmented[V ui.StringValue](value V, options []nui.Option, set func(string)) ui.Element {
+	return nui.Seg(value, options, set)
+}
+
+// Choice is one of a few ways to go on, a card each, one of them on: its
+// icon ("" for none), what it is, a line on it, and a mark at its end.
+// pick runs with a press.
+func Choice(on func() bool, icon, title, sub string, pick func()) ui.Element {
+	k := nui.Tok()
+	rim := style.Of(style.BorderColor(k.Accent), style.Shadow(style.BoxShadow{Spread: 1, Color: k.Accent}))
+	return CardButton().Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(14), style.Overflow(style.Visible), style.When(on, rim, style.Hover(rim))).
+		Label(title).AccessSelected(on).OnClick(pick).Children(func() {
+		if icon != "" {
+			nui.Icon(icon, 20).Style(style.TextColor(k.Text), style.NoShrink(true))
+		}
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+			ui.Text(title).Style(style.FontWeight(600), style.TextColor(k.Text))
+			ui.Text(sub).Style(style.FontSize(nui.FSSm), style.TextColor(k.Text2))
+		})
+		ui.Box().Style(style.Width(16), style.Height(16), style.Radius(8), style.NoShrink(true), style.BorderWidth(1.5), style.BorderColor(k.BtnBorder),
+			style.When(on, style.BorderWidth(5), style.BorderColor(k.Accent)))
+	})
 }
 
 // SegmentedFull is Segmented across its column's width (a phone's view
 // switch).
-func SegmentedFull(c *ui.Context, value *string, options []nui.Option) ui.Element {
-	return nui.SegFull(c, value, options)
+func SegmentedFull[V ui.StringValue](value V, options []nui.Option, set func(string)) ui.Element {
+	return nui.SegFull(value, options, set)
 }

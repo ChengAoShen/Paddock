@@ -110,6 +110,15 @@ var errRules = []errRule{
 		"A file or folder Paddock needed is not there."),
 }
 
+// poolRules are the quota pool's own refusals: an agent hands them on
+// inside an error of its own, and they say more than its code does.
+var poolRules = []errRule{
+	rule(`No account in the pool serves it`,
+		"No account in the quota pool has this model. Choose another model, or add an account on the Quotas page."),
+	rule(`The sign-in of (.+?) in the pool ended`,
+		"The sign-in of {0} ended. Sign in to it again on the Quotas page, then send the message again."),
+}
+
 // plainRaw words a raw error by errRules: the sentence in the views'
 // language, and ok when a rule knew it.
 func plainRaw(s string) (string, bool) {
@@ -117,7 +126,7 @@ func plainRaw(s string) (string, bool) {
 	if t == "" {
 		return s, false
 	}
-	for _, r := range errRules {
+	for _, r := range append(poolRules[:len(poolRules):len(poolRules)], errRules...) {
 		m := r.re.FindStringSubmatch(t)
 		if m == nil {
 			continue

@@ -10,9 +10,8 @@ import (
 // The Bot's answer in no parts is Markdown, drawn: a table's cells, not
 // its pipes.
 func TestBotReplyIsMarkdown(t *testing.T) {
-	st := &state{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		secReply(c, st, "| Place | Food |\n|---|---|\n| Little Dom's | pasta |\n\n**Pick** one.")
+	tt := ui.NewTester(func() {
+		secReply("| Place | Food |\n|---|---|\n| Little Dom's | pasta |\n\n**Pick** one.")
 	}, 420, 300)
 	tt.Frame()
 	tt.Frame()

@@ -4,8 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/client/sample"
 )
@@ -25,7 +23,7 @@ func (n noCommands) Session(ctx context.Context, id string) (*client.SessionDeta
 // command; an agent with none has it disabled, saying why.
 func TestCompactNow(t *testing.T) {
 	a, m := newAppOn(t, full85, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	if ok, why := canCompact(detail(t, m, "a-lead")); !ok || why != "" {
 		t.Fatalf("the sample session cannot compact: %q", why)
@@ -54,7 +52,7 @@ func TestCompactNow(t *testing.T) {
 			d.Agent.ContextUsed = d.Agent.ContextSize * 85 / 100
 		}}
 	}, "/session/a-lead", false)
-	tt = ui.NewTester(a.View, 1440, 900)
+	tt = window(t, a.View, 1440, 900)
 	tt.Frame()
 	d, _ = noCommands{m}.Session(t.Context(), "a-lead")
 	if ok, why := canCompact(d); ok || why != "This agent has no compact command" {
@@ -84,7 +82,7 @@ func TestCompactNow(t *testing.T) {
 	}
 	// The phone has no room for it by the meter (it is in the menu).
 	a, _ = newApp(t, "/session/a-backend", true)
-	tt = ui.NewTester(a.PhoneView("/session/a-backend"), 402, 874)
+	tt = window(t, a.PhoneView("/session/a-backend"), 402, 874)
 	tt.Frame()
 	if _, ok := tt.Find("Compact now"); ok {
 		t.Error("Compact now beside the phone's meter")

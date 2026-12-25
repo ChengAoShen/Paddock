@@ -3,9 +3,11 @@ package nui
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -20,25 +22,12 @@ import (
 
 // projSheet is the open sheet of one project.
 type projSheet struct {
-	open    bool
+	a       *App
 	project client.Project
-	// cmd is the setup command being edited; cmdFrom what the Hub had
-	// when it was read (Save is on while they differ).
-	cmd, cmdFrom string
-	cmdRead      bool
-	saving       bool
-	// others is whether other teams may message its agents, as shown
-	// (othersRead once the Hub's answer is in).
-	others, othersRead bool
-	err                string
-	ask                *sheetAsk
-}
-
-// sheetAsk is an action that asks first: archive or delete would lose work.
-type sheetAsk struct {
-	open     bool
-	text, ok string
-	run      func()
+	done    func() // closes the sheet
+	act     *Action
+	// cmd is the setup command being edited.
+	cmd *ui.Signal[string]
 }
 
 // CanProjectWorktrees: the source lists a project's worktrees and this
@@ -50,10 +39,20 @@ func (a *App) CanProjectWorktrees() bool {
 
 // OpenProjectWorktrees opens the worktrees sheet of p.
 func (a *App) OpenProjectWorktrees(p client.Project) {
-	a.projSheet = projSheet{open: true, project: p}
-	a.Reload(projWTKey(p.ID))
-	a.Reload(projSetupKey(p.ID))
-	a.Reload(projSettingsKey(p.ID))
+	for _, key := range []string{projWTKey(p.ID), projSetupKey(p.ID), projSettingsKey(p.ID)} {
+		a.Reload(key)
+	}
+	a.OpenDialog(func(open *ui.Signal[bool]) {
+		s := &projSheet{a: a, project: p, done: func() { open.Set(false) }, act: NewAction(a), cmd: ui.NewSignal("")}
+		Modal(open, T("Project worktrees")+" · "+p.Name, 640, func(func()) {
+			ui.Column().Style(style.Gap(14)).Children(func() {
+				s.setupSection()
+				s.othersSection()
+				s.worktreeSection()
+				s.act.ErrorLine()
+			})
+		}, nil)
+	})
 }
 
 func projWTKey(id string) string    { return "projwt:" + id }
@@ -104,135 +103,117 @@ func WorktreeFacts(w client.ProjectWorktree, now time.Time) string {
 	return strings.Join(parts, " · ")
 }
 
-// projSheetOverlay is the sheet while it is open.
-func (a *App) projSheetOverlay(c *ui.Context) {
-	s := &a.projSheet
-	if !s.open {
-		return
-	}
-	k := Tok(c)
-	p := s.project
-	wts := Load(a, projWTKey(p.ID), func(ctx context.Context, src client.Source) (client.ProjectWorktrees, error) {
+// worktreeAPI runs fn on the source's worktree operations.
+func worktreeAPI[T any](fn func(ctx context.Context, api client.ProjectWorktreeAPI) (T, error)) Fetch[T] {
+	return func(ctx context.Context, src client.Source) (T, error) {
 		api, ok := src.(client.ProjectWorktreeAPI)
 		if !ok {
-			return client.ProjectWorktrees{}, client.ErrUnsupported
+			var zero T
+			return zero, client.ErrUnsupported
 		}
-		return api.ProjectWorktrees(ctx, p.ID)
-	})
-	setup := Load(a, projSetupKey(p.ID), func(ctx context.Context, src client.Source) (client.ProjectSetup, error) {
-		api, ok := src.(client.ProjectWorktreeAPI)
-		if !ok {
-			return client.ProjectSetup{}, client.ErrUnsupported
-		}
-		return api.ProjectSetup(ctx, p.ID)
-	})
-	set := Load(a, projSettingsKey(p.ID), func(ctx context.Context, src client.Source) (client.ProjectSettings, error) {
-		api, ok := src.(client.ProjectSettingsAPI)
-		if !ok {
-			return client.ProjectSettings{}, client.ErrUnsupported
-		}
-		return api.ProjectSettings(ctx, p.ID)
-	})
-	if set.Ready && set.Err == nil && !s.othersRead {
-		s.others, s.othersRead = set.Value.AllowOtherTeams, true
-	}
-	if setup.Ready && setup.Err == nil && !s.cmdRead {
-		s.cmd, s.cmdFrom, s.cmdRead = setup.Value.Command, setup.Value.Command, true
-	}
-	SheetDialog(c, &s.open, T("Project worktrees")+" · "+p.Name, 640, func() {
-		ui.Column(c).Gap(14).Children(func() {
-			a.setupSection(c, k, s, setup)
-			if s.othersRead {
-				a.othersSection(c, k, s)
-			}
-			a.worktreeSection(c, k, s, wts)
-			if s.err != "" {
-				ErrorText(c, s.err)
-			}
-		})
-	}, nil)
-	if s.ask != nil {
-		a.sheetAskView(c, k, s)
+		return fn(ctx, api)
 	}
 }
 
-// sectionHead is a sheet section's title; its explanation shows on hover.
-func sectionHead(c *ui.Context, k *Tokens, title, tip string, n int) {
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-		t := ui.Text(c, title).FontSize(FSSm).FontWeight(600).TextColor(k.Text2)
-		if tip != "" {
-			t.Tooltip(tip)
-		}
-		if n > 0 {
-			ui.Text(c, fmt.Sprint(n)).FontSize(FSXs).TextColor(k.Text3)
+// sheetSection is a sheet section's title; its explanation shows on hover.
+func sheetSection(title, tip string, n func() int) {
+	k := Tok()
+	ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+		ui.Text(title).Style(style.FontSize(FSSm), style.FontWeight(600), style.TextColor(k.Text2)).Tooltip(tip)
+		if n != nil {
+			Count(n)
 		}
 	})
 }
 
-func (a *App) setupSection(c *ui.Context, k *Tokens, s *projSheet, setup Data[client.ProjectSetup]) {
-	ui.Column(c.Key("setup")).Gap(6).Children(func() {
-		sectionHead(c, k, T("Setup command"),
-			T("Runs once in each new worktree of this project, after the files .worktreeinclude names are copied in. At most 10 minutes; a failure is only logged."), 0)
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			TextBox(c, &s.cmd, T("e.g. npm install")).Font(Mono).Grow(1).MinWidth(0).Disabled(!setup.Ready || s.saving)
-			if Btn(c, T("Save"), "", BtnPrimary, BtnSm).Disabled(!s.cmdRead || s.saving || strings.TrimSpace(s.cmd) == strings.TrimSpace(s.cmdFrom)).Clicked() {
-				a.saveSetup(s)
-			}
-		})
-		if setup.Ready && setup.Err == nil && setup.Value.Last != nil {
-			lastRun(c, k, *setup.Value.Last)
+func (s *projSheet) setupSection() {
+	id := s.project.ID
+	setup := Load(s.a, projSetupKey(id), worktreeAPI(func(ctx context.Context, api client.ProjectWorktreeAPI) (client.ProjectSetup, error) {
+		return api.ProjectSetup(ctx, id)
+	}))
+	// What the Hub has: Save is on while the box differs from it.
+	from := ui.NewMemo(func() string { return setup.Value().Command })
+	ui.Watch(from.Get, func(v, was string) {
+		if s.cmd.Peek() == was {
+			s.cmd.Set(v)
 		}
+	})
+	ui.Column().Style(style.Gap(6)).Children(func() {
+		sheetSection(T("Setup command"),
+			T("Runs once in each new worktree of this project, after the files .worktreeinclude names are copied in. At most 10 minutes; a failure is only logged."), nil)
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			TextBox(s.cmd, T("e.g. npm install")).Style(style.Font(Mono), style.Grow(1), style.MinWidth(0)).Disabled(func() bool { return !setup.Ready() || s.act.Busy.Get() })
+			Btn(T("Save"), "", BtnPrimary, BtnSm).Disabled(func() bool {
+				return !setup.Ready() || s.act.Busy.Get() || strings.TrimSpace(s.cmd.Get()) == strings.TrimSpace(from.Get())
+			}).OnClick(func() {
+				cmd := s.cmd.Peek()
+				s.act.Run(func(ctx context.Context, src client.Source) error {
+					_, err := worktreeAPI(func(ctx context.Context, api client.ProjectWorktreeAPI) (client.ProjectSetup, error) {
+						return api.SetProjectSetup(ctx, id, cmd)
+					})(ctx, src)
+					return err
+				}, func() { s.a.Reload(projSetupKey(id)) })
+			})
+		})
+		ui.DynamicOnFunc(func() *client.SetupRun { return setup.Value().Last }, func(r *client.SetupRun) {
+			if r != nil {
+				lastRun(*r)
+			}
+		}, func(x, y *client.SetupRun) bool { return reflect.DeepEqual(x, y) })
 	})
 }
 
 // othersSection is the switch for messages between this project's agents
 // and agents of other teams.
-func (a *App) othersSection(c *ui.Context, k *Tokens, s *projSheet) {
-	ui.Column(c.Key("others")).Gap(6).Children(func() {
-		sectionHead(c, k, T("Other teams"),
-			T("Agents of other teams and projects can send messages to this project's agents, and its agents to them. Only messages: they cannot give each other tasks or answer each other's approvals."), 0)
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			label := T("Messages between this project's agents and other teams")
-			if Toggle(c, &s.others).Label(label).Changed() {
-				a.saveOthers(s)
-			}
-			ui.Text(c, label).FontSize(FSSm).TextColor(k.Text).Wrap().Grow(1).MinWidth(0)
-		})
-	})
-}
-
-func (a *App) saveOthers(s *projSheet) {
-	s.err = ""
-	id, on := s.project.ID, s.others
-	a.DoErr(func(ctx context.Context, src client.Source) error {
+func (s *projSheet) othersSection() {
+	a, id, key := s.a, s.project.ID, projSettingsKey(s.project.ID)
+	set := Load(a, key, func(ctx context.Context, src client.Source) (client.ProjectSettings, error) {
 		api, ok := src.(client.ProjectSettingsAPI)
 		if !ok {
-			return client.ErrUnsupported
+			return client.ProjectSettings{}, client.ErrUnsupported
 		}
-		_, err := api.SetProjectSettings(ctx, id, client.ProjectSettings{AllowOtherTeams: on})
-		return err
-	}, func(err error) {
-		if err != nil {
-			s.others = !on
-			s.err = ErrText(err)
-			return
-		}
-		a.Reload(projSettingsKey(id))
+		return api.ProjectSettings(ctx, id)
+	})
+	remote := func() bool { return set.Value().AllowOtherTeams }
+	ui.Show(func() bool { d := set.Get(); return d.Ready && d.Err == nil }, func() {
+		ui.Column().Style(style.Gap(6)).Children(func() {
+			sheetSection(T("Other teams"),
+				T("Agents of other teams and projects can send messages to this project's agents, and its agents to them. Only messages: they cannot give each other tasks or answer each other's approvals."), nil)
+			ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+				label := T("Messages between this project's agents and other teams")
+				Toggle(func() bool { return Chosen(a, key, remote()) }, func(on bool) {
+					saved := Choose(a, key, remote(), on)
+					a.DoErr(func(ctx context.Context, src client.Source) error {
+						api, ok := src.(client.ProjectSettingsAPI)
+						if !ok {
+							return client.ErrUnsupported
+						}
+						_, err := api.SetProjectSettings(ctx, id, client.ProjectSettings{AllowOtherTeams: on})
+						return err
+					}, func(err error) {
+						saved(err)
+						a.Reload(key)
+					})
+				}).Label(label)
+				ui.Text(label).Style(style.FontSize(FSSm), style.TextColor(tokens.Text), style.Grow(1), style.MinWidth(0))
+			})
+		})
 	})
 }
 
 // lastRun is the setup command's last run: how it ended, when, how long it
 // took, and the end of what it printed.
-func lastRun(c *ui.Context, k *Tokens, r client.SetupRun) {
-	ui.Column(c.Key("last")).Gap(4).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+func lastRun(r client.SetupRun) {
+	k := Tok()
+	ui.Column().Style(style.Gap(4)).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			switch {
 			case r.Running:
-				Pill(c, T("Running"), ToneAccent)
+				Pill(T("Running"), ToneAccent)
 			case r.OK:
-				Pill(c, T("Succeeded"), ToneOK)
+				Pill(T("Succeeded"), ToneOK)
 			default:
-				Pill(c, T("Failed"), ToneError).Tooltip(r.Error)
+				Pill(T("Failed"), ToneError).Tooltip(r.Error)
 			}
 			var facts []string
 			if !r.Running {
@@ -241,140 +222,108 @@ func lastRun(c *ui.Context, k *Tokens, r client.SetupRun) {
 			if !r.Started.IsZero() {
 				facts = append(facts, Ago(r.Started))
 			}
-			ui.Text(c, strings.Join(facts, " · ")).FontSize(FSXs).TextColor(k.Text3)
+			ui.Text(strings.Join(facts, " · ")).Style(style.FontSize(FSXs), style.TextColor(k.Text3))
 		})
 		if out := strings.TrimSpace(r.Output); out != "" {
 			lines := strings.Split(out, "\n")
 			if len(lines) > 8 {
 				lines = lines[len(lines)-8:]
 			}
-			ui.Text(c, strings.Join(lines, "\n")).Font(Mono).FontSize(FSXs).TextColor(k.Text2).Wrap().
-				Padding(8, 10).Radius(RBtn).Background(k.Hover)
+			ui.Text(strings.Join(lines, "\n")).Style(style.Font(Mono), style.FontSize(FSXs), style.TextColor(k.Text2), style.Padding(8, 10), style.Radius(RBtn), style.Background(k.Hover))
 		}
 	})
 }
 
-func (a *App) saveSetup(s *projSheet) {
-	s.saving, s.err = true, ""
-	id, cmd := s.project.ID, s.cmd
-	a.DoErr(func(ctx context.Context, src client.Source) error {
-		api, ok := src.(client.ProjectWorktreeAPI)
-		if !ok {
-			return client.ErrUnsupported
-		}
-		_, err := api.SetProjectSetup(ctx, id, cmd)
-		return err
-	}, func(err error) {
-		s.saving = false
-		if err != nil {
-			s.err = ErrText(err)
-			return
-		}
-		s.cmdFrom = s.cmd
-		a.Reload(projSetupKey(id))
+func (s *projSheet) worktreeSection() {
+	id := s.project.ID
+	wts := Load(s.a, projWTKey(id), worktreeAPI(func(ctx context.Context, api client.ProjectWorktreeAPI) (client.ProjectWorktrees, error) {
+		return api.ProjectWorktrees(ctx, id)
+	}))
+	list := func() []client.ProjectWorktree { return wts.Value().Worktrees }
+	ui.Column().Style(style.Gap(4)).Children(func() {
+		sheetSection(T("All worktrees"),
+			T("Each conversation that edits the project works in its own folder on its own branch. Archive removes the folder and keeps the branch; opening the conversation makes it again. Delete removes folder and branch. A pinned one is never cleaned up."),
+			func() int { return len(list()) })
+		LoadedView(wts, func() {
+			ui.Show(func() bool { return len(list()) == 0 }, func() {
+				ui.Text(T("No worktrees yet")).Style(style.FontSize(FSSm), style.TextColor(tokens.Text3))
+			}, func() {
+				ui.For(list, func(w client.ProjectWorktree) string { return firstOf(w.Session, w.Path) }, s.worktreeRow)
+			})
+		})
 	})
 }
 
-func (a *App) worktreeSection(c *ui.Context, k *Tokens, s *projSheet, wts Data[client.ProjectWorktrees]) {
-	n := 0
-	if wts.Ready && wts.Err == nil {
-		n = len(wts.Value.Worktrees)
-	}
-	ui.Column(c.Key("worktrees")).Gap(4).Children(func() {
-		sectionHead(c, k, T("All worktrees"),
-			T("Each conversation that edits the project works in its own folder on its own branch. Archive removes the folder and keeps the branch; opening the conversation makes it again. Delete removes folder and branch. A pinned one is never cleaned up."), n)
-		switch {
-		case !wts.Ready:
-			Loading(c)
-		case wts.Err != nil:
-			ErrorText(c, ErrText(wts.Err))
-		case n == 0:
-			ui.Text(c, T("No worktrees yet")).FontSize(FSSm).TextColor(k.Text3)
-		}
-		if n == 0 {
-			return
-		}
-		now := time.Now()
-		for _, w := range wts.Value.Worktrees {
-			a.worktreeRow(c, k, s, w, now)
-		}
-	})
-}
-
-func (a *App) worktreeRow(c *ui.Context, k *Tokens, s *projSheet, w client.ProjectWorktree, now time.Time) {
-	key := firstOf(w.Session, w.Path)
-	ui.Row(c.Key("wt:"+key)).Gap(10).Padding(8, 4).AlignItems(ui.Center).MinWidth(0).Children(func() {
-		ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				ui.Text(c, w.Name).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0)
-				Pill(c, WorktreeStateText(w.State), worktreeTone(w.State)).Shrink(0)
+func (s *projSheet) worktreeRow(w client.ProjectWorktree) {
+	k := Tok()
+	ui.Row().Style(style.Gap(10), style.Padding(8, 4), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+		ui.Column().Style(style.Gap(2), style.Grow(1), style.MinWidth(0)).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+				ui.Text(w.Name).Style(style.FontWeight(600), style.TextColor(k.Text), style.SingleLine(true), style.MinWidth(0))
+				Pill(WorktreeStateText(w.State), worktreeTone(w.State))
 				if w.Kind == "claude" {
-					Pill(c, "Claude Code", ToneGray).Shrink(0).Tooltip(T("A worktree Claude Code made for its own sub-agents"))
+					Pill("Claude Code", ToneGray).Tooltip(T("A worktree Claude Code made for its own sub-agents"))
 				}
 				if w.Pinned {
-					Icon(c, "pin", 12).TextColor(k.Text3).Tooltip(T("Pinned: no rule cleans it up"))
+					Icon("pin", 12).Style(style.TextColor(k.Text3)).Tooltip(T("Pinned: no rule cleans it up"))
 				}
 			})
 			if w.Branch != "" {
-				ui.Text(c, w.Branch).Font(Mono).FontSize(FSXs).TextColor(k.Text2).SingleLine().MinWidth(0).Tooltip(w.Path)
+				ui.Text(w.Branch).Style(style.Font(Mono), style.FontSize(FSXs), style.TextColor(k.Text2), style.SingleLine(true), style.MinWidth(0)).Tooltip(w.Path)
 			}
-			if f := WorktreeFacts(w, now); f != "" {
-				t := ui.Text(c, f).FontSize(FSXs).TextColor(k.Text3).SingleLine()
+			if f := WorktreeFacts(w, time.Now()); f != "" {
+				t := ui.Text(f).Style(style.FontSize(FSXs), style.TextColor(k.Text3), style.SingleLine(true))
 				if w.Base != "" {
 					t.Tooltip(T("Compared with {0}", w.Base))
 				}
 			}
 			if w.Error != "" {
-				ui.Text(c, w.Error).FontSize(FSXs).TextColor(k.RedFG).Wrap()
+				ui.Text(w.Error).Style(style.FontSize(FSXs), style.TextColor(k.RedFG))
 			}
 		})
-		a.worktreeActions(c, s, w)
+		s.worktreeActions(w)
 	})
 }
 
 // worktreeActions are a row's buttons: open, archive, delete, pin.
-func (a *App) worktreeActions(c *ui.Context, s *projSheet, w client.ProjectWorktree) {
-	ui.Row(c).Gap(2).Shrink(0).Children(func() {
+func (s *projSheet) worktreeActions(w client.ProjectWorktree) {
+	ui.Row().Style(style.Gap(2), style.NoShrink(true)).Children(func() {
 		if w.Session != "" {
-			if IconBtn(c, "open", T("Open conversation"), 14).Clicked() {
-				s.open = false
-				a.Go("/session/" + w.Session)
-			}
-		} else if rv, ok := a.Backend().(Revealer); ok && w.Exists {
-			if IconBtn(c, "folder", T("Show in Finder"), 14).Clicked() {
-				rv.Reveal(w.Path)
-			}
+			IconBtn("open", T("Open conversation"), 14).OnClick(func() {
+				s.done()
+				s.a.Go("/session/" + w.Session)
+			})
+		} else if rv, ok := s.a.Backend().(Revealer); ok && w.Exists {
+			IconBtn("folder", T("Show in Finder"), 14).OnClick(func() { rv.Reveal(w.Path) })
 		}
 		if w.Session != "" && w.Exists {
-			if IconBtn(c, "archive", T("Archive worktree"), 14).Clicked() {
-				a.worktreeOp(s, w, T("Archive worktree"), func(ctx context.Context, api client.WorktreeAPI, confirm bool) error {
+			IconBtn("archive", T("Archive worktree"), 14).OnClick(func() {
+				s.op(T("Archive worktree"), func(ctx context.Context, api client.WorktreeAPI, confirm bool) error {
 					_, err := api.ArchiveWorktree(ctx, w.Session, confirm)
 					return err
 				})
-			}
+			})
 		}
 		if w.Session != "" && w.State != client.WTGone {
-			if IconBtn(c, "trash", T("Delete worktree"), 14).Clicked() {
-				a.worktreeOp(s, w, T("Delete worktree"), func(ctx context.Context, api client.WorktreeAPI, confirm bool) error {
+			IconBtn("trash", T("Delete worktree"), 14).OnClick(func() {
+				s.op(T("Delete worktree"), func(ctx context.Context, api client.WorktreeAPI, confirm bool) error {
 					_, err := api.DeleteWorktree(ctx, w.Session, confirm)
 					return err
 				})
-			}
+			})
 		}
 		pin := T("Pin worktree")
 		if w.Pinned {
 			pin = T("Unpin worktree")
 		}
-		if IconBtn(c, "pin", pin, 14).Clicked() {
-			a.pinWorktree(s, w)
-		}
+		IconBtn("pin", pin, 14).OnClick(func() { s.pin(w) })
 	})
 }
 
-// worktreeOp runs archive or delete; refused for what it would lose, it
-// asks and runs it again confirmed.
-func (a *App) worktreeOp(s *projSheet, w client.ProjectWorktree, label string, op func(ctx context.Context, api client.WorktreeAPI, confirm bool) error) {
-	id := s.project.ID
+// op runs archive or delete; refused for what it would lose, it asks and
+// runs it again confirmed.
+func (s *projSheet) op(label string, op func(ctx context.Context, api client.WorktreeAPI, confirm bool) error) {
+	a, key := s.a, projWTKey(s.project.ID)
 	run := func(confirm bool, done func(error)) {
 		a.DoErr(func(ctx context.Context, src client.Source) error {
 			api, ok := src.(client.WorktreeAPI)
@@ -384,21 +333,19 @@ func (a *App) worktreeOp(s *projSheet, w client.ProjectWorktree, label string, o
 			return op(ctx, api, confirm)
 		}, done)
 	}
-	s.err = ""
 	run(false, func(err error) {
 		if err != nil && strings.Contains(err.Error(), "confirm") {
-			s.ask = &sheetAsk{open: true, ok: label, text: T("This would lose work: {0}. Go on?", ErrText(err)), run: func() {
-				run(true, func(error) { a.Reload(projWTKey(id)) })
-			}}
+			a.Ask(T("This would lose work: {0}. Go on?", ErrText(err)), label, func() {
+				run(true, func(error) { a.Reload(key) })
+			})
 			return
 		}
-		a.Reload(projWTKey(id))
+		a.Reload(key)
 	})
 }
 
-func (a *App) pinWorktree(s *projSheet, w client.ProjectWorktree) {
-	id := s.project.ID
-	a.Do(func(ctx context.Context, src client.Source) error {
+func (s *projSheet) pin(w client.ProjectWorktree) {
+	s.a.Do(func(ctx context.Context, src client.Source) error {
 		if w.Session != "" {
 			api, ok := src.(client.WorktreeAPI)
 			if !ok {
@@ -412,32 +359,12 @@ func (a *App) pinWorktree(s *projSheet, w client.ProjectWorktree) {
 			return client.ErrUnsupported
 		}
 		return api.PinWorktreePath(ctx, w.Path, !w.Pinned)
-	}, func() { a.Reload(projWTKey(id)) })
+	}, func() { s.a.Reload(projWTKey(s.project.ID)) })
 }
 
-// sheetAskView asks before an action that would lose work.
-func (a *App) sheetAskView(c *ui.Context, k *Tokens, s *projSheet) {
-	cf := s.ask
-	GuardDialog(c, &cf.open, nil, func(backdrop, panel ui.Element, _ *bool) {
-		backdrop.Background(k.Scrim)
-		panel.Width(400).Padding(20).Gap(16).Radius(RCard).Background(k.SheetBG).Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow)
-		panel.Children(func() {
-			ui.Text(c, cf.text).TextColor(k.Text).Wrap()
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				if Btn(c, T("Cancel"), "", BtnDefault, BtnMd).Clicked() {
-					cf.open = false
-				}
-				if Btn(c, cf.ok, "", BtnDanger, BtnMd).Clicked() {
-					cf.open = false
-					cf.run()
-				}
-			})
-		})
-	})
-	if !cf.open && s.ask == cf {
-		s.ask = nil
-	}
-}
+// Ask is Confirm of one sentence, for something that loses work: text,
+// Cancel, and the button ok, which runs do.
+func (a *App) Ask(text, ok string, do func()) { a.Confirm(Question{Text: text, OK: ok, Do: do}) }
 
 func firstOf(a, b string) string {
 	if a != "" {

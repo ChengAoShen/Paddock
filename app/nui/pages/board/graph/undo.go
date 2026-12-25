@@ -33,7 +33,7 @@ func (g *gview) pushUndo(label string, undo func(g *gview)) {
 	if len(s.undo) > undoMax {
 		s.undo = s.undo[len(s.undo)-undoMax:]
 	}
-	s.editAt = g.now
+	s.editAt = g.now()
 }
 
 // undoLast runs the last change's inverse.
@@ -45,59 +45,38 @@ func (g *gview) undoLast() {
 	op := s.undo[len(s.undo)-1]
 	s.undo = s.undo[:len(s.undo)-1]
 	op.undo(g)
-	s.editAt = g.now
+	s.editAt = g.now()
 	g.p.App.Toast(nui.T("Undone: {0}", op.label))
-}
-
-// putDraftAs saves a draft as it was (Undo of a change to it).
-func (g *gview) putDraftAs(d client.Draft) {
-	if g.s.ed.id() == d.ID {
-		g.s.ed = draftEd{}
-	}
-	g.draftDo(func(ctx context.Context, ops client.TeamAPI) error {
-		_, err := ops.PutDraft(ctx, d)
-		return err
-	}, nil)
 }
 
 // undoDraftChange records a draft as it is, before a change.
 func (g *gview) undoDraftChange(label, id string) {
-	d := client.DraftOf(g.w, client.Agent{ID: id, Draft: true})
-	if d == nil {
-		return
+	if d := g.draftOf(id); d != nil {
+		was := g.edited(id, *d)
+		g.pushUndo(label, func(g *gview) { g.putDraft(was) })
 	}
-	was := *d
-	if g.s.ed.id() == id {
-		was = g.s.ed.Local
-	}
-	g.pushUndo(label, func(g *gview) { g.putDraftAs(was) })
 }
 
 // undoDelete records a draft before it is deleted: Undo makes it again
 // and puts back under it the drafts that moved to its parent.
 func (g *gview) undoDelete(id string) {
-	d := client.DraftOf(g.w, client.Agent{ID: id, Draft: true})
+	d := g.draftOf(id)
 	if d == nil {
 		return
 	}
-	was := *d
-	if g.s.ed.id() == id {
-		was = g.s.ed.Local
-	}
+	was := g.edited(id, *d)
+	was.ID, was.Team, was.Repo = "", "", ""
 	var kids []client.Draft
-	for _, x := range g.w.Drafts {
+	for _, x := range g.w().Drafts {
 		if x.Parent == id {
 			kids = append(kids, x)
 		}
 	}
 	g.pushUndo(nui.T("Delete draft"), func(g *gview) {
-		s := g.s
-		re := was
-		re.ID, re.Team, re.Repo = "", "", ""
 		var made client.Draft
-		g.draftDo(func(ctx context.Context, ops client.TeamAPI) error {
+		g.team(func(ctx context.Context, ops client.TeamAPI) error {
 			var err error
-			if made, err = ops.PutDraft(ctx, re); err != nil {
+			if made, err = ops.PutDraft(ctx, was); err != nil {
 				return err
 			}
 			for _, k := range kids {
@@ -107,14 +86,14 @@ func (g *gview) undoDelete(id string) {
 				}
 			}
 			return nil
-		}, func() { s.selected, s.ed, s.newDraft = made.ID, draftEd{}, made.ID })
+		}, func() { g.selectNew(made.ID) })
 	})
 }
 
 // undoAttach records where a running agent is before it goes under
 // another (or out of its team).
 func (g *gview) undoAttach(id string) {
-	a := agentByID(g.w, id)
+	a := agentByID(g.w(), id)
 	if a == nil {
 		return
 	}

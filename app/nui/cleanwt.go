@@ -2,10 +2,11 @@ package nui
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
-	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -54,18 +55,6 @@ func MergeText(ag client.Agent) string {
 	return T("Waiting to merge")
 }
 
-// cleanState is the App's state of the clean dialog.
-type cleanState struct {
-	open    bool
-	task    string
-	title   string
-	loading bool
-	busy    bool
-	err     string
-	items   []client.MemberWorktree
-	ticked  []bool
-}
-
 // CanCleanWorktrees: the source can clean a team's member worktrees.
 func (a *App) CanCleanWorktrees() bool {
 	_, ok := a.b.Source().(client.TeamAPI)
@@ -75,63 +64,81 @@ func (a *App) CanCleanWorktrees() bool {
 // OpenCleanWorktrees opens the clean dialog of a task (a team) and
 // checks its member worktrees.
 func (a *App) OpenCleanWorktrees(task, title string) {
-	a.clean = cleanState{open: true, task: task, title: title, loading: true}
-	a.cleanRun(true, nil)
-}
-
-// cleanRun lists (dry) or removes the named worktrees.
-func (a *App) cleanRun(dry bool, remove []string) {
-	d := &a.clean
-	task := d.task
-	src := a.b.Source()
-	d.busy, d.err = !dry, ""
-	exec := func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		var items []client.MemberWorktree
-		err := client.ErrUnsupported
-		if cl, ok := src.(client.TeamAPI); ok {
-			items, err = cl.CleanWorktrees(ctx, task, dry, remove)
-		}
-		cancel()
-		a.Update(func() {
-			if a.clean.task != task || !a.clean.open {
-				return
+	items := ui.NewSignalFunc([]client.MemberWorktree(nil), nil)
+	ticked := ui.NewSignalFunc(map[string]bool{}, maps.Equal[map[string]bool])
+	check, remove := NewAction(a), NewAction(a)
+	clean := func(act *Action, dry bool, sessions []string, then func(items []client.MemberWorktree)) {
+		var out []client.MemberWorktree
+		act.Run(func(ctx context.Context, src client.Source) (err error) {
+			cl, ok := src.(client.TeamAPI)
+			if !ok {
+				return client.ErrUnsupported
 			}
-			d.loading, d.busy = false, false
-			if err != nil {
-				d.err = failText(err)
-				return
+			out, err = cl.CleanWorktrees(ctx, task, dry, sessions)
+			return err
+		}, func() { then(out) })
+	}
+	list := func() {
+		clean(check, true, nil, func(out []client.MemberWorktree) {
+			on := map[string]bool{}
+			for _, w := range out {
+				on[w.Session] = w.Safe // only a clean, merged one is ticked
 			}
-			if !dry {
-				n, failed := 0, ""
-				for _, w := range items {
-					if w.Removed {
-						n++
-					} else if w.Error != "" && slices.Contains(remove, w.Session) {
-						failed = w.Name + ": " + w.Error
-					}
-				}
-				if failed != "" {
-					d.err = failed
-					a.cleanRun(true, nil)
-					return
-				}
-				d.open = false
-				a.Toast(copies(n, "Removed 1 copy", "Removed {0} copies"))
-				a.reloadWorkspace()
-				return
-			}
-			d.items, d.ticked = items, make([]bool, len(items))
-			for i, w := range items {
-				d.ticked[i] = w.Safe
-			}
+			items.Set(out)
+			ticked.Set(on)
 		})
 	}
-	if a.opts.Sync {
-		exec()
-		return
+	chosen := func() []string {
+		var out []string
+		for _, w := range items.Get() {
+			if ticked.Get()[w.Session] {
+				out = append(out, w.Session)
+			}
+		}
+		return out
 	}
-	go exec()
+	a.OpenDialog(func(open *ui.Signal[bool]) {
+		k := Tok()
+		Modal(open, T("Clean up finished members' copies"), 560, func(func()) {
+			ui.Column().Style(s.Gap(10)).Children(func() {
+				Note(T("Each member works in its own copy of the project (a git worktree). Removing a copy keeps its conversation."))
+				line := func(text string) { ui.Text(text).Style(s.FontSize(FSSm), s.TextColor(k.Text3)) }
+				ui.Show(check.Busy, func() { line(T("Checking the copies…")) }, func() {
+					ui.Show(func() bool { return len(items.Get()) == 0 && check.Err.Get() == "" }, func() { line(T("No member has a copy on this machine.")) })
+				})
+				ui.Column().Style(s.Gap(2)).Children(func() {
+					ui.For(items, func(w client.MemberWorktree) string { return w.Session }, func(w client.MemberWorktree) { cleanRow(w, ticked) })
+				})
+				check.ErrorLine()
+				remove.ErrorLine()
+			})
+		}, func(done func()) {
+			Btn(T("Cancel"), "", BtnDefault, BtnMd).OnClick(done)
+			Btn(func() string {
+				if n := len(chosen()); n > 0 {
+					return copies(n, "Remove 1 copy", "Remove {0} copies")
+				}
+				return T("Remove copies")
+			}, "", BtnDestroy, BtnMd).Disabled(func() bool { return remove.Busy.Get() || check.Busy.Get() || len(chosen()) == 0 }).OnClick(func() {
+				asked := chosen()
+				clean(remove, false, asked, func(out []client.MemberWorktree) {
+					n := 0
+					for _, w := range out {
+						if w.Removed {
+							n++
+						} else if w.Error != "" && slices.Contains(asked, w.Session) {
+							remove.Err.Set(w.Name + ": " + w.Error)
+							list()
+							return
+						}
+					}
+					done()
+					a.Toast(copies(n, "Removed 1 copy", "Removed {0} copies"))
+				})
+			})
+		}, Busy(remove.Busy))
+	})
+	list()
 }
 
 // copies says n copies in one of two forms (English has a singular).
@@ -159,92 +166,37 @@ func cleanWhy(w client.MemberWorktree) string {
 	return ""
 }
 
-// cleanOverlay builds the clean dialog over the frame.
-func (a *App) cleanOverlay(c *ui.Context) {
-	d := &a.clean
-	if !d.open {
-		return
-	}
-	k := Tok(c)
-	n := 0
-	var remove []string
-	for i, on := range d.ticked {
-		if on && i < len(d.items) {
-			n++
-			remove = append(remove, d.items[i].Session)
-		}
-	}
-	title := T("Clean up finished members' copies")
-	SheetDialog(c, &d.open, title, 560, func() {
-		ui.Column(c).Gap(10).Children(func() { a.cleanBody(c, k, d) })
-	}, func() {
-		a.cleanFoot(c, d, n, remove)
-	}, Busy(d.busy))
-}
-
-func (a *App) cleanBody(c *ui.Context, k *Tokens, d *cleanState) {
-	ui.Text(c, T("Each member works in its own copy of the project (a git worktree). Removing a copy keeps its conversation.")).
-		FontSize(FSSm).TextColor(k.Text2).Wrap()
-	switch {
-	case d.loading:
-		ui.Text(c, T("Checking the copies…")).FontSize(FSSm).TextColor(k.Text3)
-	case len(d.items) == 0 && d.err == "":
-		ui.Text(c, T("No member has a copy on this machine.")).FontSize(FSSm).TextColor(k.Text3)
-	}
-	ui.Column(c).Gap(2).Children(func() {
-		for i := range d.items {
-			a.cleanRow(c, k, d, i)
-		}
-	})
-	if d.err != "" {
-		ErrorText(c, d.err)
-	}
-}
-
-func (a *App) cleanFoot(c *ui.Context, d *cleanState, n int, remove []string) {
-	if Btn(c, T("Cancel"), "", BtnDefault, BtnMd).Clicked() {
-		d.open = false
-	}
-	ui.Spacer(c)
-	label := T("Remove copies")
-	if n > 0 {
-		label = copies(n, "Remove 1 copy", "Remove {0} copies")
-	}
-	if Btn(c, label, "", BtnPrimary, BtnMd).Disabled(d.busy || d.loading || n == 0).Clicked() {
-		a.cleanRun(false, remove)
-	}
-}
-
-func (a *App) cleanRow(c *ui.Context, k *Tokens, d *cleanState, i int) {
-	w := d.items[i]
-	why := cleanWhy(w)
-	ui.Row(c.Key("wt:"+w.Session)).Gap(10).Padding(8, 4).AlignItems(ui.Start).MinWidth(0).Children(func() {
-		box := CheckBox(c, &d.ticked[i], T("Remove the copy of {0}", w.Name)).Margin(2, 0, 0, 0)
-		if w.Blocked != "" {
-			box.Disabled(true)
-		}
-		ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(8).MinWidth(0).Children(func() {
-				ui.Text(c, w.Name).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(0)
+func cleanRow(w client.MemberWorktree, ticked *ui.Signal[map[string]bool]) {
+	k := Tok()
+	on := func() bool { return ticked.Get()[w.Session] }
+	ui.Row().Style(s.Gap(10), s.Padding(8, 4), s.Align(s.Start), s.MinWidth(0)).Children(func() {
+		CheckBox(on, T("Remove the copy of {0}", w.Name), func(on bool) {
+			m := maps.Clone(ticked.Peek())
+			m[w.Session] = on
+			ticked.Set(m)
+		}).Style(s.Margin(2, 0, 0, 0)).Disabled(w.Blocked != "")
+		ui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.MinWidth(0)).Children(func() {
+				ui.Text(w.Name).Style(s.FontWeight(600), s.TextColor(k.Text), s.SingleLine(true), s.NoShrink(true))
 				if w.Branch != "" {
-					ui.Text(c, w.Branch).FontSize(FSXs).TextColor(k.Text3).SingleLine().MinWidth(0).Tooltip(w.Branch)
+					ui.Text(w.Branch).Style(s.FontSize(FSXs), s.TextColor(k.Text3), s.SingleLine(true), s.MinWidth(0)).Tooltip(w.Branch)
 				}
 			})
-			ui.Text(c, w.Path).FontSize(FSXs).TextColor(k.Text3).SingleLine().MinWidth(0).Tooltip(w.Path)
-			switch {
+			ui.Text(w.Path).Style(s.FontSize(FSXs), s.TextColor(k.Text3), s.SingleLine(true), s.MinWidth(0)).Tooltip(w.Path)
+			switch why := cleanWhy(w); {
 			case why == "":
-				ui.Text(c, T("Clean and merged")).FontSize(FSSm).TextColor(k.Text2)
+				Note(T("Clean and merged"))
 			case w.Blocked != "":
-				ui.Text(c, why).FontSize(FSSm).TextColor(k.Text2).Wrap()
+				Note(why)
 			default:
-				ui.Text(c, why).FontSize(FSSm).TextColor(k.OrangeFG).Wrap()
+				Note(why).Style(s.TextColor(k.OrangeFG))
 			}
-			if d.ticked[i] && w.Blocked == "" && !w.Safe {
+			if w.Blocked == "" && !w.Safe {
 				warn := T("Its branch and commits stay; only the copy goes.")
 				if w.Changes > 0 {
 					warn = T("The uncommitted changes will be lost.")
 				}
-				ui.Text(c, warn).FontSize(FSSm).TextColor(k.RedFG).Wrap()
+				ui.Show(on, func() { Note(warn).Style(s.TextColor(k.RedFG)) })
 			}
 		})
 	})

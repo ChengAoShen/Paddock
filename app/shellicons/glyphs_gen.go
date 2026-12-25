@@ -73,6 +73,7 @@ var glyphs = map[string]string{
 	"paperclip":                             "attach_file",
 	"pause":                                 "pause",
 	"people":                                "group",
+	"checkmark.circle":                      "task_alt",
 	"calendar":                              "calendar_month",
 	"point.3.connected.trianglepath.dotted": "account_tree",
 	"person.crop.circle":                    "account_circle",

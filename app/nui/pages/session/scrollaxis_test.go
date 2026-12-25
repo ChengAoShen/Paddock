@@ -58,7 +58,7 @@ func wideConvAt(t *testing.T, width int, lang string) (*nui.App, *ui.Tester) {
 		client.SetLanguage(lang, true)
 		t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
 	}
-	tt := ui.NewTester(a.View, width, 900)
+	tt := window(t, a.View, float32(width), 900)
 	for range 6 {
 		tt.Advance(30 * time.Millisecond)
 		tt.Frame()
@@ -88,7 +88,7 @@ func gesture(tt *ui.Tester, x, y, dx, dy float32, n int) {
 	tt.Frame()
 	for range n {
 		tt.Advance(16 * time.Millisecond)
-		tt.Scroll(x, y, dx, dy)
+		tt.Scroll(ui.Point{X: x, Y: y}, dx, dy)
 		tt.Frame()
 	}
 	tt.Advance(400 * time.Millisecond)
@@ -139,13 +139,13 @@ func TestConversationTableSelects(t *testing.T) {
 	_, tt := wideConv(t)
 	from := find(t, tt, "Here is the comparison you asked for.")
 	to := find(t, tt, "That is all.")
-	tt.Press(from.X+1, from.Y+from.H/2)
+	tt.Press(ui.Point{X: from.X + 1, Y: from.Y + from.H/2}, 0)
 	for k := 1; k <= 8; k++ {
 		f := float32(k) / 8
-		tt.Move(from.X+(to.X+to.W-1-from.X)*f, from.Y+from.H/2+(to.Y-from.Y)*f)
+		tt.MoveTo(ui.Point{X: from.X + (to.X+to.W-1-from.X)*f, Y: from.Y + from.H/2 + (to.Y-from.Y)*f})
 		tt.Frame()
 	}
-	tt.Release(to.X+to.W-1, to.Y+to.H/2)
+	tt.Release(ui.Point{X: to.X + to.W - 1, Y: to.Y + to.H/2})
 	tt.Frame()
 	tt.Key(ui.Super, ui.KeyC)
 	tt.Frame()
@@ -161,24 +161,28 @@ func TestConversationTableSelects(t *testing.T) {
 // conversation scrolls that conversation, and over its message box moves
 // nothing sideways; a sideways one scrolls the row.
 func TestColumnsKeepTheAxis(t *testing.T) {
-	a, tt := colApp(t, "/session/a-lead")
-	for _, id := range []string{"a-backend", "a-frontend", "a-review"} {
+	a, tt := colApp(t, "/session/a-review")
+	for _, id := range []string{"a-backend", "a-frontend", "a-lead"} {
 		nui.OpenBeside(a, id)
 		frames(tt, 5)
 	}
 	cs := columnsOf(a)
 	frames(tt, 40)
-	if cs.scroll.MaxX <= 0 || cs.scroll.X <= 0 {
-		t.Fatalf("the row does not scroll: %v of %v", cs.scroll.X, cs.scroll.MaxX)
+	if cs.scroll.MaxX() <= 0 || cs.scroll.X() <= 0 {
+		t.Fatalf("the row does not scroll: %v of %v", cs.scroll.X(), cs.scroll.MaxX())
 	}
-	x0 := cs.scroll.X
-	reply := find(t, tt, replyMsg)
-	gesture(tt, reply.X+30, reply.Y+reply.H/2, -3, -12, 5)
-	if cs.scroll.X != x0 {
-		t.Errorf("a gesture up over a conversation moved the row: %v, was %v", cs.scroll.X, x0)
+	x0 := cs.scroll.X()
+	list := showing(t, a, "a-lead").list
+	at := list.LayoutBounds()
+	if !list.AtEnd() {
+		t.Fatal("the conversation is not at its end")
 	}
-	if now := find(t, tt, replyMsg); now.Y < reply.Y+30 {
-		t.Errorf("a gesture up over a conversation left it: y %v, was %v", now.Y, reply.Y)
+	gesture(tt, at.X+60, at.Y+at.H/2, -3, -12, 5)
+	if cs.scroll.X() != x0 {
+		t.Errorf("a gesture up over a conversation moved the row: %v, was %v", cs.scroll.X(), x0)
+	}
+	if list.AtEnd() {
+		t.Error("a gesture up over a conversation left it at its end")
 	}
 	var box ui.Rect
 	for _, x := range tt.AccessAll() {
@@ -190,14 +194,14 @@ func TestColumnsKeepTheAxis(t *testing.T) {
 		t.Fatal("no message box")
 	}
 	gesture(tt, box.X+30, box.Y+box.H/2, -3, -12, 5)
-	if cs.scroll.X != x0 {
-		t.Errorf("a gesture up over the message box moved the row: %v, was %v", cs.scroll.X, x0)
+	if cs.scroll.X() != x0 {
+		t.Errorf("a gesture up over the message box moved the row: %v, was %v", cs.scroll.X(), x0)
 	}
 	gesture(tt, box.X+30, box.Y+box.H/2, -30, 2, 5)
-	if cs.scroll.X > x0-100 {
-		t.Errorf("a sideways gesture left the row at %v (was %v)", cs.scroll.X, x0)
+	if cs.scroll.X() > x0-100 {
+		t.Errorf("a sideways gesture left the row at %v (was %v)", cs.scroll.X(), x0)
 	}
-	if got := a.Router.Path(); got != "/session/a-review" {
+	if got := a.Router.Path(); got != "/session/a-lead" {
 		t.Fatalf("the gestures went to %s", got)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -110,8 +111,8 @@ func noticeDetail(d string) string {
 
 // noteLine is a note: a quiet line, centered, that is not a pill. Only a
 // warning or an error takes a color; a compaction's summary is its tooltip.
-func noteLine(c *ui.Context, it *client.Item) {
-	k := nui.Tok(c)
+func noteLine(it *client.Item) {
+	k := nui.Tok()
 	n := it.Note
 	col := k.Text3
 	switch n.Severity {
@@ -120,67 +121,34 @@ func noteLine(c *ui.Context, it *client.Item) {
 	case "error":
 		col = k.RedFG
 	}
-	ui.Row(c).Justify(ui.Center).Children(func() {
-		row := ui.Row(c).Gap(5).Padding(2, 10).Shrink(1).MinWidth(0)
-		if n.Kind == "compaction" && n.Detail != "" {
-			row.Tooltip(n.Detail)
-		}
-		row.Children(func() {
-			nui.Icon(c, iconOr(noteIcon, n.Kind, "bell"), 12).TextColor(col)
-			ui.Text(c, noteText(n)).FontSize(nui.FSXs).TextColor(col).Shrink(1)
-		})
+	tip := ""
+	if n.Kind == "compaction" {
+		tip = n.Detail
+	}
+	centered(tip, func() {
+		nui.Icon(iconOr(noteIcon, n.Kind, "bell"), 12).Style(s.TextColor(col))
+		ui.Text(noteText(n)).Style(s.FontSize(nui.FSXs), s.TextColor(col), s.Shrink(1))
 	})
 }
 
-// compatLine is "This turn ran in Compatible mode · reason: …" (the pool's
-// Claude Code ran the turn as -p) with Retry: the interactive mode is
-// tried again and the turn sent again.
-func compatLine(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
-	k := nui.Tok(c)
-	ui.Row(c).Justify(ui.Center).Children(func() {
-		ui.Row(c).Gap(5).Padding(2, 10).Shrink(1).MinWidth(0).Children(func() {
-			nui.Icon(c, "bell", 12).TextColor(k.Text3)
-			ui.Text(c, noteText(it.Note)).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(1)
-			if nui.Btn(c, nui.T("Retry"), "restore", nui.BtnGhost, nui.BtnSm).Tooltip(nui.T("Try Save mode again and send this turn again")).Clicked() {
-				id := st.id
-				p.App.Do(func(ctx context.Context, s client.Source) error {
-					r, ok := s.(interface {
-						RetryInteractive(ctx context.Context, sessionID string) error
-					})
-					if !ok {
-						return client.ErrUnsupported
-					}
-					return r.RetryInteractive(ctx, id)
-				}, func() { p.App.Reload("session:" + id) })
-			}
-		})
+// quietLine is a line of the record that asks for nothing: a checkpoint, a
+// permission answered by itself. Faint, centred, with more in its tip.
+func quietLine(icon, text, tip string) {
+	k := nui.Tok()
+	centered(tip, func() {
+		nui.Icon(icon, 11).Style(s.TextColor(k.Text3))
+		ui.Text(text).Style(s.FontSize(nui.FSXs), s.TextColor(k.Text3), s.SingleLine(true), s.Shrink(1))
 	})
 }
 
 // notice is a short line in a pill, centered (.notice-item).
-// quietLine is a line of the record that asks for nothing: a checkpoint,
-// a permission answered by itself. Faint, centred, with more in its tip.
-func quietLine(c *ui.Context, icon, text, tip string) {
-	k := nui.Tok(c)
-	ui.Row(c).Justify(ui.Center).Children(func() {
-		row := ui.Row(c).Gap(5).Padding(1, 10).Shrink(1).MinWidth(0)
-		if tip != "" {
-			row.Tooltip(tip)
-		}
-		row.Children(func() {
-			nui.Icon(c, icon, 11).TextColor(k.Text3)
-			ui.Text(c, text).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(1)
-		})
-	})
-}
-
-func notice(c *ui.Context, fg, bg ui.Color, icon, text string) ui.Element {
-	return ui.Row(c).Justify(ui.Center).Children(func() {
-		kit.Fill(ui.Row(c).Gap(4).Padding(4, 10), bg, 999).Shrink(1).MinWidth(0).Children(func() {
+func notice(fg, bg s.Color, icon, text string) ui.Element {
+	return ui.Row().Style(s.Justify(s.Center)).Children(func() {
+		kit.Fill(ui.Row().Style(s.Gap(4), s.Padding(4, 10)), bg, 999).Style(s.Shrink(1), s.MinWidth(0)).Children(func() {
 			if icon != "" {
-				nui.Icon(c, icon, 12).TextColor(fg)
+				nui.Icon(icon, 12).Style(s.TextColor(fg))
 			}
-			ui.Text(c, text).FontSize(nui.FSXs).TextColor(fg).Shrink(1)
+			ui.Text(text).Style(s.FontSize(nui.FSXs), s.TextColor(fg), s.Shrink(1))
 		})
 	})
 }
@@ -205,36 +173,58 @@ func taskEnded(line string) (string, bool) {
 	return nui.T("Background task \"{0}\" stopped", m[1]), true
 }
 
+// centered is a quiet line in the middle of the column, tip its tooltip.
+func centered(tip string, body func()) {
+	ui.Row().Style(s.Justify(s.Center)).Children(func() {
+		ui.Row().Style(s.Gap(5), s.Padding(2, 10), s.Shrink(1), s.MinWidth(0)).Tooltip(tip).Children(body)
+	})
+}
+
+// compatLine is "This turn ran in Compatible mode · reason: …" (the pool's
+// Claude Code ran the turn as -p) with Retry: the interactive mode is tried
+// again and the turn sent again.
+func (cv *convo) compatLine(it *client.Item) {
+	k := nui.Tok()
+	centered("", func() {
+		nui.Icon("bell", 12).Style(s.TextColor(k.Text3))
+		ui.Text(noteText(it.Note)).Style(s.FontSize(nui.FSXs), s.TextColor(k.Text3), s.Shrink(1))
+		nui.Btn(nui.T("Retry"), "restore", nui.BtnGhost, nui.BtnSm).Tooltip(nui.T("Try Save mode again and send this turn again")).OnClick(func() {
+			cv.do(func(ctx context.Context, src client.Source) error {
+				r, ok := src.(interface {
+					RetryInteractive(ctx context.Context, sessionID string) error
+				})
+				if !ok {
+					return client.ErrUnsupported
+				}
+				return r.RetryInteractive(ctx, cv.id)
+			})
+		})
+	})
+}
+
 // originCard is a message the person did not type (an advisor's answer, a
 // review, a teammate's message…): its source and first line, folded; a
 // click shows all of it. It never sits in the send queue.
-func originCard(c *ui.Context, it *client.Item) {
-	k := nui.Tok(c)
+func (cv *convo) originCard(it *client.Item) {
+	k := nui.Tok()
 	n := it.Note
 	src := nui.T(client.PromptSource(strings.TrimPrefix(n.Kind, "prompt_")))
 	first, _, more := strings.Cut(strings.TrimSpace(n.Detail), "\n")
 	if l, ok := taskEnded(first); ok {
 		first, more = l, true // what Paddock told the agent, in a line
 	}
-	box := kit.Well(c, ui.Column(c).Gap(4).Padding(6, 12), nui.RTile).FillWidth()
-	open := ui.Local(box, "open", func() bool { return false })
-	box.Children(func() {
-		head := ui.ButtonBase(c).Gap(6).Justify(ui.Start).FillWidth().Label(src)
-		head.Children(func() {
-			nui.Icon(c, "bell", 12).TextColor(k.Text3)
-			ui.Text(c, nui.T("From {0}", src)).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text2)
-			if !*open {
-				ui.Text(c, first).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(1)
-			}
-			if more || *open {
-				nui.Icon(c, map[bool]string{true: "chevron.up", false: "chevron.down"}[*open], 11).TextColor(k.Text3)
+	open := cv.opened(it.ID)
+	kit.Well(ui.Column().Style(s.Gap(4), s.Padding(6, 12)), nui.RTile).Style(s.Width(s.Fill)).Children(func() {
+		ui.ButtonBase().Style(s.Gap(6), s.Justify(s.Start), s.Width(s.Fill)).Label(src).Expanded(open).OnClick(func() { cv.toggle(it.ID) }).Children(func() {
+			nui.Icon("bell", 12).Style(s.TextColor(k.Text3))
+			ui.Text(nui.T("From {0}", src)).Style(s.FontSize(nui.FSXs), s.FontWeight(600), s.TextColor(k.Text2), s.NoShrink(true))
+			ui.Show(func() bool { return !open() }, func() {
+				ui.Text(first).Style(s.FontSize(nui.FSXs), s.TextColor(k.Text3), s.SingleLine(true), s.Shrink(1))
+			})
+			if more {
+				chevron("chevron.down", 11, 180, open)
 			}
 		})
-		if head.Clicked() {
-			*open = !*open
-		}
-		if *open {
-			ui.Text(c, n.Detail).FontSize(nui.FSSm).TextColor(k.Text2).Selectable()
-		}
+		ui.Show(open, func() { ui.Text(n.Detail).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text2)) })
 	})
 }

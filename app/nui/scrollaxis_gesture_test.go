@@ -14,14 +14,18 @@ import (
 func TestGestureAxis(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 	at := t0
-	ev := func(dx, dy float32, momentum bool, gap time.Duration) ui.InputEvent {
+	type event struct {
+		ui.ScrollEvent
+		at time.Time
+	}
+	ev := func(dx, dy float32, momentum bool, gap time.Duration) event {
 		at = at.Add(gap)
-		return ui.InputEvent{Kind: ui.InputScroll, DX: dx, DY: dy, Precise: true, Momentum: momentum, Time: at}
+		return event{ui.ScrollEvent{DX: dx, DY: dy, Precise: true, Momentum: momentum}, at}
 	}
 	step := 16 * time.Millisecond
 	steps := []struct {
 		name     string
-		ev       ui.InputEvent
+		ev       event
 		sideways bool
 	}{
 		{"down starts", ev(1, 6, false, time.Second), false},
@@ -38,16 +42,16 @@ func TestGestureAxis(t *testing.T) {
 	}
 	for _, s := range steps {
 		// Several handlers see the same event: the answer is the same.
-		got := sidewaysGesture(s.ev)
-		if again := sidewaysGesture(s.ev); again != got {
+		got := sidewaysGesture(s.ev.ScrollEvent, s.ev.at)
+		if again := sidewaysGesture(s.ev.ScrollEvent, s.ev.at); again != got {
 			t.Errorf("%s: %v, then %v for the same event", s.name, got, again)
 		}
 		if got != s.sideways {
 			t.Errorf("%s: sideways %v, want %v", s.name, got, s.sideways)
 		}
 	}
-	shift := ui.InputEvent{Kind: ui.InputScroll, DY: 100, Mods: ui.Shift, Time: at.Add(time.Second)}
-	if !sidewaysGesture(shift) || !shiftedWheel(shift) {
+	shift := ui.ScrollEvent{DY: 100, Mods: ui.Shift}
+	if !sidewaysGesture(shift, at.Add(time.Second)) || !shiftedWheel(shift) {
 		t.Error("Shift and the wheel down is not a sideways gesture")
 	}
 }

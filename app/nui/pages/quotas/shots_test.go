@@ -2,143 +2,69 @@ package quotas
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
-	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
 
-// TestSubsShots renders the page to PNGs: SUBS_SHOTS=<dir>.
-func TestSubsShots(t *testing.T) {
-	dir := os.Getenv("SUBS_SHOTS")
-	if dir == "" {
-		t.Skip("SUBS_SHOTS not set")
-	}
-	for _, s := range []struct {
-		name  string
-		w, h  int
-		phone bool
-		path  string
+// The page, a card's details and the add sheet's steps, on a computer and
+// a phone, in Chinese; pictures with NUI_SHOTS=<dir>.
+func TestQuotasShots(t *testing.T) {
+	dir := os.Getenv("NUI_SHOTS")
+	for _, x := range []struct {
+		name, path string
+		w, h       float32
+		click      []string
+		want       []string
 	}{
-		{"wide", 1440, 1000, false, "/quotas"},
-		{"tall", 1440, 3400, false, "/quotas"},
-		{"w1000", 1000, 1000, false, "/quotas"},
-		{"mid", 1100, 1000, false, "/quotas"},
-		{"phone", 393, 2600, true, "/quotas"},
-		{"menu", 1100, 1400, false, "/quotas"},
-		{"add", 1100, 900, false, "/quotas?add=1"},
-		{"add-phone", 393, 852, true, "/quotas?add=1"},
+		{"quotas", "/quotas", 1440, 1500, nil, []string{"额度", "最紧", "本机识别到的"}},
+		{"quotas-1000", "/quotas", 1000, 1000, nil, nil},
+		{"quotas-phone", "/quotas", 402, 2600, nil, nil},
+		{"quotas-detail", "/quotas", 1440, 1000, []string{"ChatGPT Pro"}, []string{"优先级", "先用", "最后用", "续费", "暂停"}},
+		{"quotas-detail-phone", "/quotas", 402, 874, []string{"ChatGPT Pro"}, []string{"优先级", "暂停"}},
+		{"quotas-add", "/quotas?add=1", 1440, 900, nil, []string{"Choose a vendor"}},
+		{"quotas-add-signin", "/quotas?add=claude", 1440, 900, nil, []string{"Sign in"}},
+		{"quotas-add-waiting", "/quotas?add=claude", 1440, 900, []string{"Sign in"}, []string{"Waiting for the sign-in…"}},
+		{"quotas-add-code", "/quotas?add=copilot", 1440, 900, []string{"Sign in"}, nil},
+		{"quotas-add-signin-phone", "/quotas?add=claude", 402, 874, nil, nil},
+		{"quotas-add-key", "/quotas?add=1", 1440, 900, []string{"Choose a vendor", "DeepSeek"}, []string{"API key"}},
 	} {
-		t.Run(s.name, func(t *testing.T) {
-			client.SetLanguage("zh", false)
-			nui.SyncReads = true
-			t.Cleanup(func() { nui.SyncReads = false })
-
-			b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, Phone: s.phone, ShellVersion: "test"})
-			t.Cleanup(func() { b.Close() })
-			a := nui.New(b, nui.Options{Start: s.path, Sync: true})
-			t.Cleanup(a.Close)
-			a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
+		t.Run(x.name, func(t *testing.T) {
+			phone := x.w == 402
+			a, _ := nuitest.App(t, sample.New(false), "zh", x.path, nui.Platform{Sample: true, Phone: phone, ShellVersion: "test"})
 			view := a.View
-			if s.phone {
-				view = a.PhoneView(s.path)
+			if phone {
+				view = a.PhoneView(x.path)
 			}
-			tt := ui.NewTester(view, s.w, s.h)
-			tt.SetScale(2)
-			for range 4 {
-				tt.Frame()
-			}
-			if s.name == "menu" {
-				tt.Click("更多")
-				for range 3 {
-					tt.Frame()
+			tt := nuitest.Window(t, view, x.w, x.h)
+			for _, c := range x.click {
+				c = nui.T(c)
+				if b, ok := tt.AccessByRole(ui.RoleButton, c); ok {
+					tt.ClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
+					nuitest.Settle(tt)
+				} else {
+					nuitest.Click(t, tt, c)
 				}
 			}
-			nuitest.SavePNG(t, filepath.Join(dir, "subs-"+s.name+".png"), tt.Image())
+			for _, w := range x.want {
+				nuitest.Want(t, tt, nui.T(w))
+			}
+			nuitest.Shot(t, tt, dir, x.name)
 		})
 	}
 }
 
-// TestAddShots renders the add sheet in each of its steps to PNGs:
-// SUBS_SHOTS=<dir>.
-func TestAddShots(t *testing.T) {
-	dir := os.Getenv("SUBS_SHOTS")
-	if dir == "" {
-		t.Skip("SUBS_SHOTS not set")
-	}
-	urls := map[string]string{
-		"claude":  "https://claude.ai/oauth/authorize?code=true&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback",
-		"codex":   "https://auth.openai.com/oauth/authorize?client_id=app_EMoamEEZ73f0CkXaXp7hrann&response_type=code",
-		"copilot": "https://github.com/login/device",
-	}
-	sign := func(kind, code string, paste bool) func(*nui.App) {
-		return func(a *nui.App) {
-			pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.way = kind, "signin"
-			pageStateOf(a).addForm.sign = &client.SignIn{ID: "s1", Kind: kind, State: "waiting", Code: code, Paste: paste, URL: urls[kind]}
-		}
-	}
-	steps := []struct {
-		name string
-		set  func(*nui.App)
-	}{
-		{"picker", func(*nui.App) {}},
-		{"signin", func(a *nui.App) { pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.way = "claude", "signin" }},
-		{"waiting", sign("codex", "", false)},
-		{"waiting-code", sign("copilot", "WDJB-MJHT", false)},
-		{"waiting-paste", sign("claude", "", true)},
-		{"failed", func(a *nui.App) {
-			pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.way = "claude", "signin"
-			pageStateOf(a).addForm.sign = &client.SignIn{ID: "s1", Kind: "claude", State: "failed", Message: "The sign-in took too long. Start again."}
-		}},
-		{"key-empty", func(a *nui.App) { pageStateOf(a).addForm.vendor = "deepseek" }},
-		{"key-valid", func(a *nui.App) {
-			pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.key = "deepseek", "sk-test-123"
-		}},
-		{"key-checking", func(a *nui.App) {
-			pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.key, pageStateOf(a).addForm.busy = "deepseek", "sk-test-123", true
-		}},
-	}
-	for _, phone := range []bool{false, true} {
-		for _, st := range steps {
-			name, w, h := "add-"+st.name, 1440, 900
-			if phone {
-				name, w, h = name+"-phone", 393, 852
-			}
-			t.Run(name, func(t *testing.T) {
-				client.SetLanguage("zh", false)
-				nui.SyncReads = true
-				t.Cleanup(func() { nui.SyncReads = false })
-
-				b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, Phone: phone, ShellVersion: "test"})
-				t.Cleanup(func() { b.Close() })
-				a := nui.New(b, nui.Options{Start: "/quotas?add=1", Sync: true})
-				t.Cleanup(a.Close)
-				a.SaveSettings(func(s *nui.Settings) { s.Language = "zh" })
-				view := a.View
-				if phone {
-					view = a.PhoneView("/quotas?add=1")
-				}
-				tt := ui.NewTester(view, w, h)
-				tt.SetScale(2)
-				for range 4 {
-					tt.Frame()
-				}
-				for i := 0; i < 200 && len(pageStateOf(a).addForm.presets) == 0; i++ {
-					tt.Frame()
-					time.Sleep(5 * time.Millisecond)
-				}
-				st.set(a)
-				for range 4 {
-					tt.Frame()
-				}
-				nuitest.SavePNG(t, filepath.Join(dir, name+".png"), tt.Image())
-			})
-		}
+// A read with nothing new makes nothing: the cards stay as they are.
+func TestQuotasKept(t *testing.T) {
+	a, tt := accountApp(t, "/quotas")
+	was := tt.Stats().Made
+	a.Refresh()
+	nuitest.Settle(tt)
+	if n := tt.Stats().Made - was; n != 0 {
+		t.Errorf("a read with nothing new made %d elements", n)
 	}
 }

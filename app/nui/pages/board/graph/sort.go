@@ -129,6 +129,8 @@ func cmpKeyed(mode SortMode, a, b keyed) int {
 		d = signF(b.cost - a.cost)
 	case SortCreated:
 		d = sign64(b.created - a.created)
+	case SortManual: // what has no place in the person's order: the new last
+		d = sign64(a.created - b.created)
 	}
 	if d != 0 {
 		return d

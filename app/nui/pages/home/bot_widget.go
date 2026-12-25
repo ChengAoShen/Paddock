@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"github.com/egoist/mygo/ui/markdown"
+	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"paddock/app/client"
 	"paddock/app/nui"
@@ -26,7 +28,7 @@ func init() {
 		Icon: nui.WidgetSecretaryIcon, Color: kit.SecretaryColor,
 		Route: func(w *client.Workspace) string {
 			if !botOn(w) {
-				_, r := botOffAction(w)
+				_, r := nui.SecretaryOffAction(w)
 				return r
 			}
 			_, r := botRoute(w)
@@ -46,208 +48,300 @@ func suggestions(w *client.Workspace) int {
 	return len(client.ProposalItems(w)) + w.Secretary.Unread
 }
 
-func botExtra(c *ui.Context, p *nui.Page, w *client.Workspace, _, _ int) {
-	sec := w.Secretary
-	if sec == nil || !sec.Enabled {
-		return // the button that turns it on says it (botOff)
-	}
-	nui.Dot(c, nui.ToneDot(c, nui.ToneOK), 7)
-	kit.Faint(c, nui.T("Watching {0} projects", len(w.Projects)))
+func botExtra(p *nui.Page, _ *client.Workspace, _, _ int) {
+	ui.Show(func() bool { return botOn(p.Workspace()) }, func() { // off, the button that turns it on says it (botOff)
+		nui.Dot(nui.ToneDot(nui.ToneOK), 7)
+		kit.Faint(func() string { return nui.T("Watching {0} projects", len(p.Workspace().Projects)) })
+	})
 }
 
 func botOn(w *client.Workspace) bool { return w != nil && w.Secretary != nil && w.Secretary.Enabled }
 
-// botOffAction is what turns the Bot on (nui.SecretaryOffAction, as the
-// sidebar's pinned row says it).
-func botOffAction(w *client.Workspace) (label, route string) { return nui.SecretaryOffAction(w) }
-
 // botOff is the widget while the Bot is off: the button that leads to
-// turning it on, alone: "Not on" beside it said 没打开 by 打开.
-func botOff(c *ui.Context, p *nui.Page, w *client.Workspace, small bool) {
-	label, route := botOffAction(w)
-	if small {
-		if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnXs).Shrink(1).MinWidth(0).AlignSelf(ui.Start).Clicked() {
+// turning it on (nui.SecretaryOffAction, as the sidebar's pinned row says
+// it), alone: "Not on" beside it said 没打开 by 打开.
+func botOff(p *nui.Page, small bool) {
+	label := func() string { l, _ := nui.SecretaryOffAction(p.Workspace()); return l }
+	button := func() ui.Element {
+		return nui.Btn(label, "", nui.BtnPrimary, nui.BtnXs).OnClick(func() {
+			_, route := nui.SecretaryOffAction(p.Workspace())
 			p.Go(route)
-		}
+		})
+	}
+	if small {
+		button().Style(style.Shrink(1), style.MinWidth(0), style.AlignSelf(style.Start))
 		return
 	}
-	// What turning it on means is one plain line over the button.
-	what := nui.T("It watches every team once it is on; it uses quota only then.")
-	// Desktop and phone say the same: the line, then the button. On the
-	// desktop both sit in the middle of the empty area.
-	col := ui.Column(c).Gap(10).Grow(1).MinHeight(0).MinWidth(0).Justify(ui.Center)
-	if !p.Phone {
-		col = col.AlignItems(ui.Center)
+	// What turning it on means is one plain line over the button, the same
+	// on the desktop and a phone; on the desktop both sit in the middle of
+	// the empty area.
+	col, line := style.Of(style.Align(style.Center)), style.TextAlign(style.Center)
+	if p.Phone {
+		col, line = style.Align(style.Start), style.Attr{}
 	}
-	col.Children(func() {
-		t := ui.Text(c, what).FontSize(nui.FSSm).LineHeight(1.45).TextColor(nui.Tok(c).Text2).MaxLines(3).MinWidth(0)
-		if !p.Phone {
-			t.TextAlign(ui.Center)
-		}
-		if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnXs).Clicked() {
-			p.Go(route)
-		}
+	ui.Column().Style(style.Gap(10), style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.Justify(style.Center), col).Children(func() {
+		ui.Text(nui.T("It watches every team once it is on; it uses quota only then.")).
+			Style(style.FontSize(nui.FSSm), style.LineHeight(1.45), style.TextColor(nui.Tok().Text2), style.MaxLines(3), style.MinWidth(0), line)
+		button()
 	})
 }
 
-func botWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
-	sec := w.Secretary
-	on := sec != nil && sec.Enabled
-	k := nui.Tok(c)
-	if ww == 1 && hh == 1 {
-		if !on {
-			botOff(c, p, w, true)
+// botView is the widget while the Bot is on.
+type botView struct {
+	p       *nui.Page
+	st      *state
+	session func() string
+	detail  func() *client.SessionDetail // its conversation, once read
+}
+
+func botWidget(p *nui.Page, _ *client.Workspace, ww, hh int) {
+	small := ww == 1 && hh == 1
+	ui.Show(func() bool { return botOn(p.Workspace()) }, func() {
+		if small {
+			kit.Stat(func() string { return fmt.Sprint(suggestions(p.Workspace())) }, style.Color{}, func() string { return nui.T("suggestions") }, func() string { return nui.T("for you") })
 			return
 		}
-		kit.Stat(c, fmt.Sprint(suggestions(w)), ui.Color{}, nui.T("suggestions"), nui.T("for you"))
-		return
+		newBotView(p, hh > 1).draw(hh)
+	}, func() { botOff(p, small) })
+}
+
+func newBotView(p *nui.Page, talks bool) *botView {
+	b := &botView{p: p, st: homeState(p.App)}
+	b.session = func() string { s, _ := botRoute(p.Workspace()); return s }
+	b.detail = func() *client.SessionDetail { return nil }
+	if p.Phone || !talks {
+		return b
 	}
-	st := homeState(p.App)
-	session, route := botRoute(w)
-	var detail *client.SessionDetail
-	if !p.Phone && hh > 1 && session != "" {
-		// The same cache entry as the conversation page: live.
-		d := nui.Load(p.App, "session:"+session, func(ctx context.Context, s client.Source) (*client.SessionDetail, error) {
-			return s.Session(ctx, session)
-		})
-		if d.Ready {
-			detail = d.Value
+	// The same cache entry as the conversation page: live.
+	d := nui.LoadLatest(p, func() (string, nui.Fetch[*client.SessionDetail]) {
+		id := b.session()
+		if id == "" {
+			return "", nil
 		}
+		return "session:" + id, func(ctx context.Context, s client.Source) (*client.SessionDetail, error) { return s.Session(ctx, id) }
+	})
+	b.detail = d.Value
+	return b
+}
+
+func (b *botView) draw(hh int) {
+	p := b.p
+	last := func() string {
+		if w := p.Workspace(); botOn(w) {
+			return w.Secretary.Last
+		}
+		return ""
 	}
-	ui.Column(c).Gap(9).Grow(1).MinHeight(0).MinWidth(0).Clip().Children(func() {
+	ui.Column().Style(style.Gap(9), style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.Overflow(style.Clip)).Children(func() {
 		// The goals it drives first (秘书总控), with a way to give one.
-		if on && !p.Phone && hh > 1 {
-			kit.GoalsStrip(c, p, w, max(hh-1, 1))
+		if !p.Phone && hh > 1 {
+			kit.GoalsStrip(p, max(hh-1, 1))
 		}
-		switch {
-		case !on:
-			botOff(c, p, w, false)
-		case !p.Phone && hh > 1 && session != "":
-			// The conversation in place: the reply streams in here.
-			chatList(c, p, st, session, detail)
-		case sec.Last == "":
-			nui.Note(c, nui.T("Tell it what you want done, such as \"finish the login page by Friday\"."))
-		case !p.Phone:
-			// Its latest reply whole (0.0.23, C11), scrolling when long:
-			// read here, not by opening its conversation.
-			nui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Start).MinWidth(0).Children(func() {
-					kit.SecretaryAvatar(c, 22)
-					secReply(c, st, sec.Last)
-				})
-			})
-		default:
-			ui.Row(c).Gap(8).AlignItems(ui.Start).MinWidth(0).Children(func() {
-				kit.SecretaryAvatar(c, 22)
-				lines := botLines(p.Phone, hh)
-				// Its words, not its Markdown: no ** or ` in a widget.
-				said := plainReply(client.ScrubIDs(client.SecretaryPreview(sec.Last)))
-				ui.Text(c, said).FontSize(nui.FSSm).LineHeight(1.55).TextColor(k.Text).MaxLines(lines).Shrink(1).MinWidth(0)
-			})
-		}
+		ui.Show(func() bool { return !p.Phone && hh > 1 && b.session() != "" }, b.chat, func() { // the conversation in place: the reply streams in here
+			ui.Show(func() bool { return last() == "" }, tellIt, func() { b.lastSaid(last, hh) })
+		})
 		if p.Phone {
 			// A phone's Overview only shows (SPEC §11.2): what it said last;
 			// a tap opens its conversation, where the person types.
 			return
 		}
-		if hh >= 3 {
-			proposalCard(c, p, w, st, session, route)
-		}
-		if items := client.ProposalItems(w); hh >= 4 && on && len(items) > 0 {
-			pr := items[0].Proposal
-			kit.Panel(c, k.AccentSoft).Children(func() {
-				ui.Text(c, nui.T("Suggestion: {0}", cmp.Or(pr.Reason(), items[0].Title))).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).MaxLines(2)
-				if pr.Rule != nil && pr.Rule.Pattern != "" {
-					ui.Text(c, pr.Rule.Pattern).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine()
-				}
-				if nui.Btn(c, nui.T("See it"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
-					p.Go("/reports") // the confirm card is on the report page
-				}
-			})
+		if hh >= 4 {
+			b.suggestion()
 		}
 	})
-	// Off: no line to it and no buttons; the explanation and the
-	// button that turns it on are all there is.
-	if on && botComposer(p.Phone, hh) {
-		composer(c, p, w, st, detail)
+	if botComposer(p.Phone, hh) {
+		// The line alone: New is the Overview's own button (0.0.23, E4).
+		// While the Bot works, Stop shows.
+		working := func() bool {
+			d := b.detail()
+			return d != nil && (d.Busy || d.Agent.Status == client.StatusRunning)
+		}
+		b.st.comp.Draw(p, nui.T("Say something, or assign a task…"), working, func() bool { return false }, b.send, func() {
+			id := b.session()
+			p.App.Do(func(ctx context.Context, s client.Source) error { return s.Control(ctx, id, "cancel") }, func() { p.App.Reload("session:" + id) })
+		})
 	}
 }
 
-// chatList is the Bot's recent messages (what the person said, what it
-// said), scrolling, following the end unless scrolled up.
-func chatList(c *ui.Context, p *nui.Page, st *state, session string, d *client.SessionDetail) {
-	k := nui.Tok(c)
-	var msgs []client.Item
-	if d != nil {
-		for _, it := range d.Items {
-			if (it.Kind == "user" || it.Kind == "agent") && strings.TrimSpace(it.Text) != "" {
-				msgs = append(msgs, it)
-			}
-		}
+func tellIt() {
+	nui.Note(nui.T("Tell it what you want done, such as \"finish the login page by Friday\"."))
+}
+
+// lastSaid is what the Bot said last, without its conversation: whole and
+// scrolling when long on a computer (0.0.23, C11: read here, not by opening
+// its conversation), a few lines on a phone.
+func (b *botView) lastSaid(last func() string, hh int) {
+	row := func(body func()) {
+		ui.Row().Style(style.Gap(8), style.Align(style.Start), style.MinWidth(0)).Children(func() {
+			kit.SecretaryAvatar(22)
+			body()
+		})
 	}
-	if len(msgs) > 12 {
-		msgs = msgs[len(msgs)-12:]
-	}
-	if len(msgs) == 0 {
-		nui.Note(c, nui.T("Tell it what you want done, such as \"finish the login page by Friday\"."))
+	if !b.p.Phone {
+		nui.Scroll().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+			row(func() { ui.DynamicOn(last, secReply) })
+		})
 		return
 	}
-	st.chat.FollowEnd = true
-	ui.Box(c).Grow(1).MinHeight(0).Children(func() {
-		ui.List(c, &st.chat, len(msgs), func(i int) {
-			it := msgs[i]
-			row := ui.Row(c).Gap(8).AlignItems(ui.Start).MinWidth(0).Padding(0, 0, 8, 0)
-			if it.Kind == "user" {
-				row.Justify(ui.End)
+	row(func() {
+		// Its words, not its Markdown: no ** or ` in a widget.
+		ui.Text(func() string { return plainReply(client.ScrubIDs(client.SecretaryPreview(last()))) }).
+			Style(style.FontSize(nui.FSSm), style.LineHeight(1.55), style.TextColor(nui.Tok().Text), style.MaxLines(botLines(true, hh)), style.Shrink(1), style.MinWidth(0))
+	})
+}
+
+// suggestion is the first of what the Bot proposes.
+func (b *botView) suggestion() {
+	k := nui.Tok()
+	type vm struct{ what, pattern string }
+	ui.DynamicOn(func() vm {
+		w := b.p.Workspace()
+		if w == nil {
+			return vm{}
+		}
+		items := client.ProposalItems(w)
+		if len(items) == 0 {
+			return vm{}
+		}
+		pr := items[0].Proposal
+		v := vm{what: cmp.Or(pr.Reason(), items[0].Title)}
+		if pr.Rule != nil {
+			v.pattern = pr.Rule.Pattern
+		}
+		return v
+	}, func(v vm) {
+		if v.what == "" {
+			return
+		}
+		kit.Panel(k.AccentSoft).Children(func() {
+			ui.Text(nui.T("Suggestion: {0}", v.what)).Style(style.FontSize(nui.FSSm), style.FontWeight(600), style.TextColor(k.Text), style.MaxLines(2))
+			if v.pattern != "" {
+				ui.Text(v.pattern).Style(style.Font(nui.Mono), style.FontSize(nui.FSXs), style.TextColor(k.Text2), style.SingleLine(true))
 			}
-			row.Children(func() {
-				if it.Kind == "user" {
-					kit.Panel(c, k.AccentSoft).Shrink(1).Children(func() {
-						ui.Text(c, plainReply(it.Text)).FontSize(nui.FSSm).LineHeight(1.5).TextColor(k.Text)
-					})
-					return
-				}
-				kit.SecretaryAvatar(c, 22)
-				secReply(c, st, it.Text)
-			})
+			nui.Btn(nui.T("See it"), "", nui.BtnDefault, nui.BtnXs).OnClick(func() { b.p.Go("/reports") }) // the confirm card is on the report page
 		})
 	})
 }
 
+// chatRow is a message in the widget; state is what is under its words
+// while it is on its way.
+type chatRow struct {
+	key, text, state string
+	mine             bool
+}
+
+const chatRows = 12
+
+// rows are the Bot's recent messages (what the person said, what it said),
+// then what waits for the turn under way, then what is on its way to the
+// Hub: a message shows from the moment it is sent.
+func (b *botView) rows() []chatRow {
+	d := b.detail()
+	var rows []chatRow
+	if d != nil {
+		for i, it := range d.Items {
+			if (it.Kind == "user" || it.Kind == "agent") && strings.TrimSpace(it.Text) != "" {
+				rows = append(rows, chatRow{key: cmp.Or(it.ID, fmt.Sprint("i", i)), text: it.Text, mine: it.Kind == "user"})
+			}
+		}
+	}
+	rows = rows[max(0, len(rows)-chatRows):]
+	add := func(key, text, state string) {
+		rows = append(rows, chatRow{key: key, text: cmp.Or(text, nui.T("Attachment")), state: state, mine: true})
+	}
+	if d != nil {
+		for i, q := range d.Queue {
+			if q.Origin == "" {
+				add(fmt.Sprint("q", i, q.ID), strings.TrimSpace(q.Text), nui.T("Queued"))
+			}
+		}
+	}
+	for _, s := range b.st.sent.Get() {
+		if said(d, s.in.Text) <= s.before {
+			add(fmt.Sprint("s", s.n), s.in.Text, nui.T("Sending…"))
+		}
+	}
+	return rows
+}
+
+// chat is the Bot's conversation, scrolling, following the end unless
+// scrolled up.
+func (b *botView) chat() {
+	k, st := nui.Tok(), b.st
+	rows := ui.NewMemoFunc(b.rows, slices.Equal)
+	// What the conversation shows by now is on its way no more.
+	ui.WatchFunc(func() []botSent {
+		d := b.detail()
+		return slices.DeleteFunc(slices.Clone(st.sent.Get()), func(s botSent) bool { return s.told && said(d, s.in.Text) > s.before })
+	}, func(left, _ []botSent) {
+		if len(left) != len(st.sent.Peek()) {
+			st.sent.Set(left)
+		}
+	}, nil)
+	ui.Show(func() bool { return len(rows.Get()) == 0 }, tellIt, func() {
+		ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+			list := ui.List(rows, func(r chatRow) string { return r.key }, func(r chatRow, _ ui.ListRow) {
+				row := ui.Row().Style(style.Gap(8), style.Align(style.Start), style.MinWidth(0), style.Padding(0, 0, 8, 0))
+				if !r.mine {
+					row.Children(func() {
+						kit.SecretaryAvatar(22)
+						secReply(r.text)
+					})
+					return
+				}
+				row.Style(style.Justify(style.End)).Children(func() {
+					ui.Column().Style(style.Gap(2), style.Align(style.End), style.Shrink(1), style.MinWidth(0)).Children(func() {
+						kit.Panel(k.AccentSoft).Style(style.Shrink(1)).Children(func() {
+							ui.Text(plainReply(r.text)).Style(style.FontSize(nui.FSSm), style.LineHeight(1.5), style.TextColor(k.Text))
+						})
+						if r.state != "" {
+							nui.Faint(r.state).Style(style.FontSize(nui.FS2xs))
+						}
+					})
+				})
+			}).FollowEnd()
+			list.Style(style.Grow(1), style.MinHeight(0))
+			st.toEnd = list.ScrollToEnd
+		})
+	})
+}
+
+// replyLook draws the Bot's Markdown.
+var replyLook = func() *markdown.Options {
+	k := nui.Tok()
+	o := &markdown.Options{Theme: &markdown.Theme{FontSize: nui.FSSm, CodeFont: nui.Mono, LineHeight: 1.5, Text: k.Text, Muted: k.Text3,
+		Link: k.AccentInk, Code: k.Text, CodeBackground: k.Well, BlockSpacing: 0.5}}
+	nui.SidewaysCode(o)
+	return o
+}()
+
 // secReply is what the Bot said, as it is laid out: under each heading
 // it wrote (需要你, 待你确认, 已处理) its lines, one a row; any other answer
-// line by line. No Markdown marks, no ids.
-func secReply(c *ui.Context, st *state, text string) {
-	k := nui.Tok(c)
+// is Markdown, drawn as such: a table is a table, not its pipes. No ids.
+func secReply(text string) {
+	k := nui.Tok()
 	text = client.ScrubIDs(text)
 	parts, ok := client.SecretaryParts(text)
-	ui.Column(c).Gap(6).Shrink(1).MinWidth(0).Children(func() {
+	ui.Column().Style(style.Gap(6), style.Shrink(1), style.MinWidth(0)).Children(func() {
 		if !ok {
-			// Any other answer is Markdown, drawn as such: a table is a
-			// table, not its pipes.
-			if st.mdTok != k {
-				st.mdTok = k
-				st.md.Theme = &markdown.Theme{FontSize: nui.FSSm, CodeFont: nui.Mono, LineHeight: 1.5, Text: k.Text, Muted: k.Text3,
-					Link: k.AccentInk, Code: k.Text, CodeBackground: k.Well, BlockSpacing: 0.5}
-				nui.SidewaysCode(&st.md)
-			}
-			markdown.View(c, text, &st.md)
+			markdown.View(text, replyLook)
 			return
 		}
+		line := style.Of(style.FontSize(nui.FSSm), style.LineHeight(1.5))
 		for _, part := range parts {
 			if len(part.Lines) == 0 {
 				continue
 			}
-			ui.Column(c.Key(part.Kind)).Gap(3).MinWidth(0).Children(func() {
+			ui.Column().Style(style.Gap(3), style.MinWidth(0)).Children(func() {
 				col := k.Text3
 				if part.Kind == client.PartNeeds {
 					col = k.Accent
 				}
-				ui.Text(c, partName(part.Kind)).FontSize(nui.FSXs).FontWeight(650).TextColor(col).SingleLine()
-				for i, l := range part.Lines {
-					ui.Row(c.Key(fmt.Sprint(i))).Gap(6).AlignItems(ui.Start).MinWidth(0).Children(func() {
-						ui.Text(c, "·").FontSize(nui.FSSm).LineHeight(1.5).TextColor(k.Text3).Shrink(0)
-						ui.Text(c, mdPlain(l)).FontSize(nui.FSSm).LineHeight(1.5).TextColor(k.Text).Grow(1).MinWidth(0)
+				ui.Text(partName(part.Kind)).Style(style.FontSize(nui.FSXs), style.FontWeight(650), style.TextColor(col), style.SingleLine(true))
+				for _, l := range part.Lines {
+					ui.Row().Style(style.Gap(6), style.Align(style.Start), style.MinWidth(0)).Children(func() {
+						ui.Text("·").Style(line, style.TextColor(k.Text3), style.NoShrink(true))
+						ui.Text(mdPlain(l)).Style(line, style.TextColor(k.Text), style.Grow(1), style.MinWidth(0))
 					})
 				}
 			})

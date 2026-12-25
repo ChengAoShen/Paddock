@@ -5,10 +5,12 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // The panel: one program's own things, in a fixed order (PLAN-0.0.23 E1):
@@ -19,393 +21,441 @@ import (
 // folded: everything used rarely. What is changed is saved; there is no
 // Save button.
 
+// panel is program pr's panel while it shows.
+type panel struct {
+	p  *page
+	pr client.Program // as the machine has it: another is another panel
+	at place
+
+	// saving is the defaults as just set, until the source says them.
+	saving *ui.Signal[*client.AgentDefault]
+	failed *ui.Signal[string]
+	bad    *ui.Signal[bool] // what is typed cannot be saved
+	form   *nui.Form[draft] // the settings edited as text
+}
+
+// panel is the chosen program's panel on the machine shown. Another
+// machine's programs are only installed or updated there: their settings
+// are the Hub's. It is made anew for another program, or as what this one
+// can take changed; what was typed is saved as it goes.
+func (p *page) panel() {
+	type which struct {
+		pr, dev    string
+		here, full bool
+		more       bool // a phone's page of the rest
+	}
+	ui.DynamicOn(func() which {
+		pr, _ := p.chosen()
+		return which{keyOf(pr), p.at.Get().dev.ID, p.at.Get().here, p.full(), p.Phone && p.Query("part") == "more"}
+	}, func(x which) {
+		pr := ui.Untrack(func() client.Program { pr, _ := p.chosen(); return pr })
+		if pr.ID == "" {
+			return
+		}
+		d := &panel{p: p, pr: pr, at: p.at.Peek(), saving: ui.NewSignal[*client.AgentDefault](nil), failed: ui.NewSignal(""), bad: ui.NewSignal(false)}
+		if p.Phone {
+			d.phone(x.here && x.full, x.more) // phone.go
+			return
+		}
+		ui.Column().Style(s.Gap(0), s.MinWidth(0)).Dividers(s.Rule{Width: 1, Color: nui.Tok().Hairline}).Children(func() {
+			d.head()
+			d.install()
+			if !pr.Installed || !x.here || !x.full {
+				return
+			}
+			d.begin()
+			d.model()
+			d.fresh()
+			d.tools()
+			d.more() // more.go
+			d.errors()
+		})
+	})
+}
+
+// errors say why what was typed or chosen is not saved.
+func (d *panel) errors() {
+	for _, wrong := range []func() string{d.wrong, d.failed.Get} {
+		ui.Show(func() bool { return wrong() != "" }, func() { ui.Row().Style(s.Padding(10, 0)).Children(func() { nui.ErrorText(wrong) }) })
+	}
+}
+
+// known is the program's defaults as the source has them.
+func (d *panel) known() client.AgentDefault { return d.p.Workspace().Defaults[d.pr.ID] }
+
+// cur is the program's defaults, as just set while that is saved.
+func (d *panel) cur() client.AgentDefault {
+	if x := d.saving.Get(); x != nil {
+		return *x
+	}
+	return d.known()
+}
+
+// begin starts following the settings, and the form of those typed.
+func (d *panel) begin() {
+	// The source said something new: it has what was set.
+	ui.Watch(func() string { return keyOf(d.known()) }, func(string, string) { d.saving.Set(nil) })
+	d.form = nui.NewForm(nui.FormOpts[draft]{
+		Remote: func() draft { return newDraft(d.cur(), d.pr.Tunable) },
+		Same:   func(a, b draft) bool { return a.key(d.pr) == b.key(d.pr) },
+		Save: func(v draft, done func(error)) {
+			dirs, prompt := takes(d.pr)
+			next, err := v.apply(d.cur(), d.pr.Tunable, dirs, prompt)
+			if err != nil {
+				d.bad.Set(true) // said, not saved
+				done(err)
+				return
+			}
+			d.bad.Set(false)
+			d.put(func(x *client.AgentDefault) { copySettings(x, next) }, done)
+		},
+	})
+}
+
+// wrong is why what is typed cannot be saved, once it rested.
+func (d *panel) wrong() string {
+	if !d.bad.Get() {
+		return ""
+	}
+	dirs, prompt := takes(d.pr)
+	if _, err := d.form.Get().apply(client.AgentDefault{}, d.pr.Tunable, dirs, prompt); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// save sets the defaults as change makes them.
+func (d *panel) save(change func(x *client.AgentDefault)) { d.put(change, func(error) {}) }
+
+func (d *panel) put(change func(x *client.AgentDefault), done func(error)) {
+	next := d.cur()
+	change(&next)
+	d.saving.Set(&next)
+	d.failed.Set("")
+	d.p.App.DoErr(func(ctx context.Context, src client.Source) error {
+		api, ok := src.(client.SettingsAPI)
+		if !ok {
+			return client.ErrUnsupported
+		}
+		return api.SetDefault(ctx, d.pr.ID, next)
+	}, func(err error) {
+		if err != nil {
+			d.failed.Set(nui.ErrText(err))
+		}
+		if err != nil && d.saving.Peek() == &next {
+			d.saving.Set(nil)
+		}
+		done(err)
+	})
+}
+
+// ── Its parts ───────────────────────────────────────────────
+
 // part is one part of the panel: its name on the left (above it on a
 // phone), what it holds on the right. unverified names the program when
 // only its documentation vouches for the setting.
-func part(c *ui.Context, p *nui.Page, key, label, sub, unverified string, body func()) {
-	partPad(c, p, key, label, sub, unverified, 14, body)
+func (d *panel) part(label, sub string, unverified bool, body func()) {
+	d.partPad(label, sub, unverified, 14, body)
 }
 
 // partPad is part with pad above and below it.
-func partPad(c *ui.Context, p *nui.Page, key, label, sub, unverified string, pad float32, body func()) {
-	k := nui.Tok(c)
+func (d *panel) partPad(label, sub string, unverified bool, pad float32, body func()) {
 	head := func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
-			ui.Text(c, label).FontWeight(650).TextColor(k.Text)
-			if unverified != "" {
-				unverifiedTag(c, unverified)
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			ui.Text(label).Style(s.FontWeight(650), s.TextColor(nui.Tok().Text))
+			if unverified {
+				// a setting taken from the program's documentation only
+				kit.Chip(nui.T("not verified by Paddock")).
+					Tooltip(nui.T("Taken from {0}'s documentation, not tested by Paddock", d.pr.Name))
 			}
 		})
 		if sub != "" {
-			nui.Faint(c, sub)
+			nui.Faint(sub)
 		}
 	}
-	if p.Phone {
-		ui.Column(c.Key(key)).Gap(8).Padding(pad, 0).MinWidth(0).Children(func() {
-			ui.Column(c).Gap(2).Children(head)
+	if d.p.Phone {
+		ui.Column().Style(s.Gap(8), s.Padding(pad, 0), s.MinWidth(0)).Children(func() {
+			ui.Column().Style(s.Gap(2)).Children(head)
 			body()
 		})
 		return
 	}
-	ui.Row(c.Key(key)).AlignItems(ui.Start).Gap(16).Padding(pad, 0).MinWidth(0).Children(func() {
-		ui.Column(c).Width(150).Shrink(0).Gap(2).PaddingTop(5).Children(head)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(8).Children(body)
+	ui.Row().Style(s.Align(s.Start), s.Gap(16), s.Padding(pad, 0), s.MinWidth(0)).Children(func() {
+		ui.Column().Style(s.Width(150), s.NoShrink(true), s.Gap(2), s.Padding(5, 0, 0, 0)).Children(head)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(8)).Children(body)
 	})
 }
 
-// fields is a row of labelled controls in a part: wrapping on a desktop,
-// one under another on a phone.
-func fields(c *ui.Context, p *nui.Page, build func()) {
+// fit makes a control of the panel a phone's: the column's width and 44pt
+// high (a dropdown there is a field's, DropdownOpts.Field). Elsewhere it is
+// as built.
+func fit(p *page, e ui.Element) ui.Element {
 	if p.Phone {
-		ui.Column(c).Gap(12).Children(build)
-		return
+		e.Style(s.Height(44), s.Width(s.Fill), s.MaxWidth(1e5))
 	}
-	ui.Row(c).Wrap().Gap(16).AlignItems(ui.End).Children(build)
+	return e
 }
 
-// panel is program pr's panel on machine m. Another machine's programs
-// are only installed or updated there: their settings are the Hub's.
-func panel(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr client.Program, m onMachine) {
-	k := nui.Tok(c)
-	if w == nil || pr.ID == "" {
-		return
+// tall makes what stands in a row of the panel a finger's on a phone.
+func tall(p *page, e ui.Element) ui.Element {
+	if p.Phone {
+		e.Style(s.Height(44))
 	}
-	full := can(w, "full")
-	ui.Column(c.Key("panel-"+pr.ID)).Gap(0).Dividers(1, k.Hairline).MinWidth(0).Children(func() {
-		// The head: what it is, and what it misses under Paddock.
-		l, tip := limitLine(pr)
-		if !p.Phone || pr.Installed && l != "" {
-			ui.Column(c).Gap(2).Padding(12, 0).MinWidth(0).Children(func() {
-				if !p.Phone {
-					ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-						nui.Logo(c, pr.Icon, pr.Name, 26)
-						name := ui.Text(c, pr.Name).FontSize(17).FontWeight(700).TextColor(k.Text).SingleLine()
-						if pr.Installed && l == "" && tip != "" {
-							name.Tooltip(tip)
-						}
-					})
-				}
-				if pr.Installed && l != "" {
-					nui.Faint(c, l).Tooltip(tip)
-				}
-			})
-		}
-		installPart(c, p, st, w, pr, m, full)
-		if !pr.Installed || !m.here || !full {
-			return
-		}
-		cur := w.Defaults[pr.ID]
-		save := func(change func(d *client.AgentDefault)) { saveDefault(p, st, pr.ID, cur, change, nil) }
-		modelPart(c, p, st, w, pr, cur, save)
-		newPart(c, p, pr, cur, save)
-		d := draftOf(st, pr, cur)
-		toolsPart(c, p, st, w, pr, d)
-		morePart(c, p, st, w, pr, cur, d, save)
-		autosave(c, p, st, pr, cur, d)
-		for _, e := range []string{d.err, st.errs[pr.ID]} {
-			if e != "" {
-				ui.Row(c).Padding(10, 0).Children(func() { nui.ErrorText(c, e) })
+	return e
+}
+
+// head is what the program is, and what it misses under Paddock.
+func (d *panel) head() {
+	pr := d.pr
+	line, tip := limitLine(pr)
+	ui.Column().Style(s.Gap(2), s.Padding(12, 0), s.MinWidth(0)).Children(func() {
+		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+			nui.Logo(pr.Icon, pr.Name, 26)
+			name := ui.Text(pr.Name).Style(s.FontSize(17), s.FontWeight(700), s.TextColor(nui.Tok().Text), s.SingleLine(true))
+			if pr.Installed && line == "" && tip != "" {
+				name.Tooltip(tip)
 			}
+		})
+		if pr.Installed && line != "" {
+			nui.Faint(line).Style(s.AlignSelf(s.Start)).Tooltip(tip)
 		}
 	})
 }
 
-// saveDefault saves agent id's defaults as change makes them, from cur.
-func saveDefault(p *nui.Page, st *state, id string, cur client.AgentDefault, change func(d *client.AgentDefault), done func(error)) {
-	d := cur
-	change(&d)
-	delete(st.errs, id)
-	p.App.DoErr(func(ctx context.Context, s client.Source) error {
-		ops, ok := s.(client.SettingsAPI)
-		if !ok {
-			return client.ErrUnsupported
-		}
-		return ops.SetDefault(ctx, id, d)
-	}, func(err error) {
-		if err != nil {
-			st.errs[id] = nui.ErrText(err)
-		}
-		if done != nil {
-			done(err)
-		}
-	})
-}
-
-// installPart is the version, an update or install, and the other
-// machines that have it (one click shows them).
-func installPart(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr client.Program, m onMachine, full bool) {
-	k := nui.Tok(c)
-	part(c, p, "install", nui.T("Install"), "", "", func() {
-		ui.Row(c).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
+// install is the version, an update or install, and the other machines
+// that have it (one click shows them).
+func (d *panel) install() {
+	k, pr := nui.Tok(), d.pr
+	d.part(nui.T("Install"), "", false, func() {
+		ui.Row().Style(s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			if !pr.Installed {
-				ui.Text(c, nui.T("Not installed")).TextColor(k.Text3).SingleLine()
+				ui.Text(nui.T("Not installed")).Style(s.TextColor(k.Text3), s.SingleLine(true))
 			} else {
 				v := pr.Version
 				if v == "" {
 					v = "—"
 				}
-				ui.Text(c, v).Font(nui.Mono).TextColor(k.Text).SingleLine()
+				ui.Text(v).Style(s.Font(nui.Mono), s.TextColor(k.Text), s.SingleLine(true))
 				if pr.OutOfDate() {
-					nui.GoldChip(c, nui.T("Update to {0} or later", pr.MinVersion))
-				} else if pr.Latest != "" && pr.Version != "" && pr.Latest != pr.Version {
-					nui.GoldChip(c, nui.T("{0} available", pr.Latest))
+					nui.GoldChip(nui.T("Update to {0} or later", pr.MinVersion))
+				} else if newer(pr) {
+					nui.GoldChip(nui.T("{0} available", pr.Latest))
 				}
 			}
-			// A newer version than this machine has, and an installer.
-			update := pr.Installed && pr.Latest != "" && pr.Version != "" && pr.Latest != pr.Version && pr.Install != ""
+			update := pr.Installed && newer(pr)
 			if (!pr.Installed || update) && pr.Install != "" {
-				installButton(c, p, st, pr, m.dev(), update, !full)
+				d.installButton(update)
 			}
 		})
-		if others := alsoOn(m.ms, m.cur, pr.ID); len(others) > 0 {
-			ui.Row(c.Key("also")).Gap(2).AlignItems(ui.Center).MinWidth(0).Wrap().Children(func() {
-				nui.Faint(c, nui.T("Also on:")).SingleLine().Shrink(0)
-				for _, o := range others {
-					if nui.Btn(c.Key(o.ID), o.Name, "", nui.BtnGhost, nui.BtnXs).Clicked() {
-						machineChoiceOf(p.App).id = o.ID
-					}
-				}
+		others := d.others()
+		ui.Show(func() bool { return len(others.Get()) > 0 }, func() {
+			ui.Row().Style(s.Gap(2), s.Align(s.Center), s.MinWidth(0), s.Wrap(true)).Children(func() {
+				nui.Faint(nui.T("Also on:")).Style(s.SingleLine(true), s.NoShrink(true))
+				ui.For(others, func(o other) string { return o.id }, func(o other) {
+					nui.Btn(o.name, "", nui.BtnGhost, nui.BtnXs).OnClick(func() { pickedMachine(d.p.App).Set(o.id) })
+				})
 			})
-		}
+		})
 	})
 }
 
-// modelPart is the model or group new conversations start with. Claude
-// Code and Codex go through the quota pool always; another program has
-// its way first, its own sign-in or the pool, and how it is wired.
-func modelPart(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr client.Program, cur client.AgentDefault, save func(func(*client.AgentDefault))) {
-	id := pr.ID
+// other is another machine that has the program.
+type other struct{ id, name string }
+
+func (d *panel) others() *ui.Memo[[]other] {
+	return nui.PickList(d.p.Page, func(w *client.Workspace) []other {
+		var out []other
+		for _, o := range alsoOn(machines(w), d.at.dev, d.pr.ID) {
+			out = append(out, other{o.ID, o.Name})
+		}
+		return out
+	})
+}
+
+// model is the model or group new conversations start with. Claude Code
+// and Codex go through the quota pool always; another program has its way
+// first, its own sign-in or the pool, and how it is wired.
+func (d *panel) model() {
+	pooled := client.RoutesByModel(d.pr.ID)
 	sub := ""
-	if client.RoutesByModel(id) {
+	if pooled {
 		sub = nui.T("Through the quota pool")
 	}
-	part(c, p, "model", nui.T("Model"), sub, "", func() {
-		if !client.RoutesByModel(id) {
-			routeChoice(c, p, w, id, cur, save)
+	d.part(nui.T("Model"), sub, false, func() {
+		if !pooled {
+			d.routeChoice() // route.go
 		}
-		v := cur.Model
-		if fit(p, nui.ModelPicker(c, &v, defaultModels(w, id, cur), "", 280)).Changed() {
-			save(func(d *client.AgentDefault) { d.Model = v })
-		}
-		if client.RoutesByModel(id) {
-			nui.Faint(c, nui.T("New conversations start with this model or group. When an account runs out the pool moves to the next; accounts and groups are on the Quotas page."))
+		nui.ModelPicker(func() string { return d.cur().Model }, d.models(), "", 280, d.setModel)
+		if pooled {
+			nui.Faint(nui.T("New conversations start with this model or group. When an account runs out the pool moves to the next; accounts are on the Quotas page, groups on the Routing page."))
 			return
 		}
-		wiringLine(c, p, st, pr, wayOf(cur, id))
+		d.wiring()
 	})
 }
 
-// wiring is how a program is set up (AgentSetup), read when its panel
-// shows.
-type wiring struct {
-	busy, loaded bool
-	v            *client.AgentSetup
+// models are those the default can be; setModel makes one it.
+func (d *panel) models() *ui.Memo[[]client.ModelInfo] {
+	return nui.PickList(d.p.Page, func(w *client.Workspace) []client.ModelInfo { return defaultModels(w, d.pr.ID, d.cur()) })
 }
 
-func wiringOf(p *nui.Page, st *state, id string) *wiring {
-	wr := st.wiring[id]
-	if wr == nil {
-		wr = &wiring{}
-		st.wiring[id] = wr
-	}
-	if wr.loaded || wr.busy {
-		return wr
-	}
-	ops, ok := p.App.Backend().Source().(client.LocalAgents)
-	if !ok {
-		wr.loaded = true
-		return wr
-	}
-	wr.busy = true
-	p.App.Background(func() {
-		v, err := ops.AgentSetup(context.Background(), id)
-		p.App.Update(func() {
-			wr.busy, wr.loaded = false, true
-			if err == nil {
-				wr.v = v
-			}
-		})
-	})
-	return wr
+func (d *panel) setModel(v string) { d.save(func(x *client.AgentDefault) { x.Model = v }) }
+func (d *panel) setMode(v string)  { d.save(func(x *client.AgentDefault) { x.Mode = v }) }
+func (d *panel) setEffort(v string) {
+	d.save(func(x *client.AgentDefault) { x.Effort = v })
 }
 
-// wiringLine says how a program other than Claude Code and Codex is
-// wired: not yet to the pool it is to use, or still to the pool it left
-// (the 恢复 of PLAN-0.0.23 A5, with what putting it back does); and Set up,
-// the sheet that wires it.
-func wiringLine(c *ui.Context, p *nui.Page, st *state, pr client.Program, way string) {
-	id := pr.ID
-	wr := wiringOf(p, st, id)
-	v := wr.v
-	ui.Row(c).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-		switch {
-		case v == nil:
-		case way == wayPool && v.Wireable && !v.Gateway:
-			nui.Faint(c, nui.T("Not wired to the pool yet"))
-		case way == wayPool && !v.Wireable && v.Note != "":
-			nui.Faint(c, v.Note)
-		case way == wayDirect && v.Wired:
-			nui.Faint(c, restoreLine(v.Restore))
-			if fit(p, nui.Btn(c, nui.T("Put back"), "", nui.BtnDefault, nui.BtnSm)).Disabled(wr.busy).Clicked() && !wr.busy {
-				putBack(p, st, wr, id)
-			}
-		}
-		if fit(p, nui.Btn(c, nui.T("Set up"), "", nui.BtnDefault, nui.BtnSm)).Clicked() {
-			openSetup(st, id)
-		}
-	})
-}
-
-// restoreLine is what putting a wiring back does, by AgentSetup.Restore.
-func restoreLine(state string) string {
-	switch state {
-	case "safe":
-		return nui.T("Its settings still point at the pool; putting them back restores them as they were")
-	case "changed":
-		return nui.T("Its settings still point at the pool and were changed since; only Paddock's part goes back")
-	case "incomplete":
-		return nui.T("Its settings still point at the pool; Paddock's record is incomplete, so only its part goes back")
+// drop is a dropdown of the panel, its first choice the agent's own.
+func (d *panel) drop(value func() string, first string, choices [][2]string, set func(string)) ui.Element {
+	opts := []nui.Option{{Value: "", Label: first}}
+	for _, c := range choices {
+		opts = append(opts, nui.Option{Value: c[0], Label: c[1]})
 	}
-	return nui.T("Its settings still point at the pool")
+	at := ui.Untrack(value) // one Paddock does not know shows as it is
+	return fit(d.p, nui.Dropdown(value, opts, nui.DropdownOpts{Placeholder: at, Field: d.p.Phone}, set))
 }
 
-// putBack is 恢复: Paddock's wiring of the program's settings put back.
-func putBack(p *nui.Page, st *state, wr *wiring, id string) {
-	ops, ok := p.App.Backend().Source().(client.LocalAgents)
-	if !ok {
-		st.errs[id] = nui.ErrText(client.ErrUnsupported)
-		return
+// named are the program's own choices, in the page's words.
+func named(xs [][2]string) [][2]string {
+	out := make([][2]string, 0, len(xs))
+	for _, x := range xs {
+		out = append(out, [2]string{x[0], nui.AgentChoice(x[0], x[1])})
 	}
-	wr.busy = true
-	p.App.Background(func() {
-		v, err := ops.SetUpAgent(context.Background(), id, "restore", "")
-		p.App.Update(func() {
-			wr.busy = false
-			if err != nil {
-				st.errs[id] = nui.ErrText(err)
-				return
-			}
-			wr.v = v
-			p.App.Refresh()
-		})
-	})
+	return out
 }
 
-// newPart is what a new conversation starts with besides its model: its
+// fresh is what a new conversation starts with besides its model: its
 // permissions and reasoning effort, from the lists the program reported.
-func newPart(c *ui.Context, p *nui.Page, pr client.Program, cur client.AgentDefault, save func(func(*client.AgentDefault))) {
+func (d *panel) fresh() {
+	pr := d.pr
 	modes, efforts := modesOf(pr), effortsOf(pr)
-	offer := pr.UserDefaultMode == "bypassPermissions" && cur.Mode == ""
-	if len(modes) == 0 && len(efforts) == 0 && !offer {
+	bypass := pr.UserDefaultMode == "bypassPermissions"
+	if len(modes) == 0 && len(efforts) == 0 && !bypass {
 		return
 	}
-	note := ""
-	if pr.Tunable.Unverified {
-		note = pr.Name
-	}
-	part(c, p, "new", nui.T("For new conversations"), nui.T("Each conversation can change them"), note, func() {
-		if offer {
+	d.part(nui.T("For new conversations"), nui.T("Each conversation can change them"), pr.Tunable.Unverified, func() {
+		if bypass {
 			// Not inherited: offered once; either answer is kept as the
 			// default mode, which hides this.
-			ui.Row(c).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, nui.T("Your Claude Code defaults to bypass. Paddock asks before changes.")).FontSize(nui.FSSm).TextColor(nui.Tok(c).Text2)
-				if nui.Btn(c, nui.T("Use bypass here too"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-					save(func(d *client.AgentDefault) { d.Mode = "bypassPermissions" })
-				}
-				if nui.Btn(c, nui.T("Dismiss"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-					save(func(d *client.AgentDefault) { d.Mode = "default" })
-				}
+			ui.Show(func() bool { return d.cur().Mode == "" }, func() {
+				ui.Row().Style(s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					ui.Text(nui.T("Your Claude Code defaults to bypass. Paddock asks before changes.")).Style(s.FontSize(nui.FSSm), s.TextColor(nui.Tok().Text2))
+					nui.Btn(nui.T("Use bypass here too"), "", nui.BtnDefault, nui.BtnSm).OnClick(func() { d.setMode("bypassPermissions") })
+					nui.Btn(nui.T("Dismiss"), "", nui.BtnDefault, nui.BtnSm).OnClick(func() { d.setMode("default") })
+				})
 			})
 		}
-		fields(c, p, func() {
+		// Labelled controls, wrapping.
+		row := ui.Row().Style(s.Wrap(true), s.Gap(16), s.Align(s.End))
+		field := func(label string, control func()) {
+			ui.Column().Style(s.Gap(4), s.MinWidth(0)).Children(func() {
+				nui.SectLabel(label)
+				control()
+			})
+		}
+		row.Children(func() {
 			if len(modes) > 0 {
-				editorField(c, p, nui.T("Permissions"), "", func() {
-					opts := []nui.Option{{Value: "", Label: nui.T("Agent's default")}}
-					for _, m := range modes {
-						opts = append(opts, nui.Option{Value: m[0], Label: nui.AgentChoice(m[0], m[1])})
-					}
-					v := cur.Mode
-					if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v, Field: p.Phone})).Changed() {
-						save(func(d *client.AgentDefault) { d.Mode = v })
-					}
+				field(nui.T("Permissions"), func() {
+					d.drop(func() string { return d.cur().Mode }, nui.T("Agent's default"), named(modes), d.setMode)
 				})
 			}
 			if len(efforts) > 0 {
-				editorField(c, p, nui.T("Reasoning effort"), "", func() {
-					opts := []nui.Option{{Value: "", Label: nui.T("Default")}}
-					for _, e := range efforts {
-						opts = append(opts, nui.Option{Value: e[0], Label: nui.AgentChoice(e[0], e[1])})
-					}
-					v := cur.Effort
-					if fit(p, nui.Dropdown(c, &v, opts, nui.DropdownOpts{Placeholder: v, Field: p.Phone})).Changed() {
-						save(func(d *client.AgentDefault) { d.Effort = v })
-					}
+				field(nui.T("Reasoning effort"), func() {
+					d.drop(func() string { return d.cur().Effort }, nui.T("Default"), named(efforts), d.setEffort)
 				})
 			}
 		})
 	})
 }
 
-// toolsPart is the program's tools, one line each with Change: the tools
-// it runs without asking and those it never uses (edited in place), and
-// the team tools and MCP servers it is given from Extensions.
-func toolsPart(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, pr client.Program, d *draft) {
-	k := nui.Tok(c)
-	note := ""
-	if pr.Tunable.Unverified && pr.Tunable.Tools {
-		note = pr.Name
-	}
-	line := func(key, label, value string, open bool, change func()) {
-		r := ui.Row(c.Key(key)).Gap(10).MinWidth(0).AlignItems(ui.Center)
-		if p.Phone {
-			r.MinHeight(44)
-		}
-		r.Children(func() {
-			ui.Text(c, label).FontSize(nui.FSSm).TextColor(k.Text2).Width(110).Shrink(0).SingleLine()
-			ui.Text(c, value).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(value)
-			label := nui.T("Change")
-			if open {
-				label = nui.T("Done")
-			}
-			b := nui.Btn(c, label, "", nui.BtnDefault, nui.BtnXs).Shrink(0)
-			if p.Phone {
-				b.Height(44)
-			}
-			if b.Clicked() {
-				change()
-			}
+// tools is the program's tools, one line each with Change: the tools it
+// runs without asking and those it never uses (edited in place), and the
+// team tools and MCP servers it is given from Extensions.
+func (d *panel) tools() {
+	k, pr := nui.Tok(), d.pr
+	line := func(label string, value, button func() string, change func()) {
+		ui.Row().Style(s.Gap(10), s.MinWidth(0), s.Align(s.Center)).Children(func() {
+			ui.Text(label).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text2), s.Width(110), s.NoShrink(true), s.SingleLine(true))
+			ui.Text(value).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text), s.SingleLine(true), s.Shrink(1), s.MinWidth(0)).Tooltip(value)
+			ui.Spacer()
+			nui.Btn(button, "", nui.BtnDefault, nui.BtnXs).Style(s.NoShrink(true)).OnClick(change)
 		})
 	}
-	list := func(xs []string) string {
-		if len(xs) == 0 {
-			return nui.T("None set")
-		}
-		return strings.Join(xs, " · ")
-	}
-	part(c, p, "tools", nui.T("Tools"), "", note, func() {
-		if pr.Tunable.Tools {
-			for _, t := range []struct {
-				key, label, hint string
-				list             *[]string
-				typed            *string
-			}{
-				{"allow", nui.T("Allowed without asking"), nui.T("A tool or rule, such as Bash(git diff:*) or WebSearch"), &d.allow, &d.allowIn},
-				{"deny", nui.T("Never used"), nui.T("A tool or rule, such as Edit or Bash(rm *)"), &d.deny, &d.denyIn},
-			} {
-				ek := pr.ID + "/" + t.key
-				open := st.edit[ek]
-				line(t.key, t.label, list(*t.list), open, func() { st.edit[ek] = !open })
-				if open {
-					ui.Column(c.Key(t.key + "-edit")).Children(func() { chipList(c, p, t.list, t.typed, t.hint) })
+	d.part(nui.T("Tools"), "", pr.Tunable.Unverified && pr.Tunable.Tools, func() {
+		rules := func(label, hint string, part func(x *draft) *list) {
+			open := ui.NewSignal(false)
+			at := func() list { x := d.form.Get(); return *part(&x) }
+			line(label, func() string { return said(at()) }, func() string {
+				if open.Get() {
+					return nui.T("Done")
 				}
-			}
+				return nui.T("Change")
+			}, func() { open.Set(!open.Peek()) })
+			ui.Show(open, func() { d.chips(hint, at, func(l list) { d.form.Edit(func(x *draft) { *part(x) = l }) }) })
 		}
+		if pr.Tunable.Tools {
+			rules(nui.T("Allowed without asking"), nui.T("A tool or rule, such as Bash(git diff:*) or WebSearch"), func(x *draft) *list { return &x.allow })
+			rules(nui.T("Never used"), nui.T("A tool or rule, such as Edit or Bash(rm *)"), func(x *draft) *list { return &x.deny })
+		}
+		n := d.servers()
+		line(nui.T("Team tools & MCP"), func() string { return nui.T("{0} from Extensions", n.Get()) }, func() string { return nui.T("Change") }, func() { d.p.Go("/library") })
+	})
+}
+
+// said is a list of rules in a line.
+func said(l list) string {
+	if l == "" {
+		return nui.T("None set")
+	}
+	return strings.Join(l.items(), " · ")
+}
+
+// servers is how many MCP servers it is given from Extensions.
+func (d *panel) servers() *ui.Memo[int] {
+	return nui.Pick(d.p.Page, func(w *client.Workspace) int {
 		n := 0
 		for _, it := range w.Library {
-			if it.Kind == "mcp" && slices.Contains(it.Targets, pr.ID) {
+			if it.Kind == "mcp" && slices.Contains(it.Targets, d.pr.ID) {
 				n++
 			}
 		}
-		line("mcp", nui.T("Team tools & MCP"), nui.T("{0} from Extensions", n), false, func() { p.Go("/library") })
+		return n
+	})
+}
+
+// adder is a box that adds an entry to a list, by its button or Enter.
+func (d *panel) adder(hint string, at func() list, set func(list)) {
+	typed := ui.NewSignal("")
+	add := func() {
+		set(at().add(typed.Peek()))
+		typed.Set("")
+	}
+	ui.Row().Style(s.Gap(6)).Children(func() {
+		in := nui.TextBox(typed, hint).OnSubmit(add)
+		d.form.Watch(in)
+		tall(d.p, in.Style(s.Grow(1), s.MinWidth(0), s.Font(nui.Mono)))
+		tall(d.p, nui.Btn(nui.T("Add"), "", nui.BtnDefault, nui.BtnSm)).Disabled(func() bool { return strings.TrimSpace(typed.Get()) == "" }).OnClick(add)
+	})
+}
+
+// chips edits a list of short entries (tool rules): each a chip with its
+// remove button, and a box to add one.
+func (d *panel) chips(hint string, at func() list, set func(list)) {
+	h := float32(24)
+	if d.p.Phone {
+		h = 44
+	}
+	ui.Column().Style(s.Gap(6), s.Width(520), s.MaxWidth(s.Fill)).Children(func() {
+		ui.Show(func() bool { return at() != "" }, func() {
+			ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
+				ui.For(func() []string { return at().items() }, func(x string) string { return x }, func(x string) {
+					kit.Well(ui.Row().Style(s.Height(h), s.Padding(0, 4, 0, 8), s.Gap(4), s.Align(s.Center)), nui.RTag).Children(func() {
+						ui.Text(x).Style(s.Font(nui.Mono), s.FontSize(nui.FSSm), s.TextColor(nui.Tok().Text), s.SingleLine(true))
+						nui.IconBtn("xmark", nui.T("Remove {0}", x), 10).OnClick(func() { set(at().without(x)) })
+					})
+				})
+			})
+		})
+		d.adder(hint, at, set)
 	})
 }

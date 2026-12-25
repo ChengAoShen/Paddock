@@ -9,6 +9,7 @@ import (
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // recorder is a Hub that keeps what the menu sent it.
@@ -42,31 +43,26 @@ func (r *recorder) Prompt(ctx context.Context, id string, in client.PromptInput)
 
 func recApp(t *testing.T) (*nui.App, *recorder) {
 	t.Helper()
-	nui.SetLang("en")
 	r := &recorder{Mock: sample.New(false)}
-	b := nui.NewSourceBackend(r, nui.Platform{Sample: true, ShellVersion: "test"})
-	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
-	t.Cleanup(func() { a.Close(); b.Close() })
+	a, _ := nuitest.App(t, r, "en", "/settings")
 	return a, r
 }
 
-// What the old start page started, the More options start again: a
-// branch, a goal, a reviewer and an advisor, a pipeline, a saved
-// template; folded, one agent as before. There is no team shape to
-// choose: a team grows from one agent (or starts from a template).
+// What the task's options start: a branch, a goal, a reviewer and an
+// advisor, a pipeline, a saved template; untouched, one agent.
 func TestMoreOptionsPlan(t *testing.T) {
 	a, r := recApp(t)
 	w := a.Workspace()
 	dir := DefaultProject(w)
-	prog := DefaultMember(w, "").Program
+	prog, lead := DefaultMember(w, "").Program, DefaultMember(w, "")
 
-	l, err := plan(a, w, dir, prog, "fix it", nil)
+	l, err := plan(a, w, dir, lead, "fix it", more{})
 	if err != nil || l.task == nil || len(l.task.Members) != 1 || l.task.Template != kSolo || l.task.Branch != "" {
 		t.Fatalf("folded: %+v %v", l.task, err)
 	}
 
-	x := &more{branch: " feature ", review: true, advisor: true}
-	l, err = plan(a, w, dir, prog, "build it", x)
+	x := more{branch: " feature ", review: true, advisor: true}
+	l, err = plan(a, w, dir, lead, "build it", x)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,10 +75,10 @@ func TestMoreOptionsPlan(t *testing.T) {
 	}
 
 	// A goal: the prompt is the goal, set once the agent starts.
-	if _, err := plan(a, w, dir, prog, "", &more{goal: true}); err == nil {
+	if _, err := plan(a, w, dir, lead, "", more{goal: true}); err == nil {
 		t.Fatal("a goal with nothing said started")
 	}
-	l, err = plan(a, w, dir, prog, "tests pass", &more{goal: true, check: "go test ./..."})
+	l, err = plan(a, w, dir, lead, "tests pass", more{goal: true, check: "go test ./..."})
 	if err != nil || l.goal != "tests pass" || l.check != "go test ./..." || l.task.Prompt != "" {
 		t.Fatalf("goal: %+v %v", l, err)
 	}
@@ -98,9 +94,9 @@ func TestMoreOptionsPlan(t *testing.T) {
 	}
 
 	// Files go with the first message.
-	x = &more{}
-	x.ats.Add(nui.NewAttachment("notes.txt", []byte("hello")))
-	l, err = plan(a, w, dir, prog, "read this", x)
+	x = more{}
+	x.ats = []nui.Attachment{nui.NewAttachment("notes.txt", []byte("hello"))}
+	l, err = plan(a, w, dir, lead, "read this", x)
 	if err != nil || l.first == nil || len(l.first.Files) != 1 || l.first.Text != "read this" {
 		t.Fatalf("files: %+v %v", l.first, err)
 	}
@@ -110,10 +106,10 @@ func TestMoreOptionsPlan(t *testing.T) {
 	}
 
 	// A pipeline: the four stages, started as a workflow.
-	if _, err := plan(a, w, dir, prog, "", &more{shape: kPipeline}); err == nil {
+	if _, err := plan(a, w, dir, lead, "", more{shape: kPipeline}); err == nil {
 		t.Fatal("a pipeline with no task started")
 	}
-	l, err = plan(a, w, dir, prog, "ship it", &more{shape: kPipeline, branch: "dev"})
+	l, err = plan(a, w, dir, lead, "ship it", more{shape: kPipeline, branch: "dev"})
 	if err != nil || l.flow == nil || len(l.flow.Stages) != 4 || l.flow.Branch != "dev" || l.flow.Kind != client.WorkflowPipeline {
 		t.Fatalf("pipeline: %+v %v", l.flow, err)
 	}
@@ -124,83 +120,126 @@ func TestMoreOptionsPlan(t *testing.T) {
 
 	// A saved team template.
 	id := SaveTemplate(a, "Pair", []TemplateAgent{{Member: client.Member{Program: prog}}, {Member: client.Member{Program: prog}}}, nil)
-	l, err = plan(a, w, dir, prog, "go", &more{tpl: id})
+	l, err = plan(a, w, dir, lead, "go", more{tpl: id})
 	if err != nil || len(l.task.Members) != 2 || l.task.Template != kLeadWorkers {
 		t.Fatalf("template: %+v %v", l.task, err)
 	}
 }
 
-// The menu stays small: More options is folded, its fields show once it
-// is opened. A saved template's ⋯ renames and deletes it.
+// Each way to do a task starts its own team, run as the form's agent does.
+func TestHowStarts(t *testing.T) {
+	a, _ := recApp(t)
+	w := a.Workspace()
+	lead := DefaultMember(w, "codex")
+	lead.Model, lead.Effort, lead.Mode, lead.Device = "gpt-x", "high", "plan", "build-server"
+	for _, c := range []struct {
+		shape, tmpl string
+		x           more
+		agents      int
+	}{
+		{kSolo, "solo", more{}, 1},
+		{kLeadWorkers, "lead-workers", more{}, 3},
+		{kLeadWorkers, "lead-workers", more{count: 4}, 5},
+		{kVariants, "variants", more{count: 3}, 4},
+		{kAdvised, "solo", more{}, 1},
+	} {
+		c.x.how(c.shape)
+		l, err := plan(a, w, "/p", lead, "do it", c.x)
+		if err != nil || l.task == nil || l.task.Template != c.tmpl || len(l.task.Members) != c.agents {
+			t.Fatalf("%s: %+v %v", c.shape, l.task, err)
+		}
+		if (l.task.Advisor != nil) != (c.shape == kAdvised) {
+			t.Errorf("%s: advisor %+v", c.shape, l.task.Advisor)
+		}
+		for i, m := range l.task.Members {
+			want := lead
+			if want.Role = client.RoleWorker; i == 0 {
+				want.Role = client.RoleLead
+			}
+			if m != want {
+				t.Errorf("%s: agent %d is %+v, want %+v", c.shape, i, m, want)
+			}
+		}
+	}
+	for _, shape := range []string{kLeadWorkers, kVariants, kPipeline} {
+		if _, err := plan(a, w, "/p", lead, "", more{shape: shape}); err == nil {
+			t.Errorf("%s started with nothing to do", shape)
+		}
+	}
+	// The advisor that came with a way goes with it.
+	x := more{}
+	x.how(kAdvised)
+	x = x.pruned(a)
+	if x.how(kSolo); x.pruned(a).advisor {
+		t.Error("the advisor stayed after One agent was chosen")
+	}
+}
+
+// A template chosen fills the task: its lead's program, its team by their
+// names, what each does, its advisor with its model.
+func TestTemplateFillsTheTask(t *testing.T) {
+	a, r := recApp(t)
+	id := SaveTemplate(a, "Crew", []TemplateAgent{
+		{Member: client.Member{Program: "codex", Model: "gpt-6.2-sol"}, Name: "Boss", Duty: "Runs it"},
+		{Member: client.Member{Program: "claude", Role: client.RoleReviewer}, Name: "Check"},
+	}, &client.AdvisorSpec{Program: "claude", Model: "opus"})
+	tt := nuitest.Window(t, a.View, 1440, 900)
+	a.OpenNew(nui.NewAt{Prompt: "ship it"})
+	nuitest.Settle(tt)
+	nuitest.Click(t, tt, "Use a template")
+	nuitest.Want(t, tt, "A lead with members", "Several versions", "With an advisor", "Pipeline", "Your templates", "Crew", "Paste a shared template…")
+	nuitest.Click(t, tt, "Crew")
+	nuitest.Want(t, tt, "Boss · Check · Advisor", "Codex")
+	nuitest.Click(t, tt, "Start")
+	nt := r.task
+	if nt == nil || len(nt.Members) != 2 || nt.Members[0].Program != "codex" || nt.Members[0].Name != "Boss" || nt.Members[1].Name != "Check" ||
+		nt.Members[1].Role != client.RoleReviewer || nt.Advisor == nil || nt.Advisor.Model != "opus" {
+		t.Fatalf("started %+v", nt)
+	}
+	if nt.Prompt != "ship it\n\nWho does what:\n- Boss: Runs it" {
+		t.Errorf("the prompt is %q", nt.Prompt)
+	}
+	if findPreset(a, id) == nil {
+		t.Error("the template is gone")
+	}
+}
+
+// The form stays small: More is folded, its fields show once it is opened,
+// and folded again it says how many are set. A saved template's ⋯ renames
+// and deletes it.
 func TestMoreOptionsFolded(t *testing.T) {
 	a, _ := recApp(t)
 	id := SaveTemplate(a, "Pair", []TemplateAgent{{Member: client.Member{Program: "claude"}}, {Member: client.Member{Program: "claude"}}}, nil)
-	tt := ui.NewTester(a.View, 1200, 900)
-	tt.Frame()
+	tt := nuitest.Window(t, a.View, 1200, 900)
 	a.OpenNew(nui.NewAt{})
-	for range 3 {
-		tt.Frame()
-	}
-	if !IsOpen(a) {
-		t.Fatal("menu not open")
-	}
-	// The template's ⋯: rename.
-	if err := tt.Click("More: Pair"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	tt.Frame()
-	if err := tt.Click("Rename…"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	tt.Frame()
-	menuOf(a).name = "Trio"
-	tt.Frame()
-	if err := tt.Click("Save"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if p := findPreset(a, id); p == nil || p.Name != "Trio" {
-		t.Fatalf("not renamed: %+v", p)
-	}
+	nuitest.Settle(tt)
+	nuitest.Gone(t, tt, "Branch (optional)", "Add an advisor", "Deadline (optional)")
+	nuitest.Click(t, tt, "More options")
+	nuitest.Want(t, tt, "Branch (optional)", "Work toward a goal", "Add a review", "Add an advisor", "Attach images or files", "Deadline (optional)", "Runs with")
+	nuitest.Click(t, tt, "Add a review", "Add an advisor", "More options")
+	nuitest.Want(t, tt, "· 2")
 
-	if err := tt.Click("New conversation"); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		tt.Frame()
-	}
-	if tt.HasText("Branch (optional)") || tt.HasText("Add an advisor") {
-		t.Fatalf("More options is not folded: %q", tt.Texts())
-	}
-	if err := tt.Click("More options"); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		tt.Frame()
-	}
-	for _, s := range []string{"Branch (optional)", "Work toward a goal", "Add a review", "Add an advisor", "Attach images or files", "Template"} {
-		if !tt.HasText(s) {
-			t.Errorf("no %q: %q", s, tt.Texts())
-		}
-	}
-
-	// Back at the list, the template's ⋯ deletes it.
-	if err := tt.Click("Back"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.Click("More: Trio"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	tt.Frame()
-	if err := tt.Click("Delete template"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	for range 2 {
-		tt.Frame()
-	}
+	nuitest.Click(t, tt, "Use a template", "More: Pair", "Rename…")
+	rename(t, tt, a, id)
+	nuitest.Click(t, tt, "More: Trio", "Delete template")
 	if findPreset(a, id) != nil {
 		t.Fatal("the ⋯'s Delete template did not delete it")
+	}
+	nuitest.Gone(t, tt, "Trio")
+}
+
+// rename types Trio in the field open on the template id, and saves it.
+func rename(t *testing.T, tt *ui.Tester, a *nui.App, id string) {
+	t.Helper()
+	if !tt.Focused("Template name") {
+		t.Fatalf("the name is not being edited: %q", tt.Texts())
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("Trio")
+	nuitest.Settle(tt)
+	nuitest.Click(t, tt, "Save")
+	if p := findPreset(a, id); p == nil || p.Name != "Trio" {
+		t.Fatalf("not renamed: %+v", p)
 	}
 }
 
@@ -208,14 +247,13 @@ func TestMoreOptionsFolded(t *testing.T) {
 // app's language, not an English line in a Chinese conversation.
 func TestMoreOptionsTeamFilesZh(t *testing.T) {
 	a, _ := recApp(t)
-	nui.SetLang("zh")
-	t.Cleanup(func() { nui.SetLang("en") })
+	nuitest.SetLang(t, "zh")
 	w := a.Workspace()
 	prog := DefaultMember(w, "").Program
 	id := SaveTemplate(a, "Pair", []TemplateAgent{{Member: client.Member{Program: prog}}, {Member: client.Member{Program: prog}}}, nil)
-	x := &more{tpl: id}
-	x.ats.Add(nui.NewAttachment("notes.txt", []byte("hello")))
-	l, err := plan(a, w, DefaultProject(w), DefaultMember(w, "").Program, "做吧", x)
+	x := more{tpl: id}
+	x.ats = []nui.Attachment{nui.NewAttachment("notes.txt", []byte("hello"))}
+	l, err := plan(a, w, DefaultProject(w), DefaultMember(w, ""), "做吧", x)
 	if err != nil || l.first == nil || len(l.first.Files) != 1 {
 		t.Fatalf("team files: %+v %v", l.first, err)
 	}
@@ -229,19 +267,21 @@ func TestMoreOptionsTeamFilesZh(t *testing.T) {
 func TestMoreOptionsHiddenCleared(t *testing.T) {
 	a, _ := recApp(t)
 	w := a.Workspace()
-	dir, prog := DefaultProject(w), DefaultMember(w, "").Program
+	dir, lead := DefaultProject(w), DefaultMember(w, "")
+	prog := lead.Program
 
 	// A goal, then the team becomes a pipeline: the goal goes; so do the
 	// review and the advisor.
-	x := &more{goal: true, check: "make test", review: true, advisor: true}
-	if n := x.count(a); n != 3 {
+	x := more{goal: true, check: "make test", review: true, advisor: true}
+	if n := x.set(a); n != 3 {
 		t.Fatalf("solo count %d", n)
 	}
 	x.shape = kPipeline
-	if n := x.count(a); n != 1 || x.goal || x.check != "" || x.review || x.advisor {
+	x = x.pruned(a)
+	if n := x.set(a); n != 0 || x.goal || x.check != "" || x.review || x.advisor {
 		t.Fatalf("pipeline kept hidden options: %d %+v", n, x)
 	}
-	l, err := plan(a, w, dir, prog, "ship", x)
+	l, err := plan(a, w, dir, lead, "ship", x)
 	if err != nil || l.flow == nil || l.goal != "" {
 		t.Fatalf("pipeline plan %+v %v", l, err)
 	}
@@ -249,14 +289,15 @@ func TestMoreOptionsHiddenCleared(t *testing.T) {
 	// A pipeline, then a template: the pipeline goes (the template says
 	// who works).
 	id := SaveTemplate(a, "Pair", []TemplateAgent{{Member: client.Member{Program: prog}}, {Member: client.Member{Program: prog}}}, nil)
-	x = &more{shape: kPipeline, goal: true}
+	x = more{shape: kPipeline, goal: true}
 	x.tpl = id
-	if n := x.count(a); n != 1 || x.shape != "" || x.goal {
+	x = x.pruned(a)
+	if n := x.set(a); n != 0 || x.shape != "" || x.goal {
 		t.Fatalf("template kept hidden options: %d %+v", n, x)
 	}
 	// A template since deleted is none.
-	x = &more{tpl: "gone"}
-	if n := x.count(a); n != 0 || x.tpl != "" {
+	x = more{tpl: "gone"}.pruned(a)
+	if n := x.set(a); n != 0 || x.tpl != "" {
 		t.Fatalf("a deleted template counted: %d %+v", n, x)
 	}
 }
@@ -283,25 +324,19 @@ func (g *goalFails) ControlGoal(ctx context.Context, id, action, objective strin
 // Start again after the goal failed reuses the conversation it made, not
 // a second: through the menu's own Start, as its button does.
 func TestStartRetryAfterGoalFailure(t *testing.T) {
-	nui.SetLang("en")
 	g := &goalFails{recorder: &recorder{Mock: sample.New(false)}}
-	b := nui.NewSourceBackend(g, nui.Platform{Sample: true, ShellVersion: "test"})
-	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
-	t.Cleanup(func() { a.Close(); b.Close() })
-	w := a.Workspace()
-	var s Menu
-	s.Open()
-	s.proj, s.prog, s.prompt = DefaultProject(w), DefaultMember(w, "").Program, "tests pass"
-	s.x.goal = true
+	a, _ := nuitest.App(t, g, "en", "/settings")
+	m := newMenu(pageOf(t, a), nui.NewAt{Prompt: "tests pass"}, Hooks{}, func() {})
+	m.x.edit(func(x *more) { x.goal = true })
 	try := func() (string, error) {
 		var id string
 		var serr error
-		s.startConv(a, w, func(i string, e error) { s.busy = false; id, serr = i, e })
+		m.startConv(func(i string, e error) { m.busy.Set(false); id, serr = i, e })
 		return id, serr
 	}
 	id1, err := try()
-	if err == nil || id1 == "" || s.made.id != id1 || s.made.goal {
-		t.Fatalf("first start: %q %v %+v", id1, err, s.made)
+	if err == nil || id1 == "" || m.made.id != id1 || m.made.goal {
+		t.Fatalf("first start: %q %v %+v", id1, err, m.made)
 	}
 	id2, err := try()
 	if err != nil || id2 != id1 {
@@ -312,7 +347,7 @@ func TestStartRetryAfterGoalFailure(t *testing.T) {
 	}
 	// Another program is another conversation, not the one made.
 	g.goals = 0
-	s.made = made{key: "elsewhere", id: id1}
+	m.made = made{key: "elsewhere", id: id1}
 	if _, err := try(); err == nil {
 		t.Fatal("the goal did not fail again")
 	}

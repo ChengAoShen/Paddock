@@ -86,7 +86,7 @@ func imageConversation(t *testing.T, phone bool) *nui.App {
 
 func TestImageGallery(t *testing.T) {
 	a := imageConversation(t, false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	frames(tt, 4)
 	click := func(label string) {
 		t.Helper()
@@ -98,22 +98,25 @@ func TestImageGallery(t *testing.T) {
 	if tt.HasText("Read screen-1.png") {
 		t.Fatal("individual calls visible in the folded group")
 	}
+	set := func() []kit.ViewerItem {
+		return conversationImages(showing(t, a, "a-frontend").p, showing(t, a, "a-frontend").tl.Peek().all, a.Workspace()).items
+	}
 	click("Image")
 	st := pageStateOf(a).states["a-frontend"]
 	// The fixture's eight reads show three pictures (the same bytes under
 	// other hashes): the viewer shows each picture once.
-	if len(st.vset.items) != 3 {
-		t.Fatalf("dialog includes %d images, want 3", len(st.vset.items))
+	if len(set()) != 3 {
+		t.Fatalf("dialog includes %d images, want 3", len(set()))
 	}
-	before := kit.ViewerIndex(st.vset.items, st.viewer.Ref)
+	before := kit.ViewerIndex(set(), st.viewer.Ref())
 	tt.Key(0, ui.KeyRight)
 	frames(tt, 2)
-	if kit.ViewerIndex(st.vset.items, st.viewer.Ref) != before+1 {
-		t.Fatalf("right arrow moved from %d to %d", before, kit.ViewerIndex(st.vset.items, st.viewer.Ref))
+	if kit.ViewerIndex(set(), st.viewer.Ref()) != before+1 {
+		t.Fatalf("right arrow moved from %d to %d", before, kit.ViewerIndex(set(), st.viewer.Ref()))
 	}
 	click("Previous image")
-	if kit.ViewerIndex(st.vset.items, st.viewer.Ref) != before {
-		t.Fatalf("previous button moved to %d, want %d", kit.ViewerIndex(st.vset.items, st.viewer.Ref), before)
+	if kit.ViewerIndex(set(), st.viewer.Ref()) != before {
+		t.Fatalf("previous button moved to %d, want %d", kit.ViewerIndex(set(), st.viewer.Ref()), before)
 	}
 	tt.Key(0, ui.KeyEscape)
 	frames(tt, 2)
@@ -155,7 +158,7 @@ func TestImageConversationShots(t *testing.T) {
 			if v.phone {
 				view = a.PhoneView("/session/a-frontend")
 			}
-			tt := ui.NewTester(view, v.w, v.h)
+			tt := window(t, view, float32(v.w), float32(v.h))
 			if v.phone {
 				tt.SetInsets(47, 0, 34, 0)
 			}
@@ -172,9 +175,9 @@ func TestImageConversationShots(t *testing.T) {
 				t.Fatalf("viewer viewport missing or too small: %+v", r)
 			}
 			if v.phone {
-				tt.Pinch(r.X+r.W/2, r.Y+r.H/2, 2.5)
+				tt.Pinch(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 2.5)
 			} else {
-				tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, -250)
+				tt.Scroll(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, -250)
 			}
 			frames(tt, 2)
 			if pageStateOf(a).states["a-frontend"].viewer.Scale() == 0 {
@@ -184,9 +187,9 @@ func TestImageConversationShots(t *testing.T) {
 			st := pageStateOf(a).states["a-frontend"]
 			x, y := r.X+r.W/2, r.Y+r.H/2
 			before, _ := st.viewer.Pan()
-			tt.Press(x, y)
-			tt.Move(x+60, y)
-			tt.Release(x+60, y)
+			tt.Press(ui.Point{X: x, Y: y}, 0)
+			tt.MoveTo(ui.Point{X: x + 60, Y: y})
+			tt.Release(ui.Point{X: x + 60, Y: y})
 			frames(tt, 2)
 			if x, _ := st.viewer.Pan(); x == before {
 				t.Fatal("drag did not pan the zoomed image")
@@ -200,7 +203,7 @@ func TestImageConversationShots(t *testing.T) {
 					t.Fatal(err)
 				}
 				frames(tt, 2)
-				if label == "100%" && st.viewer.Scale() != 1 || label == "Fit image" && st.viewer.Scale() != 0 || label == "Close" && st.viewer.Open {
+				if label == "100%" && st.viewer.Scale() != 1 || label == "Fit image" && st.viewer.Scale() != 0 || label == "Close" && st.viewer.IsOpen() {
 					t.Fatalf("%s did not update the viewer: %+v", label, st.viewer.Scale())
 				}
 			}
@@ -211,17 +214,17 @@ func TestImageConversationShots(t *testing.T) {
 			if v.phone {
 				// a phone closes it with a swipe down
 				x, y := r.X+r.W/2, r.Y+r.H/2
-				tt.Press(x, y)
+				tt.Press(ui.Point{X: x, Y: y}, 0)
 				for dy := float32(30); dy <= 180; dy += 30 {
-					tt.Move(x, y+dy)
+					tt.MoveTo(ui.Point{X: x, Y: y + dy})
 				}
-				tt.Release(x, y+180)
+				tt.Release(ui.Point{X: x, Y: y + 180})
 			} else {
 				// a click beside the image (the viewer's backdrop): its corner
-				tt.ClickAt(r.X+3, r.Y+3)
+				tt.ClickAt(ui.Point{X: r.X + 3, Y: r.Y + 3})
 			}
 			frames(tt, 2)
-			if st.viewer.Open {
+			if st.viewer.IsOpen() {
 				t.Fatal("backdrop click (swipe down on a phone) did not close the viewer")
 			}
 		})

@@ -1,13 +1,14 @@
 package session
 
 import (
+	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/kit"
 )
 
 // imageRunEnd returns the end of consecutive finished, image-focused calls.
@@ -64,53 +65,53 @@ func imageRunTitle(run []*client.Item, count int) string {
 	return nui.T(many, count)
 }
 
-func imageRunCard(c *ui.Context, p *nui.Page, st *state, key string, run []*client.Item) {
-	k := nui.Tok(c)
-	refs := imageRefs(run, nil)
-	title := imageRunTitle(run, len(refs))
-	card(c).Children(func() {
-		open := st.open[key]
-		h := ui.ButtonBase(c).Height(rowHeight(p, 36)).Padding(0, 12).Gap(8).Justify(ui.Start).Expanded(open).Label(title)
-		if h.Clicked() {
-			toggle(st, key)
-		}
-		h.Children(func() {
-			nui.Icon(c, "image", 15).TextColor(k.Text3)
-			ui.Text(c, title).FontSize(nui.FSSm).FontWeight(500).TextColor(k.Text)
-			ui.Spacer(c)
-			ui.Box(c).TextColor(k.Text3).Rotate(h.Animate("chev", b2f(open)*180, 150e6)).Children(func() { nui.Icon(c, "chevron.down", 14) })
+// imageRunCard is a run of calls that showed images: one card with its
+// gallery, whose head opens it to the calls.
+func (cv *convo) imageRunCard(key string) {
+	k := nui.Tok()
+	run := cv.runOf(key)
+	refs := ui.NewMemoFunc(func() []string { return imageRefs(run.Get(), nil) }, slices.Equal[[]string])
+	title := ui.NewMemo(func() string { return imageRunTitle(run.Get(), len(refs.Get())) })
+	open := cv.opened(key)
+	card().Children(func() {
+		ui.ButtonBase().Style(s.Height(rowHeight(cv.p, 36)), s.Padding(0, 12), s.Gap(8), s.Justify(s.Start)).Expanded(open).Label(title).OnClick(func() { cv.toggle(key) }).Children(func() {
+			nui.Icon("image", 15).Style(s.TextColor(k.Text3))
+			ui.Text(title).Style(s.FontSize(nui.FSSm), s.FontWeight(500), s.TextColor(k.Text))
+			ui.Spacer()
+			chevron("chevron.down", 14, 180, open)
 		})
-		ui.Column(c).Padding(0, 12, 12, 12).Children(func() { thumbs(c, p, st, key, refs) })
+		ui.Column().Style(s.Padding(0, 12, 12, 12)).Children(func() { cv.thumbs(key, refs) })
 	})
 }
 
-// thumbs shows a compact, wrapping gallery. Opening an image can browse
-// the whole gallery, including images behind the overflow tile.
-func thumbs(c *ui.Context, p *nui.Page, st *state, key string, refs []string) {
-	k := nui.Tok(c)
+// thumbs shows a compact, wrapping gallery. Opening an image can browse the
+// whole gallery, including images behind the overflow tile.
+func (cv *convo) thumbs(key string, refs *ui.Memo[[]string]) {
+	k := nui.Tok()
 	const size = 76
 	const limit = 6
 	moreKey := key + "\x00moreImages"
-	n := len(refs)
-	if n > limit && !st.open[moreKey] {
-		n = limit - 1
+	shown := func() []string {
+		l := refs.Get()
+		if len(l) > limit && !cv.st.open.Has(moreKey) {
+			return l[:limit-1]
+		}
+		return l
 	}
-	ui.Row(c).Gap(8).GapY(8).Wrap().Children(func() {
-		for i, ref := range refs[:n] {
-			b := ui.ButtonBase(c.Key(i)).Size(size, size).Shrink(0).Radius(8).Clip().Border(1, k.Hairline).
-				Label(nui.T("Image")).Tooltip(nui.T("Open larger"))
-			if b.Clicked() {
-				st.openImage(ref)
-			}
-			b.Children(func() { picView(c, p, ref, size, size) })
-		}
-		if n < len(refs) {
-			b := kit.Fill(ui.ButtonBase(c).Size(size, size).Shrink(0), k.Well, 8).
-				Border(1, k.Hairline).Center().Label(nui.T("Show {0} more images", len(refs)-n))
-			if b.Clicked() {
-				toggle(st, moreKey)
-			}
-			b.Children(func() { ui.Text(c, nui.T("+{0}", len(refs)-n)).TextColor(k.Text2) })
-		}
+	tile := s.Of(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(8), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(k.Hairline))
+	more := func() int { return len(refs.Get()) - len(shown()) }
+	ui.Show(func() bool { return len(refs.Get()) > 0 }, func() {
+		ui.Row().Style(s.Gap(8), s.GapY(8), s.Wrap(true)).Children(func() {
+			ui.For(shown, func(ref string) string { return ref }, func(ref string) {
+				ui.ButtonBase().Style(tile).Label(nui.T("Image")).Tooltip(nui.T("Open larger")).
+					OnClick(func() { cv.st.viewer.Show(ref) }).Children(func() { picView(cv.p, ref, size, size) })
+			})
+			ui.Show(func() bool { return more() > 0 }, func() {
+				ui.ButtonBase().Style(tile, s.Background(k.Well), s.Align(s.Center), s.Justify(s.Center)).Label(func() string { return nui.T("Show {0} more images", more()) }).
+					OnClick(func() { cv.toggle(moreKey) }).Children(func() {
+					ui.Text(func() string { return nui.T("+{0}", more()) }).Style(s.TextColor(k.Text2))
+				})
+			})
+		})
 	})
 }

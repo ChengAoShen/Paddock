@@ -3,10 +3,11 @@ package kit
 import (
 	"cmp"
 	"context"
-	"fmt"
+
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -20,20 +21,20 @@ import (
 // one (the widget's 新目标, 交给秘书 on a task).
 
 // goalPill is how a goal stands: its risk, else its status.
-func goalPill(c *ui.Context, g client.SecretaryGoal) {
+func goalPill(g client.SecretaryGoal) {
 	switch {
 	case g.Status == client.GoalDone:
-		Pill(c, nui.T("Met"), Done)
+		Pill(nui.T("Met"), Done)
 	case g.Status == client.GoalDropped:
-		Pill(c, nui.T("Dropped"), Idle)
+		Pill(nui.T("Dropped"), Idle)
 	case g.Risk == client.GoalLate:
-		Pill(c, nui.T("Past its deadline"), Err)
+		Pill(nui.T("Past its deadline"), Err)
 	case g.Risk == client.GoalSoon:
-		Pill(c, nui.T("At risk"), Wait)
+		Pill(nui.T("At risk"), Wait)
 	case len(g.Work) == 0:
-		Pill(c, nui.T("Being planned"), Idle)
+		Pill(nui.T("Being planned"), Idle)
 	default:
-		Pill(c, nui.T("In progress"), Run)
+		Pill(nui.T("In progress"), Run)
 	}
 }
 
@@ -63,9 +64,9 @@ func leftText(d time.Duration) string {
 
 // workLine is one team or agent on a goal: its name, its state, its last
 // report.
-func workLine(c *ui.Context, p *nui.Page, w client.GoalWork, compact bool) {
-	k := nui.Tok(c)
-	Row(c).Children(func() {
+func workLine(p *nui.Page, w client.GoalWork, compact bool) {
+	k := nui.Tok()
+	Row().Children(func() {
 		icon, tone := "schedule", nui.ToneGray
 		switch w.Report {
 		case "done":
@@ -79,15 +80,15 @@ func workLine(c *ui.Context, p *nui.Page, w client.GoalWork, compact bool) {
 				icon, tone = "sync", nui.ToneOK
 			}
 		}
-		nui.Icon(c, icon, 14).TextColor(nui.ToneFG(c, tone)).Shrink(0)
-		ui.Text(c, cmp.Or(w.Name, w.Session)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(0).MaxWidth(160)
+		nui.Icon(icon, 14).Style(style.TextColor(nui.ToneFG(tone)), style.NoShrink(true))
+		ui.Text(cmp.Or(w.Name, w.Session)).Style(style.FontSize(nui.FSSm), style.FontWeight(600), style.TextColor(k.Text), style.SingleLine(true), style.NoShrink(true), style.MaxWidth(160))
 		if w.Summary != "" && !compact {
-			ui.Text(c, firstLine(w.Summary)).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine().Grow(1).MinWidth(0).Tooltip(w.Summary)
+			ui.Text(nui.FirstLine(w.Summary)).Style(style.FontSize(nui.FSSm), style.TextColor(k.Text2), style.SingleLine(true), style.Grow(1), style.MinWidth(0)).Tooltip(w.Summary)
 		} else {
-			Faint(c, workState(w)).Grow(1)
+			Faint(workState(w)).Style(style.Grow(1))
 		}
-		if !compact && w.Session != "" && nui.Btn(c, nui.T("Open"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
-			p.Go("/session/" + w.Session)
+		if !compact && w.Session != "" {
+			nui.Btn(nui.T("Open"), "", nui.BtnGhost, nui.BtnXs).OnClick(func() { p.Go("/session/" + w.Session) })
 		}
 	})
 }
@@ -108,21 +109,17 @@ func workState(w client.GoalWork) string {
 	return nui.T("Waiting")
 }
 
-func firstLine(s string) string {
-	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
-	return s
-}
-
 // GoalCard is one goal: its title and how it stands, its deadline and
 // check, the Secretary's last word on it, the teams and agents on it;
-// compact (the widget) leaves out the check, the word and the buttons.
-func GoalCard(c *ui.Context, p *nui.Page, w *client.Workspace, g client.SecretaryGoal, compact bool) {
-	k := nui.Tok(c)
-	Card(c).Gap(7).Children(func() {
-		Row(c).Children(func() {
-			nui.Icon(c, "stars_2", 15).TextColor(k.Text2).Shrink(0)
-			ui.Text(c, g.Title).FontSize(nui.FSSm).FontWeight(650).TextColor(k.Text).MaxLines(2).Wrap().Grow(1).MinWidth(0)
-			goalPill(c, g)
+// compact (the widget) leaves out the check, the word and the buttons. It
+// shows g as it is: rows of goals are keyed by their id (ui.For).
+func GoalCard(p *nui.Page, g client.SecretaryGoal, compact bool) {
+	k := nui.Tok()
+	Card().Style(style.Gap(7)).Children(func() {
+		Row().Children(func() {
+			nui.Icon("stars_2", 15).Style(style.TextColor(k.Text2), style.NoShrink(true))
+			ui.Text(g.Title).Style(style.FontSize(nui.FSSm), style.FontWeight(650), style.TextColor(k.Text), style.MaxLines(2), style.Grow(1), style.MinWidth(0))
+			goalPill(g)
 		})
 		meta := []string{}
 		if d := goalDue(g); d != "" {
@@ -132,202 +129,167 @@ func GoalCard(c *ui.Context, p *nui.Page, w *client.Workspace, g client.Secretar
 			meta = append(meta, g.ProjectName)
 		}
 		if len(meta) > 0 {
-			Faint(c, strings.Join(meta, " · "))
+			Faint(strings.Join(meta, " · "))
 		}
 		if !compact && g.Check != "" {
-			Row(c).AlignItems(ui.Start).Children(func() {
-				nui.Icon(c, "task_alt", 13).TextColor(k.Text3).Shrink(0)
-				Muted(c, nui.T("Met when: {0}", g.Check)).Wrap().Grow(1)
+			Row().Style(style.Align(style.Start)).Children(func() {
+				nui.Icon("task_alt", 13).Style(style.TextColor(k.Text3), style.NoShrink(true))
+				Muted(nui.T("Met when: {0}", g.Check)).Style(style.Wrap(true), style.Grow(1))
 			})
 		}
 		if !compact && g.Update != "" {
-			Row(c).AlignItems(ui.Start).Children(func() {
-				SecretaryAvatar(c, 16)
-				ui.Text(c, g.Update).FontSize(nui.FSSm).LineHeight(1.45).TextColor(k.Text).Wrap().Grow(1).MinWidth(0)
+			Row().Style(style.Align(style.Start)).Children(func() {
+				SecretaryAvatar(16)
+				ui.Text(g.Update).Style(style.FontSize(nui.FSSm), style.LineHeight(1.45), style.TextColor(k.Text), style.Grow(1), style.MinWidth(0))
 			})
 		}
 		if len(g.Work) == 0 {
 			if !compact {
-				Faint(c, nui.T("No one works on it yet: the Secretary Bot is planning it."))
+				Faint(nui.T("No one works on it yet: the Secretary Bot is planning it."))
 			}
 		} else {
-			ui.Column(c).Gap(4).MinWidth(0).Children(func() {
+			ui.Column().Style(style.Gap(4), style.MinWidth(0)).Children(func() {
 				for i, x := range g.Work {
 					if compact && i == 2 {
-						Faint(c, nui.T("{0} more", len(g.Work)-2))
+						Faint(nui.T("{0} more", len(g.Work)-2))
 						break
 					}
-					workLine(c.Key(fmt.Sprint(i)), p, x, compact)
+					workLine(p, x, compact)
 				}
 			})
 		}
-		if compact || !nui.Can(w, "full") {
+		if compact {
 			return
 		}
-		Row(c).Children(func() {
-			Faint(c, nui.T("Updated {0}", nui.AgoText(g.Updated))).Grow(1)
-			set := func(status string) {
-				p.App.Do(func(ctx context.Context, s client.Source) error {
-					a, ok := s.(client.WorkspaceAPI)
-					if !ok {
-						return client.ErrUnsupported
-					}
-					return a.PatchGoal(ctx, g.ID, client.GoalPatch{Status: status})
-				}, nil)
-			}
-			if g.Status == client.GoalActive {
-				if nui.Btn(c, nui.T("Mark met"), "check", nui.BtnDefault, nui.BtnXs).Clicked() {
-					set(client.GoalDone)
-				}
-				if nui.Btn(c, nui.T("Drop"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
-					set(client.GoalDropped)
-				}
-			} else if nui.Btn(c, nui.T("Reopen"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
-				set(client.GoalActive)
-			}
-		})
+		may := nui.Pick(p, func(w *client.Workspace) bool { return nui.Can(w, "full") })
+		ui.Show(may, func() { goalButtons(p, g) })
 	})
 }
 
-// goalDialog is GoalDialog's state, one per app.
-type goalDialog struct {
-	open                   bool
-	title, check, deadline string
-	in                     client.GoalInput
-	busy                   bool
-	err                    string
-}
-
-const goalDT = "2006-01-02 15:04"
-
-func goalDialogOf(a *nui.App) *goalDialog {
-	return nui.StateOf[goalDialog](a, "kit.goal-dialog", func() *goalDialog { return &goalDialog{} })
-}
-
-// OpenGoalDialog opens the dialog that gives the Secretary Bot a goal,
-// from in: a task's or a conversation's (交给秘书), else empty.
-func OpenGoalDialog(a *nui.App, in client.GoalInput) {
-	d := goalDialogOf(a)
-	*d = goalDialog{open: true, title: in.Title, check: in.Check, in: in}
-	if !in.Deadline.IsZero() {
-		d.deadline = in.Deadline.Local().Format(goalDT)
-	}
-}
-
-func init() {
-	nui.OpenGoal = OpenGoalDialog
-	nui.GoalOverlay = GoalDialog
-}
-
-// GoalDialog is the dialog OpenGoalDialog opened, drawn over the frame
-// (nui.GoalOverlay): what the goal is, how to tell it is met, a deadline.
-func GoalDialog(c *ui.Context, app *nui.App) {
-	d := goalDialogOf(app)
-	if !d.open {
-		return
-	}
-	nui.Modal(c, &d.open, nui.T("Give the Secretary Bot a goal"), 520, func() {
-		Faint(c, nui.T("It plans the work, proposes who does it, follows their reports and tells you how it stands. Whatever it would start waits for you to confirm."))
-		nui.FieldRow(c, nui.T("Goal"), func() {
-			nui.TextBox(c, &d.title, nui.T("Such as: the login page ships by Friday")).Grow(1).Disabled(d.busy)
-		})
-		nui.FieldRow(c, nui.T("Met when"), func() {
-			nui.TextBox(c, &d.check, nui.T("Optional: a test that passes, a page that works")).Grow(1).Disabled(d.busy)
-		})
-		nui.FieldRow(c, nui.T("Deadline"), func() {
-			nui.TextBox(c, &d.deadline, "YYYY-MM-DD HH:MM").Font(nui.Mono).Width(160).Disabled(d.busy)
-			now := time.Now()
-			tomorrow := now.AddDate(0, 0, 1)
-			for _, preset := range []struct {
-				label string
-				value time.Time
-			}{
-				{nui.T("+4h"), now.Add(4 * time.Hour)},
-				{nui.T("Tomorrow 18:00"), time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(), 18, 0, 0, 0, time.Local)},
-			} {
-				if nui.Btn(c.Key(preset.label), preset.label, "", nui.BtnDefault, nui.BtnXs).Disabled(d.busy).Clicked() {
-					d.deadline = preset.value.Format(goalDT)
-				}
-			}
-		})
-		if d.err != "" {
-			nui.ErrorText(c, d.err)
-		}
-	}, func() {
-		ui.Spacer(c)
-		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-			d.open = false
-		}
-		if nui.Btn(c, nui.T("Give it the goal"), "stars_2", nui.BtnPrimary, nui.BtnMd).Disabled(d.busy || strings.TrimSpace(d.title) == "").Clicked() {
-			in := d.in
-			in.Title, in.Check, in.Deadline = strings.TrimSpace(d.title), strings.TrimSpace(d.check), time.Time{}
-			if s := strings.TrimSpace(d.deadline); s != "" {
-				t, err := time.ParseInLocation(goalDT, s, time.Local)
-				if err != nil {
-					d.err = nui.T("The deadline is YYYY-MM-DD HH:MM")
-					return
-				}
-				in.Deadline = t
-			}
-			d.busy, d.err = true, ""
-			app.DoErr(func(ctx context.Context, s client.Source) error {
+// goalButtons are what the person does with a goal.
+func goalButtons(p *nui.Page, g client.SecretaryGoal) {
+	Row().Children(func() {
+		Faint(nui.T("Updated {0}", nui.AgoText(g.Updated))).Style(style.Grow(1))
+		set := func(status string) {
+			p.App.Do(func(ctx context.Context, s client.Source) error {
 				a, ok := s.(client.WorkspaceAPI)
 				if !ok {
 					return client.ErrUnsupported
 				}
-				_, err := a.AddGoal(ctx, in)
-				return err
-			}, func(err error) {
-				d.busy = false
-				if err != nil {
-					d.err = err.Error()
-					return
-				}
-				d.open = false
-				app.Toast(nui.T("The Secretary Bot has the goal"))
-			})
+				return a.PatchGoal(ctx, g.ID, client.GoalPatch{Status: status})
+			}, nil)
 		}
-	}, nui.Busy(d.busy))
+		if g.Status == client.GoalActive {
+			nui.Btn(nui.T("Mark met"), "check", nui.BtnDefault, nui.BtnXs).OnClick(func() {
+				set(client.GoalDone)
+			})
+			nui.Btn(nui.T("Drop"), "", nui.BtnGhost, nui.BtnXs).OnClick(func() {
+				set(client.GoalDropped)
+			})
+		} else {
+			nui.Btn(nui.T("Reopen"), "", nui.BtnGhost, nui.BtnXs).OnClick(func() { set(client.GoalActive) })
+		}
+	})
+}
+
+const goalDT = "2006-01-02 15:04"
+
+func init() { nui.OpenGoal = OpenGoalDialog }
+
+// OpenGoalDialog opens the dialog that gives the Secretary Bot a goal (what
+// it is, how to tell it is met, a deadline), from in: a task's or a
+// conversation's (交给秘书), else empty.
+func OpenGoalDialog(a *nui.App, in client.GoalInput) {
+	a.OpenDialog(func(open *ui.Signal[bool]) {
+		title, check, deadline := ui.NewSignal(in.Title), ui.NewSignal(in.Check), ui.NewSignal("")
+		if !in.Deadline.IsZero() {
+			deadline = ui.NewSignal(in.Deadline.Local().Format(goalDT))
+		}
+		act := nui.NewAction(a)
+		nui.Modal(open, nui.T("Give the Secretary Bot a goal"), 520, func(func()) {
+			nui.Faint(nui.T("It plans the work, proposes who does it, follows their reports and tells you how it stands. Whatever it would start waits for you to confirm."))
+			nui.FieldRow(nui.T("Goal"), func() {
+				nui.TextBox(title, nui.T("Such as: the login page ships by Friday")).Style(style.Grow(1)).Disabled(act.Busy)
+			})
+			nui.FieldRow(nui.T("Met when"), func() {
+				nui.TextBox(check, nui.T("Optional: a test that passes, a page that works")).Style(style.Grow(1)).Disabled(act.Busy)
+			})
+			nui.FieldRow(nui.T("Deadline"), func() {
+				nui.TextBox(deadline, "YYYY-MM-DD HH:MM").Style(style.Font(nui.Mono), style.Width(160)).Disabled(act.Busy)
+				preset := func(label string, at func(now time.Time) time.Time) {
+					nui.Btn(label, "", nui.BtnDefault, nui.BtnXs).Disabled(act.Busy).OnClick(func() { deadline.Set(at(time.Now()).Format(goalDT)) })
+				}
+				preset(nui.T("+4h"), func(now time.Time) time.Time { return now.Add(4 * time.Hour) })
+				preset(nui.T("Tomorrow 18:00"), func(now time.Time) time.Time {
+					d := now.AddDate(0, 0, 1)
+					return time.Date(d.Year(), d.Month(), d.Day(), 18, 0, 0, 0, time.Local)
+				})
+			})
+			act.ErrorLine()
+		}, func(done func()) {
+			nui.Btn(nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).OnClick(done)
+			nui.Btn(nui.T("Give it the goal"), "stars_2", nui.BtnPrimary, nui.BtnMd).Disabled(func() bool { return act.Busy.Get() || strings.TrimSpace(title.Get()) == "" }).OnClick(func() {
+				in := in
+				in.Title, in.Check, in.Deadline = strings.TrimSpace(title.Peek()), strings.TrimSpace(check.Peek()), time.Time{}
+				if s := strings.TrimSpace(deadline.Peek()); s != "" {
+					t, err := time.ParseInLocation(goalDT, s, time.Local)
+					if err != nil {
+						act.Err.Set(nui.T("The deadline is YYYY-MM-DD HH:MM"))
+						return
+					}
+					in.Deadline = t
+				}
+				act.Run(func(ctx context.Context, s client.Source) error {
+					api, ok := s.(client.WorkspaceAPI)
+					if !ok {
+						return client.ErrUnsupported
+					}
+					_, err := api.AddGoal(ctx, in)
+					return err
+				}, func() {
+					done()
+					a.Toast(nui.T("The Secretary Bot has the goal"))
+				})
+			})
+		}, nui.Busy(act.Busy))
+	})
 }
 
 // GoalRow is a goal in one line (the Overview's Secretary widget): its
 // title, how it stands, its deadline; a click opens the report page.
-func GoalRow(c *ui.Context, p *nui.Page, g client.SecretaryGoal) {
-	k := nui.Tok(c)
-	b := ui.Row(c).Gap(7).AlignItems(ui.Center).MinWidth(0).Padding(3, 0)
+func GoalRow(p *nui.Page, g client.SecretaryGoal) {
+	k := nui.Tok()
+	b := ui.ButtonBase().Style(style.Gap(7), style.Justify(style.Start), style.MinWidth(0), style.Padding(3, 6), style.Margin(0, -6), style.Radius(nui.RItem), style.Hover(style.Background(k.Hover))).
+		Label(g.Title).OnClick(func() { p.Go("/reports") })
 	b.Children(func() {
-		nui.Icon(c, "stars_2", 13).TextColor(k.Text2).Shrink(0)
-		ui.Text(c, g.Title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
-		ui.Spacer(c)
+		nui.Icon("stars_2", 13).Style(style.TextColor(k.Text2), style.NoShrink(true))
+		ui.Text(g.Title).Style(style.FontSize(nui.FSSm), style.FontWeight(600), style.TextColor(k.Text), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+		ui.Spacer()
 		if left := time.Until(g.Deadline); !g.Deadline.IsZero() && left > 0 {
-			Faint(c, nui.T("{0} left", leftText(left))).SingleLine().Shrink(0)
+			Faint(nui.T("{0} left", leftText(left))).Style(style.SingleLine(true), style.NoShrink(true))
 		}
-		goalPill(c, g)
+		goalPill(g)
 	}).Tooltip(cmp.Or(g.Update, goalDue(g)))
 }
 
 // GoalsStrip is the active goals as GoalRows, at most n, with "and N
 // more", and a way to give a new one.
-func GoalsStrip(c *ui.Context, p *nui.Page, w *client.Workspace, n int) {
-	gs := w.Secretary.ActiveGoals()
-	ui.Column(c).Gap(2).MinWidth(0).Shrink(0).Children(func() {
-		for i, g := range gs {
-			if i == n {
-				break
-			}
-			GoalRow(c.Key(g.ID), p, g)
-		}
-		Row(c).Children(func() {
-			if len(gs) > n {
-				Faint(c, nui.T("{0} more", len(gs)-n))
-			}
-			ui.Spacer(c)
-			if len(gs) > 0 && nui.Btn(c, nui.T("All goals"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
-				p.Go("/reports")
-			}
-			if nui.Can(w, "full") && nui.Btn(c, nui.T("New goal"), "stars_2", nui.BtnGhost, nui.BtnXs).Clicked() {
-				OpenGoalDialog(p.App, client.GoalInput{})
-			}
+func GoalsStrip(p *nui.Page, n int) {
+	goals := nui.PickList(p, func(w *client.Workspace) []client.SecretaryGoal { return w.Secretary.ActiveGoals() })
+	may := nui.Pick(p, func(w *client.Workspace) bool { return nui.Can(w, "full") })
+	more := func() int { return len(goals.Get()) - n }
+	ui.Column().Style(style.Gap(2), style.MinWidth(0), style.NoShrink(true)).Children(func() {
+		ui.For(func() []client.SecretaryGoal { l := goals.Get(); return l[:min(len(l), n)] }, func(g client.SecretaryGoal) string { return g.ID },
+			func(g client.SecretaryGoal) { GoalRow(p, g) })
+		Row().Children(func() {
+			ui.Show(func() bool { return more() > 0 }, func() { Faint(func() string { return nui.T("{0} more", more()) }) })
+			ui.Spacer()
+			ui.Show(func() bool { return len(goals.Get()) > 0 }, func() {
+				nui.Btn(nui.T("All goals"), "", nui.BtnGhost, nui.BtnXs).OnClick(func() { p.Go("/reports") })
+			})
+			ui.Show(may, func() {
+				nui.Btn(nui.T("New goal"), "stars_2", nui.BtnGhost, nui.BtnXs).OnClick(func() { OpenGoalDialog(p.App, client.GoalInput{}) })
+			})
 		})
 	})
 }

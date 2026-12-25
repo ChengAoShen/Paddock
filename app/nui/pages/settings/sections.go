@@ -1,6 +1,10 @@
 package settings
 
 import (
+	"context"
+	"slices"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -10,19 +14,19 @@ import (
 // Settings is a directory of categories (PLAN-整修 (git history) 2.4): on a
 // desktop the directory at the left and the chosen category at the right,
 // each about one screen; on a phone one list, in the same order, each
-// category under its header. A category of fewer than 3 rows joins its
-// neighbour (About, where it has only the version and one more row, goes
-// at the end of Storage & diagnostics).
+// category under its header. The
+// categories are the same whatever the machine has (About was at times the
+// end of Storage & diagnostics).
 
 // section is a category of Settings.
 type section string
 
 const (
 	secGeneral section = "general" // appearance, language, home page, messages, notifications
-	secAgents  section = "agents"  // idle sleep, auto-merge, cleanup, remembered approvals
+	secAgents  section = "agents"  // remembered approvals, idle sleep, auto-merge
 	secBot     section = "bot"     // the Secretary Bot
 	secNetwork section = "network" // proxy, masking (the relay and the local network are on Devices)
-	secStorage section = "storage" // storage, cleanup, the log, diagnostics, reporting
+	secStorage section = "storage" // storage, worktree folders, the log, diagnostics, reporting
 	secAbout   section = "about"   // the version, updates, the data source
 )
 
@@ -53,7 +57,7 @@ func sectionOf(q string) section {
 		return secBot
 	case "network", "privacy", "proxy", "mask":
 		return secNetwork
-	case "storage", "cleanup", "diagnostics", "diagnose", "log", "logs", "report", "feedback":
+	case "storage", "cleanup", "worktrees", "diagnostics", "diagnose", "log", "logs", "report", "feedback":
 		return secStorage
 	case "about", "app", "updates", "version", "data", "source":
 		return secAbout
@@ -92,179 +96,183 @@ func (s section) title() string {
 
 // botShown: the Secretary Bot's category shows (a Hub that has it, full
 // permission).
-func botShown(p *nui.Page) bool {
+func (p *page) botShown() bool {
 	w := p.Workspace()
 	return w != nil && w.Secretary != nil && nui.Can(w, "full")
 }
 
-// aboutCount is how many rows About has: the version, the app's updates
-// on a desktop, and the data source where it shows.
-func aboutCount(p *nui.Page) int {
-	n := 1
-	if !p.App.Platform().Phone {
-		n++
-	}
-	if sourceShown(p) {
-		n++
-	}
-	return n
-}
-
-// aboutOwn: About is a category of its own (3 rows or more); else it
-// ends Storage & diagnostics.
-func aboutOwn(p *nui.Page) bool { return aboutCount(p) >= 3 }
-
 // sections are the categories shown, in order.
-func sections(p *nui.Page) []section {
-	var out []section
-	for _, s := range sectionOrder() {
-		if (s == secBot && !botShown(p)) || (s == secAbout && !aboutOwn(p)) {
-			continue
-		}
-		out = append(out, s)
-	}
-	return out
+func (p *page) sections() []section {
+	return slices.DeleteFunc(sectionOrder(), func(s section) bool { return s == secBot && !p.botShown() })
 }
 
 // resolve is the category that shows for the one asked for: General for
-// none or one not shown, Storage & diagnostics for About joined to it.
-func resolve(p *nui.Page, want section) section {
-	switch {
-	case want == secAbout && !aboutOwn(p):
-		return secStorage
-	case want == secBot && !botShown(p):
-		return secGeneral
-	}
-	for _, s := range sectionOrder() {
-		if s == want {
-			return s
-		}
+// none or one not shown.
+func (p *page) resolve(want section) section {
+	if slices.Contains(p.sections(), want) {
+		return want
 	}
 	return secGeneral
 }
 
-// chosen is the category to show. The route says it (?section=, or
-// ?diagnose= and ?report=, whose sheets are in Storage & diagnostics: a
-// directory click replaces the route, so back and forward and a second
-// visit through the same link all work); without one, the category
-// chosen last.
-func chosen(p *nui.Page, st *state) section {
-	q := p.Query("section")
+// asked is the category the route says: ?section=, or ?diagnose= and
+// ?report=, whose sheets are in Storage & diagnostics; "" for none.
+func (p *page) asked() section {
 	if p.Query("diagnose") != "" || p.Query("report") != "" {
-		q = string(secStorage)
+		return secStorage
 	}
-	if s := sectionOf(q); s != "" {
-		if link := p.Query("section") + "|" + p.Query("diagnose") + "|" + p.Query("report"); st.asked != link {
-			st.asked, st.jump = link, true // a phone's list scrolls to it
-		}
-		if st.sec != s {
-			st.sec = s
-			p.App.SavePref(sectionKey, string(s))
-		}
-		return resolve(p, s)
-	}
-	if st.sec == "" {
-		var s string
-		p.App.LoadPref(sectionKey, &s)
-		st.sec = section(s)
-	}
-	return resolve(p, st.sec)
+	return sectionOf(p.Query("section"))
 }
 
-// directory is the desktop's list of categories at the left.
-func directory(c *ui.Context, p *nui.Page, st *state, cur section) {
-	k := nui.Tok(c)
-	ui.Column(c).Width(dirW).Shrink(0).Gap(2).Label(nui.T("Settings")).Children(func() {
-		for _, s := range sections(p) {
-			on := s == cur
-			b := ui.ButtonBase(c.Key(string(s))).Height(32).Padding(0, 10).Radius(nui.RTab).Justify(ui.Start).Label(s.title())
-			if on {
-				b.Background(k.SegOn).Shadow(0, 1, 3, 0, k.SegOnShadow)
-			} else if b.Hovered() {
-				b.Background(k.Hover)
-			}
-			b.Children(func() {
-				t := ui.Text(c, s.title()).SingleLine()
-				if on {
-					t.FontWeight(600).TextColor(k.Text)
-				} else {
-					t.TextColor(k.Text2)
-				}
-			})
-			if b.Clicked() && !on {
-				st.sec, st.asked = s, string(s)+"||"
-				p.App.SavePref(sectionKey, string(s))
-				p.Replace("/settings?section=" + string(s))
-			}
+func view(np *nui.Page) {
+	p := &page{Page: np, busy: ui.NewSignal(""), msg: ui.NewSignal("")}
+	if hl, ok := p.App.Backend().(nui.HubLinks); ok {
+		p.hubs = nui.Load(np, "settings:hubs", func(context.Context, client.Source) ([]nui.HubSummary, error) { return hl.Hubs() })
+	}
+	// What moved to Devices: an old link goes there.
+	ui.Watch(func() string { return devicesLink(p.Query("section")) }, func(to, _ string) {
+		if to != "" {
+			p.Replace(to)
 		}
+	})
+	p.sheets()
+	// The category: the route's (a directory click replaces the route, so
+	// back and forward and a second visit through the same link all work),
+	// else the one chosen last.
+	var last string
+	p.App.LoadPref(sectionKey, &last)
+	kept := ui.NewSignal(section(last))
+	ui.Watch(p.asked, func(s, _ section) {
+		if s != "" && s != kept.Peek() {
+			kept.Set(s)
+			p.App.SavePref(sectionKey, string(s))
+		}
+	})
+	cur := func() section {
+		if s := p.asked(); s != "" {
+			return p.resolve(s)
+		}
+		return p.resolve(kept.Get())
+	}
+	failed := func() {
+		ui.Show(func() bool { return p.msg.Get() != "" }, func() { nui.ErrorText(p.msg).Style(s.Margin(12, 0, 0, 0)) })
+	}
+	title := s.Of(s.FontSize(nui.FSH2), s.FontWeight(600), s.TextColor(nui.Tok().Text))
+	ui.Column().Children(func() {
+		ui.Show(p.listed, func() {
+			// One list, the categories in order under their headers.
+			if p.Phone {
+				nui.PhoneTitle(np, nui.T("Settings"))
+			} else {
+				nui.PageHead(nui.T("Settings"), "", nil)
+			}
+			c := ui.Current()
+			sections := ui.NewMemoFunc(p.sections, slices.Equal)
+			ui.For(sections, func(s section) section { return s }, func(at section) {
+				h := ui.Text(at.title()).Style(title, s.Padding(22, 4, 0, 4))
+				// A link's category is scrolled to; the first is at the top.
+				ui.Watch(func() bool { return p.asked() != "" && cur() == at }, func(on, _ bool) {
+					if on && at != secGeneral {
+						c.After(0, func() { h.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start}) })
+					}
+				})
+				ui.Column().Children(func() { p.body(at) })
+			})
+			failed()
+		}, func() {
+			nui.PageHead(nui.T("Settings"), "", nil)
+			ui.Row().Style(s.Gap(dirGap), s.Align(s.Start)).Children(func() {
+				p.directory(cur)
+				ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+					ui.DynamicOn(cur, func(at section) {
+						// The Bot's name is said once, in the directory.
+						if at != secBot {
+							ui.Text(at.title()).Style(title, s.Padding(6, 4, 0, 4))
+						}
+						p.body(at)
+					})
+					failed()
+				})
+			})
+		})
 	})
 }
 
-// sectionBody is a category's cards.
-func sectionBody(c *ui.Context, p *nui.Page, st *state, s section) {
-	switch s {
+// directory is the desktop's list of categories at the left.
+func (p *page) directory(cur func() section) {
+	k := nui.Tok()
+	sections := ui.NewMemoFunc(p.sections, slices.Equal)
+	ui.Column().Style(s.Width(dirW), s.NoShrink(true), s.Gap(2)).Label(nui.T("Settings")).Children(func() {
+		ui.For(sections, func(s section) section { return s }, func(at section) {
+			on := func() bool { return cur() == at }
+			ui.ButtonBase().Style(s.Height(32), s.Padding(0, 10), s.Radius(nui.RTab), s.Justify(s.Start), s.TextColor(k.Text2), s.Hover(s.Background(k.Hover)), nui.SegOn(on)).
+				Label(at.title()).AccessSelected(on).Children(func() { ui.Text(at.title()).Style(s.SingleLine(true)) }).
+				OnClick(func() { p.Replace("/settings?section=" + string(at)) })
+		})
+	})
+}
+
+// body is a category's cards.
+func (p *page) body(at section) {
+	switch at {
 	case secGeneral:
-		appearance(c, p)
-		timeZone(c, p) // timezone.go: 我的时区
-		messages(c, p)
-		notifications(c, p)
+		p.appearance()
+		p.timeZone() // timezone.go: 我的时区
+		p.messages()
+		p.notifications()
 	case secAgents:
-		teams(c, p)           // idle.go
-		worktreeSection(c, p) // worktrees.go
-		rules(c, p, st)
+		p.rules() // rules.go: what people come here for, first
+		p.teams() // idle.go
 	case secBot:
-		secretary(c, p) // secretary.go
+		p.secretary() // secretary.go
 	case secNetwork:
-		network(c, p, st) // network.go
-		privacy(c, p, st) // privacy.go
+		p.network() // network.go
+		p.privacy() // privacy.go
 	case secStorage:
-		storage(c, p)     // storage.go
-		diagnostics(c, p) // diagnose.go
-		if !aboutOwn(p) {
-			about(c, p, st, true)
-		}
+		p.storage()     // storage.go
+		p.worktrees()   // worktrees.go
+		p.diagnostics() // diagnose.go
 	case secAbout:
-		about(c, p, st, false)
+		p.about()
 	}
 }
 
 // group is a card of rows, under head where there is one; the first of a
 // category has no room above it.
-func group(c *ui.Context, head string, rows func()) {
+func group(head string, rows func()) {
 	if head != "" {
-		nui.GroupHead(c, head)
+		nui.GroupHead(head)
 	} else {
-		ui.Box(c).Height(12)
+		ui.Box().Style(s.Height(12))
 	}
-	nui.CardList(c, rows)
+	nui.CardList(rows)
 }
 
 // tipRow is a settings row whose explanation is behind its title's ⓘ
 // (INTERFACE.md rule 8: no small print that only explains).
-func tipRow(c *ui.Context, title, tip string, control func()) ui.Element {
-	return nui.SettingRowTip(c, title, "", tip, control)
-}
+func tipRow(title, tip string, control func()) { nui.SettingRowTip(title, "", tip, control) }
 
-// narrow: the category's column is too narrow for a row's words beside
-// a wide control (the data source's choice, the proxy's).
-func narrow(p *nui.Page) bool {
-	if p.Phone {
-		return true
+// wideRow is a row with a wide control (the data source's choice, the
+// proxy's): beside its words, or under them, at the card's full width,
+// where the category's column is too narrow (the words went one per line).
+func (p *page) wideRow(title string, sub func() string, control func()) {
+	narrow := func() bool {
+		switch {
+		case p.Phone:
+			return true
+		case p.listed():
+			return p.Width() < 520
+		}
+		return p.Width()-dirW-dirGap < 520
 	}
-	if listed(p) {
-		return nui.PageRoom() < 520
-	}
-	return nui.PageRoom()-dirW-dirGap < 520
+	ui.Show(narrow, func() {
+		ui.Column().Children(func() { // one row of the card: no hairline between them
+			nui.SettingRow(title, sub, nil)
+			ui.Row().Style(s.Padding(0, 14, 10, 14)).Children(control)
+		})
+	}, func() { nui.SettingRow(title, sub, control) })
 }
 
 // listed: the categories show as one list under their headers (a phone,
 // or a window too narrow for the directory beside a category).
-func listed(p *nui.Page) bool {
-	return p.Phone || (nui.PageRoom() > 0 && nui.PageRoom() < 640)
-}
-
-// hasSource: the source is a Hub (or the sample) with settings of its own.
-func hasSource(p *nui.Page) bool {
-	_, ok := p.App.Backend().Source().(client.SettingsAPI)
-	return ok
-}
+func (p *page) listed() bool { return p.Phone || p.Width() > 0 && p.Width() < 640 }

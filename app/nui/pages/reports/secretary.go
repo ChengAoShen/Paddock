@@ -3,9 +3,10 @@ package reports
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"strings"
+	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -21,6 +22,55 @@ import (
 // and the last proposal the person decided, with how it went. An answer
 // not in three parts shows whole in one card.
 
+// part is one card of the Secretary's answer.
+type part struct {
+	kind        string // client.PartHandled…; "" the whole answer
+	title, icon string
+	lines       []string
+	first       bool // it says when, and has the way to the conversation
+	granted     []client.GrantedAction
+	confirm     bool // the proposals are in it
+}
+
+// partsOf are the cards of the Secretary's last answer; pending: proposals
+// wait for the person's yes.
+func partsOf(sec *client.Secretary, pending bool) []part {
+	if !secretaryShows(sec, pending) {
+		return nil
+	}
+	if !sec.Enabled {
+		return []part{{kind: client.PartConfirm, confirm: true}}
+	}
+	var out []part
+	said, ok := client.SecretaryParts(sec.Last)
+	if !ok && sec.Last != "" {
+		out = append(out, part{title: nui.T("Secretary Bot"), lines: []string{client.ScrubIDs(sec.Last)}, first: true})
+	}
+	confirm := false
+	for i, x := range said {
+		pt := part{kind: x.Kind, lines: x.Lines, first: i == 0, confirm: x.Kind == client.PartConfirm}
+		pt.title, pt.icon = partTitle(x.Kind)
+		if x.Kind == client.PartHandled {
+			pt.granted = sec.Granted
+		}
+		confirm = confirm || pt.confirm
+		out = append(out, pt)
+	}
+	if !confirm && pending {
+		pt := part{kind: client.PartConfirm, first: len(said) == 0, confirm: true}
+		pt.title, pt.icon = partTitle(pt.kind)
+		out = append(out, pt)
+	}
+	return out
+}
+
+// secretaryShows: the Bot is on and said something, or proposals wait (the
+// person's own quick cards, or the Bot's from before it was turned off:
+// they show on their own).
+func secretaryShows(sec *client.Secretary, pending bool) bool {
+	return pending || sec != nil && sec.Enabled && sec.Last != ""
+}
+
 // partTitle is a part's heading, and its icon.
 func partTitle(kind string) (string, string) {
 	switch kind {
@@ -32,120 +82,116 @@ func partTitle(kind string) (string, string) {
 	return nui.T("Needs you"), "notifications_active"
 }
 
-func secretarySection(c *ui.Context, p *nui.Page, w *client.Workspace) {
-	s := w.Secretary
-	items := client.ProposalItems(w)
-	on := s != nil && s.Enabled
-	if !on && len(items) == 0 {
-		return
-	}
-	if on && s.Last == "" && len(items) == 0 {
-		return
-	}
-	if !on {
-		// The Bot is off, yet proposals wait (the person's own quick
-		// cards, or the Bot's from before): they show on their own.
-		nui.GroupHead(c, nui.T("For you to confirm"))
-		kit.Card(c.Key("confirm")).Children(func() { proposals(c, p, w, items) })
-		return
-	}
-	k := nui.Tok(c)
-	nui.GroupHead(c, nui.T("Secretary Bot"))
-	ui.Column(c).Gap(10).MinWidth(0).Children(func() {
-		parts, ok := client.SecretaryParts(s.Last)
-		if !ok && s.Last != "" {
-			kit.Card(c).Children(func() {
-				head(c, p, s, nui.T("Secretary Bot"), "", true)
-				ui.Text(c, client.ScrubIDs(s.Last)).FontSize(nui.FSSm).LineHeight(1.5).TextColor(k.Text).MaxLines(8).Wrap()
+func secretarySection(p *nui.Page) {
+	items := nui.PickList(p, client.ProposalItems)
+	pending := func() bool { return len(items.Get()) > 0 }
+	parts := nui.PickList(p, func(w *client.Workspace) []part {
+		sec := w.Secretary
+		if sec == nil {
+			sec = &client.Secretary{}
+		}
+		return partsOf(sec, pending())
+	})
+	on := nui.Pick(p, secretaryOn)
+	ui.Show(func() bool { return len(parts.Get()) > 0 }, func() {
+		nui.GroupHead(func() string {
+			if on.Get() {
+				return nui.T("Secretary Bot")
+			}
+			return nui.T("For you to confirm")
+		})
+		cards(func() {
+			ui.For(parts, func(x part) string { return x.kind }, func(x part) {
+				kit.Card().Children(func() { partCard(p, x, items) })
 			})
-		}
-		confirmShown := false
-		for pi, part := range parts {
-			title, icon := partTitle(part.Kind)
-			kit.Card(c.Key(part.Kind)).Children(func() {
-				head(c, p, s, title, icon, pi == 0)
-				if len(part.Lines) == 0 && !(part.Kind == client.PartConfirm && len(items) > 0) && !(part.Kind == client.PartHandled && len(s.Granted) > 0) {
-					kit.Faint(c, nui.T("Nothing"))
+			handled := nui.PickList(p, func(w *client.Workspace) client.LastHandled {
+				if secretaryOn(w) && w.Secretary.LastHandled != nil {
+					return *w.Secretary.LastHandled
 				}
-				for i, l := range part.Lines {
-					ui.Row(c.Key(fmt.Sprint(i))).Gap(8).AlignItems(ui.Start).MinWidth(0).Children(func() {
-						kit.Faint(c, "·").Shrink(0)
-						ui.Text(c, plain(l)).FontSize(nui.FSSm).LineHeight(1.45).TextColor(k.Text).Wrap().Grow(1).MinWidth(0)
-					})
-				}
-				if part.Kind == client.PartHandled {
-					granted(c, s)
-				}
-				if part.Kind == client.PartConfirm {
-					confirmShown = true
-					proposals(c, p, w, items)
-				}
+				return client.LastHandled{}
 			})
-		}
-		if !confirmShown && len(items) > 0 {
-			kit.Card(c.Key("confirm")).Children(func() {
-				title, icon := partTitle(client.PartConfirm)
-				head(c, p, s, title, icon, len(parts) == 0)
-				proposals(c, p, w, items)
-			})
-		}
-		if l := s.LastHandled; l != nil {
-			kit.Faint(c, nui.T("Last handled {0}: {1} ({2})", nui.AgoText(l.At), l.What, l.Outcome))
-		}
+			nui.ShownLine(func() string {
+				l := handled.Get()
+				if l.What == "" {
+					return ""
+				}
+				return nui.T("Last handled {0}: {1} ({2})", p.AgoText(l.At)(), l.What, l.Outcome)
+			}, nil, s.FontSize(nui.FSXs), s.TextColor(nui.Tok().Text3), s.SingleLine(true))
+		})
 	})
 }
 
-// granted are the 已处理 lines of what the person's standing grants let
-// the Bot do itself in the last day: each says so, whatever the Bot wrote.
-func granted(c *ui.Context, s *client.Secretary) {
-	k := nui.Tok(c)
-	for i, g := range s.Granted {
-		ui.Row(c.Key(fmt.Sprint("g", i))).Gap(8).AlignItems(ui.Start).MinWidth(0).Children(func() {
-			nui.Icon(c, "bolt", 13).TextColor(k.Text3).Shrink(0)
-			ui.Text(c, nui.T("On its own, under your standing grant: {0}", g.What)).FontSize(nui.FSSm).LineHeight(1.45).TextColor(k.Text).Wrap().Grow(1).MinWidth(0).
-				Tooltip(g.Outcome)
-			kit.Faint(c, nui.Ago(g.At)).Shrink(0)
+// partCard is what a part's card holds.
+func partCard(p *nui.Page, x part, items *ui.Memo[[]client.Approval]) {
+	if x.title != "" {
+		partHead(p, x)
+	}
+	if x.kind == "" {
+		ui.Text(x.lines[0]).Style(body, s.LineHeight(1.5), s.MaxLines(8))
+		return
+	}
+	line := func(mark func(), text string) ui.Element {
+		var t ui.Element
+		ui.Row().Style(s.Gap(8), s.Align(s.Start), s.MinWidth(0)).Children(func() {
+			mark()
+			t = ui.Text(text).Style(body, s.Grow(1))
 		})
+		return t
+	}
+	for _, l := range x.lines {
+		line(func() { kit.Faint("·").Style(s.NoShrink(true)) }, plain(l))
+	}
+	// What the person's standing grants let the Bot do itself in the last
+	// day: each says so, whatever the Bot wrote.
+	for _, g := range x.granted {
+		ui.Row().Style(s.Gap(8), s.Align(s.Start), s.MinWidth(0)).Children(func() {
+			small("bolt")
+			ui.Text(nui.T("On its own, under your standing grant: {0}", g.What)).Style(body, s.Shrink(1), s.MinWidth(0)).Tooltip(g.Outcome)
+			ui.Spacer()
+			kit.Faint(p.Ago(g.At)).Style(s.NoShrink(true))
+		})
+	}
+	if x.title != "" && len(x.lines)+len(x.granted) == 0 {
+		ui.Show(func() bool { return !x.confirm || len(items.Get()) == 0 }, func() { kit.Faint(nui.T("Nothing")) })
+	}
+	if x.confirm {
+		ui.For(items, func(a client.Approval) string { return a.ID }, func(a client.Approval) { proposal(p, a) })
 	}
 }
 
-// head is a part's head: the Bot's avatar, the part's name, when it said
-// it, and a way to its conversation.
-func head(c *ui.Context, p *nui.Page, s *client.Secretary, title, icon string, first bool) {
-	k := nui.Tok(c)
-	kit.Row(c).Children(func() {
-		kit.SecretaryAvatar(c, 20)
-		if icon != "" {
-			nui.Icon(c, icon, 14).TextColor(k.Text2).Shrink(0)
+// partHead is a part's head: the Bot's avatar, the part's name, when it
+// said it, and a way to its conversation.
+func partHead(p *nui.Page, x part) {
+	type said struct {
+		at      time.Time
+		session string
+	}
+	last := nui.Pick(p, func(w *client.Workspace) said {
+		if w.Secretary == nil {
+			return said{}
 		}
-		ui.Text(c, title).FontSize(nui.FSSm).FontWeight(650).TextColor(k.Text).SingleLine()
-		ui.Spacer(c)
-		if !first {
+		return said{w.Secretary.LastTime, w.Secretary.Session}
+	})
+	kit.Row().Children(func() {
+		kit.SecretaryAvatar(20)
+		if x.icon != "" {
+			nui.Icon(x.icon, 14).Style(s.TextColor(nui.Tok().Text2), s.NoShrink(true))
+		}
+		ui.Text(x.title).Style(name)
+		ui.Spacer()
+		if !x.first {
 			return
 		}
-		if !s.LastTime.IsZero() {
-			kit.Faint(c, nui.Ago(s.LastTime))
-		}
-		if s.Session != "" && nui.Btn(c, nui.T("Open conversation"), "forum", nui.BtnGhost, nui.BtnXs).Clicked() {
-			p.Go("/session/" + s.Session)
-		}
+		kit.Faint(func() string { return p.Ago(last.Get().at)() })
+		ui.Show(func() bool { return last.Get().session != "" }, func() {
+			nui.Btn(nui.T("Open conversation"), "forum", nui.BtnGhost, nui.BtnXs).OnClick(func() { p.Go("/session/" + last.Get().session) })
+		})
 	})
 }
 
 // plain is a line without Markdown's marks.
 func plain(s string) string {
 	return client.ScrubIDs(strings.NewReplacer("**", "", "`", "", "__", "").Replace(s))
-}
-
-// proposals are the cards that wait for the person's yes: the approval
-// queue's proposal items (client.ProposalItems), answered there.
-func proposals(c *ui.Context, p *nui.Page, w *client.Workspace, items []client.Approval) {
-	may := nui.Can(w, "full")
-	for _, a := range items {
-		pr := a.Proposal
-		label, lines, danger := proposalText(*pr)
-		proposal(c.Key(a.ID), p, a.ID, may, label, lines, pr.Reason(), pr.Err(), pr.Stale(), danger)
-	}
 }
 
 // proposalText is a proposal's label, its lines, and whether it removes
@@ -315,65 +361,45 @@ func templateName(t string) string {
 	return nui.T("one agent")
 }
 
-// proposal is one card that waits for the person's yes: what it is, its
-// lines, why, what went wrong at a confirm, and 确认 / 取消.
-func proposal(c *ui.Context, p *nui.Page, key string, may bool, label string, lines []string, reason, errText string, stale, danger bool) {
-	k := nui.Tok(c)
-	st := stateOf(p.App)
-	kit.Card(c).Padding(10, 12).Gap(6).Children(func() {
-		kit.Row(c).Children(func() {
-			s := kit.Done
-			if danger {
-				s = kit.Err
-			}
-			kit.Pill(c, label, s)
-		})
-		for i, l := range lines {
-			ui.Text(c.Key(fmt.Sprint(i)), plain(l)).FontSize(nui.FSSm).TextColor(k.Text).Wrap()
-		}
-		if reason != "" {
-			kit.Faint(c, reason).Wrap()
-		}
-		if errText != "" {
-			nui.ErrorText(c, errText)
-		}
-		if !may {
-			return
-		}
-		busy := st.busy[key]
-		kit.Row(c).Children(func() {
-			kind := nui.BtnPrimary
-			if danger {
-				kind = nui.BtnDanger
-			}
-			do := func(yes bool) {
-				st.busy[key] = true
-				decision := client.DecisionDismiss
-				if yes {
-					decision = client.DecisionConfirm
+// proposal is one card that waits for the person's yes, answered there (the
+// approval queue's item): what it is, its lines, why, what went wrong at a
+// confirm, and 确认 / 取消.
+func proposal(p *nui.Page, a client.Approval) {
+	pr, st := a.Proposal, stateOf(p.App)
+	label, lines, danger := proposalText(*pr)
+	state, kind := kit.Done, nui.BtnPrimary
+	if danger {
+		state, kind = kit.Err, nui.BtnDanger
+	}
+	busy := func() bool { return st.busy.has(a.ID) }
+	answer := func(decision string) func() {
+		return func() {
+			st.busy.set(a.ID, true)
+			p.App.DoErr(func(ctx context.Context, src client.Source) error {
+				api, ok := src.(client.SessionAPI)
+				if !ok {
+					return client.ErrUnsupported
 				}
-				p.App.DoErr(func(ctx context.Context, s client.Source) error {
-					a, ok := s.(client.SessionAPI)
-					if !ok {
-						return client.ErrUnsupported
-					}
-					return a.AnswerWith(ctx, client.AnswerInput{ID: key, Decision: decision})
-				}, func(error) { delete(st.busy, key) })
-			}
-			b := nui.Btn(c, nui.T("Confirm"), "check", kind, nui.BtnSm).Disabled(busy || stale)
-			if p.Phone {
-				b.Height(40)
-			}
-			if b.Clicked() {
-				do(true)
-			}
-			b = nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnSm).Disabled(busy)
-			if p.Phone {
-				b.Height(40)
-			}
-			if b.Clicked() {
-				do(false)
-			}
+				return api.AnswerWith(ctx, client.AnswerInput{ID: a.ID, Decision: decision})
+			}, func(error) { st.busy.set(a.ID, false) })
+		}
+	}
+	kit.Card().Style(s.Padding(10, 12), s.Gap(6)).Children(func() {
+		kit.Row().Children(func() { kit.Pill(label, state) })
+		for _, l := range lines {
+			ui.Text(plain(l)).Style(s.FontSize(nui.FSSm), s.TextColor(nui.Tok().Text))
+		}
+		if why := pr.Reason(); why != "" {
+			nui.Faint(why)
+		}
+		if err := pr.Err(); err != "" {
+			nui.ErrorText(err)
+		}
+		ui.Show(func() bool { return nui.Can(p.Workspace(), "full") }, func() {
+			kit.Row().Children(func() {
+				touch(p, nui.Btn(nui.T("Confirm"), "check", kind, nui.BtnSm)).Disabled(func() bool { return busy() || pr.Stale() }).OnClick(answer(client.DecisionConfirm))
+				touch(p, nui.Btn(nui.T("Cancel"), "", nui.BtnDefault, nui.BtnSm)).Disabled(busy).OnClick(answer(client.DecisionDismiss))
+			})
 		})
 	})
 }

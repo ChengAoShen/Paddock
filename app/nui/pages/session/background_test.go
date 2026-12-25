@@ -6,8 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/client/sample"
 )
@@ -47,7 +45,7 @@ func sent(t *testing.T, m *sample.Mock, id, text string) bool {
 // lines, Stop while it runs. Stopping one ends it with a quiet line.
 func TestBackgroundChipAndPanel(t *testing.T) {
 	a, m := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	if !tt.HasText("Background task finished: Run the auth tests") {
 		t.Errorf("no line for the task that ended in %q", tt.Texts())
@@ -92,7 +90,7 @@ func TestBackgroundChipAndPanel(t *testing.T) {
 // A session without background tasks has no chip.
 func TestNoBackgroundChip(t *testing.T) {
 	a, _ := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	for _, s := range tt.Texts() {
 		if strings.HasPrefix(s, "Background · ") {
@@ -101,13 +99,16 @@ func TestNoBackgroundChip(t *testing.T) {
 	}
 }
 
-// On a phone the chip opens the tasks as a sheet.
+// On a phone the ⋯ opens the tasks, on a sheet.
 func TestBackgroundSheetOnPhone(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", true)
-	tt := ui.NewTester(a.PhoneView("/session/a-lead"), 402, 874)
+	tt := window(t, a.PhoneView("/session/a-lead"), 402, 874)
 	tt.Frame()
-	if err := tt.Click("Background · 1"); err != nil {
-		t.Fatalf("%v in %q", err, tt.Texts())
+	for _, s := range []string{"More", "Background · 2"} {
+		if err := tt.Click(s); err != nil {
+			t.Fatalf("%v in %q", err, tt.Texts())
+		}
+		frames(tt, 3)
 	}
 	tt.Frame()
 	if !tt.HasText("Background tasks") || !tt.HasText("Start the web dev server") || !tt.HasText("Stop Start the web dev server") {
@@ -126,7 +127,7 @@ func TestBackgroundSheetOnPhone(t *testing.T) {
 // its priority and place; a finding opens its file's diff in Changes.
 func TestReviewCard(t *testing.T) {
 	a, _ := newApp(t, "/session/a-flaky", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	for _, s := range []string{"Review of current changes", "2 findings", "Two issues in the polling fix.", "P1", "Stop the ticker when the poller exits",
 		"internal/pool/poll.go:42–48", "internal/pool/poll_test.go:17"} {
@@ -139,8 +140,8 @@ func TestReviewCard(t *testing.T) {
 	}
 	tt.Frame()
 	st := stateOf(a, "a-flaky")
-	if st.chg.file != "internal/pool/poll.go" || !pageStateOf(a).side {
-		t.Errorf("the finding did not open its diff: file %q, panel %v", st.chg.file, pageStateOf(a).side)
+	if st.chg.file.Peek() != "internal/pool/poll.go" || !sideShows(a) {
+		t.Errorf("the finding did not open its diff: file %q, panel %v", st.chg.file.Peek(), sideShows(a))
 	}
 	if !tt.HasText("Changed files") {
 		t.Errorf("the Changes panel is not open: %q", tt.Texts())
@@ -152,15 +153,15 @@ func TestReviewCard(t *testing.T) {
 // it, and Resume, Pause and Stop go at once (SessionAPI.ControlGoal).
 func TestGoalBar(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	if tt.HasText("Goal") {
 		t.Fatal("a goal bar without a goal")
 	}
 	_ = tt.Click("More")
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Set a goal…"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
+	if err := tt.Click("Set a goal…"); err != nil {
+		t.Fatalf("%v; menu %q", err, tt.Texts())
 	}
 	tt.Frame()
 	tt.Type("Ship passkeys")
@@ -182,7 +183,7 @@ func TestGoalBar(t *testing.T) {
 	}
 
 	a, m = newAppOn(t, func(m *sample.Mock) client.Source { return nativeCodexSample{m} }, "/session/a-flaky", false)
-	tt = ui.NewTester(a.View, 1440, 900)
+	tt = window(t, a.View, 1440, 900)
 	tt.Frame()
 	for _, s := range []string{"Goal", "The quota polling test passes 200 runs in a row", "Paused"} {
 		if !tt.HasText(s) {

@@ -4,7 +4,6 @@ package nui
 // strings are in zh_gen.go).
 var zhNative = map[string]string{
 	"Attach": "添加附件",
-	"{0}h":   "{0} 小时",
 	// Approval rules: what a Hub's rule says beyond the form.
 	"Tool kind": "工具类型",
 	// Subscriptions & quotas: more accounts, and how they take turns.
@@ -68,12 +67,11 @@ var zhNative = map[string]string{
 	"Use the relay when the phone is not on the same network":                "手机不在同一局域网时使用中继",
 	"End-to-end encrypted. On the same network the phone connects directly.": "端到端加密；在同一局域网时手机直接连接。",
 	// The phone's Me tab: the sample before pairing.
-	"Try the sample":   "看看示例",
 	"Leave the sample": "退出示例",
 	// The session page: rewind to a message; context use in the header.
 	"Rewind to here": "回退到这里",
 	"Undo this message and everything after it":                                      "撤销这条消息及之后的一切",
 	"Rewind to this message? Files go back too. The later part is kept as a branch.": "回退到这条消息？文件一并回退，之后的部分保留为分支。",
 	"Context":                           "上下文",
-	"{0} of {1} tokens of context used": "上下文已用 {0} / {1} tokens",
+	"{0} of {1} tokens of context used": "上下文已用 {0} / {1} token",
 }

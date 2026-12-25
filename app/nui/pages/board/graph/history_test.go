@@ -9,6 +9,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // Hand-off history is no agent of its own: the Hub's (RoleHistory under
@@ -53,36 +54,26 @@ func TestFolded(t *testing.T) {
 // counted on the card and listed in the panel.
 func TestGraphFoldsHandoff(t *testing.T) {
 	a := newApp(t, "")
-	var s0 *state
-	pageStateOf(a).grab = func(s *state) { s0 = s }
-	defer func() { pageStateOf(a).grab = nil }()
-	tt := ui.NewTester(a.View, 1440, 900)
-	frames(tt, 3, 16*time.Millisecond)
+	tt, g := open(t, a, 1440, 900)
 	var nid string
-	a.Do(func(ctx context.Context, s client.Source) error {
-		var err error
+	a.Do(func(ctx context.Context, s client.Source) (err error) {
 		nid, err = s.(client.TeamAPI).Handoff(ctx, "a-lead", client.HandoffInput{Agent: "codex", How: "history"})
 		return err
 	}, nil)
 	frames(tt, 5, 16*time.Millisecond)
-	if nid == "" {
-		t.Fatal("no hand-off")
+	L := g.s.lay.Peek()
+	if nid == "" || L.ByID["a-lead"] != nil {
+		t.Fatalf("handed to %q; the session handed off drawn as an agent: %v", nid, L.ByID["a-lead"] != nil)
 	}
-	if s0.L.ByID["a-lead"] != nil {
-		t.Error("the session handed off is drawn as an agent")
+	if n := L.ByID[nid]; n == nil || n.Kind != KindLead {
+		t.Fatalf("the new session is not drawn as the lead: %+v", n)
 	}
-	n := s0.L.ByID[nid]
-	if n == nil {
-		t.Fatalf("the new session is not drawn")
-	}
-	if n.Kind != KindLead {
-		t.Errorf("the new session is %v, not the lead", n.Kind)
-	}
-	s0.selected = "a-lead" // selecting the old one shows the place now
+	g.s.selected.Set("a-lead") // selecting the old one shows the place now
 	frames(tt, 5, 16*time.Millisecond)
-	if s0.selected != nid || !tt.HasText("Earlier in this place") {
-		t.Errorf("selected %q, panel %q", s0.selected, tt.Texts())
+	if g.s.selected.Peek() != nid {
+		t.Errorf("selected %q", g.s.selected.Peek())
 	}
+	nuitest.Want(t, tt, "Earlier in this place")
 }
 
 // Where the Graph's area is too narrow for the docked panel, a small card
@@ -90,116 +81,93 @@ func TestGraphFoldsHandoff(t *testing.T) {
 // and it moves with the selection; no sheet. Wide, the panel docks.
 func TestGraphNarrowPopCard(t *testing.T) {
 	a := newApp(t, "")
-	var s0 *state
-	pageStateOf(a).grab = func(s *state) { s0 = s }
-	defer func() { pageStateOf(a).grab = nil }()
-	tt := ui.NewTester(a.View, 1440, 900)
-	frames(tt, 5, 16*time.Millisecond)
-	r, ok := tt.Find("Coordinator")
-	if !ok {
-		t.Fatalf("no lead: %q", tt.Texts())
-	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-	frames(tt, 5, 16*time.Millisecond)
+	tt, g := open(t, a, 1440, 900)
+	s := g.s
+	tt.ClickAt(mid(s.rows["a-lead"].Bounds()))
+	frames(tt, 30, 16*time.Millisecond)
 	const docked = "Its place stays: name, role, team, queue and goal."
-	if !tt.HasText(docked) || s0.sheet != "" {
-		t.Fatalf("wide: no docked panel (sheet %q)", s0.sheet)
+	if !tt.HasText(docked) || s.sheet.Peek() != "" {
+		t.Fatalf("wide: no docked panel (sheet %q)", s.sheet.Peek())
 	}
-	tt.SetSize(720, 800)
-	frames(tt, 5, 16*time.Millisecond)
-	if s0.outerW >= dockMin {
-		t.Skipf("area %v wide at 720", s0.outerW)
+	tt.Resize(720, 800)
+	frames(tt, 30, 16*time.Millisecond)
+	if s.outerW >= dockMin {
+		t.Fatalf("area %v wide at 720", s.outerW)
 	}
-	if s0.sheet != "" || tt.HasText(docked) {
-		t.Errorf("narrow: sheet %q, docked panel shown %v", s0.sheet, tt.HasText(docked))
+	if s.sheet.Peek() != "" || tt.HasText(docked) {
+		t.Errorf("narrow: sheet %q, docked panel shown %v", s.sheet.Peek(), tt.HasText(docked))
 	}
-	check := func(id string) {
+	check := func(id string) ui.Rect {
 		t.Helper()
-		p := s0.popB
-		if p.W == 0 {
+		if !s.pop.Valid() {
 			t.Fatalf("narrow: no floating card for %s", id)
 		}
-		// what waits for the person (Approve / Reject there: card.go)
-		// takes more room, scrolled past 120
+		p, c, b := s.pop.Bounds(), s.rows[id].Bounds(), g.root.Bounds()
+		// what waits for the person (answered there: card.go) takes more
+		// room, scrolled past 175
 		limit := float32(240)
 		if ApprovalsOf(a.Workspace())[id] > 0 {
-			limit = 360
+			limit = 400
 		}
 		if p.W > popW+1 || p.H > limit {
 			t.Errorf("floating card %vx%v: too big", p.W, p.H)
 		}
-		r, _ := s0.screenRectOf(id)
-		x0, y0 := s0.rootB.X+r.X, s0.rootB.Y+r.Y
-		if p.X < x0+r.W && x0 < p.X+p.W && p.Y < y0+r.H && y0 < p.Y+p.H {
-			t.Errorf("floating card %v over the selected card %v,%v %vx%v", p, x0, y0, r.W, r.H)
+		if p.X < c.X+c.W && c.X < p.X+p.W && p.Y < c.Y+c.H && c.Y < p.Y+p.H {
+			t.Errorf("floating card %v over the selected card %v", p, c)
 		}
-		b := s0.rootB
 		if p.X < b.X || p.Y < b.Y || p.X+p.W > b.X+b.W+0.5 || p.Y+p.H > b.Y+b.H+0.5 {
 			t.Errorf("floating card %v outside the area %v", p, b)
 		}
-		gap := max(p.X-(x0+r.W), x0-(p.X+p.W), p.Y-(y0+r.H), y0-(p.Y+p.H))
-		if gap > 24 {
+		if gap := max(p.X-(c.X+c.W), c.X-(p.X+p.W), p.Y-(c.Y+c.H), c.Y-(p.Y+p.H)); gap > 24 {
 			t.Errorf("floating card %v not beside the selected card (%v away)", p, gap)
 		}
+		return p
 	}
-	check(s0.selected)
-	if !tt.HasText("Open conversation") {
-		t.Errorf("no Open conversation on the card: %q", tt.Texts())
-	}
-	first := s0.popB
+	first := check(s.selected.Peek())
+	nuitest.Want(t, tt, "Open conversation")
 	// another card: the floating card follows
-	var other string
-	for _, n := range s0.L.Nodes {
-		if n.Agent != nil && n.Agent.ID != s0.selected && s0.built[n.ID] && n.Kind != KindSub {
-			if r, ok := s0.screenRectOf(n.ID); ok && r.X > 0 && r.Y > s0.top(false) && r.X+r.W < s0.W && r.Y+r.H < s0.H {
-				other = n.ID
-				break
-			}
+	other := ""
+	b := g.root.Bounds()
+	for id, el := range s.rows {
+		r := el.Bounds()
+		over := r.X < first.X+first.W && first.X < r.X+r.W && r.Y < first.Y+first.H && first.Y < r.Y+r.H
+		if n := s.lay.Peek().ByID[id]; n.Agent != nil && id != s.selected.Peek() && n.Kind != KindSub && !over &&
+			r.X > b.X && r.Y > b.Y+s.top(false) && r.X+r.W < b.X+b.W && r.Y+r.H < b.Y+b.H {
+			other = id
 		}
 	}
 	if other == "" {
 		t.Fatal("no other card in view")
 	}
-	ro, _ := s0.screenRectOf(other)
-	tt.ClickAt(s0.rootB.X+ro.X+ro.W/2, s0.rootB.Y+ro.Y+ro.H/2)
+	tt.ClickAt(mid(s.rows[other].Bounds()))
 	frames(tt, 5, 16*time.Millisecond)
-	if s0.selected != other {
-		t.Fatalf("selected %q, want %q", s0.selected, other)
+	if s.selected.Peek() != other {
+		t.Fatalf("selected %q, want %q", s.selected.Peek(), other)
 	}
-	check(other)
-	if s0.popB == first {
+	if check(other) == first {
 		t.Errorf("the floating card stayed at %v", first)
 	}
 	// Escape lets go
 	tt.Key(0, ui.KeyEscape)
 	frames(tt, 3, 16*time.Millisecond)
-	if s0.selected != "" || s0.popB.W != 0 {
-		t.Errorf("after Escape: selected %q, card %v", s0.selected, s0.popB)
+	if s.selected.Peek() != "" || s.pop.Valid() {
+		t.Errorf("after Escape: selected %q, card %v", s.selected.Peek(), s.pop.Valid())
 	}
 }
 
 // On a phone a tap on a card still opens its sheet; on a desktop it only
 // selects (the docked panel, or in a narrow area the floating card).
 func TestGraphPhoneSheet(t *testing.T) {
-	n := &Node{ID: "a", Agent: &client.Agent{ID: "a"}}
-	for _, phone := range []bool{true, false} {
-		s := newState()
-		g := &gview{s: &s, p: &nui.Page{Phone: phone}}
-		g.tap(n)
-		if want := map[bool]string{true: "a", false: ""}[phone]; s.selected != "a" || s.sheet != want {
-			t.Errorf("phone %v: selected %q, sheet %q (want %q)", phone, s.selected, s.sheet, want)
+	ui.NewTester(func() {
+		for _, phone := range []bool{true, false} {
+			g := &gview{c: ui.Current(), s: newState(), p: &nui.Page{Phone: phone}}
+			g.tap(Node{ID: "a", Agent: &client.Agent{ID: "a"}})
+			want := map[bool]string{true: "a", false: ""}[phone]
+			if sel, sheet := g.s.selected.Peek(), g.s.sheet.Peek(); sel != "a" || sheet != want {
+				t.Errorf("phone %v: selected %q, sheet %q (want %q)", phone, sel, sheet, want)
+			}
 		}
-	}
-}
-
-// screenRectOf is a card's rectangle in the view (where its glide ends).
-func (s *state) screenRectOf(id string) (Rect, bool) {
-	n := s.L.ByID[id]
-	if n == nil {
-		return Rect{}, false
-	}
-	v := s.v
-	return Rect{v.tx + n.X*v.k, v.ty + n.Y*v.k, n.W * v.k, n.H * v.k}, true
+	}, 10, 10)
 }
 
 // popPlace: beside the card on the side that covers least, inside the

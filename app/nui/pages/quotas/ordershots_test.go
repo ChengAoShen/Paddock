@@ -4,11 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/client/sample"
@@ -61,39 +58,21 @@ func (s *orderSample) Workspace(ctx context.Context) (*client.Workspace, error) 
 	return &cp, err
 }
 
-// TestOrderShots renders the joined pool to PNGs (ORDER_SHOTS=<dir>):
-// the account order with one, two and four subscriptions of several
-// accounts, with usage and without, at 1440 and 1000 wide.
-func TestOrderShots(t *testing.T) {
-	dir := os.Getenv("ORDER_SHOTS")
-	if dir == "" {
-		t.Skip("ORDER_SHOTS not set")
-	}
-	for _, s := range []struct {
+// The account order with one, two and four subscriptions of several
+// accounts, with usage and without; pictures with NUI_SHOTS=<dir>.
+func TestOrder(t *testing.T) {
+	for _, x := range []struct {
 		name          string
 		provs         int
 		usage, failed bool
-	}{
-		{"p1", 1, true, false}, {"p2", 2, true, false}, {"p4", 4, true, false}, {"p2-nousage", 2, false, false}, {"p2-failed", 2, false, true},
-	} {
-		for _, width := range []int{1440, 1000} {
-			t.Run(fmt.Sprint(s.name, "-", width), func(t *testing.T) {
-				client.SetLanguage("zh", false)
-				nui.SyncReads = true
-				t.Cleanup(func() { nui.SyncReads = false })
-
-				src := &orderSample{Mock: sample.New(false), provs: s.provs, usage: s.usage, failed: s.failed}
-				b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
-				t.Cleanup(func() { b.Close() })
-				a := nui.New(b, nui.Options{Start: "/quotas", Sync: true})
-				t.Cleanup(a.Close)
-				a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
-				tt := ui.NewTester(a.View, width, 1000)
-				tt.SetScale(2)
-				for range 4 {
-					tt.Frame()
-				}
-				nuitest.SavePNG(t, filepath.Join(dir, fmt.Sprintf("order-%s-%d.png", s.name, width)), tt.Image())
+	}{{"p1", 1, true, false}, {"p2", 2, true, false}, {"p4", 4, true, false}, {"p2-nousage", 2, false, false}, {"p2-failed", 2, false, true}} {
+		for _, width := range []float32{1440, 1000} {
+			name := fmt.Sprint(x.name, "-", width)
+			t.Run(name, func(t *testing.T) {
+				a, _ := nuitest.App(t, &orderSample{Mock: sample.New(false), provs: x.provs, usage: x.usage, failed: x.failed}, "zh", "/quotas")
+				tt := nuitest.Window(t, a.View, width, 1000)
+				nuitest.Want(t, tt, nui.T("Account order"))
+				nuitest.Shot(t, tt, os.Getenv("NUI_SHOTS"), "order-"+name)
 			})
 		}
 	}

@@ -748,6 +748,11 @@ func runRefresh(cfg config, f *fetcher, acc []string, log io.Writer) error {
 		return err
 	}
 	rep.compare(old, cur)
+	if cfg.icons != "" {
+		if err := fetchAvatars(cfg, avatarBase, false, log); err != nil {
+			return err
+		}
+	}
 	if err := os.WriteFile(cfg.report, []byte(rep.String()), 0o644); err != nil {
 		return err
 	}

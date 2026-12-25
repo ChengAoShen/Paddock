@@ -28,24 +28,6 @@ func (w with) Session(ctx context.Context, id string) (*client.SessionDetail, er
 	return d, err
 }
 
-// newAppOn is newApp over a source of the test's.
-func newAppOn(t *testing.T, mk func(*sample.Mock) client.Source, start string, phone bool) (*nui.App, *sample.Mock) {
-	t.Helper()
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
-
-	m := sample.New(false)
-	b := nui.NewSourceBackend(mk(m), nui.Platform{Sample: true, ShellVersion: "test", Phone: phone})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: start, Sync: true})
-	t.Cleanup(a.Close)
-	// The tests read a conversation's work: its finished turns open
-	// (the folding tests turn it back off).
-	a.SaveSettings(func(s *nui.Settings) { s.TurnsOpen = true })
-	return a, m
-}
-
 func idle(m *sample.Mock) client.Source {
 	return with{m, func(d *client.SessionDetail) { d.Busy = false }}
 }
@@ -57,7 +39,7 @@ func hover(t *testing.T, tt *ui.Tester, s string) {
 	if !ok {
 		t.Fatalf("no %q in %q", s, tt.Texts())
 	}
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 }
 
@@ -68,7 +50,7 @@ const (
 
 func TestMessageActionsOnHover(t *testing.T) {
 	a, m := newAppOn(t, idle, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 1000)
+	tt := window(t, a.View, 1440, 1000)
 	tt.Frame()
 	if tt.HasText("Edit & resend") {
 		t.Fatal("actions shown with the pointer elsewhere")
@@ -103,7 +85,7 @@ func TestMessageActionsOnHover(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if got := pageStateOf(a).states["a-backend"].comp.text; got != user.Text {
+	if got := pageStateOf(a).states["a-backend"].comp.text.Peek(); got != user.Text {
 		t.Errorf("draft %q, want %q", got, user.Text)
 	}
 	if after := detail(t, m, "a-backend").Items; len(after) >= n || after[0].Kind == "user" {
@@ -123,19 +105,19 @@ func rightClickBeside(tt *ui.Tester, text string, side float32) error {
 	if side > 0 {
 		x = r.X + r.W + 20
 	}
-	tt.RightClickAt(x, r.Y+r.H/2)
+	tt.RightClickAt(ui.Point{X: x, Y: r.Y + r.H/2})
 	return nil
 }
 
 func TestMessageMenuByKind(t *testing.T) {
 	a, _ := newAppOn(t, idle, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 1000)
+	tt := window(t, a.View, 1440, 1000)
 	tt.Frame()
 	if err := rightClickBeside(tt, userMsg, -1); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	menu := strings.Join(tt.Menu(), "|")
+	menu := strings.Join(menuTexts(tt), "|")
 	for _, s := range []string{"Copy", "Edit & resend", "Rewind to here", "Fork from here", "Split into lines"} {
 		if !strings.Contains(menu, s) {
 			t.Errorf("user message menu has no %q: %q", s, menu)
@@ -151,7 +133,7 @@ func TestMessageMenuByKind(t *testing.T) {
 	more := false
 	for _, x := range tt.AccessAll() {
 		if b := x.Bounds; x.Name == "More" && b.Y > r.Y+r.H && b.Y < r.Y+r.H+40 {
-			tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+			tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 			more = true
 			break
 		}
@@ -160,11 +142,11 @@ func TestMessageMenuByKind(t *testing.T) {
 		t.Fatal("no ⋯ under the reply")
 	}
 	tt.Frame()
-	menu = strings.Join(tt.Menu(), "|")
+	menu = strings.Join(menuTexts(tt), "|")
 	if !strings.Contains(menu, "Copy") || !strings.Contains(menu, "Fork from here") || strings.Contains(menu, "Edit & resend") || strings.Contains(menu, "Rewind to here") {
 		t.Errorf("reply menu: %q", menu)
 	}
-	if err := tt.ChooseMenuItem("Copy"); err != nil {
+	if err := tt.Click("Copy"); err != nil {
 		t.Fatal(err)
 	}
 	if got := tt.Clipboard(); !strings.HasPrefix(got, replyMsg) {
@@ -174,14 +156,14 @@ func TestMessageMenuByKind(t *testing.T) {
 
 func TestRewindToHere(t *testing.T) {
 	a, m := newAppOn(t, idle, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 1000)
+	tt := window(t, a.View, 1440, 1000)
 	tt.Frame()
 	if err := rightClickBeside(tt, userMsg, -1); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Rewind to here"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
+	if err := tt.Click("Rewind to here"); err != nil {
+		t.Fatalf("%v; menu %q", err, tt.Texts())
 	}
 	tt.Frame()
 	if !tt.HasText("Rewind to this message? Files go back too. The later part is kept as a branch.") {
@@ -194,29 +176,29 @@ func TestRewindToHere(t *testing.T) {
 	if items := detail(t, m, "a-backend").Items; len(items) != 1 || items[0].Kind != "checkpoint" {
 		t.Errorf("after the rewind: %+v", items)
 	}
-	if got := pageStateOf(a).states["a-backend"].comp.text; got != "" {
+	if got := pageStateOf(a).states["a-backend"].comp.text.Peek(); got != "" {
 		t.Errorf("a plain rewind filled the draft: %q", got)
 	}
 }
 
 func TestMessageMenuOnPhone(t *testing.T) {
 	a, _ := newAppOn(t, idle, "/session/a-backend", true)
-	tt := ui.NewTester(a.PhoneView("/session/a-backend"), 402, 874)
+	tt := window(t, a.PhoneView("/session/a-backend"), 402, 874)
 	tt.Frame()
 	r, ok := tt.Find(userMsg)
 	if !ok {
 		t.Fatalf("no message: %q", tt.Texts())
 	}
-	tt.FingerDown(r.X+r.W/2, r.Y+r.H/2)
+	tt.FingerDown(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Advance(700 * time.Millisecond)
 	tt.Frame()
-	tt.FingerUp(r.X+r.W/2, r.Y+r.H/2)
+	tt.FingerUp(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 	tt.Frame()
 	// A long press selects text, as in most apps: no menu of Paddock's.
 	// The message's one action on a phone is Copy, under it.
 	if tt.Menu() != nil || tt.HasText("Edit & resend") || tt.HasText("Fork from here") {
-		t.Errorf("a long press opened a menu: %q %q", tt.Menu(), tt.Texts())
+		t.Errorf("a long press opened a menu: %q %q", tt.Texts(), tt.Texts())
 	}
 	if !tt.HasText("Copy message") {
 		t.Errorf("no Copy under the message: %q", tt.Texts())
@@ -225,7 +207,7 @@ func TestMessageMenuOnPhone(t *testing.T) {
 
 func TestMessageTimeNeedsHover(t *testing.T) {
 	a, m := newAppOn(t, idle, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 1000)
+	tt := window(t, a.View, 1440, 1000)
 	tt.Frame()
 	reply := detail(t, m, "a-backend").Items[4]
 	if tt.HasText(nui.AgoText(reply.Time)) {
@@ -259,7 +241,7 @@ func withTool(tc *client.ToolCall) func(m *sample.Mock) client.Source {
 func TestShowAllDiffLines(t *testing.T) {
 	tc := &client.ToolCall{ID: "big", Title: "Edit big.txt", Kind: "edit", Status: "completed", Locations: []string{"big.txt"}, Diff: longDiff(120)}
 	a, _ := newAppOn(t, withTool(tc), "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 2000) // Copy is under the diff, and the strips over the composer take room
+	tt := window(t, a.View, 1440, 2000) // Copy is under the diff, and the strips over the composer take room
 	tt.Frame()
 	// The duration of the call is on its card.
 	if !tt.HasText("5s") {
@@ -279,13 +261,13 @@ func TestShowAllDiffLines(t *testing.T) {
 	if got := tt.Clipboard(); got != tc.Diff {
 		t.Errorf("copied %d bytes, the diff is %d", len(got), len(tc.Diff))
 	}
-	pageStateOf(a).states["a-backend"].list.ScrollToEnd()
+	showing(t, a, "a-backend").list.ScrollToEnd()
 	tt.Frame()
 	if err := tt.Click("Show all 123 lines"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	pageStateOf(a).states["a-backend"].list.ScrollToEnd()
+	showing(t, a, "a-backend").list.ScrollToEnd()
 	for i := 0; i < 5; i++ {
 		tt.Frame()
 	}
@@ -297,18 +279,18 @@ func TestShowAllDiffLines(t *testing.T) {
 func TestHugeDiffOpensInChanges(t *testing.T) {
 	tc := &client.ToolCall{ID: "big", Title: "Edit big.txt", Kind: "edit", Status: "completed", Locations: []string{"big.txt"}, Diff: longDiff(diffCap + 500)}
 	a, _ := newAppOn(t, withTool(tc), "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 1000)
+	tt := window(t, a.View, 1440, 1000)
 	tt.Frame()
 	if err := tt.Click("Edit big.txt"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	pageStateOf(a).states["a-backend"].list.ScrollToEnd()
+	showing(t, a, "a-backend").list.ScrollToEnd()
 	tt.Frame()
 	if err := tt.Click(fmt.Sprintf("Show all %d lines", diffCap+503)); err != nil {
 		t.Fatal(err)
 	}
-	pageStateOf(a).states["a-backend"].list.ScrollToEnd()
+	showing(t, a, "a-backend").list.ScrollToEnd()
 	for i := 0; i < 8; i++ {
 		tt.Frame()
 	}
@@ -320,14 +302,14 @@ func TestHugeDiffOpensInChanges(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if !pageStateOf(a).side || pageStateOf(a).states["a-backend"].chg.file != "big.txt" {
-		t.Errorf("Changes not opened: side %v, file %q", pageStateOf(a).side, pageStateOf(a).states["a-backend"].chg.file)
+	if !sideShows(a) || pageStateOf(a).states["a-backend"].chg.file.Peek() != "big.txt" {
+		t.Errorf("Changes not opened: side %v, file %q", sideShows(a), pageStateOf(a).states["a-backend"].chg.file.Peek())
 	}
 }
 
 func TestToolOutputCopy(t *testing.T) {
 	a, _ := newAppOn(t, idle, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 1000)
+	tt := window(t, a.View, 1440, 1000)
 	tt.Frame()
 	if err := tt.Click("Run go test ./internal/auth/..."); err != nil {
 		t.Fatal(err)
@@ -347,7 +329,7 @@ func TestToolOutputCopy(t *testing.T) {
 
 func TestToolPathOpensItsDiffInChanges(t *testing.T) {
 	a, _ := newAppOn(t, idle, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 1000)
+	tt := window(t, a.View, 1440, 1000)
 	tt.Frame()
 	if err := tt.Click("Edit internal/auth/handlers.go"); err != nil {
 		t.Fatal(err)
@@ -358,7 +340,7 @@ func TestToolPathOpensItsDiffInChanges(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if !pageStateOf(a).side {
+	if !sideShows(a) {
 		t.Fatal("the Changes panel did not open")
 	}
 	if !tt.HasText("Changed files") || !tt.HasText("@@ -84,6 +84,10 @@") {
@@ -368,7 +350,7 @@ func TestToolPathOpensItsDiffInChanges(t *testing.T) {
 
 func TestChangedFileShowsItsDiff(t *testing.T) {
 	a, _ := newAppOn(t, idle, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 1000)
+	tt := window(t, a.View, 1440, 1000)
 	tt.Frame()
 	if err := tt.Click("Changes · 3"); err != nil {
 		t.Fatal(err)
@@ -397,9 +379,9 @@ func TestChangedFileShowsItsDiff(t *testing.T) {
 
 func TestChangedFileOnPhone(t *testing.T) {
 	a, _ := newAppOn(t, idle, "/session/a-backend", true)
-	tt := ui.NewTester(a.PhoneView("/session/a-backend"), 402, 874)
+	tt := window(t, a.PhoneView("/session/a-backend"), 402, 874)
 	tt.Frame()
-	if err := tt.Click("Changes"); err != nil {
+	if err := tt.Click("Changes 3"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -433,7 +415,7 @@ func TestPatchOf(t *testing.T) {
 func TestThoughtAndPlanAreMarkdown(t *testing.T) {
 	plan := &client.ToolCall{ID: "plan", Title: "Ready to code?", Kind: "switch_mode", Status: "completed", Output: "## The plan\n\n- first **bold** step\n- second step"}
 	a, _ := newAppOn(t, withTool(plan), "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 1000)
+	tt := window(t, a.View, 1440, 1000)
 	tt.Frame()
 	if err := tt.Click("Ready to code?"); err != nil {
 		t.Fatal(err)
@@ -451,7 +433,7 @@ func TestThoughtAndPlanAreMarkdown(t *testing.T) {
 			}
 		}}
 	}, "/session/a-backend", false)
-	tt = ui.NewTester(a.View, 1440, 1000)
+	tt = window(t, a.View, 1440, 1000)
 	tt.Frame()
 	if err := tt.Click("Thinking · 9s"); err != nil {
 		t.Fatal(err)
@@ -510,7 +492,7 @@ func openFindBar(t *testing.T, tt *ui.Tester) {
 
 func TestFindInConversation(t *testing.T) {
 	a, m := newAppOn(t, idle, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 1000)
+	tt := window(t, a.View, 1440, 1000)
 	tt.Frame()
 	openFindBar(t, tt)
 	// What the folded tool card holds is searched too: the match counts,
@@ -563,14 +545,14 @@ func TestFindInConversation(t *testing.T) {
 	// Escape closes it.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if pageStateOf(a).states["a-lead"].find.open || tt.HasText("No matches") {
+	if pageStateOf(a).states["a-lead"].find.open.Peek() || tt.HasText("No matches") {
 		t.Error("Escape did not close the find bar")
 	}
 }
 
 func TestFindReadsOlderItems(t *testing.T) {
 	a, _ := newAppOn(t, func(m *sample.Mock) client.Source { return &windowed{Mock: m} }, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 1000)
+	tt := window(t, a.View, 1440, 1000)
 	tt.Frame()
 	if tt.HasText("zebra") {
 		t.Fatal("the old item is in the window")
@@ -586,14 +568,14 @@ func TestFindReadsOlderItems(t *testing.T) {
 	if !tt.HasText("Earlier reply about zebra crossings") {
 		t.Errorf("the match is not shown: %q", tt.Texts())
 	}
-	if n := len(pageStateOf(a).states["a-backend"].earlier); n < 100 {
+	if n := len(pageStateOf(a).states["a-backend"].earlier.Peek()); n < 100 {
 		t.Errorf("read only %d older items", n)
 	}
 }
 
 func TestEscapeStopsTheTurn(t *testing.T) {
 	a, m := newAppOn(t, func(m *sample.Mock) client.Source { return m }, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 1000)
+	tt := window(t, a.View, 1440, 1000)
 	tt.Frame()
 	status := func() client.Status {
 		d := detail(t, m, "a-backend")
@@ -607,8 +589,8 @@ func TestEscapeStopsTheTurn(t *testing.T) {
 	openFindBar(t, tt)
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if status() != running || pageStateOf(a).states["a-backend"].find.open {
-		t.Fatalf("Escape in the find bar: %s, open %v", status(), pageStateOf(a).states["a-backend"].find.open)
+	if status() != running || pageStateOf(a).states["a-backend"].find.open.Peek() {
+		t.Fatalf("Escape in the find bar: %s, open %v", status(), pageStateOf(a).states["a-backend"].find.open.Peek())
 	}
 	// A slash menu has it too.
 	if err := tt.Click("Send a message"); err != nil {
@@ -626,21 +608,21 @@ func TestEscapeStopsTheTurn(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if status() != running || st.viewer.Open {
-		t.Fatalf("Escape in the image dialog: status %s, image %q", status(), st.viewer.Ref)
+	if status() != running || st.viewer.IsOpen() {
+		t.Fatalf("Escape in the image dialog: status %s, image %q", status(), st.viewer.Ref())
 	}
 	// And the side panel.
 	if err := tt.Click("Changes · 3"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !pageStateOf(a).side {
+	if !sideShows(a) {
 		t.Fatal("the side panel did not open")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if status() != running || pageStateOf(a).side {
-		t.Fatalf("Escape in the side panel: status %s, open %v", status(), pageStateOf(a).side)
+	if status() != running || sideShows(a) {
+		t.Fatalf("Escape in the side panel: status %s, open %v", status(), sideShows(a))
 	}
 	// Nothing else wants it now.
 	tt.Key(0, ui.KeyEscape)
@@ -654,7 +636,7 @@ func TestEscapeStopsTheTurn(t *testing.T) {
 // agent working.
 func TestEscapeDoesNotStopTheTurnOnAPhone(t *testing.T) {
 	a, m := newAppOn(t, func(m *sample.Mock) client.Source { return m }, "/session/a-backend", false)
-	tt := ui.NewTester(a.PhoneView("/session/a-backend"), 402, 874)
+	tt := window(t, a.PhoneView("/session/a-backend"), 402, 874)
 	tt.Frame()
 	if !d0(t, m).Busy {
 		t.Fatal("the sample session is not busy")
@@ -670,7 +652,7 @@ func d0(t *testing.T, m *sample.Mock) *client.SessionDetail { return detail(t, m
 
 func TestStopBesideSendWhileTyping(t *testing.T) {
 	a, m := newAppOn(t, func(m *sample.Mock) client.Source { return m }, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 1000)
+	tt := window(t, a.View, 1440, 1000)
 	tt.Frame()
 	if err := tt.Click("Send a message"); err != nil {
 		t.Fatal(err)
@@ -687,7 +669,7 @@ func TestStopBesideSendWhileTyping(t *testing.T) {
 	if d := detail(t, m, "a-backend"); d.Agent.Status != client.StatusIdle {
 		t.Errorf("Stop did not stop: %s", d.Agent.Status)
 	}
-	if got := pageStateOf(a).states["a-backend"].comp.text; got != "one more thing" {
+	if got := pageStateOf(a).states["a-backend"].comp.text.Peek(); got != "one more thing" {
 		t.Errorf("the draft was lost: %q", got)
 	}
 }

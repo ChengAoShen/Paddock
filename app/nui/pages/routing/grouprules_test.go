@@ -1,11 +1,11 @@
 package routing
 
 import (
-	"os"
-	"path/filepath"
+	"context"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -43,30 +43,16 @@ func TestEditorSlots(t *testing.T) {
 	}
 }
 
-func openCoding(t *testing.T, w, h int, phone bool) *ui.Tester {
+func openCoding(t *testing.T, lang string, w, h float32) *ui.Tester {
 	t.Helper()
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
-	t.Cleanup(func() { nui.SyncReads = false })
-	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, Phone: phone, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/routing", Sync: true})
-	t.Cleanup(a.Close)
+	phone := w < 500
+	a, _ := nuitest.App(t, sample.New(false), lang, "/routing", nui.Platform{Sample: true, Phone: phone, ShellVersion: "test"})
 	view := a.View
 	if phone {
 		view = a.PhoneView("/routing")
 	}
-	tt := ui.NewTester(view, w, h)
-	for range 6 {
-		tt.Frame()
-	}
-	if err := tt.Click(nui.T("Open {0}", "group/coding")); err != nil {
-		t.Fatal(err)
-	}
-	for range 4 {
-		tt.Frame()
-	}
+	tt := nuitest.Window(t, view, w, h)
+	nuitest.Click(t, tt, nui.T("Open {0}", "coding"))
 	return tt
 }
 
@@ -74,24 +60,17 @@ func openCoding(t *testing.T, w, h int, phone bool) *ui.Tester {
 // candidates with accounts, how to pick (with cheapest), when to move on,
 // default for whom; and 现在试一次 names the group's rules.
 func TestDrawerRules(t *testing.T) {
-	for _, s := range []struct {
-		w, h  int
-		phone bool
-	}{{1440, 2400, false}, {393, 3000, true}} {
-		tt := openCoding(t, s.w, s.h, s.phone)
+	for _, s := range []struct{ w, h float32 }{{1440, 2400}, {402, 3000}} {
+		tt := openCoding(t, "en", s.w, s.h)
 		for _, want := range []string{"Cheapest", "When to move on to the next", "Under 10% left", "Never by errors", "Default for", "Team leads", "Any account"} {
 			if !tt.HasText(want) {
-				t.Fatalf("%d: no %q in %q", s.w, want, tt.Texts())
+				t.Fatalf("%v: no %q in %q", s.w, want, tt.Texts())
 			}
 		}
-		if err := tt.Click(nui.T("See who it would pick now")); err != nil {
-			t.Fatal(err)
-		}
-		for range 4 {
-			tt.Frame()
-		}
+		nuitest.Click(t, tt, nui.T("See who it would pick now"))
+		nuitest.Settle(tt)
 		if !slices.ContainsFunc(tt.Texts(), func(x string) bool { return strings.HasPrefix(x, "Moves on under 10% left") }) {
-			t.Fatalf("%d: rules not named: %q", s.w, tt.Texts())
+			t.Fatalf("%v: rules not named: %q", s.w, tt.Texts())
 		}
 	}
 }
@@ -99,36 +78,31 @@ func TestDrawerRules(t *testing.T) {
 // Tried as the role it is the default for, the answer says group/auto
 // from that role goes here.
 func TestDrawerTryAsRole(t *testing.T) {
-	tt := openCoding(t, 1440, 2400, false)
-	if err := tt.Click(nui.T("group/auto from {0}", nui.T("Team leads"))); err != nil {
-		t.Fatal(err)
-	}
-	for range 4 {
-		tt.Frame()
-	}
+	tt := openCoding(t, "en", 1440, 2400)
+	nuitest.Click(t, tt, nui.T("group/auto from {0}", nui.T("Team leads")))
+	nuitest.Settle(tt)
 	if !tt.HasText(nui.T("group/auto from {0} goes to group/{1}, its default", nui.T("Team leads"), "coding")) {
 		t.Fatalf("no default line: %q", tt.Texts())
 	}
 }
 
-// TestDrawerShot renders the drawer (RULES_SHOT=<dir>).
-func TestDrawerShot(t *testing.T) {
-	dir := os.Getenv("RULES_SHOT")
-	if dir == "" {
-		t.Skip("RULES_SHOT not set")
+// What is changed in the drawer is what is saved: a candidate moved with
+// its account, another way to pick, a role taken off.
+func TestDrawerSaves(t *testing.T) {
+	m := sample.New(false)
+	a, _ := nuitest.App(t, m, "en", "/routing")
+	tt := nuitest.Window(t, a.View, 1440, 2400)
+	of := func() client.Group {
+		w, _ := m.Workspace(context.Background())
+		return w.Groups[slices.IndexFunc(w.Groups, func(g client.Group) bool { return g.ID == "coding" })]
 	}
-	for _, s := range []struct {
-		name  string
-		w, h  int
-		phone bool
-	}{{"1440", 1440, 1500, false}, {"phone", 393, 1800, true}} {
-		tt := openCoding(t, s.w, s.h, s.phone)
-		_ = tt.Click(nui.T("See who it would pick now"))
-		for range 4 {
-			tt.Frame()
-		}
-		tt.SetScale(2)
-		tt.Frame()
-		nuitest.SavePNG(t, filepath.Join(dir, "rules-"+s.name+".png"), tt.Image())
+	before := of()
+	nuitest.Click(t, tt, nui.T("Open {0}", "coding"))
+	tt.Advance(time.Second) // the drawer slid in
+	nuitest.Click(t, tt, "Move down", "Round robin", "Team leads", "Save")
+	after := of()
+	if after.Models[0] != before.Models[1] || after.Models[1] != before.Models[0] || after.Strategy != "rotate" || slices.Contains(after.DefaultFor, "lead") {
+		t.Fatalf("before %+v\nafter %+v", before, after)
 	}
+	nuitest.Gone(t, tt, "Which account goes first")
 }

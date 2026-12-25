@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"rsc.io/qr/coding"
 
@@ -42,7 +43,7 @@ const (
 )
 
 // pairInk is the code's dots: near black with a little blue.
-var pairInk = ui.RGB(22, 26, 38)
+var pairInk = style.RGB(22, 26, 38)
 
 // pairQR is an encoded code: n modules a side, on[y*n+x] dark; mark, the
 // modules a side cleared in the middle for the mark (0: none); quiet, its
@@ -205,42 +206,49 @@ func qrPenalty(n int, on []bool) int {
 }
 
 // PairCode draws url's code on its plate, size points across; since is
-// when the look began (the paired check draws itself from then).
-func PairCode(c *ui.Context, url string, look PairLook, since time.Time, size float32) ui.Element {
-	k := Tok(c)
-	q := pairModules(url)
-	box := ui.Box(c).Size(size, size).Shrink(0)
-	if look == PairLive && q.n > 0 {
-		box.Label(T("Pairing code"))
+// when the look began (the paired check draws itself from then). It
+// follows all three.
+func PairCode(url func() string, look func() PairLook, since func() time.Time, size float32) ui.Element {
+	c := ui.Current()
+	k := Tok()
+	type state struct {
+		url  string
+		look PairLook
 	}
-	box.Children(func() {
-		ui.Box(c).Absolute().Fill().PassThrough().Cache().Draw(func(p *ui.Painter, r ui.Rect) {
-			drawPairCode(p, pairGeometry(p, r, q), q, look)
-		})
-		g := float32(0) // the mark's size; none on the long code
-		if q.n > 0 && q.mark > 0 {
-			g = size / float32(q.n+2*q.quiet) * float32(q.mark-1)
-		} else if q.n == 0 && look == PairWaiting {
-			g = size * .2
+	return ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true)).Label(func() string {
+		if look() == PairLive && url() != "" {
+			return T("Pairing code")
 		}
-		if g > 0 && look != PairDone {
-			if s := shellicons.Logo("paddock"); s != nil {
+		return ""
+	}).Children(func() {
+		ui.DynamicOn(func() state { return state{url(), look()} }, func(st state) {
+			q := pairModules(st.url)
+			ui.Box().Style(fillAll).PassThrough(true).Cache().Draw(func(p *ui.Painter, r ui.Rect) {
+				drawPairCode(p, pairGeometry(p, r, q), q, st.look)
+			})
+			g := float32(0) // the mark's size; none on the long code
+			if q.n > 0 && q.mark > 0 {
+				g = size / float32(q.n+2*q.quiet) * float32(q.mark-1)
+			} else if q.n == 0 && st.look == PairWaiting {
+				g = size * .2
+			}
+			if s := shellicons.Logo("paddock"); s != nil && g > 0 && st.look != PairDone {
 				ink := pairInk
-				if look != PairLive {
-					ink = ui.RGB(160, 164, 172)
+				if st.look != PairLive {
+					ink = style.RGB(160, 164, 172)
 				}
-				ui.Box(c).Absolute().Fill().Center().PassThrough().Children(func() {
-					ui.Icon(c, s).Size(g, g).TextColor(ink)
+				ui.Box().Style(fillAll, style.Align(style.Center), style.Justify(style.Center)).PassThrough(true).Children(func() {
+					ui.Icon(s).Style(style.Width(g), style.Height(g), style.TextColor(ink))
 				})
 			}
-		}
-		if look == PairDone {
-			ui.Box(c).Absolute().Fill().PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
-				drawPairCheck(p, k, r, since, !c.Preferences().ReduceMotion && !c.WindowHidden())
-			})
-		}
+			if st.look == PairDone {
+				hidden := c.WindowHidden()
+				ui.Box().Style(fillAll).PassThrough(true).Draw(func(p *ui.Painter, r ui.Rect) {
+					drawPairCheck(p, k, r, since(), !p.ReduceMotion() && !hidden.Peek())
+				})
+			}
+		})
 	})
-	return box
 }
 
 // pairGeom places the code on its plate.
@@ -274,10 +282,10 @@ func pairGeometry(p *ui.Painter, r ui.Rect, q pairQR) pairGeom {
 // modules (the long one). Expired, the code fades; paired, it goes.
 func drawPairCode(p *ui.Painter, g pairGeom, q pairQR, look PairLook) {
 	pl := g.plate
-	p.Fill(pl, ui.RGB(255, 255, 255), pl.W*.07)
+	p.Fill(pl, style.RGB(255, 255, 255), pl.W*.07)
 	edge := &ui.Path{}
 	roundRect(edge, pl.X+.25, pl.Y+.25, pl.W-.5, pl.W*.07)
-	p.StrokePath(edge, .5, ui.RGBA(0, 0, 0, .1))
+	p.StrokePath(edge, .5, style.RGBA(0, 0, 0, .1))
 	n, m := q.n, g.m
 	if n == 0 || look == PairDone || look == PairWaiting {
 		return
@@ -343,7 +351,7 @@ func drawPairCheck(p *ui.Painter, k *Tokens, r ui.Rect, since time.Time, motion 
 	if t > .3 {
 		check := (&ui.Path{}).MoveTo(cx-s*.42, cy+s*.02).LineTo(cx-s*.1, cy+s*.34).LineTo(cx+s*.46, cy-s*.3)
 		check.Cap(ui.RoundCap).Join(ui.RoundJoin).Trim(0, min(1, (t-.3)/.7))
-		p.StrokePath(check, s*.16, ui.RGB(255, 255, 255))
+		p.StrokePath(check, s*.16, style.RGB(255, 255, 255))
 	}
 	if t < 1 {
 		p.AnimationFrame()

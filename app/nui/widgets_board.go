@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -323,7 +324,7 @@ func SubAgents(n int) string {
 
 // WindowNames are quota windows' names (lib.ts windowName), English.
 var WindowNames = map[string]string{
-	"5h": "5h", "weekly": "Week", "week": "Week", "daily": "Day", "day": "Day", "monthly": "Month", "month": "Month",
+	"5h": "5 hours", "weekly": "This week", "week": "This week", "daily": "Today", "day": "Today", "monthly": "This month", "month": "This month",
 	"balance": "Balance", "requests": "Requests", "": "Usage",
 }
 
@@ -365,9 +366,9 @@ var vendorColors = map[string]string{
 }
 
 // VendorColor is a vendor's color for bars (ui.tsx vendorColor), or def.
-func VendorColor(icon string, def ui.Color) ui.Color {
+func VendorColor(icon string, def style.Color) style.Color {
 	if h, ok := vendorColors[strings.ToLower(icon)]; ok {
-		return ui.Hex(h)
+		return style.Hex(h)
 	}
 	return def
 }
@@ -387,7 +388,7 @@ func Can(w *client.Workspace, need string) bool {
 
 // StatePill is an agent's state in the mockup's words (board.tsx
 // StatePill): offline, waiting for approval, coordinating, or its status.
-func StatePill(c *ui.Context, a client.Agent, w *client.Workspace) ui.Element {
+func StatePill(a client.Agent, w *client.Workspace) ui.Element {
 	waiting := 0
 	for _, p := range w.Approvals {
 		if p.SessionID == a.ID {
@@ -395,26 +396,26 @@ func StatePill(c *ui.Context, a client.Agent, w *client.Workspace) ui.Element {
 		}
 	}
 	if a.Offline {
-		return Pill(c, T("Offline"), ToneWarn)
+		return Pill(T("Offline"), ToneWarn)
 	}
 	if IsHistory(a) {
-		return Pill(c, T("Handed off"), ToneGray) // history: not stopped work to resume
+		return Pill(T("Handed off"), ToneGray) // history: not stopped work to resume
 	}
 	if waiting > 0 || a.Shown() == client.StatusWaiting {
-		return Pill(c, T("Waiting for approval"), ToneWarn)
+		return Pill(T("Waiting for approval"), ToneWarn)
 	}
 	if a.Role == client.RoleLead && a.Status == client.StatusRunning {
 		for _, x := range w.Agents {
 			if x.TaskID == a.TaskID && x.Role != client.RoleLead && x.Role != client.RoleSubagent && x.Status == client.StatusRunning {
-				return Pill(c, T("Coordinating"), ToneAccent)
+				return Pill(T("Coordinating"), ToneAccent)
 			}
 		}
 	}
 	if a.Asleep {
-		return Pill(c, AsleepText(a), ToneGray)
+		return Pill(AsleepText(a), ToneGray)
 	}
 	if a.Background {
-		return Pill(c, T("Running in the background"), ToneOK)
+		return Pill(T("Running in the background"), ToneOK)
 	}
 	tone := ToneGray
 	switch a.Status {
@@ -423,5 +424,5 @@ func StatePill(c *ui.Context, a client.Agent, w *client.Workspace) ui.Element {
 	case client.StatusError:
 		tone = ToneError
 	}
-	return Pill(c, StatusText(a.Status), tone)
+	return Pill(StatusText(a.Status), tone)
 }

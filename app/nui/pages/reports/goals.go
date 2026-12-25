@@ -3,6 +3,7 @@ package reports
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -13,30 +14,33 @@ import (
 // The goals the Secretary Bot drives (秘书总控), before the reports: each
 // with how it stands against its deadline and who works on it. The ones
 // met or dropped in the last day stay a while, after the active ones.
-func goalsSection(c *ui.Context, p *nui.Page, w *client.Workspace) {
-	s := w.Secretary
-	if s == nil || !s.Enabled {
-		return
-	}
-	var shown []client.SecretaryGoal
-	for _, g := range s.Goals {
-		if g.Status == client.GoalActive || time.Since(g.Updated) < 24*time.Hour {
-			shown = append(shown, g)
+func goalsSection(p *nui.Page) {
+	goals := nui.PickList(p, func(w *client.Workspace) []client.SecretaryGoal {
+		var out []client.SecretaryGoal
+		if secretaryOn(w) {
+			for _, g := range w.Secretary.Goals {
+				if g.Status == client.GoalActive || time.Since(g.Updated) < 24*time.Hour {
+					out = append(out, g)
+				}
+			}
 		}
-	}
-	kit.Row(c).Children(func() {
-		nui.GroupHead(c, nui.T("Goals")).Grow(1)
-		if nui.Can(w, "full") && nui.Btn(c, nui.T("New goal"), "stars_2", nui.BtnGhost, nui.BtnXs).Clicked() {
-			kit.OpenGoalDialog(p.App, client.GoalInput{})
-		}
+		return out
 	})
-	if len(shown) == 0 {
-		kit.Faint(c, nui.T("Give the Secretary Bot a goal: it plans the work, proposes who does it and follows it to the end."))
-		return
-	}
-	ui.Column(c).Gap(10).MinWidth(0).Children(func() {
-		for _, g := range shown {
-			kit.GoalCard(c.Key("g:"+g.ID), p, w, g, false)
-		}
+	ui.Show(nui.Pick(p, secretaryOn), func() {
+		kit.Row().Children(func() {
+			nui.GroupHead(nui.T("Goals")).Style(s.Grow(1))
+			ui.Show(func() bool { return nui.Can(p.Workspace(), "full") }, func() {
+				nui.Btn(nui.T("New goal"), "stars_2", nui.BtnGhost, nui.BtnXs).OnClick(func() { kit.OpenGoalDialog(p.App, client.GoalInput{}) })
+			})
+		})
+		ui.Show(func() bool { return len(goals.Get()) == 0 }, func() {
+			kit.Faint(nui.T("Give the Secretary Bot a goal: it plans the work, proposes who does it and follows it to the end."))
+		}, func() {
+			cards(func() {
+				ui.For(goals, func(g client.SecretaryGoal) string { return g.ID }, func(g client.SecretaryGoal) { kit.GoalCard(p, g, false) })
+			})
+		})
 	})
 }
+
+func secretaryOn(w *client.Workspace) bool { return w.Secretary != nil && w.Secretary.Enabled }

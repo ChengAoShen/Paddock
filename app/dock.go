@@ -24,12 +24,13 @@ func (d *desktopShell) present(key, title string, tw *termWindow, spec termSpec,
 	if tw.status == "" {
 		tw.status = tr("Connecting…", "正在连接…")
 	}
+	tw.shown = ui.NewSignal(termShown{status: tw.status})
 	d.mu.Lock()
 	d.terms[key] = tw
 	d.dock = append(d.dock, key)
 	d.dockActive, d.dockOpen = key, true
 	d.mu.Unlock()
-	d.redraw()
+	d.changed()
 	go tw.run(spec, local)
 }
 
@@ -43,7 +44,7 @@ func (d *desktopShell) show(tw *termWindow) {
 	d.mu.Lock()
 	d.dockActive, d.dockOpen = tw.key, true
 	d.mu.Unlock()
-	d.redraw()
+	d.changed()
 }
 
 // closeTerm closes tw for good: its terminal (one of the Hub's keeps
@@ -82,7 +83,7 @@ func (d *desktopShell) closeTerm(tw *termWindow) {
 			go tw.onClose()
 		}
 	})
-	d.redraw()
+	d.changed()
 }
 
 // popOut moves a tab into a window of its own.
@@ -101,7 +102,7 @@ func (d *desktopShell) popOut(tw *termWindow) {
 	win := mygo.NewWindow(mygo.WindowOptions{
 		Title: tw.title, Width: 960, Height: 600, MinWidth: 480, MinHeight: 300,
 		BackgroundColor: "#18181b",
-		Content:         ui.View(tw.view),
+		Content:         ui.View(tw.windowView),
 	})
 	tw.win = win
 	d.mu.Lock()
@@ -113,7 +114,7 @@ func (d *desktopShell) popOut(tw *termWindow) {
 			d.closeTerm(tw)
 		}
 	})
-	d.redraw()
+	d.changed()
 }
 
 // dockBack moves a popped-out terminal back into the panel.
@@ -129,7 +130,7 @@ func (d *desktopShell) dockBack(tw *termWindow) {
 	d.dockActive, d.dockOpen = tw.key, true
 	d.mu.Unlock()
 	win.Close()
-	d.redraw()
+	d.changed()
 }
 
 // closeKey is ⌘W: the focused terminal tab of the panel, else the window
@@ -181,18 +182,10 @@ func hideWindow(w *mygo.Window) {
 	w.SetFullScreen(false)
 }
 
-func (d *desktopShell) redraw() {
-	if d.win != nil {
-		d.win.Invalidate()
-	}
-}
-
-// invalidate redraws where tw shows.
-func (tw *termWindow) invalidate() {
-	if w := tw.win; w != nil {
-		w.Invalidate()
-	} else if desktop != nil {
-		desktop.redraw()
+// changed shows the terminals as they are now in the panel.
+func (d *desktopShell) changed() {
+	if d.update != nil {
+		d.update(func() { d.rev.Set(d.rev.Peek() + 1) })
 	}
 }
 
@@ -203,6 +196,7 @@ func (nuiBackend) DockTabs() []nui.DockTab {
 	if d == nil {
 		return nil
 	}
+	d.rev.Get()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	out := make([]nui.DockTab, 0, len(d.dock))
@@ -224,6 +218,7 @@ func (nuiBackend) DockOpen() bool {
 	if desktop == nil {
 		return false
 	}
+	desktop.rev.Get()
 	desktop.mu.Lock()
 	defer desktop.mu.Unlock()
 	return desktop.dockOpen && len(desktop.dock) > 0
@@ -234,7 +229,7 @@ func (nuiBackend) SetDockOpen(open bool) {
 		d.mu.Lock()
 		d.dockOpen = open
 		d.mu.Unlock()
-		d.redraw()
+		d.changed()
 	}
 }
 
@@ -250,11 +245,11 @@ func (nuiBackend) SelectDockTab(id string) {
 		d.mu.Lock()
 		d.dockActive, d.dockOpen = id, true
 		d.mu.Unlock()
-		d.redraw()
+		d.changed()
 	}
 }
 
-func (nuiBackend) DockView(c *ui.Context, id string) {
+func (nuiBackend) DockView(id string) {
 	d := desktop
 	if d == nil {
 		return
@@ -263,7 +258,7 @@ func (nuiBackend) DockView(c *ui.Context, id string) {
 	tw := d.terms[id]
 	d.mu.Unlock()
 	if tw != nil && tw.win == nil {
-		tw.view(c)
+		tw.body()
 	}
 }
 

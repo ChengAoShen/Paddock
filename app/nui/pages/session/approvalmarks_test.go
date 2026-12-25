@@ -109,7 +109,7 @@ func TestApprovalMarks(t *testing.T) {
 // its mark, not repeated; a denial says so; the running call stays.
 func TestApprovalHeavyTurnFolds(t *testing.T) {
 	a := convApp(t, approvalSample{Mock: sample.New(false)}, "en")
-	tt := ui.NewTester(a.View, 1440, 1000)
+	tt := window(t, a.View, 1440, 1000)
 	frames(tt, 3)
 	if !tt.HasText("Started 3 teammates · 2 more steps") {
 		t.Errorf("the small calls did not fold: %q", tt.Texts())
@@ -174,7 +174,7 @@ func TestApprovalShots(t *testing.T) {
 			if tc.phone {
 				view = a.PhoneView("/session/a-backend")
 			}
-			tt := ui.NewTesterWith(view, tc.w, tc.h, ui.TesterOptions{})
+			tt := window(t, view, float32(tc.w), float32(tc.h), ui.TesterOptions{})
 			if tc.phone {
 				tt.SetInsets(47, 0, 34, 0)
 			}
@@ -182,11 +182,11 @@ func TestApprovalShots(t *testing.T) {
 			frames(tt, 3)
 			if tc.open {
 				st := pageStateOf(a).states["a-backend"]
-				st.open["t-cb\x00steps"] = true
-				st.open["t-cg"] = true
+				st.open.Add("t-cb\x00steps")
+				st.open.Add("t-cg")
 				frames(tt, 2)
 			}
-			toEnd(a, tt)
+			toEnd(t, a, tt)
 			nuitest.SavePNG(t, filepath.Join(dir, "approvals-"+tc.name+".png"), tt.Image())
 		})
 	}
@@ -214,12 +214,12 @@ func TestApprovalMarksAnchoredAndFind(t *testing.T) {
 func TestQueueOnComposerAndPhoneStop(t *testing.T) {
 	src := approvalSample{Mock: sample.New(false), queue: true}
 	a, m := newAppOn(t, func(*sample.Mock) client.Source { return src }, "/session/a-backend", true)
-	tt := ui.NewTester(a.PhoneView("/session/a-backend"), 360, 780)
+	tt := window(t, a.PhoneView("/session/a-backend"), 360, 780)
 	frames(tt, 3)
 	if !tt.HasText("Queued") {
 		t.Fatalf("no queue: %q", tt.Texts())
 	}
-	pageStateOf(a).states["a-backend"].comp.text = "one more"
+	pageStateOf(a).states["a-backend"].comp.text.Set("one more")
 	frames(tt, 2)
 	if err := tt.Click("Stop"); err != nil {
 		t.Fatalf("no Stop with a draft on a phone: %v", err)

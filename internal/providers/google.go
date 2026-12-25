@@ -91,6 +91,7 @@ type GoogleProvider struct {
 	r       roster
 	auths   map[string]*googleAuth // home -> the sign-in read there; "" is the program's own
 	project string                 // the user's own, from gateway.json
+	stamps  signInStamps
 
 	mu       sync.Mutex
 	models   []string
@@ -115,7 +116,7 @@ func newGoogle(c config.Provider, app googleApp) (*GoogleProvider, error) {
 	if err != nil {
 		return nil, fmt.Errorf("provider %s: %w", c.ID, err)
 	}
-	p := &GoogleProvider{id: c.ID, app: app, client: client, fixed: c.Models, project: c.Project, auths: map[string]*googleAuth{}}
+	p := &GoogleProvider{id: c.ID, app: app, client: client, fixed: c.Models, project: c.Project, stamps: signInStamps{}, auths: map[string]*googleAuth{}}
 	p.r = newRoster(app.kind, "", p.legacyID, func(id string) Auth { return googleSeat{p, id} })
 	homes := []string{""}
 	if len(c.Homes) > 0 {
@@ -226,9 +227,43 @@ func gauth(a *Account) (*googleAuth, error) {
 func (p *GoogleProvider) Reread() bool {
 	p.rmu.Lock()
 	defer p.rmu.Unlock()
+	return p.rereadLocked()
+}
+
+func (p *GoogleProvider) rereadLocked() bool {
 	p.r.read(p.r.homes, p.readHome)
 	changed, _ := p.r.rebuild()
 	return changed
+}
+
+// signInFiles are where the sign-ins are kept (loadGoogleDefault).
+func (p *GoogleProvider) signInFiles() []string {
+	var out []string
+	for _, h := range p.r.homes {
+		switch {
+		case h != "":
+			out = append(out, h)
+		case p.app.kind == "gemini-cli":
+			out = append(out, filepath.Join(geminiDir(), "oauth_creds.json"), filepath.Join(geminiDir(), "google_accounts.json"))
+		default:
+			out = append(out, filepath.Join(geminiDir(), "antigravity-cli", "antigravity-oauth-token"))
+			if k := keychainFile(); k != "" {
+				out = append(out, k)
+			}
+		}
+	}
+	return out
+}
+
+// FollowSignIn is Reread when a sign-in was written since the last look
+// (signin_follow.go). moved: one was; changed: the pool's accounts did.
+func (p *GoogleProvider) FollowSignIn() (moved, changed bool) {
+	p.rmu.Lock()
+	defer p.rmu.Unlock()
+	if !p.stamps.moved(p.signInFiles()...) {
+		return false, false
+	}
+	return true, p.rereadLocked()
 }
 
 func (p *GoogleProvider) OwnHome() (OwnHome, bool) {
@@ -683,6 +718,9 @@ var (
 		"tab_jump_flash_lite_preview": true, "gemini-2.5-flash-thinking": true, "gemini-2.5-pro": true}
 )
 
+// firstModels bounds how long the first listing waits for Google.
+const firstModels = 1500 * time.Millisecond
+
 func (p *GoogleProvider) Models(ctx context.Context) []string {
 	if len(p.fixed) > 0 {
 		return p.fixed
@@ -718,7 +756,15 @@ func (p *GoogleProvider) Models(ctx context.Context) []string {
 			p.mu.Unlock()
 		}
 		if at.IsZero() {
-			fetch() // the first listing waits for the account's own list
+			// the first listing waits for the account's own list, but not
+			// long: the pool's other models are listed in the same reply
+			done := make(chan struct{})
+			go func() { defer close(done); fetch() }()
+			select {
+			case <-done:
+			case <-ctx.Done():
+			case <-time.After(firstModels):
+			}
 			p.mu.Lock()
 			have = p.models
 			p.mu.Unlock()

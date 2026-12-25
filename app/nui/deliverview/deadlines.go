@@ -3,45 +3,47 @@ package deliverview
 import (
 	"context"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
-func deadlineTag(c *ui.Context, w *client.Workspace, d client.Deliverable) {
-	if w == nil || d.EventID == "" {
-		return
-	}
-	k := nui.Tok(c)
-	for _, event := range w.Events {
-		if event.ID == d.EventID {
-			ui.Text(c, event.Title).FontSize(nui.FSXs).TextColor(k.Text2).Background(k.AccentSoft).
-				Radius(nui.RBtn).Padding(1, 5).SingleLine().Shrink(1).MinWidth(0).Tooltip(event.Title)
-			return
+// EventTag is the plan event a deliverable belongs to, as a tag (none when
+// none). event is its EventID.
+func EventTag(p *nui.Page, event func() string) {
+	title := nui.Pick(p, func(w *client.Workspace) string {
+		id := event()
+		for _, ev := range w.Events {
+			if id != "" && ev.ID == id {
+				return ev.Title
+			}
 		}
-	}
+		return ""
+	})
+	k := nui.Tok()
+	ui.Show(func() bool { return title.Get() != "" }, func() {
+		kit.Fill(ui.Text(title), k.AccentSoft, nui.RBtn).
+			Style(s.FontSize(nui.FSXs), s.TextColor(k.Text2), s.Padding(1, 5), s.SingleLine(true), s.Shrink(1), s.MinWidth(0)).Tooltip(title)
+	})
 }
 
-func eventMenu(p *nui.Page, w *client.Workspace, d client.Deliverable, m *ui.Menu) {
+func eventMenu(p *nui.Page, w *client.Workspace, d client.Deliverable, m *nui.Menu) {
 	if _, ok := p.App.Backend().Source().(client.WorkspaceAPI); !ok || len(w.Events) == 0 {
 		return
 	}
-	label := nui.T("Assign to event")
-	nui.MenuLine(m.Submenu(label, func(m *ui.Menu) {
+	m.Submenu(nui.T("Assign to event"), func(m *nui.Menu) {
 		for _, ev := range w.Events {
 			current := ev.ID == d.EventID
-			if m.Item(ev.Title).ID("event:" + ev.ID).Checked(current).Disabled(current).Chosen() {
-				assignEvent(p, d.ID, ev.ID)
-			}
+			m.Item(ev.Title).ID("event:" + ev.ID).Checked(current).Disabled(current).OnClick(func() { assignEvent(p, d.ID, ev.ID) })
 		}
 		if d.EventID != "" {
 			m.Separator()
-			if m.Item(nui.T("Remove from event")).ID("event:remove").Chosen() {
-				assignEvent(p, d.ID, "")
-			}
+			m.Item(nui.T("Remove from event")).ID("event:remove").OnClick(func() { assignEvent(p, d.ID, "") })
 		}
-	}), "", label, "")
+	})
 }
 
 func assignEvent(p *nui.Page, deliverableID, eventID string) {

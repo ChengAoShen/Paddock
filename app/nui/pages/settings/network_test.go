@@ -21,27 +21,27 @@ import (
 	"paddock/internal/netproxy"
 )
 
-func settingsApp(t *testing.T, lang string, w, h int) (*nui.App, *ui.Tester) {
+// settingsAt is Settings opened at path (a category: ?section=), in a
+// language and a window.
+func settingsAt(t *testing.T, path, lang string, w, h float32) (*nui.App, *ui.Tester) {
 	t.Helper()
-	return settingsAt(t, "/settings", lang, w, h)
+	return settingsOn(t, sample.New(false), path, lang, w, h)
 }
 
-// settingsAt is settingsApp opened at path (a category: ?section=).
-func settingsAt(t *testing.T, path, lang string, w, h int) (*nui.App, *ui.Tester) {
+func settingsOn(t *testing.T, src client.Source, path, lang string, w, h float32) (*nui.App, *ui.Tester) {
 	t.Helper()
-	nui.SetLang(lang)
-	client.SetLanguage(lang, lang == "en")
-	nui.SyncReads = true
-	t.Cleanup(func() { nui.SyncReads = false; nui.SetLang("en") })
-	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
+	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { b.Close() })
-	a := nui.New(keepSource{b}, nui.Options{Start: path, Sync: true})
+	return settingsWith(t, keepSource{b}, path, lang, w, h)
+}
+
+func settingsWith(t *testing.T, b nui.Backend, path, lang string, w, h float32) (*nui.App, *ui.Tester) {
+	t.Helper()
+	nuitest.SetLang(t, lang)
+	a := nui.New(b, nui.Options{Start: path, Sync: true})
 	t.Cleanup(a.Close)
 	a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
-	tt := ui.NewTester(a.View, w, h)
-	tt.Frame()
-	tt.Frame()
-	return a, tt
+	return a, nuitest.Window(t, a.View, w, h)
 }
 
 // keepSource keeps the settings as given (the sample's would put the
@@ -81,23 +81,18 @@ func TestNetworkProxy(t *testing.T) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
 	}
-	if err := tt.Click("Custom"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	nuitest.Click(t, tt, "Custom")
+	nuitest.Settle(tt)
 	r, ok := tt.Find("Address")
 	if !ok {
 		t.Fatalf("no address field: %q", tt.Texts())
 	}
-	tt.ClickAt(r.X+r.W+80, r.Y+r.H/2) // the field after its label
+	tt.ClickAt(ui.Point{X: r.X + r.W + 80, Y: r.Y + r.H/2}) // the field after its label
 	host := strings.TrimPrefix(px.URL, "http://")
 	tt.Type("http://me:s3cret@" + host)
-	tt.Frame()
-	if err := tt.Click("Save"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Frame()
+	nuitest.Settle(tt)
+	nuitest.Click(t, tt, "Save")
+	nuitest.Settle(tt)
 	s, err := netproxy.Load(home)
 	if err != nil || s.Mode != netproxy.ModeCustom || s.URL != "http://me:s3cret@"+host {
 		t.Fatalf("saved %+v %v", s, err)
@@ -111,12 +106,8 @@ func TestNetworkProxy(t *testing.T) {
 		}
 	}
 
-	if err := tt.Click("Test"); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 200 && !tt.HasText("127.0.0.1:1: The connection was refused"); i++ {
-		tt.Frame()
-	}
+	nuitest.Click(t, tt, "Test")
+	nuitest.Settle(tt)
 	found := false
 	for _, x := range tt.Texts() {
 		found = found || strings.HasPrefix(x, "vendor.test: reachable · ")
@@ -126,11 +117,8 @@ func TestNetworkProxy(t *testing.T) {
 	}
 	shot(t, tt, "proxy-custom-en-1100")
 
-	if err := tt.Click("None"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Frame()
+	nuitest.Click(t, tt, "None")
+	nuitest.Settle(tt)
 	if s, _ := netproxy.Load(home); s.Mode != netproxy.ModeOff || s.URL == "" {
 		t.Fatalf("none: %+v", s)
 	}
@@ -151,23 +139,21 @@ func TestNetworkProxyZh(t *testing.T) {
 	if err := netproxy.Save(home, netproxy.Setting{Mode: netproxy.ModeCustom, URL: "socks5://me:pw@" + addr, NoProxy: []string{"*.corp.example", "10.0.0.0/8"}}); err != nil {
 		t.Fatal(err)
 	}
-	for _, w := range []int{1100, 520} {
+	for _, w := range []float32{1100, 520} {
 		a, tt := settingsAt(t, "/settings?section=network", "zh", w, 2000)
 		for _, s := range []string{"网络代理", "跟随系统", "不使用", "自定义", "不走代理的地址", "正在用 socks5://me:****@" + addr, "测试连接",
 			"Claude Code 不支持 SOCKS 代理：要用 Claude 请填 http:// 地址。"} {
 			if !tt.HasText(s) {
-				t.Fatalf("%d: no %q: %q", w, s, tt.Texts())
+				t.Fatalf("%v: no %q: %q", w, s, tt.Texts())
 			}
 		}
 		a.SaveSettings(func(s *nui.Settings) { s.Source = "hub" })
-		if err := tt.Click("测试"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame() // the test ran on the click (Options.Sync)
+		nuitest.Click(t, tt, "测试")
+		nuitest.Settle(tt)
 		if !tt.HasText("这里设的是本机的代理；Hub 的代理在 Hub 上设置。") || !tt.HasText("vendor.test：连不上代理") {
 			t.Fatalf("no device line or test result: %q", tt.Texts())
 		}
-		shot(t, tt, "proxy-zh-"+strconv.Itoa(w))
+		shot(t, tt, "proxy-zh-"+strconv.Itoa(int(w)))
 	}
 	// Follow the system, which has none here.
 	if err := netproxy.Save(home, netproxy.Setting{Mode: netproxy.ModeSystem}); err != nil {

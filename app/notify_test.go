@@ -65,14 +65,14 @@ func TestNotifyWantedFollowsSettings(t *testing.T) {
 	}
 }
 
-// A tapped push opens the tab of its kind.
-func TestPushTab(t *testing.T) {
-	for data, want := range map[string]int{
-		`{"kind":"approvals"}`: tabBoard, `{"kind":"done"}`: tabBoard, `{"kind":"errors"}`: tabBoard, `{"kind":"mentions"}`: tabBoard, `{"kind":"quota"}`: tabMe,
-		`{"aps":{"alert":{"body":"2 approvals waiting"}}}`: tabBoard, `{"kind":"other"}`: -1, ``: -1, `not json`: -1,
+// A tapped push opens the page of its kind, in the tab it belongs to.
+func TestPushPath(t *testing.T) {
+	for data, want := range map[string]string{
+		`{"kind":"approvals"}`: "/board", `{"kind":"done"}`: "/board", `{"kind":"errors"}`: "/board", `{"kind":"mentions"}`: "/board", `{"kind":"quota"}`: "/quotas",
+		`{"aps":{"alert":{"body":"2 approvals waiting"}}}`: "/board", `{"kind":"other"}`: "", ``: "", `not json`: "",
 	} {
-		if got := pushTab([]byte(data)); got != want {
-			t.Errorf("%s: tab %d, want %d", data, got, want)
+		if got := pushPath([]byte(data)); got != want {
+			t.Errorf("%s opens %q, want %q", data, got, want)
 		}
 	}
 }

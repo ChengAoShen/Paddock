@@ -3,6 +3,7 @@ package nui
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -14,91 +15,121 @@ import (
 // the agent the agents beside it and under it. A row opens its
 // conversation; ⌘-click opens it beside.
 
-func (a *App) crumbList(c *ui.Context, k *Tokens, anchor ui.Element, cr crumb) {
-	if a.nav.crumb != cr.list {
-		return
-	}
-	w := a.Workspace()
-	open := true
-	ui.PopoverBase(c, anchor, &open, func(panel ui.Element) {
+func (a *App) crumbList(anchor ui.Element, cr crumb, open func() bool) {
+	shown := ui.NewSignal(false)
+	ui.Watch(open, func(on, _ bool) { shown.Set(on) })
+	ui.Watch(shown.Get, func(on, was bool) {
+		if was && !on && a.nav.crumb.Peek() == cr.list {
+			a.nav.crumb.Set("")
+		}
+	})
+	ui.PopoverBase(anchor, shown, func(panel ui.Element) {
 		// Below the bar, clear of it: the anchor sits in the bar's middle.
 		// As wide as its rows (not a set width), so that it stays clear
 		// of the conversation header's buttons at the window's right.
-		panel.MarginTop((BarH-28)/2 + 6).MinWidth(220).MaxWidth(320).MaxHeight(460)
-		MenuGlass(c, panel.Padding(6).Gap(1)).Label(cr.label)
-		Scroll(c).Shrink(1).MinHeight(0).Children(func() {
-			ui.Column(c).Gap(1).Children(func() {
-				switch cr.list {
-				case "project":
-					a.projectList(c, k, w, cr.id)
-				case "team":
-					a.teamList(c, k, w, cr.id)
-				case "agent":
-					a.aroundList(c, k, w, cr.id)
-				}
-			})
-		})
-	})
-	if !open {
-		a.nav.crumb = ""
-	}
-}
-
-// listHead is a small label over a group of a path's list.
-func listHead(c *ui.Context, label string, first bool) {
-	l := SectLabel(c, label).Padding(6, 8, 4, 8)
-	if !first {
-		l.MarginTop(4)
-	}
-}
-
-// listAgent is an agent's row in a path's list: its program, its name, its
-// state; it opens the conversation (⌘-click beside) and closes the list.
-func (a *App) listAgent(c *ui.Context, k *Tokens, w *client.Workspace, ag client.Agent, label string, depth int, below []client.Agent) {
-	cur := ""
-	if head, rest := splitPath(a.Router.Path()); head == "session" {
-		cur = rest
-	}
-	row := ui.ButtonBase(c.Key("l:"+ag.ID)).Height(30).Padding(0, 8, 0, float32(8+depth*14)).Gap(8).Radius(RBtn - 1).
-		Justify(ui.Start).MinWidth(0).Label(label).Tooltip(label)
-	on := ag.ID == cur
-	switch {
-	case on:
-		row.Background(k.AccentSoft).TextColor(k.AccentInk)
-	case row.Hovered():
-		row.Background(k.Hover)
-	}
-	row.Children(func() {
-		Mark(c, ag.Icon, ag.ProgramName, 16).Radius(4)
-		t := ui.Text(c, label).FontSize(FSSm).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-		if on {
-			t.FontWeight(600)
-		}
-		// A row with agents under it speaks for them too, as a folded row
-		// of the sidebar does: how many, their approvals, the most urgent
-		// state.
-		n, worst, mark := pendingFor(w, ag.ID), ag.Shown(), a.MarkOf(ag)
-		for _, x := range below {
-			n += pendingFor(w, x.ID)
-			if urgency(x.Shown()) > urgency(worst) {
-				worst = x.Shown()
+		MenuGlass(panel).Style(s.Padding(6), s.Gap(1), s.MinWidth(220), s.MaxWidth(320), s.MaxHeight(460), s.Overflow(s.Scroll)).Label(cr.label)
+		rows := PickList(a, func(w *client.Workspace) []crumbRow {
+			switch cr.list {
+			case "project":
+				return a.projectRows(w, cr.id)
+			case "team":
+				return a.teamRows(w, cr.id)
 			}
-			mark = max(mark, a.MarkOf(x))
+			return a.aroundRows(w, cr.id)
+		})
+		ui.For(rows, func(r crumbRow) string { return r.key() }, func(r crumbRow) { a.crumbRowView(r, func() { shown.Set(false) }) })
+		var foot func(done func())
+		switch w := a.ws.Peek(); {
+		case cr.list == "project":
+			foot = func(done func()) {
+				crumbAction("board", T("Show on the team board"), func() { done(); a.Go("/board?project=" + cr.id) })
+			}
+		case cr.list == "agent":
+			if ag, ok := agentIn(w, cr.id); ok && ui.Untrack(func() bool { return a.canAddUnder(NodeOfAgent(w, ag)) }) {
+				foot = func(done func()) {
+					crumbAction("plus", T("Add an agent under it…"), func() { done(); AddAgentUnder(a, cr.id, anchor.Bounds()) })
+				}
+			}
 		}
-		if len(below) > 0 {
-			Count(c, len(below)).Tooltip(T("{0} under it", len(below)))
+		if foot != nil {
+			ui.Box().Style(s.Height(1), s.NoShrink(true), s.Background(tokens.Hairline), s.Margin(4, 6))
+			foot(func() { shown.Set(false) })
 		}
-		if n > 0 {
-			Badge(c, n, 16).Tooltip(T("Awaiting approval · {0}", n))
+	}, ui.Placement{Offset: (BarH-28)/2 + 6, EdgeMargin: popEdge})
+}
+
+func crumbAction(icon, label string, do func()) {
+	ui.ButtonBase().Style(crumbLook, s.Padding(0, 8)).Label(label).Children(func() {
+		Icon(icon, 14).Style(s.TextColor(tokens.Text2))
+		ui.Text(label).Style(s.SingleLine(true))
+	}).OnClick(do)
+}
+
+var crumbLook = s.Of(s.Height(30), s.Gap(8), s.Radius(RBtn-1), s.Justify(s.Start), s.MinWidth(0), s.NoShrink(true), s.FontSize(FSSm), s.Hover(s.Background(tokens.Hover)))
+
+// crumbRow is a row of a path's list: a group's label (Head), a line of
+// words (Note), or an agent.
+type crumbRow struct {
+	Head, Note, ID, Label string
+	First, On             bool
+	Icon, Program, State  string
+	Depth, Below, Waiting int
+	Mark                  StateKind
+}
+
+func (r crumbRow) key() string { return r.Head + "|" + r.Note + "|" + r.ID }
+
+// crumbAgent is an agent's row: its program, its name, its state. With
+// agents under it (below) it speaks for them too, as a folded row of the
+// sidebar does: how many, their approvals, the most urgent state.
+func (a *App) crumbAgent(w *client.Workspace, ag client.Agent, label string, depth int, below []client.Agent) crumbRow {
+	head, cur := splitPath(a.Router.Path())
+	r := crumbRow{ID: ag.ID, Label: label, On: head == "session" && cur == ag.ID, Icon: ag.Icon, Program: ag.ProgramName, Depth: depth, Below: len(below),
+		Waiting: pendingFor(w, ag.ID), Mark: a.MarkOf(ag)}
+	worst := ag.Shown()
+	for _, x := range below {
+		r.Waiting += pendingFor(w, x.ID)
+		if urgency(x.Shown()) > urgency(worst) {
+			worst = x.Shown()
+		}
+		r.Mark = max(r.Mark, a.MarkOf(x))
+	}
+	r.State = StatusText(worst)
+	return r
+}
+
+// crumbRowView draws a row; an agent's opens its conversation (⌘-click
+// beside) and closes the list.
+func (a *App) crumbRowView(r crumbRow, done func()) {
+	k := Tok()
+	switch {
+	case r.Head != "":
+		l := SectLabel(r.Head).Style(s.Padding(6, 8, 4, 8))
+		if !r.First {
+			l.Style(s.Margin(4, 0, 0, 0))
+		}
+		return
+	case r.Note != "":
+		ui.Text(r.Note).Style(s.FontSize(FSSm), s.TextColor(k.Text3), s.Padding(4, 8))
+		return
+	}
+	ui.ButtonBase().Style(crumbLook, s.Padding(0, 8, 0, float32(8+r.Depth*14)),
+		s.When(r.On, s.Background(k.AccentSoft), s.TextColor(k.AccentInk), s.FontWeight(600), s.Hover(s.Background(k.AccentSoft)))).Label(r.Label).Tooltip(r.Label).Children(func() {
+		Mark(r.Icon, r.Program, 16).Style(s.Radius(4))
+		ui.Text(r.Label).Style(s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+		if r.Below > 0 {
+			Count(r.Below).Tooltip(T("{0} under it", r.Below))
+		}
+		if r.Waiting > 0 {
+			Badge(r.Waiting, 16).Tooltip(T("Awaiting approval · {0}", r.Waiting))
 			return
 		}
-		ui.Text(c, StatusText(worst)).FontSize(FSXs).TextColor(k.Text3).SingleLine().Shrink(0)
-		StateMark(c, mark, 7)
+		ui.Text(r.State).Style(s.FontSize(FSXs), s.FontWeight(400), s.TextColor(k.Text3), s.SingleLine(true), s.NoShrink(true))
+		StateMark(r.Mark, 7)
+	}).OnClick(func() {
+		done()
+		a.openID(r.ID)
 	})
-	if row.Clicked() {
-		a.nav.crumb = ""
-		a.OpenAgent(row, ag)
-	}
 }
 
 // teamName is a team's root as the sidebar and the path lists name it:
@@ -132,115 +163,77 @@ func TeamName(w *client.Workspace, ag client.Agent) string {
 	return name
 }
 
-// projectList: the project's teams, then its board.
-func (a *App) projectList(c *ui.Context, k *Tokens, w *client.Workspace, pid string) {
+// projectRows: the project's teams.
+func (a *App) projectRows(w *client.Workspace, pid string) []crumbRow {
 	t := a.agentTree(w)
-	listHead(c, T("Teams"), true)
-	n := 0
+	rows := []crumbRow{{Head: T("Teams"), First: true}}
 	for _, ag := range t.agents {
-		if t.up(ag) != "" || ProjectOf(w, ag) != pid {
-			continue
+		if t.up(ag) == "" && ProjectOf(w, ag) == pid {
+			rows = append(rows, a.crumbAgent(w, ag, teamName(w, ag), 0, descendants(ag.ID, t.kids)))
 		}
-		n++
-		a.listAgent(c, k, w, ag, teamName(w, ag), 0, descendants(ag.ID, t.kids))
 	}
-	if n == 0 {
-		ui.Text(c, T("No agents yet")).FontSize(FSSm).TextColor(k.Text3).Padding(4, 8)
+	if len(rows) == 1 {
+		rows = append(rows, crumbRow{Note: T("No agents yet")})
 	}
-	ui.Box(c).Height(1).Background(k.Hairline).Margin(4, 6)
-	b := ui.ButtonBase(c).Height(30).Padding(0, 8).Gap(8).Radius(RBtn - 1).Justify(ui.Start).Label(T("Show on the team board"))
-	if b.Hovered() {
-		b.Background(k.Hover)
-	}
-	b.Children(func() {
-		Icon(c, "board", 14).TextColor(k.Text2)
-		ui.Text(c, T("Show on the team board")).FontSize(FSSm).SingleLine()
-	})
-	if b.Clicked() {
-		a.nav.crumb = ""
-		a.Go("/board?project=" + pid)
-	}
+	return rows
 }
 
-// teamList: the team of agent id as a small tree, its root first.
-func (a *App) teamList(c *ui.Context, k *Tokens, w *client.Workspace, id string) {
+// teamRows: the team of agent id as a small tree, its root first.
+func (a *App) teamRows(w *client.Workspace, id string) []crumbRow {
 	t := a.agentTree(w)
 	ag, ok := t.byID[id]
 	if !ok {
-		return
+		return nil
 	}
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		up, ok := t.byID[t.up(ag)]
 		if !ok {
 			break
 		}
 		ag = up
 	}
+	rows := []crumbRow{{Head: teamName(w, ag), First: true}}
 	var walk func(x client.Agent, depth int)
 	walk = func(x client.Agent, depth int) {
-		a.listAgent(c, k, w, x, RoleName(x), depth, nil)
+		rows = append(rows, a.crumbAgent(w, x, RoleName(x), depth, nil))
 		for _, y := range t.kids[x.ID] {
 			if !y.Planned {
 				walk(y, depth+1)
 			}
 		}
 	}
-	listHead(c, teamName(w, ag), true)
 	walk(ag, 0)
+	return rows
 }
 
-// aroundList: the agents beside agent id (under the same one) and under
-// it, and adding one under it.
-func (a *App) aroundList(c *ui.Context, k *Tokens, w *client.Workspace, id string) {
+// aroundRows: the agents beside agent id (under the same one) and under
+// it.
+func (a *App) aroundRows(w *client.Workspace, id string) []crumbRow {
 	t := a.agentTree(w)
 	ag, ok := t.byID[id]
 	if !ok {
-		return
+		return nil
 	}
-	var beside, under []client.Agent
-	if p := t.up(ag); p != "" {
-		for _, x := range t.kids[p] {
-			if x.ID != id && !x.Planned {
-				beside = append(beside, x)
+	var rows []crumbRow
+	group := func(head string, ags []client.Agent) {
+		first := true
+		for _, x := range ags {
+			if x.ID == id || x.Planned {
+				continue
 			}
+			if first {
+				rows = append(rows, crumbRow{Head: head, First: len(rows) == 0})
+				first = false
+			}
+			rows = append(rows, a.crumbAgent(w, x, RoleName(x), 0, descendants(x.ID, t.kids)))
 		}
 	}
-	for _, x := range t.kids[id] {
-		if !x.Planned {
-			under = append(under, x)
-		}
+	if p := t.up(ag); p != "" {
+		group(T("Beside it"), t.kids[p])
 	}
-	first := true
-	if len(beside) > 0 {
-		listHead(c, T("Beside it"), first)
-		first = false
-		for _, x := range beside {
-			a.listAgent(c, k, w, x, RoleName(x), 0, descendants(x.ID, t.kids))
-		}
+	group(T("Under it"), t.kids[id])
+	if len(rows) == 0 {
+		rows = append(rows, crumbRow{Note: T("No other agents in this team")})
 	}
-	if len(under) > 0 {
-		listHead(c, T("Under it"), first)
-		first = false
-		for _, x := range under {
-			a.listAgent(c, k, w, x, RoleName(x), 0, descendants(x.ID, t.kids))
-		}
-	}
-	if first {
-		ui.Text(c, T("No other agents in this team")).FontSize(FSSm).TextColor(k.Text3).Padding(6, 8)
-	}
-	if node := NodeOfAgent(w, ag); a.canAddUnder(node) {
-		ui.Box(c).Height(1).Background(k.Hairline).Margin(4, 6)
-		b := ui.ButtonBase(c).Height(30).Padding(0, 8).Gap(8).Radius(RBtn - 1).Justify(ui.Start).Label(T("Add an agent under it…"))
-		if b.Hovered() {
-			b.Background(k.Hover)
-		}
-		b.Children(func() {
-			ui.Text(c, "＋").FontSize(13).TextColor(k.Text2)
-			ui.Text(c, T("Add an agent under it…")).FontSize(FSSm).SingleLine()
-		})
-		if b.Clicked() {
-			a.nav.crumb = ""
-			AddAgentUnder(a, id)
-		}
-	}
+	return rows
 }

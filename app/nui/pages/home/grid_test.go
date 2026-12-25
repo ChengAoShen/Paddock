@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -16,6 +17,7 @@ import (
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
 	"paddock/app/nui/kit/grid"
+	"paddock/app/nui/nuitest"
 
 	// The widget kinds the default layout places.
 	_ "paddock/app/nui/pages/board"
@@ -23,6 +25,7 @@ import (
 	_ "paddock/app/nui/pages/devices"
 	_ "paddock/app/nui/pages/plan"
 	_ "paddock/app/nui/pages/quotas"
+	_ "paddock/app/nui/pages/reports"
 	_ "paddock/app/nui/pages/routing"
 )
 
@@ -54,23 +57,23 @@ func noOverlap(t *testing.T, l []grid.Placement, cols int) {
 // cell left before then changes nothing; going back to where it began
 // gives the layout it began with.
 func TestStepDragRestsBeforeMoving(t *testing.T) {
-	const cw = 178
+	c := cells{178, rowH}
 	l := defaultDesk()
 	start := placed(t, l, "quota") // 4,2,2,2
 	d := &dragState{id: "quota", snap: grid.Clone(l), cur: grid.Clone(l), start: start, moved: true}
 	t0 := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
 
 	// Two cells left: the needs widget's place (same size: they swap).
-	d.dx = -2 * (cw + gap)
-	stepDrag(d, cw, deskCols, t0)
+	d.dx = -2 * (c.w + gap)
+	stepDrag(d, c, deskCols, t0)
 	if !slices.Equal(d.cur, l) {
 		t.Fatalf("moved before resting: %+v", d.cur)
 	}
-	stepDrag(d, cw, deskCols, t0.Add(restFor-time.Millisecond))
+	stepDrag(d, c, deskCols, t0.Add(restFor-time.Millisecond))
 	if !slices.Equal(d.cur, l) {
 		t.Fatalf("moved at %v: %+v", restFor-time.Millisecond, d.cur)
 	}
-	stepDrag(d, cw, deskCols, t0.Add(restFor))
+	stepDrag(d, c, deskCols, t0.Add(restFor))
 	if q, n := placed(t, d.cur, "quota"), placed(t, d.cur, "needs"); q.X != 2 || q.Y != 2 || n.X != 4 || n.Y != 2 {
 		t.Fatalf("after resting: quota %+v needs %+v", q, n)
 	}
@@ -79,10 +82,9 @@ func TestStepDragRestsBeforeMoving(t *testing.T) {
 	// Passing over another cell without resting keeps the last layout.
 	swapped := grid.Clone(d.cur)
 	t1 := t0.Add(time.Second)
-	rowUnit = 0
-	d.dx, d.dy = -4*(cw+gap), 3*(rowH+gap)
-	stepDrag(d, cw, deskCols, t1)
-	stepDrag(d, cw, deskCols, t1.Add(50*time.Millisecond))
+	d.dx, d.dy = -4*(c.w+gap), 3*(rowH+gap)
+	stepDrag(d, c, deskCols, t1)
+	stepDrag(d, c, deskCols, t1.Add(50*time.Millisecond))
 	if !slices.Equal(d.cur, swapped) {
 		t.Fatalf("a cell passed over moved the others: %+v", d.cur)
 	}
@@ -90,8 +92,8 @@ func TestStepDragRestsBeforeMoving(t *testing.T) {
 	// Back where it began: after the rest, the layout it began with.
 	t2 := t1.Add(time.Second)
 	d.dx, d.dy = 0, 0
-	stepDrag(d, cw, deskCols, t2)
-	stepDrag(d, cw, deskCols, t2.Add(restFor))
+	stepDrag(d, c, deskCols, t2)
+	stepDrag(d, c, deskCols, t2.Add(restFor))
 	got, want := grid.Clone(d.cur), grid.Clone(l)
 	slices.SortFunc(got, func(a, b grid.Placement) int { return cmpID(a, b) })
 	slices.SortFunc(want, func(a, b grid.Placement) int { return cmpID(a, b) })
@@ -112,295 +114,282 @@ func cmpID(a, b grid.Placement) int {
 
 // A resize takes its size at once, clamped to the columns left.
 func TestStepDragResizeAtOnce(t *testing.T) {
-	const cw = 178
+	c := cells{178, rowH}
 	l := legacyDesk()
-	start := placed(t, l, "deliv") // 4,7,1,1
-	d := &dragState{id: "deliv", resize: true, snap: grid.Clone(l), cur: grid.Clone(l), start: start, moved: true}
-	rowUnit = 0
-	d.dx, d.dy = 5*(cw+gap), rowH+gap
-	stepDrag(d, cw, deskCols, time.Now())
-	if got := placed(t, d.cur, "deliv"); got.W != 2 || got.H != 2 || got.X != 4 || got.Y != 7 {
+	start := placed(t, l, "boardcols") // 4,7,1,1
+	d := &dragState{id: "boardcols", resize: true, snap: grid.Clone(l), cur: grid.Clone(l), start: start, moved: true}
+	d.dx, d.dy = 5*(c.w+gap), rowH+gap
+	stepDrag(d, c, deskCols, time.Now())
+	if got := placed(t, d.cur, "boardcols"); got.W != 2 || got.H != 2 || got.X != 4 || got.Y != 7 {
 		t.Fatalf("resized to %+v, want 4,7 2×2 (clamped to the columns left)", got)
 	}
 	noOverlap(t, d.cur, deskCols)
 }
 
 // legacyDesk is the layout before 0.0.21's (what a person who arranged
-// theirs may still have stored): Deliverables and Devices are in it.
+// theirs may still have stored): Board columns and Devices are in it.
 func legacyDesk() []grid.Placement {
 	return []grid.Placement{
 		at("bot", 0, 0, 2, 4), at("needs", 2, 0, 2, 3), at("quota", 4, 0, 2, 3),
 		at("running", 2, 3, 2, 3), at("routes", 4, 3, 2, 2), at("org", 0, 4, 2, 3),
-		at("plan", 4, 5, 2, 2), at("timeline", 0, 7, 4, 2), at("deliv", 4, 7, 1, 1),
+		at("plan", 4, 5, 2, 2), at("timeline", 0, 7, 4, 2), at("boardcols", 4, 7, 1, 1),
 		at("devices", 5, 7, 1, 1),
 	}
 }
 
-// overview is the Overview of the sample workspace at 1440×1400, the
-// jiggle frozen and the drag's clock the test's.
-func overview(t *testing.T, phone bool) (*nui.App, *nui.SourceBackend, *ui.Tester, *time.Time) {
+// overview is the Overview of the sample workspace at 1440×1400 (tall
+// enough for every row), or in a phone, the jiggle frozen.
+func overview(t *testing.T, phone bool) (*nui.App, *nui.SourceBackend, *ui.Tester) {
 	t.Helper()
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/home", Sync: true})
-	t.Cleanup(a.Close)
-	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.Local)
-	clock = func() time.Time { return now }
-	t.Cleanup(func() { clock = time.Now })
+	a, b := nuitest.App(t, sample.New(false), "en", "/home")
 	gridStateOf(a).noJiggle = true
-	view, w, h := a.View, 1440, 1400 // tall enough for every row
 	if phone {
-		view, w, h = a.PhoneView("/home"), 390, 844
+		return a, b, nuitest.Window(t, a.PhoneView("/home"), 390, 844)
 	}
-	tt := ui.NewTester(view, w, h)
-	frames(tt)
-	return a, b, tt, &now
+	return a, b, nuitest.Window(t, a.View, 1440, 1400)
 }
 
-func frames(tt *ui.Tester) {
-	for range 6 {
-		tt.Frame()
-		tt.Advance(300 * time.Millisecond)
-	}
-}
+// settled lets what glides arrive.
+func settled(tt *ui.Tester) { tt.Advance(time.Second) }
 
-// cardAt is a widget's card: the card is labelled with its name.
-func cardAt(t *testing.T, tt *ui.Tester, name string) ui.Rect {
+func click(t *testing.T, tt *ui.Tester, what ...string) {
 	t.Helper()
-	r, ok := tt.Find(name)
-	if !ok {
-		t.Fatalf("no %q on the Overview: %q", name, tt.Texts())
+	for _, s := range what {
+		nuitest.Click(t, tt, s)
+		settled(tt)
 	}
-	return r
 }
 
-// cellRect is where a placement's card is on screen, measured from the
-// Quota card (the one name the sidebar does not share), at 4,0 2×3 by
-// default.
-func cellRect(t *testing.T, tt *ui.Tester, pl grid.Placement) ui.Rect {
+// cardOf is widget kind's card: it is labelled with its name.
+func cardOf(t *testing.T, tt *ui.Tester, kind string) ui.Rect {
 	t.Helper()
-	// The Secretary Bot is two columns wide at the grid's top left in
-	// the default layout and the legacy one alike.
-	q := cardAt(t, tt, "Secretary Bot")
-	cw := (q.W - gap) / 2
-	x0, y0 := q.X, q.Y
-	x, y, w, h := rect(pl, cw)
-	return ui.Rect{X: x0 + x, Y: y0 + y, W: w, H: h}
+	k, _ := nui.WidgetKindOf(kind)
+	for _, x := range tt.AccessAll() {
+		if x.Name == k.Name() && x.Bounds.X > nui.NavW && x.Bounds.H > 60 {
+			return x.UnclippedBounds
+		}
+	}
+	t.Fatalf("no %q on the Overview: %q", k.Name(), tt.Texts())
+	return ui.Rect{}
 }
+
+func mid(r ui.Rect) ui.Point { return ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2} }
 
 // In edit mode a widget dragged onto one of its size swaps with it after
 // the rest; letting go stores it; dragging back and letting go stores
 // the default again; Escape mid-drag stores nothing.
 func TestOverviewDragInEditMode(t *testing.T) {
-	a, b, tt, now := overview(t, false)
-	if err := tt.Click("Edit"); err != nil {
-		t.Fatal(err)
-	}
-	frames(tt)
-	q, n := cardAt(t, tt, "Quota"), cellRect(t, tt, placed(t, defaultDesk(), "needs"))
-	dx := n.X - q.X
+	a, b, tt := overview(t, false)
+	click(t, tt, "Edit")
+	dx := cardOf(t, tt, "needs").X - cardOf(t, tt, "quota").X
 	if dx >= 0 {
-		t.Fatalf("Needs you (%v) is not left of Quota (%v)", n, q)
+		t.Fatal("Needs you is not left of Quota")
 	}
-	drag := func(from ui.Rect, by float32, rest bool) {
-		x, y := from.X+from.W/2, from.Y+from.H/2
-		tt.Press(x, y)
-		tt.Frame()
+	at := func() (cur, snap int) {
+		d := gridStateOf(a).drag.Peek()
+		if d == nil {
+			t.Fatal("no drag")
+		}
+		return placed(t, d.cur, "quota").X, placed(t, d.snap, "quota").X
+	}
+	drag := func(by float32, rest bool) ui.Point {
+		from := mid(cardOf(t, tt, "quota"))
+		tt.Press(from, 0)
 		for i := float32(1); i <= 8; i++ {
-			tt.Move(x+by*i/8, y)
-			tt.Frame()
+			tt.MoveTo(ui.Point{X: from.X + by*i/8, Y: from.Y})
+		}
+		if c := cardOf(t, tt, "quota"); math.Abs(float64(mid(c).X-from.X-by)) > 1 {
+			t.Errorf("the card is at %v, the pointer went by %v from %v", mid(c).X, by, from.X)
 		}
 		if rest {
-			// Not yet: the pointer has rested less than restFor.
-			*now = now.Add(restFor / 2)
-			tt.Frame()
-			d := gridStateOf(a).drag
-			if d == nil || placed(t, d.cur, "quota").X != placed(t, d.snap, "quota").X {
-				t.Fatalf("the others moved before the rest: %+v", d)
+			if cur, snap := at(); cur != snap {
+				t.Fatal("the others moved before the rest")
 			}
-			*now = now.Add(restFor)
-			tt.Frame()
-			d = gridStateOf(a).drag
-			if d == nil || placed(t, d.cur, "quota").X == placed(t, d.snap, "quota").X {
-				t.Fatalf("the others did not move after the rest: %+v", d)
+			tt.Advance(restFor)
+			if cur, snap := at(); cur == snap {
+				t.Fatal("the others did not move after the rest")
 			}
 		}
+		return ui.Point{X: from.X + by, Y: from.Y}
 	}
-	drag(q, dx, true)
-	if b.Settings().Overview != nil {
+	desk := func() []grid.Placement {
+		if o := b.Settings().Overview; o != nil {
+			return o.Desk
+		}
+		return nil
+	}
+	end := drag(dx, true)
+	if desk() != nil {
 		t.Fatal("stored before letting go")
 	}
-	tt.Release(q.X+q.W/2+dx, q.Y+q.H/2)
-	frames(tt)
-	o := b.Settings().Overview
-	if o == nil {
-		t.Fatal("nothing stored on letting go")
+	tt.Release(end)
+	settled(tt)
+	if q, n := placed(t, desk(), "quota"), placed(t, desk(), "needs"); q.X != 2 || n.X != 4 {
+		t.Fatalf("after the drop: quota %+v needs %+v", q, n)
 	}
-	if qp, np := placed(t, o.Desk, "quota"), placed(t, o.Desk, "needs"); qp.X != 2 || np.X != 4 {
-		t.Fatalf("after the drop: quota %+v needs %+v", qp, np)
-	}
-	noOverlap(t, o.Desk, deskCols)
+	noOverlap(t, desk(), deskCols)
 
 	// Back again.
-	q2 := cardAt(t, tt, "Quota")
-	drag(q2, -dx, false)
-	tt.Release(q2.X+q2.W/2-dx, q2.Y+q2.H/2)
-	frames(tt)
-	if qp, np := placed(t, b.Settings().Overview.Desk, "quota"), placed(t, b.Settings().Overview.Desk, "needs"); qp.X != 4 || np.X != 2 {
-		t.Fatalf("after dragging back: quota %+v needs %+v", qp, np)
+	tt.Release(drag(-dx, false))
+	settled(tt)
+	if q, n := placed(t, desk(), "quota"), placed(t, desk(), "needs"); q.X != 4 || n.X != 2 {
+		t.Fatalf("after dragging back: quota %+v needs %+v", q, n)
 	}
 
-	// Escape mid-drag: nothing changes.
-	before := grid.Clone(b.Settings().Overview.Desk)
-	q3 := cardAt(t, tt, "Quota")
-	drag(q3, dx, true)
+	// A refresh of the workspace in the middle of a drag leaves it going;
+	// Escape then ends it, and nothing changes.
+	before := grid.Clone(desk())
+	end = drag(dx, true)
+	a.Refresh()
+	nuitest.Settle(tt)
+	if cur, snap := at(); cur == snap {
+		t.Error("a refresh put the drag back")
+	}
 	tt.Key(0, ui.KeyEscape)
-	tt.Release(q3.X+q3.W/2+dx, q3.Y+q3.H/2)
-	frames(tt)
-	if !slices.Equal(b.Settings().Overview.Desk, before) || gridStateOf(a).drag != nil {
-		t.Fatalf("Escape kept the drag: %+v", b.Settings().Overview.Desk)
+	tt.Release(end)
+	settled(tt)
+	if !slices.Equal(desk(), before) || gridStateOf(a).drag.Peek() != nil {
+		t.Fatalf("Escape kept the drag: %+v", desk())
 	}
 }
 
 // The corner resizes a widget; − removes one; the gallery adds one at
 // the first free place; Reset brings the default back; Done leaves.
 func TestOverviewEditResizeRemoveAdd(t *testing.T) {
-	a, b, tt, _ := overview(t, false)
-	// A stored layout with Deliverables and Devices in it.
-	st := b.Settings()
-	withLayout(&st, false, legacyDesk())
-	b.SaveSettings(st)
-	frames(tt)
-	if err := tt.Click("Edit"); err != nil {
-		t.Fatal(err)
+	a, b, tt := overview(t, false)
+	a.SaveSettings(func(s *nui.Settings) { withLayout(s, false, legacyDesk()) })
+	settled(tt)
+	click(t, tt, "Edit")
+	desk := func() []grid.Placement { return b.Settings().Overview.Desk }
+	// Resize Board columns (1×1 at 4,7) one column wider: Devices moves down.
+	r := cardOf(t, tt, "boardcols")
+	from := ui.Point{X: r.X + r.W - 11, Y: r.Y + r.H - 11}
+	tt.MoveTo(from)
+	if tt.Cursor() != style.CursorResizeNWSE {
+		t.Error("the corner does not show that it resizes")
 	}
-	frames(tt)
-	// Resize Deliverables (1×1 at 4,7) one column wider: Devices moves down.
-	// The corner is the card's bottom right 22×22 (cardAt is the card:
-	// it carries the widget's name).
-	d := cellRect(t, tt, placed(t, legacyDesk(), "deliv"))
-	corner := ui.Rect{X: d.X + d.W - 22, Y: d.Y + d.H - 22, W: 22, H: 22}
-	x, y := corner.X+corner.W/2, corner.Y+corner.H/2
-	tt.Press(x, y)
-	tt.Frame()
-	for i := float32(1); i <= 6; i++ {
-		tt.Move(x+30*i, y)
-		tt.Frame()
+	tt.Drag(from, ui.Point{X: from.X + 180, Y: from.Y})
+	settled(tt)
+	if got := placed(t, desk(), "boardcols"); got.W != 2 || got.H != 1 {
+		t.Fatalf("Board columns resized to %+v", got)
 	}
-	tt.Release(x+180, y)
-	frames(tt)
-	o := b.Settings().Overview
-	if o == nil {
-		t.Fatal("resize stored nothing")
-	}
-	if got := placed(t, o.Desk, "deliv"); got.W != 2 || got.H != 1 {
-		t.Fatalf("Deliverables resized to %+v", got)
-	}
-	noOverlap(t, o.Desk, deskCols)
+	noOverlap(t, desk(), deskCols)
 
-	// Remove one.
-	n := len(o.Desk)
-	if err := tt.Click("Remove"); err != nil {
-		t.Fatal(err)
-	}
-	frames(tt)
-	if got := len(b.Settings().Overview.Desk); got != n-1 {
+	n := len(desk())
+	click(t, tt, "Remove")
+	if got := len(desk()); got != n-1 {
 		t.Fatalf("after Remove: %d widgets, want %d", got, n-1)
 	}
-	noOverlap(t, b.Settings().Overview.Desk, deskCols)
+	noOverlap(t, desk(), deskCols)
 
-	// Reset.
-	if err := tt.Click("Reset to default"); err != nil {
-		t.Fatal(err)
-	}
-	frames(tt)
-	if got := b.Settings().Overview.Desk; !slices.Equal(got, defaultDesk()) {
-		t.Fatalf("after Reset: %+v", got)
+	click(t, tt, "Reset to default")
+	if !slices.Equal(desk(), defaultDesk()) {
+		t.Fatalf("after Reset: %+v", desk())
 	}
 
 	// Add from the gallery at 1×1: the first free place.
-	for _, l := range []string{"Add widget", "Board columns", "1×1", "Add to Overview"} {
-		if err := tt.Click(l); err != nil {
-			t.Fatalf("click %q: %v (%q)", l, err, tt.Texts())
-		}
-		frames(tt)
-	}
-	got := b.Settings().Overview.Desk
+	click(t, tt, "Add widget", "Board columns", "1×1", "Add to Overview")
+	got := desk()
 	if len(got) != len(defaultDesk())+1 {
 		t.Fatalf("after Add: %+v", got)
 	}
-	add := got[slices.IndexFunc(got, func(p grid.Placement) bool { return p.Kind == "boardcols" })]
-	wx, wy := grid.FirstFree(defaultDesk(), 1, 1, deskCols)
-	if add.W != 1 || add.H != 1 || add.X != wx || add.Y != wy {
-		t.Fatalf("added %+v, want 1×1 at %d,%d", add, wx, wy)
+	add := placed(t, got, "boardcols")
+	if x, y := grid.FirstFree(defaultDesk(), 1, 1, deskCols); add.W != 1 || add.H != 1 || add.X != x || add.Y != y {
+		t.Fatalf("added %+v, want 1×1 at %d,%d", add, x, y)
 	}
 	noOverlap(t, got, deskCols)
 
-	if err := tt.Click("Done"); err != nil {
-		t.Fatal(err)
-	}
-	frames(tt)
-	if gridStateOf(a).editing || tt.HasText("Add widget") {
+	click(t, tt, "Done")
+	if gridStateOf(a).editing.Peek() || tt.HasText("Add widget") {
 		t.Fatal("Done left edit mode on")
 	}
 }
 
 // Outside edit mode only a widget's title row goes to its page (0.0.23,
-// C11): a click elsewhere on the card stays on the Overview.
+// C11): a click elsewhere on the card stays on the Overview. In edit mode
+// a click on it goes nowhere: it is a press that picks the card up and puts
+// it back.
 func TestOverviewClickGoesToPage(t *testing.T) {
-	a, _, tt, _ := overview(t, false)
-	r := cellRect(t, tt, placed(t, defaultDesk(), "plan"))
-	tt.ClickAt(r.X+r.W-6, r.Y+r.H-6) // the card's bottom corner
-	frames(tt)
+	a, b, tt := overview(t, false)
+	r := cardOf(t, tt, "running")
+	title := ui.Point{X: r.X + 30, Y: r.Y + 22}
+	tt.ClickAt(ui.Point{X: r.X + r.W - 6, Y: r.Y + r.H - 6}) // the card's bottom corner
 	if got := a.Router.Path(); got != "/home" {
-		t.Fatalf("a click on Plan's card went to %q", got)
+		t.Fatalf("a click on Running's card went to %q", got)
 	}
-	tt.ClickAt(r.X+30, r.Y+22) // its title: the icon and the name
-	frames(tt)
-	if got := a.Router.Path(); !strings.HasPrefix(got, "/plan") {
-		t.Fatalf("a click on Plan's title went to %q", got)
+	click(t, tt, "Edit")
+	tt.ClickAt(title)
+	settled(tt)
+	plan := cardOf(t, tt, "plan")
+	tt.ClickAt(ui.Point{X: plan.X + plan.W/2, Y: plan.Y + plan.H/2}) // its middle too
+	settled(tt)
+	if got := a.Router.Path(); got != "/home" || !gridStateOf(a).editing.Peek() || b.Settings().Overview != nil {
+		t.Fatalf("a click in edit mode: at %q, stored %+v", got, b.Settings().Overview)
+	}
+	click(t, tt, "Done")
+	tt.ClickAt(title) // its title: the icon and the name
+	settled(tt)
+	if got := a.Router.Path(); !strings.HasPrefix(got, "/board") {
+		t.Fatalf("a click on Running's title went to %q", got)
 	}
 }
 
-// In edit mode a click on a widget does not go to its page: it is a
-// press that picks the card up and puts it back.
-func TestOverviewEditClickStays(t *testing.T) {
-	a, b, tt, _ := overview(t, false)
-	if err := tt.Click("Edit"); err != nil {
-		t.Fatal(err)
+// The jiggle moves only in edit mode; at rest the Overview asks for no
+// frame of its own but what works on it does.
+func TestOverviewJiggles(t *testing.T) {
+	a, _, tt := overview(t, false)
+	gridStateOf(a).noJiggle = false
+	if tt.Animating() {
+		t.Error("something moves at rest")
 	}
-	frames(tt)
-	r := cellRect(t, tt, placed(t, defaultDesk(), "plan"))
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-	frames(tt)
-	if got := a.Router.Path(); got != "/home" {
-		t.Fatalf("a click in edit mode went to %q", got)
+	click(t, tt, "Edit")
+	if !tt.Animating() {
+		t.Error("nothing jiggles in edit mode")
 	}
-	if !gridStateOf(a).editing || b.Settings().Overview != nil {
-		t.Fatalf("editing %v, stored %+v", gridStateOf(a).editing, b.Settings().Overview)
+	click(t, tt, "Done")
+	if tt.Animating() {
+		t.Error("it jiggles on after Done")
+	}
+}
+
+// A refresh that changes nothing makes nothing on the Overview anew, and
+// keeps what is typed to the Secretary.
+func TestOverviewKeepsOverRefresh(t *testing.T) {
+	a, _, tt := botOnHome(t)
+	nuitest.Click(t, tt, "Say something, or assign a task…")
+	tt.Type("half a sent")
+	made := tt.Stats().Made
+	a.Refresh()
+	nuitest.Settle(tt)
+	if n := tt.Stats().Made - made; n != 0 {
+		t.Errorf("a refresh made %d nodes", n)
+	}
+	tt.Type("ence")
+	if got := homeState(a).comp.Text.Peek(); got != "half a sentence" {
+		t.Errorf("the line says %q", got)
 	}
 }
 
 // sizeCase is the kind, size and cell width the test page draws.
-var sizeCase struct {
+type sizeCase struct {
 	kind  string
 	w, h  int
 	cellW float32
 }
 
+var drawn = ui.NewSignal(sizeCase{})
+
 func init() {
-	nui.Register(nui.PageDef{Head: "widgettest", Title: "Widget test", View: func(c *ui.Context, p *nui.Page) {
-		w := p.Workspace()
-		kind, ok := nui.WidgetKindOf(sizeCase.kind)
-		if w == nil || !ok {
-			return
-		}
-		ww, hh := float32(sizeCase.w)*sizeCase.cellW+float32(sizeCase.w-1)*gap, float32(sizeCase.h)*unit()+float32(sizeCase.h-1)*gap
-		kit.WidgetCard(c).Size(ww, hh).Children(func() {
-			kit.WidgetHead(c, kind.Icon, kind.Color, kind.Name(), countOf(kind, w), sizeCase.w > 1, extraOf(c, p, w, kind, sizeCase.w, sizeCase.h))
-			ui.Column(c).Gap(6).Grow(1).MinHeight(0).MinWidth(0).Children(func() { kind.Draw(c, p, w, sizeCase.w, sizeCase.h) })
+	nui.Register(nui.PageDef{Head: "widgettest", Title: "Widget test", View: func(p *nui.Page) {
+		ui.Show(func() bool { return p.Workspace() != nil }, func() {
+			ui.DynamicOn(drawn.Get, func(c sizeCase) {
+				kind, ok := nui.WidgetKindOf(c.kind)
+				if !ok {
+					return
+				}
+				r := cells{c.cellW, rowH}.rect(grid.Placement{W: c.w, H: c.h})
+				kit.WidgetCard().Style(style.Width(r.W), style.Height(r.H)).Children(func() { widget(p, kind, c.w, c.h, c.h) })
+			})
 		})
 	}})
 }
@@ -434,24 +423,13 @@ func (s variantSource) Workspace(ctx context.Context) (*client.Workspace, error)
 	return w, nil
 }
 
-func variantApp(t *testing.T, src variantSource, start string) (*nui.App, *nui.SourceBackend) {
-	t.Helper()
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: start, Sync: true})
-	t.Cleanup(a.Close)
-	return a, b
-}
-
 // Every widget kind draws at every size it offers, at a computer's cell
 // (six columns) and a phone's (two, the sizes that fit), with its name in
 // its head: on the sample workspace with the Bot off (the default), the
 // Bot on, no subscription, and an empty workspace.
 func TestWidgetsDrawAtEverySize(t *testing.T) {
 	kinds := nui.WidgetKinds()
-	for _, want := range []string{"bot", "needs", "quota", "running", "routes", "org", "plan", "timeline", "deliv", "devices", "boardcols"} {
+	for _, want := range []string{"bot", "needs", "quota", "running", "routes", "org", "plan", "timeline", "deliv", "devices", "boardcols", "reports"} {
 		if _, ok := nui.WidgetKindOf(want); !ok {
 			t.Errorf("no widget kind %q", want)
 		}
@@ -461,22 +439,21 @@ func TestWidgetsDrawAtEverySize(t *testing.T) {
 	}
 	for name, v := range variants {
 		v.Mock = sample.New(false)
-		a, _ := variantApp(t, v, "/widgettest")
+		a, _ := nuitest.App(t, v, "en", "/widgettest")
 		for _, phone := range []bool{false, true} {
-			view, width, cell, cols := a.View, 1440, float32(178), deskCols
+			view, width, cell, cols := a.View, float32(1440), float32(178), deskCols
 			if phone {
 				view, width, cell, cols = a.PhoneView("/widgettest"), 390, 165, phoneCols
 			}
-			tt := ui.NewTester(view, width, 900)
+			tt := nuitest.Window(t, view, width, 900)
 			for _, kind := range kinds {
 				for _, s := range kind.SizesOr() {
 					if s[0] > cols {
 						continue
 					}
 					t.Run(fmt.Sprintf("%s/%v/%s/%dx%d", name, phone, kind.Kind, s[0], s[1]), func(t *testing.T) {
-						sizeCase.kind, sizeCase.w, sizeCase.h, sizeCase.cellW = kind.Kind, s[0], s[1], cell
-						tt.Frame()
-						tt.Frame()
+						drawn.Set(sizeCase{kind.Kind, s[0], s[1], cell})
+						nuitest.Settle(tt)
 						if !tt.HasText(kind.Name()) {
 							t.Errorf("no head %q: %q", kind.Name(), tt.Texts())
 						}
@@ -528,16 +505,16 @@ func TestBotOffButton(t *testing.T) {
 		{variantSource{noSubs: true}, "Add an account", "/quotas"},
 	} {
 		c.src.Mock = sample.New(false)
-		a, _ := variantApp(t, c.src, "/home")
-		tt := ui.NewTester(a.View, 1440, 1400)
-		frames(tt)
-		if tt.HasText("Say something, or assign a task…") {
-			t.Errorf("off Bot: %q", tt.Texts())
+		a, _ := nuitest.App(t, c.src, "en", "/home")
+		tt := nuitest.Window(t, a.View, 1440, 1400)
+		nuitest.Gone(t, tt, "Say something, or assign a task…")
+		r := cardOf(t, tt, "bot")
+		for _, x := range tt.AccessAll() { // the sidebar's row has the button too
+			if x.Name == c.label && x.Role == ui.RoleButton && x.Bounds.X > r.X {
+				tt.ClickAt(mid(x.Bounds))
+				break
+			}
 		}
-		if err := tt.Click(c.label); err != nil {
-			t.Fatalf("%v: %q", err, tt.Texts())
-		}
-		frames(tt)
 		if got := a.Router.Path(); got != c.route {
 			t.Errorf("%s went to %q, want %q", c.label, got, c.route)
 		}
@@ -545,19 +522,12 @@ func TestBotOffButton(t *testing.T) {
 }
 
 // Organization sits in its cell (cols 3–4, under Needs you: two rows
-// down) and shows the busiest project by default.
-func TestOverviewIdleBotAndOrg(t *testing.T) {
-	_, _, tt, _ := overview(t, false)
-	q := cardAt(t, tt, "Quota")
-	org := cellRect(t, tt, placed(t, defaultDesk(), "org"))
-	if want := q.Y + 2*(unit()+gap); math.Abs(float64(org.Y-want)) > 0.5 {
-		t.Errorf("Organization at y %.0f, want %.0f", org.Y, want)
+// down) and counts the busiest project's members.
+func TestOverviewOrgInItsCell(t *testing.T) {
+	_, _, tt := overview(t, false)
+	n, org := cardOf(t, tt, "needs"), cardOf(t, tt, "org")
+	if want := n.Y + n.H + gap; math.Abs(float64(org.Y-want)) > 0.5 || org.X != n.X {
+		t.Errorf("Organization at %.0f,%.0f, want %.0f,%.0f", org.X, org.Y, n.X, want)
 	}
-	o, ok := tt.Find("Organization")
-	if !ok || o.Y < org.Y-1 || o.Y > org.Y+40 {
-		t.Errorf("Organization's head at %v, its cell at %v", o, org)
-	}
-	if !tt.HasText("Paddock") {
-		t.Errorf("the organization widget does not show the busiest project: %q", tt.Texts())
-	}
+	nuitest.Want(t, tt, "members")
 }

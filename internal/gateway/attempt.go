@@ -271,6 +271,11 @@ func (g *Gateway) attempt(w http.ResponseWriter, r *http.Request, in *inbound, t
 			g.log.Info("Claude Code asks the person a question", "target", t, "account", a.Label, "question", resp.Header.Get(claudebridge.QuestionHeader))
 			return false, &attemptErr{status: resp.StatusCode, msg: questionMessage(eb), question: true}
 		}
+		if ma, ok := t.Provider.(providers.ModelAccess); ok && resp.StatusCode == http.StatusNotFound && claudebridge.LacksModel(string(eb)) {
+			g.log.Info("account may not use the model", "target", t, "account", a.Label)
+			ma.Lacks(a, t.Model)
+			return false, &attemptErr{status: resp.StatusCode, msg: msg, lacksModel: true}
+		}
 		kind, reset := pool.Classify(resp.StatusCode, resp.Header, eb)
 		if kind == pool.FailClient {
 			g.log.Info("upstream refused request", "target", t, "status", resp.StatusCode, "body", truncate(eb, 300))

@@ -4,12 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/client/sample"
@@ -64,12 +60,6 @@ func (h *awayHub) StreamFile(context.Context, string, string) (*http.Response, e
 
 func (h *awayHub) Diagnose(context.Context, string) (string, error) { return "", nil }
 
-func frames(tt *ui.Tester, n int) {
-	for range n {
-		tt.Frame()
-	}
-}
-
 func awayApp(t *testing.T, src *awayHub, start, lang string) *nui.App {
 	t.Helper()
 	nui.SetLang(lang)
@@ -89,7 +79,7 @@ func awayApp(t *testing.T, src *awayHub, start, lang string) *nui.App {
 func TestHubUnreachableNotice(t *testing.T) {
 	src := newAwayHub()
 	a := awayApp(t, src, "/sessions", "en")
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := tester(t, a.View, 1440, 900)
 	frames(tt, 3)
 	if tt.HasText("Cannot reach Studio Mac") {
 		t.Fatal("the notice while the Hub answers")
@@ -121,34 +111,4 @@ func TestHubUnreachableNotice(t *testing.T) {
 	if tt.HasText("Cannot reach Studio Mac") {
 		t.Fatal("the notice after the Hub is back")
 	}
-}
-
-// Pictures of the notice: NUI_SHOTS=<dir> go test ./nui -run
-// TestHubUnreachableShots.
-func TestHubUnreachableShots(t *testing.T) {
-	dir := os.Getenv("NUI_SHOTS")
-	if dir == "" {
-		t.Skip("NUI_SHOTS not set")
-	}
-	for _, v := range []struct {
-		name string
-		w, h int
-	}{{"wide", 1440, 900}, {"narrow", 520, 900}} {
-		src := newAwayHub()
-		a := awayApp(t, src, "/sessions", "zh")
-		tt := ui.NewTester(a.View, v.w, v.h)
-		tt.SetScale(2)
-		frames(tt, 3)
-		src.goDown(a)
-		frames(tt, 4)
-		shot(t, tt, filepath.Join(dir, "hub-unreachable-zh-"+v.name+".png"))
-	}
-	src := newAwayHub()
-	a := awayApp(t, src, "/sessions", "zh")
-	tt := ui.NewTester(a.PhoneView("/sessions"), 402, 874)
-	tt.SetScale(2)
-	frames(tt, 3)
-	src.goDown(a)
-	frames(tt, 4)
-	shot(t, tt, filepath.Join(dir, "hub-unreachable-zh-phone.png"))
 }

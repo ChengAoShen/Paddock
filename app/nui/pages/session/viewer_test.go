@@ -25,18 +25,20 @@ func TestViewerSetSpansMessages(t *testing.T) {
 		}
 		return with{m, func(d *client.SessionDetail) { d.Busy, d.Items = false, items }}
 	}, "/session/a-frontend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	frames(tt, 4)
 	st := pageStateOf(a).states["a-frontend"]
 	st.openImage("att:d-pricing")
 	frames(tt, 3)
 	want := []string{"att:d-shot", "att:mock-design", "att:d-pricing"}
-	if len(st.vset.items) != len(want) {
-		t.Fatalf("set %v, want %v", st.vset.items, want)
+	cv := showing(t, a, "a-frontend")
+	set := conversationImages(cv.p, cv.tl.Peek().all, a.Workspace()).items
+	if len(set) != len(want) {
+		t.Fatalf("set %v, want %v", set, want)
 	}
 	for i, r := range want {
-		if st.vset.items[i].Ref != r {
-			t.Fatalf("set[%d] = %s, want %s", i, st.vset.items[i].Ref, r)
+		if set[i].Ref != r {
+			t.Fatalf("set[%d] = %s, want %s", i, set[i].Ref, r)
 		}
 	}
 	if !tt.HasText("3 / 3") {
@@ -44,12 +46,12 @@ func TestViewerSetSpansMessages(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyLeft)
 	frames(tt, 2)
-	if st.viewer.Ref != "att:mock-design" || !tt.HasText("mock.png") {
-		t.Fatalf("← went to %s", st.viewer.Ref)
+	if st.viewer.Ref() != "att:mock-design" || !tt.HasText("mock.png") {
+		t.Fatalf("← went to %s", st.viewer.Ref())
 	}
 	tt.Key(0, ui.KeyLeft)
 	frames(tt, 2)
-	if kit.ViewerIndex(st.vset.items, st.viewer.Ref) != 0 {
-		t.Fatalf("← again went to %s", st.viewer.Ref)
+	if kit.ViewerIndex(set, st.viewer.Ref()) != 0 {
+		t.Fatalf("← again went to %s", st.viewer.Ref())
 	}
 }

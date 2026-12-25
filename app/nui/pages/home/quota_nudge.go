@@ -5,52 +5,48 @@ import (
 	"fmt"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui"
 )
 
-func quotaNudge(c *ui.Context, p *nui.Page, accounts []client.Account) {
-	dismissed := nui.StateOf[bool](p.App, "home.quota-nudge-dismissed", nil)
-	if *dismissed {
-		return
-	}
-	now := time.Now()
-	var lines []string
-	for _, account := range accounts {
-		if !account.IdleExpiring {
-			continue
+// quotaNudge reminds of quota about to be reset unused, until dismissed.
+func quotaNudge(p *nui.Page) {
+	dismissed := homeState(p.App).nudged
+	lines := nui.PickList(p, func(w *client.Workspace) []string {
+		now := time.Now()
+		var lines []string
+		for _, account := range w.Accounts {
+			if !account.IdleExpiring {
+				continue
+			}
+			window := expiringWindow(account.Windows, now)
+			if window.ResetAt.IsZero() {
+				continue
+			}
+			name := cmp.Or(account.Label, account.Provider, account.ID)
+			left := fmt.Sprintf("%.0f", max(0, min(100, 100-window.UsedPercent)))
+			lines = append(lines, nui.T("{0} has {1}% left ({2})", name, left, nui.ResetWhen(window.ResetAt, now, false)))
 		}
-		window := expiringWindow(account.Windows, now)
-		if window.ResetAt.IsZero() {
-			continue
-		}
-		name := cmp.Or(account.Label, account.Provider, account.ID)
-		left := fmt.Sprintf("%.0f", max(0, min(100, 100-window.UsedPercent)))
-		lines = append(lines, nui.T("{0} has {1}% left ({2})", name, left, nui.ResetWhen(window.ResetAt, now, false)))
-	}
-	if len(lines) == 0 {
-		return
-	}
-
-	nui.Card(c).Padding(10, 12).Gap(6).Children(func() {
-		ui.Row(c).AlignItems(ui.Start).Gap(8).Children(func() {
-			ui.Column(c).Gap(4).Grow(1).Shrink(1).Children(func() {
-				nui.CardTitle(c, nui.T("Quota resetting soon"))
-				for _, line := range lines {
-					nui.Note(c, line)
-				}
+		return lines
+	})
+	ui.Show(func() bool { return !dismissed.Get() && len(lines.Get()) > 0 }, func() {
+		nui.Card().Style(s.Padding(10, 12), s.Gap(6)).Children(func() {
+			ui.Row().Style(s.Align(s.Start), s.Gap(8)).Children(func() {
+				ui.Column().Style(s.Gap(4), s.Grow(1), s.Shrink(1)).Children(func() {
+					nui.CardTitle(nui.T("Quota resetting soon"))
+					ui.For(lines, func(l string) string { return l }, func(l string) { nui.Note(l) })
+				})
+				nui.IconBtn("xmark", nui.T("Dismiss quota reminder"), 12).OnClick(func() { dismissed.Set(true) })
 			})
-			if nui.IconBtn(c, "xmark", nui.T("Dismiss quota reminder"), 12).Clicked() {
-				*dismissed = true
-			}
-		})
-		ui.Row(c).Wrap().Gap(6).Children(func() {
-			link(c, nui.T("Open the plan"), "/plan", p)
-			if nui.Btn(c, nui.T("New"), "plus", nui.BtnGhost, nui.BtnSm).MinWidth(0).AlignSelf(ui.Start).MarginLeft(-10).Clicked() {
-				p.App.OpenNew(nui.NewAt{})
-			}
+			ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
+				quiet := s.Of(s.MinWidth(0), s.AlignSelf(s.Start), s.Margin(0, 0, 0, -10))
+				nui.Btn(nui.T("Open the plan"), "", nui.BtnGhost, nui.BtnSm).Style(quiet).OnClick(func() { p.Go("/plan") })
+				b := nui.Btn(nui.T("New task"), "plus", nui.BtnGhost, nui.BtnSm).Style(quiet)
+				b.OnClick(func() { p.App.OpenNew(nui.NewAt{Anchor: b.Bounds()}) })
+			})
 		})
 	})
 }

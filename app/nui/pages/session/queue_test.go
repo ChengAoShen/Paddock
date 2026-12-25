@@ -15,7 +15,7 @@ import (
 func TestQueuedMessage(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
 	m.SetTurnTime(time.Hour) // the first turn runs all through: what follows waits
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	send := func(s string) {
 		t.Helper()
@@ -53,8 +53,8 @@ func TestQueuedMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if st := pageStateOf(a).states["a-backend"]; st.comp.text != "third thing" {
-		t.Errorf("draft %q", st.comp.text)
+	if st := pageStateOf(a).states["a-backend"]; st.comp.text.Peek() != "third thing" {
+		t.Errorf("draft %q", st.comp.text.Peek())
 	}
 	if d = detail(t, m, "a-backend"); len(d.Queue) != 0 {
 		t.Fatalf("edited message still queued: %+v", d.Queue)
@@ -66,7 +66,7 @@ func TestQueuedMessage(t *testing.T) {
 // theirs.
 func TestQueuedPaddockNoteIsNotThePersons(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	for _, s := range []string{"first thing", "[Paddock team] You have a new message."} {
 		if err := m.Prompt(t.Context(), "a-backend", client.PromptInput{Text: s}); err != nil {
@@ -79,7 +79,7 @@ func TestQueuedPaddockNoteIsNotThePersons(t *testing.T) {
 	if !tt.HasText("From Paddock · You have a new message.") {
 		t.Fatalf("note not labelled: %q", tt.Texts())
 	}
-	if tt.HasText("[Paddock team] You have a new message.") || slices.Contains(tt.Texts(), "Edit") {
+	if tt.HasText("[Paddock team] You have a new message.") || slices.Contains(menuTexts(tt), "Edit") {
 		t.Fatalf("note shown as the person's message: %q", tt.Texts())
 	}
 }

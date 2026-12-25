@@ -2,6 +2,7 @@ package devices
 
 import (
 	"context"
+	"os"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -9,6 +10,8 @@ import (
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
+	"paddock/internal/config/hometest"
 )
 
 // nodeBackend is the sample's backend with this computer's switch: it
@@ -62,20 +65,27 @@ func (h hubSample) Workspace(ctx context.Context) (*client.Workspace, error) {
 	return w, err
 }
 
+// plain is the platform the tests run on.
+var plain = nui.Platform{Sample: true, ShellVersion: "test"}
+
+func TestMain(m *testing.M) {
+	nui.SyncReads = true
+	os.Exit(hometest.Run(m))
+}
+
+// appOn is an App on b, in English, at start, in a window.
+func appOn(t *testing.T, b nui.Backend, start string) (*nui.App, *ui.Tester) {
+	t.Helper()
+	nuitest.SetLang(t, "en")
+	a := nui.New(b, nui.Options{Start: start, Sync: true})
+	t.Cleanup(a.Close)
+	return a, nuitest.Window(t, a.View, 1440, 1400)
+}
+
 func nodeApp(t *testing.T, src client.Source, offered bool) (*nui.App, *nodeBackend, *ui.Tester) {
 	t.Helper()
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
-	t.Cleanup(func() { nui.SyncReads = false })
-
-	b := &nodeBackend{SourceBackend: nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"}), offered: offered}
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/devices", Sync: true})
-	t.Cleanup(a.Close)
-	tt := ui.NewTester(a.View, 1440, 1400)
-	tt.Frame()
-	tt.Frame()
+	b := &nodeBackend{SourceBackend: nui.NewSourceBackend(src, plain), offered: offered}
+	a, tt := appOn(t, b, "/devices")
 	return a, b, tt
 }
 
@@ -91,11 +101,8 @@ func TestThisComputerSwitch(t *testing.T) {
 	if tt.HasText("Studio Mac can start agents here too") {
 		t.Fatalf("the explanation is still a line under the title: %q", tt.Texts())
 	}
-	if err := tt.Click("Run agents here"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Frame()
+	nuitest.Click(t, tt, "Run agents here")
+	nuitest.Settle(tt)
 	if len(b.calls) != 1 || !b.calls[0] {
 		t.Fatalf("calls %v", b.calls)
 	}
@@ -106,23 +113,17 @@ func TestThisComputerSwitch(t *testing.T) {
 	// Off: two conversations run here; they are named first.
 	src.busy = true
 	a.Refresh()
-	tt.Frame()
-	if err := tt.Click("Run agents here"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Frame()
+	nuitest.Settle(tt)
+	nuitest.Click(t, tt, "Run agents here")
+	nuitest.Settle(tt)
 	if len(b.calls) != 1 {
 		t.Fatalf("turned off without asking: %v", b.calls)
 	}
 	if !tt.HasText("2 conversations running here will stop.") {
 		t.Fatalf("no confirmation: %q", tt.Texts())
 	}
-	if err := tt.Click("Stop"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Frame()
+	nuitest.Click(t, tt, "Stop")
+	nuitest.Settle(tt)
 	if len(b.calls) != 2 || b.calls[1] {
 		t.Fatalf("calls %v", b.calls)
 	}
@@ -176,7 +177,7 @@ func TestJoinedCardLight(t *testing.T) {
 		t.Fatalf("%q", tt.Texts())
 	}
 	w := &client.Workspace{Hub: client.HubInfo{Online: true, Link: "lan"}}
-	if s, _ := joinedStatus(w, nui.NodeState{}); s != client.StatusRunning {
+	if s, _ := joinedStatus(w, nui.NodeState{}); s != nui.ToneOK {
 		t.Fatalf("reaching the Hub, unlit: %v", s)
 	}
 	_, _, tt = nodeApp(t, linkDown{hubSample{Mock: sample.New(false)}}, false)
@@ -184,7 +185,7 @@ func TestJoinedCardLight(t *testing.T) {
 		t.Fatalf("link down: %q", tt.Texts())
 	}
 	w.Hub.Online, w.Hub.Link = false, "offline"
-	if s, _ := joinedStatus(w, nui.NodeState{}); s == client.StatusRunning {
+	if s, _ := joinedStatus(w, nui.NodeState{}); s == nui.ToneOK {
 		t.Fatal("lit with the Hub out of reach")
 	}
 }
@@ -196,11 +197,8 @@ func TestSetAsHubAsks(t *testing.T) {
 	if !tt.HasText("Set as Hub") || tt.HasText("Make this machine the Hub again") {
 		t.Fatalf("%q", tt.Texts())
 	}
-	if err := tt.Click("Set as Hub"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Frame()
+	nuitest.Click(t, tt, "Set as Hub")
+	nuitest.Settle(tt)
 	if !tt.HasText("Set this machine as the Hub?") {
 		t.Fatalf("not asked: %q", tt.Texts())
 	}

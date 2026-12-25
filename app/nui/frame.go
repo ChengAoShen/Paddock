@@ -3,9 +3,10 @@ package nui
 import (
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
-	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -46,53 +47,6 @@ func BPOf(width float32) BP {
 	return BPW
 }
 
-// navState is the sidebar's: collapsed to the rail (the person's choice
-// at S and W), expanded in a narrow window (overlay: N, or C, where it is
-// hidden or the rail until asked for; it stands beside the page like any
-// other), and which tree rows are open.
-type navState struct {
-	tree      treeMemo // the agent tree of the last workspace (nav.go)
-	collapsed bool
-	overlay   bool
-	bp        BP
-	// closed: sections ("s:projects"), projects ("p:<id>") and agents
-	// ("a:<id>") the person closed; opened: agents they opened (agents
-	// are closed unless busy).
-	closed, opened map[string]bool
-	flyout         string // the rail's open flyout: "projects"
-	// pageDrag: a page entry was being dragged in the last frame.
-	pageDrag bool
-	revealed string // the route whose row the tree last scrolled to
-	// filter is the tree's filter box (⌘⇧F focuses it); focus asks the
-	// box for the focus in its next frame.
-	filter string
-	focus  bool
-	// searching: the box is open (it is a magnifying glass beside the ＋
-	// until clicked); grace frames keep it open while it takes the focus.
-	searching bool
-	grace     int
-	// order is where each project and team sorts (placed), and overTree
-	// whether the pointer was over the tree, which holds the order still.
-	order    map[string]rowOrder
-	overTree bool
-	// crumb is the top bar's path part whose list is open ("" none).
-	crumb string
-}
-
-func (n *navState) init() {
-	n.closed, n.opened = map[string]bool{}, map[string]bool{}
-	n.order = map[string]rowOrder{}
-}
-
-// ToggleNav collapses the sidebar to the rail or expands it (⌥⌘S).
-func (a *App) ToggleNav() {
-	if a.nav.bp <= BPC {
-		a.nav.overlay = !a.nav.overlay
-	} else {
-		a.nav.collapsed = !a.nav.collapsed
-	}
-}
-
 // Go goes to a page in the desktop window (menus, deep links).
 func (a *App) Go(path string) { a.router().Push(path) }
 
@@ -101,163 +55,131 @@ func (a *App) Go(path string) { a.router().Push(path) }
 // in: only the tab shown builds), since each tab keeps its own history
 // and the App's router is not on screen there.
 func (a *App) router() *ui.Router {
-	if r := a.tabRouter; r != nil && a.platform.Phone {
+	if r := a.tabRouter; r != nil {
 		return r
 	}
 	return a.Router
 }
 
 // View is the desktop window's content.
-func (a *App) View(c *ui.Context) {
-	buildingShown = nil
-	a.builds++
-	a.syncEvents()
-	a.applyTheme(c)
-	// Right-click menus draw in the window, as the app's menu buttons' do
-	// (menus.go); the phone's view keeps the system's.
+func (a *App) View() { a.Root(a.desktop) }
+
+func (a *App) desktop() {
+	c := ui.Current()
+	// Right-click menus of the toolkit's own (a text field's) draw in the
+	// window, as the app's menus do; the phone's view keeps the system's.
 	c.SetMenuPresentation(ui.PopoverMenus)
-	k := Tok(c)
-	width, _ := c.Size()
-	bp := BPOf(width)
-	if bp == BPP {
-		bp = BPN
-	}
-	if bp != a.nav.bp {
-		a.nav.bp, a.nav.overlay = bp, false
-	}
-	a.shortcuts(c)
+	a.nav.welcome = func() bool { head, _ := splitPath(a.Router.Path()); return head == "onboarding" }
+	size := c.Size()
+	bp := func() BP { return max(BPOf(size.Get().Width), BPN) }
+	a.nav.bp.Set(ui.Untrack(bp)) // known from the first frame
+	ui.Watch(bp, func(bp, was BP) {
+		if a.nav.bp.Set(bp); was != 0 && bp != was {
+			a.nav.overlay.Set(false)
+		}
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyK, a.OpenPalette)
+	ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyS, a.ToggleNav)
+	ui.Shortcut(ui.Cmd, ui.KeyN, func() { a.OpenNew(NewAt{}) })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyF, a.FilterTree)
 	// A sideways swipe nothing took would go back or forward in the
 	// history, as a browser's does: here it left a page by accident. The
 	// window takes what is left of it (Leftover, scrollaxis.go); what
 	// scrolls sideways takes its own first (Sideways, scrollx.go).
-	c.Root().HandleInput(Leftover)
-	if c.Vibrancy() {
-		c.Root().Background(ui.Transparent)
-	}
-	ui.Box(c).Fill().Children(func() {
-		a.backdrop(c, k)
-		rail := !a.nav.overlay && (bp == BPC || (bp >= BPS && a.nav.collapsed))
-		hidden := bp == BPN && !a.nav.overlay
-		left := float32(InsetPx)
-		switch {
-		case hidden:
-		case rail:
-			left += RailW + InsetPx
-		default:
-			// Expanded is the same at every width: beside the page, which
-			// gives it the room (it was drawn over the page in a narrow
-			// window, with the page showing through its glass).
-			left += NavW + InsetPx
-		}
-		a.stage(c, left)
-		if !hidden {
-			a.navPanel(c, rail)
-		}
-		a.topBar(c, bp, rail || hidden)
-		a.newMenuLayer(c, a.Router, false)
-		a.overlays(c, true)
+	c.Root().OnScroll(Leftover).Style(s.When(c.Vibrancy().Get, s.Background(s.Transparent)))
+	ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		a.backdrop()
+		a.stage()
+		ui.Show(func() bool { return !a.nav.hidden() }, func() {
+			ui.DynamicOn(a.nav.rail, a.navPanel)
+		})
+		a.topBar()
+		a.newMenuLayer(a.Router, false)
+		a.overlays(a.Router, true)
 	})
 }
 
-func (a *App) shortcuts(c *ui.Context) {
-	if c.Shortcut(ui.Cmd, ui.KeyK) {
-		a.OpenPalette()
-	}
-	if c.Shortcut(ui.Cmd|ui.Alt, ui.KeyS) {
-		a.ToggleNav()
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyN) {
-		a.OpenNew(NewAt{})
-	}
-	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyF) {
-		a.FilterTree()
-	}
-}
-
-// FilterTree shows the sidebar, its projects open, and puts the focus in
-// the tree's filter box (⌘⇧F).
-func (a *App) FilterTree() {
-	if a.nav.bp <= BPC {
-		a.nav.overlay = true
-	} else {
-		a.nav.collapsed = false
-	}
-	a.nav.closed["s:projects"] = false
-	a.nav.openSearch()
-}
+// fillAll covers the element around it.
+var fillAll = s.Of(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0))
 
 // backdrop is what shows behind the panels: the window's tint over the
 // system's material, or the ambient washes where there is none.
-func (a *App) backdrop(c *ui.Context, k *Tokens) {
-	if c.Vibrancy() {
-		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(k.WindowTint).PassThrough()
-		return
-	}
-	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(k.Ambient[0]).PassThrough().Children(func() {
-		wash := func(x, y float32, col ui.Color) {
-			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().RadialGradient(ui.RadialGradient{
-				Center: ui.Point{X: x, Y: y},
-				Stops:  []ui.GradientStop{{Color: col, At: 0}, {Color: col.Alpha(0), At: 0.6}},
-			})
-		}
-		wash(0.08, 0, k.Ambient[1])
-		wash(1, 0.1, k.Ambient[2])
-		wash(0.6, 1, k.Ambient[3])
+func (a *App) backdrop() {
+	k := Tok()
+	ui.Show(ui.Current().Vibrancy().Get, func() {
+		ui.Box().Style(fillAll, s.Background(k.WindowTint)).PassThrough(true)
+	}, func() {
+		ui.Box().Style(fillAll, s.Background(k.Ambient[0])).PassThrough(true).Children(func() {
+			wash := func(x, y float32, col s.Color) {
+				ui.Box().Style(fillAll, ui.GradientFill(ui.RadialGradient{
+					Center: ui.Point{X: x, Y: y},
+					Stops:  []ui.GradientStop{{Color: col, At: 0}, {Color: col.Alpha(0), At: 0.6}},
+				})).PassThrough(true)
+			}
+			wash(0.08, 0, k.Ambient[1])
+			wash(1, 0.1, k.Ambient[2])
+			wash(0.6, 1, k.Ambient[3])
+		})
 	})
 }
 
 // stage holds the page: in one glass panel that scrolls, or laid out by
 // the page itself (PageDef.OwnStage).
-func (a *App) stage(c *ui.Context, left float32) {
-	st := ui.Column(c).Absolute().Top(BarH + InsetPx).Bottom(InsetPx).Left(left).Right(InsetPx).Gap(Gap).MinWidth(0)
-	st.Children(func() {
-		if a.wsErr != nil && a.ws == nil {
-			Panel(c).Grow(1).Children(func() { a.failed(c) })
+func (a *App) stage() {
+	size := ui.Current().Size()
+	ui.Column().Style(s.Position(s.Absolute), s.Top(BarH+InsetPx), s.Bottom(InsetPx), s.Left(a.nav.left), s.Right(InsetPx), s.Gap(Gap), s.MinWidth(0)).Children(func() {
+		ui.Show(func() bool { return a.wsErr.Get() != nil && a.Workspace() == nil }, func() {
+			Panel().Style(s.Grow(1)).Children(a.failed)
 			return
-		}
-		a.updatingMark(c)
-		if head, _ := splitPath(a.Router.Path()); head != "board" { // the board says it among its notices
-			a.hubNotice(c)
-		}
-		a.Router.View(c, func(r *ui.Route) {
-			a.sessionLayout(c, r)
-			head, _ := splitPath(r.Path())
-			d, ok := Lookup(head)
-			{
-				// The page's content width, for layouts that follow their
-				// own (Room): the stage less the panel's rim and the
+		}, func() {
+			a.updatingMark()
+			ui.Show(func() bool { head, _ := splitPath(a.Router.Path()); return head != "board" }, a.hubNotice) // the board says it among its notices
+			a.Router.View(func(r *ui.Route) {
+				a.sessionLayout(r)
+				head, _ := splitPath(r.Path())
+				d, ok := Lookup(head)
+				// The page's content: the stage less the panel's rim and the
 				// page's sides, within the page's most.
-				ww, wh := c.Size()
-				content := ww - left - InsetPx - 2 - 2*PageSide
-				if d.MaxWidth > 0 {
-					content = min(content, d.MaxWidth)
-				}
-				setRoom(head, ww, content)
-				room.windowH = wh
-			}
-			if (ok && d.OwnStage) || (!ok && ownStage[head]) {
-				ui.Column(c).Grow(1).Gap(Gap).MinHeight(0).Children(func() { a.buildPage(c, r, a.Router, false) })
-				return
-			}
-			Panel(c).Grow(1).Children(func() {
-				Scroll(c).Grow(1).Children(func() {
-					// At the panel's left on every page (not centred):
-					// a page's title and content start where every
-					// other page's do; MaxWidth only bounds the right.
-					col := PageColumn(c, 24).PaddingRight(PageSide - ScrollGutter).FillWidth()
+				p := a.newPage(r, a.Router, func() float32 {
+					w := size.Get().Width - a.nav.left() - InsetPx - 2 - 2*PageSide
 					if d.MaxWidth > 0 {
-						col.MaxWidth(d.MaxWidth + 2*PageSide)
+						w = min(w, d.MaxWidth)
 					}
-					col.Children(func() {
-						a.buildPage(c, r, a.Router, false)
+					return w
+				})
+				if (ok && d.OwnStage) || (!ok && ownStage[head]) {
+					ui.Column().Style(s.Grow(1), s.Gap(Gap), s.MinHeight(0)).Children(p.makePage)
+					return
+				}
+				Panel().Style(s.Grow(1)).Children(func() {
+					Vertical(ui.ScrollView(), a.scrollOf(r.Path())).Style(s.Padding(0, ScrollGutter, 0, 0), s.Grow(1)).Children(func() {
+						// At the panel's left on every page (not centred):
+						// a page's title and content start where every
+						// other page's do; MaxWidth only bounds the right.
+						col := PageColumn(24).Style(s.Padding(PageTop, PageSide-ScrollGutter, 24, PageSide), s.Width(s.Fill))
+						if d.MaxWidth > 0 {
+							col.Style(s.MaxWidth(d.MaxWidth + 2*PageSide))
+						}
+						col.Children(p.makePage)
 					})
 				})
 			})
+			if td, ok := a.b.(TerminalDock); ok && !a.platform.Phone {
+				a.terminalDock(td)
+			}
 		})
-		if td, ok := a.b.(TerminalDock); ok && !a.platform.Phone {
-			a.terminalDock(c, td)
-		}
 	})
+}
+
+// scrollOf is where the page of path is scrolled to: it outlives the page
+// made anew in another language.
+func (a *App) scrollOf(path string) *ui.ScrollState {
+	st := a.scrolls[path]
+	if st == nil {
+		st = ui.NewScrollState()
+		a.scrolls[path] = st
+	}
+	return st
 }
 
 // SessionColumns reports whether the conversation page shows two or more
@@ -271,7 +193,7 @@ var SessionColumns func(a *App) bool
 // the route goes from one conversation to another ("/session/" a layout);
 // alone, as before, each conversation has its own page ("/session/<id>").
 // The layout's own view is empty and takes no room.
-func (a *App) sessionLayout(c *ui.Context, r *ui.Route) {
+func (a *App) sessionLayout(r *ui.Route) {
 	pattern := "/session/{id}/{rest...}"
 	if SessionColumns != nil && SessionColumns(a) {
 		pattern = "/session/{rest...}"
@@ -279,16 +201,24 @@ func (a *App) sessionLayout(c *ui.Context, r *ui.Route) {
 	if !r.Match(pattern) {
 		return
 	}
-	ui.Box(c).Absolute().Width(0).Height(0).Children(func() {
-		r.View(c, func(*ui.Route) {})
+	ui.Box().Style(s.Position(s.Absolute), s.Width(0), s.Height(0)).Children(func() {
+		r.View(func(*ui.Route) {})
 	})
 }
 
-func (a *App) failed(c *ui.Context) {
-	Empty(c, T("Paddock could not read the workspace"), func() {
-		Muted(c, ErrText(a.wsErr))
-		Btn(c, T("Try again"), "", BtnDefault, BtnMd).OnClick(func() { a.wsErr = nil; a.reloadWorkspace() })
-	}).PaddingTop(80)
+func (a *App) failed() {
+	Empty(T("Paddock could not read the workspace"), func() {
+		Muted(func() string {
+			if err := a.wsErr.Get(); err != nil {
+				return ErrText(err)
+			}
+			return ""
+		})
+		Btn(T("Try again"), "", BtnDefault, BtnMd).OnClick(func() {
+			a.wsErr.Set(nil)
+			a.reloadWorkspace()
+		})
+	}).Style(s.Padding(80, 0, 0, 0))
 }
 
 // ── The top bar ─────────────────────────────────────────────
@@ -301,104 +231,90 @@ type crumb struct {
 	list, id string
 }
 
-func (a *App) topBar(c *ui.Context, bp BP, navHidden bool) {
-	k := Tok(c)
+func (a *App) topBar() {
+	c := ui.Current()
+	k := Tok()
 	bar := c.TitleBar()
-	w := a.Workspace()
-	head, rest := splitPath(a.Router.Path())
-	padLeft := bar.Left + 20
-	if bar.Left == 0 && runtime.GOOS != "darwin" && !a.platform.Browser {
-		padLeft = 8
-	}
-	if bar.Left == 0 && a.platform.Browser && !a.platform.Phone {
-		// The website's demo stands for the macOS app: its window buttons,
-		// drawn where the app leaves them room.
-		padLeft = 20 + 3*12 + 2*8 + 20
-		defer trafficLights(c)
-	}
-	row := ui.Row(c).Absolute().Top(0).Left(0).Right(0).Height(BarH).Gap(16).Padding(0, bar.Right+20, 0, padLeft).DragWindow()
-	row.Background(k.GlassBG).BorderWidth(0, 0, 1, 0).BorderColor(k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow.Alpha(.5))
-	row.Children(func() {
-		if m, ok := a.b.(AppMenu); ok && (appMenuOS == "windows" || appMenuOS == "linux") {
-			IconBtn(c, "line.3.horizontal", T("Menu"), 16).MarginRight(-8).
-				PopoverMenuButton(func(mn *ui.Menu) { appMenu(mn, m.AppMenuItems()) }, MenuLook(c))
+	demo := a.platform.Browser && !a.platform.Phone && ui.Untrack(func() bool { return bar.Get().Left == 0 })
+	pad := func() s.Edges {
+		b := bar.Get()
+		left := b.Left + 20
+		switch {
+		case b.Left != 0:
+		case demo:
+			// The website's demo stands for the macOS app: its window
+			// buttons, drawn where the app leaves them room.
+			left = 20 + 3*12 + 2*8 + 20
+		case runtime.GOOS != "darwin" && !a.platform.Browser:
+			left = 8
 		}
-		a.navToggle(c, k, !navHidden)
-		a.navButtons(c, k)
+		return s.Pad(0, b.Right+20, 0, left)
+	}
+	head := ui.NewMemo(func() string { h, _ := splitPath(a.Router.Path()); return h })
+	wide := func(at BP) func() bool { return func() bool { return a.nav.bp.Get() >= at } }
+	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(BarH), s.Gap(16), s.Padding(pad),
+		s.Background(k.GlassBG), s.BorderWidth(0, 0, 1, 0), s.BorderColor(k.GlassBorder), s.Shadow(s.BoxShadow{Y: 8, Blur: 32, Color: k.GlassShadow.Alpha(.5)})).DragWindow().Children(func() {
+		if m, ok := a.b.(AppMenu); ok && (appMenuOS == "windows" || appMenuOS == "linux") {
+			MenuButton(IconBtn("line.3.horizontal", T("Menu"), 16).Style(s.Margin(0, -8, 0, 0)), func(mn *Menu) { appMenu(mn, m.AppMenuItems()) })
+		}
+		// The welcome leads one way: nothing in the window leads out of it.
+		ui.Show(func() bool { return !a.nav.welcome() }, func() {
+			a.navToggle()
+			a.navButtons()
+		})
 		// Only a conversation has a path here (项目 › 任务 › Agent, its
 		// parts list who is around): every other page says its own
 		// title, and the bar saying it again was a second title.
-		if head == "session" {
-			crumbs := a.crumbs(w, rest)
-			if bp == BPN {
-				crumbs = crumbs[len(crumbs)-1:]
-			}
-			a.crumbRow(c, k, crumbs)
-		}
-		if w != nil && w.Source == "mock" && head != "onboarding" {
-			pill := ui.ButtonBase(c).Height(24).Padding(0, 10).Radius(12).Background(k.AccentSoft).MarginLeft(12).Shrink(0).
-				Tooltip(T("Sample workspace, nothing runs. Switch to This machine in Settings."))
-			if bp < BPS {
-				pill.Size(10, 10).Padding(0).Radius(5).Background(k.Accent)
-			}
-			pill.Children(func() {
-				if bp >= BPS {
-					ui.Text(c, T("Sample workspace")).FontSize(FSSm).TextColor(k.AccentInk).SingleLine()
-				}
-			})
-			if pill.Clicked() {
-				a.Go("/settings")
-			}
-		}
-		if (head == "board" || head == "session") && bp >= BPC && w != nil {
-			a.topCounts(c, k, w, head, rest, bp)
-		}
-		ui.Spacer(c)
-		if head != "onboarding" {
-			a.pairPhoneButton(c, k, w)
-			a.searchBox(c, k, bp)
-		}
+		ui.Show(func() bool { return head.Get() == "session" }, a.crumbRow)
+		sample := Pick(a, func(w *client.Workspace) bool { return w.Source == "mock" })
+		ui.Show(func() bool { return sample.Get() && head.Get() != "onboarding" }, func() {
+			ui.ButtonBase().Style(s.Width(10), s.Height(10), s.Padding(0), s.Radius(5), s.Background(k.Accent), s.Margin(0, 0, 0, 12), s.NoShrink(true),
+				s.When(wide(BPS), s.Width(s.Auto), s.Height(24), s.Padding(0, 10), s.Radius(12), s.Background(k.AccentSoft))).
+				Label(T("Sample workspace")).Tooltip(T("Sample workspace, nothing runs. Switch to This machine in Settings.")).Children(func() {
+				ui.Show(wide(BPS), func() {
+					ui.Text(T("Sample workspace")).Style(s.FontSize(FSSm), s.TextColor(k.AccentInk), s.SingleLine(true))
+				})
+			}).OnClick(func() { a.Go("/settings") })
+		})
+		ui.Show(func() bool { return !a.nav.welcome() }, a.topCounts)
+		ui.Spacer()
+		ui.Show(func() bool { return head.Get() != "onboarding" }, func() {
+			a.pairPhoneButton()
+			a.searchBox()
+			a.newButton()
+		})
 	})
-}
-
-func (a *App) navToggle(c *ui.Context, k *Tokens, shown bool) {
-	label := T("Show sidebar")
-	if shown {
-		label = T("Hide sidebar")
-	}
-	b := Frost(c, ui.ButtonBase(c).Size(34, 30).Radius(15).Center().Shrink(0).MarginRight(-8)).Label(label).Tooltip(label + " (⌥⌘S)")
-	b.TextColor(k.Text)
-	if shown {
-		b.TextColor(k.AccentInk)
-	}
-	if b.Hovered() {
-		b.Background(k.SegOn)
-	}
-	b.Children(func() { Icon(c, "sidebar.left", 16) })
-	if b.Clicked() {
-		a.ToggleNav()
+	if demo {
+		trafficLights()
 	}
 }
 
-func (a *App) navButtons(c *ui.Context, k *Tokens) {
-	Frost(c, ui.Row(c).Height(30).Padding(2).Radius(15).Shrink(0)).Label(T("Navigation")).Children(func() {
-		btn := func(icon, label string, can bool, do func()) {
-			b := ui.ButtonBase(c).Size(32, 26).Radius(13).Center().Disabled(!can).Label(label).Tooltip(label)
-			if can {
-				b.TextColor(k.Text)
-				if b.Hovered() {
-					b.Background(k.Hover)
-				}
-			} else {
-				b.TextColor(k.Placeholder).Opacity(.55)
-			}
-			b.Children(func() { Icon(c, icon, 15) })
-			if b.Clicked() {
-				do()
-			}
+func (a *App) navToggle() {
+	k := Tok()
+	shown := func() bool { return !a.nav.hidden() && !a.nav.rail() }
+	label := func() string {
+		if shown() {
+			return T("Hide sidebar")
 		}
-		btn("chevron.left", T("Back")+" (⌘[)", a.Router.CanGoBack(), a.Router.Back)
-		btn("chevron.right", T("Forward")+" (⌘])", a.Router.CanGoForward(), a.Router.Forward)
+		return T("Show sidebar")
+	}
+	Frost(ui.ButtonBase().Style(s.Width(34), s.Height(30), s.Radius(15), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Margin(0, -8, 0, 0))).
+		Style(s.TextColor(k.Text), s.When(shown, s.TextColor(k.AccentInk)), s.Hover(s.Background(k.SegOn))).
+		Label(label).Tooltip(func() string { return label() + KeysText(" (⌥⌘S)") }).
+		Children(func() { Icon("sidebar.left", 16) }).OnClick(a.ToggleNav)
+}
+
+func (a *App) navButtons() {
+	k := Tok()
+	Frost(ui.Row().Style(s.Height(30), s.Padding(2), s.Radius(15), s.NoShrink(true))).Label(T("Navigation")).Children(func() {
+		btn := func(icon, label string, can func() bool, do func()) {
+			ui.ButtonBase().Style(s.Width(32), s.Height(26), s.Radius(13), s.Align(s.Center), s.Justify(s.Center), s.TextColor(k.Text), s.Hover(s.Background(k.Hover)),
+				s.Disabled(s.TextColor(k.Placeholder), s.Opacity(.55*.5), s.Background(s.Transparent))).
+				Disabled(func() bool { return !can() }).Label(label).Tooltip(label).
+				Children(func() { Icon(icon, 15) }).OnClick(do)
+		}
+		btn("chevron.left", T("Back")+KeysText(" (⌘[)"), a.Router.CanGoBack, a.Router.Back)
+		btn("chevron.right", T("Forward")+KeysText(" (⌘])"), a.Router.CanGoForward, a.Router.Forward)
 	})
 }
 
@@ -491,9 +407,9 @@ func (a *App) crumbs(w *client.Workspace, rest string) []crumb {
 
 func projectFilter(q string) []string {
 	var ids []string
-	for _, s := range strings.Split(q, ",") {
-		if s != "" {
-			ids = append(ids, s)
+	for _, id := range strings.Split(q, ",") {
+		if id != "" {
+			ids = append(ids, id)
 		}
 	}
 	return ids
@@ -527,86 +443,73 @@ func findAgent(w *client.Workspace, id string) (*client.Agent, *client.Task, *cl
 	return ag, task, nil
 }
 
-func (a *App) crumbRow(c *ui.Context, k *Tokens, cs []crumb) {
-	ui.Row(c).Gap(4).MinWidth(0).Shrink(1).MarginLeft(8).Label(T("Location")).Children(func() {
-		for i, cr := range cs {
-			last := i == len(cs)-1
-			if i > 0 {
-				Icon(c, "chevron.right", 12).TextColor(k.Text3)
-			}
-			max := 22
-			if last {
-				max = 32
-			}
-			label := MidTrunc(cr.label, max)
-			content := func() {
-				if cr.icon != "" {
-					Mark(c, cr.icon, cr.name, 16)
-				}
-				t := ui.Text(c, label).SingleLine()
-				if last {
-					t.FontWeight(600).TextColor(k.Text)
-				} else {
-					t.FontWeight(500).TextColor(k.Text2)
-				}
-			}
-			if cr.list != "" && a.Workspace() != nil {
-				// A part that lists who is around it: the project's teams,
-				// the team's agents, the agent's own.
-				b := ui.ButtonBase(c.Key("crumb:"+cr.list)).Height(28).Padding(0, 6, 0, 8).Gap(6).Radius(RBtn).Tooltip(cr.label).
-					Label(T("Show who is around {0}", cr.label))
-				if last {
-					b.Shrink(1).MinWidth(0)
-				} else {
-					b.Shrink(0)
-				}
-				open := a.nav.crumb == cr.list
-				if open || b.Hovered() {
-					b.Background(k.Hover)
-				}
-				b.Children(func() {
-					content()
-					Icon(c, "chevron.down", 9).TextColor(k.Text3).Shrink(0)
-				})
-				if b.Clicked() {
-					if open {
-						a.nav.crumb = ""
-					} else {
-						a.nav.crumb = cr.list
-					}
-				}
-				a.crumbList(c, k, b, cr)
-				continue
-			}
-			if cr.to != "" && !last {
-				b := ui.ButtonBase(c).Height(28).Padding(0, 8).Gap(6).Radius(RBtn).Tooltip(cr.label).Shrink(0)
-				if b.Hovered() {
-					b.Background(k.Hover)
-				}
-				b.Children(content)
-				if b.Clicked() {
-					to := cr.to
-					a.Go(to)
-				}
-				continue
-			}
-			row := ui.Row(c).Height(28).Padding(0, 8).Gap(6).MinWidth(0)
-			if last {
-				row.Shrink(1)
-			} else {
-				row.Shrink(0)
-			}
-			row.Children(content)
+// crumbRow is a conversation's path. Its parts list who is around it: the
+// project's teams, the team's agents, the agent's own.
+func (a *App) crumbRow() {
+	k := Tok()
+	type part struct {
+		crumb
+		first, last bool
+	}
+	parts := ui.NewMemoFunc(func() []part {
+		_, rest := splitPath(a.Router.Path())
+		cs := a.crumbs(a.Workspace(), rest)
+		if a.nav.bp.Get() == BPN {
+			cs = cs[len(cs)-1:]
 		}
+		out := make([]part, len(cs))
+		for i, c := range cs {
+			out[i] = part{c, i == 0, i == len(cs)-1}
+		}
+		return out
+	}, slices.Equal[[]part])
+	ui.OnCleanup(func() { a.nav.crumb.Set("") })
+	ui.Row().Style(s.Gap(4), s.MinWidth(0), s.Shrink(1), s.Margin(0, 0, 0, 8)).Label(T("Location")).Children(func() {
+		ui.For(parts, func(p part) string { return p.list + "|" + p.to }, func(p part) {
+			if !p.first {
+				Icon("chevron.right", 12).Style(s.TextColor(k.Text3))
+			}
+			look, most := s.Of(s.FontWeight(500), s.TextColor(k.Text2), s.NoShrink(true)), 22
+			if p.last {
+				look, most = s.Of(s.FontWeight(600), s.TextColor(k.Text), s.Shrink(1), s.MinWidth(0)), 32
+			}
+			content := func() {
+				if p.icon != "" {
+					Mark(p.icon, p.name, 16)
+				}
+				ui.Text(MidTrunc(p.label, most)).Style(s.SingleLine(true))
+			}
+			base := s.Of(s.Height(28), s.Padding(0, 8), s.Gap(6), s.Radius(RBtn), look)
+			switch {
+			case p.list != "" && a.ws.Peek() != nil:
+				open := func() bool { return a.nav.crumb.Get() == p.list }
+				b := ui.ButtonBase().Style(base, s.Padding(0, 6, 0, 8), s.Hover(s.Background(k.Hover)), s.When(open, s.Background(k.Hover))).Tooltip(p.label).
+					Label(T("Show who is around {0}", p.label)).Children(func() {
+					content()
+					Icon("chevron.down", 9).Style(s.TextColor(k.Text3), s.NoShrink(true))
+				}).OnClick(func() {
+					if a.nav.crumb.Peek() == p.list {
+						a.nav.crumb.Set("")
+					} else {
+						a.nav.crumb.Set(p.list)
+					}
+				})
+				a.crumbList(b, p.crumb, open)
+			case p.to != "" && !p.last:
+				ui.ButtonBase().Style(base, s.Hover(s.Background(k.Hover))).Tooltip(p.label).Children(content).OnClick(func() { a.Go(p.to) })
+			default:
+				ui.Row().Style(base).Children(content)
+			}
+		})
 	})
 }
 
 // MidTrunc shortens a long label in the middle, keeping both ends
 // readable (frame.tsx mid).
-func MidTrunc(s string, max int) string {
-	rs := []rune(s)
+func MidTrunc(text string, max int) string {
+	rs := []rune(text)
 	if len(rs) <= max {
-		return s
+		return text
 	}
 	head := (max - 1) * 6 / 10
 	if (max-1)*6%10 != 0 {
@@ -615,182 +518,139 @@ func MidTrunc(s string, max int) string {
 	return string(rs[:head]) + "…" + string(rs[len(rs)-(max-1-head):])
 }
 
-// needsYouIn counts the items that need the person (client.NeedsYou) of
-// the agents in scope, or of their tasks.
-func needsYouIn(w *client.Workspace, scope []client.Agent) int {
-	ids, tasks := map[string]bool{}, map[string]bool{}
-	for _, x := range scope {
-		ids[x.ID] = true
-		if x.TaskID != "" {
-			tasks[x.TaskID] = true
-		}
-	}
-	n := 0
-	for _, it := range w.Attention {
-		if it.NeedsYou() && (it.SessionID != "" && ids[it.SessionID] || it.SessionID == "" && tasks[it.TaskID]) {
-			n++
-		}
-	}
-	return n
-}
+// barCounts are what the top bar counts by a conversation: its team's.
+// (The board's are its cards, and the sidebar's badge.)
+type barCounts struct{ running, waiting int }
 
-func (a *App) topCounts(c *ui.Context, k *Tokens, w *client.Workspace, head, rest string, bp BP) {
-	scope := w.Agents
-	machine, here := "", false
-	if head == "session" {
-		ag, task, _ := findAgent(w, rest)
-		scope = nil
-		if task != nil {
-			for _, x := range w.Agents {
-				if x.TaskID == task.ID {
-					scope = append(scope, x)
-				}
-			}
-		}
-		if ag != nil {
-			machine, here = AgentMachine(w, ag.Device)
-		}
-	} else if ids := projectFilter(a.Router.Query("project")); len(ids) > 0 {
-		scope = nil
+func (a *App) barCounts() barCounts {
+	head, rest := splitPath(a.Router.Path())
+	w := a.Workspace()
+	if w == nil || head != "session" {
+		return barCounts{}
+	}
+	var scope []client.Agent
+	if _, task, _ := findAgent(w, rest); task != nil {
 		for _, x := range w.Agents {
-			for _, id := range ids {
-				if ProjectOf(w, x) == id {
-					scope = append(scope, x)
-				}
+			if x.TaskID == task.ID {
+				scope = append(scope, x)
 			}
 		}
 	}
 	// running: the same count as the tray's (client.CountsOf: members,
-	// starting busy); waiting: the one "needs you" number
-	// (client.NeedsYouOf), of the items in scope.
+	// starting busy); waiting: the "needs you" number of the items in scope.
 	n := client.CountsOf(scope)
-	running := n.Busy()
-	waiting := client.NeedsYouOf(w)
-	if len(scope) != len(w.Agents) {
-		waiting = needsYouIn(w, scope)
+	return barCounts{running: n.Busy(), waiting: client.NeedsYouIn(w, scope)}
+}
+
+func (a *App) topCounts() {
+	k := Tok()
+	n := ui.NewMemo(a.barCounts)
+	from := func(bp BP, has func(barCounts) bool) func() bool {
+		return func() bool { return a.nav.bp.Get() >= bp && has(n.Get()) }
 	}
-	if running == 0 && waiting == 0 && machine == "" {
-		return
-	}
-	pill := func(color ui.Color, n int, word string) {
-		label := fmt.Sprint(n)
-		if bp == BPW {
-			label = T(word, n)
-		}
-		ui.Row(c).Height(24).Padding(0, 10).Gap(6).Radius(12).Background(k.Well).Shrink(0).Tooltip(T(word, n)).Children(func() {
-			Dot(c, color, 7)
-			ui.Text(c, label).FontSize(FSSm).TextColor(k.Text2).SingleLine()
+	pill := func(color s.Color, count func(barCounts) int, word string) {
+		words := func() string { return T(word, count(n.Get())) }
+		ui.Row().Style(s.Height(24), s.Padding(0, 10), s.Gap(6), s.Radius(12), s.Background(k.Well), s.NoShrink(true)).Tooltip(words).Children(func() {
+			Dot(color, 7)
+			ui.Text(func() string {
+				if a.nav.bp.Get() == BPW {
+					return words()
+				}
+				return fmt.Sprint(count(n.Get()))
+			}).Style(s.FontSize(FSSm), s.TextColor(k.Text2), s.SingleLine(true))
 		})
 	}
-	ui.Row(c).Gap(8).Shrink(0).Children(func() {
-		if running > 0 && bp >= BPS {
-			pill(k.Green, running, "{0} running")
-		}
-		if waiting > 0 {
-			pill(k.Orange, waiting, "{0} need you")
-		}
-		if machine != "" && bp == BPW {
-			ui.Row(c).Gap(4).Children(func() {
-				Icon(c, "device", 13).TextColor(k.Text3)
-				ui.Text(c, machine).FontSize(FSSm).TextColor(k.Text2).SingleLine()
-				if here {
-					ThisMachineTag(c)
-				}
+	ui.Show(from(BPC, func(c barCounts) bool { return c != barCounts{} }), func() {
+		ui.Row().Style(s.Gap(8), s.NoShrink(true)).Children(func() {
+			ui.Show(from(BPS, func(c barCounts) bool { return c.running > 0 }), func() {
+				pill(k.Green, func(c barCounts) int { return c.running }, "{0} running")
 			})
-		}
+			ui.Show(from(BPC, func(c barCounts) bool { return c.waiting > 0 }), func() {
+				pill(k.Orange, func(c barCounts) int { return c.waiting }, "{0} need you")
+			})
+		})
 	})
 }
 
-func (a *App) searchBox(c *ui.Context, k *Tokens, bp BP) {
-	tip := T("Search agents, conversations, messages…") + " (⌘K)"
-	if bp < BPS {
-		if IconBtn(c, "magnifyingglass", T("Search"), 16).Tooltip(tip).Clicked() {
-			a.OpenPalette()
-		}
-		return
-	}
-	width := float32(180)
-	if bp == BPW {
-		width = 220
-	}
-	b := ui.ButtonBase(c).Width(width).Height(32).Padding(0, 8, 0, 10).Gap(8).Radius(RBtn).Background(k.Well).Shrink(0).
-		Justify(ui.Start).Label(T("Search")).Tooltip(tip)
-	if b.Hovered() {
-		b.Background(k.Hover.Mix(k.Well, .5))
-	}
-	b.Children(func() {
-		Icon(c, "magnifyingglass", 15).TextColor(k.Text3)
-		ui.Text(c, T("Search")).TextColor(k.Placeholder).Grow(1).SingleLine()
-		ui.Text(c, "⌘K").FontSize(FSXs).TextColor(k.Text3).Padding(1, 6).Radius(4).Background(k.Well)
+// boxHover is the search box under the pointer.
+var boxHover = tokens.Hover.Mix(tokens.Well, .5)
+
+func (a *App) searchBox() {
+	k := Tok()
+	tip := T("Search agents, conversations, messages…") + KeysText(" (⌘K)")
+	ui.Show(func() bool { return a.nav.bp.Get() < BPS }, func() {
+		IconBtn("magnifyingglass", T("Search"), 16).Tooltip(tip).OnClick(a.OpenPalette)
+	}, func() {
+		ui.ButtonBase().Style(s.Width(180), s.Height(32), s.Padding(0, 8, 0, 10), s.Gap(8), s.Radius(RBtn), s.Background(k.Well), s.NoShrink(true), s.Justify(s.Start),
+			s.When(func() bool { return a.nav.bp.Get() == BPW }, s.Width(220)), s.Hover(s.Background(boxHover))).Label(T("Search")).Tooltip(tip).Children(func() {
+			Icon("magnifyingglass", 15).Style(s.TextColor(k.Text3))
+			ui.Text(T("Search")).Style(s.TextColor(k.Placeholder), s.Grow(1), s.SingleLine(true))
+			ui.Text(KeysText("⌘K")).Style(s.FontSize(FSXs), s.TextColor(k.Text3), s.Padding(1, 6), s.Radius(4), s.Background(k.Well))
+		}).OnClick(a.OpenPalette)
 	})
-	if b.Clicked() {
-		a.OpenPalette()
-	}
 }
 
-// ── Overlays: toasts and the palette ───────────────────────
+// ── Overlays: the palette, the dialogs, toasts ──────────────
 
-// overlays draws the palette, the lists' sheets and a toast. On the
-// desktop (top) the toast shows under the top bar, where the page's head
-// is, not over the last rows of a long page; on a phone over the bottom.
-func (a *App) overlays(c *ui.Context, top bool) {
-	menuCloser(c) // sheetgrip.go
-	a.paletteView(c)
-	a.listOverlays(c)
-	a.cleanOverlay(c)
-	if GoalOverlay != nil {
-		GoalOverlay(c, a)
+// overlays are what opens over router's window: the palette, the dialogs
+// of menus (OpenDialog), a toast. On the desktop (top) the toast shows
+// under the top bar, where the page's head is, not over the last rows of a
+// long page; on a phone over the bottom.
+func (a *App) overlays(router *ui.Router, top bool) {
+	c := ui.Current()
+	if top {
+		a.paletteView()
 	}
-	if a.toast.msg == "" {
-		return
-	}
-	now := time.Now()
-	if now.After(a.toast.until) {
-		a.toast = toastState{}
-		return
-	}
-	c.After(a.toast.until.Sub(now))
-	k := Tok(c)
-	ui.Overlay(c, func() {
-		// A row across the window that passes the pointer through, the
-		// toast in its middle at the width of its words.
-		row := ui.Row(c).Absolute().Left(16).Right(16).Justify(ui.Center).PassThrough()
-		if top {
-			row.Top(BarH + InsetPx + 8)
-		} else {
-			// Over the phone's tab bar, not under it.
-			_, _, sb, _ := c.SafeArea()
-			row.Bottom(24 + sb)
+	a.dialogLayer(router)
+	ui.Watch(func() int { return a.toast.Get().n }, func(n, _ int) {
+		if t := a.toast.Peek(); t.msg != "" {
+			ui.OnCleanup(c.After(t.stay, func() {
+				if a.toast.Peek().n == n {
+					a.closeToast()
+				}
+			}))
 		}
-		row.Children(func() {
-			Glass(c, ui.Row(c).MaxWidth(520).Padding(10, 16).Gap(12).Radius(RTile).AlignItems(ui.Center)).
-				Background(k.SheetBG.Alpha(.96)).Children(func() {
-				ui.Text(c, a.toast.msg).TextColor(k.Text).Shrink(1).MinWidth(0)
-				if a.toast.act2 != nil {
-					if Btn(c, a.toast.label2, "", BtnGhost, BtnSm).Clicked() {
-						act := a.toast.act2
-						a.toast = toastState{}
-						act()
-					}
-				}
-				if a.toast.act != nil {
-					if Btn(c, a.toast.label, "", BtnGhost, BtnSm).Clicked() {
-						act := a.toast.act
-						a.toast = toastState{}
-						act()
-					}
-				}
+	})
+	safe := c.SafeArea()
+	ui.Show(func() bool { return a.Toasting() && (top || a.tabRouter == router) }, func() {
+		ui.Overlay(func() {
+			// A row across the window that passes the pointer through, the
+			// toast in its middle at the width of its words.
+			row := ui.Row().Style(s.Position(s.Absolute), s.Left(16), s.Right(16), s.Justify(s.Center)).PassThrough(true)
+			if top {
+				row.Style(s.Top(BarH + InsetPx + 8))
+			} else {
+				// Over the phone's tab bar, not under it.
+				row.Style(s.Bottom(func() float32 { return 24 + safe.Get().Bottom }))
+			}
+			row.Children(func() {
+				ui.DynamicOn(func() int { return a.toast.Get().n }, func(int) { a.toastView(a.toast.Peek()) })
 			})
 		})
+	})
+}
+
+func (a *App) toastView(t toastState) {
+	k := Tok()
+	Glass(ui.Row().Style(s.MaxWidth(520), s.Padding(10, 16), s.Gap(12), s.Radius(RTile), s.Align(s.Center))).Style(s.Background(k.SheetBG.Alpha(.96))).Children(func() {
+		ui.Text(t.msg).Style(s.TextColor(k.Text), s.Shrink(1), s.MinWidth(0))
+		for _, b := range []toastButton{t.no, t.yes} {
+			if b.act != nil {
+				Btn(b.label, "", BtnGhost, BtnSm).OnClick(func() {
+					a.closeToast()
+					b.act()
+				})
+			}
+		}
 	})
 }
 
 // trafficLights draws macOS's window buttons, for the browser build, which
 // has none (the website's demo shows the macOS app).
-func trafficLights(c *ui.Context) {
-	ui.Row(c).Absolute().Top((BarH - 12) / 2).Left(20).Gap(8).PassThrough().Children(func() {
-		for i, col := range []ui.Color{ui.RGB(0xff, 0x5f, 0x57), ui.RGB(0xfe, 0xbc, 0x2e), ui.RGB(0x28, 0xc8, 0x40)} {
-			ui.Box(c.Key(i)).Size(12, 12).Radius(6).Background(col).Border(.5, ui.RGBA(0, 0, 0, .25))
+func trafficLights() {
+	ui.Row().Style(s.Position(s.Absolute), s.Top((BarH-12)/2), s.Left(20), s.Gap(8)).PassThrough(true).Children(func() {
+		for i, col := range []s.Color{s.RGB(0xff, 0x5f, 0x57), s.RGB(0xfe, 0xbc, 0x2e), s.RGB(0x28, 0xc8, 0x40)} {
+			ui.Box().Key(i).Style(s.Width(12), s.Height(12), s.Radius(6), s.Background(col), s.BorderWidth(.5), s.BorderColor(s.RGBA(0, 0, 0, .25)))
 		}
 	})
 }
@@ -800,7 +660,7 @@ var appMenuOS = runtime.GOOS
 
 // appMenu draws the app's menu (AppMenu) as a drawn menu: its items with
 // their shortcuts at their end, its submenus, its lines.
-func appMenu(m *ui.Menu, items []AppMenuItem) {
+func appMenu(m *Menu, items []AppMenuItem) {
 	for i, it := range items {
 		id := fmt.Sprint("app-menu-", i, "-", it.Label)
 		switch {
@@ -808,14 +668,14 @@ func appMenu(m *ui.Menu, items []AppMenuItem) {
 			m.Separator()
 		case it.Sub != nil:
 			sub := it.Sub
-			m.Submenu(it.Label, func(m *ui.Menu) { appMenu(m, sub) }).ID(id)
+			m.Submenu(it.Label, func(m *Menu) { appMenu(m, sub) }).ID(id)
 		default:
 			x := m.Item(it.Label).ID(id)
 			if it.Keys != "" {
 				x.Trailing(it.Keys)
 			}
-			if x.Chosen() && it.Run != nil {
-				it.Run()
+			if it.Run != nil {
+				x.OnClick(it.Run)
 			}
 		}
 	}

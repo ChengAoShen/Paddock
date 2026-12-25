@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -29,16 +30,6 @@ import (
 
 const subColPrefix = "sub~"
 
-// subColumnID is the column id of the card item of parent's conversation.
-func subColumnID(parent, item string) string {
-	return subColPrefix + subEscape(parent) + "~" + subEscape(item)
-}
-
-// subEscape escapes a part of a column id, its "~" too.
-func subEscape(s string) string {
-	return strings.ReplaceAll(url.PathEscape(s), "~", "%7E")
-}
-
 // parseSubColumn reads a sub-agent column's id; false for a conversation's.
 func parseSubColumn(id string) (parent, item string, ok bool) {
 	rest, ok := strings.CutPrefix(id, subColPrefix)
@@ -57,29 +48,25 @@ func parseSubColumn(id string) (parent, item string, ok bool) {
 	return pa, it, true
 }
 
-// openSubAgent is nui.OpenSubAgent: the parent's conversation (focused
-// where it is open; else in place of the focused one, or beside it) and
-// the sub-agent's own conversation, read-only, in a column right of it.
-// False for a sub-agent the workspace does not know: the caller opens the
-// parent at its card.
+// openSubAgent is nui.OpenSubAgent: the parent's conversation (focused where
+// it is open; else in place of the focused one, or beside it) and the
+// sub-agent's own conversation, read-only, in a column right of it. False
+// for a sub-agent the workspace does not know: the caller opens the parent
+// at its card.
 func openSubAgent(a *nui.App, ag client.Agent, beside bool) bool {
-	parent := ag.ParentID
 	if !knownSub(a.Workspace(), ag.ID) {
 		return false
 	}
 	cs := columnsOf(a)
 	cs.load(a)
-	switch i := slices.Index(cs.ids, parent); {
-	case i >= 0:
-		cs.focus = i
-	case len(cs.ids) == 0:
-		cs.ids, cs.focus = []string{parent}, 0
-	case beside:
+	ids, parent := cs.ids.Peek(), ag.ParentID
+	if beside && len(ids) > 0 && !slices.Contains(ids, parent) {
 		cs.focus++
-		cs.ids = slices.Insert(cs.ids, cs.focus, parent)
-	default:
-		cs.ids[cs.focus] = parent
+		ids = slices.Insert(slices.Clone(ids), cs.focus, parent)
+	} else {
+		ids, cs.focus = withColumn(ids, cs.focus, parent)
 	}
+	cs.ids.Set(ids)
 	openBeside(a, ag.ID)
 	return true
 }
@@ -111,76 +98,50 @@ func subOf(det *client.SessionDetail, w *client.Workspace, id string) string {
 }
 
 // subRecord is a column opened before 0.0.22 (its id names the parent and
-// the card): the sub-agent's own conversation when the Hub has it, else
-// its record from its parent's card: its head ("Opened by {parent} ·
-// read-only", no composer), its task, its steps and its last message.
-func subRecord(c *ui.Context, p *nui.Page, id string, w *client.Workspace) {
-	k := nui.Tok(c)
+// the card): the sub-agent's own conversation when the Hub has it, else its
+// record from its parent's card: its head ("Opened by {parent} · read-only",
+// no composer), its task, its steps and its last message.
+func subRecord(p *nui.Page, id string, focused, alone func() bool) {
 	parent, item, _ := parseSubColumn(id)
 	d := loadDetail(p, parent)
-	switch {
-	case !d.Ready:
-		nui.Loading(c)
-		return
-	case d.Value == nil:
-		nui.Empty(c, nui.T("Conversation not found"), nil)
-		return
-	}
-	var it *client.Item
-	for i := range d.Value.Items {
-		if x := &d.Value.Items[i]; x.ID == item && x.Sub != nil {
-			it = x
+	card := func() *client.Item {
+		if det := d.Value(); det != nil {
+			for i := range det.Items {
+				if x := &det.Items[i]; x.ID == item && x.Sub != nil {
+					return x
+				}
+			}
 		}
+		return nil
 	}
-	if it == nil {
-		nui.Empty(c, nui.T("This sub-agent's record is no longer in its parent's conversation"), nil)
-		return
-	}
-	sub := it.Sub
-	if sid := client.SubAgentID(w, parent, sub); sid != "" {
-		if sd := loadDetail(p, sid); sd.Value != nil && ownConversation(sd.Value) {
-			q := *p
-			q.Rest = sid
-			sst := stateOf(p.App, sid)
-			sst.colID = id
-			panel := ui.Column(c).Grow(1).MinHeight(0)
-			panel.Children(func() {
-				shown(c, &q, sst, sd.Value, w, false)
-				header(c, &q, sst, sd.Value, w)
-				conversation(c, &q, sst, sd.Value, w, panel)
-			})
-			return
+	own := nui.Pick(p, func(w *client.Workspace) string {
+		if x := card(); x != nil {
+			return client.SubAgentID(w, parent, x.Sub)
 		}
-	}
-	st := stateOf(p.App, id)
-	st.dir, st.home = stateOf(p.App, parent).dir, stateOf(p.App, parent).home
-	name := cmp.Or(sub.Name, nui.T("Sub-agent"))
-	subHeadRow(c, p, id, parent, name, sub.Status, nui.RoleName(d.Value.Agent))
-	nui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Padding(12, 16).Gap(10).Children(func() {
-			if t := strings.TrimSpace(sub.Task); t != "" {
-				nui.Faint(c, nui.T("Its task"))
-				ui.Text(c, t).FontSize(nui.FSSm).TextColor(k.Text2).Selectable()
+		return ""
+	})
+	has := func() bool { return card() != nil }
+	ui.Show(func() bool { return d.Ready() && !has() }, func() {
+		ui.Show(func() bool { return d.Value() == nil }, func() { nui.Empty(nui.T("Conversation not found"), nil) }, func() {
+			nui.Empty(nui.T("This sub-agent's record is no longer in its parent's conversation"), nil)
+		})
+	})
+	ui.Show(func() bool { return !d.Ready() }, func() { nui.Loading() })
+	ui.Show(has, func() {
+		ui.DynamicOn(own.Get, func(sid string) {
+			record := func() { recordView(p, id, parent, d, card, focused, alone) }
+			if sid == "" {
+				record()
+				return
 			}
-			if len(sub.Steps) > 0 {
-				card(c).Padding(4, 0).Children(func() {
-					for i, s := range sub.Steps {
-						if s != nil {
-							toolRow(c.Key(i), p, st, s.ID, s, 0, rowHeight(p, 32), false)
-						}
-					}
-				})
-			}
-			label, text := "Latest message", sub.Message
-			if sub.Final != "" {
-				label, text = "Final message", sub.Final
-			} else if sub.Status != client.StatusRunning {
-				label, text = "Final message", cmp.Or(text, sub.Summary)
-			}
-			if text != "" {
-				nui.Faint(c, nui.T(label))
-				kit.Well(c, ui.Column(c).Padding(8, 10), nui.RBtn).Children(func() { markdown.View(c, text, &st.mdSoft) })
-			}
+			det := loadDetail(p, sid)
+			ui.Show(func() bool { x := det.Value(); return x != nil && ownConversation(x) }, func() {
+				q := *p
+				q.Rest = sid
+				cv := newConvo(&q, sid, det, kindSub, false, focused, alone)
+				cv.st.colID = id
+				cv.page()
+			}, record)
 		})
 	})
 }
@@ -191,74 +152,97 @@ func ownConversation(d *client.SessionDetail) bool {
 	return len(d.Items) > 0 && d.Items[0].ID != "sub"
 }
 
-// subHead is a sub-agent's head over its own conversation: its name, how
-// it is, "Opened by {parent} · read-only", a way to its parent and, in a
-// column, Close.
-func subHead(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
-	a := d.Agent
-	by := nui.T("its parent")
-	if w != nil {
-		for _, x := range w.Agents {
-			if x.ID == a.ParentID {
-				by = nui.RoleName(x)
-			}
-		}
-	}
-	col := cmp.Or(st.colID, a.ID)
-	subHeadRow(c, p, col, a.ParentID, nui.RoleName(a), a.Status, by)
-}
-
-// subHeadRow is the head of a sub-agent's column or page: col is the
-// column it closes.
-func subHeadRow(c *ui.Context, p *nui.Page, col, parent, name string, status client.Status, by string) {
-	k := nui.Tok(c)
-	word, color := subAgentState(k, status)
-	row := ui.Row(c).Gap(10).Padding(12, 16).MinHeight(64).Shrink(0).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline)
+// subHeadRow is the head of a sub-agent's column or page: col is the column
+// it closes.
+func subHeadRow(cv *convo, col, parent string, name func() string, status func() client.Status, by func() string) {
+	k, p := nui.Tok(), cv.p
+	row := ui.Row().Style(s.Gap(10), s.Padding(12, 16), s.MinHeight(64), s.NoShrink(true), s.Align(s.Center), s.BorderColor(k.Hairline), s.BorderWidth(0, 0, 1, 0))
 	if p.Phone {
-		row.Padding(8, 12).MinHeight(56)
+		row.Style(s.Padding(8, 12), s.MinHeight(56))
 	}
+	open := func() string { return nui.T("Open {0}", by()) }
 	row.Children(func() {
-		nui.Icon(c, "people", 18).TextColor(k.Text3)
-		ui.Column(c).Gap(2).MinWidth(0).Shrink(1).Children(func() {
-			ui.Row(c).Gap(8).MinWidth(0).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, nui.MidTrunc(name, 40)).FontSize(15).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
-				ui.Text(c, nui.T(word)).FontSize(nui.FSXs).FontWeight(600).TextColor(color).SingleLine().Shrink(0)
+		nui.Icon("people", 18).Style(s.TextColor(k.Text3))
+		ui.Column().Style(s.Gap(2), s.MinWidth(0), s.Shrink(1), s.Grow(1)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.MinWidth(0), s.Align(s.Center)).Children(func() {
+				ui.Text(func() string { return nui.MidTrunc(name(), 40) }).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(k.Text), s.SingleLine(true), s.Shrink(1))
+				ui.Text(func() string { word, _ := subAgentState(k, status()); return nui.T(word) }).Style(s.FontSize(nui.FSXs), s.FontWeight(600), s.TextColor(func() s.Color { _, col := subAgentState(k, status()); return col }), s.SingleLine(true), s.NoShrink(true))
 				if !p.Phone {
-					roleChip(c, client.Agent{Role: client.RoleSubagent})
+					roleChip(client.Agent{Role: client.RoleSubagent})
 				}
 			})
-			nui.Faint(c, nui.T("Opened by {0} · read-only", by)).SingleLine()
+			nui.Faint(func() string { return nui.T("Opened by {0} · read-only", by()) }).Style(s.SingleLine(true))
 		})
-		ui.Spacer(c)
 		if parent != "" {
-			label := nui.T("Open {0}", by)
+			label := open
 			if p.Phone {
-				label = nui.T("Open")
+				label = func() string { return nui.T("Open") }
 			}
-			if nui.Btn(c, label, "", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("Open {0}", by)).Clicked() {
-				p.Go("/session/" + parent)
-			}
+			tall(p, nui.Btn(label, "", nui.BtnDefault, nui.BtnSm)).Style(s.NoShrink(true)).Tooltip(open).OnClick(func() { p.Go("/session/" + parent) })
 		}
-		if !p.Phone && nui.IconBtn(c.Key("close-sub"), "xmark", nui.T("Close this column"), 14).Clicked() {
-			if !closeColumnOf(p.App, col) && parent != "" {
-				p.Replace("/session/" + parent)
-			}
+		if !p.Phone {
+			nui.IconBtn("xmark", nui.T("Close this column"), 14).Key("close-sub").Style(s.NoShrink(true)).OnClick(func() {
+				if !closeColumnOf(cv.app, col) && parent != "" {
+					p.Replace("/session/" + parent)
+				}
+			})
 		}
 	})
 }
 
-// subReadOnly takes the composer's place in a sub-agent's conversation:
-// its program runs it for its parent, nobody writes to it.
-func subReadOnly(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspace) {
-	by := nui.T("its parent")
-	if w != nil {
-		for _, x := range w.Agents {
-			if x.ID == d.Agent.ParentID {
-				by = nui.RoleName(x)
-			}
+// recordView is the record a parent's card keeps of a sub-agent.
+func recordView(p *nui.Page, id, parent string, d *nui.Loaded[*client.SessionDetail], card func() *client.Item, focused, alone func() bool) {
+	k := nui.Tok()
+	last := ui.Untrack(card)
+	sub := func() *client.SubAgentRef {
+		if x := card(); x != nil {
+			last = x
 		}
+		return last.Sub
 	}
-	ui.Row(c).Justify(ui.Center).FillWidth().Children(func() {
-		nui.Faint(c, nui.T("Read only. {0} runs this sub-agent; write to {0} to change its work.", by)).TextAlign(ui.Center)
+	cv := newConvo(p, parent, d, kindSub, false, focused, alone)
+	cv.st = stateOf(p.App, id) // its own folds
+	running := func() bool { return sub().Status == client.StatusRunning }
+	subHeadRow(cv, id, parent, func() string { return cmp.Or(sub().Name, nui.T("Sub-agent")) }, func() client.Status { return sub().Status }, func() string { return nui.RoleName(cv.ag.Get()) })
+	nui.Scroll().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Padding(12, 16), s.Gap(10)).Children(func() {
+			ui.Show(func() bool { return strings.TrimSpace(sub().Task) != "" }, func() {
+				nui.Faint(nui.T("Its task"))
+				ui.Text(func() string { return strings.TrimSpace(sub().Task) }).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text2)).Selectable()
+			})
+			ui.Show(func() bool { return len(sub().Steps) > 0 }, func() {
+				kit.Frost(ui.Column(), nui.RTile).Style(s.Padding(4, 0)).Children(func() { cv.subSteps(func(id string) string { return id }, sub) })
+			})
+			label, text := lastMessage(sub, running)
+			ui.Show(func() bool { return text() != "" }, func() {
+				nui.Faint(label)
+				kit.Well(ui.Column().Style(s.Padding(8, 10)), nui.RBtn).Children(func() { markdown.View(text, cv.st.mdSoft) })
+			})
+		})
+	})
+}
+
+// openedBy names the agent whose program runs the sub-agent.
+func (cv *convo) openedBy() string {
+	if a, ok := agentOf(cv.w(), cv.ag.Get().ParentID); ok {
+		return nui.RoleName(a)
+	}
+	return nui.T("its parent")
+}
+
+// subHead is a sub-agent's head over its own conversation: its name, how it
+// is, "Opened by {parent} · read-only", a way to its parent and, in a
+// column, Close.
+func (cv *convo) subHead() {
+	subHeadRow(cv, cv.column(), ui.Untrack(cv.ag.Get).ParentID, func() string { return nui.RoleName(cv.ag.Get()) }, func() client.Status { return cv.ag.Get().Status }, cv.openedBy)
+}
+
+// subReadOnly takes the composer's place in a sub-agent's conversation: its
+// program runs it for its parent, nobody writes to it.
+func (cv *convo) subReadOnly() {
+	ui.Row().Style(s.Justify(s.Center), s.Width(s.Fill)).Children(func() {
+		nui.Faint(func() string {
+			return nui.T("Read only. {0} runs this sub-agent; write to {0} to change its work.", cv.openedBy())
+		}).Style(s.TextAlign(s.Center))
 	})
 }

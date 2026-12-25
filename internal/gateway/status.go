@@ -220,7 +220,7 @@ func (g *Gateway) Snapshot() Status {
 				as.PausedUntil = pr.PausedUntil
 			}
 			if cp != nil {
-				if c := cp.Caps(a); len(c.Long)+len(c.LongCredits)+len(c.Fast) > 0 {
+				if c := cp.Caps(a); len(c.Long)+len(c.LongCredits)+len(c.Fast)+len(c.Models) > 0 {
 					as.Caps = &c
 				}
 			}

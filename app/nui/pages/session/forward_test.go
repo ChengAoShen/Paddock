@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
@@ -94,19 +92,19 @@ func TestLocalTarget(t *testing.T) {
 // the Hub at the forward's local port.
 func TestLocalhostLinkOnAnotherMachine(t *testing.T) {
 	a, b := newForwardApp(t, "/session/a-review", false, false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
-	st := pageStateOf(a).states["a-review"]
-	if st == nil || !st.runs.ok || st.runs.node != "build-server" || st.runs.machine != "build-server" {
-		t.Fatalf("where the conversation runs: %+v", st)
+	cv := showing(t, a, "a-review")
+	if !cv.runs().ok || cv.runs().node != "build-server" || cv.runs().machine != "build-server" {
+		t.Fatalf("where the conversation runs: %+v", cv.runs())
 	}
 	// Other links open as before.
-	st.md.OnLink("https://example.com/docs")
+	cv.st.md.OnLink("https://example.com/docs")
 	tt.Frame()
-	if st.forward != nil || len(tt.OpenedURLs()) != 1 || tt.OpenedURLs()[0] != "https://example.com/docs" {
-		t.Fatalf("an ordinary link: %v %+v", tt.OpenedURLs(), st.forward)
+	if tt.HasText("Open through the Hub") || len(tt.OpenedURLs()) != 1 || tt.OpenedURLs()[0] != "https://example.com/docs" {
+		t.Fatalf("an ordinary link: %v", tt.OpenedURLs())
 	}
-	st.md.OnLink("http://localhost:3000/app?tab=2")
+	cv.st.md.OnLink("http://localhost:3000/app?tab=2")
 	tt.Frame()
 	for _, s := range []string{"This address is on build-server", "Open through the Hub", "Open here anyway", "Cancel"} {
 		if !tt.HasText(s) {
@@ -140,7 +138,7 @@ func TestLocalhostLinkOnAnotherMachine(t *testing.T) {
 		t.Errorf("the dialog stays: %q", tt.Texts())
 	}
 	// "Open here anyway" opens the link as it is.
-	st.md.OnLink("http://127.0.0.1:8080/")
+	cv.st.md.OnLink("http://127.0.0.1:8080/")
 	tt.Frame()
 	if err := tt.Click("Open here anyway"); err != nil {
 		t.Fatal(err)
@@ -154,15 +152,15 @@ func TestLocalhostLinkOnAnotherMachine(t *testing.T) {
 // On the machine the conversation runs on, a localhost link just opens.
 func TestLocalhostLinkOnThisMachine(t *testing.T) {
 	a, b := newForwardApp(t, "/session/a-lead", false, false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
-	st := pageStateOf(a).states["a-lead"]
-	if st == nil || st.runs.ok {
-		t.Fatalf("a local conversation runs elsewhere: %+v", st)
+	cv := showing(t, a, "a-lead")
+	if cv.runs().ok {
+		t.Fatalf("a local conversation runs elsewhere: %+v", cv.runs())
 	}
-	st.md.OnLink("http://localhost:3000/")
+	cv.st.md.OnLink("http://localhost:3000/")
 	tt.Frame()
-	if st.forward != nil || len(b.asked) != 0 || len(tt.OpenedURLs()) != 1 || tt.OpenedURLs()[0] != "http://localhost:3000/" {
+	if tt.HasText("Open through the Hub") || len(b.asked) != 0 || len(tt.OpenedURLs()) != 1 || tt.OpenedURLs()[0] != "http://localhost:3000/" {
 		t.Fatalf("opened %v, asked %v", tt.OpenedURLs(), b.asked)
 	}
 }
@@ -170,13 +168,13 @@ func TestLocalhostLinkOnThisMachine(t *testing.T) {
 // With a remote Hub its own machine is another one too: node "".
 func TestLocalhostLinkOnARemoteHub(t *testing.T) {
 	a, b := newForwardApp(t, "/session/a-lead", true, false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
-	st := pageStateOf(a).states["a-lead"]
-	if st == nil || !st.runs.ok || st.runs.node != "" || st.runs.machine != "Studio Mac" {
-		t.Fatalf("where the conversation runs: %+v", st)
+	cv := showing(t, a, "a-lead")
+	if !cv.runs().ok || cv.runs().node != "" || cv.runs().machine != "Studio Mac" {
+		t.Fatalf("where the conversation runs: %+v", cv.runs())
 	}
-	st.md.OnLink("http://localhost:3000/")
+	cv.st.md.OnLink("http://localhost:3000/")
 	tt.Frame()
 	if !tt.HasText("This address is on Studio Mac") {
 		t.Fatalf("no question: %q", tt.Texts())
@@ -196,15 +194,15 @@ func TestLocalhostLinkOnARemoteHub(t *testing.T) {
 // A phone is not offered forwards.
 func TestLocalhostLinkOnAPhone(t *testing.T) {
 	a, b := newForwardApp(t, "/session/a-review", true, true)
-	tt := ui.NewTester(a.PhoneView("/session/a-review"), 402, 874)
+	tt := window(t, a.PhoneView("/session/a-review"), 402, 874)
 	tt.Frame()
-	st := pageStateOf(a).states["a-review"]
-	if st == nil || st.runs.ok {
-		t.Fatalf("a phone is offered a forward: %+v", st)
+	cv := showing(t, a, "a-review")
+	if cv.runs().ok {
+		t.Fatalf("a phone is offered a forward: %+v", cv.runs())
 	}
-	st.md.OnLink("http://localhost:3000/")
+	cv.st.md.OnLink("http://localhost:3000/")
 	tt.Frame()
-	if st.forward != nil || len(b.asked) != 0 || tt.HasText("Open through the Hub") {
+	if tt.HasText("Open through the Hub") || len(b.asked) != 0 || tt.HasText("Open through the Hub") {
 		t.Fatalf("asked %v: %q", b.asked, tt.Texts())
 	}
 }
@@ -234,15 +232,15 @@ func TestLocalhostLinkWithoutFullPermission(t *testing.T) {
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/session/a-lead", Sync: true})
 	t.Cleanup(a.Close)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
-	st := pageStateOf(a).states["a-lead"]
-	if st == nil || st.runs.ok {
-		t.Fatalf("a view-only device is offered a forward: %+v", st)
+	cv := showing(t, a, "a-lead")
+	if cv.runs().ok {
+		t.Fatalf("a view-only device is offered a forward: %+v", cv.runs())
 	}
-	st.md.OnLink("http://localhost:3000/")
+	cv.st.md.OnLink("http://localhost:3000/")
 	tt.Frame()
-	if st.forward != nil || len(b.asked) != 0 || len(tt.OpenedURLs()) != 0 {
+	if tt.HasText("Open through the Hub") || len(b.asked) != 0 || len(tt.OpenedURLs()) != 0 {
 		t.Fatalf("asked %v, opened %v", b.asked, tt.OpenedURLs())
 	}
 	if !tt.HasText("needs full permission") {

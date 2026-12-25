@@ -114,7 +114,10 @@ func Main() {
 		n++
 		printRow(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": t}})
 		_, opusSpent := os.Stat(filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), ".fake-opus-spent"))
+		_, noMythos := os.Stat(filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), ".fake-no-mythos"))
 		switch {
+		case noMythos == nil && strings.Contains(model, "mythos"):
+			emit(map[string]any{"type": "result", "is_error": true, "result": "There's an issue with the selected model (" + model + "). It may not exist or you may not have access to it. Run --model to pick a different model."})
 		case opusSpent == nil && strings.Contains(model, "opus"):
 			// this account's "Week · Opus" is used up; its other models go on
 			emit(map[string]any{"type": "rate_limit_event", "rate_limit_info": map[string]any{"status": "rejected", "resetsAt": 4102444800, "rateLimitType": "seven_day_opus"}})

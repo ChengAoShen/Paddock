@@ -13,8 +13,9 @@ import (
 // came back on the next frame as if the press were lost.
 func TestAnsweredCardStaysAway(t *testing.T) {
 	a := &nui.App{}
-	pageStateOf(a).leaving = map[string]time.Time{"a1": time.Now()}
+	pageStateOf(a).leaving.Set(map[string]time.Time{"a1": time.Now()})
 	w := &client.Workspace{Approvals: []client.Approval{{ID: "a1"}, {ID: "a2"}}}
+	forgetLeft(a, w)
 	if got := Waiting(a, w, nil); len(got) != 1 || got[0].ID != "a2" {
 		t.Fatalf("waiting %+v", got)
 	}
@@ -22,7 +23,7 @@ func TestAnsweredCardStaysAway(t *testing.T) {
 		t.Fatal("forgotten while still listed")
 	}
 	w.Approvals = w.Approvals[1:]
-	Waiting(a, w, nil)
+	forgetLeft(a, w)
 	if Leaving(a, "a1") {
 		t.Error("kept after the workspace dropped it")
 	}

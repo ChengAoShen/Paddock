@@ -358,7 +358,7 @@ func (l *Live) createTeam(ctx context.Context, t NewTask) (*Task, error) {
 		// in a running conversation does. An old page's Permission
 		// still gives edit to an agent with none.
 		mode := cmp.Or(hubMode(m.Mode), legacyMode(t.Permission))
-		return TeamMemberSpec{Agent: m.Program, Model: m.Model, Role: string(m.Role), Mode: mode, Device: l.nodeName(m.Device)}
+		return TeamMemberSpec{Agent: m.Program, Model: m.Model, Role: string(m.Role), Mode: mode, Effort: m.Effort, Name: m.Name, Device: l.nodeName(m.Device)}
 	}
 	yes := true
 	req := TeamCreate{Title: t.Title, Description: t.Prompt, Dir: t.ProjectPath, Template: tmpl, Lead: spec(t.Members[0]),

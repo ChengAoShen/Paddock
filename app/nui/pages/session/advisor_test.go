@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // A consultation is one quiet line with the advisor's model, which opens
@@ -14,7 +12,7 @@ import (
 // opens to its review; the sidebar has the advisor under the lead.
 func TestAdvisorLinesInTheConversation(t *testing.T) {
 	a, _ := newApp(t, "/session/a-retry", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	line := "Consulted the advisor · claude-opus-5-5"
 	if !tt.HasText(line) {
@@ -58,7 +56,7 @@ func TestAdvisorLinesInTheConversation(t *testing.T) {
 // are folded.
 func TestAdvisorConversation(t *testing.T) {
 	a, _ := newApp(t, "/session/a-retry-adv", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	if tt.HasText("Changes") || tt.HasText("Terminal") || tt.HasText("Add an agent…") {
 		t.Errorf("a worktree's tools on the advisor's page: %q", tt.Texts())
@@ -70,7 +68,7 @@ func TestAdvisorConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	menu := tt.Menu()
+	menu := menuTexts(tt)
 	if !slices.Contains(menu, "Find in conversation") || !slices.Contains(menu, "Compact now") {
 		t.Errorf("menu %q", menu)
 	}
@@ -87,7 +85,7 @@ func TestAdvisorConversation(t *testing.T) {
 func TestAskTheAdvisor(t *testing.T) {
 	a, m := newApp(t, "/session/a-retry", false)
 	m.SetTurnTime(5 * time.Millisecond)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	// Asked from the advisor's card, not the ⋯ (PLAN-整修 (git history) 3.1).
 	if err := tt.Click("The advisor asked for changes"); err != nil {
@@ -105,7 +103,7 @@ func TestAskTheAdvisor(t *testing.T) {
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		stateOf(a, "a-retry").list.ScrollToEnd() // the open card pushed the end out of view
+		showing(t, a, "a-retry").list.ScrollToEnd() // the open card pushed the end out of view
 		tt.Frame()
 		if tt.HasText("The advisor answered") {
 			break
@@ -115,7 +113,7 @@ func TestAskTheAdvisor(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	stateOf(a, "a-retry").list.ScrollToEnd()
+	showing(t, a, "a-retry").list.ScrollToEnd()
 	for range 5 {
 		tt.Frame()
 	}
@@ -129,17 +127,17 @@ func TestAskTheAdvisor(t *testing.T) {
 
 	// A conversation of a team without an advisor is not offered it.
 	b, _ := newApp(t, "/session/a-lead", false)
-	bt := ui.NewTester(b.View, 1440, 900)
+	bt := window(t, b.View, 1440, 900)
 	bt.Frame()
 	_ = bt.Click("More")
 	bt.Frame()
-	if slices.Contains(bt.Menu(), "Ask the advisor…") {
-		t.Errorf("offered with no advisor: %q", bt.Menu())
+	if slices.Contains(menuTexts(bt), "Ask the advisor…") {
+		t.Errorf("offered with no advisor: %q", menuTexts(bt))
 	}
-	if !slices.Contains(bt.Menu(), "Add an advisor…") {
-		t.Errorf("no Add an advisor… in the ⋯ menu: %q", bt.Menu())
+	if !slices.Contains(menuTexts(bt), "Add an advisor…") {
+		t.Errorf("no Add an advisor… in the ⋯ menu: %q", menuTexts(bt))
 	}
-	if err := bt.ChooseMenuItem("Add an advisor…"); err != nil {
+	if err := bt.Click("Add an advisor…"); err != nil {
 		t.Fatal(err)
 	}
 	bt.Frame()
@@ -150,7 +148,7 @@ func TestAskTheAdvisor(t *testing.T) {
 	}
 	_ = bt.Click("More")
 	bt.Frame()
-	if slices.Contains(bt.Menu(), "Add an advisor…") || slices.Contains(bt.Menu(), "Ask the advisor…") {
-		t.Errorf("after adding, the menu %q", bt.Menu())
+	if slices.Contains(menuTexts(bt), "Add an advisor…") || slices.Contains(menuTexts(bt), "Ask the advisor…") {
+		t.Errorf("after adding, the menu %q", menuTexts(bt))
 	}
 }

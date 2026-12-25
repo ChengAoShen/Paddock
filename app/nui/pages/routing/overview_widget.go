@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -22,12 +24,13 @@ import (
 func init() {
 	nui.RegisterWidgetKind(nui.WidgetKind{
 		Kind: "routes", Name: func() string { return nui.T("Where requests go") },
-		Icon: "alt_route", Color: ui.Hex("#2f9e7f"), Page: "/routing",
+		Icon: "alt_route", Color: s.Hex("#2f9e7f"), Page: "/routing",
 		Sizes: [][2]int{{1, 1}, {2, 2}, {4, 2}, {4, 4}},
-		Extra: func(c *ui.Context, p *nui.Page, w *client.Workspace, _, _ int) {
-			if g := widgetFold(p, w); g.Requests > 0 {
-				kit.Faint(c, nui.T("Today")+" · "+nui.T("{0} requests", g.Requests))
-			}
+		Extra: func(p *nui.Page, _ *client.Workspace, _, _ int) {
+			g := widgetGraph(p)
+			ui.Show(func() bool { return g.Get().Requests > 0 }, func() {
+				kit.Faint(func() string { return nui.T("Today") + " · " + nui.T("{0} requests", g.Get().Requests) })
+			})
 		},
 		Draw: routesWidget,
 	})
@@ -36,24 +39,14 @@ func init() {
 // widgetWindow is the time range the widget counts.
 const widgetWindow = "today"
 
+func widgetGraph(p *nui.Page) *ui.Memo[client.FlowGraph] {
+	return (&page{Page: p}).graph(func() string { return widgetWindow })
+}
+
 // flowPath is one whole path: who asked, the model, the account.
 type flowPath struct {
 	ask, model, account string
 	requests            int
-}
-
-// widgetCache is the widget's fold, kept while the workspace is the same.
-type widgetCache struct {
-	w *client.Workspace
-	g client.FlowGraph
-}
-
-func widgetFold(p *nui.Page, w *client.Workspace) *client.FlowGraph {
-	cache := nui.StateOf(p.App, "pages.routing.widget", func() *widgetCache { return &widgetCache{} })
-	if cache.w != w {
-		cache.w, cache.g = w, client.FoldFlow(w, widgetWindow)
-	}
-	return &cache.g
 }
 
 // topPaths are the window's busiest whole paths (the edges' own, not
@@ -191,54 +184,87 @@ func accountLeft(a *client.Account) int {
 	return int(max(0, min(100, 100-q.UsedPercent)) + .5)
 }
 
-func routesWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
-	k := nui.Tok(c)
-	g := widgetFold(p, w)
+func routesWidget(p *nui.Page, _ *client.Workspace, ww, hh int) {
+	g := widgetGraph(p)
 	if ww == 1 && hh == 1 {
-		n := fmt.Sprint(g.Requests)
-		if g.Requests >= 1000 {
-			n = fmt.Sprintf("%.1fk", float64(g.Requests)/1000)
-		}
-		kit.Stat(c, n, ui.Color{}, nui.T("requests"), nui.T("today"))
+		kit.Stat(func() string {
+			n := g.Get().Requests
+			if n >= 1000 {
+				return fmt.Sprintf("%.1fk", float64(n)/1000)
+			}
+			return strconv.Itoa(n)
+		}, s.Color{}, func() string { return nui.T("requests") }, func() string { return nui.T("today") })
 		return
 	}
 	bodyH := float32(hh)*86 + float32(hh-1)*14 - 54
-	if ww >= 4 && hh >= 2 {
-		paths := topPaths(w, g, widgetWindow, 3*hh)
-		if len(paths) == 0 {
-			kit.WidgetEmpty(c, p.Phone, nui.T("No requests routed today."))
+	small := ww >= 4 && hh >= 2 // the flow in small
+	most := 50
+	if small {
+		most = 3 * hh
+	}
+	paths := func() []flowPath { v := g.Get(); return topPaths(p.Workspace(), &v, widgetWindow, most) }
+	ui.Show(func() bool { return len(paths()) == 0 }, func() { kit.WidgetEmpty(p.Phone, nui.T("No requests routed today.")) }, func() {
+		if small {
+			miniFlow(p, g, paths, float32(ww)*178+float32(ww-1)*14-28, bodyH-4)
 			return
 		}
-		cg := compactGraph(g, paths)
-		stage := ui.Box(c).MinWidth(0).Height(bodyH - 4).Shrink(0)
-		W := nui.Room(stage, "routing.widget", 0)
+		rows := ui.NewMemoFunc(func() []widgetRow { v := g.Get(); return widgetRows(&v, paths(), max(1, int(bodyH/23))) }, slices.Equal)
+		ui.For(rows, func(r widgetRow) string { return r.key }, func(r widgetRow) { r.draw(p, ww) })
+	})
+}
+
+// miniFlow is the paths as the page's diagram in small, H high.
+func miniFlow(p *nui.Page, g *ui.Memo[client.FlowGraph], paths func() []flowPath, guess, H float32) {
+	stage := ui.Box().Style(s.MinWidth(0), s.Height(H), s.NoShrink(true))
+	size := stage.Size()
+	lay := ui.NewMemoFunc(func() laid {
+		v := g.Get()
+		cg := compactGraph(&v, paths())
+		W := size.Get().Width
 		if W <= 0 {
-			W = float32(ww)*178 + float32(ww-1)*14 - 28
+			W = guess
 		}
-		at := compactLayout(&cg, W, bodyH-4)
-		rs := ribbons(&cg, at)
-		stage.Draw(func(pt *ui.Painter, box ui.Rect) {
-			for _, r := range rs {
-				r.x0, r.x1 = r.x0+box.X, r.x1+box.X
-				r.y0, r.y1 = r.y0+box.Y, r.y1+box.Y
-				pt.FillPath(r.path(), vendorCol(k, r.l.Icon).Alpha(.3))
+		at := compactLayout(&cg, W, H)
+		return laid{W: W, H: H, at: at, links: ribbons(&cg, at)}
+	}, nil)
+	stage.Draw(func(pt *ui.Painter, box ui.Rect) {
+		for _, r := range lay.Peek().links {
+			r.x0, r.x1 = r.x0+box.X, r.x1+box.X
+			r.y0, r.y1 = r.y0+box.Y, r.y1+box.Y
+			pt.FillPath(r.path(), vendorCol(r.l.Icon).Alpha(.3))
+		}
+	})
+	repaintOn(stage, func() { lay.Get() })
+	stage.Children(func() {
+		ui.For(func() []string {
+			var ids []string
+			for id := range lay.Get().at {
+				ids = append(ids, id)
 			}
-		})
-		stage.Children(func() {
-			for _, col := range cg.Cols {
-				for _, n := range col {
-					miniNode(c.Key("w"+n.ID), p, at[n.ID])
+			slices.Sort(ids)
+			return ids
+		}, func(id string) string { return id }, func(id string) {
+			miniNode(p, func() placed {
+				if pl := lay.Get().at[id]; pl != nil {
+					return *pl
 				}
-			}
+				return placed{}
+			})
 		})
-		return
-	}
-	// The list, grouped by account, busiest first.
-	paths := topPaths(w, g, widgetWindow, 50)
-	if len(paths) == 0 {
-		kit.WidgetEmpty(c, p.Phone, nui.T("No requests routed today."))
-		return
-	}
+	})
+}
+
+// widgetRow is a row of the list, grouped by account, busiest first: the
+// account, or (ask) a path to it.
+type widgetRow struct {
+	key, to          string
+	icon, name       string
+	n, left          int
+	ask, model, mark string
+	share            float32
+}
+
+func widgetRows(g *client.FlowGraph, paths []flowPath, most int) []widgetRow {
 	type group struct {
 		id    string
 		total int
@@ -249,88 +275,94 @@ func routesWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 	for _, pa := range paths {
 		i := slices.IndexFunc(groups, func(gr *group) bool { return gr.id == pa.account })
 		if i < 0 {
-			groups = append(groups, &group{id: pa.account})
-			i = len(groups) - 1
+			i, groups = len(groups), append(groups, &group{id: pa.account})
 		}
 		groups[i].total += pa.requests
 		groups[i].paths = append(groups[i].paths, pa)
 		busiest = max(busiest, pa.requests)
 	}
 	slices.SortStableFunc(groups, func(a, b *group) int { return b.total - a.total })
-	capN := max(1, int(bodyH/23))
-	shown := 0
+	var out []widgetRow
 	for _, gr := range groups {
-		if shown >= capN {
-			break
-		}
 		nd := g.Node(gr.id)
-		shown++
-		row := kit.ListRow(c.Key(gr.id)).MinHeight(24).Padding(2, 4).Label(nodeLabel(*nd))
-		if row.Clicked() {
-			if nd.Account != nil {
-				p.Go("/quotas?account=" + nd.Account.ID)
-			} else {
-				p.Go("/routing")
-			}
-		}
-		row.Children(func() {
-			kit.Avatar(c, nd.Icon, nodeLabel(*nd), 18)
-			ui.Text(c, nodeLabel(*nd)).FontSize(nui.FSSm).FontWeight(650).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-			kit.Muted(c, nui.T("{0} requests", gr.total)).Shrink(0)
-			if left := accountLeft(nd.Account); left >= 0 {
-				t := kit.Faint(c, nui.T("{0}% left", left)).Shrink(0)
-				if kit.QuotaLevel(left) == nui.ToneError {
-					t.TextColor(nui.ToneFG(c, nui.ToneError))
-				}
-			}
-		})
+		out = append(out, widgetRow{key: gr.id, to: nodeLink(*nd), icon: nd.Icon, name: nodeLabel(*nd), n: gr.total, left: accountLeft(nd.Account)})
 		for _, pa := range gr.paths {
-			if shown >= capN {
-				break
-			}
-			shown++
-			ask, model := g.Node(pa.ask), g.Node(pa.model)
-			kit.Row(c.Key(gr.id + pa.ask + pa.model)).Gap(6).PaddingLeft(28).PaddingRight(4).Children(func() {
-				ui.Text(c, nodeLabel(*ask)).FontSize(nui.FSXs).TextColor(k.Text).SingleLine().Width(0).Grow(1).MinWidth(0)
-				if ww >= 2 {
-					ui.Text(c, nodeLabel(*model)).Font(nui.Mono).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine().Width(0).Grow(1).MinWidth(0)
-				}
-				nui.FillBar(c, float32(pa.requests)/float32(busiest), vendorCol(k, model.Icon), 5).Width(46).Shrink(0)
-				ui.Text(c, fmt.Sprint(pa.requests)).FontSize(nui.FSXs).TextColor(k.Text2).Width(30).Shrink(0).TextAlign(ui.End)
-			})
+			model := g.Node(pa.model)
+			out = append(out, widgetRow{key: gr.id + pa.ask + pa.model, ask: nodeLabel(*g.Node(pa.ask)), model: nodeLabel(*model), mark: model.Icon, n: pa.requests, share: float32(pa.requests) / float32(busiest)})
 		}
 	}
+	return out[:min(most, len(out))]
+}
+
+// nodeLink is where a click on a node goes: an account's details, else the
+// page.
+func nodeLink(n client.FlowNode) string {
+	if n.Account != nil {
+		return "/quotas?account=" + n.Account.ID
+	}
+	return "/routing"
+}
+
+func (r widgetRow) draw(p *nui.Page, ww int) {
+	k := nui.Tok()
+	if r.ask != "" {
+		half := s.Of(s.SingleLine(true), s.Width(0), s.Grow(1), s.MinWidth(0))
+		kit.Row().Style(s.Gap(6), s.Padding(0, 4, 0, 28)).Children(func() {
+			ui.Text(r.ask).Style(s.FontSize(nui.FSXs), s.TextColor(k.Text), half)
+			if ww >= 2 {
+				ui.Text(r.model).Style(s.Font(nui.Mono), s.FontSize(nui.FS2xs), s.TextColor(k.Text3), half)
+			}
+			nui.FillBar(r.share, vendorCol(r.mark), 5).Style(s.Width(46), s.NoShrink(true))
+			ui.Text(strconv.Itoa(r.n)).Style(s.FontSize(nui.FSXs), s.TextColor(k.Text2), s.Width(30), s.NoShrink(true), s.TextAlign(s.End))
+		})
+		return
+	}
+	kit.ListRow().Style(s.MinHeight(24), s.Padding(2, 4)).Label(r.name).OnClick(func() { p.Go(r.to) }).Children(func() {
+		kit.Avatar(r.icon, r.name, 18)
+		ui.Text(r.name).Style(s.FontSize(nui.FSSm), s.FontWeight(650), s.TextColor(k.Text), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+		kit.Muted(nui.T("{0} requests", r.n)).Style(s.NoShrink(true))
+		if r.left >= 0 {
+			t := kit.Faint(nui.T("{0}% left", r.left)).Style(s.NoShrink(true))
+			if kit.QuotaLevel(r.left) == nui.ToneError {
+				t.Style(s.TextColor(nui.ToneFG(nui.ToneError)))
+			}
+		}
+	})
 }
 
 // miniNode is a box of the compact diagram: its icon and name, whole in
 // its tooltip with its requests; an account opens its details.
-func miniNode(c *ui.Context, p *nui.Page, pl *placed) {
-	k := nui.Tok(c)
-	n := pl.n
-	label := nodeLabel(n)
-	b := kit.Node(c, false).Absolute().Left(pl.x).Top(pl.y).Size(pl.w, pl.h).Label(label).
-		Tooltip(label + " · " + nui.T("{0} requests", n.Requests))
-	if b.Clicked() {
-		if n.Account != nil {
-			p.Go("/quotas?account=" + n.Account.ID)
-		} else {
-			p.Go("/routing")
-		}
+func miniNode(p *nui.Page, at func() placed) {
+	k := nui.Tok()
+	label := func() string { return nodeLabel(at().n) }
+	type face struct {
+		icon, label string
+		mono        bool
+		left        int
 	}
-	b.Children(func() {
-		if n.Icon != "" {
-			nui.Logo(c, n.Icon, "", 12)
-		}
-		t := ui.Text(c, label).FontSize(nui.FS2xs).FontWeight(550).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
-		if n.Col == client.ColModel {
-			t.Font(nui.Mono)
-		}
-		if left := accountLeft(n.Account); left >= 0 {
-			ui.Spacer(c)
-			pc := ui.Text(c, fmt.Sprintf("%d%%", left)).FontSize(nui.FS2xs).FontWeight(650).TextColor(k.Text).Shrink(0)
-			if kit.QuotaLevel(left) == nui.ToneError {
-				pc.TextColor(nui.ToneFG(c, nui.ToneError))
+	kit.Node(false).Style(s.Position(s.Absolute), s.Left(func() float32 { return at().x }), s.Top(func() float32 { return at().y }),
+		s.Width(func() float32 { return at().w }), s.Height(func() float32 { return at().h })).Label(label).
+		Tooltip(func() string { return label() + " · " + nui.T("{0} requests", at().n.Requests) }).
+		OnClick(func() { p.Go(nodeLink(at().n)) }).Children(func() {
+		ui.DynamicOn(func() face {
+			n := at().n
+			return face{n.Icon, nodeLabel(n), n.Col == client.ColModel, accountLeft(n.Account)}
+		}, func(f face) {
+			if f.icon != "" {
+				nui.Logo(f.icon, "", 12)
 			}
-		}
+			t := ui.Text(f.label).Style(s.FontSize(nui.FS2xs), s.FontWeight(550), s.TextColor(k.Text), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
+			if f.mono {
+				t.Style(s.Font(nui.Mono))
+			}
+			if f.left >= 0 {
+				ui.Spacer()
+				col := k.Text
+				if kit.QuotaLevel(f.left) == nui.ToneError {
+					col = nui.ToneFG(nui.ToneError)
+				}
+				ui.Text(fmt.Sprintf("%d%%", f.left)).Style(s.FontSize(nui.FS2xs), s.FontWeight(650), s.TextColor(col), s.NoShrink(true))
+			}
+		})
 	})
 }

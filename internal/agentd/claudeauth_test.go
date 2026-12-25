@@ -7,10 +7,9 @@ import (
 	"testing"
 )
 
-// A pool session of a Claude Code with no credential of its own is given
-// the gateway's token (without one it refuses every turn); one that has a
-// sign-in, a key in the environment or a helper in its settings keeps its
-// own.
+// A pool session of Claude Code is given the gateway's token, signed in or
+// not (a sign-in that ended would fail every turn before a request); a key
+// in the environment or a helper in its settings is kept.
 func TestClaudeUnsignedGetsGatewayToken(t *testing.T) {
 	for _, k := range claudeCredentialVars {
 		t.Setenv(k, "")
@@ -34,7 +33,7 @@ func TestClaudeUnsignedGetsGatewayToken(t *testing.T) {
 		{"unsigned", nil, "env ANTHROPIC_AUTH_TOKEN=" + gatewayKey + "\n"},
 		{"signed in", func(t *testing.T, home string) {
 			write(t, filepath.Join(home, ".claude.json"), `{"oauthAccount":{"emailAddress":"a@example.com","accountUuid":"a1","organizationUuid":"o1"}}`)
-		}, "env ANTHROPIC_AUTH_TOKEN=\n"},
+		}, "env ANTHROPIC_AUTH_TOKEN=" + gatewayKey + "\n"},
 		{"key in env", func(t *testing.T, home string) {
 			t.Setenv("ANTHROPIC_API_KEY", "sk-ant-api-x")
 		}, "env ANTHROPIC_AUTH_TOKEN=\n"},

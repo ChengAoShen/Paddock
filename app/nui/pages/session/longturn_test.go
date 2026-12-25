@@ -87,9 +87,9 @@ func TestLongTurnOneScreen(t *testing.T) {
 		t.Run(fmt.Sprint("busy=", busy), func(t *testing.T) {
 			a := convApp(t, longTurn{Mock: sample.New(false), busy: busy}, "en")
 			a.SaveSettings(func(s *nui.Settings) { s.TurnsOpen = false }) // as by default
-			tt := ui.NewTester(a.View, 1440, 900)
+			tt := window(t, a.View, 1440, 900)
 			frames(tt, 3)
-			toEnd(a, tt)
+			toEnd(t, a, tt)
 			if !tt.HasText("把登录模块整理一遍，跑完所有测试。") {
 				t.Errorf("the message is off the screen: %q", tt.Texts())
 			}
@@ -148,13 +148,13 @@ func TestLongTurnShots(t *testing.T) {
 			if tc.phone {
 				v = a.PhoneView("/session/a-backend")
 			}
-			tt := ui.NewTesterWith(v, w, h, ui.TesterOptions{})
+			tt := window(t, v, float32(w), float32(h), ui.TesterOptions{})
 			if tc.phone {
 				tt.SetInsets(47, 0, 34, 0)
 			}
 			tt.SetScale(2)
 			frames(tt, 3)
-			toEnd(a, tt)
+			toEnd(t, a, tt)
 			nuitest.SavePNG(t, filepath.Join(dir, "longturn-"+tc.name+".png"), tt.Image())
 		})
 	}

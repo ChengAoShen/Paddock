@@ -39,7 +39,7 @@ func TestAppMenuDrawn(t *testing.T) {
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
 	t.Cleanup(a.Close)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := tester(t, a.View, 1440, 900)
 	frames := func() {
 		for range 3 {
 			tt.Frame()
@@ -92,7 +92,7 @@ func TestAppMenuDrawn(t *testing.T) {
 	}
 	// a click outside closes it
 	open()
-	tt.ClickAt(900, 600)
+	tt.ClickAt(ui.Point{X: 900, Y: 600})
 	frames()
 	if tt.HasText("Ctrl+,") {
 		t.Fatal("a click outside left the menu open")

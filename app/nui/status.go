@@ -1,6 +1,7 @@
 package nui
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -26,16 +27,16 @@ const (
 // toneLook is one row of the table: a tone's dot, its words' color and
 // its pill's background.
 type toneLook struct {
-	dot, fg, bg func(k *Tokens) ui.Color
+	dot, fg, bg func(k *Tokens) style.Color
 }
 
 var toneTable = map[Tone]toneLook{
-	ToneGray:   {func(k *Tokens) ui.Color { return k.Gray }, func(k *Tokens) ui.Color { return k.GrayFG }, func(k *Tokens) ui.Color { return k.GrayBG }},
-	ToneOK:     {func(k *Tokens) ui.Color { return k.Green }, func(k *Tokens) ui.Color { return k.GreenFG }, func(k *Tokens) ui.Color { return k.GreenBG }},
-	ToneWarn:   {func(k *Tokens) ui.Color { return k.Orange }, func(k *Tokens) ui.Color { return k.OrangeFG }, func(k *Tokens) ui.Color { return k.OrangeBG }},
-	ToneError:  {func(k *Tokens) ui.Color { return k.Red }, func(k *Tokens) ui.Color { return k.RedFG }, func(k *Tokens) ui.Color { return k.RedBG }},
-	ToneAccent: {func(k *Tokens) ui.Color { return k.Accent }, func(k *Tokens) ui.Color { return k.BlueFG }, func(k *Tokens) ui.Color { return k.BlueBG }},
-	ToneGold:   {func(k *Tokens) ui.Color { return k.Gold }, func(k *Tokens) ui.Color { return k.GoldFG }, func(k *Tokens) ui.Color { return k.Gold.Alpha(.09) }},
+	ToneGray:   {func(k *Tokens) style.Color { return k.Gray }, func(k *Tokens) style.Color { return k.GrayFG }, func(k *Tokens) style.Color { return k.GrayBG }},
+	ToneOK:     {func(k *Tokens) style.Color { return k.Green }, func(k *Tokens) style.Color { return k.GreenFG }, func(k *Tokens) style.Color { return k.GreenBG }},
+	ToneWarn:   {func(k *Tokens) style.Color { return k.Orange }, func(k *Tokens) style.Color { return k.OrangeFG }, func(k *Tokens) style.Color { return k.OrangeBG }},
+	ToneError:  {func(k *Tokens) style.Color { return k.Red }, func(k *Tokens) style.Color { return k.RedFG }, func(k *Tokens) style.Color { return k.RedBG }},
+	ToneAccent: {func(k *Tokens) style.Color { return k.Accent }, func(k *Tokens) style.Color { return k.BlueFG }, func(k *Tokens) style.Color { return k.BlueBG }},
+	ToneGold:   {func(k *Tokens) style.Color { return k.Gold }, func(k *Tokens) style.Color { return k.GoldFG }, func(k *Tokens) style.Color { return k.Gold.Alpha(.09) }},
 }
 
 func toneOf(t Tone) toneLook {
@@ -46,13 +47,13 @@ func toneOf(t Tone) toneLook {
 }
 
 // ToneDot is a tone's dot color.
-func ToneDot(c *ui.Context, t Tone) ui.Color { return toneOf(t).dot(Tok(c)) }
+func ToneDot(t Tone) style.Color { return toneOf(t).dot(Tok()) }
 
 // ToneFG is a tone's text color (a pill's words).
-func ToneFG(c *ui.Context, t Tone) ui.Color { return toneOf(t).fg(Tok(c)) }
+func ToneFG(t Tone) style.Color { return toneOf(t).fg(Tok()) }
 
 // ToneBG is a tone's pill background.
-func ToneBG(c *ui.Context, t Tone) ui.Color { return toneOf(t).bg(Tok(c)) }
+func ToneBG(t Tone) style.Color { return toneOf(t).bg(Tok()) }
 
 // StatusTone is an agent status's tone.
 func StatusTone(s client.Status) Tone {
@@ -83,7 +84,7 @@ func DeviceTone(d client.Device) Tone {
 }
 
 // StatusColor is a status's dot color (theme.css's status colors).
-func StatusColor(c *ui.Context, s client.Status) ui.Color { return ToneDot(c, StatusTone(s)) }
+func StatusColor(s client.Status) style.Color { return ToneDot(StatusTone(s)) }
 
 // StatusLabels are the statuses' words in English (lib.ts statusLabel).
 var StatusLabels = map[client.Status]string{
@@ -101,39 +102,55 @@ func StatusText(s client.Status) string {
 }
 
 // Dot is a status dot of a size (.dot: 7 by default).
-func Dot(c *ui.Context, color ui.Color, size float32) ui.Element {
-	return ui.Box(c).Size(size, size).Radius(size / 2).Background(color).Shrink(0)
+func Dot(color style.Color, size float32) ui.Element {
+	return ui.Box().Style(style.Width(size), style.Height(size), style.Radius(size/2), style.Background(color), style.NoShrink(true))
 }
 
 // StatusDot is a status's mark (statemark.go), nothing for an idle one.
-func StatusDot(c *ui.Context, s client.Status, size float32) ui.Element {
-	return StateMark(c, MarkOfStatus(s), size)
+func StatusDot(s client.Status, size float32) ui.Element {
+	return StateMark(MarkOfStatus(s), size)
 }
 
 // Status is a dot and its word, never color alone (ui.tsx's Status).
 // label "" says the status's own word. The word is in the text color
-// unless the status asks for a look (waiting, error).
-func Status(c *ui.Context, s client.Status, label string) ui.Element {
-	k := Tok(c)
+// unless the status asks for a look (waiting, error). A status that
+// changes in place is a DynamicOn of it.
+func Status(s client.Status, label string) ui.Element {
 	if label == "" {
 		label = StatusText(s)
 	}
-	fg := k.Text
+	fg := tokens.Text
 	if t := StatusTone(s); t == ToneWarn || t == ToneError {
-		fg = ToneFG(c, t)
+		fg = ToneFG(t)
 	}
-	return ui.Row(c).Gap(5).Shrink(0).Children(func() {
+	return ui.Row().Style(style.Gap(5), style.NoShrink(true)).Children(func() {
 		if m := MarkOfStatus(s); m != MarkNone {
-			StateMark(c, m, 7)
+			StateMark(m, 7)
 		}
-		ui.Text(c, label).FontSize(11.5).FontWeight(550).TextColor(fg).SingleLine()
+		ui.Text(label).Style(statusWord, style.TextColor(fg))
+	})
+}
+
+var statusWord = style.Of(style.FontSize(11.5), style.FontWeight(550), style.SingleLine(true))
+
+// Presence is a machine's or a link's state, a still dot and its word. It
+// is not an agent's: online is no work, so nothing turns.
+func Presence(t Tone, label string) ui.Element {
+	k := Tok()
+	fg := k.Text2
+	if t == ToneWarn || t == ToneError {
+		fg = ToneFG(t)
+	}
+	return ui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+		Dot(ToneDot(t), 7)
+		ui.Text(label).Style(style.FontSize(11.5), style.FontWeight(550), style.TextColor(fg), style.SingleLine(true))
 	})
 }
 
 // Pill says a state in its color and words (.pill).
-func Pill(c *ui.Context, text string, tone Tone) ui.Element {
-	fg, bg := ToneFG(c, tone), ToneBG(c, tone)
-	return ui.Row(c).Gap(5).Padding(2, 8).Radius(999).Background(bg).Shrink(0).Children(func() {
-		ui.Text(c, text).FontSize(FSXs).FontWeight(600).TextColor(fg).SingleLine()
+func Pill(text string, tone Tone) ui.Element {
+	fg, bg := ToneFG(tone), ToneBG(tone)
+	return ui.Row().Style(style.Gap(5), style.Padding(2, 8), style.Radius(999), style.Background(bg), style.NoShrink(true)).Children(func() {
+		ui.Text(text).Style(style.FontSize(FSXs), style.FontWeight(600), style.TextColor(fg), style.SingleLine(true))
 	})
 }

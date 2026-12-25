@@ -17,27 +17,27 @@ func openChanges(a *nui.App, t *testing.T, tt *ui.Tester) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !pageStateOf(a).side || !tt.HasText("Checkpoints") {
-		t.Fatalf("the panel is not open: %v %q", pageStateOf(a).side, tt.Texts())
+	if !sideShows(a) || !tt.HasText("Checkpoints") {
+		t.Fatalf("the panel is not open: %v %q", sideShows(a), tt.Texts())
 	}
 }
 
 func TestSidePanelCloses(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1600, 900)
+	tt := window(t, a.View, 1600, 900)
 	tt.Frame()
 	openChanges(a, t, tt)
 	if err := tt.Click("Close"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if pageStateOf(a).side || tt.HasText("Checkpoints") {
-		t.Errorf("the panel is still open: %v", pageStateOf(a).side)
+	if sideShows(a) || tt.HasText("Checkpoints") {
+		t.Errorf("the panel is still open: %v", sideShows(a))
 	}
 	openChanges(a, t, tt)
 	// The shell's ⌘W: the panel first, and only then the column or window.
-	if !closeSideOrColumn(a) || pageStateOf(a).side {
-		t.Fatalf("⌘W did not close the panel: %v", pageStateOf(a).side)
+	if !closeSideOrColumn(a) || sideShows(a) {
+		t.Fatalf("⌘W did not close the panel: %v", sideShows(a))
 	}
 	if closeSideOrColumn(a) {
 		t.Error("⌘W with nothing open claimed to close something")
@@ -46,14 +46,14 @@ func TestSidePanelCloses(t *testing.T) {
 	openChanges(a, t, tt)
 	tt.Key(ui.Cmd, ui.KeyW) // the page's own, where the menu bar does not take it
 	tt.Frame()
-	if pageStateOf(a).side {
+	if sideShows(a) {
 		t.Error("the page's ⌘W left the panel open")
 	}
 }
 
 func TestDeliverableCardOpensSideViewer(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1600, 5000) // tall: the whole conversation is in view
+	tt := window(t, a.View, 1600, 5000) // tall: the whole conversation is in view
 	tt.Frame()
 	if err := tt.Click("Design notes"); err != nil {
 		t.Fatal(err)
@@ -62,8 +62,8 @@ func TestDeliverableCardOpensSideViewer(t *testing.T) {
 	if got := a.Router.Path(); got != "/session/a-lead" {
 		t.Fatalf("the card navigated to %q", got)
 	}
-	if !pageStateOf(a).side || pageStateOf(a).sideFile != "d-notes" {
-		t.Fatalf("the viewer is not open: %v %q", pageStateOf(a).side, pageStateOf(a).sideFile)
+	if panelsOf(a).side.Peek() != "d-notes" {
+		t.Fatalf("the viewer is not open: %q", panelsOf(a).side.Peek())
 	}
 	for _, s := range []string{"Open in Deliverables", "Close", "docs/passkey-design.md"} {
 		if _, ok := tt.Find(s); !ok && !tt.HasText(s) {
@@ -72,8 +72,8 @@ func TestDeliverableCardOpensSideViewer(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if pageStateOf(a).side || pageStateOf(a).sideFile != "" {
-		t.Errorf("Escape left the viewer: %v %q", pageStateOf(a).side, pageStateOf(a).sideFile)
+	if sideShows(a) {
+		t.Errorf("Escape left the viewer: %q", panelsOf(a).side.Peek())
 	}
 	if err := tt.Click("Design notes"); err != nil {
 		t.Fatal(err)

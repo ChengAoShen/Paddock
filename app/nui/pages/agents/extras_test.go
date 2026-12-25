@@ -14,14 +14,13 @@ func TestDraftApplyExtras(t *testing.T) {
 	nui.SetLang("en")
 	claude := client.AgentCaps{OutputStyle: true, Tools: true, HooksOff: true}
 	d := newDraft(client.AgentDefault{}, claude)
-	// A rule still in its box is not one yet (Add makes it one): not saved.
-	d.style, d.allow, d.allowIn, d.deny, d.hooksOff = "Concise", []string{"WebSearch", "Bash(git diff:*)"}, "Read", []string{"Edit"}, true
+	d.style, d.allow, d.deny, d.hooksOff = "Concise", listOf("WebSearch", "Bash(git diff:*)"), listOf("Edit"), true
 	got, err := d.apply(client.AgentDefault{}, claude, false, false)
 	if err != nil || got.OutputStyle != "Concise" || !reflect.DeepEqual(got.AllowedTools, []string{"WebSearch", "Bash(git diff:*)"}) ||
 		!reflect.DeepEqual(got.DisallowedTools, []string{"Edit"}) || !got.HooksOff {
 		t.Fatalf("claude = %+v %v", got, err)
 	}
-	if back := newDraft(got, claude); back.style != "Concise" || !back.hooksOff || len(back.allow) != 2 {
+	if back := newDraft(got, claude); back.style != "Concise" || !back.hooksOff || len(back.allow.items()) != 2 {
 		t.Fatalf("read back = %+v", back)
 	}
 	// A style of the user's own.

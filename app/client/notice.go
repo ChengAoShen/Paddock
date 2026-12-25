@@ -65,6 +65,7 @@ func (l *Live) HubNotice(n HubNotice) {
 		}
 	}
 	l.bnd.mu.Unlock()
+	l.told.Add(1)
 	l.wake()
 }
 

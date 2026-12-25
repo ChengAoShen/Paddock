@@ -1,6 +1,7 @@
 package nui
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -98,48 +99,38 @@ type ModePickOpts struct {
 
 // ModePicker is an agent's permission mode: a field showing the mode,
 // opening the modes, with what the program cannot take disabled and the
-// program's note above them. *mode is a client.Modes id (a program's own
-// id is read as one and rewritten); it reports a choice.
-func ModePicker(c *ui.Context, w *client.Workspace, program string, mode *string, o ModePickOpts) bool {
-	k := Tok(c)
-	if o.Fixed == "" {
-		*mode = EffectiveMode(w, program, *mode)
-	}
-	cur := PermModeOf(*mode)
-	label := T(cur.Label)
-	b := Frost(c, ui.ButtonBase(c).Height(32).Padding(0, 10, 0, 12).Gap(6).Radius(RBtn)).Background(k.FieldBG).BorderColor(k.FieldBorder).
-		MinWidth(0).Grow(1).Shrink(1).Label(label)
-	gold := cur.ID == "bypass"
-	if gold {
-		b.BorderColor(k.Gold.Alpha(.6))
-	}
-	if o.Fixed != "" {
-		b.Disabled(true).Tooltip(o.Fixed)
-	} else {
-		b.Tooltip(T("Permission mode"))
-		if b.Hovered() {
-			b.Shadow(0, 0, 0, 3, k.AccentGlow)
+// program's note above them. mode is a client.Modes id (a program's own id
+// is read as one); set gets the one chosen.
+func ModePicker(src Source, program, mode func() string, o ModePickOpts, set func(id string)) ui.Element {
+	k := Tok()
+	cur := ui.NewMemo(func() string {
+		if o.Fixed != "" {
+			return PermModeOf(mode()).ID
 		}
+		return EffectiveMode(src.Workspace(), program(), mode())
+	})
+	word := func() string { return T(PermModeOf(cur.Get()).Label) }
+	gold := func() bool { return cur.Get() == "bypass" }
+	b := Frost(ui.ButtonBase().Style(s.Height(32), s.Padding(0, 10, 0, 12), s.Gap(6), s.Radius(RBtn))).Style(s.Background(k.FieldBG), s.BorderColor(k.FieldBorder), s.MinWidth(0), s.Grow(1), s.Shrink(1),
+		s.TextColor(k.Text), s.When(gold, s.BorderColor(k.Gold.Alpha(.6)), s.TextColor(k.GoldFG))).Label(word)
+	fixed := o.Fixed != ""
+	if fixed {
+		b.Disabled(true).Tooltip(o.Fixed).Style(s.TextColor(k.Text2))
+	} else {
+		b.Tooltip(T("Permission mode")).Style(s.Hover(s.Shadow(s.BoxShadow{Spread: 3, Color: k.AccentGlow})))
 	}
 	b.Children(func() {
-		ic := Icon(c, cur.Icon, 13).TextColor(k.Text3)
-		t := ui.Text(c, label).FontSize(FS).TextColor(k.Text).SingleLine().Shrink(1).Grow(1).MinWidth(0)
-		if gold {
-			ic.TextColor(k.GoldFG)
-			t.TextColor(k.GoldFG)
+		Icon(func() string { return PermModeOf(cur.Get()).Icon }, 13).Style(s.TextColor(k.Text3), s.When(gold, s.TextColor(k.GoldFG)))
+		ui.Text(word).Style(s.FontSize(FS), s.SingleLine(true), s.Shrink(1), s.Grow(1), s.MinWidth(0))
+		if !fixed {
+			Icon("chevron.down", 12).Style(s.TextColor(k.Text3))
 		}
-		if o.Fixed != "" {
-			t.TextColor(k.Text2)
-			return
-		}
-		Icon(c, "chevron.down", 12).TextColor(k.Text3)
 	})
-	if o.Fixed != "" {
-		return false
+	if fixed {
+		return b
 	}
-	lim := LimitsOf(w, program)
-	chosen := false
-	b.PopoverMenuButton(func(m *ui.Menu) {
+	return MenuButton(b, func(m *Menu) {
+		lim := LimitsOf(src.Workspace(), program())
 		if lim.Note != "" {
 			m.Item(lim.Note).Disabled(true)
 			m.Separator()
@@ -152,40 +143,10 @@ func ModePicker(c *ui.Context, w *client.Workspace, program string, mode *string
 			if h := lim.Hint[md.ID]; h != "" {
 				hint = h
 			}
-			it := m.Item(T(md.Label)).Radio(cur.ID == md.ID).Subtitle(hint)
+			it := m.Item(T(md.Label)).Checked(cur.Peek() == md.ID).Sub(hint).OnClick(func() { set(md.ID) })
 			if why := lim.Off[md.ID]; why != "" {
-				// The drawn menu barely greys it: the line says why.
-				it.Disabled(true).Subtitle(why).Tooltip(why)
-			}
-			if it.Chosen() {
-				*mode, chosen = md.ID, true
+				it.Disabled(true).Sub(why).Tooltip(why) // the line says why
 			}
 		}
-	}, MenuLook(c))
-	return chosen
-}
-
-// SetAllMenu is the small "Set all ▾" menu over a list of agents: the
-// four modes; it reports the one chosen ("" when none).
-func SetAllMenu(c *ui.Context) string {
-	k := Tok(c)
-	label := T("Set all")
-	b := ui.ButtonBase(c).Height(24).Padding(0, 6, 0, 8).Gap(4).Radius(RBtn).TextColor(k.Text2).Label(label).
-		Tooltip(T("Set every agent's permission"))
-	if b.Hovered() {
-		b.Background(k.Hover).TextColor(k.Text)
-	}
-	b.Children(func() {
-		ui.Text(c, label).FontSize(FSXs).SingleLine()
-		Icon(c, "chevron.down", 10)
 	})
-	out := ""
-	b.PopoverMenuButton(func(m *ui.Menu) {
-		for _, md := range PermModes {
-			if m.Item(T(md.Label)).Chosen() {
-				out = md.ID
-			}
-		}
-	}, MenuLook(c))
-	return out
 }

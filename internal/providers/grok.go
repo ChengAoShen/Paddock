@@ -51,9 +51,10 @@ type GrokProvider struct {
 	client *http.Client
 	fixed  []string
 
-	rmu   sync.RWMutex // r, auths: Reread changes them
-	r     roster
-	auths map[string]*grokAuth // home -> its sign-in
+	rmu    sync.RWMutex // r, auths: Reread changes them
+	r      roster
+	auths  map[string]*grokAuth // home -> its sign-in
+	stamps signInStamps
 
 	mu       sync.Mutex
 	models   []string
@@ -70,7 +71,7 @@ func NewGrokProvider(c config.Provider) (*GrokProvider, error) {
 	if len(homes) == 0 {
 		homes = []string{GrokHome()}
 	}
-	p := &GrokProvider{id: c.ID, client: client, fixed: c.Models, auths: map[string]*grokAuth{}}
+	p := &GrokProvider{id: c.ID, client: client, fixed: c.Models, stamps: signInStamps{}, auths: map[string]*grokAuth{}}
 	p.r = newRoster("grok", GrokHome(), func(h string) string { return shortHash("grok:" + h) },
 		func(id string) Auth { return grokSeat{p, id} })
 	var hs []string
@@ -149,9 +150,24 @@ func (s grokSeat) Refresh(ctx context.Context) error {
 func (p *GrokProvider) Reread() bool {
 	p.rmu.Lock()
 	defer p.rmu.Unlock()
+	return p.rereadLocked()
+}
+
+func (p *GrokProvider) rereadLocked() bool {
 	p.r.read(p.r.homes, p.readHome)
 	changed, _ := p.r.rebuild()
 	return changed
+}
+
+// FollowSignIn is Reread when a sign-in was written since the last look
+// (signin_follow.go). moved: one was; changed: the pool's accounts did.
+func (p *GrokProvider) FollowSignIn() (moved, changed bool) {
+	p.rmu.Lock()
+	defer p.rmu.Unlock()
+	if !p.stamps.moved(authFiles(p.r.homes)...) {
+		return false, false
+	}
+	return true, p.rereadLocked()
 }
 
 func (p *GrokProvider) OwnHome() (OwnHome, bool) {

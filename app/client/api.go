@@ -359,6 +359,9 @@ type LibraryAPI interface {
 	// SyncLibrary gives the library to the agents (all present when agents
 	// is empty).
 	SyncLibrary(ctx context.Context, dryRun bool, agents []string) (*SyncReport, error)
+	// SwitchServer turns an MCP server of the library on or off for one
+	// program: off takes it out of that program's config, on puts it back.
+	SwitchServer(ctx context.Context, name, program string, on bool) error
 }
 
 // NodeAPI is the Hub's machines: adding, naming and removing them, and

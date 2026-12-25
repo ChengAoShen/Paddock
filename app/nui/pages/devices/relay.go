@@ -15,38 +15,34 @@ const relayKey = "devices:relay"
 // (desktop): on by default, off for the local network and private
 // networks only. On the same local network a phone connects directly
 // either way.
-func relaySection(c *ui.Context, p *nui.Page, st *state) {
+func relaySection(p *nui.Page) {
 	rs, ok := p.App.Backend().(nui.RelaySetting)
-	pf := p.App.Platform()
-	if !ok || pf.Phone || pf.Browser {
+	if pf := p.App.Platform(); !ok || pf.Phone || pf.Browser {
 		return
 	}
-	d := nui.Load(p.App, relayKey, func(context.Context, client.Source) (bool, error) { return rs.RelayEnabled(), nil })
-	ui.Column(c).Margin(22, 0, 0, 0).Children(func() {
-		nui.SectLabel(c, nui.T("Phones & remote")).Margin(4, 0, 8, 0)
-		nui.CardList(c, func() {
+	d := nui.Load(p, relayKey, func(context.Context, client.Source) (bool, error) { return rs.RelayEnabled(), nil })
+	busy, err := ui.NewSignal(false), ui.NewSignal("")
+	on := func() bool { return nui.Chosen(p.App, relayKey, d.Value()) }
+	section(func() {
+		sectHead(nui.T("Phones & remote"))
+		nui.CardList(func() {
 			label := nui.T("Use the relay when the phone is not on the same network")
-			nui.SettingRowTip(c, label, "", nui.T("End-to-end encrypted. On the same network the phone connects directly."), func() {
-				on := nui.Chosen(p.App, relayKey, d.Value)
-				if nui.Toggle(c, &on).Label(label).Disabled(!d.Ready || st.relayBusy).Changed() {
-					st.relayBusy, st.relayErr = true, ""
-					done := nui.Choose(p.App, relayKey, !on, on)
-					nui.Async(func() {
-						err := rs.SetRelayEnabled(on)
-						p.App.Update(func() {
-							st.relayBusy = false
-							if err != nil {
-								st.relayErr = nui.ErrText(err)
-							}
-							done(err)
-							p.App.Reload(relayKey)
-						})
+			nui.SettingRowTip(label, "", nui.T("End-to-end encrypted. On the same network the phone connects directly."), func() {
+				nui.Toggle(on, func(v bool) {
+					busy.Set(true)
+					err.Set("")
+					done := nui.Choose(p.App, relayKey, !v, v)
+					run(p, func() error { return rs.SetRelayEnabled(v) }, func(e error) {
+						busy.Set(false)
+						if e != nil {
+							err.Set(nui.ErrText(e))
+						}
+						done(e)
+						p.App.Reload(relayKey)
 					})
-				}
+				}).Label(label).Disabled(func() bool { return !d.Ready() || busy.Get() })
 			})
 		})
-		if st.relayErr != "" {
-			nui.ErrorText(c, st.relayErr).Margin(8, 0, 0, 0)
-		}
+		errUnder(err)
 	})
 }

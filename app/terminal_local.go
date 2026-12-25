@@ -20,10 +20,10 @@ func (localTerminals) Open(s termSpec) (termSession, error) {
 	return localTerm{t}, nil
 }
 
-func (l localTerm) View(c *ui.Context) ui.Element { return terminal.View(c, l.t) }
-func (l localTerm) Close()                        { l.t.Close() }
-func (l localTerm) Done() <-chan struct{}         { return l.t.Done() }
-func (l localTerm) Readonly() bool                { return false }
+func (l localTerm) View() ui.Element      { return terminal.View(l.t) }
+func (l localTerm) Close()                { l.t.Close() }
+func (l localTerm) Done() <-chan struct{} { return l.t.Done() }
+func (l localTerm) Readonly() bool        { return false }
 
 func (l localTerm) Exit() (int, bool) {
 	select {

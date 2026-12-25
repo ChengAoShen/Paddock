@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/png"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,7 @@ import (
 	"github.com/egoist/mygo/plugins/camera"
 	"github.com/egoist/mygo/plugins/imagepicker"
 	"github.com/egoist/mygo/plugins/permissionflow"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -33,16 +35,12 @@ type phoneShell struct {
 	main *mygo.Window
 	// tw is the tabs' windows as the App's changes build them.
 	tw tabWindows
+	// badges are the tabs' numbers, by id (nui.PhoneTabs).
+	badges map[string]int
 
-	mu      sync.Mutex
-	token   string
-	cam     *camera.Camera
-	scanWin *mygo.Window
-	scanned string
-	scanErr string
-	scanFix bool // the camera is turned off: Settings can turn it on
-	// scanAsked: the scanner asked for the camera; scanAsking: the prompt is up.
-	scanAsked, scanAsking bool
+	mu    sync.Mutex
+	token string
+	scan  *scanner // the scanner open, if any (main thread)
 }
 
 var phone *phoneShell
@@ -50,9 +48,9 @@ var phone *phoneShell
 // tabs of the phone: the system's tab bar (UIKit's Liquid Glass bar on
 // iOS, Material's bottom navigation on Android), each tab a window of the
 // native UI with a router of its own.
-// Five (SPEC §9): Overview · Board · Conversations · Plan · Me; the other
-// pages are rows under Me. Their names and icons are the sidebar's
-// (nui.NavPageOf): one table.
+// Four (SPEC §9): Overview · Board · Reports · Me; the other pages are rows
+// under Me. Their names and icons are the sidebar's (nui.NavPageOf): one
+// table.
 type phoneTab struct{ title, symbol, route string }
 
 func phoneTabList() []phoneTab {
@@ -67,8 +65,8 @@ func phoneTabList() []phoneTab {
 // The tabs a push or a pairing opens.
 const (
 	tabOverview = iota
-	tabBoard    // its Teams view has the Inbox and the conversations
-	tabPlan
+	tabBoard    // what needs the person, and the conversations
+	tabReports
 	tabMe
 )
 
@@ -99,17 +97,19 @@ func startPhone() {
 	list := phoneTabList() // after newNativeApp: its language
 	p.wins = make([]*mygo.Window, len(list))
 	p.tw.wins = make([]tabWindow, len(list))
+	routes := make([]string, len(list)) // each tab's as its view was made
+	p.tw.chosen = func(i int) { a.TabChosen(routes[i]) }
 	for i, tab := range list {
 		route := tab.route
 		if i == 0 {
 			route = first
 		}
+		routes[i] = route
 		title := tab.title
 		// The system's bar at the top has the page's title and the back
 		// button, and the buttons the page puts at its end.
 		var w *mygo.Window
-		var barMu sync.Mutex
-		var barItems []mygo.BarItem
+		bar := newLatest(func(items []mygo.BarItem) { mygo.SetBarItems(w, items...) })
 		setBar := func(actions []nui.BarAction) {
 			items := make([]mygo.BarItem, len(actions))
 			for i, b := range actions {
@@ -117,15 +117,7 @@ func startPhone() {
 				items[i] = mygo.BarItem{Title: b.Title, Symbol: b.Symbol, Icon: tabIconPNG(b.Symbol),
 					OnClick: func() { w.Update(click) }}
 			}
-			barMu.Lock()
-			barItems = items
-			barMu.Unlock()
-			// Told while a frame builds: the bar takes the last ones after it.
-			go func() {
-				barMu.Lock()
-				defer barMu.Unlock()
-				mygo.SetBarItems(w, barItems...)
-			}()
+			bar.put(items)
 		}
 		w = mygo.NewWindow(mygo.WindowOptions{Title: title, Hidden: true,
 			BackgroundColor: "light-dark(#f5f5f7, #1c1c1e)", Content: ui.View(a.PhoneViewTab(route, setBar, p.tw.isShown(i)))})
@@ -143,17 +135,17 @@ func startPhone() {
 	}
 	p.tabs = tabs
 	if tabs != nil {
+		for id, n := range p.badges {
+			p.setBadge(id, n)
+		}
 		// The bar's names follow the language when it changes.
 		a.OnLanguage(func(string) {
 			for i, tab := range phoneTabList() {
 				tabs.SetTitle(i, tab.title)
 			}
 		})
-		// A tab shown again builds anew: what changed while it was
-		// hidden (an approval that came in) was not built.
 		tabs.OnSelect(p.tw.show)
 	}
-	data.onChange = func() { p.updateBadge() }
 	shell.onTerminal = nil
 	nui.PickFiles = phonePick
 	nui.CapturePhoto = phoneCapture
@@ -185,13 +177,14 @@ func phoneCapture() (string, error) {
 	return imagepicker.Capture(context.Background())
 }
 
-// tabWindows are the phone's tab windows as the App's changes build
-// them: the tab shown alone. Up to five windows built on each change,
-// five times a second while a reply streams, cost the phone most of its
-// CPU; a hidden tab builds as it is chosen, with all that changed.
+// tabWindows are the phone's tab windows, one of them the tab shown: what
+// changes runs in it (nui.App.Attach), and drawings that move by
+// themselves stop in the others (nui.ViewShown).
 type tabWindows struct {
 	sel  atomic.Int32 // the tab shown
 	wins []tabWindow
+	// chosen tells the App which tab is shown (nui.App.TabChosen).
+	chosen func(i int)
 }
 
 // tabWindow is what tabWindows does with a window (*mygo.Window).
@@ -200,18 +193,9 @@ type tabWindow interface {
 	Invalidate()
 }
 
-// update is the App's Update (nui.App.Attach): fn runs on the main
-// thread, then the tab shown builds.
-func (t *tabWindows) update(fn func()) {
-	i := t.sel.Load()
-	t.win(i).Update(func() {
-		fn()
-		// fn chose another tab: it builds too.
-		if j := t.sel.Load(); j != i {
-			t.win(j).Invalidate()
-		}
-	})
-}
+// update is the App's Update: fn runs on the main thread, in the window
+// of the tab shown.
+func (t *tabWindows) update(fn func()) { t.win(t.sel.Load()).Update(fn) }
 
 // win is tab i's window, the first while the tabs are made.
 func (t *tabWindows) win(i int32) tabWindow {
@@ -222,13 +206,16 @@ func (t *tabWindows) win(i int32) tabWindow {
 }
 
 // show is tab i being chosen, by the person (OnSelect) or by the app
-// (selectTab): it is the one that builds from now on, and builds now
-// with what changed while it was hidden.
+// (selectTab), on the main thread. It paints once more: the drawings that
+// stopped while it was hidden go on from there.
 func (t *tabWindows) show(i int) {
 	if i < 0 || i >= len(t.wins) || t.wins[i] == nil {
 		return
 	}
 	t.sel.Store(int32(i))
+	if t.chosen != nil {
+		t.chosen(i)
+	}
 	t.wins[i].Invalidate()
 }
 
@@ -239,7 +226,7 @@ func (t *tabWindows) isShown(i int) func() bool {
 }
 
 // selectTab chooses tab i as the person would (Tabs.Select tells no
-// OnSelect).
+// OnSelect). Main thread.
 func (p *phoneShell) selectTab(i int) {
 	if p.tabs == nil {
 		return
@@ -264,41 +251,42 @@ func (p *phoneShell) activeWindow() *mygo.Window {
 // refreshScannerPermission re-checks camera permission when returning from
 // system Settings so the open QR scanner starts immediately without reopening.
 func (p *phoneShell) refreshScannerPermission() {
-	if p == nil || p.scanWin == nil || p.cam != nil {
+	sc := p.scan
+	if sc == nil {
 		return
 	}
-	win := p.scanWin
 	go func() {
-		st, err := permissionflow.Check(permissionflow.Camera)
-		if err != nil || st != permissionflow.Granted {
-			return
+		if st, err := permissionflow.Check(permissionflow.Camera); err == nil && st == permissionflow.Granted {
+			sc.win.Update(sc.start)
 		}
-		win.Update(func() {
-			if p.scanWin != win || p.cam != nil {
-				return
-			}
-			p.scanErr = ""
-			p.scanFix = false
-			p.scanAsking = false
-			win.Invalidate()
-		})
 	}()
 }
 
-// updateBadge: the Board's number is the Inbox's (setInboxBadge).
-func (p *phoneShell) updateBadge() {}
-
-// setInboxBadge shows how many sessions need the person on the Board
-// tab, whose Teams view has the Inbox.
-func (p *phoneShell) setInboxBadge(n int) {
-	if p.tabs == nil {
+// setBadge shows n on the tab id names (nui.PhoneTabs); none for 0.
+func (p *phoneShell) setBadge(id string, n int) {
+	i := slices.Index(nui.PhoneTabs, id)
+	if p.badges == nil {
+		p.badges = map[string]int{}
+	}
+	p.badges[id] = n // told before the tabs were up: startPhone shows it then
+	if p.tabs == nil || i < 0 {
 		return
 	}
 	label := ""
 	if n > 0 {
 		label = itoa(n)
 	}
-	p.tabs.SetBadge(tabBoard, label)
+	p.tabs.SetBadge(i, label)
+}
+
+// open shows a page from outside the pages (a push, a link): in the tab it
+// belongs to, over that tab's own page, which is the way back.
+func (p *phoneShell) open(path string) {
+	i := nui.PhoneTabOf(path)
+	p.selectTab(i)
+	if a := nuiApp; a != nil && path != phoneTabList()[i].route {
+		a.Go(path)
+	}
 }
 
 func itoa(n int) string {
@@ -331,8 +319,8 @@ func (p *phoneShell) registerPush() {
 		link.setPushToken(t)
 	})
 	push.OnOpened(func(data []byte) {
-		if tab := pushTab(data); tab >= 0 && p.tabs != nil {
-			p.selectTab(tab)
+		if path := pushPath(data); path != "" && p.tabs != nil {
+			p.tw.update(func() { p.open(path) })
 		}
 	})
 	if _, err := push.Register(context.Background()); err != nil {
@@ -340,12 +328,12 @@ func (p *phoneShell) registerPush() {
 	}
 }
 
-// pushTab is the tab a tapped push opens, by the kind it carries (the
-// Hub's push says "kind": approvals are answered on the Board, a finished
-// turn, an error or a message waits in the Conversations inbox, a
-// subscription's limit is on the Subscriptions tab). A push without a kind, from
-// an older Hub, is read for its word; -1 opens nothing.
-func pushTab(data []byte) int {
+// pushPath is the page a tapped push opens, by the kind it carries (the
+// Hub's push says "kind"): what needs an answer, a finished turn, an error
+// or a message is on the Board; a subscription's limit is the quotas'
+// page, under Me. A push without a kind, from an older Hub, is read for its
+// word; "" opens nothing.
+func pushPath(data []byte) string {
 	var m struct {
 		Kind string `json:"kind"`
 	}
@@ -363,15 +351,12 @@ func pushTab(data []byte) int {
 		}
 	}
 	switch kind {
-	case "approvals":
-		return tabBoard
-	case "done", "errors", "mentions":
-		return tabBoard
+	case "approvals", "done", "errors", "mentions":
+		return "/board"
 	case "quota":
-		// Quotas live under Me (SPEC §9).
-		return tabMe
+		return "/quotas"
 	}
-	return -1
+	return ""
 }
 
 // ScanPairingCode opens the camera over the current tab to scan a Hub's
@@ -399,8 +384,8 @@ func (p *phoneShell) paired(hub string) {
 		if !a.Settings().Onboarded {
 			a.SaveSettings(func(s *nui.Settings) { s.Onboarded = true })
 		}
+		p.selectTab(tabOverview) // before the toast, which shows in the tab chosen
 		a.Toast(nui.T("Paired with {0}", hub))
-		p.selectTab(tabOverview)
 	})
 }
 
@@ -452,108 +437,50 @@ func openPairLink(u string) {
 	go phone.pairScanned(u)
 }
 
-// pasteLink leads to the field where a pairing link is pasted: Me.
+// pasteLink leads to the field where a pairing link is pasted: the card on
+// Me, or with a Hub paired already the devices' page under it.
 func (p *phoneShell) pasteLink() {
-	nui.RequestPairPaste()
-	p.selectTab(tabMe)
+	a := nuiApp
+	if a == nil {
+		return
+	}
+	at := "/me"
+	if w := a.Workspace(); w != nil && w.Source == "hub" {
+		at = "/devices"
+	}
+	p.open(at)
+	a.RequestPairPaste()
 }
 
 type errorString string
 
 func (e errorString) Error() string { return string(e) }
 
+// scanner is the window that scans a Hub's pairing code. All of it runs
+// on the main thread.
+type scanner struct {
+	p      *phoneShell
+	win    *mygo.Window
+	closed bool
+	asked  bool // the scanner asked for the camera
+	done   bool // a code was read
+	cam    *ui.Signal[*camera.Camera]
+	err    *ui.Signal[string]
+	fix    *ui.Signal[bool] // the camera is turned off: Settings can turn it on
+}
+
 func (p *phoneShell) openScanner() {
-	var win *mygo.Window
-	view := func(c *ui.Context) {
-		t := c.Theme()
-		ui.Column(c).Fill().Background(ui.RGB(0, 0, 0)).Children(func() {
-			if p.cam == nil && p.scanErr == "" {
-				st, err := permissionflow.Check(permissionflow.Camera)
-				if err == nil && st == permissionflow.NotDetermined && !p.scanAsked {
-					// Ask here, not in the camera's own prompt: this one
-					// reports the answer, so a refusal shows its message
-					// instead of a black preview.
-					p.scanAsked, p.scanAsking = true, true
-					go func() {
-						_, _ = permissionflow.Request(context.Background(), permissionflow.Camera)
-						win.Update(func() { p.scanAsking = false })
-					}()
-				}
-				if p.scanAsking {
-					return
-				}
-				if err == nil && st == permissionflow.Denied {
-					p.scanErr = tr("Camera is off for Paddock. Turn it on in Settings to scan.", "Paddock 没有相机权限。请在设置里打开后再扫码。")
-					p.scanFix = true
-				}
-			}
-			if p.cam == nil && p.scanErr == "" {
-				cam, err := camera.New(win, camera.Options{OnCode: func(code camera.Code) {
-					win.Update(func() {
-						if p.scanned == code.Text {
-							return
-						}
-						p.scanned = code.Text
-						mygo.Haptics.Success()
-						win.Close()
-						go func() {
-							p.pairScanned(code.Text)
-							p.mu.Lock()
-							p.scanned = ""
-							p.mu.Unlock()
-						}()
-					})
-				}})
-				if err != nil {
-					log.Printf("camera: %v", err)
-					p.scanErr = tr("The camera did not start. Paste the pairing link instead.", "相机没有启动。请改为粘贴配对链接。")
-				} else {
-					p.cam = cam
-				}
-			}
-			ui.Box(c).Grow(1).FillWidth().Children(func() {
-				if p.cam != nil {
-					ui.WebView(c, p.cam).Fill()
-				}
-				ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().PassThrough().Children(func() {
-					ui.Box(c).Size(240, 240).Radius(28).Border(3, ui.RGBA(255, 255, 255, 0.9))
-				})
-			})
-			ui.Column(c).Padding(20).Gap(8).Background(ui.RGB(0, 0, 0)).Children(func() {
-				ui.Text(c, tr("Scan the code your Hub shows", "扫描 Hub 显示的二维码")).FontSize(17).Bold().TextColor(ui.RGB(255, 255, 255))
-				msg := tr("On the Hub's machine open Devices › Phones. The code exchanges keys; nothing goes through an account.",
-					"在 Hub 所在的机器上打开 设备 › 手机。二维码只用来交换密钥，不经过任何账号。")
-				if p.scanErr != "" {
-					msg = p.scanErr
-				}
-				ui.Text(c, msg).FontSize(13).TextColor(ui.RGBA(255, 255, 255, 0.7))
-				if p.scanErr != "" {
-					if p.scanFix && ui.Button(c, tr("Open Settings", "打开设置")).Clicked() {
-						go func() { _ = permissionflow.OpenSettings(permissionflow.Camera) }()
-					}
-					if ui.Button(c, tr("Paste a link instead", "改为粘贴链接")).Clicked() {
-						win.Close()
-						p.pasteLink()
-					}
-				}
-				if ui.Button(c, tr("Cancel", "取消")).Clicked() {
-					win.Close()
-				}
-			})
-			_ = t
-		})
-	}
-	win = mygo.NewWindow(mygo.WindowOptions{Title: tr("Pair with a Hub", "与 Hub 配对"), Hidden: true, HideTabsWhenPushed: true, Content: ui.View(view)})
-	p.scanWin = win
-	win.OnClosed(func() {
-		if p.scanWin == win {
-			p.scanWin = nil
+	sc := &scanner{p: p, cam: ui.NewSignal[*camera.Camera](nil), err: ui.NewSignal(""), fix: ui.NewSignal(false)}
+	sc.win = mygo.NewWindow(mygo.WindowOptions{Title: tr("Pair with a Hub", "与 Hub 配对"), Hidden: true, HideTabsWhenPushed: true, Content: ui.View(sc.view)})
+	p.scan = sc
+	sc.win.OnClosed(func() {
+		sc.closed = true
+		if p.scan == sc {
+			p.scan = nil
 		}
-		if p.cam != nil {
-			p.cam.Destroy()
-			p.cam = nil
+		if cam := sc.cam.Peek(); cam != nil {
+			cam.Destroy()
 		}
-		p.scanErr, p.scanFix, p.scanAsked, p.scanAsking = "", false, false, false
 	})
 	// Over the tab it was opened from (the Board's card, onboarding, Me):
 	// pushed on another tab's window it showed nowhere.
@@ -563,7 +490,88 @@ func (p *phoneShell) openScanner() {
 			parent = p.wins[i]
 		}
 	}
-	parent.Push(win)
+	parent.Push(sc.win)
+	sc.win.Update(sc.start)
+}
+
+// start starts the camera, asking for it first, or says why it cannot.
+func (sc *scanner) start() {
+	if sc.closed || sc.cam.Peek() != nil {
+		return
+	}
+	st, err := permissionflow.Check(permissionflow.Camera)
+	if err == nil && st == permissionflow.NotDetermined && !sc.asked {
+		// Ask here, not in the camera's own prompt: this one reports the
+		// answer, so a refusal shows its message instead of a black
+		// preview.
+		sc.asked = true
+		go func() {
+			_, _ = permissionflow.Request(context.Background(), permissionflow.Camera)
+			sc.win.Update(sc.start)
+		}()
+		return
+	}
+	if err == nil && st == permissionflow.Denied {
+		sc.err.Set(tr("Camera is off for Paddock. Turn it on in Settings to scan.", "Paddock 没有相机权限。请在设置里打开后再扫码。"))
+		sc.fix.Set(true)
+		return
+	}
+	cam, err := camera.New(sc.win, camera.Options{OnCode: func(code camera.Code) { sc.win.Update(func() { sc.scanned(code.Text) }) }})
+	if err != nil {
+		log.Printf("camera: %v", err)
+		sc.err.Set(tr("The camera did not start. Paste the pairing link instead.", "相机没有启动。请改为粘贴配对链接。"))
+		return
+	}
+	sc.err.Set("")
+	sc.fix.Set(false)
+	sc.cam.Set(cam)
+}
+
+// scanned pairs with the first code read.
+func (sc *scanner) scanned(code string) {
+	if sc.done || sc.closed {
+		return
+	}
+	sc.done = true
+	mygo.Haptics.Success()
+	sc.win.Close()
+	go sc.p.pairScanned(code)
+}
+
+func (sc *scanner) view() {
+	white := func(a float32) style.Attr { return style.TextColor(style.RGBA(255, 255, 255, a)) }
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(0, 0, 0))).Children(func() {
+		ui.Box().Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
+			ui.DynamicOn(sc.cam.Get, func(cam *camera.Camera) {
+				if cam != nil {
+					ui.WebView(cam).Style(style.Width(style.Fill), style.Height(style.Fill))
+				}
+			})
+			ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Justify(style.Center)).PassThrough(true).Children(func() {
+				ui.Box().Style(style.Width(240), style.Height(240), style.Radius(28), style.BorderWidth(3), style.BorderColor(style.RGBA(255, 255, 255, 0.9)))
+			})
+		})
+		ui.Column().Style(style.Padding(20), style.Gap(8), style.Background(style.RGB(0, 0, 0))).Children(func() {
+			ui.Text(tr("Scan the code your Hub shows", "扫描 Hub 显示的二维码")).Style(style.FontSize(17), style.FontWeight(style.Bold), white(1))
+			ui.Text(func() string {
+				if e := sc.err.Get(); e != "" {
+					return e
+				}
+				return tr("On the Hub's machine open Devices › Phones. The code exchanges keys; nothing goes through an account.",
+					"在 Hub 所在的机器上打开 设备 › 手机。二维码只用来交换密钥，不经过任何账号。")
+			}).Style(style.FontSize(13), white(.7))
+			ui.Show(sc.fix.Get, func() {
+				ui.Button(tr("Open Settings", "打开设置")).OnClick(func() { go func() { _ = permissionflow.OpenSettings(permissionflow.Camera) }() })
+			})
+			ui.Show(func() bool { return sc.err.Get() != "" }, func() {
+				ui.Button(tr("Paste a link instead", "改为粘贴链接")).OnClick(func() {
+					sc.win.Close()
+					sc.p.pasteLink()
+				})
+			})
+			ui.Button(tr("Cancel", "取消")).OnClick(func() { sc.win.Close() })
+		})
+	})
 }
 
 // tabIconPNG is Android's tab icon: a line icon drawn as a 72×72

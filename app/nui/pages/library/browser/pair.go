@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -18,81 +19,68 @@ import (
 // extension's popup. Making one turns the everyday-Chrome mode on, as
 // Install does, so the bridge listens.
 
-type pairState struct {
-	open    bool
+// pairCode is a code made: until when it works, or why there is none.
+type pairCode struct {
 	code    string
 	expires time.Time
 	err     string
 }
 
-func pairStateOf(a *nui.App) *pairState {
-	return nui.StateOf(a, "browser.pair", func() *pairState { return &pairState{} })
-}
-
 // pairButton is the card's "Pair" and its popover with the code.
-func pairButton(c *ui.Context, p *nui.Page) {
-	ps := pairStateOf(p.App)
-	b := nui.Btn(c, nui.T("Pair"), "", nui.BtnDefault, nui.BtnSm).Label(nui.T("Pair an extension from the Chrome Web Store"))
-	if b.Clicked() {
-		newPairCode(p, ps)
-	}
-	kit.Popover(c.Key("pair-pop"), b, &ps.open, kit.PopoverOpts{Width: 340}, func() {
-		pairBody(c, p, ps)
-	})
-}
-
-// newPairCode makes a code (the last one stops working) and opens the
-// popover with it.
-func newPairCode(p *nui.Page, ps *pairState) {
-	local := browserFactory(p.App).newBrowser
-	ps.open, ps.err = true, ""
-	var code string
-	var exp time.Time
-	p.App.DoErr(func(ctx context.Context, _ client.Source) error {
-		b := local()
-		s := b.Settings
-		if s.EffectiveMode() != "extension" {
-			s.Mode = "extension"
-			if err := b.SaveSettings(s); err != nil {
-				return err
-			}
-		}
-		var err error
-		code, exp, err = b.NewPairCode(time.Now())
-		return err
-	}, func(err error) {
-		if err != nil {
-			ps.err = nui.ErrText(err)
-			return
-		}
-		ps.code, ps.expires = code, exp
-		p.App.Reload(statusKey)
-	})
-}
-
-func pairBody(c *ui.Context, p *nui.Page, ps *pairState) {
-	k := nui.Tok(c)
-	ui.Column(c).Gap(8).Padding(4).MinWidth(0).Children(func() {
-		ui.Text(c, nui.T("Pair the extension")).FontWeight(600).TextColor(k.Text)
-		nui.Faint(c, nui.T("For the extension installed from the Chrome Web Store: click its icon in Chrome's toolbar and enter this code.")).Wrap()
-		switch {
-		case ps.err != "":
-			ui.Text(c, ps.err).FontSize(nui.FSSm).TextColor(k.RedFG).Wrap()
-		case ps.code == "":
-			nui.Faint(c, nui.T("Making a code…"))
-		default:
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, ps.code).Font(nui.Mono).FontSize(18).FontWeight(600).TextColor(k.Text).Grow(1).Tooltip(nui.T("Pairing code"))
-				if nui.Btn(c, nui.T("Copy"), "copy", nui.BtnDefault, nui.BtnSm).Clicked() {
-					c.Services().WriteClipboard(ps.code)
-					p.App.Toast(nui.T("Copied"))
+func pairButton(p *nui.Page) {
+	k := nui.Tok()
+	c := ui.Current()
+	open, got, late := ui.NewSignal(false), ui.NewSignalFunc(pairCode{}, nil), ui.NewSignal(false)
+	// Each new code: the last one stops working.
+	fresh := func() {
+		open.Set(true)
+		var x pairCode
+		p.App.DoErr(func(ctx context.Context, _ client.Source) (err error) {
+			b := factoryOf(p.App).newBrowser()
+			if set := b.Settings; set.EffectiveMode() != "extension" {
+				set.Mode = "extension"
+				if err := b.SaveSettings(set); err != nil {
+					return err
 				}
-			})
-			if time.Now().Before(ps.expires) {
-				nui.Faint(c, nui.T("Works once, until {0}.", nui.Clock(ps.expires)))
-			} else if nui.Btn(c, nui.T("Make a new code"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-				newPairCode(p, ps)
 			}
+			x.code, x.expires, err = b.NewPairCode(time.Now())
+			return err
+		}, func(err error) {
+			if err != nil {
+				x = pairCode{err: nui.ErrText(err)}
+			} else {
+				p.App.Reload(statusKey)
+			}
+			got.Set(x)
+		})
+	}
+	ui.Watch(got.Get, func(x, _ pairCode) {
+		late.Set(false)
+		if x.code != "" {
+			ui.OnCleanup(c.After(time.Until(x.expires), func() { late.Set(true) }))
 		}
+	})
+	b := nui.Btn(nui.T("Pair"), "", nui.BtnDefault, nui.BtnSm).Label(nui.T("Pair an extension from the Chrome Web Store")).OnClick(fresh)
+	kit.Popover(b, open, kit.PopoverOpts{Width: 340, Align: s.End}, func(func()) {
+		ui.Column().Style(s.Gap(8), s.Padding(4), s.MinWidth(0)).Children(func() {
+			ui.Text(nui.T("Pair the extension")).Style(s.FontWeight(600), s.TextColor(k.Text))
+			nui.Faint(nui.T("For the extension installed from the Chrome Web Store: click its icon in Chrome's toolbar and enter this code."))
+			ui.DynamicOnFunc(got.Get, func(x pairCode) {
+				switch {
+				case x.err != "":
+					ui.Text(x.err).Style(s.FontSize(nui.FSSm), s.TextColor(k.RedFG))
+				case x.code == "":
+					nui.Faint(nui.T("Making a code…"))
+				default:
+					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Text(x.code).Style(s.Font(nui.Mono), s.FontSize(18), s.FontWeight(600), s.TextColor(k.Text), s.Grow(1)).Tooltip(nui.T("Pairing code"))
+						nui.Btn(nui.T("Copy"), "copy", nui.BtnDefault, nui.BtnSm).OnClick(func() { copyText(p, x.code) })
+					})
+					ui.Show(late, func() {
+						nui.Btn(nui.T("Make a new code"), "", nui.BtnDefault, nui.BtnSm).Style(s.AlignSelf(s.Start)).OnClick(fresh)
+					}, func() { nui.Faint(nui.T("Works once, until {0}.", nui.Clock(x.expires))) })
+				}
+			}, nil)
+		})
 	})
 }

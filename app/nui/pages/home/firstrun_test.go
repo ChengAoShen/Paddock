@@ -2,8 +2,6 @@ package home
 
 import (
 	"context"
-	"os"
-	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -11,6 +9,7 @@ import (
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // bare is the sample with no project and no conversation: a first run.
@@ -24,32 +23,27 @@ func (b bare) Workspace(ctx context.Context) (*client.Workspace, error) {
 	return w, err
 }
 
-func firstRunHome(t *testing.T, empty bool, w, h int) (*nui.App, *ui.Tester) {
-	t.Helper()
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
-	var src client.Source = sample.New(false)
-	if empty {
-		src = bare{sample.New(false)}
+// With an account and no conversation the Overview offers the first task
+// (B16), on a computer and a phone: its button opens the New menu. Once
+// there is a task the card is gone.
+func TestHomeStartsTheFirstTask(t *testing.T) {
+	for _, phone := range []bool{false, true} {
+		a, _ := nuitest.App(t, bare{sample.New(false)}, "en", "/home")
+		view, w, h := a.View, float32(1440), float32(1000)
+		if phone {
+			view, w, h = a.PhoneView("/home"), 402, 874
+		}
+		tt := nuitest.Window(t, view, w, h)
+		nuitest.Want(t, tt, "Start your first task")
+		nuitest.Gone(t, tt, "Add an account first")
+		before := len(tt.Texts())
+		nuitest.Click(t, tt, "New task")
+		if len(tt.Texts()) <= before {
+			t.Errorf("phone=%v: New task opened nothing: %q", phone, tt.Texts())
+		}
 	}
-	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
-	a := nui.New(b, nui.Options{Start: "/home", Sync: true})
-	t.Cleanup(func() { a.Close(); b.Close() })
-	tt := ui.NewTester(a.View, w, h)
-	for range 5 {
-		tt.Frame()
-	}
-	return a, tt
-}
-
-// The Overview has no start card: the first task is onboarding's step
-// (0.0.23). With accounts and no conversation it shows only the widgets.
-func TestHomeHasNoStartCard(t *testing.T) {
-	_, tt := firstRunHome(t, true, 1440, 1000)
-	if tt.HasText("Start your first task") || tt.HasText("Add an account first") {
-		t.Errorf("a start card on the empty Overview: %q", tt.Texts())
-	}
+	a, _ := nuitest.App(t, sample.New(false), "en", "/home")
+	nuitest.Gone(t, nuitest.Window(t, a.View, 1440, 1000), "Start your first task")
 }
 
 // noPool is bare with no account in the pool either.
@@ -66,43 +60,17 @@ func (b noPool) Workspace(ctx context.Context) (*client.Workspace, error) {
 // With no account in the pool the Overview asks for one first, and its
 // button opens Quotas' add sheet.
 func TestHomeStartCardAsksForAnAccount(t *testing.T) {
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
-	b := nui.NewSourceBackend(noPool{bare{sample.New(false)}}, nui.Platform{Sample: true, ShellVersion: "test"})
-	a := nui.New(b, nui.Options{Start: "/home", Sync: true})
-	t.Cleanup(func() { a.Close(); b.Close() })
-	tt := ui.NewTester(a.View, 1440, 1000)
-	for range 5 {
-		tt.Frame()
+	a, _ := nuitest.App(t, noPool{bare{sample.New(false)}}, "en", "/home")
+	tt := nuitest.Window(t, a.View, 1440, 1000)
+	nuitest.Want(t, tt, "Add an account first")
+	nuitest.Gone(t, tt, "Start your first task")
+	for _, x := range tt.AccessAll() { // the card's, not the Secretary's nor the sidebar's
+		if x.Name == "Add an account" && x.Role == ui.RoleButton && x.Bounds.X > nui.NavW {
+			tt.ClickAt(mid(x.Bounds))
+			break
+		}
 	}
-	if !tt.HasText("Add an account first") || tt.HasText("Start your first task") {
-		t.Fatalf("no account card: %q", tt.Texts())
-	}
-	if err := tt.Click("Add an account"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
 	if got := a.Router.Path(); got != "/quotas" || a.Router.Query("add") == "" {
 		t.Errorf("Add an account went to %q", got)
-	}
-}
-
-// The card is drawn from one place: the Overview's view.
-func TestStartCardHasOneCallSite(t *testing.T) {
-	entries, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	n := 0
-	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), "_test.go") || !strings.HasSuffix(e.Name(), ".go") {
-			continue
-		}
-		b, _ := os.ReadFile(e.Name())
-		n += strings.Count(string(b), "firstRun(c") - strings.Count(string(b), "func firstRun(c")
-	}
-	if n != 1 {
-		t.Fatalf("firstRun is called from %d places, want 1", n)
 	}
 }

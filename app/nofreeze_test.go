@@ -279,9 +279,9 @@ func hubGone(t *testing.T, way string, connected bool) {
 		nativeNotify(nui.Event{Kind: nui.EventSettings})
 		for _, v := range []struct {
 			name string
-			w    int
+			w    float32
 		}{{"wide", 1440}, {"narrow", 520}} {
-			tt.SetSize(v.w, 1000)
+			tt.Resize(v.w, 1000)
 			for _, page := range []string{"devices?area=machines", "devices?area=phones", "settings"} {
 				run("/"+page, 300*time.Millisecond)
 				name := strings.NewReplacer("?area=", "-").Replace(page)

@@ -5,10 +5,11 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"paddock/app/client"
 	"paddock/app/client/sample"
-
-	"github.com/egoist/mygo/ui"
+	"paddock/app/nui/nuitest"
 )
 
 type recordingExternalImporter struct {
@@ -35,8 +36,7 @@ func TestExternalImportDialog(t *testing.T) {
 		if err := tt.Click(label); err != nil {
 			t.Fatal(err)
 		}
-		tt.Frame()
-		tt.Frame()
+		nuitest.Settle(tt)
 	}
 	click("Import from tools…")
 	for _, label := range []string{"Read-only scan: original tool files are never modified.", "OpenRouter", "https://openrouter.ai/api/v1", "CC Switch · …4821", "Claude Code · …1973", "Already in Paddock", "Import selected"} {
@@ -45,7 +45,7 @@ func TestExternalImportDialog(t *testing.T) {
 		}
 	}
 	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
+	nuitest.Settle(tt)
 	if tt.HasText("Import selected") || src.scanCount != 1 || len(src.applied) != 0 {
 		t.Fatal("Escape did not dismiss scan preview")
 	}

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -143,34 +144,46 @@ func TestConvShots(t *testing.T) {
 		name  string
 		retry bool
 		w, h  int
-		do    func(a *nui.App, tt *ui.Tester)
+		do    func(t testing.TB, a *nui.App, tt *ui.Tester)
 	}{
 		{"wide", false, 1440, 1000, notSent},
 		{"narrow", false, 540, 1000, notSent},
 		{"wide-retry", true, 1440, 1000, nil},
-		{"wide-top", false, 1440, 1000, func(a *nui.App, tt *ui.Tester) { scrollUp(a, tt, 1100) }},
-		{"wide-hover", false, 1440, 1000, func(a *nui.App, tt *ui.Tester) { scrollUp(a, tt, 1100); hoverText(tt, "按钮应该在文字上方") }},
-		{"narrow-hover", false, 540, 1000, func(a *nui.App, tt *ui.Tester) { scrollUp(a, tt, 270); hoverText(tt, "按钮应该在文字上方") }},
+		{"wide-top", false, 1440, 1000, func(t testing.TB, a *nui.App, tt *ui.Tester) { scrollUp(t, a, tt, 1100) }},
+		{"wide-hover", false, 1440, 1000, func(t testing.TB, a *nui.App, tt *ui.Tester) {
+			scrollUp(t, a, tt, 1100)
+			hoverText(tt, "按钮应该在文字上方")
+		}},
+		{"narrow-hover", false, 540, 1000, func(t testing.TB, a *nui.App, tt *ui.Tester) {
+			scrollUp(t, a, tt, 270)
+			hoverText(tt, "按钮应该在文字上方")
+		}},
 		// The owner's case: a one-word message right over a long reply.
-		{"wide-hover-short", false, 1440, 1000, func(a *nui.App, tt *ui.Tester) { scrollUp(a, tt, 1100); hoverText(tt, "你好") }},
-		{"narrow-hover-short", false, 540, 1000, func(a *nui.App, tt *ui.Tester) { scrollUp(a, tt, 270); hoverText(tt, "你好") }},
+		{"wide-hover-short", false, 1440, 1000, func(t testing.TB, a *nui.App, tt *ui.Tester) { scrollUp(t, a, tt, 1100); hoverText(tt, "你好") }},
+		{"narrow-hover-short", false, 540, 1000, func(t testing.TB, a *nui.App, tt *ui.Tester) { scrollUp(t, a, tt, 270); hoverText(tt, "你好") }},
 		// The latest finished reply shows its row; an earlier one on hover.
 		// A narrow column's header: the name, its state and one ⋯ with the rest.
-		{"narrow-menu", false, 540, 1000, func(_ *nui.App, tt *ui.Tester) { headMenu(tt) }},
+		{"narrow-menu", false, 540, 1000, func(_ testing.TB, _ *nui.App, tt *ui.Tester) { headMenu(tt) }},
 		{"wide-idle", false, 1440, 1000, toEnd},
 		{"narrow-idle", false, 540, 1000, toEnd},
-		{"wide-hover-reply", false, 1440, 1000, func(a *nui.App, tt *ui.Tester) { scrollUp(a, tt, 1100); hoverText(tt, "需要的话可以") }},
-		{"narrow-hover-reply", false, 540, 1000, func(a *nui.App, tt *ui.Tester) { scrollUp(a, tt, 270); hoverText(tt, "需要的话可以") }},
+		{"wide-hover-reply", false, 1440, 1000, func(t testing.TB, a *nui.App, tt *ui.Tester) {
+			scrollUp(t, a, tt, 1100)
+			hoverText(tt, "需要的话可以")
+		}},
+		{"narrow-hover-reply", false, 540, 1000, func(t testing.TB, a *nui.App, tt *ui.Tester) {
+			scrollUp(t, a, tt, 270)
+			hoverText(tt, "需要的话可以")
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client.SetLanguage("zh", false) // the sample's own words in Chinese too
 			a := convApp(t, convSample{Mock: sample.New(false), retry: tc.retry, idle: tc.name == "wide-idle" || tc.name == "narrow-idle"}, "zh")
-			tt := ui.NewTesterWith(a.View, tc.w, tc.h, ui.TesterOptions{})
+			tt := window(t, a.View, float32(tc.w), float32(tc.h), ui.TesterOptions{})
 			tt.SetScale(2)
 			tt.Frame()
 			tt.Frame()
 			if tc.do != nil {
-				tc.do(a, tt)
+				tc.do(t, a, tt)
 			}
 			tt.Frame()
 			tt.Frame()
@@ -180,12 +193,11 @@ func TestConvShots(t *testing.T) {
 }
 
 // notSent puts a message that did not go at the end.
-func notSent(a *nui.App, tt *ui.Tester) {
-	st := pageStateOf(a).states["a-backend"]
-	st.comp.sent = &sentMsg{text: "顺便看看 store 包。", err: "无法连接 Hub"}
+func notSent(t testing.TB, a *nui.App, tt *ui.Tester) {
+	stateOf(a, "a-backend").comp.sent.Set(&sentMsg{text: "顺便看看 store 包。", err: "无法连接 Hub"})
 	for i := 0; i < 3; i++ {
 		tt.Frame()
-		st.list.ScrollToEnd()
+		showing(t, a, "a-backend").list.ScrollToEnd()
 		tt.Advance(time.Second)
 	}
 }
@@ -200,24 +212,24 @@ func headMenu(tt *ui.Tester) {
 		}
 	}
 	if at != nil {
-		tt.ClickAt(at.Bounds.X+at.Bounds.W/2, at.Bounds.Y+at.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: at.Bounds.X + at.Bounds.W/2, Y: at.Bounds.Y + at.Bounds.H/2})
 		tt.Frame()
 	}
 }
 
 // toEnd goes to the end, the pointer off the conversation.
-func toEnd(a *nui.App, tt *ui.Tester) {
+func toEnd(t testing.TB, a *nui.App, tt *ui.Tester) {
 	for i := 0; i < 3; i++ {
-		pageStateOf(a).states["a-backend"].list.ScrollToEnd()
+		showing(t, a, "a-backend").list.ScrollToEnd()
 		tt.Advance(time.Second)
 		tt.Frame()
 	}
 }
 
 // scrollUp scrolls the conversation (at x) to its start.
-func scrollUp(a *nui.App, tt *ui.Tester, x float32) {
+func scrollUp(t testing.TB, a *nui.App, tt *ui.Tester, x float32) {
 	for i := 0; i < 4; i++ {
-		pageStateOf(a).states["a-backend"].list.ScrollTo(0, ui.Start)
+		showing(t, a, "a-backend").list.ScrollTo(0, style.Start)
 		tt.Advance(time.Second)
 		tt.Frame()
 	}
@@ -232,7 +244,7 @@ func hoverText(tt *ui.Tester, s string) {
 	for _, x := range texts {
 		if strings.Contains(x, s) {
 			if r, ok := tt.Find(x); ok {
-				tt.Move(r.X+r.W/2, r.Y+r.H/2)
+				tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 				tt.Frame()
 				tt.Advance(300 * time.Millisecond) // the row fades in
 				tt.Frame()

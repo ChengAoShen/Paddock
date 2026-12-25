@@ -2,8 +2,10 @@ package nui
 
 import (
 	"math"
+	"slices"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -45,13 +47,15 @@ func MarkOfStatus(s client.Status) StateKind {
 	return MarkNone
 }
 
-// MarkOf is an agent's mark.
-func (a *App) MarkOf(ag client.Agent) StateKind {
+// MarkOf is an agent's mark, followed.
+func (a *App) MarkOf(ag client.Agent) StateKind { return markOf(ag, a.Unread(ag.ID)) }
+
+func markOf(ag client.Agent, unread bool) StateKind {
 	m := MarkOfStatus(ag.Shown())
 	if ag.Background {
 		m = max(m, MarkWorking)
 	}
-	if a.Unread(ag.ID) {
+	if unread {
 		m = max(m, MarkUnread)
 	}
 	return m
@@ -59,13 +63,15 @@ func (a *App) MarkOf(ag client.Agent) StateKind {
 
 // Unread: the agent wrote to the person, or ended a turn, since they last
 // opened its conversation (or read its report).
-func (a *App) Unread(id string) bool {
-	for _, it := range a.Inbox() {
-		if it.SessionID == id {
-			return it.Reason == client.InboxFinished || it.Reason == client.InboxMessage
-		}
+func (a *App) Unread(id string) bool { return a.unreadMap()[id] }
+
+// unreadMap are the conversations Unread says yes of.
+func (a *App) unreadMap() map[string]bool {
+	m := map[string]bool{}
+	for _, it := range slices.Backward(a.Inbox()) { // the first item of a session counts
+		m[it.SessionID] = it.Reason == client.InboxFinished || it.Reason == client.InboxMessage
 	}
-	return false
+	return m
 }
 
 // StateText says a mark in words (its tooltip).
@@ -86,43 +92,43 @@ func StateText(m StateKind) string {
 }
 
 // AgentMark draws an agent's mark.
-func (a *App) AgentMark(c *ui.Context, ag client.Agent, size float32) ui.Element {
-	return StateMark(c, a.MarkOf(ag), size)
+func (a *App) AgentMark(ag client.Agent, size float32) ui.Element {
+	return StateMark(a.MarkOf(ag), size)
 }
 
 // StateMark draws a mark in a box of size, empty for MarkNone so that rows
 // line up.
-func StateMark(c *ui.Context, m StateKind, size float32) ui.Element {
-	k := Tok(c)
+func StateMark(m StateKind, size float32) ui.Element {
+	k := Tok()
 	switch m {
 	case MarkWorking:
-		return workingRing(c, size+2, k.Green).Margin(-1).Tooltip(StateText(m))
+		return workingRing(size+2, k.Green).Style(style.Margin(-1)).Tooltip(StateText(m))
 	case MarkWaiting:
-		return Dot(c, k.Orange, size).Tooltip(StateText(m))
+		return Dot(k.Orange, size).Tooltip(StateText(m))
 	case MarkUnread:
-		return Dot(c, k.Accent, size).Tooltip(StateText(m))
+		return Dot(k.Accent, size).Tooltip(StateText(m))
 	case MarkError:
 		// "!": a bar and its point.
-		return ui.Box(c).Size(size, size).Shrink(0).Tooltip(StateText(m)).Draw(func(p *ui.Painter, r ui.Rect) {
+		return ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true)).Tooltip(StateText(m)).Draw(func(p *ui.Painter, r ui.Rect) {
 			w := r.W * .32
 			x := r.X + (r.W-w)/2
 			p.Fill(ui.Rect{X: x, Y: r.Y - r.H*.12, W: w, H: r.H * .72}, k.Red, w/2)
 			p.Fill(ui.Rect{X: x, Y: r.Y + r.H*.78, W: w, H: w}, k.Red, w/2)
 		})
 	case MarkStopped:
-		return ui.Box(c).Size(size, size).Radius(size/2).Border(max(1, size*.2), k.Text3).Shrink(0).Tooltip(StateText(m))
+		return ui.Box().Style(style.Width(size), style.Height(size), style.Radius(size/2), style.BorderWidth(max(1, size*.2)), style.BorderColor(k.Text3), style.NoShrink(true)).Tooltip(StateText(m))
 	}
-	return ui.Box(c).Size(size, size).Shrink(0)
+	return ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true))
 }
 
 // workingRing is a ring with a gap that turns while something works; still
 // where motion is reduced or the view is out of sight.
-func workingRing(c *ui.Context, size float32, col ui.Color) ui.Element {
+func workingRing(size float32, col style.Color) ui.Element {
 	const turn = 1200 * time.Millisecond
 	shown := ViewShown()
-	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+	return ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 		at := float64(0)
-		if !p.Preferences().ReduceMotion && shown() {
+		if !p.ReduceMotion() && shown() {
 			at = float64(p.Now().Sub(pulseEpoch)%turn) / float64(turn) * 2 * math.Pi
 			p.AnimationFrameRate(pulseFPS)
 		}

@@ -17,16 +17,14 @@
 package reports
 
 import (
-	"context"
-	"fmt"
-	"hash/fnv"
+	"maps"
+	"reflect"
 	"slices"
 	"strconv"
-	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/egoist/mygo/ui/markdown"
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
@@ -38,78 +36,43 @@ func init() {
 
 // state is the page's, kept while the app runs.
 type state struct {
-	// last is the last list read: shown while a newer one loads.
-	last []client.Report
-	// back is the report whose Reply is open, text what is written.
-	back, text string
-	open       bool
-	// busy are the reports being answered.
-	busy map[string]bool
-	// whole are the reports shown in full (md draws them, mdTok the tokens
-	// its theme was made for).
-	whole map[string]bool
-	md    markdown.Options
-	mdTok *nui.Tokens
+	// busy are the reports and proposals being answered, whole the reports
+	// shown in full.
+	busy, whole ids
 }
 
 func stateOf(a *nui.App) *state {
-	return nui.StateOf[state](a, "pages.reports", func() *state { return &state{busy: map[string]bool{}, whole: map[string]bool{}} })
+	return nui.StateOf(a, "pages.List", func() *state { return &state{busy: newIDs(), whole: newIDs()} })
 }
 
-// key names the list to load: it changes when a report may have come or
-// changed (an agent's report, a message on the bus) and every two
-// minutes, so a workspace change alone does not read it again.
-func key(w *client.Workspace) string {
-	h := fnv.New64a()
-	for _, a := range w.Agents {
-		if a.ReportStatus != "" {
-			fmt.Fprintf(h, "%s|%s|%s\n", a.ID, a.ReportStatus, a.ReportSummary)
-		}
-	}
-	for _, a := range w.Agents {
-		// A turn's end may keep the agent's reply as its report.
-		if client.Matters(w, a) {
-			fmt.Fprintf(h, "%s|%d|%s\n", a.ID, a.Turns, a.Status)
-		}
-	}
-	n := 0
-	for _, m := range w.Messages {
-		if m.Kind == "report" {
-			n++
-		}
-	}
-	return fmt.Sprintf("%sreports:%x:%d:%d", nui.KeepPrefix, h.Sum64(), n, time.Now().Unix()/120)
+// ids is a set of ids, followed.
+type ids struct {
+	sig *ui.Signal[map[string]bool]
 }
 
-// Load is the reports, newest first: the last list read while a newer one
-// loads.
-func Load(p *nui.Page, w *client.Workspace) ([]client.Report, bool) {
-	st := stateOf(p.App)
-	d := nui.Load(p.App, key(w), func(ctx context.Context, s client.Source) ([]client.Report, error) {
-		r, ok := s.(client.ReportsAPI)
-		if !ok {
-			return nil, client.ErrUnsupported
-		}
-		return r.Reports(ctx, 0)
-	})
-	if d.Ready && d.Err == nil {
-		st.last = d.Value
-		return d.Value, true
+func newIDs() ids { return ids{ui.NewSignalFunc(map[string]bool{}, nil)} }
+
+func (x ids) has(id string) bool { return x.sig.Get()[id] }
+
+func (x ids) set(id string, on bool) {
+	m := maps.Clone(x.sig.Peek())
+	if m[id] = on; !on {
+		delete(m, id)
 	}
-	return st.last, st.last != nil
+	x.sig.Set(m)
 }
 
 // needs are the items that wait on the person: the approvals and
 // questions, the blocked and the deadlines at risk, the riskiest first. A
 // blocked or failed report is not among them: its report card is.
-func needs(w *client.Workspace, rs []client.Report) []client.AttentionItem {
+func needs(w *client.Workspace, rs []client.Report) []need {
 	reported := map[string]bool{}
 	for _, r := range rs {
 		if r.Open() {
 			reported[r.SessionID] = true
 		}
 	}
-	var out []client.AttentionItem
+	var out []need
 	for _, it := range w.Attention {
 		if !it.NeedsYou() {
 			continue
@@ -117,9 +80,22 @@ func needs(w *client.Workspace, rs []client.Report) []client.AttentionItem {
 		if it.Kind == client.AttentionBlocked && (it.SubKind == "blocked" || it.SubKind == "failed") && reported[it.SessionID] {
 			continue
 		}
-		out = append(out, it)
+		n := need{AttentionItem: it}
+		if it.Kind == client.AttentionApproval && it.ApprovalID != "" {
+			for _, ap := range w.Approvals {
+				if ap.ID == it.ApprovalID {
+					n.ap = ap
+				}
+			}
+		}
+		for _, a := range w.Agents {
+			if a.ID == it.SessionID {
+				n.icon = a.Icon
+			}
+		}
+		out = append(out, n)
 	}
-	slices.SortStableFunc(out, func(a, b client.AttentionItem) int {
+	slices.SortStableFunc(out, func(a, b need) int {
 		if a.HighRisk != b.HighRisk {
 			if a.HighRisk {
 				return -1
@@ -131,70 +107,60 @@ func needs(w *client.Workspace, rs []client.Report) []client.AttentionItem {
 	return out
 }
 
-func view(c *ui.Context, p *nui.Page) {
-	w := p.Workspace()
-	if w == nil {
-		nui.Loading(c)
-		return
+// cards are cards one under another.
+func cards(fn func()) { ui.Column().Style(s.Gap(10), s.MinWidth(0)).Children(fn) }
+
+func view(p *nui.Page) {
+	all := kit.Reports(p)
+	pick := func(open bool) *ui.Memo[[]client.Report] {
+		return ui.NewMemoFunc(func() []client.Report {
+			return slices.DeleteFunc(slices.Clone(all.Get().List), func(r client.Report) bool { return r.Open() != open })
+		}, func(x, y []client.Report) bool { return reflect.DeepEqual(x, y) })
 	}
-	rs, ok := Load(p, w)
-	items := needs(w, rs)
-	var stuck, rest []client.Report
-	for _, r := range rs {
-		if r.Open() {
-			stuck = append(stuck, r)
-		} else {
-			rest = append(rest, r)
-		}
+	stuck, rest := pick(true), pick(false)
+	items := nui.PickList(p, func(w *client.Workspace) []need { return needs(w, all.Get().List) })
+	waiting := func() bool { return len(items.Get())+len(stuck.Get()) > 0 }
+	reportCards := func(of *ui.Memo[[]client.Report]) {
+		ui.For(of, func(r client.Report) string { return r.ID }, func(r client.Report) { card(p, r) })
 	}
-	ui.Column(c).Gap(nui.PageGap).MinWidth(0).Children(func() {
-		if p.Phone {
-			nui.PhoneTitle(c, p, nui.T("Reports"))
-		} else {
-			nui.PageHeadTip(c, nui.T("Reports"), nui.T("How each piece of work went, newest first, from the agent that answers to you. A blue dot is one you have not read. Reply on the card and the agent goes on."), nil)
-		}
+	page := func() {
 		// The order says what the page is for, reading the agent team's
 		// reports: what needs the person first, then the agents' reports,
 		// then the Secretary Bot's three parts (0.0.22).
-		goalsSection(c, p, w) // goals.go: the goals the Secretary Bot drives come first
-		// The reports' own head only under another group: alone it said
-		// the page's title again.
-		grouped := w.Secretary != nil && w.Secretary.Enabled
-		if len(items) > 0 || len(stuck) > 0 {
-			grouped = true
+		goalsSection(p) // goals.go: the goals the Secretary Bot drives come first
+		ui.Show(waiting, func() {
 			// its count once, on its own head (no "N need you" line above
 			// it saying it again): the one number the sidebar shows
-			head := nui.T("Needs you")
-			if need := client.NeedsYouOf(w); need > 0 {
-				head += " · " + strconv.Itoa(need)
-			}
-			nui.GroupHead(c, head)
-			ui.Column(c).Gap(10).MinWidth(0).Children(func() {
-				for _, r := range stuck {
-					Card(c.Key("r:"+r.ID), p, w, r)
+			nui.GroupHead(nui.Pick(p, func(w *client.Workspace) string {
+				if n := client.NeedsYouOf(w); n > 0 {
+					return nui.T("Needs you") + " · " + strconv.Itoa(n)
 				}
-				for _, it := range items {
-					NeedCard(c.Key("n:"+it.ID), p, w, it)
-				}
+				return nui.T("Needs you")
+			}))
+			cards(func() {
+				reportCards(stuck)
+				ui.For(items, func(it need) string { return it.ID }, func(it need) { needCard(p, it) })
 			})
+		})
+		// The reports' own head only under another group: alone it said
+		// the page's title again.
+		on := nui.Pick(p, secretaryOn)
+		ui.Show(func() bool { return waiting() || on.Get() }, func() { nui.GroupHead(nui.T("Reports")) })
+		ui.Show(func() bool { return !all.Get().Read }, func() { nui.Loading() }, func() {
+			ui.Show(func() bool { return len(rest.Get()) == 0 }, func() {
+				kit.Empty(nui.T("No reports yet"), func() {
+					nui.Muted(nui.T("When an agent finishes, fails or gets stuck, its report shows here."))
+				})
+			}, func() { cards(func() { reportCards(rest) }) })
+		})
+		secretarySection(p)
+	}
+	ui.Column().Style(s.Gap(nui.PageGap), s.MinWidth(0)).Children(func() {
+		if p.Phone {
+			nui.PhoneTitle(p, nui.T("Reports"))
+		} else {
+			nui.PageHeadTip(nui.T("Reports"), nui.T("How each piece of work went, newest first, from the agent that answers to you. A blue dot is one you have not read. Reply on the card and the agent goes on."), nil, nil)
 		}
-		if grouped {
-			nui.GroupHead(c, nui.T("Reports"))
-		}
-		switch {
-		case !ok:
-			nui.Loading(c)
-		case len(rest) == 0:
-			kit.Empty(c, nui.T("No reports yet"), func() {
-				nui.Muted(c, nui.T("When an agent finishes, fails or gets stuck, its report shows here."))
-			})
-		default:
-			ui.Column(c).Gap(10).MinWidth(0).Children(func() {
-				for _, r := range rest {
-					Card(c.Key("r:"+r.ID), p, w, r)
-				}
-			})
-		}
-		secretarySection(c, p, w)
+		ui.Show(func() bool { return p.Workspace() == nil }, func() { nui.Loading() }, page)
 	})
 }

@@ -3,6 +3,7 @@ package reports_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -11,46 +12,50 @@ import (
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
-	_ "paddock/app/nui/pages/all"
+	"paddock/app/nui/nuitest"
+	_ "paddock/app/nui/pages/reports"
+	"paddock/internal/config/hometest"
 )
+
+func TestMain(m *testing.M) { os.Exit(hometest.Run(m)) }
 
 // The report page shows the person's reports (one a task, from its lead)
 // with Reply on a stuck one and no acceptance; the Secretary's proposals
 // are there to confirm.
 func TestReportPage(t *testing.T) {
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
 	m := sample.New(false)
 	m.SetSecretary(true)
-	b := nui.NewSourceBackend(m, nui.Platform{Sample: true})
-	defer b.Close()
-	a := nui.New(b, nui.Options{Start: "/reports", Sync: true})
-	defer a.Close()
-	tt := ui.NewTester(a.View, 1440, 6000)
-	for range 4 {
-		tt.Frame()
-	}
-	for _, s := range []string{"Reports", "Needs you", "Reply…", "Open conversation", "Handled", "For you to confirm", "Proposed retry", "Proposed rule"} {
-		if !tt.HasText(s) {
-			t.Errorf("no %q on the page", s)
-		}
-	}
-	for _, s := range []string{"Accept", "Send back…", "To handle"} {
-		if tt.HasText(s) {
-			t.Errorf("%q is still on the page", s)
-		}
-	}
+	a, _ := nuitest.App(t, m, "en", "/reports")
+	tt := nuitest.Window(t, a.View, 1440, 6000)
+	nuitest.Want(t, tt, "Reports", "Needs you", "Reply…", "Open conversation", "Handled", "For you to confirm", "Proposed retry", "Proposed rule", "Goals")
+	nuitest.Gone(t, tt, "Accept", "Send back…", "To handle")
 	// the page's "need you" is the one number the sidebar shows
-	if want := fmt.Sprintf("Needs your attention · %d", client.NeedsYouOf(a.Workspace())); !tt.HasText(want) || !tt.HasText(fmt.Sprintf("Needs you · %d", client.NeedsYouOf(a.Workspace()))) || strings.Contains(strings.Join(tt.Texts(), "\n"), "need you\n") {
-		t.Errorf("the counts differ: want %q and the same in the head: %q", want, tt.Texts())
+	needs := fmt.Sprintf("Needs you · %d", client.NeedsYouOf(a.Workspace()))
+	nuitest.Want(t, tt, needs, fmt.Sprintf("Needs your attention · %d", client.NeedsYouOf(a.Workspace())))
+	if strings.Contains(strings.Join(tt.Texts(), "\n"), "need you\n") {
+		t.Errorf("the count is said twice: %q", tt.Texts())
 	}
 	// Needs you first, then the agents' reports, then the Secretary's
 	// parts: the page is for reading the team's reports.
-	need, _ := tt.Find(fmt.Sprintf("Needs you · %d", client.NeedsYouOf(a.Workspace())))
+	need, _ := tt.Find(needs)
 	report, _ := tt.Find("Fix the flaky quota polling test")
 	handled, _ := tt.Find("Handled")
 	if !(need.Y < report.Y && report.Y < handled.Y) {
 		t.Errorf("order: needs you %v, a report %v, the Secretary %v", need.Y, report.Y, handled.Y)
+	}
+	was := tt.Stats().Made
+	a.Refresh()
+	nuitest.Settle(tt)
+	if n := tt.Stats().Made - was; n != 0 {
+		t.Errorf("a read with nothing new made %d elements", n)
+	}
+	// A proposal answered goes.
+	n := len(client.ProposalItems(a.Workspace()))
+	nuitest.Click(t, tt, "Confirm")
+	a.Refresh()
+	nuitest.Settle(tt)
+	if left := len(client.ProposalItems(a.Workspace())); left != n-1 {
+		t.Errorf("%d proposals of %d left after one was confirmed", left, n)
 	}
 }
 
@@ -80,46 +85,38 @@ func (q quiet) Reports(ctx context.Context, limit int) ([]client.Report, error) 
 // With nothing above them the reports have no head of their own: it said
 // the page's title a second time (the owner, 0.0.23).
 func TestReportsTitleOnce(t *testing.T) {
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	b := nui.NewSourceBackend(quiet{sample.New(false)}, nui.Platform{Sample: true})
-	defer b.Close()
-	a := nui.New(b, nui.Options{Start: "/reports", Sync: true})
-	defer a.Close()
-	tt := ui.NewTester(a.View, 1440, 2000)
-	for range 4 {
-		tt.Frame()
-	}
+	a, _ := nuitest.App(t, quiet{sample.New(false)}, "en", "/reports")
+	tt := nuitest.Window(t, a.View, 1440, 2000)
 	n := 0
 	for _, s := range tt.Texts() {
 		if s == "Reports" {
 			n++
 		}
 	}
-	// the page's title and the sidebar's row, each a text and its label
-	if n != 4 || !tt.HasText("Fix the flaky quota polling test") {
+	// the page's title, a text and its label, and the sidebar's row
+	if n != 3 || !tt.HasText("Fix the flaky quota polling test") {
 		t.Errorf("%d \"Reports\" on the page: %q", n, tt.Texts())
 	}
+}
+
+// answered keeps what the person's answers sent.
+type answered struct {
+	quiet
+	to, text string
+}
+
+func (x *answered) Prompt(ctx context.Context, id string, in client.PromptInput) error {
+	x.to, x.text = id, in.Text
+	return x.quiet.Prompt(ctx, id, in)
 }
 
 // A reply kept as a report says Replied, not Done; reading it whole on its
 // card reads it (its conversation's blue dot goes), and the card takes an
 // answer, which goes to the conversation.
 func TestReplyReportReadAndAnswered(t *testing.T) {
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	m := sample.New(false)
-	b := nui.NewSourceBackend(quiet{m}, nui.Platform{Sample: true})
-	defer b.Close()
-	a := nui.New(b, nui.Options{Start: "/reports", Sync: true})
-	defer a.Close()
-	tt := ui.NewTester(a.View, 1440, 3000)
-	frames := func() {
-		for range 4 {
-			tt.Frame()
-		}
-	}
-	frames()
+	m := &answered{quiet: quiet{sample.New(false)}}
+	a, _ := nuitest.App(t, m, "en", "/reports")
+	tt := nuitest.Window(t, a.View, 1440, 3000)
 	var r client.Report
 	rs, _ := m.Reports(t.Context(), 0)
 	for _, x := range rs {
@@ -130,14 +127,71 @@ func TestReplyReportReadAndAnswered(t *testing.T) {
 	if !tt.HasText("Replied") || !a.ReportUnread(r) || !a.Unread(r.SessionID) {
 		t.Fatalf("no unread reply: %v %v %q", a.ReportUnread(r), a.Unread(r.SessionID), tt.Texts())
 	}
-	if err := tt.Click("Read it all"); err != nil {
-		t.Fatal(err)
-	}
-	frames()
-	if !tt.HasText("Should a 401 be retried too?") || !tt.HasText("Show less") {
-		t.Fatalf("not whole: %q", tt.Texts())
-	}
+	nuitest.Click(t, tt, "Read it all")
+	nuitest.Want(t, tt, "Should a 401 be retried too?", "Show less")
 	if a.ReportUnread(r) || a.Unread(r.SessionID) {
 		t.Error("read on its card, it is still unread")
 	}
+	nuitest.Click(t, tt, "Reply…")
+	tt.Type("Yes, once")
+	nuitest.Settle(tt)
+	nuitest.Click(t, tt, "Send")
+	if m.text != "Yes, once" || m.to == "" {
+		t.Errorf("the answer went as %q to %q", m.text, m.to)
+	}
+	nuitest.Want(t, tt, "Sent")
+}
+
+// The Overview's widget at each size, and the pictures of the page
+// (NUI_SHOTS).
+func TestReportWidgetAndShots(t *testing.T) {
+	dir := os.Getenv("NUI_SHOTS")
+	m := sample.New(false)
+	m.SetSecretary(true)
+	kind, ok := nui.WidgetKindOf("reports")
+	if !ok {
+		t.Fatal("no reports widget")
+	}
+	nui.Register(nui.PageDef{Head: "widgets", Title: "Widgets", View: func(p *nui.Page) {
+		ui.Column().Children(func() {
+			for _, size := range kind.Sizes {
+				kind.Draw(p, nil, size[0], size[1])
+			}
+		})
+	}})
+	a, _ := nuitest.App(t, m, "zh", "/widgets")
+	tt := nuitest.Window(t, a.View, 1440, 1400)
+	nuitest.Want(t, tt, nui.T("Needs you"), nui.T("Stuck"))
+	nuitest.Shot(t, tt, dir, "reports-widget")
+	a.Go("/reports")
+	tt.Resize(1440, 3600)
+	nuitest.Settle(tt)
+	nuitest.Shot(t, tt, dir, "reports")
+	ph, _ := nuitest.App(t, m, "zh", "/reports", nui.Platform{OS: "ios", Phone: true, Sample: true, ShellVersion: "test"})
+	pt := nuitest.Window(t, ph.PhoneView("/reports"), 402, 3600)
+	nuitest.Shot(t, pt, dir, "reports-phone")
+}
+
+// An approval on the report page says who asks and for which task (B11);
+// a report has no number of its own (B25).
+func TestNeedSaysWho(t *testing.T) {
+	a, _ := nuitest.App(t, sample.New(false), "en", "/reports")
+	tt := nuitest.Window(t, a.View, 1440, 6000)
+	w := a.Workspace()
+	for _, ap := range w.Approvals {
+		if ap.Command == "" || ap.RoutedTo != "" {
+			continue
+		}
+		cmd, ok := tt.Find(ap.Command)
+		if !ok {
+			continue
+		}
+		for _, x := range tt.AccessAll() {
+			if x.Name == ap.Agent && x.Bounds.Y < cmd.Y && cmd.Y-x.Bounds.Y < 80 {
+				return
+			}
+		}
+		t.Errorf("%q does not say it is %s's", ap.Command, ap.Agent)
+	}
+	t.Error("no approval found")
 }

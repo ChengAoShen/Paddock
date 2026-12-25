@@ -1,167 +1,103 @@
-// Package me is the phone's Me tab (frontend/src/pages/phone.tsx): the
-// Hub this phone follows and how it reaches it, pairing with a Hub by its
-// code, the devices and the deliverables, and Settings.
+// Package me is the phone's Me tab: the pages the other tabs do not show,
+// a row each, and pairing with a Hub while there is none.
 package me
 
 import (
-	"strings"
-
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 func init() {
 	nui.Register(nui.PageDef{Head: "me", Title: "Me", View: view})
 }
 
-var (
-	permName  = map[string]string{"view": "View only", "approve": "Approve", "full": "Full"}
-	routeName = map[string]string{"local": "This machine", "lan": "Direct (LAN)", "private": "Private network", "direct": "Direct",
-		"relay": "Through the relay", "offline": "Offline"}
-)
+func view(p *nui.Page) {
+	nui.PhoneTitle(p, nui.T("Me"))
+	ui.Show(func() bool { return p.Workspace() == nil }, func() { nui.Loading() }, func() {
+		ui.Column().Style(s.Gap(12)).Children(func() {
+			// With no Hub the card that says how to pair comes first; with
+			// one, it is on the devices' row.
+			ui.Show(func() bool { return nui.Unpaired(p) }, func() { nui.PairCard(p) })
+			// The pages the tabs do not show, from the sidebar's table (names,
+			// icons, order): the rest of Work, the Resources, then Devices
+			// and Settings (SPEC §9).
+			work, res, end := nui.PhoneMeRows()
+			for _, ids := range [][]string{work, res, end} {
+				nui.CardList(func() {
+					for _, id := range ids {
+						navRow(p, nui.NavPageOf(id))
+					}
+				})
+			}
+			sample(p)
+		})
+	})
+}
 
-func view(c *ui.Context, p *nui.Page) {
-	k := nui.Tok(c)
-	w := p.Workspace()
-	nui.PhoneTitle(c, p, nui.T("Me"))
-	if w == nil {
-		nui.Loading(c)
+// hub is what the devices' row says: the Hub this phone follows.
+type hub struct {
+	name   string
+	none   bool
+	online bool
+}
+
+func hubOf(w *client.Workspace) hub {
+	if w.Source == "none" {
+		return hub{none: true}
+	}
+	return hub{name: w.Hub.Name, online: w.Hub.Online}
+}
+
+// navRow is a page's row; the devices' says whether the Hub answers.
+func navRow(p *nui.Page, n nui.NavPage) {
+	k := nui.Tok()
+	label := n.Title(false)
+	kit.PhoneRow(label).Style(s.MinHeight(48)).Children(func() {
+		nui.Icon(n.Icon, 20).Style(s.TextColor(k.Text2), s.NoShrink(true))
+		kit.PhoneText(label, 16, k.Text).Style(s.NoShrink(true))
+		ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Justify(s.End)).Children(func() {
+			if n.ID == "devices" {
+				ui.DynamicOn(nui.Pick(p, hubOf).Get, hubState)
+			}
+		})
+		kit.PhoneMore()
+	}).OnClick(func() { p.Go(n.Path) })
+}
+
+func hubState(h hub) {
+	if h.none {
+		kit.PhoneLine(nui.T("Not paired with a Hub yet"))
 		return
 	}
-	row := func(icon, label string, trail func(), to string) {
-		b := ui.ButtonBase(c.Key(label)).MinHeight(48).Padding(0, 14).Gap(12).Justify(ui.Start).Label(label)
-		if b.Hovered() {
-			b.Background(k.Hover)
-		}
-		b.Children(func() {
-			nui.Icon(c, icon, 18).TextColor(k.Text2)
-			ui.Text(c, label).FontSize(15).TextColor(k.Text).Grow(1)
-			if trail != nil {
-				trail()
-			}
-			nui.Icon(c, "chevron.right", 14).TextColor(k.Text3)
-		})
-		if b.Clicked() {
-			p.Go(to)
-		}
+	tone, line := nui.ToneOK, nui.T("{0} connected", h.name)
+	if !h.online {
+		tone, line = nui.ToneGray, nui.T("{0} not connected", h.name)
 	}
-	// The Hub comes first: the one this phone follows, and the way to
-	// pair with another; with none, the card that says how to pair.
-	nui.GroupHead(c, nui.T("Hub"))
-	if nui.Unpaired(p) {
-		nui.PairCard(c, p)
-	} else {
-		nui.CardList(c, func() {
-			ui.Row(c).MinHeight(64).Padding(10, 14).Gap(12).Children(func() {
-				nui.Icon(c, "link", 22).TextColor(k.Text2)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					name := w.Hub.Name
-					var sub string
-					switch w.Source {
-					case "mock":
-						sub = nui.T("Sample workspace")
-					case "none":
-						sub = nui.T("Not paired with a Hub yet")
-						if name == "" {
-							name = nui.T("No Hub")
-						}
-					default:
-						var parts []string
-						if r, ok := routeName[w.Hub.Link]; ok {
-							parts = append(parts, nui.T(r))
-						} else if w.Hub.Link != "" {
-							parts = append(parts, w.Hub.Link)
-						}
-						if w.Hub.Encrypted {
-							parts = append(parts, nui.T("end-to-end encrypted"))
-						}
-						if w.Hub.RelayLimit {
-							parts = append(parts, nui.RelayBusy())
-						}
-						if pn, ok := permName[w.Hub.Perm]; ok {
-							parts = append(parts, nui.T(pn))
-						}
-						sub = strings.Join(parts, " · ")
-					}
-					ui.Text(c, name).FontWeight(600).FontSize(15).TextColor(k.Text).SingleLine()
-					nui.Muted(c, sub).FontSize(nui.FSSm).Wrap()
-				})
-				if w.Source != "none" {
-					if w.Hub.Online {
-						nui.Status(c, "running", nui.T("Connected"))
-					} else {
-						nui.Status(c, "done", nui.T("Offline"))
-					}
-				}
-			})
-			nui.PairRows(c, p)
-		})
-	}
-	// The pages the tabs do not show, from the sidebar's table (names,
-	// icons, order): the rest of Work, the Resources, then Devices and
-	// Settings (SPEC §9).
-	work, res, end := nui.PhoneMeRows()
-	navRow := func(id string) {
-		n := nui.NavPageOf(id)
-		var trail func()
-		if id == "deliverables" {
-			trail = func() { nui.Faint(c, itoa(len(w.Deliverables))) }
-		}
-		row(n.Icon, n.Title(false), trail, n.Path)
-	}
-	nui.CardList(c, func() {
-		for _, id := range work {
-			navRow(id)
-		}
+	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+		nui.Dot(nui.ToneDot(tone), 8)
+		kit.PhoneLine(line)
 	})
-	nui.GroupHead(c, nui.T("Resources"))
-	nui.CardList(c, func() {
-		for _, id := range res {
-			navRow(id)
-		}
-	})
-	nui.CardList(c, func() {
-		for _, id := range end {
-			navRow(id)
-		}
-	}).MarginTop(8)
-	sample(c, p, w.Source)
 }
 
 // sample offers the sample workspace while the phone has no Hub (the
 // platform says when: release builds only until one is paired), and a
 // way back out of it.
-func sample(c *ui.Context, p *nui.Page, source string) {
+func sample(p *nui.Page) {
 	pf := p.App.Platform()
-	switch {
-	case source == "mock" && pf.Phone:
-		nui.CardList(c, func() {
-			nui.SettingRow(c, nui.T("Sample workspace"), nui.T("A sample team at work. Nothing runs."), func() {
-				if nui.Btn(c, nui.T("Leave the sample"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-					p.App.SetSource("hub")
-				}
-			})
-		}).Margin(8, 0, 0, 0)
-	case source != "mock" && pf.Sample:
-		nui.CardList(c, func() {
-			nui.SettingRow(c, nui.T("Look around first"), nui.T("A sample team at work. Nothing runs."), func() {
-				if nui.Btn(c, nui.T("Try the sample"), "sparkle", nui.BtnDefault, nui.BtnSm).Clicked() {
-					p.App.SetSource("mock")
-				}
-			})
-		}).Margin(8, 0, 0, 0)
+	in := nui.Pick(p, func(w *client.Workspace) bool { return w.Source == "mock" })
+	link := func(label, to string) {
+		kit.PhoneLink(label).Style(s.AlignSelf(s.Center)).OnClick(func() { p.App.SetSource(to) })
 	}
-}
-
-func itoa(n int) string {
-	s := ""
-	if n == 0 {
-		return "0"
-	}
-	for n > 0 {
-		s = string(rune('0'+n%10)) + s
-		n /= 10
-	}
-	return s
+	ui.DynamicOn(in.Get, func(in bool) {
+		switch {
+		case in && pf.Phone:
+			link(nui.T("Leave the sample workspace"), "hub")
+		case !in && pf.Sample:
+			link(nui.T("Look around the sample workspace"), "mock")
+		}
+	})
 }

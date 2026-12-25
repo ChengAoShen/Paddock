@@ -43,6 +43,28 @@ func TestModelName(t *testing.T) {
 	}
 }
 
+// Claude Code 2.1.357 names its aliases without a generation.
+func TestLabelSaysTheGeneration(t *testing.T) {
+	for _, c := range []struct {
+		m    claudeModel
+		want string
+	}{
+		{claudeModel{Value: "opus", Resolved: "claude-opus-5-6", Name: "Opus"}, "Opus 5.6"},
+		{claudeModel{Value: "opus[1m]", Resolved: "claude-opus-5-6[1m]", Name: "Opus"}, "Opus 5.6 (1M context)"},
+		{claudeModel{Value: "haiku", Resolved: "claude-haiku-4-5-20251001", Name: "Haiku"}, "Haiku 4.5"},
+		{claudeModel{Value: "sonnet", Resolved: "claude-sonnet-5-5", Name: "Sonnet 5.5"}, "Sonnet 5.5"},
+		{claudeModel{Value: "default", Resolved: "claude-opus-5-6", Name: "Default (recommended)"}, "Default (recommended)"},
+		{claudeModel{Value: "opus", Name: "Opus"}, "Opus"},
+	} {
+		if got := c.m.label(); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.m, got, c.want)
+		}
+	}
+	if got := modelName([]claudeModel{{Value: "opus", Resolved: "claude-opus-5-6", Name: "Opus"}}, "claude-opus-5-6"); got != "Opus 5.6" {
+		t.Errorf("the default's model: %q", got)
+	}
+}
+
 // The "default" option names the model it runs on: the project's settings
 // before the first turn, then the model Claude Code says it runs on.
 func TestDefaultNamesItsModel(t *testing.T) {

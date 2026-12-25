@@ -1,8 +1,6 @@
 package graph
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
-	"paddock/app/client/sample"
 	"paddock/app/nui/nuitest"
 )
 
@@ -19,66 +16,29 @@ import (
 // "＋ New" menu, the four close items, the side card, the needs-you
 // bubbles, the legend and the keys with ⌘Z.
 
-// clickCard centres the view on a card at full size and clicks it.
-func clickCard(t *testing.T, tt *ui.Tester, s0 *state, id string) {
-	t.Helper()
-	n := s0.L.ByID[id]
-	if n == nil {
-		t.Fatalf("no card %s", id)
-	}
-	s0.v = viewT{k: 1, tx: s0.W/2 - (n.X + n.W/2), ty: s0.H/2 - (n.Y + n.H/2)}
-	s0.userView = true
-	frames(tt, 3, 16*time.Millisecond)
-	x, y := screen(s0, n.X+n.W/3, n.Y+n.H/2)
-	tt.ClickAt(x, y)
-	frames(tt, 3, 16*time.Millisecond)
-}
-
-// settle runs frames until the workspace brings a change made on the mock
-// (it comes on its own goroutine: slow when the whole suite runs).
-func settle(tt *ui.Tester, done func() bool) {
-	for i := 0; i < 300 && !done(); i++ {
-		frames(tt, 1, 16*time.Millisecond)
-		time.Sleep(2 * time.Millisecond)
-	}
-}
-
-func reported(s0 *state, id string) bool {
-	n := s0.L.ByID[id]
+func reported(g *gview, id string) bool {
+	n := g.s.lay.Peek().ByID[id]
 	return n != nil && n.Agent != nil && n.Agent.ReportStatus != ""
-}
-
-func drafts(t *testing.T, m *sample.Mock) []client.Draft {
-	t.Helper()
-	return mustWS(t, m).Drafts
-}
-
-func shot(t *testing.T, tt *ui.Tester, name string) {
-	if dir := os.Getenv("PADDOCK_SHOTS"); dir != "" {
-		frames(tt, 30, 20*time.Millisecond)
-		nuitest.SavePNG(t, filepath.Join(dir, name), tt.Image())
-	}
 }
 
 // 1. N opens the "＋ New" menu; typing a program and Enter adds a draft of
 // it, ⌘Z takes it back; a template adds its drafts with their lines and
 // roles; the ＋ at a card adds under it ("reviewer" a reviewer), the ＋ of a
-// region adds in its project; New conversation starts one at once; New
+// region adds in its project; New task starts one at once; New
 // project makes a folder with a draft in it.
 func TestGraphNewMenu(t *testing.T) {
-	a, m, tt, s0 := newAdvisorApp(t)
+	a, m, tt, g := newAdvisorApp(t)
 	tt.Key(0, ui.KeyN)
 	frames(tt, 3, 16*time.Millisecond)
-	if !s0.nm.m.IsOpen() {
+	if !g.newMenuOpen() {
 		t.Fatal("N opened no menu")
 	}
-	for _, s := range []string{"New conversation", "Blank Agent", "From template", "Single", "Lead + workers", "Executor + advisor", "Versions",
+	for _, s := range []string{"New task", "Blank Agent", "From template", "Single", "Lead + workers", "Executor + advisor", "Versions",
 		"New project", "Open a folder…", "New empty folder…", "Clone a git URL…"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q in the menu: %q", s, tt.Texts())
 		}
 	}
-	shot(t, tt, "graph-new-menu.png")
 	tt.Type("codex")
 	frames(tt, 2, 16*time.Millisecond)
 	if !tt.HasText("Add a Codex agent") {
@@ -87,11 +47,11 @@ func TestGraphNewMenu(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	frames(tt, 6, 16*time.Millisecond)
 	ds := drafts(t, m)
-	if len(ds) != 1 || ds[0].Program != "codex" || s0.nm.m.IsOpen() {
-		t.Fatalf("drafts %+v, menu open %v", ds, s0.nm.m.IsOpen())
+	if len(ds) != 1 || ds[0].Program != "codex" || g.newMenuOpen() {
+		t.Fatalf("drafts %+v, menu open %v", ds, g.newMenuOpen())
 	}
-	if s0.selected != ds[0].ID || !tt.HasText("Duty") {
-		t.Fatalf("the new draft's editor is not open (selected %q)", s0.selected)
+	if g.s.selected.Peek() != ds[0].ID || !tt.HasText("Duty") {
+		t.Fatalf("the new draft's editor is not open (selected %q)", g.s.selected.Peek())
 	}
 	// ⌘Z takes it back.
 	tt.Key(0, ui.KeyEscape)
@@ -131,16 +91,13 @@ func TestGraphNewMenu(t *testing.T) {
 	}
 
 	// The ＋ at a card's bottom right: under it; "reviewer" a reviewer.
-	clickCard(t, tt, s0, "a-retry")
-	if s0.selected != "a-retry" {
-		t.Fatalf("selected %q", s0.selected)
+	clickCard(t, tt, g, "a-retry")
+	if g.s.selected.Peek() != "a-retry" {
+		t.Fatalf("selected %q", g.s.selected.Peek())
 	}
-	n := s0.L.ByID["a-retry"]
-	x, y := screen(s0, n.X+n.W, n.Y+n.H)
-	tt.ClickAt(x-2, y-2)
-	frames(tt, 3, 16*time.Millisecond)
-	if !s0.nm.m.IsOpen() || s0.nm.at.kind != "node" || s0.nm.at.parent != "a-retry" {
-		t.Fatalf("the card's ＋ opened %+v", s0.nm)
+	nuitest.Click(t, tt, "Add under Coordinator")
+	if !g.newMenuOpen() {
+		t.Fatal("the card's ＋ opened no menu")
 	}
 	tt.Type("reviewer")
 	frames(tt, 2, 16*time.Millisecond)
@@ -153,12 +110,12 @@ func TestGraphNewMenu(t *testing.T) {
 	if err := m.DeleteDraft(t.Context(), ds[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	s0.selected = ""
+	g.s.selected.Set("")
 	frames(tt, 3, 16*time.Millisecond)
 
 	// A region's ＋: in its project.
 	var gr *Group
-	for _, x := range s0.L.Groups {
+	for _, x := range g.s.lay.Peek().Groups {
 		if x.Level == "region" && strings.HasPrefix(x.Key, "p:") && gr == nil {
 			gr = x
 		}
@@ -167,17 +124,8 @@ func TestGraphNewMenu(t *testing.T) {
 		t.Fatal("no project region")
 	}
 	region := gr.Key
-	frames(tt, 30, 20*time.Millisecond) // whatever glides, ends
-	s0.anim, s0.userView = nil, true
-	s0.v = viewT{k: 1, tx: 60 - gr.X, ty: 160 - gr.Y}
-	frames(tt, 4, 16*time.Millisecond)
-	if err := tt.Click("New in " + gr.Title); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	frames(tt, 3, 16*time.Millisecond)
-	if s0.nm.at.kind != "region" {
-		t.Fatalf("the region's ＋ opened %+v", s0.nm)
-	}
+	g.look(tt, viewT{k: 1, tx: 60 - gr.X, ty: 160 - gr.Y})
+	nuitest.Click(t, tt, "New in "+gr.Title)
 	if err := tt.Click("Blank Agent"); err != nil {
 		t.Fatal(err)
 	}
@@ -193,18 +141,17 @@ func TestGraphNewMenu(t *testing.T) {
 		t.Fatalf("the region's ＋ made %+v, want in %q", ds, want)
 	}
 	m.DeleteDraft(t.Context(), ds[0].ID)
-	s0.selected = ""
+	g.s.selected.Set("")
 	frames(tt, 3, 16*time.Millisecond)
 
-	// New conversation: it starts at once, and opens.
+	// New task: it starts at once, and opens.
 	tasks := len(mustWS(t, m).Tasks)
 	tt.Key(0, ui.KeyN)
 	frames(tt, 3, 16*time.Millisecond)
-	if err := tt.Click("New conversation"); err != nil {
+	if err := tt.Click("New task"); err != nil {
 		t.Fatal(err)
 	}
 	frames(tt, 3, 16*time.Millisecond)
-	shot(t, tt, "graph-new-conversation.png")
 	if err := tt.Click("Start"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}
@@ -216,14 +163,14 @@ func TestGraphNewMenu(t *testing.T) {
 		t.Fatalf("not opened: %s", p)
 	}
 	if len(drafts(t, m)) != 0 {
-		t.Fatal("New conversation made a draft")
+		t.Fatal("New task made a draft")
 	}
 }
 
 // New project › New empty folder: the folder is made and a draft lead
 // waits in it.
 func TestGraphNewProject(t *testing.T) {
-	_, m, tt, s0 := newAdvisorApp(t)
+	_, m, tt, g := newAdvisorApp(t)
 	tt.Key(0, ui.KeyN)
 	frames(tt, 3, 16*time.Millisecond)
 	if err := tt.Click("New empty folder…"); err != nil {
@@ -232,7 +179,6 @@ func TestGraphNewProject(t *testing.T) {
 	frames(tt, 3, 16*time.Millisecond)
 	tt.Type("~/Projects/fresh")
 	frames(tt, 2, 16*time.Millisecond)
-	shot(t, tt, "graph-new-project.png")
 	if err := tt.Click("Create"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}
@@ -241,13 +187,13 @@ func TestGraphNewProject(t *testing.T) {
 	if len(ds) != 1 || ds[0].Dir != "/Users/demo/Projects/fresh" || ds[0].Parent != "" {
 		t.Fatalf("drafts %+v", ds)
 	}
-	if s0.nm.m.IsOpen() || s0.selected != ds[0].ID {
-		t.Fatalf("menu open %v, selected %q", s0.nm.m.IsOpen(), s0.selected)
+	if g.newMenuOpen() || g.s.selected.Peek() != ds[0].ID {
+		t.Fatalf("menu open %v, selected %q", g.newMenuOpen(), g.s.selected.Peek())
 	}
 	// Its project's region shows.
 	frames(tt, 4, 16*time.Millisecond)
 	found := false
-	for _, gr := range s0.L.Groups {
+	for _, gr := range g.s.lay.Peek().Groups {
 		found = found || gr.Level == "region" && gr.Title == "fresh"
 	}
 	if !found {
@@ -259,7 +205,7 @@ func TestGraphNewProject(t *testing.T) {
 // turn, Archive, Delete…. No Put to sleep or Wake: the Hub puts idle agents
 // to sleep, and a message brings them back.
 func TestGraphCloseItems(t *testing.T) {
-	_, m, tt, s0 := newAdvisorApp(t)
+	_, m, tt, g := newAdvisorApp(t)
 	order := func(menu []string, want ...string) {
 		t.Helper()
 		last := -1
@@ -279,22 +225,19 @@ func TestGraphCloseItems(t *testing.T) {
 			}
 		}
 	}
-	rightClickCard(t, tt, s0, "a-lead-solo")
-	menu := tt.Menu()
-	order(menu, "Stop this turn", "Archive", "Delete…")
-	shot(t, tt, "graph-close-items.png")
+	rightClickCard(t, tt, g, "a-lead-solo")
+	items := menu(tt)
+	order(items, "Stop this turn", "Archive", "Delete…")
 	for _, gone := range []string{"Put to sleep", "Wake"} {
-		if slices.Contains(menu, gone) {
-			t.Errorf("%q is back: the Hub sleeps idle agents, a message wakes them: %q", gone, menu)
+		if slices.Contains(items, gone) {
+			t.Errorf("%q is back: the Hub sleeps idle agents, a message wakes them: %q", gone, items)
 		}
 	}
-	tt.CloseMenu()
+	tt.Key(0, ui.KeyEscape)
 	// A turn at work stops; its program goes on.
-	rightClickCard(t, tt, s0, "a-pv-claude")
-	order(tt.Menu(), "Stop this turn", "Archive", "Delete…")
-	if err := tt.ChooseMenuItem("Stop this turn"); err != nil {
-		t.Fatal(err)
-	}
+	rightClickCard(t, tt, g, "a-pv-claude")
+	order(menu(tt), "Stop this turn", "Archive", "Delete…")
+	choose(t, tt, "Stop this turn")
 	frames(tt, 4, 16*time.Millisecond)
 	if a := agentOf(t, m, "a-pv-claude"); a.Status != client.StatusIdle || a.Asleep {
 		t.Fatalf("after Stop this turn: %+v", a)
@@ -305,12 +248,12 @@ func TestGraphCloseItems(t *testing.T) {
 // deliverables, its branch, and what waits for the person, approved
 // there; "Send it a line" sends the agent a message.
 func TestGraphSideCard(t *testing.T) {
-	a, m, tt, s0 := newAdvisorApp(t)
+	a, m, tt, g := newAdvisorApp(t)
 	m.SetReport("a-pv-agy", "done", "Variant B is ready for review", &client.MemberMerge{State: client.MergeMerged, Branch: "paddock/pricing-b", IntoBranch: "paddock/pricing"})
-	settle(tt, func() bool { return reported(s0, "a-pv-agy") })
-	clickCard(t, tt, s0, "a-pv-agy")
-	if s0.selected != "a-pv-agy" {
-		t.Fatalf("selected %q", s0.selected)
+	settle(tt, func() bool { return reported(g, "a-pv-agy") })
+	clickCard(t, tt, g, "a-pv-agy")
+	if g.s.selected.Peek() != "a-pv-agy" {
+		t.Fatalf("selected %q", g.s.selected.Peek())
 	}
 	for _, s := range []string{"Now", "Last report", "Done", "Variant B is ready for review", "Deliverables", "Pricing variant B",
 		"Merged into paddock/pricing", "Open conversation"} {
@@ -318,27 +261,21 @@ func TestGraphSideCard(t *testing.T) {
 			t.Fatalf("no %q on the side card: %q", s, tt.Texts())
 		}
 	}
-	if _, ok := tt.Access("Send it a line"); !ok {
+	if _, ok := tt.AccessNamed("Send it a line"); !ok {
 		t.Fatal("no Send it a line")
 	}
 	if p := a.Router.Path(); p != "/board" {
 		t.Fatalf("a click opened %s", p)
 	}
-	shot(t, tt, "graph-side-card.png")
 
 	// What waits: approved right there.
-	clickCard(t, tt, s0, "a-frontend")
-	if !tt.HasText("Needs you") || !tt.HasText("npm install @simplewebauthn/browser@13") {
-		t.Fatalf("no approvals on the side card: %q", tt.Texts())
-	}
-	shot(t, tt, "graph-side-card-approve.png")
+	clickCard(t, tt, g, "a-frontend")
+	nuitest.Want(t, tt, "Needs you", "npm install @simplewebauthn/browser@13")
 	n := len(mustWS(t, m).Approvals)
-	if err := tt.Click("Approve"); err != nil {
-		t.Fatal(err)
-	}
+	nuitest.Click(t, tt, "Allow once")
 	frames(tt, 4, 16*time.Millisecond)
 	if got := len(mustWS(t, m).Approvals); got != n-1 {
-		t.Fatalf("approvals %d after Approve, want %d", got, n-1)
+		t.Fatalf("approvals %d after Allow once, want %d", got, n-1)
 	}
 
 	// A line, without opening the conversation.
@@ -362,21 +299,18 @@ func TestGraphSideCard(t *testing.T) {
 	if !sent {
 		t.Fatal("the line was not sent")
 	}
-	if p := a.Router.Path(); p != "/board" || s0.line != "" {
-		t.Fatalf("after sending: at %s, line %q", p, s0.line)
+	if p := a.Router.Path(); p != "/board" || g.s.line.Peek() != "" {
+		t.Fatalf("after sending: at %s, line %q", p, g.s.line.Peek())
 	}
 }
 
 // The graph opens a conversation directly from a blocked session's bubble.
 func TestGraphNeedsBubble(t *testing.T) {
-	app, m, tt, st := newAdvisorApp(t)
+	app, m, tt, g := newAdvisorApp(t)
 	id := "a-pv-kimi"
 	m.SetReport(id, "blocked", "The pricing API key is missing", nil)
 	settle(tt, func() bool { return len(client.AttentionForSession(app.Workspace(), id)) > 0 })
-	n := st.L.ByID[id]
-	st.v = viewT{k: 1, tx: st.W/2 - (n.X + n.W/2), ty: st.H/2 - (n.Y + n.H/2)}
-	st.userView = true
-	frames(tt, 3, 16*time.Millisecond)
+	centre(t, tt, g, id, 1)
 	if err := tt.Click("Blocked"); err != nil {
 		t.Fatal(err)
 	}
@@ -388,15 +322,15 @@ func TestGraphNeedsBubble(t *testing.T) {
 
 // 5. The legend: "?" at the bottom right.
 func TestGraphLegend(t *testing.T) {
-	_, _, tt, s0 := newAdvisorApp(t)
+	_, _, tt, g := newAdvisorApp(t)
 	if err := tt.Click("Legend"); err != nil {
 		t.Fatal(err)
 	}
 	frames(tt, 3, 16*time.Millisecond)
-	if !s0.legend {
+	if !g.legend.Peek() {
 		t.Fatal("no legend")
 	}
-	for _, s := range []string{"Working", "Needs you: an approval, a question, a block", "Error", "Idle",
+	for _, s := range []string{"Working", "Needs you: an approval, a question, a block", "Stopped with an error", "Idle",
 		"Draft: set up, not launched",
 		"Lead: hands out the work", "Advisor: reads and advises", "Reviewer: reviews before the work is done",
 		"A command running in the background", "A sub-agent its program runs", "Finished ones, folded",
@@ -406,10 +340,9 @@ func TestGraphLegend(t *testing.T) {
 			t.Fatalf("no %q in the legend: %q", s, tt.Texts())
 		}
 	}
-	shot(t, tt, "graph-legend.png")
 	tt.Key(0, ui.KeyEscape)
 	frames(tt, 3, 16*time.Millisecond)
-	if s0.legend {
+	if g.legend.Peek() {
 		t.Fatal("Escape left the legend open")
 	}
 }
@@ -418,22 +351,22 @@ func TestGraphLegend(t *testing.T) {
 // agent to sleep (asked first), Escape; nothing reorders while a card is
 // open or for a moment after an edit.
 func TestGraphKeys(t *testing.T) {
-	_, m, tt, s0 := newAdvisorApp(t)
+	_, m, tt, g := newAdvisorApp(t)
 	tt.Key(0, ui.KeySpace)
 	frames(tt, 3, 16*time.Millisecond)
-	if s0.selected == "" {
+	if g.s.selected.Peek() == "" {
 		t.Fatal("Space showed no side card")
 	}
-	first := s0.selected
+	first := g.s.selected.Peek()
 	tt.Key(0, ui.KeySpace)
 	frames(tt, 3, 16*time.Millisecond)
-	if s0.selected != "" {
-		t.Fatalf("Space left %q", s0.selected)
+	if g.s.selected.Peek() != "" {
+		t.Fatalf("Space left %q", g.s.selected.Peek())
 	}
 	tt.Key(0, ui.KeySpace)
 	frames(tt, 3, 16*time.Millisecond)
-	if s0.selected != first {
-		t.Fatalf("Space again showed %q, not %q", s0.selected, first)
+	if g.s.selected.Peek() != first {
+		t.Fatalf("Space again showed %q, not %q", g.s.selected.Peek(), first)
 	}
 
 	// Delete a draft, ⌘Z.
@@ -441,8 +374,8 @@ func TestGraphKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settle(tt, func() bool { return s0.L.ByID[d.ID] != nil })
-	s0.selected = d.ID
+	settle(tt, func() bool { return g.s.lay.Peek().ByID[d.ID] != nil })
+	g.s.selected.Set(d.ID)
 	frames(tt, 3, 16*time.Millisecond)
 	tt.Key(0, ui.KeyDelete)
 	frames(tt, 4, 16*time.Millisecond)
@@ -457,7 +390,7 @@ func TestGraphKeys(t *testing.T) {
 
 	// Delete on an agent does nothing: the Hub puts idle agents to sleep
 	// on its own, and a message brings them back.
-	s0.selected = "a-lead-solo"
+	g.s.selected.Set("a-lead-solo")
 	frames(tt, 3, 16*time.Millisecond)
 	tt.Key(0, ui.KeyDelete)
 	frames(tt, 3, 16*time.Millisecond)
@@ -466,25 +399,25 @@ func TestGraphKeys(t *testing.T) {
 	}
 
 	// Nothing reorders while the side card is open, nor just after an edit.
-	s0.reorderDue = tt.Now().Add(-time.Second)
+	due := func() bool { return !g.s.reorderDue.IsZero() }
+	g.reorderIn(time.Millisecond)
 	frames(tt, 2, 16*time.Millisecond)
-	if s0.reorderDue.IsZero() {
+	if !due() {
 		t.Fatal("reordered under the side card")
 	}
 	tt.Key(0, ui.KeyEscape)
 	frames(tt, 2, 16*time.Millisecond)
-	if s0.selected != "" {
-		t.Fatalf("Escape left %q", s0.selected)
+	if g.s.selected.Peek() != "" {
+		t.Fatalf("Escape left %q", g.s.selected.Peek())
 	}
-	s0.editAt, s0.lastInput = tt.Now(), time.Time{}
-	s0.reorderDue = tt.Now().Add(-time.Second)
+	g.s.editAt, g.s.lastInput = tt.Now(), time.Time{}
+	g.reorderIn(time.Millisecond)
 	frames(tt, 2, 16*time.Millisecond)
-	if s0.reorderDue.IsZero() {
+	if !due() {
 		t.Fatal("reordered right after an edit")
 	}
 	tt.Advance(editHold + 2*time.Second)
-	frames(tt, 3, 16*time.Millisecond)
-	if !s0.reorderDue.IsZero() {
+	if due() {
 		t.Fatal("the order is held after the edit's moment")
 	}
 }

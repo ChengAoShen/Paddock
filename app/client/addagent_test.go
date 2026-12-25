@@ -91,13 +91,16 @@ func TestLiveCreateTaskWithoutPrompt(t *testing.T) {
 	l := NewLive(LiveOptions{Gateway: srv.URL, Agentd: srv.URL})
 	defer l.Close()
 	ctx := context.Background()
-	task, err := l.CreateTask(ctx, NewTask{ProjectPath: "/p/web", Template: "solo", Members: []Member{{Role: RoleLead, Program: "claude"}}})
+	task, err := l.CreateTask(ctx, NewTask{ProjectPath: "/p/web", Template: "solo", Members: []Member{{Role: RoleLead, Program: "claude", Effort: "high", Name: "Boss"}}})
 	if err != nil || task.Lead != "s1" {
 		t.Fatalf("solo: %+v %v", task, err)
 	}
 	mu.Lock()
 	if len(bodies) != 1 || bodies[0]["description"] != "" || bodies[0]["template"] != "single" {
 		t.Fatalf("body %v", bodies)
+	}
+	if lead, _ := bodies[0]["lead"].(map[string]any); lead["effort"] != "high" || lead["name"] != "Boss" {
+		t.Errorf("the lead's effort or name is not sent: %v", lead)
 	}
 	mu.Unlock()
 	if _, err := l.CreateTask(ctx, NewTask{ProjectPath: "/p/web", Template: "lead-workers", Members: []Member{{Program: "claude"}, {Program: "codex"}}}); err == nil {

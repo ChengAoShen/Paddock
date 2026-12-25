@@ -25,7 +25,7 @@ func TestProjectFilterInHeadRow(t *testing.T) {
 	a := nui.New(b, nui.Options{Start: "/library/browser", Sync: true})
 	defer a.Close()
 	a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := tester(t, a.View, 1440, 900)
 	tt.Frame()
 	tt.Frame()
 	check := func(where string) {
@@ -37,7 +37,7 @@ func TestProjectFilterInHeadRow(t *testing.T) {
 				if e.Role != ui.RoleText && filter.W == 0 {
 					filter = e.Bounds
 				}
-			case nui.T("Start agents in a project"):
+			case nui.T("New project"):
 				if plus.W == 0 {
 					plus = e.Bounds
 				}
@@ -76,7 +76,7 @@ func TestProjectFilterFolds(t *testing.T) {
 	defer b.Close()
 	a := nui.New(b, nui.Options{Start: "/library/browser", Sync: true})
 	defer a.Close()
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := tester(t, a.View, 1440, 900)
 	tt.Frame()
 	tt.Frame()
 	width := func() float32 {

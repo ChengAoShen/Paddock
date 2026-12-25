@@ -1,15 +1,23 @@
+// Package deliverview shows a deliverable: the viewer (images, markdown,
+// code, diffs, PDFs in a web view, web pages in the browser), its menu,
+// renaming, sharing and annotations. The Deliverables page lists them and
+// shows one here beside the list; a conversation shows one in its side
+// panel and annotates its changes with the same parts. It is not a page:
+// pages import it, and it imports none.
 package deliverview
 
 import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // The viewer: a head with the file's name, path, version and size, Save
@@ -17,332 +25,253 @@ import (
 // drawn natively, a PDF in a web view of the window (desktop). A web page
 // opens in the browser on the desktop.
 
-var (
-	mdOpts markdown.Options
-	// by deliverable id and version
-	// by deliverable id and version
-)
+var mdOpts markdown.Options
 
 func init() { nui.SidewaysCode(&mdOpts) }
-
-func viewer(c *ui.Context, p *nui.Page, d client.Deliverable, inset bool) {
-	var closeFn func()
-	if inset {
-		closeFn = func() { p.Replace("/deliverables") }
-	}
-	view1(c, p, d, closeFn, nil)
-}
-
-// Panel is a deliverable's viewer for a pane of another page (the
-// conversation's side panel): the same head and body, with more's buttons
-// before Save and onClose's ✕ at the end.
-func Panel(c *ui.Context, p *nui.Page, d client.Deliverable, onClose, more func()) {
-	shareDialog(c, p, d.ID)
-	view1(c, p, d, onClose, more)
-}
-
-// OpenInBrowser opens a link or a web page of d in the browser.
-func OpenInBrowser(c *ui.Context, p *nui.Page, w *client.Workspace, d client.Deliverable) {
-	openInBrowser(c, p, w, d)
-}
 
 // InBrowserKind: d is a link or a web page, which the browser can show.
 func InBrowserKind(d client.Deliverable) bool { return isURL(d) || d.Kind == "html" }
 
-func view1(c *ui.Context, p *nui.Page, d client.Deliverable, onClose, more func()) {
-	k := nui.Tok(c)
+// Viewer shows deliverable id, made anew for another id by the page
+// showing it. onClose is what its ✕ does (nil: no ✕), more builds buttons
+// before Save (nil: none).
+func Viewer(p *nui.Page, id string, onClose func(), more func(now func() client.Deliverable)) {
+	k := nui.Tok()
 	st := pageStateOf(p.App)
-	if v := st.version[d.ID]; v > 0 && v < d.Latest {
-		d.Version = v // an older version, chosen in the head
+	var last client.Deliverable // its last known, once it left the list
+	it := nui.PickList(p, func(w *client.Workspace) client.Deliverable {
+		if d, ok := find(w, id); ok {
+			last = d
+		}
+		d := last
+		if v := st.version.Get()[id]; v > 0 && v < d.Latest {
+			d.Version = v // an older version, chosen in the head
+		}
+		return d
+	})
+	// What the body shows of it: another version or kind makes it anew.
+	type shown struct {
+		version                          int
+		size                             int64
+		kind, mime, title, path, session string
 	}
-	ui.Row(c).Padding(10, 10, 10, 14).Gap(10).Shrink(0).Children(func() {
-		nui.Logo(c, d.Icon, d.Agent, 18)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, title(d)).FontWeight(600).TextColor(k.Text).SingleLine()
-			line := "v" + itoa(d.Version) + " · " + nui.Bytes(d.Size)
-			if d.Path != "" {
-				line = d.Path + " · " + line
-			}
-			nui.Faint(c, line).Font(nui.Mono).SingleLine().Tooltip(d.Path)
-			versionPick(c, p, d)
-			ui.Row(c).Children(func() { deadlineTag(c, p.Workspace(), d) })
+	of := func(d client.Deliverable) shown {
+		return shown{d.Version, d.Size, d.Kind, d.Mime, d.Title, d.Path, d.SessionID}
+	}
+	ui.Row().Style(s.Padding(10, 10, 10, 14), s.Gap(10), s.NoShrink(true)).Children(func() {
+		ui.DynamicOn(func() [2]string { d := it.Get(); return [2]string{d.Icon, d.Agent} }, func(by [2]string) { nui.Logo(by[0], by[1], 18) })
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(func() string { return Title(it.Get()) }).Style(s.FontWeight(600), s.TextColor(k.Text), s.SingleLine(true))
+			nui.Faint(func() string {
+				d := it.Get()
+				line := "v" + strconv.Itoa(d.Version) + " · " + nui.Bytes(d.Size)
+				if d.Path != "" {
+					line = d.Path + " · " + line
+				}
+				return line
+			}).Style(s.Font(nui.Mono), s.SingleLine(true)).Tooltip(func() string { return it.Get().Path })
+			versionPick(p, it.Get)
+			ui.Row().Children(func() { EventTag(p, func() string { return it.Get().EventID }) })
 		})
 		if more != nil {
-			more()
+			more(it.Get)
 		}
-		if p.Workspace() != nil {
-			moreButton(c, p, d)
-		}
-		if saver, ok := p.App.Backend().(nui.FileSaver); ok && d.Kind != "url" {
-			if nui.Btn(c, nui.T("Save"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-				download(p, saver, d)
+		moreButton(p, it.Get)
+		ui.Show(func() bool { return it.Get().Kind != "url" }, func() {
+			if saver, ok := p.App.Backend().(nui.FileSaver); ok {
+				nui.Btn(nui.T("Save"), "", nui.BtnDefault, nui.BtnSm).OnClick(func() { download(p, saver, it.Get()) })
 			}
-		}
+		})
 		if onClose != nil {
-			if nui.IconBtn(c, "xmark", nui.T("Close"), 12).Clicked() {
-				onClose()
-			}
+			nui.IconBtn("xmark", nui.T("Close"), 12).OnClick(onClose)
 		}
 	})
-	if d.Missing {
+	ui.Show(func() bool { return it.Get().Missing }, func() {
 		// The file is gone from disk; the Hub kept a copy of each version.
-		ui.Text(c, nui.T("The original file is gone; this is the saved copy.")).FontSize(nui.FSSm).TextColor(k.OrangeFG).
-			Padding(6, 14).Background(k.OrangeBG).Shrink(0).Wrap()
-	}
-	body := ui.Column(c).Grow(1).MinHeight(0).Background(k.Well).BorderWidth(1, 0, 0, 0).BorderColor(k.Hairline)
-	if d.Kind == "markdown" || d.Kind == "code" {
-		body.Background(k.FrostBG)
-	}
-	if p.Phone {
-		body.Radius(nui.RTile).Clip()
-	}
-	body.Children(func() {
-		if isMedia(d) {
-			mediaBody(c, p, d)
-			return
-		}
-		switch d.Kind {
-		case "url":
-			linkBody(c, d)
-		case "html":
-			// shown in the app, as a PDF is; the browser only where the
-			// app has no web view
-			if _, ok := p.App.Backend().(nui.WebViews); ok || !desktop(p) {
-				webBody(c, p, d)
-			} else {
-				pageBody(c, p, d)
-			}
-		case "pdf":
-			webBody(c, p, d)
-		case "image":
-			imageBody(c, p, d)
-		default:
-			textBody(c, p, d)
-		}
+		kit.Fill(ui.Text(nui.T("The original file is gone; this is the saved copy.")), k.OrangeBG).
+			Style(s.FontSize(nui.FSSm), s.TextColor(k.OrangeFG), s.Padding(6, 14), s.NoShrink(true))
 	})
+	paper := func() bool { k := it.Get().Kind; return k == "markdown" || k == "code" }
+	b := kit.Fill(ui.Column(), k.Well).Style(s.Grow(1), s.MinHeight(0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(k.Hairline), s.When(paper, s.Background(k.FrostBG)))
+	if p.Phone {
+		b.Style(s.Radius(nui.RTile), s.Overflow(s.Clip))
+	}
+	b.Children(func() {
+		ui.DynamicOn(func() shown { return of(it.Get()) }, func(shown) { body(p, it.Peek()) })
+	})
+}
+
+func body(p *nui.Page, d client.Deliverable) {
+	if isMedia(d) {
+		mediaBody(p, d)
+		return
+	}
+	switch d.Kind {
+	case "url":
+		linkBody(p, d)
+	case "html":
+		// shown in the app, as a PDF is; the browser only where the
+		// app has no web view
+		if _, ok := p.App.Backend().(nui.WebViews); ok || !desktop(p) {
+			webBody(p, d)
+		} else {
+			said(nui.T("Web page"), nui.T("Web pages open in the browser."), func() { browserButton(p, d) })
+		}
+	case "pdf":
+		webBody(p, d)
+	case "image":
+		imageBody(p, d)
+	default:
+		textBody(p, d)
+	}
+}
+
+func browserButton(p *nui.Page, d client.Deliverable) {
+	nui.Btn(nui.T("Open in browser"), "", nui.BtnDefault, nui.BtnSm).OnClick(func() { OpenInBrowser(p, d) })
 }
 
 // linkBody is a presented link: the Hub keeps no copy of the page, so it
 // is opened in the browser.
-func linkBody(c *ui.Context, d client.Deliverable) {
-	k := nui.Tok(c)
-	nui.Empty(c, nui.T("This is a link"), func() {
-		ui.Text(c, nui.T("Paddock keeps no copy of a web page. Open it in the browser.")).
-			TextColor(k.Text2).TextAlign(ui.Center).Wrap().MaxWidth(360)
-		if strings.HasPrefix(d.Path, "http://") || strings.HasPrefix(d.Path, "https://") {
-			if nui.Btn(c, nui.T("Open in browser"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-				c.OpenURL(d.Path)
-			}
+func linkBody(p *nui.Page, d client.Deliverable) {
+	said(nui.T("This is a link"), nui.T("Paddock keeps no copy of a web page. Open it in the browser."), func() {
+		if isURL(d) {
+			browserButton(p, d)
 		}
-	}).Grow(1).Justify(ui.Center)
+	})
 }
 
-// pageBody is an agent's web page on the desktop: opened in the browser,
-// not drawn in the app.
-func pageBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
-	k := nui.Tok(c)
-	nui.Empty(c, nui.T("Web page"), func() {
-		ui.Text(c, nui.T("Web pages open in the browser.")).TextColor(k.Text2).TextAlign(ui.Center).Wrap().MaxWidth(360)
-		if nui.Btn(c, nui.T("Open in browser"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-			if w := p.Workspace(); w != nil {
-				openInBrowser(c, p, w, d)
-			}
-		}
-	}).Grow(1).Justify(ui.Center)
-}
-
-func imageBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
-	k := nui.Tok(c)
-	img := image(p, d)
-	switch {
-	case !img.Ready:
-		nui.Loading(c)
-	case img.Err != nil:
-		nui.Empty(c, nui.T("Could not load: {0}", nui.ErrText(img.Err)), nil)
-	default:
-		nui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Padding(16, 16-nui.ScrollGutter, 16, 16).AlignItems(ui.Center).Children(func() {
+func imageBody(p *nui.Page, d client.Deliverable) {
+	k := nui.Tok()
+	loaded(Thumb(p, d, 0), func(img ui.ImageSource) {
+		nui.Scroll().Style(s.Grow(1)).Children(func() {
+			ui.Column().Style(s.Padding(16, 16-nui.ScrollGutter, 16, 16), s.Align(s.Center)).Children(func() {
 				// A click opens the viewer over the images the filters show.
-				b := ui.ButtonBase(c).Radius(8).Clip().Border(1, k.Hairline).MaxWidthPercent(100).
-					Label(nui.T("Open larger")).Tooltip(nui.T("Open larger"))
-				if b.Clicked() {
-					pageStateOf(p.App).viewer.Show("dlv:" + d.ID)
-				}
-				b.Children(func() {
-					e := ui.Image(c, img.Value).Fit(ui.Contain).MaxWidthPercent(100)
-					if w, h := ui.ImageSize(img.Value); w > 0 && h > 0 {
-						e.AspectRatio(w / h).Width(w)
+				frame := ui.ButtonBase().Style(s.Radius(8), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(k.Hairline), s.MaxWidth(s.Percent(100)))
+				frame.Label(nui.T("Open larger")).Tooltip(nui.T("Open larger")).Children(func() {
+					// As wide as the picture where there is room, its height
+					// following. The ratio is the frame's: a ui.Image with an
+					// AspectRatio keeps its own height when it gets narrower
+					// (mygo 1.0.0-beta.14).
+					ui.Image(func() ui.ImageSource { return img }).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
+					if w, h := ui.ImageSize(img); w > 0 && h > 0 {
+						frame.Style(s.Width(w), s.AspectRatio(w/h))
 					}
+				}).OnClick(func() { pageStateOf(p.App).viewer.Show("dlv:" + d.ID) })
+			})
+		})
+	})
+}
+
+func textBody(p *nui.Page, d client.Deliverable) {
+	if d.Size > previewMax {
+		binaryBody(p, d)
+		return
+	}
+	loaded(file(p, d), func(b []byte) {
+		if !isText(b) {
+			// a video, an archive, a database: never drawn as text
+			binaryBody(p, d)
+			return
+		}
+		text := string(b)
+		switch d.Kind {
+		case "markdown":
+			nui.Scroll().Style(s.Grow(1)).Children(func() {
+				ui.Column().Style(s.Padding(20, 28), s.MaxWidth(760), s.Margin(0, s.AutoMargin)).Children(func() {
+					markdown.View(text, &mdOpts)
 				})
 			})
-		})
-	}
-}
-
-func textBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
-	k := nui.Tok(c)
-	if d.Size > previewMax {
-		binaryBody(c, p, d)
-		return
-	}
-	f := file(p, d)
-	if !f.Ready {
-		nui.Loading(c)
-		return
-	}
-	if f.Err != nil {
-		nui.Empty(c, nui.T("Could not load: {0}", nui.ErrText(f.Err)), nil)
-		return
-	}
-	if !isText(f.Value.data) {
-		// a video, an archive, a database: never drawn as text
-		binaryBody(c, p, d)
-		return
-	}
-	text := string(f.Value.data)
-	key := d.ID + ":" + itoa(d.Version)
-	phoneH := float32(560)
-	switch d.Kind {
-	case "markdown":
-		s := nui.Scroll(c).Grow(1)
-		s.Children(func() {
-			ui.Column(c).Padding(20, 28).MaxWidth(760).Margin(0, ui.Auto).Children(func() {
-				markdown.View(c, text, &mdOpts)
-			})
-		})
-	case "diff":
-		reviewKey := "deliverable:" + d.ID
-		ui.Column(c).Padding(6, 14).Children(func() { AnnotationBar(c, p, reviewKey, d.SessionID, true) })
-		ds := pageStateOf(p.App).diffs[key]
-		if ds == nil {
-			ps, err := editor.ParsePatch(text)
-			if err != nil || len(ps) == 0 {
-				codeView(c, p, key, text, "x.diff", phoneH)
-				return
-			}
-			for _, fp := range ps {
-				st := &editor.DiffState{Layout: editor.DiffUnified, FitContent: true}
-				st.SetPatch(fp)
-				ds = append(ds, st)
-			}
-			pageStateOf(p.App).diffs[key] = ds
+		case "diff":
+			diffBody(p, d, text)
+		default:
+			codeView(p, text, d.Path)
 		}
-		nui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Padding(14, 14-nui.ScrollGutter, 14, 14).Gap(14).Children(func() {
-				AnnotationPanel(c.Key("annotation-lines"), p, reviewKey, text, d.Path)
-				for i, st := range ds {
-					ui.Column(c.Key(i)).Radius(nui.RTile).Clip().Border(1, k.Hairline).Children(func() {
-						editor.DiffView(c, st).FillWidth()
-					})
-				}
-			})
-		})
-	default:
-		codeView(c, p, key, text, d.Path, phoneH)
-	}
+	})
 }
 
-func codeView(c *ui.Context, p *nui.Page, key, text, name string, phoneH float32) {
-	st := pageStateOf(p.App).codes[key]
-	if st == nil {
-		buf := editor.NewBuffer(strings.TrimSuffix(text, "\n"))
-		buf.SetLanguage(editor.LanguageForText(name, text))
-		st = &editor.State{Buffer: buf, ReadOnly: true}
-		pageStateOf(p.App).codes[key] = st
+func diffBody(p *nui.Page, d client.Deliverable, text string) {
+	key := "deliverable:" + d.ID
+	ui.Column().Style(s.Padding(6, 14)).Children(func() { AnnotationBar(p, key, d.SessionID, true) })
+	files, err := editor.ParsePatch(text)
+	if err != nil || len(files) == 0 {
+		codeView(p, text, "x.diff")
+		return
 	}
-	e := editor.View(c, st).FillWidth()
+	nui.Scroll().Style(s.Grow(1)).Children(func() {
+		ui.Column().Style(s.Padding(14, 14-nui.ScrollGutter, 14, 14), s.Gap(14)).Children(func() {
+			AnnotationPanel(p, key, text, d.Path)
+			for _, f := range files {
+				st := &editor.DiffState{Layout: editor.DiffUnified, FitContent: true}
+				st.SetPatch(f)
+				ui.Column().Style(s.Radius(nui.RTile), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(nui.Tok().Hairline)).Children(func() {
+					editor.DiffView(st).Style(s.Width(s.Fill))
+				})
+			}
+		})
+	})
+}
+
+func codeView(p *nui.Page, text, name string) {
+	buf := editor.NewBuffer(strings.TrimSuffix(text, "\n"))
+	buf.SetLanguage(editor.LanguageForText(name, text))
+	e := editor.View(&editor.State{Buffer: buf, ReadOnly: true}).Style(s.Width(s.Fill))
 	if p.Phone {
-		e.Height(phoneH)
+		e.Style(s.Height(560))
 	} else {
-		e.Grow(1)
+		e.Style(s.Grow(1))
 	}
 }
 
 // webBody shows a PDF or an agent's HTML in a web view of the window: the
 // HTML untrusted (it calls nothing of the app). Without web views (the
 // browser build, phones) it says to open it in the app.
-func webBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
-	k := nui.Tok(c)
+func webBody(p *nui.Page, d client.Deliverable) {
 	wv, ok := p.App.Backend().(nui.WebViews)
 	urls, ok2 := p.App.Backend().(nui.FileURLs)
-	if !ok || !ok2 {
-		title, line := nui.T("Open in the app"), nui.T("Open prototypes and PDFs in the desktop app")
-		if p.Phone {
-			title = nui.T("Not shown on the phone")
-			line = nui.T("Open prototypes and PDFs in Paddock on the Hub's machine, or save the file.")
-		}
-		nui.Empty(c, title, func() {
-			ui.Text(c, line).TextColor(k.Text2).TextAlign(ui.Center).Wrap().MaxWidth(360)
-		}).Grow(1).Justify(ui.Center)
-		return
+	switch {
+	case ok && ok2:
+		webView(wv, urls.FileURL("dlv:"+d.ID), d.Kind == "html")
+	case p.Phone:
+		said(nui.T("Not shown on the phone"), nui.T("Open prototypes and PDFs in Paddock on the Hub's machine, or save the file."), nil)
+	default:
+		said(nui.T("Open in the app"), nui.T("Open prototypes and PDFs in the desktop app"), nil)
 	}
-	box := ui.Column(c.Key("web:" + d.ID + ":" + itoa(d.Version))).Grow(1).MinHeight(0)
-	pn := ui.Local(box, "web", func() pane {
-		v, err := wv.NewWebView(urls.FileURL("dlv:"+d.ID), d.Kind == "html")
-		return pane{v: v, err: err}
-	})
-	box.Children(func() {
-		if pn.err != nil || pn.v == nil {
-			msg := "?"
-			if pn.err != nil {
-				msg = nui.ErrText(pn.err)
-			}
-			nui.Empty(c, nui.T("Could not load: {0}", msg), nil)
-			return
-		}
-		ui.WebView(c, pn.v).Grow(1)
-	})
 }
 
-// pane is a web view the viewer made; ui.Local closes it as the viewer
-// goes.
-type pane struct {
-	v   nui.WebPane
-	err error
-}
-
-func (p *pane) Close() error {
-	if p.v != nil {
-		return p.v.Close()
-	}
-	return nil
-}
-
-// versionPick chooses which version of d shows, when it has more than one:
-// the Hub keeps a copy of each, the newest first in the list. An older one
-// is said so, with a way back to the latest.
-func versionPick(c *ui.Context, p *nui.Page, d client.Deliverable) {
-	if len(d.Versions) < 2 || d.Latest == 0 {
-		return
-	}
-	st := pageStateOf(p.App)
-	var opts []nui.Option
-	for i := len(d.Versions) - 1; i >= 0; i-- {
-		v := d.Versions[i]
-		label := "v" + itoa(v.N)
-		if v.N == d.Latest {
-			label += " · " + nui.T("latest")
-		}
-		if !v.Time.IsZero() {
-			label += " · " + nui.AgoText(v.Time)
-		}
-		opts = append(opts, nui.Option{Value: itoa(v.N), Label: label})
-	}
-	cur := itoa(d.Version)
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		if nui.Dropdown(c.Key("dlv-version"), &cur, opts, nui.DropdownOpts{}).Tooltip(nui.T("Earlier versions")).Changed() {
-			n, _ := strconv.Atoi(cur)
-			if n >= d.Latest {
-				delete(st.version, d.ID)
-			} else {
-				st.version[d.ID] = n
+// versionPick chooses which version of a deliverable shows, when it has
+// more than one: the Hub keeps a copy of each, the newest first in the
+// list. An older one is said so, with a way back to the latest.
+func versionPick(p *nui.Page, now func() client.Deliverable) {
+	chosen := pageStateOf(p.App).version
+	options := func() []nui.Option {
+		d := now()
+		var opts []nui.Option
+		for i := len(d.Versions) - 1; i >= 0; i-- {
+			v := d.Versions[i]
+			label := "v" + strconv.Itoa(v.N)
+			if v.N == d.Latest {
+				label += " · " + nui.T("latest")
 			}
-		}
-		if d.Version < d.Latest {
-			nui.Faint(c, nui.T("An earlier version"))
-			if nui.Btn(c, nui.T("Back to the latest"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
-				delete(st.version, d.ID)
+			if !v.Time.IsZero() {
+				label += " · " + nui.AgoText(v.Time)
 			}
+			opts = append(opts, nui.Option{Value: strconv.Itoa(v.N), Label: label})
 		}
+		return opts
+	}
+	ui.Show(func() bool { d := now(); return len(d.Versions) > 1 && d.Latest > 0 }, func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			nui.Dropdown(func() string { return strconv.Itoa(now().Version) }, options, nui.DropdownOpts{}, func(v string) {
+				n, _ := strconv.Atoi(v)
+				if n >= now().Latest {
+					n = 0
+				}
+				put(chosen, now().ID, n)
+			}).Tooltip(nui.T("Earlier versions"))
+			ui.Show(func() bool { d := now(); return d.Version < d.Latest }, func() {
+				nui.Faint(nui.T("An earlier version"))
+				nui.Btn(nui.T("Back to the latest"), "", nui.BtnGhost, nui.BtnXs).OnClick(func() { put(chosen, now().ID, 0) })
+			})
+		})
 	})
 }

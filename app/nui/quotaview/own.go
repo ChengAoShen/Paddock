@@ -1,9 +1,9 @@
 package quotaview
 
 import (
-	"cmp"
 	"context"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -17,7 +17,7 @@ import (
 // a switch: in, it is a card like any other; out, the card is dimmed and
 // says who is signed in there.
 
-// ownAgent names the program of an own login.
+// OwnAgent names the program of an own login.
 func OwnAgent(kind string) string {
 	switch kind {
 	case "claude":
@@ -36,13 +36,13 @@ func OwnAgent(kind string) string {
 	return kind
 }
 
-// ownOnly: Paddock cannot sign in to kind itself; its own login is the
+// OwnOnly: Paddock cannot sign in to kind itself; its own login is the
 // way to use it in the pool.
 func OwnOnly(kind string) bool {
 	return kind == "antigravity" || kind == "gemini-cli" || kind == "grok"
 }
 
-// ownChange is the line a change of person at an own login is told by;
+// OwnChange is the line a change of person at an own login is told by;
 // "" when there was none lately.
 func OwnChange(w *client.Workspace, o client.OwnLogin) string {
 	if o.Changed.IsZero() {
@@ -70,7 +70,7 @@ func OwnChange(w *client.Workspace, o client.OwnLogin) string {
 	return nui.T("{0} left the pool. This machine's {1} login is now {2}.", o.Was, agent, o.Label)
 }
 
-// ownShown are the own logins the page shows: those signed in, and those
+// OwnShown are the own logins the page shows: those signed in, and those
 // signed out lately (to say so).
 func OwnShown(w *client.Workspace) []client.OwnLogin {
 	var out []client.OwnLogin
@@ -82,7 +82,7 @@ func OwnShown(w *client.Workspace) []client.OwnLogin {
 	return out
 }
 
-// ownAccount is the pool's account of an own login in it, or nil.
+// OwnAccount is the pool's account of an own login in it, or nil.
 func OwnAccount(list []client.Account, o client.OwnLogin) *client.Account {
 	if !o.Pooled || o.Account == "" {
 		return nil
@@ -95,36 +95,26 @@ func OwnAccount(list []client.Account, o client.OwnLogin) *client.Account {
 	return nil
 }
 
-// ownSwitch is an own login's switch, "In the pool", with the line of a
+// OwnSwitch is an own login's switch, "In the pool", with the line of a
 // change of person under it.
-func OwnSwitch(c *ui.Context, p *nui.Page, w *client.Workspace, o client.OwnLogin, full bool) {
-	k := nui.Tok(c)
+func OwnSwitch(p *nui.Page, login func() client.OwnLogin) {
+	k := nui.Tok()
 	set, ok := p.App.Backend().Source().(client.QuotaRoutingAPI)
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, nui.T("In the pool")).FontSize(nui.FSSm).TextColor(k.Text).Grow(1).MinWidth(0)
-		on := o.Pooled
-		sw := nui.Toggle(c, &on).Label(nui.T("Put this machine's {0} login in the pool", OwnAgent(o.Kind)))
-		if !full || !ok {
-			sw.Disabled(true)
-			return
-		}
-		if sw.Changed() {
-			kind := o.Kind
-			p.App.Do(func(ctx context.Context, _ client.Source) error { return set.SetOwnLoginPooled(ctx, kind, on) }, nil)
-		}
+	full := nui.Pick(p, func(w *client.Workspace) bool { return nui.Can(w, "full") })
+	key := func(o client.OwnLogin) string { return "quota:own:" + o.Kind }
+	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Text(nui.T("In the pool")).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text), s.Grow(1), s.MinWidth(0))
+		nui.Toggle(func() bool { return nui.Chosen(p.App, key(login()), login().Pooled) }, func(on bool) {
+			o := login()
+			done := nui.Choose(p.App, key(o), o.Pooled, on)
+			p.App.DoErr(func(ctx context.Context, _ client.Source) error { return set.SetOwnLoginPooled(ctx, o.Kind, on) }, done)
+		}).Label(func() string { return nui.T("Put this machine's {0} login in the pool", OwnAgent(login().Kind)) }).
+			Disabled(func() bool { return !ok || !full.Get() })
 	})
-	if s := OwnChange(w, o); s != "" {
-		ui.Text(c, s).FontSize(nui.FSXs).TextColor(k.OrangeFG)
-	}
-}
-
-// ownChip marks an account signed in at this machine's own login.
-func OwnChip(c *ui.Context, a client.Account) {
-	ownChipFor(c, cmp.Or(a.Kind, a.Provider))
-}
-
-func ownChipFor(c *ui.Context, kind string) {
-	agent := OwnAgent(kind)
-	Chip(c, nui.T("This machine's {0} login", agent)).
-		Tooltip(nui.T("The sign-in {0} on this machine uses. In the pool, a /login there changes who the pool uses.", agent))
+	nui.ShownLine(func() string {
+		if w := p.Workspace(); w != nil {
+			return OwnChange(w, login())
+		}
+		return ""
+	}, nil, s.FontSize(nui.FSXs), s.TextColor(k.OrangeFG))
 }

@@ -15,7 +15,7 @@ import (
 func colApp(t *testing.T, start string) (*nui.App, *ui.Tester) {
 	t.Helper()
 	a, _ := newAppOn(t, idle, start, false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	tt.Frame()
 	return a, tt
@@ -34,8 +34,8 @@ func frames(tt *ui.Tester, n int) {
 func wantCols(t *testing.T, a *nui.App, focus string, ids ...string) {
 	t.Helper()
 	cs := columnsOf(a)
-	if !slices.Equal(cs.ids, ids) || cs.ids[cs.focus] != focus {
-		t.Fatalf("columns %v focused %d, want %v focused %s", cs.ids, cs.focus, ids, focus)
+	if !slices.Equal(cs.ids.Peek(), ids) || cs.ids.Peek()[cs.focus] != focus {
+		t.Fatalf("columns %v focused %d, want %v focused %s", cs.ids.Peek(), cs.focus, ids, focus)
 	}
 	if got := a.Router.Path(); got != "/session/"+focus {
 		t.Fatalf("route %s, want the focused column's %s", got, focus)
@@ -111,21 +111,21 @@ func TestOpenBesideHook(t *testing.T) {
 func TestOpenBesideMenuAndCmdClick(t *testing.T) {
 	a, tt := colApp(t, "/session/a-lead")
 	r := navRowAt(t, tt, "Backend")
-	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.RightClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Open beside"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Menu())
+	if err := tt.Click("Open beside"); err != nil {
+		t.Fatalf("%v: %q", err, tt.Texts())
 	}
 	frames(tt, 3)
 	wantCols(t, a, "a-backend", "a-lead", "a-backend")
 
 	r = navRowAt(t, tt, "Security review")
-	tt.ClickAtWith(ui.Cmd, r.X+r.W/2, r.Y+r.H/2)
+	cmdClickAt(tt, ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	frames(tt, 3)
 	wantCols(t, a, "a-review", "a-lead", "a-backend", "a-review")
 
 	r = navRowAt(t, tt, "Sign-in page")
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	frames(tt, 3)
 	wantCols(t, a, "a-frontend", "a-lead", "a-backend", "a-frontend")
 }
@@ -138,8 +138,8 @@ func TestCloseColumnFromMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if slices.Contains(tt.Menu(), "Close this column") {
-		t.Errorf("one column has Close: %q", tt.Menu())
+	if slices.Contains(menuTexts(tt), "Close this column") {
+		t.Errorf("one column has Close: %q", tt.Texts())
 	}
 	tt.CloseMenu()
 	nui.OpenBeside(a, "a-backend")
@@ -161,11 +161,11 @@ func TestCloseColumnFromMenu(t *testing.T) {
 	r := more[0] // the first column's (not focused)
 	// One click focuses the column and opens its ⋯ (the page is kept as
 	// the route goes to the column's conversation).
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 	wantCols(t, a, "a-lead", "a-lead", "a-docs")
-	if err := tt.ChooseMenuItem("Close this column"); err != nil {
-		t.Fatalf("one click did not open the unfocused column's ⋯: %v: %q", err, tt.Menu())
+	if err := tt.Click("Close this column"); err != nil {
+		t.Fatalf("one click did not open the unfocused column's ⋯: %v: %q", err, tt.Texts())
 	}
 	frames(tt, 3)
 	wantCols(t, a, "a-docs", "a-docs")
@@ -232,7 +232,7 @@ func TestClickFocusesColumn(t *testing.T) {
 	if !ok {
 		t.Fatalf("no Lead: %q", tt.Texts())
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	frames(tt, 3)
 	wantCols(t, a, "a-lead", "a-lead", "a-backend")
 }
@@ -242,7 +242,7 @@ func TestClickFocusesColumn(t *testing.T) {
 func TestClickTypesInUnfocusedColumn(t *testing.T) {
 	a, m := newAppOn(t, idle, "/session/a-lead", false)
 	m.SetTurnTime(time.Hour) // only the message sent is new when it is looked for
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	frames(tt, 2)
 	nui.OpenBeside(a, "a-backend")
 	frames(tt, 3)
@@ -256,7 +256,7 @@ func TestClickTypesInUnfocusedColumn(t *testing.T) {
 		t.Fatalf("no composer in the first column: %v", field)
 	}
 	n := len(detail(t, m, "a-lead").Items)
-	tt.ClickAt(field.X+field.W/2, field.Y+field.H/2)
+	tt.ClickAt(ui.Point{X: field.X + field.W/2, Y: field.Y + field.H/2})
 	tt.Frame()
 	wantCols(t, a, "a-lead", "a-lead", "a-backend")
 	tt.Type("Check the lock")
@@ -283,9 +283,9 @@ func colInView(t *testing.T, tt *ui.Tester, cs *colState) {
 	t.Helper()
 	frames(tt, 40)
 	view := float32(1440 - nui.NavW - 3*nui.InsetPx)
-	cw := colWidth(view, len(cs.ids))
+	cw := colWidth(view, len(cs.ids.Peek()))
 	left := float32(cs.focus) * (cw + nui.Gap)
-	if x := cs.scroll.X; left < x-1 || left+cw > x+view+1 {
+	if x := cs.scroll.X(); left < x-1 || left+cw > x+view+1 {
 		t.Fatalf("focused column %d (%v..%v) not in view at %v (+%v)", cs.focus, left, left+cw, x, view)
 	}
 }
@@ -305,30 +305,30 @@ func TestFocusedColumnAlwaysInView(t *testing.T) {
 	// The row scrolled to its start (the bar, the wheel) leaves the
 	// focused last column out of view; a sidebar click on a conversation
 	// not open replaces it, and it comes into view.
-	cs.scroll.X = 0
+	cs.scroll.ScrollTo(0, 0)
 	frames(tt, 5)
 	r := navRowAt(t, tt, "Fix the flaky quota polling test")
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	colInView(t, tt, cs)
-	if got := cs.ids[cs.focus]; got != "a-flaky" {
+	if got := cs.ids.Peek()[cs.focus]; got != "a-flaky" {
 		t.Fatalf("focused %s, want a-flaky", got)
 	}
 	// A sidebar click on an open column's conversation at the other end.
 	r = navRowAt(t, tt, "Backend")
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	colInView(t, tt, cs)
 	// The focused column again, the row scrolled away from it.
-	cs.scroll.X = cs.scroll.MaxX
+	cs.scroll.ScrollTo(cs.scroll.MaxX(), 0)
 	frames(tt, 5)
 	r = navRowAt(t, tt, "Backend")
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	colInView(t, tt, cs)
 	// A press in a column only partly in view focuses it and shows it whole.
 	view := float32(1440 - nui.NavW - 3*nui.InsetPx)
-	cw := colWidth(view, len(cs.ids))
-	cs.scroll.X = 2*(cw+nui.Gap) + cw/2 // column 2 half out on the left
+	cw := colWidth(view, len(cs.ids.Peek()))
+	cs.scroll.ScrollTo(2*(cw+nui.Gap)+cw/2, 0) // column 2 half out on the left
 	frames(tt, 5)
-	tt.ClickAt(nui.NavW+3*nui.InsetPx+20, 400)
+	tt.ClickAt(ui.Point{X: nui.NavW + 3*nui.InsetPx + 20, Y: 400})
 	frames(tt, 3)
 	if cs.focus != 2 {
 		t.Fatalf("the press focused column %d, want 2", cs.focus)
@@ -386,11 +386,11 @@ func TestColumnRowScrolls(t *testing.T) {
 	}
 
 	// The wheel, sideways, over a conversation.
-	before := cs.scroll.X
-	tt.Wheel(800, 400, -300, 0)
+	before := cs.scroll.X()
+	tt.Scroll(ui.Point{X: 800, Y: 400}, -300, 0)
 	frames(tt, 5)
-	if before < 300 || cs.scroll.X > before-299 {
-		t.Fatalf("a sideways wheel left the row at %v (was %v)", cs.scroll.X, before)
+	if before < 300 || cs.scroll.X() > before-299 {
+		t.Fatalf("a sideways wheel left the row at %v (was %v)", cs.scroll.X(), before)
 	}
 	if got := a.Router.Path(); got != "/session/a-review" {
 		t.Fatalf("the wheel went back in the history: %s", got)
@@ -401,38 +401,38 @@ func TestColumnRowScrolls(t *testing.T) {
 		tt.Key(ui.Cmd|ui.Alt, ui.KeyLeft)
 		colInView(t, tt, cs)
 	}
-	if cs.focus != 0 || cs.scroll.X > 1 {
-		t.Fatalf("focus %d, offset %v at the first column", cs.focus, cs.scroll.X)
+	if cs.focus != 0 || cs.scroll.X() > 1 {
+		t.Fatalf("focus %d, offset %v at the first column", cs.focus, cs.scroll.X())
 	}
 	for range 3 {
 		tt.Key(ui.Cmd|ui.Alt, ui.KeyRight)
 		colInView(t, tt, cs)
 	}
-	if cs.scroll.MaxX <= 0 || cs.scroll.X < cs.scroll.MaxX-1 {
-		t.Fatalf("offset %v of %v at the last column", cs.scroll.X, cs.scroll.MaxX)
+	if cs.scroll.MaxX() <= 0 || cs.scroll.X() < cs.scroll.MaxX()-1 {
+		t.Fatalf("offset %v of %v at the last column", cs.scroll.X(), cs.scroll.MaxX())
 	}
 
 	// Focus is the last column: the row is at its end. Drag the thumb left.
 	y := b.Y + b.H/2
-	before = cs.scroll.X
-	tt.Press(b.X+b.W-30, y)
-	tt.Move(b.X+b.W-80, y)
+	before = cs.scroll.X()
+	tt.Press(ui.Point{X: b.X + b.W - 30, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: b.X + b.W - 80, Y: y})
 	tt.Frame()
-	tt.Move(b.X+b.W-150, y)
+	tt.MoveTo(ui.Point{X: b.X + b.W - 150, Y: y})
 	tt.Frame()
-	tt.Release(b.X+b.W-150, y)
+	tt.Release(ui.Point{X: b.X + b.W - 150, Y: y})
 	frames(tt, 3)
-	if cs.scroll.X >= before-1 {
-		t.Fatalf("dragging left left the offset at %v (was %v)", cs.scroll.X, before)
+	if cs.scroll.X() >= before-1 {
+		t.Fatalf("dragging left left the offset at %v (was %v)", cs.scroll.X(), before)
 	}
 	if cs.focus != 3 {
 		t.Fatalf("a drag moved the focus to %d", cs.focus)
 	}
 	// A click on the first segment focuses it and glides it into view.
-	tt.ClickAt(b.X+20, y)
+	tt.ClickAt(ui.Point{X: b.X + 20, Y: y})
 	frames(tt, 40)
 	wantCols(t, a, "a-lead", "a-lead", "a-backend", "a-frontend", "a-review")
-	if cs.scroll.X > 1 {
-		t.Fatalf("first column not in view: offset %v", cs.scroll.X)
+	if cs.scroll.X() > 1 {
+		t.Fatalf("first column not in view: offset %v", cs.scroll.X())
 	}
 }

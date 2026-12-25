@@ -3,22 +3,14 @@ package browser_test
 import (
 	"os"
 	"testing"
+
+	"paddock/app/nui"
+	"paddock/internal/config/hometest"
 )
 
-// The real-browser tests (not run with -short) launch Chrome, whose
-// arguments read the proxy setting from Paddock's home: a temp home, never
-// the person's (config's guard panicked in TestTabs and
-// TestHubViewerRealBrowser on a machine with Chrome).
+// The real-browser tests launch Chrome, whose arguments read the proxy
+// setting from Paddock's home: hometest's, never the person's.
 func TestMain(m *testing.M) {
-	if os.Getenv("PADDOCK_HOME") == "" {
-		dir, err := os.MkdirTemp("", "paddock-browser-test")
-		if err != nil {
-			panic(err)
-		}
-		os.Setenv("PADDOCK_HOME", dir)
-		code := m.Run()
-		os.RemoveAll(dir)
-		os.Exit(code)
-	}
-	os.Exit(m.Run())
+	nui.SyncReads = true
+	os.Exit(hometest.Run(m))
 }

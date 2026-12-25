@@ -12,7 +12,7 @@ import (
 // there is no Resume button.
 func TestStoppedComposerTakesAMessage(t *testing.T) {
 	a, m := newApp(t, "/session/a-docs", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	tt.Frame()
 	if tt.HasText("Resume") {

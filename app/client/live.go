@@ -37,6 +37,9 @@ type Live struct {
 
 	mu    sync.Mutex
 	convs map[string]*liveConv
+	// left are the conversations opened and since forgotten (keptConvs),
+	// each with its last change seen (kickConvs).
+	left  map[string]time.Time
 	older olderCache // live_session.go
 	// rawEvents: the Hub has no folded stream (before 0.0.22): the app
 	// folds the raw events itself (oldhub.go).
@@ -85,8 +88,10 @@ type Live struct {
 	// snapFresh: snap may be reused without a fetch; snapGen counts
 	// invalidations (invalidateSnapshot).
 	snapFresh bool
-	snapGen   uint64
-	noSnapAt  time.Time
+	// snapWrites is writes as the snapshot was read.
+	snapWrites uint64
+	snapGen    uint64
+	noSnapAt   time.Time
 	// zonePut is the zone this device last tried to set an unset 我的时区
 	// to (zone.go).
 	zoneMu  sync.Mutex
@@ -95,6 +100,11 @@ type Live struct {
 	// (writeTracker); slow is the lists kept a while (slowlists.go).
 	writes atomic.Uint64
 	slow   slowLists
+	// told counts what this Live was told others changed: another
+	// device's actions on this machine, a joined Hub's notices.
+	told atomic.Uint64
+	// modelsAsked: the pool's models are being asked for apart (poolModels)
+	modelsAsked atomic.Bool
 	// bundleURL is the Hub's own service, which bundles reads (bundle.go):
 	// "" for this machine's; raw is the transport under the Live's.
 	bundleURL string
@@ -243,7 +253,10 @@ func NewLive(o LiveOptions) *Live {
 	if o.Changes != nil && o.Link == nil {
 		sig := make(chan struct{}, 1)
 		l.signalled = true
-		stop := o.Changes(func(string) {
+		stop := o.Changes(func(what string) {
+			if what == "write" { // agentd.ChangeWrite: someone's action
+				l.told.Add(1)
+			}
 			// agentd may hold its locks here: hand it over, never block
 			select {
 			case sig <- struct{}{}:
@@ -352,6 +365,10 @@ func SetForeground(fg bool) {
 	}
 	// back in front: read at once; a phone leaving it: stop at once
 	// (and let the relay link go: LiveOptions.Away)
+	wakeWatchers()
+}
+
+func wakeWatchers() {
 	fgMu.Lock()
 	close(fgWake)
 	fgWake = make(chan struct{})
@@ -496,7 +513,7 @@ func (l *Live) poll() {
 		case <-foregroundWake():
 			stop()
 			wait, gone = watchMin, 0
-			if foreground.Load() && l.watched() {
+			if l.watched() {
 				l.staleAll()
 			}
 		}
@@ -747,7 +764,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	go func() { defer wg.Done(); w.RouteLog, w.Flow = l.gateway.Routes(ctx), l.gateway.Flow(ctx) }()
 	go func() {
 		defer wg.Done()
-		models, _ = l.slow.models.get(l, slowKeep, func() ([]string, error) { return l.gateway.Models(ctx) })
+		models = l.poolModels(ctx)
 	}()
 	go func() {
 		defer wg.Done()
@@ -1168,3 +1185,9 @@ func (l *Live) keepAttention(attn []AttentionItem, err error) []AttentionItem {
 	}
 	return withoutAcceptance(slices.Clone(l.attn))
 }
+
+// Woke tells the watchers that the computer woke from sleep: they read at
+// once, whether or not the app is in front. The Hub's notices of what
+// changed meanwhile were lost, and a window left open never went away, so
+// SetForeground has nothing to say.
+func Woke() { wakeWatchers() }

@@ -32,20 +32,18 @@ func diagHome(t *testing.T) string {
 // diagnostics… shows everything first, then copies it.
 func TestDiagnosticsSection(t *testing.T) {
 	home := diagHome(t)
-	for _, w := range []int{1440, 1000} {
+	for _, w := range []float32{1440, 1000} {
 		_, tt := settingsAt(t, "/settings?section=storage", "zh", w, 2600)
 		for _, s := range []string{"诊断", "记录日志", "日志只记操作和错误，不含对话内容、文件内容和密钥。", "级别", "普通", "详细", "占用", "复制诊断信息…"} {
 			if !tt.HasText(s) {
-				t.Fatalf("%d: no %q: %q", w, s, tt.Texts())
+				t.Fatalf("%v: no %q: %q", w, s, tt.Texts())
 			}
 		}
-		diagShot(t, tt, w, "diag-section-zh-"+strconv.Itoa(w), "诊断")
+		diagShot(t, tt, w, "diag-section-zh-"+strconv.Itoa(int(w)), "诊断")
 	}
 	_, tt := settingsAt(t, "/settings?section=storage", "zh", 1440, 2600)
-	if err := tt.Click("详细"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	nuitest.Click(t, tt, "详细")
+	nuitest.Settle(tt)
 	if s := applog.LoadSetting(home); s.Level != applog.LevelVerbose || s.Off || applog.Current().Level != applog.LevelVerbose {
 		t.Fatalf("verbose: %+v", s)
 	}
@@ -58,12 +56,8 @@ func TestDiagnosticsSection(t *testing.T) {
 	}
 	clickSwitch(t, tt, "记录日志")
 
-	if err := tt.Click("复制诊断信息…"); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 50 && !tt.HasText("复制"); i++ {
-		tt.Frame()
-	}
+	nuitest.Click(t, tt, "复制诊断信息…")
+	nuitest.Settle(tt)
 	var preview string
 	for _, x := range tt.Texts() {
 		if strings.HasPrefix(x, "Paddock diagnostics") {
@@ -82,13 +76,11 @@ func TestDiagnosticsSection(t *testing.T) {
 	if !tt.HasText(note) {
 		t.Fatalf("no %q: %q", note, tt.Texts())
 	}
-	tt.SetSize(1440, 900)
-	tt.Frame()
+	tt.Resize(1440, 900)
+	nuitest.Settle(tt)
 	diagShot(t, tt, 1440, "diag-preview-zh-1440", "")
-	if err := tt.Click("复制"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	nuitest.Click(t, tt, "复制")
+	nuitest.Settle(tt)
 	if tt.Clipboard() != preview {
 		t.Fatalf("copied %d characters, the preview has %d", len(tt.Clipboard()), len(preview))
 	}
@@ -103,9 +95,7 @@ func TestDiagnosticsOfAConversation(t *testing.T) {
 	diagHome(t)
 	a, tt := settingsAt(t, "/settings?section=storage", "zh", 1440, 1400)
 	a.Go("/settings?diagnose=4f2a9c1b7d3e")
-	for i := 0; i < 50 && !tt.HasText("这段对话的诊断信息"); i++ {
-		tt.Frame()
-	}
+	nuitest.Settle(tt)
 	if !tt.HasText("这段对话的诊断信息") {
 		t.Fatalf("no preview: %q", tt.Texts())
 	}
@@ -118,13 +108,13 @@ func clickSwitch(t *testing.T, tt *ui.Tester, name string) {
 	if !ok {
 		t.Fatalf("no switch %q", name)
 	}
-	tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
-	tt.Frame()
+	tt.ClickAt(ui.Point{X: sw.Bounds.X + sw.Bounds.W/2, Y: sw.Bounds.Y + sw.Bounds.H/2})
+	nuitest.Settle(tt)
 }
 
 // diagShot writes the tester's picture to $DIAG_SHOTS/<name>.png when
 // set; from is the text the picture starts a little above ("" for all).
-func diagShot(t *testing.T, tt *ui.Tester, w int, name, from string) {
+func diagShot(t *testing.T, tt *ui.Tester, w float32, name, from string) {
 	dir := os.Getenv("DIAG_SHOTS")
 	if dir == "" {
 		return
@@ -133,7 +123,7 @@ func diagShot(t *testing.T, tt *ui.Tester, w int, name, from string) {
 	var out image.Image = img
 	if from != "" {
 		if r, ok := tt.Find(from); ok {
-			s := float32(img.Bounds().Dx()) / float32(w)
+			s := float32(img.Bounds().Dx()) / w
 			y0 := int((r.Y - 60) * s)
 			out = img.SubImage(image.Rect(0, max(0, y0), img.Bounds().Dx(), min(img.Bounds().Dy(), y0+int(520*s))))
 		}

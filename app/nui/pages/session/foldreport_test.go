@@ -21,7 +21,7 @@ func TestFoldKeepsTheReport(t *testing.T) {
 		{ID: "a3", Kind: "agent", Text: "The rest when it is back."},
 	}
 	keep := make([]bool, len(items))
-	kept(items, &turn{head: 0, end: len(items)}, nil, keep)
+	kept(items, &turn{head: 0, end: len(items), keep: keep}, nil)
 	if keep[1] || keep[2] || keep[4] {
 		t.Errorf("kept a step or a line on the way: %v", keep)
 	}

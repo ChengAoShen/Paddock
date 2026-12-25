@@ -349,6 +349,8 @@ func (g *Gateway) Run(ctx context.Context, statePath string) {
 	}
 	next()
 	save := time.NewTicker(SaveEvery)
+	signIns := time.NewTicker(signInEvery)
+	defer signIns.Stop()
 	usage := time.NewTimer(g.untilUsage(pool.Now()))
 	warm := time.NewTimer(g.untilWarm(pool.Now(), time.Minute)) // warmup.go
 	defer save.Stop()
@@ -380,6 +382,8 @@ func (g *Gateway) Run(ctx context.Context, statePath string) {
 			_ = g.sticky.save()
 			g.Close()
 			return
+		case <-signIns.C:
+			g.followSignIns()
 		case <-save.C:
 			if err := g.saveState(statePath, true); err != nil {
 				g.log.Warn("saving state failed", "err", err)

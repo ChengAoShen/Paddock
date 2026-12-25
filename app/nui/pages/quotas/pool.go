@@ -5,11 +5,11 @@ import (
 	"net/url"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/quotaview"
 )
 
 // One pool, on the Hub: the agent sign-ins found on the network's other
@@ -50,7 +50,7 @@ const poolPrefs = "pool.offers"
 // promptOffers asks once, in a toast, about a sign-in newly found on
 // another machine: Add opens the confirmation, Not now is remembered.
 func promptOffers(a *nui.App, w *client.Workspace) {
-	if !quotaview.CanManage(w) || a.Toasting() {
+	if !nui.Can(w, "full") || a.Toasting() {
 		return
 	}
 	if _, ok := a.Backend().Source().(client.PoolImporter); !ok {
@@ -78,100 +78,96 @@ func promptOffers(a *nui.App, w *client.Workspace) {
 	}
 }
 
-// poolAsk is the confirmation of adding a sign-in to the pool.
-
 // otherMachines lists the sign-ins on other machines not in the pool,
-// each with the way to add it.
-func otherMachines(c *ui.Context, p *nui.Page, w *client.Workspace, full bool) {
-	offers := w.PoolOffers()
-	imp, canImport := p.App.Backend().Source().(client.PoolImporter)
-	if q := p.Query("pool"); q != "" && full && canImport {
-		for _, s := range offers {
-			if s.ID() == q && s.Copy {
-				pageStateOf(p.App).poolAsk.open, pageStateOf(p.App).poolAsk.s, pageStateOf(p.App).poolAsk.err = true, s, ""
-			}
-		}
-		p.Replace("/quotas")
-	}
-	if len(offers) == 0 {
-		return
-	}
-	k := nui.Tok(c)
-	ui.Column(c.Key("other-machines")).Gap(10).Shrink(0).Children(func() {
-		ui.Text(c, nui.T("On other machines, not in the pool")).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text)
-		for _, s := range offers {
-			vendor, logo := vendorOf(s.Kind)
-			nui.Glass(c, ui.Row(c.Key(s.ID())).Radius(nui.RCard).Padding(10, 14).Gap(12).AlignItems(ui.Center)).Children(func() {
-				nui.Mark(c, logo, vendor, 28)
-				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-					ui.Text(c, s.Account).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine()
-					ui.Text(c, vendor+" · "+s.Machine).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
-				})
-				if !full {
-					return
-				}
-				switch {
-				case s.Copy && canImport:
-					if nui.Btn(c, nui.T("Add to the pool"), "plus", nui.BtnDefault, nui.BtnSm).Clicked() {
-						pageStateOf(p.App).poolAsk.open, pageStateOf(p.App).poolAsk.s, pageStateOf(p.App).poolAsk.err = true, s, ""
-					}
-				case !s.Copy:
-					if nui.Btn(c, nui.T("Sign in on {0}", w.Hub.Name), "person.crop.circle", nui.BtnDefault, nui.BtnSm).Clicked() {
-						f := &pageStateOf(p.App).addForm
-						resetAdd(p.App)
-						f.app, f.vendor, f.way = p.App, s.Kind, "signin"
-						p.Go("/quotas?add=1")
-					}
-				}
-			})
-		}
-	})
+// each with the way to add it. ?pool=<id> (the toast's Add) opens one's
+// confirmation.
+func (p *page) otherMachines() {
+	k := nui.Tok()
+	_, canImport := p.App.Backend().Source().(client.PoolImporter)
+	offers := nui.PickList(p.Page, func(w *client.Workspace) []client.MachineSignIn { return w.PoolOffers() })
+	hub := nui.Pick(p.Page, func(w *client.Workspace) string { return w.Hub.Name })
 	if canImport {
-		poolDialog(c, p, imp, w.Hub.Name)
+		ui.Watch(func() string {
+			if !p.full() {
+				return ""
+			}
+			return p.Query("pool")
+		}, func(id, _ string) {
+			if id == "" {
+				return
+			}
+			for _, x := range offers.Peek() {
+				if x.ID() == id && x.Copy {
+					p.askPool(x, hub.Peek())
+				}
+			}
+			p.Replace("/quotas")
+		})
 	}
+	ui.Show(func() bool { return len(offers.Get()) > 0 }, func() {
+		ui.Column().Style(s.Gap(10), s.NoShrink(true)).Children(func() {
+			ui.Text(nui.T("On other machines, not in the pool")).Style(s.FontSize(nui.FSH2), s.FontWeight(600), s.TextColor(k.Text))
+			ui.For(offers, func(x client.MachineSignIn) string { return x.ID() }, func(x client.MachineSignIn) {
+				vendor, logo := vendorOf(x.Kind)
+				nui.Glass(ui.Row().Style(s.Radius(nui.RCard), s.Padding(10, 14), s.Gap(12), s.Align(s.Center))).Children(func() {
+					nui.Mark(logo, vendor, 28)
+					ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+						ui.Text(x.Account).Style(s.FontSize(nui.FSSm), s.FontWeight(600), s.TextColor(k.Text), s.SingleLine(true))
+						ui.Text(vendor+" · "+x.Machine).Style(s.FontSize(nui.FSXs), s.TextColor(k.Text3), s.SingleLine(true))
+					})
+					ui.Show(p.full, func() {
+						switch {
+						case !x.Copy:
+							nui.Btn(func() string { return nui.T("Sign in on {0}", hub.Get()) }, "person.crop.circle", nui.BtnDefault, nui.BtnSm).
+								OnClick(func() { p.Go("/quotas?add=" + x.Kind) })
+						case canImport:
+							nui.Btn(nui.T("Add to the pool"), "plus", nui.BtnDefault, nui.BtnSm).OnClick(func() { p.askPool(x, hub.Peek()) })
+						}
+					})
+				})
+			})
+		})
+	})
 }
 
-// poolDialog asks before a sign-in is copied to the Hub.
-func poolDialog(c *ui.Context, p *nui.Page, imp client.PoolImporter, hub string) {
-	if !pageStateOf(p.App).poolAsk.open {
-		return
-	}
-	k := nui.Tok(c)
-	s := pageStateOf(p.App).poolAsk.s
-	vendor, _ := vendorOf(s.Kind)
-	nui.SheetDialog(c, &pageStateOf(p.App).poolAsk.open, nui.T("Add to the pool"), 460, func() {
-		ui.Column(c).Gap(10).Children(func() {
-			ui.Text(c, nui.T("Paddock copies {0}'s {1} sign-in to {2} over the encrypted link. Agents on every machine can then use it.",
-				s.Machine, vendor, hub)).FontSize(nui.FSSm).TextColor(k.Text2).LineHeight(1.5)
-			if pageStateOf(p.App).poolAsk.err != "" {
-				nui.ErrorText(c, pageStateOf(p.App).poolAsk.err)
-			}
-		})
-	}, func() {
-		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-			pageStateOf(p.App).poolAsk.open = false
-		}
-		if nui.Btn(c, nui.T("Add"), "", nui.BtnPrimary, nui.BtnMd).Disabled(pageStateOf(p.App).poolAsk.busy).Clicked() && !pageStateOf(p.App).poolAsk.busy {
-			pageStateOf(p.App).poolAsk.busy, pageStateOf(p.App).poolAsk.err = true, ""
-			go func() {
+// askPool asks before a sign-in is copied to the Hub.
+func (p *page) askPool(x client.MachineSignIn, hub string) {
+	imp := p.App.Backend().Source().(client.PoolImporter)
+	vendor, _ := vendorOf(x.Kind)
+	p.OpenDialog(func(open *ui.Signal[bool]) {
+		busy, failed := ui.NewSignal(false), ui.NewSignal("")
+		add := func() {
+			busy.Set(true)
+			failed.Set("")
+			p.App.Background(func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-				res, err := imp.ImportSignIn(ctx, s)
+				res, err := imp.ImportSignIn(ctx, x)
 				cancel()
 				p.App.Update(func() {
-					pageStateOf(p.App).poolAsk.busy = false
+					busy.Set(false)
 					if err != nil {
-						pageStateOf(p.App).poolAsk.err = nui.ErrText(err)
+						failed.Set(nui.ErrText(err))
 						return
 					}
-					pageStateOf(p.App).poolAsk.open = false
+					open.Set(false)
 					if res != nil && res.Restart {
 						p.App.Toast(nui.T("Restart Paddock on {0} to use it", hub))
 					} else {
-						p.App.Toast(nui.T("Added {0} to the pool", s.Account))
+						p.App.Toast(nui.T("Added {0} to the pool", x.Account))
 					}
 					p.App.Refresh()
 				})
-			}()
+			})
 		}
-	}, nui.Busy(pageStateOf(p.App).poolAsk.busy))
+		nui.Modal(open, nui.T("Add to the pool"), 460, func(func()) {
+			ui.Column().Style(s.Gap(10)).Children(func() {
+				ui.Text(nui.T("Paddock copies {0}'s {1} sign-in to {2} over the encrypted link. Agents on every machine can then use it.",
+					x.Machine, vendor, hub)).Style(s.FontSize(nui.FSSm), s.TextColor(nui.Tok().Text2), s.LineHeight(1.5))
+				ui.Show(func() bool { return failed.Get() != "" }, func() { nui.ErrorText(failed) })
+			})
+		}, func(done func()) {
+			nui.Btn(nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).OnClick(done)
+			nui.Btn(nui.T("Add"), "", nui.BtnPrimary, nui.BtnMd).Disabled(busy).OnClick(add)
+		}, nui.Busy(busy))
+	})
 }

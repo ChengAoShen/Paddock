@@ -28,38 +28,6 @@ func whyOf(r client.RouteEntry) string {
 	return why
 }
 
-// whyInLog is whyOf for the log's table, whose other columns name the
-// tier, the model and the account: only the tier's signals and why that
-// account.
-func whyInLog(r client.RouteEntry) string {
-	dc := r.DecisionCode
-	if dc == nil {
-		return whyOf(r)
-	}
-	var parts []string
-	if len(r.TierCodes) > 0 {
-		parts = append(parts, signalsText(r.TierCodes))
-	} else if w := groupWhat[dc.Group]; w != "" && r.Tier == "" {
-		parts = append(parts, nui.T(w))
-	}
-	if w := accountWhy(dc.Why); w != "" {
-		parts = append(parts, w)
-	}
-	sep := "; "
-	if nui.Lang() == "zh" {
-		sep = "；"
-	}
-	return strings.Join(parts, sep)
-}
-
-// tierWhy is a tier's signals, for its chip's tooltip.
-func tierWhy(r client.RouteEntry) string {
-	if len(r.TierCodes) > 0 {
-		return signalsText(r.TierCodes)
-	}
-	return r.TierReason
-}
-
 // reasonOf is r's Reason: from its codes, else its words.
 func reasonOf(r client.RouteEntry) string {
 	if len(r.ReasonCodes) == 0 {
@@ -189,7 +157,7 @@ func decisionText(r client.RouteEntry, dc *client.DecisionCode) string {
 	case groupWhat[dc.Group] != "":
 		head = nui.T(groupWhat[dc.Group])
 	default:
-		head = "group/" + dc.Group
+		head = dc.Group
 	}
 	why := accountWhy(dc.Why)
 	to := dc.Model

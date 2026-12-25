@@ -6,6 +6,7 @@
 //
 //	go run ./site/tools/catalog                  make the catalog from data/
 //	go run ./site/tools/catalog -refresh         refresh the facts first (GITHUB_TOKEN; without it a dry run)
+//	go run ./site/tools/catalog -avatars         fetch every owner's avatar again (no token)
 //	go run ./site/tools/catalog -accept REPO...  move reviewed pins, then make the catalog
 //
 // The lists (data/curated_skills.json, data/curated_mcp.json) came from the
@@ -41,6 +42,7 @@ import (
 
 type config struct {
 	in, here, out, sample, prev, report string
+	icons                               string // the app's avatars ("" for none)
 	today                               string // YYYY-MM-DD, UTC
 }
 
@@ -52,6 +54,8 @@ func main() {
 	flag.StringVar(&cfg.sample, "sample", "app/client/sample/sample_catalog.json", "the app's sample copy (\"\" for none)")
 	flag.StringVar(&cfg.prev, "previous", "", "the catalog this one replaces (default: the one at -out), for the dates items were added")
 	flag.StringVar(&cfg.report, "report", "site/tools/catalog/REPORT.md", "where a refresh writes its report")
+	flag.StringVar(&cfg.icons, "icons", "app/nui/pages/library/icons", "the app's avatars of the entries' owners (\"\" for none)")
+	avatars := flag.Bool("avatars", false, "fetch every owner's avatar again; else a refresh fetches the ones missing")
 	refresh := flag.Bool("refresh", false, "refresh stars, dates, archived and heads from GitHub first (GITHUB_TOKEN; without it a dry run)")
 	dry := flag.Bool("dry", false, "with -refresh: say what it would ask, ask nothing, change nothing")
 	accept := flag.Bool("accept", false, "move the pins of the entries named after the flags (owner/repo[@sha], a server's name) to what the last refresh reported")
@@ -85,6 +89,8 @@ func main() {
 			f = newFetcher(liveEndpoints, token)
 		}
 		err = runRefresh(cfg, f, acc, os.Stdout)
+	case *avatars:
+		err = fetchAvatars(cfg, avatarBase, true, os.Stdout)
 	case *accept:
 		err = runAccept(cfg, flag.Args(), os.Stdout)
 	default:
@@ -218,6 +224,7 @@ type override struct {
 	Args    []string               `json:"args,omitempty"`
 	URL     string                 `json:"url,omitempty"`
 	Page    string                 `json:"page,omitempty"` // the page it opens, when the data has none
+	Icon    string                 `json:"icon,omitempty"` // the GitHub owner whose avatar it shows, when it has no repository
 	Params  []library.CatalogParam `json:"params,omitempty"`
 	Manual  bool                   `json:"manual,omitempty"` // no command to install with
 	Caveat  library.Words          `json:"caveat,omitzero"`
@@ -440,6 +447,7 @@ func (g *gen) serverItem(s server, names map[string]bool) (library.CatalogItem, 
 	if it.URL == "" {
 		it.URL = o.Page
 	}
+	it.Icon = o.Icon
 	if s.Pin != nil {
 		it.Install.Commit = s.Pin.Commit
 	}

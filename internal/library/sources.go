@@ -208,14 +208,17 @@ type MCPEntry struct {
 	// here it did not reach, and why.
 	Agents []string `json:"agents,omitempty"`
 	Missed []Miss   `json:"missed,omitempty"`
+	// NeedsKey are the variables it wants that have no value on this
+	// machine (their names, never a value).
+	NeedsKey []string `json:"needs_key,omitempty"`
 }
 
 // Miss is a program a server or skill did not reach.
 type Miss struct {
 	Agent string `json:"agent"`
 	// Why: "own" (it has one of its own by that name, left as it is),
-	// "unsupported" (no place for MCP servers, or skills, in it), or
-	// "pending" (not synced since it was installed or the item changed).
+	// "unsupported" (no place for MCP servers, or skills, in it), "off"
+	// (the server is switched off for it, switches.go), or "pending" (not synced since it was installed or the item changed).
 	Why string `json:"why"`
 }
 
@@ -282,6 +285,8 @@ func List(e agentcfg.Env) (*Listing, error) {
 			switch {
 			case kind == "mcp" && f.MCP == "" || kind == "skill" && f.Skills == "":
 				miss = append(miss, Miss{Agent: a.ID, Why: "unsupported"})
+			case kind == "mcp" && slices.Contains(l.Off[name], a.ID):
+				miss = append(miss, Miss{Agent: a.ID, Why: "off"})
 			case g != nil && slices.Contains(g.Own, kind+":"+name):
 				miss = append(miss, Miss{Agent: a.ID, Why: "own"})
 			default:
@@ -293,7 +298,7 @@ func List(e agentcfg.Env) (*Listing, error) {
 	}
 	out.InstructionsIn = gaveTo(func(g *given) bool { return g.Instructions != "" })
 	for _, n := range sortedKeys(l.Servers) {
-		m := MCPEntry{Name: n, Server: masked(l.Servers[n]), Runs: commandLine(masked(l.Servers[n]))}
+		m := MCPEntry{Name: n, Server: masked(l.Servers[n]), Runs: commandLine(masked(l.Servers[n])), NeedsKey: needsKey(e, l.Servers[n])}
 		m.Agents, m.Missed = reach("mcp", n, gaveTo(func(g *given) bool { return slices.Contains(g.MCP, n) }))
 		if p, ok := src.MCP[n]; ok {
 			m.Source = &p
@@ -369,6 +374,9 @@ func Remove(e agentcfg.Env, kind, name string) error {
 		_ = d.Delete("servers", name)
 		_ = d.Delete("mcpServers", name)
 		if err := edit.WriteAtomic(p, d.Bytes()); err != nil {
+			return err
+		}
+		if err := forgetOff(dir, name); err != nil {
 			return err
 		}
 		delete(src.MCP, name)

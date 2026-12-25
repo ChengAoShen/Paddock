@@ -1,27 +1,18 @@
 package newmenu
 
 import (
-	"context"
 	"testing"
 
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 func templatesApp(t *testing.T) (*nui.App, *client.Workspace) {
 	t.Helper()
-	m := sample.New(false)
-	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
-	t.Cleanup(a.Close)
-	w, err := m.Workspace(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return a, w
+	a, _ := nuitest.App(t, sample.New(false), "en", "/settings")
+	return a, a.Workspace()
 }
 
 // A team saved (from the Graph) is listed, renamed and deleted, each
@@ -77,17 +68,15 @@ func TestTemplateStoreRoundTrip(t *testing.T) {
 	}
 }
 
-// The template area: the four ready-made templates, the saved ones, the
-// shared ones and a way to paste one, in the general "＋ New" menu too
-// (not only the Graph's).
+// The Graph's template area: the four ready-made templates, the saved ones,
+// the shared ones and a way to paste one.
 func TestTemplateArea(t *testing.T) {
-	a, w := templatesApp(t)
+	a, _ := templatesApp(t)
 	SaveTemplate(a, "Mine", []TemplateAgent{{Member: client.Member{Program: "codex"}}, {Member: client.Member{Program: "claude"}}}, nil)
-	s := &Menu{open: true}
-	rows := s.rows(pageOf(a), w)
-	keys := map[string]row{}
+	rows := newMenu(pageOf(t, a), nui.NewAt{}, Hooks{Put: func([]client.Draft, bool) {}}, func() {}).rows()
+	keys := map[string]Row{}
 	for _, r := range rows {
-		keys[r.key] = r
+		keys[r.Key] = r
 	}
 	for _, b := range Builtins {
 		if _, ok := keys["tpl:"+b.Key]; !ok {

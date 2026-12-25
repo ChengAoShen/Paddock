@@ -63,6 +63,7 @@ jobs:
             site/tools/catalog/data/
             site/tools/catalog/REPORT.md
             app/client/sample_catalog.json
+            app/nui/pages/library/icons/
 
   pull-request:
     needs: refresh
@@ -89,7 +90,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -C "$BRANCH"
-          git add site/catalog/v1.json site/catalog/v1.meta.json site/tools/catalog/data site/tools/catalog/REPORT.md app/client/sample_catalog.json
+          git add site/catalog/v1.json site/catalog/v1.meta.json site/tools/catalog/data site/tools/catalog/REPORT.md app/client/sample_catalog.json app/nui/pages/library/icons
           git commit -q -m "catalog: weekly refresh"
           git push --force origin "HEAD:refs/heads/$BRANCH"
           head -c 60000 site/tools/catalog/REPORT.md > "$RUNNER_TEMP/body.md"

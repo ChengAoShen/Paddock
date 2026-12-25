@@ -142,7 +142,7 @@ func TestTierRefusedGoesOnToATierWithRoom(t *testing.T) {
 }
 
 // Nothing serves any tier, nor any automatic group (no account in the
-// pool): the request fails 404, and that failure is a route row like any
+// pool): the request fails 400 (Claude Code shows its words), and that failure is a route row like any
 // other.
 func TestEmptyTiersFailInTheLog(t *testing.T) {
 	cfg := &config.Config{Sticky: new(bool), Groups: []config.Group{
@@ -158,23 +158,23 @@ func TestEmptyTiersFailInTheLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if resp.StatusCode != 404 {
-		t.Fatalf("status %d, want 404", resp.StatusCode)
+	if resp.StatusCode != 400 {
+		t.Fatalf("status %d, want 400", resp.StatusCode)
 	}
 	rs := g.Routes()
 	if len(rs) != 1 {
 		t.Fatalf("%d route rows, want 1", len(rs))
 	}
 	e := rs[0]
-	if e.Status != 404 || e.Group != "auto" || e.Tier != TierHeavy || e.Session != "s1" || e.Reason == "" ||
+	if e.Status != 400 || e.Group != "auto" || e.Tier != TierHeavy || e.Session != "s1" || e.Reason == "" ||
 		!strings.Contains(e.TierFallback, "nor does any other") {
 		t.Errorf("route row %+v", e)
 	}
 	// so is a model nothing serves
-	if c, _ := do(t, "POST", gw.URL+"/v1/messages", `{"model":"x/y","max_tokens":10,"messages":`+hi+`}`); c != 404 {
+	if c, _ := do(t, "POST", gw.URL+"/v1/messages", `{"model":"x/y","max_tokens":10,"messages":`+hi+`}`); c != 400 {
 		t.Fatalf("status %d", c)
 	}
-	if e := g.Routes()[0]; e.Model != "x/y" || e.Status != 404 || e.Tier != "" {
+	if e := g.Routes()[0]; e.Model != "x/y" || e.Status != 400 || e.Tier != "" {
 		t.Errorf("route row %+v", e)
 	}
 }

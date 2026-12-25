@@ -42,6 +42,9 @@ type Account struct {
 	CostUSD    float64 `json:"cost_usd"`
 	CostCNY    float64 `json:"cost_cny"`
 	Error      string  `json:"error,omitempty"`
+	// Offers are the models this account may use, where the accounts of a
+	// provider differ (Claude); nil when nothing says.
+	Offers []string `json:"offers,omitempty"`
 	// What the plan offers beyond its models: the models whose 1M context
 	// it includes (Long) or has on usage credits (LongCredits), and those
 	// with fast mode, which FastNote qualifies (on usage credits).

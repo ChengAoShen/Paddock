@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -25,18 +26,19 @@ const PhonesPath = "/devices?area=phones"
 
 // pairState is the pairing code shown, one per App.
 type pairState struct {
-	perm      string // what the next code gives: full, approve or view
-	offer     *PairingOffer
-	err       string
-	busy      bool
-	known     map[string]bool // the devices paired when the code was made
-	how       bool            // How to pair's popover is open
-	compat    bool            // the long code shows, for phones before 0.0.8
-	resetting bool            // a new code comes after Paired with
-	pairedAt  time.Time       // when Paired with showed: its check draws from then
-	// seenBuild is the desktop window's frame (App.builds) that last built
-	// the code: one not built in the frame before was opened again.
-	seenBuild int
+	perm   *ui.Signal[string] // what the next code gives: full, approve or view
+	offer  *ui.Signal[*PairingOffer]
+	err    *ui.Signal[string]
+	busy   *ui.Signal[bool]
+	known  map[string]bool  // the devices paired when the code was made
+	compat *ui.Signal[bool] // the long code shows, for phones before 0.0.8
+	phone  phonePairing     // pair_card.go: a phone pairing itself with a Hub
+}
+
+func (p *pairState) init() {
+	p.perm, p.offer, p.err = ui.NewSignal("full"), ui.NewSignal[*PairingOffer](nil), ui.NewSignal("")
+	p.busy, p.compat = ui.NewSignal(false), ui.NewSignal(false)
+	p.phone.init()
 }
 
 // PairedPhones counts the phones paired with the Hub.
@@ -72,13 +74,11 @@ func (a *App) CanPairPhone() (ok bool, why string) {
 // newPairingCode asks the backend for a code giving the chosen permission.
 func (a *App) newPairingCode() {
 	dp, ok := a.b.(DevicePairing)
-	if !ok || a.pair.busy {
+	if !ok || a.pair.busy.Peek() {
 		return
 	}
-	if a.pair.perm == "" {
-		a.pair.perm = "full"
-	}
-	a.pair.busy, a.pair.err = true, ""
+	a.pair.busy.Set(true)
+	a.pair.err.Set("")
 	known := map[string]bool{}
 	if w := a.Workspace(); w != nil {
 		for _, d := range w.Devices {
@@ -87,23 +87,24 @@ func (a *App) newPairingCode() {
 			}
 		}
 	}
-	perm := a.pair.perm
+	perm := a.pair.perm.Peek()
 	run := func() {
 		off, err := dp.CreatePairingOffer(perm)
 		a.Update(func() {
-			a.pair.busy = false
+			a.pair.busy.Set(false)
 			if err != nil {
-				a.pair.err = ErrText(err)
+				a.pair.err.Set(ErrText(err))
 				return
 			}
-			a.pair.offer, a.pair.known = off, known
+			a.pair.known = known
+			a.pair.offer.Set(off)
 		})
 	}
-	if a.opts.Sync || SyncReads {
+	if SyncReads {
 		run()
 		return
 	}
-	go run()
+	a.Background(run)
 }
 
 // PairErrText is a phone's failed pairing in words: one that could not
@@ -141,17 +142,18 @@ func (a *App) PairFailed(err error, hub string, retry func()) {
 // palette, the empty Board, onboarding).
 func (a *App) OpenPairPhone() { a.Go(PhonesPath) }
 
-// newlyPaired is the device paired since the code was made, if any.
-func (a *App) newlyPaired(w *client.Workspace) *client.Device {
+// newlyPaired is the name of the device paired since the code was made, if
+// any.
+func (a *App) newlyPaired(w *client.Workspace) (name string, ok bool) {
 	if w == nil || a.pair.known == nil {
-		return nil
+		return "", false
 	}
-	for i, d := range w.Devices {
+	for _, d := range w.Devices {
 		if d.Perm != "" && !d.Revoked && !a.pair.known[d.ID] {
-			return &w.Devices[i]
+			return d.Name, true
 		}
 	}
-	return nil
+	return "", false
 }
 
 // permMeaning says what a pairing's permission lets the phone do.
@@ -188,151 +190,150 @@ func countdownAt(expires time.Time) func(now time.Time) (string, time.Duration) 
 // on screen shows Refresh: nothing asks the Hub for codes while the page
 // sits open. One that ran out while the block was away (another page) is
 // renewed as the block shows again: the person came back for a code.
-func (a *App) PairBlock(c *ui.Context) {
-	k := Tok(c)
-	w := a.Workspace()
-	ok, why := a.CanPairPhone()
-	if !ok && why == "" {
-		return
-	}
+func (a *App) PairBlock(p *Page) {
+	c := ui.Current()
+	k := Tok()
 	st := &a.pair
-	hubName := ""
-	joined := w != nil && w.Source == "hub"
-	if w != nil {
-		hubName = w.Hub.Name
-	}
-	Card(c).Padding(18, 20).Gap(10).MinWidth(0).Children(func() {
-		if !ok {
-			ui.Text(c, why).FontSize(FSSm).TextColor(k.Text2)
+	ui.DynamicOn(func() string {
+		ok, why := a.CanPairPhone()
+		if ok {
+			return "ok"
+		}
+		return why
+	}, func(why string) {
+		if why == "" {
 			return
 		}
-		paired := a.newlyPaired(w)
-		back := st.seenBuild != a.builds-1
-		st.seenBuild = a.builds
-		expired := st.offer != nil && !time.Now().Before(st.offer.Expires)
-		if paired == nil && !st.busy && st.err == "" && (st.offer == nil || expired && back) {
-			a.newPairingCode()
-		}
-		look := PairWaiting
-		switch {
-		case paired != nil:
-			look = PairDone
-			if st.pairedAt.IsZero() {
-				st.pairedAt = c.Now()
+		Card().Style(style.Padding(18, 20), style.Gap(10), style.MinWidth(0)).Children(func() {
+			if why != "ok" {
+				Note(why)
+				return
 			}
-		case st.offer != nil && time.Now().Before(st.offer.Expires):
-			look = PairLive
-			// One frame as it runs out, for Refresh; the countdown till
-			// then moves as a drawing (TickText), not as frames.
-			c.After(time.Until(st.offer.Expires) + 10*time.Millisecond)
-		case st.offer != nil && !st.busy:
-			look = PairExpired
-		}
-		if paired == nil {
-			st.pairedAt = time.Time{}
-		}
-		url := st.code()
-		ui.Box(c).Size(pairDisc, pairDisc).Shrink(0).AlignSelf(ui.Center).Margin(4, 0, 4, 0).Children(func() {
-			PairCode(c, url, look, st.pairedAt, pairDisc)
-			if look == PairExpired {
-				ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Children(func() {
-					if Btn(c, T("Refresh"), "arrow.uturn.backward", BtnPrimary, BtnMd).Clicked() {
+			hub := Pick(p, func(w *client.Workspace) string { return w.Hub.Name })
+			joined := Pick(p, func(w *client.Workspace) bool { return w.Source == "hub" })
+			relay := func() bool { off := st.offer.Get(); return off == nil || off.Relay != "" }
+
+			// now moves only as a code runs out; till then the countdown
+			// moves as a drawing (TickText).
+			now := ui.NewSignal(c.Now())
+			ui.Watch(st.offer.Get, func(off, _ *PairingOffer) {
+				now.Set(c.Now())
+				if off != nil {
+					ui.OnCleanup(c.After(off.Expires.Sub(c.Now())+10*time.Millisecond, func() { now.Set(c.Now()) }))
+				}
+			})
+			paired := ui.NewMemo(func() string {
+				st.offer.Get() // known changes with it
+				name, _ := a.newlyPaired(p.Workspace())
+				return name
+			})
+			look := ui.NewMemo(func() PairLook {
+				off := st.offer.Get()
+				switch {
+				case paired.Get() != "":
+					return PairDone
+				case off != nil && now.Get().Before(off.Expires):
+					return PairLive
+				case off != nil && !st.busy.Get():
+					return PairExpired
+				}
+				return PairWaiting
+			})
+			// Shown, or shown again: a code, when there is none that lives.
+			ui.Watch(p.Route.Active, func(on, _ bool) {
+				if off := st.offer.Peek(); on && paired.Peek() == "" && st.err.Peek() == "" && (off == nil || !c.Now().Before(off.Expires)) {
+					a.newPairingCode()
+				}
+			})
+			// Paired: a check and who for a moment, then a new code.
+			since := ui.NewSignal(time.Time{})
+			ui.Watch(paired.Get, func(name, _ string) {
+				if name == "" {
+					since.Set(time.Time{})
+					return
+				}
+				since.Set(c.Now())
+				ui.OnCleanup(c.After(4*time.Second, a.newPairingCode))
+			})
+
+			ui.Box().Style(style.Width(pairDisc), style.Height(pairDisc), style.NoShrink(true), style.AlignSelf(style.Center), style.Margin(4, 0, 4, 0)).Children(func() {
+				PairCode(st.code, look.Get, since.Get, pairDisc)
+				ui.Show(func() bool { return look.Get() == PairExpired }, func() {
+					ui.Box().Style(fillAll, style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+						Btn(T("Refresh"), "arrow.uturn.backward", BtnPrimary, BtnMd).OnClick(a.newPairingCode)
+					})
+				})
+			})
+			ui.Show(func() bool { return paired.Get() != "" }, func() {
+				ui.Text(func() string { return T("Paired with {0}", paired.Get()) }).Style(style.FontWeight(600), style.TextColor(k.GreenFG), style.AlignSelf(style.Center))
+			}, func() {
+				center := style.AlignSelf(style.Center)
+				Note(func() string {
+					if joined.Get() {
+						return T("Scan to pair with {0}", hub.Get())
+					}
+					return T("Scan with the Paddock app")
+				}).Style(style.TextColor(k.Text), center)
+				shownText(st.err.Get, func() ui.Element { return ErrorText(st.err) })
+				// The one warning: from away it will not work.
+				ui.Show(func() bool { return !relay() }, func() {
+					warn := func(say string) ui.Element {
+						return Note(func() string { return T(say, hub.Get()) }).Style(style.TextColor(k.OrangeFG), style.TextAlign(style.Center))
+					}
+					ui.Show(joined, func() {
+						warn("The phone must be on the same network as {0} · Turn on the relay on {0} to pair from another network").Style(center)
+					}, func() {
+						ui.Row().Style(style.Gap(6), style.Align(style.Center), center).Children(func() {
+							warn("The phone must be on the same network as {0}")
+							Btn(T("Turn on the relay"), "", BtnGhost, BtnSm).OnClick(func() { a.Go("/settings") })
+						})
+					})
+				})
+				ui.Row().Style(style.Gap(8), style.Align(style.Center), center).Children(func() {
+					var opts []Option
+					for _, pm := range [][2]string{{"full", "Full"}, {"approve", "Approve"}, {"view", "View only"}} {
+						opts = append(opts, Option{Value: pm[0], Label: T(pm[1]), Hint: T(permMeaning[pm[0]])})
+					}
+					Dropdown(st.perm, opts, DropdownOpts{Small: true}, func(v string) {
+						st.perm.Set(v)
 						a.newPairingCode()
-					}
+					})
+					ui.DynamicOn(st.offer.Get, func(off *PairingOffer) {
+						if off == nil {
+							return
+						}
+						IconBtn("link", T("Copy the link"), 14).OnClick(func() {
+							c.WriteClipboard(st.code())
+							a.Toast(T("Copied"))
+						})
+						TickText(FSXs, k.Text3, Mono, countdownAt(off.Expires))
+					})
+					IconBtn("arrow.uturn.backward", T("New code"), 12).Disabled(st.busy).OnClick(a.newPairingCode)
 				})
-			}
-		})
-		if paired != nil {
-			ui.Text(c, T("Paired with {0}", paired.Name)).FontWeight(600).TextColor(k.GreenFG).AlignSelf(ui.Center)
-			if !st.resetting {
-				st.resetting = true
-				reset := func() { st.resetting = false; a.newPairingCode() }
-				if a.opts.Sync || SyncReads {
-					return // tests reset by hand
-				}
-				time.AfterFunc(4*time.Second, func() { a.Update(reset) })
-			}
-			return
-		}
-		line := T("Scan with the Paddock app")
-		if joined {
-			line = T("Scan to pair with {0}", hubName)
-		}
-		ui.Text(c, line).FontSize(FSSm).TextColor(k.Text).AlignSelf(ui.Center)
-		if st.err != "" {
-			ErrorText(c, st.err)
-		}
-		if off := st.offer; off != nil && off.Relay == "" {
-			// The one warning: from away it will not work.
-			if joined {
-				ui.Text(c, T("The phone must be on the same network as {0} · Turn on the relay on {0} to pair from another network", hubName)).FontSize(FSSm).TextColor(k.OrangeFG).TextAlign(ui.Center).AlignSelf(ui.Center)
-			} else {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).AlignSelf(ui.Center).Children(func() {
-					ui.Text(c, T("The phone must be on the same network as {0}", hubName)).FontSize(FSSm).TextColor(k.OrangeFG)
-					if Btn(c, T("Turn on the relay"), "", BtnGhost, BtnSm).Clicked() {
-						a.Go("/settings")
-					}
+				ui.Show(func() bool { off := st.offer.Get(); return off != nil && off.Short != "" }, func() {
+					// Phones before 0.0.8 read only the long code.
+					Btn(func() string {
+						if st.compat.Get() {
+							return T("Show the short code")
+						}
+						return T("Older Paddock on the phone? Show the compatibility code")
+					}, "", BtnGhost, BtnSm).Style(center).OnClick(func() { flip(st.compat) })
 				})
-			}
-		}
-		ui.Row(c).Gap(8).AlignItems(ui.Center).AlignSelf(ui.Center).Children(func() {
-			if st.perm == "" {
-				st.perm = "full"
-			}
-			var opts []Option
-			for _, pm := range [][2]string{{"full", "Full"}, {"approve", "Approve"}, {"view", "View only"}} {
-				opts = append(opts, Option{Value: pm[0], Label: T(pm[1]), Hint: T(permMeaning[pm[0]])})
-			}
-			if Dropdown(c, &st.perm, opts, DropdownOpts{Small: true}).Changed() {
-				a.newPairingCode()
-			}
-			if off := st.offer; off != nil && IconBtn(c, "link", T("Copy the link"), 14).Clicked() {
-				c.WriteClipboard(st.code())
-				a.Toast(T("Copied"))
-			}
-			if off := st.offer; off != nil {
-				TickText(c, FSXs, k.Text3, Mono, countdownAt(off.Expires))
-			}
-			if IconBtn(c, "arrow.uturn.backward", T("New code"), 12).Clicked() && !st.busy {
-				a.newPairingCode()
-			}
-		})
-		if off := st.offer; off != nil && off.Short != "" {
-			// Phones before 0.0.8 read only the long code.
-			label := T("Older Paddock on the phone? Show the compatibility code")
-			if st.compat {
-				label = T("Show the short code")
-			}
-			if Btn(c, label, "", BtnGhost, BtnSm).AlignSelf(ui.Center).Clicked() {
-				st.compat = !st.compat
-			}
-		}
-		// The steps float by the button (SPEC §0.3): the code above stays put.
-		how := ui.ButtonBase(c).Gap(4).Justify(ui.Start).AlignSelf(ui.Center).Label(T("How to pair"))
-		how.Children(func() {
-			Icon(c, "suggest", 11).TextColor(k.Text3)
-			ui.Text(c, T("How to pair")).FontSize(FSXs).TextColor(k.Text3)
-		})
-		if how.Clicked() {
-			st.how = !st.how
-		}
-		// Closed once the button scrolls out of view or was not shown (the
-		// page was left), as kit.Popover does.
-		if r := how.Bounds(); st.how && (r.W == 0 && r.H == 0 || !how.InView()) {
-			st.how = false
-		}
-		ui.PopoverBase(c, how, &st.how, func(panel ui.Element) {
-			panel.AttachTo(how, ui.AnchorBottom, ui.AnchorTop).AttachEdgeMargin(8).MarginTop(6).
-				Width(300).Padding(12, 14).Gap(4).Radius(RTile).Clip().
-				Background(k.FrostBG.Over(k.SheetBG)).Border(1, k.FrostBorder).
-				Shadow(0, 16, 40, 0, ui.RGBA(30, 40, 80, .18))
-			panel.Children(func() {
-				for i, s := range []string{"Install Paddock on your phone", "Open it and tap Scan code", "Point it at this code"} {
-					ui.Text(c.Key(s), fmt.Sprint(i+1)+". "+T(s)).FontSize(FSXs).TextColor(k.Text2)
-				}
-				if off := st.offer; off != nil && off.Relay != "" {
-					ui.Text(c, T("On another network, the phone connects through the end-to-end encrypted relay.")).FontSize(FSXs).TextColor(k.Text3).Wrap()
-				}
+				// The steps float by the button (SPEC §0.3): the code above
+				// stays put.
+				open := ui.NewSignal(false)
+				how := ui.ButtonBase().Style(style.Gap(4), center, style.FontSize(FSXs), style.TextColor(k.Text3)).Label(T("How to pair")).Children(func() {
+					Icon("suggest", 11)
+					ui.Text(T("How to pair"))
+				}).OnClick(func() { flip(open) })
+				Popover(how, open, PopoverOpts{Width: 300, Align: style.Center}, func(func()) {
+					for i, step := range []string{"Install Paddock on your phone", "Open it and tap Scan code", "Point it at this code"} {
+						ui.Text(fmt.Sprint(i+1) + ". " + T(step)).Style(style.FontSize(FSXs))
+					}
+					ui.Show(func() bool { return st.offer.Get() != nil && relay() }, func() {
+						Faint(T("On another network, the phone connects through the end-to-end encrypted relay."))
+					})
+				})
 			})
 		})
 	})
@@ -341,50 +342,47 @@ func (a *App) PairBlock(c *ui.Context) {
 // code is the link the code shows: the short one unless the compatibility
 // code was asked for (or the Hub makes no short one).
 func (st *pairState) code() string {
+	off := st.offer.Get()
 	switch {
-	case st.offer == nil:
+	case off == nil:
 		return ""
-	case st.offer.Short != "" && !st.compat:
-		return st.offer.Short
+	case off.Short != "" && !st.compat.Get():
+		return off.Short
 	}
-	return st.offer.URL
+	return off.URL
 }
 
 // pairPhoneButton is the top bar's phone button: Devices › Phones from any
 // page. Once a phone is paired and the person hid it (Devices › Phones),
 // it goes.
-func (a *App) pairPhoneButton(c *ui.Context, k *Tokens, w *client.Workspace) {
-	if ok, _ := a.CanPairPhone(); !ok {
-		return
-	}
-	if a.settings.PairButtonOff && PairedPhones(w) > 0 {
-		return
-	}
-	b := Frost(c, ui.ButtonBase(c).Size(34, 30).Radius(15).Center().Shrink(0)).Label(T("Pair your phone")).Tooltip(T("Pair your phone"))
-	b.TextColor(k.Text)
-	if b.Hovered() {
-		b.Background(k.SegOn)
-	}
-	b.Children(func() { Icon(c, "qrcode", 16) })
-	if b.Clicked() {
-		a.OpenPairPhone()
-	}
+func (a *App) pairPhoneButton() {
+	k := Tok()
+	ui.Show(func() bool {
+		ok, _ := a.CanPairPhone()
+		return ok && !(a.Settings().PairButtonOff && PairedPhones(a.Workspace()) > 0)
+	}, func() {
+		Frost(ui.ButtonBase().Style(style.Width(34), style.Height(30), style.Radius(15), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))).
+			Style(style.TextColor(k.Text), style.Hover(style.Background(k.SegOn))).Label(T("Pair your phone")).Tooltip(T("Pair your phone")).
+			Children(func() { Icon("qrcode", 16) }).OnClick(a.OpenPairPhone)
+	})
 }
 
 // HidePairButton is the line under the paired phones that takes the top
 // bar's button away, once one is paired, and brings it back.
-func (a *App) HidePairButton(c *ui.Context) {
-	if PairedPhones(a.Workspace()) == 0 {
-		return
-	}
-	if a.settings.PairButtonOff {
-		if Btn(c, T("Show the phone button in the top bar"), "", BtnGhost, BtnSm).Clicked() {
-			a.SaveSettings(func(s *Settings) { s.PairButtonOff = false })
-		}
-		return
-	}
-	if Btn(c, T("Hide the phone button in the top bar"), "", BtnGhost, BtnSm).Clicked() {
-		a.SaveSettings(func(s *Settings) { s.PairButtonOff = true })
-		a.Toast(T("Hidden. Show it again in Devices › Phones."))
-	}
+func (a *App) HidePairButton() {
+	ui.Show(func() bool { return PairedPhones(a.Workspace()) > 0 }, func() {
+		off := func() bool { return a.Settings().PairButtonOff }
+		Btn(func() string {
+			if off() {
+				return T("Show the phone button in the top bar")
+			}
+			return T("Hide the phone button in the top bar")
+		}, "", BtnGhost, BtnSm).OnClick(func() {
+			hide := !off()
+			a.SaveSettings(func(s *Settings) { s.PairButtonOff = hide })
+			if hide {
+				a.Toast(T("Hidden. Show it again in Devices › Phones."))
+			}
+		})
+	})
 }

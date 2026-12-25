@@ -23,24 +23,18 @@ import (
 // agent and then says it did.
 func TestReviewByAnotherAgent(t *testing.T) {
 	a, m := newApp(t, "/session/a-lead", false) // Claude Code, of a team with Codex and others
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
-	// A Claude Code conversation's ⋯ has no Codex group: the sheet opens
-	// from the Changes panel's Review (TestReviewButtonsAndRule).
-	openReview(stateOf(a, "a-lead"), detail(t, m, "a-lead"), a.Workspace(), false)
-	tt.Frame()
+	menu(t, tt, "More", "Review…") // every program's (B21)
 	for _, s := range []string{"Review the changes", "What", "Uncommitted changes", "Against a branch", "A commit", "Who", "Start review"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in the sheet: %q", s, tt.Texts())
 		}
 	}
-	st := stateOf(a, "a-lead")
-	if st.bg.review == nil {
-		t.Fatal("no sheet")
-	}
-	lead := detail(t, m, st.bg.review.who).Agent // the reviewer
+	who := newReview(detail(t, m, "a-lead"), a.Workspace(), false).who.Peek()
+	lead := detail(t, m, who).Agent // the reviewer
 	if vendorOf(lead) == vendorOf(detail(t, m, "a-lead").Agent) {
-		t.Fatalf("default reviewer %+v, want an agent on another vendor.s model", st.bg.review)
+		t.Fatalf("default reviewer %+v, want an agent on another vendor's model", who)
 	}
 	if err := tt.Click("Start review"); err != nil {
 		t.Fatal(err)
@@ -87,22 +81,26 @@ func TestReviewByAnotherAgent(t *testing.T) {
 // /review-branch); a program with no review command gets Paddock's brief.
 func TestReviewItself(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
-	d := detail(t, m, "a-backend")
-	st := stateOf(a, "a-backend")
-	openReview(st, d, a.Workspace(), false)
-	st.bg.review.who, st.bg.review.what, st.bg.review.base = whoSelf, client.ReviewBranch, "dev"
-	tt.Frame()
+	menu(t, tt, "More", "Review…")
+	nuitest.Click(t, tt, "Against a branch")
 	if !tt.HasText("Base branch") {
 		t.Fatalf("no base branch field: %q", tt.Texts())
 	}
-	if err := tt.Click("Start review"); err != nil {
+	// By itself: the first of who can.
+	if err := tt.Focus("Base branch"); err != nil {
 		t.Fatal(err)
 	}
-	for range 3 {
-		tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("dev")
+	d := detail(t, m, "a-backend")
+	for _, o := range whoOptions(d, a.Workspace(), false) {
+		if o.Value == defaultWho(d, a.Workspace(), false) {
+			nuitest.Click(t, tt, o.Label)
+		}
 	}
+	nuitest.Click(t, tt, "Itself", "Start review")
 	if !sent(t, m, "a-backend", "/review-branch dev") {
 		t.Fatal("/review-branch was not sent")
 	}
@@ -119,7 +117,7 @@ func TestReviewItself(t *testing.T) {
 // the rule "Add a review…" is set from the ⋯ and then named there.
 func TestReviewButtonsAndRule(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	if err := tt.Click("Changes · 3"); err != nil {
 		t.Fatal(err)
@@ -132,12 +130,10 @@ func TestReviewButtonsAndRule(t *testing.T) {
 	if !tt.HasText("Review the changes") {
 		t.Fatalf("the button opens no sheet: %q", tt.Texts())
 	}
-	stateOf(a, "a-backend").bg.review = nil
-	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
+	nuitest.Settle(tt)
 	d := detail(t, m, "a-backend")
-	st := stateOf(a, "a-backend")
-	openReview(st, d, a.Workspace(), true)
-	tt.Frame()
+	menu(t, tt, "More", "Add a review…")
 	if !tt.HasText("Add a review") || tt.HasText("Itself") || !tt.HasText("rounds, then it stops and says so") {
 		t.Fatalf("the rule's sheet: %q", tt.Texts())
 	}
@@ -158,8 +154,8 @@ func TestReviewButtonsAndRule(t *testing.T) {
 	if !on || !strings.HasPrefix(label, "Reviewed by ") {
 		t.Fatalf("the ⋯ line %q", label)
 	}
-	if err := tt.ChooseMenuItem(label); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
+	if err := tt.Click(label); err != nil {
+		t.Fatalf("%v; menu %q", err, tt.Texts())
 	}
 	tt.Frame()
 	if err := tt.Click("Turn off"); err != nil {
@@ -177,24 +173,24 @@ func TestReviewButtonsAndRule(t *testing.T) {
 // only what differs goes with the fork.
 func TestForkDialog(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	_ = tt.Click("More")
 	tt.Frame()
-	for _, s := range tt.Menu() {
+	for _, s := range tt.Texts() {
 		if strings.Contains(s, "Hand off to") || strings.Contains(s, "Fork with another agent") {
 			t.Errorf("the ⋯ still has %q", s)
 		}
 	}
-	if err := tt.ChooseMenuItem("Fork…"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
+	if err := clickAll(tt, "More", "Fork…"); err != nil {
+		t.Fatalf("%v; menu %q", err, tt.Texts())
 	}
 	tt.Frame()
 	if !tt.HasText("Program") || !tt.HasText("Model") {
 		t.Fatalf("no seat picker: %q", tt.Texts())
 	}
 	d := detail(t, m, "a-backend")
-	if in := forkInput(d, stateOf(a, "a-backend").bg.fork.seat); in.Agent != "" || in.Model != "" {
+	if in := forkInput(d, d.Agent); in.Agent != "" || in.Model != "" {
 		t.Fatalf("an unchanged fork asks %+v", in)
 	}
 	if in := forkInput(d, client.Agent{Program: "claude", Model: "claude-opus-5-5"}); in.Agent != "claude" || in.Model != "claude-opus-5-5" {
@@ -242,7 +238,7 @@ func (f *failedReview) RetryReview(ctx context.Context, id, rid string) error {
 func TestReviewDidNotFinish(t *testing.T) {
 	var src *failedReview
 	a, _ := newAppOn(t, func(m *sample.Mock) client.Source { src = &failedReview{Mock: m}; return src }, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	frames(tt, 40)
 	if !tt.HasText("The review did not finish: upstream 529: the model is overloaded") || !tt.HasText("Did not finish") {
 		t.Fatalf("no failed card: %q", tt.Texts())
@@ -271,7 +267,7 @@ func TestReviewDidNotFinishShots(t *testing.T) {
 		nui.SetLang("zh")
 		client.SetLanguage("zh", false)
 		a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
-		tt := ui.NewTester(a.View, w, 900)
+		tt := window(t, a.View, float32(w), 900)
 		tt.SetScale(2)
 		frames(tt, 40)
 		nuitest.SavePNG(t, filepath.Join(dir, fmt.Sprintf("review-not-finished-%d.png", w)), tt.Image())
@@ -301,25 +297,25 @@ func TestReviewShots(t *testing.T) {
 		do    func(t *testing.T, a *nui.App, m *sample.Mock, tt *ui.Tester)
 	}{
 		{"review-sheet", "a-lead", nil, func(t *testing.T, a *nui.App, m *sample.Mock, tt *ui.Tester) {
-			openReview(stateOf(a, "a-lead"), detail(t, m, "a-lead"), a.Workspace(), false)
+			showing(t, a, "a-lead").openReview(false)
 		}},
 		{"review-sheet-new", "a-lead", nil, func(t *testing.T, a *nui.App, m *sample.Mock, tt *ui.Tester) {
-			openReview(stateOf(a, "a-lead"), detail(t, m, "a-lead"), a.Workspace(), false)
-			stateOf(a, "a-lead").bg.review.who = whoNew
-			stateOf(a, "a-lead").bg.review.what = client.ReviewBranch
+			showing(t, a, "a-lead").openReview(false)
+			frames(tt, 2)
+			nuitest.Click(t, tt, nui.T("Against a branch"))
 		}},
 		{"review-rule", "a-lead", nil, func(t *testing.T, a *nui.App, m *sample.Mock, tt *ui.Tester) {
-			openReview(stateOf(a, "a-lead"), detail(t, m, "a-lead"), a.Workspace(), true)
+			showing(t, a, "a-lead").openReview(true)
 		}},
 		{"review-card", "a-lead", nil, func(t *testing.T, a *nui.App, m *sample.Mock, tt *ui.Tester) { review(t, a, m, "a-lead") }},
 		{"review-card-2col", "a-backend", []string{"a-lead"}, func(t *testing.T, a *nui.App, m *sample.Mock, tt *ui.Tester) {
 			review(t, a, m, "a-lead")
 		}},
 		{"review-sheet-2col", "a-backend", []string{"a-lead"}, func(t *testing.T, a *nui.App, m *sample.Mock, tt *ui.Tester) {
-			openReview(stateOf(a, "a-lead"), detail(t, m, "a-lead"), a.Workspace(), false)
+			showing(t, a, "a-lead").openReview(false)
 		}},
 		{"fork", "a-lead", nil, func(t *testing.T, a *nui.App, m *sample.Mock, tt *ui.Tester) {
-			openFork(stateOf(a, "a-lead"), detail(t, m, "a-lead"))
+			showing(t, a, "a-lead").openFork()
 		}},
 	} {
 		t.Run(s.name, func(t *testing.T) {
@@ -328,7 +324,7 @@ func TestReviewShots(t *testing.T) {
 			t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
 			a, m := newApp(t, "/session/"+s.start, false)
 			a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
-			tt := ui.NewTester(a.View, 1440, 900)
+			tt := window(t, a.View, 1440, 900)
 			tt.SetScale(2)
 			frames(tt, 3)
 			for _, id := range s.open {

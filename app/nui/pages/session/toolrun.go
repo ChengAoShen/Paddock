@@ -1,10 +1,11 @@
 package session
 
 import (
+	"maps"
 	"regexp"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 
 	"paddock/app/client"
 	"paddock/app/nui"
@@ -66,8 +67,8 @@ func foldableStep(it *client.Item, anchored map[string]bool) bool {
 }
 
 // anchoredItems are the items something hangs from: what split off after
-// them, a suggestion there, a branch forked there.
-func anchoredItems(ss *client.SplitState, w *client.Workspace) map[string]bool {
+// them, a suggestion there, a branch forked there (forks).
+func anchoredItems(ss *client.SplitState, forks map[string]bool) map[string]bool {
 	m := map[string]bool{}
 	if ss != nil {
 		for _, o := range ss.Outs {
@@ -77,13 +78,7 @@ func anchoredItems(ss *client.SplitState, w *client.Workspace) map[string]bool {
 			m[ss.Hint.Anchor] = true
 		}
 	}
-	if w != nil {
-		for _, a := range w.Agents {
-			if a.OriginItem != "" {
-				m[a.OriginItem] = true
-			}
-		}
-	}
+	maps.Copy(m, forks)
 	return m
 }
 
@@ -148,16 +143,6 @@ func failedSteps(run []*client.Item) int {
 	return n
 }
 
-// stepRun is the quiet line of a run; open, the steps follow it as rows of
-// their own.
-func stepRun(c *ui.Context, st *state, key string, run []*client.Item) {
-	if failedSteps(run) > 0 {
-		quietToggle(c, st, key, "terminal", stepWords(run), st.open[key], nui.Tok(c).RedFG) // advisor.go
-		return
-	}
-	quietToggle(c, st, key, "terminal", stepWords(run), st.open[key]) // advisor.go
-}
-
 // cdRe is a leading "cd <dir> &&" (or ";"): where a command runs, which
 // the card's place already says.
 var cdRe = regexp.MustCompile(`^\s*cd\s+("[^"]*"|'[^']*'|\S+)\s*(&&|;)\s*`)
@@ -195,4 +180,17 @@ func toolTitle(dir, home string, tc *client.ToolCall) string {
 		t = "`" + t + "`"
 	}
 	return t
+}
+
+// stepRun is the quiet line of a run; open, the steps follow it as rows of
+// their own.
+func (cv *convo) stepRun(key string) {
+	k := nui.Tok()
+	run := cv.runOf(key)
+	cv.quietToggle(key, "terminal", func() string { return stepWords(run.Get()) }, func() s.Color {
+		if failedSteps(run.Get()) > 0 {
+			return k.RedFG
+		}
+		return k.Text3
+	})
 }

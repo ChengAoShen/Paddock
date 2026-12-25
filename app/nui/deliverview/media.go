@@ -3,10 +3,12 @@ package deliverview
 import (
 	"bytes"
 	"context"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -47,90 +49,93 @@ func mediaKind(d client.Deliverable) string {
 // mediaBody plays a video or a sound in a web view of the window; where
 // there is none (a phone, the web page) it is a card that opens the file
 // with the system's player.
-func mediaBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
+func mediaBody(p *nui.Page, d client.Deliverable) {
 	wv, ok := p.App.Backend().(nui.WebViews)
 	urls, ok2 := p.App.Backend().(nui.MediaURLs)
 	if !ok || !ok2 || p.Phone {
-		fileCard(c, p, d, nui.T("Plays in the system's player"))
+		fileCard(p, d, nui.T("Plays in the system's player"))
 		return
 	}
-	box := ui.Column(c.Key("media:" + d.ID + ":" + itoa(d.Version))).Grow(1).MinHeight(0)
-	pn := ui.Local(box, "media", func() pane {
-		v, err := wv.NewWebView(urls.MediaURL("dlv:"+d.ID, mediaKind(d)), false)
-		return pane{v: v, err: err}
-	})
-	box.Children(func() {
-		if pn.err != nil || pn.v == nil {
-			msg := "?"
-			if pn.err != nil {
-				msg = nui.ErrText(pn.err)
+	webView(wv, urls.MediaURL("dlv:"+d.ID, mediaKind(d)), false)
+}
+
+// webView shows url in a web view of the window, closed as the viewer goes.
+func webView(wv nui.WebViews, url string, untrusted bool) {
+	v, err := wv.NewWebView(url, untrusted)
+	if err != nil || v == nil {
+		notLoaded(func() string {
+			if err == nil {
+				return "?"
 			}
-			nui.Empty(c, nui.T("Could not load: {0}", msg), nil)
-			return
-		}
-		ui.WebView(c, pn.v).Grow(1)
-	})
+			return nui.ErrText(err)
+		})
+		return
+	}
+	ui.OnCleanup(func() { v.Close() })
+	ui.WebView(v).Style(s.Grow(1))
 }
 
 // binaryBody is a file that is not text: its size, Save and Open.
-func binaryBody(c *ui.Context, p *nui.Page, d client.Deliverable) {
-	fileCard(c, p, d, nui.T("This file can't be previewed"))
+func binaryBody(p *nui.Page, d client.Deliverable) {
+	fileCard(p, d, nui.T("This file can't be previewed"))
+}
+
+// said is the viewer's page for what it does not draw: a title, a line and
+// what to do.
+func said(title, line string, more func()) {
+	nui.Empty(title, func() {
+		ui.Text(line).Style(s.TextColor(nui.Tok().Text2), s.TextAlign(s.Center), s.MaxWidth(360))
+		if more != nil {
+			more()
+		}
+	}).Style(s.Grow(1), s.Justify(s.Center))
 }
 
 // fileCard is a file's name and size with Save and Open (the system's
 // app for it).
-func fileCard(c *ui.Context, p *nui.Page, d client.Deliverable, title string) {
-	k := nui.Tok(c)
-	nui.Empty(c, title, func() {
-		line := saveName(d)
-		if d.Size > 0 {
-			line += " · " + nui.Bytes(d.Size)
-		}
-		ui.Text(c, line).TextColor(k.Text2).TextAlign(ui.Center).Wrap().MaxWidth(360)
-		if msg := pageStateOf(p.App).opening[d.ID]; msg != "" {
-			nui.Faint(c, msg).TextAlign(ui.Center).Wrap().MaxWidth(360)
-		}
-		ui.Row(c).Gap(8).Children(func() {
-			if _, ok := p.App.Backend().(nui.LocalFiles); ok {
-				if nui.Btn(c, nui.T("Open"), "", nui.BtnPrimary, nui.BtnSm).Disabled(pageStateOf(p.App).opening[d.ID] != "").Clicked() {
-					openLocal(p, d)
-				}
+func fileCard(p *nui.Page, d client.Deliverable, title string) {
+	line := saveName(d)
+	if d.Size > 0 {
+		line += " · " + nui.Bytes(d.Size)
+	}
+	st := pageStateOf(p.App)
+	progress := func() string { return st.opening.Get()[d.ID] }
+	said(title, line, func() {
+		nui.ShownLine(progress, nil, s.FontSize(nui.FSXs), s.TextColor(nui.Tok().Text3), s.TextAlign(s.Center), s.MaxWidth(360))
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			if lf, ok := p.App.Backend().(nui.LocalFiles); ok {
+				nui.Btn(nui.T("Open"), "", nui.BtnPrimary, nui.BtnSm).Disabled(func() bool { return progress() != "" }).OnClick(func() { openLocal(p, lf, d) })
 			}
-			if saver, ok := p.App.Backend().(nui.FileSaver); ok {
-				if nui.Btn(c, nui.T("Save"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-					download(p, saver, d)
-				}
-			}
+			saveButton(p, d)
 		})
-	}).Grow(1).Justify(ui.Center)
+	})
 }
 
-// opening is an open's progress, by deliverable.
+// saveButton saves a deliverable where the person chooses, where the app
+// can.
+func saveButton(p *nui.Page, d client.Deliverable) {
+	if saver, ok := p.App.Backend().(nui.FileSaver); ok {
+		nui.Btn(nui.T("Save"), "", nui.BtnDefault, nui.BtnSm).OnClick(func() { download(p, saver, d) })
+	}
+}
 
 // openLocal streams d to a temporary file and opens it with the system's
 // app for it.
-func openLocal(p *nui.Page, d client.Deliverable) {
-	lf, ok := p.App.Backend().(nui.LocalFiles)
-	if !ok {
-		return
-	}
-	id, key, name := d.ID, d.ID+"-v"+itoa(d.Version), saveName(d)
-	ref := client.DeliverableRef(d)
-	st := pageStateOf(p.App)
-	st.opening[id] = nui.T("Downloading…")
-	src := p.App.Backend().Source()
+func openLocal(p *nui.Page, lf nui.LocalFiles, d client.Deliverable) {
+	st, src := pageStateOf(p.App), p.App.Backend().Source()
+	put(st.opening, d.ID, nui.T("Downloading…"))
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), streamTimeout)
-		path, err := client.FetchToTemp(ctx, src, ref, key, name)
+		path, err := client.FetchToTemp(ctx, src, client.DeliverableRef(d), d.ID+"-v"+strconv.Itoa(d.Version), saveName(d))
 		cancel()
 		if err == nil {
 			err = lf.OpenPath(path)
 		}
 		p.App.Update(func() {
 			if pageStateOf(p.App) != st {
-				return
+				return // another source by now
 			}
-			delete(st.opening, id)
+			put(st.opening, d.ID, "")
 			if err != nil {
 				p.App.Toast(nui.ErrText(err))
 			}

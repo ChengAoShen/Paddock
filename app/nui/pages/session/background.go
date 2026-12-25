@@ -6,50 +6,13 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
 )
-
-// Background tasks, Codex's reviews and its goal.
-//
-// What the agent keeps running in the background (a command put there, a
-// sub-agent sent there) shows as the header's Background chip while the
-// session has any: their number, its dot pulsing while one runs. It opens
-// a panel (a sheet on a phone) listing them with how long they ran, their
-// last lines of output and Stop where the agent can stop one. A task that
-// ends is a quiet line of the conversation, not a notification.
-//
-// A Codex session's own review (review.go sends /review) is a turn of the
-// conversation, which ends in a review card; a finding opens its file's
-// diff in the Changes panel. "Set a goal…" gives
-// Codex an objective it keeps pursuing over turns: the goal bar above the
-// composer shows it, with Pause, Resume, Edit and Clear. Both are Codex's
-// own commands (/review, /review-branch, /review-commit, /goal), sent as
-// messages to Paddock's Codex driver and the Codex ACP adapter alike; only
-// pausing and clearing a goal go at once, where the source can
-// (SessionAPI.ControlGoal: Paddock's driver), since a message would
-// wait for the turn the goal runs.
-
-// bgState is the background panel's and the review and goal dialogs'.
-type bgState struct {
-	open bool
-	err  string
-	// review asks for the branch or commit to review; goal for the
-	// objective (edit: the goal there is changed).
-	review *reviewSheet // review.go
-	goal   *goalAsk
-	fork   *forkAsk // fork.go
-}
-
-type goalAsk struct {
-	text  string
-	check string // the optional check command
-	edit  bool
-	open  bool
-}
 
 func bgOps(s client.Source) (client.SessionAPI, error) {
 	if b, ok := s.(client.SessionAPI); ok {
@@ -69,142 +32,6 @@ func runningTasks(d *client.SessionDetail) int {
 		}
 	}
 	return n
-}
-
-// bgChip is the header's Background chip, while the session has tasks:
-// "Background 2" (a terminal's icon and 2 on a phone), the number running
-// (all of them, greyed, once ended). It opens the panel (below
-// it; a sheet on a phone).
-func bgChip(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, width float32) {
-	if len(d.Tasks) == 0 {
-		st.bg.open = false
-		return
-	}
-	k := nui.Tok(c)
-	running := runningTasks(d)
-	label := nui.T("Background")
-	count := fmt.Sprint(len(d.Tasks))
-	tip := nui.T("{0} running in the background", running)
-	if running == 0 {
-		tip = nui.T("Background tasks, all ended")
-	} else {
-		count = fmt.Sprint(running)
-	}
-	b := kit.Fill(ui.ButtonBase(c).Height(28).Padding(0, 10).Gap(6), k.BtnBG, nui.RBtn).Shrink(0).Border(1, k.BtnBorder).
-		TextColor(k.Text).Label(label + " · " + count).Tooltip(tip)
-	if st.bg.open {
-		b.Background(k.AccentSoft)
-	} else if b.Hovered() {
-		b.Opacity(0.92)
-	}
-	// "Background 2", grey once all have ended; a phone's head has no room
-	// for the word, so there a terminal's icon says it (a dot and a number
-	// alone read as an unread count).
-	b.Children(func() {
-		col := k.Text
-		if running == 0 {
-			col = k.Text3
-		}
-		text := label + " " + count
-		if p.Phone || width < 760 {
-			nui.Icon(c, "terminal", 13).TextColor(col)
-			text = count
-		}
-		ui.Text(c, text).FontSize(nui.FSSm).FontWeight(500).TextColor(col).SingleLine()
-	})
-	if b.Clicked() {
-		st.bg.open, st.bg.err = !st.bg.open, ""
-	}
-	if p.Phone {
-		return // the sheet is one of the page's overlays
-	}
-	ui.PopoverBase(c, b, &st.bg.open, func(panel ui.Element) {
-		panel.AttachTo(b, ui.AnchorBottomRight, ui.AnchorTopRight)
-		nui.MenuGlass(c, panel.Margin(8, 0, 0, 0).Width(400).MaxHeight(520)).Label(nui.T("Background tasks"))
-		panel.Children(func() { tasksPanel(c, p, st, d) })
-	})
-}
-
-// tasksSheet is the panel as a phone's sheet.
-func tasksSheet(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
-	k := nui.Tok(c)
-	nui.GuardDialog(c, &st.bg.open, nil, func(backdrop, panel ui.Element, _ *bool) {
-		backdrop.Background(k.ScrimSoft)
-		nui.PhoneSheet(c, backdrop, panel)
-		_, h := c.Size()
-		panel.MaxHeight(h*.8).Clip().Background(k.SheetBG).Border(1, k.GlassBorder).Label(nui.T("Background tasks"))
-		panel.Children(func() { tasksPanel(c, p, st, d) })
-	})
-}
-
-// tasksPanel lists the session's background tasks, running ones first.
-func tasksPanel(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
-	k := nui.Tok(c)
-	full := nui.Can(p.Workspace(), "full")
-	ui.Row(c).Padding(12, 12, 8, 16).Gap(8).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Children(func() {
-		nui.Icon(c, "terminal", 14).TextColor(k.AccentInk)
-		// What they are, in the title's tooltip (SPEC §11.3).
-		ui.Text(c, nui.T("Background tasks")).FontSize(nui.FS).FontWeight(600).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0).
-			Tooltip(nui.T("Tasks still running after the turn"))
-		if nui.IconBtn(c, "xmark", nui.T("Close"), 12).Clicked() {
-			st.bg.open = false
-		}
-	})
-	if st.bg.err != "" {
-		ui.Text(c, st.bg.err).FontSize(nui.FSSm).TextColor(k.RedFG).Padding(6, 16)
-	}
-	var order []client.BackgroundTask
-	for _, t := range d.Tasks {
-		if t.Running() {
-			order = append(order, t)
-		}
-	}
-	for i := len(d.Tasks) - 1; i >= 0; i-- {
-		if !d.Tasks[i].Running() {
-			order = append(order, d.Tasks[i])
-		}
-	}
-	nui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Padding(8, 12, 12, 12).Gap(8).Children(func() {
-			for _, t := range order {
-				taskRow(c.Key(t.ID), p, st, d, t, full)
-			}
-		})
-	})
-}
-
-// taskRow is one task: its state, title, how long it ran, its command and
-// last lines; Stop while it runs, where the agent can stop it.
-func taskRow(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, t client.BackgroundTask, full bool) {
-	k := nui.Tok(c)
-	col, status := k.Text3, taskStatusText(t.Status)
-	switch t.Status {
-	case client.TaskRunning, client.TaskPaused:
-		col = k.Green
-	case client.TaskFailed:
-		col = k.RedFG
-	}
-	nui.Card(c).Padding(10, 12).Gap(6).Label(t.Title).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			kit.Fill(ui.Box(c).Size(7, 7), col, 4).Shrink(0)
-			ui.Text(c, t.Title).FontSize(nui.FSSm).FontWeight(500).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).Tooltip(t.Title)
-			ui.Text(c, status+" · "+taskElapsed(t)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(0)
-			if t.Running() && t.CanStop && full {
-				if nui.Btn(c, nui.T("Stop"), "stop", nui.BtnDefault, nui.BtnXs).Label(nui.T("Stop {0}", t.Title)).Tooltip(nui.T("Stop this task. The agent goes on.")).Clicked() {
-					stopTask(p, st, d.Agent.ID, t.ID)
-				}
-			}
-		})
-		if t.Command != "" && t.Command != t.Title {
-			ui.Text(c, "$ "+t.Command).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().Tooltip(t.Command)
-		}
-		if out := lastLines(t.Output, 6); out != "" {
-			kit.Well(c, ui.Text(c, out).Font(nui.Mono).FontSize(10.5).TextColor(k.Text2).Padding(6, 8), 6).FillWidth()
-		}
-		if t.Summary != "" && !t.Running() {
-			ui.Text(c, t.Summary).FontSize(nui.FSXs).TextColor(k.Text3)
-		}
-	})
 }
 
 // taskStatusText words a task's status.
@@ -243,21 +70,6 @@ func lastLines(s string, n int) string {
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
-func stopTask(p *nui.Page, st *state, id, tid string) {
-	st.bg.err = ""
-	p.App.Do(func(ctx context.Context, s client.Source) error {
-		b, err := bgOps(s)
-		if err != nil {
-			return err
-		}
-		err = b.StopBackground(ctx, id, tid)
-		if err != nil {
-			p.App.Update(func() { st.bg.err = nui.ErrText(err) })
-		}
-		return err
-	}, func() { p.App.Reload("session:" + id) })
-}
-
 // ── Codex: reviews and the goal ──────────────────────────────
 
 // nativeCodex: the session runs Codex through Paddock's own driver, which
@@ -266,163 +78,112 @@ func nativeCodex(d *client.SessionDetail) bool {
 	return d.Agent.Program == "codex" && d.Agent.Driver == "native"
 }
 
-// reviewCard is a review the agent ran: what it reviewed, its verdict and
-// its findings; a finding opens its file's diff in the Changes panel.
-func reviewCard(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
-	k := nui.Tok(c)
-	r := it.Review
-	nui.Card(c).Padding(12, 14).Gap(10).Label(nui.T("Review")).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			nui.Icon(c, "magnifyingglass", 13).TextColor(k.AccentInk)
-			head := nui.T("Review")
-			if r.Target != "" {
-				head = nui.T("Review of {0}", r.Target)
+// bgChip is the header's Background chip, while the session has tasks:
+// "Background 2" (a terminal's icon and 2 where there is no room), the
+// number running (all of them, greyed, once ended). It opens the panel by
+// it.
+func (cv *convo) bgChip(words *ui.Memo[bool]) {
+	k, open := nui.Tok(), cv.st.bgOpen
+	n := func() (all, running int) { d := cv.d(); return len(d.Tasks), runningTasks(d) }
+	short := func() bool { return !words.Get() }
+	count := func() string {
+		all, running := n()
+		if running == 0 {
+			return fmt.Sprint(all)
+		}
+		return fmt.Sprint(running)
+	}
+	ink := func() s.Color {
+		if _, running := n(); running == 0 {
+			return k.Text3
+		}
+		return k.Text
+	}
+	ui.Show(func() bool { all, _ := n(); return all > 0 }, func() {
+		// "Background 2", grey once all have ended; with no room for the
+		// word a terminal's icon says it (a dot and a number alone read as an
+		// unread count).
+		b := nui.Btn("", "", nui.BtnDefault, nui.BtnSm).Label(func() string { return nui.T("Background") + " · " + count() }).Tooltip(func() string {
+			if _, running := n(); running > 0 {
+				return nui.T("{0} running in the background", running)
 			}
-			ui.Text(c, head).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
-			ui.Spacer(c)
-			switch {
-			case r.Running:
-				ui.Spinner(c).Size(12, 12)
-				ui.Text(c, nui.T("Reviewing…")).FontSize(nui.FSXs).TextColor(k.Text3)
-			case len(r.Findings) == 0:
-				ui.Text(c, nui.T("No findings")).FontSize(nui.FSXs).TextColor(k.GreenFG)
-			default:
-				ui.Text(c, nui.T("{0} findings", len(r.Findings))).FontSize(nui.FSXs).TextColor(k.Text3)
-			}
+			return nui.T("Background tasks, all ended")
+		}).Style(s.NoShrink(true), s.When(open, s.Background(k.AccentSoft), s.Hover(s.Background(k.AccentSoft)))).OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
+			ui.Show(short, func() { nui.Icon("terminal", 13).Style(s.TextColor(ink)) })
+			ui.Text(func() string {
+				if short() {
+					return count()
+				}
+				return nui.T("Background") + " " + count()
+			}).Style(s.FontSize(nui.FSSm), s.FontWeight(500), s.TextColor(ink), s.SingleLine(true))
 		})
-		if r.Text != "" {
-			ui.Text(c, r.Text).FontSize(nui.FSSm).TextColor(k.Text2)
-		}
-		for i, f := range r.Findings {
-			finding(c.Key(fmt.Sprintf("%s:%d", it.ID, i)), p, st, f)
-		}
+		nui.Popover(b, open, nui.PopoverOpts{Align: s.End, Width: 400, Title: nui.T("Background tasks")}, func(func()) { cv.taskList() })
 	})
 }
 
-// finding is one finding: its priority, title and place; a click opens the
-// file's diff.
-func finding(c *ui.Context, p *nui.Page, st *state, f client.ReviewFinding) {
-	k := nui.Tok(c)
-	file := displayPath(st, f.File)
-	where := file
-	switch {
-	case f.Start > 0 && f.End > f.Start:
-		where += fmt.Sprintf(":%d–%d", f.Start, f.End)
-	case f.Start > 0:
-		where += fmt.Sprintf(":%d", f.Start)
-	}
-	b := ui.ButtonBase(c).Padding(8, 10).Gap(4).Radius(8).Justify(ui.Start).AlignItems(ui.Stretch).Column().Border(1, k.Hairline).
-		Label(f.Title).Tooltip(nui.T("Open {0}'s diff", file))
-	if b.Hovered() {
-		b.Background(k.Hover)
-	}
-	b.Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			if f.Priority != "" {
-				col, bg := k.Text2, k.Well
-				switch f.Priority {
-				case "P0", "P1":
-					col, bg = k.RedFG, k.RedBG
-				case "P2":
-					col, bg = k.OrangeFG, k.OrangeBG
-				}
-				kit.Fill(ui.Text(c, f.Priority).FontSize(nui.FS2xs).FontWeight(600).TextColor(col).Padding(1, 5), bg, 4).Shrink(0)
-			}
-			ui.Text(c, f.Title).FontSize(nui.FSSm).FontWeight(500).TextColor(k.Text).Shrink(1)
-		})
-		if where != "" {
-			ui.Text(c, where).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.AccentInk).SingleLine().TruncateStart()
-		}
-		if f.Body != "" {
-			ui.Text(c, f.Body).FontSize(nui.FSXs).TextColor(k.Text2)
-		}
-	})
-	if b.Clicked() && f.File != "" {
-		openInChanges(p, st, file)
-	}
-}
-
-// displayPath is a path under the session's directory without it.
-func displayPath(st *state, path string) string {
-	if st.dir != "" {
-		if rest, ok := strings.CutPrefix(path, strings.TrimRight(st.dir, "/")+"/"); ok {
-			return rest
-		}
-	}
-	return path
-}
-
-// goalDialog asks for the goal's objective, a new one or the one there
-// edited (goal.go).
-func goalDialog(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
-	ga := st.bg.goal
-	if ga == nil {
-		return
-	}
-	k := nui.Tok(c)
-	title := nui.T("Set a goal")
-	if ga.edit {
-		title = nui.T("Edit the goal")
-	}
-	send := func() {
-		v := strings.TrimSpace(ga.text)
-		if v == "" {
-			return
-		}
-		ga.open = false
-		goalNow(p, d, client.GoalSet, v, ga.check)
-	}
-	nui.GuardDialog(c, &ga.open, []nui.DialogOpt{nui.Busy(strings.TrimSpace(ga.text) != "")}, func(backdrop, panel ui.Element, _ *bool) {
-		backdrop.Background(k.Scrim)
-		kit.DialogPanel(c, panel.Width(460).Padding(20).Gap(12), nui.RCard).Label(title)
-		panel.Children(func() {
-			ui.Text(c, title).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text)
-			nui.Faint(c, nui.T("The agent keeps working toward it until it is done, paused or stopped."))
-			ui.TextArea(c, &ga.text).Lines(3, 8).FillWidth().AutoFocus().Label(nui.T("Objective")).Placeholder(nui.T("What should be true when the agent is done?"))
-			ui.Column(c).Gap(6).Children(func() {
-				ui.Text(c, nui.T("Check command (optional)")).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text2)
-				ui.TextInput(c.Key("check"), &ga.check).FillWidth().Font(nui.Mono).Label(nui.T("Check command (optional)")).Placeholder(nui.T("Check command (optional)"))
-				nui.Faint(c, nui.T("Run in this folder; the goal is met only when it exits 0."))
-			})
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-					ga.open = false
-				}
-				if nui.Btn(c, nui.T("Set goal"), "", nui.BtnPrimary, nui.BtnMd).Disabled(strings.TrimSpace(ga.text) == "").Clicked() {
-					send()
-				}
-			})
+// tasksOver is the panel where the header has no room for the chip: opened
+// from its ⋯, it shows over the conversation.
+func (cv *convo) tasksOver() {
+	ui.Show(func() bool { return cv.narrow.Get() }, func() {
+		panelOver(cv.p, cv.st.bgOpen, nui.T("Background tasks"), 400, func(done func()) {
+			panelHead("terminal", nui.T("Background tasks"), nui.T("Tasks still running after the turn"), nui.T("Close"), done, nil)
+			nui.Scroll().Style(s.Grow(1), s.MinHeight(0)).Children(func() { ui.Column().Style(s.Padding(8, 12, 12, 12)).Children(cv.taskList) })
 		})
 	})
-	if !ga.open {
-		st.bg.goal = nil
-	}
 }
 
-// codexMenu is the header ⋯'s lines for Codex's review and the goal.
-func codexMenu(m *ui.Menu, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
-	if canReview(p, d) {
-		if nui.MenuLine(m.Item(nui.T("Review…")), "eye", nui.T("Review…"), "").Tooltip(nui.T("By itself or another agent")).Chosen() {
-			openReview(st, d, w, false)
-		}
-		if d.Agent.TaskID != "" {
-			label, on := ruleLabel(d, w)
-			if nui.MenuLine(m.Item(label).Checked(on), "loop", label, "").Chosen() {
-				openReview(st, d, w, true)
+// taskList lists the session's background tasks, running ones first, then
+// the last ended.
+func (cv *convo) taskList() {
+	tasks := readsList(cv, func(d *client.SessionDetail) []client.BackgroundTask {
+		var order []client.BackgroundTask
+		for _, t := range d.Tasks {
+			if t.Running() {
+				order = append(order, t)
 			}
 		}
-	}
-	if canGoal(d) {
-		label := nui.T("Set a goal…")
-		if d.Goal != nil {
-			label = nui.T("Edit the goal…")
-		}
-		if nui.MenuLine(m.Item(label), "result", label, "").Tooltip(nui.T("The agent keeps working toward it")).Chosen() {
-			ga := &goalAsk{open: true}
-			if d.Goal != nil {
-				ga.text, ga.check, ga.edit = d.Goal.Objective, d.Goal.Check, true
+		for i := len(d.Tasks) - 1; i >= 0; i-- {
+			if !d.Tasks[i].Running() {
+				order = append(order, d.Tasks[i])
 			}
-			st.bg.goal = ga
 		}
+		return order
+	})
+	ui.Column().Style(s.Gap(8)).Children(func() {
+		ui.For(tasks, func(t client.BackgroundTask) string { return t.ID }, cv.taskRow)
+	})
+}
+
+// taskRow is one task: its state, title, how long it ran, its command and
+// last lines; Stop while it runs, where the agent can stop it.
+func (cv *convo) taskRow(t client.BackgroundTask) {
+	k := nui.Tok()
+	col, status := k.Text3, taskStatusText(t.Status)
+	switch t.Status {
+	case client.TaskRunning, client.TaskPaused:
+		col = k.Green
+	case client.TaskFailed:
+		col = k.RedFG
 	}
+	nui.Card().Style(s.Padding(10, 12), s.Gap(6)).Label(t.Title).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			nui.Dot(col, 7)
+			ui.Text(t.Title).Style(s.FontSize(nui.FSSm), s.FontWeight(500), s.TextColor(k.Text), s.SingleLine(true), s.Grow(1), s.Shrink(1)).Tooltip(t.Title)
+			ui.Text(func() string { cv.w(); return status + " · " + taskElapsed(t) }).Style(s.FontSize(nui.FSXs), s.TextColor(k.Text3), s.SingleLine(true), s.NoShrink(true))
+			if t.Running() && t.CanStop && cv.full {
+				nui.Btn(nui.T("Stop"), "stop", nui.BtnDefault, nui.BtnXs).Label(nui.T("Stop {0}", t.Title)).Tooltip(nui.T("Stop this task. The agent goes on.")).OnClick(func() {
+					cv.session(func(ctx context.Context, api client.SessionAPI) error { return api.StopBackground(ctx, cv.id, t.ID) })
+				})
+			}
+		})
+		if t.Command != "" && t.Command != t.Title {
+			ui.Text("$ "+t.Command).Style(s.Font(nui.Mono), s.FontSize(nui.FSXs), s.TextColor(k.Text2), s.SingleLine(true)).Tooltip(t.Command)
+		}
+		if out := lastLines(t.Output, 6); out != "" {
+			kit.Well(ui.Text(out).Style(s.Font(nui.Mono), s.FontSize(10.5), s.TextColor(k.Text2), s.Padding(6, 8)), 6).Style(s.Width(s.Fill))
+		}
+		if t.Summary != "" && !t.Running() {
+			ui.Text(t.Summary).Style(s.FontSize(nui.FSXs), s.TextColor(k.Text3))
+		}
+	})
 }

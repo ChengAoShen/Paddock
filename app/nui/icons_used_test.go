@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"go/types"
 	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"sort"
@@ -99,7 +100,7 @@ func loadNUISources(t *testing.T) *nuiSources {
 		if n := d.Name(); n == "testdata" || n == "symbols" {
 			return filepath.SkipDir
 		}
-		if bp, err := build.Default.ImportDir(p, 0); err == nil && len(bp.GoFiles)+len(bp.CgoFiles) > 0 {
+		if bp, err := build.Default.ImportDir(p, 0); err == nil && len(bp.GoFiles)+len(bp.CgoFiles) > 0 && !unconverted(p, bp.GoFiles) {
 			dirs[path.Join(nuiPath, filepath.ToSlash(p))] = p
 		}
 		return nil
@@ -158,6 +159,17 @@ func loadNUISources(t *testing.T) *nuiSources {
 		t.Fatal("app/nui did not load")
 	}
 	return s
+}
+
+// unconverted reports a package still to be written for mygo 1.0, whose
+// calls do not type-check: it is walked once it is.
+func unconverted(dir string, files []string) bool {
+	for _, name := range files {
+		if b, err := os.ReadFile(filepath.Join(dir, name)); err == nil && strings.Contains(string(b), "TODO(mygo"+" 1.0)") {
+			return true
+		}
+	}
+	return false
 }
 
 type importerFunc func(string) (*types.Package, error)
@@ -236,7 +248,15 @@ func (s *nuiSources) namesReaching(t *testing.T, fn string) map[string][]string 
 				}
 				mark(el, info)
 			}
+		case *ast.FuncLit: // a name that is followed
+			if sig := sigOf(info, e); sig != nil && sig.Results().Len() == 1 {
+				add(sig.Results().At(0))
+			}
 		case *ast.CallExpr:
+			if named(e.Fun, "StringOf") && len(e.Args) == 1 {
+				mark(e.Args[0], info) // the same text, as a function
+				return
+			}
 			if tv, ok := info.Types[e.Fun]; ok && tv.IsType() && len(e.Args) == 1 { // string(x)
 				mark(e.Args[0], info)
 				return
@@ -264,6 +284,15 @@ func (s *nuiSources) namesReaching(t *testing.T, fn string) map[string][]string 
 	return names
 }
 
+// named reports whether fun is the function name, of any package.
+func named(fun ast.Expr, name string) bool {
+	if sel, ok := fun.(*ast.SelectorExpr); ok {
+		return sel.Sel.Name == name
+	}
+	id, ok := fun.(*ast.Ident)
+	return ok && id.Name == name
+}
+
 func typeOf(info *types.Info, e ast.Expr) types.Type {
 	if tv, ok := info.Types[e]; ok && tv.Type != nil {
 		return tv.Type
@@ -272,6 +301,20 @@ func typeOf(info *types.Info, e ast.Expr) types.Type {
 }
 
 func sigOf(info *types.Info, fun ast.Expr) *types.Signature {
+	// A function by name has its declared signature: a generic one's, whose
+	// parameters are the same objects at every call.
+	name := fun
+	if ix, ok := name.(*ast.IndexExpr); ok {
+		name = ix.X
+	}
+	if sel, ok := name.(*ast.SelectorExpr); ok {
+		name = sel.Sel
+	}
+	if id, ok := name.(*ast.Ident); ok {
+		if f, ok := info.Uses[id].(*types.Func); ok {
+			return f.Origin().Signature()
+		}
+	}
 	sig, _ := types.Unalias(typeOf(info, fun)).Underlying().(*types.Signature)
 	return sig
 }

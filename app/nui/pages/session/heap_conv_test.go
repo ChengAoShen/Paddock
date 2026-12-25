@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"paddock/app/client"
 	"paddock/app/client/sample"
@@ -54,7 +54,7 @@ func TestHeapPerConversation(t *testing.T) {
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: "/", Sync: true})
 	t.Cleanup(func() { a.Close(); b.Close(); nui.SyncReads = false })
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	w, err := m.Workspace(t.Context())
 	if err != nil {
@@ -69,12 +69,12 @@ func TestHeapPerConversation(t *testing.T) {
 			tt.Advance(100 * time.Millisecond)
 			tt.Frame()
 		}
-		pageStateOf(a).states[ag.ID].list.ScrollTo(0, ui.Start) // read it all, top to bottom
+		showing(t, a, ag.ID).list.ScrollTo(0, style.Start) // read it all, top to bottom
 		for range 8 {
 			tt.Advance(200 * time.Millisecond)
 			tt.Frame()
 		}
-		pageStateOf(a).states[ag.ID].list.ScrollToEnd()
+		showing(t, a, ag.ID).list.ScrollToEnd()
 		tt.Advance(time.Second)
 		tt.Frame()
 		n++

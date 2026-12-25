@@ -2,7 +2,10 @@ package reports
 
 import (
 	"fmt"
+	"reflect"
+	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -18,76 +21,83 @@ import (
 func init() {
 	nui.RegisterWidgetKind(nui.WidgetKind{
 		Kind: "reports", Name: func() string { return nui.T("Reports") },
-		Icon: "task_alt", Color: ui.Hex("#34c759"), Page: "/reports",
+		Icon: "task_alt", Color: s.Hex("#34c759"), Page: "/reports",
 		Sizes: [][2]int{{4, 3}, {2, 3}, {2, 4}, {2, 2}, {4, 4}, {6, 4}, {1, 1}},
-		Draw:  widget,
+		Draw:  func(p *nui.Page, _ *client.Workspace, w, h int) { widget(p, w, h) },
 	})
 }
 
-// bodyH is how tall w×h cells are, less the card's head and padding.
-func bodyH(h int) float32 { return float32(h)*86 + float32(h-1)*14 - 54 }
+// widgetRows is how many reports w×h cells hold, less the card's head and
+// padding: one at least.
+func widgetRows(h int) int {
+	const row, gap = 58, 6
+	body := h*86 + (h-1)*14 - 54
+	return max(1, (body+gap)/(row+gap))
+}
 
-func widget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
-	k := nui.Tok(c)
-	rs, ok := Load(p, w)
-	if !ok {
-		nui.Loading(c)
-		return
-	}
-	var open, rest []client.Report
-	for _, r := range rs {
-		if r.Open() {
-			open = append(open, r)
-		} else if p.App.ReportUnread(r) {
-			rest = append(rest, r) // read ones are on the page
-		}
-	}
-	if ww == 1 && hh == 1 {
-		col := ui.Color{}
-		if len(open) > 0 {
-			col = k.Green
-		}
-		kit.Stat(c, fmt.Sprint(len(open)), col, nui.T("Needs you"))
-		return
-	}
-	if len(rs) == 0 {
-		kit.WidgetEmpty(c, p.Phone, nui.T("No reports yet"))
-		return
-	}
-	list := append(open, rest...)
-	if len(list) == 0 {
-		kit.WidgetEmpty(c, p.Phone, nui.T("No new reports"))
-		return
-	}
-	budget := bodyH(hh)
-	ui.Column(c).Gap(6).MinWidth(0).Clip().Children(func() {
-		for i, r := range list {
-			cost := float32(58)
-			if budget < cost && i > 0 {
-				break
+func widget(p *nui.Page, w, h int) {
+	k := nui.Tok()
+	all := kit.Reports(p)
+	open := func() int {
+		n := 0
+		for _, r := range all.Get().List {
+			if r.Open() {
+				n++
 			}
-			budget -= cost + 6
-			row := kit.ListRow(c.Key(r.ID)).Column().AlignItems(ui.Stretch).Gap(4).Padding(7, 10).Label(r.Agent)
-			if row.Clicked() {
-				p.Go("/reports")
+		}
+		return n
+	}
+	shown := ui.NewMemoFunc(func() []client.Report {
+		var waiting, unread []client.Report
+		for _, r := range all.Get().List {
+			if r.Open() {
+				waiting = append(waiting, r)
+			} else if p.App.ReportUnread(r) {
+				unread = append(unread, r) // read ones are on the page
 			}
-			row.Children(func() {
-				kit.Row(c).Children(func() {
-					kit.Avatar(c, r.Icon, r.Agent, 18)
-					if p.App.ReportUnread(r) {
-						nui.StateMark(c, nui.MarkUnread, 7)
-					}
-					ui.Text(c, r.Agent).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(0).MaxWidth(140)
-					if ww >= 3 && r.Task != "" {
-						kit.Faint(c, r.Task).Shrink(1)
-					}
-					ui.Spacer(c)
-					outcomePill(c, r)
-				})
-				if lines := r.ShownLines(); len(lines) > 0 {
-					kit.Muted(c, lines[0])
+		}
+		l := slices.Concat(waiting, unread)
+		return l[:min(len(l), widgetRows(h))]
+	}, func(x, y []client.Report) bool { return reflect.DeepEqual(x, y) })
+	ui.Show(func() bool { return !all.Get().Read }, func() { nui.Loading() }, func() {
+		if w == 1 && h == 1 {
+			kit.Stat(func() string { return fmt.Sprint(open()) }, func() s.Color {
+				if open() > 0 {
+					return k.Green
 				}
-			})
+				return s.Color{}
+			}, func() string { return nui.T("Needs you") })
+			return
 		}
+		ui.Show(func() bool { return len(shown.Get()) == 0 }, func() {
+			kit.WidgetEmpty(p.Phone, func() string {
+				if len(all.Get().List) == 0 {
+					return nui.T("No reports yet")
+				}
+				return nui.T("No new reports")
+			})
+		}, func() {
+			ui.Column().Style(s.Gap(6), s.MinWidth(0), s.Overflow(s.Clip)).Children(func() {
+				ui.For(shown, func(r client.Report) string { return r.ID }, func(r client.Report) { widgetRow(p, r, w >= 3) })
+			})
+		})
 	})
+}
+
+func widgetRow(p *nui.Page, r client.Report, wide bool) {
+	kit.ListRow().Style(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(4), s.Padding(7, 10)).Label(r.Agent).Children(func() {
+		kit.Row().Children(func() {
+			kit.Avatar(r.Icon, r.Agent, 18)
+			unreadMark(p, r, 7)
+			ui.Text(r.Agent).Style(name, s.FontWeight(600), s.NoShrink(true), s.MaxWidth(140))
+			if wide && r.Task != "" {
+				kit.Faint(r.Task).Style(s.Shrink(1))
+			}
+			ui.Spacer()
+			outcomePill(r)
+		})
+		if lines := r.ShownLines(); len(lines) > 0 {
+			kit.Muted(lines[0])
+		}
+	}).OnClick(func() { p.Go("/reports") })
 }

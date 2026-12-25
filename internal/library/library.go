@@ -7,6 +7,8 @@
 //	                          {url, transport, headers}}}, in each agent's schema
 //	library/skills/<name>/    skill folders (SKILL.md), linked into each
 //	                          agent's skills folder
+//	library/mcp-off.json      the programs a server is switched off for
+//	                          (switches.go); not there: on for all
 //	library/sources.json      where imported servers and skills came from
 //	                          (sources.go), for `paddock library update`
 //
@@ -30,6 +32,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -65,6 +68,8 @@ type Library struct {
 	Instructions string
 	Servers      map[string]Server
 	Skills       []string // folder names under skills/
+	// Off are the programs each server is switched off for (switches.go).
+	Off map[string][]string
 }
 
 // Load reads the library at dir; missing parts are empty.
@@ -92,6 +97,9 @@ func Load(dir string) (*Library, error) {
 		for n, s := range f.Servers {
 			l.Servers[n] = s
 		}
+	}
+	if l.Off, err = loadOff(dir); err != nil {
+		return nil, err
 	}
 	ents, err := os.ReadDir(filepath.Join(dir, "skills"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -300,7 +308,12 @@ func syncMCP(e agentcfg.Env, a *agentcfg.Agent, f agentcfg.Files, l *Library, g 
 		mine[n] = true
 	}
 	var kept []string
+	gone := map[string]bool{} // given before, switched off for this agent now
 	for _, n := range sortedKeys(l.Servers) {
+		if slices.Contains(l.Off[n], a.ID) {
+			gone[n] = mine[n]
+			continue // one of the agent's own by that name stays too
+		}
 		want := entry(f.MCPFormat, n, forOS(e.GOOS, l.Servers[n]))
 		if d.Has(at(n)...) && !mine[n] {
 			r.problem("%s: kept its own MCP server %q (the library has one by that name)", a.Name, n)
@@ -322,7 +335,7 @@ func syncMCP(e agentcfg.Env, a *agentcfg.Agent, f agentcfg.Files, l *Library, g 
 		r.Changes = append(r.Changes, Change{Agent: a.ID, Path: f.MCP, What: "mcp +" + n})
 	}
 	for _, n := range g.MCP {
-		if _, ok := l.Servers[n]; !ok && d.Has(at(n)...) {
+		if _, ok := l.Servers[n]; (!ok || gone[n]) && d.Has(at(n)...) {
 			if err := d.Delete(at(n)...); err != nil {
 				return err
 			}

@@ -2,7 +2,6 @@ package board
 
 import (
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -10,6 +9,7 @@ import (
 	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/kit/grid"
+	"paddock/app/nui/nuitest"
 
 	// The Overview that places the widget.
 	_ "paddock/app/nui/pages/home"
@@ -30,39 +30,31 @@ func TestPhoneOrgStageLeavesVerticalToThePage(t *testing.T) {
 	b.SaveSettings(st)
 	a := nui.New(b, nui.Options{Start: "/home", Sync: true})
 	t.Cleanup(func() { a.Close(); b.Close() })
-	tt := ui.NewTester(a.PhoneView("/home"), 390, 844)
-	for range 4 {
-		tt.Frame()
-	}
+	tt := nuitest.Window(t, a.PhoneView("/home"), 390, 844)
 	r0, ok := tt.Find(nui.T("Organization"))
 	if !ok {
 		t.Fatalf("no organization widget: %q", tt.Texts())
 	}
 	os := orgStateOf(a)
 	swipe := func(dx, dy float32) {
-		x, y := float32(195), r0.Y+130
-		tt.FingerDown(x, y)
-		tt.Advance(time.Millisecond)
-		for i := 1; i <= 8; i++ {
-			tt.FingerMove(x+dx*float32(i), y+dy*float32(i))
-			tt.Advance(16 * time.Millisecond)
-			tt.Frame()
+		at := ui.Point{X: 195, Y: r0.Y + 130}
+		tt.FingerDown(at)
+		for range 8 {
+			at.X, at.Y = at.X+dx, at.Y+dy
+			tt.FingerMove(at)
 		}
-		tt.FingerUp(x+dx*8, y+dy*8)
-		for range 30 {
-			tt.Advance(16 * time.Millisecond)
-		}
-		tt.Frame()
+		tt.FingerUp(at)
+		steps(tt, 30)
 	}
 	swipe(-20, 0)
-	if os.tx >= 0 {
-		t.Errorf("a finger going sideways did not pan the stage (tx %v)", os.tx)
+	was := os.view.Peek()
+	if was.tx >= 0 {
+		t.Errorf("a finger going sideways did not pan the stage (%+v)", was)
 	}
 	n0, _ := tt.Find(nui.T("Needs you"))
-	ty0 := os.ty // the fitted view's, taken when the sideways pan began
 	swipe(0, -20)
-	if os.ty != ty0 {
-		t.Errorf("a finger going up panned the stage by %v: the page's scroll was taken", os.ty-ty0)
+	if now := os.view.Peek(); now != was {
+		t.Errorf("a finger going up panned the stage from %+v to %+v: the page's scroll was taken", was, now)
 	}
 	if n1, ok := tt.Find(nui.T("Needs you")); ok && n1.Y > n0.Y-100 {
 		t.Errorf("the page did not scroll: Needs you at %v, then %v", n0.Y, n1.Y)

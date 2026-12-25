@@ -1,10 +1,10 @@
 package nui
 
-// FormSync keeps a form between the person and the source that saves it.
-// The Workspace is read again many times while a form is open, and a
-// read may be older than what the person just did; a save takes a while
-// to come back. Every form that saves as it is edited goes through this
-// one rule, so that no field is ever written back under a hand:
+// Form keeps a form between the person and the source that saves it. The
+// Workspace is read again many times while a form is open, and a read may
+// be older than what the person just did; a save takes a while to come
+// back. Every form that saves as it is edited goes through this one rule,
+// so that no field is ever written back under a hand:
 //
 //   - the save waits until the edit rests: each change starts the wait
 //     again, and it does not run down while an input method composes;
@@ -15,16 +15,20 @@ package nui
 //     keyboard; a value the form itself replaced a moment ago is an old
 //     read, and is passed over.
 //
-// A frame calls Begin with the source's value, builds its fields on
-// Local (Watch on each text field), and calls End:
+// A form is made once, in the component showing it, and its fields edit it:
 //
-//	f := e.sync.Begin(d.ID, *d, now)
-//	f.Watch(nui.TextBox(c, &f.Local.Name, ""))
-//	nui.Toggle(c, &f.Local.ReadOnly)
-//	f.End(c, now, save)
+//	f := nui.NewForm(nui.FormOpts[client.Draft]{
+//		Remote: func() client.Draft { return draftOf(p.Workspace(), id) },
+//		Save:   nui.SaveForm(p.App, put),
+//	})
+//	f.Watch(nui.TextBox(f.Text(func(d *client.Draft) *string { return &d.Name }), ""))
+//	nui.Toggle(func() bool { return f.Get().ReadOnly }, func(on bool) {
+//		f.Edit(func(d *client.Draft) { d.ReadOnly = on })
+//	})
 
 import (
 	"context"
+	"maps"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -32,188 +36,198 @@ import (
 	"paddock/app/client"
 )
 
-// FormSyncDelay is how long an edit rests before it is saved.
-const FormSyncDelay = 700 * time.Millisecond
+// FormDelay is how long an edit rests before it is saved.
+const FormDelay = 700 * time.Millisecond
 
 // formStaleFor is how long the values a form replaced are taken for old
 // reads of the source.
 const formStaleFor = 5 * time.Second
 
-// FormSync is a form's value as the person has it (Local) and as the
-// source last confirmed it (Base).
-type FormSync[T comparable] struct {
-	Local, Base T
+// FormOpts set a form up.
+type FormOpts[T comparable] struct {
+	// Remote is the source's value, followed.
+	Remote func() T
+	// Save saves v, and calls done when the source answered, on the main
+	// thread.
+	Save func(v T, done func(error))
 	// Same compares what the person sets of two values; nil is ==.
 	Same func(a, b T) bool
-	// Delay is the rest before a save; 0 is FormSyncDelay.
+	// Delay is the rest before a save; 0 is FormDelay.
 	Delay time.Duration
+}
 
-	key       string
-	open      bool
-	seen      T         // Local at the last End, to see an edit
-	edited    time.Time // the last edit, or the last composing frame
-	version   uint64    // counts edits
-	sent      uint64    // the version of the save that runs
-	inFlight  bool
-	failed    bool // the last save failed: the next edit tries again
-	focused   bool // a watched field has the keyboard, this frame
-	composing bool // an input method composes in one, this frame
-	held      bool // focused or composing in the last whole frame
-	old       []T  // what the form replaced lately
+// Form is a form's value as the person has it, saved as it is edited.
+type Form[T comparable] struct {
+	o      FormOpts[T]
+	c      *ui.Context
+	local  *ui.Signal[T]
+	saving *ui.Signal[bool]
+
+	base      T // as the source last confirmed it
+	remote    T // as the source last said it
+	version   uint64
+	sent      uint64 // the version of the save that runs
+	failed    bool   // the last save failed: the next edit tries again
+	focused   int    // fields with the keyboard
+	composing bool   // an input method composes in one
+	old       []T    // what the form replaced lately
 	oldUntil  time.Time
-	now       time.Time
+	stop      func() // the wait going on
+	gone      bool
 }
 
-func (f *FormSync[T]) same(a, b T) bool {
-	if f.Same != nil {
-		return f.Same(a, b)
+// NewForm makes the form of the component showing it. An edit still
+// waiting as the component goes is saved then.
+func NewForm[T comparable](o FormOpts[T]) *Form[T] {
+	if o.Same == nil {
+		o.Same = func(a, b T) bool { return a == b }
 	}
-	return a == b
-}
-
-// Begin starts a frame of the form of key with the source's value. It is
-// the only place the source's value comes in.
-func (f *FormSync[T]) Begin(key string, remote T, now time.Time) *FormSync[T] {
-	f.now = now
-	if !f.open || f.key != key {
-		*f = FormSync[T]{Local: remote, Base: remote, Same: f.Same, Delay: f.Delay, key: key, open: true, seen: remote, now: now}
-		return f
+	if o.Delay <= 0 {
+		o.Delay = FormDelay
 	}
-	f.held = f.focused || f.composing
-	f.focused, f.composing = false, false
-	if f.Dirty() || f.inFlight || f.held || f.same(remote, f.Base) {
-		return f
-	}
-	if now.Before(f.oldUntil) {
-		for _, o := range f.old {
-			if f.same(remote, o) {
-				return f // a read from before the save
-			}
-		}
-	}
-	f.Local, f.Base, f.seen, f.failed = remote, remote, remote, false
+	v := ui.Untrack(o.Remote)
+	f := &Form[T]{o: o, c: ui.Current(), local: ui.NewSignal(v), saving: ui.NewSignal(false), base: v, remote: v}
+	ui.Watch(o.Remote, func(v, _ T) { f.remote = v; f.take() })
+	ui.OnCleanup(func() { f.Flush(); f.gone = true })
 	return f
 }
 
-// Watch tells the form of one of its fields: while it has the keyboard
-// the source's value stays out, and while an input method composes in it
-// the save waits. It returns e.
-func (f *FormSync[T]) Watch(e ui.Element) ui.Element {
-	if e.Focused() {
-		f.focused = true
+// Get is the form's value, followed in a binding.
+func (f *Form[T]) Get() T { return f.local.Get() }
+
+// Edit changes the value as the person asked, and saves it once it rests.
+func (f *Form[T]) Edit(fn func(v *T)) {
+	v := f.local.Peek()
+	fn(&v)
+	if v == f.local.Peek() {
+		return
 	}
-	if e.Composing() {
-		f.composing = true
-	}
-	return e
+	f.local.Set(v)
+	f.version++
+	f.failed = false
+	f.wait()
 }
 
-// Hold is Watch for a field that is not an element: it has the keyboard,
-// or an input method composes in it.
-func (f *FormSync[T]) Hold(focused, composing bool) {
-	f.focused = f.focused || focused
-	f.composing = f.composing || composing
+// Text is a text field's signal over the string of the value that part
+// returns: what is typed edits the form, and what the form takes from the
+// source shows.
+func (f *Form[T]) Text(part func(v *T) *string) *ui.Signal[string] {
+	get := func() string { v := f.local.Get(); return *part(&v) }
+	sig := ui.NewSignal(ui.Untrack(get))
+	ui.Watch(get, func(v, _ string) { sig.Set(v) })
+	ui.Watch(sig.Get, func(v, _ string) { f.Edit(func(t *T) { *part(t) = v }) })
+	return sig
+}
+
+// field is a text field: what TextBox and TextAreaBox return.
+type field interface {
+	Composing() bool
+	OnFocus(func(bool)) ui.Element
+}
+
+// Watch tells the form of one of its text fields: while it has the
+// keyboard the source's value stays out, and while an input method
+// composes in it the save waits.
+func (f *Form[T]) Watch(e field) {
+	e.OnFocus(f.Hold)
+	ui.Watch(e.Composing, func(on, was bool) {
+		if on != was {
+			f.compose(on)
+		}
+	})
+}
+
+// Hold is Watch for a field that is not a text element: it has the
+// keyboard, or let go of it.
+func (f *Form[T]) Hold(focused bool) {
+	if focused {
+		f.focused++
+		return
+	}
+	f.focused = max(0, f.focused-1)
+	f.take()
+}
+
+func (f *Form[T]) compose(on bool) {
+	f.composing = on
+	f.wait()
 }
 
 // Dirty says whether an edit waits to be saved.
-func (f *FormSync[T]) Dirty() bool { return f.open && !f.same(f.Local, f.Base) }
+func (f *Form[T]) Dirty() bool { return !f.o.Same(f.local.Get(), f.base) }
 
-// Saving says whether a save runs.
-func (f *FormSync[T]) Saving() bool { return f.inFlight }
+// Saving says, followed, whether a save runs.
+func (f *Form[T]) Saving() bool { return f.saving.Get() }
 
-// Key is the form's key ("" when none is open).
-func (f *FormSync[T]) Key() string {
-	if !f.open {
-		return ""
-	}
-	return f.key
-}
-
-// Reset closes the form: the next Begin takes the source's value.
-func (f *FormSync[T]) Reset() {
-	*f = FormSync[T]{Same: f.Same, Delay: f.Delay}
-}
-
-func (f *FormSync[T]) delay() time.Duration {
-	if f.Delay > 0 {
-		return f.Delay
-	}
-	return FormSyncDelay
-}
-
-// note sees an edit since the last frame: it starts the wait again.
-func (f *FormSync[T]) note(now time.Time) {
-	if f.Local != f.seen {
-		f.seen, f.edited, f.failed = f.Local, now, false
-		f.version++
-	}
-	if f.composing {
-		f.edited = now
-	}
-}
-
-// End ends a frame of the form: save is called with the value to save
-// once the edit rested, and calls done when the source answered (on the
-// main thread). c is asked for the frame the wait ends at; nil in tests
-// that step it themselves.
-func (f *FormSync[T]) End(c *ui.Context, now time.Time, save func(v T, done func(error))) {
-	if !f.open {
+// take shows the source's value, where nothing of the person's stands in
+// its way.
+func (f *Form[T]) take() {
+	if f.Dirty() || f.saving.Peek() || f.focused > 0 || f.composing || f.o.Same(f.remote, f.base) {
 		return
 	}
-	f.now = now
-	f.note(now)
-	if !f.Dirty() || f.inFlight || f.failed {
-		return
-	}
-	left := f.delay() - now.Sub(f.edited)
-	if f.composing {
-		left = f.delay()
-	}
-	if left > 0 {
-		if c != nil {
-			c.After(left)
+	if left := f.oldUntil.Sub(f.c.Now()); left > 0 {
+		for _, o := range f.old {
+			if f.o.Same(f.remote, o) {
+				f.c.After(left, f.take) // a read from before the save, unless it stays
+				return
+			}
 		}
+	}
+	f.base, f.failed = f.remote, false
+	f.local.Set(f.remote)
+}
+
+// wait starts the rest before a save again.
+func (f *Form[T]) wait() {
+	if f.stop != nil {
+		f.stop()
+		f.stop = nil
+	}
+	if !f.Dirty() || f.composing || f.failed || f.saving.Peek() || f.gone {
 		return
 	}
-	f.send(save)
+	f.stop = f.c.After(f.o.Delay, f.send)
 }
 
 // Flush saves a waiting edit now, without the rest: the form is left, or
 // what it edits is about to be used.
-func (f *FormSync[T]) Flush(save func(v T, done func(error))) {
-	if !f.open {
-		return
-	}
-	f.note(f.now)
+func (f *Form[T]) Flush() {
 	if f.Dirty() {
-		f.send(save)
+		f.send()
 	}
 }
 
-func (f *FormSync[T]) send(save func(v T, done func(error))) {
-	v, key := f.Local, f.key
+func (f *Form[T]) send() {
+	if f.stop != nil {
+		f.stop()
+		f.stop = nil
+	}
+	v := f.local.Peek()
 	f.version++ // a save of its own, whatever ran before
 	ver := f.version
-	f.inFlight, f.sent, f.failed = true, ver, false
-	save(v, func(err error) {
-		if !f.open || f.key != key || f.sent != ver {
-			return // another form, or a later save, by now
+	f.sent, f.failed = ver, false
+	f.saving.Set(true)
+	f.o.Save(v, func(err error) {
+		if f.sent != ver {
+			return // a later save, by now
 		}
-		f.inFlight = false
+		f.saving.Set(false)
 		if err != nil {
-			f.failed = true
-			return
+			f.failed = f.o.Same(f.local.Peek(), v)
+		} else {
+			f.old = append(f.old, f.base)
+			if len(f.old) > 4 {
+				f.old = f.old[len(f.old)-4:]
+			}
+			f.oldUntil = f.c.Now().Add(formStaleFor)
+			f.base = v
 		}
-		f.old = append(f.old, f.Base)
-		if len(f.old) > 4 {
-			f.old = f.old[len(f.old)-4:]
-		}
-		f.oldUntil = f.now.Add(formStaleFor)
-		f.Base = v
+		f.wait() // typed on while it ran
+		f.take()
 	})
 }
 
-// SaveForm is a FormSync's save through the App: put runs off the main
+// SaveForm is a Form's Save through the App: put runs off the main
 // thread, an error shows as a toast, and the workspace is read again
 // before the form hears of it.
 func SaveForm[T comparable](a *App, put func(ctx context.Context, s client.Source, v T) error) func(v T, done func(error)) {
@@ -223,13 +237,17 @@ func SaveForm[T comparable](a *App, put func(ctx context.Context, s client.Sourc
 }
 
 // A control that saves the moment it is changed (a switch, a choice) has
-// no form to keep its value: the next frame reads the source again, and
-// until the save comes back the source still says the old value, so the
-// control would spring back under the hand. Chosen and Choose are
-// FormSync's rule for one such control: what was chosen shows while its
-// save runs, and for a moment after while reads from before the save
-// still come in; a failed save, or any other value from the source,
-// gives the control back to the source.
+// no form to keep its value: until the save comes back the source still
+// says the old value, so the control would spring back under the hand.
+// Chosen and Choose are Form's rule for one such control: what was chosen
+// shows while its save runs, and for a moment after while reads from
+// before the save still come in; a failed save, or any other value from
+// the source, gives the control back to the source.
+//
+//	nui.Toggle(func() bool { return nui.Chosen(a, key, remote()) }, func(on bool) {
+//		done := nui.Choose(a, key, remote(), on)
+//		a.DoErr(func(ctx context.Context, s client.Source) error { return put(ctx, s, on) }, done)
+//	})
 
 // choiceMaxFlight is how long a choice whose save never answers is kept.
 const choiceMaxFlight = 75 * time.Second
@@ -237,29 +255,29 @@ const choiceMaxFlight = 75 * time.Second
 type choice struct {
 	v, was   any
 	inFlight int
-	until    time.Time
+	caught   bool // the source said v since the save
 }
 
 // Chosen is the value a control of key shows: remote, the source's, or
 // what the person chose a moment ago (Choose) while the source catches up.
+// Followed in a binding.
 func Chosen[T comparable](a *App, key string, remote T) T {
-	ch := a.choices[key]
+	ch := a.choices.Get()[key]
 	if ch == nil {
 		return remote
 	}
 	v, ok := ch.v.(T)
 	was, _ := ch.was.(T)
-	now := time.Now()
 	switch {
-	case !ok || now.After(ch.until):
+	case !ok:
+		return remote
+	case ch.inFlight > 0:
+		return v
 	case remote == v:
-		if ch.inFlight > 0 {
-			return v
-		}
-	case ch.inFlight > 0, remote == was:
+		ch.caught = true
+	case remote == was && !ch.caught:
 		return v
 	}
-	delete(a.choices, key)
 	return remote
 }
 
@@ -267,27 +285,44 @@ func Chosen[T comparable](a *App, key string, remote T) T {
 // saying was, and that a save of it starts. The save calls the function
 // returned when the source answered, on the main thread.
 func Choose[T comparable](a *App, key string, was, v T) func(error) {
-	if a.choices == nil {
-		a.choices = map[string]*choice{}
+	ch := &choice{was: was, v: v, inFlight: 1}
+	if old := a.choices.Peek()[key]; old != nil {
+		ch.was, ch.inFlight = old.was, old.inFlight+1
 	}
-	ch := a.choices[key]
-	if ch == nil {
-		ch = &choice{was: was}
-		a.choices[key] = ch
+	put := func(c *choice) {
+		m := maps.Clone(a.choices.Peek())
+		if c == nil {
+			delete(m, key)
+		} else {
+			m[key] = c
+		}
+		a.choices.Set(m)
 	}
-	ch.v = v
-	ch.inFlight++
-	ch.until = time.Now().Add(choiceMaxFlight)
+	put(ch)
+	end := func(c *choice, after time.Duration) {
+		time.AfterFunc(after, func() {
+			a.Update(func() {
+				if a.choices.Peek()[key] == c {
+					put(nil)
+				}
+			})
+		})
+	}
+	end(ch, choiceMaxFlight)
 	return func(err error) {
-		if a.choices[key] != ch {
+		cur := a.choices.Peek()[key]
+		if cur == nil {
 			return
 		}
-		ch.inFlight--
-		switch {
-		case err != nil:
-			delete(a.choices, key)
-		case ch.inFlight == 0:
-			ch.until = time.Now().Add(formStaleFor)
+		if err != nil {
+			put(nil)
+			return
+		}
+		next := *cur
+		next.inFlight--
+		put(&next)
+		if next.inFlight <= 0 {
+			end(&next, formStaleFor)
 		}
 	}
 }

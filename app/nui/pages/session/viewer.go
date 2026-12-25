@@ -2,6 +2,7 @@ package session
 
 import (
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -11,19 +12,10 @@ import (
 	"paddock/app/nui/kit"
 )
 
-// An image opened larger shows in the app's one viewer (kit.ImageViewer,
-// SPEC §11.1) over every image of the conversation as far as it is
-// loaded, not only the message's: the tools' images, the person's
-// attachments and the image deliverables, in the order they came, each
-// picture once.
-
-// viewerSet is a conversation's images for the viewer, built while the
-// viewer is open and again only when the items change.
+// viewerSet is a conversation's images for the viewer.
 type viewerSet struct {
-	n, lastImages int
-	last          string
-	items         []kit.ViewerItem
-	alias         map[string]string // any ref of a picture -> the set's ref
+	items []kit.ViewerItem
+	alias map[string]string // any ref of a picture -> the set's ref
 }
 
 // openImage opens the viewer at ref.
@@ -48,21 +40,8 @@ func toolImageTitle(tc *client.ToolCall) string {
 }
 
 // conversationImages is the set of items (the conversation's, as loaded).
-func conversationImages(p *nui.Page, st *state, w *client.Workspace) *viewerSet {
-	items := st.viewSrc
-	vs := &st.vset
-	last, lastImages := "", 0
-	if n := len(items); n > 0 {
-		it := &items[n-1]
-		last, lastImages = it.ID, len(it.Images)
-		if it.Tool != nil {
-			lastImages += len(it.Tool.Images)
-		}
-	}
-	if vs.items != nil && vs.n == len(items) && vs.last == last && vs.lastImages == lastImages {
-		return vs
-	}
-	*vs = viewerSet{n: len(items), last: last, lastImages: lastImages, alias: map[string]string{}}
+func conversationImages(p *nui.Page, items []client.Item, w *client.Workspace) viewerSet {
+	vs := viewerSet{alias: map[string]string{}}
 	seen := map[string]string{}
 	add := func(key, ref, title, path string) {
 		if ref == "" {
@@ -100,38 +79,51 @@ func conversationImages(p *nui.Page, st *state, w *client.Workspace) *viewerSet 
 			}
 		}
 	}
-	if vs.items == nil {
-		vs.items = []kit.ViewerItem{}
-	}
 	return vs
 }
 
-// imageViewer shows st's viewer while it is open.
-func imageViewer(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
-	if !st.viewer.Open {
-		return
+// imageViewer is the viewer of images, those of items, opened at a ref.
+func imageViewer(p *nui.Page, v *kit.Viewer, items func() []client.Item) {
+	set := ui.NewMemoFunc(func() viewerSet {
+		if !v.IsOpen() {
+			return viewerSet{} // built while the viewer is open
+		}
+		return conversationImages(p, items(), p.Workspace())
+	}, func(a, b viewerSet) bool { return reflect.DeepEqual(a, b) })
+	// The same picture by another ref is the set's.
+	ui.Watch(func() string {
+		if to := set.Get().alias[v.Ref()]; to != v.Ref() {
+			return to
+		}
+		return ""
+	}, func(to, _ string) {
+		if to != "" {
+			v.Show(to)
+		}
+	})
+	kit.ImageViewer(p, v, func() []kit.ViewerItem { return set.Get().holding(v.Ref(), p.Workspace()) }, kit.ViewerOpts{Load: func(ref string, thumb bool) func() (ui.ImageSource, bool) {
+		pic := pictureOf
+		if thumb {
+			pic = thumbOf
+		}
+		look := pic(p, ref)
+		return func() (ui.ImageSource, bool) { l := look(); return l.img, l.loading }
+	}})
+}
+
+// holding is the set with ref in it: an image the items do not hold (a
+// deliverable a link names) goes at its end.
+func (vs viewerSet) holding(ref string, w *client.Workspace) []kit.ViewerItem {
+	if ref == "" || vs.alias[ref] != "" {
+		return vs.items
 	}
-	vs := conversationImages(p, st, w)
-	items := vs.items
-	if to, ok := vs.alias[st.viewer.Ref]; ok {
-		st.viewer.Ref = to
-	} else if kit.ViewerIndex(items, st.viewer.Ref) < 0 {
-		// An image the items do not hold (a deliverable a link names).
-		title := nui.T("Image")
-		if id, ok := strings.CutPrefix(st.viewer.Ref, "dlv:"); ok && w != nil {
-			for _, d := range w.Deliverables {
-				if d.ID == id {
-					title = d.Title
-				}
+	title := nui.T("Image")
+	if id, ok := strings.CutPrefix(ref, "dlv:"); ok && w != nil {
+		for _, d := range w.Deliverables {
+			if d.ID == id {
+				title = d.Title
 			}
 		}
-		items = append(items[:len(items):len(items)], kit.ViewerItem{Ref: st.viewer.Ref, Title: title})
 	}
-	kit.ImageViewer(c, p, &st.viewer, items, kit.ViewerOpts{Load: func(ref string, thumb bool) (ui.ImageSource, bool) {
-		pic := pictureOf(p, ref)
-		if thumb {
-			pic = thumbOf(p, ref)
-		}
-		return pic.img, pic.loading
-	}})
+	return append(vs.items[:len(vs.items):len(vs.items)], kit.ViewerItem{Ref: ref, Title: title})
 }

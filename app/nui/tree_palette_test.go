@@ -16,7 +16,7 @@ import (
 func TestPaletteRecentProjectsSubAgents(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/board")
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := tester(t, a.View, 1440, 900)
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
@@ -63,7 +63,7 @@ func TestFoldedRowShowsBelow(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	a, _ := newApp(t, "/settings")
-	tt := ui.NewTester(a.View, 1440, 1200)
+	tt := tester(t, a.View, 1440, 1200)
 	tt.Frame()
 	tt.Frame()
 	after := func() []string {
@@ -82,8 +82,8 @@ func TestFoldedRowShowsBelow(t *testing.T) {
 		t.Fatal("no row")
 	}
 	// The twisty, at the row's indent (r is the row: its label).
-	tt.ClickAt(r.X+27, r.Y+r.H/2)
-	tt.Move(800, 600) // off the row: hovered, its ＋ and ⋯ take the count's place
+	tt.ClickAt(ui.Point{X: r.X + 27, Y: r.Y + r.H/2})
+	tt.MoveTo(ui.Point{X: 800, Y: 600}) // off the row: hovered, its ＋ and ⋯ take the count's place
 	tt.Frame()
 	tt.Frame()
 	row := after()

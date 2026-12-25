@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	_ "paddock/app/nui/pages/deliverables"
 )
@@ -48,7 +46,7 @@ func TestLinkedFile(t *testing.T) {
 // this machine it offers Finder; elsewhere its path to copy.
 func TestAbsolutePathNeverNoSuchPage(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	st := pageStateOf(a).states["a-lead"]
 	for _, link := range []string{"/Users/me/project/notes.txt", "file:///tmp/paddock-none.bin", "/var/log/x.log"} {
@@ -80,7 +78,7 @@ func TestAbsolutePathNeverNoSuchPage(t *testing.T) {
 // A path that names an MP4 deliverable opens it in the viewer.
 func TestMP4PathOpensVideoViewer(t *testing.T) {
 	a, _ := newApp(t, "/session/a-frontend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	w := a.Workspace()
 	w.Deliverables = append(slices.Clone(w.Deliverables), client.Deliverable{ID: "d-demo", TaskID: "t-passkey", SessionID: "a-frontend",
@@ -109,7 +107,7 @@ func TestMP4PathOpensVideoViewer(t *testing.T) {
 // A path no page answers shows so, with a way back.
 func TestNoSuchPage(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	a.Go("/Users/me/x.mp4")
 	tt.Frame()

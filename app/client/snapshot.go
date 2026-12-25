@@ -71,8 +71,11 @@ func (l *Live) readSnapshot(ctx context.Context) (snap *Snapshot, old bool) {
 		return nil, true
 	}
 	// Reused without a fetch while nothing happened since it was read
-	// (snapFresh, cleared by invalidateSnapshot) and it is under snapMaxAge.
-	if l.snap != nil && l.snapFresh && time.Since(l.snapAt) < snapMaxAge {
+	// (snapFresh, cleared by invalidateSnapshot), this device wrote nothing
+	// to the Hub since (a rename showed up to snapMaxAge late), and it is
+	// under snapMaxAge.
+	writes := l.writes.Load()
+	if l.snap != nil && l.snapFresh && l.snapWrites == writes && time.Since(l.snapAt) < snapMaxAge {
 		s := l.snap
 		l.snapMu.Unlock()
 		return s, false
@@ -91,6 +94,7 @@ func (l *Live) readSnapshot(ctx context.Context) (snap *Snapshot, old bool) {
 		// kept as current: the next read fetches again.
 		l.snap, l.snapAt, l.noSnapAt = s, time.Now(), time.Time{}
 		l.snapFresh = gen == l.snapGen
+		l.snapWrites = writes
 	}
 	return l.snap, false
 }

@@ -9,45 +9,30 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/client/sample"
-	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // The desktop log shows 50 rows with 显示更多 (+50, 200 at most) inside a
 // card that scrolls.
 func TestRecentRequestsPaged(t *testing.T) {
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
-	t.Cleanup(func() { nui.SyncReads = false })
-	m := sample.New(false)
-	b := nui.NewSourceBackend(logSource{m}, nui.Platform{Sample: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/routing", Sync: true})
-	t.Cleanup(a.Close)
-	tt := ui.NewTester(a.View, 1440, 900)
-	for range 4 {
-		tt.Frame()
-	}
+	a, _ := nuitest.App(t, logSource{sample.New(false)}, "en", "/routing")
+	tt := nuitest.Window(t, a.View, 1440, 900)
 	if !tt.HasText("Show more") {
 		t.Fatalf("no Show more: %q", tt.Texts())
 	}
 	for i := 0; i < 3; i++ { // 50 → 100 → 150 → 200
-		tt.Scroll(700, 400, 0, 5000) // the page down to the log
-		tt.Frame()
+		tt.Scroll(ui.Point{X: 700, Y: 400}, 0, 5000) // the page down to the log
+		nuitest.Settle(tt)
 		r, ok := tt.Find("Recent requests")
 		if !ok {
 			t.Fatal("no Recent requests")
 		}
 		for range 40 { // the card scrolls inside itself
-			tt.Scroll(r.X+r.W/2, r.Y+200, 0, 3000)
-			tt.Frame()
+			tt.Scroll(ui.Point{X: r.X + r.W/2, Y: r.Y + 200}, 0, 3000)
+			nuitest.Settle(tt)
 		}
-		if err := tt.Click("Show more"); err != nil {
-			t.Fatalf("click %d: %v", i, err)
-		}
-		for range 3 {
-			tt.Frame()
-		}
+		nuitest.Click(t, tt, "Show more")
+		nuitest.Settle(tt)
 	}
 	if tt.HasText("Show more") {
 		t.Errorf("still more after 200 rows")

@@ -9,7 +9,7 @@ import (
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
-	"paddock/app/nui/newmenu"
+	_ "paddock/app/nui/newmenu" // the ＋ New menu
 )
 
 func taskAgents(t *testing.T, m *sample.Mock, task string) []client.Agent {
@@ -34,8 +34,8 @@ func addAgentFromMenu(t *testing.T, tt *ui.Tester) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Add an agent…"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
+	if err := tt.Click("Add an agent…"); err != nil {
+		t.Fatalf("%v; menu %q", err, tt.Texts())
 	}
 	tt.Frame()
 }
@@ -45,28 +45,28 @@ func addAgentFromMenu(t *testing.T, tt *ui.Tester) {
 func TestAddAgentEntryPoints(t *testing.T) {
 	// The desktop's ⋯ has it: TestOpsMenuGroups.
 	v, _ := newAppOn(t, func(m *sample.Mock) client.Source { return viewHub{m} }, "/session/a-lead", false)
-	vt := ui.NewTester(v.View, 1440, 900)
+	vt := window(t, v.View, 1440, 900)
 	vt.Frame()
 	if vt.HasText("Add an agent…") {
 		t.Errorf("a view-only device is offered it: %q", vt.Texts())
 	}
 	if err := vt.Click("More"); err == nil {
 		vt.Frame()
-		if slices.Contains(vt.Menu(), "Add an agent…") {
-			t.Errorf("a view-only device has it in the menu: %q", vt.Menu())
+		if slices.Contains(menuTexts(vt), "Add an agent…") {
+			t.Errorf("a view-only device has it in the menu: %q", menuTexts(vt))
 		}
 	}
 
 	// On a phone too.
 	pa, _ := newApp(t, "/session/a-lead", true)
-	pt := ui.NewTester(pa.PhoneView("/session/a-lead"), 402, 874)
+	pt := window(t, pa.PhoneView("/session/a-lead"), 402, 874)
 	pt.Frame()
 	if err := pt.Click("More"); err != nil {
 		t.Fatal(err)
 	}
 	pt.Frame()
-	if !slices.Contains(pt.Menu(), "Add an agent…") {
-		t.Errorf("a phone's ⋯ menu: %q", pt.Menu())
+	if !slices.Contains(menuTexts(pt), "Add an agent…") {
+		t.Errorf("a phone's ⋯ menu: %q", menuTexts(pt))
 	}
 }
 
@@ -75,7 +75,7 @@ func TestAddAgentEntryPoints(t *testing.T) {
 func TestAddAgentOpensStartPage(t *testing.T) {
 	for _, tc := range []struct{ from, parent string }{{"a-flaky", "a-flaky"}, {"a-backend", "a-backend"}} {
 		a, _ := newApp(t, "/session/"+tc.from, false)
-		tt := ui.NewTester(a.View, 1440, 900)
+		tt := window(t, a.View, 1440, 900)
 		tt.Frame()
 		addAgentFromMenu(t, tt)
 		tt.Frame()
@@ -88,7 +88,7 @@ func TestAddAgentOpensStartPage(t *testing.T) {
 				name = nui.RoleName(ag)
 			}
 		}
-		if !newmenu.IsOpen(a) || !tt.HasText("It works under "+name+" and reports to it") {
+		if !tt.HasText("It works under " + name + " and reports to it") {
 			t.Errorf("from %s: the menu does not say whom it works under: %q", tc.from, tt.Texts())
 		}
 	}
@@ -106,17 +106,17 @@ func TestAddAgentFromSidebar(t *testing.T) {
 			id = ag.ID
 		}
 	}
-	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.RightClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Add an agent under it…"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Menu())
+	if err := tt.Click("Add an agent under it…"); err != nil {
+		t.Fatalf("%v: %q", err, tt.Texts())
 	}
 	tt.Frame()
 	tt.Frame()
 	if p := a.Router.Path(); id == "" || p != "/session/a-lead" {
 		t.Fatalf("the menu went to %q (row %q)", p, id)
 	}
-	if !newmenu.IsOpen(a) || !tt.HasText("It works under Sign-in page and reports to it") {
+	if !tt.HasText("It works under Sign-in page and reports to it") {
 		t.Errorf("not under the row's agent: %q", tt.Texts())
 	}
 
@@ -125,7 +125,7 @@ func TestAddAgentFromSidebar(t *testing.T) {
 	a.Go("/session/a-lead")
 	tt.Frame()
 	r = navRowAt(t, tt, "Security review")
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 	tt.Frame()
 	if err := tt.Click("Add an agent under it…"); err != nil {
@@ -142,9 +142,9 @@ func TestAddAgentFromSidebar(t *testing.T) {
 	a.Go("/session/a-lead")
 	tt.Frame()
 	r = navRowAt(t, tt, "Explore")
-	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.RightClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
-	if slices.Contains(tt.Menu(), "Add an agent under it…") {
-		t.Errorf("a sub-agent offers it: %q", tt.Menu())
+	if slices.Contains(menuTexts(tt), "Add an agent under it…") {
+		t.Errorf("a sub-agent offers it: %q", tt.Texts())
 	}
 }

@@ -54,6 +54,27 @@ func AgoText(t time.Time) string {
 	return T("{0} ago", Ago(t))
 }
 
+// Ago is Ago for a page: followed, it moves on with every read of the
+// workspace.
+func (p *Page) Ago(t time.Time) func() string {
+	return func() string { p.Workspace(); return Ago(t) }
+}
+
+// AgoText is AgoText for a page, as Ago.
+func (p *Page) AgoText(t time.Time) func() string {
+	return func() string { p.Workspace(); return AgoText(t) }
+}
+
+// FirstLine is the first line of text with something in it.
+func FirstLine(text string) string {
+	for l := range strings.Lines(text) {
+		if l = strings.TrimSpace(l); l != "" {
+			return l
+		}
+	}
+	return ""
+}
+
 // FullTime is a moment with its date, for tooltips (toLocaleString):
 // "Dec 7, 2026, 03:00 PM", "2026/12/7 15:00" in Chinese.
 func FullTime(t time.Time) string {

@@ -3,8 +3,6 @@ package session
 import (
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 )
 
@@ -19,7 +17,7 @@ func TestTreeShowsPlannedTeammates(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.Go("/session/" + task.Lead)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("Worker 1 · Codex") || !tt.HasText("Worker 2 · Kimi CLI") {

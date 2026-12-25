@@ -11,8 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/nui"
 )
@@ -55,20 +53,19 @@ func shortDur(d time.Duration) string {
 
 // bgTaskMenu is a background task's menu: its agent's conversation, and
 // Stop while it runs.
-func (g *gview) bgTaskMenu(m *ui.Menu, a *client.Agent) {
-	if m.Item(nui.T("Open conversation")).Chosen() {
+func (g *gview) bgTaskMenu(m *nui.Menu, a *client.Agent) {
+	m.Item(nui.T("Open conversation")).OnClick(func() {
 		g.act("open", a.ParentID)
-	}
-	if a.BgCanStop && g.canFull && m.Item(nui.T("Stop")).Chosen() {
+	})
+	if a.BgCanStop && g.full() {
 		sid, tid := client.BgTaskOf(a.ID)
-		g.p.App.Do(func(ctx context.Context, src client.Source) error {
-			ops, ok := src.(client.SessionAPI)
-			if !ok {
-				return errUnsupported
-			}
-			return ops.StopBackground(ctx, sid, tid)
-		}, nil)
+		m.Item(nui.T("Stop")).OnClick(func() { g.stopTask(sid, tid) })
 	}
+}
+
+// stopTask stops a background task of session sid.
+func (g *gview) stopTask(sid, id string) {
+	g.session(func(ctx context.Context, ops client.SessionAPI) error { return ops.StopBackground(ctx, sid, id) })
 }
 
 // subTask is the running background task of a sub-agent sent to the

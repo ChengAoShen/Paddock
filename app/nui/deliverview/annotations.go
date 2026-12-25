@@ -1,11 +1,13 @@
 package deliverview
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"sort"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -19,50 +21,53 @@ type annotationLine struct {
 	side       byte
 }
 
+// annotationDraft is the notes on a review's lines, until they are sent.
 type annotationDraft struct {
-	notes   map[annotationLine]string
-	sending bool
+	notes   *ui.Signal[map[annotationLine]string]
+	sending *ui.Signal[bool]
 }
+
+func (d *annotationDraft) clear() { d.notes.Set(map[annotationLine]string{}) }
 
 func draftFor(p *nui.Page, key string) *annotationDraft {
 	drafts := pageStateOf(p.App).annotations
 	if drafts[key] == nil {
-		drafts[key] = &annotationDraft{notes: map[annotationLine]string{}}
+		drafts[key] = &annotationDraft{notes: ui.NewSignalFunc(map[annotationLine]string{}, nil), sending: ui.NewSignal(false)}
 	}
 	return drafts[key]
 }
 
 // AnnotationBar sends one message for all draft notes in this review.
-func AnnotationBar(c *ui.Context, p *nui.Page, key, sessionID string, copyFallback bool) {
+func AnnotationBar(p *nui.Page, key, sessionID string, copyFallback bool) {
 	draft := draftFor(p, key)
-	if len(draft.notes) == 0 {
-		return
+	full := nui.Pick(p, func(w *client.Workspace) bool { return nui.Can(w, "full") })
+	copyNotes := func() bool { return sessionID == "" || !full.Get() }
+	send := func() {
+		message := annotationMessage(draft.notes.Peek())
+		if copyNotes() {
+			ui.Current().WriteClipboard(message)
+			p.App.Toast(nui.T("Annotations copied"))
+			return
+		}
+		draft.sending.Set(true)
+		p.App.DoErr(func(ctx context.Context, src client.Source) error {
+			return src.Prompt(ctx, sessionID, client.PromptInput{Text: message})
+		}, func(err error) {
+			draft.sending.Set(false)
+			if err == nil {
+				draft.clear()
+				p.App.Toast(nui.T("Annotations sent"))
+			}
+		})
 	}
-	copyNotes := sessionID == "" || !nui.Can(p.Workspace(), "full")
-	ui.Column(c).Gap(4).Children(func() {
-		nui.Faint(c, nui.T("{0} annotations", len(draft.notes)))
-		ui.Row(c).Gap(6).Children(func() {
-			if nui.Btn(c, nui.T("Send all to agent"), "", nui.BtnPrimary, nui.BtnSm).Disabled(draft.sending || (copyNotes && !copyFallback)).Clicked() {
-				message := annotationMessage(draft.notes)
-				if copyNotes {
-					c.Services().WriteClipboard(message)
-					p.App.Toast(nui.T("Annotations copied"))
-				} else {
-					draft.sending = true
-					p.App.DoErr(func(ctx context.Context, s client.Source) error {
-						return s.Prompt(ctx, sessionID, client.PromptInput{Text: message})
-					}, func(err error) {
-						draft.sending = false
-						if err == nil {
-							clear(draft.notes)
-							p.App.Toast(nui.T("Annotations sent"))
-						}
-					})
-				}
-			}
-			if nui.Btn(c, nui.T("Clear"), "", nui.BtnDefault, nui.BtnSm).Disabled(draft.sending).Clicked() {
-				clear(draft.notes)
-			}
+	ui.Show(func() bool { return len(draft.notes.Get()) > 0 }, func() {
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			nui.Faint(func() string { return nui.T("{0} annotations", len(draft.notes.Get())) })
+			ui.Row().Style(s.Gap(6)).Children(func() {
+				nui.Btn(nui.T("Send all to agent"), "", nui.BtnPrimary, nui.BtnSm).
+					Disabled(func() bool { return draft.sending.Get() || copyNotes() && !copyFallback }).OnClick(send)
+				nui.Btn(nui.T("Clear"), "", nui.BtnDefault, nui.BtnSm).Disabled(draft.sending).OnClick(draft.clear)
+			})
 		})
 	})
 }
@@ -100,13 +105,6 @@ func annotationMessage(notes map[annotationLine]string) string {
 	return message.String()
 }
 
-type annotationPanel struct {
-	open, editing bool
-	page          int
-	selected      annotationLine
-	note          string
-}
-
 func annotationLines(patch, fallback string) []annotationLine {
 	files, err := editor.ParsePatch(patch)
 	if err != nil {
@@ -124,9 +122,9 @@ func annotationLines(patch, fallback string) []annotationLine {
 				if side == '\\' {
 					continue
 				}
-				path, number := nonEmptyStr(file.NewName, file.OldName, fallback), newLine
+				path, number := cmp.Or(file.NewName, file.OldName, fallback), newLine
 				if side == '-' {
-					path, number = nonEmptyStr(file.OldName, path), oldLine
+					path, number = cmp.Or(file.OldName, path), oldLine
 				}
 				if side != '+' {
 					oldLine++
@@ -143,80 +141,77 @@ func annotationLines(patch, fallback string) []annotationLine {
 	return lines
 }
 
-// AnnotationPanel adds a paged line picker alongside the regular diff.
-func AnnotationPanel(c *ui.Context, p *nui.Page, key, patch, fallback string) {
-	ui.Column(c).Children(func() { annotationPanelBody(c, p, key, patch, fallback) })
+// notesPage is how many lines of a patch the line picker shows at once.
+const notesPage = 60
+
+// AnnotationPanel adds a paged line picker alongside the regular diff of
+// patch.
+func AnnotationPanel(p *nui.Page, key, patch, fallback string) {
+	draft := draftFor(p, key)
+	open := ui.NewSignal(false)
+	ui.Column().Children(func() {
+		nui.Btn(nui.T("Annotate lines"), "", nui.BtnDefault, nui.BtnSm).Expanded(open).OnClick(func() { open.Set(!open.Peek()) })
+		ui.Show(open, func() { draft.lines(p, annotationLines(patch, fallback)) })
+	})
 }
 
-func annotationPanelBody(c *ui.Context, p *nui.Page, key, patch, fallback string) {
-	draft := draftFor(p, key)
-	anchor := ui.Box(c).Size(0, 0)
-	panel := ui.Local(anchor, "annotate", func() annotationPanel { return annotationPanel{} })
-	if nui.Btn(c, nui.T("Annotate lines"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-		panel.open = !panel.open
-	}
-	if !panel.open {
-		return
-	}
-	lines := annotationLines(patch, fallback)
+func (d *annotationDraft) lines(p *nui.Page, lines []annotationLine) {
 	if len(lines) == 0 {
-		nui.Faint(c, nui.T("No lines to annotate."))
+		nui.Faint(nui.T("No lines to annotate."))
 		return
 	}
-	const pageSize = 60
-	pages := (len(lines) + pageSize - 1) / pageSize
-	panel.page = min(panel.page, pages-1)
+	page, pages := ui.NewSignal(0), (len(lines)+notesPage-1)/notesPage
 	if pages > 1 {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			if nui.Btn(c, nui.T("Previous page"), "", nui.BtnDefault, nui.BtnSm).Disabled(panel.page == 0).Clicked() {
-				panel.page--
-			}
-			nui.Faint(c, fmt.Sprintf("%d / %d", panel.page+1, pages))
-			if nui.Btn(c, nui.T("Next page"), "", nui.BtnDefault, nui.BtnSm).Disabled(panel.page+1 == pages).Clicked() {
-				panel.page++
-			}
+		turn := func(label string, by int) {
+			nui.Btn(label, "", nui.BtnDefault, nui.BtnSm).
+				Disabled(func() bool { n := page.Get() + by; return n < 0 || n >= pages }).OnClick(func() { page.Set(page.Peek() + by) })
+		}
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			turn(nui.T("Previous page"), -1)
+			nui.Faint(func() string { return fmt.Sprintf("%d / %d", page.Get()+1, pages) })
+			turn(nui.T("Next page"), 1)
 		})
 	}
-	k := nui.Tok(c)
-	start := panel.page * pageSize
-	for i, line := range lines[start:min(start+pageSize, len(lines))] {
-		if i == 0 || lines[start+i-1].file != line.file {
-			nui.Faint(c, line.file).Font(nui.Mono).Wrap()
-		}
-		label := fmt.Sprintf("%c%d %s", line.side, line.number, line.text)
-		row := ui.ButtonBase(c.Key(start+i)).MinHeight(24).Padding(2, 6).Justify(ui.Start).Label(label).Disabled(draft.sending)
-		if row.Hovered() || draft.notes[line] != "" {
-			row.Background(k.AccentSoft)
-		}
-		row.Children(func() {
-			ui.Text(c, label).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).Wrap().Grow(1).MinWidth(0)
-			if note := draft.notes[line]; note != "" {
-				nui.Faint(c, note).SingleLine().MaxWidth(100)
+	ui.DynamicOn(page.Get, func(n int) {
+		start := n * notesPage
+		for i, line := range lines[start:min(start+notesPage, len(lines))] {
+			if i == 0 || lines[start+i-1].file != line.file {
+				nui.Faint(line.file).Style(s.Font(nui.Mono))
 			}
+			d.line(p, line)
+		}
+	})
+}
+
+func (d *annotationDraft) line(p *nui.Page, line annotationLine) {
+	k := nui.Tok()
+	note := func() string { return d.notes.Get()[line] }
+	lit := s.Background(k.AccentSoft)
+	label := fmt.Sprintf("%c%d %s", line.side, line.number, line.text)
+	ui.ButtonBase().Style(s.MinHeight(24), s.Padding(2, 6), s.Justify(s.Start), s.Hover(lit), s.When(func() bool { return note() != "" }, lit)).
+		Label(label).Disabled(d.sending).Children(func() {
+		ui.Text(label).Style(s.Font(nui.Mono), s.FontSize(nui.FSSm), s.TextColor(k.Text), s.Grow(1), s.MinWidth(0))
+		nui.ShownLine(note, nil, s.FontSize(nui.FSXs), s.TextColor(k.Text3), s.SingleLine(true), s.MaxWidth(100))
+	}).OnClick(func() { d.edit(p, line) })
+}
+
+// edit opens the note on a line.
+func (d *annotationDraft) edit(p *nui.Page, line annotationLine) {
+	p.App.OpenDialog(func(open *ui.Signal[bool]) {
+		was := d.notes.Peek()[line]
+		note := ui.NewSignal(was)
+		typed := func() string { return strings.TrimSpace(note.Get()) }
+		nui.Modal(open, nui.T("Line annotation"), 460, func(func()) {
+			ui.Text(line.text).Style(s.Font(nui.Mono))
+			nui.TextBox(note, nui.T("Add a note")).MaxLength(500).AutoFocus()
+		}, func(done func()) {
+			if was != "" {
+				nui.Btn(nui.T("Delete"), "", nui.BtnDanger, nui.BtnMd).OnClick(func() { put(d.notes, line, ""); done() })
+				ui.Spacer()
+			}
+			nui.Btn(nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).OnClick(done)
+			nui.Btn(nui.T("Save"), "", nui.BtnPrimary, nui.BtnMd).Disabled(func() bool { return typed() == "" }).
+				OnClick(func() { put(d.notes, line, typed()); done() })
 		})
-		if row.Clicked() {
-			panel.selected, panel.note, panel.editing = line, draft.notes[line], true
-		}
-	}
-	if !panel.editing {
-		return
-	}
-	nui.Modal(c, &panel.editing, nui.T("Line annotation"), 460, func() {
-		ui.Text(c, panel.selected.text).Font(nui.Mono).Wrap()
-		nui.TextBox(c, &panel.note, nui.T("Add a note")).AutoFocus().MaxLength(500)
-	}, func() {
-		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-			panel.editing = false
-		}
-		ui.Spacer(c)
-		if draft.notes[panel.selected] != "" && nui.Btn(c, nui.T("Delete"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-			delete(draft.notes, panel.selected)
-			panel.editing = false
-		}
-		note := strings.TrimSpace(panel.note)
-		if nui.Btn(c, nui.T("Save"), "", nui.BtnPrimary, nui.BtnMd).Disabled(note == "").Clicked() {
-			draft.notes[panel.selected] = note
-			panel.editing = false
-		}
 	})
 }

@@ -1,5 +1,5 @@
-github.com/ChengAoShen/mygo v0.11.2-0.20261223202245-4f3089aef2f1 h1:5km8Ya3iTdhO4jLWeJyk3qIgqZOYRGev19I/8tUCs10=
-github.com/ChengAoShen/mygo v0.11.2-0.20261223202245-4f3089aef2f1/go.mod h1:iAc9i/Bl2Xfjb76Xia5pMHmUC/rbtmjrYuN666m7ueQ=
+github.com/ChengAoShen/mygo v1.0.0-beta.14.0.20261225011056-ffc4db6f4269 h1:PdbZxkP6YFEjHK2UkoKivSZmTiUvGNCbtrflhjcpcfk=
+github.com/ChengAoShen/mygo v1.0.0-beta.14.0.20261225011056-ffc4db6f4269/go.mod h1:n36WkzLCQcZyfVJ2I5oIN55EilQSkf0urk0t20nQZoY=
 github.com/ProtonMail/go-crypto v1.4.1 h1:9RfcZHqEQUvP8RzecWEUafnZVtEvrBVL9BiF67IQOfM=
 github.com/ProtonMail/go-crypto v1.4.1/go.mod h1:e1OaTyu5SYVrO9gKOEhTc+5UcXtTUa+P3uLudwcgPqo=
 github.com/aymanbagabas/go-pty v0.2.3 h1:hsqcTIUV8I4iTSh3HQl61CR2wh0YPS6gHOYLhAfWu/E=
@@ -17,8 +17,6 @@ github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
 github.com/ebitengine/purego v0.11.1 h1:2zpWRSQNVKN4eKsKO9eM1ILDgWfYMY9GwqRmK6XeQ/0=
 github.com/ebitengine/purego v0.11.1/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
-github.com/egoist/mygo v0.11.2-0.20261204000232-e577a4d76f94 h1:79ulwGdFfzi5ip6SCPbwnMWIeuUiHHPeOQ37k5Hoo/4=
-github.com/egoist/mygo v0.11.2-0.20261204000232-e577a4d76f94/go.mod h1:iAc9i/Bl2Xfjb76Xia5pMHmUC/rbtmjrYuN666m7ueQ=
 github.com/flynn/noise v1.1.0 h1:KjPQoQCEFdZDiP03phOvGi11+SVVhBG2wOWAorLsstg=
 github.com/flynn/noise v1.1.0/go.mod h1:xbMo+0i6+IGbYdJhF31t2eR1BIU0CYc12+BNAKwUTag=
 github.com/fsnotify/fsnotify v1.9.0 h1:2Ml+OJNzbYCTzsxtv8vKSFD9PbJjmhYF14k/jKC7S9k=

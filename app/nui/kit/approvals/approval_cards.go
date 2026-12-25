@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"paddock/app/client"
 	"paddock/app/nui"
+	"slices"
 	"strings"
 )
 
@@ -16,162 +18,172 @@ var stdIDs = map[string]bool{"allow": true, "always": true, "reject": true, "all
 
 var stdKinds = map[string]bool{"allow_once": true, "allow_always": true, "reject_once": true, "reject_always": true}
 
-// Item is one card on its own, e.g. inline in a conversation.
-func Item(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval) {
-	var a *client.Agent
-	for i := range w.Agents {
-		if w.Agents[i].ID == ap.SessionID {
-			a = &w.Agents[i]
-		}
-	}
-	if forgetLeft(p.App, w); Leaving(p.App, ap.ID) {
+// Item is one card on its own, e.g. inline in a conversation. It shows ap
+// as it is: rows of cards are keyed by their id (ui.For).
+func Item(p *nui.Page, ap client.Approval) {
+	can := may(p)
+	ui.Show(func() bool { return Leaving(p.App, ap.ID) }, func() {
 		// Answered here: it says so until the Hub has it, rather than a
 		// card that seems to ignore the press.
-		nui.Faint(c.Key(ap.ID), nui.T("Answering…"))
-		return
-	}
-	card(c.Key(ap.ID), p, w, ap, a, nui.Can(w, "approve"), false, false)
+		nui.Faint(nui.T("Answering…"))
+	}, func() { card(p, ap, can, func() bool { return false }, look{alone: true, phone: p.Phone}) })
 }
+
+// modeBG is the ground of a mode request's card.
+var modeBG = nui.Tok().Gold.Alpha(.10).Mix(nui.Tok().FrostBG, .5)
 
 // shell is a card's material (.apcard.frost and its kinds).
-func shell(a *nui.App, c *ui.Context, ap client.Approval, sel, phone bool) ui.Element {
-	k := nui.Tok(c)
+func shell(p *nui.Page, ap client.Approval, sel func() bool, how look, body func()) {
+	if how.bare {
+		ui.Column().Style(style.Gap(10), style.MinWidth(0)).Children(body)
+		return
+	}
+	k := nui.Tok()
 	pad := float32(12)
-	if phone {
+	if how.phone {
 		pad = 14
 	}
-	e := nui.Frost(c, ui.Column(c).Radius(nui.RCard).Padding(pad).Gap(8).MinWidth(0))
+	e := nui.Frost(ui.Column().Style(style.Radius(nui.RCard), style.Padding(pad), style.Gap(8), style.MinWidth(0)))
 	switch {
 	case ap.Kind == "mode" || ap.Kind == "continue":
-		e.BorderColor(k.Gold.Alpha(.7)).Background(k.Gold.Alpha(.10).Mix(k.FrostBG, .5))
+		e.Style(style.BorderColor(k.Gold.Alpha(.7)), style.Background(modeBG))
 	case ap.Kind == "question":
-		e.BorderColor(k.AccentLine)
+		e.Style(style.BorderColor(k.AccentLine))
 	case ap.Danger:
-		e.BorderColor(k.Red.Alpha(.45))
+		e.Style(style.BorderColor(k.Red.Alpha(.45)))
 	}
-	if sel {
-		e.Shadow(0, 0, 0, 2, k.Accent)
-	}
-	if e.Clicked() {
-		pageStateOf(a).queueSel = ap.ID
-	}
-	return e
+	selected(e, sel).OnClick(func() { pageStateOf(p.App).sel.Set(ap.ID) }).Children(func() {
+		if how.alone && !how.phone { // a phone's head says it (phone.go)
+			who(p, ap)
+		}
+		body()
+	})
 }
 
-func card(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, a *client.Agent, may, sel, phone bool) {
-	k := nui.Tok(c)
+// selected rings the card the keys act on.
+func selected(e ui.Element, sel func() bool) ui.Element {
+	return e.Style(style.When(sel, style.Shadow(style.BoxShadow{Spread: 2, Color: nui.Tok().Accent})))
+}
+
+// cardHead is a card's first line: a word on its kind, its title, when.
+func cardHead(ap client.Approval, pill string, tone nui.Tone, title string) {
+	ui.Row().Style(style.Gap(6)).Children(func() {
+		nui.Pill(pill, tone)
+		ui.Text(title).Style(style.FontSize(nui.FSSm), style.FontWeight(600), style.TextColor(nui.Tok().Text), style.SingleLine(true), style.Grow(1), style.MinWidth(0)).Tooltip(title)
+		nui.Faint(nui.Ago(ap.Created))
+	})
+}
+
+// look is where a card is: on a phone; alone, not in the queue, whose
+// groups are headed by who asks for what task.
+type look struct {
+	phone, alone bool
+	bare         bool // on a sheet of its own, which is its card
+}
+
+// who is the first line of a card alone: who asks, and for which task
+// (B11: a card on the report page did not say whose it was).
+func who(p *nui.Page, ap client.Approval) {
+	k := nui.Tok()
+	task := nui.Pick(p, func(w *client.Workspace) string {
+		i := slices.IndexFunc(w.Tasks, func(t client.Task) bool { return t.ID == ap.TaskID })
+		if i < 0 || ap.TaskID == "" {
+			return ""
+		}
+		return w.Tasks[i].Title
+	})
+	ui.Row().Style(style.Gap(6), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+		nui.Mark(ap.Icon, ap.Agent, 18)
+		ui.Text(cmp.Or(ap.Agent, nui.T("Agent"))).Style(style.FontSize(nui.FSSm), style.FontWeight(600), style.TextColor(k.Text), style.SingleLine(true), style.NoShrink(true), style.MaxWidth(200))
+		nui.ShownLine(task.Get, task.Get, style.FontSize(nui.FSSm), style.TextColor(k.Text2), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+	})
+}
+
+func card(p *nui.Page, ap client.Approval, can *ui.Memo[bool], sel func() bool, how look) {
+	k := nui.Tok()
+	answer := func(decision string) func() {
+		return func() { AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: decision}) }
+	}
 	st := stateOf(p.App, ap)
 	switch ap.Kind {
 	case "question":
-		questionCard(c, p, ap, st, may, sel, phone)
+		questionCard(p, ap, st, can, sel, how)
 		return
 	case "workflow_limit":
-		limitCard(c, p, ap, sel, phone)
+		limitCard(p, ap, can, sel, how)
 		return
 	case "confirm":
 		// A proposal (a rule, a plan, work: client.Proposal): only the
 		// person confirms it; the Hub applies it.
-		shell(p.App, c, ap, sel, phone).Children(func() {
-			ui.Row(c).Gap(6).Children(func() {
-				nui.Pill(c, nui.T("Needs your OK"), nui.ToneWarn)
-				ui.Text(c, ap.Title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0).Tooltip(ap.Title)
-				nui.Faint(c, nui.Ago(ap.Created))
-			})
-			if ap.Reason != "" {
-				reason(c, ap.Reason)
+		shell(p, ap, sel, how, func() {
+			if how.phone {
+				phoneHead(p, ap, how, ap.Title)
+			} else {
+				cardHead(ap, nui.T("Needs your OK"), nui.ToneWarn, ap.Title)
 			}
+			reason(ap.Reason)
 			stale := ap.Proposal != nil && ap.Proposal.Stale()
 			if ap.Proposal != nil && ap.Proposal.Err() != "" {
-				nui.ErrorText(c, ap.Proposal.Err())
+				nui.ErrorText(ap.Proposal.Err())
 			}
-			if may {
-				ui.Row(c).Gap(8).Children(func() {
-					if nui.Btn(c, nui.T("Dismiss"), "", nui.BtnDefault, btnSize(phone)).Clicked() {
-						AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "dismiss"})
-					}
-					ui.Spacer(c)
-					if nui.Btn(c, nui.T("Confirm"), "", nui.BtnPrimary, btnSize(phone)).Disabled(stale).Clicked() {
-						AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "confirm"})
-					}
-				})
-			}
+			buttons(can, how, func() {
+				how.btn(nui.T("Dismiss"), nui.BtnDefault).OnClick(answer("dismiss"))
+				how.apart()
+				how.btn(nui.T("Confirm"), nui.BtnPrimary).Disabled(stale).OnClick(answer("confirm"))
+			})
 		})
 		return
 	case "continue":
-		shell(p.App, c, ap, sel, phone).Children(func() {
-			ui.Row(c).Gap(6).Children(func() {
-				nui.Pill(c, nui.T("Paused"), nui.ToneWarn)
-				title := ap.Title
-				if title == "" {
-					title = nui.T("Continue?")
+		shell(p, ap, sel, how, func() {
+			if title := cmp.Or(ap.Title, nui.T("Continue?")); how.phone {
+				phoneHead(p, ap, how, title)
+			} else {
+				cardHead(ap, nui.T("Paused"), nui.ToneWarn, title)
+			}
+			reason(ap.Reason)
+			opts := ap.Options
+			if len(opts) == 0 {
+				opts = []client.ApprovalOption{{ID: "allow", Name: nui.T("Continue"), Kind: "allow_once"}, {ID: "reject", Name: nui.T("Stop"), Kind: "reject_once"}}
+			}
+			buttons(can, how, func() {
+				show := func(rejects bool) {
+					for _, o := range opts {
+						if strings.HasPrefix(o.Kind, "reject") != rejects {
+							continue
+						}
+						kind := nui.BtnDefault
+						if strings.HasPrefix(o.Kind, "allow") {
+							kind = nui.BtnPrimary
+						}
+						how.btn(o.Name, kind).OnClick(answer(o.ID))
+					}
 				}
-				ui.Text(c, title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0)
-				nui.Faint(c, nui.Ago(ap.Created))
+				show(true)
+				how.apart()
+				show(false)
 			})
-			if ap.Reason != "" {
-				reason(c, ap.Reason)
-			}
-			if may {
-				opts := ap.Options
-				if len(opts) == 0 {
-					opts = []client.ApprovalOption{{ID: "allow", Name: nui.T("Continue"), Kind: "allow_once"}, {ID: "reject", Name: nui.T("Stop"), Kind: "reject_once"}}
-				}
-				ui.Row(c).Gap(8).Children(func() {
-					for _, o := range opts {
-						if strings.HasPrefix(o.Kind, "reject") {
-							if nui.Btn(c.Key(o.ID), o.Name, "", nui.BtnDefault, nui.BtnMd).Clicked() {
-								AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: o.ID})
-							}
-						}
-					}
-					ui.Spacer(c)
-					for _, o := range opts {
-						if !strings.HasPrefix(o.Kind, "reject") {
-							kind := nui.BtnDefault
-							if strings.HasPrefix(o.Kind, "allow") {
-								kind = nui.BtnPrimary
-							}
-							if nui.Btn(c.Key(o.ID), o.Name, "", kind, nui.BtnMd).Clicked() {
-								AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: o.ID})
-							}
-						}
-					}
-				})
-			}
 		})
 		return
 	case "mode":
-		shell(p.App, c, ap, sel, phone).Children(func() {
-			ui.Row(c).Gap(6).Children(func() {
-				// The line says the mode: no chip of it beside (免审批 by
-				// 申请 免审批 30 分钟 said it twice).
-				ui.Text(c, modeAsk(ap)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).
-					Tooltip(nui.T("Dangerous operations still ask. Ends when time is up or you revoke it."))
-				ui.Spacer(c)
-				nui.Faint(c, nui.Ago(ap.Created))
-			})
-			if ap.Reason != "" {
-				reason(c, ap.Reason)
+		shell(p, ap, sel, how, func() {
+			if how.phone {
+				phoneHead(p, ap, how, modeAsk(ap))
+			} else {
+				modeHead(ap)
 			}
-			suggestion(c, p, ap, may)
-			if may {
-				ui.Row(c).Gap(8).Children(func() {
-					if nui.Btn(c, nui.T("Deny"), "", nui.BtnDefault, btnSize(phone)).Clicked() {
-						st.menu = toggle(st.menu, "deny")
-					}
-					ui.Spacer(c)
-					label := nui.T("Allow")
-					if ap.Minutes > 0 {
-						label = nui.T("Allow for {0} min", ap.Minutes)
-					}
-					if nui.Btn(c, label, "", nui.BtnPrimary, btnSize(phone)).Clicked() {
-						AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "allow_once"})
-					}
-				})
+			reason(ap.Reason)
+			suggestion(p, ap, can, how)
+			answers := func() {
+				how.btn(nui.T("Deny"), nui.BtnDefault).OnClick(func() { st.flip("deny") })
+				how.apart()
+				label := nui.T("Allow")
+				if ap.Minutes > 0 {
+					label = nui.T("Allow for {0} min", ap.Minutes)
+				}
+				how.btn(label, nui.BtnPrimary).OnClick(answer("allow_once"))
 			}
-			if st.menu == "deny" {
-				denyBox(c, p, ap, st)
-			}
+			ui.Show(func() bool { return !how.phone || st.menu.Get() == "" }, func() { buttons(can, how, answers) }) // phoneAsk says why
+			cardMenu(st, "deny", func() { denyBox(p, ap, st, how) })
 		})
 		return
 	}
@@ -197,49 +209,48 @@ func card(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, a
 	case ap.Diff != "" || len(ap.Files) > 0:
 		verb = nui.T("wants to edit")
 	}
+	if how.phone {
+		shell(p, ap, sel, how, func() { phoneAsk(p, ap, st, can, how, verb, own) })
+		return
+	}
 	long := len(ap.Command) > 90 || strings.Contains(ap.Command, "\n")
-	shell(p.App, c, ap, sel, phone).Children(func() {
-		ui.Row(c).Gap(6).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(0).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, verb).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Shrink(0)
+	shell(p, ap, sel, how, func() {
+		ui.Row().Style(style.Gap(6), style.MinWidth(0)).Children(func() {
+			ui.Row().Style(style.Gap(0), style.Grow(1), style.MinWidth(0)).Children(func() {
+				ui.Text(verb).Style(style.FontSize(nui.FSSm), style.TextColor(k.Text), style.SingleLine(true), style.NoShrink(true))
 				// what it is, in the words the conversation's card uses: its
 				// title; the tool's own name only when it gives none
 				if title := cmp.Or(ap.Title, ap.Tool); ap.Command == "" && title != "" {
-					ui.Text(c, "·").FontSize(nui.FSSm).TextColor(k.Text3).Padding(0, 5).Shrink(0)
-					ui.Text(c, title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).Tooltip(title)
+					ui.Text("·").Style(style.FontSize(nui.FSSm), style.TextColor(k.Text3), style.Padding(0, 5), style.NoShrink(true))
+					ui.Text(title).Style(style.FontSize(nui.FSSm), style.FontWeight(600), style.TextColor(k.Text), style.SingleLine(true), style.Shrink(1)).Tooltip(title)
 				}
 			})
 			if ap.Danger {
-				nui.Pill(c, nui.T("Dangerous"), nui.ToneError).Tooltip(nui.T("Dangerous operations always ask"))
+				nui.Pill(nui.T("Dangerous"), nui.ToneError).Tooltip(nui.T("Dangerous operations always ask"))
 			}
 			if ap.ReadOnly {
-				nui.Pill(c, nui.T("Read-only"), nui.ToneGray)
+				nui.Pill(nui.T("Read-only"), nui.ToneGray)
 			}
-			nui.Faint(c, nui.Ago(ap.Created)).SingleLine()
+			nui.Faint(nui.Ago(ap.Created)).Style(style.SingleLine(true))
 		})
 		if ap.Command != "" {
-			cmd := ui.Text(c, ap.Command).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).Padding(6, 8).Radius(nui.RTab).Background(k.Well).Selectable()
-			if long && !st.open {
-				cmd.MaxLines(2)
-			}
-			if long && cmd.Clicked() {
-				st.open = !st.open
+			cmd := ui.Text(ap.Command).Style(style.Font(nui.Mono), style.FontSize(nui.FSSm), style.TextColor(k.Text), style.Padding(6, 8), style.Radius(nui.RTab), style.Background(k.Well)).Selectable()
+			if long {
+				cmd.Style(style.When(func() bool { return !st.open.Get() }, style.MaxLines(2))).OnClick(func() { st.open.Set(!st.open.Peek()) })
 			}
 		}
 		if ap.Diff != "" {
-			ui.Column(c).Gap(4).AlignItems(ui.Start).Children(func() {
-				max := 6
-				if st.open {
-					max = 0
+			ui.Column().Style(style.Gap(4), style.Align(style.Start)).Children(func() {
+				ui.Show(st.open, func() { Diff(ap.Diff, 0).Style(style.AlignSelf(style.Stretch)) }, func() { Diff(ap.Diff, 6).Style(style.AlignSelf(style.Stretch)) })
+				label := func() string {
+					if st.open.Get() {
+						return nui.T("Show less")
+					}
+					return nui.T("Show the whole diff")
 				}
-				Diff(c, ap.Diff, max).AlignSelf(ui.Stretch)
-				label := nui.T("Show the whole diff")
-				if st.open {
-					label = nui.T("Show less")
-				}
-				if link(c, label).Clicked() {
-					st.open = !st.open
-				}
+				ui.ButtonBase().Group().Label(label).Children(func() {
+					nui.Faint(label).Style(style.TextColor(k.AccentInk), style.GroupHover(style.Underline(true)))
+				}).OnClick(func() { st.open.Set(!st.open.Peek()) })
 			})
 		}
 		if len(ap.Files) > 0 && ap.Diff == "" {
@@ -247,116 +258,87 @@ func card(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, a
 			for _, f := range ap.Files {
 				names = append(names, f.Path)
 			}
-			ui.Text(c, strings.Join(names, ", ")).FontSize(nui.FSSm).TextColor(k.Text3)
+			ui.Text(strings.Join(names, ", ")).Style(style.FontSize(nui.FSSm), style.TextColor(k.Text3))
 		}
 		if ap.Dir != "" {
 			// where; what (the tool's raw name: Edit, Bash) the line above says
-			nui.Faint(c, ap.Dir).SingleLine()
+			nui.Faint(ap.Dir).Style(style.SingleLine(true))
 		}
-		suggestion(c, p, ap, may) // the secretary's advice (suggestion.go)
-		if may {
-			ui.Row(c).Gap(8).Children(func() {
-				deny := nui.Btn(c, nui.T("Deny"), "", nui.BtnDefault, btnSize(phone)).
-					Tooltip(nui.T("Deny") + " (⌫) · " + nui.T("Why, or what to do instead"))
-				if st.menu == "deny" {
-					deny.BorderColor(k.AccentLine)
-				}
-				if deny.Clicked() {
-					st.menu = toggle(st.menu, "deny")
-				}
-				ui.Spacer(c)
-				splitAllow(c, p, ap, st, phone)
-			})
-		}
-		if may && len(own) > 0 {
-			ui.Row(c).Gap(6).Wrap().GapY(6).Children(func() {
-				nui.Faint(c, nui.T("The agent offers:"))
-				for _, o := range own {
-					// the program's own words, in the app's language when known
-					if nui.Btn(c.Key(o.ID), nui.T(o.Name), "", nui.BtnDefault, nui.BtnXs).Clicked() {
-						AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: o.ID})
+		suggestion(p, ap, can, how) // the secretary's advice (suggestion.go)
+		buttons(can, how, func() {
+			nui.Btn(nui.T("Deny"), "", nui.BtnDefault, nui.BtnMd).
+				Tooltip(nui.T("Deny") + " (⌫) · " + nui.T("Why, or what to do instead")).
+				Style(style.When(func() bool { return st.menu.Get() == "deny" }, style.BorderColor(k.AccentLine))).OnClick(func() { st.flip("deny") })
+			ui.Spacer()
+			splitAllow(p, ap, st)
+		})
+		if len(own) > 0 {
+			ui.Show(can, func() {
+				ui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
+					nui.Faint(nui.T("The agent offers:"))
+					for _, o := range own {
+						// the program's own words, in the app's language when known
+						nui.Btn(nui.T(o.Name), "", nui.BtnDefault, nui.BtnXs).OnClick(answer(o.ID))
 					}
-				}
+				})
 			})
 		}
-		if st.menu == "always" {
-			scopeBox(c, p, ap, a, st)
-		}
-		if st.menu == "deny" {
-			denyBox(c, p, ap, st)
-		}
+		cardMenu(st, "always", func() { scopeBox(p, ap, st, how) })
+		cardMenu(st, "deny", func() { denyBox(p, ap, st, how) })
 	})
 }
 
-func btnSize(phone bool) nui.BtnSize {
-	return nui.BtnMd
+// buttons is a card's row of answers, for a device that may give them.
+func buttons(can *ui.Memo[bool], how look, row func()) {
+	gap := float32(8)
+	if how.phone {
+		gap = 10
+	}
+	ui.Show(can, func() { ui.Row().Style(style.Gap(gap)).Children(row) })
 }
 
-func toggle(cur, v string) string {
-	if cur == v {
-		return ""
-	}
-	return v
+// cardMenu is what a card opens under its buttons.
+func cardMenu(st *cardState, name string, view func()) {
+	ui.Show(func() bool { return st.menu.Get() == name }, view)
 }
 
 // splitAllow is "Allow once" with its caret for "Always allow" (.split).
-func splitAllow(c *ui.Context, p *nui.Page, ap client.Approval, st *cardState, phone bool) {
-	k := nui.Tok(c)
-	h := float32(32)
-	if phone {
-		h = 38
-	}
-	ui.Row(c).Gap(0).Shrink(0).Children(func() {
-		once := nui.Btn(c, nui.T("Allow once"), "", nui.BtnPrimary, nui.BtnMd).Height(h).Tooltip("⏎").Padding(0, 14)
-		if !ap.Danger {
-			once.Radius(nui.RBtn, 0, 0, nui.RBtn)
-		}
-		if once.Clicked() {
-			AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "allow_once"})
-		}
+func splitAllow(p *nui.Page, ap client.Approval, st *cardState) {
+	const h = 32
+	k := nui.Tok()
+	ui.Row().Style(style.NoShrink(true)).Children(func() {
+		once := nui.Btn(nui.T("Allow once"), "", nui.BtnPrimary, nui.BtnMd).Style(style.Height(h), style.Padding(0, 14)).Tooltip(nui.KeysText("⏎")).
+			OnClick(func() { AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "allow_once"}) })
 		if ap.Danger {
 			return
 		}
-		caret := ui.ButtonBase(c).Size(30, h).Radius(0, nui.RBtn, nui.RBtn, 0).Background(k.Accent).TextColor(k.AccentFG).Center().
-			BorderWidth(0, 0, 0, 1).BorderColor(k.AccentFG.Alpha(.3)).Label(nui.T("Always allow")).Tooltip(nui.T("Always allow") + " (⌘⏎)")
-		if caret.Hovered() || st.menu == "always" {
-			caret.Opacity(.92)
-		}
-		caret.Children(func() { nui.Icon(c, "chevron.down", 12) })
-		if caret.Clicked() {
-			st.menu = toggle(st.menu, "always")
-		}
+		once.Style(style.Radius(nui.RBtn, 0, 0, nui.RBtn))
+		ui.ButtonBase().Style(style.Width(30), style.Height(h), style.Background(k.Accent), style.TextColor(k.AccentFG), style.Align(style.Center), style.Justify(style.Center), style.BorderColor(k.AccentFG.Alpha(.3)), style.BorderWidth(0, 0, 0, 1), style.Radius(0, nui.RBtn, nui.RBtn, 0),
+			style.Hover(style.Opacity(.92)), style.When(func() bool { return st.menu.Get() == "always" }, style.Opacity(.92))).
+			Label(nui.T("Always allow")).Tooltip(nui.T("Always allow") + nui.KeysText(" (⌘⏎)")).
+			Children(func() { nui.Icon("chevron.down", 12) }).OnClick(func() { st.flip("always") })
 	})
 }
 
-func reason(c *ui.Context, s string) {
-	k := nui.Tok(c)
-	ui.Text(c, s).FontSize(nui.FSSm).TextColor(k.Text2).LineHeight(1.45).Padding(6, 10).Background(k.Well).
-		BorderWidth(0, 0, 0, 3).BorderColor(k.Gold).Radius(0, nui.RTab, nui.RTab, 0)
-}
-
-func link(c *ui.Context, label string) ui.Element {
-	k := nui.Tok(c)
-	b := ui.ButtonBase(c).Label(label)
-	b.Children(func() {
-		t := ui.Text(c, label).FontSize(nui.FSXs).TextColor(k.AccentInk)
-		if b.Hovered() {
-			t.Underline()
-		}
-	})
-	return b
+// reason is why an agent asks, "" for nothing.
+func reason(s string) {
+	if s == "" {
+		return
+	}
+	k := nui.Tok()
+	ui.Text(s).Style(style.FontSize(nui.FSSm), style.TextColor(k.Text2), style.LineHeight(1.45), style.Padding(6, 10), style.Background(k.Well), style.BorderColor(k.Gold), style.BorderWidth(0, 0, 0, 3), style.Radius(0, nui.RTab, nui.RTab, 0))
 }
 
 // box is the inset of a card's menu (.scopebox).
-func box(c *ui.Context) ui.Element {
-	k := nui.Tok(c)
-	return ui.Column(c).Gap(6).Padding(10).Radius(nui.RTile).Background(k.FieldBG).Border(1, k.FieldBorder)
+func box() ui.Element {
+	k := nui.Tok()
+	return ui.Column().Style(style.Gap(6), style.Padding(10), style.Radius(nui.RTile), style.Background(k.FieldBG), style.BorderWidth(1), style.BorderColor(k.FieldBorder))
 }
 
 // limitCard: a workflow run reached its limit; continue or stop
 // (workflows.tsx LimitCard).
-func limitCard(c *ui.Context, p *nui.Page, ap client.Approval, sel, phone bool) {
-	k := nui.Tok(c)
+func limitCard(p *nui.Page, ap client.Approval, can *ui.Memo[bool], sel func() bool, how look) {
+	k := nui.Tok()
 	li := ap.Limit
 	unit := func(v float64) string {
 		if li == nil {
@@ -374,45 +356,66 @@ func limitCard(c *ui.Context, p *nui.Page, ap client.Approval, sel, phone bool) 
 	if li != nil && li.Max > 0 {
 		pct = float32(min(100, li.Used/li.Max*100))
 	}
-	e := nui.Card(c).Padding(12).Gap(8)
-	if sel {
-		e.Shadow(0, 0, 0, 2, k.Accent)
+	title := ap.Title
+	if title == "" && li != nil {
+		title = li.Message
 	}
-	e.Children(func() {
-		ui.Row(c).Gap(7).Children(func() {
+	answer := func(decision string) func() {
+		return func() {
+			run(p, []string{ap.ID}, func(ctx context.Context, s client.Source) error { return s.Answer(ctx, ap.ID, decision) })
+		}
+	}
+	used := func() {
+		if li == nil {
+			return
+		}
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			name := li.RunName
+			if name == "" {
+				name = ap.Agent
+			}
+			nui.Faint(name).Style(style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+			ui.Text(unit(li.Used)+" / "+unit(li.Max)).Style(style.FontSize(nui.FSXs), style.TextColor(k.Text), style.SingleLine(true))
+		})
+		nui.FillBar(pct/100, k.Orange, 4)
+	}
+	if how.phone {
+		shell(p, ap, sel, how, func() {
+			phoneHead(p, ap, how, title)
+			used()
+			buttons(can, how, func() {
+				how.btn(nui.T("Stop"), nui.BtnDefault).OnClick(answer("stop"))
+				how.btn(nui.T("Continue"), nui.BtnPrimary).OnClick(answer("continue"))
+			})
+		})
+		return
+	}
+	selected(nui.Card().Style(style.Padding(12), style.Gap(8)), sel).Children(func() {
+		ui.Row().Style(style.Gap(7)).Children(func() {
 			icon := "loop"
 			if li != nil && li.Kind == "watch" {
 				icon = "watch"
 			}
-			nui.Icon(c, icon, 14).TextColor(k.Text2)
-			title := ap.Title
-			if title == "" && li != nil {
-				title = li.Message
-			}
-			ui.Text(c, title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).Grow(1).MinWidth(0)
+			nui.Icon(icon, 14).Style(style.TextColor(k.Text2))
+			ui.Text(title).Style(style.FontSize(nui.FSSm), style.FontWeight(600), style.TextColor(k.Text), style.Grow(1), style.MinWidth(0))
 		})
-		if li != nil {
-			ui.Row(c).Gap(8).Children(func() {
-				name := li.RunName
-				if name == "" {
-					name = ap.Agent
-				}
-				nui.Faint(c, name).SingleLine().Grow(1).MinWidth(0)
-				ui.Text(c, unit(li.Used)+" / "+unit(li.Max)).FontSize(nui.FSXs).TextColor(k.Text).SingleLine()
-			})
-			ui.Box(c).Height(4).Radius(2).Background(k.Track).Clip().Children(func() {
-				ui.Box(c).HeightPercent(100).WidthPercent(pct).Background(k.Orange).Radius(2)
-			})
-		}
-		ui.Row(c).Gap(6).Children(func() {
-			ui.Spacer(c)
-			if nui.Btn(c, nui.T("Stop"), "stop", nui.BtnDefault, nui.BtnSm).Clicked() {
-				run(p, []string{ap.ID}, func(ctx context.Context, s client.Source) error { return s.Answer(ctx, ap.ID, "stop") })
-			}
-			if nui.Btn(c, nui.T("Continue"), "play", nui.BtnPrimary, nui.BtnSm).Clicked() {
-				run(p, []string{ap.ID}, func(ctx context.Context, s client.Source) error { return s.Answer(ctx, ap.ID, "continue") })
-			}
+		used()
+		ui.Row().Style(style.Gap(6)).Children(func() {
+			ui.Spacer()
+			nui.Btn(nui.T("Stop"), "stop", nui.BtnDefault, nui.BtnSm).OnClick(answer("stop"))
+			nui.Btn(nui.T("Continue"), "play", nui.BtnPrimary, nui.BtnSm).OnClick(answer("continue"))
 		})
+	})
+}
+
+// modeHead is a mode request's head: the line says the mode, with no chip of
+// it beside (免审批 by 申请 免审批 30 分钟 said it twice).
+func modeHead(ap client.Approval) {
+	ui.Row().Style(style.Gap(6)).Children(func() {
+		ui.Text(modeAsk(ap)).Style(style.FontSize(nui.FSSm), style.FontWeight(600), style.TextColor(nui.Tok().Text), style.SingleLine(true), style.Shrink(1)).
+			Tooltip(nui.T("Dangerous operations still ask. Ends when time is up or you revoke it."))
+		ui.Spacer()
+		nui.Faint(nui.Ago(ap.Created))
 	})
 }
 

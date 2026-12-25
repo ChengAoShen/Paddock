@@ -28,6 +28,12 @@ var acpErrText = map[int]string{
 // the raw text for a tooltip or the log. raw is "" when there was none to
 // word.
 func PlainError(s string) (plain, raw string) {
+	for _, r := range poolRules {
+		if r.re.MatchString(s) {
+			p, _ := plainRaw(s)
+			return p, s
+		}
+	}
 	loc := acpErrRe.FindStringSubmatchIndex(s)
 	if loc == nil {
 		if p, ok := plainRaw(s); ok {

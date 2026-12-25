@@ -2,10 +2,7 @@ package nui_test
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"slices"
-	"strconv"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -13,8 +10,6 @@ import (
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
-	"paddock/app/nui/nuitest"
-	_ "paddock/app/nui/pages/all"
 )
 
 // cleanSample is the sample with a team's member worktrees: one clean
@@ -46,7 +41,7 @@ func cleanApp(t *testing.T, w int) (*cleanSample, *nui.App, *ui.Tester) {
 	src := &cleanSample{Mock: sample.New(false)}
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: "/session/a-lead", Sync: true})
-	tt := ui.NewTester(a.View, w, 900)
+	tt := tester(t, a.View, w, 900)
 	t.Cleanup(func() { a.Close(); b.Close() })
 	for range 3 {
 		tt.Frame()
@@ -83,32 +78,5 @@ func TestCleanWorktreesDialog(t *testing.T) {
 	}
 	if tt.HasText("Has uncommitted changes") {
 		t.Fatal("the dialog stayed open")
-	}
-}
-
-// Pictures of the clean dialog in Chinese, wide and narrow:
-// NUI_SHOTS=dir go test ./nui -run TestCleanWorktreesShots.
-func TestCleanWorktreesShots(t *testing.T) {
-	dir := os.Getenv("NUI_SHOTS")
-	if dir == "" {
-		t.Skip("NUI_SHOTS not set")
-	}
-	client.SetLanguage("zh", false)
-	nui.SetLang("zh")
-	defer func() {
-		nui.SetLang("en")
-		client.SetLanguage("en", true)
-	}()
-	for _, w := range []int{1440, 1000, 520} {
-		_, a, tt := cleanApp(t, w)
-		a.SaveSettings(func(s *nui.Settings) { s.Language = "zh" })
-		tt.Frame()
-		if err := tt.Click("删除 审查 的副本"); err != nil {
-			_ = tt.Click("删除 Security review 的副本")
-		}
-		tt.Frame()
-		tt.SetScale(2)
-		tt.Frame()
-		nuitest.SavePNG(t, filepath.Join(dir, "clean-dialog-zh-"+strconv.Itoa(w)+".png"), tt.Image())
 	}
 }

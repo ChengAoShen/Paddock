@@ -1,8 +1,7 @@
 package nui_test
 
 import (
-	"os"
-	"path/filepath"
+	"context"
 	"slices"
 	"strconv"
 	"testing"
@@ -13,7 +12,6 @@ import (
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
-	"paddock/app/nui/nuitest"
 )
 
 // sideTexts are the sidebar's texts, from its places to its machines.
@@ -45,7 +43,7 @@ func has(ts []string, s string) bool { return slices.Contains(ts, s) }
 func TestTreeFilter(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/settings")
-	tt := ui.NewTester(a.View, 1440, 1400)
+	tt := tester(t, a.View, 1440, 1400)
 	for range 3 {
 		tt.Frame()
 	}
@@ -93,15 +91,36 @@ func TestTreeFilter(t *testing.T) {
 	}
 }
 
+// movedOn is the sample, later: every agent's time moved, the projects
+// listed in another order.
+type movedOn struct {
+	*sample.Mock
+	moved bool
+}
+
+func (m *movedOn) Workspace(ctx context.Context) (*client.Workspace, error) {
+	w, err := m.Mock.Workspace(ctx)
+	if w == nil || !m.moved {
+		return w, err
+	}
+	c := *w
+	c.Agents, c.Projects = slices.Clone(w.Agents), slices.Clone(w.Projects)
+	for i := range c.Agents {
+		c.Agents[i].Updated = c.Agents[i].Updated.Add(-time.Duration(i) * time.Hour)
+	}
+	slices.Reverse(c.Projects)
+	return &c, err
+}
+
 // The teams in a project: the one needing the person first; time moving
 // on, and the Hub listing the projects in another order, move nothing.
 func TestTreeOrderIsStable(t *testing.T) {
 	nui.SetLang("en")
-	a, _ := newApp(t, "/settings")
-	tt := ui.NewTester(a.View, 1440, 1400)
-	for range 3 {
-		tt.Frame()
-	}
+	src := &movedOn{Mock: sample.New(false)}
+	b := nui.NewSourceBackend(src, nui.Platform{Sample: true})
+	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
+	t.Cleanup(func() { a.Close(); b.Close() })
+	tt := tester(t, a.View, 1440, 1400)
 	order := func() []string {
 		var out []string
 		for _, s := range sideTexts(tt) {
@@ -121,14 +140,9 @@ func TestTreeOrderIsStable(t *testing.T) {
 		slices.Index(before, "Passkey sign-in for the web app") > slices.Index(before, "Pricing page: three variants, pick the best") {
 		t.Fatalf("the order at first: %q", before)
 	}
-	w := a.Workspace()
-	for i := range w.Agents {
-		w.Agents[i].Updated = w.Agents[i].Updated.Add(-time.Duration(i) * time.Hour)
-	}
-	slices.Reverse(w.Projects)
-	for range 2 {
-		tt.Frame()
-	}
+	src.moved = true
+	a.Refresh()
+	frames(tt, 2)
 	if got := order(); !slices.Equal(got, before) {
 		t.Fatalf("the order moved with time alone:\n%q\n%q", before, got)
 	}
@@ -140,7 +154,7 @@ func TestTreeOrderIsStable(t *testing.T) {
 func TestCrumbLists(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/session/a-backend")
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := tester(t, a.View, 1440, 900)
 	for range 4 {
 		tt.Frame()
 	}
@@ -185,7 +199,7 @@ func TestCrumbLists(t *testing.T) {
 func TestPaletteScopes(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/settings")
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := tester(t, a.View, 1440, 900)
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
@@ -218,111 +232,52 @@ func TestPaletteScopes(t *testing.T) {
 	}
 }
 
-// The sidebar counts what waits as the Conversations page's inbox does:
-// its Conversations badge is the inbox's count, and the folded Projects
-// section's badge the inbox's waiting and failed, after a hand-off too.
-func TestSidebarCountsAreTheInbox(t *testing.T) {
+// What needs the person is one number: a project's row counts its own as
+// the board's badge counts them all, the folded Projects head says the
+// same as the badge. The tree's last row opens every conversation.
+func TestSidebarCountsOneWay(t *testing.T) {
 	a, _, _ := handedOffApp(t, "/settings")
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := tester(t, a.View, 1440, 900)
 	for range 4 {
 		tt.Frame()
 	}
-	items := a.Inbox()
-	waiting := 0
-	for _, it := range items {
-		if it.Urgent() || it.Reason == client.InboxError {
-			waiting++
+	w := a.Workspace()
+	all, sum, s := client.NeedsYouOf(w), 0, sideTexts(tt)
+	for _, p := range w.Projects {
+		var scope []client.Agent
+		for _, ag := range w.Agents {
+			if nui.ProjectOf(w, ag) == p.ID {
+				scope = append(scope, ag)
+			}
+		}
+		n := client.NeedsYouIn(w, scope)
+		sum += n
+		if i := slices.Index(s, p.Name); n > 0 && (i < 0 || !slices.Contains(s[i:min(i+4, len(s))], strconv.Itoa(n))) {
+			t.Errorf("%s does not say %d: %q", p.Name, n, s)
 		}
 	}
-	s := sideTexts(tt)
-	// No Conversations entry since 0.0.26 (the tree is the conversations);
-	// its head opens the page of them all.
+	if sum == 0 || sum > all {
+		t.Errorf("the projects count %d, the board %d", sum, all)
+	}
 	if slices.Contains(s, "Conversations") || !slices.Contains(s, "All conversations") {
 		t.Fatalf("the sidebar has a Conversations entry, or no way to all of them: %q", s)
 	}
-	_ = len(items)
 	if err := tt.Click("Projects"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	s = sideTexts(tt)
-	if i := slices.Index(s, "Projects"); i < 0 || !slices.Contains(s[i:], strconv.Itoa(waiting)) {
-		t.Fatalf("the folded projects do not say %d: %q", waiting, s)
+	if i := slices.Index(s, "Projects"); i < 0 || !slices.Contains(s[i:], strconv.Itoa(all)) {
+		t.Fatalf("the folded projects do not say %d: %q", all, s)
 	}
-}
-
-// Pictures (zh): the filter in use, each path list open, ⌘K with a scope:
-// NUI_SHOTS=dir go test ./nui -run TestConvOrgShots.
-func TestConvOrgShots(t *testing.T) {
-	dir := os.Getenv("NUI_SHOTS")
-	if dir == "" {
-		t.Skip("NUI_SHOTS not set")
+	if err := tt.Click("Projects"); err != nil {
+		t.Fatal(err)
 	}
-	client.SetLanguage("zh", false)
-	nui.SetLang("zh")
-	defer func() {
-		nui.SetLang("en")
-		client.SetLanguage("en", true)
-	}()
-	for _, width := range []int{1440, 1000} {
-		shot := func(tt *ui.Tester, name string) {
-			tt.SetScale(2)
-			tt.Frame()
-			nuitest.SavePNG(t, filepath.Join(dir, name+"-"+strconv.Itoa(width)+".png"), tt.Image())
-			tt.SetScale(1)
-			tt.Frame()
-		}
-		start := func(path string) (*nui.App, *ui.Tester) {
-			b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
-			a := nui.New(b, nui.Options{Start: path, Sync: true})
-			t.Cleanup(func() { a.Close(); b.Close() })
-			a.SaveSettings(func(s *nui.Settings) { s.Language = "zh" })
-			tt := ui.NewTester(a.View, width, 900)
-			for range 4 {
-				tt.Frame()
-			}
-			return a, tt
-		}
-		a, tt := start("/session/a-backend")
-		shot(tt, "tree-plain")
-		a.FilterTree()
-		tt.Frame()
-		tt.Type("等待")
-		tt.Frame()
-		shot(tt, "tree-filter")
-		w := a.Workspace()
-		ag, task, proj := "", "", ""
-		for _, x := range w.Agents {
-			if x.ID == "a-backend" {
-				ag = nui.RoleName(x)
-			}
-		}
-		for _, x := range w.Tasks {
-			if x.ID == "t-passkey" {
-				task = x.Title
-			}
-		}
-		proj = w.Projects[0].Name
-		for i, part := range []string{proj, task, ag} {
-			_, tt := start("/session/a-backend")
-			if err := tt.Click(nui.T("Show who is around {0}", part)); err != nil {
-				t.Logf("%s: %v", part, err)
-				continue
-			}
-			tt.Frame()
-			tt.Frame()
-			shot(tt, "crumb-"+[]string{"project", "team", "agent"}[i])
-		}
-		_, tt = start("/board")
-		tt.Key(ui.Cmd, ui.KeyK)
-		tt.Frame()
-		shot(tt, "palette-empty")
-		tt.Type("@")
-		tt.Frame()
-		shot(tt, "palette-at")
-		tt.Key(0, ui.KeyBackspace)
-		tt.Type("# 研")
-		tt.Frame()
-		shot(tt, "palette-hash")
+	tt.Frame()
+	if err := tt.Click("All conversations"); err != nil {
+		t.Fatal(err)
+	}
+	if p := a.Router.Path(); p != "/sessions" {
+		t.Errorf("All conversations opened %s", p)
 	}
 }

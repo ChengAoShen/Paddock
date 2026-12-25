@@ -50,6 +50,7 @@ type CodexProvider struct {
 	mu     sync.RWMutex // r, auths: AddHomes and Reread change them
 	r      roster
 	auths  map[string]*codexAuth // home -> its sign-in
+	stamps signInStamps
 	cache  *codexCache
 	client *http.Client
 }
@@ -66,7 +67,7 @@ func NewCodexProvider(c config.Provider) (*CodexProvider, error) {
 		return nil, fmt.Errorf("provider %s: %w", c.ID, err)
 	}
 	p := &CodexProvider{id: c.ID, cache: &codexCache{path: filepath.Join(homes[0], "models_cache.json")}, client: client,
-		auths: map[string]*codexAuth{}}
+		stamps: signInStamps{}, auths: map[string]*codexAuth{}}
 	p.r = newRoster("codex", filepath.Clean(CodexHome()), func(h string) string { return shortHash(h) },
 		func(id string) Auth { return codexSeat{p, id} })
 	p.AddHomes(homes)
@@ -100,9 +101,24 @@ func (p *CodexProvider) AddHomes(homes []string) int {
 func (p *CodexProvider) Reread() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.rereadLocked()
+}
+
+func (p *CodexProvider) rereadLocked() bool {
 	p.r.read(p.r.homes, p.readHome)
 	changed, _ := p.r.rebuild()
 	return changed
+}
+
+// FollowSignIn is Reread when a sign-in was written since the last look
+// (signin_follow.go). moved: one was; changed: the pool's accounts did.
+func (p *CodexProvider) FollowSignIn() (moved, changed bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.stamps.moved(authFiles(p.r.homes)...) {
+		return false, false
+	}
+	return true, p.rereadLocked()
 }
 
 // readHome is roster's homeRead for a CODEX_HOME: who its auth.json is

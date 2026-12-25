@@ -79,32 +79,39 @@ func FilesHere(a *App, w *client.Workspace, device string) bool {
 // once); else, till then or when it may not be read, the one a path of
 // it shows (/Users/<name>, /home/<name>); "" when none is known. Never
 // this device's home for another machine's paths.
-func MachineHome(a *App, w *client.Workspace, device, dir string) string {
-	if FilesHere(a, w, device) {
-		if h, err := os.UserHomeDir(); err == nil && h != "/" {
-			return h
-		}
-		return ""
+// Make it in the component showing the paths; it follows the workspace and
+// the machine's answer.
+func MachineHome(src Source, device, dir string) func() string {
+	a, _ := src.loader()
+	ask := func() bool {
+		w := src.Workspace()
+		_, ok := a.Backend().Source().(client.WorkspaceAPI)
+		return ok && w != nil && !FilesHere(a, w, device) && Can(w, "full")
 	}
-	if a != nil && w != nil && Can(w, "full") {
-		if _, ok := a.Backend().Source().(client.WorkspaceAPI); ok {
-			d := Load(a, "machine-home:"+device, func(ctx context.Context, s client.Source) (string, error) {
-				fl, ok := s.(client.WorkspaceAPI)
-				if !ok {
-					return "", client.ErrUnsupported
-				}
-				l, err := fl.ListDirs(ctx, device, "")
-				if err != nil {
-					return "", err
-				}
-				return l.Home, nil
-			})
-			if d.Ready && d.Err == nil && d.Value != "" && d.Value != "/" {
-				return d.Value
+	d := LoadLatest(src, func() (string, Fetch[string]) {
+		if !ask() {
+			return "", nil
+		}
+		return "machine-home:" + device, func(ctx context.Context, s client.Source) (string, error) {
+			l, err := s.(client.WorkspaceAPI).ListDirs(ctx, device, "")
+			if err != nil {
+				return "", err
 			}
+			return l.Home, nil
 		}
+	})
+	return func() string {
+		if FilesHere(a, src.Workspace(), device) {
+			if h, err := os.UserHomeDir(); err == nil && h != "/" {
+				return h
+			}
+			return ""
+		}
+		if v := d.Get(); v.Err == nil && v.Value != "" && v.Value != "/" {
+			return v.Value
+		}
+		return homeIn(dir)
 	}
-	return homeIn(dir)
 }
 
 // homeIn is the home folder a path is in, by the usual places of homes
@@ -125,7 +132,7 @@ func homeIn(dir string) string {
 
 // ThisMachineTag is the grey tag beside this machine's name, as the
 // Hub's "Hub" tag is beside its own.
-func ThisMachineTag(c *ui.Context) ui.Element { return Chip(c, "", T("This machine")) }
+func ThisMachineTag() ui.Element { return Chip("", T("This machine")) }
 
 // IsThisDevice: d, a machine of w, is the one the app runs on (the client
 // marks it; another machine's Hub is never this one).
@@ -182,6 +189,26 @@ func RouteName(route string) string {
 	return route
 }
 
+// PermName is what a paired device may do on the Hub, in words.
+func PermName(perm string) string { return wordOf(permNames, perm) }
+
+// LinkName is how this device reaches its Hub, in words, for the Hub's
+// own line (RouteName is a word among others).
+func LinkName(link string) string { return wordOf(linkNames, link) }
+
+var (
+	permNames = map[string]string{"view": "View only", "approve": "Approve", "full": "Full"}
+	linkNames = map[string]string{"local": "This machine", "lan": "Direct (LAN)", "private": "Private network", "direct": "Direct",
+		"relay": "Through the relay", "offline": "Offline"}
+)
+
+func wordOf(names map[string]string, id string) string {
+	if n, ok := names[id]; ok {
+		return T(n)
+	}
+	return id
+}
+
 // DeviceLine is a device's quiet second line, three facts at most: its
 // system, online and how, or offline and when it was last seen.
 func DeviceLine(w *client.Workspace, d client.Device) string {
@@ -209,13 +236,30 @@ func DeviceLine(w *client.Workspace, d client.Device) string {
 // MachineTags are the grey tags after a machine's name: "Hub" for the
 // Hub, "This machine" for the one the app runs on; both for a Hub that
 // is this machine.
-func MachineTags(c *ui.Context, w *client.Workspace, d client.Device) {
+func MachineTags(w *client.Workspace, d client.Device) {
 	if d.Kind == "hub" {
-		Chip(c, "", T("Hub"))
+		Chip("", T("Hub"))
 	}
 	if IsThisDevice(w, d) {
-		ThisMachineTag(c)
+		ThisMachineTag()
 	}
+}
+
+// MachineChoice is a machine as a choice of a picker of what runs on one:
+// its light, its name and tags (MachineTags); an offline one cannot be
+// chosen.
+func MachineChoice(w *client.Workspace, d client.Device) Option {
+	o := Option{Value: d.ID, Label: MachineName(d.Name), Dot: Tok().Green}
+	if !d.Online {
+		o.Dot, o.Off, o.Hint = Tok().Text3, true, T("Offline")
+	}
+	if d.Kind == "hub" {
+		o.Tags[0] = T("Hub")
+	}
+	if IsThisDevice(w, d) {
+		o.Tags[1] = T("This machine")
+	}
+	return o
 }
 
 // MachineOption is a machine as a choice of a picker: its name, with

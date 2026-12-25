@@ -131,7 +131,7 @@ const NoAccount = "No account in the pool serves it: add one on the Quotas page,
 // noAccount: no provider of targets has an account in the pool.
 func noAccount(targets []Target) bool {
 	for _, t := range targets {
-		if len(t.Provider.Accounts()) > 0 {
+		if len(t.Provider.Accounts()) > len(lackingModel(t)) {
 			return false
 		}
 	}

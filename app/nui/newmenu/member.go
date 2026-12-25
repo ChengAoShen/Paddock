@@ -1,6 +1,7 @@
 package newmenu
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -93,55 +94,92 @@ func DefaultMember(w *client.Workspace, program string) client.Member {
 	return fromDefaults(w, "worker", program)
 }
 
-// MemberRow edits one agent: its program and model (the seat picker every
-// place shares), mode, effort and machine.
-func MemberRow(c *ui.Context, p *nui.Page, w *client.Workspace, m *client.Member) {
-	var devOpts []nui.Option
-	for _, d := range w.Devices {
-		if d.Kind == "phone" {
-			continue
+// MemberRow edits one agent, m (followed): its program and model (the seat
+// picker every place shares), mode, effort and machine; set gets it changed.
+func MemberRow(p *nui.Page, m func() client.Member, set func(client.Member)) {
+	ui.Column().Style(s.Gap(6), s.MinWidth(0)).Children(func() {
+		seatRow(p, m, set)
+		runRow(p, m, set)
+	})
+}
+
+func editMember(m func() client.Member, set func(client.Member), fn func(m *client.Member)) {
+	v := m()
+	fn(&v)
+	set(v)
+}
+
+// seatRow is an agent's program and model.
+func seatRow(p *nui.Page, m func() client.Member, set func(client.Member)) {
+	seat := func() nui.Seat {
+		m := m()
+		a := client.Agent{Program: m.Program, Model: m.Model, Device: m.Device, Direct: m.Direct}
+		if pr := programOf(p.Workspace(), m.Program); pr != nil {
+			a.ProgramName, a.Icon = pr.Name, pr.Icon
 		}
-		o := nui.MachineOption(w, d.Name)
-		if !d.Online {
-			o.Hint = nui.T("offline")
-		}
-		devOpts = append(devOpts, o)
+		return nui.Seat{Step: true, Agent: a}
 	}
-	name, icon := "", ""
-	if pr := programOf(w, m.Program); pr != nil {
-		name, icon = pr.Name, pr.Icon
-	}
-	ui.Column(c).Gap(6).MinWidth(0).Children(func() {
-		ui.Row(c).MinWidth(0).Children(func() {
-			ch := nui.SeatPicker(c, p, nui.Seat{Step: true, Agent: client.Agent{Program: m.Program, ProgramName: name,
-				Icon: icon, Model: m.Model, Device: m.Device, Direct: m.Direct}}, nui.SeatOpts{Fill: true})
+	ui.Row().Style(s.MinWidth(0)).Children(func() {
+		nui.SeatPicker(p, seat, nui.SeatOpts{Fill: true}, func(ch nui.SeatChange) {
 			if ch.Action != nui.SeatWrite {
 				return
 			}
-			if ch.Program != m.Program {
-				// The mode chosen stays, as far as the program takes it.
-				role, mode := m.Role, m.Mode
-				*m = fromDefaults(w, string(role), ch.Program)
-				m.Role, m.Mode = role, nui.EffectiveMode(w, ch.Program, mode)
-			}
-			if ch.Model != "" {
-				m.Model = ch.Model
-			}
-		})
-		ui.Row(c).Gap(8).MinWidth(0).Children(func() {
-			ui.Row(c.Key("mode")).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				nui.ModePicker(c, w, m.Program, &m.Mode, nui.ModePickOpts{})
-			})
-			if efforts, ok := agentEfforts[m.Program]; ok {
-				opts := []nui.Option{{Value: "", Label: nui.T("Effort")}}
-				for _, e := range efforts {
-					opts = append(opts, nui.Option{Value: e, Label: nui.T(e)})
+			editMember(m, set, func(m *client.Member) {
+				if ch.Program != m.Program {
+					// The mode chosen stays, as far as the program takes it.
+					w, role, mode := p.Workspace(), m.Role, m.Mode
+					*m = fromDefaults(w, string(role), ch.Program)
+					m.Role, m.Mode = role, nui.EffectiveMode(w, ch.Program, mode)
 				}
-				nui.Dropdown(c.Key("effort"), &m.Effort, opts, nui.DropdownOpts{Field: true, Placeholder: nui.T("Effort"), Width: 100}).
-					Shrink(0).Tooltip(nui.T("Reasoning effort"))
-			}
-			nui.Dropdown(c.Key("device"), &m.Device, devOpts, nui.DropdownOpts{Field: true, Placeholder: nui.T("Machine")}).
-				Grow(1).Basis(0).Tooltip(nui.T("Machine"))
+				if ch.Model != "" {
+					m.Model = ch.Model
+				}
+			})
 		})
+	})
+}
+
+// runRow is how an agent runs: its mode, effort and machine.
+func runRow(p *nui.Page, m func() client.Member, set func(client.Member)) {
+	edit := func(fn func(m *client.Member)) { editMember(m, set, fn) }
+	devices := func() []nui.Option {
+		w := p.Workspace()
+		if w == nil {
+			return nil
+		}
+		var out []nui.Option
+		for _, d := range w.Devices {
+			if d.Kind == "phone" {
+				continue
+			}
+			o := nui.MachineOption(w, d.Name)
+			if !d.Online {
+				o.Hint = nui.T("offline")
+			}
+			out = append(out, o)
+		}
+		return out
+	}
+	efforts := func() []nui.Option {
+		opts := []nui.Option{{Value: "", Label: nui.T("Effort")}}
+		for _, e := range agentEfforts[m().Program] {
+			opts = append(opts, nui.Option{Value: e, Label: nui.T(e)})
+		}
+		return opts
+	}
+	ui.Row().Style(s.Gap(8), s.MinWidth(0)).Children(func() {
+		ui.Row().Style(s.Grow(1.5), s.Basis(0), s.MinWidth(0)).Children(func() {
+			nui.ModePicker(p, func() string { return m().Program }, func() string { return m().Mode }, nui.ModePickOpts{}, func(id string) {
+				edit(func(m *client.Member) { m.Mode = id })
+			})
+		})
+		ui.Show(func() bool { return len(agentEfforts[m().Program]) > 0 }, func() {
+			nui.Dropdown(func() string { return m().Effort }, efforts, nui.DropdownOpts{Field: true, Placeholder: nui.T("Effort"), Width: 76}, func(v string) {
+				edit(func(m *client.Member) { m.Effort = v })
+			}).Style(s.NoShrink(true)).Tooltip(nui.T("Reasoning effort"))
+		})
+		nui.Dropdown(func() string { return m().Device }, devices, nui.DropdownOpts{Field: true, Placeholder: nui.T("Machine")}, func(v string) {
+			edit(func(m *client.Member) { m.Device = v })
+		}).Style(s.Grow(1), s.Basis(0)).Tooltip(nui.T("Machine"))
 	})
 }

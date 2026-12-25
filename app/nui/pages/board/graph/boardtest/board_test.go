@@ -17,7 +17,36 @@ import (
 	"paddock/app/nui/nuitest"
 	_ "paddock/app/nui/pages/all"
 	"paddock/app/nui/pages/board/graph"
+	"paddock/internal/config/hometest"
 )
+
+func TestMain(m *testing.M) { os.Exit(hometest.Run(m)) }
+
+// board opens the sample's board at a size and language.
+func board(t *testing.T, w, h int, lang, start string) (*ui.Tester, *nui.App) {
+	t.Helper()
+	client.SetLanguage(lang, lang == "en")
+	nui.SetLang(lang)
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
+	a := nui.New(b, nui.Options{Start: start, Sync: true})
+	t.Cleanup(func() {
+		a.Close()
+		b.Close()
+		nui.SetLang("en")
+		client.SetLanguage("en", true)
+	})
+	a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
+	tt := ui.NewTester(a.View, float32(w), float32(h))
+	steps(tt, 30)
+	return tt, a
+}
+
+func steps(tt *ui.Tester, n int) {
+	for range n {
+		tt.Advance(50 * time.Millisecond)
+		tt.Frame()
+	}
+}
 
 func run(t *testing.T, w, h int, lang string, dark, animate bool, more func(tt *ui.Tester), fold ...graph.FoldBase) (*ui.Tester, graph.DebugInfo) {
 	t.Helper()
@@ -31,7 +60,7 @@ func run(t *testing.T, w, h int, lang string, dark, animate bool, more func(tt *
 		graph.QuickFold(a, fold[0])
 	}
 	a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
-	tt := ui.NewTesterWith(a.View, w, h, ui.TesterOptions{Dark: dark})
+	tt := ui.NewTesterWith(a.View, float32(w), float32(h), ui.TesterOptions{Dark: dark})
 	for i := 0; i < 40; i++ {
 		if animate {
 			time.Sleep(40 * time.Millisecond)
@@ -63,7 +92,7 @@ func TestGraphInBoard(t *testing.T) {
 					if pan {
 						more = func(tt *ui.Tester) {
 							for i := 0; i < 12; i++ {
-								tt.Scroll(float32(sz[0])/2, float32(sz[1])/2, 30, 60)
+								tt.Scroll(ui.Point{X: float32(sz[0]) / 2, Y: float32(sz[1]) / 2}, 30, 60)
 								tt.Advance(16 * time.Millisecond)
 								tt.Frame()
 							}

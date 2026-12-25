@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/protocol"
 
 	"paddock/app/client"
 	"paddock/internal/browser"
@@ -176,7 +177,7 @@ func main() {
 	// The app's origin (mygo://localhost, http://mygo.localhost on
 	// Windows, https://mygo.localhost on Android) serves the files the
 	// web views show.
-	if err := mygo.Protocol.Handle("mygo", filesHandler()); err != nil {
+	if err := protocol.Handle("mygo", filesHandler()); err != nil {
 		log.Fatal(err)
 	}
 

@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client/sample"
 )
 
@@ -15,7 +13,7 @@ import (
 func TestSecretaryPlanCard(t *testing.T) {
 	a, m := newApp(t, "/session/"+sample.MockSecretaryID, false)
 	m.SetSecretary(true)
-	tt := ui.NewTester(a.View, 1440, 1000)
+	tt := window(t, a.View, 1440, 1000)
 	frames(tt, 4)
 	for _, s := range []string{"Proposed plan", "Morning CI check", "Backend", "Confirm", "Cancel"} {
 		if !tt.HasText(s) {
@@ -40,7 +38,7 @@ func TestSecretaryPlanCard(t *testing.T) {
 func TestSecretaryPlanCardWhenInWords(t *testing.T) {
 	a, m := newApp(t, "/session/"+sample.MockSecretaryID, false)
 	m.SetSecretary(true)
-	tt := ui.NewTester(a.View, 1440, 1000)
+	tt := window(t, a.View, 1440, 1000)
 	frames(tt, 4)
 	found := false
 	for _, s := range tt.Texts() {

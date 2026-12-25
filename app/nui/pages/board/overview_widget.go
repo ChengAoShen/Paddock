@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -31,37 +32,34 @@ import (
 func init() {
 	nui.RegisterWidgetKind(nui.WidgetKind{
 		Kind: "needs", Name: func() string { return nui.T("Needs you") },
-		Icon: "notifications_active", Color: ui.Hex("#e8870b"), Page: "/reports",
+		Icon: "notifications_active", Color: style.Hex("#e8870b"), Page: "/reports", Phone: "/board?view=needs",
 		Sizes: [][2]int{{1, 1}, {2, 1}, {2, 3}, {4, 2}, {4, 4}},
 		Count: client.NeedsYouOf,
-		Extra: func(c *ui.Context, _ *nui.Page, _ *client.Workspace, _, _ int) { kit.Faint(c, nui.T("Riskiest first")) },
+		Extra: note("Riskiest first"),
 		Draw:  needsWidget,
 	})
 	nui.RegisterWidgetKind(nui.WidgetKind{
 		Kind: "running", Name: func() string { return nui.T("Running") },
-		Icon: "play_circle", Color: ui.Hex("#28a745"), Page: "/board",
+		Icon: "play_circle", Color: style.Hex("#28a745"), Page: "/board",
 		Sizes: [][2]int{{1, 1}, {2, 1}, {2, 3}, {4, 3}},
 		Count: func(w *client.Workspace) int { return len(runningTasks(w, time.Now())) },
-		Extra: runningExtra,
+		Extra: note("Stuck ones first"),
 		Draw:  runningWidget,
 	})
 	nui.RegisterWidgetKind(nui.WidgetKind{
 		Kind: "timeline", Name: func() string { return nui.T("Timeline") },
-		Icon: "view_timeline", Color: ui.Hex("#af52de"), Page: "/board?view=timeline",
+		Icon: "view_timeline", Color: style.Hex("#af52de"), Page: "/board?view=timeline",
 		Sizes: [][2]int{{1, 1}, {2, 2}, {4, 2}, {4, 4}},
-		Extra: func(c *ui.Context, _ *nui.Page, _ *client.Workspace, _, _ int) { kit.Faint(c, nui.T("Today")) },
+		Extra: note("Today"),
 		Draw:  timelineWidget,
 	})
 	nui.RegisterWidgetKind(nui.WidgetKind{
 		Kind: "boardcols", Name: func() string { return nui.T("Board columns") },
-		Icon: "view_kanban", Color: ui.Hex("#007aff"), Page: "/board?view=columns",
+		Icon: "view_kanban", Color: style.Hex("#007aff"), Page: "/board?view=columns",
 		Sizes: [][2]int{{1, 1}, {2, 1}, {4, 1}},
 		Draw:  boardColsWidget,
 	})
 }
-
-// cells is how tall w×h cells are, less the card's head and padding.
-func bodyH(h int) float32 { return float32(h)*86 + float32(h-1)*14 - 54 }
 
 // ── Needs you ──────────────────────────────────────────────
 
@@ -90,21 +88,6 @@ func needRoute(it client.AttentionItem) string {
 	return "/reports" // its 需要你 section
 }
 
-// sortedNeeds are the items, the risky ones first, then the oldest.
-func sortedNeeds(w *client.Workspace) []client.AttentionItem {
-	out := client.NeedsYouItems(w.Attention)
-	slices.SortStableFunc(out, func(a, b client.AttentionItem) int {
-		if a.HighRisk != b.HighRisk {
-			if a.HighRisk {
-				return -1
-			}
-			return 1
-		}
-		return a.Created.Compare(b.Created)
-	})
-	return out
-}
-
 // needApproval is the waiting approval an item stands for, when it is
 // one the person can answer here.
 func needApproval(w *client.Workspace, it client.AttentionItem) (client.Approval, bool) {
@@ -119,42 +102,6 @@ func needApproval(w *client.Workspace, it client.AttentionItem) (client.Approval
 	return client.Approval{}, false
 }
 
-// needPop is the approval card open over the widget's row (one at a time).
-type needPop struct {
-	id   string
-	open bool
-}
-
-func needPopOf(a *nui.App) *needPop {
-	return nui.StateOf(a, "board.needpop", func() *needPop { return &needPop{} })
-}
-
-// needButton is an item's own button: Allow answers a plain request here
-// (what "Allow all" may answer, Approval.Batchable); a dangerous one, a
-// mode request, a confirm item or a workflow limit opens its card, to be
-// answered there; the others go to it.
-func needButton(c *ui.Context, p *nui.Page, w *client.Workspace, it client.AttentionItem) {
-	_, card := needApproval(w, it)
-	if quickAllow(w, it) && nui.Can(w, "approve") {
-		if nui.Btn(c, nui.T("Allow"), "", nui.BtnPrimary, nui.BtnXs).Clicked() {
-			approvals.AnswerWith(p, client.AnswerInput{ID: it.ApprovalID, Decision: "allow_once"})
-		}
-		return
-	}
-	label := nui.T("Open")
-	if it.SubKind == "question" {
-		label = nui.T("Answer")
-	}
-	if nui.Btn(c, label, "", nui.BtnDefault, nui.BtnXs).Clicked() {
-		if card {
-			pop := needPopOf(p.App)
-			pop.id, pop.open = it.ID, true
-			return
-		}
-		p.Go(needRoute(it))
-	}
-}
-
 // quickAllow: the item is a plain request "Allow all" may answer, so
 // its row's Allow answers it at once.
 func quickAllow(w *client.Workspace, it client.AttentionItem) bool {
@@ -162,115 +109,215 @@ func quickAllow(w *client.Workspace, it client.AttentionItem) bool {
 	return ok && ap.Batchable() && !it.HighRisk
 }
 
-func needsWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
-	items := sortedNeeds(w)
-	k := nui.Tok(c)
-	if len(items) == 0 {
-		if ww == 1 && hh == 1 {
-			kit.Stat(c, "0", ui.Color{}, nui.T("All clear"))
-			return
+// note is a widget head's short note.
+func note(text string) func(*nui.Page, *client.Workspace, int, int) {
+	return func(*nui.Page, *client.Workspace, int, int) { kit.Faint(nui.T(text)) }
+}
+
+// needVM is an item that needs the person, as the widget shows it.
+type needVM struct {
+	id, who, action, text, route, approval string
+	title                                  string // what it is about, in words (a phone's)
+	risky, mono                            bool
+	question                               bool
+	quick                                  bool // its button answers it at once
+	low                                    bool // "Allow all" may answer it
+}
+
+func needOf(w *client.Workspace, it client.AttentionItem) needVM {
+	v := needVM{id: it.ID, who: cmp.Or(it.Agent, it.ProjectName, nui.T("Agent")), action: needAction(it), text: cmp.Or(it.Detail, it.Title), route: needRoute(it), title: approvals.NeedText(it),
+		risky: it.HighRisk, question: it.SubKind == "question", mono: it.Kind == client.AttentionApproval && it.SubKind != "question"}
+	if ap, ok := needApproval(w, it); ok {
+		v.approval = ap.ID
+		// "Allow all" answers plain, low-risk permission requests only: never
+		// a mode request, a question or a workflow limit (Approval.Batchable).
+		v.low = quickAllow(w, it)
+		v.quick = v.low && nui.Can(w, "approve")
+	}
+	return v
+}
+
+// needsWidget lists what needs the person, by agent; an approval's row
+// opens its card in a panel beside it (one at a time).
+func needsWidget(p *nui.Page, _ *client.Workspace, ww, hh int) {
+	k := nui.Tok()
+	items := nui.PickList(p, func(w *client.Workspace) []needVM {
+		var out []needVM
+		for _, it := range approvals.SortedNeeds(w) {
+			out = append(out, needOf(w, it))
 		}
-		kit.WidgetEmpty(c, p.Phone, nui.T("All clear"))
+		return out
+	})
+	first := func() needVM {
+		if l := items.Get(); len(l) > 0 {
+			return l[0]
+		}
+		return needVM{}
+	}
+	one := ww == 1 && hh == 1
+	if p.Phone && !one {
+		phoneNeedsWidget(p, hh)
 		return
 	}
-	if ww == 1 && hh == 1 {
-		kit.Stat(c, fmt.Sprint(len(items)), k.Orange, cmp.Or(items[0].Agent, items[0].Title), cmp.Or(items[0].Detail, items[0].Title))
-		return
-	}
-	if hh == 1 {
-		it := items[0]
-		kit.Row(c).Children(func() {
-			ui.Text(c, cmp.Or(it.Agent, it.ProjectName)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(0).MaxWidth(110)
-			kit.Muted(c, cmp.Or(it.Detail, it.Title)).Grow(1)
-			needButton(c.Key(it.ID), p, w, it)
-		})
-		return
-	}
-	// Grouped by agent, a line each; as many as fit, a line kept for the foot.
-	capacity := max(1, int((bodyH(hh)-30)/31))
-	type group struct {
-		agent string
-		items []client.AttentionItem
-	}
-	var groups []group
-	for _, it := range items {
-		name := cmp.Or(it.Agent, it.ProjectName, nui.T("Agent"))
-		if i := slices.IndexFunc(groups, func(g group) bool { return g.agent == name }); i >= 0 {
-			groups[i].items = append(groups[i].items, it)
+	ui.Show(func() bool { return len(items.Get()) == 0 }, func() {
+		if one {
+			kit.Stat("0", style.Color{}, func() string { return nui.T("All clear") })
 		} else {
-			groups = append(groups, group{name, []client.AttentionItem{it}})
+			kit.WidgetEmpty(p.Phone, nui.T("All clear"))
 		}
-	}
-	shown := 0
-	ui.Column(c).Gap(1).MinWidth(0).Children(func() {
-		for _, g := range groups {
-			if capacity <= 1 {
-				break
-			}
-			capacity--
-			kit.Row(c.Key("g:" + g.agent)).MarginTop(4).Children(func() {
-				ui.Text(c, g.agent).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine()
-				kit.Faint(c, fmt.Sprint(len(g.items)))
-			})
-			for _, it := range g.items {
-				if capacity <= 0 {
-					break
-				}
-				capacity--
-				shown++
-				row := kit.ListRow(c.Key(it.ID)).PaddingLeft(18).Label(cmp.Or(it.Detail, it.Title))
-				ap, card := needApproval(w, it)
-				pop := needPopOf(p.App)
-				if row.Clicked() {
-					if card {
-						pop.id, pop.open = it.ID, true
-					} else {
-						p.Go(needRoute(it))
-					}
-				}
-				if card && pop.id == it.ID {
-					kit.Popover(c.Key("pop:"+it.ID), row, &pop.open, kit.PopoverOpts{Width: 400}, func() {
-						approvals.Item(c, p, w, ap)
-					})
-				}
+	}, func() {
+		switch {
+		case one && p.Phone:
+			kit.PhoneStat(func() string { return fmt.Sprint(len(items.Get())) }, k.OrangeFG, func() string { return first().who }, func() string { return first().title })
+		case one:
+			kit.Stat(func() string { return fmt.Sprint(len(items.Get())) }, k.Orange, func() string { return first().who }, func() string { return first().text })
+		case hh == 1:
+			ui.DynamicOn(first, func(v needVM) {
+				row := kit.Row()
 				row.Children(func() {
-					kit.Muted(c, needAction(it)).Shrink(0)
-					t := ui.Text(c, cmp.Or(it.Detail, it.Title)).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-					if it.Kind == client.AttentionApproval && it.SubKind != "question" {
-						t.Font(nui.Mono)
-					}
-					if it.HighRisk {
-						t.TextColor(k.RedFG)
-					}
-					needButton(c, p, w, it)
+					ui.Text(v.who).Style(nameLook, style.NoShrink(true), style.MaxWidth(110))
+					kit.Muted(v.text).Style(style.Grow(1))
+					needButton(p, v, needCard(p, row, v))
 				})
-			}
+			})
+		default:
+			needsList(p, items, hh)
 		}
 	})
-	ui.Spacer(c)
-	// "Allow all" answers plain, low-risk permission requests only: never
-	// a mode request, a question or a workflow limit (Approval.Batchable).
-	batchable := map[string]bool{}
-	for _, ap := range w.Approvals {
-		batchable[ap.ID] = ap.Batchable()
+}
+
+// phoneNeedsWidget is a phone's list of them, each opening on the sheet.
+func phoneNeedsWidget(p *nui.Page, hh int) {
+	sheet, n := approvals.NewNeeds(p, nil), kit.PhoneRows(hh, 60)
+	ui.Show(func() bool { return len(sheet.List()) == 0 }, func() { kit.WidgetEmpty(true, nui.T("All clear")) }, func() {
+		phoneLines(func() {
+			ui.For(func() []client.AttentionItem { l := sheet.List(); return l[:min(len(l), n)] }, needKey, func(it client.AttentionItem) { approvals.NeedRow(p, it, sheet.Open) })
+		})
+	})
+}
+
+// phoneLines are a widget's rows on a phone, across its card.
+func phoneLines(rows func()) {
+	ui.Column().Style(style.Margin(0, -14), style.MinWidth(0), style.Grow(1)).Dividers(style.Rule{Width: 1, Color: nui.Tok().Hairline}).Children(rows)
+}
+
+var nameLook = style.Of(style.FontSize(nui.FSSm), style.FontWeight(600), style.TextColor(nui.Tok().Text), style.SingleLine(true))
+
+// needCard is the approval's card in a panel beside row; it returns what
+// opens it (the item's page, where it has no card).
+func needCard(p *nui.Page, row ui.Element, v needVM) (open func()) {
+	if v.approval == "" {
+		return func() { p.Go(v.route) }
 	}
-	var low []string
-	for _, it := range items {
-		if it.Kind == client.AttentionApproval && !it.HighRisk && batchable[it.ApprovalID] {
-			low = append(low, it.ApprovalID)
+	shown := ui.NewSignal(false)
+	kit.Popover(row, shown, kit.PopoverOpts{Width: 400}, func(func()) {
+		card := nui.PickList(p, func(w *client.Workspace) []client.Approval {
+			return slices.DeleteFunc(slices.Clone(w.Approvals), func(ap client.Approval) bool { return ap.ID != v.approval })
+		})
+		ui.For(card, func(ap client.Approval) string { return ap.ID }, func(ap client.Approval) { approvals.Item(p, ap) })
+	})
+	return func() { shown.Set(true) }
+}
+
+// needButton is an item's own button: Allow answers a plain request here
+// (what "Allow all" may answer, Approval.Batchable); a dangerous one, a
+// mode request, a confirm item or a workflow limit opens its card, to be
+// answered there; the others go to it.
+func needButton(p *nui.Page, v needVM, open func()) {
+	switch {
+	case v.quick:
+		nui.Btn(nui.T("Allow"), "", nui.BtnPrimary, nui.BtnXs).OnClick(func() {
+			approvals.AnswerWith(p, client.AnswerInput{ID: v.approval, Decision: "allow_once"})
+		})
+	case v.question:
+		nui.Btn(nui.T("Answer"), "", nui.BtnDefault, nui.BtnXs).OnClick(open)
+	default:
+		nui.Btn(nui.T("Open"), "", nui.BtnDefault, nui.BtnXs).OnClick(open)
+	}
+}
+
+// needLine is a line of the list: an agent's head (n of its items), or an
+// item.
+type needLine struct {
+	needVM
+	n int
+}
+
+// needLines groups the items by agent, a line each: as many as room lines
+// hold, and how many items those are.
+func needLines(items []needVM, room int) (lines []needLine, shown int) {
+	var who []string
+	of := map[string][]needVM{}
+	for _, v := range items {
+		if len(of[v.who]) == 0 {
+			who = append(who, v.who)
+		}
+		of[v.who] = append(of[v.who], v)
+	}
+	for _, name := range who {
+		if room <= 1 {
+			break
+		}
+		room--
+		lines = append(lines, needLine{needVM{id: "g:" + name, who: name}, len(of[name])})
+		for _, v := range of[name][:min(room, len(of[name]))] {
+			lines = append(lines, needLine{needVM: v})
+			room--
+			shown++
 		}
 	}
-	if rest := len(items) - shown; rest > 0 || len(low) > 1 {
-		kit.Row(c).Shrink(0).Children(func() {
-			if rest > 0 {
-				kit.Faint(c, nui.T("{0} more", rest))
+	return lines, shown
+}
+
+func needsList(p *nui.Page, items *ui.Memo[[]needVM], hh int) {
+	k := nui.Tok()
+	room := max(1, int((kit.BodyH(hh)-30)/31)) // a line kept for the foot
+	ui.Column().Style(style.Gap(1), style.MinWidth(0)).Children(func() {
+		ui.For(func() []needLine { lines, _ := needLines(items.Get(), room); return lines }, func(l needLine) string { return l.id }, func(l needLine) {
+			if l.n > 0 {
+				kit.Row().Style(style.Margin(4, 0, 0, 0)).Children(func() {
+					ui.Text(l.who).Style(nameLook)
+					kit.Faint(fmt.Sprint(l.n))
+				})
+				return
 			}
-			ui.Spacer(c)
-			if len(low) > 1 && nui.Can(w, "approve") && nui.Btn(c, nui.T("Allow all (low risk)"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
-				approvals.AnswerBatch(p, low, "allow_once")
-			}
+			v := l.needVM
+			row := kit.ListRow().Style(style.Padding(0, 0, 0, 18)).Label(v.text)
+			open := needCard(p, row, v)
+			row.OnClick(open).Children(func() {
+				kit.Muted(v.action).Style(style.NoShrink(true))
+				t := ui.Text(v.text).Style(style.FontSize(nui.FSSm), style.TextColor(k.Text), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+				if v.mono {
+					t.Style(style.Font(nui.Mono))
+				}
+				if v.risky {
+					t.Style(style.TextColor(k.RedFG))
+				}
+				needButton(p, v, open)
+			})
 		})
+	})
+	ui.Spacer()
+	rest := func() int { _, shown := needLines(items.Get(), room); return len(items.Get()) - shown }
+	low := func() []string {
+		var ids []string
+		for _, v := range items.Get() {
+			if v.low {
+				ids = append(ids, v.approval)
+			}
+		}
+		return ids
 	}
+	all := func() bool { return len(low()) > 1 && nui.Can(p.Workspace(), "approve") }
+	ui.Show(func() bool { return rest() > 0 || len(low()) > 1 }, func() {
+		kit.Row().Style(style.NoShrink(true)).Children(func() {
+			ui.Show(func() bool { return rest() > 0 }, func() { kit.Faint(func() string { return nui.T("{0} more", rest()) }) })
+			ui.Spacer()
+			ui.Show(all, func() {
+				nui.Btn(nui.T("Allow all (low risk)"), "", nui.BtnDefault, nui.BtnXs).OnClick(func() { approvals.AnswerBatch(p, low(), "allow_once") })
+			})
+		})
+	})
 }
 
 // ── Running ────────────────────────────────────────────────
@@ -289,112 +336,215 @@ func runningTasks(w *client.Workspace, now time.Time) []client.TaskSummary {
 	return out
 }
 
+// agentByID is agent id, and whether there is one.
 func agentByID(w *client.Workspace, id string) (client.Agent, bool) {
-	i := slices.IndexFunc(w.Agents, func(a client.Agent) bool { return a.ID == id })
-	if i < 0 {
-		return client.Agent{}, false
-	}
-	return w.Agents[i], true
-}
-
-// runningExtra is the Running head's right end: how the list is sorted.
-func runningExtra(c *ui.Context, p *nui.Page, w *client.Workspace, _, _ int) {
-	kit.Faint(c, nui.T("Stuck ones first"))
-}
-
-func runningWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
-	now := time.Now()
-	tasks := runningTasks(w, now)
-	k := nui.Tok(c)
-	if len(tasks) == 0 {
-		if ww == 1 && hh == 1 {
-			kit.Stat(c, "0", ui.Color{}, nui.T("No agents running"))
-			return
+	if w != nil {
+		if i := slices.IndexFunc(w.Agents, func(a client.Agent) bool { return a.ID == id }); i >= 0 {
+			return w.Agents[i], true
 		}
-		kit.WidgetEmpty(c, p.Phone, nui.T("No agents running"))
+	}
+	return client.Agent{}, false
+}
+
+// runVM is a task at work, as the widget shows it.
+type runVM struct {
+	id, title, lead, worked          string
+	icon, name, step, needs, project string
+	waits                            int
+	team                             []runMember
+}
+
+type runMember struct {
+	id, icon, name string
+	mark           nui.StateKind
+}
+
+func runOf(p *nui.Page, w *client.Workspace, t client.TaskSummary) runVM {
+	v := runVM{id: t.Task.ID, title: t.Task.Title, lead: t.Lead, waits: len(t.Needs), project: projectName(w, t.Task.ProjectID)}
+	if !t.Since.IsZero() {
+		v.worked = nui.T("worked {0}", nui.DurationText(time.Since(t.Since).Seconds()))
+	}
+	if lead, ok := agentByID(w, t.Lead); ok {
+		v.icon, v.name, v.step = lead.Icon, cmp.Or(lead.Name, nui.T("Lead")), cmp.Or(client.StepOf(lead), lead.Activity, t.Step)
+	}
+	if len(t.Needs) > 0 {
+		v.needs = t.Needs[0].Agent + " " + t.Needs[0].Text
+		if len(t.Needs) > 1 {
+			v.needs += " · " + nui.T("{0} more waiting for you", len(t.Needs)-1)
+		}
+	}
+	for _, a := range client.TeamOf(w, t.Task.ID) {
+		v.team = append(v.team, runMember{a.ID, a.Icon, a.Name, p.App.MarkOf(a)})
+	}
+	return v
+}
+
+func runningWidget(p *nui.Page, _ *client.Workspace, ww, hh int) {
+	k := nui.Tok()
+	tasks := nui.PickList(p, func(w *client.Workspace) []runVM {
+		var out []runVM
+		for _, t := range runningTasks(w, time.Now()) {
+			out = append(out, runOf(p, w, t))
+		}
+		return out
+	})
+	id := func(v runVM) string { return v.id }
+	one := ww == 1 && hh == 1
+	if p.Phone && hh > 1 {
+		phoneRunning(p, hh)
 		return
 	}
-	if ww == 1 && hh == 1 {
-		kit.Stat(c, fmt.Sprint(len(tasks)), k.Green, nui.T("tasks"), nui.T("{0} waiting for you", len(tasks[0].Needs)))
-		return
-	}
-	if hh == 1 {
-		kit.Row(c).Children(func() {
-			for _, t := range tasks {
-				tone := nui.ToneOK
-				if len(t.Needs) > 0 {
-					tone = nui.ToneWarn
+	ui.Show(func() bool { return len(tasks.Get()) == 0 }, func() {
+		if one {
+			kit.Stat("0", style.Color{}, func() string { return nui.T("No agents running") })
+		} else {
+			kit.WidgetEmpty(p.Phone, nui.T("No agents running"))
+		}
+	}, func() {
+		switch {
+		case one:
+			kit.Stat(func() string { return fmt.Sprint(len(tasks.Get())) }, k.Green, func() string { return nui.T("tasks") }, func() string {
+				if l := tasks.Get(); len(l) > 0 {
+					return nui.T("{0} waiting for you", l[0].waits)
 				}
-				nui.Dot(c, nui.ToneDot(c, tone), 7)
-				ui.Text(c, t.Task.Title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
-			}
-		})
-		return
+				return ""
+			})
+		case hh == 1:
+			kit.Row().Children(func() {
+				ui.For(tasks, id, func(v runVM) {
+					tone := nui.ToneOK
+					if v.waits > 0 {
+						tone = nui.ToneWarn
+					}
+					nui.Dot(nui.ToneDot(tone), 7)
+					ui.Text(v.title).Style(nameLook, style.Shrink(1), style.MinWidth(0))
+				})
+			})
+		default:
+			ui.For(func() []runVM { return fitting(tasks.Get(), kit.BodyH(hh)) }, id, func(v runVM) { runBlock(p, v, ww) })
+		}
+	})
+}
+
+// phoneRunning is a phone's: a task in two lines, its name and members, and
+// how it stands, as on the board's Teams.
+func phoneRunning(p *nui.Page, hh int) {
+	type row struct {
+		teamRow
+		team []runMember
 	}
-	budget := bodyH(hh)
+	n := kit.PhoneRows(hh, 58)
+	rows := nui.PickList(p, func(w *client.Workspace) []row {
+		needs, of := approvals.SortedNeeds(w), map[string]nui.TeamTree{}
+		for _, pr := range nui.ProjectTrees(w) {
+			for _, t := range pr.Teams {
+				of[t.Task.ID] = t
+			}
+		}
+		var out []row
+		for _, x := range runningTasks(w, time.Now()) {
+			t, ok := of[x.Task.ID]
+			if !ok || len(out) == n {
+				continue
+			}
+			line, waits := teamLine(t, needs)
+			r := row{teamRow: teamRow{id: t.Task.ID, lead: t.Lead.ID, title: cmp.Or(t.Task.Title, nui.RoleName(t.Lead)), line: line, waits: waits}}
+			for _, a := range append([]client.Agent{t.Lead}, t.Members...) {
+				if len(r.team) < 5 {
+					r.team = append(r.team, runMember{id: a.ID, icon: a.Icon, name: a.ProgramName})
+				}
+			}
+			out = append(out, r)
+		}
+		return out
+	})
+	k := nui.Tok()
+	ui.Show(func() bool { return len(rows.Get()) == 0 }, func() { kit.WidgetEmpty(true, nui.T("No agents running")) }, func() {
+		phoneLines(func() {
+			ui.For(rows, func(r row) string { return r.id }, func(r row) {
+				col := k.Text2
+				if r.waits {
+					col = k.OrangeFG
+				}
+				kit.PhoneRow(r.title).Style(style.MinHeight(58), style.Grow(1), style.MaxHeight(66)).OnClick(func() { p.Go("/session/" + r.lead) }).Children(func() {
+					kit.PhoneTwo(func() {
+						ui.Row().Style(style.Gap(10), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+							kit.PhoneHead(r.title).Style(style.Grow(1), style.Basis(0))
+							ui.Row().Style(style.Gap(3), style.NoShrink(true)).Children(func() {
+								for _, a := range r.team {
+									nui.Mark(a.icon, a.name, 18)
+								}
+							})
+						})
+						kit.PhoneText(r.line, kit.PhoneSub, col)
+					})
+				})
+			})
+		})
+	})
+}
+
+// fitting are the tasks whose blocks fit in h: a block as drawn is about 70
+// (92 with a needs line), with a little room to spare.
+func fitting(tasks []runVM, h float32) []runVM {
+	for i, v := range tasks {
+		cost := float32(84)
+		if v.waits > 0 {
+			cost = 104
+		}
+		if h < cost && i > 0 {
+			return tasks[:i]
+		}
+		h -= cost + 8
+	}
+	return tasks
+}
+
+func runBlock(p *nui.Page, v runVM, ww int) {
+	k := nui.Tok()
 	avatars := 7
 	if ww >= 3 {
 		avatars = 10
 	}
-	for i, t := range tasks {
-		// a task's block as drawn (about 70, and 92 with a needs line),
-		// with a little room to spare: the phone's draft D shows two
-		cost := float32(84)
-		if len(t.Needs) > 0 {
-			cost = 104
+	kit.ListRow().Style(style.Direction(style.Vertical), style.Align(style.Stretch), style.Gap(6), style.Padding(8, 10)).Label(v.title).OnClick(func() {
+		if v.lead != "" {
+			nui.OpenAgentID(p.App, v.lead, false)
+		} else {
+			p.Go("/board")
 		}
-		if budget < cost && i > 0 {
-			break
-		}
-		budget -= cost + 8
-		team := client.TeamOf(w, t.Task.ID)
-		block := kit.ListRow(c.Key(t.Task.ID)).Column().AlignItems(ui.Stretch).Gap(6).Padding(8, 10).Label(t.Task.Title)
-		if block.Clicked() {
-			if t.Lead != "" {
-				nui.OpenAgentID(p.App, t.Lead, false)
-			} else {
-				p.Go("/board")
+	}).Children(func() {
+		kit.Row().Children(func() {
+			ui.Text(v.title).Style(nameLook, style.FontWeight(650), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+			if v.worked != "" {
+				kit.Faint(v.worked).Style(style.NoShrink(true))
 			}
-		}
-		block.Children(func() {
-			kit.Row(c).Children(func() {
-				ui.Text(c, t.Task.Title).FontSize(nui.FSSm).FontWeight(650).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-				if !t.Since.IsZero() {
-					kit.Faint(c, nui.T("worked {0}", nui.DurationText(now.Sub(t.Since).Seconds()))).Shrink(0)
-				}
-			})
-			if lead, ok := agentByID(w, t.Lead); ok {
-				kit.Row(c).Children(func() {
-					kit.Avatar(c, lead.Icon, lead.Name, 18)
-					ui.Text(c, cmp.Or(lead.Name, nui.T("Lead"))).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(0)
-					kit.Muted(c, cmp.Or(client.StepOf(lead), lead.Activity, t.Step)).Grow(1)
-				})
-			}
-			if len(t.Needs) > 0 {
-				n := t.Needs[0]
-				kit.Row(c).TextColor(k.OrangeFG).Children(func() {
-					nui.Icon(c, "pause_circle", 14).TextColor(k.OrangeFG)
-					s := n.Agent + " " + n.Text
-					if len(t.Needs) > 1 {
-						s += " · " + nui.T("{0} more waiting for you", len(t.Needs)-1)
-					}
-					ui.Text(c, s).FontSize(nui.FSSm).TextColor(k.OrangeFG).SingleLine().Shrink(1).MinWidth(0)
-				})
-			}
-			kit.Row(c).Gap(6).Children(func() {
-				for _, a := range team[:min(avatars, len(team))] {
-					ui.Box(c.Key(a.ID)).Size(20, 20).Shrink(0).Tooltip(a.Name).Children(func() {
-						kit.Avatar(c, a.Icon, a.Name, 20)
-						ui.Box(c).Absolute().Right(-2).Bottom(-2).Children(func() { p.App.AgentMark(c, a, 7) })
-					})
-				}
-				ui.Spacer(c)
-				if name := projectName(w, t.Task.ProjectID); name != "" {
-					kit.Chip(c, name)
-				}
-			})
 		})
-	}
+		if v.name != "" {
+			kit.Row().Children(func() {
+				kit.Avatar(v.icon, v.name, 18)
+				ui.Text(v.name).Style(nameLook, style.NoShrink(true))
+				kit.Muted(v.step).Style(style.Grow(1))
+			})
+		}
+		if v.needs != "" {
+			kit.Row().Children(func() {
+				nui.Icon("pause_circle", 14).Style(style.TextColor(k.OrangeFG))
+				ui.Text(v.needs).Style(style.FontSize(nui.FSSm), style.TextColor(k.OrangeFG), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+			})
+		}
+		kit.Row().Style(style.Gap(6)).Children(func() {
+			for _, a := range v.team[:min(avatars, len(v.team))] {
+				ui.Box().Style(style.Width(20), style.Height(20), style.NoShrink(true)).Tooltip(a.name).Children(func() {
+					kit.Avatar(a.icon, a.name, 20)
+					ui.Box().Style(style.Position(style.Absolute), style.Right(-2), style.Bottom(-2)).Children(func() { nui.StateMark(a.mark, 7) })
+				})
+			}
+			ui.Spacer()
+			if v.project != "" {
+				kit.Chip(v.project)
+			}
+		})
+	})
 }
 
 // ── Timeline ───────────────────────────────────────────────
@@ -412,38 +562,37 @@ func workedToday(w *client.Workspace, now time.Time) int {
 	return n
 }
 
-func timelineWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
-	if ww == 1 || hh == 1 {
-		if ww == 1 && hh == 1 {
-			kit.Stat(c, fmt.Sprint(workedToday(w, time.Now())), ui.Color{}, nui.T("agents"), nui.T("worked today"))
-			return
-		}
-		kit.Muted(c, nui.T("{0} agents worked today", workedToday(w, time.Now())))
-		return
+func timelineWidget(p *nui.Page, _ *client.Workspace, ww, hh int) {
+	n := nui.Pick(p, func(w *client.Workspace) int { return workedToday(w, time.Now()) })
+	switch {
+	case ww == 1 && hh == 1:
+		kit.Stat(func() string { return fmt.Sprint(n.Get()) }, style.Color{}, func() string { return nui.T("agents") }, func() string { return nui.T("worked today") })
+	case ww == 1 || hh == 1:
+		kit.Muted(func() string { return nui.T("{0} agents worked today", n.Get()) })
+	default:
+		ui.Column().Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.Overflow(style.Clip)).Children(func() { CompactTimeline(p, 9) })
 	}
-	ui.Column(c).Grow(1).MinHeight(0).MinWidth(0).Clip().Children(func() {
-		CompactTimeline(c, p, w, "", 9)
-	})
 }
 
 // ── Board columns ──────────────────────────────────────────
 
-func boardColsWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
-	k := nui.Tok(c)
-	now := time.Now()
-	counts := map[string]int{}
-	for _, t := range w.Tasks {
-		counts[client.BoardSummary(w, t, now).Phase]++ // the board's own columns
+func boardColsWidget(p *nui.Page, _ *client.Workspace, ww, hh int) {
+	k := nui.Tok()
+	count := func(phase string) *ui.Memo[int] {
+		return nui.Pick(p, func(w *client.Workspace) int {
+			now, n := time.Now(), 0
+			for _, t := range w.Tasks {
+				if client.BoardSummary(w, t, now).Phase == phase { // the board's own columns
+					n++
+				}
+			}
+			return n
+		})
 	}
 	cols := []struct {
-		label string
-		n     int
-		col   ui.Color
-	}{
-		{nui.T("Needs you"), counts[client.PhaseNeeds], k.Orange},
-		{nui.T("In progress"), counts[client.PhaseWorking], k.Green},
-		{nui.T("Finished"), counts[client.PhaseFinished], k.Text3},
-	}
+		label, phase string
+		col          style.Color
+	}{{"Needs you", client.PhaseNeeds, k.Orange}, {"In progress", client.PhaseWorking, k.Green}, {"Finished", client.PhaseFinished, k.Text3}}
 	if ww == 1 {
 		cols = cols[:2]
 	}
@@ -451,22 +600,23 @@ func boardColsWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int
 	// label beside it, as a 1×1 stat does; taller, or in one cell (a
 	// phone's half width cut both labels to "…"), the label goes under it.
 	beside := hh == 1 && ww > 1
-	ui.Row(c).Gap(8).MinWidth(0).Children(func() {
-		for _, col := range cols {
-			cell := ui.Column(c).Grow(1).Width(0).MinWidth(0)
+	fs, lh := float32(24), float32(1.1)
+	switch {
+	case beside:
+		fs = 18
+	case hh == 1: // the label under it, in one row's height
+		fs, lh = 16, 1
+	}
+	ui.Row().Style(style.Gap(8), style.MinWidth(0)).Children(func() {
+		for _, c := range cols {
+			cell := ui.Column()
 			if beside {
-				cell = ui.Row(c).Grow(1).Width(0).MinWidth(0).Gap(5).AlignItems(ui.Center)
+				cell = ui.Row().Style(style.Gap(5), style.Align(style.Center))
 			}
-			cell.Children(func() {
-				fs, lh := float32(24), float32(1.1)
-				switch {
-				case beside:
-					fs = 18
-				case hh == 1: // the label under it, in one row's height
-					fs, lh = 16, 1
-				}
-				ui.Text(c, fmt.Sprint(col.n)).FontSize(fs).LineHeight(lh).FontWeight(700).TextColor(col.col).SingleLine().Shrink(0)
-				kit.Faint(c, col.label).Shrink(1).SingleLine().MinWidth(0)
+			n := count(c.phase)
+			cell.Style(style.Grow(1), style.Width(0), style.MinWidth(0)).Children(func() {
+				ui.Text(func() string { return fmt.Sprint(n.Get()) }).Style(style.FontSize(fs), style.LineHeight(lh), style.FontWeight(700), style.TextColor(c.col), style.SingleLine(true), style.NoShrink(true))
+				kit.Faint(nui.T(c.label)).Style(style.Shrink(1))
 			})
 		}
 	})

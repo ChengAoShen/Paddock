@@ -1,7 +1,6 @@
 package client
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"time"
@@ -110,52 +109,3 @@ func ProposalItem(w *Workspace, typ, id string) (Approval, bool) {
 
 // IsProposalItem: id is a proposal's item in the queue.
 func IsProposalItem(id string) bool { return strings.HasPrefix(id, "proposal-") }
-
-// QuickProposal is a plan the person typed on the Overview, recognized
-// there: an event by a time, or an automatic rule (Plan.Op "create",
-// Plan.Kind "event" or "rule", Plan.Payload the event or the rule as the
-// Hub keeps it). Confirm: the person's click was their yes, so the Hub
-// applies it at once.
-type QuickProposal struct {
-	Plan    *PlanProposal `json:"plan"`
-	Confirm bool          `json:"confirm,omitempty"`
-}
-
-// Proposer puts the person's own quick card in the queue as a proposal
-// (ProposedByPersonQuick); with confirm the Hub applies it at once. The
-// queue item's id comes back; an error with an id: it waits in the
-// queue, saying why.
-type Proposer interface {
-	ProposeEvent(ctx context.Context, ev Deadline, confirm bool) (string, error)
-	ProposeAutoRule(ctx context.Context, r AutoRule, confirm bool) (string, error)
-}
-
-func (l *Live) ProposeEvent(ctx context.Context, ev Deadline, confirm bool) (string, error) {
-	raw, err := json.Marshal(ev)
-	if err != nil {
-		return "", err
-	}
-	return l.propose(ctx, QuickProposal{Confirm: confirm, Plan: &PlanProposal{Op: "create", Kind: "event", Title: ev.Title, At: ev.DeadlineAt,
-		Project: ev.ProjectID, Payload: raw}})
-}
-
-func (l *Live) ProposeAutoRule(ctx context.Context, r AutoRule, confirm bool) (string, error) {
-	x, err := l.wireOf(r)
-	if err != nil {
-		return "", err
-	}
-	raw, err := json.Marshal(x)
-	if err != nil {
-		return "", err
-	}
-	return l.propose(ctx, QuickProposal{Confirm: confirm, Plan: &PlanProposal{Op: "create", Kind: "rule", Title: r.Name, Cron: r.When.Cron, Payload: raw}})
-}
-
-func (l *Live) propose(ctx context.Context, q QuickProposal) (string, error) {
-	var out struct {
-		Item string `json:"item"`
-	}
-	err := l.agentd.do(ctx, "POST", "/v1/proposals", q, &out)
-	l.notify(Change{Kind: "workspace"})
-	return out.Item, oldHub(err)
-}

@@ -165,7 +165,7 @@ func TestNoAccountSaysAddOne(t *testing.T) {
 	srv := httptest.NewServer(g.Handler())
 	defer srv.Close()
 	code, body := post(t, srv.URL+"/v1/messages", `{"model":"claude/claude-opus-5-5","max_tokens":8,"messages":[{"role":"user","content":"hi"}]}`)
-	if code != http.StatusNotFound || !strings.Contains(body, NoAccount) {
+	if code != http.StatusBadRequest || !strings.Contains(body, NoAccount) {
 		t.Fatalf("%d %s", code, body)
 	}
 }

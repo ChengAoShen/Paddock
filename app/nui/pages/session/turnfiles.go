@@ -3,8 +3,10 @@ package session
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -22,60 +24,27 @@ type fileSum struct {
 	add, del int
 }
 
-// turnFiles are, for each finished turn with an answer, the files its
-// steps changed, by the index of that answer. The turn running has none.
-func turnFiles(items []client.Item, busy bool) map[int][]fileSum {
-	out := map[int][]fileSum{}
-	head := -1
+// turnFiles are, for each finished turn with an answer whose steps changed
+// files, the turn's items by the index of that answer. The turn running has
+// none.
+func turnFiles(items []client.Item, busy bool) map[int]span {
+	out := map[int]span{}
+	head, answer, changed := -1, -1, false
 	flush := func(end int) {
-		if head < 0 {
-			return
-		}
-		answer := -1
-		for i := end - 1; i > head; i-- {
-			if items[i].Kind == "agent" && items[i].Text != "" {
-				answer = i
-				break
-			}
-		}
-		if answer < 0 {
-			return
-		}
-		var sums []fileSum
-		at := map[string]int{}
-		for i := head + 1; i < end; i++ {
-			tc := items[i].Tool
-			if items[i].Kind != "tool" || tc == nil || !edits(tc) || tc.Status == "failed" {
-				continue
-			}
-			path := diffPath(tc)
-			if path == "" {
-				continue
-			}
-			j, ok := at[path]
-			if !ok {
-				j = len(sums)
-				at[path] = j
-				sums = append(sums, fileSum{path: path})
-			}
-			for _, l := range strings.Split(tc.Diff, "\n") {
-				switch {
-				case strings.HasPrefix(l, "+++"), strings.HasPrefix(l, "---"):
-				case strings.HasPrefix(l, "+"):
-					sums[j].add++
-				case strings.HasPrefix(l, "-"):
-					sums[j].del++
-				}
-			}
-		}
-		if len(sums) > 0 {
-			out[answer] = sums
+		if head >= 0 && answer >= 0 && changed {
+			out[answer] = span{head + 1, end}
 		}
 	}
 	for i := range items {
-		if it := &items[i]; it.Kind == "user" && !it.Steered {
+		it := &items[i]
+		switch {
+		case it.Kind == "user" && !it.Steered:
 			flush(i)
-			head = i
+			head, answer, changed = i, -1, false
+		case it.Kind == "agent" && it.Text != "":
+			answer = i
+		case !changed:
+			changed = changedPath(it) != ""
 		}
 	}
 	if !busy {
@@ -100,39 +69,83 @@ func diffPath(tc *client.ToolCall) string {
 // maxTurnFiles is how many files the line names; the rest are counted.
 const maxTurnFiles = 4
 
+// changedPath is the file an item's step changed; "" for any other item.
+func changedPath(it *client.Item) string {
+	if tc := it.Tool; it.Kind == "tool" && tc != nil && edits(tc) && tc.Status != "failed" {
+		return diffPath(tc)
+	}
+	return ""
+}
+
+// fileSums are the files the steps among items changed, in order, each with
+// its lines added and removed.
+func fileSums(items []client.Item) []fileSum {
+	var sums []fileSum
+	at := map[string]int{}
+	for i := range items {
+		path := changedPath(&items[i])
+		if path == "" {
+			continue
+		}
+		j, ok := at[path]
+		if !ok {
+			j = len(sums)
+			at[path] = j
+			sums = append(sums, fileSum{path: path})
+		}
+		for _, l := range strings.Split(items[i].Tool.Diff, "\n") {
+			switch {
+			case strings.HasPrefix(l, "+++"), strings.HasPrefix(l, "---"):
+			case strings.HasPrefix(l, "+"):
+				sums[j].add++
+			case strings.HasPrefix(l, "-"):
+				sums[j].del++
+			}
+		}
+	}
+	return sums
+}
+
 // turnFilesLine is the line of the files a turn changed.
-func turnFilesLine(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace, sums []fileSum) {
-	k := nui.Tok(c)
-	ui.Row(c).Gap(6).Wrap().GapY(4).AlignItems(ui.Center).Children(func() {
-		if len(sums) == 1 {
-			nui.Faint(c, nui.T("Changed 1 file"))
-		} else {
-			nui.Faint(c, nui.T("Changed {0} files", len(sums)))
+func (cv *convo) turnFilesLine(key string) {
+	k := nui.Tok()
+	var last []fileSum
+	sums := ui.NewMemoFunc(func() []fileSum {
+		t := cv.tl.Get()
+		if sp, ok := t.files[key]; ok {
+			last = fileSums(t.items[sp.from:sp.to])
 		}
-		for i, f := range sums {
-			if i == maxTurnFiles {
-				nui.Faint(c, nui.T("+{0} more files", len(sums)-maxTurnFiles))
-				break
+		return last
+	}, slices.Equal[[]fileSum])
+	ui.Row().Style(s.Gap(6), s.Wrap(true), s.GapY(4), s.Align(s.Center)).Children(func() {
+		nui.Faint(func() string {
+			if n := len(sums.Get()); n != 1 {
+				return nui.T("Changed {0} files", n)
 			}
-			path := f.path
-			b := kit.Well(c, ui.ButtonBase(c.Key(path)).Height(22).Padding(0, 7).Gap(5), 6).MinWidth(0).
-				Label(nui.T("Changes in {0}", path)).Tooltip(nui.T("Show in Changes") + " · " + relPath(st.dir, []string{path}))
-			if b.Hovered() {
-				b.Background(k.Hover)
-			}
-			if b.Clicked() {
-				openInChanges(p, st, path)
-			}
-			b.Children(func() {
-				ui.Text(c, filepath.Base(path)).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().Shrink(1)
-				if f.add > 0 {
-					ui.Text(c, fmt.Sprintf("+%d", f.add)).FontSize(nui.FSXs).TextColor(k.GreenFG).Shrink(0)
-				}
-				if f.del > 0 {
-					ui.Text(c, fmt.Sprintf("−%d", f.del)).FontSize(nui.FSXs).TextColor(k.RedFG).Shrink(0)
-				}
+			return nui.T("Changed 1 file")
+		})
+		ui.For(func() []fileSum { l := sums.Get(); return l[:min(len(l), maxTurnFiles)] }, func(f fileSum) string { return f.path }, func(f fileSum) {
+			kit.Well(ui.ButtonBase().Style(s.Height(22), s.Padding(0, 7), s.Gap(5)), 6).Style(s.MinWidth(0), s.Hover(s.Background(k.Hover))).
+				Label(nui.T("Changes in {0}", f.path)).Tooltip(func() string { return nui.T("Show in Changes") + " · " + relPath(cv.dir(), []string{f.path}) }).
+				OnClick(func() { cv.openInChanges(f.path) }).Children(func() {
+				ui.Text(filepath.Base(f.path)).Style(s.Font(nui.Mono), s.FontSize(nui.FSXs), s.TextColor(k.Text2), s.SingleLine(true), s.Shrink(1))
+				addDel(f.add, f.del)
 			})
-		}
-		reviewButton(c, p, st, d, w) // review.go
+		})
+		ui.Show(func() bool { return len(sums.Get()) > maxTurnFiles }, func() {
+			nui.Faint(func() string { return nui.T("+{0} more files", len(sums.Get())-maxTurnFiles) })
+		})
+		cv.reviewButton() // review.go
 	})
+}
+
+// addDel is "+12 −3", what is not 0 of it.
+func addDel(add, del int) {
+	k := nui.Tok()
+	if add > 0 {
+		ui.Text(fmt.Sprintf("+%d", add)).Style(s.FontSize(nui.FSXs), s.TextColor(k.GreenFG), s.NoShrink(true))
+	}
+	if del > 0 {
+		ui.Text(fmt.Sprintf("−%d", del)).Style(s.FontSize(nui.FSXs), s.TextColor(k.RedFG), s.NoShrink(true))
+	}
 }

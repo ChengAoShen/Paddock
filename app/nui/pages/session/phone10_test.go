@@ -36,8 +36,8 @@ func TestPhoneShots(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if err := tt.ChooseMenuItem(item); err != nil {
-				t.Fatalf("%v; menu %q", err, tt.Menu())
+			if err := tt.Click(item); err != nil {
+				t.Fatalf("%v; menu %q", err, tt.Texts())
 			}
 		}
 	}
@@ -91,7 +91,7 @@ func TestPhoneShots(t *testing.T) {
 			if tc.bar {
 				view = a.PhoneViewBar(tc.path, func([]nui.BarAction) {})
 			}
-			tt := ui.NewTester(view, sz[0], sz[1])
+			tt := window(t, view, float32(sz[0]), float32(sz[1]))
 			tt.SetInsets(47, 0, 34, 0)
 			tt.SetScale(2)
 			frames(tt, 3)

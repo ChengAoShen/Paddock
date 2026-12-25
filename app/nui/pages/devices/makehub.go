@@ -2,9 +2,10 @@ package devices
 
 import (
 	"context"
-	"errors"
+	"maps"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -14,27 +15,22 @@ import (
 
 // ── Set as Hub ──────────────────────────────────────────────
 
-// hubState is the sheet that makes a computer reached over SSH the Hub
+// makeHub is the sheet that makes a computer reached over SSH the Hub
 // (desktop): this Hub puts Paddock there, starts the Hub's services and
 // gets a pairing link from it (client.NodeAPI), this computer pairs with
 // it (nui.HubJoiner), and Switch to it now changes the source, this
 // computer then running agents for it. Nothing is switched before the
 // pairing succeeded, and nothing moves.
-type hubState struct {
-	open, started, busy bool
-	host                string
-	// an unknown host key, or a host that refused every key, as when
-	// adding a computer
-	trustHost, fingerprint string
-	needPassword, refused  bool
-	password               string
-
-	steps map[string]client.HubStep // upload, start, pair, join
-	made  *client.HubMade
-	hubID string
-	hubTo string // the Hub's name, once paired
-	err   string
-	run   int // the run of the steps the sheet shows: a closed sheet's are dropped
+type makeHub struct {
+	p             *nui.Page
+	open          *ui.Signal[bool]
+	host          string
+	access        access
+	started, busy *ui.Signal[bool]
+	steps         *ui.Signal[map[string]client.HubStep] // upload, start, pair, join
+	restarts      *ui.Signal[bool]                      // its services do not start by themselves after a restart
+	id, name      *ui.Signal[string]                    // the Hub, once paired
+	err           *ui.Signal[string]
 }
 
 // hubSteps are the sheet's steps, in order.
@@ -43,17 +39,12 @@ var hubSteps = []string{"upload", "start", "pair", "join"}
 // canMakeHub: the data source sets computers up as Hubs and this computer
 // pairs with one without switching (the desktop app).
 func canMakeHub(p *nui.Page) bool {
-	if p.Phone || p.App.Platform().Browser {
+	if p.Phone || !inShell(p) {
 		return false
 	}
 	_, joins := p.App.Backend().(nui.HubJoiner)
 	_, makes := p.App.Backend().Source().(client.NodeAPI)
 	return joins && makes
-}
-
-// openMakeHub opens the sheet for host.
-func openMakeHub(st *state, host string) {
-	st.hub = hubState{open: true, host: strings.TrimSpace(host), steps: map[string]client.HubStep{}}
 }
 
 func hubStepLabel(step, host string) string {
@@ -68,227 +59,190 @@ func hubStepLabel(step, host string) string {
 	return nui.T("Pair this machine with it")
 }
 
-// startMakeHub runs the steps; fp is the host key the user trusted.
-func startMakeHub(p *nui.Page, st *state, fp string) {
-	h := &st.hub
-	pageStateOf(p.App).hubRuns++
-	run := pageStateOf(p.App).hubRuns
-	h.started, h.busy, h.err, h.run = true, true, "", run
-	h.steps = map[string]client.HubStep{}
-	host, password := h.host, h.password
+func (h *makeHub) step(st client.HubStep) {
+	m := maps.Clone(h.steps.Peek())
+	m[st.Step] = st
+	h.steps.Set(m)
+}
+
+// start runs the steps. A sheet closed meanwhile no longer shows them.
+func (h *makeHub) start() {
+	if h.busy.Peek() {
+		return
+	}
+	p := h.p
+	h.started.Set(true)
+	h.busy.Set(true)
+	h.err.Set("")
+	h.steps.Set(map[string]client.HubStep{})
 	name := ""
 	if w := p.Workspace(); w != nil {
 		name = w.Hub.Name
 	}
+	key, password := h.access.key.Peek(), h.access.password.Peek()
 	src := p.App.Backend().Source()
 	joiner, _ := p.App.Backend().(nui.HubJoiner)
-	// update applies f while the sheet still shows this run.
-	update := func(f func()) {
-		p.App.Update(func() {
-			if h.open && h.run == run {
-				f()
-			}
-		})
-	}
-	work := func() {
+	var made *client.HubMade
+	run(p, func() (err error) {
 		maker, ok := src.(client.NodeAPI)
 		if !ok || joiner == nil {
-			update(func() { h.busy, h.err = false, nui.ErrText(client.ErrUnsupported) })
+			return client.ErrUnsupported
+		}
+		made, err = maker.MakeHub(context.Background(), h.host, key, password, name, func(st client.HubStep) {
+			p.App.Update(func() { h.step(st) })
+		})
+		return err
+	}, func(err error) {
+		if err != nil {
+			h.busy.Set(false)
+			if h.access.asked(h.host, err) {
+				h.started.Set(false)
+			} else {
+				h.err.Set(nui.ErrText(err))
+			}
 			return
 		}
-		made, err := maker.MakeHub(context.Background(), host, fp, password, name, func(s client.HubStep) {
-			update(func() { h.steps[s.Step] = s })
+		h.restarts.Set(!made.Persistent)
+		h.step(client.HubStep{Step: "join", State: "running"})
+		var id, hub string
+		run(p, func() (err error) { id, hub, err = joiner.JoinHub(made.Link); return err }, func(err error) {
+			h.busy.Set(false)
+			if err != nil {
+				h.step(client.HubStep{Step: "join", State: "failed", Error: nui.ErrText(err)})
+				return
+			}
+			h.step(client.HubStep{Step: "join", State: "done"})
+			h.name.Set(hub)
+			h.id.Set(id)
 		})
-		var pe *client.PasswordError
-		var uh *client.UnknownHostError
-		switch {
-		case errors.As(err, &pe):
-			update(func() {
-				h.busy, h.started = false, false
-				h.needPassword, h.refused, h.password = true, pe.Refused, ""
-			})
-			return
-		case errors.As(err, &uh):
-			update(func() {
-				h.busy, h.started = false, false
-				h.trustHost, h.fingerprint = uh.Host, uh.Fingerprint
-				if h.trustHost == "" {
-					h.trustHost = host
-				}
-			})
-			return
-		case err != nil:
-			update(func() { h.busy, h.err = false, nui.ErrText(err) })
-			return
+	})
+}
+
+// openMakeHub opens the sheet for host.
+func openMakeHub(p *nui.Page, host string) {
+	host = strings.TrimSpace(host)
+	p.OpenDialog(func(open *ui.Signal[bool]) {
+		h := &makeHub{p: p, open: open, host: host, access: newAccess(), started: ui.NewSignal(false), busy: ui.NewSignal(false),
+			steps: ui.NewSignalFunc(map[string]client.HubStep{}, nil), restarts: ui.NewSignal(false), id: ui.NewSignal(""), name: ui.NewSignal(""), err: ui.NewSignal("")}
+		asks := func() string { // the key or the password, before the steps
+			if h.started.Get() {
+				return ""
+			}
+			return h.access.step()
 		}
-		update(func() {
-			h.made = made
-			h.steps["join"] = client.HubStep{Step: "join", State: "running"}
-		})
-		id, hubName, err := joiner.JoinHub(made.Link)
-		update(func() {
-			h.busy = false
-			if err != nil {
-				h.steps["join"] = client.HubStep{Step: "join", State: "failed", Error: nui.ErrText(err)}
-				return
-			}
-			h.steps["join"] = client.HubStep{Step: "join", State: "done"}
-			h.hubID, h.hubTo = id, hubName
-		})
-	}
-	if nui.SyncReads {
-		work()
-		return
-	}
-	go work()
-}
-
-// switchToHub switches the source to the Hub the sheet paired with, this
-// computer running agents for it.
-func switchToHub(p *nui.Page, id string) {
-	hj, ok := p.App.Backend().(nui.HubJoiner)
-	if !ok {
-		return
-	}
-	work := func() {
-		err := hj.SwitchToHub(id, true)
-		p.App.Update(func() {
-			if err != nil {
-				p.App.Toast(nui.ErrText(err))
-			}
-			p.App.Refresh()
-		})
-	}
-	if nui.SyncReads {
-		work()
-		return
-	}
-	go work()
-}
-
-// makeHubDialog is the sheet (st.hub.open).
-func makeHubDialog(c *ui.Context, p *nui.Page, st *state) {
-	h := &st.hub
-	if !h.open {
-		return
-	}
-	k := nui.Tok(c)
-	open := true
-	host := h.host
-	nui.SheetDialog(c, &open, nui.T("Set {0} as the Hub", host), 500, func() {
-		ui.Column(c).Gap(12).Children(func() {
-			switch {
-			case !h.started && h.fingerprint != "" && !h.needPassword:
-				ui.Text(c, nui.T("First time connecting to {0}. Check that the host shows this fingerprint:", h.trustHost)).
-					FontSize(nui.FSSm).TextColor(k.Text)
-				kit.Well(c, ui.Text(c, h.fingerprint).Font(nui.Mono).FontSize(nui.FSSm).TextColor(k.Text).Padding(8), 6).Selectable()
-				kit.HowItWorks(c, nui.T("To see it, run on the host: {0}", "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"))
-				return
-			case !h.started && h.needPassword:
-				ui.Text(c, nui.T("{0} did not accept your SSH keys. Enter its password once to install a key. It is not saved.", host)).
-					FontSize(nui.FSSm).TextColor(k.Text)
-				if nui.TextBox(c, &h.password, "").Password().AutoFocus().Submitted() && h.password != "" && !h.busy {
-					startMakeHub(p, st, h.fingerprint)
-				}
-				if h.refused {
-					nui.ErrorText(c, nui.T("Wrong password, try again."))
-				}
-				return
-			}
-			// the warning stays; what it does folds away
-			ui.Text(c, nui.T("What is on the current Hub stays there.")).FontSize(nui.FSSm).TextColor(k.Text)
-			if h.started {
-				nui.CardList(c, func() {
-					for _, s := range hubSteps {
-						hubStepRow(c.Key(s), h, s, host)
+		nui.Modal(open, nui.T("Set {0} as the Hub", host), 500, func(func()) {
+			ui.Column().Style(s.Gap(12)).Children(func() {
+				ui.DynamicOn(asks, func(step string) {
+					switch step {
+					case "trust":
+						h.access.trustView()
+					case "password":
+						h.access.passwordView(host, h.start)
+					default:
+						h.view()
 					}
 				})
-			}
-			if h.made != nil && !h.made.Persistent {
-				nui.Faint(c, nui.T("Its services run until {0} restarts. After that, run {1} there again.", host, "paddock hub start"))
-			}
-			if h.err != "" && !anyFailed(h) {
-				nui.ErrorText(c, h.err)
-			}
-			if h.hubID != "" {
-				ui.Text(c, nui.T("This machine is paired with {0}. Nothing has switched yet.", h.hubTo)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
-			}
-			kit.HowItWorks(c,
-				nui.T("{0} becomes the Hub, where new agents, conversations and subscriptions live. This machine runs agents for it too.", host),
-				nui.T("To switch back: Settings › Data › Source › This machine."))
-		})
-	}, func() {
-		switch {
-		case h.hubID != "":
-			if nui.Btn(c, nui.T("Later"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-				open = false
-			}
-			if nui.Btn(c, nui.T("Switch to it now"), "", nui.BtnPrimary, nui.BtnMd).Clicked() {
-				id := h.hubID
-				open = false
-				switchToHub(p, id)
-			}
-		case h.busy:
-			if nui.Btn(c, nui.T("Close"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-				open = false
-			}
-			nui.Btn(c, nui.T("Setting up…"), "", nui.BtnPrimary, nui.BtnMd).Disabled(true)
-		default:
-			if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-				open = false
-			}
-			label := nui.T("Set it up")
-			switch {
-			case h.started:
-				label = nui.T("Try again")
-			case h.needPassword:
-				label = nui.T("Continue")
-			case h.fingerprint != "":
-				label = nui.T("Trust and continue")
-			}
-			ok := host != "" && (!h.needPassword || h.password != "")
-			if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnMd).Disabled(!ok).Clicked() && ok {
-				startMakeHub(p, st, h.fingerprint)
-			}
-		}
-	}, nui.Busy(h.busy || h.started || h.password != ""))
-	if !open {
-		st.hub = hubState{}
-	}
+			})
+		}, func(done func()) { h.foot(asks, done) },
+			nui.Busy(func() bool { return h.busy.Get() || h.started.Get() || h.access.password.Get() != "" }))
+	})
 }
 
-func anyFailed(h *hubState) bool {
-	for _, s := range h.steps {
-		if s.State == "failed" {
+func (h *makeHub) view() {
+	// the warning stays; what it does folds away
+	say(nui.T("What is on the current Hub stays there."))
+	ui.Show(h.started, func() {
+		nui.CardList(func() {
+			for _, step := range hubSteps {
+				ui.DynamicOn(func() client.HubStep { return h.steps.Get()[step] }, func(st client.HubStep) { hubStepRow(hubStepLabel(step, h.host), st) })
+			}
+		})
+	})
+	ui.Show(h.restarts, func() {
+		nui.Faint(nui.T("Its services run until {0} restarts. After that, run {1} there again.", h.host, "paddock hub start"))
+	})
+	ui.Show(func() bool { return h.err.Get() != "" && !h.failed() }, func() { nui.ErrorText(h.err) })
+	ui.Show(func() bool { return h.id.Get() != "" }, func() {
+		ui.Text(func() string {
+			return nui.T("This machine is paired with {0}. Nothing has switched yet.", h.name.Get())
+		}).
+			Style(s.FontSize(nui.FSSm), s.FontWeight(600), s.TextColor(nui.Tok().Text))
+	})
+	kit.HowItWorks(nui.T("{0} becomes the Hub, where new agents, conversations and subscriptions live. This machine runs agents for it too.", h.host),
+		nui.T("To switch back: Settings › About › Source › This machine."))
+}
+
+// failed: a step says itself what went wrong.
+func (h *makeHub) failed() bool {
+	for _, st := range h.steps.Get() {
+		if st.State == "failed" {
 			return true
 		}
 	}
 	return false
 }
 
+func (h *makeHub) foot(asks func() string, done func()) {
+	paired := func() bool { return h.id.Get() != "" }
+	nui.Btn(func() string {
+		switch {
+		case paired():
+			return nui.T("Later")
+		case h.busy.Get():
+			return nui.T("Close")
+		}
+		return nui.T("Cancel")
+	}, "", nui.BtnDefault, nui.BtnMd).OnClick(done)
+	nui.Btn(func() string {
+		switch {
+		case paired():
+			return nui.T("Switch to it now")
+		case h.busy.Get():
+			return nui.T("Setting up…")
+		case h.started.Get():
+			return nui.T("Try again")
+		case asks() == "password":
+			return nui.T("Continue")
+		case asks() == "trust":
+			return nui.T("Trust and continue")
+		}
+		return nui.T("Set it up")
+	}, "", nui.BtnPrimary, nui.BtnMd).Disabled(func() bool {
+		return h.busy.Get() || h.host == "" || asks() == "password" && h.access.password.Get() == ""
+	}).OnClick(func() {
+		if !paired() {
+			h.start()
+			return
+		}
+		done()
+		// The source becomes the Hub just paired with, this computer
+		// running agents for it.
+		id := h.id.Peek()
+		run(h.p, func() error { return h.p.App.Backend().(nui.HubJoiner).SwitchToHub(id, true) }, toastAnd(h.p))
+	})
+}
+
 // hubStepRow is one step: what it does, how it goes, and its error.
-func hubStepRow(c *ui.Context, h *hubState, step, host string) {
-	k := nui.Tok(c)
-	s, seen := h.steps[step]
-	ui.Column(c).Padding(8, 12).Gap(4).Children(func() {
-		ui.Row(c).Gap(10).Children(func() {
-			ui.Text(c, hubStepLabel(step, host)).FontSize(nui.FSSm).TextColor(k.Text).Grow(1).MinWidth(0)
-			switch {
-			case !seen:
-				nui.Status(c, client.StatusQueued, nui.T("Waiting"))
-			case s.State == "running":
-				nui.Status(c, client.StatusRunning, nui.T("Working"))
-			case s.State == "done":
-				nui.Status(c, client.StatusDone, nui.T("Done"))
+func hubStepRow(label string, st client.HubStep) {
+	ui.Column().Style(s.Padding(8, 12), s.Gap(4)).Children(func() {
+		ui.Row().Style(s.Gap(10)).Children(func() {
+			ui.Text(label).Style(s.FontSize(nui.FSSm), s.TextColor(nui.Tok().Text), s.Grow(1), s.MinWidth(0))
+			switch st.State {
+			case "":
+				nui.Status(client.StatusQueued, nui.T("Waiting"))
+			case "running":
+				nui.Status(client.StatusRunning, nui.T("Working"))
+			case "done":
+				nui.Status(client.StatusDone, nui.T("Done"))
 			default:
-				nui.Status(c, client.StatusError, nui.T("Failed"))
+				nui.Status(client.StatusError, nui.T("Failed"))
 			}
 		})
-		if seen && s.State == "running" && s.Detail != "" {
-			nui.Faint(c, s.Detail)
+		if st.State == "running" && st.Detail != "" {
+			nui.Faint(st.Detail)
 		}
-		if seen && s.State == "failed" && s.Error != "" {
-			nui.ErrorText(c, s.Error)
+		if st.State == "failed" && st.Error != "" {
+			nui.ErrorText(st.Error)
 		}
 	})
 }

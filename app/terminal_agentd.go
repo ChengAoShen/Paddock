@@ -67,10 +67,10 @@ func (agentdTerminals) Open(s termSpec) (termSession, error) {
 	return &agentdTerm{t: t, tc: tc}, nil
 }
 
-func (a *agentdTerm) View(c *ui.Context) ui.Element { return terminal.View(c, a.t) }
-func (a *agentdTerm) Close()                        { a.t.Close() }
-func (a *agentdTerm) Done() <-chan struct{}         { return a.t.Done() }
-func (a *agentdTerm) Exit() (int, bool)             { return a.tc.ExitCode() }
-func (a *agentdTerm) Readonly() bool                { return a.tc.Readonly() }
+func (a *agentdTerm) View() ui.Element      { return terminal.View(a.t) }
+func (a *agentdTerm) Close()                { a.t.Close() }
+func (a *agentdTerm) Done() <-chan struct{} { return a.t.Done() }
+func (a *agentdTerm) Exit() (int, bool)     { return a.tc.ExitCode() }
+func (a *agentdTerm) Readonly() bool        { return a.tc.Readonly() }
 
 func init() { hubTerminals = agentdTerminals{} }

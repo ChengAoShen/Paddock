@@ -3,8 +3,6 @@ package nui_test
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"strconv"
 	"testing"
 
@@ -13,8 +11,6 @@ import (
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
-	"paddock/app/nui/nuitest"
-	_ "paddock/app/nui/pages/all"
 )
 
 // wtSample is the sample with one project's worktrees: a conversation's
@@ -90,7 +86,7 @@ func wtApp(t *testing.T, w int) (*wtSample, *nui.App, *ui.Tester) {
 	src := &wtSample{Mock: sample.New(false), pinned: map[string]bool{}, setup: "npm install"}
 	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
-	tt := ui.NewTester(a.View, w, 900)
+	tt := tester(t, a.View, w, 900)
 	t.Cleanup(func() { a.Close(); b.Close() })
 	for range 3 {
 		tt.Frame()
@@ -208,35 +204,5 @@ func TestVersionsSheetKeep(t *testing.T) {
 	tt.Frame()
 	if src.kept != "v1a2b3" || !tt.HasText("Kept Version 1 · 1 archived") || !tt.HasText("Kept") {
 		t.Fatalf("keep: %q %q", src.kept, tt.Texts())
-	}
-}
-
-// Pictures of both sheets in Chinese:
-// NUI_SHOTS=dir go test ./nui -run TestProjectSheetShots.
-func TestProjectSheetShots(t *testing.T) {
-	dir := os.Getenv("NUI_SHOTS")
-	if dir == "" {
-		t.Skip("NUI_SHOTS not set")
-	}
-	client.SetLanguage("zh", false)
-	nui.SetLang("zh")
-	defer func() {
-		nui.SetLang("en")
-		client.SetLanguage("en", true)
-	}()
-	for _, w := range []int{1440, 1000, 393} {
-		_, a, tt := wtApp(t, w)
-		a.SaveSettings(func(s *nui.Settings) { s.Language = "zh" })
-		tt.Frame()
-		tt.SetScale(2)
-		tt.Frame()
-		nuitest.SavePNG(t, filepath.Join(dir, "project-worktrees-zh-"+strconv.Itoa(w)+".png"), tt.Image())
-		tt.SetScale(1)
-		a.OpenVersions("t-dark", "深色模式")
-		tt.Frame()
-		tt.Frame()
-		tt.SetScale(2)
-		tt.Frame()
-		nuitest.SavePNG(t, filepath.Join(dir, "versions-zh-"+strconv.Itoa(w)+".png"), tt.Image())
 	}
 }

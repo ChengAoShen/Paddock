@@ -10,6 +10,7 @@ import (
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // joinedSample is the sample as another machine's Hub, seen with perm;
@@ -41,19 +42,27 @@ func (h *joinedSample) AddProvider(ctx context.Context, preset, plan, key string
 
 func joinedApp(t *testing.T, src client.Source, start string) (*nui.App, *ui.Tester) {
 	t.Helper()
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
-	t.Cleanup(func() { nui.SyncReads = false })
+	a, _ := nuitest.App(t, src, "en", start)
+	return a, nuitest.Window(t, a.View, 1440, 1000)
+}
 
-	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: start, Sync: true})
-	t.Cleanup(a.Close)
-	tt := ui.NewTester(a.View, 1440, 1000)
-	tt.Frame()
-	tt.Frame()
-	return a, tt
+// typeKey picks DeepSeek in the add sheet and types a key.
+func typeKey(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	nuitest.Click(t, tt, "Choose a vendor", "DeepSeek", "API key")
+	tt.Type("sk-test-123")
+	nuitest.Settle(tt)
+}
+
+// clickIn clicks the button named exactly name.
+func clickIn(t *testing.T, tt *ui.Tester, name string) {
+	t.Helper()
+	b, ok := tt.AccessByRole(ui.RoleButton, name)
+	if !ok {
+		t.Fatalf("no button %q: %q", name, tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
+	nuitest.Settle(tt)
 }
 
 // With full permission on the Hub, a joined machine sees the Hub's
@@ -67,41 +76,25 @@ func TestJoinedFull(t *testing.T) {
 	if tt.HasText("Managing subscriptions needs full permission on Mini") {
 		t.Fatal("a full device told it lacks permission")
 	}
-	if err := tt.Click("Add subscription"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Frame()
+	nuitest.Click(t, tt, "Add subscription")
+	nuitest.Settle(tt)
 	if !tt.HasText("Add a subscription or API key") {
 		t.Fatalf("no sheet: %q", tt.Texts())
 	}
-	pageStateOf(a).addForm.vendor = "deepseek"
-	pageStateOf(a).addForm.key = "sk-test-123"
-	presetsLoaded(a, t, tt)
-	if err := tt.Click("Add"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	// The key is sent on a goroutine; the form is cleared in the frame
-	// that applies its answer.
-	frameUntil(t, tt, func() bool { return pageStateOf(a).addForm.key == "" })
+	typeKey(t, tt)
+	clickIn(t, tt, "Add")
+	frameUntil(t, tt, func() bool { return a.Router.Location() == "/quotas" })
 	if len(src.added) != 1 || src.added[0] != "deepseek" {
 		t.Fatalf("added %v", src.added)
-	}
-	if pageStateOf(a).addForm.key != "" {
-		t.Fatal("the key stays in the app once sent")
 	}
 }
 
 // The Hub refuses: the sheet says so in plain words, not the Hub's.
 func TestJoinedRefused(t *testing.T) {
 	src := &joinedSample{Mock: sample.New(false), perm: "full", refuse: true}
-	a, tt := joinedApp(t, src, "/quotas?add=1")
-	pageStateOf(a).addForm.vendor = "deepseek"
-	pageStateOf(a).addForm.key = "sk-test-123"
-	presetsLoaded(a, t, tt)
-	if err := tt.Click("Add"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
+	_, tt := joinedApp(t, src, "/quotas?add=1")
+	typeKey(t, tt)
+	clickIn(t, tt, "Add")
 	want := "Mini does not allow this from another machine"
 	frameUntil(t, tt, func() bool { return tt.HasText(want) })
 	if !tt.HasText(want) || tt.HasText("refused: only the Hub itself") {
@@ -114,7 +107,7 @@ func TestJoinedRefused(t *testing.T) {
 func frameUntil(t *testing.T, tt *ui.Tester, ok func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); !ok() && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		tt.Frame()
+		nuitest.Settle(tt)
 	}
 }
 

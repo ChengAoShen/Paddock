@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -20,7 +21,7 @@ import (
 	"paddock/app/nui/kit"
 )
 
-// signedOn is the machine an account was signed in on: the one its
+// SignedOn is the machine an account was signed in on: the one its
 // sign-in was copied from, else the Hub; "" for what is no sign-in (an
 // API key).
 func SignedOn(w *client.Workspace, a client.Account) string {
@@ -33,177 +34,262 @@ func SignedOn(w *client.Workspace, a client.Account) string {
 	return w.Hub.Name
 }
 
-// canManage: this device may change the pool (full permission on the
-// Hub; this machine's own pool always).
-func CanManage(w *client.Workspace) bool {
-	return w.Hub.Perm == "" || w.Hub.Perm == "full"
-}
-
-// source is where an account comes from, under its name: its vendor and
+// Source is where an account comes from, under its name: its vendor and
 // the machine it was signed in on.
 func Source(w *client.Workspace, a client.Account) string {
 	if a.Kind == client.KindLAN {
 		return nui.T("Another machine's pool, on the local network")
 	}
-	s := cmp.Or(nui.VendorName(a.Kind, ""), a.Provider)
+	from := nui.ProviderName(cmp.Or(a.Kind, a.Provider), a.Provider)
 	if m := SignedOn(w, a); m != "" {
-		s += " · " + nui.T("Signed in on {0}", m)
+		from += " · " + nui.T("Signed in on {0}", m)
 	}
-	return s
+	return from
 }
 
-// cardMenu is an account's "⋯" menu: change its key, remove it, sign out.
-func Menu(p *nui.Page, a client.Account, ed client.QuotaRoutingAPI) func(m *ui.Menu) {
-	return func(m *ui.Menu) {
+// CardSource is Source for a card, without the machine when it is the Hub:
+// the page's head names it, and on each card it cut the vendor's line short.
+func CardSource(w *client.Workspace, a client.Account) string {
+	if m := SignedOn(w, a); m == "" || w == nil || m != w.Hub.Name {
+		return Source(w, a)
+	}
+	return nui.ProviderName(cmp.Or(a.Kind, a.Provider), a.Provider)
+}
+
+// PlanName is a plan as people write it, from the vendor's own word
+// ("team", "sci_plus", "g1-pro-tier").
+func PlanName(plan string) string {
+	if plan == "" || strings.ToLower(plan) != plan {
+		return plan // written for people already
+	}
+	p := strings.TrimSuffix(strings.TrimPrefix(plan, "g1-"), "-tier")
+	words := strings.FieldsFunc(p, func(r rune) bool { return r == '_' || r == '-' || r == ' ' })
+	for i, w := range words {
+		words[i] = strings.ToUpper(w[:1]) + w[1:]
+	}
+	return strings.Join(words, " ")
+}
+
+// Menu is an account's menu, its details' "⋯" and its card's right click:
+// change its key, remove it, sign out.
+func Menu(p *nui.Page, a client.Account, ed client.QuotaRoutingAPI) func(m *nui.Menu) {
+	return func(m *nui.Menu) {
 		if a.Editable {
-			if m.Item(nui.T("Change key…")).Chosen() {
-				*keyEditOf(p.App) = keyEdit{open: true, provider: a.Provider, label: a.Label}
-			}
-			if m.Item(nui.T("Remove from the pool")).Chosen() {
-				prov := a.Provider
-				p.App.Do(func(ctx context.Context, _ client.Source) error { return ed.RemoveProvider(ctx, prov) }, nil)
-			}
+			m.Item(nui.T("Change key…")).OnClick(func() { changeKey(p, a, ed) })
+			m.Item(nui.T("Remove from the pool")).OnClick(func() {
+				p.App.Do(func(ctx context.Context, _ client.Source) error { return ed.RemoveProvider(ctx, a.Provider) }, nil)
+			})
 		}
 		if a.Removable {
-			if m.Item(nui.T("Sign out and remove")).Chosen() {
-				prov, acct := a.Provider, strings.TrimPrefix(a.ID, a.Provider+"/")
-				p.App.Do(func(ctx context.Context, _ client.Source) error { return ed.RemoveAccount(ctx, prov, acct) }, nil)
+			m.Item(nui.T("Sign out and remove")).OnClick(func() {
+				acct := strings.TrimPrefix(a.ID, a.Provider+"/")
+				p.App.Do(func(ctx context.Context, _ client.Source) error { return ed.RemoveAccount(ctx, a.Provider, acct) }, nil)
+			})
+		}
+	}
+}
+
+// account is an account's details as they show: the account itself (its
+// last known, should it leave the pool while they are open), and what the
+// rest of the workspace says of it.
+type account struct {
+	p *nui.Page
+	*ui.Memo[client.Account]
+	rest *ui.Memo[bool] // it rests now
+	full *ui.Memo[bool] // this device may change the pool
+}
+
+func accountOf(p *nui.Page, id string) account {
+	var last client.Account
+	return account{
+		p: p,
+		Memo: nui.PickList(p, func(w *client.Workspace) client.Account {
+			for _, a := range w.Accounts {
+				if a.ID == id {
+					last = a
+				}
 			}
-		}
+			return last
+		}),
+		rest: nui.Pick(p, func(w *client.Workspace) bool {
+			for _, a := range w.Accounts {
+				if a.ID == id {
+					return Resting(a)
+				}
+			}
+			return false
+		}),
+		full: nui.Pick(p, func(w *client.Workspace) bool { return nui.Can(w, "full") }),
 	}
 }
 
-// AccountDetail is an account's details, as its card's popover shows
-// them: the routing page's account boxes open the same.
-func Detail(c *ui.Context, p *nui.Page, w *client.Workspace, a client.Account) {
-	for _, login := range OwnShown(w) {
-		if OwnAccount([]client.Account{a}, login) != nil {
-			detail(c, p, w, a, &login, CanManage(w))
-			return
-		}
+// line is a small line of the details, gone while it has nothing to say.
+func (a account) line(text func(client.Account) string, tip func(client.Account) string, look ...s.Attr) {
+	var hover func() string
+	if tip != nil {
+		hover = func() string { return tip(a.Get()) }
 	}
-	detail(c, p, w, a, nil, CanManage(w))
+	nui.ShownLine(func() string { return text(a.Get()) }, hover, append([]s.Attr{s.FontSize(nui.FSXs)}, look...)...)
 }
 
-// accountDetail is what an account's popover shows: its name and menu;
+// Detail is what the popover of account id shows: its name and menu;
 // whether it is in the pool (this machine's own login); every window with
 // its bar and reset; credits, why it rests, how fresh the reading is;
 // signing in again; its attributes as chips (cost tier and the rest).
-func detail(c *ui.Context, p *nui.Page, w *client.Workspace, a client.Account, own *client.OwnLogin, full bool) {
-	k := nui.Tok(c)
+func Detail(p *nui.Page, id string) {
+	k := nui.Tok()
+	a := accountOf(p, id)
+	own := nui.Pick(p, func(w *client.Workspace) client.OwnLogin {
+		for _, login := range OwnShown(w) {
+			if OwnAccount(w.Accounts, login) != nil && login.Account == id {
+				return login
+			}
+		}
+		return client.OwnLogin{}
+	})
 	ed, canEdit := p.App.Backend().Source().(client.QuotaRoutingAPI)
-	canEdit = canEdit && full && (a.Editable || a.Removable)
-	rest := Resting(a)
-	ui.Column(c).Gap(10).MinWidth(0).LineHeight(1.4).Children(func() {
-		kit.Row(c).Gap(10).Children(func() {
-			kit.Avatar(c, a.Icon, a.Provider, 30)
-			ui.Column(c).MinWidth(0).Grow(1).Shrink(1).LineHeight(1.25).Children(func() {
-				title := a.Label
-				if a.Kind == client.KindLAN {
-					title = nui.T("From {0}", a.Label)
-				}
-				ui.Text(c, title).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text).SingleLine().Tooltip(strings.TrimSpace(title + "  " + a.Mask))
-				if sub := cmp.Or(a.Plan, Source(w, a)); sub != "" {
-					ui.Text(c, sub).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
-				}
+	oneLine := s.SingleLine(true)
+	ui.Column().Style(s.Gap(10), s.MinWidth(0), s.LineHeight(1.4)).Children(func() {
+		kit.Row().Style(s.Gap(10)).Children(func() {
+			ui.DynamicOn(func() [2]string { x := a.Get(); return [2]string{x.Icon, x.Provider} }, func(mark [2]string) {
+				kit.Avatar(mark[0], mark[1], 30)
 			})
-			if canEdit {
-				nui.IconBtn(c, "more", nui.T("More"), 14).PopoverMenuButton(Menu(p, a, ed), MenuLook(c))
-			}
+			ui.Column().Style(s.MinWidth(0), s.Grow(1), s.Shrink(1), s.LineHeight(1.25)).Children(func() {
+				title := func() string {
+					if x := a.Get(); x.Kind == client.KindLAN {
+						return nui.T("From {0}", x.Label)
+					}
+					return a.Get().Label
+				}
+				ui.Text(title).Style(s.FontSize(nui.FSH2), s.FontWeight(600), s.TextColor(k.Text), oneLine).
+					Tooltip(func() string { return strings.TrimSpace(title() + "  " + a.Get().Mask) })
+				a.line(func(x client.Account) string { return cmp.Or(PlanName(x.Plan), Source(p.Workspace(), x)) }, nil, s.TextColor(k.Text3), oneLine)
+			})
+			ui.Show(func() bool { x := a.Get(); return canEdit && a.full.Get() && (x.Editable || x.Removable) }, func() {
+				nui.MenuButton(nui.IconBtn("more", nui.T("More"), 14), func(m *nui.Menu) { Menu(p, a.Get(), ed)(m) }, nui.MenuEnd)
+			})
 		})
-		if own != nil {
-			OwnSwitch(c, p, w, *own, full)
-		}
-		if a.Paused {
-			ui.Text(c, PausedText(a)).FontSize(nui.FSXs).TextColor(k.OrangeFG)
-		}
-		priorityRow(c, p, w, a)
-		if n := len(a.Sessions); n > 0 {
-			on := nui.T("{0} conversations on it now", n)
-			if n == 1 {
-				on = nui.T("1 conversation on it now")
+		ui.Show(func() bool { return own.Get().Kind != "" }, func() { OwnSwitch(p, own.Get) })
+		a.line(func(x client.Account) string {
+			if x.Paused {
+				return PausedText(x)
 			}
-			ui.Text(c, on).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().Tooltip(SessionsTip(w, a.Sessions))
-		}
-		if a.Requests > 0 {
-			ui.Text(c, nui.T("{0} requests today", a.Requests)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(UsageTip(a))
-		}
-		nui.QuotaBarsWith(c, a, nui.QuotaBarsOpts{Rest: rest, ColorOf: func(left int) ui.Color { return kit.QuotaColor(c, left) }})
-		renewRow(c, p, w, a)
-		if s := nui.CreditsText(a.Credits); s != "" {
-			tip := nui.T("With no credits left, a used-up window rests the account until it renews.")
-			col := k.Text3
-			if a.OnCredits() {
-				tip = nui.T("Once a window is used up, ChatGPT spends these credits and Paddock keeps using the account.")
-				col = k.Text2
+			return ""
+		}, nil, s.TextColor(k.OrangeFG))
+		a.priorityRow()
+		a.line(func(x client.Account) string {
+			switch n := len(x.Sessions); n {
+			case 0:
+				return ""
+			case 1:
+				return nui.T("1 conversation on it now")
+			default:
+				return nui.T("{0} conversations on it now", n)
 			}
-			ui.Text(c, s).FontSize(nui.FSXs).TextColor(col).SingleLine().Tooltip(tip)
-		}
-		if rest && a.RestWhy != "" {
-			ui.Text(c, RestReason(a.RestWhy)).FontSize(nui.FSXs).TextColor(k.OrangeFG)
-		}
-		if line, raw := UsageNote(w, a); line != "" {
-			col := k.Text3
-			if a.Error != "" && !SignInExpired(a) {
-				col = k.RedFG
+		}, func(x client.Account) string { return SessionsTip(p.Workspace(), x.Sessions) }, s.TextColor(k.Text2), oneLine)
+		a.line(func(x client.Account) string {
+			if x.Requests > 0 {
+				return nui.T("{0} requests today", x.Requests)
 			}
-			note := ui.Text(c, line).FontSize(nui.FSXs).TextColor(col)
-			if raw != "" {
-				note.Tooltip(raw)
+			return ""
+		}, UsageTip, s.TextColor(k.Text3), oneLine)
+		a.windows()
+		a.renewRow()
+		a.line(func(x client.Account) string { return nui.CreditsText(x.Credits) }, func(x client.Account) string {
+			if x.OnCredits() {
+				return nui.T("Once a window is used up, ChatGPT spends these credits and Paddock keeps using the account.")
 			}
-		}
-		if full && SignInExpired(a) {
-			if nui.Btn(c, nui.T("Sign in again"), "person.crop.circle", nui.BtnDefault, nui.BtnSm).AlignSelf(ui.Start).Clicked() {
-				signInAgain(p)
+			return nui.T("With no credits left, a used-up window rests the account until it renews.")
+		}, oneLine, s.TextColor(k.Text3), s.When(func() bool { x := a.Get(); return x.OnCredits() }, s.TextColor(k.Text2)))
+		a.line(func(x client.Account) string {
+			if a.rest.Get() && x.RestWhy != "" {
+				return RestReason(x.RestWhy)
 			}
-		}
-		kit.Row(c).AlignItems(ui.Start).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() { chips(c, p, a) })
-			pauseBtn(c, p, w, a)
+			return ""
+		}, nil, s.TextColor(k.OrangeFG))
+		expired := func() bool { return SignInExpired(a.Get()) }
+		a.line(func(x client.Account) string { line, _ := UsageNote(p.Workspace(), x); return line },
+			func(x client.Account) string { _, raw := UsageNote(p.Workspace(), x); return raw },
+			s.TextColor(k.Text3), s.When(func() bool { return a.Get().Error != "" && !expired() }, s.TextColor(k.RedFG)))
+		ui.Show(func() bool { return a.full.Get() && expired() }, func() {
+			// The Quotas page's add sheet at Claude's sign-in, as "Sign in on
+			// {Hub}" opens it.
+			nui.Btn(nui.T("Sign in again"), "person.crop.circle", nui.BtnDefault, nui.BtnSm).Style(s.AlignSelf(s.Start)).
+				OnClick(func() { p.Go("/quotas?add=claude") })
+		})
+		kit.Row().Style(s.Align(s.Start)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(a.chips)
+			a.pauseBtn()
 		})
 	})
 }
 
-// accountChips is a card's bottom row: its category, cost tier, weekly
+// windows are the account's windows, each with its bar and reset, made
+// again as one of them changes.
+func (a account) windows() {
+	type shown struct {
+		Windows []client.QuotaWindow
+		Until   time.Time
+		Rest    bool
+	}
+	key := nui.PickList(a.p, func(*client.Workspace) shown {
+		x := a.Get()
+		return shown{x.Windows, x.RestUntil, a.rest.Get()}
+	})
+	ui.DynamicOnFunc(key.Get, func(v shown) {
+		nui.QuotaBarsWith(client.Account{Windows: v.Windows, RestUntil: v.Until}, v.Rest)
+	}, nil)
+}
+
+// chip is one attribute of an account and what it means.
+type chip struct{ text, tip string }
+
+// chips is a card's bottom row: its category, cost tier, weekly
 // protection, off-peak discount, 1M context, fast mode, this machine's
 // login and the machine it was signed in on. How Paddock ran Claude Code
 // last (interactive or -p) is its own business: the log has it.
-func chips(c *ui.Context, p *nui.Page, a client.Account) {
-	ui.Row(c).Wrap().Gap(6).Children(func() {
-		cat := catName[a.Category]
-		if cat == "" {
-			cat = a.Category
-		}
-		Chip(c, nui.T(cat))
-		if a.CostTier != "" {
-			Chip(c, nui.T("Cost tier · {0}", cmp.Or(a.TierLabel, a.CostTier))).Tooltip(a.TierReason)
-		}
-		if a.LongWindowProtected {
-			Chip(c, nui.T("Weekly quota protected"))
-		}
-		if a.OffPeak {
-			Chip(c, nui.T("Off-peak discount"))
-		}
-		if tip := LongTip(a); tip != "" {
-			Chip(c, nui.T("1M context")).Tooltip(tip)
-		}
-		if len(a.Fast) > 0 {
-			tip := nui.T("Fast mode for {0}", strings.Join(a.Fast, ", "))
-			if a.FastNote != "" {
-				tip += " (" + nui.T(a.FastNote) + ")"
+func (a account) chips() {
+	list := nui.PickList(a.p, func(w *client.Workspace) []chip { return chipsOf(w, a.Get()) })
+	ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
+		ui.For(list, func(c chip) string { return c.text }, func(c chip) {
+			el := kit.Chip(c.text)
+			if c.tip != "" {
+				el.Tooltip(c.tip)
 			}
-			Chip(c, nui.T("Fast mode")).Tooltip(tip)
-		}
-		if a.Own {
-			OwnChip(c, a)
-		}
-		if m := SignedOn(p.Workspace(), a); m != "" {
-			Chip(c, m).Tooltip(nui.T("Signed in on {0}", m))
-		}
+		})
 	})
 }
 
-// usageTip is an account's tokens and cost today, for its requests line.
+func chipsOf(w *client.Workspace, a client.Account) []chip {
+	cat := catName[a.Category]
+	if cat == "" {
+		cat = a.Category
+	}
+	l := []chip{{text: nui.T(cat)}}
+	add := func(on bool, text, tip string) {
+		if on {
+			l = append(l, chip{text, tip})
+		}
+	}
+	add(a.CostTier != "", nui.T("Cost tier · {0}", cmp.Or(a.TierLabel, a.CostTier)), a.TierReason)
+	add(a.LongWindowProtected, nui.T("Weekly quota protected"), "")
+	add(a.OffPeak, nui.T("Off-peak discount"), "")
+	long := LongTip(a)
+	add(long != "", nui.T("1M context"), long)
+	fast := nui.T("Fast mode for {0}", strings.Join(a.Fast, ", "))
+	if a.FastNote != "" {
+		fast += " (" + nui.T(a.FastNote) + ")"
+	}
+	add(len(a.Fast) > 0, nui.T("Fast mode"), fast)
+	add(len(a.Offers) > 0, nui.T("Models it can use · {0}", len(a.Offers)), strings.Join(a.Offers, "\n"))
+	agent := OwnAgent(cmp.Or(a.Kind, a.Provider))
+	add(a.Own, nui.T("This machine's {0} login", agent), nui.T("The sign-in {0} on this machine uses. In the pool, a /login there changes who the pool uses.", agent))
+	on := SignedOn(w, a)
+	add(on != "", on, nui.T("Signed in on {0}", on))
+	return l
+}
+
+// UsageTip is an account's tokens and cost today, for its requests line.
 func UsageTip(a client.Account) string {
 	var parts []string
 	if t := a.TokensIn + a.TokensOut; t > 0 {
@@ -220,13 +306,7 @@ func UsageTip(a client.Account) string {
 	return strings.Join(parts, " · ")
 }
 
-// cardMenuLook is the card's "⋯" menu: the app's menu glass, lined up
-// with the button's end so it opens over its own card.
-func MenuLook(c *ui.Context) ui.PopoverMenuButtonOptions {
-	return nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
-}
-
-// restReason is why an account rests, as the pool says it (its failure
+// RestReason is why an account rests, as the pool says it (its failure
 // kinds); a reason it does not know is shown as it came.
 func RestReason(why string) string {
 	switch why {
@@ -244,7 +324,7 @@ func RestReason(why string) string {
 	return nui.T(why)
 }
 
-// sessionsTip names the sessions on an account now, by their agent and
+// SessionsTip names the sessions on an account now, by their agent and
 // name, one a line.
 func SessionsTip(w *client.Workspace, ids []string) string {
 	var lines []string
@@ -265,7 +345,7 @@ func SessionsTip(w *client.Workspace, ids []string) string {
 	return strings.Join(lines, "\n")
 }
 
-// longTip says which models' 1M context the plan has: included, or on
+// LongTip says which models' 1M context the plan has: included, or on
 // usage credits (which Paddock does not spend unasked); "" for none.
 func LongTip(a client.Account) string {
 	var parts []string
@@ -277,9 +357,6 @@ func LongTip(a client.Account) string {
 	}
 	return strings.Join(parts, "\n")
 }
-
-// chip is one attribute of a card's foot: nui.Chip, keyed by its text.
-func Chip(c *ui.Context, s string) ui.Element { return nui.Chip(c.Key(s), "", s) }
 
 // ── Formatting (lib.ts) ─────────────────────────────────────
 
@@ -308,39 +385,26 @@ func Money(usd, cny float64) string {
 	return fmt.Sprintf("$%.2f", usd)
 }
 
-// keyEdit is the Change key sheet, an App's own (keyEditOf).
-type keyEdit struct {
-	open                 bool
-	provider, label, key string
-}
-
-func keyEditOf(a *nui.App) *keyEdit {
-	return nui.StateOf[keyEdit](a, "quotas.keyEdit", nil)
-}
-
-func KeyEditDialog(c *ui.Context, p *nui.Page) {
-	keyEdit := keyEditOf(p.App)
-	if !keyEdit.open {
-		return
-	}
-	ed, ok := p.App.Backend().Source().(client.QuotaRoutingAPI)
-	if !ok {
-		keyEdit.open = false
-		return
-	}
-	nui.SheetDialog(c, &keyEdit.open, nui.T("Change the key of {0}", keyEdit.label), 440, func() {
-		nui.TextBox(c, &keyEdit.key, nui.T("API key")).Password().AutoFocus()
-	}, func() {
-		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-			keyEdit.open = false
+// changeKey asks for a new key of an API-key account.
+func changeKey(p *nui.Page, a client.Account, ed client.QuotaRoutingAPI) {
+	p.App.OpenDialog(func(open *ui.Signal[bool]) {
+		key := ui.NewSignal("") // the Hub's to keep, not this app's
+		typed := func() string { return strings.TrimSpace(key.Get()) }
+		save := func(done func()) {
+			k := typed()
+			if k == "" {
+				return
+			}
+			done()
+			p.App.Do(func(ctx context.Context, _ client.Source) error { return ed.SetProviderKey(ctx, a.Provider, k) }, nil)
 		}
-		ok := strings.TrimSpace(keyEdit.key) != ""
-		if nui.Btn(c, nui.T("Save"), "", nui.BtnPrimary, nui.BtnMd).Disabled(!ok).Clicked() && ok {
-			prov, key := keyEdit.provider, strings.TrimSpace(keyEdit.key)
-			keyEdit.open, keyEdit.key = false, "" // the key is the Hub's to keep, not this app's
-			p.App.Do(func(ctx context.Context, _ client.Source) error { return ed.SetProviderKey(ctx, prov, key) }, nil)
-		}
-	}, nui.Busy(strings.TrimSpace(keyEdit.key) != ""))
+		nui.Modal(open, nui.T("Change the key of {0}", a.Label), 440, func(done func()) {
+			nui.TextBox(key, nui.T("API key")).Password(true).OnSubmit(func() { save(done) }).AutoFocus()
+		}, func(done func()) {
+			nui.Btn(nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).OnClick(done)
+			nui.Btn(nui.T("Save"), "", nui.BtnPrimary, nui.BtnMd).Disabled(func() bool { return typed() == "" }).OnClick(func() { save(done) })
+		}, nui.Busy(func() bool { return typed() != "" }))
+	})
 }
 
 // SignInExpired: a Claude account's sign-in ran out (claudeauth.ErrExpired).
@@ -350,13 +414,13 @@ func SignInExpired(a client.Account) bool {
 	return (a.Kind == "claude" || a.Provider == "claude") && strings.Contains(a.Error, "Claude sign-in expired")
 }
 
-// signInAgain opens the Quotas page's add sheet at Claude's sign-in
-// (?add=claude), as "Sign in on {Hub}" does; the sheet is that page's.
-func signInAgain(p *nui.Page) {
-	p.Go("/quotas?add=claude")
+// SignInRefused: Claude Code cannot use the account's sign-in any more
+// (providers.ClaudeSignInRefused): it must be made again.
+func SignInRefused(a client.Account) bool {
+	return strings.HasPrefix(a.Error, "Claude sign-in refused")
 }
 
-// usageNote is a card's line on its usage when the windows alone do not
+// UsageNote is a card's line on its usage when the windows alone do not
 // say it: why the Hub could not read it (in plain words; raw, the vendor's
 // own, for the tooltip), that it is being read (none yet), or how old the
 // windows shown are (kept from before the Hub started, or long unread).
@@ -367,6 +431,12 @@ func UsageNote(w *client.Workspace, a client.Account) (line, raw string) {
 		hub = w.Hub.Name
 	}
 	switch {
+	case SignInRefused(a) && a.Own:
+		// "on {0} itself": over SSH it signs in to a file, not the keychain
+		// the Hub's Claude Code reads
+		return nui.T("This sign-in ended. In a terminal on {0} itself (not over SSH), run: claude auth login", hub), a.Error
+	case SignInRefused(a):
+		return nui.T("This sign-in ended. Sign in to this account again with Add subscription."), a.Error
 	case SignInExpired(a):
 		// the account still serves: its sign-in renews on its next run
 		return nui.T("Usage can't be read for now · it picks up again the next time the account is used"), a.Error

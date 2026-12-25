@@ -228,7 +228,7 @@ func (h *Hub) CreateTeam(ctx context.Context, req CreateTeamRequest) (TeamStatus
 		leadName, leadSource = defaultLeadName(req.Lang), store.NameSystem
 	}
 	lead, leadMeta, err := h.Spawn(ctx, SpawnRequest{
-		Create: agentd.CreateRequest{Agent: req.Lead.Agent, Dir: dir, Worktree: wt, Base: strings.TrimSpace(req.Base), Model: req.Lead.Model, Mode: req.Lead.Mode,
+		Create: agentd.CreateRequest{Agent: req.Lead.Agent, Dir: dir, Worktree: wt, Base: strings.TrimSpace(req.Base), Model: req.Lead.Model, Mode: req.Lead.Mode, Effort: req.Lead.Effort,
 			Direct: direct, Pool: pool, Only: only, Title: sessionTitle, Node: req.Lead.Device},
 		Row: store.Session{Team: t.ID, Role: "lead", Name: leadName, Origin: "team", NameSource: leadSource, DelegatedBy: store.ToHuman,
 			TaskText: req.Description},

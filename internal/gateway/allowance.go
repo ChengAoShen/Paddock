@@ -87,7 +87,11 @@ func (g *Gateway) restingFor(targets []Target) ([]Resting, time.Time) {
 	free := false
 	seen := map[string]bool{}
 	for _, t := range targets {
+		without := lackingModel(t)
 		for _, a := range t.Provider.Accounts() {
+			if without[a.ID] {
+				continue
+			}
 			r := Resting{Provider: t.Provider.ID(), AccountID: a.ID, Account: a.Label, Model: t.Model}
 			until, f := a.State.RestFor(t.Model)
 			if f != pool.FailNone {

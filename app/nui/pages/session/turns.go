@@ -1,32 +1,26 @@
 package session
 
 import (
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui"
 )
 
-// A finished turn folds to what it came to: the person's message, one
-// line "Worked for 4 min · 32 steps ›", the agent's last reply and what
-// else it wrote at length (with
-// an error, a step that failed or still runs, an approval still waiting, a
-// deliverable). The line opens the work again. The turn running never
-// folds. Turns fold unless the setting "Fold finished turns" (Settings ›
-// General › Messages) is turned off.
-
-// turn is a turn of the conversation, from the person's message (head,
-// an index of items) to before the next.
+// turn is a turn of the conversation, from the person's message (head, an
+// index of items) to before the next.
 type turn struct {
 	head, end int
 	key       string        // where its open state is kept
 	took      time.Duration // from the message to its last item; 0 unknown
 	steps     int           // its calls and the teammates it started
-	open      bool
+	keep      []bool        // by item: shows though the turn is folded
 }
 
 // hiddenSet is which items a folded turn hides, by index (nil: none).
@@ -34,13 +28,13 @@ type hiddenSet []bool
 
 func (h hiddenSet) has(i int) bool { return i < len(h) && h[i] }
 
-// turnsOf are the turns of items that fold (not one running), and the
-// items a folded one hides. It runs at each build of the conversation, so
-// it keeps to two slices as long as the items, not a map of them.
-func turnsOf(items []client.Item, st *state, w *client.Workspace, busy bool) (map[int]*turn, hiddenSet) {
+// turnsOf are the turns of items that fold (not one running), and the items
+// a folded one hides. It runs at each change of the conversation, so it
+// keeps to two slices as long as the items, not a map of them.
+func turnsOf(items []client.Item, open func(key string) bool, waiting map[string]bool, busy bool) (map[int]*turn, hiddenSet) {
 	var starts []int
 	for i := range items {
-		if it := &items[i]; startsTurn(it) {
+		if startsTurn(&items[i]) {
 			starts = append(starts, i)
 		}
 	}
@@ -51,16 +45,9 @@ func turnsOf(items []client.Item, st *state, w *client.Workspace, busy bool) (ma
 	var hidden hiddenSet
 	keep := make([]bool, len(items))
 	for n := 0; n+1 < len(starts); n++ {
-		t := &turn{head: starts[n], end: starts[n+1]}
-		kept(items, t, w, keep)
-		folds := false
-		for i := t.head + 1; i < t.end; i++ {
-			if !keep[i] {
-				folds = true
-				break
-			}
-		}
-		if !folds {
+		t := &turn{head: starts[n], end: starts[n+1], keep: keep}
+		kept(items, t, waiting)
+		if t.end <= t.head+1 || !slices.Contains(keep[t.head+1:t.end], false) {
 			continue // nothing to fold away
 		}
 		t.key = items[t.head].ID + "\x00turn"
@@ -75,18 +62,8 @@ func turnsOf(items []client.Item, st *state, w *client.Workspace, busy bool) (ma
 				break
 			}
 		}
-		// A search's match in what is folded opens the turn.
-		if st.find.show != "" || st.find.open && st.find.at < len(st.find.ids) {
-			for i := t.head + 1; i < t.end; i++ {
-				id := items[i].ID
-				if !keep[i] && (st.find.show == id || (st.find.open && st.find.at < len(st.find.ids) && st.find.ids[st.find.at] == id)) {
-					st.open[t.key] = true
-				}
-			}
-		}
-		t.open = st.open[t.key]
 		heads[t.head] = t
-		if !t.open {
+		if !open(t.key) {
 			if hidden == nil {
 				hidden = make(hiddenSet, len(items))
 			}
@@ -115,16 +92,14 @@ func startsTurn(it *client.Item) bool {
 	return it.Kind == "notice" && it.Note != nil && strings.HasPrefix(it.Note.Kind, "prompt_")
 }
 
-// kept marks in keep the items of a turn that show when it is folded: its
+// kept marks in the turn's keep the items that show when it is folded: its
 // last reply, its errors, its steps that failed or still run, its
 // deliverables and the approvals still waiting (the person's or an
-// agent's). keep is as long as items;
-// only the turn's part is written.
-func kept(items []client.Item, t *turn, w *client.Workspace, keep []bool) {
-	clear(keep[t.head:t.end])
+// agent's).
+func kept(items []client.Item, t *turn, waiting map[string]bool) {
 	for i := t.end - 1; i > t.head; i-- {
 		if items[i].Kind == "agent" && items[i].Text != "" {
-			keep[i] = true
+			t.keep[i] = true
 			break
 		}
 	}
@@ -132,32 +107,25 @@ func kept(items []client.Item, t *turn, w *client.Workspace, keep []bool) {
 		it := &items[i]
 		switch {
 		case it.Kind == "agent" && substantial(it.Text):
-			// What it wrote at length on the way (findings, a report
-			// before it waited for more) is said to the person: folding it
-			// away left "the report is above" over nothing.
-			keep[i] = true
+			// What it wrote at length on the way (findings, a report before
+			// it waited for more) is said to the person: folding it away left
+			// "the report is above" over nothing.
+			t.keep[i] = true
 		case it.Kind == "error", it.Kind == "deliverable":
-			keep[i] = true
+			t.keep[i] = true
 		case it.Kind == "tool" && it.Tool != nil && it.Tool.Status != "completed":
-			keep[i] = true // failed, or still running
-		case it.Approval != "" && w != nil:
-			// the person's, or one the agent that delegated the work
-			// handles (the person may step in)
-			for _, l := range [][]client.Approval{w.Approvals, w.Routed} {
-				for _, ap := range l {
-					if ap.ID == it.Approval {
-						keep[i] = true
-					}
-				}
-			}
+			t.keep[i] = true // failed, or still running
+		case it.Approval != "" && waiting[it.Approval]:
+			t.keep[i] = true
 		}
 	}
 }
 
-// turnLine is a folded turn's line: how long it worked, and a chevron
-// that opens it (or, open, folds it again).
-func turnLine(c *ui.Context, st *state, t *turn) {
-	k := nui.Tok(c)
+// folds says whether item i of the turn is folded away with it.
+func (t *turn) folds(i int) bool { return !t.keep[i] }
+
+// words are a folded turn's: how long it worked, in how many steps.
+func (t *turn) words() string {
 	label := nui.T("Show the work")
 	if t.took >= time.Second {
 		label = nui.T("Worked for {0}", spanText(t.took))
@@ -168,17 +136,31 @@ func turnLine(c *ui.Context, st *state, t *turn) {
 	case t.steps > 1:
 		label += " · " + nui.T("{0} steps", t.steps)
 	}
-	ui.Row(c).Children(func() {
-		b := ui.ButtonBase(c).Gap(4).Padding(2, 8).Margin(0, -8).Radius(nui.RBtn).Shrink(1).MinWidth(0).Label(label).Expanded(t.open)
-		if b.Hovered() {
-			b.Background(k.Hover)
+	return label
+}
+
+// turnLine is a folded turn's line: how long it worked, and a chevron that
+// opens it (or, open, folds it again).
+func (cv *convo) turnLine(key string) {
+	k := nui.Tok()
+	open := cv.opened(key)
+	last := ""
+	label := ui.NewMemo(func() string {
+		if t := cv.tl.Get().turns[key]; t != nil {
+			last = t.words()
 		}
-		if b.Clicked() {
-			toggle(st, t.key)
-		}
-		b.Children(func() {
-			ui.Text(c, label).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Shrink(1)
-			ui.Box(c).TextColor(k.Text3).Rotate(b.Animate("chev", b2f(t.open)*90, 150e6)).Children(func() { nui.Icon(c, "chevron.right", 11) })
+		return last
+	})
+	row, h, fs := ui.Row(), s.Of(s.Padding(2, 8), s.Margin(0, -8)), float32(nui.FSSm)
+	if cv.p.Phone {
+		row.Style(s.Margin(-8, 0))
+		h, fs = s.Height(nui.PhoneTap), 14
+	}
+	row.Children(func() {
+		ui.ButtonBase().Style(s.Gap(4), h, s.Radius(nui.RBtn), s.Shrink(1), s.MinWidth(0), s.Hover(s.Background(k.Hover))).Label(label).Expanded(open).
+			OnClick(func() { cv.toggle(key) }).Children(func() {
+			ui.Text(label).Style(s.FontSize(fs), s.TextColor(k.Text3), s.SingleLine(true), s.Shrink(1))
+			chevron("chevron.right", 11, 90, open)
 		})
 	})
 }

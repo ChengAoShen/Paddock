@@ -2,6 +2,7 @@ package routing
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // joined is the sample as another machine's Hub, seen with perm; it
@@ -39,22 +41,12 @@ func (h *joined) SetFailover(ctx context.Context, mode string) error {
 
 func routingApp(t *testing.T, src client.Source) *ui.Tester {
 	t.Helper()
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
-	t.Cleanup(func() { nui.SyncReads = false })
-	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/routing", Sync: true})
-	t.Cleanup(a.Close)
-	tt := ui.NewTester(a.View, 1440, 4000)
-	tt.Frame()
-	tt.Frame()
-	return tt
+	a, _ := nuitest.App(t, src, "en", "/routing")
+	return nuitest.Window(t, a.View, 1440, 4000)
 }
 
 // hidden are what changes routing: absent without full permission.
-var hidden = []string{"New group", "Open group/coding", "Open group/auto"}
+var hidden = []string{"New group", "Open coding", "Open auto"}
 
 func absent(t *testing.T, tt *ui.Tester, texts ...string) {
 	t.Helper()
@@ -100,7 +92,7 @@ func TestJoinedApprove(t *testing.T) {
 	if !tt.HasText("Changing routing needs full permission on Mini") {
 		t.Fatalf("%q", tt.Texts())
 	}
-	for _, s := range []string{"Where requests go", "group/auto", "group/coding", "Recent requests"} {
+	for _, s := range []string{"Where requests go", "auto", "coding", "Recent requests"} {
 		if !tt.HasText(s) {
 			t.Errorf("%q missing: it stays visible", s)
 		}
@@ -110,7 +102,7 @@ func TestJoinedApprove(t *testing.T) {
 	// on, in its drawer); the old check for "On" only matched "One name…"
 	// of the head's line. Whatever is clicked here changes nothing.
 	_ = tt.Click("Off")
-	tt.Frame()
+	nuitest.Settle(tt)
 	if len(src.set) != 0 {
 		t.Fatalf("set %v without full permission", src.set)
 	}
@@ -136,9 +128,9 @@ func TestAccountQuotaBoth(t *testing.T) {
 		fiveUsed   float64
 		want       []string
 	}{
-		{"both", "en", 92, []string{"5h", "8%", "Week", "31%"}},
-		{"localized", "zh", 92, []string{"5 小时", "8%", "周", "31%"}},
-		{"used up", "en", 100, []string{"5h · Used up"}},
+		{"both", "en", 92, []string{"5 hours", "8%", "This week", "31%"}},
+		{"localized", "zh", 92, []string{"5 小时", "8%", "本周", "31%"}},
+		{"used up", "en", 100, []string{"5 hours · Used up"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			nui.SetLang(tc.lang)
@@ -147,8 +139,8 @@ func TestAccountQuotaBoth(t *testing.T) {
 				{Kind: "5h", UsedPercent: tc.fiveUsed, ResetAt: now.Add(time.Hour)},
 				{Kind: "week", Scope: "Opus", UsedPercent: 10},
 			}}
-			tt := ui.NewTester(func(c *ui.Context) { accountQuota(c, &a, false) }, 220, 120)
-			tt.Frame()
+			tt := nuitest.Window(t, func() { quotaOf(&a, false).draw() }, 220, 120)
+			nuitest.Settle(tt)
 			for _, s := range tc.want {
 				found := false
 				for _, got := range tt.Texts() {
@@ -165,5 +157,44 @@ func TestAccountQuotaBoth(t *testing.T) {
 	w := boxWindows(&client.Account{Windows: []client.QuotaWindow{{Kind: "week"}, {Kind: "balance"}, {Kind: "5h"}, {Kind: "month"}}}, now)
 	if len(w) != 2 || w[0].Kind != "5h" || w[1].Kind != "week" {
 		t.Fatalf("box windows %v", w)
+	}
+}
+
+// The diagram draws the accounts with requests; the rest are counted.
+func TestFlowOnlyUsedAccounts(t *testing.T) {
+	w, _ := sample.New(false).Workspace(t.Context())
+	g := client.FoldFlow(w, "1h")
+	u := usedOnly(g)
+	if len(u.idle) == 0 || len(u.idle)+len(u.Cols[client.ColAccount]) != len(g.Cols[client.ColAccount]) {
+		t.Fatalf("%d drawn, idle %v", len(u.Cols[client.ColAccount]), u.idle)
+	}
+	for _, n := range u.Cols[client.ColAccount] {
+		if n.Requests+n.Refused == 0 {
+			t.Errorf("%s has no request", n.Label)
+		}
+	}
+	nuitest.Want(t, routingApp(t, sample.New(false)), strconv.Itoa(len(usedOnly(client.FoldFlow(w, "1h")).idle))+" more not used")
+}
+
+// The log says an account whole, without its provider's code.
+func TestLogAccountWhole(t *testing.T) {
+	w := &client.Workspace{Accounts: []client.Account{{ID: "codex/pro", Label: "ChatGPT Pro"}}}
+	for want, r := range map[string]client.RouteEntry{
+		"ChatGPT Pro": {Provider: "codex", AccountID: "pro", Account: "codex · ChatGPT Pro"},
+		"Old one":     {Provider: "codex", AccountID: "gone", Account: "codex · Old one"},
+	} {
+		if got := accountName(w, r); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
+
+// The log's table is as wide as its card.
+func TestLogFillsItsCard(t *testing.T) {
+	tt := routingApp(t, sample.New(false))
+	end, _ := tt.Find("Tokens")
+	flow, _ := tt.Find("Today")
+	if gap := flow.X + flow.W - end.X - end.W; gap > 40 {
+		t.Errorf("the table ends %v before the page's card", gap)
 	}
 }

@@ -1,10 +1,8 @@
 package gateway
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"path/filepath"
 	"sync"
@@ -118,45 +116,6 @@ func (s *maskedSessions) count(session string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.by[session])
-}
-
-// restoreBody writes an Anthropic answer passed through (the agent's own
-// sign-in) with the masked values put back: a stream event by event, a
-// whole answer as JSON text. It returns the usage the answer reported.
-func restoreBody(w http.ResponseWriter, resp *http.Response, m *masking.Masker, sse bool) translate.Usage {
-	var u translate.Usage
-	if !sse {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
-		b = []byte(m.Restore(string(b), true))
-		_, _ = w.Write(b)
-		var v struct {
-			Usage translate.Usage `json:"usage"`
-		}
-		if json.Unmarshal(bytes.TrimSpace(b), &v) == nil {
-			u = v.Usage
-		}
-		return u
-	}
-	out := translate.NewSSEWriter(w)
-	sink := &restoreSink{next: usageSink{next: translate.AnthropicSink{W: out}, u: &u}, st: m.NewStream(), kinds: map[int]string{}}
-	_ = translate.DecodeAnthropicStream(resp.Body, sink)
-	return u
-}
-
-// usageSink notes the usage events report on their way.
-type usageSink struct {
-	next translate.Sink
-	u    *translate.Usage
-}
-
-func (s usageSink) Event(e translate.StreamEvent) error {
-	if e.Message != nil {
-		mergeUsage(s.u, e.Message.Usage)
-	}
-	if e.Usage != nil {
-		mergeUsage(s.u, *e.Usage)
-	}
-	return s.next.Event(e)
 }
 
 // restoreSink puts masked values back into the vendor's answer as it

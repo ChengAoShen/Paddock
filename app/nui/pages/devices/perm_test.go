@@ -11,7 +11,7 @@ import (
 func TestPermOptsNamed(t *testing.T) {
 	nui.SetLang("zh")
 	defer nui.SetLang("en")
-	if got := tr(permName, "view"); got != "仅查看" {
+	if got := nui.PermName("view"); got != "仅查看" {
 		t.Fatalf("view is %q", got)
 	}
 }

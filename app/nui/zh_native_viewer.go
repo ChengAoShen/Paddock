@@ -3,6 +3,9 @@ package nui
 // Chinese translations: the image viewer (kit/imageviewer.go, SPEC §11.1).
 func init() {
 	for en, zh := range map[string]string{
+		"Only {0}":                 "只看：{0}",
+		"Not archived":             "未归档",
+		"Show all conversations":   "显示所有对话",
 		"Image viewer":             "图片查看器",
 		"Image preview":            "图片预览",
 		"Image {0} of {1}":         "第 {0} 张，共 {1} 张",

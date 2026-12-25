@@ -220,8 +220,10 @@ type TeamMemberSpec struct {
 	Agent string `json:"agent"`
 	Model string `json:"model,omitempty"`
 	Mode  string `json:"mode,omitempty"`
-	Name  string `json:"name,omitempty"`
-	Role  string `json:"role,omitempty"`
+	// Effort is the reasoning effort, where the program offers it.
+	Effort string `json:"effort,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Role   string `json:"role,omitempty"`
 	// Device: a node's name, "auto" (by load) or empty for the Hub.
 	Device string `json:"device,omitempty"`
 }

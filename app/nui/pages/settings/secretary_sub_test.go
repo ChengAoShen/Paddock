@@ -4,11 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // noSubSource is the sample with no subscription account in the pool, as
@@ -28,44 +27,35 @@ func (s noSubSource) Workspace(ctx context.Context) (*client.Workspace, error) {
 // switch is grey, says why and leads to adding one. Turning it does
 // nothing.
 func TestSecretarySwitchNeedsSubscription(t *testing.T) {
-	for _, lang := range []string{"en", "zh"} {
-		nui.SetLang(lang)
-		client.SetLanguage(lang, lang == "en")
-		nui.SyncReads = true
+	for lang, say := range map[string][2]string{"en": {"Add a subscription or an API key to turn it on", "Add an account"}, "zh": {"添加订阅或 API 密钥后才能打开", "添加账号"}} {
 		m := sample.New(false)
-		b := nui.NewSourceBackend(noSubSource{m}, nui.Platform{Sample: true, ShellVersion: "test"})
-		a := nui.New(keepSource{b}, nui.Options{Start: "/settings?section=bot", Sync: true})
-		a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
-		tt := ui.NewTester(a.View, 1440, 3000)
-		tt.Frame()
-		tt.Frame()
-		why, add := "Add a subscription or an API key to turn it on", "Add an account"
-		if lang == "zh" {
-			why, add = "添加订阅或 API 密钥后才能打开", "添加账号"
-		}
-		if !tt.HasText(why) || !tt.HasText(add) {
-			t.Fatalf("%s: no %q and %q: %q", lang, why, add, tt.Texts())
-		}
+		a, tt := settingsOn(t, noSubSource{m}, "/settings?section=bot", lang, 1440, 3000)
+		nuitest.Want(t, tt, say[0], say[1])
 		_ = tt.Click(nui.T("Turn Secretary Bot on"))
-		tt.Frame()
-		tt.Frame()
-		w, _ := m.Workspace(context.Background())
-		if w.Secretary.Enabled {
+		nuitest.Settle(tt)
+		if w, _ := m.Workspace(context.Background()); w.Secretary.Enabled {
 			t.Fatalf("%s: the grey switch turned the Bot on", lang)
 		}
-		if err := tt.Click(add); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
+		nuitest.Click(t, tt, say[1])
 		if a.Router.Path() != "/quotas" {
-			t.Fatalf("%s: %q leads to %s", lang, add, a.Router.Path())
+			t.Fatalf("%s: %q leads to %s", lang, say[1], a.Router.Path())
 		}
-		a.Close()
-		b.Close()
 	}
-	nui.SyncReads = false
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
+}
+
+// Turned on, its settings show, and what is chosen reaches the Hub.
+func TestSecretarySettings(t *testing.T) {
+	m := sample.New(false)
+	_, tt := settingsOn(t, m, "/settings?section=bot", "en", 1440, 3000)
+	nuitest.Gone(t, tt, "What it may do")
+	clickSwitch(t, tt, "Turn Secretary Bot on")
+	nuitest.Want(t, tt, "Agent program", "What it may do", "Standing grants", "Start agents")
+	nuitest.Click(t, tt, "Advise only", "Answer routine approvals and questions")
+	clickSwitch(t, tt, "Let it stop and resume agents")
+	w, _ := m.Workspace(context.Background())
+	if s := w.Secretary; !s.Enabled || s.Act != client.SecretaryAnswer || !s.Control {
+		t.Errorf("saved %+v", s.SecretarySettings)
+	}
 }
 
 // With a subscription (or a Hub that does not say) the switch works.
@@ -80,17 +70,9 @@ func TestSecretarySwitchWithSubscription(t *testing.T) {
 // it is billed per token, roughly what a day costs, and offers a cheaper
 // model of its program, which the switch then uses.
 func TestSecretaryKeyOnlyCost(t *testing.T) {
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
 	m := sample.New(false)
 	m.SetSecretaryBilling("key")
-	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
-	a := nui.New(keepSource{b}, nui.Options{Start: "/settings?section=bot", Sync: true})
-	t.Cleanup(func() { a.Close(); b.Close() })
-	tt := ui.NewTester(a.View, 1440, 3000)
-	tt.Frame()
-	tt.Frame()
+	a, tt := settingsOn(t, m, "/settings?section=bot", "en", 1440, 3000)
 	if !tt.HasText("billed per token") {
 		t.Fatalf("no cost note: %q", tt.Texts())
 	}

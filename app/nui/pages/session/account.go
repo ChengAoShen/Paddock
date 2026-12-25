@@ -1,8 +1,10 @@
 package session
 
 import (
+	"cmp"
 	"context"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -98,61 +100,59 @@ func heldPrompt(d *client.SessionDetail) string {
 	return ""
 }
 
-// signInPanel is the held session's card: what happened, and the three
-// ways on.
-func signInPanel(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspace, full bool) {
-	k := nui.Tok(c)
-	h := d.SignIn
-	a := d.Agent
-	began, now := h.StartedAs, h.Now
-	if began == "" {
-		began = nui.T("another account")
-	}
-	if now == "" {
-		now = nui.T("another account")
-	}
-	title := nui.T("This conversation began on another Claude account")
-	body := nui.T("It began as {0}, but you are signed in as {1}. Your message is kept here, unsent.", began, now)
-	if !h.Refused {
-		body = nui.T("It began as {0}, but you are signed in as {1}. Nothing is sent until you choose.", began, now)
-	}
-	kit.Fill(ui.Column(c).Gap(8).Padding(12, 14), k.FrostBG, nui.RCard).Border(1, k.OrangeFG).MaxWidth(640).
-		Label(title).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			nui.Icon(c, "person.crop.circle", 14).TextColor(k.OrangeFG)
-			ui.Text(c, title).FontWeight(600).TextColor(k.Text)
-		})
-		ui.Text(c, body).FontSize(nui.FSSm).TextColor(k.Text2)
-		if !full {
-			return
+// signInPanel is the held session's card: what happened, and the three ways
+// on.
+func (cv *convo) signInPanel() {
+	k := nui.Tok()
+	var last client.SignInHold
+	hold := reads(cv, func(d *client.SessionDetail) client.SignInHold {
+		if d.SignIn != nil {
+			last = *d.SignIn
 		}
-		ui.Row(c).Wrap().Gap(8).Children(func() {
-			term, hasTerm := p.App.Backend().(nui.Terminals)
-			here := w == nil || a.Device == "" || a.Device == w.Hub.Name
-			if hasTerm && !p.Phone && here {
-				b := nui.Btn(c, nui.T("Open in terminal to choose"), "terminal", nui.BtnPrimary, nui.BtnSm).
-					Tooltip(nui.T("Claude Code asks which account to use"))
-				if b.Clicked() {
-					setView(p, a.ID, "terminal", "conversation", term)
+		return last
+	})
+	here := nui.Pick(cv.p, func(w *client.Workspace) bool {
+		a := cv.ag.Get()
+		return w == nil || a.Device == "" || a.Device == w.Hub.Name
+	})
+	ui.DynamicOn(hold.Get, func(h client.SignInHold) {
+		began, now := cmp.Or(h.StartedAs, nui.T("another account")), cmp.Or(h.Now, nui.T("another account"))
+		title := nui.T("This conversation began on another Claude account")
+		body := nui.T("It began as {0}, but you are signed in as {1}. Nothing is sent until you choose.", began, now)
+		if h.Refused {
+			body = nui.T("It began as {0}, but you are signed in as {1}. Your message is kept here, unsent.", began, now)
+		}
+		kit.Fill(ui.Column().Style(s.Gap(8), s.Padding(12, 14)), k.FrostBG, nui.RCard).Style(s.BorderWidth(1), s.BorderColor(k.OrangeFG), s.MaxWidth(640)).Label(title).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				nui.Icon("person.crop.circle", 14).Style(s.TextColor(k.OrangeFG))
+				ui.Text(title).Style(s.FontWeight(600), s.TextColor(k.Text))
+			})
+			ui.Text(body).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text2))
+			if !cv.full {
+				return
+			}
+			ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
+				if term, ok := cv.app.Backend().(nui.Terminals); ok && !cv.p.Phone {
+					ui.Show(here, func() {
+						nui.Btn(nui.T("Open in terminal to choose"), "terminal", nui.BtnPrimary, nui.BtnSm).Tooltip(nui.T("Claude Code asks which account to use")).OnClick(func() { cv.setView("terminal", term) })
+					})
 				}
-			}
-			copyBtn := nui.Btn(c, nui.T("Continue in a copy"), "fork", nui.BtnDefault, nui.BtnSm).
-				Tooltip(nui.T("A new conversation on your current account, with this transcript"))
-			if copyBtn.Clicked() {
-				note := heldPrompt(d)
-				goTo(p, func(ctx context.Context, s client.Source) (string, error) {
-					t, err := teamOps(s)
-					if err != nil {
-						return "", err
-					}
-					return t.Handoff(ctx, a.ID, client.HandoffInput{Agent: a.Program, Model: a.Model, How: "history", Note: note})
+				nui.Btn(nui.T("Continue in a copy"), "fork", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("A new conversation on your current account, with this transcript")).OnClick(func() {
+					d := cv.d()
+					a, note := d.Agent, heldPrompt(d)
+					goTo(cv.p, func(ctx context.Context, src client.Source) (string, error) {
+						t, err := teamOps(src)
+						if err != nil {
+							return "", err
+						}
+						return t.Handoff(ctx, a.ID, client.HandoffInput{Agent: a.Program, Model: a.Model, How: "history", Note: note})
+					})
 				})
-			}
-			if nui.Btn(c, nui.T("Retry"), "restore", nui.BtnGhost, nui.BtnSm).Tooltip(nui.T("Send the kept message again")).Clicked() {
-				id := a.ID
-				queueDo(p, id, func(ctx context.Context, qo client.SessionAPI) error { return qo.ResumeQueue(ctx, id) }, nil)
-			}
+				nui.Btn(nui.T("Retry"), "restore", nui.BtnGhost, nui.BtnSm).Tooltip(nui.T("Send the kept message again")).OnClick(func() {
+					cv.session(func(ctx context.Context, q client.SessionAPI) error { return q.ResumeQueue(ctx, cv.id) })
+				})
+			})
+			nui.Faint(nui.T("Or sign in to {0} again with claude /login, then press Retry.", began))
 		})
-		nui.Faint(c, nui.T("Or sign in to {0} again with claude /login, then press Retry.", began))
 	})
 }

@@ -12,15 +12,37 @@ import (
 
 // ── Actions ──
 
-func (g *gview) act(what, id string) {
-	s, w, p := g.s, g.w, g.p
-	s.menuOpen = ""
-	var a *client.Agent
-	for i := range w.Agents {
-		if w.Agents[i].ID == id {
-			a = &w.Agents[i]
+// session does something to a session through the source.
+func (g *gview) session(fn func(ctx context.Context, ops client.SessionAPI) error) {
+	g.p.App.Do(func(ctx context.Context, src client.Source) error {
+		ops, ok := src.(client.SessionAPI)
+		if !ok {
+			return client.ErrUnsupported
 		}
-	}
+		return fn(ctx, ops)
+	}, nil)
+}
+
+// team does something to a team or a draft through the source.
+func (g *gview) team(fn func(ctx context.Context, ops client.TeamAPI) error, then func()) {
+	g.p.App.Do(func(ctx context.Context, src client.Source) error {
+		ops, ok := src.(client.TeamAPI)
+		if !ok {
+			return client.ErrUnsupported
+		}
+		return fn(ctx, ops)
+	}, then)
+}
+
+// hasTeam says whether the source has teams and drafts to change.
+func (g *gview) hasTeam() bool {
+	_, ok := g.p.App.Backend().Source().(client.TeamAPI)
+	return ok
+}
+
+func (g *gview) act(what, id string) {
+	s, p := g.s, g.p
+	a := agentByID(g.w(), id)
 	switch what {
 	case "open":
 		if a != nil {
@@ -28,12 +50,7 @@ func (g *gview) act(what, id string) {
 		}
 	case "fork":
 		var nid string
-		p.App.Do(func(ctx context.Context, src client.Source) error {
-			ops, ok := src.(client.TeamAPI)
-			if !ok {
-				return errUnsupported
-			}
-			var err error
+		g.team(func(ctx context.Context, ops client.TeamAPI) (err error) {
 			nid, err = ops.Fork(ctx, id, client.ForkInput{})
 			return err
 		}, func() {
@@ -49,114 +66,89 @@ func (g *gview) act(what, id string) {
 				}
 			}()
 		}
-	case "stop", "resume":
-		p.App.Do(func(ctx context.Context, src client.Source) error { return src.Control(ctx, id, what) }, nil)
 	case "move-under":
 		g.moveUnder(id)
 	case "detach":
 		g.detach(id)
 	case "rename":
-		if a != nil {
-			s.renaming, s.renameText = id, a.Name
-		}
-	case "addagent":
-		nui.AddAgentUnder(g.p.App, id) // the "＋ New" menu, under it
+		s.renaming.Set(id)
 	case "addadvisor":
 		if a != nil {
 			g.addAdvisor(a)
 		}
 	case "only":
 		if a != nil {
-			for _, t := range w.Tasks {
-				if t.ID == a.TaskID {
-					g.boardQuery(map[string]string{"project": t.ProjectID})
-				}
+			if t := findTask(g.w(), a.TaskID); t != nil {
+				g.boardQuery(map[string]string{"project": t.ProjectID})
 			}
 		}
 	case "pin":
-		SetPrefs(g.p.App, func(pr *Prefs) {
+		pin := func(pr *Prefs) {
 			if slices.Contains(pr.PinTop, id) {
-				var out []string
-				for _, x := range pr.PinTop {
-					if x != id {
-						out = append(out, x)
-					}
-				}
-				pr.PinTop = out
+				pr.PinTop = slices.DeleteFunc(pr.PinTop, func(x string) bool { return x == id })
 			} else {
 				pr.PinTop = append([]string{id}, pr.PinTop...)
 			}
-		})
+		}
+		if pr := CurrentPrefs(p.App); pr.Sort == SortManual {
+			// the person's order: it goes first there, the others as they are
+			g.rearrange(func(pl *Place) {
+				if region, tree := g.partOf(id); !slices.Contains(pr.PinTop, id) {
+					pl.front(region, tree)
+				}
+			}, pin)
+			return
+		}
 		s.order = nil
-		s.orderVer++
+		SetPrefs(p.App, pin)
 	case "revoke":
-		p.App.Do(func(ctx context.Context, src client.Source) error {
-			ap, ok := src.(client.SessionAPI)
-			if !ok {
-				return errUnsupported
-			}
-			return ap.SetMode(ctx, id, "ask", 0)
-		}, nil)
+		g.session(func(ctx context.Context, ops client.SessionAPI) error { return ops.SetMode(ctx, id, "ask", 0) })
 	}
 }
 
 func (g *gview) rename(id, name string) {
-	s := g.s
-	s.renaming = ""
-	var a *client.Agent
-	for i := range g.w.Agents {
-		if g.w.Agents[i].ID == id {
-			a = &g.w.Agents[i]
-		}
+	if g.s.renaming.Peek() != id {
+		return // let go already (Escape)
 	}
+	g.s.renaming.Set("")
 	name = strings.TrimSpace(name)
-	if a == nil || name == "" || name == a.Name {
+	if a := agentByID(g.w(), id); a == nil || name == "" || name == a.Name {
 		return
 	}
-	g.p.App.Do(func(ctx context.Context, src client.Source) error {
-		r, ok := src.(client.SessionAPI)
-		if !ok {
-			return errUnsupported
-		}
-		return r.Rename(ctx, id, name)
-	}, nil)
+	g.session(func(ctx context.Context, ops client.SessionAPI) error { return ops.Rename(ctx, id, name) })
 }
 
 // tap is a click on a card: select it, which shows its side panel (in a
 // narrow area its floating card; a phone's sheet).
-func (g *gview) tap(n *Node) {
+func (g *gview) tap(n Node) {
 	s := g.s
-	s.lastInput = g.now
-	s.pendingOpen = ""
-	if n == nil || n.Agent == nil {
-		s.selected, s.sheet = "", ""
+	s.lastInput = g.now()
+	if n.Agent == nil {
+		s.selected.Set("")
+		s.sheet.Set("")
 		return
 	}
-	if s.selected != n.Agent.ID {
-		s.cardAt, s.line = "", ""
-	}
-	s.selected = n.Agent.ID
+	s.selected.Set(n.Agent.ID)
 	if g.p.Phone && !n.Agent.Planned && !n.Agent.Draft {
-		s.sheet = n.Agent.ID
+		s.sheet.Set(n.Agent.ID)
 	}
 }
 
 // doubleTap is a double click on a card: it opens its conversation (a
 // teammate not started has none: the view goes to it).
-func (g *gview) doubleTap(n *Node) {
+func (g *gview) doubleTap(n Node) {
 	s := g.s
-	s.pendingOpen = ""
 	if n.Agent != nil && !n.Agent.Planned && !n.Agent.Draft {
-		s.sheet = ""
+		s.sheet.Set("")
 		g.act("open", n.Agent.ID)
 		return
 	}
-	k := s.v.k
+	k := s.view.Peek().k
 	z := min(maxK, k*1.4)
 	if k < 1.15 {
 		z = 1.4
 	}
-	r := g.pos(n.ID, [4]float32{n.X, n.Y, n.W, n.H})
-	s.markUser("view.go:1122")
+	r := g.pos(n.ID)
+	s.userView = true
 	g.animateTo(g.centerOn(r[0], r[1], r[2], r[3], z), 300*time.Millisecond)
 }

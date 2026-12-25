@@ -7,9 +7,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"paddock/app/client"
 	"paddock/app/client/sample"
-	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // reconnects is the sample in every state, counting the machines asked to
@@ -24,20 +23,11 @@ func (r reconnects) ReconnectNode(ctx context.Context, name string) error {
 	return nil
 }
 
-func cardsApp(t *testing.T, dark ...bool) (*[]string, *ui.Tester) {
+func cardsApp(t *testing.T) (*[]string, *ui.Tester) {
 	t.Helper()
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
 	asked := &[]string{}
-	b := nui.NewSourceBackend(reconnects{everyState{sample.New(false)}, asked}, nui.Platform{Sample: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/devices?area=machines", Sync: true})
-	t.Cleanup(a.Close)
-	tt := ui.NewTesterWith(a.View, 1440, 1100, ui.TesterOptions{Dark: len(dark) > 0 && dark[0]})
-	for range 3 {
-		tt.Frame()
-	}
-	return asked, tt
+	a, _ := nuitest.App(t, reconnects{everyState{sample.New(false)}, asked}, "en", "/devices?area=machines")
+	return asked, nuitest.Window(t, a.View, 1440, 1100)
 }
 
 // onCard is the element named name on the card of the machine whose name
@@ -57,49 +47,71 @@ func onCard(t *testing.T, tt *ui.Tester, mach, name string) (ui.Rect, bool) {
 	return ui.Rect{}, false
 }
 
-// near: two colors within a few levels of each other.
-func near(a, b [4]uint8) bool {
-	for i := range 3 {
-		if d := int(a[i]) - int(b[i]); d > 6 || d < -6 {
-			return false
+// The cards line up (the owner, 0.0.27): what a card says has one left
+// edge, its name's; and the words of a card with Reconnect are no lower
+// than those of the cards beside it.
+func TestMachineCardsLineUp(t *testing.T) {
+	_, tt := cardsApp(t)
+	at := func(what string) ui.Rect {
+		t.Helper()
+		r, ok := tt.Find(what)
+		if !ok {
+			t.Fatalf("no %q: %q", what, tt.Texts())
+		}
+		return r
+	}
+	name, offline := at("gpu-workstation"), at("Last seen 3h ago")
+	if d := name.X - offline.X; d > .5 || d < -.5 {
+		t.Errorf("the name starts at %v, when it was last seen at %v", name.X, offline.X)
+	}
+	running := at("2 conversations running") // build-server's, beside it
+	if d := running.Y - offline.Y; d > .5 || d < -.5 {
+		t.Errorf("words at %v beside words at %v", running.Y, offline.Y)
+	}
+	img := tt.Image() // its icon is beside the name, not halfway down the card
+	dark := 0
+	for y := name.Y; y < name.Y+18; y++ {
+		for x := name.X - 28; x < name.X-8; x++ {
+			if img.RGBAAt(int(x), int(y)).G < 128 {
+				dark++
+			}
 		}
 	}
-	return true
+	if dark == 0 {
+		t.Error("no icon beside the name")
+	}
+	server := at("build-server")
+	if d := server.X - running.X; d > .5 || d < -.5 {
+		t.Errorf("the name starts at %v, what runs at %v", server.X, running.X)
+	}
 }
 
-// Each card is as tall as what it says: the offline machine's card, beside
-// a taller one, has its bottom edge just under its own last row, not at
-// the bottom of its row of cards.
-func TestMachineCardsOwnHeight(t *testing.T) {
-	_, tt := cardsApp(t, true) // dark: the card stands apart from the page
+// The cards of a row are as tall as its tallest: the offline machine's,
+// which says less, ends where the one beside it does.
+func TestMachineCardsEqualHeight(t *testing.T) {
+	a, _ := nuitest.App(t, everyState{sample.New(false)}, "en", "/devices")
+	tt := nuitest.Window(t, a.View, 1440, 1100, ui.TesterOptions{Dark: true}) // the card stands apart from the page
 	tall, ok := onCard(t, tt, "build-server", "Show details")
-	if !ok {
-		t.Fatalf("no programs row on build-server: %q", tt.Texts())
+	short, ok2 := onCard(t, tt, "gpu-workstation", "Reconnect")
+	if !ok || !ok2 || short.Y+short.H+10 > tall.Y+tall.H {
+		t.Fatalf("not a taller card beside a shorter: %v %v", tall, short)
 	}
-	short, ok := onCard(t, tt, "gpu-workstation", "Reconnect")
-	if !ok {
-		t.Fatalf("no Reconnect on the offline card: %q", tt.Texts())
-	}
-	if short.Y+short.H+20 > tall.Y+tall.H {
-		t.Fatalf("the cards' contents are about as tall: %v %v", short, tall)
-	}
+	// Down a column of each card with nothing drawn in it, the color
+	// changes at the card's bottom edge.
 	img := tt.Image()
-	px := func(x, y float32) [4]uint8 {
-		c := img.RGBAAt(int(x), int(y))
-		return [4]uint8{c.R, c.G, c.B, c.A}
-	}
-	// Down from the offline card's last row to its bottom edge.
-	x, top := short.X-80, short.Y+short.H+2
-	bg := px(x, top)
-	edge := float32(-1)
-	for y := top; y < tall.Y+tall.H+40; y++ {
-		if !near(px(x, y), bg) {
-			edge = y
-			break
+	edge := func(x, from float32) int {
+		bg := img.RGBAAt(int(x), int(from))
+		for y := int(from); y < int(from)+80; y++ {
+			c := img.RGBAAt(int(x), y)
+			if d := int(c.G) - int(bg.G); d > 6 || d < -6 {
+				return y
+			}
 		}
+		return -1
 	}
-	if edge < 0 || edge-top > 24 {
-		t.Fatalf("the offline card's edge is %v under its last row (at %v); the taller card's last row ends at %v", edge-top, top, tall.Y+tall.H)
+	y := tall.Y + tall.H + 3
+	if x, z := edge(tall.X+60, y), edge(short.X-60, y); x < 0 || x != z {
+		t.Errorf("the cards end at %d and %d", x, z)
 	}
 }
 
@@ -116,19 +128,15 @@ func TestMachineCardProgramsUnfold(t *testing.T) {
 	if tt.HasText("Factory Droid") || tt.HasText("Paddock 0.0.5") {
 		t.Fatalf("folded card shows past the row: %q", tt.Texts())
 	}
-	if err := tt.Click("12 in all"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	nuitest.Click(t, tt, "12 in all")
+	nuitest.Settle(tt)
 	for _, s := range []string{"Factory Droid", "Codewhale", "2.0.41", "Paddock 0.0.5", "Background service 0.3.0", "Address studio"} {
 		if !tt.HasText(s) {
 			t.Fatalf("unfolded: no %q: %q", s, tt.Texts())
 		}
 	}
-	if err := tt.Click("12 in all"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	nuitest.Click(t, tt, "12 in all")
+	nuitest.Settle(tt)
 	if tt.HasText("Factory Droid") {
 		t.Fatal("does not fold again")
 	}
@@ -146,10 +154,8 @@ func TestMachineCardDetailsFloat(t *testing.T) {
 		}
 		before[n] = r
 	}
-	if err := tt.Click("12 in all"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	nuitest.Click(t, tt, "12 in all")
+	nuitest.Settle(tt)
 	if !tt.HasText("Factory Droid") {
 		t.Fatalf("details not shown: %q", tt.Texts())
 	}
@@ -174,9 +180,8 @@ func TestOfflineMachineCard(t *testing.T) {
 	if !ok {
 		t.Fatalf("no Reconnect on the offline card: %q", tt.Texts())
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-	tt.Frame()
-	tt.Frame()
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	nuitest.Settle(tt)
 	if !slices.Contains(*asked, "gpu-workstation") {
 		t.Fatalf("reconnected %q", *asked)
 	}
@@ -200,12 +205,22 @@ func TestOutdatedMachineTag(t *testing.T) {
 	if _, ok := onCard(t, tt, "build-server", "Update available"); ok {
 		t.Fatal("a tag on a machine as new as the Hub")
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-	tt.Frame()
-	tt.Frame()
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	nuitest.Settle(tt)
 	if !slices.Equal(*asked, []string{"render"}) {
 		t.Fatalf("reconnected %q", *asked)
 	}
+}
+
+// menuItems are the items of the menu open.
+func menuItems(tt *ui.Tester) []string {
+	var out []string
+	for _, x := range tt.AccessAll() {
+		if x.Role == ui.RoleMenuItem {
+			out = append(out, x.Name)
+		}
+	}
+	return out
 }
 
 // The "⋯" at a card's top right gives the same menu as a right click on
@@ -216,24 +231,37 @@ func TestMachineMenuSameAsRightClick(t *testing.T) {
 		if err := tt.RightClick(mach); err != nil {
 			t.Fatal(err)
 		}
-		tt.Frame()
-		right := tt.Menu()
-		tt.CloseMenu()
-		tt.Frame()
+		nuitest.Settle(tt)
+		right := menuItems(tt)
+		tt.Key(0, ui.KeyEscape)
+		nuitest.Settle(tt)
 		r, ok := onCard(t, tt, mach, "More")
 		if !ok {
 			t.Fatalf("no ⋯ on %s", mach)
 		}
-		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-		tt.Frame()
-		more := tt.Menu()
-		tt.CloseMenu()
-		tt.Frame()
+		tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+		nuitest.Settle(tt)
+		more := menuItems(tt)
+		tt.Key(0, ui.KeyEscape)
+		nuitest.Settle(tt)
 		if len(right) == 0 || !slices.Equal(right, more) {
 			t.Fatalf("%s: right click %q, ⋯ %q", mach, right, more)
 		}
 		if !slices.Contains(more, "Rename…") {
 			t.Fatalf("%s: menu %q", mach, more)
 		}
+	}
+}
+
+// A card stays as it is while its machine's numbers move: a read with
+// nothing new makes nothing.
+func TestMachineCardsKept(t *testing.T) {
+	a, _ := nuitest.App(t, sample.New(false), "en", "/devices")
+	tt := nuitest.Window(t, a.View, 1440, 1100)
+	was := tt.Stats().Made
+	a.Refresh()
+	nuitest.Settle(tt)
+	if n := tt.Stats().Made - was; n != 0 {
+		t.Errorf("a read with nothing new made %d elements", n)
 	}
 }

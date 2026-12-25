@@ -517,6 +517,15 @@ func (s *State) SucceedFor(model string) {
 	s.mu.Unlock()
 }
 
+// SignInWorks ends a rest for a refused sign-in: it was just seen to work.
+func (s *State) SignInWorks() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.restWhy == FailAuth {
+		s.restUntil, s.restWhy, s.streak = time.Time{}, FailNone, 0
+	}
+}
+
 // Count adds a finished request's tokens.
 func (s *State) Count(in, out int) {
 	s.Record("", ModelUsage{TokensIn: int64(in), TokensOut: int64(out)})

@@ -2,25 +2,29 @@ package conversations
 
 import (
 	"github.com/egoist/mygo/ui"
+
 	"paddock/app/nui"
 )
 
-type conversationState struct {
-	phoneFilters bool
-	saved        filters
-	imported     []string
-	list         ui.ListState
-	listW        float32
-	imp          importState
-	inboxAll     bool
+// state is what the page keeps while the app runs.
+type state struct {
+	q        *ui.Signal[string] // the search box
+	f        *ui.Signal[filters]
+	imported *ui.Signal[[]string] // what the last import brought in
 }
 
-func (s *conversationState) ResetPageState() {
-	if s.imp.cancel != nil {
-		s.imp.cancel()
-	}
+func stateOf(a *nui.App) *state {
+	return nui.StateOf(a, "pages.conversations", func() *state {
+		return &state{ui.NewSignal(""), ui.NewSignal(filters{}), ui.NewSignalFunc([]string(nil), nil)}
+	})
 }
 
-func pageStateOf(a *nui.App) *conversationState {
-	return nui.StateOf[conversationState](a, "pages.conversations", nil)
+// edit changes the filters.
+func (st *state) edit(fn func(f *filters)) {
+	f := st.f.Peek()
+	fn(&f)
+	st.f.Set(f)
 }
+
+// clear drops what narrows the list, whichever of archived shows.
+func (st *state) clear() { st.edit(func(f *filters) { *f = filters{arch: f.arch} }) }

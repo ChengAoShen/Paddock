@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/client/sample"
 )
@@ -39,18 +37,18 @@ func TestAutoMergeInLeadMenu(t *testing.T) {
 	lead, worker := leadAndWorker(t, m)
 
 	a.Go("/session/" + worker.ID)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Merge into lead", "Merge automatically: follow the Hub's setting"); err == nil || !strings.Contains(err.Error(), "has no submenu") {
+	if err := clickAll(tt, "More", "Merge into lead", "Merge automatically: follow the Hub's setting"); err == nil || !strings.Contains(err.Error(), "Merge automatically") {
 		t.Errorf("a member's Merge into lead has the team's auto-merge: %v", err)
 	}
 
 	a.Go("/session/" + lead.ID)
-	tt = ui.NewTester(a.View, 1440, 900)
+	tt = window(t, a.View, 1440, 900)
 	tt.Frame()
 	if d := detail(t, m, lead.ID); d.Task.AutoMerge != nil {
 		t.Fatalf("the sample team sets auto-merge: %v", *d.Task.AutoMerge)
@@ -59,7 +57,7 @@ func TestAutoMergeInLeadMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Merge into lead", "Merge automatically: on"); err != nil {
+	if err := clickAll(tt, "More", "Merge into lead", "Merge automatically: on"); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {

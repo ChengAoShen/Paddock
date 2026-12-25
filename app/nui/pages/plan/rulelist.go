@@ -6,8 +6,8 @@ import (
 	"errors"
 	"strconv"
 	"strings"
-	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -17,14 +17,19 @@ import (
 
 // The 规则 tab: a card a rule, its sentence with the words that matter
 // highlighted, and under it the switch · last run · next run · how many
-// runs. A click (or Edit) opens it in the drawer; ⋯ has Run now, Edit,
-// Duplicate and Delete (only Run now on a phone or without full use of
-// the Hub).
+// runs. Edit opens it in the drawer (on a phone it is in ⋯); ⋯ has Run
+// now, Duplicate and Delete (only Run now without full use of the Hub).
 
-// sentenceSpans is a rule as one sentence, its trigger, who and what
-// highlighted (.sent b).
-func sentenceSpans(c *ui.Context, w *client.Workspace, r client.AutoRule) []ui.Span {
-	k := nui.Tok(c)
+// part is a piece of a rule's sentence; key is one of the words that
+// matter (.sent b).
+type part struct {
+	text string
+	key  bool
+}
+
+// sentenceParts is a rule as one sentence: its trigger, who and what are
+// its keys.
+func sentenceParts(w *client.Workspace, r client.AutoRule) []part {
 	when, where := WhenText(w, r.When), WhereText(w, r.Where)
 	if r.When.Kind != client.WhenDone {
 		when = midSentence(when)
@@ -34,55 +39,54 @@ func sentenceSpans(c *ui.Context, w *client.Workspace, r client.AutoRule) []ui.S
 	}
 	args := []string{when, where, doText(r.What)}
 	tpl := nui.T("When {0}, have {1} {2}")
-	plain := func(s string) ui.Span { return ui.Span{Text: s, Color: k.Text} }
-	key := func(s string) ui.Span {
-		return ui.Span{Text: s, Color: k.AccentInk, Weight: 600, Background: k.AccentSoft, Radius: 5, PaddingX: 5, PaddingY: 1}
-	}
-	var out []ui.Span
+	var out []part
 	for len(tpl) > 0 {
 		i := indexArg(tpl)
 		if i < 0 {
-			out = append(out, plain(tpl))
+			out = append(out, part{text: tpl})
 			break
 		}
 		if i > 0 {
-			out = append(out, plain(tpl[:i]))
+			out = append(out, part{text: tpl[:i]})
 		}
-		n := int(tpl[i+1] - '0')
-		out = append(out, key(args[n]))
+		out = append(out, part{args[int(tpl[i+1]-'0')], true})
 		tpl = tpl[i+3:]
 	}
 	return out
 }
 
-// sentence draws spans (sentenceSpans) as a line that wraps between its
+// sentence follows a rule's sentence (read), a line that wraps between its
 // words and its highlighted phrases, never inside one: in Chinese a phrase
 // broke anywhere ("开始任 / 务", "在 / Paddock"). A phrase longer than the
 // line is cut with "…", whole in the tip.
-func sentence(c *ui.Context, spans []ui.Span) ui.Element {
-	var whole strings.Builder
-	for _, sp := range spans {
-		whole.WriteString(sp.Text)
+func sentence(read func() []part) ui.Element {
+	k := nui.Tok()
+	whole := func() string {
+		var b strings.Builder
+		for _, x := range read() {
+			b.WriteString(x.text)
+		}
+		return b.String()
 	}
-	return ui.Row(c).Wrap().GapY(4).AlignItems(ui.Center).MinWidth(0).Label(whole.String()).Children(func() {
-		for i, sp := range spans {
-			if sp.Background != (ui.Color{}) {
-				// The phrase is a span of its own: its highlight is the
-				// span's (no hand-drawn card), and it never breaks.
-				sp.Size = nui.FS
-				ui.RichText(c.Key(i), sp).Margin(0, 2).SingleLine().Shrink(1).MinWidth(0).Tooltip(sp.Text)
-				continue
-			}
-			for j, word := range strings.SplitAfter(sp.Text, " ") {
-				if strings.TrimSpace(word) == "" {
+	return ui.Row().Style(s.Wrap(true), s.GapY(4), s.Align(s.Center), s.MinWidth(0)).Label(whole).Children(func() {
+		ui.DynamicOn(whole, func(string) {
+			for _, x := range ui.Untrack(read) {
+				if x.key {
+					ui.Spans([]ui.Span{{Text: x.text, Style: s.Of(s.TextColor(k.AccentInk), s.FontWeight(600), s.Background(k.AccentSoft), s.Radius(5), s.Padding(1, 5))}}).
+						Style(s.FontSize(nui.FS), s.Margin(0, 2), s.SingleLine(true), s.Shrink(1), s.MinWidth(0)).Tooltip(x.text)
 					continue
 				}
-				// A word's space kept as a no-break one: a line's own
-				// spaces at its ends are not measured.
-				word = strings.TrimSuffix(word, " ") + strings.Repeat("\u00a0", len(word)-len(strings.TrimRight(word, " ")))
-				ui.Text(c.Key(i*1000+j), word).FontSize(nui.FS).TextColor(sp.Color).SingleLine().Shrink(0)
+				for word := range strings.SplitAfterSeq(x.text, " ") {
+					if strings.TrimSpace(word) == "" {
+						continue
+					}
+					// A word's space kept as a no-break one: a line's own
+					// spaces at its ends are not measured.
+					word = strings.TrimSuffix(word, " ") + strings.Repeat("\u00a0", len(word)-len(strings.TrimRight(word, " ")))
+					ui.Text(word).Style(s.FontSize(nui.FS), s.TextColor(k.Text), s.SingleLine(true), s.NoShrink(true))
+				}
 			}
-		}
+		})
 	})
 }
 
@@ -121,196 +125,137 @@ func metaLine(r client.AutoRule) string {
 	return nui.T("Last {0} · Next {1} · Ran {2} times", last, next, r.Runs)
 }
 
-// ruleMeta is a rule's state under its sentence: why it cannot run, why
-// it ended, why its last run failed, then metaLine.
-func ruleMeta(c *ui.Context, w *client.Workspace, r client.AutoRule) {
-	k := nui.Tok(c)
+// ruleState is a rule's line under its sentence, "" for none: why it
+// cannot run, why it ended, why its last run failed (raw: the Hub's
+// words), or that it runs.
+func ruleState(w *client.Workspace, r client.AutoRule) (line, raw string, col s.Color) {
+	k := nui.Tok()
 	switch {
 	case Blocked(w, r) != "":
-		ui.Text(c, Blocked(w, r)).FontSize(nui.FSXs).TextColor(k.RedFG)
+		return Blocked(w, r), "", k.RedFG
 	case r.Ended != "":
-		ui.Text(c, nui.T("Ended: {0}", nui.T(r.Ended))).FontSize(nui.FSXs).TextColor(k.Text3)
+		return nui.T("Ended: {0}", nui.T(r.Ended)), "", k.Text3
 	case r.LastError != "":
-		ui.Text(c, Reason(r.LastError)).FontSize(nui.FSXs).TextColor(k.RedFG).Tooltip(r.LastError)
+		return Reason(r.LastError), r.LastError, k.RedFG
 	case !r.LastRun.IsZero() && r.LastStatus == client.StatusRunning:
-		ui.Text(c, nui.T("Running")).FontSize(nui.FSXs).TextColor(nui.ToneFG(c, nui.ToneOK))
+		return nui.T("Running"), "", nui.ToneFG(nui.ToneOK)
 	}
-	ui.Text(c, metaLine(r)).FontSize(nui.FSXs).TextColor(k.Text3).Tooltip(nui.FullTime(r.NextRun))
+	return "", "", k.Text3
+}
+
+// ruleMeta is ruleState, then metaLine.
+func (p *page) ruleMeta(r func() client.AutoRule) {
+	state := func() (string, string, s.Color) { return ruleState(p.Workspace(), r()) }
+	nui.ShownLine(func() string { line, _, _ := state(); return line }, func() string { _, raw, _ := state(); return raw },
+		s.FontSize(nui.FSXs), s.TextColor(func() s.Color { _, _, col := state(); return col }))
+	ui.Text(func() string { return metaLine(r()) }).Style(s.FontSize(nui.FSXs), s.TextColor(nui.Tok().Text3)).Tooltip(func() string { return nui.FullTime(r().NextRun) })
 }
 
 // ruleLabel names a rule for assistive technology and the tests.
 func ruleLabel(r client.AutoRule) string { return cmp.Or(nui.T(r.Name), r.ID) }
 
-func ruleList(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
-	k := nui.Tok(c)
-	d := nui.Load(p.App, rulesKey, loadRules)
-	runs := nui.Load(p.App, runsKey, loadRuns)
-	ui.Column(c).Gap(10).Children(func() {
-		switch {
+func (p *page) ruleList() {
+	k := nui.Tok()
+	other := p.runsOf(func(l []client.AutoRuleRun) []client.AutoRuleRun { return otherRunsOf(loaded(p.rules), l) })
+	ids := func() []string {
+		var out []string
+		for _, r := range loaded(p.rules) {
+			out = append(out, r.ID)
+		}
+		return out
+	}
+	// what stands in the list's place while there is none
+	none := func() string {
+		switch d := p.rules.Get(); {
 		case !d.Ready:
-			nui.Faint(c, nui.T("Loading…"))
-			return
+			return nui.T("Loading…")
+		case errors.Is(d.Err, client.ErrUnsupported) || errors.Is(d.Err, client.ErrOldHub):
+			return nui.T("This Hub's version has no rules yet; they work once it is updated.")
 		case d.Err != nil:
-			msg := nui.ErrText(d.Err)
-			if errors.Is(d.Err, client.ErrUnsupported) || errors.Is(d.Err, client.ErrOldHub) {
-				msg = nui.T("This Hub's version has no rules yet; they work once it is updated.")
-			}
-			nui.Faint(c, msg)
-			return
-		case len(d.Value) == 0:
-			kit.Empty(c, nui.T("No rules yet"), func() { templates(c, p, st, w) })
-			return
+			return nui.ErrText(d.Err)
 		}
-		if st.err != "" {
-			ui.Text(c, st.err).FontSize(nui.FSSm).TextColor(k.RedFG)
-		}
-		for _, r := range d.Value {
-			ruleRow(c.Key(r.ID), p, st, w, r)
-		}
-		if runs.Ready && runs.Err == nil {
-			if other := otherRunsOf(d.Value, runs.Value); len(other) > 0 {
-				ui.Row(c).Children(func() {
-					if nui.Btn(c, nui.T("Other runs")+" · "+strconv.Itoa(len(other)), "", nui.BtnGhost, nui.BtnSm).
-						Tooltip(nui.T("Pipelines, and rules that were deleted")).Clicked() {
-						st.dr = runsDrawer()
-					}
+		return ""
+	}
+	ui.Column().Style(s.Gap(10)).Children(func() {
+		ui.Show(func() bool { return none() != "" }, func() { nui.Faint(none) }, func() {
+			ui.Show(func() bool { return len(ids()) == 0 }, func() { kit.Empty(nui.T("No rules yet"), p.templates) }, func() {
+				nui.ShownLine(p.err.Get, nil, s.FontSize(nui.FSSm), s.TextColor(k.RedFG))
+				ui.For(ids, func(id string) string { return id }, p.ruleRow)
+				ui.Show(func() bool { return len(other()) > 0 }, func() {
+					nui.Btn(func() string { return nui.T("Other runs") + " · " + strconv.Itoa(len(other())) }, "", nui.BtnGhost, nui.BtnSm).
+						Style(s.AlignSelf(s.Start)).Tooltip(nui.T("Pipelines, and rules that were deleted")).OnClick(p.openRuns)
 				})
-			}
-		}
-	})
-}
-
-func ruleRow(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r client.AutoRule) {
-	on := nui.Chosen(p.App, "rule-on:"+r.ID, !r.Disabled) // the switch stays where it was put while it saves
-	name := ruleLabel(r)
-	kit.Card(c).Row().Gap(12).AlignItems(ui.Center).Padding(14, 16).Children(func() {
-		tg := nui.Toggle(c, &on).Tooltip(nui.T("On")).Label(nui.T("On") + ": " + name)
-		if !can(w, "full") {
-			tg.Disabled(true)
-		}
-		if tg.Changed() && can(w, "full") {
-			id, now := r.ID, on
-			doErr(p, st, func(ctx context.Context, x client.WorkspaceAPI) error { return x.EnableAutoRule(ctx, id, now) },
-				nui.Choose(p.App, "rule-on:"+id, !now, now))
-		}
-		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			s := sentence(c, sentenceSpans(c, w, r)).Tooltip(r.What.Text)
-			if r.Disabled {
-				s.Opacity(.6)
-			}
-			if r.Name != "" {
-				nui.Faint(c, nui.T(r.Name)).SingleLine()
-			}
-			ruleMeta(c, w, r)
+			})
 		})
-		if editable(p, w) && nui.Btn(c, nui.T("Edit"), "", nui.BtnDefault, nui.BtnSm).Label(nui.T("Edit")+": "+name).Clicked() {
-			st.dr = ruleDrawer(w, r)
-		}
-		moreMenu(c, p, st, w, r)
 	})
 }
 
-// moreMenu is a rule's ⋯: Run now, Edit, Duplicate, Delete (only Run now
-// on a phone or without full use of the Hub); a view-only device has none.
-func moreMenu(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, r client.AutoRule) {
-	if !can(w, "approve") {
-		return
-	}
-	edit := editable(p, w)
-	menu := func(m *ui.Menu) {
-		if m.Item(nui.T("Run now")).Chosen() {
-			rr := r
-			st.run = &rr
+func (p *page) ruleRow(id string) {
+	r := p.rule(id)
+	name := func() string { return ruleLabel(r.Get()) }
+	kit.Card().Style(s.Direction(s.Horizontal), s.Gap(12), s.Align(s.Center), s.Padding(14, 16)).Children(func() {
+		// the switch stays where it was put while it saves
+		nui.Toggle(func() bool { return nui.Chosen(p.App, "rule-on:"+id, !r.Get().Disabled) }, func(on bool) {
+			p.do(func(ctx context.Context, x client.WorkspaceAPI) error { return x.EnableAutoRule(ctx, id, on) },
+				nui.Choose(p.App, "rule-on:"+id, !on, on))
+		}).Disabled(func() bool { return !p.full() }).Tooltip(nui.T("On")).Label(func() string { return nui.T("On") + ": " + name() })
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+			sentence(func() []part { return sentenceParts(p.Workspace(), r.Get()) }).
+				Style(s.When(func() bool { return r.Get().Disabled }, s.Opacity(.6))).Tooltip(func() string { return r.Get().What.Text })
+			nui.ShownLine(func() string { return nui.T(r.Get().Name) }, nil, s.FontSize(nui.FSXs), s.TextColor(nui.Tok().Text3), s.SingleLine(true))
+			p.ruleMeta(r.Get)
+		})
+		if !p.Phone {
+			ui.Show(p.full, func() {
+				nui.Btn(nui.T("Edit"), "", nui.BtnDefault, nui.BtnSm).Style(s.NoShrink(true)).Label(func() string { return nui.T("Edit") + ": " + name() }).
+					OnClick(func() { p.openRule(r.Peek()) })
+			})
 		}
-		if !edit {
-			if m.Item(nui.T("Details")).Chosen() {
-				st.dr = ruleDrawer(w, r)
-			}
+		ui.Show(func() bool { return nui.Can(p.Workspace(), "approve") }, func() {
+			nui.MenuButton(nui.IconBtn("more", func() string { return nui.T("More") + ": " + name() }, 14), p.ruleMenu(r), nui.MenuEnd)
+		})
+	})
+}
+
+// ruleMenu is a rule's ⋯.
+func (p *page) ruleMenu(rule *ui.Memo[client.AutoRule]) func(m *nui.Menu) {
+	return func(m *nui.Menu) {
+		r := rule.Peek()
+		m.Item(nui.T("Run now")).OnClick(func() { p.runNow(r) })
+		if !ui.Untrack(p.full) {
+			m.Item(nui.T("Details")).OnClick(func() { p.openRule(r) })
 			return
 		}
-		if m.Item(nui.T("Edit")).Chosen() {
-			st.dr = ruleDrawer(w, r)
+		if p.Phone { // a computer's row has the button
+			m.Item(nui.T("Edit")).OnClick(func() { p.openRule(r) })
 		}
-		if m.Item(nui.T("Duplicate")).Chosen() {
-			st.dr = ruleDrawer(w, duplicate(r))
-		}
+		m.Item(nui.T("Duplicate")).OnClick(func() { p.openRule(duplicate(r)) })
 		m.Separator()
-		if m.Item(nui.T("Delete")).Chosen() {
-			id := r.ID
-			do(p, st, func(ctx context.Context, x client.WorkspaceAPI) error { return x.DeleteAutoRule(ctx, id) }, nil)
-		}
-	}
-	nui.IconBtn(c, "more", nui.T("More")+": "+ruleLabel(r), 14).PopoverMenuButton(menu, nui.MenuLook(c))
-}
-
-// ── Templates and the empty page ────────────────────────────
-
-// template is a plan to start from: the drawer opens with it filled in.
-type template struct {
-	label, desc string
-	rule        *client.AutoRule
-	event       *client.Deadline
-}
-
-// templates are the three of SPEC §5, in the page's language.
-func templateList(w *client.Workspace, now time.Time) []template {
-	morning := client.AutoRule{When: client.AutoWhen{Kind: client.WhenSchedule, Cron: "0 9 * * *"},
-		What: client.AutoWhat{Do: client.DoTask, Text: nui.T("Sum up how every team is doing: what got done, what is stuck, what needs me.")}}
-	if w != nil && w.Secretary != nil {
-		morning.Name = nui.T("Morning summary")
-	}
-	quota := client.AutoRule{When: client.AutoWhen{Kind: client.WhenIdleQuota},
-		What: client.AutoWhat{Do: client.DoTask, Text: nui.T("Quota that would go unused is about to reset. Take the next unfinished item from the project's plan or TODO and work on it.")}}
-	fri := friday(now)
-	ev := client.Deadline{Title: nui.T("Deliver by Friday"), StartPolicy: "before_deadline", DeadlineAt: fri, BufferMinutes: 24 * 60}
-	if w != nil && len(w.Projects) > 0 {
-		ev.ProjectID = w.Projects[0].ID
-	}
-	return []template{
-		{nui.T("Every morning, a summary"), nui.T("Every day at 9:00, sum up how every team is doing"), &morning, nil},
-		{nui.T("Go on when quota resets"), nui.T("When quota resets, start the queued work"), &quota, nil},
-		{nui.T("Deliver by Friday"), nui.T("Due Friday 18:00, started a day ahead"), nil, &ev},
+		m.Item(nui.T("Delete…")).OnClick(func() { p.deleteRule(r, nil) })
 	}
 }
 
-// templates are the three cards; each opens the drawer filled in.
-func templates(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
-	if !can(w, "full") {
-		return
-	}
-	k := nui.Tok(c)
-	cards := ui.Row(c).Gap(12).Wrap().AlignItems(ui.Stretch).MarginTop(8)
-	if p.Phone {
-		cards = ui.Column(c).Gap(10).MarginTop(8)
-	}
-	cards.Children(func() {
-		for _, t := range templateList(w, time.Now()) {
-			b := kit.CardButton(c.Key(t.label)).Label(t.label).Gap(2)
-			if !p.Phone {
-				b.Width(0).Grow(1).MinWidth(200)
+// deleteRule asks, then deletes r; done runs once it is gone.
+func (p *page) deleteRule(r client.AutoRule, done func()) {
+	p.App.Confirm(nui.Question{Title: nui.T("Delete “{0}”?", ruleLabel(r)), Text: nui.T("It does not start anything any more. What it started stays."), OK: nui.T("Delete"), Do: func() {
+		p.do(func(ctx context.Context, x client.WorkspaceAPI) error { return x.DeleteAutoRule(ctx, r.ID) }, func(err error) {
+			if err == nil && done != nil {
+				done()
 			}
-			b.Children(func() {
-				ui.Text(c, t.label).FontSize(nui.FS).FontWeight(600).TextColor(k.Text)
-				ui.Text(c, t.desc).FontSize(nui.FSSm).TextColor(k.Text2)
-			})
-			if b.Clicked() {
-				if t.rule != nil && !editable(p, w) {
-					continue // rules are made on a computer
-				}
-				st.dr = newFrom(w, p, t)
-			}
-		}
-	})
-}
-
-// empty is the page with no plan at all: what it is for, and the
-// templates.
-func empty(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
-	kit.Card(c).Padding(18, 20).Children(func() {
-		kit.Empty(c, nui.T("Nothing planned yet"), func() {
-			nui.Faint(c, nui.T("Start from a template, or tell the Secretary Bot: “finish the sign-in page by Friday”."))
 		})
-	})
-	nui.SectLabel(c, nui.T("Templates"))
-	templates(c, p, st, w)
+	}})
+}
+
+// duplicate is a new rule like r: no id, its own webhook token, off
+// until it is turned on, nothing it has done.
+func duplicate(r client.AutoRule) client.AutoRule {
+	out := client.AutoRule{Name: r.Name, When: r.When, Where: r.Where, What: r.What, Disabled: true}
+	if out.Name != "" {
+		out.Name = nui.T("{0} (copy)", nui.T(r.Name))
+	}
+	out.When.Token = "" // the Hub makes a new one
+	out.When.Events = append([]string(nil), r.When.Events...)
+	out.When.Patterns = append([]string(nil), r.When.Patterns...)
+	out.Where.Members = append([]client.Member(nil), r.Where.Members...)
+	return out
 }

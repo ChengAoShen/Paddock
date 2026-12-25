@@ -10,19 +10,16 @@ import (
 	"context"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui"
 )
 
-// askDlg is the "Ask the advisor…" prompt.
-type askDlg struct {
-	open bool
-	task string // the team
-	lead string // the conversation asked about, where the answer shows
-	text string
-}
+// asking is a question to a team's advisor: the team, and the conversation
+// asked about, where the answer shows.
+type asking struct{ task, lead string }
 
 // AdvisorName is an advisor's card name: its role and its model.
 func AdvisorName(a client.Agent) string {
@@ -54,55 +51,42 @@ func findTask(w *client.Workspace, id string) *client.Task {
 	return nil
 }
 
-// advisorOps is the source's, when its teams can have an advisor.
-func (g *gview) advisorOps() bool {
-	_, ok := g.p.App.Backend().Source().(client.TeamAPI)
-	return ok && g.canFull
+// advisorOps says whether teams here can have an advisor.
+func (g *gview) advisorOps() bool { return g.hasTeam() && g.full() }
+
+// asksOf is what advisor a can be asked about; nil: nothing.
+func (g *gview) asksOf(a client.Agent) *asking {
+	t := findTask(g.w(), a.TaskID)
+	if !IsAdvisor(&a) || t == nil || t.Advisor == nil || t.Lead == "" || !g.advisorOps() {
+		return nil
+	}
+	return &asking{t.ID, t.Lead}
 }
 
 // advisorMenu is the advisor card's menu.
-func (g *gview) advisorMenu(m *ui.Menu, a *client.Agent) {
-	t := findTask(g.w, a.TaskID)
-	if m.Item(nui.T("Open conversation")).Chosen() {
-		g.act("open", a.ID)
-	}
+func (g *gview) advisorMenu(m *nui.Menu, a *client.Agent) {
+	t := findTask(g.w(), a.TaskID)
+	m.Item(nui.T("Open conversation")).OnClick(func() { g.act("open", a.ID) })
 	if t == nil || t.Advisor == nil || !g.advisorOps() {
 		return
 	}
-	if t.Lead != "" && m.Item(nui.T("Ask the advisor…")).Chosen() {
-		g.s.ask = askDlg{open: true, task: t.ID, lead: t.Lead}
+	if q := g.asksOf(*a); q != nil {
+		m.Item(nui.T("Ask the advisor…")).OnClick(func() { g.askAdvisor(q) })
 	}
 	m.Separator()
-	adv := *t.Advisor
-	if m.Item(nui.T("Review the plan before starting")).Checked(adv.ReviewPlan).Chosen() {
-		g.setAdvisor(t.ID, adv, !adv.ReviewPlan, adv.ReviewDone)
-	}
-	if m.Item(nui.T("Reviewed by {0} when done", nui.T("Advisor"))).Checked(adv.ReviewDone).Chosen() {
-		g.setAdvisor(t.ID, adv, adv.ReviewPlan, !adv.ReviewDone)
-	}
+	id, adv := t.ID, *t.Advisor
+	m.Item(nui.T("Review the plan before starting")).Checked(adv.ReviewPlan).OnClick(func() { g.setAdvisor(id, adv, !adv.ReviewPlan, adv.ReviewDone) })
+	m.Item(nui.T("Reviewed by {0} when done", nui.T("Advisor"))).Checked(adv.ReviewDone).OnClick(func() { g.setAdvisor(id, adv, adv.ReviewPlan, !adv.ReviewDone) })
 	m.Separator()
-	if m.Item(nui.T("Remove the advisor")).Danger().Chosen() {
-		id := t.ID
-		g.p.App.Do(func(ctx context.Context, src client.Source) error {
-			ops, ok := src.(client.TeamAPI)
-			if !ok {
-				return errUnsupported
-			}
-			return ops.RemoveAdvisor(ctx, id)
-		}, nil)
-	}
+	m.Item(nui.T("Remove the advisor")).Danger().OnClick(func() {
+		g.team(func(ctx context.Context, ops client.TeamAPI) error { return ops.RemoveAdvisor(ctx, id) }, nil)
+	})
 }
 
 // setAdvisor turns the advisor's reviews on or off, its caps as they are.
 func (g *gview) setAdvisor(taskID string, cur client.TaskAdvisor, plan, done bool) {
 	spec := client.AdvisorSpec{ReviewPlan: plan, ReviewDone: done, Cap: cur.Cap, Rounds: cur.Rounds}
-	g.p.App.Do(func(ctx context.Context, src client.Source) error {
-		ops, ok := src.(client.TeamAPI)
-		if !ok {
-			return errUnsupported
-		}
-		return ops.SetAdvisor(ctx, taskID, spec)
-	}, nil)
+	g.team(func(ctx context.Context, ops client.TeamAPI) error { return ops.SetAdvisor(ctx, taskID, spec) }, nil)
 }
 
 // canAddAdvisor says whether a's menu offers "Add an advisor…": a's the
@@ -111,75 +95,46 @@ func (g *gview) canAddAdvisor(a *client.Agent) bool {
 	if a.Planned || IsAdvisor(a) || !g.advisorOps() {
 		return false
 	}
-	t := findTask(g.w, a.TaskID)
+	t := findTask(g.w(), a.TaskID)
 	return t != nil && t.Lead == a.ID && t.Advisor == nil
 }
 
 // addAdvisor gives the lead's team an advisor: Claude where it is
 // installed, else the lead's program; the Hub picks its strongest model.
 func (g *gview) addAdvisor(a *client.Agent) {
-	prog := a.Program
-	for _, pr := range g.w.Programs {
-		if pr.ID == "claude" && pr.Installed {
-			prog = "claude"
-		}
-	}
-	spec := client.DefaultAdvisorSpec()
-	spec.Program = prog
-	task := a.TaskID
-	g.p.App.Do(func(ctx context.Context, src client.Source) error {
-		ops, ok := src.(client.TeamAPI)
-		if !ok {
-			return errUnsupported
-		}
-		return ops.AddAdvisor(ctx, task, spec)
-	}, nil)
+	spec, task := client.DefaultAdvisorSpec(), a.TaskID
+	spec.Program = g.advisorProgram(a.Program)
+	g.team(func(ctx context.Context, ops client.TeamAPI) error { return ops.AddAdvisor(ctx, task, spec) }, nil)
 }
 
-// askDialog is the "Ask the advisor…" prompt: one question, sent off the
+// askAdvisor is the "Ask the advisor…" prompt: one question, sent off the
 // UI thread; the answer shows in the lead's conversation later.
-func (g *gview) askDialog() {
-	c, s := g.c, g.s
-	d := &s.ask
-	if !d.open {
+func (g *gview) askAdvisor(to *asking) {
+	if to == nil {
 		return
 	}
-	send := func() {
-		q := strings.TrimSpace(d.text)
-		if q == "" {
-			return
-		}
-		task, lead := d.task, d.lead
-		*d = askDlg{}
-		g.p.App.Do(func(ctx context.Context, src client.Source) error {
-			ops, ok := src.(client.TeamAPI)
-			if !ok {
-				return errUnsupported
-			}
-			return ops.AskAdvisor(ctx, task, lead, q)
-		}, func() { g.p.App.Toast(nui.T("The answer shows in the lead's conversation.")) })
-	}
-	nui.Modal(c, &d.open, nui.T("Ask the advisor"), 460, func() {
-		ui.TextArea(c, &d.text).Lines(3, 8).FillWidth().AutoFocus().Label(nui.T("Question")).Placeholder(nui.T("What should the advisor look at?"))
-	}, func() {
-		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-			*d = askDlg{}
-		}
-		ui.Spacer(c)
-		if nui.Btn(c, nui.T("Ask"), "", nui.BtnPrimary, nui.BtnMd).Disabled(strings.TrimSpace(d.text) == "").Clicked() {
-			send()
-		}
-	}, nui.Busy(strings.TrimSpace(d.text) != ""))
-	if !d.open {
-		*d = askDlg{}
-	}
+	text := ui.NewSignal("")
+	typed := func() bool { return strings.TrimSpace(text.Get()) != "" }
+	g.dialog(func(_ *gview, open *ui.Signal[bool]) {
+		nui.Modal(open, nui.T("Ask the advisor"), 460, func(func()) {
+			nui.TextAreaBox(text, nui.T("What should the advisor look at?")).Lines(3, 8).Style(style.Width(style.Fill)).AutoFocus().Label(nui.T("Question"))
+		}, func(done func()) {
+			nui.Btn(nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).OnClick(done)
+			nui.Btn(nui.T("Ask"), "", nui.BtnPrimary, nui.BtnMd).Disabled(func() bool { return !typed() }).OnClick(func() {
+				q := strings.TrimSpace(text.Peek())
+				done()
+				g.team(func(ctx context.Context, ops client.TeamAPI) error { return ops.AskAdvisor(ctx, to.task, to.lead, q) },
+					func() { g.p.App.Toast(nui.T("The answer shows in the lead's conversation.")) })
+			})
+		}, nui.Busy(typed))
+	})
 }
 
 // advisorLine is the advisor card's second row (its name has the model):
 // its program, and how often it was consulted.
 func (g *gview) advisorLine(a *client.Agent) string {
 	line := a.ProgramName
-	if t := findTask(g.w, a.TaskID); t != nil && t.Advisor != nil {
+	if t := findTask(g.w(), a.TaskID); t != nil && t.Advisor != nil {
 		switch n := t.Advisor.Consults; {
 		case n == 1:
 			line += " · " + nui.T("Consulted once")

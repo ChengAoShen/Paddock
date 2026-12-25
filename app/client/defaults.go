@@ -154,12 +154,16 @@ func (a *Agentd) SetDefault(ctx context.Context, agent string, d AgentDefault) e
 
 // Models lists the gateway's models (GET /v1/models, OpenAI's shape).
 func (g *Gateway) Models(ctx context.Context) ([]string, error) {
+	return g.modelsWithin(ctx, 3*time.Second)
+}
+
+func (g *Gateway) modelsWithin(ctx context.Context, d time.Duration) ([]string, error) {
 	var out struct {
 		Data []struct {
 			ID string `json:"id"`
 		} `json:"data"`
 	}
-	if err := getJSON(ctx, g.HTTP, strings.TrimRight(g.Base, "/")+"/v1/models", &out); err != nil {
+	if err := getJSONWithin(ctx, d, g.HTTP, strings.TrimRight(g.Base, "/")+"/v1/models", &out); err != nil {
 		return nil, err
 	}
 	var ids []string
@@ -384,7 +388,11 @@ func (l *Live) SetDefault(ctx context.Context, agent string, d AgentDefault) err
 }
 
 func getJSON(ctx context.Context, c *http.Client, u string, out any) error {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	return getJSONWithin(ctx, 3*time.Second, c, u, out)
+}
+
+func getJSONWithin(ctx context.Context, d time.Duration, c *http.Client, u string, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {

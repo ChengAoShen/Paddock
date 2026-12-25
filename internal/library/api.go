@@ -10,6 +10,7 @@ package library
 //	POST   /v1/library/skills/preview       {source: SkillSource, options} → Plan
 //	POST   /v1/library/skills/import        same → Plan, written
 //	POST   /v1/library/update               {names, options} → Plan (options.dry_run previews)
+//	POST   /v1/library/mcp/{name}/switch    {agent, on} → Report: a server on or off for one program
 //	DELETE /v1/library/mcp/{name}           take a server out
 //	DELETE /v1/library/skills/{name}        take a skill out
 //	POST   /v1/library/sync                 {dry_run, agents} → Report: give the library to the agents
@@ -98,6 +99,17 @@ func Routes(env func() agentcfg.Env) func(mux *http.ServeMux) {
 				reply(w, map[string]any{"ok": true, "sync": rep}, err)
 			}
 		}
+		mux.HandleFunc("POST /v1/library/mcp/{name}/switch", func(w http.ResponseWriter, r *http.Request) {
+			var req struct {
+				Agent string `json:"agent"`
+				On    bool   `json:"on"`
+			}
+			if !decode(w, r, &req) {
+				return
+			}
+			rep, err := SwitchMCP(env(), r.PathValue("name"), req.Agent, req.On)
+			reply(w, rep, err)
+		})
 		mux.HandleFunc("DELETE /v1/library/mcp/{name}", remove("mcp"))
 		mux.HandleFunc("DELETE /v1/library/skills/{name}", remove("skill"))
 		mux.HandleFunc("POST /v1/library/sync", func(w http.ResponseWriter, r *http.Request) {

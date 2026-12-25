@@ -22,6 +22,16 @@ func VendorName(program, programName string) string {
 	return program
 }
 
+// ProviderName names the vendor behind a provider of the pool ("claude",
+// "zhipu-coding"): Claude, 智谱 GLM; a provider of the person's own keeps
+// its name. kind is the account's, where it has one.
+func ProviderName(kind, provider string) string {
+	if v := vendorNames[kind]; v != "" {
+		return v
+	}
+	return client.ProviderName(provider, Lang() == "zh")
+}
+
 // RouteLabel is how session a reaches its models: "Quota pool",
 // "Own Claude sign-in" or "Claude accounts only".
 func RouteLabel(a client.Agent) string {

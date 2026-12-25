@@ -2,380 +2,553 @@ package graph
 
 // The graph's cards (canvas_nodes.tsx): agents in four levels of detail
 // (far — logo and status; mid — and name; normal — and model, one line of
-// activity; near — and the last message, pending count, cost), the
-// folded trees and regions, the "+N sub-agents" chips, workflow cards,
-// the region and tree heads, and a card's hover actions and menu.
+// activity; near — and the last message, pending count, cost). The folded
+// trees and regions and the other small cards are in groupcards.go.
 //
 // One level shows at a time: when the zoom crosses a threshold the card
 // shows the new level alone (the web crossfades both, and their text
 // overlaps for a moment).
+//
+// A card is made once and kept while it is near the view: what it says is
+// a value derived from the workspace (cardVM), which its parts follow, so
+// that an agent's change touches its own card alone.
 
 import (
-	"github.com/egoist/mygo/ui"
 	"math"
+	"reflect"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
-	"strings"
 )
 
-// ── Cards ──
+// cardKey is a card, and what decides its parts: it is made anew when that
+// changes.
+type cardKey struct {
+	id                 string
+	kind               NodeKind
+	planned, draft, bg bool
+}
 
-// node builds one card where the layout puts it.
-func (g *gview) node(n *Node, lifted bool) {
-	c, s := g.c, g.s
-	r := g.pos(n.ID, [4]float32{n.X, n.Y, n.W, n.H})
-	isHit := false
-	if n.Agent != nil {
-		isHit = g.hitSet[n.Agent.ID]
-	} else if n.Sum != "" {
-		isHit = g.hitSet[baseKey(n.Sum)]
-	}
-	dim := (len(g.hits) > 0 && !isHit) || n.Ghost
-	if s.link.from != "" && (n.Agent == nil || n.Agent.ID != s.link.from && !g.linkOK[n.Agent.ID]) {
-		dim = true // where the line may not end
+var fill = style.Of(style.Width(style.Fill), style.Height(style.Fill))
+
+// cards are the cards near the view.
+func (g *gview) cards() {
+	s := g.s
+	keys := ui.NewMemoFunc(func() []cardKey {
+		var out []cardKey
+		for _, n := range g.cull.Get().Nodes {
+			c := cardKey{id: n.ID, kind: n.Kind}
+			if a := n.Agent; a != nil {
+				c.planned, c.draft, c.bg = a.Planned, a.Draft, a.BgTask != ""
+			}
+			out = append(out, c)
+		}
+		return out
+	}, slices.Equal)
+	ui.For(keys, func(c cardKey) string { return c.id }, func(c cardKey) {
+		n := g.node(c.id)
+		box := g.at(c.id, 0, 0).Style(style.Width(func() float32 { return g.pos(c.id)[2] }), style.Height(func() float32 { return g.pos(c.id)[3] }),
+			ui.LiveOpacity(func() float32 { return g.dim(c.id, n.Get()) }),
+			style.When(func() bool { return g.lifted.Get()[c.id] }, style.ZIndex(zLifted)))
+		s.rows[c.id] = box
+		ui.OnCleanup(func() {
+			if s.rows[c.id] == box {
+				delete(s.rows, c.id)
+			}
+		})
+		box.Children(func() {
+			switch c.kind {
+			case KindSummary:
+				g.summary(c.id, n)
+			case KindStrip:
+				g.strip(n)
+			case KindChip:
+				g.chip(n)
+			case KindWf:
+				g.wfCard(n)
+			default:
+				g.agentCard(c, n)
+			}
+		})
+	})
+}
+
+// node is a card's node without its place, followed by what it says: it
+// keeps the last one while the card goes.
+func (g *gview) node(id string) *ui.Memo[Node] {
+	var last Node
+	return ui.NewMemoFunc(func() Node {
+		if n := g.s.lay.Get().ByID[id]; n != nil {
+			last = *n
+			last.X, last.Y, last.IsNew = 0, 0, false
+		}
+		return last
+	}, func(a, b Node) bool {
+		x, y := a.Agent, b.Agent
+		a.Agent, b.Agent = nil, nil
+		return a == b && reflect.DeepEqual(x, y)
+	})
+}
+
+// dim is a card's opacity: fading in, and faint where the search or the
+// filters do not find it, or the line drawn may not end.
+func (g *gview) dim(id string, n Node) float32 {
+	hit, any := false, len(g.hitSet.Get()) > 0
+	switch {
+	case !any:
+	case n.Agent != nil:
+		hit = g.hitSet.Get()[n.Agent.ID]
+	case n.Sum != "":
+		hit = g.hitSet.Get()[baseKey(n.Sum)]
 	}
 	op := float32(1)
-	if dim {
+	from := g.s.link.Get().from
+	if any && !hit || n.Ghost || from != "" && (n.Agent == nil || n.Agent.ID != from && !g.linkOK.Get()[n.Agent.ID]) {
 		op = .32
 	}
-	if t0, ok := s.fade[n.ID]; ok && !g.fresh {
-		p := min(1, float32(g.now.Sub(t0))/float32(glide))
-		if p < 1 {
-			g.c.AnimationFrame()
-		}
-		op *= p
+	g.s.tick.Get()
+	if t0, ok := g.s.fade[id]; ok {
+		op *= min(1, float32(g.now().Sub(t0))/float32(glide))
 	}
-	s.built[n.ID] = true
-	wrap := g.place(ui.Box(c.Key("n:"+n.ID)), r[0], r[1], r[2], r[3])
-	if op < 1 {
-		wrap.Opacity(op)
-	}
-	wrap.Children(func() {
-		switch n.Kind {
-		case KindSummary:
-			g.summary(n, isHit)
-		case KindStrip:
-			g.strip(n)
-		case KindChip:
-			g.chip(n)
-		case KindWf:
-			g.wfCard(n)
-		default:
-			g.agentCard(n, isHit, lifted)
-		}
-	})
-	_ = s
+	return op
 }
 
 // ring draws an outline around a card (CSS outline with an offset).
-func ring(p *ui.Painter, r ui.Rect, off, radius, width float32, col ui.Color) {
+func ring(p *ui.Painter, r ui.Rect, off, radius, width float32, col style.Color) {
 	o := off + width/2
-	p.Stroke(ui.Rect{X: r.X - o, Y: r.Y - o, W: r.W + 2*o, H: r.H + 2*o}, col, radius+o, width)
+	p.Border(ui.Rect{X: r.X - o, Y: r.Y - o, W: r.W + 2*o, H: r.H + 2*o}, col, width, radius+o)
 }
 
-func (g *gview) agentCard(n *Node, isHit, lifted bool) {
-	c, k, s := g.c, g.k, g.s
+// repaints draws el again when what reads reads changes.
+func repaints(el ui.Element, reads func()) {
+	ui.Effect(func() {
+		reads()
+		el.Repaint()
+	})
+}
+
+// pillVM is a pill: its words, tone and tooltip; no words, no pill.
+type pillVM struct {
+	text string
+	tone nui.Tone
+	tip  string
+}
+
+// cardVM is what an agent's card says.
+type cardVM struct {
+	name, icon, program       string
+	line, activity, tip       string
+	mark                      nui.StateKind
+	status                    pillVM
+	machine                   string // named when the work spans several
+	slot                      int
+	running, waiting          bool // its glow, its ring
+	failed, asleep, off, over bool
+	bypass                    string // the bypass mark's tooltip
+	unread                    bool
+	history                   int
+	pend                      int
+	meta                      string
+	msgHead, msgText          string // the last message
+	notice                    string // what needs the person
+	needs                     int    // how many things do
+}
+
+func (g *gview) cardVM(n Node) cardVM {
 	a := n.Agent
-	pend := g.approvals[a.ID]
-	m := g.machines.of(a)
-	plan := a.Planned // a teammate not started yet: dimmed and dashed, nothing to open
-	off := !m.online
-	running := (a.Status == client.StatusRunning || a.Status == client.StatusStarting) && !off
-	waiting := (pend > 0 || a.Status == client.StatusWaiting) && !off
-	sub := n.Kind == KindSub
+	if a == nil {
+		return cardVM{}
+	}
+	w, f, lod := g.w(), g.f(), g.lod.Get()
+	sub, near := n.Kind == KindSub, lod == LodNear
+	m, unread := f.machines.of(a), g.p.App.Unread(a.ID)
+	v := cardVM{icon: a.Icon, program: a.ProgramName, off: !m.online, pend: f.approvals[a.ID], failed: a.Status == client.StatusError,
+		asleep: nui.Sleeping(*a), over: a.Ended, unread: unread, history: len(f.hist[a.ID]), tip: a.Activity}
+	v.running = (a.Status == client.StatusRunning || a.Status == client.StatusStarting) && !v.off
+	v.waiting = (v.pend > 0 || a.Status == client.StatusWaiting) && !v.off
+	v.name = CardName(*a)
+	if sub {
+		v.name = clipName(a.Name)
+	} else if gr := g.s.lay.Get().GroupByKey["t:"+a.TaskID]; gr != nil && gr.Solo && gr.Title != "" && a.Role != client.RoleAdvisor {
+		// The card is the tree: it carries the task's title, not "Lead".
+		v.name = gr.Title
+	}
+	v.line = modelLine(a, w, true)
+	if n.Kind == KindAdvisor {
+		v.line = g.advisorLine(a)
+	}
+	if g.multi() {
+		v.machine, v.slot = m.name, m.slot
+	}
+	v.mark = stateMark(a, v.pend, v.off, unread)
+	v.status = g.statusTag(a)
+	if a.Mode == "bypass" {
+		v.bypass = bypassTip(a)
+	}
+	if a.Planned {
+		v.tip = nui.T(client.NotStartedYet)
+	}
+	switch {
+	case a.Planned:
+		v.activity = nui.T("Planned: not started yet")
+	case a.Draft && a.Activity == client.NotLaunchedYet:
+		v.activity = nui.T(client.NotLaunchedYet)
+	case a.BgTask != "":
+		v.activity = bgLine(a, time.Now())
+	case v.off:
+		v.activity = nui.T("Offline, reconnecting")
+	case sub && v.pend > 0 && !near:
+		v.activity = nui.T("Awaiting approval · {0}", v.pend)
+	case a.Asleep:
+		v.activity = nui.AsleepText(*a)
+	case a.Background:
+		v.activity = nui.T("Running in the background")
+	case a.Activity != "":
+		v.activity = nui.ShortPaths(a.Activity)
+	default:
+		v.activity = stateWord(string(a.Status))
+	}
+	if near {
+		meta := []string{money(a.CostUSD), tokens(a.TokensIn+a.TokensOut) + " tokens"}
+		if t := nui.AgoText(a.Updated); t != "" {
+			meta = append(meta, t)
+		}
+		v.meta = strings.Join(meta, " · ")
+		if msg, ok := f.lastMsg[a.ID]; ok {
+			v.msgHead, v.msgText = nameOf(w, msg.From)+" → "+nameOf(w, msg.To), msg.Text
+		}
+	}
+	if items := f.attn[a.ID]; len(items) > 0 && lod != LodFar {
+		v.notice, v.needs = nui.AttentionLabel(items[0]), len(items)
+		if len(items) > 1 {
+			v.notice = nui.T("Needs your attention · {0}", len(items))
+		}
+	}
+	return v
+}
+
+func (g *gview) agentCard(c cardKey, n *ui.Memo[Node]) {
+	k, s, id := g.k, g.s, c.id
+	vm := ui.NewMemo(func() cardVM { return g.cardVM(n.Get()) })
+	sub, advisor := c.kind == KindSub, c.kind == KindAdvisor
 	radius := float32(nui.RStrip)
 	if sub {
 		radius = nui.RTile
 	}
-	border := k.FrostBorder
-	advisor := n.Kind == KindAdvisor
-	if n.Kind == KindLead {
-		border = accentLine(k)
+	border := func() style.Color {
+		switch v := vm.Get(); {
+		case v.failed:
+			return k.Red.Alpha(.55)
+		case v.asleep, advisor: // a muted outline: an advisor advises, it does not work
+			return k.Dash
+		case c.kind == KindLead:
+			return k.AccentLine
+		}
+		return k.FrostBorder
 	}
-	if advisor {
-		border = k.Dash // a muted outline: it advises, it does not work
+	shadow := func() []style.BoxShadow {
+		rim, deep := style.BoxShadow{Y: 1, Color: k.GlassHighlight, Inset: true}, style.BoxShadow{Y: 8, Blur: 32, Color: k.GlassShadow}
+		switch {
+		case g.selected.Is(id):
+			return []style.BoxShadow{rim, deep, {Spread: 6, Color: k.AccentGlow}}
+		case g.lifted.Get()[id]:
+			return []style.BoxShadow{rim, deep, {Y: 12, Blur: 40, Color: k.GlassShadow}}
+		case g.overIs.Is(id):
+			return []style.BoxShadow{rim, deep, {Spread: 3, Color: k.AccentGlow}}
+		}
+		return []style.BoxShadow{rim, {Y: 2, Blur: 12, Color: k.AccentGlow}}
 	}
-	if a.Status == client.StatusError {
-		border = k.Red.Alpha(.55)
+	card := kit.Fill(ui.Column().Style(fill), k.FrostBG, radius).Style(style.BorderWidth(1), style.BorderColor(border), style.Shadow(shadow)).
+		Label(func() string { return CardName(*n.Get().Agent) })
+	if c.planned || c.draft {
+		card.Style(style.BorderStyle(style.Dashed)) // a draft is dashed as a planned teammate is (drafts.go)
+	} else {
+		card.Style(style.When(func() bool { return vm.Get().off }, style.BorderStyle(style.Dashed)))
 	}
-	if nui.Sleeping(*a) && a.Status != client.StatusError {
-		border = k.Dash
-	}
-	card := kit.Fill(ui.Column(c).Fill(), k.FrostBG, radius).Border(1, border).
-		InsetShadow(0, 1, 0, 0, k.GlassHighlight).Label(CardName(*a))
-	if off || plan || a.Draft { // a draft is dashed as a planned teammate is (drafts.go)
-		card.BorderStyle(ui.BorderDashed)
-	}
-	selected := s.selected == a.ID
-	hovered := card.Hovered()
-	switch {
-	case selected:
-		card.Shadow(0, 8, 32, 0, k.GlassShadow).Shadow(0, 0, 0, 6, k.AccentGlow)
-	case lifted:
-		card.Shadow(0, 8, 32, 0, k.GlassShadow).Shadow(0, 12, 40, 0, k.GlassShadow)
-	case hovered:
-		card.Shadow(0, 8, 32, 0, k.GlassShadow).Shadow(0, 0, 0, 3, k.AccentGlow)
-	default:
-		card.Shadow(0, 2, 12, 0, k.AccentGlow)
-	}
-	still := g.fresh || !g.motion
-	glow := vendorColor(k, a.Icon)
-	if running {
-		card.Draw(func(p *ui.Painter, r ui.Rect) {
-			al := float32(.6)
-			if !still {
-				if g.shown() {
-					p.AnimationFrameRate(glowFPS)
-				}
-				t := float64(p.Now().UnixMilli()%6400) / 3200 // 0..2, alternate
-				if t > 1 {
-					t = 2 - t
-				}
-				e := float32((1 - math.Cos(t*math.Pi)) / 2)
-				al = .15 + .75*e
+	card.Draw(func(p *ui.Painter, r ui.Rect) {
+		v := vm.Peek()
+		if !v.running {
+			return
+		}
+		al := float32(.6)
+		if g.moves(p, glowFPS) {
+			t := float64(p.Now().UnixMilli()%6400) / 3200 // 0..2, alternate
+			if t > 1 {
+				t = 2 - t
 			}
-			p.Shadow(r, radius, 0, 0, 26, 2, glow.Alpha(.45*al))
-			ring(p, r, 0, radius, 1, glow.Alpha(.5*al))
-		})
-	}
+			al = .15 + .75*float32((1-math.Cos(t*math.Pi))/2)
+		}
+		glow := vendorColor(k, v.icon)
+		p.Shadow(r, radius, 0, 0, 26, 2, glow.Alpha(.45*al))
+		ring(p, r, 0, radius, 1, glow.Alpha(.5*al))
+	})
+	type rings struct{ waiting, over, ok, selected, hit bool }
+	drawn := ui.NewMemo(func() rings {
+		return rings{vm.Get().waiting, s.link.Get().over == id, g.linkOK.Get()[id], g.selected.Is(id), g.hitSet.Get()[id]}
+	})
 	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		if waiting {
+		d := drawn.Peek()
+		if d.waiting {
 			al := float32(.8)
-			if !still {
-				if g.shown() {
-					p.AnimationFrameRate(ringFPS)
-				}
+			if g.moves(p, ringFPS) {
 				t := float64(p.Now().UnixMilli()%1600) / 1600
 				al = .2 + .7*float32((1+math.Cos(t*2*math.Pi))/2)
 			}
 			ring(p, r, 3, radius+3, 2, k.Orange.Alpha(al))
 		}
-		if s.link.over == a.ID {
+		if d.over {
 			ring(p, r, 3, radius+3, 3, k.Accent)
-		} else if g.linkOK[a.ID] {
+		} else if d.ok {
 			ring(p, r, 3, radius+3, 1.5, k.Accent.Alpha(.45))
 		}
-		if selected {
+		if d.selected {
 			ring(p, r, 2, radius+2, 2, k.Accent)
-		} else if isHit {
+		} else if d.hit {
 			ring(p, r, 3, radius+3, 2, k.Accent)
 		}
 	})
-
-	// Input: a click selects (the side panel), a double click opens the
-	// conversation, a drag moves the card (a finger pans), a right click
-	// opens the menu.
-	if a.BgTask != "" && a.Activity != "" {
-		card.Tooltip(a.Activity) // its last line of output
+	repaints(card, func() { vm.Get(); drawn.Get() })
+	if c.bg {
+		card.Tooltip(func() string { return vm.Get().tip }) // its last line of output
 	}
-	g.cardInput(card, n)
-	menu := func(mn *ui.Menu) { g.s.menuLive = true; g.menuItems(mn, n, a) }
-	if !plan {
-		card.PopoverMenu(menu, nui.ContextLook(c))
+	g.cardInput(card, id, n)
+	menu := func(m *nui.Menu) { g.menuItems(m, id) }
+	if !c.planned {
+		nui.ContextMenu(card, menu)
 	}
 
 	card.Children(func() {
-		layer := ui.Column(c).Fill().Clip().Radius(radius)
-		op := g.lodIn
-		if off || plan || a.Draft {
-			op *= .55
+		ui.Column().Style(fill, style.Overflow(style.Clip), style.Radius(radius), ui.LiveOpacity(func() float32 {
+			v, op := vm.Get(), g.lodIn.Get()
+			if v.off || c.planned || c.draft {
+				op *= .55
+			}
+			if v.over { // a sub-agent or background task that is over: faint
+				op *= .5
+			}
+			if v.asleep { // asleep: grey
+				op *= .6
+			}
+			return op
+		})).Children(func() {
+			ui.DynamicOn(g.lod.Get, func(lod Lod) {
+				switch {
+				case lod == LodFar:
+					g.farLayer(sub, n, vm)
+				case lod == LodMid:
+					g.midLayer(id, sub, vm)
+				case sub:
+					g.subLayer(id, c, vm, lod == LodNear)
+				default:
+					g.fullLayer(id, c, n, vm, lod == LodNear)
+				}
+			})
+		})
+		if c.planned {
+			return
 		}
-		if a.Ended { // a sub-agent or background task that is over: faint
-			op *= .5
+		menuOpen := ui.NewSignal(false)
+		still := func() bool { return !s.drag.Get().moved && s.link.Get().from == "" && g.lod.Get() != LodFar }
+		over := func() bool { return g.overIs.Is(id) || menuOpen.Get() }
+		if !sub && !advisor {
+			ui.Show(func() bool { return still() && (g.overIs.Is(id) || g.selected.Is(id)) && g.canDraft() }, func() { g.addUnderButton(id, n) })
 		}
-		asleep := nui.Sleeping(*a)
-		if asleep { // asleep: grey
-			op *= .6
+		if !g.p.Phone {
+			ui.Show(func() bool { return still() && over() && !(sub && g.lod.Get() == LodMid) }, func() { g.actions(c, menu, menuOpen) })
 		}
-		if op < 1 {
-			layer.Opacity(op)
-		}
-		layer.Children(func() { g.layer(n, a, pend, off) })
-		g.bubble(a) // card.go: "Approve?", "Blocked", "Conflict"
-		if !plan && !sub && (hovered || selected) && g.lod != LodFar && !s.drag.moved && s.link.from == "" && g.canDraft() && !IsAdvisor(a) && a.BgTask == "" {
-			g.addUnderButton(n, a)
-		}
-		showActs := !plan && (hovered || s.menuOpen == a.ID) && g.lod != LodFar && !(s.drag.moved) && !(g.lod == LodMid && sub) && !g.p.Phone
-		if showActs && s.link.from == "" {
-			g.actions(n, a, menu)
-		}
-		linking := s.link.from == a.ID
-		if linking || !plan && s.link.from == "" && g.lod != LodFar && !s.drag.moved && (hovered || selected || s.menuOpen == a.ID) && g.canLink(n, a) {
-			g.linkHandle(n, a)
-		}
+		ui.Show(func() bool {
+			return s.link.Get().from == id || still() && (over() || g.selected.Is(id)) && g.canLink(n.Get())
+		}, func() { g.linkHandle(id, n) })
 	})
 }
 
-// layer is the card's content at the zoom's level of detail.
-func (g *gview) layer(n *Node, a *client.Agent, pend int, off bool) {
-	c, k := g.c, g.k
-	sub := n.Kind == KindSub
-	st := string(a.Status)
-	if a.Background {
-		st = string(client.StatusRunning)
-	}
-	if pend > 0 {
-		st = "waiting"
-	}
-	mark := g.markOf(a, st, off)
-	tName, tSm, tBody, tXs := g.fz(11, 14, 17), g.fz(11, 12, 14), g.fz(11, 13, 15), g.fz(11, 11, 13)
-	tLogo := min(80, g.fz(14, 24, 24))
-	px, py, gap := min(14, 14/g.kq), min(12, 12/g.kq), min(6, 6/g.kq)
-	if sub {
-		px, py, gap = min(10, 10/g.kq), min(8, 8/g.kq), min(2, 2/g.kq)
-	}
-	// Zoomed out near the mid level, the text holds its smallest readable
-	// size and so takes more of the card: closer lines and slimmer pills
-	// keep the three lines inside the same box. They close in step with
-	// the zoom (tightOf), so nothing jumps at tightBelow.
-	g.tight = g.lod == LodNormal && g.kq < tightBelow
-	defer func() { g.tight = false }()
-	if g.tight {
-		t := g.tightOf()
-		py, gap = 7+5*t, 2+4*t
+// tight: zoomed out near the mid level, the text holds its smallest
+// readable size and so takes more of the card: closer lines and slimmer
+// pills keep the three lines inside the same box. Followed.
+func (g *gview) tight() bool { return g.lod.Get() == LodNormal && g.kq.Get() < tightBelow }
+
+// tightOf is how far the zoom is from midBelow (0) to tightBelow (1): the
+// lines close in step with it, so nothing jumps at tightBelow.
+func (g *gview) tightOf() float32 { return min(1, max(0, (g.kq.Get()-midBelow)/(tightBelow-midBelow))) }
+
+// The type of a card, held readable at any zoom.
+func (g *gview) tName() func() float32 { return g.fz(11, 14, 17) }
+func (g *gview) tSm() func() float32   { return g.fz(11, 12, 14) }
+func (g *gview) tBody() func() float32 { return g.fz(11, 13, 15) }
+func (g *gview) tXs() func() float32   { return g.fz(11, 11, 13) }
+
+// tLogo is a card's logo.
+func (g *gview) tLogo() func() float32 {
+	f := g.fz(14, 24, 24)
+	return func() float32 { return min(80, f()) }
+}
+
+// cardPad and cardGap are the room inside a card and between its lines.
+func (g *gview) cardPad(sub bool) func() style.Edges {
+	return func() style.Edges {
+		kq := g.kq.Get()
+		px, py := min(14, 14/kq), min(12, 12/kq)
 		if sub {
-			py, gap = 3+5*t, 2*t
+			px, py = min(10, 10/kq), min(8, 8/kq)
 		}
-	}
-	switch g.lod {
-	case LodFar:
-		ui.Box(c).Fill().Center().Padding(6).Children(func() {
+		if g.tight() {
+			py = 7 + 5*g.tightOf()
 			if sub {
-				d := g.fz(6, 12, 10)
-				nui.StateMark(c, mark, d)
-			} else {
-				g.markDot(a, tLogo, st, off)
+				py = 3 + 5*g.tightOf()
 			}
-		})
-		if g.multi() && !sub {
-			sz := min(28, 8/g.kq)
-			kit.Fill(ui.Box(c).Absolute().Left(n.W*.08).Top((n.H-sz)/2).Size(sz, sz), machineColor(k, g.machines.of(a).slot), sz/2)
 		}
-		return
-	case LodMid:
-		ui.Row(c).Fill().Padding(py, px).Gap(tName * .55).AlignItems(ui.Center).Children(func() {
-			if sub {
-				nui.StateMark(c, mark, tSm*.55)
-				g.name(a, true, tSm, true)
-				return
-			}
-			g.markDot(a, tLogo, st, off)
-			g.name(a, false, tName, true)
-		})
-		return
+		return style.Pad(py, px)
 	}
-	near := g.lod == LodNear
-	var meta []string
-	if near {
-		if pend > 0 {
-			meta = append(meta, nui.T("{0} pending", pend))
-		}
-		meta = append(meta, money(a.CostUSD), tokens(a.TokensIn+a.TokensOut)+" tokens")
-		if t := nui.AgoText(a.Updated); t != "" {
-			meta = append(meta, t)
-		}
-	}
-	activity := func() string {
+}
+
+func (g *gview) cardGap(sub bool) func() float32 {
+	return func() float32 {
 		switch {
-		case a.Planned:
-			return nui.T("Planned: not started yet")
-		case a.Draft && a.Activity == client.NotLaunchedYet:
-			return nui.T(client.NotLaunchedYet)
-		case a.BgTask != "":
-			return bgLine(a, g.now)
-		case off:
-			return nui.T("Offline, reconnecting")
-		case sub && pend > 0 && !near:
-			return nui.T("Awaiting approval · {0}", pend)
-		case a.Asleep:
-			return nui.AsleepText(*a)
-		case a.Background:
-			return nui.T("Running in the background")
-		case a.Activity != "":
-			return ShortPaths(a.Activity)
+		case g.tight() && sub:
+			return 2 * g.tightOf()
+		case g.tight():
+			return 2 + 4*g.tightOf()
+		case sub:
+			return min(2, 2/g.kq.Get())
 		}
-		return stateWord(string(a.Status))
+		return min(6, 6/g.kq.Get())
 	}
-	col := ui.Column(c).Fill().Padding(py, px).Gap(gap)
-	if sub {
-		col.Justify(ui.Center)
-	}
-	col.Children(func() {
+}
+
+// one is a line of text that is cut where it does not fit.
+var one = style.Of(style.SingleLine(true), style.MinWidth(0))
+
+func (g *gview) farLayer(sub bool, n *ui.Memo[Node], vm *ui.Memo[cardVM]) {
+	ui.Box().Style(fill, style.Align(style.Center), style.Justify(style.Center), style.Padding(6)).Children(func() {
 		if sub {
-			ui.Row(c).Gap(tSm * .5).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				nui.StateMark(c, mark, tSm*.55)
-				g.name(a, true, tSm, true)
-				if near {
-					g.statusTag(a, tSm)
-				}
-			})
-			ui.Text(c, activity()).FontSize(tXs).TextColor(k.Text2).SingleLine().MinWidth(0)
-			if near && a.BgTask == "" { // a background task has no cost of its own
-				ui.Text(c, strings.Join(meta, " · ")).FontSize(tXs).TextColor(k.Text3).SingleLine().FontFeatures("tnum")
-			}
-			if a.Mode == "bypass" {
-				ui.Box(c).Absolute().Right(8).Top(-9).Children(func() { g.bypass(a, tSm) })
-			}
+			mark(func() nui.StateKind { return vm.Get().mark }, g.fz(6, 12, 10))
 			return
 		}
-		ui.Row(c).Gap(tName * .55).AlignItems(ui.Center).MinWidth(0).Children(func() {
-			nui.Mark(c, a.Icon, a.ProgramName, tLogo)
-			g.name(a, false, tName, true)
-			g.histCount(a, tXs)
-			if g.p.App.Unread(a.ID) {
-				nui.StateMark(c, nui.MarkUnread, tSm*.6)
-			}
-			g.statusTag(a, tSm)
-		})
-		ui.Row(c).Gap(tSm * .5).AlignItems(ui.Center).MinWidth(0).Children(func() {
-			line := modelLine(a, g.w, true)
-			if n.Kind == KindAdvisor {
-				line = g.advisorLine(a)
-				nui.Icon(c, "suggest", tSm).TextColor(k.Text3).Shrink(0).Tooltip(nui.T("Advisor"))
-			}
-			ui.Text(c, line).FontSize(tSm).TextColor(k.Text2).SingleLine().Grow(1).MinWidth(0).Shrink(1)
-			if g.multi() {
-				m := g.machines.of(a)
-				ui.Row(c).Gap(tSm * .4).AlignItems(ui.Center).Shrink(0).MaxWidth(n.W * .45).Tooltip(m.name).Children(func() {
-					kit.Fill(ui.Box(c).Size(tSm*.65, tSm*.65), machineColor(k, m.slot), 2)
-					ui.Text(c, clipName(m.name)).FontSize(tSm).TextColor(k.Text2).SingleLine().Shrink(1)
-				})
-			}
-			if a.Mode == "bypass" {
-				g.bypass(a, tSm)
-			}
-		})
-		t := ui.Text(c, activity()).FontSize(tBody).TextColor(k.Text2).SingleLine().MinWidth(0)
-		if off {
-			t.TextColor(k.Text3)
-		}
-		if a.Planned {
-			t.Tooltip(nui.T(client.NotStartedYet))
-		} else if a.Activity != "" {
-			t.Tooltip(a.Activity)
-		}
-		if near {
-			kit.Well(c, ui.Box(c), nui.RBtn).Padding(tXs*.3, tXs*.7).Shrink(0).Children(func() {
-				if m, ok := g.lastMsg[a.ID]; ok {
-					ui.RichText(c,
-						ui.Span{Text: nameOf(g.w, m.From) + " → " + nameOf(g.w, m.To), Weight: 600, Color: k.Text, Size: tXs},
-						ui.Span{Text: "：" + m.Text, Color: k.Text2, Size: tXs}).FontSize(tXs).MaxLines(2).LineHeight(1.35)
-				} else {
-					ui.Text(c, nui.T("No messages yet")).FontSize(tXs).TextColor(k.Text3)
-				}
-			})
-			ui.Row(c).MinWidth(0).Children(func() {
-				rest := meta
-				if pend > 0 && len(meta) > 0 {
-					ui.Text(c, meta[0]).FontSize(tXs).FontWeight(600).TextColor(k.OrangeFG).SingleLine().Shrink(0)
-					rest = meta[1:]
-					if len(rest) > 0 {
-						ui.Text(c, "·").FontSize(tXs).TextColor(k.Text3).Padding(0, 4).Shrink(0) // a lone " · " loses its spaces
-					}
-				}
-				ui.Text(c, strings.Join(rest, " · ")).FontSize(tXs).TextColor(k.Text3).SingleLine().MinWidth(0).FontFeatures("tnum")
-			})
-		}
+		g.markDot(vm, g.tLogo())
 	})
+	if sub {
+		return
+	}
+	size := func() float32 { return min(28, 8/g.kq.Get()) }
+	ui.Show(func() bool { return vm.Get().machine != "" }, func() {
+		kit.Fill(ui.Box().Style(style.Position(style.Absolute), style.Left(func() float32 { return n.Get().W * .08 }), style.Top(func() float32 { return (n.Get().H - size()) / 2 }),
+			style.Width(size), style.Height(size)), func() style.Color { return machineColor(g.k, vm.Get().slot) }, 14)
+	})
+}
+
+func (g *gview) midLayer(id string, sub bool, vm *ui.Memo[cardVM]) {
+	ui.Row().Style(fill, style.Padding(g.cardPad(sub)), style.Gap(times(g.tName(), .55)), style.Align(style.Center)).Children(func() {
+		if sub {
+			mark(func() nui.StateKind { return vm.Get().mark }, times(g.tSm(), .55))
+			g.name(id, vm, g.tSm())
+			g.notice(id, vm, g.tXs(), times(g.tSm(), 1.25), always)
+			return
+		}
+		g.markDot(vm, g.tLogo())
+		g.name(id, vm, g.tName())
+		g.notice(id, vm, g.tSm(), g.pillH(g.tSm()), always)
+	})
+}
+
+// subLayer is a sub-agent's or a background task's card.
+func (g *gview) subLayer(id string, c cardKey, vm *ui.Memo[cardVM], near bool) {
+	k := g.k
+	ui.Column().Style(fill, style.Padding(g.cardPad(true)), style.Gap(g.cardGap(true)), style.Justify(style.Center)).Children(func() {
+		ui.Row().Style(style.Gap(times(g.tSm(), .5)), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+			mark(func() nui.StateKind { return vm.Get().mark }, times(g.tSm(), .55))
+			g.name(id, vm, g.tSm())
+			if near {
+				g.pillOf(func() pillVM { return vm.Get().status }, g.tSm())
+			}
+			g.notice(id, vm, g.tXs(), times(g.tSm(), 1.25), func() bool { return !near })
+		})
+		ui.Text(func() string { return vm.Get().activity }).Style(one, style.FontSize(g.tXs()), style.TextColor(k.Text2))
+		if near && !c.bg { // a background task has no cost of its own
+			ui.Text(func() string {
+				if v := vm.Get(); v.pend > 0 {
+					return nui.T("{0} pending", v.pend) + " · " + v.meta
+				}
+				return vm.Get().meta
+			}).Style(one, style.FontSize(g.tXs()), style.TextColor(k.Text3), style.FontFeatures("tnum"))
+		}
+		ui.Box().Style(style.Position(style.Absolute), style.Right(8), style.Top(-9)).Children(func() { g.bypass(id, vm, g.tSm()) })
+	})
+}
+
+// fullLayer is an agent's card at the normal and the near level.
+func (g *gview) fullLayer(id string, c cardKey, n *ui.Memo[Node], vm *ui.Memo[cardVM], near bool) {
+	k := g.k
+	tName, tSm, tXs := g.tName(), g.tSm(), g.tXs()
+	ui.Column().Style(fill, style.Padding(g.cardPad(false)), style.Gap(g.cardGap(false))).Children(func() {
+		ui.Row().Style(style.Gap(times(tName, .55)), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+			g.logo(vm, g.tLogo())
+			g.name(id, vm, tName)
+			g.histCount(vm, tXs)
+			ui.Show(func() bool { return vm.Get().unread }, func() {
+				mark(func() nui.StateKind { return nui.MarkUnread }, times(tSm, .6))
+			})
+			g.pillOf(func() pillVM { return vm.Get().status }, tSm)
+			g.notice(id, vm, tSm, g.pillH(tSm), g.tight)
+		})
+		ui.Row().Style(style.Gap(times(tSm, .5)), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+			if c.kind == KindAdvisor {
+				g.tip(icon("suggest", tSm, k.Text3), words(nui.T("Advisor")))
+			}
+			ui.Text(func() string { return vm.Get().line }).Style(one, style.FontSize(tSm), style.TextColor(k.Text2), style.Grow(1), style.Shrink(1))
+			ui.Show(func() bool { return vm.Get().machine != "" }, func() {
+				g.tip(ui.Row().Style(style.Gap(times(tSm, .4)), style.Align(style.Center), style.NoShrink(true), style.MaxWidth(func() float32 { return n.Get().W * .45 })),
+					func() string { return vm.Get().machine }).Children(func() {
+					kit.Fill(ui.Box().Style(style.Width(times(tSm, .65)), style.Height(times(tSm, .65))), func() style.Color { return machineColor(k, vm.Get().slot) }, 2)
+					ui.Text(func() string { return clipName(vm.Get().machine) }).Style(style.FontSize(tSm), style.TextColor(k.Text2), style.SingleLine(true), style.Shrink(1))
+				})
+			})
+			g.bypass(id, vm, tSm)
+		})
+		doing := ui.Text(func() string { return vm.Get().activity }).Style(one, style.FontSize(g.tBody()), style.TextColor(func() style.Color {
+			if vm.Get().off {
+				return k.Text3
+			}
+			return k.Text2
+		}))
+		if c.planned { // no hover card (which says it whole) for one not started
+			doing.Tooltip(func() string { return vm.Get().tip })
+		}
+		if !near {
+			return
+		}
+		kit.Well(ui.Box(), nui.RBtn).Style(style.Padding(func() style.Edges { return style.Pad(tXs()*.3, tXs()*.7) }), style.NoShrink(true)).Children(func() {
+			ui.Show(func() bool { return vm.Get().msgHead != "" }, func() {
+				ui.RichText(func() {
+					ui.Text(func() string { return vm.Get().msgHead }).Style(style.FontWeight(600), style.TextColor(k.Text), style.FontSize(tXs))
+					ui.Text(func() string { return "：" + vm.Get().msgText }).Style(style.TextColor(k.Text2), style.FontSize(tXs))
+				}).Style(style.FontSize(tXs), style.MaxLines(2), style.LineHeight(1.35))
+			}, func() {
+				ui.Text(nui.T("No messages yet")).Style(style.FontSize(tXs), style.TextColor(k.Text3))
+			})
+		})
+		ui.Row().Style(style.MinWidth(0)).Children(func() {
+			ui.Show(func() bool { return vm.Get().pend > 0 }, func() {
+				ui.Text(func() string { return nui.T("{0} pending", vm.Get().pend) }).Style(style.FontSize(tXs), style.FontWeight(600), style.TextColor(k.OrangeFG), style.SingleLine(true), style.NoShrink(true))
+				ui.Text("·").Style(style.FontSize(tXs), style.TextColor(k.Text3), style.Padding(0, 4), style.NoShrink(true)) // a lone " · " loses its spaces
+			})
+			ui.Text(func() string { return vm.Get().meta }).Style(one, style.FontSize(tXs), style.TextColor(k.Text3), style.FontFeatures("tnum"))
+		})
+	})
+}
+
+// recentOf is when one of agents last moved.
+func recentOf(agents []*client.Agent) (t time.Time) {
+	for _, a := range agents {
+		if a.Updated.After(t) {
+			t = a.Updated
+		}
+	}
+	return t
 }

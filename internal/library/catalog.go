@@ -80,13 +80,16 @@ type CatalogItem struct {
 	// copyleft, non-commercial, custom, none or service; LicenseNote it in
 	// words. They are the author's terms, shown, never a reason to leave
 	// an entry out.
-	License      string   `json:"license,omitempty"`
-	LicenseClass string   `json:"license_class,omitempty"`
-	LicenseNote  Words    `json:"license_note,omitzero"`
-	Official     bool     `json:"official,omitempty"`
-	Vendor       string   `json:"vendor,omitempty"`
-	Verified     bool     `json:"verified,omitempty"`
-	Flags        []string `json:"flags,omitempty"`
+	License      string `json:"license,omitempty"`
+	LicenseClass string `json:"license_class,omitempty"`
+	LicenseNote  Words  `json:"license_note,omitzero"`
+	Official     bool   `json:"official,omitempty"`
+	Vendor       string `json:"vendor,omitempty"`
+	// Icon is the GitHub owner whose avatar the app shows for it; "" is
+	// Repo's owner.
+	Icon     string   `json:"icon,omitempty"`
+	Verified bool     `json:"verified,omitempty"`
+	Flags    []string `json:"flags,omitempty"`
 	// Risk says what it makes the agent do beyond reading files (fetch
 	// and run someone's script), in a sentence.
 	Risk  Words   `json:"risk,omitzero"`

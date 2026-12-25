@@ -1,32 +1,27 @@
 package quotas
 
 import (
+	"os"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
-	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
+	"paddock/internal/config/hometest"
 )
+
+func TestMain(m *testing.M) {
+	nui.SyncReads = true
+	os.Exit(hometest.Run(m))
+}
 
 func accountApp(t *testing.T, start string) (*nui.App, *ui.Tester) {
 	t.Helper()
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
-	t.Cleanup(func() { nui.SyncReads = false })
-
-	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: start, Sync: true})
-	t.Cleanup(a.Close)
-	tt := ui.NewTester(a.View, 1440, 520)
-	for i := 0; i < 6; i++ {
-		tt.Frame()
-	}
-	return a, tt
+	a, _ := nuitest.App(t, sample.New(false), "en", start)
+	return a, nuitest.Window(t, a.View, 1440, 520)
 }
 
 // cardLooks is the pixels of the rectangle r, summed per channel.
@@ -43,33 +38,16 @@ func cardLooks(tt *ui.Tester, r ui.Rect) (sum [3]uint64) {
 
 // The card is outlined for a moment, then it looks as the others do.
 func TestQuotasAccountHighlight(t *testing.T) {
-	// The moment is ended by the test, not by a clock a loaded machine
-	// can run past before the first look.
-	var end func()
-	highlightTimer = func(d time.Duration, f func()) *time.Timer {
-		if d != highlightFor {
-			t.Errorf("the mark lasts %v, not %v", d, highlightFor)
-		}
-		end = f
-		return time.NewTimer(time.Hour)
-	}
-	t.Cleanup(func() { highlightTimer = time.AfterFunc })
-	_, marked := accountApp(t, "/quotas?account=ollama/local")
-	r, ok := marked.Find("Ollama")
+	_, tt := accountApp(t, "/quotas?account=ollama/local")
+	r, ok := tt.Find("Ollama")
 	if !ok {
 		t.Fatal("no card")
 	}
-	// the card's whole box, not its label
-	box := ui.Rect{X: r.X - 30, Y: r.Y - 40, W: r.W + 260, H: 300}
-	before := cardLooks(marked, box)
-	if end == nil {
-		t.Fatal("the mark has no end")
-	}
-	end()
-	for i := 0; i < 40; i++ {
-		marked.Frame()
-	}
-	if after := cardLooks(marked, box); after == before {
+	box := ui.Rect{X: r.X - 60, Y: r.Y - 14, W: 30, H: 60} // the card's left edge
+	before := cardLooks(tt, box)
+	tt.Advance(highlightFor + 500*time.Millisecond)
+	nuitest.Settle(tt)
+	if after := cardLooks(tt, box); after == before {
 		t.Fatal("the card is still marked after its moment")
 	}
 }

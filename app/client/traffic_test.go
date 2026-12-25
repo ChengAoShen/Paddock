@@ -53,6 +53,8 @@ type trafficHub struct {
 	// event but the streamed text; nil plays a Hub whose agentd is
 	// another process (TRAFFIC_POLLHUB=1).
 	changed func()
+	// more is an agent program added since (another device installed it).
+	more []AgentdAgent
 }
 
 func newTrafficHub() *trafficHub {
@@ -153,7 +155,10 @@ func (f *trafficHub) agentd() http.Handler {
 		p := r.URL.Path
 		switch {
 		case p == "/v1/agents":
-			writeJSON(w, []AgentdAgent{{ID: "claude", Name: "Claude Code", Installed: true}, {ID: "codex", Name: "Codex", Installed: true}})
+			f.mu.Lock()
+			more := f.more
+			f.mu.Unlock()
+			writeJSON(w, append([]AgentdAgent{{ID: "claude", Name: "Claude Code", Installed: true}, {ID: "codex", Name: "Codex", Installed: true}}, more...))
 		case p == "/v1/sessions":
 			f.mu.Lock()
 			s := append([]AgentdMeta(nil), f.sessions...)
@@ -175,7 +180,7 @@ func (f *trafficHub) agentd() http.Handler {
 			writeJSON(w, map[string]any{"version": 2, "built": time.Now(), "projects": []any{}, "tasks": []any{}, "agents": make([]any, 0, n),
 				"attention": []any{}, "needs_you": 0}) // a 0.0.22 Hub's: the Needs-You queue in it
 		case p == "/v1/settings/timezone":
-			writeJSON(w, map[string]string{"zone": "Asia/Shanghai"})
+			writeJSON(w, map[string]string{"tz": "Asia/Shanghai"})
 		case strings.HasSuffix(p, "/events"):
 			f.stream(w, r, strings.TrimSuffix(strings.TrimPrefix(p, "/v1/sessions/"), "/events"))
 		case strings.HasSuffix(p, "/items") && !f.rawOnly:
@@ -320,6 +325,8 @@ type trafficRig struct {
 	wakeBefore, readsBefore int64
 	// shown gets the workspaces the page is told of.
 	shown chan *Workspace
+	// asleep loses the Hub's notices, as a sleeping computer does.
+	asleep *atomic.Bool
 }
 
 // tempDir is a folder removed once the rig stops (t.TempDir's cleanup
@@ -396,6 +403,7 @@ func newTrafficRig(t *testing.T) *trafficRig {
 	}
 	var live *Live
 	var liveMu sync.Mutex
+	asleep := &atomic.Bool{}
 	c, err := remote.Connect(ctx, remote.ClientOptions{Device: dev, Hub: *rec, Store: store, Only: only,
 		OnMessage: func(m remote.Message) {
 			// as app/remote.go hands the Hub's notices to its source
@@ -409,7 +417,7 @@ func newTrafficRig(t *testing.T) *trafficRig {
 				}
 				fmt.Printf("   %s notice %s: %v changed %v\n", time.Now().Format("15:04:05.000"), m.Watch, urls, m.Changed)
 			}
-			if l != nil && m.T == "notify" && m.Watch != "" {
+			if l != nil && m.T == "notify" && m.Watch != "" && !asleep.Load() {
 				l.HubNotice(noticeOf(m))
 			}
 		}})
@@ -429,7 +437,7 @@ func newTrafficRig(t *testing.T) *trafficRig {
 			return w.Hub.Release, w.Hub.Build, nil
 		}})
 	liveMu.Unlock()
-	r := &trafficRig{t: t, rl: rl, fake: fake, live: live, client: c, srv: srv, shown: make(chan *Workspace, 1)}
+	r := &trafficRig{t: t, rl: rl, fake: fake, live: live, client: c, srv: srv, asleep: asleep, shown: make(chan *Workspace, 1)}
 	r.stop = func() {
 		live.Close()
 		c.Close()

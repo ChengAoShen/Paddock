@@ -54,7 +54,12 @@ Claude Code 和 Codex 的对话只经 Paddock 自己的驱动跑：`internal/nat
 - 旧 `defaults.json` 里的 `direct`、旧 App 或旧请求带的 `direct`，对这两个程序读到就丢（`agentd.fillDefaults`、`CreateRequest.Follow`）；「设置 › 直连」（旧 App 装完程序后会发）也不再改走法。文件里的字段留着，装回 0.0.22 还能读。
 - 从直连对话分出来的（分叉、交接、拆分、队友）也走额度池。
 - 0.0.22 记成直连的旧对话，列出来时就显示为走额度池，接着用时改走额度池，同一个对话接着做（Claude Code 用 `--resume`，Codex 用 `thread/resume`；`agentd.poolNow`）。记录里的账号（`account`）读过就不管，不再用那个账号的目录。
-- 本机的 Claude / Codex 登录只在你在额度页打开后才算进额度池（`SetOwnPooled`、`config.OwnLoginPooled`）。新对话开始前，agentd 问一下网关（`/paddock/route/try`，什么都不发、不计数）：这个模型在池里没有任何账号能用（没有这家的账号，本机登录又没打开或没登录），对话就开不了，提示「去额度页添加账号，或者打开本机登录」，不会悄悄改用程序自己的登录。不是池里写法的模型（0.0.22 的默认值、旧手机发来的 `opus`、`sonnet[1m]`、`default`，或不带前缀的 Codex 模型名）先换成程序实际会发的完整模型名再问（`opus`→`claude-opus-5-5`，`default` 按 opus 算），池里没人列出这个名字时再按这家的 `claude/…`、`codex/…` 问一次，只有这家在池里一个账号都没有才拒绝。网关问不到、只是账号都在冷却时照常开始。对话中途才发现没有账号时，网关的回复也写明同样的话（`gateway.NoAccount`）。
+- 本机的 Claude / Codex 登录只在你在额度页打开后才算进额度池（`SetOwnPooled`、`config.OwnLoginPooled`）。新对话开始前，agentd 问一下网关（`/paddock/route/try`，什么都不发、不计数）：这个模型在池里没有任何账号能用（没有这家的账号，本机登录又没打开或没登录），对话就开不了，提示「去额度页添加账号，或者打开本机登录」，不会悄悄改用程序自己的登录。不是池里写法的模型（0.0.22 的默认值、旧手机发来的 `opus`、`sonnet[1m]`、`default`，或不带前缀的 Codex 模型名）先换成程序实际会发的完整模型名再问（`opus`→`claude-opus-5-6`，`default` 按 opus 算），池里没人列出这个名字时再按这家的 `claude/…`、`codex/…` 问一次，只有这家在池里一个账号都没有才拒绝。网关问不到、只是账号都在冷却时照常开始。对话中途才发现没有账号时，网关的回复也写明同样的话（`gateway.NoAccount`）。
+- 不看本机登录（0.0.27）：走额度池的 Claude Code 总是拿到网关的令牌，`~/.claude` 的登录失效不再让它停下。代价是额度池对话里没有 claude.ai 的连接器（用 Paddock 的扩展代替）。自己设了 key 或令牌的照旧。
+- 没有直连（0.0.27）：网关不再把请求转给程序自己的登录。池里没人提供这个模型时，给 Claude Code 回 400 并写明原因（它会把 400 的原话显示出来，404 的不会）。
+- 换登录（0.0.27）：网关每 15 秒看一眼存登录的文件有没有写过（Claude、Codex、Antigravity / Gemini CLI、Grok；`providers/signin_follow.go`），请求找不到账号时也马上看；写过才重读。登录被拒的账号在额度页写明怎么重新登录，登录好了自动恢复。
+- 账号之间模型不同（0.0.27，`providers.ModelAccess`）：各套餐都有的（`claudeauth.DefaultModels`）所有账号都派；别的（Mythos）只派给目录里有它的账号。没有目录的账号，只在没有别人确定有时才试。账号回「没有这个模型」就换下一个，记一天，或等到更新的目录说有。
+- `opus` 这类别名按池里有的最新一代开（`agentd.poolServes`）：套餐只到 Opus 5.5，就用 5.5。
 - 其他程序（经配置文件接入的：Copilot、Kimi……）不变：用它自己的登录直接跑，除非你在 Agent 程序页把它接入额度池。
 
 ## Claude Code 和 Codex 各只用一种驱动（0.0.22）

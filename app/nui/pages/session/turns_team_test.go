@@ -30,7 +30,7 @@ func TestTeamMessageStartsItsOwnTurn(t *testing.T) {
 			// Steered, but a turn had ended: the fold clears it (client).
 			items[3].Steered = false
 		}
-		heads, hidden := turnsOf(items, &state{open: map[string]bool{}}, nil, false)
+		heads, hidden := turnsOf(items, func(string) bool { return false }, nil, false)
 		if hidden.has(2) || hidden.has(5) {
 			t.Errorf("%s: a turn-ending reply is folded away", name)
 		}

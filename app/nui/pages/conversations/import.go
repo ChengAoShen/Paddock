@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"path"
+	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -17,230 +19,218 @@ import (
 // (Claude Code's, Codex's…) that are not here yet, picked and imported as
 // independent conversations.
 
-type importState struct {
-	open bool
-	pick map[string]bool
-	busy bool
-	err  string
+const importable = "convs:importable"
+
+// importer is the dialog while it is open.
+type importer struct {
+	p    *page
+	open *ui.Signal[bool]
+	d    *nui.Loaded[[]client.ImportCandidate]
+	pick *ui.Signal[map[string]bool]
+	busy *ui.Signal[bool]
 	// done of total chosen conversations are through (the import runs a
-	// batch at a time); stopped says how a failed import ended.
-	done, total int
-	stopped     string
-	cancel      context.CancelFunc
-	gen         int // a new opening reads the histories again
-	// quiet: opened by itself after setting up this machine; with
-	// nothing to import it closes rather than greet a new person with an
-	// empty sheet.
-	quiet bool
+	// batch at a time); err and stopped say how a failed one ended.
+	at           *ui.Signal[[2]int]
+	err, stopped *ui.Signal[string]
+	cancel       context.CancelFunc
 }
 
-func openImport(p *nui.Page, quiet bool) {
-	if pageStateOf(p.App).imp.cancel != nil {
-		pageStateOf(p.App).imp.cancel() // an import left running by a closed dialog
-	}
-	pageStateOf(p.App).imp = importState{open: true, pick: map[string]bool{}, gen: pageStateOf(p.App).imp.gen + 1, quiet: quiet}
-	p.App.Reload("convs:importable")
-}
-
-func importDialog(c *ui.Context, p *nui.Page) {
-	state := pageStateOf(p.App)
-	if !state.imp.open {
-		if state.imp.quiet {
-			// Opened after setting up: once closed, the person lands on
-			// the start page, the Overview.
-			state.imp.quiet = false
-			p.Replace("/home")
-		}
-		return
-	}
-	k := nui.Tok(c)
-	w := p.Workspace()
-	d := nui.Load(p.App, "convs:importable", func(ctx context.Context, s client.Source) ([]client.ImportCandidate, error) {
-		cv, ok := s.(client.WorkspaceAPI)
-		if !ok {
-			return nil, client.ErrUnsupported
-		}
-		return cv.Importable(ctx)
+// openImport opens it.
+func (p *page) openImport() {
+	p.App.Reload(importable) // read again
+	p.OpenDialog(func(open *ui.Signal[bool]) {
+		m := &importer{p: p, open: open, pick: ui.NewSignalFunc(map[string]bool{}, nil), busy: ui.NewSignal(false), at: ui.NewSignal([2]int{}),
+			err: ui.NewSignal(""), stopped: ui.NewSignal(""),
+			d: nui.Load(p.App, importable, func(ctx context.Context, src client.Source) ([]client.ImportCandidate, error) {
+				cv, ok := src.(client.WorkspaceAPI)
+				if !ok {
+					return nil, client.ErrUnsupported
+				}
+				return cv.Importable(ctx)
+			})}
+		ui.OnCleanup(func() {
+			if m.cancel != nil {
+				m.cancel() // what is imported stays; the rest is not tried
+			}
+		})
+		nui.Modal(open, nui.T("Import external conversations"), 640, func(func()) { m.body() }, m.foot,
+			nui.Busy(func() bool { return m.busy.Get() || m.chosen() > 0 }))
 	})
-	list := d.Value
-	errText := state.imp.err
-	if d.Ready && d.Err != nil && errText == "" {
-		errText = nui.ErrText(d.Err)
-		if strings.Contains(strings.ToLower(d.Err.Error()), "not supported") {
-			errText = nui.T("This Hub cannot import conversations yet.")
+}
+
+func (m *importer) list() []client.ImportCandidate { return m.d.Value() }
+
+// chosen is how many of the list are ticked: what an earlier batch
+// imported is gone from it.
+func (m *importer) chosen() int {
+	n, pick := 0, m.pick.Get()
+	for _, c := range m.list() {
+		if pick[c.ID] {
+			n++
 		}
 	}
-	if state.imp.quiet && d.Ready && len(list) == 0 && errText == "" {
-		state.imp.open = false
-		return
+	return n
+}
+
+func (m *importer) tick(on bool, ids ...string) {
+	next := map[string]bool{}
+	for id, v := range m.pick.Peek() {
+		next[id] = v
 	}
-	n := 0
-	for _, cand := range list {
-		if state.imp.pick[cand.ID] {
-			n++ // what an earlier batch imported is gone from the list
-		}
+	for _, id := range ids {
+		next[id] = on
 	}
-	// A remote Hub reads its own machine's histories, not this computer's.
-	where := ""
-	if src := p.App.Backend().Source(); src != nil && src.Kind() == "hub" {
-		name := ""
-		if w != nil {
-			name = w.Hub.Name
-		}
-		if name == "" {
-			name = nui.T("the Hub")
-		}
-		where = nui.T("Conversations found on {0}", name)
+	m.pick.Set(next)
+}
+
+// wrong is what went wrong: the last import, or reading the list.
+func (m *importer) wrong() string {
+	if e := m.err.Get(); e != "" {
+		return e
 	}
-	nui.Modal(c, &state.imp.open, nui.T("Import external conversations"), 640, func() {
-		// What the person must see comes first: the list below may be long.
-		importStatus(p.App, c, k, errText)
-		if where != "" {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				nui.Icon(c, "circle.hexagongrid", 13).TextColor(k.Text3)
-				nui.Faint(c, where)
-			})
-		}
-		switch {
-		case !d.Ready:
-			nui.Faint(c, nui.T("Looking for conversations…"))
-		case len(list) == 0 && errText == "":
-			nui.Empty(c, nui.T("Nothing new to import"), func() { ui.Text(c, nui.T("Every conversation found is already here.")) })
-		default:
-			ui.Column(c).Gap(4).Children(func() {
-				for _, cand := range list {
-					cand := cand
-					on := state.imp.pick[cand.ID]
-					row := ui.ButtonBase(c.Key(cand.ID)).Padding(8, 10).Gap(10).Radius(nui.RTile).Justify(ui.Start).Border(1, k.Hairline)
-					if on {
-						row.Background(k.AccentSoft).BorderColor(k.AccentLine)
-					} else if row.Hovered() {
-						row.Background(k.Hover)
-					}
-					row.Children(func() {
-						nui.SquareCheck(c, &on, cand.Title)
-						nui.Mark(c, cand.Icon, cand.ProgramName, 26)
-						ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-							ui.Text(c, cand.Title).FontWeight(600).TextColor(k.Text).SingleLine()
-							meta := cand.ProgramName
-							if cand.Model != "" {
-								meta += " · " + cand.Model
-							}
-							if cand.Messages > 0 { // the Hub lists files, not their messages: none said is not "0 msgs"
-								meta += " · " + nui.T("{0} msgs", cand.Messages)
-							}
-							meta += " · " + nui.Bytes(cand.Size) + " · " + nui.AgoText(cand.Updated)
-							nui.Faint(c, meta).SingleLine()
-							nui.Faint(c, cand.Path).Font(nui.Mono).SingleLine().Tooltip(cand.Path)
-						})
-						proj := ""
-						if w != nil {
-							for _, pr := range w.Projects {
-								if pr.ID == cand.Project && cand.Project != "" {
-									proj = pr.Name
-								}
-							}
-						}
-						if proj == "" {
-							proj = nui.T("New project {0}", path.Base(cand.Dir))
-						}
-						kit.Well(c, ui.Row(c).Height(20).Padding(0, 7).Gap(4), nui.RTag).Shrink(0).MaxWidth(180).Tooltip(cand.Dir).Children(func() {
-							nui.Icon(c, "folder", 11).TextColor(k.Text3)
-							ui.Text(c, proj).FontSize(nui.FS2xs).TextColor(k.Text2).SingleLine()
-						})
-					})
-					if row.Clicked() {
-						on = !on
-					}
-					state.imp.pick[cand.ID] = on
-				}
-			})
-		}
+	d := m.d.Get()
+	switch {
+	case !d.Ready || d.Err == nil:
+		return ""
+	case strings.Contains(strings.ToLower(d.Err.Error()), "not supported"):
+		return nui.T("This Hub cannot import conversations yet.")
+	}
+	return nui.ErrText(d.Err)
+}
+
+func (m *importer) body() {
+	k := nui.Tok()
+	// What the person must see comes first: the list below may be long.
+	ui.Show(func() bool { return m.busy.Get() && m.at.Get()[1] > 0 }, func() {
+		nui.Faint(func() string { at := m.at.Get(); return nui.T("Imported {0} of {1}", at[0], at[1]) })
 	}, func() {
-		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-			if state.imp.cancel != nil {
-				state.imp.cancel() // what is imported stays; the rest is not tried
-			}
-			state.imp.open = false
-		}
-		if len(list) > 1 {
-			label := nui.T("Select all")
-			if n == len(list) {
-				label = nui.T("Select none")
-			}
-			if nui.Btn(c, label, "", nui.BtnGhost, nui.BtnMd).Clicked() {
-				all := n != len(list)
-				for _, cand := range list {
-					state.imp.pick[cand.ID] = all
+		nui.ShownLine(m.stopped.Get, nil, s.TextColor(k.Text))
+		ui.Show(func() bool { return m.wrong() != "" }, func() { nui.ErrorText(m.wrong) })
+	})
+	// A remote Hub reads its own machine's histories, not this computer's.
+	if src := m.p.App.Backend().Source(); src != nil && src.Kind() == "hub" {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			nui.Icon("circle.hexagongrid", 13).Style(s.TextColor(k.Text3))
+			nui.Faint(func() string {
+				name := nui.T("the Hub")
+				if w := m.p.Workspace(); w != nil && w.Hub.Name != "" {
+					name = w.Hub.Name
 				}
-			}
-		}
-		ui.Spacer(c)
-		label := nui.T("Import")
-		if n > 0 {
-			label = nui.T("Import {0}", n)
-		}
-		if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnMd).Disabled(state.imp.busy || n == 0).Clicked() && n > 0 {
-			var ids []string
-			for _, cand := range list {
-				if state.imp.pick[cand.ID] {
-					ids = append(ids, cand.ID)
-				}
-			}
-			state.imp.busy, state.imp.err, state.imp.stopped = true, "", ""
-			state.imp.done, state.imp.total = 0, len(ids)
-			gen := state.imp.gen
-			ictx, cancel := context.WithCancel(context.Background())
-			state.imp.cancel = cancel
-			var got []string
-			var failed error
-			p.App.Do(func(_ context.Context, s client.Source) error {
-				// The error shows in the dialog, not as a toast.
-				got, failed = runImport(ictx, s, ids, func(done, total int) {
-					p.App.Update(func() {
-						if state.imp.gen == gen {
-							state.imp.done, state.imp.total = done, total
-						}
-					})
-				})
-				return nil
-			}, func() {
-				cancel()
-				if pageStateOf(p.App) != state {
-					return
-				}
-				state.imported = append(state.imported, got...) // kept even when a later batch failed
-				if state.imp.gen != gen {
-					return
-				}
-				state.imp.cancel = nil
-				if failed != nil {
-					state.imp.busy = false
-					state.imp.err, state.imp.stopped = importFailure(failed, len(got), len(ids))
-					p.App.Reload("convs:importable") // what was imported leaves the list
-					return
-				}
-				state.imp.open, state.imp.busy = false, false
+				return nui.T("Conversations found on {0}", name)
 			})
-		}
-	}, nui.Busy(len(state.imp.pick) > 0))
-	if !state.imp.open {
-		state.imp.busy = false
+		})
 	}
+	ui.Show(m.d.Ready, func() {
+		ui.Show(func() bool { return len(m.list()) == 0 && m.wrong() == "" }, func() {
+			nui.Empty(nui.T("Nothing new to import"), func() { ui.Text(nui.T("Every conversation found is already here.")) })
+		}, func() {
+			ui.Column().Style(s.Gap(4)).Children(func() {
+				ui.For(m.list, func(c client.ImportCandidate) string { return c.ID }, m.row)
+			})
+		})
+	}, func() { nui.Faint(nui.T("Looking for conversations…")) })
+}
+
+func (m *importer) row(c client.ImportCandidate) {
+	k := nui.Tok()
+	on := func() bool { return m.pick.Get()[c.ID] }
+	flip := func() { m.tick(!m.pick.Peek()[c.ID], c.ID) }
+	project := nui.Pick(m.p.Page, func(w *client.Workspace) string {
+		if i := slices.IndexFunc(w.Projects, func(pr client.Project) bool { return pr.ID == c.Project && c.Project != "" }); i >= 0 {
+			return w.Projects[i].Name
+		}
+		return nui.T("New project {0}", path.Base(c.Dir))
+	})
+	ui.ButtonBase().Style(s.Padding(8, 10), s.Gap(10), s.Radius(nui.RTile), s.Justify(s.Start), s.Align(s.Center), s.BorderWidth(1), s.BorderColor(k.Hairline), s.Hover(s.Background(k.Hover)),
+		s.When(on, s.Background(k.AccentSoft), s.BorderColor(k.AccentLine), s.Hover(s.Background(k.AccentSoft)))).OnClick(flip).Children(func() {
+		nui.CheckBox(on, c.Title, func(bool) { flip() })
+		nui.Mark(c.Icon, c.ProgramName, 26)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+			ui.Text(c.Title).Style(s.FontWeight(600), s.TextColor(k.Text), s.SingleLine(true))
+			meta := c.ProgramName
+			if c.Model != "" {
+				meta += " · " + c.Model
+			}
+			if c.Messages > 0 { // the Hub lists files, not their messages: none said is not "0 msgs"
+				meta += " · " + nui.T("{0} msgs", c.Messages)
+			}
+			nui.Faint(meta + " · " + nui.Bytes(c.Size) + " · " + nui.AgoText(c.Updated)).Style(s.SingleLine(true))
+			nui.Faint(c.Path).Style(s.Font(nui.Mono), s.SingleLine(true)).Tooltip(c.Path)
+		})
+		kit.Chip(project).Style(s.NoShrink(true), s.MaxWidth(180)).Tooltip(c.Dir)
+	})
+}
+
+func (m *importer) foot(done func()) {
+	ui.Show(func() bool { return len(m.list()) > 1 }, func() {
+		all := func() bool { return m.chosen() == len(m.list()) }
+		nui.Btn(func() string {
+			if all() {
+				return nui.T("Select none")
+			}
+			return nui.T("Select all")
+		}, "", nui.BtnGhost, nui.BtnMd).OnClick(func() {
+			var ids []string
+			for _, c := range m.list() {
+				ids = append(ids, c.ID)
+			}
+			m.tick(!all(), ids...)
+		})
+	})
+	ui.Spacer()
+	nui.DialogFoot(func() string {
+		if n := m.chosen(); n > 0 {
+			return nui.T("Import {0}", n)
+		}
+		return nui.T("Import")
+	}, nui.BtnPrimary, func() bool { return m.busy.Get() || m.chosen() == 0 }, m.run)(done)
+}
+
+// run imports what is ticked.
+func (m *importer) run() {
+	var ids []string
+	for _, c := range m.list() {
+		if m.pick.Peek()[c.ID] {
+			ids = append(ids, c.ID)
+		}
+	}
+	m.busy.Set(true)
+	m.err.Set("")
+	m.stopped.Set("")
+	m.at.Set([2]int{0, len(ids)})
+	a, st := m.p.App, m.p.state
+	ctx, cancel := context.WithCancel(context.Background())
+	m.cancel = cancel
+	var got []string
+	var failed error
+	a.Do(func(_ context.Context, src client.Source) error {
+		// The error shows in the dialog, not as a toast.
+		got, failed = runImport(ctx, src, ids, func(done, total int) { a.Update(func() { m.at.Set([2]int{done, total}) }) })
+		return nil
+	}, func() {
+		cancel()
+		if len(got) > 0 { // kept even when a later batch failed
+			st.imported.Set(append(slices.Clone(st.imported.Peek()), got...))
+		}
+		m.busy.Set(false)
+		if failed == nil {
+			m.open.Set(false)
+			return
+		}
+		cause, stopped := importFailure(failed, len(got), len(ids))
+		m.err.Set(cause)
+		m.stopped.Set(stopped)
+		a.Reload(importable) // what was imported leaves the list
+	})
 }
 
 // runImport imports ids, a batch at a time where the source can say how far
-// it is, else in one go. What was imported before a failure is returned with
-// it.
-func runImport(ctx context.Context, s client.Source, ids []string, progress client.ImportProgress) ([]string, error) {
-	if b, ok := s.(client.WorkspaceAPI); ok {
+// it is. What was imported before a failure is returned with it.
+func runImport(ctx context.Context, src client.Source, ids []string, progress client.ImportProgress) ([]string, error) {
+	if b, ok := src.(client.WorkspaceAPI); ok {
 		return b.ImportBatched(ctx, ids, progress)
 	}
-	cv, ok := s.(client.WorkspaceAPI)
-	if !ok {
-		return nil, client.ErrUnsupported
-	}
-	return cv.Import(ctx, ids)
+	return nil, client.ErrUnsupported
 }
 
 // importFailure is what the dialog says of an import that failed: the
@@ -256,22 +246,4 @@ func importFailure(err error, got, total int) (cause, stopped string) {
 		stopped = nui.T("Imported {0} of {1} before it stopped. They stay imported; select the rest to try again.", got, total)
 	}
 	return cause, stopped
-}
-
-// importStatus is the line at the top of the dialog: how far a running
-// import is, or what stopped it.
-func importStatus(a *nui.App, c *ui.Context, k *nui.Tokens, errText string) {
-	switch {
-	case pageStateOf(a).imp.busy && pageStateOf(a).imp.total > 0:
-		nui.Faint(c, nui.T("Imported {0} of {1}", pageStateOf(a).imp.done, pageStateOf(a).imp.total))
-	case errText != "" || pageStateOf(a).imp.stopped != "":
-		ui.Column(c).Gap(2).Children(func() {
-			if pageStateOf(a).imp.stopped != "" {
-				ui.Text(c, pageStateOf(a).imp.stopped).TextColor(k.Text)
-			}
-			if errText != "" {
-				nui.ErrorText(c, errText)
-			}
-		})
-	}
 }

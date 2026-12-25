@@ -3,6 +3,7 @@ package nui
 import (
 	"context"
 	"fmt"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"paddock/app/client"
 	"strings"
@@ -15,10 +16,22 @@ var nameSources = map[string]string{"user": "Named by you", "delegate": "Named b
 // HoverCard shows an agent's card by anchor after the pointer rests on it
 // (treeops.tsx AgentHoverCard): its name, vendor, model, machine, who
 // delegated it and what it was asked to do.
-func (a *App) HoverCard(c *ui.Context, anchor ui.Element, n TreeNode) {
-	ui.TooltipBase(c, anchor, func(tip ui.Element) {
-		tip.AttachTo(anchor, ui.AnchorBottomLeft, ui.AnchorTopLeft).Margin(6, 0, 0, 0)
-		a.hoverCardBody(c, tip, n)
+// It shows under anchor; a row of the sidebar has it beside the sidebar.
+func (a *App) HoverCard(anchor ui.Element, id string) {
+	a.hoverCard(anchor, id, ui.Placement{Offset: popGap, EdgeMargin: popEdge})
+}
+
+// treeCardPlace puts a sidebar row's card to the right of the sidebar, its
+// top on the row's: over the page, never over the rows below. The card
+// takes no pointer, so the way to another row is free.
+var treeCardPlace = ui.Placement{Side: ui.SideRight, Offset: navPad + popGap, EdgeMargin: popEdge}
+
+func (a *App) hoverCard(anchor ui.Element, id string, place ui.Placement) {
+	name := func() string { ag, _ := a.agentNow(id); return RoleName(ag) }
+	ui.TooltipBase(anchor.TooltipPlacement(place), name, func(tip ui.Element) {
+		if ag, ok := agentIn(a.ws.Peek(), id); ok {
+			a.hoverCardBody(tip, ag)
+		}
 	})
 }
 
@@ -38,124 +51,86 @@ func AgentNote(ag client.Agent) string {
 	return StatusText(ag.Status)
 }
 
-func (a *App) hoverCardBody(c *ui.Context, card ui.Element, n TreeNode) {
-	k := Tok(c)
-	w := a.Workspace()
-	var ag *client.Agent
-	if w != nil {
-		for i := range w.Agents {
-			if w.Agents[i].ID == n.ID {
-				ag = &w.Agents[i]
-			}
+// cardBG is the hover card's ground, opaque: nothing under it shows
+// through.
+var cardBG = style.LightDark(style.RGB(255, 255, 255), style.RGB(40, 40, 44))
+
+func (a *App) hoverCardBody(card ui.Element, ag client.Agent) {
+	k := Tok()
+	w := a.ws.Peek()
+	src := T(nameSources[ag.NameSource])
+	byID := ag.DelegatedBy
+	if byID == "" && ag.Origin == "" {
+		byID = ag.ParentID
+	}
+	by, fork := WhoName(w, byID), ""
+	if ag.Origin != "" {
+		if x, ok := agentIn(w, ag.Origin); ok {
+			fork = RoleName(x)
 		}
 	}
-	name, model, device, src, by, fork, desc := n.Name, n.Model, n.Device, "", "", "", ""
-	if ag != nil {
-		name, model, device = RoleName(*ag), ag.Model, ag.Device
-		if s, ok := nameSources[ag.NameSource]; ok {
-			src = T(s)
-		}
-		byID := ag.DelegatedBy
-		if byID == "" && ag.Origin == "" {
-			byID = ag.ParentID
-		}
-		by = WhoName(w, byID)
-		for _, x := range w.Agents {
-			if ag.Origin != "" && x.ID == ag.Origin {
-				fork = RoleName(x)
-			}
-		}
-		desc = ag.TaskDesc
-	}
-	bg := ui.RGBA(255, 255, 255, .97)
-	if k.Dark {
-		bg = ui.RGBA(40, 40, 44, .97)
-	}
-	card.Width(280).Padding(12, 14).Gap(6).Radius(RTile).Background(bg).Border(1, k.GlassBorder).Shadow(0, 8, 32, 0, k.GlassShadow)
+	card.Style(style.Width(280), style.Padding(12, 14), style.Gap(6), style.Radius(RTile), style.Background(cardBG), style.BorderWidth(1), style.BorderColor(k.GlassBorder),
+		style.Shadow(style.BoxShadow{Y: 8, Blur: 32, Color: k.GlassShadow}))
 	card.Children(func() {
-		ui.Row(c).Gap(10).Children(func() {
-			Mark(c, n.Icon, n.ProgramName, 28)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, name).FontWeight(600).TextColor(k.Text).SingleLine()
-				sub := n.ProgramName
+		ui.Row().Style(style.Gap(10)).Children(func() {
+			Mark(ag.Icon, ag.ProgramName, 28)
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				ui.Text(RoleName(ag)).Style(style.FontWeight(600), style.TextColor(k.Text), style.SingleLine(true))
+				sub := ag.ProgramName
 				if src != "" {
 					sub += " · " + src
 				}
-				Faint(c, sub).SingleLine()
+				Faint(sub).Style(style.SingleLine(true))
 			})
 		})
 		row := func(label, value string, mono bool) {
 			if value == "" {
 				return
 			}
-			ui.Row(c).Gap(8).Children(func() {
-				ui.Text(c, label).FontSize(FSXs).TextColor(k.Text3).Width(84).Shrink(0)
-				t := ui.Text(c, value).FontSize(FSXs).TextColor(k.Text).SingleLine().Shrink(1)
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				ui.Text(label).Style(style.FontSize(FSXs), style.TextColor(k.Text3), style.Width(84), style.NoShrink(true))
+				t := ui.Text(value).Style(style.FontSize(FSXs), style.TextColor(k.Text), style.SingleLine(true), style.Shrink(1))
 				if mono {
-					t.Font(Mono)
+					t.Style(style.Font(Mono))
 				}
 			})
 		}
-		if ag != nil {
-			// What it is doing, or its state: the line under its name the
-			// session page's agent tree had.
-			ui.Text(c, AgentNote(*ag)).FontSize(FSXs).TextColor(k.Text2).Wrap().MaxLines(2)
-		}
-		row(T("Model"), model, true)
-		row(T("Machine"), device, false)
+		// What it is doing, or its state.
+		ui.Text(AgentNote(ag)).Style(style.FontSize(FSXs), style.TextColor(k.Text2), style.MaxLines(2))
+		row(T("Model"), ag.Model, true)
+		row(T("Machine"), ag.Device, false)
 		row(T("Task from"), by, false)
-		if ag != nil {
-			row(T("Branch"), MergeText(*ag), false)
-		}
+		row(T("Branch"), MergeText(ag), false)
 		row(T("Forked from"), fork, false)
-		if desc != "" {
-			ui.Text(c, desc).FontSize(FSXs).TextColor(k.Text2).Wrap().MaxLines(4).Padding(6, 0, 0, 0).
-				BorderWidth(1, 0, 0, 0).BorderColor(k.Hairline)
+		if ag.TaskDesc != "" {
+			ui.Text(ag.TaskDesc).Style(style.FontSize(FSXs), style.TextColor(k.Text2), style.MaxLines(4), style.Padding(6, 0, 0, 0), style.BorderColor(k.Hairline), style.BorderWidth(1, 0, 0, 0))
 		}
 	})
 }
 
 // ── Links ───────────────────────────────────────────────────
 
-// SplitLinks shows, at a node, the "Split out →" links to the trees split
-// out of it, indented by indent.
-func (a *App) SplitLinks(c *ui.Context, w *client.Workspace, id string, indent float32) {
-	if w == nil {
-		return
-	}
-	k := Tok(c)
-	here := ""
-	for _, x := range w.Agents {
-		if x.ID == id {
-			here = ProjectOf(w, x)
-		}
-	}
+// splitLink is a "Split out →" link to a tree split out of an agent.
+type splitLink struct{ id, label string }
+
+func splitLinks(w *client.Workspace, id string) []splitLink {
+	var out []splitLink
 	for _, x := range w.Agents {
 		if x.SplitFrom != id {
 			continue
 		}
 		label := T("Split out →") + " " + NodeLabel(NodeOfAgent(w, x))
-		if p := ProjectOf(w, x); p != here {
+		here, _ := agentIn(w, id)
+		if p := ProjectOf(w, x); p != ProjectOf(w, here) {
 			for _, pr := range w.Projects {
 				if pr.ID == p {
 					label += " · " + pr.Name
 				}
 			}
 		}
-		to := "/session/" + x.ID
-		b := ui.ButtonBase(c.Key("split:"+x.ID)).Height(22).Padding(0, 8, 0, indent).Gap(5).Radius(RItem).Justify(ui.Start).
-			TextColor(k.Text3).Tooltip(T("Split out into its own tree"))
-		if b.Hovered() {
-			treeRowFill(b, indent, k.Hover).TextColor(k.AccentInk)
-		}
-		b.Children(func() {
-			Icon(c, "cut", 11)
-			ui.Text(c, label).FontSize(FSXs).SingleLine().Shrink(1)
-		})
-		if b.Clicked() {
-			a.Go(to)
-		}
+		out = append(out, splitLink{x.ID, label})
 	}
+	return out
 }
 
 // ── Workflow badges ─────────────────────────────────────────
@@ -192,130 +167,126 @@ func WorkflowOf(w *client.Workspace, taskID string) *client.WorkflowInfo {
 	return nil
 }
 
-// TreeBadges are a tree's workflow marks (workflows.tsx TreeBadges): the
-// kinds' icons, the next run or the round; they open the workflow's menu
+// flowBadge is a tree's workflow as its row marks it: the kinds' icons,
+// the next run, the round ("" where there is none).
+type flowBadge struct {
+	ID, Title, Kind, Tip string
+	Icons                string // joined by spaces
+	Next, Round          string
+	Paused, Off, Waiting bool
+}
+
+func flowOf(w *client.Workspace, taskID string) flowBadge {
+	var b flowBadge
+	for _, t := range w.Tasks {
+		if t.ID == taskID {
+			b.Icons = strings.Join(t.Badges, " ")
+		}
+	}
+	f := WorkflowOf(w, taskID)
+	if b.Icons == "" || f == nil {
+		return b
+	}
+	b.ID, b.Title, b.Kind = f.ID, f.Title, f.Kind
+	b.Paused, b.Off, b.Waiting = f.Paused, f.Disabled, f.Status == client.StatusWaiting
+	parts := []string{T(workflowKinds[f.Kind][1]), f.Title}
+	if f.Cron != "" {
+		parts = append(parts, f.Cron)
+	}
+	if !f.NextRun.IsZero() {
+		parts = append(parts, T("Next run: {0}", f.NextRun.Local().Format("Jan 2 15:04")))
+		if !f.Paused {
+			b.Next = f.NextRun.Local().Format("15:04")
+		}
+	}
+	b.Tip = strings.Join(parts, "\n")
+	if f.Round > 0 {
+		b.Round = fmt.Sprint(f.Round)
+		if f.Limits != nil && f.Limits.MaxRounds > 0 {
+			b.Round = fmt.Sprintf("%d/%d", f.Round, f.Limits.MaxRounds)
+		}
+	}
+	return b
+}
+
+// treeFlow are a tree's workflow marks; they open the workflow's menu
 // (pause, run now, turn off).
-func (a *App) TreeBadges(c *ui.Context, w *client.Workspace, task client.Task) {
-	if len(task.Badges) == 0 {
-		return
-	}
-	k := Tok(c)
-	f := WorkflowOf(w, task.ID)
-	tip := ""
-	if f != nil {
-		kind := workflowKinds[f.Kind]
-		parts := []string{T(kind[1]), f.Title}
-		if f.Cron != "" {
-			parts = append(parts, f.Cron)
-		}
-		if !f.NextRun.IsZero() {
-			parts = append(parts, T("Next run: {0}", f.NextRun.Local().Format("Jan 2 15:04")))
-		}
-		tip = strings.Join(parts, "\n")
-	}
-	b := ui.ButtonBase(c).Height(18).Padding(0, 5).Gap(4).Radius(9).Shrink(0).Background(k.Well).TextColor(k.Text2)
-	if f != nil {
-		b.Tooltip(tip).Label(tip)
-		if f.Paused || f.Disabled {
-			b.Opacity(.6)
-		}
-		if f.Status == client.StatusWaiting {
-			b.TextColor(k.OrangeFG)
-		}
-	}
-	b.Children(func() {
-		for _, key := range task.Badges {
-			Icon(c, key, 11)
-			if f == nil {
-				continue
-			}
-			switch {
-			case key == "schedule" && !f.NextRun.IsZero() && !f.Paused:
-				ui.Text(c, f.NextRun.Local().Format("15:04")).FontSize(FS2xs).SingleLine()
-			case key == "loop" && f.Round > 0:
-				s := fmt.Sprint(f.Round)
-				if f.Limits != nil && f.Limits.MaxRounds > 0 {
-					s = fmt.Sprintf("%d/%d", f.Round, f.Limits.MaxRounds)
-				}
-				ui.Text(c, s).FontSize(FS2xs).SingleLine()
-			}
-		}
-	})
-	if f == nil {
-		return
-	}
-	id, paused, disabled := f.ID, f.Paused, f.Disabled
-	keepsGoing := f.Kind != "single" && f.Kind != "lead_workers" && f.Kind != "versions"
-	do := func(fn func(ctx context.Context, wf client.WorkspaceAPI) error) {
-		a.Do(func(ctx context.Context, s client.Source) error {
-			wf, ok := s.(client.WorkspaceAPI)
-			if !ok {
-				return client.ErrUnsupported
-			}
-			return fn(ctx, wf)
-		}, nil)
-	}
-	b.PopoverMenuButton(func(m *ui.Menu) {
-		m.Item(f.Title).ID("title").Disabled(true)
-		if !keepsGoing {
+func (a *App) treeFlow(flow *ui.Store[flowBadge]) {
+	k := Tok()
+	ui.DynamicOn(flow.Get, func(f flowBadge) {
+		if f.Icons == "" {
 			return
 		}
-		pl := T("Pause")
-		if paused {
-			pl = T("Resume")
+		b := ui.ButtonBase().Style(style.Height(18), style.Padding(0, 5), style.Gap(4), style.Radius(9), style.NoShrink(true), style.Background(k.Well), style.TextColor(k.Text2), style.FontSize(FS2xs), style.FontWeight(400))
+		if f.Paused || f.Off {
+			b.Style(style.Opacity(.6))
 		}
-		if m.Item(pl).ID("pause").Disabled(disabled).Chosen() {
-			do(func(ctx context.Context, wf client.WorkspaceAPI) error { return wf.Pause(ctx, id, !paused) })
+		if f.Waiting {
+			b.Style(style.TextColor(k.OrangeFG))
 		}
-		if m.Item(T("Run now")).ID("run").Disabled(disabled).Chosen() {
-			do(func(ctx context.Context, wf client.WorkspaceAPI) error { return wf.RunNow(ctx, id) })
+		b.Children(func() {
+			for _, key := range strings.Fields(f.Icons) {
+				Icon(key, 11)
+				switch {
+				case key == "schedule" && f.Next != "":
+					ui.Text(f.Next).Style(style.SingleLine(true))
+				case key == "loop" && f.Round != "":
+					ui.Text(f.Round).Style(style.SingleLine(true))
+				}
+			}
+		})
+		if f.ID == "" {
+			return
 		}
-		m.Separator()
-		ol := T("Turn off")
-		if disabled {
-			ol = T("Turn on")
+		do := func(fn func(ctx context.Context, wf client.WorkspaceAPI) error) func() {
+			return func() { a.Do(nodeOp(fn), nil) }
 		}
-		it := m.Item(ol).ID("off")
-		if !disabled {
-			it.Danger()
-		}
-		if it.Chosen() {
-			do(func(ctx context.Context, wf client.WorkspaceAPI) error { return wf.Disable(ctx, id, !disabled) })
-		}
-	}, MenuLook(c))
+		MenuButton(b.Tooltip(f.Tip).Label(f.Tip), func(m *Menu) {
+			m.Head(f.Title).ID("title")
+			if f.Kind == "single" || f.Kind == "lead_workers" || f.Kind == "versions" {
+				return // it does not go on by itself
+			}
+			pause := T("Pause")
+			if f.Paused {
+				pause = T("Resume")
+			}
+			m.Item(pause).ID("pause").Disabled(f.Off).OnClick(do(func(ctx context.Context, wf client.WorkspaceAPI) error { return wf.Pause(ctx, f.ID, !f.Paused) }))
+			m.Item(T("Run now")).ID("run").Disabled(f.Off).OnClick(do(func(ctx context.Context, wf client.WorkspaceAPI) error { return wf.RunNow(ctx, f.ID) }))
+			m.Separator()
+			turn := do(func(ctx context.Context, wf client.WorkspaceAPI) error { return wf.Disable(ctx, f.ID, !f.Off) })
+			if f.Off {
+				m.Item(T("Turn on")).ID("off").OnClick(turn)
+			} else {
+				m.Item(T("Turn off")).ID("off").Danger().OnClick(turn)
+			}
+		})
+	})
 }
 
 // ── Fields and text ─────────────────────────────────────────
 
-// Highlight is text with every match of q marked (conversations.tsx Hl);
-// base styles the whole text.
-func Highlight(c *ui.Context, text, q string, base ui.Span) ui.Element {
-	k := Tok(c)
-	if q == "" {
-		base.Text = text
-		return ui.RichText(c, base)
-	}
-	var spans []ui.Span
+// Highlight is text with every match of q marked; base styles the whole.
+func Highlight[V, Q ui.StringValue](text V, q Q, base style.Attr) ui.Element {
+	txt, query := StringOf(text), StringOf(q)
+	return ui.Spans(func() []ui.Span { return highlight(txt(), query(), base) })
+}
+
+func highlight(text, q string, base style.Attr) []ui.Span {
 	lo, ql := strings.ToLower(text), strings.ToLower(q)
+	if q == "" || len(lo) != len(text) {
+		return []ui.Span{{Text: text, Style: base}}
+	}
+	mark := style.Of(base, style.Background(tokens.Gold.Alpha(.3)), style.Radius(3))
+	var spans []ui.Span
 	i := 0
-	for n := 0; n < 20; n++ {
+	for range 20 {
 		j := strings.Index(lo[i:], ql)
-		if j < 0 || len(lo) != len(text) {
+		if j < 0 {
 			break
 		}
 		j += i
-		s := base
-		s.Text = text[i:j]
-		spans = append(spans, s)
-		m := base
-		m.Text = text[j : j+len(q)]
-		m.Background = k.Gold.Alpha(.3)
-		m.Radius = 3
-		spans = append(spans, m)
-		i = j + len(q)
+		spans = append(spans, ui.Span{Text: text[i:j], Style: base}, ui.Span{Text: text[j : j+len(ql)], Style: mark})
+		i = j + len(ql)
 	}
-	s := base
-	s.Text = text[i:]
-	spans = append(spans, s)
-	return ui.RichText(c, spans...)
+	return append(spans, ui.Span{Text: text[i:], Style: base})
 }

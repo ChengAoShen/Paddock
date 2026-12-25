@@ -13,7 +13,7 @@ func TestNodeLabelRoles(t *testing.T) {
 	nui.SetLang("zh")
 	t.Cleanup(func() { nui.SetLang("en") })
 	for in, want := range map[client.FlowNode]string{
-		{Col: client.ColAsk, Label: "Reviewer"}: "审查者",
+		{Col: client.ColAsk, Label: "Reviewer"}: "审查人",
 		{Col: client.ColAsk, Label: "lead"}:     "负责人",
 		{Col: client.ColAsk, Label: "后端"}:       "后端",
 		{Col: client.ColModel, Label: "lead"}:   "lead",

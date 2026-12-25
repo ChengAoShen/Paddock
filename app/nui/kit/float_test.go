@@ -3,6 +3,7 @@ package kit_test
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/nui/kit"
@@ -10,22 +11,26 @@ import (
 
 // popView is a column with a button at (x, y) opening a popover, and a
 // line of text under the button.
-func popView(open *bool, x, y float32, o kit.PopoverOpts) func(c *ui.Context) {
-	return func(c *ui.Context) {
-		ui.Column(c).FillWidth().FillHeight().Children(func() {
-			ui.Box(c).Height(y)
-			ui.Row(c).Children(func() {
-				ui.Box(c).Width(x)
-				b := ui.Button(c, "OPENER").Size(80, 28)
-				if b.Clicked() {
-					*open = !*open
-				}
-				kit.Popover(c, b, open, o, func() {
-					ui.Text(c, "POPBODY")
-					ui.Box(c).Height(120)
+func popView(open *ui.Signal[bool], x, y float32, o kit.PopoverOpts) func() {
+	return popViewAt(open, x, func() float32 { return y }, o)
+}
+
+func popViewAt(open *ui.Signal[bool], x float32, y func() float32, o kit.PopoverOpts) func() {
+	return func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Box().Style(s.Height(y), s.NoShrink(true))
+			ui.Row().Children(func() {
+				ui.Box().Style(s.Width(x))
+				b := ui.Button("OPENER").Style(s.Width(80), s.Height(28))
+				b.OnClick(func() {
+					open.Set(!open.Peek())
+				})
+				kit.Popover(b, open, o, func(func()) {
+					ui.Text("POPBODY")
+					ui.Box().Style(s.Height(120))
 				})
 			})
-			ui.Text(c, "UNDER")
+			ui.Text("UNDER")
 		})
 	}
 }
@@ -45,8 +50,8 @@ func inside(t *testing.T, r ui.Rect, w, h float32) {
 
 // Opening takes no room: what is under the anchor stays put (SPEC §0.3).
 func TestPopoverPushesNothingDown(t *testing.T) {
-	open := false
-	tt := ui.NewTester(popView(&open, 20, 40, kit.PopoverOpts{}), 600, 600)
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(popView(open, 20, 40, kit.PopoverOpts{}), 600, 600)
 	frames(tt)
 	before, ok := tt.Find("UNDER")
 	if !ok {
@@ -56,7 +61,7 @@ func TestPopoverPushesNothingDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames(tt)
-	if !open || !tt.HasText("POPBODY") {
+	if !open.Peek() || !tt.HasText("POPBODY") {
 		t.Fatal("the popover did not open")
 	}
 	after, _ := tt.Find("UNDER")
@@ -72,10 +77,10 @@ func TestPopoverPushesNothingDown(t *testing.T) {
 
 // With no room below, it goes above the anchor.
 func TestPopoverFlipsAbove(t *testing.T) {
-	open := false
-	tt := ui.NewTester(popView(&open, 20, 540, kit.PopoverOpts{}), 600, 600)
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(popView(open, 20, 540, kit.PopoverOpts{}), 600, 600)
 	frames(tt)
-	open = true
+	open.Set(true)
 	frames(tt)
 	anchor, _ := tt.Find("OPENER")
 	body, ok := tt.Find("POPBODY")
@@ -90,10 +95,10 @@ func TestPopoverFlipsAbove(t *testing.T) {
 
 // At the window's right edge it moves left to stay inside.
 func TestPopoverStaysInWindow(t *testing.T) {
-	open := false
-	tt := ui.NewTester(popView(&open, 500, 40, kit.PopoverOpts{Width: 290}), 600, 600)
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(popView(open, 500, 40, kit.PopoverOpts{Width: 290}), 600, 600)
 	frames(tt)
-	open = true
+	open.Set(true)
 	frames(tt)
 	body, ok := tt.Find("POPBODY")
 	if !ok {
@@ -108,10 +113,10 @@ func TestPopoverStaysInWindow(t *testing.T) {
 // Above and end-aligned (the conversation's ⋯ menu): its right edge on
 // the anchor's.
 func TestPopoverAboveEnd(t *testing.T) {
-	open := false
-	tt := ui.NewTester(popView(&open, 300, 400, kit.PopoverOpts{Side: kit.Above, Align: kit.AlignEnd, Width: 200}), 600, 600)
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(popView(open, 300, 400, kit.PopoverOpts{Side: ui.SideTop, Align: s.End, Width: 200}), 600, 600)
 	frames(tt)
-	open = true
+	open.Set(true)
 	frames(tt)
 	anchor, _ := tt.Find("OPENER")
 	body, ok := tt.Find("POPBODY")
@@ -128,19 +133,18 @@ func TestPopoverAboveEnd(t *testing.T) {
 
 // Scrolled out of the window, the anchor's popover closes.
 func TestPopoverClosesWhenAnchorGone(t *testing.T) {
-	open := false
-	y := float32(40)
-	view := func(c *ui.Context) { popView(&open, 20, y, kit.PopoverOpts{})(c) }
-	tt := ui.NewTester(view, 600, 600)
+	open := ui.NewSignal(false)
+	y := ui.NewSignal[float32](40)
+	tt := ui.NewTester(popViewAt(open, 20, y.Get, kit.PopoverOpts{}), 600, 600)
 	frames(tt)
-	open = true
+	open.Set(true)
 	frames(tt)
 	if !tt.HasText("POPBODY") {
 		t.Fatal("not open")
 	}
-	y = 2000
+	y.Set(2000)
 	frames(tt)
-	if open {
+	if open.Peek() {
 		t.Error("the anchor left the window, the popover stayed open")
 	}
 }
@@ -163,22 +167,27 @@ func TestQuotaLevel(t *testing.T) {
 	}
 }
 
-// Left open and built again later (its page was left and opened again),
-// a popover does not come back by itself.
-func TestPopoverClosesWhenAnchorNew(t *testing.T) {
-	open := true
-	tt := ui.NewTester(popView(&open, 20, 40, kit.PopoverOpts{}), 600, 600)
+// Left open as its page was left, a popover does not come back by itself:
+// its anchor went, and it closed.
+func TestPopoverClosesWithItsPage(t *testing.T) {
+	open, page := ui.NewSignal(false), ui.NewSignal(true)
+	tt := ui.NewTester(func() { ui.Show(page, popView(open, 20, 40, kit.PopoverOpts{})) }, 600, 600)
+	open.Set(true)
 	frames(tt)
-	if open || tt.HasText("POPBODY") {
-		t.Error("a popover open before its anchor was ever shown stayed open")
+	page.Set(false)
+	frames(tt)
+	page.Set(true)
+	frames(tt)
+	if open.Peek() || tt.HasText("POPBODY") {
+		t.Errorf("open %v after its page was left and opened again", open.Peek())
 	}
 }
 
 // On a phone a popover is a sheet from the bottom (SPEC §9): its body
 // sits in the window's lower part, across its width, not by the anchor.
 func TestPopoverIsASheetOnAPhone(t *testing.T) {
-	open := false
-	tt := ui.NewTester(popView(&open, 20, 40, kit.PopoverOpts{}), 390, 844)
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(popView(open, 20, 40, kit.PopoverOpts{}), 390, 844)
 	frames(tt)
 	if err := tt.Click("OPENER"); err != nil {
 		t.Fatal(err)
@@ -195,9 +204,9 @@ func TestPopoverIsASheetOnAPhone(t *testing.T) {
 
 // A drawer stands at the window's right edge (SPEC §5, §7), not its left.
 func TestDrawerAtRight(t *testing.T) {
-	open := true
-	tt := ui.NewTester(func(c *ui.Context) {
-		kit.Drawer(c, &open, "Drawer", func() { ui.Text(c, "inside") }, nil)
+	open := ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		kit.Drawer(open, "Drawer", func(func()) { ui.Text("inside") }, nil)
 	}, 1200, 800)
 	tt.Frame()
 	tt.Frame()

@@ -1,8 +1,6 @@
 package nui
 
 import (
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 )
 
@@ -13,7 +11,7 @@ import (
 // Routing page's groups, recent requests and flow as its ③ and ④ (0.0.22).
 
 // PartFunc draws a part of a page.
-type PartFunc func(c *ui.Context, p *Page, w *client.Workspace)
+type PartFunc func(p *Page, w *client.Workspace)
 
 var pageParts = map[string]PartFunc{}
 
@@ -21,11 +19,11 @@ var pageParts = map[string]PartFunc{}
 func RegisterPart(name string, f PartFunc) { pageParts[name] = f }
 
 // Part draws part name; it reports whether there is one.
-func Part(c *ui.Context, p *Page, w *client.Workspace, name string) bool {
+func Part(p *Page, w *client.Workspace, name string) bool {
 	f := pageParts[name]
 	if f == nil {
 		return false
 	}
-	f(c, p, w)
+	f(p, w)
 	return true
 }

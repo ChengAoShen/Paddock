@@ -1,6 +1,9 @@
 package agents
 
 import (
+	"context"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -48,44 +51,97 @@ func defaultModels(w *client.Workspace, id string, d client.AgentDefault) []clie
 	return client.OwnModels(w, id)
 }
 
-// routeChoice is the two ways a new session of agent id (not Claude Code
-// or Codex: they always go through the pool) can reach its models, with
-// one honest line under the one chosen: the quota pool, or direct on the
-// agent's own sign-in. On a phone it is one 44pt field, like the editor's
-// others.
-func routeChoice(c *ui.Context, p *nui.Page, w *client.Workspace, id string, cur client.AgentDefault, save func(func(*client.AgentDefault))) {
-	name := id
-	for _, pr := range w.Programs {
-		if pr.ID == id {
-			name = pr.Name
-		}
-	}
-	vendor := nui.VendorName(id, name)
-	opts := []nui.Option{{Value: wayDirect, Label: nui.T("Own sign-in")}, {Value: wayPool, Label: nui.T("Quota pool")}}
-	way := wayOf(cur, id)
-	col := ui.Column(c).Gap(4).MaxWidth(420)
-	if p.Phone {
-		col.WidthPercent(100).MaxWidth(1e5)
-	}
-	col.Children(func() {
-		var changed bool
-		if p.Phone {
-			changed = fit(p, nui.Dropdown(c, &way, opts, nui.DropdownOpts{Field: true})).Changed()
-		} else {
-			changed = nui.Seg(c, &way, opts).Label(nui.T("Models through")).Changed()
-		}
-		if changed {
-			save(func(d *client.AgentDefault) { setWay(d, id, way) })
-		}
-		nui.Faint(c, wayLine(way, vendor))
+// routeChoice is the two ways a new session of the program (not Claude
+// Code or Codex: they always go through the pool) can reach its models,
+// with one honest line under the one chosen: the quota pool, or direct on
+// the agent's own sign-in.
+func (d *panel) routeChoice() {
+	ui.Column().Style(s.Gap(4), s.MaxWidth(420)).Children(func() {
+		nui.Seg(d.way, wayOpts(), d.takeWay).Label(nui.T("Models through"))
+		nui.Faint(func() string { return wayLine(d.way()) })
 	})
 }
 
+func wayOpts() []nui.Option {
+	return []nui.Option{{Value: wayDirect, Label: nui.T("Own sign-in")}, {Value: wayPool, Label: nui.T("Quota pool")}}
+}
+
+func (d *panel) takeWay(way string) { d.save(func(x *client.AgentDefault) { setWay(x, d.pr.ID, way) }) }
+
+// way is how the program reaches its models.
+func (d *panel) way() string { return wayOf(d.cur(), d.pr.ID) }
+
 // wayLine says what a way means, honestly.
-func wayLine(way, vendor string) string {
-	switch way {
-	case wayDirect:
+func wayLine(way string) string {
+	if way == wayDirect {
 		return nui.T("Uses its own sign-in, not the pool")
 	}
 	return nui.T("Uses the pool, switching when an account runs out")
+}
+
+func setupKey(id string) string { return "agent-setup:" + id }
+
+// wiring says how a program other than Claude Code and Codex is wired: not
+// yet to the pool it is to use, or still to the pool it left (the 恢复 of
+// PLAN-0.0.23 A5, with what putting it back does); and Set up, the sheet
+// that wires it.
+func (d *panel) wiring() {
+	id, busy := d.pr.ID, ui.NewSignal(false)
+	at := nui.Load(d.p.Page, setupKey(id), func(ctx context.Context, src client.Source) (*client.AgentSetup, error) {
+		ops, ok := src.(client.LocalAgents)
+		if !ok {
+			return nil, client.ErrUnsupported
+		}
+		return ops.AgentSetup(ctx, id)
+	})
+	putBack := func() { // 恢复: Paddock's wiring of its settings put back
+		busy.Set(true)
+		d.failed.Set("")
+		d.p.App.DoErr(func(ctx context.Context, src client.Source) error {
+			ops, ok := src.(client.LocalAgents)
+			if !ok {
+				return client.ErrUnsupported
+			}
+			_, err := ops.SetUpAgent(ctx, id, "restore", "")
+			return err
+		}, func(err error) {
+			busy.Set(false)
+			if err != nil {
+				d.failed.Set(nui.ErrText(err))
+			}
+			d.p.App.Reload(setupKey(id))
+		})
+	}
+	left := func() bool { v := at.Value(); return v != nil && d.way() == wayDirect && v.Wired }
+	ui.Row().Style(s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
+		nui.ShownLine(func() string {
+			switch v := at.Value(); {
+			case v == nil:
+			case left():
+				return restoreLine(v.Restore)
+			case d.way() == wayPool && v.Wireable && !v.Gateway:
+				return nui.T("Not wired to the pool yet")
+			case d.way() == wayPool && !v.Wireable:
+				return v.Note
+			}
+			return ""
+		}, nil, s.FontSize(nui.FSXs), s.TextColor(nui.Tok().Text3))
+		ui.Show(left, func() {
+			fit(d.p, nui.Btn(nui.T("Put back"), "", nui.BtnDefault, nui.BtnSm)).Disabled(busy).OnClick(putBack)
+		})
+		fit(d.p, nui.Btn(nui.T("Set up"), "", nui.BtnDefault, nui.BtnSm)).OnClick(func() { openSetup(d.p.Page, d.pr, nil) })
+	})
+}
+
+// restoreLine is what putting a wiring back does, by AgentSetup.Restore.
+func restoreLine(state string) string {
+	switch state {
+	case "safe":
+		return nui.T("Its settings still point at the pool; putting them back restores them as they were")
+	case "changed":
+		return nui.T("Its settings still point at the pool and were changed since; only Paddock's part goes back")
+	case "incomplete":
+		return nui.T("Its settings still point at the pool; Paddock's record is incomplete, so only its part goes back")
+	}
+	return nui.T("Its settings still point at the pool")
 }

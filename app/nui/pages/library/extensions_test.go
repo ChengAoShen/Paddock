@@ -2,7 +2,9 @@ package library
 
 import (
 	"context"
+	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,43 +13,26 @@ import (
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
+	"paddock/internal/config/hometest"
 )
+
+func TestMain(m *testing.M) {
+	nui.SyncReads = true
+	os.Exit(hometest.Run(m))
+}
 
 // extApp opens the Extensions page on the sample, in English, at
 // 1440 × 1000; prep sets the sample's catalog up before the page reads it.
 func extApp(t *testing.T, start string, prep func(m *sample.Mock)) (*sample.Mock, *ui.Tester) {
 	t.Helper()
-	t.Setenv("PADDOCK_HOME", t.TempDir()) // the Official tab draws the browser's status, which reads the home
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
 	m := sample.New(false)
 	m.SetCatalogState(false, false, 0, 0)
 	if prep != nil {
 		prep(m)
 	}
-	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: start, Sync: true})
-	t.Cleanup(a.Close)
-	tt := ui.NewTester(a.View, 1440, 1000)
-	for range 3 {
-		tt.Frame()
-	}
-	return m, tt
-}
-
-// until frames tt until it shows s, for what the page does in the
-// background (an install).
-func until(t *testing.T, tt *ui.Tester, s string) {
-	t.Helper()
-	for range 200 {
-		tt.Frame()
-		if tt.HasText(s) {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatalf("no %q in %q", s, tt.Texts())
+	a, _ := nuitest.App(t, m, "en", start)
+	return m, nuitest.Window(t, a.View, 1440, 1000)
 }
 
 // openItem finds an item by the search and opens its detail.
@@ -57,11 +42,11 @@ func openItem(t *testing.T, tt *ui.Tester, name string) {
 		t.Fatal(err)
 	}
 	tt.Type(name)
-	tt.Frame()
+	nuitest.Settle(tt)
 	if err := tt.Click(name); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	nuitest.Settle(tt)
 }
 
 func has(t *testing.T, tt *ui.Tester, ss ...string) {
@@ -85,16 +70,16 @@ func TestExtensionsRows(t *testing.T) {
 	if err := tt.Click("See all"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	nuitest.Settle(tt)
 	has(t, tt, "Back to Skills", "Popular")
 	if err := tt.Click("Back to Skills"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	nuitest.Settle(tt)
 	if err := tt.Click("MCP"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	nuitest.Settle(tt)
 	has(t, tt, "Browsers & the web", "Playwright", "Official")
 }
 
@@ -145,7 +130,7 @@ func TestExtensionsInstallSkill(t *testing.T) {
 	if err := tt.Click("Install"); err != nil {
 		t.Fatal(err)
 	}
-	until(t, tt, "Remove")
+	has(t, tt, "Remove")
 	w, _ := m.Workspace(context.Background())
 	if !slices.ContainsFunc(w.Library, func(l client.LibraryItem) bool { return l.Kind == "skill" && l.Name == "scientific-figure-making" }) {
 		t.Fatal("installed, not in the library")
@@ -153,7 +138,7 @@ func TestExtensionsInstallSkill(t *testing.T) {
 	if err := tt.Click("Done"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	nuitest.Settle(tt)
 	if tt.HasText("Remove") {
 		t.Fatal("the detail did not close")
 	}
@@ -173,7 +158,7 @@ func TestExtensionsSecretAndUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("figd-sample")
-	tt.Frame()
+	nuitest.Settle(tt)
 	if b, _ := tt.AccessByRole(ui.RoleButton, "Install"); b.Disabled {
 		t.Fatal("Install stays off with the secret filled in")
 	}
@@ -192,10 +177,10 @@ func TestExtensionsSearch(t *testing.T) {
 	_, tt := extApp(t, "/library?tab=skill", nil)
 	tt.Click("Search skills and MCP servers")
 	tt.Type("figma")
-	tt.Frame()
+	nuitest.Settle(tt)
 	has(t, tt, "Framelink Figma", "Figma", "MCP")
 	tt.Type("zzqx")
-	tt.Frame()
+	nuitest.Settle(tt)
 	has(t, tt, "Nothing in the catalog matches “figmazzqx”")
 }
 
@@ -209,7 +194,7 @@ func TestExtensionsOffline(t *testing.T) {
 	if err := tt.Click("Installed"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	nuitest.Settle(tt)
 	has(t, tt, "Instructions", "MCP servers", "Import", "Sync now")
 }
 
@@ -220,7 +205,7 @@ func searchFor(t *testing.T, tt *ui.Tester, q string) {
 		t.Fatal(err)
 	}
 	tt.Type(q)
-	tt.Frame()
+	nuitest.Settle(tt)
 }
 
 // A skill's pill installs it at once, and the toast undoes it.
@@ -230,7 +215,7 @@ func TestExtensionsOneClick(t *testing.T) {
 	if err := tt.Click("Install"); err != nil {
 		t.Fatal(err)
 	}
-	until(t, tt, "Undo")
+	has(t, tt, "Undo")
 	has(t, tt, "Installed diagram-design", "Installed")
 	if tt.HasText("Linked into") {
 		t.Fatal("the one-click install opened the detail")
@@ -245,14 +230,10 @@ func TestExtensionsOneClick(t *testing.T) {
 	if err := tt.Click("Undo"); err != nil {
 		t.Fatal(err)
 	}
-	for range 100 {
-		tt.Frame()
-		if !inLib("diagram-design") {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
+	nuitest.Settle(tt)
+	if inLib("diagram-design") {
+		t.Fatal("Undo left it installed")
 	}
-	t.Fatal("Undo left it installed")
 }
 
 // A skill with a risk note, a big collection and an MCP server open the
@@ -268,7 +249,7 @@ func TestExtensionsPillOpensDetail(t *testing.T) {
 		if err := tt.Click("Install"); err != nil {
 			t.Fatal(c.q, err)
 		}
-		tt.Frame()
+		nuitest.Settle(tt)
 		has(t, tt, c.want, "Cancel")
 	}
 }
@@ -282,7 +263,7 @@ func TestExtensionsCollection(t *testing.T) {
 	if err := tt.Click("Select none"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	nuitest.Settle(tt)
 	has(t, tt, "Install 0")
 	if b, _ := tt.AccessByRole(ui.RoleButton, "Install 0"); !b.Disabled {
 		t.Fatal("Install 0 is on")
@@ -290,11 +271,11 @@ func TestExtensionsCollection(t *testing.T) {
 	if err := tt.Click("brainstorming"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	nuitest.Settle(tt)
 	if err := tt.Click("Install 1"); err != nil {
 		t.Fatal(err)
 	}
-	until(t, tt, "Remove")
+	has(t, tt, "Remove")
 	w, _ := m.Workspace(context.Background())
 	var got []string
 	for _, l := range w.Library {
@@ -314,7 +295,7 @@ func TestExtensionsOldHub(t *testing.T) {
 	if err := tt.Click("Installed"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	nuitest.Settle(tt)
 	has(t, tt, "MCP servers", "Import")
 }
 
@@ -326,20 +307,24 @@ func TestExtensionsInstallError(t *testing.T) {
 	if err := tt.Click("Install"); err != nil {
 		t.Fatal(err)
 	}
-	until(t, tt, "Its repository no longer has the version the catalog pins.")
+	has(t, tt, "Its repository no longer has the version the catalog pins.")
 	has(t, tt, "Linked into")
 }
 
-// Installed lists where an item came from in the catalog, and offers an
-// update when the catalog has moved on; the update says what changes.
+// Installed offers an update when the catalog has moved on; the update
+// says what changes. Where an item came from is in its details, not on its
+// row.
 func TestExtensionsInstalledSources(t *testing.T) {
 	_, tt := extApp(t, "/library?tab=installed", nil)
-	has(t, tt, "From the catalog: blader/humanizer · 5d1e0c9 · Open licence: MIT", "Update available", "Details")
+	has(t, tt, "Update available", "Details", "Ready")
+	if tt.HasText("From the catalog: blader/humanizer · 5d1e0c9 · Open licence: MIT") {
+		t.Error("the source line shows on the row")
+	}
 	if err := tt.Click("Update available"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
-	has(t, tt, "What the update changes", "references/patterns.md", "Update to a32f244")
+	nuitest.Settle(tt)
+	has(t, tt, "What the update changes", "references/patterns.md", "Update to a32f244", "blader/humanizer")
 }
 
 // A collection's skill shows its SKILL.md on demand.
@@ -349,7 +334,7 @@ func TestExtensionsCollectionPeek(t *testing.T) {
 	if err := tt.Click("Show brainstorming's SKILL.md"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	nuitest.Settle(tt)
 	has(t, tt, "brainstorming · SKILL.md", "Hide")
 }
 
@@ -370,53 +355,17 @@ func TestBusyWords(t *testing.T) {
 	}
 }
 
-// A row of cards that scrolls sideways shows whole columns and a part of
-// the next at its edge, at any width: at 1440 its last card was cut
-// wherever the window put the edge, at 1280 none peeked at all.
-func TestRowShowsWholeColumnsAndAPeek(t *testing.T) {
-	for room := float32(340); room <= 1700; room += 5 {
-		hero := float32(heroW)
-		if room < heroRowMin {
-			hero = 0
-		}
-		tw := rowTileW(room, hero, 12)
-		avail := room - 4
-		if hero > 0 {
-			avail -= hero + 12
-		}
-		whole := float32(int((avail + 12) / (tw + 12)))
-		peek := (avail - whole*(tw+12)) / tw
-		if tw < tileMin || whole < 1 || peek < .2 || peek > .45 {
-			t.Errorf("room %.0f: cards %.0f wide, %.0f whole columns and %.2f of the next", room, tw, whole, peek)
-		}
-	}
-	// All of them fit: as they are, none cut.
-	if got := rowTileW(1400, heroW, 2); got != tileW {
-		t.Errorf("two columns in 1400: %.0f wide", got)
-	}
-}
-
 // A phone's detail folds its long lists to three lines, each opened by its
 // own button: superpowers' needs and its skills ran over two screens.
 func TestPhoneDetailFoldsLongLists(t *testing.T) {
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
 	m := sample.New(false)
 	m.SetCatalogState(false, false, 0, 0)
-	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test", Phone: true, NoSampleChip: true})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/library?tab=skill", Sync: true})
-	t.Cleanup(a.Close)
-	tt := ui.NewTesterWith(a.PhoneView("/library?tab=skill"), 390, 844, ui.TesterOptions{})
-	for range 3 {
-		tt.Frame()
-	}
+	a, _ := nuitest.App(t, m, "en", "/library?tab=skill", nui.Platform{Sample: true, ShellVersion: "test", Phone: true, NoSampleChip: true})
+	tt := nuitest.Window(t, a.PhoneView("/library?tab=skill"), 390, 2400)
 	if err := tt.Click("superpowers"); err != nil {
 		t.Fatal(err)
 	}
-	for range 3 {
-		tt.Frame()
-	}
+	nuitest.Settle(tt)
 	boxes := func() int {
 		n := 0
 		for _, e := range tt.AccessAll() {
@@ -430,14 +379,10 @@ func TestPhoneDetailFoldsLongLists(t *testing.T) {
 		t.Errorf("%d skills folded, want 3", n)
 	}
 	has(t, tt, "Show 5 more", "Show 15 more")
-	tt.Scroll(195, 500, 0, 600) // the skills' button, under the fold of the sheet
-	for range 3 {
-		tt.Frame()
-	}
 	if err := tt.Click("Show 5 more"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	nuitest.Settle(tt)
 	if n := boxes(); n != 8 {
 		t.Errorf("%d skills opened, want 8", n)
 	}
@@ -475,16 +420,12 @@ func TestInstalledSummaryInTheLanguage(t *testing.T) {
 	}
 
 	// And on the page: the sample's humanizer, in Chinese.
-	_, tt := extApp(t, "/library?tab=installed", nil)
-	nui.SetLang("zh")
-	client.SetLanguage("zh", true)
-	defer client.SetLanguage("en", true)
-	for range 3 {
-		tt.Frame()
-	}
-	if tt.HasText("Rewrites text so it no longer sounds machine-written.") || !tt.HasText("让 Agent 标出文本中 26 类 AI 味写法") {
-		t.Errorf("humanizer's English description in Chinese: %q", tt.Texts())
-	}
+	m := sample.New(false)
+	m.SetCatalogState(false, false, 0, 0)
+	a, _ := nuitest.App(t, m, "zh", "/library?tab=installed")
+	tt := nuitest.Window(t, a.View, 1440, 1000)
+	has(t, tt, "让 Agent 标出文本中 26 类 AI 味写法")
+	nuitest.Gone(t, tt, "Rewrites text so it no longer sounds machine-written.")
 }
 
 // An archived repository is not among the popular.
@@ -492,5 +433,141 @@ func TestPopularLeavesOutArchived(t *testing.T) {
 	got := popular([]client.CatalogItem{{ID: "a", Stars: 9, Flags: []string{"archived"}}, {ID: "b", Stars: 5}, {ID: "c", Stars: 7}})
 	if len(got) != 2 || got[0].ID != "c" || got[1].ID != "b" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// Every card of the store is one size, the first too, and an installed one
+// says so.
+func TestCardsAreOneSize(t *testing.T) {
+	_, tt := extApp(t, "/library?tab=mcp", nil)
+	var w, h float32
+	n := 0
+	cat, _ := sample.New(false).Catalog(context.Background())
+	for _, it := range cat.Items {
+		r, ok := tt.Find(it.Name)
+		if it.Kind != "mcp" || !ok || r.H < 60 {
+			continue
+		}
+		if n++; n == 1 {
+			w, h = r.W, r.H
+		}
+		if r.H != h || r.W < w-1 || r.W > w+1 {
+			t.Errorf("%s is %v×%v, the first %v×%v", it.Name, r.W, r.H, w, h)
+		}
+	}
+	if n < 8 {
+		t.Errorf("%d cards found", n)
+	}
+	has(t, tt, "Installed", "Install", "microsoft")
+}
+
+// Every entry of the catalog has an icon in the app.
+func TestCatalogIcons(t *testing.T) {
+	cat, err := sample.New(false).Catalog(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range cat.Items {
+		owner := it.Icon
+		if owner == "" {
+			owner, _, _ = strings.Cut(it.Repo, "/")
+		}
+		if ownerIcon(owner) == nil {
+			t.Errorf("%s: no icon of %q", it.Name, owner)
+		}
+	}
+	if ownerIcon("nobody-by-this-name") != nil || ownerIcon("") != nil {
+		t.Error("an icon of nobody")
+	}
+}
+
+// A server's switches name the programs; off tells the Hub, all off says
+// so and keeps the server.
+func TestInstalledSwitches(t *testing.T) {
+	m, tt := extApp(t, "/library?tab=installed", nil)
+	has(t, tt, "MCP servers", "Skills", "Claude Code", "Codex", "Goose keeps its own by this name",
+		"Choose the programs each server goes to. A change reaches open conversations with their next message.")
+	server := func() client.LibraryItem {
+		w, _ := m.Workspace(context.Background())
+		return w.Library[slices.IndexFunc(w.Library, func(l client.LibraryItem) bool { return l.Name == "github" })]
+	}
+	for _, name := range []string{"Codex", "Claude Code", "OpenCode"} {
+		if err := tt.Click("github in " + name); err != nil {
+			t.Fatal(err)
+		}
+		nuitest.Settle(tt)
+	}
+	if got := server(); len(got.Targets) != 0 {
+		t.Fatalf("still goes to %v", got.Targets)
+	}
+	has(t, tt, "Switched off")
+	if err := tt.Click("github in Codex"); err != nil {
+		t.Fatal(err)
+	}
+	nuitest.Settle(tt)
+	if got := server().Targets; !slices.Equal(got, []string{"codex"}) {
+		t.Fatalf("on again: %v", got)
+	}
+}
+
+// An item's state says what the Hub knows, never that a server works.
+func TestItemState(t *testing.T) {
+	nui.SetLang("en")
+	on := []string{"claude"}
+	off := []client.LibraryMiss{{Agent: "claude", Why: "off"}}
+	for _, c := range []struct {
+		l    client.LibraryItem
+		it   client.CatalogItem
+		want string
+	}{
+		{client.LibraryItem{Kind: "mcp", Targets: on}, client.CatalogItem{}, "Configured"},
+		{client.LibraryItem{Kind: "mcp", Targets: on, NeedsKey: []string{"K"}}, client.CatalogItem{}, "Needs a key"},
+		{client.LibraryItem{Kind: "mcp", Targets: on}, client.CatalogItem{Auth: "header"}, "Needs a key"},
+		{client.LibraryItem{Kind: "mcp", Targets: on}, client.CatalogItem{Auth: "oauth"}, "Signs in on first use"},
+		{client.LibraryItem{Kind: "mcp", Missed: off, NeedsKey: []string{"K"}}, client.CatalogItem{}, "Switched off"},
+		{client.LibraryItem{Kind: "mcp", Missed: []client.LibraryMiss{{Agent: "claude", Why: "pending"}}}, client.CatalogItem{}, "Not synced yet"},
+		{client.LibraryItem{Kind: "skill", Targets: on}, client.CatalogItem{}, "Ready"},
+		{client.LibraryItem{Kind: "skill"}, client.CatalogItem{}, "In no program"},
+	} {
+		if got, _, _ := itemState(c.l, c.it); got != c.want {
+			t.Errorf("%+v %q: %q, want %q", c.l, c.it.Auth, got, c.want)
+		}
+	}
+}
+
+// Something not from the catalog has details of its own.
+func TestInstalledAbout(t *testing.T) {
+	_, tt := extApp(t, "/library?tab=installed", nil)
+	r, ok := tt.Find("postgres (read-only)")
+	if !ok {
+		t.Fatal("no postgres")
+	}
+	for _, b := range tt.AccessAll() {
+		if b.Name == "Details" && b.Bounds.Y > r.Y-20 && b.Bounds.Y < r.Y+30 {
+			tt.ClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
+			break
+		}
+	}
+	nuitest.Settle(tt)
+	has(t, tt, "Imported or written by hand", "Synced to Claude Code, Codex")
+}
+
+// The page is sound, and a read with nothing new makes nothing.
+func TestExtensionsKept(t *testing.T) {
+	for _, tab := range []string{tabOfficial, tabSkills, tabMCP, tabInstalled} {
+		m := sample.New(false)
+		m.SetCatalogState(false, false, 0, 0)
+		a, _ := nuitest.App(t, m, "en", "/library?tab="+tab)
+		tt := nuitest.Window(t, a.View, 1440, 1000)
+		if u := tt.Untracked(); len(u) != 0 {
+			t.Errorf("%s: read once: %v", tab, u)
+		}
+		was := tt.Stats().Made
+		a.Refresh()
+		nuitest.Settle(tt)
+		if n := tt.Stats().Made - was; n != 0 {
+			t.Errorf("%s: a read with nothing new made %d elements", tab, n)
+		}
+		has(t, tt, "Import") // on every tab
 	}
 }

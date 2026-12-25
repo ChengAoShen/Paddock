@@ -7,6 +7,7 @@ import (
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // emptyAdd is a Hub whose AddAgent answers with no id and no error.
@@ -19,10 +20,7 @@ func (emptyAdd) AddAgent(context.Context, string, client.AddAgentInput) (string,
 // An agent added with no id answered is an error, not a conversation to
 // open at "/session/".
 func TestAddUnderEmptyIDIsError(t *testing.T) {
-	nui.SetLang("en")
-	b := nui.NewSourceBackend(emptyAdd{sample.New(false)}, nui.Platform{Sample: true, ShellVersion: "test"})
-	a := nui.New(b, nui.Options{Start: "/settings", Sync: true})
-	t.Cleanup(func() { a.Close(); b.Close() })
+	a, _ := nuitest.App(t, emptyAdd{sample.New(false)}, "en", "/settings")
 	called := false
 	var gotErr error
 	AddUnder(a, "a-backend", client.Member{Program: "codex"}, "write tests", func(id string, err error) {
@@ -36,10 +34,11 @@ func TestAddUnderEmptyIDIsError(t *testing.T) {
 	}
 
 	// The menu's form keeps it as an error and goes nowhere.
-	s := &Menu{open: true}
-	s.done(&nui.Page{App: a, Router: a.Router}, "", gotErr)
-	if s.err == "" || !s.open || a.Router.Path() != "/settings" {
-		t.Fatalf("err %q open %v path %q", s.err, s.open, a.Router.Path())
+	closed := false
+	m := newMenu(pageOf(t, a), nui.NewAt{Parent: "a-backend"}, Hooks{}, func() { closed = true })
+	m.started("", gotErr)
+	if m.err.Peek() == "" || closed || a.Router.Path() != "/settings" {
+		t.Fatalf("err %q closed %v path %q", m.err.Peek(), closed, a.Router.Path())
 	}
 }
 
@@ -54,10 +53,7 @@ func (noLead) CreateTask(context.Context, client.NewTask) (*client.Task, error) 
 // overview's line keeps what was typed), not a silent nothing or a jump
 // to "/session/".
 func TestStartConversationNoLeadIsError(t *testing.T) {
-	nui.SetLang("en")
-	b := nui.NewSourceBackend(noLead{sample.New(false)}, nui.Platform{Sample: true, ShellVersion: "test"})
-	a := nui.New(b, nui.Options{Start: "/home", Sync: true})
-	t.Cleanup(func() { a.Close(); b.Close() })
+	a, _ := nuitest.App(t, noLead{sample.New(false)}, "en", "/home")
 	called := false
 	var gotErr error
 	StartConversation(a, DefaultProject(a.Workspace()), "", "hi", func(id string, err error) {

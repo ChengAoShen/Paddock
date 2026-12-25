@@ -17,7 +17,7 @@ import (
 // shows; "" for none.
 func subColumnOf(a *nui.App) string {
 	w := a.Workspace()
-	for _, id := range columnsOf(a).ids {
+	for _, id := range columnsOf(a).ids.Peek() {
 		if p, _, ok := parseSubColumn(id); ok {
 			return p
 		}
@@ -39,13 +39,13 @@ func subColumnOf(a *nui.App) string {
 // not know falls back to the parent.
 func TestOpenAgentSubAgentRecord(t *testing.T) {
 	a, _ := newApp(t, "/board", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	frames(tt, 2)
 	nui.OpenAgentID(a, "a-explore", false)
 	frames(tt, 4)
 	cs := columnsOf(a)
-	if len(cs.ids) != 2 || cs.ids[0] != "a-lead" || cs.ids[1] != "a-explore" {
-		t.Fatalf("columns %v, want a-lead and Explore's conversation", cs.ids)
+	if len(cs.ids.Peek()) != 2 || cs.ids.Peek()[0] != "a-lead" || cs.ids.Peek()[1] != "a-explore" {
+		t.Fatalf("columns %v, want a-lead and Explore's conversation", cs.ids.Peek())
 	}
 	if !tt.HasText("Opened by Coordinator · read-only") {
 		t.Errorf("no conversation shown: %q", tt.Texts())
@@ -53,7 +53,7 @@ func TestOpenAgentSubAgentRecord(t *testing.T) {
 
 	// Not known: the parent opens, as before.
 	b, _ := newApp(t, "/board", false)
-	bt := ui.NewTester(b.View, 1440, 900)
+	bt := window(t, b.View, 1440, 900)
 	frames(bt, 2)
 	nui.OpenAgent(b, client.Agent{ID: "a-lead:gone", ParentID: "a-lead", Role: client.RoleSubagent}, false)
 	frames(bt, 4)
@@ -67,7 +67,7 @@ func TestOpenAgentSubAgentRecord(t *testing.T) {
 func TestPaletteSubAgentsAndEnded(t *testing.T) {
 	ended := func(m *sample.Mock) client.Source { return endedSubs{m} }
 	a, _ := newAppOn(t, ended, "/board", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	frames(tt, 2)
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
@@ -78,7 +78,7 @@ func TestPaletteSubAgentsAndEnded(t *testing.T) {
 	}
 	frames(tt, 4)
 	if subColumnOf(a) != "a-lead" {
-		t.Fatalf("⌘K did not open its conversation: %v", columnsOf(a).ids)
+		t.Fatalf("⌘K did not open its conversation: %v", columnsOf(a).ids.Peek())
 	}
 
 	tt.Key(ui.Cmd, ui.KeyK)

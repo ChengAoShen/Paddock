@@ -3,10 +3,10 @@ package plan
 import (
 	"cmp"
 	"fmt"
-	"slices"
-	"strings"
+	"reflect"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -14,369 +14,204 @@ import (
 	"paddock/app/nui/kit"
 )
 
-// Days is how many days the calendar shows: today and the next 7.
-const Days = 8
-
-// Item is one thing on the calendar: when, what, where it comes from,
-// and what opens it.
-type Item struct {
-	At     time.Time
-	Kind   kit.PlanKind
-	Title  string
-	Source string // the line under the title ("" none)
-	// What it is: an event's id (EventID), a rule's (RuleID), or the
-	// accounts a quota reset is of (Accounts).
-	EventID, RuleID string
-	Accounts        []string
-	Overdue         bool // an unfinished event whose deadline passed
+// dayRow is a day of the calendar with what is on it, or (label) the days
+// with nothing, one line for several in a row.
+type dayRow struct {
+	label string
+	today bool
+	name  string // "Today · Sunday"
+	date  string // "12/24"
+	items []Item
 }
 
-// Items are what the calendar shows from now on, by time, in the days
-// [today, today+days): the events' deadlines (an unfinished one whose
-// deadline passed is put at the start of today), the planned start of
-// work not started yet, quota windows resetting (accounts resetting at
-// the same time make one item) and the rules' next runs (a rule an event
-// has is the event's). later counts the deadlines after the last day.
-// The overview's 计划 widget reads the same list.
-func Items(w *client.Workspace, rules []client.AutoRule, now time.Time, days int) (items []Item, later int) {
-	now = now.Local()
-	from := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	to := from.AddDate(0, 0, days)
-	in := func(t time.Time) bool { return !t.IsZero() && !t.Before(from) && t.Before(to) }
-	project := func(id string) string {
-		for _, p := range w.Projects {
-			if p.ID == id {
-				return cmp.Or(p.Name, p.ID)
-			}
+// week is the calendar as it shows: its rows and how many deadlines come
+// after the last day.
+type week struct {
+	rows  []dayRow
+	later string
+}
+
+func weekOf(w *client.Workspace, rules []client.AutoRule, now time.Time) week {
+	items, later := Items(w, rules, now, Days)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
+	date := func(d time.Time) string { return fmt.Sprintf("%d/%d", int(d.Month()), d.Day()) }
+	var out week
+	first, last := -1, -1 // the days with nothing going on now
+	flush := func() {
+		if first < 0 {
+			return
 		}
-		return id
+		a, b := dayLabel(today.AddDate(0, 0, first), today), dayLabel(today.AddDate(0, 0, last), today)
+		label := nui.T("{0}: nothing planned", a)
+		if last > first {
+			label = nui.T("{0} – {1}: nothing planned", a, b)
+		}
+		out.rows = append(out.rows, dayRow{label: label})
+		first = -1
 	}
-	ruleOfEvent := map[string]bool{}
-	for _, e := range w.Events {
-		if e.RuleID != "" {
-			ruleOfEvent[e.RuleID] = true
-		}
-		open := e.Status != "done"
-		// An event for an agent that is there says which (red when gone).
-		who := func(src string) string {
-			if e.SessionID == "" {
-				return src
+	for d := range Days {
+		from, to := today.AddDate(0, 0, d), today.AddDate(0, 0, d+1)
+		row := dayRow{today: d == 0, name: dayLabel(from, today), date: date(from)}
+		for _, it := range items {
+			if !it.At.Before(from) && it.At.Before(to) {
+				row.items = append(row.items, it)
 			}
-			name, _, gone := targetName(w, e.SessionID)
-			if gone {
-				name = nui.T("The target agent no longer exists")
+		}
+		if len(row.items) == 0 && d > 0 {
+			if first < 0 {
+				first = d
 			}
-			return strings.Trim(src+" · → "+name, " ·")
-		}
-		switch {
-		case in(e.DeadlineAt):
-			items = append(items, Item{At: e.DeadlineAt, Kind: kit.PlanDeadline, Title: nui.T("Due: {0}", e.Title), Source: who(project(e.ProjectID)), EventID: e.ID})
-		case open && !e.DeadlineAt.IsZero() && e.DeadlineAt.Before(from):
-			items = append(items, Item{At: from, Kind: kit.PlanDeadline, Title: nui.T("Due: {0}", e.Title),
-				Source: nui.T("Overdue since {0}", nui.RunTime(e.DeadlineAt, true)), EventID: e.ID, Overdue: true})
-		case open && !e.DeadlineAt.IsZero():
-			later++
-		}
-		if e.Status == "pending" && in(e.PlannedStart) && e.PlannedStart.After(now) {
-			src := project(e.ProjectID)
-			if e.StartPolicy == "when_quota" {
-				src = strings.Trim(src+" · "+nui.T("when quota is there"), " ·")
-			}
-			items = append(items, Item{At: e.PlannedStart, Kind: kit.PlanScheduled, Title: nui.T("Start: {0}", e.Title), Source: who(src), EventID: e.ID})
-		}
-	}
-	names := map[string]bool{}
-	for _, r := range rules {
-		names[r.Name] = true
-		if r.Disabled || r.Ended != "" || ruleOfEvent[r.ID] || !in(r.NextRun) || r.NextRun.Before(now) {
+			last = d
 			continue
 		}
-		kind := kit.PlanEvent
-		if r.When.Kind == client.WhenSchedule || r.When.Kind == client.WhenDeadline {
-			kind = kit.PlanScheduled
-		}
-		items = append(items, Item{At: r.NextRun, Kind: kind, Title: nui.T(cmp.Or(r.Name, WhatText(r.What))),
-			Source: nui.T("Rule · {0}", WhereText(w, r.Where)), RuleID: r.ID})
+		flush()
+		out.rows = append(out.rows, row)
 	}
-	// Schedules the Hub keeps apart from the rules (loops, pipelines),
-	// those not a rule's too.
-	for _, f := range w.Workflows {
-		if f.Disabled || f.Paused || names[f.Title] || !in(f.NextRun) || f.NextRun.Before(now) {
-			continue
-		}
-		items = append(items, Item{At: f.NextRun, Kind: kit.PlanScheduled, Title: nui.T(f.Title), Source: nui.T("Scheduled")})
+	flush()
+	if later > 0 {
+		out.later = nui.T("{0} more deadline(s) after {1}", later, date(today.AddDate(0, 0, Days-1)))
 	}
-	// Quota resets: accounts resetting the same minute are one item.
-	type reset struct {
-		at   time.Time
-		kind string
-	}
-	var order []reset
-	by := map[reset][]string{}
-	for _, a := range w.Accounts {
-		for _, q := range a.Windows {
-			if q.Kind == "balance" || !in(q.ResetAt) || !q.ResetAt.After(now) {
-				continue
-			}
-			k := reset{q.ResetAt.Truncate(time.Minute), q.Kind}
-			if _, ok := by[k]; !ok {
-				order = append(order, k)
-			}
-			by[k] = append(by[k], cmp.Or(a.Label, a.ID))
-		}
-	}
-	waiting := 0
-	for _, e := range w.Events {
-		if e.Status == "pending" && e.StartPolicy == "when_quota" {
-			waiting++
-		}
-	}
-	for _, k := range order {
-		accts := by[k]
-		who := accts[0]
-		if len(accts) > 1 {
-			who = nui.T("{0} and {1} more", accts[0], len(accts)-1)
-		}
-		src := ""
-		if waiting > 0 {
-			src = nui.T("{0} waiting to start", waiting)
-		}
-		items = append(items, Item{At: k.at, Kind: kit.PlanQuota, Title: nui.T("{0}: {1} quota resets", who, windowName(k.kind)), Source: src, Accounts: accts})
-	}
-	slices.SortStableFunc(items, func(a, b Item) int {
-		if a.Overdue != b.Overdue {
-			if a.Overdue {
-				return -1
-			}
-			return 1
-		}
-		return a.At.Compare(b.At)
-	})
-	return items, later
-}
-
-// windowName is a quota window's kind in words.
-func windowName(kind string) string {
-	switch kind {
-	case "5h":
-		return nui.T("5-hour")
-	case "day":
-		return nui.T("daily")
-	case "week":
-		return nui.T("weekly")
-	case "month":
-		return nui.T("monthly")
-	}
-	return kind
-}
-
-// kindName is an item's kind on its chip (the desktop's).
-func kindName(k kit.PlanKind) string {
-	switch k {
-	case kit.PlanDeadline:
-		return nui.T("Deadline")
-	case kit.PlanQuota:
-		return nui.T("Quota")
-	case kit.PlanEvent:
-		return nui.T("Event")
-	}
-	return nui.T("Scheduled")
-}
-
-// dayName is a day's name on the calendar: 今天 · 周六, 明天 · 周日, 周一…
-func dayLabel(day, today time.Time) string {
-	wd := weekday(day)
-	switch int(day.Sub(today).Hours()+12) / 24 {
-	case 0:
-		return nui.T("Today · {0}", wd)
-	case 1:
-		return nui.T("Tomorrow · {0}", wd)
-	}
-	return wd
-}
-
-// weekday is a day's name: 周一, Monday.
-func weekday(d time.Time) string {
-	if nui.Lang() == "zh" {
-		return [7]string{"周日", "周一", "周二", "周三", "周四", "周五", "周六"}[d.Weekday()]
-	}
-	return d.Weekday().String()
+	return out
 }
 
 // calendar is today and the next 7 days; days with nothing fold into one
 // line, as do several in a row.
-func calendar(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, rules []client.AutoRule) {
-	k := nui.Tok(c)
-	now := time.Now()
-	items, later := Items(w, rules, now, Days)
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
-	byDay := make([][]Item, Days)
-	for _, it := range items {
-		d := int(it.At.Local().Sub(today).Hours()) / 24
-		if d >= 0 && d < Days {
-			byDay[d] = append(byDay[d], it)
-		}
-	}
-	var empty []int
-	date := func(d time.Time) string { return fmt.Sprintf("%d/%d", int(d.Month()), d.Day()) }
-	flush := func(out func(label string)) {
-		if len(empty) == 0 {
-			return
-		}
-		first, last := today.AddDate(0, 0, empty[0]), today.AddDate(0, 0, empty[len(empty)-1])
-		label := nui.T("{0}: nothing planned", dayLabel(first, today))
-		if len(empty) > 1 {
-			label = nui.T("{0} – {1}: nothing planned", dayLabel(first, today), dayLabel(last, today))
-		}
-		out(label)
-		empty = nil
-	}
-	open := func(it Item) {
-		switch {
-		case it.EventID != "":
-			if i := eventIndex(w, it.EventID); i >= 0 {
-				st.dr = eventDrawer(w.Events[i])
-			}
-		case it.RuleID != "":
-			for _, r := range rules {
-				if r.ID == it.RuleID {
-					st.dr = ruleDrawer(w, r)
-				}
-			}
-		case len(it.Accounts) > 0:
-			st.dr = quotaDrawer(it)
-		}
-	}
-	laterLine := func() {
-		if later > 0 {
-			nui.Faint(c, nui.T("{0} more deadline(s) after {1}", later, date(today.AddDate(0, 0, Days-1)))).Padding(4, 4)
-		}
+func (p *page) calendar() {
+	k := nui.Tok()
+	wk := ui.NewMemoFunc(func() week { return weekOf(p.Workspace(), loaded(p.rules), time.Now()) },
+		func(a, b week) bool { return reflect.DeepEqual(a, b) })
+	rows := func() []dayRow { return wk.Get().rows }
+	key := func(r dayRow) string { return fmt.Sprintf("%+v", r) } // a day is made again as what is on it changes
+	later := func() {
+		nui.ShownLine(func() string { return wk.Get().later }, nil, s.FontSize(nui.FSXs), s.TextColor(k.Text3), s.Padding(4))
 	}
 	if p.Phone {
-		ui.Column(c).Gap(6).Children(func() {
-			emptyLine := func(label string) {
-				ui.Text(c, label).FontSize(nui.FSXs).TextColor(k.Text3).Padding(8, 4, 0, 4)
-			}
-			for d := range Days {
-				if len(byDay[d]) == 0 && d > 0 {
-					empty = append(empty, d)
-					continue
-				}
-				flush(emptyLine)
-				day := today.AddDate(0, 0, d)
-				sub := ui.Text(c, dayLabel(day, today)+" · "+date(day)).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text3).Padding(10, 4, 2, 4)
-				if d == 0 {
-					sub.TextColor(k.Accent)
-				}
-				kit.Card(c.Key(fmt.Sprint("day", d))).Padding(4, 14).Gap(0).Children(func() {
-					if len(byDay[d]) == 0 {
-						ui.Text(c, nui.T("Nothing planned")).FontSize(nui.FSSm).TextColor(k.Text3).Padding(10, 0)
-					}
-					ui.Column(c).Dividers(1, k.Hairline).Children(func() {
-						for i, it := range byDay[d] {
-							if phoneItem(c.Key(fmt.Sprint(d, ":", i)), it) {
-								open(it)
-							}
-						}
-					})
-				})
-			}
-			flush(emptyLine)
-			laterLine()
+		ui.Column().Style(s.Gap(6)).Children(func() {
+			ui.For(rows, key, p.phoneDay)
+			later()
 		})
 		return
 	}
-	kit.Card(c).Padding(0).Gap(0).Children(func() {
-		ui.Column(c).Dividers(1, k.Hairline).Children(func() {
-			emptyLine := func(label string) {
-				ui.Text(c, label).FontSize(nui.FSSm).TextColor(k.Text3).Padding(9, 16)
+	ui.Column().Style(s.Gap(nui.PageGap)).Children(func() {
+		kit.Card().Style(s.Padding(0), s.Gap(0)).Children(func() {
+			ui.Column().Dividers(s.Rule{Width: 1, Color: k.Hairline}).Children(func() { ui.For(rows, key, p.deskDay) })
+		})
+		later()
+	})
+}
+
+func (p *page) phoneDay(r dayRow) {
+	k := nui.Tok()
+	if r.label != "" {
+		ui.Text(r.label).Style(s.FontSize(nui.FSXs), s.TextColor(k.Text3), s.Padding(8, 4, 0, 4))
+		return
+	}
+	col := k.Text3
+	if r.today {
+		col = k.Accent
+	}
+	ui.Column().Style(s.Gap(6)).Children(func() {
+		ui.Text(r.name+" · "+r.date).Style(s.FontSize(nui.FSXs), s.FontWeight(600), s.TextColor(col), s.Padding(10, 4, 2, 4))
+		kit.Card().Style(s.Padding(4, 14), s.Gap(0)).Children(func() {
+			if len(r.items) == 0 {
+				ui.Text(nui.T("Nothing planned")).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text3), s.Padding(10, 0))
 			}
-			for d := range Days {
-				if len(byDay[d]) == 0 && d > 0 {
-					empty = append(empty, d)
-					continue
+			ui.Column().Dividers(s.Rule{Width: 1, Color: k.Hairline}).Children(func() {
+				for _, it := range r.items {
+					phoneItem(it).OnClick(func() { p.open(it) })
 				}
-				flush(emptyLine)
-				day := today.AddDate(0, 0, d)
-				// "Today · Sunday" took two lines in 92 (English day names
-				// are longer than 周日).
-				dayW := float32(92)
-				if nui.Lang() != "zh" {
-					dayW = 150
-				}
-				ui.Row(c.Key(fmt.Sprint("day", d))).Gap(18).Padding(14, 16).AlignItems(ui.Start).Children(func() {
-					ui.Column(c).Width(dayW).Shrink(0).Gap(2).Children(func() {
-						t := ui.Text(c, dayLabel(day, today)).FontSize(15).Bold().TextColor(k.Text)
-						if d == 0 {
-							t.TextColor(k.Accent)
-						}
-						nui.Faint(c, date(day))
-					})
-					ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
-						if len(byDay[d]) == 0 {
-							ui.Text(c, nui.T("Nothing planned")).FontSize(nui.FSSm).TextColor(k.Text3).Padding(6, 0)
-						}
-						for i, it := range byDay[d] {
-							if deskItem(c.Key(fmt.Sprint(d, ":", i)), it) {
-								open(it)
-							}
-						}
-					})
-				})
-			}
-			flush(emptyLine)
+			})
 		})
 	})
-	laterLine()
+}
+
+func (p *page) deskDay(r dayRow) {
+	k := nui.Tok()
+	if r.label != "" {
+		ui.Text(r.label).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text3), s.Padding(9, 16))
+		return
+	}
+	// "Today · Sunday" took two lines in 92 (English day names are longer
+	// than 周日).
+	dayW := float32(92)
+	if nui.Lang() != "zh" {
+		dayW = 150
+	}
+	col := k.Text
+	if r.today {
+		col = k.Accent
+	}
+	ui.Row().Style(s.Gap(18), s.Padding(14, 16), s.Align(s.Start)).Children(func() {
+		ui.Column().Style(s.Width(dayW), s.NoShrink(true), s.Gap(2)).Children(func() {
+			ui.Text(r.name).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(col))
+			nui.Faint(r.date)
+		})
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).Children(func() {
+			if len(r.items) == 0 {
+				ui.Text(nui.T("Nothing planned")).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text3), s.Padding(6, 0))
+			}
+			for _, it := range r.items {
+				deskItem(it).OnClick(func() { p.open(it) })
+			}
+		})
+	})
+}
+
+// open opens an item of the calendar in the drawer.
+func (p *page) open(it Item) {
+	switch {
+	case it.EventID != "":
+		p.openEvent(it.EventID)
+	case it.RuleID != "":
+		for _, r := range loaded(p.rules) {
+			if r.ID == it.RuleID {
+				p.openRule(r)
+			}
+		}
+	case len(it.Resets) > 0:
+		p.openResets(it)
+	}
 }
 
 // itemTime is an item's time on its row: an overdue one says so.
-func itemTime(it Item) string {
+func itemTime(it Item) (string, s.Color) {
 	if it.Overdue {
-		return nui.T("Overdue")
+		return nui.T("Overdue"), nui.Tok().RedFG
 	}
-	return it.At.Local().Format("15:04")
+	return it.At.Local().Format("15:04"), nui.Tok().Text
 }
 
 // deskItem is an item on the desktop (.ev): its bar, time, title and
-// source, the kind's chip; it reports a click.
-func deskItem(c *ui.Context, it Item) bool {
-	k := nui.Tok(c)
-	b := kit.CardButton(c).Row().Padding(8, 10).Gap(10).AlignItems(ui.Center).Label(itemTime(it) + " " + it.Title)
-	b.Children(func() {
-		kit.PlanBar(c, it.Kind)
-		t := ui.Text(c, itemTime(it)).FontWeight(600).FontSize(nui.FSSm).TextColor(k.Text).Width(52).Shrink(0).SingleLine()
-		if it.Overdue {
-			t.TextColor(k.RedFG)
-		}
-		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-			ui.Text(c, it.Title).FontSize(nui.FSSm).FontWeight(550).TextColor(k.Text).SingleLine()
+// source, the kind's chip.
+func deskItem(it Item) ui.Element {
+	k := nui.Tok()
+	at, col := itemTime(it)
+	return kit.CardButton().Style(s.Direction(s.Horizontal), s.Padding(8, 10), s.Gap(10), s.Align(s.Center)).Label(at + " " + it.Title).Children(func() {
+		kit.PlanBar(it.Kind)
+		ui.Text(at).Style(s.FontWeight(600), s.FontSize(nui.FSSm), s.TextColor(col), s.Width(52), s.NoShrink(true), s.SingleLine(true))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+			ui.Text(it.Title).Style(s.FontSize(nui.FSSm), s.FontWeight(550), s.TextColor(k.Text), s.SingleLine(true))
 			if it.Source != "" {
-				ui.Text(c, it.Source).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+				ui.Text(it.Source).Style(s.FontSize(nui.FSXs), s.TextColor(k.Text3), s.SingleLine(true))
 			}
 		})
-		kit.Chip(c, kindName(it.Kind))
+		kit.Chip(kindName(it.Kind))
 	})
-	return b.Clicked()
 }
 
 // phoneItem is an item on a phone: two lines (time and title, then its
-// source), its bar, no chip; it reports a tap.
-func phoneItem(c *ui.Context, it Item) bool {
-	k := nui.Tok(c)
-	b := ui.ButtonBase(c).Row().Padding(11, 0).Gap(10).AlignItems(ui.Stretch).Justify(ui.Start).MinHeight(44).Label(itemTime(it) + " " + it.Title)
-	b.Children(func() {
-		kit.PlanBar(c, it.Kind)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Row(c).Gap(8).Children(func() {
-				t := ui.Text(c, itemTime(it)).FontWeight(700).FontSize(nui.FSSm).TextColor(k.Text).Shrink(0)
-				if it.Overdue {
-					t.TextColor(k.RedFG)
-				}
-				ui.Text(c, it.Title).FontSize(nui.FSSm).FontWeight(550).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
+// source), its bar, no chip.
+func phoneItem(it Item) ui.Element {
+	k := nui.Tok()
+	at, col := itemTime(it)
+	return ui.ButtonBase().Style(s.Direction(s.Horizontal), s.Padding(11, 0), s.Gap(10), s.Align(s.Stretch), s.Justify(s.Start), s.MinHeight(44)).Label(at + " " + it.Title).Children(func() {
+		kit.PlanBar(it.Kind)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Row().Style(s.Gap(8)).Children(func() {
+				ui.Text(at).Style(s.FontWeight(700), s.FontSize(nui.FSSm), s.TextColor(col), s.NoShrink(true))
+				ui.Text(it.Title).Style(s.FontSize(nui.FSSm), s.FontWeight(550), s.TextColor(k.Text), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
 			})
-			ui.Text(c, cmp.Or(it.Source, kindName(it.Kind))).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
+			ui.Text(cmp.Or(it.Source, kindName(it.Kind))).Style(s.FontSize(nui.FSXs), s.TextColor(k.Text3), s.SingleLine(true))
 		})
 	})
-	return b.Clicked()
 }

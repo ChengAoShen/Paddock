@@ -6,8 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
@@ -17,33 +15,37 @@ import (
 // thinking line shows while the turn runs and nothing of it shows yet.
 func TestSentStaysAndThinking(t *testing.T) {
 	items := []client.Item{{ID: "u1", Kind: "user", Text: "hi"}, {ID: "a1", Kind: "agent", Text: "hello"}}
-	m := &sentMsg{text: "next", users: userItems(items)}
-	if sentArrived(items, m) {
+	m := &sentMsg{text: "next", users: userItems(items), at: time.Now()}
+	det := func() *client.SessionDetail { return &client.SessionDetail{Items: items} }
+	if m.arrived(det()) {
 		t.Fatal("arrived before the Hub took it")
 	}
-	m.delivered, m.at = true, time.Now()
-	if sentArrived(items, m) {
+	m.delivered = true
+	if m.arrived(det()) {
 		t.Fatal("arrived before the conversation had it")
 	}
 	items = append(items, client.Item{ID: "u2", Kind: "user", Text: "next", Time: time.Now()})
-	if !sentArrived(items, m) {
+	if !m.arrived(det()) {
 		t.Fatal("not arrived once the conversation has it")
 	}
-	st := &state{}
+	m.delivered = false
+	if !m.arrived(det()) {
+		t.Fatal("shown twice while the Hub's answer is on its way")
+	}
 	d := &client.SessionDetail{Busy: true, Items: items}
-	if !thinkingNow(d, st) {
+	if !thinkingNow(d, nil) {
 		t.Error("no thinking line after the person's message")
 	}
 	d.Items = append(d.Items, client.Item{ID: "a2", Kind: "agent", Text: "ok"})
-	if thinkingNow(d, st) {
+	if thinkingNow(d, nil) {
 		t.Error("thinking line under a reply being written")
 	}
 	d.Items = append(d.Items, client.Item{ID: "t1", Kind: "tool", Tool: &client.ToolCall{Status: "completed"}})
-	if !thinkingNow(d, st) {
+	if !thinkingNow(d, nil) {
 		t.Error("no thinking line after a finished step")
 	}
 	d.Busy = false
-	if thinkingNow(d, st) {
+	if thinkingNow(d, nil) {
 		t.Error("thinking line while idle")
 	}
 }
@@ -51,20 +53,22 @@ func TestSentStaysAndThinking(t *testing.T) {
 // A message the Hub queued shows in the queue only: not as "Sending…"
 // under the conversation too.
 func TestSentGoesWhenQueued(t *testing.T) {
-	m := &sentMsg{text: "then this"}
-	q := []client.QueuedPrompt{{ID: "q1", Text: "then this", Time: time.Now()}}
-	if sentQueued(q, m) {
-		t.Fatal("queued before the Hub took it")
+	m := &sentMsg{text: "then this", at: time.Now(), delivered: true}
+	in := func(text string, at time.Time) bool {
+		return m.arrived(&client.SessionDetail{Queue: []client.QueuedPrompt{{ID: "q", Text: text, Time: at}}})
 	}
-	m.delivered, m.at = true, time.Now()
-	if !sentQueued(q, m) {
+	if !in("then this", time.Now()) {
 		t.Fatal("still sending with its line in the queue")
 	}
-	if sentQueued([]client.QueuedPrompt{{ID: "q0", Text: "another", Time: time.Now()}}, m) {
+	if in("another", time.Now()) {
 		t.Fatal("another queued message took it for its own")
 	}
-	if sentQueued([]client.QueuedPrompt{{ID: "q0", Text: "then this", Time: time.Now().Add(-time.Hour)}}, m) {
+	if in("then this", time.Now().Add(-time.Hour)) {
 		t.Fatal("an old queued message of the same words took it for its own")
+	}
+	m.err = "no Hub"
+	if in("then this", time.Now()) {
+		t.Fatal("a message not sent went")
 	}
 }
 
@@ -78,7 +82,7 @@ func TestWorkingShownOnce(t *testing.T) {
 			d.Items = append(d.Items, client.Item{ID: "u-last", Kind: "user", Text: "go on", Time: time.Now().Add(-time.Minute)})
 		}}
 	}, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	frames(tt, 3)
 	n := 0
 	for _, x := range tt.Texts() {
@@ -108,20 +112,20 @@ func TestWorkingLineFitsColumn(t *testing.T) {
 				client.Item{ID: "t-last", Kind: "tool", Tool: &client.ToolCall{Kind: "execute", Title: "go test ./internal/auth/... -run TestPasskeyLogin", Status: "in_progress"}})
 		}}
 	}, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	frames(tt, 3)
 	nui.OpenBeside(a, "a-backend")
 	frames(tt, 20)
-	// Each column's line shows a short form (its label keeps the whole
-	// line, " · Running go test …" and all).
+	// Each column's line (its label is the whole line) has the room its
+	// shortest form takes, "52 s"; which form shows there is TestWorkFit's.
 	n := 0
-	for _, x := range tt.Texts() {
-		if workingLine(x) && !strings.Contains(x, " · ") {
+	for _, x := range tt.AccessAll() {
+		if strings.HasPrefix(x.Name, "Working for") && strings.Contains(x.Name, "Running go test") && x.Bounds.W >= 36 && x.Bounds.H > 0 {
 			n++
 		}
 	}
 	if n < 2 {
-		t.Errorf("%d short working lines in two busy columns: %q", n, tt.Texts())
+		t.Errorf("%d working lines with room for the time in two busy columns: %q", n, tt.Texts())
 	}
 }
 

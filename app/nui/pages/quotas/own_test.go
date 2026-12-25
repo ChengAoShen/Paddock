@@ -12,6 +12,7 @@ import (
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 	"paddock/app/nui/quotaview"
 )
 
@@ -56,8 +57,8 @@ func (s *ownSample) SetOwnLoginPooled(ctx context.Context, kind string, pooled b
 // in there, and the switch puts it in.
 func TestOwnLogin(t *testing.T) {
 	src := &ownSample{Mock: sample.New(false)}
-	a, tt := joinedApp(t, src, "/quotas")
-	openDetail(a, tt, "claude/max") // the switch and the chips are in its popover
+	_, tt := joinedApp(t, src, "/quotas")
+	openDetail(t, tt, "b@example.com") // the switch and the chips are in its popover
 	for _, s := range []string{"Found on this machine", "This machine's Claude Code login", "In the pool",
 		"a@example.com left the pool. This machine's Claude Code login is now b@example.com.", "19% left"} {
 		if !tt.HasText(s) {
@@ -73,12 +74,10 @@ func TestOwnLogin(t *testing.T) {
 		}
 		return count
 	}
-	a.Router.Replace("/quotas") // the popover closed: count the cards' lines
-	accountsStateOf(a).detail = ""
-	tt.Frame()
-	tt.Frame()
+	tt.Key(0, ui.KeyEscape) // the popover closed: count the cards' lines
+	nuitest.Settle(tt)
 	inPool := countQuotaLines(tt)
-	openDetail(a, tt, "claude/max")
+	openDetail(t, tt, "b@example.com")
 	texts := tt.Texts()
 	if slices.Index(texts, "b@example.com") > slices.Index(texts, "ChatGPT Pro") {
 		t.Fatal("the own login is not first")
@@ -86,10 +85,8 @@ func TestOwnLogin(t *testing.T) {
 	if tt.HasText("Not in the pool") {
 		t.Fatal("an own login in the pool said it is out")
 	}
-	if err := tt.Click("Put this machine's Claude Code login in the pool"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	nuitest.Click(t, tt, "Put this machine's Claude Code login in the pool")
+	nuitest.Settle(tt)
 	if n := len(src.pooled); n != 1 || src.pooled[0] {
 		t.Fatalf("set %v", src.pooled)
 	}
@@ -116,10 +113,8 @@ func TestOwnLogin(t *testing.T) {
 	if got := countQuotaLines(tt); got != inPool-2 {
 		t.Fatalf("want the two quota lines removed with the account: had %d, now %d", inPool, got)
 	}
-	if err := tt.Click("Put this machine's Claude Code login in the pool"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	nuitest.Click(t, tt, "Put this machine's Claude Code login in the pool")
+	nuitest.Settle(tt)
 	if n := len(src.pooled); n != 1 || !src.pooled[0] {
 		t.Fatalf("set %v", src.pooled)
 	}
@@ -137,11 +132,8 @@ func TestOwnLoginsInSample(t *testing.T) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
 	}
-	if err := tt.Click("Put this machine's Antigravity login in the pool"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Frame()
+	nuitest.Click(t, tt, "Put this machine's Antigravity login in the pool")
+	nuitest.Settle(tt)
 	w, _ := src.Workspace(context.Background())
 	if !slices.ContainsFunc(w.Accounts, func(a client.Account) bool { return a.ID == "antigravity/own" && a.Own }) {
 		t.Fatal("put in, not in the pool")
@@ -150,18 +142,7 @@ func TestOwnLoginsInSample(t *testing.T) {
 
 // On a phone the list is one column and the switch is there.
 func TestOwnLoginsOnPhone(t *testing.T) {
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
-	t.Cleanup(func() { nui.SyncReads = false })
-
-	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, Phone: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/quotas", Sync: true})
-	t.Cleanup(a.Close)
-	tt := ui.NewTester(a.PhoneView("/quotas"), 402, 2400)
-	tt.Frame()
-	tt.Frame()
+	tt := phoneApp(t, 2400)
 	for _, s := range []string{"Found on this machine", "me@gmail.com"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
@@ -186,16 +167,7 @@ func TestOwnOutNotCounted(t *testing.T) {
 // On a phone Refresh is an icon of the head's size, as Add beside it: its
 // icon was given the button's size (30), drawn as large as the title.
 func TestRefreshOnPhoneIsSmall(t *testing.T) {
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-
-	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, Phone: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/quotas", Sync: true})
-	t.Cleanup(a.Close)
-	tt := ui.NewTester(a.PhoneView("/quotas"), 402, 874)
-	tt.Frame()
-	tt.Frame()
+	tt := phoneApp(t, 874)
 	r, ok := tt.Find("Refresh")
 	if !ok {
 		t.Fatalf("no Refresh: %q", tt.Texts())
@@ -207,15 +179,15 @@ func TestRefreshOnPhoneIsSmall(t *testing.T) {
 
 var pctOnly = regexp.MustCompile(`^[0-9]+%$`)
 
-// accountsStateOf is the quotas page's state in a test.
-func accountsStateOf(a *nui.App) *state {
-	return nui.StateOf(a, "pages.quotas.accounts", func() *state { return &state{filter: "all"} })
+func phoneApp(t *testing.T, h float32) *ui.Tester {
+	t.Helper()
+	a, _ := nuitest.App(t, sample.New(false), "en", "/quotas", nui.Platform{Sample: true, Phone: true, ShellVersion: "test"})
+	return nuitest.Window(t, a.PhoneView("/quotas"), 402, h)
 }
 
-// openDetail opens an account's details over the page, as clicking its
+// openDetail opens the details of the account named title, as clicking its
 // card does.
-func openDetail(a *nui.App, tt *ui.Tester, id string) {
-	accountsStateOf(a).detail = id
-	tt.Frame()
-	tt.Frame()
+func openDetail(t *testing.T, tt *ui.Tester, title string) {
+	t.Helper()
+	nuitest.Click(t, tt, title)
 }

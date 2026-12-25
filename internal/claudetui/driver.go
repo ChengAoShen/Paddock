@@ -37,7 +37,9 @@ var (
 	signIn    = regexp.MustCompile(`Select login method|Log in with your Claude account|claude\.ai/oauth/authorize`)
 	firstRun  = regexp.MustCompile(`Security notes:.*Press Enter to continue`)
 	termSetup = regexp.MustCompile(`terminal setup\?.*Esc to skip`)
-	promptRow = regexp.MustCompile(`^\s*─{20,}\s*$`)
+	// a rule of the prompt's; one taller than its room says how much is out
+	// of sight in it ("─── ↑ 726 more ───…")
+	promptRow = regexp.MustCompile(`^\s*(?:─+ [↑↓] \d+ more )?─{20,}\s*$`)
 	// the footer of a question Claude Code draws in place of its prompt
 	// (question.go): the person answers it, never Paddock
 	askFoot = regexp.MustCompile(`(?i)enter to (?:confirm|select)|esc to (?:decline|cancel)|↑/↓ to (?:choose|select)|not answered yet`)
@@ -371,8 +373,18 @@ func (d *Driver) Send(pieces []Piece) error {
 	}
 	before := d.Sent.N()
 	marker, size := 0, 0
-	for _, pc := range pieces {
+	texts := make([]string, len(pieces))
+	for i, pc := range pieces {
 		size += len(pc.Text)
+		if pc.Image == "" {
+			texts[i] = pasteable(pc.Text)
+		}
+	}
+	if len(pieces) == 1 && pieces[0].Image == "" && strings.TrimSpace(texts[0]) == "" {
+		texts[0] = "."
+	}
+	splits := splitTexts(texts)
+	for i, pc := range pieces {
 		var err error
 		if pc.Image != "" {
 			if marker, err = d.pasteImage(pc.Image, marker); err != nil {
@@ -380,11 +392,7 @@ func (d *Driver) Send(pieces []Piece) error {
 			}
 			continue
 		}
-		text := pasteable(pc.Text)
-		if len(pieces) == 1 && strings.TrimSpace(text) == "" {
-			text = "."
-		}
-		if marker, err = d.typeText(text, marker); err != nil {
+		if marker, err = d.typeText(splits[i], marker); err != nil {
 			return err
 		}
 	}
@@ -560,29 +568,59 @@ func charEnd(text string, start, i int) int {
 	return i
 }
 
-func typedSplit(ps []string) (head []string, middle string, tail []string) {
-	h, n := 0, 0
-	for h < len(ps) && h < typedHeadParts && n+len(ps[h]) <= typedHead {
-		n += len(ps[h])
-		h++
+// typedSplit is how much of a message, all its texts' parts one after
+// another, is typed at its start and at its end: the parts before head and
+// from tail on. What is between goes as pastes (typeText).
+func typedSplit(ps []string) (head, tail int) {
+	n := 0
+	for head < len(ps) && head < typedHeadParts && n+len(ps[head]) <= typedHead {
+		n += len(ps[head])
+		head++
 	}
-	t, n := len(ps), 0
-	for t > h && len(ps)-t < typedTailParts && n+len(ps[t-1]) <= typedTail {
-		t--
-		n += len(ps[t])
+	tail, n = len(ps), 0
+	for tail > head && len(ps)-tail < typedTailParts && n+len(ps[tail-1]) <= typedTail {
+		tail--
+		n += len(ps[tail])
 	}
-	if t == h {
-		return ps, "", nil
-	}
-	return ps[:h], strings.Join(ps[h:t], ""), ps[t:]
+	return head, tail
 }
 
-// typeText types text as parts, each a bracketed paste, a huge middle as
-// one paste, and waits for the prompt to show the end of each. after is
-// the number of the last "[Pasted text #n]" or "[Image #n]" the prompt
-// shows (Claude Code numbers both alike); it returns the one it shows now.
-func (d *Driver) typeText(text string, after int) (int, error) {
-	head, middle, tail := typedSplit(parts(text))
+// split is one text of a message: the parts typed, a middle that goes as
+// one paste, and the parts typed after it.
+type split struct {
+	head   []string
+	middle string
+	tail   []string
+}
+
+// splitTexts splits a message's texts, the bounds of what is typed being
+// the whole message's: a conversation with images in it is told in a text
+// between every two of them, and with bounds of its own each was typed
+// whole, 2 MB of a long conversation, which took Claude Code's prompt
+// longer than any agent waits.
+func splitTexts(texts []string) []split {
+	var all []string
+	at := make([]int, len(texts)+1)
+	for i, t := range texts {
+		all = append(all, parts(t)...)
+		at[i+1] = len(all)
+	}
+	head, tail := typedSplit(all)
+	out := make([]split, len(texts))
+	for i := range texts {
+		from, to := at[i], at[i+1]
+		h, t := min(max(head, from), to), min(max(tail, from), to)
+		out[i] = split{all[from:h], strings.Join(all[h:t], ""), all[t:to]}
+	}
+	return out
+}
+
+// typeText types a text of a message: its parts, each a bracketed paste, a
+// huge middle as one paste, waiting for the prompt to show the end of
+// each. after is the number of the last "[Pasted text #n]" or "[Image #n]"
+// the prompt shows (Claude Code numbers both alike); it returns the one it
+// shows now.
+func (d *Driver) typeText(sp split, after int) (int, error) {
 	write := func(ps []string) error {
 		for i, s := range ps {
 			if i == len(ps)-1 {
@@ -594,25 +632,35 @@ func (d *Driver) typeText(text string, after int) (int, error) {
 		}
 		return nil
 	}
-	if err := write(head); err != nil {
-		return after, err
+	typed := func(ps []string) error {
+		if len(ps) == 0 {
+			return nil
+		}
+		if err := write(ps); err != nil {
+			return err
+		}
+		text := strings.Join(ps, "")
+		var err error
+		after, err = d.shown(text, after, typedWait(len(text)))
+		return err
 	}
-	if middle == "" {
-		return d.shown(text, after, typedWait(len(text)))
+	if sp.middle == "" {
+		return after, typed(append(sp.head[:len(sp.head):len(sp.head)], sp.tail...))
+	}
+	if err := write(sp.head); err != nil {
+		return after, err
 	}
 	d.T.ClearScreen()
-	if err := d.T.Keys("\x1b[200~" + middle + "\x1b[201~"); err != nil {
+	if err := d.T.Keys("\x1b[200~" + sp.middle + "\x1b[201~"); err != nil {
 		return after, err
 	}
-	after, err := d.shown(middle, after, typedWait(len(strings.Join(head, "")))+time.Duration(len(middle)/(64<<10))*time.Second)
+	wait := typedWait(len(strings.Join(sp.head, ""))) + time.Duration(len(sp.middle)/(64<<10))*time.Second
+	after, err := d.shown(sp.middle, after, wait)
 	if err != nil {
 		return after, err
 	}
-	if err := write(tail); err != nil {
-		return after, err
-	}
-	rest := strings.Join(tail, "")
-	return d.shown(rest, after, typedWait(len(rest)))
+	err = typed(sp.tail)
+	return after, err
 }
 
 // ImageNotTaken begins the error a turn ends in when an image pasted into
@@ -715,7 +763,7 @@ func (d *Driver) Queue(pieces []Piece) error {
 			return errors.New("an image can't be queued while Claude Code works")
 		}
 		var err error
-		if marker, err = d.typeText(pasteable(pc.Text), marker); err != nil {
+		if marker, err = d.typeText(splitTexts([]string{pasteable(pc.Text)})[0], marker); err != nil {
 			return err
 		}
 	}

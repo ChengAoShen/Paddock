@@ -158,6 +158,8 @@ func (n *Notes) List() []string {
 // it offers only on usage credits, and the models fast mode is offered
 // for (Claude's on usage credits alone).
 type Caps struct {
+	// Models are those the account may use, where accounts differ.
+	Models      []string `json:"models,omitempty"`
 	Long        []string `json:"long,omitempty"`
 	LongCredits []string `json:"long_credits,omitempty"`
 	Fast        []string `json:"fast,omitempty"`

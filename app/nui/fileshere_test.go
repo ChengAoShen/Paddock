@@ -1,7 +1,10 @@
 package nui_test
 
 import (
+	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/client/sample"
@@ -40,11 +43,32 @@ func TestFilesHere(t *testing.T) {
 		}
 	}
 	// the Hub's home as it reports it (the sample's), else as its path shows
-	if h := nui.MachineHome(desk, joined, "", "/Users/hubby/src"); h != "/Users/demo" {
+	home := func(perm string) string {
+		w := *joined
+		w.Hub.Perm = perm
+		h := ""
+		tt := ui.NewTester(func() { ui.Text(nui.MachineHome(appAt{desk, &w}, "", "/Users/hubby/src")).Label("home") }, 200, 50)
+		defer tt.Close()
+		tt.Frame()
+		for _, s := range tt.Texts() {
+			if strings.HasPrefix(s, "/") {
+				h = s
+			}
+		}
+		return h
+	}
+	if h := home(""); h != "/Users/demo" {
 		t.Errorf("the Hub's home it reports: %q", h)
 	}
-	joined.Hub.Perm = "view"
-	if h := nui.MachineHome(desk, joined, "", "/Users/hubby/src"); h != "/Users/hubby" {
+	if h := home("view"); h != "/Users/hubby" {
 		t.Errorf("the Hub's home from its path: %q", h)
 	}
 }
+
+// appAt is an App whose workspace is w.
+type appAt struct {
+	*nui.App
+	w *client.Workspace
+}
+
+func (a appAt) Workspace() *client.Workspace { return a.w }

@@ -1,7 +1,6 @@
 package routing
 
 import (
-	"strings"
 	"testing"
 
 	"paddock/app/client"
@@ -37,9 +36,5 @@ func TestWhySaidFromCodes(t *testing.T) {
 			t.Errorf("%s: %q\nwant %q", c.lang, got, c.want)
 		}
 	}
-	nui.SetLang("zh")
-	defer nui.SetLang("en")
-	if got := tierWhy(heavy); strings.Contains(got, "effort high") {
-		t.Errorf("tier tooltip in English: %q", got)
-	}
+	nui.SetLang("en")
 }

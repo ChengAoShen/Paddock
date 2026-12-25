@@ -4,8 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/client/sample"
 )
@@ -24,7 +22,7 @@ func bgSource(status string) func(*sample.Mock) client.Source {
 // line says so with the task, and the round button stays Send, not Stop.
 func TestBackgroundTaskWorkingLine(t *testing.T) {
 	a, _ := newAppOn(t, bgSource(client.TaskRunning), "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("Running in the background · npm run dev") {
@@ -41,7 +39,7 @@ func TestBackgroundTaskWorkingLine(t *testing.T) {
 // An ended task shows no line.
 func TestBackgroundTaskEndedNoLine(t *testing.T) {
 	a, _ := newAppOn(t, bgSource(client.TaskDone), "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	tt.Frame()
 	if tt.HasText("Running in the background") {

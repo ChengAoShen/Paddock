@@ -28,15 +28,19 @@ func cardShown(tt *ui.Tester, h float32) bool {
 // which is answered where it is.
 func TestApprovalStripGoesToTheCard(t *testing.T) {
 	a, _ := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	// Its own first (ap-2), then the two others of its own; a member's
 	// line counts only its own (the team's are on the lead's).
+	// While that card is in view the line is not about it (B23).
 	line := "Waiting for your approval: Edit internal/auth/passkey.go · 2 more"
+	if cardShown(tt, 900) && tt.HasText(line) {
+		t.Errorf("the line repeats the card in view: %q", line)
+	}
+	scrollUp(t, a, tt, 0)
 	if !tt.HasText(line) {
 		t.Fatalf("no %q in %q", line, tt.Texts())
 	}
-	scrollUp(a, tt, 0)
 	if cardShown(tt, 900) {
 		t.Fatal("the card is in sight at the conversation's start: nothing to test")
 	}
@@ -64,9 +68,9 @@ func TestApprovalStripGoesToTheCard(t *testing.T) {
 func TestApprovalStripOpensTheTeammate(t *testing.T) {
 	for _, phone := range []bool{false, true} {
 		a, _ := newApp(t, "/session/a-lead", phone)
-		tt := ui.NewTester(a.View, 1440, 900)
+		tt := window(t, a.View, 1440, 900)
 		if phone {
-			tt = ui.NewTester(a.View, 393, 852)
+			tt = window(t, a.View, 393, 852)
 		}
 		tt.Frame()
 		var line string
@@ -107,7 +111,7 @@ func TestApprovalStripOpensTheTeammate(t *testing.T) {
 // line go from the pane: an answer elsewhere, or a timeout.
 func TestApprovalSheetGoesWhenAnsweredElsewhere(t *testing.T) {
 	a, m := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	if err := tt.Click("Show it"); err != nil {
 		t.Fatal(err)
@@ -122,7 +126,7 @@ func TestApprovalSheetGoesWhenAnsweredElsewhere(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	a.Reload("workspace")
+	a.Refresh()
 	for range 6 {
 		tt.Advance(time.Second)
 		tt.Frame()
@@ -150,14 +154,14 @@ func shot(t *testing.T, tt *ui.Tester, name string) {
 // than doing nothing.
 func TestApprovalStripWithoutACardOpensASheet(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	// ap-2 has its card in the conversation; answered, the next waiting
 	// one (a read) has none.
 	if err := m.Answer(t.Context(), "ap-2", "deny"); err != nil {
 		t.Fatal(err)
 	}
-	a.Reload("workspace")
+	a.Refresh()
 	frames(tt, 4)
 	if cardShown(tt, 900) {
 		t.Fatal("a card is in sight before Show it: nothing to test")

@@ -48,7 +48,7 @@ func TestAsleepWord(t *testing.T) {
 
 // Idle members are left out by default; every team's lead stays (so a
 // project with nobody at work keeps its place), and so does an idle
-// member with a working one under it; nothing goes to a region of its own.
+// member with a working one under it.
 func TestFilterAsleepHidesIdleMembersKeepsLeads(t *testing.T) {
 	agents := []client.Agent{
 		{ID: "lead-sleeping-with-kid", TaskID: "t1", Status: client.StatusStopped, Asleep: true},
@@ -63,7 +63,7 @@ func TestFilterAsleepHidesIdleMembersKeepsLeads(t *testing.T) {
 		{ID: "error-kid", TaskID: "t2", ParentID: "stopped-lead", Status: client.StatusError},
 	}
 	attn := []client.AttentionItem{{ID: "att1", SessionID: "idle-with-attention", Kind: client.AttentionMessage}}
-	kept, stopped, hidden := FilterAsleep(agents, attn, false)
+	kept, hidden := FilterAsleep(agents, attn, false)
 	got := map[string]bool{}
 	for _, a := range kept {
 		got[a.ID] = true
@@ -78,48 +78,10 @@ func TestFilterAsleepHidesIdleMembersKeepsLeads(t *testing.T) {
 			t.Errorf("%s shown", id)
 		}
 	}
-	if hidden != 3 || stopped != nil {
-		t.Fatalf("hidden %d, stopped %v", hidden, stopped)
+	if hidden != 3 {
+		t.Fatalf("hidden %d", hidden)
 	}
-	all, none, n := FilterAsleep(agents, attn, true)
-	if n != 0 || len(all) != len(agents) || none != nil {
-		t.Fatalf("shown all: %d %d %v", len(all), n, none)
-	}
-}
-
-// Grouped by project, teams all asleep go to one Stopped region, last
-// and folded (a strip with its count) until the person opens it; then
-// their teams show in it.
-func TestStoppedRegionFoldedLast(t *testing.T) {
-	tasks := []client.Task{{ID: "t1", ProjectID: "p1", Title: "Works"}, {ID: "t2", ProjectID: "p2", Title: "Travel"}}
-	agents := []client.Agent{
-		{ID: "a1", TaskID: "t1", Role: client.RoleLead, Status: client.StatusRunning},
-		{ID: "a2", TaskID: "t2", Role: client.RoleLead, Status: client.StatusStopped},
-	}
-	inp := &Input{Agents: agents, Tasks: tasks, Projects: []client.Project{{ID: "p1", Name: "Paddock"}, {ID: "p2", Name: "Travel"}},
-		GroupBy: ByProject, Stopped: map[string]bool{"a2": true}, Names: map[string]string{StoppedRegion: "已停止"}}
-	L := Compute(inp, nil)
-	var regions []*Group
-	for _, g := range L.Groups {
-		if g.Level == "region" {
-			regions = append(regions, g)
-		}
-	}
-	if len(regions) != 2 || regions[1].Key != StoppedRegion || regions[1].Title != "已停止" || !regions[1].Collapsed {
-		for _, g := range regions {
-			t.Logf("%s %q collapsed %v", g.Key, g.Title, g.Collapsed)
-		}
-		t.Fatal("no folded Stopped region last")
-	}
-	if L.ByID["sum:"+StoppedRegion] == nil || L.ByID["a2"] != nil {
-		t.Fatal("the folded Stopped region is not one strip")
-	}
-	if L.GroupByKey["p:p2"] != nil {
-		t.Fatal("the stopped project kept a region of its own")
-	}
-	inp.Fold = map[string]bool{"g:" + StoppedRegion: true}
-	// its team shows (as its summary card while the team is folded)
-	if L := Compute(inp, nil); L.ByID["a2"] == nil && L.ByID["sum:t:t2"] == nil {
-		t.Fatal("opened, the Stopped region does not show its team")
+	if all, n := FilterAsleep(agents, attn, true); n != 0 || len(all) != len(agents) {
+		t.Fatalf("shown all: %d %d", len(all), n)
 	}
 }

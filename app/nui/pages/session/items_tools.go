@@ -1,8 +1,10 @@
 package session
 
 import (
+	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -37,113 +39,19 @@ func callState(tc *client.ToolCall) string {
 	return "running"
 }
 
-func tdot(c *ui.Context, state string) ui.Element {
-	k := nui.Tok(c)
-	col := k.Accent
-	label := "Running"
-	switch state {
-	case "done":
-		col, label = k.Green, "Done"
-	case "error":
-		col, label = k.Red, "Error"
-	case "waiting":
-		col, label = k.Orange, "Waiting"
-	case "ended":
-		col, label = k.Text3, "Ended"
-	}
-	return nui.Dot(c, col, 7).Tooltip(nui.T(label))
+// tdot is a call's state.
+func tdot(state func() string) ui.Element {
+	k := nui.Tok()
+	look := map[string]struct {
+		col   s.Color
+		label string
+	}{"done": {k.Green, "Done"}, "error": {k.Red, "Error"}, "waiting": {k.Orange, "Waiting"}, "ended": {k.Text3, "Ended"}, "running": {k.Accent, "Running"}}
+	return kit.Fill(ui.Box().Style(s.Width(7), s.Height(7), s.NoShrink(true)), func() s.Color { return look[state()].col }, 4).Tooltip(func() string { return nui.T(look[state()].label) })
 }
 
 // card is a tool card's material (.toolcard).
-func card(c *ui.Context) ui.Element {
-	return kit.Frost(c, ui.Column(c), nui.RTile)
-}
-
-// toolCard is a tool call (.toolcard): its title and target, its time and
-// state; it opens to its input, diff and output.
-func toolCard(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
-	card(c).Children(func() { toolRow(c, p, st, it.ID, it.Tool, it.Duration, 36, false) })
-}
-
-// toolRow is what a tool card holds: the row of the call (height high; key
-// is where its open state is kept, dur its time in seconds) and, once it is
-// open, its input, diff and output; the images of its result show either
-// way. A sub-agent's steps are drawn with it too.
-func toolRow(c *ui.Context, p *nui.Page, st *state, key string, tc *client.ToolCall, dur float64, height float32, imagesInRun bool) {
-	k := nui.Tok(c)
-	open := st.open[key]
-	title := toolTitle(st.dir, st.home, tc)
-	h := ui.ButtonBase(c).Height(height).Padding(0, 12).Gap(8).Justify(ui.Start).MinWidth(0).Expanded(open).Label(tc.Title)
-	if title != tc.Title {
-		h.Tooltip(tc.Title)
-	}
-	if h.Clicked() {
-		toggle(st, key)
-	}
-	h.Children(func() {
-		nui.Icon(c, iconOr(toolIcon, tc.Kind, "wrench"), 15).TextColor(k.Text3)
-		ui.Text(c, title).FontSize(nui.FSSm).FontWeight(500).TextColor(k.Text).SingleLine().Shrink(1)
-		// Where: from the session's directory, and not when the title has
-		// said it.
-		if loc := relPath(st.dir, tc.Locations); loc != "" && !strings.HasSuffix(tc.Title, loc) {
-			ui.Text(c, loc).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().TruncateMiddle().
-				Shrink(2).MaxWidth(260).Tooltip(tc.Locations[0])
-		}
-		ui.Spacer(c)
-		apMarkView(c, st, key) // approvalmarks.go
-		if dur > 0 {
-			ui.Text(c, nui.DurationText(dur)).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(0)
-		}
-		tdot(c, callState(tc))
-		ui.Box(c).TextColor(k.Text3).Rotate(h.Animate("chev", b2f(open)*180, 150e6)).Children(func() { nui.Icon(c, "chevron.down", 14) })
-	})
-	if open {
-		ui.Column(c).Padding(0, 12, 12, 12).Gap(8).Children(func() {
-			if edits(tc) {
-				for i, l := range tc.Locations {
-					if i == 3 {
-						break
-					}
-					path := l
-					b := ui.ButtonBase(c.Key(i)).Padding(2, 6).Radius(nui.RBtn).AlignSelf(ui.Start).MinWidth(0).Label(nui.T("Show in Changes")).Tooltip(l)
-					if b.Hovered() {
-						b.Background(k.Hover)
-					}
-					if b.Clicked() {
-						openInChanges(p, st, path)
-					}
-					b.Children(func() {
-						ui.Text(c, l).Font(nui.Mono).FontSize(nui.FSXs).TextColor(k.AccentInk).SingleLine().TruncateMiddle()
-					})
-				}
-			}
-			if tc.Input != "" {
-				pre(c, p, tc.Input, k.Text)
-			}
-			if tc.Diff != "" {
-				path := ""
-				if len(tc.Locations) > 0 {
-					path = tc.Locations[0]
-				}
-				diffBlock(c, p, st, key+"\x00diff", tc.Diff, path)
-			}
-			switch {
-			case tc.Output == "":
-			case tc.Kind == "switch_mode":
-				// ExitPlanMode's plan is Markdown.
-				kit.Well(c, ui.Column(c).Padding(8, 10), nui.RBtn).Children(func() { markdown.View(c, tc.Output, &st.mdSoft) })
-			default:
-				pre(c, p, tc.Output, k.Text2)
-			}
-		})
-	} else if tc.Status == "in_progress" && tc.Output != "" {
-		// A running tool shows where its output is without being opened.
-		ui.Column(c).Padding(0, 12, 12, 12).Children(func() { pre(c, p, tail(tc.Output, 6), k.Text2) })
-	}
-	// The images of its result show whether it is open or not.
-	if !imagesInRun && len(tc.Images) > 0 {
-		ui.Column(c).Padding(0, 12, 12, 12).Children(func() { thumbs(c, p, st, key, imageRefs(nil, tc.Images)) })
-	}
+func card() ui.Element {
+	return kit.Frost(ui.Column(), nui.RTile)
 }
 
 // tail is the last n lines of s.
@@ -162,27 +70,23 @@ func tail(s string, n int) string {
 
 // pre is a tool's input or output (.toolcard .body pre): monospaced in a
 // well, 320 high at most.
-func pre(c *ui.Context, p *nui.Page, s string, col ui.Color) {
-	ui.Column(c).Gap(2).Children(func() {
-		kit.Well(c, nui.Scroll(c).MaxHeight(320), nui.RBtn).Children(func() {
-			ui.Text(c, strings.TrimRight(s, "\n")).Font(nui.Mono).FontSize(11.5).LineHeight(1.5).TextColor(col).Padding(8, 10).PreserveSpaces()
+func pre(p *nui.Page, text *ui.Memo[string], col s.Color) {
+	ui.Column().Style(s.Gap(2)).Children(func() {
+		kit.Well(nui.Scroll().Style(s.MaxHeight(320)), nui.RBtn).Children(func() {
+			ui.Text(func() string { return strings.TrimRight(text.Get(), "\n") }).Style(s.Font(nui.Mono), s.FontSize(11.5), s.LineHeight(1.5), s.TextColor(col), s.Padding(8, 10)).PreserveSpaces()
 		})
-		ui.Row(c).Justify(ui.End).Children(func() { copyBtn(c, p, s) })
+		ui.Row().Style(s.Justify(s.End)).Children(func() { copyBtn(p, text.Peek) })
 	})
 }
 
-// copyBtn is a block's small Copy, in the line under it (over the block
-// it lay on the end of the block's first line).
-func copyBtn(c *ui.Context, p *nui.Page, text string) {
-	k := nui.Tok(c)
-	b := nui.Frost(c, ui.ButtonBase(c)).Height(22).Padding(0, 8).Radius(6).Shrink(0).Label(nui.T("Copy"))
-	if b.Hovered() {
-		b.Background(k.Hover)
-	}
-	if b.Clicked() {
-		copyText(c, p, text)
-	}
-	b.Children(func() { ui.Text(c, nui.T("Copy")).FontSize(nui.FSXs).TextColor(k.Text2) })
+// copyBtn is a block's small Copy, in the line under it (over the block it
+// lay on the end of the block's first line).
+func copyBtn(p *nui.Page, text func() string) {
+	k := nui.Tok()
+	nui.Frost(ui.ButtonBase()).Style(s.Height(22), s.Padding(0, 8), s.Radius(6), s.NoShrink(true), s.Hover(s.Background(k.Hover))).Label(nui.T("Copy")).
+		OnClick(func() { copyText(p, text()) }).Children(func() {
+		ui.Text(nui.T("Copy")).Style(s.FontSize(nui.FSXs), s.TextColor(k.Text2))
+	})
 }
 
 // edits is a tool call that changed files, whose paths open in Changes.
@@ -198,35 +102,138 @@ const (
 	diffCap  = 3000
 )
 
-// diffBlock is a diff with Copy, its first lines and "Show all N lines"
-// (opened in place, kept in st.open under key); of path, when known, whose
-// Changes can show the rest.
-func diffBlock(c *ui.Context, p *nui.Page, st *state, key, diff, path string) {
-	n := strings.Count(strings.TrimSuffix(diff, "\n"), "\n") + 1
-	all := st.open[key]
-	max := diffHead
-	if all {
-		max = diffCap
+// toolItem is a tool call's card (.toolcard) as an item of the conversation.
+func (cv *convo) toolItem(it *ui.Memo[*client.Item], height float32, imagesInRun bool) {
+	id := ui.Untrack(it.Get).ID
+	last := &client.ToolCall{}
+	tc := func() *client.ToolCall {
+		if t := it.Get().Tool; t != nil {
+			last = t
+		}
+		return last
 	}
-	ui.Column(c).Gap(4).Children(func() {
-		approvals.Diff(c, diff, max)
-		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-			switch {
-			case n > diffCap && all:
-				if nui.Btn(c, nui.T("Open in Changes"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
-					openInChanges(p, st, path)
-				}
-			case n > diffHead && !all:
-				if nui.Btn(c, nui.T("Show all {0} lines", n), "", nui.BtnGhost, nui.BtnXs).Clicked() {
-					toggle(st, key)
-				}
-			case all:
-				if nui.Btn(c, nui.T("Show less"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
-					toggle(st, key)
-				}
+	cv.toolRow(id, tc, func() float64 { return it.Get().Duration }, height, imagesInRun)
+}
+
+// toolRow is what a tool card holds: the row of the call (height high; key
+// is where its open state is kept, dur its time in seconds) and, once it is
+// open, its input, diff and output; the images of its result show either
+// way. A sub-agent's steps are drawn with it too. It follows the call: an
+// output growing does not close it nor move what is read in it.
+func (cv *convo) toolRow(key string, call func() *client.ToolCall, dur func() float64, height float32, imagesInRun bool) {
+	k := nui.Tok()
+	open := cv.opened(key)
+	text := func(fn func(tc *client.ToolCall) string) *ui.Memo[string] {
+		return ui.NewMemo(func() string { return fn(call()) })
+	}
+	title := text(func(tc *client.ToolCall) string { return toolTitle(cv.dir(), cv.home(), tc) })
+	whole := text(func(tc *client.ToolCall) string { return tc.Title })
+	// Where: from the session's directory, and not when the title has said
+	// it.
+	loc := text(func(tc *client.ToolCall) string {
+		if l := relPath(cv.dir(), tc.Locations); !strings.HasSuffix(tc.Title, l) {
+			return l
+		}
+		return ""
+	})
+	path := text(func(tc *client.ToolCall) string {
+		if len(tc.Locations) > 0 {
+			return tc.Locations[0]
+		}
+		return ""
+	})
+	input, diff, output := text(func(tc *client.ToolCall) string { return tc.Input }), text(func(tc *client.ToolCall) string { return tc.Diff }), text(func(tc *client.ToolCall) string { return tc.Output })
+	kind, status := text(func(tc *client.ToolCall) string { return tc.Kind }), text(callState)
+	ui.ButtonBase().Style(s.Height(height), s.Padding(0, 12), s.Gap(8), s.Justify(s.Start), s.MinWidth(0)).Expanded(open).Label(whole).Tooltip(func() string {
+		if title.Get() != whole.Get() {
+			return whole.Get()
+		}
+		return ""
+	}).OnClick(func() { cv.toggle(key) }).Children(func() {
+		nui.Icon(func() string { return iconOr(toolIcon, kind.Get(), "wrench") }, 15).Style(s.TextColor(k.Text3))
+		ui.Text(title).Style(s.FontSize(nui.FSSm), s.FontWeight(500), s.TextColor(k.Text), s.SingleLine(true), s.Shrink(1))
+		ui.Show(func() bool { return loc.Get() != "" }, func() {
+			ui.Text(loc).Style(s.Font(nui.Mono), s.FontSize(nui.FSXs), s.TextColor(k.Text3), s.SingleLine(true), s.Shrink(2), s.MaxWidth(260)).TruncateMiddle().Tooltip(path)
+		})
+		ui.Spacer()
+		cv.apMarkView(key) // approvalmarks.go
+		nui.ShownLine(func() string {
+			if d := dur(); d > 0 {
+				return nui.DurationText(d)
 			}
-			ui.Spacer(c)
-			copyBtn(c, p, diff)
+			return ""
+		}, nil, s.FontSize(nui.FSXs), s.TextColor(k.Text3), s.NoShrink(true))
+		tdot(status.Get)
+		chevron("chevron.down", 14, 180, open)
+	})
+	some := func(m *ui.Memo[string]) func() bool { return func() bool { return m.Get() != "" } }
+	ui.Show(open, func() {
+		ui.Column().Style(s.Padding(0, 12, 12, 12), s.Gap(8)).Children(func() {
+			files := ui.NewMemoFunc(func() []string {
+				if tc := call(); edits(tc) {
+					return tc.Locations[:min(3, len(tc.Locations))]
+				}
+				return nil
+			}, slices.Equal[[]string])
+			ui.For(files, func(l string) string { return l }, func(l string) {
+				ui.ButtonBase().Style(s.Padding(2, 6), s.Radius(nui.RBtn), s.AlignSelf(s.Start), s.MinWidth(0), s.Hover(s.Background(k.Hover))).Label(nui.T("Show in Changes")).Tooltip(l).
+					OnClick(func() { cv.openInChanges(l) }).Children(func() {
+					ui.Text(l).Style(s.Font(nui.Mono), s.FontSize(nui.FSXs), s.TextColor(k.AccentInk), s.SingleLine(true)).TruncateMiddle()
+				})
+			})
+			ui.Show(some(input), func() { pre(cv.p, input, k.Text) })
+			ui.Show(some(diff), func() { cv.diffBlock(key+"\x00diff", diff, path) })
+			ui.Show(some(output), func() {
+				ui.Show(func() bool { return kind.Get() == "switch_mode" }, func() {
+					// ExitPlanMode's plan is Markdown.
+					kit.Well(ui.Column().Style(s.Padding(8, 10)), nui.RBtn).Children(func() { markdown.View(output, cv.st.mdSoft) })
+				}, func() { pre(cv.p, output, k.Text2) })
+			})
+		})
+	})
+	// A running tool shows where its output is without being opened.
+	ui.Show(func() bool { return !open() && call().Status == "in_progress" && output.Get() != "" }, func() {
+		ui.Column().Style(s.Padding(0, 12, 12, 12)).Children(func() {
+			pre(cv.p, ui.NewMemo(func() string { return tail(output.Get(), 6) }), k.Text2)
+		})
+	})
+	// The images of its result show whether it is open or not.
+	if !imagesInRun {
+		images := ui.NewMemoFunc(func() []string { return imageRefs(nil, call().Images) }, slices.Equal[[]string])
+		ui.Show(func() bool { return len(images.Get()) > 0 }, func() {
+			ui.Column().Style(s.Padding(0, 12, 12, 12)).Children(func() { cv.thumbs(key, images) })
+		})
+	}
+}
+
+// diffBlock is a diff with Copy, its first lines and "Show all N lines"
+// (opened in place, kept in the folds under key); of path, when known, whose
+// Changes can show the rest.
+func (cv *convo) diffBlock(key string, diff, path *ui.Memo[string]) {
+	all := cv.opened(key)
+	n := ui.NewMemo(func() int { return strings.Count(strings.TrimSuffix(diff.Get(), "\n"), "\n") + 1 })
+	type look struct {
+		diff string
+		max  int
+	}
+	small := func(label func() string, do func()) func() {
+		return func() { nui.Btn(label, "", nui.BtnGhost, nui.BtnXs).OnClick(do) }
+	}
+	ui.Column().Style(s.Gap(4)).Children(func() {
+		ui.DynamicOn(func() look {
+			if all() {
+				return look{diff.Get(), diffCap}
+			}
+			return look{diff.Get(), diffHead}
+		}, func(l look) { approvals.Diff(l.diff, l.max) })
+		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+			ui.Show(func() bool { return n.Get() > diffCap && all() }, small(func() string { return nui.T("Open in Changes") }, func() { cv.openInChanges(path.Peek()) }), func() {
+				ui.Show(all, small(func() string { return nui.T("Show less") }, func() { cv.toggle(key) }), func() {
+					ui.Show(func() bool { return n.Get() > diffHead }, small(func() string { return nui.T("Show all {0} lines", n.Get()) }, func() { cv.toggle(key) }))
+				})
+			})
+			ui.Spacer()
+			copyBtn(cv.p, diff.Peek)
 		})
 	})
 }

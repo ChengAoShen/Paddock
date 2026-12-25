@@ -17,7 +17,7 @@ import (
 // message, and the workspace was read with all of them each time; now each
 // is kept a while and read again after it, or at once after this device
 // changed anything on the Hub (any request but a read: writeTracker).
-// What another device changes shows within the time it is kept.
+// So it is when the Hub says that another device changed something.
 const (
 	slowKeep  = 2 * time.Minute
 	nodesKeep = 30 * time.Second // machines going on- and offline
@@ -28,13 +28,13 @@ type kept[T any] struct {
 	mu     sync.Mutex
 	val    T
 	at     time.Time
-	writes uint64 // l.writes when it was read
+	writes uint64 // l.writes and l.told when it was read
 }
 
-// get is the list, read again when older than keep or when this device
-// wrote to the Hub since; a read that fails is not kept.
+// get is the list, read again when older than keep or when a device
+// changed something on the Hub since; a read that fails is not kept.
 func (k *kept[T]) get(l *Live, keep time.Duration, fetch func() (T, error)) (T, error) {
-	w := l.writes.Load()
+	w := l.writes.Load() + l.told.Load()
 	k.mu.Lock()
 	if !k.at.IsZero() && time.Since(k.at) < keep && k.writes == w {
 		v := k.val
@@ -50,6 +50,41 @@ func (k *kept[T]) get(l *Live, keep time.Duration, fetch func() (T, error)) (T, 
 	k.val, k.at, k.writes = v, time.Now(), w
 	k.mu.Unlock()
 	return v, nil
+}
+
+// last is the list as it was last read, however long ago.
+func (k *kept[T]) last() T {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.val
+}
+
+// modelsLate is how long the pool's models are waited for apart from a
+// workspace read.
+const modelsLate = 30 * time.Second
+
+// poolModels are the pool's models for a workspace read. When the gateway
+// does not say in time (its first listing after a start asks the vendors),
+// they are those it said last, and they are asked for again apart, the
+// workspace read once more when they come: without them Claude Code's
+// model menu had no other vendor's model until the next whole read.
+func (l *Live) poolModels(ctx context.Context) []string {
+	models, err := l.slow.models.get(l, slowKeep, func() ([]string, error) { return l.gateway.Models(ctx) })
+	if err == nil {
+		return models
+	}
+	if l.modelsAsked.CompareAndSwap(false, true) {
+		go func() {
+			defer l.modelsAsked.Store(false)
+			_, err := l.slow.models.get(l, 0, func() ([]string, error) {
+				return l.gateway.modelsWithin(context.Background(), modelsLate)
+			})
+			if err == nil {
+				l.notify(Change{Kind: "workspace"})
+			}
+		}()
+	}
+	return l.slow.models.last()
 }
 
 // errNoZone: the Hub has no 我的时区 (or did not say): not kept.

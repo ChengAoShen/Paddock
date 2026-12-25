@@ -3,8 +3,6 @@ package nui
 import (
 	"context"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 )
 
@@ -35,18 +33,16 @@ func (a *App) CanMoreVersions(w *client.Workspace, ag client.Agent) bool {
 }
 
 // MoreVersionsMenu is "Make more versions" with its counts, in m.
-func (a *App) MoreVersionsMenu(m *ui.Menu, ag client.Agent) {
-	MenuLine(m.Submenu(T("Make more versions"), func(m *ui.Menu) {
+func (a *App) MoreVersionsMenu(m *Menu, ag client.Agent) {
+	m.Submenu(T("Make more versions"), func(m *Menu) {
 		for n := 1; n <= maxMoreVersions; n++ {
 			label := T("{0} more versions", n)
 			if n == 1 {
 				label = T("1 more version")
 			}
-			if m.Item(label).Chosen() {
-				a.MoreVersions(ag, n)
-			}
+			m.Item(label).OnClick(func() { a.MoreVersions(ag, n) })
 		}
-	}), "branch", T("Make more versions"), "")
+	}).Icon("branch")
 }
 
 // MoreVersions starts n versions of ag's task, named after it.

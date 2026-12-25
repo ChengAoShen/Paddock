@@ -1,8 +1,10 @@
 package session
 
 import (
+	"reflect"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -57,47 +59,50 @@ func allowanceWhy(why string) string {
 	return nui.T("failing")
 }
 
-// allowancePanel is the waiting session's card, saying it once: who
-// rests, until when, and Stop waiting (the conversation's line above it
-// already says the allowance ran out; that Paddock goes on by itself is
-// its tooltip).
-func allowancePanel(c *ui.Context, p *nui.Page, d *client.SessionDetail, full bool) {
-	k := nui.Tok(c)
-	a := d.Allowance
-	id := d.Agent.ID
-	var lines []string
-	for _, r := range a.Resting {
-		line := r.Account + " · " + allowanceWhy(r.Why)
-		if !r.Until.IsZero() {
-			line += " · " + nui.T("until {0}", allowanceClock(r.Until))
+// allowancePanel is the waiting session's card, saying it once: who rests,
+// until when, and Stop waiting (the conversation's line above it already
+// says the allowance ran out; that Paddock goes on by itself is its
+// tooltip).
+func (cv *convo) allowancePanel() {
+	k, phone := nui.Tok(), cv.p.Phone
+	var last client.AllowanceWait
+	wait := readsList(cv, func(d *client.SessionDetail) client.AllowanceWait {
+		if d.Allowance != nil {
+			last = *d.Allowance
 		}
-		lines = append(lines, line)
+		return last
+	})
+	stop := func() ui.Element {
+		return nui.Btn(nui.T("Stop waiting"), "", nui.BtnGhost, nui.BtnSm).Style(s.NoShrink(true)).OnClick(func() { cv.control("cancel") })
 	}
-	if len(lines) == 0 {
-		lines = []string{nui.T("Out of allowance, back at {0}", allowanceClock(a.Until))}
-	}
-	stop := func(size nui.BtnSize) ui.Element {
-		b := nui.Btn(c, nui.T("Stop waiting"), "", nui.BtnGhost, size).Shrink(0)
-		if b.Clicked() {
-			control(p, id, "cancel")
+	ui.DynamicOnFunc(wait.Get, func(a client.AllowanceWait) {
+		var lines []string
+		for _, r := range a.Resting {
+			line := r.Account + " · " + allowanceWhy(r.Why)
+			if !r.Until.IsZero() {
+				line += " · " + nui.T("until {0}", allowanceClock(r.Until))
+			}
+			lines = append(lines, line)
 		}
-		return b
-	}
-	kit.Fill(ui.Column(c).Gap(4).Padding(8, 14), k.FrostBG, nui.RCard).Border(1, k.OrangeFG).
-		Label(nui.T("Waiting for allowance")).Tooltip(nui.T("Paddock continues this conversation by itself then.")).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			nui.Icon(c, "clock", 14).TextColor(k.OrangeFG)
-			ui.Text(c, lines[0]).FontSize(nui.FSSm).TextColor(k.Text).Grow(1).Shrink(1).MinWidth(0)
-			if full && !p.Phone {
-				stop(nui.BtnSm)
+		if len(lines) == 0 {
+			lines = []string{nui.T("Out of allowance, back at {0}", allowanceClock(a.Until))}
+		}
+		kit.Fill(ui.Column().Style(s.Gap(4), s.Padding(8, 14)), k.FrostBG, nui.RCard).Style(s.BorderWidth(1), s.BorderColor(k.OrangeFG)).
+			Label(nui.T("Waiting for allowance")).Tooltip(nui.T("Paddock continues this conversation by itself then.")).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				nui.Icon("clock", 14).Style(s.TextColor(k.OrangeFG))
+				ui.Text(lines[0]).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+				if cv.full && !phone {
+					stop()
+				}
+			})
+			for _, l := range lines[1:] {
+				nui.Faint(l).Style(s.Margin(0, 0, 0, 22))
+			}
+			if cv.full && phone {
+				// A phone's button on a row of its own, finger-sized.
+				ui.Row().Style(s.Justify(s.End)).Children(func() { stop().Style(s.MinHeight(44)) })
 			}
 		})
-		for _, l := range lines[1:] {
-			nui.Faint(c, l).Margin(0, 0, 0, 22)
-		}
-		if full && p.Phone {
-			// A phone's button on a row of its own, finger-sized.
-			ui.Row(c).Justify(ui.End).Children(func() { stop(nui.BtnSm).MinHeight(44) })
-		}
-	})
+	}, func(a, b client.AllowanceWait) bool { return reflect.DeepEqual(a, b) })
 }

@@ -1,13 +1,14 @@
 package graph
 
-// What floats over the graph in screen space: the zoom control and the
-// minimap (bottom right), the hover card, the phone's sheet. The board
+// What floats over the graph in screen space: the zoom control, the idle
+// members left out and the minimap (bottom right), the hover card, the phone's sheet. The board
 // toolbar's Layout popover is the board's (board/toolbar.go).
 
 import (
 	"fmt"
 	"math"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -17,111 +18,127 @@ import (
 
 // denseGlass is the controls' glass over cards: denser, so text under
 // them can't show through.
-func denseGlass(c *ui.Context, e ui.Element) ui.Element {
-	k := nui.Tok(c)
-	return nui.Glass(c, e).Background(k.GlassBG.Over(k.SheetBG))
+func denseGlass(e ui.Element) ui.Element {
+	k := nui.Tok()
+	return nui.Glass(e).Style(style.Background(k.GlassBG.Over(k.SheetBG)))
 }
 
-func (g *gview) allInView() bool {
-	v, b := g.visible(), g.s.L.Bounds
-	return v.X <= b.X+1 && v.Y <= b.Y+1 && v.X+v.W >= b.X+b.W-1 && v.Y+v.H >= b.Y+b.H-1
-}
-
-// screenRect is a node's rectangle on screen.
+// screenRect is a card's rectangle in the canvas.
 func (g *gview) screenRect(id string) (Rect, bool) {
-	n := g.s.L.ByID[id]
-	if n == nil {
+	if g.s.lay.Get().ByID[id] == nil {
 		return Rect{}, false
 	}
-	v := g.s.v
-	r := g.pos(n.ID, [4]float32{n.X, n.Y, n.W, n.H})
+	v, r := g.s.view.Get(), g.pos(id)
 	return Rect{v.tx + r[0]*v.k, v.ty + r[1]*v.k, r[2] * v.k, r[3] * v.k}, true
 }
 
 const miniW, miniH = 180, 112
 
+// corner is the zoom control, the legend's button and the minimap.
 func (g *gview) corner() {
-	c, k, s := g.c, g.k, g.s
-	L := s.L
-	agents := 0
-	for _, n := range L.Nodes {
-		if n.Agent != nil {
-			agents++
-		}
+	k, s := g.k, g.s
+	h := float32(32)
+	if g.p.Phone {
+		h = 44
 	}
-	showMini := agents >= minimapAt && !g.allInView()
-	ui.Column(c).Absolute().Right(16).Bottom(16).Gap(8).AlignItems(ui.End).Children(func() {
-		if showMini {
-			g.minimap()
-		}
-		h := float32(32)
-		if g.p.Phone {
-			h = 44
-		}
-		denseGlass(c, ui.Row(c).Height(h).Padding(0, 2).Radius(nui.RBtn).AlignItems(ui.Center)).Children(func() {
-			btn := func(icon, label, tip string) ui.Element {
-				b := ui.ButtonBase(c).Height(h-4).MinWidth(h-4).Padding(0, 6).Radius(6).Center().TextColor(k.Text2).Tooltip(tip)
-				if b.Hovered() {
-					b.Background(k.Hover).TextColor(k.Text)
+	ui.Column().Style(style.Position(style.Absolute), style.Right(16), style.Bottom(16), style.Gap(8), style.Align(style.End)).Children(func() {
+		ui.Show(func() bool {
+			agents, L, size := 0, s.lay.Get(), g.size.Get()
+			for _, n := range L.Nodes {
+				if n.Agent != nil {
+					agents++
 				}
-				b.Label(tip)
-				return b.Children(func() {
-					if icon != "" {
-						nui.Icon(c, icon, 13)
-					}
-					if label != "" {
-						ui.Text(c, label).FontSize(nui.FSSm).TextColor(k.Text2).FontFeatures("tnum")
-					}
-				})
 			}
+			v, b := visibleIn(s.view.Get(), size.Width, size.Height), L.Bounds
+			all := v.X <= b.X+1 && v.Y <= b.Y+1 && v.X+v.W >= b.X+b.W-1 && v.Y+v.H >= b.Y+b.H-1
+			return agents >= minimapAt && !all
+		}, g.minimap)
+		denseGlass(ui.Row().Style(style.Height(h), style.Padding(0, 2), style.Radius(nui.RBtn), style.Align(style.Center))).Children(func() {
+			btn := func(tip string, click func(), body func()) ui.Element {
+				return cornerButton(h).Label(nui.KeysText(tip)).Tooltip(nui.KeysText(tip)).Children(body).OnClick(click)
+			}
+			line := func() {
+				ui.Box().Style(style.Width(1), style.Height(16), style.Background(k.Hairline), style.Margin(0, 2))
+			}
+			word := style.Of(style.FontSize(nui.FSSm), style.TextColor(k.Text2), style.FontFeatures("tnum"))
+			ui.Show(func() bool { return g.hidden() > 0 || CurrentPrefs(g.p.App).ShowAsleep }, func() {
+				g.idleButton(h)
+				line()
+			})
 			g.legendButton(h) // legend.go
-			ui.Box(c).Size(1, 16).Background(k.Hairline).Margin(0, 2)
-			if btn("minus", "", nui.T("Zoom out (⌘−)")).Clicked() {
-				g.zoomBy(0.8)
-			}
-			pctB := btn("", fmt.Sprintf("%d%%", int(math.Round(float64(s.v.k*100)))), nui.T("Actual size (⌘1)")).MinWidth(48)
-			if pctB.Clicked() {
-				g.zoomBy(1 / s.v.k)
-			}
-			if btn("plus", "", nui.T("Zoom in (⌘+)")).Clicked() {
-				g.zoomBy(1.25)
-			}
-			ui.Box(c).Size(1, 16).Background(k.Hairline).Margin(0, 2)
-			if btn("", nui.T("Fit"), nui.T("Fit to window (⌘0)")).Padding(0, 8).Clicked() {
-				s.markUser("overlays.go:88")
-				g.fitAll()
-			}
+			line()
+			btn(nui.T("Zoom out (⌘−)"), func() { g.zoomBy(0.8) }, func() { nui.Icon("minus", 13) })
+			btn(nui.T("Actual size (⌘1)"), func() { g.zoomBy(1 / s.view.Peek().k) }, func() {
+				ui.Text(func() string { return fmt.Sprintf("%d%%", int(math.Round(float64(s.view.Get().k*100)))) }).Style(word)
+			}).Style(style.MinWidth(48))
+			btn(nui.T("Zoom in (⌘+)"), func() { g.zoomBy(1.25) }, func() { nui.Icon("plus", 13) })
+			line()
+			btn(nui.T("Fit to window (⌘0)"), g.fitAll, func() { ui.Text(nui.T("Fit")).Style(word) }).Style(style.Padding(0, 8))
 		})
 	})
+}
+
+// idleButton says how many idle members the graph leaves out (they are
+// hidden by default: FilterAsleep) and shows them; shown, it hides them.
+// Where the graph is narrow it is short.
+func (g *gview) idleButton(h float32) {
+	k, a := g.k, g.p.App
+	shown := func() bool { return CurrentPrefs(a).ShowAsleep }
+	words := func() (say, do string) {
+		if shown() {
+			return nui.T("Idle members shown"), nui.T("Hide")
+		}
+		return nui.T("{0} idle members hidden", g.hidden()), nui.T("Show")
+	}
+	label := func() string { say, do := words(); return say + " · " + do }
+	wide := func() bool { return g.size.Get().Width >= 560 }
+	cornerButton(h).Label(label).Tooltip(label).Style(style.Padding(0, 8), style.Gap(6)).Children(func() {
+		ui.Show(wide, func() {
+			ui.Text(func() string { say, _ := words(); return say }).Style(style.FontSize(nui.FSSm), style.SingleLine(true))
+		}, func() {
+			ui.Text(func() string { return nui.T("{0} idle", g.hidden()) }).Style(style.FontSize(nui.FSSm), style.SingleLine(true)).Hidden(shown)
+		})
+		ui.Text(func() string { _, do := words(); return do }).Style(style.FontSize(nui.FSSm), style.FontWeight(600), style.TextColor(k.AccentInk), style.SingleLine(true))
+	}).OnClick(func() { SetPrefs(a, func(p *Prefs) { p.ShowAsleep = !p.ShowAsleep }) })
+}
+
+// cornerButton is a button of the corner's row, h high.
+func cornerButton(h float32) ui.Element {
+	k := nui.Tok()
+	return ui.ButtonBase().Style(style.Height(h-4), style.MinWidth(h-4), style.Padding(0, 6), style.Radius(6), style.TextColor(k.Text2),
+		style.Hover(style.Background(k.Hover), style.TextColor(k.Text)))
 }
 
 // minimap: the whole graph small, the view's frame on it; a press or a
 // drag goes there. It steps back while the card pointed at or chosen lies
 // under it.
 func (g *gview) minimap() {
-	c, k, s := g.c, g.k, g.s
-	L := s.L
-	b := L.Bounds
-	sc := min(miniW/(b.W+200), miniH/(b.H+200))
-	ox, oy := (miniW-b.W*sc)/2-b.X*sc, (miniH-b.H*sc)/2-b.Y*sc
-	// Dim while the hovered or selected card is under it.
-	mx, my := s.W-16-miniW, s.H-16-32-8-miniH
-	dim := false
-	for _, id := range []string{s.hoverID, s.selected} {
-		if id == "" {
-			continue
-		}
-		if r, ok := g.screenRect(id); ok && r.X+r.W > mx-8 && r.X < mx+miniW+8 && r.Y+r.H > my-8 && r.Y < my+miniH+8 {
-			dim = true
-		}
+	k, s := g.k, g.s
+	// place is where the world is on it.
+	place := func(b Rect) (sc, ox, oy float32) {
+		sc = min(miniW/(b.W+200), miniH/(b.H+200))
+		return sc, (miniW-b.W*sc)/2 - b.X*sc, (miniH-b.H*sc)/2 - b.Y*sc
 	}
-	v := g.visible()
-	mini := denseGlass(c, ui.Box(c).Size(miniW, miniH).Radius(nui.RTile).Clip()).Label(nui.T("Minimap"))
-	if dim {
-		mini.Opacity(.12).IgnoreInput(true)
+	dim := func() bool {
+		size := g.size.Get()
+		x, y := size.Width-16-miniW, size.Height-16-32-8-miniH
+		for _, id := range []string{s.hover.Get(), s.selected.Get()} {
+			if r, ok := g.screenRect(id); ok && r.X+r.W > x-8 && r.X < x+miniW+8 && r.Y+r.H > y-8 && r.Y < y+miniH+8 {
+				return true
+			}
+		}
+		return false
 	}
-	approvals := g.approvals
+	mini := denseGlass(ui.Box().Style(style.Width(miniW), style.Height(miniH), style.Radius(nui.RTile), style.Overflow(style.Clip))).Label(nui.T("Minimap")).
+		Style(ui.LiveOpacity(func() float32 {
+			if dim() {
+				return .12
+			}
+			return 1
+		})).IgnoreInput(dim)
 	mini.Draw(func(p *ui.Painter, r ui.Rect) {
+		L, waits, v := s.lay.Peek(), g.factsM.Peek().approvals, g.visible()
+		sc, ox, oy := place(L.Bounds)
 		for _, gr := range L.Groups {
 			if !gr.Collapsed && gr.Level == "region" {
 				p.Fill(ui.Rect{X: r.X + ox + gr.X*sc, Y: r.Y + oy + gr.Y*sc, W: gr.W * sc, H: gr.H * sc}, k.Hairline, 0)
@@ -132,252 +149,217 @@ func (g *gview) minimap() {
 			switch {
 			case n.Kind == KindSummary || n.Kind == KindStrip:
 				col = k.Accent
-			case n.Agent != nil && approvals[n.Agent.ID] > 0:
+			case n.Agent != nil && waits[n.Agent.ID] > 0:
 				col = k.Orange
 			case n.Agent != nil:
-				col = nui.StatusColor(c, n.Agent.Status)
+				col = nui.StatusColor(n.Agent.Status)
 			}
 			p.Fill(ui.Rect{X: r.X + ox + n.X*sc, Y: r.Y + oy + n.Y*sc, W: max(1, n.W*sc), H: max(1, n.H*sc)}, col, 0)
 		}
 		x, y := max(0, ox+v.X*sc), max(0, oy+v.Y*sc)
-		w, h := min(miniW-x, v.W*sc), min(miniH-y, v.H*sc)
-		vr := ui.Rect{X: r.X + x, Y: r.Y + y, W: max(2, w), H: max(2, h)}
+		vr := ui.Rect{X: r.X + x, Y: r.Y + y, W: max(2, min(miniW-x, v.W*sc)), H: max(2, min(miniH-y, v.H*sc))}
 		p.Fill(vr, k.AccentSoft, 3)
-		p.Stroke(vr, k.Accent, 3, 1.5)
+		p.Border(vr, k.Accent, 1.5, 3)
 	})
-	if mini.Pressed() {
-		if px, py, ok := mini.PointerPosition(); ok {
-			wx, wy := (px-ox)/sc, (py-oy)/sc
-			s.anim = nil
-			s.markUser("overlays.go:149")
-			s.lastInput = g.now
-			s.v.tx, s.v.ty = s.W/2-wx*s.v.k, s.H/2-wy*s.v.k
-			g.apply()
+	repaints(mini, func() { s.lay.Get(); s.view.Get(); g.f() })
+	held := false
+	mini.OnPointer(func(e ui.PointerEvent) {
+		if e.Kind != ui.PointerMove {
+			held = e.Kind == ui.PointerPress
+		}
+		if !held {
+			return
+		}
+		sc, ox, oy := place(s.lay.Peek().Bounds)
+		k := s.view.Peek().k
+		g.moveTo(viewT{s.W/2 - (e.X-ox)/sc*k, s.H/2 - (e.Y-oy)/sc*k, k})
+	})
+}
+
+// hoverVM is what the hover card says.
+type hoverVM struct {
+	id, icon, program, name, sub string
+	model, machine, by, fork     string
+	task, now                    string
+	multi, online                bool // the machine's part shows; it is online
+	slot                         int
+	at, latency, os              string
+}
+
+func (g *gview) hoverVM() hoverVM {
+	s := g.s
+	id := s.hover.Get()
+	if id == "" || g.p.Phone || s.drag.Get().id != "" || id == s.selected.Get() || // the selected card's panel says it all
+		!g.docked.Get() && s.selected.Get() != "" { // the floating card (popCard) has the room beside the cards
+		return hoverVM{}
+	}
+	w := g.w()
+	a := agentByID(w, id)
+	if a == nil || s.lay.Get().ByID[id] == nil || a.BgTask != "" && a.Activity != "" { // a background task's tooltip is its last output
+		return hoverVM{}
+	}
+	v := hoverVM{id: id, icon: a.Icon, program: a.ProgramName, name: CardName(*a), sub: a.ProgramName, model: a.Model, machine: a.Device, task: a.TaskDesc, now: g.nowLine(a)}
+	if w, ok := sourceNames[a.NameSource]; ok {
+		v.sub += " · " + nui.T(w)
+	}
+	by := a.DelegatedBy
+	if by == "" && a.Origin == "" && !IsAdvisor(a) { // an advisor takes no tasks
+		by = a.ParentID
+	}
+	v.by = nui.WhoName(w, by)
+	if o := agentByID(w, a.Origin); a.Origin != "" && o != nil {
+		v.fork = o.Name
+	}
+	if f := g.f(); f.machines.multi {
+		m := f.machines.of(a)
+		v.multi, v.online, v.slot, v.at = true, m.online, m.slot, m.name
+		if m.dev != nil {
+			v.os = m.dev.OS
+			if m.online && m.dev.Latency > 0 {
+				v.latency = nui.T("{0} ms", m.dev.Latency)
+			}
 		}
 	}
+	return v
 }
 
 // hoverCard is an agent's full picture, after a moment on its card
 // (treeops.tsx AgentHoverCard), with its machine when the work spans
 // several.
 func (g *gview) hoverCard() {
-	c, k, s := g.c, g.k, g.s
-	if s.hoverID == "" || s.drag.id != "" || g.p.Phone || s.hoverID == s.selected {
-		return // the selected card's panel says it all
-	}
-	if !g.docked && s.selected != "" {
-		return // the floating card (popCard) has the room beside the cards
-	}
-	if wait := hoverDelay - g.now.Sub(s.hoverSince); wait > 0 {
-		c.After(wait)
-		return
-	}
-	n := s.L.ByID[s.hoverID]
-	if n == nil || n.Agent == nil {
-		return
-	}
-	var a *client.Agent
-	for i := range g.w.Agents {
-		if g.w.Agents[i].ID == n.Agent.ID {
-			a = &g.w.Agents[i]
-		}
-	}
-	if a == nil {
-		return
-	}
-	r, _ := g.screenRect(n.ID)
+	k, s := g.k, g.s
 	const cw = 280
-	x := r.X + r.W + 12
-	if x+cw+12 > s.W {
-		x = r.X - cw - 12
-	}
-	y := min(max(8, r.Y), s.H-220)
-	if !g.docked {
-		// a narrow area: beside the card where it covers least of the others
-		// (as the floating card, panel.go)
-		h := s.hoverH
-		if h <= 0 {
-			h = 200
+	ui.DynamicOn(g.hoverVM, func(v hoverVM) {
+		if v.id == "" {
+			return
 		}
-		var others []Rect
-		for _, o := range s.L.Nodes {
-			if o.ID != n.ID {
-				if or, ok := g.screenRect(o.ID); ok {
-					others = append(others, or)
-				}
+		var el ui.Element
+		narrow := g.beside(v.id, cw, &el) // a narrow area: where it covers least of the others
+		at := func() style.Transform {
+			if !g.docked.Get() {
+				return narrow()
 			}
+			size := g.size.Get()
+			r, _ := g.screenRect(v.id)
+			x := r.X + r.W + 12
+			if x+cw+12 > size.Width {
+				x = r.X - cw - 12
+			}
+			return style.Transform{X: x, Y: min(max(8, r.Y), size.Height-220)}
 		}
-		x, y = popPlace(r, others, cw, h, s.W, s.H, s.top(false))
-	}
-	hov := ui.Column(c.Key("hover")).Absolute().Left(x).Top(y).Width(cw).Gap(8).IgnoreInput(true).ZIndex(20)
-	if b := hov.LayoutBounds(); b.H > 0 && b.H != s.hoverH {
-		s.hoverH = b.H
-		c.Invalidate()
-	}
-	hov.Children(func() {
-		hc := kit.Fill(ui.Column(c).Padding(12, 14).Gap(6), k.FrostBG.Over(k.SheetBG), nui.RTile).Border(1, k.FrostBorder).
-			Shadow(0, 8, 32, 0, k.GlassShadow)
-		hc.Children(func() {
-			ui.Row(c).Gap(10).AlignItems(ui.Center).MarginBottom(2).Children(func() {
-				nui.Mark(c, a.Icon, a.ProgramName, 28)
-				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-					ui.Text(c, CardName(*a)).FontSize(nui.FS).FontWeight(600).TextColor(k.Text)
-					sub := a.ProgramName
-					if w, ok := sourceNames[a.NameSource]; ok {
-						sub += " · " + nui.T(w)
-					}
-					nui.Faint(c, sub).SingleLine()
+		small := style.Of(style.FontSize(nui.FSSm), style.TextColor(k.Text))
+		ui.Column().Ref(&el).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Width(cw), style.Gap(8), style.ZIndex(20), ui.LivePose(at)).IgnoreInput(true).Children(func() {
+			kit.Fill(ui.Column().Style(style.Padding(12, 14), style.Gap(6)), k.FrostBG.Over(k.SheetBG), nui.RTile).
+				Style(style.BorderWidth(1), style.BorderColor(k.FrostBorder), style.Shadow(style.BoxShadow{Y: 8, Blur: 32, Color: k.GlassShadow})).Children(func() {
+				ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Margin(0, 0, 2, 0)).Children(func() {
+					nui.Mark(v.icon, v.program, 28)
+					ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+						ui.Text(v.name).Style(style.FontSize(nui.FS), style.FontWeight(600), style.TextColor(k.Text))
+						nui.Faint(v.sub).Style(style.SingleLine(true))
+					})
 				})
+				row := func(label, value string, look ...style.Attr) {
+					if value == "" {
+						return
+					}
+					ui.Row().Style(style.Gap(10), style.MinWidth(0)).Children(func() {
+						ui.Text(label).Style(style.FontSize(nui.FSSm), style.TextColor(k.Text3), style.Width(56), style.NoShrink(true))
+						ui.Text(value).Style(small, one, style.Shrink(1)).Style(look...)
+					})
+				}
+				row(nui.T("Model"), v.model, style.Font(nui.Mono))
+				row(nui.T("Machine"), v.machine)
+				row(nui.T("Task from"), v.by)
+				row(nui.T("Forked from"), v.fork)
+				ui.Row().Style(style.Gap(10), style.MinWidth(0), style.Align(style.Start)).Children(func() {
+					ui.Text(nui.T("Now")).Style(style.FontSize(nui.FSSm), style.TextColor(k.Text3), style.Width(56), style.NoShrink(true))
+					ui.Text(v.now).Style(small, style.MaxLines(3), style.Shrink(1), style.MinWidth(0))
+				})
+				if v.task != "" {
+					ui.Box().Style(style.Height(1), style.Background(k.Hairline), style.Margin(2, 0, 0, 0))
+					ui.Text(v.task).Style(style.FontSize(nui.FSSm), style.TextColor(k.Text2), style.LineHeight(1.45), style.MaxLines(4))
+				}
 			})
-			row := func(label, value string, mono bool) {
-				if value == "" {
-					return
-				}
-				ui.Row(c).Gap(10).MinWidth(0).Children(func() {
-					ui.Text(c, label).FontSize(nui.FSSm).TextColor(k.Text3).Width(56).Shrink(0)
-					t := ui.Text(c, value).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1)
-					if mono {
-						t.Font(nui.Mono)
-					}
+			if !v.multi {
+				return
+			}
+			denseGlass(ui.Column().Style(style.Padding(8, 12), style.Gap(4), style.Radius(nui.RTile))).Children(func() {
+				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					kit.Fill(ui.Box().Style(style.Width(8), style.Height(8)), machineColor(k, v.slot), 2)
+					ui.Text(v.at).Style(small, one, style.FontWeight(600), style.Grow(1))
+					nui.Faint(v.latency)
 				})
-			}
-			row(nui.T("Model"), a.Model, true)
-			row(nui.T("Machine"), a.Device, false)
-			by := a.DelegatedBy
-			if by == "" && a.Origin == "" && !IsAdvisor(a) { // an advisor takes no tasks
-				by = a.ParentID
-			}
-			byName := nui.WhoName(g.w, by)
-			var fork string
-			for _, x := range g.w.Agents {
-				if a.Origin != "" && x.ID == a.Origin {
-					fork = x.Name
-				}
-			}
-			row(nui.T("Task from"), byName, false)
-			row(nui.T("Forked from"), fork, false)
-			if a.TaskDesc != "" {
-				ui.Box(c).Height(1).Background(k.Hairline).MarginTop(2)
-				ui.Text(c, a.TaskDesc).FontSize(nui.FSSm).TextColor(k.Text2).LineHeight(1.45).MaxLines(4)
-			}
-		})
-		if g.machines.multi {
-			m := g.machines.of(a)
-			box := nui.Glass(c, ui.Column(c).Padding(8, 12).Gap(4).Radius(nui.RTile))
-			if !g.docked {
-				box = denseGlass(c, box) // over a dense tree: nothing reads through
-			}
-			box.Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					kit.Fill(ui.Box(c).Size(8, 8), machineColor(k, m.slot), 2)
-					ui.Text(c, m.name).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0)
-					if m.online && m.dev != nil && m.dev.Latency > 0 {
-						nui.Faint(c, nui.T("{0} ms", m.dev.Latency))
-					}
-				})
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 					col, word, d := k.Text3, nui.T("Offline, reconnecting"), k.Gray
-					if m.online {
+					if v.online {
 						col, word, d = k.GreenFG, nui.T("Online"), k.Green
 					}
-					nui.Dot(c, d, 7)
-					ui.Text(c, word).FontSize(nui.FSSm).TextColor(col)
-					if m.dev != nil && m.dev.OS != "" {
-						nui.Faint(c, m.dev.OS).SingleLine()
-					}
+					nui.Dot(d, 7)
+					ui.Text(word).Style(style.FontSize(nui.FSSm), style.TextColor(col))
+					nui.Faint(v.os).Style(style.SingleLine(true))
 				})
 			})
+		})
+	})
+	ui.OnCleanup(func() {
+		if s.hoverStop != nil {
+			s.hoverStop()
 		}
 	})
 }
 
 var sourceNames = map[string]string{"user": "Named by you", "delegate": "Named by its lead", "auto": "Named from its task", "fallback": "Default name"}
 
-// sheetView is a node's details on a phone, in a sheet from the bottom.
+// sheetView is an agent's details on a phone, in the sheet from the bottom.
 func (g *gview) sheetView() {
-	c, k, s := g.c, g.k, g.s
-	if s.sheet == "" {
-		return
-	}
-	var a *client.Agent
-	for i := range g.w.Agents {
-		if g.w.Agents[i].ID == s.sheet {
-			a = &g.w.Agents[i]
+	k, s := g.k, g.s
+	ui.DynamicOn(s.sheet.Get, func(id string) {
+		if id == "" {
+			return
 		}
-	}
-	if a == nil {
-		s.sheet = ""
-		return
-	}
-	back := ui.ButtonBase(c).Absolute().Fill().Background(k.Text.Alpha(.12)).AlignItems(ui.End).Justify(ui.Center).ZIndex(20).Label(nui.T("Close"))
-	if back.Clicked() {
-		s.sheet = ""
-	}
-	back.Children(func() {
-		panel := nui.Glass(c, ui.Column(c).Width(min(520, s.W-16)).Margin(0, 0, 8, 0).Padding(16).Gap(8).Radius(22))
-		panel.Pressed() // a press on the sheet stays in it
-		panel.Children(func() {
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				nui.Mark(c, a.Icon, a.ProgramName, 34)
-				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-					ui.Text(c, CardName(*a)+" · "+a.ProgramName).FontSize(16).FontWeight(600).TextColor(k.Text).SingleLine()
-					nui.Faint(c, modelLine(a, g.w, false)).SingleLine()
-				})
-				if nui.IconBtn(c, "xmark", nui.T("Close"), 14).Clicked() {
-					s.sheet = ""
-				}
-			})
-			ui.Row(c).Gap(6).Wrap().Children(func() {
-				if n := g.approvals[a.ID]; n > 0 {
-					pill(c, nui.T("Awaiting approval · {0}", n), nui.ToneWarn, nui.FSXs)
-				} else {
-					g.statePill(a, nui.FSXs)
-				}
-				if a.Mode == "bypass" {
-					g.bypass(a, nui.FSXs)
-				}
-			})
-			if a.Activity != "" {
-				ui.Text(c, ShortPaths(a.Activity)).FontSize(nui.FSSm).TextColor(k.Text)
-			}
-			kv := func(label, value string) {
-				if value == "" {
-					return
-				}
-				ui.Row(c).Gap(8).Children(func() {
-					nui.Faint(c, label).Width(64)
-					ui.Text(c, value).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0)
-				})
-			}
-			for _, t := range g.w.Tasks {
-				if t.ID == a.TaskID {
-					kv(nui.T("Task"), t.Title)
-				}
-			}
-			kv(nui.T("Machine"), a.Device)
-			kv("Tokens", tokens(a.TokensIn+a.TokensOut))
-			kv(nui.T("Cost"), money(a.CostUSD))
-			if nui.Btn(c, nui.T("Open conversation"), "", nui.BtnPrimary, nui.BtnMd).Height(44).Clicked() {
-				s.sheet = ""
-				g.act("open", a.ID)
-			}
-			if t := findTask(g.w, a.TaskID); IsAdvisor(a) && t != nil && t.Advisor != nil && t.Lead != "" && g.advisorOps() &&
-				nui.Btn(c, nui.T("Ask the advisor…"), "suggest", nui.BtnDefault, nui.BtnMd).Height(44).Clicked() {
-				s.sheet = ""
-				s.ask = askDlg{open: true, task: t.ID, lead: t.Lead}
-			}
-			if n := s.L.ByID[a.ID]; n != nil && g.canLink(n, a) {
-				ui.Row(c).Gap(8).Children(func() {
-					if nui.Btn(c, nui.T("Move under…"), "attach", nui.BtnDefault, nui.BtnMd).Height(44).Grow(1).Clicked() {
-						s.sheet = ""
-						g.act("move-under", a.ID)
-					}
-					if client.CanDetach(g.w, a.ID) && nui.Btn(c, nui.T("Detach from team"), "", nui.BtnDefault, nui.BtnMd).Height(44).Grow(1).Clicked() {
-						s.sheet = ""
-						g.act("detach", a.ID)
-					}
-				})
+		a := g.agent(id)
+		open := ui.NewSignal(true)
+		ui.Watch(func() bool { return open.Get() && agentByID(g.w(), id) != nil }, func(on, _ bool) {
+			if !on {
+				s.sheet.Set("")
 			}
 		})
+		shut := func(do func()) func() { return func() { open.Set(false); do() } }
+		tall := style.Height(44)
+		kit.Sheet(open, func() string { return CardName(a()) }, func(func()) {
+			v := ui.NewMemo(func() sideVM { return g.sideVM(a()) })
+			g.who(a, 34, 16, g.modelOf, func() {})
+			g.statePills(id, v)
+			nui.ShownLine(func() string { return nui.ShortPaths(a().Activity) }, nil, style.FontSize(nui.FSSm), style.TextColor(k.Text))
+			kv := func(label string, value func() string) {
+				ui.Show(func() bool { return value() != "" }, func() {
+					ui.Row().Style(style.Gap(8)).Children(func() {
+						nui.Faint(label).Style(style.Width(64))
+						ui.Text(value).Style(one, style.FontSize(nui.FSSm), style.TextColor(k.Text), style.Grow(1))
+					})
+				})
+			}
+			kv(nui.T("Task"), func() string {
+				if t := findTask(g.w(), a().TaskID); t != nil {
+					return t.Title
+				}
+				return ""
+			})
+			kv(nui.T("Machine"), func() string { return a().Device })
+			kv("Tokens", func() string { return tokens(a().TokensIn + a().TokensOut) })
+			kv(nui.T("Cost"), func() string { return money(a().CostUSD) })
+			nui.Btn(nui.T("Open conversation"), "", nui.BtnPrimary, nui.BtnMd).Style(tall).OnClick(shut(func() { g.act("open", id) }))
+			ui.Show(func() bool { return g.asksOf(a()) != nil }, func() {
+				nui.Btn(nui.T("Ask the advisor…"), "suggest", nui.BtnDefault, nui.BtnMd).Style(tall).OnClick(shut(func() { g.askAdvisor(g.asksOf(a())) }))
+			})
+			ui.Show(func() bool { n := g.s.lay.Get().ByID[id]; return n != nil && g.canLink(*n) }, func() {
+				ui.Row().Style(style.Gap(8)).Children(func() {
+					nui.Btn(nui.T("Move under…"), "attach", nui.BtnDefault, nui.BtnMd).Style(tall, style.Grow(1)).OnClick(shut(func() { g.moveUnder(id) }))
+					ui.Show(func() bool { return client.CanDetach(g.w(), id) }, func() {
+						nui.Btn(nui.T("Detach from team"), "", nui.BtnDefault, nui.BtnMd).Style(tall, style.Grow(1)).OnClick(shut(func() { g.detach(id) }))
+					})
+				})
+			})
+		}, nil)
 	})
 }

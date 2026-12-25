@@ -234,12 +234,12 @@ var mainShortcuts []shortcut
 
 // withShortcuts wraps the main window's view so that it takes
 // mainShortcuts wherever the focus is.
-func withShortcuts(view func(*ui.Context)) func(*ui.Context) {
-	return func(c *ui.Context) {
+func withShortcuts(view func()) func() {
+	return func() {
 		for _, s := range mainShortcuts {
-			c.OnWindowShortcut(s.mods, s.key, s.run)
+			ui.Shortcut(s.mods, s.key, s.run)
 		}
-		view(c)
+		view()
 	}
 }
 

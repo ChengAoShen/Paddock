@@ -3,13 +3,10 @@ package quotas
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/client/sample"
@@ -74,6 +71,10 @@ func TestUsageNote(t *testing.T) {
 		{client.Account{Category: "payg"}, "", ""},
 		{client.Account{Provider: "claude", Category: "subscription", Error: "Claude sign-in expired (Claude Code renews it on its next run)"},
 			"暂时读不到用量 · 下次用它时会自动续上", "Claude sign-in expired (Claude Code renews it on its next run)"},
+		{client.Account{Provider: "claude", Own: true, Category: "subscription", Error: "Claude sign-in refused: x"},
+			"登录已失效。请在 mini 本机的终端（不要用 SSH）运行：claude auth login", "Claude sign-in refused: x"},
+		{client.Account{Provider: "claude", Category: "subscription", Error: "Claude sign-in refused: x"},
+			"登录已失效。请用「添加订阅」重新登录这个账号。", "Claude sign-in refused: x"},
 	} {
 		line, tip := quotaview.UsageNote(w, c.a)
 		if !strings.HasPrefix(line, c.line) || (c.line == "" && line != "") || tip != c.tip {
@@ -85,40 +86,21 @@ func TestUsageNote(t *testing.T) {
 // The page asks the Hub for a read once when it opens, not every frame;
 // TestStaleShots renders it (SUBS_SHOTS=<dir>).
 func TestStaleCards(t *testing.T) {
-	dir := os.Getenv("SUBS_SHOTS")
-	for _, s := range []struct {
-		name  string
-		w, h  int
-		phone bool
-	}{{"stale-wide", 1440, 1000, false}, {"stale-phone", 393, 2000, true}} {
-		t.Run(s.name, func(t *testing.T) {
-			client.SetLanguage("zh", false)
-			nui.SyncReads = true
-			t.Cleanup(func() { nui.SyncReads = false })
+	for name, phone := range map[string]bool{"stale-wide": false, "stale-phone": true} {
+		t.Run(name, func(t *testing.T) {
 			var asked atomic.Int32
-			b := nui.NewSourceBackend(staleSample{sample.New(false), &asked}, nui.Platform{Sample: true, Phone: s.phone, ShellVersion: "test"})
-			t.Cleanup(func() { b.Close() })
-			a := nui.New(b, nui.Options{Start: "/quotas", Sync: true})
-			t.Cleanup(a.Close)
-			a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
-			view := a.View
-			if s.phone {
-				view = a.PhoneView("/quotas")
+			a, _ := nuitest.App(t, staleSample{sample.New(false), &asked}, "zh", "/quotas", nui.Platform{Sample: true, Phone: phone, ShellVersion: "test"})
+			view, w := a.View, float32(1440)
+			if phone {
+				view, w = a.PhoneView("/quotas"), 402
 			}
-			tt := ui.NewTester(view, s.w, s.h)
-			tt.SetScale(2)
-			for range 6 {
-				tt.Frame()
-			}
-			for i := 0; i < 100 && asked.Load() == 0; i++ {
-				time.Sleep(5 * time.Millisecond)
-			}
+			tt := nuitest.Window(t, view, w, 1600)
+			frameUntil(t, tt, func() bool { return asked.Load() > 0 })
+			nuitest.Settle(tt)
 			if n := asked.Load(); n != 1 {
 				t.Fatalf("asked for a read %d times", n)
 			}
-			if dir != "" {
-				nuitest.SavePNG(t, filepath.Join(dir, "subs-"+s.name+".png"), tt.Image())
-			}
+			nuitest.Shot(t, tt, os.Getenv("NUI_SHOTS"), "quotas-"+name)
 		})
 	}
 }

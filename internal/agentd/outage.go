@@ -78,7 +78,13 @@ type OutageEvent struct {
 var quotaWords = regexp.MustCompile(`(?i)\b429\b|rate[ _-]?limit|too many requests|quota|usage limit|out of allowance|resource[ _]exhausted|insufficient[ _]quota|credit balance|out of credits|limit reached|hit your limit`)
 
 // quotaError reports whether text is a refusal for want of allowance.
-func quotaError(text string) bool { return text != "" && quotaWords.MatchString(text) }
+func quotaError(text string) bool {
+	return text != "" && quotaWords.MatchString(notAllowance.ReplaceAllString(text, ""))
+}
+
+// notAllowance are Paddock's own names with "quota" in them, in refusals
+// for other reasons (no account has the model, a sign-in ended).
+var notAllowance = regexp.MustCompile(`(?i)quotas page|quota pool`)
 
 var (
 	quotaIn    = regexp.MustCompile(`(?i)(?:retry|try again|resets?|available)(?: again)?[ -]*(?:after|in)[: ]+((?:\d+(?:\.\d+)?\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b[ ,]*)+)`)

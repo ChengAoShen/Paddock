@@ -2,8 +2,6 @@ package session
 
 import (
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // The model menu's search finds a model by the words the menu shows it
@@ -12,7 +10,7 @@ import (
 func TestModelSearchByWords(t *testing.T) {
 	for _, c := range []struct{ q, want string }{{"Sonnet 5.5", "claude-sonnet-5-5"}, {"GPT 6.2", "gpt-6.2-sol"}} {
 		a, _ := newApp(t, "/session/a-backend", false)
-		tt := ui.NewTester(a.View, 1440, 900)
+		tt := window(t, a.View, 1440, 900)
 		frames(tt, 3)
 		if err := tt.Click("Codex · gpt-6.2-sol"); err != nil {
 			t.Fatalf("no model pill: %v in %q", err, tt.Texts())

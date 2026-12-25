@@ -55,6 +55,10 @@ func (s *Session) turn(p PromptRecord) {
 		s.meta.Title = PromptTitle(p.Text)
 	}
 	s.mu.Unlock()
+	// Working from the moment the prompt is taken: the checkpoint below
+	// takes its time in a large folder (41 s in one), and a conversation
+	// that showed nothing meanwhile was sent the message again.
+	s.setStatus(StatusRunning, "")
 	// A ReadOnly Bot (a side thread, an advisor): its turns change nothing to
 	// go back to (an advisor works in its lead's folder: those are the lead's).
 	if !GrantsOf(meta).ReadOnly && worktree.IsRepo(meta.Dir) {
@@ -68,6 +72,7 @@ func (s *Session) turn(p PromptRecord) {
 	blocks, err := s.blocks(p, c.Info())
 	if err != nil {
 		s.publish(EventError, map[string]string{"message": err.Error()})
+		s.setStatus(StatusIdle, "")
 		return
 	}
 	if x := s.m.extension(); x != nil {

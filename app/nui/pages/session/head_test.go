@@ -5,11 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // The header (PLAN-整修 (git history) 3.1): its task under the name, the role
@@ -17,7 +16,7 @@ import (
 // branch and the tokens are in the meta line's tooltip.
 func TestHeaderTaskAndRole(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	frames(tt, 3)
 	d := detail(t, m, "a-backend")
 	if d.Agent.TaskDesc == "" {
@@ -37,7 +36,7 @@ func TestHeaderTaskAndRole(t *testing.T) {
 			}
 		}
 	}
-	tip := metaTip(d, "Studio Mac", true, true)
+	tip := metaTip(d, "Studio Mac", true)
 	if !strings.Contains(tip, d.Agent.Branch) {
 		t.Errorf("the branch is not in the meta tooltip %q", tip)
 	}
@@ -60,61 +59,40 @@ func TestHeaderTaskAndRole(t *testing.T) {
 	nui.SetLang("en")
 }
 
-// The ⋯ has the groups Conversation, Team, End and More (fork, split,
-// merge into the lead, the terminal) as flat groups; the removed items
-// are gone, and a Claude Code conversation has no Codex group.
+// The ⋯ has the groups Conversation, Team and End, about a dozen and a half
+// lines, and the rest (fork, split, merge into the lead, the terminal) in a
+// menu of its own, More; review and the goal are every program's, in no
+// group named Codex (B21); the removed items are gone.
 func TestOpsMenuGroups(t *testing.T) {
-	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	if err := tt.Click("More"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	menu := tt.Menu()
-	for _, s := range []string{"Conversation", "Find in conversation", "Rename…", "Export…", "Deliverables", "Undo last turn",
-		"Team", "Add an agent…", "When done, automatically…", "End", "Stop this turn", "Archive", "Delete…", "Stop the whole team",
-		"More", "Fork…", "Split into lines…", "Merge into lead"} {
-		if !slices.Contains(menu, s) {
-			t.Errorf("no %q in %q", s, menu)
+	for _, id := range []string{"a-lead", "a-backend"} { // Claude Code's, Codex's
+		a, _ := newApp(t, "/session/"+id, false)
+		tt := win(t, a, 1440, 900)
+		menu(t, tt, "More")
+		lines := menuTexts(tt)
+		want := []string{"Conversation", "Find in conversation", "Rename…", "Export…", "Deliverables", "Undo last turn", "Review…", "Set a goal…",
+			"Team", "Add an agent…", "When done, automatically…", "End", "Stop this turn", "Archive", "Delete…", "Stop the whole team", "More"}
+		last := -1
+		for _, s := range want { // in this order
+			at := slices.Index(lines, s)
+			if at <= last {
+				t.Errorf("%s: %q at %d, after %d: %q", id, s, at, last, lines)
+			}
+			last = max(at, last)
 		}
-	}
-	for _, s := range []string{"Fold finished turns", "Copy this conversation's diagnostics…", "Compact now", "Ask the advisor…",
-		"Agent's terminal", "Open a shell here", "Open a shell in its folder", "Auto-merge", "View", "Codex", "Review…", "Set a goal…"} {
-		if slices.Contains(menu, s) {
-			t.Errorf("%q still in the ⋯: %q", s, menu)
+		for _, s := range []string{"Fold finished turns", "Copy this conversation's diagnostics…", "Compact now", "Ask the advisor…", "Agent's terminal",
+			"Open a shell here", "Auto-merge", "View", "Codex", "Fork…", "Split into lines…", "Merge into lead"} {
+			if slices.Contains(lines, s) {
+				t.Errorf("%s: %q in the ⋯: %q", id, s, lines)
+			}
 		}
-	}
-	// The groups in their order: Conversation, Team, End, More.
-	at := func(s string) int { return slices.Index(menu, s) }
-	if !(at("Conversation") < at("Team") && at("Team") < at("End") && at("End") < at("More")) {
-		t.Errorf("groups out of order: %q", menu)
-	}
-	if err := tt.ChooseMenuItem("Fork…"); err != nil {
-		t.Errorf("Fork…: %v", err)
-	}
-}
-
-// A Codex conversation's ⋯ has the Codex group (review, goal) between
-// Team and End; others have none.
-func TestCodexGroup(t *testing.T) {
-	a, m := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	if err := tt.Click("More"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	menu := tt.Menu()
-	at := func(s string) int { return slices.Index(menu, s) }
-	if at("Codex") < 0 || at("Review…") < at("Codex") || at("Set a goal…") < at("Codex") || at("Codex") < at("Team") || at("End") < at("Codex") {
-		t.Errorf("no Codex group between Team and End: %q", menu)
-	}
-	if !codexGroup(&nui.Page{App: a}, detail(t, m, "a-backend"), a.Workspace()) {
-		t.Error("codexGroup false for a Codex conversation")
-	}
-	if codexGroup(&nui.Page{App: a}, detail(t, m, "a-lead"), a.Workspace()) {
-		t.Error("codexGroup true for a Claude Code conversation")
+		nuitest.Click(t, tt, "More")
+		for _, s := range []string{"Fork…", "Split into lines…", "Merge into lead"} {
+			if !slices.Contains(menuTexts(tt), s) {
+				t.Errorf("%s: no %q under More: %q", id, s, menuTexts(tt))
+			}
+		}
+		nuitest.Click(t, tt, "Fork…")
+		nuitest.Want(t, tt, "Fork the conversation")
 	}
 }
 
@@ -123,7 +101,7 @@ func TestCodexGroup(t *testing.T) {
 // Conversation | Terminal switch.
 func TestHeaderButtons(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	for _, s := range []string{"Changes · 5", "Side question", "Background · 1", "More"} {
 		if !tt.HasText(s) {
@@ -138,7 +116,7 @@ func TestHeaderButtons(t *testing.T) {
 	a, _ = newAppOn(t, func(m *sample.Mock) client.Source {
 		return with{m, func(d *client.SessionDetail) { d.Tasks = nil }}
 	}, "/session/a-lead", false)
-	tt = ui.NewTester(a.View, 1440, 900)
+	tt = window(t, a.View, 1440, 900)
 	tt.Frame()
 	for _, x := range tt.Texts() {
 		if strings.HasPrefix(x, "Background · ") {
@@ -157,7 +135,7 @@ func TestCompactThreshold(t *testing.T) {
 				d.Agent.Status = client.StatusRunning
 			}}
 		}, "/session/a-lead", false)
-		tt := ui.NewTester(a.View, 1440, 900)
+		tt := window(t, a.View, 1440, 900)
 		tt.Frame()
 		tt.Frame()
 		return tt.HasText("Compact now")
@@ -194,7 +172,7 @@ func TestSplitHeadersSameHeight(t *testing.T) {
 		{"two, no task", noTask, []string{"a-backend"}},
 	} {
 		a, _ := newAppOn(t, tc.mk, "/session/a-lead", false)
-		tt := ui.NewTester(a.View, 1440, 900)
+		tt := window(t, a.View, 1440, 900)
 		frames(tt, 2)
 		for _, id := range tc.open {
 			nui.OpenBeside(a, id)
@@ -229,25 +207,16 @@ func hasHan(s string) bool {
 // While the agent's own interface has it, the ⋯'s More has the way back
 // (the header has no switch); otherwise not.
 func TestBackToConversation(t *testing.T) {
-	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	_ = tt.Click("More")
-	tt.Frame()
-	if slices.Contains(tt.Menu(), "Back to the conversation view") {
-		t.Error("a way back while in the conversation view")
-	}
-	a, _ = newAppOn(t, func(m *sample.Mock) client.Source {
-		return with{m, func(d *client.SessionDetail) { d.Agent.View = client.ViewTerminal }}
-	}, "/session/a-lead", false)
-	tt = ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	if tt.HasText("Back to the conversation view") {
-		t.Error("the way back is in the header")
-	}
-	_ = tt.Click("More")
-	tt.Frame()
-	if !slices.Contains(tt.Menu(), "Back to the conversation view") {
-		t.Errorf("no way back from the terminal in the ⋯: %q", tt.Menu())
+	back := "Back to the conversation view"
+	for _, view := range []string{"", client.ViewTerminal} {
+		a, _ := newAppOn(t, func(m *sample.Mock) client.Source {
+			return with{m, func(d *client.SessionDetail) { d.Agent.View = view }}
+		}, "/session/a-lead", false)
+		tt := win(t, a, 1440, 900)
+		nuitest.Gone(t, tt, back)
+		menu(t, tt, "More", "More")
+		if got := slices.Contains(menuTexts(tt), back); got != (view != "") {
+			t.Errorf("view %q: the way back in the ⋯ %v: %q", view, got, menuTexts(tt))
+		}
 	}
 }

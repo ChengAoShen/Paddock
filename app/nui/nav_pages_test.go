@@ -19,7 +19,7 @@ func navLayout(a *nui.App) nui.NavSet {
 func TestSidebarPagesGroups(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/settings")
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := tester(t, a.View, 1440, 900)
 	tt.Frame()
 	var ys []float32
 	for _, s := range []string{"Work", "Overview", "Team board", "Plan", "Deliverables",
@@ -38,10 +38,10 @@ func TestSidebarPagesGroups(t *testing.T) {
 			t.Fatalf("sidebar out of order: %v", ys)
 		}
 	}
-	if _, ok := tt.Access("More"); ok {
+	if _, ok := tt.AccessNamed("More"); ok {
 		t.Fatal("More is still in the sidebar")
 	}
-	if _, ok := tt.Access("Quotas & Routing"); ok {
+	if _, ok := tt.AccessNamed("Quotas & Routing"); ok {
 		t.Fatal("the old combined entry still shows")
 	}
 	if err := tt.Click("Quotas"); err != nil {
@@ -66,7 +66,7 @@ func TestSidebarPagesGroups(t *testing.T) {
 func TestSidebarPagesMenu(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/settings")
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := tester(t, a.View, 1440, 900)
 	tt.Frame()
 	if err := tt.Click("Agent programs"); err != nil {
 		t.Fatal(err)
@@ -75,13 +75,7 @@ func TestSidebarPagesMenu(t *testing.T) {
 	if a.Router.Path() != "/agents" {
 		t.Fatalf("click went to %q", a.Router.Path())
 	}
-	if err := tt.RightClick("Plan"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.ChooseMenuItem("Hide from sidebar"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
-	}
+	choose(t, tt, "Plan", "Hide from sidebar")
 	tt.Frame()
 	if s := navLayout(a); !s.IsHidden("schedule") {
 		t.Fatalf("not hidden: %+v", s)
@@ -96,25 +90,16 @@ func TestSidebarPagesMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, m := range tt.Menu() {
-		if m == "Hide from sidebar" {
-			t.Fatalf("Devices can be hidden: %q", tt.Menu())
-		}
+	if tt.HasText("Hide from sidebar") {
+		t.Fatalf("Devices can be hidden: %q", tt.Texts())
 	}
-	if err := tt.ChooseMenuItem("Show hidden (1)", "Plan"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
-	}
+	click(t, tt, "Show hidden (1)")
+	click(t, tt, "Plan")
 	tt.Frame()
 	if navLayout(a).IsHidden("schedule") || !tt.HasText("Plan") {
 		t.Fatal("not shown again")
 	}
-	if err := tt.RightClick("Overview"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.ChooseMenuItem("Restore default"); err != nil {
-		t.Fatal(err)
-	}
+	choose(t, tt, "Overview", "Restore default")
 	tt.Frame()
 	if a.Settings().NavLayout != "" {
 		t.Fatalf("restore left %q", a.Settings().NavLayout)
@@ -126,7 +111,7 @@ func TestSidebarPagesMenu(t *testing.T) {
 func TestSidebarPagesDrag(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/settings")
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := tester(t, a.View, 1440, 900)
 	tt.Frame()
 	drag := func(from, to string) {
 		t.Helper()
@@ -137,13 +122,13 @@ func TestSidebarPagesDrag(t *testing.T) {
 		}
 		x, y := f.X+f.W/2, f.Y+f.H/2
 		tx, ty := g.X+g.W/2, g.Y+g.H/2
-		tt.Press(x, y)
+		tt.Press(ui.Point{X: x, Y: y}, 0)
 		tt.Frame()
 		for i := 1; i <= 8; i++ {
-			tt.Move(x+(tx-x)*float32(i)/8, y+(ty-y)*float32(i)/8)
+			tt.MoveTo(ui.Point{X: x + (tx-x)*float32(i)/8, Y: y + (ty-y)*float32(i)/8})
 			tt.Frame()
 		}
-		tt.Release(tx, ty)
+		tt.Release(ui.Point{X: tx, Y: ty})
 		tt.Frame()
 		tt.Frame()
 	}
@@ -172,11 +157,11 @@ func TestSidebarPagesDrag(t *testing.T) {
 func TestSidebarRail(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/settings")
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := tester(t, a.View, 1440, 900)
 	tt.Frame()
 	a.ToggleNav()
 	tt.Frame()
-	if _, ok := tt.Access("More"); ok {
+	if _, ok := tt.AccessNamed("More"); ok {
 		t.Fatal("More on the rail")
 	}
 	if err := tt.Click("Devices"); err != nil {
@@ -194,7 +179,7 @@ func TestSidebarRail(t *testing.T) {
 func TestSidebarHubOfflineDot(t *testing.T) {
 	src := newAwayHub()
 	a := awayApp(t, src, "/settings", "en")
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := tester(t, a.View, 1440, 900)
 	frames(tt, 3)
 	for _, s := range []string{"Hub offline", "Hub running", "Hub online, pool not answering"} {
 		if tt.HasText(s) {
@@ -223,7 +208,7 @@ func TestSidebarHubOfflineDot(t *testing.T) {
 func TestSidebarPoolDownDot(t *testing.T) {
 	src := newAwayHub()
 	a := awayApp(t, src, "/settings", "en")
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := tester(t, a.View, 1440, 900)
 	frames(tt, 3)
 	if tt.HasText("Hub online, pool not answering") {
 		t.Fatal("orange dot while the pool answers")

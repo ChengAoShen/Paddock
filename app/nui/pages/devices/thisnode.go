@@ -1,6 +1,7 @@
 package devices
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -14,10 +15,15 @@ import (
 // conversations here stop: they are named first. Its menu makes this
 // computer the Hub: Set as Hub, on this machine's card.
 
-// nodeSwitch is the switch's work under way.
+// nodeSwitch is the switch's work under way; it is there again when the
+// page is.
 type nodeSwitch struct {
-	busy bool
-	err  string
+	busy *ui.Signal[bool]
+	err  *ui.Signal[string]
+}
+
+func switchOf(a *nui.App) *nodeSwitch {
+	return nui.StateOf(a, "pages.devices", func() *nodeSwitch { return &nodeSwitch{ui.NewSignal(false), ui.NewSignal("")} })
 }
 
 // liveHere counts the conversations running on the computer the Hub
@@ -39,32 +45,29 @@ func liveHere(w *client.Workspace, name string) int {
 
 // useThisAsHub asks, then leaves the other network (its agents here stop
 // first) and makes this computer the Hub.
-func useThisAsHub(p *nui.Page, st *state, w *client.Workspace, tn nui.ThisNode, ns nui.NodeState) {
+func useThisAsHub(p *nui.Page, tn nui.ThisNode, ns nui.NodeState) {
+	w := p.Workspace()
 	msg := nui.T("This machine leaves {0}'s network. Conversations and subscriptions on {0} stay there.", w.Hub.Name)
-	if n := liveHere(w, ns.Name); ns.On && n > 0 {
+	n := liveHere(w, ns.Name)
+	stops := ns.On && n > 0
+	if stops {
 		msg = nui.T("{0} conversations running here will stop.", n) + " " + msg
 	}
-	st.confirm(nui.T("Set this machine as the Hub?"), msg, nui.T("Use this machine"), func() {
-		work := func() {
-			var err error
+	p.App.Confirm(nui.Question{Title: nui.T("Set this machine as the Hub?"), Text: msg, OK: nui.T("Use this machine"), Safe: !stops, Do: func() {
+		run(p, func() error {
 			if ns.On {
-				err = tn.SetThisNode(false)
+				return tn.SetThisNode(false)
 			}
-			p.App.Update(func() {
-				if err != nil {
-					p.App.Toast(nui.ErrText(err))
-					return
-				}
-				p.App.SetSource("live")
-				p.App.Refresh()
-			})
-		}
-		if nui.SyncReads {
-			work()
-			return
-		}
-		go work()
-	})
+			return nil
+		}, func(err error) {
+			if err != nil {
+				p.App.Toast(nui.ErrText(err))
+				return
+			}
+			p.App.SetSource("live")
+			p.App.Refresh()
+		})
+	}})
 }
 
 // linkUp: this machine reaches the Hub it joined.
@@ -73,127 +76,109 @@ func linkUp(w *client.Workspace) bool { return w.Hub.Online && w.Hub.Link != "of
 // joinedStatus is this machine's dot and word: lit while it reaches the
 // Hub, as a machine online is; grey when it does not; as a node's while
 // it runs agents for the Hub.
-func joinedStatus(w *client.Workspace, ns nui.NodeState) (client.Status, string) {
+func joinedStatus(w *client.Workspace, ns nui.NodeState) (nui.Tone, string) {
 	switch {
 	case !ns.On && !linkUp(w):
-		return client.StatusDone, nui.T("Not connected")
+		return nui.ToneGray, nui.T("Not connected")
 	case !ns.On:
-		return client.StatusRunning, nui.T("Connected")
+		return nui.ToneOK, nui.T("Connected")
 	case ns.Status == "online":
-		return client.StatusRunning, nui.T("Online")
+		return nui.ToneOK, nui.T("Online")
 	case ns.Status == "error":
-		return client.StatusError, nui.T("Offline")
+		return nui.ToneError, nui.T("Offline")
 	}
-	return client.StatusWaiting, nui.T("Connecting")
+	return nui.ToneWarn, nui.T("Connecting")
 }
 
 // thisComputerCard is this computer, joined to another computer's Hub.
-func thisComputerCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, tn nui.ThisNode, ns nui.NodeState) {
-	k := nui.Tok(c)
-	set := func(on bool) {
-		pageStateOf(p.App).thisSwitch = nodeSwitch{busy: true}
-		run := func() {
-			err := tn.SetThisNode(on)
-			p.App.Update(func() {
-				pageStateOf(p.App).thisSwitch.busy = false
-				if err != nil {
-					pageStateOf(p.App).thisSwitch.err = nui.ErrText(err)
+func thisComputerCard(p *nui.Page, tn nui.ThisNode, at *ui.Memo[nui.NodeState]) {
+	k := nui.Tok()
+	asHub := func() { useThisAsHub(p, tn, at.Get()) }
+	card := machineCard("device", func() {
+		type face struct {
+			name, line string
+			tone       nui.Tone
+			status     string
+		}
+		ui.DynamicOn(nui.Pick(p, func(w *client.Workspace) face {
+			// Its name, as the Hub knows it once it runs agents there, then
+			// the tag; the tag alone when the name is unknown.
+			ns := at.Get()
+			f := face{name: w.Here, line: nui.T("Connected only")}
+			if ns.On {
+				f.line = nui.T("Runs agents for {0}", w.Hub.Name)
+				if ns.Name != "" {
+					f.name = ns.Name
 				}
-				p.App.Refresh()
+			}
+			if f.name != "" {
+				f.name = nui.MachineName(f.name)
+			}
+			if v := nui.ReleaseText(p.App.Platform().Release); v != "" {
+				f.line += " · " + v
+			}
+			f.tone, f.status = joinedStatus(w, ns)
+			return f
+		}).Get, func(f face) {
+			ui.Column().Style(s.Gap(3), s.MinWidth(0)).Children(func() {
+				cardName(f.name, func() { nui.ThisMachineTag() }, func() { nui.Presence(f.tone, f.status) })
+				nui.Faint(f.line).Style(s.SingleLine(true))
 			})
-		}
-		if nui.SyncReads {
-			run()
-			return
-		}
-		go run()
-	}
-	card := nui.Card(c).Padding(14, 16).Gap(8).MinWidth(0)
-	card.PopoverMenu(func(m *ui.Menu) {
-		if m.Item(nui.T("Set as Hub")).Chosen() {
-			useThisAsHub(p, st, w, tn, ns)
-		}
-	}, nui.ContextLook(c))
-	card.Children(func() {
-		ui.Row(c).Gap(10).Children(func() {
-			nui.Icon(c, "device", 18).TextColor(k.Text2)
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				// Its name, as the Hub knows it once it runs agents there,
-				// then the tag; the tag alone when the name is unknown.
-				name := w.Here
-				if ns.On && ns.Name != "" {
-					name = ns.Name
-				}
-				ui.Row(c).Gap(6).MinWidth(0).Height(20).Children(func() {
-					if name != "" {
-						ui.Text(c, nui.MachineName(name)).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
-					}
-					nui.ThisMachineTag(c)
-				})
-				line := nui.T("Connected only")
-				if ns.On {
-					line = nui.T("Runs agents for {0}", w.Hub.Name)
-				}
-				if v := nui.ReleaseText(p.App.Platform().Release); v != "" {
-					line += " · " + v
-				}
-				nui.Faint(c, line).SingleLine()
-			})
-			s, label := joinedStatus(w, ns)
-			nui.Status(c, s, label)
 		})
 		// Running agents for the Hub needs full permission there; once on,
 		// it can be turned off whatever the permission is now.
-		if ns.Offered && (ns.On || can(w, "full")) {
-			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					// What it means is the title's hover tip (SPEC §11.3); the
-					// line under it says only its state.
-					ui.Text(c, nui.T("Also run agents on this machine")).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).
-						Tooltip(nui.T("{0} can start agents here too", w.Hub.Name))
-					var line string
-					switch {
-					case pageStateOf(p.App).thisSwitch.busy && !ns.On:
-						line = nui.T("Stopping…")
-					case !ns.On:
-					case ns.Status == "online":
-						line = nui.T("Online as \"{0}\"", ns.Name)
-					case ns.Status == "error":
-						line = ns.Error
-					default:
-						line = nui.T("Starting…")
-					}
-					if line != "" {
-						t := ui.Text(c, line).FontSize(nui.FSSm).TextColor(k.Text2)
-						if ns.Status == "error" && ns.On {
-							t.TextColor(k.Red)
-						}
-					}
-					if pageStateOf(p.App).thisSwitch.err != "" {
-						nui.ErrorText(c, pageStateOf(p.App).thisSwitch.err)
-					}
-				})
-				if pageStateOf(p.App).thisSwitch.busy {
-					ui.Spinner(c).Size(14, 14)
+		ui.Show(func() bool { ns := at.Get(); return ns.Offered && (ns.On || full(p)) }, func() { runHere(p, tn, at) })
+		nui.Btn(nui.T("Set as Hub"), "", nui.BtnGhost, nui.BtnSm).Style(s.AlignSelf(s.Start), s.Margin(0, 0, 0, -10), s.TextColor(k.Text)).OnClick(asHub)
+	})
+	nui.ContextMenu(card, func(m *nui.Menu) { m.Item(nui.T("Set as Hub")).OnClick(asHub) })
+}
+
+// runHere is the switch that runs agents here too, for the joined Hub.
+func runHere(p *nui.Page, tn nui.ThisNode, at *ui.Memo[nui.NodeState]) {
+	k, st := nui.Tok(), switchOf(p.App)
+	failed := func() bool { return at.Get().On && at.Get().Status == "error" }
+	set := func(on bool) {
+		st.busy.Set(true)
+		st.err.Set("")
+		run(p, func() error { return tn.SetThisNode(on) }, func(err error) {
+			st.busy.Set(false)
+			if err != nil {
+				st.err.Set(nui.ErrText(err))
+			}
+			p.App.Refresh()
+		})
+	}
+	ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			// What it means is the title's hover tip (SPEC §11.3); the line
+			// under it says only its state.
+			ui.Text(nui.T("Also run agents on this machine")).Style(s.FontSize(nui.FSSm), s.FontWeight(600), s.TextColor(k.Text)).
+				Tooltip(func() string { return nui.T("{0} can start agents here too", p.Workspace().Hub.Name) })
+			nui.ShownLine(func() string {
+				ns := at.Get()
+				switch {
+				case st.busy.Get() && !ns.On:
+					return nui.T("Stopping…")
+				case !ns.On:
+					return ""
+				case ns.Status == "online":
+					return nui.T("Online as \"{0}\"", ns.Name)
+				case ns.Status == "error":
+					return ns.Error
 				}
-				on := ns.On
-				tg := nui.Toggle(c, &on).Label(nui.T("Run agents here"))
-				if pageStateOf(p.App).thisSwitch.busy || !ns.On && p.App.HubUnreachable() {
-					tg.Disabled(true) // turning it on needs the Hub; off is here
-				} else if tg.Changed() {
-					if on {
-						set(true)
-					} else if n := liveHere(w, ns.Name); n > 0 {
-						st.confirm(nui.T("Stop running agents here?"),
-							nui.T("{0} conversations running here will stop.", n), nui.T("Stop"), func() { set(false) })
-					} else {
-						set(false)
-					}
-				}
-			})
-		}
-		if nui.Btn(c, nui.T("Set as Hub"), "", nui.BtnGhost, nui.BtnSm).Clicked() {
-			useThisAsHub(p, st, w, tn, ns)
-		}
+				return nui.T("Starting…")
+			}, nil, s.FontSize(nui.FSSm), s.TextColor(k.Text2), s.When(failed, s.TextColor(k.Red)))
+			ui.Show(func() bool { return st.err.Get() != "" }, func() { nui.ErrorText(st.err) })
+		})
+		ui.Show(st.busy, func() { ui.Spinner().Style(s.Width(14), s.Height(14)) })
+		nui.Toggle(func() bool { return at.Get().On }, func(on bool) {
+			if n := liveHere(p.Workspace(), at.Get().Name); !on && n > 0 {
+				confirm(p, nui.T("Stop running agents here?"), nui.T("{0} conversations running here will stop.", n), nui.T("Stop"), func() { set(false) })
+				return
+			}
+			set(on)
+		}).Label(nui.T("Run agents here")).Disabled(func() bool {
+			return st.busy.Get() || !at.Get().On && p.App.HubUnreachable() // turning it on needs the Hub; off is here
+		})
 	})
 }

@@ -17,36 +17,31 @@ import (
 // thumbSide is how large a thumbnail of the viewer's strip is decoded.
 const thumbSide = 240
 
-// imageSet is the viewer's set of ds: their images, in their order.
-func imageSet(p *nui.Page, w *client.Workspace, ds []client.Deliverable) []kit.ViewerItem {
+// ImageSet is the images among ds, for the image viewer, in their order.
+func ImageSet(p *nui.Page, w *client.Workspace, ds []client.Deliverable) []kit.ViewerItem {
 	var out []kit.ViewerItem
 	for _, d := range ds {
 		if d.Kind == "image" {
-			out = append(out, kit.ViewerItem{Ref: "dlv:" + d.ID, Title: title(d), Path: kit.DeliverableFile(p, w, d)})
+			out = append(out, kit.ViewerItem{Ref: "dlv:" + d.ID, Title: Title(d), Path: kit.DeliverableFile(p, w, d)})
 		}
 	}
 	return out
 }
 
-// imageLoader reads the set's images: whole through image's cache, a
-// thumbnail decoded small.
-func imageLoader(p *nui.Page, w *client.Workspace) kit.ViewerLoad {
-	return func(ref string, thumb bool) (ui.ImageSource, bool) {
+// ImageLoader loads the images of the viewer: whole, a thumbnail decoded
+// small.
+func ImageLoader(p *nui.Page) kit.ViewerLoad {
+	return func(ref string, thumb bool) func() (ui.ImageSource, bool) {
 		id, _ := strings.CutPrefix(ref, "dlv:")
-		var d client.Deliverable
-		for _, x := range w.Deliverables {
-			if x.ID == id {
-				d = x
-			}
+		d, ok := find(ui.Untrack(p.Workspace), id)
+		if !ok {
+			return func() (ui.ImageSource, bool) { return nil, false }
 		}
-		if d.ID == "" {
-			return nil, false
+		side := 0
+		if thumb {
+			side = thumbSide
 		}
-		if !thumb {
-			img := image(p, d)
-			return img.Value, !img.Ready
-		}
-		img := thumbOf(p, d, thumbSide)
-		return img.Value, !img.Ready
+		img := Thumb(p, d, side)
+		return func() (ui.ImageSource, bool) { v := img.Get(); return v.Value, !v.Ready }
 	}
 }

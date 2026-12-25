@@ -32,7 +32,7 @@ func TestCreateTeamBase(t *testing.T) {
 		t.Fatal("main is at feature's commit")
 	}
 
-	ts, err := e.h.CreateTeam(context.Background(), CreateTeamRequest{Dir: dir, Template: TemplateSingle, Lead: MemberSpec{Agent: "fake"}, Base: "feature"})
+	ts, err := e.h.CreateTeam(context.Background(), CreateTeamRequest{Dir: dir, Template: TemplateSingle, Lead: MemberSpec{Agent: "fake", Effort: "high"}, Base: "feature"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,6 +42,9 @@ func TestCreateTeamBase(t *testing.T) {
 		wt = m.Worktree
 		return err == nil && wt != ""
 	})
+	if m, err := e.m.Session(ts.Lead); err != nil || m.Effort != "high" {
+		t.Errorf("the lead thinks at %q, want high (%v)", m.Effort, err)
+	}
 	cmd := exec.Command("git", "-C", wt, "rev-parse", "HEAD^{commit}")
 	out, err := cmd.CombinedOutput()
 	if err != nil {

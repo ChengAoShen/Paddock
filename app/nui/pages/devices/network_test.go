@@ -10,6 +10,7 @@ import (
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // netBackend is nodeBackend that pairs with and switches to the Hubs the
@@ -42,25 +43,9 @@ func (b *netBackend) SetSource(kind string) error {
 
 func netApp(t *testing.T, src client.Source, offered bool) (*nui.App, *netBackend, *ui.Tester) {
 	t.Helper()
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
-	t.Cleanup(func() { nui.SyncReads = false })
-
-	b := &netBackend{nodeBackend: nodeBackend{SourceBackend: nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"}), offered: offered}}
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/devices", Sync: true})
-	t.Cleanup(a.Close)
-	tt := ui.NewTester(a.View, 1440, 1400)
-	tt.Frame()
-	tt.Frame()
+	b := &netBackend{nodeBackend: nodeBackend{SourceBackend: nui.NewSourceBackend(src, plain), offered: offered}}
+	a, tt := appOn(t, b, "/devices")
 	return a, b, tt
-}
-
-func frames(tt *ui.Tester) {
-	for range 6 {
-		tt.Frame()
-	}
 }
 
 // One list of computers, this one first, and one Hub badge.
@@ -91,15 +76,13 @@ func TestComputersHubBadge(t *testing.T) {
 // Set as Hub… from a computer's menu: the steps, the pairing, and
 // the switch only once asked, this computer then running agents for it.
 func TestMakeThisTheHub(t *testing.T) {
-	a, b, tt := netApp(t, sample.New(false), false)
+	_, b, tt := netApp(t, sample.New(false), false)
 	if err := tt.RightClick("build-server"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
-	if err := tt.ChooseMenuItem("Set as Hub…"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
-	}
-	frames(tt)
+	nuitest.Settle(tt)
+	nuitest.Click(t, tt, "Set as Hub…")
+	nuitest.Settle(tt)
 	for _, s := range []string{"Set build.tail1234.ts.net as the Hub", "What is on the current Hub stays there.", "How it works"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
@@ -109,34 +92,27 @@ func TestMakeThisTheHub(t *testing.T) {
 	if tt.HasText("To switch back") || tt.HasText("becomes the Hub, where") {
 		t.Fatalf("explanations not folded: %q", tt.Texts())
 	}
-	if err := tt.Click("How it works"); err != nil {
-		t.Fatal(err)
-	}
-	frames(tt)
+	nuitest.Click(t, tt, "How it works")
+	nuitest.Settle(tt)
 	for _, s := range []string{"build.tail1234.ts.net becomes the Hub, where new agents, conversations and subscriptions live.",
-		"To switch back: Settings › Data › Source › This machine."} {
+		"To switch back: Settings › About › Source › This machine."} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
 	}
-	if err := tt.Click("Set it up"); err != nil {
-		t.Fatal(err)
-	}
-	frames(tt)
+	nuitest.Click(t, tt, "Set it up")
+	nuitest.Settle(tt)
 	if len(b.joined) != 1 || !strings.HasPrefix(b.joined[0], "paddock://pair?o=") {
 		t.Fatalf("joined %v", b.joined)
 	}
 	if !tt.HasText("This machine is paired with gpu-box. Nothing has switched yet.") || len(b.switched) != 0 {
 		t.Fatalf("switched before asked (%v): %q", b.switched, tt.Texts())
 	}
-	if err := tt.Click("Switch to it now"); err != nil {
-		t.Fatal(err)
-	}
-	frames(tt)
+	nuitest.Click(t, tt, "Switch to it now")
+	nuitest.Settle(tt)
 	if len(b.switched) != 1 || b.switched[0] != "hub-1+agents" {
 		t.Fatalf("switched %v", b.switched)
 	}
-	_ = a
 }
 
 // A failure at any step says where and switches nothing.
@@ -150,17 +126,13 @@ func TestMakeThisTheHubFails(t *testing.T) {
 				b.joinErr = errors.New("the pairing code expired")
 			}
 			a.Router.Push("/devices?add=ssh")
-			frames(tt)
+			nuitest.Settle(tt)
 			tt.Type(host)
-			frames(tt)
-			if err := tt.Click("Set as Hub…"); err != nil {
-				t.Fatalf("%v: %q", err, tt.Texts())
-			}
-			frames(tt)
-			if err := tt.Click("Set it up"); err != nil {
-				t.Fatalf("%v: %q", err, tt.Texts())
-			}
-			frames(tt)
+			nuitest.Settle(tt)
+			nuitest.Click(t, tt, "Set as Hub…")
+			nuitest.Settle(tt)
+			nuitest.Click(t, tt, "Set it up")
+			nuitest.Settle(tt)
 			if !tt.HasText("Failed") || !tt.HasText("Try again") {
 				t.Fatalf("no failure: %q", tt.Texts())
 			}
@@ -183,24 +155,18 @@ func TestThisComputerRow(t *testing.T) {
 	if !tt.HasText("my-desk") || !tt.HasText("Connected only") || tt.HasText("Set as Hub…") {
 		t.Fatalf("row: %q", tt.Texts())
 	}
-	if err := tt.Click("Run agents here"); err != nil {
-		t.Fatal(err)
-	}
-	frames(tt)
+	nuitest.Click(t, tt, "Run agents here")
+	nuitest.Settle(tt)
 	if !tt.HasText("Runs agents for Studio Mac") {
 		t.Fatalf("row when on: %q", tt.Texts())
 	}
-	if err := tt.Click("Set as Hub"); err != nil {
-		t.Fatal(err)
-	}
-	frames(tt)
+	nuitest.Click(t, tt, "Set as Hub")
+	nuitest.Settle(tt)
 	if !tt.HasText("This machine leaves Studio Mac's network. Conversations and subscriptions on Studio Mac stay there.") {
 		t.Fatalf("no confirmation: %q", tt.Texts())
 	}
-	if err := tt.Click("Use this machine"); err != nil {
-		t.Fatal(err)
-	}
-	frames(tt)
+	nuitest.Click(t, tt, "Use this machine")
+	nuitest.Settle(tt)
 	if len(b.calls) != 2 || b.calls[1] || len(b.sources) != 1 || b.sources[0] != "live" {
 		t.Fatalf("calls %v, sources %v", b.calls, b.sources)
 	}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -47,7 +48,7 @@ type poolSummary struct {
 }
 
 func summarize(accts []client.Account, now time.Time) poolSummary {
-	s := poolSummary{avg5h: -1, avgWeek: -1}
+	out := poolSummary{avg5h: -1, avgWeek: -1}
 	avg := func(kind string) int {
 		sum, n := 0, 0
 		for _, a := range accts {
@@ -60,67 +61,89 @@ func summarize(accts []client.Account, now time.Time) poolSummary {
 		}
 		return (sum + n/2) / n
 	}
-	s.avg5h, s.avgWeek = avg("5h"), avg("week")
+	out.avg5h, out.avgWeek = avg("5h"), avg("week")
 	for i := range accts {
-		if l, q, ok := tightLeft(accts[i]); ok && (s.tight == nil || l < s.tightLeft) {
-			s.tight, s.tightWin, s.tightLeft = &accts[i], q, l
+		if l, q, ok := tightLeft(accts[i]); ok && (out.tight == nil || l < out.tightLeft) {
+			out.tight, out.tightWin, out.tightLeft = &accts[i], q, l
 		}
 	}
-	return s
+	return out
+}
+
+// glance is what the summary card says.
+type glance struct {
+	avg5h, avgWeek string
+	tight, line    string
+	low            bool
+	renewal        string
+}
+
+func glanceOf(w *client.Workspace) glance {
+	now := time.Now()
+	sum := summarize(w.Accounts, now)
+	if sum.tight == nil {
+		return glance{}
+	}
+	pct := func(v int) string {
+		if v < 0 {
+			return "—"
+		}
+		return fmt.Sprintf("%d%%", v)
+	}
+	g := glance{avg5h: pct(sum.avg5h), avgWeek: pct(sum.avgWeek), tight: nui.T("{0} · {1} {2}%", sum.tight.Label, nui.QuotaWindowName(sum.tightWin), sum.tightLeft),
+		line: nui.ResetText(sum.tightWin.ResetAt), low: kit.QuotaLevel(sum.tightLeft) == nui.ToneError}
+	if kit.QuotaLevel(sum.tightLeft) != nui.ToneOK {
+		if g.line != "" {
+			g.line += nui.T("; ")
+		}
+		g.line += nui.T("new work goes to other accounts first")
+	}
+	if a, ok := nextRenewal(w.Accounts, now); ok {
+		g.renewal = quotaview.RenewText(a) + " · " + a.Label
+	}
+	return g
 }
 
 // summaryCard is the card over the grid: the two averages, the tightest
 // account with its window and reset. Nothing when no account has a
 // window.
-func summaryCard(c *ui.Context, w *client.Workspace) {
-	s := summarize(w.Accounts, time.Now())
-	if s.tight == nil {
-		return
-	}
-	k := nui.Tok(c)
-	figure := func(label string, v int) {
-		ui.Column(c).Gap(2).Shrink(0).Children(func() {
-			ui.Text(c, label).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
-			txt := "—"
-			if v >= 0 {
-				txt = fmt.Sprintf("%d%%", v)
-			}
-			ui.Text(c, txt).FontSize(28).FontWeight(750).TextColor(k.Text).SingleLine()
-		})
-	}
-	kit.Card(c).Padding(16, 22).Shrink(0).Children(func() {
-		ui.Row(c).Wrap().Gap(40).AlignItems(ui.Center).Children(func() {
-			figure(nui.T("5h average left"), s.avg5h)
-			figure(nui.T("Week average left"), s.avgWeek)
-			ui.Column(c).Gap(2).MinWidth(0).Shrink(1).Children(func() {
-				ui.Text(c, nui.T("Tightest")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
-				col := k.Text
-				if kit.QuotaLevel(s.tightLeft) == nui.ToneError {
-					col = nui.ToneFG(c, nui.ToneError)
-				}
-				ui.Text(c, nui.T("{0} · {1} {2}%", s.tight.Label, cardWindowName(s.tightWin), s.tightLeft)).
-					FontSize(17).FontWeight(700).TextColor(col).SingleLine()
-				var line string
-				if r := nui.ResetText(s.tightWin.ResetAt); r != "" {
-					line = r
-				}
-				if kit.QuotaLevel(s.tightLeft) != nui.ToneOK {
-					if line != "" {
-						line += nui.T("; ")
+func (p *page) summaryCard() {
+	ui.DynamicOn(nui.Pick(p.Page, glanceOf).Get, func(g glance) {
+		if g.tight == "" {
+			return
+		}
+		k := nui.Tok()
+		one := s.SingleLine(true)
+		label := func(text string) { ui.Text(text).Style(s.FontSize(nui.FSXs), s.TextColor(k.Text3), one) }
+		figure := func(name, v string) {
+			ui.Column().Style(s.Gap(2), s.NoShrink(true)).Children(func() {
+				label(name)
+				ui.Text(v).Style(s.FontSize(28), s.FontWeight(750), s.TextColor(k.Text), one)
+			})
+		}
+		kit.Card().Style(s.Padding(16, 22), s.NoShrink(true)).Children(func() {
+			ui.Row().Style(s.Wrap(true), s.Gap(40), s.Align(s.Center)).Children(func() {
+				figure(nui.T("5h average left"), g.avg5h)
+				figure(nui.T("Week average left"), g.avgWeek)
+				ui.Column().Style(s.Gap(2), s.MinWidth(0), s.Shrink(1)).Children(func() {
+					label(nui.T("Tightest"))
+					col := k.Text
+					if g.low {
+						col = nui.ToneFG(nui.ToneError)
 					}
-					line += nui.T("new work goes to other accounts first")
-				}
-				if line != "" {
-					ui.Text(c, line).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
+					ui.Text(g.tight).Style(s.FontSize(17), s.FontWeight(700), s.TextColor(col), one)
+					if g.line != "" {
+						ui.Text(g.line).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text2), one)
+					}
+				})
+				if g.renewal != "" {
+					ui.Spacer()
+					ui.Column().Style(s.Gap(2), s.Align(s.End), s.NoShrink(true)).Children(func() {
+						label(nui.T("Next renewal"))
+						ui.Text(g.renewal).Style(s.FontSize(nui.FSSm), s.FontWeight(600), s.TextColor(k.Text), one)
+					})
 				}
 			})
-			if a, ok := nextRenewal(w.Accounts, time.Now()); ok {
-				ui.Spacer(c)
-				ui.Column(c).Gap(2).AlignItems(ui.End).Shrink(0).Children(func() {
-					ui.Text(c, nui.T("Next renewal")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
-					ui.Text(c, quotaview.RenewText(a)+" · "+a.Label).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine()
-				})
-			}
 		})
 	})
 }
@@ -136,20 +159,6 @@ func nextRenewal(accts []client.Account, now time.Time) (client.Account, bool) {
 		}
 	}
 	return best, best.Renews != ""
-}
-
-// cardWindowName is a window's name on a card: "5 hours" and "This week"
-// for the whole plan's (the prototype's 5 小时 / 本周), else its own.
-func cardWindowName(q client.QuotaWindow) string {
-	if q.Scope == "" {
-		switch q.Kind {
-		case "5h":
-			return nui.T("5 hours")
-		case "week":
-			return nui.T("This week")
-		}
-	}
-	return nui.QuotaWindowName(q)
 }
 
 // cardState is an account's pill: resting or failing first, else how

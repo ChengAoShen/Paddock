@@ -141,9 +141,6 @@ func ImportTemplate(a *nui.App, text string) (string, error) {
 		adv = &spec
 	}
 	id := SaveTemplate(a, s.Name, agents, adv)
-	if p := findPreset(a, id); p != nil {
-		p.Shared = true
-		persistPresets(a)
-	}
+	change(a, id, func(p *preset) { p.Shared = true })
 	return id, nil
 }

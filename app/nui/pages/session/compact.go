@@ -1,8 +1,10 @@
 package session
 
 import (
+	"cmp"
 	"context"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -31,41 +33,34 @@ func canCompact(d *client.SessionDetail) (bool, string) {
 	return false, nui.T("This agent has no compact command")
 }
 
-// compactNow sends the agent its compact command; during a turn it waits
-// in the queue like any message.
-func compactNow(p *nui.Page, d *client.SessionDetail) {
-	id, cmd := d.Agent.ID, client.CompactCommand(d.Commands)
-	if cmd == "" {
-		cmd = "compact" // a built-in driver that has not listed its commands yet
-	}
-	p.App.Do(func(ctx context.Context, s client.Source) error {
-		return s.Prompt(ctx, id, client.PromptInput{Text: "/" + cmd})
-	}, func() { p.App.Reload("session:" + id) })
+// compactNow sends the agent its compact command; during a turn it waits in
+// the queue like any message.
+func (cv *convo) compactNow() {
+	cmd := cmp.Or(client.CompactCommand(cv.d().Commands), "compact") // a built-in driver that has not listed its commands yet
+	cv.do(func(ctx context.Context, src client.Source) error {
+		return src.Prompt(ctx, cv.id, client.PromptInput{Text: "/" + cmd})
+	})
 }
 
-// compactButton is "Compact now" beside the context meter: shown where
-// the meter is once 80% of the window is used (before that it does not
-// take the header's room; /compact does it any time), disabled with the
-// reason when the agent cannot.
-func compactButton(c *ui.Context, p *nui.Page, d *client.SessionDetail, w *client.Workspace) {
-	if d.Agent.ContextSize <= 0 || p.Phone || !nui.Can(w, "full") || d.Agent.ContextUsed*10 < d.Agent.ContextSize*8 {
+// compactButton is "Compact now" beside the context meter: shown where the
+// meter is once 80% of the window is used (before that it does not take the
+// header's room; /compact does it any time), disabled with the reason when
+// the agent cannot.
+func (cv *convo) compactButton() {
+	if !cv.full {
 		return
 	}
-	k := nui.Tok(c)
-	ok, why := canCompact(d)
-	tip := nui.T("Summarize to free up context")
-	if !ok {
-		tip = why
-	}
-	b := ui.ButtonBase(c).Height(18).Padding(0, 6).Radius(9).Border(1, k.Hairline).TextColor(k.Text3).Shrink(0).
-		Disabled(!ok).Label(nui.T("Compact now")).Tooltip(tip)
-	if ok && b.Hovered() {
-		b.Background(k.Hover).TextColor(k.Text)
-	}
-	b.Children(func() {
-		ui.Text(c, nui.T("Compact now")).FontSize(nui.FS2xs).SingleLine()
+	k := nui.Tok()
+	can := func() bool { ok, _ := canCompact(cv.d()); return ok }
+	ui.Show(func() bool { a := cv.ag.Get(); return a.ContextSize > 0 && a.ContextUsed*10 >= a.ContextSize*8 }, func() {
+		ui.ButtonBase().Style(s.Height(18), s.Padding(0, 6), s.Radius(9), s.BorderWidth(1), s.BorderColor(k.Hairline), s.TextColor(k.Text3), s.NoShrink(true), s.Hover(s.Background(k.Hover), s.TextColor(k.Text))).
+			Disabled(func() bool { return !can() }).Label(nui.T("Compact now")).Tooltip(func() string {
+			if ok, why := canCompact(cv.d()); !ok {
+				return why
+			}
+			return nui.T("Summarize to free up context")
+		}).OnClick(cv.compactNow).Children(func() {
+			ui.Text(nui.T("Compact now")).Style(s.FontSize(nui.FS2xs), s.SingleLine(true))
+		})
 	})
-	if ok && b.Clicked() {
-		compactNow(p, d)
-	}
 }

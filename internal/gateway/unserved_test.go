@@ -29,8 +29,24 @@ func TestUnservedSaysWhy(t *testing.T) {
 		{"/v1/messages", "zzz", `no provider serves model "zzz"`},
 	} {
 		code, b := post(t, gw.URL+c.path, `{"model":"`+c.model+`","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)
-		if code != http.StatusNotFound || !strings.Contains(strings.ReplaceAll(b, `\"`, `"`), c.want) {
+		if code != http.StatusBadRequest || !strings.Contains(strings.ReplaceAll(b, `\"`, `"`), c.want) {
 			t.Errorf("%s %s: %d %s, want %q", c.path, c.model, code, b, c.want)
+		}
+	}
+}
+
+// The only account's sign-in refused: said as that, at once and while the
+// account rests for it, not as a limit to wait out.
+func TestSignInEndedIsSaid(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer up.Close()
+	gw := newGW(t, &config.Config{Providers: []config.Provider{{ID: "c", Kind: "anthropic", BaseURL: up.URL, Keys: []string{"x"}, Models: []string{"m"}}}})
+	for range 2 {
+		code, b := post(t, gw.URL+"/v1/messages", `{"model":"c/m","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)
+		if code != http.StatusBadRequest || !strings.Contains(b, "in the pool ended. Sign in again on the Quotas page") {
+			t.Fatalf("%d %s", code, b)
 		}
 	}
 }

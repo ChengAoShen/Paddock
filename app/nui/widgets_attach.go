@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -33,6 +34,12 @@ type Attachment struct {
 	Size int64
 	Data string // base64
 	Bmp  *ui.Bitmap
+	id   int // among its composer's
+}
+
+// Equal: what an attachment holds never changes.
+func (a Attachment) Equal(b Attachment) bool {
+	return a.id == b.id && a.Name == b.Name && a.Size == b.Size
 }
 
 func (a Attachment) Image() bool { return strings.HasPrefix(a.Mime, "image/") }
@@ -70,16 +77,19 @@ func mimeOf(name string, b []byte) string {
 
 // Attachments are a composer's: six images and ten files at most.
 type Attachments struct {
-	List []Attachment
-	// viewing is the image shown large (its index + 1; 0 none): a click
-	// on a thumbnail opens it.
-	viewing int
+	List *ui.Signal[[]Attachment]
+	seq  int
+}
+
+// NewAttachments makes an empty list.
+func NewAttachments() *Attachments {
+	return &Attachments{List: ui.NewSignalFunc([]Attachment(nil), nil)}
 }
 
 // Add attaches an image (six at most) or a file (ten at most).
 func (l *Attachments) Add(at Attachment) {
 	n := 0
-	for _, x := range l.List {
+	for _, x := range l.List.Peek() {
 		if x.Image() == at.Image() {
 			n++
 		}
@@ -87,13 +97,22 @@ func (l *Attachments) Add(at Attachment) {
 	if (at.Image() && n >= 6) || (!at.Image() && n >= 10) {
 		return
 	}
-	l.List = append(l.List, at)
+	l.seq++
+	at.id = l.seq
+	l.List.Set(append(slices.Clone(l.List.Peek()), at))
 }
+
+func (l *Attachments) remove(id int) {
+	l.List.Set(slices.DeleteFunc(slices.Clone(l.List.Peek()), func(at Attachment) bool { return at.id == id }))
+}
+
+// Clear takes them all away.
+func (l *Attachments) Clear() { l.List.Set(nil) }
 
 // Files are the attachments as a message's files.
 func (l *Attachments) Files() []client.FileInput {
 	var out []client.FileInput
-	for _, at := range l.List {
+	for _, at := range l.List.Get() {
 		out = append(out, client.FileInput{Name: at.Name, Data: at.Data})
 	}
 	return out
@@ -159,13 +178,13 @@ func (l *Attachments) ReadFiles(a *App, paths []string) {
 
 // Paste is a text input's OnPaste: files or an image on the clipboard
 // attach; text pastes as text.
-func (l *Attachments) Paste(c *ui.Context, a *App) func(text string) bool {
-	svc := c.Services()
+func (l *Attachments) Paste(a *App) func(text string) bool {
+	c := ui.Current()
 	return func(text string) bool {
 		if text != "" {
 			return false
 		}
-		data := svc.ReadClipboardData(transfer.FileList, transfer.URIList, transfer.PNG)
+		data := c.Clipboard().Data(transfer.FileList, transfer.URIList, transfer.PNG)
 		if files, err := data.Files(); err == nil && len(files) > 0 {
 			l.ReadFiles(a, files)
 			return true
@@ -190,37 +209,39 @@ func (l *Attachments) Paste(c *ui.Context, a *App) func(text string) bool {
 
 // Drop takes files dropped on box, and rings it while they are dragged
 // over it.
-func (l *Attachments) Drop(c *ui.Context, a *App, box ui.Element) {
-	files, over := DropFiles(box)
-	if len(files) > 0 {
-		l.ReadFiles(a, files)
-	}
-	if over {
-		box.Border(2, Tok(c).Accent)
-	}
+func (l *Attachments) Drop(a *App, box ui.Element) {
+	over := ui.NewSignal(false)
+	DropFiles(box, over, func(files []string) { l.ReadFiles(a, files) })
+	box.Style(s.When(over, s.BorderWidth(2), s.BorderColor(tokens.Accent)))
 }
 
 // fileDrop is what a file drop zone takes as a native transfer.
 var fileDrop = transfer.DropOptions{Formats: []transfer.Format{transfer.FileList, transfer.URIList}, Operations: transfer.Copy}
 
 // DropFiles makes e take files dragged from other apps (Finder,
-// Explorer), and returns the paths dropped on it since the last frame and
-// whether files are dragged over it now. The toolkit offers files two
-// ways: as a native transfer, which every platform tries first (and the
-// only one macOS sends), and as a plain file drop where no element took
-// the transfer; e takes both, and one drop arrives by one of them.
-func DropFiles(e ui.Element) (files []string, over bool) {
-	files = e.DroppedFiles()
-	over = e.FileDragOver()
-	if d, ok := ui.DropData(e, fileDrop); ok {
-		if fs, err := d.Data.Files(); err == nil {
-			files = append(files, fs...)
+// Explorer): take gets the paths dropped on it, and over (nil for none)
+// tells whether files are dragged over it now. The toolkit offers files
+// two ways: as a native transfer, which every platform tries first (and
+// the only one macOS sends), and as a plain file drop where no element
+// took the transfer; e takes both, and one drop arrives by one of them.
+func DropFiles(e ui.Element, over *ui.Signal[bool], take func(files []string)) {
+	hover := func(on bool) {
+		if over != nil {
+			over.Set(on)
 		}
 	}
-	if _, ok := ui.DataDragOver(e, fileDrop); ok {
-		over = true
+	drop := func(files []string) {
+		hover(false)
+		if len(files) > 0 {
+			take(files)
+		}
 	}
-	return files, over
+	e.OnFileDrop(drop).OnFileDragOver(hover).
+		OnDataDrop(fileDrop, func(d transfer.Drop) {
+			files, _ := d.Data.Files()
+			drop(files)
+		}).
+		OnDataDragOver(func(_ transfer.Offer, on bool) { hover(on) })
 }
 
 // PickFiles opens the system's file dialog; images: the phone's photo
@@ -286,116 +307,95 @@ func (a Attachment) Video() bool {
 // AttachmentsView shows the attachments: the images as thumbnails, the
 // files as chips with their sizes, each with its remove button. Under a
 // video's chip a line says the agents cannot watch it.
-func AttachmentsView(c *ui.Context, l *Attachments) {
-	k := Tok(c)
-	var imgs, files []int
-	for i, at := range l.List {
-		if at.Image() {
-			imgs = append(imgs, i)
-		} else {
-			files = append(files, i)
+func AttachmentsView(l *Attachments) {
+	k := Tok()
+	some := func(image bool) func() []Attachment {
+		return func() []Attachment {
+			return slices.DeleteFunc(slices.Clone(l.List.Get()), func(at Attachment) bool { return at.Image() != image })
 		}
 	}
-	remove := -1
-	if len(imgs) > 0 {
-		ui.Row(c).Gap(8).PaddingTop(6).Children(func() {
-			for _, i := range imgs {
-				at := l.List[i]
-				ui.Box(c.Key(i)).Size(64, 48).Children(func() {
+	imgs, files := some(true), some(false)
+	key := func(at Attachment) int { return at.id }
+	ui.Show(func() bool { return len(imgs()) > 0 }, func() {
+		ui.Row().Style(s.Gap(8), s.Padding(6, 0, 0, 0)).Children(func() {
+			ui.For(imgs, key, func(at Attachment) {
+				thumb := s.Of(s.Width(64), s.Height(48), s.Radius(8))
+				ui.Box().Style(s.Width(64), s.Height(48)).Children(func() {
 					if at.Bmp != nil {
-						th := ui.ButtonBase(c.Key("view")).Size(64, 48).Label(T("View image")).Tooltip(T("View image"))
-						th.Children(func() { ui.Image(c, at.Bmp).Size(64, 48).Fit(ui.Cover).Radius(8).Border(1, k.Hairline) })
-						if th.Clicked() {
-							l.viewing = i + 1
-						}
+						open := ui.NewSignal(false)
+						ui.ButtonBase().Style(s.Width(64), s.Height(48)).Label(T("View image")).Tooltip(T("View image")).Children(func() {
+							ui.Image(at.Bmp).Fit(ui.Cover).Style(thumb, s.BorderWidth(1), s.BorderColor(k.Hairline))
+						}).OnClick(func() { open.Set(true) })
+						attachmentLarge(at, open)
 					} else {
-						ui.Box(c).Size(64, 48).Radius(8).Background(k.Well)
+						ui.Box().Style(thumb, s.Background(k.Well))
 					}
-					x := ui.ButtonBase(c).Absolute().Top(-6).Right(-6).Size(18, 18).Radius(9).Background(k.FieldBG).
-						Shadow(0, 0, 0, 1, k.Hairline).Center().TextColor(k.Text2).Label(T("Remove"))
-					x.Children(func() { Icon(c, "xmark", 10) })
-					if x.Clicked() {
-						remove = i
-					}
+					ui.ButtonBase().Style(s.Position(s.Absolute), s.Top(-6), s.Right(-6), s.Width(18), s.Height(18), s.Radius(9), s.Background(k.FieldBG), s.Shadow(s.BoxShadow{Spread: 1, Color: k.Hairline}), s.Align(s.Center), s.Justify(s.Center), s.TextColor(k.Text2)).Label(T("Remove")).
+						Children(func() { Icon("xmark", 10) }).OnClick(func() { l.remove(at.id) })
 				})
-			}
-		})
-	}
-	if len(files) > 0 {
-		ui.Row(c).Gap(6).Wrap().Children(func() {
-			for _, i := range files {
-				at := l.List[i]
-				if FileChip(c.Key(i), at.Name, SizeText(at.Size), true) {
-					remove = i
-				}
-			}
-		})
-		if slices.ContainsFunc(files, func(i int) bool { return l.List[i].Video() }) {
-			ui.Text(c, T("Video: sent as a file; agents can't watch it")).FontSize(FSXs).TextColor(k.Text3)
-		}
-	}
-	if remove >= 0 {
-		l.List = append(l.List[:remove:remove], l.List[remove+1:]...)
-		l.viewing = 0
-	}
-	attachmentLarge(c, l)
-}
-
-// attachmentLarge shows the attached image being viewed over the window,
-// fitted, on black; Close, Escape or a click on it closes it.
-func attachmentLarge(c *ui.Context, l *Attachments) {
-	if l.viewing <= 0 || l.viewing > len(l.List) || l.List[l.viewing-1].Bmp == nil {
-		l.viewing = 0
-		return
-	}
-	at := l.List[l.viewing-1]
-	open := true
-	GuardDialog(c, &open, nil, func(backdrop, panel ui.Element, closed *bool) {
-		ww, wh := c.Size()
-		backdrop.Background(ui.RGBA(14, 14, 16, 1)).Padding(0)
-		t, r, b, lft := c.SafeArea()
-		panel.Size(ww-lft-r, wh-t-b).MaxWidth(ww - lft - r).MaxHeight(wh - t - b).Background(ui.RGBA(14, 14, 16, 1)).Label(T("View image"))
-		panel.Children(func() {
-			ui.Row(c).Height(48).Padding(0, 10, 0, 16).AlignItems(ui.Center).Shrink(0).Children(func() {
-				ui.Text(c, at.Name).FontSize(FSSm).TextColor(ui.RGBA(255, 255, 255, .8)).SingleLine().Shrink(1)
-				ui.Spacer(c)
-				x := ui.ButtonBase(c).Size(36, 36).Radius(18).Center().TextColor(ui.RGBA(255, 255, 255, .9)).Label(T("Close"))
-				x.Children(func() { Icon(c, "xmark", 16) })
-				if x.Clicked() {
-					*closed = true
-				}
 			})
-			img := ui.ButtonBase(c.Key("large")).Grow(1).MinHeight(0).Padding(8, 16, 16, 16).Center().Label(T("Close"))
-			img.Children(func() { ui.Image(c, at.Bmp).Grow(1).MinHeight(0).FillWidth().Fit(ui.Contain) })
-			if img.Clicked() || c.Shortcut(0, ui.KeyEscape) {
-				*closed = true
-			}
 		})
 	})
-	if !open {
-		l.viewing = 0
-	}
+	ui.Show(func() bool { return len(files()) > 0 }, func() {
+		ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
+			ui.For(files, key, func(at Attachment) { FileChip(at.Name, SizeText(at.Size), func() { l.remove(at.id) }) })
+		})
+		ui.Show(func() bool { return slices.ContainsFunc(files(), Attachment.Video) }, func() {
+			Faint(T("Video: sent as a file; agents can't watch it"))
+		})
+	})
+}
+
+// attachmentLarge shows an attached image over the window while open,
+// fitted, on black; Close, Escape or a click on it closes it. It shows
+// the image that is sent, decoded as it opens and dropped as it closes;
+// the thumbnail stands in until then. Its top row is below the window's
+// title bar, which the system's buttons are on and which drags the window.
+func attachmentLarge(at Attachment, open *ui.Signal[bool]) {
+	c := ui.Current()
+	size, safe, bar := c.Size(), c.SafeArea(), c.TitleBar()
+	black := s.Background(s.RGB(14, 14, 16))
+	GuardDialog(open, func(backdrop, panel ui.Element, done func()) {
+		backdrop.Style(black)
+		w := func() float32 { in := safe.Get(); return size.Get().Width - in.Left - in.Right }
+		h := func() float32 { in := safe.Get(); return size.Get().Height - in.Top - in.Bottom }
+		top := func() s.Edges { return s.Pad(max(bar.Get().Height-safe.Get().Top, 0), 0, 0, 0) }
+		panel.Style(black, s.Width(w), s.Height(h), s.MaxWidth(w), s.MaxHeight(h), s.Padding(top)).Label(T("View image"))
+		img := ui.NewSignal(at.Bmp)
+		Async(func() {
+			b, err := base64.StdEncoding.DecodeString(at.Data)
+			if err != nil || len(b) == 0 {
+				return
+			}
+			if full, err := ui.DecodeBitmap(b); err == nil {
+				c.Post(func() { img.Set(full) })
+			}
+		})
+		ui.Row().Style(s.Height(48), s.Padding(0, 10, 0, 16), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Text(at.Name).Style(s.FontSize(FSSm), s.TextColor(s.RGBA(255, 255, 255, .8)), s.SingleLine(true), s.Shrink(1))
+			ui.Spacer()
+			ui.ButtonBase().Style(s.Width(36), s.Height(36), s.Radius(18), s.Align(s.Center), s.Justify(s.Center), s.TextColor(s.RGBA(255, 255, 255, .9))).Label(T("Close")).
+				Children(func() { Icon("xmark", 16) }).OnClick(done)
+		})
+		ui.ButtonBase().Style(s.Grow(1), s.MinHeight(0), s.Padding(8, 16, 16, 16), s.Align(s.Center), s.Justify(s.Center)).Label(T("Close")).Children(func() {
+			ui.Image(func() ui.ImageSource { return img.Get() }).Fit(ui.Contain).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+		}).OnClick(done)
+	})
 }
 
 // FileChip is a file attached (.fchip): its name, its size, and a remove
-// button when removable; it reports a click on that button.
-func FileChip(c *ui.Context, name, size string, removable bool) bool {
-	k := Tok(c)
-	removed := false
-	ui.Row(c).Height(28).MaxWidth(260).Padding(0, 6, 0, 9).Gap(6).Radius(8).Background(k.FieldBG).Border(1, k.Hairline).Shrink(0).Children(func() {
-		Icon(c, "doc", 13).TextColor(k.Text2)
-		ui.Text(c, name).FontSize(FSSm).TextColor(k.Text).SingleLine().Shrink(1)
+// button that runs remove (nil for none).
+func FileChip(name, size string, remove func()) ui.Element {
+	k := Tok()
+	return ui.Row().Style(s.Height(28), s.MaxWidth(260), s.Padding(0, 6, 0, 9), s.Gap(6), s.Radius(8), s.Background(k.FieldBG), s.BorderWidth(1), s.BorderColor(k.Hairline), s.NoShrink(true)).Children(func() {
+		Icon("doc", 13).Style(s.TextColor(k.Text2))
+		ui.Text(name).Style(s.FontSize(FSSm), s.TextColor(k.Text), s.SingleLine(true), s.Shrink(1))
 		if size != "" {
-			ui.Text(c, size).FontSize(FSXs).TextColor(k.Text3).Shrink(0)
+			Faint(size).Style(s.NoShrink(true))
 		}
-		if removable {
-			x := ui.ButtonBase(c).Size(18, 18).Radius(9).Center().TextColor(k.Text3).Label(T("Remove"))
-			if x.Hovered() {
-				x.Background(k.Hover).TextColor(k.Text)
-			}
-			x.Children(func() { Icon(c, "xmark", 10) })
-			removed = x.Clicked()
+		if remove != nil {
+			ui.ButtonBase().Style(s.Width(18), s.Height(18), s.Radius(9), s.Align(s.Center), s.Justify(s.Center), s.TextColor(k.Text3), s.Hover(s.Background(k.Hover), s.TextColor(k.Text))).Label(T("Remove")).
+				Children(func() { Icon("xmark", 10) }).OnClick(remove)
 		}
 	})
-	return removed
 }

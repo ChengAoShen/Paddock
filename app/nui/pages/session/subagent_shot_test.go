@@ -36,7 +36,7 @@ func TestSubagentConversationShots(t *testing.T) {
 			return a
 		}
 		a := app("/session/a-lead", false)
-		tt := ui.NewTester(a.View, 1440, 900)
+		tt := window(t, a.View, 1440, 900)
 		tt.SetScale(2)
 		frames(tt, 3)
 		nui.OpenAgentID(a, "a-explore", false)
@@ -44,7 +44,7 @@ func TestSubagentConversationShots(t *testing.T) {
 		nuitest.SavePNG(t, filepath.Join(dir, "subagent-desktop-1440-"+lang+".png"), tt.Image())
 
 		p := app("/session/a-lead", true)
-		pt := ui.NewTester(p.PhoneView("/session/a-lead"), 402, 874)
+		pt := window(t, p.PhoneView("/session/a-lead"), 402, 874)
 		pt.SetScale(2)
 		frames(pt, 3)
 		card := nui.T("Sub-agent") + " · Explore"
@@ -52,7 +52,7 @@ func TestSubagentConversationShots(t *testing.T) {
 			if _, ok := pt.Find(card); ok {
 				break
 			}
-			pt.Scroll(201, 400, 0, -400)
+			pt.Scroll(ui.Point{X: 201, Y: 400}, 0, -400)
 			frames(pt, 2)
 		}
 		if err := pt.Click(card); err != nil {
@@ -60,7 +60,7 @@ func TestSubagentConversationShots(t *testing.T) {
 		}
 		frames(pt, 3)
 		if r, ok := pt.Find(card); ok {
-			pt.Scroll(201, 400, 0, r.Y-140)
+			pt.Scroll(ui.Point{X: 201, Y: 400}, 0, r.Y-140)
 			frames(pt, 3)
 		}
 		nuitest.SavePNG(t, filepath.Join(dir, "subagent-phone-card-"+lang+".png"), pt.Image())

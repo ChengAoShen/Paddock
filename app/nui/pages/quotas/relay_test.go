@@ -5,7 +5,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"paddock/app/nui"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +14,8 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/client/sample"
+	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // relayHub is the joined sample whose Codex sign-in sends the browser
@@ -52,16 +53,26 @@ func loopbackPort(t *testing.T) string {
 	return port
 }
 
+// relays counts the times the app listened for the browser itself.
+func relays(t *testing.T) *int {
+	n := new(int)
+	was := relayCallback
+	relayCallback = func(x *client.SignIn, paste func(context.Context, string) (*client.SignIn, error), result func(*client.SignIn, error), pages client.RelayPages) (*client.CallbackRelay, error) {
+		r, err := was(x, paste, result, pages)
+		if err == nil {
+			*n++
+		}
+		return r, err
+	}
+	t.Cleanup(func() { relayCallback = was })
+	return n
+}
+
 // startCodex opens Add, picks ChatGPT and signs in, until it waits.
 func startCodex(t *testing.T, h *relayHub) (*nui.App, *ui.Tester) {
 	t.Helper()
-	a, tt := joinedApp(t, h, "/quotas?add=1")
-	pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.way = "codex", "signin"
-	tt.Frame()
-	if err := tt.Click("Sign in"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	tt.Frame() // the sign-in started on the click (Options.Sync)
+	a, tt := joinedApp(t, h, "/quotas?add=codex")
+	nuitest.Click(t, tt, "Sign in")
 	if !tt.HasText("Waiting for the sign-in…") {
 		t.Fatalf("not waiting: %q", tt.Texts())
 	}
@@ -82,8 +93,9 @@ func portFree(port string) bool {
 // hand, and the port is let go.
 func TestJoinedSignInRelays(t *testing.T) {
 	h := &relayHub{joinedSample: joinedSample{Mock: sample.New(false), perm: "full"}, port: loopbackPort(t)}
+	n := relays(t)
 	a, tt := startCodex(t, h)
-	if pageStateOf(a).addForm.relay == nil || tt.HasText("The last page will not load: copy its address here") {
+	if *n != 1 || tt.HasText("The last page will not load: copy its address here") {
 		t.Fatalf("no relay: %q", tt.Texts())
 	}
 	c := http.Client{Timeout: 10 * time.Second}
@@ -102,12 +114,9 @@ func TestJoinedSignInRelays(t *testing.T) {
 	if len(pasted) != 1 || pasted[0] != "http://localhost:"+h.port+"/auth/callback?code=c0de&state=st" {
 		t.Fatalf("pasted %q", pasted)
 	}
-	for i := 0; i < 50 && pageStateOf(a).addForm.sign != nil; i++ {
-		tt.Frame()
-		time.Sleep(10 * time.Millisecond)
-	}
-	if pageStateOf(a).addForm.sign != nil || pageStateOf(a).addForm.relay != nil {
-		t.Fatalf("the sign-in did not finish: %+v", pageStateOf(a).addForm.sign)
+	frameUntil(t, tt, func() bool { return a.Router.Query("add") == "" })
+	if a.Router.Query("add") != "" {
+		t.Fatalf("the sign-in did not finish: %q", tt.Texts())
 	}
 	for i := 0; i < 100 && !portFree(h.port); i++ {
 		time.Sleep(20 * time.Millisecond)
@@ -126,8 +135,9 @@ func TestJoinedSignInPortTaken(t *testing.T) {
 	defer ln.Close()
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	h := &relayHub{joinedSample: joinedSample{Mock: sample.New(false), perm: "full"}, port: port}
-	a, tt := startCodex(t, h)
-	if pageStateOf(a).addForm.relay != nil || !tt.HasText("The last page will not load: copy its address here") {
+	n := relays(t)
+	_, tt := startCodex(t, h)
+	if *n != 0 || !tt.HasText("The last page will not load: copy its address here") {
 		t.Fatalf("%q", tt.Texts())
 	}
 }
@@ -135,15 +145,14 @@ func TestJoinedSignInPortTaken(t *testing.T) {
 // Canceling the sign-in lets the port go.
 func TestJoinedSignInCancel(t *testing.T) {
 	h := &relayHub{joinedSample: joinedSample{Mock: sample.New(false), perm: "full"}, port: loopbackPort(t)}
-	a, tt := startCodex(t, h)
-	if pageStateOf(a).addForm.relay == nil {
+	n := relays(t)
+	_, tt := startCodex(t, h)
+	if *n != 1 {
 		t.Fatal("no relay")
 	}
-	if err := tt.Click("Cancel"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	tt.Frame()
-	if pageStateOf(a).addForm.relay != nil || !portFree(h.port) {
+	nuitest.Click(t, tt, "Cancel")
+	nuitest.Settle(tt)
+	if !portFree(h.port) {
 		t.Fatal("the relay outlived the sign-in")
 	}
 }
@@ -151,22 +160,11 @@ func TestJoinedSignInCancel(t *testing.T) {
 // On the Hub itself the Hub's own listener takes the browser: the app
 // does not listen.
 func TestHubSignInNoRelay(t *testing.T) {
-	called := false
-	a, tt := accountApp(t, "/quotas?add=1")
-	pageStateOf(a).relayCallback = func(*client.SignIn, func(context.Context, string) (*client.SignIn, error), func(*client.SignIn, error), client.RelayPages) (*client.CallbackRelay, error) {
-		called = true
-		return nil, client.ErrNoCallback
-	}
-	pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.way = "codex", "signin"
-	tt.Frame()
-	if err := tt.Click("Sign in"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	tt.Frame()
-	if !tt.HasText("Waiting for the sign-in…") {
-		t.Fatalf("not waiting: %q", tt.Texts())
-	}
-	if called || pageStateOf(a).addForm.relay != nil {
+	n := relays(t)
+	_, tt := accountApp(t, "/quotas?add=codex")
+	nuitest.Click(t, tt, "Sign in")
+	nuitest.Want(t, tt, "Waiting for the sign-in…")
+	if *n != 0 {
 		t.Fatal("the app listened on the Hub")
 	}
 }
@@ -174,7 +172,7 @@ func TestHubSignInNoRelay(t *testing.T) {
 // A device with only view permission is told it may not sign in.
 func TestViewDeviceMayNotSignIn(t *testing.T) {
 	src := &joinedSample{Mock: sample.New(false), perm: "view"}
-	a, tt := joinedApp(t, src, "/quotas")
+	_, tt := joinedApp(t, src, "/quotas")
 	if !tt.HasText("Managing subscriptions needs full permission on Mini") || tt.HasText("Add subscription") {
 		t.Fatalf("%q", tt.Texts())
 	}
@@ -182,10 +180,6 @@ func TestViewDeviceMayNotSignIn(t *testing.T) {
 		t.Fatal("a view device could open Add")
 	}
 	// nor by the dialog's own address
-	_, tt = joinedApp(t, src, "/quotas?add=1")
-	pageStateOf(a).addForm.vendor, pageStateOf(a).addForm.way = "codex", "signin"
-	tt.Frame()
-	if tt.HasText("Add a subscription or API key") || tt.Click("Sign in") == nil || pageStateOf(a).addForm.relay != nil {
-		t.Fatalf("a view device was offered a sign-in: %q", tt.Texts())
-	}
+	_, tt = joinedApp(t, src, "/quotas?add=codex")
+	nuitest.Gone(t, tt, "Add a subscription or API key", "Sign in")
 }

@@ -56,24 +56,6 @@ func inboxHas(a *nui.App, id string) bool {
 	return false
 }
 
-func TestInboxShowsOnTheConversationsPage(t *testing.T) {
-	nui.SetLang("en")
-	a, _ := newApp(t, "/sessions")
-	tt := ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	if !tt.HasText("Inbox") || tt.HasText("Mark as read") || !tt.HasText("Waiting for 3 approvals") || !tt.HasText("Asked you a question") ||
-		!tt.HasText("Stopped with an error") || !tt.HasText("Messaged you") {
-		t.Fatalf("the inbox is not at the top of the page: %q", tt.Texts())
-	}
-	if n := a.InboxCount(); n < 5 {
-		t.Fatalf("the sample has every reason, got %d items", n)
-	}
-	// The nav item carries the count.
-	if !tt.HasText("Conversations") {
-		t.Fatal("no nav item")
-	}
-}
-
 func TestInboxMarkAsReadHidesAndNewEventBringsItBack(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
@@ -82,15 +64,9 @@ func TestInboxMarkAsReadHidesAndNewEventBringsItBack(t *testing.T) {
 	t.Cleanup(func() { b.Close() })
 	a := nui.New(b, nui.Options{Start: "/sessions", Sync: true})
 	t.Cleanup(a.Close)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := tester(t, a.View, 1440, 900)
 	tt.Frame()
-	if err := tt.Click("Show all"); err != nil { // five rows show first
-		t.Fatal(err)
-	}
-	tt.Frame()
-	t.Cleanup(func() { _ = tt.Click("Show fewer") })
-
-	if !inboxHas(a, "a-flaky") || !tt.HasText("Open Fix the flaky quota polling test") {
+	if !inboxHas(a, "a-flaky") {
 		t.Fatalf("the finished lead is not in the inbox: %q", tt.Texts())
 	}
 	// Opening the session answers a finish.
@@ -105,7 +81,7 @@ func TestInboxMarkAsReadHidesAndNewEventBringsItBack(t *testing.T) {
 	}
 	a.InboxRead(item)
 	tt.Frame()
-	if inboxHas(a, "a-flaky") || a.InboxCount() != before-1 || tt.HasText("Open Fix the flaky quota polling test") {
+	if inboxHas(a, "a-flaky") || a.InboxCount() != before-1 {
 		t.Fatalf("marked as read, still shown: %q", tt.Texts())
 	}
 	// It stays away for a new App on the same preferences ...
@@ -118,7 +94,7 @@ func TestInboxMarkAsReadHidesAndNewEventBringsItBack(t *testing.T) {
 	src.set("a-flaky", time.Now().Add(time.Minute))
 	a.Refresh()
 	tt.Frame()
-	if !inboxHas(a, "a-flaky") || !tt.HasText("Open Fix the flaky quota polling test") {
+	if !inboxHas(a, "a-flaky") {
 		t.Fatalf("a new event did not bring it back: %q", tt.Texts())
 	}
 
@@ -130,33 +106,6 @@ func TestInboxMarkAsReadHidesAndNewEventBringsItBack(t *testing.T) {
 	}
 	if inboxHas(a, "a-flaky") {
 		t.Fatal("snoozed, still shown")
-	}
-}
-
-// A row has nothing to mark: it opens its conversation, and leaves once
-// that is dealt with.
-func TestInboxRowsOnlyOpen(t *testing.T) {
-	nui.SetLang("en")
-	a, _ := newApp(t, "/sessions")
-	tt := ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	if tt.HasText("Mark as read") || tt.HasText("Snooze until something new happens") {
-		t.Fatalf("a row has mark or snooze: %q", tt.Texts())
-	}
-}
-
-// Opening a session records it, which answers a finished turn.
-func TestSessionOpenedAnswersAFinish(t *testing.T) {
-	nui.SetLang("en")
-	a, _ := newApp(t, "/session/a-flaky")
-	tt := ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	tt.Frame()
-	if inboxHas(a, "a-flaky") {
-		t.Fatal("the session page showed, its finish is still unread")
-	}
-	if !inboxHas(a, "a-frontend") {
-		t.Fatal("a question stays until it is answered")
 	}
 }
 
@@ -177,7 +126,7 @@ func needsYouSessions(a *nui.App) []string {
 func TestNextAttention(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/board")
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := tester(t, a.View, 1440, 900)
 	tt.Frame()
 	items := needsYouSessions(a)
 	if len(items) < 2 {
@@ -198,7 +147,7 @@ func TestNextAttention(t *testing.T) {
 func TestPaletteHasNextAttention(t *testing.T) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/board")
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := tester(t, a.View, 1440, 900)
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
@@ -214,36 +163,33 @@ func TestPaletteHasNextAttention(t *testing.T) {
 	}
 }
 
-// badged is a phone backend that notes the inbox count it is told.
+// badged is a phone backend that notes the tabs' numbers it is told.
 type badged struct {
 	*phoneBackend
-	n int
+	n map[string]int
 }
 
-func (b *badged) SetInboxBadge(n int) { b.n = n }
+func (b *badged) SetTabBadge(id string, n int) { b.n[id] = n }
 
-// The Conversations tab of a phone has the inbox at its top, rows that
-// only open, and tells the shell the count for the tab's badge; the count
-// follows what is dealt with.
-func TestInboxOnThePhone(t *testing.T) {
+// A phone tells the shell how many items need the person, the number the
+// Board and the Overview show, for the Board tab's badge.
+func TestTabBadgeOnThePhone(t *testing.T) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	pb := &phoneBackend{SourceBackend: nui.NewSourceBackend(sample.New(false), nui.Platform{OS: "ios", Phone: true, ShellVersion: "test"})}
-	b := &badged{phoneBackend: pb}
+	b := &badged{phoneBackend: pb, n: map[string]int{}}
 	t.Cleanup(func() { pb.Close() })
 	a := nui.New(b, nui.Options{Start: "/sessions", Sync: true})
 	t.Cleanup(a.Close)
-	tt := phoneTester(a, "/sessions")
-	if !tt.HasText("Inbox") || !tt.HasText("Approvals") || tt.HasText("Mark as read") || tt.HasText("Snooze until something new happens") {
-		t.Fatalf("no inbox: %q", tt.Texts())
+	n := client.NeedsYouOf(a.Workspace())
+	if b.n["board"] != n || n == 0 {
+		t.Fatalf("the shell was told %v, %d need the person", b.n, n)
 	}
-	n := a.InboxCount()
-	if b.n != n || n == 0 {
-		t.Fatalf("the shell was told %d, the inbox has %d", b.n, n)
+	if err := a.Backend().Source().Answer(t.Context(), "ap-6", "allow_once"); err != nil {
+		t.Fatal(err)
 	}
-	a.InboxRead(a.Inbox()[0])
-	tt.Frame()
-	if b.n != n-1 {
-		t.Fatalf("badge %d after marking one of %d", b.n, n)
+	a.Refresh()
+	if b.n["board"] != n-1 {
+		t.Fatalf("told %v after answering one of %d", b.n, n)
 	}
 }

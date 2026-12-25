@@ -2,90 +2,16 @@ package session
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui"
 )
-
-// A plan the Secretary Bot proposes (a new one, a change, a deletion)
-// waits at the end of its chat as a card, in the look of the home page's
-// confirm card: what it is, when (in its zone, and the viewer's time
-// when that differs), the project, the agent it goes to, what changes.
-// Only 确认 writes it; the Hub refuses a plan changed since (the card
-// says so: ask the Bot again). 取消 drops it.
-
-func planProposalCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, item string, pp client.PlanProposal) {
-	k := nui.Tok(c)
-	busy := st.secretaryOutcomes[item] != ""
-	nui.Card(c).Padding(10, 12).Gap(8).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			label, tone := nui.T("Proposed plan"), nui.ToneAccent
-			switch pp.Op {
-			case "change":
-				label = nui.T("Proposed change")
-			case "delete":
-				label, tone = nui.T("Proposed deletion"), nui.ToneError
-			}
-			nui.Pill(c, label, tone)
-			ui.Text(c, pp.Title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).Grow(1).Shrink(1).MaxLines(2)
-		})
-		// Label and value share a first line (FieldRow centres its label
-		// on a control's 32pt height, which sat below plain text).
-		field := func(label, text string, color ui.Color) {
-			if text == "" {
-				return
-			}
-			ui.Row(c.Key(label)).Gap(10).AlignItems(ui.Start).Children(func() {
-				ui.Text(c, label).FontSize(nui.FSSm).TextColor(k.Text3).Width(72).Shrink(0)
-				ui.Text(c, text).FontSize(nui.FSSm).TextColor(color).Grow(1).Shrink(1).Wrap()
-			})
-		}
-		field(nui.T("When"), planWhen(pp), k.Text)
-		field(nui.T("In project"), pp.Project, k.Text2)
-		who := pp.Agent
-		if who == "" && pp.Op != "delete" {
-			who = nui.T("A new agent")
-		}
-		field(nui.T("Who does it"), who, k.Text2)
-		if pp.Op == "change" && len(pp.Changes) > 0 {
-			ui.Column(c).Gap(2).Children(func() {
-				for _, ch := range pp.Changes {
-					ui.Text(c.Key(ch), ch).FontSize(nui.FSXs).TextColor(k.Text2).Font(nui.Mono).Wrap()
-				}
-			})
-		}
-		if pp.Reason != "" {
-			ui.Text(c, pp.Reason).FontSize(nui.FSXs).TextColor(k.Text3).Wrap()
-		}
-		if pp.Error != "" {
-			nui.ErrorText(c, pp.Error)
-		}
-		if !nui.Can(w, "full") {
-			return
-		}
-		ui.Row(c).Wrap().Gap(8).Children(func() {
-			btn := func(label, icon string, kind nui.BtnKind, accept bool) {
-				b := nui.Btn(c, label, icon, kind, nui.BtnSm).Disabled(busy || accept && pp.Stale)
-				if p.Phone {
-					b.Height(44).MinWidth(44)
-				}
-				if b.Clicked() {
-					decidePlan(p, st, item, accept)
-				}
-			}
-			confirm := nui.BtnPrimary
-			if pp.Op == "delete" {
-				confirm = nui.BtnDanger
-			}
-			btn(nui.T("Confirm"), "check", confirm, true)
-			btn(nui.T("Cancel"), "", nui.BtnDefault, false)
-		})
-	})
-}
 
 // planWhen is the card's time: a deadline, or a repeat's next time, in
 // the plan's zone with the viewer's beside it.
@@ -116,22 +42,107 @@ func planWhen(pp client.PlanProposal) string {
 	return ""
 }
 
-// decidePlan answers the plan's item in the approval queue (id): the Hub
-// writes it on a confirm.
-func decidePlan(p *nui.Page, st *state, id string, accept bool) {
-	setSecretaryOutcome(st, id, "…")
+// planRow is the card of a plan the Secretary Bot proposes, by its item in
+// the approval queue.
+func (cv *convo) planRow(item string) {
+	var last client.PlanProposal
+	plan := ui.NewMemoFunc(func() client.PlanProposal {
+		for _, pl := range cv.bits.Get().Plans {
+			if pl.ID == item {
+				last = pl.Plan
+			}
+		}
+		return last
+	}, func(a, b client.PlanProposal) bool { return reflect.DeepEqual(a, b) })
+	ui.DynamicOnFunc(plan.Get, func(pp client.PlanProposal) { cv.planCard(item, pp) }, func(a, b client.PlanProposal) bool { return reflect.DeepEqual(a, b) })
+}
+
+// planCard waits at the end of the chat, in the look of the home page's
+// confirm card: what it is (a new plan, a change, a deletion), when (in its
+// zone, and the viewer's time when that differs), the project, the agent it
+// goes to, what changes. Only 确认 writes it; the Hub refuses a plan changed
+// since (the card says so: ask the Bot again). 取消 drops it.
+func (cv *convo) planCard(item string, pp client.PlanProposal) {
+	k := nui.Tok()
+	busy := func() bool { return cv.st.outcome(item) != "" }
+	small := func(size float32, col s.Color) s.Attr { return s.Of(s.FontSize(size), s.TextColor(col)) }
+	nui.Card().Style(s.Padding(10, 12), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			label, tone := nui.T("Proposed plan"), nui.ToneAccent
+			switch pp.Op {
+			case "change":
+				label = nui.T("Proposed change")
+			case "delete":
+				label, tone = nui.T("Proposed deletion"), nui.ToneError
+			}
+			nui.Pill(label, tone)
+			ui.Text(pp.Title).Style(small(nui.FSSm, k.Text), s.FontWeight(600), s.Grow(1), s.Shrink(1), s.MaxLines(2))
+		})
+		// Label and value share a first line (FieldRow centres its label on a
+		// control's 32pt height, which sat below plain text).
+		field := func(label, text string, col s.Color) {
+			if text == "" {
+				return
+			}
+			ui.Row().Style(s.Gap(10), s.Align(s.Start)).Children(func() {
+				ui.Text(label).Style(small(nui.FSSm, k.Text3), s.Width(72), s.NoShrink(true))
+				ui.Text(text).Style(small(nui.FSSm, col), s.Grow(1), s.Shrink(1))
+			})
+		}
+		field(nui.T("When"), planWhen(pp), k.Text)
+		field(nui.T("In project"), pp.Project, k.Text2)
+		who := pp.Agent
+		if who == "" && pp.Op != "delete" {
+			who = nui.T("A new agent")
+		}
+		field(nui.T("Who does it"), who, k.Text2)
+		if pp.Op == "change" {
+			for _, ch := range pp.Changes {
+				ui.Text(ch).Style(small(nui.FSXs, k.Text2), s.Font(nui.Mono))
+			}
+		}
+		if pp.Reason != "" {
+			ui.Text(pp.Reason).Style(small(nui.FSXs, k.Text3))
+		}
+		if pp.Error != "" {
+			nui.ErrorText(pp.Error)
+		}
+		if !cv.full {
+			return
+		}
+		ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
+			btn := func(label, icon string, kind nui.BtnKind, accept bool) {
+				b := nui.Btn(label, icon, kind, nui.BtnSm).Disabled(func() bool { return busy() || accept && pp.Stale }).OnClick(func() { cv.decidePlan(item, accept) })
+				if cv.p.Phone {
+					b.Style(s.Height(44), s.MinWidth(44))
+				}
+			}
+			confirm := nui.BtnPrimary
+			if pp.Op == "delete" {
+				confirm = nui.BtnDestroy
+			}
+			btn(nui.T("Confirm"), "check", confirm, true)
+			btn(nui.T("Cancel"), "", nui.BtnDefault, false)
+		})
+	})
+}
+
+// decidePlan answers the plan's item in the approval queue: the Hub writes
+// it on a confirm.
+func (cv *convo) decidePlan(id string, accept bool) {
+	cv.st.setOutcome(id, "…")
 	decision := client.DecisionDismiss
 	if accept {
 		decision = client.DecisionConfirm
 	}
-	p.App.DoErr(func(ctx context.Context, s client.Source) error {
-		api, ok := s.(client.SessionAPI)
+	cv.app.DoErr(func(ctx context.Context, src client.Source) error {
+		api, ok := src.(client.SessionAPI)
 		if !ok {
 			return nil
 		}
 		return api.AnswerWith(ctx, client.AnswerInput{ID: id, Decision: decision})
-	}, func(err error) {
-		delete(st.secretaryOutcomes, id)
-		p.App.Refresh() // the card goes, or comes back with why
+	}, func(error) {
+		cv.st.setOutcome(id, "")
+		cv.app.Refresh() // the card goes, or comes back with why
 	})
 }

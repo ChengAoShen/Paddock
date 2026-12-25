@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
@@ -43,7 +41,7 @@ func TestPlanCardShots(t *testing.T) {
 			if s.phone {
 				view = a.PhoneView(path)
 			}
-			tt := ui.NewTester(view, s.w, s.h)
+			tt := window(t, view, float32(s.w), float32(s.h))
 			tt.SetScale(2)
 			if s.phone {
 				tt.SetInsets(47, 0, 34, 0)

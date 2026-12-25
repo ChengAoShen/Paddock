@@ -1,78 +1,156 @@
 package library
 
-// Official extensions (官方扩展): what Paddock itself makes for its
-// agents, each a card that says what it is and how it is doing, with
-// Install or Open. The browser is the first; its card opens the Browser
-// page inside Extensions (/library/browser; /browser is the same page).
-
 import (
-	"time"
+	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
 	"paddock/app/nui/pages/library/browser"
 )
 
+// Official extensions (官方扩展): what Paddock itself brings its agents,
+// each with a line on what it is for and how it is doing: the browser (its
+// own, or the person's everyday one through the Chrome extension; its page
+// is inside Extensions, /library/browser), and the team tools every
+// conversation gets.
+
 // browserPath is the browser's page inside Extensions.
 const browserPath = "/library/browser"
 
-func officialView(c *ui.Context, p *nui.Page) {
-	nui.CardGrid(c, tileW, 0, 12).Children(func() {
-		browserCard(c, p)
+// cardPad is how much narrower than the page a card's content is.
+const cardPad = 34
+
+func (p *page) official() {
+	ui.Column().Style(s.Gap(12)).Children(func() {
+		p.browserCard()
+		p.teamTools()
 	})
 }
 
-// browserCard is the browser: one line on what it is, its state, and
-// Install (Chrome's extension, in everyday-Chrome mode) or Open.
-func browserCard(c *ui.Context, p *nui.Page) {
-	k := nui.Tok(c)
-	text, tone, install, ready := browser.Summary(p)
-	browser.InstallSheet(c, p)
-	e := kit.Card(c.Key("browser")).Gap(0).Height(tileH).Padding(12, 14).Cursor(ui.CursorPointer).Label(nui.T("Browser"))
-	lift := e.Animate("lift", b2f(e.Hovered()), 140*time.Millisecond)
-	e.Translate(0, -2*lift)
-	if e.Hovered() {
-		e.Shadow(0, 6, 18, 0, k.GlassShadow)
-	}
-	pressed := false
-	e.Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			nui.Icon(c, "globe", 18).TextColor(k.Text2)
-			ui.Text(c, nui.T("Browser")).FontSize(nui.FS).FontWeight(600).TextColor(k.Text).Grow(1).MinWidth(0).SingleLine()
-			if ready && text != "" {
-				nui.Pill(c, text, tone).Shrink(0)
-			}
-		})
-		ui.Text(c, nui.T("A Chrome your agents use; sign in once and they reuse it")).FontSize(nui.FSSm).TextColor(k.Text2).MaxLines(2).Margin(6, 0, 0, 0)
-		ui.Box(c).Grow(1)
-		ui.Row(c).Children(func() {
-			ui.Box(c).Grow(1)
-			if install {
-				if nui.Btn(c, nui.T("Install"), "", nui.BtnPrimary, nui.BtnSm).Label(nui.T("Install the Chrome extension")).Clicked() {
-					pressed = true
-					browser.Install(c, p)
-				}
-				return
-			}
-			if nui.Btn(c, nui.T("Open"), "", nui.BtnDefault, nui.BtnSm).Label(nui.T("Open") + ": " + nui.T("Browser")).Clicked() {
-				pressed = true
-				p.Go(browserPath)
+// cardHead is an official extension's icon, name and what end builds.
+func cardHead(icon string, color s.Color, name string, end func()) {
+	ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+		kit.WidgetTile(icon, color, 36)
+		ui.Text(name).Style(s.FontSize(nui.FSH2), s.FontWeight(650), s.TextColor(nui.Tok().Text), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+		end()
+	})
+}
+
+// part is a piece of an official extension: what it is and what it is for;
+// end (nil: none) builds how it is doing.
+func part(icon, name, text string, end func()) {
+	k := nui.Tok()
+	kit.Well(ui.Row(), nui.RTile).Style(s.Gap(10), s.Padding(10, 12), s.Align(s.Start)).Children(func() {
+		nui.Icon(icon, 16).Style(s.TextColor(k.Text2), s.AlignSelf(s.Start), s.NoShrink(true))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(name).Style(s.FontSize(nui.FSSm), s.FontWeight(600), s.TextColor(k.Text))
+			ui.Text(text).Style(s.FontSize(nui.FSXs), s.TextColor(k.Text2))
+			if end != nil {
+				end()
 			}
 		})
 	})
-	if e.Clicked() && !pressed {
-		p.Go(browserPath)
+}
+
+// browserCard is the browser: Paddock's own Chrome, and the person's
+// everyday one through the Chrome extension. The card opens its page.
+func (p *page) browserCard() {
+	k := nui.Tok()
+	at := browser.Glimpse(p.Page)
+	open := func() { p.Go(browserPath) }
+	type state struct {
+		text string
+		tone nui.Tone
 	}
+	say := func(of func(g browser.Glance) state) {
+		ui.DynamicOn(func() state {
+			if g := at.Get(); g.Ready {
+				return of(g)
+			}
+			return state{}
+		}, func(x state) {
+			if x.text != "" {
+				nui.Pill(x.text, x.tone).Style(s.NoShrink(true))
+			}
+		})
+	}
+	inCard := func() float32 { return p.Width() - cardPad }
+	kit.Card().Style(lift, s.Gap(12), s.Cursor(s.CursorPointer)).Label(nui.T("Browser")).OnClick(open).Children(func() {
+		cardHead("globe", k.Accent, nui.T("Browser"), func() {
+			say(func(g browser.Glance) state { return state{g.Text, g.Tone} })
+			nui.Btn(nui.T("Open"), "", nui.BtnDefault, nui.BtnSm).Label(nui.T("Open") + ": " + nui.T("Browser")).OnClick(open)
+		})
+		nui.CardGrid(300, 2, 12, inCard).Children(func() {
+			part("globe", nui.T("Dedicated Chrome"), nui.T("A Chrome your agents use; sign in once and they reuse it"), nil)
+			part("link", nui.T("Everyday Chrome"), nui.T("Lets agents work in your everyday Chrome with your sign-ins, only in tabs of the Paddock group"), func() {
+				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Margin(6, 0, 0, 0)).Children(func() {
+					say(func(g browser.Glance) state { return state{g.ExtText, g.ExtTone} })
+					ui.Show(func() bool { return at.Get().Install }, func() {
+						nui.Btn(nui.T("Install"), "", nui.BtnDefault, nui.BtnXs).Label(nui.T("Install the Chrome extension")).OnClick(func() { browser.OpenInstall(p.Page) })
+					})
+				})
+			})
+		})
+	})
+}
+
+// teamTools is the card of the tools Paddock gives its conversations: what
+// each is for, and which programs here get them (by their capability
+// records; Paddock has no switch for them).
+func (p *page) teamTools() {
+	k := nui.Tok()
+	type program struct{ id, name, icon string }
+	get := nui.PickList(p.Page, func(w *client.Workspace) []program {
+		var out []program
+		for _, pr := range w.Programs {
+			x := program{pr.ID, pr.Name, pr.Icon}
+			if pr.Installed && pr.Can != nil && pr.Can.TeamTools && !pr.NoMCP && !slices.ContainsFunc(out, func(o program) bool { return o.id == x.id }) {
+				out = append(out, x)
+			}
+		}
+		return out
+	})
+	any := func() bool { return len(get.Get()) > 0 }
+	inCard := func() float32 { return p.Width() - cardPad }
+	kit.Card().Style(s.Gap(12)).Children(func() {
+		cardHead("group", k.Orange, nui.T("Team tools"), func() {
+			ui.Show(any, func() { nui.Pill(nui.T("Built in"), nui.ToneOK).Style(s.NoShrink(true)) }, func() {
+				nui.Pill(nui.T("No program here takes them"), nui.ToneGray).Style(s.NoShrink(true))
+			})
+		})
+		ui.Text(nui.T("What lets your agents work as a team. Nothing to install: Paddock gives them to each conversation it starts.")).
+			Style(s.FontSize(nui.FSSm), s.TextColor(k.Text2))
+		nui.CardGrid(240, 3, 12, inCard).Children(func() {
+			part("arrow.triangle.branch", nui.T("Delegate"), nui.T("An agent hands part of its work to another agent and gets the result back."), nil)
+			part("bubble", nui.T("Messages"), nui.T("Agents ask and answer one another without going through you."), nil)
+			part("description", nui.T("Reports"), nui.T("An agent tells you what it did and what it needs, so you need not read the conversation."), nil)
+		})
+		ui.Show(any, func() {
+			ui.Row().Style(s.Wrap(true), s.Gap(12), s.Align(s.Center)).Children(func() {
+				nui.Faint(nui.T("Programs here that get them:"))
+				ui.For(get, func(x program) string { return x.id }, func(x program) { programLabel(x.icon, x.name) })
+			})
+		})
+	})
+}
+
+// programLabel is a program's logo and name, small.
+func programLabel(icon, name string) {
+	ui.Row().Style(s.Gap(5), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		nui.Logo(icon, name, 14)
+		ui.Text(name).Style(s.FontSize(nui.FSXs), s.FontWeight(550), s.TextColor(nui.Tok().Text2), s.SingleLine(true))
+	})
 }
 
 // browserPage is the browser's page inside Extensions, under a way back.
-func browserPage(c *ui.Context, p *nui.Page) {
-	ui.Column(c).Children(func() {
-		if nui.Btn(c, nui.T("Extensions"), "chevron.left", nui.BtnGhost, nui.BtnSm).Label(nui.T("Back to Extensions")).AlignSelf(ui.Start).Margin(0, 0, 6, 0).Clicked() {
-			p.Go("/library?tab=" + tabOfficial)
-		}
-		browser.Content(c, p)
+func browserPage(p *nui.Page) {
+	ui.Column().Children(func() {
+		nui.Btn(nui.T("Extensions"), "chevron.left", nui.BtnGhost, nui.BtnSm).Label(nui.T("Back to Extensions")).Style(s.AlignSelf(s.Start), s.Margin(0, 0, 6, 0)).
+			OnClick(func() { p.Go("/library") })
+		browser.Content(p)
 	})
 }

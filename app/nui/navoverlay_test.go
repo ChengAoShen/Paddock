@@ -21,7 +21,7 @@ func TestNavExpandsBesideThePage(t *testing.T) {
 	for _, width := range []int{1100, 800, 650} {
 		b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 		a := nui.New(b, nui.Options{Start: "/deliverables", Sync: true})
-		tt := ui.NewTester(a.View, width, 800)
+		tt := tester(t, a.View, width, 800)
 		tt.Frame()
 		a.ToggleNav()
 		tt.Frame()

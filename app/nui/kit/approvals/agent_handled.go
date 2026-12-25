@@ -1,8 +1,7 @@
 package approvals
 
 import (
-	"fmt"
-
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -21,53 +20,44 @@ func Handled(a *nui.App, w *client.Workspace, filter func(client.Approval) bool)
 	if w == nil {
 		return nil
 	}
-	var list []client.Approval
-	for _, ap := range w.Routed {
-		if !Leaving(a, ap.ID) && (filter == nil || filter(ap)) {
-			list = append(list, ap)
-		}
-	}
-	return list
+	return staying(a, w.Routed, filter)
 }
 
 // AgentHandled is the area 「Agent 正在处理的审批」: one row each, who
 // asks, who handles it, what it asks and where it runs, with Allow and
 // Deny for the person to step in. Nothing when no agent handles one.
-func AgentHandled(c *ui.Context, p *nui.Page, w *client.Workspace, filter func(client.Approval) bool, phone bool) {
-	list := Handled(p.App, w, filter)
-	if len(list) == 0 {
-		return
-	}
-	k := nui.Tok(c)
-	may := nui.Can(w, "approve")
-	ui.Column(c).Gap(8).Label(nui.T("Approvals agents are handling")).Children(func() {
-		ui.Row(c).Gap(6).PaddingTop(14).Children(func() {
-			ui.Text(c, nui.T("Approvals agents are handling")).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text3).LetterSpacing(.22)
-			nui.Faint(c, fmt.Sprint(len(list)))
+func AgentHandled(p *nui.Page, filter func(client.Approval) bool, phone bool) {
+	list := nui.PickList(p, func(w *client.Workspace) []client.Approval { return Handled(p.App, w, filter) })
+	ui.Show(func() bool { return len(list.Get()) > 0 }, func() {
+		ui.Column().Style(s.Gap(8)).Label(nui.T("Approvals agents are handling")).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Padding(14, 0, 0, 0)).Children(func() {
+				nui.Faint(nui.T("Approvals agents are handling")).Style(s.FontWeight(600), s.LetterSpacing(.22))
+				nui.Count(func() int { return len(list.Get()) })
+			})
+			ui.For(list, func(ap client.Approval) string { return ap.ID }, func(ap client.Approval) { HandledItem(p, ap, phone) })
 		})
-		for _, ap := range list {
-			handledRow(c.Key(ap.ID), p, w, ap, may, phone)
-		}
 	})
 }
 
-// HandledItem is one request an agent handles, as the area shows it:
-// in the asker's conversation, where it waits.
-func HandledItem(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval) {
-	handledRow(c.Key(ap.ID), p, w, ap, nui.Can(w, "approve"), false)
-}
-
-func handledRow(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Approval, may, phone bool) {
-	k := nui.Tok(c)
-	asker := nui.AgentName(w, ap.SessionID, ap.Agent)
-	handler := nui.AgentName(w, ap.RoutedTo, ap.RoutedToName)
-	nui.Card(c).Padding(10, 12).Gap(6).Children(func() {
-		ui.Row(c).Gap(6).MinWidth(0).Children(func() {
-			nui.Icon(c, "clock", 13).TextColor(k.Text3)
-			ui.Text(c, nui.T("{0} is handling it", handler)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(0)
-			nui.Faint(c, "· "+asker).SingleLine().Shrink(1).MinWidth(0)
-			ui.Spacer(c)
-			nui.Faint(c, nui.Ago(ap.Created)).Shrink(0)
+// HandledItem is one request an agent handles, as the area shows it, and
+// the asker's conversation, where it waits.
+func HandledItem(p *nui.Page, ap client.Approval, phone bool) {
+	can := may(p)
+	name := func(id, or string) *ui.Memo[string] {
+		return nui.Pick(p, func(w *client.Workspace) string { return nui.AgentName(w, id, or) })
+	}
+	k := nui.Tok()
+	asker, handler := name(ap.SessionID, ap.Agent), name(ap.RoutedTo, ap.RoutedToName)
+	say := func(text string, who *ui.Memo[string]) func() string {
+		return func() string { return nui.T(text, who.Get()) }
+	}
+	nui.Card().Style(s.Padding(10, 12), s.Gap(6)).Children(func() {
+		ui.Row().Style(s.Gap(6), s.MinWidth(0)).Children(func() {
+			nui.Icon("clock", 13).Style(s.TextColor(k.Text3))
+			ui.Text(say("{0} is handling it", handler)).Style(s.FontSize(nui.FSSm), s.FontWeight(600), s.TextColor(k.Text), s.SingleLine(true), s.NoShrink(true))
+			nui.Faint(func() string { return "· " + asker.Get() }).Style(s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
+			ui.Spacer()
+			nui.Faint(nui.Ago(ap.Created)).Style(s.NoShrink(true))
 		})
 		what := ap.Title
 		if ap.Command != "" {
@@ -76,31 +66,30 @@ func handledRow(c *ui.Context, p *nui.Page, w *client.Workspace, ap client.Appro
 		if ap.Kind == "mode" {
 			what = modeAsk(ap)
 		}
-		ui.Text(c, nui.ShortPaths(what)).FontSize(nui.FSSm).TextColor(k.Text2).Font(nui.Mono).SingleLine().MinWidth(0).Tooltip(what)
+		ui.Text(nui.ShortPaths(what)).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text2), s.Font(nui.Mono), s.SingleLine(true), s.MinWidth(0)).Tooltip(what)
 		if in := nui.RunsIn(ap.Dir); in != "" {
-			nui.Faint(c, in).SingleLine().MinWidth(0).Tooltip(ap.Dir)
+			nui.Faint(in).Style(s.SingleLine(true), s.MinWidth(0)).Tooltip(ap.Dir)
 		}
-		ui.Row(c).Gap(6).MinWidth(0).Children(func() {
-			if nui.Btn(c, nui.T("Open {0}", handler), "", nui.BtnGhost, nui.BtnXs).Clicked() {
+		ui.Row().Style(s.Gap(6), s.MinWidth(0)).Children(func() {
+			nui.Btn(say("Open {0}", handler), "", nui.BtnGhost, nui.BtnXs).OnClick(func() {
 				nui.OpenAgentID(p.App, ap.RoutedTo, false)
-			}
-			if nui.Btn(c, nui.T("Open {0}", asker), "", nui.BtnGhost, nui.BtnXs).Clicked() {
+			})
+			nui.Btn(say("Open {0}", asker), "", nui.BtnGhost, nui.BtnXs).OnClick(func() {
 				nui.OpenAgentID(p.App, ap.SessionID, false)
-			}
-			ui.Spacer(c)
-			if !may {
-				return
-			}
+			})
+			ui.Spacer()
 			size := nui.BtnXs
 			if phone {
-				size = btnSize(phone)
+				size = nui.BtnMd
 			}
-			if nui.Btn(c, nui.T("Deny"), "", nui.BtnDefault, size).Tooltip(nui.T("Answer it yourself")).Clicked() {
-				AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "reject_once"})
-			}
-			if nui.Btn(c, nui.T("Allow"), "", nui.BtnPrimary, size).Tooltip(nui.T("Answer it yourself")).Clicked() {
-				AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "allow_once"})
-			}
+			ui.Show(can, func() {
+				nui.Btn(nui.T("Deny"), "", nui.BtnDefault, size).Tooltip(nui.T("Answer it yourself")).OnClick(func() {
+					AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "reject_once"})
+				})
+				nui.Btn(nui.T("Allow"), "", nui.BtnPrimary, size).Tooltip(nui.T("Answer it yourself")).OnClick(func() {
+					AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "allow_once"})
+				})
+			})
 		})
 	})
 }

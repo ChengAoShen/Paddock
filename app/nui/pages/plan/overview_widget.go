@@ -1,9 +1,12 @@
 package plan
 
 import (
+	"fmt"
 	"net/url"
+	"reflect"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -19,13 +22,13 @@ import (
 func init() {
 	nui.RegisterWidgetKind(nui.WidgetKind{
 		Kind: "plan", Name: func() string { return nui.T("Plan") },
-		Icon: "calendar_month", Color: ui.Hex("#e5484d"), Page: "/plan",
+		Icon: "calendar_month", Color: s.Hex("#e5484d"), Page: "/plan",
 		Sizes: [][2]int{{1, 1}, {2, 1}, {2, 2}, {4, 2}},
 		Count: func(w *client.Workspace) int {
 			items, _ := Items(w, nil, time.Now(), Days)
 			return len(items)
 		},
-		Extra: func(c *ui.Context, _ *nui.Page, _ *client.Workspace, _, _ int) { kit.Faint(c, nui.T("Next 7 days")) },
+		Extra: func(_ *nui.Page, _ *client.Workspace, _, _ int) { kit.Faint(nui.T("Next 7 days")) },
 		Draw:  ovPlanWidget,
 	})
 }
@@ -63,43 +66,67 @@ func ovWhen(it Item, now time.Time) string {
 	return weekday(at) + " " + clock
 }
 
-func ovPlanWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
-	now := time.Now()
-	var rules []client.AutoRule
-	if r := nui.Load(p.App, rulesKey, loadRules); r.Ready && r.Err == nil {
-		rules = r.Value
+// ovItem is an item with when it is, as the widget says it.
+type ovItem struct {
+	Item
+	when string
+}
+
+func ovPlanWidget(p *nui.Page, _ *client.Workspace, ww, hh int) {
+	k := nui.Tok()
+	rules := nui.Load(p, rulesKey, loadRules)
+	n := max(1, int(kit.BodyH(hh)/36))
+	if p.Phone {
+		n = kit.PhoneRows(hh, nui.PhoneTap)
 	}
-	items, _ := Items(w, rules, now, Days)
-	k := nui.Tok(c)
-	if len(items) == 0 {
-		kit.WidgetEmpty(c, p.Phone, nui.T("Nothing planned yet."))
-		return
-	}
-	if ww == 1 && hh == 1 {
-		it := items[0]
-		top := it.At.Format("15:04")
-		if it.Overdue {
-			top = nui.T("Overdue")
+	items := ui.NewMemoFunc(func() []ovItem {
+		w, now := p.Workspace(), time.Now()
+		if w == nil {
+			return nil
 		}
-		kit.Stat(c, top, kit.PlanColor(c, it.Kind), it.Title, ovWhen(it, now))
-		return
-	}
-	capN := max(1, int((float32(hh)*86+float32(hh-1)*14-54)/36))
-	for _, it := range items[:min(capN, len(items))] {
-		row := kit.ListRow(c.Key(it.EventID + "|" + it.RuleID + "|" + it.Title + "|" + it.At.String())).Label(it.Title)
-		if row.Clicked() {
-			p.Go(ovRoute(it))
+		list, _ := Items(w, loaded(rules), now, Days)
+		var out []ovItem
+		for _, it := range list[:min(n, len(list))] {
+			out = append(out, ovItem{it, ovWhen(it, now)})
 		}
-		row.Children(func() {
-			kit.ColorBar(c, kit.PlanColor(c, it.Kind), 26)
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, it.Title).FontSize(nui.FSSm).FontWeight(550).TextColor(k.Text).SingleLine().MinWidth(0)
-				s := ovWhen(it, now)
-				if it.Source != "" {
-					s += " · " + it.Source
+		return out
+	}, func(a, b []ovItem) bool { return reflect.DeepEqual(a, b) })
+	ui.Show(func() bool { return len(items.Get()) == 0 }, func() { kit.WidgetEmpty(p.Phone, nui.T("Nothing planned yet.")) }, func() {
+		if ww == 1 && hh == 1 {
+			first := func() ovItem {
+				if l := items.Get(); len(l) > 0 {
+					return l[0]
 				}
-				kit.Faint(c, s)
+				return ovItem{}
+			}
+			kit.Stat(func() string { at, _ := itemTime(first().Item); return at }, func() s.Color { return kit.PlanColor(first().Kind) },
+				func() string { return first().Title }, func() string { return first().when })
+			return
+		}
+		if p.Phone {
+			ui.Column().Style(s.Margin(0, -14), s.MinWidth(0), s.Grow(1)).Dividers(s.Rule{Width: 1, Color: k.Hairline}).Children(func() {
+				ui.For(items, func(it ovItem) string { return fmt.Sprintf("%+v", it) }, func(it ovItem) {
+					kit.PhoneRow(it.Title).Style(s.Grow(1), s.MaxHeight(52)).OnClick(func() { p.Go(ovRoute(it.Item)) }).Children(func() {
+						ui.Row().Style(s.Height(20)).Children(func() { kit.PlanBar(it.Kind) })
+						kit.PhoneText(it.Title, 14, k.Text).Style(s.Grow(1), s.Basis(0))
+						kit.PhoneLine(it.when).Style(s.NoShrink(true))
+					})
+				})
+			})
+			return
+		}
+		ui.For(items, func(it ovItem) string { return fmt.Sprintf("%+v", it) }, func(it ovItem) {
+			kit.ListRow().Label(it.Title).OnClick(func() { p.Go(ovRoute(it.Item)) }).Children(func() {
+				kit.ColorBar(kit.PlanColor(it.Kind), 26)
+				ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+					ui.Text(it.Title).Style(s.FontSize(nui.FSSm), s.FontWeight(550), s.TextColor(k.Text), s.SingleLine(true), s.MinWidth(0))
+					line := it.when
+					if it.Source != "" {
+						line += " · " + it.Source
+					}
+					kit.Faint(line)
+				})
 			})
 		})
-	}
+	})
 }

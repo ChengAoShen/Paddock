@@ -58,12 +58,6 @@ func longHistory(turns int) []client.Item {
 }
 
 func longConvApp(tb testing.TB, turns int) (*nui.App, *sample.Mock, *ui.Tester) {
-	a, m, tt, _ := longConvAppCounting(tb, turns)
-	return a, m, tt
-}
-
-// longConvAppCounting is longConvApp with the count of the view's builds.
-func longConvAppCounting(tb testing.TB, turns int) (*nui.App, *sample.Mock, *ui.Tester, *int) {
 	nui.SetLang("en")
 	client.SetLanguage("en", true)
 	nui.SyncReads = true
@@ -74,32 +68,29 @@ func longConvAppCounting(tb testing.TB, turns int) (*nui.App, *sample.Mock, *ui.
 	a := nui.New(b, nui.Options{Start: "/session/a-backend", Sync: true})
 	tb.Cleanup(func() { a.Close(); b.Close(); nui.SyncReads = false })
 	a.SaveSettings(func(s *nui.Settings) { s.TurnsOpen = false })
-	builds := new(int)
-	tt := ui.NewTester(func(c *ui.Context) { *builds++; a.View(c) }, 1440, 900)
+	tt := window(tb, a.View, 1440, 900)
 	for range 5 {
 		tt.Advance(30 * time.Millisecond)
 		tt.Frame()
 	}
-	toEnd(a, tt)
+	toEnd(tb, a, tt)
 	if err := tt.Click("Send a message"); err != nil {
 		tb.Fatal(err)
 	}
 	tt.Frame()
 	tt.Advance(3 * time.Second)
-	return a, m, tt, builds
+	return a, m, tt
 }
 
 // BenchmarkComposerKeystroke is one key typed in the composer of a long
-// conversation and the frames it asks for; build-ns is what one build of
-// the view costs (a window builds once a key, the Tester more while
-// something moves).
+// conversation and the frames it asks for; made is the elements it makes.
 // go test ./nui/pages/session -run '^$' -bench Composer -benchmem
 func BenchmarkComposerKeystroke(b *testing.B) {
 	for _, turns := range []int{20, 200} {
 		b.Run(fmt.Sprint("turns=", turns), func(b *testing.B) {
-			_, _, tt, builds := longConvAppCounting(b, turns)
+			_, _, tt := longConvApp(b, turns)
 			b.ReportAllocs()
-			*builds = 0
+			made := tt.Stats().Made
 			b.ResetTimer()
 			for i := range b.N {
 				if i%200 == 199 { // keep the draft short
@@ -109,8 +100,7 @@ func BenchmarkComposerKeystroke(b *testing.B) {
 				tt.Type("a")
 				tt.Advance(16 * time.Millisecond)
 			}
-			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(max(*builds, 1)), "build-ns")
-			b.ReportMetric(float64(*builds)/float64(b.N), "builds/op")
+			b.ReportMetric(float64(tt.Stats().Made-made)/float64(b.N), "made/op")
 		})
 	}
 }
@@ -118,17 +108,16 @@ func BenchmarkComposerKeystroke(b *testing.B) {
 // BenchmarkComposerSend is a message typed and sent (Enter) in a long
 // conversation, and the frames until it shows.
 func BenchmarkComposerSend(b *testing.B) {
-	_, _, tt, builds := longConvAppCounting(b, 200)
+	_, _, tt := longConvApp(b, 200)
 	b.ReportAllocs()
-	*builds = 0
+	made := tt.Stats().Made
 	b.ResetTimer()
 	for range b.N {
 		tt.Type("go on")
 		tt.Key(0, ui.KeyEnter)
 		tt.Advance(100 * time.Millisecond)
 	}
-	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(max(*builds, 1)), "build-ns")
-	b.ReportMetric(float64(*builds)/float64(b.N), "builds/op")
+	b.ReportMetric(float64(tt.Stats().Made-made)/float64(b.N), "made/op")
 }
 
 // The benchmark's conversation shows, and a key types into its composer.
@@ -136,7 +125,7 @@ func TestLongConvTypes(t *testing.T) {
 	a, _, tt := longConvApp(t, 50)
 	tt.Type("hello")
 	tt.Frame()
-	if st := pageStateOf(a).states["a-backend"]; st == nil || st.comp.text != "hello" {
+	if st := pageStateOf(a).states["a-backend"]; st == nil || st.comp.text.Peek() != "hello" {
 		t.Fatalf("the draft is not typed: %+v", st)
 	}
 	tt.Key(0, ui.KeyEnter)
@@ -148,28 +137,19 @@ func TestLongConvTypes(t *testing.T) {
 }
 
 // While the agent works, a second of the conversation with nothing typed
-// builds the view about once (its clock), not at each of the display's
+// makes and lays out next to nothing (its clock), at none of the display's
 // refreshes: the working dots move as drawings.
-func TestWorkingIdleBuilds(t *testing.T) {
-	a, m, _ := longConvApp(t, 20)
+func TestWorkingIdleMakesNothing(t *testing.T) {
+	a, m, tt := longConvApp(t, 20)
 	if err := m.Prompt(t.Context(), "a-backend", client.PromptInput{Text: "first thing"}); err != nil {
 		t.Fatal(err)
 	}
 	a.Reload("session:a-backend")
-	n := 0
-	tt := ui.NewTester(func(c *ui.Context) { n++; a.View(c) }, 1440, 900)
-	for range 5 {
-		tt.Advance(30 * time.Millisecond)
-		tt.Frame()
-	}
-	if !tt.HasText(nui.T("Thinking…")) && !strings.Contains(strings.Join(tt.Texts(), "|"), "Working") {
-		t.Logf("texts: %q", tt.Texts())
-	}
-	tt.Advance(3 * time.Second) // what came in glides into place
-	n = 0
+	tt.Advance(4 * time.Second) // what came in glides into place
+	before := tt.Stats()
 	tt.Advance(time.Second)
-	t.Logf("builds in an idle second while working: %d", n)
-	if n > 5 {
-		t.Errorf("%d builds in a second with nothing changing", n)
+	now := tt.Stats()
+	if made, arranged := now.Made-before.Made, now.Arranged-before.Arranged; made > 5 || arranged > 20 {
+		t.Errorf("a second with nothing changing made %d elements and laid out %d", made, arranged)
 	}
 }

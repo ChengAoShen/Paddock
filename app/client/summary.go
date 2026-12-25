@@ -263,7 +263,8 @@ func StepOf(a Agent) string {
 }
 
 func errorKind(text string) NeedKind {
-	l := strings.ToLower(text)
+	// Paddock's own names, in refusals for other reasons
+	l := strings.NewReplacer("quotas page", "", "quota pool", "").Replace(strings.ToLower(text))
 	switch {
 	case strings.Contains(l, "quota") || strings.Contains(l, "limit") || strings.Contains(l, "额度") || strings.Contains(l, "allowance"):
 		return NeedQuota

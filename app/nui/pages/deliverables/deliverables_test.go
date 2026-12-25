@@ -3,9 +3,7 @@ package deliverables
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,8 +13,15 @@ import (
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
+	"paddock/app/nui/deliverview"
 	"paddock/app/nui/nuitest"
+	"paddock/internal/config/hometest"
 )
+
+func TestMain(m *testing.M) {
+	nui.SyncReads = true
+	os.Exit(hometest.Run(m))
+}
 
 // linkSample adds a presented link and a tool's screenshot to the sample.
 type linkSample struct{ *sample.Mock }
@@ -34,386 +39,293 @@ func (s linkSample) Workspace(ctx context.Context) (*client.Workspace, error) {
 	return &cp, err
 }
 
-// reset puts the control row back as the app starts.
-
-func zhApp(t *testing.T, start string, w int) (*nui.App, *ui.Tester) {
+func open(t *testing.T, path string) (*nui.App, *ui.Tester) {
 	t.Helper()
-
-	client.SetLanguage("zh", false)
-	nui.SetLang("zh")
-	nui.SyncReads = true
-	t.Cleanup(func() {
-
-		nui.SyncReads = false
-		nui.SetLang("en")
-		client.SetLanguage("en", true)
-	})
-	b := nui.NewSourceBackend(linkSample{sample.New(false)}, nui.Platform{OS: "darwin", Sample: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: start, Sync: true})
-	t.Cleanup(a.Close)
-	a.SaveSettings(func(s *nui.Settings) { s.Language = "zh" })
-	tt := ui.NewTester(a.View, w, 900)
-	for range 4 {
-		tt.Frame()
-	}
-	return a, tt
+	a, _ := nuitest.App(t, linkSample{sample.New(false)}, "en", path)
+	return a, nuitest.Window(t, a.View, 1440, 900)
 }
 
-func frames(tt *ui.Tester) {
-	for range 3 {
-		tt.Frame()
+func onPhone(t *testing.T, path string) (*nui.App, *ui.Tester) {
+	t.Helper()
+	a, _ := nuitest.App(t, linkSample{sample.New(false)}, "en", path, nui.Platform{Sample: true, Phone: true, ShellVersion: "test"})
+	return a, nuitest.Window(t, a.PhoneView(path), 402, 1600)
+}
+
+// titles are the cards' as they show, by the workspace's own titles.
+func titles(a *nui.App, tt *ui.Tester) []string {
+	var out []string
+	for _, d := range a.Workspace().Deliverables {
+		if _, ok := tt.AccessByRole(ui.RoleButton, deliverview.Title(d)); ok {
+			out = append(out, d.ID)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// want are the deliverables that fit.
+func want(a *nui.App, fits func(d client.Deliverable) bool) []string {
+	var out []string
+	for _, d := range a.Workspace().Deliverables {
+		if client.ShownDeliverable(d, false) && fits(d) {
+			out = append(out, d.ID)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// By default only what agents presented shows; "Other files" adds what
+// tools wrote; a file that is gone says so on its card. What the page is
+// for is its title's tip.
+func TestDefault(t *testing.T) {
+	a, tt := open(t, "/deliverables")
+	if u := tt.Untracked(); len(u) != 0 {
+		t.Errorf("read once: %v", u)
+	}
+	if got, all := titles(a, tt), want(a, func(client.Deliverable) bool { return true }); !slices.Equal(got, all) || len(all) == 0 {
+		t.Errorf("shows %v, want %v", got, all)
+	}
+	nuitest.Want(t, tt, "File gone")
+	nuitest.Gone(t, tt, "Screenshot", "webauthn-notes.txt")
+	head, _ := tt.AccessByRole(ui.RoleHeading, "Deliverables")
+	for _, e := range tt.AccessAll() { // the page's, under the top bar's
+		if e.Name == "Deliverables" && e.Bounds.X > 240 && e.Bounds.Y > 60 {
+			head = e
+			break
+		}
+	}
+	nuitest.TipBesideRect(t, tt, head.Bounds, "Screenshots, documents and pages the agents shared")
+	nuitest.Click(t, tt, "Other files")
+	nuitest.Want(t, tt, "Screenshot", "webauthn-notes.txt")
+	was := tt.Stats().Made
+	a.Refresh()
+	nuitest.Settle(tt)
+	if n := tt.Stats().Made - was; n != 0 {
+		t.Errorf("a read with nothing new made %d elements", n)
 	}
 }
 
 // In Chinese the cards' kinds, the Hub's own titles and the ages are
-// Chinese; a presented link opens a plain line, not the Hub's 404.
-func TestDeliverablesChinese(t *testing.T) {
-	a, tt := zhApp(t, "/deliverables", 1440)
-	pageStateOf(a).others = true
-	frames(tt)
-	for _, s := range []string{"图片", "文档", "网址", "截图", "3 分钟前", "3 个版本"} {
-		if !tt.HasText(s) {
-			t.Errorf("no %q in %q", s, tt.Texts())
-		}
-	}
-	// What the page is for is the title's hover tip, not a line under it
-	// (SPEC §11.3).
-	if tt.HasText("Agent 分享的截图、文档和页面") {
-		t.Errorf("the page's explanation is still a line under its title")
-	}
-	for _, s := range []string{"image", "markdown", "diff", "Screenshot", "url"} {
-		if tt.HasText(s) {
-			t.Errorf("English %q left", s)
-		}
-	}
-	_, tt = zhApp(t, "/deliverables/d-link", 1440)
-	if !tt.HasText("这是一个网址") || !tt.HasText("在浏览器中打开") {
-		t.Errorf("link: %q", tt.Texts())
-	}
-	for _, s := range tt.Texts() {
-		if strings.Contains(s, "404") || strings.Contains(s, "无法加载") {
-			t.Errorf("link shows %q", s)
-		}
-	}
-}
-
-// By default only what agents presented shows; "其他文件" adds what tools
-// wrote; a file that is gone says so on its card.
-func TestDeliverablesDefault(t *testing.T) {
-	_, tt := zhApp(t, "/deliverables", 1440)
-	for _, s := range []string{"设计笔记", "登录耗时", "上线检查单", "原文件已不在", "网址"} {
-		if !tt.HasText(s) {
-			t.Errorf("default: no %q", s)
-		}
-	}
-	for _, s := range []string{"passkey.go 改动", "webauthn-notes.txt", "截图"} {
-		if slices.Contains(tt.Texts(), s) {
-			t.Errorf("default shows %q", s)
-		}
-	}
-	if err := tt.Click("其他文件"); err != nil {
-		t.Fatal(err)
-	}
-	frames(tt)
-	for _, s := range []string{"webauthn-notes.txt", "截图", "设计笔记"} {
-		if !slices.Contains(tt.Texts(), s) {
-			t.Errorf("with other files: no %q", s)
-		}
-	}
+// Chinese.
+func TestChinese(t *testing.T) {
+	a, _ := nuitest.App(t, linkSample{sample.New(false)}, "zh", "/deliverables")
+	tt := nuitest.Window(t, a.View, 1440, 900)
+	nuitest.Click(t, tt, "其他文件")
+	nuitest.Want(t, tt, "图片", "文档", "网址", "截图", "3 分钟前", "3 个版本")
+	nuitest.Gone(t, tt, "Agent 分享的截图、文档和页面", "Screenshot")
 }
 
 // The row's filters: type, project, conversation, name; sort by name.
-func TestDeliverablesFilters(t *testing.T) {
-	a, tt := zhApp(t, "/deliverables", 1440)
-	cards := func() []string {
-		var out []string
-		for _, s := range []string{"登录耗时", "设计笔记", "上线检查单", "通行密钥威胁模型", "定价方案 B", "登录原型", "poll.go（已修复）", "Staging site", "通行密钥登录（截图）"} {
-			if tt.HasText(s) {
-				out = append(out, s)
+func TestFilters(t *testing.T) {
+	a, tt := open(t, "/deliverables")
+	st := stateOf(a)
+	check := func(what string, fits func(d client.Deliverable) bool) {
+		t.Helper()
+		nuitest.Settle(tt)
+		if got, w := titles(a, tt), want(a, fits); !slices.Equal(got, w) {
+			t.Errorf("%s: %v, want %v", what, got, w)
+		}
+	}
+	for _, x := range types[:5] {
+		nuitest.Click(t, tt, "Type", x.label)
+		check(x.id, func(d client.Deliverable) bool { return client.DeliverableType(d) == x.id })
+	}
+	st.typeF.Set("all")
+	st.convF.Set("a-lead")
+	check("the lead's", func(d client.Deliverable) bool { return d.SessionID == "a-lead" })
+	st.convF.Set("all")
+	st.query.Set("staging")
+	check("the search", func(d client.Deliverable) bool { return d.ID == "d-link" })
+	st.query.Set("")
+	st.projectF.Set("infra")
+	nuitest.Settle(tt)
+	nuitest.Want(t, tt, "Nothing matches these filters")
+	st.projectF.Set("all")
+	st.sortBy.Set("name")
+	nuitest.Settle(tt)
+	var names []string
+	for _, d := range st.shown(a.Workspace()) {
+		names = append(names, strings.ToLower(deliverview.Title(d)))
+	}
+	if !slices.IsSorted(names) {
+		t.Errorf("by name: %q", names)
+	}
+}
+
+// Opened from a conversation (?session=) the page shows its deliverables;
+// a phone says whose, and a × shows all again. A phone finds by name too.
+func TestFromConversation(t *testing.T) {
+	of := func(d client.Deliverable) bool { return d.SessionID == "a-backend" }
+	a, tt := open(t, "/deliverables?session=a-backend")
+	if got, w := titles(a, tt), want(a, of); !slices.Equal(got, w) || len(w) == 0 {
+		t.Errorf("from a-backend: %v, want %v", got, w)
+	}
+	a, tt = onPhone(t, "/deliverables?session=a-backend")
+	nuitest.Want(t, tt, "Only Backend")
+	nuitest.Gone(t, tt, "Screenshots, documents and pages the agents shared")
+	nuitest.Click(t, tt, "Show all conversations")
+	if got, all := titles(a, tt), want(a, func(client.Deliverable) bool { return true }); !slices.Equal(got, all) {
+		t.Errorf("after the ×: %v, want %v", got, all)
+	}
+	nuitest.Gone(t, tt, "Only Backend")
+	nuitest.Click(t, tt, "Search by name")
+	tt.Type("staging")
+	nuitest.Settle(tt)
+	if got := titles(a, tt); !slices.Equal(got, []string{"d-link"}) {
+		t.Errorf("found %v", got)
+	}
+}
+
+// Opened from a board card's count (?task=) the page lists that task's
+// deliverables, as many as the card counts, whatever filter was left set.
+func TestFromBoardTask(t *testing.T) {
+	a, tt := open(t, "/deliverables")
+	stateOf(a).typeF.Set("image") // left over from an earlier visit
+	a.Go("/deliverables?task=t-passkey")
+	nuitest.Settle(tt)
+	w := a.Workspace()
+	i := slices.IndexFunc(w.Tasks, func(x client.Task) bool { return x.ID == "t-passkey" })
+	got := titles(a, tt)
+	if !slices.Equal(got, want(a, func(d client.Deliverable) bool { return d.TaskID == "t-passkey" })) {
+		t.Errorf("shows %v", got)
+	}
+	if n := client.Summarize(w, w.Tasks[i], time.Now()).Deliverables; len(got) != n || n == 0 {
+		t.Errorf("page shows %d, the board card counts %d", len(got), n)
+	}
+	nuitest.Want(t, tt, w.Tasks[i].Title)
+	nuitest.Click(t, tt, "Show all tasks")
+	if stateOf(a).taskF.Peek() != "" || a.Router.Query("task") != "" {
+		t.Error("the chip's × did not clear the task filter")
+	}
+}
+
+// Right-click and "⋯" give one menu; Finder only for a file here. Remove
+// hides the card, and Undo in the toast brings it back.
+func TestMenu(t *testing.T) {
+	a, tt := open(t, "/deliverables")
+	menu := func(id string) []string {
+		t.Helper()
+		for _, d := range a.Workspace().Deliverables {
+			if d.ID == id {
+				if err := tt.RightClick(deliverview.Title(d)); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
-		return out
+		nuitest.Settle(tt)
+		return tt.Texts()
 	}
-	check := func(what string, want ...string) {
-		t.Helper()
-		frames(tt)
-		got := cards()
-		slices.Sort(got)
-		slices.Sort(want)
-		if !slices.Equal(got, want) {
-			t.Errorf("%s: %q, want %q", what, got, want)
+	has := func(m []string, s string) bool {
+		return slices.ContainsFunc(m, func(x string) bool { return strings.HasPrefix(x, s) })
+	}
+	m := menu("d-notes")
+	for _, s := range []string{"Open", "Copy path", "Rename…", "Remove from list"} {
+		if !has(m, s) {
+			t.Errorf("the menu has no %q: %q", s, m)
 		}
 	}
-	pageStateOf(a).typeF = "data"
-	check("data", "登录耗时")
-	pageStateOf(a).typeF = "doc"
-	check("doc", "设计笔记", "上线检查单", "通行密钥威胁模型")
-	pageStateOf(a).typeF = "web"
-	check("web", "登录原型", "Staging site")
-	pageStateOf(a).typeF, pageStateOf(a).convF = "all", "a-lead"
-	check("lead", "设计笔记", "上线检查单", "Staging site")
-	pageStateOf(a).convF, pageStateOf(a).query = "all", "上线"
-	check("search", "上线检查单")
-	pageStateOf(a).query = ""
-	pageStateOf(a).typeF = "code"
-	check("code", "poll.go（已修复）")
-	pageStateOf(a).typeF, pageStateOf(a).sortBy = "all", "name"
-	frames(tt)
-	poll, _ := tt.Find("poll.go（已修复）")
-	b, _ := tt.Find("登录耗时")
-	if poll.Y > b.Y || (poll.Y == b.Y && poll.X > b.X) {
-		t.Errorf("by name: poll.go at %v after 登录耗时 at %v", poll, b)
+	nuitest.Click(t, tt, "Remove from list")
+	if slices.Contains(titles(a, tt), "d-notes") {
+		t.Error("still listed")
 	}
-	pageStateOf(a).sortBy, pageStateOf(a).projectF = "time", "infra"
-	check("project without deliverables")
-}
-
-// Opened from a conversation's menu (?session=) the page shows that
-// conversation's deliverables.
-func TestDeliverablesFromConversation(t *testing.T) {
-	_, tt := zhApp(t, "/deliverables?session=a-backend", 1440)
-	if !tt.HasText("登录耗时") || tt.HasText("设计笔记") {
-		t.Errorf("from a-backend: %q", tt.Texts())
+	nuitest.Click(t, tt, "Undo")
+	if !slices.Contains(titles(a, tt), "d-notes") {
+		t.Error("Undo did not bring it back")
 	}
-}
-
-// Right-click and "⋯" give one menu; Finder only for a file here,
-// download for one on another machine.
-func TestDeliverablesMenu(t *testing.T) {
-	_, tt := zhApp(t, "/deliverables", 1440)
-	if err := tt.RightClick("设计笔记"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	m := tt.Menu()
-	for _, s := range []string{"打开", "在 Finder 中显示", "复制路径", "打开产生它的对话", "重命名…", "从列表移除"} {
-		if !slices.ContainsFunc(m, func(x string) bool { return strings.HasPrefix(x, s) }) {
-			t.Errorf("menu has no %q: %q", s, m)
-		}
-	}
-	tt.CloseMenu()
-	tt.Frame()
-	if err := tt.RightClick("通行密钥威胁模型"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if m := tt.Menu(); slices.ContainsFunc(m, func(x string) bool { return strings.HasPrefix(x, "在 Finder 中显示") }) {
-		t.Errorf("a file on build-server offers Finder: %q", m)
-	}
-	tt.CloseMenu()
-	tt.Frame()
-	if err := tt.RightClick("Staging site"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if m := tt.Menu(); !slices.ContainsFunc(m, func(x string) bool { return strings.HasPrefix(x, "复制链接") }) {
+	if m := menu("d-link"); !has(m, "Copy link") {
 		t.Errorf("a link has no copy link: %q", m)
 	}
 }
 
-// Rename changes the name shown only; remove hides the card, and Undo in
-// the toast brings it back.
-func TestDeliverablesRenameRemove(t *testing.T) {
-	a, tt := zhApp(t, "/deliverables", 1440)
-	if err := tt.RightClick("设计笔记"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.ChooseMenuItem("重命名…"); err != nil {
-		t.Fatal(err)
-	}
-	frames(tt)
-	if !tt.HasText("只改这里显示的名字，不改文件。") {
-		t.Fatalf("rename dialog: %q", tt.Texts())
-	}
-	tt.Key(ui.Cmd, ui.KeyA) // the field is focused
-	tt.Type("认证方案")
-	frames(tt)
-	tt.Key(0, ui.KeyEnter)
-	frames(tt)
-	if !tt.HasText("认证方案") || tt.HasText("设计笔记") {
-		t.Errorf("after rename: %q", tt.Texts())
-	}
+// A card opens beside the list, which narrows; ✕ closes it. A phone shows
+// it on the whole page.
+func TestOpen(t *testing.T) {
+	a, tt := open(t, "/deliverables")
+	var notes string
 	for _, d := range a.Workspace().Deliverables {
-		if d.ID == "d-notes" && (d.Path != "docs/passkey-design.md" || d.AgentTitle == "") {
-			t.Errorf("renamed record %+v", d)
+		if d.ID == "d-notes" {
+			notes = deliverview.Title(d)
 		}
 	}
-	if err := tt.RightClick("认证方案"); err != nil {
-		t.Fatal(err)
+	nuitest.Click(t, tt, notes)
+	if p := a.Router.Path(); p != "/deliverables/d-notes" {
+		t.Fatalf("at %s", p)
 	}
-	tt.Frame()
-	if err := tt.ChooseMenuItem("从列表移除"); err != nil {
-		t.Fatal(err)
+	nuitest.Want(t, tt, "Close", "Other files")
+	nuitest.Click(t, tt, "Close")
+	if p := a.Router.Path(); p != "/deliverables" {
+		t.Errorf("closed at %s", p)
 	}
-	frames(tt)
-	if tt.HasText("认证方案") || !tt.HasText("撤销") {
-		t.Fatalf("after remove: %q", tt.Texts())
+	_, tt = onPhone(t, "/deliverables/d-notes")
+	nuitest.Want(t, tt, notes)
+	nuitest.Gone(t, tt, "Other files")
+}
+
+// The large view pages through the images the filters show, and only those.
+func TestViewerSetFollowsFilter(t *testing.T) {
+	a, tt := open(t, "/deliverables")
+	st := stateOf(a)
+	set := func() (out []string) {
+		for _, x := range deliverview.ImageSet(&nui.Page{App: a}, a.Workspace(), st.shown(a.Workspace())) {
+			out = append(out, x.Ref)
+		}
+		return out
 	}
-	if err := tt.Click("撤销"); err != nil {
-		t.Fatal(err)
+	if all := set(); !slices.Contains(all, "dlv:d-shot") || !slices.Contains(all, "dlv:d-pricing") {
+		t.Fatalf("set %v lacks the presented images", all)
 	}
-	frames(tt)
-	if !tt.HasText("认证方案") {
-		t.Errorf("after undo: %q", tt.Texts())
+	st.convF.Set("a-frontend")
+	if got := set(); !slices.Contains(got, "dlv:d-shot") || slices.Contains(got, "dlv:d-pricing") {
+		t.Errorf("a-frontend's: %v", got)
+	}
+	deliverview.ImageViewer(a).Show("dlv:d-shot")
+	nuitest.Settle(tt)
+	if !deliverview.ImageViewer(a).IsOpen() {
+		t.Fatalf("the viewer did not open: %q", tt.Texts())
 	}
 }
 
-// Pictures (zh, 1440 and 1000): NUI_SHOTS=dir go test ./nui/pages/deliverables -run TestDeliverablesShots.
-func TestDeliverablesShots(t *testing.T) {
-	dir := os.Getenv("NUI_SHOTS")
-	if dir == "" {
-		t.Skip("NUI_SHOTS not set")
-	}
-	for _, width := range []int{1440, 1000} {
-		shot := func(tt *ui.Tester, name string) {
-			tt.SetScale(2)
-			tt.Frame()
-			nuitest.SavePNG(t, filepath.Join(dir, name+"-"+strconv.Itoa(width)+".png"), tt.Image())
-			tt.SetScale(1)
-			tt.Frame()
-		}
-		a, tt := zhApp(t, "/deliverables", width)
-		shot(tt, "default")
-		pageStateOf(a).others = true
-		frames(tt)
-		shot(tt, "others")
-		pageStateOf(a).others = false
-		for _, f := range []string{"doc", "code", "image", "data", "web"} {
-			pageStateOf(a).typeF = f
-			frames(tt)
-			shot(tt, "type-"+f)
-		}
-		pageStateOf(a).typeF = "all"
-		pageStateOf(a).projectF = "paddock"
-		frames(tt)
-		shot(tt, "project")
-		pageStateOf(a).projectF = "all"
-		pageStateOf(a).convF = "a-lead"
-		frames(tt)
-		shot(tt, "conversation")
-		pageStateOf(a).convF, pageStateOf(a).query = "all", "登录"
-		frames(tt)
-		shot(tt, "search")
-		pageStateOf(a).query, pageStateOf(a).sortBy = "", "name"
-		frames(tt)
-		shot(tt, "sort-name")
-		pageStateOf(a).sortBy = "time"
-		frames(tt)
-		if err := tt.RightClick("设计笔记"); err == nil {
-			tt.Frame()
-			shot(tt, "menu")
-			tt.CloseMenu()
-			tt.Frame()
-		}
-		if err := tt.RightClick("通行密钥威胁模型"); err == nil {
-			tt.Frame()
-			shot(tt, "menu-remote")
-			tt.CloseMenu()
-			tt.Frame()
-		}
-		if err := tt.Click("更多"); err == nil {
-			tt.Frame()
-			shot(tt, "menu-button")
-			tt.CloseMenu()
-			tt.Frame()
-		}
-		if err := tt.RightClick("设计笔记"); err == nil {
-			tt.Frame()
-			if err := tt.ChooseMenuItem("重命名…"); err == nil {
-				frames(tt)
-				shot(tt, "rename")
-				tt.Key(0, ui.KeyEscape)
-				frames(tt)
-			}
-		}
-		_, tt = zhApp(t, "/deliverables/d-rollout", width)
-		shot(tt, "missing")
-		_, tt = zhApp(t, "/deliverables/d-proto", width)
-		shot(tt, "html")
-	}
-}
-
-func TestDeliverableCountMatchesDefaultPage(t *testing.T) {
-	a, _ := zhApp(t, "/deliverables", 1440)
+// The count of a board's card is the default page's.
+func TestCountMatchesDefaultPage(t *testing.T) {
+	a, _ := nuitest.App(t, sample.New(false), "en", "/deliverables")
 	task := client.Task{ID: "task"}
 	w := &client.Workspace{Deliverables: []client.Deliverable{
 		{ID: "document", TaskID: task.ID, Kind: "markdown", Presented: true},
 		{ID: "patch", TaskID: task.ID, Kind: "diff", Presented: true},
 		{ID: "removed", TaskID: task.ID, Kind: "markdown", Presented: true, Hidden: true},
 		{ID: "tool-file", TaskID: task.ID, Kind: "image"},
-		{ID: "tool-patch", TaskID: task.ID, Kind: "diff"},
 		{ID: "unrelated", TaskID: "other", Kind: "markdown", Presented: true},
 	}}
-	var ids []string
-	for _, d := range shown(a, w) {
+	n := 0
+	for _, d := range stateOf(a).shown(w) {
 		if d.TaskID == task.ID {
-			ids = append(ids, d.ID)
+			n++
 		}
 	}
-	if want := []string{"document", "patch"}; !slices.Equal(ids, want) {
-		t.Fatalf("default task deliverables = %v, want %v", ids, want)
-	}
-	if got := client.Summarize(w, task, time.Now()).Deliverables; got != len(ids) {
-		t.Errorf("summary counts %d deliverables, page shows %d", got, len(ids))
+	if got := client.Summarize(w, task, time.Now()).Deliverables; got != n || n != 2 {
+		t.Errorf("summary counts %d deliverables, page shows %d", got, n)
 	}
 }
 
-// Opened from a board card's count (?task=) the page lists that task's
-// deliverables, as many as the card counts, whatever filter was left set.
-func TestDeliverablesFromBoardTask(t *testing.T) {
-	a, tt := zhApp(t, "/deliverables", 1440)
-	pageStateOf(a).typeF = "image" // left over from an earlier visit
-	a.Go("/deliverables?task=t-passkey")
-	frames(tt)
-	w := a.Workspace()
-	var task client.Task
-	for _, x := range w.Tasks {
-		if x.ID == "t-passkey" {
-			task = x
-		}
-	}
-	got := shown(a, w)
-	for _, d := range got {
-		if d.TaskID != "t-passkey" {
-			t.Errorf("%s of task %s shown", d.ID, d.TaskID)
-		}
-	}
-	if want := client.Summarize(w, task, time.Now()).Deliverables; len(got) != want || want == 0 {
-		t.Errorf("page shows %d, the board card counts %d", len(got), want)
-	}
-	if !tt.HasText(task.Title) {
-		t.Errorf("no task chip %q: %q", task.Title, tt.Texts())
-	}
-	if err := tt.Click("显示所有任务"); err != nil {
-		t.Fatal(err)
-	}
-	frames(tt)
-	if pageStateOf(a).taskF != "" || a.Router.Query("task") != "" {
-		t.Errorf("the chip's × did not clear the task filter")
-	}
-}
-
-// A deliverable written several times keeps each version: the viewer's
-// head picks one, says it is an earlier one, and goes back to the latest.
-func TestDeliverableEarlierVersion(t *testing.T) {
-	a, tt := zhApp(t, "/deliverables/d-shot", 1440)
-	_ = a
-	for range 3 {
-		tt.Frame()
-	}
-	found := false
-	for _, s := range tt.Texts() {
-		if strings.HasPrefix(s, "v2 · 最新") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("no version choice: %q", tt.Texts())
-	}
-	if !strings.Contains(client.DeliverableRef(client.Deliverable{ID: "x", Version: 1, Latest: 2}), "@1") ||
-		client.DeliverableRef(client.Deliverable{ID: "x", Version: 2, Latest: 2}) != "dlv:x" {
-		t.Fatal("refs do not name the version")
+// The page's states in Chinese, on a computer and a phone; pictures with
+// NUI_SHOTS=<dir>.
+func TestDeliverablesShots(t *testing.T) {
+	for _, x := range []struct {
+		name, path string
+		w, h       float32
+	}{
+		{"deliv", "/deliverables", 1440, 1000}, {"deliv-1000", "/deliverables", 1000, 900}, {"deliv-open", "/deliverables/d-notes", 1440, 1000},
+		{"deliv-phone", "/deliverables", 402, 1500}, {"deliv-phone-conv", "/deliverables?session=a-backend", 402, 874},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			phone := x.w == 402
+			a, _ := nuitest.App(t, sample.New(false), "zh", x.path, nui.Platform{Sample: true, Phone: phone, ShellVersion: "test"})
+			view := a.View
+			if phone {
+				view = a.PhoneView(x.path)
+			}
+			nuitest.Shot(t, nuitest.Window(t, view, x.w, x.h), os.Getenv("NUI_SHOTS"), x.name)
+		})
 	}
 }

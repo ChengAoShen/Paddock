@@ -55,12 +55,12 @@ func TestDraftApply(t *testing.T) {
 	claude := client.AgentCaps{Compact: "percent", CompactToggle: true, MaxTurns: true, Budget: true, Dirs: true, Instructions: true}
 	cur := client.AgentDefault{Model: "opus", Mode: "plan"}
 	d := newDraft(cur, claude)
-	if got, err := d.apply(cur, claude, true, true); err != nil || !sameDefault(got, cur) {
+	if got, err := d.apply(cur, claude, true, true); err != nil || keyOf(got) != keyOf(cur) {
 		t.Fatalf("an untouched draft changes the defaults: %+v %v", got, err)
 	}
 	d.compact, d.custom, d.share = "off", true, 72
 	d.turns, d.budget = " 40 ", "$2.5"
-	d.dirs, d.dir = []string{"/data", "/more"}, "/still-typed" // not added: not saved
+	d.dirs = listOf("/data", "/more")
 	d.instructions = "  Be brief.\n"
 	d.env, d.args = "A=1\n\nB = two words ", "--x\n  --y=1  \n"
 	got, err := d.apply(cur, claude, true, true)
@@ -77,7 +77,7 @@ func TestDraftApply(t *testing.T) {
 	if back.compact != "off" || !back.custom || back.share != 72 || back.turns != "40" || back.budget != "2.5" || back.env != "A=1\nB= two words" {
 		t.Fatalf("read back = %+v", back)
 	}
-	if again, err := back.apply(got, claude, true, true); err != nil || !sameDefault(again, got) {
+	if again, err := back.apply(got, claude, true, true); err != nil || keyOf(again) != keyOf(got) {
 		t.Fatalf("a round trip changes the defaults: %+v %v", again, err)
 	}
 
@@ -113,11 +113,11 @@ func TestDraftApply(t *testing.T) {
 	// What cannot be read is said, not saved.
 	for name, edit := range map[string]func(d *draft){
 		"tokens": func(d *draft) { d.tokens = "lots" },
-		"dir":    func(d *draft) { d.dirs = []string{"relative/path"} },
+		"dir":    func(d *draft) { d.dirs = listOf("relative/path") },
 		"env":    func(d *draft) { d.env = "NOEQUALS" },
 	} {
 		d := newDraft(client.AgentDefault{}, codex)
-		edit(d)
+		edit(&d)
 		if _, err := d.apply(client.AgentDefault{}, codex, true, false); err == nil {
 			t.Errorf("%s: a bad value was taken", name)
 		}

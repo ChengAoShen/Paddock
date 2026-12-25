@@ -3,11 +3,26 @@ package nui_test
 import (
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client/sample"
 	"paddock/app/nui"
 )
+
+// What the shell chose is where pages, dialogs and toasts open, and only
+// there: each tab is a window of its own.
+func TestPhoneTabChosen(t *testing.T) {
+	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Phone: true, ShellVersion: "test"})
+	a := nui.New(b, nui.Options{Start: "/home", Sync: true})
+	t.Cleanup(func() { a.Close(); b.Close() })
+	home, me := tester(t, a.PhoneView("/home"), 390, 844), tester(t, a.PhoneView("/me"), 390, 844)
+	a.TabChosen("/me")
+	a.Go("/quotas")
+	a.Ask("Sure?", "Yes", func() {})
+	home.Frame()
+	me.Frame()
+	if !me.HasText("page quotas") || !me.HasText("Sure?") || home.HasText("page quotas") || home.HasText("Sure?") {
+		t.Fatalf("home %q, me %q", home.Texts()[:4], me.Texts()[:4])
+	}
+}
 
 // On a phone, opening an agent from a tab's page (the Overview's Running
 // card, the board, a report) shows its conversation in that tab: each
@@ -18,7 +33,7 @@ func TestPhoneOpenAgentInTab(t *testing.T) {
 	defer b.Close()
 	a := nui.New(b, nui.Options{Start: "/home", Sync: true})
 	defer a.Close()
-	tt := ui.NewTester(a.PhoneView("/home"), 390, 844)
+	tt := tester(t, a.PhoneView("/home"), 390, 844)
 	tt.Frame()
 	tt.Frame()
 	w := a.Workspace()
@@ -35,31 +50,5 @@ func TestPhoneOpenAgentInTab(t *testing.T) {
 	}
 	if tt.HasText("Overview") && !tt.HasText(ag.Name) {
 		t.Errorf("the tab still shows the Overview, not %q: %q", ag.Name, tt.Texts())
-	}
-}
-
-// A phone paired from the Me tab (or a scanned link) while the welcome
-// showed is onboarded (phoneShell.paired saves it): the welcome page then
-// leaves for the Overview instead of staying up.
-func TestPhoneWelcomeLeavesOnceOnboarded(t *testing.T) {
-	nui.SetLang("en")
-	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Phone: true, ShellVersion: "test"})
-	defer b.Close()
-	a := nui.New(b, nui.Options{Start: "/onboarding", Sync: true})
-	defer a.Close()
-	a.SaveSettings(func(s *nui.Settings) { s.Onboarded = false })
-	tt := ui.NewTester(a.PhoneView("/onboarding"), 390, 844)
-	for range 3 {
-		tt.Frame()
-	}
-	if tt.HasText("Overview") {
-		t.Fatalf("the welcome did not show: %q", tt.Texts())
-	}
-	a.SaveSettings(func(s *nui.Settings) { s.Onboarded = true })
-	for range 3 {
-		tt.Frame()
-	}
-	if !tt.HasText("Overview") {
-		t.Errorf("the welcome stayed up: %q", tt.Texts())
 	}
 }

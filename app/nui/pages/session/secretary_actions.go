@@ -1,9 +1,14 @@
 package session
 
 import (
+	"cmp"
 	"context"
+	"maps"
+	"reflect"
+	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -35,171 +40,182 @@ func secretaryCardsByReply(items []client.Item, cards []client.SecretaryAction) 
 	return out
 }
 
-func secretaryActionCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, card client.SecretaryAction) {
-	k := nui.Tok(c)
-	kit.Well(c, ui.Column(c).Gap(7).Padding(10, 12), nui.RTile).Children(func() {
-		if card.Target != "" {
-			ui.Text(c, card.Target).FontSize(nui.FSSm).TextColor(k.Text).MaxLines(1)
-		}
-		ui.Text(c, card.Reason).FontSize(nui.FSSm).TextColor(k.Text2)
-		if card.Text != "" {
-			ui.Text(c, card.Text).FontSize(nui.FSSm).TextColor(k.Text)
-		}
-		status := st.secretaryOutcomes[card.ID]
-		if saved := secretaryOutcomeLabels[card.Outcome]; saved != "" {
-			status = saved
-		}
-		if status != "" {
-			ui.Text(c, nui.T(status)).FontSize(nui.FSSm).TextColor(k.Text2)
-			return
-		}
-
-		button := func(label string, kind nui.BtnKind, click func()) {
-			b := nui.Btn(c, nui.T(label), "", kind, nui.BtnSm)
-			if p.Phone {
-				b.Height(44).MinWidth(44)
-			}
-			b.OnClick(click)
-		}
-		if card.Action == "approval" {
-			secretaryApprovalCard(c, p, st, w, card, button)
-			return
-		}
-
-		if card.Action == "open" {
-			button("Open conversation", nui.BtnDefault, func() {
-				if nui.Can(w, "full") {
-					runSecretaryAction(p, st, card, "open", func(context.Context, client.Source) error { return nil })
-				}
-				p.Go("/session/" + card.Session)
-			})
-			return
-		}
-		if !nui.Can(w, "full") {
-			return
-		}
-		switch card.Action {
-		case "message":
-			button("Send a message", nui.BtnDefault, func() {
-				runSecretaryAction(p, st, card, "message", func(ctx context.Context, s client.Source) error {
-					return s.Prompt(ctx, card.Session, client.PromptInput{Text: card.Text, ID: card.ID})
-				})
-			})
-		case "stop", "resume":
-			for _, agent := range w.Agents {
-				if agent.ID != card.Session {
-					continue
-				}
-				switch {
-				case card.Action == "stop" && agent.Status == client.StatusStopped:
-					ui.Text(c, nui.T("Agent already stopped")).FontSize(nui.FSSm).TextColor(k.Text2)
-					return
-				case card.Action == "resume" && agent.Status != client.StatusStopped && agent.Status != client.StatusError:
-					ui.Text(c, nui.T("Agent already active")).FontSize(nui.FSSm).TextColor(k.Text2)
-					return
-				}
-				break
-			}
-			label, action := "Stop", "cancel"
-			if card.Action == "resume" {
-				label, action = "Resume", "resume"
-			}
-			button(label, nui.BtnDefault, func() {
-				runSecretaryAction(p, st, card, card.Action, func(ctx context.Context, s client.Source) error {
-					return s.Control(ctx, card.Session, action)
-				})
-			})
-		}
-	})
-}
-
-func secretaryApprovalCard(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, card client.SecretaryAction, button func(string, nui.BtnKind, func())) {
-	k := nui.Tok(c)
-	var ids []string
-	for _, ap := range w.Approvals {
-		for _, id := range card.ApprovalIDs {
-			if id == ap.ID {
-				ids = append(ids, id)
-				ui.Text(c, ap.Agent+" · "+ap.Title).FontSize(nui.FSSm).TextColor(k.Text)
-				if ap.Command != "" && ap.Command != ap.Title {
-					ui.Text(c, ap.Command).FontSize(nui.FSSm).TextColor(k.Text)
-				}
-			}
-		}
-	}
-	if len(ids) == 0 {
-		ui.Text(c, nui.T("Approvals already answered")).FontSize(nui.FSSm).TextColor(k.Text2)
-		return
-	}
-	if answered := len(card.ApprovalIDs) - len(ids); answered > 0 {
-		ui.Text(c, nui.T("{0} approvals already answered", answered)).FontSize(nui.FSSm).TextColor(k.Text2)
-	}
-	recommendation := "Suggested approval"
-	if card.Decision == "reject" {
-		recommendation = "Suggested denial"
-	}
-	ui.Text(c, nui.T(recommendation)).FontSize(nui.FSSm).TextColor(k.Text2)
-	if !nui.Can(w, "full") {
-		return
-	}
-	answer := func(decision, status string) func() {
-		return func() {
-			runSecretaryAction(p, st, card, status, func(ctx context.Context, s client.Source) error {
-				if len(ids) == 1 {
-					return s.Answer(ctx, ids[0], decision)
-				}
-				if ap, ok := s.(client.SessionAPI); ok {
-					return ap.AnswerBatch(ctx, ids, decision)
-				}
-				for _, id := range ids {
-					if err := s.Answer(ctx, id, decision); err != nil {
-						return err
-					}
-				}
-				return nil
-			})
-		}
-	}
-	ui.Row(c).Gap(8).Children(func() {
-		button("Approve once", nui.BtnDefault, answer("allow_once", "allow"))
-		button("Deny", nui.BtnDefault, answer("reject_once", "reject"))
-	})
-}
-
-func setSecretaryOutcome(st *state, id, status string) {
-	if st.secretaryOutcomes == nil {
-		st.secretaryOutcomes = make(map[string]string)
-	}
-	st.secretaryOutcomes[id] = status
-}
-
 var secretaryOutcomeLabels = map[string]string{
 	"allow": "Suggestion approved", "reject": "Suggestion denied", "message": "Sent a message",
 	"stop": "Stopped an agent", "resume": "Resumed an agent", "open": "Opened conversation",
 }
 
-func runSecretaryAction(p *nui.Page, st *state, card client.SecretaryAction, outcome string, act func(context.Context, client.Source) error) {
-	if st.secretaryOutcomes[card.ID] != "" {
-		return
-	}
-	setSecretaryOutcome(st, card.ID, "Applying suggestion…")
-	p.App.Do(func(ctx context.Context, s client.Source) error {
-		err := act(ctx, s)
-		if err != nil {
-			p.App.Update(func() { delete(st.secretaryOutcomes, card.ID) })
-			return err
+// outcome is what became of a card of the secretary's here: what was done,
+// "…" while it is; "" untouched.
+func (st *state) outcome(id string) string { return st.outcomes.Get()[id] }
+
+func (st *state) setOutcome(id, status string) {
+	st.outcomes.Update(func(m map[string]string) map[string]string {
+		m = maps.Clone(m)
+		if status == "" {
+			delete(m, id)
+		} else {
+			m[id] = status
 		}
-		if recorder, ok := s.(client.WorkspaceAPI); ok {
-			if err := recorder.CompleteSecretaryAction(ctx, card.ID, outcome); err != nil {
-				p.App.Update(func() { setSecretaryOutcome(st, card.ID, secretaryOutcomeLabels[outcome]) })
-				return err
+		return m
+	})
+}
+
+// secretaryActionCard is a suggestion of the secretary's under the reply
+// that explains it, with what does it.
+func (cv *convo) secretaryActionCard(card client.SecretaryAction) {
+	k, p := nui.Tok(), cv.p
+	text := func(t string, col s.Color) { ui.Text(t).Style(s.FontSize(nui.FSSm), s.TextColor(col)) }
+	status := func() string { return cmp.Or(secretaryOutcomeLabels[card.Outcome], cv.st.outcome(card.ID)) }
+	button := func(label string, click func()) {
+		b := nui.Btn(nui.T(label), "", nui.BtnDefault, nui.BtnSm).OnClick(click)
+		if p.Phone {
+			b.Style(s.Height(44), s.MinWidth(44))
+		}
+	}
+	kit.Well(ui.Column().Style(s.Gap(7), s.Padding(10, 12), s.Align(s.Start)), nui.RTile).Children(func() {
+		if card.Target != "" {
+			ui.Text(card.Target).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text), s.MaxLines(1))
+		}
+		text(card.Reason, k.Text2)
+		if card.Text != "" {
+			text(card.Text, k.Text)
+		}
+		ui.Show(func() bool { return status() != "" }, func() {
+			ui.Text(func() string { return nui.T(status()) }).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text2))
+		}, func() {
+			switch card.Action {
+			case "approval":
+				cv.secretaryApproval(card, button)
+			case "open":
+				button("Open conversation", func() {
+					if cv.full {
+						cv.runSecretary(card, "open", func(context.Context, client.Source) error { return nil })
+					}
+					p.Go("/session/" + card.Session)
+				})
+			case "message":
+				if cv.full {
+					button("Send a message", func() {
+						cv.runSecretary(card, "message", func(ctx context.Context, src client.Source) error {
+							return src.Prompt(ctx, card.Session, client.PromptInput{Text: card.Text, ID: card.ID})
+						})
+					})
+				}
+			case "stop", "resume":
+				if cv.full {
+					cv.secretaryControl(card, button)
+				}
+			}
+		})
+	})
+}
+
+// secretaryControl stops or resumes an agent, unless it did already.
+func (cv *convo) secretaryControl(card client.SecretaryAction, button func(string, func())) {
+	label, action, over := "Stop", "cancel", "Agent already stopped"
+	if card.Action == "resume" {
+		label, action, over = "Resume", "resume", "Agent already active"
+	}
+	done := nui.Pick(cv.p, func(w *client.Workspace) bool {
+		a, ok := agentOf(w, card.Session)
+		stopped := a.Status == client.StatusStopped
+		return ok && (card.Action == "stop" && stopped || card.Action == "resume" && !stopped && a.Status != client.StatusError)
+	})
+	ui.Show(done, func() { ui.Text(nui.T(over)).Style(s.FontSize(nui.FSSm), s.TextColor(nui.Tok().Text2)) }, func() {
+		button(label, func() {
+			cv.runSecretary(card, card.Action, func(ctx context.Context, src client.Source) error { return src.Control(ctx, card.Session, action) })
+		})
+	})
+}
+
+// secretaryApproval answers the approvals a card is about, those still
+// waiting.
+func (cv *convo) secretaryApproval(card client.SecretaryAction, button func(string, func())) {
+	k := nui.Tok()
+	text := func(t string, col s.Color) { ui.Text(t).Style(s.FontSize(nui.FSSm), s.TextColor(col)) }
+	left := nui.PickList(cv.p, func(w *client.Workspace) []client.Approval {
+		var out []client.Approval
+		if w != nil {
+			for _, ap := range w.Approvals {
+				if slices.Contains(card.ApprovalIDs, ap.ID) {
+					out = append(out, ap)
+				}
 			}
 		}
+		return out
+	})
+	ui.DynamicOnFunc(left.Get, func(aps []client.Approval) {
+		if len(aps) == 0 {
+			text(nui.T("Approvals already answered"), k.Text2)
+			return
+		}
+		var ids []string
+		for _, ap := range aps {
+			ids = append(ids, ap.ID)
+			text(ap.Agent+" · "+ap.Title, k.Text)
+			if ap.Command != "" && ap.Command != ap.Title {
+				text(ap.Command, k.Text)
+			}
+		}
+		if n := len(card.ApprovalIDs) - len(ids); n > 0 {
+			text(nui.T("{0} approvals already answered", n), k.Text2)
+		}
+		if card.Decision == "reject" {
+			text(nui.T("Suggested denial"), k.Text2)
+		} else {
+			text(nui.T("Suggested approval"), k.Text2)
+		}
+		if !cv.full {
+			return
+		}
+		answer := func(decision, status string) func() {
+			return func() {
+				cv.runSecretary(card, status, func(ctx context.Context, src client.Source) error {
+					if ap, ok := src.(client.SessionAPI); ok && len(ids) > 1 {
+						return ap.AnswerBatch(ctx, ids, decision)
+					}
+					for _, id := range ids {
+						if err := src.Answer(ctx, id, decision); err != nil {
+							return err
+						}
+					}
+					return nil
+				})
+			}
+		}
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			button("Allow once", answer("allow_once", "allow"))
+			button("Deny", answer("reject_once", "reject"))
+		})
+	}, func(a, b []client.Approval) bool { return reflect.DeepEqual(a, b) })
+}
+
+// runSecretary does a card's action once, and tells the Hub how it went.
+func (cv *convo) runSecretary(card client.SecretaryAction, outcome string, act func(context.Context, client.Source) error) {
+	st, app := cv.st, cv.app
+	if st.outcomes.Peek()[card.ID] != "" {
+		return
+	}
+	st.setOutcome(card.ID, "Applying suggestion…")
+	acted := false
+	app.DoErr(func(ctx context.Context, src client.Source) error {
+		if err := act(ctx, src); err != nil {
+			return err
+		}
+		acted = true
+		if rec, ok := src.(client.WorkspaceAPI); ok {
+			return rec.CompleteSecretaryAction(ctx, card.ID, outcome)
+		}
 		return nil
-	}, func() {
-		setSecretaryOutcome(st, card.ID, secretaryOutcomeLabels[outcome])
-		if card.Session != "" {
-			p.App.Reload("session:" + card.Session)
+	}, func(err error) {
+		if !acted {
+			st.setOutcome(card.ID, "")
+			return
+		}
+		st.setOutcome(card.ID, secretaryOutcomeLabels[outcome])
+		if err == nil && card.Session != "" {
+			app.Reload("session:" + card.Session)
 		}
 	})
 }

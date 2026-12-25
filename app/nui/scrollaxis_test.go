@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -22,7 +23,7 @@ var (
 	axisCode  = "axisCode := " + strings.Repeat("wide ", 80) + "// end"
 	axisInner = "innerCode := " + strings.Repeat("long ", 80)
 	axisArea  string
-	areaAt    ui.ScrollState
+	axisLines ui.Reader[ui.TextLines] // the text area's
 )
 
 func cols(word string) []string {
@@ -44,24 +45,26 @@ func init() {
 	for i := range 30 {
 		fmt.Fprintf(&filler, "Filler paragraph %02d, so that the page scrolls down.\n\n", i)
 	}
-	nui.Register(nui.PageDef{Head: "axis-test", Title: "Settings", View: func(c *ui.Context, p *nui.Page) {
-		ui.Text(c, "Plain text at the top").Wrap()
-		markdown.View(c, "Some words.\n\n"+axisTable+"\nMore words.\n\n```go\n"+axisCode+"\n```\n", &axisMD)
-		nui.ScrollX(c, nil).Gap(12).Children(func() {
+	nui.Register(nui.PageDef{Head: "axis-test", Title: "Settings", View: func(p *nui.Page) {
+		ui.Text("Plain text at the top")
+		markdown.View("Some words.\n\n"+axisTable+"\nMore words.\n\n```go\n"+axisCode+"\n```\n", &axisMD)
+		nui.ScrollX(nil).Style(style.Gap(12)).Children(func() {
 			for i := range 8 {
-				ui.Column(c).Size(220, 80).Shrink(0).Padding(8).Children(func() { ui.Text(c, fmt.Sprintf("Card %d", i+1)) })
+				ui.Column().Style(style.Width(220), style.Height(80), style.NoShrink(true), style.Padding(8)).Children(func() { ui.Textf("Card %d", i+1) })
 			}
 		})
-		nui.Scroll(c).Height(160).Shrink(0).Children(func() {
+		nui.Scroll().Style(style.Height(160), style.NoShrink(true)).Children(func() {
 			var inner strings.Builder
 			for i := range 12 {
 				fmt.Fprintf(&inner, "Inner line %02d.\n\n", i)
 			}
-			markdown.View(c, "```\n"+axisInner+"\n```\n\n"+inner.String(), &axisMD)
+			markdown.View("```\n"+axisInner+"\n```\n\n"+inner.String(), &axisMD)
 		})
-		ui.Text(c, "Notes below")
-		ui.TextArea(c, &axisArea).Lines(4, 4).Label("Notes").TrackScroll(&areaAt)
-		markdown.View(c, filler.String(), &axisMD)
+		ui.Text("Notes below")
+		area := ui.TextArea(ui.NewSignal(axisArea)).Lines(4, 4)
+		axisLines = area.TrackLines()
+		area.Label("Notes")
+		markdown.View(filler.String(), &axisMD)
 	}})
 }
 
@@ -72,7 +75,7 @@ func axisApp(t *testing.T) (*nui.App, *ui.Tester) {
 	nui.SetLang("en")
 	a, _ := newApp(t, "/settings")
 	a.Go("/axis-test")
-	tt := ui.NewTester(a.View, 1000, 900)
+	tt := tester(t, a.View, 1000, 900)
 	for range 4 {
 		tt.Frame()
 	}
@@ -93,10 +96,15 @@ func at(t *testing.T, tt *ui.Tester, s string) ui.Rect {
 func swipe(t *testing.T, tt *ui.Tester, s string, dx, dy float32, n int) {
 	t.Helper()
 	r := at(t, tt, s)
+	for _, e := range tt.AccessAll() {
+		if strings.HasPrefix(e.Name, s) && e.Bounds.H > 0 {
+			r = e.Bounds // what shows of it, in a box that scrolls
+		}
+	}
 	x, y := r.X+min(30, r.W/2), r.Y+r.H/2
 	for range n {
 		tt.Advance(16 * time.Millisecond)
-		tt.Scroll(x, y, dx, dy)
+		tt.Scroll(ui.Point{X: x, Y: y}, dx, dy)
 		tt.Frame()
 	}
 	tt.Advance(400 * time.Millisecond)
@@ -173,7 +181,7 @@ func TestGestureAxisLasts(t *testing.T) {
 	x, y := r.X+30, r.Y+r.H/2
 	send := func(dx, dy float32) {
 		tt.Advance(16 * time.Millisecond)
-		tt.Scroll(x, y, dx, dy)
+		tt.Scroll(ui.Point{X: x, Y: y}, dx, dy)
 		tt.Frame()
 	}
 	send(1, 6)
@@ -207,7 +215,7 @@ func TestGestureAxisLasts(t *testing.T) {
 func TestWheelOverSideways(t *testing.T) {
 	_, tt := axisApp(t)
 	before := at(t, tt, "Head 01 text")
-	tt.Wheel(before.X+30, before.Y+before.H/2, 0, 40)
+	tt.Wheel(ui.Point{X: before.X + 30, Y: before.Y + before.H/2}, 0, 40, false, 0)
 	for range 20 {
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
@@ -218,9 +226,7 @@ func TestWheelOverSideways(t *testing.T) {
 	}
 	code := at(t, tt, axisCode)
 	tt.Advance(time.Second)
-	tt.HoldModifiers(ui.Shift)
-	tt.Wheel(code.X+30, code.Y+code.H/2, 0, 100)
-	tt.HoldModifiers(0)
+	tt.Wheel(ui.Point{X: code.X + 30, Y: code.Y + code.H/2}, 0, 100, false, ui.Shift)
 	for range 20 {
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
@@ -248,19 +254,19 @@ func TestNestedScrollsStillScroll(t *testing.T) {
 			t.Errorf("%.12s: a gesture down moved the page, not the box under the pointer: %v, was %v", target, got, card)
 		}
 	}
-	// The text area shows its end (its caret's): up, then.
-	notes, card, was := at(t, tt, "Notes below"), at(t, tt, "Card 1"), areaAt.Y
+	// The text area shows its start: down, then.
+	notes, card, was := at(t, tt, "Notes below"), at(t, tt, "Card 1"), axisLines.Peek().ScrollY
 	tt.Advance(time.Second)
 	for range 4 {
 		tt.Advance(16 * time.Millisecond)
-		tt.Scroll(notes.X+30, notes.Y+notes.H+30, -2, -10)
+		tt.Scroll(ui.Point{X: notes.X + 30, Y: notes.Y + notes.H + 30}, 2, 10)
 		tt.Frame()
 	}
-	if areaAt.Y > was-30 {
-		t.Errorf("a gesture up over the text area left it at %v (was %v)", areaAt.Y, was)
+	if axisLines.Peek().ScrollY < was+30 {
+		t.Errorf("a gesture down over the text area left it at %v (was %v)", axisLines.Peek().ScrollY, was)
 	}
 	if got := at(t, tt, "Card 1"); got != card {
-		t.Errorf("a gesture up over the text area moved the page: %v, was %v", got, card)
+		t.Errorf("a gesture down over the text area moved the page: %v, was %v", got, card)
 	}
 }
 
@@ -270,7 +276,7 @@ func TestTablesInLists(t *testing.T) {
 	var o markdown.Options
 	nui.SidewaysCode(&o)
 	src := "1. First\n\n   | Name | Kind |\n   |---|---|\n   | alpha | one |\n\n> | Quoted | Head |\n> |---|---|\n> | beta | two |\n"
-	tt := ui.NewTester(func(c *ui.Context) { markdown.View(c, src, &o) }, 600, 400)
+	tt := tester(t, func() { markdown.View(src, &o) }, 600, 400)
 	tt.Frame()
 	tt.Frame()
 	for _, s := range []string{"Name", "Kind", "alpha", "one", "Quoted", "beta", "two"} {

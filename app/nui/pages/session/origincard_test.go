@@ -4,8 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
@@ -33,7 +31,7 @@ func TestOriginCardsNameTheirSource(t *testing.T) {
 	for _, lang := range []string{"en", "zh"} {
 		nui.SetLang(lang)
 		a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
-		tt := ui.NewTester(a.View, 1440, 1400)
+		tt := window(t, a.View, 1440, 1400)
 		frames(tt, 3)
 		for _, s := range want[lang] {
 			if !tt.HasText(s) {

@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
@@ -28,7 +26,7 @@ func TestAllowanceCardOnce(t *testing.T) {
 			d.Allowance = &client.AllowanceWait{Until: until, Resting: []client.AllowanceRest{{Provider: "codex", Account: "dev@example.com", Why: "used_up", Until: until}}}
 		}}
 	}, "/session/a-docs", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	frames(tt, 3)
 	n := 0
 	for _, s := range tt.Texts() {

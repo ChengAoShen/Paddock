@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -17,55 +18,64 @@ import (
 func init() {
 	nui.RegisterWidgetKind(nui.WidgetKind{
 		Kind: "devices", Name: func() string { return nui.T("Devices") },
-		Icon: "devices", Color: ui.Hex("#636366"), Page: "/devices",
+		Icon: "devices", Color: s.Hex("#636366"), Page: "/devices",
 		Sizes: [][2]int{{1, 1}, {2, 1}, {2, 2}},
-		Extra: func(c *ui.Context, _ *nui.Page, w *client.Workspace, _, _ int) {
-			on, _ := ovOnline(w)
-			kit.Faint(c, nui.T("{0} online", on))
+		Extra: func(p *nui.Page, _ *client.Workspace, _, _ int) {
+			kit.Faint(nui.Pick(p, func(w *client.Workspace) string { on, _ := online(w); return nui.T("{0} online", on) }))
 		},
-		Draw: ovDevicesWidget,
+		Draw: func(p *nui.Page, _ *client.Workspace, w, h int) { widget(p, w, h) },
 	})
 }
 
-// ovOnline is how many machines are online, and the first offline one.
-func ovOnline(w *client.Workspace) (int, *client.Device) {
-	on := 0
-	var off *client.Device
-	for i, d := range w.Devices {
+// online is how many machines are online, and the name of the first
+// offline one.
+func online(w *client.Workspace) (on int, off string) {
+	for _, d := range w.Devices {
 		if nui.DeviceOnline(w, d) {
 			on++
-		} else if off == nil {
-			off = &w.Devices[i]
+		} else if off == "" {
+			off = nui.MachineName(cmp.Or(d.Name, d.ID))
 		}
 	}
 	return on, off
 }
 
-func ovDevicesWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
-	k := nui.Tok(c)
-	if len(w.Devices) == 0 {
-		kit.WidgetEmpty(c, p.Phone, nui.T("No devices yet."))
-		return
+func widget(p *nui.Page, w, h int) {
+	type line struct {
+		id, name string
+		tone     nui.Tone
+		say      string
 	}
-	on, off := ovOnline(w)
-	if ww == 1 && hh == 1 {
-		status := nui.T("All online")
-		if off != nil {
-			status = nui.T("{0} offline", nui.MachineName(cmp.Or(off.Name, off.ID)))
-		}
-		kit.Stat(c, fmt.Sprintf("%d/%d", on, len(w.Devices)), ui.Color{}, nui.T("online"), status)
-		return
-	}
-	capN := max(1, int((float32(hh)*86+float32(hh-1)*14-54)/26))
-	for _, d := range w.Devices[:min(capN, len(w.Devices))] {
-		kit.Row(c.Key(d.ID)).Children(func() {
-			nui.Dot(c, nui.ToneDot(c, nui.DeviceTone(d)), 7)
-			ui.Text(c, nui.MachineName(cmp.Or(d.Name, d.ID))).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-			if nui.DeviceOnline(w, d) {
-				kit.Faint(c, nui.T("{0} agents", d.Agents)).Shrink(0)
-			} else {
-				kit.Faint(c, nui.T("Offline")).Shrink(0)
+	lines := nui.PickList(p, func(ws *client.Workspace) []line {
+		rows := max(1, (h*86+(h-1)*14-54)/26)
+		var out []line
+		for _, d := range ws.Devices[:min(rows, len(ws.Devices))] {
+			say := nui.T("Offline")
+			if nui.DeviceOnline(ws, d) {
+				say = nui.T("{0} agents", d.Agents)
 			}
+			out = append(out, line{d.ID, nui.MachineName(cmp.Or(d.Name, d.ID)), nui.DeviceTone(d), say})
+		}
+		return out
+	})
+	ui.Show(func() bool { return len(lines.Get()) == 0 }, func() { kit.WidgetEmpty(p.Phone, nui.T("No devices yet.")) }, func() {
+		if w == 1 && h == 1 {
+			kit.Stat(nui.Pick(p, func(w *client.Workspace) string { on, _ := online(w); return fmt.Sprintf("%d/%d", on, len(w.Devices)) }), s.Color{},
+				func() string { return nui.T("online") },
+				nui.Pick(p, func(w *client.Workspace) string {
+					if _, off := online(w); off != "" {
+						return nui.T("{0} offline", off)
+					}
+					return nui.T("All online")
+				}).Get)
+			return
+		}
+		ui.For(lines, func(l line) string { return l.id }, func(l line) {
+			kit.Row().Children(func() {
+				nui.Dot(nui.ToneDot(l.tone), 7)
+				ui.Text(l.name).Style(s.FontSize(nui.FSSm), s.TextColor(nui.Tok().Text), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+				kit.Faint(l.say).Style(s.NoShrink(true))
+			})
 		})
-	}
+	})
 }

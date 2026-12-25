@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
-	"slices"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -23,66 +23,62 @@ import (
 //	win := mygo.NewWindow(mygo.WindowOptions{Content: ui.View(a.View), …})
 //	a.Attach(win.Update)
 //
-// Everything on App is used on the main thread (in views, or inside the
-// update function), except Attach, which may be called from anywhere.
+// What changes is in signals: a view reads it in a binding (or a memo,
+// Pick) and follows it. Everything on App is used on the main thread (in
+// views, handlers, or inside Update), except Attach and Update, which may
+// be called from anywhere: a goroutine changes state only through Update.
 type App struct {
 	onLang func(string)
 	b      Backend
 	opts   Options
 
-	// leadChip is what a phone's frame leaves for the first row of a
-	// PhoneLeadRow page (LeadChip), for one frame.
-	leadChip func(c *ui.Context)
-
 	upMu    sync.Mutex
 	update  func(func())
 	pending []func()
-	events  []Event  // Options.Sync: changes told since the last frame
-	later   []func() // Options.Sync: Updates from other goroutines, for the next frame
-	owner   uint64   // Options.Sync: the goroutine that made the App (syncgo.go)
+	owner   uint64 // Options.Sync: the goroutine that made the App (syncgo.go)
 	stop    func()
 
 	// Router is the desktop window's history of pages. Pages go through
 	// Page.Go, which uses the router of the window they are in.
 	Router *ui.Router
-
-	settings Settings
-	platform Platform
-	// tabRouter: on a phone, the router of the tab that built last (Go).
+	// tabs are a phone's tabs' routers, by the path each starts at;
+	// tabRouter is the one shown (TabChosen, Go).
+	tabs      map[string]*ui.Router
 	tabRouter *ui.Router
 
-	ws                *client.Workspace
-	wsErr             error
-	hubSeen           time.Time   // the last read with the Hub answering (hubnotice.go)
-	renewWake         *time.Timer // reads the workspace when a rest ends (renewwake.go)
-	fetching, refetch bool
-	srcGen            int // bumps when the source switches: older results are dropped
-	builds            int // frames the desktop window built (View): what was built in the last
+	settings *ui.Signal[Settings]
+	platform Platform
+	// epoch counts what makes every view anew: another data source,
+	// language or platform (remake). It changes with a person's choice,
+	// never with data.
+	epoch *ui.Signal[int]
+
+	ws        *ui.Signal[*client.Workspace]
+	wsErr     *ui.Signal[error]
+	hubSeen   *ui.Signal[time.Time] // the last read with the Hub answering (hubnotice.go)
+	fetching  *ui.Signal[bool]
+	refetch   bool
+	srcGen    int         // bumps when the source switches: older results are dropped
+	renewWake *time.Timer // reads the workspace when a rest ends (renewwake.go)
 
 	cache      map[string]*entry
-	latest     map[string]string  // LoadLatest: each slot's key
-	settles    map[string]*settle // Settle: each box's text
-	pageStates map[string]any     // pagestate.go: StateOf[T]
+	pageStates map[string]any             // pagestate.go: StateOf[T]
+	scrolls    map[string]*ui.ScrollState // each page's place, by path (frame.go)
 
-	nav       navState
-	palette   paletteState
-	pair      pairState
-	toast     toastState
-	choices   map[string]*choice // formsync.go: Chosen, Choose
-	lists     listsState
-	memory    *memoryEditor // projectmemory.go: the open project memory, or nil
-	projSheet projSheet     // projectsheet.go: a project's worktrees and setup
-	versions  versionsSheet // versionsheet.go: a versions team compared
-	clean     cleanState    // cleanwt.go
-	prefs     prefStore
-	inbox     inboxState
+	nav     navState
+	palette paletteState
+	pair    pairState
+	toast   *ui.Signal[toastState]
+	choices *ui.Signal[map[string]*choice] // formsync.go: Chosen, Choose
+	dialogs *ui.Signal[[]*openDialog]      // dialogs.go: OpenDialog
+	prefs   prefStore
+	inbox   inboxState
+	badges  map[string]int // the tabs' numbers the shell was told (TabBadge)
 	// subSeek: by a conversation's id, the sub-agent whose card it is to
 	// show (OpenAgent).
-	subSeek map[string]string
+	subSeek ui.Signal[map[string]string]
 	// newAsk is the "＋ New" menu asked for (OpenNew), until it opens.
-	newAsk *NewAt
-
-	themeKey string // the appearance and accent the tokens were made for
+	newAsk *ui.Signal[*NewAt]
 }
 
 // Options configure an App.
@@ -95,62 +91,72 @@ type Options struct {
 	Sync bool
 }
 
-// New makes the App over a backend. Nothing loads until Attach (or the
-// first frame, with Options.Sync).
+// New makes the App over a backend. Nothing loads until Attach, or at
+// once with Options.Sync.
 func New(b Backend, o Options) *App {
-	settings := b.Settings()
 	if o.Start == "" {
 		o.Start = "/home" // the Overview is the start page, on every device
 	}
-	a := &App{b: b, opts: o, cache: map[string]*entry{}, pageStates: map[string]any{}}
+	a := &App{
+		b: b, opts: o,
+		settings: ui.NewSignal(b.Settings()),
+		platform: b.Platform(),
+		epoch:    ui.NewSignal(0),
+		ws:       ui.NewSignal[*client.Workspace](nil),
+		wsErr:    ui.NewSignalFunc[error](nil, nil),
+		hubSeen:  ui.NewSignal(time.Time{}),
+		fetching: ui.NewSignal(false),
+		toast:    ui.NewSignalFunc(toastState{}, nil),
+		dialogs:  ui.NewSignalFunc([]*openDialog(nil), nil),
+		choices:  ui.NewSignalFunc(map[string]*choice{}, nil),
+		newAsk:   ui.NewSignal[*NewAt](nil),
+		cache:    map[string]*entry{}, pageStates: map[string]any{}, scrolls: map[string]*ui.ScrollState{},
+	}
 	a.Router = ui.NewRouter(o.Start)
-	a.Router.Transition = ui.TransitionNone
-	a.settings = settings
-	a.platform = b.Platform()
+	a.Router.Transition = ui.PageNone
+	a.palette.init()
+	a.pair.init()
+	a.inbox.init()
 	a.applyLang()
 	a.nav.init()
 	a.loadNav()
 	if o.Sync {
-		// Work run inline (Background, reads) applies its results at
-		// once; a goroutine of the App's own (a poll, a stream) has them
-		// applied at the next frame, on the frames' goroutine, so that
-		// nothing changes the views' state while a frame reads it.
 		a.owner = goid()
-		a.update = func(fn func()) {
-			if goid() == a.owner {
-				fn()
-				return
-			}
-			a.upMu.Lock()
-			a.later = append(a.later, fn)
-			a.upMu.Unlock()
-		}
 		// The backend tells of changes from its goroutines: they are
-		// applied at the next frame, on the frames' goroutine.
-		a.stop = b.Subscribe(func(e Event) {
-			a.upMu.Lock()
-			a.events = append(a.events, e)
-			a.upMu.Unlock()
-		})
+		// applied on the frames' goroutine (Update), as in the app.
+		a.stop = b.Subscribe(func(e Event) { a.queue(func() { a.onEvent(e) }) })
+		a.reloadWorkspace()
 	}
 	return a
 }
 
-// syncEvents applies, with Options.Sync, the changes told and the
-// Updates from other goroutines since the last frame.
-func (a *App) syncEvents() {
+// queue runs fn on the main thread, later: after the view attached.
+func (a *App) queue(fn func()) {
+	a.upMu.Lock()
+	up := a.update
+	if up == nil {
+		a.pending = append(a.pending, fn)
+	}
+	a.upMu.Unlock()
+	if up != nil {
+		up(fn)
+	}
+}
+
+// attachSync, with Options.Sync, has what goroutines change (Update) and
+// the backend tells applied by the tester's next frame.
+func (a *App) attachSync() {
 	if !a.opts.Sync {
 		return
 	}
+	post := ui.Current().Post
 	a.upMu.Lock()
-	es, later := a.events, a.later
-	a.events, a.later = nil, nil
+	a.update = post
+	queued := a.pending
+	a.pending = nil
 	a.upMu.Unlock()
-	for _, e := range es {
-		a.onEvent(e)
-	}
-	for _, fn := range later {
-		fn()
+	for _, fn := range queued {
+		post(fn)
 	}
 }
 
@@ -173,7 +179,7 @@ func (a *App) Attach(update func(func())) {
 	if cw, ok := a.b.(CachedWorkspace); ok {
 		if w := cw.CachedWorkspace(); w != nil {
 			a.Update(func() {
-				if a.ws == nil {
+				if a.ws.Peek() == nil {
 					a.applyWorkspace(w)
 				}
 			})
@@ -198,16 +204,17 @@ func (a *App) markStaleOnWorkspace() {
 			return true
 		}
 		e := a.cache[key]
-		return e != nil && e.err != nil
+		return e != nil && e.state.Peek().err != nil
 	})
 }
 
 // applyWorkspace shows a workspace read (by the App or given by the
 // backend) and tells what follows it.
 func (a *App) applyWorkspace(w *client.Workspace) {
-	a.ws, a.wsErr = w, nil
+	a.ws.Set(w)
+	a.wsErr.Set(nil)
 	noteVersions(w, a.platform.Release)
-	a.reportInbox()
+	a.TabBadge("board", client.NeedsYouOf(w))
 	for _, fn := range workspaceWatchers {
 		fn(a, w)
 	}
@@ -220,47 +227,74 @@ func (a *App) Close() {
 	}
 }
 
-// Update runs fn on the main thread and draws a new frame: from goroutines,
-// after background work. Before Attach it waits for the window.
+// Update runs fn on the main thread, where it may change signals: from
+// goroutines, after background work. Before Attach it waits for the
+// window. With Options.Sync, on the frames' goroutine it runs at once.
 func (a *App) Update(fn func()) {
-	a.upMu.Lock()
-	up := a.update
-	if up == nil {
-		a.pending = append(a.pending, fn)
+	if a.opts.Sync && goid() == a.owner {
+		fn()
+		return
 	}
-	a.upMu.Unlock()
-	if up != nil {
-		up(fn)
-	}
+	a.queue(fn)
 }
 
 // Backend is what the App reads from; pages check it for optional
 // abilities: `if term, ok := a.Backend().(nui.Terminals); ok { … }`.
 func (a *App) Backend() Backend { return a.b }
 
-// Platform says where the views run.
+// Platform says where the views run. It is a plain value: when it changes
+// (a phone paired), the views are made anew.
 func (a *App) Platform() Platform { return a.platform }
 
 // ── The workspace ───────────────────────────────────────────
 
-// Workspace is the last workspace read, nil until the first read ends.
-// It refreshes on its own as the backend reports changes.
-func (a *App) Workspace() *client.Workspace {
-	if a.ws == nil && a.opts.Sync && !a.fetching && a.wsErr == nil {
-		a.reloadWorkspace()
+// Workspace is the last workspace read, nil until the first read ends. It
+// is a new pointer on every read: a view derives what it shows with Pick
+// and binds that, and never keys a Dynamic by the workspace itself.
+func (a *App) Workspace() *client.Workspace { return a.ws.Get() }
+
+// Source is what views read the workspace through: the App, or a *Page,
+// whose workspace stands still while the router keeps the page hidden.
+type Source interface {
+	Workspace() *client.Workspace
+	loader() (*App, func() bool)
+}
+
+func (a *App) loader() (*App, func() bool) { return a, nil }
+
+// Pick is a memo of what a view shows of the workspace: fn runs on every
+// read, and what follows the memo only when the value changed. Until the
+// first workspace it is the zero T. Make it in the component showing it.
+//
+//	title := nui.Pick(p, func(w *client.Workspace) string { return w.Hub.Name })
+//	ui.Text(title)
+func Pick[T comparable](s Source, fn func(w *client.Workspace) T) *ui.Memo[T] {
+	return ui.NewMemo(func() T { return picked(s, fn) })
+}
+
+// PickList is Pick for values == can't compare, as the rows of a list
+// (compared deeply): give it to ui.For with the rows' ids as keys.
+func PickList[T any](s Source, fn func(w *client.Workspace) T) *ui.Memo[T] {
+	return ui.NewMemoFunc(func() T { return picked(s, fn) }, func(x, y T) bool { return reflect.DeepEqual(x, y) })
+}
+
+func picked[T any](s Source, fn func(w *client.Workspace) T) T {
+	if w := s.Workspace(); w != nil {
+		return fn(w)
 	}
-	return a.ws
+	var zero T
+	return zero
 }
 
 // Refresh reads the workspace again now (after an action).
 func (a *App) Refresh() { a.reloadWorkspace() }
 
 func (a *App) reloadWorkspace() {
-	if a.fetching {
+	if a.fetching.Peek() {
 		a.refetch = true
 		return
 	}
-	a.fetching = true
+	a.fetching.Set(true)
 	gen := a.srcGen
 	src := a.b.Source()
 	run := func() {
@@ -268,15 +302,15 @@ func (a *App) reloadWorkspace() {
 		w, err := src.Workspace(ctx)
 		cancel()
 		a.Update(func() {
-			a.fetching = false
+			a.fetching.Set(false)
 			if gen != a.srcGen {
 				a.reloadWorkspace()
 				return
 			}
 			if err == nil {
 				a.applyWorkspace(w)
-			} else if a.ws == nil {
-				a.wsErr = err
+			} else if a.ws.Peek() == nil {
+				a.wsErr.Set(err)
 			}
 			if a.refetch {
 				a.refetch = false
@@ -297,8 +331,8 @@ func (a *App) onEvent(e Event) {
 		if e.Workspace != nil {
 			// The backend read it: shown as it is, not read a second
 			// time. Nothing new in it: what the pages loaded stays.
-			if e.Unchanged && a.ws != nil {
-				a.ws = e.Workspace
+			if e.Unchanged && a.ws.Peek() != nil {
+				a.ws.Set(e.Workspace)
 				return
 			}
 			a.applyWorkspace(e.Workspace)
@@ -311,16 +345,18 @@ func (a *App) onEvent(e Event) {
 		p := "session:" + e.SessionID
 		a.markStale(func(key string) bool { return key == p || strings.HasPrefix(key, p+":") })
 	case EventSettings:
-		a.settings = a.b.Settings()
-		a.platform = a.b.Platform() // Sample: a phone's pairing changes it
+		a.settings.Set(a.b.Settings())
+		a.setPlatform()
 		a.applyLang()
 	case EventSource:
 		a.srcGen++
 		a.cache = map[string]*entry{}
 		a.ResetPageStates()
-		a.ws, a.wsErr = nil, nil
-		a.settings = a.b.Settings()
+		a.ws.Set(nil)
+		a.wsErr.Set(nil)
+		a.settings.Set(a.b.Settings())
 		a.platform = a.b.Platform()
+		a.remake()
 		// The new source's workspace as the backend kept it, if it has
 		// one: shown at once; the backend tells when it is read.
 		if cw, ok := a.b.(CachedWorkspace); ok {
@@ -333,211 +369,13 @@ func (a *App) onEvent(e Event) {
 	}
 }
 
-// ── Loading anything else ───────────────────────────────────
-
-// Data is what Load returns: the value once read, an error, and whether a
-// read is going on (a value stays shown while it is read again).
-type Data[T any] struct {
-	Value   T
-	Err     error
-	Ready   bool // Value holds a read's result
-	Loading bool
-}
-
-type entry struct {
-	val     any
-	err     error
-	ready   bool
-	loading bool
-	stale   bool
-	gen     int
-	used    time.Time
-	cancel  context.CancelFunc // ends the read going on (LoadLatest)
-}
-
-// Load reads a value off the main thread and caches it by key, for views
-// that need more than the workspace: a session's conversation, the
-// approval rules, a diff. The first call starts the read and returns
-// Loading; the frame after it ends shows it. The value is read again,
-// while the old one stays shown, after a change it may depend on:
-//
-//   - keys "session:<id>" and "session:<id>:<anything>" after that
-//     session's change (session:changed);
-//   - every other key after a change of the workspace.
-//
-// fetch gets the current source; key must name everything fetch reads.
-//
-//	d := nui.Load(p.App, "session:"+id, func(ctx context.Context, s client.Source) (*client.SessionDetail, error) {
-//		return s.Session(ctx, id)
-//	})
-//	if !d.Ready { nui.Loading(c); return }
-func Load[T any](a *App, key string, fetch func(ctx context.Context, s client.Source) (T, error)) Data[T] {
-	e := a.cache[key]
-	if e == nil {
-		e = &entry{used: time.Now()}
-		a.cache[key] = e
-		if len(a.cache) > loadKeep {
-			a.trimCache(time.Now())
-		}
-	}
-	e.used = time.Now()
-	if (!e.ready || e.stale) && !e.loading {
-		e.loading, e.stale = true, false
-		gen := a.srcGen
-		src := a.b.Source()
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		e.cancel = cancel
-		run := func() {
-			v, err := fetch(ctx, src)
-			cancel()
-			a.Update(func() {
-				if gen != a.srcGen || a.cache[key] != e {
-					return
-				}
-				e.loading, e.cancel = false, nil
-				if err == nil || !e.ready {
-					e.val, e.err, e.ready = v, err, true
-				}
-			})
-		}
-		if a.opts.Sync {
-			run()
-		} else {
-			go run()
-		}
-	}
-	d := Data[T]{Err: e.err, Ready: e.ready, Loading: e.loading}
-	if v, ok := e.val.(T); ok {
-		d.Value = v
-	}
-	return d
-}
-
-// LoadLatest is Load for a read that a newer one replaces, as a search
-// as the person types: slot names the place it shows in, and when its key
-// changes, the read of the slot's older key, if still going on, is
-// cancelled (its context ends) and forgotten.
-func LoadLatest[T any](a *App, slot, key string, fetch func(ctx context.Context, s client.Source) (T, error)) Data[T] {
-	if a.latest == nil {
-		a.latest = map[string]string{}
-	}
-	if old, ok := a.latest[slot]; ok && old != key {
-		if e := a.cache[old]; e != nil && e.loading && e.cancel != nil {
-			e.cancel()
-			delete(a.cache, old)
-		}
-	}
-	a.latest[slot] = key
-	return Load(a, key, fetch)
-}
-
-// Settle is v once it has held still for d: what a search box's text
-// reads, so that a search starts when the person pauses, not on every
-// key. Until then it is the value settled before (the first value, and
-// an empty one, at once). key names the box.
-func (a *App) Settle(key, v string, d time.Duration) string {
-	if a.opts.Sync || d <= 0 {
-		return v
-	}
-	if a.settles == nil {
-		a.settles = map[string]*settle{}
-	}
-	st := a.settles[key]
-	if st == nil {
-		st = &settle{val: v, want: v}
-		a.settles[key] = st
-		return v
-	}
-	if v == st.want {
-		return st.val
-	}
-	st.want = v
-	if st.t != nil {
-		st.t.Stop()
-		st.t = nil
-	}
-	if v == "" {
-		st.val = v
-		return v
-	}
-	st.t = time.AfterFunc(d, func() {
-		a.Update(func() {
-			if st.want == v {
-				st.val, st.t = v, nil
-			}
-		})
-	})
-	return st.val
-}
-
-// SearchDelay is how long a search box's text holds still before it is
-// searched for (Settle).
-const SearchDelay = 300 * time.Millisecond
-
-type settle struct {
-	val, want string
-	t         *time.Timer
-}
-
-// KeepPrefix begins a Load key that a workspace change does not make
-// stale (markStaleOnWorkspace): the key itself changes when what it
-// loads may have, or Reload marks it.
-const KeepPrefix = "keep:"
-
-// Reload marks a key stale, so that its next Load reads it again (after
-// an action that changed it).
-func (a *App) Reload(key string) {
-	if e := a.cache[key]; e != nil {
-		e.stale = true
-	}
-}
-
-// loadKeep bounds Load's cache: past it, a new key lets go of the values
-// not shown for loadIdle, the least recently shown first, down to
-// loadKeep. One shown in the last loadIdle stays (a page showing more
-// than loadKeep values would otherwise read them again every frame);
-// markStale lets go of every value not shown for 5 minutes.
-const (
-	loadKeep = 384
-	loadIdle = 30 * time.Second
-)
-
-func (a *App) trimCache(now time.Time) {
-	var old []string
-	for k, e := range a.cache {
-		if !e.loading && now.Sub(e.used) >= loadIdle {
-			old = append(old, k)
-		}
-	}
-	slices.SortFunc(old, func(x, y string) int { return a.cache[x].used.Compare(a.cache[y].used) })
-	for _, k := range old {
-		if len(a.cache) <= loadKeep {
-			break
-		}
-		delete(a.cache, k)
-	}
-}
-
-func (a *App) markStale(match func(string) bool) {
-	cutoff := time.Now().Add(-5 * time.Minute)
-	for k, e := range a.cache {
-		if e.used.Before(cutoff) && !e.loading {
-			delete(a.cache, k) // not shown for a while: forget it
-			continue
-		}
-		if match(k) {
-			e.stale = true
-		}
-	}
-}
-
 // ── Actions ─────────────────────────────────────────────────
 
 // Do runs an action off the main thread: an answer, a prompt, a control.
 // An error shows as a toast; after it succeeds the workspace is read again
 // and then, if given, runs on the main thread.
 //
-//	nui.Btn(c, nui.T("Stop"), "stop", nui.BtnDefault, nui.BtnSm).OnClick(func() {
+//	nui.Btn(nui.T("Stop"), "stop", nui.BtnDefault, nui.BtnSm).OnClick(func() {
 //		p.App.Do(func(ctx context.Context, s client.Source) error { return s.Control(ctx, id, "stop") }, nil)
 //	})
 func (a *App) Do(fn func(ctx context.Context, s client.Source) error, then func()) {
@@ -621,20 +459,20 @@ func ErrText(err error) string {
 
 // ── Settings ────────────────────────────────────────────────
 
-// Settings are the user's settings as last saved.
-func (a *App) Settings() Settings { return a.settings }
+// Settings are the user's settings as last saved, followed in a binding.
+func (a *App) Settings() Settings { return a.settings.Get() }
 
 // SaveSettings changes the settings: they apply at once, and are stored
 // by the backend in the background.
 //
 //	a.SaveSettings(func(s *nui.Settings) { s.Notify.Done = on })
 func (a *App) SaveSettings(change func(*Settings)) {
-	s := a.settings
+	s := a.settings.Peek()
 	change(&s)
-	if s == a.settings {
+	if s == a.settings.Peek() {
 		return
 	}
-	a.settings = s
+	a.settings.Set(s)
 	a.applyLang()
 	save := func() {
 		saved, err := a.b.SaveSettings(s)
@@ -643,7 +481,7 @@ func (a *App) SaveSettings(change func(*Settings)) {
 				a.Toast(ErrText(err))
 				return
 			}
-			a.settings = saved
+			a.settings.Set(saved)
 			a.applyLang()
 		})
 	}
@@ -676,9 +514,9 @@ func (a *App) SetSource(kind string) {
 // Language is the views' language, "zh" or "en": the setting, else the
 // system's.
 func (a *App) Language() string {
-	switch a.settings.Language {
+	switch l := a.settings.Peek().Language; l {
 	case "zh", "en":
-		return a.settings.Language
+		return l
 	}
 	if a.platform.SystemLanguage == "zh" {
 		return "zh"
@@ -694,81 +532,109 @@ func (a *App) applyLang() {
 	l := a.Language()
 	changed := Lang() != l
 	SetLang(l)
-	if changed && a.onLang != nil {
-		a.onLang(l)
+	if changed {
+		a.remake()
+		if a.onLang != nil {
+			a.onLang(l)
+		}
 	}
 	// The sample workspace is made in the views' language, its role names
 	// too (client.SetLanguage, as app/service.go sets them for the web
 	// pages): when the language changes, make it again.
 	if client.Lang() != l || client.EnglishRolesOn() != (l != "zh") {
 		client.SetLanguage(l, l != "zh")
-		if a.ws != nil && a.ws.Source == "mock" {
-			a.SetSource(a.settings.Source)
+		if w := a.ws.Peek(); w != nil && w.Source == "mock" {
+			a.SetSource(a.settings.Peek().Source)
 		}
 	}
 }
 
-// applyTheme gives the frame Paddock's theme: the appearance the user
-// chose (or the system's), in their accent; and the tokens Tok returns.
-func (a *App) applyTheme(c *ui.Context) {
-	base := c.Theme()
-	switch a.settings.Theme {
-	case "light":
-		if base.Dark {
-			base = ui.LightTheme().WithPreferences(c.Preferences())
+// remake has every view made anew: its texts are in the views' language,
+// and its rows of the data source.
+func (a *App) remake() { a.epoch.Update(func(n int) int { return n + 1 }) }
+
+// setPlatform reads the platform again (a phone's pairing changes it).
+func (a *App) setPlatform() {
+	if p := a.b.Platform(); p != a.platform {
+		a.platform = p
+		a.remake()
+	}
+}
+
+// Root makes a window's content: view, in Paddock's theme, made anew only
+// when the data source, the language or the platform changed. What data
+// changes, view's bindings follow.
+func (a *App) Root(view func()) {
+	a.attachSync()
+	a.followTheme()
+	ui.DynamicOn(a.epoch.Get, func(int) { view() })
+}
+
+// followTheme gives the window Paddock's theme: the appearance the user
+// chose (or the system's), in their accent.
+func (a *App) followTheme() {
+	c := ui.Current()
+	light, dark := ui.LightTheme(), ui.DarkTheme()
+	type key struct {
+		theme, accent string
+		prefs         ui.Preferences
+	}
+	ui.Watch(func() key {
+		st := a.settings.Get()
+		return key{st.Theme, st.Accent, c.Preferences()}
+	}, func(k key, _ key) {
+		l, d := uiTheme(light.WithPreferences(k.prefs), k.accent), uiTheme(dark.WithPreferences(k.prefs), k.accent)
+		switch k.theme {
+		case "light":
+			d = l
+		case "dark":
+			l = d
 		}
-	case "dark":
-		if !base.Dark {
-			base = ui.DarkTheme().WithPreferences(c.Preferences())
-		}
-	}
-	accent := a.settings.Accent
-	if ParseHex(accent, ui.Color{}).A == 0 {
-		accent = DefaultAccent
-	}
-	key := strings.ToLower(accent)
-	if base.Dark {
-		key += "/dark"
-	}
-	if key != a.themeKey {
-		current = NewTokens(base.Dark, accent)
-		a.themeKey = key
-	}
-	c.SetTheme(uiTheme(base, current))
+		c.SetThemes(l, d)
+	})
 }
 
 // ── Toasts ──────────────────────────────────────────────────
 
+// toastState is the toast shown; n counts them (0: none).
 type toastState struct {
-	msg   string
-	until time.Time
-	// label and act are a button on the toast (Open), when it has one.
-	label string
-	act   func()
-	// label2 and act2 are a second button (ToastChoice's not now).
-	label2 string
-	act2   func()
+	n    int
+	msg  string
+	stay time.Duration
+	// yes is a button on the toast (Open), no a second one (not now).
+	yes, no toastButton
 }
 
-// Toast shows a short message at the bottom of the window for 5 seconds.
-func (a *App) Toast(msg string) {
-	a.toast = toastState{msg: msg, until: time.Now().Add(5 * time.Second)}
+type toastButton struct {
+	label string
+	act   func()
 }
+
+func (a *App) showToast(t toastState) {
+	t.n = a.toast.Peek().n + 1
+	a.toast.Set(t)
+}
+
+// Toast shows a short message for 5 seconds.
+func (a *App) Toast(msg string) { a.showToast(toastState{msg: msg, stay: 5 * time.Second}) }
 
 // ToastAction is a toast with a button (Added Reviewer · Open); it stays
 // a little longer, for the button to be reached.
 func (a *App) ToastAction(msg, label string, act func()) {
-	a.toast = toastState{msg: msg, until: time.Now().Add(8 * time.Second), label: label, act: act}
+	a.showToast(toastState{msg: msg, stay: 8 * time.Second, yes: toastButton{label, act}})
 }
 
 // ToastChoice is a toast that asks: a button for yes and one for not now
 // (either closes it); it stays a while, for the person to answer.
 func (a *App) ToastChoice(msg, yes string, onYes func(), no string, onNo func()) {
-	a.toast = toastState{msg: msg, until: time.Now().Add(15 * time.Second), label: yes, act: onYes, label2: no, act2: onNo}
+	a.showToast(toastState{msg: msg, stay: 15 * time.Second, yes: toastButton{yes, onYes}, no: toastButton{no, onNo}})
 }
 
 // Toasting says whether a toast shows now.
-func (a *App) Toasting() bool { return a.toast.msg != "" && time.Now().Before(a.toast.until) }
+func (a *App) Toasting() bool { return a.toast.Get().msg != "" }
+
+// closeToast takes the toast shown away, keeping the count.
+func (a *App) closeToast() { a.toast.Set(toastState{n: a.toast.Peek().n}) }
 
 // workspaceWatchers are told of each workspace read (OnWorkspace).
 var workspaceWatchers []func(*App, *client.Workspace)

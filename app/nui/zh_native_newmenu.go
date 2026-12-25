@@ -10,7 +10,6 @@ func init() {
 		"Work toward a goal": "目标",
 		"Delete template":    "删除模板",
 		"Template deleted":   "模板已删除",
-		"No template":        "不用模板",
 		"Template":           "模板",
 		"A pipeline takes pictures, not files: add the files in a conversation.":             "流水线只带图片，不带文件：文件请在对话里添加。",
 		"A goal takes pictures, not files: add the files in its conversation.":               "目标只带图片，不带文件：文件请在它的对话里添加。",

@@ -1,30 +1,26 @@
 package routing
 
 import (
+	"os"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
-	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
+	"paddock/internal/config/hometest"
 )
 
-func pageAt(t *testing.T, start string, h int) *ui.Tester {
-	t.Helper()
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
+func TestMain(m *testing.M) {
 	nui.SyncReads = true
-	t.Cleanup(func() { nui.SyncReads = false })
-	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: start, Sync: true})
-	t.Cleanup(a.Close)
-	tt := ui.NewTester(a.View, 1440, h)
-	for range 6 {
-		tt.Frame()
-	}
-	return tt
+	os.Exit(hometest.Run(m))
+}
+
+func pageAt(t *testing.T, start string, h float32) *ui.Tester {
+	t.Helper()
+	a, _ := nuitest.App(t, sample.New(false), "en", start)
+	return nuitest.Window(t, a.View, 1440, h)
 }
 
 func ys(t *testing.T, tt *ui.Tester, texts ...string) []float32 {

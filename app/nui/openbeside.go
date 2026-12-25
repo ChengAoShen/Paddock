@@ -1,8 +1,6 @@
 package nui
 
 import (
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 )
 
@@ -13,12 +11,9 @@ import (
 var OpenBeside func(a *App, id string)
 
 // OpenGoal opens the dialog that gives the Secretary Bot a goal (kit's
-// GoalDialog: 交给秘书 on a project, a task or a conversation), and
-// GoalOverlay draws it over the frame; nil until kit sets them.
-var (
-	OpenGoal    func(a *App, in client.GoalInput)
-	GoalOverlay func(c *ui.Context, a *App)
-)
+// GoalDialog: 交给秘书 on a project, a task or a conversation); nil until
+// kit sets it.
+var OpenGoal func(a *App, in client.GoalInput)
 
 // secretaryOn: the Secretary Bot is on, so it can take a goal.
 func (a *App) secretaryOn() bool {
@@ -51,11 +46,13 @@ var RevealColumn func(a *App)
 // row then doing nothing else; any other click reports false (and the
 // focused column, which will show it, is brought into view).
 //
-//	if row.Clicked() && !nui.Beside(p.App, row, id) {
-//		p.Go("/session/" + id)
-//	}
-func Beside(a *App, el ui.Element, id string) bool {
-	if OpenBeside == nil || a.platform.Phone || el.ClickModifiers()&ui.Cmd == 0 {
+//	row.OnClick(func() {
+//		if !nui.Beside(p.App, id) {
+//			p.Go("/session/" + id)
+//		}
+//	})
+func Beside(a *App, id string) bool {
+	if OpenBeside == nil || a.platform.Phone || !CmdClick() {
 		if RevealColumn != nil && !a.platform.Phone {
 			RevealColumn(a)
 		}

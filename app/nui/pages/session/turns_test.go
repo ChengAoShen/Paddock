@@ -4,8 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
@@ -27,12 +25,19 @@ func TestTurnFiles(t *testing.T) {
 		edit("z.go", "+z\n"),
 		{Kind: "agent", Text: "so far"},
 	}
-	got := turnFiles(items, true)
+	sums := func(busy bool) map[int][]fileSum {
+		out := map[int][]fileSum{}
+		for at, sp := range turnFiles(items, busy) {
+			out[at] = fileSums(items[sp.from:sp.to])
+		}
+		return out
+	}
+	got := sums(true)
 	want := []fileSum{{"x.go", 3, 1}, {"y.go", 0, 1}}
 	if len(got) != 1 || len(got[4]) != 2 || got[4][0] != want[0] || got[4][1] != want[1] {
 		t.Fatalf("turnFiles = %+v", got)
 	}
-	if got := turnFiles(items, false); len(got[7]) != 1 {
+	if got := sums(false); len(got[7]) != 1 {
 		t.Errorf("the last turn, finished: %+v", got)
 	}
 }
@@ -57,7 +62,7 @@ func TestFinishedTurnsFold(t *testing.T) {
 	}
 	a, _ := newAppOn(t, turns, "/session/a-backend", false)
 	a.SaveSettings(func(s *nui.Settings) { s.TurnsOpen = false }) // as by default
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	for _, s := range []string{"first ask", "Worked for 4 min · 1 step", "first answer", "second ask", "second answer"} {
 		if !tt.HasText(s) {
@@ -75,7 +80,7 @@ func TestFinishedTurnsFold(t *testing.T) {
 		t.Error("the turn did not open")
 	}
 	a.SaveSettings(func(s *nui.Settings) { s.TurnsOpen = true })
-	pageStateOf(a).states["a-backend"].open = map[string]bool{}
+	stateOf(a, "a-backend").open.Clear()
 	tt.Frame()
 	if !tt.HasText("Read early.go") || tt.HasText("Worked for") {
 		t.Errorf("the setting off still folds: %q", tt.Texts())

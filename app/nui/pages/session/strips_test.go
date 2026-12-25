@@ -33,7 +33,7 @@ func (r refusing) Prompt(ctx context.Context, id string, in client.PromptInput) 
 func TestNotSentRetry(t *testing.T) {
 	fail, tries := true, 0
 	a, _ := newAppOn(t, func(m *sample.Mock) client.Source { return refusing{m, &fail, &tries} }, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	if err := tt.Click("Send a message"); err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func TestNotSentRetry(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if tries != 2 || tt.HasText("Not sent") || pageStateOf(a).states["a-backend"].comp.sent != nil {
+	if tries != 2 || tt.HasText("Not sent") || pageStateOf(a).states["a-backend"].comp.sent.Peek() != nil {
 		t.Fatalf("after Retry: %d tries, %q", tries, tt.Texts())
 	}
 }

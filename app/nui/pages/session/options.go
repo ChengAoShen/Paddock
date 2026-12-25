@@ -3,179 +3,146 @@ package session
 import (
 	"context"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui"
 )
 
-// ── The agent's own settings ────────────────────────────────
-
-// effortPill is the agent's reasoning effort (its thought_level config
-// option), beside the model and the mode; nothing for an agent that
-// reports none. What the agent says of the option, when it says
-// anything, is the pill's tooltip and the menu's last line.
-func effortPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
-	o, ok := client.EffortOption(d.Options)
-	levels := client.EffortLevels(o)
-	if !ok || len(levels) == 0 {
-		return
+// effortNow is the agent's reasoning effort option, its levels, and the
+// level in force: what the agent reports, else what the session started
+// with, else Paddock's default for the agent. Never "default"; known is
+// false when none tells it.
+func (cv *convo) effortNow() (o client.ConfigOption, levels []client.ConfigChoice, cur client.ConfigChoice, known, ok bool) {
+	d := cv.d()
+	o, ok = client.EffortOption(d.Options)
+	if levels = client.EffortLevels(o); !ok || len(levels) == 0 {
+		return o, nil, cur, false, false
 	}
-	if pageStateOf(p.App).pillFold >= 1 {
-		return // in the "…" menu (optionsPill)
-	}
-	// The level in force: what the agent reports, else what the session
-	// started with, else Paddock's default for the agent. Never "default".
 	def := ""
-	if w := p.App.Workspace(); w != nil {
+	if w := cv.w(); w != nil {
 		def = w.Defaults[d.Agent.Program].Effort
 	}
-	cur, known := client.EffortInForce(o, d.Agent.Effort, def)
-	label := nui.AgentChoice(cur.Value, cur.Name)
-	if !known {
-		label = nui.T("Auto") // none chosen and the agent does not tell its own: short, the tooltip says more
-	}
-	tip := nui.T("Reasoning effort")
-	if pageStateOf(p.App).pillNarrow {
-		tip = nui.T("Effort: {0}", label) // only the icon shows: the tooltip names the level
-	}
-	if !known {
-		tip += " · " + nui.T("Set by the agent")
-	}
-	note := nui.T(o.Description)
-	if note != "" {
-		tip += " · " + note
-	}
-	b := pill(p.App, c, nui.T("Effort: {0}", label), false).Disabled(!may).Tooltip(tip)
-	if p.Phone {
-		pillAt(p.App, b, d.Agent.ID, "effort")
-	}
-	b.Children(func() {
-		nui.Icon(c, "psychology", 13)
-		if !pageStateOf(p.App).pillNarrow { // narrow, the icon: the row has the model to fit
-			ui.Text(c, label).FontSize(nui.FSSm).SingleLine().Shrink(1)
-		}
-		nui.Icon(c, "chevron.down", 12)
-	})
-	if !may {
-		return
-	}
-	menu, _, _ := effortMenu(p, d)
-	b.PopoverMenuButton(menu, nui.MenuLook(c))
+	cur, known = client.EffortInForce(o, d.Agent.Effort, def)
+	return o, levels, cur, known, true
 }
 
-// effortMenu is the effort levels' menu and the level in force as the
-// pill says it; false for an agent that reports none. The effort pill's,
-// and a phone's "…" menu's when the pill is folded into it.
-func effortMenu(p *nui.Page, d *client.SessionDetail) (func(m *ui.Menu), string, bool) {
-	o, ok := client.EffortOption(d.Options)
-	levels := client.EffortLevels(o)
-	label, shows := effortText(p, d)
-	if !ok || !shows {
-		return nil, "", false
+// effortText is the effort pill's label, and whether it shows.
+func (cv *convo) effortText() (string, bool) {
+	_, _, cur, known, ok := cv.effortNow()
+	switch {
+	case !ok:
+		return "", false
+	case !known:
+		return nui.T("Auto"), true // none chosen and the agent does not tell its own: short, the tooltip says more
 	}
-	def := ""
-	if w := p.App.Workspace(); w != nil {
-		def = w.Defaults[d.Agent.Program].Effort
+	return nui.AgentChoice(cur.Value, cur.Name), true
+}
+
+// effortPill is the agent's reasoning effort (its thought_level config
+// option), beside the model and the mode; nothing for an agent that reports
+// none. What the agent says of the option, when it says anything, is the
+// pill's tooltip and the menu's last line.
+func (cv *convo) effortPill(look *ui.Memo[pillLook]) {
+	type face struct {
+		label, tip string
+		short      bool
 	}
-	cur, known := client.EffortInForce(o, d.Agent.Effort, def)
-	note := nui.T(o.Description)
-	id := d.Agent.ID
-	return func(m *ui.Menu) {
-		for _, ch := range levels {
-			if m.Item(nui.AgentChoice(ch.Value, ch.Name)).Radio(known && ch.Value == cur.Value).Chosen() {
-				setConfig(p, id, o.ID, ch.Value)
-			}
+	ui.DynamicOn(func() face {
+		l := look.Get()
+		o, _, _, known, ok := cv.effortNow()
+		if !ok || l.noEffort {
+			return face{}
 		}
-		if note != "" {
-			m.Separator()
-			m.Item(note).Disabled(true)
+		label, _ := cv.effortText()
+		tip := nui.T("Reasoning effort")
+		if l.effort {
+			tip = nui.T("Effort: {0}", label) // only the icon shows: the tooltip names the level
 		}
-	}, label, true
+		if !known {
+			tip += " · " + nui.T("Set by the agent")
+		}
+		if note := nui.T(o.Description); note != "" {
+			tip += " · " + note
+		}
+		return face{label, tip, l.effort}
+	}, func(f face) {
+		if f.label == "" {
+			return // none, or in the "…" menu (optionsPill)
+		}
+		nui.MenuButton(cv.pill(nui.T("Effort: {0}", f.label), false).Tooltip(f.tip).Children(pillFace("psychology", f.label, f.short)), cv.effortMenu)
+	})
+}
+
+// effortMenu is the effort levels' menu: the effort pill's, and the "…"
+// menu's when the pill is folded into it.
+func (cv *convo) effortMenu(m *nui.Menu) {
+	o, levels, cur, known, _ := cv.effortNow()
+	for _, ch := range levels {
+		m.Item(nui.AgentChoice(ch.Value, ch.Name)).Checked(known && ch.Value == cur.Value).OnClick(func() { cv.setConfig(o.ID, ch.Value) })
+	}
+	if note := nui.T(o.Description); note != "" {
+		m.Separator()
+		m.Item(note).Disabled(true)
+	}
 }
 
 // optionsPill is the "⋯" of the agent's remaining settings, listed as the
 // agent reports them: a select opens its choices, a boolean toggles (fast
-// mode, Codex's collaboration mode…). Nothing when there are none. On a
-// phone it has first the pills its row had no room for (pillFold): the
-// permission mode and the effort, each opening its own menu.
-func optionsPill(c *ui.Context, p *nui.Page, d *client.SessionDetail, may bool) {
-	opts := client.OtherOptions(d.Options)
-	var folded []func(m *ui.Menu)
-	if pageStateOf(p.App).pillFold >= 2 && !bypassOn(p, d) {
-		a := withPending(p.App, d.Agent)
-		_, label, _ := modeLook(a)
-		build := modeMenu(p, a)
-		folded = append(folded, func(m *ui.Menu) {
-			m.Submenu(nui.T("Permission mode"), build).Trailing(label)
-		})
+// mode, Codex's collaboration mode…). Nothing when there are none. It has
+// first the pills the row had no room for: the permission mode and the
+// effort, each opening its own menu.
+func (cv *convo) optionsPill(look *ui.Memo[pillLook]) {
+	k := nui.Tok()
+	folded := func() (mode, effort bool) {
+		l := look.Get()
+		_, has := cv.effortText()
+		return l.noMode, l.noEffort && has
 	}
-	if pageStateOf(p.App).pillFold >= 1 {
-		if build, label, ok := effortMenu(p, d); ok {
-			folded = append(folded, func(m *ui.Menu) {
-				m.Submenu(nui.T("Reasoning effort"), build).Trailing(label)
-			})
-		}
-	}
-	if len(opts) == 0 && len(folded) == 0 {
-		return
-	}
-	k := nui.Tok(c)
-	b := ui.ButtonBase(c).Size(28, 28).Radius(14).Border(1, k.Hairline).Center().TextColor(k.Text2).Shrink(0).
-		Disabled(!may).Label(nui.T("Agent options")).Tooltip(nui.T("Agent options"))
-	if b.Hovered() {
-		b.Background(k.Hover).TextColor(k.Text)
-	}
-	id := d.Agent.ID
-	menu := func(m *ui.Menu) {
-		for _, f := range folded {
-			f(m)
-		}
-		if len(folded) > 0 && len(opts) > 0 {
-			m.Separator()
-		}
-		for _, o := range opts {
-			o := o
-			if o.Type == "boolean" {
-				if m.Item(nui.T(o.Name)).Checked(o.On).Subtitle(nui.T(o.Description)).Chosen() {
-					setConfig(p, id, o.ID, !o.On)
+	ui.Show(func() bool {
+		mode, effort := folded()
+		return mode || effort || len(client.OtherOptions(cv.d().Options)) > 0
+	}, func() {
+		b := ui.ButtonBase().Style(s.Width(28), s.Height(28), s.Radius(14), s.BorderWidth(1), s.BorderColor(k.Hairline), s.Align(s.Center), s.Justify(s.Center), s.TextColor(k.Text2), s.NoShrink(true),
+			s.Hover(s.Background(k.Hover), s.TextColor(k.Text))).Label(nui.T("Agent options")).Tooltip(nui.T("Agent options")).Children(func() { nui.Icon("more", 14) })
+		// Above the button, right-aligned (SPEC §4).
+		nui.MenuButton(b, func(m *nui.Menu) {
+			if mode, effort := folded(); mode || effort {
+				if mode {
+					_, label, _ := modeLook(cv.modeAgent())
+					m.Submenu(nui.T("Permission mode"), cv.modeMenu).Trailing(label)
 				}
-				continue
+				if effort {
+					label, _ := cv.effortText()
+					m.Submenu(nui.T("Reasoning effort"), cv.effortMenu).Trailing(label)
+				}
+				if len(client.OtherOptions(cv.d().Options)) > 0 {
+					m.Separator()
+				}
 			}
-			m.Submenu(nui.T(o.Name), func(m *ui.Menu) {
-				for _, ch := range o.Choices {
-					if m.Item(nui.AgentChoice(ch.Value, ch.Name)).Radio(ch.Value == o.Value).Trailing(ch.Group).Chosen() {
-						setConfig(p, id, o.ID, ch.Value)
-					}
-				}
-			}).Trailing(nui.AgentChoice(o.Value, o.Label()))
-		}
-	}
-	if pageStateOf(p.App).pillPhone {
-		// 44 square to touch, the 28 circle to see.
-		b.Size(44, 44).Border(0, k.Hairline).Margin(-8, -4).Draw(func(p *ui.Painter, r ui.Rect) {
-			p.Stroke(ui.Rect{X: r.X + (r.W-28)/2 + .5, Y: r.Y + (r.H-28)/2 + .5, W: 27, H: 27}, k.Hairline, 14, 1)
-		})
-	}
-	b.Children(func() {
-		nui.Icon(c, "more", 14)
-		if may {
-			buttonMenu(p.App, c, b, "options:"+d.Agent.ID, menu) // above the button, right-aligned (SPEC §4)
-		}
+			for _, o := range client.OtherOptions(cv.d().Options) {
+				cv.optionItem(m, o)
+			}
+		}, nui.MenuOpts{Placement: ui.Placement{Side: ui.SideTop, Align: s.End}})
 	})
 }
 
-// setConfig sets one of the agent's config options on the session.
-func setConfig(p *nui.Page, id, option string, value any) {
-	p.App.Do(func(ctx context.Context, s client.Source) error {
-		co, ok := s.(client.SessionAPI)
-		if !ok {
-			return client.ErrUnsupported
+func (cv *convo) optionItem(m *nui.Menu, o client.ConfigOption) {
+	if o.Type == "boolean" {
+		m.Item(nui.T(o.Name)).Checked(o.On).Sub(nui.T(o.Description)).OnClick(func() { cv.setConfig(o.ID, !o.On) })
+		return
+	}
+	m.Submenu(nui.T(o.Name), func(m *nui.Menu) {
+		for _, ch := range o.Choices {
+			m.Item(nui.AgentChoice(ch.Value, ch.Name)).Checked(ch.Value == o.Value).Trailing(ch.Group).OnClick(func() { cv.setConfig(o.ID, ch.Value) })
 		}
-		return co.SetConfig(ctx, id, option, value)
-	}, func() { p.App.Reload("session:" + id) })
+	}).Trailing(nui.AgentChoice(o.Value, o.Label()))
 }
 
-// handedOff reports whether the session was handed off: its work goes on
-// in another, and it is not switched, resumed or handed off again.
-func handedOff(d *client.SessionDetail) bool { return d.Agent.HandedTo != "" }
+// setConfig sets one of the agent's config options on the session.
+func (cv *convo) setConfig(option string, value any) {
+	cv.session(func(ctx context.Context, api client.SessionAPI) error {
+		return api.SetConfig(ctx, cv.id, option, value)
+	})
+}

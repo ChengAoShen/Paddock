@@ -24,6 +24,21 @@ func keyedName(a Account) string {
 	return name
 }
 
+// ProviderName names the vendor of a provider of the pool by the presets'
+// table ("zhipu-coding", zhipu's coding plan: 智谱 GLM in Chinese); one of
+// the person's own keeps its name.
+func ProviderName(provider string, zh bool) string {
+	for id := provider; id != ""; id = id[:max(0, strings.LastIndexByte(id, '-'))] {
+		if pr, ok := providers.PresetByID(id); ok {
+			if zh && pr.NameZH != "" {
+				return pr.NameZH
+			}
+			return pr.Name
+		}
+	}
+	return provider
+}
+
 // NameAccounts names w's masked-key accounts by their provider, in the
 // accounts and in the routing log and flow that carry their label,
 // including the decision sentences. Idempotent.

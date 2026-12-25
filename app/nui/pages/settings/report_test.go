@@ -8,7 +8,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
@@ -34,9 +33,7 @@ func TestReportSheet(t *testing.T) {
 		t.Fatalf("no feedback row: %q", tt.Texts())
 	}
 	a.Go("/settings?report=1")
-	for i := 0; i < 50 && reportPreview(tt) == ""; i++ {
-		tt.Frame()
-	}
+	nuitest.Settle(tt)
 	body := reportPreview(tt)
 	for _, want := range []string{"**Version**: Paddock test · ", "Paddock test (app)", "Role: the sample", "<details>"} {
 		if !strings.Contains(body, want) {
@@ -53,22 +50,18 @@ func TestReportSheet(t *testing.T) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
 	}
-	tt.SetSize(1440, 900)
-	tt.Frame()
+	tt.Resize(1440, 900)
+	nuitest.Settle(tt)
 	reportShot(t, tt, "report-zh-1440")
 
-	if err := tt.Click("附上最近的日志"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	nuitest.Click(t, tt, "附上最近的日志")
+	nuitest.Settle(tt)
 	body = reportPreview(tt)
 	if !strings.Contains(body, "gateway listening") || !strings.Contains(body, "s…@example.com") || strings.Contains(body, "abcdefghijklmnop") {
 		t.Fatalf("the log ticked:\n%s", body)
 	}
-	if err := tt.Click("复制诊断信息"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	nuitest.Click(t, tt, "复制诊断信息")
+	nuitest.Settle(tt)
 	if c := tt.Clipboard(); !strings.Contains(c, "gateway listening") || strings.Contains(c, "someone@") {
 		t.Fatalf("copied %q", c)
 	}
@@ -76,20 +69,8 @@ func TestReportSheet(t *testing.T) {
 
 func TestReportSheetPhone(t *testing.T) {
 	diagHome(t)
-	nui.SetLang("zh")
-	client.SetLanguage("zh", false)
-	nui.SyncReads = true
-	t.Cleanup(func() { nui.SyncReads = false; nui.SetLang("en") })
-	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, Phone: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/settings?report=1", Sync: true})
-	t.Cleanup(a.Close)
-	a.SaveSettings(func(s *nui.Settings) { s.Language = "zh" })
-	tt := ui.NewTester(a.PhoneView("/settings?report=1"), 393, 852)
-	tt.SetScale(2)
-	for i := 0; i < 50 && reportPreview(tt) == ""; i++ {
-		tt.Frame()
-	}
+	a, _ := nuitest.App(t, sample.New(false), "zh", "/settings?report=1", nui.Platform{Sample: true, Phone: true, ShellVersion: "test"})
+	tt := nuitest.Window(t, a.PhoneView("/settings?report=1"), 393, 852)
 	if reportPreview(tt) == "" || !tt.HasText("在 GitHub 上提交") {
 		t.Fatalf("no sheet on the phone: %q", tt.Texts())
 	}

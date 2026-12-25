@@ -2,6 +2,12 @@ package settings_test
 
 import (
 	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"paddock/app/client/sample"
+	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // Old deep links open the category that now holds what they pointed at.
@@ -34,11 +40,8 @@ func TestSettingsDeepLinks(t *testing.T) {
 // it, and Settings opens there next time.
 func TestSettingsRemembersCategory(t *testing.T) {
 	a, tt := settingsAt(t, "/settings", "en", 1440, 2000)
-	if err := tt.Click("Network & privacy"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Frame()
+	nuitest.Click(t, tt, "Network & privacy")
+	nuitest.Settle(tt)
 	if !tt.HasText("Mask secrets") || tt.HasText("Theme") {
 		t.Fatalf("the click did not show Network & privacy: %q", tt.Texts())
 	}
@@ -75,23 +78,18 @@ func TestSettingsRenames(t *testing.T) {
 // teams again; ?report=1 opens its sheet from another remembered category.
 func TestSettingsSameLinkTwice(t *testing.T) {
 	a, tt := settingsAt(t, "/settings?section=rules", "en", 1440, 3000)
-	if err := tt.Click("Network & privacy"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Frame()
+	nuitest.Click(t, tt, "Network & privacy")
+	nuitest.Settle(tt)
 	if tt.HasText("Remembered approvals") {
 		t.Fatal("the directory click did not switch")
 	}
 	a.Go("/settings?section=rules")
-	tt.Frame()
-	tt.Frame()
+	nuitest.Settle(tt)
 	if !tt.HasText("Remembered approvals") {
 		t.Fatalf("the second visit stayed: %q", tt.Texts())
 	}
 	a.Go("/settings?report=1")
-	tt.Frame()
-	tt.Frame()
+	nuitest.Settle(tt)
 	if !tt.HasText("Open on GitHub") {
 		t.Fatalf("no report sheet: %q", tt.Texts())
 	}
@@ -108,5 +106,37 @@ func TestSettingsLinksToDevices(t *testing.T) {
 		if got := a.Router.Location(); got != want {
 			t.Errorf("%s went to %s, want %s", path, got, want)
 		}
+	}
+}
+
+// What people come for is first (B34): the remembered approvals head
+// Agents & teams, the worktree folders are in Storage & diagnostics, About
+// is a category of its own on a phone too, and the Bot's name is said once.
+func TestSettingsPlaces(t *testing.T) {
+	_, tt := settingsAt(t, "/settings?section=agents", "en", 1440, 3000)
+	rules, ok := tt.Find("Remembered approvals")
+	idle, ok2 := tt.Find("Sleep an agent after it is idle for")
+	if !ok || !ok2 || rules.Y > idle.Y {
+		t.Errorf("the approvals at %v, the idle stop at %v", rules, idle)
+	}
+	_, tt = settingsAt(t, "/settings?section=storage", "en", 1440, 4000)
+	nuitest.Want(t, tt, "Worktree folders", "Preview", "History", "On the Hub")
+	nuitest.Gone(t, tt, "Version")
+	_, tt = settingsAt(t, "/settings?section=bot", "zh", 1440, 2000)
+	n := 0
+	for _, x := range tt.AccessAll() {
+		if x.Name == "秘书 Bot" && x.Bounds.X > 230 && x.Role != ui.RoleButton {
+			n++
+		}
+	}
+	if n > 1 { // the directory's
+		t.Errorf("the Bot's name is said %d times", n)
+	}
+	a, _ := nuitest.App(t, sample.New(false), "en", "/settings", nui.Platform{OS: "ios", Phone: true, Sample: true, ShellVersion: "test"})
+	tt = nuitest.Window(t, a.PhoneView("/settings"), 402, 7000)
+	about, ok := tt.Find("About")
+	report, ok2 := tt.Find("Feedback")
+	if !ok || !ok2 || about.Y < report.Y {
+		t.Errorf("no About at the end: %v %v", about, report)
 	}
 }

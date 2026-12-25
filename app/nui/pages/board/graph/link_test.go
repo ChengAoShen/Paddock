@@ -1,124 +1,72 @@
 package graph
 
 import (
-	"context"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
-	"paddock/app/client"
-	"paddock/app/client/sample"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
-
-func newLinkApp(t *testing.T) (*nui.App, *sample.Mock) {
-	t.Helper()
-	client.SetLanguage("en", true)
-	nui.SetLang("en")
-	m := sample.New(false)
-	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/board", Sync: true})
-	t.Cleanup(a.Close)
-
-	pageStateOf(a).prefsNow = defaultPrefs()
-	pageStateOf(a).prefsVer++
-
-	SetSearch(a, "", 0)
-	SetPrefs(a, func(p *Prefs) { p.Fold["g:t:t-ci"] = true }) // the solo task's card, not its summary
-	return a, m
-}
-
-// screen is where a world point shows in the window.
-func screen(s *state, x, y float32) (float32, float32) {
-	return s.rootB.X + s.v.tx + x*s.v.k, s.rootB.Y + s.v.ty + y*s.v.k
-}
-
-func agentOf(t *testing.T, m *sample.Mock, id string) client.Agent {
-	t.Helper()
-	w, _ := m.Workspace(context.Background())
-	for _, a := range w.Agents {
-		if a.ID == id {
-			return a
-		}
-	}
-	t.Fatalf("no agent %s", id)
-	return client.Agent{}
-}
 
 // A line dragged from a solo agent's handle to a worker of another team:
 // the agents it may not go under dim, the one under the line lights up,
 // the drop asks, and Move puts it there. Dragging a card still moves it.
 func TestGraphLinkDrag(t *testing.T) {
 	a, m := newLinkApp(t)
-	tt := ui.NewTester(a.View, 1440, 900)
-	var s0 *state
-	pageStateOf(a).grab = func(s *state) { s0 = s }
-	defer func() { pageStateOf(a).grab = nil }()
-	frames(tt, 4, 16*time.Millisecond)
-	from, to := s0.L.ByID["a-ci"], s0.L.ByID["a-backend"]
+	tt, g := open(t, a, 1440, 900)
+	L := g.s.lay.Peek()
+	from, to := L.ByID["a-ci"], L.ByID["a-backend"]
 	if from == nil || to == nil {
 		t.Fatalf("no a-ci or a-backend card")
 	}
 	// Both in view, at a size the cards show their names.
 	minX, maxX := min(from.X, to.X), max(from.X+from.W, to.X+to.W)
 	minY, maxY := min(from.Y, to.Y), max(from.Y+from.H, to.Y+to.H)
-	k := min(float32(1), min(1200/(maxX-minX), 600/(maxY-minY)))
-	s0.v = viewT{k: k, tx: s0.W/2 - (minX+maxX)/2*k, ty: (s0.H+80)/2 - (minY+maxY)/2*k}
-	s0.userView = true
-	frames(tt, 3, 16*time.Millisecond)
-	if LodOf(s0.v.k) == LodFar {
-		t.Fatalf("zoom %v is too far for the handle", s0.v.k)
+	k := min(float32(1), min(1100/(maxX-minX), 600/(maxY-minY)))
+	g.look(tt, viewT{k: k, tx: g.s.W/2 - (minX+maxX)/2*k, ty: (g.s.H+80)/2 - (minY+maxY)/2*k})
+	if LodOf(k) == LodFar {
+		t.Fatalf("zoom %v is too far for the handle", k)
 	}
 
 	// The pointer rests on the card: its handle shows at the right edge.
-	cx, cy := screen(s0, from.X+from.W/2, from.Y+from.H/2)
-	tt.Move(cx, cy)
-	frames(tt, 2, 16*time.Millisecond)
-	hb, ok := tt.Access(nui.T("Put under another agent"))
+	tt.MoveTo(screen(g, from.X+from.W/2, from.Y+from.H/2))
+	tt.Frame()
+	hb, ok := tt.AccessNamed(nui.T("Put under another agent"))
 	if !ok {
 		t.Fatalf("no handle on the hovered card")
 	}
-	hx, hy := hb.Bounds.X+hb.Bounds.W/2, hb.Bounds.Y+hb.Bounds.H/2
-	if ex, _ := screen(s0, from.X+from.W, 0); hx > ex || hx < ex-40 {
-		t.Errorf("the handle is at %v, the card's right edge at %v", hx, ex)
+	h := mid(hb.Bounds)
+	if e := screen(g, from.X+from.W, 0); h.X > e.X || h.X < e.X-40 {
+		t.Errorf("the handle is at %v, the card's right edge at %v", h.X, e.X)
 	}
-	tt.Move(hx, hy)
-	tt.Frame()
-	tt.Press(hx, hy)
-	tt.Frame()
-	tx, ty := screen(s0, to.X+to.W/2, to.Y+to.H/2)
+	tt.MoveTo(h)
+	tt.Press(h, 0)
+	end := screen(g, to.X+to.W/2, to.Y+to.H/2)
 	for i := 1; i <= 12; i++ {
 		f := float32(i) / 12
-		tt.Move(hx+(tx-hx)*f, hy+(ty-hy)*f)
-		tt.Advance(16 * time.Millisecond)
-		tt.Frame()
+		tt.MoveTo(ui.Point{X: h.X + (end.X-h.X)*f, Y: h.Y + (end.Y-h.Y)*f})
 		if i == 3 {
-			if s0.link.from != "a-ci" {
-				t.Fatalf("no line drawn: %+v (drag %+v)", s0.link, s0.drag)
+			if l := g.s.link.Peek(); l.from != "a-ci" {
+				t.Fatalf("no line drawn: %+v (drag %+v)", l, g.s.drag.Peek())
 			}
-			ok := (&gview{w: mustWS(t, m), s: s0}).linkTargets()
-			if ok["a-ci"] || !ok["a-backend"] || !ok["a-lead"] {
+			if ok := g.linkTargets(); ok["a-ci"] || !ok["a-backend"] || !ok["a-lead"] {
 				t.Errorf("targets %v", ok)
 			}
 		}
 	}
-	if s0.link.over != "a-backend" {
-		t.Fatalf("the line's end is over %q, want a-backend", s0.link.over)
+	if l := g.s.link.Peek(); l.over != "a-backend" {
+		t.Fatalf("the line's end is over %q, want a-backend", l.over)
 	}
-	tt.Release(tx, ty)
-	frames(tt, 3, 16*time.Millisecond)
-	if s0.link.from != "" || !s0.dlg.open || s0.dlg.parent != "a-backend" {
-		t.Fatalf("after the drop: link %+v dlg %+v", s0.link, s0.dlg)
+	tt.Release(end)
+	nuitest.Settle(tt)
+	if g.s.link.Peek().from != "" || g.s.dialogs != 1 {
+		t.Fatalf("after the drop: link %+v, %d dialogs", g.s.link.Peek(), g.s.dialogs)
 	}
 	if p := CurrentPrefs(a).Pos[ByProject]; len(p) > 0 {
 		t.Errorf("the line moved cards: %v", p)
 	}
-	if err := tt.Click("Move"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	frames(tt, 3, 16*time.Millisecond)
+	nuitest.Click(t, tt, "Move")
 	if ci := agentOf(t, m, "a-ci"); ci.ParentID != "a-backend" || ci.TaskID != "t-passkey" {
 		t.Fatalf("a-ci after the drop: parent %q task %q", ci.ParentID, ci.TaskID)
 	}
@@ -127,22 +75,13 @@ func TestGraphLinkDrag(t *testing.T) {
 	}
 
 	// A drag on the card itself still moves it.
-	frames(tt, 3, 16*time.Millisecond)
-	n := s0.L.ByID["a-frontend"]
-	x, y := screen(s0, n.X+n.W/3, n.Y+n.H/2)
-	tt.Press(x, y)
-	tt.Frame()
-	for i := 1; i <= 10; i++ {
-		tt.Move(x+float32(i)*6, y+float32(i)*3)
-		tt.Advance(16 * time.Millisecond)
-		tt.Frame()
-	}
-	tt.Release(x+60, y+30)
-	frames(tt, 3, 16*time.Millisecond)
+	n := centre(t, tt, g, "a-frontend", k)
+	at := screen(g, n.X+n.W/3, n.Y+n.H/2)
+	tt.Drag(at, ui.Point{X: at.X + 60, Y: at.Y + 30})
 	if off := CurrentPrefs(a).Pos[ByProject]["a-frontend"]; off.X <= 0 || off.Y <= 0 {
 		t.Errorf("card drag after a link: offset %+v", off)
 	}
-	if s0.dlg.open {
+	if g.s.dialogs != 0 {
 		t.Error("a card drag asked to move an agent")
 	}
 }
@@ -151,77 +90,27 @@ func TestGraphLinkDrag(t *testing.T) {
 // go; then Detach from team takes it out again.
 func TestGraphLinkMenu(t *testing.T) {
 	a, m := newLinkApp(t)
-	tt := ui.NewTester(a.View, 1440, 900)
-	var s0 *state
-	pageStateOf(a).grab = func(s *state) { s0 = s }
-	defer func() { pageStateOf(a).grab = nil }()
-	frames(tt, 4, 16*time.Millisecond)
-	n := s0.L.ByID["a-ci"]
-	s0.v = viewT{k: 1, tx: s0.W/2 - (n.X + n.W/2), ty: s0.H/2 - (n.Y + n.H/2)}
-	s0.userView = true
-	frames(tt, 3, 16*time.Millisecond)
-	x, y := screen(s0, n.X+n.W/3, n.Y+n.H/2)
-	tt.RightClickAt(x, y)
-	tt.Frame()
-	if err := tt.ChooseMenuItem("Move under…"); err != nil {
-		t.Fatalf("%v: menu %q", err, tt.Menu())
-	}
-	frames(tt, 2, 16*time.Millisecond)
-	if !s0.dlg.open || !s0.dlg.pick {
-		t.Fatalf("no picker: %+v", s0.dlg)
-	}
+	tt, g := open(t, a, 1440, 900)
+	rightClickCard(t, tt, g, "a-ci")
+	choose(t, tt, "Move under…")
 	opts := map[string]bool{}
-	for _, o := range (&gview{w: mustWS(t, m), s: s0}).targetOptions("a-ci") {
+	for _, o := range g.targetOptions("a-ci") {
 		opts[o.Value] = true
 	}
 	if opts["a-ci"] || !opts["a-backend"] || opts["a-explore"] {
 		t.Fatalf("options %v", opts)
 	}
-	if !tt.HasText("Move here") {
-		t.Fatalf("no Move here in %q", tt.Texts())
-	}
+	nuitest.Want(t, tt, "Move here")
 	// Choose in the dropdown.
-	if err := tt.Click("Choose an agent"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	tt.Frame()
-	label := nui.RoleName(agentOf(t, m, "a-backend")) + " · Codex"
-	if err := tt.Click(label); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	tt.Frame()
-	if s0.dlg.parent != "a-backend" {
-		t.Fatalf("chose %q", s0.dlg.parent)
-	}
-	if err := tt.Click("Move here"); err != nil {
-		t.Fatal(err)
-	}
-	frames(tt, 3, 16*time.Millisecond)
+	nuitest.Click(t, tt, "Choose an agent", nui.RoleName(agentOf(t, m, "a-backend"))+" · Codex", "Move here")
 	if ci := agentOf(t, m, "a-ci"); ci.ParentID != "a-backend" {
 		t.Fatalf("a-ci after Move here: parent %q", ci.ParentID)
 	}
 
 	// Out again, from its menu where it is now.
-	frames(tt, 2, 16*time.Millisecond)
-	n = s0.L.ByID["a-ci"]
-	s0.v = viewT{k: 1, tx: s0.W/2 - (n.X + n.W/2), ty: s0.H/2 - (n.Y + n.H/2)}
-	frames(tt, 3, 16*time.Millisecond)
-	x, y = screen(s0, n.X+n.W/3, n.Y+n.H/2)
-	tt.RightClickAt(x, y)
-	tt.Frame()
-	if err := tt.ChooseMenuItem("Detach from team"); err != nil {
-		t.Fatalf("%v: menu %q", err, tt.Menu())
-	}
-	frames(tt, 3, 16*time.Millisecond)
+	rightClickCard(t, tt, g, "a-ci")
+	choose(t, tt, "Detach from team")
 	if ci := agentOf(t, m, "a-ci"); ci.ParentID != "" || ci.TaskID == "t-passkey" {
 		t.Fatalf("a-ci after detach: parent %q task %q", ci.ParentID, ci.TaskID)
 	}
-}
-
-func mustWS(t *testing.T, m *sample.Mock) *client.Workspace {
-	w, err := m.Workspace(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return w
 }

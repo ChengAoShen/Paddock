@@ -2,32 +2,39 @@ package graph
 
 import (
 	"github.com/egoist/mygo/ui"
+
 	"paddock/app/nui"
 )
 
+// graphState is what outlives the Graph's view: the preferences, the
+// search, and whether its "＋ New" list is open.
 type graphState struct {
-	widths     map[string]float32
-	prefsNow   Prefs
-	prefsVer   int
-	searchQ    string
-	searchI    int
-	searchVer  int
-	grab       func(*state)
-	last       *state
-	menuAt     *state // the state that hosted the "＋ New" menu this frame: the Graph's, or NewMenuHost's
-	selectNext string // a draft NewMenuHost made, for the Graph to select and open once it shows
-	newAsk     struct {
-		on bool
-		r  ui.Rect
-	}
+	widths map[string]float32
+	prefs  *ui.Signal[prefsVal]
+	search *ui.Signal[searchVal]
+	last   *gview // the graph shown last (Debug, tests)
+
+	newMenu *ui.Signal[bool] // the "＋ New" list open now; nil or false: none
+}
+
+// prefsVal are the preferences, and how often they were changed.
+type prefsVal struct {
+	Prefs
+	ver int
+}
+
+// searchVal is what is searched, the match shown, and how often it changed.
+type searchVal struct {
+	q      string
+	i, ver int
 }
 
 func pageStateOf(a *nui.App) *graphState {
-	return nui.StateOf[graphState](a, "pages.board.graph", func() *graphState {
+	return nui.StateOf(a, "pages.board.graph", func() *graphState {
 		return &graphState{
 			widths: map[string]float32{},
-			prefsNow: Prefs{GroupBy: ByProject, Sort: SortAttention, Dir: "lr", Spacing: "compact", Base: "auto",
-				Fold: map[string]bool{}, Pos: map[GroupBy]map[string]Offset{}},
+			prefs:  ui.NewSignalFunc(prefsVal{Prefs: loadPrefs(a)}, nil),
+			search: ui.NewSignal(searchVal{}),
 		}
 	})
 }

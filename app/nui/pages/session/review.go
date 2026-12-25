@@ -3,14 +3,14 @@ package session
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/egoist/mygo/ui/markdown"
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/kit"
 )
 
 // Review (审查): one action. "Review" on a finished turn's changed-files
@@ -34,25 +34,20 @@ const (
 	whoNew  = "new"
 )
 
-// reviewSheet is the review sheet's state (st.bg.review).
+// reviewSheet is what the review dialog asks. rule: it sets the rule "when
+// done, X reviews" (no WHAT, no itself; rounds).
 type reviewSheet struct {
-	open bool
-	// rule: the sheet sets the rule "when done, X reviews" (no WHAT, no
-	// itself; rounds).
-	rule         bool
-	what         string // client.ReviewUncommitted, ReviewBranch, ReviewCommit
-	base, commit string
-	who          string // whoSelf, whoNew or an agent's session id
-	seat         client.Agent
-	rounds       string
-	had          bool // the rule was on when the sheet opened
+	rule               bool
+	what, base, commit *ui.Signal[string] // what: client.ReviewUncommitted, ReviewBranch, ReviewCommit
+	who                *ui.Signal[string] // whoSelf, whoNew or an agent's session id
+	rounds             *ui.Signal[string]
+	seat               *ui.Signal[client.Agent]
+	had                bool // the rule was on when the dialog opened
 }
 
 // canReview: a conversation that can be reviewed from here (not the
-// secretary's or an advisor's; a person who may change things).
-func canReview(p *nui.Page, d *client.SessionDetail) bool {
-	return !bare(d.Agent) && nui.Can(p.Workspace(), "full")
-}
+// secretary's or an advisor's).
+func canReview(d *client.SessionDetail) bool { return !isSecretary(d.Agent) && !isAdvisor(d.Agent) }
 
 // ownReviewCommand is the program's own review command, "" when it has
 // none Paddock knows of.
@@ -129,29 +124,6 @@ func otherSeat(d *client.SessionDetail, w *client.Workspace) client.Agent {
 	return client.Agent{Program: d.Agent.Program, Icon: d.Agent.Icon, ProgramName: d.Agent.ProgramName, Model: d.Agent.Model, Status: client.StatusIdle}
 }
 
-// openReview opens the review sheet (rule: the rule's).
-func openReview(st *state, d *client.SessionDetail, w *client.Workspace, rule bool) {
-	rs := &reviewSheet{open: true, rule: rule, what: client.ReviewUncommitted, base: "main", who: defaultWho(d, w, rule),
-		seat: otherSeat(d, w), rounds: fmt.Sprint(client.DefaultReviewRounds)}
-	if rule {
-		if r, ok := client.RuleOf(taskOf(d, w), d.Agent); ok {
-			rs.had, rs.rounds = true, fmt.Sprint(max(r.Rounds, 1))
-			switch {
-			case r.By == client.ReviewByAdvisor:
-				if t := taskOf(d, w); t != nil && t.Advisor != nil {
-					rs.who = t.Advisor.Session
-				}
-			case r.By != "":
-				rs.who = r.By
-			default:
-				rs.who = whoNew
-				rs.seat = client.Agent{Program: r.Program, Model: r.Model, Status: client.StatusIdle}
-			}
-		}
-	}
-	st.bg.review = rs
-}
-
 // taskOf is the conversation's task in the workspace.
 func taskOf(d *client.SessionDetail, w *client.Workspace) *client.Task {
 	if w != nil {
@@ -162,45 +134,6 @@ func taskOf(d *client.SessionDetail, w *client.Workspace) *client.Task {
 		}
 	}
 	return &d.Task
-}
-
-// targetText is what a review looked at, as the Hub says it
-// (internal/team review.go reviewDiff), in the person's words.
-func targetText(s string) string {
-	switch {
-	case s == "the uncommitted changes":
-		return nui.T("Uncommitted changes")
-	case s == "its done report":
-		return nui.T("Its done report")
-	case strings.HasPrefix(s, "the changes against "):
-		return nui.T("Against {0}", strings.TrimPrefix(s, "the changes against "))
-	case strings.HasPrefix(s, "commit "):
-		return nui.T("Commit {0}", strings.TrimPrefix(s, "commit "))
-	}
-	return s
-}
-
-// programLogo is a program's icon key.
-func programLogo(w *client.Workspace, id string) string {
-	if w != nil {
-		for _, pr := range w.Programs {
-			if pr.ID == id {
-				return pr.Icon
-			}
-		}
-	}
-	return client.IconFor(id)
-}
-
-// reviewButton is the small "Review" button of the files line and the
-// Changes panel.
-func reviewButton(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
-	if !canReview(p, d) {
-		return
-	}
-	if nui.Btn(c, nui.T("Review"), "magnifyingglass", nui.BtnGhost, nui.BtnXs).Tooltip(nui.T("Have the changes reviewed")).Clicked() {
-		openReview(st, d, w, false)
-	}
 }
 
 // whoOptions are the sheet's reviewers: itself, the team's agents, a new
@@ -228,142 +161,6 @@ func whoOptions(d *client.SessionDetail, w *client.Workspace, rule bool) []nui.O
 	return append(opts, nui.Option{Value: whoNew, Label: nui.T("A new reviewer agent…"), Icon: "plus"})
 }
 
-// reviewSheetView is the sheet.
-func reviewSheetView(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail, w *client.Workspace) {
-	rs := st.bg.review
-	if rs == nil {
-		return
-	}
-	k := nui.Tok(c)
-	title := nui.T("Review the changes")
-	if rs.rule {
-		title = nui.T("Add a review")
-	}
-	ready := !(rs.what == client.ReviewCommit && strings.TrimSpace(rs.commit) == "" || rs.what == client.ReviewBranch && strings.TrimSpace(rs.base) == "")
-	if rs.rule {
-		ready = rs.who != whoSelf
-	}
-	nui.GuardDialog(c, &rs.open, []nui.DialogOpt{nui.Busy(rs.what != client.ReviewUncommitted)}, func(backdrop, panel ui.Element, _ *bool) {
-		backdrop.Background(k.Scrim)
-		kit.DialogPanel(c, panel.Width(460).Padding(20).Gap(14), nui.RCard).Label(title)
-		panel.Children(func() {
-			ui.Text(c, title).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text)
-			if rs.rule {
-				nui.Faint(c, nui.T("When this agent reports done, the reviewer looks first; its findings go back by themselves."))
-			} else {
-				ui.Column(c).Gap(8).Children(func() {
-					ui.Text(c, nui.T("What")).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text2)
-					nui.Seg(c, &rs.what, nui.Opts(client.ReviewUncommitted, nui.T("Uncommitted changes"), client.ReviewBranch, nui.T("Against a branch"), client.ReviewCommit, nui.T("A commit")))
-					switch rs.what {
-					case client.ReviewBranch:
-						ui.TextInput(c.Key("base"), &rs.base).FillWidth().Label(nui.T("Base branch")).Placeholder(nui.T("Base branch"))
-					case client.ReviewCommit:
-						ui.TextInput(c.Key("commit"), &rs.commit).FillWidth().Font(nui.Mono).AutoFocus().Label(nui.T("Commit")).Placeholder(nui.T("Commit"))
-					}
-				})
-			}
-			ui.Column(c).Gap(8).Children(func() {
-				ui.Text(c, nui.T("Who")).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text2)
-				nui.Dropdown(c.Key("who"), &rs.who, whoOptions(d, w, rs.rule), nui.DropdownOpts{Field: true, Placeholder: nui.T("Choose a reviewer")}).FillWidth()
-				if rs.who == whoNew {
-					if ch := nui.SeatPicker(c.Key("seat"), p, nui.Seat{Agent: rs.seat, Step: true}, nui.SeatOpts{Fill: true}); ch.Action == nui.SeatWrite {
-						rs.seat = client.Agent{Program: ch.Program, Model: ch.Model, Status: client.StatusIdle}
-					}
-					nui.Faint(c, nui.T("It joins the team, reads the folder and changes nothing."))
-				}
-				if rs.who == whoSelf && !rs.rule && ownReviewCommand(d) == "" {
-					nui.Faint(c, nui.T("Its program has no review command: Paddock sends it the diff to review."))
-				}
-			})
-			if rs.rule {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, nui.T("At most")).FontSize(nui.FSSm).TextColor(k.Text2)
-					nui.Seg(c, &rs.rounds, nui.Opts("1", "1", "2", "2", "3", "3", "5", "5"))
-					ui.Text(c, nui.T("rounds, then it stops and says so")).FontSize(nui.FSSm).TextColor(k.Text2).Shrink(1)
-				})
-			}
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				if rs.rule && rs.had {
-					if nui.Btn(c, nui.T("Turn off"), "", nui.BtnGhost, nui.BtnMd).Clicked() {
-						rs.open = false
-						dropRule(p, d)
-					}
-					ui.Spacer(c)
-				}
-				if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-					rs.open = false
-				}
-				ok := nui.T("Start review")
-				if rs.rule {
-					ok = nui.T("Save")
-				}
-				if nui.Btn(c, ok, "", nui.BtnPrimary, nui.BtnMd).Disabled(!ready).Clicked() && ready {
-					rs.open = false
-					sendReview(p, d, w, *rs)
-				}
-			})
-		})
-	})
-	if !rs.open {
-		st.bg.review = nil
-	}
-}
-
-// reviewBy is who the sheet chose, as the Hub takes it.
-func reviewBy(d *client.SessionDetail, w *client.Workspace, rs reviewSheet) client.ReviewBy {
-	switch rs.who {
-	case whoSelf:
-		return client.ReviewBy{Self: true}
-	case whoNew:
-		return client.ReviewBy{Program: rs.seat.Program, Model: rs.seat.Model}
-	}
-	if t := taskOf(d, w); rs.rule && t != nil && t.Advisor != nil && t.Advisor.Session == rs.who {
-		return client.ReviewBy{Session: client.ReviewByAdvisor}
-	}
-	return client.ReviewBy{Session: rs.who}
-}
-
-func reviewOps(s client.Source) (client.TeamAPI, error) {
-	if r, ok := s.(client.TeamAPI); ok {
-		return r, nil
-	}
-	return nil, client.ErrUnsupported
-}
-
-// sendReview asks for the review, or sets the rule.
-func sendReview(p *nui.Page, d *client.SessionDetail, w *client.Workspace, rs reviewSheet) {
-	id := d.Agent.ID
-	by := reviewBy(d, w, rs)
-	p.App.Do(func(ctx context.Context, s client.Source) error {
-		r, err := reviewOps(s)
-		if err != nil {
-			return err
-		}
-		if rs.rule {
-			n := 0
-			fmt.Sscan(rs.rounds, &n)
-			return r.SetReviewRule(ctx, id, client.ReviewRuleInput{By: by, Rounds: n})
-		}
-		return r.Review(ctx, id, client.ReviewInput{What: rs.what, Base: strings.TrimSpace(rs.base), Commit: strings.TrimSpace(rs.commit), By: by})
-	}, func() {
-		if rs.rule {
-			p.App.Toast(nui.T("The rule is on"))
-		}
-		p.App.Reload("session:" + id)
-	})
-}
-
-func dropRule(p *nui.Page, d *client.SessionDetail) {
-	id := d.Agent.ID
-	p.App.Do(func(ctx context.Context, s client.Source) error {
-		r, err := reviewOps(s)
-		if err != nil {
-			return err
-		}
-		return r.DropReviewRule(ctx, id)
-	}, func() { p.App.Toast(nui.T("The rule is off")) })
-}
-
 // ruleLabel is the ⋯'s line for the rule: what it is, when on.
 func ruleLabel(d *client.SessionDetail, w *client.Workspace) (string, bool) {
 	r, ok := client.RuleOf(taskOf(d, w), d.Agent)
@@ -384,110 +181,170 @@ func ruleLabel(d *client.SessionDetail, w *client.Workspace) (string, bool) {
 	return nui.T("Reviewed by {0} when done", by), true
 }
 
-// ── the card ─────────────────────────────────────────────────
-
-// reviewerName is the name a review card gives its reviewer: a team's own
-// role names ("lead", "Reviewer") in the page's language.
-func reviewerName(by string) string {
-	switch strings.ToLower(by) {
-	case "lead":
-		return nui.T("Lead")
-	case "reviewer":
-		return nui.T("Reviewer")
+// reviewButton is the small "Review" button of the files line and the
+// Changes panel.
+func (cv *convo) reviewButton() {
+	if !cv.full || cv.bare() || cv.kind == kindSub {
+		return
 	}
-	return by
+	tall(cv.p, nui.Btn(nui.T("Review"), "magnifyingglass", nui.BtnGhost, nui.BtnXs)).Tooltip(nui.T("Have the changes reviewed")).OnClick(func() { cv.openReview(false) })
 }
 
-// agentReviewCard is another agent's review: who reviewed, what, its
-// findings as it wrote them, and Send back.
-func agentReviewCard(c *ui.Context, p *nui.Page, st *state, it *client.Item) {
-	k := nui.Tok(c)
-	r := it.Review
-	head := nui.T("Review by {0}", reviewerName(r.By))
-	nui.Card(c).Padding(12, 14).Gap(10).Label(head).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			if r.Program != "" {
-				nui.Logo(c, programLogo(p.Workspace(), r.Program), r.By, 16)
-			} else {
-				nui.Icon(c, "magnifyingglass", 13).TextColor(k.AccentInk)
-			}
-			ui.Text(c, head).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1)
-			if r.Model != "" {
-				ui.Text(c, client.ModelLabel(nil, r.Model)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(2)
-			}
-			ui.Spacer(c)
-			switch {
-			case r.Running:
-				ui.Spinner(c).Size(12, 12)
-				ui.Text(c, nui.T("Reviewing…")).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(0)
-			case r.Error != "":
-				ui.Text(c, nui.T("Did not finish")).FontSize(nui.FSXs).TextColor(k.RedFG).Shrink(0)
-			case r.Verdict == "approve":
-				kit.Fill(ui.Text(c, nui.T("Approved")).FontSize(nui.FSXs).FontWeight(600).TextColor(k.GreenFG).Padding(1, 6), k.GreenBG, 4).Shrink(0)
-			case r.Verdict == "revise":
-				kit.Fill(ui.Text(c, nui.T("Changes asked")).FontSize(nui.FSXs).FontWeight(600).TextColor(k.OrangeFG).Padding(1, 6), k.OrangeBG, 4).Shrink(0)
-			}
+// newReview is the dialog as it opens.
+func newReview(d *client.SessionDetail, w *client.Workspace, rule bool) *reviewSheet {
+	rs := &reviewSheet{rule: rule, what: ui.NewSignal(client.ReviewUncommitted), base: ui.NewSignal("main"), commit: ui.NewSignal(""),
+		who: ui.NewSignal(defaultWho(d, w, rule)), seat: ui.NewSignalFunc(otherSeat(d, w), nil), rounds: ui.NewSignal(fmt.Sprint(client.DefaultReviewRounds))}
+	r, ok := client.RuleOf(taskOf(d, w), d.Agent)
+	if !rule || !ok {
+		return rs
+	}
+	rs.had = true
+	rs.rounds.Set(fmt.Sprint(max(r.Rounds, 1)))
+	switch {
+	case r.By == client.ReviewByAdvisor:
+		if t := taskOf(d, w); t != nil && t.Advisor != nil {
+			rs.who.Set(t.Advisor.Session)
+		}
+	case r.By != "":
+		rs.who.Set(r.By)
+	default:
+		rs.who.Set(whoNew)
+		rs.seat.Set(client.Agent{Program: r.Program, Model: r.Model, Status: client.StatusIdle})
+	}
+	return rs
+}
+
+// ready says, followed, whether it can be asked for.
+func (rs *reviewSheet) ready() bool {
+	if rs.rule {
+		return rs.who.Get() != whoSelf
+	}
+	switch rs.what.Get() {
+	case client.ReviewCommit:
+		return strings.TrimSpace(rs.commit.Get()) != ""
+	case client.ReviewBranch:
+		return strings.TrimSpace(rs.base.Get()) != ""
+	}
+	return true
+}
+
+// openReview opens the review dialog (rule: the rule's).
+func (cv *convo) openReview(rule bool) {
+	d, w := cv.d(), cv.w()
+	rs := newReview(d, w, rule)
+	title, ok := nui.T("Review the changes"), nui.T("Start review")
+	if rule {
+		title, ok = nui.T("Add a review"), nui.T("Save")
+	}
+	cv.app.OpenDialog(func(open *ui.Signal[bool]) {
+		do := nui.DialogFoot(ok, nui.BtnPrimary, func() bool { return !rs.ready() }, func() {
+			open.Set(false)
+			cv.sendReview(d, w, rs)
 		})
-		what := targetText(r.Target)
-		if r.Auto && r.Rounds > 0 {
-			what = nui.T("Round {0} of {1}", r.Round, r.Rounds)
-		}
-		if what != "" {
-			nui.Faint(c, what)
-		}
-		switch {
-		case r.Error != "":
-			// The reviewer's turn failed (an upstream error, out of
-			// allowance): no findings, and Retry asks it again.
-			plain, _ := nui.PlainError(r.Error)
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, nui.T("The review did not finish: {0}", plain)).FontSize(nui.FSSm).TextColor(k.RedFG).Grow(1).Shrink(1).MinWidth(0)
-				if r.ID != "" && nui.Btn(c, nui.T("Retry"), "arrow.triangle.2.circlepath", nui.BtnDefault, nui.BtnSm).Shrink(0).
-					Tooltip(nui.T("Ask the same reviewer again")).Clicked() {
-					retryReview(p, st.id, r.ID)
-				}
-			})
-		case r.Text != "":
-			markdown.View(c, r.Text, &st.md)
-		}
-		if r.Running || r.Error != "" {
-			return
-		}
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			switch {
-			case r.Auto && r.Sent:
-				nui.Faint(c, nui.T("Its findings went back to the agent by themselves."))
-			case r.Sent:
-				nui.Icon(c, "checkmark", 12).TextColor(k.GreenFG)
-				nui.Faint(c, nui.T("Sent back"))
-			case r.Auto || r.Verdict == "approve" && r.Text == "":
-			default:
-				ui.Spacer(c)
-				if nui.Btn(c, nui.T("Send back"), "arrow.uturn.backward", nui.BtnDefault, nui.BtnSm).
-					Tooltip(nui.T("Give the findings to this agent as its next message")).Clicked() {
-					sendBack(p, st.id, r.ID)
-				}
+		nui.Modal(open, title, 460, func(func()) { rs.view(cv.p, d, w) }, func(done func()) {
+			if rs.had {
+				nui.Btn(nui.T("Turn off"), "", nui.BtnGhost, nui.BtnMd).OnClick(func() {
+					done()
+					cv.dropRule()
+				})
+				ui.Spacer()
 			}
-		})
+			do(done)
+		}, nui.Busy(func() bool { return rs.what.Get() != client.ReviewUncommitted }))
 	})
 }
 
-func retryReview(p *nui.Page, id, rid string) {
-	p.App.Do(func(ctx context.Context, s client.Source) error {
-		r, err := reviewOps(s)
-		if err != nil {
-			return err
-		}
-		return r.RetryReview(ctx, id, rid)
-	}, func() { p.App.Reload("session:" + id) })
+// view is the dialog's body.
+func (rs *reviewSheet) view(p *nui.Page, d *client.SessionDetail, w *client.Workspace) {
+	k := nui.Tok()
+	head := func(text string) {
+		ui.Text(text).Style(s.FontSize(nui.FSSm), s.FontWeight(600), s.TextColor(k.Text2))
+	}
+	is := func(sig *ui.Signal[string], v string) func() bool { return func() bool { return sig.Get() == v } }
+	if rs.rule {
+		nui.Faint(nui.T("When this agent reports done, the reviewer looks first; its findings go back by themselves."))
+	} else {
+		head(nui.T("What"))
+		nui.Seg(rs.what, nui.Opts(client.ReviewUncommitted, nui.T("Uncommitted changes"), client.ReviewBranch, nui.T("Against a branch"), client.ReviewCommit, nui.T("A commit")), nil)
+		ui.Show(is(rs.what, client.ReviewBranch), func() {
+			nui.TextBox(rs.base, nui.T("Base branch")).Style(s.Width(s.Fill)).Label(nui.T("Base branch"))
+		})
+		ui.Show(is(rs.what, client.ReviewCommit), func() {
+			nui.TextBox(rs.commit, nui.T("Commit")).Style(s.Width(s.Fill), s.Font(nui.Mono)).AutoFocus().Label(nui.T("Commit"))
+		})
+	}
+	head(nui.T("Who"))
+	nui.Dropdown(rs.who, whoOptions(d, w, rs.rule), nui.DropdownOpts{Field: true, Placeholder: nui.T("Choose a reviewer")}, nil).Style(s.Width(s.Fill))
+	ui.Show(is(rs.who, whoNew), func() {
+		seatFields(p, rs.seat)
+		nui.Faint(nui.T("It joins the team, reads the folder and changes nothing."))
+	})
+	if !rs.rule && ownReviewCommand(d) == "" {
+		ui.Show(is(rs.who, whoSelf), func() {
+			nui.Faint(nui.T("Its program has no review command: Paddock sends it the diff to review."))
+		})
+	}
+	if rs.rule {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(nui.T("At most")).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text2))
+			nui.Seg(rs.rounds, nui.Opts("1", "1", "2", "2", "3", "3", "5", "5"), nil)
+			ui.Text(nui.T("rounds, then it stops and says so")).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text2), s.Shrink(1))
+		})
+	}
 }
 
-func sendBack(p *nui.Page, id, rid string) {
-	p.App.Do(func(ctx context.Context, s client.Source) error {
-		r, err := reviewOps(s)
+// seatFields choose a program and a model for an agent not started yet.
+func seatFields(p *nui.Page, seat *ui.Signal[client.Agent]) {
+	nui.SeatPicker(p, func() nui.Seat { return nui.Seat{Agent: seat.Get(), Step: true} }, nui.SeatOpts{Fill: true}, func(ch nui.SeatChange) {
+		if ch.Action == nui.SeatWrite {
+			seat.Set(client.Agent{Program: ch.Program, Model: ch.Model, Status: client.StatusIdle})
+		}
+	})
+}
+
+// by is who the dialog chose, as the Hub takes it.
+func (rs *reviewSheet) by(d *client.SessionDetail, w *client.Workspace) client.ReviewBy {
+	who, seat := rs.who.Peek(), rs.seat.Peek()
+	switch who {
+	case whoSelf:
+		return client.ReviewBy{Self: true}
+	case whoNew:
+		return client.ReviewBy{Program: seat.Program, Model: seat.Model}
+	}
+	if t := taskOf(d, w); rs.rule && t != nil && t.Advisor != nil && t.Advisor.Session == who {
+		return client.ReviewBy{Session: client.ReviewByAdvisor}
+	}
+	return client.ReviewBy{Session: who}
+}
+
+// sendReview asks for the review, or sets the rule.
+func (cv *convo) sendReview(d *client.SessionDetail, w *client.Workspace, rs *reviewSheet) {
+	by, rounds := rs.by(d, w), rs.rounds.Peek()
+	in := client.ReviewInput{What: rs.what.Peek(), Base: strings.TrimSpace(rs.base.Peek()), Commit: strings.TrimSpace(rs.commit.Peek()), By: by}
+	cv.app.Do(func(ctx context.Context, src client.Source) error {
+		t, err := teamOps(src)
 		if err != nil {
 			return err
 		}
-		return r.SendBackReview(ctx, id, rid)
-	}, func() { p.App.Reload("session:" + id) })
+		if rs.rule {
+			n, _ := strconv.Atoi(rounds)
+			return t.SetReviewRule(ctx, cv.id, client.ReviewRuleInput{By: by, Rounds: n})
+		}
+		return t.Review(ctx, cv.id, in)
+	}, func() {
+		if rs.rule {
+			cv.app.Toast(nui.T("The rule is on"))
+		}
+		cv.reload()
+	})
+}
+
+func (cv *convo) dropRule() {
+	cv.app.Do(func(ctx context.Context, src client.Source) error {
+		t, err := teamOps(src)
+		if err != nil {
+			return err
+		}
+		return t.DropReviewRule(ctx, cv.id)
+	}, func() { cv.app.Toast(nui.T("The rule is off")) })
 }

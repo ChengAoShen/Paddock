@@ -12,12 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/liyue201/goqr"
 	"github.com/makiuchi-d/gozxing"
 	"github.com/makiuchi-d/gozxing/qrcode"
 
 	"paddock/app/client"
+	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 	"paddock/internal/pairing"
@@ -44,9 +46,9 @@ func realPairOffer(t testing.TB, relayURL string) (short, long string) {
 	return off.ShortURL(relay.DefaultURL), off.URL()
 }
 
-// realPairBackend is resBackend making offers with a real code's length.
+// realPairBackend makes offers with a real code's length.
 type realPairBackend struct {
-	*resBackend
+	*nui.SourceBackend
 	short, long string
 	expired     bool // its offers have run out
 }
@@ -59,17 +61,22 @@ func (b *realPairBackend) CreatePairingOffer(perm string) (*nui.PairingOffer, er
 	return &nui.PairingOffer{URL: b.long, Short: b.short, Expires: exp, Perm: perm, Relay: relay.DefaultURL}, nil
 }
 
+func init() {
+	nui.Register(nui.PageDef{Head: "pair-test", MaxWidth: 760, View: func(p *nui.Page) { p.App.PairBlock(p) }})
+}
+
+func (b *realPairBackend) SetDevicePerm(id, perm string) error { return nil }
+func (b *realPairBackend) RevokeDevice(id string) error        { return nil }
+
 func newRealPairApp(t *testing.T, lang string) (*nui.App, *realPairBackend) {
 	t.Helper()
 	nui.SetLang(lang)
 	client.SetLanguage(lang, lang == "en")
 	t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
-	src := newResSource()
-	rb := &resBackend{SourceBackend: nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})}
-	b := &realPairBackend{resBackend: rb}
+	b := &realPairBackend{SourceBackend: nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})}
 	b.short, b.long = realPairOffer(t, relay.DefaultURL)
 	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: nui.PhonesPath, Sync: true})
+	a := nui.New(b, nui.Options{Start: "/pair-test", Sync: true})
 	t.Cleanup(a.Close)
 	a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
 	return a, b
@@ -77,82 +84,6 @@ func newRealPairApp(t *testing.T, lang string) (*nui.App, *realPairBackend) {
 
 // compatLabel is the toggle to the long code, in English.
 const compatLabel = "Older Paddock on the phone? Show the compatibility code"
-
-// Pictures of Devices › Phones' pairing code, light and dark, wide and
-// narrow, in Chinese; the compatibility code; and the quiet looks:
-// NUI_SHOTS=dir go test ./nui -run TestPairCodeShots.
-func TestPairCodeShots(t *testing.T) {
-	dir := os.Getenv("NUI_SHOTS")
-	if dir == "" {
-		t.Skip("NUI_SHOTS not set")
-	}
-	save := func(name string, img image.Image) {
-		nuitest.SavePNG(t, filepath.Join(dir, name+".png"), img)
-	}
-	for _, dark := range []bool{false, true} {
-		theme := "light"
-		if dark {
-			theme = "dark"
-		}
-		for _, w := range []int{1440, 520} {
-			a, _ := newRealPairApp(t, "zh")
-			tt := ui.NewTesterWith(a.View, w, 900, ui.TesterOptions{Dark: dark})
-			tt.SetScale(2)
-			settle(tt)
-			name := "pair-" + theme + "-" + itoa(w)
-			save(name, tt.Image())
-			if w != 1440 {
-				continue
-			}
-			if r, ok := tt.Find("配对码"); ok {
-				save(name+"-code", crop(tt.Image(), r, 2, 40))
-			}
-			if err := tt.Click("手机上的 Paddock 较旧？显示兼容码"); err != nil {
-				t.Fatal(err)
-			}
-			settle(tt)
-			save("pair-compat-"+theme+"-1440", tt.Image())
-			if r, ok := tt.Find("配对码"); ok {
-				save("pair-compat-"+theme+"-1440-code", crop(tt.Image(), r, 2, 40))
-			}
-		}
-		short, _ := realPairOffer(t, relay.DefaultURL)
-		for _, st := range []struct {
-			name string
-			look nui.PairLook
-			at   time.Duration
-		}{{"waiting", nui.PairWaiting, 0}, {"expired", nui.PairExpired, 0}, {"paired", nui.PairDone, 2 * time.Second}} {
-			u := short
-			if st.look == nui.PairWaiting {
-				u = ""
-			}
-			var since time.Time
-			tt := ui.NewTesterWith(func(c *ui.Context) {
-				ui.Box(c).Fill().Background(nui.Tok(c).Ambient[0]).Center().Children(func() {
-					nui.PairCode(c, u, st.look, since, 300)
-				})
-			}, 360, 360, ui.TesterOptions{Dark: dark})
-			tt.SetScale(2)
-			since = tt.Now()
-			tt.Frame()
-			tt.Advance(st.at)
-			tt.Frame()
-			save("state-"+st.name+"-"+theme, tt.Image())
-		}
-	}
-	a, b := newRealPairApp(t, "zh")
-	b.expired = true
-	tt := ui.NewTesterWith(a.View, 1440, 900, ui.TesterOptions{})
-	tt.SetScale(2)
-	settle(tt)
-	save("pair-expired-light-1440", tt.Image())
-	a, _ = newRealPairApp(t, "zh")
-	tt = ui.NewTesterWith(a.View, 1440, 900, ui.TesterOptions{})
-	settle(tt)
-	if r, ok := tt.Find("配对码"); ok {
-		save("pair-light-1x", crop(tt.Image(), r, 1, 30))
-	}
-}
 
 func itoa(n int) string { return strconv.Itoa(n) }
 
@@ -283,10 +214,10 @@ func TestPairCodeDecodesMany(t *testing.T) {
 }
 
 // codeOnPage is code's plate on the page's ground, as on Devices › Phones.
-func codeOnPage(code string) func(c *ui.Context) {
-	return func(c *ui.Context) {
-		ui.Box(c).Fill().Background(nui.Tok(c).Ambient[0]).Center().Children(func() {
-			nui.PairCode(c, code, nui.PairLive, time.Time{}, 300)
+func codeOnPage(code string) func() {
+	return func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(nui.Tok().Ambient[0]), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			livePairCode(code)
 		})
 	}
 }
@@ -294,10 +225,10 @@ func codeOnPage(code string) func(c *ui.Context) {
 // Nothing on the code moves.
 func TestPairCodeStill(t *testing.T) {
 	short, _ := realPairOffer(t, relay.DefaultURL)
-	tt := ui.NewTester(func(c *ui.Context) { nui.PairCode(c, short, nui.PairLive, time.Time{}, 300) }, 340, 340)
+	tt := tester(t, func() { livePairCode(short) }, 340, 340)
 	tt.Frame()
 	tt.Frame()
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Error("the code moves")
 	}
 }
@@ -307,4 +238,9 @@ func crop(img *image.RGBA, r ui.Rect, s, pad float32) image.Image {
 	x0, y0 := int((r.X-pad)*s), int((r.Y-pad)*s)
 	x1, y1 := int((r.X+r.W+pad)*s), int((r.Y+r.H+pad)*s)
 	return img.SubImage(image.Rect(x0, y0, x1, y1))
+}
+
+// livePairCode is the code of url as it shows while it lives.
+func livePairCode(url string) {
+	nui.PairCode(func() string { return url }, func() nui.PairLook { return nui.PairLive }, func() time.Time { return time.Time{} }, 300)
 }

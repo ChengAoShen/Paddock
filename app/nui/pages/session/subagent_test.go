@@ -11,7 +11,7 @@ import (
 // or said as one line; it opens to its steps and its final message.
 func TestSubAgentCardCollapsedAndOpen(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 5000)
+	tt := window(t, a.View, 1440, 5000)
 	tt.Frame()
 	for _, s := range []string{"Sub-agent · gpt-6.2-sol", "3 tool calls", "The challenge is stored without an expiry; FinishLogin never checks one."} {
 		if !tt.HasText(s) {
@@ -69,7 +69,7 @@ func TestSubAgentCardCollapsedAndOpen(t *testing.T) {
 // session; it holds no steps.
 func TestSubAgentCardOpensDelegatedSession(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 5000)
+	tt := window(t, a.View, 1440, 5000)
 	tt.Frame()
 	// A member of the team, not one of the program's sub-agents.
 	if !tt.HasText("Member · Backend") || !tt.HasText("Open") || tt.HasText("Sub-agent · Backend") {
@@ -87,14 +87,14 @@ func TestSubAgentCardOpensDelegatedSession(t *testing.T) {
 // ⌘-click on a member's card opens its conversation beside this one.
 func TestMemberCardCmdClickOpensBeside(t *testing.T) {
 	a, _ := newAppOn(t, idle, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 5000)
+	tt := window(t, a.View, 1440, 5000)
 	tt.Frame()
 	tt.Frame()
 	r, ok := tt.Find("Member · Backend")
 	if !ok {
 		t.Fatalf("no card: %q", tt.Texts())
 	}
-	tt.ClickAtWith(ui.Cmd, r.X+r.W/2, r.Y+r.H/2)
+	cmdClickAt(tt, ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	frames(tt, 3)
 	wantCols(t, a, "a-backend", "a-lead", "a-backend")
 }
@@ -107,11 +107,11 @@ func TestMemberCardCmdClickOpensBeside(t *testing.T) {
 func TestSidebarSubAgentOpensParentAtCard(t *testing.T) {
 	a, tt := colApp(t, "/session/a-backend")
 	r := navRowAt(t, tt, "Explore")
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	frames(tt, 10)
 	cs := columnsOf(a)
-	if len(cs.ids) != 2 || cs.ids[0] != "a-lead" || cs.ids[1] != "a-explore" || cs.focus != 1 {
-		t.Fatalf("columns %v focused %d, want a-lead and Explore's conversation", cs.ids, cs.focus)
+	if len(cs.ids.Peek()) != 2 || cs.ids.Peek()[0] != "a-lead" || cs.ids.Peek()[1] != "a-explore" || cs.focus != 1 {
+		t.Fatalf("columns %v focused %d, want a-lead and Explore's conversation", cs.ids.Peek(), cs.focus)
 	}
 	for _, s := range []string{"Opened by Coordinator · read-only", "Map the sign-in flow: routes, handlers, session cookies, tests. Report the files involved and where a passkey path would plug in. Do not edit anything.",
 		"Search \"signin\" in web/src", "Ran a command · Read 2 files · Searched once", "A passkey path fits beside login in handlers.go: begin and finish handlers that end in the same sessions.Create",
@@ -123,18 +123,18 @@ func TestSidebarSubAgentOpensParentAtCard(t *testing.T) {
 
 	a, tt = colApp(t, "/session/a-backend")
 	r = navRowAt(t, tt, "Explore")
-	tt.ClickAtWith(ui.Cmd, r.X+r.W/2, r.Y+r.H/2)
+	cmdClickAt(tt, ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	frames(tt, 10)
 	cs = columnsOf(a)
-	if len(cs.ids) != 3 || cs.ids[0] != "a-backend" || cs.ids[1] != "a-lead" || cs.ids[2] != "a-explore" {
-		t.Fatalf("⌘-click: columns %v", cs.ids)
+	if len(cs.ids.Peek()) != 3 || cs.ids.Peek()[0] != "a-backend" || cs.ids.Peek()[1] != "a-lead" || cs.ids.Peek()[2] != "a-explore" {
+		t.Fatalf("⌘-click: columns %v", cs.ids.Peek())
 	}
 }
 
 // On a phone a card's rows are a finger tall.
 func TestSubAgentCardPhoneRows(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", true)
-	tt := ui.NewTester(a.PhoneView("/session/a-lead"), 402, 4000)
+	tt := window(t, a.PhoneView("/session/a-lead"), 402, 4000)
 	tt.Frame()
 	r, ok := tt.Find("Sub-agent · gpt-6.2-sol")
 	if !ok {
@@ -151,22 +151,22 @@ func TestSubAgentCardPhoneRows(t *testing.T) {
 // all it did and said, no composer.
 func TestSubAgentRecordBeside(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 5000)
+	tt := window(t, a.View, 1440, 5000)
 	frames(tt, 2)
 	if err := tt.Click("Sub-agent · Explore"); err != nil { // opens in place
 		t.Fatal(err)
 	}
 	frames(tt, 2)
-	if len(columnsOf(a).ids) != 1 {
-		t.Fatalf("a plain click opened a column: %v", columnsOf(a).ids)
+	if len(columnsOf(a).ids.Peek()) != 1 {
+		t.Fatalf("a plain click opened a column: %v", columnsOf(a).ids.Peek())
 	}
 	if err := tt.Click("Open its own conversation"); err != nil {
 		t.Fatalf("%v in %q", err, tt.Texts())
 	}
 	frames(tt, 4)
 	cs := columnsOf(a)
-	if len(cs.ids) != 2 || cs.ids[0] != "a-lead" || cs.ids[1] != "a-explore" {
-		t.Fatalf("columns %v", cs.ids)
+	if len(cs.ids.Peek()) != 2 || cs.ids.Peek()[0] != "a-lead" || cs.ids.Peek()[1] != "a-explore" {
+		t.Fatalf("columns %v", cs.ids.Peek())
 	}
 	for _, s := range []string{"Opened by Coordinator · read-only", "The form posts to /auth/login. Following it to the Go side.", "Ran a command · Read 2 files · Searched once"} {
 		if !tt.HasText(s) {
@@ -197,7 +197,7 @@ func TestSubAgentRecordBeside(t *testing.T) {
 	// A column kept from before 0.0.22 (it names the parent and the
 	// card) shows the conversation too.
 	b, bm := newApp(t, "/session/a-lead", false)
-	bt := ui.NewTester(b.View, 1440, 5000)
+	bt := window(t, b.View, 1440, 5000)
 	frames(bt, 2)
 	item := ""
 	for _, it := range detail(t, bm, "a-lead").Items {

@@ -60,7 +60,7 @@ func TestColumnShots(t *testing.T) {
 		{"plan-open", "a-lead", 1440, nil, func(t *testing.T, tt *ui.Tester) {
 			for _, x := range tt.AccessAll() {
 				if strings.HasPrefix(x.Name, nui.T("Plan")+" ") {
-					tt.ClickAt(x.Bounds.X+20, x.Bounds.Y+x.Bounds.H/2)
+					tt.ClickAt(ui.Point{X: x.Bounds.X + 20, Y: x.Bounds.Y + x.Bounds.H/2})
 					return
 				}
 			}
@@ -73,7 +73,7 @@ func TestColumnShots(t *testing.T) {
 				t.Fatal(err)
 			}
 			frames(tt, 2)
-			if err := os.WriteFile(filepath.Join(dir, "menu.txt"), []byte(strings.Join(tt.Menu(), "\n")+"\n"), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "menu.txt"), []byte(strings.Join(tt.Texts(), "\n")+"\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}},
@@ -88,7 +88,7 @@ func TestColumnShots(t *testing.T) {
 			t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
 			a, _ := newApp(t, "/session/"+s.start, false)
 			a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
-			tt := ui.NewTester(a.View, s.w, 900)
+			tt := window(t, a.View, float32(s.w), 900)
 			tt.SetScale(2)
 			frames(tt, 3)
 			for _, id := range s.open {

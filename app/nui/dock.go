@@ -1,118 +1,106 @@
 package nui
 
-import "github.com/egoist/mygo/ui"
-
-// dockH is the terminal panel's height while the app runs.
-var (
-	dockH float32 = 300
-	// dockFocused: a terminal of the panel has the keyboard (as of the
-	// last frame), so ⌘W closes its tab rather than the window.
-	dockFocused bool
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	// dockH is the terminal panel's height while the app runs.
 )
+
+// dockFocused: a terminal of the panel has the keyboard, so ⌘W closes its
+// tab rather than the window.
+var dockFocused bool
 
 // DockFocused reports whether a terminal of the panel has the keyboard.
 func DockFocused() bool { return dockFocused }
 
+// dockLook is the height the panel was dragged to, for as long as the App
+// lasts.
+type dockLook struct{ h *ui.Signal[float32] }
+
 // terminalDock is the terminal panel under the page: a strip of tabs over
 // the terminal shown, its top edge dragged to resize. Minimized it is a
 // slim bar that opens it again; with no terminals it is not there.
-func (a *App) terminalDock(c *ui.Context, td TerminalDock) {
-	tabs := td.DockTabs()
-	dockFocused = false
-	if len(tabs) == 0 {
-		return
-	}
-	k := Tok(c)
-	open := td.DockOpen()
-	_, winH := c.Size()
-	h := min(max(dockH, 140), winH*0.75)
-	p := Panel(c).Shrink(0).Gap(0)
-	if open {
-		p.Height(h)
-	}
-	p.Children(func() {
-		if open {
-			// The top edge resizes.
-			grip := ui.ButtonBase(c).Height(8).Shrink(0).Cursor(ui.CursorResizeRow).Label(T("Resize the terminal panel"))
-			grip.Children(func() {
-				ui.Box(c).Width(36).Height(3).Radius(2).Margin(3, 0, 0, 0).AlignSelf(ui.Center).Background(k.Text3.Alpha(.35))
-			})
-			if _, dy, ok := grip.Dragged(); ok && dy != 0 {
-				dockH = min(max(h-dy, 140), winH*0.75)
+func (a *App) terminalDock(td TerminalDock) {
+	k := Tok()
+	size := ui.Current().Size()
+	look := StateOf(a, "dock", func() *dockLook { return &dockLook{ui.NewSignal[float32](300)} })
+	bound := func(h float32) float32 { return min(max(h, 140), size.Get().Height*0.75) }
+	active := func() string {
+		for _, t := range td.DockTabs() {
+			if t.Active && td.DockOpen() {
+				return t.ID
 			}
 		}
-		ui.Row(c).Height(34).Padding(0, 6, 0, 10).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
-			Icon(c, "terminal", 13).TextColor(k.Text3)
-			ui.Row(c).Gap(2).Grow(1).MinWidth(0).Clip().Children(func() {
-				for _, t := range tabs {
-					t := t
-					on := t.Active && open
-					tab := ui.ButtonBase(c.Key("t:"+t.ID)).Height(26).Padding(0, 4, 0, 10).Gap(4).Radius(RItem).MaxWidth(240).Label(t.Title)
-					if t.Popped {
-						tab.Tooltip(T("In its own window"))
+		return ""
+	}
+	ui.Show(func() bool { return len(td.DockTabs()) > 0 }, func() {
+		Panel().Style(s.NoShrink(true)).Children(func() {
+			ui.Show(td.DockOpen, func() {
+				// The top edge resizes.
+				var from, was float32
+				ui.ButtonBase().Style(s.Height(8), s.NoShrink(true), s.Cursor(s.CursorResizeRow)).Label(T("Resize the terminal panel")).Children(func() {
+					ui.Box().Style(s.Width(36), s.Height(3), s.Radius(2), s.Margin(3, 0, 0, 0), s.AlignSelf(s.Center), s.Background(k.Text3.Alpha(.35)))
+				}).OnPointer(func(ev ui.PointerEvent) {
+					switch ev.Kind {
+					case ui.PointerPress:
+						from, was = ev.Window.Y, bound(look.h.Peek())
+					case ui.PointerMove:
+						look.h.Set(bound(was - (ev.Window.Y - from)))
 					}
-					if on {
-						tab.Background(k.Well)
-					} else if tab.Hovered() {
-						tab.Background(k.Hover)
+				})
+			})
+			ui.Row().Style(s.Height(34), s.Padding(0, 6, 0, 10), s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				Icon("terminal", 13).Style(s.TextColor(k.Text3))
+				ui.Row().Style(s.Gap(2), s.Grow(1), s.MinWidth(0), s.Overflow(s.Clip)).Children(func() {
+					ui.For(td.DockTabs, func(t DockTab) string { return t.ID }, func(t DockTab) { dockTab(td, t, func() bool { return active() == t.ID }) })
+					ui.ButtonBase().Style(s.Width(24), s.Height(24), s.Radius(RItem), s.Align(s.Center), s.Justify(s.Center), s.TextColor(k.Text3)).Label(T("New shell")).Tooltip(T("New shell")).
+						Children(func() { Icon("plus", 12) }).OnClick(td.NewDockShell)
+				})
+				ui.Show(func() bool { return active() != "" }, func() {
+					IconBtn("open", T("Open in its own window"), 14).OnClick(func() { td.PopOutDockTab(active()) })
+				})
+				IconBtn(func() string {
+					if td.DockOpen() {
+						return "chevron.down"
 					}
-					tab.Children(func() {
-						col := k.Text2
-						if on {
-							col = k.Text
-						}
-						if t.Popped {
-							col = k.Text3
-							Icon(c, "open", 11).TextColor(k.Text3)
-						}
-						ui.Text(c, t.Title).FontSize(FSSm).TextColor(col).SingleLine().Shrink(1).MinWidth(0)
-						x := ui.ButtonBase(c).Size(18, 18).Radius(4).Center().TextColor(k.Text3).Label(T("Close")).Tooltip(T("Close"))
-						if x.Hovered() {
-							x.Background(k.Hover)
-						}
-						x.Children(func() { Icon(c, "xmark", 10) })
-						if x.Clicked() {
-							td.CloseDockTab(t.ID)
+					return "chevron.up"
+				}, func() string {
+					if td.DockOpen() {
+						return T("Minimize")
+					}
+					return T("Show terminals")
+				}, 14).OnClick(func() { td.SetDockOpen(!td.DockOpen()) })
+			})
+			ui.Show(td.DockOpen, func() {
+				// The panel's height less its grip and its strip.
+				area := ui.Column().Style(s.Height(func() float32 { return bound(look.h.Get()) - 8 - 34 - 6 - 2 }), s.Radius(8), s.Overflow(s.Clip), s.Margin(0, 6, 6, 6), s.Background(s.Hex("#18181b")))
+				ui.Watch(area.FocusWithin, func(on, _ bool) { dockFocused = on })
+				ui.OnCleanup(func() { dockFocused = false })
+				area.Children(func() {
+					ui.DynamicOn(active, func(id string) {
+						if id != "" {
+							ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() { td.DockView(id) })
 						}
 					})
-					if tab.Clicked() {
-						td.SelectDockTab(t.ID)
-					}
-				}
-				nb := ui.ButtonBase(c).Size(24, 24).Radius(RItem).Center().TextColor(k.Text3).Label(T("New shell")).Tooltip(T("New shell"))
-				nb.Children(func() { Icon(c, "plus", 12) })
-				if nb.Clicked() {
-					td.NewDockShell()
-				}
+				})
 			})
-			if open {
-				for _, t := range tabs {
-					if t.Active {
-						id := t.ID
-						if IconBtn(c, "open", T("Open in its own window"), 14).Clicked() {
-							td.PopOutDockTab(id)
-						}
-					}
-				}
-			}
-			icon, label := "chevron.down", T("Minimize")
-			if !open {
-				icon, label = "chevron.up", T("Show terminals")
-			}
-			if IconBtn(c, icon, label, 14).Clicked() {
-				td.SetDockOpen(!open)
-			}
 		})
-		if open {
-			area := ui.Column(c).Grow(1).MinHeight(0).Radius(8).Clip().Margin(0, 6, 6, 6).Background(ui.Hex("#18181b"))
-			dockFocused = area.FocusWithin()
-			area.Children(func() {
-				for _, t := range tabs {
-					if t.Active {
-						ui.Column(c.Key("v:" + t.ID)).Grow(1).MinHeight(0).Children(func() { td.DockView(c, t.ID) })
-					}
-				}
-			})
-		}
 	})
+}
+
+func dockTab(td TerminalDock, t DockTab, on func() bool) {
+	k := Tok()
+	tab := ui.ButtonBase().Style(s.Height(26), s.Padding(0, 4, 0, 10), s.Gap(4), s.Radius(RItem), s.MaxWidth(240), s.TextColor(k.Text2), s.Hover(s.Background(k.Hover)),
+		s.When(on, s.TextColor(k.Text), s.Background(k.Well), s.Hover(s.Background(k.Well)))).Label(t.Title)
+	if t.Popped {
+		tab.Tooltip(T("In its own window")).Style(s.TextColor(k.Text3))
+	}
+	tab.Children(func() {
+		if t.Popped {
+			Icon("open", 11)
+		}
+		ui.Text(t.Title).Style(s.FontSize(FSSm), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
+		ui.ButtonBase().Style(s.Width(18), s.Height(18), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.TextColor(k.Text3), s.Hover(s.Background(k.Hover))).Label(T("Close")).Tooltip(T("Close")).
+			Children(func() { Icon("xmark", 10) }).OnClick(func() { td.CloseDockTab(t.ID) })
+	}).OnClick(func() { td.SelectDockTab(t.ID) })
 }

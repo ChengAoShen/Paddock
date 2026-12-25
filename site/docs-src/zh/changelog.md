@@ -2,6 +2,57 @@
 
 Paddock 每个版本的变化，最新的在前。更新说明只有英文。下载见 [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases)。
 
+## 0.0.27 {#v0-0-27}
+
+*2026-12-24*
+
+0.0.27 rebuilds the whole interface, redesigns the phone and makes the quota pool steadier.
+
+### A new interface engine {#v0-0-27-a-new-interface-engine}
+
+- Every page on the computer and the phone runs on a new engine: long conversations are smoother, a refresh never loses your scroll position, draft or selection, and an idle window draws nothing.
+- Panels open beside the button you pressed and no longer jump. Dialog buttons, quota colors and wording are the same everywhere.
+
+### New {#v0-0-27-new}
+
+- One New button at the top right of every page: New task, New project, Use a template.
+- A new task takes a project, what to do and how: one agent, a lead with members, several versions, with an advisor, or a pipeline.
+
+### Board {#v0-0-27-board}
+
+- Folding or unfolding a project no longer rearranges the others or changes the zoom.
+- Put projects and tasks in your own order: drag their titles, or use Move earlier and Move later.
+- The needs-you mark no longer covers names, and approvals on the graph show when an action is dangerous.
+
+### Phone {#v0-0-27-phone}
+
+- The tabs are Overview, Board, Reports and Me. The plan is in Me.
+- The Board starts with the three most urgent things that need you; tap one to answer it in a sheet and go on to the next.
+- A conversation shows its full name, and what you must approve stays above the message box. Ways to send, such as Queue, are in the model and permissions line.
+
+### Quota pool {#v0-0-27-quota-pool}
+
+- An ended Claude sign-in on this machine no longer stops every Claude conversation.
+- Signing in to another account takes effect within 15 seconds. When a sign-in ends, the conversation and the Quotas page say which account it is and how to sign in again.
+- When no account in the pool can serve a request, it says why and never quietly uses the machine's own sign-in.
+- Models only some accounts may use, such as Mythos, go only to those accounts.
+- Claude models show their generation, and Claude Code can again be given GPT and other models.
+- Claude Code conversations on the pool no longer have claude.ai connectors; use Paddock's extensions instead.
+
+### Conversations and the Secretary {#v0-0-27-conversations-and-the-secretary}
+
+- Compacting a very long conversation no longer hangs.
+- A message shows as being worked on at once, so there is no need to send it twice.
+- Several messages sent to the Secretary in a row show at once and arrive in order. Plans you tell it go straight to it.
+- Renaming takes effect at once, and the computer shows what you did on the phone.
+- A pasted image opens large and sharp.
+
+### Extensions, devices and updates {#v0-0-27-extensions-devices-and-updates}
+
+- The Extensions page is redesigned, with a switch per program for each MCP server.
+- The Devices page is realigned, and online is a still green dot.
+- When a new version was installed in the background, the sidebar says so and can restart into it.
+
 ## 0.0.26 {#v0-0-26}
 
 *2026-12-23*

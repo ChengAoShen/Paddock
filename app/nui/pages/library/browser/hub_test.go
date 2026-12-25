@@ -20,6 +20,7 @@ import (
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 	"paddock/internal/browser"
 )
 
@@ -123,25 +124,20 @@ func (s *hubSource) asked() int {
 
 func hubTester(t *testing.T, src client.Source, phone bool, localBrowser ...*browser.Browser) (*nui.App, *ui.Tester) {
 	t.Helper()
-	client.SetLanguage("en", true)
-	nui.SetLang("en")
-	sb := nui.NewSourceBackend(src, nui.Platform{ShellVersion: "test", Phone: phone})
-	t.Cleanup(func() { sb.Close() })
-	a := nui.New(sb, nui.Options{Start: "/library/browser", Sync: true})
-	t.Cleanup(a.Close)
+	a, _ := nuitest.App(t, src, "en", "/library/browser", nui.Platform{ShellVersion: "test", Phone: phone})
 	if len(localBrowser) != 0 {
 		useLocalBrowser(a, localBrowser[0])
 	}
 	if phone {
-		return a, ui.NewTester(a.PhoneView("/library/browser"), 402, 874)
+		return a, nuitest.Window(t, a.PhoneView("/library/browser"), 402, 874)
 	}
-	return a, ui.NewTester(a.View, 1440, 900)
+	return a, nuitest.Window(t, a.View, 1440, 900)
 }
 
 func waitText(t *testing.T, tt *ui.Tester, want string) {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		tt.Frame()
+		tt.Advance(200 * time.Millisecond)
 		if tt.HasText(want) {
 			return
 		}
@@ -152,7 +148,7 @@ func waitText(t *testing.T, tt *ui.Tester, want string) {
 func waitFor(t *testing.T, tt *ui.Tester, what string, ok func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		tt.Frame()
+		tt.Advance(200 * time.Millisecond)
 		if ok() {
 			return
 		}
@@ -273,7 +269,7 @@ func TestHubBrowserViewer(t *testing.T) {
 	scale := 1000 / float64(pic.W)
 
 	// A click a quarter in and half down lands at 250, 250 of the tab.
-	tt.ClickAt(pic.X+pic.W/4, pic.Y+pic.H/2)
+	tt.ClickAt(ui.Point{X: pic.X + pic.W/4, Y: pic.Y + pic.H/2})
 	waitFor(t, tt, "the click", func() bool { return len(src.sent()) == 1 })
 	c := src.sent()[0]
 	if c.Type != "click" || c.Button != "left" || c.Clicks != 1 || c.X < 248 || c.X > 252 || c.Y < 248 || c.Y > 252 {
@@ -284,7 +280,7 @@ func TestHubBrowserViewer(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	tt.Key(ui.Shift, ui.KeyTab)
 	tt.Key(ui.Ctrl, ui.KeyA)
-	tt.Wheel(pic.X+pic.W/2, pic.Y+pic.H/2, 0, 30)
+	tt.Wheel(ui.Point{X: pic.X + pic.W/2, Y: pic.Y + pic.H/2}, 0, 30, false, 0)
 	waitFor(t, tt, "the keys and the wheel", func() bool { return len(src.sent()) >= 6 })
 	got := src.sent()[1:]
 	if got[0].Type != "text" || got[0].Text != "hunter2" {
@@ -319,11 +315,10 @@ func TestHubBrowserViewer(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitText(t, tt, "Open tabs")
-	time.Sleep(500 * time.Millisecond)
+	tt.Advance(500 * time.Millisecond)
 	a = src.asked()
 	for range 20 {
-		tt.Frame()
-		time.Sleep(50 * time.Millisecond)
+		tt.Advance(400 * time.Millisecond)
 	}
 	if src.asked() != a {
 		t.Fatalf("%d pictures asked for after the viewer closed", src.asked()-a)
@@ -350,11 +345,10 @@ func TestHubBrowserViewerPermissionDrops(t *testing.T) {
 	src.mu.Unlock()
 	a.Refresh()
 	waitFor(t, tt, "the viewer to close", func() bool { return !tt.HasText("All tabs") })
-	time.Sleep(500 * time.Millisecond)
+	tt.Advance(500 * time.Millisecond)
 	n = src.asked()
 	for range 10 {
-		tt.Frame()
-		time.Sleep(50 * time.Millisecond)
+		tt.Advance(400 * time.Millisecond)
 	}
 	if src.asked() != n {
 		t.Fatalf("%d pictures asked for after the permission dropped", src.asked()-n)
@@ -465,7 +459,7 @@ func TestHubViewerRealBrowser(t *testing.T) {
 		}
 		return ""
 	}
-	tt.ClickAt(pic.X+pic.W/2, pic.Y+pic.H/4)
+	tt.ClickAt(ui.Point{X: pic.X + pic.W/2, Y: pic.Y + pic.H/4})
 	tt.Type("opensesame")
 	tt.Key(0, ui.KeyEnter)
 	waitFor(t, tt, "the page to take the typing", func() bool { return title() == "sent:opensesame" })

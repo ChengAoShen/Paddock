@@ -3,8 +3,6 @@ package nui
 import (
 	"context"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 )
 
@@ -71,43 +69,27 @@ func (a *App) StopTurn(id string) {
 	a.Do(func(ctx context.Context, s client.Source) error { return s.Control(ctx, id, "cancel") }, nil)
 }
 
-// CloseItems adds the close items to a menu, in their order; icons
-// draws them as the sidebar's rows (MenuLine). Stop needs full
-// permission; Archive and Delete ask first (the node dialogs).
-func (a *App) CloseItems(m *ui.Menu, n TreeNode, icons bool) {
+// CloseItems adds the close items to a menu, in their order. Stop needs
+// full permission; Archive and Delete ask first (the node dialogs).
+func (a *App) CloseItems(m *Menu, n TreeNode) {
 	w := a.Workspace()
 	st := CloseStateOf(w, n)
-	full := Can(w, "full")
-	item := func(id, icon, label, hint string, disabled bool) *ui.MenuItem {
-		it := m.Item(label).ID(id).Disabled(disabled)
-		if hint != "" {
-			it.Tooltip(hint)
-		}
-		if icons {
-			MenuLine(it, icon, label, "")
-		}
-		return it
-	}
-	if item("stop-turn", "stop", T("Stop this turn"), T("The turn ends; its program keeps running"), !full || !st.Working).Chosen() {
-		a.StopTurn(n.ID)
-	}
+	m.Item(T("Stop this turn")).ID("stop-turn").Icon("stop").Tooltip(T("The turn ends; its program keeps running")).
+		Disabled(!Can(w, "full") || !st.Working).OnClick(func() { a.StopTurn(n.ID) })
 	// No Wake or Put to sleep: the Hub stops an idle agent's program on
 	// its own, and a message brings the conversation back.
 	if n.Archived {
-		if item("unarchive", "unarchive", T("Restore from archive"), "", false).Chosen() {
-			id := n.ID
+		m.Item(T("Restore from archive")).ID("unarchive").Icon("unarchive").OnClick(func() {
 			a.Do(func(ctx context.Context, s client.Source) error {
 				cv, ok := s.(client.WorkspaceAPI)
 				if !ok {
 					return client.ErrUnsupported
 				}
-				return cv.Archive(ctx, id, false)
+				return cv.Archive(ctx, n.ID, false)
 			}, nil)
-		}
-	} else if item("archive", "archive", T("Archive"), "", false).Chosen() {
-		a.OpenNodeDialog(n, "archive")
+		})
+	} else {
+		m.Item(T("Archive")).ID("archive").Icon("archive").OnClick(func() { a.OpenNodeDialog(n, "archive") })
 	}
-	if item("delete", "trash", T("Delete…"), "", false).Danger().Chosen() {
-		a.OpenNodeDialog(n, "delete")
-	}
+	m.Item(T("Delete…")).ID("delete").Icon("trash").Danger().OnClick(func() { a.OpenNodeDialog(n, "delete") })
 }

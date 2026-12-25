@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"paddock/internal/claudetui"
 	"paddock/internal/translate"
 )
 
@@ -270,7 +271,7 @@ func dumpRuns(t *testing.T, b *Bridge) {
 		t.Logf("run: %d MCP calls waiting, %d tool uses known", len(r.calls), len(r.uses))
 		r.mu.Unlock()
 		t.Logf("screen:\n%s", p.T.Now())
-		if f, err := os.Open(p.transcript()); err == nil {
+		if f, err := os.Open(claudetui.Transcript(p.projects, p.sid)); err == nil {
 			sc := bufio.NewScanner(f)
 			sc.Buffer(make([]byte, 1<<20), 64<<20)
 			for sc.Scan() {

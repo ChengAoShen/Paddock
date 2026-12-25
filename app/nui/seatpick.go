@@ -3,9 +3,11 @@ package nui
 import (
 	"context"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -17,8 +19,7 @@ import (
 // step's settings. The place stays (name, role, parent, children, queue,
 // goal, folder); what changes is the program and the model sitting in it.
 //
-//	ch := nui.SeatPicker(c, p, nui.Seat{Agent: d.Agent, Own: d.Models, Busy: d.Busy}, nui.SeatOpts{})
-//	nui.ApplySeat(p.App, d.Agent.ID, ch)
+//	nui.SeatPicker(p, seat, nui.SeatOpts{}, func(ch nui.SeatChange) { nui.ApplySeat(p.App, id, ch) })
 //
 // The decisions are plain functions, tested apart (seatpick_test.go):
 // SeatModels lists the model menu, SeatPickModel and SeatPickProgram say
@@ -49,6 +50,8 @@ type SeatModel struct {
 	// Fresh: a new session takes the place (said on the row, before the
 	// click); else the model is set in place.
 	Fresh bool
+	// Some is how many of the vendor's accounts may use it, when not all.
+	Some int
 }
 
 // SeatAction is what a choice does.
@@ -214,6 +217,9 @@ func (s Seat) mine(w *client.Workspace) []SeatModel {
 		m.Program = a.Program
 		if !s.Step {
 			m.Fresh = !SeatIsCurrent(a, s.Own, m.ID) && !SeatInPlace(a, s.Own, m.ID)
+		}
+		if n, of := client.ModelAccounts(w, m.ID); n > 0 && n < of {
+			m.Some = n
 		}
 		out = append(out, m)
 	}
@@ -430,16 +436,32 @@ type seatWait struct {
 	ch  SeatChange
 }
 
-var seatWaits = map[string]seatWait{}
+// seatWaits are by session id; seatWaitsN is told of each change of them.
+var (
+	seatWaits  = map[string]seatWait{}
+	seatWaitsN = ui.NewSignal(0)
+)
+
+func setSeatWait(id string, x seatWait) {
+	seatWaits[id] = x
+	seatWaitsN.Update(func(n int) int { return n + 1 })
+}
 
 // SeatWaiting is the change waiting for session id's turn to end, if any.
+// Followed in a binding.
 func SeatWaiting(id string) (SeatChange, bool) {
+	seatWaitsN.Get()
 	x, ok := seatWaits[id]
 	return x.ch, ok
 }
 
 // CancelSeatWait drops session id's waiting change.
-func CancelSeatWait(id string) { delete(seatWaits, id) }
+func CancelSeatWait(id string) {
+	if _, ok := seatWaits[id]; ok {
+		delete(seatWaits, id)
+		seatWaitsN.Update(func(n int) int { return n + 1 })
+	}
+}
 
 func init() {
 	OnWorkspace(func(a *App, w *client.Workspace) {
@@ -457,7 +479,7 @@ func init() {
 			if found && (st == client.StatusRunning || st == client.StatusStarting || st == client.StatusWaiting) {
 				continue // its turn goes on
 			}
-			delete(seatWaits, id)
+			CancelSeatWait(id)
 			if found {
 				x.ch.Now = true
 				ApplySeat(a, id, x.ch)
@@ -501,11 +523,11 @@ func ApplySeat(a *App, id string, ch SeatChange) {
 			}
 		}
 		if working {
-			seatWaits[id] = seatWait{app: a, ch: ch}
+			setSeatWait(id, seatWait{app: a, ch: ch})
 			return
 		}
 	}
-	delete(seatWaits, id)
+	CancelSeatWait(id)
 	switch ch.Action {
 	case SeatSet:
 		a.Do(func(ctx context.Context, s client.Source) error {
@@ -576,140 +598,175 @@ type SeatOpts struct {
 	Disabled    bool
 	// ModelOpen, when given, is the model menu's open state (the
 	// composer keeps its popups' state).
-	ModelOpen *bool
+	ModelOpen *ui.Signal[bool]
 }
 
-type seatUI struct {
-	open bool
-	q    string
-}
-
-// SeatPicker draws the program and the model side by side and returns
-// the change chosen this frame (SeatNothing when none). For a session
+// SeatPicker draws the program and the model of seat (followed) side by
+// side; pick runs with the change chosen, never SeatNothing. For a session
 // pass it to ApplySeat; for a step write its Program and Model.
-func SeatPicker(c *ui.Context, p *Page, s Seat, o SeatOpts) SeatChange {
-	k := Tok(c)
-	w := p.Workspace()
-	a := s.Agent
-	var ch SeatChange
-	row := ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0)
-	if o.Stack {
-		row = ui.Column(c).Gap(6).AlignItems(ui.Stretch).MinWidth(0)
+func SeatPicker(p *Page, seat func() Seat, o SeatOpts, pick func(SeatChange)) ui.Element {
+	k := Tok()
+	open := o.ModelOpen
+	if open == nil {
+		open = ui.NewSignal(false)
 	}
-	st := ui.Local(row, "seatpick", func() seatUI { return seatUI{} })
-	open := &st.open
-	if o.ModelOpen != nil {
-		open = o.ModelOpen
-	}
-	button := func(label, tip string) ui.Element {
-		b := ui.ButtonBase(c).Gap(6).MinWidth(0).Shrink(1).Label(tip).Tooltip(tip).Disabled(o.Disabled)
+	choose := seatChooser(p, seat, pick)
+	names := ui.NewMemo(func() [3]string {
+		w, s := p.Workspace(), seat()
+		prog, model := SeatNames(w, s)
+		icon := s.Agent.Icon
+		if icon == "" {
+			icon = programIcon(w, s.Agent.Program)
+		}
+		return [3]string{prog, model, icon}
+	})
+	prog, model := func() string { return names.Get()[0] }, func() string { return names.Get()[1] }
+	button := func() ui.Element {
+		b := ui.ButtonBase().Style(style.Gap(6), style.MinWidth(0), style.Shrink(1), style.FontSize(FSSm), style.Hover(style.Background(k.Hover), style.TextColor(k.Text))).Disabled(o.Disabled)
 		if o.Pill {
-			b.Height(28).Padding(0, 10).Radius(14).Border(1, k.Hairline).TextColor(k.Text2).MaxWidth(240)
+			b.Style(style.Height(28), style.Padding(0, 10), style.Radius(14), style.BorderWidth(1), style.BorderColor(k.Hairline), style.TextColor(k.Text2), style.MaxWidth(240))
 			if o.Compact {
-				b.Padding(0, 8).Gap(4)
+				b.Style(style.Padding(0, 8), style.Gap(4))
 			}
 		} else {
-			b.Height(32).Padding(0, 10).Radius(RBtn).Background(k.FieldBG).Border(1, k.FieldBorder).TextColor(k.Text)
+			b.Style(style.Height(32), style.Padding(0, 10), style.Radius(RBtn), style.Background(k.FieldBG), style.BorderWidth(1), style.BorderColor(k.FieldBorder), style.TextColor(k.Text))
 		}
 		if o.Fill {
-			b.Grow(1).Basis(0).Justify(ui.Start)
+			b.Style(style.Grow(1), style.Basis(0), style.Justify(style.Start))
 		}
 		if o.Stack {
-			b.Justify(ui.Start).MaxWidth(1e5)
-		}
-		if b.Hovered() {
-			b.Background(k.Hover).TextColor(k.Text)
+			b.Style(style.Justify(style.Start), style.MaxWidth(1e5))
 		}
 		return b
 	}
-	progName, model := SeatNames(w, s)
-	if o.Fill {
-		row.Grow(1)
+	word := func(label string) {
+		if !o.Pill {
+			ui.Text(label).Style(style.TextColor(k.Text3), style.SingleLine(true), style.NoShrink(true))
+		}
 	}
-	progIcon := a.Icon
-	if progIcon == "" {
-		progIcon = programIcon(w, a.Program)
+	name := func(text func() string) {
+		t := ui.Text(text).Style(style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+		if o.Fill || o.Stack {
+			t.Style(style.Grow(1))
+		}
+	}
+	chevron := func() { Icon("chevron.down", 11).Style(style.TextColor(k.Text3)) }
+	row := ui.Row().Style(style.Gap(6), style.Align(style.Center), style.MinWidth(0))
+	if o.Stack {
+		row.Style(style.Direction(style.Vertical), style.Align(style.Stretch))
+	}
+	if o.Fill {
+		row.Style(style.Grow(1))
 	}
 	row.Children(func() {
 		// The program: a menu of the programs installed there.
-		pb := button(progName, T("Program"))
-		pb.Children(func() {
-			if !o.Pill {
-				ui.Text(c, T("Program")).FontSize(FSSm).TextColor(k.Text3).SingleLine().Shrink(0)
+		MenuButton(button().Label(T("Program")).Tooltip(func() string {
+			if o.Compact {
+				return T("Program") + " · " + prog()
 			}
-			Logo(c, progIcon, progName, 14)
+			return T("Program")
+		}).Children(func() {
+			word(T("Program"))
+			ui.DynamicOn(func() [2]string { n := names.Get(); return [2]string{n[2], n[0]} }, func(n [2]string) { Logo(n[0], n[1], 14) })
 			if !o.Compact {
-				t := ui.Text(c, progName).FontSize(FSSm).SingleLine().Shrink(1).MinWidth(0)
-				if o.Fill || o.Stack {
-					t.Grow(1)
-				}
+				name(prog)
 			}
-			Icon(c, "chevron.down", 11).TextColor(k.Text3)
+			chevron()
+		}), func(m *Menu) {
+			SeatProgramItems(p, m, seat, pick)
 		})
-		if o.Compact {
-			pb.Tooltip(T("Program") + " · " + progName)
-		}
-		pb.PopoverMenuButton(func(m *ui.Menu) {
-			for _, pr := range SeatPrograms(w, s) {
-				it := m.Item(SeatProgramLabel(pr)).Checked(pr.ID == a.Program)
-				if it.Chosen() {
-					ch = SeatPickProgram(w, s, pr.ID)
-				}
-			}
-		}, MenuLook(c, ui.PopoverMenuButtonOptions{}))
 		// The model: what the program runs, then what needs another.
-		tip := T("Model")
-		if o.Pill {
-			tip = progName + " · " + model // the seat in full, for reading aloud
-		}
-		mb := button(model, tip)
-		if *open {
-			mb.Background(k.Hover)
-		}
-		mb.Children(func() {
-			if !o.Pill {
-				ui.Text(c, T("Model")).FontSize(FSSm).TextColor(k.Text3).SingleLine().Shrink(0)
+		tip := func() string {
+			if o.Pill {
+				return prog() + " · " + model() // the seat in full, for reading aloud
 			}
+			return T("Model")
+		}
+		mb := button().Label(tip).Tooltip(tip).Style(style.When(open, style.Background(k.Hover))).Children(func() {
+			word(T("Model"))
 			if o.Bare {
-				Icon(c, "cpu", 13)
+				Icon("cpu", 13)
 			} else {
-				t := ui.Text(c, model).FontSize(FSSm).SingleLine().Shrink(1).MinWidth(0)
-				if o.Fill || o.Stack {
-					t.Grow(1)
-				}
+				name(model)
 			}
-			Icon(c, "chevron.down", 11).TextColor(k.Text3)
-		})
-		if mb.Clicked() {
-			*open = !*open
+			chevron()
+		}).OnClick(func() { flip(open) })
+		ui.PopoverBase(mb, open, func(panel ui.Element) {
+			MenuGlass(panel).Style(style.Width(340), style.MaxHeight(480), style.Padding(6), style.Gap(2))
+			SeatMenu(p.Workspace, seat, func(m SeatModel) {
+				open.Set(false)
+				choose(SeatPickModel(seat(), m))
+			})
+		}, ui.Placement{Offset: 6, EdgeMargin: popEdge})
+	})
+	SeatWaitRow(p, seat)
+	return row
+}
+
+// seatChooser is what runs with a change chosen: pick, never with
+// SeatNothing, and what the person is told of it.
+func seatChooser(p *Page, seat func() Seat, pick func(SeatChange)) func(SeatChange) {
+	return func(ch SeatChange) {
+		s := seat()
+		switch {
+		case ch.Action == SeatNothing:
+			return
+		case ch.Action == SeatWrite:
+			if ch.Note != "" {
+				p.App.Toast(ch.Note)
+			}
 		}
-		ui.PopoverBase(c, mb, open, func(panel ui.Element) {
-			panel.Margin(6, 0, 6, 0).Width(340).MaxHeight(480).Padding(6).Gap(2)
-			MenuGlass(c, panel)
-			if m, ok := SeatMenu(c, w, s, &st.q); ok {
-				*open = false
-				ch = SeatPickModel(s, m)
-			}
+		pick(ch)
+		if (ch.Action == SeatHandoff || ch.Action == SeatSet) && seatWorking(s) {
+			// It applies when the turn ends (ApplySeat), unless now.
+			p.App.ToastAction(T("Switches when this turn ends."), T("Switch now"), func() {
+				ch.Now = true
+				ApplySeat(p.App, s.Agent.ID, ch)
+			})
+		}
+	}
+}
+
+// SeatProgramItems are the programs installed where seat runs, as a menu's
+// items.
+func SeatProgramItems(p *Page, m *Menu, seat func() Seat, pick func(SeatChange)) {
+	w, s := p.Workspace(), seat()
+	for _, pr := range SeatPrograms(w, s) {
+		m.Item(SeatProgramLabel(pr)).Checked(pr.ID == s.Agent.Program).OnClick(func() { seatChooser(p, seat, pick)(SeatPickProgram(p.Workspace(), seat(), pr.ID)) })
+	}
+}
+
+// SeatModelSheet is the model menu as a phone's sheet, while open.
+func SeatModelSheet(p *Page, open *ui.Signal[bool], seat func() Seat, pick func(SeatChange)) {
+	size := ui.Current().Size()
+	GuardDialog(open, func(backdrop, panel ui.Element, done func()) {
+		panel.Label(T("Model"))
+		PhoneSheet(backdrop, panel)
+		SheetHandle()
+		SheetHead(func() string { return T("Model") }, done)
+		ui.Column().Style(style.Padding(0, 12, 12, 12), style.Gap(4), style.MinHeight(0), style.Height(func() float32 { return size.Get().Height * .6 }), style.Shrink(1)).Children(func() {
+			SeatMenu(p.Workspace, seat, func(m SeatModel) {
+				done()
+				seatChooser(p, seat, pick)(SeatPickModel(seat(), m))
+			})
 		})
 	})
-	if ch.Action == SeatWrite && ch.Note != "" {
-		p.App.Toast(ch.Note)
-	}
-	if !s.Step && a.ID != "" {
-		if wait, ok := SeatWaiting(a.ID); ok {
-			seatWaitLine(c, p, a.ID, wait)
+}
+
+// SeatWaitRow says the change of a session's seat that waits for its turn to
+// end; nothing while none does.
+func SeatWaitRow(p *Page, seat func() Seat) {
+	ui.DynamicOn(func() SeatChange {
+		if s := seat(); !s.Step && s.Agent.ID != "" {
+			ch, _ := SeatWaiting(s.Agent.ID)
+			return ch
 		}
-	}
-	if (ch.Action == SeatHandoff || ch.Action == SeatSet) && seatWorking(s) {
-		// It applies when the turn ends (ApplySeat), unless now.
-		id := a.ID
-		ch2 := ch
-		p.App.ToastAction(T("Switches when this turn ends."), T("Switch now"), func() {
-			ch2.Now = true
-			ApplySeat(p.App, id, ch2)
-		})
-	}
-	return ch
+		return SeatChange{}
+	}, func(ch SeatChange) {
+		if ch.Action != SeatNothing {
+			seatWaitLine(p, ui.Untrack(seat).Agent.ID, ch)
+		}
+	})
 }
 
 // SeatNames are the names the picker shows for seat s: its program's and
@@ -732,39 +789,42 @@ func SeatNames(w *client.Workspace, s Seat) (prog, model string) {
 
 // seatWaitLine says what waits for the turn to end, with Switch now and
 // Cancel.
-func seatWaitLine(c *ui.Context, p *Page, id string, ch SeatChange) {
-	k := Tok(c)
-	w := p.Workspace()
-	what := SeatProgramName(w, ch.Program)
+func seatWaitLine(p *Page, id string, ch SeatChange) {
+	what := SeatProgramName(p.App.ws.Peek(), ch.Program)
 	if ch.Model != "" {
 		what += " · " + client.ModelLabel(nil, ch.Model)
 	}
-	ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-		ui.Text(c, T("After this turn: {0}", what)).FontSize(FSXs).TextColor(k.Text3).SingleLine().Shrink(1).MinWidth(0)
-		if Btn(c, T("Switch now"), "", BtnGhost, BtnXs).Clicked() {
+	btn := func(label string) ui.Element {
+		b := Btn(label, "", BtnGhost, BtnXs)
+		if p.Phone {
+			b.Style(style.Height(PhoneTap))
+		}
+		return b
+	}
+	ui.Row().Style(style.Gap(6), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+		Faint(T("After this turn: {0}", what)).Style(style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+		btn(T("Switch now")).OnClick(func() {
 			ch.Now = true
 			ApplySeat(p.App, id, ch)
-		}
-		if Btn(c, T("Cancel"), "", BtnGhost, BtnXs).Clicked() {
-			CancelSeatWait(id)
-		}
+		})
+		btn(T("Cancel")).OnClick(func() { CancelSeatWait(id) })
 	})
 }
 
-// SeatMenu is the model menu's content; it reports the row chosen.
-func SeatMenu(c *ui.Context, w *client.Workspace, s Seat, query *string) (SeatModel, bool) {
-	k := Tok(c)
+// seatRow is a row of the model menu: a group's head, or a model.
+type seatRow struct {
+	Key, Head, Right string
+	SeatModel
+	Icon2, Line string // its icon's key; the small line under it
+	On, Pooled  bool
+}
+
+// seatRows are the menu's rows for the query q: what the program runs, by
+// vendor (its own first, the pools after), each with its quota left; then
+// what needs another program, under a quiet label. One list: Claude Code
+// and Codex reach every model through the pool (0.0.23).
+func seatRows(w *client.Workspace, s Seat, q string) []seatRow {
 	a := s.Agent
-	var chosen SeatModel
-	picked := false
-	all := SeatModels(w, s)
-	ui.Row(c).Height(32).Padding(0, 8).Gap(6).Radius(RBtn).Background(k.Well).Shrink(0).Children(func() {
-		Icon(c, "search", 13).TextColor(k.Text3)
-		ui.TextInputBase(c, query).Grow(1).FontSize(FSSm).Placeholder(T("Search models")).AutoFocus().Label(T("Search models"))
-	})
-	q := strings.ToLower(strings.TrimSpace(*query))
-	// What the program runs, by vendor (its own first, the pools after),
-	// each vendor's quota left; then the others under a quiet label.
 	type group struct {
 		key   string
 		items []SeatModel
@@ -772,7 +832,7 @@ func SeatMenu(c *ui.Context, w *client.Workspace, s Seat, query *string) (SeatMo
 	var groups []*group
 	byKey := map[string]*group{}
 	var other []SeatModel
-	for _, m := range all {
+	for _, m := range SeatModels(w, s) {
 		if !seatMatch(q, m.Name, m.ID, client.ModelLabel(nil, m.ID), seatVendor(w, m.Icon), SeatProgramName(w, m.Program)) {
 			continue
 		}
@@ -813,119 +873,110 @@ func SeatMenu(c *ui.Context, w *client.Workspace, s Seat, query *string) (SeatMo
 		return 1
 	}
 	sort.SliceStable(groups, func(i, j int) bool { return rank(groups[i]) < rank(groups[j]) })
-	// One list: Claude Code and Codex reach every model through the pool
-	// (0.0.23); the 0.0.22 split into own (direct) and via gateway is gone.
-	split := false
-	viaGateway := func(g *group) bool {
-		return split && len(g.items) > 0 && (g.items[0].Pool || client.Borrowed(a.Program, g.items[0].ID))
-	}
-	if split {
-		sort.SliceStable(groups, func(i, j int) bool { return !viaGateway(groups[i]) && viaGateway(groups[j]) })
-	}
-	row := func(key string, m SeatModel) {
-		on := !m.Other && SeatIsCurrent(a, s.Own, m.ID)
-		b := ui.ButtonBase(c.Key(key)).MinHeight(32).Padding(0, 10, 0, 6).Gap(8).Radius(RBtn).Justify(ui.Start).Label(m.Name)
-		if b.Hovered() {
-			b.Background(k.Hover)
+	var rows []seatRow
+	add := func(key string, m SeatModel) {
+		r := seatRow{Key: key, SeatModel: m, On: !m.Other && SeatIsCurrent(a, s.Own, m.ID), Pooled: m.Pool || client.PoolRef(m.Program, m.ID)}
+		switch {
+		case m.Other:
+			r.Icon2 = programIcon(w, m.Program)
+		case !m.Pool:
+			r.Icon2 = m.Icon
 		}
-		if b.Clicked() {
-			chosen, picked = m, true
+		if m.Hint != "" {
+			r.Line = T(m.Hint)
 		}
-		b.Children(func() {
-			ui.Box(c).Width(16).Shrink(0).TextColor(k.AccentInk).Children(func() {
-				if on {
-					Icon(c, "check", 13)
-				}
-			})
-			switch {
-			case m.Other:
-				Logo(c, programIcon(w, m.Program), "", 14)
-			case m.Pool:
-				Icon(c, "people", 14)
-			default:
-				Logo(c, m.Icon, "", 14)
-			}
-			hint := ""
-			if m.Hint != "" {
-				hint = T(m.Hint)
-			}
-			if m.Fresh {
-				hint = seatFreshHint(w, m.Program, a.Program)
-			}
-			var t ui.Element
-			if hint != "" {
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-					t = ui.Text(c, m.Name).FontSize(FS).TextColor(k.Text).SingleLine()
-					ui.Text(c, hint).FontSize(FS2xs).TextColor(k.Text3).SingleLine()
-				})
-			} else {
-				t = ui.Text(c, m.Name).FontSize(FS).TextColor(k.Text).SingleLine().Grow(1).Shrink(1)
-			}
-			if on {
-				t.FontWeight(600)
-			}
-			src, fg, bg := T("Subscription"), k.Text3, k.Well
-			switch {
-			case split && !m.Other && (m.Pool || client.Borrowed(m.Program, m.ID)):
-				src, fg, bg = T("Quota pool"), k.AccentInk, k.AccentSoft
-			case split && !m.Other:
-				src = T("Own sign-in")
-			case m.Pool || client.PoolRef(m.Program, m.ID):
-				src, fg, bg = T("Pool"), k.AccentInk, k.AccentSoft
-			}
-			ui.Text(c, src).FontSize(FS2xs).TextColor(fg).Padding(1, 6).Radius(6).Background(bg).Shrink(0)
-		})
+		if m.Fresh {
+			r.Line = seatFreshHint(w, m.Program, a.Program)
+		}
+		rows = append(rows, r)
 	}
-	head := func(key, label, right string) {
-		ui.Row(c.Key("h:"+key)).Padding(8, 10, 4, 10).Children(func() {
-			ui.Text(c, label).FontSize(FSXs).FontWeight(600).TextColor(k.Text3).Grow(1)
-			if right != "" {
-				ui.Text(c, right).FontSize(FSXs).TextColor(k.Text3)
-			}
-		})
+	for _, g := range groups {
+		head := seatRow{Key: "h:" + g.key, Head: seatVendor(w, g.key)}
+		switch g.key {
+		case "group":
+			head.Head = T("Pools")
+		case "automatic":
+			head.Head = T("Automatic")
+		default:
+			head.Right = seatQuota(w, g.key)
+		}
+		rows = append(rows, head)
+		for _, m := range g.items {
+			add(g.key+"/"+m.ID, m)
+		}
 	}
-	section := func(key, label string) {
-		ui.Row(c.Key("s:"+key)).Padding(10, 10, 2, 10).Children(func() {
-			ui.Text(c, label).FontSize(FS2xs).FontWeight(700).TextColor(k.Text2)
-		})
+	if len(other) > 0 {
+		rows = append(rows, seatRow{Key: "h:other-programs", Head: T("Needs another program")})
+		for _, m := range other {
+			add("o/"+m.Program+"/"+m.ID, m)
+		}
 	}
-	Scroll(c).Shrink(1).Children(func() {
-		ownShown, gwShown := false, false
-		for _, g := range groups {
-			if split && !viaGateway(g) && !ownShown {
-				ownShown = true
-				section("own", T("Its own models"))
-			}
-			if split && viaGateway(g) && !gwShown {
-				gwShown = true
-				section("gateway", T("Other vendors' models (quota pool)"))
-			}
-			right := ""
-			if g.key != "group" && g.key != "automatic" {
-				right = seatQuota(w, g.key)
-			}
-			label := seatVendor(w, g.key)
-			if g.key == "group" {
-				label = T("Pools")
-			} else if g.key == "automatic" {
-				label = T("Automatic")
-			}
-			head(g.key, label, right)
-			for _, m := range g.items {
-				row(g.key+"/"+m.ID, m)
-			}
+	return rows
+}
+
+// SeatMenu is the model menu's content: a search box over the rows; pick
+// runs with the one chosen.
+func SeatMenu(ws func() *client.Workspace, seat func() Seat, pick func(SeatModel)) {
+	k := Tok()
+	query := ui.NewSignal("")
+	// A finger's sizes on a phone, whose keyboard waits to be asked for.
+	phone := ui.Untrack(PhoneWidth())
+	h, fs := float32(32), float32(FSSm)
+	if phone {
+		h, fs = PhoneTap, 15
+	}
+	ui.Row().Style(style.Height(h), style.Padding(0, 8), style.Gap(6), style.Radius(RBtn), style.Background(k.Well), style.NoShrink(true)).Children(func() {
+		Icon("search", 13).Style(style.TextColor(k.Text3))
+		in := ui.TextInputBase(query).Placeholder(T("Search models"))
+		if !phone {
+			in.AutoFocus()
 		}
-		if len(other) > 0 {
-			head("other-programs", T("Needs another program"), "")
-			for _, m := range other {
-				row("o/"+m.Program+"/"+m.ID, m)
-			}
-		}
-		if len(groups) == 0 && len(other) == 0 {
-			ui.Text(c, T("No matches")).FontSize(FSSm).TextColor(k.Text3).Padding(10)
-		}
+		in.Style(style.Grow(1), style.FontSize(fs), style.CaretColor(k.Accent)).Label(T("Search models"))
 	})
-	return chosen, picked
+	rows := ui.NewMemoFunc(func() []seatRow { return seatRows(ws(), seat(), strings.ToLower(strings.TrimSpace(query.Get()))) }, slices.Equal[[]seatRow])
+	Scroll().Style(style.Shrink(1), style.MinHeight(0)).Children(func() {
+		ui.For(rows, func(r seatRow) string { return r.Key }, func(r seatRow) {
+			if r.Head != "" {
+				ui.Row().Style(style.Padding(8, 10, 4, 10), style.FontSize(FSXs), style.TextColor(k.Text3)).Children(func() {
+					ui.Text(r.Head).Style(style.FontWeight(600), style.Grow(1))
+					ui.Text(r.Right)
+				})
+				return
+			}
+			ui.ButtonBase().Style(listRow, style.When(phone, style.MinHeight(PhoneTap), style.FontSize(fs)), style.When(r.On, style.FontWeight(600))).Label(r.Name).Children(func() {
+				ui.Box().Style(style.Width(16), style.NoShrink(true), style.TextColor(k.AccentInk)).Children(func() {
+					if r.On {
+						Icon("check", 13)
+					}
+				})
+				if r.Pool && !r.Other {
+					Icon("people", 14)
+				} else {
+					Logo(r.Icon2, "", 14)
+				}
+				ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(func() {
+					ui.Text(r.Name).Style(style.SingleLine(true))
+					if r.Line != "" {
+						ui.Text(r.Line).Style(style.FontSize(FS2xs), style.FontWeight(400), style.TextColor(k.Text3), style.SingleLine(true))
+					}
+				})
+				from, fg, bg := T("Subscription"), k.Text3, k.Well
+				if r.Pooled {
+					from, fg, bg = T("Pool"), k.AccentInk, k.AccentSoft
+				}
+				switch {
+				case r.Some == 1:
+					from = T("1 account has it")
+				case r.Some > 1:
+					from = T("{0} accounts have it", r.Some)
+				}
+				ui.Text(from).Style(style.FontSize(FS2xs), style.FontWeight(400), style.TextColor(fg), style.Padding(1, 6), style.Radius(6), style.Background(bg), style.NoShrink(true))
+			}).OnClick(func() { pick(r.SeatModel) })
+		})
+		ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
+			ui.Text(T("No matches")).Style(style.FontSize(FSSm), style.TextColor(k.Text3), style.Padding(10))
+		})
+	})
 }
 
 // seatMatch reports whether every word of the query q starts a word of

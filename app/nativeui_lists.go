@@ -166,16 +166,15 @@ func (nuiBackend) AvailableShellVersion() (v string) {
 	return updater.AvailableVersion()
 }
 
-// SetInboxBadge shows how many sessions need the person on the phone's
-// Conversations tab.
-func (nuiBackend) SetInboxBadge(n int) {
+// SetTabBadge shows a number on a tab of the phone's.
+func (nuiBackend) SetTabBadge(id string, n int) {
 	if phone != nil {
-		phone.setInboxBadge(n)
+		phone.setBadge(id, n)
 	}
 }
 
 var (
-	_ nui.InboxBadger     = nuiBackend{}
+	_ nui.TabBadger       = nuiBackend{}
 	_ nui.WebViews        = nuiBackend{}
 	_ nui.FileSaver       = nuiBackend{}
 	_ nui.UIState         = nuiBackend{}

@@ -2,25 +2,19 @@ package home
 
 import (
 	"testing"
+
+	"paddock/app/nui/nuitest"
 )
 
 // An approval in the Overview's "Needs you" opens the card that answers
 // it on the board and in the conversation (approvals.Item), over the
-// widget: the same card everywhere.
+// widget: the same card everywhere; a refresh leaves it open.
 func TestNeedsWidgetOpensTheApprovalCard(t *testing.T) {
-	_, _, tt := botOnHome(t)
-	if tt.HasText("Allow once") {
-		t.Fatal("a card shows before the row is pressed")
-	}
-	if err := tt.Click("rm -rf internal/auth/testdata/legacy"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	for range 3 {
-		tt.Frame()
-	}
-	for _, s := range []string{"Allow once", "Deny"} {
-		if !tt.HasText(s) {
-			t.Errorf("no %q in the card: %q", s, tt.Texts())
-		}
-	}
+	a, _, tt := botOnHome(t)
+	nuitest.Gone(t, tt, "Allow once")
+	nuitest.Click(t, tt, "rm -rf internal/auth/testdata/legacy")
+	nuitest.Want(t, tt, "Allow once", "Deny")
+	a.Refresh()
+	nuitest.Settle(tt)
+	nuitest.Want(t, tt, "Allow once")
 }

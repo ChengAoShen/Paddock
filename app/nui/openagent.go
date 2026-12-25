@@ -58,5 +58,6 @@ func OpenTarget(a *App, ag client.Agent) string {
 	return ag.ID
 }
 
-// CmdClick says whether el's click held ⌘: OpenAgent's beside.
-func CmdClick(el ui.Element) bool { return el.ClickModifiers()&ui.Cmd != 0 }
+// CmdClick says whether the click being handled held ⌘: OpenAgent's
+// beside. Call it in an OnClick.
+func CmdClick() bool { return ui.Current().Modifiers()&ui.Cmd != 0 }

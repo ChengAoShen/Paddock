@@ -5,7 +5,10 @@ go 1.27.4
 require (
 	github.com/ebitengine/purego v0.11.1
 	github.com/egoist/mygo v0.11.2-0.20261204000232-e577a4d76f94
+	github.com/liyue201/goqr v0.0.0-20200803022322-df443203d4ea
+	github.com/makiuchi-d/gozxing v0.1.1
 	golang.org/x/image v0.46.0
+	golang.org/x/sys v0.50.0
 	paddock v0.0.0
 	rsc.io/qr v0.2.0
 )
@@ -22,8 +25,6 @@ require (
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/klauspost/compress v1.20.5 // indirect
-	github.com/liyue201/goqr v0.0.0-20200803022322-df443203d4ea // indirect
-	github.com/makiuchi-d/gozxing v0.1.1 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
@@ -32,7 +33,6 @@ require (
 	go.digitalxero.dev/rpm v0.3.4 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/xerrors v0.0.0-20200804184101-5ec99f83aff1 // indirect
 	modernc.org/libc v1.80.1 // indirect
@@ -45,4 +45,4 @@ replace paddock => ../
 
 tool github.com/egoist/mygo/cmd/mygo
 
-replace github.com/egoist/mygo => github.com/ChengAoShen/mygo v0.11.2-0.20261223202245-4f3089aef2f1
+replace github.com/egoist/mygo => github.com/ChengAoShen/mygo v1.0.0-beta.14.0.20261225011056-ffc4db6f4269

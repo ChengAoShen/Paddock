@@ -3,8 +3,6 @@ package session
 import (
 	"strings"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func TestLinkLocalImages(t *testing.T) {
@@ -25,7 +23,7 @@ func TestLinkLocalImages(t *testing.T) {
 // picture follows it and opens in the viewer.
 func TestMessageImageShownAfterMessage(t *testing.T) {
 	a, _ := newApp(t, "/session/a-frontend", false)
-	tt := ui.NewTester(a.View, 1440, 1500)
+	tt := window(t, a.View, 1440, 1500)
 	tt.Frame()
 	found := false
 	for _, s := range tt.Texts() {
@@ -43,15 +41,15 @@ func TestMessageImageShownAfterMessage(t *testing.T) {
 		t.Fatalf("no picture: %v", err)
 	}
 	tt.Frame()
-	if got := a.Router.Path(); got != "/session/a-frontend" || pageStateOf(a).states["a-frontend"].viewer.Ref != "dlv:d-shot" {
-		t.Fatalf("inline click changed route or missed the viewer: %q, %q", got, pageStateOf(a).states["a-frontend"].viewer.Ref)
+	if got := a.Router.Path(); got != "/session/a-frontend" || pageStateOf(a).states["a-frontend"].viewer.Ref() != "dlv:d-shot" {
+		t.Fatalf("inline click changed route or missed the viewer: %q, %q", got, pageStateOf(a).states["a-frontend"].viewer.Ref())
 	}
 	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Open in Deliverables"); err != nil {
-		t.Fatalf("%v in %q", err, tt.Menu())
+	if err := tt.Click("Open in Deliverables"); err != nil {
+		t.Fatalf("%v in %q", err, tt.Texts())
 	}
 	tt.Frame()
 	if got := a.Router.Path(); got != "/deliverables/d-shot" {

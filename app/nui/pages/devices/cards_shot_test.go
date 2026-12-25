@@ -3,7 +3,6 @@ package devices
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -42,61 +41,33 @@ func (e everyState) Workspace(ctx context.Context) (*client.Workspace, error) {
 	return &cp, err
 }
 
-// Pictures of the machine cards in every state, zh and en, light and
-// dark, wide, narrow and on a phone:
-// DEVICES_SHOTS=dir go test ./nui/pages/devices -run TestMachineCardShots.
+// Pictures of the machine cards in every state, zh and en, light and dark,
+// wide, narrow and on a phone: DEVICES_SHOTS=dir.
 func TestMachineCardShots(t *testing.T) {
 	dir := os.Getenv("DEVICES_SHOTS")
 	if dir == "" {
 		t.Skip("DEVICES_SHOTS not set")
 	}
-	defer func() {
-		nui.SetLang("en")
-		client.SetLanguage("en", true)
-	}()
-	for _, lang := range []string{"zh", "en"} {
-		for _, dark := range []bool{false, true} {
-			for _, w := range []int{1440, 1000, 402} {
-				if lang == "en" && (dark || w == 1000) {
-					continue
-				}
-				nui.SetLang(lang)
-				client.SetLanguage(lang, lang == "en")
-				phone := w == 402
-				b := nui.NewSourceBackend(everyState{sample.New(false)}, nui.Platform{Sample: true, Phone: phone, ShellVersion: "test"})
-				a := nui.New(b, nui.Options{Start: "/devices?area=machines", Sync: true})
-				a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
-				view := a.View
-				h := 1100
-				if phone {
-					view, h = a.PhoneView("/devices"), 1400
-				}
-				tt := ui.NewTesterWith(view, w, h, ui.TesterOptions{Dark: dark})
-				for range 4 {
-					tt.Frame()
-				}
-				name := "machines-" + lang + "-" + strconv.Itoa(w)
-				if dark {
-					name += "-dark"
-				}
-				tt.SetScale(2)
-				tt.Frame()
-				nuitest.SavePNG(t, filepath.Join(dir, name+".png"), tt.Image())
-				if !dark {
-					// The Hub's card unfolded: its programs and versions.
-					tt.SetScale(1)
-					tt.Frame()
-					if err := tt.Click(nui.T("{0} in all", 12)); err != nil {
-						t.Fatal(err)
-					}
-					tt.Frame()
-					tt.SetScale(2)
-					tt.Frame()
-					nuitest.SavePNG(t, filepath.Join(dir, name+"-open.png"), tt.Image())
-				}
-				a.Close()
-				b.Close()
-			}
+	for _, c := range []struct {
+		lang string
+		dark bool
+		w, h float32
+	}{{"zh", false, 1440, 1100}, {"zh", true, 1440, 1100}, {"zh", false, 1000, 1100}, {"zh", false, 402, 2000}, {"en", false, 1440, 1100}} {
+		phone := c.w == 402
+		a, _ := nuitest.App(t, everyState{sample.New(false)}, c.lang, "/devices", nui.Platform{Sample: true, Phone: phone, ShellVersion: "test"})
+		view := a.View
+		if phone {
+			view = a.PhoneView("/devices")
 		}
+		tt := nuitest.Window(t, view, c.w, c.h, ui.TesterOptions{Dark: c.dark})
+		name := "machines-" + c.lang + "-" + strconv.Itoa(int(c.w))
+		if c.dark {
+			nuitest.Shot(t, tt, dir, name+"-dark")
+			continue
+		}
+		nuitest.Shot(t, tt, dir, name)
+		// The Hub's card unfolded: its programs and versions.
+		nuitest.Click(t, tt, nui.T("{0} in all", 12))
+		nuitest.Shot(t, tt, dir, name+"-open")
 	}
 }

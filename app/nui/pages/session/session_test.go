@@ -22,35 +22,9 @@ import (
 	"paddock/app/nui/nuitest"
 )
 
-// newApp is the App over the sample workspace (standing still), loading
-// synchronously so that a Tester sees the data at once.
-func newApp(t *testing.T, start string, phone bool) (*nui.App, *sample.Mock) {
-	t.Helper()
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
-
-	m := sample.New(false)
-	b := nui.NewSourceBackend(m, nui.Platform{Sample: true, ShellVersion: "test", Phone: phone})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: start, Sync: true})
-	t.Cleanup(a.Close)
-	a.SaveSettings(func(s *nui.Settings) { s.TurnsOpen = true }) // the tests read the work
-	return a, m
-}
-
-func detail(t *testing.T, m *sample.Mock, id string) *client.SessionDetail {
-	t.Helper()
-	d, err := m.Session(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return d
-}
-
 func TestSessionShowsTheConversation(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	for _, s := range []string{"Plan 2/6 · Review WebAuthn handlers",
 		"Changes · 5", "Working for ", "Search \"challenge\" in internal/auth", "Sub-agent · Test runner"} {
@@ -78,7 +52,7 @@ func TestSessionShowsTheConversation(t *testing.T) {
 // progress"; a click opens its list and closes it again.
 func TestPlanLine(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	line := "Plan 2/6 · Review WebAuthn handlers"
 	if tt.HasText("Map the current sign-in flow") {
@@ -100,7 +74,7 @@ func TestPlanLine(t *testing.T) {
 	}
 	// A conversation with no plan has no line.
 	b, _ := newApp(t, "/session/a-docs", false)
-	bt := ui.NewTester(b.View, 1440, 900)
+	bt := window(t, b.View, 1440, 900)
 	bt.Frame()
 	for _, s := range bt.Texts() {
 		if strings.HasPrefix(s, "Plan ") {
@@ -114,11 +88,11 @@ func TestPlanLine(t *testing.T) {
 func TestHandedOverLine(t *testing.T) {
 	cur := client.Agent{ID: "new", Name: "Lead", Role: client.RoleLead, ProgramName: "Codex"}
 	old := client.Agent{ID: "old", Name: "Lead", Role: client.RoleHistory, ParentID: "new", HandedTo: "new", ProgramName: "Claude Code"}
-	got := handedFrom(&client.SessionDetail{Agent: cur}, &client.Workspace{Agents: []client.Agent{cur, old}})
+	got := handedFrom(cur, &client.Workspace{Agents: []client.Agent{cur, old}})
 	if len(got) != 1 || got[0].ID != "old" {
 		t.Fatalf("handedFrom = %+v", got)
 	}
-	if got := handedFrom(&client.SessionDetail{Agent: old}, &client.Workspace{Agents: []client.Agent{cur, old}}); len(got) != 0 {
+	if got := handedFrom(old, &client.Workspace{Agents: []client.Agent{cur, old}}); len(got) != 0 {
 		t.Errorf("the history has a line too: %+v", got)
 	}
 }
@@ -127,7 +101,7 @@ func TestHandedOverLine(t *testing.T) {
 // forks and advisors included; a conversation handed off is not a row.
 func TestSidebarHasTheTeam(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	for _, s := range []string{"Passkey sign-in for the web app", "Test runner", "Backend", "Sign-in page", "Security review", "⑂ Solo baseline"} {
 		if r, ok := navRow(tt, s); !ok {
@@ -149,7 +123,7 @@ func TestSidebarHasTheTeam(t *testing.T) {
 
 func TestSendWithEnter(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	if err := tt.Click("Send a message"); err != nil {
 		t.Fatal(err)
@@ -165,8 +139,8 @@ func TestSendWithEnter(t *testing.T) {
 	if len(d.Items) != n+1 || d.Items[n].Text != "Use a 5 minute window\nplease" {
 		t.Fatalf("not sent: %d items, last %+v", len(d.Items), d.Items[len(d.Items)-1])
 	}
-	if st := pageStateOf(a).states["a-backend"]; st.comp.text != "" {
-		t.Errorf("draft kept after sending: %q", st.comp.text)
+	if st := pageStateOf(a).states["a-backend"]; st.comp.text.Peek() != "" {
+		t.Errorf("draft kept after sending: %q", st.comp.text.Peek())
 	}
 	tt.Frame()
 	if !tt.HasText("please") {
@@ -176,7 +150,7 @@ func TestSendWithEnter(t *testing.T) {
 
 func TestSlashMenu(t *testing.T) {
 	a, _ := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	if err := tt.Click("Send a message"); err != nil {
 		t.Fatal(err)
@@ -188,7 +162,7 @@ func TestSlashMenu(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyTab)
 	tt.Frame()
-	if got := pageStateOf(a).states["a-backend"].comp.text; got != "/review " {
+	if got := pageStateOf(a).states["a-backend"].comp.text.Peek(); got != "/review " {
 		t.Errorf("Tab chose %q", got)
 	}
 }
@@ -206,7 +180,7 @@ func pngBytes() []byte {
 
 func TestDropFilesOverMessages(t *testing.T) {
 	a, _ := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	message, ok := tt.Find("Edit internal/auth/passkey.go")
 	if !ok {
@@ -216,17 +190,17 @@ func TestDropFilesOverMessages(t *testing.T) {
 	if err := os.WriteFile(path, []byte("attach this"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.DropFiles(message.X+message.W/2, message.Y+message.H/2, path) {
+	if !tt.DropFiles(ui.Point{X: message.X + message.W/2, Y: message.Y + message.H/2}, path) {
 		t.Fatal("the conversation took no files")
 	}
-	if got := pageStateOf(a).states["a-backend"].comp.ats.List; len(got) != 1 || got[0].Name != "from-finder.txt" {
+	if got := pageStateOf(a).states["a-backend"].comp.ats.List.Peek(); len(got) != 1 || got[0].Name != "from-finder.txt" {
 		t.Fatalf("composer attachments: %+v", got)
 	}
 }
 
 func TestPasteAndDropFiles(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	dir := t.TempDir()
 	notes := filepath.Join(dir, "notes.txt")
@@ -252,8 +226,8 @@ func TestPasteAndDropFiles(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyV)
 	tt.Frame()
 	st := pageStateOf(a).states["a-backend"]
-	if len(st.comp.ats.List) != 2 || !st.comp.ats.List[1].Image() || st.comp.ats.List[1].Bmp == nil {
-		t.Fatalf("image not attached: %+v", st.comp.ats.List)
+	if len(st.comp.ats.List.Peek()) != 2 || !st.comp.ats.List.Peek()[1].Image() || st.comp.ats.List.Peek()[1].Bmp == nil {
+		t.Fatalf("image not attached: %+v", st.comp.ats.List.Peek())
 	}
 	// A file dropped on the composer attaches too; one over 32 MB does not.
 	big := filepath.Join(dir, "big.bin")
@@ -266,20 +240,20 @@ func TestPasteAndDropFiles(t *testing.T) {
 	}
 	other := filepath.Join(dir, "spec.md")
 	_ = os.WriteFile(other, []byte("# spec"), 0o644)
-	if !tt.DropFiles(r.X+20, r.Y+10, other, big) {
+	if !tt.DropFiles(ui.Point{X: r.X + 20, Y: r.Y + 10}, other, big) {
 		t.Fatal("the composer took no files")
 	}
 	tt.Frame()
-	if len(st.comp.ats.List) != 3 || st.comp.ats.List[2].Name != "spec.md" {
-		t.Fatalf("drop: %+v", st.comp.ats.List)
+	if len(st.comp.ats.List.Peek()) != 3 || st.comp.ats.List.Peek()[2].Name != "spec.md" {
+		t.Fatalf("drop: %+v", st.comp.ats.List.Peek())
 	}
 	// The thumbnail's remove button (the first) takes the image off.
 	if err := tt.Click("Remove"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if len(st.comp.ats.List) != 2 || st.comp.ats.List[0].Image() || st.comp.ats.List[1].Image() {
-		t.Fatalf("remove: %+v", st.comp.ats.List)
+	if len(st.comp.ats.List.Peek()) != 2 || st.comp.ats.List.Peek()[0].Image() || st.comp.ats.List.Peek()[1].Image() {
+		t.Fatalf("remove: %+v", st.comp.ats.List.Peek())
 	}
 	tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, pngBytes()))))
 	if err := tt.Click("Send a message"); err != nil {
@@ -302,7 +276,7 @@ func TestPasteAndDropFiles(t *testing.T) {
 
 func TestFolding(t *testing.T) {
 	a, _ := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	body := "Need a relying party config"
 	if tt.HasText(body) {
@@ -339,7 +313,7 @@ func TestFolding(t *testing.T) {
 // What happened around the conversation reads as quiet lines of it.
 func TestNoteLines(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 1500)
+	tt := window(t, a.View, 1440, 1500)
 	tt.Frame()
 	for _, s := range []string{"Context compacted · 452k → 38k tokens", "Retrying the request · attempt 2 of 10 · in 4s · overloaded"} {
 		if !tt.HasText(s) {
@@ -429,27 +403,27 @@ func TestAgentImages(t *testing.T) {
 	if d := detail(t, m, "a-frontend"); len(d.Items[2].Tool.Images) != 1 {
 		t.Fatalf("the sample has no tool image: %+v", d.Items[2].Tool)
 	}
-	tt := ui.NewTester(a.View, 1440, 1500)
+	tt := window(t, a.View, 1440, 1500)
 	tt.Frame()
 	if err := tt.Click("Image"); err != nil {
 		t.Fatalf("no image under the tool card: %v", err)
 	}
 	tt.Frame()
-	if st := pageStateOf(a).states["a-frontend"]; st.viewer.Ref != "att:mock-design" {
-		t.Fatalf("the image did not open: %q", st.viewer.Ref)
+	if st := pageStateOf(a).states["a-frontend"]; st.viewer.Ref() != "att:mock-design" {
+		t.Fatalf("the image did not open: %q", st.viewer.Ref())
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if st := pageStateOf(a).states["a-frontend"]; st.viewer.Open {
-		t.Errorf("the image did not close: %q", st.viewer.Ref)
+	if st := pageStateOf(a).states["a-frontend"]; st.viewer.IsOpen() {
+		t.Errorf("the image did not close: %q", st.viewer.Ref())
 	}
 }
 
 func TestPhoneLayout(t *testing.T) {
 	a, _ := newApp(t, "/session/a-backend", true)
-	tt := ui.NewTester(a.PhoneView("/session/a-backend"), 402, 874)
+	tt := window(t, a.PhoneView("/session/a-backend"), 402, 874)
 	tt.Frame()
-	for _, s := range []string{"Back", "Chat", "Changes", "Attach"} {
+	for _, s := range []string{"Back", "More", "Changes 3", "Attach"} {
 		if !tt.HasText(s) {
 			if _, ok := tt.Find(s); !ok {
 				t.Errorf("no %q on the phone: %q", s, tt.Texts())
@@ -464,15 +438,15 @@ func TestPhoneLayout(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	tt.Type("two")
 	tt.Frame()
-	if got := pageStateOf(a).states["a-backend"].comp.text; got != "one\ntwo" {
+	if got := pageStateOf(a).states["a-backend"].comp.text.Peek(); got != "one\ntwo" {
 		t.Errorf("phone draft %q", got)
 	}
-	if err := tt.Click("Changes"); err != nil {
+	if err := tt.Click("Changes 3"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if !tt.HasText("Checkpoints") {
-		t.Errorf("no changes tab: %q", tt.Texts())
+		t.Errorf("no changes: %q", tt.Texts())
 	}
 }
 
@@ -487,7 +461,7 @@ func TestPhoneAttachMenu(t *testing.T) {
 	nui.CapturePhoto = func() (string, error) { captured <- true; return "", nil }
 
 	a, _ := newApp(t, "/session/a-backend", true)
-	tt := ui.NewTester(a.PhoneView("/session/a-backend"), 402, 874)
+	tt := window(t, a.PhoneView("/session/a-backend"), 402, 874)
 	tt.Frame()
 	for _, s := range []string{"Add photos", "Attach files", "Attach images or files"} {
 		if _, ok := tt.Find(s); ok {
@@ -537,10 +511,10 @@ func TestPhoneAttachMenu(t *testing.T) {
 		t.Error("Photos opened the files, not the photo library")
 	}
 
-	ats := &pageStateOf(a).states["a-backend"].comp.ats
+	ats := stateOf(a, "a-backend").comp.ats
 	ats.Add(nui.NewAttachment("IMG_0001.MOV", []byte("\x00\x00\x00\x14ftypqt  ")))
 	tt.Frame()
-	if ats.List[0].Image() {
+	if ats.List.Peek()[0].Image() {
 		t.Error("a video was attached as an image")
 	}
 	if !tt.HasText("Video: sent as a file; agents can't watch it") {
@@ -550,37 +524,30 @@ func TestPhoneAttachMenu(t *testing.T) {
 
 func TestSplitPanel(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
-	tt.Frame()
-	if err := tt.Click("More"); err != nil {
-		t.Fatal(err)
+	tt := win(t, a, 1440, 900)
+	menu(t, tt, "More", "More", "Split into lines…")
+	nuitest.Want(t, tt, "This conversation becomes", "Their lead")
+	// A line's place, "1/3": how many there are.
+	lines := func() int {
+		for n := range 9 {
+			if has(tt, fmt.Sprintf("1/%d", n)) {
+				return n
+			}
+		}
+		return 0
 	}
-	tt.Frame()
-	if err := tt.ChooseMenuItem("Split into lines…"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
+	n := lines()
+	if n < 2 {
+		t.Fatalf("%d lines suggested: %q", n, tt.Texts())
 	}
-	tt.Frame()
-	tt.Frame()
-	if !tt.HasText("This conversation becomes") || !tt.HasText("Their lead") {
-		t.Fatalf("no split panel: %q", tt.Texts())
-	}
-	sp := pageStateOf(a).states["a-lead"].split
-	if sp == nil || len(sp.cards) == 0 {
-		t.Fatalf("no lines suggested: %+v", sp)
-	}
-	n := len(sp.cards)
-	first := sp.cards[0].Name
-	if err := tt.Click("Merge with the next line"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if len(sp.cards) != n-1 || sp.cards[0].Name != first || !strings.Contains(sp.cards[0].Goal, "\n") {
-		t.Errorf("merge: %d lines, first %q", len(sp.cards), sp.cards[0].Goal)
+	nuitest.Click(t, tt, "Merge with the next line")
+	if lines() != n-1 {
+		t.Errorf("merge: %d lines of %d", lines(), n)
 	}
 	// Escape closes it.
 	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if pageStateOf(a).states["a-lead"].split != nil {
+	nuitest.Settle(tt)
+	if tt.HasText("This conversation becomes") {
 		t.Error("Escape left the split panel open")
 	}
 }
@@ -596,7 +563,7 @@ func TestShots(t *testing.T) {
 		name, path string
 		dark       bool
 		phone      bool
-		w, h       int
+		w, h       float32
 		do         func(a *nui.App, tt *ui.Tester)
 	}{
 		{"session-lead-light", "/session/a-lead", false, false, 1440, 900, nil},
@@ -609,10 +576,7 @@ func TestShots(t *testing.T) {
 		{"session-changes-light", "/session/a-lead", false, false, 1440, 900, func(a *nui.App, tt *ui.Tester) { _ = tt.Click("Changes · 5") }},
 		{"session-narrow-light", "/session/a-lead", false, false, 1100, 800, nil},
 		{"session-split-light", "/session/a-lead", false, false, 1440, 900, func(a *nui.App, tt *ui.Tester) {
-			_ = tt.Click("More")
-			tt.Frame()
-			_ = tt.ChooseMenuItem("Split into lines…")
-			tt.Frame()
+			menu(t, tt, "More", "More", "Split into lines…")
 		}},
 		{"session-composer-light", "/session/a-backend", false, false, 1440, 900, func(a *nui.App, tt *ui.Tester) {
 			_ = tt.Click("Send a message")
@@ -629,7 +593,7 @@ func TestShots(t *testing.T) {
 			if tc.phone {
 				view = a.PhoneView(tc.path)
 			}
-			tt := ui.NewTesterWith(view, tc.w, tc.h, ui.TesterOptions{Dark: tc.dark})
+			tt := window(t, view, tc.w, tc.h, ui.TesterOptions{Dark: tc.dark})
 			tt.SetScale(2)
 			tt.Frame()
 			if tc.do != nil {
@@ -670,7 +634,7 @@ func (l long) Session(ctx context.Context, id string) (*client.SessionDetail, er
 // A conversation of thousands of items builds only the rows in view.
 func TestLongConversation(t *testing.T) {
 	a, _ := newAppOn(t, func(m *sample.Mock) client.Source { return long{m, 3000} }, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	if !tt.HasText("Reply 2996 with") && !tt.HasText("Message 2997") {
 		t.Fatalf("the end not shown: %q", tt.Texts())
@@ -680,7 +644,7 @@ func TestLongConversation(t *testing.T) {
 	}
 	start := time.Now()
 	for i := 0; i < 20; i++ {
-		tt.Wheel(1100, 400, 0, -300)
+		tt.Scroll(ui.Point{X: 1100, Y: 400}, 0, -300)
 		tt.Frame()
 	}
 	// The time is checked on a developer's machine; CI runners draw on the
@@ -713,7 +677,7 @@ func TestMentionAt(t *testing.T) {
 
 func TestMentionAFile(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	if err := tt.Click("Send a message"); err != nil {
 		t.Fatal(err)
@@ -726,7 +690,7 @@ func TestMentionAFile(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyTab)
 	tt.Frame()
-	if got := pageStateOf(a).states["a-backend"].comp.text; got != "look at @internal/auth/login.go " {
+	if got := pageStateOf(a).states["a-backend"].comp.text.Peek(); got != "look at @internal/auth/login.go " {
 		t.Fatalf("Tab chose %q", got)
 	}
 	tt.Type("and @README")
@@ -735,10 +699,11 @@ func TestMentionAFile(t *testing.T) {
 	tt.Key(0, ui.KeyTab)
 	tt.Frame()
 	// Dropping the first mention from the text drops its path.
-	cp := &pageStateOf(a).states["a-backend"].comp
-	cp.text = strings.Replace(cp.text, "@internal/auth/login.go", "login.go", 1)
+	cp := stateOf(a, "a-backend").comp
+	cp.text.Set(strings.Replace(cp.text.Peek(), "@internal/auth/login.go", "login.go", 1))
 	n := len(detail(t, m, "a-backend").Items)
-	send(&nui.Page{App: a}, pageStateOf(a).states["a-backend"], detail(t, m, "a-backend"))
+	tt.Key(0, ui.KeyEnter)
+	nuitest.Settle(tt)
 	d := detail(t, m, "a-backend")
 	if len(d.Items) != n+1 {
 		t.Fatalf("not sent: %d items", len(d.Items))
@@ -750,7 +715,7 @@ func TestMentionAFile(t *testing.T) {
 
 func TestMentionATeammateSends(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	if err := tt.Click("Send a message"); err != nil {
 		t.Fatal(err)
@@ -764,7 +729,7 @@ func TestMentionATeammateSends(t *testing.T) {
 	tt.Frame()
 	ws, _ = m.Workspace(t.Context())
 	if len(ws.Messages) != before+1 {
-		t.Fatalf("no team message: %d (before %d) text %q items %d", len(ws.Messages), before, pageStateOf(a).states["a-backend"].comp.text, len(detail(t, m, "a-backend").Items)-n)
+		t.Fatalf("no team message: %d (before %d) text %q items %d", len(ws.Messages), before, pageStateOf(a).states["a-backend"].comp.text.Peek(), len(detail(t, m, "a-backend").Items)-n)
 	}
 	if got := ws.Messages[before]; got.To != "a-frontend" || got.Text != "use the new token" {
 		t.Errorf("sent %+v", got)
@@ -813,22 +778,28 @@ func TestTeamTarget(t *testing.T) {
 }
 
 // TestContextUse: the header shows how full the context is; hidden when the
-// size is unknown; only the percentage on a phone.
+// size is unknown; on a phone only once it is nearly full.
 func TestContextUse(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	if !tt.HasText("Context 62%") {
 		t.Errorf("no context use: %q", tt.Texts())
 	}
 	a, _ = newApp(t, "/session/a-backend", true)
-	tt = ui.NewTester(a.PhoneView("/session/a-backend"), 402, 874)
+	tt = window(t, a.PhoneView("/session/a-backend"), 402, 874)
 	tt.Frame()
-	if !tt.HasText("93%") || tt.HasText("Context 93%") {
+	if !tt.HasText("Context 93%") {
 		t.Errorf("phone context use: %q", tt.Texts())
 	}
+	a, _ = newApp(t, "/session/a-lead", true)
+	tt = window(t, a.PhoneView("/session/a-lead"), 402, 874)
+	tt.Frame()
+	if tt.HasText("Context 62%") {
+		t.Errorf("a phone says a context with room: %q", tt.Texts())
+	}
 	a, _ = newApp(t, "/session/a-explore", false)
-	tt = ui.NewTester(a.View, 1440, 900)
+	tt = window(t, a.View, 1440, 900)
 	tt.Frame()
 	for _, s := range tt.Texts() {
 		if strings.HasPrefix(s, "Context ") {

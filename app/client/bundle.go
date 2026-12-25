@@ -53,7 +53,10 @@ type bundles struct {
 	// it is on, an answer kept is the Hub's answer still unless it is
 	// stale (the Hub said it changed). "" when not watched.
 	watch string
-	stale map[string]bool
+	// writes is Live.writes at the last read: a write since makes every
+	// kept answer stale.
+	writes uint64
+	stale  map[string]bool
 	// asked is when a bundle last went to the Hub (the safety read is
 	// due watchSafety after it).
 	asked time.Time
@@ -69,6 +72,12 @@ func (l *Live) withBundle(ctx context.Context, kind string) context.Context {
 	b := &readBundle{kind: kind}
 	ctx = context.WithValue(ctx, bundleKey{}, b)
 	l.bnd.mu.Lock()
+	// What this device changed on the Hub is asked for again now, not
+	// when the Hub's notice of it comes.
+	if w := l.writes.Load(); w != l.bnd.writes {
+		l.bnd.writes = w
+		l.staleAllLocked()
+	}
 	urls := l.bnd.urls[kind]
 	skip := !l.bnd.none.IsZero() && time.Since(l.bnd.none) < bundleRetry
 	req := struct {

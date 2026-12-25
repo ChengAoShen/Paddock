@@ -2,50 +2,15 @@ package graph
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"paddock/app/client"
 	"paddock/app/nui"
 )
 
 // The formatting helpers of lib.ts and canvas_nodes.tsx the graph needs.
-
-var pathRe = regexp.MustCompile(`\b(?:https?://)?[\w@.~+-]+(?:/[\w@.~%+=-]*){2,}`)
-
-// ShortPaths cuts a status line's paths and links to what tells them
-// apart (lib.ts shortPaths): internal/auth/passkey.go → passkey.go,
-// https://github.com/a/b/pull/3 → github.com/…/3.
-func ShortPaths(s string) string {
-	return pathRe.ReplaceAllStringFunc(s, func(m string) string {
-		url := ""
-		if strings.HasPrefix(m, "http://") || strings.HasPrefix(m, "https://") {
-			url = m[strings.Index(m, "//")+2:]
-		}
-		src := m
-		if url != "" {
-			src = url
-		}
-		var parts []string
-		for _, p := range strings.Split(src, "/") {
-			if p != "" {
-				parts = append(parts, p)
-			}
-		}
-		if url != "" {
-			if len(parts) > 2 {
-				return parts[0] + "/…/" + parts[len(parts)-1]
-			}
-			return strings.Join(parts, "/")
-		}
-		if len(parts) == 0 {
-			return m
-		}
-		return parts[len(parts)-1]
-	})
-}
 
 func money(usd float64) string {
 	if usd >= 100 {
@@ -97,9 +62,9 @@ var vendorColors = map[string]string{
 }
 
 // vendorColor is a vendor's color (ui.tsx vendorColor), the accent for others.
-func vendorColor(k *nui.Tokens, icon string) ui.Color {
+func vendorColor(k *nui.Tokens, icon string) style.Color {
 	if h, ok := vendorColors[strings.ToLower(icon)]; ok {
-		return ui.Hex(h)
+		return style.Hex(h)
 	}
 	return k.Accent
 }

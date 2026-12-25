@@ -8,308 +8,298 @@ import (
 	"path"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
 	"github.com/egoist/mygo/ui/markdown"
+
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
 	"paddock/app/nui/kit/approvals"
 )
 
+var (
+	// body is a card's text.
+	body = s.Of(s.FontSize(nui.FSSm), s.LineHeight(1.45), s.TextColor(nui.Tok().Text), s.MinWidth(0))
+	// name is who a card is about.
+	name = s.Of(s.FontSize(nui.FSSm), s.FontWeight(650), s.TextColor(nui.Tok().Text), s.SingleLine(true))
+	// tags is a line of chips or buttons.
+	tags = s.Of(s.Wrap(true), s.Gap(6), s.Align(s.Center), s.MinWidth(0))
+	// mdOpts draw a report shown whole.
+	mdOpts markdown.Options
+)
+
+func init() {
+	k := nui.Tok()
+	mdOpts.Theme = &markdown.Theme{FontSize: nui.FSSm, CodeFont: nui.Mono, LineHeight: 1.5, Text: k.Text, Muted: k.Text3,
+		Link: k.AccentInk, Code: k.Text, CodeBackground: k.Well, BlockSpacing: 0.5}
+	nui.SidewaysCode(&mdOpts)
+}
+
 // outcomePill is a report's outcome as a pill.
-func outcomePill(c *ui.Context, r client.Report) {
+func outcomePill(r client.Report) {
 	switch r.Outcome {
 	case client.ReportDone:
-		kit.Pill(c, nui.T("Done"), kit.Done)
+		kit.Pill(nui.T("Done"), kit.Done)
 	case client.ReportFailed:
-		kit.Pill(c, nui.T("Failed"), kit.Err)
+		kit.Pill(nui.T("Failed"), kit.Err)
 	case client.ReportReplied:
 		// Not Done: the agent only stopped here with this reply.
-		kit.Pill(c, nui.T("Replied"), kit.Idle).Tooltip(nui.T("The agent stopped with this reply; it did not say the task is done"))
+		kit.Pill(nui.T("Replied"), kit.Idle).Tooltip(nui.T("The agent stopped with this reply; it did not say the task is done"))
 	default:
-		kit.Pill(c, nui.T("Stuck"), kit.Wait)
+		kit.Pill(nui.T("Stuck"), kit.Wait)
 	}
+}
+
+// touch makes a button a finger's size on a phone.
+func touch(p *nui.Page, b ui.Element) ui.Element {
+	if p.Phone {
+		b.Style(s.Height(40), s.MinWidth(44))
+	}
+	return b
+}
+
+func small(icon string) {
+	nui.Icon(icon, 13).Style(s.TextColor(nui.Tok().Text3), s.NoShrink(true))
+}
+
+// unreadMark is the blue dot of a report not read yet.
+func unreadMark(p *nui.Page, r client.Report, size float32) {
+	ui.Show(func() bool { return p.App.ReportUnread(r) }, func() { nui.StateMark(nui.MarkUnread, size) })
 }
 
 // filesMax is how many changed files a card names; the rest are counted.
 const filesMax = 6
 
-// Card is one report: who and which task, the outcome, its lines, the
+// card is one report: who and which task, the outcome, its lines, the
 // files and deliverables, the person's answer, and its buttons.
-func Card(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Report) {
-	k := nui.Tok(c)
-	kit.Card(c).Gap(8).Children(func() {
+func card(p *nui.Page, r client.Report) {
+	k := nui.Tok()
+	kit.Card().Style(s.Gap(8)).Children(func() {
 		// Who, to whom, the outcome and when.
-		kit.Row(c).Children(func() {
-			kit.Avatar(c, r.Icon, r.Agent, 22)
-			if p.App.ReportUnread(r) {
-				nui.StateMark(c, nui.MarkUnread, 8)
-			}
-			ui.Text(c, r.Agent).FontSize(nui.FSSm).FontWeight(650).TextColor(k.Text).SingleLine().Shrink(0).MaxWidth(200)
+		kit.Row().Children(func() {
+			kit.Avatar(r.Icon, r.Agent, 22)
+			unreadMark(p, r, 8)
+			ui.Text(r.Agent).Style(name, s.NoShrink(true), s.MaxWidth(200))
 			if r.ByName != "" && r.By != "you" {
-				kit.Faint(c, nui.T("to {0}", r.ByName)).Shrink(1)
+				kit.Faint(nui.T("to {0}", r.ByName)).Style(s.Shrink(1))
 			}
-			ui.Spacer(c)
-			outcomePill(c, r)
-			kit.Faint(c, nui.Ago(r.Time)).Shrink(0).Tooltip(nui.FullTime(r.Time))
+			ui.Spacer()
+			outcomePill(r)
+			kit.Faint(p.Ago(r.Time)).Style(s.NoShrink(true)).Tooltip(nui.FullTime(r.Time))
 		})
 		// Which task.
 		if r.Task != "" || r.Project != "" {
-			kit.Row(c).Children(func() {
-				nui.Icon(c, "task_alt", 13).TextColor(k.Text3).Shrink(0)
-				kit.Muted(c, cmp.Or(r.Task, firstLine(r.Assignment))).Grow(1).Tooltip(r.Assignment)
-				if r.Outcome != client.ReportReplied {
-					kit.Faint(c, r.ID).Shrink(0)
-				}
+			kit.Row().Children(func() {
+				small("task_alt")
+				kit.Muted(cmp.Or(r.Task, nui.FirstLine(r.Assignment))).Style(s.Shrink(1), s.MinWidth(0)).Tooltip(r.Assignment)
+				ui.Spacer()
 				if r.Project != "" {
-					kit.Chip(c, r.Project)
+					kit.Chip(r.Project)
 				}
 			})
 		}
 		// The task it was given, when the team's title does not say it.
-		if a := firstLine(r.Assignment); a != "" && r.Task != "" && a != r.Task {
-			ui.Text(c, a).FontSize(nui.FSSm).TextColor(k.Text2).MaxLines(2).Wrap().Tooltip(r.Assignment)
+		if a := nui.FirstLine(r.Assignment); a != "" && r.Task != "" && a != r.Task {
+			ui.Text(a).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text2), s.MaxLines(2), s.AlignSelf(s.Start)).Tooltip(r.Assignment)
 		}
-		words(c, p, r)
+		words(p, r)
 		// What the work changed and presented.
 		if len(r.Files) > 0 {
-			ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				nui.Icon(c, "code", 13).TextColor(k.Text3).Shrink(0)
-				for i, f := range r.Files {
-					if i == filesMax {
-						break
-					}
+			ui.Row().Style(tags).Children(func() {
+				small("code")
+				for _, f := range r.Files[:min(len(r.Files), filesMax)] {
 					tip := f.Path
 					if f.Added+f.Removed > 0 {
 						tip += fmt.Sprintf("  +%d −%d", f.Added, f.Removed)
 					}
-					kit.Chip(c.Key(f.Path), path.Base(f.Path)).Tooltip(tip)
+					kit.Chip(path.Base(f.Path)).Tooltip(tip)
 				}
 				if more := len(r.Files) - filesMax; more > 0 {
-					kit.Faint(c, nui.T("{0} more", more))
+					kit.Faint(nui.T("{0} more", more))
 				}
 			})
 		}
 		if len(r.Deliverables) > 0 {
-			ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				for i, d := range r.Deliverables {
-					title := cmp.Or(d.Title, path.Base(d.Path), d.URL)
-					b := nui.Btn(c.Key(fmt.Sprint(i)), title, "photo_library", nui.BtnGhost, nui.BtnXs).Tooltip(cmp.Or(d.Path, d.URL))
-					if b.Clicked() && d.ID != "" {
-						p.Go("/deliverables/" + url.PathEscape(d.ID))
-					}
+			ui.Row().Style(tags).Children(func() {
+				for _, d := range r.Deliverables {
+					nui.Btn(cmp.Or(d.Title, path.Base(d.Path), d.URL), "photo_library", nui.BtnGhost, nui.BtnXs).Tooltip(cmp.Or(d.Path, d.URL)).OnClick(func() {
+						if d.ID != "" {
+							p.Go("/deliverables/" + url.PathEscape(d.ID))
+						}
+					})
 				}
 			})
 		}
 		// What the person did with it.
 		if r.State == client.ReportSentBack {
-			kit.Row(c).AlignItems(ui.Start).Children(func() {
-				nui.Icon(c, "undo", 14).TextColor(k.Text3).Shrink(0)
-				ui.Text(c, nui.T("You answered {0}: {1}", nui.AgoText(r.StateAt), r.Comment)).FontSize(nui.FSSm).TextColor(k.Text2).MaxLines(3).Wrap().Grow(1).MinWidth(0)
+			kit.Row().Style(s.Align(s.Start)).Children(func() {
+				nui.Icon("undo", 14).Style(s.TextColor(k.Text3), s.NoShrink(true))
+				ago := p.AgoText(r.StateAt)
+				ui.Text(func() string { return nui.T("You answered {0}: {1}", ago(), r.Comment) }).
+					Style(s.FontSize(nui.FSSm), s.TextColor(k.Text2), s.MaxLines(3), s.Grow(1), s.MinWidth(0))
 			})
 		}
 		if !r.Latest && r.State == "" {
-			kit.Faint(c, nui.T("An earlier report: {0} reported again since", r.Agent))
+			kit.Faint(nui.T("An earlier report: {0} reported again since", r.Agent))
 		}
-		buttons(c, p, w, r)
+		buttons(p, r)
 	})
 }
 
 // words are what a report says: its three lines, or all of it as the agent
 // wrote it. Opening all of it reads the report: the person need not open
 // the conversation.
-func words(c *ui.Context, p *nui.Page, r client.Report) {
-	k, st := nui.Tok(c), stateOf(p.App)
+func words(p *nui.Page, r client.Report) {
+	st := stateOf(p.App)
 	lines := r.ShownLines()
-	long := strings.TrimSpace(r.Summary) != "" && len(strings.TrimSpace(r.Summary)) > len(strings.Join(lines, "\n"))+2
-	if long && st.whole[r.ID] {
-		if st.mdTok != k {
-			st.mdTok = k
-			st.md.Theme = &markdown.Theme{FontSize: nui.FSSm, CodeFont: nui.Mono, LineHeight: 1.5, Text: k.Text, Muted: k.Text3,
-				Link: k.AccentInk, Code: k.Text, CodeBackground: k.Well, BlockSpacing: 0.5}
-			nui.SidewaysCode(&st.md)
-		}
-		ui.Column(c).MinWidth(0).Children(func() { markdown.View(c, r.Summary, &st.md) })
-	} else {
-		ui.Column(c).Gap(3).MinWidth(0).Children(func() {
-			for i, l := range lines {
-				l = strings.NewReplacer("**", "", "`", "").Replace(l)
-				ui.Text(c.Key(fmt.Sprint(i)), l).FontSize(nui.FSSm).LineHeight(1.45).TextColor(k.Text).MaxLines(2).Wrap()
+	all := strings.TrimSpace(r.Summary)
+	long := all != "" && len(all) > len(strings.Join(lines, "\n"))+2
+	whole := func() bool { return long && st.whole.has(r.ID) }
+	ui.Show(whole, func() {
+		ui.Column().Style(s.MinWidth(0)).Children(func() { markdown.View(r.Summary, &mdOpts) })
+	}, func() {
+		ui.Column().Style(s.Gap(3), s.MinWidth(0)).Children(func() {
+			for _, l := range lines {
+				ui.Text(strings.NewReplacer("**", "", "`", "").Replace(l)).Style(body, s.MaxLines(2))
 			}
 		})
-	}
-	unread := p.App.ReportUnread(r) && !r.Open() // a stuck one is answered, not noted
-	if !long && !unread {
-		return
-	}
-	ui.Row(c).Children(func() {
-		label := nui.T("Read it all")
-		switch {
-		case !long:
-			label = nui.T("Got it")
-		case st.whole[r.ID]:
-			label = nui.T("Show less")
-		}
-		if nui.Btn(c.Key("whole"), label, "", nui.BtnGhost, nui.BtnXs).Clicked() {
-			if long {
-				st.whole[r.ID] = !st.whole[r.ID]
-			}
-			p.App.ReportRead(r)
-		}
+	})
+	unread := func() bool { return p.App.ReportUnread(r) && !r.Open() } // a stuck one is answered, not noted
+	ui.Show(func() bool { return long || unread() }, func() {
+		ui.Row().Children(func() {
+			nui.Btn(func() string {
+				switch {
+				case !long:
+					return nui.T("Got it")
+				case whole():
+					return nui.T("Show less")
+				}
+				return nui.T("Read it all")
+			}, "", nui.BtnGhost, nui.BtnXs).OnClick(func() {
+				if long {
+					st.whole.set(r.ID, !st.whole.has(r.ID))
+				}
+				p.App.ReportRead(r)
+			})
+		})
 	})
 }
 
 // buttons are a report's: Reply with a comment, Open the conversation.
-func buttons(c *ui.Context, p *nui.Page, w *client.Workspace, r client.Report) {
+func buttons(p *nui.Page, r client.Report) {
 	st := stateOf(p.App)
-	busy := st.busy[r.ID]
-	may := nui.Can(w, "full")
-	ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
-		size := func(b ui.Element) ui.Element {
-			if p.Phone {
-				b.Height(40).MinWidth(44)
-			}
-			return b
-		}
-		if may && r.Latest {
-			anchor := size(nui.Btn(c, nui.T("Reply…"), "undo", nui.BtnDefault, nui.BtnSm)).Disabled(busy)
-			if anchor.Clicked() {
-				st.back, st.text, st.open = r.ID, "", true
-			}
-			if st.back == r.ID {
-				kit.Popover(c, anchor, &st.open, kit.PopoverOpts{Width: 340}, func() { reply(c, p, r) })
-			}
-		}
-		if size(nui.Btn(c, nui.T("Open conversation"), "forum", nui.BtnGhost, nui.BtnSm)).Clicked() {
-			nui.OpenAgentID(p.App, r.SessionID, false)
-		}
-		if busy {
-			kit.Faint(c, nui.T("Sending…"))
-		}
+	busy := func() bool { return st.busy.has(r.ID) }
+	ui.Row().Style(tags, s.Gap(8)).Children(func() {
+		ui.Show(func() bool { return r.Latest && nui.Can(p.Workspace(), "full") }, func() {
+			open := ui.NewSignal(false)
+			b := touch(p, nui.Btn(nui.T("Reply…"), "undo", nui.BtnDefault, nui.BtnSm)).Disabled(busy).OnClick(func() { open.Set(!open.Peek()) })
+			kit.Popover(b, open, kit.PopoverOpts{Width: 340}, func(done func()) { reply(p, r, done) })
+		})
+		touch(p, nui.Btn(nui.T("Open conversation"), "forum", nui.BtnGhost, nui.BtnSm)).OnClick(func() { nui.OpenAgentID(p.App, r.SessionID, false) })
+		ui.Show(busy, func() { kit.Faint(nui.T("Sending…")) })
 	})
 }
 
 // reply is Reply's popover: the answer, and Send.
-func reply(c *ui.Context, p *nui.Page, r client.Report) {
-	st := stateOf(p.App)
-	ph := nui.T("Your answer, or what to do instead")
-	ui.Column(c).Gap(8).MinWidth(0).Children(func() {
-		nui.TextAreaBox(c, &st.text, ph).Lines(3, 8).AutoFocus()
-		kit.Row(c).Children(func() {
-			ui.Spacer(c)
-			if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-				st.open = false
-			}
-			text := strings.TrimSpace(st.text)
-			if nui.Btn(c, nui.T("Send"), "arrow.up", nui.BtnPrimary, nui.BtnSm).Disabled(text == "").Clicked() && text != "" {
-				st.open = false
+func reply(p *nui.Page, r client.Report, done func()) {
+	answer := ui.NewSignal("")
+	text := func() string { return strings.TrimSpace(answer.Get()) }
+	ui.Column().Style(s.Gap(8), s.MinWidth(0)).Children(func() {
+		nui.TextAreaBox(answer, nui.T("Your answer, or what to do instead")).Lines(3, 8).AutoFocus()
+		kit.Row().Children(func() {
+			ui.Spacer()
+			nui.Btn(nui.T("Cancel"), "", nui.BtnDefault, nui.BtnSm).OnClick(done)
+			nui.Btn(nui.T("Send"), "arrow.up", nui.BtnPrimary, nui.BtnSm).Disabled(func() bool { return text() == "" }).OnClick(func() {
+				text := text()
+				done()
 				p.App.ReportRead(r)
 				if r.Open() {
 					act(p, r.ID, func(ctx context.Context, a client.ReportsAPI) error { return a.AnswerReport(ctx, r.ID, text) })
-				} else {
-					// Its work is over: the answer is the conversation's
-					// next message, which the agent goes on from.
-					p.App.Do(func(ctx context.Context, s client.Source) error {
-						return s.Prompt(ctx, r.SessionID, client.PromptInput{Text: text})
-					}, func() { p.App.Toast(nui.T("Sent")) })
+					return
 				}
-			}
+				// Its work is over: the answer is the conversation's next
+				// message, which the agent goes on from.
+				p.App.Do(func(ctx context.Context, src client.Source) error {
+					return src.Prompt(ctx, r.SessionID, client.PromptInput{Text: text})
+				}, func() { p.App.Toast(nui.T("Sent")) })
+			})
 		})
 	})
 }
 
 // act runs an action on a report, then reads the reports again.
 func act(p *nui.Page, id string, fn func(ctx context.Context, a client.ReportsAPI) error) {
-	st := stateOf(p.App)
-	st.busy[id] = true
-	p.App.DoErr(func(ctx context.Context, s client.Source) error {
-		a, ok := s.(client.ReportsAPI)
+	busy := stateOf(p.App).busy
+	busy.set(id, true)
+	p.App.DoErr(func(ctx context.Context, src client.Source) error {
+		a, ok := src.(client.ReportsAPI)
 		if !ok {
 			return client.ErrUnsupported
 		}
 		return fn(ctx, a)
 	}, func(error) {
-		delete(st.busy, id)
+		busy.set(id, false)
 		if w := p.Workspace(); w != nil {
-			p.App.Reload(key(w))
+			kit.ReloadReports(p.App, w)
 		}
 	})
 }
 
-// NeedCard is one thing that needs the person, answered in place: an
+// need is one thing that waits on the person, with the approval that
+// answers it (ID "" for none) and its agent's icon.
+type need struct {
+	client.AttentionItem
+	ap   client.Approval
+	icon string
+}
+
+// needCard is one thing that needs the person, answered in place: an
 // approval or a question in the card that answers it; anything else (an
 // agent stopped by an error, a merge conflict, a deadline at risk) in a
 // report's look with a way to it.
-func NeedCard(c *ui.Context, p *nui.Page, w *client.Workspace, it client.AttentionItem) {
-	if it.Kind == client.AttentionApproval && it.ApprovalID != "" {
-		for _, ap := range w.Approvals {
-			if ap.ID == it.ApprovalID {
-				approvals.Item(c, p, w, ap)
-				return
-			}
-		}
+func needCard(p *nui.Page, it need) {
+	if it.ap.ID != "" {
+		approvals.Item(p, it.ap)
+		return
 	}
-	k := nui.Tok(c)
-	icon := ""
-	for _, a := range w.Agents {
-		if a.ID == it.SessionID {
-			icon = a.Icon
-		}
-	}
-	kit.Card(c).Gap(8).Children(func() {
-		kit.Row(c).Children(func() {
-			kit.Avatar(c, icon, it.Agent, 22)
-			ui.Text(c, cmp.Or(it.Agent, it.ProjectName, nui.T("Agent"))).FontSize(nui.FSSm).FontWeight(650).TextColor(k.Text).SingleLine().Shrink(1)
-			ui.Spacer(c)
-			label, s := nui.T("Stuck"), kit.Wait
+	kit.Card().Style(s.Gap(8)).Children(func() {
+		kit.Row().Children(func() {
+			kit.Avatar(it.icon, it.Agent, 22)
+			ui.Text(cmp.Or(it.Agent, it.ProjectName, nui.T("Agent"))).Style(name, s.Shrink(1))
+			ui.Spacer()
+			label, state := nui.T("Stuck"), kit.Wait
 			switch {
 			case it.Kind == client.AttentionDeadlineRisk:
 				label = nui.T("Deadline")
 			case it.SubKind == "error":
-				label, s = nui.T("Error"), kit.Err
+				label, state = nui.T("Error"), kit.Err
 			case it.SubKind == "conflict":
-				label, s = nui.T("Merge conflict"), kit.Err
+				label, state = nui.T("Merge conflict"), kit.Err
 			case it.Kind == client.AttentionApproval:
 				label = nui.T("Waiting for you")
 			}
-			kit.Pill(c, label, s)
+			kit.Pill(label, state)
 			if !it.Created.IsZero() {
-				kit.Faint(c, nui.Ago(it.Created)).Shrink(0)
+				kit.Faint(p.Ago(it.Created)).Style(s.NoShrink(true))
 			}
 		})
 		if it.Title != "" {
-			kit.Row(c).Children(func() {
-				nui.Icon(c, "task_alt", 13).TextColor(k.Text3).Shrink(0)
-				kit.Muted(c, it.Title).Grow(1)
+			kit.Row().Children(func() {
+				small("task_alt")
+				kit.Muted(it.Title).Style(s.Grow(1))
 				if it.ProjectName != "" {
-					kit.Chip(c, it.ProjectName)
+					kit.Chip(it.ProjectName)
 				}
 			})
 		}
 		if it.Detail != "" {
-			ui.Text(c, it.Detail).FontSize(nui.FSSm).LineHeight(1.45).TextColor(k.Text).MaxLines(3).Wrap()
+			ui.Text(it.Detail).Style(body, s.MaxLines(3))
 		}
-		ui.Row(c).Wrap().Gap(8).Children(func() {
-			if it.SessionID != "" {
-				b := nui.Btn(c, nui.T("Open conversation"), "forum", nui.BtnDefault, nui.BtnSm)
-				if p.Phone {
-					b.Height(40)
-				}
-				if b.Clicked() {
-					nui.OpenAgentID(p.App, it.SessionID, false)
-				}
-			}
-		})
+		if it.SessionID != "" {
+			ui.Row().Style(tags).Children(func() {
+				touch(p, nui.Btn(nui.T("Open conversation"), "forum", nui.BtnDefault, nui.BtnSm)).OnClick(func() { nui.OpenAgentID(p.App, it.SessionID, false) })
+			})
+		}
 	})
-}
-
-// firstLine is the first line of s with something in it.
-func firstLine(s string) string {
-	for _, l := range strings.Split(s, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			return l
-		}
-	}
-	return ""
 }

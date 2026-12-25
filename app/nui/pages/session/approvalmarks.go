@@ -3,6 +3,7 @@ package session
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -115,25 +116,6 @@ func verdictOf(it *client.Item) string {
 	return nui.T("Answered")
 }
 
-// apMarkView is a call's approval mark on its row: a shield, a denial in
-// red with its word.
-func apMarkView(c *ui.Context, st *state, key string) {
-	m, ok := st.marks[key]
-	if !ok {
-		return
-	}
-	k := nui.Tok(c)
-	tip := nui.T("Approval: {0}", m.verdict)
-	if !m.denied {
-		nui.Icon(c, "checkmark.shield", 12).TextColor(k.Text3).Shrink(0).Tooltip(tip)
-		return
-	}
-	ui.Row(c).Gap(3).AlignItems(ui.Center).Shrink(0).Tooltip(tip).Children(func() {
-		nui.Icon(c, "checkmark.shield", 12).TextColor(k.RedFG)
-		ui.Text(c, nui.T("Denied")).FontSize(nui.FSXs).TextColor(k.RedFG).SingleLine()
-	})
-}
-
 // answeredLine is an answered approval's line when it has no call to
 // mark: its title's first line, cut short, and the answer.
 func answeredLine(it *client.Item) string {
@@ -145,4 +127,24 @@ func answeredLine(it *client.Item) string {
 		title = strings.TrimSpace(title[:i]) + " …"
 	}
 	return nui.MidTrunc(strings.TrimSpace(title), 80) + verdict
+}
+
+// apMarkView is a call's approval mark on its row: a shield, a denial in red
+// with its word.
+func (cv *convo) apMarkView(key string) {
+	k := nui.Tok()
+	ui.DynamicOn(func() apMark { return cv.tl.Get().marks[key] }, func(m apMark) {
+		if m == (apMark{}) {
+			return
+		}
+		tip := nui.T("Approval: {0}", m.verdict)
+		if !m.denied {
+			nui.Icon("checkmark.shield", 12).Style(s.TextColor(k.Text3), s.NoShrink(true)).Tooltip(tip)
+			return
+		}
+		ui.Row().Style(s.Gap(3), s.Align(s.Center), s.NoShrink(true)).Tooltip(tip).Children(func() {
+			nui.Icon("checkmark.shield", 12).Style(s.TextColor(k.RedFG))
+			ui.Text(nui.T("Denied")).Style(s.FontSize(nui.FSXs), s.TextColor(k.RedFG), s.SingleLine(true))
+		})
+	})
 }

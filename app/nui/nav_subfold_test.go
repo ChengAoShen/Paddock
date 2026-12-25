@@ -12,7 +12,6 @@ import (
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
-	_ "paddock/app/nui/pages/all"
 )
 
 // subSample is the sample with three "Explore" sub-agents the lead's
@@ -44,7 +43,7 @@ func subApp(t *testing.T, m *sample.Mock, start string) (*nui.App, *ui.Tester) {
 	b := nui.NewSourceBackend(subSample{m}, nui.Platform{Sample: true, ShellVersion: "test"})
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
 	t.Cleanup(func() { a.Close(); b.Close() })
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := tester(t, a.View, 1440, 900)
 	for range 4 {
 		tt.Frame()
 	}
@@ -71,8 +70,10 @@ func TestSidebarFoldsProgramSubagents(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if p := a.Router.Path(); !strings.HasPrefix(p, "/session/a-explore") {
-		t.Fatalf("the fold opened %q, not one of its sub-agents' conversations", p)
+	// Without the session page (nui.OpenSubAgent) its parent's, asked to
+	// show the sub-agent's card.
+	if p, sub := a.Router.Path(), a.SubSeek("a-lead"); p != "/session/a-lead" || !strings.HasPrefix(sub, "a-explore") {
+		t.Fatalf("the fold opened %q at %q, not one of its sub-agents", p, sub)
 	}
 }
 

@@ -3,28 +3,27 @@ package board
 import (
 	"fmt"
 	"net/url"
+	"reflect"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
+	"paddock/app/nui/pages/board/graph"
 )
 
 // ── Columns ────────────────────────────────────────────────
 //
 // One card per task (its team), in three columns by what it needs
-// (0.0.23: no acceptance): Needs you (what exactly, with Approve and
-// Reject for approvals), In progress (the current step, how long, how
-// many work), Finished (done, its turn over, asleep, stopped: folded to
-// one line; a done one with its report). Built on client.Summarize.
-
-// columnsState is the columns' own, kept while the app runs.
-type columnsState struct {
-	finOpen bool // the Finished column unfolded
-}
+// (0.0.23: no acceptance): Needs you (what exactly), In progress (the
+// current step, how long, how many work), Finished (done, its turn over,
+// asleep, stopped: folded to one line; a done one with its report). Built
+// on client.BoardSummary.
 
 // boardTasks are the tasks of the agents in view (the filters' choice),
 // summarized, in the board's order.
@@ -42,93 +41,64 @@ func boardTasks(w *client.Workspace, inView []client.Agent, now time.Time) []cli
 	return out
 }
 
-// colsOpts shape the board's columns.
-type colsOpts struct {
-	// colW, when set, is each column's width, the row scrolling sideways
-	// (a phone: the columns do not fit across its width).
-	colW float32
-}
-
-func columns(c *ui.Context, p *nui.Page, w *client.Workspace, inView []client.Agent) {
-	o := colsOpts{}
-	if p.Phone {
-		o.colW = 260
-	}
-	columnsView(c, p, w, inView, o)
-}
-
-// colDef is one of the three columns.
-type colDef struct {
-	phase, label string
-	st           client.Status
-}
-
-// colDefs are the three columns, in order (a func: the pages hold few
-// package-level vars, TestPagesPackageVarCap).
-func colDefs() []colDef {
-	return []colDef{
-		{client.PhaseNeeds, "Needs you", client.StatusWaiting},
-		{client.PhaseWorking, "In progress", client.StatusRunning},
-		{client.PhaseFinished, "Finished", client.StatusStopped},
-	}
-}
-
-func columnsView(c *ui.Context, p *nui.Page, w *client.Workspace, inView []client.Agent, o colsOpts) {
-	k := nui.Tok(c)
-	now := time.Now()
-	sums := boardTasks(w, inView, now)
-	gap, pad := float32(12), float32(8)
-	var row ui.Element
-	if o.colW > 0 {
-		row = nui.ScrollX(c, nil).Gap(gap).AlignItems(ui.Start).PaddingBottom(nui.ScrollGutter)
-	} else {
-		row = ui.Row(c).Gap(gap).AlignItems(ui.Start)
-	}
-	row.MarginTop(8)
-	row.Children(func() {
-		for _, cl := range colDefs() {
-			var list []client.TaskSummary
-			for _, s := range sums {
-				if s.Phase == cl.phase {
-					list = append(list, s)
+// columns are the three columns. On a phone they do not fit across its
+// width: each keeps its own, the row scrolling sideways.
+func columns(p *nui.Page, inView func() []client.Agent) {
+	sums := ui.NewMemoFunc(func() []client.TaskSummary {
+		if w := p.Workspace(); w != nil {
+			agents := inView()
+			tasks := boardTasks(w, agents, time.Now())
+			if curSort(p.App) == graph.SortManual { // the person's own order, as inView has it
+				at := func(t client.TaskSummary) int {
+					return slices.IndexFunc(agents, func(a client.Agent) bool { return a.TaskID == t.Task.ID })
 				}
+				slices.SortStableFunc(tasks, func(a, b client.TaskSummary) int { return at(a) - at(b) })
 			}
-			box := kit.Card(c.Key(cl.phase)).Grow(1).Basis(0).Padding(pad).Gap(0)
-			if o.colW > 0 {
-				box.Grow(0).Basis(o.colW).Width(o.colW).Shrink(0)
-			}
-			box.MinHeight(120)
-			box.Children(func() {
-				ui.Column(c).Padding(4, 6, 8, 6).Gap(2).Children(func() {
-					ui.Row(c).Gap(6).Children(func() {
-						nui.Status(c, cl.st, nui.T(cl.label))
-						ui.Text(c, fmt.Sprint(len(list))).FontSize(nui.FSSm).TextColor(k.Text3)
+			return tasks
+		}
+		return nil
+	}, nil)
+	row, col := ui.Row(), style.Of(style.Grow(1), style.Basis(0))
+	if p.Phone {
+		row, col = nui.ScrollX(nil).Style(style.Padding(0, 0, nui.ScrollGutter, 0)), style.Of(style.Width(260), style.NoShrink(true))
+	}
+	row.Style(style.Gap(12), style.Align(style.Start), style.Margin(8, 0, 0, 0)).Children(func() {
+		for _, c := range []struct {
+			phase, label, empty string
+			st                  client.Status
+		}{
+			{client.PhaseNeeds, "Needs you", "Nothing waits for you", client.StatusWaiting},
+			{client.PhaseWorking, "In progress", "No team at work", client.StatusRunning},
+			{client.PhaseFinished, "Finished", "", client.StatusStopped},
+		} {
+			list := ui.NewMemoFunc(func() []client.TaskSummary {
+				return slices.DeleteFunc(slices.Clone(sums.Get()), func(s client.TaskSummary) bool { return s.Phase != c.phase })
+			}, nil)
+			n := func() int { return len(list.Get()) }
+			kit.Card().Style(col, style.Padding(8), style.Gap(0), style.MinHeight(120)).Children(func() {
+				ui.Column().Style(style.Padding(4, 6, 8, 6), style.Gap(2)).Children(func() {
+					ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+						nui.Status(c.st, nui.T(c.label))
+						ui.Text(func() string { return fmt.Sprint(n()) }).Style(style.FontSize(nui.FSSm), style.TextColor(nui.Tok().Text3))
 					})
-					if cl.phase == client.PhaseFinished {
+					if c.phase == client.PhaseFinished {
 						// The header counts them all; today's beneath.
-						nui.Faint(c, nui.T("Today {0}", finishedToday(list, now))).SingleLine()
+						nui.Faint(func() string { return nui.T("Today {0}", finishedToday(list.Get(), time.Now())) }).Style(style.SingleLine(true))
 					}
 				})
-				ui.Column(c).Gap(8).Children(func() {
-					if cl.phase == client.PhaseFinished {
-						finishedColumn(c, p, w, list, now)
+				ui.Column().Style(style.Gap(8)).Children(func() {
+					if c.phase == client.PhaseFinished {
+						finishedColumn(p, list)
 						return
 					}
-					if len(list) == 0 {
-						ui.Text(c, nui.T(emptyWords[cl.phase])).FontSize(nui.FSXs).TextColor(k.Text3).Padding(4, 6)
-					}
-					for _, s := range list {
-						taskCard(c.Key(s.Task.ID), p, w, s, now)
-					}
+					ui.Show(func() bool { return n() == 0 }, func() {
+						ui.Text(nui.T(c.empty)).Style(style.FontSize(nui.FSXs), style.TextColor(nui.Tok().Text3), style.Padding(4, 6))
+					})
+					taskCards(p, list)
 				})
 			})
 		}
 	})
-}
-
-var emptyWords = map[string]string{
-	client.PhaseNeeds:   "Nothing waits for you",
-	client.PhaseWorking: "No team at work",
 }
 
 // finishedToday counts the finished tasks that ended today.
@@ -145,79 +115,170 @@ func finishedToday(list []client.TaskSummary, now time.Time) int {
 }
 
 // finishedColumn: folded to one line that unfolds the cards.
-func finishedColumn(c *ui.Context, p *nui.Page, w *client.Workspace, list []client.TaskSummary, now time.Time) {
-	k := nui.Tok(c)
-	if len(list) == 0 {
-		return
-	}
-	open := pageStateOf(p.App).st.cols.finOpen
-	line := nui.T("Show {0} finished", len(list))
-	if open {
-		line = nui.T("Fold the finished")
-	}
-	b := ui.ButtonBase(c).Gap(6).Padding(6).Radius(nui.RTile).Justify(ui.Start).Label(line)
-	if b.Hovered() {
-		b.Background(k.Hover)
-	}
-	b.Children(func() {
-		icon := "chevron.right"
-		if open {
-			icon = "chevron.down"
+func finishedColumn(p *nui.Page, list *ui.Memo[[]client.TaskSummary]) {
+	k, open := nui.Tok(), stateOf(p.App).finOpen
+	line := func() string {
+		if open.Get() {
+			return nui.T("Fold the finished")
 		}
-		nui.Icon(c, icon, 11).TextColor(k.Text3)
-		ui.Text(c, line).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine()
+		return nui.T("Show {0} finished", len(list.Get()))
+	}
+	ui.Show(func() bool { return len(list.Get()) > 0 }, func() {
+		ui.ButtonBase().Style(style.Gap(6), style.Padding(6), style.Radius(nui.RTile), style.Justify(style.Start), style.Hover(style.Background(k.Hover))).Label(line).Children(func() {
+			nui.Icon(func() string {
+				if open.Get() {
+					return "chevron.down"
+				}
+				return "chevron.right"
+			}, 11).Style(style.TextColor(k.Text3))
+			ui.Text(line).Style(style.FontSize(nui.FSXs), style.TextColor(k.Text2), style.SingleLine(true))
+		}).OnClick(func() { open.Set(!open.Peek()) })
+		ui.Show(open, func() { taskCards(p, list) })
 	})
-	if b.Clicked() {
-		pageStateOf(p.App).st.cols.finOpen = !open
+}
+
+func taskCards(p *nui.Page, list *ui.Memo[[]client.TaskSummary]) {
+	ui.For(func() []string {
+		var ids []string
+		for _, s := range list.Get() {
+			ids = append(ids, s.Task.ID)
+		}
+		return ids
+	}, func(id string) string { return id }, func(id string) {
+		var last cardVM
+		taskCard(p, id, ui.NewMemoFunc(func() cardVM {
+			w := p.Workspace()
+			if i := slices.IndexFunc(list.Get(), func(s client.TaskSummary) bool { return s.Task.ID == id }); i >= 0 && w != nil {
+				last = cardOf(p, w, list.Get()[i])
+			}
+			return last
+		}, func(a, b cardVM) bool { return reflect.DeepEqual(a, b) }))
+	})
+}
+
+// memberVM is a member's small mark on a card.
+type memberVM struct {
+	id, icon, program, name, tip string
+	faint                        bool
+	mark                         nui.StateKind
+}
+
+// cardVM is what a task's card says.
+type cardVM struct {
+	s                    client.TaskSummary
+	project, time, task  string
+	step, facts          string
+	word                 string // how it ended
+	handedTo, handedText string
+	needs                []client.AttentionItem
+	members              []memberVM
+	more                 int
+}
+
+const shownMembers = 8
+
+func cardOf(p *nui.Page, w *client.Workspace, s client.TaskSummary) cardVM {
+	now := time.Now()
+	v := cardVM{s: s, project: projectName(w, s.Task.ProjectID), time: cardTime(s, now), task: TaskText(w, s)}
+	if v.task == "" {
+		v.task = "—"
 	}
-	if open {
-		for _, s := range list {
-			taskCard(c.Key(s.Task.ID), p, w, s, now)
+	team := client.TeamOf(w, s.Task.ID)
+	switch s.Phase {
+	case client.PhaseNeeds:
+		v.needs = client.AttentionForTask(w, s.Task.ID)
+	case client.PhaseWorking:
+		v.step, v.facts = nui.ShortPaths(s.Step), workingFacts(s)
+	default:
+		v.word = finishedWord(w, s)
+		for _, a := range team {
+			// a stopped lead handed off links to the one that took over; one
+			// stopped otherwise has no Resume: a message brings it back
+			if a.ID == s.Lead && a.Status == client.StatusStopped && !a.Asleep && a.HandedTo != "" && nui.Can(w, "full") {
+				v.handedTo, v.handedText = a.HandedTo, nui.HandedOffText(a.HandedToName)
+			}
 		}
 	}
+	for _, a := range team {
+		if a.NotInTeamStatus() {
+			continue // a subagent or the advisor: not one of "n of m"
+		}
+		if len(v.members) == shownMembers {
+			v.more++
+			continue
+		}
+		name := nui.RoleName(a)
+		m := memberVM{id: a.ID, icon: a.Icon, program: a.ProgramName, name: name, tip: name + " · " + nui.StatusText(a.Shown()), // asleep: Idle or Done, as on the card
+			faint: a.Asleep || a.Status == client.StatusStopped, mark: p.App.MarkOf(a)}
+		if st := client.StepOf(a); st != "" && a.Status == client.StatusRunning {
+			m.tip += " · " + st
+		}
+		if len(client.AttentionForSession(w, a.ID)) > 0 {
+			m.mark = nui.MarkWaiting
+		}
+		v.members = append(v.members, m)
+	}
+	return v
 }
 
 // taskCard is one task's card: its project, title, what it needs or
 // does, and its members.
-func taskCard(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSummary, now time.Time) {
-	k := nui.Tok(c)
-	card := kit.Card(c).Padding(10, 12).Gap(6).Cursor(ui.CursorPointer).Label(s.Task.Title)
-	if card.Hovered() {
-		card.Shadow(0, 0, 0, 3, k.AccentGlow)
-	}
-	if s.Lead != "" {
-		for _, a := range w.Agents {
-			if a.ID == s.Lead {
-				card.PopoverMenu(p.App.NodeMenu(nui.NodeOfAgent(w, a)), nui.ContextLook(c)) // right-click: the sidebar's menu
-			}
+func taskCard(p *nui.Page, id string, v *ui.Memo[cardVM]) {
+	k := nui.Tok()
+	small := style.Of(style.FontSize(nui.FSXs), style.TextColor(k.Text2))
+	title := func() string { return v.Get().s.Task.Title }
+	card := kit.Card().Style(style.Padding(10, 12), style.Gap(6), style.Cursor(style.CursorPointer), style.Hover(style.Shadow(style.BoxShadow{Spread: 3, Color: k.AccentGlow}))).Label(title)
+	nui.ContextMenu(card, func(m *nui.Menu) { // right-click: the sidebar's menu
+		w := p.Workspace()
+		if a, ok := agentByID(w, v.Peek().s.Lead); ok {
+			p.App.NodeMenu(nui.NodeOfAgent(w, a))(m)
 		}
-	}
-	card.Children(func() {
-		ui.Row(c).Gap(6).Children(func() {
-			ui.Text(c, projectName(w, s.Task.ProjectID)).FontSize(nui.FS2xs).FontWeight(600).LetterSpacing(.3).TextColor(k.Text3).SingleLine().Grow(1).MinWidth(0)
-			if t := cardTime(s, now); t != "" {
-				ui.Text(c, t).FontSize(nui.FS2xs).TextColor(k.Text3).Shrink(0)
+	})
+	card.OnClick(func() {
+		if lead := v.Peek().s.Lead; lead != "" {
+			nui.OpenAgentID(p.App, lead, nui.CmdClick())
+		}
+	}).Children(func() {
+		ui.Row().Style(style.Gap(6)).Children(func() {
+			tiny := style.Of(style.FontSize(nui.FS2xs), style.TextColor(k.Text3), style.SingleLine(true))
+			ui.Text(func() string { return v.Get().project }).Style(tiny, style.FontWeight(600), style.LetterSpacing(.3), style.Grow(1), style.MinWidth(0))
+			nui.ShownLine(func() string { return v.Get().time }, nil, tiny, style.NoShrink(true))
+		})
+		ui.Text(title).Style(style.FontSize(12.5), style.FontWeight(700), style.LineHeight(1.3), style.TextColor(k.Text), style.MaxLines(2)).Tooltip(title)
+		// "Its task" and what the task asks, in one line (the whole in its
+		// tooltip).
+		ui.RichText(func() {
+			ui.Text(nui.T("Its task")+"  ").Style(style.FontWeight(600), style.TextColor(k.Text3), style.FontSize(nui.FS2xs))
+			ui.Text(func() string { return nui.ShortPaths(v.Get().task) }).Style(small)
+		}).Style(style.SingleLine(true), style.MinWidth(0)).Tooltip(func() string { return v.Get().task })
+		ui.For(func() []client.AttentionItem { return v.Get().needs }, func(it client.AttentionItem) string { return it.ID }, func(it client.AttentionItem) { nui.AttentionRow(p, it) })
+		ui.Show(func() bool { return v.Get().step != "" }, func() {
+			ui.Row().Style(style.Gap(6), style.Align(style.Start)).Children(func() {
+				ui.Box().Style(style.Margin(4, 0, 0, 0)).Children(func() { nui.Dot(k.Green, 6) })
+				ui.RichText(func() {
+					ui.Text(func() string { return v.Get().s.StepAgent + "  " }).Style(small, style.FontWeight(600))
+					ui.Text(func() string { return v.Get().step }).Style(small, style.TextColor(k.Text))
+				}).Style(style.MaxLines(2), style.Grow(1), style.MinWidth(0)).Tooltip(func() string { return v.Get().s.Step })
+			})
+		})
+		nui.ShownLine(func() string { return v.Get().facts }, nil, style.FontSize(nui.FSXs), style.TextColor(k.Text3), style.SingleLine(true))
+		nui.ShownLine(func() string { return v.Get().word }, nil, small)
+		report := func() string {
+			if x := v.Get(); x.word != "" {
+				return x.s.Report
+			}
+			return ""
+		}
+		nui.ShownLine(report, report, small, style.LineHeight(1.4), style.MaxLines(3))
+		ui.DynamicOn(func() string { return v.Get().handedText }, func(text string) {
+			if text != "" {
+				ui.Row().Children(func() {
+					nui.Btn(text, "", nui.BtnGhost, nui.BtnXs).Style(style.Padding(0, 4)).OnClick(func() { p.Go("/session/" + v.Peek().handedTo) })
+				})
 			}
 		})
-		ui.Text(c, s.Task.Title).FontSize(12.5).FontWeight(700).LineHeight(1.3).TextColor(k.Text).MaxLines(2).Tooltip(s.Task.Title)
-		itsTaskLine(c, w, s)
-		switch s.Phase {
-		case client.PhaseNeeds:
-			needsBody(c, p, w, s)
-		case client.PhaseWorking:
-			workingBody(c, s)
-		default:
-			ui.Text(c, finishedWord(w, s)).FontSize(nui.FSXs).TextColor(k.Text2)
-			if s.Report != "" {
-				ui.Text(c, s.Report).FontSize(nui.FSXs).LineHeight(1.4).TextColor(k.Text2).MaxLines(3).Tooltip(s.Report)
-			}
-			resumeRow(c, p, w, s)
-		}
-		memberRow(c, p, w, s)
+		memberRow(p, id, v)
 	})
-	if card.Clicked() && s.Lead != "" {
-		nui.OpenAgentID(p.App, s.Lead, nui.CmdClick(card))
-	}
 }
 
 func projectName(w *client.Workspace, id string) string {
@@ -252,45 +313,8 @@ func elapsed(d time.Duration) string {
 	return nui.T("{0}h {1}m", m/60, m%60)
 }
 
-// NeedText says what a need asks of the person, in a line.
-func NeedText(n client.NeedItem) string {
-	switch n.Kind {
-	case client.NeedApproval:
-		return nui.T("Approve {0}", "`"+n.Text+"`")
-	case client.NeedQuestion:
-		return nui.T("{0} asks: {1}", n.Agent, n.Text)
-	case client.NeedBlocked:
-		return nui.T("{0} is blocked: {1}", n.Agent, n.Text)
-	case client.NeedFailed:
-		return nui.T("{0} failed: {1}", n.Agent, n.Text)
-	case client.NeedConflict:
-		return nui.T("{0}'s branch has conflicts", n.Agent)
-	case client.NeedMerge:
-		return nui.T("{0}'s branch waits to be merged", n.Agent)
-	case client.NeedSignIn:
-		return nui.T("{0} needs a sign-in", n.Agent)
-	case client.NeedQuota:
-		return nui.T("{0} is out of quota", n.Agent)
-	}
-	return nui.T("{0} stopped with an error", n.Agent)
-}
-
-func needsBody(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSummary) {
-	for _, item := range client.AttentionForTask(w, s.Task.ID) {
-		nui.AttentionRow(c, p, item)
-	}
-}
-
-func workingBody(c *ui.Context, s client.TaskSummary) {
-	k := nui.Tok(c)
-	if s.Step != "" {
-		ui.Row(c).Gap(6).AlignItems(ui.Start).Children(func() {
-			ui.Box(c).MarginTop(4).Children(func() { nui.Dot(c, k.Green, 6) })
-			ui.RichText(c,
-				ui.Span{Text: s.StepAgent + "  ", Weight: 600, Color: k.Text2, Size: nui.FSXs},
-				ui.Span{Text: nui.ShortPaths(s.Step), Color: k.Text, Size: nui.FSXs}).MaxLines(2).Grow(1).MinWidth(0).Tooltip(s.Step)
-		})
-	}
+// workingFacts are how many work, in the background, and the cost.
+func workingFacts(s client.TaskSummary) string {
 	var parts []string
 	if s.Members > 1 {
 		parts = append(parts, nui.T("{0} of {1} working", s.Working, s.Members))
@@ -303,30 +327,7 @@ func workingBody(c *ui.Context, s client.TaskSummary) {
 	if s.CostUSD > 0 {
 		parts = append(parts, nui.Money(s.CostUSD))
 	}
-	if len(parts) > 0 {
-		nui.Faint(c, strings.Join(parts, " · ")).SingleLine()
-	}
-}
-
-// resumeRow: a stopped lead handed off links to the one that took over.
-// One stopped otherwise has no Resume: a message brings it back.
-func resumeRow(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSummary) {
-	if !nui.Can(w, "full") {
-		return
-	}
-	for _, a := range client.TeamOf(w, s.Task.ID) {
-		if a.ID != s.Lead || a.Status != client.StatusStopped || a.Asleep || a.HandedTo == "" {
-			continue
-		}
-		a := a
-		ui.Row(c).Children(func() {
-			if a.HandedTo != "" {
-				if nui.Btn(c.Key("handed:"+a.ID), nui.HandedOffText(a.HandedToName), "", nui.BtnGhost, nui.BtnXs).Padding(0, 4).Clicked() {
-					p.Go("/session/" + a.HandedTo)
-				}
-			}
-		})
-	}
+	return strings.Join(parts, " · ")
 }
 
 // finishedWord says how a finished task ended: done (its lead reported
@@ -349,49 +350,44 @@ func finishedWord(w *client.Workspace, s client.TaskSummary) string {
 }
 
 // memberRow: the team's members as small marks with their status dots;
-// a click opens that member's conversation.
-func memberRow(c *ui.Context, p *nui.Page, w *client.Workspace, s client.TaskSummary) {
-	k := nui.Tok(c)
-	ui.Row(c).Gap(4).Wrap().MarginTop(2).Children(func() {
-		n := 0
-		for _, a := range client.TeamOf(w, s.Task.ID) {
-			if a.NotInTeamStatus() {
-				continue // a subagent or the advisor: not one of "n of m"
-			}
-			if n++; n > 8 {
-				continue
-			}
-			a := a
-			name := nui.RoleName(a)
-			tip := name + " · " + nui.StatusText(a.Shown()) // asleep: Idle or Done, as on the card
-			if st := client.StepOf(a); st != "" && a.Status == client.StatusRunning {
-				tip += " · " + st
-			}
-			b := ui.ButtonBase(c.Key(a.ID)).Size(22, 22).Label(name).Tooltip(tip)
-			b.Children(func() {
-				m := nui.Mark(c, a.Icon, a.ProgramName, 20)
-				if a.Asleep || a.Status == client.StatusStopped {
-					m.Opacity(.55)
+// a click opens that member's conversation. At its end the count of the
+// task's deliverables, which opens them.
+func memberRow(p *nui.Page, id string, v *ui.Memo[cardVM]) {
+	k := nui.Tok()
+	ui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center), style.Margin(2, 0, 0, 0)).Children(func() {
+		ui.For(func() []memberVM { return v.Get().members }, func(m memberVM) string { return m.id }, func(m memberVM) {
+			ui.ButtonBase().Style(style.Width(22), style.Height(22)).Label(m.name).Tooltip(m.tip).Children(func() {
+				e := nui.Mark(m.icon, m.program, 20)
+				if m.faint {
+					e.Style(style.Opacity(.55))
 				}
-				mark := p.App.MarkOf(a)
-				if len(client.AttentionForSession(w, a.ID)) > 0 {
-					mark = nui.MarkWaiting
-				}
-				if mark == nui.MarkNone {
+				if m.mark == nui.MarkNone {
 					return
 				}
-				kit.Fill(ui.Box(c).Absolute().Right(-2).Bottom(-2).Size(9, 9), over(k.FrostBG, k.WindowTint.Alpha(1)), 4.5).Center().
-					Children(func() { nui.StateMark(c, mark, 6) })
+				kit.Fill(ui.Box().Style(style.Position(style.Absolute), style.Right(-2), style.Bottom(-2), style.Width(9), style.Height(9)), k.FrostBG.Over(k.SheetBG), 4.5).Style(style.Align(style.Center), style.Justify(style.Center)).
+					Children(func() { nui.StateMark(m.mark, 6) })
+			}).OnClick(func() {
+				if a, ok := agentByID(p.Workspace(), m.id); ok {
+					nui.OpenAgent(p.App, a, nui.CmdClick())
+				}
 			})
-			if b.Clicked() {
-				nui.OpenAgent(p.App, a, nui.CmdClick(b))
+		})
+		nui.ShownLine(func() string {
+			if n := v.Get().more; n > 0 {
+				return fmt.Sprintf("+%d", n)
 			}
-		}
-		if n > 8 {
-			nui.Faint(c, fmt.Sprintf("+%d", n-8))
-		}
-		ui.Spacer(c)
-		deliverablesPill(c, p, s)
+			return ""
+		}, nil, style.FontSize(nui.FSXs), style.TextColor(k.Text3))
+		ui.Spacer()
+		// as many as the deliverables page shows of that task
+		ui.Show(func() bool { return v.Get().s.Deliverables > 0 }, func() {
+			label := func() string { return nui.T("{0} deliverables", v.Get().s.Deliverables) }
+			kit.Fill(ui.ButtonBase().Style(style.Height(20), style.Padding(0, 8), style.Gap(4)), k.GrayBG, 999).Style(style.NoShrink(true), style.Hover(style.Background(k.Track))).
+				Label(label).Tooltip(nui.T("Open its deliverables")).Children(func() {
+				nui.Icon("doc", 11).Style(style.TextColor(k.GrayFG))
+				ui.Text(label).Style(style.FontSize(nui.FSXs), style.FontWeight(600), style.TextColor(k.GrayFG), style.SingleLine(true))
+			}).OnClick(func() { p.Go("/deliverables?task=" + url.QueryEscape(id)) })
+		})
 	})
 }
 
@@ -404,39 +400,4 @@ func TaskText(w *client.Workspace, s client.TaskSummary) string {
 		}
 	}
 	return ""
-}
-
-// itsTaskLine is the card's fixed line under its title: "Its task" and
-// what the task asks, in one line (the whole in its tooltip).
-func itsTaskLine(c *ui.Context, w *client.Workspace, s client.TaskSummary) {
-	k := nui.Tok(c)
-	text := TaskText(w, s)
-	if text == "" {
-		text = "—"
-	}
-	ui.RichText(c,
-		ui.Span{Text: nui.T("Its task") + "  ", Weight: 600, Color: k.Text3, Size: nui.FS2xs},
-		ui.Span{Text: nui.ShortPaths(text), Color: k.Text2, Size: nui.FSXs}).SingleLine().MinWidth(0).Tooltip(text)
-}
-
-// deliverablesPill is a card's count of deliverables, in every column; a
-// click opens the deliverables page at that task's, as many as it counts.
-func deliverablesPill(c *ui.Context, p *nui.Page, s client.TaskSummary) {
-	if s.Deliverables <= 0 {
-		return
-	}
-	k := nui.Tok(c)
-	label := nui.T("{0} deliverables", s.Deliverables)
-	b := kit.Fill(ui.ButtonBase(c.Key("dl"+s.Task.ID)).Height(20).Padding(0, 8).Gap(4), k.GrayBG, 999).Shrink(0).
-		Label(label).Tooltip(nui.T("Open its deliverables"))
-	if b.Hovered() {
-		b.Background(over(k.Hover, k.GrayBG))
-	}
-	b.Children(func() {
-		nui.Icon(c, "doc", 11).TextColor(k.GrayFG)
-		ui.Text(c, label).FontSize(nui.FSXs).FontWeight(600).TextColor(k.GrayFG).SingleLine()
-	})
-	if b.Clicked() {
-		p.Go("/deliverables?task=" + url.QueryEscape(s.Task.ID))
-	}
 }

@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -19,6 +20,7 @@ type wireListing struct {
 		Source *wireProv     `json:"source"`
 		Agents []string      `json:"agents"`
 		Missed []LibraryMiss `json:"missed"`
+		Needs  []string      `json:"needs_key"`
 	} `json:"mcp"`
 	Skills []struct {
 		Name        string        `json:"name"`
@@ -70,7 +72,7 @@ func (a *Agentd) Library(ctx context.Context) []LibraryItem {
 		if m.Server.URL != "" {
 			desc = m.Server.URL
 		}
-		it := LibraryItem{ID: "mcp-" + m.Name, Kind: "mcp", Name: m.Name, Description: strings.TrimSpace(desc), Targets: nonNil(m.Agents), Missed: m.Missed}
+		it := LibraryItem{ID: "mcp-" + m.Name, Kind: "mcp", Name: m.Name, Description: strings.TrimSpace(desc), Targets: nonNil(m.Agents), Missed: m.Missed, NeedsKey: m.Needs}
 		if m.Source != nil {
 			it.Updated, it.From = m.Source.When, m.Source.from()
 		}
@@ -84,6 +86,14 @@ func (a *Agentd) Library(ctx context.Context) []LibraryItem {
 		out = append(out, it)
 	}
 	return out
+}
+
+// SwitchServer turns a server on or off for one program. A Hub from before
+// the switches is ErrOldHub: it answers the mux's own 404.
+func (l *Live) SwitchServer(ctx context.Context, name, program string, on bool) error {
+	err := oldHub(l.agentd.do(ctx, "POST", "/v1/library/mcp/"+url.PathEscape(name)+"/switch", map[string]any{"agent": program, "on": on}, nil))
+	l.wake() // the library changed, or the switch goes back
+	return err
 }
 
 func nonNil(s []string) []string {

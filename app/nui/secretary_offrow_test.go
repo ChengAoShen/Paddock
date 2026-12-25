@@ -4,8 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
@@ -46,7 +44,7 @@ func TestSidebarSecretaryOffRow(t *testing.T) {
 				b := nui.NewSourceBackend(subSource{sample.New(false), c.sub}, nui.Platform{Sample: true, ShellVersion: "test"})
 				a := nui.New(b, nui.Options{Start: "/board", Sync: true})
 				a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
-				tt := ui.NewTester(a.View, 1440, 900)
+				tt := tester(t, a.View, 1440, 900)
 				tt.Frame()
 				tt.Frame()
 				// the button alone: 没打开 by 打开 said it twice

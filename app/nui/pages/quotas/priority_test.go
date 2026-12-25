@@ -10,7 +10,7 @@ import (
 
 	"paddock/app/client"
 	"paddock/app/client/sample"
-	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 	"paddock/app/nui/quotaview"
 )
 
@@ -32,25 +32,10 @@ func (s *prioSource) SetAccountPrefs(ctx context.Context, id string, p client.Ac
 
 func prioApp(t *testing.T, fail error) (*prioSource, *ui.Tester) {
 	t.Helper()
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
-	t.Cleanup(func() { nui.SyncReads = false })
 	src := &prioSource{Mock: sample.New(false), fail: fail}
-	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/quotas", Sync: true})
-	t.Cleanup(a.Close)
-	tt := ui.NewTester(a.View, 1440, 2400)
-	for range 4 {
-		tt.Frame()
-	}
-	if err := tt.Click("Claude Max"); err != nil {
-		t.Skip("no Claude Max card: ", err)
-	}
-	for range 3 {
-		tt.Frame()
-	}
+	a, _ := nuitest.App(t, src, "en", "/quotas")
+	tt := nuitest.Window(t, a.View, 1440, 2400)
+	nuitest.Click(t, tt, "Claude Max")
 	return src, tt
 }
 
@@ -58,12 +43,8 @@ func prioApp(t *testing.T, fail error) (*prioSource, *ui.Tester) {
 // segmented control shows the source's value again).
 func TestPriorityRollbackOnError(t *testing.T) {
 	src, tt := prioApp(t, errors.New("refused"))
-	if err := tt.Click("Use last"); err != nil {
-		t.Skip("no editable priority row in the sample: ", err)
-	}
-	for range 4 {
-		tt.Frame()
-	}
+	nuitest.Click(t, tt, "Use last")
+	nuitest.Settle(tt)
 	src.mu.Lock()
 	n := src.calls
 	src.mu.Unlock()

@@ -15,14 +15,14 @@ import (
 func TestNewTaskDeadline(t *testing.T) {
 	a, r := recApp(t)
 	w := a.Workspace()
-	dir, prog := DefaultProject(w), DefaultMember(w, "").Program
-	if _, err := plan(a, w, dir, prog, "x", &more{due: "tomorrow"}); err == nil {
+	dir, first := DefaultProject(w), DefaultMember(w, "")
+	if _, err := plan(a, w, dir, first, "x", more{due: "tomorrow"}); err == nil {
 		t.Fatal("a deadline that does not read was taken")
 	}
 	zone := client.ZoneOr(w, "")
 	at := time.Now().Add(26 * time.Hour).Truncate(time.Minute)
-	x := &more{due: at.In(nui.ZoneLoc(zone)).Format(deadlineLayout)}
-	l, err := plan(a, w, dir, prog, "Ship the pricing page\nwith tests", x)
+	x := more{due: at.In(nui.ZoneLoc(zone)).Format(deadlineLayout)}
+	l, err := plan(a, w, dir, first, "Ship the pricing page\nwith tests", x)
 	if err != nil || l.deadline == nil {
 		t.Fatalf("plan %+v %v", l.deadline, err)
 	}

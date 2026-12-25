@@ -2,10 +2,12 @@ package nui
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -20,14 +22,17 @@ import (
 // the palette is drawn here.
 
 type paletteState struct {
-	open  bool
-	query string
-	sel   int
-	last  string // the query sel was chosen for
+	open  *ui.Signal[bool]
+	query *ui.Signal[string]
 }
 
+func (p *paletteState) init() { p.open, p.query = ui.NewSignal(false), ui.NewSignal("") }
+
 // OpenPalette opens the palette (⌘K, the menu bar's Command Palette).
-func (a *App) OpenPalette() { a.palette = paletteState{open: true} }
+func (a *App) OpenPalette() {
+	a.palette.query.Set("")
+	a.palette.open.Set(true)
+}
 
 type paletteItem struct {
 	group                  string
@@ -54,8 +59,10 @@ func paletteScope(query string) (scope byte, q string) {
 	return 0, q
 }
 
-func (a *App) paletteItems() []paletteItem {
-	scope, typed := paletteScope(a.palette.query)
+// paletteItems are the rows for what is typed; found are the
+// conversations whose messages have it.
+func (a *App) paletteItems(found []client.ConversationRow) []paletteItem {
+	scope, typed := paletteScope(a.palette.query.Get())
 	q := strings.ToLower(typed)
 	match := func(s ...string) bool {
 		return q == "" || strings.Contains(strings.ToLower(strings.Join(s, " ")), q)
@@ -124,18 +131,8 @@ func (a *App) paletteItems() []paletteItem {
 	// Messages: the full-text search of the conversations, for a query
 	// of two characters or more.
 	if len([]rune(q)) >= 2 {
-		// searched for when the typing pauses; a newer search cancels
-		// an older one still going on
-		query := a.Settle("palette.q", strings.TrimSpace(a.palette.query), SearchDelay)
-		d := LoadLatest(a, "palette:msgs", "palette:msgs:"+query, func(ctx context.Context, s client.Source) ([]client.ConversationRow, error) {
-			cv, ok := s.(client.WorkspaceAPI)
-			if !ok || len([]rune(query)) < 2 {
-				return nil, nil
-			}
-			return cv.List(ctx, client.ConvFilter{Archived: "all", Limit: 50}, query)
-		})
 		n := 0
-		for _, r := range d.Value {
+		for _, r := range found {
 			if r.Snippet == "" || n >= 12 {
 				continue
 			}
@@ -199,29 +196,29 @@ func (a *App) paletteActions(match func(...string) bool) []paletteItem {
 		}
 	}
 	acts := T("Actions")
-	add(paletteItem{group: acts, icon: "plus", label: T("New…"), hint: "⌘N", run: func() { a.OpenNew(NewAt{}) }})
-	add(paletteItem{group: acts, icon: "bell", label: T("Next conversation needing attention"), hint: "⌘J", run: a.NextAttention})
+	add(paletteItem{group: acts, icon: "plus", label: T("New…"), hint: KeysText("⌘N"), run: func() { a.OpenNew(NewAt{}) }})
+	add(paletteItem{group: acts, icon: "bell", label: T("Next conversation needing attention"), hint: KeysText("⌘J"), run: a.NextAttention})
 	add(paletteItem{group: acts, icon: "import", label: T("Import conversations from other agents"), to: "/sessions?import=1"})
 	if ok, _ := a.CanPairPhone(); ok {
 		add(paletteItem{group: acts, icon: "qrcode", label: T("Pair your phone"), run: a.OpenPairPhone})
 	}
 	sidebar := T("Hide sidebar")
-	if a.nav.collapsed {
+	if a.nav.collapsed.Get() {
 		sidebar = T("Show sidebar")
 	}
-	add(paletteItem{group: acts, icon: "sidebar.left", label: sidebar, hint: "⌥⌘S", run: a.ToggleNav})
+	add(paletteItem{group: acts, icon: "sidebar.left", label: sidebar, hint: KeysText("⌥⌘S"), run: a.ToggleNav})
 	if term, ok := a.b.(Terminals); ok {
 		add(paletteItem{group: acts, icon: "terminal", label: T("Open Shell"), run: func() { go func() { _ = term.OpenTerminal("") }() }})
 	}
 	dark := T("Dark")
 	theme := "dark"
-	if a.themeKey != "" && strings.HasSuffix(a.themeKey, "/dark") {
+	if ui.Current().Theme().Dark {
 		dark, theme = T("Light"), "light"
 	}
 	add(paletteItem{group: acts, icon: "moon", label: T("Appearance") + ": " + dark, run: func() {
 		a.SaveSettings(func(s *Settings) { s.Theme = theme })
 	}})
-	add(paletteItem{group: acts, icon: "magnifyingglass", label: T("Filter the projects"), hint: "⌘⇧F", run: a.FilterTree})
+	add(paletteItem{group: acts, icon: "magnifyingglass", label: T("Filter the projects"), hint: KeysText("⌘⇧F"), run: a.FilterTree})
 	add(paletteItem{group: acts, icon: "forum", label: T("Report a problem…"), to: "/settings?report=1"})
 	return items
 }
@@ -268,101 +265,124 @@ func (a *App) paletteRecent(w *client.Workspace) []paletteItem {
 	return out
 }
 
-func (a *App) paletteView(c *ui.Context) {
-	if !a.palette.open {
-		return
-	}
-	k := Tok(c)
-	items := a.paletteItems()
-	if len(items) > 60 {
-		items = items[:60]
-	}
-	if a.palette.last != a.palette.query {
-		a.palette.sel, a.palette.last = 0, a.palette.query
-	}
-	if a.palette.sel >= len(items) {
-		a.palette.sel = max(len(items)-1, 0)
-	}
-	choose := func(it paletteItem) {
-		a.palette.open = false
-		if it.run != nil {
-			it.run()
-		}
-		if it.to != "" {
-			a.Go(it.to)
-		}
-	}
-	var picked *paletteItem
-	GuardDialog(c, &a.palette.open, nil, func(backdrop, panel ui.Element, _ *bool) {
-		backdrop.Background(k.Scrim).AlignItems(ui.Start).Justify(ui.Start).PaddingTop(80)
-		bg := k.SheetBG.Alpha(.97)
-		panel.Width(600).MaxWidthPercent(94).MaxHeight(500).Padding(8).Gap(6).Radius(16).Background(bg).Border(1, k.Hairline).
-			Shadow(0, 20, 60, 0, ui.RGBA(0, 0, 0, .2)).Margin(0, ui.Auto).Label(T("Search"))
-		ui.Row(c).Height(40).Padding(0, 10).Gap(8).Radius(RTile).Background(k.Well).Children(func() {
-			Icon(c, "magnifyingglass", 15).TextColor(k.Text3)
-			in := ui.TextInput(c, &a.palette.query).Placeholder(T("Search · @ Agent · # Project · > Action")).AutoFocus().Grow(1).
-				Background(ui.Transparent).Border(0, ui.Transparent)
-			if in.Shortcut(0, ui.KeyDown) && a.palette.sel < len(items)-1 {
-				a.palette.sel++
+func (it paletteItem) key() string { return it.group + "|" + it.to + "|" + it.label }
+
+// paletteView is the palette over the frame, while it is open.
+func (a *App) paletteView() {
+	open, query := a.palette.open, a.palette.query
+	GuardDialog(open, func(backdrop, panel ui.Element, done func()) {
+		k := Tok()
+		// Messages: the full-text search of the conversations, for a query
+		// of two characters or more, once the typing pauses; a newer search
+		// cancels an older one still going on.
+		settled := Settled(a, query.Get, SearchDelay)
+		found := LoadLatest(a, func() (string, Fetch[[]client.ConversationRow]) {
+			scope, q := paletteScope(settled.Get())
+			if scope != 0 || len([]rune(q)) < 2 {
+				return "", nil
 			}
-			if in.Shortcut(0, ui.KeyUp) && a.palette.sel > 0 {
-				a.palette.sel--
-			}
-			if in.Submitted() && a.palette.sel < len(items) {
-				it := items[a.palette.sel]
-				picked = &it
+			return "palette:msgs:" + q, func(ctx context.Context, s client.Source) ([]client.ConversationRow, error) {
+				cv, ok := s.(client.WorkspaceAPI)
+				if !ok {
+					return nil, nil
+				}
+				return cv.List(ctx, client.ConvFilter{Archived: "all", Limit: 50}, q)
 			}
 		})
-		Scroll(c).Shrink(1).MinHeight(0).Children(func() {
-			ui.Column(c).Gap(1).Children(func() {
-				if len(items) == 0 {
-					ui.Text(c, T("No matches")).FontSize(FSSm).TextColor(k.Text3).Padding(10)
+		// The rows, the first of a group headed: what they run is new on
+		// every read, and no change of theirs.
+		items := ui.NewMemoFunc(func() []paletteItem {
+			all := a.paletteItems(found.Value())
+			return all[:min(len(all), 60)]
+		}, func(x, y []paletteItem) bool { return slices.EqualFunc(x, y, paletteItem.Equal) })
+		cursor := NewListCursor(query, func() int { return len(items.Get()) }, false)
+		chosen := func() string {
+			if l := items.Get(); len(l) > 0 {
+				return l[cursor.At()].key()
+			}
+			return ""
+		}
+		run := func(it paletteItem) {
+			done()
+			if it.run != nil {
+				it.run()
+			}
+			if it.to != "" {
+				a.Go(it.to)
+			}
+		}
+		backdrop.Style(style.Background(k.Scrim), style.Align(style.Center), style.Justify(style.Start), style.Padding(80, 0, 0, 0))
+		panel.Style(style.Width(600), style.MaxWidth(style.Percent(94)), style.MaxHeight(500), style.Padding(8), style.Gap(6), style.Radius(16), style.Background(k.SheetBG.Alpha(.97)),
+			style.BorderWidth(1), style.BorderColor(k.Hairline), style.Shadow(style.BoxShadow{Y: 20, Blur: 60, Color: style.RGBA(0, 0, 0, .2)})).Label(T("Search"))
+		ui.Row().Style(style.Height(40), style.Padding(0, 10), style.Gap(8), style.Radius(RTile), style.Background(k.Well), style.NoShrink(true)).Children(func() {
+			Icon("magnifyingglass", 15).Style(style.TextColor(k.Text3))
+			cursor.Input(T("Search · @ Agent · # Project · > Action"), func(at int) { run(items.Peek()[at]) }).Style(style.Padding(0, 10))
+		})
+		Scroll().Style(style.Shrink(1), style.MinHeight(0)).Children(func() {
+			ui.Column().Style(style.Gap(1)).Children(func() {
+				ui.Show(func() bool { return len(items.Get()) == 0 }, func() {
+					ui.Text(T("No matches")).Style(style.FontSize(FSSm), style.TextColor(k.Text3), style.Padding(10))
+				})
+				type headed struct {
+					paletteItem
+					first bool
 				}
-				last := ""
-				for i, it := range items {
-					if it.group != last {
+				rows := ui.NewMemoFunc(func() []headed {
+					var out []headed
+					last := ""
+					for _, it := range items.Get() {
+						out = append(out, headed{it, it.group != last})
 						last = it.group
-						SectLabel(c.Key("g:"+it.group), it.group).Padding(8, 10, 4, 10)
 					}
-					row := ui.ButtonBase(c.Key(it.group+"|"+it.to+"|"+it.label)).MinHeight(34).Padding(5, 10).Gap(10).Radius(RBtn).Justify(ui.Start)
-					if i == a.palette.sel {
-						row.Background(k.AccentSoft)
-					} else if row.Hovered() {
-						row.Background(k.Hover)
+					return out
+				}, func(x, y []headed) bool {
+					return slices.EqualFunc(x, y, func(x, y headed) bool { return x.first == y.first && x.Equal(y.paletteItem) })
+				})
+				ui.For(rows, func(r headed) string { return r.key() }, func(r headed) {
+					if r.first {
+						SectLabel(r.group).Style(style.Padding(8, 10, 4, 10))
 					}
-					row.Children(func() {
-						if it.logo != "" {
-							Mark(c, it.logo, it.name, 18)
-						} else {
-							Icon(c, it.icon, 15).TextColor(k.Text2)
-						}
-						ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-							ui.Row(c).Gap(8).Children(func() {
-								ui.Text(c, it.label).TextColor(k.Text).SingleLine().Shrink(1)
-								if it.sub != "" {
-									Faint(c, it.sub).SingleLine().Shrink(2)
-								}
-							})
-							if it.snip != "" {
-								Highlight(c, it.snip, strings.TrimSpace(a.palette.query), ui.Span{Size: FSXs, Color: k.Text2}).SingleLine()
-							}
-						})
-						if it.hint != "" {
-							Faint(c, it.hint).SingleLine().Shrink(0)
+					on := func() bool { return chosen() == r.key() }
+					row := a.paletteRow(r.paletteItem, on).OnClick(func() { run(r.paletteItem) })
+					ui.Watch(on, func(on, _ bool) {
+						if on {
+							row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 						}
 					})
-					if row.Clicked() {
-						it := it
-						picked = &it
-					}
-				}
+				})
 			})
 		})
 	})
-	if picked != nil {
-		choose(*picked)
-	}
-	if !a.palette.open {
-		a.palette.query = ""
-	}
+}
+
+// Equal compares what the rows show, not what they run.
+func (it paletteItem) Equal(o paletteItem) bool {
+	it.run, o.run = nil, nil
+	return reflect.DeepEqual(it, o)
+}
+
+func (a *App) paletteRow(it paletteItem, on func() bool) ui.Element {
+	k := Tok()
+	return ui.ButtonBase().Style(style.MinHeight(34), style.Padding(5, 10), style.Gap(10), style.Radius(RBtn), style.Justify(style.Start), style.Hover(style.Background(k.Hover)),
+		style.When(on, style.Background(k.AccentSoft), style.Hover(style.Background(k.AccentSoft)))).Children(func() {
+		if it.logo != "" {
+			Mark(it.logo, it.name, 18)
+		} else {
+			Icon(it.icon, 15).Style(style.TextColor(k.Text2))
+		}
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				ui.Text(it.label).Style(style.TextColor(k.Text), style.SingleLine(true), style.Shrink(1))
+				if it.sub != "" {
+					Faint(it.sub).Style(style.SingleLine(true), style.Shrink(2))
+				}
+			})
+			if it.snip != "" {
+				Highlight(it.snip, func() string { return strings.TrimSpace(a.palette.query.Get()) }, style.Of(style.FontSize(FSXs), style.TextColor(k.Text2))).Style(style.SingleLine(true))
+			}
+		})
+		if it.hint != "" {
+			Faint(it.hint).Style(style.SingleLine(true), style.NoShrink(true))
+		}
+	})
 }

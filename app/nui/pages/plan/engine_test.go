@@ -1,3 +1,5 @@
+//go:build !js
+
 package plan
 
 import (
@@ -8,7 +10,7 @@ import (
 	"time"
 
 	"paddock/app/client"
-	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 	"paddock/internal/workflow"
 )
 
@@ -35,7 +37,7 @@ func engineHub(t *testing.T) *client.Live {
 // the engine takes; read back, it opens in the editor as the same
 // sentence.
 func TestExamplesEngineAccepts(t *testing.T) {
-	nui.SetLang("en")
+	nuitest.SetLang(t, "en")
 	l := engineHub(t)
 	ctx := context.Background()
 	w := &client.Workspace{
@@ -53,9 +55,6 @@ func TestExamplesEngineAccepts(t *testing.T) {
 		}
 		n++
 		e := newEditor(w, *x.rule)
-		if e.event == "done" {
-			e.r.When.Place, e.r.Where.Place = "a-backend", "a-review"
-		}
 		r, missing := e.rule()
 		if missing.msg != "" {
 			t.Errorf("%s: the editor says %q", x.label, missing.msg)
@@ -83,7 +82,7 @@ func TestExamplesEngineAccepts(t *testing.T) {
 // and one this editor does not know) open in the editor and save back
 // with their WHEN unchanged.
 func TestOldRulesSaveBackUnchanged(t *testing.T) {
-	nui.SetLang("en")
+	nuitest.SetLang(t, "en")
 	w := &client.Workspace{
 		Projects: []client.Project{{ID: "p1", Name: "Paddock", Path: "/src/paddock"}},
 		Programs: []client.Program{{ID: "claude", Name: "Claude Code", Installed: true}},

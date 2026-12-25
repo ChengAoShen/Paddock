@@ -3,13 +3,12 @@ package board
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/client/sample"
-	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 type emptyBoardSource struct {
@@ -39,22 +38,7 @@ func (s asleepBoardSource) Workspace(ctx context.Context) (*client.Workspace, er
 	return w, err
 }
 
-func newBoardApp(t *testing.T, src client.Source, start string) (*nui.App, *ui.Tester) {
-	t.Helper()
-	client.SetLanguage("en", true)
-	nui.SetLang("en")
-	b := nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: start, Sync: true})
-	t.Cleanup(a.Close)
-	tt := ui.NewTester(a.View, 1440, 900)
-	for range 5 {
-		tt.Frame()
-	}
-	return a, tt
-}
-
-// The empty board's "New" opens the "＋ New" menu over the board (no
+// The empty board's New task opens the ＋ New panel over the board (no
 // page of its own), in the board's project.
 func TestEmptyBoardNewTaskNavigates(t *testing.T) {
 	for _, tc := range []struct {
@@ -65,88 +49,53 @@ func TestEmptyBoardNewTaskNavigates(t *testing.T) {
 		{"project without tasks", "/board?project=web", "/board?project=web", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a, tt := newBoardApp(t, emptyBoardSource{sample.New(false), tc.withProject}, tc.start)
-			if err := tt.Click("New"); err != nil {
-				t.Fatal(err)
-			}
-			tt.Frame()
-			tt.Frame()
+			a, tt := boardAt(t, emptyBoardSource{sample.New(false), tc.withProject}, "en", tc.start, 1440)
+			nuitest.Click(t, tt, "New task")
 			if got := a.Router.Location(); got != tc.want {
 				t.Fatalf("route = %q, want %q", got, tc.want)
 			}
-			if !tt.HasText("New conversation") {
+			if !tt.HasText("What to do") {
 				t.Fatalf("the menu did not open: %q", tt.Texts())
 			}
 		})
 	}
 }
 
-// The toolbar's "＋ New" opens the small "＋ New" menu in every case, never
-// the full new-task page: an empty board, a board whose agents are all
-// asleep (the Graph draws none), the timeline and the columns.
-func TestBoardNewOpensMenuEverywhere(t *testing.T) {
-	for _, tc := range []struct {
-		name, start string
-		src         func() client.Source
-	}{
-		{"empty board", "/board", func() client.Source { return emptyBoardSource{sample.New(false), true} }},
-		{"all asleep", "/board", func() client.Source { return asleepBoardSource{sample.New(false)} }},
-		{"timeline", "/board?view=timeline", func() client.Source { return sample.New(false) }},
-		{"columns", "/board?view=columns", func() client.Source { return sample.New(false) }},
-		{"graph", "/board", func() client.Source { return sample.New(false) }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			a, tt := newBoardApp(t, tc.src(), tc.start)
-			if err := tt.Click("New"); err != nil {
-				t.Fatal(err)
-			}
-			for range 4 {
-				tt.Advance(16 * time.Millisecond)
-				tt.Frame()
-			}
-			if got := a.Router.Location(); got != tc.start {
-				t.Fatalf("\"New\" went to %q, want the menu on %q", got, tc.start)
-			}
-			for _, s := range []string{"New conversation", "Open a folder…"} {
-				if !tt.HasText(s) {
-					t.Fatalf("no %q: the \"New\" menu did not open: %q", s, tt.Texts())
-				}
-			}
-		})
+// Where every agent is asleep, N still makes a draft on the Graph, which
+// shows at once, its editor open.
+func TestBoardNewDraftOverSleepers(t *testing.T) {
+	_, tt := boardAt(t, asleepBoardSource{sample.New(false)}, "en", "/board", 1440)
+	tt.Key(0, ui.KeyN)
+	nuitest.Settle(tt)
+	nuitest.Click(t, tt, "Blank Agent")
+	if tt.HasText("All agents are asleep") || !tt.HasText("Launch") {
+		t.Fatalf("the new draft is not on the board, its editor open: %q", tt.Texts())
 	}
 }
 
-// A draft the "＋ New" menu makes where the board drew no Graph (no tasks
-// yet, every agent asleep, the timeline over sleepers) shows at once, its
-// editor open: the board draws the Graph whenever there are drafts.
-func TestBoardNewDraftShowsWithoutGraph(t *testing.T) {
-	for _, tc := range []struct {
-		name, start string
-		src         func() client.Source
-	}{
-		{"empty board", "/board", func() client.Source { return emptyBoardSource{sample.New(false), true} }},
-		{"all asleep", "/board", func() client.Source { return asleepBoardSource{sample.New(false)} }},
-		{"timeline, all asleep", "/board?view=timeline", func() client.Source { return asleepBoardSource{sample.New(false)} }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, tt := newBoardApp(t, tc.src(), tc.start)
-			if err := tt.Click("New"); err != nil {
-				t.Fatal(err)
-			}
-			for range 4 {
-				tt.Advance(16 * time.Millisecond)
-				tt.Frame()
-			}
-			if err := tt.Click("Blank Agent"); err != nil {
-				t.Fatal(err)
-			}
-			for range 10 {
-				tt.Advance(16 * time.Millisecond)
-				tt.Frame()
-			}
-			if tt.HasText("All agents are asleep") || tt.HasText("No tasks yet") || !tt.HasText("Launch") {
-				t.Fatalf("the new draft is not on the board, its editor open: %q", tt.Texts())
-			}
-		})
+// lookOnly is a source this device may only look at.
+type lookOnly struct{ client.Source }
+
+func (s lookOnly) Workspace(ctx context.Context) (*client.Workspace, error) {
+	w, err := s.Source.Workspace(ctx)
+	if w != nil {
+		w.Hub.Perm = "view"
+	}
+	return w, err
+}
+
+// A device that may only look gets no New on the board, which answered with
+// an error (B2): not in the top bar, not on an empty board.
+func TestBoardViewOnlyHasNoNew(t *testing.T) {
+	for _, start := range []string{"/board", "/board?view=timeline", "/board?view=columns"} {
+		_, tt := boardAt(t, lookOnly{sample.New(false)}, "en", start, 1440)
+		if tt.HasExactText("New") {
+			t.Errorf("%s: a New button: %q", start, tt.Texts())
+		}
+	}
+	_, tt := boardAt(t, lookOnly{emptyBoardSource{sample.New(false), true}}, "en", "/board", 1440)
+	nuitest.Want(t, tt, "No tasks yet")
+	if tt.HasExactText("New") || tt.HasExactText("New task") {
+		t.Errorf("empty: a New button: %q", tt.Texts())
 	}
 }

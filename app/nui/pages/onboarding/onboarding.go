@@ -1,14 +1,18 @@
-// Package onboarding is the welcome flow (frontend/src/pages/
-// onboarding.tsx): what Paddock is, then where the agents run, then the
-// board. A computer is used on its own by default (it is the Hub of its
+// Package onboarding is the welcome: what Paddock is, then where the
+// agents run, on a computer a phone to pair, the first task, then the
+// Overview. A computer is used on its own by default (it is the Hub of its
 // network); it can join another computer's network instead, with the
 // pairing link that computer's Devices page shows; the sample stays a
 // quiet third way when the build offers it. Phones pair, or look around.
 package onboarding
 
 import (
+	"slices"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
 	"paddock/app/nui/newmenu"
@@ -18,351 +22,327 @@ func init() {
 	nui.Register(nui.PageDef{Head: "onboarding", Title: "Welcome", OwnStage: true, View: view})
 }
 
-type state struct {
-	// looked: wasOnboarded holds Onboarded as the page first showed.
-	looked, wasOnboarded bool
-	step                 int
-	choice               string
-	err                  string
-	busy                 bool
-	scanning             bool   // waiting for a pairing that switches the source to a Hub
-	code                 string // the pairing link pasted to join a network (desktop or phone)
-	paste                bool   // phone: show paste pairing link field instead of scanning
-	first                newmenu.FirstTask
+// The steps, in order.
+const (
+	stepIntro = "intro"
+	stepWhere = "where"
+	stepPhone = "phone" // on a computer that can pair one
+	stepTask  = "task"  // on this machine: the first task
+)
+
+// Where the agents run.
+const (
+	live = "live" // this machine
+	hub  = "hub"  // another computer's network, or a phone's Hub
+	mock = "mock" // the sample
+)
+
+// welcome is the page while it shows.
+type welcome struct {
+	*nui.Page
+	at, choice *ui.Signal[string]
+	err        *ui.Signal[string]
+	busy       *ui.Signal[bool]
+	scanning   *ui.Signal[bool]   // waiting for a pairing that switches the source to a Hub
+	code       *ui.Signal[string] // the pairing link pasted to join a network
+	paste      *ui.Signal[bool]   // phone: a field for the link instead of the camera
+	first      *newmenu.FirstTask
+}
+
+func view(p *nui.Page) {
+	pf := p.App.Platform()
+	choice := live
+	switch {
+	case pf.Browser && pf.Sample:
+		choice = mock
+	case pf.Phone || pf.Browser:
+		choice = hub
+	}
+	w := &welcome{Page: p, at: ui.NewSignal(stepIntro), choice: ui.NewSignal(choice), err: ui.NewSignal(""), busy: ui.NewSignal(false),
+		scanning: ui.NewSignal(false), code: ui.NewSignal(""), paste: ui.NewSignal(false), first: newmenu.NewFirstTask(p)}
+	// Paired from elsewhere (the Me tab, a scanned link) while the welcome
+	// showed (phoneShell.paired saves Onboarded): nothing is left to
+	// welcome to.
+	if pf.Phone {
+		onboarded := func() bool { return p.App.Settings().Onboarded }
+		before := ui.Untrack(onboarded) // the welcome shown again
+		ui.Watch(onboarded, func(on, _ bool) {
+			if on && !before {
+				p.Replace("/home")
+			}
+		})
+	}
+	// A code scanned on the phone pairs and switches the source to the Hub.
+	ui.Watch(func() bool { x := p.Workspace(); return w.scanning.Get() && x != nil && x.Source == "hub" }, func(paired, _ bool) {
+		if paired {
+			w.scanning.Set(false)
+			w.next()
+		}
+	})
+	if p.Phone {
+		ui.Column().Style(s.Padding(30, 0, 40, 0)).Children(w.body)
+		return
+	}
+	nui.Panel().Style(s.Grow(1)).Children(func() {
+		nui.Scroll().Style(s.Grow(1)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(560), s.AlignSelf(s.Center), s.Padding(80, 24, 40, 24)).Children(w.body)
+		})
+	})
+}
+
+// steps are the ones the choice leads through.
+func (w *welcome) steps() []string {
+	out := []string{stepIntro, stepWhere}
+	if w.choice.Get() == live {
+		if ok, _ := w.App.CanPairPhone(); ok {
+			out = append(out, stepPhone)
+		}
+		out = append(out, stepTask)
+	}
+	return out
+}
+
+// next goes on to the step after this one, or out to the Overview.
+func (w *welcome) next() {
+	l := w.steps()
+	if i := slices.Index(l, w.at.Peek()); i+1 < len(l) {
+		w.at.Set(l[i+1])
+		return
+	}
+	w.leave("/home")
+}
+
+func (w *welcome) back() {
+	l := w.steps()
+	if i := slices.Index(l, w.at.Peek()); i > 0 {
+		w.at.Set(l[i-1])
+	}
+}
+
+// leave ends the welcome, for good.
+func (w *welcome) leave(to string) {
+	w.App.SaveSettings(func(x *nui.Settings) { x.Onboarded = true })
+	w.App.Refresh()
+	w.Replace(to)
+}
+
+func (w *welcome) body() {
+	k := nui.Tok()
+	ui.Row().Style(s.Gap(6), s.Margin(0, 0, 22, 0)).Children(func() {
+		ui.For(w.steps, func(step string) string { return step }, func(step string) {
+			ui.Box().Style(s.Width(22), s.Height(4), s.Radius(2), s.Background(k.Track), s.When(func() bool {
+				l := w.steps()
+				return slices.Index(l, step) <= slices.Index(l, w.at.Get())
+			}, s.Background(k.Accent)))
+		})
+	})
+	ui.DynamicOn(w.at.Get, func(step string) {
+		ui.Column().Children(func() {
+			switch step {
+			case stepIntro:
+				w.intro()
+			case stepWhere:
+				w.where()
+			case stepPhone:
+				w.phone()
+			case stepTask:
+				w.task()
+			}
+		})
+	})
+}
+
+// head is a step's title and the line under it; big on the first two.
+func head(title, sub string, big bool) {
+	k := nui.Tok()
+	if big {
+		ui.Text(title).Style(s.FontSize(28), s.FontWeight(s.Bold), s.LetterSpacing(-0.5), s.TextColor(k.Text))
+		ui.Text(sub).Style(s.FontSize(15), s.LineHeight(1.55), s.TextColor(k.Text2), s.Margin(10, 0, 22, 0))
+		return
+	}
+	ui.Text(title).Style(s.FontSize(nui.FSH1), s.FontWeight(s.Bold), s.TextColor(k.Text), s.Margin(0, 0, 6, 0))
+	ui.Text(sub).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text2), s.Margin(0, 0, 18, 0))
+}
+
+// foot is a step's buttons: Back at the left (not on the first), then what
+// end builds.
+func (w *welcome) foot(top float32, end func()) {
+	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Margin(top, 0, 0, 0)).Children(func() {
+		if w.at.Peek() != stepIntro {
+			nui.Btn(nui.T("Back"), "", nui.BtnGhost, nui.BtnMd).Disabled(func() bool { return w.busy.Get() || w.first.Busy() }).OnClick(w.back)
+		}
+		ui.Spacer()
+		end()
+	})
+}
+
+// goOn is a step's main button.
+func goOn[V ui.StringValue](label V, do func()) ui.Element {
+	return nui.Btn(label, "", nui.BtnPrimary, nui.BtnMd).Style(s.Height(38), s.Padding(0, 20)).OnClick(do)
 }
 
 var vendors = []string{"claudecode", "codex", "antigravity", "opencode", "kimi", "qwen", "githubcopilot"}
 
-func view(c *ui.Context, p *nui.Page) {
-	k := nui.Tok(c)
-	root := ui.Column(c).Grow(1).MinHeight(0)
-	st := ui.Local(root, "onboarding", func() state { return state{} })
-	pf := p.App.Platform()
-	// Paired from elsewhere (the Me tab, a scanned link) while the
-	// welcome showed (phoneShell.paired saves Onboarded): nothing is left
-	// to welcome to.
-	if !st.looked {
-		st.looked, st.wasOnboarded = true, p.App.Settings().Onboarded
-	} else if pf.Phone && !st.wasOnboarded && p.App.Settings().Onboarded {
-		p.Replace("/home")
+func (w *welcome) intro() {
+	k := nui.Tok()
+	head(nui.T("Your agents, one team"), nui.T("Claude Code, Codex and others work side by side as one team, using your subscriptions first."), true)
+	ui.Row().Style(s.Gap(10), s.Wrap(true), s.Margin(0, 0, 28, 0)).Children(func() {
+		for _, v := range vendors {
+			kit.Frost(ui.Box(), 10).Style(s.Width(40), s.Height(40), s.Align(s.Center), s.Justify(s.Center)).Children(func() { nui.Logo(v, "", 26) })
+		}
+	})
+	ui.Column().Style(s.Gap(12)).Children(func() {
+		feature := func(icon, title, text string) {
+			ui.Row().Style(s.Gap(12), s.Align(s.Start)).Children(func() {
+				kit.Well(ui.Box(), 8).Style(s.Width(30), s.Height(30), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.BorderWidth(1), s.BorderColor(k.Hairline), s.TextColor(k.Text)).
+					Children(func() { nui.Icon(icon, 16) })
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					ui.Text(title).Style(s.FontWeight(600), s.TextColor(k.Text))
+					ui.Text(text).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text2))
+				})
+			})
+		}
+		feature("people", nui.T("Teams across vendors"), nui.T("A lead delegates, workers build in parallel, you approve"))
+		feature("gauge", nui.T("Every subscription in one place"), nui.T("Every quota at a glance. Requests go where there is room."))
+		feature("laptopcomputer.and.iphone", nui.T("From your phone"), nui.T("Pair once, approve from anywhere. End-to-end encrypted."))
+	})
+	w.foot(32, func() { goOn(nui.T("Continue"), w.next) })
+}
+
+func (w *welcome) where() {
+	pf := w.App.Platform()
+	desktop := !pf.Phone && !pf.Browser
+	later := nui.T("You can change this later on the Devices page.")
+	if pf.Phone {
+		later = nui.T("You can change this later under Me.")
+	}
+	head(nui.T("Where do your agents run?"), later, true)
+	way := func(id, icon, title, sub string) {
+		kit.Choice(func() bool { return w.choice.Get() == id }, icon, title, sub, func() { w.choice.Set(id); w.err.Set("") })
+	}
+	link := func() { nui.PairLinkRow(w.code, "", w.busy.Get, true, w.start) }
+	joining := func() bool { return w.choice.Get() == hub }
+	ui.Column().Style(s.Gap(12)).Children(func() {
+		switch {
+		case desktop:
+			runs := nui.Pick(w.Page, func(x *client.Workspace) bool { return x.Hub.Agentd })
+			ui.DynamicOn(runs.Get, func(already bool) {
+				sub := nui.T("Agents run here. Add other machines later.")
+				if already {
+					sub = nui.T("Paddock already runs here. Add other machines later.")
+				}
+				way(live, "cpu", nui.T("Use this machine"), sub)
+			})
+			way(hub, "link", nui.T("Join a network"), nui.T("Paste the pairing link from another machine's Devices page"))
+			ui.Show(joining, link)
+		case pf.Phone:
+			way(hub, "qrcode", nui.T("Pair with a Hub"), nui.T("On the Hub's machine open Devices › Phones"))
+			ui.Show(joining, func() {
+				quiet(func() string {
+					if w.paste.Get() {
+						return nui.T("Use camera instead")
+					}
+					return nui.T("Or paste a pairing link")
+				}, func() { w.paste.Set(!w.paste.Peek()); w.err.Set("") })
+				ui.Show(w.paste, link)
+			})
+		}
+		switch {
+		case !pf.Sample:
+		case desktop: // a link under the two ways to start
+			on := func() bool { return w.choice.Get() == mock }
+			quiet(nui.T("Look around a sample workspace first"), func() { w.choice.Set(mock); w.err.Set("") }).AccessSelected(on).
+				Style(s.When(on, s.Underline(true), s.FontWeight(600)))
+		default:
+			way(mock, "sparkle", nui.T("Look around first"), nui.T("A sample team at work. Nothing runs."))
+		}
+	})
+	ui.Show(func() bool { return w.err.Get() != "" }, func() { nui.ErrorText(w.err).Style(s.Margin(14, 0, 0, 0)) })
+	w.foot(28, func() {
+		goOn(func() string {
+			switch {
+			case !pf.Phone || !joining():
+				return nui.T("Start")
+			case w.paste.Get():
+				return nui.T("Pair")
+			}
+			return nui.T("Scan code")
+		}, w.start).Disabled(w.busy)
+	})
+}
+
+// quiet is a way on that is only a line of words.
+func quiet[V ui.StringValue](label V, do func()) ui.Element {
+	return ui.ButtonBase().Style(s.Padding(5, 0), s.AlignSelf(s.Start), s.FontSize(nui.FSSm), s.TextColor(nui.Tok().AccentInk), s.Hover(s.Underline(true))).
+		Label(label).OnClick(do).Children(func() { ui.Text(label) })
+}
+
+// start takes the choice: a pairing first, for another machine's Hub.
+func (w *welcome) start() {
+	w.err.Set("")
+	app, choice := w.App, w.choice.Peek()
+	if choice != hub {
+		if app.Settings().Source != choice {
+			app.SetSource(choice)
+		}
+		w.next()
 		return
 	}
-	if st.choice == "" {
-		st.choice = "live"
-		if pf.Phone || pf.Browser {
-			st.choice = "hub"
-			if pf.Browser && pf.Sample {
-				st.choice = "mock"
-			}
-		}
-	}
-	// This machine on a computer: one more, optional step, the phone.
-	phoneStep := false
-	if ok, _ := p.App.CanPairPhone(); ok && st.choice == "live" {
-		phoneStep = true
-	}
-	// On this machine the last step starts the first task (skippable).
-	taskStep := st.choice == "live"
-	taskAt := 2
-	if phoneStep {
-		taskAt = 3
-	}
-	finish := func() {
-		if phoneStep && st.step < 2 {
-			st.step = 2
-			return
-		}
-		if taskStep && st.step < taskAt {
-			st.step = taskAt
-			return
-		}
-		p.App.SaveSettings(func(s *nui.Settings) { s.Onboarded = true })
-		p.App.Refresh()
-		if st.choice == "live" {
-			// This machine: offer the conversations its agents already had.
-			p.Replace("/sessions?import=first")
-			return
-		}
-		p.Replace("/home")
-	}
-	// A code scanned on the phone pairs and switches the source to the Hub.
-	if st.scanning {
-		if w := p.Workspace(); w != nil && w.Source == "hub" {
-			st.scanning = false
-			finish()
-		}
-	}
-	top, side := float32(80), float32(24)
-	if p.Phone {
-		top, side = 30, 0
-	}
-	body := func() {
-		ui.Column(c).MaxWidth(560).Margin(0, ui.Auto).Padding(top, side, 40, side).Gap(0).Children(func() {
-			ui.Row(c).Gap(6).Margin(0, 0, 22, 0).Children(func() {
-				steps := 2
-				if phoneStep {
-					steps++
-				}
-				if taskStep {
-					steps++
-				}
-				for i := 0; i < steps; i++ {
-					col := k.Track
-					if i <= st.step {
-						col = k.Accent
-					}
-					kit.Fill(ui.Box(c.Key(i)).Size(22, 4), col, 2)
-				}
-			})
-			switch {
-			case st.step == 0:
-				intro(c, st)
-			case phoneStep && st.step == 2:
-				phone(c, p, finish)
-			case taskStep && st.step == taskAt:
-				firstTask(c, p, st, finish)
-			default:
-				choose(c, p, st, finish)
-			}
-		})
-	}
-	root.Children(func() {
-		if p.Phone {
-			body()
-			return
-		}
-		nui.Panel(c).Grow(1).Children(func() {
-			nui.Scroll(c).Grow(1).Children(body)
-		})
-	})
-}
-
-// phone is the last step on a computer: pair a phone now, or skip.
-func phone(c *ui.Context, p *nui.Page, finish func()) {
-	k := nui.Tok(c)
-	ui.Text(c, nui.T("Pair your phone")).FontSize(nui.FSH1).Bold().TextColor(k.Text).Margin(0, 0, 6, 0)
-	ui.Text(c, nui.T("Approve and follow your agents from anywhere. You can do this later in Devices › Phones.")).
-		FontSize(nui.FSSm).TextColor(k.Text2).Margin(0, 0, 18, 0)
-	p.App.PairBlock(c)
-	ui.Row(c).Margin(28, 0, 0, 0).Children(func() {
-		if nui.Btn(c, nui.T("Skip"), "", nui.BtnGhost, nui.BtnMd).Clicked() {
-			finish()
-		}
-		ui.Spacer(c)
-		if nui.Btn(c, nui.T("Done"), "", nui.BtnPrimary, nui.BtnMd).Height(38).Padding(0, 20).Clicked() {
-			finish()
-		}
-	})
-}
-
-// firstTask is the step "Start your first task": programs, a project, a
-// first prompt (the form the Overview's start card shares). Skip leaves
-// it for later.
-func firstTask(c *ui.Context, p *nui.Page, st *state, finish func()) {
-	k := nui.Tok(c)
-	ui.Text(c, nui.T("Start your first task")).FontSize(nui.FSH1).Bold().TextColor(k.Text).Margin(0, 0, 6, 0)
-	ui.Text(c, nui.T("Pick a project, say what to do, and an agent gets to work. Everything it does shows up here.")).
-		FontSize(nui.FSSm).TextColor(k.Text2).Margin(0, 0, 18, 0)
-	if w := p.Workspace(); w != nil {
-		st.first.Draw(c, p, w, "onboarding-first", func(id string) {
-			p.App.SaveSettings(func(s *nui.Settings) { s.Onboarded = true })
-			p.App.Refresh()
-			p.Replace("/session/" + id)
-		})
-	}
-	ui.Row(c).Margin(20, 0, 0, 0).Children(func() {
-		if nui.Btn(c, nui.T("Skip"), "", nui.BtnGhost, nui.BtnMd).Disabled(st.first.Busy()).Clicked() {
-			finish()
-		}
-	})
-}
-
-func intro(c *ui.Context, st *state) {
-	k := nui.Tok(c)
-	ui.Text(c, nui.T("Your agents, one team")).FontSize(28).Bold().LetterSpacing(-0.5).TextColor(k.Text)
-	ui.Text(c, nui.T("Claude Code, Codex and others work side by side as one team, using your subscriptions first.")).
-		FontSize(15).LineHeight(1.55).TextColor(k.Text2).Wrap().Margin(10, 0, 0, 0)
-	ui.Row(c).Gap(10).Wrap().Margin(22, 0, 28, 0).Children(func() {
-		for _, v := range vendors {
-			kit.Frost(c, ui.Box(c.Key(v)).Size(40, 40), 10).Center().Children(func() {
-				nui.Logo(c, v, "", 26)
-			})
-		}
-	})
-	ui.Column(c).Gap(12).Children(func() {
-		for _, f := range [][3]string{
-			{"people", "Teams across vendors", "A lead delegates, workers build in parallel, you approve"},
-			{"gauge", "Every subscription in one place", "Every quota at a glance. Requests go where there is room."},
-			{"laptopcomputer.and.iphone", "From your phone", "Pair once, approve from anywhere. End-to-end encrypted."},
-		} {
-			ui.Row(c.Key(f[1])).Gap(12).AlignItems(ui.Start).Children(func() {
-				kit.Fill(ui.Box(c).Size(30, 30), k.Well, 8).Center().Shrink(0).Border(1, k.Hairline).TextColor(k.Text).Children(func() {
-					nui.Icon(c, f[0], 16)
-				})
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, nui.T(f[1])).FontWeight(600).TextColor(k.Text)
-					ui.Text(c, nui.T(f[2])).FontSize(nui.FSSm).TextColor(k.Text2).Wrap()
-				})
-			})
-		}
-	})
-	ui.Row(c).Margin(32, 0, 0, 0).Children(func() {
-		ui.Spacer(c)
-		if nui.Btn(c, nui.T("Continue"), "", nui.BtnPrimary, nui.BtnMd).Height(38).Padding(0, 20).Clicked() {
-			st.step = 1
-		}
-	})
-}
-
-func choose(c *ui.Context, p *nui.Page, st *state, finish func()) {
-	k := nui.Tok(c)
-	pf := p.App.Platform()
-	w := p.Workspace()
-	ui.Text(c, nui.T("Where do your agents run?")).FontSize(28).Bold().LetterSpacing(-0.5).TextColor(k.Text)
-	ui.Text(c, nui.T("You can change this later in Settings.")).FontSize(15).LineHeight(1.55).TextColor(k.Text2).Margin(10, 0, 0, 0)
-	ui.Column(c).Gap(12).Margin(22, 0, 0, 0).Children(func() {
-		desktop := !pf.Phone && !pf.Browser
-		if desktop {
-			sub := nui.T("Agents run here. Add other machines later.")
-			if w != nil && w.Hub.Agentd {
-				sub = nui.T("Paddock already runs here. Add other machines later.")
-			}
-			choice(c, st, "live", "cpu", nui.T("Use this machine"), sub)
-			choice(c, st, "hub", "link", nui.T("Join a network"), nui.T("Paste the pairing link from another machine's Devices page"))
-			if st.choice == "hub" {
-				nui.PairLinkRow(c, &st.code, "", st.busy, true)
-			}
-		} else if !pf.Browser {
-			choice(c, st, "hub", "qrcode", nui.T("Pair with a Hub"), nui.T("On the Hub's machine open Devices › Phones"))
-			if st.choice == "hub" {
-				toggleLabel := nui.T("Or paste a pairing link")
-				if st.paste {
-					toggleLabel = nui.T("Use camera instead")
-				}
-				b := ui.ButtonBase(c.Key("toggle-paste")).Padding(4, 0).Justify(ui.Start).Label(toggleLabel)
-				b.Children(func() {
-					ui.Text(c, toggleLabel).FontSize(nui.FSSm).TextColor(k.AccentInk)
-				})
-				if b.Clicked() {
-					st.paste = !st.paste
-					st.err = ""
-				}
-				if st.paste {
-					nui.PairLinkRow(c, &st.code, "", st.busy, true)
-				}
-			}
-		}
-		if pf.Sample && desktop {
-			// quiet: a link under the two ways to start
-			b := ui.ButtonBase(c.Key("mock")).Padding(6, 0).Justify(ui.Start).Label(nui.T("Look around a sample workspace first"))
-			b.Children(func() {
-				t := ui.Text(c, nui.T("Look around a sample workspace first")).FontSize(nui.FSSm).TextColor(k.AccentInk)
-				if st.choice == "mock" || b.Hovered() {
-					t.Underline()
-				}
-				if st.choice == "mock" {
-					t.FontWeight(600)
-				}
-			})
-			if b.Clicked() {
-				st.choice = "mock"
-			}
-		} else if pf.Sample {
-			choice(c, st, "mock", "sparkle", nui.T("Look around first"), nui.T("A sample team at work. Nothing runs."))
-		}
-	})
-	if st.err != "" {
-		nui.ErrorText(c, st.err).Margin(14, 0, 0, 0)
-	}
-	ui.Row(c).Margin(28, 0, 0, 0).Children(func() {
-		if nui.Btn(c, nui.T("Back"), "", nui.BtnGhost, nui.BtnMd).Clicked() {
-			st.step = 0
-		}
-		ui.Spacer(c)
-		label := nui.T("Start")
-		if st.choice == "hub" && pf.Phone {
-			if st.paste {
-				label = nui.T("Pair")
-			} else {
-				label = nui.T("Scan code")
-			}
-		}
-		b := nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnMd).Height(38).Padding(0, 20).Disabled(st.busy)
-		if !b.Clicked() {
-			return
-		}
-		st.err = ""
-		switch {
-		case st.choice == "hub" && pf.Phone && !st.paste:
-			pr, ok := p.App.Backend().(nui.Pairing)
-			if !ok {
-				st.err = nui.T("Not supported by this data source")
-				return
-			}
-			st.busy, st.scanning = true, true
-			go func() {
-				err := pr.ScanPairingCode()
-				p.App.Update(func() {
-					st.busy = false
-					if err != nil {
-						st.scanning, st.err = false, nui.ErrText(err)
-					}
-				})
-			}()
-		case st.choice == "hub":
-			pr, ok := p.App.Backend().(nui.Pairing)
-			if !ok {
-				p.App.SaveSettings(func(s *nui.Settings) { s.Onboarded = true })
-				p.Replace("/devices")
-				return
-			}
-			code, why := nui.PairLink(st.code)
-			if why != "" {
-				st.err = why
-				return
-			}
-			// Pairing switches the source to that computer's Hub.
-			st.busy = true
-			nui.PairWithLink(p.App, pr.PairWith, code, func(err error) {
-				st.busy = false
+	phone := app.Platform().Phone
+	pr, ok := app.Backend().(nui.Pairing)
+	switch {
+	case !ok && phone && !w.paste.Peek():
+		w.err.Set(nui.T("Not supported by this data source"))
+	case !ok:
+		w.leave("/devices")
+	case phone && !w.paste.Peek():
+		w.busy.Set(true)
+		w.scanning.Set(true)
+		app.Background(func() {
+			err := pr.ScanPairingCode()
+			app.Update(func() {
+				w.busy.Set(false)
 				if err != nil {
-					st.err = nui.ErrText(err)
-					return
+					w.scanning.Set(false)
+					w.err.Set(nui.ErrText(err))
 				}
-				finish()
 			})
-		default:
-			if p.App.Settings().Source != st.choice {
-				p.App.SetSource(st.choice)
-			}
-			finish()
+		})
+	default:
+		code, why := nui.PairLink(w.code.Peek())
+		if why != "" {
+			w.err.Set(why)
+			return
 		}
+		// Pairing switches the source to that computer's Hub.
+		w.busy.Set(true)
+		nui.PairWithLink(app, pr.PairWith, code, func(err error) {
+			w.busy.Set(false)
+			if err != nil {
+				w.err.Set(nui.ErrText(err))
+				return
+			}
+			w.next()
+		})
+	}
+}
+
+// phone is a step on a computer: pair a phone now, or skip.
+func (w *welcome) phone() {
+	head(nui.T("Pair your phone"), nui.T("Approve and follow your agents from anywhere. You can do this later in Devices › Phones."), false)
+	w.App.PairBlock(w.Page)
+	w.foot(28, func() {
+		nui.Btn(nui.T("Skip"), "", nui.BtnGhost, nui.BtnMd).OnClick(w.next)
+		goOn(nui.T("Done"), w.next)
 	})
 }
 
-func choice(c *ui.Context, st *state, id, icon, title, sub string) {
-	k := nui.Tok(c)
-	on := st.choice == id
-	b := nui.Frost(c, ui.ButtonBase(c.Key(id)).Padding(14, 16).Gap(14).Radius(nui.RCard).Justify(ui.Start)).Label(title)
-	if on {
-		b.BorderColor(k.Accent).Shadow(0, 0, 0, 1, k.Accent)
-	} else if b.Hovered() {
-		b.Shadow(0, 4, 16, 0, k.GlassShadow)
-	}
-	b.Children(func() {
-		nui.Icon(c, icon, 20).TextColor(k.Text)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, title).FontWeight(600).TextColor(k.Text)
-			ui.Text(c, sub).FontSize(nui.FSSm).TextColor(k.Text2).Wrap()
-		})
-		r := ui.Box(c).Size(16, 16).Radius(8).Shrink(0)
-		if on {
-			r.Border(5, k.Accent)
-		} else {
-			r.Border(1.5, k.BtnBorder)
-		}
+// task is the step "Start your first task": programs, a project, a first
+// prompt. Skip leaves it for later.
+func (w *welcome) task() {
+	head(nui.T("Start your first task"), nui.T("Pick a project, say what to do, and an agent gets to work. Everything it does shows up here."), false)
+	ui.Show(func() bool { return w.Workspace() != nil }, func() {
+		w.first.Draw(func(id string) { w.leave("/session/" + id) })
 	})
-	if b.Clicked() {
-		st.choice = id
-	}
+	w.foot(20, func() { nui.Btn(nui.T("Skip"), "", nui.BtnGhost, nui.BtnMd).Disabled(w.first.Busy).OnClick(w.next) })
 }

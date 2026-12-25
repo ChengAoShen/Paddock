@@ -1,328 +1,292 @@
 package graph
 
 import (
-	"context"
-	"fmt"
-	"github.com/egoist/mygo/ui"
 	"math"
 	"net/url"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
 )
 
-// cardInput handles a card's clicks and drags.
-func (g *gview) cardInput(card ui.Element, n *Node) {
+// dragged reports whether the press just let go moved something: its click
+// does nothing then.
+func (g *gview) dragged() bool { return g.s.noClick }
+
+// cardInput handles an agent's card: a click selects it (the side panel), a
+// double click opens the conversation, a drag moves the card (a finger pans).
+func (g *gview) cardInput(card ui.Element, id string, n *ui.Memo[Node]) {
 	s := g.s
-	if s.link.from != "" {
-		return // the press is the line's (link.go)
-	}
-	if card.Pressed() && s.drag.id == "" {
-		s.drag = dragState{id: n.ID}
-		s.lastInput = g.now
-		s.hoverID = ""
-		pt, _, _ := card.PressedPointer()
-		if pt == ui.PointerTouch || g.p.Phone || n.Agent == nil {
-			s.drag.panning = true
-		}
-	}
-	if dx, dy, ok := card.Dragged(); ok && s.drag.id == n.ID {
-		s.lastInput = g.now
-		if s.drag.panning {
-			if dx != 0 || dy != 0 {
-				s.drag.moved = true
-				g.pan(dx*s.v.k, dy*s.v.k)
+	g.dragCard(card, id, func(e ui.PointerEvent) bool { return e.Pointer == ui.PointerTouch || g.p.Phone })
+	card.OnClick(func() {
+		switch {
+		case g.dragged():
+		case s.clicks == 2:
+			if s.renaming.Peek() == "" {
+				g.doubleTap(n.Peek())
 			}
-		} else {
-			s.drag.dx += dx
-			s.drag.dy += dy
-			if !s.drag.moved && math.Hypot(float64(s.drag.dx*s.v.k), float64(s.drag.dy*s.v.k)) > 4 {
-				s.drag.moved = true
-				s.markUser("nodes.go:419")
-				s.pendingOpen = ""
+		case nui.CmdClick():
+			g.openBeside(n.Peek()) // ⌘-click (panel.go)
+		default:
+			g.tap(n.Peek())
+		}
+	}).OnHover(func(in bool) {
+		switch {
+		case in:
+			s.over.Set(id)
+			g.hoverSoon()
+		case s.over.Peek() == id:
+			s.over.Set("")
+			g.unhover()
+		}
+	})
+}
+
+// panOnly has a drag on a card that is no agent's pan the view.
+func (g *gview) panOnly(card ui.Element, id string) {
+	g.dragCard(card, id, func(ui.PointerEvent) bool { return true })
+}
+
+// dragCard has the pointer drag card id: the view, where pans says so, else
+// the card and its subtree.
+func (g *gview) dragCard(card ui.Element, id string, pans func(ui.PointerEvent) bool) {
+	s := g.s
+	card.OnPointer(func(e ui.PointerEvent) {
+		d := s.drag.Peek()
+		switch e.Kind {
+		case ui.PointerPress:
+			s.noClick, s.at, s.clicks = false, e.Window, e.Clicks
+			if e.Button != 0 {
+				return
+			}
+			s.lastInput = g.now()
+			g.unhover()
+			s.drag.Set(dragState{id: id, panning: pans(e)})
+		case ui.PointerMove:
+			if d.id != id {
+				return
+			}
+			dx, dy := e.Window.X-s.at.X, e.Window.Y-s.at.Y
+			if !d.moved && math.Hypot(float64(dx), float64(dy)) <= 4 {
+				return // a click may move a little
+			}
+			d.moved, s.noClick, s.at, s.lastInput = true, true, e.Window, g.now()
+			if d.panning {
+				g.pan(dx, dy)
+			} else {
+				k := s.view.Peek().k
+				d.dx, d.dy = d.dx+dx/k, d.dy+dy/k
+				s.userView = true
+			}
+			s.drag.Set(d)
+		default:
+			if d.id != id {
+				return
+			}
+			if d.moved && !d.panning && e.Kind == ui.PointerRelease {
+				g.dropCard(d)
+			}
+			s.drag.Set(dragState{})
+			if s.over.Peek() == id {
+				g.hoverSoon()
+			}
+		}
+	})
+}
+
+// dropCard keeps a card where it was dragged; ⌘Z puts it back (undo.go).
+func (g *gview) dropCard(d dragState) {
+	g.s.arrangedAt = g.now()
+	pr := CurrentPrefs(g.p.App)
+	was, had := pr.Pos[pr.GroupBy][d.id]
+	g.undoOffset(d.id, was, had)
+	g.offset(d.id, d.dx, d.dy)
+}
+
+// offset moves a card by dx, dy from where the layout has it.
+func (g *gview) offset(id string, dx, dy float32) {
+	SetPrefs(g.p.App, func(p *Prefs) {
+		pos := p.Pos[p.GroupBy]
+		if pos == nil {
+			pos = map[string]Offset{}
+			p.Pos[p.GroupBy] = pos
+		}
+		cur := pos[id]
+		pos[id] = Offset{cur.X + dx, cur.Y + dy}
+	})
+}
+
+// hoverSoon shows the hover card after a moment on a card; unhover puts it
+// away, and starts the moment again.
+func (g *gview) hoverSoon() {
+	s := g.s
+	if s.hoverStop != nil {
+		s.hoverStop()
+	}
+	id := s.over.Peek()
+	s.hoverStop = g.c.After(hoverDelay, func() {
+		if s.over.Peek() == id && s.drag.Peek().id == "" && s.tipped == 0 {
+			s.hover.Set(id)
+		}
+	})
+}
+
+// tip gives a part of a card a tooltip of its own. Over it the card's
+// hover card goes away, so that only the innermost shows; tip "" is none.
+func (g *gview) tip(part ui.Element, tip func() string) ui.Element {
+	s := g.s
+	over := false
+	leave := func() {
+		if over {
+			over = false
+			s.tipped--
+			if s.over.Peek() != "" {
+				g.hoverSoon()
 			}
 		}
 	}
-	if _, _, ended := card.DragEnded(); ended || card.PressCanceled() || (!card.Pressed() && s.drag.id == n.ID) {
-		if s.drag.id == n.ID {
-			if s.drag.moved {
-				s.suppressClick = true
-				if !s.drag.panning && !card.PressCanceled() {
-					id, dx, dy := s.drag.id, s.drag.dx, s.drag.dy
-					was, had := CurrentPrefs(g.p.App).Pos[CurrentPrefs(g.p.App).GroupBy][id]
-					g.undoOffset(id, was, had) // ⌘Z puts it back (undo.go)
-					SetPrefs(g.p.App, func(p *Prefs) {
-						pos := p.Pos[p.GroupBy]
-						if pos == nil {
-							pos = map[string]Offset{}
-						}
-						cur := pos[id]
-						pos[id] = Offset{cur.X + dx, cur.Y + dy}
-						p.Pos[p.GroupBy] = pos
-					})
-				}
-			}
-			s.drag = dragState{}
+	ui.OnCleanup(leave)
+	return part.Tooltip(tip).OnHover(func(in bool) {
+		if !in {
+			leave()
+		} else if !over && ui.Untrack(tip) != "" {
+			over = true
+			s.tipped++
+			s.hover.Set("")
 		}
-	}
-	if card.DoubleClicked() {
-		s.suppressClick = false
-		if s.renaming == "" {
-			g.doubleTap(n)
-		}
-		return
-	}
-	if card.Clicked() {
-		if s.suppressClick {
-			s.suppressClick = false
-			return
-		}
-		if card.ClickModifiers()&ui.Cmd != 0 {
-			g.openBeside(n) // ⌘-click (panel.go)
-			return
-		}
-		g.tap(n)
-	}
-	// The hover card, after a moment on a card.
-	if card.Hovered() && s.drag.id == "" {
-		if s.hoverID != n.ID {
-			s.hoverID, s.hoverSince = n.ID, g.now
-		}
-	} else if s.hoverID == n.ID {
-		s.hoverID = ""
+	})
+}
+
+func (g *gview) unhover() {
+	g.s.hover.Set("")
+	if g.s.over.Peek() != "" {
+		g.hoverSoon()
 	}
 }
 
 // menuItems are a card's menu (canvas_nodes.tsx's MenuItems).
-func (g *gview) menuItems(m *ui.Menu, n *Node, a *client.Agent) {
-	g.s.menuLive = true
-	if a.Draft {
+func (g *gview) menuItems(m *nui.Menu, id string) {
+	g.s.menus++ // nothing reorders under a menu
+	ui.OnCleanup(func() { g.s.menus-- })
+	n := g.s.lay.Get().ByID[id]
+	if n == nil || n.Agent == nil {
+		return
+	}
+	a, w := n.Agent, g.w()
+	switch {
+	case a.Draft:
 		g.draftMenu(m, a)
 		return
-	}
-	if a.BgTask != "" {
+	case a.BgTask != "":
 		g.bgTaskMenu(m, a)
 		return
-	}
-	if IsAdvisor(a) {
+	case IsAdvisor(a):
 		g.advisorMenu(m, a)
 		return
 	}
-	sub := n.Kind == KindSub
-	id := a.ID
-	if m.Item(nui.T("Open conversation")).Chosen() {
-		g.act("open", id)
-	}
-	if !sub && m.Item(nui.T("Fork…")).Chosen() {
-		g.act("fork", id)
+	sub, full, from := n.Kind == KindSub, g.full(), m.From()
+	act := func(label, what string) { m.Item(nui.T(label)).OnClick(func() { g.act(what, id) }) }
+	act("Open conversation", "open")
+	if !sub {
+		act("Fork…", "fork")
 	}
 	m.Separator()
-	if m.Item(nui.T("Rename")).Chosen() {
-		g.act("rename", id)
+	act("Rename", "rename")
+	if _, ok := g.p.App.Backend().(nui.Terminals); ok && !sub {
+		act("Open in terminal", "terminal")
 	}
-	if _, ok := g.p.App.Backend().(nui.Terminals); ok && !sub && m.Item(nui.T("Open in terminal")).Chosen() {
-		g.act("terminal", id)
-	}
-	if t, ok := subTask(g.w, a); ok && g.canFull && m.Item(nui.T("Stop")).Chosen() {
+	if t, ok := subTask(w, a); ok && full {
 		// a sub-agent in the background: its task stops it (bgtasks.go)
-		g.p.App.Do(func(ctx context.Context, src client.Source) error {
-			ops, ok := src.(client.SessionAPI)
-			if !ok {
-				return errUnsupported
-			}
-			return ops.StopBackground(ctx, a.ParentID, t.ID)
-		}, nil)
+		m.Item(nui.T("Stop")).OnClick(func() { g.stopTask(a.ParentID, t.ID) })
 	}
-	if g.subCount[id] > 0 && m.Item(nui.T("Show sub-agents")).Chosen() {
-		setFold(g.p.App, "a:"+id, true)
+	if g.f().subCount[id] > 0 {
+		m.Item(nui.T("Show sub-agents")).OnClick(func() { g.fold("a:"+id, true) })
 	}
-	if a.HandedTo != "" && m.Item(nui.HandedOffText(a.HandedToName)).Chosen() {
-		g.p.Go("/session/" + a.HandedTo)
+	if a.HandedTo != "" {
+		m.Item(nui.HandedOffText(a.HandedToName)).OnClick(func() { g.p.Go("/session/" + a.HandedTo) })
 	}
-	if g.canFull && !sub && m.Item(nui.T("Add an agent…")).Chosen() {
-		g.act("addagent", id)
+	if full && !sub {
+		// the "＋ New" menu, under it
+		m.Item(nui.T("Add an agent…")).OnClick(func() { nui.AddAgentUnder(g.p.App, id, from) })
 	}
-	if !sub && g.canAddAdvisor(a) && m.Item(nui.T("Add an advisor…")).Chosen() {
-		g.act("addadvisor", id)
+	if !sub && g.canAddAdvisor(a) {
+		act("Add an advisor…", "addadvisor")
 	}
-	if !sub && g.p.App.CanMoreVersions(g.w, *a) {
+	if !sub && g.p.App.CanMoreVersions(w, *a) {
 		g.p.App.MoreVersionsMenu(m, *a)
 	}
-	if g.canLink(n, a) {
+	if g.canLink(*n) {
 		m.Separator()
-		if m.Item(nui.T("Move under…")).Chosen() {
-			g.act("move-under", id)
-		}
-		if client.CanDetach(g.w, id) && m.Item(nui.T("Detach from team")).Chosen() {
-			g.act("detach", id)
+		act("Move under…", "move-under")
+		if client.CanDetach(w, id) {
+			act("Detach from team", "detach")
 		}
 	}
-	if !sub && g.canSaveTemplate(a) && m.Item(nui.T("Save as template…")).Chosen() {
-		g.askSaveTemplate(a)
+	if !sub && g.canSaveTemplate(a) {
+		m.Item(nui.T("Save as template…")).OnClick(func() { g.askSaveTemplate(id) })
 	}
-	if g.canFull && !sub && m.Item(nui.T("Add to plan…")).Chosen() {
+	if full && !sub {
 		// The plan page's new-plan drawer, going to this agent.
-		g.p.Go("/plan?new=1&target=" + url.QueryEscape(a.ID))
-	}
-	if g.canFull && !sub && m.Item(nui.T("Automate after…")).Chosen() {
-		nui.EditRule(g.p.App, client.AutoRule{
-			Name: nui.T("After {0} finishes", CardName(*a)),
-			When: client.AutoWhen{Kind: client.WhenDone, Place: a.ID},
-			Where: client.AutoWhere{
-				Place: a.ID,
-				Dir:   a.Dir,
-			},
-			What: client.AutoWhat{Do: client.DoTask},
+		m.Item(nui.T("Add to plan…")).OnClick(func() { g.p.Go("/plan?new=1&target=" + url.QueryEscape(id)) })
+		m.Item(nui.T("Automate after…")).OnClick(func() {
+			nui.EditRule(g.p.App, client.AutoRule{
+				Name:  nui.T("After {0} finishes", CardName(*a)),
+				When:  client.AutoWhen{Kind: client.WhenDone, Place: id},
+				Where: client.AutoWhere{Place: id, Dir: a.Dir},
+				What:  client.AutoWhat{Do: client.DoTask},
+			})
 		})
 	}
 	if !sub {
-		g.roleItems(m, a) // drafts.go: set as lead / member / reviewer, an advisor for it
+		g.roleItems(m, a) // drafts.go: set as lead / member / reviewer
 	}
-	if m.Item(nui.T("Only this project")).Chosen() {
-		g.act("only", id)
-	}
-	if !sub {
-		// The four close items, as the sidebar's and the conversation's
-		// menus have them: stop this turn, put to sleep (wake), archive,
-		// delete… (nui/closeitems.go).
+	// A tree of one agent has no title to drag or right-click: its card has
+	// the title's items.
+	if key := g.soloTree(id); !sub && key != "" {
 		m.Separator()
-		g.p.App.CloseItems(m, nui.NodeOfAgent(g.p.App.Workspace(), *a), false)
+		g.moveItems(m, key)
+		m.Separator()
+	}
+	act("Only this project", "only")
+	if !sub {
+		// The close items, as the sidebar's and the conversation's menus
+		// have them: stop this turn, archive, delete… (nui/closeitems.go).
+		m.Separator()
+		g.p.App.CloseItems(m, nui.NodeOfAgent(w, *a))
 	}
 }
 
 // addUnderButton is the ＋ at a card's bottom right, on hover: the "＋ New"
 // menu, making things under this agent (newmenu.go).
-func (g *gview) addUnderButton(n *Node, a *client.Agent) {
-	c, k := g.c, g.k
-	sz := handleSize(g.kq)
-	label := nui.T("Add under {0}", CardName(*a))
-	b := kit.Fill(ui.ButtonBase(c.Key("addunder:"+a.ID)).Absolute().Right(-sz/2).Bottom(-sz/2).Size(sz, sz), k.SegOn, sz/2).Center().ZIndex(4).Border(max(1, 1.5/g.kq), k.Hairline).TextColor(k.Text2).Label(label).Tooltip(label)
-	if b.Hovered() {
-		b.Background(k.Accent).TextColor(k.AccentInk)
-	}
-	b.Children(func() { nui.Icon(c, "plus", sz*.6) })
-	if b.Clicked() {
-		r, _ := g.screenRect(a.ID)
-		g.openNew(newWhere{kind: "node", parent: a.ID}, r.X+r.W, r.Y+r.H+4)
-	}
+func (g *gview) addUnderButton(id string, n *ui.Memo[Node]) {
+	k := g.k
+	label := func() string { return nui.T("Add under {0}", CardName(*n.Get().Agent)) }
+	b := kit.Fill(ui.ButtonBase().Style(style.Position(style.Absolute), style.Right(times(g.handle, -.5)), style.Bottom(times(g.handle, -.5)), style.Width(g.handle), style.Height(g.handle)), k.SegOn, 14)
+	b.Style(style.ZIndex(4), style.BorderWidth(g.handleRim), style.BorderColor(k.Hairline), style.TextColor(k.Text2), style.Hover(style.Background(k.Accent), style.TextColor(k.AccentInk))).
+		Label(label).Children(func() { icon("plus", times(g.handle, .6)) })
+	g.tip(b, label).OnClick(func() { g.openNew(newWhere{kind: "node", parent: id}, b.Bounds()) })
 }
 
 // actions is the glass capsule of hover actions over a card's top right edge.
-func (g *gview) actions(n *Node, a *client.Agent, menu func(*ui.Menu)) {
-	c, k, s := g.c, g.k, g.s
-	nui.Glass(c, ui.Row(c).Absolute().Right(12).Top(-16).Height(32).Padding(0, 2).Radius(nui.RBtn).AlignItems(ui.Center)).
-		Background(k.GlassBG.Over(k.WindowTint)).ZIndex(3).Children(func() {
-		btn := func(icon, label string) ui.Element {
-			b := ui.ButtonBase(c).Size(28, 28).Radius(6).Center().TextColor(k.Text2).Label(label).Tooltip(label)
-			if b.Hovered() {
-				b.Background(k.Hover).TextColor(k.Text)
-			}
-			return b.Children(func() { nui.Icon(c, icon, 14) })
+func (g *gview) actions(c cardKey, menu func(*nui.Menu), open *ui.Signal[bool]) {
+	k := g.k
+	nui.Glass(ui.Row().Style(style.Position(style.Absolute), style.Right(12), style.Top(-16), style.Height(32), style.Padding(0, 2), style.Radius(nui.RBtn), style.Align(style.Center))).
+		Style(style.Background(k.GlassBG.Over(k.WindowTint)), style.ZIndex(3)).Children(func() {
+		btn := func(name, label string) ui.Element {
+			return g.tip(ui.ButtonBase().Style(style.Width(28), style.Height(28), style.Radius(6), style.TextColor(k.Text2), style.Hover(style.Background(k.Hover), style.TextColor(k.Text))).
+				Label(label), words(label)).Children(func() { nui.Icon(name, 14) })
 		}
-		if !a.Draft && btn("open", nui.T("Open conversation")).Clicked() {
-			g.act("open", a.ID)
-		}
-		if a.Draft && g.canDraft() && btn("play", nui.T("Launch")).Clicked() {
-			g.launchDrafts([]string{a.ID})
-		}
-		if !a.Draft && n.Kind != KindSub && n.Kind != KindAdvisor && btn("fork", nui.T("Fork…")).Clicked() {
-			g.act("fork", a.ID)
-		}
-		open := s.menuOpen == a.ID
-		more := btn("more", nui.T("More"))
-		more.PopoverMenuButton(menu, nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Open: &open}))
-		if open {
-			s.menuOpen = a.ID
-		} else if s.menuOpen == a.ID {
-			s.menuOpen = ""
-		}
-	})
-}
-
-// chip is "+N sub-agents" (or "+N earlier rounds"). It stays inside its
-// layout box at every zoom — never over the card above — with its icon
-// and words centred: where the words would not fit the box, it says
-// "+N", and at the far level it is a plain pill.
-func (g *gview) chip(n *Node) {
-	c, k := g.c, g.k
-	// The words at their readable size, but never taller than the box
-	// and the gap under it allow (a chip is its parent's last child: at
-	// least the sub-agents' gap of 10 is free below), nor wider. It hangs
-	// from its top, so it never reaches the card above.
-	want := g.fz(11, 11, 13)
-	bh := min(n.H+10, max(n.H, want*2))
-	fs := min(want, bh*.5)
-	label := ""
-	tip := nui.T("Show sub-agents")
-	if n.Rounds != "" {
-		label = nui.T("{0} earlier rounds", n.Hidden)
-		tip = nui.T("Show earlier rounds")
-	} else if n.Finished {
-		label = nui.T("{0} finished", n.Hidden)
-	} else if n.Hidden == 1 {
-		label = nui.T("1 sub-agent")
-	} else {
-		label = nui.T("{0} sub-agents", n.Hidden)
-	}
-	// The whole label, never cut: the chip is as wide as its words (it
-	// may grow right, into the gap before the next column, as it is a
-	// leaf); where they don't fit even so, or would be too small to
-	// read, it says "+N".
-	cw := n.W
-	short := fs*g.s.v.k < 7
-	if !short {
-		need := fs + fs*.3 + textWidth(g.p.App, label, fs, 600) + 2*fs
-		if need > n.W+56 {
-			short = true
+		if !c.draft {
+			btn("open", nui.T("Open conversation")).OnClick(func() { g.act("open", c.id) })
 		} else {
-			cw = max(n.W, need)
+			ui.Show(g.canDraft, func() { btn("play", nui.T("Launch")).OnClick(func() { g.launchDrafts([]string{c.id}) }) })
 		}
-	}
-	b := ui.ButtonBase(c).Absolute().Left(0).Top(0).Width(cw).Height(bh).Radius(999).Justify(ui.Center).AlignItems(ui.Center)
-	nui.Glass(c, b).Shadow(0, 2, 8, 0, k.GlassShadow)
-	b.Label(label).Tooltip(tip)
-	fg := k.Text2
-	if b.Hovered() {
-		fg = k.AccentInk
-	}
-	b.Children(func() {
-		if g.lod == LodFar {
-			return
+		if !c.draft && c.kind != KindSub && c.kind != KindAdvisor {
+			btn("fork", nui.T("Fork…")).OnClick(func() { g.act("fork", c.id) })
 		}
-		ui.Row(c).Gap(fs * .3).AlignItems(ui.Center).Children(func() {
-			nui.Icon(c, "plus", fs).TextColor(fg)
-			t := label
-			if short {
-				t = itoa(n.Hidden)
-			}
-			ui.Text(c, t).FontSize(fs).FontWeight(600).TextColor(fg).NoWrap().LineHeight(1).Shrink(0)
-		})
+		nui.MenuButton(btn("more", nui.T("More")), menu, nui.MenuOpts{Placement: ui.Placement{Align: style.End}, Open: open})
 	})
-	if b.Clicked() {
-		if n.Rounds != "" {
-			setFold(g.p.App, "l:"+n.Rounds, true)
-		} else {
-			setFold(g.p.App, "a:"+n.Parent, true)
-		}
-	}
-}
-
-// textWidth measures a line of text at a size and weight, shaped by the
-// system's text engine at that size (the cards lay their text out in
-// world units, and the system font tracks small sizes wider); kept for
-// the next frames.
-func textWidth(a *nui.App, s string, fs float32, weight int) float32 {
-	key := fmt.Sprintf("%s|%.2f|%d", s, fs, weight)
-	w, ok := pageStateOf(a).widths[key]
-	if !ok {
-		if len(pageStateOf(a).widths) > 4096 {
-			pageStateOf(a).widths = map[string]float32{}
-		}
-		for _, gl := range ui.Shape(s, ui.Font{Size: fs, Weight: weight}) {
-			w = max(w, gl.X+gl.Advance)
-		}
-		w = w*1.02 + 1
-		pageStateOf(a).widths[key] = w
-	}
-	return w
 }

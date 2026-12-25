@@ -3,10 +3,13 @@ package routing
 import (
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -148,15 +151,15 @@ func ribbons(g *client.FlowGraph, at map[string]*placed) []ribbon {
 			for _, r := range rs {
 				sum += r.th
 			}
-			s := float32(1) // squeezed, the bands overlap
+			squeeze := float32(1) // squeezed, the bands overlap
 			if room := p.h - 6; sum > room {
-				s = room / sum
+				squeeze = room / sum
 			}
-			y := p.y + p.h/2 - sum*s/2
+			y := p.y + p.h/2 - sum*squeeze/2
 			for _, r := range rs {
 				ptr, _, _ := end(r)
 				*ptr = y
-				y += r.th * s
+				y += r.th * squeeze
 			}
 		}
 	}
@@ -165,22 +168,15 @@ func ribbons(g *client.FlowGraph, at map[string]*placed) []ribbon {
 	return out
 }
 
-// vendorCol is a vendor's colour for links, legible on the theme.
-func vendorCol(k *nui.Tokens, icon string) ui.Color {
+// vendorCol is a vendor's colour for links, legible on the theme: a near
+// black one is the text's in the dark.
+func vendorCol(icon string) s.Color {
+	k := nui.Tok()
 	c := nui.VendorColor(icon, k.Accent)
-	if k.Dark && int(c.R)+int(c.G)+int(c.B) < 115 {
-		return k.Text2
+	if c == s.Hex("#111111") {
+		return s.LightDark(c, k.Text2)
 	}
 	return c
-}
-
-// flowState is the flow's state on the page.
-type flowState struct {
-	window string
-	hover  string // "n:<id>" or "l:<index>"
-	tapped string // the phone's opened row
-	// group is the group hovered in the list (SPEC §7): its path is lit.
-	group string
 }
 
 // groupPath is the nodes and links a group's requests take: the askers
@@ -209,38 +205,79 @@ func groupPath(rs []ribbon, group string) (map[string]bool, map[int]bool) {
 	return nodes, links
 }
 
-// flowView draws the flow of the window chosen.
-func flowView(c *ui.Context, p *nui.Page, w *client.Workspace, fs *flowState) {
-	k := nui.Tok(c)
-	if fs.window == "" {
-		fs.window = "1h"
-	}
-	g := client.FoldFlow(w, fs.window)
-	nui.Panel(c).Padding(14, 16, 12, 16).Margin(0, 0, 22, 0).Children(func() {
-		ui.Row(c).Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Basis(200).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, nui.T("Where requests go")).FontWeight(600).TextColor(k.Text)
-				ui.Text(c, flowSummary(&g)).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine()
+// graph is the flow of a time range, followed.
+func (p *page) graph(window func() string) *ui.Memo[client.FlowGraph] {
+	return ui.NewMemoFunc(func() client.FlowGraph {
+		w := p.Workspace()
+		if w == nil {
+			return client.FlowGraph{}
+		}
+		return client.FoldFlow(w, window())
+	}, func(a, b client.FlowGraph) bool { return reflect.DeepEqual(a, b) })
+}
+
+// flow is the panel of the flow of the window chosen.
+func (p *page) flow() {
+	k := nui.Tok()
+	whole := p.graph(p.window.Get)
+	g := ui.NewMemoFunc(func() used { return usedOnly(whole.Get()) }, func(a, b used) bool { return reflect.DeepEqual(a, b) })
+	nui.Panel().Style(s.Padding(14, 16, 12, 16), s.Margin(0, 0, 22, 0)).Children(func() {
+		ui.Row().Style(s.Wrap(true), s.Gap(12), s.Align(s.Center)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Basis(200), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Text(nui.T("Where requests go")).Style(s.FontWeight(600), s.TextColor(k.Text))
+				ui.Text(func() string { v := g.Get(); return flowSummary(&v.FlowGraph) }).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text3), s.SingleLine(true))
 			})
 			if p.Phone {
 				return
 			}
 			// The time range counts the requests; the accounts show every
 			// quota window whatever it is.
-			win := fs.window
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-				nui.SectLabel(c, nui.T("Time range")).Tooltip(nui.T("The requests counted in the flow"))
-				if nui.Seg(c, &win, nui.Opts("5m", nui.T("5 min"), "1h", nui.T("1 hour"), "today", nui.T("Today"))).Changed() {
-					fs.window, fs.hover, fs.tapped = win, "", ""
-				}
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				nui.SectLabel(nui.T("Time range")).Tooltip(nui.T("The requests counted in the flow"))
+				nui.Seg(p.window, nui.Opts("5m", nui.T("5 min"), "1h", nui.T("1 hour"), "today", nui.T("Today")), nil)
 			})
 		})
 		if p.Phone {
-			phoneFlow(c, p, w, fs)
+			p.phoneFlow() // flowphone.go
 			return
 		}
-		desktopFlow(c, p, w, &g, fs)
+		outer := ui.Column().Style(s.Margin(12, 0, 0, 0), s.MinWidth(0))
+		room := p.Room(outer, 34) // in the panel's padding and rim
+		wide := func() bool { return room() >= flowMinW || room() <= 0 }
+		outer.Children(func() {
+			ui.Show(wide, func() { p.stage(g, ui.Box().Style(s.MinWidth(0)), func() float32 { return max(room(), flowMinW) }) }, func() {
+				// Narrower than its four columns need (a narrow window with
+				// the sidebar open): the diagram keeps their room and
+				// scrolls sideways in its card, its boxes never over one
+				// another.
+				nui.ScrollX(nil).Style(s.Padding(0, 0, nui.ScrollGutter, 0)).Children(func() {
+					p.stage(g, ui.Box().Style(s.Width(flowMinW), s.NoShrink(true)), func() float32 { return flowMinW })
+				})
+			})
+		})
 	})
+}
+
+// used is the flow with only the accounts it reaches; idle names the rest.
+type used struct {
+	client.FlowGraph
+	idle []string
+}
+
+// idleH is the room of the line that counts the accounts not used.
+const idleH = 26
+
+func usedOnly(g client.FlowGraph) used {
+	u := used{FlowGraph: g}
+	u.Cols[client.ColAccount] = nil
+	for _, n := range g.Cols[client.ColAccount] {
+		if slices.ContainsFunc(g.Links, func(l client.FlowLink) bool { return l.To == n.ID }) {
+			u.Cols[client.ColAccount] = append(u.Cols[client.ColAccount], n)
+		} else {
+			u.idle = append(u.idle, n.Label)
+		}
+	}
+	return u
 }
 
 // flowSummary is the window's numbers in a line.
@@ -248,160 +285,225 @@ func flowSummary(g *client.FlowGraph) string {
 	if g.Configured {
 		return nui.T("Nothing routed yet. The lines show where requests would go.")
 	}
-	s := nui.T("{0} requests", g.Requests)
+	line := nui.T("{0} requests", g.Requests)
 	if g.Tokens > 0 {
-		s += " · " + nui.T("{0} tokens", nui.TokensText(g.Tokens))
+		line += " · " + nui.T("{0} tokens", nui.TokensText(g.Tokens))
 	}
 	if g.CostUSD > 0 {
-		s += " · " + nui.Money(g.CostUSD)
+		line += " · " + nui.Money(g.CostUSD)
 	}
 	if g.Refused > 0 {
-		s += " · " + nui.T("{0} passed on", g.Refused)
+		line += " · " + nui.T("{0} passed on", g.Refused)
 	}
-	return s
-}
-
-func desktopFlow(c *ui.Context, p *nui.Page, w *client.Workspace, g *client.FlowGraph, fs *flowState) {
-	outer := ui.Column(c).Margin(12, 0, 0, 0).MinWidth(0)
-	W := nui.Room(outer, "flow", 34) // in the panel's padding and rim
-	if W <= 0 {
-		W = 1100
-	}
-	outer.Children(func() {
-		if W >= flowMinW {
-			flowStage(c, p, w, g, fs, ui.Box(c).MinWidth(0), W)
-			return
-		}
-		// Narrower than its four columns need (a narrow window with the
-		// sidebar open): the diagram keeps their room and scrolls
-		// sideways in its card, its boxes never over one another.
-		nui.ScrollX(c, nil).PaddingBottom(nui.ScrollGutter).Children(func() {
-			flowStage(c, p, w, g, fs, ui.Box(c).Width(flowMinW).Shrink(0), flowMinW)
-		})
-	})
+	return line
 }
 
 // flowMinW is the least width the desktop's diagram is drawn at: four
 // columns of the narrowest boxes, with room for the links between them.
 const flowMinW = 4*150 + 3*60
 
-// flowStage draws the diagram in stage, W wide.
-func flowStage(c *ui.Context, p *nui.Page, w *client.Workspace, g *client.FlowGraph, fs *flowState, stage ui.Element, W float32) {
-	k := nui.Tok(c)
-	at, H, nodeW := flowLayout(g, W)
-	rs := ribbons(g, at)
-	stage.Height(H)
-	// the hovered link, by the pointer
-	px, py, over := stage.PointerPosition()
-	if over && !strings.HasPrefix(fs.hover, "n:") {
-		fs.hover = ""
-		for i := len(rs) - 1; i >= 0; i-- {
-			r := rs[i]
-			hit := r.path().Contains(px, py)
-			if !hit && r.th < 8 { // thin links: a band around the line
-				fat := r
-				fat.th = 8
-				fat.y0 -= (8 - r.th) / 2
-				fat.y1 -= (8 - r.th) / 2
-				hit = fat.path().Contains(px, py)
-			}
-			if hit {
-				fs.hover = fmt.Sprint("l:", i)
-				break
+// laid is the diagram laid out.
+type laid struct {
+	W, H, nodeW float32
+	at          map[string]*placed
+	links       []ribbon
+	idleY       float32 // where the line of the accounts not used goes
+}
+
+// lights is what is lit: what the pointer is on, with what it joins, or
+// the path of the group hovered in the list.
+type lights struct {
+	node  string          // the node under the pointer
+	link  int             // the link under it, -1 for none
+	near  map[string]bool // the nodes they join
+	nodes map[string]bool // the group's path; nil when none is hovered
+	links map[int]bool
+}
+
+// lit: the node is not dimmed.
+func (l lights) lit(id string) bool {
+	if l.nodes != nil {
+		return l.nodes[id]
+	}
+	return l.node == id || l.node == "" && l.link < 0 || l.near[id]
+}
+
+// linkAt is the link at a place of the stage, the last drawn first; a thin
+// one is as wide as a finger's.
+func (l laid) linkAt(x, y float32) int {
+	for i := len(l.links) - 1; i >= 0; i-- {
+		r := l.links[i]
+		if r.path().Contains(x, y) {
+			return i
+		}
+		if r.th < 8 {
+			r.y0 -= (8 - r.th) / 2
+			r.y1 -= (8 - r.th) / 2
+			r.th = 8
+			if r.path().Contains(x, y) {
+				return i
 			}
 		}
-	} else if !over {
-		fs.hover = ""
 	}
-	hovered := func(id string) bool { return fs.hover == "n:"+id }
-	litNode := ""
-	if strings.HasPrefix(fs.hover, "n:") {
-		litNode = strings.TrimPrefix(fs.hover, "n:")
-	}
-	litLink := -1
-	if strings.HasPrefix(fs.hover, "l:") {
-		fmt.Sscan(strings.TrimPrefix(fs.hover, "l:"), &litLink)
-	}
-	gNodes, gLinks := groupPath(rs, fs.group)
-	// the nodes the hovered node or link joins stay lit
-	near := map[string]bool{}
-	for i, r := range rs {
-		if r.l.From == litNode || r.l.To == litNode || i == litLink {
-			near[r.l.From], near[r.l.To] = true, true
+	return -1
+}
+
+// stage draws the diagram in e, W wide.
+func (p *page) stage(g *ui.Memo[used], e ui.Element, W func() float32) {
+	k := nui.Tok()
+	lay := ui.NewMemoFunc(func() laid {
+		v := g.Get()
+		at, H, nodeW := flowLayout(&v.FlowGraph, W())
+		l := laid{W: W(), H: H, nodeW: nodeW, at: at, links: ribbons(&v.FlowGraph, at)}
+		if len(v.idle) > 0 {
+			l.idleY = flowPadY + float32(len(v.Cols[client.ColAccount]))*(acctH+nodeGap)
+			l.H = max(l.H, l.idleY+idleH)
 		}
-	}
-	stage.Draw(func(pt *ui.Painter, box ui.Rect) {
+		return l
+	}, nil)
+	node, link := ui.NewSignal(""), ui.NewSignal(-1) // under the pointer
+	point := ui.NewSignal(ui.Point{})
+	light := ui.NewMemoFunc(func() lights {
+		l := lights{node: node.Get(), link: link.Get(), near: map[string]bool{}}
+		if l.node != "" {
+			l.link = -1
+		}
+		rs := lay.Get().links
+		l.nodes, l.links = groupPath(rs, p.lit.Get())
 		for i, r := range rs {
-			r.x0, r.x1 = r.x0+box.X, r.x1+box.X
-			r.y0, r.y1 = r.y0+box.Y, r.y1+box.Y
-			col := vendorCol(k, r.l.Icon)
-			dim := (litNode != "" && r.l.From != litNode && r.l.To != litNode) || (litLink >= 0 && litLink != i)
-			if gNodes != nil {
-				dim = !gLinks[i]
+			if l.node != "" && (r.l.From == l.node || r.l.To == l.node) || i == l.link {
+				l.near[r.l.From], l.near[r.l.To] = true, true
 			}
-			switch {
-			case r.l.Faint:
-				a := float32(.55)
-				if dim {
-					a = .2
-				}
-				pt.StrokePath(r.center(), faintLine, k.Dash.Alpha(a))
-			case r.l.Refused:
-				a := float32(.75)
-				if dim {
-					a = .15
-				}
-				pt.StrokePath(r.center().Dash(0, 5, 4), max(1.5, r.th*.6), k.Red.Alpha(a))
-			default:
-				a := float32(.38)
-				if dim {
-					a = .1
-				} else if litLink == i || litNode != "" || gNodes != nil {
-					a = .62
-				}
-				pt.FillPath(r.path(), col.Alpha(a))
-			}
+		}
+		return l
+	}, func(a, b lights) bool { return reflect.DeepEqual(a, b) })
+	e.Style(s.Height(func() float32 { return lay.Get().H }))
+	e.OnPointerMove(func(x, y float32) {
+		i := lay.Peek().linkAt(x, y)
+		link.Set(i)
+		if i >= 0 && node.Peek() == "" {
+			point.Set(ui.Point{X: x, Y: y})
 		}
 	})
-	stage.Children(func() {
-		for c2 := range colNames {
-			x := float32(c2) * (nodeW + (W-4*nodeW)/3)
-			ui.Text(c.Key(fmt.Sprint("h", c2)), nui.T(colNames[c2])).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text3).
-				Absolute().Left(x).Top(0).Width(nodeW).SingleLine()
+	e.OnHover(func(in bool) {
+		if !in {
+			link.Set(-1)
 		}
-		for _, col := range g.Cols {
+	})
+	e.Draw(func(pt *ui.Painter, box ui.Rect) { drawLinks(pt, box, lay.Peek().links, light.Peek()) })
+	repaintOn(e, func() { lay.Get(); light.Get() })
+	ids := ui.NewMemoFunc(func() []string {
+		var out []string
+		for _, col := range g.Get().Cols {
 			for _, n := range col {
-				pl := at[n.ID]
-				lit := hovered(n.ID) || litNode == "" && litLink < 0 || near[n.ID]
-				if gNodes != nil {
-					lit = gNodes[n.ID]
-				}
-				e := flowNode(c.Key(fmt.Sprint("n", n.ID)), p, pl, fs, lit)
-				if e.Hovered() {
-					fs.hover = "n:" + n.ID
-				} else if fs.hover == "n:"+n.ID {
-					fs.hover = ""
-				}
+				out = append(out, n.ID)
 			}
 		}
-		// the details of what is hovered
-		switch {
-		case litNode != "":
-			if pl := at[litNode]; pl != nil {
+		return out
+	}, slices.Equal)
+	e.Children(func() {
+		for i, name := range colNames {
+			ui.Text(nui.T(name)).Style(s.FontSize(nui.FSXs), s.FontWeight(600), s.TextColor(k.Text3), s.Position(s.Absolute), s.Top(0), s.SingleLine(true),
+				s.Left(func() float32 { l := lay.Get(); return float32(i) * (l.nodeW + (l.W-4*l.nodeW)/3) }), s.Width(func() float32 { return lay.Get().nodeW }))
+		}
+		ui.For(ids, func(id string) string { return id }, func(id string) {
+			p.node(id, func() placed {
+				if pl := lay.Get().at[id]; pl != nil {
+					return *pl
+				}
+				return placed{}
+			}, func() lights { return light.Get() }).OnHover(func(in bool) {
+				if in {
+					node.Set(id)
+				} else if node.Peek() == id {
+					node.Set("")
+				}
+			})
+		})
+		ui.Show(func() bool { return len(g.Get().idle) > 0 }, func() {
+			ui.Text(func() string { return nui.T("{0} more not used", len(g.Get().idle)) }).
+				Style(s.FontSize(nui.FSXs), s.TextColor(k.Text3), s.SingleLine(true), s.Position(s.Absolute),
+					s.Top(func() float32 { return lay.Get().idleY + 4 }), s.Left(func() float32 { l := lay.Get(); return l.W - l.nodeW + 10 })).
+				Tooltip(func() string { return strings.Join(g.Get().idle, "\n") })
+		})
+		// The numbers of what is under the pointer: a readout in the
+		// diagram, beside the box or the pointer, that takes no input.
+		ui.DynamicOn(func() [2]string {
+			switch l := light.Get(); {
+			case l.node != "":
+				return [2]string{"node", l.node}
+			case l.link >= 0 && l.link < len(lay.Get().links):
+				r := lay.Get().links[l.link].l
+				return [2]string{r.From, r.To}
+			}
+			return [2]string{}
+		}, func(what [2]string) {
+			w, v, l := p.now(), g.Peek().FlowGraph, lay.Peek()
+			switch {
+			case what[0] == "":
+			case what[0] == "node":
+				pl := l.at[what[1]]
+				if pl == nil {
+					return
+				}
 				x := pl.x + pl.w + 10
-				if x+330 > W {
+				if x+330 > l.W {
 					x = pl.x - 330
 				}
-				nodeDetails(c, w, g, pl.n).Absolute().Left(x).Top(min(pl.y, max(0, H-170))).ZIndex(5)
+				nodeDetails(w, &v, pl.n).Style(s.Left(x), s.Top(min(pl.y, max(0, l.H-170))))
+			default:
+				i := slices.IndexFunc(l.links, func(r ribbon) bool { return r.l.From == what[0] && r.l.To == what[1] })
+				if at := light.Peek().link; at >= 0 && at < len(l.links) {
+					i = at // a refused link joins the same two
+				}
+				if i < 0 {
+					return
+				}
+				linkDetails(w, &v, l.links[i].l).Style(s.Left(func() float32 { return max(0, min(point.Get().X+14, l.W-330)) }),
+					s.Top(func() float32 { return min(point.Get().Y+12, max(0, l.H-150)) }))
 			}
-		case litLink >= 0 && litLink < len(rs):
-			x := min(px+14, W-330)
-			linkDetails(c, w, g, rs[litLink].l).Absolute().Left(max(0, x)).Top(min(py+12, max(0, H-150))).ZIndex(5)
-		}
+		})
 	})
 }
 
-// flowNode is a box of the flow; lit: not dimmed by another's hover.
+// repaintOn paints e again as what reads reads changes: a Draw follows
+// nothing itself.
+func repaintOn(e ui.Element, reads func()) {
+	ui.Effect(func() {
+		reads()
+		e.Repaint()
+	})
+}
+
+// drawLinks paints the links, dimmed where another is lit.
+func drawLinks(pt *ui.Painter, box ui.Rect, rs []ribbon, l lights) {
+	k := nui.Tok()
+	for i, r := range rs {
+		r.x0, r.x1 = r.x0+box.X, r.x1+box.X
+		r.y0, r.y1 = r.y0+box.Y, r.y1+box.Y
+		dim := l.node != "" && r.l.From != l.node && r.l.To != l.node || l.link >= 0 && l.link != i
+		if l.nodes != nil {
+			dim = !l.links[i]
+		}
+		alpha := func(plain, dimmed float32) float32 {
+			if dim {
+				return dimmed
+			}
+			return plain
+		}
+		switch {
+		case r.l.Faint:
+			pt.StrokePath(r.center(), faintLine, k.Dash.Alpha(alpha(.55, .2)))
+		case r.l.Refused:
+			pt.StrokePath(r.center().Dash(0, 5, 4), max(1.5, r.th*.6), k.Red.Alpha(alpha(.75, .15)))
+		case l.link == i || l.node != "" || l.nodes != nil:
+			pt.FillPath(r.path(), vendorCol(r.l.Icon).Alpha(alpha(.62, .1)))
+		default:
+			pt.FillPath(r.path(), vendorCol(r.l.Icon).Alpha(alpha(.38, .1)))
+		}
+	}
+}
+
 // roleNames are a team's role names as the Hub names its members.
 var roleNames = map[string]string{"lead": "Lead", "reviewer": "Reviewer", "advisor": "Advisor"}
 
@@ -409,6 +511,9 @@ var roleNames = map[string]string{"lead": "Lead", "reviewer": "Reviewer", "advis
 // Paddock's words.
 func nodeLabel(n client.FlowNode) string {
 	label := n.Label
+	if n.Group != "" {
+		label = n.Group
+	}
 	switch {
 	case n.ID == "a:":
 		label = nui.T("Other conversations")
@@ -422,173 +527,195 @@ func nodeLabel(n client.FlowNode) string {
 	return label
 }
 
-func flowNode(c *ui.Context, p *nui.Page, pl *placed, fs *flowState, lit bool) ui.Element {
-	k := nui.Tok(c)
-	n := pl.n
-	b := kit.Fill(ui.ButtonBase(c).Absolute().Left(pl.x).Top(pl.y).Size(pl.w, pl.h).Padding(10, 10, 6, 10), k.SheetBG.Alpha(.92), 10).Border(1, k.GlassBorder).Justify(ui.Start).AlignItems(ui.Stretch).Label(n.Label)
-	b.Shadow(0, 2, 8, 0, k.GlassShadow)
-	if b.Hovered() {
-		b.BorderColor(k.AccentLine)
-	}
-	resting := n.Account != nil && client.Resting(n.Account, time.Now())
-	if n.Faint && n.Account == nil && !resting {
-		b.BorderStyle(ui.BorderDashed).BorderColor(k.Dash).Background(k.SheetBG.Alpha(.6))
-	}
-	if resting {
-		b.BorderStyle(ui.BorderDashed)
-	}
-	if !lit && (n.Account == nil || fs.group != "") {
-		b.Opacity(.45)
-	}
-	if lit && fs.group != "" {
-		b.BorderColor(k.AccentLine)
-	}
-	if b.Clicked() {
-		switch {
-		case n.Session != "":
-			p.Go("/session/" + n.Session)
-		case n.Account != nil:
-			if fs.tapped == n.Account.ID {
-				fs.tapped = ""
-			} else {
-				fs.tapped = n.Account.ID
-			}
-		}
-	}
-	// An account's details float by its box (SPEC §7): the quotas card's
-	// popover, nothing unfolding under the diagram.
-	if n.Account != nil && fs.tapped == n.Account.ID {
-		open := true
-		a := *n.Account
-		kit.Popover(c, b, &open, kit.PopoverOpts{Width: 380}, func() {
-			quotaview.Detail(c, p, p.Workspace(), a)
-		})
-		if !open {
-			fs.tapped = ""
-		}
+// nodeFace is what a box of the flow says.
+type nodeFace struct {
+	name, label, sub, icon string
+	col, requests          int
+	group, automatic       bool
+	account                bool
+	quota                  quotaFace
+}
+
+// node is a box of the flow, where at says.
+func (p *page) node(id string, at func() placed, light func() lights) ui.Element {
+	k := nui.Tok()
+	now := func() client.FlowNode { return at().n }
+	first := ui.Untrack(now)
+	resting := func() bool { a := now().Account; return a != nil && client.Resting(a, time.Now()) }
+	bare := func() bool { n := now(); return n.Faint && n.Account == nil }
+	path := func() bool { return light().nodes != nil }
+	b := kit.Fill(ui.ButtonBase(), k.SheetBG.Alpha(.92), 10).Style(s.Position(s.Absolute),
+		s.Left(func() float32 { return at().x }), s.Top(func() float32 { return at().y }), s.Width(func() float32 { return at().w }), s.Height(func() float32 { return at().h }),
+		s.Padding(10, 10, 6, 10), s.BorderWidth(1), s.BorderColor(k.GlassBorder), s.Justify(s.Start), s.Align(s.Stretch), s.Shadow(s.BoxShadow{Y: 2, Blur: 8, Color: k.GlassShadow}),
+		s.Hover(s.BorderColor(k.AccentLine)),
+		s.When(bare, s.BorderStyle(s.Dashed), s.BorderColor(k.Dash), s.Background(k.SheetBG.Alpha(.6))),
+		s.When(resting, s.BorderStyle(s.Dashed)),
+		s.When(func() bool { return !light().lit(id) && (first.Account == nil || path()) }, s.Opacity(.45)),
+		s.When(func() bool { return path() && light().lit(id) }, s.BorderColor(k.AccentLine))).
+		Label(func() string { return now().Label })
+	switch {
+	case first.Session != "":
+		b.OnClick(func() { p.Go("/session/" + first.Session) })
+	case first.Account != nil:
+		// An account's details float by its box (SPEC §7): the quotas
+		// card's popover, nothing unfolding under the diagram.
+		open := ui.NewSignal(false)
+		b.OnClick(func() { open.Set(!open.Peek()) })
+		kit.Popover(b, open, kit.PopoverOpts{Width: 380}, func(func()) { quotaview.Detail(p.Page, first.Account.ID) })
 	}
 	b.Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Justify(ui.Start).Children(func() {
-			ui.Row(c).Gap(6).MinWidth(0).AlignItems(ui.Center).Children(func() {
-				switch {
-				case n.Group != "":
-					nui.Icon(c, "arrow.triangle.branch", 14).TextColor(k.Text2)
-				case n.Icon != "":
-					nui.Logo(c, n.Icon, "", 14)
-				}
-				label := nodeLabel(n)
-				wraps := (n.Col == client.ColRoute || n.Col == client.ColModel) && !n.Automatic && n.Account == nil
-				shown := label
-				if wraps {
-					shown = breakName(label)
-				}
-				t := ui.Text(c, shown).FontSize(nui.FSSm).FontWeight(550).TextColor(k.Text).Shrink(1).MinWidth(0).Tooltip(label) // whole, where a narrow window cuts it
-				if wraps {
-					// A model's long name wraps after its dashes and slashes
-					// (two lines at most); its hover tip says it whole.
-					t.Font(nui.Mono).Wrap().MaxLines(2)
-				} else {
-					t.SingleLine()
-					if n.Col == client.ColRoute || n.Col == client.ColModel {
-						t.Font(nui.Mono)
-					}
-				}
-				ui.Box(c).Grow(1)
-				if n.Requests > 0 {
-					ui.Text(c, fmt.Sprint(n.Requests)).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(0)
-				}
-			})
-			switch {
-			case n.Account != nil:
-				accountQuota(c, n.Account, pl.w < 185)
-			case n.Automatic:
-				ui.Text(c, nui.T("Automatic")).FontSize(nui.FS2xs).FontWeight(600).TextColor(k.AccentInk).SingleLine()
-			case n.Sub != "" && n.Col == client.ColAsk:
-				ui.Text(c, n.Sub).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine()
+		ui.DynamicOn(func() nodeFace {
+			n := now()
+			f := nodeFace{name: n.Label, label: nodeLabel(n), sub: n.Sub, icon: n.Icon, col: n.Col, requests: n.Requests, group: n.Group != "", automatic: n.Automatic, account: n.Account != nil}
+			if n.Account != nil {
+				f.quota = quotaOf(n.Account, at().w < 185)
 			}
-		})
+			return f
+		}, func(f nodeFace) { f.draw() })
 	})
 	return b
 }
 
-// accountQuota is an account box's quota: its 5-hour and weekly windows
-// (the first two the account has), a thin bar each with its name and what
-// is left; the rest are in the box's details. Used up and resting, or
-// going on on its credits, it says so in a line; an API key says its
-// balance, or that it has no reading.
-func accountQuota(c *ui.Context, a *client.Account, compact bool) {
-	k := nui.Tok(c)
+func (f nodeFace) draw() {
+	k := nui.Tok()
+	tiny := s.Of(s.FontSize(nui.FS2xs), s.SingleLine(true))
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2), s.Justify(s.Start)).Children(func() {
+		ui.Row().Style(s.Gap(6), s.MinWidth(0), s.Align(s.Center)).Children(func() {
+			switch {
+			case f.group:
+				nui.Icon("arrow.triangle.branch", 14).Style(s.TextColor(k.Text2))
+			case f.icon != "":
+				nui.Logo(f.icon, "", 14)
+			}
+			model := f.col == client.ColRoute || f.col == client.ColModel
+			look := s.Of(s.FontSize(nui.FSSm), s.FontWeight(550), s.TextColor(k.Text), s.Shrink(1), s.MinWidth(0))
+			shown := f.label
+			if model {
+				look = s.Of(look, s.Font(nui.Mono))
+			}
+			if model && !f.automatic {
+				// A model's long name wraps after its dashes and slashes
+				// (two lines at most); its hover tip says it whole.
+				shown, look = breakName(f.label), s.Of(look, s.MaxLines(2))
+			} else {
+				look = s.Of(look, s.SingleLine(true))
+			}
+			ui.Text(shown).Style(look).Tooltip(f.label)
+			ui.Spacer()
+			if f.requests > 0 {
+				ui.Text(strconv.Itoa(f.requests)).Style(s.FontSize(nui.FSXs), s.TextColor(k.Text3), s.NoShrink(true))
+			}
+		})
+		switch {
+		case f.account:
+			f.quota.draw()
+		case f.automatic:
+			ui.Text(nui.T("Automatic")).Style(tiny, s.FontWeight(600), s.TextColor(k.AccentInk))
+		case f.sub != "" && f.col == client.ColAsk:
+			ui.Text(f.sub).Style(tiny, s.TextColor(k.Text3))
+		}
+	})
+}
+
+// quotaFace is an account box's quota: its 5-hour and weekly windows (the
+// first two the account has), a thin bar each with its name and what is
+// left; the rest are in the box's details. Used up and resting, or going
+// on on its credits, it says so in a line; an API key says its balance, or
+// that it has no reading.
+type quotaFace struct {
+	line, tip string
+	credits   bool // the line is that it goes on on its credits
+	none      string
+	bars      [2]quotaBar
+}
+
+type quotaBar struct {
+	name, tip string
+	left      int
+}
+
+func quotaOf(a *client.Account, compact bool) quotaFace {
 	now := time.Now()
 	full, ok := client.TightestQuota(a, now)
 	usedUp := ok && full.UsedPercent >= 100
-	name := func(q client.QuotaWindow) string {
-		if q.Kind == "5h" && q.Scope == "" {
-			return nui.T("{0}h", 5)
-		}
-		return nui.QuotaWindowName(q)
-	}
-	if !a.RestUntil.After(now) && usedUp && a.OnCredits() {
-		s := name(full) + " · " + nui.T("On credits")
+	resting := a.RestUntil.After(now)
+	name := nui.QuotaWindowName
+	if !resting && usedUp && a.OnCredits() {
+		line := name(full) + " · " + nui.T("On credits")
 		if cs := nui.CreditsText(a.Credits); cs != "" {
-			s += " · " + cs
+			line += " · " + cs
 		}
-		quotaText(c, s, time.Time{}, compact, k.OrangeFG)
-		return
+		return quotaFace{line: line, tip: line, credits: true}
 	}
-	if a.RestUntil.After(now) || usedUp {
+	var f quotaFace
+	ws := boxWindows(a, now)
+	if resting || usedUp {
 		at := a.RestUntil
 		if at.IsZero() || at.Before(now) {
 			at = full.ResetAt
 		}
-		s := nui.T("Used up")
+		f.line = nui.T("Used up")
 		if usedUp {
-			s = name(full) + " · " + s
-		}
-		quotaText(c, s, at, compact, k.RedFG)
-	}
-	ws := boxWindows(a, now)
-	if len(ws) == 0 {
-		if a.RestUntil.After(now) || usedUp {
-			return
-		}
-		s := nui.T("No quota reading")
-		for _, w := range a.Windows {
-			if w.Kind == "balance" {
-				s = nui.T("Balance {0}", fmt.Sprintf("%.2f %s", w.Balance, w.Currency))
-			}
-		}
-		ui.Text(c, s).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine()
-		return
-	}
-	if a.RestUntil.After(now) || usedUp {
-		// The red line above says the used-up window: its bar is not
-		// drawn again. That line took one row's room.
-		if usedUp {
+			f.line = name(full) + " · " + f.line
+			// The line says the used-up window: its bar is not drawn again.
 			ws = slices.DeleteFunc(ws, func(q client.QuotaWindow) bool { return q.Kind == full.Kind && q.Scope == full.Scope })
 		}
-		ws = ws[:min(1, len(ws))]
-		if len(ws) == 0 {
-			return
+		ws = ws[:min(1, len(ws))] // the line took one row's room
+		f.tip = f.line
+		if tip := nui.ResetTip(at); tip != "" {
+			f.tip += " · " + tip
+		}
+		if text := nui.ResetText(at); text != "" && !compact {
+			f.line += " · " + text
+		}
+	} else if len(ws) == 0 {
+		f.none = nui.T("No quota reading")
+		for _, w := range a.Windows {
+			if w.Kind == "balance" {
+				f.none = nui.T("Balance {0}", fmt.Sprintf("%.2f %s", w.Balance, w.Currency))
+			}
 		}
 	}
-	ui.Column(c).Gap(4).MinWidth(0).Children(func() {
-		for i, q := range ws {
-			left := max(0, 100-q.UsedPercent)
-			col := k.Green
-			switch {
-			case left < 10:
-				col = k.Red
-			case left < 30:
-				col = k.Orange
+	for i, q := range ws {
+		b := quotaBar{name: name(q), left: int(math.Round(max(0, 100-q.UsedPercent)))}
+		b.tip = b.name + " · " + nui.T("{0}% left", b.left)
+		if r := nui.ResetTip(q.ResetAt); r != "" {
+			b.tip += " · " + r
+		}
+		f.bars[i] = b
+	}
+	return f
+}
+
+func (f quotaFace) draw() {
+	k := nui.Tok()
+	tiny := s.Of(s.FontSize(nui.FS2xs), s.SingleLine(true))
+	if f.line != "" {
+		col := k.RedFG
+		if f.credits {
+			col = k.OrangeFG
+		}
+		ui.Text(f.line).Style(tiny, s.TextColor(col), s.MinWidth(0)).Tooltip(f.tip)
+	}
+	if f.none != "" {
+		ui.Text(f.none).Style(tiny, s.TextColor(k.Text3))
+	}
+	if f.bars[0].name == "" {
+		return
+	}
+	nameW := float32(34)
+	if nui.Lang() != "zh" {
+		nameW = 54 // "This month"
+	}
+	ui.Column().Style(s.Gap(4), s.MinWidth(0)).Children(func() {
+		for _, b := range f.bars {
+			if b.name == "" {
+				continue
 			}
-			tip := name(q) + " · " + nui.T("{0}% left", int(math.Round(left)))
-			if r := nui.ResetTip(q.ResetAt); r != "" {
-				tip += " · " + r
-			}
-			ui.Row(c.Key(i)).Gap(6).AlignItems(ui.Center).MinWidth(0).Tooltip(tip).Children(func() {
-				ui.Text(c, name(q)).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine().Width(30).Shrink(0)
-				nui.FillBar(c, float32(left/100), col, 4).Grow(1).MinWidth(16)
-				ui.Text(c, fmt.Sprintf("%d%%", int(math.Round(left)))).FontSize(nui.FS2xs).TextColor(k.Text2).SingleLine().Width(30).TextAlign(ui.End).Shrink(0)
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Tooltip(b.tip).Children(func() {
+				ui.Text(b.name).Style(tiny, s.TextColor(k.Text3), s.Width(nameW), s.NoShrink(true))
+				kit.QuotaBar(b.left).Style(s.MinWidth(16))
+				ui.Text(fmt.Sprintf("%d%%", b.left)).Style(tiny, s.TextColor(k.Text2), s.Width(30), s.TextAlign(s.End), s.NoShrink(true))
 			})
 		}
 	})
@@ -612,236 +739,6 @@ func boxWindows(a *client.Account, now time.Time) []client.QuotaWindow {
 		}
 	}
 	return out[:min(2, len(out))]
-}
-
-func quotaText(c *ui.Context, summary string, reset time.Time, compact bool, color ui.Color) {
-	summary0, full := summary, summary
-	if text := nui.ResetText(reset); text != "" {
-		full += " · " + text
-	}
-	if !compact {
-		summary = full
-	}
-	if tip := nui.ResetTip(reset); tip != "" {
-		full = summary0 + " · " + tip
-	}
-	ui.Text(c, summary).FontSize(nui.FS2xs).TextColor(color).SingleLine().MinWidth(0).Tooltip(full)
-}
-
-// details is the hover card's frame.
-func details(c *ui.Context, title string, body func()) ui.Element {
-	k := nui.Tok(c)
-	return nui.Glass(c, ui.Column(c).Width(320).Padding(10, 12).Gap(6).Radius(12)).Background(k.SheetBG.Alpha(.97)).
-		IgnoreInput(true).Children(func() {
-		ui.Text(c, title).FontWeight(600).TextColor(k.Text).SingleLine()
-		body()
-	})
-}
-
-func numbers(c *ui.Context, req int, tokens int64, usd float64) {
-	k := nui.Tok(c)
-	s := nui.T("{0} requests", req)
-	if tokens > 0 {
-		s += " · " + nui.T("{0} tokens", nui.TokensText(tokens))
-	}
-	if usd > 0 {
-		s += " · " + nui.Money(usd)
-	}
-	ui.Text(c, s).FontSize(nui.FSSm).TextColor(k.Text2)
-}
-
-// lastDecisions lists the last decisions with their reasons.
-func lastDecisions(c *ui.Context, rs []client.RouteEntry) {
-	k := nui.Tok(c)
-	if len(rs) == 0 {
-		return
-	}
-	ui.Text(c, nui.T("Last decisions")).FontSize(nui.FS2xs).FontWeight(600).TextColor(k.Text3).Margin(4, 0, 0, 0)
-	for i, r := range rs {
-		why := whyOf(r)
-		if r.DecisionCode == nil && r.Decision == "" {
-			why = r.Model + " · " + r.Account + " · " + why
-		}
-		ui.Row(c.Key(fmt.Sprint("d", i))).Gap(6).AlignItems(ui.Start).Children(func() {
-			ui.Text(c, nui.Clock(r.Time)).FontSize(nui.FS2xs).TextColor(k.Text3).Shrink(0)
-			ui.Text(c, why).FontSize(nui.FS2xs).TextColor(k.Text2).MaxLines(2).MinWidth(0)
-		})
-	}
-}
-
-func nodeDetails(c *ui.Context, w *client.Workspace, g *client.FlowGraph, n client.FlowNode) ui.Element {
-	k := nui.Tok(c)
-	title := n.Label
-	if n.ID == "a:" {
-		title = nui.T("Other conversations")
-	}
-	return details(c, title, func() {
-		if n.Sub != "" {
-			ui.Text(c, n.Sub).FontSize(nui.FSXs).TextColor(k.Text3)
-		}
-		if g.Configured {
-			ui.Text(c, nui.T("Nothing routed here yet")).FontSize(nui.FSSm).TextColor(k.Text3)
-		} else {
-			numbers(c, n.Requests, n.Tokens, n.CostUSD)
-		}
-		if n.Refused > 0 {
-			ui.Text(c, nui.T("Passed {0} on to another account", n.Refused)).FontSize(nui.FSSm).TextColor(k.RedFG)
-		}
-		if n.Account != nil {
-			// every window, its bars and when each resets
-			nui.QuotaBars(c, *n.Account, false)
-		}
-		if n.Session != "" {
-			ui.Text(c, nui.T("Click to open the conversation")).FontSize(nui.FS2xs).TextColor(k.Text3)
-		} else if n.Account != nil {
-			ui.Text(c, nui.T("Click to show its details")).FontSize(nui.FS2xs).TextColor(k.Text3)
-		}
-		lastDecisions(c, client.Decisions(w, n.ID, 3))
-	})
-}
-
-func linkDetails(c *ui.Context, w *client.Workspace, g *client.FlowGraph, l client.FlowLink) ui.Element {
-	k := nui.Tok(c)
-	name := func(id string) string {
-		if n := g.Node(id); n != nil {
-			if n.ID == "a:" {
-				return nui.T("Other conversations")
-			}
-			return n.Label
-		}
-		return id
-	}
-	return details(c, name(l.From)+" → "+name(l.To), func() {
-		switch {
-		case l.Faint:
-			ui.Text(c, nui.T("Nothing routed here yet")).FontSize(nui.FSSm).TextColor(k.Text3)
-		case l.Refused:
-			ui.Text(c, nui.T("{0} requests passed on: {1}", l.Requests, translateReasons(l.Reasons))).FontSize(nui.FSSm).TextColor(k.RedFG)
-		default:
-			numbers(c, l.Requests, l.Tokens, l.CostUSD)
-		}
-		if len(l.Tiers) > 0 {
-			var parts []string
-			for _, t := range tiers {
-				if n := l.Tiers[t[0]]; n > 0 {
-					parts = append(parts, nui.T(t[1])+" "+fmt.Sprint(n))
-				}
-			}
-			ui.Text(c, strings.Join(parts, " · ")).FontSize(nui.FSXs).TextColor(k.Text2)
-		}
-		if !l.Faint {
-			lastDecisions(c, client.LinkDecisions(w, l, 3))
-		}
-	})
-}
-
-// refusalNames are the gateway's refusal reasons, English.
-var refusalNames = map[string]string{"used up": "used up", "rate limited": "rate limited", "lacks the model": "lacks the model", "sign-in refused": "sign-in refused"}
-
-func translateReasons(rs []string) string {
-	var out []string
-	for _, r := range rs {
-		if n, ok := refusalNames[r]; ok {
-			r = nui.T(n)
-		}
-		out = append(out, r)
-	}
-	return strings.Join(out, ", ")
-}
-
-// phoneFlow is the flow on a phone (SPEC §7, the prototype's routeList):
-// the accounts, busiest first, each with what is left of its tightest
-// window and, under it, who sent it requests and to which model.
-func phoneFlow(c *ui.Context, p *nui.Page, w *client.Workspace, fs *flowState) {
-	k := nui.Tok(c)
-	var edges []client.FlowEdge
-	if w.Flow != nil {
-		edges = w.Flow.Windows[fs.window]
-	}
-	type line struct {
-		who, model string
-		n          int
-	}
-	type acct struct {
-		id, label, icon string
-		a               *client.Account
-		n               int
-		lines           []line
-	}
-	by := map[string]*acct{}
-	var order []*acct
-	for _, e := range edges {
-		if e.Refused || e.Requests == 0 {
-			continue
-		}
-		id := e.Provider + "/" + e.AccountID
-		ac := by[id]
-		if ac == nil {
-			ac = &acct{id: id, label: e.Account, icon: client.IconFor(e.Provider, e.Upstream)}
-			for i := range w.Accounts {
-				if w.Accounts[i].ID == id {
-					ac.a, ac.label, ac.icon = &w.Accounts[i], w.Accounts[i].Label, w.Accounts[i].Icon
-				}
-			}
-			if ac.label == "" {
-				ac.label = e.Provider
-			}
-			by[id] = ac
-			order = append(order, ac)
-		}
-		ac.n += e.Requests
-		model := e.Upstream
-		if model == "" {
-			model = e.Model
-		}
-		who := askedBy(w, e.Session)
-		if i := slices.IndexFunc(ac.lines, func(l line) bool { return l.who == who && l.model == model }); i >= 0 {
-			ac.lines[i].n += e.Requests
-		} else {
-			ac.lines = append(ac.lines, line{who, model, e.Requests})
-		}
-	}
-	if len(order) == 0 {
-		nui.Faint(c, nui.T("Nothing routed yet. The lines show where requests would go."))
-		return
-	}
-	slices.SortStableFunc(order, func(a, b *acct) int { return b.n - a.n })
-	most := 1
-	for _, ac := range order {
-		for _, l := range ac.lines {
-			most = max(most, l.n)
-		}
-	}
-	ui.Column(c).Gap(4).Margin(10, 0, 0, 0).Children(func() {
-		for i, ac := range order {
-			ui.Column(c.Key(ac.id)).Gap(4).Margin(float32(min(i, 1))*8, 0, 0, 0).Children(func() {
-				kit.Row(c).Children(func() {
-					kit.Avatar(c, ac.icon, ac.label, 18)
-					ui.Text(c, ac.label).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-					ui.Text(c, nui.T("{0} requests", ac.n)).FontSize(nui.FSXs).TextColor(k.Text2).Shrink(0)
-					if ac.a != nil {
-						if q, ok := client.TightestQuota(ac.a, time.Now()); ok {
-							left := max(0, 100-int(q.UsedPercent+0.5))
-							col := k.Text3
-							if kit.QuotaLevel(left) == nui.ToneError {
-								col = nui.ToneFG(c, nui.ToneError)
-							}
-							ui.Text(c, nui.T("{0}% left", left)).FontSize(nui.FSXs).TextColor(col).Shrink(0)
-						}
-					}
-				})
-				slices.SortStableFunc(ac.lines, func(a, b line) int { return b.n - a.n })
-				for j, l := range ac.lines {
-					kit.Row(c.Key(j)).Gap(8).Padding(0, 0, 0, 26).Children(func() {
-						ui.Text(c, l.who).FontSize(nui.FSXs).TextColor(k.Text).SingleLine().Width(90).Shrink(0)
-						ui.Text(c, l.model).Font(nui.Mono).FontSize(nui.FS2xs).TextColor(k.Text3).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-						nui.FillBar(c, float32(l.n)/float32(most), k.Accent.Alpha(.6), 4).Width(48).Shrink(0)
-						ui.Text(c, fmt.Sprint(l.n)).FontSize(nui.FSXs).TextColor(k.Text2).Width(28).Shrink(0).TextAlign(ui.End)
-					})
-				}
-			})
-		}
-	})
 }
 
 // breakName lets a model's name wrap after its dashes and slashes (a zero

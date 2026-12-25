@@ -5,8 +5,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/client/sample"
 )
@@ -19,7 +17,7 @@ func TestBypassChoicesUnderBypass(t *testing.T) {
 	if err := m.SetMode(t.Context(), "a-lead", "bypass", 0); err != nil {
 		t.Fatal(err)
 	}
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	pill := "Bypass"
 	choose := func(path ...string) {
@@ -28,8 +26,8 @@ func TestBypassChoicesUnderBypass(t *testing.T) {
 			t.Fatalf("no mode pill %q: %v in %q", pill, err, tt.Texts())
 		}
 		tt.Frame()
-		if err := tt.ChooseMenuItem(path...); err != nil {
-			t.Fatalf("%v; menu %q", err, tt.Menu())
+		if err := clickAll(tt, path...); err != nil {
+			t.Fatalf("%v; menu %q", err, tt.Texts())
 		}
 		tt.Frame()
 	}
@@ -74,15 +72,14 @@ func TestModePillShowsChoiceAtOnce(t *testing.T) {
 		if err := m.SetMode(t.Context(), "a-lead", "bypass", 0); err != nil {
 			t.Fatal(err)
 		}
-		pageStateOf(a).pendingModes = map[string]pendingMode{}
-		tt := ui.NewTester(a.View, 1440, 900)
+		tt := window(t, a.View, 1440, 900)
 		tt.Frame()
 		if err := tt.Click("Bypass"); err != nil {
 			t.Fatalf("%v in %q", err, tt.Texts())
 		}
 		tt.Frame()
-		if err := tt.ChooseMenuItem("Bypass for a while", "30 minutes"); err != nil {
-			t.Fatalf("%v; menu %q", err, tt.Menu())
+		if err := clickAll(tt, "Bypass for a while", "30 minutes"); err != nil {
+			t.Fatalf("%v; menu %q", err, tt.Texts())
 		}
 		tt.Frame()
 		if sets != 1 {
@@ -106,13 +103,10 @@ func TestBypassPillNeverFolds(t *testing.T) {
 		if err := m.SetMode(t.Context(), "a-backend", "bypass", 0); err != nil {
 			t.Fatal(err)
 		}
-		tt := ui.NewTester(a.View, w, 800)
+		tt := window(t, a.View, float32(w), 800)
 		frames(tt, 4)
 		if !tt.HasText("Bypass") {
 			t.Errorf("%d wide: no Bypass pill in %q", w, tt.Texts())
-		}
-		if f := pageStateOf(a).pillFold; f >= 2 {
-			t.Errorf("%d wide: the mode folded (pillFold %d)", w, f)
 		}
 	}
 }

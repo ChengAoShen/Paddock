@@ -1,46 +1,46 @@
 package nui_test
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
-	"paddock/app/nui/nuitest"
 )
 
 // dockBackend is a backend with a terminal panel whose terminals are
 // stand-ins.
 type dockBackend struct {
 	*nui.SourceBackend
-	tabs   []nui.DockTab
-	open   bool
+	tabs   *ui.Signal[[]nui.DockTab]
+	open   *ui.Signal[bool]
 	popped []string
 }
 
-func (d *dockBackend) DockTabs() []nui.DockTab { return d.tabs }
-func (d *dockBackend) DockOpen() bool          { return d.open && len(d.tabs) > 0 }
-func (d *dockBackend) SetDockOpen(o bool)      { d.open = o }
+func (d *dockBackend) DockTabs() []nui.DockTab { return d.tabs.Get() }
+func (d *dockBackend) DockOpen() bool          { return d.open.Get() }
+func (d *dockBackend) SetDockOpen(o bool)      { d.open.Set(o) }
 func (d *dockBackend) SelectDockTab(id string) {
-	for i := range d.tabs {
-		d.tabs[i].Active = d.tabs[i].ID == id
+	tabs := slices.Clone(d.tabs.Peek())
+	for i := range tabs {
+		tabs[i].Active = tabs[i].ID == id
 	}
-	d.open = true
+	d.tabs.Set(tabs)
+	d.open.Set(true)
 }
-func (d *dockBackend) DockView(c *ui.Context, id string) {
-	ui.Text(c, "$ fastfetch  # "+id).TextColor(ui.Hex("#e5e5e5")).Padding(10)
+func (d *dockBackend) DockView(id string) {
+	ui.Text("$ fastfetch  # "+id).Style(style.TextColor(style.Hex("#e5e5e5")), style.Padding(10))
 }
 func (d *dockBackend) CloseDockTab(id string) {
-	d.tabs = slices.DeleteFunc(d.tabs, func(t nui.DockTab) bool { return t.ID == id })
+	d.tabs.Set(slices.DeleteFunc(slices.Clone(d.tabs.Peek()), func(t nui.DockTab) bool { return t.ID == id }))
 }
 func (d *dockBackend) PopOutDockTab(id string) { d.popped = append(d.popped, id); d.CloseDockTab(id) }
 func (d *dockBackend) NewDockShell() {
-	d.tabs = append(d.tabs, nui.DockTab{ID: "new", Title: "Shell"})
+	d.tabs.Set(append(slices.Clone(d.tabs.Peek()), nui.DockTab{ID: "new", Title: "Shell"}))
 }
 
 func newDockApp(t *testing.T, start string) (*nui.App, *dockBackend) {
@@ -48,8 +48,8 @@ func newDockApp(t *testing.T, start string) (*nui.App, *dockBackend) {
 	client.SetLanguage("en", true)
 	sb := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
 	t.Cleanup(func() { sb.Close() })
-	b := &dockBackend{SourceBackend: sb, open: true, tabs: []nui.DockTab{
-		{ID: "a", Title: "Claude Code · Backend", Active: true}, {ID: "b", Title: "Shell · Studio Mac"}}}
+	b := &dockBackend{SourceBackend: sb, open: ui.NewSignal(true), tabs: ui.NewSignalFunc([]nui.DockTab{
+		{ID: "a", Title: "Claude Code · Backend", Active: true}, {ID: "b", Title: "Shell · Studio Mac"}}, nil)}
 	a := nui.New(b, nui.Options{Start: start, Sync: true})
 	t.Cleanup(a.Close)
 	return a, b
@@ -58,19 +58,12 @@ func newDockApp(t *testing.T, start string) (*nui.App, *dockBackend) {
 func TestTerminalDock(t *testing.T) {
 	nui.SetLang("en")
 	a, b := newDockApp(t, "/board")
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := tester(t, a.View, 1440, 900)
 	tt.Frame()
 	for _, s := range []string{"Claude Code · Backend", "Shell · Studio Mac", "$ fastfetch  # a"} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q in %q", s, tt.Texts())
 		}
-	}
-	if dir := os.Getenv("NUI_SHOTS"); dir != "" {
-		tt2 := ui.NewTesterWith(a.View, 1440, 900, ui.TesterOptions{Dark: true})
-		tt2.SetScale(2)
-		tt2.Frame()
-		tt2.Frame()
-		nuitest.SavePNG(t, filepath.Join(dir, "native-dock-dark.png"), tt2.Image())
 	}
 	if err := tt.Click("Shell · Studio Mac"); err != nil {
 		t.Fatal(err)

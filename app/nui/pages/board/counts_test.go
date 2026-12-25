@@ -1,42 +1,25 @@
 package board
 
 import (
-	"context"
 	"fmt"
 	"testing"
 	"time"
 
 	"paddock/app/client"
+	"paddock/app/nui/nuitest"
 )
 
-// One fixture (the sample): the top bar's pills say the tray's numbers
-// (tray_counts_test.go): running from Workspace.Counts, "need you" the
-// one number (client.NeedsYouOf); and the Overview's column counts
-// (boardColsWidget) are the board's own columns.
+// The column's head counts its tasks; the top bar counts nothing (the
+// sidebar's badge and the cards do).
 func TestBoardCountsAgree(t *testing.T) {
-	m, tt := boardApp(t, "en", "columns", 1440)
-	w, _ := m.Workspace(context.Background())
-	c := w.Counts
-	for _, want := range []string{fmt.Sprintf("%d running", c.Busy()), fmt.Sprintf("%d need you", client.NeedsYouOf(w))} {
-		if !hasText(tt, want) {
-			t.Errorf("top bar: no %q (counts %+v) in %q", want, c, tt.Texts())
+	_, m, tt := boardAppAt(t, "en", "/board?view=columns", 1440)
+	w := workspace(t, m)
+	needs := 0
+	for _, s := range boardTasks(w, w.Agents, time.Now()) {
+		if s.Phase == client.PhaseNeeds {
+			needs++
 		}
 	}
-	now := time.Now()
-	board := map[string]int{}
-	for _, s := range boardTasks(w, w.Agents, now) {
-		board[s.Phase]++
-	}
-	overview := map[string]int{}
-	for _, tk := range w.Tasks {
-		overview[client.BoardSummary(w, tk, now).Phase]++
-	}
-	for _, ph := range []string{client.PhaseNeeds, client.PhaseWorking, client.PhaseFinished} {
-		if board[ph] != overview[ph] {
-			t.Errorf("%s: board %d, Overview %d", ph, board[ph], overview[ph])
-		}
-	}
-	if hdr := fmt.Sprint(board[client.PhaseNeeds]); !hasText(tt, hdr) {
-		t.Errorf("Needs you column count %s not shown", hdr)
-	}
+	nuitest.Want(t, tt, fmt.Sprint(needs))
+	nuitest.Gone(t, tt, fmt.Sprintf("%d running", w.Counts.Busy()), fmt.Sprintf("%d need you", client.NeedsYouOf(w)))
 }

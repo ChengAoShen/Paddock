@@ -1,18 +1,6 @@
 // Package settings is the native Settings page (frontend/src/pages/
-// settings.tsx): appearance, data source, the app's own updates, approval rules, notifications and privacy.
-//
-// It is the reference page: copy its patterns.
-//
-//   - Register the page in init with its route head and English title.
-//   - Build from the App's state every frame: p.App.Settings(),
-//     p.Workspace(). Change settings with p.App.SaveSettings, act with
-//     p.App.Do, read anything else with nui.Load (rules.go).
-//   - Keep the page's own state (a busy flag, a form being edited) in a
-//     struct held by ui.Local on the page's root element.
-//   - Every string goes through nui.T; check the Chinese exists in zh.ts.
-//   - Colors, sizes and radii come from nui.Tok(c) and nui's constants.
-//   - Optional abilities of the shell are type assertions on
-//     p.App.Backend(): hide what is missing.
+// settings.tsx): appearance, data source, the app's own updates, approval
+// rules, notifications and privacy. Its categories are in sections.go.
 package settings
 
 import (
@@ -20,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -31,122 +20,121 @@ func init() {
 	nui.Register(nui.PageDef{Head: "settings", Title: "Settings", View: view})
 }
 
-// state is the page's own, kept while it shows (ui.Local).
-type state struct {
-	busy string // the action running: "check", "now", "rollback", "shell"
-	msg  string // its error
-	rule *ruleForm
-	by   string  // the rules shown: "" (all), "agent", "project", "device", "pattern"
-	net  netForm // the Network section (network.go)
-	// sec is the category chosen (sections.go); asked, the link already
-	// followed; jump, a phone's list still to scroll to it.
-	sec   section
-	asked string
-	jump  bool
+// page is the page while it shows.
+type page struct {
+	*nui.Page
+	// hubs are the Hubs this device paired with (nil: none can be).
+	hubs *nui.Loaded[[]nui.HubSummary]
+	busy *ui.Signal[string] // the action running: "mask", "shell"
+	msg  *ui.Signal[string] // its error, under the category
 }
 
-func view(c *ui.Context, p *nui.Page) {
-	root := ui.Column(c)
-	st := ui.Local(root, "settings", func() state { return state{} })
-	if to := devicesLink(p.Query("section")); to != "" {
-		// What moved to Devices: an old link goes there.
-		p.Replace(to)
-		return
-	}
-	cur := chosen(p, st)
-	root.Children(func() {
-		if listed(p) {
-			// One list, the categories in order under their headers.
-			if p.Phone {
-				nui.PhoneTitle(c, p, nui.T("Settings"))
-			} else {
-				nui.PageHead(c, nui.T("Settings"), "", nil)
+// run does a shell action off the main thread, noting that it is busy and
+// what went wrong (settings.tsx's run); done, if given, hears how it went.
+func (p *page) run(what string, fn func() error, done func(error)) {
+	p.busy.Set(what)
+	p.msg.Set("")
+	nui.Async(func() {
+		err := fn()
+		p.App.Update(func() {
+			p.busy.Set("")
+			if err != nil {
+				p.msg.Set(nui.ErrText(err))
 			}
-			for _, s := range sections(p) {
-				h := ui.Text(c.Key("head-"+string(s)), s.title()).FontSize(nui.FSH2).FontWeight(600).TextColor(nui.Tok(c).Text).Padding(22, 4, 0, 4)
-				if st.jump && s == cur && s != sections(p)[0] {
-					h.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
-				}
-				ui.Column(c.Key("sec-" + string(s))).Children(func() { sectionBody(c, p, st, s) })
+			if done != nil {
+				done(err)
 			}
-			st.jump = false
-			if st.msg != "" {
-				nui.ErrorText(c, st.msg).Margin(12, 0, 0, 0)
-			}
-			return
-		}
-		st.jump = false
-		nui.PageHead(c, nui.T("Settings"), "", nil)
-		ui.Row(c).Gap(dirGap).AlignItems(ui.Start).Children(func() {
-			directory(c, p, st, cur)
-			ui.Column(c.Key("sec-" + string(cur))).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, cur.title()).FontSize(nui.FSH2).FontWeight(600).TextColor(nui.Tok(c).Text).Padding(6, 4, 0, 4)
-				sectionBody(c, p, st, cur)
-				if st.msg != "" {
-					nui.ErrorText(c, st.msg).Margin(12, 0, 0, 0)
-				}
-			})
 		})
 	})
 }
 
-// run does a shell action off the main thread, noting that it is busy and
-// what went wrong (settings.tsx's run).
-func run(p *nui.Page, st *state, what string, fn func() error, done ...func(error)) {
-	st.busy, st.msg = what, ""
-	go func() {
-		err := fn()
-		p.App.Update(func() {
-			st.busy = ""
-			if err != nil {
-				st.msg = nui.ErrText(err)
-			}
-			for _, d := range done {
-				d(err)
-			}
-		})
-	}()
+// ── What the Hub keeps ──────────────────────────────────────
+
+// has: the source is an A (a Hub with the settings asked about).
+func has[A any](p *page) bool {
+	_, ok := p.App.Backend().Source().(A)
+	return ok
 }
 
-func appearance(c *ui.Context, p *nui.Page) {
-	s := p.App.Settings()
-	group(c, nui.T("Appearance"), func() {
-		nui.SettingRow(c, nui.T("Theme"), "", func() {
-			theme := s.Theme
-			if nui.Seg(c, &theme, nui.Opts("system", nui.T("System"), "light", nui.T("Light"), "dark", nui.T("Dark"))).Changed() {
-				p.App.SaveSettings(func(s *nui.Settings) { s.Theme = theme })
-			}
+// load reads a value from the source as an A.
+func load[A, T any](p *page, key string, read func(ctx context.Context, api A) (T, error)) *nui.Loaded[T] {
+	return nui.Load(p.Page, key, func(ctx context.Context, src client.Source) (T, error) {
+		api, ok := src.(A)
+		if !ok {
+			var none T
+			return none, client.ErrUnsupported
+		}
+		return read(ctx, api)
+	})
+}
+
+// good: d was read, without an error.
+func good[T any](d *nui.Loaded[T]) func() bool {
+	return func() bool { v := d.Get(); return v.Ready && v.Err == nil }
+}
+
+// choice is a value the source keeps as the page shows it: what the person
+// just chose, at once, while its save runs (nui.Chosen).
+type choice[T comparable] struct {
+	p   *page
+	key string
+	was func() T // as the source has it
+}
+
+func (c choice[T]) get() T { return nui.Chosen(c.p.App, c.key, c.was()) }
+
+// put shows v and saves it to the source as an A; reload are the loads it
+// changes.
+func put[A any, T comparable](c choice[T], v T, save func(ctx context.Context, api A) error, reload ...string) {
+	done := nui.Choose(c.p.App, c.key, c.was(), v)
+	c.p.App.DoErr(func(ctx context.Context, src client.Source) error {
+		api, ok := src.(A)
+		if !ok {
+			return client.ErrUnsupported
+		}
+		return save(ctx, api)
+	}, func(err error) {
+		done(err)
+		for _, key := range reload {
+			c.p.App.Reload(key)
+		}
+	})
+}
+
+// ── General ─────────────────────────────────────────────────
+
+func (p *page) appearance() {
+	set := p.App.Settings
+	group(nui.T("Appearance"), func() {
+		nui.SettingRow(nui.T("Theme"), "", func() {
+			nui.Seg(func() string { return set().Theme }, nui.Opts("system", nui.T("System"), "light", nui.T("Light"), "dark", nui.T("Dark")), func(v string) {
+				p.App.SaveSettings(func(s *nui.Settings) { s.Theme = v })
+			})
 		})
-		nui.SettingRow(c, nui.T("Accent color"), "", func() {
-			accentSwatches(c, p, s.Accent)
-		})
-		nui.SettingRow(c, nui.T("Language"), "", func() {
-			lang := s.Language
-			if lang == "" {
-				lang = "system"
-			}
-			opts := []nui.Option{{Value: "system", Label: nui.T("System")}, {Value: "en", Label: "English"}, {Value: "zh", Label: "简体中文"}}
-			if nui.Dropdown(c, &lang, opts, nui.DropdownOpts{}).Changed() {
-				if lang == "system" {
-					lang = ""
+		nui.SettingRow(nui.T("Accent color"), "", p.accentSwatches)
+		nui.SettingRow(nui.T("Language"), "", func() {
+			nui.Dropdown(func() string {
+				if l := set().Language; l != "" {
+					return l
 				}
-				p.App.SaveSettings(func(s *nui.Settings) { s.Language = lang })
-			}
+				return "system"
+			}, []nui.Option{{Value: "system", Label: nui.T("System")}, {Value: "en", Label: "English"}, {Value: "zh", Label: "简体中文"}}, nui.DropdownOpts{}, func(v string) {
+				if v == "system" {
+					v = ""
+				}
+				p.App.SaveSettings(func(s *nui.Settings) { s.Language = v })
+			})
 		})
 	})
 }
 
 // messages is how a message sent while the agent works goes by default:
 // queued behind the turn (every agent can), or steered into it.
-func messages(c *ui.Context, p *nui.Page) {
-	s := p.App.Settings()
-	group(c, nui.T("Messages"), func() {
-		other := "Ctrl+⏎"
-		if ui.Cmd != ui.Ctrl {
-			other = "⌘⏎"
-		}
+func (p *page) messages() {
+	set := p.App.Settings
+	group(nui.T("Messages"), func() {
 		title := nui.T("When the agent is working, Enter…")
-		hint := nui.T("{0} does the other. Some agents can only queue.", other)
+		hint := nui.T("{0} does the other. Some agents can only queue.", nui.KeysText("⌘⏎"))
 		if p.Phone {
 			// A phone has the Send button and its menu, no keys to name.
 			title = nui.T("When the agent is working, Send…")
@@ -154,57 +142,74 @@ func messages(c *ui.Context, p *nui.Page) {
 		}
 		// The hint is the title's ⓘ: as a grey line it was squeezed by
 		// the choice beside it, a word or two a line on a phone.
-		nui.SettingRowTip(c, title, "", hint, func() {
-			how := s.WorkingEnter
-			if how != client.DeliverSteer {
-				how = client.DeliverQueue
-			}
-			if nui.Seg(c, &how, nui.Opts(client.DeliverQueue, nui.T("Queue"), client.DeliverSteer, nui.T("Steer"))).Changed() {
-				if how == client.DeliverQueue {
-					how = ""
+		tipRow(title, hint, func() {
+			nui.Seg(func() string {
+				if set().WorkingEnter == client.DeliverSteer {
+					return client.DeliverSteer
 				}
-				p.App.SaveSettings(func(s *nui.Settings) { s.WorkingEnter = how })
-			}
+				return client.DeliverQueue
+			}, nui.Opts(client.DeliverQueue, nui.T("Queue"), client.DeliverSteer, nui.T("Steer")), func(v string) {
+				if v == client.DeliverQueue {
+					v = ""
+				}
+				p.App.SaveSettings(func(s *nui.Settings) { s.WorkingEnter = v })
+			})
 		})
 		// Was the conversation ⋯'s "Fold finished turns".
-		tipRow(c, nui.T("Fold finished turns"), nui.T("A finished turn shows its answer; its work opens with a click"), func() {
-			fold := !s.TurnsOpen
-			if nui.Toggle(c, &fold).Label(nui.T("Fold finished turns")).Changed() {
-				p.App.SaveSettings(func(s *nui.Settings) { s.TurnsOpen = !fold })
-			}
+		fold := nui.T("Fold finished turns")
+		tipRow(fold, nui.T("A finished turn shows its answer; its work opens with a click"), func() {
+			nui.Toggle(func() bool { return !set().TurnsOpen }, func(on bool) {
+				p.App.SaveSettings(func(s *nui.Settings) { s.TurnsOpen = !on })
+			}).Label(fold)
 		})
 	})
 }
 
 // accentSwatches are the accent choices as round swatches, the chosen one
 // ringed.
-func accentSwatches(c *ui.Context, p *nui.Page, chosen string) {
-	k := nui.Tok(c)
-	if chosen == "" {
-		chosen = nui.DefaultAccent
-	}
-	ui.Row(c).Gap(8).Children(func() {
+func (p *page) accentSwatches() {
+	k := nui.Tok()
+	ui.Row().Style(s.Gap(8)).Children(func() {
 		for _, a := range nui.Accents {
-			hex := a.Hex
-			on := strings.EqualFold(chosen, hex)
-			b := kit.Fill(ui.ButtonBase(c.Key(hex)).Size(22, 22), nui.ParseHex(hex, k.Accent), 11).
-				Label(nui.T(a.Name)).Tooltip(nui.T(a.Name))
-			if on {
-				// The ring: the panel's color, then the accent's (box-shadow
-				// 0 0 0 2px glass, 0 0 0 4px accent).
-				b.Shadow(0, 0, 0, 4, nui.ParseHex(hex, k.Accent)).Shadow(0, 0, 0, 2, k.SheetBG)
-			} else if k.Dark {
-				// a light edge: the darkest swatch is the panel's color in the dark
-				b.InsetShadow(0, 0, 0, 1, ui.RGBA(255, 255, 255, .22))
-			} else {
-				b.InsetShadow(0, 0, 0, 1, ui.RGBA(0, 0, 0, .12))
+			col := nui.ParseHex(a.Hex, k.Accent)
+			on := func() bool {
+				at := p.App.Settings().Accent
+				if at == "" {
+					at = nui.DefaultAccent
+				}
+				return strings.EqualFold(at, a.Hex)
 			}
-			if b.Clicked() {
-				p.App.SaveSettings(func(s *nui.Settings) { s.Accent = hex })
-			}
+			// A thin edge: in the dark a light one, as the darkest swatch is
+			// the panel's color there. Chosen, a ring: the panel's color,
+			// then the accent's.
+			kit.Fill(ui.ButtonBase(), col, 11).Style(s.Width(22), s.Height(22),
+				s.Shadow(s.BoxShadow{Spread: 1, Color: s.LightDark(s.RGBA(0, 0, 0, .12), s.RGBA(255, 255, 255, .22)), Inset: true}),
+				s.When(on, s.Shadow(s.BoxShadow{Spread: 4, Color: col}, s.BoxShadow{Spread: 2, Color: k.SheetBG}))).
+				Label(nui.T(a.Name)).Tooltip(nui.T(a.Name)).AccessSelected(on).OnClick(func() {
+				p.App.SaveSettings(func(s *nui.Settings) { s.Accent = a.Hex })
+			})
 		}
 	})
 }
+
+func (p *page) notifications() {
+	group(nui.T("Notifications"), func() {
+		row := func(label string, part func(n *nui.NotifySettings) *bool) {
+			nui.SettingRow(label, "", func() {
+				nui.Toggle(func() bool { n := p.App.Settings().Notify; return *part(&n) }, func(on bool) {
+					p.App.SaveSettings(func(s *nui.Settings) { *part(&s.Notify) = on })
+				}).Label(label)
+			})
+		}
+		row(nui.T("An agent needs approval"), func(n *nui.NotifySettings) *bool { return &n.Approvals })
+		row(nui.T("A task finished"), func(n *nui.NotifySettings) *bool { return &n.Done })
+		row(nui.T("An agent stopped with an error"), func(n *nui.NotifySettings) *bool { return &n.Errors })
+		row(nui.T("A subscription is nearly used up"), func(n *nui.NotifySettings) *bool { return &n.Quota })
+		row(nui.T("An agent messages you"), func(n *nui.NotifySettings) *bool { return &n.Mentions })
+	})
+}
+
+// ── About ───────────────────────────────────────────────────
 
 // sourceShown: the Source row shows. The Source is the sample, or one of
 // two roles. "live" (this computer) makes this computer the Hub: agents
@@ -213,95 +218,18 @@ func accentSwatches(c *ui.Context, p *nui.Page, chosen string) {
 // are not combined. A release build on a desktop shows the choice only
 // once this device has paired with a Hub (or is not on "live"); phones
 // always use a paired Hub.
-func sourceShown(p *nui.Page) bool {
-	s := p.App.Settings()
+func (p *page) sourceShown() bool {
 	pf := p.App.Platform()
-	return pf.Sample || pf.Phone || pf.Browser || s.Source != "live" || hasPairedHub(p)
+	return pf.Sample || pf.Phone || pf.Browser || p.App.Settings().Source != "live" || p.hubs != nil && len(p.hubs.Value()) > 0
 }
 
-// sourceRow is About's Source row (a row of a card list).
-func sourceRow(c *ui.Context, p *nui.Page) {
-	s := p.App.Settings()
-	pf := p.App.Platform()
-	sub := nui.T("This machine is in another machine's network")
-	switch s.Source {
-	case "mock":
-		sub = nui.T("A sample that moves on its own. Nothing runs.")
-	case "live":
-		sub = nui.T("This machine is the Hub")
-	}
-	hubLabel := nui.T("Another machine's network")
-	if name := currentHubName(p); name != "" {
-		hubLabel = nui.T("{0} · another machine's network", name)
-	}
-	if s.Source == "hub" && !pf.Phone && !pf.Browser && !pf.Sample {
-		// Joined to another machine's Hub: say which. Making this
-		// machine the Hub is asked on Devices › Machines, this
-		// machine's row, where running agents for that Hub stop first.
-		name := currentHubName(p)
-		if name == "" {
-			name = nui.T("Another machine's network")
-		}
-		nui.SettingRow(c, nui.T("Source"), name, nil)
-		return
-	}
-	if pf.Phone {
-		// A phone's choice is the sample or its Hub, named as the
-		// phone's other pages name it.
-		hubLabel = nui.T("Hub")
-		if name := currentHubName(p); name != "" {
-			hubLabel = name
-		}
-	}
-	control := func() {
-		var opts []nui.Option
-		if pf.Sample || s.Source == "mock" {
-			opts = append(opts, nui.Option{Value: "mock", Label: nui.T("Sample")})
-		}
-		if !pf.Phone && !pf.Browser {
-			opts = append(opts, nui.Option{Value: "live", Label: nui.T("This machine")})
-		}
-		if !pf.Browser {
-			opts = append(opts, nui.Option{Value: "hub", Label: hubLabel})
-		}
-		src := s.Source
-		if nui.Seg(c, &src, opts).Changed() {
-			p.App.SetSource(src)
-		}
-	}
-	if narrow(p) {
-		// The text over the control, at the card's full width (beside
-		// it, the words went one per line). One row of the card list:
-		// no hairline between them.
-		ui.Column(c).Children(func() {
-			nui.SettingRow(c, nui.T("Source"), sub, nil)
-			ui.Row(c).Padding(0, 14, 10, 14).Children(control)
-		})
-		return
-	}
-	nui.SettingRow(c, nui.T("Source"), sub, control)
-}
-
-// hasPairedHub: this device paired with at least one Hub (the Devices
-// page's "Hubs this device can reach").
-func hasPairedHub(p *nui.Page) bool {
-	hl, ok := p.App.Backend().(nui.HubLinks)
-	if !ok {
-		return false
-	}
-	d := nui.Load(p.App, "settings:hubs", func(context.Context, client.Source) ([]nui.HubSummary, error) { return hl.Hubs() })
-	return len(d.Value) > 0
-}
-
-// currentHubName is the name of the paired Hub the source points at
-// ("" when none is known).
-func currentHubName(p *nui.Page) string {
-	hl, ok := p.App.Backend().(nui.HubLinks)
-	if !ok {
+// hubName is the name of the paired Hub the source points at ("" when
+// none is known).
+func (p *page) hubName() string {
+	if p.hubs == nil {
 		return ""
 	}
-	d := nui.Load(p.App, "settings:hubs", func(context.Context, client.Source) ([]nui.HubSummary, error) { return hl.Hubs() })
-	for _, h := range d.Value {
+	for _, h := range p.hubs.Value() {
 		if h.Current || h.ID == p.App.Settings().Hub {
 			return h.Name
 		}
@@ -309,52 +237,82 @@ func currentHubName(p *nui.Page) string {
 	return ""
 }
 
-// about is the version, the app's updates (desktop) and the data source:
-// a category of its own, or (fewer than 3 rows) the end of Storage &
-// diagnostics, under its own head.
-func about(c *ui.Context, p *nui.Page, st *state, joined bool) {
+// source is About's Source row (a row of a card list).
+func (p *page) source() {
 	pf := p.App.Platform()
-	head := ""
-	if joined {
-		head = nui.T("About")
-	}
-	group(c, head, func() {
+	title := nui.T("Source")
+	network := nui.T("Another machine's network")
+	src := func() string { return p.App.Settings().Source }
+	// Joined to another machine's Hub: say which. Making this machine the
+	// Hub is asked on Devices › Machines, this machine's row, where running
+	// agents for that Hub stop first.
+	ui.Show(func() bool { return src() == "hub" && !pf.Phone && !pf.Browser && !pf.Sample }, func() {
+		nui.SettingRow(title, func() string {
+			if name := p.hubName(); name != "" {
+				return name
+			}
+			return network
+		}, nil)
+	}, func() {
+		p.wideRow(title, func() string {
+			switch src() {
+			case "mock":
+				return nui.T("A sample that moves on its own. Nothing runs.")
+			case "live":
+				return nui.T("This machine is the Hub")
+			}
+			return nui.T("This machine is in another machine's network")
+		}, func() {
+			ui.DynamicOn(func() [2]string {
+				// A phone's choice is the sample or its Hub, named as the
+				// phone's other pages name it.
+				hub := p.hubName()
+				switch {
+				case pf.Phone && hub == "":
+					hub = nui.T("Hub")
+				case !pf.Phone && hub == "":
+					hub = network
+				case !pf.Phone:
+					hub = nui.T("{0} · another machine's network", hub)
+				}
+				sample := ""
+				if pf.Sample || src() == "mock" {
+					sample = nui.T("Sample")
+				}
+				return [2]string{hub, sample}
+			}, func(names [2]string) {
+				var opts []nui.Option
+				if names[1] != "" {
+					opts = append(opts, nui.Option{Value: "mock", Label: names[1]})
+				}
+				if !pf.Phone && !pf.Browser {
+					opts = append(opts, nui.Option{Value: "live", Label: nui.T("This machine")})
+				}
+				if !pf.Browser {
+					opts = append(opts, nui.Option{Value: "hub", Label: names[0]})
+				}
+				nui.Seg(src, opts, p.App.SetSource)
+			})
+		})
+	})
+}
+
+// about is the version, the app's updates (desktop) and the data source.
+func (p *page) about() {
+	pf := p.App.Platform()
+	group("", func() {
 		os := pf.OS
 		if os == "" {
 			os = runtime.GOOS
 		}
-		nui.SettingRow(c, nui.T("Version"), "", func() {
-			nui.Faint(c, "Paddock "+pf.ShellVersion+" · "+nui.PlatformName(os))
-		})
+		nui.SettingRow(nui.T("Version"), "", func() { nui.Faint("Paddock " + pf.ShellVersion + " · " + nui.PlatformName(os)) })
 		if !pf.Phone {
-			up, has := p.App.Backend().(nui.ShellUpdates)
-			tipRow(c, nui.T("Updates"), nui.T("Signed updates from paddock.ing"), func() {
-				if nui.Btn(c, nui.T("Check for updates"), "", nui.BtnDefault, nui.BtnSm).Disabled(!has || st.busy == "shell").Clicked() && has {
-					run(p, st, "shell", up.CheckShellUpdate)
-				}
+			up, ok := p.App.Backend().(nui.ShellUpdates)
+			tipRow(nui.T("Updates"), nui.T("Signed updates from paddock.ing"), func() {
+				nui.Btn(nui.T("Check for updates"), "", nui.BtnDefault, nui.BtnSm).Disabled(func() bool { return !ok || p.busy.Get() == "shell" }).
+					OnClick(func() { p.run("shell", up.CheckShellUpdate, nil) })
 			})
 		}
-		if sourceShown(p) {
-			sourceRow(c, p)
-		}
-	})
-}
-
-func notifications(c *ui.Context, p *nui.Page) {
-	s := p.App.Settings()
-	group(c, nui.T("Notifications"), func() {
-		row := func(label string, v bool, set func(*nui.NotifySettings, bool)) {
-			nui.SettingRow(c.Key(label), nui.T(label), "", func() {
-				on := v
-				if nui.Toggle(c, &on).Label(nui.T(label)).Changed() {
-					p.App.SaveSettings(func(s *nui.Settings) { set(&s.Notify, on) })
-				}
-			})
-		}
-		row("An agent needs approval", s.Notify.Approvals, func(n *nui.NotifySettings, v bool) { n.Approvals = v })
-		row("A task finished", s.Notify.Done, func(n *nui.NotifySettings, v bool) { n.Done = v })
-		row("An agent stopped with an error", s.Notify.Errors, func(n *nui.NotifySettings, v bool) { n.Errors = v })
-		row("A subscription is nearly used up", s.Notify.Quota, func(n *nui.NotifySettings, v bool) { n.Quota = v })
-		row("An agent messages you", s.Notify.Mentions, func(n *nui.NotifySettings, v bool) { n.Mentions = v })
+		ui.Show(p.sourceShown, p.source)
 	})
 }

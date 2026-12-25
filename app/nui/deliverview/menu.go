@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -30,6 +31,9 @@ func filePath(w *client.Workspace, d client.Deliverable) string {
 		return ""
 	}
 	if filepath.IsAbs(d.Path) || strings.HasPrefix(d.Path, "~/") {
+		return d.Path
+	}
+	if w == nil {
 		return d.Path
 	}
 	for _, a := range w.Agents {
@@ -59,115 +63,102 @@ func inBrowser(p *nui.Page, d client.Deliverable) bool {
 	return isURL(d) || d.Kind == "html" && desktop(p)
 }
 
-// open opens a deliverable: in the browser, or viewed beside the list.
-func open(c *ui.Context, p *nui.Page, w *client.Workspace, d client.Deliverable, replace bool) {
-	if inBrowser(p, d) {
-		openInBrowser(c, p, w, d)
-		return
-	}
-	if replace {
+// Open opens a deliverable: in the browser, or viewed beside the list.
+func Open(p *nui.Page, d client.Deliverable, replace bool) {
+	switch {
+	case inBrowser(p, d):
+		OpenInBrowser(p, d)
+	case replace:
 		p.Replace("/deliverables/" + d.ID)
-	} else {
+	default:
 		p.Go("/deliverables/" + d.ID)
 	}
 }
 
-// openInBrowser opens a link, or a web page: its file when it is here,
+func fileURL(path string) string {
+	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String()
+}
+
+// OpenInBrowser opens a link, or a web page: its file when it is here,
 // else the Hub's copy written to a temporary file.
-func openInBrowser(c *ui.Context, p *nui.Page, w *client.Workspace, d client.Deliverable) {
-	svc := c.Services()
+func OpenInBrowser(p *nui.Page, d client.Deliverable) {
+	c, w := ui.Current(), p.Workspace()
 	if isURL(d) {
-		svc.OpenURL(d.Path)
+		c.OpenURL(d.Path)
 		return
 	}
 	if fp := filePath(w, d); onThisMachine(p, w, d) && !d.Missing && filepath.IsAbs(fp) {
-		svc.OpenURL((&url.URL{Scheme: "file", Path: filepath.ToSlash(fp)}).String())
+		c.OpenURL(fileURL(fp))
 		return
 	}
-	id, name, version := d.ID, saveName(d), d.Version
-	p.App.Do(func(ctx context.Context, s client.Source) error {
-		_, b, err := s.File(ctx, "dlv:"+id)
+	p.App.Do(func(ctx context.Context, src client.Source) error {
+		_, b, err := src.File(ctx, "dlv:"+d.ID)
 		if err != nil {
 			return err
 		}
-		dir := filepath.Join(os.TempDir(), "paddock-deliverables", id+"-"+itoa(version))
+		dir := filepath.Join(os.TempDir(), "paddock-deliverables", d.ID+"-"+strconv.Itoa(d.Version))
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
-		to := filepath.Join(dir, filepath.Base(name))
-		if !strings.HasSuffix(strings.ToLower(to), ".html") && !strings.HasSuffix(strings.ToLower(to), ".htm") {
+		to := filepath.Join(dir, filepath.Base(saveName(d)))
+		if ext := strings.ToLower(filepath.Ext(to)); ext != ".html" && ext != ".htm" {
 			to += ".html"
 		}
 		if err := os.WriteFile(to, b, 0o600); err != nil {
 			return err
 		}
-		p.App.Update(func() { svc.OpenURL((&url.URL{Scheme: "file", Path: filepath.ToSlash(to)}).String()) })
+		p.App.Update(func() { c.OpenURL(fileURL(to)) })
 		return nil
 	}, nil)
 }
 
-// menu is a deliverable's menu.
-func menu(c *ui.Context, p *nui.Page, w *client.Workspace, d client.Deliverable) func(m *ui.Menu) {
-	svc := c.Services()
-	return func(m *ui.Menu) {
+// Menu is a deliverable's "⋯" and right-click menu.
+func Menu(p *nui.Page, d client.Deliverable) func(m *nui.Menu) {
+	return func(m *nui.Menu) {
+		w := p.Workspace()
 		m.MaxWidth(280)
-		item := func(id, icon, label, sub string) *ui.MenuItem {
-			return nui.MenuLine(m.Item(label).ID(id), icon, label, sub)
-		}
 		openLabel := nui.T("Open")
 		if inBrowser(p, d) {
 			openLabel = nui.T("Open in browser")
 		}
-		if item("open", "open", openLabel, "").Chosen() {
-			open(c, p, w, d, false)
-		}
-		here := onThisMachine(p, w, d)
+		m.Item(openLabel).ID("open").Icon("open").OnClick(func() { Open(p, d, false) })
 		fp := filePath(w, d)
-		if here && !d.Missing {
-			reveal := nui.T("Show in folder")
+		if onThisMachine(p, w, d) && !d.Missing {
+			label := nui.T("Show in folder")
 			if p.App.Platform().OS == "darwin" {
-				reveal = nui.T("Show in Finder")
+				label = nui.T("Show in Finder")
 			}
-			if item("reveal", "folder", reveal, "").Chosen() {
+			m.Item(label).ID("reveal").Icon("folder").OnClick(func() {
 				if r, ok := p.App.Backend().(nui.Revealer); ok {
 					r.Reveal(expandHome(fp)) // the file, selected
 				} else {
-					svc.OpenURL("file://" + filepath.Dir(expandHome(fp)))
+					ui.Current().OpenURL(fileURL(filepath.Dir(expandHome(fp))))
 				}
-			}
+			})
 		}
 		if fp != "" {
-			if item("copypath", "content_copy", nui.T("Copy path"), "").Chosen() {
-				svc.WriteClipboard(fp)
-				p.App.Toast(nui.T("Copied"))
-			}
+			m.Item(nui.T("Copy path")).ID("copypath").Icon("content_copy").OnClick(func() { copyText(p, fp) })
 		}
 		if isURL(d) {
-			if item("copylink", "link", nui.T("Copy link"), "").Chosen() {
-				svc.WriteClipboard(d.Path)
-				p.App.Toast(nui.T("Copied"))
-			}
+			m.Item(nui.T("Copy link")).ID("copylink").Icon("link").OnClick(func() { copyText(p, d.Path) })
 		}
 		if d.SessionID != "" && hasAgent(w, d.SessionID) {
-			if item("conv", "bubble", nui.T("Open its conversation"), "").Chosen() {
-				p.Go("/session/" + d.SessionID)
-			}
+			m.Item(nui.T("Open its conversation")).ID("conv").Icon("bubble").OnClick(func() { p.Go("/session/" + d.SessionID) })
 		}
 		m.Separator()
-		shareItems(c, p, w, d, m)
+		shareItems(p, w, d, m)
 		if _, ok := p.App.Backend().Source().(client.SessionAPI); ok {
 			m.Separator()
-			if item("rename", "rename", nui.T("Rename…"), "").Chosen() {
-				pageStateOf(p.App).renaming = renameState{open: true, id: d.ID, value: title(d), agent: d.AgentTitle}
-			}
-			if item("remove", "xmark", nui.T("Remove from list"), nui.T("The file is not deleted")).Chosen() {
-				remove(p, d)
-			}
+			m.Item(nui.T("Rename…")).ID("rename").Icon("rename").OnClick(func() { rename(p, d) })
+			m.Item(nui.T("Remove from list")).ID("remove").Icon("xmark").Sub(nui.T("The file is not deleted")).OnClick(func() { remove(p, d) })
 		}
 	}
 }
 
 func hasAgent(w *client.Workspace, id string) bool {
+	if w == nil {
+		return false
+	}
 	for _, a := range w.Agents {
 		if a.ID == id {
 			return true
@@ -192,7 +183,7 @@ func download(p *nui.Page, saver nui.FileSaver, d client.Deliverable) {
 	if lf, ok := p.App.Backend().(nui.LocalFiles); ok {
 		// streamed to a temporary file, then copied where the person
 		// chooses: a large video is never read whole into memory
-		key, src := d.ID+"-v"+itoa(d.Version), p.App.Backend().Source()
+		key, src := d.ID+"-v"+strconv.Itoa(d.Version), p.App.Backend().Source()
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), streamTimeout)
 			path, err := client.FetchToTemp(ctx, src, ref, key, name)
@@ -251,43 +242,28 @@ func remove(p *nui.Page, d client.Deliverable) {
 	})
 }
 
-// renameState is the rename dialog's.
-type renameState struct {
-	open             bool
-	id, value, agent string
-}
-
-// renameDialog gives a deliverable a name in Paddock; the file keeps its.
-func renameDialog(c *ui.Context, p *nui.Page) {
-	if !pageStateOf(p.App).renaming.open {
-		return
-	}
-	k := nui.Tok(c)
-	save := func() {
-		v := strings.TrimSpace(pageStateOf(p.App).renaming.value)
-		if v == "" {
-			return
+// rename gives a deliverable a name in Paddock; the file keeps its.
+func rename(p *nui.Page, d client.Deliverable) {
+	p.App.OpenDialog(func(open *ui.Signal[bool]) {
+		name := ui.NewSignal(Title(d))
+		typed := func() string { return strings.TrimSpace(name.Get()) }
+		save := func(done func()) {
+			v := typed()
+			if v == "" {
+				return
+			}
+			if v == d.AgentTitle {
+				v = "" // the agent's own name again
+			}
+			done()
+			edit(p, d.ID, client.DeliverableEdit{Title: &v}, nil)
 		}
-		if v == pageStateOf(p.App).renaming.agent {
-			v = "" // the agent's own name again
-		}
-		id := pageStateOf(p.App).renaming.id
-		pageStateOf(p.App).renaming.open = false
-		edit(p, id, client.DeliverableEdit{Title: &v}, nil)
-	}
-	nui.Modal(c, &pageStateOf(p.App).renaming.open, nui.T("Rename"), 400, func() {
-		in := ui.TextInput(c, &pageStateOf(p.App).renaming.value).AutoFocus().Label(nui.T("Name"))
-		if in.Submitted() {
-			save()
-		}
-		ui.Text(c, nui.T("Only changes the name shown here, not the file.")).FontSize(nui.FSSm).TextColor(k.Text2).Wrap()
-	}, func() {
-		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-			pageStateOf(p.App).renaming.open = false
-		}
-		ui.Spacer(c)
-		if nui.Btn(c, nui.T("Rename"), "", nui.BtnPrimary, nui.BtnMd).Disabled(strings.TrimSpace(pageStateOf(p.App).renaming.value) == "").Clicked() {
-			save()
-		}
+		nui.Modal(open, nui.T("Rename"), 400, func(done func()) {
+			ui.TextInput(name).OnSubmit(func() { save(done) }).AutoFocus().Label(nui.T("Name"))
+			nui.Note(nui.T("Only changes the name shown here, not the file."))
+		}, func(done func()) {
+			nui.Btn(nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).OnClick(done)
+			nui.Btn(nui.T("Rename"), "", nui.BtnPrimary, nui.BtnMd).Disabled(func() bool { return typed() == "" }).OnClick(func() { save(done) })
+		})
 	})
 }

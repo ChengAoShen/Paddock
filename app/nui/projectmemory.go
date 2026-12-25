@@ -3,6 +3,7 @@ package nui
 import (
 	"context"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -13,34 +14,41 @@ import (
 // the project's own menu (ProjectMenu: the sidebar's project row, the
 // Overview's organization widget), never from a widget alone.
 
-// memoryEditor is the open editor of one project's memory.
-type memoryEditor struct {
-	project                client.Project
-	content                string
-	err                    string
-	loading, ready, saving bool
-}
-
 // OpenProjectMemory opens the editor of project's memory over the page,
 // reading what it holds now.
 func (a *App) OpenProjectMemory(project client.Project) {
-	edit := &memoryEditor{project: project, loading: true}
-	a.memory = edit
+	content := ui.NewSignal("")
+	ready := ui.NewSignal(false)
+	read, save := NewAction(a), NewAction(a)
+	read.Busy.Set(true)
+	a.OpenDialog(func(open *ui.Signal[bool]) {
+		Modal(open, T("Project memory"), 650, func(func()) {
+			Note(project.Name + " · .paddock/MEMORY.md")
+			ui.Show(read.Busy, func() { Loading() })
+			ui.Show(ready, func() {
+				TextAreaBox(content, ".paddock/MEMORY.md").Lines(8, 16).Style(style.Font(Mono)).Disabled(save.Busy)
+			})
+			read.ErrorLine()
+			save.ErrorLine()
+		}, func(done func()) {
+			Btn(T("Cancel"), "", BtnDefault, BtnSm).OnClick(done)
+			Btn(T("Save"), "", BtnPrimary, BtnSm).Disabled(func() bool { return !ready.Get() || save.Busy.Get() }).OnClick(func() {
+				text := content.Peek()
+				save.Run(nodeOp(func(ctx context.Context, api client.WorkspaceAPI) error {
+					_, err := api.SaveProjectMemory(ctx, project.ID, text)
+					return err
+				}), done)
+			})
+		})
+	})
 	var result *client.ProjectMemory
-	a.DoErr(func(ctx context.Context, src client.Source) error {
-		api, ok := src.(client.WorkspaceAPI)
-		if !ok {
-			return client.ErrUnsupported
-		}
-		var err error
+	read.Run(nodeOp(func(ctx context.Context, api client.WorkspaceAPI) (err error) {
 		result, err = api.ProjectMemory(ctx, project.ID)
 		return err
-	}, func(err error) {
-		edit.loading = false
-		if err != nil {
-			edit.err = ErrText(err)
-		} else if result != nil {
-			edit.content, edit.ready = result.Content, true
+	}), func() {
+		if result != nil {
+			content.Set(result.Content)
+			ready.Set(true)
 		}
 	})
 }
@@ -51,60 +59,12 @@ func (a *App) canMemory() bool {
 	return ok && Can(a.Workspace(), "full")
 }
 
-// memoryOverlay is the editor while one is open.
-func (a *App) memoryOverlay(c *ui.Context) {
-	edit := a.memory
-	if edit == nil {
-		return
-	}
-	open := true
-	Modal(c, &open, T("Project memory"), 650, func() {
-		Note(c, edit.project.Name+" · .paddock/MEMORY.md")
-		if edit.loading {
-			Loading(c)
-		}
-		if edit.ready {
-			TextAreaBox(c, &edit.content, ".paddock/MEMORY.md").Lines(8, 16).Font(Mono).Disabled(edit.saving)
-		}
-		if edit.err != "" {
-			ErrorText(c, edit.err)
-		}
-	}, func() {
-		ui.Spacer(c)
-		if Btn(c, T("Cancel"), "", BtnDefault, BtnSm).Clicked() {
-			open = false
-		}
-		if Btn(c, T("Save"), "", BtnPrimary, BtnSm).Disabled(!edit.ready || edit.saving).Clicked() {
-			edit.saving, edit.err = true, ""
-			content := edit.content
-			a.DoErr(func(ctx context.Context, src client.Source) error {
-				api, ok := src.(client.WorkspaceAPI)
-				if !ok {
-					return client.ErrUnsupported
-				}
-				_, err := api.SaveProjectMemory(ctx, edit.project.ID, content)
-				return err
-			}, func(err error) {
-				edit.saving = false
-				if err != nil {
-					edit.err = ErrText(err)
-				} else if a.memory == edit {
-					a.memory = nil
-				}
-			})
-		}
-	})
-	if !open && a.memory == edit {
-		a.memory = nil
-	}
-}
-
 // Note is a small line in the second label color: a card's quiet line.
-func Note(c *ui.Context, s string) ui.Element {
-	return ui.Text(c, s).FontSize(FSSm).TextColor(Tok(c).Text2)
+func Note[V ui.StringValue](s V) ui.Element {
+	return ui.Text(s).Style(style.FontSize(FSSm), style.TextColor(tokens.Text2))
 }
 
 // CardTitle is a card's title.
-func CardTitle(c *ui.Context, s string) ui.Element {
-	return ui.Text(c, s).FontSize(FSH2).Bold().TextColor(Tok(c).Text)
+func CardTitle[V ui.StringValue](s V) ui.Element {
+	return ui.Text(s).Style(style.FontSize(FSH2), style.FontWeight(style.Bold), style.TextColor(tokens.Text))
 }

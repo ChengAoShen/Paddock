@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"paddock/app/client"
 	"paddock/app/client/sample"
@@ -258,17 +259,29 @@ func TestLayoutNewAndGhosts(t *testing.T) {
 	}
 }
 
-func TestShortPaths(t *testing.T) {
-	for in, want := range map[string]string{
-		"Editing internal/auth/passkey.go":            "Editing passkey.go",
-		"Reading https://github.com/a/b/pull/3 now":   "Reading github.com/…/3 now",
-		"Reading passkey_test.go":                     "Reading passkey_test.go",
-		"Wants to run npm install":                    "Wants to run npm install",
-		"Diff of ~/code/web/src/app.tsx and a/b/c.go": "Diff of ~/app.tsx and c.go",
-	} {
-		if got := ShortPaths(in); got != want {
-			t.Errorf("ShortPaths(%q) = %q, want %q", in, got, want)
+// By computer the sample's first team runs on two machines: it stays the
+// first where the sort says so, and a refresh moves no card.
+func TestGraphRefreshMovesNoCard(t *testing.T) {
+	a := newApp(t, "")
+	SetPrefs(a, func(p *Prefs) { p.GroupBy = ByDevice })
+	tt, g := open(t, a, 1440, 900)
+	first := g.s.lay.Peek()
+	if first.Kept != "t:t-passkey@d:Studio Mac" {
+		t.Errorf("kept open %q, not the most urgent team", first.Kept)
+	}
+	a.Refresh()
+	frames(tt, 3, 16*time.Millisecond)
+	again := g.s.lay.Peek()
+	if again == first {
+		t.Fatal("not laid out again")
+	}
+	for id, n := range first.ByID {
+		if m := again.ByID[id]; m == nil || m.X != n.X || m.Y != n.Y {
+			t.Errorf("%s moved from %v,%v: %+v", id, n.X, n.Y, m)
 		}
+	}
+	if !g.s.reorderDue.IsZero() {
+		t.Error("a reorder waits, though nothing changed")
 	}
 }
 

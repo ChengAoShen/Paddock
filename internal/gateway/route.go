@@ -33,6 +33,8 @@ type attemptErr struct {
 	// (claudebridge question.go): the turn ends, told so; no account rests
 	// and no other is tried
 	question bool
+	// lacksModel: the account may not use the model; another may
+	lacksModel bool
 }
 
 // slot is one account of one target: the unit routing orders.
@@ -93,7 +95,7 @@ func (p routePlan) allPaused() []string {
 		return nil
 	}
 	for _, why := range p.skips {
-		if why != SkipPaused && why != SkipNotListed {
+		if why != SkipPaused && why != SkipNotListed && why != SkipNoModel {
 			return nil
 		}
 	}
@@ -145,7 +147,12 @@ func (g *Gateway) plan(in *inbound, targets []Target, turn uint64) routePlan {
 	for i, t := range targets {
 		bill := g.billingOf(t.Provider)
 		price := listPrice(g.prices, t.Model)
+		without := lackingModel(t)
 		for _, a := range t.Provider.Accounts() {
+			if without[a.ID] {
+				skip(t, a, SkipNoModel)
+				continue
+			}
 			if hasRules {
 				if _, ok := slotRank(gr, t, a.ID); !ok {
 					skip(t, a, SkipNotListed) // the group names other accounts of this model
@@ -405,6 +412,14 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 				Status: aerr.status, Reason: refusalWhy(aerr)})
 			continue
 		}
+		if aerr != nil && aerr.lacksModel {
+			// Not the account's failure nor the request's: the next account
+			// is asked whatever the switching setting, and the end says why
+			// the accounts that do have it could not.
+			refused = append(refused, flowRefusal{Provider: s.t.Provider.ID(), Upstream: s.t.Model, AccountID: s.a.ID, Account: s.a.Label,
+				Status: aerr.status, Reason: refusalWhy(aerr)})
+			continue
+		}
 		if aerr != nil {
 			last, lastSlot = aerr, s
 			failed[sessionAcct{Provider: s.t.Provider.ID(), Account: s.a.ID}.key()] = aerr.kind
@@ -426,6 +441,10 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 				// switching is off (or only for quota): the error is the agent's
 				entry.Provider, entry.Account, entry.Status = s.t.Provider.ID(), s.a.Label, aerr.status
 				entry.Reason = "no failover (" + g.failoverFor(s.t.Provider.ID()) + "): " + aerr.msg
+				if aerr.kind == pool.FailAuth {
+					writeSignInEnded(w, in.format, []string{s.a.Label})
+					return
+				}
 				writeError(w, in.format, aerr.status, errType(aerr.status), aerr.msg)
 				return
 			}
@@ -465,6 +484,13 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 		entry.Status, entry.Reason = http.StatusTooManyRequests, msg
 		g.holds.set(Hold{Session: in.logSession(), Model: entry.Model, At: pool.Now(), Until: freeAt, Message: msg, Resting: resting})
 		writeAllowance(w, in.format, msg, freeAt)
+		return
+	}
+	if who := signInsEnded(resting); (last == nil || last.kind == pool.FailAuth) && len(who) > 0 {
+		// Every account of it needs its sign-in made again: waiting will
+		// not help.
+		entry.Status, entry.Reason = http.StatusBadRequest, signInEndedText(who)
+		writeSignInEnded(w, in.format, who)
 		return
 	}
 	if last == nil && ownLoginOut(targets) {
@@ -507,6 +533,33 @@ func (g *Gateway) route(w http.ResponseWriter, r *http.Request, in *inbound, tar
 	}
 	entry.Status, entry.Reason = status, last.msg
 	writeError(w, in.format, status, errType(status), last.msg)
+}
+
+// signInsEnded are the accounts whose refused sign-in is all that keeps a
+// request from being served; none when one rests for another reason.
+func signInsEnded(resting []Resting) []string {
+	var who []string
+	for _, r := range resting {
+		if r.Why != RestSignIn {
+			return nil
+		}
+		if !slices.Contains(who, r.Account) {
+			who = append(who, r.Account)
+		}
+	}
+	return who
+}
+
+func signInEndedText(who []string) string {
+	return "The sign-in of " + strings.Join(who, ", ") + " in the pool ended. Sign in again on the Quotas page."
+}
+
+// writeSignInEnded refuses a request for sign-ins that ended, as a 400: a
+// 401 has Claude Code and Codex speak of their own sign-in, which is not
+// the one meant, and a 429 has them ask again and again.
+func writeSignInEnded(w http.ResponseWriter, f providers.Format, who []string) {
+	w.Header().Set("X-Should-Retry", "false")
+	writeError(w, f, http.StatusBadRequest, "invalid_request_error", signInEndedText(who))
 }
 
 // caller is what the Claude bridge is told of a request: its session, for

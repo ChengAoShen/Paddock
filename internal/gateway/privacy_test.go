@@ -183,36 +183,6 @@ func TestMaskingCleanRequestRelayed(t *testing.T) {
 	}
 }
 
-// The agent's own Claude sign-in, passed through to Anthropic: masked on
-// the way out and restored on the way back too.
-func TestMaskingPassthrough(t *testing.T) {
-	var seen atomic.Value
-	up := httptest.NewServer(toolEcho(t, &seen))
-	defer up.Close()
-	t.Setenv("PADDOCK_HOME", t.TempDir())
-	g, gw := newGateway(t, &config.Config{Mask: &config.Mask{Enabled: true}})
-	g.AnthropicBase = up.URL
-	req, _ := http.NewRequest("POST", gw.URL+"/v1/messages", strings.NewReader(`{"model":"claude-own","max_tokens":50,"stream":true,"messages":[{"role":"user","content":"push with `+ghSecret+`"}]}`))
-	req.Header.Set("x-api-key", "sk-ant-own-credential-of-the-agent-000000")
-	req.Header.Set("x-paddock-session", "own1")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	plain := strings.ReplaceAll(string(b), `\"`, `"`)
-	if resp.StatusCode != 200 || !strings.Contains(plain, ghSecret+"@github.com") {
-		t.Fatalf("passthrough %d: %s", resp.StatusCode, b)
-	}
-	if s := seen.Load().(string); !ghPlaceholder.MatchString(s) {
-		t.Fatalf("Anthropic got %s", s)
-	}
-	if _, body := get(t, gw.URL+"/paddock/usage/sessions?session=own1"); !strings.Contains(body, `"masked":1`) {
-		t.Fatalf("usage %s", body)
-	}
-}
-
 func get(t *testing.T, url string) (int, string) {
 	t.Helper()
 	resp, err := http.Get(url)

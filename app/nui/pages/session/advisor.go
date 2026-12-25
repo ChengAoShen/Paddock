@@ -1,16 +1,18 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/kit"
 )
 
 // A team's advisor (client/advisor.go): a strong model in a read-only
@@ -20,16 +22,6 @@ import (
 // lines that open to its review, and the ⋯ menu and the tree can ask it.
 
 func isAdvisor(a client.Agent) bool { return a.Role == client.RoleAdvisor }
-
-// bare: the conversation has none of a worktree's tools (changes, split,
-// terminal, tree): the secretary's and the advisor's.
-func bare(a client.Agent) bool { return isSecretary(a) || isAdvisor(a) }
-
-// advisorAsk is the "Ask the advisor…" dialog's.
-type advisorAsk struct {
-	open bool
-	text string
-}
 
 // consultTool tells whether an item is a call of the paddock consult tool.
 func consultTool(it *client.Item) bool {
@@ -48,66 +40,6 @@ func consultQuestion(tc *client.ToolCall) string {
 	}
 	s, _ := m["question"].(string)
 	return strings.TrimSpace(s)
-}
-
-// consultLine is a consultation: a quiet line, centered, that opens to the
-// question and the advisor's answer (or what the tool said instead).
-func consultLine(c *ui.Context, st *state, it *client.Item) {
-	k := nui.Tok(c)
-	tc := it.Tool
-	model, answer := client.ConsultAnswer(tc.Output)
-	label := nui.T("Consulted the advisor")
-	switch {
-	case answer != "" && model != "":
-		label = nui.T("Consulted the advisor · {0}", model)
-	case answer == "" && tc.Output == "" && toolState(tc.Status) != "done" && toolState(tc.Status) != "error":
-		label = nui.T("Consulting the advisor…")
-	}
-	open := st.open[it.ID]
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		quietToggle(c, st, it.ID, "bubble", label, open)
-		if !open {
-			return
-		}
-		nui.Card(c).Padding(10, 12).Gap(8).Children(func() {
-			if q := consultQuestion(tc); q != "" {
-				nui.SectLabel(c, nui.T("Question"))
-				ui.Text(c, q).FontSize(nui.FSSm).TextColor(k.Text)
-			}
-			switch {
-			case answer != "":
-				nui.SectLabel(c, nui.T("The advisor's answer"))
-				markdown.View(c, answer, &st.md)
-			case strings.TrimSpace(tc.Output) != "":
-				ui.Text(c, strings.TrimSpace(tc.Output)).FontSize(nui.FSSm).TextColor(k.Text2)
-			}
-		})
-	})
-}
-
-// quietToggle is a quiet line that opens what is under it (the
-// secretary's runs, a consultation, an advisor's note); col is its color
-// (Text3 for a quiet one).
-func quietToggle(c *ui.Context, st *state, key, icon, label string, open bool, col ...ui.Color) {
-	k := nui.Tok(c)
-	fg := k.Text3
-	if len(col) > 0 {
-		fg = col[0]
-	}
-	ui.Row(c).Justify(ui.Center).Children(func() {
-		b := ui.ButtonBase(c).Gap(5).Padding(2, 10).Radius(nui.RBtn).Shrink(1).MinWidth(0).Label(label).Expanded(open)
-		if b.Hovered() {
-			b.Background(k.Hover)
-		}
-		if b.Clicked() {
-			toggle(st, key)
-		}
-		b.Children(func() {
-			nui.Icon(c, icon, 11).TextColor(fg)
-			ui.Text(c, label).FontSize(nui.FSXs).TextColor(fg).Shrink(1)
-			nui.Icon(c, map[bool]string{false: "chevron.down", true: "chevron.up"}[open], 10).TextColor(fg)
-		})
-	})
 }
 
 // advisorNoteKind tells whether a note is the advisor's.
@@ -132,47 +64,6 @@ func advisorNoteText(n *client.Note) string {
 	return nui.T("The advisor answered")
 }
 
-// advisorNote is an advisor's note: a line (in the warning's color when it
-// held or objected) that opens to its review, or to the question and its
-// answer; the card asks it again (the ⋯ has no "Ask the advisor…":
-// PLAN-整修 (git history) 3.1).
-func advisorNote(c *ui.Context, p *nui.Page, st *state, w *client.Workspace, it *client.Item) {
-	k := nui.Tok(c)
-	n := it.Note
-	col := k.OrangeFG
-	if n.Kind == client.NoteAdvisorAnswer {
-		col = k.Text2
-	}
-	open := st.open[it.ID]
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		quietToggle(c, st, it.ID, "bubble", advisorNoteText(n), open, col)
-		if !open {
-			return
-		}
-		nui.Card(c).Padding(10, 12).Gap(8).Children(func() {
-			if n.Kind == client.NoteAdvisorAnswer {
-				if q := strings.TrimSpace(n.Title); q != "" {
-					nui.SectLabel(c, nui.T("Question"))
-					ui.Text(c, q).FontSize(nui.FSSm).TextColor(k.Text)
-				}
-				nui.SectLabel(c, nui.T("The advisor's answer"))
-			} else {
-				nui.SectLabel(c, nui.T("Advisor's review"))
-			}
-			if d := strings.TrimSpace(n.Detail); d != "" {
-				markdown.View(c, d, &st.md)
-			}
-			if det := loadDetail(p, st.id).Value; det != nil && canAskAdvisor(p, det, w) {
-				ui.Row(c).Children(func() {
-					if nui.Btn(c, nui.T("Ask the advisor…"), "bubble", nui.BtnDefault, nui.BtnXs).Clicked() {
-						openAskAdvisor(st)
-					}
-				})
-			}
-		})
-	})
-}
-
 // taskAdvisor is the advisor of the session's team, as the workspace has
 // it now (the detail's task as it was read otherwise); nil for none.
 func taskAdvisor(d *client.SessionDetail, w *client.Workspace) *client.TaskAdvisor {
@@ -190,127 +81,169 @@ func taskAdvisor(d *client.SessionDetail, w *client.Workspace) *client.TaskAdvis
 	return d.Task.Advisor
 }
 
-// advisorOps is the source's, when it has advisors.
-func advisorOps(p *nui.Page) (client.TeamAPI, bool) {
-	ops, ok := p.App.Backend().Source().(client.TeamAPI)
-	return ops, ok
-}
-
-// canAskAdvisor: the session's team has an advisor that is not this
-// session, the source can ask it and the device may act.
-func canAskAdvisor(p *nui.Page, d *client.SessionDetail, w *client.Workspace) bool {
-	adv := taskAdvisor(d, w)
-	if adv == nil || adv.Session == d.Agent.ID || isAdvisor(d.Agent) || !nui.Can(w, "full") {
-		return false
-	}
-	_, ok := advisorOps(p)
-	return ok
-}
-
-// canAddAdvisor: the session's team has none and one can be added.
-func canAddAdvisor(p *nui.Page, d *client.SessionDetail, w *client.Workspace) bool {
-	if d.Task.ID == "" || taskAdvisor(d, w) != nil || bare(d.Agent) || !nui.Can(w, "full") {
-		return false
-	}
-	_, ok := advisorOps(p)
-	return ok
-}
-
-// openAskAdvisor opens the "Ask the advisor…" dialog.
-func openAskAdvisor(st *state) { st.advisor = &advisorAsk{open: true} }
-
-// askAdvisorDialog asks for the question; the answer comes later, as a
-// note of this conversation.
-func askAdvisorDialog(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
-	aa := st.advisor
-	if aa == nil {
-		return
-	}
-	k := nui.Tok(c)
-	title := nui.T("Ask the advisor")
-	send := func() {
-		q := strings.TrimSpace(aa.text)
-		if q == "" {
-			return
+// consultLine is a consultation: a quiet line, centered, that opens to the
+// question and the advisor's answer (or what the tool said instead).
+func (cv *convo) consultLine(it *ui.Memo[*client.Item]) {
+	k, id := nui.Tok(), ui.Untrack(it.Get).ID
+	last := ui.Untrack(it.Get).Tool
+	tc := ui.NewMemo(func() *client.ToolCall {
+		if t := it.Get().Tool; t != nil {
+			last = t
 		}
-		aa.open = false
-		task, id := d.Task.ID, d.Agent.ID
-		if task == "" {
-			task = d.Agent.TaskID
-		}
-		p.App.Do(func(ctx context.Context, s client.Source) error {
-			ops, ok := s.(client.TeamAPI)
-			if !ok {
-				return client.ErrUnsupported
+		return last
+	})
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		cv.quietToggle(id, "bubble", func() string {
+			model, answer := client.ConsultAnswer(tc.Get().Output)
+			switch {
+			case answer != "" && model != "":
+				return nui.T("Consulted the advisor · {0}", model)
+			case answer == "" && tc.Get().Output == "" && toolState(tc.Get().Status) != "done" && toolState(tc.Get().Status) != "error":
+				return nui.T("Consulting the advisor…")
 			}
-			return ops.AskAdvisor(ctx, task, id, q)
-		}, func() { p.App.Toast(nui.T("The answer shows in this conversation.")) })
-	}
-	nui.GuardDialog(c, &aa.open, []nui.DialogOpt{nui.Busy(strings.TrimSpace(aa.text) != "")}, func(backdrop, panel ui.Element, _ *bool) {
-		backdrop.Background(k.Scrim)
-		kit.DialogPanel(c, panel.Width(460).Padding(20).Gap(12), nui.RCard).Label(title)
-		panel.Children(func() {
-			ui.Text(c, title).FontSize(nui.FSH2).FontWeight(600).TextColor(k.Text)
-			nui.Faint(c, nui.T("It reads this conversation's work and answers here."))
-			ui.TextArea(c, &aa.text).Lines(3, 8).FillWidth().AutoFocus().Label(nui.T("Question")).Placeholder(nui.T("What should the advisor look at?"))
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-					aa.open = false
-				}
-				if nui.Btn(c, nui.T("Ask"), "", nui.BtnPrimary, nui.BtnMd).Disabled(strings.TrimSpace(aa.text) == "").Clicked() {
-					send()
-				}
+			return nui.T("Consulted the advisor")
+		}, nil)
+		ui.Show(cv.opened(id), func() {
+			nui.Card().Style(s.Padding(10, 12), s.Gap(8)).Children(func() {
+				ui.DynamicOn(tc.Get, func(tc *client.ToolCall) {
+					if q := consultQuestion(tc); q != "" {
+						nui.SectLabel(nui.T("Question"))
+						ui.Text(q).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text))
+					}
+					if _, answer := client.ConsultAnswer(tc.Output); answer != "" {
+						nui.SectLabel(nui.T("The advisor's answer"))
+						markdown.View(answer, cv.st.md)
+					} else if out := strings.TrimSpace(tc.Output); out != "" {
+						ui.Text(out).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text2))
+					}
+				})
 			})
 		})
 	})
-	if !aa.open {
-		st.advisor = nil
-	}
 }
 
-// addAdvisor gives the team an advisor: Claude where it is installed,
-// else the lead's program; the backend picks its strongest model.
-func addAdvisor(p *nui.Page, d *client.SessionDetail, w *client.Workspace) {
-	prog := ""
-	if w != nil {
-		for _, pr := range w.Programs {
-			if pr.ID == "claude" && pr.Installed {
-				prog = "claude"
-			}
-		}
+// quietToggle is a quiet line that opens what is under it (the secretary's
+// runs, a consultation, an advisor's note), its open state kept by key; ink
+// is its color (nil: a quiet one).
+func (cv *convo) quietToggle(key, icon string, label func() string, ink func() s.Color) {
+	k, open := nui.Tok(), cv.opened(key)
+	if ink == nil {
+		ink = func() s.Color { return k.Text3 }
 	}
-	if prog == "" {
-		prog = d.Agent.Program
-		if w != nil {
-			if l, ok := findAgent(w.Agents, d.Task.Lead); ok {
-				prog = l.Program
-			}
-		}
+	row, b := ui.Row(), s.Of(s.Gap(5), s.Padding(2, 10))
+	size, fs := float32(11), float32(nui.FSXs)
+	if cv.p.Phone { // a line of its own to tap, from the left
+		row.Style(s.Margin(-8, 0))
+		b, size, fs = s.Of(s.Gap(8), s.Height(nui.PhoneTap)), 16, 14
+	} else {
+		row.Style(s.Justify(s.Center))
 	}
+	row.Children(func() {
+		ui.ButtonBase().Style(b, s.Radius(nui.RBtn), s.Shrink(1), s.MinWidth(0), s.TextColor(ink), s.Hover(s.Background(k.Hover))).Label(label).Expanded(open).
+			OnClick(func() { cv.toggle(key) }).Children(func() {
+			nui.Icon(icon, size)
+			ui.Text(label).Style(s.FontSize(fs), s.Shrink(1), s.MinWidth(0))
+			nui.Icon(func() string {
+				if open() {
+					return "chevron.up"
+				}
+				return "chevron.down"
+			}, 10)
+		})
+	})
+}
+
+// advisorNote is an advisor's note: a line (in the warning's color when it
+// held or objected) that opens to its review, or to the question and its
+// answer; the card asks it again (the ⋯ has no "Ask the advisor…").
+func (cv *convo) advisorNote(it *client.Item) {
+	k, n := nui.Tok(), it.Note
+	col := k.OrangeFG
+	if n.Kind == client.NoteAdvisorAnswer {
+		col = k.Text2
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		cv.quietToggle(it.ID, "bubble", func() string { return advisorNoteText(n) }, func() s.Color { return col })
+		ui.Show(cv.opened(it.ID), func() {
+			nui.Card().Style(s.Padding(10, 12), s.Gap(8)).Children(func() {
+				if n.Kind == client.NoteAdvisorAnswer {
+					if q := strings.TrimSpace(n.Title); q != "" {
+						nui.SectLabel(nui.T("Question"))
+						ui.Text(q).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text))
+					}
+					nui.SectLabel(nui.T("The advisor's answer"))
+				} else {
+					nui.SectLabel(nui.T("Advisor's review"))
+				}
+				if d := strings.TrimSpace(n.Detail); d != "" {
+					markdown.View(d, cv.st.md)
+				}
+				ui.Show(cv.canAskAdvisor, func() {
+					ui.Row().Children(func() {
+						nui.Btn(nui.T("Ask the advisor…"), "bubble", nui.BtnDefault, nui.BtnXs).OnClick(cv.askAdvisor)
+					})
+				})
+			})
+		})
+	})
+}
+
+// canAskAdvisor: the session's team has an advisor that is not this session,
+// the source can ask it and the device may act.
+func (cv *convo) canAskAdvisor() bool {
+	adv := taskAdvisor(cv.d(), cv.w())
+	_, ok := cv.app.Backend().Source().(client.TeamAPI)
+	return ok && cv.full && adv != nil && adv.Session != cv.id && cv.kind != kindAdvisor
+}
+
+// canAddAdvisor: the session's team has none and one can be added.
+func (cv *convo) canAddAdvisor() bool {
+	d := cv.d()
+	_, ok := cv.app.Backend().Source().(client.TeamAPI)
+	return ok && cv.full && d.Task.ID != "" && taskAdvisor(d, cv.w()) == nil && !cv.bare()
+}
+
+// askAdvisor asks for the question; the answer comes later, as a note of
+// this conversation.
+func (cv *convo) askAdvisor() {
+	d := cv.d()
+	task, text := cmp.Or(d.Task.ID, d.Agent.TaskID), ui.NewSignal("")
+	some := func() bool { return strings.TrimSpace(text.Get()) != "" }
+	cv.app.OpenDialog(func(open *ui.Signal[bool]) {
+		nui.Modal(open, nui.T("Ask the advisor"), 460, func(func()) {
+			nui.Faint(nui.T("It reads this conversation's work and answers here."))
+			nui.TextAreaBox(text, nui.T("What should the advisor look at?")).Lines(3, 8).Style(s.Width(s.Fill)).AutoFocus().Label(nui.T("Question"))
+		}, nui.DialogFoot(nui.T("Ask"), nui.BtnPrimary, func() bool { return !some() }, func() {
+			open.Set(false)
+			q := strings.TrimSpace(text.Peek())
+			cv.app.Do(func(ctx context.Context, src client.Source) error {
+				t, err := teamOps(src)
+				if err != nil {
+					return err
+				}
+				return t.AskAdvisor(ctx, task, cv.id, q)
+			}, func() { cv.app.Toast(nui.T("The answer shows in this conversation.")) })
+		}), nui.Busy(some))
+	})
+}
+
+// addAdvisor gives the team an advisor: Claude where it is installed, else
+// the lead's program; the backend picks its strongest model.
+func (cv *convo) addAdvisor() {
+	d, w := cv.d(), cv.w()
 	spec := client.DefaultAdvisorSpec()
-	spec.Program = prog
-	task := d.Task.ID
-	p.App.Do(func(ctx context.Context, s client.Source) error {
-		ops, ok := s.(client.TeamAPI)
-		if !ok {
-			return client.ErrUnsupported
+	spec.Program = d.Agent.Program
+	if l, ok := agentOf(w, d.Task.Lead); ok {
+		spec.Program = l.Program
+	}
+	if w != nil && slices.ContainsFunc(w.Programs, func(pr client.Program) bool { return pr.ID == "claude" && pr.Installed }) {
+		spec.Program = "claude"
+	}
+	cv.app.Do(func(ctx context.Context, src client.Source) error {
+		t, err := teamOps(src)
+		if err != nil {
+			return err
 		}
-		return ops.AddAdvisor(ctx, task, spec)
+		return t.AddAdvisor(ctx, d.Task.ID, spec)
 	}, nil)
-}
-
-// advisorMenu is the advisor's ⋯: find, compact.
-func advisorMenu(c *ui.Context, p *nui.Page, st *state, d *client.SessionDetail) {
-	b := nui.IconBtn(c, "more", nui.T("More"), 18)
-	b.PopoverMenuButton(func(m *ui.Menu) {
-		if m.Item(nui.T("Find in conversation")).Chosen() {
-			st.phoneTab = "chat"
-			openFind(st)
-		}
-		ok, why := canCompact(d)
-		if m.Item(nui.T("Compact now")).Subtitle(nui.T("Summarize to free up context")).Disabled(!ok).Tooltip(why).Chosen() && ok {
-			compactNow(p, d)
-		}
-		closeColumnItem(m, p, st)
-	}, nui.MenuLook(c, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}))
 }

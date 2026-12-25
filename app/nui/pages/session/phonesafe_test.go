@@ -19,8 +19,8 @@ func TestPhoneInputsAboveBottomInset(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if err := tt.ChooseMenuItem(item...); err != nil {
-				t.Fatalf("%v; menu %q", err, tt.Menu())
+			if err := clickAll(tt, item...); err != nil {
+				t.Fatalf("%v; menu %q", err, tt.Texts())
 			}
 		}
 	}
@@ -34,7 +34,7 @@ func TestPhoneInputsAboveBottomInset(t *testing.T) {
 		more("Side question")(t, tt)
 	}
 	type foot struct {
-		role ui.Role
+		role ui.AccessRole
 		name string
 	}
 	cases := []struct {
@@ -46,9 +46,9 @@ func TestPhoneInputsAboveBottomInset(t *testing.T) {
 		{"secretary", "/session/" + sample.MockSecretaryID, nil, []foot{{ui.RoleTextField, "Send a message"}}},
 		{"side question", "/session/a-lead", side, []foot{{ui.RoleTextField, "Ask a side question"}, {ui.RoleButton, "Ask"}}}, // Ask: the box's foot
 		{"add an agent", "/session/a-lead", more("Add an agent…"), []foot{{ui.RoleButton, "Start"}}},
-		{"review", "/session/a-backend", more("Review…"), []foot{{ui.RoleDialog, "Review the changes"}}}, // the Codex group
-		{"fork", "/session/a-lead", more("Fork…"), []foot{{ui.RoleDialog, "Fork the conversation"}}},
-		{"goal", "/session/a-backend", more("Set a goal…"), []foot{{ui.RoleDialog, "Set a goal"}}},
+		{"review", "/session/a-backend", more("Review…"), []foot{{ui.RoleButton, "Start review"}}}, // the Codex group
+		{"fork", "/session/a-lead", more("More", "Fork…"), []foot{{ui.RoleButton, "Fork"}}},
+		{"goal", "/session/a-backend", more("Set a goal…"), []foot{{ui.RoleButton, "Set goal"}}},
 	}
 	// An iPhone 15's and an iPhone SE's: the top inset, the home indicator,
 	// the keyboard up. -short keeps the keyboard up, the higher inset.
@@ -61,7 +61,7 @@ func TestPhoneInputsAboveBottomInset(t *testing.T) {
 		for _, tc := range cases {
 			a, m := newApp(t, tc.path, true)
 			m.SetSecretary(true)
-			tt := ui.NewTester(a.PhoneView(tc.path), sz[0], sz[1])
+			tt := window(t, a.PhoneView(tc.path), float32(sz[0]), float32(sz[1]))
 			tt.SetInsets(float32(sz[2]), 0, bottom, 0)
 			frames(tt, 3)
 			if tc.open != nil {

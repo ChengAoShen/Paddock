@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -28,7 +30,7 @@ func orgSideways(dx, dy float32) bool {
 func init() {
 	nui.RegisterWidgetKind(nui.WidgetKind{
 		Kind: "org", Name: func() string { return nui.T("Organization") },
-		Icon: "account_tree", Color: ui.Hex("#5856d6"), Page: "/board?view=graph",
+		Icon: "account_tree", Color: s.Hex("#5856d6"), Page: "/board?view=graph",
 		Sizes: [][2]int{{1, 1}, {2, 2}, {2, 3}, {4, 3}, {4, 4}},
 		Extra: orgFilter,
 		Draw:  orgWidget,
@@ -38,15 +40,23 @@ func init() {
 // orgAll is the filter's value for every project.
 const orgAll = "*"
 
-// orgState is the widget's filter and view.
+// orgState is the widget's filter and view, kept while the app runs.
 type orgState struct {
-	project string  // orgAll, a project id, or "" for the busiest
-	tx, ty  float32 // the pan
-	k       float32 // the zoom (0: 1)
+	project *ui.Signal[string] // orgAll, a project id, or "" for the busiest
+	view    *ui.Signal[orgPan]
 }
 
+// orgPan is the pan and the zoom; the zero one is fitted to the card.
+type orgPan struct{ tx, ty, k float32 }
+
 func orgStateOf(a *nui.App) *orgState {
-	return nui.StateOf(a, "board.overview.org", func() *orgState { return &orgState{} })
+	return nui.StateOf(a, "board.overview.org", func() *orgState { return &orgState{ui.NewSignal(""), ui.NewSignal(orgPan{})} })
+}
+
+// show filters by project, fitted again.
+func (st *orgState) show(project string) {
+	st.project.Set(project)
+	st.view.Set(orgPan{})
 }
 
 // members are a task's team members: no sub-agent, advisor or secretary.
@@ -58,10 +68,6 @@ func members(w *client.Workspace, taskID string) []client.Agent {
 		}
 	}
 	return out
-}
-
-func waitingAgent(w *client.Workspace, a client.Agent, aps map[string]int) bool {
-	return a.Shown() == client.StatusWaiting
 }
 
 // busiestProject is the project with the most that needs the person,
@@ -100,43 +106,38 @@ func busiestProject(w *client.Workspace) string {
 
 // orgProject is the filter as shown: the chosen project, or the busiest.
 func orgProject(st *orgState, w *client.Workspace) string {
-	if st.project == orgAll {
-		return orgAll
+	id := st.project.Get()
+	if id == orgAll || slices.ContainsFunc(w.Projects, func(p client.Project) bool { return p.ID == id }) {
+		return id
 	}
-	for _, p := range w.Projects {
-		if p.ID == st.project {
-			return p.ID
-		}
-	}
-	if b := busiestProject(w); b != "" {
-		return b
-	}
-	return orgAll
+	return cmp.Or(busiestProject(w), orgAll)
 }
 
-func orgFilter(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
+func orgFilter(p *nui.Page, _ *client.Workspace, ww, hh int) {
 	if ww == 1 && hh == 1 {
 		return
 	}
 	st := orgStateOf(p.App)
-	v := orgProject(st, w)
-	opts := nui.Opts(orgAll, nui.T("All projects"))
-	for _, pr := range w.Projects {
-		opts = append(opts, nui.Option{Value: pr.ID, Label: cmp.Or(pr.Name, pr.ID)})
-	}
-	if nui.Dropdown(c.Key("org-filter"), &v, opts, nui.DropdownOpts{Small: true, Icon: "filter_list"}).Changed() {
-		st.project, st.tx, st.ty, st.k = v, 0, 0, 0
-	}
+	opts := nui.PickList(p, func(w *client.Workspace) []nui.Option {
+		opts := nui.Opts(orgAll, nui.T("All projects"))
+		for _, pr := range w.Projects {
+			opts = append(opts, nui.Option{Value: pr.ID, Label: cmp.Or(pr.Name, pr.ID)})
+		}
+		return opts
+	})
+	nui.Dropdown(nui.Pick(p, func(w *client.Workspace) string { return orgProject(st, w) }), opts, nui.DropdownOpts{Small: true, Icon: "filter_list"}, st.show)
 }
 
-// orgNode is a node of the diagram: where it is, and what it draws.
+// orgNode is a node of the diagram: a project, a task, a lead or a member;
+// where it is, and what it says.
 type orgNode struct {
-	key        string
-	x, y, w, h float32
-	warn       bool
-	draw       func(c *ui.Context)
-	click      func()
-	menu       func(m *ui.Menu)
+	key, id         string // id: the project's, or the agent's a click opens
+	kind            byte   // 'p', 't', 'l' or 'm'
+	x, y, w, h      float32
+	icon, who, name string
+	line            string // what it does, or how many members
+	waits           int
+	mark            nui.StateKind
 }
 
 // orgLink is a curve from one node's right to another's left.
@@ -145,254 +146,222 @@ type orgLink struct {
 	warn           bool
 }
 
-func orgWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
-	k := nui.Tok(c)
-	st := orgStateOf(p.App)
-	proj := orgProject(st, w)
-	aps := nui.ApprovalsOf(w)
-	if ww == 1 && hh == 1 {
-		var team []client.Agent
+// orgChart is the diagram laid out in W × H (its height grows with it).
+type orgChart struct {
+	nodes []orgNode
+	links []orgLink
+	h     float32
+}
+
+func orgAgent(p *nui.Page, a client.Agent, kind byte) orgNode {
+	return orgNode{id: a.ID, kind: kind, icon: a.Icon, who: a.Name, name: a.Name, line: cmp.Or(client.StepOf(a), a.Activity, a.TaskDesc), mark: p.App.MarkOf(a)}
+}
+
+func (n orgNode) at(key string, x, y, w, h float32) orgNode {
+	n.key, n.x, n.y, n.w, n.h = key, x, y, w, h
+	return n
+}
+
+// orgTeams are the projects, each with its tasks.
+func orgTeams(p *nui.Page, w *client.Workspace, W, H float32) (c orgChart) {
+	type row struct {
+		p client.Project
+		t client.Task
+	}
+	var rows []row
+	for _, pr := range w.Projects {
 		for _, t := range w.Tasks {
-			if proj == orgAll || t.ProjectID == proj {
-				team = append(team, members(w, t.ID)...)
+			if t.ProjectID == pr.ID && len(members(w, t.ID)) > 0 {
+				rows = append(rows, row{pr, t})
 			}
 		}
-		kit.Stat(c, fmt.Sprint(len(team)), ui.Color{}, nui.T("members"), nui.T("Lead with {0} teammates", max(0, len(team)-1)))
+	}
+	const rh = 38
+	c.h = max(H, float32(len(rows))*rh)
+	off := (c.h - float32(len(rows))*rh) / 2
+	lw := min(120, W*.3)
+	kx := lw + 36
+	kw := max(170, W-kx)
+	for i := 0; i < len(rows); {
+		pr, from := rows[i].p, i
+		for i < len(rows) && rows[i].p.ID == pr.ID {
+			i++
+		}
+		mid := func(i int) float32 { return off + float32(i)*rh + rh/2 }
+		y := (mid(from) + mid(i-1)) / 2
+		c.nodes = append(c.nodes, orgNode{id: pr.ID, kind: 'p', name: cmp.Or(pr.Name, pr.ID)}.at("p:"+pr.ID, 0, y-17, lw, 34))
+		for j := from; j < i; j++ {
+			t := rows[j].t
+			c.links = append(c.links, orgLink{lw, y, kx, mid(j), false})
+			team := members(w, t.ID)
+			lead, waits := team[0], 0
+			for _, a := range team {
+				if a.ID == t.Lead {
+					lead = a
+				}
+				if a.Shown() == client.StatusWaiting {
+					waits++
+				}
+			}
+			n := orgAgent(p, lead, 't')
+			n.name, n.line, n.waits = t.Title, "", waits
+			if len(team) > 1 {
+				n.line = nui.T("{0} members", len(team))
+			}
+			c.nodes = append(c.nodes, n.at("t:"+t.ID, kx, mid(j)-15, kw, 30))
+		}
+	}
+	return c
+}
+
+// orgTeam are one project's leads, each with its members.
+func orgTeam(p *nui.Page, w *client.Workspace, project string, W, H float32) (c orgChart) {
+	type group struct {
+		lead client.Agent
+		kids []client.Agent
+	}
+	var groups []group
+	n := 0
+	for _, t := range nui.SortTasks(w) {
+		team := members(w, t.ID)
+		if t.ProjectID != project || len(team) == 0 {
+			continue
+		}
+		i := max(0, slices.IndexFunc(team, func(a client.Agent) bool { return a.ID == t.Lead || t.Lead == "" && a.Role == client.RoleLead }))
+		g := group{team[i], slices.Delete(slices.Clone(team), i, i+1)}
+		groups = append(groups, g)
+		n += max(1, len(g.kids))
+	}
+	if n == 0 {
+		return c
+	}
+	aps := nui.ApprovalsOf(w)
+	gaps := float32(len(groups)-1) * 10
+	rh := max(36, min(48, H/float32(n)))
+	c.h = max(H, float32(n)*rh+gaps)
+	y0 := (c.h - float32(n)*rh - gaps) / 2
+	lw := min(150, W*.36)
+	kx := lw + 36
+	kw := max(170, W-kx)
+	for _, g := range groups {
+		span := float32(max(1, len(g.kids))) * rh
+		ly := y0 + span/2
+		lead := orgAgent(p, g.lead, 'l')
+		lead.name = cmp.Or(lead.name, nui.T("Lead"))
+		c.nodes = append(c.nodes, lead.at("l:"+g.lead.ID, 0, ly-23, lw, 46))
+		for i, a := range g.kids {
+			y := y0 + float32(i)*rh + rh/2
+			kid := orgAgent(p, a, 'm')
+			if a.Shown() == client.StatusWaiting {
+				kid.waits = max(1, aps[a.ID])
+			}
+			c.links = append(c.links, orgLink{lw, ly, kx, y, kid.waits > 0})
+			c.nodes = append(c.nodes, kid.at("m:"+a.ID, kx, y-15, kw, 30))
+		}
+		y0 += span + 10
+	}
+	return c
+}
+
+func orgWidget(p *nui.Page, _ *client.Workspace, ww, hh int) {
+	st := orgStateOf(p.App)
+	if ww == 1 && hh == 1 {
+		n := nui.Pick(p, func(w *client.Workspace) int {
+			n, proj := 0, orgProject(st, w)
+			for _, t := range w.Tasks {
+				if proj == orgAll || t.ProjectID == proj {
+					n += len(members(w, t.ID))
+				}
+			}
+			return n
+		})
+		kit.Stat(func() string { return fmt.Sprint(n.Get()) }, s.Color{}, func() string { return nui.T("members") }, func() string { return nui.T("Lead with {0} teammates", max(0, n.Get()-1)) })
 		return
 	}
 	W := float32(ww)*178 + float32(ww-1)*14 - 28
-	H := float32(hh)*86 + float32(hh-1)*14 - 60
-	var nodes []orgNode
-	var links []orgLink
-	mini := func(c *ui.Context, a client.Agent) { kit.Avatar(c, a.Icon, a.Name, 18) }
-	open := func(a client.Agent) func() { return func() { nui.OpenAgent(p.App, a, false) } }
-	CH := H
-	if proj == orgAll {
-		type row struct {
-			p client.Project
-			t client.Task
+	H := kit.BodyH(hh) - 6
+	chart := nui.PickList(p, func(w *client.Workspace) orgChart {
+		if proj := orgProject(st, w); proj != orgAll {
+			return orgTeam(p, w, proj, W, H)
 		}
-		var rows []row
-		for _, pr := range w.Projects {
-			for _, t := range w.Tasks {
-				if t.ProjectID == pr.ID && len(members(w, t.ID)) > 0 {
-					rows = append(rows, row{pr, t})
-				}
-			}
+		return orgTeams(p, w, W, H)
+	})
+	ui.Show(func() bool { return len(chart.Get().nodes) == 0 }, func() { nui.Note(nui.T("No agents yet.")) }, func() { orgStage(p, st, chart, ww, W, H) })
+}
+
+// orgStage is the diagram, panned and zoomed. Until the person does either
+// it is fitted to the card, its controls' strip kept clear; Fit goes back
+// to that.
+func orgStage(p *nui.Page, st *orgState, chart *ui.Memo[orgChart], ww int, W, H float32) {
+	k := nui.Tok()
+	var stage ui.Element
+	view := func() orgPan {
+		if v := st.view.Get(); v.k != 0 {
+			return v
 		}
-		if len(rows) == 0 {
-			nui.Note(c, nui.T("No agents yet."))
-			return
+		w, h := W, H // the cells', until it is laid out
+		if b := stage.Size().Get(); b.Width > 0 && b.Height > 0 {
+			w, h = b.Width, b.Height
 		}
-		const rh = 38
-		CH = max(H, float32(len(rows))*rh)
-		off := (CH - float32(len(rows))*rh) / 2
-		lw := min(120, W*.3)
-		kx := lw + 36
-		kw := max(170, W-kx)
-		for _, pr := range w.Projects {
-			var ys []float32
-			for i, r := range rows {
-				if r.p.ID == pr.ID {
-					ys = append(ys, off+float32(i)*rh+rh/2)
-				}
-			}
-			if len(ys) == 0 {
-				continue
-			}
-			y := (ys[0] + ys[len(ys)-1]) / 2
-			for _, yy := range ys {
-				links = append(links, orgLink{lw, y, kx, yy, false})
-			}
-			pr := pr
-			nodes = append(nodes, orgNode{key: "p:" + pr.ID, x: 0, y: y - 17, w: lw, h: 34,
-				draw: func(c *ui.Context) {
-					nui.Icon(c, "folder", 14).TextColor(k.Text2)
-					ui.Text(c, cmp.Or(pr.Name, pr.ID)).FontSize(nui.FSSm).FontWeight(650).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
-				},
-				click: func() { st.project, st.tx, st.ty, st.k = pr.ID, 0, 0, 0 },
-				menu:  p.App.ProjectMenu(pr)})
-		}
-		for i, r := range rows {
-			y := off + float32(i)*rh + rh/2
-			team := members(w, r.t.ID)
-			lead := team[0]
-			waiting := 0
-			for _, a := range team {
-				if a.ID == r.t.Lead {
-					lead = a
-				}
-				if waitingAgent(w, a, aps) {
-					waiting++
-				}
-			}
-			t := r.t
-			nodes = append(nodes, orgNode{key: "t:" + t.ID, x: kx, y: y - 15, w: kw, h: 30, warn: waiting > 0,
-				draw: func(c *ui.Context) {
-					mini(c, lead)
-					ui.Text(c, t.Title).FontSize(nui.FSSm).FontWeight(550).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-					if len(team) > 1 {
-						kit.Faint(c, nui.T("{0} members", len(team))).Shrink(0)
-					}
-					if waiting > 0 {
-						nui.Badge(c, waiting, 16)
-					} else {
-						p.App.AgentMark(c, lead, 7)
-					}
-				},
-				click: open(lead)})
-		}
-	} else {
-		type grp struct {
-			lead client.Agent
-			kids []client.Agent
-		}
-		var groups []grp
-		n := 0
-		for _, t := range nui.SortTasks(w) {
-			if t.ProjectID != proj {
-				continue
-			}
-			team := members(w, t.ID)
-			if len(team) == 0 {
-				continue
-			}
-			g := grp{lead: team[0]}
-			for _, a := range team {
-				if a.ID == t.Lead || (t.Lead == "" && a.Role == client.RoleLead) {
-					g.lead = a
-				}
-			}
-			for _, a := range team {
-				if a.ID != g.lead.ID {
-					g.kids = append(g.kids, a)
-				}
-			}
-			groups = append(groups, g)
-			n += max(1, len(g.kids))
-		}
-		if len(groups) == 0 {
-			nui.Note(c, nui.T("No agents yet."))
-			return
-		}
-		rh := max(36, min(48, H/float32(n)))
-		CH = max(H, float32(n)*rh+float32(len(groups)-1)*10)
-		y0 := (CH - float32(n)*rh - float32(len(groups)-1)*10) / 2
-		lw := min(150, W*.36)
-		kx := lw + 36
-		kw := max(170, W-kx)
-		for _, g := range groups {
-			span := float32(max(1, len(g.kids))) * rh
-			ly := y0 + span/2
-			lead := g.lead
-			nodes = append(nodes, orgNode{key: "l:" + lead.ID, x: 0, y: ly - 23, w: lw, h: 46,
-				draw: func(c *ui.Context) {
-					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						kit.Row(c).Gap(6).Children(func() {
-							mini(c, lead)
-							ui.Text(c, cmp.Or(lead.Name, nui.T("Lead"))).FontSize(nui.FSSm).FontWeight(650).TextColor(k.Text).SingleLine().Shrink(1).MinWidth(0)
-							ui.Spacer(c)
-							p.App.AgentMark(c, lead, 7)
-						})
-						kit.Faint(c, cmp.Or(client.StepOf(lead), lead.Activity, lead.TaskDesc))
-					})
-				},
-				click: open(lead)})
-			for i, a := range g.kids {
-				y := y0 + float32(i)*rh + rh/2
-				wait := waitingAgent(w, a, aps)
-				links = append(links, orgLink{lw, ly, kx, y, wait})
-				a := a
-				nodes = append(nodes, orgNode{key: "m:" + a.ID, x: kx, y: y - 15, w: kw, h: 30, warn: wait,
-					draw: func(c *ui.Context) {
-						mini(c, a)
-						ui.Text(c, a.Name).FontSize(nui.FSSm).FontWeight(650).TextColor(k.Text).SingleLine().Shrink(0).MaxWidth(96)
-						if ww >= 3 {
-							kit.Faint(c, cmp.Or(client.StepOf(a), a.Activity, a.TaskDesc)).Grow(1)
-						} else {
-							ui.Spacer(c)
-						}
-						if n := aps[a.ID]; n > 0 {
-							nui.Badge(c, n, 16)
-						} else {
-							p.App.AgentMark(c, a, 7)
-						}
-					},
-					click: open(a)})
-			}
-			y0 += span + 10
-		}
+		return orgFit(chart.Get().nodes, w, h)
 	}
-	// Until the person pans or zooms (st.k stays 0) the graph is fitted to
-	// the card, its controls' strip kept clear; Fit goes back to that.
-	zoom, tx, ty := st.k, st.tx, st.ty
-	auto := st.k == 0
-	// adopt takes the fitted view as the person's own, before a pan or zoom
-	// moves it.
-	adopt := func() {
-		if auto {
-			st.k, st.tx, st.ty = zoom, tx, ty
-			auto = false
-		}
+	zoom := func(x, y, f float32) { st.view.Set(view().zoomed(x, y, f)) }
+	pan := func(dx, dy float32) {
+		v := view()
+		v.tx, v.ty = v.tx+dx, v.ty+dy
+		st.view.Set(v)
 	}
+	held, at := ui.NewSignal(false), ui.Point{}
 	// The stage is a button of its own: a press on it pans, and goes no
 	// further (a click on the widget's background is not the widget's).
-	stage := ui.ButtonBase(c.Key("org-stage")).Grow(1).MinHeight(0).MinWidth(0).Clip().Radius(nui.RTile - 2).
-		Label(nui.T("Organization")).Tooltip(nui.T("Drag to pan · ⌘ + wheel to zoom · click a member to open it"))
-	if auto {
-		vb := stage.LayoutBounds() // last frame's: the first uses the cells'
-		vw, vh := vb.W, vb.H
-		if vw <= 0 || vh <= 0 {
-			vw, vh = W, H
+	ui.ButtonBase().Ref(&stage).Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Overflow(s.Clip), s.Radius(nui.RTile-2), s.Cursor(func() s.CursorShape {
+		if held.Get() {
+			return s.CursorGrabbing
 		}
-		zoom, tx, ty = orgFit(nodes, vw, vh)
-	}
-	stage.HandleInput(func(ev ui.InputEvent) bool {
-		switch ev.Kind {
-		case ui.InputZoom:
-			adopt()
-			orgZoomAt(st, ev.X, ev.Y, zoom*ev.Scale)
-			return true
-		case ui.InputScroll:
-			if ev.Mods&(ui.Ctrl|ui.Super) == 0 {
+		return s.CursorGrab
+	})).Label(nui.T("Organization")).Tooltip(nui.KeysText(nui.T("Drag to pan · ⌘ + wheel to zoom · click a member to open it"))).
+		OnPinch(func(e ui.Pinch) { zoom(e.X, e.Y, e.Scale) }).
+		OnScroll(func(e ui.ScrollEvent) bool {
+			dx, dy := e.Distance()
+			if e.Mods&(ui.Ctrl|ui.Super) == 0 {
 				// On a phone a finger going sideways pans (a drag there is
 				// the page's); one going down or up scrolls the page: the
 				// widget never takes the page's scrolling.
-				if p.Phone && orgSideways(ev.DX, ev.DY) {
-					adopt()
-					st.tx -= ev.DX
+				if p.Phone && orgSideways(dx, dy) {
+					pan(-dx, 0)
 					return true
 				}
 				return false // the page scrolls
 			}
-			adopt()
 			rate := 0.0022
-			if ev.Precise || math.Abs(float64(ev.DY)) < 50 {
+			if e.Precise || math.Abs(float64(dy)) < 50 {
 				rate = 0.01
 			}
-			orgZoomAt(st, ev.X, ev.Y, zoom*float32(math.Exp(-float64(ev.DY)*rate)))
+			zoom(e.X, e.Y, float32(math.Exp(-float64(dy)*rate)))
 			return true
-		}
-		return false
-	})
-	// A drag pans on a computer; a phone's finger pans only sideways (above).
-	if !p.Phone {
-		if dx, dy, ok := stage.Dragged(); ok && (dx != 0 || dy != 0) {
-			adopt()
-			st.tx += dx
-			st.ty += dy
-		}
-	}
-	if stage.Pressed() {
-		stage.Cursor(ui.CursorGrabbing)
-	} else {
-		stage.Cursor(ui.CursorGrab)
+		})
+	if !p.Phone { // a phone's finger pans only sideways (above)
+		stage.OnPointer(func(e ui.PointerEvent) {
+			switch e.Kind {
+			case ui.PointerPress:
+				held.Set(e.Button == 0)
+			case ui.PointerMove:
+				if held.Peek() {
+					pan(e.Window.X-at.X, e.Window.Y-at.Y)
+				}
+			default:
+				held.Set(false)
+			}
+			at = e.Window
+		})
 	}
 	stage.Children(func() {
-		pan := ui.Box(c).Absolute().Left(0).Top(0).Size(W, CH).TransformOrigin(0, 0).
-			Translate(tx, ty).Scale(zoom, zoom)
-		pan.Draw(func(pt *ui.Painter, r ui.Rect) {
-			for _, l := range links {
+		world := ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(W), s.Height(func() float32 { return chart.Get().h }), ui.LivePose(func() s.Transform {
+			v := view()
+			return s.Transform{X: v.tx, Y: v.ty, Scale: v.k, OriginX: s.Frac(0), OriginY: s.Frac(0)}
+		}))
+		world.Draw(func(pt *ui.Painter, r ui.Rect) {
+			for _, l := range chart.Peek().links {
 				col := k.AccentLine
 				if l.warn {
 					col = k.Orange
@@ -401,53 +370,91 @@ func orgWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
 				path := (&ui.Path{}).MoveTo(r.X+l.x0, r.Y+l.y0).CubeTo(r.X+mid, r.Y+l.y0, r.X+mid, r.Y+l.y1, r.X+l.x1, r.Y+l.y1)
 				pt.StrokePath(path, 1.5, col)
 			}
+		}).Children(func() {
+			ui.For(func() []orgNode { return chart.Get().nodes }, func(n orgNode) string { return n.key }, func(n orgNode) { orgNodeView(p, st, n, ww) })
 		})
-		pan.Children(func() {
-			for _, n := range nodes {
-				b := kit.Node(c.Key(n.key), n.warn).Absolute().Left(n.x).Top(n.y).Size(n.w, n.h)
-				if n.menu != nil {
-					b.ContextMenu(n.menu)
-				}
-				if b.Clicked() && n.click != nil {
-					n.click()
-				}
-				b.Children(func() { n.draw(c) })
-			}
+		ui.Effect(func() {
+			chart.Get()
+			world.Repaint()
 		})
-		ui.Row(c).Absolute().Right(6).Bottom(6).Gap(3).Children(func() {
-			if kit.MapControl(c, "remove", nui.T("Zoom out")).Clicked() {
-				adopt()
-				orgZoomAt(st, W/2, CH/2, zoom/1.15)
+		ui.Row().Style(s.Position(s.Absolute), s.Right(6), s.Bottom(6), s.Gap(3)).Children(func() {
+			mid := func(f float32) func() {
+				return func() { b := stage.LayoutBounds(); zoom(b.W/2, b.H/2, f) }
 			}
-			if kit.MapControl(c, "", nui.T("Fit")).Clicked() {
-				st.tx, st.ty, st.k = 0, 0, 0
-			}
-			if kit.MapControl(c, "add", nui.T("Zoom in")).Clicked() {
-				adopt()
-				orgZoomAt(st, W/2, CH/2, zoom*1.15)
-			}
+			kit.MapControl("remove", nui.T("Zoom out")).OnClick(mid(1 / 1.15))
+			kit.MapControl("", nui.T("Fit")).OnClick(func() { st.view.Set(orgPan{}) })
+			kit.MapControl("add", nui.T("Zoom in")).OnClick(mid(1.15))
 		})
 	})
 }
 
-// orgZoomAt zooms to to (0.3…2), keeping the point x, y where it is.
-func orgZoomAt(st *orgState, x, y, to float32) {
-	from := st.k
-	if from == 0 {
-		from = 1
+func orgNodeView(p *nui.Page, st *orgState, n orgNode, ww int) {
+	k := nui.Tok()
+	name := s.Of(s.FontSize(nui.FSSm), s.FontWeight(650), s.TextColor(k.Text), s.SingleLine(true), s.MinWidth(0))
+	b := kit.Node(n.waits > 0).Style(s.Position(s.Absolute), s.Left(n.x), s.Top(n.y), s.Width(n.w), s.Height(n.h)).Label(n.name)
+	if n.kind == 'p' {
+		if i := slices.IndexFunc(p.Workspace().Projects, func(pr client.Project) bool { return pr.ID == n.id }); i >= 0 {
+			nui.ContextMenu(b, p.App.ProjectMenu(p.Workspace().Projects[i]))
+		}
+		b.OnClick(func() { st.show(n.id) })
+	} else {
+		b.OnClick(func() { nui.OpenAgentID(p.App, n.id, false) })
 	}
-	to = max(.3, min(2, to))
-	st.tx = x - (x-st.tx)/from*to
-	st.ty = y - (y-st.ty)/from*to
-	st.k = to
+	state := func() {
+		if n.waits > 0 {
+			nui.Badge(n.waits, 16)
+		} else {
+			nui.StateMark(n.mark, 7)
+		}
+	}
+	b.Children(func() {
+		switch n.kind {
+		case 'p':
+			nui.Icon("folder", 14).Style(s.TextColor(k.Text2))
+			ui.Text(n.name).Style(name, s.Shrink(1))
+		case 't':
+			kit.Avatar(n.icon, n.who, 18)
+			ui.Text(n.name).Style(name, s.FontWeight(550), s.Grow(1), s.Shrink(1))
+			if n.line != "" {
+				kit.Faint(n.line).Style(s.NoShrink(true))
+			}
+			state()
+		case 'l':
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				kit.Row().Style(s.Gap(6)).Children(func() {
+					kit.Avatar(n.icon, n.who, 18)
+					ui.Text(n.name).Style(name, s.Shrink(1))
+					ui.Spacer()
+					nui.StateMark(n.mark, 7)
+				})
+				kit.Faint(n.line)
+			})
+		default:
+			kit.Avatar(n.icon, n.who, 18)
+			ui.Text(n.name).Style(name, s.NoShrink(true), s.MaxWidth(96))
+			if ww >= 3 {
+				kit.Faint(n.line).Style(s.Grow(1))
+			} else {
+				ui.Spacer()
+			}
+			state()
+		}
+	})
+}
+
+// zoomed is the view zoomed by f (0.3…2), keeping the point x, y where it
+// is.
+func (v orgPan) zoomed(x, y, f float32) orgPan {
+	to := max(.3, min(2, v.k*f))
+	return orgPan{x - (x-v.tx)/v.k*to, y - (y-v.ty)/v.k*to, to}
 }
 
 // orgFit is the zoom and pan that show all of nodes in a stage vw × vh,
 // centred, with a margin and the strip of the zoom controls at the foot
 // kept free; never bigger than 1.
-func orgFit(nodes []orgNode, vw, vh float32) (zoom, tx, ty float32) {
+func orgFit(nodes []orgNode, vw, vh float32) orgPan {
 	if len(nodes) == 0 {
-		return 1, 0, 0
+		return orgPan{k: 1}
 	}
 	const margin, strip = 10, 30
 	x0, y0, x1, y1 := nodes[0].x, nodes[0].y, nodes[0].x+nodes[0].w, nodes[0].y+nodes[0].h
@@ -456,8 +463,8 @@ func orgFit(nodes []orgNode, vw, vh float32) (zoom, tx, ty float32) {
 		x1, y1 = max(x1, n.x+n.w), max(y1, n.y+n.h)
 	}
 	cw, ch := x1-x0, y1-y0
-	zoom = max(.3, min(1, (vw-2*margin)/cw, (vh-2*margin-strip)/ch))
-	tx = (vw-cw*zoom)/2 - x0*zoom
-	ty = margin + max(0, (vh-2*margin-strip-ch*zoom)/2) - y0*zoom
-	return zoom, tx, ty
+	zoom := max(.3, min(1, (vw-2*margin)/cw, (vh-2*margin-strip)/ch))
+	tx := (vw-cw*zoom)/2 - x0*zoom
+	ty := margin + max(0, (vh-2*margin-strip-ch*zoom)/2) - y0*zoom
+	return orgPan{tx, ty, zoom}
 }

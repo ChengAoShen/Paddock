@@ -116,6 +116,7 @@ func (l *Live) convWithin(ctx context.Context, id string, wait time.Duration) fo
 	if !ok {
 		c = &liveConv{conv: l.newFold(), kick: make(chan struct{}, 1)}
 		l.convs[id] = c
+		delete(l.left, id)
 	}
 	c.used = time.Now()
 	if c.cancel == nil && l.parked() {
@@ -178,6 +179,10 @@ func (l *Live) idleConvsLocked(idle time.Duration) {
 		for id, x := range l.convs {
 			if x == c {
 				delete(l.convs, id)
+				if l.left == nil {
+					l.left = map[string]time.Time{}
+				}
+				l.left[id] = c.updated
 				if l.older.id == id {
 					l.older = olderCache{}
 				}
@@ -277,16 +282,32 @@ func (a *atomicDuration) get() time.Duration  { return time.Duration(a.n.Load())
 func (a *atomicDuration) set(d time.Duration) { a.n.Store(int64(d)) }
 
 // kickConvs wakes the follows of the sessions whose last change moved in
-// the workspace read (a stopped session started again, or wrote).
+// the workspace read (a stopped session started again, or wrote). A
+// conversation no longer followed (reapIdle) may still be on screen, quiet
+// for a while: its page is told, reads it again and so follows it again.
 func (l *Live) kickConvs(sessions []AgentdMeta) {
+	var on []string
+	defer func() {
+		for _, id := range on {
+			l.notify(Change{Kind: "session", SessionID: id})
+		}
+	}()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, s := range sessions {
+		if at, ok := l.left[s.ID]; ok && !at.Equal(s.Updated) {
+			l.left[s.ID] = s.Updated
+			on = append(on, s.ID)
+		}
 		c := l.convs[s.ID]
-		if c == nil || c.cancel == nil || c.updated.Equal(s.Updated) {
+		if c == nil || c.updated.Equal(s.Updated) {
 			continue
 		}
-		if !c.updated.IsZero() {
+		switch {
+		case c.updated.IsZero():
+		case c.cancel == nil:
+			on = append(on, s.ID)
+		default:
 			select {
 			case c.kick <- struct{}{}:
 			default:

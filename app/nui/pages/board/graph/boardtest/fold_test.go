@@ -1,8 +1,9 @@
 package boardtest
 
 import (
-	"fmt"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 
 	"paddock/app/nui/pages/board/graph"
 )
@@ -28,7 +29,8 @@ func TestAsideFold(t *testing.T) {
 		t.Fatal(err)
 	}
 	steps(tt, 10)
-	edge, ok := tt.Find(show)
+	button, ok := tt.AccessByRole(ui.RoleButton, show) // its tooltip says the same
+	edge := button.Bounds
 	if !ok {
 		t.Fatalf("no folded edge: %q", tt.Texts())
 	}
@@ -64,38 +66,5 @@ func TestAsideFold(t *testing.T) {
 	kept.Folded = false
 	if !a.LoadPref("board", &kept) || kept.Folded {
 		t.Error("the opening is not kept")
-	}
-}
-
-// Pictures of the right column open, folded with approvals waiting, and
-// folded with none (zh, wide and narrow).
-func TestAsideFoldShots(t *testing.T) {
-	if testing.Short() {
-		t.Skip("pictures")
-	}
-	for _, sz := range [][2]int{{1440, 900}, {1180, 800}} {
-		tt, _ := board(t, sz[0], sz[1], "zh", "/board")
-		shot(t, tt, fmt.Sprintf("aside-open-%d", sz[0]))
-		click := func(s string) {
-			t.Helper()
-			if err := tt.Click(s); err != nil {
-				t.Fatal(err)
-			}
-			steps(tt, 10)
-		}
-		click("收起审批和团队消息")
-		shot(t, tt, fmt.Sprintf("aside-folded-count-%d", sz[0]))
-		// None waiting: open, answer them all, fold again.
-		click("展开审批和团队消息")
-		for range 30 {
-			if tt.Click("全部拒绝") != nil && tt.Click("拒绝") != nil {
-				break
-			}
-			steps(tt, 3)
-		}
-		steps(tt, 10)
-		click("收起审批和团队消息")
-		shot(t, tt, fmt.Sprintf("aside-folded-none-%d", sz[0]))
-		click("展开审批和团队消息")
 	}
 }

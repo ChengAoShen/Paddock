@@ -17,9 +17,9 @@ import (
 	"log"
 	"runtime"
 	"strings"
-	"sync"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -54,17 +54,14 @@ func main() {
 	}
 	a := nui.New(b, nui.Options{Start: start})
 	// A phone's tab has a router of its own: a new route is a new view.
-	route, view := start, a.PhoneView(start)
-	content := a.View
-	if phone {
-		content = func(c *ui.Context) {
-			ui.Box(c.Key(route)).Fill().Children(func() { view(c) })
+	route := ui.NewSignal(start)
+	page := func() {
+		if phone {
+			phoneAt(a, route)
+		} else {
+			a.View()
 		}
-	}
-	var once sync.Once
-	page := func(c *ui.Context) {
-		content(c)
-		once.Do(drawn)
+		drawn()
 	}
 	mygo.App.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{
@@ -77,7 +74,7 @@ func main() {
 		onHashChange(func(r string) {
 			win.Update(func() {
 				if phone {
-					route, view = r, a.PhoneView(r)
+					route.Set(r)
 				} else {
 					a.Go(r)
 				}
@@ -87,6 +84,15 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// phoneAt is the phone's view of the route.
+func phoneAt(a *nui.App, route *ui.Signal[string]) {
+	ui.DynamicOn(route.Get, func(r string) {
+		view := a.PhoneView(r)
+		a.TabChosen(r)
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(view)
+	})
 }
 
 // pageLanguage is the language the page asks for (?lang=), else the

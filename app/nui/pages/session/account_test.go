@@ -4,8 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 )
 
@@ -16,7 +14,7 @@ func TestSignInHold(t *testing.T) {
 	if err := m.HoldSignIn("a-lead", client.SignInHold{Refused: true, StartedAs: "alice@example.com", Now: "bob@example.com", Held: true, Prompt: "q-held"}); err != nil {
 		t.Fatal(err)
 	}
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	tt.Frame()
 	for _, s := range []string{"This conversation began on another Claude account", "Continue in a copy", "Retry",
@@ -48,7 +46,7 @@ func TestSignInHold(t *testing.T) {
 	if err := m.HoldSignIn("a-lead", client.SignInHold{StartedAs: "alice@example.com", Now: "bob@example.com", Held: true}); err != nil {
 		t.Fatal(err)
 	}
-	tt = ui.NewTester(a.View, 1440, 900)
+	tt = window(t, a.View, 1440, 900)
 	tt.Frame()
 	tt.Frame()
 	if err := tt.Click("Continue in a copy"); err != nil {

@@ -2,80 +2,14 @@ package plan
 
 import (
 	"cmp"
-	"context"
 	"path"
 	"strconv"
 	"strings"
 	"unicode"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/nui"
 )
-
-// runList is a rule's recent runs (the newest 10), each with the
-// conversation it started; named says each run's rule.
-func runList(c *ui.Context, p *nui.Page, w *client.Workspace, runs []client.AutoRuleRun, named bool) {
-	k := nui.Tok(c)
-	ui.Column(c).Padding(0, 0, 0, 52).Gap(0).Children(func() {
-		for i, r := range runs {
-			if i >= 10 {
-				break
-			}
-			ui.Row(c.Key(r.ID)).Gap(10).Padding(5, 0).AlignItems(ui.Center).Children(func() {
-				nui.StatusDot(c, r.Status, 7)
-				ui.Text(c, nui.RunTime(r.Started, true)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(nui.FullTime(r.Started)).Width(96).Shrink(0)
-				sum := nui.T(r.Summary)
-				if named {
-					sum = nui.T(cmp.Or(r.RuleName, runKind(r.Kind))) + cmp.Or(map[bool]string{true: " · " + sum}[sum != ""], "")
-				}
-				ui.Text(c, cmp.Or(sum, statusText(r.Status))).FontSize(nui.FSXs).TextColor(k.Text2).SingleLine().Grow(1).MinWidth(0).Tooltip(sum)
-				if r.Session != "" && hasAgent(w, r.Session) {
-					id := r.Session
-					if nui.Btn(c, nui.T("Open conversation"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
-						p.App.Go("/session/" + id)
-					}
-				}
-			})
-		}
-	})
-}
-
-// confirmRun says what Run now will start, and starts it on a yes.
-func confirmRun(c *ui.Context, p *nui.Page, st *state, w *client.Workspace) {
-	if st.run == nil {
-		return
-	}
-	r, open := *st.run, true
-	k := nui.Tok(c)
-	nui.Modal(c, &open, nui.T("Run “{0}” now?", ruleLabel(r)), 460, func() {
-		ui.Text(c, nui.T("This starts the work now, as if its time or event had come:")).FontSize(nui.FSSm).TextColor(k.Text2)
-		ui.Text(c, Sentence(w, r)+detail(r.What)).FontSize(nui.FSSm).TextColor(k.Text)
-	}, func() {
-		ui.Spacer(c)
-		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnSm).Clicked() || c.Shortcut(0, ui.KeyEscape) {
-			open = false
-		}
-		if nui.Btn(c, nui.T("Run"), "", nui.BtnPrimary, nui.BtnSm).Label(nui.T("Run") + ": " + ruleLabel(r)).Clicked() {
-			open = false
-			id := r.ID
-			p.App.Do(func(ctx context.Context, s client.Source) error {
-				x, err := source(s)
-				if err != nil {
-					return err
-				}
-				return x.RunAutoRule(ctx, id)
-			}, func() {
-				p.App.Reload(rulesKey)
-				p.App.Reload(runsKey)
-			})
-		}
-	})
-	if !open {
-		st.run = nil
-	}
-}
 
 func hasAgent(w *client.Workspace, id string) bool {
 	for _, a := range w.Agents {
@@ -84,34 +18,6 @@ func hasAgent(w *client.Workspace, id string) bool {
 		}
 	}
 	return false
-}
-
-func statusText(s client.Status) string {
-	switch s {
-	case client.StatusRunning:
-		return nui.T("Running")
-	case client.StatusWaiting:
-		return nui.T("Waiting")
-	case client.StatusError:
-		return nui.T("Failed")
-	case client.StatusStopped:
-		return nui.T("Stopped")
-	}
-	return nui.T("Done")
-}
-
-func runKind(k string) string {
-	if k == client.WorkflowPipeline {
-		return "Pipeline"
-	}
-	return "Run"
-}
-
-func firstLine(s string) string {
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		return s[:i]
-	}
-	return s
 }
 
 // ── The rule in words ───────────────────────────────────────
@@ -198,7 +104,7 @@ func detail(x client.AutoWhat) string {
 	if t == "" {
 		return ""
 	}
-	t = firstLine(t)
+	t = nui.FirstLine(t)
 	if r := []rune(t); len(r) > 60 {
 		t = string(r[:60]) + "…"
 	}

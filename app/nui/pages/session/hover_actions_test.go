@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
@@ -20,11 +20,11 @@ func TestSideActionHover(t *testing.T) {
 		for _, width := range []int{328, 358} {
 			t.Run(fmt.Sprintf("%s/%d", lang, width), func(t *testing.T) {
 				nui.SetLang(lang)
-				tt := ui.NewTester(func(c *ui.Context) {
-					ui.Column(c).Padding(16).Children(func() {
-						answerActions(c, nil, nil, &client.Item{Text: "Sample answer"}, true, true)
+				tt := window(t, func() {
+					ui.Column().Style(style.Padding(16)).Children(func() {
+						(&convo{full: true}).answerActions(func() string { return "Sample answer" }, func() bool { return true })
 					})
-				}, width+32, 130)
+				}, float32(width+32), 130)
 				tt.Frame()
 				for i, name := range []string{"Copy", "Insert into the conversation", "Continue as its own conversation"} {
 					label := nui.T(name)
@@ -48,10 +48,10 @@ func TestSideActionHover(t *testing.T) {
 // at the tester's default scale of 1 DIP per pixel.
 func assertHoverBox(t *testing.T, tt *ui.Tester, b ui.Rect, label string) *image.RGBA {
 	t.Helper()
-	tt.Move(-10, -10)
+	tt.MoveTo(ui.Point{X: -10, Y: -10})
 	tt.Frame()
 	before := tt.Image()
-	tt.Move(b.X+b.W/2, b.Y+b.H/2)
+	tt.MoveTo(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	tt.Frame()
 	after := tt.Image()
 	box := image.Rect(int(b.X), int(b.Y), int(b.X+b.W), int(b.Y+b.H))
@@ -88,7 +88,7 @@ func TestReviewRuleHoverShot(t *testing.T) {
 				if phone {
 					view, w, h = a.PhoneView(path), 390, 844
 				}
-				tt := ui.NewTester(view, w, h)
+				tt := window(t, view, float32(w), float32(h))
 				tt.Frame()
 				if err := tt.Click(nui.T("More")); err != nil {
 					t.Fatal(err)
@@ -99,7 +99,7 @@ func TestReviewRuleHoverShot(t *testing.T) {
 				if !ok {
 					t.Fatalf("missing %q in %q", label, tt.Texts())
 				}
-				tt.Move(r.X+r.W/2, r.Y+r.H/2)
+				tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 				tt.Frame()
 				file := fmt.Sprintf("review-rule-hover-%s-phone-%v.png", lang, phone)
 				nuitest.SavePNG(t, filepath.Join(dir, file), tt.Image())

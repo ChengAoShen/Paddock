@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -8,8 +9,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"paddock/internal/config"
+	"paddock/internal/pool"
 	"paddock/internal/providers"
 	"paddock/internal/signin"
 )
@@ -169,6 +172,66 @@ func (g *Gateway) rereadAccounts() {
 			g.log.Info("accounts changed sign-in", "provider", p.ID())
 		}
 	}
+}
+
+// signInEvery is how often the gateway looks whether a program was signed
+// in to another account (a stat of the files that hold the sign-ins).
+const signInEvery = 15 * time.Second
+
+// recheckGap is the least time between two usage reads that look whether a
+// refused sign-in works again: the files are written for other reasons too.
+const recheckGap = time.Minute
+
+// followSignIns has the pool follow the sign-ins made since the last look
+// (providers' FollowSignIn); true when its accounts changed. The usage of
+// the accounts it concerns is read apart; one whose refused sign-in works
+// again serves at once.
+func (g *Gateway) followSignIns() bool {
+	any := false
+	for _, p := range g.provs() {
+		f, ok := p.(interface{ FollowSignIn() (moved, changed bool) })
+		if !ok {
+			continue
+		}
+		moved, changed := f.FollowSignIn()
+		if changed {
+			any = true
+			g.log.Info("accounts changed sign-in", "provider", p.ID())
+		}
+		u, ok := p.(interface {
+			PollAccountUsage(ctx context.Context, id string) error
+		})
+		if !moved || !ok { // (Grok Build tells no usage)
+			continue
+		}
+		var read []*providers.Account
+		for _, a := range p.Accounts() {
+			if s := a.State.Snapshot(); changed || s.RestWhy == pool.FailAuth.String() || strings.HasPrefix(s.QuotaError, providers.ClaudeSignInRefused) {
+				read = append(read, a)
+			}
+		}
+		if len(read) == 0 {
+			continue
+		}
+		if last, ok := g.rechecked.Load(p.ID()); ok && !changed && time.Since(last.(time.Time)) < recheckGap {
+			continue
+		}
+		g.rechecked.Store(p.ID(), time.Now())
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			for _, a := range read {
+				if u.PollAccountUsage(ctx, a.ID) == nil {
+					a.State.SignInWorks()
+				}
+			}
+		}()
+	}
+	if any {
+		g.adopt()
+		g.poolChanged()
+	}
+	return any
 }
 
 // addHomes adds sign-in homes to the running providers of kind; found

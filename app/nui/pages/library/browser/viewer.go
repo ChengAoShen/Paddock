@@ -1,11 +1,13 @@
 package browser
 
 import (
+	"cmp"
 	"context"
+	"runtime"
 	"sync"
-	"sync/atomic"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -24,89 +26,63 @@ import (
 // framePause is the wait between two pictures: three a second.
 const framePause = 320 * time.Millisecond
 
-// viewer is a tab open in the viewer.
+// viewer is a tab open in the viewer, as long as its view lasts.
 type viewer struct {
-	tab    tab
-	hb     client.HubBrowser
-	ctx    context.Context
-	cancel context.CancelFunc
+	p   *page
+	tab tab
+	ctx context.Context
 
-	// Of the UI thread.
-	img    ui.ImageSource
-	w, h   float64 // the tab's size in CSS pixels
-	shown  float32 // the picture's width on screen, as last built
-	err    string
-	frames int // pictures shown so far
-
-	seen atomic.Int64 // when the viewer was last built (UnixNano): it stops asking once it is not
+	img   *ui.Signal[ui.ImageSource]
+	size  *ui.Signal[[2]float64] // the tab's in CSS pixels
+	err   *ui.Signal[string]
+	shown func() float32 // the picture's width on screen
 
 	mu      sync.Mutex
 	pending []client.BrowserInput
 	sending bool
 }
 
-func openViewer(p *nui.Page, ps *state, hb client.HubBrowser, t tab) {
-	ctx, cancel := context.WithCancel(context.Background())
-	v := &viewer{tab: t, hb: hb, ctx: ctx, cancel: cancel}
-	v.seen.Store(time.Now().UnixNano())
-	ps.view = v
-	go v.watch(p.App)
-}
-
-func (v *viewer) close() {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	v.cancel()
-	v.pending = nil
-}
-
-// watch asks for the tab's picture until the viewer closes or stops
-// being shown (the person went to another page).
-func (v *viewer) watch(a *nui.App) {
-	tag := ""
-	for v.ctx.Err() == nil {
-		if time.Since(time.Unix(0, v.seen.Load())) > 3*time.Second {
-			v.close()
-			return
-		}
-		ctx, cancel := context.WithTimeout(v.ctx, 15*time.Second)
-		f, err := v.hb.BrowserFrame(ctx, v.tab.id, tag)
-		cancel()
-		if v.ctx.Err() != nil {
-			return
-		}
-		var img ui.ImageSource
-		if err == nil && f.JPEG != nil {
-			img, _, err = nui.DecodePicture(f.JPEG, 0)
-		}
-		// A frame is built for every answer, the unchanged ones too: that
-		// is what tells a viewer still shown from one left behind.
-		a.Update(func() {
-			if v.ctx.Err() != nil {
+// watch asks for the tab's picture again and again, until stop.
+func (v *viewer) watch() (stop func()) {
+	c, a := ui.Current(), v.p.App
+	ctx, cancel := context.WithCancel(v.ctx)
+	tag, wait := "", func() {}
+	var next func()
+	next = func() {
+		have := tag
+		a.Background(func() {
+			one, end := context.WithTimeout(ctx, 15*time.Second)
+			f, err := v.p.hb.BrowserFrame(one, v.tab.id, have)
+			end()
+			if ctx.Err() != nil {
 				return
 			}
-			if err != nil {
-				v.err = nui.ErrText(err)
-				return
+			var img ui.ImageSource
+			if err == nil && f.JPEG != nil {
+				img, _, err = nui.DecodePicture(f.JPEG, 0)
 			}
-			v.err = ""
-			if f.Width > 0 && f.Height > 0 {
-				v.w, v.h = f.Width, f.Height
-			}
-			if img != nil {
-				v.img = img
-				v.frames++
-			}
+			a.Update(func() {
+				if ctx.Err() != nil {
+					return
+				}
+				wait = c.After(framePause, next)
+				if err != nil {
+					v.err.Set(nui.ErrText(err))
+					return
+				}
+				v.err.Set("")
+				tag = f.Tag
+				if f.Width > 0 && f.Height > 0 {
+					v.size.Set([2]float64{f.Width, f.Height})
+				}
+				if img != nil {
+					v.img.Set(img)
+				}
+			})
 		})
-		if err == nil {
-			tag = f.Tag
-		}
-		select {
-		case <-v.ctx.Done():
-			return
-		case <-time.After(framePause):
-		}
 	}
+	next()
+	return func() { cancel(); wait() }
 }
 
 // send queues what the person did and sends it in order, one request at
@@ -130,7 +106,7 @@ func (v *viewer) send(e client.BrowserInput) {
 	if !start {
 		return
 	}
-	flush := func() {
+	v.p.App.Background(func() {
 		for {
 			v.mu.Lock()
 			batch := v.pending
@@ -142,15 +118,10 @@ func (v *viewer) send(e client.BrowserInput) {
 			}
 			v.mu.Unlock()
 			ctx, cancel := context.WithTimeout(v.ctx, 20*time.Second)
-			_ = v.hb.BrowserInput(ctx, v.tab.id, batch) // a tab that is gone shows in the next picture's error
+			_ = v.p.hb.BrowserInput(ctx, v.tab.id, batch) // a tab that is gone shows in the next picture's error
 			cancel()
 		}
-	}
-	if nui.SyncReads {
-		flush()
-		return
-	}
-	go flush()
+	})
 }
 
 // keyNames are the keys sent by name (UI Events' key).
@@ -168,134 +139,157 @@ var letters = map[ui.Key]string{
 	ui.KeyS: "s", ui.KeyT: "t", ui.KeyU: "u", ui.KeyV: "v", ui.KeyW: "w", ui.KeyX: "x", ui.KeyY: "y", ui.KeyZ: "z",
 }
 
-// input turns what happens over the picture into the tab's input;
-// positions go from the picture as shown to the tab's CSS pixels. It
-// reports whether the viewer took the event.
-func (v *viewer) input(svc ui.Services, ev ui.InputEvent) bool {
-	if v.w <= 0 || v.shown <= 0 {
-		return false
+// at is a place of the picture in the tab's CSS pixels, with the keys held;
+// ok when it is on the page.
+func (v *viewer) at(x, y float32, mods ui.Modifiers) (e client.BrowserInput, scale float64, ok bool) {
+	size, shown := v.size.Peek(), v.shown()
+	if size[0] <= 0 || shown <= 0 {
+		return e, 0, false
 	}
-	scale := v.w / float64(v.shown)
-	e := client.BrowserInput{X: float64(ev.X) * scale, Y: float64(ev.Y) * scale,
-		Shift: ev.Mods&ui.Shift != 0, Ctrl: ev.Mods&ui.Ctrl != 0, Alt: ev.Mods&ui.Alt != 0, Meta: ev.Mods&ui.Super != 0}
-	inside := e.X >= 0 && e.Y >= 0 && e.X <= v.w && e.Y <= v.h
-	switch ev.Kind {
-	case ui.InputPointerDown:
-		return true // the click goes on the release, where it ends
-	case ui.InputPointerUp:
-		if ev.Canceled || !inside {
-			return true
-		}
+	scale = size[0] / float64(shown)
+	e = held(mods)
+	e.X, e.Y = float64(x)*scale, float64(y)*scale
+	return e, scale, e.X >= 0 && e.Y >= 0 && e.X <= size[0] && e.Y <= size[1]
+}
+
+func held(mods ui.Modifiers) client.BrowserInput {
+	return client.BrowserInput{Shift: mods&ui.Shift != 0, Ctrl: mods&ui.Ctrl != 0, Alt: mods&ui.Alt != 0, Meta: mods&ui.Super != 0}
+}
+
+// pointer sends a click on its release, where it ends.
+func (v *viewer) pointer(ev ui.PointerEvent) {
+	if ev.Kind != ui.PointerRelease {
+		return
+	}
+	if e, _, ok := v.at(ev.X, ev.Y, ev.Mods); ok {
 		e.Type, e.Clicks = "click", max(ev.Clicks, 1)
 		e.Button = [...]string{"left", "right", "middle"}[min(max(ev.Button, 0), 2)]
-	case ui.InputScroll:
-		if !inside {
-			return false
-		}
+		v.send(e)
+	}
+}
+
+func (v *viewer) wheel(ev ui.ScrollEvent) bool {
+	e, scale, ok := v.at(ev.X, ev.Y, ev.Mods)
+	if ok {
 		e.Type, e.DX, e.DY = "wheel", float64(ev.DX)*scale, float64(ev.DY)*scale
-	case ui.InputText:
-		if ev.Text == "" {
-			return false
-		}
-		e = client.BrowserInput{Type: "text", Text: ev.Text}
-	case ui.InputCommand:
-		// Paste, as from a password manager: the clipboard's text is
-		// typed into the page.
-		if ev.Text != "paste" && ev.Text != "pasteAndMatchStyle" {
-			return false
-		}
-		text := svc.ReadClipboard()
-		if text == "" {
-			return true
-		}
-		e = client.BrowserInput{Type: "text", Text: text}
-	case ui.InputKeyDown:
-		name, named := keyNames[ev.Key]
-		letter, isLetter := letters[ev.Key]
-		switch {
-		case named:
-			e.Type, e.Key = "key", name
-		case ev.Key == ui.KeySpace && (e.Ctrl || e.Meta || e.Alt):
-			e.Type, e.Key = "key", " "
-		case isLetter && (e.Ctrl || e.Meta) && letter == "v":
-			return false // the paste command brings the text
-		case isLetter && (e.Ctrl || e.Meta):
-			e.Type, e.Key = "key", letter
-		default:
-			return false // a key that types: its text follows
-		}
-		e.X, e.Y = 0, 0
+		v.send(e)
+	}
+	return ok
+}
+
+// key sends the keys the page takes by name, and reports whether it did: a
+// key that types is left to its text (InsertText), and paste to the paste
+// command.
+func (v *viewer) key(ev ui.KeyEvent) bool {
+	e := held(ev.Mods)
+	name, named := keyNames[ev.Key]
+	letter, isLetter := letters[ev.Key]
+	switch {
+	case named:
+		e.Key = name
+	case ev.Key == ui.KeySpace && (e.Ctrl || e.Meta || e.Alt):
+		e.Key = " "
+	case isLetter && letter != "v" && (e.Ctrl || e.Meta):
+		e.Key = letter
 	default:
 		return false
 	}
+	e.Type = "key"
 	v.send(e)
 	return true
 }
 
-func viewerView(c *ui.Context, p *nui.Page, ps *state, hb client.HubBrowser, width float32) {
-	k := nui.Tok(c)
-	v := ps.view
-	v.seen.Store(time.Now().UnixNano())
-	if v.ctx.Err() != nil {
-		// Give the resumed viewer its own request context and input queue.
-		openViewer(p, ps, hb, v.tab)
-		v = ps.view
+// typing is the picture as a text editor: what is typed, composed or
+// pasted is typed into the page. It keeps none of it.
+type typing struct {
+	v    *viewer
+	c    *ui.Context
+	rect func() ui.Rect
+}
+
+func (t typing) InsertText(text string, _ bool, _, _ int) {
+	if text != "" {
+		t.v.send(client.BrowserInput{Type: "text", Text: text})
 	}
-	hub := ""
-	if w := p.Workspace(); w != nil {
-		hub = w.Hub.Name
-	}
-	title := v.tab.title
-	if title == "" {
-		title = v.tab.url
-	}
-	back := func() {
-		v.close()
-		ps.view = nil
-		p.App.Reload(statusKey)
-	}
-	ui.Row(c).Gap(10).AlignItems(ui.Center).Margin(4, 0, 10, 0).Children(func() {
-		if nui.Btn(c, nui.T("All tabs"), "chevron.left", nui.BtnDefault, nui.BtnSm).Clicked() {
-			back()
+}
+func (typing) Compose(string, int, bool, int, int) {}
+func (typing) EndComposition()                     {}
+func (t typing) TextInputState() ui.TextInputState {
+	r := t.rect()
+	return ui.TextInputState{Caret: ui.Rect{X: r.X, Y: r.Y + r.H, W: 1, H: 1}}
+}
+
+// Command takes the Edit menu's Paste, as from a password manager; the
+// page's own shortcuts it knows go as keys.
+func (t typing) Command(name string, run bool) bool {
+	key := map[string]string{"selectAll": "a", "copy": "c", "cut": "x", "undo": "z"}[name]
+	switch {
+	case name == "paste" || name == "pasteAndMatchStyle":
+		if run {
+			t.InsertText(t.c.Clipboard().Text(), false, 0, 0)
 		}
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, title).FontWeight(600).TextColor(k.Text).SingleLine()
-			nui.Faint(c, v.tab.url).SingleLine()
+		return true
+	case key != "":
+		if run {
+			mac := runtime.GOOS == "darwin"
+			t.v.send(client.BrowserInput{Type: "key", Key: key, Meta: mac, Ctrl: !mac})
+		}
+		return true
+	}
+	return false
+}
+
+func (p *page) viewer(t tab) {
+	k := nui.Tok()
+	ctx, cancel := context.WithCancel(context.Background())
+	ui.OnCleanup(cancel)
+	v := &viewer{p: p, tab: t, ctx: ctx, img: ui.NewSignalFunc[ui.ImageSource](nil, nil), size: ui.NewSignal([2]float64{}), err: ui.NewSignal("")}
+	shown, hidden := nui.ViewShown(), ui.Current().WindowHidden()
+	ui.Watch(func() bool { return p.Route.Active() && !hidden.Get() && shown() }, func(on, _ bool) {
+		if on {
+			ui.OnCleanup(v.watch())
+		}
+	})
+	ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Margin(4, 0, 10, 0)).Children(func() {
+		nui.Btn(nui.T("All tabs"), "chevron.left", nui.BtnDefault, nui.BtnSm).OnClick(func() {
+			p.view.Set(tab{})
+			p.App.Reload(statusKey)
+		})
+		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Text(cmp.Or(t.title, t.url)).Style(s.FontWeight(600), s.TextColor(k.Text), s.SingleLine(true))
+			nui.Faint(t.url).Style(s.SingleLine(true))
 		})
 		// Keys a page may need that the window or the system keeps.
 		for _, key := range [][2]string{{"Tab", "Tab"}, {"Escape", "Esc"}, {"Enter", "Enter"}} {
-			if nui.Btn(c, key[1], "", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("Press {0} in the page", key[1])).Clicked() {
+			nui.Btn(key[1], "", nui.BtnDefault, nui.BtnSm).Tooltip(nui.T("Press {0} in the page", key[1])).OnClick(func() {
 				v.send(client.BrowserInput{Type: "key", Key: key[0]})
-			}
+			})
 		}
 	})
-	nui.Faint(c, nui.T("A tab on {0}. Click and type here as in the page.", hub)).Margin(0, 0, 10, 0)
-	if v.err != "" {
-		nui.ErrorText(c, v.err).Margin(0, 0, 10, 0)
-	}
-	if v.img == nil {
-		if v.err == "" {
-			nui.Loading(c)
-		}
-		return
-	}
+	nui.Faint(func() string { return nui.T("A tab on {0}. Click and type here as in the page.", p.hub()) }).Style(s.Margin(0, 0, 10, 0))
+	ui.Show(func() bool { return v.err.Get() != "" }, func() { nui.ErrorText(v.err).Style(s.Margin(0, 0, 10, 0)) })
 	// At the tab's size, or the page's width when that is narrower.
-	shown := float32(v.w)
-	if width > 0 && shown > width {
-		shown = width
+	room := ui.Column().Style(s.MinWidth(0))
+	width := p.Room(room, 0)
+	v.shown = func() float32 {
+		w := float32(v.size.Get()[0])
+		if r := width(); r > 0 {
+			w = min(w, r)
+		}
+		return w
 	}
-	if shown <= 0 {
-		return
-	}
-	v.shown = shown
-	svc := c.Services()
-	pic := ui.Box(c).Width(shown).Height(shown*float32(v.h/v.w)).Radius(nui.RCard).Clip().Border(1, k.Hairline).
-		Label(nui.T("The tab, shown from {0}", hub)).Focusable().Cursor(ui.CursorDefault)
-	pic.HandleInput(func(ev ui.InputEvent) bool { return v.input(svc, ev) })
-	pic.Children(func() {
-		ui.Image(c, v.img).Fit(ui.Contain).Grow(1).AlignSelf(ui.Stretch)
+	room.Children(func() {
+		ui.Show(func() bool { return v.img.Get() != nil && v.shown() > 0 }, func() {
+			var pic ui.Element
+			pic = ui.Box().Ref(&pic).Style(s.Width(v.shown), s.Height(func() float32 { z := v.size.Get(); return v.shown() * float32(z[1]/z[0]) }),
+				s.Radius(nui.RCard), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(k.Hairline), s.Cursor(s.CursorDefault)).
+				Label(func() string { return nui.T("The tab, shown from {0}", p.hub()) })
+			// Focused with a click: the keys go to the page then.
+			pic.TextClient(typing{v, ui.Current(), pic.Bounds}).OnPointer(v.pointer).OnScroll(v.wheel).OnKey(v.key).Children(func() {
+				ui.Image(v.img).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
+			})
+		}, func() {
+			ui.Show(func() bool { return v.err.Get() == "" }, func() { nui.Loading() })
+		})
 	})
-	if pic.Pressed() {
-		pic.Focus() // keys go to the page once it was clicked
-	}
 }

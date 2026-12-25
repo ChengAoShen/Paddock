@@ -548,6 +548,13 @@ func mustJSON(v any) []byte {
 	return b
 }
 
+// LacksModel: Claude Code says its account may not use the model ("There's
+// an issue with the selected model (…). It may not exist or you may not
+// have access to it.").
+func LacksModel(text string) bool {
+	return strings.Contains(strings.ToLower(text), "issue with the selected model")
+}
+
 // statusOf reads an HTTP status from what Claude Code said of a failure.
 func statusOf(text string, def int) int {
 	t := strings.ToLower(text)
@@ -558,8 +565,13 @@ func statusOf(text string, def int) int {
 		strings.Contains(t, "hit your") || strings.Contains(t, " 429"):
 		return 429
 	case strings.Contains(t, "/login") || strings.Contains(t, "not logged in") || strings.Contains(t, "invalid api key") ||
-		strings.Contains(t, "oauth") || strings.Contains(t, " 401") || strings.Contains(t, "authentication"):
+		strings.Contains(t, "oauth") || strings.Contains(t, " 401") || strings.Contains(t, "authentication") ||
+		// "Failed to authenticate: this login reached its time limit and
+		// cannot be renewed. Run `claude auth login` …" (2.1.35x)
+		strings.Contains(t, "failed to authenticate") || strings.Contains(t, "auth login"):
 		return 401
+	case LacksModel(text):
+		return 404
 	case strings.Contains(t, "overloaded") || strings.Contains(t, " 529"):
 		return 529
 	case strings.Contains(t, "as many as may run"):
@@ -584,6 +596,8 @@ func errorReply(status int, msg string, reset time.Time) *Reply {
 		typ = "invalid_request_error"
 	case 401:
 		typ = "authentication_error"
+	case 404:
+		typ = "not_found_error"
 	case 429:
 		typ = "rate_limit_error"
 	case 529:

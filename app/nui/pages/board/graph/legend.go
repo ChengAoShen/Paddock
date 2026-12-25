@@ -4,6 +4,7 @@ package graph
 // small popover that says what the cards, marks and lines mean.
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/nui"
@@ -12,81 +13,75 @@ import (
 
 // legendButton is the "?" in the corner's row (overlays.go corner).
 func (g *gview) legendButton(h float32) {
-	c, k, s := g.c, g.k, g.s
+	k, open := g.k, g.legend
 	label := nui.T("Legend")
-	b := ui.ButtonBase(c.Key("legend-btn")).Height(h - 4).MinWidth(h - 4).Radius(6).Center().TextColor(k.Text2).Label(label).Tooltip(label)
-	if b.Hovered() || s.legend {
-		b.Background(k.Hover).TextColor(k.Text)
-	}
-	b.Children(func() { ui.Text(c, "?").FontSize(nui.FSSm).FontWeight(600) })
-	if b.Clicked() {
-		s.legend = !s.legend
-	}
-	ui.PopoverBase(c, b, &s.legend, func(panel ui.Element) {
-		panel.AttachTo(b, ui.AnchorTopEnd, ui.AnchorBottomEnd)
-		nui.MenuGlass(c, panel.Margin(0, 0, 8, 0).Width(340).Padding(14, 16).Gap(10)).Label(label)
-		g.legendBody()
-	})
+	on := style.Of(style.Background(k.Hover), style.TextColor(k.Text))
+	b := cornerButton(h).Style(style.Padding(0), style.When(open, on)).Label(label).Tooltip(label)
+	b.Children(func() { ui.Text("?").Style(style.FontSize(nui.FSSm), style.FontWeight(600)) }).
+		OnClick(func() { open.Set(!open.Peek()) })
+	kit.Popover(b, open, kit.PopoverOpts{Side: ui.SideTop, Align: style.End, Width: 340, Title: label}, func(func()) { g.legendBody() })
 }
 
 // legendBody is the legend's rows, in groups.
 func (g *gview) legendBody() {
-	c, k := g.c, g.k
+	k := g.k
 	head := func(s string) {
-		ui.Text(c, s).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text3).MarginTop(2)
+		ui.Text(s).Style(style.FontSize(nui.FSXs), style.FontWeight(600), style.TextColor(k.Text3), style.Margin(2, 0, 0, 0))
 	}
-	row := func(key string, glyph func(), text string) {
-		ui.Row(c.Key("lg:" + key)).Gap(10).AlignItems(ui.Center).MinHeight(20).Children(func() {
-			ui.Box(c).Width(28).Height(18).Center().Shrink(0).Children(glyph)
-			ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.Text).Grow(1).MinWidth(0).Wrap()
+	row := func(glyph func(), text string) {
+		ui.Row().Style(style.Gap(10), style.Align(style.Center), style.MinHeight(20)).Children(func() {
+			ui.Box().Style(style.Width(28), style.Height(18), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(glyph)
+			ui.Text(text).Style(style.FontSize(nui.FSSm), style.TextColor(k.Text), style.Grow(1), style.MinWidth(0))
 		})
 	}
-	mark := func(m nui.StateKind) func() { return func() { nui.StateMark(c, m, 9) } }
-	icon := func(name string, col ui.Color) func() { return func() { nui.Icon(c, name, 14).TextColor(col) } }
-	box := func(dashed bool, border ui.Color) func() {
+	mark := func(m nui.StateKind) func() { return func() { nui.StateMark(m, 9) } }
+	icon := func(name string, col style.Color) func() {
+		return func() { nui.Icon(name, 14).Style(style.TextColor(col)) }
+	}
+	box := func(dashed bool, border style.Color) func() {
 		return func() {
-			b := kit.Fill(ui.Box(c).Size(24, 14), k.FrostBG, 4).Border(1.5, border)
+			b := kit.Fill(ui.Box().Style(style.Width(24), style.Height(14)), k.FrostBG, 4).Style(style.BorderWidth(1.5), style.BorderColor(border))
 			if dashed {
-				b.BorderStyle(ui.BorderDashed)
+				b.Style(style.BorderStyle(style.Dashed))
 			}
 		}
 	}
 	head(nui.T("Cards"))
-	row("program", func() { nui.Mark(c, "claudecode", "Claude Code", 16) }, nui.T("The agent's program"))
-	row("working", mark(nui.MarkWorking), nui.T("Working"))
-	row("waiting", mark(nui.MarkWaiting), nui.T("Needs you: an approval, a question, a block"))
-	row("unread", mark(nui.MarkUnread), nui.T("New, not read yet"))
-	row("error", mark(nui.MarkError), nui.T("Stopped with an error"))
-	row("stopped", mark(nui.MarkStopped), nui.T("Stopped half way: send a message to go on"))
-	row("idle", mark(nui.MarkNone), nui.T("No mark: idle, its work is done"))
-	row("draft", box(true, k.Dash), nui.T("Draft: set up, not launched"))
+	row(func() { nui.Mark("claudecode", "Claude Code", 16) }, nui.T("The agent's program"))
+	row(mark(nui.MarkWorking), nui.T("Working"))
+	row(mark(nui.MarkWaiting), nui.T("Needs you: an approval, a question, a block"))
+	row(mark(nui.MarkUnread), nui.T("New, not read yet"))
+	row(mark(nui.MarkError), nui.T("Stopped with an error"))
+	row(mark(nui.MarkStopped), nui.T("Stopped half way: send a message to go on"))
+	row(mark(nui.MarkNone), nui.T("No mark: idle, its work is done"))
+	row(box(true, k.Dash), nui.T("Draft: set up, not launched"))
 	head(nui.T("Roles"))
-	row("lead", box(false, accentLine(k)), nui.T("Lead: hands out the work"))
-	row("advisor", icon("suggest", k.Text2), nui.T("Advisor: reads and advises"))
-	row("reviewer", icon("magnifyingglass", k.Text2), nui.T("Reviewer: reviews before the work is done"))
+	row(box(false, k.AccentLine), nui.T("Lead: hands out the work"))
+	row(icon("suggest", k.Text2), nui.T("Advisor: reads and advises"))
+	row(icon("magnifyingglass", k.Text2), nui.T("Reviewer: reviews before the work is done"))
 	head(nui.T("Small cards"))
-	row("bg", icon("terminal", k.Text2), nui.T("A command running in the background"))
-	row("sub", icon("person.crop.circle", k.Text2), nui.T("A sub-agent its program runs"))
-	row("fold", func() {
-		ui.Text(c, "+N").FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text2)
+	row(icon("terminal", k.Text2), nui.T("A command running in the background"))
+	row(icon("person.crop.circle", k.Text2), nui.T("A sub-agent its program runs"))
+	row(func() {
+		ui.Text("+N").Style(style.FontSize(nui.FSXs), style.FontWeight(600), style.TextColor(k.Text2))
 	}, nui.T("Finished ones, folded"))
 	head(nui.T("Lines and marks"))
-	row("line", func() {
-		ui.Box(c).Size(24, 18).Draw(func(p *ui.Painter, r ui.Rect) {
+	row(func() {
+		ui.Box().Style(style.Width(24), style.Height(18)).Draw(func(p *ui.Painter, r ui.Rect) {
 			path := &ui.Path{}
 			path.MoveTo(r.X, r.Y+r.H/2).LineTo(r.X+r.W, r.Y+r.H/2)
-			p.StrokePath(path, 1.5, accentLine(k))
+			p.StrokePath(path, 1.5, k.AccentLine)
 		})
 	}, nui.T("Works under: reports to the card it comes from"))
-	row("report", func() {
-		ui.Row(c).Gap(3).Children(func() { nui.Dot(c, k.Green, 7); nui.Dot(c, k.Red, 7) })
+	row(func() {
+		ui.Row().Style(style.Gap(3)).Children(func() { nui.Dot(k.Green, 7); nui.Dot(k.Red, 7) })
 	}, nui.T("Its last report: done, or blocked and failed"))
-	row("clip", icon("paperclip", k.Text2), nui.T("Deliverables"))
-	row("merge", func() {
-		ui.Row(c).Gap(2).Children(func() {
-			nui.Icon(c, "branch", 13).TextColor(k.GreenFG)
-			nui.Icon(c, "branch", 13).TextColor(k.OrangeFG)
+	row(icon("paperclip", k.Text2), nui.T("Deliverables"))
+	row(func() {
+		ui.Row().Style(style.Gap(2)).Children(func() {
+			nui.Icon("branch", 13).Style(style.TextColor(k.GreenFG))
+			nui.Icon("branch", 13).Style(style.TextColor(k.OrangeFG))
 		})
 	}, nui.T("Its branch: merged, or waiting to be merged"))
-	nui.Faint(c, nui.T("Keys: N new · Enter open · Space side card · Delete · Esc · ⌘Z undo"))
+	nui.Faint(nui.KeysText(nui.T("Keys: N new · Enter open · Space side card · Delete · Esc · ⌘Z undo")))
 }

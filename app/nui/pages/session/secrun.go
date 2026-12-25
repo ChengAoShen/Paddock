@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -143,16 +144,17 @@ func runWords(run []*client.Item) string {
 	return strings.Join(out, " · ")
 }
 
-// secRun is the quiet line for a run of calls, and the calls under it once
-// it is clicked open.
-func secRun(c *ui.Context, p *nui.Page, st *state, key string, run []*client.Item) {
-	open := st.open[key]
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		quietToggle(c, st, key, "wrench", runWords(run), open) // advisor.go
-		if open {
-			for _, it := range run {
-				toolCard(c.Key(it.ID), p, st, it)
-			}
-		}
+// secRun is the quiet line for a run of the secretary's calls, and the
+// calls under it once it is clicked open.
+func (cv *convo) secRun(key string) {
+	run := cv.runOf(key)
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		cv.quietToggle(key, "wrench", func() string { return runWords(run.Get()) }, nil)
+		ui.Show(cv.opened(key), func() {
+			ui.For(run, func(it *client.Item) string { return it.ID }, func(it *client.Item) {
+				call := cv.item(it.ID)
+				card().Children(func() { cv.toolItem(call, rowHeight(cv.p, 36), false) })
+			})
+		})
 	})
 }

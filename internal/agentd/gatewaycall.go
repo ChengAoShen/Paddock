@@ -62,21 +62,34 @@ func gatewayDrop(base, session string) {
 // full id the program would send (poolAsk); when nothing lists that bare
 // id, it is asked again as the program's own vendor's ref, so only a
 // vendor with no account in the pool refuses it.
-func poolServes(ctx context.Context, base, agent, name, model string) error {
+//
+// use is the model to start on: model, or for a Claude Code alias whose
+// newest generation no account has, the newest one the pool does have
+// ("opus" where the plan stops at Opus 5.5).
+func poolServes(ctx context.Context, base, agent, name, model string) (use string, err error) {
 	if base == "" || model == "" {
-		return nil
+		return model, nil
 	}
-	ask := poolAsk(agent, model)
+	asks := poolAsk(agent, model)
+	ask := asks[0]
 	n := tryRoute(ctx, base, agent, ask)
+	for _, older := range asks[1:] {
+		if !strings.HasPrefix(n, "nothing in the pool serves") {
+			break
+		}
+		if tryRoute(ctx, base, agent, older) == "" {
+			return "claude/" + older, nil
+		}
+	}
 	if v := agentcfg.Vendor(agent); strings.HasPrefix(n, "nothing in the pool serves") && !agentcfg.PoolRef(agent, ask) && v != "" {
 		n = tryRoute(ctx, base, agent, v+"/"+ask)
 	}
 	// the gateway's words: nothing resolves the model; no account at all
 	// (gateway.NoAccount); the own login kept out (gateway.OwnLoginOut)
 	if !strings.HasPrefix(n, "nothing in the pool serves") && !strings.HasPrefix(n, "No account in the pool") && !strings.Contains(n, "own login for it is kept out") {
-		return nil
+		return model, nil
 	}
-	return badRequest(fmt.Errorf("%s can't start on %s: no account in the quota pool serves it. Add an account on the Quotas page, or put this machine's own login in the pool there", name, model))
+	return "", badRequest(fmt.Errorf("%s can't start on %s: no account in the quota pool serves it. Add an account on the Quotas page, or put this machine's own login in the pool there", name, model))
 }
 
 // tryRoute is the gateway's route/try "nothing" for model: "" when
@@ -107,14 +120,15 @@ func tryRoute(ctx context.Context, base, agent, model string) string {
 // poolAsk is model as the gateway will see it from program: a pool ref
 // as it is; a bare model without Claude Code's "[1m]", and Claude Code's
 // aliases (opus, sonnet, haiku, fable, default, opusplan) as the full id
-// it sends for them (the first of claudeauth.DefaultModels of that kind).
-func poolAsk(program, model string) string {
+// it sends for them (claudeauth.DefaultModels of that kind), the newest
+// first.
+func poolAsk(program, model string) []string {
 	if agentcfg.PoolRef(program, model) {
-		return model
+		return []string{model}
 	}
 	m := strings.TrimSuffix(model, "[1m]")
 	if agentcfg.Vendor(program) != "claude" {
-		return m
+		return []string{m}
 	}
 	kind := strings.ToLower(m)
 	switch kind {
@@ -122,12 +136,16 @@ func poolAsk(program, model string) string {
 		kind = "opus"
 	case "opus", "sonnet", "haiku", "fable":
 	default:
-		return m
+		return []string{m}
 	}
+	var ids []string
 	for _, id := range claudeauth.DefaultModels {
 		if strings.HasPrefix(id, "claude-"+kind+"-") {
-			return id
+			ids = append(ids, id)
 		}
 	}
-	return m
+	if len(ids) == 0 {
+		return []string{m}
+	}
+	return ids
 }

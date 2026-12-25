@@ -15,41 +15,25 @@ import (
 )
 
 // The composer with an image attached while a turn runs (Stop, Queue and
-// its chevron in the row) has no two controls over each other, on a phone
-// at any width from 320 to 430 and in a narrow desktop window, with Stop
-// and Queue always in the row and the thumbnail clear of it; for a Claude
-// agent in bypass (the gold mode pill, the effort pill) as for Codex.
-// NUI_SHOTS=dir saves each. -short runs every 7th of the 160 cases: each
+// its chevron in the row) has no two controls over each other in a narrow
+// desktop window (a phone's: TestPhoneComposer), with Stop and Queue always
+// in the row and the thumbnail clear of it; for a Claude agent in bypass (the gold mode pill, the effort pill) as for Codex.
+// NUI_SHOTS=dir saves each. -short runs every 7th of the 64 cases: each
 // look and language, with the agents, modes and drafts in turn.
 func TestComposerRowWithImage(t *testing.T) {
 	n := 0
-	type look struct {
-		phone bool
-		wide  int
-	}
-	var looks []look
-	for _, w := range []int{320, 360, 375, 390, 402, 430} {
-		looks = append(looks, look{true, w})
-	}
-	for _, w := range []int{390, 480, 600, 760} {
-		looks = append(looks, look{false, w})
-	}
 	for _, lang := range []string{"en", "zh"} {
-		for _, lk := range looks {
+		for _, wide := range []int{390, 480, 600, 760} {
 			for _, id := range []string{"a-backend", "a-pv-claude"} {
 				for _, mode := range []string{"ask", "bypass"} {
 					for _, draft := range []string{"", "and the docs"} {
-						kind := "desktop"
-						if lk.phone {
-							kind = "phone"
-						}
-						name := fmt.Sprintf("%s-%s-%d-%s-%s-draft%v", kind, lang, lk.wide, id, mode, draft != "")
+						name := fmt.Sprintf("desktop-%s-%d-%s-%s-draft%v", lang, wide, id, mode, draft != "")
 						n++
 						if testing.Short() && n%7 != 1 {
 							continue
 						}
 						t.Run(name, func(t *testing.T) {
-							composerRowCase(t, name, lang, id, mode, draft, lk.phone, lk.wide)
+							composerRowCase(t, name, lang, id, mode, draft, wide)
 						})
 					}
 				}
@@ -58,15 +42,11 @@ func TestComposerRowWithImage(t *testing.T) {
 	}
 }
 
-func composerRowCase(t *testing.T, name, lang, id, mode, draft string, phone bool, wide int) {
+func composerRowCase(t *testing.T, name, lang, id, mode, draft string, wide int) {
 	pillLang(t, lang)
-	a, m := newApp(t, "/session/"+id, phone)
+	a, m := newApp(t, "/session/"+id, false)
 	m.SetTurnTime(time.Minute)
-	view := a.View
-	if phone {
-		view = a.PhoneView("/session/" + id)
-	}
-	tt := ui.NewTester(view, wide, 812)
+	tt := window(t, a.View, float32(wide), 812)
 	frames(tt, 3)
 	if err := m.Prompt(t.Context(), id, client.PromptInput{Text: "first thing"}); err != nil {
 		t.Fatal(err)
@@ -77,7 +57,7 @@ func composerRowCase(t *testing.T, name, lang, id, mode, draft string, phone boo
 	a.Reload("session:" + id)
 	st := pageStateOf(a).states[id]
 	st.comp.ats.Add(nui.NewAttachment("shot.png", pngBytes()))
-	st.comp.text = draft
+	st.comp.text.Set(draft)
 	frames(tt, 5)
 	if dir := os.Getenv("NUI_SHOTS"); dir != "" {
 		nuitest.SavePNG(t, filepath.Join(dir, "composer-row-"+name+".png"), tt.Image())

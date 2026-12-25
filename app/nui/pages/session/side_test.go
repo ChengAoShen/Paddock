@@ -35,7 +35,7 @@ func TestSlashBtw(t *testing.T) {
 		}
 	}
 	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	typeDraft(t, tt, "/")
 	if !tt.HasText("/btw") || !tt.HasText("Paddock") {
@@ -88,15 +88,15 @@ func agentText(st *client.SideThread) string {
 func TestBtwPanel(t *testing.T) {
 	a, m := newApp(t, "/session/a-lead", false)
 	m.SetTurnTime(sideTime)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	before := detail(t, m, "a-lead")
 	typeDraft(t, tt, "/btw how far along is it?")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	st := pageStateOf(a).states["a-lead"]
-	if !st.btw.open || st.btwFly || st.comp.text != "" {
-		t.Fatalf("the panel: open=%v over=%v, draft %q", st.btw.open, st.btwFly, st.comp.text)
+	if !st.btwOpen.Peek() || sideIsOver(t, tt) || st.comp.text.Peek() != "" {
+		t.Fatalf("the panel: open=%v over=%v, draft %q", st.btwOpen.Peek(), sideIsOver(t, tt), st.comp.text.Peek())
 	}
 	if !tt.HasText("Close side question") || !tt.HasText("how far along is it?") {
 		t.Errorf("no side panel with the question: %q", tt.Texts())
@@ -133,8 +133,8 @@ func TestBtwPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !strings.HasPrefix(st.comp.text, "> ") || !strings.Contains(st.comp.text, strings.SplitN(answer, "\n", 2)[0]) {
-		t.Errorf("composer %q", st.comp.text)
+	if !strings.HasPrefix(st.comp.text.Peek(), "> ") || !strings.Contains(st.comp.text.Peek(), strings.SplitN(answer, "\n", 2)[0]) {
+		t.Errorf("composer %q", st.comp.text.Peek())
 	}
 	if n := len(detail(t, m, "a-lead").Items); n != len(before.Items) {
 		t.Error("Insert sent something")
@@ -157,7 +157,7 @@ func TestBtwPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if st.btw.open || !tt.HasText("Side question") {
+	if st.btwOpen.Peek() || !tt.HasText("Side question") {
 		t.Fatal("the panel did not close")
 	}
 	if _, ok := tt.Find("Has a side thread"); !ok {
@@ -165,7 +165,7 @@ func TestBtwPanel(t *testing.T) {
 	}
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyB)
 	tt.Frame()
-	if !st.btw.open || !tt.HasText("and the tests?") {
+	if !st.btwOpen.Peek() || !tt.HasText("and the tests?") {
 		t.Fatalf("⌘⇧B did not open it again: %q", tt.Texts())
 	}
 
@@ -192,7 +192,7 @@ func TestBtwPanel(t *testing.T) {
 func TestBtwClear(t *testing.T) {
 	a, m := newApp(t, "/session/a-lead", false)
 	m.SetTurnTime(sideTime)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	if err := tt.Click("Side question"); err != nil {
 		t.Fatal(err)
@@ -218,16 +218,40 @@ func TestBtwClear(t *testing.T) {
 	}
 }
 
+// echoes says whether the question just asked still shows by itself, the
+// thread not having it.
+func echoes(t *testing.T, a *nui.App) bool {
+	b := stateOf(a, "a-lead").btw
+	q, side := b.pending.Peek(), showing(t, a, "a-lead").side.Value()
+	return q.text != "" && (side == nil || questions(side.Items) <= q.before)
+}
+
+// sideIsOver says whether the side question lies over the conversation's
+// composer rather than beside it.
+func sideIsOver(t *testing.T, tt *ui.Tester) bool {
+	t.Helper()
+	side, ok := tt.AccessByRole(ui.RoleTextField, "Ask a side question")
+	if !ok {
+		t.Fatalf("no side question: %q", tt.Texts())
+	}
+	for _, x := range tt.AccessAll() {
+		if x.Name == "Send a message" && x.UnclippedBounds.X+x.UnclippedBounds.W < side.Bounds.X {
+			return false
+		}
+	}
+	return true
+}
+
 // A narrow window has the panel over the conversation (a drawer).
 func TestBtwNarrow(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 900, 800)
+	tt := window(t, a.View, 900, 800)
 	tt.Frame()
-	pageStateOf(a).states["a-lead"].btw.open = true
+	openSide(stateOf(a, "a-lead"))
 	tt.Frame()
 	tt.Frame()
-	if st := pageStateOf(a).states["a-lead"]; !st.btwFly || !tt.HasText("Ask a side question") {
-		t.Errorf("narrow: over=%v %q", st.btwFly, tt.Texts())
+	if !tt.HasText("Ask a side question") || !sideIsOver(t, tt) {
+		t.Errorf("narrow: not over the conversation: %q", tt.Texts())
 	}
 }
 
@@ -256,7 +280,7 @@ func (s *coldSide) Side(ctx context.Context, id string) (*client.SideThread, err
 func TestBtwShowsTheQuestionAtOnce(t *testing.T) {
 	var src *coldSide
 	a, _ := newAppOn(t, func(m *sample.Mock) client.Source { src = &coldSide{Mock: m}; return src }, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	typeDraft(t, tt, "/btw what is it doing?")
 	tt.Key(0, ui.KeyEnter)
@@ -272,8 +296,8 @@ func TestBtwShowsTheQuestionAtOnce(t *testing.T) {
 		t.Fatalf("the question went before the thread had it: %q", tt.Texts())
 	}
 	st := pageStateOf(a).states["a-lead"]
-	if st.btw.pending == "" || st.btw.pendingAt != 0 {
-		t.Fatalf("pending %q at %d", st.btw.pending, st.btw.pendingAt)
+	if st.btw.pending.Peek() != (asked{"what is it doing?", 0}) {
+		t.Fatalf("pending %+v", st.btw.pending.Peek())
 	}
 }
 
@@ -283,23 +307,24 @@ func TestBtwShowsTheQuestionAtOnce(t *testing.T) {
 func TestBtwSameQuestionTwice(t *testing.T) {
 	a, m := newApp(t, "/session/a-lead", false)
 	m.SetTurnTime(sideTime)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	typeDraft(t, tt, "/btw how far?")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	sideAnswered(t, m, tt, "a-lead", 1)
 	st := pageStateOf(a).states["a-lead"]
-	if st.btw.pending != "" {
-		t.Fatalf("still pending after the thread had it: %q", st.btw.pending)
+	if echoes(t, a) {
+		t.Fatalf("still pending after the thread had it: %+v", st.btw.pending.Peek())
 	}
-	askSide(&nui.Page{App: a}, st, "how far?")
-	if st.btw.pending != "how far?" || st.btw.pendingAt != 1 {
-		t.Fatalf("second ask: pending %q at %d", st.btw.pending, st.btw.pendingAt)
+	typeDraft(t, tt, "/btw how far?")
+	tt.Key(0, ui.KeyEnter)
+	if st.btw.pending.Peek() != (asked{"how far?", 1}) {
+		t.Fatalf("second ask: pending %+v", st.btw.pending.Peek())
 	}
 	sideAnswered(t, m, tt, "a-lead", 2)
-	if st.btw.pending != "" {
-		t.Errorf("the echo stayed: %q", st.btw.pending)
+	if echoes(t, a) {
+		t.Errorf("the echo stayed: %+v", st.btw.pending.Peek())
 	}
 	n := 0
 	for _, s := range tt.Texts() {
@@ -322,14 +347,14 @@ func (failSide) AskSide(ctx context.Context, id string, in client.PromptInput) (
 // A refused question leaves no echo: it goes back to the input.
 func TestBtwRefusedQuestion(t *testing.T) {
 	a, _ := newAppOn(t, func(m *sample.Mock) client.Source { return failSide{m} }, "/session/a-lead", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	typeDraft(t, tt, "/btw why?")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	tt.Frame()
 	st := pageStateOf(a).states["a-lead"]
-	if st.btw.pending != "" || st.btw.draft != "why?" || st.btw.err == "" || tt.HasText("Answering…") {
-		t.Fatalf("pending %q draft %q err %q: %q", st.btw.pending, st.btw.draft, st.btw.err, tt.Texts())
+	if echoes(t, a) || st.btw.draft.Peek() != "why?" || st.btw.err.Peek() == "" || tt.HasText("Answering…") {
+		t.Fatalf("pending %+v draft %q err %q: %q", st.btw.pending.Peek(), st.btw.draft.Peek(), st.btw.err.Peek(), tt.Texts())
 	}
 }

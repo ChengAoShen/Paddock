@@ -3,78 +3,33 @@ package graph
 // The side card (the owner's design of 2026-12-10): a click on a card
 // shows what the agent is doing now (its latest step, not its prompt),
 // its last report, its deliverables, what became of its branch and what
-// waits for the person (approved or rejected right there); at its bottom
-// "Send it a line" sends the agent a message without opening the
-// conversation. Double click, Enter or "Open conversation" opens it;
-// ⌘-click opens it beside. A draft's card is its editor (drafts.go).
-//
-// What needs the person shows on the card itself too: an orange bubble
-// ("Approve?", "Blocked", "Conflict") that opens the side card at it.
-//
-// Keys while the Graph has the keyboard (no field takes text): N the
-// "＋ New" menu, Enter the conversation, Space the side card, Delete a
-// draft (or puts an agent to sleep, asked first), Esc closes, ⌘Z undoes
-// the last change of the structure (undo.go).
+// waits for the person (answered right there, on the cards every page
+// has: kit/approvals); at its bottom "Send it a line" sends the agent a
+// message without opening the conversation. Double click, Enter or "Open
+// conversation" opens it; ⌘-click opens it beside. A draft's card is its
+// editor (drafts.go).
 
 import (
 	"context"
+	"reflect"
+	"slices"
 	"strings"
-	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
+	"paddock/app/nui/kit/approvals"
 )
-
-// bubble opens a triage item or the side card when several items wait.
-func (g *gview) bubble(a *client.Agent) {
-	c, k, s := g.c, g.k, g.s
-	items := client.AttentionForSession(g.w, a.ID)
-	if len(items) == 0 || g.lod == LodFar {
-		return
-	}
-	label := nui.AttentionLabel(items[0])
-	if len(items) > 1 {
-		label = nui.T("Needs your attention · {0}", len(items))
-	}
-	fs := g.fz(11, 12, 14)
-	b := kit.Fill(ui.ButtonBase(c.Key("need:"+a.ID)).Absolute().Left(12).Top(-fs*.9).Height(fs*1.8).Padding(0, fs*.7).Gap(fs*.3), k.Orange, 999).TextColor(ui.RGB(255, 255, 255)).Shadow(0, 2, 8, 0, k.GlassShadow).ZIndex(4).Label(label)
-	b.Children(func() {
-		ui.Text(c, label).FontSize(fs).FontWeight(700).SingleLine()
-	})
-	if b.Clicked() {
-		if len(items) == 1 {
-			if path := nui.AttentionPath(items[0]); path != "" {
-				g.p.Go(path)
-				return
-			}
-		}
-		s.selected, s.cardAt, s.lastInput = a.ID, "", g.now
-		if g.p.Phone {
-			s.sheet = a.ID
-		}
-	}
-}
-
-// approvalsOf are the approvals waiting on an agent.
-func (g *gview) approvalsOf(id string) []client.Approval {
-	var out []client.Approval
-	for _, ap := range g.w.Approvals {
-		if ap.SessionID == id {
-			out = append(out, ap)
-		}
-	}
-	return out
-}
 
 // lastReport is the agent's last words to the agent it works under (or
 // to the person): its report's summary.
 func (g *gview) lastReport(a *client.Agent) (client.TeamMessage, bool) {
 	var best client.TeamMessage
 	ok := false
-	for _, m := range g.w.Messages {
+	for _, m := range g.w().Messages {
 		if m.From != a.ID || (m.To != a.ParentID && m.To != "you") {
 			continue
 		}
@@ -88,7 +43,7 @@ func (g *gview) lastReport(a *client.Agent) (client.TeamMessage, bool) {
 // deliverablesOf are what an agent presented (present), not the files recorded on their own.
 func (g *gview) deliverablesOf(id string) []client.Deliverable {
 	var out []client.Deliverable
-	for _, d := range g.w.Deliverables {
+	for _, d := range g.w().Deliverables {
 		if d.SessionID == id && !d.Hidden && d.Presented {
 			out = append(out, d)
 		}
@@ -111,127 +66,167 @@ func reportWords(st string) (string, nui.Tone) {
 	return "", nui.ToneGray
 }
 
-// cardBody is a running agent's side card (the docked panel, the
-// floating card). compact: the floating card's (no seat picker, no
-// history).
-func (g *gview) cardBody(a *client.Agent, compact bool) {
-	if compact {
-		g.compactBody(a)
-		return
+// sideVM is what an agent's side card says.
+type sideVM struct {
+	pill             pillVM
+	bypass           string
+	now              string
+	conflict         string // its merge's conflict, in a sentence
+	branch           string // where its branch went or goes
+	merged, clash    bool
+	report           string // its report's status
+	reportText, when string
+	deliverables     int
+	goal             string
+}
+
+func (g *gview) sideVM(a client.Agent) sideVM {
+	v := sideVM{pill: g.statePill(&a), now: g.nowLine(&a), report: a.ReportStatus, deliverables: len(g.deliverablesOf(a.ID)), goal: a.TaskDesc}
+	if n := g.f().approvals[a.ID]; n > 0 {
+		v.pill = waitingPill(n)
 	}
-	c, k, s, p := g.c, g.k, g.s, g.p
-	section := func(key, title string, hot bool, body func()) {
-		col := ui.Column(c.Key("sec:" + key)).Gap(4)
-		if hot {
-			kit.Fill(col.Padding(8, 10), k.OrangeBG, nui.RTile).Border(1, k.Orange.Alpha(.55))
+	if a.Mode == "bypass" {
+		v.bypass = bypassTip(&a)
+	}
+	if mg := a.Merge; mg != nil {
+		v.merged, v.clash = mg.State == client.MergeMerged, len(mg.Conflicts) > 0
+		switch {
+		case v.clash:
+			v.conflict = nui.T("{0} does not merge into {1}: {2}", mg.Branch, mg.IntoBranch, strings.Join(mg.Conflicts, ", "))
+			v.branch = nui.T("Merge conflict")
+		case v.merged:
+			v.branch = nui.T("Merged into {0}", mg.IntoBranch)
+		default:
+			v.branch = nui.T("Waiting to merge into {0}", mg.IntoBranch)
 		}
-		col.Children(func() {
-			nui.Faint(c, title)
+	}
+	if m, ok := g.lastReport(&a); ok {
+		v.reportText, v.when = m.Text, nui.AgoText(m.Time)
+	}
+	if t := findTask(g.w(), a.TaskID); v.goal == "" && t != nil {
+		v.goal = t.Title
+	}
+	return v
+}
+
+// branchLook is the branch mark's color.
+func (g *gview) branchLook(v sideVM) style.Color {
+	switch {
+	case v.clash:
+		return g.k.RedFG
+	case v.merged:
+		return g.k.GreenFG
+	}
+	return g.k.OrangeFG
+}
+
+// section is a titled part of the side card while on holds.
+func section(on func() bool, title string, body func()) {
+	ui.Show(on, func() {
+		ui.Column().Style(style.Gap(4)).Children(func() {
+			nui.Faint(title)
 			body()
 		})
-	}
-	// State.
-	ui.Row(c).Gap(6).Wrap().Children(func() {
-		if n := g.approvals[a.ID]; n > 0 {
-			pill(c, nui.T("Awaiting approval · {0}", n), nui.ToneWarn, nui.FSXs)
-		} else {
-			g.statePill(a, nui.FSXs)
+	})
+}
+
+func always() bool { return true }
+
+// waits are what waits for the person of an agent: its items that are no
+// approval, when there are several, and its approvals, answered here.
+func (g *gview) waits(id string) {
+	items := ui.NewMemoFunc(func() []client.AttentionItem {
+		all := g.f().attn[id]
+		if len(all) < 2 {
+			return nil
 		}
-		if a.Mode == "bypass" {
-			g.bypass(a, nui.FSXs)
+		return slices.DeleteFunc(slices.Clone(all), func(it client.AttentionItem) bool { return it.Kind == client.AttentionApproval })
+	}, func(a, b []client.AttentionItem) bool { return reflect.DeepEqual(a, b) })
+	ui.For(items, func(it client.AttentionItem) string { return it.ID }, func(it client.AttentionItem) { nui.AttentionRow(g.p, it) })
+	aps := ui.NewMemoFunc(func() []client.Approval {
+		return slices.DeleteFunc(slices.Clone(g.w().Approvals), func(ap client.Approval) bool { return ap.SessionID != id })
+	}, func(a, b []client.Approval) bool { return reflect.DeepEqual(a, b) })
+	section(func() bool { return len(aps.Get()) > 0 }, nui.T("Needs you"), func() {
+		ui.Column().Style(style.Gap(8)).Children(func() {
+			ui.For(aps, func(ap client.Approval) string { return ap.ID }, func(ap client.Approval) { approvals.Item(g.p, ap) })
+		})
+	})
+}
+
+// statePills are the side card's first line: the agent's state, and bypass.
+func (g *gview) statePills(id string, v *ui.Memo[sideVM]) {
+	ui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
+		ui.DynamicOn(func() pillVM { return v.Get().pill }, func(p pillVM) { panelPill(p.text, p.tone) })
+		g.bypassMark(id, func() string { return v.Get().bypass }, panelFS, times(panelFS, 1.8))
+	})
+}
+
+// cardBody is a running agent's side card in the docked panel.
+func (g *gview) cardBody(id string, a func() client.Agent) {
+	k, p := g.k, g.p
+	v := ui.NewMemo(func() sideVM { return g.sideVM(a()) })
+	text := style.Of(style.FontSize(nui.FSSm), style.TextColor(k.Text))
+	g.statePills(id, v)
+	g.waits(id)
+	section(func() bool { return v.Get().conflict != "" }, nui.T("Merge conflict"), func() {
+		kit.Fill(ui.Column().Style(style.Padding(8, 10)), k.OrangeBG, nui.RTile).Style(style.BorderWidth(1), style.BorderColor(k.Orange.Alpha(.55))).Children(func() {
+			ui.Text(func() string { return v.Get().conflict }).Style(text, style.MaxLines(4))
+		})
+	})
+	section(always, nui.T("Now"), func() { ui.Text(func() string { return v.Get().now }).Style(text, style.MaxLines(3)) })
+	section(func() bool { return v.Get().report != "" || v.Get().reportText != "" }, nui.T("Last report"), func() {
+		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			g.reportPill(v)
+			nui.Faint(func() string { return v.Get().when })
+		})
+		nui.ShownLine(func() string { return v.Get().reportText }, nil, style.FontSize(nui.FSSm), style.TextColor(k.Text2), style.MaxLines(4))
+	})
+	section(func() bool { return v.Get().deliverables > 0 }, nui.T("Deliverables"), func() {
+		first := ui.NewMemoFunc(func() []client.Deliverable { ds := g.deliverablesOf(id); return ds[:min(4, len(ds))] },
+			func(a, b []client.Deliverable) bool { return reflect.DeepEqual(a, b) })
+		ui.For(first, func(d client.Deliverable) string { return d.ID }, func(d client.Deliverable) {
+			lineButton(d.Title, 26, 6, func() {
+				nui.Icon("paperclip", 13).Style(style.TextColor(k.Text3))
+				ui.Text(d.Title).Style(text, one)
+			}).OnClick(func() { p.Go("/deliverables?session=" + id) })
+		})
+		nui.ShownLine(func() string {
+			if n := v.Get().deliverables - 4; n > 0 {
+				return nui.T("{0} more", n)
+			}
+			return ""
+		}, nil, style.FontSize(nui.FSXs), style.TextColor(k.Text3))
+	})
+	section(func() bool { return v.Get().branch != "" && !v.Get().clash }, nui.T("Branch"), func() {
+		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			nui.Icon("branch", 14).Style(style.TextColor(func() style.Color { return g.branchLook(v.Get()) }))
+			ui.Text(func() string { return v.Get().branch }).Style(text, one)
+		})
+	})
+	ui.Row().Style(style.Gap(8), style.Wrap(true), style.Margin(2, 0, 0, 0)).Children(func() {
+		nui.Btn(nui.T("Open conversation"), "", nui.BtnPrimary, nui.BtnSm).Tooltip(nui.T("Double click · Enter")).OnClick(func() { g.act("open", id) })
+		nui.MenuButton(nui.Btn(nui.T("More"), "more", nui.BtnDefault, nui.BtnSm), func(m *nui.Menu) { g.menuItems(m, id) })
+	})
+	section(func() bool { return v.Get().goal != "" }, nui.T("Goal"), func() {
+		ui.Text(func() string { return v.Get().goal }).Style(style.FontSize(nui.FSSm), style.TextColor(k.Text2), style.MaxLines(3))
+	})
+	g.seatAndHistory(id, a)
+}
+
+// reportPill is the status of an agent's last report.
+func (g *gview) reportPill(v *ui.Memo[sideVM]) {
+	ui.DynamicOn(func() string { return v.Get().report }, func(st string) {
+		if words, tone := reportWords(st); words != "" {
+			panelPill(words, tone).Tooltip(nui.T("Last report"))
 		}
 	})
-	// What waits for the person, first.
-	if items := client.AttentionForSession(g.w, a.ID); len(items) > 1 {
-		for _, item := range items {
-			if item.Kind != client.AttentionApproval {
-				nui.AttentionRow(c, g.p, item)
-			}
-		}
-	}
-	if aps := g.approvalsOf(a.ID); len(aps) > 0 {
-		section("approve", nui.T("Needs you"), s.cardAt == "approve" || s.cardAt == "", func() {
-			for _, ap := range aps {
-				g.approvalRow(ap)
-			}
-		})
-	}
-	if a.Merge != nil && len(a.Merge.Conflicts) > 0 {
-		section("conflict", nui.T("Merge conflict"), true, func() {
-			ui.Text(c, nui.T("{0} does not merge into {1}: {2}", a.Merge.Branch, a.Merge.IntoBranch, strings.Join(a.Merge.Conflicts, ", "))).
-				FontSize(nui.FSSm).TextColor(k.Text).MaxLines(4)
-		})
-	}
-	// Now.
-	now := g.nowLine(a)
-	section("now", nui.T("Now"), false, func() {
-		ui.Text(c, now).FontSize(nui.FSSm).TextColor(k.Text).MaxLines(3)
-	})
-	// The last report.
-	words, tone := reportWords(a.ReportStatus)
-	rep, hasRep := g.lastReport(a)
-	if words != "" || hasRep {
-		section("report", nui.T("Last report"), s.cardAt == "blocked", func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				if words != "" {
-					pill(c, words, tone, nui.FSXs)
-				}
-				if hasRep {
-					nui.Faint(c, nui.AgoText(rep.Time))
-				}
-			})
-			if hasRep {
-				ui.Text(c, rep.Text).FontSize(nui.FSSm).TextColor(k.Text2).MaxLines(4)
-			}
-		})
-	}
-	// Deliverables.
-	if ds := g.deliverablesOf(a.ID); len(ds) > 0 {
-		section("dlv", nui.T("Deliverables"), false, func() {
-			for i, d := range ds {
-				if i >= 4 {
-					nui.Faint(c, nui.T("{0} more", len(ds)-4))
-					break
-				}
-				b := ui.ButtonBase(c.Key("dlv:"+d.ID)).MinHeight(26).Padding(0, 6).Gap(6).Radius(nui.RBtn).Justify(ui.Start).Label(d.Title)
-				if b.Hovered() {
-					b.Background(k.Hover)
-				}
-				b.Children(func() {
-					nui.Icon(c, "paperclip", 13).TextColor(k.Text3)
-					ui.Text(c, d.Title).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().MinWidth(0)
-				})
-				if b.Clicked() {
-					p.Go("/deliverables?session=" + a.ID)
-				}
-			}
-		})
-	}
-	// The branch.
-	if mg := a.Merge; mg != nil && len(mg.Conflicts) == 0 {
-		section("merge", nui.T("Branch"), false, func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				if mg.State == client.MergeMerged {
-					nui.Icon(c, "branch", 14).TextColor(k.GreenFG)
-					ui.Text(c, nui.T("Merged into {0}", mg.IntoBranch)).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().MinWidth(0)
-				} else {
-					nui.Icon(c, "branch", 14).TextColor(k.OrangeFG)
-					ui.Text(c, nui.T("Waiting to merge into {0}", mg.IntoBranch)).FontSize(nui.FSSm).TextColor(k.Text).SingleLine().MinWidth(0)
-				}
-			})
-		})
-	}
-	// Actions.
-	ui.Row(c).Gap(8).Wrap().MarginTop(2).Children(func() {
-		if nui.Btn(c, nui.T("Open conversation"), "", nui.BtnPrimary, nui.BtnSm).Tooltip(nui.T("Double click · Enter")).Clicked() {
-			g.act("open", a.ID)
-		}
-		if n := s.L.ByID[a.ID]; n != nil {
-			more := nui.Btn(c, nui.T("More"), "more", nui.BtnDefault, nui.BtnSm)
-			more.PopoverMenuButton(func(m *ui.Menu) { g.menuItems(m, n, a) }, nui.MenuLook(c, ui.PopoverMenuButtonOptions{}))
-		}
-	})
-	g.seatAndHistory(a)
+}
+
+// lineButton is a quiet button as wide as the side card: a deliverable, an
+// earlier session.
+func lineButton(label string, high, gap float32, body func()) ui.Element {
+	return ui.ButtonBase().Style(style.MinHeight(high), style.Padding(0, 6), style.Gap(gap), style.Radius(nui.RBtn), style.Justify(style.Start),
+		style.Hover(style.Background(nui.Tok().Hover))).Label(label).Children(body)
 }
 
 // nowLine is what the agent is doing now, in a line.
@@ -240,7 +235,7 @@ func (g *gview) nowLine(a *client.Agent) string {
 	case nui.Sleeping(*a):
 		return nui.AsleepText(*a)
 	case a.Activity != "":
-		return ShortPaths(a.Activity)
+		return nui.ShortPaths(a.Activity)
 	}
 	return stateWord(string(a.Status))
 }
@@ -249,187 +244,63 @@ func (g *gview) nowLine(a *client.Agent) string {
 // waits for the person, what it does now, one row of marks (its last
 // report, deliverables, branch) and the actions; what waits scrolls when
 // long.
-func (g *gview) compactBody(a *client.Agent) {
-	c, k, s := g.c, g.k, g.s
-	ui.Row(c).Gap(6).Wrap().Children(func() {
-		if n := g.approvals[a.ID]; n > 0 {
-			pill(c, nui.T("Awaiting approval · {0}", n), nui.ToneWarn, nui.FSXs)
-		} else {
-			g.statePill(a, nui.FSXs)
-		}
-		if a.Mode == "bypass" {
-			g.bypass(a, nui.FSXs)
-		}
+func (g *gview) compactBody(id string, a func() client.Agent) {
+	k := g.k
+	v := ui.NewMemo(func() sideVM { return g.sideVM(a()) })
+	g.statePills(id, v)
+	ui.Show(func() bool { return len(g.f().attn[id]) > 0 }, func() {
+		nui.Scroll().Style(style.MaxHeight(175)).Children(func() {
+			ui.Column().Style(style.Gap(8)).Children(func() { g.waits(id) })
+		})
 	})
-	if items := client.AttentionForSession(g.w, a.ID); len(items) > 1 {
-		for _, item := range items {
-			if item.Kind != client.AttentionApproval {
-				nui.AttentionRow(c, g.p, item)
-			}
-		}
-	}
-	if aps := g.approvalsOf(a.ID); len(aps) > 0 {
-		nui.Scroll(c.Key("pop-aps")).MaxHeight(120).Children(func() {
-			kit.Fill(ui.Column(c).Gap(8).Padding(8, 10), k.OrangeBG, nui.RTile).Children(func() {
-				for _, ap := range aps {
-					g.approvalRow(ap)
-				}
+	ui.Text(func() string { return v.Get().now }).Style(style.FontSize(nui.FSSm), style.TextColor(k.Text2), style.MaxLines(2))
+	ui.Show(func() bool { x := v.Get(); return x.report != "" || x.deliverables > 0 || x.branch != "" }, func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			g.reportPill(v)
+			ui.Show(func() bool { return v.Get().deliverables > 0 }, func() {
+				ui.Row().Style(style.Gap(2), style.Align(style.Center)).Tooltip(nui.T("Deliverables")).Children(func() {
+					nui.Icon("paperclip", 13).Style(style.TextColor(k.Text3))
+					ui.Text(func() string { return itoa(v.Get().deliverables) }).Style(style.FontSize(nui.FSXs), style.TextColor(k.Text2))
+				})
+			})
+			ui.Show(func() bool { return v.Get().branch != "" }, func() {
+				nui.Icon("branch", 13).Style(style.TextColor(func() style.Color { return g.branchLook(v.Get()) })).Tooltip(func() string { return v.Get().branch })
 			})
 		})
-	}
-	ui.Text(c, g.nowLine(a)).FontSize(nui.FSSm).TextColor(k.Text2).MaxLines(2)
-	words, tone := reportWords(a.ReportStatus)
-	dl := len(g.deliverablesOf(a.ID))
-	if words != "" || dl > 0 || a.Merge != nil {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			if words != "" {
-				pill(c, words, tone, nui.FSXs).Tooltip(nui.T("Last report"))
-			}
-			if dl > 0 {
-				ui.Row(c).Gap(2).AlignItems(ui.Center).Tooltip(nui.T("Deliverables")).Children(func() {
-					nui.Icon(c, "paperclip", 13).TextColor(k.Text3)
-					ui.Text(c, itoa(dl)).FontSize(nui.FSXs).TextColor(k.Text2)
-				})
-			}
-			if mg := a.Merge; mg != nil {
-				col, tip := k.OrangeFG, nui.T("Waiting to merge into {0}", mg.IntoBranch)
-				switch {
-				case len(mg.Conflicts) > 0:
-					col, tip = k.RedFG, nui.T("Merge conflict")
-				case mg.State == client.MergeMerged:
-					col, tip = k.GreenFG, nui.T("Merged into {0}", mg.IntoBranch)
-				}
-				nui.Icon(c, "branch", 13).TextColor(col).Tooltip(tip)
-			}
-		})
-	}
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		if nui.Btn(c, nui.T("Open conversation"), "", nui.BtnPrimary, nui.BtnSm).Clicked() {
-			g.act("open", a.ID)
-		}
-		ui.Box(c).Grow(1)
-		if n := s.L.ByID[a.ID]; n != nil {
-			more := nui.IconBtn(c, "more", nui.T("More"), 14)
-			more.PopoverMenuButton(func(m *ui.Menu) { g.menuItems(m, n, a) }, nui.MenuLook(c, ui.PopoverMenuButtonOptions{}))
-		}
 	})
-}
-
-// approvalRow is one approval in the side card: what it asks and
-// Approve / Reject (a question opens the conversation).
-func (g *gview) approvalRow(ap client.Approval) {
-	c, k := g.c, g.k
-	ui.Column(c.Key("ap:" + ap.ID)).Gap(6).Children(func() {
-		what := ap.Title
-		if ap.Command != "" {
-			what = ap.Command
-		}
-		t := ui.Text(c, what).FontSize(nui.FSSm).TextColor(k.Text).MaxLines(3)
-		if ap.Command != "" {
-			t.Font(nui.Mono)
-		}
-		ui.Row(c).Gap(8).Children(func() {
-			if ap.Kind == "question" || ap.Kind == "workflow_limit" {
-				if nui.Btn(c, nui.T("Answer…"), "", nui.BtnPrimary, nui.BtnSm).Clicked() {
-					g.act("open", ap.SessionID)
-				}
-				return
-			}
-			if nui.Btn(c, nui.T("Approve"), "checkmark", nui.BtnPrimary, nui.BtnSm).Clicked() {
-				g.answer(ap.ID, "allow_once")
-			}
-			if nui.Btn(c, nui.T("Reject"), "xmark", nui.BtnDefault, nui.BtnSm).Clicked() {
-				g.answer(ap.ID, "reject_once")
-			}
-		})
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		nui.Btn(nui.T("Open conversation"), "", nui.BtnPrimary, nui.BtnSm).OnClick(func() { g.act("open", id) })
+		ui.Box().Style(style.Grow(1))
+		nui.MenuButton(nui.IconBtn("more", nui.T("More"), 14), func(m *nui.Menu) { g.menuItems(m, id) })
 	})
-}
-
-// answer answers an approval.
-func (g *gview) answer(id, decision string) {
-	g.s.cardAt = ""
-	g.p.App.Do(func(ctx context.Context, src client.Source) error {
-		if ap, ok := src.(client.SessionAPI); ok {
-			return ap.AnswerWith(ctx, client.AnswerInput{ID: id, Decision: decision})
-		}
-		return src.Answer(ctx, id, decision)
-	}, nil)
 }
 
 // lineBox is "Send it a line" at the side card's bottom: Enter sends the
 // agent the line (a sleeping agent wakes for it).
-func (g *gview) lineBox(a *client.Agent) {
-	c, s := g.c, g.s
-	if !g.canFull || a.Draft || a.Planned || a.BgTask != "" || a.Role == client.RoleSubagent || a.HandedTo != "" {
-		return
-	}
+func (g *gview) lineBox(id string, a func() client.Agent) {
+	line := g.s.line
 	ph := nui.T("Send it a line")
-	kit.Field(c, ui.Row(c.Key("line:"+a.ID)).Height(34).Padding(0, 4, 0, 10).Gap(6), nui.RBtn).
-		AlignItems(ui.Center).Shrink(0).Children(func() {
-		in := ui.TextInput(c, &s.line).Placeholder(ph).Grow(1).MinWidth(0).Background(ui.Transparent).Border(0, ui.Transparent).Padding(0).
-			FontSize(nui.FSSm).Label(ph)
-		send := nui.IconBtn(c, "arrow.up", nui.T("Send"), 12).Disabled(strings.TrimSpace(s.line) == "")
-		if (in.Submitted() || send.Clicked()) && strings.TrimSpace(s.line) != "" {
-			g.sendLine(a.ID, strings.TrimSpace(s.line))
+	ui.Show(func() bool {
+		a := a()
+		return g.full() && !a.Draft && !a.Planned && a.BgTask == "" && a.Role != client.RoleSubagent && a.HandedTo == ""
+	}, func() {
+		send := func() {
+			if text := strings.TrimSpace(line.Peek()); text != "" {
+				g.sendLine(id, text)
+			}
 		}
+		kit.Field(ui.Row().Style(style.Height(34), style.Padding(0, 4, 0, 10), style.Gap(6)), nui.RBtn).
+			Style(style.Align(style.Center), style.NoShrink(true)).Children(func() {
+			nui.PlainInput(line, ph).OnSubmit(send).Style(style.Grow(1), style.MinWidth(0), style.FontSize(nui.FSSm)).Label(ph)
+			nui.IconBtn("arrow.up", nui.T("Send"), 12).Disabled(func() bool { return strings.TrimSpace(line.Get()) == "" }).OnClick(send)
+		})
 	})
 }
 
 // sendLine sends an agent a message from the side card.
 func (g *gview) sendLine(id, text string) {
-	s, p := g.s, g.p
-	s.line = ""
-	p.App.Do(func(ctx context.Context, src client.Source) error {
+	g.s.line.Set("")
+	g.p.App.Do(func(ctx context.Context, src client.Source) error {
 		return src.Prompt(ctx, id, client.PromptInput{Text: text})
-	}, func() { p.App.Toast(nui.T("Sent")) })
-}
-
-// ── Keys ──
-
-// keys are the Graph's keys while no field takes text (and no dialog of
-// its own shows).
-func (g *gview) keys() {
-	c, s := g.c, g.s
-	if g.p.Phone || c.FocusTakesText() || s.renaming != "" || s.role.open || s.dlg.open || s.ask.open {
-		return
-	}
-	if g.canNew() && !s.nm.m.IsOpen() {
-		c.OnWindowShortcut(0, ui.KeyN, func() { g.openNewFromToolbar(ui.Rect{}) })
-	}
-	c.OnWindowShortcut(0, ui.KeySpace, func() {
-		s.lastInput = g.now
-		if s.selected != "" {
-			s.lastSel, s.selected, s.cardAt = s.selected, "", ""
-			return
-		}
-		id := s.lastSel
-		if id == "" || g.findAgent(id) == nil {
-			id = g.nearestCenter()
-		}
-		s.selected = id
-	})
-	del := func() {
-		a := g.findAgent(s.selected)
-		if a == nil {
-			return
-		}
-		switch {
-		case a.Draft && g.canDraft():
-			g.deleteDraft(a.ID)
-		}
-	}
-	if s.selected != "" {
-		c.OnWindowShortcut(0, ui.KeyDelete, del)
-		c.OnWindowShortcut(0, ui.KeyBackspace, del)
-	}
-	if len(s.undo) > 0 {
-		c.OnWindowShortcut(ui.Cmd, ui.KeyZ, g.undoLast)
-	}
-}
-
-// held says whether the Graph keeps its order now: something is open over
-// it, or it was changed a moment ago.
-func (g *gview) held(now time.Time) bool {
-	s := g.s
-	return s.nm.m.IsOpen() || s.selected != "" || s.legend || now.Sub(s.editAt) < editHold
+	}, func() { g.p.App.Toast(nui.T("Sent")) })
 }

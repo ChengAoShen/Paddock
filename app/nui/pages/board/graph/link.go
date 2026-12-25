@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -30,43 +31,35 @@ type linkState struct {
 	over string  // the agent under its end, when it may go under it
 }
 
-// attachDlg is the question after a drop, or the picker of "Move under…".
-type attachDlg struct {
-	open       bool
-	id, parent string
-	pick       bool // a picker: no parent chosen yet
-}
-
 // canLink says whether an agent's card offers the handle.
-func (g *gview) canLink(n *Node, a *client.Agent) bool {
-	if !g.canFull || n.Ghost || a.Role == client.RoleSubagent || n.Kind == KindSub || IsAdvisor(a) {
+func (g *gview) canLink(n Node) bool {
+	a := n.Agent
+	if a == nil || !g.full() || n.Ghost || a.Role == client.RoleSubagent || n.Kind == KindSub || IsAdvisor(a) {
 		return false
 	}
 	if a.Draft {
 		return g.canDraft() // a draft goes under an agent or a draft (drafts.go)
 	}
-	_, ok := g.p.App.Backend().Source().(client.TeamAPI)
-	return ok
+	return g.hasTeam()
 }
 
 // linkTargets are the agents the line's agent may go under, while a line
 // is drawn.
 func (g *gview) linkTargets() map[string]bool {
-	s := g.s
-	if s.link.from == "" {
+	id := g.s.link.Get().from
+	if id == "" {
 		return nil
 	}
 	ok := map[string]bool{}
-	if from := g.findAgent(s.link.from); from != nil && from.Draft {
-		for _, n := range s.L.Nodes {
-			if n.Agent != nil && g.draftMayGoUnder(s.link.from, n.Agent) {
+	from := g.findAgent(id)
+	for _, n := range g.s.lay.Get().Nodes {
+		switch {
+		case n.Agent == nil:
+		case from != nil && from.Draft:
+			if g.draftMayGoUnder(id, n.Agent) {
 				ok[n.Agent.ID] = true
 			}
-		}
-		return ok
-	}
-	for _, n := range s.L.Nodes {
-		if n.Agent != nil && !IsAdvisor(n.Agent) && client.CanAttach(g.w, s.link.from, n.Agent.ID) == nil {
+		case !IsAdvisor(n.Agent) && client.CanAttach(g.w(), id, n.Agent.ID) == nil:
 			ok[n.Agent.ID] = true
 		}
 	}
@@ -76,84 +69,75 @@ func (g *gview) linkTargets() map[string]bool {
 // targetAt is the agent card under a world point that the line's agent
 // may go under.
 func (g *gview) targetAt(x, y float32) string {
-	for _, n := range g.s.L.Nodes {
-		if n.Agent == nil || !g.linkOK[n.Agent.ID] {
-			continue
-		}
-		if x >= n.X && x <= n.X+n.W && y >= n.Y && y <= n.Y+n.H {
+	ok := g.linkOK.Get()
+	for _, n := range g.s.lay.Peek().Nodes {
+		if n.Agent != nil && ok[n.Agent.ID] && x >= n.X && x <= n.X+n.W && y >= n.Y && y <= n.Y+n.H {
 			return n.Agent.ID
 		}
 	}
 	return ""
 }
 
-// linkHandle is the round handle on a card's edge a line is dragged from.
-func (g *gview) linkHandle(n *Node, a *client.Agent) {
-	c, k, s := g.c, g.k, g.s
-	// Inside the card's edge: the pointer stays over the card on its way.
-	sz := handleSize(g.kq)
-	h := kit.Fill(ui.ButtonBase(c.Key("link:"+a.ID)).Absolute().Right(sz/4).Top((n.H-sz)/2).Size(sz, sz), k.SegOn, sz/2).Center().ZIndex(4).Border(max(1, 1.5/g.kq), k.Accent).TextColor(k.Accent).
-		Label(nui.T("Put under another agent")).Tooltip(nui.T("Drag onto another agent to put it under that one"))
-	if h.Hovered() || s.link.from == a.ID {
-		h.Background(k.Accent).TextColor(k.AccentInk).Shadow(0, 0, 0, 3, k.AccentGlow)
-	}
-	h.Cursor(ui.CursorCrosshair)
-	h.Children(func() { nui.Icon(c, "attach", sz*.6) })
-	if h.Pressed() && s.link.from == "" {
-		s.link = linkState{from: a.ID, x: n.X + n.W, y: n.Y + n.H/2}
-		s.drag, s.pendingOpen, s.hoverID = dragState{}, "", ""
-		s.lastInput = g.now
-		g.linkOK = g.linkTargets()
-	}
-	if dx, dy, ok := h.Dragged(); ok && s.link.from == a.ID {
-		s.link.x += dx
-		s.link.y += dy
-		s.link.over = g.targetAt(s.link.x, s.link.y)
-		s.lastInput = g.now
-	}
-	// Pressed is false while the pointer is off the handle: the press holds
-	// as long as PressedPointer says.
-	_, _, ended := h.DragEnded()
-	_, _, held := h.PressedPointer()
-	if s.link.from == a.ID && (ended || h.PressCanceled() || !held) {
-		over := s.link.over
-		s.link = linkState{}
-		s.suppressClick = true
-		if over != "" && !h.PressCanceled() {
-			s.dlg = attachDlg{open: true, id: a.ID, parent: over}
-		}
-	}
-}
+// handle is a card's round handles' size in world units: 18 on screen, from
+// 14 to 28 in the world; handleRim their border's. Followed.
+func (g *gview) handle() float32    { return min(28, max(14, 18/g.kq.Get())) }
+func (g *gview) handleRim() float32 { return max(1, 1.5/g.kq.Get()) }
 
-// handleSize is the handle's size in world units at zoom kq: 18 on screen,
-// from 14 to 28 in the world.
-func handleSize(kq float32) float32 { return min(28, max(14, 18/kq)) }
+// linkHandle is the round handle on a card's edge a line is dragged from.
+func (g *gview) linkHandle(id string, n *ui.Memo[Node]) {
+	k, s := g.k, g.s
+	linking := func() bool { return s.link.Get().from == id }
+	hot := style.Of(style.Background(k.Accent), style.TextColor(k.AccentInk), style.Shadow(style.BoxShadow{Spread: 3, Color: k.AccentGlow}))
+	// Inside the card's edge: the pointer stays over the card on its way.
+	handle := kit.Fill(ui.ButtonBase().Style(style.Position(style.Absolute), style.Right(times(g.handle, .25)), style.Top(func() float32 { return (n.Get().H - g.handle()) / 2 }), style.Width(g.handle), style.Height(g.handle)), k.SegOn, 14).
+		Style(style.ZIndex(4), style.BorderWidth(g.handleRim), style.BorderColor(k.Accent), style.TextColor(k.Accent), style.Cursor(style.CursorCrosshair), style.Hover(hot), style.When(linking, hot)).
+		Label(nui.T("Put under another agent"))
+	g.tip(handle, words(nui.T("Drag onto another agent to put it under that one"))).
+		Children(func() { icon("attach", times(g.handle, .6)) }).
+		OnPointer(func(e ui.PointerEvent) {
+			l := s.link.Peek()
+			s.lastInput = g.now()
+			switch {
+			case e.Kind == ui.PointerPress && e.Button == 0:
+				r := g.pos(id)
+				s.at = e.Window
+				g.unhover()
+				s.link.Set(linkState{from: id, x: r[0] + r[2], y: r[1] + r[3]/2})
+			case e.Kind == ui.PointerMove && l.from == id:
+				v := s.view.Peek().k
+				l.x, l.y = l.x+(e.Window.X-s.at.X)/v, l.y+(e.Window.Y-s.at.Y)/v
+				s.at = e.Window
+				l.over = g.targetAt(l.x, l.y)
+				s.link.Set(l)
+			case e.Kind != ui.PointerMove && l.from == id:
+				s.link.Set(linkState{})
+				if l.over != "" && e.Kind == ui.PointerRelease {
+					g.askAttach(id, l.over)
+				}
+			}
+		})
+}
 
 // linkLine draws the line from the handle to the pointer.
 func (g *gview) linkLine() {
-	c, k, s := g.c, g.k, g.s
-	from := s.L.ByID[s.link.from]
-	if from == nil {
-		return
-	}
-	r := g.pos(from.ID, [4]float32{from.X, from.Y, from.W, from.H})
-	x1, y1, x2, y2 := r[0]+r[2], r[1]+r[3]/2, s.link.x, s.link.y
-	col := k.Accent
-	if s.link.over == "" {
-		col = k.Text3
-	}
-	v := s.v
-	ui.Box(c).Absolute().Fill().IgnoreInput(true).ZIndex(5).Draw(func(p *ui.Painter, rr ui.Rect) {
-		p.Transform(ui.Scaling(v.k, v.k).Then(ui.Translation(rr.X+v.tx, rr.Y+v.ty)), 0, 0, func() {
-			px := 1 / v.k
-			path := edgePath(edgeGeo{pts: [4]float32{x1, y1, x2, y2}, h: true})
-			if s.link.over == "" {
+	k, s := g.k, g.s
+	line := g.layer().Style(style.ZIndex(zLink)).Draw(func(p *ui.Painter, b ui.Rect) {
+		l, px := s.link.Peek(), 1/s.view.Peek().k
+		r := ui.Untrack(func() [4]float32 { return g.pos(l.from) })
+		col := k.Accent
+		if l.over == "" {
+			col = k.Text3
+		}
+		g.paintWorld(p, b, func() {
+			path := edgePath(edgeGeo{pts: [4]float32{r[0] + r[2], r[1] + r[3]/2, l.x, l.y}, h: true})
+			if l.over == "" {
 				path.Dash(0, 6*px, 5*px)
 			}
 			p.StrokePath(path, 2*px, col)
-			p.FillPath((&ui.Path{}).Circle(x2, y2, 5*px), col)
+			p.FillPath((&ui.Path{}).Circle(l.x, l.y, 5*px), col)
 		})
 	})
+	repaints(line, func() { s.link.Get(); s.view.Get(); s.tick.Get() })
 }
 
 func agentByID(w *client.Workspace, id string) *client.Agent {
@@ -165,14 +149,8 @@ func agentByID(w *client.Workspace, id string) *client.Agent {
 	return nil
 }
 
-// moveUnder opens the picker of the agents id may go under.
-func (g *gview) moveUnder(id string) {
-	g.s.dlg = attachDlg{open: true, id: id, pick: true}
-}
-
 // attach puts id under parent; ⌘Z puts it back (undo.go).
 func (g *gview) attach(id, parent string) {
-	g.s.dlg = attachDlg{}
 	if a := g.findAgent(id); a != nil && a.Draft {
 		g.undoDraftChange(nui.T("Move"), id)
 		g.draftUnder(id, parent)
@@ -184,13 +162,7 @@ func (g *gview) attach(id, parent string) {
 
 // attachNow puts a running agent under parent.
 func (g *gview) attachNow(id, parent string) {
-	g.p.App.Do(func(ctx context.Context, src client.Source) error {
-		at, ok := src.(client.TeamAPI)
-		if !ok {
-			return errUnsupported
-		}
-		return at.AttachAgent(ctx, id, parent)
-	}, nil)
+	g.team(func(ctx context.Context, ops client.TeamAPI) error { return ops.AttachAgent(ctx, id, parent) }, nil)
 }
 
 // detach takes id from under its lead; ⌘Z puts it back (undo.go).
@@ -200,13 +172,7 @@ func (g *gview) detach(id string) {
 }
 
 func (g *gview) detachNow(id string) {
-	g.p.App.Do(func(ctx context.Context, src client.Source) error {
-		at, ok := src.(client.TeamAPI)
-		if !ok {
-			return errUnsupported
-		}
-		return at.DetachAgent(ctx, id)
-	}, nil)
+	g.team(func(ctx context.Context, ops client.TeamAPI) error { return ops.DetachAgent(ctx, id) }, nil)
 }
 
 // distinctNames names two agents for one sentence: by their names, and
@@ -238,72 +204,70 @@ func distinctNames(w *client.Workspace, a, b client.Agent) (string, string) {
 	return full(a, an), full(b, bn)
 }
 
-// attachDialog asks before a drop takes effect, or picks where to.
-func (g *gview) attachDialog() {
-	c, s, w := g.c, g.s, g.w
-	d := &s.dlg
-	if !d.open {
+// askAttach asks before a drop takes effect.
+func (g *gview) askAttach(id, parent string) {
+	a, p := g.findAgent(id), g.findAgent(parent)
+	if a == nil || p == nil {
 		return
 	}
-	a := g.findAgent(d.id)
+	an, pn := distinctNames(g.w(), *a, *p)
+	g.attachDialog(id, nui.T("Put {0} under {1}?", an, pn), nui.T("Move"), ui.NewSignal(parent), nil)
+}
+
+// moveUnder opens the picker of the agents id may go under.
+func (g *gview) moveUnder(id string) {
+	a := g.findAgent(id)
 	if a == nil {
-		*d = attachDlg{}
 		return
 	}
-	title := nui.T("Move under…")
-	var p *client.Agent
-	if !d.pick {
-		if p = g.findAgent(d.parent); p == nil {
-			*d = attachDlg{}
-			return
-		}
-		an, pn := distinctNames(w, *a, *p)
-		title = nui.T("Put {0} under {1}?", an, pn)
-	}
-	nui.Modal(c, &d.open, title, 460, func() {
-		if d.pick {
-			ui.Text(c, nui.T("Choose the agent {0} works under from now on.", nui.RoleName(*a))).FontSize(nui.FSSm).TextColor(g.k.Text)
-			nui.Dropdown(c, &d.parent, g.targetOptions(a.ID), nui.DropdownOpts{Placeholder: nui.T("Choose an agent"), Width: 360})
-			if d.parent != "" {
-				p = agentByID(w, d.parent)
-			}
-		}
-		if p != nil && !a.Draft {
-			nui.Faint(c, g.attachWhat(a, p))
-		}
-	}, func() {
-		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-			*d = attachDlg{}
-		}
-		ui.Spacer(c)
-		label := nui.T("Move")
-		if d.pick {
-			label = nui.T("Move here")
-		}
-		if nui.Btn(c, label, "", nui.BtnPrimary, nui.BtnMd).Disabled(d.parent == "").Clicked() {
-			g.attach(d.id, d.parent)
-		}
+	parent, name := ui.NewSignal(""), nui.RoleName(*a)
+	g.attachDialog(id, nui.T("Move under…"), nui.T("Move here"), parent, func(d *gview) {
+		ui.Text(nui.T("Choose the agent {0} works under from now on.", name)).Style(style.FontSize(nui.FSSm), style.TextColor(d.k.Text))
+		nui.Dropdown(parent, func() []nui.Option { return d.targetOptions(id) }, nui.DropdownOpts{Placeholder: nui.T("Choose an agent"), Width: 360}, nil)
 	})
-	if !d.open {
-		*d = attachDlg{}
-	}
+}
+
+// attachDialog asks to put id under parent, chosen in body (nil: already);
+// ok is its button.
+func (g *gview) attachDialog(id, title, ok string, parent *ui.Signal[string], body func(d *gview)) {
+	g.dialog(func(d *gview, open *ui.Signal[bool]) {
+		nui.Modal(open, title, 460, func(func()) {
+			if body != nil {
+				body(d)
+			}
+			// what the move does, once it is known where
+			nui.ShownLine(func() string {
+				a, p := d.findAgent(id), agentByID(d.w(), parent.Get())
+				if a == nil || p == nil || a.Draft {
+					return ""
+				}
+				return d.attachWhat(a, p)
+			}, nil, style.FontSize(nui.FSSm), style.TextColor(d.k.Text3))
+		}, func(done func()) {
+			nui.Btn(nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).OnClick(done)
+			nui.Btn(ok, "", nui.BtnPrimary, nui.BtnMd).Disabled(func() bool { return parent.Get() == "" }).OnClick(func() {
+				done()
+				g.attach(id, parent.Peek())
+			})
+		})
+	})
 }
 
 // attachWhat says what a move does beyond the line itself.
 func (g *gview) attachWhat(a, p *client.Agent) string {
 	team, lead := 0, false
-	for _, x := range g.w.Agents {
+	for _, x := range g.w().Agents {
 		if x.TaskID == p.TaskID && x.Role != client.RoleSubagent && x.Role != client.RoleAdvisor {
 			team++
 		}
 	}
-	for _, t := range g.w.Tasks {
+	for _, t := range g.w().Tasks {
 		if t.ID == a.TaskID && t.Lead == a.ID && a.TaskID != p.TaskID {
 			lead = true
 		}
 	}
 	others := 0
-	for _, x := range g.w.Agents {
+	for _, x := range g.w().Agents {
 		if x.TaskID == a.TaskID && x.ID != a.ID && x.Role != client.RoleSubagent && x.Role != client.RoleAdvisor {
 			others++
 		}
@@ -320,12 +284,12 @@ func (g *gview) attachWhat(a, p *client.Agent) string {
 // targetOptions are the agents id may go under, for the picker.
 func (g *gview) targetOptions(id string) []nui.Option {
 	titles := map[string]string{}
-	for _, t := range g.w.Tasks {
+	for _, t := range g.w().Tasks {
 		titles[t.ID] = t.Title
 	}
 	var out []nui.Option
-	for _, x := range g.w.Agents {
-		if x.Role == client.RoleAdvisor || client.CanAttach(g.w, id, x.ID) != nil {
+	for _, x := range g.w().Agents {
+		if x.Role == client.RoleAdvisor || client.CanAttach(g.w(), id, x.ID) != nil {
 			continue
 		}
 		out = append(out, nui.Option{Value: x.ID, Label: nui.RoleName(x) + " · " + x.ProgramName, Logo: x.Icon, Hint: titles[x.TaskID]})

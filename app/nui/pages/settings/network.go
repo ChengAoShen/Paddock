@@ -4,8 +4,8 @@ import (
 	"context"
 	"net/url"
 	"strings"
-	"sync"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -13,17 +13,16 @@ import (
 	"paddock/app/nui/kit"
 )
 
-// netForm is the Network section's own state: the proxy being edited.
-type netForm struct {
-	loaded  bool
-	mode    string
-	url     string // as shown: its password hidden
+// proxy is this machine's proxy being edited.
+type proxy struct {
+	p       *page
+	mode    *ui.Signal[string]
+	url     *ui.Signal[string] // as shown: its password hidden
+	noProxy *ui.Signal[string]
 	saved   string // the saved address, with its password
-	noProxy string
-	msg     string
-	mu      sync.Mutex // the probe's goroutine writes testing and results
-	testing bool
-	results []client.ProxyResult
+	msg     *ui.Signal[string]
+	testing *ui.Signal[bool]
+	results *ui.Signal[[]client.ProxyResult]
 }
 
 const proxyKey = "settings:proxy"
@@ -32,108 +31,84 @@ const proxyKey = "settings:proxy"
 // from here to the internet follows it (internal/netproxy), new ones at
 // once; Paddock's own links (the Hub, local network, SSH) never use it.
 // Desktop only: a phone's connections go its system's way.
-func network(c *ui.Context, p *nui.Page, st *state) {
-	pf := p.App.Platform()
-	if pf.Phone || pf.Browser {
+func (p *page) network() {
+	if pf := p.App.Platform(); pf.Phone || pf.Browser {
 		return
 	}
-	f := &st.net
-	if !f.loaded {
-		s, err := client.LoadProxy()
-		f.loaded, f.mode, f.saved, f.url, f.noProxy = true, s.Mode, s.URL, client.RedactProxy(s.URL), strings.Join(s.NoProxy, ", ")
-		if err != nil {
-			f.msg = nui.ErrText(err)
-		}
+	set, err := client.LoadProxy()
+	f := &proxy{p: p, mode: ui.NewSignal(set.Mode), url: ui.NewSignal(client.RedactProxy(set.URL)), noProxy: ui.NewSignal(strings.Join(set.NoProxy, ", ")),
+		saved: set.URL, msg: ui.NewSignal(""), testing: ui.NewSignal(false), results: ui.NewSignalFunc([]client.ProxyResult(nil), nil)}
+	if err != nil {
+		f.msg = ui.NewSignal(nui.ErrText(err))
 	}
-	d := nui.Load(p.App, proxyKey, func(context.Context, client.Source) (client.ProxyStatus, error) { return client.ProxyNow(), nil })
-	group(c, "", func() {
-		control := func() {
-			mode := f.mode
-			if nui.Seg(c, &mode, nui.Opts(client.ProxySystem, nui.T("Follow the system"), client.ProxyOff, nui.T("None"),
-				client.ProxyCustom, nui.T("Custom"))).Changed() {
-				f.mode, f.msg = mode, ""
+	d := nui.Load(p.Page, proxyKey, func(context.Context, client.Source) (client.ProxyStatus, error) { return client.ProxyNow(), nil })
+	group("", func() {
+		p.wideRow(nui.T("Network proxy"), func() string { return proxyStatus(d.Get()) }, func() {
+			nui.Seg(f.mode.Get, nui.Opts(client.ProxySystem, nui.T("Follow the system"), client.ProxyOff, nui.T("None"), client.ProxyCustom, nui.T("Custom")), func(mode string) {
+				f.mode.Set(mode)
+				f.msg.Set("")
 				if mode != client.ProxyCustom || f.saved != "" {
-					saveProxy(p, f)
+					f.save()
 				}
-			}
-		}
-		sub := proxyStatus(d)
-		if narrow(p) {
-			// The words over the choice, as Data's Source does in a narrow window.
-			ui.Column(c).Children(func() {
-				nui.SettingRow(c, nui.T("Network proxy"), sub, nil)
-				ui.Row(c).Padding(0, 14, 10, 14).Children(control)
 			})
-		} else {
-			nui.SettingRow(c, nui.T("Network proxy"), sub, control)
-		}
-		if f.mode == client.ProxyCustom {
-			customProxy(c, p, f)
-		}
-		nui.SettingRow(c, nui.T("Test the connection"), "", func() {
-			if nui.Btn(c, nui.T("Test"), "", nui.BtnDefault, nui.BtnSm).Disabled(f.isTesting()).Clicked() {
-				testProxy(p, f)
-			}
 		})
-		if res := f.getResults(); len(res) > 0 {
-			ui.Column(c).Padding(8, 14, 10, 14).Gap(2).Children(func() {
-				for _, r := range res {
-					proxyResult(c, r)
-				}
+		ui.Show(func() bool { return f.mode.Get() == client.ProxyCustom }, f.custom)
+		nui.SettingRow(nui.T("Test the connection"), "", func() {
+			nui.Btn(nui.T("Test"), "", nui.BtnDefault, nui.BtnSm).Disabled(f.testing).OnClick(f.test)
+		})
+		ui.Show(func() bool { return len(f.results.Get()) > 0 }, func() {
+			ui.Column().Style(s.Padding(8, 14, 10, 14), s.Gap(2)).Children(func() {
+				ui.For(f.results, func(r client.ProxyResult) string { return r.URL }, proxyResult)
 			})
-		}
+		})
 	})
-	if f.msg != "" {
-		nui.ErrorText(c, f.msg).Margin(8, 0, 0, 0)
-	}
-	if p.App.Settings().Source == "hub" {
-		nui.Faint(c, nui.T("This sets this machine's proxy. The Hub's own is set on the Hub.")).Margin(6, 4, 0, 4)
-	}
+	ui.Show(func() bool { return f.msg.Get() != "" }, func() { nui.ErrorText(f.msg).Style(s.Margin(8, 0, 0, 0)) })
+	ui.Show(func() bool { return p.App.Settings().Source == "hub" }, func() {
+		nui.Faint(nui.T("This sets this machine's proxy. The Hub's own is set on the Hub.")).Style(s.Margin(6, 4, 0, 4))
+	})
 }
 
-// customProxy is the custom proxy's address, the addresses that skip it
-// and Save.
-func customProxy(c *ui.Context, p *nui.Page, f *netForm) {
-	k := nui.Tok(c)
-	ui.Column(c).Padding(10, 14).Gap(8).Children(func() {
-		field := func(label string, v *string, hint string) {
-			kit.Field(c, ui.Row(c.Key(label)).MinHeight(36).Padding(0, 12).Gap(8), nui.RTile).Children(func() {
-				ui.Text(c, label).FontSize(nui.FSSm).TextColor(k.Text2).SingleLine()
-				ui.TextInput(c, v).Placeholder(hint).Grow(1).MinWidth(0).FontSize(nui.FSSm).Font(nui.Mono).
-					Background(ui.Color{}).Border(0, ui.Color{}).Padding(0)
+// custom is the custom proxy's address, the addresses that skip it and
+// Save.
+func (f *proxy) custom() {
+	ui.Column().Style(s.Padding(10, 14), s.Gap(8)).Children(func() {
+		labelled(nui.T("Address"), 36, func() { nui.PlainInput(f.url, "http://127.0.0.1:7890").Style(s.Font(nui.Mono)) })
+		labelled(nui.T("No proxy for"), 36, func() { nui.PlainInput(f.noProxy, "*.corp.example, 10.0.0.0/8").Style(s.Font(nui.Mono)) })
+		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Show(func() bool {
+				u, err := url.Parse(strings.TrimSpace(f.url.Get()))
+				return err == nil && strings.HasPrefix(u.Scheme, "socks")
+			}, func() {
+				nui.Faint(nui.T("Claude Code does not support SOCKS proxies: use an http:// address if you use Claude.")).Style(s.Grow(1), s.MinWidth(0))
 			})
-		}
-		field(nui.T("Address"), &f.url, "http://127.0.0.1:7890")
-		field(nui.T("No proxy for"), &f.noProxy, "*.corp.example, 10.0.0.0/8")
-		ui.Row(c).Gap(8).Children(func() {
-			if u, err := url.Parse(strings.TrimSpace(f.url)); err == nil && strings.HasPrefix(u.Scheme, "socks") {
-				nui.Faint(c, nui.T("Claude Code does not support SOCKS proxies: use an http:// address if you use Claude.")).Grow(1).MinWidth(0)
-			} else {
-				ui.Spacer(c)
-			}
-			if nui.Btn(c, nui.T("Save"), "", nui.BtnPrimary, nui.BtnSm).Clicked() {
-				saveProxy(p, f)
-			}
+			nui.Btn(nui.T("Save"), "", nui.BtnPrimary, nui.BtnSm).OnClick(f.save)
 		})
 	})
 }
 
-// saveProxy keeps the form; this machine's connections follow it from now.
-func saveProxy(p *nui.Page, f *netForm) {
-	s := client.ProxySetting{Mode: f.mode, URL: client.UnredactProxy(f.url, f.saved), NoProxy: []string{f.noProxy}}
-	if f.mode != client.ProxyCustom {
-		s.URL = f.saved // kept for the next time Custom is chosen
+// labelled is a field with its label in it.
+func labelled(label string, height float32, input func()) {
+	kit.Field(ui.Row().Style(s.MinHeight(height), s.Padding(0, 12), s.Gap(8)), nui.RTile).Children(func() {
+		ui.Text(label).Style(s.FontSize(nui.FSSm), s.TextColor(nui.Tok().Text2), s.SingleLine(true), s.NoShrink(true))
+		input()
+	})
+}
+
+// save keeps the form; this machine's connections follow it from now.
+func (f *proxy) save() {
+	set := client.ProxySetting{Mode: f.mode.Peek(), URL: client.UnredactProxy(f.url.Peek(), f.saved), NoProxy: []string{f.noProxy.Peek()}}
+	if set.Mode != client.ProxyCustom {
+		set.URL = f.saved // kept for the next time Custom is chosen
 	}
-	if err := client.SaveProxy(s); err != nil {
-		f.msg = nui.T("Not saved: {0}", nui.ErrText(err))
+	if err := client.SaveProxy(set); err != nil {
+		f.msg.Set(nui.T("Not saved: {0}", nui.ErrText(err)))
 		return
 	}
-	s = client.CurrentProxy()
-	f.msg, f.saved, f.url = "", s.URL, client.RedactProxy(s.URL)
-	f.mu.Lock()
-	f.results = nil
-	f.mu.Unlock()
-	p.App.Reload(proxyKey)
+	f.saved = client.CurrentProxy().URL
+	f.msg.Set("")
+	f.url.Set(client.RedactProxy(f.saved))
+	f.results.Set(nil)
+	f.p.App.Reload(proxyKey)
 }
 
 // proxyStatus is what is in effect now, in a few words.
@@ -141,61 +116,47 @@ func proxyStatus(d nui.Data[client.ProxyStatus]) string {
 	if !d.Ready {
 		return ""
 	}
-	s := d.Value
+	st := d.Value
 	var out string
 	switch {
-	case s.Mode == client.ProxySystem && s.Proxy != "":
-		out = nui.T("Following the system: using {0}", s.Proxy)
-	case s.Mode == client.ProxySystem:
+	case st.Mode == client.ProxySystem && st.Proxy != "":
+		out = nui.T("Following the system: using {0}", st.Proxy)
+	case st.Mode == client.ProxySystem:
 		out = nui.T("Following the system: no proxy")
-	case s.Proxy != "":
-		out = nui.T("Using {0}", s.Proxy)
+	case st.Proxy != "":
+		out = nui.T("Using {0}", st.Proxy)
 	default:
 		out = nui.T("No proxy")
 	}
-	if s.PAC {
+	if st.PAC {
 		out += " · " + nui.T("PAC files are not supported")
 	}
 	return out
 }
 
-func (f *netForm) setResults(testing bool, rs []client.ProxyResult) {
-	f.mu.Lock()
-	f.testing, f.results = testing, rs
-	f.mu.Unlock()
-}
-
-func (f *netForm) isTesting() bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.testing
-}
-
-func (f *netForm) getResults() []client.ProxyResult {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.results
-}
-
-// testProxy asks a neutral address and a vendor's API through the
-// setting in effect.
-func testProxy(p *nui.Page, f *netForm) {
-	f.setResults(true, nil)
-	p.App.Background(func() {
+// test asks a neutral address and a vendor's API through the setting in
+// effect.
+func (f *proxy) test() {
+	f.testing.Set(true)
+	f.results.Set(nil)
+	f.p.App.Background(func() {
 		rs := client.ProbeProxy(context.Background())
-		p.App.Update(func() { f.setResults(false, rs) })
+		f.p.App.Update(func() {
+			f.testing.Set(false)
+			f.results.Set(rs)
+		})
 	})
 }
 
-func proxyResult(c *ui.Context, r client.ProxyResult) {
+func proxyResult(r client.ProxyResult) {
 	host := r.URL
 	if u, err := url.Parse(r.URL); err == nil {
 		host = u.Host
 	}
-	k := nui.Tok(c)
+	k := nui.Tok()
 	if r.OK() {
-		ui.Text(c, nui.T("{0}: reachable · {1} ms", host, r.Took.Milliseconds())).FontSize(nui.FSXs).TextColor(k.GreenFG)
+		ui.Text(nui.T("{0}: reachable · {1} ms", host, r.Took.Milliseconds())).Style(s.FontSize(nui.FSXs), s.TextColor(k.GreenFG))
 		return
 	}
-	ui.Text(c, nui.T("{0}: {1}", host, nui.T(r.Why))).FontSize(nui.FSXs).TextColor(k.RedFG)
+	ui.Text(nui.T("{0}: {1}", host, nui.T(r.Why))).Style(s.FontSize(nui.FSXs), s.TextColor(k.RedFG))
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"paddock/internal/claudeauth"
 	"paddock/internal/claudebridge"
@@ -34,9 +36,15 @@ const claudeBridgeURL = "http://claude-bridge.paddock/v1/messages"
 // Claude account (roster.go), each signed in at one or more config dirs.
 type ClaudeProvider struct {
 	id     string
-	mu     sync.RWMutex // r, infos: AddHomes and Reread change them
+	mu     sync.RWMutex // r, infos, stamps, refused: AddHomes and Reread change them
 	r      roster
 	infos  map[string]claudeauth.Info // config dir -> who is signed in there
+	stamps signInStamps
+	// refused: accounts whose sign-in Claude Code said it cannot use, until
+	// their usage is read with it again.
+	refused map[string]bool
+	// lacks: account id and model, when the vendor refused it (Access).
+	lacks  map[string]time.Time
 	bridge *claudebridge.Bridge
 	client *http.Client // to the bridge
 	usage  *http.Client // to Anthropic's usage endpoint
@@ -68,7 +76,7 @@ func NewClaudeProvider(c config.Provider) (*ClaudeProvider, error) {
 	if c.Proxy != "" {
 		env = netproxy.EnvFor(c.Proxy)
 	}
-	p := &ClaudeProvider{id: c.ID, infos: map[string]claudeauth.Info{},
+	p := &ClaudeProvider{id: c.ID, infos: map[string]claudeauth.Info{}, stamps: signInStamps{}, refused: map[string]bool{}, lacks: map[string]time.Time{},
 		r:      newRoster("claude", "", claudeLegacyID, nil),
 		bridge: claudebridge.New(claudebridge.Options{Binary: bin, MaxRuns: c.MaxRuns, Env: env, Mode: c.Mode}), usage: usage}
 	p.client = &http.Client{Transport: claudeTransport{p}}
@@ -145,9 +153,53 @@ func claudeLabel(dir string, info claudeauth.Info) string {
 func (p *ClaudeProvider) Reread() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.rereadLocked()
+}
+
+func (p *ClaudeProvider) rereadLocked() bool {
 	p.r.read(p.r.homes, p.readHome)
 	changed, _ := p.r.rebuild()
 	return changed
+}
+
+// FollowSignIn is Reread when a sign-in was written since the last look
+// (signin_follow.go). moved: one was; changed: the pool's accounts did.
+func (p *ClaudeProvider) FollowSignIn() (moved, changed bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.stamps.moved(p.signInFiles()...) {
+		return false, false
+	}
+	return true, p.rereadLocked()
+}
+
+// signInFiles are where the homes' sign-ins are kept: the state file says
+// who, the credentials file or the keychain has the token.
+func (p *ClaudeProvider) signInFiles() []string {
+	var out []string
+	for _, h := range p.r.homes {
+		out = append(out, claudeauth.StatePath(h), filepath.Join(claudeauth.HomeDir(h), ".credentials.json"))
+	}
+	if k := keychainFile(); k != "" {
+		out = append(out, k)
+	}
+	return out
+}
+
+func (p *ClaudeProvider) isRefused(id string) bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.refused[id]
+}
+
+func (p *ClaudeProvider) setRefused(id string, on bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if on {
+		p.refused[id] = true
+	} else {
+		delete(p.refused, id)
+	}
 }
 
 // dir is the config dir account id's requests run in: a home Paddock
@@ -253,7 +305,9 @@ func (p *ClaudeProvider) Caps(a *Account) Caps {
 	info, dir := p.info(a.ID)
 	p.mu.RUnlock()
 	models := claudeauth.Models(dir, info)
-	return claudeCaps(models, a.Plan())
+	c := claudeCaps(models, a.Plan())
+	c.Models = p.offers(a, models)
+	return c
 }
 
 // LongModels are the [1m] variants a plan of the pool's includes (Opus
@@ -384,8 +438,15 @@ func (p *ClaudeProvider) PollAccountUsage(ctx context.Context, id string) error 
 func (p *ClaudeProvider) pollAccount(ctx context.Context, a *Account) error {
 	ls, err := claudeauth.Usage(ctx, p.usage, p.dir(a.ID))
 	if err != nil {
+		if p.isRefused(a.ID) && errors.Is(err, claudeauth.ErrExpired) {
+			return err // refused says more: this one is not renewed by a run
+		}
 		a.State.QuotaFailed(err.Error())
 		return err
+	}
+	if p.isRefused(a.ID) {
+		p.setRefused(a.ID, false)
+		a.State.SignInWorks()
 	}
 	SetClaudeWindows(a, ls)
 	return nil
@@ -395,6 +456,10 @@ func (p *ClaudeProvider) pollAccount(ctx context.Context, a *Account) error {
 func (p *ClaudeProvider) Warm(ctx context.Context, a *Account) error {
 	return p.bridge.Warm(ctx, p.dir(a.ID))
 }
+
+// ClaudeSignInRefused begins an account's quota error while its sign-in
+// must be made again (the Quotas page says how).
+const ClaudeSignInRefused = "Claude sign-in refused"
 
 // claudeAuth is an account's sign-in: Claude Code's, in its preferred home.
 type claudeAuth struct {
@@ -407,5 +472,12 @@ func (claudeAuth) Apply(context.Context, http.Header) error { return nil }
 // Refresh: Claude Code renews its own sign-in; a refusal it reports means
 // the account must sign in again.
 func (a claudeAuth) Refresh(context.Context) error {
-	return fmt.Errorf("the Claude sign-in in %s was refused; run claude /login there", claudeauth.HomeDir(a.p.dir(a.id)))
+	why := fmt.Sprintf("%s: Claude Code cannot use the one in %s; sign in again", ClaudeSignInRefused, claudeauth.HomeDir(a.p.dir(a.id)))
+	a.p.setRefused(a.id, true)
+	for _, x := range a.p.Accounts() {
+		if x.ID == a.id {
+			x.State.QuotaFailed(why)
+		}
+	}
+	return errors.New(why)
 }

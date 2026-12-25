@@ -3,81 +3,54 @@ package library
 import (
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
-	"paddock/app/client"
 	"paddock/app/client/sample"
-	"paddock/app/nui"
-	page "paddock/app/nui/pages/library/browser"
-	"paddock/internal/browser"
+	"paddock/app/nui/nuitest"
 )
 
-// officialApp opens start on the sample with a browser under a temporary
-// home (never the person's) that find finds or not.
-func officialApp(t *testing.T, start string, find func() (browser.Install, error)) (*nui.App, *ui.Tester) {
-	t.Helper()
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	t.Setenv("PADDOCK_HOME", t.TempDir())
-	home := t.TempDir()
-	b := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: start, Sync: true})
-	t.Cleanup(a.Close)
-	page.SetLocalBrowser(a, func() *browser.Browser {
-		x := browser.New(home)
-		x.Settings.Port, x.Find = 1, find
-		return x
-	})
-	tt := ui.NewTester(a.View, 1440, 1000)
-	for range 3 {
-		tt.Frame()
+// Official extensions is the first tab, and the one the page opens on; a
+// ?tab= link lands on its tab.
+func TestExtensionsDefaultsToOfficial(t *testing.T) {
+	_, tt := extApp(t, "/library", nil)
+	has(t, tt, "Browser")
+	nuitest.Gone(t, tt, "Search skills and MCP servers")
+	last := -1
+	for _, want := range []string{"Official extensions", "Skills", "MCP", "Installed"} {
+		r, ok := tt.Find(want)
+		if !ok || int(r.X) <= last {
+			t.Errorf("tab %q at %v, after %d", want, r, last)
+		}
+		last = int(r.X)
 	}
-	return a, tt
+	_, tt = extApp(t, "/library?tab=skill", nil)
+	has(t, tt, "Search skills and MCP servers")
 }
 
-func noBrowser() (browser.Install, error) { return browser.Install{}, browser.ErrNotInstalled }
-
-// Official extensions is a tab of Extensions with the browser's card: what
-// it is, how it is doing, Open; the card opens the Browser page inside
-// Extensions, and the way back returns to the tab.
+// The browser and the person's everyday Chrome are one card, which says
+// how each is doing; Open and the card itself go to the browser's page
+// inside Extensions, and the way back returns to the tab.
 func TestOfficialExtensions(t *testing.T) {
-	a, tt := officialApp(t, "/library", noBrowser)
-	for _, s := range []string{"Skills", "MCP", "Official extensions", "Installed"} {
-		if !tt.HasText(s) {
-			t.Errorf("no tab %q in %q", s, tt.Texts())
+	for _, press := range []string{"Open: Browser", "A Chrome your agents use; sign in once and they reuse it"} {
+		a, _ := nuitest.App(t, sample.New(false), "en", "/library")
+		tt := nuitest.Window(t, a.View, 1440, 1000)
+		has(t, tt, "Browser", "Dedicated Chrome", "Everyday Chrome", "Team tools", "Built in", "Delegate", "Messages", "Reports", "Programs here that get them:")
+		nuitest.Gone(t, tt, "Chrome extension", "Three steps")
+		nuitest.Click(t, tt, press)
+		if p := a.Router.Path(); p != "/library/browser" {
+			t.Fatalf("%q went to %s", press, p)
 		}
+		has(t, tt, "Let agents use this browser", "Details")
+		nuitest.Gone(t, tt, "Official extensions")
+		nuitest.Click(t, tt, "Back to Extensions")
+		if p := a.Router.Path(); p != "/library" {
+			t.Fatalf("back at %s", p)
+		}
+		has(t, tt, "Official extensions")
 	}
-	if err := tt.Click("Official extensions"); err != nil {
-		t.Fatal(err)
-	}
-	for range 3 {
-		tt.Frame()
-	}
-	has(t, tt, "Browser", "A Chrome your agents use; sign in once and they reuse it", "Not installed")
-	if tt.HasText("Search skills and MCP servers") {
-		t.Error("the catalog's search shows on Official extensions")
-	}
-	if err := tt.Click("Open: Browser"); err != nil {
-		t.Fatal(err)
-	}
-	for range 3 {
-		tt.Frame()
-	}
-	if p := a.Router.Path(); p != "/library/browser" {
-		t.Fatalf("the card went to %s", p)
-	}
-	has(t, tt, "No browser found", "Let agents use this browser", "Details")
-	if tt.HasText("Official extensions") {
-		t.Error("the tabs show over the browser's page")
-	}
-	if err := tt.Click("Back to Extensions"); err != nil {
-		t.Fatal(err)
-	}
-	for range 3 {
-		tt.Frame()
-	}
-	if p := a.Router.Path(); p != "/library" || !tt.HasText("Official extensions") || !tt.HasText("Not installed") {
-		t.Fatalf("back at %s: %q", p, tt.Texts())
-	}
+}
+
+// A device that may not change the Hub sees no Import.
+func TestImportNeedsFull(t *testing.T) {
+	a, _ := nuitest.App(t, viewOnly{sample.New(false)}, "en", "/library?tab=mcp")
+	tt := nuitest.Window(t, a.View, 1440, 1000)
+	nuitest.Gone(t, tt, "Import")
 }

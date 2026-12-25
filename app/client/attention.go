@@ -125,6 +125,25 @@ func NeedsYouOf(w *Workspace) int {
 	return NeedsYouCount(w.Attention)
 }
 
+// NeedsYouIn is NeedsYouOf for the items of the agents in scope and of
+// their tasks: a project's, a team's.
+func NeedsYouIn(w *Workspace, scope []Agent) int {
+	ids, tasks := map[string]bool{}, map[string]bool{}
+	for _, a := range scope {
+		ids[a.ID] = true
+		if a.TaskID != "" {
+			tasks[a.TaskID] = true
+		}
+	}
+	n := 0
+	for _, it := range w.Attention {
+		if it.NeedsYou() && (it.SessionID != "" && ids[it.SessionID] || it.SessionID == "" && tasks[it.TaskID]) {
+			n++
+		}
+	}
+	return n
+}
+
 // NeedsYouCount is how many of items need the person (NeedsYou).
 func NeedsYouCount(items []AttentionItem) int {
 	n := 0

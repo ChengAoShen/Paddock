@@ -202,8 +202,18 @@ func TestSessionWorktreeApprovalsCheckpoints(t *testing.T) {
 	// The log on disk has everything, in order, and the model was set.
 	evs, _ := m.store.ReadEvents(meta.ID, 0)
 	kinds := map[string]int{}
+	status := ""
 	for i, e := range evs {
 		kinds[e.Kind]++
+		// A turn shows as working before its checkpoint is taken.
+		if e.Kind == EventStatus {
+			var st struct{ Status string }
+			_ = json.Unmarshal(e.Data, &st)
+			status = st.Status
+		}
+		if e.Kind == EventCheckpoint && strings.Contains(string(e.Data), `"commit"`) && !strings.Contains(string(e.Data), `"restored"`) && status != StatusRunning {
+			t.Errorf("checkpoint taken while %q, before the turn showed as working: %s", status, e.Data)
+		}
 		if e.Seq != int64(i+1) {
 			t.Fatalf("seq %d at %d", e.Seq, i)
 		}

@@ -61,14 +61,12 @@ type Gateway struct {
 	undo        undoState         // the routing setup before the last import
 	failover    map[string]string // provider id -> its Failover, when set
 	failoverAll atomic.Value      // the gateway's Failover once changed at run time (string)
+	rechecked   sync.Map          // provider id -> time.Time: refused sign-ins looked at again (followSignIns)
 	turns       sync.Map          // model asked -> *atomic.Uint64, for rotate
 	hourRefused sync.Map          // provider id -> true: refused the 1h cache marks added (cachemarks.go)
 	keyRefused  sync.Map          // provider id -> true: refused the prompt_cache_key added (cachekey.go)
 	cacheApart  sync.Map          // provider id + model -> true: counts input apart from its cache (cache_in_input.go)
 	roleHook    atomic.Value      // func(session string) string: a session's role in its team (SetRoleOf)
-	// AnthropicBase is where Claude sign-in requests are passed through
-	// when no provider serves the model.
-	AnthropicBase string
 	// ShareHome is where the files of the pool shared on the local network
 	// are (poollend.go); "" is the Paddock home. Tests run two Hubs in one
 	// process with it.
@@ -91,7 +89,7 @@ type Gateway struct {
 func New(cfg *config.Config, log *slog.Logger) (*Gateway, []error) {
 	g := &Gateway{cfg: cfg, byID: map[string]providers.Provider{}, keyed: map[string]bool{}, groups: map[string]config.Group{}, log: log,
 		strategy: map[string]string{}, prices: pricing.New(cfg.Prices, cfg.CNYPerUSD), sticky: newStickies(),
-		AnthropicBase: "https://api.anthropic.com", started: pool.Now()}
+		started: pool.Now()}
 	g.routes.disk, g.routes.log = &g.disk, log
 	g.signins = &signin.Manager{Home: config.Home, Added: g.addHome}
 	var errs []error

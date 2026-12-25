@@ -124,11 +124,15 @@ var Capabilities = []Capability{
 		GatewayEnv: map[string]string{
 			"ANTHROPIC_BASE_URL":       "{gateway}",
 			"ANTHROPIC_CUSTOM_HEADERS": "x-paddock-session: {session}",
+			// The gateway answers once the model begins: a conversation told
+			// again in full, or a long one compacted, may take past the 5
+			// minutes after which Claude Code gives up and sends it all again.
+			"CLAUDE_STREAM_IDLE_TIMEOUT_MS": "900000",
 		},
 		Isolation: "settings", WireDirect: true, Shell: claudeShell,
 		// Claude Code's own /model takes any of the pool's by name.
 		Switch:      SwitchInPlace,
-		DirectStrip: []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_CUSTOM_HEADERS"},
+		DirectStrip: []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_CUSTOM_HEADERS", "CLAUDE_STREAM_IDLE_TIMEOUT_MS"},
 		PoolStrip:   ClaudeCloudSwitches,
 	},
 	{

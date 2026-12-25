@@ -1,6 +1,7 @@
 package kit
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/nui"
@@ -20,20 +21,17 @@ const (
 
 // planPurple is the event's bar (the prototype's #8e5cf7); the tokens
 // have no purple of their own.
-var planPurple, planPurpleDark = ui.Hex("#8e5cf7"), ui.Hex("#a682ff")
+var planPurple = s.LightDark(s.Hex("#8e5cf7"), s.Hex("#a682ff"))
 
 // PlanColor is a kind's color.
-func PlanColor(c *ui.Context, kind PlanKind) ui.Color {
-	k := nui.Tok(c)
+func PlanColor(kind PlanKind) s.Color {
+	k := nui.Tok()
 	switch kind {
 	case PlanDeadline:
 		return k.Red
 	case PlanQuota:
 		return k.Orange
 	case PlanEvent:
-		if k.Dark {
-			return planPurpleDark
-		}
 		return planPurple
 	}
 	return k.Accent
@@ -42,9 +40,9 @@ func PlanColor(c *ui.Context, kind PlanKind) ui.Color {
 // PlanBar is an item's bar at its left (.ev .k): 3 wide, its row's
 // height, rounded, in the kind's color. Put it in a row that stretches
 // its children across.
-func PlanBar(c *ui.Context, kind PlanKind) ui.Element {
-	col := PlanColor(c, kind)
-	return ui.Box(c).Width(3).MinHeight(18).Shrink(0).AlignSelf(ui.Stretch).Draw(func(p *ui.Painter, r ui.Rect) {
+func PlanBar(kind PlanKind) ui.Element {
+	col := PlanColor(kind)
+	return ui.Box().Style(s.Width(3), s.MinHeight(18), s.NoShrink(true), s.AlignSelf(s.Stretch)).Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(r, col, 1.5)
 	})
 }

@@ -173,6 +173,28 @@ type claudeModel struct {
 	Efforts        []string `json:"supportedEffortLevels"`
 }
 
+// label is the model's name with its generation: Claude Code names its
+// aliases by the family alone since 2.1.35x ("Opus"), and the model each
+// stands for says the rest (claude-opus-5-6: "Opus 5.6").
+func (m claudeModel) label() string {
+	name := m.Name
+	if name == "" {
+		name = m.Value
+	}
+	if m.Value == "default" || strings.ContainsAny(name, "0123456789") {
+		return name
+	}
+	id, hint, _ := strings.Cut(m.Resolved, "[")
+	full := idName(id)
+	if !strings.HasPrefix(full, name+" ") {
+		return name
+	}
+	if strings.EqualFold(hint, "1m]") {
+		full += " (1M context)"
+	}
+	return full
+}
+
 // The model and effort options: the models Claude Code listed (the
 // aliases when it listed none), and the efforts of the current model;
 // no effort option for a model Claude Code says takes none.
@@ -189,10 +211,7 @@ func (s *session) configOptions() []acp.ConfigOption {
 	if len(catalog) > 0 {
 		list = nil
 		for _, m := range catalog {
-			name := m.Name
-			if name == "" {
-				name = m.Value
-			}
+			name := m.label()
 			list = append(list, acp.ConfigValue{Value: m.Value, Name: name})
 		}
 		for _, m := range catalog {
@@ -352,9 +371,14 @@ func settingsModel(env []string, cwd string) string {
 func modelName(catalog []claudeModel, id string) string {
 	for _, m := range catalog {
 		if m.Value != "default" && m.Name != "" && (m.Value == id || m.Resolved == id) {
-			return m.Name
+			return m.label()
 		}
 	}
+	return idName(id)
+}
+
+// idName is a model id or alias as people write it.
+func idName(id string) string {
 	// claude-mythos-5-2 -> Mythos 5.2; an alias (opus) -> Opus.
 	parts := strings.Split(strings.TrimPrefix(id, "claude-"), "-")
 	if len(parts) == 0 || parts[0] == "" || strings.Contains(id, "[") {

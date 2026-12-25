@@ -132,9 +132,11 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (Meta, error) {
 		req.Model = wired
 	}
 	if agentcfg.AlwaysPool(a.ID) && !req.Direct && req.Only == "" {
-		if err := poolServes(ctx, m.opts.Gateway, a.ID, a.Name, req.Model); err != nil {
+		use, err := poolServes(ctx, m.opts.Gateway, a.ID, a.Name, req.Model)
+		if err != nil {
 			return Meta{}, err
 		}
+		req.Model = use
 	}
 	dir, err := acp.AbsDir(req.Dir)
 	if err != nil {

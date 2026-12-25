@@ -76,10 +76,12 @@ func checkSidebarTree(t *testing.T, dir string, check bool) {
 				lead := nui.T("Lead")
 				b := nui.NewSourceBackend(guideSample{sample.New(false), lead, member}, nui.Platform{Sample: true})
 				defer b.Close()
+				st := b.Settings()
+				st.Language, st.Theme = lang, theme
+				_, _ = b.SaveSettings(st) // the sample is made in the language it starts in
 				a := nui.New(b, nui.Options{Start: "/session/a-backend", Sync: true})
 				defer a.Close()
-				a.SaveSettings(func(st *nui.Settings) { st.Language, st.Theme = lang, theme })
-				tt := ui.NewTester(a.View, 1440, 900)
+				tt := tester(t, a.View, 1440, 900)
 				for range 4 {
 					tt.Frame()
 				}
@@ -111,7 +113,7 @@ func checkSidebarTree(t *testing.T, dir string, check bool) {
 					}
 				}
 				hover := func(r ui.Rect) {
-					tt.Move(r.X+r.W/2, r.Y+r.H/2)
+					tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 					tt.Frame()
 				}
 				hover(other)
@@ -145,7 +147,7 @@ func checkSidebarTree(t *testing.T, dir string, check bool) {
 					// Clicking the indentation still opens the row, while its
 					// hover fill starts to the right of the guide.
 					hoverOther := tt.Image()
-					tt.Move(other.X+2, other.Y+other.H/2)
+					tt.MoveTo(ui.Point{X: other.X + 2, Y: other.Y + other.H/2})
 					tt.Frame()
 					indentHover := tt.Image()
 					y := int(other.Y + other.H/2)
@@ -153,15 +155,15 @@ func checkSidebarTree(t *testing.T, dir string, check bool) {
 						indentHover.At(int(other.X)+memberIndent+3, y) == hoverOther.At(int(other.X)+memberIndent+3, y) {
 						t.Error("hover from the indent should shade the content bounds")
 					}
-					tt.ClickAt(other.X+2, other.Y+other.H/2)
+					tt.ClickAt(ui.Point{X: other.X + 2, Y: other.Y + other.H/2})
 					tt.Frame()
 					if a.Router.Path() != "/session/a-frontend" {
 						t.Errorf("clicking the indent did not open the row: %s", a.Router.Path())
 					}
 				}
 				fold := func(r ui.Rect, x float32) {
-					tt.ClickAt(x, r.Y+r.H/2)
-					tt.Move(700, 20)
+					tt.ClickAt(ui.Point{X: x, Y: r.Y + r.H/2})
+					tt.MoveTo(ui.Point{X: 700, Y: 20})
 					tt.Frame()
 				}
 				fold(parent, project.X+28)
@@ -175,7 +177,7 @@ func checkSidebarTree(t *testing.T, dir string, check bool) {
 				if row(lead).W != 0 {
 					t.Error("lead visible after collapsing the project")
 				}
-				tt.ClickAt(project.X+project.W/2, project.Y+project.H/2)
+				tt.ClickAt(ui.Point{X: project.X + project.W/2, Y: project.Y + project.H/2})
 				tt.Frame()
 				save("project-selected")
 			})
@@ -215,7 +217,7 @@ func checkSidebarSectionScroll(t *testing.T, dir string, width, height int) {
 	a := nui.New(b, nui.Options{Start: "/library/browser", Sync: true})
 	defer a.Close()
 	a.SaveSettings(func(st *nui.Settings) { st.Language, st.Theme = "zh", "light" })
-	tt := ui.NewTester(a.View, width, height)
+	tt := tester(t, a.View, width, height)
 	for range 4 {
 		tt.Frame()
 	}
@@ -233,7 +235,7 @@ func checkSidebarSectionScroll(t *testing.T, dir string, width, height int) {
 		}
 		tt.Frame()
 		p := find("Paddock")
-		tt.Scroll(p.X+20, p.Y+p.H/2, 0, 180)
+		tt.Scroll(ui.Point{X: p.X + 20, Y: p.Y + p.H/2}, 0, 180)
 		tt.Frame()
 		if find("Paddock").Y >= p.Y {
 			t.Error("the Projects flyout did not scroll")
@@ -248,7 +250,7 @@ func checkSidebarSectionScroll(t *testing.T, dir string, width, height int) {
 	}
 	projectHead, overview := find(nui.T("Projects")), find(nui.T("Overview"))
 	project := find("Paddock")
-	tt.Scroll(projectHead.X+30, projectHead.Y+30, 0, 210)
+	tt.Scroll(ui.Point{X: projectHead.X + 30, Y: projectHead.Y + 30}, 0, 210)
 	tt.Frame()
 	if dir == "" {
 		if find("Paddock").Y >= project.Y {

@@ -1,8 +1,6 @@
 package nui
 
 import (
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/nui/kit/grid"
 )
@@ -193,14 +191,15 @@ type DockTab struct {
 }
 
 // TerminalDock is the desktop's terminal panel: terminals open as its
-// tabs; one can pop out into a window of its own.
+// tabs; one can pop out into a window of its own. DockTabs and DockOpen
+// are read in bindings: the shell keeps them in signals.
 type TerminalDock interface {
 	DockTabs() []DockTab
 	DockOpen() bool
 	SetDockOpen(open bool)
 	SelectDockTab(id string)
 	// DockView draws tab id's terminal, filling the room it is given.
-	DockView(c *ui.Context, id string)
+	DockView(id string)
 	CloseDockTab(id string)
 	PopOutDockTab(id string)
 	NewDockShell()

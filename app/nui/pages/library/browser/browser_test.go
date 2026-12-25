@@ -12,11 +12,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
-	_ "paddock/app/nui/pages/all"
+	_ "paddock/app/nui/pages/library"
 	page "paddock/app/nui/pages/library/browser"
 	"paddock/internal/browser"
 )
@@ -59,26 +58,17 @@ func useLocalBrowser(a *nui.App, b *browser.Browser) {
 }
 
 func newTester(t *testing.T, b *browser.Browser, lang string, dark bool) (*nui.App, *ui.Tester) {
-	client.SetLanguage("en", true)
-	nui.SetLang(lang)
-	t.Cleanup(func() { nui.SetLang("en") })
-	sb := nui.NewSourceBackend(sample.New(false), nui.Platform{Sample: true, ShellVersion: "test"})
-	t.Cleanup(func() { sb.Close() })
-	a := nui.New(sb, nui.Options{Start: "/library/browser", Sync: true})
-	t.Cleanup(a.Close)
+	t.Helper()
+	a, _ := nuitest.App(t, sample.New(false), lang, "/library/browser")
 	useLocalBrowser(a, b)
-	a.SaveSettings(func(s *nui.Settings) { s.Language = lang })
-	tt := ui.NewTesterWith(a.View, 1440, 900, ui.TesterOptions{Dark: dark})
-	tt.SetScale(2)
-	return a, tt
+	if dark {
+		a.SaveSettings(func(s *nui.Settings) { s.Theme = "dark" })
+	}
+	return a, nuitest.Window(t, a.View, 1440, 900)
 }
 
 func shot(t *testing.T, tt *ui.Tester, name string) {
-	dir := os.Getenv("NUI_SHOTS")
-	if dir == "" {
-		return
-	}
-	nuitest.SavePNG(t, filepath.Join(dir, name+".png"), tt.Image())
+	nuitest.Shot(t, tt, os.Getenv("NUI_SHOTS"), name)
 }
 
 func TestNoBrowserInstalled(t *testing.T) {

@@ -628,9 +628,12 @@ type LibraryItem struct {
 	Targets     []string `json:"targets"` // program ids it syncs to
 	// Missed are the programs here it did not reach, and why (own: one of
 	// their own by that name is kept; unsupported: no place for it;
-	// pending: not synced yet).
-	Missed  []LibraryMiss `json:"missed,omitempty"`
-	Updated time.Time     `json:"updated"`
+	// off: the server is switched off for it; pending: not synced yet).
+	Missed []LibraryMiss `json:"missed,omitempty"`
+	// NeedsKey are the variables an MCP server wants that have no value on
+	// the Hub.
+	NeedsKey []string  `json:"needs_key,omitempty"`
+	Updated  time.Time `json:"updated"`
 	// From is where it was installed from the catalog; nil otherwise.
 	From *LibrarySource `json:"from,omitempty"`
 }
@@ -685,6 +688,7 @@ type NewTask struct {
 
 // Member is one agent of a new team.
 type Member struct {
+	Name    string `json:"name,omitempty"` // "" the Hub names it
 	Mode    string `json:"mode,omitempty"`
 	Effort  string `json:"effort,omitempty"`
 	Direct  bool   `json:"direct,omitempty"`

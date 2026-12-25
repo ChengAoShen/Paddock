@@ -4,147 +4,111 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui"
 )
 
-type rewindState struct {
-	open, loading, restoring bool
-	freshSession             bool
-	preview                  *client.RewindPreview
-	err                      error
-	cancel                   context.CancelFunc
-	checkpoint               int
+func rewindStats(added, deleted int) string {
+	return fmt.Sprintf("+%d / −%d", added, deleted)
 }
 
-func openRewind(p *nui.Page, d *client.SessionDetail, n int) {
-	id := d.Agent.ID
-	states := pageStateOf(p.App).rewinds
-	if prev := states[id]; prev != nil && prev.cancel != nil {
-		prev.cancel()
-	}
-	dialog := &rewindState{open: true, loading: true, checkpoint: n}
-	states[id] = dialog
-	api, ok := p.App.Backend().Source().(client.SessionAPI)
-	if !ok {
-		dialog.loading = false
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	dialog.cancel = cancel
-	go func() {
-		defer cancel()
-		preview, err := api.PreviewRestore(ctx, id, n)
-		p.App.Update(func() {
-			if dialog.open {
-				dialog.loading = false
-				dialog.preview = preview
-				if !errors.Is(err, client.ErrUnsupported) && !errors.Is(err, client.ErrOldHub) {
-					dialog.err = err
-				}
+// openRewind asks before the files go back to checkpoint n, showing what
+// would change.
+func (cv *convo) openRewind(n int) {
+	d, app := cv.d(), cv.app
+	api, _ := app.Backend().Source().(client.SessionAPI)
+	fresh, restoring := ui.NewSignal(false), ui.NewSignal(false)
+	app.OpenDialog(func(open *ui.Signal[bool]) {
+		look := nui.Load(app, fmt.Sprintf("session:%s:restore:%d", cv.id, n), func(ctx context.Context, _ client.Source) (*client.RewindPreview, error) {
+			if api == nil {
+				return nil, nil
 			}
+			pre, err := api.PreviewRestore(ctx, cv.id, n)
+			if errors.Is(err, client.ErrUnsupported) || errors.Is(err, client.ErrOldHub) {
+				return nil, nil
+			}
+			return pre, err
 		})
-	}()
-}
-
-func rewindDialog(c *ui.Context, p *nui.Page, d *client.SessionDetail) {
-	id := d.Agent.ID
-	dialog := pageStateOf(p.App).rewinds[id]
-	if dialog == nil || !dialog.open {
-		return
-	}
-	nui.Modal(c, &dialog.open, nui.T("Restore checkpoint {0}", dialog.checkpoint), 660, func() {
-		switch {
-		case dialog.loading:
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c).Size(14, 14)
-				nui.Faint(c, nui.T("Loading rewind preview…"))
+		ok := func() bool { g := look.Get(); return g.Ready && g.Err == nil }
+		nui.Modal(open, nui.T("Restore checkpoint {0}", n), 660, func(func()) {
+			ui.Show(look.Ready, func() {
+				nui.LoadedView(look, func() {
+					ui.DynamicOn(look.Value, func(pre *client.RewindPreview) { rewindPreview(pre, nui.RoleName(d.Agent), n) })
+				})
+			}, func() {
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Spinner().Style(s.Width(14), s.Height(14))
+					nui.Faint(nui.T("Loading rewind preview…"))
+				})
 			})
-		case dialog.err != nil:
-			nui.ErrorText(c, nui.ErrText(dialog.err))
-		case dialog.preview == nil:
-			ui.Text(c, nui.T("Put {0}'s files back to checkpoint {1}? Later changes stay in the history.", nui.RoleName(d.Agent), dialog.checkpoint)).Wrap()
-			nui.Faint(c, nui.T("Rewind preview requires a newer Hub."))
-		default:
-			preview := dialog.preview
-			ui.Text(c, preview.Summary).Wrap()
-			nui.Faint(c, nui.T("{0} files", len(preview.Files))+"  "+rewindStats(preview.TotalAdded, preview.TotalDeleted))
-			for _, file := range preview.Files {
-				stats := rewindStats(file.Added, file.Deleted)
-				if file.Binary {
-					stats = nui.T("Binary")
-				}
-				ui.Row(c).Gap(8).Children(func() {
-					nui.Faint(c, file.Status)
-					ui.Text(c, file.Path).Font(nui.Mono).FontSize(nui.FSSm).Grow(1).MinWidth(0).Wrap()
-					nui.Faint(c, stats)
+			if _, team := app.Backend().Source().(client.TeamAPI); team {
+				ui.Show(ok, func() {
+					nui.CheckRow(fresh.Get, nui.T("Also start a fresh session (clear agent context)"), fresh.Set).Disabled(restoring)
 				})
 			}
-			if preview.Patch != "" {
-				nui.Scroll(c).MaxHeight(260).Children(func() {
-					ui.Text(c, preview.Patch).Font(nui.Mono).FontSize(nui.FSSm).Wrap()
-				})
-			}
-			if preview.Truncated {
-				nui.Faint(c, nui.T("Diff preview is truncated."))
-			}
-		}
-		if _, hasTeam := p.App.Backend().Source().(client.TeamAPI); hasTeam && !dialog.loading && dialog.err == nil {
-			nui.CheckBox(c.Key("fresh-session"), &dialog.freshSession, nui.T("Also start a fresh session (clear agent context)")).Disabled(dialog.restoring)
-		}
-	}, func() {
-		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-			dialog.open = false
-		}
-		ui.Spacer(c)
-		if nui.Btn(c, nui.T("Restore"), "restore", nui.BtnPrimary, nui.BtnMd).Disabled(dialog.loading || dialog.err != nil || dialog.restoring).Clicked() {
-			dialog.restoring = true
-			fresh := dialog.freshSession
-			var nextID string
-			p.App.DoErr(func(ctx context.Context, s client.Source) error {
-				if err := s.Restore(ctx, id, dialog.checkpoint); err != nil {
+		}, nui.DialogFoot(nui.T("Restore"), nui.BtnDestroy, func() bool { return !ok() || restoring.Get() }, func() {
+			restoring.Set(true)
+			var next string
+			again := fresh.Peek()
+			app.DoErr(func(ctx context.Context, src client.Source) error {
+				if err := src.Restore(ctx, cv.id, n); err != nil {
 					return err
 				}
-				if fresh {
-					if team, ok := s.(client.TeamAPI); ok {
-						nid, err := team.Handoff(ctx, id, client.HandoffInput{
-							Agent: d.Agent.Program,
-							Model: d.Agent.Model,
-							How:   "fresh",
-						})
-						if err != nil {
-							return err
-						}
-						nextID = nid
-					}
+				if team, ok := src.(client.TeamAPI); again && ok {
+					var err error
+					next, err = team.Handoff(ctx, cv.id, client.HandoffInput{Agent: d.Agent.Program, Model: d.Agent.Model, How: "fresh"})
+					return err
 				}
 				return nil
 			}, func(err error) {
-				dialog.restoring = false
-				if err == nil {
-					follow := dialog.open && pageStateOf(p.App).rewinds[id] == dialog && p.App.Router.Path() == "/session/"+id
-					dialog.open = false
-					if nextID != "" {
-						p.App.Toast(nui.T("Restored and started a fresh session"))
-						if follow {
-							p.Go("/session/" + nextID)
-						}
-						return
-					}
-					p.App.Reload("session:" + id)
+				restoring.Set(false)
+				if err != nil {
+					return
+				}
+				follow := open.Peek() && app.Router.Path() == "/session/"+cv.id
+				open.Set(false)
+				if next == "" {
+					cv.reload()
+					return
+				}
+				app.Toast(nui.T("Restored and started a fresh session"))
+				if follow {
+					cv.p.Go("/session/" + next)
 				}
 			})
-		}
+		}))
 	})
-	if !dialog.open && dialog.cancel != nil {
-		dialog.cancel()
-	}
 }
 
-func rewindStats(added, deleted int) string {
-	return fmt.Sprintf("+%d / −%d", added, deleted)
+// rewindPreview is what going back to checkpoint n would change; nil from a
+// Hub that cannot say.
+func rewindPreview(pre *client.RewindPreview, name string, n int) {
+	if pre == nil {
+		ui.Text(nui.T("Put {0}'s files back to checkpoint {1}? Later changes stay in the history.", name, n))
+		nui.Faint(nui.T("Rewind preview requires a newer Hub."))
+		return
+	}
+	ui.Text(pre.Summary)
+	nui.Faint(nui.T("{0} files", len(pre.Files)) + "  " + rewindStats(pre.TotalAdded, pre.TotalDeleted))
+	for _, file := range pre.Files {
+		stats := rewindStats(file.Added, file.Deleted)
+		if file.Binary {
+			stats = nui.T("Binary")
+		}
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			nui.Faint(file.Status)
+			ui.Text(file.Path).Style(s.Font(nui.Mono), s.FontSize(nui.FSSm), s.Grow(1), s.MinWidth(0))
+			nui.Faint(stats)
+		})
+	}
+	if pre.Patch != "" {
+		nui.Scroll().Style(s.MaxHeight(260)).Children(func() { ui.Text(pre.Patch).Style(s.Font(nui.Mono), s.FontSize(nui.FSSm)) })
+	}
+	if pre.Truncated {
+		nui.Faint(nui.T("Diff preview is truncated."))
+	}
 }

@@ -3,15 +3,11 @@ package devices
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/client/sample"
-	"paddock/app/nui"
 	"paddock/app/nui/nuitest"
 )
 
@@ -46,42 +42,13 @@ func (r repeatPhones) Workspace(ctx context.Context) (*client.Workspace, error) 
 	return &cp, err
 }
 
-// Pictures for the devices fixes: DEVICES_SHOTS=dir DEVICES_PREFIX=5-x
-// go test ./nui/pages/devices -run TestPhonesShots.
+// Pictures of Devices › Phones: DEVICES_SHOTS=dir.
 func TestPhonesShots(t *testing.T) {
 	dir := os.Getenv("DEVICES_SHOTS")
-	if dir == "" {
-		t.Skip("DEVICES_SHOTS not set")
+	for name, src := range map[string]client.Source{"list": repeatPhones{Mock: sample.New(false)}, "folded": repeatPhones{Mock: sample.New(false), folded: true},
+		"joined": joinedSample{hubSample{Mock: sample.New(false)}}} {
+		_, tt := pairApp(t, src)
+		nuitest.Want(t, tt, "iPhone")
+		nuitest.Shot(t, tt, dir, "phones-"+name)
 	}
-	pre := os.Getenv("DEVICES_PREFIX")
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
-	defer func() { nui.SyncReads = false }()
-	shot := func(name string, src client.Source, hide bool) {
-		b := &pairBackend{SourceBackend: nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})}
-		defer b.Close()
-		a := nui.New(b, nui.Options{Start: "/devices?area=phones", Sync: true})
-		defer a.Close()
-		tt := ui.NewTester(a.View, 1440, 900)
-		for range 4 {
-			tt.Frame()
-		}
-		if hide {
-			if err := tt.Click("Hide the phone button in the top bar"); err != nil {
-				t.Fatal(err)
-			}
-			for range 4 {
-				time.Sleep(5 * time.Millisecond)
-				tt.Frame()
-			}
-		}
-		tt.SetScale(2)
-		tt.Frame()
-		nuitest.SavePNG(t, filepath.Join(dir, pre+"-"+name+".png"), tt.Image())
-	}
-	folded := os.Getenv("DEVICES_FOLDED") != ""
-	shot("list", repeatPhones{Mock: sample.New(false), folded: folded}, false)
-	shot("hidden", joinedSample{hubSample{Mock: sample.New(false)}}, true)
-	shot("shown", joinedSample{hubSample{Mock: sample.New(false)}}, false)
 }

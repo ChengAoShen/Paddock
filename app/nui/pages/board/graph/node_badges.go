@@ -1,45 +1,28 @@
 package graph
 
 import (
-	"github.com/egoist/mygo/ui"
 	"math"
+	"strconv"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
-	"strconv"
-	"strings"
-	"time"
 )
 
 // ── Small pieces ──
 
-// statusColor is a status word's dot color ("waiting", "running"…).
-func statusColor(k *nui.Tokens, st string) ui.Color {
-	switch st {
-	case "running", "starting":
-		return k.Green
-	case "waiting":
-		return k.Orange
-	case "error":
-		return k.Red
-	}
-	return k.Gray
-}
+// panelFS is the size of a pill in the side card, where nothing zooms.
+func panelFS() float32 { return nui.FSXs }
 
-// groupMark is a team's mark: the most urgent among its agents.
-func (g *gview) groupMark(gr *Group) nui.StateKind {
-	m := nui.MarkOfStatus(client.Status(gr.Status))
-	for _, a := range gr.Agents {
-		m = max(m, g.p.App.MarkOf(*a))
-	}
-	return m
-}
-
-// pill is a card's pill: one size from the small text, 1.8em high.
-func pill(c *ui.Context, text string, tone nui.Tone, fs float32) ui.Element {
-	k := nui.Tok(c)
+// pill is a card's pill: one size from the small text, h high.
+func pill(v pillVM, fs, h func() float32) ui.Element {
+	k := nui.Tok()
 	fg, bg := k.GrayFG, k.GrayBG
-	switch tone {
+	switch v.tone {
 	case nui.ToneOK:
 		fg, bg = k.GreenFG, k.GreenBG
 	case nui.ToneWarn:
@@ -51,410 +34,240 @@ func pill(c *ui.Context, text string, tone nui.Tone, fs float32) ui.Element {
 	case nui.ToneGold:
 		fg, bg = k.GoldFG, k.Gold.Alpha(.2)
 	}
-	return kit.Fill(ui.Row(c).Height(fs*1.8).Padding(0, fs*.65), bg, 999).Shrink(0).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, text).FontSize(fs).FontWeight(600).TextColor(fg).SingleLine()
+	e := kit.Fill(ui.Row().Style(style.Height(h), style.Padding(sides(fs, .65))), bg, 999).Style(style.NoShrink(true), style.Align(style.Center))
+	if v.tip != "" {
+		e.Tooltip(v.tip).Label(v.tip)
+	}
+	return e.Children(func() {
+		ui.Text(v.text).Style(style.FontSize(fs), style.FontWeight(600), style.TextColor(fg), style.SingleLine(true))
 	})
+}
+
+// sides is a padding of by times fs left and right, followed.
+func sides(fs func() float32, by float32) func() style.Edges {
+	return func() style.Edges { return style.Pad(0, fs()*by) }
+}
+
+// panelPill is a pill in the side card.
+func panelPill(text string, tone nui.Tone) ui.Element {
+	return pill(pillVM{text: text, tone: tone}, panelFS, times(panelFS, 1.8))
 }
 
 // pillH is the height of a card's pill: 1.8em, down to 1.45em while the
 // cards are tight (zoomed out towards the smallest size that shows their
-// three lines: layer), so that the lines still fit the card.
-func (g *gview) pillH(fs float32) float32 {
-	if g.tight {
-		return fs * (1.45 + .35*g.tightOf())
-	}
-	return fs * 1.8
-}
-
-// tightOf is how far the zoom is from midBelow (0) to tightBelow (1).
-func (g *gview) tightOf() float32 {
-	return min(1, max(0, (g.kq-midBelow)/(tightBelow-midBelow)))
-}
-
-// pill is a card's pill at the card's pill height.
-func (g *gview) pill(text string, tone nui.Tone, fs float32) ui.Element {
-	return pill(g.c, text, tone, fs).Height(g.pillH(fs))
-}
-
-// statePill is an agent's state (board.tsx StatePill).
-func (g *gview) statePill(a *client.Agent, fs float32) {
-	switch {
-	case a.Offline:
-		g.pill(nui.T("Offline"), nui.ToneWarn, fs)
-		return
-	case a.Shown() == client.StatusWaiting:
-		g.pill(nui.T("Waiting for approval"), nui.ToneWarn, fs)
-		return
-	case a.Role == client.RoleLead && a.Status == client.StatusRunning:
-		for _, x := range g.w.Agents {
-			if x.TaskID == a.TaskID && x.Role != client.RoleLead && x.Role != client.RoleSubagent && x.Status == client.StatusRunning {
-				g.pill(nui.T("Coordinating"), nui.ToneAccent, fs)
-				return
-			}
+// three lines), so that the lines still fit the card.
+func (g *gview) pillH(fs func() float32) func() float32 {
+	return func() float32 {
+		if g.tight() {
+			return fs() * (1.45 + .35*g.tightOf())
 		}
-	case a.Asleep:
-		g.pill(nui.AsleepText(*a), nui.ToneGray, fs) // as the sidebar and the conversation's head say, not "Stopped"
-		return
+		return fs() * 1.8
 	}
-	tone := nui.ToneGray
-	switch a.Status {
-	case client.StatusRunning, client.StatusStarting:
-		tone = nui.ToneOK
-	case client.StatusError:
-		tone = nui.ToneError
-	}
-	if a.Background {
-		g.pill(nui.T("Running in the background"), nui.ToneOK, fs)
-		return
-	}
-	g.pill(stateWord(string(a.Status)), tone, fs)
 }
 
-func (g *gview) statusTag(a *client.Agent, fs float32) {
-	if a.Planned {
-		g.pill(nui.T("Planned"), nui.ToneGray, fs)
-		return
-	}
-	if a.Draft {
-		g.pill(nui.T("Draft"), nui.ToneGray, fs)
-		return
-	}
-	if !g.machines.of(a).online {
-		g.pill(nui.T("Offline"), nui.ToneGray, fs)
-		return
-	}
-	if n := g.approvals[a.ID]; n > 0 {
-		if g.lod != LodFar && len(client.AttentionForSession(g.w, a.ID)) > 0 {
-			// The orange bubble over the card says it (bubble): not its
-			// count again in here (需要你处理 · 3 over a 3).
-			return
-		}
-		words := nui.T("Awaiting approval · {0}", n)
-		if g.tight {
-			// The count alone (the card's orange ring says what it
-			// counts): the name keeps its room on a small card.
-			g.pill(itoa(n), nui.ToneWarn, fs).Tooltip(words).Label(words)
-			return
-		}
-		g.pill(words, nui.ToneWarn, fs)
-		return
-	}
-	g.statePill(a, fs)
-}
-
-// bypass is the gold bypass mark, with a one-click revoke.
-func (g *gview) bypass(a *client.Agent, fs float32) {
-	c, k := g.c, g.k
-	tip := nui.T("Bypass: everything runs without asking")
-	if !a.ModeUntil.IsZero() {
-		if left := int(math.Round(time.Until(a.ModeUntil).Minutes())); left > 0 {
-			tip = nui.T("Bypass for {0} more min: everything runs without asking", left)
-		}
-	}
-	kit.Fill(ui.Row(c).Height(g.pillH(fs)).Padding(0, fs*.65).Gap(3), k.Gold.Alpha(.2), 999).
-		InsetShadow(0, 0, 0, 1, k.Gold.Alpha(.45)).Shrink(0).AlignItems(ui.Center).Tooltip(tip).Children(func() {
-		ui.Text(c, nui.Bypass()).FontSize(fs).FontWeight(600).TextColor(k.GoldFG).SingleLine()
-		if g.canFull {
-			x := ui.ButtonBase(c).Size(fs, fs).Center().TextColor(k.GoldFG).Label(nui.T("Revoke bypass")).Tooltip(nui.T("Revoke bypass"))
-			if x.Hovered() {
-				x.TextColor(k.RedFG)
-			}
-			x.Children(func() { nui.Icon(c, "xmark", fs*.8) })
-			if x.Clicked() {
-				g.act("revoke", a.ID)
-			}
+// pillOf is a card's pill v, followed.
+func (g *gview) pillOf(v func() pillVM, fs func() float32) {
+	ui.DynamicOn(v, func(v pillVM) {
+		if v.text != "" {
+			pill(v, fs, g.pillH(fs))
 		}
 	})
 }
 
-// markOf is a card's state mark; st is its status word (layer).
-func (g *gview) markOf(a *client.Agent, st string, off bool) nui.StateKind {
-	if off {
+// statePill is an agent's state (board.tsx StatePill).
+func (g *gview) statePill(a *client.Agent) pillVM {
+	switch {
+	case a.Offline:
+		return pillVM{text: nui.T("Offline"), tone: nui.ToneWarn}
+	case a.Shown() == client.StatusWaiting:
+		return pillVM{text: nui.T("Waiting for approval"), tone: nui.ToneWarn}
+	case a.Role == client.RoleLead && a.Status == client.StatusRunning:
+		for _, x := range g.w().Agents {
+			if x.TaskID == a.TaskID && x.Role != client.RoleLead && x.Role != client.RoleSubagent && x.Status == client.StatusRunning {
+				return pillVM{text: nui.T("Coordinating"), tone: nui.ToneAccent}
+			}
+		}
+	case a.Asleep:
+		return pillVM{text: nui.AsleepText(*a)} // as the sidebar and the conversation's head say, not "Stopped"
+	}
+	if a.Background {
+		return pillVM{text: nui.T("Running in the background"), tone: nui.ToneOK}
+	}
+	v := pillVM{text: stateWord(string(a.Status))}
+	switch a.Status {
+	case client.StatusRunning, client.StatusStarting:
+		v.tone = nui.ToneOK
+	case client.StatusError:
+		v.tone = nui.ToneError
+	}
+	return v
+}
+
+// waitingPill is how many approvals wait.
+func waitingPill(n int) pillVM {
+	return pillVM{text: nui.T("Awaiting approval · {0}", n), tone: nui.ToneWarn}
+}
+
+// statusTag is a card's pill.
+func (g *gview) statusTag(a *client.Agent) pillVM {
+	f := g.f()
+	switch n := f.approvals[a.ID]; {
+	case a.Planned:
+		return pillVM{text: nui.T("Planned")}
+	case a.Draft:
+		return pillVM{text: nui.T("Draft")}
+	case !f.machines.of(a).online:
+		return pillVM{text: nui.T("Offline")}
+	case len(f.attn[a.ID]) > 0:
+		// The orange notice says it, in the pill's place (notice).
+		return pillVM{}
+	case n > 0:
+		return waitingPill(n)
+	}
+	return g.statePill(a)
+}
+
+func bypassTip(a *client.Agent) string {
+	if !a.ModeUntil.IsZero() {
+		if left := int(math.Round(time.Until(a.ModeUntil).Minutes())); left > 0 {
+			return nui.T("Bypass for {0} more min: everything runs without asking", left)
+		}
+	}
+	return nui.T("Bypass: everything runs without asking")
+}
+
+// bypass is a card's gold bypass mark, with a one-click revoke.
+func (g *gview) bypass(id string, vm *ui.Memo[cardVM], fs func() float32) {
+	g.bypassMark(id, func() string { return vm.Get().bypass }, fs, g.pillH(fs))
+}
+
+// bypassMark is the bypass mark while tip, its tooltip, says something.
+func (g *gview) bypassMark(id string, tip func() string, fs, h func() float32) {
+	k := g.k
+	ui.Show(func() bool { return tip() != "" }, func() {
+		g.tip(kit.Fill(ui.Row().Style(style.Height(h), style.Padding(sides(fs, .65)), style.Gap(3)), k.Gold.Alpha(.2), 999).
+			Style(style.Shadow(style.BoxShadow{Spread: 1, Color: k.Gold.Alpha(.45), Inset: true}), style.NoShrink(true), style.Align(style.Center)), tip).Children(func() {
+			ui.Text(nui.Bypass()).Style(style.FontSize(fs), style.FontWeight(600), style.TextColor(k.GoldFG), style.SingleLine(true))
+			ui.Show(g.full, func() {
+				g.tip(ui.ButtonBase().Style(style.Width(fs), style.Height(fs), style.TextColor(k.GoldFG), style.Hover(style.TextColor(k.RedFG))).
+					Label(nui.T("Revoke bypass")), words(nui.T("Revoke bypass"))).
+					Children(func() { icon("xmark", times(fs, .8)) }).
+					OnClick(func() { g.act("revoke", id) })
+			})
+		})
+	})
+}
+
+// stateMark is a card's state mark.
+func stateMark(a *client.Agent, pend int, off, unread bool) nui.StateKind {
+	st := a.Status
+	switch {
+	case off:
 		return nui.MarkNone
+	case pend > 0:
+		st = client.StatusWaiting
+	case a.Background:
+		st = client.StatusRunning
+	case a.Asleep && st == client.StatusStopped:
+		st = client.StatusIdle
 	}
-	if a.Asleep && st == string(client.StatusStopped) {
-		st = string(client.StatusIdle)
-	}
-	m := nui.MarkOfStatus(client.Status(st))
-	if g.p.App.Unread(a.ID) {
+	m := nui.MarkOfStatus(st)
+	if unread {
 		m = max(m, nui.MarkUnread)
 	}
 	return m
 }
 
-// markDot is the vendor's mark with its state's mark at the corner.
-func (g *gview) markDot(a *client.Agent, size float32, st string, off bool) {
-	c, k := g.c, g.k
-	ui.Box(c).Size(size, size).Shrink(0).Children(func() {
-		nui.Mark(c, a.Icon, a.ProgramName, size)
-		m := g.markOf(a, st, off)
-		if m == nui.MarkNone {
-			return
-		}
-		d, rim := size*.34, 2/g.kq
-		kit.Fill(ui.Box(c).Absolute().Right(-size*.14).Bottom(-size*.14).Size(d+2*rim, d+2*rim), k.SegOn, d/2+rim).Center().
-			Children(func() { nui.StateMark(c, m, d) })
+// logo is the program's mark, as large as size says.
+func (g *gview) logo(vm *ui.Memo[cardVM], size func() float32) {
+	type who struct{ icon, name string }
+	scaled(size, 24, func() {
+		ui.DynamicOn(func() who { return who{vm.Get().icon, vm.Get().program} }, func(w who) { nui.Mark(w.icon, w.name, 24) })
 	})
 }
 
-func (g *gview) counts(gr *Group, fs float32) {
-	c, k := g.c, g.k
-	var run, wait, errs int
-	for _, a := range working(gr.Agents) {
-		switch {
-		case a.Shown() == client.StatusWaiting:
-			wait++
-		case a.Status == client.StatusError:
-			errs++
-		case a.Status == client.StatusRunning || a.Status == client.StatusStarting:
-			run++
-		}
-	}
-	if run+wait+errs == 0 {
-		return
-	}
-	ui.Row(c).Gap(fs * .6).Shrink(0).AlignItems(ui.Center).Children(func() {
-		for _, x := range []struct {
-			n   int
-			col ui.Color
-			tip string
-		}{{run, k.Green, "Running"}, {wait, k.Orange, "Waiting for approval"}, {errs, k.Red, "Error"}} {
-			if x.n == 0 {
-				continue
-			}
-			ui.Row(c).Gap(fs * .3).AlignItems(ui.Center).Tooltip(nui.T(x.tip)).Children(func() {
-				nui.Dot(c, x.col, fs*.6)
-				ui.Text(c, itoa(x.n)).FontSize(fs).TextColor(k.Text2).FontFeatures("tnum")
-			})
-		}
+// markDot is the program's mark with its state's mark at the corner.
+func (g *gview) markDot(vm *ui.Memo[cardVM], size func() float32) {
+	m := func() nui.StateKind { return vm.Get().mark }
+	ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true)).Children(func() {
+		g.logo(vm, size)
+		ui.Show(func() bool { return m() != nui.MarkNone }, func() {
+			side := func() float32 { return size()*.34 + 4/g.kq.Get() }
+			off := times(size, -.14)
+			kit.Fill(ui.Box().Style(style.Position(style.Absolute), style.Right(off), style.Bottom(off), style.Width(side), style.Height(side)), g.k.SegOn, 999).
+				Style(style.Align(style.Center), style.Justify(style.Center)).Children(func() { mark(m, times(size, .34)) })
+		})
 	})
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
 
 // name is an agent's name, or the field renaming it.
-func (g *gview) name(a *client.Agent, sub bool, fs float32, grow bool) {
-	c, k, s := g.c, g.k, g.s
-	if s.renaming == a.ID {
-		in := kit.Fill(ui.TextInput(c, &s.renameText).AutoFocus().FontSize(fs).FontWeight(600).Grow(1).MinWidth(0).Height(fs*1.6).
-			Padding(0, 6), k.FieldBG, 6).Border(1, k.Accent).Shadow(0, 0, 0, 3, k.AccentSoft).MaxLength(40).Label(nui.T("Rename"))
-		if in.Submitted() {
-			g.rename(a.ID, s.renameText)
-		} else if in.Shortcut(0, ui.KeyEscape) {
-			s.renaming = ""
-		} else if in.FocusLeft() {
-			g.rename(a.ID, s.renameText)
+func (g *gview) name(id string, vm *ui.Memo[cardVM], fs func() float32) {
+	k, s := g.k, g.s
+	ui.Show(func() bool { return s.renaming.Get() == id }, func() {
+		was := ""
+		if a := ui.Untrack(func() *client.Agent { return g.findAgent(id) }); a != nil {
+			was = a.Name
 		}
-		return
-	}
-	name := CardName(*a)
-	if sub {
-		name = clipName(a.Name)
-	} else if gr := g.s.L.GroupByKey["t:"+a.TaskID]; gr != nil && gr.Solo && gr.Title != "" && a.Role != client.RoleAdvisor {
-		// The card is the tree: it carries the task's title, not "Lead".
-		name = gr.Title
-	}
-	t := ui.Text(c, name).FontSize(fs).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1)
-	if grow {
-		t.Grow(1)
-	}
+		text := ui.NewSignal(was)
+		done := func() { g.rename(id, text.Peek()) }
+		in := ui.TextInput(text).MaxLength(40).OnSubmit(done)
+		kit.Fill(in.AutoFocus(), k.FieldBG, 6).Style(style.FontSize(fs), style.FontWeight(600), style.Grow(1), style.MinWidth(0), style.Height(times(fs, 1.6)), style.Padding(0, 6),
+			style.BorderWidth(1), style.BorderColor(k.Accent), style.Shadow(style.BoxShadow{Spread: 3, Color: k.AccentSoft})).
+			Label(nui.T("Rename")).OnShortcut(0, ui.KeyEscape, func() { s.renaming.Set("") }).OnFocusLeave(done)
+	}, func() {
+		ui.Text(func() string { return vm.Get().name }).Style(one, style.FontSize(fs), style.FontWeight(600), style.TextColor(k.Text), style.Shrink(1), style.Grow(1))
+	})
 }
 
-// summary is a folded tree: status, agents, pending approvals, cost.
-func (g *gview) summary(n *Node, isHit bool) {
-	c, k := g.c, g.k
-	gr := g.s.L.GroupByKey[n.Sum]
-	if gr == nil {
-		return
-	}
-	b := kit.Frost(c, ui.ButtonBase(c).Fill(), nui.RStrip).
-		InsetShadow(0, 1, 0, 0, k.GlassHighlight).Column().AlignItems(ui.Stretch).Justify(ui.Start).Tooltip(nui.T("Expand the tree"))
-	if b.Hovered() {
-		b.Shadow(0, 8, 32, 0, k.GlassShadow).Shadow(0, 0, 0, 3, k.AccentGlow)
-	} else {
-		b.Shadow(0, 2, 12, 0, k.AccentGlow)
-	}
-	if gr.Status == "waiting" || isHit {
-		col := k.Orange
-		if isHit {
-			col = k.Accent
-		}
-		b.DrawOver(func(p *ui.Painter, r ui.Rect) { ring(p, r, 3, nui.RStrip+3, 2, col) })
-	}
-	var recent time.Time
-	for _, a := range gr.Agents {
-		if a.Updated.After(recent) {
-			recent = a.Updated
-		}
-	}
-	tName, tSm, tXs := g.fz(11, 14, 17), g.fz(11, 12, 14), g.fz(11, 11, 13)
-	px, py := min(14, 14/g.kq), min(12, 12/g.kq)
-	gap := float32(6)
-	b.Children(func() {
-		g.tight = g.lod == LodNormal && g.kq < tightBelow // as a card's (layer)
-		defer func() { g.tight = false }()
-		if g.tight {
-			t := g.tightOf()
-			py, gap = 7+5*t, 2+4*t
-		}
-		if g.lod <= LodMid {
-			pad := float32(6)
-			if g.lod == LodMid {
-				pad = px
+// histCount is how many sessions held the place before (hand-off history,
+// history.go), a small mark beside the name; nothing when none.
+func (g *gview) histCount(vm *ui.Memo[cardVM], fs func() float32) {
+	ui.Show(func() bool { return vm.Get().history > 0 }, func() {
+		g.tip(ui.Row().Style(style.Gap(times(fs, .3)), style.Align(style.Center), style.NoShrink(true)), func() string {
+			return nui.T("{0} earlier sessions in this place", vm.Get().history)
+		}).Children(func() {
+			icon("arrow.uturn.backward", fs, g.k.Text3)
+			ui.Text(func() string { return itoa(vm.Get().history) }).Style(style.FontSize(fs), style.TextColor(g.k.Text3), style.FontFeatures("tnum"))
+		})
+	})
+}
+
+// notice says on a card what needs the person, at the end of its first
+// line, in the state's place; where small says the card is, it is the
+// number alone, so that the name keeps its room. h is its height. It opens the item, or the
+// side card when several wait.
+func (g *gview) notice(id string, vm *ui.Memo[cardVM], fs, h func() float32, small func() bool) {
+	k, s := g.k, g.s
+	label := func() string { return vm.Get().notice }
+	ui.Show(func() bool { return label() != "" }, func() {
+		words := func() string {
+			switch n := vm.Get().needs; {
+			case small():
+				return itoa(n)
+			case n > 1:
+				return nui.T("Needs you") + " · " + itoa(n)
 			}
-			ui.Row(c).Fill().Padding(py, pad).Gap(tName * .55).AlignItems(ui.Center).Opacity(g.lodIn).Children(func() {
-				nui.StateMark(c, g.groupMark(gr), tName*.55)
-				ui.Text(c, gr.Title).FontSize(tName).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1).Grow(1)
-				if g.lod == LodMid {
-					g.counts(gr, tSm)
-				}
-			})
-			return
+			return label()
 		}
-		ui.Column(c).Fill().Padding(py, px).Gap(gap).Opacity(g.lodIn).Children(func() {
-			ui.Row(c).Gap(tName * .55).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				nui.StateMark(c, g.groupMark(gr), tName*.55)
-				ui.Text(c, gr.Title).FontSize(tName).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Grow(1).Shrink(1)
-				g.wfBadge(gr.TaskID, tSm)
-			})
-			ui.Row(c).Children(func() {
-				if gr.Approvals > 0 {
-					g.pill(nui.T("Awaiting approval · {0}", gr.Approvals), nui.ToneWarn, tSm)
-				} else {
-					tone := nui.ToneGray
-					switch gr.Status {
-					case "running":
-						tone = nui.ToneOK
-					case "waiting":
-						tone = nui.ToneWarn
-					case "error":
-						tone = nui.ToneError
+		g.tip(kit.Fill(ui.ButtonBase().Style(style.Height(h), style.MinWidth(h), style.Padding(sides(fs, .55)), style.NoShrink(true)), k.Orange, 999).
+			Style(style.TextColor(style.RGB(255, 255, 255))).Label(label), label).
+			Children(func() {
+				ui.Text(words).Style(style.FontSize(fs), style.FontWeight(700), style.SingleLine(true), style.FontFeatures("tnum"))
+			}).
+			OnClick(func() {
+				if items := g.f().attn[id]; len(items) == 1 {
+					if path := nui.AttentionPath(items[0]); path != "" {
+						g.p.Go(path)
+						return
 					}
-					g.pill(stateWord(gr.Status), tone, tSm)
+				}
+				s.lastInput = g.now()
+				s.selected.Set(id)
+				if g.p.Phone {
+					s.sheet.Set(id)
 				}
 			})
-			parts := []string{nui.AgentsText(started(gr.Agents)), money(gr.Cost)}
-			if t := nui.AgoText(recent); t != "" {
-				parts = append(parts, t)
-			}
-			ui.Text(c, strings.Join(parts, " · ")).FontSize(tXs).TextColor(k.Text3).SingleLine()
-		})
-	})
-	if b.Clicked() {
-		setFold(g.p.App, "g:"+baseKey(gr.Key), true)
-	}
-}
-
-// wfBadge marks a tree run by a workflow (its kind's icon).
-func (g *gview) wfBadge(taskID string, fs float32) {
-	if taskID == "" {
-		return
-	}
-	for _, t := range g.w.Tasks {
-		if t.ID == taskID && len(t.Badges) > 0 {
-			k := g.k
-			kit.Well(g.c, ui.Row(g.c).Gap(3).Height(g.pillH(fs)).Padding(0, fs*.5), 999).AlignItems(ui.Center).Shrink(0).Children(func() {
-				for _, b := range t.Badges {
-					nui.Icon(g.c, badgeIcon(b), fs).TextColor(k.Text2)
-				}
-			})
-			return
-		}
-	}
-}
-
-func badgeIcon(b string) string {
-	switch b {
-	case "loop":
-		return "loop"
-	case "trigger":
-		return "bolt"
-	case "watch":
-		return "eye"
-	}
-	return "schedule"
-}
-
-var regionIcons = map[GroupBy]string{ByProject: "folder", ByDevice: "cpu", ByVendor: "sparkle", ByStatus: "list.bullet"}
-
-func regionIcon(a *nui.App) string {
-	if i, ok := regionIcons[CurrentPrefs(a).GroupBy]; ok {
-		return i
-	}
-	return "folder"
-}
-
-// strip is a folded region: one title strip.
-func (g *gview) strip(n *Node) {
-	c, k := g.c, g.k
-	gr := g.s.L.GroupByKey[n.Sum]
-	if gr == nil {
-		return
-	}
-	fs := g.fz(11, nui.FS, 17)
-	b := nui.Glass(c, ui.ButtonBase(c).Fill().Padding(0, 16).Gap(8).Radius(nui.RStrip).Justify(ui.Start).AlignItems(ui.Center)).
-		Tooltip(nui.T("Expand the region"))
-	if b.Hovered() {
-		b.Shadow(0, 0, 0, 3, k.AccentGlow)
-	}
-	b.Children(func() {
-		nui.Icon(c, "chevron.right", fs*.9).TextColor(k.Text3)
-		nui.Icon(c, regionIcon(g.p.App), fs*1.05).TextColor(k.Text3)
-		ui.Text(c, gr.Title).FontSize(fs).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1)
-		ui.Text(c, nui.AgentsText(started(gr.Agents))).FontSize(fs).TextColor(k.Text3).SingleLine().Shrink(0)
-		g.counts(gr, fs*.92)
-		ui.Box(c).Grow(1)
-		if gr.Cost > 0 {
-			ui.Text(c, money(gr.Cost)).FontSize(fs).TextColor(k.Text3).FontFeatures("tnum").Shrink(0)
-		}
-	})
-	if b.Clicked() {
-		setFold(g.p.App, "g:"+gr.Key, true)
-	}
-}
-
-// wfCard is a schedule or trigger with no run now.
-func (g *gview) wfCard(n *Node) {
-	c, k := g.c, g.k
-	var f *client.WorkflowInfo
-	for i := range g.w.Workflows {
-		if g.w.Workflows[i].ID == n.Wf {
-			f = &g.w.Workflows[i]
-		}
-	}
-	if f == nil {
-		return
-	}
-	tName, tSm := g.fz(11, 14, 17), g.fz(11, 12, 14)
-	tLogo := min(80, g.fz(14, 24, 24))
-	card := kit.Fill(ui.Column(c).Fill(), k.FrostBG, nui.RStrip).Border(1, k.Dash).BorderStyle(ui.BorderDashed).
-		InsetShadow(0, 1, 0, 0, k.GlassHighlight).Tooltip(f.Title)
-	icon := "schedule"
-	if len(f.Badges) > 0 {
-		icon = badgeIcon(f.Badges[0])
-	}
-	card.Children(func() {
-		if g.lod == LodFar {
-			ui.Box(c).Fill().Center().Children(func() { nui.Icon(c, icon, tLogo).TextColor(k.Text3) })
-			return
-		}
-		ui.Column(c).Fill().Padding(min(12, 12/g.kq), min(14, 14/g.kq)).Gap(8).Justify(ui.Center).Children(func() {
-			ui.Row(c).Gap(tName * .55).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				nui.Icon(c, icon, tName*1.15).TextColor(k.Text3)
-				ui.Text(c, f.Title).FontSize(tName).FontWeight(600).TextColor(k.Text).SingleLine().MinWidth(0).Shrink(1)
-			})
-			if g.lod >= LodNormal {
-				var parts []string
-				if f.Cron != "" {
-					parts = append(parts, f.Cron)
-				}
-				if f.Paused {
-					parts = append(parts, nui.T("Paused"))
-				}
-				if len(parts) > 0 {
-					ui.Text(c, strings.Join(parts, " · ")).FontSize(tSm).TextColor(k.Text2).SingleLine()
-				}
-			}
-		})
 	})
 }

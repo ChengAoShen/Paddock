@@ -3,10 +3,12 @@ package plan
 import (
 	"cmp"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/kit"
 )
 
 // 交给谁: a plan goes to a new agent each time, or to an agent that is
@@ -27,8 +29,8 @@ type target struct {
 }
 
 // newTarget is the picker for session ("" a new agent).
-func newTarget(w *client.Workspace, session string) *target {
-	t := &target{to: toNew}
+func newTarget(w *client.Workspace, session string) target {
+	t := target{to: toNew}
 	if session == "" {
 		return t
 	}
@@ -73,86 +75,103 @@ func targetName(w *client.Workspace, session string) (name, logo string, gone bo
 	return agentLabel(w, *a), a.Icon, false
 }
 
+// who is 交给谁 of a form: what is picked, and the agent saved ("" a new
+// one).
+type who struct {
+	target
+	session string
+}
+
 // whoFields are 交给谁: the choice, then (an agent that is there) the
-// project, task and member. *session is what is saved ("" a new agent).
-func whoFields(c *ui.Context, p *nui.Page, w *client.Workspace, t *target, session *string) {
-	nui.SectLabel(c, nui.T("Who does it"))
-	was := t.to
-	segOf(p)(c.Key("to"), &t.to, nui.Opts(toNew, nui.T("A new agent"), toExisting, nui.T("An agent that is there")))
-	if t.to == toNew {
-		if was != toNew {
-			*session = ""
-		}
-		return
+// project, task and member.
+func (p *page) whoFields(get func() who, set func(who), off func() bool) {
+	// change sets part of it: what is under a choice is chosen again.
+	change := func(fn func(x *who)) {
+		x := get()
+		fn(&x)
+		set(x)
 	}
-	var projects []nui.Option
-	for _, pr := range w.Projects {
-		projects = append(projects, nui.Option{Value: pr.ID, Label: cmp.Or(pr.Name, pr.ID)})
-	}
-	nui.FieldRow(c, nui.T("Project"), func() {
-		pr := t.project
-		nui.Dropdown(c.Key("tproject"), &pr, projects, nui.DropdownOpts{Placeholder: nui.T("Choose a project")})
-		if pr != t.project {
-			t.project, t.task, *session = pr, "", ""
-		}
-	})
-	var tasks []nui.Option
-	for _, tk := range w.Tasks {
-		if t.project == "" || tk.ProjectID == t.project {
-			tasks = append(tasks, nui.Option{Value: tk.ID, Label: cmp.Or(tk.Title, tk.ID)})
-		}
-	}
-	nui.FieldRow(c, nui.T("Task"), func() {
-		tk := t.task
-		nui.Dropdown(c.Key("ttask"), &tk, tasks, nui.DropdownOpts{Placeholder: nui.T("Choose a task")})
-		if tk != t.task {
-			t.task, *session = tk, ""
-		}
-	})
-	var members []nui.Option
-	for _, a := range w.Agents {
-		if a.Role == client.RoleSubagent || a.TaskID != t.task || t.task == "" {
-			continue
-		}
-		members = append(members, nui.Option{Value: a.ID, Label: agentLabel(w, a), Logo: a.Icon, Hint: a.ProgramName})
-	}
-	nui.FieldRow(c, nui.T("Agent"), func() {
-		ph := nui.T("Choose an agent")
-		if *session != "" && agentByID(w, *session) == nil {
-			ph = nui.T("The target agent no longer exists")
-		}
-		nui.Dropdown(c.Key("tmember"), session, members, nui.DropdownOpts{Placeholder: ph})
+	nui.SectLabel(nui.T("Who does it"))
+	p.seg()(func() string { return get().to }, nui.Opts(toNew, nui.T("A new agent"), toExisting, nui.T("An agent that is there")), func(v string) {
+		change(func(x *who) { x.to, x.session = v, "" })
+	}).Disabled(off)
+	ui.Show(func() bool { return get().to == toExisting }, func() {
+		nui.FieldRow(nui.T("Project"), func() {
+			nui.Dropdown(func() string { return get().project }, func() []nui.Option {
+				var out []nui.Option
+				for _, pr := range p.Workspace().Projects {
+					out = append(out, nui.Option{Value: pr.ID, Label: cmp.Or(pr.Name, pr.ID)})
+				}
+				return out
+			}, nui.DropdownOpts{Placeholder: nui.T("Choose a project")}, func(v string) {
+				change(func(x *who) { x.project, x.task, x.session = v, "", "" })
+			}).Disabled(off)
+		})
+		nui.FieldRow(nui.T("Task"), func() {
+			nui.Dropdown(func() string { return get().task }, func() []nui.Option {
+				var out []nui.Option
+				for _, tk := range p.Workspace().Tasks {
+					if x := get().project; x == "" || tk.ProjectID == x {
+						out = append(out, nui.Option{Value: tk.ID, Label: cmp.Or(tk.Title, tk.ID)})
+					}
+				}
+				return out
+			}, nui.DropdownOpts{Placeholder: nui.T("Choose a task")}, func(v string) {
+				change(func(x *who) { x.task, x.session = v, "" })
+			}).Disabled(off)
+		})
+		nui.FieldRow(nui.T("Agent"), func() {
+			gone := func() bool { x := get().session; return x != "" && agentByID(p.Workspace(), x) == nil }
+			ui.DynamicOn(gone, func(gone bool) {
+				ph := nui.T("Choose an agent")
+				if gone {
+					ph = nui.T("The target agent no longer exists")
+				}
+				nui.Dropdown(func() string { return get().session }, func() []nui.Option {
+					task := get().task
+					return agentOptions(p.Workspace(), func(a client.Agent) bool { return task != "" && a.TaskID == task })
+				}, nui.DropdownOpts{Placeholder: ph}, func(v string) { change(func(x *who) { x.session = v }) }).Disabled(off)
+			})
+		})
 	})
 }
 
-// targetLine is a plan row's "→ name" (red when the agent is gone).
-func targetLine(c *ui.Context, w *client.Workspace, session string) {
-	name, logo, gone := targetName(w, session)
+// agentOptions are the agents that are there (not sub-agents) that fit.
+func agentOptions(w *client.Workspace, fits func(client.Agent) bool) []nui.Option {
+	var opts []nui.Option
+	for _, a := range w.Agents {
+		if a.Role != client.RoleSubagent && fits(a) {
+			opts = append(opts, nui.Option{Value: a.ID, Label: agentLabel(w, a), Logo: a.Icon, Hint: a.ProgramName})
+		}
+	}
+	return opts
+}
+
+// targetLine is an event's "→ name" (red when the agent is gone).
+func targetLine(w *client.Workspace, session string) {
 	if session == "" {
 		return
 	}
-	k := nui.Tok(c)
-	ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
+	name, logo, gone := targetName(w, session)
+	k := nui.Tok()
+	small := s.FontSize(nui.FSXs)
+	ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 		if gone {
-			ui.Text(c, nui.T("The target agent no longer exists")).FontSize(nui.FSXs).TextColor(k.RedFG)
+			ui.Text(nui.T("The target agent no longer exists")).Style(small, s.TextColor(k.RedFG))
 			return
 		}
-		ui.Text(c, "→").FontSize(nui.FSXs).TextColor(k.Text2)
+		ui.Text("→").Style(small, s.TextColor(k.Text2))
 		if logo != "" {
-			nui.Logo(c, logo, name, 12)
+			nui.Logo(logo, name, 12)
 		}
-		ui.Text(c, name).FontSize(nui.FSXs).TextColor(k.Text2).MaxLines(1)
+		ui.Text(name).Style(small, s.TextColor(k.Text2), s.MaxLines(1))
 	})
 }
 
-// target makes a new plan's drawer go to session: the rule's and the
-// event's 交给谁 (project, task, member) picked.
-func (d *drawer) target(w *client.Workspace, session string) {
-	t := newTarget(w, session)
-	d.rule.who, d.rule.where, d.rule.r.Where.Place = t, "place", session
-	ev := newTarget(w, session)
-	d.ev.who, d.ev.event.SessionID = ev, session
-	if t.project != "" {
-		d.ev.event.ProjectID = t.project
+// seg is the segmented control here: across the width on a phone.
+func (p *page) seg() func(func() string, []nui.Option, func(string)) ui.Element {
+	if p.Phone {
+		return kit.SegmentedFull[func() string]
 	}
+	return kit.Segmented[func() string]
 }

@@ -2,6 +2,7 @@ package nui
 
 import (
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -56,12 +57,12 @@ var gesture struct {
 // fingers touch again after a fling's momentum. Its axis is the way its
 // first gestureSet DIPs went, more sideways than down; until then, the
 // way it went so far.
-func sidewaysGesture(ev ui.InputEvent) bool {
+func sidewaysGesture(ev ui.ScrollEvent, now time.Time) bool {
 	g := &gesture
-	if ev.Time.Sub(g.at) > gestureGap || ev.Time.Before(g.at) || g.momentum && !ev.Momentum {
+	if now.Sub(g.at) > gestureGap || now.Before(g.at) || g.momentum && !ev.Momentum {
 		g.ax, g.ay = 0, 0
 	}
-	g.at, g.momentum = ev.Time, ev.Momentum
+	g.at, g.momentum = now, ev.Momentum
 	if g.ax+g.ay < gestureSet {
 		dx, dy := absf(ev.DX), absf(ev.DY)
 		if shiftedWheel(ev) {
@@ -76,7 +77,7 @@ func sidewaysGesture(ev ui.InputEvent) bool {
 // shiftedWheel tells a scroll with Shift that goes only down, which the
 // toolkit turns sideways for the scroll containers (a mouse's wheel with
 // Shift): handlers leave it to them, so that its notches glide.
-func shiftedWheel(ev ui.InputEvent) bool { return ev.Mods&ui.Shift != 0 && ev.DX == 0 }
+func shiftedWheel(ev ui.ScrollEvent) bool { return ev.Mods&ui.Shift != 0 && ev.DX == 0 }
 
 // touchOS: a finger's pan already keeps to the axis it started on (the
 // toolkit locks it), with its rubber band; a gesture down is left to it.
@@ -95,14 +96,14 @@ var down struct {
 	claimed bool
 }
 
-func noteDown(ev ui.InputEvent, claimed bool) {
-	down.dx, down.dy, down.at, down.claimed = ev.DX, ev.DY, time.Now(), claimed
+func noteDown(ev ui.ScrollEvent, now time.Time, claimed bool) {
+	down.dx, down.dy, down.at, down.claimed = ev.DX, ev.DY, now, claimed
 }
 
 // downNote reports what the handlers found for ev: whether they marked or
 // claimed it.
-func downNote(ev ui.InputEvent) (marked, claimed bool) {
-	if down.at.IsZero() || down.dx != ev.DX || down.dy != ev.DY || time.Since(down.at) > 50*time.Millisecond {
+func downNote(ev ui.ScrollEvent, now time.Time) (marked, claimed bool) {
+	if down.at.IsZero() || down.dx != ev.DX || down.dy != ev.DY || now.Sub(down.at) > 50*time.Millisecond {
 		return false, false
 	}
 	return !down.claimed, down.claimed
@@ -111,78 +112,83 @@ func downNote(ev ui.InputEvent) (marked, claimed bool) {
 func clearDown() { down.at = time.Time{} }
 
 // blocks are the code blocks and tables of Markdown that scroll sideways
-// (sidewaysBlock), where the frame built at that time laid them out.
-var blocks struct {
-	at   time.Time
-	list []block
-}
+// (sidewaysBlock) and are mounted now, in every window.
+var blocks []block
 
 type block struct {
-	s *ui.ScrollState
-	r ui.Rect
+	c  *ui.Context
+	s  *ui.ScrollState
+	el ui.Element
 }
 
 // sidewaysBlock has sc, a code block's or a table's container that scrolls
 // sideways, keep its place in a ScrollState of its own, which the scroll
 // view around it (Vertical) moves; it has no handler (see above).
-func sidewaysBlock(c *ui.Context, sc ui.Element) ui.Element {
-	s := ui.Local(sc, "nui.block", func() ui.ScrollState { return ui.ScrollState{} })
+func sidewaysBlock(sc ui.Element) ui.Element {
+	s := ui.NewScrollState()
 	sc.TrackScroll(s)
-	if now := c.Now(); !now.Equal(blocks.at) {
-		blocks.at, blocks.list = now, blocks.list[:0]
-	}
-	blocks.list = append(blocks.list, block{s, sc.LayoutBounds()})
+	blocks = append(blocks, block{ui.Current(), s, sc})
+	ui.OnCleanup(func() {
+		blocks = slices.DeleteFunc(blocks, func(b block) bool { return b.s == s })
+	})
 	return sc
 }
 
 // blockAt is the block at (x, y) in the window, nil where there is none.
-func blockAt(x, y float32) *ui.ScrollState {
-	for i := len(blocks.list) - 1; i >= 0; i-- {
-		b := blocks.list[i]
-		if x >= b.r.X && x < b.r.X+b.r.W && y >= b.r.Y && y < b.r.Y+b.r.H {
+func blockAt(c *ui.Context, x, y float32) *ui.ScrollState {
+	for _, b := range slices.Backward(blocks) {
+		at := b.el.LayoutBounds()
+		if b.c == c && b.el.Shown().Contains(ui.Point{X: x - at.X, Y: y - at.Y}) {
 			return b.s
 		}
 	}
 	return nil
 }
 
-// Vertical has sc, a scroll view (ui.Scroll, a ui.List, a text area),
-// keep its place in s (in a place of its own when s is nil) and route the
-// scrolls over it by their gesture's axis: a sideways gesture moves the
-// block under the pointer (sidewaysBlock); a gesture down's event that
-// something sideways under the pointer would take moves the view, while
-// it can. Every other scroll goes on as without it.
-func Vertical(sc ui.Element, s *ui.ScrollState) ui.Element {
+// Vertical has sc, a ui.ScrollView, keep its place
+// in s (in a place of its own when s is nil) and route the scrolls over it
+// by their gesture's axis: a sideways gesture moves the block under the
+// pointer (sidewaysBlock); a gesture down's event that something sideways
+// under the pointer would take moves the view, while it can. Every other
+// scroll goes on as without it. What scrolls itself, a ui.List or a text
+// area, takes VerticalIn: a handler of its own would be in place of its
+// scrolling.
+func Vertical(sc ui.Element, s *ui.ScrollState) ui.Element { return VerticalIn(sc, sc, s) }
+
+// VerticalIn is Vertical for sc, a ui.List or a text area, by a handler on
+// box, an element around it, which hears a scroll before sc does.
+func VerticalIn(box, sc ui.Element, s *ui.ScrollState) ui.Element {
 	if s == nil {
-		s = ui.Local(sc, "nui.vertical", func() ui.ScrollState { return ui.ScrollState{} })
+		s = ui.NewScrollState()
 	}
+	c := ui.Current()
 	sc.TrackScroll(s)
-	at := sc.LayoutBounds()
-	sc.HandleInput(func(ev ui.InputEvent) bool {
-		if ev.Kind != ui.InputScroll || shiftedWheel(ev) {
+	return box.OnScroll(func(ev ui.ScrollEvent) bool {
+		if shiftedWheel(ev) {
 			return false
 		}
-		b := blockAt(at.X+ev.X, at.Y+ev.Y)
-		if sidewaysGesture(ev) {
-			return b != nil && moveBy(&b.X, b.MaxX, ev.DX)
+		now := c.Now()
+		x, y := box.LocalToWindow(ev.X, ev.Y)
+		b := blockAt(c, x, y)
+		if sidewaysGesture(ev, now) {
+			return b != nil && moveX(b, ev.DX)
 		}
 		if ev.DX == 0 || touchOS {
 			return false // the toolkit moves it down, or a finger's pan
 		}
-		if marked, _ := downNote(ev); !marked && (b == nil || !canMove(b.X, b.MaxX, ev.DX)) {
-			if canMove(s.Y, s.MaxY, ev.DY) {
-				noteDown(ev, true) // the toolkit moves this view, or one in it
+		if marked, _ := downNote(ev, now); !marked && (b == nil || !canMove(b.X(), b.MaxX(), ev.DX)) {
+			if canMove(s.Y(), s.MaxY(), ev.DY) {
+				noteDown(ev, now, true) // the toolkit moves this view, or one in it
 			}
 			return false
 		}
-		if moveBy(&s.Y, s.MaxY, ev.DY) {
+		if moveY(s, ev.DY) {
 			clearDown()
 			return true
 		}
-		noteDown(ev, false) // for a view around this one
+		noteDown(ev, now, false) // for a view around this one
 		return false
 	})
-	return sc
 }
 
 // Leftover is the window's handler of the scrolls nothing inside took: it
@@ -191,16 +197,17 @@ func Vertical(sc ui.Element, s *ui.ScrollState) ui.Element {
 // side buttons, the toolbar's arrows and ⌘[ ⌘] still go), any more
 // sideways than down that no scroll view claimed, and a gesture down's
 // event that only something sideways would have taken.
-func Leftover(ev ui.InputEvent) bool {
-	if ev.Kind != ui.InputScroll || shiftedWheel(ev) {
+func Leftover(ev ui.ScrollEvent) bool {
+	if shiftedWheel(ev) {
 		return false
 	}
-	marked, claimed := downNote(ev)
+	now := ui.Current().Now()
+	marked, claimed := downNote(ev, now)
 	clearDown()
 	switch {
 	case marked:
 		return true
-	case sidewaysGesture(ev):
+	case sidewaysGesture(ev, now):
 		return true
 	case claimed:
 		return false
@@ -208,15 +215,23 @@ func Leftover(ev ui.InputEvent) bool {
 	return absf(ev.DX) > absf(ev.DY)
 }
 
-// moveBy moves *v by d within 0 and end, and reports whether it moved.
-func moveBy(v *float32, end, d float32) bool {
-	n := min(max(*v+d, 0), end)
-	if n == *v {
+// moveX and moveY move s by d within its content, and report whether it
+// moved.
+func moveX(s *ui.ScrollState, d float32) bool {
+	if !canMove(s.X(), s.MaxX(), d) {
 		return false
 	}
-	*v = n
+	s.ScrollTo(min(max(s.X()+d, 0), s.MaxX()), s.Y())
+	return true
+}
+
+func moveY(s *ui.ScrollState, d float32) bool {
+	if !canMove(s.Y(), s.MaxY(), d) {
+		return false
+	}
+	s.ScrollTo(s.X(), min(max(s.Y()+d, 0), s.MaxY()))
 	return true
 }
 
 // canMove reports whether v would move by d within 0 and end.
-func canMove(v, end, d float32) bool { return moveBy(&v, end, d) }
+func canMove(v, end, d float32) bool { return min(max(v+d, 0), end) != v }

@@ -3,6 +3,7 @@ package nui
 import (
 	"net/url"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"paddock/app/client"
 )
@@ -44,16 +45,15 @@ func AttentionPath(item client.AttentionItem) string {
 	return ""
 }
 
-func AttentionRow(c *ui.Context, p *Page, item client.AttentionItem) {
+func AttentionRow(p *Page, item client.AttentionItem) {
 	label := AttentionLabel(item) + " · " + item.Title
 	path := AttentionPath(item)
-	button := ui.ButtonBase(c.Key(item.ID)).MinWidth(0).FillWidth().MinHeight(32).
-		Padding(5, 8).Justify(ui.Start).Radius(RTile).Background(Tok(c).OrangeBG).
+	button := ui.ButtonBase().Key(item.ID).Style(s.MinWidth(0), s.Width(s.Fill), s.MinHeight(32), s.Padding(5, 8), s.Justify(s.Start), s.Radius(RTile), s.Background(Tok().OrangeBG)).
 		Label(label).Tooltip(item.Detail).Disabled(path == "")
 	button.Children(func() {
-		ui.Text(c, label).FontSize(FSXs).TextColor(Tok(c).OrangeFG).MaxLines(2)
+		ui.Text(label).Style(s.FontSize(FSXs), s.TextColor(Tok().OrangeFG), s.MaxLines(2))
 	})
-	if button.Clicked() {
+	button.OnClick(func() {
 		p.Go(path)
-	}
+	})
 }

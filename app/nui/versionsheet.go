@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -15,18 +16,37 @@ import (
 // branch into the lead's and archives the other versions' folders; their
 // branches and conversations stay (internal/team versions.go).
 
-// versionsSheet is the open compare sheet of one team.
-type versionsSheet struct {
-	open        bool
-	team, title string
-	busy        bool
-	err, done   string
-}
-
 // OpenVersions opens the compare sheet of a versions team.
 func (a *App) OpenVersions(team, title string) {
-	a.versions = versionsSheet{open: true, team: team, title: title}
 	a.Reload(versionsKey(team))
+	a.OpenDialog(func(open *ui.Signal[bool]) {
+		k := Tok()
+		act, kept := NewAction(a), ui.NewSignal("")
+		d := Load(a, versionsKey(team), worktreeAPI(func(ctx context.Context, api client.ProjectWorktreeAPI) (client.VersionsState, error) {
+			return api.Versions(ctx, team)
+		}))
+		Modal(open, T("Compare versions")+" · "+title, 860, func(done func()) {
+			ui.Column().Style(style.Gap(12)).Children(func() {
+				LoadedView(d, func() {
+					into := func() string { return d.Value().LeadBranch }
+					ui.Show(func() bool { return into() != "" }, func() {
+						ui.Text(func() string { return T("Keeping one merges it into {0}", into()) }).Style(style.FontSize(FSXs), style.TextColor(k.Text3)).
+							Tooltip(T("The other versions' folders are archived; their branches and conversations stay."))
+					})
+					ui.Row().Style(style.Gap(10), style.Align(style.Stretch), style.Wrap(true)).Children(func() {
+						ui.For(func() []client.Version { return d.Value().Versions }, func(v client.Version) string { return v.Session }, func(v client.Version) {
+							versionColumn(v, act.Busy, func() {
+								done()
+								a.Go("/session/" + v.Session)
+							}, func() { a.keepVersion(team, v, act, kept) })
+						})
+					})
+				})
+				shownText(kept.Get, func() ui.Element { return Note(kept) })
+				act.ErrorLine()
+			})
+		}, nil, Busy(act.Busy))
+	})
 }
 
 func versionsKey(team string) string { return "versions:" + team }
@@ -63,128 +83,73 @@ func KeepText(r client.KeepResult, name string) string {
 	return s
 }
 
-func (a *App) versionsOverlay(c *ui.Context) {
-	s := &a.versions
-	if !s.open {
-		return
-	}
-	k := Tok(c)
-	team := s.team
-	d := Load(a, versionsKey(team), func(ctx context.Context, src client.Source) (client.VersionsState, error) {
-		api, ok := src.(client.ProjectWorktreeAPI)
-		if !ok {
-			return client.VersionsState{}, client.ErrUnsupported
-		}
-		return api.Versions(ctx, team)
-	})
-	SheetDialog(c, &s.open, T("Compare versions")+" · "+s.title, 860, func() {
-		ui.Column(c).Gap(12).Children(func() {
-			switch {
-			case !d.Ready:
-				Loading(c)
-				return
-			case d.Err != nil:
-				ErrorText(c, ErrText(d.Err))
-				return
-			}
-			if d.Value.LeadBranch != "" {
-				ui.Text(c, T("Keeping one merges it into {0}", d.Value.LeadBranch)).FontSize(FSXs).TextColor(k.Text3).
-					Tooltip(T("The other versions' folders are archived; their branches and conversations stay."))
-			}
-			ui.Row(c).Gap(10).AlignItems(ui.Stretch).Wrap().Children(func() {
-				for _, v := range d.Value.Versions {
-					a.versionColumn(c, k, s, d.Value, v)
-				}
-			})
-			if s.done != "" {
-				ui.Text(c, s.done).FontSize(FSSm).TextColor(k.Text2)
-			}
-			if s.err != "" {
-				ErrorText(c, s.err)
-			}
-		})
-	}, nil, Busy(s.busy))
-}
-
-func (a *App) versionColumn(c *ui.Context, k *Tokens, s *versionsSheet, st client.VersionsState, v client.Version) {
-	ui.Column(c.Key("v:"+v.Session)).Gap(6).Grow(1).Basis(240).MinWidth(220).Padding(12).Radius(RCard).
-		Border(1, k.GlassBorder).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
-			Logo(c, v.Agent, v.Agent, 16)
-			ui.Text(c, v.Name).FontWeight(600).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0)
+func versionColumn(v client.Version, busy *ui.Signal[bool], open, keep func()) {
+	k := Tok()
+	ui.Column().Style(style.Gap(6), style.Grow(1), style.Basis(240), style.MinWidth(220), style.Padding(12), style.Radius(RCard), style.BorderWidth(1), style.BorderColor(k.GlassBorder)).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+			Logo(v.Agent, v.Agent, 16)
+			ui.Text(v.Name).Style(style.FontWeight(600), style.TextColor(k.Text), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 			switch {
 			case v.Kept:
-				Pill(c, T("Kept"), ToneOK)
+				Pill(T("Kept"), ToneOK)
 			case !v.Exists:
-				Pill(c, T("Archived"), ToneGray)
+				Pill(T("Archived"), ToneGray)
 			case v.ReportStatus == "done":
-				Pill(c, T("Done"), ToneAccent)
+				Pill(T("Done"), ToneAccent)
 			}
 		})
 		if v.Model != "" {
-			ui.Text(c, v.Model).FontSize(FSXs).TextColor(k.Text3).SingleLine()
+			ui.Text(v.Model).Style(style.FontSize(FSXs), style.TextColor(k.Text3), style.SingleLine(true))
 		}
 		if v.Branch != "" {
-			ui.Text(c, v.Branch).Font(Mono).FontSize(FSXs).TextColor(k.Text2).SingleLine().MinWidth(0).Tooltip(v.Branch)
+			ui.Text(v.Branch).Style(style.Font(Mono), style.FontSize(FSXs), style.TextColor(k.Text2), style.SingleLine(true), style.MinWidth(0)).Tooltip(v.Branch)
 		}
 		add, del := v.Lines()
 		facts := T("{0} commits", v.Ahead) + " · " + T("{0} files", len(v.Files)) + fmt.Sprintf(" · +%d −%d", add, del)
 		if v.Changes > 0 {
 			facts += " · " + T("{0} uncommitted", v.Changes)
 		}
-		ui.Text(c, facts).FontSize(FSXs).TextColor(k.Text3)
+		ui.Text(facts).Style(style.FontSize(FSXs), style.TextColor(k.Text3))
 		if v.Summary != "" {
-			ui.Text(c, v.Summary).FontSize(FSSm).TextColor(k.Text).Wrap()
+			ui.Text(v.Summary).Style(style.FontSize(FSSm), style.TextColor(k.Text))
 		}
-		ui.Column(c).Gap(2).Children(func() {
+		ui.Column().Style(style.Gap(2)).Children(func() {
 			for i, f := range v.Files {
 				if i == 8 {
-					ui.Text(c, T("{0} more", len(v.Files)-8)).FontSize(FSXs).TextColor(k.Text3)
+					ui.Text(T("{0} more", len(v.Files)-8)).Style(style.FontSize(FSXs), style.TextColor(k.Text3))
 					break
 				}
-				ui.Row(c.Key(f.Path)).Gap(6).MinWidth(0).Children(func() {
-					ui.Text(c, f.Path).Font(Mono).FontSize(FSXs).TextColor(k.Text2).SingleLine().Grow(1).MinWidth(0).Tooltip(f.Path)
+				ui.Row().Style(style.Gap(6), style.MinWidth(0)).Children(func() {
+					ui.Text(f.Path).Style(style.Font(Mono), style.FontSize(FSXs), style.TextColor(k.Text2), style.SingleLine(true), style.Grow(1), style.MinWidth(0)).Tooltip(f.Path)
 					if !f.Binary {
-						ui.Text(c, fmt.Sprintf("+%d −%d", f.Added, f.Deleted)).FontSize(FSXs).TextColor(k.Text3).Shrink(0)
+						ui.Textf("+%d −%d", f.Added, f.Deleted).Style(style.FontSize(FSXs), style.TextColor(k.Text3), style.NoShrink(true))
 					}
 				})
 			}
 		})
 		if v.Error != "" {
-			ui.Text(c, v.Error).FontSize(FSXs).TextColor(k.RedFG).Wrap()
+			ui.Text(v.Error).Style(style.FontSize(FSXs), style.TextColor(k.RedFG))
 		}
-		ui.Spacer(c)
-		ui.Row(c).Gap(6).Children(func() {
-			if Btn(c, T("Open"), "", BtnDefault, BtnSm).Clicked() {
-				s.open = false
-				a.Go("/session/" + v.Session)
-			}
-			if !v.Kept && Btn(c, T("Keep this one"), "", BtnPrimary, BtnSm).Disabled(s.busy || v.Error != "").Clicked() {
-				a.keepVersion(s, v)
+		ui.Spacer()
+		ui.Row().Style(style.Gap(6)).Children(func() {
+			Btn(T("Open"), "", BtnDefault, BtnSm).OnClick(open)
+			if !v.Kept {
+				Btn(T("Keep this one"), "", BtnPrimary, BtnSm).Disabled(func() bool { return busy.Get() || v.Error != "" }).OnClick(keep)
 			}
 		})
 	})
 }
 
-func (a *App) keepVersion(s *versionsSheet, v client.Version) {
-	team := s.team
-	s.busy, s.err, s.done = true, "", ""
+func (a *App) keepVersion(team string, v client.Version, act *Action, kept *ui.Signal[string]) {
+	kept.Set("")
 	var res client.KeepResult
-	a.DoErr(func(ctx context.Context, src client.Source) error {
-		api, ok := src.(client.ProjectWorktreeAPI)
-		if !ok {
-			return client.ErrUnsupported
-		}
-		var err error
-		res, err = api.KeepVersion(ctx, team, v.Session)
+	act.Run(func(ctx context.Context, src client.Source) (err error) {
+		res, err = worktreeAPI(func(ctx context.Context, api client.ProjectWorktreeAPI) (client.KeepResult, error) {
+			return api.KeepVersion(ctx, team, v.Session)
+		})(ctx, src)
 		return err
-	}, func(err error) {
-		s.busy = false
-		if err != nil {
-			s.err = ErrText(err)
-			return
-		}
-		s.done = KeepText(res, v.Name)
+	}, func() {
+		kept.Set(KeepText(res, v.Name))
 		a.Reload(versionsKey(team))
 	})
 }

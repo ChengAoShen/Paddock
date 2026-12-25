@@ -5,8 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
@@ -57,7 +55,7 @@ func TestAllowanceContinueIsQuiet(t *testing.T) {
 		}}
 	}, "/session/a-docs", false)
 	a.SaveSettings(func(s *nui.Settings) { s.TurnsOpen = false })
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	frames(tt, 3)
 	if tt.HasText("The model's allowance is back. Continue where you left off.") {
 		t.Fatalf("the continue shows as a message: %q", tt.Texts())
@@ -94,7 +92,7 @@ func TestGoalEchoAndVerdictAreQuiet(t *testing.T) {
 			}
 		}}
 	}, "/session/a-docs", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	frames(tt, 3)
 	for _, s := range tt.Texts() {
 		if strings.Contains(s, "(Paddock: when the goal") || strings.Contains(s, "GOAL DONE") {
@@ -123,18 +121,18 @@ func TestCodexModeMenuSaysItMayNotAsk(t *testing.T) {
 		a, _ := newAppOn(t, func(m *sample.Mock) client.Source {
 			return with{m, func(d *client.SessionDetail) { d.Busy, d.Agent.Driver = false, driver }}
 		}, "/session/a-docs", false)
-		tt := ui.NewTester(a.View, 1440, 900)
+		tt := window(t, a.View, 1440, 900)
 		frames(tt, 3)
 		if err := tt.Click("Ask before changes"); err != nil {
 			t.Fatalf("%v: %q", err, tt.Texts())
 		}
 		tt.Frame()
 		has := false
-		for _, s := range tt.Menu() {
+		for _, s := range tt.Texts() {
 			has = has || s == "Codex sometimes says it cannot write instead of asking."
 		}
 		if has != (driver == "") {
-			t.Errorf("driver %q: menu %q", driver, tt.Menu())
+			t.Errorf("driver %q: menu %q", driver, tt.Texts())
 		}
 		tt.CloseMenu()
 	}

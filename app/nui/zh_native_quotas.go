@@ -11,14 +11,12 @@ func init() {
 		// the flow
 		// how a conversation reaches its models
 		// the model picker
-		"Its own models":                     "自家模型",
-		"Other vendors' models (quota pool)": "别家模型（额度池）",
 		// the account chip and the lines in a conversation
 		"week":                  "周",
 		"pinned":                "固定",
 		"allowance":             "额度",
 		"5-hour allowance":      "5 小时额度",
-		"weekly allowance":      "周额度",
+		"weekly allowance":      "本周额度",
 		"Moved from {0} to {1}": "已从 {0} 换到 {1}",
 		"Moved from {0} to {1} ({0}'s {2} is used up)":                                                               "已从 {0} 换到 {1}（{0} 的{2}用完）",
 		"Moved from {0} to {1} ({0}'s {2} is used up, back at {3})":                                                  "已从 {0} 换到 {1}（{0} 的{2}用完，{3} 恢复）",
@@ -41,6 +39,16 @@ func init() {
 		"Uses your own {0} sign-in, not the pool":                  "用你自己的 {0} 登录，不走额度池",
 		// a Claude sign-in that ran out: the account still serves
 		"Usage not read": "暂时读不到用量",
+		"This sign-in ended. In a terminal on {0} itself (not over SSH), run: claude auth login":                   "登录已失效。请在 {0} 本机的终端（不要用 SSH）运行：claude auth login",
+		"No account in the quota pool has this model. Choose another model, or add an account on the Quotas page.": "额度池里没有账号能用这个模型。请换个模型，或到额度页添加账号。",
+		"The sign-in of {0} ended. Sign in to it again on the Quotas page, then send the message again.":           "{0} 的登录已失效。请到额度页重新登录，再重发这条消息。",
+		"Limits for {0} models":              "{0} 模型的额度",
+		"1 account has it":                   "1 个账号可用",
+		"{0} accounts have it":               "{0} 个账号可用",
+		"Models it can use · {0}":            "可用模型 · {0} 个",
+		"This account may not use the model": "这个账号没有这个模型的权限",
+		"No requests today":                  "今日没有请求",
+		"This sign-in ended. Sign in to this account again with Add subscription.":          "登录已失效。请用「添加订阅」重新登录这个账号。",
 		"Usage can't be read for now · it picks up again the next time the account is used": "暂时读不到用量 · 下次用它时会自动续上",
 		"Unverified: not yet run in Paddock":                                                "未验证：还没在 Paddock 里跑过对话",
 	} {

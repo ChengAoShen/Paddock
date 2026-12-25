@@ -15,29 +15,10 @@ import (
 	"paddock/app/nui/newmenu"
 )
 
-// tplSave is the "Save as template" dialog.
-type tplSave struct {
-	open bool
-	root string // the card whose team is saved
-	name string
-}
-
-// templateHint lists a template's agents: their names, else programs.
-func (g *gview) templateHint(t newmenu.Template) string { return newmenu.TemplateHint(g.w, t) }
-
 // canSaveTemplate says whether a card's team can be saved: a team's
 // member, not a sub-agent, a background task or an advisor.
 func (g *gview) canSaveTemplate(a *client.Agent) bool {
 	return a != nil && !g.p.Phone && a.Role != client.RoleSubagent && a.BgTask == "" && !IsAdvisor(a)
-}
-
-// askSaveTemplate opens the dialog for a card's team.
-func (g *gview) askSaveTemplate(a *client.Agent) {
-	name := a.Name
-	if d := client.DraftOf(g.w, *a); d != nil {
-		name = nonEmptyStr(d.Name, a.Name)
-	}
-	g.s.ts = tplSave{open: true, root: a.ID, name: name}
 }
 
 // teamOf is the team a card heads as a template's agents: the card first,
@@ -48,12 +29,11 @@ func (g *gview) teamOf(rootID string) ([]newmenu.TemplateAgent, *client.AdvisorS
 	if root == nil {
 		return nil, nil
 	}
-	all := make([]*client.Agent, 0, len(g.w.Agents)+len(g.drafts))
-	for i := range g.w.Agents {
-		all = append(all, &g.w.Agents[i])
-	}
-	for i := range g.drafts {
-		all = append(all, &g.drafts[i])
+	var all []*client.Agent
+	for _, list := range [][]client.Agent{g.w().Agents, g.f().drafts} {
+		for i := range list {
+			all = append(all, &list[i])
+		}
 	}
 	var out []newmenu.TemplateAgent
 	var adv *client.AdvisorSpec
@@ -91,7 +71,7 @@ func (g *gview) templateAgent(a *client.Agent) newmenu.TemplateAgent {
 	if a.Role == client.RoleReviewer {
 		ta.Role = client.RoleReviewer
 	}
-	if d := client.DraftOf(g.w, *a); d != nil {
+	if d := client.DraftOf(g.w(), *a); d != nil {
 		ta.Name, ta.Duty, ta.Device = d.Name, d.Duty, d.Device
 	} else if a.NameSource == "user" || a.NameSource == "delegate" {
 		ta.Name = a.Name
@@ -99,25 +79,16 @@ func (g *gview) templateAgent(a *client.Agent) newmenu.TemplateAgent {
 	return ta
 }
 
-// saveTemplateView is the dialog, while open.
-func (g *gview) saveTemplateView() {
-	c, s := g.c, g.s
-	if !s.ts.open {
+// askSaveTemplate asks for the name of a card's team, and saves it.
+func (g *gview) askSaveTemplate(id string) {
+	a := g.findAgent(id)
+	if a == nil {
 		return
 	}
-	agents, adv := g.teamOf(s.ts.root)
-	if len(agents) == 0 {
-		s.ts.open = false
-		return
-	}
-	save := func() {
-		name := strings.TrimSpace(s.ts.name)
-		if name == "" {
-			return
-		}
-		newmenu.SaveTemplate(g.p.App, name, agents, adv)
-		s.ts.open = false
-		g.p.App.Toast(nui.T("Saved as template “{0}”", name))
+	agents, adv := g.teamOf(id)
+	name := ui.NewSignal(a.Name)
+	if d := client.DraftOf(g.w(), *a); d != nil {
+		name.Set(nonEmptyStr(d.Name, a.Name))
 	}
 	summary := nui.T("{0} agents", len(agents))
 	if len(agents) == 1 {
@@ -126,20 +97,25 @@ func (g *gview) saveTemplateView() {
 	if adv != nil {
 		summary += " · " + nui.T("an advisor")
 	}
-	nui.Modal(c.Key("tpl-save"), &s.ts.open, nui.T("Save as template"), 440, func() {
-		nui.Faint(c, summary+": "+g.templateHint(newmenu.Template{Agents: agents, Advisor: adv}))
-		in := nui.TextBox(c.Key("tpl-name"), &s.ts.name, nui.T("Template name")).AutoFocus()
-		if in.Submitted() {
-			save()
+	hint := newmenu.TemplateHint(g.w(), newmenu.Template{Agents: agents, Advisor: adv})
+	g.dialog(func(_ *gview, open *ui.Signal[bool]) {
+		blank := func() bool { return strings.TrimSpace(name.Get()) == "" }
+		save := func() {
+			if blank() {
+				return
+			}
+			newmenu.SaveTemplate(g.p.App, strings.TrimSpace(name.Peek()), agents, adv)
+			open.Set(false)
+			g.p.App.Toast(nui.T("Saved as template “{0}”", strings.TrimSpace(name.Peek())))
 		}
-		nui.Faint(c, nui.T("It shows under “From template” in ＋ New."))
-	}, func() {
-		ui.Spacer(c)
-		if nui.Btn(c, nui.T("Cancel"), "", nui.BtnGhost, nui.BtnSm).Clicked() {
-			s.ts.open = false
-		}
-		if nui.Btn(c.Key("tpl-save-ok"), nui.T("Save"), "", nui.BtnPrimary, nui.BtnSm).Disabled(strings.TrimSpace(s.ts.name) == "").Clicked() {
-			save()
-		}
+		nui.Modal(open, nui.T("Save as template"), 440, func(func()) {
+			nui.Faint(summary + ": " + hint)
+			nui.TextBox(name, nui.T("Template name")).OnSubmit(save).AutoFocus()
+			nui.Faint(nui.T("It shows under “From template” in ＋ New."))
+		}, func(done func()) {
+			ui.Spacer()
+			nui.Btn(nui.T("Cancel"), "", nui.BtnGhost, nui.BtnSm).OnClick(done)
+			nui.Btn(nui.T("Save"), "", nui.BtnPrimary, nui.BtnSm).Disabled(blank).OnClick(save)
+		})
 	})
 }

@@ -7,8 +7,9 @@ package graph
 // Regions (a project, a machine, a vendor or a status) hold trees — one per
 // task: lead → workers → sub-agents — laid out as layered tidy trees with
 // nodes of different sizes, left to right (or top down). Trees sit in rows
-// inside their region; regions are packed on a skyline so no large gaps
-// stay. Order follows the sort mode but only changes when the caller
+// inside their region, regions in columns: both are decided once and
+// remembered (Input.Place, place.go), so that a fold moves only what is
+// under it. Order follows the sort mode but only changes when the caller
 // applies a new order snapshot (Input.Order), so the graph doesn't jump.
 // Manual drags are offsets from the automatic position that carry a node's
 // subtree along; the tree's block grows to hold them, so other trees keep
@@ -17,7 +18,7 @@ package graph
 import (
 	"math"
 	"slices"
-	"sort"
+	"strings"
 	"time"
 
 	"paddock/app/client"
@@ -84,6 +85,7 @@ const (
 	SortName      SortMode = "name"
 	SortCost      SortMode = "cost"
 	SortCreated   SortMode = "created"
+	SortManual    SortMode = "manual" // the person's own (Prefs.Manual)
 )
 
 // Dir is the trees' direction: "lr" (left to right) or "tb" (top down).
@@ -189,6 +191,11 @@ type Layout struct {
 	// agent ids), for the caller to apply as the next snapshot when it's
 	// a good moment.
 	Desired []string
+	// Place is where all of it is, for the next layout (Input.Place). At
+	// are the rectangles of the regions (by key), of their trees (slotKey)
+	// and of the columns (colKey).
+	Place *Place
+	At    map[string]Rect
 }
 
 // Offset is a manual drag of a node.
@@ -210,6 +217,8 @@ type Input struct {
 	Sort      SortMode
 	Order     map[string]int // the applied order snapshot; nil for none
 	PinTop    []string       // region and tree keys pinned first
+	Place     *Place         // where things are; nil: decided anew
+	Own       *Arranged      // the person's order, for a Place decided anew; nil: the sort's
 	Dir       Dir
 	Spacing   Spacing
 	Base      FoldBase
@@ -222,17 +231,7 @@ type Input struct {
 	Names     map[string]string // group-key titles (vendors, statuses), from the caller
 	Workflows []WorkflowRef
 	Peek      map[string]bool // sub-agents shown whatever their parent's fold (not saved)
-	// Stopped are agents of teams all asleep (FilterAsleep): grouped by
-	// project, they go to the one Stopped region, last, folded until the
-	// person opens it.
-	Stopped map[string]bool
 }
-
-// StoppedRegion is the Stopped region's group key (By project).
-const StoppedRegion = "z:stopped"
-
-// stoppedKey is its key among the project regions' keys.
-const stoppedKey = "\x00stopped"
 
 // Size of each kind of card.
 var Size = map[NodeKind][2]float32{
@@ -343,143 +342,6 @@ func shift(b *block, ox, oy float32, into *block) {
 	}
 }
 
-// rows lays the trees of a region out in rows, in order.
-func rows(blocks []*block, gap, rowMax float32) *block {
-	out := &block{}
-	var x, y, rowH, maxX float32
-	for _, b := range blocks {
-		w, h := b.maxX-b.minX, b.maxY-b.minY
-		if x > 0 && x+w > rowMax {
-			x = 0
-			y += rowH + gap
-			rowH = 0
-		}
-		shift(b, x-b.minX, y-b.minY, out)
-		maxX = max(maxX, x+w)
-		x += w + gap
-		rowH = max(rowH, h)
-	}
-	out.maxX, out.maxY = maxX, y+rowH
-	return out
-}
-
-type sz struct{ w, h float32 }
-type pt struct{ x, y float32 }
-type skySeg struct{ x, w, y float32 }
-
-type skyResult struct {
-	pos        []pt
-	maxX, maxY float32
-}
-
-// skyPlace places boxes on a skyline, in order: each goes where it sits
-// highest, left first, within maxW. Sizes include the gap.
-func skyPlace(sizes []sz, gap, maxW float32) skyResult {
-	sky := []skySeg{{0, maxW, 0}}
-	var maxX, maxY float32
-	pos := make([]pt, 0, len(sizes))
-	inf := float32(math.Inf(1))
-	for _, s0 := range sizes {
-		w, h := s0.w, s0.h
-		best := pt{0, inf}
-		for _, s := range sky {
-			if s.x+w > maxW && s.x > 0 {
-				continue
-			}
-			var y float32
-			for _, o := range sky {
-				if o.x < s.x+w && o.x+o.w > s.x {
-					y = max(y, o.y)
-				}
-			}
-			if y < best.y-0.5 {
-				best = pt{s.x, y}
-			}
-		}
-		if best.y == inf {
-			var top float32 = float32(math.Inf(-1))
-			for _, s := range sky {
-				top = max(top, s.y)
-			}
-			best = pt{0, top}
-		}
-		pos = append(pos, best)
-		maxX = max(maxX, best.x+w-gap)
-		maxY = max(maxY, best.y+h-gap)
-		// Raise the skyline under the box.
-		x0, x1 := best.x, best.x+w
-		next := make([]skySeg, 0, len(sky)+2)
-		for _, s := range sky {
-			if s.x+s.w <= x0 || s.x >= x1 {
-				next = append(next, s)
-				continue
-			}
-			if s.x < x0 {
-				next = append(next, skySeg{s.x, x0 - s.x, s.y})
-			}
-			if s.x+s.w > x1 {
-				next = append(next, skySeg{x1, s.x + s.w - x1, s.y})
-			}
-		}
-		next = append(next, skySeg{x0, x1 - x0, best.y + h})
-		sort.SliceStable(next, func(i, j int) bool { return next[i].x < next[j].x })
-		sky = sky[:0]
-		for _, s := range next {
-			if n := len(sky); n > 0 && sky[n-1].y == s.y && sky[n-1].x+sky[n-1].w == s.x {
-				sky[n-1].w += s.w
-			} else {
-				sky = append(sky, s)
-			}
-		}
-	}
-	return skyResult{pos, maxX, maxY}
-}
-
-// narrowView is the width under which the view is a phone's: blocks stack
-// in one column.
-const narrowView = 600
-
-// skyline packs blocks at the width whose result fits the view largest
-// (the "fit" zoom), trying widths from the widest block to one row.
-func skyline(blocks []*block, gap, maxW, viewW, viewH float32) *block {
-	sizes := make([]sz, len(blocks))
-	for i, b := range blocks {
-		sizes[i] = sz{b.maxX - b.minX + gap, b.maxY - b.minY + gap}
-	}
-	best := skyPlace(sizes, gap, maxW)
-	if viewW > 0 && viewW < narrowView && len(blocks) > 1 {
-		// A phone's width: one column, read from the top down, at the
-		// size the widest block allows.
-		var widest float32
-		for _, z := range sizes {
-			widest = max(widest, z.w)
-		}
-		best = skyPlace(sizes, gap, widest+1)
-	} else if viewW > 0 && viewH > 0 && len(blocks) > 1 {
-		var widest, row float32
-		for _, z := range sizes {
-			widest = max(widest, z.w)
-			row += z.w
-		}
-		// The fit's margins (fitView: 40 around, 64 under, the toolbar).
-		vw, vh := max(1, viewW-80), max(1, viewH-104)
-		score := func(r skyResult) float32 { return min(vw/max(1, r.maxX), vh/max(1, r.maxY)) }
-		bs := score(best)
-		for i := 0; i <= 32; i++ {
-			r := skyPlace(sizes, gap, widest+(row-widest)*float32(i)/32+1)
-			if sc := score(r); sc > bs*1.001 {
-				best, bs = r, sc
-			}
-		}
-	}
-	out := &block{}
-	for i, b := range blocks {
-		shift(b, best.pos[i].x-b.minX, best.pos[i].y-b.minY, out)
-	}
-	out.maxX, out.maxY = best.maxX, best.maxY
-	return out
-}
-
 // ordered is an insertion-ordered map of lists, as JS's Map.
 type ordered[T any] struct {
 	keys []string
@@ -570,9 +432,6 @@ func Compute(inp *Input, prevIDs map[string]bool) *Layout {
 		case ByStatus:
 			return rankNames[Rank(a, approvals)]
 		}
-		if inp.Stopped[a.ID] {
-			return stoppedKey
-		}
 		if t := taskByID[a.TaskID]; t != nil {
 			return t.ProjectID
 		}
@@ -616,12 +475,6 @@ func Compute(inp *Input, prevIDs map[string]bool) *Layout {
 			return t
 		}
 		if groupBy == ByProject {
-			if k == stoppedKey {
-				if t := inp.Names[StoppedRegion]; t != "" {
-					return t // translated by the caller
-				}
-				return "Stopped"
-			}
 			if n, ok := projName[k]; ok {
 				return n
 			}
@@ -642,22 +495,21 @@ func Compute(inp *Input, prevIDs map[string]bool) *Layout {
 		regionKeys = arrange(members.keys, func(k string) keyed {
 			return keyedGroup(prefix+k, titleOf(k), members.m[k], approvals)
 		}, inp.Sort, inp.Order, pin, &desired, false)
-		if i := slices.Index(regionKeys, stoppedKey); i >= 0 {
-			regionKeys = append(slices.Delete(regionKeys, i, i+1), stoppedKey) // last
-		}
 	}
 
-	var regions []*block
+	place, at := inp.Place.clone(), map[string]Rect{}
+	own := inp.Own
+	if own == nil {
+		own = &Arranged{}
+	}
+	blocks := map[string]*block{} // the regions
 	kept, anyOpen := "", false
 	for _, rkey := range regionKeys {
 		list := members.m[rkey]
 		gk := prefix + rkey
-		if rkey == stoppedKey {
-			gk = StoppedRegion
-		}
 		open, ok := inp.Fold["g:"+gk]
 		if !ok {
-			open = rkey != stoppedKey // the Stopped region starts folded
+			open = true
 		}
 		region := &Group{Key: gk, Level: "region", Title: titleOf(rkey), Status: statusOf(list, approvals), Collapsed: !open,
 			Agents: list, Pinned: slices.Contains(pin, gk)}
@@ -674,9 +526,10 @@ func Compute(inp *Input, prevIDs map[string]bool) *Layout {
 		if region.Collapsed {
 			s := Size[KindStrip]
 			R.nodes = append(R.nodes, &Node{ID: "sum:" + gk, Kind: KindStrip, W: s[0], H: s[1], Group: gk, Sum: gk})
+			region.W, region.H = s[0], s[1]
 			R.groups = append(R.groups, region)
 			R.maxX, R.maxY = s[0], s[1]
-			regions = append(regions, R)
+			blocks[gk] = R
 			continue
 		}
 		tids := arrange(byTask.keys, func(tid string) keyed {
@@ -692,56 +545,69 @@ func Compute(inp *Input, prevIDs map[string]bool) *Layout {
 				wfs = append(wfs, f)
 			}
 		}
-		build := func(closeAll bool, keep string) *block {
-			var blocks []*block
+		vw := inp.ViewW
+		if vw <= 0 {
+			vw = 1400
+		}
+		slots := map[string]Rect{}
+		var rows [][]Slot
+		build := func(closeAll bool) *block {
+			trees := map[string]*block{}
+			var keys []string
 			for _, tid := range tids {
-				blocks = append(blocks, treeBlock(inp, tid, byTask.m[tid], gk, show, taskByID[tid], closeAll && tid != keep, &desired))
+				k := "t:" + tid
+				trees[k] = treeBlock(inp, tid, byTask.m[tid], gk, show, taskByID[tid], closeAll && k != place.Keep, &desired)
+				keys = append(keys, k)
 			}
 			for _, f := range wfs {
 				s := Size[KindWf]
 				b := &block{}
 				b.nodes = append(b.nodes, &Node{ID: "wf:" + f.ID, Kind: KindWf, Y: treeHead, W: s[0], H: s[1], Group: gk, Wf: f.ID})
 				b.maxX, b.maxY = s[0], treeHead+s[1]
-				blocks = append(blocks, b)
+				trees["wf:"+f.ID] = b
+				keys = append(keys, "wf:"+f.ID)
 			}
-			if len(blocks) == 0 {
-				blocks = append(blocks, &block{maxX: Size[KindSummary][0], maxY: 40})
+			if len(keys) == 0 {
+				return &block{maxX: Size[KindSummary][0], maxY: 40}
 			}
-			var widest float32
-			for _, b := range blocks {
-				widest = max(widest, b.maxX-b.minX)
-			}
-			vw := inp.ViewW
-			if vw <= 0 {
-				vw = 1400
-			}
-			return rows(blocks, sp.tree, max(widest, vw*1.1))
+			rows = placeRows(place.Rows[gk], own.Rows[gk], keys, trees, sp.tree, vw*1.1)
+			return layRows(rows, trees, sp.tree, func(k string, r Rect) { slots[slotKey(gk, k)] = r })
 		}
-		packed := build(false, "")
+		big, decided := place.Big[gk]
+		packed := build(big)
 		// A project bigger than a screen shows its trees as summary cards
 		// first (unless the person opened some, or chose "expand all").
 		// A board of summaries only tells nobody anything: while no team is
 		// open, the first (one with something running or waiting for the
-		// person, if any) stays open, and the first view frames it.
-		if inp.ViewW > 0 && inp.ViewH > 0 && len(byTask.keys) > 1 && (inp.Base == "auto" || inp.Base == "") &&
-			(packed.maxX > inp.ViewW*1.15 || packed.maxY > inp.ViewH*1.4) {
-			region.Big = true
-			keep := ""
-			if !anyOpen && kept == "" {
-				keep = tids[0]
-				for _, tid := range tids {
-					if lively(byTask.m[tid], approvals) {
-						keep = tid
-						break
+		// person, if any) stays open, and the first view frames it. It is
+		// decided as the region is placed: opening or folding one tree
+		// folds or opens no other.
+		if !decided {
+			big = inp.ViewW > 0 && inp.ViewH > 0 && len(byTask.keys) > 1 && (inp.Base == "auto" || inp.Base == "") &&
+				(packed.maxX > inp.ViewW*1.15 || packed.maxY > inp.ViewH*1.4)
+			place.Big[gk] = big
+			if big {
+				if !anyOpen && place.Keep == "" {
+					keep := tids[0]
+					for _, tid := range tids {
+						if lively(byTask.m[tid], approvals) {
+							keep = tid
+							break
+						}
 					}
+					place.Keep = "t:" + keep
 				}
+				packed = build(true)
 			}
-			packed = build(true, keep)
-			if keep != "" {
-				for _, gr := range packed.groups {
-					if gr.Level == "tree" && gr.TaskID == keep && !gr.Collapsed {
-						kept = gr.Key
-					}
+		}
+		region.Big = big
+		if len(rows) > 0 {
+			place.Rows[gk] = rows
+		}
+		if big {
+			for _, gr := range packed.groups {
+				if gr.Level == "tree" && "t:"+gr.TaskID == place.Keep && !gr.Collapsed {
+					kept = gr.Key
 				}
 			}
 		}
@@ -750,23 +616,33 @@ func Compute(inp *Input, prevIDs map[string]bool) *Layout {
 		}
 		region.X, region.Y = -pad, -pad-head
 		region.W, region.H = packed.maxX+2*pad, packed.maxY+2*pad+head
+		for k, r := range slots {
+			at[k] = r // in the region, until that is placed
+		}
 		shift(packed, 0, 0, R)
 		R.groups = append(R.groups, region)
 		R.minX, R.minY, R.maxX, R.maxY = region.X, region.Y, region.X+region.W, region.Y+region.H
-		regions = append(regions, R)
+		blocks[gk] = R
 	}
 
-	var widest, area float32
-	for _, r := range regions {
-		widest = max(widest, r.maxX-r.minX)
-		area += (r.maxX - r.minX + sp.region) * (r.maxY - r.minY + sp.region)
+	var keys []string
+	for _, k := range regionKeys {
+		keys = append(keys, prefix+k)
 	}
-	// Pack the regions to the viewport's shape, so "fit" fills the panel.
-	aspect := float32(1.6)
-	if inp.ViewH > 0 {
-		aspect = min(2.5, max(0.8, inp.ViewW/inp.ViewH))
+	place.Cols = placeCols(place.Cols, own.Cols, keys, blocks, sp.region, inp.ViewW, inp.ViewH)
+	all := layCols(place.Cols, blocks, sp.region, func(k string, r Rect) { at[k] = r })
+	for k, r := range at {
+		if region, _, ok := strings.Cut(k, slotSep); ok {
+			o := at[region]
+			at[k] = Rect{o.X + pad + r.X, o.Y + pad + head + r.Y, r.W, r.H}
+		}
 	}
-	all := skyline(regions, sp.region, max(widest, float32(math.Sqrt(float64(area*aspect)))*1.2), inp.ViewW, inp.ViewH)
+	for k := range place.Rows { // of regions that are gone
+		if blocks[k] == nil {
+			delete(place.Rows, k)
+			delete(place.Big, k)
+		}
+	}
 
 	// A team split across regions: link each segment's root to its parent
 	// in the other region, dashed.
@@ -842,7 +718,7 @@ func Compute(inp *Input, prevIDs map[string]bool) *Layout {
 			ext(g.X, g.Y, g.W, g.H)
 		}
 	}
-	L := &Layout{Nodes: all.nodes, Edges: all.edges, Lines: all.lines, Labels: all.labels, Groups: all.groups, Desired: desired,
+	L := &Layout{Nodes: all.nodes, Edges: all.edges, Lines: all.lines, Labels: all.labels, Groups: all.groups, Desired: desired, Place: place, At: at,
 		ByID: make(map[string]*Node, len(all.nodes)), GroupByKey: make(map[string]*Group, len(all.groups))}
 	if len(all.nodes) > 0 && !math.IsInf(float64(bx0), 0) {
 		L.Bounds = Rect{bx0, by0, max(1, bx1-bx0), max(1, by1-by0)}

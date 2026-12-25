@@ -23,7 +23,7 @@ func TestComposerMenusFloatAbove(t *testing.T) {
 			if sz.phone {
 				view = a.PhoneView("/session/a-lead")
 			}
-			tt := ui.NewTester(view, sz.w, sz.h)
+			tt := window(t, view, float32(sz.w), float32(sz.h))
 			if sz.phone {
 				tt.SetInsets(47, 0, 34, 0)
 			}
@@ -71,7 +71,7 @@ func TestComposerMenusFloatAbove(t *testing.T) {
 				t.Fatalf("%v: typing did not show the menu again: %q", sz, tt.Texts())
 			}
 			if typed == "/" {
-				tt.ClickAt(float32(sz.w)/2, 140) // the conversation, above the menu
+				tt.ClickAt(ui.Point{X: float32(sz.w) / 2, Y: 140}) // the conversation, above the menu
 				frames(tt, 2)
 				if tt.HasText("/btw") {
 					t.Errorf("%v: a press outside left the menu open", sz)

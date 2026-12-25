@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 
 	"paddock/internal/netproxy"
 )
@@ -42,7 +42,7 @@ func useUpdateMirror() {
 	mirror.DialContext = (&net.Dialer{Timeout: 8 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	mirror.TLSHandshakeTimeout = 8 * time.Second
 	mirror.ResponseHeaderTimeout = 12 * time.Second
-	mygo.Updater.SetHTTPClient(&http.Client{Transport: &mirrorTransport{mirror: mirror, next: base}})
+	updater.SetHTTPClient(&http.Client{Transport: &mirrorTransport{mirror: mirror, next: base}})
 }
 
 // mirrorTransport sends requests for the mirror's files to the mirror, and

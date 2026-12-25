@@ -9,6 +9,7 @@ import (
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // versionedHub is the sample as another computer's Hub, its machines
@@ -55,17 +56,8 @@ func (b *updBackend) UpdateHub(step func(nui.HubUpdateStep)) (string, error) {
 
 func updApp(t *testing.T, src client.Source, info nui.HubUpdateInfo, this string) (*updBackend, *ui.Tester) {
 	t.Helper()
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
-	t.Cleanup(func() { nui.SyncReads = false })
 	b := &updBackend{SourceBackend: nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test", Release: this}), info: info, result: "0.0.6"}
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/devices?area=machines", Sync: true})
-	t.Cleanup(a.Close)
-	tt := ui.NewTester(a.View, 1440, 1400)
-	tt.Frame()
-	tt.Frame()
+	_, tt := appOn(t, b, "/devices")
 	return b, tt
 }
 
@@ -81,7 +73,7 @@ func TestMachinesShowVersions(t *testing.T) {
 		if err := tt.Click([]string{"12 in all", "3 in all"}[i]); err != nil {
 			t.Fatal(err)
 		}
-		tt.Frame()
+		nuitest.Settle(tt)
 		if !tt.HasText(s) {
 			t.Fatalf("no %q: %q", s, tt.Texts())
 		}
@@ -102,10 +94,8 @@ func TestMachinesShowVersions(t *testing.T) {
 
 	// A development build is shown as one and never compared.
 	_, tt = updApp(t, versionedHub{Mock: sample.New(false), perm: "full", hubRel: "dev"}, nui.HubUpdateInfo{}, "0.0.6")
-	if err := tt.Click("12 in all"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	nuitest.Click(t, tt, "12 in all")
+	nuitest.Settle(tt)
 	if !tt.HasText("Development build") || tt.HasText("Older than this machine") || tt.HasText("Newer than this machine") {
 		t.Fatalf("dev Hub: %q", tt.Texts())
 	}
@@ -123,11 +113,8 @@ func TestUpdateTheHub(t *testing.T) {
 	if !tt.HasText("0.0.6 is available") {
 		t.Fatalf("no offer: %q", tt.Texts())
 	}
-	if err := tt.Click("Update Studio Mac"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Frame()
+	nuitest.Click(t, tt, "Update Studio Mac")
+	nuitest.Settle(tt)
 	if b.updated != 0 {
 		t.Fatal("updated without asking")
 	}
@@ -135,11 +122,8 @@ func TestUpdateTheHub(t *testing.T) {
 	if !tt.HasText(want) {
 		t.Fatalf("no confirmation %q: %q", want, tt.Texts())
 	}
-	if err := tt.Click("Update"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Frame()
+	nuitest.Click(t, tt, "Update")
+	nuitest.Settle(tt)
 	if b.updated != 1 || !tt.HasText("Studio Mac now runs 0.0.6") {
 		t.Fatalf("updated %d: %q", b.updated, tt.Texts())
 	}
@@ -151,14 +135,12 @@ func TestUpdateTheHubFails(t *testing.T) {
 	b, tt := updApp(t, versionedHub{Mock: sample.New(false), perm: "full", hubRel: "0.0.5"}, info, "0.0.6")
 	b.result, b.err = "", &nui.HubStayed{From: "0.0.5", Reason: "the release's SHA256SUMS is not signed"}
 	tt.Click("Update Studio Mac")
-	tt.Frame()
-	tt.Frame()
+	nuitest.Settle(tt)
 	if !tt.HasText("Studio Mac goes to 0.0.6 and restarts.") || tt.HasText("will be stopped") {
 		t.Fatalf("confirmation without agents: %q", tt.Texts())
 	}
 	tt.Click("Update")
-	tt.Frame()
-	tt.Frame()
+	nuitest.Settle(tt)
 	if !tt.HasText("Studio Mac stayed on 0.0.5: the release's SHA256SUMS is not signed") {
 		t.Fatalf("no reason: %q", tt.Texts())
 	}

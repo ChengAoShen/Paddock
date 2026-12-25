@@ -36,7 +36,7 @@ type termSpec struct {
 // termSession is a running terminal.
 type termSession interface {
 	// View draws the terminal, filling the space it is given.
-	View(c *ui.Context) ui.Element
+	View() ui.Element
 	// Close closes the view; a terminal on the Hub keeps running.
 	Close()
 	// Done is closed once the program ended or the connection was lost.

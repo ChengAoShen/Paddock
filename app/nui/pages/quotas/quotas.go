@@ -6,17 +6,16 @@ package quotas
 
 import (
 	"context"
-	"fmt"
 	"slices"
-	"sort"
+	"strconv"
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui"
-	"paddock/app/nui/kit"
 	"paddock/app/nui/quotaview"
 )
 
@@ -32,270 +31,153 @@ var filters = [][2]string{
 	{"all", "All"}, {"subscription", "Subscriptions"}, {"coding-plan", "Coding plans"}, {"payg", "Pay-as-you-go API"}, {"local", "Local models"},
 }
 
+// state is what the page keeps between visits.
 type state struct {
-	filter string
-	// focus is the account the page was opened on (?account=<id>), marked
-	// for a moment; focused is the last one asked for, scrolled to once.
-	focus, focused, scrolled string
-	// detail is the account whose details float over the page ("": none).
-	detail string
-	// reading: the Refresh button's read runs (it spins, and is off).
-	reading bool
-	// external is Import…'s scan of other tools' setups.
-	external externalImportState
+	filter  *ui.Signal[string]
+	reading *ui.Signal[bool] // the Refresh button's read runs
 }
 
-// refreshNow is the Refresh button: the Hub reads every account's usage
-// now, and the page is read again as the answers come.
-func refreshNow(p *nui.Page, st *state) {
-	r, ok := p.App.Backend().Source().(client.UsageRefresher)
-	if st.reading {
-		return
-	}
-	app := p.App
-	if !ok {
-		app.Refresh() // the sample, an older Hub: what it has, again
-		return
-	}
-	st.reading = true
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		_, err := r.RefreshUsageNow(ctx)
-		cancel()
-		app.Update(func() {
-			if err != nil {
-				st.reading = false
-				app.Toast(nui.ErrText(err))
-				return
-			}
-			app.Refresh()
-		})
-		for _, d := range []time.Duration{3 * time.Second, 8 * time.Second, 20 * time.Second} {
-			time.AfterFunc(d, func() { app.Update(app.Refresh) })
-		}
-		time.AfterFunc(8*time.Second, func() { app.Update(func() { st.reading = false }) })
-	}()
+func stateOf(a *nui.App) *state {
+	return nui.StateOf(a, "pages.quotas", func() *state { return &state{ui.NewSignal("all"), ui.NewSignal(false)} })
 }
 
-// refreshBtn draws the Refresh button; it spins while a read runs.
-func refreshBtn(c *ui.Context, p *nui.Page, st *state) {
-	b := nui.Btn(c, nui.T("Refresh"), "sync", nui.BtnDefault, nui.BtnMd).Shrink(0).Disabled(st.reading).
-		Tooltip(nui.T("Read every account's usage again now"))
-	if st.reading {
-		b.Label(nui.T("Reading usage…"))
-	}
-	if b.Clicked() && !st.reading {
-		refreshNow(p, st)
-	}
+// page is the page while it shows.
+type page struct {
+	*nui.Page
+	*state
+	marked *ui.Signal[string] // the account the page was opened on (?account=<id>), for a moment
 }
 
 // highlightFor is how long the account opened by ?account= is marked.
 const highlightFor = 1800 * time.Millisecond
 
-// highlightTimer starts the wait before the mark goes (a test holds it).
-var highlightTimer = time.AfterFunc
+func (p *page) full() bool { return nui.Can(p.Workspace(), "full") }
 
-func view(c *ui.Context, p *nui.Page) {
-	k := nui.Tok(c)
-	root := ui.Column(c).Gap(16)
+// some follows a yes or no of the workspace.
+func some(p *page, of func(w *client.Workspace) bool) func() bool { return nui.Pick(p.Page, of).Get }
+
+func view(np *nui.Page) {
+	p := &page{Page: np, state: stateOf(np.App), marked: ui.NewSignal("")}
+	nui.WatchUsage(np) // read every 5 minutes while on screen; at once when old
+	c := ui.Current()
+	ui.Watch(func() string { return p.Query("account") }, func(id, _ string) {
+		p.marked.Set(id)
+		if id != "" {
+			ui.OnCleanup(c.After(highlightFor, func() { p.marked.Set("") }))
+		}
+	})
+	gap := float32(16)
 	if p.Phone {
-		root.Gap(12)
+		gap = 12
 	}
-	st := accountsState(p)
-	w := p.Workspace()
-	root.Children(func() {
-		if w == nil {
-			nui.Loading(c)
-			return
-		}
-		nui.WatchUsage(c, p.App) // read every 5 minutes while on screen; at once when old
-		if q := p.Query("account"); q != "" && q != st.focused {
-			st.focus, st.focused, st.scrolled = q, q, ""
-			highlightTimer(highlightFor, func() {
-				p.App.Update(func() {
-					if st.focus == q {
-						st.focus = ""
-					}
-				})
-			})
-		}
-		var list []client.Account
-		for _, a := range w.Accounts {
-			if st.filter == "all" || a.Category == st.filter {
-				list = append(list, a)
-			}
-		}
-		// By shape, so the cards of a row are about as tall as each other.
-		sort.SliceStable(list, func(i, j int) bool {
-			ri, rj := quotaview.PriorityRank(quotaview.Priority(p.App, list[i])), quotaview.PriorityRank(quotaview.Priority(p.App, list[j]))
-			if ri != rj {
-				return ri < rj // 先用 first, 最后用 last, as just chosen
-			}
-			return shape(list[i]) < shape(list[j])
-		})
-		// On a joined machine the pool is the Hub's; changing it needs
-		// full permission there.
-		hub := w.Source == "hub"
-		full := quotaview.CanManage(w)
-		signs := w.Source == "live" || hub
-		whose := func() {
-			// One pool, on the Hub, whichever machine shows it.
-			if w.Hub.Name != "" {
-				ui.Text(c, nui.T("{0}'s pool, shared by every machine", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text2)
-			}
-			if !full {
-				ui.Text(c, nui.T("Managing subscriptions needs full permission on {0}", w.Hub.Name)).FontSize(nui.FSSm).TextColor(k.Text3)
-			}
-		}
-		// One list: this machine's own logins first (in the pool or not),
-		// then the accounts signed in through Paddock and the keys.
-		var owns []client.OwnLogin
-		if st.filter == "all" || st.filter == "subscription" {
-			owns = quotaview.OwnShown(w)
-		}
-		mine := map[string]bool{}
-		for _, o := range owns {
-			if a := quotaview.OwnAccount(list, o); a != nil {
-				mine[a.ID] = true
-			}
-		}
-		card := func(a client.Account, o *client.OwnLogin) {
-			hl := st.focus == a.ID
-			scroll := st.focused == a.ID && st.scrolled != a.ID
-			if scroll {
-				st.scrolled = a.ID
-			}
-			accountCard(c.Key(a.ID), p, a, o, full, hl, scroll)
-		}
-		grid := func(fill func()) {
-			g := nui.CardGrid(c, 264, 5, 12)
+	ui.Column().Style(s.Gap(gap)).Children(func() {
+		ui.Show(func() bool { return p.Workspace() == nil }, func() { nui.Loading() }, func() {
+			addSheet(p) // add.go
 			if p.Phone {
-				g.Columns(1)
+				p.phoneHead()
+				p.whose()
+				p.poolStats(false)
+				p.orEmpty(p.cards)
+				p.otherMachines() // pool.go
+				return
 			}
-			g.Children(fill)
-		}
-		cards := func() {
-			others := len(list) - len(mine)
-			if len(owns) > 0 {
-				groupLabel(c, nui.T("Found on this machine"))
-				grid(func() {
-					for _, o := range owns {
-						if a := quotaview.OwnAccount(list, o); a != nil {
-							card(*a, &o)
-						} else {
-							ownOutCard(c.Key("own-"+o.Provider), p, w, o, full)
-						}
-					}
-				})
-				if others > 0 {
-					groupLabel(c, nui.T("Added through Paddock"))
-				}
-			}
-			if others > 0 {
-				grid(func() {
-					for _, a := range list {
-						if !mine[a.ID] {
-							card(a, nil)
-						}
-					}
-				})
-			}
-		}
-		if p.Phone {
-			// Adding is a button of the page's first row, beside its own title
-			// where it shows one (not of the system's bar: see the Board).
-			// The sheet shows over the page: it is no page of the stack to go
-			// back from.
-			phoneHead(c, p, w, st)
-			whose()
-			if full {
-				showAdded(p, w)
-			}
-			poolStats(c, w, false)
-			cards()
-			otherMachines(c, p, w, full)
-			if full {
-				addDialog(c, p, signs)
-				quotaview.KeyEditDialog(c, p)
-			}
-			return
-		}
-		// The page's head; under it its one row of the filter, the figures
-		// and the actions.
-		// The head (SPEC §6): the title and whose pool; Import… and Add
-		// subscription at its end. How many accounts is the figures' row's
-		// (10 个订阅账号 over 10 账号 said it twice).
-		sub := func() {
-			ui.Column(c).Gap(2).Children(whose)
-		}
-		nui.PageHeadBy(c, nui.T("Quotas"), sub, func() {
-			st.external.button(c, p, w)
-			if full && nui.Btn(c, nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnMd).Shrink(0).Clicked() {
-				p.Go(p.Route.Path() + "?add=1")
-			}
-		}).Shrink(0).MarginBottom(0).Tooltip(nui.T("All your subscriptions and keys in one pool. When one runs out, the next takes over."))
-		if full {
-			showAdded(p, w)
-		}
-		controlRow(c, p, w, st)
-		summaryCard(c, w)
-		var notes []string
-		for _, n := range w.Notices {
-			if strings.Contains(strings.ToLower(n), "gateway") {
-				notes = append(notes, n)
-			}
-		}
-		if len(notes) > 0 {
-			ui.Column(c).Gap(4).Children(func() {
-				for _, n := range notes {
-					nui.Notice(c.Key(n), n)
-				}
+			p.head()
+			p.controlRow()
+			p.summaryCard() // summary.go
+			p.notices()
+			p.orEmpty(func() {
+				ui.Show(p.full, p.turns)
+				p.cards()
 			})
-		}
-		if len(w.Accounts) == 0 && len(owns) == 0 {
-			nui.Empty(c, nui.T("No accounts"), func() {
-				ui.Text(c, nui.T("Signed-in subscriptions show up here on their own")).TextAlign(ui.Center)
-			})
-		} else {
-			if full {
-				// How the accounts take turns: one tidy block under the control row.
-				ui.Column(c).Gap(8).Shrink(0).Children(func() {
-					failoverNote(c, p, w)
-					orderRow(c, p, w)
-				})
-			}
-			cards()
-		}
-		otherMachines(c, p, w, full)
-		if full {
-			addDialog(c, p, signs)
-			quotaview.KeyEditDialog(c, p)
-		}
-		if nui.Can(w, "full") {
-			st.external.view(c, p)
-		}
+			p.otherMachines()
+		})
 	})
 }
 
-// accountsState is the page's state.
-func accountsState(p *nui.Page) *state {
-	return nui.StateOf(p.App, "pages.quotas.accounts", func() *state { return &state{filter: "all"} })
+// orEmpty shows list, or that there is no account yet.
+func (p *page) orEmpty(list func()) {
+	ui.Show(some(p, func(w *client.Workspace) bool { return len(w.Accounts) == 0 && len(ownsOf(w, p.filter.Get())) == 0 }), func() {
+		nui.Empty(nui.T("No accounts"), func() {
+			ui.Text(nui.T("Signed-in subscriptions show up here on their own")).Style(s.TextAlign(s.Center))
+		})
+	}, list)
+}
+
+// whose says whose pool it is (one, on the Hub, whichever machine shows
+// it), and that changing it needs full permission there.
+func (p *page) whose() {
+	k := nui.Tok()
+	hub := nui.Pick(p.Page, func(w *client.Workspace) string { return w.Hub.Name })
+	nui.ShownLine(func() string {
+		if hub.Get() == "" {
+			return ""
+		}
+		return nui.T("{0}'s pool, shared by every machine", hub.Get())
+	}, nil, s.FontSize(nui.FSSm), s.TextColor(k.Text2))
+	nui.ShownLine(func() string {
+		if p.full() {
+			return ""
+		}
+		return nui.T("Managing subscriptions needs full permission on {0}", hub.Get())
+	}, nil, s.FontSize(nui.FSSm), s.TextColor(k.Text3))
+}
+
+// head is the page's head (SPEC §6): the title and whose pool; Import… and
+// Add subscription at its end. How many accounts is the figures' row's (10
+// 个订阅账号 over 10 账号 said it twice).
+func (p *page) head() {
+	nui.PageHeadTip(nui.T("Quotas"), nui.T("All your subscriptions and keys in one pool. When one runs out, the next takes over."), func() { ui.Column().Style(s.Gap(2)).Children(p.whose) }, func() {
+		ui.Show(p.full, func() {
+			p.importButton() // import_external.go
+			nui.Btn(nui.T("Add subscription"), "plus", nui.BtnPrimary, nui.BtnMd).Style(s.NoShrink(true)).OnClick(func() { p.Go(p.Route.Path() + "?add=1") })
+		})
+	}).Style(s.NoShrink(true), s.Margin(4, 0, 0, 0))
 }
 
 // phoneHead: adding is a button of the page's first row, beside its own
 // title (not of the system's bar: see the Board). The sheet shows over the
 // page: it is no page of the stack to go back from.
-func phoneHead(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
-	ui.Row(c).Gap(8).Children(func() {
-		nui.LeadChip(c, p)
-		nui.PhoneTitle(c, p, nui.T("Quotas"))
-		ui.Spacer(c)
-		if nui.IconBtn(c, "sync", nui.T("Refresh"), 16).Size(30, 30).Disabled(st.reading).Clicked() && !st.reading {
-			refreshNow(p, st)
-		}
-		if quotaview.CanManage(w) && nui.Btn(c, nui.T("Add"), "plus", nui.BtnPrimary, nui.BtnSm).Label(nui.T("Add subscription")).Clicked() {
-			p.Replace(p.Route.Path() + "?add=1")
-		}
+func (p *page) phoneHead() {
+	ui.Row().Style(s.Gap(8)).Children(func() {
+		nui.LeadChip(p.Page)
+		nui.PhoneTitle(p.Page, nui.T("Quotas"))
+		ui.Spacer()
+		nui.IconBtn("sync", nui.T("Refresh"), 16).Style(s.Width(30), s.Height(30)).Disabled(p.reading).OnClick(p.refresh)
+		ui.Show(p.full, func() {
+			nui.Btn(nui.T("Add"), "plus", nui.BtnPrimary, nui.BtnSm).Label(nui.T("Add subscription")).OnClick(func() { p.Replace(p.Route.Path() + "?add=1") })
+		})
+	})
+}
+
+// refresh is the Refresh button: the Hub reads every account's usage now,
+// and the page is read again as the answers come.
+func (p *page) refresh() {
+	a, st := p.App, p.state
+	r, ok := a.Backend().Source().(client.UsageRefresher)
+	if st.reading.Peek() {
+		return
+	}
+	if !ok {
+		a.Refresh() // the sample, an older Hub: what it has, again
+		return
+	}
+	st.reading.Set(true)
+	a.Background(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_, err := r.RefreshUsageNow(ctx)
+		cancel()
+		a.Update(func() {
+			if err != nil {
+				st.reading.Set(false)
+				a.Toast(nui.ErrText(err))
+				return
+			}
+			a.Refresh()
+			for _, d := range []time.Duration{3 * time.Second, 8 * time.Second, 20 * time.Second} {
+				time.AfterFunc(d, func() { a.Update(a.Refresh) })
+			}
+			time.AfterFunc(8*time.Second, func() { a.Update(func() { st.reading.Set(false) }) })
+		})
 	})
 }
 
@@ -303,19 +185,26 @@ func phoneHead(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 // (SPEC §6: accounts · available · resting · tokens today · at API
 // prices), the type filter and Refresh at the right end; they wrap when
 // narrow.
-func controlRow(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
-	ui.Row(c).Shrink(0).Wrap().AlignItems(ui.Center).Gap(12).Children(func() {
-		poolStats(c, w, true)
-		ui.Spacer(c)
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-			var opts []nui.Option
-			for _, f := range filters {
-				if f[0] == "all" || hasCategory(w, f[0]) {
-					opts = append(opts, nui.Option{Value: f[0], Label: nui.T(f[1])})
+func (p *page) controlRow() {
+	ui.Row().Style(s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.Gap(12)).Children(func() {
+		p.poolStats(true)
+		ui.Spacer()
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			nui.Dropdown(p.filter, nui.PickList(p.Page, func(w *client.Workspace) []nui.Option {
+				var opts []nui.Option
+				for _, f := range filters {
+					if f[0] == "all" || slices.ContainsFunc(w.Accounts, func(a client.Account) bool { return a.Category == f[0] }) {
+						opts = append(opts, nui.Option{Value: f[0], Label: nui.T(f[1])})
+					}
 				}
-			}
-			nui.Dropdown(c, &st.filter, opts, nui.DropdownOpts{Label: nui.T("Type")})
-			refreshBtn(c, p, st)
+				return opts
+			}), nui.DropdownOpts{Label: nui.T("Type")}, nil)
+			nui.Btn(nui.T("Refresh"), "sync", nui.BtnDefault, nui.BtnMd).Style(s.NoShrink(true)).Label(func() string {
+				if p.reading.Get() {
+					return nui.T("Reading usage…")
+				}
+				return nui.T("Refresh")
+			}).Disabled(p.reading).Tooltip(nui.T("Read every account's usage again now")).OnClick(p.refresh)
 		})
 	})
 }
@@ -323,205 +212,96 @@ func controlRow(c *ui.Context, p *nui.Page, w *client.Workspace, st *state) {
 // poolStats is the pool's figures in a line: how many accounts, how many
 // available and resting, today's tokens and, pay, what they come to at
 // API prices (a subscription's are not billed so: not "pay-as-you-go").
-func poolStats(c *ui.Context, w *client.Workspace, pay bool) {
-	k := nui.Tok(c)
-	rest, toks := 0, int64(0)
-	for _, a := range w.Accounts {
-		if quotaview.Resting(a) {
-			rest++
+func (p *page) poolStats(pay bool) {
+	k := nui.Tok()
+	resting := func(w *client.Workspace) int {
+		n := 0
+		for _, a := range w.Accounts {
+			if quotaview.Resting(a) {
+				n++
+			}
 		}
-		toks += a.TokensIn + a.TokensOut
+		return n
 	}
-	ui.Row(c).Gap(18).Wrap().MinWidth(0).Children(func() {
-		stat(c, fmt.Sprint(len(w.Accounts)), nui.T("Accounts"), ui.Color{})
-		stat(c, fmt.Sprint(len(w.Accounts)-rest), nui.T("Available"), ui.Color{})
-		var col ui.Color
-		if rest > 0 {
-			col = k.OrangeFG
-		}
-		stat(c, fmt.Sprint(rest), nui.T("Resting"), col)
-		stat(c, quotaview.Tokens(toks), nui.T("Tokens today"), ui.Color{})
-		if pay && (w.CostUSD > 0 || w.CostCNY > 0) {
-			stat(c, quotaview.Money(w.CostUSD, w.CostCNY), nui.T("At API prices"), ui.Color{})
-		}
-	})
-}
-
-func hasCategory(w *client.Workspace, cat string) bool {
-	for _, a := range w.Accounts {
-		if a.Category == cat {
-			return true
-		}
-	}
-	return false
-}
-
-// stat is one of the pool's figures: the value and its label, in a line.
-func stat(c *ui.Context, v, label string, color ui.Color) {
-	k := nui.Tok(c)
-	if color.A == 0 {
-		color = k.Text
-	}
-	ui.Row(c.Key(label)).Shrink(0).Gap(5).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, v).FontSize(nui.FSSm).Bold().TextColor(color).SingleLine()
-		ui.Text(c, label).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
-	})
-}
-
-// accountCard is one account of the pool (.card, SPEC §6): its logo,
-// name, plan and state; its 5-hour and weekly windows side by side; what
-// it served today. Clicking it opens its details over the page
-// (accountDetail): a popover by the card, a sheet on a phone. Nothing
-// unfolds in the grid. own is this machine's own login it is signed in
-// at; mark and scroll: opened from the flow (?account=).
-func accountCard(c *ui.Context, p *nui.Page, a client.Account, own *client.OwnLogin, full, mark, scroll bool) {
-	k := nui.Tok(c)
-	st := accountsState(p)
-	ed, canEdit := p.App.Backend().Source().(client.QuotaRoutingAPI)
-	canEdit = canEdit && full && (a.Editable || a.Removable)
-	rest := quotaview.Resting(a)
-	title := a.Label
-	if a.Kind == client.KindLAN { // another machine's pool, borrowed
-		title = nui.T("From {0}", a.Label)
-	}
-	card := kit.CardButton(c).LineHeight(1.4)
-	if mark {
-		card.Border(2, k.Accent)
-	}
-	if scroll {
-		card.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollCenter})
-	}
-	if canEdit {
-		card.PopoverMenu(quotaview.Menu(p, a, ed), nui.ContextLook(c)) // right-click: the detail's "⋯" menu
-	}
-	if card.Clicked() {
-		if st.detail == a.ID {
-			st.detail = ""
-		} else {
-			st.detail = a.ID
-		}
-	}
-	card.Children(func() {
-		kit.Row(c).Gap(10).Children(func() {
-			kit.Avatar(c, a.Icon, a.Provider, 30)
-			// The plan's chip goes on the source's line: beside the name it
-			// left four cards in a row "Cla…" and "O…".
-			ui.Column(c).MinWidth(0).Grow(1).Shrink(1).Gap(2).LineHeight(1.25).Children(func() {
-				ui.Text(c, title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Tooltip(strings.TrimSpace(title + "  " + a.Mask))
-				kit.Row(c).Gap(6).Children(func() {
-					ui.Text(c, quotaview.Source(p.Workspace(), a)).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Shrink(1).MinWidth(0)
-					if a.Plan != "" {
-						kit.Chip(c, a.Plan).Shrink(0)
-					}
-				})
-			})
-			pill, ps := cardState(a)
-			kit.Pill(c, pill, ps)
+	stat := func(label string, of func(w *client.Workspace) string, look ...s.Attr) {
+		ui.Row().Style(s.NoShrink(true), s.Gap(5), s.Align(s.Center)).Children(func() {
+			ui.Text(nui.Pick(p.Page, of)).Style(s.FontSize(nui.FSSm), s.FontWeight(s.Bold), s.TextColor(k.Text), s.SingleLine(true), s.Of(look...))
+			ui.Text(label).Style(s.FontSize(nui.FSXs), s.TextColor(k.Text3), s.SingleLine(true))
 		})
-		windowsRow(c, a)
-		var foot []string
-		if a.Requests > 0 {
-			foot = append(foot, nui.T("{0} requests today", a.Requests))
-		}
-		switch n := len(a.Sessions); {
-		case n == 1:
-			foot = append(foot, nui.T("1 conversation on it now"))
-		case n > 1:
-			foot = append(foot, nui.T("{0} conversations on it now", n))
-		}
-		// Why it rests; an error's words are in its details (usageNote).
-		if rest && a.RestWhy != "" {
-			ui.Text(c, quotaview.RestReason(a.RestWhy)).FontSize(nui.FSXs).TextColor(k.OrangeFG).SingleLine()
-		}
-		if len(foot) > 0 {
-			// The foot (.card's last row): over a hairline, what it served.
-			ui.Box(c).Height(0.5).Background(k.Hairline).Shrink(0)
-			kit.Row(c).Children(func() {
-				if r := quotaview.RenewText(a); r != "" {
-					ui.Text(c, nui.T("Renews")).FontSize(nui.FSXs).TextColor(k.Text3).Shrink(0)
-					ui.Text(c, r).FontSize(nui.FSXs).TextColor(k.Text).Shrink(0)
-				}
-				ui.Spacer(c)
-				ui.Text(c, strings.Join(foot, " · ")).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine().Tooltip(quotaview.UsageTip(a))
+	}
+	ui.Row().Style(s.Gap(18), s.Wrap(true), s.MinWidth(0)).Children(func() {
+		stat(nui.T("Accounts"), func(w *client.Workspace) string { return strconv.Itoa(len(w.Accounts)) })
+		stat(nui.T("Available"), func(w *client.Workspace) string { return strconv.Itoa(len(w.Accounts) - resting(w)) })
+		stat(nui.T("Resting"), func(w *client.Workspace) string { return strconv.Itoa(resting(w)) },
+			s.When(some(p, func(w *client.Workspace) bool { return resting(w) > 0 }), s.TextColor(k.OrangeFG)))
+		stat(nui.T("Tokens today"), func(w *client.Workspace) string {
+			n := int64(0)
+			for _, a := range w.Accounts {
+				n += a.TokensIn + a.TokensOut
+			}
+			return quotaview.Tokens(n)
+		})
+		if pay {
+			ui.Show(some(p, func(w *client.Workspace) bool { return w.CostUSD > 0 || w.CostCNY > 0 }), func() {
+				stat(nui.T("At API prices"), func(w *client.Workspace) string { return quotaview.Money(w.CostUSD, w.CostCNY) })
 			})
 		}
 	})
-	open := st.detail == a.ID
-	if !open {
-		return
-	}
-	body := func() { quotaview.Detail(c, p, p.Workspace(), a) }
-	if p.Phone {
-		kit.Sheet(c, &open, title, body, nil)
-	} else {
-		kit.Popover(c, card, &open, kit.PopoverOpts{Width: 380}, body)
-	}
-	if !open && st.detail == a.ID {
-		st.detail = ""
-	}
 }
 
-// windowsRow is the card's two windows side by side: 5 hours and the
-// week (the first two it has), each its bar, what is left and when it
-// resets; a balance, or a line saying there is no reading.
-func windowsRow(c *ui.Context, a client.Account) {
-	k := nui.Tok(c)
-	now := time.Now()
-	ws := cardWindows(a, now)
-	if len(ws) == 0 {
-		s := nui.T("No quota reading")
-		for _, q := range a.Windows {
-			if q.Kind == "balance" {
-				s = nui.QuotaLine(client.Account{Windows: []client.QuotaWindow{q}}) // "Balance $12.30"
-			}
-		}
-		ui.Text(c, s).FontSize(nui.FSXs).TextColor(k.Text3).SingleLine()
-		return
-	}
-	ui.Row(c).Gap(14).AlignItems(ui.Start).Children(func() {
-		for i, q := range ws {
-			left := max(0, 100-int(q.UsedPercent+0.5))
-			reset := nui.ResetText(q.ResetAt)
-			if left == 0 && quotaview.Resting(a) {
-				reset = nui.RecoverText(a.RestUntil) // when the account serves again, not the window's reset
-			}
-			kit.QuotaLine(c.Key(i), cardWindowName(q), left, reset).Grow(1).Basis(0)
-		}
+// notices are what the Hub says of the gateway.
+func (p *page) notices() {
+	list := nui.PickList(p.Page, func(w *client.Workspace) []string {
+		return slices.DeleteFunc(slices.Clone(w.Notices), func(n string) bool { return !strings.Contains(strings.ToLower(n), "gateway") })
+	})
+	ui.Show(func() bool { return len(list.Get()) > 0 }, func() {
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			ui.For(list, func(n string) string { return n }, func(n string) { nui.Notice(n) })
+		})
 	})
 }
 
-// cardWindows are the windows a card shows: its 5-hour and weekly ones
-// first, then the others, two at most; no balance.
-func cardWindows(a client.Account, now time.Time) []client.QuotaWindow {
-	var out []client.QuotaWindow
-	for _, pass := range []func(client.QuotaWindow) bool{
-		func(q client.QuotaWindow) bool { return q.Kind == "5h" && q.Scope == "" },
-		func(q client.QuotaWindow) bool { return q.Kind == "week" && q.Scope == "" },
-		func(client.QuotaWindow) bool { return true },
-	} {
-		for _, q := range a.Windows {
-			q = q.Current(now)
-			if q.Kind == "balance" || !pass(q) || slices.ContainsFunc(out, func(o client.QuotaWindow) bool { return o.Kind == q.Kind && o.Scope == q.Scope }) {
-				continue
-			}
-			out = append(out, q)
-		}
-	}
-	return out[:min(2, len(out))]
+// ── How the accounts take turns ─────────────────────────────
+
+// turns is one tidy block under the control row.
+func (p *page) turns() {
+	ui.Show(func() bool { return p.failover() != "" || len(p.shared()) > 0 }, func() {
+		ui.Column().Style(s.Gap(8), s.NoShrink(true)).Children(func() {
+			p.failoverNote()
+			p.orderRow()
+		})
+	})
 }
 
-// shape orders the cards: two windows or more, one window, a balance or
-// none, then the local ones. A resting account keeps its place.
-func shape(a client.Account) int {
-	switch {
-	case a.Category == "local":
-		return 3
-	case len(a.Windows) >= 2:
-		return 0
-	case len(a.Windows) == 1 && a.Windows[0].Kind != "balance":
-		return 1
+// failover says that switching to the next account on a failure was
+// narrowed or turned off (a setting the Routing page had; the order is the
+// one place for how accounts take turns now), "" when it was not.
+func (p *page) failover() string {
+	switch p.Workspace().Failover {
+	case "off":
+		return nui.T("Switching to the next account when one fails is off.")
+	case "quota":
+		return nui.T("The next account is used only when one is out of quota, not on other failures.")
 	}
-	return 2
+	return ""
+}
+
+// failoverNote is failover's line, and a button back to the default.
+func (p *page) failoverNote() {
+	ui.Show(func() bool { return p.failover() != "" }, func() {
+		ui.Row().Style(s.Gap(10), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Text(p.failover).Style(s.FontSize(nui.FSSm), s.TextColor(nui.Tok().OrangeFG), s.MinWidth(0))
+			nui.Btn(nui.T("Switch on any failure"), "", nui.BtnDefault, nui.BtnSm).Style(s.NoShrink(true)).OnClick(func() {
+				p.App.Do(func(ctx context.Context, src client.Source) error {
+					fs, ok := src.(client.FailoverSetter)
+					if !ok {
+						return client.ErrUnsupported
+					}
+					return fs.SetFailover(ctx, "on")
+				}, nil)
+			})
+		})
+	})
 }
 
 // strategies are how a subscription's accounts take turns.
@@ -536,94 +316,71 @@ var strategies = [][2]string{
 // and choice in Chinese, so the controls line up in columns.
 const orderW = 260
 
+// provider is a subscription with several accounts, and how they take turns.
+type provider struct {
+	id, label, strategy string
+	n                   int
+}
+
+// shared are the subscriptions whose accounts take turns.
+func (p *page) shared() []provider {
+	if _, ok := p.App.Backend().Source().(client.StrategySetter); !ok {
+		return nil
+	}
+	var list []provider
+	for _, a := range p.Workspace().Accounts {
+		i := slices.IndexFunc(list, func(x provider) bool { return x.id == a.Provider })
+		if i < 0 {
+			x := provider{id: a.Provider, label: a.Provider, strategy: a.Strategy}
+			switch a.Kind {
+			case "codex":
+				x.label = "ChatGPT"
+			case "claude":
+				x.label = "Claude"
+			case "copilot":
+				x.label = "Copilot"
+			case "antigravity":
+				x.label = "Antigravity"
+			}
+			if x.strategy == "smart" {
+				x.strategy = ""
+			}
+			i, list = len(list), append(list, x)
+		}
+		list[i].n++
+	}
+	return slices.DeleteFunc(list, func(x provider) bool { return x.n < 2 })
+}
+
 // orderRow picks, for each subscription with several accounts, how they
 // take turns: one quiet line, "Account order" and a control per
 // subscription with its name in it. The controls are one width, so when
 // they wrap the second line lines up under the first.
-func orderRow(c *ui.Context, p *nui.Page, w *client.Workspace) {
-	type prov struct {
-		id, label, strategy string
-		n                   int
-	}
-	var list []*prov
-	byID := map[string]*prov{}
-	for _, a := range w.Accounts {
-		pr := byID[a.Provider]
-		if pr == nil {
-			pr = &prov{id: a.Provider, label: a.Provider, strategy: a.Strategy}
-			switch a.Kind {
-			case "codex":
-				pr.label = "ChatGPT"
-			case "claude":
-				pr.label = "Claude"
-			case "copilot":
-				pr.label = "Copilot"
-			case "antigravity":
-				pr.label = "Antigravity"
-			}
-			byID[a.Provider] = pr
-			list = append(list, pr)
-		}
-		pr.n++
-	}
-	list = slices.DeleteFunc(list, func(pr *prov) bool { return pr.n < 2 })
-	set, ok := p.App.Backend().Source().(client.StrategySetter)
-	if !ok || len(list) == 0 {
-		return
-	}
+func (p *page) orderRow() {
 	var opts []nui.Option
-	for _, s := range strategies {
-		opts = append(opts, nui.Option{Value: s[0], Label: nui.T(s[1])})
+	for _, x := range strategies {
+		opts = append(opts, nui.Option{Value: x[0], Label: nui.T(x[1])})
 	}
-	k := nui.Tok(c)
-	ui.Row(c).Gap(12).AlignItems(ui.Start).Shrink(0).Children(func() {
-		ui.Row(c).Height(28).AlignItems(ui.Center).Shrink(0).Children(func() {
-			ui.Text(c, nui.T("Account order")).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text3).SingleLine()
+	ui.Show(func() bool { return len(p.shared()) > 0 }, func() {
+		ui.Row().Style(s.Gap(12), s.Align(s.Start), s.NoShrink(true)).Children(func() {
+			ui.Row().Style(s.Height(28), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				ui.Text(nui.T("Account order")).Style(s.FontSize(nui.FSXs), s.FontWeight(600), s.TextColor(nui.Tok().Text3), s.SingleLine(true))
+			})
+			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Grow(1), s.MinWidth(0)).Children(func() {
+				ui.For(p.shared, func(x provider) string { return x.id }, func(x provider) {
+					strategy := func() string {
+						if i := slices.IndexFunc(p.shared(), func(y provider) bool { return y.id == x.id }); i >= 0 {
+							return p.shared()[i].strategy
+						}
+						return ""
+					}
+					nui.Dropdown(strategy, opts, nui.DropdownOpts{Label: x.label, Placeholder: nui.T("Least used first"), Small: true, Width: orderW}, func(v string) {
+						p.App.Do(func(ctx context.Context, src client.Source) error {
+							return src.(client.StrategySetter).SetStrategy(ctx, x.id, v)
+						}, nil)
+					}).Style(s.MaxWidth(orderW), s.Justify(s.Start)).Tooltip(nui.T("{0}: {1} accounts take turns", x.label, x.n))
+				})
+			})
 		})
-		ui.Row(c).Wrap().Gap(8).Grow(1).MinWidth(0).Children(func() {
-			for _, pr := range list {
-				v := pr.strategy
-				if v == "smart" {
-					v = ""
-				}
-				dd := nui.Dropdown(c.Key("order:"+pr.id), &v, opts, nui.DropdownOpts{Label: pr.label, Placeholder: nui.T("Least used first"), Small: true, Width: orderW})
-				dd.MaxWidth(orderW).Justify(ui.Start).Tooltip(nui.T("{0}: {1} accounts take turns", pr.label, pr.n))
-				if dd.Changed() {
-					id := pr.id
-					p.App.Do(func(ctx context.Context, s client.Source) error {
-						return set.SetStrategy(ctx, id, v)
-					}, nil)
-				}
-			}
-		})
-	})
-}
-
-// failoverNote shows only when switching to the next account on a failure
-// was narrowed or turned off (a setting the Routing page had; the order
-// above is the one place for how accounts take turns now): what it is,
-// and a button back to the default.
-func failoverNote(c *ui.Context, p *nui.Page, w *client.Workspace) {
-	text := ""
-	switch w.Failover {
-	case "off":
-		text = nui.T("Switching to the next account when one fails is off.")
-	case "quota":
-		text = nui.T("The next account is used only when one is out of quota, not on other failures.")
-	default:
-		return
-	}
-	k := nui.Tok(c)
-	ui.Row(c).Gap(10).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Text(c, text).FontSize(nui.FSSm).TextColor(k.OrangeFG).MinWidth(0)
-		if nui.Btn(c, nui.T("Switch on any failure"), "", nui.BtnDefault, nui.BtnSm).Shrink(0).Clicked() {
-			p.App.Do(func(ctx context.Context, s client.Source) error {
-				fs, ok := s.(client.FailoverSetter)
-				if !ok {
-					return client.ErrUnsupported
-				}
-				return fs.SetFailover(ctx, "on")
-			}, nil)
-		}
 	})
 }

@@ -10,6 +10,7 @@ import (
 	"paddock/app/client"
 	"paddock/app/client/sample"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // joinedSample is the sample as the Hub of another computer this one
@@ -64,17 +65,8 @@ func (b *pairBackend) RevokeDevice(id string) error {
 
 func pairApp(t *testing.T, src client.Source) (*pairBackend, *ui.Tester) {
 	t.Helper()
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
-	t.Cleanup(func() { nui.SyncReads = false })
-	b := &pairBackend{SourceBackend: nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})}
-	t.Cleanup(func() { b.Close() })
-	a := nui.New(b, nui.Options{Start: "/devices?area=phones", Sync: true})
-	t.Cleanup(a.Close)
-	tt := ui.NewTester(a.View, 1440, 1400)
-	tt.Frame()
-	tt.Frame()
+	b := &pairBackend{SourceBackend: nui.NewSourceBackend(src, plain)}
+	_, tt := appOn(t, b, "/devices?area=phones")
 	return b, tt
 }
 
@@ -84,7 +76,7 @@ func waitFor(t *testing.T, tt *ui.Tester, s string) {
 	t.Helper()
 	for i := 0; i < 100 && !tt.HasText(s); i++ {
 		time.Sleep(5 * time.Millisecond)
-		tt.Frame()
+		nuitest.Settle(tt)
 	}
 	if !tt.HasText(s) {
 		t.Fatalf("no %q in %q", s, tt.Texts())
@@ -115,22 +107,26 @@ func TestPairThroughJoinedHub(t *testing.T) {
 	}
 	// One Revoke button: the iPhone's; this computer (the MacBook Air)
 	// has none.
-	if err := tt.Click("More"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.Click("Revoke…"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	tt.Frame()
+	nuitest.Click(t, tt, "More")
+	nuitest.Settle(tt)
+	nuitest.Click(t, tt, "Revoke…")
+	nuitest.Settle(tt)
 	tt.Advance(time.Second)
 	if !tt.HasText("Revoke iPhone? It is signed out at once and must pair again to come back.") {
 		t.Fatalf("no confirmation: %q", tt.Texts())
 	}
-	tt.Key(0, ui.KeyEnter) // the confirmation's Revoke (its title says it too)
+	tt.Key(0, ui.KeyEnter) // Enter cancels what loses something
+	nuitest.Settle(tt)
+	if len(b.revoked) != 0 {
+		t.Fatalf("Enter revoked %v", b.revoked)
+	}
+	nuitest.Click(t, tt, "More", "Revoke…")
+	if btn, ok := tt.AccessByRole(ui.RoleButton, "Revoke"); ok {
+		tt.ClickAt(ui.Point{X: btn.Bounds.X + btn.Bounds.W/2, Y: btn.Bounds.Y + btn.Bounds.H/2})
+	}
 	for i := 0; i < 50 && len(b.revoked) == 0; i++ {
 		time.Sleep(5 * time.Millisecond)
-		tt.Frame()
+		nuitest.Settle(tt)
 	}
 	if len(b.revoked) != 1 || b.revoked[0] != "iphone" {
 		t.Fatalf("revoked %v: %q", b.revoked, tt.Texts())
@@ -156,49 +152,33 @@ func TestPairThroughJoinedHubNeedsFull(t *testing.T) {
 func TestPairThroughJoinedHubTooOld(t *testing.T) {
 	b, tt := pairApp(t, joinedSample{hubSample{Mock: sample.New(false)}})
 	b.tooOld = true
-	if err := tt.Click("New code"); err != nil {
-		t.Fatal(err)
-	}
+	nuitest.Click(t, tt, "New code")
 	waitFor(t, tt, "This Hub's Paddock is too old to pair from here; pair on the Hub itself or update it.")
 }
 
 // "Pair your phone" opens Devices › Phones, the code there without a
 // click; Devices itself opens on Machines, a phone paired or not.
 func TestDevicesOpenOnMachines(t *testing.T) {
-	nui.SetLang("en")
-	client.SetLanguage("en", true)
-	nui.SyncReads = true
-	t.Cleanup(func() { nui.SyncReads = false })
 	open := func(src client.Source) (*pairBackend, *nui.App, *ui.Tester) {
-		b := &pairBackend{SourceBackend: nui.NewSourceBackend(src, nui.Platform{Sample: true, ShellVersion: "test"})}
-		t.Cleanup(func() { b.Close() })
-		a := nui.New(b, nui.Options{Start: "/board", Sync: true})
-		t.Cleanup(a.Close)
-		tt := ui.NewTester(a.View, 1440, 1400)
-		tt.Frame()
-		tt.Frame()
+		b := &pairBackend{SourceBackend: nui.NewSourceBackend(src, plain)}
+		a, tt := appOn(t, b, "/settings")
 		return b, a, tt
 	}
 	b, a, tt := open(noPhones{sample.New(false)})
 	// The top bar's phone button goes there.
-	if err := tt.Click("Pair your phone"); err != nil {
-		t.Fatalf("%v: %q", err, tt.Texts())
-	}
-	tt.Frame()
-	tt.Frame()
+	nuitest.Click(t, tt, "Pair your phone")
+	nuitest.Settle(tt)
 	if a.Router.Path() != "/devices" || !tt.HasText("How to pair") || len(b.offers) != 1 || b.offers[0] != "full" {
 		t.Fatalf("%s %v: %q", a.Router.Path(), b.offers, tt.Texts())
 	}
 	a.Router.Push("/devices")
-	tt.Frame()
-	tt.Frame()
+	nuitest.Settle(tt)
 	if tt.HasText("How to pair") || !tt.HasText("build-server") {
 		t.Fatalf("no phone paired, not on Machines: %q", tt.Texts())
 	}
 	_, a, tt = open(sample.New(false))
 	a.Router.Push("/devices")
-	tt.Frame()
-	tt.Frame()
+	nuitest.Settle(tt)
 	if tt.HasText("How to pair") || !tt.HasText("build-server") {
 		t.Fatalf("a phone paired, not on Machines: %q", tt.Texts())
 	}
@@ -252,16 +232,12 @@ func TestPhoneButtonHideAndShow(t *testing.T) {
 	if !tt.HasText("Pair your phone") {
 		t.Fatalf("no phone button to start with: %q", tt.Texts())
 	}
-	if err := tt.Click("Hide the phone button in the top bar"); err != nil {
-		t.Fatal(err)
-	}
+	nuitest.Click(t, tt, "Hide the phone button in the top bar")
 	waitFor(t, tt, "Hidden. Show it again in Devices › Phones.")
 	if tt.HasText("Pair your phone") {
 		t.Errorf("button still in the top bar: %q", tt.Texts())
 	}
-	if err := tt.Click("Show the phone button in the top bar"); err != nil {
-		t.Fatalf("no way back: %v: %q", err, tt.Texts())
-	}
+	nuitest.Click(t, tt, "Show the phone button in the top bar")
 	waitFor(t, tt, "Pair your phone")
 	if !tt.HasText("Hide the phone button in the top bar") {
 		t.Errorf("no Hide line after showing: %q", tt.Texts())

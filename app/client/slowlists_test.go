@@ -1,9 +1,12 @@
 package client
 
 import (
+	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -129,4 +132,84 @@ func TestResumeProbesBeforeAWholeRead(t *testing.T) {
 			t.Fatalf("the board changed: the workspace was read whole %d times, want 1", n)
 		}
 	})
+}
+
+// A gateway too slow for a workspace read: the models it said last stay,
+// and those it says late make the workspace read again.
+func TestPoolModelsLate(t *testing.T) {
+	var slow atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if slow.Load() {
+			time.Sleep(150 * time.Millisecond)
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"codex/gpt-6.2-sol"}]}`))
+	}))
+	defer srv.Close()
+	l := &Live{gateway: &Gateway{Base: srv.URL}, subs: map[chan Change]struct{}{}}
+	ch := make(chan Change, 1)
+	l.subs[ch] = struct{}{}
+	slow.Store(true)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if got := l.poolModels(ctx); len(got) != 0 {
+		t.Fatalf("in time after all: %v", got)
+	}
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the late list read nothing again")
+	}
+	if got := l.poolModels(context.Background()); len(got) != 1 {
+		t.Fatalf("models %v", got)
+	}
+	l.slow.models.at = time.Time{} // due again, and the gateway slow again
+	if got := l.poolModels(ctx); len(got) != 1 {
+		t.Fatalf("the last list was dropped: %v", got)
+	}
+}
+
+// A name changed from this device shows with the next read: the snapshot
+// (which has the names) is not reused after a write.
+func TestSnapshotReadAgainAfterAWrite(t *testing.T) {
+	var mu sync.Mutex
+	n := 0
+	c := streamClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/snapshot":
+			mu.Lock()
+			n++
+			mu.Unlock()
+			io.WriteString(w, `{"version":2}`)
+		case r.Method == http.MethodPatch:
+			io.WriteString(w, `{}`)
+		case r.URL.Path == "/v1/defaults", r.URL.Path == "/v1/library", r.URL.Path == "/v1/models":
+			io.WriteString(w, `{}`)
+		default:
+			io.WriteString(w, `[]`)
+		}
+	}))
+	l := NewLive(LiveOptions{Agentd: "http://hub", Gateway: "http://hub", HTTP: c})
+	defer l.Close()
+	snaps := func() int { mu.Lock(); defer mu.Unlock(); return n }
+	for range 2 {
+		if _, err := l.Workspace(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := snaps()
+	if _, err := l.Workspace(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if snaps() != before {
+		t.Fatalf("the snapshot was read again with nothing changed: %d → %d", before, snaps())
+	}
+	if err := l.Rename(t.Context(), "s1", "new name"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Workspace(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if snaps() == before {
+		t.Fatal("after a rename the old snapshot was shown again")
+	}
 }

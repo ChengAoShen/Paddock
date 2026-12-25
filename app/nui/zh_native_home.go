@@ -18,7 +18,6 @@ func init() {
 		"{0} more waiting for you":  "还有 {0} 个等你",
 		"{0} offline":               "{0} 台离线",
 		"{0} online":                "{0} 台在线",
-		"5 hours":                   "5 小时",
 		"5-hour average left":       "5 小时平均剩余",
 		"Add to Overview":           "添加到总览",
 		"Added: {0}":                "已添加：{0}",

@@ -7,8 +7,11 @@
 | `site/catalog/v1.json` | 发布在 `https://paddock.ing/catalog/v1.json`，各 Hub 每天最多取一次 |
 | `site/catalog/v1.meta.json` | 生成时间、条目数、字节数和 SHA-256，供人和发布检查对照 |
 | `app/client/sample/sample_catalog.json` | 和 `v1.json` 一模一样，App 的示例数据（官网演示）用它 |
+| `app/nui/pages/library/icons/` | 每个条目所有者的 GitHub 头像（64 像素，文件名是小写的所有者名），打包进 App，打开扩展页不用再联网 |
 
-三个文件一起提交。只生成，不部署；部署官网时它随 `site/` 一起上去。
+头像在 `-refresh` 时补上缺的、删掉不再用的；`-avatars` 全部重新抓一遍，不需要令牌。合计超过 1 MB 就报错。没有仓库的条目在 `overrides.json` 里用 `icon` 写明用谁的头像；抓不到的显示首字母。
+
+前三个文件一起提交，头像有变化也一起提交。只生成，不部署；部署官网时它随 `site/` 一起上去。
 
 ## 输入
 

@@ -28,9 +28,9 @@ func working(t *testing.T, id string, phone bool) (*nui.App, *sample.Mock, *ui.T
 	t.Helper()
 	a, m := newApp(t, "/session/"+id, phone)
 	m.SetTurnTime(time.Minute) // the turn runs for as long as the test acts on it
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	if phone {
-		tt = ui.NewTester(a.PhoneView("/session/"+id), 402, 874)
+		tt = window(t, a.PhoneView("/session/"+id), 402, 874)
 	}
 	tt.Frame()
 	if err := m.Prompt(t.Context(), id, client.PromptInput{Text: "first thing"}); err != nil {
@@ -73,10 +73,10 @@ func TestWorkingSendMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := strings.Join(tt.Menu(), "|"); got != "Queue|Steer now|Stop and send" {
+	if got := strings.Join(menuTexts(tt), "|"); got != "Queue|Steer now|Stop and send" && got != "Drag down to close|Queue|Steer now|Stop and send" {
 		t.Fatalf("menu %q", got)
 	}
-	if err := tt.ChooseMenuItem("Steer now"); err != nil {
+	if err := tt.Click("Steer now"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -88,8 +88,8 @@ func TestWorkingSendMenu(t *testing.T) {
 	if !tt.HasText("Sent while working") {
 		t.Errorf("the steered message is not marked: %q", tt.Texts())
 	}
-	if st := pageStateOf(a).states["a-backend"]; st.comp.text != "" {
-		t.Errorf("draft kept: %q", st.comp.text)
+	if st := pageStateOf(a).states["a-backend"]; st.comp.text.Peek() != "" {
+		t.Errorf("draft kept: %q", st.comp.text.Peek())
 	}
 	// Stop and send: the turn ends and the message runs; what waits stays.
 	typeDraft(t, tt, "wait your turn")
@@ -100,7 +100,7 @@ func TestWorkingSendMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Stop and send"); err != nil {
+	if err := tt.Click("Stop and send"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -122,14 +122,15 @@ func TestWorkingSendMenuWithoutSteer(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	want := "Queue|Stop and send|-|Antigravity CLI reads messages only between turns"
-	if got := strings.Join(tt.Menu(), "|"); got != want {
+	want := "Queue|Stop and send|Antigravity CLI reads messages only between turns"
+	if got := strings.Join(menuTexts(tt), "|"); got != want {
 		t.Fatalf("menu %q", got)
 	}
-	if err := tt.ChooseMenuItem("Antigravity CLI reads messages only between turns"); err == nil {
+	_ = tt.Click("Antigravity CLI reads messages only between turns")
+	if len(menuTexts(tt)) == 0 || len(detail(t, m, "a-frontend").Queue) != 0 {
 		t.Error("the hint can be chosen")
 	}
-	tt.CloseMenu()
+	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	// Enter queues, whatever the setting.
 	if err := tt.Click("Send a message"); err != nil {
@@ -274,34 +275,49 @@ func TestQueueSendNowSteers(t *testing.T) {
 	}
 }
 
-// A phone has the same menu, on buttons a finger high.
+// On a phone the ways are first in the sheet of the composer's line, only
+// while something is written; Send queues it as Enter does on a computer.
 func TestWorkingSendMenuOnPhone(t *testing.T) {
 	_, m, tt := working(t, "a-backend", true)
 	typeDraft(t, tt, "from the phone")
-	for _, s := range []string{"Queue", "More ways to send"} {
-		r, ok := tt.Find(s)
-		if !ok {
-			t.Fatalf("no %q: %q", s, tt.Texts())
+	frames(tt, 3)
+	line := func() ui.Rect {
+		t.Helper()
+		for _, n := range tt.AccessAll() {
+			if strings.HasPrefix(n.Name, "Model and permissions: ") && n.Bounds.H > 0 {
+				return n.Bounds
+			}
 		}
-		if r.H < 44 || (s != "Queue" && r.W < 44) {
-			t.Errorf("%q is %vx%v, under 44pt", s, r.W, r.H)
+		t.Fatalf("no line of settings: %q", tt.Texts())
+		return ui.Rect{}
+	}
+	if r := line(); r.H < 44 {
+		t.Errorf("the line is %v high", r.H)
+	}
+	tt.ClickAt(line().Center())
+	frames(tt, 3)
+	got := strings.Join(menuTexts(tt), "|")
+	for _, want := range []string{"Queue", "Steer now", "Stop and send", "Program", "Model", "Permission mode"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in the sheet: %q", want, got)
 		}
 	}
-	if err := tt.Click("More ways to send"); err != nil {
+	if err := tt.Click("Steer now"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
-	if got := strings.Join(tt.Menu(), "|"); got != "Queue|Steer now|Stop and send" {
-		t.Fatalf("menu %q", got)
+	frames(tt, 3)
+	if d := detail(t, m, "a-backend"); !lastUser(d).Steered || len(d.Queue) != 0 {
+		t.Fatalf("not steered: %+v", lastUser(d))
 	}
-	if err := tt.ChooseMenuItem("Queue"); err != nil {
+	typeDraft(t, tt, "then this")
+	frames(tt, 3)
+	if err := tt.Click("Queue"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
-	if d := detail(t, m, "a-backend"); queued(d) != "from the phone" {
+	frames(tt, 3)
+	if d := detail(t, m, "a-backend"); queued(d) != "then this" {
 		t.Fatalf("queue %q", queued(d))
 	}
-	tt.Frame()
 	for _, s := range []string{"Send now", "Remove"} {
 		r, ok := tt.Find(s)
 		if !ok {

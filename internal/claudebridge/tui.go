@@ -312,7 +312,9 @@ func (p *tuiProc) take() {
 
 // ---- reading the answers ----
 
-func (p *tuiProc) transcript() string { return claudetui.Transcript(p.projects, p.sid) }
+// findAll is how often tail looks for the transcript in every project
+// folder, not only where the last run's was (claudetui.FindTranscript).
+const findAll = time.Second
 
 // tail reads the session's transcript as Claude Code writes it, and the
 // tap meanwhile, and tells the bridge what they say, until Claude Code
@@ -327,9 +329,14 @@ func (p *tuiProc) tail() {
 	var rd *bufio.Reader
 	var part []byte
 	failed := false
+	var looked time.Time
 	for {
 		if f == nil {
-			if path := p.transcript(); path != "" {
+			all := time.Since(looked) >= findAll
+			if all {
+				looked = time.Now()
+			}
+			if path := claudetui.FindTranscript(p.projects, p.sid, all); path != "" {
 				if f, _ = os.Open(path); f != nil {
 					if p.skip > 0 {
 						// a resumed session: what the earlier run wrote was told

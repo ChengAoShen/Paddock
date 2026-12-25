@@ -527,35 +527,3 @@ func (m *Mock) answerProposal(in client.AnswerInput) error {
 	}
 	return fmt.Errorf("no pending approval %s", in.ID)
 }
-
-// ProposeEvent: the sample applies a confirmed quick card at once (as the
-// Hub does); unconfirmed it waits among the Secretary's plan proposals.
-func (m *Mock) ProposeEvent(ctx context.Context, ev client.Deadline, confirm bool) (string, error) {
-	if confirm {
-		_, err := m.CreateDeadline(ctx, ev)
-		return "", err
-	}
-	return m.queueQuick(client.PlanProposal{Op: "create", Kind: "event", Title: ev.Title, At: ev.DeadlineAt, Project: ev.ProjectID})
-}
-
-// ProposeAutoRule: as ProposeEvent, for an automatic rule.
-func (m *Mock) ProposeAutoRule(ctx context.Context, r client.AutoRule, confirm bool) (string, error) {
-	if confirm {
-		_, err := m.SaveAutoRule(ctx, r)
-		return "", err
-	}
-	return m.queueQuick(client.PlanProposal{Op: "create", Kind: "rule", Title: r.Name, Cron: r.When.Cron})
-}
-
-func (m *Mock) queueQuick(p client.PlanProposal) (string, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	s := m.st.ws.Secretary
-	if s == nil {
-		return "", client.ErrUnsupported
-	}
-	p.ID, p.Created, p.ProposedBy = fmt.Sprintf("pq-%d", time.Now().UnixNano()), time.Now().UTC(), client.ProposedByPersonQuick
-	s.PlanProposals = append(s.PlanProposals, p)
-	m.notify(client.Change{Kind: "workspace"})
-	return "proposal-plan-" + p.ID, nil
-}

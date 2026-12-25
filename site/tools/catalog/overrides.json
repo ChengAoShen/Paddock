@@ -67,10 +67,10 @@
   "Google Workspace (community)": {
     "caveat": {"en": "Its README offers several tool sets; this installs the core one (--tool-tier core).", "zh": "README 给了几档工具集；这里安装的是核心一档（--tool-tier core）。"}
   },
-  "Slack": {"page": "https://docs.slack.dev/ai/slack-mcp-server"},
-  "Linear": {"page": "https://linear.app/docs/mcp"},
+  "Slack": {"page": "https://docs.slack.dev/ai/slack-mcp-server", "icon": "slackapi"},
+  "Linear": {"page": "https://linear.app/docs/mcp", "icon": "linear"},
   "Google Workspace (Gmail, Drive, Docs, Sheets, Slides, Calendar, Chat, Tasks)": {
-    "page": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "page": "https://developers.google.com/workspace/guides/configure-mcp-servers", "icon": "google",
     "caveat": {"en": "Each product has its own address; this installs Gmail's. You also need an OAuth client in your own Google Cloud project.", "zh": "每个产品有自己的地址，这里安装的是 Gmail 的。还需要在你自己的 Google Cloud 项目里建一个 OAuth 客户端。"}
   },
   "millionco/react-doctor": {

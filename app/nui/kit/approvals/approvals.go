@@ -8,18 +8,21 @@
 // ask: no "always allow" for them.
 //
 // It is part of kit, the one set of shared controls: the board's right
-// panel shows Queue for all projects; the phone's board shows Phone,
-// whose cards have larger buttons; a conversation, the Overview's needs
-// and the report page show one card inline with Item.
+// panel shows Queue for all projects; a phone what needs the person, one
+// at a time on a sheet (Needs); a conversation, the Overview's needs and
+// the report page show one card inline with Item.
 package approvals
 
 import (
 	"context"
 	"fmt"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"maps"
 	"paddock/app/client"
 	"paddock/app/nui"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -27,87 +30,50 @@ import (
 
 // ── Answers ─────────────────────────────────────────────────
 
-// leaving are the approvals being answered, so their cards leave at once.
-
-// cards keep each card's own state (its menu, the scope chosen, a reason
-// being written, a question's answers) by approval id.
-
-type cardState struct {
-	open    bool   // the whole command or diff shows
-	menu    string // "" | "always" | "deny"
-	scope   string
-	pattern string
-	why     string
-	ans     map[string][]string
-	text    map[string]string
-}
-
-func stateOf(a *nui.App, p client.Approval) *cardState {
-	s := pageStateOf(a).cards[p.ID]
-	if s == nil {
-		s = &cardState{scope: defaultScope(p), ans: map[string][]string{}, text: map[string]string{}}
-		if p.Command != "" {
-			s.pattern = CommandPattern(p.Command)
-		}
-		pageStateOf(a).cards[p.ID] = s
-	}
-	return s
-}
-
 // run answers ids: their cards leave at once and stay away until the
-// workspace no longer lists them (prune), or come back when the answer
-// fails (its toast says why). Clearing them on the next frame, before
-// the Hub had answered, showed the card again as if the press were lost.
+// workspace no longer lists them (forgetLeft), or come back when the answer
+// fails (its toast says why) or takes longer than leaveFor.
 func run(p *nui.Page, ids []string, fn func(ctx context.Context, s client.Source) error) {
 	now := time.Now()
 	leaving := pageStateOf(p.App).leaving
-	for _, id := range ids {
-		leaving[id] = now
+	set := func(change func(m map[string]time.Time)) {
+		m := maps.Clone(leaving.Peek())
+		change(m)
+		leaving.Set(m)
 	}
-	p.App.Do(func(ctx context.Context, s client.Source) error {
-		err := fn(ctx, s)
-		if err != nil {
-			p.App.Update(func() {
-				for _, id := range ids {
-					if leaving[id] == now {
-						delete(leaving, id)
-					}
+	back := func() {
+		set(func(m map[string]time.Time) {
+			for _, id := range ids {
+				if m[id] == now {
+					delete(m, id)
+					delete(pageStateOf(p.App).answered, id)
 				}
-			})
+			}
+		})
+	}
+	set(func(m map[string]time.Time) {
+		for _, id := range ids {
+			m[id] = now
+			pageStateOf(p.App).answered[id] = true
 		}
-		return err
-	}, nil)
+	})
+	time.AfterFunc(leaveFor, func() { p.App.Update(back) })
+	p.App.DoErr(fn, func(err error) {
+		if err != nil {
+			back()
+		}
+	})
 }
 
 // leaveFor is how long an answered card stays away while the Hub still
 // lists it (a slow answer), before it shows again.
 const leaveFor = 30 * time.Second
 
-// Leaving reports whether approval id is being answered: its card is not
-// drawn.
+// Leaving reports, followed, whether approval id is being answered: its
+// card is not drawn.
 func Leaving(a *nui.App, id string) bool {
-	t, ok := pageStateOf(a).leaving[id]
-	return ok && time.Since(t) < leaveFor
-}
-
-// forgetLeft drops the answers the workspace no longer lists, or that
-// waited too long.
-func forgetLeft(a *nui.App, w *client.Workspace) {
-	if len(pageStateOf(a).leaving) == 0 {
-		return
-	}
-	live := map[string]bool{}
-	for _, ap := range w.Approvals {
-		live[ap.ID] = true
-	}
-	for _, ap := range w.Routed { // answered by the person stepping in
-		live[ap.ID] = true
-	}
-	for id, t := range pageStateOf(a).leaving {
-		if !live[id] || time.Since(t) >= leaveFor {
-			delete(pageStateOf(a).leaving, id)
-		}
-	}
+	_, ok := pageStateOf(a).leaving.Get()[id]
+	return ok
 }
 
 // AnswerWith answers one approval (a scope, a reason, a question's answers).
@@ -165,11 +131,15 @@ func CommandPattern(cmd string) string {
 
 // ── The queue ───────────────────────────────────────────────
 
+// group is one agent's requests in one task. First is on the first group
+// of its task, which heads it.
 type group struct {
 	key    string
 	agent  *client.Agent
 	task   string
 	taskID string
+	first  bool
+	top    bool // the queue's first
 	items  []client.Approval
 }
 
@@ -220,6 +190,8 @@ func groupsOf(w *client.Workspace, list []client.Approval) []group {
 	out := make([]group, len(groups))
 	for i, g := range groups {
 		out[i] = *g
+		out[i].top = i == 0
+		out[i].first = i == 0 || groups[i-1].taskID != g.taskID
 	}
 	return out
 }
@@ -228,153 +200,143 @@ func groupsOf(w *client.Workspace, list []client.Approval) []group {
 type Opts struct {
 	// Keys: the keyboard answers the selected card (the board's panel).
 	Keys bool
-	// Phone: buttons are larger.
-	Phone bool
 	// Filter keeps some approvals only (nil: all).
 	Filter func(client.Approval) bool
-	// Most shows the first Most cards only, whole (0: all); a group's
-	// head still answers its whole group.
-	Most int
 }
 
-// queueSel is the card the keys act on, kept while the app runs.
-
 // Waiting are the approvals still to answer, without those being answered.
+// Followed in a binding.
 func Waiting(a *nui.App, w *client.Workspace, filter func(client.Approval) bool) []client.Approval {
-	forgetLeft(a, w)
+	if w == nil {
+		return nil
+	}
+	return staying(a, w.Approvals, filter)
+}
+
+func staying(a *nui.App, all []client.Approval, filter func(client.Approval) bool) []client.Approval {
+	leaving := pageStateOf(a).leaving.Get()
 	var list []client.Approval
-	for _, p := range w.Approvals {
-		if !Leaving(a, p.ID) && (filter == nil || filter(p)) {
+	for _, p := range all {
+		if _, left := leaving[p.ID]; !left && (filter == nil || filter(p)) {
 			list = append(list, p)
 		}
 	}
 	return list
 }
 
+// may: this device answers approvals.
+func may(p *nui.Page) *ui.Memo[bool] {
+	return nui.Pick(p, func(w *client.Workspace) bool { return nui.Can(w, "approve") })
+}
+
 // Queue is the approval queue: cards grouped by task and agent, or a word
 // that nothing waits.
-func Queue(c *ui.Context, p *nui.Page, w *client.Workspace, o Opts) {
-	k := nui.Tok(c)
-	list := Waiting(p.App, w, o.Filter)
-	// Under the person's queue: what agents handle for them (not while
-	// the queue is folded: it shows under the whole queue).
-	if o.Most == 0 || len(list) <= o.Most {
-		defer AgentHandled(c, p, w, o.Filter, o.Phone)
+func Queue(p *nui.Page, o Opts) {
+	list := nui.PickList(p, func(w *client.Workspace) []client.Approval { return Waiting(p.App, w, o.Filter) })
+	groups := nui.PickList(p, func(w *client.Workspace) []group { return groupsOf(w, list.Get()) })
+	// flat are the cards from the top down.
+	flat := func() []client.Approval {
+		var out []client.Approval
+		for _, g := range groups.Get() {
+			out = append(out, g.items...)
+		}
+		return out
 	}
-	if len(list) == 0 {
-		nui.Empty(c, nui.T("Nothing to approve"), func() {
-			ui.Text(c, nui.T("Agents ask here before risky steps")).
-				FontSize(nui.FSSm).TextColor(k.Text2).TextAlign(ui.Center)
+	sel := func() string {
+		l, id := flat(), pageStateOf(p.App).sel.Get()
+		if slices.ContainsFunc(l, func(ap client.Approval) bool { return ap.ID == id }) || len(l) == 0 {
+			return id
+		}
+		return l[0].ID
+	}
+	can := may(p)
+	if o.Keys {
+		keys(p, flat, sel, can)
+	}
+	ui.Show(func() bool { return len(list.Get()) == 0 }, func() {
+		nui.Empty(nui.T("Nothing to approve"), func() {
+			nui.Note(nui.T("Agents ask here before risky steps")).Style(style.TextAlign(style.Center))
 		})
-		return
-	}
-	// Forget the state of cards answered.
-	if len(pageStateOf(p.App).cards) > 64 {
-		live := map[string]bool{}
-		for _, ap := range w.Approvals {
-			live[ap.ID] = true
-		}
-		for id := range pageStateOf(p.App).cards {
-			if !live[id] {
-				delete(pageStateOf(p.App).cards, id)
-			}
-		}
-	}
-	groups := groupsOf(w, list)
-	var flat []client.Approval
-	for _, g := range groups {
-		flat = append(flat, g.items...)
-	}
-	may := nui.Can(w, "approve")
-	cur := -1
-	for i, ap := range flat {
-		if ap.ID == pageStateOf(p.App).queueSel {
-			cur = i
-		}
-	}
-	if cur < 0 {
-		cur = 0
-	}
-	if o.Keys && may {
-		keys(c, p, flat, cur)
-	}
-	ui.Column(c).Gap(14).Children(func() {
-		if !may {
-			notice(c, nui.T("This device can only view. Ask the Hub's owner for approval rights."))
-		}
-		shown := 0
-		for gi, g := range groups {
-			g := g
-			if o.Most > 0 && shown >= o.Most {
-				break
-			}
-			ui.Column(c.Key(g.key)).Gap(8).Label(g.task).Children(func() {
-				if (gi == 0 || groups[gi-1].taskID != g.taskID) && g.task != "" {
-					t := ui.Text(c, g.task).FontSize(nui.FSXs).FontWeight(600).TextColor(k.Text3).LetterSpacing(.22).SingleLine().Padding(4, 2, 0, 2)
-					if gi > 0 {
-						t.PaddingTop(12).BorderWidth(1, 0, 0, 0).BorderColor(k.Hairline)
-					}
-				}
-				groupHead(c, p, g, may)
-				for _, ap := range g.items {
-					ap := ap
-					if o.Most > 0 && shown >= o.Most {
-						break
-					}
-					shown++
-					sel := o.Keys && flat[cur].ID == ap.ID
-					// Phone: the same card, larger buttons; tapped, not swiped.
-					card(c.Key(ap.ID), p, w, ap, g.agent, may, sel && !o.Phone, o.Phone)
-				}
+	}, func() {
+		ui.Column().Style(style.Gap(14)).Children(func() {
+			ui.Show(func() bool { return !can.Get() }, func() {
+				nui.Notice(nui.T("This device can only view. Ask the Hub's owner for approval rights."))
 			})
-		}
+			ui.ForStore(groups, func(g group) string { return g.key }, func(g *ui.Store[group]) { queueGroup(p, g, o, sel, can) })
+		})
+	})
+	// Under the person's queue: what agents handle for them.
+	AgentHandled(p, o.Filter, false)
+}
+
+func queueGroup(p *nui.Page, g *ui.Store[group], o Opts, sel func() string, can *ui.Memo[bool]) {
+	k := nui.Tok()
+	task := g.Select(func(g *group) string { return g.task })
+	ui.Column().Style(style.Gap(8)).Label(task).Children(func() {
+		ui.Show(func() bool { x := g.Get(); return x.first && x.task != "" }, func() {
+			ui.Text(task).Style(style.FontSize(nui.FSXs), style.FontWeight(600), style.TextColor(k.Text3), style.LetterSpacing(.22), style.SingleLine(true), style.Padding(4, 2, 0, 2), style.BorderColor(k.Hairline),
+				style.When(func() bool { return !g.Get().top }, style.Padding(12, 2, 0, 2), style.BorderWidth(1, 0, 0, 0)))
+		})
+		groupHead(p, g, can)
+		ui.For(func() []client.Approval { return g.Get().items }, func(ap client.Approval) string { return ap.ID }, func(ap client.Approval) {
+			card(p, ap, can, func() bool { return o.Keys && sel() == ap.ID }, look{})
+		})
 	})
 }
 
-func keys(c *ui.Context, p *nui.Page, flat []client.Approval, i int) {
-	if c.FocusTakesText() || len(flat) == 0 {
-		return
-	}
-	cur := flat[i]
-	next := func() {
-		switch {
-		case i+1 < len(flat):
-			pageStateOf(p.App).queueSel = flat[i+1].ID
-		case i > 0:
-			pageStateOf(p.App).queueSel = flat[i-1].ID
-		default:
-			pageStateOf(p.App).queueSel = ""
+// keys are the board's panel's: ↑↓ select, ⏎ allows, ⌘⏎ always allows, ⌫
+// denies the card selected, while no field takes text.
+func keys(p *nui.Page, flat func() []client.Approval, sel func() string, can *ui.Memo[bool]) {
+	c, st := ui.Current(), pageStateOf(p.App)
+	at := func(do func(l []client.Approval, i int)) func() {
+		return func() {
+			l := flat()
+			if i := slices.IndexFunc(l, func(ap client.Approval) bool { return ap.ID == sel() }); i >= 0 && can.Peek() && !c.FocusTakesText() {
+				do(l, i)
+			}
 		}
 	}
-	plain := cur.Kind != "question" && cur.Kind != "workflow_limit" && cur.Kind != "continue"
-	switch {
-	case c.Shortcut(0, ui.KeyDown):
-		pageStateOf(p.App).queueSel = flat[min(len(flat)-1, i+1)].ID
-	case c.Shortcut(0, ui.KeyUp):
-		pageStateOf(p.App).queueSel = flat[max(0, i-1)].ID
-	case c.Shortcut(ui.Cmd, ui.KeyEnter):
-		if !cur.Danger && cur.Kind != "mode" && plain {
-			next()
-			AnswerWith(p, client.AnswerInput{ID: cur.ID, Decision: "allow_always", Scope: defaultScope(cur), Pattern: CommandPattern(cur.Command)})
-		}
-	case c.Shortcut(0, ui.KeyEnter):
-		if plain {
-			next()
-			AnswerWith(p, client.AnswerInput{ID: cur.ID, Decision: "allow_once"})
-		}
-	case c.Shortcut(0, ui.KeyBackspace) || c.Shortcut(0, ui.KeyDelete):
-		if plain {
-			next()
-			AnswerWith(p, client.AnswerInput{ID: cur.ID, Decision: "reject_once"})
-		}
+	move := func(by int) func() {
+		return at(func(l []client.Approval, i int) { st.sel.Set(l[min(max(i+by, 0), len(l)-1)].ID) })
 	}
-}
-
-func notice(c *ui.Context, s string) {
-	k := nui.Tok(c)
-	nui.Frost(c, ui.Row(c).Gap(8).Padding(10, 12).Radius(nui.RTile).AlignItems(ui.Start)).Children(func() {
-		nui.Icon(c, "bolt", 13).TextColor(k.Text2)
-		ui.Text(c, s).FontSize(nui.FSXs).TextColor(k.Text2).Grow(1).MinWidth(0)
+	answer := func(in func(ap client.Approval) (client.AnswerInput, bool)) func() {
+		return at(func(l []client.Approval, i int) {
+			ap := l[i]
+			if ap.Kind == "question" || ap.Kind == "workflow_limit" || ap.Kind == "continue" {
+				return
+			}
+			a, ok := in(ap)
+			if !ok {
+				return
+			}
+			switch {
+			case i+1 < len(l):
+				st.sel.Set(l[i+1].ID)
+			case i > 0:
+				st.sel.Set(l[i-1].ID)
+			default:
+				st.sel.Set("")
+			}
+			a.ID = ap.ID
+			AnswerWith(p, a)
+		})
+	}
+	deny := answer(func(client.Approval) (client.AnswerInput, bool) {
+		return client.AnswerInput{Decision: "reject_once"}, true
+	})
+	// The keys are the window's while the panel shows and no field takes
+	// text: a field keeps its own Enter and Backspace.
+	ui.Show(func() bool { return can.Get() && len(flat()) > 0 }, func() {
+		ui.Shortcut(0, ui.KeyDown, move(1))
+		ui.Shortcut(0, ui.KeyUp, move(-1))
+		ui.Shortcut(ui.Cmd, ui.KeyEnter, answer(func(ap client.Approval) (client.AnswerInput, bool) {
+			return client.AnswerInput{Decision: "allow_always", Scope: defaultScope(ap), Pattern: CommandPattern(ap.Command)}, !ap.Danger && ap.Kind != "mode"
+		}))
+		ui.Shortcut(0, ui.KeyEnter, answer(func(client.Approval) (client.AnswerInput, bool) {
+			return client.AnswerInput{Decision: "allow_once"}, true
+		}))
+		ui.Shortcut(0, ui.KeyBackspace, deny)
+		ui.Shortcut(0, ui.KeyDelete, deny)
 	})
 }
 
@@ -396,51 +358,49 @@ func ids(list []client.Approval) []string {
 	return out
 }
 
-func groupHead(c *ui.Context, p *nui.Page, g group, may bool) {
-	k := nui.Tok(c)
-	a := g.agent
-	plain := plainOf(g.items)
-	var reads []client.Approval
-	for _, x := range plain {
-		if x.ReadOnly {
-			reads = append(reads, x)
-		}
+func groupHead(p *nui.Page, g *ui.Store[group], can *ui.Memo[bool]) {
+	k := nui.Tok()
+	items := func() []client.Approval { return g.Get().items }
+	plain := func() []client.Approval { return plainOf(items()) }
+	reads := func() []client.Approval {
+		return slices.DeleteFunc(plain(), func(ap client.Approval) bool { return !ap.ReadOnly })
 	}
-	ui.Column(c).Gap(6).MinWidth(0).Children(func() {
-		ui.Row(c).Gap(6).MinWidth(0).Shrink(1).Children(func() {
-			name := g.items[0].Agent
-			if a != nil {
-				nui.Mark(c, a.Icon, a.ProgramName, 20)
-				name = nui.RoleName(*a)
-			}
-			ui.Text(c, name).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Shrink(1).Tooltip(name)
-			if a != nil {
-				ui.Text(c, a.ProgramName).FontSize(nui.FSSm).TextColor(k.Text3).SingleLine().Shrink(1)
-			}
-			ui.Row(c).Height(18).MinWidth(18).Padding(0, 5).Radius(9).Background(k.OrangeBG).Justify(ui.Center).Shrink(0).Children(func() {
-				ui.Text(c, fmt.Sprint(len(g.items))).FontSize(nui.FSXs).FontWeight(600).TextColor(k.OrangeFG)
+	ui.Column().Style(style.Gap(6), style.MinWidth(0)).Children(func() {
+		ui.Row().Style(style.Gap(6), style.MinWidth(0), style.Shrink(1)).Children(func() {
+			type who struct{ name, icon, program string }
+			ui.DynamicOn(func() who {
+				x := g.Get()
+				if x.agent == nil {
+					return who{name: x.items[0].Agent}
+				}
+				return who{nui.RoleName(*x.agent), x.agent.Icon, x.agent.ProgramName}
+			}, func(a who) {
+				if a.program != "" {
+					nui.Mark(a.icon, a.program, 20)
+				}
+				nui.Note(a.name).Style(style.FontWeight(600), style.TextColor(k.Text), style.SingleLine(true), style.Shrink(1)).Tooltip(a.name)
+				if a.program != "" {
+					nui.Note(a.program).Style(style.TextColor(k.Text3), style.SingleLine(true), style.Shrink(1))
+				}
+			})
+			ui.Row().Style(style.Height(18), style.MinWidth(18), style.Padding(0, 5), style.Radius(9), style.Background(k.OrangeBG), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
+				ui.Text(func() string { return fmt.Sprint(len(items())) }).Style(style.FontSize(nui.FSXs), style.FontWeight(600), style.TextColor(k.OrangeFG))
 			})
 		})
-		if may && len(g.items) > 1 {
+		ui.Show(func() bool { return can.Get() && len(items()) > 1 }, func() {
 			// The agent is named just above, so the buttons need not: Allow all,
 			// Allow read-only, and a quiet Deny all at the end.
-			ui.Row(c).Gap(4).MinWidth(0).Children(func() {
-				if len(plain) > 0 {
-					if nui.Btn(c, nui.T("Allow all"), "", nui.BtnDefault, nui.BtnXs).
-						Tooltip(nui.T("Dangerous operations and mode requests still ask")).Clicked() {
-						AnswerBatch(p, ids(plain), "allow_once")
-					}
-				}
-				if len(reads) > 0 && len(reads) < len(plain) {
-					if nui.Btn(c, nui.T("Allow read-only"), "", nui.BtnDefault, nui.BtnXs).Clicked() {
-						AnswerBatch(p, ids(reads), "allow_once")
-					}
-				}
-				ui.Spacer(c).MinWidth(0)
-				if nui.Btn(c, nui.T("Deny all"), "", nui.BtnGhost, nui.BtnXs).Clicked() {
-					AnswerBatch(p, ids(g.items), "reject_once")
-				}
+			ui.Row().Style(style.Gap(4), style.MinWidth(0)).Children(func() {
+				ui.Show(func() bool { return len(plain()) > 0 }, func() {
+					nui.Btn(nui.T("Allow all"), "", nui.BtnDefault, nui.BtnXs).
+						Tooltip(nui.T("Dangerous operations and mode requests still ask")).OnClick(func() { AnswerBatch(p, ids(plain()), "allow_once") })
+				})
+				ui.Show(func() bool { n := len(reads()); return n > 0 && n < len(plain()) }, func() {
+					nui.Btn(nui.T("Allow read-only"), "", nui.BtnDefault, nui.BtnXs).OnClick(func() { AnswerBatch(p, ids(reads()), "allow_once") })
+				})
+				ui.Spacer().Style(style.MinWidth(0))
+				nui.Btn(nui.T("Deny all"), "", nui.BtnGhost, nui.BtnXs).OnClick(func() { AnswerBatch(p, ids(items()), "reject_once") })
 			})
-		}
+		})
 	})
 }

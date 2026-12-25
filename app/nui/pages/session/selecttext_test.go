@@ -21,11 +21,8 @@ func selectShot(t *testing.T, tt *ui.Tester, name string) {
 
 // selectSheetHolds checks the Select text sheet is open over the page with
 // the whole reply in its input.
-func selectSheetHolds(t *testing.T, tt *ui.Tester, st *state, want string) {
+func selectSheetHolds(t *testing.T, tt *ui.Tester, want string) {
 	t.Helper()
-	if !st.sel.open || st.sel.text != want {
-		t.Fatalf("sheet open=%v text %q, want %q", st.sel.open, st.sel.text, want)
-	}
 	n, ok := tt.AccessByRole(ui.RoleTextField, "Reply text")
 	if !ok {
 		t.Fatalf("no reply input: %q", tt.Texts())
@@ -41,13 +38,13 @@ func selectSheetHolds(t *testing.T, tt *ui.Tester, st *state, want string) {
 func TestSelectTextFromSideAnswer(t *testing.T) {
 	a, m := newApp(t, "/session/a-lead", true)
 	m.SetTurnTime(sideTime)
-	tt := ui.NewTester(a.PhoneView("/session/a-lead"), 402, 874)
+	tt := window(t, a.PhoneView("/session/a-lead"), 402, 874)
 	tt.Frame()
-	if err := tt.Click("Side question"); err != nil {
+	if err := clickAll(tt, "More", "Side question"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !pageStateOf(a).states["a-lead"].btw.open || !tt.HasText("Close side question") {
+	if !pageStateOf(a).states["a-lead"].btwOpen.Peek() || !tt.HasText("Close side question") {
 		t.Fatalf("no sheet: %q", tt.Texts())
 	}
 	if err := tt.Click("Ask a side question"); err != nil {
@@ -68,14 +65,14 @@ func TestSelectTextFromSideAnswer(t *testing.T) {
 	}
 	frames(tt, 2)
 	st := pageStateOf(a).states["a-lead"]
-	selectSheetHolds(t, tt, st, answer)
+	selectSheetHolds(t, tt, answer)
 	selectShot(t, tt, "select-text-side-"+nui.Lang())
 	if err := tt.Click("Close"); err != nil {
 		t.Fatal(err)
 	}
 	frames(tt, 2)
-	if st.sel.open || !st.btw.open {
-		t.Errorf("after Close: select open %v, side open %v", st.sel.open, st.btw.open)
+	if _, open := tt.AccessByRole(ui.RoleTextField, "Reply text"); open || !st.btwOpen.Peek() {
+		t.Errorf("after Close: select open %v, side open %v", open, st.btwOpen.Peek())
 	}
 }
 
@@ -84,10 +81,10 @@ func TestSelectTextFromSideAnswer(t *testing.T) {
 func TestSelectSheetAboveBottomInset(t *testing.T) {
 	for _, sz := range [][4]int{{390, 844, 47, 34}, {390, 844, 47, 336}, {320, 568, 20, 0}, {320, 568, 20, 216}} {
 		a, _ := newAppOn(t, idle, "/session/a-backend", true)
-		tt := ui.NewTester(a.PhoneView("/session/a-backend"), sz[0], sz[1])
+		tt := window(t, a.PhoneView("/session/a-backend"), float32(sz[0]), float32(sz[1]))
 		tt.SetInsets(float32(sz[2]), 0, float32(sz[3]), 0)
 		frames(tt, 3)
-		openSelect(pageStateOf(a).states["a-backend"], replyMsg)
+		openSelect(showing(t, a, "a-backend").p, replyMsg)
 		frames(tt, 3)
 		n, ok := tt.AccessByRole(ui.RoleTextField, "Reply text")
 		if !ok {

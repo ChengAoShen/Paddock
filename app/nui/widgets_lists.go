@@ -1,9 +1,9 @@
 package nui
 
 import (
-	"github.com/egoist/mygo/ui"
-	"paddock/app/client"
 	"strings"
+
+	"paddock/app/client"
 )
 
 // The shared pieces of the lists (treeops.tsx): a node of the agent
@@ -112,61 +112,12 @@ func failText(err error) string {
 
 // ── The node menu ───────────────────────────────────────────
 
-// listsState is the App's state for the lists' shared dialogs.
-type listsState struct {
-	dlg  nodeDialog
-	proj projectDialog // projectmenu.go
-}
-
-// nodeDialog is the dialog a node's menu opened.
-type nodeDialog struct {
-	open   bool
-	step   string // rename | split | move | attach | export | archive | delete
-	node   TreeNode
-	value  string // the new name, the project or parent chosen
-	busy   bool
-	err    string
-	format string // export: markdown | json | link
-	tree   bool
-	link   string
-	msg    string
-}
-
-// OpenNodeDialog opens one of a node's dialogs ("rename", "split", "move",
-// "attach", "export", "archive", "delete").
-func (a *App) OpenNodeDialog(n TreeNode, step string) {
-	d := nodeDialog{open: true, step: step, node: n, format: "markdown"}
-	switch step {
-	case "rename":
-		d.value = n.Name
-	case "split":
-		d.value = n.Project
-	}
-	a.lists.dlg = d
-}
-
-// NodeMenu is a node's menu, for a row's PopoverMenu (right-click) and
-// its "…" button's PopoverMenuButton alike.
-func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
-	return func(m *ui.Menu) {
-		m.MaxWidth(280)
-		head := m.Item(NodeLabel(n)).ID("head").Disabled(true)
-		head.Content(func(x ui.MenuItemContent) {
-			ui.Text(x.Context, NodeLabel(n)).FontSize(FSXs).FontWeight(600).TextColor(x.Muted).SingleLine()
-		})
-		item := func(id, icon, label string, disabled bool, hint string) *ui.MenuItem {
-			it := m.Item(label).ID(id).Disabled(disabled)
-			if hint != "" {
-				it.Tooltip(hint)
-			}
-			it.Content(func(x ui.MenuItemContent) {
-				ui.Row(x.Context).Gap(8).Children(func() {
-					Icon(x.Context, icon, 14)
-					ui.Text(x.Context, label).TextColor(x.Text).SingleLine()
-				})
-			})
-			return it
-		}
+// NodeMenu is a node's menu, for a row's ContextMenu (right-click) and its
+// "…" button's MenuButton alike.
+func (a *App) NodeMenu(n TreeNode) func(m *Menu) {
+	return func(m *Menu) {
+		w := a.Workspace()
+		m.MaxWidth(280).Head(NodeLabel(n)).ID("head")
 		restore := ""
 		if n.Archived {
 			restore = T("Restore it first")
@@ -175,60 +126,46 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 		if n.Root() {
 			splitHint = T("Already an independent tree")
 		}
+		dialog := func(step string) func() { return func() { a.OpenNodeDialog(n, step) } }
 		if a.canAddUnder(n) {
-			if item("addagent", "plus", T("Add an agent under it…"), false, T("It works under {0} and reports to it", NodeLabel(n))).Chosen() {
-				AddAgentUnder(a, n.ID)
-			}
+			m.Item(T("Add an agent under it…")).ID("addagent").Icon("plus").Tooltip(T("It works under {0} and reports to it", NodeLabel(n))).
+				OnClick(func() { AddAgentUnder(a, n.ID, m.From()) })
 		}
 		if OpenBeside != nil && !a.platform.Phone {
-			if item("beside", "sidebar.right", T("Open beside"), false, T("In a column of its own · ⌘-click")).Chosen() {
-				OpenAgentID(a, n.ID, true) // a sub-agent: its record beside its parent (openagent.go)
-			}
+			m.Item(T("Open beside")).ID("beside").Icon("sidebar.right").Tooltip(KeysText(T("In a column of its own · ⌘-click"))).
+				OnClick(func() { OpenAgentID(a, n.ID, true) }) // a sub-agent: its record beside its parent (openagent.go)
 			m.Separator()
 		}
 		if n.HandedTo != "" {
-			if item("handed", "arrow.right", HandedOffText(n.HandedToName), false, T("Open the conversation that took it over")).Chosen() {
-				a.Go("/session/" + n.HandedTo)
-			}
+			m.Item(HandedOffText(n.HandedToName)).ID("handed").Icon("arrow.right").Tooltip(T("Open the conversation that took it over")).
+				OnClick(func() { a.Go("/session/" + n.HandedTo) })
 			m.Separator()
 		}
-		if item("rename", "rename", T("Rename…"), false, "").Chosen() {
-			a.OpenNodeDialog(n, "rename")
-		}
-		if item("split", "cut", T("Split out as its own tree…"), n.Archived || n.Root(), splitHint).Chosen() {
-			a.OpenNodeDialog(n, "split")
-		}
-		if item("move", "folder", T("Move to project…"), n.Archived, restore).Chosen() {
-			a.OpenNodeDialog(n, "move")
-		}
-		if item("attach", "attach", T("Attach under…"), n.Archived, restore).Chosen() {
-			a.OpenNodeDialog(n, "attach")
-		}
-		if n.Role == client.RoleLead && !n.Archived && a.CanCompareVersions() && IsVersionsTask(a.Workspace(), n.TaskID) {
-			if item("versions", "split", T("Compare versions…"), false, T("Keep one: it is merged, the others are archived")).Chosen() {
-				a.OpenVersions(n.TaskID, NodeLabel(n)) // versionsheet.go
-			}
+		m.Item(T("Rename…")).ID("rename").Icon("rename").OnClick(dialog("rename"))
+		m.Item(T("Split out as its own tree…")).ID("split").Icon("cut").Disabled(n.Archived || n.Root()).Tooltip(splitHint).OnClick(dialog("split"))
+		m.Item(T("Move to project…")).ID("move").Icon("folder").Disabled(n.Archived).Tooltip(restore).OnClick(dialog("move"))
+		m.Item(T("Attach under…")).ID("attach").Icon("attach").Disabled(n.Archived).Tooltip(restore).OnClick(dialog("attach"))
+		if n.Role == client.RoleLead && !n.Archived && a.CanCompareVersions() && IsVersionsTask(w, n.TaskID) {
+			m.Item(T("Compare versions…")).ID("versions").Icon("split").Tooltip(T("Keep one: it is merged, the others are archived")).
+				OnClick(func() { a.OpenVersions(n.TaskID, NodeLabel(n)) }) // versionsheet.go
 		}
 		if n.Role == client.RoleLead && n.Children > 0 && !n.Archived && a.CanCleanWorktrees() {
-			if item("cleanwt", "trash", T("Clean up finished members' copies…"), false, T("Remove the git worktrees of members whose work is done")).Chosen() {
-				a.OpenCleanWorktrees(n.TaskID, NodeLabel(n)) // cleanwt.go
-			}
+			m.Item(T("Clean up finished members' copies…")).ID("cleanwt").Icon("trash").Tooltip(T("Remove the git worktrees of members whose work is done")).
+				OnClick(func() { a.OpenCleanWorktrees(n.TaskID, NodeLabel(n)) }) // cleanwt.go
 		}
-		if OpenGoal != nil && !n.Archived && Can(a.Workspace(), "full") {
-			if item("goal", "stars_2", T("Give to the Secretary Bot…"), !a.secretaryOn(), a.goalHint()).Chosen() {
+		if OpenGoal != nil && !n.Archived && Can(w, "full") {
+			m.Item(T("Give to the Secretary Bot…")).ID("goal").Icon("stars_2").Disabled(!a.secretaryOn()).Tooltip(a.goalHint()).OnClick(func() {
 				in := client.GoalInput{Session: n.ID, Title: NodeLabel(n)}
 				if n.Role == client.RoleLead && n.TaskID != "" {
 					in = client.GoalInput{Task: n.TaskID}
 				}
 				OpenGoal(a, in)
-			}
+			})
 		}
 		m.Separator()
-		if item("export", "export", T("Export…"), false, "").Chosen() {
-			a.OpenNodeDialog(n, "export")
-		}
+		m.Item(T("Export…")).ID("export").Icon("export").OnClick(dialog("export"))
 		m.Separator()
-		a.CloseItems(m, n, true) // closeitems.go: stop this turn, put to sleep, archive, delete…
+		a.CloseItems(m, n) // closeitems.go: stop this turn, archive, delete…
 	}
 }
 
@@ -238,19 +175,6 @@ func (a *App) NodeMenu(n TreeNode) func(m *ui.Menu) {
 func (a *App) canAddUnder(n TreeNode) bool {
 	return n.Role != client.RoleSubagent && n.Role != client.RoleHistory && n.HandedTo == "" &&
 		!n.Archived && Can(a.Workspace(), "full")
-}
-
-// NodeMenuButton is a node's "…" button opening its menu; size is its
-// side (18 in the tree, 24 in a list).
-func (a *App) NodeMenuButton(c *ui.Context, n TreeNode, size float32) ui.Element {
-	k := Tok(c)
-	b := ui.ButtonBase(c).Size(size, size).Radius(RBtn - 2).Center().Shrink(0).TextColor(k.Text3).Label(T("More")).Tooltip(T("More"))
-	if b.Hovered() {
-		b.Background(k.Hover).TextColor(k.Text)
-	}
-	b.Children(func() { Icon(c, "more", size*0.7) })
-	b.PopoverMenuButton(a.NodeMenu(n), MenuLook(c))
-	return b
 }
 
 // attachOptions are the nodes a node can hang under: every node outside

@@ -3,6 +3,7 @@ package deliverview
 import (
 	"context"
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -11,72 +12,40 @@ import (
 	"paddock/app/nui"
 )
 
-// title is a deliverable's title; the Hub's own English names for a tool's
+// Title is a deliverable's title; the Hub's own English names for a tool's
 // screenshot are translated.
-func title(d client.Deliverable) string {
-	switch d.Title {
-	case "Screenshot":
+func Title(d client.Deliverable) string {
+	if d.Title == "Screenshot" {
 		return nui.T(d.Title)
 	}
 	return d.Title
 }
 
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b []byte
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	for n > 0 {
-		b = append([]byte{byte('0' + n%10)}, b...)
-		n /= 10
-	}
-	if neg {
-		b = append([]byte{'-'}, b...)
-	}
-	return string(b)
+// fileKey names a deliverable's bytes: the version is in the key, so a
+// workspace change alone neither reads nor decodes them again.
+func fileKey(kind string, d client.Deliverable) string {
+	return nui.KeepPrefix + kind + ":" + client.DeliverableRef(d) + ":" + strconv.Itoa(d.Version)
 }
 
 // file reads a deliverable's bytes.
-func file(p *nui.Page, d client.Deliverable) nui.Data[fileData] {
-	ref := client.DeliverableRef(d)
-	// the version is in the key: a workspace change alone reads nothing
-	return nui.Load(p.App, nui.KeepPrefix+"file:"+ref+":"+itoa(d.Version), func(ctx context.Context, s client.Source) (fileData, error) {
-		mime, b, err := s.File(ctx, ref)
-		return fileData{mime: mime, data: b}, err
+func file(p *nui.Page, d client.Deliverable) *nui.Loaded[[]byte] {
+	return nui.Load(p, fileKey("file", d), func(ctx context.Context, src client.Source) ([]byte, error) {
+		_, b, err := src.File(ctx, client.DeliverableRef(d))
+		return b, err
 	})
 }
 
-type fileData struct {
-	mime string
-	data []byte
-}
+// CardSide is the longest side a deliverable's card decodes its image at
+// (a 210 pt card on a 2x screen).
+const CardSide = 480
 
-// image decodes an image deliverable, off the main thread.
-func image(p *nui.Page, d client.Deliverable) nui.Data[ui.ImageSource] {
-	ref := client.DeliverableRef(d)
-	return nui.Load(p.App, nui.KeepPrefix+"image:"+ref+":"+itoa(d.Version), func(ctx context.Context, s client.Source) (ui.ImageSource, error) {
-		_, b, err := s.File(ctx, ref)
-		if err != nil {
-			return nil, err
-		}
-		img, _, err := nui.DecodePicture(b, 0)
-		return img, err
-	})
-}
-
-// thumbOf decodes an image deliverable at most side pixels on its longer
-// side, off the main thread: what a card or a strip shows, not the whole
-// picture (a screenshot decoded whole is 20 MB and more). The version is
-// in the key, so a workspace change alone neither reads nor decodes it
-// again; a card off screen for 5 minutes lets it go (nui.App.markStale).
-func thumbOf(p *nui.Page, d client.Deliverable, side int) nui.Data[ui.ImageSource] {
-	ref := client.DeliverableRef(d)
-	return nui.Load(p.App, nui.KeepPrefix+"thumb:"+itoa(side)+":"+ref+":"+itoa(d.Version), func(ctx context.Context, s client.Source) (ui.ImageSource, error) {
-		_, b, err := s.File(ctx, ref)
+// Thumb decodes an image deliverable at most side pixels on its longer
+// side (0: whole), off the main thread: what a card or a strip shows, not
+// the whole picture (a screenshot decoded whole is 20 MB and more). One off
+// screen for 5 minutes is let go (nui.App.markStale).
+func Thumb(p *nui.Page, d client.Deliverable, side int) *nui.Loaded[ui.ImageSource] {
+	return nui.Load(p, fileKey("image"+strconv.Itoa(side), d), func(ctx context.Context, src client.Source) (ui.ImageSource, error) {
+		_, b, err := src.File(ctx, client.DeliverableRef(d))
 		if err != nil {
 			return nil, err
 		}
@@ -85,10 +54,47 @@ func thumbOf(p *nui.Page, d client.Deliverable, side int) nui.Data[ui.ImageSourc
 	})
 }
 
+// loaded shows view of what d read, a placeholder until then, or why it
+// could not be read.
+func loaded[T any](d *nui.Loaded[T], view func(T)) {
+	ui.Show(d.Ready, func() {
+		ui.Show(func() bool { return d.Get().Err != nil }, func() {
+			notLoaded(func() string {
+				if err := d.Get().Err; err != nil {
+					return nui.ErrText(err)
+				}
+				return ""
+			})
+		}, func() { view(ui.Untrack(d.Value)) })
+	}, func() { nui.Loading() })
+}
+
+func notLoaded(why func() string) {
+	nui.Empty(func() string { return nui.T("Could not load: {0}", why()) }, nil)
+}
+
 // saveName is the file name a deliverable saves as.
 func saveName(d client.Deliverable) string {
 	if d.Path != "" && !strings.Contains(d.Path, "://") {
 		return path.Base(d.Path)
 	}
 	return d.Title
+}
+
+// find is deliverable id in w.
+func find(w *client.Workspace, id string) (client.Deliverable, bool) {
+	if w != nil {
+		for _, d := range w.Deliverables {
+			if d.ID == id {
+				return d, true
+			}
+		}
+	}
+	return client.Deliverable{}, false
+}
+
+// copyText puts text on the clipboard and says so.
+func copyText(p *nui.Page, text string) {
+	ui.Current().WriteClipboard(text)
+	p.App.Toast(nui.T("Copied"))
 }

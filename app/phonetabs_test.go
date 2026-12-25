@@ -1,17 +1,17 @@
 package main
 
 import (
+	"slices"
 	"testing"
 
 	"paddock/app/nui"
 	"paddock/app/shellicons"
 )
 
-// The phone has five tabs (SPEC §9): Overview · Board · Conversations ·
-// Plan · Me, with the sidebar's names and icons (one table), in English
+// The phone has four tabs (SPEC §9): Overview · Board · Reports · Me, with the sidebar's names and icons (one table), in English
 // and in Chinese.
 func TestPhoneTabs(t *testing.T) {
-	want := []string{"/home", "/board", "/plan", "/me"}
+	want := []string{"/home", "/board", "/reports", "/me"}
 	for _, lang := range []string{"en", "zh"} {
 		nui.SetLang(lang)
 		tabs := phoneTabList()
@@ -29,7 +29,7 @@ func TestPhoneTabs(t *testing.T) {
 				t.Errorf("tab %d has no name", i)
 			}
 		}
-		if tabs[tabMe].route != "/me" || tabs[tabBoard].route != "/board" || tabs[tabPlan].route != "/plan" {
+		if tabs[tabMe].route != "/me" || tabs[tabBoard].route != "/board" || tabs[tabReports].route != "/reports" {
 			t.Error("the tab constants point at the wrong tabs")
 		}
 	}
@@ -38,62 +38,64 @@ func TestPhoneTabs(t *testing.T) {
 		t.Errorf("board tab is %q", got)
 	}
 	nui.SetLang("zh")
-	if got := phoneTabList()[tabPlan].title; got != "计划" {
-		t.Errorf("plan tab is %q", got)
+	if got := phoneTabList()[tabReports].title; got != "汇报" {
+		t.Errorf("reports tab is %q", got)
 	}
 	nui.SetLang("en")
 }
 
-// fakeTab is a tab window that counts its builds.
-type fakeTab struct{ builds int }
+// A page opened from outside goes to the tab it belongs to: the plan, now a
+// row of Me, there; a conversation to the Board.
+func TestPhoneTabOf(t *testing.T) {
+	for path, want := range map[string]int{"/home": tabOverview, "/board?view=timeline": tabBoard, "/session/a-lead": tabBoard, "/sessions": tabBoard,
+		"/reports": tabReports, "/plan?event=e1": tabMe, "/quotas": tabMe, "/me": tabMe, "/settings?section=general": tabMe} {
+		if got := nui.PhoneTabOf(path); got != want {
+			t.Errorf("%s: tab %d, want %d", path, got, want)
+		}
+	}
+}
 
-func (f *fakeTab) Update(fn func()) { fn(); f.builds++ }
-func (f *fakeTab) Invalidate()      { f.builds++ }
+// fakeTab is a tab window that counts what runs and paints in it.
+type fakeTab struct{ updates, paints int }
 
-// A change builds the tab shown, not the four hidden ones; a hidden tab
-// builds as it is chosen, by the person or by the app (a change that
-// chooses it).
-func TestPhoneChangeBuildsShownTab(t *testing.T) {
+func (f *fakeTab) Update(fn func()) { f.updates++; fn() }
+func (f *fakeTab) Invalidate()      { f.paints++ }
+
+// A change runs in the window of the tab shown; a tab chosen, by the
+// person or by the app, is told to the App and paints again, so that its
+// moving drawings go on.
+func TestPhoneTabShown(t *testing.T) {
 	var tw tabWindows
-	fakes := make([]*fakeTab, 5)
+	var chosen []int
+	tw.chosen = func(i int) { chosen = append(chosen, i) }
+	fakes := make([]*fakeTab, 4)
 	for i := range fakes {
 		fakes[i] = &fakeTab{}
 		tw.wins = append(tw.wins, fakes[i])
 	}
-	builds := func() []int {
-		var out []int
-		for _, f := range fakes {
-			out = append(out, f.builds)
-			f.builds = 0
+	want := func(what string, w ...fakeTab) {
+		t.Helper()
+		for i, f := range fakes {
+			if *f != w[i] {
+				t.Errorf("%s: tab %d is %+v, want %+v", what, i, *f, w[i])
+			}
+			*f = fakeTab{}
 		}
-		return out
 	}
 	ran := 0
-	for range 3 {
-		tw.update(func() { ran++ })
-	}
-	if got := builds(); ran != 3 || got[0] != 3 || got[1]+got[2]+got[3]+got[4] != 0 {
-		t.Fatalf("3 changes on the first tab: ran %d, builds %v", ran, got)
-	}
+	tw.update(func() { ran++ })
+	want("a change on the first tab", fakeTab{updates: 1}, fakeTab{}, fakeTab{}, fakeTab{})
 	tw.show(2)
-	if got := builds(); got[2] != 1 || got[0]+got[1]+got[3]+got[4] != 0 {
-		t.Fatalf("choosing tab 2: builds %v", got)
-	}
-	tw.update(func() {})
-	if got := builds(); got[2] != 1 || got[0]+got[1]+got[3]+got[4] != 0 {
-		t.Fatalf("a change with tab 2 shown: builds %v", got)
-	}
+	want("tab 2 chosen", fakeTab{}, fakeTab{}, fakeTab{paints: 1}, fakeTab{})
 	if !tw.isShown(2)() || tw.isShown(0)() {
-		t.Fatal("isShown does not follow the tab shown")
+		t.Error("isShown does not follow the tab shown")
 	}
-	// A change that chooses another tab (a push opening the Board):
-	// both the old tab (its Update) and the new one build.
-	tw.update(func() { tw.sel.Store(1) })
-	if got := builds(); got[1] != 1 || got[2] != 1 || got[0]+got[3]+got[4] != 0 {
-		t.Fatalf("a change choosing tab 1: builds %v", got)
-	}
-	tw.show(9) // no such tab: nothing
-	if got := builds(); got[0]+got[1]+got[2]+got[3]+got[4] != 0 || tw.sel.Load() != 1 {
-		t.Fatalf("an unknown tab: builds %v, shown %d", got, tw.sel.Load())
+	// a change that chooses another tab (a push opening the Board)
+	tw.update(func() { ran++; tw.show(1) })
+	want("a change choosing tab 1", fakeTab{}, fakeTab{paints: 1}, fakeTab{updates: 1}, fakeTab{})
+	tw.show(9) // no such tab
+	want("no such tab", fakeTab{}, fakeTab{}, fakeTab{}, fakeTab{})
+	if ran != 2 || !slices.Equal(chosen, []int{2, 1}) {
+		t.Errorf("ran %d, chosen %v", ran, chosen)
 	}
 }

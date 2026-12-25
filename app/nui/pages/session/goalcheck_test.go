@@ -18,20 +18,24 @@ import (
 // it runs and how often it failed while the agent goes on.
 func TestGoalCheck(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	_ = tt.Click("More")
 	tt.Frame()
-	if err := tt.ChooseMenuItem("Set a goal…"); err != nil {
-		t.Fatalf("%v; menu %q", err, tt.Menu())
+	if err := tt.Click("Set a goal…"); err != nil {
+		t.Fatalf("%v; menu %q", err, tt.Texts())
 	}
 	tt.Frame()
 	tt.Type("Ship passkeys")
 	if !tt.HasText("Run in this folder; the goal is met only when it exits 0.") {
 		t.Fatalf("no check field's small print in %q", tt.Texts())
 	}
-	stateOf(a, "a-backend").bg.goal.check = "go test ./..."
-	tt.Frame()
+	f, ok := tt.AccessByRole(ui.RoleTextField, "Check command (optional)")
+	if !ok {
+		t.Fatalf("no check field in %q", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: f.Bounds.X + f.Bounds.W/2, Y: f.Bounds.Y + f.Bounds.H/2})
+	tt.Type("go test ./...")
 	if err := tt.Click("Set goal"); err != nil {
 		t.Fatalf("%v in %q", err, tt.Texts())
 	}
@@ -43,8 +47,8 @@ func TestGoalCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if ga := stateOf(a, "a-backend").bg.goal; ga == nil || ga.check != "go test ./..." {
-		t.Fatalf("editing lost the check: %+v", ga)
+	if f, ok := tt.AccessByRole(ui.RoleTextField, "Check command (optional)"); !ok || f.Value != "go test ./..." {
+		t.Fatalf("editing lost the check: %+v", f)
 	}
 
 	for _, c := range []struct {
@@ -61,7 +65,7 @@ func TestGoalCheck(t *testing.T) {
 				d.Goal = &g
 			}}
 		}, "/session/a-backend", false)
-		tt := ui.NewTester(a.View, 1440, 900)
+		tt := window(t, a.View, 1440, 900)
 		frames(tt, 2)
 		if !tt.HasText(c.want) {
 			t.Errorf("no %q in %q", c.want, tt.Texts())
@@ -105,11 +109,13 @@ func TestGoalCheckShots(t *testing.T) {
 			client.SetLanguage("zh", false)
 			t.Cleanup(func() { nui.SetLang("en"); client.SetLanguage("en", true) })
 			a.SaveSettings(func(st *nui.Settings) { st.Language = "zh" })
-			tt := ui.NewTester(a.View, s.w, 900)
+			tt := window(t, a.View, float32(s.w), 900)
 			tt.SetScale(2)
 			frames(tt, 3)
 			if g == nil {
-				stateOf(a, "a-backend").bg.goal = &goalAsk{open: true, text: "登录页支持通行密钥，测试全部通过", check: "go test ./..."}
+				showing(t, a, "a-backend").openGoal()
+				frames(tt, 2)
+				tt.Type("登录页支持通行密钥，测试全部通过")
 			}
 			frames(tt, 6)
 			nuitest.SavePNG(t, filepath.Join(dir, s.name+".png"), tt.Image())

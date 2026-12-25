@@ -1,16 +1,17 @@
 package approvals
 
 import (
-	"fmt"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"maps"
 	"paddock/app/client"
 	"paddock/app/nui"
 	"slices"
 	"strings"
 )
 
-func scopeBox(c *ui.Context, p *nui.Page, ap client.Approval, a *client.Agent, st *cardState) {
-	k := nui.Tok(c)
+func scopeBox(p *nui.Page, ap client.Approval, st *cardState, how look) {
+	k := nui.Tok()
 	type opt struct{ key, label, detail string }
 	var opts []opt
 	if ap.Command != "" {
@@ -23,85 +24,72 @@ func scopeBox(c *ui.Context, p *nui.Page, ap client.Approval, a *client.Agent, s
 		opts = append(opts, opt{"dir", "This directory", ap.Dir})
 	}
 	sess := ""
-	if a != nil {
-		sess = a.Name + " · " + a.ProgramName
-	}
-	opts = append(opts, opt{"session", "This conversation", sess})
-	box(c).Children(func() {
-		nui.Faint(c, nui.T("Always allow for:"))
-		for _, o := range opts {
-			o := o
-			on := st.scope == o.key
-			row := ui.Row(c.Key(o.key)).Gap(8).AlignItems(ui.Start).Padding(3, 0)
-			row.Children(func() {
-				radio(c, on).MarginTop(2)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, nui.T(o.label)).FontSize(nui.FSSm).TextColor(k.Text)
-					if o.key == "pattern" {
-						in := ui.TextInput(c, &st.pattern).Font(nui.Mono).FontSize(nui.FSSm).Height(26).Label(nui.T("Pattern")).MarginTop(4)
-						if in.Focused() {
-							st.scope = "pattern"
-						}
-					} else if o.detail != "" {
-						nui.Faint(c, o.detail).SingleLine()
-					}
-				})
-			})
-			if row.Clicked() {
-				st.scope = o.key
+	if w := ui.Untrack(p.Workspace); w != nil {
+		for _, a := range w.Agents {
+			if a.ID == ap.SessionID {
+				sess = a.Name + " · " + a.ProgramName
 			}
 		}
-		ui.Row(c).Gap(6).Children(func() {
-			ui.Spacer(c)
-			if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-				st.menu = ""
-			}
-			if nui.Btn(c, nui.T("Always allow"), "", nui.BtnPrimary, nui.BtnSm).Clicked() {
-				st.menu = ""
-				pat := ""
-				if st.scope == "pattern" {
-					pat = st.pattern
+	}
+	opts = append(opts, opt{"session", "This conversation", sess})
+	box().Children(func() {
+		nui.Faint(nui.T("Always allow for:"))
+		for _, o := range opts {
+			on := func() bool { return st.scope.Get() == o.key }
+			ui.Row().Style(s.Gap(8), s.Align(s.Start), s.Padding(3, 0), s.When(how.phone, s.MinHeight(nui.PhoneTap), s.Padding(6, 0))).Children(func() {
+				ring := ui.Box().Style(s.Width(14), s.Height(14), s.Radius(7), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Margin(2, 0, 0, 0), s.BorderWidth(1.5), s.BorderColor(k.Text3), s.When(on, s.BorderColor(k.Accent)))
+				ring.Children(func() {
+					ui.Show(on, func() { ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(k.Accent)) })
+				})
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					ui.Text(nui.T(o.label)).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text))
+					if o.key == "pattern" {
+						ui.TextInput(st.pattern).Style(s.Font(nui.Mono), s.FontSize(nui.FSSm), s.Height(how.tall(26)), s.Margin(4, 0, 0, 0)).Label(nui.T("Pattern")).OnFocus(func(in bool) {
+							if in {
+								st.scope.Set("pattern")
+							}
+						})
+					} else if o.detail != "" {
+						nui.Faint(o.detail).Style(s.SingleLine(true))
+					}
+				})
+			}).OnClick(func() { st.scope.Set(o.key) })
+		}
+		ui.Row().Style(s.Gap(6)).Children(func() {
+			how.apart()
+			how.small(nui.T("Cancel"), nui.BtnDefault).OnClick(func() { st.menu.Set("") })
+			how.small(nui.T("Always allow"), nui.BtnPrimary).OnClick(func() {
+				st.menu.Set("")
+				in := client.AnswerInput{ID: ap.ID, Decision: "allow_always", Scope: st.scope.Peek()}
+				if in.Scope == "pattern" {
+					in.Pattern = st.pattern.Peek()
 				}
-				AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "allow_always", Scope: st.scope, Pattern: pat})
-			}
+				AnswerWith(p, in)
+			})
 		})
 	})
 }
 
-// radio is a radio's ring, filled when on.
-func radio(c *ui.Context, on bool) ui.Element {
-	k := nui.Tok(c)
-	r := ui.Box(c).Size(14, 14).Radius(7).Shrink(0).Center()
-	if on {
-		r.Border(1.5, k.Accent).Children(func() { ui.Box(c).Size(6, 6).Radius(3).Background(k.Accent) })
-	} else {
-		r.Border(1.5, k.Text3)
-	}
-	return r
-}
-
-func denyBox(c *ui.Context, p *nui.Page, ap client.Approval, st *cardState) {
-	box(c).Children(func() {
-		in := ui.TextArea(c, &st.why).Placeholder(nui.T("Why, or what to do instead")).FontSize(nui.FSSm).Lines(2, 6).AutoFocus()
+func denyBox(p *nui.Page, ap client.Approval, st *cardState, how look) {
+	box().Children(func() {
 		send := func() {
-			st.menu = ""
-			AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "reject_once", Reason: strings.TrimSpace(st.why)})
+			st.menu.Set("")
+			AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "reject_once", Reason: strings.TrimSpace(st.why.Peek())})
 		}
-		if in.Shortcut(ui.Cmd, ui.KeyEnter) {
-			send()
+		why := ui.TextArea(st.why).Placeholder(nui.T("Why, or what to do instead")).Lines(2, 6)
+		if !how.phone { // there the keyboard would cover the card before a word is wanted
+			why.AutoFocus()
 		}
-		ui.Row(c).Gap(6).Children(func() {
-			ui.Spacer(c)
-			if nui.Btn(c, nui.T("Cancel"), "", nui.BtnDefault, nui.BtnSm).Clicked() {
-				st.menu = ""
-			}
-			label := nui.T("Deny")
-			if strings.TrimSpace(st.why) != "" {
-				label = nui.T("Deny and tell the agent")
-			}
-			if nui.Btn(c, label, "", nui.BtnDanger, nui.BtnSm).Clicked() {
-				send()
-			}
+		why.Style(s.FontSize(nui.FSSm)).OnShortcut(ui.Cmd, ui.KeyEnter, send)
+		ui.Row().Style(s.Gap(6)).Children(func() {
+			how.apart()
+			how.small(nui.T("Cancel"), nui.BtnDefault).OnClick(func() { st.menu.Set("") })
+			how.small(func() string {
+				if strings.TrimSpace(st.why.Get()) != "" {
+					return nui.T("Deny and tell the agent")
+				}
+				return nui.T("Deny")
+			}, nui.BtnDanger).OnClick(send)
 		})
 	})
 }
@@ -134,71 +122,45 @@ func answerable(qs []client.Question) bool {
 }
 
 // questionCard: the agent asks; choose, or write, and send.
-func questionCard(c *ui.Context, p *nui.Page, ap client.Approval, st *cardState, may, sel, phone bool) {
-	k := nui.Tok(c)
+func questionCard(p *nui.Page, ap client.Approval, st *cardState, can *ui.Memo[bool], sel func() bool, how look) {
+	k := nui.Tok()
 	qs := ap.Questions
-	ready := questionsReady(qs, st.ans, st.text)
-	shell(p.App, c, ap, sel, phone).Children(func() {
-		ui.Row(c).Gap(6).Children(func() {
-			nui.Pill(c, nui.T("Question"), nui.ToneAccent)
-			ui.Text(c, ap.Title).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Grow(1).MinWidth(0)
-			nui.Faint(c, nui.Ago(ap.Created))
-		})
+	off := func() bool { return !can.Get() }
+	shell(p, ap, sel, how, func() {
+		if how.phone {
+			phoneHead(p, ap, how, nui.T("Asked you a question")) // its words are under it
+		} else {
+			cardHead(ap, nui.T("Question"), nui.ToneAccent, ap.Title)
+		}
 		for _, q := range qs {
-			q := q
-			ui.Column(c.Key(q.ID)).Gap(6).MinWidth(0).Children(func() {
-				ui.Row(c).Gap(6).Wrap().GapY(4).MarginBottom(6).Children(func() {
+			ui.Column().Style(s.Gap(6), s.MinWidth(0)).Children(func() {
+				ui.Row().Style(s.Gap(6), s.Wrap(true), s.GapY(4), s.Margin(0, 0, 6, 0)).Children(func() {
 					if q.Header != "" {
-						nui.Chip(c, "", q.Header)
+						nui.Chip("", q.Header)
 					}
-					ui.Text(c, q.Text).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text)
+					ui.Text(q.Text).Style(s.FontSize(how.text()), s.FontWeight(600), s.TextColor(k.Text))
 					if q.Multi {
-						nui.Faint(c, "· "+nui.T("choose any"))
+						nui.Faint("· " + nui.T("choose any"))
 					}
 				})
-				ui.Column(c).Gap(4).Children(func() {
+				ui.Column().Style(s.Gap(4)).Children(func() {
 					for _, o := range q.Options {
-						o := o
-						on := slices.Contains(st.ans[q.ID], o.Label)
-						b := ui.ButtonBase(c.Key(o.Label)).MinHeight(30).Padding(4, 10).Gap(8).Radius(nui.RBtn).Justify(ui.Start).
-							Background(k.FieldBG).Border(1, k.FieldBorder).Disabled(!may).Label(o.Label).Tooltip(o.Description)
-						if on {
-							b.BorderColor(k.Accent).Background(k.AccentSoft)
+						on := func() bool { return slices.Contains(st.ans.Get()[q.ID], o.Label) }
+						round := float32(7)
+						if q.Multi {
+							round = 4
 						}
-						b.Children(func() {
-							tick := ui.Box(c).Size(14, 14).Radius(7).Shrink(0)
-							if q.Multi {
-								tick.Radius(4)
-							}
-							if on {
-								tick.Background(k.Accent).Border(1.5, k.Accent).InsetShadow(0, 0, 0, 2, k.FieldBG)
-							} else {
-								tick.Border(1.5, k.Text3)
-							}
-							ui.Row(c).Grow(1).MinWidth(0).Wrap().Children(func() {
-								ui.Text(c, o.Label).FontSize(nui.FSSm).TextColor(k.Text)
+						ui.ButtonBase().Style(s.MinHeight(how.tall(30)), s.Padding(4, 10), s.Gap(8), s.Radius(nui.RBtn), s.Justify(s.Start), s.Background(k.FieldBG), s.BorderWidth(1), s.BorderColor(k.FieldBorder),
+							s.When(on, s.BorderColor(k.Accent), s.Background(k.AccentSoft))).Disabled(off).Checked(on).Label(o.Label).Tooltip(o.Description).Children(func() {
+							ui.Box().Style(s.Width(14), s.Height(14), s.Radius(round), s.NoShrink(true), s.BorderWidth(1.5), s.BorderColor(k.Text3),
+								s.When(on, s.Background(k.Accent), s.BorderColor(k.Accent), s.Shadow(s.BoxShadow{Spread: 2, Color: k.FieldBG, Inset: true})))
+							ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Wrap(true)).Children(func() {
+								ui.Text(o.Label).Style(s.FontSize(how.text()), s.TextColor(k.Text))
 								if o.Description != "" {
-									nui.Faint(c, " · "+o.Description)
+									nui.Faint(" · " + o.Description)
 								}
 							})
-						})
-						if b.Clicked() {
-							cur := st.ans[q.ID]
-							switch {
-							case !q.Multi:
-								st.ans[q.ID] = []string{o.Label}
-							case on:
-								var next []string
-								for _, x := range cur {
-									if x != o.Label {
-										next = append(next, x)
-									}
-								}
-								st.ans[q.ID] = next
-							default:
-								st.ans[q.ID] = append(cur, o.Label)
-							}
-						}
+						}).OnClick(func() { st.choose(q, o.Label) })
 					}
 				})
 				if (q.Free || len(q.Options) == 0) && !q.Closed {
@@ -206,43 +168,56 @@ func questionCard(c *ui.Context, p *nui.Page, ap client.Approval, st *cardState,
 					if len(q.Options) > 0 {
 						ph = nui.T("Or write your own answer")
 					}
-					v := st.text[q.ID]
-					in := ui.TextInput(c, &v).Placeholder(ph).FontSize(nui.FSSm).Disabled(!may)
-					_ = in
-					st.text[q.ID] = v
+					ui.TextInput(st.text[q.ID]).Placeholder(ph).Style(s.FontSize(how.text()), s.When(how.phone, s.Height(nui.PhoneTap))).Label(ph).Disabled(off)
 				}
 			})
 		}
-		if may {
-			ui.Row(c).Gap(8).Children(func() {
-				if nui.Btn(c, nui.T("Skip"), "", nui.BtnDefault, nui.BtnMd).Clicked() {
-					AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "reject_once"})
-				}
-				ui.Spacer(c)
-				if !answerable(qs) {
-					return // only Skip: nothing of it can be picked
-				}
-				if nui.Btn(c, nui.T("Send answers"), "", nui.BtnPrimary, nui.BtnMd).Disabled(!ready).Clicked() && ready {
-					final := map[string][]string{}
-					for _, q := range qs {
-						v := append([]string(nil), st.ans[q.ID]...)
-						if t := strings.TrimSpace(st.text[q.ID]); t != "" {
-							v = append(v, t)
-						}
-						if len(v) > 0 {
-							final[q.ID] = v
-						}
+		buttons(can, how, func() {
+			how.btn(nui.T("Skip"), nui.BtnDefault).OnClick(func() {
+				AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "reject_once"})
+			})
+			how.apart()
+			if !answerable(qs) {
+				return // only Skip: nothing of it can be picked
+			}
+			how.btn(nui.T("Send answers"), nui.BtnPrimary).Disabled(func() bool { return !questionsReady(qs, st.ans.Get(), st.words()) }).OnClick(func() {
+				final := map[string][]string{}
+				for _, q := range qs {
+					v := slices.Clone(st.ans.Peek()[q.ID])
+					if t := strings.TrimSpace(st.text[q.ID].Peek()); t != "" {
+						v = append(v, t)
 					}
-					AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "allow_once", Answers: final})
+					if len(v) > 0 {
+						final[q.ID] = v
+					}
 				}
+				AnswerWith(p, client.AnswerInput{ID: ap.ID, Decision: "allow_once", Answers: final})
 			})
+		})
+	})
+}
+
+// choose picks label for q, or, where several can be, takes it back.
+func (st *cardState) choose(q client.Question, label string) {
+	st.ans.Update(func(ans map[string][]string) map[string][]string {
+		ans = maps.Clone(ans)
+		cur := slices.Clone(ans[q.ID])
+		switch i := slices.Index(cur, label); {
+		case !q.Multi:
+			cur = []string{label}
+		case i >= 0:
+			cur = slices.Delete(cur, i, i+1)
+		default:
+			cur = append(cur, label)
 		}
+		ans[q.ID] = cur
+		return ans
 	})
 }
 
 // Diff shows a unified diff (ui.tsx Diff), its first max lines when max > 0.
-func Diff(c *ui.Context, text string, max int) ui.Element {
-	k := nui.Tok(c)
+func Diff(text string, max int) ui.Element {
+	k := nui.Tok()
 	rows := strings.Split(text, "\n")
 	if len(rows) > 0 && rows[len(rows)-1] == "" {
 		rows = rows[:len(rows)-1]
@@ -253,74 +228,32 @@ func Diff(c *ui.Context, text string, max int) ui.Element {
 		rows = rows[:max]
 	}
 	bg2 := k.Well
-	return ui.Column(c).Radius(9).Border(1, k.BtnBorder).Clip().Background(k.FieldBG).Children(func() {
-		sc := nui.ScrollX(c, nil).PaddingBottom(nui.ScrollGutter)
+	return ui.Column().Style(s.Radius(9), s.BorderWidth(1), s.BorderColor(k.BtnBorder), s.Overflow(s.Clip), s.Background(k.FieldBG)).Children(func() {
+		sc := nui.ScrollX(nil).Style(s.Padding(0, 0, nui.ScrollGutter, 0))
 		sc.Children(func() {
-			// At least the box's width (its last frame's), so that a
-			// line's color spans it.
-			ui.Column(c).MinWidth(sc.LayoutBounds().W).Children(func() {
-				for i, l := range rows {
+			// At least the box's width, so that a line's color spans it.
+			ui.Column().Style(s.MinWidth(s.Percent(100)), s.NoShrink(true)).Children(func() {
+				for _, l := range rows {
 					line := l
 					if line == "" {
 						line = " "
 					}
-					t := ui.Text(c.Key(i), line).Font(nui.Mono).FontSize(11.5).LineHeight(1.5).NoWrap().Padding(0, 10).TextColor(k.Text)
+					t := ui.Text(line).Style(s.Font(nui.Mono), s.FontSize(11.5), s.LineHeight(1.5), s.NoWrap(true), s.Padding(0, 10), s.TextColor(k.Text))
 					switch {
 					case strings.HasPrefix(l, "+++") || strings.HasPrefix(l, "---") || strings.HasPrefix(l, "diff ") || strings.HasPrefix(l, "index "):
-						t.TextColor(k.Text2).FontWeight(600).Background(bg2)
+						t.Style(s.TextColor(k.Text2), s.FontWeight(600), s.Background(bg2))
 					case strings.HasPrefix(l, "@@"):
-						t.TextColor(k.Text3).Background(bg2)
+						t.Style(s.TextColor(k.Text3), s.Background(bg2))
 					case strings.HasPrefix(l, "+"):
-						t.Background(k.DiffAdd)
+						t.Style(s.Background(k.DiffAdd))
 					case strings.HasPrefix(l, "-"):
-						t.Background(k.DiffDel)
+						t.Style(s.Background(k.DiffDel))
 					}
 				}
 				if cut > 0 {
-					ui.Text(c, nui.T("… {0} more lines", cut)).Font(nui.Mono).FontSize(11.5).LineHeight(1.5).Padding(0, 10).TextColor(k.Text3).Background(bg2)
+					ui.Text(nui.T("… {0} more lines", cut)).Style(s.Font(nui.Mono), s.FontSize(11.5), s.LineHeight(1.5), s.Padding(0, 10), s.TextColor(k.Text3), s.Background(bg2))
 				}
 			})
 		})
-	})
-}
-
-// ── Phone ───────────────────────────────────────────────────
-
-// phoneAll: the phone shows every approval, not the first few.
-
-// phoneFolded is how many approvals the phone shows until "Show all".
-const phoneFolded = 3
-
-// Phone is the phone board's approvals: the same queue, larger buttons,
-// the first few until "Show all".
-func Phone(c *ui.Context, p *nui.Page, w *client.Workspace) {
-	k := nui.Tok(c)
-	n := len(Waiting(p.App, w, nil))
-	if n == 0 {
-		return
-	}
-	ui.Column(c).Gap(10).Label(nui.T("Approvals")).Children(func() {
-		ui.Row(c).Gap(6).Children(func() {
-			ui.Text(c, nui.T("Approvals")).FontSize(17).FontWeight(600).TextColor(k.Text)
-			ui.Row(c).Height(20).MinWidth(20).Padding(0, 6).Radius(10).Background(k.Badge).Justify(ui.Center).Children(func() {
-				ui.Text(c, fmt.Sprint(n)).FontSize(nui.FSXs).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
-			})
-		})
-		// Folded, the first few cards, whole: a cut and faded one read as
-		// a card half there.
-		most := phoneFolded
-		if pageStateOf(p.App).phoneAll {
-			most = 0
-		}
-		Queue(c, p, w, Opts{Phone: true, Most: most})
-		if n > phoneFolded {
-			label := nui.T("Show all {0}", n)
-			if pageStateOf(p.App).phoneAll {
-				label = nui.T("Show less")
-			}
-			if nui.Btn(c, label, "", nui.BtnDefault, nui.BtnMd).Height(44).Clicked() {
-				pageStateOf(p.App).phoneAll = !pageStateOf(p.App).phoneAll
-			}
-		}
 	})
 }

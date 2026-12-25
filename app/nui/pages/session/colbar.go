@@ -3,6 +3,7 @@ package session
 import (
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
@@ -12,57 +13,6 @@ import (
 
 // colBarH is the scroll bar's track height.
 const colBarH = 14
-
-// colBar is the row's scroll bar, shown when the columns overflow: a glass
-// strip under the row with one segment per column (the focused one's
-// accented, a dot in the status colour where an agent works or waits for
-// an approval) and a frame on the part in view. A drag along it scrolls
-// the row; a click on a segment focuses that column. The scroll offset is
-// the row's own (cs.scroll): the bar reads it and sets it.
-func colBar(c *ui.Context, p *nui.Page, cs *colState, w *client.Workspace, area float32) {
-	k := nui.Tok(c)
-	n := len(cs.ids)
-	content := cs.scroll.MaxX + area
-	bar := nui.Glass(c, ui.Row(c).Padding(4, 8).Radius(nui.RTile).Shrink(0)).Label(nui.T("Conversation columns"))
-	bar.Children(func() {
-		track := ui.Row(c).Grow(1).Height(colBarH).Gap(2).AlignItems(ui.Center)
-		tw := track.LayoutBounds().W
-		if tw <= 0 {
-			tw = area
-		}
-		if dx, _, ok := track.Dragged(); ok {
-			cs.barDrag += max(dx, -dx)
-			cs.scroll.X = min(max(cs.scroll.X+dx*content/tw, 0), cs.scroll.MaxX)
-		}
-		if track.Clicked() && cs.barDrag < 4 {
-			x, _, _ := track.PointerPosition()
-			cs.focus = min(max(int(x/tw*float32(n)), 0), n-1)
-			cs.reveal = true
-			cs.save(p.App)
-			cs.show(p.App)
-		}
-		if !track.Pressed() {
-			cs.barDrag = 0
-		}
-		track.Children(func() {
-			for i, id := range cs.ids {
-				seg := kit.Fill(ui.Row(c.Key(id)).Grow(1).Height(8), k.Hairline, 4).Justify(ui.Center).AlignItems(ui.Center)
-				if i == cs.focus {
-					seg.Background(k.Accent.Alpha(.55))
-				}
-				name, status, dot := colAgent(w, id)
-				seg.Tooltip(name + " · " + nui.StatusText(status)).Children(func() {
-					if dot {
-						nui.Dot(c, colDotColor(c, w, id, status), 5)
-					}
-				})
-			}
-			x := cs.scroll.X / content * tw
-			ui.Box(c).Absolute().Left(x).Top(0).Size(min(tw-x, area/content*tw), colBarH).Radius(5).
-				Border(1.5, k.Accent).IgnoreInput(true)
-		})
-	})
-}
 
 // colAgent is a column's agent name and status, and whether it works or
 // waits (the segment's dot).
@@ -83,11 +33,63 @@ func colApproval(w *client.Workspace, id string) bool {
 	return w != nil && slices.ContainsFunc(w.Approvals, func(a client.Approval) bool { return a.SessionID == id })
 }
 
-// colDotColor is the dot's colour: orange for an approval waiting, else
-// the status's.
-func colDotColor(c *ui.Context, w *client.Workspace, id string, status client.Status) ui.Color {
-	if colApproval(w, id) {
-		return nui.Tok(c).Orange
-	}
-	return nui.StatusColor(c, status)
+// bar is the row's scroll bar, shown when the columns overflow: a glass
+// strip under the row with one segment per column (the focused one's
+// accented, a dot in the status colour where an agent works or waits for an
+// approval) and a frame on the part in view. A drag along it scrolls the
+// row; a click on a segment focuses that column. The scroll offset is the
+// row's own (colState.scroll): the bar reads it and sets it.
+func (v *colView) bar() {
+	k, scroll := nui.Tok(), v.cs.scroll
+	nui.Glass(ui.Row().Style(s.Padding(4, 8), s.Radius(nui.RTile), s.NoShrink(true))).Label(nui.T("Conversation columns")).Children(func() {
+		track := ui.Row().Style(s.Grow(1), s.Height(colBarH), s.Gap(2), s.Align(s.Center))
+		size := track.Size()
+		// scale is the row's width for one of the bar's.
+		content := func() float32 { return scroll.MaxX() + v.area() }
+		scale := func() float32 { return content() / max(size.Get().Width, 1) }
+		var from, at, moved float32
+		track.OnPointer(func(ev ui.PointerEvent) {
+			switch ev.Kind {
+			case ui.PointerPress:
+				from, at, moved = ev.Window.X, scroll.X(), 0
+			case ui.PointerMove:
+				d := ev.Window.X - from
+				moved = max(moved, max(d, -d))
+				scroll.ScrollTo(min(max(at+d*scale(), 0), scroll.MaxX()), 0)
+			case ui.PointerRelease:
+				// One that stayed put is a click on a segment.
+				if ids := v.ids.Peek(); moved < 4 {
+					v.cs.set(v.p.App, ids, min(max(int(ev.X/max(size.Peek().Width, 1)*float32(len(ids))), 0), len(ids)-1))
+				}
+			}
+		})
+		track.Children(func() {
+			ui.For(v.ids, func(id string) string { return id }, func(id string) {
+				type look struct {
+					name   string
+					status client.Status
+					dot    bool
+					asks   bool
+				}
+				now := nui.Pick(v.p, func(w *client.Workspace) look {
+					name, status, dot := colAgent(w, id)
+					return look{name, status, dot, colApproval(w, id)}
+				})
+				kit.Fill(ui.Row().Style(s.Grow(1), s.Height(8)), k.Hairline, 4).Style(s.Justify(s.Center), s.Align(s.Center), s.When(func() bool { return v.here.Get() == id }, s.Background(k.Accent.Alpha(.55)))).
+					Tooltip(func() string { return now.Get().name + " · " + nui.StatusText(now.Get().status) }).Children(func() {
+					ui.DynamicOn(now.Get, func(l look) {
+						if l.dot {
+							col := nui.StatusColor(l.status)
+							if l.asks {
+								col = k.Orange // an approval waiting
+							}
+							nui.Dot(col, 5)
+						}
+					})
+				})
+			})
+			left := func() float32 { return scroll.X() / scale() }
+			ui.Box().Style(s.Position(s.Absolute), s.Left(left), s.Top(0), s.Width(func() float32 { return min(size.Get().Width-left(), v.area()/scale()) }), s.Height(colBarH), s.Radius(5), s.BorderWidth(1.5), s.BorderColor(k.Accent)).IgnoreInput(true)
+		})
+	})
 }

@@ -6,11 +6,13 @@ import (
 	"slices"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"paddock/app/client"
 	"paddock/app/nui"
 	"paddock/app/nui/kit"
+	"paddock/app/nui/quotaview"
 )
 
 // The quota widget on the Overview (SPEC §2.1): at 1×1 the tightest
@@ -21,7 +23,7 @@ import (
 func init() {
 	nui.RegisterWidgetKind(nui.WidgetKind{
 		Kind: "quota", Name: func() string { return nui.T("Quota") },
-		Icon: "data_usage", Color: ui.Hex("#0a66e4"), Page: "/quotas",
+		Icon: "data_usage", Color: s.Hex("#0a66e4"), Page: "/quotas",
 		Sizes: [][2]int{{1, 1}, {2, 1}, {2, 3}, {4, 3}},
 		Extra: ovQuotaExtra,
 		Draw:  ovQuotaWidget,
@@ -60,9 +62,9 @@ func ovAccounts(w *client.Workspace, now time.Time) []ovAcc {
 		if o.h5 < 0 && o.wk < 0 {
 			continue
 		}
-		o.tightest, o.tightName, o.tightReset = o.wk, nui.T("Week"), o.rw
+		o.tightest, o.tightName, o.tightReset = o.wk, nui.T("This week"), o.rw
 		if o.h5 >= 0 && (o.wk < 0 || o.h5 <= o.wk) {
-			o.tightest, o.tightName, o.tightReset = o.h5, nui.T("5h"), o.r5
+			o.tightest, o.tightName, o.tightReset = o.h5, nui.T("5 hours"), o.r5
 		}
 		out = append(out, o)
 	}
@@ -88,111 +90,146 @@ func ovReset(at, now time.Time) string {
 	return nui.ResetWhen(at, now, false)
 }
 
-func ovQuotaExtra(c *ui.Context, _ *nui.Page, w *client.Workspace, _, _ int) {
-	if accs := ovAccounts(w, time.Now()); len(accs) > 0 {
-		kit.Faint(c, nui.T("Tightest: {0}", ovName(accs[0].a)))
-	}
+func ovQuotaExtra(p *nui.Page, _ *client.Workspace, _, _ int) {
+	nui.ShownLine(nui.Pick(p, func(w *client.Workspace) string {
+		if accs := ovAccounts(w, time.Now()); len(accs) > 0 {
+			return nui.T("Tightest: {0}", ovName(accs[0].a))
+		}
+		return ""
+	}).Get, nil, s.FontSize(nui.FSXs), s.TextColor(nui.Tok().Text3), s.SingleLine(true), s.MinWidth(0))
 }
 
-func ovQuotaWidget(c *ui.Context, p *nui.Page, w *client.Workspace, ww, hh int) {
-	nui.WatchUsage(c, p.App)
+// ovLine is a window of an account in the widget; left -1: it has none.
+type ovLine struct {
+	name  string
+	left  int
+	reset string
+}
+
+// ovRow is an account in the widget.
+type ovRow struct {
+	id, icon, name, plan string
+	h5, wk, tight        ovLine
+	say                  string // which window is the tightest
+}
+
+func ovRows(w *client.Workspace) []ovRow {
 	now := time.Now()
-	accs := ovAccounts(w, now)
-	k := nui.Tok(c)
-	if len(accs) == 0 {
-		kit.WidgetEmpty(c, p.Phone, nui.T("No accounts with a quota yet."))
-		return
+	var out []ovRow
+	for _, a := range ovAccounts(w, now) {
+		out = append(out, ovRow{a.a.ID, a.a.Icon, ovName(a.a), quotaview.PlanName(a.a.Plan), ovLine{nui.T("5 hours"), a.h5, ovReset(a.r5, now)}, ovLine{nui.T("This week"), a.wk, ovReset(a.rw, now)},
+			ovLine{a.tightName, a.tightest, ovReset(a.tightReset, now)}, tightLine(a)})
 	}
-	t := accs[0]
-	if ww == 1 && hh == 1 {
-		col := k.Text
-		if kit.QuotaLevel(t.tightest) == nui.ToneError {
-			col = nui.ToneFG(c, nui.ToneError)
+	return out
+}
+
+func ovQuotaWidget(p *nui.Page, _ *client.Workspace, ww, hh int) {
+	nui.WatchUsage(p)
+	rows := nui.PickList(p, ovRows)
+	ui.Show(func() bool { return len(rows.Get()) == 0 }, func() { kit.WidgetEmpty(p.Phone, nui.T("No accounts with a quota yet.")) }, func() {
+		first := func() []ovRow { return rows.Get()[:min(1, len(rows.Get()))] }
+		id := func(r ovRow) string { return r.id }
+		switch {
+		case ww == 1 && hh == 1:
+			ui.For(first, id, func(r ovRow) {
+				if p.Phone {
+					kit.PhoneStat(fmt.Sprintf("%d%%", r.tight.left), leftColor(r.tight.left), func() string { return r.name }, func() string { return r.say })
+					return
+				}
+				kit.Stat(fmt.Sprintf("%d%%", r.tight.left), leftColor(r.tight.left), func() string { return r.name }, func() string { return r.say })
+			})
+		case hh == 1:
+			ui.For(first, id, func(r ovRow) {
+				ovRowButton(p, r).Children(func() {
+					kit.Avatar(r.icon, r.name, 20)
+					ui.Text(r.name).Style(s.FontSize(nui.FSSm), s.FontWeight(600), s.TextColor(nui.Tok().Text), s.SingleLine(true), s.MaxWidth(120))
+					ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() { r.tight.draw(ww) })
+				})
+			})
+		default:
+			ovList(p, rows, ww, hh)
 		}
-		kit.Stat(c, fmt.Sprintf("%d%%", t.tightest), col, ovName(t.a), tightLine(t))
+	})
+}
+
+func leftColor(left int) s.Color {
+	if kit.QuotaLevel(left) == nui.ToneError {
+		return nui.ToneFG(nui.ToneError)
+	}
+	return nui.Tok().Text
+}
+
+func ovRowButton(p *nui.Page, r ovRow) ui.Element {
+	return kit.ListRow().Label(r.name).OnClick(func() { p.Go("/quotas?account=" + r.id) })
+}
+
+// draw is a window on a line: its name, bar, percent and, two columns wide
+// and up, its reset.
+func (l ovLine) draw(ww int) {
+	if l.left < 0 {
 		return
 	}
-	// The window's name column: "This week" is wider than "本周" (44
-	// cut it to "This w…").
+	// The name's column: "This week" is wider than "本周" (44 cut it to
+	// "This w…").
 	nameW := float32(44)
 	if nui.Lang() != "zh" {
 		nameW = 62
 	}
-	line := func(name string, left int, reset time.Time) {
-		if left < 0 {
-			return
+	kit.Row().Style(s.Gap(6)).Children(func() {
+		ui.Text(l.name).Style(s.FontSize(nui.FSXs), s.TextColor(nui.Tok().Text), s.Width(nameW), s.NoShrink(true), s.SingleLine(true))
+		kit.QuotaBar(l.left)
+		ui.Text(fmt.Sprintf("%d%%", l.left)).Style(s.FontSize(nui.FSXs), s.FontWeight(650), s.TextColor(leftColor(l.left)), s.Width(34), s.NoShrink(true), s.SingleLine(true))
+		if ww >= 2 {
+			kit.Faint(l.reset).Style(s.NoShrink(true), s.MaxWidth(110))
 		}
-		kit.Row(c).Gap(6).Children(func() {
-			ui.Text(c, name).FontSize(nui.FSXs).TextColor(k.Text).Width(nameW).Shrink(0).SingleLine()
-			kit.QuotaBar(c, left)
-			pc := ui.Text(c, fmt.Sprintf("%d%%", left)).FontSize(nui.FSXs).FontWeight(650).TextColor(k.Text).Width(34).Shrink(0).SingleLine()
-			if kit.QuotaLevel(left) == nui.ToneError {
-				pc.TextColor(nui.ToneFG(c, nui.ToneError))
-			}
-			if ww >= 2 {
-				kit.Faint(c, ovReset(reset, now)).Shrink(0).MaxWidth(110)
-			}
-		})
-	}
-	open := func(a client.Account) { p.Go("/quotas?account=" + a.ID) }
-	if hh == 1 {
-		row := kit.ListRow(c.Key(t.a.ID)).Label(ovName(t.a))
-		if row.Clicked() {
-			open(t.a)
-		}
-		row.Children(func() {
-			kit.Avatar(c, t.a.Icon, ovName(t.a), 20)
-			ui.Text(c, ovName(t.a)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().MaxWidth(120)
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() { line(t.tightName, t.tightest, t.tightReset) })
-		})
-		return
-	}
-	pool := ww >= 3 && hh >= 3
+	})
+}
+
+// ovList is each account on three lines; three columns and three rows wide
+// and up, the pool's averages on top.
+func ovList(p *nui.Page, rows *ui.Memo[[]ovRow], ww, hh int) {
+	k := nui.Tok()
 	room := float32(hh)*86 + float32(hh-1)*14 - 54
-	if pool {
+	if ww >= 3 && hh >= 3 {
 		room -= 62
-		avg := func(f func(ovAcc) int) string {
-			sum, n := 0, 0
-			for _, a := range accs {
-				if v := f(a); v >= 0 {
-					sum += v
-					n++
-				}
-			}
-			if n == 0 {
-				return "—"
-			}
-			return fmt.Sprintf("%d%%", sum/n)
+		avg := func(label string, of func(ovRow) int) {
+			ui.Column().Children(func() {
+				kit.Faint(label)
+				ui.Text(func() string {
+					sum, n := 0, 0
+					for _, r := range rows.Get() {
+						if v := of(r); v >= 0 {
+							sum, n = sum+v, n+1
+						}
+					}
+					if n == 0 {
+						return "—"
+					}
+					return fmt.Sprintf("%d%%", sum/n)
+				}).Style(s.FontSize(20), s.FontWeight(700), s.TextColor(k.Text), s.SingleLine(true))
+			})
 		}
-		ui.Row(c).Gap(22).PaddingBottom(8).BorderWidth(0, 0, 1, 0).BorderColor(k.Hairline).Shrink(0).Children(func() {
-			for _, s := range [][2]string{{nui.T("5-hour average left"), avg(func(a ovAcc) int { return a.h5 })}, {nui.T("Weekly average left"), avg(func(a ovAcc) int { return a.wk })}} {
-				ui.Column(c).Children(func() {
-					kit.Faint(c, s[0])
-					ui.Text(c, s[1]).FontSize(20).FontWeight(700).TextColor(k.Text).SingleLine()
-				})
-			}
+		ui.Row().Style(s.Gap(22), s.Padding(0, 0, 8, 0), s.BorderWidth(0, 0, 1, 0), s.BorderColor(k.Hairline), s.NoShrink(true)).Children(func() {
+			avg(nui.T("5-hour average left"), func(r ovRow) int { return r.h5.left })
+			avg(nui.T("Weekly average left"), func(r ovRow) int { return r.wk.left })
 		})
 	}
-	capN := max(1, int(room/72))
-	for _, a := range accs[:min(capN, len(accs))] {
-		row := kit.ListRow(c.Key(a.a.ID)).Column().AlignItems(ui.Stretch).Gap(4).Padding(4, 6).Label(ovName(a.a))
-		if row.Clicked() {
-			open(a.a)
-		}
-		row.Children(func() {
-			kit.Row(c).Children(func() {
-				kit.Avatar(c, a.a.Icon, ovName(a.a), 20)
-				ui.Text(c, ovName(a.a)).FontSize(nui.FSSm).FontWeight(600).TextColor(k.Text).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-				if ww >= 3 && a.a.Plan != "" {
-					kit.Faint(c, a.a.Plan)
+	most := max(1, int(room/72))
+	ui.For(func() []ovRow { return rows.Get()[:min(most, len(rows.Get()))] }, func(r ovRow) string { return r.id }, func(r ovRow) {
+		ovRowButton(p, r).Style(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(4), s.Padding(4, 6)).Children(func() {
+			kit.Row().Children(func() {
+				kit.Avatar(r.icon, r.name, 20)
+				ui.Text(r.name).Style(s.FontSize(nui.FSSm), s.FontWeight(600), s.TextColor(k.Text), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+				if ww >= 3 && r.plan != "" {
+					kit.Faint(r.plan)
 				}
 			})
-			line(nui.T("5 hours"), a.h5, a.r5)
-			line(nui.T("This week"), a.wk, a.rw)
+			r.h5.draw(ww)
+			r.wk.draw(ww)
 		})
-	}
-	if rest := len(accs) - capN; rest > 0 {
-		ui.Spacer(c)
-		kit.Faint(c, nui.T("{0} more accounts", rest))
-	}
+	})
+	ui.Show(func() bool { return len(rows.Get()) > most }, func() {
+		ui.Spacer()
+		kit.Faint(func() string { return nui.T("{0} more accounts", len(rows.Get())-most) })
+	})
 }

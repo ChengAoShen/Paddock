@@ -5,10 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 	"paddock/app/nui"
+	"paddock/app/nui/nuitest"
 )
 
 // Every column starts right under its heading, however short: no empty
@@ -41,13 +40,13 @@ func TestUsedUpWindowOnce(t *testing.T) {
 		bars      []string // window names drawn as bars
 		noBarsFor string
 	}{
-		{"only week", []client.QuotaWindow{{Kind: "week", UsedPercent: 100, ResetAt: now.Add(40 * time.Hour)}}, nil, "Week"},
-		{"5h used, week left", []client.QuotaWindow{{Kind: "5h", UsedPercent: 100, ResetAt: now.Add(time.Hour)}, {Kind: "week", UsedPercent: 40}}, []string{"Week"}, "5h"},
+		{"only week", []client.QuotaWindow{{Kind: "week", UsedPercent: 100, ResetAt: now.Add(40 * time.Hour)}}, nil, "This week"},
+		{"5h used, week left", []client.QuotaWindow{{Kind: "5h", UsedPercent: 100, ResetAt: now.Add(time.Hour)}, {Kind: "week", UsedPercent: 40}}, []string{"This week"}, "5 hours"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := client.Account{Windows: tc.windows, RestUntil: now.Add(time.Hour)}
-			tt := ui.NewTester(func(c *ui.Context) { accountQuota(c, &a, false) }, 220, 120)
-			tt.Frame()
+			tt := nuitest.Window(t, func() { quotaOf(&a, false).draw() }, 220, 120)
+			nuitest.Settle(tt)
 			used, bar := 0, 0
 			for _, s := range tt.Texts() {
 				switch {

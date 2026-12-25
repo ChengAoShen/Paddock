@@ -119,6 +119,32 @@ func ConfigHome(dir string) string {
 	return filepath.Join(home, ".claude")
 }
 
+// lastProject is the project folder a transcript was last found in, by
+// projects folder: the bridge's runs all work in one folder, so theirs are.
+var lastProject sync.Map
+
+// FindTranscript is Transcript for one who asks again and again until it is
+// written: it looks where the last one was found, and through every project
+// folder only when all says so. A person's projects folder has thousands,
+// and reading them all 20 times a second kept a core busy for as long as a
+// run took to begin.
+func FindTranscript(projects, sid string, all bool) string {
+	if d, ok := lastProject.Load(projects); ok {
+		f := filepath.Join(d.(string), sid+".jsonl")
+		if _, err := os.Stat(f); err == nil {
+			return f
+		}
+	}
+	if !all {
+		return ""
+	}
+	f := Transcript(projects, sid)
+	if f != "" {
+		lastProject.Store(projects, filepath.Dir(f))
+	}
+	return f
+}
+
 // Transcript is session sid's transcript under projects, "" while none is
 // written.
 func Transcript(projects, sid string) string {

@@ -5,8 +5,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"paddock/app/client"
 )
 
@@ -19,7 +17,7 @@ func TestWorktreeMenu(t *testing.T) {
 		t.Skipf("the sample's worker %s has no worktree (branch %q)", worker.ID, d.Agent.Branch)
 	}
 	a.Go("/session/" + worker.ID)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
 	open := func() {
 		t.Helper()
@@ -29,7 +27,7 @@ func TestWorktreeMenu(t *testing.T) {
 		tt.Frame()
 	}
 	open()
-	if err := tt.ChooseMenuItem("Worktree", "Pin worktree"); err != nil {
+	if err := clickAll(tt, "More", "Worktree", "Pin worktree"); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
@@ -40,7 +38,7 @@ func TestWorktreeMenu(t *testing.T) {
 		t.Fatal("pin did not reach the Hub")
 	}
 	open()
-	if err := tt.ChooseMenuItem("Worktree", "Archive worktree"); err != nil {
+	if err := clickAll(tt, "More", "Worktree", "Archive worktree"); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
@@ -61,13 +59,10 @@ func TestWorktreeOneLine(t *testing.T) {
 		t.Skip("the sample's worker has no worktree")
 	}
 	a.Go("/session/" + worker.ID)
-	tt := ui.NewTester(a.View, 1440, 900)
+	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
-	if err := tt.Click("More"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	menu := tt.Menu()
+	menu(t, tt, "More", "More")
+	menu := menuTexts(tt)
 	if !slices.Contains(menu, "Worktree") {
 		t.Errorf("no Worktree submenu: %q", menu)
 	}

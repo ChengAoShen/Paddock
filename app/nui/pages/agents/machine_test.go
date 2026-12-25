@@ -4,33 +4,29 @@ import (
 	"testing"
 
 	"paddock/app/client"
-	"paddock/app/nui"
 )
 
 func TestShownMachine(t *testing.T) {
-	app := &nui.App{}
 	hub := client.Device{ID: "hub", Name: "Mac", Kind: "hub", This: true, Online: true}
 	build := client.Device{ID: "build", Name: "build", Kind: "ssh", Online: true}
 	gpu := client.Device{ID: "gpu", Name: "gpu", Kind: "node"}
 	ms := []client.Device{build, gpu, hub}
-	if d, _ := shownMachine(app, ms); d.ID != "hub" {
+	if d, _ := shownMachine("", ms); d.ID != "hub" {
 		t.Errorf("default = %s, want this machine", d.ID)
 	}
 	// This machine does not run agents: the Hub.
 	remote := client.Device{ID: "far", Name: "far", Kind: "hub", Online: true}
-	if d, _ := shownMachine(app, []client.Device{build, remote}); d.ID != "far" {
+	if d, _ := shownMachine("", []client.Device{build, remote}); d.ID != "far" {
 		t.Errorf("default = %s, want the Hub", d.ID)
 	}
-	machineChoiceOf(app).id = "build"
-	if d, _ := shownMachine(app, ms); d.ID != "build" {
+	if d, _ := shownMachine("build", ms); d.ID != "build" {
 		t.Errorf("chosen = %s", d.ID)
 	}
 	// An offline machine cannot stay chosen.
-	machineChoiceOf(app).id = "gpu"
-	if d, _ := shownMachine(app, ms); d.ID != "hub" {
+	if d, _ := shownMachine("gpu", ms); d.ID != "hub" {
 		t.Errorf("offline chosen = %s", d.ID)
 	}
-	if _, ok := shownMachine(app, nil); ok {
+	if _, ok := shownMachine("", nil); ok {
 		t.Error("a machine from none")
 	}
 }

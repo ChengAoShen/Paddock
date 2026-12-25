@@ -51,7 +51,14 @@ func TestTreeScrollsToCurrent(t *testing.T) {
 	if len(picks) < 2 {
 		t.Fatal("no workers in the crowd")
 	}
-	tt := ui.NewTester(a.View, 1440, 900)
+	for i := range picks { // several have the same name
+		picks[i].Name = "Worker number " + picks[i].ID
+		if err := m.Rename(t.Context(), picks[i].ID, picks[i].Name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.Refresh()
+	tt := window(t, a.View, 1440, 900)
 	for _, ag := range picks {
 		a.Go("/session/" + ag.ID)
 		frames(tt, 10)

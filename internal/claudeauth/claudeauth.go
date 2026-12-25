@@ -41,8 +41,8 @@ func HomeDir(dir string) string {
 	return filepath.Join(h, ".claude")
 }
 
-// statePath is Claude Code's global state file for dir.
-func statePath(dir string) string {
+// StatePath is Claude Code's global state file for dir.
+func StatePath(dir string) string {
 	if dir != "" {
 		return filepath.Join(dir, ".claude.json")
 	}
@@ -71,7 +71,7 @@ func SignedOut(err error) bool {
 
 // ReadInfo reads the signed-in account of dir; an error means none.
 func ReadInfo(dir string) (Info, error) {
-	b, err := os.ReadFile(statePath(dir))
+	b, err := os.ReadFile(StatePath(dir))
 	if err != nil {
 		return Info{}, err
 	}
@@ -95,37 +95,63 @@ func ReadInfo(dir string) (Info, error) {
 }
 
 // DefaultModels are offered when Claude Code has kept no catalog.
-var DefaultModels = []string{"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2",
+var DefaultModels = []string{"claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5-2",
+	"claude-opus-5-5", "claude-sonnet-5-5",
 	"claude-opus-4-8", "claude-sonnet-4-6", "claude-haiku-4-5-20251001"}
 
 // Models are the models Claude Code's catalog offers the account
-// (<home>/cache/model-catalog/<org>-<sha256(account)[:12]>-cc.json).
+// (Catalog), DefaultModels when it has kept none.
 func Models(dir string, in Info) []string {
+	if ms, _ := Catalog(dir, in); len(ms) > 0 {
+		return ms
+	}
+	return DefaultModels
+}
+
+// Catalog is what Claude Code last learned the account may use, and when:
+// <home>/cache/model-catalog/<org>-<sha256(account)[:12]>-cc.json, in the
+// account's own home or, for an account that was once signed in there, the
+// default one; the newer of the two. None is nil.
+func Catalog(dir string, in Info) (models []string, at time.Time) {
 	sum := sha256.Sum256([]byte(in.Account))
-	path := filepath.Join(HomeDir(dir), "cache", "model-catalog", in.Org+"-"+hex.EncodeToString(sum[:])[:12]+"-cc.json")
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return DefaultModels
+	name := in.Org + "-" + hex.EncodeToString(sum[:])[:12] + "-cc.json"
+	homes := []string{HomeDir(dir)}
+	if dir != "" {
+		homes = append(homes, HomeDir(""))
 	}
-	var cat struct {
-		Catalog *struct {
-			Config struct {
-				Models []struct {
-					ID string `json:"id"`
-				} `json:"models"`
-			} `json:"config"`
-		} `json:"catalog"`
-	}
-	if json.Unmarshal(b, &cat) != nil || cat.Catalog == nil || len(cat.Catalog.Config.Models) == 0 {
-		return DefaultModels
-	}
-	var out []string
-	for _, m := range cat.Catalog.Config.Models {
-		if m.ID != "" {
-			out = append(out, m.ID)
+	for _, h := range homes {
+		path := filepath.Join(h, "cache", "model-catalog", name)
+		fi, err := os.Stat(path)
+		if err != nil || !fi.ModTime().After(at) {
+			continue
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		var cat struct {
+			Catalog *struct {
+				Config struct {
+					Models []struct {
+						ID string `json:"id"`
+					} `json:"models"`
+				} `json:"config"`
+			} `json:"catalog"`
+		}
+		if json.Unmarshal(b, &cat) != nil || cat.Catalog == nil {
+			continue
+		}
+		var out []string
+		for _, m := range cat.Catalog.Config.Models {
+			if m.ID != "" {
+				out = append(out, m.ID)
+			}
+		}
+		if len(out) > 0 {
+			models, at = out, fi.ModTime()
 		}
 	}
-	return out
+	return models, at
 }
 
 // keychainService is the item Claude Code keeps dir's sign-in in on macOS.

@@ -6,32 +6,30 @@ import (
 	"path/filepath"
 
 	"paddock/internal/agentcfg"
-	"paddock/internal/claudeauth"
 )
 
 // claudeCredentialVars are the variables that give Claude Code a
 // credential of its own, ahead of its sign-in.
 var claudeCredentialVars = []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"}
 
-// claudeUnsigned gives a pool session of Claude Code, on a machine where
-// Claude Code has no credential of its own, the gateway's token: pointed
-// at the gateway only by ANTHROPIC_BASE_URL, a Claude Code that is not
-// signed in refuses to start a turn ("needs you to sign in"), though the
-// gateway serves the pool's models without one. A credential of its own
-// (a sign-in, a key or token in the environment or its settings) is left
-// as it is: it takes precedence over the sign-in, and the gateway passes
-// a sign-in through for the models the pool does not serve. Both drivers
-// take it from the environment; a direct session gets nothing.
+// claudeUnsigned gives a pool session of Claude Code the gateway's token
+// unless a key, token or helper of its own is set. Its sign-in (~/.claude)
+// does not count: the gateway answers from the pool whoever is signed in
+// there, while Claude Code looks at that sign-in before it asks anything,
+// and one that ended ("this login reached its time limit and cannot be
+// renewed") failed every turn of every pool session with no request sent.
+// Both drivers take it from the environment; a direct session gets nothing.
 func (m *Manager) claudeUnsigned(agent Agent, gateway string, env map[string]string) {
-	if !claudeCode(agent) || gateway == "" || m.claudeHasCredential(env) {
+	if !claudeCode(agent) || gateway == "" || claudeHasCredential(env) {
 		return
 	}
 	env["ANTHROPIC_AUTH_TOKEN"] = gatewayKey
 }
 
 // claudeHasCredential says whether Claude Code, started with env on top
-// of the Hub's own environment, has a credential of its own.
-func (m *Manager) claudeHasCredential(env map[string]string) bool {
+// of the Hub's own environment, is given a credential other than its
+// sign-in.
+func claudeHasCredential(env map[string]string) bool {
 	for _, k := range claudeCredentialVars {
 		if env[k] != "" || os.Getenv(k) != "" {
 			return true
@@ -43,12 +41,7 @@ func (m *Manager) claudeHasCredential(env map[string]string) bool {
 	}
 	settings := agentcfg.Find("claude").Files(agentcfg.System()).Config
 	if dir != "" {
-		if _, err := claudeauth.ReadInfo(dir); err == nil {
-			return true
-		}
 		settings = filepath.Join(dir, "settings.json")
-	} else if m.currentSignIn() != nil {
-		return true
 	}
 	return claudeSettingsCredential(settings)
 }

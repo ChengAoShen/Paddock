@@ -126,13 +126,16 @@ type CatalogItem struct {
 	// License is the licence's name, "" for none; LicenseClass is
 	// permissive, copyleft, non-commercial, custom, none or service;
 	// LicenseNote says it in words.
-	License      string   `json:"license"`
-	LicenseClass string   `json:"license_class,omitempty"`
-	LicenseNote  Words    `json:"license_note,omitzero"`
-	Official     bool     `json:"official"`
-	Vendor       string   `json:"vendor,omitempty"`
-	Verified     bool     `json:"verified"`
-	Flags        []string `json:"flags,omitempty"`
+	License      string `json:"license"`
+	LicenseClass string `json:"license_class,omitempty"`
+	LicenseNote  Words  `json:"license_note,omitzero"`
+	Official     bool   `json:"official"`
+	Vendor       string `json:"vendor,omitempty"`
+	// Icon is the GitHub owner whose avatar it shows, when that is not
+	// Repo's owner.
+	Icon     string   `json:"icon,omitempty"`
+	Verified bool     `json:"verified"`
+	Flags    []string `json:"flags,omitempty"`
 	// Skills are the skills a collection holds (nil for a single skill),
 	// of Total in its repository.
 	Skills  []CatalogSkill `json:"skills,omitempty"`
