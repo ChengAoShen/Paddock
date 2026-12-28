@@ -435,23 +435,50 @@ type RewindRequest struct {
 	// Message to go back to. A user message is undone too (the files go
 	// back to before its turn); an assistant message is kept (the files go
 	// back to the end of its turn).
-	Message string `json:"message"`
+	Message string `json:"message,omitempty"`
+	// Seq names the person's message by the event it came in (Item.Seq),
+	// which is what a page knows; At is when it was sent, for a message
+	// stored without its event. Neither ever stands for another message:
+	// one no longer in the conversation is a conflict.
+	Seq int64     `json:"seq,omitempty"`
+	At  time.Time `json:"at,omitzero"`
+}
+
+// rewound finds the message to go back to among those of the conversation
+// as it is now: what an earlier rewind undid is not.
+func rewound(hist []store.Message, r RewindRequest) (store.Message, bool) {
+	for _, m := range hist {
+		if r.Message != "" && m.ID == r.Message || r.Message == "" && r.Seq > 0 && m.Role == "user" && m.SeqFrom == r.Seq {
+			return m, true
+		}
+	}
+	if r.Message == "" && !r.At.IsZero() {
+		for _, m := range hist {
+			if m.Role == "user" && m.SeqFrom == 0 && m.Created.Sub(r.At).Abs() < 500*time.Millisecond {
+				return m, true
+			}
+		}
+	}
+	return store.Message{}, false
 }
 
 // Rewind restores the files to a point of the conversation and moves the
 // session's tree pointer there; the undone branch stays in the tree. The
 // agent is told to disregard the undone turns with its next prompt.
 func (h *Hub) Rewind(ctx context.Context, id string, r RewindRequest) (OpResult, error) {
+	h.rewinds.Lock() // the second of two finds what the first left
+	defer h.rewinds.Unlock()
 	src, meta, err := h.Source(id)
 	if err != nil {
 		return OpResult{}, err
 	}
-	msg, err := h.db.Message(r.Message)
+	hist, err := h.db.History(id)
 	if err != nil {
 		return OpResult{}, err
 	}
-	if msg.Session != id {
-		return OpResult{}, fmt.Errorf("message %s is not in session %s", r.Message, id)
+	msg, ok := rewound(hist, r)
+	if !ok {
+		return OpResult{}, Conflict(errors.New("this message was already taken back"))
 	}
 	head, cpN := msg.ID, 0
 	var undone []store.Message
@@ -461,10 +488,12 @@ func (h *Hub) Rewind(ctx context.Context, id string, r RewindRequest) (OpResult,
 	} else if next, ok := h.NextUser(id, msg); ok {
 		cpN = next.Checkpoint
 	}
-	hist, _ := h.db.History(id)
-	after := false
+	after, from := false, msg.SeqFrom
 	for _, m := range hist {
 		if after && m.Role == "user" {
+			if len(undone) == 0 {
+				from = m.SeqFrom
+			}
 			undone = append(undone, m)
 		}
 		if m.ID == msg.ID {
@@ -502,7 +531,8 @@ func (h *Hub) Rewind(ctx context.Context, id string, r RewindRequest) (OpResult,
 	if len(lines) > 0 {
 		what = "Rewound to before: " + FirstLine(undone[0].Text(), 80)
 	}
-	h.m.Publish(id, agentd.EventNotice, map[string]string{"message": what})
+	// The pages take the undone messages away by it (convfold).
+	h.m.Publish(id, agentd.EventNotice, map[string]any{"message": what, "rewind": map[string]any{"seq": from, "restored": out.Restored}})
 	return out, nil
 }
 

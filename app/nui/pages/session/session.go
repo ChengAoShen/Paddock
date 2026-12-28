@@ -302,7 +302,7 @@ func (cv *convo) keys() {
 		case !cv.bare() && panelsOf(app).side.Peek() != "":
 			closeSide(app)
 		case cv.kind != kindSub && turnRuns(cv.d()):
-			cv.control("cancel")
+			cv.stopTurn()
 		}
 	})
 }

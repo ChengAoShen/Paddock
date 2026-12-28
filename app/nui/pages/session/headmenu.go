@@ -128,15 +128,19 @@ func (cv *convo) agentItems(m *nui.Menu) {
 
 // undoTurn asks, then takes the last turn back.
 func (cv *convo) undoTurn() {
-	cv.app.Confirm(nui.Question{Text: nui.T("Undo the last turn? Files go back too. The undone part is kept as a branch."), OK: nui.T("Undo last turn"), Safe: true, Do: func() {
-		cv.do(func(ctx context.Context, src client.Source) error {
-			t, err := teamOps(src)
-			if err != nil {
-				return err
-			}
-			return t.Rewind(ctx, cv.id)
-		})
-	}})
+	items := cv.d().Items
+	last := -1
+	for i, it := range items {
+		if it.Kind == "user" || it.Note != nil && strings.HasPrefix(it.Note.Kind, "prompt_") {
+			last = i
+		}
+	}
+	if last < 0 {
+		return
+	}
+	at := items[last]
+	cv.app.Confirm(nui.Question{Text: nui.T("Undo the last turn? Files go back too. The undone part is kept as a branch."), OK: nui.T("Undo last turn"), Safe: true,
+		Do: func() { cv.takeBack(at, false) }})
 }
 
 // moreItems are the ⋯'s "More": fork, split, merge into the lead (with the

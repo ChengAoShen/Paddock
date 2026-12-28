@@ -322,7 +322,7 @@ func (cv *convo) phoneComposer() {
 	}
 	stop := func() {
 		if sent.IsZero() || c.Now().Sub(sent) > answerRest {
-			cv.control("cancel")
+			cv.stopTurn()
 		}
 	}
 	stops := func() bool { return cv.working() && !cp.sending.Get() }
@@ -358,14 +358,14 @@ func (cv *convo) phoneComposer() {
 				place := ui.NewScrollState()
 				nui.FingerScroll(ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(10, 8), s.When(wide, s.Padding(10, 12, 4, 12))), place).Children(func() { cv.input(box, place) })
 				ui.Show(func() bool { return !wide.Get() }, func() {
-					ui.Show(stops, func() { kit.PhoneRound("stop", nui.T("Stop"), true).OnClick(stop) }, arrow)
+					ui.Show(stops, func() { kit.PhoneRound("stop", nui.T("Stop"), true).Disabled(cv.st.stopping).OnClick(stop) }, arrow)
 				})
 			})
 			ui.Show(wide, func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(2), s.MinWidth(0)).Children(func() {
 					cv.attachButton(attaching)
 					cv.settingsLine()
-					ui.Show(stops, func() { kit.PhoneRound("stop", nui.T("Stop"), false).OnClick(stop) })
+					ui.Show(stops, func() { kit.PhoneRound("stop", nui.T("Stop"), false).Disabled(cv.st.stopping).OnClick(stop) })
 					arrow()
 				})
 			})

@@ -415,42 +415,69 @@ func (l *Live) Handoff(ctx context.Context, id string, in HandoffInput) (string,
 
 // Rewind undoes the last turn: back to before the latest user message.
 func (l *Live) Rewind(ctx context.Context, id string) error {
+	l.mu.Lock()
+	var last Item
+	if c := l.convs[id]; c != nil && !l.rawEvents {
+		for _, it := range c.conv.Items() {
+			if it.Seq > 0 {
+				last = it
+			}
+		}
+	}
+	l.mu.Unlock()
+	if last.Seq > 0 {
+		return l.rewind(ctx, id, map[string]any{"seq": last.Seq, "at": last.Time})
+	}
 	msgs, err := l.agentd.SessionMessages(ctx, id)
 	if err != nil {
 		return err
 	}
 	for i := len(msgs) - 1; i >= 0; i-- {
 		if msgs[i].Role == "user" {
-			_, err := l.agentd.Op(ctx, id, "rewind", map[string]any{"message": msgs[i].ID})
-			l.dropConv(id)
-			return err
+			return l.rewind(ctx, id, map[string]any{"message": msgs[i].ID})
 		}
 	}
 	return errors.New("nothing to undo")
 }
 
-// RewindTo rewinds to before the user message shown at time at: the last
-// user message stored at or before it (the store lags the event a little).
-func (l *Live) RewindTo(ctx context.Context, id, itemID string, at time.Time) error {
+// rewind asks the Hub to go back; its stream then takes the undone
+// messages away. The older items read before are let go.
+func (l *Live) rewind(ctx context.Context, id string, to map[string]any) error {
+	_, err := l.agentd.Op(ctx, id, "rewind", to)
+	l.mu.Lock()
+	if l.older.id == id {
+		l.older = olderCache{}
+	}
+	l.mu.Unlock()
+	return err
+}
+
+// RewindTo rewinds to before the person's message it, named by its event.
+// A Hub before 0.0.31 names no event: the message stored at that very time
+// is the one, and with none there (it was taken back already) nothing is
+// undone. The nearest before it once stood for it, and a second click
+// undid the turn before.
+func (l *Live) RewindTo(ctx context.Context, id string, it Item) error {
+	l.mu.Lock()
+	raw := l.rawEvents
+	l.mu.Unlock()
+	if it.Seq > 0 && !raw {
+		return l.rewind(ctx, id, map[string]any{"seq": it.Seq, "at": it.Time})
+	}
 	msgs, err := l.agentd.SessionMessages(ctx, id)
 	if err != nil {
 		return err
 	}
 	pick := ""
 	for _, m := range msgs {
-		if m.Created.After(at.Add(500 * time.Millisecond)) {
-			break
-		}
-		if m.Role == "user" {
+		if m.Role == "user" && m.Created.Sub(it.Time).Abs() < 500*time.Millisecond {
 			pick = m.ID
 		}
 	}
 	if pick == "" {
-		return errors.New("that message is not in the store")
+		return errors.New("this message was already taken back")
 	}
-	_, err = l.agentd.Op(ctx, id, "rewind", map[string]any{"message": pick})
-	l.dropConv(id)
-	return err
+	return l.rewind(ctx, id, map[string]any{"message": pick})
 }
 
 func (l *Live) Merge(ctx context.Context, taskID string, sessions []string) (string, error) {

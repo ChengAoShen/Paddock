@@ -2,7 +2,8 @@ package sample
 
 import (
 	"testing"
-	"time"
+
+	"paddock/app/client"
 )
 
 // TestMockRewindTo: rewinding to a user message drops it and what follows;
@@ -23,10 +24,10 @@ func TestMockRewindTo(t *testing.T) {
 			reply = it.ID
 		}
 	}
-	if err := m.RewindTo(ctx, "a-lead", reply, time.Time{}); err == nil {
+	if err := m.RewindTo(ctx, "a-lead", client.Item{ID: reply}); err == nil {
 		t.Error("rewound to an agent message")
 	}
-	if err := m.RewindTo(ctx, "a-lead", user, time.Time{}); err != nil {
+	if err := m.RewindTo(ctx, "a-lead", client.Item{ID: user}); err != nil {
 		t.Fatal(err)
 	}
 	d, _ = m.Session(ctx, "a-lead")

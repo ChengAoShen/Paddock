@@ -7,7 +7,8 @@
      "id": "i1",
      "kind": "user",
      "time": "2026-12-15T11:58:03.563055Z",
-     "text": "mcp [{\"write\":\"notes.md\",\"content\":\"# Notes\\n\"},{\"subagent\":\"Explore the code\",\"result\":\"found the handler\",\"inner\":\"Read\",\"says\":\"Looking at the handlers.\"},{\"perm\":{\"title\":\"Edit main.go\",\"kind\":\"edit\",\"tool\":\"Edit\",\"input\":{\"file_path\":\"main.go\"},\"paths\":[\"main.go\"]}},{\"perm\":{\"title\":\"Run tests\",\"kind\":\"execute\",\"tool\":\"Bash\",\"input\":{\"command\":\"go test ./...\"}}}]"
+     "text": "mcp [{\"write\":\"notes.md\",\"content\":\"# Notes\\n\"},{\"subagent\":\"Explore the code\",\"result\":\"found the handler\",\"inner\":\"Read\",\"says\":\"Looking at the handlers.\"},{\"perm\":{\"title\":\"Edit main.go\",\"kind\":\"edit\",\"tool\":\"Edit\",\"input\":{\"file_path\":\"main.go\"},\"paths\":[\"main.go\"]}},{\"perm\":{\"title\":\"Run tests\",\"kind\":\"execute\",\"tool\":\"Bash\",\"input\":{\"command\":\"go test ./...\"}}}]",
+     "seq": 7
     },
     {
      "id": "i2",
@@ -205,7 +206,8 @@
      "id": "i1",
      "kind": "user",
      "time": "2026-12-15T11:58:03.563055Z",
-     "text": "mcp [{\"write\":\"notes.md\",\"content\":\"# Notes\\n\"},{\"subagent\":\"Explore the code\",\"result\":\"found the handler\",\"inner\":\"Read\",\"says\":\"Looking at the handlers.\"},{\"perm\":{\"title\":\"Edit main.go\",\"kind\":\"edit\",\"tool\":\"Edit\",\"input\":{\"file_path\":\"main.go\"},\"paths\":[\"main.go\"]}},{\"perm\":{\"title\":\"Run tests\",\"kind\":\"execute\",\"tool\":\"Bash\",\"input\":{\"command\":\"go test ./...\"}}}]"
+     "text": "mcp [{\"write\":\"notes.md\",\"content\":\"# Notes\\n\"},{\"subagent\":\"Explore the code\",\"result\":\"found the handler\",\"inner\":\"Read\",\"says\":\"Looking at the handlers.\"},{\"perm\":{\"title\":\"Edit main.go\",\"kind\":\"edit\",\"tool\":\"Edit\",\"input\":{\"file_path\":\"main.go\"},\"paths\":[\"main.go\"]}},{\"perm\":{\"title\":\"Run tests\",\"kind\":\"execute\",\"tool\":\"Bash\",\"input\":{\"command\":\"go test ./...\"}}}]",
+     "seq": 7
     },
     {
      "id": "i2",
@@ -340,7 +342,8 @@
      "id": "i12",
      "kind": "user",
      "time": "2026-12-15T11:58:03.570446Z",
-     "text": "thanks"
+     "text": "thanks",
+     "seq": 35
     },
     {
      "id": "i13",
@@ -417,7 +420,8 @@
      "id": "i1",
      "kind": "user",
      "time": "2026-12-15T11:58:03.563055Z",
-     "text": "mcp [{\"write\":\"notes.md\",\"content\":\"# Notes\\n\"},{\"subagent\":\"Explore the code\",\"result\":\"found the handler\",\"inner\":\"Read\",\"says\":\"Looking at the handlers.\"},{\"perm\":{\"title\":\"Edit main.go\",\"kind\":\"edit\",\"tool\":\"Edit\",\"input\":{\"file_path\":\"main.go\"},\"paths\":[\"main.go\"]}},{\"perm\":{\"title\":\"Run tests\",\"kind\":\"execute\",\"tool\":\"Bash\",\"input\":{\"command\":\"go test ./...\"}}}]"
+     "text": "mcp [{\"write\":\"notes.md\",\"content\":\"# Notes\\n\"},{\"subagent\":\"Explore the code\",\"result\":\"found the handler\",\"inner\":\"Read\",\"says\":\"Looking at the handlers.\"},{\"perm\":{\"title\":\"Edit main.go\",\"kind\":\"edit\",\"tool\":\"Edit\",\"input\":{\"file_path\":\"main.go\"},\"paths\":[\"main.go\"]}},{\"perm\":{\"title\":\"Run tests\",\"kind\":\"execute\",\"tool\":\"Bash\",\"input\":{\"command\":\"go test ./...\"}}}]",
+     "seq": 7
     },
     {
      "id": "i2",
@@ -615,7 +619,8 @@
      "id": "i1",
      "kind": "user",
      "time": "2026-12-15T11:58:03.563055Z",
-     "text": "mcp [{\"write\":\"notes.md\",\"content\":\"# Notes\\n\"},{\"subagent\":\"Explore the code\",\"result\":\"found the handler\",\"inner\":\"Read\",\"says\":\"Looking at the handlers.\"},{\"perm\":{\"title\":\"Edit main.go\",\"kind\":\"edit\",\"tool\":\"Edit\",\"input\":{\"file_path\":\"main.go\"},\"paths\":[\"main.go\"]}},{\"perm\":{\"title\":\"Run tests\",\"kind\":\"execute\",\"tool\":\"Bash\",\"input\":{\"command\":\"go test ./...\"}}}]"
+     "text": "mcp [{\"write\":\"notes.md\",\"content\":\"# Notes\\n\"},{\"subagent\":\"Explore the code\",\"result\":\"found the handler\",\"inner\":\"Read\",\"says\":\"Looking at the handlers.\"},{\"perm\":{\"title\":\"Edit main.go\",\"kind\":\"edit\",\"tool\":\"Edit\",\"input\":{\"file_path\":\"main.go\"},\"paths\":[\"main.go\"]}},{\"perm\":{\"title\":\"Run tests\",\"kind\":\"execute\",\"tool\":\"Bash\",\"input\":{\"command\":\"go test ./...\"}}}]",
+     "seq": 7
     },
     {
      "id": "i2",
@@ -750,7 +755,8 @@
      "id": "i12",
      "kind": "user",
      "time": "2026-12-15T11:58:03.570446Z",
-     "text": "thanks"
+     "text": "thanks",
+     "seq": 35
     },
     {
      "id": "i13",

@@ -109,6 +109,9 @@ func (cv *convo) composerWork() {
 		if !turnRuns(d) {
 			return []string{bgText(d), nui.T("Running in the background")}
 		}
+		if cv.st.stopping.Get() {
+			return []string{nui.T("Stopping…")}
+		}
 		return append([]string{workText(cv.dir(), cv.home(), d.Items, now)}, workShort(d.Items, now)...)
 	}
 	whole := func() string { return forms(c.Now())[0] }
@@ -172,7 +175,7 @@ func workDot(size float32, late func() bool) {
 // smallStop is Stop while a draft waits: the round button is Send (Queue)
 // then, and Stop a small one before it.
 func (cv *convo) smallStop() {
-	nui.IconBtn("stop", nui.T("Stop"), 13).Style(s.NoShrink(true)).Tooltip(nui.T("Stop") + " (Esc)").OnClick(func() { cv.control("cancel") })
+	nui.IconBtn("stop", nui.T("Stop"), 13).Disabled(cv.st.stopping).Style(s.NoShrink(true)).Tooltip(nui.T("Stop") + " (Esc)").OnClick(func() { cv.stopTurn() })
 }
 
 // workFallback is the working line where there is no composer to hold it: a

@@ -72,7 +72,12 @@ type state struct {
 
 	// seek is an item to show: its folds open and the list goes to it
 	// (convo.show). approvalLink is the last ?approval= followed.
-	seek         *ui.Signal[string]
+	seek *ui.Signal[string]
+	// undone are the items taken back here (rewindTo): they go at once, and
+	// stay gone with a Hub that does not take them away itself (before
+	// 0.0.31). stopping: Stop was pressed and the turn has not ended yet.
+	undone       *ui.Signal[map[string]bool]
+	stopping     *ui.Signal[bool]
 	approvalLink string
 	// approval is the approval shown on a sheet over this conversation (a
 	// teammate's, or one whose card is not among the items), by its id.
@@ -97,7 +102,7 @@ func newState(id string, phone bool) *state {
 		noMore: ui.NewSignal(false), loadingOlder: ui.NewSignal(false),
 		changesOpen: ui.NewSignal(false), planOpen: ui.NewSignal(false), btwOpen: ui.NewSignal(false), bgOpen: ui.NewSignal(false), renaming: ui.NewSignal(false),
 		comp: newComposer(), find: newFind(), chg: newChanges(), btw: newBtw(),
-		seek: ui.NewSignal(""), approval: ui.NewSignal(""), outcomes: ui.NewSignalFunc(map[string]string{}, nil), viewer: kit.NewViewer()}
+		seek: ui.NewSignal(""), undone: ui.NewSignalFunc(map[string]bool{}, nil), stopping: ui.NewSignal(false), approval: ui.NewSignal(""), outcomes: ui.NewSignalFunc(map[string]string{}, nil), viewer: kit.NewViewer()}
 	st.markdown()
 	return st
 }

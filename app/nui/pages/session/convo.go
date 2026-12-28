@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -136,7 +137,7 @@ func newConvo(p *nui.Page, id string, det *nui.Loaded[*client.SessionDetail], ki
 		if v := det.Value(); v != nil {
 			last = v
 		}
-		return last
+		return without(last, st.undone.Get())
 	}, func(a, b *client.SessionDetail) bool { return a == b })
 	cv := &convo{p: p, app: p.App, st: st, id: id, kind: kind, full: full, focused: focused, alone: alone,
 		d: d.Get, w: p.Workspace, cards: ui.NewSignalFunc(map[string]bool{}, nil).OwnedWrite(), pinned: ui.NewSignal("").OwnedWrite()}
@@ -153,9 +154,24 @@ func newConvo(p *nui.Page, id string, det *nui.Loaded[*client.SessionDetail], ki
 		cv.side = cv.loadSide()
 	}
 	cv.followSent()
+	ui.Watch(cv.working, func(on, _ bool) {
+		if !on {
+			st.stopping.Set(false)
+		}
+	})
 	c := ui.Current()
 	st.links = func(url string) bool { cv.followLink(c, url); return true }
 	return cv
+}
+
+// without is d with none of the items gone.
+func without(d *client.SessionDetail, gone map[string]bool) *client.SessionDetail {
+	if d == nil || !slices.ContainsFunc(d.Items, func(it client.Item) bool { return gone[it.ID] }) {
+		return d
+	}
+	v := *d
+	v.Items = slices.DeleteFunc(slices.Clone(d.Items), func(it client.Item) bool { return gone[it.ID] })
+	return &v
 }
 
 // filesHere says, followed, whether the conversation's files are on this
@@ -204,6 +220,28 @@ func (cv *convo) session(fn func(ctx context.Context, s client.SessionAPI) error
 		}
 		return fn(ctx, s)
 	})
+}
+
+// stopWait is how long Stop waits for the turn to end before it can be
+// pressed again (the agent may have gone on to a steered message).
+const stopWait = 8 * time.Second
+
+// stopTurn stops the turn that runs, and says so until it ends: a program
+// takes a moment to stop.
+func (cv *convo) stopTurn() {
+	stopping := cv.st.stopping
+	if stopping.Peek() {
+		return
+	}
+	stopping.Set(true)
+	again := func() { stopping.Set(false) }
+	cv.app.DoErr(func(ctx context.Context, s client.Source) error { return s.Control(ctx, cv.id, "cancel") }, func(err error) {
+		if err != nil {
+			again()
+		}
+		cv.reload()
+	})
+	time.AfterFunc(stopWait, func() { cv.app.Update(again) })
 }
 
 // control stops, cancels or resumes the session.

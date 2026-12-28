@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -206,6 +207,12 @@ func Restore(dir, session string, n int) (backup Checkpoint, err error) {
 	if err != nil {
 		return backup, err
 	}
+	// Only what differs is written: files left alone keep their times, and
+	// nothing is built again for them.
+	changed, err := git(top, nil, "diff-tree", "-r", "-z", "--name-only", "--no-renames", "--diff-filter=d", backup.Tree, target.Tree)
+	if err != nil {
+		return backup, err
+	}
 	gone, err := git(top, nil, "diff-tree", "-r", "-z", "--name-only", "--no-renames", "--diff-filter=D", backup.Tree, target.Tree)
 	if err != nil {
 		return backup, err
@@ -221,8 +228,11 @@ func Restore(dir, session string, n int) (backup Checkpoint, err error) {
 	if _, err := git(top, env, "read-tree", target.Tree); err != nil {
 		return backup, err
 	}
-	if _, err := git(top, env, "checkout-index", "-a", "-f"); err != nil {
-		return backup, err
+	paths := strings.FieldsFunc(changed, func(r rune) bool { return r == 0 })
+	for part := range slices.Chunk(paths, 200) { // a command line takes only so many
+		if _, err := git(top, env, append([]string{"checkout-index", "-f", "--"}, part...)...); err != nil {
+			return backup, err
+		}
 	}
 	for _, rel := range strings.Split(gone, "\x00") {
 		if rel == "" {

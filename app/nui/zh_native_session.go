@@ -52,9 +52,8 @@ func init() {
 		"Attach here":   "移到这里",
 		"Put {0} under another conversation, in that tree.": "把 {0} 移到另一段对话下面，并入那棵树。",
 		"Split into lines": "拆分成多条线",
-		"Fork from here":   "分叉…",
+		"Fork from here":   "从这里分叉",
 		"Split out":        "移出",
-		"Split from here…": "从这里拆分成多条线…",
 		// Context usage and the Overview quota reminder.
 		"Context & cache":             "上下文与缓存",
 		"Context {0} · Cache hit {1}": "上下文 {0} · 缓存命中 {1}",

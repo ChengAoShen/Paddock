@@ -12,6 +12,8 @@ import (
 var ZhText = map[string]string{
 	" (by Secretary Bot)": "（秘书 Bot 代答）",
 	"Stopped":             "已停止",
+	"Rewound":             "已回退",
+	"Rewound, files too":  "已回退，文件也还原了",
 	"allow once":          "允许一次", "allow always": "始终允许", "reject once": "拒绝", "reject always": "始终拒绝",
 	"cancelled": "已取消", " (auto)": "（自动）", "Checkpoint %d": "检查点 %d", "Restored checkpoint %d": "已恢复到检查点 %d",
 	"before turn %d": "第 %d 轮之前", ": ": "：",
