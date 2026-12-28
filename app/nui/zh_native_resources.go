@@ -626,7 +626,7 @@ func init() {
 		"Chrome is closed, or the extension was removed or turned off. Open Chrome; if it stays like this, install it again.": "Chrome 没有打开，或者扩展被移除、关闭了。先打开 Chrome；还是这样就重新安装。",
 		"Paired with Chrome": "已与 Chrome 配对",
 		"The extension sleeps while no agent uses it. It checks in every minute and connects when an agent needs it.": "没有 Agent 使用时扩展会休眠。它每分钟签到一次，Agent 需要时就连接。",
-		"Reuses your everyday Chrome logins. Agents can only see and control tabs inside the blue Paddock tab group.": "直接复用日常 Chrome 的登录态。Agent 只能查看和操作蓝色 Paddock 标签组内的标签页。",
+		"Reuses your everyday Chrome logins. Agents only work in Paddock's tab groups, one for each conversation.": "直接复用日常 Chrome 的登录态。Agent 只在 Paddock 的标签组里干活，每个对话一组。",
 		"1. Turn on Developer mode in chrome://extensions  2. Click Load unpacked and pick the opened folder.":        "1. 在 chrome://extensions 打开开发者模式  2. 点「加载已解压的扩展程序」并选择打开的文件夹。",
 		"Copy extension folder":                              "复制扩展路径",
 		"Open the extensions page":                           "打开扩展页",

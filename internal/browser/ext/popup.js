@@ -4,7 +4,7 @@
     ? {
         connecting: '正在连接', connected: '已连接', acting: '正在操作', stopped: '已停止',
         lineConnecting: '正在连接 Paddock…请确认 Paddock 已打开。',
-        lineConnected: 'Agent 只能看到并操作 Paddock 标签组里的标签页。',
+        lineConnected: 'Agent 只能操作 Paddock 标签组里的标签页，每个对话一组。',
         lineActing: 'Agent 正在操作「{0}」',
         lineStopped: 'Agent 已被停止，不会再操作任何标签页。',
         add: '把这个标签页加入 Paddock', remove: '把这个标签页移出 Paddock',
@@ -17,7 +17,7 @@
     : {
         connecting: 'Connecting', connected: 'Connected', acting: 'Working', stopped: 'Stopped',
         lineConnecting: 'Connecting to Paddock… make sure Paddock is open.',
-        lineConnected: 'Agents can only see and control tabs in the Paddock tab group.',
+        lineConnected: 'Agents only work in Paddock tab groups, one for each conversation.',
         lineActing: 'An agent is working in “{0}”',
         lineStopped: 'The agent was stopped and will not touch any tab.',
         add: 'Add this tab to Paddock', remove: 'Remove this tab from Paddock',

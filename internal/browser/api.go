@@ -78,6 +78,9 @@ type TabInfo struct {
 	// to Chrome's tab id (ID): Playwright takes a page's target id for its
 	// main frame's id, so the bridge names tabs to it by this one.
 	Target string `json:"targetId,omitempty"`
+	// Owner is the conversation whose tab group the tab is in; "" is the
+	// shared Paddock group, where the person puts tabs for any agent.
+	Owner string `json:"owner,omitempty"`
 }
 
 // API serves the browser of a Paddock home over HTTP.

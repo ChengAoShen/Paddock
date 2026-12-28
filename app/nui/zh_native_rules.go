@@ -65,7 +65,7 @@ func init() {
 		"Extension folder":       "扩展文件夹",
 		"Back to Extensions":     "返回扩展",
 		"A Chrome your agents use; sign in once and they reuse it":                                       "Agent 用的 Chrome，登录一次就能一直用",
-		"Lets agents work in your everyday Chrome with your sign-ins, only in tabs of the Paddock group": "让 Agent 在你平时用的 Chrome 里干活，沿用你的登录，只碰 Paddock 标签组里的标签页",
+		"Lets agents work in your everyday Chrome with your sign-ins, only in Paddock's tab groups": "让 Agent 在你平时用的 Chrome 里干活，沿用你的登录，只碰 Paddock 标签组里的标签页",
 		"Paired · not in use":        "已配对 · 未启用",
 		"Not paired":                 "未配对",
 		"Built in":                   "内置",

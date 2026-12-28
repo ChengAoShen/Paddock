@@ -60,7 +60,8 @@ func (b *Browser) MCPCommandFor(session string) []string {
 // MCP, with the browser started (or started again) before each tool call.
 func MCPMain(home string) error {
 	b := New(home)
-	cmd := b.MCPCommandFor(os.Getenv(EnvSession))
+	b.session = os.Getenv(EnvSession)
+	cmd := b.MCPCommandFor(b.session)
 	if _, err := exec.LookPath(cmd[0]); err != nil {
 		return ErrNoNode
 	}
@@ -99,13 +100,15 @@ func (b *Browser) ServeMCP(ctx context.Context, in io.Reader, out io.Writer, com
 		return err
 	}
 	st := &startup{}
+	watch := newCallWatch(write, func() { b.resetTools(b.session) })
+	defer watch.stop()
 	copied := make(chan struct{})
 	go func() {
 		defer close(copied)
 		r := bufio.NewReaderSize(stdout, 1<<16)
 		for {
 			line, err := r.ReadBytes('\n')
-			if len(line) > 0 && !st.fromServer(line) {
+			if len(line) > 0 && !st.fromServer(line) && !watch.answered(line) {
 				if write(line) != nil {
 					return
 				}
@@ -127,8 +130,11 @@ func (b *Browser) ServeMCP(ctx context.Context, in io.Reader, out io.Writer, com
 				if err := write(reply); err != nil {
 					break
 				}
-			} else if _, err := stdin.Write(line); err != nil {
-				break
+			} else {
+				watch.sent(line)
+				if _, err := stdin.Write(line); err != nil {
+					break
+				}
 			}
 		}
 		if rerr != nil {

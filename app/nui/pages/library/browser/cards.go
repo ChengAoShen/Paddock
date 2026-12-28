@@ -175,7 +175,7 @@ func (p *page) extensionCard() {
 			ui.Row().Style(s.Grow(1), s.Basis(260), s.MinWidth(0), s.Gap(8), s.Align(s.Center)).Children(func() {
 				nui.Icon("globe", 16).Style(s.TextColor(k.Text2))
 				ui.Text(nui.T("Chrome extension (Paddock tab group)")).Style(s.FontWeight(600), s.TextColor(k.Text), s.SingleLine(true), s.MinWidth(0)).
-					Tooltip(nui.T("Reuses your everyday Chrome logins. Agents can only see and control tabs inside the blue Paddock tab group."))
+					Tooltip(nui.T("Reuses your everyday Chrome logins. Agents only work in Paddock's tab groups, one for each conversation."))
 			})
 			ui.Row().Style(s.Gap(8), s.AlignSelf(s.Center), s.Align(s.Center)).Children(func() {
 				ui.Show(func() bool { return st().extConnected }, func() {

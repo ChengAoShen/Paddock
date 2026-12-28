@@ -96,6 +96,8 @@ type Browser struct {
 	files *mcpFiles // the MCP server's own files (mcpfiles.go); nil outside it
 
 	mu sync.Mutex // one launch at a time
+
+	session string // the conversation whose tools MCPMain serves
 }
 
 // New reads the browser's settings under home.
