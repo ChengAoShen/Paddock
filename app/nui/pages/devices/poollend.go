@@ -189,7 +189,7 @@ var (
 )
 
 // peer is one machine that may borrow the pool: what it used today and in
-// all, Remove, and under them, in the same row, its daily limits.
+// all, its daily limits and Remove.
 func (l *lan) peer(x client.LANPeer) {
 	used := nui.T("Today {0} requests, {1} tokens · {2} requests in all", x.Today.Requests,
 		nui.TokensText(x.Today.TokensIn+x.Today.TokensOut), x.Total.Requests)
@@ -202,19 +202,27 @@ func (l *lan) peer(x client.LANPeer) {
 		fn(&v)
 		l.do(func(ctx context.Context, api client.QuotaRoutingAPI) error { return api.SetPeerLimits(ctx, x.ID, v) }, nui.Choose(l.p.App, key, x.Limits, v))
 	}
-	ui.Column().Children(func() {
-		nui.SettingRow(x.Name, used, func() {
-			nui.Btn(nui.T("Remove"), "", nui.BtnDefault, nui.BtnSm).Disabled(l.busy).OnClick(func() {
-				l.do(func(ctx context.Context, api client.QuotaRoutingAPI) error { return api.RemovePeer(ctx, x.ID) }, nil)
-			})
+	limits := func() {
+		limit(func() int64 { return int64(now().RequestsDay) }, requestLimits, nui.T("No request limit"),
+			func(n int64) string { return nui.T("{0} requests a day", n) }, func(n int64) { set(func(v *client.LANLimits) { v.RequestsDay = int(n) }) })
+		limit(func() int64 { return now().TokensDay }, tokenLimits, nui.T("No token limit"),
+			func(n int64) string { return nui.T("{0} tokens a day", nui.TokensText(n)) }, func(n int64) { set(func(v *client.LANLimits) { v.TokensDay = n }) })
+	}
+	remove := func() {
+		nui.Btn(nui.T("Remove"), "", nui.BtnDefault, nui.BtnSm).Disabled(l.busy).OnClick(func() {
+			l.do(func(ctx context.Context, api client.QuotaRoutingAPI) error { return api.RemovePeer(ctx, x.ID) }, nil)
 		})
-		ui.Row().Style(s.Padding(0, sidePad, 10, sidePad), s.Gap(8), s.Align(s.Center)).Children(func() {
-			nui.Faint(nui.T("A day at most"))
-			ui.Spacer()
-			limit(func() int64 { return int64(now().RequestsDay) }, requestLimits, nui.T("No request limit"),
-				func(n int64) string { return nui.T("{0} requests", n) }, func(n int64) { set(func(v *client.LANLimits) { v.RequestsDay = int(n) }) })
-			limit(func() int64 { return now().TokensDay }, tokenLimits, nui.T("No token limit"),
-				func(n int64) string { return nui.T("{0} tokens", nui.TokensText(n)) }, func(n int64) { set(func(v *client.LANLimits) { v.TokensDay = n }) })
+	}
+	// On one line where there is room; else the limits go under it.
+	size := ui.Current().Size()
+	ui.Show(func() bool { return size.Get().Width >= 1100 }, func() {
+		nui.SettingRow(x.Name, used, func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() { limits(); remove() })
+		})
+	}, func() {
+		ui.Column().Children(func() {
+			nui.SettingRow(x.Name, used, remove)
+			ui.Row().Style(s.Padding(0, sidePad, 10, sidePad), s.Gap(8), s.Align(s.Center)).Children(limits)
 		})
 	})
 }
@@ -236,7 +244,7 @@ func limit(at func() int64, offered []int64, none string, say func(int64) string
 			out = append(out, o)
 		}
 		return out
-	}, nui.DropdownOpts{Small: true, Field: true, Width: 132}, func(v string) {
+	}, nui.DropdownOpts{Small: true, Field: true, Width: 148}, func(v string) {
 		n, _ := strconv.ParseInt(v, 10, 64)
 		set(n)
 	}).Style(s.NoShrink(true))

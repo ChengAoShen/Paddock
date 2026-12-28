@@ -148,9 +148,9 @@ func (p *page) agentsCard() {
 					return ctrl.SetBrowserSettings(ctx, map[string]bool{key: on})
 				}
 			}
-			nui.SettingRow(nui.T("Show control border and Stop button"), "", toggle(func() bool { return st().controlOverlay },
+			nui.SettingRow(nui.T("Show a border and a Stop button on the page"), "", toggle(func() bool { return st().controlOverlay },
 				set("control_overlay"), func(x *client.BrowserSettings, on bool) { x.ControlOverlay = &on }))
-			nui.SettingRow(nui.T("Natural pacing between actions"), "", toggle(func() bool { return st().humanLike },
+			nui.SettingRow(nui.T("Slow down, as a person would"), "", toggle(func() bool { return st().humanLike },
 				set("human_like"), func(x *client.BrowserSettings, on bool) { x.HumanLike = &on }))
 		})
 	}).Style(s.Margin(12, 0, 0, 0))
@@ -197,7 +197,7 @@ func (p *page) extensionCard() {
 					// is paired on its own machine.
 					ui.Show(func() bool { return !st().hub }, func() { pairButton(p.Page) })
 					ui.Show(func() bool { return !st().extPaired || st().extSilent }, func() {
-						nui.Btn(nui.T("Install"), "", nui.BtnPrimary, nui.BtnSm).Label(nui.T("Install the Chrome extension")).Disabled(p.off).
+						nui.Btn(nui.T("Install"), "", nui.BtnDefault, nui.BtnSm).Label(nui.T("Install the Chrome extension")).Disabled(p.off).
 							OnClick(func() { openInstall(p.Page, st().hub, p.hb) })
 					})
 				})

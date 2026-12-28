@@ -323,11 +323,7 @@ func (l *list) row(e entry, beside bool) {
 				}
 			})
 			if line != "" {
-				lines := 2
-				if l.Phone {
-					lines = 1
-				}
-				t := ui.Text(line).Style(s.FontSize(nui.FSXs), s.LineHeight(1.4), s.TextColor(k.Text2), s.MaxLines(lines), s.MinWidth(0))
+				t := ui.Text(line).Style(s.FontSize(nui.FSXs), s.LineHeight(1.4), s.TextColor(k.Text2), s.SingleLine(true), s.MinWidth(0))
 				if todo {
 					t.Style(s.TextColor(k.OrangeFG))
 				}

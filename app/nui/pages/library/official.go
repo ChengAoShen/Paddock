@@ -133,7 +133,7 @@ func (p *page) teamTools() {
 	any := func() bool { return len(get.Get()) > 0 }
 	kit.Card().Style(s.Gap(12)).Children(func() {
 		cardHead("group", k.Orange, nui.T("Team tools"), func() {
-			ui.Show(any, func() { nui.Pill(nui.T("Built in"), nui.ToneOK).Style(s.NoShrink(true)) }, func() {
+			ui.Show(func() bool { return !any() }, func() {
 				nui.Pill(nui.T("No program here takes them"), nui.ToneGray).Style(s.NoShrink(true))
 			})
 		})

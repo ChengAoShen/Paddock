@@ -68,7 +68,6 @@ func init() {
 		"Lets agents work in your everyday Chrome with your sign-ins, only in Paddock's tab groups": "让 Agent 在你平时用的 Chrome 里干活，沿用你的登录，只碰 Paddock 标签组里的标签页",
 		"Paired · not in use":        "已配对 · 未启用",
 		"Not paired":                 "未配对",
-		"Built in":                   "内置",
 		"No program here takes them": "这里没有能用它们的程序",
 		"Delegate":                   "派活",
 		"An agent hands part of its work to another agent and gets the result back.":               "Agent 把一部分工作交给另一个 Agent，做完把结果带回来。",

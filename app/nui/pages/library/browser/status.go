@@ -128,7 +128,8 @@ func followed(d *nui.Loaded[status]) *ui.Memo[status] {
 }
 
 // stateOf is the browser's state in words and its tone (the one status
-// colour table): not installed, connected to Chrome, running, stopped.
+// colour table): not installed, connected to Chrome, running, stopped; none while it
+// is only not running.
 func stateOf(st status) (string, nui.Tone) {
 	switch {
 	case st.missing:
@@ -144,7 +145,7 @@ func stateOf(st status) (string, nui.Tone) {
 	case st.running:
 		return nui.T("Running"), nui.ToneOK
 	}
-	return nui.T("Not running"), nui.ToneGray
+	return "", nui.ToneGray // not running: agents open it when they need it
 }
 
 // Glance is the browser and the Chrome extension as the Extensions page's
