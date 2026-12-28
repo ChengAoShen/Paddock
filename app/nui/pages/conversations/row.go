@@ -25,6 +25,7 @@ type entry struct {
 	group string // the project's id
 	n     int    // how many conversations it has
 	row   client.ConversationRow
+	name  string // the agent's, as the sidebar has it ("" the row's own)
 	where string // where it sits in its tree
 	links []link // what it was split from, and into
 	depth int    // how many of the conversations over it are in the list
@@ -37,6 +38,12 @@ type entry struct {
 // they make: one under another stands right after it, a step further in,
 // unless that one is folded; the tree last worked in comes first.
 func entries(w *client.Workspace, rows []client.ConversationRow, folded map[string]bool) []entry {
+	names := map[string]string{}
+	if w != nil {
+		for _, a := range w.Agents {
+			names[a.ID] = nui.RoleName(a)
+		}
+	}
 	var ids []string
 	by := map[string][]client.ConversationRow{}
 	for _, r := range rows {
@@ -80,7 +87,7 @@ func entries(w *client.Workspace, rows []client.ConversationRow, folded map[stri
 			}
 			seen[r.ID] = true
 			if !hidden {
-				e := entry{group: id, row: r, where: where(r, w), links: links(w, r), depth: depth, under: len(under[r.ID]) > 0}
+				e := entry{group: id, row: r, name: names[r.ID], where: where(r, w), links: links(w, r), depth: depth, under: len(under[r.ID]) > 0}
 				if depth > 0 && r.ParentID != "" && here[r.ParentID] && !slices.ContainsFunc(l, func(x client.ConversationRow) bool { return x.ID == r.Origin }) {
 					e.where = "" // it stands under it
 				}
@@ -105,52 +112,28 @@ func entries(w *client.Workspace, rows []client.ConversationRow, folded map[stri
 }
 
 func links(w *client.Workspace, r client.ConversationRow) []link {
-	name := func(id string, task bool) string {
-		for _, a := range w.Agents {
-			if a.ID != id {
-				continue
-			}
-			if task {
-				for _, t := range w.Tasks {
-					if t.ID == a.TaskID {
-						return t.Title
-					}
-				}
-			}
-			return a.Name
-		}
-		return id
-	}
 	var out []link
 	if r.SplitFrom != "" {
-		out = append(out, link{nui.T("Split from {0}", name(r.SplitFrom, false)), r.SplitFrom})
+		out = append(out, link{nui.T("Split from {0}", agentName(w, r.SplitFrom)), r.SplitFrom})
 	}
 	for _, id := range r.SplitTo {
-		out = append(out, link{nui.T("Split out →") + " " + name(id, true), id})
+		out = append(out, link{nui.T("Split out →") + " " + agentName(w, id), id})
 	}
 	return out
 }
 
-// where says where a conversation sits in its tree; "" for under the
-// task its row already names beside it (登录页 Passkey… · 在 Passkey… 下面
-// said the task twice).
-func where(r client.ConversationRow, w *client.Workspace) string {
-	name := func(id string) string {
-		for _, a := range w.Agents {
-			if a.ID == id {
-				if a.ParentID != "" || a.Origin != "" {
-					return a.Name
-				}
-				for _, t := range w.Tasks {
-					if t.ID == a.TaskID {
-						return t.Title
-					}
-				}
-				return a.Name
-			}
+// agentName is the name of agent id, else the id.
+func agentName(w *client.Workspace, id string) string {
+	for _, a := range w.Agents {
+		if a.ID == id {
+			return nui.RoleName(a)
 		}
-		return id
 	}
+	return id
+}
+
+// where says where a conversation sits in its tree.
+func where(r client.ConversationRow, w *client.Workspace) string {
 	// Origin is a conversation's id when it was forked, else how it began
 	// ("handoff", "delegate", "review", "team"): that is no place to name
 	// (a real list read "分叉自 handoff").
@@ -162,13 +145,11 @@ func where(r client.ConversationRow, w *client.Workspace) string {
 	}
 	switch {
 	case forked:
-		return nui.T("Forked from {0}", name(r.Origin))
-	case r.ParentID != "" && r.Title != "" && name(r.ParentID) == r.Title:
-		return ""
+		return nui.T("Forked from {0}", agentName(w, r.Origin))
 	case r.ParentID != "" && r.Role == client.RoleSubagent:
-		return nui.T("Sub-agent of {0}", name(r.ParentID))
+		return nui.T("Sub-agent of {0}", agentName(w, r.ParentID))
 	case r.ParentID != "":
-		return nui.T("Under {0}", name(r.ParentID))
+		return nui.T("Under {0}", agentName(w, r.ParentID))
 	case r.Children == 1:
 		return nui.T("{0} conversation under it", r.Children)
 	case r.Children > 1:
@@ -190,15 +171,15 @@ func rowTip(r client.ConversationRow) string {
 	return strings.Join(parts, "\n")
 }
 
-// title is a row's title, and whether it is one under another: then its
-// own name comes first and its task's title after it.
-func title(r client.ConversationRow) (text string, nested bool) {
-	// A team's lead began with its team: it is the task, not one under it.
-	nested = r.ParentID != "" || r.Origin != "" && r.Origin != "team"
-	if nested || r.Title == "" {
-		return nui.RowName(r), nested
+// title is a row's name, as the sidebar has it, and the title that goes
+// after it: its task's, which is what it is about ("" for one drawn under
+// its parent, or one that would say the name again).
+func (e entry) title() (name, about string) {
+	name = cmp.Or(e.name, nui.RowName(e.row))
+	if e.depth > 0 || e.row.Title == name || e.row.Title == e.row.ProjectName {
+		return name, ""
 	}
-	return r.Title, false
+	return name, e.row.Title
 }
 
 // list is the conversations found, under their projects.
@@ -334,10 +315,10 @@ func (p *page) deskRow(e entry) {
 			narrow, tight := fold != 0, fold == rowTight
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 				ui.Row().Style(s.Gap(8), s.MinWidth(0), s.Align(s.Center)).Children(func() {
-					text, nested := title(r)
+					text, about := e.title()
 					nui.Highlight(text, p.search, s.Of(s.FontWeight(600), s.TextColor(k.Text))).Style(s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
-					if nested && e.depth == 0 {
-						nui.Highlight(r.Title, p.search, s.TextColor(k.Text3)).Style(s.SingleLine(true), s.Shrink(2), s.MinWidth(0))
+					if about != "" {
+						nui.Highlight(about, p.search, s.TextColor(k.Text3)).Style(s.SingleLine(true), s.Shrink(2), s.MinWidth(0))
 					}
 					p.tags(e)
 				})
@@ -404,9 +385,9 @@ func (p *page) phoneRow(e entry) {
 		nui.Mark(r.Icon, r.ProgramName, 30)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				text, nested := title(r)
-				if nested && e.depth == 0 {
-					text += " · " + r.Title
+				text, about := e.title()
+				if about != "" {
+					text += " · " + about
 				}
 				nui.Highlight(text, p.search, s.Of(s.FontWeight(600), s.TextColor(k.Text), s.FontSize(15))).Style(s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
 				nui.Faint(p.Ago(r.Updated)).Style(s.NoShrink(true))

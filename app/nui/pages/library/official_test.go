@@ -32,7 +32,7 @@ func TestOfficialExtensions(t *testing.T) {
 	for _, press := range []string{"Open: Browser", "A Chrome your agents use; sign in once and they reuse it"} {
 		a, _ := nuitest.App(t, sample.New(false), "en", "/library")
 		tt := nuitest.Window(t, a.View, 1440, 1000)
-		has(t, tt, "Browser", "Dedicated Chrome", "Everyday Chrome", "Team tools", "Built in", "Delegate", "Messages", "Reports", "Programs here that get them:")
+		has(t, tt, "Browser", "Dedicated Chrome", "Everyday Chrome", "Team tools", "Delegate", "Messages", "Reports", "Programs here that get them:")
 		nuitest.Gone(t, tt, "Chrome extension", "Three steps")
 		nuitest.Click(t, tt, press)
 		if p := a.Router.Path(); p != "/library/browser" {

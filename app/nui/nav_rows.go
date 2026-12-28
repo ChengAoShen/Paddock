@@ -145,11 +145,16 @@ func (a *App) treeRows(w *client.Workspace) []treeRow {
 			return ProjectOf(w, ag) != p.ID && !(p.ID == "" && !hasProject(w.Projects, ProjectOf(w, ag)))
 		}))
 		r.WaitTip = T("Needs your attention · {0}", r.Waiting)
+		at := len(rows)
 		rows = append(rows, r)
 		if m := ProjectMark(p); m != "" {
 			rows = append(rows, treeRow{Key: "mark:" + p.ID, Kind: rowProjectMark, Name: m, Tip: p.Path})
 		}
 		if !r.Open {
+			// Folded, it says that something in it works.
+			if slices.ContainsFunc(all, func(ag client.Agent) bool { return mark(ag) == MarkWorking }) {
+				rows[at].Mark = MarkWorking
+			}
 			continue
 		}
 		if len(roots) == 0 {
@@ -239,6 +244,16 @@ func (a *App) sortTeams(roots []client.Agent, t *agentTree, need map[string]bool
 	})
 }
 
+// taskTitle is the title of task id: what its lead works on.
+func taskTitle(w *client.Workspace, id string) string {
+	for _, t := range w.Tasks {
+		if t.ID == id {
+			return t.Title
+		}
+	}
+	return ""
+}
+
 // treeBuild makes the rows of one project's agents.
 type treeBuild struct {
 	a    *App
@@ -262,7 +277,7 @@ func (b *treeBuild) agent(ag client.Agent, depth, level int, last bool, lines ui
 		return
 	}
 	if depth == 1 {
-		r.Name = teamName(w, ag)
+		r.Tip = taskTitle(w, ag.TaskID) // what it is about; its name says who
 	}
 	if ag.Origin != "" {
 		r.Name = "⑂ " + r.Name
@@ -499,6 +514,22 @@ func (a *App) treeRowView(r *ui.Store[treeRow]) {
 				Children(func() { ui.Text("＋").Style(style.FontSize(13)) }).OnClick(func() { do(b) })
 		})
 	}
+	mark := func() {
+		ui.Show(func() bool { return waiting.Get() > 0 }, func() { badge() }, func() {
+			ui.DynamicOn(func() StateKind {
+				if x := r.Get(); !x.Away {
+					return x.Mark
+				}
+				return -1
+			}, func(m StateKind) {
+				if m < 0 {
+					Dot(k.Orange, 7) // its machine is away
+					return
+				}
+				StateMark(m, 7)
+			})
+		})
+	}
 	if kind == rowProject {
 		row.Style(style.Padding(0, 8, 0, 2), style.Hover(style.Background(k.Hover)), style.FontSize(FSXs), style.FontWeight(500),
 			style.When(on, style.Background(k.AccentSoft), style.TextColor(k.AccentInk), style.FontWeight(600), style.Hover(style.Background(k.AccentSoft))),
@@ -511,13 +542,13 @@ func (a *App) treeRowView(r *ui.Store[treeRow]) {
 			twist()
 			Icon("folder", 15)
 			ui.Text(name).Style(style.SingleLine(true), style.Grow(1), style.MinWidth(0))
-			ui.Show(func() bool { return waiting.Get() > 0 }, func() { badge() })
 			add(T("Start agents in this project"), func(b ui.Element) { a.OpenNew(NewAt{Project: id, Anchor: b.Bounds()}) })
 			// No count of members: a number on every row said nothing the
 			// person acts on; only what waits for them is counted.
 			if id != "" {
 				a.rowMenuButton(a.projectMenuOf(id))
 			}
+			mark()
 		}).OnClick(func() {
 			if id == "" {
 				a.Go("/board")
@@ -551,22 +582,6 @@ func (a *App) treeRowView(r *ui.Store[treeRow]) {
 	}
 	ui.Watch(func() place { x := r.Get(); return place{x.Depth, x.Level, x.Last, x.On, x.Lines} }, func(place, place) { row.Repaint() })
 	row.OnHover(func(bool) { row.Repaint() })
-	mark := func() {
-		ui.Show(func() bool { return waiting.Get() > 0 }, func() { badge() }, func() {
-			ui.DynamicOn(func() StateKind {
-				if x := r.Get(); !x.Away {
-					return x.Mark
-				}
-				return -1
-			}, func(m StateKind) {
-				if m < 0 {
-					Dot(k.Orange, 7) // its machine is away
-					return
-				}
-				StateMark(m, 7)
-			})
-		})
-	}
 	logo := func() {
 		ui.DynamicOn(func() [2]string { x := r.Get(); return [2]string{x.Icon, x.Program} }, func(m [2]string) {
 			Mark(m[0], m[1], 16).Style(style.Radius(4))
@@ -604,7 +619,7 @@ func (a *App) treeRowView(r *ui.Store[treeRow]) {
 		}).OnClick(func() { a.openID(r.Peek().ID) })
 	case rowAgent:
 		menu := a.nodeMenuOf(id)
-		ContextMenu(row.Label(name), menu)
+		ContextMenu(row.Label(name).Tooltip(tip), menu)
 		a.hoverCard(row, id, treeCardPlace)
 		row.Children(func() {
 			twist()

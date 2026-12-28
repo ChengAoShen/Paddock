@@ -73,10 +73,14 @@ func (cv *convo) header() {
 			ui.Show(inCols, func() {
 				ui.Text(nui.Pick(p, func(w *client.Workspace) string { return projectName(w, cv.ag.Get()) })).Style(s.FontSize(nui.FS2xs), s.TextColor(k.Text3), s.SingleLine(true), s.Height(colLineH), s.Shrink(1), s.MinWidth(0))
 			})
-			ui.Row().Style(s.Gap(8), s.MinWidth(0), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.MinWidth(0), s.MinHeight(nameLineH), s.Align(s.Center)).Children(func() {
 				cv.nameView()
 				cv.statePill()
-				ui.DynamicOn(func() client.Role { return cv.ag.Get().Role }, func(r client.Role) { roleChip(client.Agent{Role: r}) })
+				ui.DynamicOn(func() client.Role { return cv.ag.Get().Role }, func(r client.Role) {
+					if r != client.RoleLead { // its name or its team says it
+						roleChip(client.Agent{Role: r})
+					}
+				})
 				ui.Show(func() bool { return cv.ag.Get().Browser == client.BrowserOn }, func() {
 					nui.Pill(nui.T("Browser"), nui.ToneGray).Tooltip(nui.T("The browser's tools are added to this conversation"))
 				})
@@ -278,6 +282,9 @@ func leadTeam(w *client.Workspace, a client.Agent) string {
 	}
 	return ""
 }
+
+// nameLineH is the name line's height, a chip beside the name or none.
+const nameLineH = 23
 
 // colLineH is the project line's height over the name in a row of columns;
 // colTaskH the task line's, kept where an agent has no task.

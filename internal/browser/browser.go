@@ -93,7 +93,11 @@ type Browser struct {
 	// paceSleep overrides sleep duration in tests; nil uses a context-aware timer.
 	paceSleep func(context.Context, time.Duration) error
 
+	files *mcpFiles // the MCP server's own files (mcpfiles.go); nil outside it
+
 	mu sync.Mutex // one launch at a time
+
+	session string // the conversation whose tools MCPMain serves
 }
 
 // New reads the browser's settings under home.

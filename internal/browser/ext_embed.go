@@ -23,11 +23,21 @@ var extFiles embed.FS
 
 // ModeDedicated drives Paddock's isolated Chrome profile; ModeExtension drives
 // tabs inside the dedicated "Paddock" tab group of the user's everyday Chrome
-// via the MV3 Paddock Browser Bridge extension.
+// via Paddock's MV3 Chrome extension.
 const (
 	ModeDedicated = "dedicated"
 	ModeExtension = "extension"
 )
+
+// ExtVersion is the version of the extension Paddock carries.
+func ExtVersion() string {
+	var m struct {
+		Version string `json:"version"`
+	}
+	raw, _ := extFiles.ReadFile("ext/manifest.json")
+	_ = json.Unmarshal(raw, &m)
+	return m.Version
+}
 
 // ExtensionDir is where Paddock materializes its unpacked Chrome MV3 extension.
 func (b *Browser) ExtensionDir() string { return filepath.Join(b.Dir(), "extension") }

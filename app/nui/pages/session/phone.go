@@ -125,12 +125,11 @@ func (cv *convo) phoneInfo() {
 // the conversation's menu.
 func (cv *convo) phoneMenu(m *nui.Menu) {
 	d := cv.d()
-	m.Group(nui.T("View"))
 	if !cv.bare() {
 		m.Item(nui.T("Side question")).Icon("bubble").OnClick(func() { openSide(cv.st) })
 	}
-	if n := len(d.Tasks); n > 0 {
-		m.Item(nui.T("Background") + fmt.Sprintf(" · %d", n)).Icon("terminal").OnClick(func() { cv.st.bgOpen.Set(true) })
+	if n := runningTasks(d); n > 0 {
+		m.Item(nui.T("Background") + fmt.Sprintf(" · %d", n)).Icon("terminal").OnClick(func() { cv.bgOpen.Set(true) })
 	}
 	if len(d.Plan) > 0 {
 		m.Item(planLine(d.Plan)).Icon("list.bullet").OnClick(func() { cv.st.planOpen.Set(true) })
@@ -322,7 +321,7 @@ func (cv *convo) phoneComposer() {
 	}
 	stop := func() {
 		if sent.IsZero() || c.Now().Sub(sent) > answerRest {
-			cv.control("cancel")
+			cv.stopTurn()
 		}
 	}
 	stops := func() bool { return cv.working() && !cp.sending.Get() }
@@ -358,14 +357,14 @@ func (cv *convo) phoneComposer() {
 				place := ui.NewScrollState()
 				nui.FingerScroll(ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(10, 8), s.When(wide, s.Padding(10, 12, 4, 12))), place).Children(func() { cv.input(box, place) })
 				ui.Show(func() bool { return !wide.Get() }, func() {
-					ui.Show(stops, func() { kit.PhoneRound("stop", nui.T("Stop"), true).OnClick(stop) }, arrow)
+					ui.Show(stops, func() { kit.PhoneRound("stop", nui.T("Stop"), true).Disabled(cv.st.stopping).OnClick(stop) }, arrow)
 				})
 			})
 			ui.Show(wide, func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(2), s.MinWidth(0)).Children(func() {
 					cv.attachButton(attaching)
 					cv.settingsLine()
-					ui.Show(stops, func() { kit.PhoneRound("stop", nui.T("Stop"), false).OnClick(stop) })
+					ui.Show(stops, func() { kit.PhoneRound("stop", nui.T("Stop"), false).Disabled(cv.st.stopping).OnClick(stop) })
 					arrow()
 				})
 			})

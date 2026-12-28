@@ -1,5 +1,5 @@
 {
- "sha256": "8a1b600f9144504c2d866c94d4107f72f70ea41a314c018152347eef1f0c8a04",
+ "sha256": "9d8e667da34e6dc4ecd3fc55a2678ffef4ba831b9efcbe75911b7043a86fad98",
  "views": 300,
  "first": {
   "en": {
@@ -9,7 +9,8 @@
      "id": "i1",
      "kind": "user",
      "time": "2026-12-15T08:00:00Z",
-     "text": "step 0"
+     "text": "step 0",
+     "seq": 1
     },
     {
      "id": "i2",
@@ -61,7 +62,8 @@
      "id": "i1",
      "kind": "user",
      "time": "2026-12-15T08:00:00Z",
-     "text": "step 0"
+     "text": "step 0",
+     "seq": 1
     },
     {
      "id": "i2",
@@ -115,7 +117,8 @@
      "id": "i895",
      "kind": "user",
      "time": "2026-12-15T08:23:10Z",
-     "text": "step 298"
+     "text": "step 298",
+     "seq": 1391
     },
     {
      "id": "i896",
@@ -140,7 +143,8 @@
      "id": "i898",
      "kind": "user",
      "time": "2026-12-15T08:23:15Z",
-     "text": "step 299"
+     "text": "step 299",
+     "seq": 1396
     },
     {
      "id": "i899",
@@ -228,7 +232,8 @@
      "id": "i895",
      "kind": "user",
      "time": "2026-12-15T08:23:10Z",
-     "text": "step 298"
+     "text": "step 298",
+     "seq": 1391
     },
     {
      "id": "i896",
@@ -253,7 +258,8 @@
      "id": "i898",
      "kind": "user",
      "time": "2026-12-15T08:23:15Z",
-     "text": "step 299"
+     "text": "step 299",
+     "seq": 1396
     },
     {
      "id": "i899",

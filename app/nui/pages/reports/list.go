@@ -223,6 +223,10 @@ func (l *list) one() {
 
 // rows is the list; beside: the one chosen shows next to it.
 func (l *list) rows(beside bool) {
+	if l.Phone {
+		l.groups()
+		return
+	}
 	ui.Column().Style(s.Gap(2), s.MinWidth(0)).Children(func() {
 		ui.For(l.entries, func(e entry) string { return e.key }, func(e entry) {
 			if e.head != "" {
@@ -230,6 +234,38 @@ func (l *list) rows(beside bool) {
 				return
 			}
 			l.row(e, beside)
+		})
+	})
+}
+
+// groups is a phone's list: a card of rows for each head.
+func (l *list) groups() {
+	heads := func() []string {
+		var out []string
+		for _, e := range l.entries.Get() {
+			if e.head != "" {
+				out = append(out, e.key)
+			}
+		}
+		return out
+	}
+	of := func(key string) (head string, rows []entry) {
+		in := false
+		for _, e := range l.entries.Get() {
+			switch {
+			case e.head != "":
+				if in = e.key == key; in {
+					head = e.head
+				}
+			case in:
+				rows = append(rows, e)
+			}
+		}
+		return head, rows
+	}
+	ui.For(heads, func(k string) string { return k }, func(k string) {
+		kit.PhoneGroup(func() string { h, _ := of(k); return h }, func() {
+			ui.For(func() []entry { _, r := of(k); return r }, func(e entry) string { return e.key }, func(e entry) { l.row(e, false) })
 		})
 	})
 }
@@ -249,7 +285,7 @@ func (l *list) row(e entry, beside bool) {
 	b := ui.ButtonBase().Style(s.Padding(8, 10), s.Gap(10), s.Radius(nui.RTile), s.Justify(s.Start), s.Align(s.Start), s.MinWidth(0), s.Hover(s.Background(k.Hover)),
 		s.When(on, s.Background(k.AccentSoft), s.Hover(s.Background(k.AccentSoft))))
 	if l.Phone {
-		b.Style(s.MinHeight(56))
+		b.Style(s.MinHeight(60), s.Padding(10, 14), s.Radius(0), s.Align(s.Center))
 	}
 	b.Label(title).Tooltip(title).OnClick(func() {
 		if e.report != nil {
@@ -287,7 +323,7 @@ func (l *list) row(e entry, beside bool) {
 				}
 			})
 			if line != "" {
-				t := ui.Text(line).Style(s.FontSize(nui.FSXs), s.LineHeight(1.4), s.TextColor(k.Text2), s.MaxLines(2), s.MinWidth(0))
+				t := ui.Text(line).Style(s.FontSize(nui.FSXs), s.LineHeight(1.4), s.TextColor(k.Text2), s.SingleLine(true), s.MinWidth(0))
 				if todo {
 					t.Style(s.TextColor(k.OrangeFG))
 				}

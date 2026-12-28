@@ -104,7 +104,7 @@ func TestPhoneOverviewOneScreen(t *testing.T) {
 		tt := nuitest.Window(t, a.PhoneView("/home"), sz[0], sz[1])
 		tt.SetInsets(62, 0, 84, 0) // the page draws its own title here: a bar's 48
 		nuitest.Settle(tt)
-		nuitest.Want(t, tt, "需要你", "额度", "Web 端通行密钥登录", "让额度测试通过", "CI 迁移到 arm64 运行器", "件等你")
+		nuitest.Want(t, tt, "需要你", "额度", "负责人", "定价页择优", "迁移 CI", "件等你")
 		for _, e := range tt.AccessAll() {
 			if e.Role != ui.RoleButton || e.Bounds.H == 0 || e.Name == nui.T("Edit") || e.Bounds.Y+e.Bounds.H >= sz[1]-84 {
 				continue

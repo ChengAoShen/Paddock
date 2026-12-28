@@ -3,6 +3,7 @@ package team
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -399,6 +400,20 @@ func TestForkRewindHandoff(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(meta.Dir, "b.txt")); err == nil {
 		t.Error("rewind kept b.txt")
+	}
+	// Asked again (a second click, another device), however the message is
+	// named, it is a conflict: the turn before it is not undone for it.
+	for _, r := range []RewindRequest{{Message: u2.ID}, {Seq: u2.SeqFrom, At: u2.Created}, {At: u2.Created}, {}} {
+		var he *HTTPError
+		if _, err := e.h.Rewind(ctx, id, r); !errors.As(err, &he) || he.code != http.StatusConflict {
+			t.Errorf("rewound again by %+v: %v", r, err)
+		}
+	}
+	if x, _ := e.h.db.Session(id); x.Head != a1.ID {
+		t.Errorf("the head moved to %s", x.Head)
+	}
+	if m, ok := rewound(hist, RewindRequest{Seq: u2.SeqFrom, At: u2.Created}); !ok || m.ID != u2.ID {
+		t.Errorf("by its event: %+v %v", m, ok)
 	}
 	if b, _ := os.ReadFile(filepath.Join(meta.Dir, "a.txt")); string(b) != "one" {
 		t.Error("rewind lost a.txt")

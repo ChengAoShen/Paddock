@@ -128,6 +128,7 @@ type Differ struct {
 	stated  bool
 	dropped int
 	first   string
+	cuts    int
 }
 
 type sentItem struct {
@@ -154,7 +155,10 @@ func itemParts(it Item) sentItem {
 // the whole window.
 func (d *Differ) Patch(c *Conv, full bool) Patch {
 	p := Patch{Seq: c.lastSeq, Full: full, Dropped: c.dropped}
-	if full || d.sent == nil {
+	if d.cuts != c.cuts {
+		p.Full, d.cuts = true, c.cuts
+	}
+	if p.Full || d.sent == nil {
 		p.Full, d.sent, d.stated = true, map[string]sentItem{}, false
 	}
 	keep := make(map[string]sentItem, len(c.items))

@@ -102,7 +102,7 @@ func (p *page) browserCard() {
 		})
 		nui.CardGrid(260, 2, 12, p.inCard).Children(func() {
 			part("globe", nui.T("Dedicated Chrome"), nui.T("A Chrome your agents use; sign in once and they reuse it"), nil)
-			part("link", nui.T("Everyday Chrome"), nui.T("Lets agents work in your everyday Chrome with your sign-ins, only in tabs of the Paddock group"), func() {
+			part("link", nui.T("Everyday Chrome"), nui.T("Lets agents work in your everyday Chrome with your sign-ins, only in Paddock's tab groups"), func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Margin(6, 0, 0, 0)).Children(func() {
 					say(func(g browser.Glance) state { return state{g.ExtText, g.ExtTone} })
 					ui.Show(func() bool { return at.Get().Install }, func() {
@@ -133,7 +133,7 @@ func (p *page) teamTools() {
 	any := func() bool { return len(get.Get()) > 0 }
 	kit.Card().Style(s.Gap(12)).Children(func() {
 		cardHead("group", k.Orange, nui.T("Team tools"), func() {
-			ui.Show(any, func() { nui.Pill(nui.T("Built in"), nui.ToneOK).Style(s.NoShrink(true)) }, func() {
+			ui.Show(func() bool { return !any() }, func() {
 				nui.Pill(nui.T("No program here takes them"), nui.ToneGray).Style(s.NoShrink(true))
 			})
 		})

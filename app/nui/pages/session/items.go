@@ -23,7 +23,6 @@ func (cv *convo) itemRow(r row) {
 	says := first.Kind == "user" || first.Kind == "agent"
 	hot := ui.NewSignal(false)
 	col := ui.Column().Style(s.Width(s.Fill), s.Gap(16), cv.foundLook(r.id, it))
-	menu := cv.itemMenu(it, split)
 	switch {
 	case cv.p.Phone && says:
 		// On a phone a long press selects text, as in most apps: the
@@ -32,7 +31,7 @@ func (cv *convo) itemRow(r row) {
 		// not the whole conversation.
 		col.Selectable()
 	case !cv.p.Phone && (says || split):
-		nui.ContextMenu(col, menu)
+		nui.ContextMenu(col, cv.itemMenu(it, split, false))
 		col.OnHover(func(in bool) { hot.Set(in) })
 	}
 	col.Children(func() {
@@ -47,7 +46,7 @@ func (cv *convo) itemRow(r row) {
 					if cv.p.Phone {
 						phoneCopy(cv.p, it)
 					} else {
-						cv.msgBar(it, hot, menu)
+						cv.msgBar(it, hot, cv.itemMenu(it, split, true))
 					}
 				})
 			})
@@ -62,28 +61,18 @@ func (cv *convo) itemRow(r row) {
 	})
 }
 
-// itemMenu is an item's menu: a message's actions and splitting from it.
-func (cv *convo) itemMenu(it *ui.Memo[*client.Item], split bool) func(m *nui.Menu) {
+// itemMenu is an item's menu, by a right click or (bar) the ⋯ under it.
+func (cv *convo) itemMenu(it *ui.Memo[*client.Item], split, bar bool) func(m *nui.Menu) {
 	return func(m *nui.Menu) {
 		cur := *it.Get()
-		msg := isMessage(&cur)
 		if text := cv.selectedText(); text != "" {
 			m.Item(nui.T("Copy selected text")).Icon("copy").OnClick(func() { copyText(cv.p, text) })
 			m.Separator()
 		}
-		if msg {
-			cv.messageItems(m, &cur)
-		}
-		if !split {
-			return
-		}
-		if msg {
-			m.Separator()
-		}
-		m.Item(nui.T("Split into lines")).Icon("split").OnClick(func() { cv.openSplit(client.SplitSelection{Items: []string{cur.ID}}, "") })
-		m.Item(nui.T("Split from here…")).OnClick(func() { cv.openSplit(client.SplitSelection{From: cur.ID}, cur.ID) })
-		if !msg && !cur.Time.IsZero() {
-			m.Item(nui.T("Fork from here")).Icon("fork").Tooltip(nui.T("A new conversation from this point")).OnClick(func() { cv.forkFrom(&cur) })
+		if isMessage(&cur) {
+			cv.messageItems(m, &cur, split, bar)
+		} else if split {
+			cv.branchItems(m, &cur, split)
 		}
 	}
 }

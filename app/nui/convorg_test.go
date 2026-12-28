@@ -57,10 +57,10 @@ func TestTreeFilter(t *testing.T) {
 		tt.Frame()
 	}
 	s := sideTexts(tt)
-	if !has(s, "Pricing C") || !has(s, "Pricing page: three variants, pick the best") {
+	if !has(s, "Pricing C") || !has(s, "Pricing pick") {
 		t.Fatalf("the match or its team is not shown: %q", s)
 	}
-	for _, x := range []string{"Research", "Backend", "Passkey sign-in for the web app", "Pricing B"} {
+	for _, x := range []string{"Research", "Backend", "Coordinator", "Pricing B"} {
 		if has(s, x) {
 			t.Errorf("%q kept by the filter kimi: %q", x, s)
 		}
@@ -126,8 +126,8 @@ func TestTreeOrderIsStable(t *testing.T) {
 		for _, s := range sideTexts(tt) {
 			switch s {
 			case "Paddock", "Research", "Platform",
-				"Passkey sign-in for the web app", "Pricing page: three variants, pick the best",
-				"Fix the flaky quota polling test", "Document the pool's quota windows":
+				"Coordinator", "Pricing pick",
+				"Fix the test", "Docs":
 				if !slices.Contains(out, s) {
 					out = append(out, s)
 				}
@@ -137,7 +137,7 @@ func TestTreeOrderIsStable(t *testing.T) {
 	}
 	before := order()
 	if len(before) < 6 || before[0] != "Paddock" ||
-		slices.Index(before, "Passkey sign-in for the web app") > slices.Index(before, "Pricing page: three variants, pick the best") {
+		slices.Index(before, "Coordinator") > slices.Index(before, "Pricing pick") {
 		t.Fatalf("the order at first: %q", before)
 	}
 	src.moved = true
@@ -169,12 +169,12 @@ func TestCrumbLists(t *testing.T) {
 		}
 		return tt.Texts()[before:]
 	}
-	if got := open("Paddock"); !has(got, "Teams") || !has(got, "Show on the team board") || !has(got, "Passkey sign-in for the web app") {
+	if got := open("Paddock"); !has(got, "Teams") || !has(got, "Show on the team board") || !has(got, "Coordinator") {
 		t.Fatalf("the project's list: %q", got)
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if got := open("Passkey sign-in for the web app"); !has(got, "Security review") || !has(got, "Explore") || !has(got, "Coordinator") {
+	if got := open("Coordinator"); !has(got, "Security review") || !has(got, "Explore") {
 		t.Fatalf("the team's list: %q", got)
 	}
 	tt.Key(0, ui.KeyEscape)

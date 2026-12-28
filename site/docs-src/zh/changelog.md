@@ -2,6 +2,41 @@
 
 Paddock 每个版本的变化，最新的在前。更新说明只有英文。下载见 [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases)。
 
+## 0.0.31 {#v0-0-31}
+
+*2026-12-28*
+
+0.0.31 fixes a browser that hung, a Background list that would not open and a rewind that went too far, and trims the conversation's menu and several pages.
+
+### Browser {#v0-0-31-browser}
+
+- In your everyday Chrome, each conversation has its own tab group, named "Project · Name". Agents no longer take each other's pages.
+- After the extension was idle and starts again, agents carry on instead of waiting.
+- Opening a tab no longer fails now and then, and no messages are lost on pages with a lot on them.
+- An action that gets no answer in about 75 seconds ends, and the agent is told why. A script the agent wrote may take 3 minutes.
+- The Chrome extension is now called "Paddock". When it was removed or turned off, Paddock says Not connected and can install it again.
+- The browser tools no longer leave temporary files in your project.
+
+If you loaded the extension by hand, open chrome://extensions after updating Paddock and press its reload button once, so that the new version runs.
+
+### Conversations {#v0-0-31-conversations}
+
+- Background opens after you were on other pages too. It lists one line a task; click one for its command and output.
+- Rewind goes back to the message you chose and no further. The messages go at once and the text returns to the message box.
+- Stop says "Stopping…" at once.
+- The ⋯ menu went from 18 items to 10. The rest is under Team and More.
+- The menu under a message no longer repeats its buttons.
+
+### Names and sidebar {#v0-0-31-names-and-sidebar}
+
+- You can name an agent as you create it. A lead without a name is called Lead everywhere.
+- A folded project shows a green ring while an agent in it works.
+
+### Pages {#v0-0-31-pages}
+
+- The phone's Board, Reports and conversation menu are simpler. Dangerous operations still show on the Board.
+- Reports, Devices, Settings and Extensions on the desktop lost repeated titles and states that need no attention.
+
 ## 0.0.30 {#v0-0-30}
 
 *2026-12-27*

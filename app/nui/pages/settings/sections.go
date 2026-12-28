@@ -184,13 +184,7 @@ func view(np *nui.Page) {
 			ui.Row().Style(s.Gap(dirGap), s.Align(s.Start)).Children(func() {
 				p.directory(cur)
 				ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-					ui.DynamicOn(cur, func(at section) {
-						// The Bot's name is said once, in the directory.
-						if at != secBot {
-							ui.Text(at.title()).Style(title, s.Padding(6, 4, 0, 4))
-						}
-						p.body(at)
-					})
+					ui.DynamicOn(cur, p.body) // its name is said once, in the directory
 					failed()
 				})
 			})

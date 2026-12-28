@@ -82,9 +82,18 @@ type timelineIn struct {
 
 func (cv *convo) readTimeline() *timeline {
 	_, history := cv.app.Backend().Source().(client.HistoryOps)
-	return newTimeline(timelineIn{d: cv.d(), earlier: cv.st.earlier.Get(), history: history, noMore: cv.st.noMore.Get(),
+	return newTimeline(timelineIn{d: cv.d(), earlier: cv.earlier(), history: history, noMore: cv.st.noMore.Get(),
 		splits: cv.splits.Value(), bits: cv.bits.Get(), kind: cv.kind, turns: !cv.app.Settings().TurnsOpen, phone: cv.p.Phone,
 		sent: cv.st.comp.sent.Get(), open: cv.st.open.Has})
+}
+
+// earlier are the older items read, without those taken back since.
+func (cv *convo) earlier() []client.Item {
+	items, gone := cv.st.earlier.Get(), cv.st.undone.Get()
+	if len(gone) == 0 || len(items) == 0 {
+		return items
+	}
+	return slices.DeleteFunc(slices.Clone(items), func(it client.Item) bool { return gone[it.ID] })
 }
 
 // newTimeline lays the conversation out in rows. It runs at every change of

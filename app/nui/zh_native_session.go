@@ -52,9 +52,8 @@ func init() {
 		"Attach here":   "移到这里",
 		"Put {0} under another conversation, in that tree.": "把 {0} 移到另一段对话下面，并入那棵树。",
 		"Split into lines": "拆分成多条线",
-		"Fork from here":   "分叉…",
+		"Fork from here":   "从这里分叉",
 		"Split out":        "移出",
-		"Split from here…": "从这里拆分成多条线…",
 		// Context usage and the Overview quota reminder.
 		"Context & cache":             "上下文与缓存",
 		"Context {0} · Cache hit {1}": "上下文 {0} · 缓存命中 {1}",
@@ -451,7 +450,6 @@ func init() {
 		"Background tasks":                                    "后台任务",
 		"{0} running in the background":                       "{0} 个在后台运行",
 		"Stop {0}":                                            "停止 {0}",
-		"Background tasks, all ended":                         "后台任务，均已结束",
 		"Tasks still running after the turn":                  "本轮结束后仍在运行的任务",
 		"Stop this task. The agent goes on.":                  "停止这个任务，Agent 继续工作",
 		"Background task finished: {0}":                       "后台任务已完成：{0}",

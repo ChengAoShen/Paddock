@@ -129,7 +129,7 @@ func (b *boardView) team() teamVM {
 	i := max(0, slices.IndexFunc(tasks, func(t client.Task) bool {
 		return slices.ContainsFunc(agents, func(a client.Agent) bool { return a.TaskID == t.ID })
 	}))
-	return teamVM{tasks[i].ID, tasks[i].Title, tasks[i].Lead}
+	return teamVM{tasks[i].ID, nui.TeamName(w, tasks[i].ID), tasks[i].Lead}
 }
 
 // composer is the team messages' composer: "@name …" goes to that agent,

@@ -143,11 +143,17 @@ func TestMessageMenuByKind(t *testing.T) {
 	}
 	tt.Frame()
 	menu = strings.Join(menuTexts(tt), "|")
-	if !strings.Contains(menu, "Copy") || !strings.Contains(menu, "Fork from here") || strings.Contains(menu, "Edit & resend") || strings.Contains(menu, "Rewind to here") {
+	// What the line has as a button is not in its menu too.
+	if strings.Contains(menu, "Copy") || strings.Contains(menu, "Select text") || !strings.Contains(menu, "Split into lines…") || !strings.Contains(menu, "Fork from here") || strings.Contains(menu, "Edit & resend") || strings.Contains(menu, "Rewind to here") {
 		t.Errorf("reply menu: %q", menu)
 	}
-	if err := tt.Click("Copy"); err != nil {
-		t.Fatal(err)
+	tt.CloseMenu()
+	tt.Frame()
+	for _, x := range tt.AccessAll() {
+		if b := x.Bounds; x.Name == "Copy message" && b.Y > r.Y+r.H && b.Y < r.Y+r.H+40 {
+			tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+			break
+		}
 	}
 	if got := tt.Clipboard(); !strings.HasPrefix(got, replyMsg) {
 		t.Errorf("copied %q", got)

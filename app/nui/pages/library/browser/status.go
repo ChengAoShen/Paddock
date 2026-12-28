@@ -44,6 +44,7 @@ type status struct {
 	mode           string
 	extConnected   bool
 	extPaired      bool // connected before: asleep now, not lost
+	extSilent      bool // paired, and gone for minutes: removed, or Chrome closed
 	extDir         string
 	extTabs        int
 	profile        string
@@ -77,7 +78,7 @@ func readStatus(ctx context.Context, src client.Source, local func() *client.Loc
 		}
 		st := status{hub: true, machine: bs.Machine, name: bs.Browser, missing: bs.Missing, noDisplay: bs.NoDisplay,
 			running: bs.Running, agents: bs.Agents, controlOverlay: bs.ControlOverlay, humanLike: bs.HumanLike, stopped: bs.Stopped,
-			mode: mode, extConnected: bs.ExtensionConnected, extPaired: bs.ExtensionPaired, extDir: bs.ExtensionDir, extTabs: bs.ExtensionTabs, profile: bs.Profile}
+			mode: mode, extConnected: bs.ExtensionConnected, extPaired: bs.ExtensionPaired, extSilent: bs.ExtensionSilent, extDir: bs.ExtensionDir, extTabs: bs.ExtensionTabs, profile: bs.Profile}
 		for _, t := range bs.Tabs {
 			st.tabs = append(st.tabs, tab{id: t.ID, title: t.Title, url: t.URL})
 		}
@@ -111,6 +112,7 @@ func localStatus(ctx context.Context, local func() *client.LocalBrowser) status 
 			st.extTabs = len(st.tabs)
 		}
 	}
+	st.extSilent = !st.extConnected && b.ExtSilent(ctx)
 	return st
 }
 
@@ -126,7 +128,8 @@ func followed(d *nui.Loaded[status]) *ui.Memo[status] {
 }
 
 // stateOf is the browser's state in words and its tone (the one status
-// colour table): not installed, connected to Chrome, running, stopped.
+// colour table): not installed, connected to Chrome, running, stopped; none while it
+// is only not running.
 func stateOf(st status) (string, nui.Tone) {
 	switch {
 	case st.missing:
@@ -135,18 +138,20 @@ func stateOf(st status) (string, nui.Tone) {
 		return nui.T("Agent control stopped"), nui.ToneWarn
 	case st.mode == "extension" && st.extConnected:
 		return nui.T("Connected to Chrome"), nui.ToneOK
+	case st.mode == "extension" && st.extSilent:
+		return nui.T("Not connected"), nui.ToneWarn
 	case st.mode == "extension" && st.extPaired:
 		return nui.T("Paired with Chrome"), nui.ToneOK
 	case st.running:
 		return nui.T("Running"), nui.ToneOK
 	}
-	return nui.T("Not running"), nui.ToneGray
+	return "", nui.ToneGray // not running: agents open it when they need it
 }
 
 // Glance is the browser and the Chrome extension as the Extensions page's
 // card says them, each in words and tone. Ready is false while they are
 // read. Install says the extension is what agents are set to use and is not
-// paired yet: Install then leads to the end.
+// there (never paired, or gone since): Install then leads to the end.
 type Glance struct {
 	Ready         bool
 	Text, ExtText string
@@ -180,6 +185,8 @@ func extStateOf(st status) (text string, tone nui.Tone, install bool) {
 		return nui.T("No browser found"), nui.ToneGray, false
 	case inUse && st.extConnected:
 		return nui.T("Connected"), nui.ToneOK, false
+	case inUse && st.extSilent:
+		return nui.T("Not connected"), nui.ToneWarn, true
 	case inUse && st.extPaired:
 		return nui.T("Paired · connects when needed"), nui.ToneOK, false
 	case st.extPaired:

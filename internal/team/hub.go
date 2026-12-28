@@ -91,6 +91,8 @@ type Hub struct {
 	// progress is the workflow engine's live runs' place by team
 	// (SetProgress; the snapshot's Task.Step/Of).
 	progress atomic.Pointer[func() map[string][2]int]
+	// rewinds lets one rewind run at a time (Rewind).
+	rewinds sync.Mutex
 	// tzMu guards 我的时区.
 	tzMu sync.Mutex
 	// launchMu guards launching: the drafts a launch is starting, so a

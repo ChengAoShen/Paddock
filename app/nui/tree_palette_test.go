@@ -68,7 +68,7 @@ func TestFoldedRowShowsBelow(t *testing.T) {
 	tt.Frame()
 	after := func() []string {
 		texts := tt.Texts()
-		i := slices.Index(texts, "Passkey sign-in for the web app")
+		i := slices.Index(texts, "Coordinator")
 		if i < 0 {
 			t.Fatalf("no task row: %q", texts)
 		}
@@ -77,7 +77,7 @@ func TestFoldedRowShowsBelow(t *testing.T) {
 	if row := after(); slices.Contains(row, "6") {
 		t.Fatalf("open, the row counts those under it: %q", row)
 	}
-	r, ok := tt.Find("Passkey sign-in for the web app")
+	r, ok := tt.Find("Coordinator")
 	if !ok {
 		t.Fatal("no row")
 	}

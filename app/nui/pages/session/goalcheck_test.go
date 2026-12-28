@@ -22,7 +22,7 @@ func TestGoalCheck(t *testing.T) {
 	tt.Frame()
 	_ = tt.Click("More")
 	tt.Frame()
-	if err := tt.Click("Set a goal…"); err != nil {
+	if err := clickAll(tt, "More", "Set a goal…"); err != nil {
 		t.Fatalf("%v; menu %q", err, tt.Texts())
 	}
 	tt.Frame()

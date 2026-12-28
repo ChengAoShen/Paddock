@@ -204,7 +204,7 @@ func orgTeams(p *nui.Page, w *client.Workspace, W, H float32) (c orgChart) {
 				}
 			}
 			n := orgAgent(p, lead, 't')
-			n.name, n.line, n.waits = t.Title, "", waits
+			n.name, n.line, n.waits = nui.TeamName(w, t.ID), "", waits
 			if len(team) > 1 {
 				n.line = nui.T("{0} members", len(team))
 			}

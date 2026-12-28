@@ -8,6 +8,7 @@
      "kind": "user",
      "time": "2026-12-15T09:00:02.1Z",
      "text": "Fix the login bug",
+     "seq": 3,
      "images": [
       {
        "hash": "abc123",
@@ -37,6 +38,7 @@
      "kind": "user",
      "time": "2026-12-15T09:00:07Z",
      "text": "also check logout",
+     "seq": 10,
      "steered": true
     },
     {
@@ -279,6 +281,7 @@
      "kind": "user",
      "time": "2026-12-15T09:00:02.1Z",
      "text": "Fix the login bug",
+     "seq": 3,
      "images": [
       {
        "hash": "abc123",
@@ -308,6 +311,7 @@
      "kind": "user",
      "time": "2026-12-15T09:00:07Z",
      "text": "also check logout",
+     "seq": 10,
      "steered": true
     },
     {
@@ -494,6 +498,7 @@
      "kind": "user",
      "time": "2026-12-15T09:00:32.9Z",
      "text": "The model's allowance is back. Continue where you left off.",
+     "seq": 47,
      "resumed": true
     },
     {
@@ -501,6 +506,7 @@
      "kind": "notice",
      "time": "2026-12-15T09:00:34.3Z",
      "text": "[Paddock review] check it",
+     "seq": 49,
      "note": {
       "kind": "prompt_review",
       "title": "Review",
@@ -663,6 +669,7 @@
      "kind": "user",
      "time": "2026-12-15T09:00:02.1Z",
      "text": "Fix the login bug",
+     "seq": 3,
      "images": [
       {
        "hash": "abc123",
@@ -692,6 +699,7 @@
      "kind": "user",
      "time": "2026-12-15T09:00:07Z",
      "text": "also check logout",
+     "seq": 10,
      "steered": true
     },
     {
@@ -878,6 +886,7 @@
      "kind": "user",
      "time": "2026-12-15T09:00:32.9Z",
      "text": "The model's allowance is back. Continue where you left off.",
+     "seq": 47,
      "resumed": true
     },
     {
@@ -885,6 +894,7 @@
      "kind": "notice",
      "time": "2026-12-15T09:00:34.3Z",
      "text": "[Paddock review] check it",
+     "seq": 49,
      "note": {
       "kind": "prompt_review",
       "title": "Review",
@@ -1062,6 +1072,7 @@
      "kind": "user",
      "time": "2026-12-15T09:00:02.1Z",
      "text": "Fix the login bug",
+     "seq": 3,
      "images": [
       {
        "hash": "abc123",
@@ -1091,6 +1102,7 @@
      "kind": "user",
      "time": "2026-12-15T09:00:07Z",
      "text": "also check logout",
+     "seq": 10,
      "steered": true
     },
     {
@@ -1333,6 +1345,7 @@
      "kind": "user",
      "time": "2026-12-15T09:00:02.1Z",
      "text": "Fix the login bug",
+     "seq": 3,
      "images": [
       {
        "hash": "abc123",
@@ -1362,6 +1375,7 @@
      "kind": "user",
      "time": "2026-12-15T09:00:07Z",
      "text": "also check logout",
+     "seq": 10,
      "steered": true
     },
     {
@@ -1548,6 +1562,7 @@
      "kind": "user",
      "time": "2026-12-15T09:00:32.9Z",
      "text": "The model's allowance is back. Continue where you left off.",
+     "seq": 47,
      "resumed": true
     },
     {
@@ -1555,6 +1570,7 @@
      "kind": "notice",
      "time": "2026-12-15T09:00:34.3Z",
      "text": "[Paddock review] check it",
+     "seq": 49,
      "note": {
       "kind": "prompt_review",
       "title": "Review",
@@ -1717,6 +1733,7 @@
      "kind": "user",
      "time": "2026-12-15T09:00:02.1Z",
      "text": "Fix the login bug",
+     "seq": 3,
      "images": [
       {
        "hash": "abc123",
@@ -1746,6 +1763,7 @@
      "kind": "user",
      "time": "2026-12-15T09:00:07Z",
      "text": "also check logout",
+     "seq": 10,
      "steered": true
     },
     {
@@ -1932,6 +1950,7 @@
      "kind": "user",
      "time": "2026-12-15T09:00:32.9Z",
      "text": "The model's allowance is back. Continue where you left off.",
+     "seq": 47,
      "resumed": true
     },
     {
@@ -1939,6 +1958,7 @@
      "kind": "notice",
      "time": "2026-12-15T09:00:34.3Z",
      "text": "[Paddock review] check it",
+     "seq": 49,
      "note": {
       "kind": "prompt_review",
       "title": "Review",

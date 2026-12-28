@@ -109,6 +109,9 @@ func (cv *convo) composerWork() {
 		if !turnRuns(d) {
 			return []string{bgText(d), nui.T("Running in the background")}
 		}
+		if cv.st.stopping.Get() {
+			return []string{nui.T("Stopping…")}
+		}
 		return append([]string{workText(cv.dir(), cv.home(), d.Items, now)}, workShort(d.Items, now)...)
 	}
 	whole := func() string { return forms(c.Now())[0] }
@@ -124,7 +127,11 @@ func (cv *convo) composerWork() {
 		}
 		return 6
 	}
-	box := ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.End), s.Width(0), s.MinWidth(least), s.Grow(1), s.Overflow(s.Clip)).Label(whole).Tooltip(whole)
+	box := ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.End), s.Width(0), s.MinWidth(least), s.Grow(1), s.Overflow(s.Clip)).Label(whole).Tooltip(whole).OnClick(func() {
+		if bgRuns(cv.d()) {
+			cv.bgOpen.Set(true)
+		}
+	})
 	size := box.Size()
 	wide := func(text string) float32 { return c.ShapeText(text, s.FontSize(nui.FSXs), 0).Width }
 	fit := func(now time.Time) string {
@@ -172,7 +179,7 @@ func workDot(size float32, late func() bool) {
 // smallStop is Stop while a draft waits: the round button is Send (Queue)
 // then, and Stop a small one before it.
 func (cv *convo) smallStop() {
-	nui.IconBtn("stop", nui.T("Stop"), 13).Style(s.NoShrink(true)).Tooltip(nui.T("Stop") + " (Esc)").OnClick(func() { cv.control("cancel") })
+	nui.IconBtn("stop", nui.T("Stop"), 13).Disabled(cv.st.stopping).Style(s.NoShrink(true)).Tooltip(nui.T("Stop") + " (Esc)").OnClick(func() { cv.stopTurn() })
 }
 
 // workFallback is the working line where there is no composer to hold it: a

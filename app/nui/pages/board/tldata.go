@@ -284,7 +284,7 @@ func (d *tlData) team(id string) teamLineVM {
 	for _, t := range d.w.Tasks {
 		if t.ID == id {
 			s := client.Summarize(d.w, t, d.now)
-			v.title, v.lead = t.Title, s.Lead
+			v.title, v.lead = nui.TeamName(d.w, t.ID), s.Lead
 			if s.CostUSD > 0 {
 				parts = append(parts, nui.Money(s.CostUSD))
 			}
@@ -325,7 +325,7 @@ type laneVM struct {
 
 func (d *tlData) lane(a *nui.App, id string) laneVM {
 	ag := d.agents[id]
-	v := laneVM{name: rowName(d.w, ag), icon: ag.Icon, program: ag.ProgramName, depth: depth(ag), offline: ag.Offline, menu: ag.Role != client.RoleSubagent, mark: a.MarkOf(ag)}
+	v := laneVM{name: graph.CardName(ag), icon: ag.Icon, program: ag.ProgramName, depth: depth(ag), offline: ag.Offline, menu: ag.Role != client.RoleSubagent, mark: a.MarkOf(ag)}
 	v.tip = v.name
 	if st := client.StepOf(ag); st != "" {
 		v.tip += "\n" + st
@@ -380,19 +380,4 @@ func (s tlScale) label(tk tlTick) string {
 		return date + " " + nui.Clock(d)
 	}
 	return nui.Clock(d)
-}
-
-// rowName is a timeline row's name: a team's lead goes by its team's
-// title, not "Lead" (every row of a real board read "主控").
-func rowName(w *client.Workspace, a client.Agent) string {
-	name := graph.CardName(a)
-	if a.Role != client.RoleLead || !strings.EqualFold(name, nui.T("Lead")) || w == nil {
-		return name
-	}
-	for _, t := range w.Tasks {
-		if t.ID == a.TaskID && t.Title != "" {
-			return t.Title
-		}
-	}
-	return name
 }

@@ -763,6 +763,10 @@ func (m *Mock) CreateTask(ctx context.Context, nt client.NewTask) (*client.Task,
 			leadID = aid
 		}
 		name := map[client.Role]string{client.RoleLead: client.Zh("Lead"), client.RoleWorker: fmt.Sprintf("Worker %d", i), client.RoleReviewer: client.Zh("Reviewer")}[role]
+		source := ""
+		if n := strings.TrimSpace(mem.Name); n != "" {
+			name, source = n, "user"
+		}
 		if nt.Template == "lead-workers" && i > 0 {
 			// As the daemon does: only the lead starts; the others are the
 			// team's roster, which the lead starts when it delegates.
@@ -770,7 +774,7 @@ func (m *Mock) CreateTask(ctx context.Context, nt client.NewTask) (*client.Task,
 				ProgramName: nonEmpty(names[mem.Program], mem.Program), Icon: nonEmpty(icons[mem.Program], mem.Program), Model: mem.Model})
 			continue
 		}
-		a := client.Agent{ID: aid, TaskID: id, ParentID: parent, Name: name, Role: role, Program: mem.Program, ProgramName: nonEmpty(names[mem.Program], mem.Program),
+		a := client.Agent{ID: aid, TaskID: id, ParentID: parent, Name: name, NameSource: source, Role: role, Program: mem.Program, ProgramName: nonEmpty(names[mem.Program], mem.Program),
 			Icon: nonEmpty(icons[mem.Program], mem.Program), Model: mem.Model, ModelIcon: client.IconFor(mem.Model), Device: nonEmpty(mem.Device, "Studio Mac"),
 			Status: client.StatusStarting, Activity: client.Zh("Starting in a new worktree"), Branch: t.Branch, Started: now, Updated: now,
 			Timeline: []client.Span{{Start: now, Kind: "think", Label: "Start"}}, Mode: nonEmpty(client.PermMode(mem.Mode), "ask")}

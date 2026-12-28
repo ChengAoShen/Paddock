@@ -161,9 +161,9 @@ func (cv *convo) roundButton() {
 		}
 	}).Style(s.NoShrink(true)).Children(func() {
 		ui.Show(func() bool { return cv.working() && !cp.sending.Get() }, func() {
-			nui.RoundBtn("stop", nui.T("Stop"), func() bool { return false }).Tooltip(nui.T("Stop") + " (Esc)").OnClick(func() {
+			nui.RoundBtn("stop", nui.T("Stop"), cv.st.stopping.Get).Tooltip(nui.T("Stop") + " (Esc)").OnClick(func() {
 				if !hold {
-					cv.control("cancel")
+					cv.stopTurn()
 				}
 			})
 		}, func() {

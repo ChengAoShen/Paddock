@@ -132,35 +132,36 @@ func (a *App) crumbRowView(r crumbRow, done func()) {
 	})
 }
 
-// teamName is a team's root as the sidebar and the path lists name it:
-// its task's title, unless the person renamed the agent (their name wins)
-// or the task has no title of its own. The Hub names a task after its
-// repository when it was given none, so a second conversation in a
-// project read as another row named after the project: it says its agent
-// instead.
-func teamName(w *client.Workspace, ag client.Agent) string { return TeamName(w, ag) }
-
-// TeamName is teamName for the pages (the board's trees say it too).
-func TeamName(w *client.Workspace, ag client.Agent) string {
-	name := RoleName(ag)
-	if ag.Origin != "" || ag.NameSource == "user" {
-		return name
-	}
-	title, project := "", ""
-	for _, t := range w.Tasks {
-		if t.ID == ag.TaskID {
-			title = strings.TrimSpace(t.Title)
-			for _, p := range w.Projects {
-				if p.ID == t.ProjectID {
-					project = p.Name
-				}
-			}
-		}
-	}
-	if title != "" && !strings.EqualFold(title, project) {
+// TeamName is what a team goes by in every list: its lead's name, the one
+// the person gave or 负责人 (client.NameLeads); its title when it has no
+// lead here.
+func TeamName(w *client.Workspace, taskID string) string {
+	title := ""
+	if w == nil {
 		return title
 	}
-	return name
+	lead := ""
+	for _, t := range w.Tasks {
+		if t.ID == taskID {
+			title, lead = strings.TrimSpace(t.Title), t.Lead
+		}
+	}
+	name := ""
+	for _, a := range w.Agents {
+		if a.TaskID != taskID || a.ParentID != "" || a.Role == client.RoleHistory {
+			continue
+		}
+		if a.ID == lead {
+			return RoleName(a)
+		}
+		if name == "" && a.Origin == "" {
+			name = RoleName(a)
+		}
+	}
+	if name != "" {
+		return name
+	}
+	return title
 }
 
 // projectRows: the project's teams.
@@ -169,7 +170,7 @@ func (a *App) projectRows(w *client.Workspace, pid string) []crumbRow {
 	rows := []crumbRow{{Head: T("Teams"), First: true}}
 	for _, ag := range t.agents {
 		if t.up(ag) == "" && ProjectOf(w, ag) == pid {
-			rows = append(rows, a.crumbAgent(w, ag, teamName(w, ag), 0, descendants(ag.ID, t.kids)))
+			rows = append(rows, a.crumbAgent(w, ag, RoleName(ag), 0, descendants(ag.ID, t.kids)))
 		}
 	}
 	if len(rows) == 1 {
@@ -192,7 +193,7 @@ func (a *App) teamRows(w *client.Workspace, id string) []crumbRow {
 		}
 		ag = up
 	}
-	rows := []crumbRow{{Head: teamName(w, ag), First: true}}
+	rows := []crumbRow{{Head: RoleName(ag), First: true}}
 	var walk func(x client.Agent, depth int)
 	walk = func(x client.Agent, depth int) {
 		rows = append(rows, a.crumbAgent(w, x, RoleName(x), depth, nil))

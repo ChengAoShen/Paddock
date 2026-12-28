@@ -3,7 +3,6 @@ package client
 import (
 	"context"
 	"net/http"
-	"time"
 )
 
 // Beyond Source, what the app can do is in the domain interfaces below.
@@ -226,7 +225,7 @@ type TeamAPI interface {
 	Rewind(ctx context.Context, sessionID string) error
 	// RewindTo undoes the conversation back to before one user message,
 	// given as the page's item (its id; its time for the stored message).
-	RewindTo(ctx context.Context, sessionID, itemID string, at time.Time) error
+	RewindTo(ctx context.Context, sessionID string, it Item) error
 	// Merge asks the task's lead to merge sessions' branches.
 	Merge(ctx context.Context, taskID string, sessions []string) (string, error)
 	// SendTeam posts the human's message on a task's bus ("" is the lead),

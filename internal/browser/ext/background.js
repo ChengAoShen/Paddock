@@ -1,9 +1,11 @@
-// Paddock Browser Bridge — MV3 Background Service Worker
+// Paddock's Chrome extension — MV3 Background Service Worker
 // Invariants:
 //   1. Strictly scopes agent visibility & chrome.debugger commands to tabs
-//      inside the dedicated "Paddock" tab group (never touches user tabs outside).
+//      inside Paddock's tab groups (never touches user tabs outside): one group
+//      a conversation, named after it, and "Paddock" for the tabs the person
+//      added for any agent. The bridge keeps a conversation to its own.
 //   2. Clicking Stop (in-page, in popup, or from Paddock) immediately detaches
-//      chrome.debugger on every controlled tab and flips the group to grey.
+//      chrome.debugger on every controlled tab and flips the groups to grey.
 //   3. Authenticates to Paddock's loopback bridge using the local pairing token:
 //      the one in config.json when Paddock materializes the extension (an
 //      unpacked copy), else the one a pairing code got (a copy from the Chrome
@@ -18,8 +20,9 @@
 //      check-in fails at once and nothing retries before the next alarm; the
 //      socket's tries back off to minutes, and start over on a user action.
 
-const GROUP_TITLE_ACTIVE = 'Paddock';
-const GROUP_TITLE_STOPPED = 'Paddock (Stopped)';
+const SHARED_TITLE = 'Paddock';
+const SHARED_TITLE_OLD = 'Paddock (Stopped)'; // before 0.0.31
+const NO_GROUP = chrome.tabGroups.TAB_GROUP_ID_NONE;
 const CHECKIN_ALARM = 'paddock-bridge-checkin';
 const CHECKIN_MINUTES = 1; // extwake.go: extCheckinPeriod
 const CHECKIN_TIMEOUT = 5000;
@@ -31,8 +34,12 @@ let bridgeConfig = { bridgeUrl: 'ws://127.0.0.1:10333/ext/ws', token: '' };
 let ws = null;
 let connected = false;
 let stopped = false;
-let paddockGroupId = chrome.tabGroups.TAB_GROUP_ID_NONE;
+// groups are Paddock's tab groups by the conversation they belong to ('' the
+// shared one): {id, title}.
+let groups = {};
 const attachedTabs = new Set();
+const attaching = new Map(); // tab id -> the attach under way
+const lanes = new Map(); // tab id -> its last command sent: they go in order
 let reconnectTimer = null;
 let lastActAt = 0;
 let lastActTabId = null;
@@ -49,10 +56,11 @@ try {
 // always its own Paddock's).
 async function loadConfig() {
   try {
-    const stored = await chrome.storage.local.get(['bridgeUrl', 'token', 'paddockGroupId', 'stopped']);
+    const stored = await chrome.storage.local.get(['bridgeUrl', 'token', 'groups', 'paddockGroupId', 'stopped']);
     if (stored.bridgeUrl) bridgeConfig.bridgeUrl = stored.bridgeUrl;
     if (stored.token) bridgeConfig.token = stored.token;
-    if (typeof stored.paddockGroupId === 'number') paddockGroupId = stored.paddockGroupId;
+    if (stored.groups && !Object.keys(groups).length) groups = stored.groups;
+    if (typeof stored.paddockGroupId === 'number' && !groups['']) groups[''] = { id: stored.paddockGroupId, title: SHARED_TITLE };
     if (typeof stored.stopped === 'boolean') stopped = stored.stopped;
   } catch (_) {}
   try {
@@ -64,32 +72,52 @@ async function loadConfig() {
   } catch (_) {}
 }
 
-async function persistGroupId(id) {
-  paddockGroupId = id;
+async function keepGroups() {
   try {
-    await chrome.storage.local.set({ paddockGroupId: id });
+    await chrome.storage.local.set({ groups });
+    await chrome.storage.local.remove('paddockGroupId');
   } catch (_) {}
 }
 
-async function resolveGroupId() {
-  if (paddockGroupId !== chrome.tabGroups.TAB_GROUP_ID_NONE) {
+// ownedGroups is whose each of Paddock's groups is: group id -> conversation.
+// Chrome gives groups new ids when it restarts; they are known by title then.
+let loading = null; // the groups kept, read once a wake
+async function ownedGroups() {
+  await (loading || (loading = loadConfig()));
+  let live = [];
+  try {
+    live = await chrome.tabGroups.query({});
+  } catch (_) {}
+  const out = new Map();
+  let changed = false;
+  for (const [owner, g] of Object.entries(groups)) {
+    if (live.some((l) => l.id === g.id)) out.set(g.id, owner);
+  }
+  const lost = Object.entries(groups).filter(([, g]) => !out.has(g.id));
+  if (!groups['']) lost.push(['', { id: NO_GROUP, title: SHARED_TITLE }]);
+  for (const [owner, g] of lost) {
+    const same = live.find((l) => !out.has(l.id) && (l.title === g.title || (!owner && l.title === SHARED_TITLE_OLD)));
+    if (same) {
+      groups[owner] = { id: same.id, title: g.title };
+      out.set(same.id, owner);
+      changed = true;
+      continue;
+    }
+    if (g.id === NO_GROUP) continue;
     try {
-      const g = await chrome.tabGroups.get(paddockGroupId);
-      if (g) return g.id;
+      await chrome.tabGroups.get(g.id); // made since the list was read
+      out.set(g.id, owner);
     } catch (_) {
-      await persistGroupId(chrome.tabGroups.TAB_GROUP_ID_NONE);
+      if (groups[owner] === g) delete groups[owner];
+      changed = true;
     }
   }
-  try {
-    const groups = await chrome.tabGroups.query({});
-    for (const g of groups) {
-      if (g.title === GROUP_TITLE_ACTIVE || g.title === GROUP_TITLE_STOPPED) {
-        await persistGroupId(g.id);
-        return g.id;
-      }
-    }
-  } catch (_) {}
-  return chrome.tabGroups.TAB_GROUP_ID_NONE;
+  if (changed) keepGroups();
+  return out;
+}
+
+function knownGroup(id) {
+  return id !== NO_GROUP && Object.values(groups).some((g) => g.id === id);
 }
 
 // targetIds maps tab ids to their CDP target ids: Playwright knows a page
@@ -105,40 +133,37 @@ async function targetIds() {
   return ids;
 }
 
-function tabInfo(t, ids, url) {
+function tabInfo(t, ids, url, owner) {
   const info = { id: String(t.id), title: t.title || '', url: t.url || url || '', active: Boolean(t.active) };
   const target = ids && ids.get(t.id);
   if (target) info.targetId = target;
+  if (owner) info.owner = owner;
   return info;
 }
 
 async function listGroupTabs() {
-  const gid = await resolveGroupId();
-  if (gid === chrome.tabGroups.TAB_GROUP_ID_NONE) return [];
-  const [tabs, ids] = await Promise.all([chrome.tabs.query({ groupId: gid }), targetIds()]);
-  return tabs.map((t) => tabInfo(t, ids));
+  const own = await ownedGroups();
+  if (!own.size) return [];
+  const [tabs, ids] = await Promise.all([chrome.tabs.query({}), targetIds()]);
+  return tabs.filter((t) => own.has(t.groupId)).map((t) => tabInfo(t, ids, '', own.get(t.groupId)));
 }
 
 async function isTabInGroup(tabId) {
-  const gid = await resolveGroupId();
-  if (gid === chrome.tabGroups.TAB_GROUP_ID_NONE) return false;
   try {
-    const tab = await chrome.tabs.get(tabId);
-    return tab && tab.groupId === gid;
+    const [own, tab] = await Promise.all([ownedGroups(), chrome.tabs.get(tabId)]);
+    return Boolean(tab) && own.has(tab.groupId);
   } catch (_) {
     return false;
   }
 }
 
 async function updateGroupVisual() {
-  const gid = await resolveGroupId();
-  if (gid === chrome.tabGroups.TAB_GROUP_ID_NONE) return;
-  try {
-    await chrome.tabGroups.update(gid, {
-      title: stopped ? GROUP_TITLE_STOPPED : GROUP_TITLE_ACTIVE,
-      color: stopped ? 'grey' : 'blue',
-    });
-  } catch (_) {}
+  const own = await ownedGroups();
+  for (const [id, owner] of own) {
+    try {
+      await chrome.tabGroups.update(id, { title: groups[owner] ? groups[owner].title : SHARED_TITLE, color: stopped ? 'grey' : 'blue' });
+    } catch (_) {}
+  }
 }
 
 async function ensureContentInjected(tabId) {
@@ -151,23 +176,38 @@ async function ensureContentInjected(tabId) {
   } catch (_) {}
 }
 
-async function addTabToGroup(tabId) {
-  let gid = await resolveGroupId();
-  if (gid === chrome.tabGroups.TAB_GROUP_ID_NONE) {
-    gid = await chrome.tabs.group({ tabIds: [tabId] });
-    await persistGroupId(gid);
-  } else {
-    await chrome.tabs.group({ groupId: gid, tabIds: [tabId] });
-  }
-  await updateGroupVisual();
-  await ensureContentInjected(tabId);
-  notifyContentState(tabId, true, stopped);
+// putInGroup puts a tab in the group of a conversation ('' the shared one),
+// made or renamed as needed; one at a time, so that two tabs opened at once
+// share one group.
+let grouping = Promise.resolve();
+function putInGroup(tabId, owner, title) {
+  const run = async () => {
+    await ownedGroups();
+    const g = groups[owner];
+    if (g) {
+      await chrome.tabs.group({ groupId: g.id, tabIds: [tabId] });
+      if (title) g.title = title;
+    } else {
+      const id = await chrome.tabs.group({ tabIds: [tabId] });
+      groups[owner] = { id, title: title || SHARED_TITLE };
+    }
+    await keepGroups();
+    await updateGroupVisual();
+  };
+  const p = grouping.then(run);
+  grouping = p.catch(() => {});
+  return p;
+}
+
+async function addTabToGroup(tabId, owner, title) {
+  await putInGroup(tabId, owner || '', title);
+  // Not waited for: a page still loading takes the script only once loaded.
+  ensureContentInjected(tabId).then(() => notifyContentState(tabId, true, stopped));
   try {
     const t = await chrome.tabs.get(tabId);
-    if (t) sendBridge({ type: 'tab_created', tab: tabInfo(t, await targetIds()) });
+    if (t) sendBridge({ type: 'tab_created', tab: tabInfo(t, await targetIds(), '', owner) });
   } catch (_) {}
   pushTabsSnapshot();
-  return gid;
 }
 
 async function removeTabFromGroup(tabId) {
@@ -180,12 +220,38 @@ async function removeTabFromGroup(tabId) {
   pushTabsSnapshot();
 }
 
-async function ensureAttached(tabId) {
-  if (attachedTabs.has(tabId)) return;
-  await chrome.debugger.attach({ tabId }, '1.3');
-  attachedTabs.add(tabId);
-  await ensureContentInjected(tabId);
-  notifyContentState(tabId, true, stopped);
+// ensureAttached attaches the debugger to a tab, once however many commands
+// come together. A worker that slept lost attachedTabs while Chrome kept the
+// debugger on: Chrome then says another one is attached. It is ours; it is let
+// go and attached afresh, so that what the last client enabled is off.
+function ensureAttached(tabId) {
+  if (attachedTabs.has(tabId)) return Promise.resolve();
+  let p = attaching.get(tabId);
+  if (!p) {
+    p = (async () => {
+      try {
+        await chrome.debugger.attach({ tabId }, '1.3');
+      } catch (err) {
+        try {
+          await chrome.debugger.detach({ tabId });
+        } catch (_) {
+          throw err; // not ours: another extension's
+        }
+        await chrome.debugger.attach({ tabId }, '1.3');
+      }
+      attachedTabs.add(tabId);
+      ensureContentInjected(tabId).then(() => notifyContentState(tabId, true, stopped));
+    })().finally(() => attaching.delete(tabId));
+    attaching.set(tabId, p);
+  }
+  return p;
+}
+
+// inLane runs fn after the tab's commands before it were sent.
+function inLane(tabId, fn) {
+  const p = (lanes.get(tabId) || Promise.resolve()).then(fn);
+  lanes.set(tabId, p.catch(() => {}));
+  return p;
 }
 
 async function detachTab(tabId) {
@@ -269,17 +335,21 @@ async function handleBridgeMessage(msg) {
       }
       try {
         const tab = await chrome.tabs.create({ url: msg.url || 'about:blank', active: true });
-        await addTabToGroup(tab.id);
+        await addTabToGroup(tab.id, msg.owner || '', msg.group || '');
         sendBridge({
           type: 'new_tab_result',
           reqId: msg.reqId,
-          tab: { ...tabInfo(tab, await targetIds(), msg.url || 'about:blank'), active: true },
+          tab: { ...tabInfo(tab, await targetIds(), msg.url || 'about:blank', msg.owner), active: true },
         });
       } catch (err) {
         sendBridge({ type: 'new_tab_result', reqId: msg.reqId, error: String(err) });
       }
       return;
     }
+    case 'claim':
+      // A conversation works on a shared tab: the tab goes to its group.
+      if (await isTabInGroup(Number(msg.tabId))) await putInGroup(Number(msg.tabId), msg.owner || '', msg.group || '');
+      return;
     case 'activate_tab': {
       const tabId = Number(msg.tabId);
       if (stopped) {
@@ -287,7 +357,7 @@ async function handleBridgeMessage(msg) {
         return;
       }
       if (!(await isTabInGroup(tabId))) {
-        sendBridge({ type: 'activate_result', reqId: msg.reqId, error: 'Tab is not in the Paddock tab group' });
+        sendBridge({ type: 'activate_result', reqId: msg.reqId, error: 'Tab is not in a Paddock tab group' });
         return;
       }
       try {
@@ -306,7 +376,7 @@ async function handleBridgeMessage(msg) {
         return;
       }
       if (!(await isTabInGroup(tabId))) {
-        sendBridge({ type: 'close_result', reqId: msg.reqId, error: 'Tab is not in the Paddock tab group' });
+        sendBridge({ type: 'close_result', reqId: msg.reqId, error: 'Tab is not in a Paddock tab group' });
         return;
       }
       try {
@@ -326,16 +396,18 @@ async function handleBridgeMessage(msg) {
         sendBridge({ type: 'cdp_result', reqId: msg.reqId, error: 'Browser control was stopped by the user' });
         return;
       }
-      if (!(await isTabInGroup(tabId))) {
-        sendBridge({ type: 'cdp_result', reqId: msg.reqId, error: 'Tab is not in the Paddock tab group' });
-        return;
-      }
       try {
-        await ensureAttached(tabId);
-        // A child session (an out-of-process iframe) is the tab's
-        // debugger's too: Chrome takes it next to the tab id.
-        const target = msg.sessionId ? { tabId, sessionId: msg.sessionId } : { tabId };
-        const result = await chrome.debugger.sendCommand(target, msg.method, msg.params || {});
+        // Sent in the order they came; one that Chrome is slow to answer (a
+        // page showing a dialog) does not hold up the next.
+        const sent = await inLane(tabId, async () => {
+          if (!(await isTabInGroup(tabId))) throw new Error('Tab is not in a Paddock tab group');
+          await ensureAttached(tabId);
+          // A child session (an out-of-process iframe) is the tab's
+          // debugger's too: Chrome takes it next to the tab id.
+          const target = msg.sessionId ? { tabId, sessionId: msg.sessionId } : { tabId };
+          return { answer: chrome.debugger.sendCommand(target, msg.method, msg.params || {}) };
+        });
+        const result = await sent.answer;
         sendBridge({ type: 'cdp_result', reqId: msg.reqId, result: result || {} });
       } catch (err) {
         sendBridge({ type: 'cdp_result', reqId: msg.reqId, error: err && err.message ? err.message : String(err) });
@@ -345,7 +417,7 @@ async function handleBridgeMessage(msg) {
     case 'detach':
       // The last agent on this tab went: the next one starts it afresh
       // (its Runtime.enable reports the page's contexts again).
-      await detachTab(Number(msg.tabId));
+      await inLane(Number(msg.tabId), () => detachTab(Number(msg.tabId)));
       return;
     case 'stop':
       await stopControl(false);
@@ -479,6 +551,7 @@ async function connectBridge(force) {
     opened = true;
     connected = true;
     setRetry(0, 0);
+    sendBridge({ type: 'hello', ordered: true });
     pushTabsSnapshot();
     notifyAllGroupTabs();
   };
@@ -491,6 +564,7 @@ async function connectBridge(force) {
     if (ws !== sock) return; // an old connection, closed for a new one (pairing)
     connected = false;
     ws = null;
+    detachAll(); // the bridge drops its clients too: each starts afresh
     // A connection that worked and ended (the Hub stopped, or the worker
     // is going to sleep) waits for the next wake; one that never opened
     // backs off.
@@ -517,7 +591,7 @@ chrome.debugger.onDetach.addListener((source) => {
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   checkin();
-  if (paddockGroupId !== chrome.tabGroups.TAB_GROUP_ID_NONE && tab.groupId === paddockGroupId) {
+  if (knownGroup(tab.groupId)) {
     if (changeInfo.status === 'complete') {
       ensureContentInjected(tabId).then(() => notifyContentState(tabId, true, stopped));
     }
@@ -528,8 +602,9 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  lanes.delete(tabId);
   const wasTracked = attachedTabs.delete(tabId);
-  if (wasTracked || paddockGroupId !== chrome.tabGroups.TAB_GROUP_ID_NONE) {
+  if (wasTracked || Object.keys(groups).length) {
     sendBridge({ type: 'tab_removed', tabId: String(tabId) });
   }
   pushTabsSnapshot();

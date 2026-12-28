@@ -2,6 +2,8 @@ package session
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -122,7 +124,7 @@ func (cv *convo) forkFrom(it *client.Item) {
 // of them). With edit, the message's text goes into the composer, to be
 // changed and sent again.
 func (cv *convo) rewindTo(it *client.Item, edit bool) {
-	item, at, text := it.ID, it.Time, it.Text
+	at := *it
 	q := nui.T("Rewind to this message? Files go back too. The later part is kept as a branch.")
 	ok := nui.T("Rewind to here")
 	if edit {
@@ -132,45 +134,89 @@ func (cv *convo) rewindTo(it *client.Item, edit bool) {
 			q += " " + nui.T("Its attachments cannot be restored: attach them again.")
 		}
 	}
-	cv.app.Confirm(nui.Question{Text: q, OK: ok, Safe: true, Do: func() {
-		cv.app.Do(func(ctx context.Context, src client.Source) error {
-			t, err := teamOps(src)
-			if err != nil {
-				return err
-			}
-			return t.RewindTo(ctx, cv.id, item, at)
-		}, func() {
-			if edit {
-				cv.st.comp.put(text, nil, nil) // what was being typed is kept after it
-			}
-			cv.reload()
-		})
-	}})
+	cv.app.Confirm(nui.Question{Text: q, OK: ok, Safe: true, Do: func() { cv.takeBack(at, edit) }})
 }
 
-// messageItems are a message's menu items: the hover bar's actions, and
-// what a right click shows.
-func (cv *convo) messageItems(m *nui.Menu, it *client.Item) {
-	m.Item(nui.T("Copy")).Icon("copy").OnClick(func() { copyText(cv.p, it.Text) })
-	if it.Kind == "agent" {
-		m.Item(nui.T("Select text")).Tooltip(nui.T("Open the reply to select part of it")).OnClick(func() { openSelect(cv.p, it.Text) })
+// takeBack goes back to before at. The page does it at once, not once the
+// Hub has answered: the messages go and, with edit, at's text is there to
+// change; nothing is sent until the files are back too. Refused, all is as
+// it was.
+func (cv *convo) takeBack(at client.Item, edit bool) {
+	cp, undone := cv.st.comp, cv.st.undone
+	all := cv.tl.Peek().all
+	from := slices.IndexFunc(all, func(x client.Item) bool { return x.ID == at.ID })
+	if from < 0 || cp.sending.Peek() {
+		return // taken back already, or being so
+	}
+	before := undone.Peek()
+	gone := maps.Clone(before)
+	for _, x := range all[from:] {
+		gone[x.ID] = true
+	}
+	typed := cp.text.Peek()
+	cp.sending.Set(true)
+	undone.Set(gone)
+	if edit {
+		cp.put(at.Text, nil, nil) // what was being typed is kept after it
+	}
+	put := cp.text.Peek()
+	cv.app.DoErr(func(ctx context.Context, src client.Source) error {
+		t, err := teamOps(src)
+		if err != nil {
+			return err
+		}
+		return t.RewindTo(ctx, cv.id, at)
+	}, func(err error) {
+		cp.sending.Set(false)
+		if err != nil {
+			undone.Set(before)
+			if cp.text.Peek() == put {
+				cp.text.Set(typed)
+			}
+		}
+		cv.reload()
+	})
+}
+
+// messageItems are a message's menu items. The ⋯ of its row of actions
+// leaves out what the row has as buttons (bar): Copy, and Edit & resend.
+func (cv *convo) messageItems(m *nui.Menu, it *client.Item, split, bar bool) {
+	if !bar {
+		m.Item(nui.T("Copy")).Icon("copy").OnClick(func() { copyText(cv.p, it.Text) })
+	}
+	if it.Kind == "agent" && touchInput(cv.p) { // a pointer selects in the text itself
+		m.Item(nui.T("Select text")).Icon("doc").Tooltip(nui.T("Open the reply to select part of it")).OnClick(func() { openSelect(cv.p, it.Text) })
 	}
 	if !cv.full {
 		return
 	}
-	idle := !cv.d().Busy && !it.Time.IsZero()
 	if it.Kind == "user" {
-		m.Item(nui.T("Edit & resend")).Icon("edit").Disabled(!idle).Tooltip(nui.T("Put it back in the composer and go back to before it")).OnClick(func() { cv.rewindTo(it, true) })
+		idle := !cv.d().Busy && !it.Time.IsZero() && !cv.st.comp.sending.Get()
+		if !bar {
+			m.Item(nui.T("Edit & resend")).Icon("edit").Disabled(!idle).Tooltip(nui.T("Put it back in the composer and go back to before it")).OnClick(func() { cv.rewindTo(it, true) })
+		}
 		m.Item(nui.T("Rewind to here")).Icon("undo").Disabled(!idle).Tooltip(nui.T("Undo this message and everything after it")).OnClick(func() { cv.rewindTo(it, false) })
 	}
-	m.Item(nui.T("Fork from here")).Icon("fork").Disabled(it.Time.IsZero()).Tooltip(nui.T("A new conversation from this point")).OnClick(func() { cv.forkFrom(it) })
+	cv.branchItems(m, it, split)
+}
+
+// branchItems start other conversations from an item: one that goes on
+// from here, and with split one for each line of work in it.
+func (cv *convo) branchItems(m *nui.Menu, it *client.Item, split bool) {
+	if !it.Time.IsZero() {
+		m.Item(nui.T("Fork from here")).Icon("fork").Tooltip(nui.T("A new conversation from this point")).OnClick(func() { cv.forkFrom(it) })
+	}
+	if split {
+		m.Item(nui.T("Split into lines…")).Icon("split").Tooltip(nui.T("Give each line of work to a suitable agent")).
+			OnClick(func() { cv.openSplit(client.SplitSelection{Items: []string{it.ID}}, "") })
+	}
 }
 
 // msgBar is a message's row of actions (a desktop's; a phone has the long
 // press), in the flow under the message, as the Claude app has it: quiet
-// line icons with no panel — Copy, by kind Edit & resend and Rewind (the
-// person's) or Split out, Fork, the menu — and how long ago it was. The
-// person's is at the right, under their bubble. Its room is kept; it is
+// line icons with no panel — Copy, Edit & resend (the person's), and the ⋯
+// with the rest, nothing twice — and how long ago it was. The person's is
+// at the right, under their bubble. Its room is kept; it is
 // made while the pointer is on the message, its menu is open, or the
 // message is the latest reply.
 func (cv *convo) msgBar(it *ui.Memo[*client.Item], hot *ui.Signal[bool], menu func(m *nui.Menu)) {
@@ -220,16 +266,8 @@ func msgBtn(icon, label string) ui.Element {
 
 func (cv *convo) msgButtons(it *ui.Memo[*client.Item], user bool) {
 	msgBtn("content_copy", nui.T("Copy message")).OnClick(func() { copyText(cv.p, it.Get().Text) })
-	if !cv.full {
-		return
+	if user && cv.full {
+		off := func() bool { return cv.d().Busy || it.Get().Time.IsZero() || cv.st.comp.sending.Get() }
+		msgBtn("edit", nui.T("Edit & resend")).Disabled(off).OnClick(func() { cv.rewindTo(it.Get(), true) })
 	}
-	dated := func() bool { return !it.Get().Time.IsZero() }
-	busy := func() bool { return cv.d().Busy || !dated() }
-	if user {
-		msgBtn("edit", nui.T("Edit & resend")).Disabled(busy).OnClick(func() { cv.rewindTo(it.Get(), true) })
-		msgBtn("undo", nui.T("Rewind to here")).Disabled(busy).OnClick(func() { cv.rewindTo(it.Get(), false) })
-	} else if cv.kind != kindSub && splittable(ui.Untrack(it.Get)) {
-		msgBtn("arrow_split", nui.T("Split into lines")).OnClick(func() { cv.openSplit(client.SplitSelection{Items: []string{it.Get().ID}}, "") })
-	}
-	msgBtn("fork", nui.T("Fork from here")).Disabled(func() bool { return !dated() }).OnClick(func() { cv.forkFrom(it.Get()) })
 }

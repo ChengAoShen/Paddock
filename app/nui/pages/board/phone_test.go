@@ -78,7 +78,7 @@ func (s quiet) Workspace(ctx context.Context) (*client.Workspace, error) {
 func TestPhoneNothingNeedsYou(t *testing.T) {
 	_, tt := onPhone(t, quiet{sample.New(false)}, "en", "/board", 402)
 	nuitest.Gone(t, tt, "Needs you")
-	nuitest.Want(t, tt, "Passkey sign-in for the web app")
+	nuitest.Want(t, tt, "Coordinator")
 	_, tt = onPhone(t, quiet{sample.New(false)}, "en", "/board?view=needs", 402)
 	nuitest.Want(t, tt, "Nothing needs you now")
 }

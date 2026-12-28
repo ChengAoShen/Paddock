@@ -76,6 +76,11 @@ func (a *App) CloseItems(m *Menu, n TreeNode) {
 	st := CloseStateOf(w, n)
 	m.Item(T("Stop this turn")).ID("stop-turn").Icon("stop").Tooltip(T("The turn ends; its program keeps running")).
 		Disabled(!Can(w, "full") || !st.Working).OnClick(func() { a.StopTurn(n.ID) })
+	a.KeepItems(m, n)
+}
+
+// KeepItems are Archive and Delete, for a menu beside a Stop button.
+func (a *App) KeepItems(m *Menu, n TreeNode) {
 	// No Wake or Put to sleep: the Hub stops an idle agent's program on
 	// its own, and a message brings the conversation back.
 	if n.Archived {

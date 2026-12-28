@@ -78,7 +78,7 @@ func phoneLanes(w *client.Workspace, agents []client.Agent, from, now time.Time,
 				}
 				return 1
 			})
-			out = append(out, tlTeam{t.ID, t.Title, lanes})
+			out = append(out, tlTeam{t.ID, nui.TeamName(w, t.ID), lanes})
 		}
 	}
 	return out

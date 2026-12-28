@@ -181,6 +181,7 @@ func (eb *ExtBridge) panelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /s/{sid}/json/activate/{id}", scoped(eb.handleActivate))
 	mux.HandleFunc("GET /s/{sid}/devtools/page/{id}", scoped(eb.handlePageWS))
 	mux.HandleFunc("GET /s/{sid}/devtools/browser/ext", scoped(eb.handleBrowserWS))
+	mux.HandleFunc("POST /s/{sid}/reset", scoped(eb.handleReset))
 }
 
 type sessionKey struct{}

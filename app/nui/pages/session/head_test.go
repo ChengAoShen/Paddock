@@ -59,34 +59,26 @@ func TestHeaderTaskAndRole(t *testing.T) {
 	nui.SetLang("en")
 }
 
-// The ⋯ has the groups Conversation, Team and End, about a dozen and a half
-// lines, and the rest (fork, split, merge into the lead, the terminal) in a
-// menu of its own, More; review and the goal are every program's, in no
-// group named Codex (B21); the removed items are gone.
-func TestOpsMenuGroups(t *testing.T) {
+// The ⋯ has ten lines: the conversation's, who else works on it, and its
+// end; the rest is under Team and More. No heading, and nothing the composer
+// or a message has already (Stop, Rewind).
+func TestOpsMenu(t *testing.T) {
 	for _, id := range []string{"a-lead", "a-backend"} { // Claude Code's, Codex's
 		a, _ := newApp(t, "/session/"+id, false)
 		tt := win(t, a, 1440, 900)
 		menu(t, tt, "More")
-		lines := menuTexts(tt)
-		want := []string{"Conversation", "Find in conversation", "Rename…", "Export…", "Deliverables", "Undo last turn", "Review…", "Set a goal…",
-			"Team", "Add an agent…", "When done, automatically…", "End", "Stop this turn", "Archive", "Delete…", "Stop the whole team", "More"}
-		last := -1
-		for _, s := range want { // in this order
-			at := slices.Index(lines, s)
-			if at <= last {
-				t.Errorf("%s: %q at %d, after %d: %q", id, s, at, last, lines)
-			}
-			last = max(at, last)
+		want := []string{"Find in conversation", "Rename…", "Deliverables", "Export…", "Add an agent…", "Review…", "Team", "More", "Archive", "Delete…"}
+		if lines := menuTexts(tt); !slices.Equal(lines, want) {
+			t.Errorf("%s: %q, want %q", id, lines, want)
 		}
-		for _, s := range []string{"Fold finished turns", "Copy this conversation's diagnostics…", "Compact now", "Ask the advisor…", "Agent's terminal",
-			"Open a shell here", "Auto-merge", "View", "Codex", "Fork…", "Split into lines…", "Merge into lead"} {
-			if slices.Contains(lines, s) {
-				t.Errorf("%s: %q in the ⋯: %q", id, s, lines)
+		nuitest.Click(t, tt, "Team")
+		for _, s := range []string{"When done, automatically…", "Merge into lead", "Stop the whole team"} {
+			if !slices.Contains(menuTexts(tt), s) {
+				t.Errorf("%s: no %q under Team: %q", id, s, menuTexts(tt))
 			}
 		}
 		nuitest.Click(t, tt, "More")
-		for _, s := range []string{"Fork…", "Split into lines…", "Merge into lead"} {
+		for _, s := range []string{"Set a goal…", "Fork…", "Split into lines…"} {
 			if !slices.Contains(menuTexts(tt), s) {
 				t.Errorf("%s: no %q under More: %q", id, s, menuTexts(tt))
 			}

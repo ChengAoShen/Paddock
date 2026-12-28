@@ -230,10 +230,24 @@ func TestNested(t *testing.T) {
 	}
 }
 
-// A team's lead is its task: the title says it first, not the lead's name.
-func TestLeadIsItsTask(t *testing.T) {
-	if text, nested := title(client.ConversationRow{Name: "Lead", Title: "Fix add", Origin: "team"}); text != "Fix add" || nested {
-		t.Errorf("%q, nested %v", text, nested)
+// A row says the agent's name as the sidebar has it, then what it is about:
+// not twice, and not for one that stands under its parent.
+func TestRowNameAndTitle(t *testing.T) {
+	nuitest.SetLang(t, "zh")
+	r := client.ConversationRow{Name: "主控", Role: client.RoleLead, Title: "Fix add", ProjectName: "web", Origin: "team"}
+	for _, c := range []struct {
+		e           entry
+		name, about string
+	}{
+		{entry{row: r}, "负责人", "Fix add"},
+		{entry{row: r, name: "负责人 2"}, "负责人 2", "Fix add"},
+		{entry{row: r, depth: 1}, "负责人", ""},
+		{entry{row: client.ConversationRow{Name: "Forev", Title: "Forev"}}, "Forev", ""},
+		{entry{row: client.ConversationRow{Name: "Lead", Title: "web", ProjectName: "web"}}, "负责人", ""},
+	} {
+		if name, about := c.e.title(); name != c.name || about != c.about {
+			t.Errorf("%+v: %q, %q", c.e, name, about)
+		}
 	}
 }
 
@@ -241,17 +255,13 @@ func TestLeadIsItsTask(t *testing.T) {
 // from, is no place: a real list read "分叉自 handoff".
 func TestWhere(t *testing.T) {
 	nuitest.SetLang(t, "en")
-	w := &client.Workspace{Agents: []client.Agent{{ID: "a1", Name: "lead", TaskID: "t1"}, {ID: "a2", Name: "calc", ParentID: "a1", Origin: "delegate"}},
+	w := &client.Workspace{Agents: []client.Agent{{ID: "a1", Name: "Boss", TaskID: "t1"}, {ID: "a2", Name: "calc", ParentID: "a1", Origin: "delegate"}},
 		Tasks: []client.Task{{ID: "t1", Title: "walk team"}}}
-	if got := where(client.ConversationRow{ID: "a2", ParentID: "a1", Origin: "delegate"}, w); got != "Under walk team" {
+	if got := where(client.ConversationRow{ID: "a2", ParentID: "a1", Origin: "delegate"}, w); got != "Under Boss" {
 		t.Errorf("delegate: %q", got)
 	}
-	if got := where(client.ConversationRow{ID: "a3", Origin: "a1"}, w); got != "Forked from walk team" {
+	if got := where(client.ConversationRow{ID: "a3", Origin: "a1"}, w); got != "Forked from Boss" {
 		t.Errorf("fork: %q", got)
-	}
-	// under the task the row names beside it: not said again
-	if got := where(client.ConversationRow{ID: "a2", ParentID: "a1", Title: "walk team"}, w); got != "" {
-		t.Errorf("under its own task: %q", got)
 	}
 }
 

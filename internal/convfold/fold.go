@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -72,6 +73,7 @@ type Conv struct {
 	// (window.go). unbounded turns the window off, to replay history.
 	nextID    int
 	dropped   int
+	cuts      int // the rewinds folded in: a mirror cannot drop its last items, it starts over
 	unbounded bool
 }
 
@@ -112,6 +114,7 @@ func (c *Conv) byID(id string) *Item {
 
 func (c *Conv) add(it Item) {
 	c.nextID++
+	it.at = c.lastSeq
 	if it.ID == "" {
 		it.ID = fmt.Sprintf("i%d", c.nextID)
 	}
@@ -138,6 +141,25 @@ func (c *Conv) trim() {
 			}
 		}
 	}
+}
+
+// rewound takes away what came from the event from on: the messages the
+// person took back, with the work they led to. Those trimmed before the
+// window are gone from it already.
+func (c *Conv) rewound(from int64) {
+	n := slices.IndexFunc(c.items, func(it Item) bool { return it.at >= from })
+	if from <= 0 || n < 0 {
+		return
+	}
+	if n > 0 && c.items[n-1].Kind == "checkpoint" && c.items[n-1].at == from-1 {
+		n-- // taken as the message came: its line says nothing alone
+	}
+	c.items = append([]Item(nil), c.items[:n]...)
+	for _, m := range []map[string]int{c.tools, c.perms} {
+		maps.DeleteFunc(m, func(_ string, i int) bool { return i >= n })
+	}
+	c.msg, c.msgItem, c.modeAt = "", "", ""
+	c.cuts++
 }
 
 // window returns a copy of the items in memory, led by a notice for those
@@ -190,7 +212,7 @@ func (c *Conv) apply(e AgentdEvent, attachmentURL func(hash string) string) {
 			p.Steered = false
 		}
 		c.ended, c.endedAt = false, time.Time{}
-		it := Item{Kind: "user", Time: e.Time, Text: p.Text, Steered: p.Steered, Goal: p.Origin == "goal", Resumed: p.Origin == "allowance"}
+		it := Item{Kind: "user", Seq: e.Seq, Time: e.Time, Text: p.Text, Steered: p.Steered, Goal: p.Origin == "goal", Resumed: p.Origin == "allowance"}
 		if it.Goal {
 			// A round of Paddock's goal: its mark is said by the goal's line.
 			it.Text = strings.TrimPrefix(it.Text, "[Paddock goal] ")
@@ -498,8 +520,23 @@ func (c *Conv) apply(e AgentdEvent, attachmentURL func(hash string) string) {
 			// MCP: the program started again on MCP servers that changed
 			// (agentd mcpreload.go).
 			MCP *mcpChange `json:"mcp"`
+			// Rewind: the person went back to before the event Seq
+			// (internal/team Rewind); Restored, the files too.
+			Rewind *struct {
+				Seq      int64 `json:"seq"`
+				Restored int   `json:"restored"`
+			} `json:"rewind"`
 		}
 		_ = json.Unmarshal(e.Data, &m)
+		if r := m.Rewind; e.Kind == "notice" && r != nil {
+			c.rewound(r.Seq)
+			text := "Rewound"
+			if r.Restored > 0 {
+				text = "Rewound, files too"
+			}
+			c.add(Item{Kind: "checkpoint", Time: e.Time, Text: c.zh(text), Detail: m.Message})
+			break
+		}
 		if e.Kind == "notice" && m.MCP != nil {
 			text := c.mcpText(*m.MCP)
 			c.note(e.Time, text, Note{Kind: "mcp", Severity: "info", Title: text})

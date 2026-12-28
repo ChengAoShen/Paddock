@@ -16,6 +16,8 @@ func (m *menu) taskPane() {
 	p := m.p
 	nui.SectLabel(nui.T("Project"))
 	ProjectField(p, m.proj.Get, m.np, func(dir string) { m.proj.Set(dir) })
+	// A pipeline's agents go by their stages.
+	ui.Show(func() bool { return m.x.shape() != kPipeline }, m.nameField)
 	nui.SectLabel(nui.T("What to do"))
 	nui.TextAreaBox(m.prompt, func() string {
 		if !alone(m.x.shape()) {
@@ -41,9 +43,17 @@ func (m *menu) taskPane() {
 	m.startRow(func() bool { return m.proj.Get() == "" || m.member.Get().Program == "" }, func() { m.startConv(m.started) })
 }
 
+// nameField is what the agent is called in every list, if the person says.
+func (m *menu) nameField() {
+	nui.TextBox(m.called, nui.T("Name (optional)")).MaxLength(40).Label(nui.T("Name (optional)"))
+}
+
 // underPane: a teammate under the agent the panel was opened for.
 func (m *menu) underPane() {
-	p := m.p
+	p, tall := m.p, float32(72)
+	if p.Phone {
+		tall = 52 // as low as it goes (menu.body)
+	}
 	nui.Faint(func() string {
 		name := m.at.Parent
 		if a, ok := ParentOf(p.Workspace(), name); ok {
@@ -52,8 +62,8 @@ func (m *menu) underPane() {
 		return nui.T("It works under {0} and reports to it", name)
 	})
 	MemberRow(p, m.member.Get, m.member.Set)
-	nui.SectLabel(nui.T("What to do"))
-	nui.TextAreaBox(m.prompt, nui.T("What should it do? Say it in a sentence")).AutoFocus().Style(s.MinHeight(72))
+	m.nameField()
+	nui.TextAreaBox(m.prompt, nui.T("What should it do? Say it in a sentence")).AutoFocus().Label(nui.T("What to do")).Style(s.MinHeight(tall))
 	errLine(m.err)
 	m.startRow(func() bool { return strings.TrimSpace(m.prompt.Get()) == "" || m.member.Get().Program == "" }, m.startUnder)
 }

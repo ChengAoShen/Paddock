@@ -59,7 +59,10 @@ type Status struct {
 	ExtensionConnected bool   `json:"extension_connected,omitempty"`
 	// ExtensionPaired: the extension has connected before; not connected
 	// now, its worker sleeps until Chrome is used or an agent needs it.
-	ExtensionPaired bool      `json:"extension_paired,omitempty"`
+	ExtensionPaired bool `json:"extension_paired,omitempty"`
+	// ExtensionSilent: paired, and not heard from for minutes: removed or
+	// turned off, or Chrome is closed.
+	ExtensionSilent bool      `json:"extension_silent,omitempty"`
 	ExtensionDir    string    `json:"extension_dir,omitempty"`
 	ExtensionTabs   int       `json:"extension_tabs,omitempty"`
 	Profile         string    `json:"profile"`
@@ -75,6 +78,9 @@ type TabInfo struct {
 	// to Chrome's tab id (ID): Playwright takes a page's target id for its
 	// main frame's id, so the bridge names tabs to it by this one.
 	Target string `json:"targetId,omitempty"`
+	// Owner is the conversation whose tab group the tab is in; "" is the
+	// shared Paddock group, where the person puts tabs for any agent.
+	Owner string `json:"owner,omitempty"`
 }
 
 // API serves the browser of a Paddock home over HTTP.
@@ -122,6 +128,10 @@ func (a *API) ensureExtBridge(b *Browser) *ExtBridge {
 // mode it starts nothing. Idle, the bridge is a listener: no timers.
 func (a *API) Start() {
 	if b := a.Browser(); b.Settings.EffectiveMode() == ModeExtension {
+		// The copy Chrome loads from this home's folder follows the release.
+		if _, err := os.Stat(filepath.Join(b.ExtensionDir(), "manifest.json")); err == nil {
+			_, _ = b.EnsureExtension()
+		}
 		a.ensureExtBridge(b)
 	}
 }
@@ -187,6 +197,7 @@ func (a *API) Status(ctx context.Context) Status {
 			st.ExtensionConnected = eb.Connected()
 			st.ExtensionTabs = eb.TabCount()
 		}
+		st.ExtensionSilent = !st.ExtensionConnected && b.ExtSilent(ctx)
 	} else {
 		a.mu.Lock()
 		if a.ext != nil {

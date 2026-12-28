@@ -36,10 +36,15 @@ type QueuedPrompt struct {
 
 // Item is one entry of a conversation.
 type Item struct {
-	ID     string       `json:"id"`
-	Kind   string       `json:"kind"` // user | agent | thought | tool | subagent | deliverable | permission | notice | error | checkpoint | review
-	Time   time.Time    `json:"time"`
-	Text   string       `json:"text,omitempty"`
+	ID   string    `json:"id"`
+	Kind string    `json:"kind"` // user | agent | thought | tool | subagent | deliverable | permission | notice | error | checkpoint | review
+	Time time.Time `json:"time"`
+	Text string    `json:"text,omitempty"`
+	// Seq is the event a prompt came in: what a rewind names it by. 0 from
+	// a Hub before 0.0.31.
+	Seq int64 `json:"seq,omitempty"`
+	// at is the event any item came in, in the fold.
+	at     int64
 	Images []Attachment `json:"images,omitempty"` // of a user's or an agent's message
 	Files  []string     `json:"files,omitempty"`  // names of the files a user message attached
 	// Steered: a user message sent while the agent worked and read by the

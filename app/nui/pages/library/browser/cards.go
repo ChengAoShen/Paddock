@@ -148,9 +148,9 @@ func (p *page) agentsCard() {
 					return ctrl.SetBrowserSettings(ctx, map[string]bool{key: on})
 				}
 			}
-			nui.SettingRow(nui.T("Show control border and Stop button"), "", toggle(func() bool { return st().controlOverlay },
+			nui.SettingRow(nui.T("Show a border and a Stop button on the page"), "", toggle(func() bool { return st().controlOverlay },
 				set("control_overlay"), func(x *client.BrowserSettings, on bool) { x.ControlOverlay = &on }))
-			nui.SettingRow(nui.T("Natural pacing between actions"), "", toggle(func() bool { return st().humanLike },
+			nui.SettingRow(nui.T("Slow down, as a person would"), "", toggle(func() bool { return st().humanLike },
 				set("human_like"), func(x *client.BrowserSettings, on bool) { x.HumanLike = &on }))
 		})
 	}).Style(s.Margin(12, 0, 0, 0))
@@ -175,7 +175,7 @@ func (p *page) extensionCard() {
 			ui.Row().Style(s.Grow(1), s.Basis(260), s.MinWidth(0), s.Gap(8), s.Align(s.Center)).Children(func() {
 				nui.Icon("globe", 16).Style(s.TextColor(k.Text2))
 				ui.Text(nui.T("Chrome extension (Paddock tab group)")).Style(s.FontWeight(600), s.TextColor(k.Text), s.SingleLine(true), s.MinWidth(0)).
-					Tooltip(nui.T("Reuses your everyday Chrome logins. Agents can only see and control tabs inside the blue Paddock tab group."))
+					Tooltip(nui.T("Reuses your everyday Chrome logins. Agents only work in Paddock's tab groups, one for each conversation."))
 			})
 			ui.Row().Style(s.Gap(8), s.AlignSelf(s.Center), s.Align(s.Center)).Children(func() {
 				ui.Show(func() bool { return st().extConnected }, func() {
@@ -184,7 +184,11 @@ func (p *page) extensionCard() {
 					// Its worker sleeps while nobody needs it, and connects
 					// when an agent asks: it checks in every minute
 					// (extwake.go).
-					ui.Show(func() bool { return st().extPaired }, func() {
+					ui.Show(func() bool { return st().extSilent }, func() {
+						nui.Pill(nui.T("Not connected"), nui.ToneWarn).Style(s.NoShrink(true)).
+							Tooltip(nui.T("Chrome is closed, or the extension was removed or turned off. Open Chrome; if it stays like this, install it again."))
+					})
+					ui.Show(func() bool { return st().extPaired && !st().extSilent }, func() {
 						nui.Pill(nui.T("Paired · connects when needed"), nui.ToneGray).Style(s.NoShrink(true)).
 							Tooltip(nui.T("The extension sleeps while no agent uses it. It checks in every minute and connects when an agent needs it."))
 					})
@@ -192,8 +196,8 @@ func (p *page) extensionCard() {
 					// (pair.go); this machine's Chrome only: a Hub's Chrome
 					// is paired on its own machine.
 					ui.Show(func() bool { return !st().hub }, func() { pairButton(p.Page) })
-					ui.Show(func() bool { return !st().extPaired }, func() {
-						nui.Btn(nui.T("Install"), "", nui.BtnPrimary, nui.BtnSm).Label(nui.T("Install the Chrome extension")).Disabled(p.off).
+					ui.Show(func() bool { return !st().extPaired || st().extSilent }, func() {
+						nui.Btn(nui.T("Install"), "", nui.BtnDefault, nui.BtnSm).Label(nui.T("Install the Chrome extension")).Disabled(p.off).
 							OnClick(func() { openInstall(p.Page, st().hub, p.hb) })
 					})
 				})

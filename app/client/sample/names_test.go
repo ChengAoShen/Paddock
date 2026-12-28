@@ -19,7 +19,7 @@ func TestEveryAgentHasARoleName(t *testing.T) {
 		if i == 1 && len(w.Agents) < 150 {
 			t.Fatalf("the crowd has %d agents", len(w.Agents))
 		}
-		raw := regexp.MustCompile(`(?i)^(lead|worker \d+|reviewer)$|claude|codex|opencode|kimi|antigravity|gemini|-[0-9a-f]{4}`)
+		raw := regexp.MustCompile(`(?i)^(worker \d+|reviewer)$|claude|codex|opencode|kimi|antigravity|gemini|-[0-9a-f]{4}`)
 		seen := map[string]map[string]bool{}
 		for _, a := range w.Agents {
 			if a.Name == "" || a.NameSource == "" {
@@ -64,7 +64,7 @@ func TestNameSourcesAndHoverFields(t *testing.T) {
 			names = append(names, a.Name+"/"+a.NameSource)
 		}
 	}
-	if strings.Join(names, ",") != "负责人/fallback,工作 Agent 1/fallback,工作 Agent 2/fallback" {
+	if strings.Join(names, ",") != "Lead 2/fallback,工作 Agent 1/fallback,工作 Agent 2/fallback" {
 		t.Errorf("new team names: %v", names)
 	}
 	// A fork is named after its origin, not "(fork)".

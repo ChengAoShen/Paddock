@@ -537,6 +537,9 @@ func Compute(inp *Input, prevIDs map[string]bool) *Layout {
 			if t := taskByID[tid]; t != nil {
 				title = t.Title
 			}
+			if n := inp.Names["t:"+tid]; n != "" {
+				title = n
+			}
 			return keyedGroup("t:"+tid, title, byTask.m[tid], approvals)
 		}, inp.Sort, inp.Order, pin, &desired, true)
 		var wfs []WorkflowRef
