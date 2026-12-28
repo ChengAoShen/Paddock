@@ -27,6 +27,8 @@ var ZhText = map[string]string{
 	"Save mode didn't start":                              "省额度没有启动",
 	"the interactive mode stalled waiting on a tool call": "交互界面等工具调用时卡住了",
 	"the image can't be pasted into Claude Code's prompt": "这张图片贴不进 Claude Code 的输入框",
+	// a start that takes long (agentd kept.go)
+	"Still starting. A system prompt may be waiting on the screen of the Mac this runs on: click Allow there, over Screen Sharing if you are away": "还在启动。运行它的那台 Mac 上可能有系统弹窗在等人点：请到那台 Mac 上点“允许”，人不在旁边可以用屏幕共享",
 	// a program started again on changed MCP servers (mcpText)
 	"MCP servers updated: ": "MCP 服务器已更新：",
 	"{names} added":         "新增 {names}", "{names} removed": "移除 {names}", "{names} changed": "更新 {names}",

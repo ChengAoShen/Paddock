@@ -80,7 +80,7 @@ func (cv *convo) composerView() {
 		box := nui.Glass(ui.Column()).Style(s.Radius(22), s.Padding(12, 12, 8, 16), s.Gap(8), s.Width(s.Fill), s.MaxWidth(colW), s.When(queued, s.Radius(0, 0, 22, 22)))
 		box.Children(func() {
 			nui.AttachmentsView(cp.ats)
-			cv.input(box)
+			cv.input(box, nil)
 			cv.composerRow()
 		})
 	})
@@ -121,7 +121,7 @@ func (cv *convo) composerRow() {
 	kit.FoldRow(ui.Box().Style(s.Height(height)), mostFold, height, func(f *kit.Fold) ui.Element {
 		cv.foldChanges(f)
 		return ui.Row().Style(s.Gap(8), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-			cv.attachButton()
+			cv.attachButton(nil)
 			cv.pillsRow(f)
 			ui.Show(func() bool { return cv.working() || bgRuns(cv.d()) }, cv.composerWork, func() { ui.Spacer() })
 			// No Resume: a message brings a stopped conversation back. While
@@ -133,8 +133,9 @@ func (cv *convo) composerRow() {
 }
 
 // attachButton attaches files. A phone attaches by one "+": its menu, a
-// sheet from the bottom, takes a photo, picks photos and videos, or files.
-func (cv *convo) attachButton() {
+// sheet from the bottom, takes a photo, picks photos and videos, or files;
+// open (nil: its own) is whether the menu shows.
+func (cv *convo) attachButton(open *ui.Signal[bool]) {
 	ats, a := cv.st.comp.ats, cv.app
 	if !cv.p.Phone {
 		nui.IconBtn("paperclip", nui.T("Attach images or files"), 16).Style(s.Margin(0, 0, 0, -6), s.NoShrink(true)).OnClick(func() { ats.Pick(a, false) })
@@ -144,7 +145,7 @@ func (cv *convo) attachButton() {
 		m.Item(nui.T("Camera")).ID("camera").Icon("photo_camera").OnClick(func() { ats.Capture(a) })
 		m.Item(nui.T("Photos")).ID("photos").Icon("photo_library").OnClick(func() { ats.Pick(a, true) })
 		m.Item(nui.T("Files")).ID("files").Icon("folder").OnClick(func() { ats.Pick(a, false) })
-	})
+	}, nui.MenuOpts{Open: open})
 }
 
 // roundButton is the round Send, or Stop while the agent works and nothing
@@ -242,7 +243,7 @@ func (cv *convo) workingDelivery(other bool) string {
 // the slash and mention menus (choices.go), over box; a pasted image or
 // file attaches. While an input method composes, its keys are its own:
 // Enter then ends the composition and sends nothing.
-func (cv *convo) input(box ui.Element) {
+func (cv *convo) input(box ui.Element, place *ui.ScrollState) {
 	k, cp, phone := nui.Tok(), cv.st.comp, cv.p.Phone
 	least, fs := 2, float32(nui.FS)
 	if phone {
@@ -276,7 +277,7 @@ func (cv *convo) input(box ui.Element) {
 		return true
 	})
 	in.Style(s.MinHeight(0), s.FontSize(fs), s.LineHeight(1.5), s.TextColor(k.Text), s.PlaceholderColor(k.Placeholder), s.CaretColor(k.Accent), s.Width(s.Fill)).Label(nui.T("Send a message"))
-	nui.VerticalIn(box, in.Element, nil) // in a row of columns, a gesture down scrolls it, not the row
+	nui.VerticalIn(box, in.Element, place) // in a row of columns, a gesture down scrolls it, not the row
 	d := ui.Untrack(cv.d)
 	if len(d.Items) == 0 && !d.Busy && !ui.Untrack(cv.stopped) && ui.Untrack(cv.focused) {
 		in.AutoFocus() // a conversation started with nothing said: it waits for the first message

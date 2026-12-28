@@ -68,9 +68,10 @@ func TestMidTurnMessageNotTaken(t *testing.T) {
 // What Claude Code itself puts beside a result is not the user's.
 func TestClientTextIsNotTheUsers(t *testing.T) {
 	extra := []translate.Block{{Type: "text", Text: "Tool loaded."}, {Type: "text", Text: "Base directory for this skill: /x\n\nDo it."},
-		{Type: "text", Text: "<system-reminder>\nPlan mode is active.\n</system-reminder>"}, {Type: "text", Text: "stop, do the other thing"}, {Type: "image"}}
+		{Type: "text", Text: "<system-reminder>\nPlan mode is active.\n</system-reminder>"}, {Type: "text", Text: "[Image: original 2032x1088, displayed at 2000x1071. Multiply coordinates by 1.02 to map to original image.]"},
+		{Type: "text", Text: "[Image: source: /tmp/a.png]"}, {Type: "text", Text: "stop, do the other thing"}, {Type: "image"}}
 	words, notes := userWords(extra)
-	if len(notes) != 3 || len(words) != 2 || words[0].Text != "stop, do the other thing" || words[1].Type != "image" {
+	if len(notes) != 5 || len(words) != 2 || words[0].Text != "stop, do the other thing" || words[1].Type != "image" {
 		t.Errorf("words %+v, notes %+v", words, notes)
 	}
 }

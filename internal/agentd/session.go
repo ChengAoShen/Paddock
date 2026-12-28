@@ -420,6 +420,7 @@ var checkAgentVersion = func(id string) error {
 // start launches the agent and opens (or, when resuming, loads) the ACP
 // session, then processes queued prompts.
 func (s *Session) start(resume bool) {
+	defer s.watchStart()() // kept.go
 	meta := s.Meta()
 	if err := CheckSessionDir(meta); err != nil {
 		s.fail(err)
@@ -508,7 +509,9 @@ func (s *Session) start(resume bool) {
 		}
 	} else if resume {
 		err = errors.New("agent cannot reload sessions")
-		s.publish(EventNotice, map[string]string{"message": "the agent cannot reload its earlier session; continuing in a new one without its history"})
+		if meta.ACPSession != "" { // one that never started has none to lose
+			s.publish(EventNotice, map[string]string{"message": "the agent cannot reload its earlier session; continuing in a new one without its history"})
+		}
 	}
 	if !resume || err != nil {
 		res, err := s.newACPSession(ctx, client, info, meta.Dir, launch)
@@ -662,6 +665,7 @@ func (s *Session) shutdown() {
 		return
 	}
 	s.stopped = true
+	s.keepPromptsLocked() // kept.go
 	close(s.quit)
 	if s.grantTimer != nil {
 		s.grantTimer.Stop()

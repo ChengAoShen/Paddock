@@ -1,6 +1,7 @@
 package devices
 
 import (
+	"context"
 	"slices"
 	"strings"
 
@@ -54,7 +55,33 @@ func phonesArea(p *nui.Page) {
 			})
 		})
 	})
+	diskAccess(p)
 	relaySection(p) // relay.go
+}
+
+// diskAccess advises Full Disk Access on a Mac that is the Hub and has not
+// given it: far from it, nobody sees the system's prompts, which hold the
+// agents until they are answered. Given, the card is gone.
+func diskAccess(p *nui.Page) {
+	da, ok := p.App.Backend().(nui.DiskAccess)
+	if !ok || !inShell(p) {
+		return
+	}
+	needs := nui.Load(p, "devices:disk-access", func(context.Context, client.Source) (bool, error) { return da.NeedsDiskAccess(), nil })
+	ui.Show(func() bool { return p.Workspace().Source != "hub" && needs.Ready() && needs.Value() }, func() {
+		nui.CardList(func() {
+			nui.SettingRowTip(nui.T("Allow Full Disk Access for remote use"), "",
+				nui.T("Otherwise macOS may ask on this Mac's screen, and agents wait until someone clicks there. Turn on Paddock in the list; it may have to restart."), func() {
+					nui.Btn(nui.T("Open System Settings"), "", nui.BtnDefault, nui.BtnSm).OnClick(func() {
+						run(p, da.OpenDiskAccess, func(err error) {
+							if err != nil {
+								p.App.Toast(nui.ErrText(err))
+							}
+						})
+					})
+				})
+		}).Style(s.Margin(0, 0, 22, 0))
+	})
 }
 
 // pairedList is the paired devices that are in, under title; none, nothing.

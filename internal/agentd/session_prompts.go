@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -158,6 +159,14 @@ func (m *Manager) SendQueued(ctx context.Context, id, qid, delivery string) erro
 	if r := m.remote(id); r != nil {
 		return r.SessionDo(ctx, id, "POST", "queue/"+qid+"/send", QueueSendRequest{Delivery: delivery})
 	}
+	if m.hasKept(id) {
+		// kept by a start that failed: it goes with the next one, first
+		if _, err := m.editKept(id, func(q []PromptRecord) ([]PromptRecord, error) { return moveKept(q, qid, 0) }); err != nil {
+			return err
+		}
+		_, err := m.Resume(ctx, id)
+		return err
+	}
 	s, err := m.mustLive(id)
 	if err != nil {
 		return err
@@ -176,6 +185,9 @@ func (m *Manager) MoveQueued(ctx context.Context, id, qid string, to int) error 
 	if r := m.remote(id); r != nil {
 		return r.SessionDo(ctx, id, "POST", "queue/"+qid+"/move", QueueMoveRequest{To: to})
 	}
+	if ok, err := m.editKept(id, func(q []PromptRecord) ([]PromptRecord, error) { return moveKept(q, qid, to) }); ok {
+		return err
+	}
 	s, err := m.mustLive(id)
 	if err != nil {
 		return err
@@ -193,6 +205,10 @@ func (m *Manager) ResumeQueue(ctx context.Context, id string) error {
 	if r := m.remote(id); r != nil {
 		return r.SessionDo(ctx, id, "POST", "queue/resume", struct{}{})
 	}
+	if m.hasKept(id) {
+		_, err := m.Resume(ctx, id)
+		return err
+	}
 	s, err := m.mustLive(id)
 	if err != nil {
 		return err
@@ -205,6 +221,15 @@ func (m *Manager) ResumeQueue(ctx context.Context, id string) error {
 func (m *Manager) Unqueue(ctx context.Context, id, qid string) error {
 	if r := m.remote(id); r != nil {
 		return r.Unqueue(ctx, id, qid)
+	}
+	if ok, err := m.editKept(id, func(q []PromptRecord) ([]PromptRecord, error) {
+		i := keptIndex(q, qid)
+		if i < 0 {
+			return nil, fmt.Errorf("no queued prompt %s", qid)
+		}
+		return slices.Delete(q, i, i+1), nil
+	}); ok {
+		return err
 	}
 	s, err := m.mustLive(id)
 	if err != nil {

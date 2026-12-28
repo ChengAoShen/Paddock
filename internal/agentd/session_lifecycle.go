@@ -62,10 +62,20 @@ func (m *Manager) Resume(ctx context.Context, id string) (Meta, error) {
 		m.mu.Unlock()
 		return m.live[id].Meta(), nil
 	}
+	m.keptMu.Lock()
+	s.takeKept() // kept.go
+	kept := len(s.queue) > 0
+	_ = m.store.setKept(id, nil)
+	m.keptMu.Unlock()
 	m.live[id] = s
 	m.mu.Unlock()
 	_ = m.store.Save(meta)
 	s.publish(EventSession, meta)
+	if kept {
+		s.mu.Lock()
+		s.publishQueueLocked()
+		s.mu.Unlock()
+	}
 	s.checkSignIn() // before anything is sent
 	m.goStart(s, true)
 	if w := meta.Allowance; w != nil {

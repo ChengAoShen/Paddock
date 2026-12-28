@@ -302,7 +302,11 @@ func inTeam(d *client.SessionDetail, id string) bool {
 func (cv *convo) phoneComposer() {
 	cp, up := cv.st.comp, keysUp()
 	c := ui.Current()
-	wide := ui.NewMemo(func() bool { return up() || !cp.empty() })
+	// While the attach menu is open too: it takes the keyboard away, and the
+	// button whose menu it is went with the line it is on. The menu closed as
+	// it opened, and the keyboard came back.
+	attaching := ui.NewSignal(false)
+	wide := ui.NewMemo(func() bool { return up() || !cp.empty() || attaching.Get() })
 	queued := func() bool { return len(cv.d().Queue) > 0 }
 	var sent time.Time // when Send was last pressed: Stop then takes its place
 	send := func() {
@@ -350,15 +354,16 @@ func (cv *convo) phoneComposer() {
 			}, func() { ui.Row().Style(s.Padding(0, 10)).Children(func() { nui.SeatWaitRow(cv.p, cv.seat) }) })
 			// The input is the same one in both: it keeps the focus.
 			ui.Row().Style(s.Align(s.Center), s.MinWidth(0)).Children(func() {
-				ui.Show(func() bool { return !wide.Get() }, cv.attachButton)
-				ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(10, 8), s.When(wide, s.Padding(10, 12, 4, 12))).Children(func() { cv.input(box) })
+				ui.Show(func() bool { return !wide.Get() }, func() { cv.attachButton(nil) })
+				place := ui.NewScrollState()
+				nui.FingerScroll(ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(10, 8), s.When(wide, s.Padding(10, 12, 4, 12))), place).Children(func() { cv.input(box, place) })
 				ui.Show(func() bool { return !wide.Get() }, func() {
 					ui.Show(stops, func() { kit.PhoneRound("stop", nui.T("Stop"), true).OnClick(stop) }, arrow)
 				})
 			})
 			ui.Show(wide, func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(2), s.MinWidth(0)).Children(func() {
-					cv.attachButton()
+					cv.attachButton(attaching)
 					cv.settingsLine()
 					ui.Show(stops, func() { kit.PhoneRound("stop", nui.T("Stop"), false).OnClick(stop) })
 					arrow()

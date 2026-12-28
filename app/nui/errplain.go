@@ -82,6 +82,8 @@ var errRules = []errRule{
 		"The machine cannot be reached from here. Check that it is on and on the same network (or VPN)."),
 	rule(`connection refused`,
 		"Nothing answered at that address. Check that the machine is on and Paddock or SSH is running there."),
+	rule(`initialize: context deadline exceeded`,
+		"The agent program did not start in time. If it runs on a Mac, a system prompt may be waiting on that screen: click Allow there, then try again."),
 	rule(`i/o timeout|connection timed out|Client\.Timeout exceeded|context deadline exceeded|TLS handshake timeout|timeout awaiting`,
 		"It took too long to answer. Check the network and try again."),
 	rule(`connection reset by peer|broken pipe|unexpected EOF|use of closed network connection|(^|: )EOF$`,

@@ -87,10 +87,18 @@
 <tr><td>Sign-in refused (on a Quotas card)</td><td>The vendor no longer accepts that sign-in. Sign in again.</td></tr>
 <tr><td>This Hub&#39;s version has no rules yet</td><td>The Hub runs an older Paddock. Update it.</td></tr>
 <tr><td>… did not accept your SSH keys</td><td>Enter the machine&#39;s password once: Paddock installs a key and does not save the password.</td></tr>
+<tr><td>Still starting, a system prompt may be waiting; or the agent program did not start in time</td><td>See <a href="#mac-prompts">Agents do not start while you are away</a>.</td></tr>
 <tr><td>… has not let Paddock open this folder</td><td>On macOS, allow Paddock in System Settings › Privacy &amp; Security › Files and Folders on that machine, or pick another folder.</td></tr>
 <tr><td>Camera is off for Paddock</td><td>Allow the camera for Paddock in the phone&#39;s settings, or paste the pairing link instead.</td></tr>
 <tr><td>No team tools: it refuses MCP servers</td><td>That program fails when a conversation brings MCP servers (see <a href="../agents/#limits">Agent programs</a>).</td></tr>
 </tbody></table></div>
+<h2 id="mac-prompts">Agents do not start while you are away<a class="hash" href="#mac-prompts" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>The first time an agent reads a removable or network disk, or files in Desktop, Documents or Downloads, macOS asks on that Mac&#39;s screen. Until someone clicks, the agent waits, and the prompt does not show on your phone or another computer. Only Macs do this.</p>
+<ul>
+<li><strong>To go on now</strong>: click <strong>Allow</strong> on that Mac, or over Screen Sharing.</li>
+<li><strong>To avoid it</strong>: on that Mac, turn on Paddock in <strong>System Settings › Privacy &amp; Security › Full Disk Access</strong>. <strong>Open System Settings</strong> in <strong>Devices › Phones</strong> goes straight there. It lets Paddock and the agents it starts read every file on that Mac: whether to give it is your choice.</li>
+</ul>
+<p>What you sent while a start failed is kept and shows over the composer. It is sent when the conversation starts again; you can remove it first.</p>
 <h2 id="surprises">Things that surprise people<a class="hash" href="#surprises" aria-hidden="true" tabindex="-1">#</a></h2>
 <ul>
 <li><strong>The window closed but Paddock still runs.</strong> The red button hides the window, like <kbd>⌘W</kbd>; Paddock keeps running in the menu bar so your Agents and phone keep working. <kbd>⌘Q</kbd> quits, and asks first when Agents run or devices are connected.</li>
@@ -105,7 +113,7 @@
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/en/troubleshooting.md" target="_blank" rel="noopener">Edit this page on GitHub</a></p>
 </main>
 
-<aside class="dtoc"><p>On this page</p><a href="#diagnostics">Report a problem</a><a href="#messages">Common messages</a><a href="#surprises">Things that surprise people</a></aside>
+<aside class="dtoc"><p>On this page</p><a href="#diagnostics">Report a problem</a><a href="#messages">Common messages</a><a href="#mac-prompts">Agents do not start while you are away</a><a href="#surprises">Things that surprise people</a></aside>
 </div>
 
 <footer><div class="wrap">

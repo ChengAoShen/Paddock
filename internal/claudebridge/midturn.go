@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -39,8 +40,12 @@ func userWords(extra []translate.Block) (words, notes []translate.Block) {
 // reminder or a report, what its ToolSearch says, a skill's body.
 func clientText(s string) bool {
 	return strings.HasPrefix(s, "<system-reminder>") || strings.TrimSpace(s) == "Tool loaded." ||
-		strings.HasPrefix(s, "Base directory for this skill:")
+		strings.HasPrefix(s, "Base directory for this skill:") || imageNote.MatchString(s)
 }
+
+// imageNote is Claude Code's line on an image its Read tool gave: where it
+// is from, or how it was scaled.
+var imageNote = regexp.MustCompile(`^\[Image: (source: |original \d+x\d+, displayed at )`)
 
 // holdWait is how long a -p run may take to hold a message.
 var holdWait = 5 * time.Second

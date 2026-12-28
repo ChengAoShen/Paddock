@@ -63,6 +63,7 @@ type Options struct {
 
 // Manager owns the sessions.
 type Manager struct {
+	keptMu   sync.Mutex // the kept messages of sessions that do not run (kept.go)
 	opts     Options
 	store    *Store
 	att      *Attachments

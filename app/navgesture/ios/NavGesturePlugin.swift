@@ -30,6 +30,11 @@ final class NavGesturePlugin: MyGoPlugin {
         } else {
             method_exchangeImplementations(original, replaced)
         }
+        if #available(iOS 26.0, *),
+           let get = class_getInstanceMethod(cls, #selector(getter: UINavigationController.interactiveContentPopGestureRecognizer)),
+           let ours = class_getInstanceMethod(cls, #selector(UINavigationController.paddock_contentPopGetter)) {
+            method_exchangeImplementations(get, ours) // the class's own property
+        }
     }
 
     func call(_ method: String, _ args: [String: Any], _ reply: @escaping PluginReply) {
@@ -64,5 +69,17 @@ extension UINavigationController {
         if #available(iOS 26.0, *) {
             interactiveContentPopGestureRecognizer?.isEnabled = false
         }
+    }
+
+    /// In place of interactiveContentPopGestureRecognizer's getter: mygo
+    /// turns the gesture on again at every page (Navigation.updatePopGestures,
+    /// since its 1.0), which undid paddock_edgeOnly. For its stacks there is
+    /// none to turn on; any other stack's is as it is.
+    @available(iOS 26.0, *)
+    @objc dynamic func paddock_contentPopGetter() -> UIGestureRecognizer? {
+        let g = paddock_contentPopGetter() // the original, swapped
+        guard let d = delegate, NSStringFromClass(type(of: d)) == "MyGoHost.Navigation" else { return g }
+        g?.isEnabled = false
+        return nil
     }
 }

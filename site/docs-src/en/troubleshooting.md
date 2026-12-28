@@ -27,9 +27,19 @@ For more detail:
 | Sign-in refused (on a Quotas card) | The vendor no longer accepts that sign-in. Sign in again. |
 | This Hub's version has no rules yet | The Hub runs an older Paddock. Update it. |
 | … did not accept your SSH keys | Enter the machine's password once: Paddock installs a key and does not save the password. |
+| Still starting, a system prompt may be waiting; or the agent program did not start in time | See [Agents do not start while you are away](#mac-prompts). |
 | … has not let Paddock open this folder | On macOS, allow Paddock in System Settings › Privacy & Security › Files and Folders on that machine, or pick another folder. |
 | Camera is off for Paddock | Allow the camera for Paddock in the phone's settings, or paste the pairing link instead. |
 | No team tools: it refuses MCP servers | That program fails when a conversation brings MCP servers (see [Agent programs](agents#limits)). |
+
+## Agents do not start while you are away {#mac-prompts}
+
+The first time an agent reads a removable or network disk, or files in Desktop, Documents or Downloads, macOS asks on that Mac's screen. Until someone clicks, the agent waits, and the prompt does not show on your phone or another computer. Only Macs do this.
+
+- **To go on now**: click **Allow** on that Mac, or over Screen Sharing.
+- **To avoid it**: on that Mac, turn on Paddock in **System Settings › Privacy & Security › Full Disk Access**. **Open System Settings** in **Devices › Phones** goes straight there. It lets Paddock and the agents it starts read every file on that Mac: whether to give it is your choice.
+
+What you sent while a start failed is kept and shows over the composer. It is sent when the conversation starts again; you can remove it first.
 
 ## Things that surprise people {#surprises}
 

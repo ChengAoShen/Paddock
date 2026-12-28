@@ -87,10 +87,18 @@
 <tr><td>登录被拒绝（额度页的卡片上）</td><td>厂商不再接受这个登录。重新登录。</td></tr>
 <tr><td>这台 Hub 的版本还没有规则</td><td>Hub 上的 Paddock 版本较旧。更新它。</td></tr>
 <tr><td>… 没有接受你的 SSH 密钥</td><td>输入一次那台机器的密码：Paddock 会装上密钥，不保存密码。</td></tr>
+<tr><td>还在启动，那台 Mac 上可能有系统弹窗；或 Agent 程序没能按时启动</td><td>见下面<a href="#mac-prompts">远程用时，Agent 一直启动不了</a>。</td></tr>
 <tr><td>… 还没有允许 Paddock 打开这个文件夹</td><td>在那台 Mac 的“系统设置 › 隐私与安全性 › 文件和文件夹”里允许 Paddock，或者换个文件夹。</td></tr>
 <tr><td>Paddock 没有相机权限</td><td>在手机的系统设置里给 Paddock 打开相机，或者改为粘贴配对链接。</td></tr>
 <tr><td>没有团队工具：它不接受 MCP 服务器</td><td>这个程序只要对话带着 MCP 服务器就报错（见 <a href="../agents/#limits">Agent 程序</a>）。</td></tr>
 </tbody></table></div>
+<h2 id="mac-prompts">远程用时，Agent 一直启动不了<a class="hash" href="#mac-prompts" aria-hidden="true" tabindex="-1">#</a></h2>
+<p>Agent 第一次读外接硬盘、网络硬盘，或者“桌面”“文稿”“下载”里的文件时，macOS 会在那台 Mac 的屏幕上弹窗询问。没人点，Agent 就一直等着；在手机或另一台电脑上看不到这个弹窗。只有 Mac 会这样。</p>
+<ul>
+<li><strong>现在就要用</strong>：到那台 Mac 前，或用屏幕共享，点 <strong>允许</strong>。</li>
+<li><strong>以后不再遇到</strong>：在那台 Mac 上打开 <strong>系统设置 › 隐私与安全性 › 完全磁盘访问权限</strong>，打开 Paddock。<strong>设备 › 手机</strong> 里的 <strong>打开系统设置</strong> 直接到那一页。这会让 Paddock 和它启动的 Agent 能读这台 Mac 上的所有文件，请自己决定要不要给。</li>
+</ul>
+<p>启动失败时你发的消息会留着，显示在输入框上面；对话再次启动后自动发出，也可以先删掉。</p>
 <h2 id="surprises">容易让人意外的<a class="hash" href="#surprises" aria-hidden="true" tabindex="-1">#</a></h2>
 <ul>
 <li><strong>窗口关了，Paddock 还在运行。</strong> 红色关闭按钮只是隐藏窗口，和 <kbd>⌘W</kbd> 一样；Paddock 留在菜单栏里继续运行，你的 Agent 和手机才能接着工作。<kbd>⌘Q</kbd> 才退出，有 Agent 在运行或有设备连着时会先问你。</li>
@@ -105,7 +113,7 @@
 <p class="dedit"><a href="https://github.com/ChengAoShen/Paddock/edit/main/site/docs-src/zh/troubleshooting.md" target="_blank" rel="noopener">在 GitHub 上编辑本页</a></p>
 </main>
 
-<aside class="dtoc"><p>本页内容</p><a href="#diagnostics">报告问题</a><a href="#messages">常见提示</a><a href="#surprises">容易让人意外的</a></aside>
+<aside class="dtoc"><p>本页内容</p><a href="#diagnostics">报告问题</a><a href="#messages">常见提示</a><a href="#mac-prompts">远程用时，Agent 一直启动不了</a><a href="#surprises">容易让人意外的</a></aside>
 </div>
 
 <footer><div class="wrap">

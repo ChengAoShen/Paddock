@@ -756,16 +756,32 @@ func (l *Live) Control(ctx context.Context, id, action string) error {
 	return err
 }
 
+// kicked reads conversation id again at once: one that does not run (its
+// messages kept from a failed start) is otherwise asked again only now and
+// then.
+func (l *Live) kicked(id string, err error) error {
+	l.mu.Lock()
+	c := l.convs[id]
+	l.mu.Unlock()
+	if c != nil && err == nil {
+		select {
+		case c.kick <- struct{}{}:
+		default:
+		}
+	}
+	return err
+}
+
 func (l *Live) Unqueue(ctx context.Context, id, qid string) error {
-	return l.agentd.Unqueue(ctx, id, qid)
+	return l.kicked(id, l.agentd.Unqueue(ctx, id, qid))
 }
 
 func (l *Live) SendQueued(ctx context.Context, id, qid, delivery string) error {
-	return l.agentd.SendQueued(ctx, id, qid, delivery)
+	return l.kicked(id, l.agentd.SendQueued(ctx, id, qid, delivery))
 }
 
 func (l *Live) MoveQueued(ctx context.Context, id, qid string, to int) error {
-	return l.agentd.MoveQueued(ctx, id, qid, to)
+	return l.kicked(id, l.agentd.MoveQueued(ctx, id, qid, to))
 }
 
 // RetryInteractive is Retry on "this turn ran in Compatible mode".
@@ -774,7 +790,7 @@ func (l *Live) RetryInteractive(ctx context.Context, id string) error {
 }
 
 func (l *Live) ResumeQueue(ctx context.Context, id string) error {
-	return l.agentd.ResumeQueue(ctx, id)
+	return l.kicked(id, l.agentd.ResumeQueue(ctx, id))
 }
 
 func (l *Live) Restore(ctx context.Context, id string, n int) error {

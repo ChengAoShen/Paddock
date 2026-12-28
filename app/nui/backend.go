@@ -176,6 +176,17 @@ type DeviceStorage interface {
 	ClearDeviceCache()
 }
 
+// DiskAccess is macOS's Full Disk Access for this app (desktop, Mac).
+// Without it macOS asks on this Mac's screen the first time an agent reads
+// a removable or network disk, the Desktop, Documents or Downloads, and the
+// agent stands still until someone clicks.
+type DiskAccess interface {
+	// NeedsDiskAccess: this is a Mac that has not given it.
+	NeedsDiskAccess() bool
+	// OpenDiskAccess opens the system's settings where it is given.
+	OpenDiskAccess() error
+}
+
 // DeviceUse is DeviceStorage's sizes, in bytes.
 type DeviceUse struct {
 	Workspaces int64 // the kept workspaces

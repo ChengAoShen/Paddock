@@ -327,7 +327,7 @@ func (c *Conv) apply(e AgentdEvent, attachmentURL func(hash string) string) {
 			c.busy = false
 		}
 		if s.Status == "stopped" || s.Status == "exited" || s.Status == "error" {
-			c.queue, c.paused = nil, false // what waited is gone with the agent
+			c.queue, c.paused = nil, false // what waited is gone with the agent; what a failed start keeps is told after
 			c.endTurnTools()
 			c.signIn, c.allow = nil, nil
 			c.tasksGone(e.Time)
@@ -512,7 +512,11 @@ func (c *Conv) apply(e AgentdEvent, attachmentURL func(hash string) string) {
 			} else if m.Detail != "" {
 				text += " · " + m.Detail
 			}
-			c.note(e.Time, text, Note{Kind: m.Note, Severity: "info", Title: m.Message, Detail: m.Detail})
+			sev := "info"
+			if m.Note == "slow_start" { // agentd kept.go: something to do
+				sev = "warning"
+			}
+			c.note(e.Time, text, Note{Kind: m.Note, Severity: sev, Title: m.Message, Detail: m.Detail})
 			break
 		}
 		if e.Kind == "notice" && c.agentReview(e.Time, e.Data) { // review.go

@@ -2,6 +2,28 @@
 
 Paddock 每个版本的变化，最新的在前。更新说明只有英文。下载见 [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases)。
 
+## 0.0.30 {#v0-0-30}
+
+*2026-12-27*
+
+0.0.30 fixes several things that went wrong under a finger on the phone, and makes working from afar more dependable.
+
+### Phone {#v0-0-30-phone}
+
+- A long draft scrolls under your finger instead of selecting text.
+- The attach menu stays open after you tap +, instead of closing at once.
+- Selecting text or swiping sideways no longer leaves the page. A swipe from the left edge of the screen still goes back.
+
+### Working from afar {#v0-0-30-working-from-afar}
+
+- When an agent takes long to start on a Mac, the conversation says that a system prompt may be waiting on that Mac's screen.
+- What you sent while a start failed is kept above the message box and is sent when the conversation starts again. You can remove it first.
+- Devices › Phones opens the Mac's Full Disk Access settings, so that prompts do not hold agents while you are away.
+
+### Conversations {#v0-0-30-conversations}
+
+- The line an agent's tools add about an image it looked at is no longer taken for a message of yours.
+
 ## 0.0.29 {#v0-0-29}
 
 *2026-12-25*
