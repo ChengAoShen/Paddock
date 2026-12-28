@@ -336,9 +336,9 @@ func TestFocusedColumnAlwaysInView(t *testing.T) {
 	colInView(t, tt, cs)
 }
 
-// Columns of leads say whose team each is, once: in the task line under
-// the name (a real row read "Lead" four times), not in the name as well.
-func TestColumnHeadersNameTheTeam(t *testing.T) {
+// Columns of leads say their project over the name; the line of a task is
+// kept, empty, and no first message stands in it.
+func TestColumnHeadersNameTheProject(t *testing.T) {
 	a, tt := colApp(t, "/session/a-docs")
 	nui.OpenBeside(a, "a-lead")
 	frames(tt, 5)
@@ -348,15 +348,14 @@ func TestColumnHeadersNameTheTeam(t *testing.T) {
 			head = append(head, x.Name)
 		}
 	}
-	for _, title := range []string{"Document the pool's quota windows", "Passkey sign-in for the web app"} {
-		n := 0
-		for _, x := range head {
-			if strings.Contains(x, title[:7]) {
-				n++
-			}
+	for _, project := range []string{"Research", "Paddock"} {
+		if !slices.Contains(head, project) {
+			t.Errorf("no %q in the columns' headers: %q", project, head)
 		}
-		if n != 1 {
-			t.Errorf("%q %d times in the columns' headers: %q", title, n, head)
+	}
+	for _, title := range []string{"Document", "Passkey"} {
+		if slices.ContainsFunc(head, func(x string) bool { return strings.Contains(x, title) }) {
+			t.Errorf("%q in the columns' headers: %q", title, head)
 		}
 	}
 }

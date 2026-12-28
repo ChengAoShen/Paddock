@@ -159,6 +159,11 @@ func TestExtensionE2E(t *testing.T) {
 	A.call("browser_navigate", page("/heavy"), "heavy")
 	A.call("browser_snapshot", map[string]any{}, "end")
 
+	// It says its version as it connects.
+	if x, _ := b.lastExt(); x.Version != ExtVersion() || !strings.HasPrefix(x.Origin, "chrome-extension://") {
+		t.Fatalf("the extension said %+v of itself", x)
+	}
+
 	// Names of the groups, as Chrome has them.
 	eb.mu.Lock()
 	owners := map[string]int{}

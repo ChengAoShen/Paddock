@@ -54,6 +54,7 @@ type ExtBridge struct {
 	lastDemand time.Time     // the agents' last command (extwake.go)
 	wantUntil  time.Time     // an agent's tool call waits for the extension until then
 	connCh     chan struct{} // closed when the extension connects (GET /ext/want waits on it)
+	extOrigin  string        // the connected extension's chrome-extension:// address
 	checkins   atomic.Int64  // GET /ext/checkin answered
 	now        func() time.Time
 	demand     chan struct{} // wakes keepAlive
@@ -83,6 +84,7 @@ type extMsg struct {
 	Owner   string  `json:"owner,omitempty"`
 	Group   string  `json:"group,omitempty"`
 	Ordered bool    `json:"ordered,omitempty"`
+	Version string  `json:"version,omitempty"` // the extension's, in its hello
 	OK      bool    `json:"ok,omitempty"`
 	X       float64 `json:"x,omitempty"`
 	Y       float64 `json:"y,omitempty"`
@@ -235,6 +237,7 @@ func (eb *ExtBridge) handleExtWS(w http.ResponseWriter, r *http.Request) {
 	eb.mu.Lock()
 	prev := eb.extConn
 	eb.extConn, eb.ordered = conn, false
+	eb.extOrigin = r.Header.Get("Origin")
 	close(eb.connCh)
 	eb.connCh = make(chan struct{})
 	eb.wantUntil = time.Time{} // the agent that waited has it now
@@ -293,7 +296,9 @@ func (eb *ExtBridge) onExtMsg(ctx context.Context, msg extMsg) {
 	case "hello":
 		eb.mu.Lock()
 		eb.ordered = msg.Ordered
+		origin := eb.extOrigin
 		eb.mu.Unlock()
+		eb.b.noteExt(msg.Version, origin)
 	case "tabs":
 		eb.mu.Lock()
 		eb.learnOwners(msg.Tabs)

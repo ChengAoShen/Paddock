@@ -167,6 +167,7 @@ func (p *page) hasExtension() bool {
 // button that is "Connected" once it is, and its manual steps folded
 // under Details.
 func (p *page) extensionCard() {
+	ext, _ := p.hb.(client.BrowserExtensionAPI)
 	k := nui.Tok()
 	st := p.st.Get
 	kit.Card().Style(s.Margin(12, 0, 0, 0), s.Gap(8)).Children(func() {
@@ -178,9 +179,22 @@ func (p *page) extensionCard() {
 					Tooltip(nui.T("Reuses your everyday Chrome logins. Agents only work in Paddock's tab groups, one for each conversation."))
 			})
 			ui.Row().Style(s.Gap(8), s.AlignSelf(s.Center), s.Align(s.Center)).Children(func() {
-				ui.Show(func() bool { return st().extConnected }, func() {
+				ui.Show(func() bool { return st().canUpdate() }, func() {
+					nui.Pill(nui.T("Update available"), nui.ToneWarn).Style(s.NoShrink(true))
+					nui.Btn(nui.T("Update"), "", nui.BtnDefault, nui.BtnSm).Label(nui.T("Update the Chrome extension")).Disabled(p.off).OnClick(func() {
+						p.act(func(ctx context.Context) error {
+							_, err := ext.InstallBrowserExtension(ctx)
+							return err
+						}, func(ctx context.Context, b *client.LocalBrowser) error {
+							_, err := b.LaunchForExtensionInstall(ctx)
+							return err
+						})
+					})
+				})
+				ui.Show(func() bool { return st().extConnected && !st().canUpdate() }, func() {
 					ui.DynamicOn(func() int { return st().extTabs }, func(n int) { pill{nui.T("Connected · {0} tabs in group", n), nui.ToneOK}.draw() })
-				}, func() {
+				})
+				ui.Show(func() bool { return !st().extConnected && !st().canUpdate() }, func() {
 					// Its worker sleeps while nobody needs it, and connects
 					// when an agent asks: it checks in every minute
 					// (extwake.go).
@@ -202,6 +216,10 @@ func (p *page) extensionCard() {
 					})
 				})
 			})
+		})
+		// Chrome reads the new files only when told to.
+		ui.Show(func() bool { return st().canUpdate() }, func() {
+			nui.Faint(nui.T("Update opens chrome://extensions. Press ↻ on Paddock's card there."))
 		})
 		p.more()
 	})

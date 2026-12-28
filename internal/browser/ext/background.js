@@ -490,7 +490,7 @@ function checkinUrl() {
     const u = new URL(bridgeConfig.bridgeUrl);
     u.protocol = u.protocol === 'wss:' ? 'https:' : 'http:';
     u.pathname = '/ext/checkin';
-    u.search = '?token=' + encodeURIComponent(bridgeConfig.token);
+    u.search = '?token=' + encodeURIComponent(bridgeConfig.token) + '&v=' + chrome.runtime.getManifest().version;
     return u.toString();
   } catch (_) {
     return '';
@@ -551,7 +551,7 @@ async function connectBridge(force) {
     opened = true;
     connected = true;
     setRetry(0, 0);
-    sendBridge({ type: 'hello', ordered: true });
+    sendBridge({ type: 'hello', ordered: true, version: chrome.runtime.getManifest().version });
     pushTabsSnapshot();
     notifyAllGroupTabs();
   };

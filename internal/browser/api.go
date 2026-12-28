@@ -62,11 +62,14 @@ type Status struct {
 	ExtensionPaired bool `json:"extension_paired,omitempty"`
 	// ExtensionSilent: paired, and not heard from for minutes: removed or
 	// turned off, or Chrome is closed.
-	ExtensionSilent bool      `json:"extension_silent,omitempty"`
-	ExtensionDir    string    `json:"extension_dir,omitempty"`
-	ExtensionTabs   int       `json:"extension_tabs,omitempty"`
-	Profile         string    `json:"profile"`
-	Tabs            []TabInfo `json:"tabs"`
+	ExtensionSilent bool `json:"extension_silent,omitempty"`
+	// ExtensionOutdated: Chrome runs another version than the one in
+	// ExtensionDir; its reload button loads that (extversion.go).
+	ExtensionOutdated bool      `json:"extension_outdated,omitempty"`
+	ExtensionDir      string    `json:"extension_dir,omitempty"`
+	ExtensionTabs     int       `json:"extension_tabs,omitempty"`
+	Profile           string    `json:"profile"`
+	Tabs              []TabInfo `json:"tabs"`
 }
 
 // TabInfo is an open page of the browser.
@@ -181,16 +184,17 @@ func (a *API) every() time.Duration {
 func (a *API) Status(ctx context.Context) Status {
 	b := a.Browser()
 	st := Status{
-		Agents:          b.Settings.AgentsOn(),
-		ControlOverlay:  b.Settings.OverlayOn(),
-		HumanLike:       b.Settings.HumanLikeOn(),
-		Stopped:         b.Stopped(),
-		Mode:            b.Settings.EffectiveMode(),
-		ExtensionDir:    b.ExtensionDir(),
-		ExtensionPaired: b.ExtPaired(),
-		Profile:         b.Profile(),
-		NoDisplay:       NoDisplay(),
-		Tabs:            []TabInfo{},
+		Agents:            b.Settings.AgentsOn(),
+		ControlOverlay:    b.Settings.OverlayOn(),
+		HumanLike:         b.Settings.HumanLikeOn(),
+		Stopped:           b.Stopped(),
+		Mode:              b.Settings.EffectiveMode(),
+		ExtensionDir:      b.ExtensionDir(),
+		ExtensionPaired:   b.ExtPaired(),
+		ExtensionOutdated: b.ExtOutdated(),
+		Profile:           b.Profile(),
+		NoDisplay:         NoDisplay(),
+		Tabs:              []TabInfo{},
 	}
 	if st.Mode == ModeExtension {
 		if eb := a.ensureExtBridge(b); eb != nil {

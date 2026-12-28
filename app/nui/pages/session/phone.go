@@ -1,7 +1,6 @@
 package session
 
 import (
-	"cmp"
 	"fmt"
 	"reflect"
 	"strings"
@@ -92,14 +91,14 @@ func (cv *convo) title() string {
 // phoneInfo is the line under the bar: how it is, its task, the context's
 // use once it is nearly full, and its changes.
 func (cv *convo) phoneInfo() {
-	k, p := nui.Tok(), cv.p
+	k := nui.Tok()
 	ui.Row().Style(s.Height(nui.PhoneTap), s.Padding(0, 16), s.Gap(8), s.NoShrink(true), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(k.Hairline)).Children(func() {
 		cv.statePill()
-		task := nui.Pick(p, func(w *client.Workspace) string {
+		task := ui.NewMemo(func() string {
 			if cv.kind == kindSecretary {
 				return "" // the bar has said its name
 			}
-			return strings.Join(strings.Fields(cmp.Or(cv.d().Task.Title, taskText(cv.d(), w))), " ")
+			return strings.Join(strings.Fields(taskText(cv.d())), " ")
 		})
 		kit.PhoneLine(task).Style(s.Grow(1), s.Basis(0))
 		ui.Show(func() bool { return windowUsed(cv.ag.Get()) >= 80 }, func() {

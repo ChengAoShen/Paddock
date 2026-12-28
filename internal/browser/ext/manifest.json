@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Paddock",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "description": "Let your Paddock agents work in tab groups of your own Chrome, one for each conversation, with a glowing border and an instant Stop button.",
   "icons": {
     "16": "icons/icon16.png",
