@@ -1,6 +1,7 @@
 package newmenu
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"reflect"
@@ -207,7 +208,7 @@ func plan(a *nui.App, w *client.Workspace, dir string, lead client.Member, promp
 		if members = templateMembers(p, w, lead); len(members) > 1 {
 			tmpl = kLeadWorkers
 		}
-		lead.Name = members[0].Name
+		lead.Name = cmp.Or(lead.Name, members[0].Name)
 		members[0], advised = lead, p.Advisor
 		if prompt != "" {
 			prompt += p.duties()

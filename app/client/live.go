@@ -1020,6 +1020,7 @@ func (l *Live) Workspace(ctx context.Context) (*Workspace, error) {
 	if tl.err == nil && aerr == nil {
 		l.applyTeams(w, tl, sessions, byID)
 	}
+	NameLeads(w)
 	w.Projects = ListedProjects(w)
 	agentOf := map[string]Agent{}
 	for _, a := range w.Agents {

@@ -365,7 +365,7 @@ func runOf(p *nui.Page, w *client.Workspace, t client.TaskSummary) runVM {
 		v.worked = nui.T("worked {0}", nui.DurationText(time.Since(t.Since).Seconds()))
 	}
 	if lead, ok := agentByID(w, t.Lead); ok {
-		v.icon, v.name, v.step = lead.Icon, cmp.Or(lead.Name, nui.T("Lead")), cmp.Or(client.StepOf(lead), lead.Activity, t.Step)
+		v.icon, v.name, v.step = lead.Icon, nui.RoleName(lead), cmp.Or(client.StepOf(lead), lead.Activity, t.Step)
 	}
 	if len(t.Needs) > 0 {
 		v.needs = t.Needs[0].Agent + " " + t.Needs[0].Text
@@ -374,7 +374,7 @@ func runOf(p *nui.Page, w *client.Workspace, t client.TaskSummary) runVM {
 		}
 	}
 	for _, a := range client.TeamOf(w, t.Task.ID) {
-		v.team = append(v.team, runMember{a.ID, a.Icon, a.Name, p.App.MarkOf(a)})
+		v.team = append(v.team, runMember{a.ID, a.Icon, nui.RoleName(a), p.App.MarkOf(a)})
 	}
 	return v
 }
@@ -417,7 +417,7 @@ func runningWidget(p *nui.Page, _ *client.Workspace, ww, hh int) {
 						tone = nui.ToneWarn
 					}
 					nui.Dot(nui.ToneDot(tone), 7)
-					ui.Text(v.title).Style(nameLook, style.Shrink(1), style.MinWidth(0))
+					ui.Text(cmp.Or(v.name, v.title)).Style(nameLook, style.Shrink(1), style.MinWidth(0))
 				})
 			})
 		default:
@@ -448,7 +448,7 @@ func phoneRunning(p *nui.Page, hh int) {
 				continue
 			}
 			line, waits := teamLine(t, needs)
-			r := row{teamRow: teamRow{id: t.Task.ID, lead: t.Lead.ID, title: cmp.Or(t.Task.Title, nui.RoleName(t.Lead)), line: line, waits: waits}}
+			r := row{teamRow: teamRow{id: t.Task.ID, lead: t.Lead.ID, title: nui.RoleName(t.Lead), line: line, waits: waits}}
 			for _, a := range append([]client.Agent{t.Lead}, t.Members...) {
 				if len(r.team) < 5 {
 					r.team = append(r.team, runMember{id: a.ID, icon: a.Icon, name: a.ProgramName})

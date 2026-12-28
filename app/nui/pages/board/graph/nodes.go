@@ -176,9 +176,6 @@ func (g *gview) cardVM(n Node) cardVM {
 	v.name = CardName(*a)
 	if sub {
 		v.name = clipName(a.Name)
-	} else if gr := g.s.lay.Get().GroupByKey["t:"+a.TaskID]; gr != nil && gr.Solo && gr.Title != "" && a.Role != client.RoleAdvisor {
-		// The card is the tree: it carries the task's title, not "Lead".
-		v.name = gr.Title
 	}
 	v.line = modelLine(a, w, true)
 	if n.Kind == KindAdvisor {

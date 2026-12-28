@@ -23,7 +23,7 @@ func TestHandedOffIsNoConversationOfItsOwn(t *testing.T) {
 	if tt.HasText("Resume") || tt.HasText("Handed off to Claude Code") {
 		t.Errorf("the handed-off conversation has a card: %q", tt.Texts())
 	}
-	if !tt.HasText("Document the pool's quota windows") {
+	if !tt.HasText("Docs") {
 		t.Fatalf("the conversation that took over has no card: %q", tt.Texts())
 	}
 	w := a.Workspace()

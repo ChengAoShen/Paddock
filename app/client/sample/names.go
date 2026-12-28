@@ -24,6 +24,7 @@ var mockNames = map[string][3]string{
 	"a-pv-agy":    {"定价页 B", "delegate", "Make variant B of the pricing page: a comparison table first."},
 	"a-pv-kimi":   {"定价页 C", "delegate", "Make variant C of the pricing page: plans as cards with an FAQ."},
 	"a-flaky":     {"修复测试", "auto", "Fix the flaky quota polling test."},
+	"a-docs":      {"文档", "auto", "Document the pool's quota windows."},
 	"a-ci":        {"迁移 CI", "auto", "Move CI to arm64 runners."},
 	"a-lead-solo": {"单人对照", "user", "Do it without splitting: one agent, handlers and form together, then compare with the team's branch."},
 }
@@ -144,6 +145,12 @@ func (m *Mock) nameAgentsLocked() {
 	}
 	if changed {
 		m.syncSubNamesLocked()
+	}
+	client.NameLeads(ws) // as a Hub's (leadnames.go)
+	for i := range ws.Agents {
+		if d := m.st.sessions[ws.Agents[i].ID]; d != nil && ws.Agents[i].Role == client.RoleLead {
+			d.Agent.Name = ws.Agents[i].Name
+		}
 	}
 	m.splitsLocked() // the sample's splits (split.go) mark their split edges
 }

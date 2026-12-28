@@ -83,7 +83,7 @@ func teamCards(w *client.Workspace, projects []string) []teamsCard {
 		c := teamsCard{id: pr.ID, name: pr.Name, mark: pr.Mark}
 		for _, t := range pr.Teams {
 			line, waits := teamLine(t, needs)
-			c.rows = append(c.rows, teamRow{t.Task.ID, t.Lead.ID, cmp.Or(t.Task.Title, nui.RoleName(t.Lead)), line, t.Lead.Icon, t.Lead.ProgramName, waits, 1 + len(t.Members)})
+			c.rows = append(c.rows, teamRow{t.Task.ID, t.Lead.ID, nui.RoleName(t.Lead), line, t.Lead.Icon, t.Lead.ProgramName, waits, 1 + len(t.Members)})
 		}
 		out = append(out, c)
 	}

@@ -117,7 +117,7 @@ func ParentOf(w *client.Workspace, id string) (client.Agent, bool) {
 // there is no conversation to open.
 func AddUnder(a *nui.App, parent string, m client.Member, task string, then func(id string, err error)) {
 	in := client.AddAgentInput{Program: m.Program, Model: m.Model, Mode: m.Mode, Effort: m.Effort,
-		Device: m.Device, Task: strings.TrimSpace(task), Parent: parent}
+		Device: m.Device, Name: m.Name, Task: strings.TrimSpace(task), Parent: parent}
 	var id string
 	a.DoErr(func(ctx context.Context, s client.Source) error {
 		err := client.ErrUnsupported

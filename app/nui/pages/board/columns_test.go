@@ -94,17 +94,6 @@ func TestSidebarOpensAttentionQueue(t *testing.T) {
 	nuitest.Want(t, tt, "Allow once")
 }
 
-// A timeline row names a team's lead after the team, and keeps a named agent's name.
-func TestTimelineRowName(t *testing.T) {
-	w := &client.Workspace{Tasks: []client.Task{{ID: "t1", Title: "conv 7"}}}
-	if n := rowName(w, client.Agent{Name: "lead", Role: client.RoleLead, TaskID: "t1"}); n != "conv 7" {
-		t.Errorf("lead: %q", n)
-	}
-	if n := rowName(w, client.Agent{Name: "calc", Role: client.Role("worker"), TaskID: "t1"}); n != "calc" {
-		t.Errorf("worker: %q", n)
-	}
-}
-
 // The Finished header counts every finished task, with today's beneath,
 // whatever the clock says (a task that ended yesterday is counted, not today).
 func TestFinishedCountsAllAndToday(t *testing.T) {
@@ -161,7 +150,7 @@ func TestColumnCardsTaskLineAndDeliverables(t *testing.T) {
 // makes nothing anew.
 func TestColumnsKeepOverRefresh(t *testing.T) {
 	a, _, tt := boardAppAt(t, "en", "/board?view=columns", 1440)
-	if err := tt.RightClick("Passkey sign-in for the web app"); err != nil {
+	if err := tt.RightClick("Coordinator"); err != nil {
 		t.Fatal(err)
 	}
 	nuitest.Settle(tt)

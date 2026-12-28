@@ -20,17 +20,17 @@ func TestManualOrderInTheOtherViews(t *testing.T) {
 	for _, view := range []string{"columns", "timeline"} {
 		a, m, tt := boardAppAt(t, "en", "/board?view="+view, 1440)
 		w := workspace(t, m)
-		ids := map[string]string{}
+		ids, names := map[string]string{}, map[string]string{passkey: "Coordinator", pricing: "Pricing pick"} // a team goes by its lead's name
 		project := ""
 		for _, x := range w.Tasks {
 			if x.Title == passkey || x.Title == pricing {
-				ids[x.Title], project = "t:"+x.ID, "p:"+x.ProjectID
+				ids[names[x.Title]], project = "t:"+x.ID, "p:"+x.ProjectID
 			}
 		}
 		if len(ids) != 2 {
 			t.Fatalf("the sample's tasks: %v", ids)
 		}
-		for _, order := range [][2]string{{passkey, pricing}, {pricing, passkey}} {
+		for _, order := range [][2]string{{names[passkey], names[pricing]}, {names[pricing], names[passkey]}} {
 			graph.SetPrefs(a, func(p *graph.Prefs) {
 				p.Sort = graph.SortManual
 				p.Manual[graph.ByProject] = &graph.Arranged{Cols: [][]string{{project}}, Rows: map[string][][]string{project: {{ids[order[0]], ids[order[1]]}}}}

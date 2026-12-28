@@ -20,6 +20,12 @@ func newMenuAsks(t *testing.T) func() *nui.NewAt {
 	return func() *nui.NewAt { at := got; got = nil; return at }
 }
 
+// near: the same place, but for how a float is rounded.
+func near(a, b ui.Rect) bool {
+	d := func(x, y float32) bool { return x-y < .01 && y-x < .01 }
+	return d(a.X, b.X) && d(a.Y, b.Y) && d(a.W, b.W) && d(a.H, b.H)
+}
+
 func center(r ui.Rect) ui.Point { return ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2} }
 
 // "Add an agent" gives the menu the place of the button pressed: a row's
@@ -29,7 +35,7 @@ func TestAddAgentOpensAtItsButton(t *testing.T) {
 	a, _ := newApp(t, "/settings")
 	tt := window(t, a, 1440, 900)
 	settle(tt)
-	row, ok := tt.Find("Passkey sign-in for the web app")
+	row, ok := tt.Find("Coordinator")
 	if !ok {
 		t.Fatal("no row")
 	}
@@ -100,7 +106,7 @@ func TestCrumbAddAgentOpensAtTheCrumb(t *testing.T) {
 	}
 	tt.ClickAt(center(item))
 	settle(tt)
-	if at := asked(); at == nil || at.Parent != "a-backend" || at.Anchor != crumb {
+	if at := asked(); at == nil || at.Parent != "a-backend" || !near(at.Anchor, crumb) {
 		t.Fatalf("the path's part at %v asked for %+v", crumb, at)
 	}
 }

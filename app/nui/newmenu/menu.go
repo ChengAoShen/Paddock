@@ -22,6 +22,7 @@ package newmenu
 
 import (
 	"path/filepath"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -74,6 +75,7 @@ type menu struct {
 	query  *ui.Signal[string] // the Graph's list
 	proj   *ui.Signal[string] // the task's project, its folder
 	prompt *ui.Signal[string] // what to do
+	called *ui.Signal[string] // the agent's name, "" none given
 	member *ui.Signal[client.Member]
 	x      *moreForm // how, and More (more.go)
 	np     *newProject
@@ -104,7 +106,7 @@ func newMenu(p *nui.Page, at nui.NewAt, h Hooks, done func()) *menu {
 		a, _ := ParentOf(w, at.Parent)
 		member = DefaultMember(w, a.Program)
 	}
-	m.member = ui.NewSignal(member)
+	m.member, m.called = ui.NewSignal(member), ui.NewSignal("")
 	m.busy, m.err = ui.NewSignal(false), ui.NewSignal("")
 	m.np, m.x = newNewProject(p, m.useProject), newMoreForm(p.App)
 	m.rename, m.name = ui.NewSignal(""), ui.NewSignal("")
@@ -227,7 +229,11 @@ func (m *menu) body() {
 		ui.Show(func() bool { return !m.only.Get() }, func() { kit.SegmentedFull(m.pane.Get, m.tabs(), m.open) })
 	}
 	ui.DynamicOn(m.pane.Get, func(pane string) {
-		ui.Column().Style(s.Gap(6), s.MinWidth(0)).Children(func() {
+		gap := float32(6)
+		if m.p.Phone && pane == paneUnder {
+			gap = 5 // Start stays over the keyboard of the smallest phone
+		}
+		ui.Column().Style(s.Gap(gap), s.MinWidth(0)).Children(func() {
 			switch pane {
 			case paneUnder:
 				m.underPane()
@@ -285,7 +291,7 @@ func (m *menu) useProject(dir string) {
 // error. A Start again after one that failed part way (its goal not set)
 // goes on with the conversation that one made, not a second.
 func (m *menu) startConv(then func(id string, err error)) {
-	l, err := plan(m.p.App, m.p.Workspace(), m.proj.Peek(), m.member.Peek(), m.prompt.Peek(), m.x.get())
+	l, err := plan(m.p.App, m.p.Workspace(), m.proj.Peek(), m.agent(), m.prompt.Peek(), m.x.get())
 	if err != nil {
 		m.err.Set(nui.ErrText(err))
 		return
@@ -296,6 +302,13 @@ func (m *menu) startConv(then func(id string, err error)) {
 	l.Start(m.p.App, then)
 }
 
+// agent is the form's agent, by the name typed.
+func (m *menu) agent() client.Member {
+	a := m.member.Peek()
+	a.Name = strings.TrimSpace(m.called.Peek())
+	return a
+}
+
 func (m *menu) startUnder() {
 	parent := m.at.Parent
 	if a, ok := ParentOf(m.p.Workspace(), parent); ok {
@@ -303,7 +316,7 @@ func (m *menu) startUnder() {
 	}
 	m.busy.Set(true)
 	m.err.Set("")
-	AddUnder(m.p.App, parent, m.member.Peek(), m.prompt.Peek(), m.started)
+	AddUnder(m.p.App, parent, m.agent(), m.prompt.Peek(), m.started)
 }
 
 // started ends a start: the conversation opens; an error stays in the form.

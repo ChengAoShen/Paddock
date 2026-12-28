@@ -166,6 +166,7 @@ type memberVM struct {
 // cardVM is what a task's card says.
 type cardVM struct {
 	s                    client.TaskSummary
+	name                 string // its team's (nui.TeamName)
 	project, time, task  string
 	step, facts          string
 	word                 string // how it ended
@@ -179,7 +180,7 @@ const shownMembers = 8
 
 func cardOf(p *nui.Page, w *client.Workspace, s client.TaskSummary) cardVM {
 	now := time.Now()
-	v := cardVM{s: s, project: projectName(w, s.Task.ProjectID), time: cardTime(s, now), task: TaskText(w, s)}
+	v := cardVM{s: s, name: nui.TeamName(w, s.Task.ID), project: projectName(w, s.Task.ProjectID), time: cardTime(s, now), task: TaskText(w, s)}
 	if v.task == "" {
 		v.task = "—"
 	}
@@ -221,12 +222,12 @@ func cardOf(p *nui.Page, w *client.Workspace, s client.TaskSummary) cardVM {
 	return v
 }
 
-// taskCard is one task's card: its project, title, what it needs or
+// taskCard is one task's card: its project, name, what it needs or
 // does, and its members.
 func taskCard(p *nui.Page, id string, v *ui.Memo[cardVM]) {
 	k := nui.Tok()
 	small := style.Of(style.FontSize(nui.FSXs), style.TextColor(k.Text2))
-	title := func() string { return v.Get().s.Task.Title }
+	title := func() string { return v.Get().name }
 	card := kit.Card().Style(style.Padding(10, 12), style.Gap(6), style.Cursor(style.CursorPointer), style.Hover(style.Shadow(style.BoxShadow{Spread: 3, Color: k.AccentGlow}))).Label(title)
 	nui.ContextMenu(card, func(m *nui.Menu) { // right-click: the sidebar's menu
 		w := p.Workspace()

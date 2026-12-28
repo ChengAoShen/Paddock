@@ -74,13 +74,10 @@ func (n TreeNode) up() string {
 // Root tells whether the node is a tree's root.
 func (n TreeNode) Root() bool { return n.up() == "" }
 
-// NodeLabel names a node as the trees do: its tree's title at a root,
-// else its name.
+// NodeLabel names a node as the trees do: its name, never its task's
+// title.
 func NodeLabel(n TreeNode) string {
-	if n.Root() && n.Title != "" {
-		return n.Title
-	}
-	return n.Name
+	return RoleName(client.Agent{ID: n.ID, Name: n.Name, Role: n.Role})
 }
 
 // subtree is id and the ids of every agent under it.

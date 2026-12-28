@@ -218,7 +218,7 @@
     {
       "id": "s-done",
       "task_id": "s-done",
-      "name": "Lead",
+      "name": "Lead 2",
       "role": "lead",
       "program": "claude",
       "program_name": "Claude Code",
@@ -259,7 +259,7 @@
     {
       "id": "s-asleep",
       "task_id": "s-asleep",
-      "name": "Lead",
+      "name": "Lead 3",
       "role": "lead",
       "program": "claude",
       "program_name": "Claude Code",
@@ -280,7 +280,7 @@
     {
       "id": "s-err",
       "task_id": "s-err",
-      "name": "Lead",
+      "name": "Lead 2",
       "role": "lead",
       "program": "codex",
       "program_name": "Codex",
@@ -302,7 +302,7 @@
     {
       "id": "s-exit",
       "task_id": "s-exit",
-      "name": "Lead",
+      "name": "Lead 3",
       "role": "lead",
       "program": "codex",
       "program_name": "Codex",
@@ -323,7 +323,7 @@
     {
       "id": "s-bg",
       "task_id": "s-bg",
-      "name": "Lead",
+      "name": "Lead 4",
       "role": "lead",
       "program": "claude",
       "program_name": "Claude Code",
@@ -344,7 +344,7 @@
     {
       "id": "s-out",
       "task_id": "s-out",
-      "name": "Lead",
+      "name": "Lead 5",
       "role": "lead",
       "program": "claude",
       "program_name": "Claude Code",

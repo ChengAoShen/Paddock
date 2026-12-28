@@ -103,7 +103,7 @@ func TestSidebarHasTheTeam(t *testing.T) {
 	a, m := newApp(t, "/session/a-backend", false)
 	tt := window(t, a.View, 1440, 900)
 	tt.Frame()
-	for _, s := range []string{"Passkey sign-in for the web app", "Test runner", "Backend", "Sign-in page", "Security review", "⑂ Solo baseline"} {
+	for _, s := range []string{"Coordinator", "Test runner", "Backend", "Sign-in page", "Security review", "⑂ Solo baseline"} {
 		if r, ok := navRow(tt, s); !ok {
 			t.Errorf("no %q in the sidebar: %v %v", s, r, ok)
 		}

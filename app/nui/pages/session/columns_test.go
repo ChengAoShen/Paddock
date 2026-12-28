@@ -307,7 +307,7 @@ func TestFocusedColumnAlwaysInView(t *testing.T) {
 	// not open replaces it, and it comes into view.
 	cs.scroll.ScrollTo(0, 0)
 	frames(tt, 5)
-	r := navRowAt(t, tt, "Fix the flaky quota polling test")
+	r := navRowAt(t, tt, "Fix the test")
 	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	colInView(t, tt, cs)
 	if got := cs.ids.Peek()[cs.focus]; got != "a-flaky" {

@@ -325,13 +325,13 @@ func RoleName(ag client.Agent) string {
 		// the Hub names it in English: the pages say it in their language
 		return T("Secretary Bot")
 	}
-	// The Hub names a lead in the app's language (负责人; 主控 before
-	// 0.0.23) and the pages show it as it is; only an old team's English
-	// "lead" is still said here.
+	// The Hub names a lead in the app's language and the pages show it as
+	// it is; only an old team's "lead", or 主控 (before 0.0.23), is said
+	// here.
 	if ag.Role == client.RoleHistory && (ag.Name == "负责人" || ag.Name == "主控") {
 		return T("Earlier lead")
 	}
-	if ag.Name == "" || strings.EqualFold(ag.Name, "lead") {
+	if ag.Name == "" || strings.EqualFold(ag.Name, "lead") || ag.Role == client.RoleLead && ag.Name == "主控" {
 		if ag.Role == client.RoleHistory {
 			return T("Earlier lead") // hand-off history, not a second lead
 		}
@@ -389,16 +389,16 @@ func (a *App) crumbs(w *client.Workspace, rest string) []crumb {
 	} else {
 		cs = append(cs, crumb{label: T("Team board"), to: "/board"})
 	}
-	// A task named after its project (one made from a folder alone) is
-	// not said twice: "Downloads › Downloads › Lead".
-	if task != nil && (proj == nil || task.Title != proj.Name) {
+	name := RoleName(*ag)
+	// A member's team, by its lead's name; the lead is the team, not said
+	// twice.
+	if task != nil && task.Lead != ag.ID && TeamName(w, task.ID) != name {
 		to := "/board?task=" + task.ID
-		if task.Lead != "" && task.Lead != ag.ID {
+		if task.Lead != "" {
 			to = "/session/" + task.Lead
 		}
-		cs = append(cs, crumb{label: task.Title, to: to, list: "team", id: ag.ID})
+		cs = append(cs, crumb{label: TeamName(w, task.ID), to: to, list: "team", id: ag.ID})
 	}
-	name := RoleName(*ag)
 	if name == "" {
 		name = ag.ProgramName
 	}

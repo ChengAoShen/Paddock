@@ -239,6 +239,16 @@ func (a *App) sortTeams(roots []client.Agent, t *agentTree, need map[string]bool
 	})
 }
 
+// taskTitle is the title of task id: what its lead works on.
+func taskTitle(w *client.Workspace, id string) string {
+	for _, t := range w.Tasks {
+		if t.ID == id {
+			return t.Title
+		}
+	}
+	return ""
+}
+
 // treeBuild makes the rows of one project's agents.
 type treeBuild struct {
 	a    *App
@@ -262,7 +272,7 @@ func (b *treeBuild) agent(ag client.Agent, depth, level int, last bool, lines ui
 		return
 	}
 	if depth == 1 {
-		r.Name = teamName(w, ag)
+		r.Tip = taskTitle(w, ag.TaskID) // what it is about; its name says who
 	}
 	if ag.Origin != "" {
 		r.Name = "⑂ " + r.Name
@@ -604,7 +614,7 @@ func (a *App) treeRowView(r *ui.Store[treeRow]) {
 		}).OnClick(func() { a.openID(r.Peek().ID) })
 	case rowAgent:
 		menu := a.nodeMenuOf(id)
-		ContextMenu(row.Label(name), menu)
+		ContextMenu(row.Label(name).Tooltip(tip), menu)
 		a.hoverCard(row, id, treeCardPlace)
 		row.Children(func() {
 			twist()
