@@ -3,7 +3,6 @@ package board
 import (
 	"cmp"
 	"slices"
-	"strconv"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -14,15 +13,12 @@ import (
 	"paddock/app/nui/kit/approvals"
 )
 
-// The phone board's first view, Teams (SPEC §9): what needs the person,
-// three rows and the way to all of it, then every project's teams, a row
+// The phone board's first view, Teams (SPEC §9): how much needs the person
+// and the way to it, with what is dangerous told in full, then every project's teams, a row
 // each that says what it waits for or who does what.
 
-// needsShown is how many of what needs the person the board lists.
-const needsShown = 3
-
-// needsCard lists the first of what needs the person; nothing while there
-// is none.
+// needsCard is the way to what needs the person, and the dangerous
+// operations among it; nothing while there is none.
 func (b *boardView) needsCard() {
 	p := b.p
 	sheet := approvals.NewNeeds(p, nil)
@@ -35,8 +31,9 @@ func (b *boardView) needsCard() {
 				kit.PhoneLine(nui.T("All"))
 				kit.PhoneMore()
 			})
-			ui.For(func() []client.AttentionItem { l := sheet.List(); return l[:min(len(l), needsShown)] },
-				needKey, func(it client.AttentionItem) { approvals.NeedRow(p, it, sheet.Open) })
+			ui.For(func() []client.AttentionItem {
+				return slices.DeleteFunc(slices.Clone(sheet.List()), func(it client.AttentionItem) bool { return !it.HighRisk })
+			}, needKey, func(it client.AttentionItem) { approvals.NeedRow(p, it, sheet.Open) })
 		})
 	})
 }
@@ -64,7 +61,6 @@ type teamRow struct {
 	id, lead, title, line string
 	icon, program         string
 	waits                 bool
-	n                     int // its members, the lead too
 }
 
 type teamsCard struct {
@@ -83,7 +79,7 @@ func teamCards(w *client.Workspace, projects []string) []teamsCard {
 		c := teamsCard{id: pr.ID, name: pr.Name, mark: pr.Mark}
 		for _, t := range pr.Teams {
 			line, waits := teamLine(t, needs)
-			c.rows = append(c.rows, teamRow{t.Task.ID, t.Lead.ID, nui.RoleName(t.Lead), line, t.Lead.Icon, t.Lead.ProgramName, waits, 1 + len(t.Members)})
+			c.rows = append(c.rows, teamRow{t.Task.ID, t.Lead.ID, nui.RoleName(t.Lead), line, t.Lead.Icon, t.Lead.ProgramName, waits})
 		}
 		out = append(out, c)
 	}
@@ -188,13 +184,6 @@ func (b *boardView) teamRow(st *ui.Store[teamRow]) {
 					return k.OrangeFG
 				}
 				return k.Text2
-			})
-		})
-		n := st.Select(func(r *teamRow) int { return r.n })
-		ui.Show(func() bool { return n.Get() > 1 }, func() {
-			ui.Row().Style(s.Gap(3), s.Align(s.Center), s.NoShrink(true), s.TextColor(k.Text3)).Label(func() string { return nui.T("{0} members", n.Get()) }).Children(func() {
-				nui.Icon("people", 14)
-				kit.PhoneText(func() string { return strconv.Itoa(n.Get()) }, 12, k.Text3)
 			})
 		})
 		kit.PhoneMore()

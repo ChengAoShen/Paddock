@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"paddock/app/nui/nuitest"
 )
 
 // A consultation is one quiet line with the advisor's model, which opens
@@ -134,6 +136,7 @@ func TestAskTheAdvisor(t *testing.T) {
 	if slices.Contains(menuTexts(bt), "Ask the advisor…") {
 		t.Errorf("offered with no advisor: %q", menuTexts(bt))
 	}
+	nuitest.Click(t, bt, "Team")
 	if !slices.Contains(menuTexts(bt), "Add an advisor…") {
 		t.Errorf("no Add an advisor… in the ⋯ menu: %q", menuTexts(bt))
 	}

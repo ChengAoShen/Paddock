@@ -450,7 +450,6 @@ func init() {
 		"Background tasks":                                    "后台任务",
 		"{0} running in the background":                       "{0} 个在后台运行",
 		"Stop {0}":                                            "停止 {0}",
-		"Background tasks, all ended":                         "后台任务，均已结束",
 		"Tasks still running after the turn":                  "本轮结束后仍在运行的任务",
 		"Stop this task. The agent goes on.":                  "停止这个任务，Agent 继续工作",
 		"Background task finished: {0}":                       "后台任务已完成：{0}",

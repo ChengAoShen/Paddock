@@ -127,7 +127,11 @@ func (cv *convo) composerWork() {
 		}
 		return 6
 	}
-	box := ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.End), s.Width(0), s.MinWidth(least), s.Grow(1), s.Overflow(s.Clip)).Label(whole).Tooltip(whole)
+	box := ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.End), s.Width(0), s.MinWidth(least), s.Grow(1), s.Overflow(s.Clip)).Label(whole).Tooltip(whole).OnClick(func() {
+		if bgRuns(cv.d()) {
+			cv.bgOpen.Set(true)
+		}
+	})
 	size := box.Size()
 	wide := func(text string) float32 { return c.ShapeText(text, s.FontSize(nui.FSXs), 0).Width }
 	fit := func(now time.Time) string {

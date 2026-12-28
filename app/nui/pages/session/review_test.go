@@ -133,7 +133,7 @@ func TestReviewButtonsAndRule(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	nuitest.Settle(tt)
 	d := detail(t, m, "a-backend")
-	menu(t, tt, "More", "Add a review…")
+	menu(t, tt, "More", "Team", "Add a review…")
 	if !tt.HasText("Add a review") || tt.HasText("Itself") || !tt.HasText("rounds, then it stops and says so") {
 		t.Fatalf("the rule's sheet: %q", tt.Texts())
 	}
@@ -154,7 +154,7 @@ func TestReviewButtonsAndRule(t *testing.T) {
 	if !on || !strings.HasPrefix(label, "Reviewed by ") {
 		t.Fatalf("the ⋯ line %q", label)
 	}
-	if err := tt.Click(label); err != nil {
+	if err := clickAll(tt, "Team", label); err != nil {
 		t.Fatalf("%v; menu %q", err, tt.Texts())
 	}
 	tt.Frame()

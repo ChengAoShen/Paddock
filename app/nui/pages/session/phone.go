@@ -125,12 +125,11 @@ func (cv *convo) phoneInfo() {
 // the conversation's menu.
 func (cv *convo) phoneMenu(m *nui.Menu) {
 	d := cv.d()
-	m.Group(nui.T("View"))
 	if !cv.bare() {
 		m.Item(nui.T("Side question")).Icon("bubble").OnClick(func() { openSide(cv.st) })
 	}
-	if n := len(d.Tasks); n > 0 {
-		m.Item(nui.T("Background") + fmt.Sprintf(" · %d", n)).Icon("terminal").OnClick(func() { cv.st.bgOpen.Set(true) })
+	if n := runningTasks(d); n > 0 {
+		m.Item(nui.T("Background") + fmt.Sprintf(" · %d", n)).Icon("terminal").OnClick(func() { cv.bgOpen.Set(true) })
 	}
 	if len(d.Plan) > 0 {
 		m.Item(planLine(d.Plan)).Icon("list.bullet").OnClick(func() { cv.st.planOpen.Set(true) })

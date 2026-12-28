@@ -298,7 +298,7 @@ func (cv *convo) keys() {
 			closeFind(st)
 		case st.comp.menu.Peek():
 			st.comp.dismissed.Set(st.comp.text.Peek())
-		case st.btwOpen.Peek() || st.bgOpen.Peek():
+		case st.btwOpen.Peek() || cv.bgOpen.Peek():
 		case !cv.bare() && panelsOf(app).side.Peek() != "":
 			closeSide(app)
 		case cv.kind != kindSub && turnRuns(cv.d()):

@@ -43,7 +43,7 @@ func TestAutoMergeInLeadMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := clickAll(tt, "More", "Merge into lead", "Merge automatically: follow the Hub's setting"); err == nil || !strings.Contains(err.Error(), "Merge automatically") {
+	if err := clickAll(tt, "Team", "Merge into lead", "Merge automatically: follow the Hub's setting"); err == nil || !strings.Contains(err.Error(), "Merge automatically") {
 		t.Errorf("a member's Merge into lead has the team's auto-merge: %v", err)
 	}
 
@@ -57,7 +57,7 @@ func TestAutoMergeInLeadMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := clickAll(tt, "More", "Merge into lead", "Merge automatically: on"); err != nil {
+	if err := clickAll(tt, "Team", "Merge into lead", "Merge automatically: on"); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {

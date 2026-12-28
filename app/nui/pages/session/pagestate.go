@@ -62,7 +62,6 @@ type state struct {
 	changesOpen *ui.Signal[bool] // a phone's sheet of the changes
 	planOpen    *ui.Signal[bool] // the plan's list, open under its line (dock.go); a phone's sheet
 	btwOpen     *ui.Signal[bool] // the side question's panel (panels.go)
-	bgOpen      *ui.Signal[bool] // the background tasks' panel (background.go)
 	renaming    *ui.Signal[bool]
 
 	comp *composer
@@ -100,7 +99,7 @@ type state struct {
 func newState(id string, phone bool) *state {
 	st := &state{id: id, phone: phone, open: ui.NewSet[string](), earlier: ui.NewSignalFunc([]client.Item(nil), nil),
 		noMore: ui.NewSignal(false), loadingOlder: ui.NewSignal(false),
-		changesOpen: ui.NewSignal(false), planOpen: ui.NewSignal(false), btwOpen: ui.NewSignal(false), bgOpen: ui.NewSignal(false), renaming: ui.NewSignal(false),
+		changesOpen: ui.NewSignal(false), planOpen: ui.NewSignal(false), btwOpen: ui.NewSignal(false), renaming: ui.NewSignal(false),
 		comp: newComposer(), find: newFind(), chg: newChanges(), btw: newBtw(),
 		seek: ui.NewSignal(""), undone: ui.NewSignalFunc(map[string]bool{}, nil), stopping: ui.NewSignal(false), approval: ui.NewSignal(""), outcomes: ui.NewSignalFunc(map[string]string{}, nil), viewer: kit.NewViewer()}
 	st.markdown()

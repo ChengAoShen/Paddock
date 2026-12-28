@@ -56,60 +56,66 @@ func (cv *convo) agentItems(m *nui.Menu) {
 		return m.Item(label).Icon(icon).Tooltip(tip).OnClick(do)
 	}
 	if cv.narrow.Get() && !p.Phone { // a phone's are phoneMenu's
-		m.Group(nui.T("View")) // the header's buttons, in a column too narrow for them
+		// The header's buttons, in a column too narrow for them
 		changes := nui.T("Changes")
 		if n := len(d.Files); n > 0 {
 			changes += fmt.Sprintf(" · %d", n)
 		}
 		item(changes, "sidebar.right", "", func() { toggleChanges(app) }).Checked(sideOpen(app))
 		item(nui.T("Side question"), "bubble", "", func() { toggleSide(st) }).Checked(st.btwOpen.Get())
-		if n := len(d.Tasks); n > 0 {
-			item(nui.T("Background")+fmt.Sprintf(" · %d", n), "terminal", "", func() { st.bgOpen.Set(!st.bgOpen.Peek()) }).Checked(st.bgOpen.Get())
+		if n := runningTasks(d); n > 0 {
+			item(nui.T("Background")+fmt.Sprintf(" · %d", n), "terminal", "", func() { cv.bgOpen.Set(!cv.bgOpen.Peek()) }).Checked(cv.bgOpen.Get())
 		}
 	}
 
-	m.Group(nui.T("Conversation"))
+	if cv.narrow.Get() {
+		m.Separator()
+	}
 	cv.findItem(m)
 	item(nui.T("Rename…"), "rename", "", func() { st.renaming.Set(true) })
-	m.Submenu(nui.T("Export…"), cv.exportItems).Icon("export")
 	item(nui.T("Deliverables"), "photo.on.rectangle", "", func() { p.Go("/deliverables?session=" + a.ID) })
-	item(nui.T("Undo last turn"), "arrow.uturn.backward", "", cv.undoTurn)
+	m.Submenu(nui.T("Export…"), cv.exportItems).Icon("export")
+	if p.Phone { // a computer's messages have Rewind to here
+		item(nui.T("Undo last turn"), "arrow.uturn.backward", "", cv.undoTurn)
+	}
+
+	m.Separator()
+	from := m.From()
+	item(nui.T("Add an agent…"), "new", nui.T("It works alongside, then reports back"), func() { nui.AddAgentUnder(app, a.ID, from) })
 	if canReview(d) {
 		item(nui.T("Review…"), "eye", nui.T("By itself or another agent"), func() { cv.openReview(false) })
 	}
-	goal := nui.T("Set a goal…")
-	if d.Goal != nil {
-		goal = nui.T("Edit the goal…")
-	}
-	item(goal, "result", nui.T("The agent keeps working toward it"), cv.openGoal)
-	cv.branchesItem(m)
+	m.Submenu(nui.T("Team"), cv.teamItems).Icon("people")
+	m.Submenu(nui.T("More"), cv.moreItems).Icon("more")
 
-	m.Group(nui.T("Team"))
-	from := m.From()
-	item(nui.T("Add an agent…"), "new", nui.T("It works alongside, then reports back"), func() { nui.AddAgentUnder(app, a.ID, from) }) // the "＋ New" menu, under it
+	m.Separator()
+	app.KeepItems(m, nui.NodeOfAgent(w, a))
+}
+
+// teamItems are the ⋯'s "Team": who else works on it, and what follows.
+func (cv *convo) teamItems(m *nui.Menu) {
+	p, app, d, w := cv.p, cv.app, cv.d(), cv.w()
+	a := d.Agent
 	if cv.canAddAdvisor() {
-		item(nui.T("Add an advisor…"), "plus", nui.T("A strong model the team's agents can consult"), cv.addAdvisor)
+		m.Item(nui.T("Add an advisor…")).Icon("plus").Tooltip(nui.T("A strong model the team's agents can consult")).OnClick(cv.addAdvisor)
 	}
 	if canReview(d) && a.TaskID != "" {
 		label, on := ruleLabel(d, w)
-		item(label, "loop", "", func() { cv.openReview(true) }).Checked(on)
+		m.Item(label).Icon("loop").OnClick(func() { cv.openReview(true) }).Checked(on)
 	}
 	if app.CanMoreVersions(w, a) {
 		app.MoreVersionsMenu(m, a) // its task done again by others, each in its own worktree
 	}
 	if !p.Phone {
-		item(nui.T("When done, automatically…"), "bolt", nui.T("Hand its work on, or start other work"), func() {
+		m.Item(nui.T("When done, automatically…")).Icon("bolt").Tooltip(nui.T("Hand its work on, or start other work")).OnClick(func() {
 			nui.EditRule(app, client.AutoRule{When: client.AutoWhen{Kind: client.WhenDone, Place: a.ID}, What: client.AutoWhat{Do: client.DoHandoff}})
 		})
 	}
-
-	m.Group(nui.T("End"))
-	// The close items, as the sidebar's and the Graph's menus have them
-	// (nui/closeitems.go); then the whole team.
-	app.CloseItems(m, nui.NodeOfAgent(w, a))
+	cv.mergeItem(m)
 	if len(d.Team) > 1 {
 		task := d.Task.ID
-		item(nui.T("Stop the whole team"), "stop", "", func() {
+		m.Separator()
+		m.Item(nui.T("Stop the whole team")).Icon("stop").Danger().OnClick(func() {
 			app.Ask(nui.T("Stop every agent of this task?"), nui.T("Stop"), func() {
 				app.Do(func(ctx context.Context, src client.Source) error {
 					t, err := teamOps(src)
@@ -119,11 +125,8 @@ func (cv *convo) agentItems(m *nui.Menu) {
 					return t.StopTask(ctx, task)
 				}, nil)
 			})
-		}).Danger()
+		})
 	}
-
-	m.Separator()
-	m.Submenu(nui.T("More"), cv.moreItems).Icon("more")
 }
 
 // undoTurn asks, then takes the last turn back.
@@ -147,13 +150,19 @@ func (cv *convo) undoTurn() {
 // team's auto-merge, for its lead), the terminal, the browser where the
 // agent has one, and its worktree folder (archive, delete, pin).
 func (cv *convo) moreItems(m *nui.Menu) {
-	a, phone := cv.d().Agent, cv.p.Phone
+	d, phone := cv.d(), cv.p.Phone
+	a := d.Agent
+	goal := nui.T("Set a goal…")
+	if d.Goal != nil {
+		goal = nui.T("Edit the goal…")
+	}
+	m.Item(goal).Icon("result").Tooltip(nui.T("The agent keeps working toward it")).OnClick(cv.openGoal)
+	cv.branchesItem(m)
 	m.Item(nui.T("Fork…")).Icon("fork").Tooltip(nui.T("A new conversation with its own copy of the files")).OnClick(cv.openFork) // fork.go
 	if !phone {
 		m.Item(nui.T("Split into lines…")).Icon("split").Tooltip(nui.T("Give each line of work to a suitable agent")).Trailing(nui.KeysText("⇧⌘S")).
 			OnClick(func() { cv.openSplit(cv.selection(), "") })
 	}
-	cv.mergeItem(m)
 	if !phone {
 		cv.terminalItem(m)
 	}

@@ -6,8 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"paddock/app/client"
 	"paddock/app/client/sample"
+	"paddock/app/nui/nuitest"
 )
 
 // nativeCodexSample runs the sample's Codex sessions through Paddock's own
@@ -41,8 +44,8 @@ func sent(t *testing.T, m *sample.Mock, id, text string) bool {
 }
 
 // The header's Background chip counts what runs in the background and
-// opens the list: each task's state, how long it ran, its command and last
-// lines, Stop while it runs. Stopping one ends it with a quiet line.
+// opens the list: a line for each task, its state and Stop while it runs; a
+// click shows its command and last lines. Stopping one ends it with a quiet line.
 func TestBackgroundChipAndPanel(t *testing.T) {
 	a, m := newApp(t, "/session/a-lead", false)
 	tt := window(t, a.View, 1440, 900)
@@ -57,11 +60,15 @@ func TestBackgroundChipAndPanel(t *testing.T) {
 		t.Fatalf("%v in %q", err, tt.Texts())
 	}
 	tt.Frame()
-	for _, s := range []string{"Background tasks", "Start the web dev server", "$ npm run dev", "Run the auth tests", "exit code 0", "Done · 3m 30s"} {
+	for _, s := range []string{"Background tasks", "Start the web dev server", "Run the auth tests", "Done"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in the panel: %q", s, tt.Texts())
 		}
 	}
+	if tt.HasText("$ npm run dev") {
+		t.Error("a task shows its command before a click")
+	}
+	nuitest.Click(t, tt, "Start the web dev server")
 	out := false
 	for _, s := range tt.Texts() {
 		out = out || strings.Contains(s, "http://localhost:5173/")
@@ -81,10 +88,37 @@ func TestBackgroundChipAndPanel(t *testing.T) {
 	if !tt.HasText("Background task stopped: Start the web dev server") {
 		t.Errorf("no line for the stopped task: %q", tt.Texts())
 	}
-	// None runs: the chip counts them all, its dot still, and has no Stop.
-	if !tt.HasText("Background · 2") || tt.HasText("Stop Start the web dev server") {
+	if tt.HasText("Stop Start the web dev server") {
 		t.Errorf("after the stop: %q", tt.Texts())
 	}
+	// None runs: closed, the panel's chip goes.
+	tt.Key(0, ui.KeyEscape)
+	nuitest.Settle(tt)
+	if tt.HasText("Background tasks") || tt.HasText("Background · 0") {
+		t.Errorf("a chip with nothing running: %q", tt.Texts())
+	}
+}
+
+// The panel stays open after other pages were shown: the page left stays
+// made, and its own panel, whose button is out of sight, closed this one's
+// as it opened (they shared a switch).
+func TestBackgroundPanelStaysAfterOtherPages(t *testing.T) {
+	a, _ := newApp(t, "/session/a-lead", false)
+	tt := window(t, a.View, 1440, 900)
+	frames(tt, 2)
+	for _, p := range []string{"/board", "/session/a-lead", "/reports", "/session/a-lead"} {
+		a.Go(p)
+		for range 40 {
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	nuitest.Click(t, tt, "Background · 1")
+	for range 20 {
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
+	nuitest.Want(t, tt, "Background tasks", "Start the web dev server")
 }
 
 // A session without background tasks has no chip.
@@ -104,7 +138,7 @@ func TestBackgroundSheetOnPhone(t *testing.T) {
 	a, _ := newApp(t, "/session/a-lead", true)
 	tt := window(t, a.PhoneView("/session/a-lead"), 402, 874)
 	tt.Frame()
-	for _, s := range []string{"More", "Background · 2"} {
+	for _, s := range []string{"More", "Background · 1"} {
 		if err := tt.Click(s); err != nil {
 			t.Fatalf("%v in %q", err, tt.Texts())
 		}
@@ -160,7 +194,7 @@ func TestGoalBar(t *testing.T) {
 	}
 	_ = tt.Click("More")
 	tt.Frame()
-	if err := tt.Click("Set a goal…"); err != nil {
+	if err := clickAll(tt, "More", "Set a goal…"); err != nil {
 		t.Fatalf("%v; menu %q", err, tt.Texts())
 	}
 	tt.Frame()

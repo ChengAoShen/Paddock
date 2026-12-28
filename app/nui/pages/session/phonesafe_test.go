@@ -48,7 +48,7 @@ func TestPhoneInputsAboveBottomInset(t *testing.T) {
 		{"add an agent", "/session/a-lead", more("Add an agent…"), []foot{{ui.RoleButton, "Start"}}},
 		{"review", "/session/a-backend", more("Review…"), []foot{{ui.RoleButton, "Start review"}}}, // the Codex group
 		{"fork", "/session/a-lead", more("More", "Fork…"), []foot{{ui.RoleButton, "Fork"}}},
-		{"goal", "/session/a-backend", more("Set a goal…"), []foot{{ui.RoleButton, "Set goal"}}},
+		{"goal", "/session/a-backend", more("More", "Set a goal…"), []foot{{ui.RoleButton, "Set goal"}}},
 	}
 	// An iPhone 15's and an iPhone SE's: the top inset, the home indicator,
 	// the keyboard up. -short keeps the keyboard up, the higher inset.

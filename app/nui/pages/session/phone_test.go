@@ -176,7 +176,7 @@ func TestPhoneMenu(t *testing.T) {
 	tt := window(t, a.PhoneView("/session/a-lead"), 402, 874)
 	frames(tt, 3)
 	press(t, tt, "More")
-	for _, s := range []string{"Side question", "Background · 2", "Plan 2/6", "Context 62%", "Find in conversation", "Rename…"} {
+	for _, s := range []string{"Side question", "Background · 1", "Plan 2/6", "Context 62%", "Find in conversation", "Rename…"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in the ⋯: %q", s, menuTexts(tt))
 		}
