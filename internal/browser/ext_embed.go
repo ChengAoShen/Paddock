@@ -23,7 +23,7 @@ var extFiles embed.FS
 
 // ModeDedicated drives Paddock's isolated Chrome profile; ModeExtension drives
 // tabs inside the dedicated "Paddock" tab group of the user's everyday Chrome
-// via the MV3 Paddock Browser Bridge extension.
+// via Paddock's MV3 Chrome extension.
 const (
 	ModeDedicated = "dedicated"
 	ModeExtension = "extension"

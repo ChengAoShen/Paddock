@@ -1,4 +1,4 @@
-// Paddock Browser Bridge — MV3 Background Service Worker
+// Paddock's Chrome extension — MV3 Background Service Worker
 // Invariants:
 //   1. Strictly scopes agent visibility & chrome.debugger commands to tabs
 //      inside the dedicated "Paddock" tab group (never touches user tabs outside).

@@ -1,4 +1,4 @@
-// Paddock Browser Bridge — in-page overlay (Shadow DOM): a soft glow round the
+// Paddock's Chrome extension — in-page overlay (Shadow DOM): a soft glow round the
 // window, a small status pill with Stop, and a ripple where the agent clicks.
 // It holds no secrets: the pairing token never reaches a content script.
 (function () {

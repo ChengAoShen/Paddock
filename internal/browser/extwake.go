@@ -48,7 +48,7 @@ const ExtWaiting = "The Paddock extension checks in every minute; waiting for it
 // errExtAsleep is what an agent is told when the extension did not
 // connect in time.
 var errExtAsleep = errors.New("Paddock's Chrome extension did not check in within 90 seconds. " +
-	"It checks in every minute while Chrome runs: check that Chrome is open, that Paddock Browser Bridge is installed and turned on in chrome://extensions, " +
+	"It checks in every minute while Chrome runs: check that Chrome is open, that the Paddock extension is installed and turned on in chrome://extensions, " +
 	"and that it is paired (Paddock › Browser)")
 
 // isDemand: an extension command that agents send (they drive tabs);

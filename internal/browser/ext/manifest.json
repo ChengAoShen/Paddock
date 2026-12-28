@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Paddock Browser Bridge",
+  "name": "Paddock",
   "version": "0.0.26",
   "description": "Let your Paddock agents work in a dedicated tab group of your own Chrome, with a glowing border and an instant Stop button.",
   "icons": {
@@ -28,7 +28,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Paddock Browser Bridge",
+    "default_title": "Paddock",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon16.png",
