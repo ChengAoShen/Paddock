@@ -810,7 +810,13 @@ func (eb *ExtBridge) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// One at a time, to the end: a new tab is attached by its event and by
+	// the command that opened it, and that command's answer must not pass
+	// the attachment (Playwright looks for the page as the answer comes).
+	var attachMu sync.Mutex
 	attachTab := func(t TabInfo) string {
+		attachMu.Lock()
+		defer attachMu.Unlock()
 		sessMu.Lock()
 		if existing := tabSessions[t.ID]; existing != "" {
 			sessMu.Unlock()

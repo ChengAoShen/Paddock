@@ -1,6 +1,8 @@
 package browser
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -100,5 +102,30 @@ func TestCallWatch(t *testing.T) {
 	}
 	if d := boundOf("browser_wait_for", map[string]any{"time": 60.0}); d != callBound+time.Minute {
 		t.Errorf("a wait of a minute is bound at %v", d)
+	}
+}
+
+// The folder Chrome loads the extension from follows the release as the Hub
+// starts; a home that never had one gets none.
+func TestStartRefreshesExtensionFolder(t *testing.T) {
+	home := t.TempDir()
+	b := New(home)
+	if err := b.SaveSettings(Settings{Mode: ModeExtension, Port: 23656}); err != nil {
+		t.Fatal(err)
+	}
+	a := NewAPI(home)
+	defer a.stopExtBridge()
+	a.Start()
+	manifest := filepath.Join(b.ExtensionDir(), "manifest.json")
+	if _, err := os.Stat(manifest); err == nil {
+		t.Error("a folder nobody asked for")
+	}
+	if _, err := b.EnsureExtension(); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(manifest, []byte(`{"version":"0.0.26"}`), 0o600)
+	a.Start()
+	if raw, _ := os.ReadFile(manifest); !strings.Contains(string(raw), ExtVersion()) || ExtVersion() == "" {
+		t.Errorf("still the old one: %s", raw)
 	}
 }

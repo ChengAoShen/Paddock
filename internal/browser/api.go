@@ -128,6 +128,10 @@ func (a *API) ensureExtBridge(b *Browser) *ExtBridge {
 // mode it starts nothing. Idle, the bridge is a listener: no timers.
 func (a *API) Start() {
 	if b := a.Browser(); b.Settings.EffectiveMode() == ModeExtension {
+		// The copy Chrome loads from this home's folder follows the release.
+		if _, err := os.Stat(filepath.Join(b.ExtensionDir(), "manifest.json")); err == nil {
+			_, _ = b.EnsureExtension()
+		}
 		a.ensureExtBridge(b)
 	}
 }
