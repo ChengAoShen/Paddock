@@ -20,7 +20,9 @@ on:
 
 jobs:
   testflight:
-    runs-on: macos-latest
+    # Xcode 27: from April 2027 Apple takes only apps built with the iOS 27
+    # SDK, and macos-latest has Xcode 26.
+    runs-on: xcode-27
     defaults:
       run:
         working-directory: app
