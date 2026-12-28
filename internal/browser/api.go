@@ -59,7 +59,10 @@ type Status struct {
 	ExtensionConnected bool   `json:"extension_connected,omitempty"`
 	// ExtensionPaired: the extension has connected before; not connected
 	// now, its worker sleeps until Chrome is used or an agent needs it.
-	ExtensionPaired bool      `json:"extension_paired,omitempty"`
+	ExtensionPaired bool `json:"extension_paired,omitempty"`
+	// ExtensionSilent: paired, and not heard from for minutes: removed or
+	// turned off, or Chrome is closed.
+	ExtensionSilent bool      `json:"extension_silent,omitempty"`
 	ExtensionDir    string    `json:"extension_dir,omitempty"`
 	ExtensionTabs   int       `json:"extension_tabs,omitempty"`
 	Profile         string    `json:"profile"`
@@ -187,6 +190,7 @@ func (a *API) Status(ctx context.Context) Status {
 			st.ExtensionConnected = eb.Connected()
 			st.ExtensionTabs = eb.TabCount()
 		}
+		st.ExtensionSilent = !st.ExtensionConnected && b.ExtSilent(ctx)
 	} else {
 		a.mu.Lock()
 		if a.ext != nil {

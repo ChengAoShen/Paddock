@@ -88,6 +88,9 @@ func (b *Browser) ServeMCP(ctx context.Context, in io.Reader, out io.Writer, com
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	cwd, _ := os.Getwd()
+	b.files = newMCPFiles(cwd)
+	defer b.files.done()
 	var mu sync.Mutex // whole lines to out
 	write := func(line []byte) error {
 		mu.Lock()
@@ -174,6 +177,9 @@ func (b *Browser) intercept(ctx context.Context, line []byte, notify func([]byte
 	}
 	if b.CheckPageStopped(ctx) {
 		return mcpToolError(msg.ID, "Browser control was stopped by the user. Wait for the user to resume before using browser tools.")
+	}
+	if b.files != nil {
+		b.files.use()
 	}
 	if b.Settings.OverlayOn() {
 		b.ApplyControlOverlay(ctx)

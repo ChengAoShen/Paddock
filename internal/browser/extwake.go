@@ -39,6 +39,7 @@ var (
 	extCheckinPeriod = time.Minute // background.js: CHECKIN_MINUTES
 	extWakeWait      = extCheckinPeriod + 30*time.Second
 	extWantPoll      = 20 * time.Second // the longest one GET /ext/want waits
+	extSilentAfter   = 3 * time.Minute  // with no check-in for this long, it is not there
 )
 
 // ExtWaiting is what an agent is told while its tool call waits for the
@@ -105,9 +106,57 @@ func (eb *ExtBridge) handleCheckin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	eb.checkins.Add(1)
+	eb.heard()
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(map[string]bool{"work": eb.hasWork()})
+}
+
+// heard notes that the extension spoke: it is there.
+func (eb *ExtBridge) heard() {
+	eb.mu.Lock()
+	eb.lastHeard = eb.clock()
+	eb.mu.Unlock()
+}
+
+// Silent tells whether the extension, paired, has not been heard from for
+// extSilentAfter: it was removed or turned off, or Chrome is closed. It
+// checks in every minute otherwise.
+func (eb *ExtBridge) Silent() bool {
+	eb.mu.Lock()
+	defer eb.mu.Unlock()
+	return eb.extConn == nil && eb.clock().Sub(eb.lastHeard) > extSilentAfter
+}
+
+// handleState answers {"silent": bool}: the status page of the app on this
+// machine, which has no bridge of its own, asks it.
+func (eb *ExtBridge) handleState(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(map[string]bool{"silent": eb.Silent()})
+}
+
+// ExtSilent asks the bridge whether the paired extension is silent (see
+// ExtBridge.Silent); false when it cannot be known.
+func (b *Browser) ExtSilent(ctx context.Context) bool {
+	if b.Settings.EffectiveMode() != ModeExtension || !b.ExtPaired() {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", b.ExtEndpoint()+"/ext/state", nil)
+	if err != nil {
+		return false
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return false
+	}
+	defer res.Body.Close()
+	var st struct {
+		Silent bool `json:"silent"`
+	}
+	return res.StatusCode == http.StatusOK && json.NewDecoder(res.Body).Decode(&st) == nil && st.Silent
 }
 
 // handleWant is an agent's tool call waiting for the extension: the

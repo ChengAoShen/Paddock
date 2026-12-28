@@ -243,6 +243,57 @@ func TestExtCheckinWorkOnFakeClock(t *testing.T) {
 	}
 }
 
+// A paired extension is silent when nothing was heard from it for minutes:
+// not while it checks in, is connected, or has just gone to sleep.
+func TestExtSilent(t *testing.T) {
+	b := New(t.TempDir())
+	eb, err := StartExtBridge(b, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eb.Close()
+	tok, _ := b.ExtToken()
+	var clock sync.Mutex
+	now := time.Now()
+	eb.now = func() time.Time { clock.Lock(); defer clock.Unlock(); return now }
+	pass := func(d time.Duration) { clock.Lock(); defer clock.Unlock(); now = now.Add(d) }
+	silent := func() bool {
+		t.Helper()
+		res, err := http.Get(eb.Endpoint() + "/ext/state")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var st struct{ Silent bool }
+		if err := json.NewDecoder(res.Body).Decode(&st); err != nil {
+			t.Fatal(err)
+		}
+		return st.Silent
+	}
+	if silent() {
+		t.Fatal("silent as the bridge starts")
+	}
+	pass(extSilentAfter + time.Second)
+	if !silent() {
+		t.Fatal("not silent with no check-in")
+	}
+	checkinOnce(t, eb, tok)
+	if silent() {
+		t.Fatal("silent after a check-in")
+	}
+	f := connectFakeExt(t, t.Context(), b, eb)
+	waitFor(t, eb.Connected)
+	pass(time.Hour)
+	if silent() {
+		t.Fatal("silent while connected")
+	}
+	_ = f.conn.CloseNow()
+	waitFor(t, func() bool { return !eb.Connected() })
+	if silent() {
+		t.Fatal("silent as it goes to sleep")
+	}
+}
+
 // fakeSleepingExt is the extension asleep: every period its alarm checks
 // in, and it connects (and stays) only when the answer is work. It counts
 // its check-ins.

@@ -52,6 +52,7 @@ type ExtBridge struct {
 	checkins   atomic.Int64  // GET /ext/checkin answered
 	now        func() time.Time
 	demand     chan struct{} // wakes keepAlive
+	lastHeard  time.Time     // the extension's last check-in or socket (extwake.go)
 	pingEvery  time.Duration // extPingEvery and extKeepFor when started
 	keepFor    time.Duration
 	held       map[string]int // tabID -> browser connections that attached it (release)
@@ -102,10 +103,12 @@ func StartExtBridge(b *Browser, port int) (*ExtBridge, error) {
 		pingEvery: extPingEvery,
 		keepFor:   extKeepFor,
 	}
+	eb.lastHeard = eb.clock()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ext/ws", eb.handleExtWS)
 	mux.HandleFunc("POST /ext/pair", eb.handlePair)      // a store install's pairing (extpair.go)
 	mux.HandleFunc("GET /ext/checkin", eb.handleCheckin) // the extension's alarm (extwake.go)
+	mux.HandleFunc("GET /ext/state", eb.handleState)     // is it there (extwake.go)
 	mux.HandleFunc("GET /ext/want", eb.handleWant)       // an agent's tool call waits for it
 	mux.HandleFunc("GET /json/version", eb.handleVersion)
 	mux.HandleFunc("GET /json/list", eb.handleList)
@@ -216,6 +219,7 @@ func (eb *ExtBridge) handleExtWS(w http.ResponseWriter, r *http.Request) {
 	// Recorded before the connection shows as up: whoever sees it
 	// connected finds it paired.
 	eb.b.markExtSeen()
+	eb.heard()
 	eb.mu.Lock()
 	prev := eb.extConn
 	eb.extConn = conn
@@ -240,7 +244,7 @@ func (eb *ExtBridge) handleExtWS(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		eb.mu.Lock()
 		if eb.extConn == conn {
-			eb.extConn = nil
+			eb.extConn, eb.lastHeard = nil, eb.clock()
 			eb.tabs = nil
 			for id, ch := range eb.pending {
 				close(ch)

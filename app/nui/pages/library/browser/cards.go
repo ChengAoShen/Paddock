@@ -184,7 +184,11 @@ func (p *page) extensionCard() {
 					// Its worker sleeps while nobody needs it, and connects
 					// when an agent asks: it checks in every minute
 					// (extwake.go).
-					ui.Show(func() bool { return st().extPaired }, func() {
+					ui.Show(func() bool { return st().extSilent }, func() {
+						nui.Pill(nui.T("Not connected"), nui.ToneWarn).Style(s.NoShrink(true)).
+							Tooltip(nui.T("Chrome is closed, or the extension was removed or turned off. Open Chrome; if it stays like this, install it again."))
+					})
+					ui.Show(func() bool { return st().extPaired && !st().extSilent }, func() {
 						nui.Pill(nui.T("Paired · connects when needed"), nui.ToneGray).Style(s.NoShrink(true)).
 							Tooltip(nui.T("The extension sleeps while no agent uses it. It checks in every minute and connects when an agent needs it."))
 					})
@@ -192,7 +196,7 @@ func (p *page) extensionCard() {
 					// (pair.go); this machine's Chrome only: a Hub's Chrome
 					// is paired on its own machine.
 					ui.Show(func() bool { return !st().hub }, func() { pairButton(p.Page) })
-					ui.Show(func() bool { return !st().extPaired }, func() {
+					ui.Show(func() bool { return !st().extPaired || st().extSilent }, func() {
 						nui.Btn(nui.T("Install"), "", nui.BtnPrimary, nui.BtnSm).Label(nui.T("Install the Chrome extension")).Disabled(p.off).
 							OnClick(func() { openInstall(p.Page, st().hub, p.hb) })
 					})
