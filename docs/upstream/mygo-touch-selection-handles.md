@@ -1,5 +1,7 @@
 # mygo: a finger cannot extend the selection of a read-only Selectable container
 
+**Done:** merged upstream as egoist/mygo#4282 on 2026-12-25, in v1.0.0-beta.16 and later. Paddock is on beta.19 since 2026-12-29.
+
 Pinned: github.com/egoist/mygo v0.11.2-0.20261204000232-e577a4d76f94.
 
 Seen on an iPhone in Paddock's side question sheet (app/nui/pages/session/side.go,
