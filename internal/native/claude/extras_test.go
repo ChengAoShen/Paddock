@@ -18,6 +18,25 @@ import (
 // steering, rewind and fork, the mode after a plan, catch-up, and the
 // probe that gates them.
 
+// A prompt sent right after a result, before Claude Code says that it is
+// idle, is not ended by that late word; one with no result still ends.
+func TestLateIdleEndsNoOtherTurn(t *testing.T) {
+	c := newClient(t)
+	s := c.newSession(t.TempDir())
+	for range 2 {
+		if _, err := c.prompt(s.SessionID, acp.TextBlock("late-idle")); err != nil {
+			t.Fatal(err)
+		}
+		c.take()
+		if stop, err := c.prompt(s.SessionID, acp.TextBlock("max")); err != nil || stop != acp.StopMaxTokens {
+			t.Fatalf("the next turn ended as %q, %v", stop, err)
+		}
+		if _, err := c.prompt(s.SessionID, acp.TextBlock("noresult")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // A turn that ends with Claude Code going idle, and no result, ends.
 func TestIdleEndsTurnWithoutResult(t *testing.T) {
 	c := newClient(t)
