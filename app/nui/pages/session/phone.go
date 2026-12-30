@@ -386,7 +386,7 @@ func (cv *convo) settingsLine() {
 		label, _ := mode()
 		return model + " · " + label
 	}
-	models := cv.st.comp.modelOpen
+	models := cv.modelOpen
 	nui.SeatModelSheet(cv.p, models, cv.seat, cv.applySeat)
 	b := ui.ButtonBase().Style(s.Height(nui.PhoneTap), s.Gap(4), s.Grow(1), s.Basis(0), s.MinWidth(0), s.Justify(s.Start)).Label(func() string { return nui.T("Model and permissions") + ": " + text() }).Children(func() {
 		kit.PhoneText(text, kit.PhoneSub, func() s.Color {

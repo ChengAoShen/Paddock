@@ -22,7 +22,6 @@ type composer struct {
 	picked []string
 	// dismissed: Escape closed the slash or mention menu for this text.
 	dismissed *ui.Signal[string]
-	modelOpen *ui.Signal[bool]
 	menu      *ui.Signal[bool] // the slash or mention menu shows
 	sending   *ui.Signal[bool]
 	sent      *ui.Signal[*sentMsg] // the message last sent, until the Hub has it
@@ -34,7 +33,7 @@ func (cp *composer) empty() bool {
 }
 
 func newComposer() *composer {
-	return &composer{text: ui.NewSignal(""), ats: nui.NewAttachments(), dismissed: ui.NewSignal(""), modelOpen: ui.NewSignal(false), menu: ui.NewSignal(false),
+	return &composer{text: ui.NewSignal(""), ats: nui.NewAttachments(), dismissed: ui.NewSignal(""), menu: ui.NewSignal(false),
 		sending: ui.NewSignal(false), sent: ui.NewSignal[*sentMsg](nil)}
 }
 
