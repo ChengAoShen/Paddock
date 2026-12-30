@@ -210,6 +210,7 @@ func (eb *ExtBridge) keepAlive(ctx context.Context) {
 			return
 		case <-t.C:
 		}
+		eb.tellOverlay(false)
 		_ = eb.sendExt(ctx, extMsg{Type: "ping"})
 	}
 }

@@ -167,7 +167,7 @@ func (b *Browser) intercept(ctx context.Context, line []byte, notify func([]byte
 		return nil
 	}
 	b.reloadSettings()
-	if b.Stopped() || b.CheckPageStopped(ctx) {
+	if b.Stopped() {
 		return mcpToolError(msg.ID, "Browser control was stopped by the user. Wait for the user to resume before using browser tools.")
 	}
 	var waiting func(string)
@@ -181,7 +181,7 @@ func (b *Browser) intercept(ctx context.Context, line []byte, notify func([]byte
 	if err := b.EnsureWith(ctx, waiting); err != nil {
 		return mcpToolError(msg.ID, fmt.Sprintf("Paddock's browser is not available: %v", err))
 	}
-	if b.CheckPageStopped(ctx) {
+	if b.Stopped() { // while the browser started
 		return mcpToolError(msg.ID, "Browser control was stopped by the user. Wait for the user to resume before using browser tools.")
 	}
 	if b.files != nil {

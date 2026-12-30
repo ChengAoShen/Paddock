@@ -20,7 +20,7 @@ func boolPtr(v bool) *bool { return &v }
 
 // startFakeBrowserCDP spins up a minimal loopback HTTP + WebSocket server
 // speaking Chrome's /json/version, /json/list, and CDP Runtime.evaluate.
-func startFakeBrowserCDP(t *testing.T, pageStopped *bool) (*Browser, *[]string, *sync.Mutex) {
+func startFakeBrowserCDP(t *testing.T) (*Browser, *[]string, *sync.Mutex) {
 	t.Helper()
 	var mu sync.Mutex
 	var exprs []string
@@ -64,16 +64,11 @@ func startFakeBrowserCDP(t *testing.T, pageStopped *bool) (*Browser, *[]string, 
 				}
 				mu.Lock()
 				exprs = append(exprs, req.Params.Expression)
-				stopped := pageStopped != nil && *pageStopped
 				mu.Unlock()
-				var val any = true
-				if strings.Contains(req.Params.Expression, "__paddockStopped") && !strings.Contains(req.Params.Expression, "HOST_ID") {
-					val = stopped
-				}
 				resp, _ := json.Marshal(map[string]any{
 					"id": req.ID,
 					"result": map[string]any{
-						"result": map[string]any{"type": "boolean", "value": val},
+						"result": map[string]any{"type": "boolean", "value": true},
 					},
 				})
 				if err := conn.Write(r.Context(), websocket.MessageText, resp); err != nil {
@@ -119,10 +114,9 @@ func TestControlSettingsDefaultsAndPersistence(t *testing.T) {
 	}
 }
 
-func TestStopResumeAndInPageStopBlocksMCP(t *testing.T) {
+func TestStopResumeBlocksMCP(t *testing.T) {
 	ctx := context.Background()
-	pageStopped := false
-	b, exprs, mu := startFakeBrowserCDP(t, &pageStopped)
+	b, exprs, mu := startFakeBrowserCDP(t)
 
 	clickReq := []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"browser_click","arguments":{"x":120,"y":80}}}`)
 
@@ -140,22 +134,23 @@ func TestStopResumeAndInPageStopBlocksMCP(t *testing.T) {
 		t.Fatalf("expected click ripple at (120, 80), got exprs: %s", joined)
 	}
 
-	// Simulate user clicking the in-page Stop button.
-	mu.Lock()
-	pageStopped = true
-	mu.Unlock()
+	// It covers nothing of the page: no pill, no button.
+	if strings.Contains(joined, "<button") || strings.Contains(joined, "pointer-events:auto") {
+		t.Errorf("the overlay takes clicks: %s", joined)
+	}
+
+	if err := b.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
 	reply := b.intercept(ctx, clickReq, nil)
 	if reply == nil || !strings.Contains(string(reply), "stopped by the user") {
-		t.Fatalf("expected in-page Stop to block tool call, got %s", reply)
+		t.Fatalf("expected Stop to block tool call, got %s", reply)
 	}
 	if !b.Stopped() {
-		t.Fatal("expected in-page Stop to persist cross-process stopped state")
+		t.Fatal("expected Stop to persist cross-process stopped state")
 	}
 
 	// Resume clears stopped state; subsequent tool calls pass through again.
-	mu.Lock()
-	pageStopped = false
-	mu.Unlock()
 	if err := b.Resume(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +166,7 @@ func TestStopResumeAndInPageStopBlocksMCP(t *testing.T) {
 // tool call, a Stop and a Resume evaluate nothing in the group's tabs.
 func TestExtensionModeLeavesTabsAlone(t *testing.T) {
 	ctx := context.Background()
-	b, exprs, mu := startFakeBrowserCDP(t, nil)
+	b, exprs, mu := startFakeBrowserCDP(t)
 	port := b.Settings.Port
 	if port <= 1000 || port > 65000 {
 		t.Skip("the fake browser's port cannot be the bridge's")
@@ -203,7 +198,7 @@ func TestExtensionModeLeavesTabsAlone(t *testing.T) {
 
 func TestHumanLikePacingInteractiveOnly(t *testing.T) {
 	ctx := context.Background()
-	b, _, _ := startFakeBrowserCDP(t, nil)
+	b, _, _ := startFakeBrowserCDP(t)
 	if err := b.SaveSettings(Settings{
 		Port:           b.Settings.Port,
 		ControlOverlay: boolPtr(false),
@@ -238,7 +233,7 @@ func TestHumanLikePacingInteractiveOnly(t *testing.T) {
 }
 
 func TestAPIStopResumeAndControlSettings(t *testing.T) {
-	b, _, _ := startFakeBrowserCDP(t, nil)
+	b, _, _ := startFakeBrowserCDP(t)
 	api := &API{Browser: func() *Browser { return New(b.Home) }}
 	mux := http.NewServeMux()
 	api.Routes(mux)

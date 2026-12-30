@@ -541,3 +541,35 @@ func TestResumeWhileAsleepArrivesOnConnect(t *testing.T) {
 		t.Fatal("the Resume was given twice")
 	}
 }
+
+// The setting for the border reaches the extension: as it connects, and when
+// the app changes it.
+func TestOverlaySettingReachesExtension(t *testing.T) {
+	b := New(t.TempDir())
+	off := false
+	if err := b.SaveSettings(Settings{Mode: ModeExtension, ControlOverlay: &off}); err != nil {
+		t.Fatal(err)
+	}
+	eb, err := StartExtBridge(b, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eb.Close()
+	f := connectFakeExt(t, t.Context(), b, eb)
+	told := func(want bool) {
+		t.Helper()
+		for range 100 {
+			if m, ok := f.last("overlay"); ok && m.Off == want {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("the extension was not told off=%v", want)
+	}
+	told(true)
+	if err := b.SaveSettings(Settings{Mode: ModeExtension}); err != nil {
+		t.Fatal(err)
+	}
+	eb.tellOverlay(false)
+	told(false)
+}

@@ -198,6 +198,7 @@ func (a *API) Status(ctx context.Context) Status {
 	}
 	if st.Mode == ModeExtension {
 		if eb := a.ensureExtBridge(b); eb != nil {
+			eb.tellOverlay(false)
 			st.ExtensionConnected = eb.Connected()
 			st.ExtensionTabs = eb.TabCount()
 		}
@@ -408,7 +409,9 @@ func (a *API) Routes(mux *http.ServeMux) {
 		}
 		if s.EffectiveMode() == ModeExtension {
 			_, _ = b.EnsureExtension()
-			a.ensureExtBridge(b)
+			if eb := a.ensureExtBridge(b); eb != nil {
+				eb.tellOverlay(false)
+			}
 		} else {
 			a.stopExtBridge()
 		}

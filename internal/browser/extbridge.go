@@ -54,6 +54,7 @@ type ExtBridge struct {
 	lastDemand time.Time     // the agents' last command (extwake.go)
 	wantUntil  time.Time     // an agent's tool call waits for the extension until then
 	connCh     chan struct{} // closed when the extension connects (GET /ext/want waits on it)
+	overlayOff bool          // what the extension was told last (tellOverlay)
 	extOrigin  string        // the connected extension's chrome-extension:// address
 	checkins   atomic.Int64  // GET /ext/checkin answered
 	now        func() time.Time
@@ -84,6 +85,7 @@ type extMsg struct {
 	Owner   string  `json:"owner,omitempty"`
 	Group   string  `json:"group,omitempty"`
 	Ordered bool    `json:"ordered,omitempty"`
+	Off     bool    `json:"off,omitempty"`     // overlay: no border on the pages
 	Version string  `json:"version,omitempty"` // the extension's, in its hello
 	OK      bool    `json:"ok,omitempty"`
 	X       float64 `json:"x,omitempty"`
@@ -183,6 +185,20 @@ func (eb *ExtBridge) Close() {
 	_ = eb.ln.Close()
 }
 
+// tellOverlay tells the extension whether pages get the border, when that
+// changed since it was told (again: whatever it was told). The app may write
+// the setting itself, so it is read afresh.
+func (eb *ExtBridge) tellOverlay(again bool) {
+	off := !New(eb.b.Home).Settings.OverlayOn()
+	eb.mu.Lock()
+	same := eb.overlayOff == off
+	eb.overlayOff = off
+	eb.mu.Unlock()
+	if again || !same {
+		_ = eb.sendExt(context.Background(), extMsg{Type: "overlay", Off: off})
+	}
+}
+
 // NotifyStop informs the connected extension to detach debuggers and turn the
 // Paddock tab group grey. Asleep, it is told when it connects (the Hub's
 // Stop is on disk: Browser.Stopped).
@@ -252,6 +268,7 @@ func (eb *ExtBridge) handleExtWS(w http.ResponseWriter, r *http.Request) {
 	case eb.b.resumePending():
 		eb.NotifyResume()
 	}
+	eb.tellOverlay(true)
 	// Pings only while agents drive it: otherwise its worker sleeps
 	// (extwake.go).
 	go eb.keepAlive(r.Context())

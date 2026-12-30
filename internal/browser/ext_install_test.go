@@ -8,12 +8,12 @@ import (
 
 func TestExtensionsPageCommand(t *testing.T) {
 	mac := Install{Name: "Google Chrome", Path: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
-	name, args := extensionsPageCommand("darwin", mac)
+	name, args := openPageCommand("darwin", mac, "chrome://extensions")
 	if name != "open" || !reflect.DeepEqual(args, []string{"-a", "/Applications/Google Chrome.app", "chrome://extensions"}) {
 		t.Fatalf("darwin: %s %v", name, args)
 	}
 	lin := Install{Name: "chrome", Path: "/usr/bin/google-chrome"}
-	name, args = extensionsPageCommand("linux", lin)
+	name, args = openPageCommand("linux", lin, "chrome://extensions")
 	if name != lin.Path || !reflect.DeepEqual(args, []string{"chrome://extensions"}) {
 		t.Fatalf("linux: %s %v", name, args)
 	}

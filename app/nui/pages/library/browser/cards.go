@@ -148,7 +148,7 @@ func (p *page) agentsCard() {
 					return ctrl.SetBrowserSettings(ctx, map[string]bool{key: on})
 				}
 			}
-			nui.SettingRow(nui.T("Show a border and a Stop button on the page"), "", toggle(func() bool { return st().controlOverlay },
+			nui.SettingRow(nui.T("Show a border on the page"), "", toggle(func() bool { return st().controlOverlay },
 				set("control_overlay"), func(x *client.BrowserSettings, on bool) { x.ControlOverlay = &on }))
 			nui.SettingRow(nui.T("Slow down, as a person would"), "", toggle(func() bool { return st().humanLike },
 				set("human_like"), func(x *client.BrowserSettings, on bool) { x.HumanLike = &on }))
