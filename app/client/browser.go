@@ -37,11 +37,14 @@ type BrowserStatus struct {
 	ExtensionPaired bool `json:"extension_paired,omitempty"`
 	// ExtensionSilent: paired, and not heard from for minutes: removed or
 	// turned off, or Chrome is closed.
-	ExtensionSilent bool         `json:"extension_silent,omitempty"`
-	ExtensionDir    string       `json:"extension_dir,omitempty"`
-	ExtensionTabs   int          `json:"extension_tabs,omitempty"`
-	Profile         string       `json:"profile"`
-	Tabs            []BrowserTab `json:"tabs"`
+	ExtensionSilent bool `json:"extension_silent,omitempty"`
+	// ExtensionOutdated: Chrome runs another version than the Hub has ready;
+	// the extension's reload button in Chrome loads that.
+	ExtensionOutdated bool         `json:"extension_outdated,omitempty"`
+	ExtensionDir      string       `json:"extension_dir,omitempty"`
+	ExtensionTabs     int          `json:"extension_tabs,omitempty"`
+	Profile           string       `json:"profile"`
+	Tabs              []BrowserTab `json:"tabs"`
 }
 
 // BrowserExtensionAPI controls switching between dedicated Chrome and the

@@ -188,12 +188,21 @@ func (b *Browser) LaunchForExtensionInstall(ctx context.Context) (string, error)
 // OpenExtensionsPage opens chrome://extensions in the user's browser. On
 // macOS the browser's own binary, started a second time, hands the URL to the
 // running instance and chrome:// is dropped, so it goes through `open -a`.
-func (b *Browser) OpenExtensionsPage(_ context.Context) error {
+func (b *Browser) OpenExtensionsPage(context.Context) error { return b.openPage("chrome://extensions") }
+
+// StoreURL is the extension's page in the Chrome Web Store.
+const StoreURL = "https://chromewebstore.google.com/detail/paddock/abidpnondpcdonhfeenemhncgiiliafn"
+
+// OpenStorePage opens the extension's page in the Chrome Web Store, in the
+// user's Chrome (their default browser may be another).
+func (b *Browser) OpenStorePage(context.Context) error { return b.openPage(StoreURL) }
+
+func (b *Browser) openPage(page string) error {
 	inst, err := b.Installed()
 	if err != nil {
 		return err
 	}
-	name, args := extensionsPageCommand(runtime.GOOS, inst)
+	name, args := openPageCommand(runtime.GOOS, inst, page)
 	cmd := proc.Hide(exec.Command(name, args...))
 	detach(cmd)
 	if err := cmd.Start(); err != nil {
@@ -203,9 +212,8 @@ func (b *Browser) OpenExtensionsPage(_ context.Context) error {
 	return nil
 }
 
-// extensionsPageCommand is the command that opens chrome://extensions in inst.
-func extensionsPageCommand(goos string, inst Install) (string, []string) {
-	const page = "chrome://extensions"
+// openPageCommand is the command that opens page in inst.
+func openPageCommand(goos string, inst Install, page string) (string, []string) {
 	if goos == "darwin" {
 		if i := strings.Index(inst.Path, ".app/"); i >= 0 {
 			return "open", []string{"-a", inst.Path[:i+len(".app")], page}

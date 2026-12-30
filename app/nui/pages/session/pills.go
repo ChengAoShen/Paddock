@@ -76,7 +76,7 @@ func (cv *convo) seat() nui.Seat {
 func (cv *convo) modelPill(look *ui.Memo[pillLook]) {
 	type shape struct{ logo, bare bool }
 	ui.DynamicOn(func() shape { l := look.Get(); return shape{l.logo, l.model} }, func(l shape) {
-		nui.SeatPicker(cv.p, cv.seat, nui.SeatOpts{Pill: true, Compact: l.logo, Bare: l.bare, ModelOpen: cv.st.comp.modelOpen}, cv.applySeat)
+		nui.SeatPicker(cv.p, cv.seat, nui.SeatOpts{Pill: true, Compact: l.logo, Bare: l.bare, ModelOpen: cv.modelOpen}, cv.applySeat)
 	})
 }
 

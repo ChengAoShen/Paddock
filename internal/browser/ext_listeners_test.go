@@ -82,3 +82,18 @@ func TestExtensionWorkerSleeps(t *testing.T) {
 		t.Error("the back-off does not grow to minutes")
 	}
 }
+
+// Cancel in Chrome's debugging bar stops the agent for good; the page itself
+// has nothing on it that takes a click.
+func TestExtensionStopIsChromes(t *testing.T) {
+	bg, _ := extFiles.ReadFile("ext/background.js")
+	if !strings.Contains(string(bg), "reason === 'canceled_by_user' && !stopped) stopControl(true)") {
+		t.Error("Cancel in Chrome's bar does not stop the agent")
+	}
+	page, _ := extFiles.ReadFile("ext/content.js")
+	for _, s := range []string{"pointer-events:auto", "createElement('button')", "pd-pill"} {
+		if strings.Contains(string(page), s) {
+			t.Errorf("content.js has %q", s)
+		}
+	}
+}

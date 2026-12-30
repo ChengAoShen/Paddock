@@ -158,6 +158,10 @@ type proc struct {
 	kill   func()
 	// replay: started with --replay-user-messages
 	replay bool
+	// idleDue: a result came, and Claude Code has still to say that it is
+	// idle after it. The next prompt may be sent in between: that idle is
+	// the turn before's, not its end. session.mu holds it.
+	idleDue bool
 }
 
 type controlReply struct {
@@ -620,6 +624,11 @@ func (s *session) handle(p *proc, l *line) {
 	if l.Parent != nil {
 		parent = *l.Parent
 	}
+	if parent == "" && l.begins() {
+		s.mu.Lock()
+		p.idleDue = false // the next turn runs: no idle of the last is to come
+		s.mu.Unlock()
+	}
 	switch l.Type {
 	case "control_response":
 		var r struct {
@@ -677,7 +686,7 @@ func (s *session) handle(p *proc, l *line) {
 			s.modeChanged(l.PermissionMode)
 		}
 		if l.Subtype == "session_state_changed" && l.State == "idle" {
-			s.idle()
+			s.idle(p)
 		}
 		s.system(l)
 	case "rate_limit_event":
@@ -726,13 +735,26 @@ func (s *session) replayed(l *line) bool {
 	return l.IsReplay || mine
 }
 
+// begins: the main conversation's turn is at work, as this line shows.
+func (l *line) begins() bool {
+	switch l.Type {
+	case "stream_event", "assistant":
+		return true
+	case "system":
+		return l.Subtype == "init" || l.Subtype == "session_state_changed" && l.State != "idle"
+	}
+	return false
+}
+
 // idle is Claude Code saying it is idle (session_state_changed): the turn
 // is over, with or without a result. A result that came first already
-// ended it. Steered messages still unread were dropped.
-func (s *session) idle() {
+// ended it, and the idle after it ends no other. Steered messages still
+// unread were dropped.
+func (s *session) idle(p *proc) {
 	s.mu.Lock()
-	t := s.turn
-	if t == nil || t.finished {
+	t, late := s.turn, p.idleDue
+	p.idleDue = false
+	if late || t == nil || t.finished {
 		s.mu.Unlock()
 		return
 	}
@@ -1134,6 +1156,7 @@ func (s *session) cancel() {
 func (s *session) result(p *proc, l *line) {
 	s.mu.Lock()
 	t := s.turn
+	p.idleDue = true
 	if w := s.windowFor(l); w > 0 {
 		s.window = w
 	}
@@ -1163,7 +1186,7 @@ func (s *session) result(p *proc, l *line) {
 		goesOn = len(t.unread) > 0
 	}
 	if goesOn {
-		t.cancelled = false
+		t.cancelled, p.idleDue = false, false
 		s.mu.Unlock()
 		return
 	}

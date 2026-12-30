@@ -2,6 +2,35 @@
 
 What changed in each release of Paddock, newest first. Downloads are on [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases).
 
+## 0.0.32 {#v0-0-32}
+
+*2026-12-30*
+
+0.0.32 fixes a model menu that would not open and replies that showed as done too early, keeps the browser's controls off your pages, and installs the extension from the Chrome Web Store.
+
+### Conversations {#v0-0-32-conversations}
+
+- The model menu opens after you were on other pages too.
+- A message sent right after a reply no longer shows as done before it is.
+- A lead's header no longer shows the first message you sent. A teammate's task still shows.
+
+### Browser {#v0-0-32-browser}
+
+- Pages no longer carry a "Paddock is working" label, only a border. You can turn the border off in Extensions › Browser.
+- To stop the agent, click Cancel in Chrome's debugging bar at the top, or use the Paddock icon in the toolbar. This works when a page hangs too.
+- Install opens the Chrome Web Store and shows the pairing code. You can still load the extension from a folder.
+- When Chrome runs an older copy that you loaded by hand, Paddock says that an update is available.
+
+If you loaded the extension by hand, open chrome://extensions after updating Paddock and press its reload button once.
+
+### Sidebar {#v0-0-32-sidebar}
+
+- A folded project shows the state in it that needs you most: an error, something new, work under way, or a stop half way.
+
+### Phone {#v0-0-32-phone}
+
+- A newer interface engine makes selecting text and moving between pages steadier.
+
 ## 0.0.31 {#v0-0-31}
 
 *2026-12-28*

@@ -45,6 +45,7 @@ type status struct {
 	extConnected   bool
 	extPaired      bool // connected before: asleep now, not lost
 	extSilent      bool // paired, and gone for minutes: removed, or Chrome closed
+	extOutdated    bool // Chrome runs an older copy until its reload button is pressed
 	extDir         string
 	extTabs        int
 	profile        string
@@ -78,7 +79,7 @@ func readStatus(ctx context.Context, src client.Source, local func() *client.Loc
 		}
 		st := status{hub: true, machine: bs.Machine, name: bs.Browser, missing: bs.Missing, noDisplay: bs.NoDisplay,
 			running: bs.Running, agents: bs.Agents, controlOverlay: bs.ControlOverlay, humanLike: bs.HumanLike, stopped: bs.Stopped,
-			mode: mode, extConnected: bs.ExtensionConnected, extPaired: bs.ExtensionPaired, extSilent: bs.ExtensionSilent, extDir: bs.ExtensionDir, extTabs: bs.ExtensionTabs, profile: bs.Profile}
+			mode: mode, extConnected: bs.ExtensionConnected, extPaired: bs.ExtensionPaired, extSilent: bs.ExtensionSilent, extOutdated: bs.ExtensionOutdated, extDir: bs.ExtensionDir, extTabs: bs.ExtensionTabs, profile: bs.Profile}
 		for _, t := range bs.Tabs {
 			st.tabs = append(st.tabs, tab{id: t.ID, title: t.Title, url: t.URL})
 		}
@@ -113,6 +114,7 @@ func localStatus(ctx context.Context, local func() *client.LocalBrowser) status 
 		}
 	}
 	st.extSilent = !st.extConnected && b.ExtSilent(ctx)
+	st.extOutdated = b.ExtOutdated()
 	return st
 }
 
@@ -178,11 +180,16 @@ func Glimpse(p *nui.Page) *ui.Memo[Glance] {
 	})
 }
 
+// canUpdate: Chrome is there and runs an older copy of the extension.
+func (st status) canUpdate() bool { return st.mode == "extension" && st.extOutdated && !st.extSilent }
+
 func extStateOf(st status) (text string, tone nui.Tone, install bool) {
 	inUse := st.mode == "extension"
 	switch {
 	case st.missing:
 		return nui.T("No browser found"), nui.ToneGray, false
+	case st.canUpdate():
+		return nui.T("Update available"), nui.ToneWarn, false
 	case inUse && st.extConnected:
 		return nui.T("Connected"), nui.ToneOK, false
 	case inUse && st.extSilent:

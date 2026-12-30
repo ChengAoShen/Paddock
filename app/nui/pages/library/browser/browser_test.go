@@ -209,3 +209,34 @@ func TestExtensionPairedAsleep(t *testing.T) {
 	}
 	shot(t, tt, "browser-ext-paired")
 }
+
+// Install leads to the store and shows the code to pair with; loading the
+// folder by hand is behind a button.
+func TestInstallFromStore(t *testing.T) {
+	b := local(t, func() (browser.Install, error) {
+		return browser.Install{Name: "Google Chrome", Path: "/nowhere"}, nil
+	})
+	_, tt := newTester(t, b, "zh", false)
+	for range 3 {
+		tt.Frame()
+	}
+	nuitest.Click(t, tt, "安装 Chrome 扩展")
+	nuitest.Settle(tt)
+	nuitest.Want(t, tt, "添加到 Chrome", "打开 Chrome 应用商店", "显示配对码")
+	if tt.HasText("加载文件夹") {
+		t.Error("the steps by hand show at once")
+	}
+	nuitest.Click(t, tt, "显示配对码")
+	nuitest.Settle(tt)
+	if tt.HasText("显示配对码") {
+		t.Errorf("no code: %q", tt.Texts())
+	}
+	if browser.New(b.Home).Settings.EffectiveMode() != browser.ModeExtension {
+		t.Error("pairing left the everyday-Chrome mode off")
+	}
+	shot(t, tt, "install-store")
+	nuitest.Click(t, tt, "改为从文件夹加载")
+	nuitest.Settle(tt)
+	nuitest.Want(t, tt, "加载文件夹", "打开 chrome://extensions")
+	shot(t, tt, "install-hand")
+}

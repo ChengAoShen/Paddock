@@ -121,6 +121,45 @@ func TestBackgroundPanelStaysAfterOtherPages(t *testing.T) {
 	nuitest.Want(t, tt, "Background tasks", "Start the web dev server")
 }
 
+// The same for everything the composer and the header open: each opens, and
+// stays, after its page was left and shown again.
+func TestPanelsStayAfterOtherPages(t *testing.T) {
+	a, _ := newApp(t, "/session/a-lead", false)
+	tt := window(t, a.View, 1440, 900)
+	run := func(n int) {
+		for range n {
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	run(2)
+	for _, p := range []string{"/board", "/session/a-lead", "/reports", "/session/a-lead"} {
+		a.Go(p)
+		run(40)
+	}
+	for _, starts := range []string{"Program", "Claude Code · ", "Ask before", "Effort: ", "Agent options", "Side question", "More"} {
+		before := len(tt.Texts())
+		var hit string
+		for _, x := range tt.AccessAll() {
+			if strings.HasPrefix(x.Name, starts) && x.Bounds.X > 240 && x.Bounds.W > 0 {
+				hit = x.Name
+				tt.ClickAt(ui.Point{X: x.Bounds.X + x.Bounds.W/2, Y: x.Bounds.Y + x.Bounds.H/2})
+				break
+			}
+		}
+		if hit == "" {
+			t.Errorf("no button %q", starts)
+			continue
+		}
+		run(30)
+		if n := len(tt.Texts()); n <= before {
+			t.Errorf("%q opened nothing that stays (%d texts, %d before)", hit, n, before)
+		}
+		tt.Key(0, ui.KeyEscape)
+		run(30)
+	}
+}
+
 // A session without background tasks has no chip.
 func TestNoBackgroundChip(t *testing.T) {
 	a, _ := newApp(t, "/session/a-backend", false)

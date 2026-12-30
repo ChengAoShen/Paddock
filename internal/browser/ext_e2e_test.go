@@ -19,7 +19,10 @@ import (
 // two conversations: BROWSER_E2E=1 go test ./internal/browser -run TestExtensionE2E
 // (Chromium from Playwright's cache; Chrome itself loads no extension by flag).
 
-const gaveUp = "Paddock stopped waiting"
+const (
+	gaveUp    = "Paddock stopped waiting"
+	stoppedBy = "stopped by the user"
+)
 
 type e2eAgent struct {
 	t   *testing.T
@@ -53,7 +56,7 @@ func (a *e2eAgent) call(tool string, args map[string]any, want string) string {
 	at := time.Now()
 	l := a.rpc("tools/call", map[string]any{"name": tool, "arguments": args}, 20*time.Second)
 	a.t.Logf("%s %s: %.2fs", a.sid, tool, time.Since(at).Seconds())
-	if !strings.Contains(l, want) || strings.Contains(l, `"isError":true`) != (want == gaveUp) {
+	if !strings.Contains(l, want) || strings.Contains(l, `"isError":true`) != (want == gaveUp || want == stoppedBy) {
 		a.t.Fatalf("%s %s %v: want %q in %.600s", a.sid, tool, args, want, l)
 	}
 	return l
@@ -159,6 +162,11 @@ func TestExtensionE2E(t *testing.T) {
 	A.call("browser_navigate", page("/heavy"), "heavy")
 	A.call("browser_snapshot", map[string]any{}, "end")
 
+	// It says its version as it connects.
+	if x, _ := b.lastExt(); x.Version != ExtVersion() || !strings.HasPrefix(x.Origin, "chrome-extension://") {
+		t.Fatalf("the extension said %+v of itself", x)
+	}
+
 	// Names of the groups, as Chrome has them.
 	eb.mu.Lock()
 	owners := map[string]int{}
@@ -192,6 +200,18 @@ func TestExtensionE2E(t *testing.T) {
 	B.call("browser_navigate", page("/b2"), "/b2")
 	A.call("browser_tabs", map[string]any{"action": "new", "url": web.URL + "/a4"}, "/a4")
 
+	// The page has the border and nothing on it that takes a click; the
+	// setting takes the border away.
+	const drawn = `() => { const h = document.getElementById('__paddock_control_host'); return h ? 'border:' + h.shadowRoot.querySelectorAll('.pd-frame').length + ' buttons:' + h.shadowRoot.querySelectorAll('button').length : 'nothing'; }`
+	A.call("browser_evaluate", map[string]any{"function": drawn}, "border:1 buttons:0")
+	off := false
+	if err := b.SaveSettings(Settings{Mode: ModeExtension, Port: 23456, ControlOverlay: &off}); err != nil {
+		t.Fatal(err)
+	}
+	eb.tellOverlay(false)
+	time.Sleep(500 * time.Millisecond)
+	A.call("browser_evaluate", map[string]any{"function": drawn}, "nothing")
+
 	// A page showing a dialog answers nothing until it is closed.
 	A.call("browser_evaluate", map[string]any{"function": "() => { setTimeout(() => alert('hi'), 30) }"}, "")
 	time.Sleep(200 * time.Millisecond)
@@ -205,4 +225,28 @@ func TestExtensionE2E(t *testing.T) {
 	A.call("browser_evaluate", map[string]any{"function": "() => { for (;;) {} }"}, gaveUp)
 	callBound = 15 * time.Second
 	B.call("browser_navigate", page("/b3"), "/b3")
+
+	// Cancel in Chrome's debugging bar (headless has none: what Chrome tells
+	// the extension then): the agents stop, and stay stopped.
+	res, err = http.Get("http://127.0.0.1:" + debug + "/json/list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ws []struct{ Type, WebSocketDebuggerURL string }
+	_ = json.NewDecoder(res.Body).Decode(&ws)
+	res.Body.Close()
+	for _, x := range ws {
+		if x.Type == "service_worker" {
+			if err := evalJS(t.Context(), x.WebSocketDebuggerURL, `detached({tabId: [...attachedTabs][0]}, 'canceled_by_user'); true`, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for i := 0; i < 50 && !b.Stopped(); i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !b.Stopped() {
+		t.Fatal("Cancel did not stop the agents")
+	}
+	B.call("browser_navigate", page("/b4"), stoppedBy)
 }

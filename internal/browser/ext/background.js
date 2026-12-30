@@ -34,6 +34,7 @@ let bridgeConfig = { bridgeUrl: 'ws://127.0.0.1:10333/ext/ws', token: '' };
 let ws = null;
 let connected = false;
 let stopped = false;
+let plain = false; // no border on the pages: the setting in Paddock
 // groups are Paddock's tab groups by the conversation they belong to ('' the
 // shared one): {id, title}.
 let groups = {};
@@ -56,12 +57,13 @@ try {
 // always its own Paddock's).
 async function loadConfig() {
   try {
-    const stored = await chrome.storage.local.get(['bridgeUrl', 'token', 'groups', 'paddockGroupId', 'stopped']);
+    const stored = await chrome.storage.local.get(['bridgeUrl', 'token', 'groups', 'paddockGroupId', 'stopped', 'plain']);
     if (stored.bridgeUrl) bridgeConfig.bridgeUrl = stored.bridgeUrl;
     if (stored.token) bridgeConfig.token = stored.token;
     if (stored.groups && !Object.keys(groups).length) groups = stored.groups;
     if (typeof stored.paddockGroupId === 'number' && !groups['']) groups[''] = { id: stored.paddockGroupId, title: SHARED_TITLE };
     if (typeof stored.stopped === 'boolean') stopped = stored.stopped;
+    if (typeof stored.plain === 'boolean') plain = stored.plain;
   } catch (_) {}
   try {
     const res = await fetch(chrome.runtime.getURL('config.json'));
@@ -273,37 +275,37 @@ async function detachAll() {
 }
 
 function notifyContentState(tabId, active, isStopped) {
-  chrome.tabs.sendMessage(tabId, { type: 'paddock_overlay', active, stopped: isStopped }).catch(() => {});
+  chrome.tabs.sendMessage(tabId, { type: 'paddock_overlay', active: active && !plain, stopped: isStopped }).catch(() => {});
 }
 
 async function notifyAllGroupTabs() {
   const tabs = await listGroupTabs();
   for (const t of tabs) {
     const id = Number(t.id);
-    await ensureContentInjected(id);
-    notifyContentState(id, true, stopped);
+    // Not one after another: a hung page takes no script.
+    ensureContentInjected(id).then(() => notifyContentState(id, true, stopped));
   }
 }
 
 async function stopControl(notifyBridge) {
   stopped = true;
+  if (notifyBridge) sendBridge({ type: 'user_stopped' }); // first: a hung page holds up the rest
   try {
     await chrome.storage.local.set({ stopped: true });
   } catch (_) {}
   await detachAll();
   await updateGroupVisual();
   await notifyAllGroupTabs();
-  if (notifyBridge) sendBridge({ type: 'user_stopped' });
 }
 
 async function resumeControl(notifyBridge) {
   stopped = false;
+  if (notifyBridge) sendBridge({ type: 'user_resumed' });
   try {
     await chrome.storage.local.set({ stopped: false });
   } catch (_) {}
   await updateGroupVisual();
   await notifyAllGroupTabs();
-  if (notifyBridge) sendBridge({ type: 'user_resumed' });
 }
 
 function sendBridge(msg) {
@@ -425,6 +427,12 @@ async function handleBridgeMessage(msg) {
     case 'resume':
       await resumeControl(false);
       return;
+    case 'overlay':
+      if (plain === Boolean(msg.off)) return;
+      plain = Boolean(msg.off);
+      chrome.storage.local.set({ plain }).catch(() => {});
+      await notifyAllGroupTabs();
+      return;
     case 'ripple': {
       const tabId = Number(msg.tabId);
       if (await isTabInGroup(tabId)) {
@@ -490,7 +498,7 @@ function checkinUrl() {
     const u = new URL(bridgeConfig.bridgeUrl);
     u.protocol = u.protocol === 'wss:' ? 'https:' : 'http:';
     u.pathname = '/ext/checkin';
-    u.search = '?token=' + encodeURIComponent(bridgeConfig.token);
+    u.search = '?token=' + encodeURIComponent(bridgeConfig.token) + '&v=' + chrome.runtime.getManifest().version;
     return u.toString();
   } catch (_) {
     return '';
@@ -551,7 +559,7 @@ async function connectBridge(force) {
     opened = true;
     connected = true;
     setRetry(0, 0);
-    sendBridge({ type: 'hello', ordered: true });
+    sendBridge({ type: 'hello', ordered: true, version: chrome.runtime.getManifest().version });
     pushTabsSnapshot();
     notifyAllGroupTabs();
   };
@@ -583,11 +591,15 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
   }
 });
 
-chrome.debugger.onDetach.addListener((source) => {
+// Cancel in Chrome's "started debugging this browser" bar is the person's
+// Stop: without it the agent's next step would attach again.
+function detached(source, reason) {
   if (source && typeof source.tabId === 'number') {
-    attachedTabs.delete(source.tabId);
+    const ours = attachedTabs.delete(source.tabId);
+    if (ours && reason === 'canceled_by_user' && !stopped) stopControl(true);
   }
-});
+}
+chrome.debugger.onDetach.addListener(detached);
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   checkin();
@@ -612,7 +624,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
-    // The popup, side panel or page Stop: a person is here, try now.
+    // The popup or side panel: a person is here, try now.
     if (!connected && msg && msg.action !== 'paired') connectBridge(true);
     switch (msg && msg.action) {
       case 'get_status': {

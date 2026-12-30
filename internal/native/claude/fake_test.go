@@ -517,6 +517,14 @@ func (f *fake) turn(u map[string]any) {
 	case "image":
 		f.say("m1", fmt.Sprintf("image: %s %d", strings.Join(images, ","), len(images)))
 		f.result("success", "end_turn")
+	case "late-idle": // idle a while after the result
+		f.say("m1", "first")
+		states := f.states
+		f.states = false
+		f.result("success", "end_turn")
+		time.Sleep(200 * time.Millisecond)
+		f.states = states
+		f.idle()
 	case "elicit-url", "elicit-choice", "elicit-form", "dialog":
 		// an MCP server asks for input; the fake says what it was answered
 		req := map[string]any{"subtype": "elicitation", "mcp_server_name": "docs", "message": "Pick a region"}

@@ -66,12 +66,25 @@ func (p *page) off() bool { return p.st.Get().hub && !p.full() }
 // computer's, then reads the status again.
 func (p *page) act(hub func(ctx context.Context) error, local func(ctx context.Context, b *client.LocalBrowser) error) {
 	remote := p.st.Peek().hub
-	p.App.Do(func(ctx context.Context, _ client.Source) error {
+	p.App.Do(func(ctx context.Context, src client.Source) error {
 		if remote {
 			return hub(ctx)
 		}
-		return local(ctx, p.local())
+		if err := local(ctx, p.local()); err != nil {
+			return err
+		}
+		tellHub(ctx, src)
+		return nil
 	}, func() { p.App.Reload(statusKey) })
+}
+
+// tellHub has this machine's Hub read the browser's settings, which the app
+// wrote itself: it listens for the extension from then on, not only after its
+// next start.
+func tellHub(ctx context.Context, src client.Source) {
+	if hb, ok := src.(client.HubBrowser); ok {
+		_, _ = hb.BrowserStatus(ctx)
+	}
 }
 
 // Content is the Browser page, inside Extensions at /library/browser (the

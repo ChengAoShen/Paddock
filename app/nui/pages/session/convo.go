@@ -82,6 +82,8 @@ type convo struct {
 	// that replaced it, and its panel, whose button no longer shows, would
 	// close the other's as it opens.
 	bgOpen *ui.Signal[bool]
+	// modelOpen is the model menu's, this view's own for the same reason.
+	modelOpen *ui.Signal[bool]
 }
 
 // wsBits is what the rows show of the workspace: compared deeply, so that
@@ -145,7 +147,7 @@ func newConvo(p *nui.Page, id string, det *nui.Loaded[*client.SessionDetail], ki
 		}
 		return without(last, st.undone.Get())
 	}, func(a, b *client.SessionDetail) bool { return a == b })
-	cv := &convo{p: p, app: p.App, st: st, bgOpen: ui.NewSignal(false), id: id, kind: kind, full: full, focused: focused, alone: alone,
+	cv := &convo{p: p, app: p.App, st: st, bgOpen: ui.NewSignal(false), modelOpen: ui.NewSignal(false), id: id, kind: kind, full: full, focused: focused, alone: alone,
 		d: d.Get, w: p.Workspace, cards: ui.NewSignalFunc(map[string]bool{}, nil).OwnedWrite(), pinned: ui.NewSignal("").OwnedWrite()}
 	cv.ag = ui.NewMemoFunc(func() client.Agent { return cv.d().Agent }, func(a, b client.Agent) bool { return reflect.DeepEqual(a, b) })
 	first := last.Agent

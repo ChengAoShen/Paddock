@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -211,6 +212,8 @@ func WaitFor(t *testing.T, what string, d time.Duration, cond func() bool) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	stacks := make([]byte, 1<<20)
+	t.Logf("goroutines:\n%s", stacks[:runtime.Stack(stacks, true)]) // what it hangs on
 	t.Fatalf("timed out waiting for %s", what)
 }
 
@@ -226,6 +229,15 @@ func TurnScript(steps ...acptest.Step) agentd.PromptRequest {
 // to have imported them.
 func (e *Env) Idle(t *testing.T, id string, turns int) {
 	t.Helper()
+	t.Cleanup(func() {
+		if t.Failed() {
+			meta, err := e.M.Session(id)
+			t.Logf("session %s: %q %q %v", id, meta.Status, meta.Error, err)
+			for _, ev := range e.Hub.ReadLog(id) {
+				t.Logf("  %d %s %.200s", ev.Seq, ev.Kind, ev.Data)
+			}
+		}
+	})
 	WaitFor(t, "session "+id+" idle", 30*time.Second, func() bool {
 		meta, err := e.M.Session(id)
 		if err != nil || meta.Status != agentd.StatusIdle {

@@ -1,8 +1,10 @@
 package session
 
 import (
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -29,8 +31,14 @@ func TestEffortTipNamesLevel(t *testing.T) {
 			continue // the level shows on the pill
 		}
 		narrowSeen = true
-		if !strings.Contains(pill.Description, "Effort: "+level) {
-			t.Errorf("at %d the icon-only pill's tooltip is %q, want the level %q", w, pill.Description, level)
+		b := pill.Bounds
+		tt.MoveTo(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+		for range 80 { // the tooltip's delay
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+		}
+		if !slices.Contains(tt.Texts(), "Effort: "+level) {
+			t.Errorf("at %d no tooltip names the icon-only pill's level %q", w, level)
 		}
 	}
 	if !narrowSeen {

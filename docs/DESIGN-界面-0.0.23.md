@@ -4,8 +4,7 @@
 
 只有截图，App 还没改。每处改动都对应你说过的一句话；没提到的地方（侧栏、顶栏、名字、手机底栏）和现在一样。
 
-- 现在：`release/research/ui-0.0.23/before/（不进 git，在主目录的 release/ 下）`
-- 草稿：`release/research/ui-0.0.23/after/`
+- 当时的对比图已在 2026-12-29 删除。
 
 电脑 1440×900（总览另有 1280×720），手机 390×844，中文，示例工作区。草稿是真的 App，只把要改的那一页换掉（`app/nui/mock0024/`，只有测试文件，在分支 `paddock/uidesign-0023` 上）。重画：`cd app && NUI_UIDESIGN=<目录> go test ./nui/mock0024 -run TestDraft`。
 

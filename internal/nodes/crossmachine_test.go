@@ -57,8 +57,8 @@ type crossEnv struct {
 //     (send_message / wait_for_message); the lead sees everyone in
 //     list_teammates with their device; share and report from the node
 //     reach the lead with the deliverable.
-//  4. An approval raised on the node is in the Hub's queue and answering
-//     it there works.
+//  4. An approval raised on the node goes to the lead, which allows it or
+//     sends it on to the Hub's queue; answering it either way works.
 //  5. The node's connection drops mid-turn: the board shows it offline,
 //     messages to it queue, and arrive exactly once after it reconnects.
 //  6. The board API has per-member devices, machine state and
@@ -93,13 +93,17 @@ func runCrossMachine(t *testing.T, env *crossEnv) {
 
 	// ---- 1 & 2: the lead delegates the experiment to the server and two
 	// local workers.
-	lead, err := r.Create(ctx, agentd.CreateRequest{Agent: "fake", Dir: env.hubDir, Node: "local", Title: "lead"})
+	// On the pool, asked for: with nothing said an agent uses its own
+	// sign-in (0.0.22). The team follows its lead, on the node too.
+	lead, err := r.Create(ctx, agentd.CreateRequest{Agent: "fake", Dir: env.hubDir, Node: "local", Title: "lead", Pool: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	leadW := watch(ctx, t, r, lead.ID)
+	// From anyone: Experiment is not in the team yet as Writer starts, and
+	// waiting for a name nobody has is an error (0.0.25).
 	writer := acptest.Script(
-		acptest.Step{Tool: "wait_for_message", Args: raw(`{"from":"Experiment","timeout_seconds":120}`)},
+		acptest.Step{Tool: "wait_for_message", Args: raw(`{"timeout_seconds":120}`)},
 		acptest.Step{Tool: "send_message", Args: raw(`{"to":"Experiment","text":"pong from the laptop"}`)},
 	)
 	experiment := acptest.Script(
@@ -217,13 +221,34 @@ func runCrossMachine(t *testing.T, env *crossEnv) {
 		t.Fatalf("lead's list_teammates, writer: %+v", got)
 	}
 
-	// ---- 4: an approval on the node, answered on the Hub.
-	expW.prompt(ctx, t, "work")
-	if txt := expW.lastTurn(); !strings.Contains(txt, "permission: yes") {
-		t.Fatalf("approval on the node: %s", txt)
-	}
-	if a, ok := ap.find(exp.ID); !ok || !strings.HasPrefix(a.ID, env.node+"_") || a.Node != env.node {
-		t.Fatalf("approval not in the Hub's queue as the node's: %+v", a)
+	// ---- 4: approvals on the node. They go to the lead, which delegated the
+	// work: it allows one itself and sends the next on to the person, who
+	// answers it in the Hub's queue.
+	for i, decision := range []string{"allow", "escalate"} {
+		before := expW.promptAsync(ctx, t, "work")
+		var id string
+		eventually(t, time.Minute, "approval on the node", func() bool {
+			asked := expW.approvals()
+			if len(asked) > i {
+				id = asked[i]
+			}
+			return id != ""
+		})
+		if !strings.HasPrefix(id, env.node+"_") {
+			t.Fatalf("approval %q is not the node's", id)
+		}
+		if a, ok := ap.find(exp.ID); ok {
+			t.Fatalf("the person was asked before the lead decided: %+v", a)
+		}
+		args, _ := json.Marshal(map[string]string{"id": id, "decision": decision})
+		leadW.prompt(ctx, t, acptest.Script(acptest.Step{Tool: "answer_approval", Args: args}))
+		expW.waitTurns(t, before+1)
+		if txt := expW.lastTurn(); !strings.Contains(txt, "permission: yes") {
+			t.Fatalf("approval on the node (%s): %s", decision, txt)
+		}
+		if a, ok := ap.find(exp.ID); ok != (decision == "escalate") || ok && (a.ID != id || a.Node != env.node) {
+			t.Fatalf("%s: in the person's queue %v: %+v", decision, ok, a)
+		}
 	}
 	if b, err := env.nodeFile(filepath.ToSlash(filepath.Join(env.nodeDir, "hello.txt"))); err != nil || !strings.HasPrefix(b, "hi") {
 		t.Fatalf("hello.txt on the node: %q %v", b, err)
@@ -496,6 +521,13 @@ type watcher struct {
 	cur   *turn
 	ended int
 	tools []string // tool call titles
+	asked []string // approvals it asked for, by id
+}
+
+func (w *watcher) approvals() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]string(nil), w.asked...)
 }
 
 func watch(ctx context.Context, t *testing.T, r *agentd.Remote, id string) *watcher {
@@ -536,6 +568,10 @@ func (w *watcher) handle(e agentd.Event) {
 				w.tools = append(w.tools, n.Update.ToolCall.Title)
 			}
 		}
+	case agentd.EventPermission:
+		var a agentd.Approval
+		_ = json.Unmarshal(e.Data, &a)
+		w.asked = append(w.asked, a.ID)
 	case agentd.EventTurnEnd:
 		w.turns = append(w.turns, w.cur)
 		w.cur = &turn{}
@@ -606,21 +642,33 @@ func (w *watcher) sawToolCall(title string, n int) bool {
 	return c >= n
 }
 
-func (w *watcher) waitIdle(ctx context.Context, t *testing.T) {
+// asleep: Paddock stopped its program as it had nothing left to do. A worker
+// that reported done sleeps at once; a message or Resume wakes it.
+func asleep(m agentd.Meta) bool {
+	return m.Status == agentd.StatusStopped && m.StopReason == agentd.StopIdle
+}
+
+// waitIdle waits until it works on nothing: idle, or asleep.
+func (w *watcher) waitIdle(ctx context.Context, t *testing.T) (m agentd.Meta) {
 	t.Helper()
 	eventually(t, 2*time.Minute, w.id+" idle", func() bool {
-		var m agentd.Meta
-		return w.r.Do(ctx, "GET", "/v1/sessions/"+w.id, nil, &m) == nil && m.Status == agentd.StatusIdle && !m.Offline
+		m = agentd.Meta{}
+		return w.r.Do(ctx, "GET", "/v1/sessions/"+w.id, nil, &m) == nil && (m.Status == agentd.StatusIdle || asleep(m)) && !m.Offline
 	})
+	return m
 }
 
 // promptAsync sends a prompt once the session is idle (bus deliveries may
-// be running a turn).
+// be running a turn), woken first if it sleeps, as the app does.
 func (w *watcher) promptAsync(ctx context.Context, t *testing.T, text string) int {
 	t.Helper()
 	var before int
 	eventually(t, 2*time.Minute, w.id+" takes a prompt", func() bool {
-		w.waitIdle(ctx, t)
+		if asleep(w.waitIdle(ctx, t)) {
+			if w.r.Do(ctx, "POST", "/v1/sessions/"+w.id+"/resume", nil, nil) != nil {
+				return false
+			}
+		}
 		before = w.turnCount()
 		return w.r.Prompt(ctx, w.id, agentd.PromptRequest{Text: text}) == nil
 	})

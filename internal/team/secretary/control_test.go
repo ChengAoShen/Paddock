@@ -273,10 +273,17 @@ func TestSecretaryUnlimitedGrant(t *testing.T) {
 		t.Fatalf("kept: %+v", st.Grants)
 	}
 	for i := range 3 { // past any small cap: each runs by the grant
+		before, _ := e.m.Session(w.ID)
 		r := e.call(t, st.Session, "propose_work", one("delegate", map[string]any{"session": w.ID, "task": fmt.Sprintf("job %d", i), "reason": "small"}))
 		if r.IsError || !strings.Contains(r.Content[0].Text, "standing grant") || strings.Contains(r.Content[0].Text, "allowance") {
 			t.Fatalf("run %d: %+v", i, r)
 		}
+		// Its turn over: one that ends as the next job is proposed makes that
+		// proposal stale, and it waits for the person.
+		waitFor(t, "the job done", 20*time.Second, func() bool {
+			m, _ := e.m.Session(w.ID)
+			return m.Status == agentd.StatusIdle && m.Turns > before.Turns
+		})
 	}
 	if s := e.sec.Secretary(); len(s.WorkProposals) != 0 || s.GrantsUsed[GrantStart] != 3 {
 		t.Fatalf("after: %+v %+v", s.WorkProposals, s.GrantsUsed)

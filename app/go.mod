@@ -45,4 +45,4 @@ replace paddock => ../
 
 tool github.com/egoist/mygo/cmd/mygo
 
-replace github.com/egoist/mygo => github.com/ChengAoShen/mygo v1.0.0-beta.14.0.20261225011056-ffc4db6f4269
+replace github.com/egoist/mygo => github.com/ChengAoShen/mygo v1.0.0-beta.14.0.20261230185405-d5bdabd27cab

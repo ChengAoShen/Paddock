@@ -206,6 +206,45 @@ func TestHubBrowserPage(t *testing.T) {
 	})
 }
 
+// extHub is a Hub with the Chrome extension.
+type extHub struct{ *hubSource }
+
+func (s extHub) SetBrowserMode(context.Context, string) error { return nil }
+
+func (s extHub) InstallBrowserExtension(context.Context) (*client.BrowserStatus, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.opened++
+	st := s.st
+	return &st, nil
+}
+
+// Chrome runs an older copy of the extension: Update opens Chrome's
+// extensions page, and the line says which button to press there. It goes
+// with the new copy.
+func TestExtensionUpdate(t *testing.T) {
+	src := extHub{newHubSource("full")}
+	src.st.Mode, src.st.ExtensionPaired, src.st.ExtensionConnected, src.st.ExtensionOutdated = "extension", true, true, true
+	a, tt := hubTester(t, src, false)
+	const line = "Update opens chrome://extensions. Press ↻ on Paddock's card there."
+	waitText(t, tt, line)
+	if !tt.HasText("Update available") || tt.HasText("Install") {
+		t.Errorf("%q", tt.Texts())
+	}
+	shot(t, tt, "browser-ext-update")
+	nuitest.Click(t, tt, "Update the Chrome extension")
+	waitFor(t, tt, "the extensions page", func() bool {
+		src.mu.Lock()
+		defer src.mu.Unlock()
+		return src.opened == 1
+	})
+	src.mu.Lock()
+	src.st.ExtensionOutdated = false
+	src.mu.Unlock()
+	a.Reload("browser:status")
+	waitFor(t, tt, "the line to go", func() bool { return !tt.HasText(line) && !tt.HasText("Update available") })
+}
+
 // A Hub without a screen, and one without a browser, say so.
 func TestHubBrowserNoDisplayOrNoBrowser(t *testing.T) {
 	src := newHubSource("full")

@@ -33,6 +33,9 @@ func (e *env) advisedTeam(t *testing.T, spec team.AdvisorSpec) team.TeamStatus {
 	for _, id := range []string{ts.Lead, ts.Advisor.Session} {
 		waitFor(t, "session ready", 30*time.Second, func() bool {
 			m, err := e.m.Session(id)
+			if m.Status == agentd.StatusError || m.Status == agentd.StatusStopped || m.Status == agentd.StatusExited {
+				t.Fatalf("%s did not start: %s %s", id, m.Status, m.Error)
+			}
 			return err == nil && m.Status == agentd.StatusIdle
 		})
 	}

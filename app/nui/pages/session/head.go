@@ -85,9 +85,9 @@ func (cv *convo) header() {
 					nui.Pill(nui.T("Browser"), nui.ToneGray).Tooltip(nui.T("The browser's tools are added to this conversation"))
 				})
 			})
-			// What it was given to do, always under its name; none: its line
+			// What a member was given to do, under its name; none: its line
 			// kept in a row of columns, as the others have one.
-			task := nui.Pick(p, func(w *client.Workspace) string { return taskText(cv.d(), w) })
+			task := ui.NewMemo(func() string { return taskText(cv.d()) })
 			ui.Show(func() bool { return task.Get() != "" || inCols() }, func() {
 				ui.Text(func() string { return cutRunes(strings.Join(strings.Fields(task.Get()), " "), 140) }).Style(s.FontSize(nui.FSXs), s.TextColor(k.Text2), s.SingleLine(true), s.Shrink(1), s.MinWidth(0), s.When(inCols, s.Height(colTaskH))).
 					Tooltip(func() string {
@@ -218,19 +218,13 @@ func (cv *convo) rename(to string) {
 	cv.session(func(ctx context.Context, api client.SessionAPI) error { return api.Rename(ctx, cv.id, to) })
 }
 
-// taskText is what the agent was given to do: a lead's task (its team's
-// title), a member's delegated task.
-func taskText(d *client.SessionDetail, w *client.Workspace) string {
-	a := d.Agent
-	if a.Role == client.RoleLead {
-		if t := strings.TrimSpace(d.Task.Title); t != "" {
-			return t
-		}
-		if t := leadTeam(w, a); t != "" {
-			return t
-		}
+// taskText is what a member was given to do. None for a lead: its team's
+// title is mostly the first message sent, which later ones leave behind.
+func taskText(d *client.SessionDetail) string {
+	if d.Agent.Role == client.RoleLead {
+		return ""
 	}
-	return strings.TrimSpace(a.TaskDesc)
+	return strings.TrimSpace(d.Agent.TaskDesc)
 }
 
 // cutRunes is s cut to n runes, "…" where it was cut.
@@ -268,19 +262,6 @@ func roleInfo(r client.Role) (string, string) {
 		return nui.T("Secretary Bot"), nui.T("Watches all teams, sorts out what matters for you, makes schedules and rules. You talk with it on the Overview.")
 	}
 	return "", ""
-}
-
-// leadTeam is the title of the team a leads; "" when a is no lead.
-func leadTeam(w *client.Workspace, a client.Agent) string {
-	if w == nil || a.Role != client.RoleLead {
-		return ""
-	}
-	for _, t := range w.Tasks {
-		if t.ID == a.TaskID {
-			return t.Title
-		}
-	}
-	return ""
 }
 
 // nameLineH is the name line's height, a chip beside the name or none.

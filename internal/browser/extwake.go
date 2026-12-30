@@ -107,6 +107,7 @@ func (eb *ExtBridge) handleCheckin(w http.ResponseWriter, r *http.Request) {
 	}
 	eb.checkins.Add(1)
 	eb.heard()
+	eb.b.noteExt(r.URL.Query().Get("v"), r.Header.Get("Origin"))
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(map[string]bool{"work": eb.hasWork()})
@@ -209,6 +210,7 @@ func (eb *ExtBridge) keepAlive(ctx context.Context) {
 			return
 		case <-t.C:
 		}
+		eb.tellOverlay(false)
 		_ = eb.sendExt(ctx, extMsg{Type: "ping"})
 	}
 }

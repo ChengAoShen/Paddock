@@ -41,10 +41,14 @@ func TestHeaderTaskAndRole(t *testing.T) {
 		t.Errorf("the branch is not in the meta tooltip %q", tip)
 	}
 
-	// A lead's task is its team's title.
+	// A member's task shows; a lead has no such line, its team's title being
+	// mostly the first message.
+	if got := taskText(d); got == "" || !tt.HasText(got) {
+		t.Errorf("the member's task %q is not in the header", got)
+	}
 	l := detail(t, m, "a-lead")
-	if got := taskText(l, nil); got != l.Task.Title || got == "" {
-		t.Errorf("lead's task %q, want %q", got, l.Task.Title)
+	if got := taskText(l); got != "" || l.Task.Title == "" {
+		t.Errorf("a lead's task line %q (its team is %q)", got, l.Task.Title)
 	}
 	// Each role shown has its explanation, in both languages.
 	for _, r := range []client.Role{client.RoleLead, client.RoleWorker, client.RoleReviewer, client.RoleAdvisor, client.RoleSubagent, client.RoleSecretary} {

@@ -151,9 +151,9 @@ func (a *App) treeRows(w *client.Workspace) []treeRow {
 			rows = append(rows, treeRow{Key: "mark:" + p.ID, Kind: rowProjectMark, Name: m, Tip: p.Path})
 		}
 		if !r.Open {
-			// Folded, it says that something in it works.
-			if slices.ContainsFunc(all, func(ag client.Agent) bool { return mark(ag) == MarkWorking }) {
-				rows[at].Mark = MarkWorking
+			// Folded, it says the most urgent state in it, as a folded agent.
+			for _, ag := range all {
+				rows[at].Mark = max(rows[at].Mark, mark(ag))
 			}
 			continue
 		}
