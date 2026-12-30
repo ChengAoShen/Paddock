@@ -70,8 +70,6 @@ func Viewer(p *nui.Page, id string, onClose func(), more func(now func() client.
 				}
 				return line
 			}).Style(s.Font(nui.Mono), s.SingleLine(true)).Tooltip(func() string { return it.Get().Path })
-			versionPick(p, it.Get)
-			ui.Row().Children(func() { EventTag(p, func() string { return it.Get().EventID }) })
 		})
 		if more != nil {
 			more(it.Get)
@@ -85,6 +83,13 @@ func Viewer(p *nui.Page, id string, onClose func(), more func(now func() client.
 		if onClose != nil {
 			nui.IconBtn("xmark", nui.T("Close"), 12).OnClick(onClose)
 		}
+	})
+	// Under the buttons, not beside them: in a narrow panel they covered it.
+	ui.Show(func() bool { d := it.Get(); return len(d.Versions) > 1 || d.EventID != "" }, func() {
+		ui.Row().Style(s.Padding(0, 14, 8, 30), s.Gap(8), s.Align(s.Center), s.NoShrink(true), s.MinWidth(0)).Children(func() {
+			versionPick(p, it.Get)
+			EventTag(p, func() string { return it.Get().EventID })
+		})
 	})
 	ui.Show(func() bool { return it.Get().Missing }, func() {
 		// The file is gone from disk; the Hub kept a copy of each version.

@@ -18,11 +18,39 @@ import (
 type panels struct {
 	// side is what it shows: "" closed, sideChanges, or a deliverable's id.
 	side *ui.Signal[string]
+	// width is how wide the person dragged the panels beside the
+	// conversation, kept between launches; 0: not yet.
+	width *ui.Signal[float32]
 }
+
+const sideWidthPref = "session:side-width"
 
 const sideChanges = "\x00changes"
 
-func newPanels() *panels { return &panels{side: ui.NewSignal("")} }
+func newPanels(a *nui.App) *panels {
+	var w float32
+	a.LoadPref(sideWidthPref, &w)
+	return &panels{side: ui.NewSignal(""), width: ui.NewSignal(w)}
+}
+
+// sideGrip is the gap before a docked panel, its edge to drag. width is the
+// panel's now, most the widest there is room for.
+func sideGrip(a *nui.App, width, most func() float32) {
+	k, w := nui.Tok(), panelsOf(a).width
+	var x, from float32
+	ui.Row().Group().Style(s.Width(nui.Gap), s.NoShrink(true), s.Justify(s.Center), s.Cursor(s.CursorResizeEW)).Label(nui.T("Resize")).Children(func() {
+		ui.Box().Style(s.Width(3), s.Height(s.Fill), s.Margin(nui.RPanel, 0), s.Radius(2), s.GroupHover(s.Background(k.AccentLine)))
+	}).OnPointer(func(e ui.PointerEvent) {
+		switch e.Kind {
+		case ui.PointerPress:
+			x, from = e.Window.X, ui.Untrack(width)
+		case ui.PointerMove:
+			w.Set(max(sideMin, min(ui.Untrack(most), from+x-e.Window.X)))
+		default:
+			a.SavePref(sideWidthPref, w.Peek())
+		}
+	})
+}
 
 func panelsOf(a *nui.App) *panels { return pageStateOf(a).panels }
 

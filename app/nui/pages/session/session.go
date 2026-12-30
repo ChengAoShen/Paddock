@@ -36,6 +36,7 @@ func init() {
 // Panel widths (layout.tsx usePanelWidth's defaults).
 const (
 	sideW   = 340
+	sideMin = 300 // the least a panel beside it is dragged to
 	minConv = 520 // contentMin: the conversation's least width
 )
 
@@ -312,7 +313,7 @@ func (cv *convo) keys() {
 // row of columns, or with no room, they show over it.
 func (cv *convo) desktop() {
 	size, app := ui.Current().Size(), cv.app
-	row := ui.Row().Style(s.Grow(1), s.Gap(nui.Gap), s.MinHeight(0), s.MinWidth(0), s.Align(s.Stretch))
+	row := ui.Row().Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Align(s.Stretch))
 	room := cv.p.Room(row, -2*nui.PageSide-2)
 	sw := func() float32 {
 		if nui.BPOf(size.Get().Width) != nui.BPW {
@@ -333,9 +334,26 @@ func (cv *convo) desktop() {
 		}
 		return side() && fits(1)
 	})
+	// As wide as it was dragged, while the conversation keeps its least
+	// width; two panels share the room.
+	most := func() float32 {
+		n := float32(1)
+		if askDocked.Get() && sideDocked.Get() {
+			n = 2
+		}
+		return (room()-minConv)/n - nui.Gap
+	}
+	width := func() float32 {
+		w := panelsOf(app).width.Get()
+		if w == 0 {
+			w = sw()
+		}
+		return max(sideMin, min(most(), w))
+	}
 	docked := func(label string, body func()) func() {
 		return func() {
-			nui.Panel().Style(s.Width(sw), s.NoShrink(true)).Label(label).Children(body)
+			sideGrip(app, width, most)
+			nui.Panel().Style(s.Width(width), s.NoShrink(true)).Label(label).Children(body)
 		}
 	}
 	row.Children(func() {

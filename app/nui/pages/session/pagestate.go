@@ -28,7 +28,7 @@ type sessionState struct {
 func pageStateOf(a *nui.App) *sessionState {
 	return nui.StateOf(a, "pages.session", func() *sessionState {
 		return &sessionState{
-			panels:          newPanels(),
+			panels:          newPanels(a),
 			pending:         ui.NewSignalFunc(map[string]pendingMode{}, nil),
 			secretarySeenAt: map[string]int{},
 			states:          map[string]*state{},
