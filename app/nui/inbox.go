@@ -143,13 +143,25 @@ func (a *App) SessionShown(p *Page, id string) {
 	type seen struct {
 		on    bool
 		moved int64
+		stuck string // what it is stuck on, as Needs you says it
 	}
 	ui.Watch(func() seen {
 		ag, _ := agentIn(p.Workspace(), id)
-		return seen{p.Route.Active(), ag.Updated.UnixMilli()}
+		stuck := ""
+		if w := p.Workspace(); w != nil && Can(w, "approve") {
+			for _, it := range client.AttentionForSession(w, id) {
+				if it.GoesOnceSeen() {
+					stuck += it.SubKind + it.Detail + it.Created.String()
+				}
+			}
+		}
+		return seen{p.Route.Active(), ag.Updated.UnixMilli(), stuck}
 	}, func(v, was seen) {
 		if !v.on {
 			return
+		}
+		if v.stuck != "" && (!was.on || v.stuck != was.stuck) {
+			a.SeeSession(id)
 		}
 		at := time.Now()
 		if ag, ok := agentIn(p.Workspace(), id); ok && ag.Updated.After(at) {
@@ -173,6 +185,25 @@ func agentIn(w *client.Workspace, id string) (client.Agent, bool) {
 		}
 	}
 	return client.Agent{}, false
+}
+
+// SeeSession tells the Hub that the person has conversation id before them.
+// Quietly: a Hub before 0.0.33 knows nothing of it.
+func (a *App) SeeSession(id string) {
+	src, ok := a.b.Source().(interface {
+		SeeSession(ctx context.Context, id string) error
+	})
+	if !ok {
+		return
+	}
+	a.Background(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		err := src.SeeSession(ctx, id)
+		cancel()
+		if err == nil {
+			a.Update(a.reloadWorkspace)
+		}
+	})
 }
 
 func (a *App) readSessionMessages(id string, through time.Time) {

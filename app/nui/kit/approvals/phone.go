@@ -78,11 +78,13 @@ func askerOf(w *client.Workspace, session, task, name string) asker {
 	return x
 }
 
-func (x asker) mark() {
+func (x asker) mark() { x.markOf(28) }
+
+func (x asker) markOf(size float32) {
 	if x.secretary {
-		nui.SecretaryAvatar(28)
+		nui.SecretaryAvatar(size)
 	} else {
-		nui.Mark(x.icon, cmp.Or(x.program, x.line), 28)
+		nui.Mark(x.icon, cmp.Or(x.program, x.line), size)
 	}
 }
 

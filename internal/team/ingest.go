@@ -164,6 +164,7 @@ func (h *Hub) ingestEvent(e agentd.Event, replay bool) {
 	case agentd.EventPermission:
 		var approval agentd.Approval
 		if !replay && json.Unmarshal(e.Data, &approval) == nil {
+			h.recapSaid(e.Session, st.cur)
 			h.notifyApprovalDelegate(row, approval)
 		}
 	case agentd.EventResolved:
@@ -217,6 +218,9 @@ func (h *Hub) ingestEvent(e agentd.Event, replay bool) {
 		if p.Origin == "" && strings.TrimSpace(p.Text) != "" && !strings.HasPrefix(p.Text, "[Paddock ") {
 			st.asked = p.Text
 		}
+		if !p.Steered && !replay {
+			h.recapPrompt(e.Session, st.asked, e.Time)
+		}
 		msg := store.Message{Session: e.Session, Role: "user", Agent: row.Agent, Model: st.model, Checkpoint: st.checkpoint,
 			Turn: st.turn, SeqFrom: e.Seq, SeqTo: e.Seq, Created: e.Time}
 		if p.Context != "" {
@@ -264,6 +268,7 @@ func (h *Hub) ingestEvent(e agentd.Event, replay bool) {
 			reason = "error: " + end.Error
 		}
 		turn := st.cur
+		h.recapSaid(e.Session, turn)
 		h.flushTurn(e.Session, reason, e.Seq)
 		if !replay {
 			h.autoReportOf(e.Session, st.asked, turn, reason) // autoreport.go

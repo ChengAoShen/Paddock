@@ -51,6 +51,13 @@ type AttentionItem struct {
 	// NeedsYou: it waits on the person's decision (agents.NeedsYouKind);
 	// the one needs-you number counts these. Set by Attention (0.0.22).
 	NeedsYou bool `json:"needs_you,omitempty"`
+	// The recap (recap.go): what the agent asks of the person in its own
+	// words, what it was asked to do, how far it is; "" where unknown.
+	Ask      string `json:"ask,omitempty"`
+	Doing    string `json:"doing,omitempty"`
+	Progress string `json:"progress,omitempty"`
+
+	mark string // names what it says, for seen; "" for what waits on an answer
 }
 
 // SetDeadlineRisks registers an optional provider of deadline_risk items
@@ -68,6 +75,7 @@ func (h *Hub) attentionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/attention", func(w http.ResponseWriter, r *http.Request) {
 		Reply(w, h.Attention(), nil)
 	})
+	mux.HandleFunc("POST /v1/attention/seen", h.seenRoute)
 }
 
 func attentionPriority(kind string) int {
@@ -87,8 +95,18 @@ func attentionPriority(kind string) int {
 
 // Attention builds the single unified "Needs You" queue across the Hub:
 // approvals, blocked/conflict/error sessions, deadline risks and unread
-// messages — deduplicated and deterministically sorted.
+// messages — deduplicated and deterministically sorted. What an agent that
+// is stuck or stopped said is left out once the person saw it.
 func (h *Hub) Attention() []AttentionItem {
+	items := slices.DeleteFunc(h.attention(), h.seen)
+	for i := range items {
+		h.recapItem(&items[i])
+	}
+	return items
+}
+
+// attention is the queue with what the person saw already, without recaps.
+func (h *Hub) attention() []AttentionItem {
 	hiddenList, _ := h.db.Hidden()
 	hidden := make(map[string]bool, len(hiddenList))
 	for _, id := range hiddenList {
@@ -114,6 +132,9 @@ func (h *Hub) Attention() []AttentionItem {
 			return
 		}
 		seen[it.ID] = true
+		if it.Kind == AttentionBlocked && it.SubKind != "conflict" {
+			it.mark = seenMark(it, h.Meta(it.SessionID))
+		}
 		items = append(items, it)
 	}
 

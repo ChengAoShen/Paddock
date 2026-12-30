@@ -39,6 +39,19 @@ type AttentionItem struct {
 	// approval, a block, a deadline at risk; not a message). Read it with
 	// NeedsYou.
 	NeedsPerson bool `json:"needs_you,omitempty"`
+	// Ask is what the agent asks of the person in its own words, Doing
+	// what it was asked to do and Progress how far it is, a line each; ""
+	// where the Hub does not know (before 0.0.33: never).
+	Ask      string `json:"ask,omitempty"`
+	Doing    string `json:"doing,omitempty"`
+	Progress string `json:"progress,omitempty"`
+}
+
+// GoesOnceSeen: an agent that is stuck, failed or stopped with an error:
+// the Hub leaves it out once its conversation was opened. A merge conflict
+// waits to be resolved.
+func (it AttentionItem) GoesOnceSeen() bool {
+	return it.Kind == AttentionBlocked && it.SubKind != "conflict"
 }
 
 // withoutAcceptance drops an older Hub's (0.0.22) finished work to accept

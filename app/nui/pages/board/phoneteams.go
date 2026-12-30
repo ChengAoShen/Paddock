@@ -48,9 +48,7 @@ func (b *boardView) phoneNeeds() {
 	sheet := approvals.NewNeeds(p, nil)
 	ui.Show(func() bool { return b.w() == nil }, func() { nui.Loading() }, func() {
 		ui.Show(func() bool { return len(sheet.List()) == 0 }, func() { nui.Empty(nui.T("Nothing needs you now"), nil) }, func() {
-			nui.CardList(func() {
-				ui.For(sheet.List, needKey, func(it client.AttentionItem) { approvals.NeedRow(p, it, sheet.Open) })
-			})
+			sheet.Cards()
 		})
 		approvals.AgentHandled(p, nil, true)
 	})

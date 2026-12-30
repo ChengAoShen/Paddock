@@ -39,6 +39,7 @@ func TestAgentdPolicy(t *testing.T) {
 		{"POST", "/v1/teams", pairing.PermFull},
 		{"POST", "/v1/snapshot", pairing.PermFull},
 		{"POST", "/v1/approvals/a1", pairing.PermApprove},
+		{"POST", "/v1/attention/seen", pairing.PermApprove},
 		{"POST", "/v1/sessions/s1/prompt", pairing.PermFull},
 		// A session's background tasks are seen by all; stopping one, or
 		// its goal, is like prompting it.
