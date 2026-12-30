@@ -376,3 +376,9 @@ func (a *Agentd) Merge(ctx context.Context, team string, sessions []string, note
 func (l *Live) ReadMessages(ctx context.Context, ids []int64) error {
 	return l.agentd.do(ctx, http.MethodPost, "/v1/inbox/read", map[string][]int64{"ids": ids}, nil)
 }
+
+// SeeSession tells the Hub that the person has a conversation before them:
+// what its agent is stuck on needs no more telling, on any device.
+func (l *Live) SeeSession(ctx context.Context, id string) error {
+	return l.agentd.do(ctx, http.MethodPost, "/v1/attention/seen", map[string]string{"session": id}, nil)
+}

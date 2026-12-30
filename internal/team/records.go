@@ -602,4 +602,6 @@ func (h *Hub) forgetSession(id string) {
 	busSet.Delete(busKey{h, id})
 	stepNow.Delete(busKey{h, id})
 	_ = h.db.DeleteKV(mergeKey + id)
+	_ = h.db.DeleteKV(recapKey + id)
+	_ = h.db.DeleteKV(seenKey + id)
 }

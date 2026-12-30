@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -433,6 +434,18 @@ func TestRedact(t *testing.T) {
 	}
 	if err := (Setting{Mode: ModeCustom, URL: "http://u:secret@x"}).Check(); err == nil || strings.Contains(err.Error(), "secret") {
 		t.Fatalf("no port: %v", err)
+	}
+}
+
+// A port with 407 in it is not the proxy's answer 407.
+func TestWhyProxyAuth(t *testing.T) {
+	for text, want := range map[string]string{
+		`Get "https://vendor.test/": proxyconnect tcp: dial tcp 127.0.0.1:40747: connect: connection refused`: "Cannot connect to the proxy",
+		`Get "https://vendor.test/": Proxy Authentication Required`:                                           "The proxy refused the user name or password",
+	} {
+		if got := Why(errors.New(text)); got != want {
+			t.Errorf("%s: %q, want %q", text, got, want)
+		}
 	}
 }
 

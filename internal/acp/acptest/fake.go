@@ -236,7 +236,15 @@ func (a *agent) options(sid string) []any {
 func Main() {
 	a := &agent{cwd: map[string]string{}, cancels: map[string]context.CancelFunc{}, mcp: map[string][]acp.McpServer{}, clients: map[string]*mcpClient{}, mode: map[string]string{}, running: map[string]bool{},
 		config: map[string]map[string]any{}, newReq: map[string]string{}, launch: map[string]string{}, used: map[string][2]int64{}}
-	a.conn = acp.NewConn(os.Stdin, os.Stdout, acp.Handlers{Request: a.request, Notify: a.notify})
+	ready := make(chan struct{}) // a request may come before a.conn is set
+	a.conn = acp.NewConn(os.Stdin, os.Stdout, acp.Handlers{
+		Request: func(ctx context.Context, method string, params json.RawMessage) (any, error) {
+			<-ready
+			return a.request(ctx, method, params)
+		},
+		Notify: func(method string, params json.RawMessage) { <-ready; a.notify(method, params) },
+	})
+	close(ready)
 	<-a.conn.Done()
 }
 

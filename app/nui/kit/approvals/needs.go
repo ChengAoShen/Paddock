@@ -227,6 +227,7 @@ func (n *Needs) item(st stage, done func()) {
 	switch st.how {
 	case needCard:
 		can := may(p)
+		recapLines(st.it.Doing, st.it.Progress)
 		card(p, st.ap, can, func() bool { return false }, look{phone: true, alone: true, bare: true})
 		ui.Show(func() bool { return !can.Get() }, func() {
 			nui.Notice(nui.T("This device can only view. Ask the Hub's owner for approval rights."))
@@ -238,15 +239,26 @@ func (n *Needs) item(st stage, done func()) {
 		ui.Row().Style(s.Gap(12), s.Align(s.Center), s.MinWidth(0)).Children(func() {
 			who.mark()
 			kit.PhoneTwo(func() {
-				ui.Text(NeedText(st.it)).Style(s.FontSize(kit.PhoneTitle), s.FontWeight(600), s.TextColor(nui.Tok().Text))
+				ui.Text(cmp.Or(st.it.Ask, NeedText(st.it))).Style(s.FontSize(kit.PhoneTitle), s.FontWeight(600), s.TextColor(nui.Tok().Text))
 				kit.PhoneLine(who.line)
 			})
 		})
+		recapLines(st.it.Doing, st.it.Progress)
 		label := nui.T("Open conversation")
 		if st.it.SessionID == "" {
 			label = nui.T("Open the plan")
 		}
-		ui.Row().Children(func() { kit.PhoneBtn(label, nui.BtnPrimary).OnClick(func() { n.goTo(st.it, done) }) })
+		ui.Row().Style(s.Gap(10)).Children(func() {
+			answers := st.it.SessionID != "" && nui.Can(ui.Untrack(p.Workspace), "full")
+			kind := nui.BtnPrimary
+			if answers {
+				kind = nui.BtnDefault
+			}
+			kit.PhoneBtn(label, kind).OnClick(func() { n.goTo(st.it, done) })
+			if answers {
+				kit.PhoneBtn(nui.T("Reply"), nui.BtnPrimary).OnClick(func() { done(); n.reply(st.it) })
+			}
+		})
 	default:
 		text := nui.T("Dealt with elsewhere")
 		if st.mine {

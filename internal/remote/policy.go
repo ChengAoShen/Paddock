@@ -57,7 +57,7 @@ func AgentdPolicy(perm pairing.Perm, r *http.Request) bool {
 		return perm.Allows(pairing.PermFull)
 	case r.Method == http.MethodGet || r.Method == http.MethodHead:
 		return perm.Allows(pairing.PermView)
-	case r.Method == http.MethodPost && approvalPath.MatchString(r.URL.Path):
+	case r.Method == http.MethodPost && (approvalPath.MatchString(r.URL.Path) || r.URL.Path == "/v1/attention/seen"):
 		return perm.Allows(pairing.PermApprove)
 	default:
 		return perm.Allows(pairing.PermFull)

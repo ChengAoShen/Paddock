@@ -57,7 +57,7 @@ func Why(err error) string {
 	var op *net.OpError
 	proxy := strings.Contains(s, "proxyconnect") || strings.Contains(s, "socks connect")
 	switch {
-	case strings.Contains(s, "proxy authentication required") || strings.Contains(s, "407") ||
+	case strings.Contains(s, "proxy authentication required") ||
 		strings.Contains(s, "username/password authentication failed"):
 		return "The proxy refused the user name or password"
 	case proxy && errors.As(err, &dns):

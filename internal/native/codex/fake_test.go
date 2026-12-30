@@ -58,7 +58,12 @@ const review = "One issue.\n\nReview comment:\n\n- [P1] Guard the divisor — /w
 
 func fakeMain() {
 	f := &fakeCodex{interrupts: map[string]chan struct{}{}}
-	f.conn = acp.NewConn(os.Stdin, os.Stdout, acp.Handlers{Request: f.request})
+	ready := make(chan struct{}) // a request may come before f.conn is set
+	f.conn = acp.NewConn(os.Stdin, os.Stdout, acp.Handlers{Request: func(ctx context.Context, method string, params json.RawMessage) (any, error) {
+		<-ready
+		return f.request(ctx, method, params)
+	}})
+	close(ready)
 	<-f.conn.Done()
 }
 

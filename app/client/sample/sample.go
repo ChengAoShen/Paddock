@@ -43,6 +43,7 @@ type Mock struct {
 	// turns are the sessions with a turn of the mock's own running; a
 	// message sent to one waits in its queue (queued holds what to send).
 	turns  map[string]bool
+	seen   map[string]bool // conversations the person opened since their agent stopped (SeeSession)
 	queued map[string]client.PromptInput
 	nq     int
 	// gen counts a session's turns: a turn that was stopped finds another
@@ -205,7 +206,7 @@ func (m *Mock) Workspace(ctx context.Context) (*client.Workspace, error) {
 	w.Projects = client.ListedProjects(w) // projects.go: as the Hub's
 	client.DeriveStates(w)                // oldhub.go: the sample has no snapshot
 	w.Approvals = append(w.Approvals, m.proposalItemsLocked(w.Secretary)...)
-	w.Attention = mockAttention(w) // attention.go: the Hub's queue, for the sample
+	w.Attention = slices.DeleteFunc(mockAttention(w), func(it client.AttentionItem) bool { return it.GoesOnceSeen() && m.seen[it.SessionID] }) // attention.go: the Hub's queue, for the sample
 	if len(m.events) > 0 {
 		w.Events = slices.Clone(m.events)
 	}

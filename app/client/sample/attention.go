@@ -1,6 +1,7 @@
 package sample
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -19,6 +20,25 @@ func attentionOrder(k client.AttentionKind) int {
 	default:
 		return 5
 	}
+}
+
+// mockProgress is how far the sample's agents are, for the recap.
+var mockProgress = map[string]string{
+	"a-backend":   "The handlers are written; cleaning up the old tests.",
+	"a-frontend":  "The page is laid out; it needs this dependency.",
+	"a-pv-kimi":   "The slider works; the FAQ is left.",
+	"a-pv-claude": "Two of the three variants are ready.",
+}
+
+// SeeSession is the person opening a conversation.
+func (m *Mock) SeeSession(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.seen == nil {
+		m.seen = map[string]bool{}
+	}
+	m.seen[id] = true
+	return nil
 }
 
 // mockAttention is the sample workspace's Needs-You queue. The sample has
@@ -160,6 +180,12 @@ func mockAttention(w *client.Workspace) []client.AttentionItem {
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
+	for i := range items {
+		if it := &items[i]; it.Kind != client.AttentionDeadlineRisk {
+			a := agentByID[it.SessionID]
+			it.Doing, it.Progress = oneLine(nonEmpty(a.TaskDesc, taskByID[it.TaskID].Title), 160), client.Zh(mockProgress[a.ID])
+		}
+	}
 	client.MarkNeedsYou(items) // as the Hub says of each (oldhub.go)
 	return items
 }

@@ -172,7 +172,10 @@ func TestGoal(t *testing.T) {
 	if _, err := c.prompt(sid, "/goal pause"); err != nil {
 		t.Fatal(err)
 	}
+	// Each told before the next is asked: the fake tells it after its answer.
+	c.waitFor(acp.UpdateGoal, 1)
 	c.call(acp.GoalMethod, acp.GoalRequest{SessionID: sid, Action: "resume"}, nil)
+	c.waitFor(acp.UpdateGoal, 2)
 	c.call(acp.GoalMethod, acp.GoalRequest{SessionID: sid, Action: "clear"}, nil)
 	us := c.waitFor(acp.UpdateGoal, 3)
 	var goals []string
