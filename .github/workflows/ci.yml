@@ -71,7 +71,10 @@ jobs:
       # app/nui is left out: its test harness has a race in Sync mode that
       # is not the product's.
       - name: Race
-        run: go test -race ./internal/... ./cmd/...
+        # Two packages at a time: with more, agents take over 30 s to start.
+        # The memory budget is measured above; the detector's own memory is
+        # not the Hub's.
+        run: go test -race -p 2 -skip '^TestLoadedHubMemoryBudget$' ./internal/... ./cmd/...
       - name: Website demo
         working-directory: app
         run: |
