@@ -2,6 +2,30 @@
 
 Paddock 每个版本的变化，最新的在前。更新说明只有英文。下载见 [GitHub Releases](https://github.com/ChengAoShen/Paddock/releases)。
 
+## 0.0.33 {#v0-0-33}
+
+*2026-12-30*
+
+0.0.33 makes Needs you on the phone easier to act on: each item says what it is about, can be answered in place, and goes once you have seen it. On the desktop, the panels beside a conversation can be resized.
+
+### Needs you {#v0-0-33-needs-you}
+
+- On the phone each item is a card with what you are asked to decide, the agent's task and how far it is.
+- Ordinary approvals can be denied or allowed once on the card. An agent that is stuck or stopped with an error can be replied to there.
+- A dangerous operation can only be denied on its card. To allow it, open its details first.
+- When an agent is stuck, failed or stopped with an error, its item goes once you open its conversation on any device, and returns when something new happens. Approvals and questions stay until you answer.
+
+Update both the phone and the Hub to 0.0.33 to get all of this.
+
+### Conversations {#v0-0-33-conversations}
+
+- Drag the left edge of the panel beside a conversation (deliverables, changes, side question) to resize it. It keeps its width when you open it again.
+- A deliverable's version picker no longer overlaps the buttons.
+
+### Network {#v0-0-33-network}
+
+- When a proxy cannot be reached, a port number containing 407 is no longer reported as a wrong user name or password.
+
 ## 0.0.32 {#v0-0-32}
 
 *2026-12-30*
