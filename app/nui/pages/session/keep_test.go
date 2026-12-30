@@ -199,6 +199,79 @@ func TestSentShowsAtOnceAndOnce(t *testing.T) {
 	}
 }
 
+// A message sent while the agent works is in the queue tray from the start:
+// never "Sending…" in the conversation first, and in no frame twice or gone.
+// Its buttons do nothing until the Hub has it.
+func TestQueuedShowsInTheTrayAtOnce(t *testing.T) {
+	src := slowSend{sample.New(false), make(chan struct{})}
+	src.SetTurnTime(time.Hour)
+	a, tt, until := asyncApp(t, src, "/session/a-docs")
+	until("the conversation", func() bool { return tt.HasText("Send a message") })
+	if err := src.Mock.Prompt(t.Context(), "a-docs", client.PromptInput{Text: "first thing"}); err != nil {
+		t.Fatal(err)
+	}
+	a.Reload("session:a-docs")
+	until("the turn", func() bool { _, ok := tt.Find("Queue"); return ok || tt.HasText("first thing") })
+	const text = "a message that waits"
+	times := func() (n int) {
+		for _, x := range tt.AccessAll() {
+			if x.Name == text && x.Role == ui.RoleText {
+				n++
+			}
+		}
+		return n
+	}
+	nuitest.Click(t, tt, "Send a message")
+	tt.Type(text)
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if times() != 1 || !tt.HasText("Queued") || tt.HasText("Sending…") {
+		t.Fatalf("on its way: shown %d times: %q", times(), tt.Texts())
+	}
+	nuitest.Click(t, tt, "Remove")
+	tt.Frame()
+	if times() != 1 {
+		t.Fatal("Remove acted on a message the Hub does not have")
+	}
+	close(src.gate)
+	until("the Hub's copy", func() bool {
+		if n := times(); n != 1 || tt.HasText("Sending…") {
+			t.Fatalf("shown %d times on its way: %q", n, tt.Texts())
+		}
+		return stateOf(a, "a-docs").comp.sent.Peek() == nil
+	})
+	if times() != 1 || len(detail(t, src.Mock, "a-docs").Queue) != 1 {
+		t.Errorf("shown %d times once there", times())
+	}
+}
+
+// One that did not go leaves the tray and says why in the conversation.
+func TestQueuedNotSent(t *testing.T) {
+	fail, tries := false, 0
+	a, _ := newAppOn(t, func(m *sample.Mock) client.Source { m.SetTurnTime(time.Hour); return refusing{m, &fail, &tries} }, "/session/a-backend", false)
+	tt := window(t, a.View, 1440, 900)
+	tt.Frame()
+	send := func(s string) {
+		typeDraft(t, tt, s)
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		tt.Frame()
+	}
+	send("first thing")
+	fail = true
+	send("second thing")
+	if !tt.HasText("Not sent: the Hub is not reachable") || !tt.HasText("second thing") || tt.HasText("Queued") {
+		t.Fatalf("refused: %q", tt.Texts())
+	}
+	fail = false
+	nuitest.Click(t, tt, "Retry")
+	tt.Frame()
+	tt.Frame()
+	if tt.HasText("Not sent") || !tt.HasText("Queued") || !tt.HasText("second thing") {
+		t.Fatalf("after Retry: %q", tt.Texts())
+	}
+}
+
 // late is a source where conversation a-docs cannot be read until it is
 // there, as the Hub answers the start of one before its list has it.
 type late struct {

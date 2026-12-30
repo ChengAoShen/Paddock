@@ -16,7 +16,7 @@ func thinkingNow(d *client.SessionDetail, sent *sentMsg) bool {
 	if !d.Busy || d.Agent.Status == client.StatusWaiting {
 		return false // idle, or waiting for the person (an approval)
 	}
-	if sent != nil && !sent.delivered {
+	if sent != nil && !sent.delivered && !sent.inTray() {
 		return false // its own "Sending…" says it
 	}
 	if len(d.Items) == 0 {

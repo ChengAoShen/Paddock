@@ -34,6 +34,9 @@ type sentMsg struct {
 	users     int
 	// resuming: the agent was stopped, so it starts first
 	resuming bool
+	// queues: the agent works and the message waits for its turn, so it
+	// shows in the queue tray from the start, not in the conversation
+	queues bool
 }
 
 // sentWait is how long a message the Hub took stays shown while its
@@ -51,6 +54,10 @@ func userItems(items []client.Item) int {
 	return n
 }
 
+// inTray: m shows in the queue tray, not at the end of the conversation. Not
+// sent, it is in the conversation, with why.
+func (m *sentMsg) inTray() bool { return m.queues && m.err == "" }
+
 // arrived: the conversation has m now, among its items or in its queue (its
 // line there shows it, and "Sending…" under the conversation as well would
 // show the one message twice). The Hub's copy may come before its answer.
@@ -62,7 +69,7 @@ func (m *sentMsg) arrived(d *client.SessionDetail) bool {
 		return strings.TrimSpace(text) == strings.TrimSpace(m.text) && !at.Before(m.at.Add(-time.Minute))
 	}
 	for i := range d.Queue {
-		if q := &d.Queue[i]; same(q.Text, q.Time) && (m.text != "" || q.Images+q.Files > 0) {
+		if q := &d.Queue[i]; q.ID == m.in.ID || same(q.Text, q.Time) && (m.text != "" || q.Images+q.Files > 0) {
 			return true
 		}
 	}
@@ -114,6 +121,7 @@ func (cv *convo) send(how string) {
 func (cv *convo) deliver(m sentMsg) {
 	cp := cv.st.comp
 	m.err, m.delivered, m.at = "", false, time.Now()
+	m.queues = m.in.Delivery == client.DeliverQueue && cv.working()
 	cp.sent.Set(&m)
 	cp.sending.Set(true)
 	c := ui.Current()

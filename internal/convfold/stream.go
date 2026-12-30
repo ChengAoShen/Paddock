@@ -31,7 +31,7 @@ const PatchEvery = 150 * time.Millisecond
 // most every ?every=<ms> (it asks 2000): a reply streaming in is then one
 // message every two seconds, not seven. What the person must see at once
 // is sent at once whatever the pace: an approval or a question asked or
-// answered, a turn's end, an error, a prompt. The pace is kept between
+// answered, a turn's end, an error, a prompt, the queue. The pace is kept between
 // PatchEvery and MaxPatchEvery; a Hub from before ignores it.
 const MaxPatchEvery = 5 * time.Second
 
@@ -41,7 +41,7 @@ const urgentWait = 20 * time.Millisecond
 // urgent says an event is sent at once, whatever the pace.
 func urgent(kind string) bool {
 	switch kind {
-	case "permission", "resolved", "turn_end", "error", "prompt":
+	case "permission", "resolved", "turn_end", "error", "prompt", "queue":
 		return true
 	}
 	return false

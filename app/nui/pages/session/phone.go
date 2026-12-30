@@ -229,7 +229,7 @@ func (cv *convo) phoneDock() {
 		}
 	})
 	own := !cv.composes()
-	queue := func() bool { return own && len(d().Queue) > 0 }
+	queue := func() bool { return own && len(cv.waiting()) > 0 }
 	works := func() bool { return own && (turnRuns(d()) || bgRuns(d())) }
 	goal := func() bool { return d().Goal != nil }
 	asks := func() bool { return first.Get().ID != "" }
@@ -305,7 +305,7 @@ func (cv *convo) phoneComposer() {
 	// it opened, and the keyboard came back.
 	attaching := ui.NewSignal(false)
 	wide := ui.NewMemo(func() bool { return up() || !cp.empty() || attaching.Get() })
-	queued := func() bool { return len(cv.d().Queue) > 0 }
+	queued := func() bool { return len(cv.waiting()) > 0 }
 	var sent time.Time // when Send was last pressed: Stop then takes its place
 	send := func() {
 		if cp.sending.Peek() || ui.Untrack(cp.empty) {

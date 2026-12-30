@@ -191,6 +191,13 @@ func TestServe(t *testing.T) {
 	}
 }
 
+// A message queued is told at once, at the relay's pace too.
+func TestQueueIsUrgent(t *testing.T) {
+	if !urgent("queue") || urgent("update") {
+		t.Error("the queue waits for the stream's pace")
+	}
+}
+
 func serveCase(t *testing.T, every string) {
 	events := fixtures(t)["team"]
 	half := len(events) / 2

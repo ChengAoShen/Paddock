@@ -221,7 +221,7 @@ func newTimeline(in timelineIn) *timeline {
 	if in.splits != nil && len(items) > 0 && hasRest(in.splits, t.anchors) {
 		add(row{kind: rowRest, key: "\x00rest"})
 	}
-	if in.sent != nil && !in.sent.arrived(d) {
+	if in.sent != nil && !in.sent.inTray() && !in.sent.arrived(d) {
 		add(row{kind: rowSent, key: "\x00sent"})
 	}
 	// The working state shows once (SPEC §4): on a desktop in the

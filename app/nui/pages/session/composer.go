@@ -72,7 +72,7 @@ func (cv *convo) composerView() {
 		return
 	}
 	cp := cv.st.comp
-	queued := func() bool { return len(cv.d().Queue) > 0 }
+	queued := func() bool { return len(cv.waiting()) > 0 }
 	ui.Column().Style(s.NoShrink(true), s.Padding(8, 24, 20, 24), s.Align(s.Center)).Children(func() {
 		// The messages queued sit on the composer's top edge, part of it.
 		ui.Show(queued, cv.queueOnComposer)

@@ -139,7 +139,7 @@ func (cv *convo) dock() {
 	own := !cv.composes()
 	waits := func() bool { return len(away.Get()) > 0 }
 	plan := func() bool { return len(d().Plan) > 0 }
-	queue := func() bool { return own && len(d().Queue) > 0 }
+	queue := func() bool { return own && len(cv.waiting()) > 0 }
 	works := func() bool { return own && (turnRuns(d()) || bgRuns(d())) }
 	goal := func() bool { return d().Goal != nil }
 	ui.Show(func() bool { return waits() || plan() || queue() || works() || goal() }, func() {

@@ -31,17 +31,40 @@ func (cv *convo) queueOnComposer() {
 		Label(nui.T("Queued")).Children(cv.queueLines)
 }
 
-// queuedAt is a message waiting, and its place among them.
+// queuedAt is a message waiting, and its place among them. Sending: it is on
+// its way, and the Hub's queue does not have it yet.
 type queuedAt struct {
 	client.QueuedPrompt
-	I, N int
+	I, N    int
+	Sending bool
+}
+
+// waiting are the messages waiting for their turn: the Hub's queue, then the
+// one just sent behind a running turn. The Hub keeps its id, so its line
+// stays the same line when the queue has it.
+func (cv *convo) waiting() []queuedAt {
+	d, m := cv.d(), cv.st.comp.sent.Get()
+	n := len(d.Queue)
+	own := m != nil && m.inTray() && !m.arrived(d)
+	if own {
+		n++
+	}
+	out := make([]queuedAt, 0, n)
+	for i, q := range d.Queue {
+		out = append(out, queuedAt{QueuedPrompt: q, I: i, N: n})
+	}
+	if own {
+		out = append(out, queuedAt{QueuedPrompt: client.QueuedPrompt{ID: m.in.ID, Text: m.text, Images: len(m.in.Images),
+			Files: len(m.in.Files) + len(m.in.Paths), Time: m.at}, I: n - 1, N: n, Sending: true})
+	}
+	return out
 }
 
 // queueLines are the queue tray's lines: its head, then a line a message.
 func (cv *convo) queueLines() {
 	k := nui.Tok()
 	paused := func() bool { d := cv.d(); return d.QueuePaused && !(d.SignIn != nil && d.SignIn.Held) }
-	n := func() int { return len(cv.d().Queue) }
+	n := func() int { return len(cv.waiting()) }
 	stripRow().Style(s.MinHeight(26)).Children(func() {
 		nui.Icon(func() string {
 			if paused() {
@@ -72,12 +95,8 @@ func (cv *convo) queueLines() {
 		}
 	})
 	ui.ForStore(func() []queuedAt {
-		q := cv.d().Queue
-		out := make([]queuedAt, 0, maxQueued)
-		for i := range q[:min(len(q), maxQueued)] {
-			out = append(out, queuedAt{q[i], i, len(q)})
-		}
-		return out
+		q := cv.waiting()
+		return q[:min(len(q), maxQueued)]
 	}, func(q queuedAt) string { return q.ID }, cv.queuedLine)
 	ui.Show(func() bool { return n() > maxQueued }, func() {
 		stripRow().Style(s.MinHeight(24)).Children(func() {
@@ -87,7 +106,8 @@ func (cv *convo) queueLines() {
 }
 
 // queuedLine is a message waiting for its turn, one line of the tray: its
-// text, then Send now, Edit, up, down and the cross.
+// text, then Send now, Edit, up, down and the cross. On its way it is
+// faint, and its buttons do nothing yet.
 func (cv *convo) queuedLine(st *ui.Store[queuedAt]) {
 	k, cp, phone := nui.Tok(), cv.st.comp, cv.p.Phone
 	qid := st.Peek().ID
@@ -106,16 +126,23 @@ func (cv *convo) queuedLine(st *ui.Store[queuedAt]) {
 			cv.session(func(ctx context.Context, q client.SessionAPI) error { return q.MoveQueued(ctx, cv.id, qid, to) })
 		}
 	}
+	ready := func(do func()) func() {
+		return func() {
+			if !st.Peek().Sending {
+				do()
+			}
+		}
+	}
 	// A phone's buttons are a finger wide.
 	icon := func(name, label string, do func()) func() {
 		size := float32(11)
 		if phone {
 			size = 30
 		}
-		return func() { nui.IconBtn(name, label, size).Style(s.NoShrink(true)).OnClick(do) }
+		return func() { nui.IconBtn(name, label, size).Style(s.NoShrink(true)).OnClick(ready(do)) }
 	}
 	btn := func(label string, do func()) {
-		b := nui.Btn(label, "", nui.BtnGhost, nui.BtnXs).Style(s.NoShrink(true)).OnClick(do)
+		b := nui.Btn(label, "", nui.BtnGhost, nui.BtnXs).Style(s.NoShrink(true)).OnClick(ready(do))
 		if phone {
 			b.Style(s.MinHeight(44))
 		}
@@ -124,7 +151,7 @@ func (cv *convo) queuedLine(st *ui.Store[queuedAt]) {
 	// be Paddock's, never shown as the person's words, and is not theirs to
 	// edit.
 	own := q(func(q *queuedAt) bool { _, note := client.ReadPaddockNote(q.Text); return !note })
-	stripRow().Style(s.MinHeight(30), s.Gap(4)).Children(func() {
+	stripRow().Style(s.MinHeight(30), s.Gap(4), s.When(q(func(q *queuedAt) bool { return q.Sending }).Get, s.Opacity(.6))).Children(func() {
 		ui.Text(st.Select(func(q *queuedAt) string { return queuedText(q.QueuedPrompt) })).Style(s.FontSize(nui.FSSm), s.TextColor(k.Text2), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0)).
 			Tooltip(st.Select(func(q *queuedAt) string { return q.Text }))
 		if !cv.full {
